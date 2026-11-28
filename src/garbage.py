@@ -380,6 +380,10 @@ class Garbage:
             rl.rl_rotatef(math.degrees(tilt) * 128.0 / 57.2958, 1.0, 0.0, 0.0)
             rl.rl_translatef(0.0, -BODY_H, -BODY_D / 2)
         rl.draw_cube(V3(0, 0.18 + (BODY_H - 0.18) / 2, 0), BODY_W, BODY_H - 0.18, BODY_D, body)
+        if not near and not tilt and not lift:                             # far away: body and lid only
+            rl.draw_cube(V3(0, BODY_H + 0.02, 0), BODY_W * 1.04, 0.06, BODY_D * 1.04, dark)
+            rl.rl_pop_matrix()
+            return
         rl.draw_cube(V3(0, 0.12, 0), BODY_W * 0.94, 0.12, BODY_D * 0.9, C(40, 40, 42, 255))                 # chassis frame
         for sx in (-1, 1):
             rl.draw_cube(V3(sx * (BODY_W / 2 - 0.12), 0.09, BODY_D / 2 - 0.12), 0.1, 0.18, 0.1, C(20, 20, 22, 255))   # wheels
