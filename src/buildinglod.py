@@ -17,6 +17,7 @@ SIZE = 64
 GROUP = 16
 MAX_GROUPS = 192
 SPRITE_DISTANCE = 1200.0
+FACES_PER_CALL = 2
 CAPTURE_SCALE = 4.0 / 3.0                    # eight transparent border pixels protect each face's mip levels
 NAMES = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
 # Camera forward, screen right and screen up for the four walls and roof.
@@ -145,8 +146,10 @@ class Captures:
         lo, hi, spans = group["records"][row]
         center = (np.asarray(lo)+hi)*0.5
         scale = max(np.asarray(hi)-lo)*CAPTURE_SCALE
-        models = []
-        try:
+        models = group.get("cur")
+        if models is None:
+            models = group["cur"] = []
+            group["face"] = 0
             for mat, start, count in spans:
                 if mat == 6 and "graf" not in self.textures:
                     continue
@@ -156,8 +159,14 @@ class Captures:
                 if m is not None:
                     gl3d.set_texture(m, self.textures.get(NAMES[mat]) or self.textures["A"])
                     models.append((mat, m))
+        face0 = group["face"]
+        group["face"] = face0 + FACES_PER_CALL                      # a building takes several calls: each submits only a few faces
+        done_row = group["face"] >= len(VIEWS)
+        try:
             rl.rl_set_clip_planes(0.1, max(100.0,float(scale)*5.0))
             for face, (forward, _, up) in enumerate(VIEWS):
+                if not face0 <= face < face0 + FACES_PER_CALL:
+                    continue
                 cam = rl.Camera3D(rl.Vector3(*(center-np.asarray(forward)*scale*2)),
                                   rl.Vector3(*center), rl.Vector3(*up), float(scale), rl.CAMERA_ORTHOGRAPHIC)
                 for night, atlas in enumerate(group["atlases"]):
@@ -190,8 +199,12 @@ class Captures:
                                         rl.Vector2(face*SIZE,row*SIZE), rl.WHITE)
                     rl.end_texture_mode()
         finally:
-            for _, m in models:
-                gl3d.free_model(m)
+            if done_row:
+                for _, m in models:
+                    gl3d.free_model(m)
+                group["cur"] = None
+        if not done_row:
+            return
         group["done"] += 1
         if group["done"] == len(group["records"]):
             for rt in group["atlases"]:
@@ -280,6 +293,8 @@ class Captures:
         return True
 
     def _free(self, group):
+        for _, m in group.get("cur") or ():
+            gl3d.free_model(m)
         for m in group["models"]:
             gl3d.free_model(m)
         for rt in group["atlases"]:

@@ -866,6 +866,7 @@ _RAD = [_rad(k) for k in range(len(vehicles.DIMS))]          # radius of the cir
 
 
 LOD_FAR2 = 100.0 ** 2          # beyond this distance from the player cars and walkers are simulated at a third of the rate
+LOD_MID2 = 70.0 ** 2           # on screen beyond this distance from the focus walkers step every second frame
 LOD_NEAR2 = 35.0 ** 2          # always full rate this close to the player, whatever the camera shows
 _CELL = 10.0
 
@@ -1836,11 +1837,18 @@ class Peds:
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
-            if p.mode == "walk" and _lod_far(self, p.x, p.y, self._d2(p.x, p.y, fx, fy)):      # far from the player: one step in three, three times as long
-                if (pi + self._tick) % 3:
-                    out.append(p)
-                    continue
-                dt = dt0 * 3.0
+            if p.mode == "walk":
+                d2_ = self._d2(p.x, p.y, fx, fy)
+                if _lod_far(self, p.x, p.y, d2_):                 # off screen: one step in four, four times as long
+                    if (pi + self._tick) & 3:
+                        out.append(p)
+                        continue
+                    dt = dt0 * 4.0
+                elif d2_ > LOD_MID2:                              # on screen but far from the focus (tiny in the top view): one step in two
+                    if (pi + self._tick) & 1:
+                        out.append(p)
+                        continue
+                    dt = dt0 * 2.0
             if p.mode == "svc":                                   # paramedic / fire fighter, moved by Services
                 p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
                 out.append(p)
