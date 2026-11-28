@@ -182,6 +182,9 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                 draw_gantry(mesh, dict(supports=supports, heads=[{"position": p} for p in heads],
                                        clearance_m=GANTRY_CLEARANCE, facing=-heading), live=True)
                 height = GANTRY_CLEARANCE
+                for q, other in ((supports[0], supports[1]), (supports[1], supports[0])):
+                    controls.setdefault("posts", []).append((float(q[0]), float(q[1]), 0.2, -1.0, GANTRY_CLEARANCE + 1.0,
+                                                             (0.9, 4.0, GANTRY_CLEARANCE + 1.6, float(other[0] - q[0]), float(other[1] - q[1]))))
             else:
                 side = None
                 for station in (stop, max(0.35, stop - 3), max(0.35, stop - 6),
@@ -196,6 +199,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                 if side is not None:
                     heading = signal_heading
                     draw_device(mesh, "vehicle_signal", side, -heading, live=True)
+                    controls.setdefault("posts", []).append((float(side[0]), float(side[1]), 0.1, -1.0, 3.5))
                 else:
                     blocked += 1
                 height = 2.78
@@ -209,6 +213,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                 sign = p + r * (width / 2 + 1.1)
                 if clear(*sign):
                     draw_device(mesh, "signal_ahead", sign, -h)
+                    controls.setdefault("posts", []).append((float(sign[0]), float(sign[1]), 0.1, -1.0, 2.9))
                     warnings += 1
             # The road compiler has already checked both walkable landings.
             if width >= 4.5 and cross:
@@ -221,6 +226,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                         for side, pad in zip((-1, 1), pads):
                             facing = -side * right
                             draw_device(mesh, "pedestrian_signal", pad, facing, live=True)
+                            controls.setdefault("posts", []).append((float(pad[0]), float(pad[1]), 0.1, -1.0, 2.9))
                             controls["heads"].append((phase_node, None, *pad, 2.20, *facing))
                         used_crossings.add(key)
             _bake(mesh, terrain, add, chunk_of, material)

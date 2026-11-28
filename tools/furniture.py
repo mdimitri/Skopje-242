@@ -688,8 +688,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 rx, ry = dy, -dx
                 px, py = x + rx * (w / 2 + 1.1), y + ry * (w / 2 + 1.1)
                 if ok(px, py) and not_building(px, py) and r.random() < 0.5:
-                    put(sign(px, py, -dx, -dy, "speed"), px, py)
-                    posts.append(sp(px, py, 0.16, 3.4))
+                    if put(sign(px, py, -dx, -dy, "speed"), px, py):
+                        posts.append(sp(px, py, 0.16, 3.4))
                     counts["signs"] += 1
                 s += r.uniform(140, 260)
             s = r.uniform(40, 150)                          # advertising billboards on a single pole, facing the traffic
@@ -713,7 +713,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                     px, py = x + rx * off, y + ry * off
                     if ok(px, py) and not_building(px, py) and not_building(px + rx * 1.2, py + ry * 1.2):
                         put(bus_shelter(px, py, math.atan2(dy, dx) + (math.pi if side < 0 else 0.0)), px, py)
-                        put(sign(px + dx * 2.2, py + dy * 2.2, rx, ry, "bus"), px + dx * 2.2, py + dy * 2.2)
+                        if put(sign(px + dx * 2.2, py + dy * 2.2, rx, ry, "bus"), px + dx * 2.2, py + dy * 2.2):
+                            posts.append(sp(px + dx * 2.2, py + dy * 2.2, 0.16, 3.4))
                         posts += [(px + dx * 2.3, py + dy * 2.3, 0.25), (px - dx * 2.3, py - dy * 2.3, 0.25)]
                         counts["stops"] += 1
                 s += r.uniform(110, 200)
@@ -725,8 +726,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                     sd = 1 if end_ == 0 else -1                # entrance: right kerb, facing back to the approach; exit: left kerb, facing the wrong-way driver
                     px, py = x + dy * sd * (w / 2 + 1.1), y - dx * sd * (w / 2 + 1.1)
                     if ok(px, py) and not_building(px, py):
-                        put(sign(px, py, -dx * sd, -dy * sd, kind_), px, py)
-                        posts.append(sp(px, py, 0.16, 3.4))
+                        if put(sign(px, py, -dx * sd, -dy * sd, kind_), px, py):
+                            posts.append(sp(px, py, 0.16, 3.4))
                         counts["signs"] += 1
         if e["drive"] and cls in ("primary", "secondary", "tertiary", "residential", "living_street") and L > 40:
             sides = [side for side in (1, -1) if has_sidewalk(e, -side)]
@@ -885,7 +886,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 continue
             if not_building(px, py) and not is_water(px, py):
                 put(bus_shelter(px, py, math.atan2(dy, dx) + (math.pi if side < 0 else 0.0)), px, py, False)
-                put(sign(px + dx * 3.2, py + dy * 3.2, rx, ry, "bus"), px + dx * 3.2, py + dy * 3.2, False)
+                if put(sign(px + dx * 3.2, py + dy * 3.2, rx, ry, "bus"), px + dx * 3.2, py + dy * 3.2, False):
+                    posts.append(sp(px + dx * 3.2, py + dy * 3.2, 0.16, 3.4))
                 posts += [(px + dx * 2.3, py + dy * 2.3, 0.25), (px - dx * 2.3, py - dy * 2.3, 0.25)]
                 bx_, by_ = qx + rx * (e["w"] / 2 - 1.2), qy + ry * (e["w"] / 2 - 1.2)
                 far = min(math.hypot(bx_ - e["pts"][0][0], by_ - e["pts"][0][1]), math.hypot(bx_ - e["pts"][-1][0], by_ - e["pts"][-1][1]))

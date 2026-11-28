@@ -1471,6 +1471,8 @@ def main():
                     if d["kind"] == "break_tree":
                         particles.leaves(d["x"], d["y"], 24)
                     aud.at("tree_break" if d["kind"] == "break_tree" else "crash_metal", d["x"], d["y"], min(0.6, 0.2 + imp / 20.0), 0.8)
+                if d["kind"] == "bin" and imp > 1.5:                # a waste container: clang, it only dents
+                    aud.at("crash_metal", d["x"], d["y"], min(0.5, 0.15 + imp / 24.0), 1.1)
                 if d["kind"] == "tree" and imp > 2:
                     particles.leaves(d["x"], d["y"], int(min(14, imp * 2)))
                     if t_game - last_crash_txt > 2.5 and b.player_car:

@@ -130,6 +130,7 @@ class Garbage:
         for i, st in enumerate(self.sites):
             self.grid.setdefault((int(st["x"] // GRID), int(st["y"] // GRID)), []).append(i)
         self.jobs = {}               # site index -> Job
+        self.dents = {}              # site index -> (lx, lz, depth): a container that was hit stays bent (never destroyed)
         self.done = {}               # id(car) -> site index it has emptied (one job per stop)
         self.rng = random.Random(77)
         self.stink_t = 0.0
@@ -149,6 +150,44 @@ class Garbage:
             for cy in range(int(y0 // GRID), int(y1 // GRID) + 1):
                 out.extend(self.grid.get((cx, cy), ()))
         return out
+
+    def push(self, cx, cy, r):
+        """A circle (a car's collision circle) against the containers standing in their place: -> (nx, ny, pen, site, qx, qy)
+        for the deepest overlap (n points from the container towards the circle), or None.  Containers are solid but never break."""
+        best = None
+        for i in self.near(cx - r - 1.0, cy - r - 1.0, cx + r + 1.0, cy + r + 1.0):
+            job = self.jobs.get(i)
+            if job is not None and job.pose is not None:
+                continue                                                   # away on the lifter
+            st = self.sites[i]
+            c, s = math.cos(st["yaw"]), math.sin(st["yaw"])
+            dx, dy = cx - st["x"], cy - st["y"]
+            lx, lz = dx * c + dy * s, -dx * s + dy * c
+            hx, hz = BODY_W / 2, BODY_D / 2
+            qx, qz = max(-hx, min(hx, lx)), max(-hz, min(hz, lz))
+            ex, ez = lx - qx, lz - qz
+            d = math.hypot(ex, ez)
+            if d >= r:
+                continue
+            if d < 1e-6:                                                   # centre inside the box: out through the nearest face
+                ox, oz = hx - abs(lx), hz - abs(lz)
+                ex, ez, d = ((math.copysign(1.0, lx), 0.0, -ox) if ox < oz else (0.0, math.copysign(1.0, lz), -oz))
+                pen = r - d
+            else:
+                ex, ez = ex / d, ez / d
+                pen = r - d
+            if best is None or pen > best[2]:
+                best = (ex * c - ez * s, ex * s + ez * c, pen, i, st["x"] + qx * c - qz * s, st["y"] + qx * s + qz * c)
+        return best
+
+    def dent(self, i, nx, ny, impact):
+        """Bend the container where a car hit it: the more it is hit the more it is squashed on that side (up to a limit)."""
+        st = self.sites[i]
+        c, s = math.cos(st["yaw"]), math.sin(st["yaw"])
+        lx, lz = nx * c + ny * s, -nx * s + ny * c                           # hit direction in the container's own frame (points at the car)
+        a = self.dents.get(i, (0.0, 0.0, 0.0))
+        depth = min(0.38, a[2] + min(0.16, 0.02 + impact * 0.02))
+        self.dents[i] = (lx, lz, depth)
 
     # ------------------------------------------------------------------ update
     def update(self, dt):
@@ -362,19 +401,24 @@ class Garbage:
             else:
                 x, y, yaw, lift, tilt, fill = st["x"], st["y"], st["yaw"], 0.0, 0.0, self.fill(i)
             near = (x - cam_xy[0]) ** 2 + (y - cam_xy[1]) ** 2 < 55.0 ** 2
-            self._draw_one(rl, V3, st, x, y, gy_of(x, y), yaw, lift, tilt, fill, t, near)
+            self._draw_one(rl, V3, st, x, y, gy_of(x, y), yaw, lift, tilt, fill, t, near, self.dents.get(i))
             if job is not None and job.pose is not None:
                 self._draw_rails(rl, V3, job, gy_of)
             if near and fill > 0.7:
                 self._flies(rl, V3, x, y, gy_of(x, y) + 1.7 + lift * 1.4, t, st["seed"], fill)
 
-    def _draw_one(self, rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near):
+    def _draw_one(self, rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dn=None):
         col = st["col"]
         C = rl.Color
         body, dark = C(col[0], col[1], col[2], 255), C(int(col[0] * 0.6), int(col[1] * 0.6), int(col[2] * 0.6), 255)
         rl.rl_push_matrix()
         rl.rl_translatef(x, gy + lift * 1.7, y)
         rl.rl_rotatef(-math.degrees(yaw), 0.0, 1.0, 0.0)
+        if dn is not None:                                                 # bent by a crash: leans away from the blow, squashed on the hit side
+            lx_, lz_, depth = dn
+            rl.rl_rotatef(depth * 24.0 * lz_, 1.0, 0.0, 0.0)
+            rl.rl_rotatef(-depth * 24.0 * lx_, 0.0, 0.0, 1.0)
+            rl.rl_scalef(1.0 - depth * 0.7 * abs(lx_), 1.0 - depth * 0.45, 1.0 - depth * 0.7 * abs(lz_))
         if tilt:                                                           # tip over the top rail at the back of the lifter
             rl.rl_translatef(0.0, BODY_H, BODY_D / 2)
             rl.rl_rotatef(math.degrees(tilt) * 128.0 / 57.2958, 1.0, 0.0, 0.0)

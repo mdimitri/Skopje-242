@@ -3212,6 +3212,8 @@ def main():
                             lambda x, y: _not_building(x, y) and not in_lane(x, y, 0.25),
                             roads, __import__("json").load(open(os.path.join(a.src, "roads.json"), encoding="utf-8"))["elements"])
         xwalks = candidate_controls["crossings"]
+        posts = list(posts) + [(x_, y_, r_, T.hs(x_, y_) + lo_, T.hs(x_, y_) + hi_, *hide_)       # the signal poles, gantries and signs the road builder drew
+                               for x_, y_, r_, lo_, hi_, *hide_ in candidate_controls.get("posts", ())]
     stage("rasters", join=True)
     phase("ground rasters")
     hg = Image.new("L", (NCX, NCY), 0)       # ground height class: 0 ground, 1 asphalt, 2 pavement

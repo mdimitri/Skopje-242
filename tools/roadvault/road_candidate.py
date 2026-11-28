@@ -427,6 +427,44 @@ def approach_arrows(edge, station, movements, direction=1):
     return arrows
 
 
+def junction_mouth_zone(edges, layout, asphalt):
+    """Where an approach has already entered its junction: the footprints of the other roads, the rounded corners and the
+    crossings (with the stop line behind each).  A lane arrow is never drawn in here."""
+    by_id = {edge.id: edge for edge in edges}
+    zone = []
+    for x, y, radius in layout["corner_zones"]:
+        zone.append(Point(x, y).buffer(radius, quad_segs=ARC))
+    for group in layout["crossings"]:
+        for way, station in group:
+            try:
+                point, heading, right, lo, hi = crossing_span(by_id[way], station, asphalt)
+            except ValueError:
+                continue
+            centre = point + right * ((lo + hi) / 2)
+            zone.append(stroke(LineString([centre - heading * 5.5, centre + heading * 3.5]), hi - lo + 0.6))
+    return dict(edges=by_id, corners=unary_union(zone) if zone else Polygon(),
+                tree=STRtree([footprint(edge) for edge in edges]), ids=[edge.id for edge in edges],
+                shapes=[footprint(edge) for edge in edges])
+
+
+def clear_arrow_station(edge, station, direction, zone, limit=24.0):
+    """Slide an approach's lane arrows back, away from the junction, until they stand clear of it (other roads' asphalt,
+    the corners, the crossings): they belong before the stop line, never in the crossing or the junction."""
+    start = station
+    for step in np.arange(0.0, limit, 1.0):
+        at = start - direction * step
+        if not 2.5 <= at <= edge.line.length - 2.5:
+            break
+        centre, heading, right = frame(edge.line, at)
+        lo, hi = edge.cross_section(at)
+        probe = stroke(LineString([centre - heading * 2.2 + right * ((lo + hi) / 2),
+                                   centre + heading * 2.4 + right * ((lo + hi) / 2)]), hi - lo - 1.0)
+        others = [i for i in zone["tree"].query(probe, predicate="intersects") if zone["ids"][i] != edge.id]
+        if not zone["corners"].intersects(probe) and not any(zone["shapes"][i].intersection(probe).area > 0.15 for i in others):
+            return at
+    return station
+
+
 def yield_teeth(edge, station):
     p, heading, right = frame(edge.line, station)
     lo, hi = edge.cross_section(station)
@@ -848,6 +886,7 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
     if inferred and not preview:
         grass = grass.intersection(divider.union(refuges))
     marks = []
+    junction_zone = junction_mouth_zone(edges, layout, asphalt)
     clear = {}
     for way, start, end in layout["unmarked"]:
         edge = by_id[way]
@@ -872,13 +911,13 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
         p, _, right = frame(edge.line, station)
         left_edge, right_edge = edge.cross_section(station)
         marks.append(stroke(LineString([p + right * (left_edge + 0.28), p + right * (right_edge - 0.28)]), 0.34))
-        marks.extend(approach_arrows(edge, max(0, station - 4.5), movements))
+        marks.extend(approach_arrows(edge, clear_arrow_station(edge, max(0, station - 4.5), 1, junction_zone), movements))
     for item in layout.get("approach_arrows", []):
         way, station = item[:2]
         direction = item[2] if len(item) > 2 else 1
         edge = by_id[way]
         at = edge.line.length + station if station < 0 else station
-        marks.extend(approach_arrows(edge, at, movements, direction))
+        marks.extend(approach_arrows(edge, clear_arrow_station(edge, at, direction, junction_zone), movements, direction))
     for way, station in layout.get("yield_lines", []):
         marks.extend(yield_teeth(by_id[way], station))
 

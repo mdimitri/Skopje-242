@@ -761,6 +761,22 @@ class World:
             self.fallen.append((e[0], e[1], sp, v, yaw, sc, fall[0], fall[1], now, bare))
         self.broken_ver += 1
 
+    def drop_signs_on_asphalt(self):
+        """Traffic signs whose post stands on the finished asphalt (placed before the road builder knew the real carriageway, e.g. in
+        junction mouths and turn pockets) are taken down at load: no collision, no mesh.  Returns how many."""
+        if getattr(self, "_signs_dropped", None) is not None:
+            return self._signs_dropped
+        mp, self.mp_out = getattr(self, "mp_out", None), None
+        n = 0
+        for cell in list(self.pgrid.values()):
+            for e in list(cell):
+                if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6 and self._asphalt(e[0], e[1]):
+                    self.break_point(e)
+                    n += 1
+        self.mp_out = mp
+        self._signs_dropped = n
+        return n
+
     def hide_broken(self, pos, bb):
         """Collapse the triangles of broken props inside one chunk mesh (all 3 vertices near the prop)."""
         near = [b for b in self.broken if bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5)]

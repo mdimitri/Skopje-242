@@ -804,10 +804,11 @@ def collide_static(p, world):
                 vn = p.vx * nx + p.vy * ny
                 tree = tr >= 0.45 and hi - lo > 4.0
                 light = hi - lo < 3.5                              # benches, bins, junk: knocked over by any real touch
+                sign = 0.08 < tr < 0.2 and hi - lo < 4.6           # traffic signs go down at a slow touch too
                 stage = world.tree_hit((tx, ty, tr, lo, hi), -vn, nx, ny) if tree and vn < 0 and hasattr(world, "tree_hit") else None   # 1st hit strips the leaves, a later hard one fells the tree
                 if stage == "shed":
                     events.append(("tree_shed", -vn, tx, ty, nx, ny))
-                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light else 2.5)) and hasattr(world, "break_point"):   # everything breaks, the car pays
+                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point"):   # everything breaks, the car pays
                     if tree:
                         world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
                     else:
@@ -827,6 +828,25 @@ def collide_static(p, world):
                     p.vy *= 0.8
                     p.h += (o * (fx * ny - fy * nx)) * vn * 0.03
                     events.append(("tree" if tr > 0.3 else "lamp", -vn, tx, ty, nx, ny))
+            bins = getattr(world, "bins", None)
+            if bins is not None and not high:                       # waste containers: solid, bend under a hit, never break
+                hit = bins.push(cx, cy, R)
+                if hit is not None:
+                    nx, ny, pen, bi, qx, qy = hit
+                    p.x += nx * pen
+                    p.y += ny * pen
+                    cx += nx * pen
+                    cy += ny * pen
+                    vn = p.vx * nx + p.vy * ny
+                    if vn < 0:
+                        p.vx -= 1.2 * vn * nx
+                        p.vy -= 1.2 * vn * ny
+                        p.vx *= 0.8
+                        p.vy *= 0.8
+                        p.h += (o * (fx * ny - fy * nx)) * vn * 0.03
+                        if -vn > 0.8:
+                            bins.dent(bi, nx, ny, -vn)
+                        events.append(("bin", -vn, qx, qy, nx, ny))
     return events
 
 
@@ -4772,6 +4792,9 @@ class Sim:
             world.garbage_sites = garbage.make_sites(world)          # waste containers along the kerbs (and the trucks' stops at them)
         self.stations = self.traffic.stn = stations.Stations(self)
         self.garbage = garbage.Garbage(self, world.garbage_sites)
+        world.bins = self.garbage                                    # cars collide with the containers (actors.collide_static)
+        if hasattr(world, "drop_signs_on_asphalt"):
+            world.drop_signs_on_asphalt()                            # no traffic sign stands on a carriageway
         self.clock = clock.GameClock(17.0)
         self.base_cars, self.base_peds = n_cars, n_peds
         self._cull_t = 0.0

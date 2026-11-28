@@ -18,7 +18,7 @@ from roadvault.mesh import Mesh, polys
 from roadvault.road_candidate import Edge, compile_scene, crossing_span, road_edge
 from roadvault.road_inference import at_grade, infer_layout, normalize_ways, road_arms, lane_transition_profiles, align_slip_forks
 from roadvault.run_candidate import DRIVE, WALK, infer_site, read_elements, site_inputs
-from roadvault.traffic_furniture import draw_device, draw_gantry
+from roadvault.traffic_furniture import GANTRY_CLEARANCE, draw_device, draw_gantry
 
 GLAVINOV = Path(__file__).with_name("roadvault") / "partizanski_glavinov.json"
 REVIEWED_RADIUS = 88
@@ -258,8 +258,13 @@ def _furniture_sink(mesh, graph, offset, controls, owns, junction=None):
                 continue
             if kind == "vehicle_gantry":
                 draw_gantry(furniture, device, live=True)
+                a_, b_ = (list(map(float, q)) for q in device["supports"])
+                for q, other in ((a_, b_), (b_, a_)):                 # each support is solid; knocking one over takes the beam with it
+                    controls["posts"].append((float(q[0] + ox), float(q[1] + oy), 0.2, -1.0, GANTRY_CLEARANCE + 1.0,
+                                              (0.9, 4.0, GANTRY_CLEARANCE + 1.6, float(other[0] - q[0]), float(other[1] - q[1]))))
             else:
                 draw_device(furniture, kind, position, device["facing"], live=True)
+                controls["posts"].append((float(position[0] + ox), float(position[1] + oy), 0.1, -1.0, 3.5 if kind == "vehicle_signal" else 2.9))
             facing = tuple(device["facing"])
             if kind == "pedestrian_signal":
                 node = junction or bindings.get(way, (None, None))[0]
@@ -306,7 +311,7 @@ def build_site(source, index, edges, edge_ids):
             site_edges, walks, greens = site_inputs(layout, source.osm, bounds, _optional_elements(source.osm / "roads.json"),
                                                     _optional_elements(source.osm / "areas.json"))
         mesh = TileMesh(translate(site["core"], -ox, -oy))
-        mesh.controls = {"signals": [], "heads": [], "crossings": []}
+        mesh.controls = {"signals": [], "heads": [], "crossings": [], "posts": []}
         x0, y0, x1, y1 = site["core"].bounds
         px, py = math.floor(x0 * 2), math.floor(y0 * 2)
         mesh.surface = Image.new("L", (math.ceil(x1 * 2) - px + 1, math.ceil(y1 * 2) - py + 1))
@@ -395,7 +400,7 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
     covered = unary_union([translate(site["core"], -tx, -ty).intersection(tile)
                            for i, site in enumerate(source.sites) if i not in skip_sites])
     mesh = TileMesh(tile.difference(covered))
-    mesh.controls = {"signals": [], "heads": [], "crossings": []}
+    mesh.controls = {"signals": [], "heads": [], "crossings": [], "posts": []}
     size = round(radius * 4)
     mesh.surface = Image.new("L", (size, size))
     mesh.surface_origin = (-radius, -radius)
