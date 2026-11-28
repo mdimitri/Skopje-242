@@ -1,0 +1,1360 @@
+"""Wanted level: a 6-star policing system in the manner of the GTA games (own code, own numbers).
+
+CRIMES -> HEAT -> STARS.  Everything the player does wrong (punching or shooting people, running them over, carjacking, stealing
+a police car, blowing things up, hurting an officer ...) is a crime with a heat value.  A crime only counts once somebody has
+reported it: a cop who saw it, a pedestrian or driver who saw it and had time to phone (kill the witness first and nothing
+happens), or - for loud crimes (gunfire, explosions) - anybody within earshot.  The heat adds up; stars are thresholds on it.
+
+STATES.  pursuit = at least one officer can see you; search = they lost you (stars flash, the officers comb the area round the
+last place they saw you); stay out of sight for a while and the stars go.  Also lost by: a re-spray (stations.py calls
+sim.clear_wanted), being arrested (Compounds' bust screen, you are let out at the nearest police station), dying, or the
+debug switch.
+
+RESPONSE per star (PLAN): 1: patrol cars, they arrest you and shoot only if you hurt an officer; 2: more cars, they shoot if you
+are armed or hostile; 3: cars shoot on sight, a helicopter, a roadblock ahead of you; 4: special-unit vans (Марица), gunship,
+two roadblocks; 5: army Хамер trucks with soldiers and a second gunship, army roadblocks; 6: the БТР-80 with its 30 mm gun.
+
+Patrol cars, vans, army trucks and the БТР are ordinary Bodies steered by a pursuit controller (road route when far, straight
+pursuit when close, reverse when stuck); their crews are Peds in mode "guard" (the one Compounds uses, so nothing else in the game
+touches them) that get out, chase, arrest and shoot.  Helicopters fly with actors.fly() driven by Body.ai_inp.
+
+Off by default in runDebug.bat (cfg "wanted_on", set in main.py); Опции > Дебаг has the switch and a star picker.
+Texts are Macedonian and live here, not in text/ (hand-edited folder)."""
+import math
+import random
+import types
+
+import numpy as np
+
+import actors
+import clock
+import vehicles
+from crosswalks import begin_frame, crosses_wall, walk_path
+from driving import brake_speed, follow_speed
+
+# ------------------------------------------------------------------------------------------------ numbers
+STAR_HEAT = (0.0, 20.0, 70.0, 160.0, 320.0, 600.0, 1000.0)       # heat that earns star n
+HEAT_MAX = 1400.0
+EVADE_S = (0, 16, 26, 38, 54, 72, 95)                            # seconds out of sight (and not cornered) before the stars go
+SIGHT_M = (0, 55, 65, 75, 85, 95, 105)                           # how far an officer sees you (less at night)
+HELI_SIGHT = 130.0
+LOSE_S = 3.5                                                     # seconds without a sighting before the stars start to flash
+CORNER_M = 32.0                                                  # an officer this close stops the evade clock
+# (patrol cars, special vans, army trucks, БТР, helicopters, roadblocks) wanted at once per star level
+PLAN = {1: (2, 0, 0, 0, 0, 0), 2: (4, 0, 0, 0, 0, 0), 3: (5, 0, 0, 0, 1, 1), 4: (5, 2, 0, 0, 1, 2), 5: (4, 2, 2, 0, 2, 2), 6: (4, 2, 3, 1, 2, 3)}
+ROLES = ("patrol", "van", "army", "apc")
+CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
+BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
+HP = {"patrol": 150.0, "van": 240.0, "army": 260.0, "block": 170.0}
+FOOT_SPEED = {"patrol": 5.5, "van": 5.9, "army": 5.7, "block": 0.0}
+# role -> (weapon name for the sound, damage per hit, seconds between shots, range m, spread rad, shots per burst, pause after a burst s)
+GUN = {"patrol": ("pistol", 8.0, 1.0, 36.0, 0.05, 1, 0.0), "van": ("smg", 7.0, 0.15, 44.0, 0.07, 4, 0.9),
+       "army": ("kalash", 9.0, 0.13, 70.0, 0.045, 5, 0.7), "block": ("pistol", 8.0, 0.9, 40.0, 0.05, 1, 0.0)}
+CRUISE = (0.0, 20.0, 24.0, 27.0, 30.0, 31.0, 32.0)               # top cruising speed of a chasing car per star (m/s)
+
+# crime -> (heat, needs a witness, loud: heard from afar).  Texts in the banner when the star count rises are below.
+CRIMES = {"assault": (8.0, True, False), "ko": (6.0, True, False), "kill": (28.0, True, False), "gunfire": (9.0, False, True),
+          "crash": (3.0, True, False), "carjack": (30.0, True, False), "theft": (10.0, True, False),
+          "theft_police": (80.0, False, False), "theft_service": (35.0, True, False), "assault_cop": (100.0, False, False),
+          "kill_cop": (240.0, False, True), "assault_soldier": (130.0, False, False), "kill_soldier": (300.0, False, True),
+          "cop_car": (45.0, False, False), "wreck_cop": (150.0, False, True), "blast": (45.0, False, True)}
+COOL = {"gunfire": 3.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop": 2.5, "assault_soldier": 2.5, "kill": 0.4}
+HOSTILE = ("gunfire", "assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "cop_car", "wreck_cop", "blast")
+COP_SIDE = ("assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "theft_police", "cop_car", "wreck_cop")   # the victim is the police: they know at once
+
+TXT_FIRST = "ПОТЕРА! Полицијата те бара"
+TXT_UP = "Потера: %d %s"
+TXT_SEEN = "Те видоа!"
+TXT_LOST = "Те изгубија од вид - скриј се!"
+TXT_CLEAR = {"evaded": "Ја изгуби полицијата. Слободен си.", "respray": "Новата боја те скри од полицијата.", "busted": "", "wasted": "",
+             "debug": "Ѕвездите се избришани (дебаг).", "off": ""}
+SHOUT = {"stop": ("Полиција! Стој!", "Стој! Полиција!", "Застани веднаш!", "Не мрдај!", "Рацете каде ги гледам!"),
+         "arrest": ("Лези на земја!", "Доста беше, уапсен си!", "Рацете горе!"),
+         "fire": ("Пукај!", "Отвори оган!", "Има оружје!", "Го гаѓаат полицајци!"),
+         "seen": ("Таму е!", "Го гледам!", "Контакт! Контакт!", "Тој е! Тој е!"),
+         "lost": ("Го изгубивме.", "Каде отиде?", "Прочешлајте го подрачјето!", "Не може да е далеку.")}
+ARMY_SHOUT = {"stop": ("Војска! Стој!", "Предади се!", "Стој или пукаме!"), "fire": ("Оган!", "Цели го!", "Уништете го!"),
+              "seen": ("Цел во видно поле!", "Го имам!"), "lost": ("Цел изгубена.", "Пребарај го секторот!")}
+
+
+def level_of(heat):
+    n = 0
+    for i in range(1, 7):
+        if heat >= STAR_HEAT[i]:
+            n = i
+    return n
+
+
+def _wrap(a):
+    return (a + math.pi) % math.tau - math.pi
+
+
+class Me:
+    """The player this frame: on foot (wk) or in a vehicle (car)."""
+    __slots__ = ("x", "y", "vx", "vy", "car", "wk", "hidden")
+
+    def __init__(self, x, y, vx, vy, car, wk):
+        self.x, self.y, self.vx, self.vy, self.car, self.wk = x, y, vx, vy, car, wk
+        self.hidden = bool(wk is not None and getattr(wk, "indoor", None) is not None)      # inside the GTC mall: nobody sees you
+
+    @property
+    def speed(self):
+        return math.hypot(self.vx, self.vy)
+
+
+class Unit:
+    """A police / army vehicle with its crew, a roadblock (role "block", no vehicle of its own to drive) or a helicopter (role "heli")."""
+
+    def __init__(self, role, body):
+        self.role, self.body = role, body
+        self.state = "drive"                   # drive | foot (crew out) | recall (crew walking back) | leave | wreck
+        self.crew = []                         # crew standing / running about outside
+        self.inside = CREW.get(role, 0)        # crew still in the vehicle (or still to get out)
+        self.path, self.pi = [], 0
+        self.replan = 0.0
+        self.stuck = 0.0
+        self.rev = 0.0
+        self.rev_steer = 1.0
+        self.age = 0.0
+        self.clear_t = 0.0
+        self.clear = False                     # straight line to the goal free of walls
+        self.thr = 0.0
+        self.far_t = 0.0
+        self.jam_t = 0.0                       # seconds crawling in traffic near the player: the crew gets out and runs
+        self.said = 0.0
+        self.phase = random.random() * math.tau          # helicopters: where on its circle
+        self.gun_cd = 0.0
+        self.burst = 0
+        self.los_t, self.los = 0.0, False       # БТР: line of sight to you, refreshed every 0.3 s
+        self.cars = []                         # roadblock: its cars
+        self.centre = None
+        self.out_t = 0.0                       # seconds the crew has been out (a patrol car lets them go after a while)
+
+
+class Wanted:
+    def __init__(self, sim):
+        self.sim = sim
+        self.rng = random.Random(2424)
+        self.enabled = True              # main.py: cfg "wanted_on"
+        self.active = False              # enabled and the law is on (debug "Без апсење" off), this frame
+        self.heat = 0.0
+        self.level = 0
+        self.state = "none"              # none | pursuit | search
+        self.last_seen = (0.0, 0.0)
+        self.sight_t = self.evade_t = 0.0
+        self.hold_until = 0.0            # the first seconds after the stars rise: the police are still on their way, so the evade clock waits
+        self.hostile_t = 0.0             # seconds since the player fired a gun / hit an officer ... : the police shoot back
+        self.cop_hurt_t = 0.0            # ... and since an officer or soldier was hurt: even a one-star patrol shoots
+        self.t = 0.0
+        self.units = []                  # Unit (cars, vans, trucks, БТР, helicopters, roadblocks)
+        self.pending = []                # reports still being phoned in: [time left, witness, heat, kind, x, y, seen]
+        self.crimes = {}                 # kind -> count (stats, tests)
+        self._cool = {}
+        self._own = set()                # ids of the vehicles the player has driven (getting into one of those is no theft)
+        self._ev_seen = 0
+        self._hp = {}
+        self._dead = set()
+        self._sight_cd = 0.0
+        self._mgr_t = 0.0
+        self._spawn_t = 0.0
+        self._heli_t = 0.0
+        self._block_t = 0.0
+        self._shout_t = 0.0
+        self._routes = 0                 # route searches this frame (one per frame at most)
+        self._emid = None                # drivable edge mid points (roadblock sites), built on first use
+        self._errors = 0
+        self._cfg_stars = 0
+        self.flash = 0.0                 # HUD: flashing phase
+        self.log = print
+        sim.clear_wanted = self.clear_respray            # stations.py calls this after the expensive re-spray
+
+    # ------------------------------------------------------------------ switches (main.py, once a frame)
+    def sync_cfg(self, cfg):
+        """cfg "wanted_on" is the debug switch, cfg "debug_stars" jumps to a star level (menu: Опции > Дебаг)."""
+        stars = int(cfg.get("debug_stars", 0))
+        if stars != self._cfg_stars:
+            self._cfg_stars = stars
+            if stars > 0:
+                cfg["wanted_on"] = True
+            self.enabled = bool(cfg.get("wanted_on", True))
+            self.set_level(stars)
+        self.enabled = bool(cfg.get("wanted_on", True))
+
+    def set_level(self, n):
+        """Debug: jump straight to n stars (0 clears them)."""
+        if n <= 0:
+            self.clear("debug")
+            return
+        me = self._me()
+        if self.level == 0:
+            self.hold_until = self.t + 45.0
+        self.heat = max(self.heat, STAR_HEAT[n]) if self.level >= n else STAR_HEAT[n]
+        self.level = n
+        if me is not None:
+            self.last_seen = (me.x, me.y)
+        self.state, self.sight_t, self.evade_t = "pursuit", 0.0, 0.0
+        self.sim.ev("wanted_up", level=n, first=False, text=TXT_UP % (n, self._star_word(n)))
+
+    @staticmethod
+    def _star_word(n):
+        return "ѕвезда" if n == 1 else "ѕвезди"
+
+    # ------------------------------------------------------------------ the frame
+    def update(self, dt):
+        try:
+            self._update(dt)
+        except Exception as e:  # noqa: BLE001 - a broken police system must never take the game down (like main.Guard)
+            import traceback
+            self._errors += 1
+            if self._errors <= 3:
+                self.log("[wanted] error %d: %r\n%s" % (self._errors, e, traceback.format_exc()))
+            if self._errors >= 6:
+                self.log("[wanted] too many errors: switched off")
+                self.enabled = False
+                self._wipe()
+
+    def _update(self, dt):
+        sim = self.sim
+        self.flash = (self.flash + dt) % 1.0
+        if sim.client:
+            return
+        self.active = bool(self.enabled and not getattr(sim, "cfg_ignore_law", False))
+        if not self.active:
+            if self.level or self.units or self.pending:
+                self.clear("off")
+            self._ev_seen = len(sim.events)
+            return
+        self.t += dt
+        self._routes = 0
+        begin_frame()
+        me = self._me()
+        if me is None:
+            return
+        if me.car is not None:
+            self._own.add(id(me.car))
+        self.hostile_t = max(0.0, self.hostile_t - dt)
+        self.cop_hurt_t = max(0.0, self.cop_hurt_t - dt)
+        self._scan_events(me)
+        self._watch_police()
+        self._phone(dt)
+        if self.level == 0:
+            self.heat = max(0.0, self.heat - dt * 0.25)             # a single punch is forgotten
+            if self.units:
+                self._release_all()
+            self._tick_units(dt, me)
+            return
+        if self._player_down():
+            self.clear("wasted")
+            return
+        self._sight(dt, me)
+        self._manage(dt, me)
+        self._tick_units(dt, me)
+
+    def _me(self):
+        sim = self.sim
+        if sim.mode == "car" and sim.car is not None:
+            c = sim.car
+            return Me(c.x, c.y, c.vx, c.vy, c, None)
+        wk = sim.walker
+        if wk is None:
+            return None
+        return Me(wk.x, wk.y, wk.vx, wk.vy, None, wk)
+
+    def _player_down(self):
+        wk = self.sim.walker
+        return self.sim.mode == "foot" and wk is not None and wk.health <= 0
+
+    # ------------------------------------------------------------------ what the player did (events and hit points)
+    def _scan_events(self, me):
+        evs = self.sim.events
+        if len(evs) < self._ev_seen:
+            self._ev_seen = 0
+        new = evs[self._ev_seen:]
+        self._ev_seen = len(evs)
+        for kind, d in new:
+            if kind == "busted":
+                self.clear("busted")
+                return
+            fn = getattr(self, "_ev_" + kind, None)
+            if fn is not None:
+                fn(d, me)
+
+    def _victim(self, x, y, r=1.6, modes=None):
+        best, bd = None, r * r
+        for p in self.sim.peds.list:
+            if modes is not None and p.mode not in modes:
+                continue
+            d2 = (p.x - x) ** 2 + (p.y - y) ** 2
+            if d2 < bd:
+                best, bd = p, d2
+        return best
+
+    def _kind_of(self, p, killed):
+        """Crime name for hurting / killing this ped: officers and soldiers weigh more."""
+        if p is not None and p.mode in ("guard", "dead", "air") and p.arch == vehicles.COP and getattr(p, "w_unit", None) is not None:
+            return "kill_cop" if killed else "assault_cop"
+        if p is not None and p.arch == vehicles.COP and p.mode in ("guard", "dead"):
+            return "kill_cop" if killed else "assault_cop"
+        if p is not None and p.arch == vehicles.SOLDIER and p.mode in ("guard", "dead", "air"):
+            return "kill_soldier" if killed else "assault_soldier"
+        return "kill" if killed else "assault"
+
+    def _ev_punch(self, d, me):
+        if d.get("hit") and me.wk is not None:
+            p = self._victim(d["x"], d["y"], 1.8, ("walk", "flee", "rage", "fight", "brawl", "guard", "queue", "board", "alight", "play"))
+            if p is not None:
+                self.crime(self._kind_of(p, False), p.x, p.y, p)
+
+    _ev_kick = _ev_punch
+
+    def _ev_swing(self, d, me):
+        if d.get("hit") and me.wk is not None:
+            p = self._victim(d["x"], d["y"], 1.0)
+            if p is not None and p.mode not in ("dead", "air"):
+                self.crime(self._kind_of(p, False), p.x, p.y, p)
+
+    def _ev_hit(self, d, me):
+        if d.get("npc"):
+            return                                             # a cop's or soldier's bullet, not yours
+        if me.wk is not None and self.sim.walker is not None and math.hypot(d["x"] - me.x, d["y"] - me.y) < 60.0:
+            p = self._victim(d["x"], d["y"], 0.7)
+            if p is not None and p.mode not in ("dead", "air", "ko"):
+                self.crime(self._kind_of(p, False), p.x, p.y, p)
+
+    def _ev_ko(self, d, me):
+        p = self._victim(d["x"], d["y"], 1.0)
+        self.crime("ko", d["x"], d["y"], p)
+
+    def _ev_ped_shot(self, d, me):
+        if d.get("npc"):
+            return
+        p = self._victim(d["x"], d["y"], 1.0, ("dead", "air"))
+        self.crime(self._kind_of(p, True), d["x"], d["y"], p)
+
+    def _ev_ped_hit(self, d, me):
+        b = d.get("body")
+        if b is not None and b.player_car:
+            self.crime(self._kind_of(d.get("ped"), True), d["ped"].x, d["ped"].y, d.get("ped"))
+
+    def _ev_gunfire(self, d, me):
+        if d.get("by") or math.hypot(d["x"] - me.x, d["y"] - me.y) > 3.5:
+            return
+        self.crime("gunfire", d["x"], d["y"])
+
+    def _ev_rocket(self, d, me):
+        self.crime("blast", d["x"], d["y"])
+
+    def _ev_explode(self, d, me):
+        b = d["body"]
+        if getattr(b, "w_unit", None) is not None or getattr(b, "police", False):
+            if self.hostile_t > 0 or self.level > 0:
+                self.crime("wreck_cop", b.x, b.y, b)
+        elif self.hostile_t > 0 and math.hypot(b.x - me.x, b.y - me.y) < 45.0:
+            self.crime("blast", b.x, b.y, b, 0.6)
+
+    def _ev_stolen(self, d, me):
+        b = d["body"]
+        if getattr(b, "police", False):
+            self.crime("theft_police", b.x, b.y, b)
+        elif b.kind in clock.EMERGENCY:
+            self.crime("theft_service", b.x, b.y, b)
+        elif id(b) not in self._own:
+            self.crime("carjack", b.x, b.y, b)
+
+    def _ev_enter(self, d, me):
+        b = d["body"]
+        if getattr(b, "police", False):
+            self.crime("theft_police", b.x, b.y, b)
+        elif b.kind in clock.EMERGENCY:
+            self.crime("theft_service", b.x, b.y, b)
+        elif id(b) not in self._own and b.kind not in vehicles.BIKES:
+            self.crime("theft", b.x, b.y, b)
+
+    def _ev_crash(self, d, me):
+        b = d.get("body")
+        if b is None or not b.player_car or d.get("kind") != "car" or d.get("impact", 0) < 4.5:
+            return
+        for u in self.units:
+            if u.body is not None and math.hypot(u.body.x - d["x"], u.body.y - d["y"]) < 7.0:
+                return                                         # you were chased into it, not a new crime
+        for c in self.sim.compounds.list if getattr(self.sim, "compounds", None) else ():
+            if c.kind == "police" and c.near(d["x"], d["y"], 30.0):
+                self.crime("cop_car", d["x"], d["y"])
+                return
+        self.crime("crash", d["x"], d["y"])
+
+    def _watch_police(self):
+        """Officers and soldiers (ours and the compounds' guards) that lose hit points or die near the player: the player's doing."""
+        sim = self.sim
+        me_car = sim.mode == "car" and sim.car is not None and sim.car.speed > 3.0           # a rammed officer counts too
+        seen = []
+        for u in self.units:
+            seen.extend(u.crew)
+        cmp_ = getattr(sim, "compounds", None)
+        if cmp_ is not None:
+            for c in cmp_.list:
+                if c.active:
+                    seen.extend(c.guards)
+        for p in seen:
+            h = self._hp.get(id(p))
+            if p.mode in ("dead", "air"):
+                if id(p) not in self._dead:
+                    self._dead.add(id(p))
+                    if not (self.hostile_t > 0 or me_car):
+                        continue                               # killed by something else (a fire, a crash): not the player's doing
+                    self.crime("kill_soldier" if p.arch == vehicles.SOLDIER else "kill_cop", p.x, p.y, p)
+                continue
+            if h is not None and p.hp < h - 0.01 and (self.hostile_t > 0 or me_car):
+                self.cop_hurt_t = 40.0
+                self.crime("assault_soldier" if p.arch == vehicles.SOLDIER else "assault_cop", p.x, p.y, p)
+            self._hp[id(p)] = p.hp
+        if len(self._hp) > 400:
+            live = {id(p) for p in seen}
+            self._hp = {k: v for k, v in self._hp.items() if k in live}
+
+    # ------------------------------------------------------------------ crimes, witnesses, reports
+    def crime(self, kind, x, y, victim=None, mult=1.0):
+        """Somebody (the player) committed `kind` at (x, y).  It only costs heat if somebody reports it."""
+        if not self.active:
+            return
+        heat, need_w, loud = CRIMES[kind]
+        key = (kind, id(victim) if victim is not None else None)
+        if self.t < self._cool.get(key, -1.0):
+            return
+        self._cool[key] = self.t + COOL.get(kind, 1.5)
+        if len(self._cool) > 300:
+            self._cool = {k: v for k, v in self._cool.items() if v > self.t}
+        if kind in HOSTILE:
+            self.hostile_t = 25.0
+        if kind in COP_SIDE and kind != "theft_police":
+            self.cop_hurt_t = 40.0
+        heat *= mult
+        witness, delay, seen = None, 0.0, False
+        cop = self._cop_near(x, y, 70.0)
+        if cop is not None:
+            seen = True
+        elif kind in COP_SIDE:
+            delay = 0.8                                             # the officer radios it in
+        else:
+            witness = self._civ_near(x, y, 32.0, True, victim)
+            if witness is None and loud:
+                witness = self._civ_near(x, y, 110.0, False, victim)
+                if witness is None and self._cop_near(x, y, 150.0, False) is not None:
+                    delay = 3.0
+                elif witness is None:
+                    return                                         # nobody within earshot
+            elif witness is None and need_w:
+                return                                             # nobody saw it
+            elif witness is None:
+                delay = 1.5
+            if witness is not None:
+                delay = self.rng.uniform(1.0, 2.6) + math.hypot(witness.x - x, witness.y - y) / 100.0
+        self.crimes[kind] = self.crimes.get(kind, 0) + 1
+        if delay <= 0.0:
+            self._add_heat(heat, kind, x, y, seen)
+        else:
+            self.pending.append([delay, witness, heat, kind, x, y, seen])
+
+    def _cop_near(self, x, y, r, los=True):
+        for px, py, _k in self._watchers():
+            if (px - x) ** 2 + (py - y) ** 2 < r * r and (not los or not crosses_wall(self.sim.w, px, py, x, y)):
+                return (px, py)
+        return None
+
+    def _civ_near(self, x, y, r, los, victim):
+        sim = self.sim
+        best, bd = None, r * r
+        for p in sim.peds.list:
+            if p.mode in ("dead", "air", "ko", "guard", "svc", "crew") or p is victim and p.mode in ("ko",):
+                continue
+            d2 = (p.x - x) ** 2 + (p.y - y) ** 2
+            if d2 < bd and (not los or not crosses_wall(sim.w, p.x, p.y, x, y)):
+                best, bd = p, d2
+        for c in sim.traffic.cars:
+            d2 = (c.x - x) ** 2 + (c.y - y) ** 2
+            if d2 < min(bd, 25.0 ** 2 if los else 1e18):
+                best, bd = c, d2
+        return best
+
+    def _alive_witness(self, who):
+        if who is None:
+            return True
+        if isinstance(who, actors.Ped):
+            return who in self.sim.peds.list and who.mode not in ("dead", "air", "ko")
+        return who in self.sim.traffic.cars
+
+    def _phone(self, dt):
+        keep = []
+        for r in self.pending:
+            r[0] -= dt
+            if not self._alive_witness(r[1]):
+                continue                                           # the witness was silenced before the call went through
+            if r[0] <= 0:
+                self._add_heat(r[2], r[3], r[4], r[5], r[6])
+            else:
+                keep.append(r)
+        self.pending = keep
+
+    def _add_heat(self, h, kind, x, y, seen):
+        sim = self.sim
+        prev = self.level
+        self.heat = min(HEAT_MAX, self.heat + h)
+        lvl = level_of(self.heat)
+        me = self._me()
+        if lvl > self.level:
+            self.level = lvl
+            sim.ev("wanted_up", level=lvl, first=prev == 0, text=TXT_FIRST if prev == 0 else TXT_UP % (lvl, self._star_word(lvl)))
+        if self.level == 0:
+            return
+        if prev == 0:
+            self.state, self.sight_t, self.evade_t = ("pursuit" if seen else "search"), 0.0, 0.0
+            self.hold_until = self.t + 20.0 + 5.0 * self.level
+            self.last_seen = (me.x, me.y) if seen and me is not None else (x, y)
+        else:
+            self.evade_t = 0.0                                     # a fresh crime restarts the clock
+            if seen and me is not None:
+                self.last_seen = (me.x, me.y)
+            elif self.state == "search":
+                self.last_seen = (x, y)
+
+    # ------------------------------------------------------------------ who can see the player
+    def _watchers(self):
+        """(x, y, kind) of everything that can spot or hear the player: officers on foot, driving cars, roadblocks, helicopters, station guards."""
+        out = []
+        for u in self.units:
+            if u.role == "heli":
+                if u.body is not None and u.body.alive:
+                    out.append((u.body.x, u.body.y, "heli"))
+                continue
+            for p in u.crew:
+                if p.mode == "guard":
+                    out.append((p.x, p.y, "foot"))
+            if u.body is not None and u.state in ("drive", "recall", "leave") and u.body.alive and u.role != "block":
+                out.append((u.body.x, u.body.y, "car"))
+        cmp_ = getattr(self.sim, "compounds", None)
+        if cmp_ is not None:
+            for c in cmp_.list:
+                if c.active and c.kind == "police":
+                    for p in c.guards:
+                        if p.mode == "guard":
+                            out.append((p.x, p.y, "foot"))
+        return out
+
+    def _sight(self, dt, me):
+        self._sight_cd -= dt
+        if self._sight_cd > 0:
+            return
+        self._sight_cd = 0.25
+        sim, w = self.sim, self.sim.w
+        R = SIGHT_M[self.level] * (1.0 - 0.35 * sim.clock.dark)
+        seen_by = None
+        near = False
+        if not me.hidden:
+            for x, y, k in self._watchers():
+                d2 = (x - me.x) ** 2 + (y - me.y) ** 2
+                if d2 < CORNER_M ** 2:
+                    near = True
+                if seen_by is None and ((k == "heli" and d2 < HELI_SIGHT ** 2) or (d2 < R * R and not crosses_wall(w, x, y, me.x, me.y))):
+                    seen_by = k
+        if seen_by is not None:
+            self.sight_t = 0.0
+            self.last_seen = (me.x, me.y)
+            if self.state != "pursuit":
+                self.state, self.evade_t = "pursuit", 0.0
+                sim.ev("wanted_seen", text=TXT_SEEN)
+                self._say("seen")
+            return
+        self.sight_t += 0.25
+        if self.state == "pursuit" and self.sight_t > LOSE_S and self.t >= self.hold_until:
+            self.state = "search"
+            sim.ev("wanted_lost", text=TXT_LOST)
+            self._say("lost")
+        if self.state == "search" and not near and self.t >= self.hold_until:
+            self.evade_t += 0.25
+            if self.evade_t >= EVADE_S[self.level]:
+                self.clear("evaded")
+
+    def evade_fraction(self):
+        return min(1.0, self.evade_t / EVADE_S[self.level]) if self.level and self.state == "search" else 0.0
+
+    def _say(self, key):
+        """One officer near the player says a line (the speech system voices it); not more than one every few seconds."""
+        if self.t < self._shout_t:
+            return
+        me = self._me()
+        best, bd = None, 1e18
+        for u in self.units:
+            for p in u.crew:
+                d2 = (p.x - me.x) ** 2 + (p.y - me.y) ** 2
+                if p.mode == "guard" and d2 < bd and d2 < 70.0 ** 2:
+                    best, bd = p, d2
+        if best is None:
+            return
+        army = best.arch == vehicles.SOLDIER
+        lines = (ARMY_SHOUT if army else SHOUT).get(key) or SHOUT[key]
+        self._shout_t = self.t + 3.5
+        self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best))
+
+    # ------------------------------------------------------------------ ending it
+    def clear_respray(self):
+        self.clear("respray")
+
+    def clear(self, reason):
+        """Stars gone: the units drive / walk / fly off (and are removed once out of sight)."""
+        had = self.level > 0
+        self.heat, self.level, self.state = 0.0, 0, "none"
+        self.sight_t = self.evade_t = 0.0
+        self.pending = []
+        self.hostile_t = self.cop_hurt_t = 0.0
+        if reason in ("off", "wasted"):
+            self._wipe()
+        else:
+            self._release_all()
+        if had and reason != "off":
+            self.sim.ev("wanted_clear", reason=reason, text=TXT_CLEAR.get(reason, ""))
+
+    def _release_all(self):
+        for u in self.units:
+            if u.state != "leave":
+                self._leave(u)
+
+    def _wipe(self):
+        """Remove every police unit at once (switched off, player dead)."""
+        for u in list(self.units):
+            self._drop(u)
+        self.units = []
+        self.pending = []
+        self._hp.clear()
+        self._dead.clear()
+
+    # ------------------------------------------------------------------ keeping the right number of units about
+    def _count(self, role):
+        return sum(1 for u in self.units if u.role == role and u.state != "leave")
+
+    def _manage(self, dt, me):
+        if self.t < self._mgr_t:
+            return
+        self._mgr_t = self.t + 0.5
+        plan = PLAN[self.level]
+        scale = 1.0 if self.state == "pursuit" else 0.6
+        need = [int(math.ceil(n * scale)) for n in plan]
+        for i, role in enumerate(ROLES):
+            while self._count(role) > need[i] + (0 if self.state == "pursuit" else 1):       # (surplus after a drop in stars)
+                extra = next(u for u in reversed(self.units) if u.role == role and u.state != "leave")
+                self._leave(extra)
+            if self._count(role) < need[i] and self.t >= self._spawn_t:
+                if self._spawn_car(role, me):
+                    self._spawn_t = self.t + 1.1
+                    break
+        if self._count("heli") > need[4]:
+            self._leave(next(u for u in reversed(self.units) if u.role == "heli" and u.state != "leave"))
+        elif self._count("heli") < need[4] and self.t >= self._heli_t:
+            self._heli_t = self.t + 6.0
+            self._spawn_heli(me)
+        if self.state == "pursuit" and me.car is not None and me.speed > 6.0 and self._count("block") < need[5] and self.t >= self._block_t:
+            self._block_t = self.t + 12.0
+            self._spawn_block(me)
+
+    def _on_screen(self, x, y, margin=25.0):
+        vr = getattr(self.sim, "view_rect", None)
+        if vr is not None:
+            return vr[0] - margin <= x <= vr[2] + margin and vr[1] - margin <= y <= vr[3] + margin
+        fx, fy = self.sim.focus()[:2]
+        return (x - fx) ** 2 + (y - fy) ** 2 < 130.0 ** 2
+
+    def _graph(self):
+        sv = self.sim.services
+        sv._graph()
+        return sv
+
+    def _route(self, x0, y0, x1, y1):
+        """Lane waypoints (x, y, speed) from the road node nearest (x0, y0) to the one nearest (x1, y1); one search a frame."""
+        if self._routes >= 1:
+            return None
+        self._routes += 1
+        path = self._graph().route(x0, y0, x1, y1)
+        return path or []
+
+    def _spawn_car(self, role, me):
+        sim, rng = self.sim, self.rng
+        sv = self._graph()
+        if not sv._nodes:
+            return False
+        d2 = np.square(sv._node_xy[:, 0] - me.x) + np.square(sv._node_xy[:, 1] - me.y)
+        lo, hi = (150.0, 260.0) if role != "apc" else (200.0, 300.0)
+        idx = np.nonzero((d2 > lo * lo) & (d2 < hi * hi))[0]
+        if not len(idx):
+            return False
+        for k in rng.sample(list(idx), min(6, len(idx))):
+            x, y = (float(v) for v in sv._node_xy[k])
+            if self._on_screen(x, y):
+                continue
+            path = sv.route(x, y, me.x, me.y)
+            if len(path) < 3:
+                continue
+            h = math.atan2(path[1][1] - path[0][1], path[1][0] - path[0][0])
+            b = self._new_body(role, path[0][0], path[0][1], h)
+            if b is None:
+                continue
+            u = Unit(role, b)
+            u.path, u.pi = path, 1
+            self.units.append(u)
+            sim.ev("siren_on", x=b.x, y=b.y, kind=b.kind)
+            return True
+        return False
+
+    def _new_body(self, role, x, y, h, probe=True):
+        sim, w = self.sim, self.sim.w
+        kind = BODY_KIND[role]
+        b = (actors.Apc if role == "apc" else actors.Body)(x, y, h, kind, 0)
+        b.az = w.ground_y(x, y)
+        if probe:
+            if actors._bld_top(w, x, y) is not None:
+                return None
+            actors.collide_static(b, w)
+            if math.hypot(b.x - x, b.y - y) > 0.05:
+                return None
+            r2 = (vehicles.HALF_L[kind] + 3.0) ** 2
+            if any((o.x - x) ** 2 + (o.y - y) ** 2 < r2 for o in sim.bodies) or any((c.x - x) ** 2 + (c.y - y) ** 2 < r2 for c in sim.traffic.cars):
+                return None
+        b.empty, b.service, b.police, b.locked = False, True, True, True
+        b.hostile = role == "apc"                                   # its shells count as enemy fire (projectiles._npc)
+        b.siren = kind in vehicles.SIREN_SOUND
+        b.fuel = 1.0
+        b.ctl = (0.0, 0.0, True)
+        if role == "apc":
+            b.ammo = 9999
+        sim.bodies.append(b)
+        return b
+
+    # ------------------------------------------------------------------ helicopters
+    def _spawn_heli(self, me):
+        sim, w = self.sim, self.sim.w
+        a = self.rng.uniform(0, math.tau)
+        x, y = me.x + math.cos(a) * 280.0, me.y + math.sin(a) * 280.0
+        x = max(-w.hx + 60, min(w.hx - 60, x))
+        y = max(-w.hy + 60, min(w.hy - 60, y))
+        b = actors.Heli(x, y, a + math.pi, vehicles.POLHELI, 0)
+        b.az = w.ground_y(x, y) + 60.0
+        b.fuel, b.rpm, b.empty, b.service, b.police, b.locked = 1.0, 1.0, False, True, True, True
+        b.ai_pilot = b.hostile = True
+        b.ai_inp = {"throttle": 1.0, "steer": 0.0, "handbrake": False, "run": False}
+        b.ctl = (0.0, 0.0, False)
+        sim.bodies.append(b)
+        u = Unit("heli", b)
+        u.inside = 0
+        self.units.append(u)
+
+    def _tick_heli(self, u, dt, me):
+        b, w = u.body, self.sim.w
+        if not b.alive:
+            b.ai_inp = None
+            u.state = "wreck"
+            return
+        floor = actors._heli_floor(b, w)
+        if u.state == "leave":
+            tx, ty, want = b.x + math.cos(b.h) * 400.0, b.y + math.sin(b.h) * 400.0, 90.0
+        else:
+            cx, cy = (me.x, me.y) if self.state == "pursuit" else self.last_seen
+            u.phase += dt * (0.30 if self.state == "pursuit" else 0.18)
+            rad = 34.0 if self.state == "pursuit" else 70.0
+            tx, ty, want = cx + math.cos(u.phase) * rad, cy + math.sin(u.phase) * rad, 42.0
+        err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
+        d = math.hypot(tx - b.x, ty - b.y)
+        thr = (1.0 if d > 90.0 else max(0.18, d / 70.0)) * (0.35 if abs(err) > 1.0 else 1.0)
+        alt = b.az - floor
+        b.ai_inp = {"throttle": thr, "steer": max(-1.0, min(1.0, err * 1.6)), "handbrake": alt < want - 4.0, "run": alt > want + 6.0}
+        u.gun_cd = max(0.0, u.gun_cd - dt)
+        if u.state != "leave" and self.state == "pursuit" and self.level >= 4 and not me.hidden:
+            dm = math.hypot(me.x - b.x, me.y - b.y)
+            if dm < 95.0 and u.gun_cd <= 0 and abs(_wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)) < 1.9:
+                u.burst += 1
+                u.gun_cd = 0.12 if u.burst % 9 else 1.4
+                a = math.atan2(me.y + me.vy * dm / 38.0 - b.y, me.x + me.vx * dm / 38.0 - b.x) + self.rng.uniform(-0.1, 0.1)
+                self.sim.shots.fire(b.x + math.cos(a) * 3.0, b.y + math.sin(a) * 3.0, a, "bullet", 6.5, 110.0, 30.0, src=b)
+                self.sim.ev("gunfire", x=b.x, y=b.y, kind="kalash", by="cop")
+        if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0:
+            self._drop(u)
+
+    # ------------------------------------------------------------------ roadblocks
+    def _spawn_block(self, me):
+        w, rng = self.sim.w, self.rng
+        if self._emid is None:
+            ids = [i for i, e in enumerate(w.edges) if e["drive"] and e["len"] >= 26 and e["cls"] not in ("service", "living_street")]
+            self._emid = (ids, np.array([w.edge_point(w.edges[i], w.edges[i]["len"] / 2)[:2] for i in ids], np.float64).reshape(-1, 2))
+        ids, mid = self._emid
+        if not ids:
+            return
+        sp = me.speed or 1.0
+        fx, fy = me.vx / sp, me.vy / sp
+        dx, dy = mid[:, 0] - me.x, mid[:, 1] - me.y
+        d = np.hypot(dx, dy)
+        ahead = (dx * fx + dy * fy) / np.maximum(d, 1.0)
+        ok = np.nonzero((d > 170.0) & (d < 280.0) & (ahead > 0.55))[0]
+        for k in rng.sample(list(ok), min(5, len(ok))):
+            e = w.edges[ids[k]]
+            x, y, ex, ey = w.edge_point(e, e["len"] / 2)
+            if self._on_screen(x, y, 5.0):
+                continue
+            self._build_block(e, x, y, ex, ey, me)
+            return
+
+    def _build_block(self, e, x, y, ex, ey, me):
+        army = self.level >= 5
+        role = "army" if army else "patrol"
+        nx, ny = -ey, ex
+        width = e["w"]
+        n = max(2, min(4, int(math.ceil(width / 4.0))))
+        u = Unit("block", None)
+        u.inside, u.centre = 0, (x, y)
+        away = 1.0 if (ex * me.vx + ey * me.vy) > 0 else -1.0            # which way along the road the player comes from is the other way
+        for i in range(n):
+            off = (i - (n - 1) / 2.0) * (width - 1.6) / max(1, n - 1)
+            cx, cy = x + nx * off, y + ny * off
+            h = math.atan2(ey, ex) + math.pi / 2 + (0.3 if i % 2 else -0.3)
+            b = self._new_body(role, cx, cy, h)
+            if b is None:
+                continue
+            b.ctl, b.locked, b.siren = None, True, not army
+            b.w_unit = u
+            u.cars.append(b)
+        if not u.cars:
+            return
+        for i in range(max(2, n)):
+            off = (i - (max(2, n) - 1) / 2.0) * (width - 2.0) / max(1, max(2, n) - 1)
+            cx, cy = x + nx * off - ex * away * 4.5, y + ny * off - ey * away * 4.5
+            p = self._make_cop(u, "block" if not army else "army", cx, cy, math.atan2(me.y - cy, me.x - cx))
+            p.w_st = "hold"
+        u.state = "foot"
+        self.units.append(u)
+
+    # ------------------------------------------------------------------ crews
+    def _make_cop(self, u, role, x, y, h):
+        sim, rng, w = self.sim, self.rng, self.sim.w
+        army = role == "army"
+        p = actors.Ped()
+        p.arch = vehicles.SOLDIER if army else vehicles.COP
+        p.shirt, p.skin = rng.randrange(3), rng.randrange(4)
+        p.hp = HP.get(role, 150.0)
+        p.x, p.y, p.h = x, y, h
+        p.mode, p.t, p.v = "guard", 0.0, 0.0
+        p.svc = True                                        # (no ambulance revives a fallen officer)
+        p.gz = w.level(x, y, -1e9)
+        p.w_unit, p.w_role, p.w_st = u, role, "run"
+        p.w_cd, p.w_lt, p.w_los, p.w_burst, p.w_side = rng.uniform(0.4, 1.2), 0.0, False, 0, rng.choice((-1.0, 1.0))
+        p.w_stuck, p.w_last, p.w_say = 0.0, (x, y), 0.0
+        sim.peds.list.append(p)
+        u.crew.append(p)
+        self._hp[id(p)] = p.hp
+        return p
+
+    def _deploy(self, u, n=None):
+        """The crew gets out at the doors."""
+        b = u.body
+        n = u.inside if n is None else min(n, u.inside)
+        for i in range(n):
+            x, y = actors.door_point(b, 0.8, 1 if i % 2 == 0 else -1)
+            x, y = x + math.cos(b.h) * (i // 2) * -1.1, y + math.sin(b.h) * (i // 2) * -1.1
+            self._make_cop(u, u.role, x, y, b.h)
+        u.inside -= n
+        u.state, u.out_t = "foot", 0.0
+        b.locked = False
+        b.ctl = (0.0, 0.0, True)
+
+    # ------------------------------------------------------------------ per frame: every unit
+    def _tick_units(self, dt, me):
+        for u in list(self.units):
+            u.age += dt
+            u.crew = [p for p in u.crew if p in self.sim.peds.list and p.mode == "guard"]
+            if u.role == "heli":
+                self._tick_heli(u, dt, me)
+                if u.state == "wreck" and (u.body not in self.sim.bodies or u.body.exploded):
+                    self._drop(u)
+                continue
+            if u.role == "block":
+                self._tick_block(u, dt, me)
+                continue
+            b = u.body
+            if b not in self.sim.bodies or b.exploded:
+                self._drop(u)
+                continue
+            if u.state in ("foot", "recall") and not u.crew and not u.inside:       # the whole crew is down or ran off: the car stays, a fresh one is sent
+                self._drop(u, keep_body=True)
+                continue
+            if not b.alive and u.state != "wreck":                     # shot to pieces: the crew bails out and fights on foot
+                if u.inside:
+                    self._deploy(u)
+                u.state = "wreck"
+                b.ctl, b.siren, b.service = None, False, False
+                b.locked = False
+            if u.state == "wreck":
+                self._tick_foot(u, dt, me)
+                if not u.crew and not u.inside:
+                    self._drop(u, keep_body=True)
+                continue
+            if u.role == "apc":
+                self._apc_fire(u, dt, me)
+            if u.state == "drive":
+                self._drive(u, dt, me)
+            elif u.state == "foot":
+                self._tick_foot(u, dt, me)
+                u.out_t += dt
+                self._maybe_recall(u, me)
+            elif u.state == "recall":
+                self._tick_foot(u, dt, me)
+                self._tick_recall(u, dt)
+            elif u.state == "leave":
+                self._tick_leave(u, dt, me)
+            if u.state == "drive":                                      # caught in a traffic jam far from the action: a fresh car comes from another side
+                u.far_t = u.far_t + dt if b.speed < 3.0 and math.hypot(b.x - me.x, b.y - me.y) > 80.0 else max(0.0, u.far_t - dt)
+                if u.far_t > 7.0 and not self._on_screen(b.x, b.y, 15.0):
+                    self._drop(u)
+                    continue
+            if math.hypot(b.x - me.x, b.y - me.y) > 420.0:
+                self._drop(u)
+
+    def _apc_fire(self, u, dt, me):
+        """The БТР's 30 mm cannon: the turret swings round to you, bursts of shells once you are in sight (and weapons are free)."""
+        b = u.body
+        if not b.alive:
+            return
+        b.gun_cd = max(0.0, b.gun_cd - dt)
+        u.gun_cd = max(0.0, u.gun_cd - dt)
+        aim = 0.0
+        if self.state == "pursuit" and not me.hidden:
+            d = math.hypot(me.x - b.x, me.y - b.y)
+            u.los_t -= dt
+            if u.los_t <= 0:
+                u.los_t = 0.3
+                u.los = d < 120.0 and not crosses_wall(self.sim.w, b.x, b.y, me.x, me.y)
+            if u.los:
+                aim = _wrap(math.atan2(me.y + me.vy * d / 120.0 - b.y, me.x + me.vx * d / 120.0 - b.x) - b.h)
+        else:
+            u.los = False
+        err = _wrap(aim - b.turret)
+        b.turret = _wrap(b.turret + max(-1.4 * dt, min(1.4 * dt, err)))
+        if u.los and abs(err) < 0.09 and b.gun_cd <= 0 and u.gun_cd <= 0 and self._weapons_free("apc"):
+            u.burst += 1
+            b.gun_cd = 0.3
+            if u.burst % 5 == 0:
+                u.gun_cd = 2.2
+            import gl3d
+            a = b.h + b.turret + self.rng.uniform(-0.012, 0.012)
+            tx, ty = b.x + math.cos(b.h) * gl3d.APC_TURRET[0], b.y + math.sin(b.h) * gl3d.APC_TURRET[0]
+            g0 = self.sim.w.ground_y(b.x, b.y)
+            gz = (b.az - g0 if b.az is not None else 0.0) + gl3d.APC_TURRET[1] + 0.28
+            self.sim.shots.fire(tx + math.cos(a) * 3.1, ty + math.sin(a) * 3.1, a, "shell30", 22.0, 160.0, gz, src=b)
+            self.sim.ev("gunfire", x=tx, y=ty, kind="btr")
+            self.sim.ev("muzzle", x=tx + math.cos(a) * 3.1, y=ty + math.sin(a) * 3.1, z=gz, ex=tx + math.cos(a) * 0.5, ey=ty + math.sin(a) * 0.5, ea=a, ez=gz - 0.15)
+
+    def _drop(self, u, keep_body=False):
+        sim = self.sim
+        for p in u.crew:
+            if p in sim.peds.list:
+                sim.peds.list.remove(p)
+        u.crew = []
+        for b in ([u.body] if u.body is not None else []) + list(u.cars):
+            if keep_body:
+                b.police, b.locked, b.siren, b.service, b.hostile, b.ctl, b.w_unit = False, False, False, False, False, None, None      # left behind, empty
+            elif b in sim.bodies and not b.player_car:
+                sim.bodies.remove(b)
+                if b.model is not None:
+                    sim.ev("free_model", model=b.model)
+        if u in self.units:
+            self.units.remove(u)
+
+    def _leave(self, u):
+        """Called off: drive away / walk back to the car and go."""
+        if u.role == "block":
+            u.state = "leave"
+            return
+        if u.role == "heli":
+            u.state = "leave"
+            return
+        if u.state in ("wreck",):
+            return
+        u.state = "recall" if u.crew else "leave"
+        u.path, u.pi = [], 0
+        if u.body is not None:
+            u.body.service = True
+
+    def _tick_leave(self, u, dt, me):
+        b = u.body
+        if not u.path:
+            sv = self._graph()
+            x, y = self.rng.choice(list(sv._nodes.values())) if sv._nodes else (b.x + 300, b.y)
+            p = self._route(b.x, b.y, x, y)
+            if p is None:
+                return
+            u.path, u.pi = p, 1
+            if len(p) < 2:
+                self._drop(u)
+                return
+        self._follow(u, dt, 13.0, me, direct=False)
+        if math.hypot(b.x - me.x, b.y - me.y) > 160.0 and not self._on_screen(b.x, b.y, 10.0) or u.age > 400.0:
+            self._drop(u)
+
+    def _tick_block(self, u, dt, me):
+        for p in u.crew:
+            self._cop_tick(u, p, dt, me)
+        d = math.hypot(u.centre[0] - me.x, u.centre[1] - me.y)
+        gone = self.level == 0 or u.state == "leave" or u.age > 100.0 or (d > 130.0 and u.age > 8.0 and (u.centre[0] - me.x) * me.vx + (u.centre[1] - me.y) * me.vy < 0)
+        if gone and not self._on_screen(*u.centre, 15.0):
+            self._drop(u)
+        elif d > 380.0:
+            self._drop(u)
+        if self.level == 0 or u.state == "leave":
+            u.state = "leave"
+            for b in u.cars:
+                b.siren = False
+
+    # ------------------------------------------------------------------ driving
+    def _drive(self, u, dt, me):
+        b = u.body
+        sim = self.sim
+        pursuing = self.state == "pursuit" and not me.hidden
+        gx, gy = (me.x, me.y) if pursuing else self.last_seen
+        d = math.hypot(gx - b.x, gy - b.y)
+        u.clear_t -= dt
+        if u.clear_t <= 0:
+            u.clear_t = 0.35
+            u.clear = d < 60.0 and not crosses_wall(sim.w, b.x, b.y, gx, gy) and (me.car is None or me.car.az is None or b.az is None or abs(me.car.az - b.az) < 3.0)
+        direct = pursuing and u.clear and d < 55.0
+        u.jam_t = u.jam_t + dt if pursuing and u.inside and b.speed < 1.5 and d < 110.0 and me.speed < 8.0 else 0.0
+        if u.jam_t > 3.5:                                       # stuck in a queue close to you: out and on foot
+            self._deploy(u)
+            return
+        # on foot, close enough: stop and get out (and a stopped car: the officers come to take you out of it)
+        if pursuing and ((me.wk is not None and u.clear and d < (30.0 if b.speed > 2.5 else 48.0)) or (me.car is not None and d < 16.0 and me.speed < 2.5 and self.level <= 3)
+                         or (me.car is not None and self.level >= 4 and 14.0 < d < 42.0 and u.clear and me.speed < 14.0)):
+            if b.speed < 3.5 and u.inside:
+                self._deploy(u)
+                return
+            b.ctl = (-0.6 if b.speed > 3.5 else 0.0, 0.0, b.speed < 1.0)
+            return
+        if not pursuing and d < 25.0 and not u.path:
+            self._pick_patrol(u)
+        if direct:
+            self._follow(u, dt, CRUISE[self.level], me, direct=True, goal=(gx + me.vx * 0.5, gy + me.vy * 0.5), goal_speed=me.speed, ram=self.level >= 3)
+            return
+        # road route to the goal; replan now and then (one search a frame, spread over the units)
+        u.replan -= dt
+        if (not u.path or u.pi >= len(u.path) - 1 or u.replan <= 0) and u.replan <= 0.0:
+            end = u.path[-1] if u.path else None
+            if not u.path or end is None or math.hypot(end[0] - gx, end[1] - gy) > 30.0 or u.pi >= len(u.path) - 1:
+                p = self._route(b.x, b.y, gx, gy)
+                if p is not None:
+                    u.replan = 2.5 + self.rng.random()
+                    if len(p) >= 2:
+                        u.path, u.pi = p, 1
+                    else:
+                        u.path = []
+            else:
+                u.replan = 1.0
+        if u.path:
+            self._follow(u, dt, CRUISE[self.level] if pursuing else 13.0, me, direct=False)
+        else:
+            b.ctl = (0.0, 0.0, True)
+
+    def _pick_patrol(self, u):
+        """Lost the trail: cruise to a random place near where you were last seen."""
+        sv = self._graph()
+        near = [p for p in sv._nodes.values() if math.hypot(p[0] - self.last_seen[0], p[1] - self.last_seen[1]) < 160.0]
+        if not near:
+            return
+        x, y = self.rng.choice(near)
+        p = self._route(u.body.x, u.body.y, x, y)
+        if p:
+            u.path, u.pi = p, 1
+
+    def _follow(self, u, dt, vcruise, me, direct, goal=None, goal_speed=0.0, ram=False):
+        """Pure pursuit along u.path (or straight at `goal`), speed from the road, bends, the gap ahead; reverse when stuck."""
+        b = u.body
+        fx, fy = math.cos(b.h), math.sin(b.h)
+        vf = b.vx * fx + b.vy * fy
+        if u.rev > 0:                                               # backing out of a jam, wheels the other way
+            u.rev -= dt
+            b.ctl = (-1.0, u.rev_steer, False)
+            return
+        if direct:
+            tx, ty = goal
+            d = math.hypot(tx - b.x, ty - b.y)
+            v = min(vcruise, max(goal_speed + 3.0 + max(0.0, d - 8.0) * 0.6, 4.0))
+            if me.wk is not None:
+                v = min(v, 4.0 + d * 0.3)
+        else:
+            if u.pi >= len(u.path):
+                b.ctl = (0.0, 0.0, True)
+                return
+            while u.pi < len(u.path) - 1:
+                px, py, _ = u.path[u.pi]
+                qx, qy, _ = u.path[u.pi + 1]
+                dist = math.hypot(px - b.x, py - b.y)
+                if dist > 3.1 and (dist > 6.0 or (b.x - px) * (qx - px) + (b.y - py) * (qy - py) < 0.0):
+                    break
+                u.pi += 1
+            if math.hypot(u.path[u.pi][0] - b.x, u.path[u.pi][1] - b.y) > 30.0:       # shoved off the route: plan again from here
+                u.path, u.replan = [], 0.0
+                b.ctl = (0.0, 0.0, False)
+                return
+            k, look = u.pi, 6.0 + 0.9 * max(vf, 0.0)
+            while k < len(u.path) - 1 and math.hypot(u.path[k][0] - b.x, u.path[k][1] - b.y) < look:
+                k += 1
+            tx, ty = u.path[k][0], u.path[k][1]
+            v = min(vcruise, u.path[max(0, u.pi - 1)][2] * 2.6)
+            dist, px, py = 0.0, b.x, b.y
+            for i in range(u.pi, min(u.pi + 9, len(u.path))):
+                x, y, speed = u.path[i]
+                dist += math.hypot(x - px, y - py)
+                if 0 < i < len(u.path) - 1:
+                    ax, ay, _ = u.path[i - 1]
+                    nx_, ny_, _ = u.path[i + 1]
+                    bend = abs(_wrap(math.atan2(ny_ - y, nx_ - x) - math.atan2(y - ay, x - ax)))
+                    if bend > 0.35:
+                        speed = min(speed * 2.6, 10.5 if bend < 0.85 else 6.0)
+                    else:
+                        speed *= 2.6
+                else:
+                    speed *= 2.6
+                v = min(v, brake_speed(dist - 1.0, 6.0, speed))
+                px, py = x, y
+        err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
+        v *= 1.0 - min(0.75, abs(err) / 1.1)
+        gap = self._gap(b, 9.0 + max(vf, 0.0) * 2.4, skip=me.car if ram else None)
+        if gap is not None:
+            v = min(v, follow_speed(*gap))
+        v = max(v, 0.0)
+        thr = max(-1.0, min(1.0, (v - vf) * 0.8))
+        steer = max(-1.0, min(1.0, err * 1.8))
+        if direct and abs(err) > 2.3 and math.hypot(tx - b.x, ty - b.y) < 14.0 and abs(vf) < 5.0:      # the target is behind: back up and turn
+            u.rev, u.rev_steer = 0.9, -steer
+        u.thr = thr
+        if abs(vf) < 0.8 and thr > 0.4 and v > 1.0:
+            u.stuck += dt
+            if u.stuck > 1.7:
+                u.stuck, u.rev, u.rev_steer = 0.0, 1.1, (-1.0 if steer >= 0 else 1.0)
+                u.path = [] if not direct else u.path
+        else:
+            u.stuck = max(0.0, u.stuck - dt * 2.0)
+        b.signal_turn(0, dt)
+        b.ctl = (thr, steer, v < 0.3 and abs(vf) < 0.8)
+
+    def _gap(self, b, look, skip=None):
+        """(bumper gap, speed of the thing ahead) of the nearest obstacle in front at the same level (like Services._gap, but a car being rammed is no obstacle)."""
+        sim = self.sim
+        hx, hy = math.cos(b.h), math.sin(b.h)
+        rx, ry = -hy, hx
+        hw_b, hl_b = vehicles.HALF_W[b.kind] + 0.3, vehicles.HALF_L[b.kind]
+        best = None
+
+        def test(ox, oy, hw, hl, oh, height, speed=0.0):
+            nonlocal best
+            if height is not None and b.az is not None and abs(height - b.az) > 3.0:
+                return
+            dx, dy = ox - b.x, oy - b.y
+            fwd = dx * hx + dy * hy
+            if fwd < 0.3 or fwd > look + hl:
+                return
+            if oh is not None:
+                ca, sa = abs(math.cos(oh - b.h)), abs(math.sin(oh - b.h))
+                hw, hl = ca * hw + sa * hl, ca * hl + sa * hw
+            if abs(dx * rx + dy * ry) > hw + hw_b:
+                return
+            g = fwd - hl_b - hl
+            if best is None or g < best[0]:
+                best = (g, max(0.0, speed))
+
+        for o in sim.bodies:
+            if o is not b and o is not skip and abs(o.x - b.x) < look + 8 and abs(o.y - b.y) < look + 8 and o.kind not in vehicles.FLY:
+                test(o.x, o.y, vehicles.HALF_W[o.kind], vehicles.HALF_L[o.kind], o.h, o.az, o.vx * hx + o.vy * hy)
+        for c in sim.traffic.cars:
+            if abs(c.x - b.x) < look + 8 and abs(c.y - b.y) < look + 8:
+                test(c.x, c.y, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.h, c.gz, c.v * math.cos(c.h - b.h))
+        for p in sim.peds.list:
+            if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - b.x) < look + 4 and abs(p.y - b.y) < look + 4:
+                test(p.x, p.y, 1.2, 0.4, None, p.gz)
+        if skip is None:
+            wk = sim.walker
+            if wk is not None and sim.mode == "foot":
+                test(wk.x, wk.y, 1.2, 0.4, None, wk.az)
+        return best
+
+    # ------------------------------------------------------------------ officers on foot
+    def _tick_foot(self, u, dt, me):
+        for p in u.crew:
+            self._cop_tick(u, p, dt, me)
+
+    def _maybe_recall(self, u, me):
+        """The player got away on wheels / far: back into the car and after him."""
+        if not u.crew:
+            if u.inside:
+                u.state = "drive"
+                u.body.locked = True
+            return
+        far = min(math.hypot(p.x - me.x, p.y - me.y) for p in u.crew)
+        if (far > 60.0 and not any(p.w_los for p in u.crew)) or (me.car is not None and me.speed > 9.0 and far > 25.0) or self.state == "search" and u.out_t > 25.0:
+            u.state = "recall"
+
+    def _tick_recall(self, u, dt):
+        b = u.body
+        done = []
+        for p in u.crew:
+            x, y = actors.door_point(b, 0.6, 1)
+            if self._walk(p, x, y, FOOT_SPEED.get(p.w_role, 5.5) * 1.15, dt) < 1.3:
+                done.append(p)
+        for p in done:
+            u.crew.remove(p)
+            if p in self.sim.peds.list:
+                self.sim.peds.list.remove(p)
+            u.inside += 1
+        if not u.crew:
+            u.state = "drive" if self.level and u.state != "leave" else "leave"
+            b.locked = True
+            if u.state == "leave":
+                u.path = []
+
+    def _walk(self, p, tx, ty, sp, dt):
+        """Step towards (tx, ty) at sp m/s round walls, trees and parked cars; returns the distance left."""
+        sim, w = self.sim, self.sim.w
+        dx, dy = tx - p.x, ty - p.y
+        d = math.hypot(dx, dy)
+        if d < 0.05 or sp <= 0:
+            p.v = 0.0
+            return d
+        st = min(d, sp * dt)
+        ang = math.atan2(dy, dx)
+        for da in (0.0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9):
+            a = ang + da * p.w_side
+            nx, ny = p.x + math.cos(a) * st, p.y + math.sin(a) * st
+            if crosses_wall(w, p.x, p.y, nx, ny) or w.surface(nx, ny) == 1:
+                continue
+            blocked = False
+            for tx_, ty_, tr, lo, hi in w.points_near(nx, ny, 1.2):
+                if (tx_ - nx) ** 2 + (ty_ - ny) ** 2 < (tr + 0.3) ** 2 and hi > (p.gz or 0.0) - 0.5 and lo < (p.gz or 0.0) + 1.8:
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            for b in sim.bodies:
+                if abs(b.x - nx) < 4.0 and abs(b.y - ny) < 4.0 and b.kind not in vehicles.FLY and actors.push_from_box(b, nx, ny, 0.3) is not None:
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            p.x, p.y = nx, ny
+            p.h = a
+            p.anim += st
+            p.v = sp
+            return d
+        p.v = 0.0
+        p.w_side = -p.w_side
+        return d
+
+    def _weapons_free(self, role):
+        if role in ("army", "apc"):
+            return self.level >= 4 or self.hostile_t > 0
+        if self.level >= 3:
+            return True
+        if self.level == 2:
+            return self.hostile_t > 0
+        return self.cop_hurt_t > 0
+
+    def _cop_tick(self, u, p, dt, me):
+        sim, w = self.sim, self.sim.w
+        cmp_ = getattr(sim, "compounds", None)
+        if cmp_ is not None and cmp_.bust is not None:               # the player is being cuffed: everybody holds still
+            p.v = 0.0
+            return
+        role = p.w_role
+        p.w_cd = max(0.0, p.w_cd - dt)
+        p.w_lt -= dt
+        d = math.hypot(me.x - p.x, me.y - p.y)
+        if p.w_lt <= 0:
+            p.w_lt = 0.3 + self.rng.random() * 0.2
+            p.w_los = d < 90.0 and not me.hidden and not crosses_wall(w, p.x, p.y, me.x, me.y)
+        gun = GUN[role if role in GUN else "patrol"]
+        sp = FOOT_SPEED.get(role, 5.5)
+        pursuing = self.state == "pursuit"
+        if pursuing and p.w_los:
+            p.h = math.atan2(me.y - p.y, me.x - p.x)
+        # arrest: an officer who reaches you on foot (or a car that stopped) cuffs you; soldiers never do
+        if pursuing and role in ("patrol", "van", "block") and self.level <= 4:
+            if (me.wk is not None and d < 1.3) or (me.car is not None and me.speed < 2.0 and actors.reach(me.car, p.x, p.y) < 2.4 and self.level <= 3):
+                if self._bust(p):
+                    self._say("arrest")
+                    return
+        if p.w_st == "hold":
+            p.v = 0.0
+        elif pursuing and p.w_los and d < gun[3] * 0.85:
+            # in range with a clear view: stand and shoot if allowed, else close in to arrest
+            if self._weapons_free(role):
+                if d > gun[3] * 0.55 and role != "block":
+                    self._walk(p, me.x, me.y, sp * 0.7, dt)
+                else:
+                    p.v = 0.0
+            else:
+                self._walk(p, me.x, me.y, sp, dt)
+        elif pursuing:
+            self._walk(p, me.x, me.y, sp, dt)
+            if d > 14.0:
+                self._unstick(p, me, dt)
+        else:
+            tx, ty = self.last_seen
+            if math.hypot(tx - p.x, ty - p.y) > 6.0:
+                self._walk(p, tx, ty, sp * 0.8, dt)
+            else:
+                p.v = 0.0
+                p.h += dt * 0.7 * p.w_side
+        # shooting
+        if pursuing and p.w_los and d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden:
+            self._fire(p, me, gun, d)
+        if pursuing and p.w_los and p.w_say <= 0 and d < 45.0:
+            p.w_say = self.rng.uniform(7.0, 12.0)
+            if role != "block" and self._weapons_free(role):
+                self._say("fire") if self.rng.random() < 0.3 else None
+            else:
+                self._say("stop")
+        p.w_say -= dt
+
+    def _unstick(self, p, me, dt):
+        """An officer that makes no headway towards the player for a while takes a A* detour (crossings only), or gives up."""
+        moved = math.hypot(p.x - p.w_last[0], p.y - p.w_last[1])
+        p.w_stuck += dt
+        if p.w_stuck > 1.5:
+            if moved < 0.8:
+                path = walk_path(self.sim.w, (p.x, p.y), (me.x, me.y))
+                if path:
+                    p.x, p.y = path[0] if len(path) == 1 else path[min(1, len(path) - 1)]
+                elif not self._on_screen(p.x, p.y, 5.0) and self.rng.random() < 0.2:
+                    p.mode, p.t = "dead", 0.0                      # wedged somewhere unseen: removed by the ped update
+            p.w_stuck, p.w_last = 0.0, (p.x, p.y)
+
+    def _fire(self, p, me, gun, d):
+        sim = self.sim
+        name, dmg, cd, rng_m, spread, burst, pause = gun
+        t = d / 38.0
+        a = math.atan2(me.y + me.vy * t * 0.8 - p.y, me.x + me.vx * t * 0.8 - p.x) + self.rng.uniform(-spread, spread) * (1.0 + (0.8 if me.speed > 6.0 else 0.0)) * (1.0 + d / 60.0)
+        gz = ((p.gz - sim.w.ground_y(p.x, p.y)) if p.gz is not None else 0.0) + 1.15
+        sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", dmg, rng_m + 25.0, gz, src=p)
+        sim.ev("gunfire", x=p.x, y=p.y, kind=name, by="cop")
+        p.atk_t, p.atk_kind = 0.18, 4
+        p.w_burst += 1
+        if p.w_burst >= burst:
+            p.w_burst, p.w_cd = 0, pause + self.rng.uniform(0.0, 0.5) + (cd if burst == 1 else 0.0)
+        else:
+            p.w_cd = cd
+
+    def _bust(self, p):
+        """Cuffs on: the compounds' arrest sequence, ending at the nearest police station (event "busted" clears the stars)."""
+        sim = self.sim
+        cmp_ = getattr(sim, "compounds", None)
+        if cmp_ is None or cmp_.bust is not None or sim.jack is not None:
+            return False
+        me = self._me()
+        pol = [c for c in cmp_.list if c.kind == "police" and getattr(c, "out_pt", None)]
+        if pol:
+            c = min(pol, key=lambda c_: (c_.out_pt[0] - me.x) ** 2 + (c_.out_pt[1] - me.y) ** 2)
+        else:
+            c = types.SimpleNamespace(kind="police", out_pt=(me.x, me.y), ring=[(me.x, me.y)], guards=[], state="calm", calm_t=0.0, name="Полициска станица")
+        cmp_._start_bust(c, p)
+        return cmp_.bust is not None

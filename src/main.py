@@ -712,6 +712,8 @@ def main():
     except Exception:  # noqa: BLE001 - optional convenience
         pass
     cfg = settings_mod.Settings()
+    if liveinspect.ON:
+        cfg["wanted_on"] = False                        # runDebug.bat: the wanted-level police stay off until switched on in Опции > Дебаг
     W, H = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
 
     rl.set_trace_log_level(rl.LOG_WARNING)
@@ -1018,6 +1020,13 @@ def main():
     except Exception as e_:  # noqa: BLE001 - the game runs without them
         log(f"[game] compounds failed: {e_!r}")
         sim.compounds = None
+    try:                                                   # six-star wanted level (wanted.py)
+        import wanted as wanted_mod
+        sim.wanted = wanted_mod.Wanted(sim)
+        sim.wanted.log = log
+    except Exception as e_:  # noqa: BLE001 - the game runs without it
+        log(f"[game] wanted level failed: {e_!r}")
+        sim.wanted = None
     try:                                                   # map: a few legend areas instead of the POI dots
         import maplegend
         hud.sites = maplegend.build(sim, hud.pois, sim.compounds)
@@ -1352,6 +1361,17 @@ def main():
                 aud.play("whistle_ref" if d["kind"] == "police" else "denied_buzz", 0.7)
             elif kind == "compound_alarm":
                 hud.set_banner("Уапси го!" if d["kind"] == "police" else "Тревога! Војската пука!", 2.5)
+            elif kind == "wanted_up":                                   # stars rose (wanted.py)
+                hud.set_banner(d["text"], 3.0)
+                aud.play("whistle_ref", 0.7, 1.1)
+            elif kind == "wanted_seen":
+                hud.set_banner(d["text"], 2.0)
+            elif kind == "wanted_lost":
+                hud.set_banner(d["text"], 3.0)
+            elif kind == "wanted_clear":
+                if d["text"]:
+                    hud.set_banner(d["text"], 3.0)
+                aud.play("weapon_pickup", 0.5, 1.4)
             elif kind == "cuffs":
                 aud.play("weapon_pickup", 0.7, 0.6)
             elif kind == "busted":
@@ -2111,6 +2131,8 @@ def main():
         frame += 1
         t_game += dt
         sim.cfg_ignore_law = bool(cfg.get("debug_nolaw"))          # debug: police and army leave you alone (session only)
+        if getattr(sim, "wanted", None) is not None:
+            sim.wanted.sync_cfg(cfg)                                   # debug switch + star picker (session only)
         # ------------------------------------------------ input
         enter_pressed = False
         insp.begin_frame(sim, world, t_game)
@@ -2188,6 +2210,15 @@ def main():
                 fx_, fy_, _a, _b = sim.focus()
                 streamer.add_decal(("l", fx_ - 6, fy_ + 3, fx_ + 6, fy_ + 4, 0.25, (8, 8, 10, 200)))
                 streamer.add_decal(("d", fx_ + 3, fy_ + 6, 1.2, (150, 20, 24, 220)))
+            if os.environ.get("SK242_TEST_STARS") and sim.walker is not None and getattr(sim, "wanted", None) is not None:     # wanted level: stars at frame 30, then the units are set down in the picture
+                if frame == 30:
+                    cfg["debug_stars"] = int(os.environ["SK242_TEST_STARS"])
+                if frame == 150:
+                    for i_, u_ in enumerate(u_ for u_ in sim.wanted.units if u_.body is not None):
+                        b_ = u_.body
+                        b_.x, b_.y, b_.h = sim.walker.x + math.cos(sim.walker.h) * (9.0 + 7.0 * i_), sim.walker.y + math.sin(sim.walker.h) * (9.0 + 7.0 * i_) + (3.0 if i_ % 2 else -3.0), sim.walker.h + math.pi
+                        if b_.kind in vehicles.FLY:
+                            b_.az = sim.w.ground_y(b_.x, b_.y) + 12.0
             if frame == 242 and sim.walker is not None and os.environ.get("SK242_TEST_WEAPON"):    # e.g. bat: check the swing
                 sim.walker.weapon, sim.walker.ammo = os.environ["SK242_TEST_WEAPON"], 99
             if frame == 250 and sim.walker is not None:    # a volunteer for the fistfight

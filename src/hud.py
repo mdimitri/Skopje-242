@@ -10,6 +10,7 @@ import font   # noqa: E402
 
 import slang
 import maplegend
+import wantedhud
 import weaponart
 import vehicles
 from actors import CAR_NAMES, WEAPONS
@@ -504,6 +505,7 @@ class Hud:
                                        (TXT("hud.0008"), st["stolen"]), (TXT("hud.0009"), st["boom"]), (TXT("hud.0010"), st["deaths"]))):
             i += 2.1
             font.draw_text(f"{lbl}: {val}", x, int(14 + i * 22) + (24 if mpv else 0), 20, rl.Color(250, 225, 120, 255) if i == 2.1 else rl.Color(235, 235, 235, 255))
+        wantedhud.draw_stars(sim, sw, 8 + (226 if mpv else 202))      # wanted level: stars under the stats panel
         if self.photo_line:
             room_ = max(120, sw - 300 - 20)                            # (left of the stats panel, never under it)
             ptxt = font.fit(self.photo_line, 16, min(room_, sw - 40))
@@ -671,6 +673,7 @@ class Hud:
                     qx, qy = to_mm(j.body.x, j.body.y)
                     if inside(qx, qy):
                         rl.draw_circle_v(rl.Vector2(qx, qy), 4, rl.Color(60, 120, 255, 255) if int(rl.get_time() * 4) & 1 else rl.Color(255, 50, 50, 255))
+            wantedhud.draw_blips(sim, to_mm, inside, mcx, mcy, mr)                      # wanted level: police, helicopters, roadblocks
             for q in (getattr(sim, "mp_view", None) or {}).get("players", ()):          # the other players, in their colours
                 qx, qy = to_mm(q["x"], q["y"])
                 if not inside(qx, qy):                                                  # off the minimap: pinned to its rim

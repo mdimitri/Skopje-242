@@ -505,7 +505,7 @@ def fly(p, inp, dt, w):
     ground = _heli_floor(p, w)
     if p.az is None:
         p.az, p.vz = ground, 0.0
-    pilot = p.player_car and inp is not None and p.alive
+    pilot = (p.player_car or getattr(p, "ai_pilot", False)) and inp is not None and p.alive
     p.rpm += ((1.0 if pilot else 0.0) - p.rpm) * min(1.0, 0.7 * dt)
     p.rotor = (p.rotor + p.rpm * 38.0 * dt) % 6.2831853
     alt = p.az - ground
@@ -5918,7 +5918,7 @@ class Sim:
                     b.rest_n = 0
                 if getattr(b, "rest_n", 0) < 60:                  # (anything that moves it - a push, a hit, a blast - wakes it)
                     if b.kind in vehicles.FLY:
-                        fly(b, None, dt, w)
+                        fly(b, getattr(b, "ai_inp", None), dt, w)
                     else:
                         controls = b.ctl if b.ctl is not None and not b.player_car else (0.0, 0.0, True)
                         if (b.ctl is not None and not b.player_car and getattr(b, "bus_line", None)
@@ -6076,6 +6076,8 @@ class Sim:
                     pk[3], pk[4] = False, 180.0
         for pk in taken:
             self.pickups.remove(pk)
+        if getattr(self, "wanted", None) is not None and not self.client:
+            self.wanted.update(dt)                               # last: it reads this frame's events (main.py clears them after)
 
     def _dispatch(self):
         """Call the ambulance for dead people and the fire brigade for burning / burnt-out cars (near the player only)."""

@@ -18,6 +18,11 @@ MARKS_MAX = 600
 STEP = 1.2                                   # metres per collision sub-step
 
 
+def _npc(src):
+    """Fired by someone other than the player: a guard (a Ped) or a hostile police / army vehicle (Body.hostile, set by wanted.py)."""
+    return src is not None and (not hasattr(src, "kind") or getattr(src, "hostile", False))
+
+
 class Projectiles:
     def __init__(self, sim):
         self.sim = sim
@@ -61,7 +66,7 @@ class Projectiles:
         src = p[9]
         cone = p[4] * CONE if p[7] == "shell30" else 0.0
         r += cone
-        npc = src is not None and not hasattr(src, "kind")          # fired by a guard (a Ped), not by the player or the player's БТР
+        npc = _npc(src)                                             # fired by a guard (a Ped) or a police / army vehicle, not by the player or the player's БТР
         if npc and sim.mode == "foot" and sim.walker is not None and sim.walker.health > 0:
             wk = sim.walker
             if (wk.x - x) ** 2 + (wk.y - y) ** 2 < r * r:
@@ -79,8 +84,8 @@ class Projectiles:
             if q.mode not in ("dead", "air") and abs(q.x - x) < 1 + r and abs(q.y - y) < 1 + r and (q.x - x) ** 2 + (q.y - y) ** 2 < r * r:
                 return self._impact(p, "ped", q, x, y)
         for b in sim.bodies:
-            if b is src or (b is sim.car and sim.mode == "car" and not npc):
-                continue
+            if b is src or (b is sim.car and sim.mode == "car" and not npc) or (npc and b is not sim.car and getattr(b, "police", False)):
+                continue                                                # (the police do not shoot up their own cars)
             if abs(b.x - x) < 6 + cone and abs(b.y - y) < 6 + cone:
                 L, Wd = vehicles.CIRC[b.kind][0], vehicles.CIRC[b.kind][1]
                 fx, fy = math.cos(b.h), math.sin(b.h)
@@ -105,6 +110,7 @@ class Projectiles:
     def _impact(self, p, what, obj, x, y):
         sim = self.sim
         kind, dmg, src = p[7], p[6], p[9]
+        npc = _npc(src)
         if kind == "rocket":
             if what == "car" and hasattr(obj, "wreck"):          # a direct Зоља hit is the one thing that stops a БТР
                 obj.wreck()
@@ -129,21 +135,21 @@ class Projectiles:
             q = obj
             q.hp -= dmg
             if q.mode == "guard":                               # guards stand their ground (compounds.py reacts)
-                sim.ev("hit", x=q.x, y=q.y, kick=True)
+                sim.ev("hit", x=q.x, y=q.y, kick=True, npc=npc)
                 if q.hp <= 0:
                     q.mode, q.t = "dead", sim.clear_time()
                     sim.stats["peds"] += 1
-                    sim.ev("ped_shot", x=q.x, y=q.y)
+                    sim.ev("ped_shot", x=q.x, y=q.y, npc=npc)
                 if kind == "shell30":
                     self._splash(p, x, y)
                 return True
             q.vx, q.vy = fx * 3, fy * 3
-            sim.ev("hit", x=q.x, y=q.y, kick=True)
+            sim.ev("hit", x=q.x, y=q.y, kick=True, npc=npc)
             pay = PAY["ped"]
             if q.hp <= 0:
                 q.mode, q.t = "dead", sim.clear_time()
                 sim.stats["peds"] += 1
-                sim.ev("ped_shot", x=q.x, y=q.y)
+                sim.ev("ped_shot", x=q.x, y=q.y, npc=npc)
                 pay += PAY["kill"]
             else:
                 q.mode, q.t = "flee", 4.0
@@ -165,7 +171,7 @@ class Projectiles:
             was = b.health
             if hasattr(b, "shot"):                              # БТР-80: armour, counted in hits
                 b.shot(kind)
-            elif src is not None and not hasattr(src, "kind"):  # a soldier's round into your car
+            elif _npc(src):                                     # a soldier's round into your car
                 b.health -= dmg
             else:
                 b.health -= dmg * 0.35
@@ -183,7 +189,7 @@ class Projectiles:
             sim.ev("bullet_ground", x=x, y=y)
         if kind == "shell30":
             self._splash(p, x, y, obj)
-        if pay and not (src is not None and not hasattr(src, "kind")):
+        if pay and not _npc(src):
             sim.money += pay
             sim.ev("pay", x=x, y=y, amount=pay)
         return True
@@ -202,7 +208,7 @@ class Projectiles:
                 if q.hp <= 0:
                     q.mode, q.t = "dead", sim.clear_time()
                     sim.stats["peds"] += 1
-                    sim.ev("ped_shot", x=q.x, y=q.y)
+                    sim.ev("ped_shot", x=q.x, y=q.y, npc=_npc(src))
         for b in sim.bodies:
             if b is skip or b is src or (b is sim.car and sim.mode == "car"):
                 continue

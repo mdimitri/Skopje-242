@@ -1015,10 +1015,13 @@ def _tube(p0, p1, r, k=8):
     return _loft([ring(p0), ring(p1)])
 
 
-def _heli_parts(body_c, A, box, quad, parts):
+def _heli_parts(body_c, A, box, quad, parts, police=False):
     """Medical helicopter (x forward, y up, z right), rotors left out (see rotor_model): lofted white fuselage with a red
-    stripe, red crosses, tinted glazing, high tail boom, 2-blade tail rotor, end-plate stabiliser, engine hump (BK117), tubular skids. ~2600 triangles."""
+    stripe, red crosses, tinted glazing, high tail boom, 2-blade tail rotor, end-plate stabiliser, engine hump (BK117), tubular skids. ~2600 triangles.
+    police=True (wanted.py): the same airframe in police blue instead of red, ПОЛИЦИЈА on the cabin sides instead of the crosses."""
     wh, red, dark, glass, grey = (240, 240, 244), (204, 30, 36), (44, 46, 52), (58, 86, 116), (176, 178, 186)
+    if police:
+        red = (26, 52, 126)
     st = _HELI_ST
     # finer stations in between (smooth hull)
     xs = []
@@ -1091,14 +1094,31 @@ def _heli_parts(body_c, A, box, quad, parts):
     # red crosses on both sides of the cabin and on the cowling
     for sd in (-1, 1):
         zs = sd * 0.985
-        quad((-0.05, 1.42, zs), (0.8, 0, 0), (0, 0.22, 0), (0, 0, sd), red)
-        quad((0.24, 1.13, zs), (0.22, 0, 0), (0, 0.8, 0), (0, 0, sd), red)
+        if not police:
+            quad((-0.05, 1.42, zs), (0.8, 0, 0), (0, 0.22, 0), (0, 0, sd), red)
+            quad((0.24, 1.13, zs), (0.22, 0, 0), (0, 0.8, 0), (0, 0, sd), red)
         for xx in (-1.29, 0.59):
             quad((xx, 0.88, zs - sd * 0.012), (0.023, 0, 0), (0, 0.85, 0), (0, 0, sd), (112, 116, 121))
         quad((-1.22, 1.09, zs), (0.22, 0, 0), (0, 0.046, 0), (0, 0, sd), dark)  # sliding-door handle
         quad((-1.29, 0.87, zs - sd*0.012), (1.90, 0, 0), (0, 0.025, 0), (0, 0, sd), (163, 167, 170))
-    box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)           # red cross on the cabin roof: what you see from above
-    box(1.6, 2.2, 0, 0.28, 0.03, 0.9, red)
+    if police:                                       # blue roof band and a red / blue light bar: what you see from above
+        box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)
+        box(1.6, 2.24, -0.13, 0.12, 0.07, 0.2, (220, 30, 30))
+        box(1.6, 2.24, 0.13, 0.12, 0.07, 0.2, (40, 80, 230))
+        cell, gap = 0.065, 0.065                       # ПОЛИЦИЈА in white pixel letters on both sides of the cabin (the left side reads the other way round)
+        word = [_GLYPH[ch] for ch in "ПОЛИЦИЈА"]
+        x0 = -0.5 * len(word) * (4 * cell + gap) - 0.05
+        for sd in (-1, 1):
+            for gi, g in enumerate(word):
+                for r, row in enumerate(g):
+                    for cI, bit in enumerate(row):
+                        if bit == "1":
+                            cc = cI if sd == 1 else 3 - cI
+                            gj = gi if sd == 1 else len(word) - 1 - gi
+                            quad((x0 + gj * (4 * cell + gap) + cc * cell, 1.14 - (r + 1) * cell, sd * 0.99), (cell, 0, 0), (0, cell, 0), (0, 0, sd), (246, 246, 250))
+    else:
+        box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)       # red cross on the cabin roof: what you see from above
+        box(1.6, 2.2, 0, 0.28, 0.03, 0.9, red)
     # skids: two tubes with upturned toes, two cross tubes, steps
     for sd in (-1, 1):
         z = sd * 1.05
@@ -1733,7 +1753,7 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
         _bike_parts(ex, body_c, A, box, quad, parts, not steer_wheels)
         return _finish_arrays(parts, dents, burnt, belt)
     if st == "heli":
-        _heli_parts(body_c, A, box, quad, parts)
+        _heli_parts(body_c, A, box, quad, parts, ex == "polheli")
         return _finish_arrays(parts, dents, burnt, 1.0)
     if st == "apc":
         _apc_parts(body_c, A, box, quad, parts)

@@ -126,6 +126,8 @@ _V = [
     ("Signalen Kamion", "truck", 6.90, 2.40, 3.30, 0, (244, 196, 28), "arrowboard"),
     ("Kamion za Konusi", "truck", 7.00, 2.40, 3.20, 0, (244, 196, 28), "conetruck"),
     ("Soobrakaen Konus", "mini", 0.45, 0.48, 0.70, 0, (240, 110, 30), "cone"),
+    # ---- wanted level (wanted.py): the police helicopter that circles you from 3 stars up, never in traffic
+    ("Helikopter Policija", "heli", 11.0, 2.6, 3.4, 0, (236, 238, 244), "polheli"),
 ]
 N = len(_V)
 IDS = [v[0] for v in _V]
@@ -247,6 +249,7 @@ MK_CAR = {
     "Voen Hamer": "Воен Хамер", "Voena Niva": "Воена Лада Нива", "Voen Kamion": "Воен камион", "BTR-80": "БТР-80",
     "Kamion za Linii": "Камион за означување линии", "Signalen Kamion": "Камион со сигнална табла",
     "Kamion za Konusi": "Камион за конуси", "Soobrakaen Konus": "Сообраќаен конус",
+    "Helikopter Policija": "Полициски хеликоптер",
 }
 MK_PED = {
     "Chichko": TXT("vehicles.0090"), "Baba": TXT("vehicles.0091"), "Biznismen": TXT("vehicles.0092"), "Student": TXT("vehicles.0093"), "Navivach": TXT("vehicles.0094"), "Dete": TXT("vehicles.0095"), "Rabotnik": TXT("vehicles.0096"),
@@ -372,6 +375,7 @@ JACK_KIND = {i: IDS.index(JACK_BIKE[n]) for i, n in enumerate(PED_IDS) if n in J
 BIKES = {i for i in range(N) if STYLE[i] == "bike"}
 FLY = {i for i in range(N) if STYLE[i] == "heli"}                  # helicopters: Sim/actors.fly() flies them, no wheels
 HELI = IDS.index("Helikopter Brza Pomosh")
+POLHELI = IDS.index("Helikopter Policija")
 BTR = IDS.index("BTR-80")
 CREW_TRUCKS = [IDS.index(n) for n in ("Kamion za Linii", "Kamion za Konusi")]       # two trucks: the paint truck leads, the cone truck (with the arrow board on its tail) follows
 CONE = IDS.index("Soobrakaen Konus")
