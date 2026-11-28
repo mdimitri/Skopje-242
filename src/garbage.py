@@ -51,6 +51,14 @@ def make_sites(w, seed=2411):
     sites = []
     L = vehicles.DIMS[truck_kind()][0]
     kerb = getattr(w, "kerb", None)
+    taken = {}                                                                     # parked cars (world.parked): a container never stands under one
+    for q in (getattr(w, "parked", None) if getattr(w, "parked", None) is not None else ()):
+        taken.setdefault((int(q[0] // 4), int(q[1] // 4)), []).append((q[0], q[1]))
+
+    def under_parked(px, py):
+        return any((qx - px) ** 2 + (qy - py) ** 2 < 3.6 ** 2 for gx in (-1, 0, 1) for gy in (-1, 0, 1)
+                   for qx, qy in taken.get((int(px // 4) + gx, int(py // 4) + gy), ()))
+
     for ei, e in enumerate(w.edges):
         if not e["drive"] or e["bridge"] or e.get("tunnel") or e["cls"].replace("_link", "") not in EDGE_CLASSES or e["w"] < MIN_W:
             continue
@@ -70,6 +78,8 @@ def make_sites(w, seed=2411):
                 ok = True
                 if kerb is not None:
                     ok = kerb(x - dy * (off + 0.6), y + dx * (off + 0.6))
+                if ok and under_parked(px, py):
+                    ok = False
                 if ok:
                     ut = u + L / 2 + 0.8                                           # the truck's rear is just past the container
                     if ut < e["len"] - 4.0:

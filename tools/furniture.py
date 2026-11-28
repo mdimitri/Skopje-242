@@ -432,6 +432,23 @@ def major_crossings(edges, inc, groups, at, roundabouts=()):
     return forced, slips, cores
 
 
+def slip_like(edges, inc, ei):
+    """A one-lane one-way road that splits off a wider road within a few links (a slip lane / channelised turn): it gives way, it has no signal.
+    inc: node -> [(edge, end)] of the drive edges."""
+    cur = ei
+    for _ in range(4):
+        e = edges[cur]
+        if not (e["ow"] and e["w"] <= 4.2):
+            return False
+        lst = inc.get(e["a"], ())
+        if len(lst) >= 3:
+            return any(edges[j]["w"] >= 6.0 for j, _end in lst if j != cur)
+        if len(lst) != 2:
+            return False
+        cur = next(j for j, _end in lst if j != cur)
+    return False
+
+
 def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=None, log=print, decks=None, add_abs=None, terrain_h=None,
           bus_stops=None, signals=None, candidate_controls=False):
     """Returns (xwalks, posts, lamps). add(chunk, mat, pos, uv, col) puts geometry in the mesh accumulator."""
@@ -577,7 +594,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
         for (ei, end), rk in zip(lst, ranks):
             e = edges[ei]
             zebra = forced.get((ei, end))
-            want_light = lit_node and not (e["ow"] and end == 0)      # a one-way road leaving the junction has no approach to light
+            want_light = lit_node and not (e["ow"] and end == 0) and not (end == 1 and slip_like(edges, inc, ei))     # a one-way road leaving the junction has no approach to light; a slip lane gives way
             far_ = e["b"] if end == 0 else e["a"]
             cont = len(inc.get(far_, ())) <= 2 or e["len"] < 20.0                    # the road simply carries on past this short link: the pole may stand beyond it
             if e["len"] < 16 and not cont and zebra is None:

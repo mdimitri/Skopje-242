@@ -92,6 +92,10 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
             mapped_clusters.add(clusters.get(near, near))
     lit.update(node for node in nodes if clusters.get(node, node) in mapped_clusters)
 
+    from furniture import slip_like
+    slips = {(item[1], item[2]) for item in controls["signals"] if item[2] and slip_like(edges, inc, item[1])}
+    controls["signals"] = [item for item in controls["signals"] if (item[1], item[2]) not in slips]       # a slip lane gives way: no signal on it
+    controls["heads"] = [item for item in controls["heads"] if item[1] not in slips]
     original = tuple(controls["signals"])
     stops = defaultdict(list)
     for record in original:
@@ -134,6 +138,8 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
         for ei, end in inc[node]:
             edge = edges[ei]
             if edge["ow"] and not end:
+                continue
+            if end and slip_like(edges, inc, ei):
                 continue
             other = edge["a" if end else "b"]
             if other in lit and clusters.get(other) == group and edge["len"] < 45:
