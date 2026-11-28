@@ -232,6 +232,7 @@ import poi as poi_mod   # noqa: E402
 import selfie as selfie_mod   # noqa: E402
 import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
+import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reload
 import faces   # noqa: E402
 from hud import Hud, build_labels, draw_labels, draw_players, draw_waypoint, draw_escape_markers, draw_gate_markers   # noqa: E402
 from render import LOD_PPM, TILT, Renderer, gait_cycle   # noqa: E402
@@ -2084,6 +2085,7 @@ def main():
     hitch_t0 = time.perf_counter()
     last_stream = hitch_t0
     win_focus = True
+    insp = liveinspect.Inspector(ROOT, log, hud.set_banner)
     _t_run0 = time.monotonic()
     _shot_at, _, _shot_path = a.screenshot_after.partition(":")
     _shot_at = float(_shot_at) if _shot_at else 0.0
@@ -2109,6 +2111,9 @@ def main():
         sim.cfg_ignore_law = bool(cfg.get("debug_nolaw"))          # debug: police and army leave you alone (session only)
         # ------------------------------------------------ input
         enter_pressed = False
+        insp.begin_frame(sim, world, t_game)
+        if a.test and os.environ.get("SK242_TEST_INSPECT"):
+            insp.selftest(sim, frame, int(os.environ["SK242_TEST_INSPECT"]))
         if a.test:
             t = frame / 60.0
             thr = 1.0 if (frame // 400) % 2 == 0 else (-1.0 if frame % 400 > 330 else 0.0)
@@ -2253,7 +2258,7 @@ def main():
                 hud.set_banner("Екипа за патни ознаки" if cv9 else "Нема соодветна улица во близина", 1.5)
             if rl.is_key_pressed(rl.KEY_F11):
                 set_borderless(not is_borderless())
-            if rl.is_key_pressed(rl.KEY_ESCAPE) or want_menu:
+            if (rl.is_key_pressed(rl.KEY_ESCAPE) and not insp.esc_used) or want_menu:
                 want_menu = False
                 if show_map:
                     show_map = False
@@ -2331,7 +2336,7 @@ def main():
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
                 pois.sup_until = t_game + selfie_mod.DUR + 4.0
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
-        grab_ = (cfg["debug_chase"] or indoor_) and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car") and not selfie.active and not show_map and not a.test and cfg["mouse_mode"] != 0
+        grab_ = (cfg["debug_chase"] or indoor_) and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car") and not selfie.active and not show_map and not a.test and cfg["mouse_mode"] != 0 and not insp.active
         if grab_ != mouse_grab:                               # street view on foot: the mouse is captured and turns the avatar
             (rl.disable_cursor if grab_ else rl.enable_cursor)()
             mouse_grab = grab_
@@ -2418,7 +2423,9 @@ def main():
             else:
                 guard.run("enter", sim.try_enter)
         # ------------------------------------------------ simulation
-        if guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
+        if insp.active:
+            pass                                                    # F8: the simulation stands still while we look at it
+        elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
             hud.set_banner(TXT("main.0042"), 4)
         guard.run("mall", gtc.update, sim)
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
@@ -2520,8 +2527,12 @@ def main():
             cam_x, cam_y, k = fx, fy, 1.0
             cam_h = None
         lookahead = 0.45 if sim.mode == "car" else 0.15
-        cam_x += (fx + fvx * lookahead - cam_x) * k
-        cam_y += (fy + fvy * lookahead - cam_y) * k
+        if insp.active:
+            pdx_, pdy_ = insp.pan(dt, ppm)
+            cam_x, cam_y = cam_x + pdx_, cam_y + pdy_
+        else:
+            cam_x += (fx + fvx * lookahead - cam_x) * k
+            cam_y += (fy + fvy * lookahead - cam_y) * k
         if sim.mode == "car":
             foc_h = sim.car.az if sim.car.az is not None else world.ground_y(fx, fy)
         else:
@@ -2555,6 +2566,10 @@ def main():
             cam, rect = selfie.chase(sim, world, dt)
             Hc = 0.0
         sf_on = sf_on or ch_on or tun_
+        insp.sample(sim, t_game)
+        if insp.active:
+            insp.collect(sim, cam, sw, sh)
+            insp.handle_click(sim, sw, sh, t_game)
         if cfg["scale"] == 0 and sf_on:             # the free cameras too: orientation and sideways position on the pixel lattice, the rest as a shift
             cam, shf_ = present_mod.snap_cam(cam, sw, sh)
             present.set_shift(*shf_)
@@ -2681,6 +2696,7 @@ def main():
                 font.draw_text(TXT("encounter.0011"), x + 14, y + 8, 22, rl.Color(250, 214, 80, 255))
                 for i, label in enumerate((TXT("encounter.0012"), TXT("encounter.0013"), TXT("encounter.0014"))):
                     font.draw_text(label, x + 14, y + 40 + i * 28, 20, rl.Color(235, 235, 235, 255))
+            guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
             if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None, ppm)
             if not selfie.active and sim.mode == "car" and sim.car is not None:     # the radio button: the same place as everywhere else, but only while driving (it takes room otherwise)
@@ -2716,6 +2732,7 @@ def main():
                     log(f"[mp-dev] screenshot saved: {_shot_path}")
                 except Exception:  # noqa: BLE001
                     log("[mp-dev] screenshot failed:\n" + traceback.format_exc())
+            insp.end_of_frame_shot()
             if sf_due_:
                 selfie.take(present.rt.texture)         # the world is in the offscreen buffer; the window framebuffer reads black
             t_sw = time.perf_counter()

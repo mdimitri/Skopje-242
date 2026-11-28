@@ -86,6 +86,54 @@ def _set(c, vals):
         setattr(c, s, v)
 
 
+def _ser(v, depth=0):
+    """JSON-friendly copy of anything the AI keeps (live debug inspector)."""
+    if isinstance(v, float):
+        return round(v, 3)
+    if v is None or isinstance(v, (bool, int, str)):
+        return v
+    if isinstance(v, actors.Car):
+        return f"car#{getattr(v, 'uid', None)}"
+    if depth > 3:
+        return repr(v)[:60]
+    if isinstance(v, dict):
+        return {str(k if not isinstance(k, actors.Car) else _ser(k)): _ser(x, depth + 1) for k, x in list(v.items())[:60]}
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [_ser(x, depth + 1) for x in list(v)[:60]]
+    if hasattr(v, "x") and hasattr(v, "y"):
+        return {"type": type(v).__name__, "x": round(v.x, 2), "y": round(v.y, 2), "kind": getattr(v, "kind", None)}
+    return repr(v)[:60]
+
+
+CAR_AI = ("e", "d", "s", "v", "lane", "lidx", "stuck", "braking", "rev", "cool", "man", "shift", "avoid", "yld", "turn", "arr", "nxt", "nx2",
+          "lcd", "creep", "goal", "rerouted", "turnaround", "stn", "dwell", "ghost")
+
+
+def _inspect(tr, by_uid, req):
+    """What only the AI process knows about the cars round (cx, cy): who stands in front of each one and why it waits
+    (the game side adds the signals, the people and the cones).  The live debug inspector asks for this while the game is paused."""
+    cx, cy, r2 = req["cx"], req["cy"], req["radius"] ** 2
+    near = [c for c in tr.cars if (c.x - cx) ** 2 + (c.y - cy) ** 2 <= r2]
+    out = {"cars": {}, "tick": tr._tick, "t": round(tr.t, 2)}
+    nodes, edges = set(), set()
+    for c in near:
+        d = {k: _ser(getattr(c, k, None)) for k in CAR_AI}
+        d["blk"] = _ser(c.blk)
+        d["narrow_wait"] = c in tr.narrow_wait
+        d["exit_claims"] = _ser(tr.exit_claims.get(c))
+        out["cars"][f"car#{c.uid}"] = d
+        edges.add(c.e)
+        e = tr.w.edges[c.e]
+        nodes.update((e["a"], e["b"]))
+    out["junctions"] = {str(n): {"jam_min": _ser(tr.jam.get(n)), "clogged": n in tr.clogged,
+                                 "approach": _ser(list(tr.appr.get(n, ())))}
+                        for n in nodes}
+    out["queue"] = {str(k): _ser(v) for k, v in tr.queue.items() if k[0] in edges}
+    out["passing"] = {str(k): _ser(v) for k, v in tr.passing.items() if k in edges}
+    out["blocked_exits"] = _ser(list(tr._blocked_exits))
+    return out
+
+
 def _serve(conn, path, seed, gsites=None):
     try:
         import world as world_mod
@@ -120,6 +168,9 @@ def _serve(conn, path, seed, gsites=None):
         if msg is None:
             return
         try:
+            if "inspect" in msg:                                  # live debug inspector (liveinspect.py): a question, not a frame
+                conn.send(("insp", _inspect(tr, by_uid, msg["inspect"])))
+                continue
             t0 = time.perf_counter()
             kills, adds, pokes = msg["kill"], msg["add"], msg["poke"]
             if kills:
@@ -133,6 +184,8 @@ def _serve(conn, path, seed, gsites=None):
                 c.uid, c.blk = u, None
                 by_uid[u] = c
                 tr.cars.append(c)
+                if u & 1 and u >= uid_next:                       # a restarted worker (F7) is handed cars that already carry its odd numbers
+                    uid_next = u + 2
             pokes_u = {u for u, _k, _v in pokes}
             for u, k, v in pokes:
                 c = by_uid.get(u)
@@ -214,6 +267,7 @@ class TrafficProc:
         self.wait_ms = 0.0                  # how long the game waited for it in the last frame
         self.dt_acc = 0.0                   # frame time the worker has not heard of yet (it was still busy)
         self.sent_at = 0.0
+        self.stash = None                   # a frame reply read early by inspect()
         ctx = mp.get_context("spawn")
         self.conn, child = ctx.Pipe()
         main = sys.modules.get("__main__")
@@ -264,6 +318,20 @@ class TrafficProc:
             pass
         self.conn.close()
 
+    def inspect(self, req):
+        """Ask the worker what it knows about the cars round req["cx"], req["cy"] (live debug inspector, game paused).  -> dict or None."""
+        if not self.ok:
+            return None
+        try:
+            if self.pending and self.stash is None:
+                self.stash = self.conn.recv()                     # the frame reply goes first; step() takes it from here later
+            self.conn.send({"inspect": req})
+            r = self.conn.recv()
+        except (EOFError, OSError) as e:
+            self._fail(f"inspect failed: {e!r}")
+            return None
+        return r[1] if r[0] == "insp" else None
+
     def poke(self, c, field, value):
         """The game changed one field of a traffic car (the worker owns the state): pass it on."""
         setattr(c, field, value)
@@ -288,7 +356,7 @@ class TrafficProc:
         cur = tr.cars
         if self.pending:
             try:
-                ready = self.conn.poll()
+                ready = self.stash is not None or self.conn.poll()
             except (EOFError, OSError) as e:
                 self._fail(f"poll failed: {e!r}")
                 return False
@@ -325,7 +393,7 @@ class TrafficProc:
         if self.pending:                                          # the worker's answer to the last frame
             t0 = time.perf_counter()
             try:
-                r = self.conn.recv()
+                r, self.stash = (self.stash, None) if self.stash is not None else (self.conn.recv(), None)
             except (EOFError, OSError) as e:
                 self._fail(f"receive failed: {e!r}")
                 return False
