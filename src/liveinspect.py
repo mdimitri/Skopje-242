@@ -552,13 +552,15 @@ class Inspector:
         font.draw_text("ДЕБАГ" + (" (пауза)" if self.active else ""), x + 10, y + 5, 15, GOLD)
         for i, t in enumerate(self.LEGEND):
             font.draw_text(t, x + 10, y + 26 + i * 19, 15, WHITE)
+        font.draw_text("Излез: " + self.dir, 10, sh - 70, 14, rl.Color(200, 200, 210, 230))
 
     def _intro(self, sw, sh):
         w, lh = min(640, sw - 40), 24
-        h = 24 + lh * len(self.HELP) + 26
+        lines = self.HELP + ("", "Излез (белешки, снимки, сцени): " + self.dir)
+        h = 24 + lh * len(lines) + 26
         x, y = (sw - w) // 2, max(20, (sh - h) // 2 - 40)
         rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.04, 6, rl.Color(10, 12, 20, 240))
-        for i, t in enumerate(self.HELP):
+        for i, t in enumerate(lines):
             font.draw_text(t, x + 20, y + 14 + i * lh, 19 if i else 22, GOLD if i == 0 else WHITE)
         font.draw_text("F1 или F8: затвори", x + 20, y + h - 28, 16, rl.Color(160, 160, 170, 255))
 
