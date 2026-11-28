@@ -2776,9 +2776,9 @@ def main():
         gc_t[1] = 0.0
         if not a.test and len(ft_hist) >= 60:              # quality scaler: a slow PC thins the crowds a little instead of stuttering
             avg_ = sum(ft_hist[-60:]) / 60.0
-            if avg_ > 1 / 40:
-                auto_q = max(0.6, auto_q - 0.002)
-            elif avg_ < 1 / 55:
+            if avg_ > 1 / 57:                              # aim for 60 fps: thin the crowds step by step until the frame fits
+                auto_q = max(0.45, auto_q - 0.004)
+            elif avg_ < 1 / 66:
                 auto_q = min(1.0, auto_q + 0.002)
             sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult * auto_q
             renderer.ped_quality = auto_q
