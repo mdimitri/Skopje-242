@@ -58,6 +58,7 @@ class Inspector:
         self._out_t = 0.0
         self.reloading = None              # the new traffic worker while it loads
         self._muted = False
+        self.intro = True                  # the how-to popup, shown once the world is up (F1 toggles it)
 
     # ------------------------------------------------------------------------------------------ input
     def _mute(self, on):
@@ -78,6 +79,8 @@ class Inspector:
         self._poll_reload(sim)
         if _KP(rl.KEY_F8):
             self.set_active(not self.active)
+        if _KP(rl.KEY_F1) or (self.intro and _KP(rl.KEY_F8)):
+            self.intro = not self.intro
         if _KP(rl.KEY_F6):
             self.send()
         if _KP(rl.KEY_F7):
@@ -414,7 +417,47 @@ class Inspector:
             lines.append(cur)
         return lines
 
+    HELP = ("ДЕБАГ ИНСПЕКТОР - како се користи",
+            "",
+            "F8   Пауза на играта + вклучи/исклучи инспектор",
+            "       стрелки: движи камера (Shift побрзо), тркалце: зум",
+            "Клик   избери најблизок објект (кола, човек, семафор, конус)",
+            "       Отвора се кутија: опиши што не е во ред",
+            "Enter  додај белешка во корпата (чува се и по откочување,",
+            "       можеш да собереш повеќе белешки од повеќе паузи)",
+            "F6   испрати ја целата корпа на анализа",
+            "       (снимка на сцената + слика одат во debug/)",
+            "F7   рестартирај го сообраќајот со новиот код од дискот",
+            "Esc  откажи / назад / излез од инспекторот",
+            "F1   покажи/скриј го ова упатство",
+            "",
+            "Одговорот од анализата се појавува во игра до објектот",
+            "(клик на него го затвора).")
+    LEGEND = ("F8 пауза/инспектор", "Клик избери објект", "Enter додај белешка", "F6 испрати белешки", "F7 рестарт сообраќај", "F1 упатство")
+
+    def _legend(self, sw, sh):
+        x, y, w = sw - 236, 232, 226
+        h = 26 + 19 * len(self.LEGEND)
+        rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.08, 6, rl.Color(10, 10, 14, 200))
+        font.draw_text("ДЕБАГ" + (" (пауза)" if self.active else ""), x + 10, y + 5, 15, GOLD)
+        for i, t in enumerate(self.LEGEND):
+            font.draw_text(t, x + 10, y + 26 + i * 19, 15, WHITE)
+
+    def _intro(self, sw, sh):
+        w, lh = min(640, sw - 40), 24
+        h = 24 + lh * len(self.HELP) + 26
+        x, y = (sw - w) // 2, max(20, (sh - h) // 2 - 40)
+        rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.04, 6, rl.Color(10, 12, 20, 240))
+        for i, t in enumerate(self.HELP):
+            font.draw_text(t, x + 20, y + 14 + i * lh, 19 if i else 22, GOLD if i == 0 else WHITE)
+        font.draw_text("F1 или F8: затвори", x + 20, y + h - 28, 16, rl.Color(160, 160, 170, 255))
+
     def draw(self, sim, cam, sw, sh, now):
+        if not ON:
+            return
+        self._legend(sw, sh)
+        if self.intro:
+            self._intro(sw, sh)
         if not (self.active or self.popups):
             return
         if self.active:
