@@ -2,6 +2,8 @@
 
 Pause the running game, click a car (or person, light, cone), describe the problem, and a Claude session on the same PC answers inside the game.
 
+Start with **runDebug.bat** (a normal run.bat start has no inspector).
+
 ## In the game
 | Key | What it does |
 |---|---|

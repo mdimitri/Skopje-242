@@ -26,6 +26,7 @@ import trafficproc
 
 _KP, _KD = rl.is_key_pressed, rl.is_key_down            # the real ones (the typing box silences the game's own key reads)
 V3 = rl.Vector3
+ON = os.environ.get("SK242_INSPECT") == "1" or bool(os.environ.get("SK242_TEST_INSPECT"))   # runDebug.bat sets it; a normal start has no inspector
 HIST_EVERY, HIST_KEEP, RADIUS = 0.25, 40, 90.0
 PICK_PX = 34
 GOLD, WHITE = rl.Color(250, 214, 80, 255), rl.Color(240, 240, 240, 255)
@@ -69,6 +70,8 @@ class Inspector:
 
     def begin_frame(self, sim, world, now):
         """Start of the input phase: the hotkeys, the typing box, pending answers.  Call once per frame."""
+        if not ON:
+            return
         self._mute(False)
         self.esc_used = False
         self._poll_outbox(now)
@@ -202,7 +205,7 @@ class Inspector:
 
     # ------------------------------------------------------------------------------------------ history
     def sample(self, sim, now):
-        if self.active or now - self._h_t < HIST_EVERY:
+        if not ON or self.active or now - self._h_t < HIST_EVERY:
             return
         self._h_t = now
         fx, fy = sim.focus()[:2]
