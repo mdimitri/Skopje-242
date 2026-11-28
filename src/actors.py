@@ -4237,6 +4237,8 @@ class Traffic:
             return None
         return e["len"] - s - c.s - vehicles.HALF_L[c.kind] - vehicles.HALF_L[yielder.kind] - 2.0
 
+    GRIDLOCK_S = 8.0                 # a car standing this long with no red light and no car really in its way is gridlocked (see ghost)
+    GHOST_S = 3.0                    # ... and drives on through the others for this long
     CLOG_MIN = 30.0                  # game minutes of standstill before a junction counts as clogged
 
     def _track_jams(self, dt):
@@ -4429,7 +4431,7 @@ class Traffic:
                 # A stop plane can lie upstream of the entire signal edge. Entering
                 # that edge already crossed the line, so keep clearing the box.
                 carried = carried or sg.stopd.get((c.e, int(c.d == 1)), 0.0) >= L
-            if not carried and (c in self.narrow_wait or (c in mine and L - c.s >= self._yield_line(c, end_node) - 0.2
+            if not carried and c.ghost <= 0 and (c in self.narrow_wait or (c in mine and L - c.s >= self._yield_line(c, end_node) - 0.2
                     and c not in self.exit_claims)):
                 line_gap = L - c.s - self._entry_line(c, end_node)
                 stop = line_gap if stop is None else min(stop, line_gap)
@@ -4575,6 +4577,10 @@ class Traffic:
                 c.stuck += dt
             elif c.v > 1.0:                                       # creeping a metre at a time is still being stuck
                 c.stuck = 0.0
+            if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
+                    and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
+                    and (c.blk is None or (isinstance(c.blk, Car) and c.blk.blk is c))):
+                c.ghost = self.GHOST_S                            # a standstill nobody can resolve (box gridlock, mutual wait): drive on through it
             if c.stuck > 5.0 and c.v < 0.5 and not at_red:
                 d2 = self._d2(c.x, c.y, fx, fy)
                 if d2 > 150 ** 2 and c.stuck > 8.0 and _lod_far(self, c.x, c.y, d2):

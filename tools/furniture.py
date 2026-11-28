@@ -512,6 +512,17 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
     roundabouts = {i for i, road in enumerate(roads) if road.get("junction") == "roundabout"}
     forced, slip_zebras, cores = major_crossings(edges, inc, cluster_of, at, roundabouts)
     JUNCTION_CORES[:] = cores
+
+    def in_core(x, z):
+        """Inside the asphalt core of a divided junction (a sign or its collision post must never stand there)."""
+        for poly in cores:
+            inside = False
+            for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+                if (y0 > z) != (y1 > z) and x < x0 + (z - y0) * (x1 - x0) / (y1 - y0):
+                    inside = not inside
+            if inside:
+                return True
+        return False
     xw.extend(zebra for zebra in slip_zebras if ok(*zebra[:2]))
     counts["cross"] += len(xw)
     frac(0.1, "traffic lights plan")           # signals come from the road network itself (lane flow), not from OSM
@@ -633,21 +644,21 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         break
                 else:
                     head_only(ei, end, d + 2.6 if has_x else None)
-            if not_building(lx, ly) and ok(lx, ly) and not want_light:
+            if not_building(lx, ly) and ok(lx, ly) and not want_light and not in_core(lx, ly):
                 if rk < top:
-                    put(sign(lx, ly, fx, fy, "stop" if rr.random() < 0.55 else "yield"), lx, ly)
-                    posts.append(sp(lx, ly, 0.16, 3.4))
-                    counts["signs"] += 1
+                    if put(sign(lx, ly, fx, fy, "stop" if rr.random() < 0.55 else "yield"), lx, ly):
+                        posts.append(sp(lx, ly, 0.16, 3.4))
+                        counts["signs"] += 1
                 elif rk == top and len(lst) >= 4 and rr.random() < 0.5:
-                    put(sign(lx, ly, fx, fy, "priority"), lx, ly)
-                    posts.append(sp(lx, ly, 0.16, 3.4))
-                    counts["signs"] += 1
+                    if put(sign(lx, ly, fx, fy, "priority"), lx, ly):
+                        posts.append(sp(lx, ly, 0.16, 3.4))
+                        counts["signs"] += 1
             if has_x:
                 cx2, cy2 = px + ax * 1.6 + rx * (w / 2 + 1.0), py + ay * 1.6 + ry * (w / 2 + 1.0)
-                if not_building(cx2, cy2) and ok(cx2, cy2) and rr.random() < 0.7:
-                    put(sign(cx2, cy2, fx, fy, "cross"), cx2, cy2)
-                    posts.append(sp(cx2, cy2, 0.16, 3.4))
-                    counts["signs"] += 1
+                if not_building(cx2, cy2) and ok(cx2, cy2) and not in_core(cx2, cy2) and rr.random() < 0.7:
+                    if put(sign(cx2, cy2, fx, fy, "cross"), cx2, cy2):
+                        posts.append(sp(cx2, cy2, 0.16, 3.4))
+                        counts["signs"] += 1
 
     # ---------------------------------------------------------------- along roads
     for ei, e in enumerate(span(edges, 0.35, 0.75, "benches, bins, signs along streets")):
