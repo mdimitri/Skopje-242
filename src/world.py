@@ -114,6 +114,21 @@ class World:
     def on_zebra(self, x, y):
         return self.crossings.zebra(x, y)
 
+    def _asphalt(self, x, y):
+        return self.surface(x, y) == 3 and not self.kerb(x, y) and not self.on_zebra(x, y)
+
+    def on_island(self, x, y):
+        """A traffic island or median: kerb with roadway on opposite sides of it (a slip-lane triangle, the strip between carriageways).
+        Pedestrians do not choose to stand there (only to cross over it)."""
+        if not self.kerb(x, y):
+            return False
+        for k in range(4):
+            dx, dy = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+            for r in (3.5, 5.5, 8.0):
+                if self._asphalt(x + dx * r, y + dy * r) and self._asphalt(x - dx * r, y - dy * r):
+                    return True
+        return False
+
     def pedestrian_ground(self, x, y):
         if self.crossings.core(x, y):
             return False

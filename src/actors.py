@@ -1303,7 +1303,7 @@ class Peds:
         p.skin = rng.randrange(4)
         p.hp = float(vehicles.FIGHT[p.arch][0])
         p.x, p.y, p.h = self._place(p)
-        if hasattr(w, "pedestrian_ground") and not e["bridge"] and not w.pedestrian_ground(p.x, p.y):
+        if hasattr(w, "pedestrian_ground") and not e["bridge"] and (not w.pedestrian_ground(p.x, p.y) or w.on_island(p.x, p.y)):
             return
         if (p.x - px) ** 2 + (p.y - py) ** 2 < rmin * rmin * 0.7:
             return
@@ -1749,6 +1749,8 @@ class Peds:
                     continue
                 offset = (half_width(e, along) + 1.0) * side * direction if e["drive"] else 0.5 * side * direction
                 x, y = tx - dy * offset, ty + dx * offset
+                if e["drive"] and self.w.on_island(x, y):
+                    continue                                          # not onto a traffic island / median
                 road_steps = sum(self.w.surface(p.x + (x - p.x) * f, p.y + (y - p.y) * f) == 3 for f in (0.25, 0.5, 0.75))
                 score = math.hypot(x - p.x, y - p.y) + 2.6 * road_steps + self.rng.uniform(0.0, 0.8)
                 candidates.append((score, ei, direction, side, x, y))
@@ -1793,7 +1795,7 @@ class Peds:
             p.s, p.d, p.side = (along, original[1], original[2]) if distance > 0 else (
                 e["len"] - along, -original[1], -original[2])
             tx, ty, _ = self._place(p)
-            if math.hypot(tx - p.x, ty - p.y) < 0.6 or not self.w.pedestrian_ground(tx, ty):
+            if math.hypot(tx - p.x, ty - p.y) < 0.6 or not self.w.pedestrian_ground(tx, ty) or self.w.on_island(tx, ty):
                 continue
             route = walk_path(self.w, (p.x, p.y), (tx, ty))
             if route:
@@ -4579,8 +4581,10 @@ class Traffic:
                 c.stuck = 0.0
             if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
                     and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
-                    and (c.blk is None or (isinstance(c.blk, Car) and c.blk.blk is c))):
-                c.ghost = self.GHOST_S                            # a standstill nobody can resolve (box gridlock, mutual wait): drive on through it
+                    and (c.blk is None or (isinstance(c.blk, Car) and c.blk.blk is c)
+                         or (isinstance(c.blk, Body) and c.stuck > 2.5 * self.GRIDLOCK_S and not getattr(c.blk, "player_car", False) and math.hypot(c.blk.vx, c.blk.vy) < 0.3
+                             and vehicles.STYLE[c.blk.kind] != "bus"))):
+                c.ghost = self.GHOST_S                            # a standstill nobody can resolve (box gridlock, mutual wait, a parked car): drive on through it
             if c.stuck > 5.0 and c.v < 0.5 and not at_red:
                 d2 = self._d2(c.x, c.y, fx, fy)
                 if d2 > 150 ** 2 and c.stuck > 8.0 and _lod_far(self, c.x, c.y, d2):
