@@ -234,7 +234,11 @@ class Services:
                     tx, ty, _ = j.path[1]
         else:
             j.lost = 0.0
-        err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
+        kk, look = j.pi, 5.0 + 0.8 * max(vf, 0.0)          # steer at a point that far ahead, not at the next 7 m waypoint (that weaved left-right)
+        while kk < len(j.path) - 1 and math.hypot(j.path[kk][0] - b.x, j.path[kk][1] - b.y) < look:
+            kk += 1
+        sx, sy, _ = j.path[kk]
+        err = _wrap(math.atan2(sy - b.y, sx - b.x) - b.h)
         dend = math.hypot(j.path[-1][0] - b.x, j.path[-1][1] - b.y)
         vmax = vehicles.PERF[b.kind][0] * 0.55
         v = min(v_cruise, vmax, j.path[max(0, j.pi - 1)][2]) * (1.0 - min(0.8, abs(err) / 0.8))
