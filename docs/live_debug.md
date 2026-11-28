@@ -8,7 +8,7 @@ Start with **runDebug.bat** (a normal run.bat start has no inspector).
 | Key | What it does |
 |---|---|
 | **F8** | Pause the simulation and turn the inspector on / off. Arrow keys pan (Shift = faster), the wheel zooms. Dots: cars (orange = standing, red = stuck 3 s+), lights (their colour). |
-| click | Pick the nearest thing and open a text box. Type what is wrong, **Enter** adds the note to a basket that survives unpausing (collect several, over several pauses), **F6** sends the whole basket as one request, **Esc** cancels / steps back. |
+| click | Pick the nearest thing (car, person, light, cone, sign, pole, billboard, tree, garbage container; on bare ground the lane / sidewalk / crossing under the pointer, with the nearby road edges) and open a text box. Type what is wrong, **Enter** adds the note to a basket that survives unpausing (collect several, over several pauses), **F6** sends the whole basket as one request, **Esc** cancels / steps back. |
 | **F7** | Restart the AI traffic process with the code now on disk. Cars stay where they are, so a changed `actors.py` Traffic rule can be tried at once (works paused or not). Game-side code (renderer, player, peds) still needs a restart. |
 | click on an answer | Closes it. |
 

@@ -153,12 +153,95 @@ class Inspector:
                     add("light", i, it[4], it[5], f"light#{i}", 3.0)
         for k, b in enumerate(getattr(sim, "crews", None) and sim.crews.obstacles() or ()):
             add("cone", b, b.x, b.y, f"cone#{k}", 0.4)
+        tx, ty = cam.target.x, cam.target.z                       # world x, y under the camera
+        for e in world.points_near(tx, ty, 90.0):                 # trees, signs, poles, signal masts, billboards, low props
+            nm, hg = self.prop_kind(world, e)
+            add("prop", e, e[0], e[1], f"{nm}@{int(e[0])},{int(e[1])}", min(hg, 3.0) * 0.5)
+        gb = getattr(sim, "garbage", None)
+        if gb is not None:
+            for i, st in enumerate(gb.sites):
+                if abs(st["x"] - tx) < 90.0 and abs(st["y"] - ty) < 90.0:
+                    add("bin", st, st["x"], st["y"], f"bin#{i}", 0.6)
         self.cands = out
+        self.cam = cam
+
+    @staticmethod
+    def prop_kind(world, e):
+        hg = e[4] - max(e[3], world.ground_y(e[0], e[1]) - 0.3)
+        if e[2] >= 0.45 and hg > 8:
+            return "tree", hg
+        if hg >= 6.4:
+            return "billboard", hg
+        if hg >= 5.5:
+            return "signal-mast", hg
+        if hg >= 4.0:
+            return "pole/lamp", hg
+        if hg >= 2.8:
+            return "sign", hg
+        return "low-prop", hg
+
+    def ground_hit(self, cam, mx, my, sw, sh, world):
+        """Where the mouse ray meets the ground (x, y world metres) or None."""
+        ray = rl.get_screen_to_world_ray_ex(rl.Vector2(mx, my), cam, sw, sh)
+        if abs(ray.direction.y) < 1e-4:
+            return None
+        gy = world.ground_y(cam.target.x, cam.target.z)
+        for _ in range(4):
+            t = (gy - ray.position.y) / ray.direction.y
+            x, z = ray.position.x + ray.direction.x * t, ray.position.z + ray.direction.z * t
+            gy = world.ground_y(x, z)
+        return x, z
+
+    def ground_info(self, world, x, y):
+        """What the ground at (x, y) is: the nearest roads / paths, which lane or sidewalk, the surface class."""
+        if not hasattr(self, "_ebox"):
+            self._ebox = [(min(p[0] for p in e["pts"]), min(p[1] for p in e["pts"]), max(p[0] for p in e["pts"]), max(p[1] for p in e["pts"]))
+                          for e in world.edges]
+        near = []
+        for i, (x0, y0, x1, y1) in enumerate(self._ebox):
+            if x0 - 40 < x < x1 + 40 and y0 - 40 < y < y1 + 40:
+                e = world.edges[i]
+                best = None
+                for a, b in zip(e["pts"], e["pts"][1:]):
+                    dx, dy = b[0] - a[0], b[1] - a[1]
+                    L2 = dx * dx + dy * dy or 1.0
+                    t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / L2))
+                    px, py = a[0] + dx * t, a[1] + dy * t
+                    d = math.hypot(x - px, y - py)
+                    if best is None or d < best[0]:
+                        best = (d, (dx * (y - a[1]) - dy * (x - a[0])) / math.sqrt(L2), t, a, b)
+                if best is not None:
+                    near.append((best[0], i, best[1]))
+        near.sort()
+        roads = []
+        for d, i, side in near[:4]:
+            e = world.edges[i]
+            half = e["w"] / 2.0
+            if e["drive"]:
+                if d <= half:
+                    nl = max(1, e["lanes"])
+                    lw = e["w"] / nl
+                    zone = f"carriageway: lane {min(nl, int(d / lw) + 1) if not e['ow'] else min(nl, int((side + half) / lw) + 1)} of {nl} counted " + ("from the road centre" if not e["ow"] else "from the right edge") + f", {'right' if side < 0 else 'left'} of the edge direction"
+                elif d <= half + 4.5:
+                    zone = f"sidewalk / verge strip {round(d - half, 1)} m outside the carriageway"
+                else:
+                    zone = "beside the road (not on it)"
+            else:
+                zone = "on the footpath" if d <= half else "beside the footpath"
+            roads.append({"edge": i, "cls": e["cls"], "name": e.get("name"), "drive": e["drive"], "oneway": e["ow"], "width": _r(e["w"]), "lanes": e["lanes"],
+                          "directional_lanes": e.get("directional_lanes"), "sidewalk_sides": e.get("sidewalk_sides"), "bridge": e["bridge"], "tunnel": e["tunnel"],
+                          "dist_to_centreline": _r(d), "side": _r(side), "zone": zone, "a": e["a"], "b": e["b"]})
+        return {"surface": ("ground", "water", "bridge", "road")[world.surface(x, y)], "zebra": bool(world.on_zebra(x, y)),
+                "kerb": bool(world.kerb(x, y)), "pedestrian_ground": bool(world.pedestrian_ground(x, y)), "roads": roads}
 
     def _pos(self, kind, obj, sim):
         if kind == "light":
             it = sim.lights.items[obj]
             return it[4], it[5]
+        if kind == "prop":
+            return obj[0], obj[1]
+        if kind in ("bin", "ground"):
+            return obj["x"], obj["y"]
         return obj.x, obj.y
 
     def handle_click(self, sim, sw, sh, now):
@@ -178,8 +261,12 @@ class Inspector:
             d = (c[2] - mx) ** 2 + (c[3] - my) ** 2
             if d < bd:
                 best, bd = c, d
-        if best is None:
-            return
+        if best is None:                                   # bare ground: the road lane / sidewalk / crossing under the pointer
+            gh = self.ground_hit(self.cam, mx, my, sw, sh, sim.w)
+            if gh is None:
+                return
+            info = self.ground_info(sim.w, *gh)
+            best = ("ground", {"x": gh[0], "y": gh[1], "info": info}, mx, my, f"ground@{int(gh[0])},{int(gh[1])}")
         self.seq += 1
         rid = time.strftime("%H%M%S") + f"-{self.seq}"
         self.sel = {"kind": best[0], "obj": best[1], "id": best[4], "rid": rid}
@@ -191,8 +278,14 @@ class Inspector:
         if frame == f0:
             self.set_active(True)
         elif frame == f0 + 3 and self.cands:
-            cars = [c for c in self.cands if c[0] == "car"] or self.cands
-            c = min(cars, key=lambda q: (q[2] - 960) ** 2 + (q[3] - 540) ** 2)
+            want = os.environ.get("SK242_TEST_INSPECT_KIND", "car")
+            if want == "ground":
+                sw_, sh_ = rl.get_screen_width(), rl.get_screen_height()
+                gh = self.ground_hit(self.cam, sw_ // 2, sh_ // 2, sw_, sh_, sim.w)
+                c = ("ground", {"x": gh[0], "y": gh[1], "info": self.ground_info(sim.w, *gh)}, 0, 0, "ground@test")
+            else:
+                cars = [c for c in self.cands if c[0] == want] or self.cands
+                c = min(cars, key=lambda q: (q[2] - 640) ** 2 + (q[3] - 360) ** 2)
             self.sel = {"kind": c[0], "obj": c[1], "id": c[4], "rid": "selftest"}
             self.typing, self.text = True, "Колата стои и не знам зошто"
             self.shot_path = os.path.join(self.dir, "shots", "selftest.png")
@@ -241,6 +334,22 @@ class Inspector:
         sig = getattr(sim, "lights", None)
         snap = {"id": sel["rid"], "text": text, "game_hour": _r(sim.clock.hour), "game_time_s": _r(now),
                 "selected": {"kind": sel["kind"], "id": sel["id"], "x": _r(cx), "y": _r(cy)}, "radius_m": RADIUS}
+        w_ = sim.w
+        if sel["kind"] == "prop":
+            nm, hg = self.prop_kind(w_, sel["obj"])
+            snap["selected"]["detail"] = {"what": nm, "height_m": _r(hg), "radius_m": _r(sel["obj"][2]), "raw": list(map(_r, sel["obj"][:5]))}
+        elif sel["kind"] == "bin":
+            snap["selected"]["detail"] = {k: (_r(v) if not isinstance(v, (dict, list)) else str(v)[:80]) for k, v in sel["obj"].items()}
+        elif sel["kind"] == "ground":
+            snap["selected"]["detail"] = sel["obj"]["info"]
+        if sel["kind"] != "ground":
+            snap["ground_here"] = self.ground_info(w_, cx, cy)
+        snap["props_nearby"] = [{"what": self.prop_kind(w_, e)[0], "x": _r(e[0]), "y": _r(e[1]), "height_m": _r(self.prop_kind(w_, e)[1])}
+                                for e in w_.points_near(cx, cy, 30.0)][:80]
+        gb = getattr(sim, "garbage", None)
+        if gb is not None:
+            snap["bins_nearby"] = [{"id": f"bin#{i}", "x": _r(st["x"]), "y": _r(st["y"]), "edge": st["edge"], "kind": st["kind"]}
+                                   for i, st in enumerate(gb.sites) if (st["x"] - cx) ** 2 + (st["y"] - cy) ** 2 < 30.0 ** 2][:30]
         snap["cars"] = [self._car(sim, c, sig) for c in sim.traffic.cars if near(c)]
         snap["peds"] = [{"id": f"ped#{getattr(p, 'pid', 0)}", "x": _r(p.x), "y": _r(p.y), "mode": p.mode, "vx": _r(p.vx), "vy": _r(p.vy)}
                         for p in sim.peds.list if near(p)]
@@ -421,7 +530,8 @@ class Inspector:
             "",
             "F8   Пауза на играта + вклучи/исклучи инспектор",
             "       стрелки: движи камера (Shift побрзо), тркалце: зум",
-            "Клик   избери најблизок објект (кола, човек, семафор, конус)",
+            "Клик   избери објект (кола, човек, семафор, конус, знак, столб,",
+            "       контејнер) или празна земја = лента/тротоар/раскрсница.",
             "       Отвора се кутија: опиши што не е во ред",
             "Enter  додај белешка во корпата (чува се и по откочување,",
             "       можеш да собереш повеќе белешки од повеќе паузи)",
@@ -433,7 +543,7 @@ class Inspector:
             "",
             "Одговорот од анализата се појавува во игра до објектот",
             "(клик на него го затвора).")
-    LEGEND = ("F8 пауза/инспектор", "Клик избери објект", "Enter додај белешка", "F6 испрати белешки", "F7 рестарт сообраќај", "F1 упатство")
+    LEGEND = ("F8 пауза/инспектор", "Клик избери (и лента/тротоар)", "Enter додај белешка", "F6 испрати белешки", "F7 рестарт сообраќај", "F1 упатство")
 
     def _legend(self, sw, sh):
         x, y, w = sw - 236, 232, 226
@@ -470,6 +580,10 @@ class Inspector:
                     col = rl.Color(255, 70, 50, 255)
                 elif kind == "car" and obj.v < 0.3:
                     col = rl.Color(255, 170, 40, 230)
+                elif kind == "prop":
+                    col = rl.Color(150, 150, 150, 170)
+                elif kind == "bin":
+                    col = rl.Color(190, 120, 60, 220)
                 elif kind == "light":
                     col = (rl.Color(60, 230, 90, 255), rl.Color(250, 220, 40, 255), rl.Color(255, 60, 60, 255))[sim.lights.state(obj)]
                 rl.draw_circle(int(x), int(y), 4, col)
@@ -484,6 +598,11 @@ class Inspector:
                         rl.draw_circle_lines(int(x), int(y), 14, rl.Color(120, 255, 160, 255))
             if self.notes:
                 font.draw_text(f"Белешки: {len(self.notes)}  (F6: испрати)", 10, sh - 48, 16, rl.Color(120, 255, 160, 255))
+            if self.sel is not None and self.sel["kind"] == "ground":
+                o = self.sel["obj"]
+                q = rl.get_world_to_screen_ex(V3(o["x"], sim.w.ground_y(o["x"], o["y"]), o["y"]), cam, sw, sh)
+                rl.draw_circle_lines(int(q.x), int(q.y), 20, GOLD)
+                rl.draw_circle_lines(int(q.x), int(q.y), 21, GOLD)
             if self.sel is not None:
                 for kind, obj, x, y, ident in self.cands:
                     if ident == self.sel["id"]:
