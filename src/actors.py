@@ -4930,7 +4930,7 @@ class Sim:
         wk = self.walker
         return wk.x, wk.y, wk.vx, wk.vy
 
-    WEAPON_PICKUPS = 158                  # was 105; +50%
+    WEAPON_PICKUPS = 237                  # was 105, then 158; +50% again (Martin 2026-11-29)
 
     def _spawn_weapons(self, rng):
         """A fresh set of weapons in random places (called at start and every game morning)."""
