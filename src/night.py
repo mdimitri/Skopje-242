@@ -19,6 +19,7 @@ def _col(r, g, b, a):
     return rl.Color(int(r), int(g), int(b), int(max(0, min(255, a))))
 
 
+FAR_LIGHT2 = 45.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
 LIGHT_CARS = 110                                              # most cars that get headlight beams and glows in one frame
 
 
@@ -136,8 +137,9 @@ class Night:
                 tx_, tz_ = cam.target.x, cam.target.z
                 seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
                 del seen_[LIGHT_CARS:]
+            tx_, tz_ = cam.target.x, cam.target.z
             for c in seen_:
-                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh)
+                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2)
             for b in sim.bodies:
                 if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh)
@@ -286,7 +288,7 @@ class Night:
         rl.rl_vertex2f(p2.x, p2.y)
         rl.rl_end()
 
-    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None):
+    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False):
         ca, sa = math.cos(h), math.sin(h)
         L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
         a = 150 * dark
@@ -300,6 +302,10 @@ class Night:
             self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
+        if far:                                                     # a speck from here: one head glow and one tail glow, no beams
+            self._glow(cam, x + ca * L, y + sa * L, lamp_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
+            self._glow(cam, tx, ty, lamp_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            return
         for s in (-1, 1):
             hx, hy = x + ca * L - sa * s * W * 0.7, y + sa * L + ca * s * W * 0.7
             self._beam(cam, hx, hy, ca, sa, a)
