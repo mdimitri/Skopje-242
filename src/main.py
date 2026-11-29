@@ -1281,7 +1281,7 @@ def main():
             return math.hypot(x - fxs, y - fys) < r
         for kind, d in sim.events:
             if kind == "punch" or kind == "kick":
-                aud.at(kind if d["hit"] else "swing", d["x"], d["y"], 0.8 if d["hit"] else 0.35)
+                aud.at(kind if d["hit"] else "swing", d["x"], d["y"], 1.0 if d["hit"] else 0.5, ref=14.0)
                 if d["hit"]:
                     particles.sparks(d["x"], d["y"], 5, 1.1)
                     shake = max(shake, 0.25)
@@ -1306,9 +1306,9 @@ def main():
             elif kind == "gunfire":
                 aud.at({"zolja": "rocket_launch", "pistol": "shot_pistol", "uzi": "shot_uzi", "shotgun": "shot_shotgun", "kalash": "shot_kalash", "revolver": "shot_pistol", "smg": "shot_uzi", "btr": "shot_shotgun"}.get(d["kind"], "shot")
                        if near(d["x"], d["y"], 70.0) else "shot_distant",
-                       d["x"], d["y"], 0.6 if d["kind"] == "zolja" else 0.75, {"uzi": 1.25, "kalash": 0.9, "shotgun": 0.7, "btr": 0.55}.get(d["kind"], 1.0), maxd=220.0)
+                       d["x"], d["y"], 0.9 if d["kind"] == "zolja" else 1.0, {"uzi": 1.25, "kalash": 0.9, "shotgun": 0.7, "btr": 0.55}.get(d["kind"], 1.0), maxd=260.0, ref=16.0)
             elif kind == "bullet_wall":                              # chips of plaster + dust puff
-                aud.at("bullet_ricochet" if rng.random() < 0.4 else "bullet_wall", d["x"], d["y"], 0.5)
+                aud.at("bullet_ricochet" if rng.random() < 0.4 else "bullet_wall", d["x"], d["y"], 0.85, ref=12.0)
                 particles.debris(d["x"], d["y"], (200, 194, 180), 4, 1.2)
                 particles.smoke(d["x"] + d["nx"] * 0.3, d["y"] + d["ny"] * 0.3, 0.0, 1, 1.2, d["nx"] * 2, d["ny"] * 2, 0.4)
             elif kind == "bullet_car":
@@ -1340,10 +1340,10 @@ def main():
                 aud.play("bus_door", 0.6)
                 hud.set_banner(trains.TXT_ALIGHT if d.get("train") else TXT("main.0008"), 2.0)
             elif kind == "ped_shot":
-                aud.at("bullet_flesh", d["x"], d["y"], 0.6)
+                aud.at("bullet_flesh", d["x"], d["y"], 1.0, ref=12.0)
                 streamer.add_decal(("d", d["x"], d["y"], 0.8, (150, 20, 24, 200)))
             elif kind == "shot":
-                aud.play("shot", 0.7, 1.0)
+                aud.play("shot", 1.0, 1.0)
                 n = int(math.hypot(d["x1"] - d["x0"], d["y1"] - d["y0"]) / 1.5) + 1
                 for i in range(n):
                     f = i / n
@@ -1580,7 +1580,7 @@ def main():
             elif kind == "swing":
                 _w = d.get("weapon")
                 _snd = ("knuckles_hit" if d["hit"] else "swing") if _w == "knuckles" else (("chain_hit" if d["hit"] else "chain_swing") if _w == "chain" else ("bat_hit" if d["hit"] else "swing"))
-                aud.at(_snd, d["x"], d["y"], 0.5 if d["hit"] else 0.2)
+                aud.at(_snd, d["x"], d["y"], 0.9 if d["hit"] else 0.35, ref=14.0)
             elif kind == "prop_break":                              # a punched / blasted prop: hide its mesh, throw bits
                 (streamer.tree_changed if d["kind"] == "tree" else streamer.reload_near)(d["x"], d["y"])
                 big = d["kind"] in ("post", "tree")
@@ -2859,6 +2859,7 @@ def main():
                     log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
             sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult * auto_q
             renderer.ped_quality = auto_q
+            sim.crowd_q = auto_q                           # the pedestrians talk more often when the crowd is thinned (actors.Peds)
         boom_ = int(os.environ.get("SK242_TEST_BOOM", "-1"))
         if a.test and boom_ > 0 and frame == boom_:       # test hook: blow something up in front of the camera, shots follow
             particles.explosion(cam_x, cam_y)

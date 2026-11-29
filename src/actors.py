@@ -2200,7 +2200,7 @@ class Peds:
             p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
             p.say_t -= dt
             if p.say_t <= 0:
-                p.say_t = rng.uniform(10, 28) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
+                p.say_t = rng.uniform(10, 28) * max(0.45, getattr(self.sim, "crowd_q", 1.0)) / max(0.05, getattr(self.sim, "speech_freq", 1.0))   # a thinned crowd (quality scaler) talks proportionally more: the callouts stay as frequent
                 if (p.x - fx) ** 2 + (p.y - fy) ** 2 < 22 ** 2:
                     ev("shout", text=talk.say(p, self.sim, rng) if self.sim else rng.choice(lines("idle", p.arch)), x=p.x, y=p.y, who=vehicles.ped_who(p))
             if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
