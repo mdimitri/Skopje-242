@@ -9,6 +9,11 @@ import numpy as np
 
 from vehicle_look import ROAD, WINDOW_PILLARS
 
+try:
+    from carfit_data import FIT      # photo-fitted overrides per car (tools/carfit.py writes it): spec keys plus dW / dB / dR size offsets in metres
+except ImportError:
+    FIT = {}
+
 LOFT_STYLES = ("hatch", "sedan", "taxi", "mini", "wagon", "suv", "van", "limo", "pickup")
 
 # profile knots: fc cowl (bonnet end / windscreen foot), fr1 roof front, fr0 roof rear, fd rear-glass foot (deck start);
@@ -47,7 +52,7 @@ SPEC = {
     "Mercedes 190": ("notch_boxy", 2.665 / 4.420, dict(tr=0.304, pf=0.475, fc=0.369, fr1=0.512, fr0=0.696, fd=0.831, dn=0.06, dd=0.05, dt=0.03, tw=0.81, rnd=0.39, gc=0.223, nrF=0.025, nrR=0.025)),
     "Taxi Zlatna Zolta": ("notch_boxy", 0.60, dict(tr=0.31)),
     "Fico": ("mini", 0.67, dict(hl="round", tr=0.26, gr="none", fr0=0.706, fd=0.935, dt=0.16, dn=0.14, tw=0.77, rnd=0.76)),
-    "Zastava 101 Skala": ("hatch_boxy", 0.61, dict(fc=0.27, tr=0.285, fr1=0.40, fr0=0.865, fd=0.975, hl="round", tl="wide", bp="black", gr="slats")),
+    "Zastava 101 Skala": ("hatch_boxy", 0.61, dict(fc=0.255, tr=0.285, fr1=0.385, dn=0.02, dc=0.02, dd=0.04, dt=0.0, rnd=0.18, fr0=0.865, fd=0.975, hl="round", tl="wide", bp="black", gr="slats")),
     "Zastava Koral": ("hatch_boxy", 0.62, dict(fc=0.26, fr1=0.45, tr=0.275, fr0=0.793, fd=0.969, pf=0.47, bp="body", tl="wide", rnd=0.40)),
     "Lada Samara": ("hatch_soft", 0.615, dict(dn=0.10, hl="rect", gr="blk", tr=0.285, fc=0.35, fr1=0.50, fr0=0.784, fd=0.952, dd=0.042, rnd=0.33)),
     "Lada 1500": ("notch_boxy", 0.585, dict(fc=0.40, tr=0.285, fr0=0.702, fd=0.834, hl="round", gr="chrome", tl="wide")),
@@ -102,14 +107,14 @@ SPEC = {
     "Mercedes C Klasa W203": ("notch_soft", 0.60, dict(gr="chrome", tr=0.32, fr1=0.527, fr0=0.706, hl="dual", bp="body", tl="wide")),
     "Mercedes E Klasa W211": ("notch_soft", 0.59, dict(gr="chrome", tr=0.33, hl="dual", fr1=0.528, fr0=0.720, bp="body", tl="wide")),
     "Opel Astra G": ("hatch_soft", 0.635, dict(tr=0.30, fr1=0.48, fr0=0.817, bp="body", tl="wide")),
-    "Opel Corsa C": ("hatch_soft", 0.65, dict(tr=0.285, dn=0.16, fc=0.261, fr1=0.459, fr0=0.815, bp="body", tl="tall")),
+    "Opel Corsa C": ("hatch_soft", 0.65, dict(tr=0.285, dn=0.13, dc=0.07, fc=0.245, fr1=0.45, fr0=0.80, fd=0.965, rnd=0.5, bp="body", tl="tall")),
     "Opel Zafira Familijarna": ("mpv", 0.62, dict(tr=0.31, fc=0.272, fr1=0.441, fr0=0.908, bp="body", hl="rect")),
     "Renault Megane Scenic": ("mpv", 0.605, dict(fc=0.26, fr1=0.42, tr=0.31, hl="round", fr0=0.882, fd=0.956, bp="body", gr="none")),
     "Peugeot 206": ("hatch_soft", 0.64, dict(tr=0.28, fc=0.251, fr1=0.471, fr0=0.797, fd=0.944, bp="body", tl="wide")),
     "Peugeot 307 SW": ("wagon", 0.615, dict(fc=0.31, fr1=0.49, tr=0.31, fr0=0.916, fd=0.986, bp="body", gr="none")),
     "Citroen Berlingo": ("mpv", 0.65, dict(fc=0.22, fr1=0.34, dn=0.04, tw=0.88, tr=0.30, gr="blk", fr0=0.953, fd=0.990, nw=3, rnd=0.27)),
-    "Fiat Stilo": ("hatch_soft", 0.62, dict(tr=0.31, fr1=0.477, fr0=0.842, fd=0.971, hl="slit", tl="wide", bp="body")),
-    "Fiat Multipla": ("mpv", 0.67, dict(fc=0.23, fr1=0.352, dn=0.02, tw=0.88, tr=0.30, hl="dual", fr0=0.912, bp="body", tl="tall")),
+    "Fiat Stilo": ("hatch_soft", 0.62, dict(tr=0.31, dn=0.14, dc=0.07, fc=0.275, fr1=0.46, fr0=0.82, fd=0.968, rnd=0.5, hl="slit", tl="wide", bp="body")),
+    "Fiat Multipla": ("mpv", 0.67, dict(fc=0.215, fr1=0.35, dn=0.10, dc=0.12, tw=0.88, tr=0.30, hl="dual", fr0=0.912, bp="body", tl="tall")),
     "Skoda Fabia": ("hatch_soft", 0.62, dict(tr=0.29, dn=0.12, fc=0.290, fr1=0.476, fr0=0.847, hl="rect", gr="chrome", bp="body")),
     "Skoda Octavia Taksi": ("notch_soft", 0.59, dict(tr=0.31, fr1=0.491, fr0=0.735, gr="chrome", bp="body")),
     "Seat Leon Kupra": ("hatch_soft", 0.60, dict(tr=0.325, dn=0.16, fc=0.286, fr1=0.489, fr0=0.797, fd=0.949, bp="body", tl="slim")),
@@ -140,6 +145,18 @@ _SPARE = ("Mercedes G Politichar", "Hummer Patriot", "Land Cruiser Lovec")
 _BULLBAR = ("Land Cruiser Lovec", "Hummer Patriot")
 _ALLOY = ("BMW E46 Tjunirana", "Golf Shestka Uvezen", "Seat Leon Kupra", "Tesla Elon", "BMW X5 Chorbadzija", "Cayenne od Germanija",
           "Mercedes S Mafijash", "Audi A6 Nemachka", "Mercedes E Klasa W211", "Passat B6 TDI", "Range Rover Ortak", "BMW E39 520d")
+
+
+def _curve(knots, f):
+    """Smooth (cubic Hermite, finite-difference slopes) interpolation of photo-fitted (fraction, value) knots; flat outside them."""
+    x, y = (np.array(c, float) for c in zip(*knots))
+    m = np.gradient(y, x) if len(x) > 1 else np.zeros(1)
+    i = int(np.clip(np.searchsorted(x, f) - 1, 0, max(len(x) - 2, 0)))
+    if len(x) < 2 or f <= x[0] or f >= x[-1]:
+        return float(y[0] if f <= x[0] else y[-1])
+    h = x[i + 1] - x[i]
+    t = (f - x[i]) / h
+    return float((2*t**3 - 3*t**2 + 1) * y[i] + (t**3 - 2*t**2 + t) * h * m[i] + (-2*t**3 + 3*t**2) * y[i + 1] + (t**3 - t**2) * h * m[i + 1])
 
 
 def _rim(name, tyre):
@@ -189,6 +206,7 @@ def spec(name, L):
         fo = overhang / length * L
     else:
         fo = (1-wbr) * L * s["pf"]
+    s.update(FIT.get(name, {}))
     s["arch"], s["wb"] = arch, wbr * L
     s["ax_f"], s["ax_r"] = L / 2 - fo, L / 2 - fo - s["wb"]
     fc, fr1, fr0, fd = s["fc"], s["fr1"], s["fr0"], s["fd"]
@@ -226,7 +244,8 @@ def render_dims(name, dims):
     reference, profile, *_ = ROAD[name]
     length, _, lower_edge, _, _ = dims
     scale = length/reference[0]
-    return length, reference[1]*scale, lower_edge, profile[4]*scale, reference[2]*scale
+    fit = FIT.get(name, {})
+    return length, reference[1]*scale + fit.get("dW", 0.0), lower_edge, profile[4]*scale + fit.get("dB", 0.0), reference[2]*scale + fit.get("dR", 0.0)
 
 
 def layout(name, L):
@@ -240,8 +259,8 @@ def layout(name, L):
                 mirror=X(s["fc"]) - 0.02)
 
 
-def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
-    """Returns the body parts [(verts, colours, deformable)] of one car."""
+def stations(name, L, W, belt, roof, tyre_r):
+    """The station grid of one car: F fractions, P (S, 12, 3) section points and the profile helpers build() and the photo fitter share."""
     s = spec(name, L)
     X = lambda f: L / 2 - f * L
     yb = s["gc"]
@@ -290,13 +309,15 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
         if vintage_fenders:
             dx = min(abs(x-s["ax_f"]), abs(x-s["ax_r"]))
             width *= 0.67 + 0.33 * math.exp(-(dx/0.46)**2)
+        if s.get("wd"):                                                  # photo-fitted half-width offsets along the body
+            width += _curve(s["wd"], 0.5 - x / L)
         return width
     wins, seams = s["wins"], s["seams"]
     for i, f in enumerate(F):
         x = X(f)
         w = half_width(x)
         t_ = ty[i]
-        shoulder = belt
+        shoulder = belt + (_curve(s["bl"], f) if s.get("bl") else 0.0)    # bl: photo-fitted shoulder-line offsets
         if s["arch"] in ("hatch_soft", "suv_soft", "mpv", "wagon", "notch_soft"):
             waist_rise = 0.034 + s["rnd"] * 0.08
             shoulder += waist_rise*np.clip((f-fc)/(fd-fc), 0, 1)
@@ -305,7 +326,8 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
         shy = min(shoulder, t_ - 0.06)
         gh = t_ - shy
         tg = float(np.clip((gh - 0.06) / 0.5, 0, 1))
-        wt = w * (1 - (1 - s["tw"]) * tg) - (1 - tg) * 0.07
+        tw_i = s["tw"] + (_curve(s["twk"], f) if s.get("twk") else 0.0)
+        wt = w * (1 - (1 - tw_i) * tg) - (1 - tg) * 0.07
         shoulder_w = w
         rocker_w = w - (0.038 if s["rnd"] < 0.30 else 0.052)
         if s["rnd"] >= 0.30 and not detailed:
@@ -328,6 +350,12 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
             xk = x - rf * tt + rr * tt
             P[i, k] = (xk, y, -z)
             P[i, 11 - k] = (xk, y, z)
+    return dict(s=s, X=X, yb=yb, fc=fc, fr1=fr1, fr0=fr0, fd=fd, hn=hn, hc=hc, hd=hd, ht=ht, detailed=detailed, vintage_fenders=vintage_fenders, tall_tail=tall_tail, arch_r=arch_r, arch_e=arch_e, F=F, S=S, P=P, ty=ty, arch_floor=arch_floor, half_width=half_width, wins=wins, seams=seams)
+
+
+def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
+    """Returns the body parts [(verts, colours, deformable)] of one car."""
+    (s, X, yb, fc, fr1, fr0, fd, hn, hc, hd, ht, detailed, vintage_fenders, tall_tail, arch_r, arch_e, F, S, P, ty, arch_floor, half_width, wins, seams) = (lambda d: [d[k] for k in ('s', 'X', 'yb', 'fc', 'fr1', 'fr0', 'fd', 'hn', 'hc', 'hd', 'ht', 'detailed', 'vintage_fenders', 'tall_tail', 'arch_r', 'arch_e', 'F', 'S', 'P', 'ty', 'arch_floor', 'half_width', 'wins', 'seams')])(stations(name, L, W, belt, roof, tyre_r))
     # ---- quads between stations -> triangles with per-quad colours
     fm = (F[:-1] + F[1:]) / 2
     cols = np.zeros((S - 1, 11, 3), np.float32)
@@ -372,6 +400,10 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
                 elif in_roof:
                     c = roofc
             cols[i, j] = c
+    decals = s.get("decals")
+    if decals:                                                       # photo-traced glass / lamps replace the generic glazing
+        cols[isglass] = body
+        isglass[:] = False
     a, b, c, d = P[:-1, :-1], P[:-1, 1:], P[1:, 1:], P[1:, :-1]
     verts = np.stack((a, b, c, a, c, d), axis=2).reshape(-1, 3)
     tcol = np.repeat(cols.reshape(-1, 3), 6, axis=0)
@@ -409,7 +441,16 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
         b = _side_point(P, x0, y1, side, depth)
         quad(o, a-o, b-o, (0, 0, side), col)
 
-    trim = _road_trim(name, s, L, W, belt, yb, hn, ht, capw, capwr, body, side_quad, box, parts, shade)
+    if decals:
+        dv = np.array([v for _, t in decals for v in t], np.float32).reshape(-1, 3)
+        dc = np.array([c for c, t in decals for _ in t], np.float32)
+        nn = np.cross(dv[1::3] - dv[0::3], dv[2::3] - dv[0::3])
+        nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
+        dc = dc * np.array([float(shade(n)) for n in np.repeat(nn, 3, axis=0)], np.float32)[:, None]
+        parts.append((dv, dc, True))
+        trim = lambda *a_, **k_: None
+    else:
+        trim = _road_trim(name, s, L, W, belt, yb, hn, ht, capw, capwr, body, side_quad, box, parts, shade)
     if vintage_fenders:
         _fenders_2cv(parts, shade, body, s, W, tyre_r, yb)
     if s["arch"] == "pickup":                                        # the open load bed behind the cab: floor is the deck, walls round it
