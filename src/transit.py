@@ -1019,19 +1019,23 @@ class Transit:
         sim, b, ln = self.sim, bus.body, bus.line
         L = vehicles.DIMS[b.kind][0] / 2
         skip = {id(o.body) for o in self.buses} if not buses else ()
+        r2 = (reach + L + 8.0) ** 2
+        bx0, by0 = b.x, b.y
+        rb2 = (reach + L + 8.0 + 30.0) ** 2                          # a body's parts (trailer, bendy rear) can sit up to ~30 m from its centre
         objs = [(x, y, h, hw, hl, o.az, o.vx, o.vy) for o in sim.bodies
-                if o is not b and not (moving and o.speed < 0.3) and not (standing and o.speed >= 0.3) and id(o) not in skip
+                if o is not b and (o.x - bx0) ** 2 + (o.y - by0) ** 2 < rb2
+                and not (moving and o.speed < 0.3) and not (standing and o.speed >= 0.3) and id(o) not in skip
                 for x, y, h, hl, hw in actors.parts(o)]
         if not standing:
             objs += [(c.x, c.y, c.h, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.gz,
                       (-2.2 if c.rev > 0 else c.v) * math.cos(c.h),
-                      (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars]
+                      (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars
+                     if (c.x - bx0) ** 2 + (c.y - by0) ** 2 < r2]
             objs += [(p.x, p.y, 0.0, 0.5, 0.4, p.gz, 0.0, 0.0) for p in sim.peds.list
-                     if p.mode in ("walk", "flee", "rage", "brawl")]
+                     if p.mode in ("walk", "flee", "rage", "brawl") and (p.x - bx0) ** 2 + (p.y - by0) ** 2 < r2]
             if sim.mode == "foot" and sim.walker is not None:
                 p = sim.walker
                 objs.append((p.x, p.y, 0.0, 0.5, 0.4, p.az, 0.0, 0.0))
-        r2 = (reach + L + 8.0) ** 2
         out = []
         for x, y, h, hw, hl, z, vx, vy in objs:
             if (x - b.x) ** 2 + (y - b.y) ** 2 > r2:
