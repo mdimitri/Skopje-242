@@ -302,7 +302,7 @@ class LoadMusic:
         font.MUSIC_EXTRA = 0
         corner.set_box((X, Y, S, S))
         # ---- the button
-        tex = self._logo() if (self.stations and e > 0.5) else None
+        tex = self._logo() if self.stations else None          # the station logo, also while folded
         rl.draw_rectangle(X, Y, S, S, rl.Color(10, 8, 16, 200))
         if tex is not None and tex.width > 0:
             sc = min((S - 6) / tex.width, (S - 6) / tex.height)
