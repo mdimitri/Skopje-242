@@ -1209,6 +1209,7 @@ def main():
             gc_t[1] += time.perf_counter() - gc_t[0]
     gc.callbacks.append(gc_cb)
     auto_q = 1.0
+    vs_on, vs_t = True, 0.0                              # adaptive vsync state
     res_k, res_t = 1.0, 0.0                              # dynamic resolution scale and when it last changed
     last_crash_txt = 0.0
     tip_t = 25.0
@@ -2814,6 +2815,15 @@ def main():
                 auto_q = max(0.45, auto_q - 0.004)
             elif avg_ < 1 / 66:
                 auto_q = min(1.0, auto_q + 0.002)
+            if os.environ.get("SK242_VSYNC") != "0" and t_now - vs_t > 5.0:      # adaptive vsync: a frame that cannot make 50 fps waits a whole vsync (30 ms) on this GPU, so vsync goes off until the game is fast again
+                if vs_on and avg_ > 1 / 50:
+                    vs_on, vs_t = False, t_now
+                    rl.clear_window_state(rl.FLAG_VSYNC_HINT)
+                    log(f"[vsync] off ({avg_ * 1000:.1f} ms/frame)")
+                elif not vs_on and avg_ < 1 / 110:
+                    vs_on, vs_t = True, t_now
+                    rl.set_window_state(rl.FLAG_VSYNC_HINT)
+                    log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
             if t_now - res_t > 4.0:                            # dynamic resolution (steps of 1.0 / 0.85 / 0.7 / 0.6, never faster than every 4 s)
                 if avg_ > 1 / 52 and auto_q < 0.75 and res_k > 0.61:
                     res_k = {1.0: 0.85, 0.85: 0.7, 0.7: 0.6}.get(res_k, 0.6)
