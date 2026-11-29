@@ -2606,9 +2606,11 @@ def _phase(frame):
         return 0, 0.0, 0.0, None, False
     if 20 <= frame < 38:
         run = frame >= 30
-        amp = WALK_AMP * (1.45 if run else 1.0)
+        amp = WALK_AMP * (1.75 if run else 1.0)
         ph = 2 * math.pi * (frame % 10) / 8
-        return 0, amp * math.cos(ph), (0.35 if run else 0.12), ph, run
+        w = (ph + math.pi) % (2 * math.pi) - math.pi
+        tri = 1.0 - 2.0 * abs(w) / math.pi          # near-constant leg angular speed: the standing foot is dragged back evenly, so it stays planted
+        return 0, amp * (0.2 * math.cos(ph) + 0.8 * tri), (0.42 if run else 0.12), ph, run
     run = frame >= 8
     if run:
         frame = {8: 0, 9: 1, 10: 6, 11: 7}[frame]
@@ -2632,7 +2634,7 @@ def _knee(sg, th, ph, run):
     other one, so the foot clears the ground; the standing leg stays nearly straight."""
     if ph is None:
         return 0.0
-    return 0.08 + (1.35 if run else 0.8) * max(0.0, -sg * math.sin(ph))
+    return 0.08 + (1.7 if run else 0.8) * max(0.0, -sg * math.sin(ph))
 
 
 def _leg(parts, add, z, a, flex, hip, col, shin_col, shoe, feet, bare_thigh=False, bare_shin=False, w=0.17, toe=0.28):

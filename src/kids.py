@@ -1,7 +1,13 @@
-"""Round 13: children at playgrounds and school yards; on the pitches the same children kick a ball around.
+"""Round 13: children at playgrounds, school yards and pitches.
 
-Sites come from the world build (props "sites": kind, x, y, radius).  Kids are ordinary Ped objects in mode "play":
-they run around inside their site, stop, chase each other, jump; cars can still knock them over."""
+Sites come from the world build (props "sites": kind, x, y, radius).  Kids are ordinary Ped objects in mode "play"
+(cars can still knock them over).  Each site runs two small games, both O(kids) per frame with no per-kid searching
+beyond the handful of kids on the site:
+  tag  - one kid is "it": counts a moment, chases the nearest kid with a little lead, taps them (arm out) and the tagged
+         kid becomes "it"; the others run away and dodge sideways when "it" gets close.
+  ball - a group passes one ball around: the receiver runs to it, traps it at the feet, then kicks it (kick pose) to
+         another kid, sometimes as a lob.  Pitches are all ball; playgrounds and schools with 5+ kids split in two groups.
+Kids with nobody to play with just wander and jump."""
 import math
 import random
 
@@ -43,24 +49,29 @@ class Kids:
             if lst is None:
                 n = {"playground": rng.randint(3, 7), "school": rng.randint(6, 12), "pitch": rng.randint(4, 10)}.get(kind, 4)
                 lst = self.live[k] = []
-                for _ in range(n):
+                nb = n if kind == "pitch" else (0 if n < 5 else 2 if n < 7 else 3)
+                for i in range(n):
                     p = self._kid(kind, x + rng.uniform(-r, r) * 0.7, y + rng.uniform(-r, r) * 0.7)
+                    p.kr = "b" if i < nb else "t"
                     lst.append(p)
-            ball = None
-            if kind == "pitch":
-                ball = self.balls.get(k)
-                if ball is None:
-                    ball = self.balls[k] = [x, y, 0.0, 0.0, 0.0, 0.0]
-                self._roll(ball, x, y, r, dt)
-            alive = []
-            for p in lst:
-                if p not in peds:
-                    continue
-                if p.mode != "play":                    # hit, scared, knocked out: no longer ours
-                    continue
-                alive.append(p)
-                self._move(p, x, y, r, dt, ball)
+            alive = [p for p in lst if p in peds and p.mode == "play"]      # hit, scared, knocked out: no longer ours
             self.live[k] = alive
+            tag = [p for p in alive if p.kr == "t"]
+            ball = [p for p in alive if p.kr == "b"]
+            if len(ball) >= 2:
+                b = self.balls.get(k)
+                if b is None:
+                    b = self.balls[k] = [x, y, 0.0, 0.0, 0.0, 0.0, None, 0.0]
+                self._roll(b, x, y, r, dt)
+                self._ball_game(ball, b, x, y, r, dt)
+            else:
+                self.balls.pop(k, None)
+                tag += ball
+            if len(tag) >= 2:
+                self._tag_game(tag, x, y, r, dt)
+            else:
+                for p in tag:
+                    self._wander(p, x, y, r, dt)
 
     def _kid(self, kind, x, y):
         import actors
@@ -73,6 +84,7 @@ class Kids:
         p.mode, p.t = "play", rng.uniform(0.5, 3.0)
         p.v = rng.uniform(1.6, 3.2)
         p.vx = p.vy = 0.0
+        p.kr, p.st, p.side, p.gx, p.gy = "t", "run", 0.5, None, None
         self.sim.peds.list.append(p)
         return p
 
@@ -92,44 +104,154 @@ class Kids:
             if b[4] <= 0:
                 b[4], b[5] = 0.0, (-b[5] * 0.45 if b[5] < -1.5 else 0.0)
 
-    def _move(self, p, cx, cy, r, dt, ball=None):
-        rng, w = self.rng, self.sim.w
-        p.t -= dt
-        if ball is not None:
-            d = math.hypot(ball[0] - p.x, ball[1] - p.y)
-            if d < 0.7 and ball[4] < 0.5:                 # kick it: toward somewhere else on the pitch
-                a = math.atan2(cy - ball[1], cx - ball[0]) + rng.uniform(-1.2, 1.2)
-                s = rng.uniform(5.0, 11.0)
-                ball[2], ball[3] = math.cos(a) * s, math.sin(a) * s
-                if rng.random() < 0.3:
-                    ball[5] = rng.uniform(2.0, 5.0)       # a lob
-                p.vx = p.vy = 0.0
-                p.t = rng.uniform(0.6, 1.4)
-            elif p.t <= 0 and rng.random() < 0.6:          # run after the ball
-                a = math.atan2(ball[1] - p.y, ball[0] - p.x)
-                p.vx, p.vy = math.cos(a) * p.v, math.sin(a) * p.v
-                p.h = a
-                p.t = rng.uniform(0.3, 0.8)
-        if p.t <= 0:
-            p.t = rng.uniform(0.8, 3.5)
-            if rng.random() < 0.25:                     # stand and catch breath
-                p.vx = p.vy = 0.0
-            else:
-                a = rng.uniform(0, 6.28)
-                if math.hypot(p.x - cx, p.y - cy) > r * 0.7:       # back toward the middle
-                    a = math.atan2(cy - p.y, cx - p.x) + rng.uniform(-0.7, 0.7)
-                p.vx, p.vy = math.cos(a) * p.v, math.sin(a) * p.v
-                p.h = a
-            if rng.random() < 0.15:
-                p.hv = 3.0                              # a little jump
-        nx, ny = p.x + p.vx * dt, p.y + p.vy * dt
-        if not any(True for _ in w.edges_near(nx, ny, 0.4)):    # never through a wall
-            p.x, p.y = nx, ny
+    def _step(self, p, tx, ty, dt, cx, cy, r):
+        """Move a kid toward the wanted velocity (tx, ty): quick acceleration, turns to face the way it runs, never through a wall.
+        anim is ground covered, so feet stay planted; traffic_run picks the running pose."""
+        w = self.sim.w
+        a = min(1.0, 9.0 * dt)
+        p.vx += (tx - p.vx) * a
+        p.vy += (ty - p.vy) * a
+        sp = math.hypot(p.vx, p.vy)
+        if sp < 0.05:
+            p.vx = p.vy = 0.0
         else:
-            p.t = 0.0
+            nx, ny = p.x + p.vx * dt, p.y + p.vy * dt
+            if math.hypot(nx - cx, ny - cy) > r or any(True for _ in w.edges_near(nx, ny, 0.4)):
+                p.vx = p.vy = 0.0                         # a wall or the yard's edge: stop, the game picks a new way
+                p.t = min(p.t, 0.0)
+            else:
+                p.x, p.y = nx, ny
+                p.anim += sp * dt
+                d = (math.atan2(p.vy, p.vx) - p.h + math.pi) % (2 * math.pi) - math.pi
+                p.h += max(-12.0 * dt, min(12.0 * dt, d))
+        p.traffic_run = sp > 2.3
+        if p.atk_t > 0:
+            p.atk_t -= dt
         if p.hv or p.hy > 0:
             p.hy = max(0.0, p.hy + p.hv * dt)
             p.hv = p.hv - 12.0 * dt if p.hy > 0 else 0.0
-        if p.vx or p.vy:
-            p.anim += dt * 3.2
         p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
+
+    def _face(self, p, x, y):
+        p.h = math.atan2(y - p.y, x - p.x)
+
+    def _wander(self, p, cx, cy, r, dt):
+        rng = self.rng
+        p.t -= dt
+        tx, ty = p.vx, p.vy
+        if p.t <= 0:
+            p.t = rng.uniform(0.8, 3.5)
+            if rng.random() < 0.25:
+                tx = ty = 0.0
+            else:
+                a = rng.uniform(0, 6.28)
+                if math.hypot(p.x - cx, p.y - cy) > r * 0.7:
+                    a = math.atan2(cy - p.y, cx - p.x) + rng.uniform(-0.7, 0.7)
+                tx, ty = math.cos(a) * p.v, math.sin(a) * p.v
+            if rng.random() < 0.15:
+                p.hv = 3.0
+        self._step(p, tx, ty, dt, cx, cy, r)
+
+    def _tag_game(self, ps, cx, cy, r, dt):
+        rng = self.rng
+        it = next((p for p in ps if p.st == "it"), None)
+        if it is None:
+            it = rng.choice(ps)
+            it.st, it.t = "it", 1.5
+        for p in ps:
+            if p is it:
+                if p.t > 0:                                       # counting with eyes shut
+                    p.t -= dt
+                    self._step(p, 0.0, 0.0, dt, cx, cy, r)
+                    continue
+                tgt = min((q for q in ps if q is not p), key=lambda q: (q.x - p.x) ** 2 + (q.y - p.y) ** 2)
+                d = math.hypot(tgt.x - p.x, tgt.y - p.y)
+                if d < 0.85:                                      # got you: a tap with the arm, you're it
+                    self._face(p, tgt.x, tgt.y)
+                    p.atk_t, p.atk_kind = 0.35, 4
+                    p.st, tgt.st, tgt.t = "run", "it", 1.6
+                    p.hv = 2.5
+                    tgt.hv = 0.0
+                    self._step(p, 0.0, 0.0, dt, cx, cy, r)
+                    continue
+                lead = min(0.35, d / 4.0)
+                ax, ay = tgt.x + tgt.vx * lead, tgt.y + tgt.vy * lead
+                a = math.atan2(ay - p.y, ax - p.x)
+                s = 3.6
+                self._step(p, math.cos(a) * s, math.sin(a) * s, dt, cx, cy, r)
+                continue
+            dx, dy = p.x - it.x, p.y - it.y
+            d = math.hypot(dx, dy)
+            p.t -= dt
+            if d < 6.5 and it.t <= 0.0:                           # running away, dodging sideways when it gets close
+                if p.t <= 0.0 or (d < 2.2 and p.t > 0.3 and rng.random() < 0.05):
+                    p.t = rng.uniform(0.3, 0.7) if d > 2.2 else rng.uniform(0.2, 0.4)
+                    p.side = rng.choice((-1.0, 1.0)) * (rng.uniform(0.3, 0.8) if d > 2.2 else rng.uniform(1.0, 1.6))
+                a = math.atan2(dy, dx) + p.side
+                if math.hypot(p.x - cx, p.y - cy) > r * 0.75:     # don't get cornered at the fence: curve back toward the middle
+                    a = math.atan2(cy - p.y, cx - p.x) + p.side * 0.5
+                s = 2.5 + 0.25 * p.v
+                self._step(p, math.cos(a) * s, math.sin(a) * s, dt, cx, cy, r)
+            else:                                                 # off duty: stroll and rest
+                vx, vy = p.vx, p.vy
+                if p.t <= 0.0:
+                    p.t = rng.uniform(0.8, 2.5)
+                    if rng.random() < 0.4:
+                        vx = vy = 0.0
+                    else:
+                        a = rng.uniform(0, 6.28)
+                        if math.hypot(p.x - cx, p.y - cy) > r * 0.7:
+                            a = math.atan2(cy - p.y, cx - p.x) + rng.uniform(-0.7, 0.7)
+                        vx, vy = math.cos(a) * 1.5, math.sin(a) * 1.5
+                self._step(p, vx, vy, dt, cx, cy, r)
+
+    def _ball_game(self, ps, b, cx, cy, r, dt):
+        """b = [x, y, vx, vy, z, vz, receiver, hold]: the receiver runs to the ball, traps it, then passes it on."""
+        rng = self.rng
+        tgt = b[6]
+        if tgt not in ps:
+            tgt = b[6] = min(ps, key=lambda q: (q.x - b[0]) ** 2 + (q.y - b[1]) ** 2)
+            b[7] = 0.0
+        for p in ps:
+            if p is tgt:
+                continue
+            p.t -= dt                                             # the others find open space and wait for the pass
+            if p.gx is None or (p.t <= 0.0 and (rng.random() < 0.5 or math.hypot(p.gx - p.x, p.gy - p.y) < 0.6)):
+                a, rr = rng.uniform(0, 6.28), r * rng.uniform(0.3, 0.8)
+                p.gx, p.gy = cx + math.cos(a) * rr, cy + math.sin(a) * rr
+                p.t = rng.uniform(1.0, 2.5)
+            dx, dy = p.gx - p.x, p.gy - p.y
+            d = math.hypot(dx, dy)
+            if d > 0.6:
+                self._step(p, dx / d * 2.0, dy / d * 2.0, dt, cx, cy, r)
+            else:
+                self._step(p, 0.0, 0.0, dt, cx, cy, r)
+                self._face(p, b[0], b[1])
+        if b[7] > 0.0:                                            # trapped: ball at the feet, a beat, then the pass
+            b[7] -= dt
+            b[0], b[1], b[2], b[3], b[4], b[5] = tgt.x + math.cos(tgt.h) * 0.45, tgt.y + math.sin(tgt.h) * 0.45, 0.0, 0.0, 0.0, 0.0
+            self._step(tgt, 0.0, 0.0, dt, cx, cy, r)
+            if b[7] <= 0.0:
+                other = rng.choice([q for q in ps if q is not tgt])
+                dx, dy = other.x - tgt.x, other.y - tgt.y
+                d = max(0.5, math.hypot(dx, dy))
+                a = math.atan2(dy, dx)
+                s = max(2.5, min(12.0, d * 1.0))
+                b[2], b[3] = math.cos(a) * s, math.sin(a) * s
+                if d > 7.0 and rng.random() < 0.4:
+                    b[5] = rng.uniform(3.0, 5.0)                  # a lob
+                tgt.h, tgt.atk_t, tgt.atk_kind = a, 0.3, 5        # kick pose
+                b[6] = other
+            return
+        sp = math.hypot(b[2], b[3])
+        lead = 0.4 if sp > 1.0 else 0.0
+        ax, ay = b[0] + b[2] * lead, b[1] + b[3] * lead
+        dx, dy = ax - tgt.x, ay - tgt.y
+        d = math.hypot(dx, dy)
+        if math.hypot(b[0] - tgt.x, b[1] - tgt.y) < 0.75 and b[4] < 0.6:
+            b[7] = rng.uniform(0.35, 0.7)
+            b[2] = b[3] = 0.0
+            self._step(tgt, 0.0, 0.0, dt, cx, cy, r)
+        else:
+            s = 3.8 if d > 1.5 else 2.4
+            self._step(tgt, dx / max(d, 0.01) * s, dy / max(d, 0.01) * s, dt, cx, cy, r)

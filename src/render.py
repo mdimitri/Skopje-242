@@ -36,8 +36,8 @@ def gait_cycle(arch, run):
     ~1.85 m walking, ~2.85 m running at full size. The player moves at game speed (5.75 / 9.5 m/s), faster than real
     legs could keep up with, so its cycle is longer (a little foot slide instead of a frantic shuffle)."""
     if arch >= 100:
-        return gl3d.ped_scale(arch) * (4.4 if run else 2.6)
-    return gl3d.ped_scale(arch) * (2.85 if run else 1.85)
+        return gl3d.ped_scale(arch) * (3.8 if run else 2.4)
+    return gl3d.ped_scale(arch) * (3.2 if run else 2.2)
 
 
 def character_tier(height_px, maximum, quality=1.0):
@@ -1017,7 +1017,7 @@ class Renderer:
     def _balls(self, rect, sim):
         """The kids' balls on the pitches."""
         kd = getattr(sim, "kids", None)
-        for x, y, _vx, _vy, z, _vz in (kd.balls.values() if kd is not None else ()):
+        for x, y, _vx, _vy, z, *_ in (kd.balls.values() if kd is not None else ()):
             if self._in(x, y, rect):
                 rl.draw_sphere(V3(x, self.w.ground_y(x, y) + z + 0.11, y), 0.11, rl.Color(240, 240, 236, 255))
 
@@ -1204,6 +1204,8 @@ class Renderer:
                     frame, y = (p.atk_kind if p.atk_t > 0 else self._gait(p.arch, p.anim, True)), 0.0
                 elif p.mode == "rage":
                     frame, y = (3 if int(p.anim) & 1 else 0), 0.0
+                elif p.mode == "play":                             # kids: tap / kick pose, jump, standing, walking or running
+                    frame, y = (p.atk_kind if p.atk_t > 0 else 16 if p.hy > 0 else 12 if not (p.vx or p.vy) else self._gait(p.arch, p.anim, p.traffic_run)), p.hy
                 elif getattr(p, "v", 1.0) < 0.1 and p.mode not in ("flee", "brawl"):
                     frame, y = 12, 0.0                             # standing still: arms down
                 else:
