@@ -396,6 +396,7 @@ class Crews:
         self.cone_bodies = []                  # what the traffic AI is told about besides sim.bodies
         self.paint = {}                        # (cx, cy) -> [(x1, y1, x2, y2, half width, kind, t0)]
         self.n_paint = 0
+        self.baked = {}                        # (cx, cy) -> [segments baked, black mesh, white mesh]
         self.now = 0.0
         self.drawn = 0
         self.cool = 1.0
@@ -549,6 +550,11 @@ class Crews:
             for k, v in far:
                 self.n_paint -= len(v)
                 del self.paint[k]
+                bk = self.baked.pop(k, None)
+                if bk is not None:
+                    import gl3d
+                    for m_ in bk[1:]:
+                        gl3d.free_model(m_)
 
     def sound(self, aud, fx, fy, rng):
         """Compressor and spray hiss at the paint truck, the cone truck's reversing beeper, now and then a clank of cones."""
@@ -587,40 +593,88 @@ class Crews:
         self.paint.setdefault(k, []).append((x1, y1, x2, y2, width / 2, kind, self.now))
         self.n_paint += 1
 
+    def _bake_cell(self, bk, segs, n, ground_y):
+        """The dry paint of one cell (segs[:n]) as two meshes (black-out bands, white lines); heights looked up once."""
+        import numpy as np
+        import gl3d
+        for kind in (0, 1):
+            pos, col = [], []
+            c = BLACK_DRY if kind == 0 else WHITE_DRY + (255,)
+            for sx, sy, ex, ey, hw, k, t0 in segs[:n]:
+                if k != kind:
+                    continue
+                dx, dy = ex - sx, ey - sy
+                ln = math.hypot(dx, dy) or 1.0
+                nx, ny = -dy / ln * hw, dx / ln * hw
+                y_a = ground_y(sx, sy) + LIFT + 0.012 * kind
+                y_b = ground_y(ex, ey) + LIFT + 0.012 * kind
+                p0, p1 = (sx + nx, y_a, sy + ny), (ex + nx, y_b, ey + ny)
+                p2, p3 = (ex - nx, y_b, ey - ny), (sx - nx, y_a, sy - ny)
+                pos.extend((p0, p1, p2, p0, p2, p3))
+                col.extend((c,) * 6)
+            if bk[1 + kind] is not None:
+                gl3d.free_model(bk[1 + kind])
+                bk[1 + kind] = None
+            if pos:
+                bk[1 + kind] = gl3d.make_model(np.array(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.array(col, np.uint8))
+        bk[0] = n
+
     def draw3d(self, rect, ground_y, rl):
         """Fresh paint (black-out bands and wet-to-dry lines) and the cones, as flat quads / small cones just above the road."""
         if not self.paint and not self.cone_bodies:
             return
         now = self.now
         rl.rl_disable_depth_mask()
-        rl.rl_begin(rl.RL_TRIANGLES)
         x0, x1 = int(rect[0] // 48) - 1, int(rect[2] // 48) + 1
         y0, y1 = int(rect[1] // 48) - 1, int(rect[3] // 48) + 1
+        cells = []
+        rebaked = 0
+        for cx in range(x0, x1 + 1):
+            for cy in range(y0, y1 + 1):
+                segs = self.paint.get((cx, cy))
+                if not segs:
+                    continue
+                bk = self.baked.get((cx, cy))
+                if bk is None:
+                    bk = self.baked[(cx, cy)] = [0, None, None]
+                n = bk[0]
+                while n < len(segs) and now - segs[n][6] >= DRY_T:      # dry paint never changes: it goes into one mesh per cell
+                    n += 1
+                if n - bk[0] >= 24 or (n > bk[0] and n == len(segs)):
+                    if rebaked < 2:                                    # at most two rebuilds a frame
+                        rebaked += 1
+                        self._bake_cell(bk, segs, n, ground_y)
+                cells.append((segs, bk[0], bk))
         for black in (0, 1):                                       # the black-out bands first, then the lines on top of them
-            for cx in range(x0, x1 + 1):
-                for cy in range(y0, y1 + 1):
-                    for sx, sy, ex, ey, hw, kind, t0 in self.paint.get((cx, cy), ()):
-                        if kind != black:
-                            continue
-                        self.drawn += 1
-                        dry = min(1.0, (now - t0) / DRY_T)
-                        if kind == 0:
-                            c = tuple(int(a + (b - a) * dry) for a, b in zip(BLACK_WET, BLACK_DRY))
-                        else:
-                            c = tuple(int(a + (b - a) * dry) for a, b in zip(WHITE_WET, WHITE_DRY)) + (255,)
-                        dx, dy = ex - sx, ey - sy
-                        ln = math.hypot(dx, dy) or 1.0
-                        nx, ny = -dy / ln * hw, dx / ln * hw
-                        y_a = ground_y(sx, sy) + LIFT + 0.012 * kind
-                        y_b = ground_y(ex, ey) + LIFT + 0.012 * kind
-                        if DEBUG_COLOURS:
-                            c = (60, 90, 255, 255) if kind == 0 else (255, 40, 40, 255)
-                        rl.rl_color4ub(c[0], c[1], c[2], c[3])
-                        p0, p1 = (sx + nx, y_a, sy + ny), (ex + nx, y_b, ey + ny)
-                        p2, p3 = (ex - nx, y_b, ey - ny), (sx - nx, y_a, sy - ny)
-                        for q in (p0, p1, p2, p0, p2, p3):
-                            rl.rl_vertex3f(*q)
-        rl.rl_end()
+            rl.rl_begin(rl.RL_TRIANGLES)
+            for segs, n0, bk in cells:
+                self.drawn += n0
+                for sx, sy, ex, ey, hw, kind, t0 in segs[n0:]:
+                    if kind != black:
+                        continue
+                    self.drawn += 1
+                    dry = min(1.0, (now - t0) / DRY_T)
+                    if kind == 0:
+                        c = tuple(int(a + (b - a) * dry) for a, b in zip(BLACK_WET, BLACK_DRY))
+                    else:
+                        c = tuple(int(a + (b - a) * dry) for a, b in zip(WHITE_WET, WHITE_DRY)) + (255,)
+                    dx, dy = ex - sx, ey - sy
+                    ln = math.hypot(dx, dy) or 1.0
+                    nx, ny = -dy / ln * hw, dx / ln * hw
+                    y_a = ground_y(sx, sy) + LIFT + 0.012 * kind
+                    y_b = ground_y(ex, ey) + LIFT + 0.012 * kind
+                    if DEBUG_COLOURS:
+                        c = (60, 90, 255, 255) if kind == 0 else (255, 40, 40, 255)
+                    rl.rl_color4ub(c[0], c[1], c[2], c[3])
+                    p0, p1 = (sx + nx, y_a, sy + ny), (ex + nx, y_b, ey + ny)
+                    p2, p3 = (ex - nx, y_b, ey - ny), (sx - nx, y_a, sy - ny)
+                    for q in (p0, p1, p2, p0, p2, p3):
+                        rl.rl_vertex3f(*q)
+            rl.rl_end()
+            rl.rl_draw_render_batch_active()
+            for segs, n0, bk in cells:
+                if bk[1 + black] is not None:
+                    rl.draw_model(bk[1 + black], rl.Vector3(0, 0, 0), 1.0, rl.WHITE)
         rl.rl_enable_depth_mask()
         if spray_on(now):
             rl.rl_disable_depth_mask()
