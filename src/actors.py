@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import bible_lines
 import bump_lines
 import clock
+import convo
 from crosswalks import begin_frame, crosses_wall, over_budget, walk_path
 from driving import (SIGNAL_STOP_BUFFER, TRAFFIC_SPEED_FACTOR, approach_lane, brake_speed, corridor_entry, fastest_route,
                      follow_speed, movement_lanes, turn_angle, turn_indicator, turn_lanes)
@@ -1094,6 +1095,7 @@ class Ped:
         self.encounter_cd = 0.0
         self.encounter_spoke = False
         self.encounter_turn = self.encounter_heat = 0
+        self.convo_tree = None
         self.far_t = 0.0             # seconds spent far from the player while chasing them
         self.pose = None             # emergency crews: "spray" (hose out) / "cpr" (kneeling over a patient)
         self.work_role = None        # role-specific combat behavior for service, garbage and road-work crews
@@ -2111,8 +2113,9 @@ class Peds:
                 if not p.encounter and p.encounter_cd <= 0 and 1.2 < distance < 4.0 and same_level:
                     p.encounter_cd = 30.0
                     if rng.random() < 0.25:
-                        p.encounter, p.encounter_spoke = 5.0, False
+                        p.encounter, p.encounter_spoke = 9.0, False
                         p.encounter_turn = p.encounter_heat = 0
+                        p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng)
                 if p.encounter:
                     if distance > 5.0 or not same_level:
                         p.encounter = 0.0
@@ -2128,7 +2131,7 @@ class Peds:
                         else:
                             p.vx = p.vy = 0.0
                         if not p.encounter_spoke and (distance <= 1.5 or p.encounter < 2.5):
-                            ev("shout", text=talk.encounter_line("open", rng), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                            ev("shout", text=convo.opener(p.convo_tree), x=p.x, y=p.y, who=vehicles.ped_who(p))
                             p.encounter_spoke = True
                         if p.encounter <= 0 and p.encounter_spoke and rng.random() < 0.4:
                             ev("shout", text=talk.encounter_line("leave", rng), x=p.x, y=p.y, who=vehicles.ped_who(p))
