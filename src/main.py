@@ -983,6 +983,7 @@ def main():
         sim.aggro, sim.lang = c["aggro"], c["lang"]
         sim.lane_assist_on = c["lane_assist"]
         sim.lane_assist.level = c["lane_assist_str"]
+        actors.STEER_SENS[0] = c["steer_sens"]
         sim.speech_freq = settings_mod.SPEECH_FREQ[c["speech_freq"] % len(settings_mod.SPEECH_FREQ)]
         if getattr(sim, "places", None) is not None:
             sim.places.lang = c["lang"]
