@@ -19,6 +19,9 @@ def _col(r, g, b, a):
     return rl.Color(int(r), int(g), int(b), int(max(0, min(255, a))))
 
 
+LIGHT_CARS = 110                                              # most cars that get headlight beams and glows in one frame
+
+
 class Night:
     def __init__(self, world):
         self.cells = {}
@@ -128,9 +131,13 @@ class Night:
             for p in (sim.peds.list if self.detail >= 1 else ()):         # NPC cyclists / mopeds / scooters: one lamp, one tail light
                 if p.mode == "walk" and p.arch in vehicles.JACK_KIND and self._vis(cam, rect, p.x, p.y):
                     self._lights(cam, p.x, p.y, p.h, vehicles.JACK_KIND[p.arch], ppm, dark, False)
-            for c in (sim.traffic.cars if self.detail >= 1 else ()):
-                if self._vis(cam, rect, c.x, c.y):
-                    self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh)
+            seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)]
+            if len(seen_) > LIGHT_CARS:                        # a crowd: lamps and beams only for the nearest ones (the rest are specks)
+                tx_, tz_ = cam.target.x, cam.target.z
+                seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
+                del seen_[LIGHT_CARS:]
+            for c in seen_:
+                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh)
             for b in sim.bodies:
                 if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh)
