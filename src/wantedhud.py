@@ -4,6 +4,7 @@ import math
 import pyray as rl
 
 import font
+import hudkit as hk
 
 GOLD = rl.Color(255, 205, 40, 255)
 GOLD_DIM = rl.Color(255, 205, 40, 70)
@@ -28,30 +29,34 @@ def _star(cx, cy, r, col):
 
 
 def draw_stars(sim, sw, top):
-    """Right edge, under the stats panel (top = its bottom edge)."""
+    """Right edge, under the stats card (top = its bottom edge): six stars in a row, then what the cops are doing."""
     wd = getattr(sim, "wanted", None)
     if wd is None or not wd.active or wd.level <= 0:
         return
     search = wd.state == "search"
     blink = search and int(wd.flash * 4.0) % 2 == 0
-    r, gap = 15.0, 36.0
-    x0 = sw - 12 - 6 * gap + gap / 2
-    y = top + 28
-    rl.draw_rectangle_rounded(rl.Rectangle(sw - 10 - 6 * gap - 4, top + 4, 6 * gap + 8, 78), 0.18, 6, rl.Color(10, 10, 14, 170))
+    r, gap = 13.0, 40.0
+    W = 6 * gap + 12
+    x = sw - 16 - W
+    hk.panel(x, top + 8, W, 74, 0.9)
+    y = top + 8 + 26
     for i in range(6):
-        cx = x0 + i * gap
+        cx = x + 6 + gap / 2 + i * gap
         if i < wd.level:
-            _star(cx, y, r + 2.5, RIM)
-            _star(cx, y, r, LOOKING if blink else GOLD)
+            _star(cx, y + 2, r + 3, RIM)
+            _star(cx, y, r + 1, LOOKING if blink else GOLD)
         else:
             _star(cx, y, r, GOLD_DIM)
     label = TXT_SEARCH if search else TXT_CHASE
     col = LOOKING if search else rl.Color(255, 110, 90, 255)
-    font.draw_text(label, int(sw - 10 - 6 * gap), int(top + 52), 18, col)
+    font.draw_text(label, int(x + 16), int(top + 8 + 50), 15, col, True)
     if search:                                                  # stay hidden until it fills: the stars go
-        bx, bw = sw - 10 - 6 * gap + 110, 6 * gap - 118
-        rl.draw_rectangle(int(bx), int(top + 58), int(bw), 8, rl.Color(255, 255, 255, 50))
-        rl.draw_rectangle(int(bx), int(top + 58), int(bw * wd.evade_fraction()), 8, LOOKING)
+        bx, bw = x + 16 + font.measure_text(label, 15, True) + 12, W - 32 - font.measure_text(label, 15, True) - 12
+        hk.thin_bar(int(bx), int(top + 8 + 56), int(bw), 6, wd.evade_fraction(), LOOKING)
+    elif int(wd.flash * 3.0) % 2 == 0:                          # the chase label pulses red/blue like a light bar
+        rl.draw_rectangle(int(x + W - 60), int(top + 8 + 56), 44, 4, rl.Color(255, 60, 50, 255))
+    else:
+        rl.draw_rectangle(int(x + W - 60), int(top + 8 + 56), 44, 4, rl.Color(60, 110, 255, 255))
 
 
 def draw_blips(sim, to_mm, inside, mcx, mcy, mr):

@@ -10,6 +10,7 @@ import font   # noqa: E402
 
 import slang
 import maplegend
+import hudkit as hk
 import wantedhud
 import weaponart
 import vehicles
@@ -479,69 +480,20 @@ class Hud:
         W = self.w
         HX, HY = W.hx, W.hy
         st = sim.stats
-        # ---- stats (right)
-        x = sw - 270
-        clk = sim.clock
-        rl.draw_rectangle_rounded(rl.Rectangle(x - 10, 8, 268, 226 if getattr(sim, "mp_view", None) else 202), 0.1, 6, rl.Color(10, 10, 14, 170))
-        font.draw_text(clk.label(), x + 150, 14, 26, rl.Color(255, 255, 255, 235))
-        if clk.rush:
-            font.draw_text(TXT("hud.0002"), x + 150, 42, 18, rl.Color(255, 120, 90, 255))
-        elif clk.dark > 0.5:
-            font.draw_text(TXT("hud.0003"), x + 150, 42, 18, rl.Color(150, 170, 255, 255))
-        pz = getattr(sim, "money_pulse", 0.0)                          # swells when flying денари land
         mpv = getattr(sim, "mp_view", None)
-        wallet = f"{sim.money:,}".replace(",", " ") + TXT("hud.0004")
-        wallet_size = 32 + int(pz * 8)
-        wallet_width = font.measure_text(wallet, wallet_size)
-        if wallet_width > 144:
-            wallet_size = max(12, wallet_size * 144 // wallet_width)
-        self._big(wallet, x, 12 - int(pz * 3), wallet_size, rl.Color(130 + int(pz * 120), 230, 140 - int(pz * 80), 255))
-        if mpv:                                                        # multiplayer: the team's money (everybody's added up)
-            self._big("Тим: %d" % mpv["team"], x, 48, 22, rl.Color(120, 200, 255, 255))
-        else:
-            goal = TXT("hud.0022") if sim.money < WEALTH_GOAL else TXT("hud.0023")
-            font.draw_text(goal, x, 43, 14, rl.Color(225, 200, 120, 255))
-        for i, (lbl, val) in enumerate(((TXT("hud.0005"), st["burek"]), (TXT("hud.0006"), st["peds"]), (TXT("hud.0007"), st.get("ko", 0)),
-                                       (TXT("hud.0008"), st["stolen"]), (TXT("hud.0009"), st["boom"]), (TXT("hud.0010"), st["deaths"]))):
-            i += 2.1
-            font.draw_text(f"{lbl}: {val}", x, int(14 + i * 22) + (24 if mpv else 0), 20, rl.Color(250, 225, 120, 255) if i == 2.1 else rl.Color(235, 235, 235, 255))
-        wantedhud.draw_stars(sim, sw, 8 + (226 if mpv else 202))      # wanted level: stars under the stats panel
+        c = sim.car
+        top = self._top_right(sim, sw, mpv)
+        wantedhud.draw_stars(sim, sw, top)                              # wanted level: stars under the stats card
         if self.photo_line:
             room_ = max(120, sw - 300 - 20)                            # (left of the stats panel, never under it)
             ptxt = font.fit(self.photo_line, 16, min(room_, sw - 40))
             pw_ = font.measure_text(ptxt, 16)
             px_ = (sw - pw_) // 2 if (sw + pw_) // 2 <= sw - 300 else 20 + (room_ - pw_) // 2
             font.draw_text(ptxt, max(20, px_), 6, 16, rl.Color(225, 225, 235, 200))
-        # ---- vehicle / on-foot panel (lower left, clear of the minimap)
-        c = sim.car
-        if sim.mode == "car":
-            vx = 20
-            kmh = int(c.speed * 3.6)
-            font.draw_text(f"{kmh}", vx + 70, sh - 78, 54, rl.Color(250, 220, 80, 255))
-            font.draw_text(TXT("hud.0011"), vx + 182, sh - 52, 20, rl.Color(250, 220, 80, 255))
-            # (the car radio's station / song / keys live in the top-left radio button now)
-            hp = max(0.0, c.health) / 100.0
-            self._bar(vx, sh - 106, 240, 16, hp, rl.Color(min(255, int(220 * (1 - hp) + 40)), min(255, int(200 * hp + 40)), 60, 255))
-            self._big(f"{c.name}  {int(max(0, c.health))}%", vx, sh - 136, 24, rl.Color(255, 255, 255, 240))
-            fu = max(0.0, getattr(c, "fuel", 1.0))
-            self._bar(vx, sh - 150, 240, 10, fu, rl.Color(230, 90, 60, 255) if fu < 0.15 else rl.Color(240, 170, 40, 255))
-            font.draw_text((TXT("hud.0012") + f'{int(fu * 100)}%') + (TXT("hud.0013") if fu <= 0 else ""), vx, sh - 170, 16,
-                           rl.Color(255, 120, 90, 255) if fu < 0.15 else rl.Color(255, 255, 255, 220))
-            if c.kind == vehicles.BTR:                                  # БТР-80: 30 mm rounds left
-                self._big(f"30 мм: {getattr(c, 'ammo', 0)}", vx, sh - 202, 24, rl.Color(255, 230, 140, 255))
-        else:
+        self._vitals(sim, sw, sh)                                       # lower left: speed / health / fuel, or weapon / health
+        if sim.mode != "car":
             wk = sim.walker
-            wx = 20
-            font.draw_text(TXT("hud.0014"), wx + 70, sh - 60, 34, rl.Color(250, 220, 80, 255))
             if wk is not None:
-                hp = max(0.0, wk.health) / 100.0
-                self._bar(wx, sh - 106, 240, 16, hp, rl.Color(min(255, int(220 * (1 - hp) + 40)), min(255, int(200 * hp + 40)), 60, 255))
-                import actors as _a
-                gun = ((_a.WEAPONS[wk.weapon][0] + ("" if wk.weapon in _a.MELEE else f" {wk.ammo}")) if wk.weapon in _a.WEAPONS and wk.ammo > 0 else TXT("hud.0015")) + "  [Tab]"
-                self._big((TXT("hud.0016") + f'{int(max(0, wk.health))}%'), wx, sh - 138, 26, rl.Color(255, 255, 255, 245))
-                gsz = 24 if font.measure_text(gun, 24) <= 250 else 19      # the long names + key hint were cut off ("[T...")
-                self._big(font.fit(gun, gsz, 250), wx, sh - 232 + (24 - gsz), gsz, rl.Color(255, 230, 140, 255))
-                self.weapon_icon(wk.weapon if wk.weapon in _a.WEAPONS and wk.ammo > 0 else "fist", wx, sh - 196, 56)
                 if wk.hurt_t > 0:
                     rl.draw_rectangle(0, 0, sw, sh, rl.Color(200, 20, 20, int(110 * min(1.0, wk.hurt_t / 0.35))))
                 if wk.health <= 0 and wk.cause == "fight":
@@ -556,9 +508,9 @@ class Hud:
         if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.BTR:
             self._btr_tips(sim, sw, sh)
         if prompt:
-            wpx = font.measure_text(prompt, 24)
-            rl.draw_rectangle_rounded(rl.Rectangle(sw // 2 - wpx // 2 - 14, sh - 120, wpx + 28, 40), 0.3, 6, rl.Color(10, 10, 14, 200))
-            font.draw_text(prompt, sw // 2 - wpx // 2, sh - 112, 24, rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
+            wpx = font.measure_text(prompt, 22)
+            hk.panel(sw // 2 - wpx // 2 - 18, sh - 128, wpx + 36, 42, 1.15, 0.5)
+            font.draw_text(prompt, sw // 2 - wpx // 2, sh - 119, 22, rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
         if bs_ > 0:                                                    # busted: the arrest screen
@@ -571,30 +523,32 @@ class Hud:
                 font.draw_text(txt, sw // 2 - wpx_ // 2, y, size, col)
         t, s = self.banner
         if s > 0:
-            a = int(255 * min(1.0, s / 0.5))
-            bs = 40
-            wpx = font.measure_text(t, bs)
-            if wpx > sw - 60:                                   # long (radio track) titles: shrink, then cut
-                bs = max(22, int(bs * (sw - 60) / wpx))
-                t = font.fit(t, bs, sw - 60)
-                wpx = font.measure_text(t, bs)
-            font.draw_text(t, sw // 2 - wpx // 2 + 2, int(sh * 0.2) + 2, bs, rl.Color(0, 0, 0, a))
-            font.draw_text(t, sw // 2 - wpx // 2, int(sh * 0.2), bs, rl.Color(255, 230, 90, a))
+            a = min(1.0, s / 0.5)
+            bs = 30
+            wpx = font.measure_text(t, bs, True)
+            if wpx > sw - 120:                                  # long (radio track) titles: shrink, then cut
+                bs = max(20, int(bs * (sw - 120) / wpx))
+                t = font.fit(t, bs, sw - 120, True)
+                wpx = font.measure_text(t, bs, True)
+            by = int(sh * 0.18)
+            hk.panel(sw // 2 - wpx // 2 - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
+            rl.draw_rectangle_rounded(rl.Rectangle(sw // 2 - wpx // 2 - 18, by + 4, 4, bs - 6), 1.0, 4, rl.Color(255, 205, 64, int(255 * a)))
+            font.draw_text(t, sw // 2 - wpx // 2, by, bs, rl.Color(255, 236, 150, int(255 * a)), True)
         pn, pl, ps = self.place
         if ps > 0:
-            a = int(255 * min(1.0, ps / 0.6, (self.place_t0 - ps) / 0.4 + 0.01))    # (was 5.0 - ps: invisible while more than 5 s were left)
-            a = max(0, min(255, a))
-            wn, wl = font.measure_text(pn, 34), font.measure_text(pl, 20)
-            bw = max(wn, wl) + 40
+            a = max(0.0, min(1.0, ps / 0.6, (self.place_t0 - ps) / 0.4 + 0.01))    # (was 5.0 - ps: invisible while more than 5 s were left)
+            wn, wl = font.measure_text(pn, 32, True), font.measure_text(pl, 18)
+            bw = max(wn, wl) + 48
             bx, by = sw // 2 - bw // 2, int(sh * 0.3)
-            rl.draw_rectangle_rounded(rl.Rectangle(bx, by, bw, 78), 0.2, 6, rl.Color(14, 22, 52, int(a * 0.82)))
-            font.draw_text(pn, sw // 2 - wn // 2, by + 8, 34, rl.Color(255, 230, 120, a))
-            font.draw_text(pl, sw // 2 - wl // 2, by + 48, 20, rl.Color(225, 235, 255, a))
+            hk.panel(bx, by, bw, 78, a, 0.2)
+            rl.draw_rectangle(bx + 24, by + 44, bw - 48, 1, rl.Color(255, 205, 64, int(110 * a)))
+            font.draw_text(pn, sw // 2 - wn // 2, by + 6, 32, rl.Color(255, 226, 120, int(255 * a)), True)
+            font.draw_text(pl, sw // 2 - wl // 2, by + 50, 18, rl.Color(222, 232, 255, int(235 * a)))
         if streaming:
             n, tot = streaming
             if tot > 0 and n < tot:
                 bw = 220
-                self._bar(sw // 2 - bw // 2, sh - 24, bw, 8, n / tot, rl.Color(120, 190, 250, 255))
+                hk.thin_bar(sw // 2 - bw // 2, sh - 24, bw, 6, n / tot, rl.Color(120, 190, 250, 255))
                 font.draw_text((TXT("hud.0018") + f'{n}/{tot}'), sw // 2 - bw // 2, sh - 44, 14, rl.Color(200, 200, 200, 220))
         self._street_label(sim.focus()[0], sim.focus()[1], sw, sh)
         # ---- minimap / map
@@ -613,7 +567,8 @@ class Hud:
             cx = min(max((fx + HX) * k, half), N - half)
             cy = min(max((fy + HY) * k, half), NH - half)
             mr, mcx, mcy = ms / 2, mx + ms / 2, my + ms / 2
-            rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(20, 20, 24, 255))
+            rl.draw_circle(int(mcx), int(mcy + 3), mr + 5, rl.Color(0, 0, 0, 90))      # soft drop shadow
+            rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(14, 16, 22, 255))
             rl.rl_set_texture(self.ov.id)                              # the map texture on a round triangle fan
             rl.rl_begin(rl.RL_TRIANGLES)
             rl.rl_color4ub(255, 255, 255, 255)
@@ -625,7 +580,8 @@ class Hud:
                     rl.rl_vertex2f(mcx + ux * mr, mcy + uy * mr)
             rl.rl_end()
             rl.rl_set_texture(0)
-            rl.draw_ring(rl.Vector2(mcx, mcy), mr - 1, mr + 2, 0, 360, 64, rl.Color(20, 20, 24, 255))
+            rl.draw_ring(rl.Vector2(mcx, mcy), mr - 1, mr + 3, 0, 360, 64, rl.Color(14, 16, 22, 255))
+            rl.draw_ring(rl.Vector2(mcx, mcy), mr + 2, mr + 3.2, 0, 360, 64, rl.Color(255, 255, 255, 70))
 
             def inside(qx, qy):
                 return (qx - mcx) ** 2 + (qy - mcy) ** 2 < (mr - 2) ** 2
@@ -690,6 +646,8 @@ class Hud:
                 rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(40, 160, 255, 255))
             qx, qy = to_mm(fx, fy)
             self._arrow(qx, qy, ang, 15)
+            hk.panel(mcx - 11, my - 9, 22, 22, 1.4, 0.5)                                # north mark on the rim
+            font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, rl.Color(255, 205, 64, 255), True)
         else:
             mx, my, mw, mh = self.map_rect(sw, sh)
             rl.draw_rectangle(0, 0, sw, sh, rl.Color(6, 6, 10, 175))           # dim the game behind the map: the map is the focus
@@ -743,6 +701,91 @@ class Hud:
                 rl.draw_circle(int(qx), int(qy), 9, rl.WHITE)
                 rl.draw_circle(int(qx), int(qy), 6, rl.Color(40, 160, 255, 255))
             self._map_pick_ui(sim, sw, sh, to_big, (mx, my, mw, mh), (fx, fy))
+
+    def _top_right(self, sim, sw, mpv):
+        """Money + clock card and the small tally card under it; returns the y of the card bottom (stars go below)."""
+        st = sim.stats
+        clk = sim.clock
+        R, w = sw - 16, 252
+        x = R - w
+        pz = getattr(sim, "money_pulse", 0.0)                          # swells when flying денари land
+        hk.panel(x, 12, w, 84)
+        wallet = f"{sim.money:,}".replace(",", " ") + TXT("hud.0004")
+        size = 36 + int(pz * 6)
+        while size > 16 and hk.num_w(wallet, size) > w - 112:
+            size -= 2
+        hk.coin(x + 24, 38, 11 + pz * 2)
+        hk.num(wallet, x + 44, 20 - int(pz * 3), size, rl.Color(130 + int(pz * 120), 232, 142 - int(pz * 80), 255))
+        lab = clk.label()
+        hk.num(lab, R - 14 - hk.num_w(lab, 30), 17, 30, hk.TEXT)
+        tag = TXT("hud.0002") if clk.rush else (TXT("hud.0003") if clk.dark > 0.5 else "")
+        if tag:
+            font.draw_text(tag, R - 14 - font.measure_text(tag, 13, True), 48, 13, rl.Color(255, 130, 100, 255) if clk.rush else hk.BLUE, True)
+        if mpv:                                                        # multiplayer: the team's money (everybody's added up)
+            font.draw_text("Тим: %d" % mpv["team"], x + 16, 66, 18, rl.Color(120, 200, 255, 255), True)
+        else:
+            goal = TXT("hud.0022") if sim.money < WEALTH_GOAL else TXT("hud.0023")
+            font.draw_text(font.fit(goal, 13, w - 32), x + 16, 64, 13, hk.DIM)
+            hk.thin_bar(x + 16, 82, w - 32, 4, max(0.02, sim.money / WEALTH_GOAL), hk.GOLD)
+        y0 = 12 + 84 + 8
+        rows = ((TXT("hud.0005"), st["burek"]), (TXT("hud.0006"), st["peds"]), (TXT("hud.0007"), st.get("ko", 0)),
+                (TXT("hud.0008"), st["stolen"]), (TXT("hud.0009"), st["boom"]), (TXT("hud.0010"), st["deaths"]))
+        h = 14 + 21 * len(rows)
+        hk.panel(x, y0, w, h, 0.8)
+        for i, (lbl, val) in enumerate(rows):
+            yy = y0 + 8 + i * 21
+            font.draw_text(font.fit(lbl, 15, w - 80), x + 16, yy, 15, hk.GOLD if i == 0 else hk.DIM)
+            v = str(val)
+            font.draw_text(v, R - 16 - font.measure_text(v, 16, True), yy - 1, 16, hk.GOLD if i == 0 else hk.TEXT, True)
+        return y0 + h
+
+    def _vitals(self, sim, sw, sh):
+        """Lower-left card: speed, vehicle health and fuel in a car; weapon and health on foot."""
+        x, w = 16, 300
+        if sim.mode == "car":
+            c = sim.car
+            hp = max(0.0, c.health) / 100.0
+            fu = max(0.0, getattr(c, "fuel", 1.0))
+            btr = c.kind == vehicles.BTR
+            h = 148 + (30 if btr else 0)
+            y = sh - 16 - h
+            hk.panel(x, y, w, h)
+            kmh = str(int(c.speed * 3.6))
+            hk.num(kmh, x + 18, y + 6, 70, rl.Color(255, 214, 80, 255))
+            font.draw_text(TXT("hud.0011"), x + 24 + hk.num_w(kmh, 70), y + 50, 18, hk.DIM, True)
+            font.draw_text(font.fit(c.name, 16, w - 36), x + 18, y + 80, 16, hk.TEXT)
+            hk.heart(x + 26, y + 112, 8, hk.health_col(hp) if hp > 0.25 or int(rl.get_time() * 4) & 1 else hk.RED)
+            hk.seg_bar(x + 46, y + 106, w - 100, 12, hp, hk.health_col(hp), 16)
+            pc = f"{int(max(0, c.health))}%"
+            font.draw_text(pc, x + w - 16 - font.measure_text(pc, 15, True), y + 104, 15, hk.TEXT, True)
+            low = fu < 0.15
+            hk.fuel(x + 26, y + 134, 7, hk.RED if low else hk.GOLD)
+            hk.thin_bar(x + 46, y + 131, w - 100, 6, fu, hk.RED if low else rl.Color(240, 170, 40, 255))
+            fl = f"{int(fu * 100)}%" if fu > 0 else "ПРАЗНО!"
+            font.draw_text(fl, x + w - 16 - font.measure_text(fl, 14, True), y + 126, 14, hk.RED if low else hk.DIM, True)
+            if btr:                                                     # БТР-80: 30 mm rounds left
+                hk.num(f"30 мм: {getattr(c, 'ammo', 0)}", x + 18, y + h - 34, 26, rl.Color(255, 230, 140, 255))
+            return
+        wk = sim.walker
+        y = sh - 16 - 116
+        hk.panel(x, y, w, 116)
+        font.draw_text(TXT("hud.0014"), x + 16, y + 8, 13, hk.DIM, True)
+        if wk is None:
+            return
+        import actors as _a
+        armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+        self.weapon_icon(wk.weapon if armed else "fist", x + 14, y + 28, 36)
+        gun = (_a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015"))
+        font.draw_text(font.fit(gun, 17, w - 150), x + 118, y + 28, 17, hk.TEXT, True)
+        if armed and wk.weapon not in _a.MELEE:
+            hk.num(str(wk.ammo), x + 118, y + 46, 30, rl.Color(255, 230, 140, 255))
+        else:
+            font.draw_text("[Ctrl]" if not armed else "[Tab]", x + 118, y + 52, 15, hk.DIM)
+        hp = max(0.0, wk.health) / 100.0
+        hk.heart(x + 26, y + 98, 8, hk.health_col(hp) if hp > 0.25 or int(rl.get_time() * 4) & 1 else hk.RED)
+        hk.seg_bar(x + 46, y + 92, w - 100, 12, hp, hk.health_col(hp), 16)
+        pc = f"{int(max(0, wk.health))}%"
+        font.draw_text(pc, x + w - 16 - font.measure_text(pc, 15, True), y + 90, 15, hk.TEXT, True)
 
     @staticmethod
     def _arrow(qx, qy, ang, s):
@@ -799,10 +842,9 @@ class Hud:
         st["a"] += max(-dt, min(dt, want - st["a"]))
         if st["a"] > 0.01 and st["shown"]:
             wpx = font.measure_text(st["shown"], 20)
-            a = int(200 * st["a"])
-            x, y = sw // 2 - wpx // 2, sh - 72
-            font.draw_text(st["shown"], x + 1, y + 1, 20, rl.Color(0, 0, 0, int(a * 0.7)))
-            font.draw_text(st["shown"], x, y, 20, rl.Color(240, 240, 235, a))
+            x, y = sw // 2 - wpx // 2, sh - 66
+            hk.panel(x - 16, y - 6, wpx + 32, 34, st["a"], 0.5)
+            font.draw_text(st["shown"], x, y, 20, rl.Color(240, 240, 235, int(230 * st["a"])))
 
     def _pois_near(self, fx, fy):
         """The POIs within 400 m of (fx, fy), in list order (numpy prefilter: the list has thousands of entries)."""
@@ -830,8 +872,8 @@ class Hud:
         """Side-view icon of a weapon (same boxes as the 3D model) in a dark plate; x, y = top-left, h = plate height."""
         bx = weaponart.BOXES.get(kind)
         w = int(h * 2.6)
-        rl.draw_rectangle(x, y, w, h, rl.Color(20, 20, 26, 190))
-        rl.draw_rectangle_lines(x, y, w, h, rl.Color(250, 220, 80, 255))
+        rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.2, 6, rl.Color(255, 255, 255, 22))
+        rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x, y, w, h), 0.2, 6, 1.0, rl.Color(250, 220, 80, 170))
         if kind == "fist":
             rl.draw_rectangle(x + w // 2 - h // 5, y + h // 4, h * 2 // 5, h // 2, rl.Color(226, 178, 140, 255))
             return

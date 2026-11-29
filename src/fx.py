@@ -257,6 +257,10 @@ class Popups:
                 py = hit[1] - size - 14
             used.append((px, py, w + 16, size + 10))
             rl.draw_rectangle_rounded(rl.Rectangle(px - 8, py - 5, w + 16, size + 10), 0.4, 6, rl.Color(20, 20, 24, int(a * 0.72)))
+            tx_, ty_ = px + w / 2, py + size + 5                                  # little tail pointing down at the speaker
+            for tri in ((rl.Vector2(tx_ - 6, ty_ - 1), rl.Vector2(tx_, ty_ + 8), rl.Vector2(tx_ + 6, ty_ - 1)),):
+                rl.draw_triangle(tri[0], tri[1], tri[2], rl.Color(20, 20, 24, int(a * 0.72)))
+                rl.draw_triangle(tri[0], tri[2], tri[1], rl.Color(20, 20, 24, int(a * 0.72)))
             font.draw_text(text, px, py, size, rl.Color(col[0], col[1], col[2], a))
 
 
