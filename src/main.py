@@ -144,7 +144,7 @@ def _early_splash():
             if flag == "--size":
                 W, H = (int(v) for v in (value if eq else args[i + 1]).lower().split("x"))
         rl.set_trace_log_level(rl.LOG_WARNING)
-        rl.set_config_flags(rl.FLAG_VSYNC_HINT | rl.FLAG_WINDOW_RESIZABLE | (rl.FLAG_MSAA_4X_HINT if cfg["aa"] in (1, 3) else 0))
+        rl.set_config_flags((0 if os.environ.get("SK242_VSYNC") == "0" else rl.FLAG_VSYNC_HINT) | rl.FLAG_WINDOW_RESIZABLE | (rl.FLAG_MSAA_4X_HINT if cfg["aa"] in (1, 3) else 0))
         rl.init_window(W, H, TXT("main.0002"))
         if not rl.is_window_ready():
             return
@@ -717,7 +717,7 @@ def main():
     W, H = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
 
     rl.set_trace_log_level(rl.LOG_WARNING)
-    flags = rl.FLAG_VSYNC_HINT | rl.FLAG_WINDOW_RESIZABLE | (rl.FLAG_MSAA_4X_HINT if cfg["aa"] in (1, 3) else 0)
+    flags = (0 if os.environ.get("SK242_VSYNC") == "0" else rl.FLAG_VSYNC_HINT) | rl.FLAG_WINDOW_RESIZABLE | (rl.FLAG_MSAA_4X_HINT if cfg["aa"] in (1, 3) else 0)
     rl.set_config_flags(flags)
     if not rl.is_window_ready():                       # (the early splash may have opened it already)
         rl.init_window(W, H, TXT("main.0002"))
