@@ -1210,7 +1210,6 @@ def main():
     gc.callbacks.append(gc_cb)
     auto_q = 1.0
     vs_on, vs_t = True, 0.0                              # adaptive vsync state
-    res_k, res_t = 1.0, 0.0                              # dynamic resolution scale and when it last changed
     last_crash_txt = 0.0
     tip_t = 25.0
     want_menu = False
@@ -2125,8 +2124,6 @@ def main():
             if font.confirm_quit(True):
                 break
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
-        if res_k < 0.999:                               # dynamic resolution: a slow GPU draws fewer pixels, the window scales the frame up
-            sw, sh = int(sw * res_k) // 2 * 2, int(sh * res_k) // 2 * 2
         present.activate(sw, sh)                        # the frame is drawn at the menu resolution and scaled to the window
         focused_now = bool(rl.is_window_focused())
         if focused_now != win_focus:
@@ -2827,15 +2824,6 @@ def main():
                     vs_on, vs_t = True, t_now
                     rl.set_window_state(rl.FLAG_VSYNC_HINT)
                     log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
-            if t_now - res_t > 4.0:                            # dynamic resolution (steps of 1.0 / 0.85 / 0.7 / 0.6, never faster than every 4 s)
-                if cfg.get("dynres") and avg_ > 1 / 52 and auto_q < 0.75 and res_k > 0.61:   # off unless settings.json has "dynres": 1 (the menu resolution is otherwise respected)
-                    res_k = {1.0: 0.85, 0.85: 0.7, 0.7: 0.6}.get(res_k, 0.6)
-                    res_t = t_now
-                    log(f"[scale] render scale {res_k:.2f} ({avg_ * 1000:.1f} ms/frame, crowd {auto_q:.2f})")
-                elif avg_ < 1 / 75 and res_k < 0.999:
-                    res_k = {0.6: 0.7, 0.7: 0.85, 0.85: 1.0}.get(res_k, 1.0)
-                    res_t = t_now
-                    log(f"[scale] render scale {res_k:.2f} ({avg_ * 1000:.1f} ms/frame)")
             sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult * auto_q
             renderer.ped_quality = auto_q
         boom_ = int(os.environ.get("SK242_TEST_BOOM", "-1"))
