@@ -439,25 +439,29 @@ class Wanted:
             self.cop_hurt_t = 40.0
         heat *= mult
         witness, delay, seen = None, 0.0, False
-        cop = self._cop_near(x, y, 70.0)
+        cop = self._cop_near(x, y, 95.0)
         if cop is not None:
             seen = True
         elif kind in COP_SIDE:
             delay = 0.8                                             # the officer radios it in
         else:
-            witness = self._civ_near(x, y, 32.0, True, victim)
+            witness = self._civ_near(x, y, 55.0, True, victim)
             if witness is None and loud:
-                witness = self._civ_near(x, y, 110.0, False, victim)
-                if witness is None and self._cop_near(x, y, 150.0, False) is not None:
+                witness = self._civ_near(x, y, 170.0, False, victim)
+                if witness is None and self._cop_near(x, y, 220.0, False) is not None:
                     delay = 3.0
                 elif witness is None:
                     return                                         # nobody within earshot
             elif witness is None and need_w:
-                return                                             # nobody saw it
+                witness = self._civ_near(x, y, 60.0, False, victim)           # nobody in sight: somebody close enough heard the commotion
+                if witness is None:
+                    return                                         # nobody saw it
             elif witness is None:
                 delay = 1.5
             if witness is not None:
-                delay = self.rng.uniform(1.0, 2.6) + math.hypot(witness.x - x, witness.y - y) / 100.0
+                delay = self.rng.uniform(0.5, 1.5) + math.hypot(witness.x - x, witness.y - y) / 140.0
+                if self.level > 0:
+                    delay = min(delay, 0.6)                            # the police are already about: a call goes straight through
         self.crimes[kind] = self.crimes.get(kind, 0) + 1
         if delay <= 0.0:
             self._add_heat(heat, kind, x, y, seen)
@@ -481,7 +485,7 @@ class Wanted:
                 best, bd = p, d2
         for c in sim.traffic.cars:
             d2 = (c.x - x) ** 2 + (c.y - y) ** 2
-            if d2 < min(bd, 25.0 ** 2 if los else 1e18):
+            if d2 < min(bd, 40.0 ** 2 if los else 1e18):
                 best, bd = c, d2
         return best
 
@@ -602,7 +606,7 @@ class Wanted:
         army = best.arch == vehicles.SOLDIER
         lines = (ARMY_SHOUT if army else SHOUT).get(key) or SHOUT[key]
         self._shout_t = self.t + 3.5
-        self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best))
+        self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best), cop=True)
 
     # ------------------------------------------------------------------ ending it
     def clear_respray(self):

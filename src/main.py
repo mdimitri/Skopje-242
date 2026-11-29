@@ -1248,10 +1248,13 @@ def main():
         return rng.choice(talk.pool(lines, getattr(sim, "lang", 1))) if lines else None
     worst_bake = 0.0
 
-    def say(text, x, y, who=None, prio=False):
-        """Speak a line (Macedonian formant synth, background thread). Volume falls off with distance."""
+    def say(text, x, y, who=None, prio=False, cop=False):
+        """Speak a line (Macedonian formant synth, background thread). Volume falls off with distance.
+        cop: a police shout in a chase: carries twice as far, cuts in on whatever is being said and is not muffled in the car."""
         fx_, fy_, _, _ = sim.focus()
-        vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / 32.0)
+        vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / (70.0 if cop else 32.0))
+        if cop:
+            prio = True
         if vol < 0.15 or len(text) > 90:
             return
         if not prio and t_game < pois.sup_until:
@@ -1271,6 +1274,8 @@ def main():
     def handle_events():
         nonlocal shake, last_crash_txt
         fxs, fys, _a, _b = sim.focus()
+        wd_ = getattr(sim, "wanted", None)
+        chase_ = wd_ is not None and wd_.active and wd_.level > 0
 
         def near(x, y, r=60.0):
             return math.hypot(x - fxs, y - fys) < r
@@ -1489,8 +1494,10 @@ def main():
                 if rb_ is not None and d.get("who") == TXT("transit.0008") and math.hypot(d["x"] - fxs, d["y"] - fys) < 25:
                     car_radio.duck(3.5)                  # your bus calls out the stop: the radio drops to 25 % first
                     say(d["text"], fxs, fys, d.get("who"), True)
+                elif d.get("cop") or not chase_ or rng.random() < 0.12:
+                    say(d["text"], d["x"], d["y"], d.get("who"), cop=bool(d.get("cop")))
                 else:
-                    say(d["text"], d["x"], d["y"], d.get("who"))
+                    d["muted"] = True                    # being chased: the other NPCs fall (almost) silent so the cops' shouts come through
             elif kind == "shout_self":
                 ln_ = hero_line() or rng.choice((TXT("main.0021"), TXT("main.0022"), TXT("main.0023")))
                 d["text"] = ln_
@@ -1535,6 +1542,8 @@ def main():
                 if b.player_car:
                     shake = max(shake, 0.5)
             elif kind == "shout":
+                if d.get("muted"):
+                    continue
                 spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
                 popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 2.6, 2.4, (255, 255, 255), 18, spk_)
             elif kind == "shout_self":
