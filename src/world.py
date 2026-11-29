@@ -207,12 +207,16 @@ class World:
             t = th(x, y)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, 0.22, t - 1.0, t + 6.5))
         self.hide_extra, self.broken_extra = {}, []
+        self.solid_posts = set()
         for p in list(getattr(self, "posts", ())) + roof_posts:
             x, y, r = p[0], p[1], p[2]
             if len(p) >= 6 and p[5]:
                 self.hide_extra[(p[0], p[1])] = tuple(p[5])         # (radius, from, to): signal arm / billboard panel that falls with its pole
             lo, hi = (p[3], p[4]) if len(p) >= 5 else (th(x, y) - 1.0, th(x, y) + 2.4)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, r, lo, hi))
+            if len(p) >= 6 and p[5] and p[5][1] >= 4.0 and hi - lo > 5.0:
+                self.solid_posts.add((x, y))                       # gantry supports never break
+        self._synth_signal_posts(pg, th)
         self.pgrid = pg
         self.trees = ta                                                  # (x, y, radius, kind): half a million Python tuples become one 15 MB block
         self.broken, self.broken_ver = [], 0
@@ -760,6 +764,55 @@ class World:
                 fall = (math.cos(a), math.sin(a))
             self.fallen.append((e[0], e[1], sp, v, yaw, sc, fall[0], fall[1], now, bare))
         self.broken_ver += 1
+
+    def _synth_signal_posts(self, pg, th):
+        """Worlds built before the road builder emitted collision posts for traffic-light poles and gantries: derive them from the
+        signal heads (a pole under every head, two supports under every multi-lane gantry beam).  Skipped once the world has them."""
+        heads = getattr(self, "signal_heads", None) or ()
+        if not heads or any(len(p) >= 5 and 0.09 < p[2] < 0.11 for p in getattr(self, "posts", ())):
+            return
+        cg, edges = self.cg, getattr(self, "edges", ())
+        old = [(p[0], p[1]) for p in getattr(self, "posts", ())]
+
+        def free(x, y):
+            return not any(abs(x - ox) < 0.7 and abs(y - oy) < 0.7 for ox, oy in old)
+
+        def add(x, y, r, hi, hide=None):
+            g0 = th(x, y)
+            if hide:
+                self.hide_extra[(x, y)] = hide
+            pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, r, g0 - 1.0, g0 + hi))
+            old.append((x, y))
+        gantries = {}
+        for h in heads:
+            key, x, y, z = h[1], h[2], h[3], h[4]
+            if z >= 4.5 and key is not None:
+                gantries.setdefault(key // 2 if isinstance(key, int) else key[0], []).append(h)
+            elif free(x, y):
+                add(x, y, 0.1, 3.5 if key is not None else 2.9)
+        for ei, hs in gantries.items():
+            if len(hs) < 2 or not 0 <= ei < len(edges):
+                continue
+            mx, my = sum(h[2] for h in hs) / len(hs), sum(h[3] for h in hs) / len(hs)
+            pts, best = edges[ei]["pts"], None
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                dx, dy = bx - ax, by - ay
+                l2 = dx * dx + dy * dy
+                if l2 < 1e-9:
+                    continue
+                t = max(0.0, min(1.0, ((mx - ax) * dx + (my - ay) * dy) / l2))
+                d = math.hypot(mx - ax - dx * t, my - ay - dy * t)
+                if best is None or d < best[0]:
+                    best = (d, ax + dx * t, ay + dy * t, -dy / math.sqrt(l2), dx / math.sqrt(l2))
+            if best is None:
+                continue
+            _d, cx, cy, nx, ny = best
+            half = edges[ei]["w"] / 2 + 1.05
+            sup = [(cx + nx * half, cy + ny * half), (cx - nx * half, cy - ny * half)]
+            for (x, y), (ox, oy) in zip(sup, sup[::-1]):
+                if free(x, y):
+                    add(x, y, 0.2, 6.1, (0.9, 4.0, 6.7, ox - x, oy - y))
+                    self.solid_posts.add((x, y))
 
     def drop_signs_on_asphalt(self):
         """Traffic signs whose post stands on the finished asphalt (placed before the road builder knew the real carriageway, e.g. in

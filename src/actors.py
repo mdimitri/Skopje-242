@@ -810,7 +810,7 @@ def collide_static(p, world):
                 stage = world.tree_hit((tx, ty, tr, lo, hi), -vn, nx, ny) if tree and vn < 0 and hasattr(world, "tree_hit") else None   # 1st hit strips the leaves, a later hard one fells the tree
                 if stage == "shed":
                     events.append(("tree_shed", -vn, tx, ty, nx, ny))
-                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point"):   # everything breaks, the car pays
+                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point") and (tx, ty) not in getattr(world, "solid_posts", ()):   # everything breaks, the car pays
                     if tree:
                         world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
                     else:
@@ -5446,7 +5446,11 @@ class Sim:
                 b.parked_idx = None
             if getattr(b, "drop_pid", None) is not None:           # a car another player left standing: it is mine now (mpgame tells him)
                 b.remote = False
-            self._start_jack(b, None, 0.5 if b.kind in vehicles.BIKES else 1.0)
+            cop_car = getattr(b, "police", False) or b.kind == clock.EMERGENCY[0]
+            if cop_car and b.kind not in vehicles.BIKES:             # a police car is never empty: the officer at the wheel is hauled out
+                self._start_jack(b, "driver", 1.65, True)
+            else:
+                self._start_jack(b, None, 0.5 if b.kind in vehicles.BIKES else 1.0)
             return True
         self._board(b)
         return True
@@ -5534,6 +5538,8 @@ class Sim:
             if t >= 0.85 and j["held"] is None:                      # dragged out of the seat, still on their feet
                 sx, sy = self._seat_point(b, -0.25)
                 p = self.peds.eject(sx, sy, math.atan2(ly, lx), gz=b.az)
+                if getattr(b, "police", False) or b.kind == clock.EMERGENCY[0]:
+                    p.arch = vehicles.COP                              # the officer from the driver's seat
                 p.mode, p.t, p.v = "svc", 999.0, 0.0
                 j["held"] = p
                 self.ev("shout", text=self.rng.choice(slang.DRIVER_RAGE), x=p.x, y=p.y)

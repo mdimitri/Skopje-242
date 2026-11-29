@@ -1336,12 +1336,8 @@ class Renderer:
                 continue
             start = (b.x - math.cos(b.h) * vehicles.DIMS[b.kind][0] * 0.38,
                      b.y - math.sin(b.h) * vehicles.DIMS[b.kind][0] * 0.38)
-            hub = (tgt.x, tgt.y)
 
             truck_y = b.az if b.az is not None else w.ground_y(*start)
-            hub_y = getattr(tgt, "az", None)
-            if hub_y is None:
-                hub_y = w.level(*hub, truck_y)
 
             def hose(a, z, height_a, height_z):
                 x0, y0 = a
@@ -1360,10 +1356,9 @@ class Renderer:
                             rl.draw_line_3d(prev, point, col)
                         prev = point
 
-            hose(start, hub, truck_y, hub_y)
-            for c in j.crew:
-                worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, hub_y)
-                hose(hub, (c.x, c.y), hub_y, worker_y)
+            for c in j.crew:                                 # one line from the engine to each firefighter holding a nozzle
+                worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, truck_y)
+                hose(start, (c.x, c.y), truck_y, worker_y)
 
     def _draw_vehicle_models(self, sim, cars, trailers, indicators, bus_bends, doors):
         cam = self._cam
