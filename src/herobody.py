@@ -49,6 +49,7 @@ def loft(rings, sections, detail, rest):
             continue
         tile = tile if detail > 1 else int(tile > 0)
         n_r = len(ids) - 1
+        k0 = len(cols) % 3
         for s in range(n_r):
             r0, r1 = ids[s], ids[s + 1]
             for k in range(S):
@@ -60,7 +61,8 @@ def loft(rings, sections, detail, rest):
                         v = (s if r == r0 else s + 1) / n_r
                         pos.append(P[r, c]); nrm.append(N[r, c])
                         uvs.append(((tile % 4 + .045 + c / S * .91) / 4, (tile // 4 + .045 + (1 - v) * .91) / 2))
-                        cols.append(color); ba.append(A[r]); bb.append(B[r]); ww.append(W[r])
+                        cols.append(np.asarray(color, np.float32) * (1 + (.045 * math.sin(16 * P[r, c, 1] + 2.3 * c + 5 * k0) if detail else 0)))
+                        ba.append(A[r]); bb.append(B[r]); ww.append(W[r])
     pos = np.array(pos, np.float32).reshape(-1, 3)
     nrm = np.array(nrm, np.float32).reshape(-1, 3)
     if detail < 2 and len(pos):         # the low tiers keep flat faces like the rest of the street models
@@ -90,18 +92,19 @@ def body(c, detail, rest):
         R('torso', .185, waist * .95, zt[1], 0., None, 0., 0),
         R('torso', .24, waist * .95 + (shoulder - waist * .95) * .3, zt[1] + (zt[2] - zt[1]) * .3, 0., None, 0., 1),
         R('torso', .36, shoulder, zt[2], 0., None, 0., 0),
-        R('torso', .45, shoulder * .93, zt[2] * .9, 0., None, 0., 1),
-        R('torso', .535, shoulder * .77, zt[3], .005, None, 0., 0),
-        R('torso', .565, .085, .08, .011, None, 0., 0),
-        R('torso', .60, .072, .07, .011, 'head', .5, 0),
+        R('torso', .43, shoulder * .98, zt[2] * .93, 0., None, 0., 0),
+        R('torso', .50, shoulder * .84, zt[3] * 1.1, .003, None, 0., 1),
+        R('torso', .545, shoulder * .6, zt[3] * .9, .005, None, 0., 0),
+        R('torso', .575, .085, .08, .011, None, 0., 0),
+        R('torso', .61, .072, .07, .011, 'head', .5, 0),
         R('head', .03, .066, .064, -.024, None, 0., 0),
         R('head', .10, .05, .05, -.024, None, 0., 1),
         R('head', .12, .004, .004, -.024, None, 0., 1),
     ]
     if c['midriff']:
-        secs = [(0, 2, leg, 4), (2, 5, skin, 7), (5, 9, c['top'], tt), (9, 13, skin, 7)]
+        secs = [(0, 2, leg, 4), (2, 5, skin, 7), (5, 10, c['top'], tt), (10, 14, skin, 7)]
     else:
-        secs = [(0, 2, leg, 4), (2, 9, top, tt), (9, 13, skin, 7)]
+        secs = [(0, 2, leg, 4), (2, 10, top, tt), (10, 14, skin, 7)]
     chunks.append(loft(rings, secs, detail, rest))
 
     # Legs: ankle to hip, the shoe is a separate part. The thigh narrows toward the knee, the calf swells.
@@ -138,15 +141,16 @@ def body(c, detail, rest):
             R(fo, 0., .061 * wd, .067 * wd, 0., a, .5, 0),
             R(a, -.22, .07 * wd, .076 * wd, 0., None, 0., 1),
             R(a, -.12, .077 * wd, .084 * wd, 0., None, 0., 0),
-            R(a, -.02, .076 * wd, .082 * wd, 0., None, 0., 1),
-            R(a, .05, .066 * wd, .07 * wd, 0., 'torso', .5, 0),
+            R(a, -.02, .078 * wd, .084 * wd, 0., 'torso', .15, 1),
+            R(a, .05, .075 * wd, .08 * wd, 0., 'torso', .55, 0),
+            R(a, .10, .05 * wd, .056 * wd, 0., 'torso', .9, 0),
         ]
         if sleeve == skin:
-            secs = [(0, 10, skin, 7)]
+            secs = [(0, 11, skin, 7)]
         elif c['bare_fore']:
-            secs = [(0, 6, skin, 7), (6, 8, skin, 7), (8, 10, sleeve, sl_t)] if c['short_sleeve'] else [(0, 6, skin, 7), (6, 10, sleeve, sl_t)]
+            secs = [(0, 6, skin, 7), (6, 8, skin, 7), (8, 11, sleeve, sl_t)] if c['short_sleeve'] else [(0, 6, skin, 7), (6, 11, sleeve, sl_t)]
         else:
-            secs = [(0, 3, c['hand'], 7), (3, 10, sleeve, 1)]
+            secs = [(0, 3, c['hand'], 7), (3, 11, sleeve, 1)]
         chunks.append(loft(rings, secs, detail, rest))
     return tuple(np.concatenate(x) for x in zip(*chunks))
 

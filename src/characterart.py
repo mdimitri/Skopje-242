@@ -263,7 +263,7 @@ def sculpt(index, tier, rigid_body=True):
             garment(-.41,.043,(.055,.064,.078,.067),(.06,.068,.08,.073),skin if outfit == 'shorts' else pants,
                     7 if outfit == 'shorts' else fabric,calf)
         add(foot, (0,-.012,.064), (.086,.082,.15), shoe, 1)
-        add(foot, (0,-.059,.074), (.088,.027,.145), 'd4c3aa' if index in (4, 9) else '29232c' if index != 6 else trim, 0, 1, small=True)
+        add(foot, (0,-.07,.074), (.066,.02,.118), 'd4c3aa' if index in (4, 9) else '29232c' if index != 6 else trim, 0, 1, small=True)
         if index in (2,4,9):
             for row in range(2):
                 add(foot, (0,.049-row*.007,.064+row*.022), (.055,.009,.01), 'efdfcc', 0, 2, small=True)
@@ -511,6 +511,37 @@ def _reach(shoulder, target):
     return elbow, _arm_basis(unit(elbow - shoulder)), _arm_basis(unit(wrist - elbow))
 
 
+def _crawl_pose(index, step):
+    """Hands-and-knees crawl: body near horizontal, arms and legs alternate in a cycle of eight steps."""
+    _, _, _, shoulder, _, hips, _ = _CAST[index]
+    wave, travel = math.cos(math.tau * step / 8), math.sin(math.tau * step / 8)
+    transforms = {}
+
+    def bone(name, parent, offset, pitch=0., yaw=0., roll=0.):
+        turn, shift = rotation(pitch, yaw, roll), np.array(offset, np.float32)
+        if parent:
+            pt, ps = transforms[parent]
+            shift, turn = pt @ shift + ps, pt @ turn
+        transforms[name] = (turn, shift)
+
+    bone('pelvis', None, (0, .50 + .02*abs(wave), -.2), 82)
+    bone('torso', 'pelvis', (0, 0, 0), -4 + 3*wave)
+    bone('head', 'torso', (0, .599, .035), -58)
+    bone('scarf', 'torso', (0, .484, .145))
+    for side in (-1, 1):
+        tag = str(side)
+        ph = wave * side
+        bone('thigh'+tag, 'pelvis', (side*hips*.54, -.047, 0), -12 - 12*ph, 0., side*2.5)
+        bone('calf'+tag, 'thigh'+tag, (0, -.414, 0), 22 + 38*max(0., -ph))
+        bone('foot'+tag, 'calf'+tag, (0, -.413, 0), 0., 0., -side*2)
+        bone('arm'+tag, 'torso', (side*shoulder*.94, .469, -.003), -78 + 26*ph, 0., side*8)
+        bone('fore'+tag, 'arm'+tag, (0, -.295, 0), -10 - 18*max(0., ph))
+        bone('hand'+tag, 'fore'+tag, (0, -.231, 0))
+        bone('hair'+tag, 'head', (0, .224, -.04))
+    bone('carry', 'torso', (0, .22, -.28), 0)
+    return transforms
+
+
 @lru_cache(maxsize=64)
 def _rest(index):
     return _pose(index, 3, 12)
@@ -562,7 +593,7 @@ def _pose(index, tier, frame):
         if (index == 3 or key == 'burek') and (walk or run or frame == 12):
             upper, elbow = -29 + 4*wave*side, -63
         if air:
-            stride, knee, upper, elbow = -32 - 10*side, 57 + 8*side, -89, -38
+            stride, knee, upper, elbow = -32 - 10*side, 57 + 8*side, -135, -25
         elif seated:
             stride, knee = -51 + 12*side, 63 - 14*side
         elif frame == 3:
@@ -600,7 +631,7 @@ def mesh(arch, tone, frame, skin, tier):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
     crawl = 40 <= frame <= 47
-    bones = _pose(index, tier, frame - 20 if crawl else frame)
+    bones = _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
     points, uvs, colors, soles = [], [], [], []
     top = np.array(rgb(_PALETTES[index][0]))
     complexion = np.array(rgb(_PALETTES[index][-1]))
@@ -627,6 +658,8 @@ def mesh(arch, tone, frame, skin, tier):
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
     ground = min(soles) if frame not in (13, 16) and not 60 <= frame <= 67 else 0.
+    if crawl:
+        ground = min(float(p[:, 1].min()) for p in points)
 
     def game_space(p):
         p = p[:, (2, 1, 0)].copy()
@@ -635,11 +668,6 @@ def mesh(arch, tone, frame, skin, tier):
         p *= scalar
         if frame == 2:
             p[:, 0], p[:, 1] = -p[:, 1].copy(), p[:, 0].copy() + .18
-        elif crawl:
-            x, y = p[:, 0].copy(), p[:, 1].copy()
-            c = np.clip(x, -.15, .3)
-            p[:, 0] = y*.55 - .1 + (x-c)*.7
-            p[:, 1] = (.3 - c - (x-c)*np.where(x < c, .12, .35))*.8 + .22
         return p
 
     grip = None
