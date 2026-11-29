@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 SIDES = (6, 8, 12)
+WEAR = [.045]      # fabric mottling amplitude of the body being built
 BONES = ('pelvis', 'torso', 'head', 'thigh-1', 'calf-1', 'foot-1', 'arm-1', 'fore-1', 'hand-1',
          'thigh1', 'calf1', 'foot1', 'arm1', 'fore1', 'hand1')
 BONE_ID = {name: i for i, name in enumerate(BONES)}
@@ -61,7 +62,7 @@ def loft(rings, sections, detail, rest):
                         v = (s if r == r0 else s + 1) / n_r
                         pos.append(P[r, c]); nrm.append(N[r, c])
                         uvs.append(((tile % 4 + .045 + c / S * .91) / 4, (tile // 4 + .045 + (1 - v) * .91) / 2))
-                        cols.append(np.asarray(color, np.float32) * (1 + (.045 * math.sin(16 * P[r, c, 1] + 2.3 * c + 5 * k0) if detail else 0)))
+                        cols.append(np.asarray(color, np.float32) * (1 + (WEAR[0] * math.sin(16 * P[r, c, 1] + 2.3 * c + 5 * k0) + WEAR[0] * .6 * math.sin(41 * P[r, c, 0] + 29 * P[r, c, 1]) if detail else 0)))
                         ba.append(A[r]); bb.append(B[r]); ww.append(W[r])
     pos = np.array(pos, np.float32).reshape(-1, 3)
     nrm = np.array(nrm, np.float32).reshape(-1, 3)
@@ -77,6 +78,7 @@ def loft(rings, sections, detail, rest):
 def body(c, detail, rest):
     """c: the design's measurements and colours (see characterart.sculpt). rest: bone name -> (3x3, shift)."""
     R = Ring
+    WEAR[0] = c['wear']
     hips, waist, shoulder = c['hips'], c['waist'], c['shoulder']
     skin, top, leg = c['skin'], c['top'], c['leg']
     tt = c['top_tile']

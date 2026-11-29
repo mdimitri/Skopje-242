@@ -241,7 +241,7 @@ def sculpt(index, tier, rigid_body=True):
         skinned = herobody.body(dict(
             hips=hips, waist=waist, shoulder=shoulder, skin=rgb(skin), top=rgb(top), leg=rgb(leg), midriff=midriff,
             broad_chest=index in (0, 3, 5, 7), top_tile=tile_top, skirt=skirt, bare_leg=bare_leg, shorts=outfit == 'shorts',
-            wide=wide, sleeve=rgb(sleeve), bare_fore=bare_fore, short_sleeve=bool(look and bare_fore and sleeve != skin),
+            wear=.14 if key in ('baba', 'dedo') or index == 0 else .1 if key in ('radnik', 'burek', 'boza') or index == 5 else .045, wide=wide, sleeve=rgb(sleeve), bare_fore=bare_fore, short_sleeve=bool(look and bare_fore and sleeve != skin),
             hand=rgb('2e2926' if index == 5 else skin)), tier, _rest(index))
 
     for side in (-1, 1):
@@ -280,19 +280,19 @@ def sculpt(index, tier, rigid_body=True):
         head_h = (.194,.205,.198,.206,.194,.225,.209,.201,.228,.202)[index]
         nose = (.055,.044,.047,.055,.044,.079,.034,.056,.06,.038)[index]
     add('head', (0,.143,0), (head_w,head_h,.138), skin, 7)
-    add('head', (0,.061,.069), (head_w*.76,.104,.094), skin, 7, 2)
+    add('head', (0,.061,.069), (head_w*.76,.104,.094), skin, 7, 1)
     add('head', (0,.146,.146), (nose,.054,.063 if index != 5 else .094), skin, 7)
     older = index in (0,3,5,7,8) or key in ('baba', 'dedo', 'boza')
     lip = 'ad2756' if index in (6, 9) or 'lips' in extras else '9a514a'
-    add('head', (0,.076,.145), (.060 if index != 5 else .077,.021,.027), lip, 0, small=True)
+    add('head', (0,.076,.145), (.060 if index != 5 else .077,.021,.027), lip, 0, 1, small=True)
     for side in (-1,1):
         x = side * head_w*.45
         eye_y = .197 + (.008 if index == 6 else 0)
         add('head', (side*head_w*.94,.131,0), (.036,.061,.04), skin, 7, 1, small=True)
-        add('head', (x,eye_y,.125), (.038,.019,.022), 'efe4ce', 0, small=True)
-        add('head', (x+side*.004,eye_y,.145), (.014,.017,.01), '553c32' if index != 6 else '476976', 0, small=True)
+        add('head', (x,eye_y,.125), (.038,.019,.022), 'efe4ce', 0, 1, small=True)
+        add('head', (x+side*.004,eye_y,.145), (.014,.017,.01), '553c32' if index != 6 else '476976', 0, 1, small=True)
         add('head', (x+side*.006,eye_y+.005,.154), (.005,.006,.003), 'fff3dd', 0, 2, small=True)
-        add('head', (x,.224,.129), (.047,.013 if index in (6,9) else .018,.016), hair, 6, angle=(0,0,side*(15 if older else 6)), small=True)
+        add('head', (x,.224,.129), (.047,.013 if index in (6,9) else .018,.016), hair, 6, 1, angle=(0,0,side*(15 if older else 6)), small=True)
         add('head', (side*.084,.12,.115), (.065,.049,.04), skin, 7, 2)
         if index in (6,7,9):
             add('head', (side*head_w*.98,.086,.016), (.021,.029,.019), 'dca752', 0, 1, small=True)
@@ -511,7 +511,7 @@ def _reach(shoulder, target):
     return elbow, _arm_basis(unit(elbow - shoulder)), _arm_basis(unit(wrist - elbow))
 
 
-def _crawl_pose(index, step):
+def _crawl_pose(index, step, dive=False):
     """Hands-and-knees crawl: body near horizontal, arms and legs alternate in a cycle of eight steps."""
     _, _, _, shoulder, _, hips, _ = _CAST[index]
     wave, travel = math.cos(math.tau * step / 8), math.sin(math.tau * step / 8)
@@ -524,18 +524,20 @@ def _crawl_pose(index, step):
             shift, turn = pt @ shift + ps, pt @ turn
         transforms[name] = (turn, shift)
 
-    bone('pelvis', None, (0, .50 + .02*abs(wave), -.2), 82)
+    if dive:
+        wave = travel = 0.
+    bone('pelvis', None, (0, .85, -.2) if dive else (0, .50 + .02*abs(wave), -.2), 70 if dive else 82)
     bone('torso', 'pelvis', (0, 0, 0), -4 + 3*wave)
-    bone('head', 'torso', (0, .599, .035), -58)
+    bone('head', 'torso', (0, .599, .035), -35 if dive else -58)
     bone('scarf', 'torso', (0, .484, .145))
     for side in (-1, 1):
         tag = str(side)
         ph = wave * side
-        bone('thigh'+tag, 'pelvis', (side*hips*.54, -.047, 0), -12 - 12*ph, 0., side*2.5)
-        bone('calf'+tag, 'thigh'+tag, (0, -.414, 0), 22 + 38*max(0., -ph))
+        bone('thigh'+tag, 'pelvis', (side*hips*.54, -.047, 0), -8 - 12*ph if not dive else 14 + 8*side, 0., side*2.5)
+        bone('calf'+tag, 'thigh'+tag, (0, -.414, 0), (45 + 35*max(0., -ph)) if not dive else 30 + 15*side)
         bone('foot'+tag, 'calf'+tag, (0, -.413, 0), 0., 0., -side*2)
-        bone('arm'+tag, 'torso', (side*shoulder*.94, .469, -.003), -78 + 26*ph, 0., side*8)
-        bone('fore'+tag, 'arm'+tag, (0, -.295, 0), -10 - 18*max(0., ph))
+        bone('arm'+tag, 'torso', (side*shoulder*.94, .469, -.003), (-78 + 26*ph) if not dive else -150, 0., side*8)
+        bone('fore'+tag, 'arm'+tag, (0, -.295, 0), (-10 - 18*max(0., ph)) if not dive else -8)
         bone('hand'+tag, 'fore'+tag, (0, -.231, 0))
         bone('hair'+tag, 'head', (0, .224, -.04))
     bone('carry', 'torso', (0, .22, -.28), 0)
@@ -631,7 +633,8 @@ def mesh(arch, tone, frame, skin, tier):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
     crawl = 40 <= frame <= 47
-    bones = _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
+    dive = frame == 17
+    bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
     points, uvs, colors, soles = [], [], [], []
     top = np.array(rgb(_PALETTES[index][0]))
     complexion = np.array(rgb(_PALETTES[index][-1]))
@@ -657,7 +660,7 @@ def mesh(arch, tone, frame, skin, tier):
 
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
-    ground = min(soles) if frame not in (13, 16) and not 60 <= frame <= 67 else 0.
+    ground = min(soles) if frame not in (13, 16, 17) and not 60 <= frame <= 67 else 0.
     if crawl:
         ground = min(float(p[:, 1].min()) for p in points)
 
