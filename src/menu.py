@@ -841,14 +841,12 @@ def title_menu(aud=None, music=None, cfg=None):
             else:
                 font.draw_text(label, tx + 2, ty + 2, sz, rl.Color(0, 0, 0, 170), bold="cond")    # drop shadow over the art
                 font.draw_text(label, tx, ty, sz, rl.Color(150, 140, 150, 255) if off else rl.Color(232, 226, 232, 255), bold="cond")
-        if dev:
-            _btn(pbx, pby, pbw, bbh, plab, over_p, bsz)
         _btn(bbx, bby, bbw, bbh, blab, over_b or (not WORLD["built"] and int(time.time() * 2) % 2 == 0), bsz)   # blinks while there is no world
         font.draw_version(W, H)
         if time.time() - flash_t < 2.0:
             fw = font.measure_text(flash_msg, sz * 3 // 4, "cond")
             font.draw_text(flash_msg, (W - fw) // 2, y0 + len(TITLE_ITEMS) * rh + 6, sz * 3 // 4, rl.Color(255, 150, 190, 255), bold="cond")
-        corner.avoid((x0, y0, bw, len(TITLE_ITEMS) * rh), (bbx, bby, bbw, bbh), *(((pbx, pby, pbw, bbh),) if dev else ()))
+        corner.avoid((x0, y0, bw, len(TITLE_ITEMS) * rh), (bbx, bby, bbw, bbh))
         if music is not None:
             music.widget()
         rl.end_drawing()
