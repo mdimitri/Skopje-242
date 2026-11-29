@@ -302,7 +302,8 @@ class Night:
             self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
-        if far:                                                     # a speck from here: one head glow and one tail glow, no beams
+        if far:                                                     # a speck from here: one wide beam, one head glow and one tail glow
+            self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
             self._glow(cam, x + ca * L, y + sa * L, lamp_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
             self._glow(cam, tx, ty, lamp_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
