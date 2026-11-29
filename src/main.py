@@ -231,6 +231,7 @@ import soundlib   # noqa: E402
 import actors   # noqa: E402
 from actors import Body, Sim   # noqa: E402
 from bake import PPM, Streamer, bake_overview   # noqa: E402
+import bake as bake_mod   # noqa: E402
 import fx as fx_mod   # noqa: E402
 from fx import Particles, Popups   # noqa: E402
 from night import Night   # noqa: E402
@@ -843,14 +844,25 @@ def main():
         img = rl.gen_image_color(4, 4, rl.WHITE)
         t = rl.load_texture_from_image(img)
         tex = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
+    _t = time.perf_counter()
+    if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
+        import treegen
+        loader.tick(0.14, "tree meshes")
+        load_while_drawing(treegen.warm)                   # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
+        log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     streamer = Streamer(world, tex)
+    log(f"[load] Streamer {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     cfg["material_pack"] = streamer.set_texture_pack(cfg["material_pack"])
+    log(f"[load] texture pack {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     renderer = Renderer(world, streamer, overview)
+    log(f"[load] Renderer {time.perf_counter() - _t:.2f}s")
     renderer.ped_detail = cfg["character_detail"] + 1
     sunshadow = SunShadow(world, streamer)
     renderer.log = log
     loader.tick(0.15, "overview mesh")
+    _t = time.perf_counter()
     renderer.build_overview()
+    log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
     loader.tick(0.25, "car & pedestrian models")
     renderer.BUILD_BUDGET = 10 ** 9
     mesh_started = time.perf_counter()

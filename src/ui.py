@@ -47,7 +47,7 @@ MK_LEG = {"roads": "Патишта", "buildings": "Згради", "areas": "Зе
 MK_PART = {"meta": "основни податоци", "areas": "површини и води", "roads": "патишта", "edges": "сообраќајни врски",
            "buildings": "згради", "props": "дрвја, лампи и коли", "chunks": "делови на градот", "surf": "површини на земјата",
            "terrain": "релјеф"}
-MK_NOTE = {"textures": "Текстури", "overview mesh": "Мрежа за прегледната мапа", "car & pedestrian models": "Модели на возила и пешаци",
+MK_NOTE = {"textures": "Текстури", "tree meshes": "Модели на дрвјата", "overview mesh": "Мрежа за прегледната мапа", "car & pedestrian models": "Модели на возила и пешаци",
            "your character": "Те облекувам тебе, јунаку", "pickups & weapons": "Предмети и оружје", "simulation": "Го палам градот",
            "pavement grid": "Мрежа на тротоарите", "traffic lights": "Ги палам семафорите", "sound": "Го вклучувам озвучувањето", "collision ready": "Судирите се подготвени",
            "routing graph": "Сообраќајна мрежа", "cached": "од кешот", "land use & parks": "Паркови и површини", "rivers": "Реки",
