@@ -1,0 +1,150 @@
+"""Police helicopter pads: one pad (yard first, else the station roof) and one parked blue helicopter per police station.
+
+Built once by Wanted.__init__ (the compounds exist by then).  The helicopters are not hijackable (locked) and are what wanted.py sends
+on a 3-star chase; afterwards they fly home and land on the same pad.  A shot-down one is replaced after a few minutes.
+Pad geometry (surface, roof deck, stair, cleared props) is Sim._build_pad, the same code the hospital pads use."""
+import math
+
+import pyray as rl
+
+import actors
+import vehicles
+from compounds import _inside, _offset, _seg_d2, _area
+
+R = 6.5                                          # pad radius (the hospital pads are 8)
+REPLACE_S = 240.0                                # a destroyed helicopter is replaced after this long (if you are not looking)
+
+
+def _edge_dist(x, y, ring):
+    return math.sqrt(min(_seg_d2(x, y, *ring[i - 1], *ring[i]) for i in range(len(ring))))
+
+
+def _free_ground(w, x, y, r):
+    """No building footprint under the pad (centre and rim)."""
+    if actors._bld_at(w, x, y) is not None:
+        return False
+    return all(actors._bld_at(w, x + math.cos(a) * r, y + math.sin(a) * r) is None for a in [i * math.tau / 10 for i in range(10)])
+
+
+def _yard_site(sim, c):
+    """Best open spot inside the fence: clear of the station, the parked vehicles, the gates, booths and the painted emblem."""
+    w = sim.w
+    inner = _offset(c.ring, R + 1.4)
+    if len(inner) < 3 or _area(inner) * _area(c.ring) <= 0 or abs(_area(inner)) < 30.0:
+        return None
+    xs, ys = [p[0] for p in inner], [p[1] for p in inner]
+    bld = c.building
+    keep = [(s[0], s[1], R + 2.8) for s in c.spots] + [(g[0], g[1], R + 6.0) for g in c.gates] + [(b[0], b[1], R + 2.0) for b in c.booths] \
+        + [(f[0], f[1], R + 3.8) for f in c.flat] + [(p[0], p[1], R + 1.5) for p in c.posts]
+    best, step = None, 1.5
+    gx = min(xs)
+    while gx <= max(xs):
+        gy = min(ys)
+        while gy <= max(ys):
+            if _inside(gx, gy, inner) and (bld is None or (not _inside(gx, gy, bld) and _edge_dist(gx, gy, bld) > R + 1.0)):
+                clear = min([math.hypot(gx - kx, gy - ky) - kr for kx, ky, kr in keep] or [99.0])
+                if clear >= 0.0 and (best is None or clear > best[0]) and _free_ground(w, gx, gy, R):
+                    best = (clear, gx, gy)
+            gy += step
+        gx += step
+    return None if best is None else (best[1], best[2])
+
+
+def _roof_site(sim, c):
+    """The flat-ish middle of the station building: the point farthest from every wall (a deck may overhang a little)."""
+    w, ring = sim.w, c.building
+    if not ring or len(ring) < 3:
+        return None
+    mid = (sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring))
+    hit = actors._bld_at(w, *mid)
+    if hit is None or hit[1] < w.ground_y(*mid) + 3.0:
+        return None
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    best, gx = None, min(xs)
+    while gx <= max(xs):
+        gy = min(ys)
+        while gy <= max(ys):
+            if _inside(gx, gy, ring):
+                d = _edge_dist(gx, gy, ring)
+                if best is None or d > best[0]:
+                    best = (d, gx, gy)
+            gy += 1.2
+        gx += 1.2
+    if best is None or best[0] < 4.2:
+        return None
+    return best[1], best[2]
+
+
+def build(sim):
+    """sim.polpads: dicts {x, y, z, roof, heli, dead_t, home_h}; sim.pol_helis follows from it.  Returns the number of pads."""
+    sim.polpads = []
+    sim.pol_pad_draw = []                        # (x, y, z, roof top or None, r) for the renderer
+    cmp_ = getattr(sim, "compounds", None)
+    if cmp_ is None:
+        return 0
+    for c in cmp_.list:
+        if c.kind != "police":
+            continue
+        site = _yard_site(sim, c) or _roof_site(sim, c)
+        if site is None:
+            continue
+        x, y = site
+        z, roof_top = sim._build_pad(x, y, R, 19.0)             # (trees round it out to 19 m: their crowns would cover the pad)
+        g = c.gates[0] if c.gates else None
+        h = math.atan2(g[5], g[4]) if g else 0.0
+        pad = {"x": x, "y": y, "z": z, "roof": roof_top, "h": h, "heli": None, "dead_t": 0.0, "station": c.name}
+        sim.polpads.append(pad)
+        sim.pol_pad_draw.append((x, y, z, roof_top, R))
+        _place(sim, pad)
+    return len(sim.polpads)
+
+
+def _place(sim, pad):
+    """A fresh parked helicopter on the pad."""
+    b = actors.Heli(pad["x"], pad["y"], pad["h"], vehicles.POLHELI, 0)
+    b.az = pad["z"] + 0.18
+    b.fuel, b.rpm = 1.0, 0.0
+    b.police, b.locked, b.service, b.hostile, b.ai_pilot, b.ai_inp = True, True, False, False, False, None
+    b.home = pad
+    sim.bodies.append(b)
+    pad["heli"] = b
+    pad["dead_t"] = 0.0
+    return b
+
+
+def parked(sim, b):
+    """Is this helicopter sitting on its pad (not flying a chase)?"""
+    pad = getattr(b, "home", None)
+    return pad is not None and not b.ai_pilot and b.alive and math.hypot(b.x - pad["x"], b.y - pad["y"]) < 3.0
+
+
+def update(sim, dt):
+    """Replace helicopters that were shot down (or lost) after a while, never in view."""
+    for pad in getattr(sim, "polpads", ()):
+        b = pad["heli"]
+        if b is not None and b in sim.bodies and not b.exploded:
+            continue
+        pad["heli"] = None
+        pad["dead_t"] += dt
+        if pad["dead_t"] > REPLACE_S:
+            fx, fy = sim.focus()[:2]
+            if math.hypot(fx - pad["x"], fy - pad["y"]) > 160.0:
+                _place(sim, pad)
+
+
+def draw(sim, in_rect):
+    """The pads: blue-grey disc, white ring, white H (on a steel deck when it is on a roof)."""
+    V3 = rl.Vector3
+    for hx_, hy_, hz_, roof_, r in getattr(sim, "pol_pad_draw", ()):
+        if not in_rect(hx_, hy_):
+            continue
+        if roof_ is not None:
+            rl.draw_cube(V3(hx_, (roof_ + hz_) / 2 - 0.3, hy_), 2 * r + 1.0, hz_ - roof_ + 0.6, 2 * r + 1.0, rl.Color(70, 72, 78, 255))
+        g_ = hz_ + 0.06
+        rl.draw_cylinder(V3(hx_, g_, hy_), r, r, 0.05, 28, rl.Color(54, 66, 100, 255))
+        rl.draw_cylinder(V3(hx_, g_ + 0.04, hy_), r - 0.7, r - 0.7, 0.03, 28, rl.Color(236, 236, 240, 255))
+        rl.draw_cylinder(V3(hx_, g_ + 0.06, hy_), r - 1.0, r - 1.0, 0.03, 28, rl.Color(54, 66, 100, 255))
+        k = r / 8.0
+        rl.draw_cube(V3(hx_, g_ + 0.1, hy_), 0.7, 0.04, 3.4 * k, rl.Color(236, 236, 240, 255))
+        rl.draw_cube(V3(hx_ - 1.2 * k, g_ + 0.1, hy_), 0.7, 0.04, 3.4 * k, rl.Color(236, 236, 240, 255))
+        rl.draw_cube(V3(hx_ - 0.6 * k, g_ + 0.1, hy_), 1.9 * k, 0.04, 0.7, rl.Color(236, 236, 240, 255))

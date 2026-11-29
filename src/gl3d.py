@@ -1018,10 +1018,11 @@ def _tube(p0, p1, r, k=8):
 def _heli_parts(body_c, A, box, quad, parts, police=False):
     """Medical helicopter (x forward, y up, z right), rotors left out (see rotor_model): lofted white fuselage with a red
     stripe, red crosses, tinted glazing, high tail boom, 2-blade tail rotor, end-plate stabiliser, engine hump (BK117), tubular skids. ~2600 triangles.
-    police=True (wanted.py): the same airframe in police blue instead of red, ПОЛИЦИЈА on the cabin sides instead of the crosses."""
+    police=True (wanted.py): a blue helicopter with small white details (thin stripe, fin, roof band, tail end plates) and ПОЛИЦИЈА in white on
+    the cabin sides instead of the red stripe and crosses."""
     wh, red, dark, glass, grey = (240, 240, 244), (204, 30, 36), (44, 46, 52), (58, 86, 116), (176, 178, 186)
     if police:
-        red = (26, 52, 126)
+        wh, red = (28, 58, 138), (238, 240, 246)           # wh = the painted body (blue), red = the accent colour (white)
     st = _HELI_ST
     # finer stations in between (smooth hull)
     xs = []
@@ -1060,8 +1061,8 @@ def _heli_parts(body_c, A, box, quad, parts, police=False):
             return glass                                   # chin windows either side of the nose
         if (0.6 < x < 1.15 or -0.75 < x < -0.15) and 0.58 < f < 0.84 and abs(z) > hw * 0.8:
             return glass                                   # cockpit door and rear cabin windows
-        if 0.30 < f < 0.42 and x > -2.4:
-            return red                                     # livery stripe
+        if (0.34 < f < 0.385 if police else 0.30 < f < 0.42) and x > -2.4:
+            return red                                     # livery stripe (police: thin white)
         if f < 0.08:
             return grey                                    # belly
         return wh
@@ -1102,7 +1103,7 @@ def _heli_parts(body_c, A, box, quad, parts, police=False):
         quad((-1.22, 1.09, zs), (0.22, 0, 0), (0, 0.046, 0), (0, 0, sd), dark)  # sliding-door handle
         quad((-1.29, 0.87, zs - sd*0.012), (1.90, 0, 0), (0, 0.025, 0), (0, 0, sd), (163, 167, 170))
     if police:                                       # blue roof band and a red / blue light bar: what you see from above
-        box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)
+        box(1.6, 2.2, 0, 0.9, 0.03, 0.12, red)
         box(1.6, 2.24, -0.13, 0.12, 0.07, 0.2, (220, 30, 30))
         box(1.6, 2.24, 0.13, 0.12, 0.07, 0.2, (40, 80, 230))
         cell, gap = 0.065, 0.065                       # ПОЛИЦИЈА in white pixel letters on both sides of the cabin (the left side reads the other way round)

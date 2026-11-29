@@ -4826,50 +4826,58 @@ class Sim:
             x, y = geo.project(lat, lon)
             if abs(x) > self.w.hx - 30 or abs(y) > self.w.hy - 30:
                 continue
-            hit = _bld_at(self.w, x, y)                        # inside a hospital footprint: the pad is on its roof, on a raised deck
-            g = self.w.ground_y(x, y)
-            roof = hit is not None and hit[1] > g + 1.0
-            z = hit[1] + 0.5 if roof else g
-            if roof:                                          # clear of every roof polygon under the deck (relief, parapets, ridges)
-                mt = _mesh_top(self.w, x, y, 8.6, hit[1] + 9.0)
-                if mt is not None and mt + 0.4 > z:
-                    z = mt + 0.4
-                elif mt is None:                              # no roof mesh to measure: stand well clear of any roof shape
-                    z = hit[1] + 2.5
-            self.helipads.append((x, y, z, hit[1] if roof else None))
-            surface = z + 0.18                                # top of the H marking in render.py; solid for landing and feet
-            pad = [(x + 8.0 * math.cos(i * math.tau / 28), y + 8.0 * math.sin(i * math.tau / 28)) for i in range(28)]
-            _pg2_add(self.w, (1, pad, surface, (x - 8, y - 8, x + 8, y + 8)), x - 8, y - 8, x + 8, y + 8)
-            if roof:
-                deck = [(x - 8.5, y - 8.5), (x + 8.5, y - 8.5), (x + 8.5, y + 8.5), (x - 8.5, y + 8.5)]
-                _pg2_add(self.w, (1, deck, z, (x - 8.5, y - 8.5, x + 8.5, y + 8.5)), x - 8.5, y - 8.5, x + 8.5, y + 8.5)
-                fl_ = _roof_stairs(self.w, hit[0], hit[1])
-                self.heli_stairs.extend(fl_)
-                pts_ = []                                       # the ride line for escride (the yellow F prompt at both ends): toe -> flights -> roof edge -> deck
-                for q_ in fl_:
-                    if not pts_:
-                        pts_.append([q_[1] - q_[3] * q_[5], q_[2] - q_[4] * q_[5], q_[7]])
-                    pts_.append([q_[1] + q_[3] * q_[5], q_[2] + q_[4] * q_[5], q_[8]])
-                if z - hit[1] > 0.6:                          # deck well above the roof: a short stair up onto it
-                    L = max(2.0, (z - hit[1]) / 0.6)
-                    up = (0, x + 8.5 + L / 2, y, -1.0, 0.0, L / 2, 0.65, hit[1], z)
-                    _pg2_add(self.w, up, x + 8.5, y - 1, x + 8.5 + L, y + 1)
-                    self.heli_stairs.append(up)
-                    if pts_:
-                        pts_ += [[up[1] - up[3] * up[5], up[2] - up[4] * up[5], up[7]], [up[1] + up[3] * up[5], up[2] + up[4] * up[5], up[8]]]
-                elif pts_:
-                    pts_.append([x, y, z])
-                if len(pts_) >= 2:
-                    esc_ = getattr(self.w, "esc", None)
-                    if not isinstance(esc_, dict):
-                        esc_ = self.w.esc = {}
-                    esc_.setdefault("stairs", []).append({"path": pts_, "heli": True})
-                    self.__dict__.pop("_esc_grid", None)
-            self._clear_pad(x, y)
+            z, roof_top = self._build_pad(x, y)
+            self.helipads.append((x, y, z, roof_top))
+            surface = z + 0.18
             b = Heli(x, y, -math.pi / 2, vehicles.HELI, 0)
             b.az = surface
             b.fuel = 1.0
             self.bodies.append(b)
+
+    def _build_pad(self, x, y, r=8.0, clear=None):
+        """A helipad of radius r at (x, y): on the ground, or (inside a building footprint) on a raised deck on its roof with a stair.
+        Walkable / landable surfaces go to w.pg2, trees and parked cars round it are cleared.  Returns (pad height, roof height or None)."""
+        hit = _bld_at(self.w, x, y)                        # inside a hospital footprint: the pad is on its roof, on a raised deck
+        g = self.w.ground_y(x, y)
+        roof = hit is not None and hit[1] > g + 1.0
+        z = hit[1] + 0.5 if roof else g
+        if roof:                                          # clear of every roof polygon under the deck (relief, parapets, ridges)
+            mt = _mesh_top(self.w, x, y, r + 0.6, hit[1] + 9.0)
+            if mt is not None and mt + 0.4 > z:
+                z = mt + 0.4
+            elif mt is None:                              # no roof mesh to measure: stand well clear of any roof shape
+                z = hit[1] + 2.5
+        surface = z + 0.18                                # top of the H marking in render.py; solid for landing and feet
+        pad = [(x + r * math.cos(i * math.tau / 28), y + r * math.sin(i * math.tau / 28)) for i in range(28)]
+        _pg2_add(self.w, (1, pad, surface, (x - r, y - r, x + r, y + r)), x - r, y - r, x + r, y + r)
+        if roof:
+            d = r + 0.5
+            deck = [(x - d, y - d), (x + d, y - d), (x + d, y + d), (x - d, y + d)]
+            _pg2_add(self.w, (1, deck, z, (x - d, y - d, x + d, y + d)), x - d, y - d, x + d, y + d)
+            fl_ = _roof_stairs(self.w, hit[0], hit[1])
+            self.heli_stairs.extend(fl_)
+            pts_ = []                                       # the ride line for escride (the yellow F prompt at both ends): toe -> flights -> roof edge -> deck
+            for q_ in fl_:
+                if not pts_:
+                    pts_.append([q_[1] - q_[3] * q_[5], q_[2] - q_[4] * q_[5], q_[7]])
+                pts_.append([q_[1] + q_[3] * q_[5], q_[2] + q_[4] * q_[5], q_[8]])
+            if z - hit[1] > 0.6:                          # deck well above the roof: a short stair up onto it
+                L = max(2.0, (z - hit[1]) / 0.6)
+                up = (0, x + d + L / 2, y, -1.0, 0.0, L / 2, 0.65, hit[1], z)
+                _pg2_add(self.w, up, x + d, y - 1, x + d + L, y + 1)
+                self.heli_stairs.append(up)
+                if pts_:
+                    pts_ += [[up[1] - up[3] * up[5], up[2] - up[4] * up[5], up[7]], [up[1] + up[3] * up[5], up[2] + up[4] * up[5], up[8]]]
+            elif pts_:
+                pts_.append([x, y, z])
+            if len(pts_) >= 2:
+                esc_ = getattr(self.w, "esc", None)
+                if not isinstance(esc_, dict):
+                    esc_ = self.w.esc = {}
+                esc_.setdefault("stairs", []).append({"path": pts_, "heli": True})
+                self.__dict__.pop("_esc_grid", None)
+        self._clear_pad(x, y, clear or r + 7.0)
+        return z, (hit[1] if roof else None)
 
     def _clear_pad(self, x, y, r=15.0):
         """Nothing right next to a helipad: trees and props there are hidden (no collision), parked cars never spawn."""

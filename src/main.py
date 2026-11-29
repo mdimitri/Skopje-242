@@ -2214,15 +2214,18 @@ def main():
                 fx_, fy_, _a, _b = sim.focus()
                 streamer.add_decal(("l", fx_ - 6, fy_ + 3, fx_ + 6, fy_ + 4, 0.25, (8, 8, 10, 200)))
                 streamer.add_decal(("d", fx_ + 3, fy_ + 6, 1.2, (150, 20, 24, 220)))
+            if os.environ.get("SK242_TEST_PAD") and sim.walker is not None and getattr(sim, "polpads", None) and frame == 20:       # stand next to a police helipad
+                pad_ = sim.polpads[int(os.environ["SK242_TEST_PAD"]) % len(sim.polpads)]
+                sim.walker.x, sim.walker.y, sim.walker.az = pad_["x"] - 13.0, pad_["y"] + 3.0, None
             if os.environ.get("SK242_TEST_STARS") and sim.walker is not None and getattr(sim, "wanted", None) is not None:     # wanted level: stars at frame 30, then the units are set down in the picture
                 if frame == 30:
                     cfg["debug_stars"] = int(os.environ["SK242_TEST_STARS"])
                 if frame == 150:
                     for i_, u_ in enumerate(u_ for u_ in sim.wanted.units if u_.body is not None):
                         b_ = u_.body
-                        b_.x, b_.y, b_.h = sim.walker.x + math.cos(sim.walker.h) * (9.0 + 7.0 * i_), sim.walker.y + math.sin(sim.walker.h) * (9.0 + 7.0 * i_) + (3.0 if i_ % 2 else -3.0), sim.walker.h + math.pi
+                        b_.x, b_.y, b_.h = sim.walker.x + math.cos(sim.walker.h) * (9.0 + 7.0 * i_ if b_.kind not in vehicles.FLY else 3.0), sim.walker.y + math.sin(sim.walker.h) * (9.0 + 7.0 * i_ if b_.kind not in vehicles.FLY else 3.0) + (3.0 if i_ % 2 else -3.0), sim.walker.h + math.pi
                         if b_.kind in vehicles.FLY:
-                            b_.az = sim.w.ground_y(b_.x, b_.y) + 12.0
+                            b_.az = sim.w.ground_y(b_.x, b_.y) + 9.0
             if frame == 242 and sim.walker is not None and os.environ.get("SK242_TEST_WEAPON"):    # e.g. bat: check the swing
                 sim.walker.weapon, sim.walker.ammo = os.environ["SK242_TEST_WEAPON"], 99
             if frame == 250 and sim.walker is not None:    # a volunteer for the fistfight

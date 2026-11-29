@@ -28,6 +28,7 @@ import numpy as np
 
 import actors
 import clock
+import polpads
 import vehicles
 from crosswalks import begin_frame, crosses_wall, walk_path
 from driving import brake_speed, follow_speed
@@ -167,6 +168,13 @@ class Wanted:
         self.flash = 0.0                 # HUD: flashing phase
         self.log = print
         sim.clear_wanted = self.clear_respray            # stations.py calls this after the expensive re-spray
+        try:                                             # one pad and one parked police helicopter per station (yard or roof)
+            n = polpads.build(sim)
+            self.log("[wanted] police helicopter pads: %d" % n)
+        except Exception as e:  # noqa: BLE001 - the chases then use helicopters that fly in from outside
+            import traceback
+            self.log("[wanted] helicopter pads failed: %r\n%s" % (e, traceback.format_exc()))
+            sim.polpads = []
 
     # ------------------------------------------------------------------ switches (main.py, once a frame)
     def sync_cfg(self, cfg):
@@ -218,6 +226,7 @@ class Wanted:
         self.flash = (self.flash + dt) % 1.0
         if sim.client:
             return
+        polpads.update(sim, dt)
         self.active = bool(self.enabled and not getattr(sim, "cfg_ignore_law", False))
         if not self.active:
             if self.level or self.units or self.pending:
@@ -729,21 +738,59 @@ class Wanted:
 
     # ------------------------------------------------------------------ helicopters
     def _spawn_heli(self, me):
+        """Send up the parked helicopter of the nearest station.  Only on a map without police stations does one fly in from outside."""
         sim, w = self.sim, self.sim.w
-        a = self.rng.uniform(0, math.tau)
-        x, y = me.x + math.cos(a) * 280.0, me.y + math.sin(a) * 280.0
-        x = max(-w.hx + 60, min(w.hx - 60, x))
-        y = max(-w.hy + 60, min(w.hy - 60, y))
-        b = actors.Heli(x, y, a + math.pi, vehicles.POLHELI, 0)
-        b.az = w.ground_y(x, y) + 60.0
-        b.fuel, b.rpm, b.empty, b.service, b.police, b.locked = 1.0, 1.0, False, True, True, True
-        b.ai_pilot = b.hostile = True
-        b.ai_inp = {"throttle": 1.0, "steer": 0.0, "handbrake": False, "run": False}
-        b.ctl = (0.0, 0.0, False)
-        sim.bodies.append(b)
+        if getattr(sim, "polpads", None):
+            best, bd = None, 1e18
+            for pad in sim.polpads:
+                b = pad["heli"]
+                if b is None or b not in sim.bodies or not polpads.parked(sim, b):
+                    continue
+                d = math.hypot(pad["x"] - me.x, pad["y"] - me.y)
+                if d < bd:
+                    best, bd = b, d
+            if best is None:
+                return                                              # all of them are already out (or shot down)
+            b = best
+            b.ai_pilot = b.hostile = True
+            b.ai_inp = {"throttle": 0.0, "steer": 0.0, "handbrake": True, "run": False}
+            b.ctl = (0.0, 0.0, False)
+        else:
+            a = self.rng.uniform(0, math.tau)
+            x, y = me.x + math.cos(a) * 280.0, me.y + math.sin(a) * 280.0
+            x = max(-w.hx + 60, min(w.hx - 60, x))
+            y = max(-w.hy + 60, min(w.hy - 60, y))
+            b = actors.Heli(x, y, a + math.pi, vehicles.POLHELI, 0)
+            b.az = w.ground_y(x, y) + 60.0
+            b.fuel, b.rpm, b.empty, b.police, b.locked = 1.0, 1.0, False, True, True
+            b.ai_pilot = b.hostile = True
+            b.ai_inp = {"throttle": 1.0, "steer": 0.0, "handbrake": False, "run": False}
+            b.ctl = (0.0, 0.0, False)
+            sim.bodies.append(b)
         u = Unit("heli", b)
         u.inside = 0
         self.units.append(u)
+
+    def _clear_top(self, b, ks=(8.0, 20.0, 38.0, 60.0)):
+        """Highest roof under the helicopter's nose (absolute), so it climbs before it gets there."""
+        w, top = self.sim.w, -1e9
+        c, s_ = math.cos(b.h), math.sin(b.h)
+        for k in ks:
+            t = actors._bld_top(w, b.x + c * k, b.y + s_ * k)
+            if t is not None and t > top:
+                top = t
+        t = actors._bld_top(w, b.x, b.y)
+        return max(top, t if t is not None else -1e9)
+
+    def _park_heli(self, u, snap=False):
+        """Back on its pad: rotor winds down, not hijackable, the unit is over (the helicopter stays)."""
+        b, pad = u.body, u.body.home
+        b.ai_inp, b.ai_pilot, b.hostile, b.service, b.ctl = None, False, False, False, None
+        b.vx = b.vy = b.vz = 0.0
+        if snap or math.hypot(b.x - pad["x"], b.y - pad["y"]) < 4.0:
+            b.x, b.y, b.h, b.az = pad["x"], pad["y"], pad["h"], pad["z"] + 0.18
+        if u in self.units:
+            self.units.remove(u)
 
     def _tick_heli(self, u, dt, me):
         b, w = u.body, self.sim.w
@@ -751,19 +798,42 @@ class Wanted:
             b.ai_inp = None
             u.state = "wreck"
             return
-        floor = actors._heli_floor(b, w)
+        home = getattr(b, "home", None)
+        top = self._clear_top(b)
+        g = w.ground_y(b.x, b.y)
+        landing = False
         if u.state == "leave":
-            tx, ty, want = b.x + math.cos(b.h) * 400.0, b.y + math.sin(b.h) * 400.0, 90.0
+            if home is not None:                                  # back to its pad: cruise, glide down the last 30 m, land
+                tx, ty = home["x"], home["y"]
+                dh = math.hypot(tx - b.x, ty - b.y)
+                pad_az = home["z"] + 0.18
+                if dh < 30.0:
+                    taz, landing = pad_az + (min(22.0, dh * 0.8) if dh > 3.0 else 0.0), True
+                else:
+                    taz = max(g + 45.0, top + 12.0)
+                if dh < 3.5 and b.az - pad_az < 0.6:
+                    self._park_heli(u, snap=True)
+                    return
+                if u.age > 600.0 and not self._on_screen(b.x, b.y, 40.0):          # never found its way: it is simply back
+                    self._park_heli(u, snap=True)
+                    return
+            else:
+                tx, ty, taz = b.x + math.cos(b.h) * 400.0, b.y + math.sin(b.h) * 400.0, max(g + 90.0, top + 12.0)
         else:
             cx, cy = (me.x, me.y) if self.state == "pursuit" else self.last_seen
             u.phase += dt * (0.30 if self.state == "pursuit" else 0.18)
             rad = 34.0 if self.state == "pursuit" else 70.0
-            tx, ty, want = cx + math.cos(u.phase) * rad, cy + math.sin(u.phase) * rad, 42.0
+            tx, ty, taz = cx + math.cos(u.phase) * rad, cy + math.sin(u.phase) * rad, max(g + 42.0, top + 12.0)
         err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
         d = math.hypot(tx - b.x, ty - b.y)
         thr = (1.0 if d > 90.0 else max(0.18, d / 70.0)) * (0.35 if abs(err) > 1.0 else 1.0)
-        alt = b.az - floor
-        b.ai_inp = {"throttle": thr, "steer": max(-1.0, min(1.0, err * 1.6)), "handbrake": alt < want - 4.0, "run": alt > want + 6.0}
+        if landing:
+            thr = min(thr, max(0.0, (d - 1.5) / 40.0))
+        if b.az < top + 3.0 and not landing:                      # a roof ahead (or this one): straight up first
+            thr = 0.0
+        elif b.az < taz - 8.0:
+            thr *= 0.45
+        b.ai_inp = {"throttle": thr, "steer": max(-1.0, min(1.0, err * 1.6)), "handbrake": b.az < taz - 2.0, "run": b.az > taz + 3.0}
         u.gun_cd = max(0.0, u.gun_cd - dt)
         if u.state != "leave" and self.state == "pursuit" and self.level >= 4 and not me.hidden:
             dm = math.hypot(me.x - b.x, me.y - b.y)
@@ -773,7 +843,7 @@ class Wanted:
                 a = math.atan2(me.y + me.vy * dm / 38.0 - b.y, me.x + me.vx * dm / 38.0 - b.x) + self.rng.uniform(-0.1, 0.1)
                 self.sim.shots.fire(b.x + math.cos(a) * 3.0, b.y + math.sin(a) * 3.0, a, "bullet", 6.5, 110.0, 30.0, src=b)
                 self.sim.ev("gunfire", x=b.x, y=b.y, kind="kalash", by="cop")
-        if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0:
+        if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0 and getattr(b, "home", None) is None:
             self._drop(u)
 
     # ------------------------------------------------------------------ roadblocks
@@ -949,6 +1019,9 @@ class Wanted:
 
     def _drop(self, u, keep_body=False):
         sim = self.sim
+        if u.role == "heli" and getattr(u.body, "home", None) is not None and u.body.alive and u.body in sim.bodies:
+            self._park_heli(u, snap=True)                  # a station helicopter is not removed: it is put back on its pad
+            return
         for p in u.crew:
             if p in sim.peds.list:
                 sim.peds.list.remove(p)

@@ -1131,6 +1131,9 @@ class Renderer:
                 rl.draw_cube(V3(hx_, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
                 rl.draw_cube(V3(hx_ - 1.4, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
                 rl.draw_cube(V3(hx_ - 0.7, g_ + 0.1, hy_), 2.2, 0.04, 0.8, rl.Color(236, 236, 240, 255))
+        if getattr(sim, "pol_pad_draw", None):                          # police helicopter pads (polpads.py)
+            import polpads
+            polpads.draw(sim, lambda x_, y_: self._in(x_, y_, rect))
         self._heli_wind(sim)
         cmp_ = getattr(sim, "compounds", None)
         if cmp_ is not None and cmp_.list:                            # police stations and barracks: fences, gates, bunkers, signs
