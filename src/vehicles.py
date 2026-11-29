@@ -127,7 +127,7 @@ _V = [
     ("Kamion za Konusi", "truck", 7.00, 2.40, 3.20, 0, (244, 196, 28), "conetruck"),
     ("Soobrakaen Konus", "mini", 0.45, 0.48, 0.70, 0, (240, 110, 30), "cone"),
     # ---- wanted level (wanted.py): the police helicopter that circles you from 3 stars up, never in traffic
-    ("Helikopter Policija", "heli", 11.0, 2.6, 3.4, 0, (236, 238, 244), "polheli"),
+    ("Helikopter Policija", "heli", 7.6, 2.0, 2.5, 0, (236, 238, 244), "polheli"),
 ]
 N = len(_V)
 IDS = [v[0] for v in _V]

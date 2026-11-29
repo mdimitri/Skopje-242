@@ -1446,6 +1446,7 @@ class Renderer:
             m.transform = old[0]
             if kind in vehicles.FLY:                         # helicopter: spinning main and tail rotor
                 rot = next((b_.rotor for b_ in sim.bodies if id(b_) == ckey), 0.0)
+                hr_ = gl3d.HELI_ROT.get(vehicles.EXTRA[kind], gl3d.HELI_ROT["medheli"])
                 for tail in (False, True):
                     rk = ("rotor", kind, tail)
                     rm = self.car_models.get(rk)
@@ -1454,9 +1455,9 @@ class Renderer:
                     if rm is None:
                         continue
                     if tail:
-                        L_ = rl.matrix_multiply(rl.matrix_rotate_z(rot * 1.7), rl.matrix_translate(-7.0, 2.15, -0.32))
+                        L_ = rl.matrix_multiply(rl.matrix_rotate_z(rot * 1.7), rl.matrix_translate(*hr_[2]))
                     else:
-                        L_ = rl.matrix_multiply(rl.matrix_rotate_y(rot), rl.matrix_translate(-0.6, 2.9, 0.0))
+                        L_ = rl.matrix_multiply(rl.matrix_rotate_y(rot), rl.matrix_translate(hr_[0][0], hr_[0][1], 0.0))
                     oldr = _keep(rm.transform)
                     rm.transform = rl.matrix_multiply(L_, M)
                     rl.draw_model(rm, V3(0, 0, 0), 1.0, tint)

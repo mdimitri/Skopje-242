@@ -1017,14 +1017,11 @@ def _tube(p0, p1, r, k=8):
     return _loft([ring(p0), ring(p1)])
 
 
-def _heli_parts(body_c, A, box, quad, parts, police=False):
+def _heli_parts(body_c, A, box, quad, parts):
     """Medical helicopter (x forward, y up, z right), rotors left out (see rotor_model): lofted white fuselage with a red
     stripe, red crosses, tinted glazing, high tail boom, 2-blade tail rotor, end-plate stabiliser, engine hump (BK117), tubular skids. ~2600 triangles.
-    police=True (wanted.py): a blue helicopter with small white details (thin stripe, fin, roof band, tail end plates) and ПОЛИЦИЈА in white on
-    the cabin sides instead of the red stripe and crosses."""
+    (The police helicopter is the smaller _polheli_parts.)"""
     wh, red, dark, glass, grey = (240, 240, 244), (204, 30, 36), (44, 46, 52), (58, 86, 116), (176, 178, 186)
-    if police:
-        wh, red = (28, 58, 138), (238, 240, 246)           # wh = the painted body (blue), red = the accent colour (white)
     st = _HELI_ST
     # finer stations in between (smooth hull)
     xs = []
@@ -1063,8 +1060,8 @@ def _heli_parts(body_c, A, box, quad, parts, police=False):
             return glass                                   # chin windows either side of the nose
         if (0.6 < x < 1.15 or -0.75 < x < -0.15) and 0.58 < f < 0.84 and abs(z) > hw * 0.8:
             return glass                                   # cockpit door and rear cabin windows
-        if (0.34 < f < 0.385 if police else 0.30 < f < 0.42) and x > -2.4:
-            return red                                     # livery stripe (police: thin white)
+        if 0.30 < f < 0.42 and x > -2.4:
+            return red                                     # livery stripe
         if f < 0.08:
             return grey                                    # belly
         return wh
@@ -1097,31 +1094,14 @@ def _heli_parts(body_c, A, box, quad, parts, police=False):
     # red crosses on both sides of the cabin and on the cowling
     for sd in (-1, 1):
         zs = sd * 0.985
-        if not police:
-            quad((-0.05, 1.42, zs), (0.8, 0, 0), (0, 0.22, 0), (0, 0, sd), red)
-            quad((0.24, 1.13, zs), (0.22, 0, 0), (0, 0.8, 0), (0, 0, sd), red)
+        quad((-0.05, 1.42, zs), (0.8, 0, 0), (0, 0.22, 0), (0, 0, sd), red)
+        quad((0.24, 1.13, zs), (0.22, 0, 0), (0, 0.8, 0), (0, 0, sd), red)
         for xx in (-1.29, 0.59):
             quad((xx, 0.88, zs - sd * 0.012), (0.023, 0, 0), (0, 0.85, 0), (0, 0, sd), (112, 116, 121))
         quad((-1.22, 1.09, zs), (0.22, 0, 0), (0, 0.046, 0), (0, 0, sd), dark)  # sliding-door handle
         quad((-1.29, 0.87, zs - sd*0.012), (1.90, 0, 0), (0, 0.025, 0), (0, 0, sd), (163, 167, 170))
-    if police:                                       # blue roof band and a red / blue light bar: what you see from above
-        box(1.6, 2.2, 0, 0.9, 0.03, 0.12, red)
-        box(1.6, 2.24, -0.13, 0.12, 0.07, 0.2, (220, 30, 30))
-        box(1.6, 2.24, 0.13, 0.12, 0.07, 0.2, (40, 80, 230))
-        cell, gap = 0.065, 0.065                       # ПОЛИЦИЈА in white pixel letters on both sides of the cabin (the left side reads the other way round)
-        word = [_GLYPH[ch] for ch in "ПОЛИЦИЈА"]
-        x0 = -0.5 * len(word) * (4 * cell + gap) - 0.05
-        for sd in (-1, 1):
-            for gi, g in enumerate(word):
-                for r, row in enumerate(g):
-                    for cI, bit in enumerate(row):
-                        if bit == "1":
-                            cc = cI if sd == 1 else 3 - cI
-                            gj = gi if sd == 1 else len(word) - 1 - gi
-                            quad((x0 + gj * (4 * cell + gap) + cc * cell, 1.14 - (r + 1) * cell, sd * 0.99), (cell, 0, 0), (0, cell, 0), (0, 0, sd), (246, 246, 250))
-    else:
-        box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)       # red cross on the cabin roof: what you see from above
-        box(1.6, 2.2, 0, 0.28, 0.03, 0.9, red)
+    box(1.6, 2.2, 0, 0.9, 0.03, 0.28, red)       # red cross on the cabin roof: what you see from above
+    box(1.6, 2.2, 0, 0.28, 0.03, 0.9, red)
     # skids: two tubes with upturned toes, two cross tubes, steps
     for sd in (-1, 1):
         z = sd * 1.05
@@ -1140,6 +1120,104 @@ def _heli_parts(body_c, A, box, quad, parts, police=False):
     box(-5.45, 2.4, 1.1, 0.08, 0.06, 0.08, (40, 220, 60))
     box(-5.45, 2.4, -1.1, 0.08, 0.06, 0.08, (240, 40, 40))
     box(2.3, 0.34, 0.55, 0.3, 0.2, 0.22, dark)
+
+
+# main rotor mast (x, y), radius, tail rotor (x, y, z) and radius per helicopter kind (render.py places the spinning rotors from this)
+HELI_ROT = {"medheli": ((-0.6, 2.9), 5.1, (-7.0, 2.15, -0.32), 0.98), "polheli": ((0.05, 2.28), 3.9, (-4.95, 1.62, 0.17), 0.58)}
+
+_POLHELI_ST = [   # light tactical helicopter (MD 500 / Little Bird class): round bubble cabin, stations (x, half width, bottom y, top y)
+    (1.80, 0.30, 0.66, 1.16), (1.62, 0.50, 0.52, 1.38), (1.25, 0.65, 0.45, 1.60), (0.60, 0.71, 0.43, 1.70), (-0.20, 0.72, 0.43, 1.72),
+    (-0.85, 0.68, 0.46, 1.66), (-1.35, 0.55, 0.60, 1.52), (-1.75, 0.34, 0.86, 1.40), (-1.95, 0.20, 1.02, 1.32)]
+
+
+def _polheli_parts(body_c, A, box, quad, parts):
+    """Police helicopter (x forward, y up, z right), rotors left out (rotor_model): a small blue tactical type with a round glazed cabin, thin
+    tail boom with a T-tail, white thin stripe / roof band / fin tips, a sensor ball under the nose and ПОЛИЦИЈА in white on both sides. ~1500 triangles."""
+    blue, white, dark, glass, grey = (28, 58, 138), (238, 240, 246), (44, 46, 52), (58, 86, 116), (176, 178, 186)
+    xs = []
+    for (x0, *a0), (x1, *a1) in zip(_POLHELI_ST, _POLHELI_ST[1:]):
+        for t in (0.0, 0.33, 0.66):
+            xs.append((x0 + (x1 - x0) * t, *[p + (q - p) * t for p, q in zip(a0, a1)]))
+    xs.append(_POLHELI_ST[-1])
+    rings = [_ring(hw, yb, yt, x, 20) for x, hw, yb, yt in xs]
+    x0, hw0, yb0, yt0 = _POLHELI_ST[0]
+    ym, hh0 = (yb0 + yt0) / 2, (yt0 - yb0) / 2
+    caps = [_ring(hw0 * k, ym - hh0 * k, ym + hh0 * k, x0 + 0.14 * math.sqrt(1 - k * k), 20) for k in (0.3, 0.6, 0.85)]
+    hull = _loft([[(x0 + 0.14, ym, 0.0)] * 20] + caps + rings)
+
+    def at(x):
+        if x >= xs[0][0]:
+            return xs[0][1:]
+        for (xa, *aa), (xb, *ab) in zip(xs, xs[1:]):
+            if xb <= x <= xa:
+                t = (xa - x) / max(1e-6, xa - xb)
+                return [p + (q - p) * t for p, q in zip(aa, ab)]
+        return xs[-1][1:]
+
+    def hull_col(q):
+        x, y, z = q
+        hw, yb, yt = at(x)
+        f = (y - yb) / max(0.01, yt - yb)
+        if x > 1.30 and f > 0.34:
+            return glass                                   # the big bubble windscreen
+        if -0.95 < x < 1.30 and 0.46 < f < 0.88 and abs(z) > hw * 0.55:
+            return glass                                   # door and cabin windows
+        if 0.30 < f < 0.345:
+            return white                                   # thin livery stripe
+        if f < 0.08:
+            return grey
+        return blue
+
+    centre = lambda q: (q[0], sum(at(q[0])[1:]) / 2, 0.0)
+    _tri_parts(hull, hull_col, parts, centre, True)
+    rear = rings[-1]
+    _tri_parts([(rear[0], rear[i], rear[i + 1]) for i in range(1, len(rear) - 1)], lambda q: blue, parts, lambda q: (q[0] + 1, q[1], 0))
+    # slim tail boom rising a little, vertical fin with a white tip, small T-stabiliser with white end plates
+    bx = [(-1.9, 0.19, 1.17), (-2.9, 0.15, 1.24), (-3.9, 0.12, 1.31), (-4.8, 0.10, 1.38), (-5.1, 0.09, 1.40)]
+    _tri_parts(_loft([_ring(r, y - r, y + r, x, 12, 2.0) for x, r, y in bx]), lambda q: blue, parts, lambda q: (q[0], 1.3, 0.0))
+    box(-4.95, 1.78, 0, 0.5, 0.7, 0.07, blue)
+    box(-5.02, 2.16, 0, 0.3, 0.08, 0.08, white)
+    box(-4.95, 1.4, 0, 0.5, 0.07, 1.0, blue)
+    for sd in (-1, 1):
+        box(-4.95, 1.43, sd * 0.5, 0.46, 0.36, 0.04, white)
+    box(-4.97, 1.62, -0.11, 0.18, 0.18, 0.14, grey)         # tail rotor gearbox
+    # engine fairing on the roof behind the mast, mast, hub
+    cw = [(0.9, 0.2, 1.66, 1.80), (0.3, 0.42, 1.68, 2.02), (-0.5, 0.46, 1.68, 2.08), (-1.2, 0.34, 1.60, 1.94), (-1.6, 0.14, 1.50, 1.68)]
+    _tri_parts(_loft([_ring(hw, yb, yt, x, 14, 3.0) for x, hw, yb, yt in cw]), lambda q: blue, parts, lambda q: (q[0], 1.85, 0.0), True)
+    _tri_parts(_tube((0.05, 1.95, 0), (0.05, 2.22, 0), 0.1, 10), lambda q: dark, parts, lambda q: (0.05, q[1], 0.0))
+    for sd in (-1, 1):
+        _tri_parts(_tube((-0.9, 1.95, sd * 0.2), (-1.4, 1.93, sd * 0.24), 0.07, 8), lambda q: dark, parts, lambda q: (q[0], 1.94, sd * 0.22))
+    # white roof band with the red / blue light bar, ПОЛИЦИЈА on both cabin sides (the left side reads the other way round)
+    box(0.7, 1.72, 0, 0.8, 0.03, 0.1, white)
+    box(0.55, 1.76, -0.11, 0.1, 0.06, 0.16, (220, 30, 30))
+    box(0.55, 1.76, 0.11, 0.1, 0.06, 0.16, (40, 80, 230))
+    cell, gap = 0.04, 0.04
+    word = [_GLYPH[ch] for ch in "ПОЛИЦИЈА"]
+    gx0 = -0.5 * len(word) * (4 * cell + gap) - 0.35
+    for sd in (-1, 1):
+        for gi, g in enumerate(word):
+            for r, row in enumerate(g):
+                for cI, bit in enumerate(row):
+                    if bit == "1":
+                        cc = cI if sd == 1 else 3 - cI
+                        gj = gi if sd == 1 else len(word) - 1 - gi
+                        quad((gx0 + gj * (4 * cell + gap) + cc * cell, 1.00 - (r + 1) * cell + (cell if sd < 0 else 0.0), sd * 0.745), (cell, 0, 0), (0, sd * cell, 0), (0, 0, sd), (246, 246, 250))   # left side: v flipped so the face winds outwards
+    # skids: two tubes with upturned toes and two cross tubes with struts to the cabin
+    for sd in (-1, 1):
+        z = sd * 0.86
+        _tri_parts(_tube((-1.2, 0.08, z), (1.3, 0.08, z), 0.05), lambda q: dark, parts, lambda q: (q[0], 0.08, z))
+        _tri_parts(_tube((1.3, 0.08, z), (1.65, 0.28, z), 0.05), lambda q: dark, parts, lambda q: (q[0], q[1], z))
+        for cx in (0.85, -0.55):
+            _tri_parts(_tube((cx, 0.08, z), (cx, 0.5, sd * 0.55), 0.045), lambda q: dark, parts, lambda q: (cx, q[1], q[2] * 0.8))
+    for cx in (0.85, -0.55):
+        _tri_parts(_tube((cx, 0.08, -0.86), (cx, 0.08, 0.86), 0.045), lambda q: dark, parts, lambda q: (cx, 0.08, q[2]))
+    # sensor ball under the nose, landing light, beacons, nav lights
+    box(1.35, 0.36, 0, 0.3, 0.26, 0.3, dark)
+    box(1.62, 0.52, 0, 0.1, 0.08, 0.14, (255, 244, 180))
+    box(-0.9, 1.98, 0, 0.1, 0.08, 0.1, (240, 40, 40))
+    box(-5.1, 2.4, 0, 0.1, 0.06, 0.1, (240, 40, 40))
+    box(-4.95, 1.46, 0.5, 0.06, 0.05, 0.06, (40, 220, 60))
+    box(-4.95, 1.46, -0.5, 0.06, 0.05, 0.06, (240, 40, 40))
 
 
 _CAMO = ((44, 56, 32), (104, 88, 58), (30, 34, 26))
@@ -1459,16 +1537,17 @@ def rotor_model(kind, tail=False):
     parts = []
     dark, hub = np.array((38, 38, 42), np.float32), np.array((90, 92, 100), np.float32)
     tris = []
+    _, R_main, _, R_tail = HELI_ROT.get(V.EXTRA[kind], HELI_ROT["medheli"])
     if tail:
         for i in range(2):                               # two-blade see-saw tail rotor (BK117)
             a = math.pi * i
             c, s_ = math.cos(a), math.sin(a)
             pa = lambda r, w: (r * c - w * s_, r * s_ + w * c, 0.0)
-            tris += [(pa(0.06, -0.09), pa(0.98, -0.07), pa(0.98, 0.07)), (pa(0.06, -0.09), pa(0.98, 0.07), pa(0.06, 0.09))]
+            tris += [(pa(0.06, -0.09), pa(R_tail, -0.07), pa(R_tail, 0.07)), (pa(0.06, -0.09), pa(R_tail, 0.07), pa(0.06, 0.09))]
         _tri_parts(tris, lambda q: dark, parts)
         _tri_parts(_tube((0, 0, -0.06), (0, 0, 0.06), 0.1, 10), lambda q: hub, parts)
     else:
-        R, n = 5.1, 10
+        R, n = R_main, 10
         for b in range(4):
             a = b * math.pi / 2
             c, s_ = math.cos(a), math.sin(a)
@@ -1756,7 +1835,7 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
         _bike_parts(ex, body_c, A, box, quad, parts, not steer_wheels)
         return _finish_arrays(parts, dents, burnt, belt)
     if st == "heli":
-        _heli_parts(body_c, A, box, quad, parts, ex == "polheli")
+        (_polheli_parts if ex == "polheli" else _heli_parts)(body_c, A, box, quad, parts)
         return _finish_arrays(parts, dents, burnt, 1.0)
     if st == "apc":
         _apc_parts(body_c, A, box, quad, parts)
