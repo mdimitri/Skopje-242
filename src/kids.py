@@ -56,6 +56,14 @@ class Kids:
                     lst.append(p)
             alive = [p for p in lst if p in peds and p.mode == "play"]      # hit, scared, knocked out: no longer ours
             self.live[k] = alive
+            scared = [p for p in alive if p.sc > 0.0]
+            for p in scared:                                      # scattering: run from the danger, shouting, then back to play
+                p.sc -= dt
+                a = math.atan2(p.y - p.scy, p.x - p.scx)
+                self._step(p, math.cos(a) * 4.8, math.sin(a) * 4.8, dt, x, y, 1e9)
+                if p.sc <= 0.0:
+                    p.t = 0.0
+            alive = [p for p in alive if p.sc <= 0.0]
             tag = [p for p in alive if p.kr == "t"]
             ball = [p for p in alive if p.kr == "b"]
             if len(ball) >= 2:
@@ -84,9 +92,24 @@ class Kids:
         p.mode, p.t = "play", rng.uniform(0.5, 3.0)
         p.v = rng.uniform(1.6, 3.2)
         p.vx = p.vy = 0.0
-        p.kr, p.st, p.side, p.gx, p.gy = "t", "run", 0.5, None, None
+        p.kr, p.st, p.side, p.gx, p.gy, p.sc, p.scx, p.scy = "t", "run", 0.5, None, None, 0.0, 0.0, 0.0
         self.sim.peds.list.append(p)
         return p
+
+    SHOUTS = ("Помош!", "Мамо!", "Бегајте!", "Ајде бегај!", "Ауу, се бие!", "Помагајте!")
+
+    def scare(self, x, y, r):
+        """Shots, blasts or a fight within r metres: playing kids run away from the spot and shout for help."""
+        sim, rng = self.sim, self.rng
+        r2, n = r * r, 0
+        for lst in self.live.values():
+            for p in lst:
+                if p.mode == "play" and (p.x - x) ** 2 + (p.y - y) ** 2 < r2:
+                    if p.sc <= 0.0 and n < 2 and rng.random() < 0.7:
+                        n += 1
+                        sim.ev("shout", text=rng.choice(self.SHOUTS), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                    p.sc, p.scx, p.scy = rng.uniform(6.0, 10.0), x, y
+                    p.hv = 0.0
 
     def _roll(self, b, cx, cy, r, dt):
         """The ball rolls, slows down on the grass, bounces, and is turned back at the edge of the pitch."""

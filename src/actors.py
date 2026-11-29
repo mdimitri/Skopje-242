@@ -1403,6 +1403,8 @@ class Peds:
             return
         for x, y in ((a, b), (b, a)):
             x.mode, x.t, x.foe, x.atk_cd = "brawl", rng.uniform(7, 14), y, rng.uniform(0.2, 0.9)
+        if getattr(self.sim, "kids", None) is not None:
+            self.sim.kids.scare(a.x, a.y, 18.0)
         ev("shout", text=talk.react("fight", a.arch, self.sim, lines("fight", a.arch), rng), x=a.x, y=a.y,
            who=vehicles.ped_who(a))
 
@@ -5115,6 +5117,8 @@ class Sim:
         wk.atk_cd, wk.atk_t, wk.atk_kind = cd, (SWING_T if wk.weapon in MELEE else 0.2), 4
         empty = wk.ammo <= 0
         fx, fy = math.cos(wk.h), math.sin(wk.h)
+        if wk.weapon in MELEE and getattr(self, "kids", None) is not None:
+            self.kids.scare(wk.x, wk.y, 20.0)               # a fight next to a playground: the kids scatter
         if wk.weapon in SWINGERS:                           # hits are found along the swept arc by _swing_tick over the next 0.36 s
             wk.sw_hit, wk.sw_u, wk.sw_k = set(), 0.0, -1
             self.ev("swing", x=wk.x + fx, y=wk.y + fy, hit=False, weapon=wk.weapon)
@@ -5213,6 +5217,8 @@ class Sim:
             self.dogs.scare(x, y, r)
         if getattr(self, "birds", None) is not None:
             self.birds.flush(x, y, r * 1.5)
+        if getattr(self, "kids", None) is not None:
+            self.kids.scare(x, y, r)
         for p in self.peds.list:
             if p.mode in ("walk", "brawl") and (p.x - x) ** 2 + (p.y - y) ** 2 < r * r:
                 d = math.hypot(p.x - x, p.y - y) or 1.0
