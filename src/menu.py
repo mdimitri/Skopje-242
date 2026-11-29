@@ -312,8 +312,6 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (6, H("Дебаг")),
         (6, Row("choice", "Тема на менијата", "theme", THEME_NAMES, note="изглед на менијата (стрип стил), се менува веднаш")),
         (6, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера зад аватарот, ниско на улица")),
-        (6, Row("toggle", "Алатки за развивачи", "debug_tools", note="го прикажува копчето ФОТОГРАДИТЕЛ на почетното мени (не се зачувува)")),
-        (6, Row("toggle", "Фотограметрија во позадина", "photogram_bg", note="ги пресметува зградите од снимките во папката Photogrametry додека играте; напредокот се чува. Во светот влегуваат од ФОТОГРАДИТЕЛ → ПРИМЕНИ ВО ИГРАТА")),
         (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
         (6, Row("toggle", "Без апсење", "debug_nolaw", note="полиција и војска не те бркаат и не те апсат (за дебагирање, не се зачувува)")),
         (6, Row("toggle", "Потера со 6 ѕвезди", "wanted_on", note="за кривични дела те бара полиција: патроли, блокади, хеликоптер, специјалци, војска и БТР; во runDebug.bat е исклучено (не се зачувува)")),
@@ -708,13 +706,6 @@ def _slot_picker(aud=None, music=None, latest=0):
         rl.end_drawing()
 
 
-_PG_WARN = (("Внимание: фотограмметрија во позадина", 44, None),
-            ("Ја оптоварува машината додека играте: за ~11.000 снимки трае 100+ минути.", 28, None),
-            ("Готовите снимки се чуваат и продолжува, но ако поставките на градителот", 28, None),
-            ("се сменети, сè се пресметува од ново. По завршувањето, светот", 28, None),
-            ("се гради повторно при следното стартување.", 28, None))
-
-
 def _confirm_rebuild(lines=None, yes="Изгради повторно"):
     """Themed warning card before a rebuild of an existing world (or `lines` = [title, text, ...]).  -> True to go on."""
     t0 = time.time()
@@ -806,20 +797,6 @@ def title_menu(aud=None, music=None, cfg=None):
         if armed and ((over_b and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)) or rl.is_key_pressed(rl.KEY_B)):
             go = False
             if not WORLD["built"] or _confirm_rebuild():
-                return "rebuild"
-            t_open = time.time()
-        # the photogrammetric building fitter: its own button bottom left (P on the keyboard), see src/photoview.py
-        plab = "ФОТОГРАДИТЕЛ"
-        pbw = font.measure_text(plab, bsz, "cond") + 3 * bsz
-        pbx, pby = 16, H - bbh - 16
-        if pbx + pbw > x0 - 12:                                        # a narrow window: top left
-            pby = 56
-        dev = bool(cfg and cfg["debug_tools"])                         # hidden unless the debug toggle in the settings is on
-        over_p = dev and pbx <= m.x < pbx + pbw and pby <= m.y < pby + bbh
-        if armed and dev and ((over_p and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)) or rl.is_key_pressed(rl.KEY_P)):
-            go = False
-            import photoview
-            if photoview.run(aud, music, cfg=cfg) == "changed" and WORLD["built"] and _confirm_rebuild():
                 return "rebuild"
             t_open = time.time()
         if MP.get("invite") and WORLD["built"]:          # started from an invite link: straight to the lobby

@@ -1171,13 +1171,6 @@ def _depth_in(ring, p, nrm):
     return float(best) if best else 6.0
 
 
-def photo_on(fit):
-    """Does this fit get the procedural photo facade?  (Inferred buildings can be switched to the plain look.)"""
-    if not (fit and fit.get("params") and fit.get("cycle")):
-        return False
-    return fit.get("src") == "photo" or (fit.get("opts") or {}).get("inferred", "lite") != "none"
-
-
 OSM_KIT = os.environ.get("SK242_OSM_KIT", "1") != "0"          # the element kit on the buildings without photos
 
 
@@ -1320,378 +1313,6 @@ def osm_kit(outer, h, mat, wallc, fh, bw, y_bot, seed, ar, small, ids=None, hide
                 _kit_faces(put, KMAT[archkit.TIER[fam]], x_, z_, sx_, sz_, hh_, ky0, [c / PAINT_BASE for c in rgb_], yw_, False, h, fl)
     _kit_flush(put, fl)
     return [(m_, np.array(P_, np.float32), np.array(U_, np.float32), np.array(C_, np.uint8)) for m_, (P_, U_, C_) in acc.items() if P_]
-
-
-def photo_facade(outer, h, fit, y_bot0=0.0, hide=None):
-    """Walls of a photo-fitted building (src/photogram.py ДЕТАЛИ), all procedural from the fitted numbers: every wall cut into its
-    bay columns x floors; each cell a wall surface (plaster / concrete / tiles / brick / metal texture in the photo's colour) with a
-    recessed window (reveals, glass, frame, glazing bars, blind, sill) or a loggia, balcony slab and parapet or railing, AC units.
-    Walls the photos did not see repeat the building's own columns.  Inferred buildings (no photo of their own) get the lighter
-    set (no frames, bars, sills, posts or AC).  -> [(material, pos, uv, col)]."""
-    params, cyc = fit.get("params") or [], fit.get("cycle") or []
-    if not params or not cyc:
-        return []
-    op = fit.get("opts") or {}                                     # the builder's element switches (photoview ЕЛЕМЕНТИ tab)
-
-    def on(k):
-        return bool(op.get(k, True))
-    full = fit.get("src") == "photo" or op.get("inferred", "lite") == "full"
-    import archkit
-    kit = archkit.kit_ids(fit, op) if on("kit_on") else []
-    sat = float(op.get("sat", 1.0))                                # colour strength (1 = as measured)
-
-    def satc(c_):
-        if abs(sat - 1.0) < 1e-3:
-            return tuple(c_)
-        m_ = sum(c_) / 3.0
-        return tuple(float(min(255, max(0, m_ + (v - m_) * sat))) for v in c_)
-    nbox = [0]
-    fh0, bw0 = max(2.4, fit.get("floor", 3.2)), max(2.0, fit.get("bay", 3.4))
-    seen = fit.get("walls") or []
-    r = np.asarray(outer, np.float64)
-    n = len(r)
-    acc = {}
-
-    def put(mat, pts, uvs, col):
-        e_ = acc.setdefault(mat, ([], [], []))
-        c = (*[int(min(255, max(0, v))) for v in col], 255)
-        for k in (0, 1, 2, 0, 2, 3):
-            e_[0].append(pts[k])
-            e_[1].append(uvs[k])
-            e_[2].append(c)
-
-    def put_box(mat, cx, cz, sx, sz, hh, y0, col, yaw, uv=(0.75, 0.5)):
-        pos, _uv, cl = box(cx, cz, sx, sz, hh, y0, col, yaw)
-        e_ = acc.setdefault(mat, ([], [], []))
-        e_[0].extend(map(tuple, pos))
-        e_[1].extend([uv] * len(pos))
-        e_[2].extend(map(tuple, cl))
-
-    KMAT = (MAT_SURF["glaz"], MAT_SURF["glaz"], MAT_KIT2, MAT_KIT3)
-
-    kfl = {"top": [], "bot": [], "side": []}
-
-    def kbox(cx, cz, sx, sz, hh, y0, col, yw, tier=1, wall=False, yb=None):
-        _kit_faces(put, KMAT[tier], cx, cz, sx, sz, hh, y0, col, yw, wall, y_bot if yb is None else yb, kfl)
-    longest = max(range(n), key=lambda j: float(np.hypot(*(r[(j + 1) % n] - r[j])))) if n else 0
-    for i in range(n):
-        a, b = r[i], r[(i + 1) % n]
-        d = b - a
-        ln = float(math.hypot(*d))
-        y_bot = max(y_bot0, _hide_edge(hide, i, ln))               # a party wall (party_walls): only above the neighbour
-        if ln < 0.15 or y_bot >= h - 0.3:
-            continue
-        t_ = d / ln
-        nrm = np.array([t_[1], -t_[0]])                            # outward
-        yaw = math.atan2(t_[1], t_[0])
-        sh = float(np.clip(0.52 + 0.55 * max(0.0, float(np.array([nrm[0], 0, nrm[1]]) @ SUN)), 0.45, 1.12))
-        w = next((w for w in seen if np.hypot(*(np.array(w["a"]) - a)) < 1.5 and np.hypot(*(np.array(w["b"]) - b)) < 1.5), None)
-        opp = None
-        if not w and fit.get("opp", True) and on("opp"):   # an unseen wall facing a seen one of about its length: the seen one's order, front to back
-            par = [s_ for s_ in seen if 0.6 < ln / max(0.1, s_["ln"]) < 1.6
-                   and float((np.array(s_["b"]) - np.array(s_["a"])) @ t_) / max(0.1, s_["ln"]) < -0.85]
-            opp = max(par, key=lambda s_: s_["ln"]) if par else None
-        bands, gf = [], None
-        if w or opp:
-            src_ = w or opp
-            k = ln / max(0.1, src_["ln"])
-            cols = [(c[0] * k, c[1] * k, c[2], c[4] if len(c) > 4 else -1, c[5] if len(c) > 5 else 0.0) for c in src_["cols"]]
-            if opp:
-                cols = [(ln - c1, ln - c0, pi_, -1, d_) for c0, c1, pi_, _g, d_ in reversed(cols)]
-            fh, pv, ref = src_["fh"], src_["pv"] % src_["fh"], src_.get("shade", 0.85)
-            cells = src_.get("cells", {}) if w else {}
-            wallc, surf = src_["wall"], src_.get("surf", fit.get("surf", "plas"))
-            bands = src_.get("bands") or []
-            gf = src_.get("gf") if w else None
-            secs = src_.get("secs") or [] if w else []
-        else:
-            nb = max(1, int(round(ln / bw0)))
-            cols = [(ln * j / nb, ln * (j + 1) / nb, cyc[(j + i * 3) % len(cyc)], -1, 0.0) for j in range(nb)]
-            fh, pv, ref, cells = fh0, 0.0, 0.85, {}
-            wallc, surf = fit.get("wallc", (200, 200, 200)), fit.get("surf", "plaster")
-            secs = []
-        wallc = satc(wallc)
-        if sat != 1.0 and cells:
-            cells = {k_: satc(v_) for k_, v_ in cells.items()}
-        if not on("relief"):
-            cols = [(c0, c1, pi_, g_, 0.0) for c0, c1, pi_, g_, _d in cols]
-            gf = None
-        if not on("ground"):
-            gf = None
-            cols = [(c0, c1, pi_, -1, d_) for c0, c1, pi_, _g, d_ in cols]
-        if not on("bands"):
-            bands = []
-        if not on("cells"):
-            cells = {}
-        # lower roof-line sections: their upper storeys stand back (a set-back / a lower wing in front), the depth half the plan's
-        steps_ = []
-        if on("steps") and w:
-            for su0, su1, sh_, sb_, *_r in secs:
-                wt_ = sh_ - sb_
-                if wt_ < h - 1.0 and su1 - su0 >= 2.0 and wt_ > 2.5:
-                    mid = a + t_ * (su0 + su1) / 2
-                    steps_.append((su0 * k, su1 * k, wt_, -min(6.0, 0.45 * _depth_in(r, mid, nrm))))
-        lit = float(np.clip(sh / ref, 0.72, 1.18))
-        glassy = surf == "glass"
-        smat = {"plaster": "plas", "concrete": "concw", "tiles": "tilew", "brick": "brkw", "metal": "metw", "glass": "metw"}.get(surf, "plas")
-        MS, MG = MAT_SURF[smat], MAT_SURF["glaz"]
-        base = SURF_BASE[smat]
-
-        off = [0.0]                                                # the current cell's depth out of (+) / into (-) the OSM wall
-
-        def N(dd):
-            return nrm * (dd + off[0])
-
-        def P(u, y, dd=0.0):
-            q = a + t_ * u + N(dd)
-            return (float(q[0]), float(y), float(q[1]))
-
-        def wall_rect(u0, u1, y0, y1, col):
-            if u1 - u0 < 0.01 or y1 - y0 < 0.01:
-                return
-            put(MS, [P(u0, y0), P(u1, y0), P(u1, y1), P(u0, y1)], [(u0 / 4, -y0 / 4), (u1 / 4, -y0 / 4), (u1 / 4, -y1 / 4), (u0 / 4, -y1 / 4)],
-                [c * lit / base for c in col])
-
-        def paint(pts, col, k_=1.0, mt=None):
-            put(mt or MG, pts, [(0.6, 0.2), (0.9, 0.2), (0.9, 0.8), (0.6, 0.8)], [c * lit * k_ / PAINT_BASE for c in col])
-
-        cuts = [y_bot] + [pv + k_ * fh for k_ in range(int(math.ceil(h / fh)) + 1) if y_bot < pv + k_ * fh < h - 0.05] + [h]
-        cuts = sorted(set(cuts + [st_[2] for st_ in steps_ if y_bot < st_[2] < h - 0.05]))
-
-        def setback(u0, u1, y0):
-            return next((st_[3] for st_ in steps_ if st_[0] <= (u0 + u1) / 2 < st_[1] and y0 >= st_[2] - 0.01), 0.0)
-        gcols = set(gf["cols"]) if gf else set()
-        # Skopje has no hollow volumes: above the ground storey a wall may stand back by a reveal or a shallow loggia only (a deeper
-        # recess leaves the roof slab overhanging empty air, the glass-facade-over-void look); the arcade below keeps its depth
-        Dg = [[(max(-1.5, d_ + setback(_u0, _u1, y0)) + (gf["d"] if ci in gcols and y1 <= gf["y"] + 0.05 else 0.0)) for y0, y1 in zip(cuts[:-1], cuts[1:])]
-              for ci, (_u0, _u1, _pi, _g, d_) in enumerate(cols)]
-        for ci, (u0, u1, pi, gpi, _d) in enumerate(cols):
-            if pi >= len(params) or u1 - u0 < 0.05:
-                continue
-            cw = u1 - u0
-            for bi, (y0, y1) in enumerate(zip(cuts[:-1], cuts[1:])):
-                off[0] = Dg[ci][bi]
-                p = params[gpi] if (0 <= gpi < len(params) and y0 <= 1.5 < y1) else params[pi]   # the ground storey's own look
-                fl = int(math.floor((y0 + 1e-3 - pv) / fh))
-                wc = cells.get(f"{ci},{fl}", wallc) if w else wallc
-                if glassy:
-                    wc = p.get("frame") or (70, 76, 82)
-                fullcell = y1 - y0 > 0.95 * fh and y0 > 0.05
-                win = p.get("win") if on("windows") else None
-                if glassy and fullcell:
-                    win = [0.03, 0.97, 0.06, 0.96]
-                if not fullcell or not win:
-                    wall_rect(u0, u1, y0, y1, wc)
-                    continue
-                wx0, wx1 = u0 + win[0] * cw, u0 + win[1] * cw
-                wy0, wy1 = y0 + win[2] * fh, y0 + win[3] * fh
-                rec = 0.05 if glassy else float(p.get("rec", 0.18))
-                wall_rect(u0, wx0, y0, y1, wc)
-                wall_rect(wx1, u1, y0, y1, wc)
-                wall_rect(wx0, wx1, y0, wy0, wc)
-                wall_rect(wx0, wx1, wy1, y1, wc)
-                rc = [c * (0.62 if rec > 0.5 else 0.86) for c in wc]          # reveals (a loggia's walls are in shade)
-                for pts in ((P(wx0, wy0), P(wx0, wy0, -rec), P(wx0, wy1, -rec), P(wx0, wy1)),
-                            (P(wx1, wy1), P(wx1, wy1, -rec), P(wx1, wy0, -rec), P(wx1, wy0)),
-                            (P(wx1, wy0), P(wx1, wy0, -rec), P(wx0, wy0, -rec), P(wx0, wy0)),
-                            (P(wx0, wy1), P(wx0, wy1, -rec), P(wx1, wy1, -rec), P(wx1, wy1))):
-                    put(MS, list(pts), [(0, 0), (rec / 4, 0), (rec / 4, 0.3), (0, 0.3)], [c * lit / base for c in rc])
-                g = p.get("glass") or (70, 80, 92)
-                gd = -rec + 0.02
-                put(MG, [P(wx0, wy0, gd), P(wx1, wy0, gd), P(wx1, wy1, gd), P(wx0, wy1, gd)],
-                    [(0.05, 0.95), (0.45, 0.95), (0.45, 0.05), (0.05, 0.05)], [c * lit / (GLASS_BASE * 255) * 255 for c in g])
-                bl = p.get("blind")
-                if bl and not glassy and on("blinds"):                                          # blind / roller shutter, down from the top
-                    yb = wy1 - bl[0] * (wy1 - wy0)
-                    paint([P(wx0, yb, gd + 0.04), P(wx1, yb, gd + 0.04), P(wx1, wy1, gd + 0.04), P(wx0, wy1, gd + 0.04)], bl[1:], 0.97)
-                fc = p.get("frame") or (236, 236, 232)
-                fw, fd = 0.06, gd + 0.07                                  # glass, blind, frame, bars: 3 cm apart (no flicker far off)
-                if full and on("frames"):
-                    for (x0_, x1_, y0_, y1_) in ((wx0, wx0 + fw, wy0, wy1), (wx1 - fw, wx1, wy0, wy1),
-                                                 (wx0, wx1, wy0, wy0 + fw), (wx0, wx1, wy1 - fw, wy1)):
-                        paint([P(x0_, y0_, fd), P(x1_, y0_, fd), P(x1_, y1_, fd), P(x0_, y1_, fd)], fc, 1.0, MAT_KIT2)
-                    nm = 1 if glassy else int(p.get("mull", 0))
-                    for m_ in range(1, nm + 1):                                 # glazing bars
-                        xm = wx0 + (wx1 - wx0) * m_ / (nm + 1)
-                        paint([P(xm - 0.025, wy0, fd + 0.02), P(xm + 0.025, wy0, fd + 0.02), P(xm + 0.025, wy1, fd + 0.02), P(xm - 0.025, wy1, fd + 0.02)], fc, 1.0, MAT_KIT2)
-                    if wy1 - wy0 > 1.6:                                          # transom of a tall (door) opening
-                        yt = wy0 + (wy1 - wy0) * 0.72
-                        paint([P(wx0, yt - 0.025, fd + 0.02), P(wx1, yt - 0.025, fd + 0.02), P(wx1, yt + 0.025, fd + 0.02), P(wx0, yt + 0.025, fd + 0.02)], fc, 1.0, MAT_KIT2)
-                if full and p.get("sill") and not glassy and on("sills"):
-                    cx, cz = a + t_ * (wx0 + wx1) / 2 + N(0.03)
-                    put_box(MAT_KIT2, cx, cz, wx1 - wx0 + 0.1, 0.16, 0.05, wy0 - 0.05, [c * lit * 1.02 / PAINT_BASE for c in wc], yaw)
-                if full and on("ac"):
-                    for fx, cy, aw, ah, *cc in p.get("ac", []):                # AC units with a dark fan grille
-                        cu = u0 + fx * cw
-                        cx, cz = a + t_ * cu + N(0.18)
-                        yb_ = y0 + cy - ah / 2
-                        put_box(MAT_KIT3, cx, cz, aw, 0.35, ah, yb_, [c * lit / PAINT_BASE for c in cc], yaw)
-                        gr = ah * 0.32
-                        paint([P(cu - gr - aw * 0.12, yb_ + ah / 2 - gr, 0.38), P(cu + gr - aw * 0.12, yb_ + ah / 2 - gr, 0.38),
-                               P(cu + gr - aw * 0.12, yb_ + ah / 2 + gr, 0.38), P(cu - gr - aw * 0.12, yb_ + ah / 2 + gr, 0.38)], (58, 60, 62), 1.0, MAT_KIT3)
-                bc = p.get("balc")
-                if bc and not glassy and on("balconies"):                                           # balcony: slab + parapet or railing
-                    dep, rc_, solid = bc[0], satc(bc[1:4]), (bc[4] if len(bc) > 4 else 1) or not full
-                    cx, cz = a + t_ * (u0 + u1) / 2 + N(dep / 2)
-                    bw_ = cw * 0.96
-                    put_box(MG, cx, cz, bw_, dep, 0.16, y0, [c * lit * 0.95 / PAINT_BASE for c in wc], yaw)
-                    if solid:
-                        ox, oz = a + t_ * (u0 + u1) / 2 + N(dep - 0.04)
-                        put_box(MG, ox, oz, bw_, 0.08, 0.92, y0 + 0.16, [c * lit / PAINT_BASE for c in rc_], yaw)
-                        for su in (u0 + (cw - bw_) / 2 + 0.04, u1 - (cw - bw_) / 2 - 0.04):
-                            sx_, sz_ = a + t_ * su + N(dep / 2)
-                            put_box(MG, sx_, sz_, 0.08, dep - 0.1, 0.9, y0 + 0.16, [c * lit * 0.94 / PAINT_BASE for c in rc_], yaw)
-                    else:
-                        ox, oz = a + t_ * (u0 + u1) / 2 + N(dep - 0.03)
-                        put_box(MG, ox, oz, bw_, 0.06, 0.06, y0 + 1.0, [c * lit / PAINT_BASE for c in rc_], yaw)
-                        put_box(MG, ox, oz, bw_, 0.04, 0.04, y0 + 0.24, [c * lit / PAINT_BASE for c in rc_], yaw)
-                        nposts = max(2, int(bw_ / 0.14))
-                        for k_ in range(nposts + 1):
-                            pu = u0 + (cw - bw_) / 2 + bw_ * k_ / nposts
-                            px_, pz_ = a + t_ * pu + N(dep - 0.03)
-                            put_box(MG, px_, pz_, 0.025, 0.025, 0.84, y0 + 0.16, [c * lit * 0.9 / PAINT_BASE for c in rc_], yaw)
-        # ---- the wall's relief: side faces where neighbouring columns stand at different depths (and at the wall's ends when
-        # a column stands out), caps / soffits where a column's depth changes between storeys and at the wall top
-        off[0] = 0.0
-
-        def lit_n(nv):
-            return float(np.clip(float(np.clip(0.52 + 0.55 * max(0.0, float(np.array([nv[0], 0, nv[1]]) @ SUN)), 0.45, 1.12)) / ref, 0.6, 1.25))
-
-        def relief(pts, nv, col):
-            put(MS, pts, [(0, 0), (0.1, 0), (0.1, 0.5), (0, 0.5)], [c * lit_n(nv) / base for c in col])
-
-        nc = len(cols)
-        for bi, (y0, y1) in enumerate(zip(cuts[:-1], cuts[1:])):
-            for ci in range(-1, nc):
-                dl = Dg[ci][bi] if ci >= 0 else 0.0
-                dr_ = Dg[ci + 1][bi] if ci + 1 < nc else 0.0
-                u = cols[ci][1] if ci >= 0 else cols[0][0]
-                if (ci < 0 and dr_ <= 0.02) or (ci + 1 >= nc and dl <= 0.02) or abs(dl - dr_) < 0.02:
-                    continue
-                relief([P(u, y0, dl), P(u, y0, dr_), P(u, y1, dr_), P(u, y1, dl)], t_ if dl > dr_ else -t_, wallc)
-        for ci, (u0, u1, *_r) in enumerate(cols):
-            for bi in range(len(cuts) - 1):
-                y = cuts[bi + 1]
-                lo_ = Dg[ci][bi]
-                up_ = Dg[ci][bi + 1] if bi + 1 < len(cuts) - 1 else 0.0
-                if abs(lo_ - up_) < 0.02:
-                    continue
-                if bi + 1 == len(cuts) - 1 and lo_ < 0:              # under the roof's edge over a recessed top
-                    up_ = 0.0
-                inner, outer = min(lo_, up_), max(lo_, up_)
-                if lo_ > up_:
-                    put(MS, [P(u0, y, inner), P(u1, y, inner), P(u1, y, outer), P(u0, y, outer)], [(0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1)],
-                        [c * 1.05 / base for c in wallc])
-                else:
-                    ys = y - 0.05 if bi + 1 == len(cuts) - 1 else y         # under the roof slab, not in its plane
-                    put(MS, [P(u0, ys, outer), P(u1, ys, outer), P(u1, ys, inner), P(u0, ys, inner)], [(0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1)],
-                        [c * 0.55 / base for c in wallc])
-        # ---- horizontal elements: plinth, string courses, cornice (following the columns' depths)
-        for kind_, by0, by1, dep, *bc in bands:
-            if by1 > h + 0.3:
-                continue
-            bi = max(0, min(len(cuts) - 2, sum(1 for c_ in cuts[1:-1] if c_ <= by0)))
-            for ci, (u0, u1, *_r) in enumerate(cols):
-                cx, cz = a + t_ * (u0 + u1) / 2 + nrm * (Dg[ci][bi] + dep / 2)
-                put_box(MG, cx, cz, u1 - u0, dep, by1 - by0 if kind_ != "plinth" else by1 - y_bot, by0 if kind_ != "plinth" else y_bot,
-                        [c * lit / PAINT_BASE for c in satc(bc)], yaw)
-        if gf and gf.get("pil") and y_bot <= y_bot0 + 0.01:                                         # arcade pillars on the line of the wall above
-            for pu in gf["pil"]:
-                ci = next((j for j, c_ in enumerate(cols) if c_[0] <= pu < c_[1]), 0)
-                cx, cz = a + t_ * pu + nrm * (cols[ci][4] - 0.22)
-                put_box(MG, cx, cz, 0.42, 0.42, gf["y"] - y_bot, y_bot, [c * lit / PAINT_BASE for c in wallc], yaw)
-        if kit and nbox[0] < archkit.MAX_BOXES and y_bot <= y_bot0 + 0.3:   # the element kit (src/archkit.py) on this wall
-            def D_(u, y, cols=cols, Dg=Dg, cuts=cuts):
-                ci = next((j for j, c_ in enumerate(cols) if u < c_[1]), len(cols) - 1)
-                bi = max(0, min(len(cuts) - 2, sum(1 for c_ in cuts[1:-1] if c_ <= y)))
-                return max(0.0, Dg[ci][bi]) if ci >= 0 else 0.0
-            pp = [params[c_[2]] if 0 <= c_[2] < len(params) else {} for c_ in cols]
-            cand = [tuple(v) for v in cells.values()] + [tuple(q["balc"][1:4]) for q in pp if q.get("balc")] + [tuple(b_[4:7]) for b_ in bands if len(b_) >= 7]
-            cand = sorted({c_ for c_ in cand if len(c_) == 3}, key=lambda c_: -(max(c_) - min(c_)))
-            accent = [satc(c_) for c_ in cand if max(c_) - min(c_) > 22 and sum(abs(x - y) for x, y in zip(c_, wallc)) > 40][:2]
-            Wk = {"a": a, "ln": ln, "h": h, "fh": fh, "pv": pv, "y_bot": y_bot, "cols": [(c_[0], c_[1]) for c_ in cols], "D": D_,
-                  "wins": [q.get("win") if q.get("win") and not glassy else None for q in pp],
-                  "balc": [bool(q.get("balc")) for q in pp], "bdep": [float(q["balc"][0]) if q.get("balc") else 0.9 for q in pp], "loggia": [q.get("rec", 0) > 0.5 for q in pp],
-                  "wallc": wallc, "longest": i == longest, "accent": accent or [tuple(v * 0.8 for v in wallc)]}
-            for eid_ in kit:
-                if archkit.FAMILIES[archkit.BY_ID[eid_][1]][2] != "wall" or nbox[0] >= archkit.MAX_BOXES:
-                    continue
-                tr_ = archkit.TIER[archkit.BY_ID[eid_][1]]
-                for it in archkit.kit_wall([eid_], Wk)[:max(0, archkit.MAX_BOXES - nbox[0])]:
-                    u_, o_, ky0, su_, sd_, hh_, rgb_ = it[:7]
-                    cx, cz = a + t_ * u_ + nrm * o_
-                    kbox(cx, cz, su_, sd_, hh_, ky0, [c * lit / PAINT_BASE for c in rgb_], yaw + (it[7] if len(it) > 7 else 0.0), tr_, len(it) == 7)
-                    nbox[0] += 1
-    if kit and nbox[0] < archkit.MAX_BOXES:
-        for eid_ in kit:
-            tr_ = archkit.TIER[archkit.BY_ID[eid_][1]]
-            for x_, z_, ky0, sx_, sz_, hh_, rgb_, yw_ in archkit.kit_roof([eid_], r, h, fit.get("wallc", (200, 200, 200)), fit.get("roof")):
-                kbox(x_, z_, sx_, sz_, hh_, ky0, [c / PAINT_BASE for c in rgb_], yw_, tr_, yb=h)
-    _kit_flush(put, kfl)
-    return [(m_, np.array(P_, np.float32), np.array(U_, np.float32), np.array(C_, np.uint8)) for m_, (P_, U_, C_) in acc.items() if P_]
-
-
-ROOF_KINDS = ("flat", "shed", "gable", "hip", "pyramid", "mansard", "gambrel", "halfhip")
-
-
-def _roof_too_steep(outer, rf, max_deg=20.0):
-    """True when a fitted pitched roof is steeper than max_deg (rise over the half of the footprint's narrow side) or is a mansard / gambrel."""
-    kind = rf.get("kind")
-    if kind in (None, "flat"):
-        return False
-    if kind in ("mansard", "gambrel"):
-        return True
-    rise = float(rf.get("rise", 0.0))
-    r = np.asarray(outer, np.float64)
-    best = None
-    for i in range(len(r)):                                    # narrow side of the minimum-width bounding rectangle
-        d = r[(i + 1) % len(r)] - r[i]
-        ln = float(np.hypot(*d))
-        if ln < 1e-6:
-            continue
-        u = d / ln
-        v = np.array([-u[1], u[0]])
-        wv = float((r @ v).max() - (r @ v).min())
-        best = wv if best is None else min(best, wv)
-    if not best:
-        return False
-    run = best if kind == "shed" else best / 2.0
-    return math.degrees(math.atan2(rise, run)) > max_deg
-
-
-def photo_roof(outer, h, fit, roofc, wallc):
-    """The fitted roof (src/photogram.py roof_shape) through src/archlib.py: roof pieces, gable walls, fascia, downpipes,
-    chimneys, housings -> [(material, pos, uv, col)] or None when the fit has no roof of a known kind."""
-    import archlib
-    rf = dict(fit.get("roof") or {})
-    op = fit.get("opts") or {}
-    if not op.get("roofs", True):                                    # the builder's switches: plain flat roofs
-        return None
-    if not op.get("roof_extras", True):
-        rf["chim"], rf["hous"] = [], []
-    if not op.get("eaves", True):
-        rf["eave"] = 0.0
-    if rf.get("kind") == "pitched":                                  # older fits
-        rf["kind"] = "hip"
-    if rf.get("kind") not in ROOF_KINDS:
-        return None
-    m = archlib.roof_mesh(outer, h, rf, roofc, wallc, triangulate)
-    if m is None:
-        return None
-    smat = {"plaster": "plas", "concrete": "concw", "tiles": "tilew", "brick": "brkw", "metal": "metw"}.get(fit.get("surf"), "plas")
-    out = []
-    for part, mat, k in (("roof", MAT_ROOF, 1.0), ("wall", MAT_SURF[smat], 1.0 / SURF_BASE[smat]), ("solid", MAT_SOLID, 1.0)):
-        pos, col = m[part]
-        if not pos:
-            continue
-        P_ = np.array(pos, np.float32)
-        C_ = np.array(col, np.float32)
-        C_[:, :3] = np.clip(C_[:, :3] * k, 0, 255)
-        U_ = np.stack([(P_[:, 0] + P_[:, 2]) / (3.0 if part == "roof" else 4.0), (P_[:, 1] if part != "roof" else P_[:, 2]) / -4.0], 1)
-        if part == "roof":
-            U_ = np.stack([P_[:, 0] / 3.0, P_[:, 2] / 3.0 + P_[:, 1] / 3.0], 1)
-        out.append((mat, P_, U_.astype(np.float32), C_.astype(np.uint8)))
-    return out
 
 
 def _parapet(ring, h, ph, col):
@@ -1848,24 +1469,10 @@ def _read_list(path):
         return []
 
 
-def load_photogram(src):
-    """{OSM id: fitted look} that src/photogram.py wrote next to the OSM files (photogram.json), or {} = the generated look."""
-    try:
-        d = json.load(open(os.path.join(src, "photogram.json"), encoding="utf-8"))
-        op = d.get("opts") or {}                                    # the photogrammetry screen's element switches / kit
-        out = {int(k): v for k, v in d["buildings"].items()}
-    except (OSError, ValueError, KeyError, AttributeError):
-        return {}
-    if op:
-        for v in out.values():
-            v.setdefault("opts", op)
-    return out
-
-
 def load_elements(src):
     elements, seen = [], set()
     # side files in data/osm that are not Overpass element dumps (read elsewhere with _read_list / main.py)
-    side = {"box.json", "bus_stops.json", "signals.json", "transit.json", "rail.json", "map_pois.json", "map_poi_kinds.json", "photogram.json", "photogram.off.json"}
+    side = {"box.json", "bus_stops.json", "signals.json", "transit.json", "rail.json", "map_pois.json", "map_poi_kinds.json"}
     files = [f for f in sorted(glob.glob(os.path.join(src, "*.json"))) if os.path.basename(f) not in side]
     for f in each(files, "read OSM files"):
         try:
@@ -1998,48 +1605,19 @@ def _bld_job(job):
     if (fit or {}).get("worship"):                                    # church / mosque model replaces walls and roof
         badd(MAT_SOLID, *worship.mesh(fit["worship"], shade))
         return binf, adds
-    photo = photo_on(fit)                                             # procedural facade from the photos' numbers (ДЕТАЛИ fit)
-    roof_fit = (fit or {}).get("roof") if photo else None
-    if photo:
-        for m_, *g in photo_facade(outer, h, fit, -skirt, hide):
-            badd(m_, *g)
-    else:
-        sr_, sy_ = _split_party(outer, hide, -skirt) if hide else (outer, skirt_a)
-        w = walls(sr_, h, wallc, sy_, fh, bw)
-        if w:
-            badd(mat, *w)
+    sr_, sy_ = _split_party(outer, hide, -skirt) if hide else (outer, skirt_a)
+    w = walls(sr_, h, wallc, sy_, fh, bw)
+    if w:
+        badd(mat, *w)
     rg = random.Random(len(outer) * 7919 ^ int(cxm * 131) ^ int(cym * 17))
-    extras = facade_extras(outer, h, rg, wallc) if (not small and ar > 60 and not photo) else []      # the photos have their own
+    extras = facade_extras(outer, h, rg, wallc) if (not small and ar > 60) else []
     n_el = min(1.0, len(extras) / 40.0)                                       # the more added elements, the more graffiti
-    if not photo and rg.random() < min(0.98, {MAT_HOUSE: 0.75, MAT_PANEL: 0.85}.get(mat, 0.65) + 0.3 * n_el):          # graffiti on the street wall(s)
+    if rg.random() < min(0.98, {MAT_HOUSE: 0.75, MAT_PANEL: 0.85}.get(mat, 0.65) + 0.3 * n_el):          # graffiti on the street wall(s)
         gg = graffiti_geo(sr_, sy_, h, rg, mat, fh, 3 + int(3 * n_el),
                           big=(mat == MAT_PANEL and rg.random() < 0.25 + 0.3 * n_el))
         if gg:
             badd(MAT_GRAF, *gg)
-    if roof_fit and not small and _roof_too_steep(outer, roof_fit):           # blocks keep calm roofs: a learned pitch over 20 degrees (or a mansard / gambrel) becomes a flat roof with parapet
-        fit = dict(fit, roof=dict(roof_fit, kind="flat", rise=0.0))
-        roof_fit = fit["roof"]
-    proof = photo_roof(outer, h, fit, roofc, wallc) if roof_fit else None
-    if proof is not None:
-        for m_, *g in proof:
-            badd(m_, *g)
-    if proof is not None and (roof_fit.get("kind") == "flat" or not any(m_ == MAT_ROOF and len(g_[0]) for m_, *g_ in proof)):   # (a pitched fit with no roof pieces, e.g. rise < 0.3 m, is a flat roof: never an open top)
-        for hole in holes:
-            hw_ = walls(hole[::-1], h, wallc, np.full(len(hole), -skirt, np.float32), fh, bw)
-            if hw_:
-                badd(mat, *hw_)
-        fp = flat_poly(verts, tri, h, 6.0, [c * 1.02 for c in roofc])
-        if fp:
-            badd(MAT_ROOF, *fp)
-        pr = _parapet(outer, h, 0.95 if h > 8 else 0.35, [c * 0.82 for c in wallc])
-        if pr:
-            badd(MAT_SOLID, *pr)
-    elif proof is not None:
-        for hole in holes:
-            hw_ = walls(hole[::-1], h, wallc, np.full(len(hole), -skirt, np.float32), fh, bw)
-            if hw_:
-                badd(mat, *hw_)
-    elif small:
+    if small:
         badd(MAT_ROOF, *pyramid(outer, h, 1.8 + math.sqrt(ar) * 0.12, roofc))
         if rg.random() < 0.14:                                             # a piece on the visible roof slope (80% fewer than v42)
             pg = pitched_graffiti(outer, h, 1.8 + math.sqrt(ar) * 0.12, rg)
@@ -2123,7 +1701,6 @@ def main():
         import tile_crop
         a.src = tile_crop.crop(a.src, a.out + ".src")
     elements = load_elements(a.src)
-    photo_fit = load_photogram(a.src)
     print(f"[build] {len(elements)} OSM elements from {a.src}")
     if not any(e.get("tags", {}).get("highway") for e in elements):
         raise SystemExit("[build] no roads found in source data")
@@ -2223,11 +1800,7 @@ def main():
                     h, roofc, wallc, mat, small, mil_arch = military_style(t, ar, h, r)
                 else:
                     mil_arch = None
-                fit = photo_fit.get(el["id"])             # the photo-fitted look (src/photogram.py), when --src has photogram.json
-                if fit:
-                    h, mat = fit.get("h", h), fit.get("mat", mat)
-                    wallc, roofc = tuple(fit.get("wallc", wallc)), tuple(fit.get("roofc", roofc))
-                    small = small and fit.get("pitched", True)
+                fit = None
                 xs = [p[0] for p in outer]
                 ys = [p[1] for p in outer]
                 bb = (min(xs), min(ys), max(xs), max(ys))

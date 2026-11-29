@@ -592,8 +592,6 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
         if run_tool(["tools/build_world.py", "--src", osm, "--out", real], loader, "build", idle_timeout=True) != 0:
             raise DownloadError(T.BUILD_FAILED)
         loader.build_finished()
-        import photobg
-        photobg.mark_built()                                   # the background run's buildings are in the world now
     try:
         return attempt(real)
     except WorldError as e:
@@ -762,8 +760,6 @@ def main():
         except Exception:  # noqa: BLE001
             pass
 
-    import photobg
-    photobg.ENABLED = bool(cfg["photogram_bg"])
     music = None
     if not a.test:                                                     # quiet, "distant radio" music while loading and in the title menu
         import loadmusic
@@ -899,8 +895,6 @@ def main():
         log(f"[build] the saved world is out of date and unusable ({e!r}); restarting with a rebuild")
         rl.close_window()
         os.execv(sys.executable, [sys.executable] + sys.argv + ["--rebuild"])
-    photobg.set_ready()                                   # the world is in: the background photogrammetry may run now
-    photobg.sync(cfg)
     loader.tick(0.95, "pavement grid")
     load_while_drawing(lambda: world.kerb(0.0, 0.0))
     loader.tick(0.96, "emergency routing")
@@ -2559,8 +2553,6 @@ def main():
                 car_radio.tune("кафански")                  # taxis, minibuses, trucks, tractors, garbage and road-work trucks
         in_radio_ = sim.mode == "car" and car_radio.aud.ok
         hud.radio_line = car_radio.label() if in_radio_ else ""
-        photobg.sync(cfg)                                 # the background photogrammetry follows its setting
-        hud.photo_line = photobg.line()
         hud.radio_keys = car_radio.keys_line() if in_radio_ else ""
         hud.radio_logo = car_radio.logo() if in_radio_ else None
         song = guard.run("radio", car_radio.update, dt, sim.mode == "car", cfg["vol_radio"])
@@ -2901,7 +2893,6 @@ def main():
         print(f"[test] ped modes {dict(_c.Counter(p.mode for p in sim.peds.list))} queues {sum(len(q) for q in sim.transit.queue.values())} "
               f"buses {len(sim.transit.buses)} on/off {sim.transit.served} riding {sim.riding is not None} broken {len(getattr(world, 'broken', []))}")
     modelpool.stop()
-    photobg.stop()
     if sim.tproc is not None:
         sim.tproc.stop()
     renderer.close_ped_models()

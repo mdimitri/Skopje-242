@@ -100,8 +100,6 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         if r.kind == "choice":
             cfg[r.key] = (cfg[r.key] + d) % len(r.options) if not r.bar else max(0, min(len(r.options) - 1, cfg[r.key] + d))
         elif r.kind == "toggle":
-            if r.key == "photogram_bg" and not cfg[r.key] and not M._confirm_rebuild(M._PG_WARN, "Вклучи"):
-                return False
             cfg[r.key] = not cfg[r.key]
         elif r.kind == "slider":
             span = r.hi - r.lo
@@ -478,8 +476,6 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         if (settings_only or in_game) and music is not None:
             music.widget(keys=False)
         font.exit_button()
-        import photobg
-        photobg.sync(cfg)
         if not font.draw_version(W, H, th["mu"]):
             from updater import GAME_VERSION
             vt = "v" + GAME_VERSION

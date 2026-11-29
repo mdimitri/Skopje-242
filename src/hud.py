@@ -315,7 +315,6 @@ class Hud:
         self.radio_logo = None        # texture of the station's logo image, drawn left of the radio line
         self.radio_keys = ""          # key hint under the radio line
         self.radio_line = ""          # car radio station / song, drawn in the vehicle panel
-        self.photo_line = ""          # the background photogrammetry's progress (src/photobg.py), small, top centre
         self.place = ("", "", 0.0)   # neighbourhood tooltip: title, line, seconds left
         self.debug = False           # settings "debug": the map menu offers teleporting
         self.wp = None               # navigation waypoint (x, y) in metres, or None
@@ -484,12 +483,6 @@ class Hud:
         c = sim.car
         top = self._top_right(sim, sw, mpv)
         wantedhud.draw_stars(sim, sw, top)                              # wanted level: stars under the stats card
-        if self.photo_line:
-            room_ = max(120, sw - 300 - 20)                            # (left of the stats panel, never under it)
-            ptxt = font.fit(self.photo_line, 16, min(room_, sw - 40))
-            pw_ = font.measure_text(ptxt, 16)
-            px_ = (sw - pw_) // 2 if (sw + pw_) // 2 <= sw - 300 else 20 + (room_ - pw_) // 2
-            font.draw_text(ptxt, max(20, px_), 6, 16, rl.Color(225, 225, 235, 200))
         self._vitals(sim, sw, sh)                                       # lower left: speed / health / fuel, or weapon / health
         if sim.mode != "car":
             wk = sim.walker

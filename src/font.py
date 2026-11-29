@@ -251,10 +251,9 @@ def draw_version(W, H, col=None):
     """Small major.minor version label (+ the background photogrammetry's progress), placed by corner.py clear of the music bar and of the screen's content."""
     import corner
     from updater import GAME_VERSION
-    import photobg                                   # the background photogrammetry's progress, under the version (splash and menus)
     vt = "v" + GAME_VERSION
     vw = measure_text(vt, 25, "cond")
-    pl = photobg.line()
+    pl = ""
     tiers = []                                       # (progress text or "", block width, block height), roomiest first
     if pl:
         tiers.append((pl, max(vw, min(max(300, W // 2), measure_text(pl, 18))) + 4, 56))
