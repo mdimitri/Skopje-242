@@ -2828,7 +2828,7 @@ def main():
                     rl.set_window_state(rl.FLAG_VSYNC_HINT)
                     log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
             if t_now - res_t > 4.0:                            # dynamic resolution (steps of 1.0 / 0.85 / 0.7 / 0.6, never faster than every 4 s)
-                if avg_ > 1 / 52 and auto_q < 0.75 and res_k > 0.61:
+                if cfg.get("dynres") and avg_ > 1 / 52 and auto_q < 0.75 and res_k > 0.61:   # off unless settings.json has "dynres": 1 (the menu resolution is otherwise respected)
                     res_k = {1.0: 0.85, 0.85: 0.7, 0.7: 0.6}.get(res_k, 0.6)
                     res_t = t_now
                     log(f"[scale] render scale {res_k:.2f} ({avg_ * 1000:.1f} ms/frame, crowd {auto_q:.2f})")
