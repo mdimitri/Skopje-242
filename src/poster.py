@@ -24,10 +24,8 @@ def _splash_files():
         fs = sorted(os.path.join(SPLASH_DIR, f) for f in os.listdir(SPLASH_DIR) if f.lower().endswith(SPLASH_EXT))
     except OSError:
         return []
-    hero = os.path.join(SPLASH_DIR, HERO)
-    rest = [path for path in fs if path != hero]
-    random.shuffle(rest)
-    return ([hero] if hero in fs else []) + rest
+    random.shuffle(fs)                                       # a random image first, then a random cycle
+    return fs
 
 
 def _queue_poster(path):
