@@ -9,6 +9,7 @@ import characters
 import vehicles
 import weaponart
 import herobody
+import npcart
 
 ATLAS_SIZES = (0, 128, 256)
 
@@ -21,6 +22,10 @@ class HeroLook:
     hair: str
     outfit: str
     props: str = ''
+    hat: tuple = ()
+    boxes: tuple = ()
+    held: tuple = ()
+    held_l: tuple = ()
 
 
 _HERO_LOOKS = {
@@ -45,6 +50,11 @@ _HERO_LOOKS = {
     'nastavnica': HeroLook((.93,.191,.173,.206,.79), (.143,.205,.049), '544741 c0ab92 605148 4b382e 514032 ce956b', 'bun', 'skirt', 'glasses notebook'),
 }
 
+_NPC_LOOKS = {name: HeroLook(spec['build'][:1] + spec['build'][1:], (.145, .205, .05), spec['palette'], spec['hair'], spec['outfit'],
+                             spec.get('props', ''), spec.get('hat', ()), spec.get('boxes', ()), spec.get('held', ()), spec.get('held_l', ()))
+              for name, spec in npcart.SPECS.items()}
+_ALL_LOOKS = {**_HERO_LOOKS, **_NPC_LOOKS}
+
 # Roster ID, playable, scale, shoulder, waist, hip, gait.
 _CAST = (
     ('Baba', False, .87, .195, .21, .23, .63),
@@ -57,7 +67,8 @@ _CAST = (
     ('tetkica', True, .91, .235, .24, .265, .78),
     ('radnik', True, 1.04, .245, .22, .205, .87),
     ('fitka', True, .99, .185, .145, .21, 1.15),
-) + tuple((key, True, *look.build) for key, look in _HERO_LOOKS.items())
+) + tuple((key, True, *look.build) for key, look in _HERO_LOOKS.items()) \
+  + tuple((key, False, *look.build) for key, look in _NPC_LOOKS.items())
 
 _HERO_IDS = {hero[0]: i for i, hero in enumerate(characters.LIKOVI, 100)}
 DESIGNS = {(_HERO_IDS[key] if hero else vehicles.PED_IDS.index(key)): i
@@ -89,7 +100,7 @@ _PALETTES = (
     ('59476a','64758b','4d3e58','3e2e30','573529','dd9a68'),
     ('6e5034','376083','365572','42322a','5b4639','cb8764'),
     ('d94a82','ec769c','383245','e8d9d7','382a28','d8926b'),
-) + tuple(tuple(look.palette.split()) for look in _HERO_LOOKS.values())
+) + tuple(tuple(look.palette.split()) for look in _ALL_LOOKS.values())
 
 
 def rgb(code):
@@ -190,9 +201,9 @@ def street_part(form, tier, material):
 @lru_cache(maxsize=3 * len(_CAST))
 def sculpt(index, tier, rigid_body=True):
     """rigid_body=False leaves out the torso, neck, arm and leg shells that herobody.body() skins as one welded mesh."""
-    key, _, _, shoulder, waist, hips, _ = _CAST[index]
+    key, _, scale_, shoulder, waist, hips, _ = _CAST[index]
     top, trim, leg, shoe, hair, skin = _PALETTES[index]
-    look = _HERO_LOOKS.get(key)
+    look = _ALL_LOOKS.get(key)
     outfit = look.outfit if look else ''
     extras = look.props.split() if look else ()
     parts = []
@@ -389,6 +400,7 @@ def sculpt(index, tier, rigid_body=True):
 
     if look:
         _hero_details(add, garment, key, look.hair, outfit, extras, top, trim, hair, head_w)
+        _npc_extras(add, look, head_w, scale_)
 
     grouped = {}
     for bone in dict.fromkeys(part[0] for part in parts):
@@ -398,6 +410,40 @@ def sculpt(index, tier, rigid_body=True):
     if not rigid_body:
         grouped['_skin'] = skinned
     return grouped
+
+
+def _npc_extras(add, look, hw, scale_):
+    """Hats and carried / worn props of the street NPC roles (npcart): old metre boxes become rounded columns."""
+    f = .88 * scale_
+
+    def crate(bone, center, half, color):
+        hx, hy, hz = half
+        add(bone, center, (0, 0, 0), color, 1, profile=[(-hy, 0, 0), (-hy*.96, hx, hz), (hy*.96, hx, hz), (hy, 0, 0)])
+
+    if look.hat:
+        kind, col = look.hat
+        if kind == 'cap':
+            add('head', (0,.289,-.02), (hw*1.08,.069,.141), col, 1)
+            add('head', (0,.262,.09), (.121,.017,.128), col, 1)
+        elif kind == 'helmet':
+            add('head', (0,.285,-.01), (hw*1.14,.095,.152), col, 1)
+        elif kind == 'brim':
+            add('head', (0,.268,0), (.27,.012,.27), col, 1)
+            add('head', (0,.29,0), (hw,.06,.14), col, 1)
+        elif kind == 'beanie':
+            add('head', (0,.285,-.02), (hw*1.1,.088,.142), col, 1)
+        elif kind == 'tall':
+            add('head', (0,.40,0), (.1,.13,.1), col, 1)
+        elif kind == 'band':
+            add('head', (0,.268,0), (hw*1.1,.016,.146), col, 1)
+        elif kind == 'flat':
+            add('head', (0,.285,-.02), (hw*1.12,.04,.15), col, 1)
+            add('head', (0,.272,.09), (.12,.014,.1), col, 1)
+    for x, y, z, sx, sy, sz, c in look.boxes:
+        crate('torso', (z/f, (y + sy/2)/f - .961, x/f), (sz/2/f, sy/2/f, sx/2/f), c)
+    for bone, items in (('hand1', look.held), ('hand-1', look.held_l)):
+        for sx, sy, sz, c in items:
+            crate(bone, (0, -.13, .04), (sz/2/f, sy/2/f, sx/2/f), c)
 
 
 def _hero_details(add, garment, key, style, outfit, extras, top, trim, hair, head_w):

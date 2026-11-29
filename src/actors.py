@@ -1743,7 +1743,8 @@ class Peds:
             if distance > 0.14:
                 zebra = getattr(self.w, "on_zebra", None)
                 if (zebra is not None and danger is not None and danger[0] < 0.85 and danger[4]
-                        and not zebra(p.x, p.y) and distance > 0.75):
+                        and not zebra(p.x, p.y) and distance > 0.75
+                        and not (0 <= getattr(p, "arch", -1) < len(vehicles.PED_IDS) and vehicles.PED_IDS[p.arch] in vehicles.RIDERS)):   # riders can't leap: they swerve (below)
                     leap = min(3.0, max(distance, 2.2))                  # a real dive forward in the escape direction, then on running
                     ux, uy = dx / distance, dy / distance
                     lx, ly = p.x + ux * leap, p.y + uy * leap

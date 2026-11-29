@@ -47,7 +47,7 @@ SPEC = {
     "Mercedes 190": ("notch_boxy", 2.665 / 4.420, dict(tr=0.304, pf=0.475, fc=0.369, fr1=0.512, fr0=0.696, fd=0.831, dn=0.06, dd=0.05, dt=0.03, tw=0.81, rnd=0.39, gc=0.223, nrF=0.025, nrR=0.025)),
     "Taxi Zlatna Zolta": ("notch_boxy", 0.60, dict(tr=0.31)),
     "Fico": ("mini", 0.67, dict(hl="round", tr=0.26, gr="none", fr0=0.706, fd=0.935, dt=0.16, dn=0.14, tw=0.77, rnd=0.76)),
-    "Zastava 101 Skala": ("hatch_boxy", 0.61, dict(fc=0.27, tr=0.285, fr0=0.773, fd=0.949, hl="round", tl="wide", bp="black", gr="slats")),
+    "Zastava 101 Skala": ("hatch_boxy", 0.61, dict(fc=0.27, tr=0.285, fr1=0.40, fr0=0.865, fd=0.975, hl="round", tl="wide", bp="black", gr="slats")),
     "Zastava Koral": ("hatch_boxy", 0.62, dict(fc=0.26, fr1=0.45, tr=0.275, fr0=0.793, fd=0.969, pf=0.47, bp="body", tl="wide", rnd=0.40)),
     "Lada Samara": ("hatch_soft", 0.615, dict(dn=0.10, hl="rect", gr="blk", tr=0.285, fc=0.35, fr1=0.50, fr0=0.784, fd=0.952, dd=0.042, rnd=0.33)),
     "Lada 1500": ("notch_boxy", 0.585, dict(fc=0.40, tr=0.285, fr0=0.702, fd=0.834, hl="round", gr="chrome", tl="wide")),

@@ -1211,7 +1211,7 @@ class Renderer:
                 else:
                     frame, y = self._gait(p.arch, p.anim, p.traffic_run or p.mode in ("flee", "brawl")), (p.hy if p.vault > 0.0 else 0.0)
                     if p.vault > 0.0 and p.vault_up:
-                        frame = 17
+                        frame = 17 if p.arch in characterart.DESIGNS else 16
                     elif p.vault > 0.0:
                         frame = 40 + (int(p.anim * 3.0) & 7)       # ducking under a big vehicle: crawling
                 lean = 0.0
