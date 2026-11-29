@@ -3,18 +3,21 @@ import heapq
 import math
 import time
 
-_BUDGET_MS = 3.0            # route searches per frame (all pedestrians together) and per single search
-_frame_end = 0.0
+_BUDGET_MS = 3.0            # a single route search may take at most this long
+_BUDGET_CELLS = 2400        # grid cells all route searches of one frame may expand together (counted, not timed: it does not
+_frame_end = 0.0            # depend on how slow the rest of the frame was, and a late pedestrian is not starved)
+_cells_left = 0
 
 
 def begin_frame():
     """Called once per pedestrian update: opens this frame's route-search budget."""
-    global _frame_end
+    global _frame_end, _cells_left
     _frame_end = time.perf_counter() + _BUDGET_MS / 1000.0
+    _cells_left = _BUDGET_CELLS
 
 
 def over_budget():
-    return time.perf_counter() >= _frame_end
+    return _cells_left <= 0
 
 
 class CrossingMap:
@@ -74,7 +77,7 @@ def crosses_wall(world, x, y, tx, ty):
     return False
 
 
-def walk_path(world, start, goal):
+def walk_path(world, start, goal, max_cells=950):
     """Find a short route around an asphalt core, crossing roads only at marked crossings."""
     def clear(a, b):
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -90,15 +93,18 @@ def walk_path(world, start, goal):
     finish = round(goal[0] / step), round(goal[1] / step)
     todo = [(math.dist(origin, finish), 0.0, origin)]
     best, links = {origin: 0.0}, {}
-    stop = min(_frame_end, time.perf_counter() + _BUDGET_MS / 1000.0) if _frame_end else 0.0
-    while todo and len(best) < 950:
-        if stop and time.perf_counter() > stop:       # out of time: give up like "no route" (the caller retries later)
+    global _cells_left
+    stop = time.perf_counter() + _BUDGET_MS / 1000.0
+    while todo and len(best) < max_cells:
+        if time.perf_counter() > stop:                # out of time: give up like "no route" (the caller retries later)
+            _cells_left -= len(best)
             return None
         _, cost, cell = heapq.heappop(todo)
         if cost != best[cell]:
             continue
         point = start if cell == origin else (cell[0] * step, cell[1] * step)
         if math.dist(point, goal) <= 2.2 and clear(point, goal):
+            _cells_left -= len(best)
             path = [goal]
             while cell != origin:
                 path.append((cell[0] * step, cell[1] * step))
@@ -111,4 +117,5 @@ def walk_path(world, start, goal):
             if new < best.get(cell2, math.inf) and clear(point, target):
                 best[cell2], links[cell2] = new, cell
                 heapq.heappush(todo, (new + math.dist(cell2, finish), new, cell2))
+    _cells_left -= len(best)
     return None

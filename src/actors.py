@@ -1281,6 +1281,14 @@ def _PED_R(p):
     return 0.32
 
 
+def _ped_v(arch, v):
+    """Ambient walkers go at 0.75x the player's walking speed on average (so the player can catch up) and none outpaces him; the
+    old pace averaged 1.64 m/s over the walking archetypes.  Cyclists, mopeds and the cart keep their own speeds."""
+    if vehicles.PED_SPEED[arch] > 1.3:
+        return v
+    return min(v * 0.75 * 5.75 * HERO["spd"] / 1.64, 0.95 * 5.75 * HERO["spd"] / 1.25)
+
+
 class Peds:
     extra = ()                                     # multiplayer: other players this PC simulates the world for (x, y)
 
@@ -1332,7 +1340,7 @@ class Peds:
         p.s = rng.uniform(0, e["len"])
         p.side = rng.choice((-1, 1))
         p.arch = rng.choices(range(vehicles.PED_COUNT), vehicles.PED_W)[0]
-        p.v = rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch]
+        p.v = _ped_v(p.arch, rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch])
         p.shirt = rng.randrange(3)
         p.skin = rng.randrange(4)
         p.hp = float(vehicles.FIGHT[p.arch][0])
@@ -1374,7 +1382,7 @@ class Peds:
         p.s = s if p.d == 1 else e["len"] - s
         p.side = (1 if lat > 0 else -1) * p.d
         p.mode, p.t = "walk", 0.0
-        p.v = self.rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch]
+        p.v = _ped_v(p.arch, self.rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch])
         return True
 
     def eject(self, x, y, h, shirt=None, gz=None, flee=None):
@@ -1787,19 +1795,27 @@ class Peds:
                 x, y = tx - dy * offset, ty + dx * offset
                 if e["drive"] and self.w.on_island(x, y):
                     continue                                          # not onto a traffic island / median
+                if hasattr(self.w, "pedestrian_ground") and not e["bridge"] and not self.w.pedestrian_ground(x, y):
+                    continue                                          # the spot on that pavement is a wall / building / road: no search can reach it
                 road_steps = sum(self.w.surface(p.x + (x - p.x) * f, p.y + (y - p.y) * f) == 3 for f in (0.25, 0.5, 0.75))
                 score = math.hypot(x - p.x, y - p.y) + 2.6 * road_steps + self.rng.uniform(0.0, 0.8)
                 candidates.append((score, ei, direction, side, x, y))
         route_aware = hasattr(self.w, "pedestrian_ground") and not self.w.edges[p.e]["bridge"]
         for _, ei, direction, side, x, y in sorted(candidates):
             if route_aware and not self.w.edges[ei]["bridge"]:
-                route = walk_path(self.w, (p.x, p.y), (x, y))
+                route = walk_path(self.w, (p.x, p.y), (x, y), 300)    # the next pavement is near: a long search only means it is not reachable
                 if route is None:
+                    p.corner_wait = getattr(p, "corner_wait", 0.0) + 0.034
+                    if over_budget() and p.corner_wait < 1.5:                                 # no time to search is not "no route": wait here, never flip back
+                        p.s = self.w.edges[p.e]["len"]
+                        return
                     continue
                 p.walk_route = route
                 p.s = min(self.w.edges[ei]["len"], p.s + 1.5)
             p.e, p.d, p.side = ei, direction, side
+            p.corner_wait = 0.0
             return
+        p.corner_wait = 0.0
         p.d, p.side = -p.d, -p.side
 
     def _follow_walk_route(self, p, dt):
@@ -1837,6 +1853,8 @@ class Peds:
             if route:
                 p.walk_route, p.walk_blocked = route, 0.0
                 return True
+            if over_budget():
+                break
         p.s, p.d, p.side = original
         return False
 
@@ -1864,6 +1882,19 @@ class Peds:
                         out.append(p)
                         continue
                     dt = dt0 * 2.0
+            if p.mode == "walk":                                  # watchdog: a walker that stays inside 4 m for ~20 s is sealed in (dead-end
+                p.wd_t = getattr(p, "wd_t", 0.0) + dt             # footway stubs, blocked pavement): far from the player it is released
+                if p.wd_t >= 10.0:
+                    ax, ay = getattr(p, "wd_xy", (p.x + 99.0, p.y))
+                    if (p.x - ax) ** 2 + (p.y - ay) ** 2 < 16.0:
+                        p.wd_n = getattr(p, "wd_n", 0) + 1
+                        if p.wd_n >= 2 and self._d2(p.x, p.y, fx, fy) > 35 ** 2:
+                            continue                              # (the spawner refills the crowd)
+                        if p.wd_n >= 3:                           # in view: turn round and pick a fresh way instead
+                            p.walk_route, p.d, p.side, p.s, p.wd_n = [], -p.d, -p.side, w.edges[p.e]["len"] - p.s, 1
+                    else:
+                        p.wd_n = 0
+                    p.wd_t, p.wd_xy = 0.0, (p.x, p.y)
             if p.mode == "svc":                                   # paramedic / fire fighter, moved by Services
                 p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
                 out.append(p)
