@@ -605,7 +605,7 @@ class Wanted:
             return
         army = best.arch == vehicles.SOLDIER
         lines = (ARMY_SHOUT if army else SHOUT).get(key) or SHOUT[key]
-        self._shout_t = self.t + 3.5
+        self._shout_t = self.t + 2.0
         self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best), cop=True)
 
     # ------------------------------------------------------------------ ending it
@@ -844,7 +844,7 @@ class Wanted:
             if dm < 95.0 and u.gun_cd <= 0 and actors.on_camera(self.sim, b.x, b.y) and abs(_wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)) < 1.9:
                 u.burst += 1
                 u.gun_cd = 0.12 if u.burst % 9 else 1.4
-                a = math.atan2(me.y + me.vy * dm / 38.0 - b.y, me.x + me.vx * dm / 38.0 - b.x) + self.rng.uniform(-0.1, 0.1)
+                a = math.atan2(me.y - b.y, me.x - b.x) + self.rng.uniform(-0.1, 0.1)         # at where you are now, no lead: keep moving and it misses
                 self.sim.shots.fire(b.x + math.cos(a) * 3.0, b.y + math.sin(a) * 3.0, a, "bullet", 6.5, 110.0, 30.0, src=b)
                 self.sim.ev("gunfire", x=b.x, y=b.y, kind="kalash", by="cop")
         if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0 and getattr(b, "home", None) is None:
@@ -1002,7 +1002,7 @@ class Wanted:
                 u.los_t = 0.3
                 u.los = d < 120.0 and not crosses_wall(self.sim.w, b.x, b.y, me.x, me.y)
             if u.los:
-                aim = _wrap(math.atan2(me.y + me.vy * d / 120.0 - b.y, me.x + me.vx * d / 120.0 - b.x) - b.h)
+                aim = _wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)                # your current position, no lead
         else:
             u.los = False
         err = _wrap(aim - b.turret)
@@ -1385,10 +1385,10 @@ class Wanted:
         # shooting
         if pursuing and p.w_los and d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden and actors.on_camera(sim, p.x, p.y):
             self._fire(p, me, gun, d)
-        if pursuing and p.w_los and p.w_say <= 0 and d < 45.0:
-            p.w_say = self.rng.uniform(7.0, 12.0)
+        if pursuing and p.w_los and p.w_say <= 0 and d < 60.0:
+            p.w_say = self.rng.uniform(3.0, 6.0)
             if role != "block" and self._weapons_free(role):
-                self._say("fire") if self.rng.random() < 0.3 else None
+                self._say("fire") if self.rng.random() < 0.5 else self._say("stop")
             else:
                 self._say("stop")
         p.w_say -= dt
@@ -1409,8 +1409,7 @@ class Wanted:
     def _fire(self, p, me, gun, d):
         sim = self.sim
         name, dmg, cd, rng_m, spread, burst, pause = gun
-        t = d / 38.0
-        a = math.atan2(me.y + me.vy * t * 0.8 - p.y, me.x + me.vx * t * 0.8 - p.x) + self.rng.uniform(-spread, spread) * (1.0 + (0.8 if me.speed > 6.0 else 0.0)) * (1.0 + d / 60.0)
+        a = math.atan2(me.y - p.y, me.x - p.x) + self.rng.uniform(-spread, spread) * (1.0 + (0.8 if me.speed > 6.0 else 0.0)) * (1.0 + d / 60.0)
         gz = ((p.gz - sim.w.ground_y(p.x, p.y)) if p.gz is not None else 0.0) + 1.15
         sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", dmg, rng_m + 25.0, gz, src=p)
         sim.ev("gunfire", x=p.x, y=p.y, kind=name, by="cop")
