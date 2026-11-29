@@ -8,6 +8,7 @@ import numpy as np
 import characters
 import vehicles
 import weaponart
+import herobody
 
 ATLAS_SIZES = (0, 128, 256)
 
@@ -187,7 +188,8 @@ def street_part(form, tier, material):
 
 
 @lru_cache(maxsize=3 * len(_CAST))
-def sculpt(index, tier):
+def sculpt(index, tier, rigid_body=True):
+    """rigid_body=False leaves out the torso, neck, arm and leg shells that herobody.body() skins as one welded mesh."""
     key, _, _, shoulder, waist, hips, _ = _CAST[index]
     top, trim, leg, shoe, hair, skin = _PALETTES[index]
     look = _HERO_LOOKS.get(key)
@@ -217,15 +219,30 @@ def sculpt(index, tier):
     if skirt:
         garment(-.38 if long_coat else -.23, .085, (hips*1.22, hips*1.09, hips, waist),
                 (.145, .155, .153, .132), top if index == 6 else leg, 5 if index == 6 else 2, 'pelvis')
-    else:
+    elif rigid_body:
         add('pelvis', (0,.013,0), (hips,.117,.127), leg, 4)
-    garment(.23 if midriff else .01, .535, (waist, waist*.95, shoulder, shoulder*.77),
-            (.136, .147, .163 if index in (0, 3, 5, 7) else .133, .111),
-            top, (2,1,1,1,1,2,5,3,1,5)[index] if not look else (2 if outfit in ('cardigan', 'coat_skirt') else 1))
+    tile_top = (2,1,1,1,1,2,5,3,1,5)[index] if not look else (2 if outfit in ('cardigan', 'coat_skirt') else 1)
+    if rigid_body:
+        garment(.23 if midriff else .01, .535, (waist, waist*.95, shoulder, shoulder*.77),
+                (.136, .147, .163 if index in (0, 3, 5, 7) else .133, .111), top, tile_top)
+        if midriff:
+            add('torso', (0,.166,.008), (waist*.97,.13,.123), skin, 7)
+        add('torso', (0,.548,.011), (.073,.086,.071), skin, 7)
     if midriff:
-        add('torso', (0,.166,.008), (waist*.97,.13,.123), skin, 7)
         add('torso', (0,.255,.097), (.139,.022,.051), trim, 5, 1, small=True)
-    add('torso', (0,.548,.011), (.073,.086,.071), skin, 7)
+    sleeve = skin if index in (6, 9) or midriff else trim if index in (7, 8) or outfit == 'vest' else top
+    bare_fore = index in (3, 6, 7, 8, 9) or outfit in ('shirt', 'crop', 'tee', 'shorts', 'apron') or key == 'pandur'
+    wide = 1.42 if key == 'bilder' else 1.21 if index in (3, 5, 7, 8) or key == 'pandur' else .94
+    bare_leg = index == 6
+    width = .104 if not skirt else .09
+    pants = skin if bare_leg else leg
+    fabric = 7 if bare_leg else 4
+    if not rigid_body:
+        skinned = herobody.body(dict(
+            hips=hips, waist=waist, shoulder=shoulder, skin=rgb(skin), top=rgb(top), leg=rgb(leg), midriff=midriff,
+            broad_chest=index in (0, 3, 5, 7), top_tile=tile_top, skirt=skirt, bare_leg=bare_leg, shorts=outfit == 'shorts',
+            wide=wide, sleeve=rgb(sleeve), bare_fore=bare_fore, short_sleeve=bool(look and bare_fore and sleeve != skin),
+            hand=rgb('2e2926' if index == 5 else skin)), tier, _rest(index))
 
     for side in (-1, 1):
         arm = 'arm'+str(side)
@@ -234,23 +251,17 @@ def sculpt(index, tier):
         thigh = 'thigh'+str(side)
         calf = 'calf'+str(side)
         foot = 'foot'+str(side)
-        sleeve = skin if index in (6, 9) or midriff else trim if index in (7, 8) or outfit == 'vest' else top
-        bare_fore = index in (3, 6, 7, 8, 9) or outfit in ('shirt', 'crop', 'tee', 'shorts', 'apron') or key == 'pandur'
-        wide = 1.42 if key == 'bilder' else 1.21 if index in (3, 5, 7, 8) or key == 'pandur' else .94
-        add(arm, (0,-.137,0), (.077*wide,.188,.082*wide), sleeve, 7 if sleeve == skin else 1)
-        if look and bare_fore and sleeve != skin:
-            add(arm, (0,-.21,0), (.068*wide,.09,.073*wide), skin, 7)
-        add(fore, (0,-.11,0), (.059*wide,.15,.066*wide), skin if bare_fore else sleeve, 7 if bare_fore else 1)
-        if not bare_fore:
-            add(fore, (0,-.205,0), (.061*wide,.039,.067*wide), trim if index in (1,4,5) else sleeve, 2, 1, small=True)
-        add(hand, (0,-.04,.017), (.051,.077,.054), '2e2926' if index == 5 else skin, 7)
-        bare_leg = index == 6
-        width = .104 if not skirt else .09
-        pants = skin if bare_leg else leg
-        fabric = 7 if bare_leg else 4
-        garment(-.443,.055,(width*.62,width*.84,width,width*.94),(.069,.088,.104,.09),pants,fabric,thigh)
-        garment(-.41,.043,(.055,.064,.078,.067),(.06,.068,.08,.073),skin if outfit == 'shorts' else pants,
-                7 if outfit == 'shorts' else fabric,calf)
+        if rigid_body:
+            add(arm, (0,-.137,0), (.077*wide,.188,.082*wide), sleeve, 7 if sleeve == skin else 1)
+            if look and bare_fore and sleeve != skin:
+                add(arm, (0,-.21,0), (.068*wide,.09,.073*wide), skin, 7)
+            add(fore, (0,-.11,0), (.059*wide,.15,.066*wide), skin if bare_fore else sleeve, 7 if bare_fore else 1)
+            if not bare_fore:
+                add(fore, (0,-.205,0), (.061*wide,.039,.067*wide), trim if index in (1,4,5) else sleeve, 2, 1, small=True)
+            add(hand, (0,-.04,.017), (.051,.077,.054), '2e2926' if index == 5 else skin, 7)
+            garment(-.443,.055,(width*.62,width*.84,width,width*.94),(.069,.088,.104,.09),pants,fabric,thigh)
+            garment(-.41,.043,(.055,.064,.078,.067),(.06,.068,.08,.073),skin if outfit == 'shorts' else pants,
+                    7 if outfit == 'shorts' else fabric,calf)
         add(foot, (0,-.012,.064), (.086,.082,.15), shoe, 1)
         add(foot, (0,-.059,.074), (.088,.027,.145), 'd4c3aa' if index in (4, 9) else '29232c' if index != 6 else trim, 0, 1, small=True)
         if index in (2,4,9):
@@ -384,6 +395,8 @@ def sculpt(index, tier):
         chunks = [part for part in parts if part[0] == bone]
         grouped[bone] = tuple(np.concatenate(rows) for rows in zip(*[
             (p, n, uv, np.tile(color, (len(p),1))) for _, p, n, uv, color in chunks]))
+    if not rigid_body:
+        grouped['_skin'] = skinned
     return grouped
 
 
@@ -498,6 +511,11 @@ def _reach(shoulder, target):
     return elbow, _arm_basis(unit(elbow - shoulder)), _arm_basis(unit(wrist - elbow))
 
 
+@lru_cache(maxsize=64)
+def _rest(index):
+    return _pose(index, 3, 12)
+
+
 def _pose(index, tier, frame):
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
     walk = 20 <= frame <= 27 or frame in (0, 1, 6, 7)
@@ -586,13 +604,18 @@ def mesh(arch, tone, frame, skin, tier):
     points, uvs, colors, soles = [], [], [], []
     top = np.array(rgb(_PALETTES[index][0]))
     complexion = np.array(rgb(_PALETTES[index][-1]))
-    for name, (vertices, normals, uv, base) in sculpt(index, tier - 1).items():
-        turn, shift = bones[name]
-        p = vertices @ turn.T + shift
+    for name, part in sculpt(index, tier - 1, False).items():
+        if name == '_skin':
+            p, ns = herobody.pose(part, bones, _rest(index))
+            vertices, normals, uv, base = p, ns, part[2], part[3]
+        else:
+            vertices, normals, uv, base = part
+            turn, shift = bones[name]
+            p = vertices @ turn.T + shift
+            ns = normals @ turn.T
         points.append(p)
         if name.startswith('foot'):
             soles.append(p[:, 1].min())
-        ns = normals @ turn.T
         shade = .65 + .36*np.maximum(0., ns @ _KEY_LIGHT) + .13*np.maximum(0., ns @ _FILL_LIGHT)
         if arch < 100 and (tone or skin):
             base = base.copy()
