@@ -539,7 +539,7 @@ class Hud:
             a = max(0.0, min(1.0, ps / 0.6, (self.place_t0 - ps) / 0.4 + 0.01))    # (was 5.0 - ps: invisible while more than 5 s were left)
             wn, wl = font.measure_text(pn, 32, True), font.measure_text(pl, 18)
             bw = max(wn, wl) + 48
-            bx, by = sw // 2 - bw // 2, int(sh * 0.3)
+            bx, by = sw // 2 - bw // 2, int(sh * 0.07)
             hk.panel(bx, by, bw, 78, a, 0.2)
             rl.draw_rectangle(bx + 24, by + 44, bw - 48, 1, rl.Color(255, 205, 64, int(110 * a)))
             font.draw_text(pn, sw // 2 - wn // 2, by + 6, 32, rl.Color(255, 226, 120, int(255 * a)), True)
