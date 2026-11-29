@@ -17,8 +17,8 @@ jobs:
       - run: |
           n=$(( $(git rev-list --count HEAD) + 1 ))      # +1: this bot commit itself
           echo "$n" > src/build.txt
-          bots=$(( $(git log --format=%s | grep -cE '^Build [0-9]+$') + 1 ))   # +1: this bot commit; 870 existed at the 4.00 release
-          idx=$(( bots - 870 ))
+          bots=$(( $(git log --format=%s | grep -cE '^Build [0-9]+$') + 1 ))   # +1: this bot commit; 470 existed at the 4.00 release
+          idx=$(( bots - 470 ))
           printf '%d.%02d\n' $(( 4 + idx / 100 )) $(( idx % 100 )) > src/version.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
