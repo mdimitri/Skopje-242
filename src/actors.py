@@ -881,6 +881,16 @@ def _lod_far(owner, x, y, d2):
     return d2 > LOD_NEAR2 and not (vr[0] < x < vr[2] and vr[1] < y < vr[3])
 
 
+def on_camera(sim, x, y):
+    """True when (x, y) is inside the camera's ground rectangle exactly (sim.shoot_rect): police and soldiers only fire at what you can see them do.
+    No rectangle (street / selfie / cine camera, which can look any way): within 40 m of the player."""
+    sr = getattr(sim, "shoot_rect", None)
+    if sr is not None:
+        return sr[0] <= x <= sr[2] and sr[1] <= y <= sr[3]
+    fx, fy = sim.focus()[:2]
+    return (x - fx) ** 2 + (y - fy) ** 2 < 1600.0
+
+
 def _cells(objs):
     """Bucket objects with .x/.y into a _CELL grid (rebuilt every frame: cheap, objects move)."""
     g = {}

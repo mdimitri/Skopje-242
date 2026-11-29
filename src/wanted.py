@@ -837,7 +837,7 @@ class Wanted:
         u.gun_cd = max(0.0, u.gun_cd - dt)
         if u.state != "leave" and self.state == "pursuit" and self.level >= 4 and not me.hidden:
             dm = math.hypot(me.x - b.x, me.y - b.y)
-            if dm < 95.0 and u.gun_cd <= 0 and abs(_wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)) < 1.9:
+            if dm < 95.0 and u.gun_cd <= 0 and actors.on_camera(self.sim, b.x, b.y) and abs(_wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)) < 1.9:
                 u.burst += 1
                 u.gun_cd = 0.12 if u.burst % 9 else 1.4
                 a = math.atan2(me.y + me.vy * dm / 38.0 - b.y, me.x + me.vx * dm / 38.0 - b.x) + self.rng.uniform(-0.1, 0.1)
@@ -1003,7 +1003,7 @@ class Wanted:
             u.los = False
         err = _wrap(aim - b.turret)
         b.turret = _wrap(b.turret + max(-1.4 * dt, min(1.4 * dt, err)))
-        if u.los and abs(err) < 0.09 and b.gun_cd <= 0 and u.gun_cd <= 0 and self._weapons_free("apc"):
+        if u.los and abs(err) < 0.09 and b.gun_cd <= 0 and u.gun_cd <= 0 and self._weapons_free("apc") and actors.on_camera(self.sim, b.x, b.y):
             u.burst += 1
             b.gun_cd = 0.3
             if u.burst % 5 == 0:
@@ -1379,7 +1379,7 @@ class Wanted:
                 p.v = 0.0
                 p.h += dt * 0.7 * p.w_side
         # shooting
-        if pursuing and p.w_los and d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden:
+        if pursuing and p.w_los and d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden and actors.on_camera(sim, p.x, p.y):
             self._fire(p, me, gun, d)
         if pursuing and p.w_los and p.w_say <= 0 and d < 45.0:
             p.w_say = self.rng.uniform(7.0, 12.0)

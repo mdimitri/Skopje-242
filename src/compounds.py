@@ -819,6 +819,7 @@ class Compounds:
         return txt
 
     def _guards(self, c, dt, fx, fy):
+        import actors
         sim, w = self.sim, self.w
         live = [p for p in c.guards if p in sim.peds.list and p.mode == "guard"]
         c.guards = live
@@ -882,7 +883,7 @@ class Compounds:
                         shooting += 1
                         sp, tx, ty = 0.0, None, None
                         p.h = face
-                        if p.gcd <= 0:
+                        if p.gcd <= 0 and actors.on_camera(sim, p.x, p.y):
                             p.gcd = self.rng.uniform(0.25, 0.5)
                             self._fire(p, face, d)
                     else:

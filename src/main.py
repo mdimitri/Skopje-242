@@ -2616,6 +2616,7 @@ def main():
             if o_ is not None:
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
         sim.view_rect = None if sf_on else (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate
+        sim.shoot_rect = None if sf_on else (rect[0], rect[1], rect[2], rect[3])      # police fire only from inside this (actors.on_camera)
         popups.street = ch_on
         # ------------------------------------------------ streaming
         lod = ppm >= LOD_PPM
