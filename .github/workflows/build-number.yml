@@ -1,4 +1,5 @@
-# Record the number of commits on main in src/build.txt after each push.
+# After each push: record the commit count in src/build.txt and the release version (4.01 .. 4.99 -> 5.00 ...) in src/version.txt.
+# The version is derived from the number of "Build N" bot commits, so it is race-safe (no read-modify-write of a counter).
 name: build-number
 on:
   push:
@@ -16,8 +17,11 @@ jobs:
       - run: |
           n=$(( $(git rev-list --count HEAD) + 1 ))      # +1: this bot commit itself
           echo "$n" > src/build.txt
+          bots=$(( $(git log --format=%s | grep -cE '^Build [0-9]+$') + 1 ))   # +1: this bot commit; 25 existed at the 4.00 release
+          idx=$(( bots - 25 ))
+          printf '%d.%02d\n' $(( 4 + idx / 100 )) $(( idx % 100 )) > src/version.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/build.txt
+          git add src/build.txt src/version.txt
           git commit -m "Build $n" || exit 0
           git push
