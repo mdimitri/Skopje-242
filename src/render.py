@@ -780,6 +780,7 @@ class Renderer:
         # full-model shadows for everything on screen: the frame's half diagonal on the ground (resolution x zoom setting x
         # the current zoom-out), the street view out to its full-detail distance; beyond that the parallelogram
         r = 150.0 if far_overview else 0.5 * math.hypot(rl.get_render_width(), rl.get_render_height()) / max(ppm, 0.1) + 8.0
+        r = min(r, 45.0)                                       # mesh-accurate shadows only near the focus (the hero); beyond it the cheap rectangle batch
         r = float(os.environ.get("SK242_SHADOW_R") or r)      # test harness: force the full-model range (0: all parallelograms)
         self._sh_r2 = r * r
         rl.begin_mode_3d(cam)
@@ -971,18 +972,18 @@ class Renderer:
             if a <= 0:
                 continue
             ca, sa = math.cos(h), math.sin(h)
-            vx, vz = sx * ht, sz * ht
-            fp = [(x + ca * lx - sa * lz, z + sa * lx + ca * lz) for lx, lz in ((-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw))]
-            hull = _hull(fp + [(px + vx, pz + vz) for px, pz in fp] if vx or vz else fp)
-            # A convex polygon needs only n-2 triangles when anchored at a hull vertex.
-            x0, z0 = hull[0]
-            y = gy + 0.04
+            vx, vz = sx * ht, sz * ht                       # the shadow's slide: one oriented rectangle round the footprint and its slid copy (no hull)
+            ex = hl + 0.5 * abs(vx * ca + vz * sa)
+            ez = hw + 0.5 * abs(-vx * sa + vz * ca)
+            cx, cz, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.04
+            fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
             rl.rl_color4ub(10, 10, 20, a)
-            for i in range(1, len(hull) - 1):
-                p0, p1 = hull[i], hull[i + 1]
-                rl.rl_vertex3f(x0, y, z0)
-                rl.rl_vertex3f(p1[0], y, p1[1])
-                rl.rl_vertex3f(p0[0], y, p0[1])
+            rl.rl_vertex3f(cx - fx_ - rx_, y, cz - fz_ - rz_)
+            rl.rl_vertex3f(cx + fx_ + rx_, y, cz + fz_ + rz_)
+            rl.rl_vertex3f(cx + fx_ - rx_, y, cz + fz_ - rz_)
+            rl.rl_vertex3f(cx - fx_ - rx_, y, cz - fz_ - rz_)
+            rl.rl_vertex3f(cx - fx_ + rx_, y, cz - fz_ + rz_)
+            rl.rl_vertex3f(cx + fx_ + rx_, y, cz + fz_ + rz_)
         rl.rl_end()
         rl.rl_enable_depth_mask()
 
