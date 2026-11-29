@@ -376,7 +376,7 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
     verts = np.stack((a, b, c, a, c, d), axis=2).reshape(-1, 3)
     tcol = np.repeat(cols.reshape(-1, 3), 6, axis=0)
     gmask = np.repeat(isglass.reshape(-1), 6)
-    out_v, out_c = _shaded(verts, tcol, gmask, yb, belt, shade)
+    out_v, out_c = _shaded(verts, tcol, gmask, yb, belt, shade, _grid_normals(P, yb))
     parts = [(out_v, out_c, True)]
     # ---- front and rear caps (fans around the section centre)
     for i, sgn in ((0, 1), (S - 1, -1)):
@@ -502,7 +502,34 @@ def indicator_mounts(name, length, width, belt):
     return front, mount(-1, rear_top - rh * 0.39, rw, 0.027, 0.08, 0.045)
 
 
-def _shaded(verts, tcol, gmask, yb, belt, shade):
+def _grid_normals(P, yb, crease=0.82):
+    """Smoothed normal per triangle corner of the loft grid P (stations x ring): each corner averages the faces around its
+    grid point that lean within ~35 degrees of its own face, so panels shade smoothly and real creases stay sharp."""
+    S, R = P.shape[0], P.shape[1]
+    quad = np.stack((P[:-1, :-1], P[:-1, 1:], P[1:, 1:], P[:-1, :-1], P[1:, 1:], P[1:, :-1]), axis=2)   # same order as verts
+    ids = np.arange(S * R).reshape(S, R)
+    cid = np.stack((ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[:-1, :-1], ids[1:, 1:], ids[1:, :-1]), axis=2).reshape(-1, 6)
+    tri = quad.reshape(-1, 3, 3)
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    n = n / np.where(ln > 1e-7, ln, 1)[:, None]
+    flip = ((tri.mean(1) - np.array((0, yb + 0.35, 0), np.float32)) * n).sum(1) < 0
+    n[flip] *= -1
+    corner = cid.reshape(-1, 2, 3).reshape(-1, 3)          # grid id of each corner, per triangle
+    inc = {}
+    for t, row in enumerate(corner):
+        for g in row:
+            inc.setdefault(int(g), []).append(t)
+    out = np.empty((len(corner), 3, 3), np.float32)
+    for t, row in enumerate(corner):
+        for k, g in enumerate(row):
+            ts = [u for u in inc[int(g)] if n[u] @ n[t] >= crease]
+            m = n[ts].sum(0)
+            out[t, k] = m / max(1e-7, np.linalg.norm(m))
+    return out.reshape(-1, 3)
+
+
+def _shaded(verts, tcol, gmask, yb, belt, shade, vn=None):
     """Per-triangle outward normal -> lit vertex colours (body gets the same darker-underneath gradient as the old model)."""
     tri = verts.reshape(-1, 3, 3)
     n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
@@ -512,8 +539,11 @@ def _shaded(verts, tcol, gmask, yb, belt, shade):
     cen = tri.mean(1)
     flip = ((cen - np.array((0, yb + 0.35, 0), np.float32)) * n).sum(1) < 0
     n[flip] *= -1
-    sh = 0.52 + 0.55 * np.clip(n @ _sun(), 0, None)
-    c = tcol.reshape(-1, 3, 3) * sh[:, None, None]
+    if vn is None:
+        sh = (0.52 + 0.55 * np.clip(n @ _sun(), 0, None))[:, None, None]
+    else:
+        sh = (0.52 + 0.55 * np.clip(vn.reshape(-1, 3, 3) @ _sun(), 0, None))[:, :, None]
+    c = tcol.reshape(-1, 3, 3) * sh
     g = np.clip(0.72 + 0.4 * (tri[:, :, 1] - yb) / max(0.1, belt - yb), 0.6, 1.1)
     gm = gmask.reshape(-1, 3)
     g = np.where(gm, 0.9, g)
