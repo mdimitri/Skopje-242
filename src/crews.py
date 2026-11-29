@@ -33,6 +33,7 @@ SPEED_UP = float(os.environ.get("SK242_CREW_SPEED") or 1.0)          # test harn
 DEBUG_COLOURS = bool(os.environ.get("SK242_CREW_DEBUG"))      # test harness: blue black-out bands, red lines
 LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.05)       # m above ground_y (the asphalt top)
 GUN = 3.6                         # the spray gun hangs this far behind the paint truck's centre
+BAKE_T = 3.0                      # s of the crews' clock before paint is baked into the cell mesh
 DRY_T = 100.0                     # s the paint stays wet
 LEAVE_SPEED = 8.0
 MARKED = {"primary", "secondary", "tertiary", "trunk", "unclassified", "residential"}
@@ -553,7 +554,7 @@ class Crews:
                 bk = self.baked.pop(k, None)
                 if bk is not None:
                     import gl3d
-                    for m_ in bk[1:]:
+                    for m_ in bk[1:3]:
                         gl3d.free_model(m_)
 
     def sound(self, aud, fx, fy, rng):
@@ -594,13 +595,13 @@ class Crews:
         self.n_paint += 1
 
     def _bake_cell(self, bk, segs, n, ground_y):
-        """The dry paint of one cell (segs[:n]) as two meshes (black-out bands, white lines); heights looked up once."""
+        """Segments bk[0]..n of one cell added to its two meshes (black-out bands, white lines). Heights are looked up once,
+        per segment; the meshes are rebuilt from per-batch arrays, so the cost follows the new segments only."""
         import numpy as np
         import gl3d
         for kind in (0, 1):
-            pos, col = [], []
-            c = BLACK_DRY if kind == 0 else WHITE_DRY + (255,)
-            for sx, sy, ex, ey, hw, k, t0 in segs[:n]:
+            pos = []
+            for sx, sy, ex, ey, hw, k, t0 in segs[bk[0]:n]:
                 if k != kind:
                     continue
                 dx, dy = ex - sx, ey - sy
@@ -611,12 +612,17 @@ class Crews:
                 p0, p1 = (sx + nx, y_a, sy + ny), (ex + nx, y_b, ey + ny)
                 p2, p3 = (ex - nx, y_b, ey - ny), (sx - nx, y_a, sy - ny)
                 pos.extend((p0, p1, p2, p0, p2, p3))
-                col.extend((c,) * 6)
+            if not pos:
+                continue
+            bk[3 + kind].append(np.array(pos, np.float32))
+            allp = np.concatenate(bk[3 + kind]) if len(bk[3 + kind]) > 1 else bk[3 + kind][0]
+            if len(bk[3 + kind]) > 1:
+                bk[3 + kind] = [allp]
+            c = BLACK_DRY if kind == 0 else WHITE_DRY + (255,)
+            col = np.tile(np.array(c, np.uint8), (len(allp), 1))
             if bk[1 + kind] is not None:
                 gl3d.free_model(bk[1 + kind])
-                bk[1 + kind] = None
-            if pos:
-                bk[1 + kind] = gl3d.make_model(np.array(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.array(col, np.uint8))
+            bk[1 + kind] = gl3d.make_model(allp, np.zeros((len(allp), 2), np.float32), col)
         bk[0] = n
 
     def draw3d(self, rect, ground_y, rl):
@@ -636,9 +642,9 @@ class Crews:
                     continue
                 bk = self.baked.get((cx, cy))
                 if bk is None:
-                    bk = self.baked[(cx, cy)] = [0, None, None]
+                    bk = self.baked[(cx, cy)] = [0, None, None, [], []]
                 n = bk[0]
-                while n < len(segs) and now - segs[n][6] >= DRY_T:      # dry paint never changes: it goes into one mesh per cell
+                while n < len(segs) and now - segs[n][6] >= BAKE_T:     # paint a few seconds old goes into one mesh per cell (it is white, or the dark band, whatever its wetness)
                     n += 1
                 if n - bk[0] >= 24 or (n > bk[0] and n == len(segs)):
                     if rebaked < 2:                                    # at most two rebuilds a frame
