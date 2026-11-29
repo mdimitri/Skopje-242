@@ -11,7 +11,7 @@ REM    run.bat refresh    re-download the map data and rebuild
 REM    run.bat aivoice    one-time install of the optional neural voice
 REM    run.bat windowed   (any other args go to the game, e.g. --size 1280x720)
 REM ============================================================
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 title Skopje 242
 
@@ -21,11 +21,8 @@ set FASTOK=
 if exist ".runtime\python.txt" if exist ".runtime\stamp_req.txt" if exist ".runtime\stamp_setup.ps1" (
     fc /b requirements.txt ".runtime\stamp_req.txt" >nul 2>&1 && fc /b tools\setup.ps1 ".runtime\stamp_setup.ps1" >nul 2>&1 && set FASTOK=1
 )
-REM Even on the fast path, verify the libraries really import (a stale stamp must not hide a missing package); if not, setup installs them.
-if defined FASTOK (
-    set /p PY=<".runtime\python.txt"
-    "%PY%" -c "import pyray, numpy, PIL, mapbox_earcut, shapely, sounddevice, pyogg" >nul 2>&1 || (set FASTOK=& echo Missing libraries detected - installing them automatically ...)
-)
+REM The fast path no longer pre-imports every library (that cost seconds before the splash); a missing package shows up as an
+REM ImportError in logs\crash.log after the game exits, and then the setup runs (see the end of this file).
 if /I "%~1"=="setup" (set FASTOK=& shift)
 if /I "%~1"=="aivoice" set FASTOK=
 if defined FASTOK if not defined SK_MIN (
@@ -80,5 +77,15 @@ if not exist "%PY%" (
     exit /b 1
 )
 "%PY%" "src\main.py" %GAMEARGS% %1 %2 %3 %4 %5 %6 %7 %8 %9
+set GAMERC=%ERRORLEVEL%
+if not "%GAMERC%"=="0" if defined SK_MIN if not defined SK_RETRIED (
+    findstr /i /c:"ModuleNotFoundError" /c:"ImportError" "logs\crash.log" >nul 2>&1 && (
+        echo Missing libraries detected - installing them automatically ...
+        set SK_RETRIED=1
+        "%PSH%" -NoProfile -ExecutionPolicy Bypass -File "tools\setup.ps1"
+        "%PY%" "src\main.py" %GAMEARGS% %1 %2 %3 %4 %5 %6 %7 %8 %9
+        set GAMERC=!ERRORLEVEL!
+    )
+)
 REM The window always closes with the game, even after a crash; errors are in logs\crash.log
-endlocal & exit /b %ERRORLEVEL%
+endlocal & exit /b %GAMERC%

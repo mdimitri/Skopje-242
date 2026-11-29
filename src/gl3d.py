@@ -332,6 +332,8 @@ def build_textures(tick=None):
     except Exception:  # noqa: BLE001 - the photo-fitted facades fall back to nothing rather than the game to nothing
         import traceback
         print("[gfx] surface textures failed:\n" + traceback.format_exc())
+    if tick:
+        tick(1.0)
     return tex
 
 

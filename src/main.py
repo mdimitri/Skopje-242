@@ -62,6 +62,7 @@ import font   # noqa: E402
 
 
 _EARLY_MUSIC = None
+_SPLASH_LIVE = [False, 0.0, False]      # [draw the early splash from the profile hook, time of the last draw, drawing now]
 
 
 def keep_window_alive(on):
@@ -76,6 +77,14 @@ def keep_window_alive(on):
         if now - last[0] > 0.05:
             last[0] = now
             font.poll_latch()
+            if _SPLASH_LIVE[0] and not _SPLASH_LIVE[2] and now - _SPLASH_LIVE[1] > 0.033:     # the splash and the radio widget stay alive while the heavy imports run
+                _SPLASH_LIVE[2] = True
+                try:
+                    _draw_early_splash()
+                except Exception:  # noqa: BLE001 - a drawing hiccup must never stop the loading
+                    pass
+                finally:
+                    _SPLASH_LIVE[1], _SPLASH_LIVE[2] = time.perf_counter(), False
 
     sys.setprofile(hook)
 
@@ -176,6 +185,7 @@ if _EARLY_CFG is not None:
         import loadmusic
         _EARLY_MUSIC = loadmusic.LoadMusic(volume=volume)
     _draw_early_splash()
+    _SPLASH_LIVE[0] = True
 
 if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", "--mp-host", "--mp-join") for x in sys.argv[1:]):
     keep_window_alive(False)                        # the update screens poll and consume their own input
@@ -784,6 +794,7 @@ def main():
         if pre == "rebuild":
             need["build"] = True
     present = present_mod.Present()
+    _SPLASH_LIVE[0] = False                         # the loading screen draws from here on
     keep_window_alive(True)
     loader = Loader(([("osm", 40)] if need.get("osm") else []) + ([("dem", 8)] if need.get("dem") else []) +
                     ([("build", 30)] if need.get("build") else []) +
