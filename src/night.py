@@ -257,8 +257,10 @@ class Night:
             lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
+        lp = gl3d.lamp_layout(kind)                                  # low-poly meshes: the tail lights sit where the mesh has them
+        wt = lp[1][2] if lp else W * 0.7
         for s in (-1, 1):
-            lm.pool(tx - rs * s * W * 0.7, ty + rc * s * W * 0.7, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            lm.pool(tx - rs * s * wt, ty + rc * s * wt, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
 
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3):
         """A headlight beam: exactly one soft triangle from the lamp forward."""
@@ -302,14 +304,20 @@ class Night:
             self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
+        lp = gl3d.lamp_layout(kind)                                 # low-poly meshes: lamps where the mesh has them
+        if lp:
+            lamp_y = lp[0][1]
+            wh, wt = lp[0][2], lp[1][2]
+        else:
+            wh = wt = W * 0.7
         if far:                                                     # a speck from here: one wide beam, one head glow and one tail glow
             self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
             self._glow(cam, x + ca * L, y + sa * L, lamp_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
             self._glow(cam, tx, ty, lamp_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         for s in (-1, 1):
-            hx, hy = x + ca * L - sa * s * W * 0.7, y + sa * L + ca * s * W * 0.7
+            hx, hy = x + ca * L - sa * s * wh, y + sa * L + ca * s * wh
             self._beam(cam, hx, hy, ca, sa, a)
             self._glow(cam, hx, hy, lamp_y, 0.9 * ppm, (255, 250, 230), a * 1.4)
-            self._glow(cam, tx - rs * s * W * 0.7, ty + rc * s * W * 0.7, lamp_y,
+            self._glow(cam, tx - rs * s * wt, ty + rc * s * wt, lamp_y,
                        (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))

@@ -441,6 +441,7 @@ def box_faces(cx, cy, cz, sx, sy, sz, nx=1, ny=1, nz=1, bottom=False):
 # ------------------------------------------------------------------ car model
 import vehicles as V
 import carbody
+import carmesh
 
 CAR_DIMS = V.DIMS
 CAR_COLORS = [(190, 40, 40), (40, 80, 170), (230, 230, 232), (30, 30, 34), (150, 152, 158), (215, 190, 40),
@@ -1655,6 +1656,13 @@ def indicator_mounts(kind):
     """Lens rectangles on each end, in the same local frames as the vehicle meshes."""
     name, style = V.IDS[kind], V.STYLE[kind]
     length, width, bottom, belt, _ = visual_dims(kind)
+    if carmesh.has(name):                                           # lenses where the mesh has its amber lamps
+        lp = carmesh.lamps(name)
+        hx, hy, hz = lp["head"] or (length * 0.5, belt - 0.2, width * 0.35)
+        tx, ty, tz = lp["tail"] or (-length * 0.5, belt - 0.2, width * 0.35)
+        front = lp["ind_front"] or (hx + 0.012, hy - 0.1, hz + 0.1, 0.12, 0.05)
+        rear = lp["ind_rear"] or (tx - 0.012, ty + 0.05, tz, 0.12, 0.05)
+        return front, rear
     if style in carbody.LOFT_STYLES and carbody.has(name):
         return carbody.indicator_mounts(name, length, width, belt)
     if kind == V.SEMI:
@@ -1669,6 +1677,9 @@ def indicator_mounts(kind):
 
 def _wheel_layout(st, L, name=None):
     """(x, radius, width) of every wheel pair, the front axle first."""
+    if name is not None and carmesh.has(name):                                           # low-poly mesh: its own axles and tyre size
+        fx, rx, r, wd = carmesh.wheel_info(name)[:4]
+        return [(fx, r, wd), (rx, r, wd)]
     if name is not None and st in carbody.LOFT_STYLES and carbody.has(name):          # the real car's axle positions and tyre size
         lay = carbody.layout(name, L)
         r = lay["tr"] or _TYRE_R.get(st, 0.34)
@@ -1727,7 +1738,7 @@ def front_wheel(kind):
         hub = np.array(lay["hub"] if lay else (158, 158, 164), np.float32)
         rim = lay["rim"] if lay else _COMMERCIAL_RIMS.get(name, ("truck", 5))
         v, c = _cyl(0.0, 0.0, 0.0, wr, wd, np.array((26, 26, 28), np.float32), hub, 16 if lay else 12, rim)
-        track = carbody.wheel_track(W, wd) if lay else W / 2 - 0.02
+        track = carmesh.wheel_info(name)[4] if carmesh.has(name) else carbody.wheel_track(W, wd) if lay else W / 2 - 0.02
     rgba = np.empty((len(v), 4), np.uint8)
     rgba[:, :3] = np.clip(c, 0, 255)
     rgba[:, 3] = 255
@@ -1750,7 +1761,7 @@ def rear_axles(kind):
         lay = carbody.layout(name, L) if carbody.has(name) else None
         hub = np.array(lay["hub"] if lay else (176, 178, 184), np.float32)
         rim = lay["rim"] if lay else _COMMERCIAL_RIMS.get(name, ("truck", 5))
-        track = carbody.wheel_track(W, wd) if lay else W / 2 - 0.02
+        track = carmesh.wheel_info(name)[4] if carmesh.has(name) else carbody.wheel_track(W, wd) if lay else W / 2 - 0.02
         vs, cs = [], []
         for s in (-1, 1):
             apc = V.STYLE[kind] == "apc"
@@ -1844,6 +1855,8 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
                 v, c = _apc_wheel(wx, wr, s_ * APC_TRACK, s_)
                 parts.append((v, c, False))
         return _finish_arrays(parts, dents, burnt, 1.4)
+    if carmesh.has(name):
+        return _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, (L, W, y0, belt, roof, st, ex), (body_c, accent, two, rng), parts, A)
     if st in carbody.LOFT_STYLES and carbody.has(V.IDS[kind]):
         return _loft_arrays(kind, color, dents, burnt, player, steer_wheels, (L, W, y0, belt, roof, st, ex), (body_c, accent, two, rng),
                             parts, A, quad, box)
@@ -2095,6 +2108,38 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
     if semi:                                                                # move the short tractor to the front of the rig's footprint
         parts[:] = [(v + np.array((V.SEMI_SHIFT, 0, 0), np.float32), c, d) for v, c, d in parts]
     return _finish_arrays(parts, dents, burnt, belt)
+
+
+def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, dims, look, parts, A):
+    """A car from its low-poly mesh (assets/cars): paint in the colour parameter, glass and trim baked, the game's own tyres at the mesh's
+    axles (left out when the renderer draws the steering and spinning ones separately)."""
+    L, W, y0, belt, roof, st, ex = dims
+    body_c, accent, two, rng = look
+    name = V.IDS[kind]
+    lay = carbody.layout(name, L)
+    parts += carmesh.parts(name, body_c, accent, two, (58, 76, 98))
+    if player:
+        parts.append((np.array([(lay["cx"] - lay["cl"] / 2, roof + 0.006, -0.16 * W), (lay["cx"] + lay["cl"] / 2, roof + 0.006, -0.16 * W),
+                                (lay["cx"] + lay["cl"] / 2, roof + 0.006, 0.16 * W)], np.float32),
+                      np.tile(A((240, 240, 240)), (3, 1)), True))
+    fx, rx, r, wd, track = carmesh.wheel_info(name)
+    if not steer_wheels:
+        for wx in (fx, rx):
+            for s in (-1, 1):
+                v, c = _cyl(wx, r, s * track, r, wd, A((26, 26, 28)), A(lay["hub"]), 16, lay["rim"], s)
+                parts.append((v, c, False))
+    return _finish_arrays(parts, dents, burnt, belt)
+
+
+def lamp_layout(kind):
+    """(headlight x, y, z, tail light x, z) from the car's mesh, or None for models without one."""
+    name = V.IDS[kind % V.N]
+    if not carmesh.has(name):
+        return None
+    lp = carmesh.lamps(name)
+    if not (lp["head"] and lp["tail"]):
+        return None
+    return lp["head"], lp["tail"]
 
 
 def _loft_arrays(kind, color, dents, burnt, player, steer_wheels, dims, look, parts, A, quad, box):
