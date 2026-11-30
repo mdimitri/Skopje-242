@@ -25,3 +25,6 @@ photo_atlas*.png
 /trafficlab/
 /traffic_tuning.json
 debug/
+
+# high-poly car source meshes stay local (too big for git, and not shipped)
+assets/cars_highpoly/
