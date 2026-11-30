@@ -63,7 +63,11 @@ def load(name):
         at = p["attributes"]
         pos, col = acc(at["POSITION"]), acc(at["COLOR_0"])[:, :3]
         uv = acc(at["TEXCOORD_0"]) if "TEXCOORD_0" in at else None
-        out[mats[p["material"]]] = (pos, col, uv)
+        key = mats[p["material"]]
+        if key in out:                                                   # two primitives with one material: join them
+            pos, col = np.concatenate((out[key][0], pos)), np.concatenate((out[key][1], col))
+            uv = None if uv is None or out[key][2] is None else np.concatenate((out[key][2], uv))
+        out[key] = (pos, col, uv)
     wp = acc(j["meshes"][wmesh]["primitives"][0]["attributes"]["POSITION"])
     out["wheels"] = wheels
     out["wheel_r"] = float((wp[:, 1].max() - wp[:, 1].min()) / 2)
@@ -87,6 +91,26 @@ def lamps(name):
     """Lamp positions read off the mesh: dict with front/rear indicator rectangles (x, y, z, width, height), headlight and tail
     light centres (x, y, z) with z >= 0.  Missing ones fall back to None."""
     m = load(name)
+    out = {"ind_front": None, "ind_rear": None, "head": None, "tail": None}
+    named = {k: [v[0] for n, v in m.items() if isinstance(v, tuple) and k in n.lower()] for k in ("head", "tail", "ind")}
+    if all(named[k] for k in named):                                     # meshes with separate lamp materials: positions come straight from them
+        def rect(arrs, front):
+            p = np.concatenate(arrs)
+            p = p[(p[:, 0] > 0) == front]
+            p = p[p[:, 2] > 0.02]
+            return p if len(p) else None
+        for key, k, front in (("head", "head", True), ("tail", "tail", False)):
+            p = rect(named[k], front)
+            if p is not None:
+                out[key] = (float(p[:, 0].max() if front else p[:, 0].min()), float((p[:, 1].min() + p[:, 1].max()) / 2),
+                            float((p[:, 2].min() + p[:, 2].max()) / 2))
+        for key, front in (("ind_front", True), ("ind_rear", False)):
+            p = rect(named["ind"], front)
+            if p is not None:
+                x = p[:, 0].max() + 0.012 if front else p[:, 0].min() - 0.012
+                out[key] = (float(x), float((p[:, 1].min() + p[:, 1].max()) / 2), float((p[:, 2].min() + p[:, 2].max()) / 2),
+                            float(np.ptp(p[:, 2])), float(np.ptp(p[:, 1])))
+        return out
     pos, col, _ = m["trim"]
     cen = _tri_mean(pos)
     c = _tri_mean(col) * 255
@@ -95,8 +119,6 @@ def lamps(name):
     red = (r > 110) & (r > g * 2.2) & (r > b * 2.0)
     lens = (r > 95) & (np.abs(g - r) < 0.06 * r) & (b > 0.8 * r) & (b < 0.97 * r) & (np.abs(cen[:, 2]) > 0.25)
     tri = pos.reshape(-1, 3, 3)
-    xmax, xmin = pos[:, 0].max(), pos[:, 0].min()
-    out = {"ind_front": None, "ind_rear": None, "head": None, "tail": None}
 
     def box(sel, side):
         if not sel.any():
@@ -139,6 +161,7 @@ def parts(name, body, accent, two, glass):
     gp, gc, _ = m["glass"]
     shade = gc.mean(1, keepdims=True) / max(float(gc.mean()), 1e-6)
     res.append((gp, np.asarray(glass, np.float64)[None, :] * np.clip(shade, 0.6, 1.4), True))
-    tp, tc, _ = m["trim"]
-    res.append((tp, tc * 255, True))
+    for key, v in m.items():
+        if key not in ("paint", "glass") and isinstance(v, tuple):
+            res.append((v[0], v[1] * 255, True))                          # trim, lamps and any other material: baked colours
     return [(v.astype(np.float32), np.clip(c, 0, 255).astype(np.float32), d) for v, c, d in res]
