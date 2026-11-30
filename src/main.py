@@ -246,6 +246,7 @@ import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
 import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reload
 import faces   # noqa: E402
+import wantedhud   # noqa: E402
 from hud import Hud, build_labels, draw_labels, draw_players, draw_waypoint, draw_escape_markers, draw_gate_markers   # noqa: E402
 from render import LOD_PPM, TILT, Renderer, gait_cycle   # noqa: E402
 from ui import Loader, fatal_screen, retry_screen   # noqa: E402
@@ -954,6 +955,7 @@ def main():
     sim.crews = crews_mod.Crews(sim)
     sim.crews.enabled = lambda: bool(cfg["road_crews"])
     pend_say = {}
+    cop_glows = []                                         # [x, y, time] of recent police shouts (wantedhud.draw_glow)
     say_state = {"t": -9.0}
     flags = {"labels": True}
 
@@ -1245,11 +1247,12 @@ def main():
         return rng.choice(talk.pool(lines, getattr(sim, "lang", 1))) if lines else None
     worst_bake = 0.0
 
-    def say(text, x, y, who=None, prio=False, cop=False):
+    def say(text, x, y, who=None, prio=False, cop=False, heli=False):
         """Speak a line (Macedonian formant synth, background thread). Volume falls off with distance.
         cop: a police shout in a chase: carries twice as far, cuts in on whatever is being said and is not muffled in the car."""
         fx_, fy_, _, _ = sim.focus()
-        vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / (70.0 if cop else 32.0))
+        vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / (120.0 if heli else 70.0 if cop else 32.0))
+        gain_ = 2.2 if heli else 1.7 if cop else 1.0           # the police are loud: louder than everybody else, the helicopter's loudhailer most of all
         if cop:
             prio = True
         if vol < 0.15 or len(text) > 90:
@@ -1265,7 +1268,7 @@ def main():
         if prio:
             pend_say.clear()
             spk.flush()
-        pend_say[key] = (vol, prio, t_game)
+        pend_say[key] = (vol, prio, t_game, gain_)
         spk.request(key, text, who or "")
 
     def handle_events():
@@ -1492,7 +1495,9 @@ def main():
                     car_radio.duck(3.5)                  # your bus calls out the stop: the radio drops to 25 % first
                     say(d["text"], fxs, fys, d.get("who"), True)
                 elif d.get("cop") or not chase_ or rng.random() < 0.12:
-                    say(d["text"], d["x"], d["y"], d.get("who"), cop=bool(d.get("cop")))
+                    say(d["text"], d["x"], d["y"], d.get("who"), cop=bool(d.get("cop")), heli=bool(d.get("heli")))
+                    if d.get("cop"):
+                        cop_glows.append([d["x"], d["y"], t_game])         # the blue edge glow towards whoever is shouting at you
                 else:
                     d["muted"] = True                    # being chased: the other NPCs fall (almost) silent so the cops' shouts come through
             elif kind == "shout_self":
@@ -1543,7 +1548,7 @@ def main():
                     continue
                 spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
                 if d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
-                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 3.6, (255, 226, 90), 28, spk_, True)
+                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 34 if d.get("heli") else 28, spk_, True)
                 else:
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 2.6, 2.4, (255, 255, 255), 18, spk_)
             elif kind == "shout_self":
@@ -2569,9 +2574,9 @@ def main():
         res = spk.poll()
         if res is not None:
             key, pcm, sr_ = res
-            vol_, prio_, _t = pend_say.pop(key, (0.0, False, 0.0))
+            vol_, prio_, _t, gain_ = pend_say.pop(key, (0.0, False, 0.0, 1.0))
             if vol_ > 0 and (prio_ or not aud.speaking()):      # stale or overlapping lines are dropped
-                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_)
+                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_)
         aud.reap()
         ph_ = sim.clock.phase()
         if ph_ != last_phase:
@@ -2722,6 +2727,7 @@ def main():
             guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if ch_on and sim.mode == "car" else None)
             guard.run("gains", gains.draw, cam, (sw - 230, 26))
             guard.run("players", draw_players, sim, cam, sw, sh)
+            guard.run("copglow", wantedhud.draw_glow, cop_glows, cam, sw, sh, t_game)
             if mpg is not None:
                 guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "blit")
                 guard.run("voicehud", lobby_mod.draw_voice_hud, mpg.ses, sw, sh, 20 + faces.reserve(cfg, 1 + len(sim.mp_view["players"]) if sim.mp_view else 0))

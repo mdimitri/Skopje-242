@@ -92,3 +92,35 @@ def draw_blips(sim, to_mm, inside, mcx, mcy, mr):
             col = rl.Color(120, 150, 70, 255) if u.role in ("army", "apc") else (rl.Color(255, 60, 50, 255) if phase else rl.Color(60, 110, 255, 255))
             rl.draw_circle_v(rl.Vector2(qx, qy), 4.0 if u.role != "apc" else 5.5, rl.WHITE)
             rl.draw_circle_v(rl.Vector2(qx, qy), 2.8 if u.role != "apc" else 4.2, col)
+
+
+GLOW_S = 1.8                                     # how long a police shout leaves its edge glow
+GLOW = (50, 120, 255)
+
+
+def draw_glow(glows, cam, sw, sh, now):
+    """A blue glow on the screen edge facing whoever from the police just shouted at you (a fainter one when the shouter is on screen)."""
+    glows[:] = [g for g in glows if now - g[2] < GLOW_S][-6:]
+    for x, y, t0 in glows:
+        a = 1.0 - (now - t0) / GLOW_S
+        sp = rl.get_world_to_screen(rl.Vector3(x, 1.5, y), cam)
+        ux, uy = (sp.x - sw / 2) / (sw / 2), (sp.y - sh / 2) / (sh / 2)
+        inside = abs(ux) < 0.92 and abs(uy) < 0.92
+        k = a * (0.7 if inside else 1.0)
+        for span, w_k in ((0.30, 0.5), (0.5, 0.35), (0.75, 0.2)):          # three soft layers: strongest near the shouter's side
+            col = rl.Color(GLOW[0], GLOW[1], GLOW[2], int(255 * min(1.0, k * 0.8)))
+            clear = rl.Color(GLOW[0], GLOW[1], GLOW[2], 0)
+            if abs(ux) >= abs(uy):
+                th, ln = int(sw * 0.16 * (1.0 + w_k)), sh * span
+                cy = max(ln / 2, min(sh - ln / 2, sp.y))
+                if ux > 0:
+                    rl.draw_rectangle_gradient_ex(rl.Rectangle(sw - th, cy - ln / 2, th, ln), clear, clear, col, col)
+                else:
+                    rl.draw_rectangle_gradient_ex(rl.Rectangle(0, cy - ln / 2, th, ln), col, col, clear, clear)
+            else:
+                th, ln = int(sh * 0.2 * (1.0 + w_k)), sw * span
+                cx = max(ln / 2, min(sw - ln / 2, sp.x))
+                if uy > 0:
+                    rl.draw_rectangle_gradient_ex(rl.Rectangle(cx - ln / 2, sh - th, ln, th), clear, col, col, clear)
+                else:
+                    rl.draw_rectangle_gradient_ex(rl.Rectangle(cx - ln / 2, 0, ln, th), col, clear, clear, col)

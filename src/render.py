@@ -1135,6 +1135,9 @@ class Renderer:
         if getattr(sim, "pol_pad_draw", None):                          # police helicopter pads (polpads.py)
             import polpads
             polpads.draw(sim, lambda x_, y_: self._in(x_, y_, rect))
+        if getattr(sim, "wanted", None) is not None and sim.wanted.units:
+            import polpads
+            polpads.draw_beams(sim, lambda x_, y_: self._in(x_, y_, rect))
         self._heli_wind(sim)
         cmp_ = getattr(sim, "compounds", None)
         if cmp_ is not None and cmp_.list:                            # police stations and barracks: fences, gates, bunkers, signs

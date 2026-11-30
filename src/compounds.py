@@ -884,7 +884,7 @@ class Compounds:
                         sp, tx, ty = 0.0, None, None
                         p.h = face
                         if p.gcd <= 0 and actors.on_camera(sim, p.x, p.y):
-                            p.gcd = self.rng.uniform(0.25, 0.5)
+                            p.gcd = self.rng.uniform(0.9, 1.6)
                             self._fire(p, face, d)
                     else:
                         lim = c.inside(pl[0], pl[1]) or d < 6.0
@@ -932,11 +932,11 @@ class Compounds:
     def _fire(self, p, ang, d):
         """A soldier's Калаш burst at the player (the bullets hit you, your car, or whatever is in the way)."""
         sim = self.sim
-        spread = 0.035 + min(0.05, d / 1500.0)
+        spread = 0.07 + min(0.06, d / 800.0)
         a = ang + self.rng.uniform(-spread, spread)
         gz = (p.gz - self.w.ground_y(p.x, p.y)) if p.gz is not None else 0.0     # projectile z is above the ground
-        sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", SOLDIER_DMG, 70.0, gz + 1.15, src=p)
-        sim.ev("gunfire", x=p.x, y=p.y, kind="kalash")
+        sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", SOLDIER_DMG, 60.0, gz + 1.15, src=p, speed=24.0)       # pistol rounds: slow, dodgeable
+        sim.ev("gunfire", x=p.x, y=p.y, kind="pistol", by="cop")
 
     # ------------------------------------------------------------------ arrest
     def _start_bust(self, c, g):

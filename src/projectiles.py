@@ -29,8 +29,8 @@ class Projectiles:
         self.list = []                       # [x, y, vx, vy, travelled, reach, dmg, kind, z, src]  src: who fired (None = the player on foot)
         self.marks = []                      # (x, y, z, nx, ny, size, dark) wall damage drawn by the renderer
 
-    def fire(self, x, y, ang, kind, dmg, reach, z=1.15, src=None):
-        sp = KINDS[kind][0]
+    def fire(self, x, y, ang, kind, dmg, reach, z=1.15, src=None, speed=None):
+        sp = speed or KINDS[kind][0]
         self.list.append([x, y, math.cos(ang) * sp, math.sin(ang) * sp, 0.0, reach, dmg, kind, z, src])
 
     def update(self, dt):
@@ -95,8 +95,16 @@ class Projectiles:
                         sim._pvp_hit(b.pid, "car", p[6] * 0.35)    # another player's car
                     return self._impact(p, "car", b, x, y)
         for c in sim.traffic.cars:
-            if abs(c.x - x) < 2.4 + cone and abs(c.y - y) < 2.4 + cone and (c.x - x) ** 2 + (c.y - y) ** 2 < (2.0 + cone) ** 2:
-                return self._impact(p, "traffic", c, x, y)
+            if abs(c.x - x) < 7.0 + cone and abs(c.y - y) < 7.0 + cone:
+                ck = getattr(c, "kind", None)
+                if ck is not None and hasattr(c, "h"):            # the whole car body (buses are 12 m long), so you can hide behind any vehicle
+                    L, Wd = vehicles.CIRC[ck % len(vehicles.CIRC)][0], vehicles.CIRC[ck % len(vehicles.CIRC)][1]
+                    fx, fy = math.cos(c.h), math.sin(c.h)
+                    lx, ly = (x - c.x) * fx + (y - c.y) * fy, -(x - c.x) * fy + (y - c.y) * fx
+                    if abs(lx) < L + 0.5 + cone and abs(ly) < Wd + 0.1 + cone:
+                        return self._impact(p, "traffic", c, x, y)
+                elif (c.x - x) ** 2 + (c.y - y) ** 2 < (2.0 + cone) ** 2:
+                    return self._impact(p, "traffic", c, x, y)
         for ax, ay, bx, by in w.edges_near(x, y, 0.3):          # building walls
             if _cross(ox, oy, x, y, ax, ay, bx, by):
                 nx, ny = by - ay, -(bx - ax)

@@ -725,7 +725,7 @@ class Audio:
         except Exception:  # noqa: BLE001
             pass
 
-    def speak(self, pcm, vol, sr=SR, muffle=False):
+    def speak(self, pcm, vol, sr=SR, muffle=False, gain=1.0):
         """muffle: someone outside while you sit in a car - low-passed through the car body, quieter."""
         if not self.ok or self.muted:
             return
@@ -738,11 +738,13 @@ class Audio:
                 fq = np.fft.rfftfreq(len(x), 1.0 / sr)
                 x = np.fft.irfft(np.fft.rfft(x) / np.sqrt(1.0 + (fq / 650.0) ** 6), len(x)).astype(np.float32)
                 vol *= CABIN
+            if gain != 1.0:
+                x = np.clip(x * gain, -1.0, 1.0)                                   # police loudhailers: pushed past the normal speech level
             _save(p, x, sr)
             for o, _p in self.dyn:                     # never two voices at once
                 rl.stop_sound(o)
             s = rl.load_sound(p)
-            rl.set_sound_volume(s, min(1.0, vol * self.zk["speech"]) * self.master * self.bus.get("speech", 1.0))
+            rl.set_sound_volume(s, min(1.0, vol * (1.0 if gain > 1.0 else self.zk["speech"])) * self.master * self.bus.get("speech", 1.0))
             rl.play_sound(s)
             self.dyn.append((s, p))
         except Exception:  # noqa: BLE001

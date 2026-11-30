@@ -148,3 +148,26 @@ def draw(sim, in_rect):
         rl.draw_cube(V3(hx_, g_ + 0.1, hy_), 0.7, 0.04, 3.4 * k, rl.Color(236, 236, 240, 255))
         rl.draw_cube(V3(hx_ - 1.2 * k, g_ + 0.1, hy_), 0.7, 0.04, 3.4 * k, rl.Color(236, 236, 240, 255))
         rl.draw_cube(V3(hx_ - 0.6 * k, g_ + 0.1, hy_), 1.9 * k, 0.04, 0.7, rl.Color(236, 236, 240, 255))
+
+
+def draw_beams(sim, in_rect):
+    """The chase helicopters' searchlights: a pale cone from the helicopter to its spot on the ground (u.beam, set by wanted.py), strong at night."""
+    wd = getattr(sim, "wanted", None)
+    if wd is None or not wd.units:
+        return
+    dark = getattr(sim.clock, "dark", 0.0)
+    a = int(26 + 120 * dark)
+    V3 = rl.Vector3
+    rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+    for u in wd.units:
+        if u.role != "heli" or u.beam is None or u.body is None or not u.body.alive:
+            continue
+        b = u.body
+        tx, ty, tz, k = u.beam
+        if not (in_rect(b.x, b.y) or in_rect(tx, ty)):
+            continue
+        z0 = (b.az if b.az is not None else tz + 25.0) - 1.1
+        col = rl.Color(255, 250, 215, int(a * k))
+        rl.draw_cylinder_ex(V3(b.x, z0, b.y), V3(tx, tz + 0.05, ty), 0.15, 3.4, 14, col)
+        rl.draw_cylinder(V3(tx, tz + 0.06, ty), 3.4, 3.4, 0.04, 20, rl.Color(255, 250, 220, int(min(255, (60 + 150 * dark) * k))))
+    rl.end_blend_mode()

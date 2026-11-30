@@ -49,8 +49,9 @@ BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0
 HP = {"patrol": 150.0, "van": 240.0, "army": 260.0, "block": 170.0}
 FOOT_SPEED = {"patrol": 5.5, "van": 5.9, "army": 5.7, "block": 0.0}
 # role -> (weapon name for the sound, damage per hit, seconds between shots, range m, spread rad, shots per burst, pause after a burst s)
-GUN = {"patrol": ("pistol", 8.0, 1.0, 36.0, 0.05, 1, 0.0), "van": ("smg", 7.0, 0.15, 44.0, 0.07, 4, 0.9),
-       "army": ("kalash", 9.0, 0.13, 70.0, 0.045, 5, 0.7), "block": ("pistol", 8.0, 0.9, 40.0, 0.05, 1, 0.0)}
+GUN = {"patrol": ("pistol", 7.0, 1.5, 34.0, 0.09, 1, 0.0), "van": ("pistol", 7.0, 1.0, 38.0, 0.10, 2, 2.0),
+       "army": ("pistol", 8.0, 0.9, 45.0, 0.08, 2, 2.0), "block": ("pistol", 7.0, 1.5, 36.0, 0.09, 1, 0.0)}
+BULLET_SPEED = 24.0                                              # police / army pistol rounds are slow enough to see coming and step out of (m/s; the player's are 38)
 CRUISE = (0.0, 20.0, 24.0, 27.0, 30.0, 31.0, 32.0)               # top cruising speed of a chasing car per star (m/s)
 
 # crime -> (heat, needs a witness, loud: heard from afar).  Texts in the banner when the star count rises are below.
@@ -63,6 +64,8 @@ COOL = {"gunfire": 3.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop
 HOSTILE = ("gunfire", "assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "cop_car", "wreck_cop", "blast")
 COP_SIDE = ("assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "theft_police", "cop_car", "wreck_cop")   # the victim is the police: they know at once
 
+HELI_SHOUT = ("Овде полицијата! Запрете веднаш!", "Предадете се! Опкружени сте!", "Стој каде си! Рацете горе!", "Не мрдај! Хеликоптерот те следи!", "Запри го возилото! Веднаш!", "Легни на земја! Полиција!")
+TXT_HELI = "Хеликоптер"
 TXT_FIRST = "ПОТЕРА! Полицијата те бара"
 TXT_UP = "Потера: %d %s"
 TXT_SEEN = "Те видоа!"
@@ -126,6 +129,9 @@ class Unit:
         self.phase = random.random() * math.tau          # helicopters: where on its circle
         self.gun_cd = 0.0
         self.burst = 0
+        self.beam = None                       # helicopters: (target x, y, z, brightness) of the searchlight, None when it is off
+        self.beam_xy = None
+        self.shout_cd = 2.0
         self.los_t, self.los = 0.0, False       # БТР: line of sight to you, refreshed every 0.3 s
         self.cars = []                         # roadblock: its cars
         self.centre = None
@@ -553,6 +559,19 @@ class Wanted:
                             out.append((p.x, p.y, "foot"))
         return out
 
+    def _heli_los(self, b, me):
+        """Can the helicopter see the player?  The ray from the helicopter down to the player must clear every roof it passes over."""
+        w = self.sim.w
+        z1 = w.ground_y(me.x, me.y) + 1.0
+        z0 = b.az if b.az is not None else z1 + 30.0
+        n = max(2, int(math.hypot(me.x - b.x, me.y - b.y) / 4.0))
+        for i in range(1, n):
+            t = i / n
+            hit = actors._bld_at(w, b.x + (me.x - b.x) * t, b.y + (me.y - b.y) * t)
+            if hit is not None and hit[1] > z0 + (z1 - z0) * t:
+                return False
+        return True
+
     def _sight(self, dt, me):
         self._sight_cd -= dt
         if self._sight_cd > 0:
@@ -567,8 +586,13 @@ class Wanted:
                 d2 = (x - me.x) ** 2 + (y - me.y) ** 2
                 if d2 < CORNER_M ** 2:
                     near = True
-                if seen_by is None and ((k == "heli" and d2 < HELI_SIGHT ** 2) or (d2 < R * R and not crosses_wall(w, x, y, me.x, me.y))):
+                if seen_by is None and k != "heli" and d2 < R * R and not crosses_wall(w, x, y, me.x, me.y):
                     seen_by = k
+        if seen_by is None and not me.hidden:
+            for u in self.units:
+                if u.role == "heli" and u.state != "leave" and u.body is not None and u.body.alive and (u.body.x - me.x) ** 2 + (u.body.y - me.y) ** 2 < HELI_SIGHT ** 2 and self._heli_los(u.body, me):
+                    seen_by = "heli"
+                    break
         if seen_by is not None:
             self.sight_t = 0.0
             self.last_seen = (me.x, me.y)
@@ -826,8 +850,8 @@ class Wanted:
         else:
             cx, cy = (me.x, me.y) if self.state == "pursuit" else self.last_seen
             u.phase += dt * (0.30 if self.state == "pursuit" else 0.18)
-            rad = 34.0 if self.state == "pursuit" else 70.0
-            tx, ty, taz = cx + math.cos(u.phase) * rad, cy + math.sin(u.phase) * rad, max(g + 42.0, top + 12.0)
+            rad = 22.0 if self.state == "pursuit" else 55.0
+            tx, ty, taz = cx + math.cos(u.phase) * rad, cy + math.sin(u.phase) * rad, max(g + 30.0, top + 10.0)
         err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
         d = math.hypot(tx - b.x, ty - b.y)
         thr = (1.0 if d > 90.0 else max(0.18, d / 70.0)) * (0.35 if abs(err) > 1.0 else 1.0)
@@ -838,15 +862,28 @@ class Wanted:
         elif b.az < taz - 8.0:
             thr *= 0.45
         b.ai_inp = {"throttle": thr, "steer": max(-1.0, min(1.0, err * 1.6)), "handbrake": b.az < taz - 2.0, "run": b.az > taz + 3.0}
-        u.gun_cd = max(0.0, u.gun_cd - dt)
-        if u.state != "leave" and self.state == "pursuit" and self.level >= 4 and not me.hidden:
+        # no gun: it circles close, shouts orders and lights you up with the searchlight (only while it can see you: buildings between hide you)
+        u.shout_cd = max(0.0, u.shout_cd - dt)
+        u.beam = None
+        if u.state != "leave" and self.state in ("pursuit", "search") and not me.hidden:
+            sees = self._heli_los(b, me)
+            if sees:
+                u.beam_xy = (me.x, me.y)
+            elif u.beam_xy is None:
+                u.beam_xy = self.last_seen
+            else:                                                   # lost you: the light goes to where it last saw you and sweeps about there
+                u.beam_xy = (u.beam_xy[0] + math.cos(u.phase * 4.0) * dt * 3.0, u.beam_xy[1] + math.sin(u.phase * 4.0) * dt * 3.0)
+            tx_, ty_ = u.beam_xy
+            ox, oy = tx_ - getattr(u, "beam_cur", (tx_, ty_))[0], ty_ - getattr(u, "beam_cur", (tx_, ty_))[1]
+            bc = getattr(u, "beam_cur", (tx_, ty_))
+            dd_ = math.hypot(ox, oy)
+            st_ = min(dd_, 9.0 * dt)                               # the spot trails you at 9 m/s: a sprint outruns it
+            u.beam_cur = (bc[0] + (ox / dd_ * st_ if dd_ > 1e-6 else 0.0), bc[1] + (oy / dd_ * st_ if dd_ > 1e-6 else 0.0))
+            u.beam = (u.beam_cur[0], u.beam_cur[1], self.sim.w.ground_y(*u.beam_cur), 1.0 if sees else 0.7)
             dm = math.hypot(me.x - b.x, me.y - b.y)
-            if dm < 95.0 and u.gun_cd <= 0 and actors.on_camera(self.sim, b.x, b.y) and abs(_wrap(math.atan2(me.y - b.y, me.x - b.x) - b.h)) < 1.9:
-                u.burst += 1
-                u.gun_cd = 0.12 if u.burst % 9 else 1.4
-                a = math.atan2(me.y - b.y, me.x - b.x) + self.rng.uniform(-0.1, 0.1)         # at where you are now, no lead: keep moving and it misses
-                self.sim.shots.fire(b.x + math.cos(a) * 3.0, b.y + math.sin(a) * 3.0, a, "bullet", 6.5, 110.0, 30.0, src=b)
-                self.sim.ev("gunfire", x=b.x, y=b.y, kind="kalash", by="cop")
+            if sees and self.state == "pursuit" and dm < 110.0 and u.shout_cd <= 0.0:
+                u.shout_cd = self.rng.uniform(4.0, 6.5)
+                self.sim.ev("shout", text=self.rng.choice(HELI_SHOUT), x=b.x, y=b.y, who=TXT_HELI, cop=True, heli=True)
         if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0 and getattr(b, "home", None) is None:
             self._drop(u)
 
@@ -1411,7 +1448,7 @@ class Wanted:
         name, dmg, cd, rng_m, spread, burst, pause = gun
         a = math.atan2(me.y - p.y, me.x - p.x) + self.rng.uniform(-spread, spread) * (1.0 + (0.8 if me.speed > 6.0 else 0.0)) * (1.0 + d / 60.0)
         gz = ((p.gz - sim.w.ground_y(p.x, p.y)) if p.gz is not None else 0.0) + 1.15
-        sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", dmg, rng_m + 25.0, gz, src=p)
+        sim.shots.fire(p.x + math.cos(a) * 0.7, p.y + math.sin(a) * 0.7, a, "bullet", dmg, rng_m + 25.0, gz, src=p, speed=BULLET_SPEED)
         sim.ev("gunfire", x=p.x, y=p.y, kind=name, by="cop")
         p.atk_t, p.atk_kind = 0.18, 4
         p.w_burst += 1
