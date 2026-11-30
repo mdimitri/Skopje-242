@@ -44,6 +44,7 @@ class Photo:
         med = float(np.median(g))
         ed = cv2.Canny(g, max(10, .66 * med * .5), max(30, 1.33 * med * .8))
         self.ed = ed
+        self.set_mask(self.mask)
 
     def set_mask(self, mask):
         self.mask = mask

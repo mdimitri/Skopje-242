@@ -212,8 +212,8 @@ def spec(name, L):
     fc, fr1, fr0, fd = s["fc"], s["fr1"], s["fr0"], s["fd"]
     fw0 = fc + 0.20 * (fr1 - fc)
     pw = 0.085 / L
-    if name in WINDOW_PILLARS:
-        partitions = WINDOW_PILLARS[name]
+    if name in WINDOW_PILLARS or s.get("pil"):
+        partitions = s.get("pil") or WINDOW_PILLARS[name]
         wins = list(zip((fw0, *(f/100+pw/2 for f in partitions[:-1])),
                         (*(f/100-pw/2 for f in partitions[:-1]), partitions[-1]/100)))
     elif s["win"] == "cab":
@@ -400,10 +400,6 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
                 elif in_roof:
                     c = roofc
             cols[i, j] = c
-    decals = s.get("decals")
-    if decals:                                                       # photo-traced glass / lamps replace the generic glazing
-        cols[isglass] = body
-        isglass[:] = False
     a, b, c, d = P[:-1, :-1], P[:-1, 1:], P[1:, 1:], P[1:, :-1]
     verts = np.stack((a, b, c, a, c, d), axis=2).reshape(-1, 3)
     tcol = np.repeat(cols.reshape(-1, 3), 6, axis=0)
@@ -441,16 +437,7 @@ def build(name, L, W, belt, roof, body_c, accent, two, shade, glass, tyre_r):
         b = _side_point(P, x0, y1, side, depth)
         quad(o, a-o, b-o, (0, 0, side), col)
 
-    if decals:
-        dv = np.array([v for _, t in decals for v in t], np.float32).reshape(-1, 3)
-        dc = np.array([c for c, t in decals for _ in t], np.float32)
-        nn = np.cross(dv[1::3] - dv[0::3], dv[2::3] - dv[0::3])
-        nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9)
-        dc = dc * np.array([float(shade(n)) for n in np.repeat(nn, 3, axis=0)], np.float32)[:, None]
-        parts.append((dv, dc, True))
-        trim = lambda *a_, **k_: None
-    else:
-        trim = _road_trim(name, s, L, W, belt, yb, hn, ht, capw, capwr, body, side_quad, box, parts, shade)
+    trim = _road_trim(name, s, L, W, belt, yb, hn, ht, capw, capwr, body, side_quad, box, parts, shade)
     if vintage_fenders:
         _fenders_2cv(parts, shade, body, s, W, tyre_r, yb)
     if s["arch"] == "pickup":                                        # the open load bed behind the cab: floor is the deck, walls round it
@@ -628,6 +615,11 @@ def _fenders_2cv(parts, shade, paint, spec, width, radius, sill):
             parts.append((vv, cc, True))
 
 
+FACE_COLOURS = {"glass": (58, 76, 98), "lamp": (96, 104, 116), "grille": (24, 24, 28), "dark": (30, 30, 34), "plate": (200, 202, 206),
+                "tail": (170, 28, 34), "amber": (222, 150, 40), "chrome": (190, 194, 200), "badge": (40, 70, 140), "lampx": (176, 184, 194), "tailx": (222, 96, 70)}
+FACE_DEPTH = {"lamp": 0.02, "lampx": 0.024, "tailx": 0.022, "grille": 0.02, "plate": 0.066, "dark": 0.066, "badge": 0.029, "tail": 0.017, "amber": 0.022}
+
+
 def _road_trim(name, spec, length, width, belt, sill, nose, tail, front_w, rear_w,
                paint, side_quad, box, parts, shade):
     reference, _, head, rear, _ = ROAD[name]
@@ -674,135 +666,147 @@ def _road_trim(name, spec, length, width, belt, sill, nose, tail, front_w, rear_
 
     bumper_top = bumper(1, front_w, nose)
     bumper(-1, rear_w, tail)
-    outer = front_w - (0.087 if lamp in ("round", "quad") else 0.048)
-    lw = min(lw*scale, outer-0.092)
-    lh = min(lh*scale, max(0.105, nose-bumper_top-0.047))
-    top = nose-0.041
-    bottom = top-lh
-    inner = outer-lw
+    custom_f, custom_r = spec.get('fpoly'), spec.get('rpoly')
+    if custom_f:                                                     # photo-measured front face: polygons in (z, y) metres, mirrored
+        for kind, pts, *central in custom_f:
+            for sd in ((1,) if central else (-1, 1)):
+                face(1, [(sd*z, y) for z, y in (pts if sd > 0 else pts[::-1])], FACE_COLOURS[kind], FACE_DEPTH.get(kind, 0.016))
+    else:
+        outer = front_w - (0.087 if lamp in ("round", "quad") else 0.048)
+        lw = min(lw*scale, outer-0.092)
+        lh = min(lh*scale, max(0.105, nose-bumper_top-0.047))
+        top = nose-0.041
+        bottom = top-lh
+        inner = outer-lw
 
-    # Each housing outlines a photographed lamp family, with the wide-lens types wrapping onto the fender.
-    for side in (-1, 1):
-        if lamp in ("round", "quad"):
-            count = 2 if lamp == "quad" else 1
-            radius = min(lw/(count*2.08), lh/2)
-            for i in range(count):
-                centre = outer - radius*(1+2.11*i)
-                ellipse(1, side*centre, (top+bottom)/2, radius, radius*0.99, chrome, 0.021)
-                ellipse(1, side*centre, (top+bottom)/2, radius*0.84, radius*0.84, clear, 0.025)
-        elif lamp in ("oval", "dual"):
-            if lamp == "dual":
-                ellipse(1, side*(outer-lw*0.27), (top+bottom)/2, lw*0.285, lh*0.53, dark)
-                ellipse(1, side*(outer-lw*0.26), (top+bottom)/2, lw*0.246, lh*0.45, clear, 0.02)
-                ellipse(1, side*(outer-lw*0.74), top-lh*0.58, lw*0.21, lh*0.37, (200, 211, 213), 0.024)
-            else:
-                ellipse(1, side*(outer-lw/2), (top+bottom)/2, lw*0.50, lh*0.52, dark, 0.016)
-                ellipse(1, side*(outer-lw/2), (top+bottom)/2, lw*0.46, lh*0.44, clear, 0.022)
-        elif lamp == "stalk":
-            x = spec["ax_f"]+length*0.047
-            y, z = belt + 0.025, side*width*0.352
-            box(x-0.071, y-0.17, z, 0.045, 0.16, 0.047, rubber)
-            for r, x1, color in ((0.103, x-0.008, (74, 77, 83)), (0.086,x+0.003,clear)):
-                polygon([(x1, y+r*math.sin(a), z+r*math.cos(a))
-                         for a in np.linspace(0,math.tau,11,endpoint=False)], (1,0,0), color)
-        elif lamp == "pod":
-            ellipse(1, side*(outer-lw/2), (top+bottom)/2, lh*0.43, lh*0.46, clear, 0.019)
-            ellipse(1, side*(outer-0.096), min(bumper_top-0.064, sill+0.12), 0.054, 0.046, clear, 0.060)
-            x, z, radius = length/2 - spec["fc"]*length+0.055, side*width*0.30, 0.08
-            box(x-0.057, belt-radius*0.38, z, 0.13, radius*1.8, radius*2.1, paint)
-            polygon([(x+0.012, belt+0.036+radius*0.78*math.sin(a), z+radius*0.78*math.cos(a))
-                     for a in np.linspace(0,math.tau,9,endpoint=False)], (1,0,0), clear)
-        else:
-            lift = lh*(0.52 if lamp == "sweep" else 0.31 if lamp == "wedge" else 0.13)
-            shape = [(inner, bottom), (outer-0.036, bottom+lift*0.58), (outer, top+lift*0.32),
-                     (outer-0.085, top+lift*0.38), (inner+0.027, top-lift*0.57)]
-            face(1, [(side*z, y) for z, y in shape], dark, 0.018)
-            mid = (inner+outer)/2, (top+bottom)/2
-            face(1, [(side*(mid[0]+(z-mid[0])*0.93), mid[1]+(y-mid[1])*0.81)
-                     for z,y in shape], clear, 0.023)
-            if lamp in ("wide", "sweep", "wedge"):
-                x = length/2
-                side_quad(x-0.16, bottom+lift*0.48, x-0.012, top-0.006, side, clear)
-        if lamp in ("stalk", "round", "quad", "rect"):
-            z0, z1 = sorted((side*(front_w-0.16), side*(front_w-0.055)))
-            low = max(sill+0.055, min(bottom-0.079, bumper_top-0.064))
-            rect(1, z0, z1, low, low+0.051, amber, 0.061)
-        if name == "Lada Niva":
-            z0, z1 = sorted((side*(front_w-0.21), side*(front_w-0.065)))
-            rect(1, z0, z1, nose-0.086, nose-0.025, amber, 0.021)
-
-    def grille_shape(style, low, high, wide, narrow=None):
-        upper = wide
-        lower = wide*0.8 if narrow is None else narrow
-        outer_pts = [(-lower,low),(lower,low),(upper,high),(-upper,high)]
-        face(1, outer_pts, chrome if style in ("merc", "frame", "shield", "skoda", "crown") else rubber, 0.014)
-        face(1, [(-lower+0.017,low+0.014),(lower-0.017,low+0.014),
-                 (upper-0.017,high-0.014),(-upper+0.017,high-0.014)], dark, 0.019)
-        if style in ("mesh", "merc", "frame", "bar", "shield", "van", "bars", "wing", "crown", "skoda", "vshape"):
-            for f in (0.22, 0.43, 0.64, 0.83):
-                y = low + (high-low)*f
-                w = lower+(upper-lower)*f-0.02
-                rect(1, -w, w, y-0.004, y+0.004, (77, 81, 87), 0.024)
-        return (low+high)/2
-
-    gap = max(0.12, inner-0.023)
-    gy = (top+bottom)/2
-    lower_w = width*(0.26 if grille in ("plain", "intake", "shield") else 0.23)
-    if grille in ("plain", "intake", "honeycomb", "split", "vshape", "slit", "oval"):
-        y = sill + (bumper_top-sill)*0.40
-        rect(1, -lower_w, lower_w, y-0.026, y+0.025, dark, 0.061)
-    if grille == "kidney":
+        # Each housing outlines a photographed lamp family, with the wide-lens types wrapping onto the fender.
         for side in (-1, 1):
-            g = min(0.19, gap-0.004)
-            z = side*(0.025+g*0.50)
-            ellipse(1, z, gy, g/2, lh*0.39, chrome, 0.023)
-            ellipse(1, z, gy, g*0.39, lh*0.30, dark, 0.027)
-    elif grille == "bars":
-        for i in range(-3,4):
-            x = i*0.061
-            rect(1, x-0.019, x+0.019, bottom-0.041, top+0.009, chrome, 0.019)
-            rect(1, x-0.012, x+0.012, bottom-0.030, top+0.001, dark, 0.024)
-    elif grille == "shield":
-        gy = grille_shape(grille, max(sill+0.19,bottom-0.09), top+0.012, width*0.181, width*0.145)
-    elif grille in ("skoda", "merc", "frame", "van", "crown", "mesh"):
-        gy = grille_shape(grille, bottom-0.018, top+0.003, gap)
-    elif grille in ("wing", "split", "slot", "slit", "vshape", "bar", "honeycomb"):
-        gy = grille_shape(grille, top-min(lh*0.81,0.133), top-0.008, gap, gap*0.92)
-    elif grille == "oval":
-        ellipse(1, 0, gy, gap*0.78, lh*0.44, dark, 0.017)
-    emblem = badge(name)
-    if emblem and grille != "kidney":
-        ellipse(1, 0, gy if grille != "plain" else nose-0.059, 0.028, 0.026, chrome, 0.029, 6)
+            if lamp in ("round", "quad"):
+                count = 2 if lamp == "quad" else 1
+                radius = min(lw/(count*2.08), lh/2)
+                for i in range(count):
+                    centre = outer - radius*(1+2.11*i)
+                    ellipse(1, side*centre, (top+bottom)/2, radius, radius*0.99, chrome, 0.021)
+                    ellipse(1, side*centre, (top+bottom)/2, radius*0.84, radius*0.84, clear, 0.025)
+            elif lamp in ("oval", "dual"):
+                if lamp == "dual":
+                    ellipse(1, side*(outer-lw*0.27), (top+bottom)/2, lw*0.285, lh*0.53, dark)
+                    ellipse(1, side*(outer-lw*0.26), (top+bottom)/2, lw*0.246, lh*0.45, clear, 0.02)
+                    ellipse(1, side*(outer-lw*0.74), top-lh*0.58, lw*0.21, lh*0.37, (200, 211, 213), 0.024)
+                else:
+                    ellipse(1, side*(outer-lw/2), (top+bottom)/2, lw*0.50, lh*0.52, dark, 0.016)
+                    ellipse(1, side*(outer-lw/2), (top+bottom)/2, lw*0.46, lh*0.44, clear, 0.022)
+            elif lamp == "stalk":
+                x = spec["ax_f"]+length*0.047
+                y, z = belt + 0.025, side*width*0.352
+                box(x-0.071, y-0.17, z, 0.045, 0.16, 0.047, rubber)
+                for r, x1, color in ((0.103, x-0.008, (74, 77, 83)), (0.086,x+0.003,clear)):
+                    polygon([(x1, y+r*math.sin(a), z+r*math.cos(a))
+                             for a in np.linspace(0,math.tau,11,endpoint=False)], (1,0,0), color)
+            elif lamp == "pod":
+                ellipse(1, side*(outer-lw/2), (top+bottom)/2, lh*0.43, lh*0.46, clear, 0.019)
+                ellipse(1, side*(outer-0.096), min(bumper_top-0.064, sill+0.12), 0.054, 0.046, clear, 0.060)
+                x, z, radius = length/2 - spec["fc"]*length+0.055, side*width*0.30, 0.08
+                box(x-0.057, belt-radius*0.38, z, 0.13, radius*1.8, radius*2.1, paint)
+                polygon([(x+0.012, belt+0.036+radius*0.78*math.sin(a), z+radius*0.78*math.cos(a))
+                         for a in np.linspace(0,math.tau,9,endpoint=False)], (1,0,0), clear)
+            else:
+                lift = lh*(0.52 if lamp == "sweep" else 0.31 if lamp == "wedge" else 0.13)
+                shape = [(inner, bottom), (outer-0.036, bottom+lift*0.58), (outer, top+lift*0.32),
+                         (outer-0.085, top+lift*0.38), (inner+0.027, top-lift*0.57)]
+                face(1, [(side*z, y) for z, y in shape], dark, 0.018)
+                mid = (inner+outer)/2, (top+bottom)/2
+                face(1, [(side*(mid[0]+(z-mid[0])*0.93), mid[1]+(y-mid[1])*0.81)
+                         for z,y in shape], clear, 0.023)
+                if lamp in ("wide", "sweep", "wedge"):
+                    x = length/2
+                    side_quad(x-0.16, bottom+lift*0.48, x-0.012, top-0.006, side, clear)
+            if lamp in ("stalk", "round", "quad", "rect"):
+                z0, z1 = sorted((side*(front_w-0.16), side*(front_w-0.055)))
+                low = max(sill+0.055, min(bottom-0.079, bumper_top-0.064))
+                rect(1, z0, z1, low, low+0.051, amber, 0.061)
+            if name == "Lada Niva":
+                z0, z1 = sorted((side*(front_w-0.21), side*(front_w-0.065)))
+                rect(1, z0, z1, nose-0.086, nose-0.025, amber, 0.021)
 
-    rear_top = tail-0.042
-    rw = min(rw*scale, rear_w-0.16)
-    rh = min(rh*scale, max(0.09, rear_top-sill-0.174))
-    for side in (-1,1):
-        z0 = rear_w-0.045
-        z1 = z0-rw
-        bottom = rear_top-rh
-        if rear_style in ("wing", "band"):
-            outline = [(z1,bottom+rh*0.24),(z0-0.032,bottom),(z0,rear_top),(z1+0.008,rear_top-rh*0.21)]
-        elif rear_style in ("upright", "pillar"):
-            outline = [(z1+rw*0.17,bottom),(z0-0.009,bottom),(z0,rear_top),(z1,rear_top-0.015)]
-        else:
-            outline = [(z1,bottom),(z0,bottom),(z0,rear_top),(z1,rear_top)]
-        face(-1, [(side*z,y) for z,y in outline], red, 0.017)
-        a,b = sorted((side*(z1+rw*0.13), side*(z0-rw*0.10)))
-        if rear_style == "roundpair":
-            for frac in (0.26,0.72):
-                ellipse(-1, side*(z1+rw*frac), bottom+rh*0.54, rw*0.17, rh*0.35, (216, 55, 61), 0.023)
-        else:
-            rect(-1, a,b, bottom+rh*0.51, bottom+rh*0.71, clear if rear_style == "wing" else amber, 0.022)
-        if rear_style in ("wing", "pillar", "upright"):
-            x = -length/2
-            reach = 0.14 if rear_style == "wing" else 0.08
-            side_quad(x+0.014, bottom+rh*0.15, x+reach, rear_top-0.012, side, red)
-    if rear_style == "band":
-        rect(-1, -rear_w+rw+0.035, rear_w-rw-0.035, rear_top-rh*0.70, rear_top-rh*0.31, (85,29,36), 0.017)
-    for end, h, depth in ((1, sill+0.052, 0.066), (-1, min(tail-0.145,sill+0.235), 0.026)):
-        rect(end, -0.235, 0.235, h, h+0.093, (223,226,222), depth)
-        rect(end, -0.235, -0.213, h, h+0.093, (39,79,146), depth+0.004)
+        def grille_shape(style, low, high, wide, narrow=None):
+            upper = wide
+            lower = wide*0.8 if narrow is None else narrow
+            outer_pts = [(-lower,low),(lower,low),(upper,high),(-upper,high)]
+            face(1, outer_pts, chrome if style in ("merc", "frame", "shield", "skoda", "crown") else rubber, 0.014)
+            face(1, [(-lower+0.017,low+0.014),(lower-0.017,low+0.014),
+                     (upper-0.017,high-0.014),(-upper+0.017,high-0.014)], dark, 0.019)
+            if style in ("mesh", "merc", "frame", "bar", "shield", "van", "bars", "wing", "crown", "skoda", "vshape"):
+                for f in (0.22, 0.43, 0.64, 0.83):
+                    y = low + (high-low)*f
+                    w = lower+(upper-lower)*f-0.02
+                    rect(1, -w, w, y-0.004, y+0.004, (77, 81, 87), 0.024)
+            return (low+high)/2
+
+        gap = max(0.12, inner-0.023)
+        gy = (top+bottom)/2
+        lower_w = width*(0.26 if grille in ("plain", "intake", "shield") else 0.23)
+        if grille in ("plain", "intake", "honeycomb", "split", "vshape", "slit", "oval"):
+            y = sill + (bumper_top-sill)*0.40
+            rect(1, -lower_w, lower_w, y-0.026, y+0.025, dark, 0.061)
+        if grille == "kidney":
+            for side in (-1, 1):
+                g = min(0.19, gap-0.004)
+                z = side*(0.025+g*0.50)
+                ellipse(1, z, gy, g/2, lh*0.39, chrome, 0.023)
+                ellipse(1, z, gy, g*0.39, lh*0.30, dark, 0.027)
+        elif grille == "bars":
+            for i in range(-3,4):
+                x = i*0.061
+                rect(1, x-0.019, x+0.019, bottom-0.041, top+0.009, chrome, 0.019)
+                rect(1, x-0.012, x+0.012, bottom-0.030, top+0.001, dark, 0.024)
+        elif grille == "shield":
+            gy = grille_shape(grille, max(sill+0.19,bottom-0.09), top+0.012, width*0.181, width*0.145)
+        elif grille in ("skoda", "merc", "frame", "van", "crown", "mesh"):
+            gy = grille_shape(grille, bottom-0.018, top+0.003, gap)
+        elif grille in ("wing", "split", "slot", "slit", "vshape", "bar", "honeycomb"):
+            gy = grille_shape(grille, top-min(lh*0.81,0.133), top-0.008, gap, gap*0.92)
+        elif grille == "oval":
+            ellipse(1, 0, gy, gap*0.78, lh*0.44, dark, 0.017)
+        emblem = badge(name)
+        if emblem and grille != "kidney":
+            ellipse(1, 0, gy if grille != "plain" else nose-0.059, 0.028, 0.026, chrome, 0.029, 6)
+
+    if custom_r:
+        for kind, pts, *central in custom_r:
+            for sd in ((1,) if central else (-1, 1)):
+                face(-1, [(sd*z, y) for z, y in (pts if sd > 0 else pts[::-1])], FACE_COLOURS[kind], FACE_DEPTH.get(kind, 0.016))
+    else:
+        rear_top = tail-0.042
+        rw = min(rw*scale, rear_w-0.16)
+        rh = min(rh*scale, max(0.09, rear_top-sill-0.174))
+        for side in (-1,1):
+            z0 = rear_w-0.045
+            z1 = z0-rw
+            bottom = rear_top-rh
+            if rear_style in ("wing", "band"):
+                outline = [(z1,bottom+rh*0.24),(z0-0.032,bottom),(z0,rear_top),(z1+0.008,rear_top-rh*0.21)]
+            elif rear_style in ("upright", "pillar"):
+                outline = [(z1+rw*0.17,bottom),(z0-0.009,bottom),(z0,rear_top),(z1,rear_top-0.015)]
+            else:
+                outline = [(z1,bottom),(z0,bottom),(z0,rear_top),(z1,rear_top)]
+            face(-1, [(side*z,y) for z,y in outline], red, 0.017)
+            a,b = sorted((side*(z1+rw*0.13), side*(z0-rw*0.10)))
+            if rear_style == "roundpair":
+                for frac in (0.26,0.72):
+                    ellipse(-1, side*(z1+rw*frac), bottom+rh*0.54, rw*0.17, rh*0.35, (216, 55, 61), 0.023)
+            else:
+                rect(-1, a,b, bottom+rh*0.51, bottom+rh*0.71, clear if rear_style == "wing" else amber, 0.022)
+            if rear_style in ("wing", "pillar", "upright"):
+                x = -length/2
+                reach = 0.14 if rear_style == "wing" else 0.08
+                side_quad(x+0.014, bottom+rh*0.15, x+reach, rear_top-0.012, side, red)
+        if rear_style == "band":
+            rect(-1, -rear_w+rw+0.035, rear_w-rw-0.035, rear_top-rh*0.70, rear_top-rh*0.31, (85,29,36), 0.017)
+    if not (custom_f or custom_r):
+        for end, h, depth in ((1, sill+0.052, 0.066), (-1, min(tail-0.145,sill+0.235), 0.026)):
+            rect(end, -0.235, 0.235, h, h+0.093, (223,226,222), depth)
+            rect(end, -0.235, -0.213, h, h+0.093, (39,79,146), depth+0.004)
     return face
 
 
