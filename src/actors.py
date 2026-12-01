@@ -2809,6 +2809,9 @@ class Traffic:
             return
         if self.clogged and (e["a"] in self.clogged or e["b"] in self.clogged):
             return                                            # never feed a jammed junction
+        lanes = lane_count(e, 1) + (0 if e["ow"] else lane_count(e, -1))
+        if rng.random() > min(1.0, 0.1 + 0.15 * lanes):      # multi-lane roads get most of the cars, side streets few
+            return
         c = Car()
         c.e = ei
         c.d = 1 if (e["ow"] or rng.random() < .5) else -1
@@ -5723,7 +5726,7 @@ class Sim:
         ev = self.ev
         self.clock.update(dt)
         inp = self.stations.update(dt, inp) or inp                # fill-up / car wash for the player's car
-        self.traffic.target = max(6, int(self.base_cars * self.clock.traffic * self.dens_traffic))
+        self.traffic.target = max(6, int(self.base_cars * 1.5 * self.clock.traffic * self.dens_traffic))
         self.peds.target = max(6, int(self.base_peds * self.clock.peds * self.dens_peds))
         if getattr(self, "jack", None) is not None:              # the carjack plays out; the controls wait
             self._tick_jack(dt)
