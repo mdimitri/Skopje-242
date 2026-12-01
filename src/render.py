@@ -1170,6 +1170,9 @@ class Renderer:
         for b in sim.bodies:
             if self._in(b.x, b.y, rect, gy=b.az):
                 tint = WHITE if not b.exploded else rl.Color(70, 70, 70, 255)
+                fd_ = getattr(b, "fade", 1.0)
+                if fd_ < 1.0:                                  # a wreck / finished crew truck fading away
+                    tint = rl.Color(tint.r, tint.g, tint.b, max(0, int(255 * fd_)))
                 gy = b.az if b.az is not None else w.ground_y(b.x, b.y)
                 m = self.car_model(b)
                 if not (math.isfinite(b.pitch) and math.isfinite(b.roll)):     # a broken tilt would draw the car nowhere (only its shadow)
@@ -1406,7 +1409,7 @@ class Renderer:
                 if rt_ is not None and rt_ <= gy + 0.7:
                     hf_ = max(hf_, rt_)
             if self._near(x, z):
-                self._proj_shadow(m, M, hf_ if hf_ is not None else gy, 75)
+                self._proj_shadow(m, M, hf_ if hf_ is not None else gy, int(75 * tint.a / 255))
             rear_basis = M
             if kind == vehicles.ARTIC_BUS:
                 rear_basis = self._bus_rear(M, bus_bends[ckey], x, z, gy, tint)

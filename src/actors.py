@@ -1093,6 +1093,7 @@ def collide_bodies(a, b, ma=1.0, mb=1.0):
 
 
 # ===================================================================== pedestrians
+WRECK_FADE = 12.0                # s a burnt-out wreck takes to fade away once its time is up (a fifth of that out of view)
 CLEAR_GAME_MIN = 20.0             # bodies and burnt wrecks stay this many in-game minutes
 
 
@@ -6134,7 +6135,15 @@ class Sim:
                 keep.append(b)
                 continue
             d2 = (b.x - fx) ** 2 + (b.y - fy) ** 2
-            if d2 > 420 ** 2 or (b.exploded and b.age > clear_secs(self) and not self.services.has_job_for(b)):
+            if b.exploded and b.age > clear_secs(self) and not self.services.has_job_for(b):
+                vr = getattr(self, "view_rect", None)         # a burnt-out wreck fades slowly in view, fast out of it
+                seen = d2 < LOD_NEAR2 or (d2 < LOD_FAR2 if vr is None else vr[0] < b.x < vr[2] and vr[1] < b.y < vr[3])
+                b.fade = getattr(b, "fade", 1.0) - dt / (WRECK_FADE if seen else WRECK_FADE / 5.0)
+                if b.fade <= 0.0:
+                    if b.model is not None:
+                        self.ev("free_model", model=b.model)
+                    continue
+            if d2 > 420 ** 2:
                 if b.model is not None:
                     self.ev("free_model", model=b.model)
                 continue

@@ -35,7 +35,9 @@ LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.05)       # m above ground_y
 GUN = 3.6                         # the spray gun hangs this far behind the paint truck's centre
 BAKE_T = 3.0                      # s of the crews' clock before paint is baked into the cell mesh
 DRY_T = 100.0                     # s the paint stays wet
-LEAVE_SPEED = 8.0
+PARK_T = 20.0                     # s the finished crew stands parked, its spinner turning ("done")
+FADE_T = 8.0                      # s it then takes to fade away
+OFF_VIEW = 6.0                    # out of the player's view the whole park-and-fade runs this much faster
 MARKED = {"primary", "secondary", "tertiary", "trunk", "unclassified", "residential"}
 BLACK_WET, BLACK_DRY = (26, 26, 30, 255), (50, 50, 53, 236)       # a black-out band dries to dark grey, nearly opaque
 WHITE_WET, WHITE_DRY = (255, 255, 255), (255, 255, 255)
@@ -75,7 +77,10 @@ class Convoy:
         lw = (hi - lo) / n
         self.cone_lat = self.lane - lw / 2 + 0.3                  # cones stand just inside the lane, on its centre-side line
         self.sp = s0                                              # paint truck's distance along the street (in the direction of travel)
-        self.state = "work"                                       # work -> pack (collect the cones) -> leave
+        self.state = "work"                                       # work -> pack (collect the cones) -> park (stand, spinner, fade away)
+        self.done_t = 0.0                                         # park: seconds the crew has been done (the clock runs faster out of view)
+        self.lat = self.lane                                      # the trucks' lateral offset: eases towards the kerb when parking
+        self.park_lat = self.lane + max(0.0, lw / 2 - 1.0)
         self.t = 0.0
         self.cones = []
         self.last_cone = s0
@@ -215,43 +220,47 @@ class Convoy:
             if not self.cones or self.t > 600.0:
                 for c in list(self.cones):
                     self._take(c)
-                self._begin_leave()
-        elif self.state == "leave":
-            self.pace = LEAVE_SPEED
+                self._begin_park()
+        if self.state == "park":
+            self.pace = 0.0
+            self._park(dt)
         for v in self.veh:
             self._drive(v, dt)
         for wk in self.workers:
             self._walk(wk, dt)
-        if self.state == "leave" and not self.veh:
+        if self.state == "park" and not self.veh:
             self.done = True
 
-    def _begin_leave(self):
-        """Extend the route over the junction ahead (the straightest street on) so the trucks drive away instead of vanishing."""
-        self.state = "leave"
-        tr = self.cr.sim.traffic
-        ei, d = self.route[-1]
-        for _ in range(3):
-            e = self.w.edges[ei]
-            node = e["b"] if d == 1 else e["a"]
-            head = tr._head(e, d, True)
-            best, bd = None, 0.9
-            for ej in tr._node_edges.get(node, ()):
-                if ej == ei:
-                    continue
-                f = self.w.edges[ej]
-                dd = 1 if f["a"] == node else -1
-                if f["ow"] and dd == -1:
-                    continue
-                turn = abs((tr._head(f, dd, False) - head + math.pi) % (2 * math.pi) - math.pi)
-                if turn < bd:
-                    best, bd = (ej, dd), turn
-            if best is None:
-                break
-            self.route.append(best)
-            ei, d = best
-        for wk in self.workers:                                    # the crew gets on the trucks: they leave the road
+    def _begin_park(self):
+        """The work is done: the trucks stay where they are (no driving off into traffic), the crew gets in and a spinner shows 'done'."""
+        self.state = "park"
+        for wk in self.workers:
             self._drop_worker(wk)
         self.workers = []
+
+    def off_view(self):
+        """True when the leading truck is off screen (the camera's ground rectangle) and not right beside the player."""
+        b = self.veh[0][0] if self.veh else None
+        if b is None:
+            return True
+        sim = self.cr.sim
+        fx, fy = sim.focus()[:2]
+        if (b.x - fx) ** 2 + (b.y - fy) ** 2 < actors.LOD_NEAR2:
+            return False
+        vr = getattr(sim, "view_rect", None)
+        if vr is None:
+            return (b.x - fx) ** 2 + (b.y - fy) ** 2 > actors.LOD_FAR2
+        return not (vr[0] < b.x < vr[2] and vr[1] < b.y < vr[3])
+
+    def _park(self, dt):
+        """Stand parked for PARK_T, then fade the trucks out over FADE_T; both run OFF_VIEW times faster when the player cannot see them."""
+        self.done_t += dt * (OFF_VIEW if self.off_view() else 1.0)
+        self.lat += max(-1.0 * dt, min(1.0 * dt, self.park_lat - self.lat))
+        f = 1.0 - max(0.0, self.done_t - PARK_T) / FADE_T
+        for v in list(self.veh):
+            v[0].fade = max(0.0, f)
+            if f <= 0.0:
+                self._remove_vehicle(v)
 
     def _drop_worker(self, wk):
         p = wk[0]
@@ -260,23 +269,10 @@ class Convoy:
 
     def _drive(self, v, dt):
         b, gap, ridx, s = v
-        target = self.sp + gap if self.state != "leave" else s + LEAVE_SPEED * dt
-        if self.state != "leave":
-            s = target
-        else:
-            s = target
-            ei, d = self.route[ridx]
-            L = self.w.edges[ei]["len"]
-            if s > L:
-                if ridx + 1 >= len(self.route):
-                    self._remove_vehicle(v)
-                    return
-                s -= L
-                ridx += 1
+        s = self.sp + gap
         v[2], v[3] = ridx, s
         ei, d = self.route[ridx]
-        lat = actors.Traffic.lanes_of(self.w.edges[ei], d)[-1] if ridx else self.lane
-        x, y, h = self.pose(ridx, s, lat)
+        x, y, h = self.pose(ridx, s, self.lat)
         k = 1.0 - math.exp(-8.0 * dt)
         if b.age < 0.05 or math.hypot(x - b.x, y - b.y) > 12.0:
             k = 1.0
@@ -422,6 +418,8 @@ class Crews:
         t = self.now
         for cv in self.convoys:
             for b, _g, _r, _s in cv.veh:
+                if cv.state == "park":                                                            # done: the lights are off
+                    continue
                 if not (rect[0] - 30 < b.x < rect[2] + 30 and rect[1] - 30 < b.y < rect[3] + 30):
                     continue
                 ca, sa = math.cos(b.h), math.sin(b.h)
@@ -627,7 +625,9 @@ class Crews:
 
     def draw3d(self, rect, ground_y, rl):
         """Fresh paint (black-out bands and wet-to-dry lines) and the cones, as flat quads / small cones just above the road."""
-        if not self.paint and not self.cone_bodies:
+        parked = [cv for cv in self.convoys if cv.state == "park" and cv.veh]
+        svc = self._services(self.sim)
+        if not self.paint and not self.cone_bodies and not parked and not svc:
             return
         now = self.now
         rl.rl_disable_depth_mask()
@@ -714,6 +714,19 @@ class Crews:
                 gy = ground_y(b.x, b.y)
                 self._cone(rl, b.x, gy, b.y)
             rl.rl_end()
+        if parked or svc:
+            rl.rl_disable_depth_mask()
+            rl.rl_begin(rl.RL_TRIANGLES)
+            for cv in parked:
+                for v in cv.veh:
+                    b = v[0]
+                    if rect[0] - 6 < b.x < rect[2] + 6 and rect[1] - 6 < b.y < rect[3] + 6:
+                        self._spinner(rl, b.x, b.y, ground_y(b.x, b.y), vehicles.DIMS[b.kind][4], now, getattr(b, "fade", 1.0))
+            for x, y, top, glyph in svc:
+                if rect[0] - 6 < x < rect[2] + 6 and rect[1] - 6 < y < rect[3] + 6:
+                    self._spinner(rl, x, y, ground_y(x, y), top, now, 1.0, glyph)
+            rl.rl_end()
+            rl.rl_enable_depth_mask()
 
     @staticmethod
     def _cone(rl, x, gy, z):
@@ -737,3 +750,45 @@ class Crews:
         for k in (0, 1, 2, 0, 2, 3):
             px, pz = ((-f, -f), (f, -f), (f, f), (-f, f))[k]
             rl.rl_vertex3f(x + px, gy + 0.035, z + pz)
+
+    @staticmethod
+    def _services(sim):
+        """(x, y, top height, glyph) of the targets the emergency crews are working on: a plus over a patient being revived, a flame over a burning car being put out."""
+        out = []
+        sv = getattr(sim, "services", None)
+        for j in (sv.jobs if sv is not None else ()):
+            t = j.target
+            if t is None:
+                continue
+            if j.kind == "amb" and j.state == "treat":
+                out.append((t.x, t.y, 1.0, "plus"))
+            elif j.kind == "fire" and j.state == "work" and hasattr(t, "kind"):
+                out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire"))
+        return out
+
+    @staticmethod
+    def _spinner(rl, x, z, gy, top, now, fade, glyph="done"):
+        """A green loading ring (270 degree arc, bright at its head) turning above something, with a flat sign inside: plus (reviving) or flame (fire)."""
+        y = gy + top + 1.4 + 0.08 * math.sin(now * 2.0)
+        n, r0, r1 = 14, 0.55, 0.85
+        a0 = -now * 4.0
+        both = (0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2)                      # both faces: seen from above or below
+        col = (90, 235, 120) if glyph == "done" else (255, 90, 80) if glyph == "plus" else (255, 150, 40)
+        for i in range(n):
+            t0, t1 = i / n, (i + 1) / n
+            u0, u1 = a0 + 4.71 * t0, a0 + 4.71 * t1
+            rl.rl_color4ub(*col, int(235 * fade * (0.15 + 0.85 * t1)))
+            q = ((x + r0 * math.cos(u0), y, z + r0 * math.sin(u0)), (x + r1 * math.cos(u0), y, z + r1 * math.sin(u0)),
+                 (x + r1 * math.cos(u1), y, z + r1 * math.sin(u1)), (x + r0 * math.cos(u1), y, z + r0 * math.sin(u1)))
+            for k in both:
+                rl.rl_vertex3f(*q[k])
+        shapes = []                                                       # (colour, polygon in ring units: x, z) of the sign
+        if glyph == "plus":
+            shapes = [((255, 255, 255), [(-.34, -.1), (.34, -.1), (.34, .1), (-.34, .1)]), ((255, 255, 255), [(-.1, -.34), (.1, -.34), (.1, .34), (-.1, .34)])]
+        elif glyph == "fire":
+            shapes = [((255, 110, 20), [(-.3, .3), (.3, .3), (.36, -.02), (0, -.42), (-.36, -.02)]), ((255, 220, 70), [(-.14, .28), (.14, .28), (.17, .08), (0, -.16), (-.17, .08)])]
+        for c, poly in shapes:
+            rl.rl_color4ub(*c, int(240 * fade))
+            for m in range(1, len(poly) - 1):                             # fan, both faces
+                for k in (0, m, m + 1, 0, m + 1, m):
+                    rl.rl_vertex3f(x + poly[k][0], y + 0.01, z + poly[k][1])
