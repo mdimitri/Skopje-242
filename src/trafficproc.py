@@ -240,6 +240,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 psent[pid] = None
                 pd.list.append(q)
             tr.target = msg["target"]
+            tr.travel = msg.get("travel")
             lo, hi = msg["own"]
             tr.owns = None if lo == -math.inf and hi == math.inf else (lambda x, lo=lo, hi=hi: lo <= x < hi)
             live_g = set()
@@ -724,7 +725,7 @@ class TrafficProc:
         counts = np.bincount([self.owner.get(c.uid, 0) for c in cars], minlength=n).tolist() if n > 1 else None
         room = max(0, tr.target - len(cars)) if n > 1 else 0               # free places in the whole target, spawned by the ring's shares
         edges = [-math.inf] + [float(e) for e in self.sh.edges] + [math.inf]
-        base = {"dt": dt, "fx": fx, "fy": fy, "aggro": getattr(sim, "aggro", 1),
+        base = {"travel": getattr(tr, "travel", None), "dt": dt, "fx": fx, "fy": fy, "aggro": getattr(sim, "aggro", 1),
                 "hour": sim.clock.hour, "cspeed": sim.clock.speed,
                 "closed": trn.closed if trn is not None else set(),
                 "sig_t": lights.t if lights is not None else 0.0, "sig_pre": lights.pre if lights is not None else {},

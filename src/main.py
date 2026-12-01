@@ -2639,6 +2639,7 @@ def main():
         else:
             tgt_ppm = (sw / 60.0) * user_zoom * cfg["zoom_walk"]                                                 # zoom 1 = 60 m across
         tgt_ppm = max(tgt_ppm, (0.97 if sim.mode == "car" else 3.64) / 0.6)     # the farthest zoom-out is 60% of what it was (ppm floor = old floor / 0.6)
+        tgt_ppm = max(tgt_ppm, sw / actors.MINIMAP_SPAN)       # never see more ground than the minimap shows (cars and walkers behind it are gone)
         ppm += (tgt_ppm - ppm) * min(1.0, 2.5 * dt)
         sim.view_r = max(150.0, min(300.0, 1250.0 / max(ppm, 1.0) + 60.0))      # parked cars are placed this far round the camera
         k = min(1.0, 6.0 * dt) if sim.mode == "car" else -math.expm1(-6.0 * dt)

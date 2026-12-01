@@ -908,6 +908,14 @@ LOD_FAR2 = 100.0 ** 2          # beyond this distance from the player cars and w
 LOD_MID2 = 70.0 ** 2           # on screen beyond this distance from the focus walkers step every second frame
 LOD_NEAR2 = 35.0 ** 2          # always full rate this close to the player, whatever the camera shows
 _CELL = 10.0
+MINIMAP_SPAN = 380.0           # ground the minimap shows across (hud.py); the camera never zooms out further than this
+BEHIND_R = MINIMAP_SPAN / 2 * 1.15      # cars and walkers this far behind the player's travel direction (15 % beyond the minimap edge) are removed
+
+
+def behind(travel, fx, fy, x, y):
+    """True when (x, y) lies behind the player (focus fx, fy; travel = unit vector of the direction of travel) and beyond BEHIND_R."""
+    dx, dy = x - fx, y - fy
+    return dx * travel[0] + dy * travel[1] < 0.0 and dx * dx + dy * dy > BEHIND_R * BEHIND_R
 
 
 def _lod_far(owner, x, y, d2):
@@ -1348,6 +1356,7 @@ class Peds:
         self.rng = rng
         self.list = []
         self.target = target
+        self.travel = None           # unit vector of the player's direction of travel: nobody spawns behind (set by Sim, see behind())
         self.walker = None           # set by Sim each frame while the player is on foot (fighters chase it)
         self.sim = None              # the Sim (language / aggression settings, places, clock)
         self.hall = None             # f(x, y) -> True inside the GTC mall (mall.Mall.in_hall), set by main
@@ -1388,6 +1397,8 @@ class Peds:
             return
         if (p.x - px) ** 2 + (p.y - py) ** 2 < rmin * rmin * 0.7:
             return
+        if self.travel is not None and behind(self.travel, px, py, p.x, p.y):
+            return                                            # it would be removed straight away
         self.list.append(p)
 
     def adopt(self, p, keep_heading=False):
@@ -2429,6 +2440,7 @@ class Traffic:
         self.cars = []
         self.target = target
         self.ghosts = ()             # cars of a neighbouring worker shard (trafficproc.py): seen by everything, never stepped or counted
+        self.travel = None           # unit vector of the player's direction of travel: nothing spawns behind (set by Sim, see behind())
         self.owns = None             # worker shard: x -> True when a new car may be spawned here
         self.hash = {}
         self.hblk = {}
@@ -2894,6 +2906,8 @@ class Traffic:
             return
         if self.owns is not None and not self.owns(c.x):
             return
+        if self.travel is not None and behind(self.travel, px, py, c.x, c.y):
+            return                                            # it would be removed straight away
         for o in self.cars:
             if abs(o.x - c.x) < 8 and abs(o.y - c.y) < 8:
                 return
@@ -5729,6 +5743,25 @@ class Sim:
         self.walker.az = b.az
         self.mode = "foot"
 
+    def _despawn_behind(self, fx, fy):
+        """Cars and walkers 15 % beyond the minimap edge, behind the direction the player travels, are removed (the spawners refill ahead).
+        Never what the camera shows, and only ambient traffic and walkers: police, crews, fighters, heroes and the player's own cars are not touched."""
+        who = self.car if self.mode == "car" else self.walker
+        vr = getattr(self, "view_rect", None)
+        if who is None or vr is None or self.peds.extra:
+            self.traffic.travel = self.peds.travel = None
+            return
+        t = (math.cos(who.h), math.sin(who.h))
+        self.traffic.travel = self.peds.travel = t
+
+        def gone(o):
+            return behind(t, fx, fy, o.x, o.y) and not (vr[0] - 25 < o.x < vr[2] + 25 and vr[1] - 25 < o.y < vr[3] + 25)
+        cars = self.traffic.cars
+        cars[:] = [c for c in cars if not (c.stn is None and gone(c))]
+        pl = self.peds.list
+        if any(p.mode == "walk" for p in pl):
+            self.peds.list = [p for p in pl if not (p.mode == "walk" and p.foe is None and not p.encounter and not p.work_role and p.pose is None and gone(p))]
+
     def _traffic_crashes(self):
         ev, rng = self.ev, self.rng
         tp = getattr(self, "tproc", None)
@@ -6128,6 +6161,7 @@ class Sim:
         self._cull_t -= dt
         if self._cull_t <= 0 and not self.client:                       # thin the crowd / traffic when the clock says it is quiet
             self._cull_t = 0.2
+            self._despawn_behind(fx, fy)
             cars = self.traffic.cars
             if len(cars) > self.traffic.target + 2:
                 far = max(cars, key=lambda c: (c.x - fx) ** 2 + (c.y - fy) ** 2)
