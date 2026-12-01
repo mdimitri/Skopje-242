@@ -1356,6 +1356,8 @@ def main():
             elif kind == "alight":
                 aud.play("bus_door", 0.6)
                 hud.set_banner(trains.TXT_ALIGHT if d.get("train") else TXT("main.0008"), 2.0)
+            elif kind == "bleed":
+                streamer.add_decal(("d", d["x"], d["y"], rng.uniform(0.25, 0.5), (150, 20, 24, 190)))
             elif kind == "ped_shot":
                 aud.at("bullet_flesh", d["x"], d["y"], 1.0, ref=12.0)
                 streamer.add_decal(("d", d["x"], d["y"], 0.8, (150, 20, 24, 200)))

@@ -1201,10 +1201,10 @@ class Renderer:
         far2 = 90.0 ** 2 if self._ppm < 4.0 else 1e18                  # zoomed far out, people beyond 90 m from the view centre are 1-2 pixel dots: not worth a draw call each
         mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
         for p in sim.peds.list:
-            if self._in(p.x, p.y, rect, gy=p.gz) and ((p.x - mcx) ** 2 + (p.y - mcz) ** 2 < far2 or p.mode in ("dead", "ko", "fight")):
+            if self._in(p.x, p.y, rect, gy=p.gz) and ((p.x - mcx) ** 2 + (p.y - mcz) ** 2 < far2 or p.mode in ("dead", "ko", "fight") or getattr(p, "down_t", 0.0) > 0.0):
                 if p.mode in ("dead", "air"):
                     frame, y = 2, p.hy
-                elif p.mode == "ko":
+                elif p.mode == "ko" or getattr(p, "down_t", 0.0) > 0.0:
                     frame, y = 2, 0.0
                 elif p.mode == "fight":
                     frame, y = (p.atk_kind if p.atk_t > 0 else self._gait(p.arch, p.anim, True)), 0.0
@@ -1229,7 +1229,7 @@ class Renderer:
                     frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
                 pg = p.gz if p.gz is not None else w.ground_y(p.x, p.y)
                 peds.append((p.x, y + pg, p.y, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg))
-                if p.mode not in ("dead", "ko") and not self._near(p.x, p.y):
+                if p.mode not in ("dead", "ko") and getattr(p, "down_t", 0.0) <= 0.0 and not self._near(p.x, p.y):
                     sh.append((p.x, p.y, p.h, 0.14, 0.24, 60, pg, 1.75))
         dogs = getattr(sim, "dogs", None)
         if dogs is not None:                                           # stray dogs: small, so culled early when zoomed out

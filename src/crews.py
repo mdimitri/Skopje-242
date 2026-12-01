@@ -764,6 +764,9 @@ class Crews:
                 out.append((t.x, t.y, 1.0, "plus"))
             elif j.kind == "fire" and j.state == "work" and hasattr(t, "kind"):
                 out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire"))
+        for q in sim.peds.list:                                           # a shot-down officer / soldier lying 10 s: the ring turns over them
+            if getattr(q, "down_t", 0.0) > 0.0:
+                out.append((q.x, q.y, 0.3, "plus"))
         return out
 
     @staticmethod

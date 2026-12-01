@@ -546,7 +546,7 @@ class Wanted:
                     out.append((u.body.x, u.body.y, "heli"))
                 continue
             for p in u.crew:
-                if p.mode == "guard":
+                if p.mode == "guard" and getattr(p, "down_t", 0.0) <= 0.0:
                     out.append((p.x, p.y, "foot"))
             if u.body is not None and u.state in ("drive", "recall", "leave") and u.body.alive and u.role != "block":
                 out.append((u.body.x, u.body.y, "car"))
@@ -555,7 +555,7 @@ class Wanted:
             for c in cmp_.list:
                 if c.active and c.kind == "police":
                     for p in c.guards:
-                        if p.mode == "guard":
+                        if p.mode == "guard" and getattr(p, "down_t", 0.0) <= 0.0:
                             out.append((p.x, p.y, "foot"))
         return out
 
@@ -623,7 +623,7 @@ class Wanted:
         for u in self.units:
             for p in u.crew:
                 d2 = (p.x - me.x) ** 2 + (p.y - me.y) ** 2
-                if p.mode == "guard" and d2 < bd and d2 < 70.0 ** 2:
+                if p.mode == "guard" and getattr(p, "down_t", 0.0) <= 0.0 and d2 < bd and d2 < 70.0 ** 2:
                     best, bd = p, d2
         if best is None:
             return
@@ -1377,6 +1377,9 @@ class Wanted:
         sim, w = self.sim, self.sim.w
         cmp_ = getattr(sim, "compounds", None)
         if cmp_ is not None and cmp_.bust is not None:               # the player is being cuffed: everybody holds still
+            p.v = 0.0
+            return
+        if getattr(p, "down_t", 0.0) > 0.0:                          # knocked down by a bullet: lies there (projectiles.py counts the 10 s)
             p.v = 0.0
             return
         role = p.w_role

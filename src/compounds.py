@@ -866,6 +866,9 @@ class Compounds:
         chasers = set(id(q) for q in near[: (2 if c.state == "warn" else 6)]) if c.state != "calm" else set()
         shooting = 0
         for p in live:
+            if getattr(p, "down_t", 0.0) > 0.0:                                # knocked down by a bullet: lies there
+                p.v = 0.0
+                continue
             p.gcd = max(0.0, p.gcd - dt)
             p.said = max(0.0, p.said - dt)
             tx, ty, sp = None, None, 0.0

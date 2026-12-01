@@ -34,6 +34,13 @@ class Projectiles:
         self.list.append([x, y, math.cos(ang) * sp, math.sin(ang) * sp, 0.0, reach, dmg, kind, z, src])
 
     def update(self, dt):
+        for q in self.sim.peds.list:                            # knocked-down police / soldiers: the 10 s on the ground, bleeding
+            if getattr(q, "down_t", 0.0) > 0.0:
+                q.down_t -= dt
+                q.bleed_t = getattr(q, "bleed_t", 0.0) - dt
+                if q.bleed_t <= 0.0:
+                    q.bleed_t = 0.6
+                    self.sim.ev("bleed", x=q.x + self.sim.rng.uniform(-0.3, 0.3), y=q.y + self.sim.rng.uniform(-0.3, 0.3))
         keep = []
         for p in self.list:
             sp = math.hypot(p[2], p[3]) or 1.0
@@ -142,8 +149,16 @@ class Projectiles:
         if what == "ped":
             q = obj
             q.hp -= dmg
-            if q.mode == "guard":                               # guards stand their ground (compounds.py reacts)
+            if q.mode == "guard":                               # police and soldiers: the first hit knocks them down for 10 s (bleeding), a second kills
                 sim.ev("hit", x=q.x, y=q.y, kick=True, npc=npc)
+                if kind == "shell30" or getattr(q, "down_t", 0.0) > 0.0:
+                    q.hp = 0.0
+                else:
+                    q.down_t, q.bleed_t = 10.0, 0.0
+                    q.vx = q.vy = 0.0
+                    q.hp = max(q.hp, 1.0)
+                    q.ghp = min(q.ghp, q.hp - 0.02) if hasattr(q, "ghp") else 0.0       # a hit guard: compounds.py takes the gloves off
+                    sim.ev("ped_down", x=q.x, y=q.y)
                 if q.hp <= 0:
                     q.mode, q.t = "dead", sim.clear_time()
                     sim.stats["peds"] += 1
@@ -154,6 +169,8 @@ class Projectiles:
             q.vx, q.vy = fx * 3, fy * 3
             sim.ev("hit", x=q.x, y=q.y, kick=True, npc=npc)
             pay = PAY["ped"]
+            if q.hp > 0 and sim.rng.random() < 0.85:           # one bullet kills most pedestrians and services
+                q.hp = 0.0
             if q.hp <= 0:
                 q.mode, q.t = "dead", sim.clear_time()
                 sim.stats["peds"] += 1
