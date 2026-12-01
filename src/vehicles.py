@@ -203,8 +203,21 @@ def rear_axle_x(kind):
 
 HALF_L = [d[0] / 2 for d in DIMS]                              # the body itself, no padding: what fits physically may pass
 HALF_W = [d[1] / 2 for d in DIMS]
-TRAFFIC_W = [v[5] for v in _V]
-PARKED_KINDS = [i for i in range(N) if not LARGE[i] and STYLE[i] != "tractor" for _ in range(_V[i][5])]
+# everyday cars (no service, work or novelty vehicles): every model is equally likely, in traffic and parked
+CAR_KINDS = [i for i in range(N) if _V[i][5] and STYLE[i] in ("hatch", "sedan", "mini", "suv", "wagon", "van", "pickup", "taxi")
+             and EXTRA[i] in ("", "spoiler", "roofload", "logo")]
+_CAR_WEIGHT = sum(_V[i][5] for i in CAR_KINDS) / len(CAR_KINDS)      # so cars as a whole stay as common as before
+TRAFFIC_W = [_CAR_WEIGHT if i in CAR_KINDS else v[5] for i, v in enumerate(_V)]
+PARKED_KINDS = [i for i in CAR_KINDS if DIMS[i][0] <= 5.2]            # parking bays are laid out for cars up to this length
+
+
+def mix_parked(parked):
+    """The built world's parked cars [(x, y, heading, colour, kind)] with every everyday car given a model drawn evenly from
+    PARKED_KINDS (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the
+    same cars, whichever process loads it."""
+    everyday, n = set(CAR_KINDS), len(PARKED_KINDS)
+    return [(q[0], q[1], q[2], q[3], PARKED_KINDS[(((i + 1) * 2654435761 & 0xffffffff) >> 12) % n]) if q[4] in everyday else q
+            for i, q in enumerate(parked)]
 N_COLORS = 16
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)

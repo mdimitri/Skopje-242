@@ -2,7 +2,8 @@
 assets/cars/index.json. They are the bodies and wheels the game draws; gl3d keeps only what moves apart from them (rotors,
 the BTR turret, the semi trailer, the carjack door).
 
-A model holds a body and one node per wheel, centred on its hub (x forward, y up, z right). Materials: "paint" (vertex
+A model holds a body and one node per wheel, centred on its hub (x forward, y up, z right).  The body has smooth normals for
+the glossy paint and glass shader. Materials: "paint" (vertex
 colour = baked shade, multiplied by the car's colour here), "glass", "trim", "headlight", "taillight", "indicator".
 Pure numpy.
 """
@@ -34,7 +35,8 @@ def has(name):
 
 @lru_cache(maxsize=None)
 def load(name):
-    """(body, wheels): body = [(material, positions (N,3), colours 0..1 (N,3))], wheels = [(hub (3,), positions, colours)]."""
+    """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 (N,3))], wheels = [(hub (3,), positions,
+    colours)], normals = one (N,3) array or None per body entry."""
     with open(os.path.join(DIR, index()[name]["key"] + ".glb"), "rb") as f:
         data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -50,15 +52,27 @@ def load(name):
                 for p in gltf["meshes"][node["mesh"]]["primitives"]]
 
     scale = np.array(index()[name].get("scale", (1, 1, 1)), np.float32)       # a model shared by vehicles of other sizes
-    body, wheels = [], []
+    body, wheels, normals = [], [], []
     for node in gltf["nodes"]:
         if node["name"] == "body":
             body = [(m, pos * scale, col) for m, pos, col in prims(node)]
+            normals = [read(p["attributes"]["NORMAL"]) / scale if "NORMAL" in p["attributes"] else None
+                       for p in gltf["meshes"][node["mesh"]]["primitives"]]
         else:                                                        # wheels are moved, and stay round
             parts = prims(node)
             wheels.append((np.array(node["translation"], np.float32) * scale,
                            np.concatenate([p[1] for p in parts]) * scale[1], np.concatenate([p[2] for p in parts])))
-    return body, wheels
+    return body, wheels, normals
+
+
+def pack_normals(n):
+    """Unit vectors as one float each (octahedral, 2 x 11 bits, exact in a float32); the shader reads them from uv.y."""
+    n = n / np.maximum(np.abs(n).sum(1, keepdims=True), 1e-9)
+    xy = n[:, :2].copy()
+    low = n[:, 2] < 0
+    xy[low] = (1 - np.abs(n[low][:, [1, 0]])) * np.where(n[low][:, :2] >= 0, 1.0, -1.0)
+    q = np.round((np.clip(xy, -1, 1) * 0.5 + 0.5) * 2047)
+    return (1 + q[:, 0] + q[:, 1] * 2048).astype(np.float32)
 
 
 def _rgba(col):
@@ -69,12 +83,15 @@ def _rgba(col):
 
 
 def body_parts(name, paint):
-    """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv.x per vertex."""
+    """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv per vertex: material
+    tag and packed normal (0 = none)."""
     parts, tags = [], []
-    for material, pos, col in load(name)[0]:
+    body, _, normals = load(name)
+    for (material, pos, col), normal in zip(body, normals):
         rgb = col * np.asarray(paint, np.float32) * SHADE_MAX if material == "paint" else col * 255
         parts.append((pos.copy(), rgb.astype(np.float32), True))
-        tags.append(np.full(len(pos), TAG.get(material, 0.0), np.float32))
+        tag = np.full(len(pos), TAG.get(material, 0.0), np.float32)
+        tags.append(np.column_stack((tag, np.zeros_like(tag) if normal is None else pack_normals(normal))))
     return parts, np.concatenate(tags)
 
 

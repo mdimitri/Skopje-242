@@ -1829,14 +1829,14 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
     ci = (color * 5 + 3) % 12 if color >= 12 and fixed is None else color % 12
     body = (206, 36, 36) if player else (fixed if fixed else CAR_COLORS[ci])
     parts, tags = carmesh.body_parts(name, body)
-    painted = np.concatenate([p[0] for p in parts])[tags == 1.0]
+    painted = np.concatenate([p[0] for p in parts])[tags[:, 0] == 1.0]
     if len(painted) and V.STYLE[kind] in carbody.LOFT_STYLES:
         top = float(painted[:, 1].max())
         if color >= 12 and fixed is None:                         # two-tone: the roof in white or black
             accent = np.array((236, 236, 240) if color % 2 == 0 else (30, 30, 34), np.float32) / np.array(body, np.float32)
             start = 0
             for pos, col, _ in parts:
-                roof = np.repeat(pos.reshape(-1, 3, 3)[:, :, 1].mean(1) > top * 0.93, 3) & (tags[start:start + len(pos)] == 1.0)
+                roof = np.repeat(pos.reshape(-1, 3, 3)[:, :, 1].mean(1) > top * 0.93, 3) & (tags[start:start + len(pos), 0] == 1.0)
                 col[roof] *= accent
                 start += len(pos)
         if player:                                                # white arrow on the roof marks the player's car
@@ -1845,7 +1845,7 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
             hz = 0.16 * visual_dims(kind)[1]
             mark = np.array(((x0, top + 0.006, -hz), (x1, top + 0.006, -hz), (x1, top + 0.006, hz)), np.float32)
             parts.append((mark, np.tile(np.array((240, 240, 240), np.float32), (3, 1)), True))
-            tags = np.concatenate((tags, np.zeros(3, np.float32)))
+            tags = np.concatenate((tags, np.zeros((3, 2), np.float32)))
     bed = carmesh.index()[name].get("bed")
     if bed:                                           # (tail x, cab back x, floor height): the cargo body makes way
         xb, x1, floor = bed
@@ -1872,7 +1872,10 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
         parts = [(p + np.array((V.SEMI_SHIFT, 0.0, 0.0), np.float32), c, d) for p, c, d in parts]
     pos, uv, col = _finish_arrays(parts, dents, burnt, visual_dims(kind)[3])
     if burnt <= 0:
-        uv[:len(tags), 0] = tags
+        uv[:len(tags)] = tags
+        if dents:                                     # pushed-in panels are lit by their own facets again
+            flat = np.concatenate([p[0] for p in parts])[:len(tags)]
+            uv[:len(tags), 1][np.abs(pos[:len(tags)] - flat).max(1) > 0.004] = 0
     return pos, uv, col
 
 
@@ -2364,6 +2367,7 @@ def _bus_section(arrays, rear=False):
     if not clipped:
         return pos[keep], uv[keep], col[keep]
     cut_vertices = np.asarray(clipped, dtype=np.float32)
+    cut_vertices[:, 4] = 0                              # a packed normal cannot be interpolated: facets along the cut
     return (np.concatenate((pos[keep], cut_vertices[:, :3])),
             np.concatenate((uv[keep], cut_vertices[:, 3:5])),
             np.concatenate((col[keep], np.rint(cut_vertices[:, 5:]).astype(np.uint8))))
@@ -2490,11 +2494,19 @@ def object_detail(model, role, variant=0):
 CAR_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp; uniform mat4 matModel;
-out vec4 fragColor; out vec3 wp; out vec3 localPos; out float mat;
+out vec4 fragColor; out vec3 wp; out vec3 localPos; out float mat; out vec3 smoothN;
+vec3 unpackNormal(float v){      // carmesh.pack_normals
+  float y = floor((v - 1.0) / 2048.0);
+  vec2 p = vec2(v - 1.0 - y * 2048.0, y) / 2047.0 * 2.0 - 1.0;
+  vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+  if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+  return normalize(n);
+}
 void main(){ fragColor = vertexColor; mat = vertexTexCoord.x; localPos = vertexPosition; wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
+             smoothN = vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
 CAR_FS = """#version 330
-in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat;
+in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = strength (0 = exactly the plain look), y = light-source strength
@@ -2526,6 +2538,8 @@ vec3 reflectedSky(vec3 R){
 void main(){
   vec4 base = colDiffuse * fragColor;
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
+  bool smoothed = dot(smoothN, smoothN) > 0.25;
+  if (smoothed) N = dot(smoothN, N) < 0.0 ? -normalize(smoothN) : normalize(smoothN);    // same side as the facet
   if (generatedSurfaces == 2 && mat < 1.5){
     float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
     float family = mat > 0.5 ? 20.0 : (lum < 0.13 ? 21.0 : 22.0);
@@ -2539,7 +2553,7 @@ void main(){
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
   vec3 V = normalize(viewPos - wp);
-  if (dot(N, V) < 0.0) N = -N;
+  if (!smoothed && dot(N, V) < 0.0) N = -N;
   float nv = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
   vec3 env = reflectedSky(R);

@@ -16,7 +16,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | bmw_e39 | [File:2000-2003 BMW 525i (E39) Executive sedan (2010-10-02) 01.jpg](https://commons.wikimedia.org/wiki/File:2000-2003_BMW_525i_(E39)_Executive_sedan_(2010-10-02)_01.jpg) | OSX | Public domain |
 | bmw_e46 | [File:BMW E46 front 20080328.jpg](https://commons.wikimedia.org/wiki/File:BMW_E46_front_20080328.jpg) | Rudolf Stricker | CC BY-SA 3.0 |
 | bmw_x5 | [File:2002 BMW X5 Sport Automatic 4.4 Front.jpg](https://commons.wikimedia.org/wiki/File:2002_BMW_X5_Sport_Automatic_4.4_Front.jpg) | Vauxford | CC BY-SA 4.0 |
-| btr_80 | [File:2011 Moscow Victory Day Parade (360-06) (cropped).jpg](https://commons.wikimedia.org/wiki/File:2011_Moscow_Victory_Day_Parade_(360-06)_(cropped).jpg) | Vitaly V. Kuzmin | CC BY-SA 4.0 |
 | cargo_truck | [File:FAP 1414 kran.jpg](https://commons.wikimedia.org/wiki/File:FAP_1414_kran.jpg) | Srđan Popović | CC BY-SA 4.0 |
 | citroen_2cv | [File:Citroen 2CV 1X7A7979.jpg](https://commons.wikimedia.org/wiki/File:Citroen_2CV_1X7A7979.jpg) | Alexander Migl | CC BY-SA 4.0 |
 | citroen_berlingo | [File:2002 Citroen Berlingo Multispace Forte - 1587cc 1.6 (110PS) Petrol - Blue - 12-2023, Front.jpg](https://commons.wikimedia.org/wiki/File:2002_Citroen_Berlingo_Multispace_Forte_-_1587cc_1.6_(110PS)_Petrol_-_Blue_-_12-2023,_Front.jpg) | Harvey Bold | CC BY 4.0 |

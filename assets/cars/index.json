@@ -325,13 +325,6 @@
  "Voen Kamion": {
   "key": "army_truck"
  },
- "BTR-80": {
-  "key": "btr_80",
-  "turret": [
-   0.95,
-   1.52
-  ]
- },
  "Kamion za Linii": {
   "key": "line_paint_truck"
  },

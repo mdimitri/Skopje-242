@@ -2821,7 +2821,7 @@ class Traffic:
         if e["w"] >= 5.5 and e["cls"] in ("residential", "living_street", "unclassified", "tertiary", "secondary") and rng.random() < 0.03:
             c.kind = garbage.truck_kind()                                   # garbage trucks go round the streets that have containers
         if vehicles.LARGE[c.kind] and e["w"] < (7 if c.kind in vehicles.HEAVY else 5.5 if c.kind == garbage.truck_kind() else 8):
-            c.kind = 1
+            c.kind = rng.choice(vehicles.CAR_KINDS)
         if e.get("lane_taper"):
             fits = self._lanes_fit(e, c.d, c.s if c.d == 1 else e["len"] - c.s, vehicles.HALF_W[c.kind] + 0.1)
             if not fits:

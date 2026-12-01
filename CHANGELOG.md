@@ -4,7 +4,9 @@ All notable changes to Скопје · 242. Newest first.
 
 ## Low-poly vehicle models
 
-- All 107 vehicles now use low-poly meshes (102 models, symmetric, windows kept to their openings) in `assets/cars`, with separate headlights and taillights. Paint colour is a parameter, wheels spin and steer, and indicators and night lights follow each mesh's lamps. Each model has a reference sheet (photo, render, wireframe) beside it.
+- Vehicles use low-poly meshes (101 models, symmetric, windows kept to their openings) in `assets/cars`, with separate headlights and taillights; the BTR-80 keeps its procedural model. Panels are smooth under reflections, and roof and back clutter is removed.
+- Every everyday car is equally likely, moving and parked.
+- Paint colour is a parameter, wheels spin and steer, and indicators and night lights follow each mesh's lamps. Each model has a reference sheet (photo, render, wireframe) beside it.
 
 ## Version 4.0
 

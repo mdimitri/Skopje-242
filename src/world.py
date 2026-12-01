@@ -11,6 +11,7 @@ import zlib
 import numpy as np
 from crosswalks import CrossingMap
 from roadwidth import half_width, has_sidewalk
+import vehicles
 
 
 class WorldError(Exception):
@@ -76,6 +77,7 @@ class World:
                 if on_part:
                     on_part(name, d)
                 P((i + 1) / n * 0.6, f"{name}: ok")
+            self.parked = vehicles.mix_parked(self.parked)
             self.stamp = os.path.getmtime(os.path.join(path, "manifest.json"))
             self.surf = zlib.decompress(self.surf)
             self.hgt = zlib.decompress(self.hgt) if getattr(self, "hgt", None) else None
