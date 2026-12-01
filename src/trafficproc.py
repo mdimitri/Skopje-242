@@ -46,7 +46,7 @@ def worker_count():
     try:
         n = int(os.environ.get("SK242_WORKERS", ""))
     except ValueError:
-        n = (os.cpu_count() or 4) // 4
+        n = 1                                             # sharding is opt-in (SK242_WORKERS=n) until proven on the PC
     return max(1, min(8, n))
 
 
@@ -522,6 +522,8 @@ class TrafficProc:
                         continue                                  # removed by the game meanwhile
                     c = self.by_uid.get(u)
                     if c is None:
+                        if type(vals) is not tuple:
+                            continue                              # a change for a car this side does not have: never build half a car
                         c = actors.Car.__new__(actors.Car)
                         c.uid, c.blk = u, None
                         self.by_uid[u] = c
