@@ -385,10 +385,25 @@ class Garbage:
             if f < 0.55 or self.rng.random() > 0.5 * min(1.5, f):
                 continue
             sim.ev("stink", x=st["x"] + self.rng.uniform(-0.4, 0.4), y=st["y"] + self.rng.uniform(-0.3, 0.3), z=1.1 + 0.5 * min(1.0, f), n=1)
+        for x, y in self.manure(fx, fy, 42.0):                      # a tractor's load of manure reeks as it goes by
+            if self.rng.random() < 0.8:
+                sim.ev("stink", x=x + self.rng.uniform(-0.8, 0.8), y=y + self.rng.uniform(-0.6, 0.6), z=1.9, n=1)
+
+    def manure(self, fx, fy, reach):
+        """Middle of every manure heap within `reach` of (fx, fy)."""
+        rig = vehicles.RIGS[vehicles.TRACTOR]
+        for b in list(self.sim.traffic.cars) + self.sim.bodies:
+            if b.kind != vehicles.TRACTOR or (b.x - fx) ** 2 + (b.y - fy) ** 2 > reach ** 2:
+                continue
+            th = b.trh if b.trh is not None else b.h
+            yield (b.x + math.cos(b.h) * rig.hitch - math.cos(th) * rig.box_mid,
+                   b.y + math.sin(b.h) * rig.hitch - math.sin(th) * rig.box_mid)
 
     # ------------------------------------------------------------------ drawing (renderer calls these)
     def draw(self, rl, V3, gy_of, rect, t, cam_xy):
-        """Containers inside the rectangle, with their litter and flies."""
+        """Containers inside the rectangle, with their litter and flies (and the flies over any manure trailer)."""
+        for k, (x, y) in enumerate(self.manure(cam_xy[0], cam_xy[1], 55.0)):
+            self._flies(rl, V3, x, y, gy_of(x, y) + 2.2, t, 17 + k, 1.4)
         pad = 4.0
         jobs_by_site = self.jobs
         for i in self.near(rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad):

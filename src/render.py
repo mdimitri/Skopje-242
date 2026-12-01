@@ -479,16 +479,16 @@ class Renderer:
         mat.shader.id, mat.shader.locs = old_id, old_locs
         m.transform = old[0]
 
-    def _trailer(self, out, sh, x, y, h, th, gy, pitch, roll, tgz=None, tpitch=None, troll=None, ckey=None):
-        """Semi rig at (x, y, h): shadow of the short tractor and of the trailer hinged at its fifth wheel, trailer heading th.
-        tgz / tpitch / troll: the trailer's own pose at the kingpin (actors.ride), else the tractor's."""
-        hx, hy = x + math.cos(h) * vehicles.SEMI_HITCH, y + math.sin(h) * vehicles.SEMI_HITCH
-        out.append((hx, hy, th, gy if tgz is None else tgz, pitch if tpitch is None else tpitch, roll if troll is None else troll, ckey))
+    def _trailer(self, out, sh, kind, x, y, h, th, gy, pitch, roll, tgz=None, tpitch=None, troll=None, ckey=None):
+        """A rig at (x, y, h): shadow of the pulling unit and of the trailer hinged to it, trailer heading th.
+        tgz / tpitch / troll: the trailer's own pose at the hitch (actors.ride), else the tractor's."""
+        r = vehicles.RIGS[kind]
+        hx, hy = x + math.cos(h) * r.hitch, y + math.sin(h) * r.hitch
+        out.append((hx, hy, th, gy if tgz is None else tgz, pitch if tpitch is None else tpitch, roll if troll is None else troll, ckey, kind))
         if self._near(x, y):
             return
-        sh.append((x + math.cos(h) * vehicles.SEMI_SHIFT, y + math.sin(h) * vehicles.SEMI_SHIFT, h, vehicles.SEMI_TRACTOR_L / 2 + 0.2, vehicles.DIMS[vehicles.SEMI][1] / 2, 70, gy, vehicles.DIMS[vehicles.SEMI][4]))
-        mid = vehicles.SEMI_TRAILER_L / 2 - 0.3
-        sh.append((hx - math.cos(th) * mid, hy - math.sin(th) * mid, th, vehicles.SEMI_TRAILER_L / 2 + 0.2, vehicles.DIMS[vehicles.SEMI][1] / 2, 70, gy, 3.9))
+        sh.append((x + math.cos(h) * r.body, y + math.sin(h) * r.body, h, r.body_half + 0.2, vehicles.DIMS[kind][1] / 2, 70, gy, vehicles.DIMS[kind][4]))
+        sh.append((hx - math.cos(th) * r.box_mid, hy - math.sin(th) * r.box_mid, th, r.box_half + 0.2, r.box_w / 2, 70, gy, r.shadow_h))
 
     def _bus_rear(self, M, bend, x, z, gy, tint):
         hinge = vehicles.ARTIC_HINGE
@@ -1159,8 +1159,8 @@ class Renderer:
                 cars.append((c.x, c.y, c.h, self.ai_model(c.kind, c.color), WHITE, c.gz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v))
                 if c.indicator:
                     indicators[id(c)] = (c.indicator, c.trh)
-                if c.kind == vehicles.SEMI:
-                    self._trailer(trailers, sh, c.x, c.y, c.h, c.trh if c.trh is not None else c.h, c.gz, c.pitch, c.roll, c.tgz, c.tpitch, c.troll, id(c))
+                if c.kind in vehicles.RIGS:
+                    self._trailer(trailers, sh, c.kind, c.x, c.y, c.h, c.trh if c.trh is not None else c.h, c.gz, c.pitch, c.roll, c.tgz, c.tpitch, c.troll, id(c))
                 elif c.kind == vehicles.ARTIC_BUS:
                     bus_bends[id(c)] = math.remainder(c.trh - c.h, math.tau) if c.trh is not None else 0.0
                     if not self._near(c.x, c.y):
@@ -1184,8 +1184,8 @@ class Renderer:
                     indicators[id(b)] = (b.indicator, b.trh)
                 if b.door > 0.01:
                     doors.append((b, gy))
-                if b.kind == vehicles.SEMI:
-                    self._trailer(trailers, sh, b.x, b.y, b.h, b.trh if b.trh is not None else b.h, gy, b.pitch, b.roll, getattr(b, "tgz", None), getattr(b, "tpitch", None), getattr(b, "troll", None), id(b))
+                if b.kind in vehicles.RIGS:
+                    self._trailer(trailers, sh, b.kind, b.x, b.y, b.h, b.trh if b.trh is not None else b.h, gy, b.pitch, b.roll, getattr(b, "tgz", None), getattr(b, "tpitch", None), getattr(b, "troll", None), id(b))
                 elif b.kind == vehicles.ARTIC_BUS:
                     bus_bends[id(b)] = math.remainder(b.trh - b.h, math.tau) if b.trh is not None else 0.0
                     if not self._near(b.x, b.y):
@@ -1374,13 +1374,12 @@ class Renderer:
             spin_ = self._spin = {}
         if trailers:
             if self.trailer_m is None:
-                self.trailer_m = gl3d.trailer_model()
-            tm = self.trailer_m
-            old = _keep(tm.transform)
-            if self.trailer_ax is None:
-                self.trailer_ax = gl3d.trailer_axles()
-            tax, trr, twm = self.trailer_ax
-            for x, z, h, gy, pitch, roll, tkey in trailers:
+                self.trailer_m = {}
+            for x, z, h, gy, pitch, roll, tkey, kind in trailers:
+                if kind not in self.trailer_m:
+                    self.trailer_m[kind] = gl3d.trailer_model(kind), gl3d.trailer_axles(kind)
+                tm, (tax, trr, twm) = self.trailer_m[kind]
+                old = _keep(tm.transform)
                 tm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_x(roll), rl.matrix_rotate_z(pitch)),
                                                                      rl.matrix_rotate_y(-h)), rl.matrix_translate(x, gy, z))
                 rl.draw_model(tm, V3(0, 0, 0), 1.0, WHITE)
@@ -1391,7 +1390,7 @@ class Renderer:
                     twm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_z(-spin_.get(tkey, 0.0)), rl.matrix_translate(axx, trr, 0.0)), Mt)
                     rl.draw_model(twm, V3(0, 0, 0), 1.0, WHITE)
                 twm.transform = old_w[0]
-            tm.transform = old[0]
+                tm.transform = old[0]
         wheels = Batch()
         blink_start, this_blink, indicator_glows = getattr(self, "_indicator_blinks", {}), {}, []
         for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd in cars:
@@ -1419,14 +1418,15 @@ class Renderer:
                 if (now_ - start) % 0.72 < 0.39:
                     length = gl3d.visual_dims(kind)[0]
                     nose, bumper = length * 0.5, -length * 0.5
-                    if kind == vehicles.SEMI:
-                        hinge = vehicles.SEMI_HITCH
+                    if kind in vehicles.RIGS:
+                        r_ = vehicles.RIGS[kind]
+                        hinge = r_.hitch
                         offset = (h if rear_heading is None else rear_heading) - h
                         rear_basis = rl.matrix_multiply(rl.matrix_multiply(
                             rl.matrix_multiply(rl.matrix_translate(-hinge, 0, 0), rl.matrix_rotate_y(-offset)),
                             rl.matrix_translate(hinge, 0, 0)), M)
-                        nose = vehicles.SEMI_SHIFT + vehicles.SEMI_TRACTOR_L * 0.5
-                        bumper = hinge - vehicles.SEMI_TRAILER_L
+                        nose = r_.body + r_.body_half
+                        bumper = hinge - r_.length
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)

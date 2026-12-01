@@ -642,9 +642,9 @@ class Audio:
 
     BED = ("city", "wind", "amb_city_far", "amb_wind_high", "amb_wind_trees", "amb_hill_wind")
 
-    def _set(self, s, vol, pitch, bus, pan, name=None):
+    def _set(self, s, vol, pitch, bus, pan, name=None, boost=1.0):
         z = (0.6 + 0.8 * (1.0 - self.zoom)) if name in self.BED else self.zk.get(bus, 1.0)       # the bed grows as you zoom out, the detail fades
-        rl.set_sound_volume(s, min(1.0, vol * z) * self.master * self.bus.get(bus, 1.0))
+        rl.set_sound_volume(s, min(1.0, vol * z) * boost * self.master * self.bus.get(bus, 1.0))
         rl.set_sound_pitch(s, pitch)
         rl.set_sound_pan(s, pan)
 
@@ -669,8 +669,9 @@ class Audio:
         except Exception:  # noqa: BLE001
             pass
 
-    def loop(self, name, vol, pitch=1.0, bus="ambient", pan=0.5, variant=None):
-        """Keep a looping sound going at the given volume (0 stops it).  A library loop starts another version each time it wraps."""
+    def loop(self, name, vol, pitch=1.0, bus="ambient", pan=0.5, variant=None, boost=1.0):
+        """Keep a looping sound going at the given volume (0 stops it).  A library loop starts another version each time it wraps.
+        boost: amplification on top of the 0..1 volume (a loud exhaust)."""
         if not self.ok:
             return
         try:
@@ -687,7 +688,7 @@ class Audio:
                         rl.stop_music_stream(m_)
                         self._mplay.discard(name)
                     return
-                rl.set_music_volume(m_, min(1.0, vol * self.zk.get(bus, 1.0)) * self.master * self.bus.get(bus, 1.0))
+                rl.set_music_volume(m_, min(1.0, vol * self.zk.get(bus, 1.0)) * boost * self.master * self.bus.get(bus, 1.0))
                 rl.set_music_pitch(m_, pitch)
                 rl.set_music_pan(m_, pan)
                 if name not in self._mplay:
@@ -718,10 +719,10 @@ class Audio:
                 if s is None:
                     return
                 self._cur[name], self._cur_var[name], self._cur_far[name] = s, variant, muff
-                self._set(s, vol, pitch, bus, pan, name)
+                self._set(s, vol, pitch, bus, pan, name, boost)
                 rl.play_sound(s)
                 return
-            self._set(s, vol, pitch, bus, pan, name)
+            self._set(s, vol, pitch, bus, pan, name, boost)
         except Exception:  # noqa: BLE001
             pass
 

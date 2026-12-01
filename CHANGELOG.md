@@ -6,6 +6,10 @@ All notable changes to Скопје · 242. Newest first.
 
 - Police car, police van and police helicopter carry ПОЛИЦИЈА, the ambulance БРЗА ПОМОШ and the fire engine ПОЖАРНА.
 - Cars, vans, lorries, buses and the tractor use low-poly meshes (95 models, symmetric, windows kept to their openings) in `assets/cars`, with separate headlights and taillights; the BTR-80, bicycle, moped, scooters and helicopters keep their procedural models. Panels are smooth under reflections, and roof and back clutter is removed.
+- The tractor pulls a single-axle trailer of steaming manure that bends like the semi and the articulated bus, and stinks like a full bin.
+- Reversing a bending vehicle into its joint stop no longer drags the rear axle sideways: both parts go round together.
+- Half as many cars again at every traffic density, and more of them on the multi-lane roads than on side streets.
+- Many more car colours, some cars with racing stripes, and the player's Red Lightning stripes are now painted onto the body. Striped cars ride lower and their engines are twice as loud.
 - Every everyday car is equally likely, moving and parked.
 - Paint colour is a parameter, wheels spin and steer, and indicators and night lights follow each mesh's lamps. Each model has a reference sheet (photo, render, wireframe) beside it.
 

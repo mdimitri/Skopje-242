@@ -1,4 +1,5 @@
 import math
+from collections import namedtuple
 """Vehicle and pedestrian catalogue: names, sizes, collision circles, spawn weights. Pure data (sim + renderer)."""
 
 # per style: (y0 body bottom, belt, roof) defaults
@@ -68,7 +69,7 @@ _V = [
     ("Pajak Vlechna Sluzhba", "pickup", 5.60, 2.00, 1.90, 1, (240, 200, 30), "tow"),
     ("Burek Dostava", "van", 4.60, 1.95, 2.10, 2, (240, 200, 60), "burek"),
     ("Makedonska Posta", "van", 5.00, 2.00, 2.30, 1, (240, 200, 30), "post"),
-    ("Traktor IMT", "tractor", 4.00, 1.95, 2.60, 1, (164, 39, 37), ""),
+    ("Traktor IMT", "tractor", 6.90, 1.95, 2.60, 1, (164, 39, 37), ""),   # with its manure trailer, see RIGS
     ("Svadbarska Limuzina", "limo", 6.60, 2.00, None, 1, WHITE_, "ribbons"),
     ("Avtobus Skopje-Ohrid", "bus", 12.0, 2.40, 3.40, 1, WHITE_, "coach"),
     ("Sladoled Kombe", "van", 4.30, 1.90, 2.10, 1, (240, 170, 200), "icecream"),
@@ -156,8 +157,26 @@ SEMI_AXLE = SEMI_TRAILER_L - 2.6                              # kingpin to the t
 SEMI_REAR = SEMI_SHIFT - SEMI_TRACTOR_L * 0.29                # the tractor's rear tandem (its pivot), ahead of the rig centre (m)
 SEMI_WB = SEMI_SHIFT + SEMI_TRACTOR_L * 0.36 - SEMI_REAR      # the tractor's own wheelbase, front axle to rear tandem (~4.2 m)
 SEMI_JACK = 1.45                                              # articulation stop: the trailer's nose hits the cab at ~83 deg
+# vehicles that pull a trailer.  x is along the rig from its centre (front +); the model of the pulling unit is drawn `shift`
+# ahead of that centre; the trailer hangs at `hitch`, runs `length` back from it and rolls on axles `axle` behind it.
+Rig = namedtuple("Rig", "shift body body_half hitch length axle contacts track clear box_mid box_half box_w rear wb jack "
+                        "under shadow_h lamp")
+TRACTOR = IDS.index("Traktor IMT")
+TRACTOR_SHIFT = DIMS[TRACTOR][0] / 2 - 1.97                  # the tractor's model reaches 1.97 m ahead of its own middle
+TRACTOR_TRAILER_L = 3.8
+_TH = TRACTOR_SHIFT - 1.15                                    # drawbar eye, just behind the tractor
+RIGS = {
+    SEMI: Rig(SEMI_SHIFT, SEMI_SHIFT, SEMI_TRACTOR_L / 2, SEMI_HITCH, SEMI_TRAILER_L, SEMI_AXLE,
+              (SEMI_TRAILER_L - 1.4, SEMI_TRAILER_L - 3.8), 1.1, 0.76, SEMI_TRAILER_L / 2 - 0.3, SEMI_TRAILER_L / 2, 2.55 * 0.93,
+              SEMI_REAR, SEMI_WB, SEMI_JACK, SEMI_REAR - 0.8, 3.9,
+              (SEMI_HITCH - SEMI_TRAILER_L + 0.096, 1.23, 1.135, 0.07, 0.064)),
+    TRACTOR: Rig(TRACTOR_SHIFT, TRACTOR_SHIFT + 0.41, 1.54, _TH, TRACTOR_TRAILER_L, 2.6, (2.65, 2.55), 0.9, 0.35,
+                 (0.8 + TRACTOR_TRAILER_L) / 2, (TRACTOR_TRAILER_L - 0.8) / 2, 1.9, TRACTOR_SHIFT - 0.31, 1.87, 1.35,
+                 TRACTOR_SHIFT - 1.1, 1.8, (_TH - TRACTOR_TRAILER_L - 0.02, 0.86, 0.78, 0.09, 0.07)),
+}
+ARTICULATED = frozenset(RIGS) | {ARTIC_BUS}                    # every vehicle with a joint in it
 HEAVY_W = [5, 3, 2]                                                                       # share of the heavy traffic
-LARGE = [d[0] >= 6.4 for d in DIMS]                           # need a wide road
+LARGE = [d[0] >= 6.4 and v[1] != "tractor" for d, v in zip(DIMS, _V)]     # need a wide road (a tractor and trailer do not)
 _SPEED = {"truck": 0.75, "tractor": 0.45, "bus": 0.8, "limo": 0.7}
 SPEED = [_SPEED.get(s, 1.0) for s in STYLE]
 
@@ -175,6 +194,8 @@ def door_geom(kind):
     """(hinge x, door length) of the driver's door along the body (m, front +): where the door is drawn, where people get in and out."""
     import carbody
     L = DIMS[kind][0]
+    if kind == TRACTOR:
+        return TRACTOR_SHIFT - 0.1, 0.64
     if STYLE[kind] in carbody.LOFT_STYLES and carbody.has(IDS[kind]):
         lay = carbody.layout(IDS[kind], L)
         return lay["hinge"], lay["door"]
@@ -192,8 +213,8 @@ def door_geom(kind):
 def rear_axle_x(kind):
     """x of the (driven) rear axle along the body (m, front +): where the tyres leave skid marks."""
     import carbody
-    if EXTRA[kind] == "semi":
-        return SEMI_REAR
+    if kind in RIGS:
+        return RIGS[kind].rear
     if kind == ARTIC_BUS:
         return ARTIC_MIDDLE_AXLE
     if STYLE[kind] in carbody.LOFT_STYLES and carbody.has(IDS[kind]):
@@ -216,9 +237,35 @@ def mix_parked(parked):
     PARKED_KINDS (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the
     same cars, whichever process loads it."""
     everyday, n = set(CAR_KINDS), len(PARKED_KINDS)
-    return [(q[0], q[1], q[2], q[3], PARKED_KINDS[(((i + 1) * 2654435761 & 0xffffffff) >> 12) % n]) if q[4] in everyday else q
-            for i, q in enumerate(parked)]
-N_COLORS = 16
+    out = []
+    for i, q in enumerate(parked):
+        if q[4] in everyday:
+            k = (i + 1) * 2654435761 & 0xffffffff
+            q = (q[0], q[1], q[2], (k >> 3) % N_COLORS, PARKED_KINDS[(k >> 12) % n])
+        out.append(q)
+    return out
+# a car's colour number: below TWO_TONE one paint, then paint with a white or black roof, then paint with racing stripes
+# (the colours themselves: gl3d.paint_scheme); -1 is the player's own car
+N_COLORS = 48
+TWO_TONE, STRIPED = 34, 42
+STRIPE_STYLES = ("hatch", "sedan", "mini", "suv", "wagon")
+# private cars whose fixed colour is only their favourite: they wear it two times in five, else any colour
+FAVOURITE = frozenset(("BMW E36 Bavarka", "BMW X5 Chorbadzija", "Mercedes S Mafijash", "Mercedes G Politichar", "Tesla Elon",
+                       "Hummer Patriot", "Cayenne od Germanija", "Range Rover Ortak", "Audi A6 Nemachka", "BMW E46 Tjunirana",
+                       "BMW E39 520d", "Mercedes C Klasa W203", "Mercedes E Klasa W211", "Fiat Multipla", "Seat Leon Kupra",
+                       "Volvo V70 Dedov", "Caddy Dostava", "Ford Transit Shverc"))
+STRIPED_DROP = 0.07              # a car with racing stripes sits this much lower on its springs (m)
+STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
+
+
+def has_stripes(kind, color):
+    """True for a car that wears racing stripes: the player's own (-1) and the striped colour numbers on car bodies."""
+    kind %= N
+    if color < 0:
+        return True
+    if FIXED[kind] is not None and (IDS[kind] not in FAVOURITE or color % 5 < 2):
+        return False
+    return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)
 # name, speed multiplier, spawn weight, one-liners

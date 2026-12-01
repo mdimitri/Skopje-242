@@ -1510,7 +1510,7 @@ def main():
                 if imp > 2.5:
                     particles.sparks(d["x"], d["y"], int(min(14, imp * 1.4)))
                 if imp > 6:
-                    c = gl3d.CAR_COLORS[b.color % 12]
+                    c = gl3d.paint_scheme(b.kind, b.color)[0]
                     particles.debris(d["x"], d["y"], c, int(min(10, imp)))
                 if b.player_car and sim.mode == "car":
                     shake = max(shake, min(imp * 0.12, 1.8))
@@ -1656,7 +1656,7 @@ def main():
                     if b.tra is not None:                          # a semi's trailer wheels leave their own marks, at the trailer's axle group
                         th_ = b.trh if b.trh is not None else b.h
                         tx_, ty_ = math.cos(th_), math.sin(th_)
-                        tw_ = 2.55 / 2 - 0.12
+                        tw_ = vehicles.RIGS[b.kind].track + 0.05 if b.kind in vehicles.RIGS else 2.55 / 2 - 0.12
                         pts2 = [(b.tra[0] - ty_ * s * tw_ * -1, b.tra[1] + tx_ * s * tw_ * -1) for s in (-1, 1)]
                         if getattr(b, "skid2", None):
                             for (px, py), (qx, qy) in zip(b.skid2, pts2):
@@ -1920,7 +1920,7 @@ def main():
 
     ENG_LAYERS = engine_synth.LAYERS
 
-    def engine_layers(pre, prof, vol, st, pan, seed, alt=None, mix=0.0, size=1.0):
+    def engine_layers(pre, prof, vol, st, pan, seed, alt=None, mix=0.0, size=1.0, car=None):
         """Two recordings per engine, a low-rev and a high-rev one, crossfaded (equal power) as the revs climb; the high one is
         pitched down so both agree where they meet.  Every other engine is silenced; a damaged light car blends in a lower, heavier
         "alt" engine (mix 0..1) so it sounds more like a truck."""
@@ -1930,13 +1930,14 @@ def main():
         w = max(0.0, min(1.0, (st - ENG_LAYERS[j_][1]) / (ENG_LAYERS[j_ + 1][1] - ENG_LAYERS[j_][1])))
         wt = {ENG_LAYERS[j_][0]: math.cos(w * 1.5708), ENG_LAYERS[j_ + 1][0]: math.sin(w * 1.5708)}
         vol = min(1.0, vol * (0.95 + 0.4 * min(1.6, max(0.0, st - 0.75) / 2.55) ** 0.8)) * size     # idle +50%, top revs a bit louder, smooth in between, never past full scale                        # louder as the revs climb
+        loud = vehicles.STRIPED_VOLUME if car is not None and vehicles.has_stripes(car.kind, car.color) else 1.0
         for nm in ENG_KINDS:
             v_, p_ = (vol * (1.0 - mix), st) if nm == prof else ((vol * mix, st * 0.85) if nm == alt else (0.0, 1.0))
             if nm == "engine_ev":
-                aud.loop(pre + nm, v_, p_, "traffic" if pre else "engine", pan, seed)
+                aud.loop(pre + nm, v_, p_, "traffic" if pre else "engine", pan, seed, loud)
             else:
                 for sfx_, m_ in ENG_LAYERS:
-                    aud.loop(pre + nm + sfx_, v_ * wt.get(sfx_, 0.0), p_ / m_, "traffic" if pre else "engine", pan, seed)
+                    aud.loop(pre + nm + sfx_, v_ * wt.get(sfx_, 0.0), p_ / m_, "traffic" if pre else "engine", pan, seed, loud)
 
     def doppler(b, lx, ly):
         """Pitch shift of a moving source: higher while it comes towards you, lower once it passes."""
@@ -1982,7 +1983,7 @@ def main():
             prof = vehicles.ENGINE_SOUND[c.kind]
             thr_ = abs(inp_last.get("throttle", 0))
             hf_ = max(0.0, min(1.0, (70.0 - c.health) / 70.0))
-            engine_layers("", prof, (0.65 + 0.3 * thr_ + 0.1 * fr) * (1.0 + 1.6 * hf_), engine_pitch(c, prof, fr, thr_) * vehicles.sound_pitch(c.kind) * (1.0 + 0.04 * math.sin(time.time() * 31) * hf_), 0.5, car_seed(c), "engine_truck" if prof in LIGHT_ENGINES else None, min(0.8, max(0.0, hf_ - 0.1) / 0.6), vehicles.sound_gain(c.kind))
+            engine_layers("", prof, (0.65 + 0.3 * thr_ + 0.1 * fr) * (1.0 + 1.6 * hf_), engine_pitch(c, prof, fr, thr_) * vehicles.sound_pitch(c.kind) * (1.0 + 0.04 * math.sin(time.time() * 31) * hf_), 0.5, car_seed(c), "engine_truck" if prof in LIGHT_ENGINES else None, min(0.8, max(0.0, hf_ - 0.1) / 0.6), vehicles.sound_gain(c.kind), c)
             dmg_ = max(0.0, min(1.0, (70.0 - c.health) / 70.0))      # 0 healthy .. 1 about to blow
             aud.loop("engine_misfire", 1.3 * max(0.0, dmg_ - 0.1) ** 0.8, 0.9 + 0.2 * fr, "engine", 0.5, 0)       # rough chugging from the first damage
             aud.loop("engine_knock", 1.3 * max(0.0, dmg_ - 0.4) * 1.7, 0.85 + 0.3 * fr, "engine", 0.5, 0)          # heavy clunking when it is bad
@@ -2014,7 +2015,7 @@ def main():
             eng_prevv.clear()
             eng_prevv[id(near_c)] = near_c.v
             thr_ai = 0.6 if near_c.v > v0_ + 0.005 or (near_c.v > 0.5 and near_c.v >= v0_) else 0.0          # on the gas while it speeds up or holds speed
-            engine_layers("ai_", prof_, (0.65 + 0.3 * thr_ai + 0.1 * fr_) * (1.0 - nd / 45.0) ** 1.5, engine_pitch(near_c, prof_, fr_, thr_ai) * vehicles.sound_pitch(near_c.kind) * doppler(near_c, fx_, fy_), pan_of(near_c.x, fx_, nd), car_seed(near_c), "engine_truck" if prof_ in LIGHT_ENGINES else None, min(0.8, max(0.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0 - 0.1) / 0.6), vehicles.sound_gain(near_c.kind))
+            engine_layers("ai_", prof_, (0.65 + 0.3 * thr_ai + 0.1 * fr_) * (1.0 - nd / 45.0) ** 1.5, engine_pitch(near_c, prof_, fr_, thr_ai) * vehicles.sound_pitch(near_c.kind) * doppler(near_c, fx_, fy_), pan_of(near_c.x, fx_, nd), car_seed(near_c), "engine_truck" if prof_ in LIGHT_ENGINES else None, min(0.8, max(0.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0 - 0.1) / 0.6), vehicles.sound_gain(near_c.kind), near_c)
         else:
             engine_layers("ai_", None, 0.0, 1.0, 0.5, 0)
         dn_ = max(0.0, min(1.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0)) if near_c is not None else 0.0      # (traffic cars have no health)

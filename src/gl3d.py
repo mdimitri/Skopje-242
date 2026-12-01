@@ -446,7 +446,10 @@ import carbody
 
 CAR_DIMS = V.DIMS
 CAR_COLORS = [(190, 40, 40), (40, 80, 170), (230, 230, 232), (30, 30, 34), (150, 152, 158), (215, 190, 40),
-              (40, 120, 70), (200, 110, 40), (110, 40, 130), (90, 150, 170), (140, 100, 70), (170, 170, 120)]
+              (40, 120, 70), (200, 110, 40), (110, 40, 130), (90, 150, 170), (140, 100, 70), (170, 170, 120),
+              (222, 108, 28), (122, 20, 38), (22, 126, 128), (104, 166, 220), (150, 192, 48), (108, 48, 140),
+              (204, 184, 146), (104, 72, 46), (22, 32, 80), (146, 204, 178), (232, 108, 98), (110, 118, 58),
+              (190, 156, 76), (68, 72, 82), (218, 128, 170), (232, 222, 190), (240, 190, 20), (20, 90, 54)]
 GLASS = (36, 48, 62)
 # (cabin length frac, cabin centre frac, front taper, rear taper, side taper, side windows)
 _CAB = {"hatch": (0.56, -0.07, 0.26, 0.07, 0.12, 2), "sedan": (0.46, -0.06, 0.24, 0.22, 0.14, 2),
@@ -1652,8 +1655,8 @@ def indicator_mounts(kind):
     name, style = V.IDS[kind], V.STYLE[kind]
     length, width, bottom, belt, _ = visual_dims(kind)
     own = carmesh.indicator_mounts(name) if carmesh.has(name) else None
-    if own and kind == V.SEMI:                          # the rear lamps are on the trailer
-        return (own[0][0] + V.SEMI_SHIFT,) + own[0][1:], (V.SEMI_HITCH - V.SEMI_TRAILER_L + 0.096, 1.23, 1.135, 0.07, 0.064)
+    if own and kind in V.RIGS:                          # the rear lamps are on the trailer
+        return (own[0][0] + V.RIGS[kind].shift,) + own[0][1:], V.RIGS[kind].lamp
     if own:
         return own
     if style in carbody.LOFT_STYLES and carbody.has(name):
@@ -1717,7 +1720,7 @@ def front_wheel(kind):
         if not carmesh.axles(name):                     # a model without wheels (the traffic cone)
             return 0.0, 0.0, 0.0, None
         x, r, track, wheels = carmesh.axles(name)[0]
-        shift = V.SEMI_SHIFT if V.EXTRA[kind] == "semi" else 0.0
+        shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
         return x + shift, r, track, _mesh_wheel(kind, [(0.0,) + wheels[-1][1:]])
     if style == "bike":
         x, r, m = _bike_wheel_model(kind)
@@ -1754,7 +1757,7 @@ def rear_axles(kind):
     front one; the renderer spins them (steer_wheels=True models leave all wheels out of the body)."""
     kind %= V.N
     if carmesh.has(V.IDS[kind]):
-        shift = V.SEMI_SHIFT if V.EXTRA[kind] == "semi" else 0.0
+        shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
         return [(x + shift, r, 0.0, _mesh_wheel(kind, wheels)) for x, r, _track, wheels in carmesh.axles(V.IDS[kind])[1:]]
     if V.STYLE[kind] == "bike":
         x, r, m = _bike_wheel_model(kind)
@@ -1783,6 +1786,27 @@ def rear_axles(kind):
     return out
 
 
+def paint_scheme(kind, color, player=False):
+    """(body, roof or None, racing stripe or None) colours of a vehicle with colour number `color`."""
+    if player or color < 0:
+        return (206, 36, 36), None, (244, 244, 246)
+    kind %= V.N
+    fixed, name = V.FIXED[kind], V.IDS[kind]
+    if fixed is not None and (name not in V.FAVOURITE or color % 5 < 2):
+        return fixed, None, None
+    if color < V.TWO_TONE:
+        return CAR_COLORS[color % len(CAR_COLORS)], None, None
+    body = CAR_COLORS[(color * 11 + 3) % len(CAR_COLORS)]
+    if color < V.STRIPED:
+        return body, (236, 236, 240) if color % 2 == 0 else (30, 30, 34), None
+    if not V.has_stripes(kind, color):
+        return body, None, None
+    stripe = ((244, 244, 246), (24, 24, 28), (214, 40, 36))[color % 3]
+    if sum(abs(a - b) for a, b in zip(stripe, body)) < 150:              # a stripe has to show on its paint
+        stripe = (244, 244, 246) if sum(body) < 380 else (24, 24, 28)
+    return body, None, stripe
+
+
 def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False):
     """car_arrays plus a material tag in uv.x for the gloss shader: 1 = paint, 2 = glass, 0 = matte.  The default shader
     samples a 1x1 white texture, so the tag changes nothing when gloss is off."""
@@ -1792,10 +1816,9 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if burnt > 0 or len(pos) == 0:
         return pos, uv, col
     kind = kind % V.N
-    fixed = V.FIXED[kind]
-    two = color >= 12 and fixed is None
-    ci = (color * 5 + 3) % 12 if two else color % 12
-    body = np.array((206, 36, 36) if player else (fixed if fixed else CAR_COLORS[ci]), np.float32)
+    body_, roof_, _stripe = paint_scheme(kind, color, player)
+    two = roof_ is not None
+    body = np.array(body_, np.float32)
     c = col[:, :3].astype(np.float32)
     n = np.linalg.norm(c, axis=1) + 1e-3
     d = c / n[:, None]
@@ -1832,26 +1855,21 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
     them, and the load bed of the crew trucks that share the cargo truck's model."""
     name, ex = V.IDS[kind], V.EXTRA[kind]
     fixed = V.FIXED[kind]
-    ci = (color * 5 + 3) % 12 if color >= 12 and fixed is None else color % 12
-    body = (206, 36, 36) if player else (fixed if fixed else CAR_COLORS[ci])
-    parts, tags = carmesh.body_parts(name, body)
+    body, roof_colour, stripe = paint_scheme(kind, color, player)
+    parts, tags = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1])
     painted = np.concatenate([p[0] for p in parts])[tags[:, 0] == 1.0]
     if len(painted) and V.STYLE[kind] in carbody.LOFT_STYLES:
         top = float(painted[:, 1].max())
-        if color >= 12 and fixed is None:                         # two-tone: the roof in white or black
-            accent = np.array((236, 236, 240) if color % 2 == 0 else (30, 30, 34), np.float32) / np.array(body, np.float32)
+        if roof_colour is not None:                                # two-tone: the roof in white or black
+            accent = np.array(roof_colour, np.float32) / np.maximum(np.array(body, np.float32), 1.0)
             start = 0
             for pos, col, _ in parts:
                 roof = np.repeat(pos.reshape(-1, 3, 3)[:, :, 1].mean(1) > top * 0.93, 3) & (tags[start:start + len(pos), 0] == 1.0)
                 col[roof] *= accent
+                col[roof] = np.minimum(col[roof], 255.0)
                 start += len(pos)
-        if player:                                                # white arrow on the roof marks the player's car
-            roof = painted[painted[:, 1] > top - 0.08]
-            x0, x1 = float(roof[:, 0].min()), float(roof[:, 0].max())
-            hz = 0.16 * visual_dims(kind)[1]
-            mark = np.array(((x0, top + 0.006, -hz), (x1, top + 0.006, -hz), (x1, top + 0.006, hz)), np.float32)
-            parts.append((mark, np.tile(np.array((240, 240, 240), np.float32), (3, 1)), True))
-            tags = np.concatenate((tags, np.zeros((3, 2), np.float32)))
+    if stripe is not None:                            # lowered suspension: the body sits down over its wheels
+        parts = [(p - np.array((0.0, V.STRIPED_DROP, 0.0), np.float32), c, d) for p, c, d in parts]
     bed = carmesh.index()[name].get("bed")
     if bed:                                           # (tail x, cab back x, floor height): the cargo body makes way
         xb, x1, floor = bed
@@ -1878,8 +1896,8 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
         tags = np.concatenate((tags, np.zeros((len(extra[0]), 2), np.float32)))
     if not steer_wheels:
         parts += carmesh.wheel_parts(name)
-    if ex == "semi":
-        parts = [(p + np.array((V.SEMI_SHIFT, 0.0, 0.0), np.float32), c, d) for p, c, d in parts]
+    if kind in V.RIGS:
+        parts = [(p + np.array((V.RIGS[kind].shift, 0.0, 0.0), np.float32), c, d) for p, c, d in parts]
     pos, uv, col = _finish_arrays(parts, dents, burnt, visual_dims(kind)[3])
     if burnt <= 0:
         uv[:len(tags)] = tags
@@ -1903,10 +1921,10 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
     if st == "truck":
         roof = belt + 1.5                                          # cab roof
     fixed = V.FIXED[kind]
-    two = color >= 12 and fixed is None
-    ci = (color * 5 + 3) % 12 if two else color % 12
-    body_c = np.array((206, 36, 36) if player else (fixed if fixed else CAR_COLORS[ci]), np.float32)
-    accent = np.array((236, 236, 240) if color % 2 == 0 else (30, 30, 34), np.float32) if two else body_c
+    body_, roof_, _stripe = paint_scheme(kind, color, player)
+    two = roof_ is not None
+    body_c = np.array(body_, np.float32)
+    accent = np.array(roof_, np.float32) if two else body_c
     if st == "bus":
         accent = np.array((40, 100, 190), np.float32)
     rng = np.random.RandomState(kind * 131 + color)
@@ -2234,7 +2252,71 @@ def _loft_arrays(kind, color, dents, burnt, player, steer_wheels, dims, look, pa
     return _finish_arrays(parts, dents, burnt, belt)
 
 
-def trailer_arrays(wheels=True):
+def _manure_arrays(wheels):
+    """The tractor's single-axle trailer: drawbar, plank body and a steaming heap of manure.  Origin at the drawbar eye on
+    the ground, extending towards -x."""
+    A = lambda c: np.array(c, np.float32)
+    r = V.RIGS[V.TRACTOR]
+    parts = []
+    T, hw, floor, rail = r.length, r.box_w / 2, 0.78, 1.36
+    front, back = -0.8, -T
+    wood, edge, iron = (122, 74, 42), (84, 50, 30), (38, 40, 44)
+
+    def box(cx_, cy_, cz_, sx, sy, sz, col):
+        for _n, (v, n) in box_faces(cx_, cy_, cz_, sx, sy, sz, bottom=True).items():
+            parts.append((v, np.tile(A(col) * _shade(A(n)), (len(v), 1)), False))
+    mid, length = (front + back) / 2, front - back
+    for side in (-1, 1):                                                    # drawbar: two arms from the eye to the body
+        pts = ((0.0, 0.62, side * 0.04), (front, 0.66, side * 0.52))
+        _tri_parts(_tube(pts[0], pts[1], 0.045, 6), lambda q: A(iron), parts)
+    box(0.0, 0.55, 0, 0.14, 0.12, 0.14, iron)                                # the eye
+    box(front + 0.06, 0.22, 0.3, 0.07, 0.44, 0.07, iron)                      # parking leg
+    box(mid, floor - 0.16, 0, length - 0.1, 0.16, r.box_w * 0.55, iron)       # chassis
+    box(mid, floor, 0, length, 0.1, r.box_w, edge)                            # floor
+    for side in (-1, 1):                                                      # plank sides with posts
+        for k, y in enumerate((floor + 0.10, floor + 0.34)):
+            box(mid, y, side * (hw - 0.04), length, 0.22, 0.07, wood if k else tuple(0.9 * A(wood)))
+        for u in np.linspace(back + 0.05, front - 0.05, 5):
+            box(u, floor, side * hw, 0.09, rail - floor + 0.02, 0.05, edge)
+        box(-r.axle, 0.86, side * (hw + 0.14), 1.15, 0.06, 0.26, iron)        # mudguards
+    for u in (front - 0.04, back + 0.04):                                     # head and tail boards
+        for k, y in enumerate((floor + 0.10, floor + 0.34)):
+            box(u, y, 0, 0.07, 0.22, r.box_w - 0.12, wood if k else tuple(0.9 * A(wood)))
+    for side in (-1, 1):
+        box(back - 0.02, r.lamp[1] - 0.06, side * r.lamp[2], 0.05, 0.12, 0.14, (214, 30, 28))
+    box(-r.axle, r.contacts[0] * 0 + 0.40, 0, 0.1, 0.1, r.box_w + 0.1, iron)   # axle beam
+    # the heap: a lumpy mound over the planks, straw showing in it
+    rng = np.random.default_rng(242)
+    nu, nv = 13, 9
+    u = np.linspace(front - 0.08, back + 0.08, nu)
+    v = np.linspace(-hw + 0.08, hw - 0.08, nv)
+    swell = np.sin(np.linspace(0.12, math.pi - 0.12, nu))[:, None] * np.sin(np.linspace(0.18, math.pi - 0.18, nv))[None, :]
+    h = rail - 0.08 + 0.62 * swell ** 0.7 + rng.uniform(-0.07, 0.09, (nu, nv)) * (swell > 0.25)
+    pts = np.stack((np.broadcast_to(u[:, None], (nu, nv)), h, np.broadcast_to(v[None, :], (nu, nv))), axis=2)
+    for i in range(nu - 1):
+        for j in range(nv - 1):
+            for tri in ((pts[i, j], pts[i + 1, j + 1], pts[i + 1, j]), (pts[i, j], pts[i, j + 1], pts[i + 1, j + 1])):
+                tri = np.array(tri, np.float32)
+                n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+                if n[1] < 0:
+                    tri, n = tri[[0, 2, 1]], -n
+                n = n / max(np.linalg.norm(n), 1e-6)
+                base = (((72, 46, 24), (58, 38, 20), (90, 62, 28), (50, 34, 20), (128, 104, 44)))[int(rng.choice(5, p=(0.34, 0.26, 0.2, 0.14, 0.06)))]
+                parts.append((tri, np.tile(A(base) * _shade(A(n)), (3, 1)).astype(np.float32), False))
+    if wheels:
+        for sd in (-1, 1):
+            vv, cc = _cyl(-r.axle, 0.45, sd * (hw + 0.13), 0.45, 0.26, A((26, 26, 28)), A((150, 60, 40)), 12, ("truck", 5), sd)
+            parts.append((vv, cc, False))
+    return _finish_arrays(parts, (), 0.0, floor)
+
+
+def trailer_arrays(wheels=True, kind=None):
+    if kind == V.TRACTOR:
+        return _manure_arrays(wheels)
+    return _semi_trailer_arrays(wheels)
+
+
+def _semi_trailer_arrays(wheels=True):
     """Semi trailer, origin at the kingpin, extending towards -x; hinged to the tractor's fifth wheel by the renderer."""
     A = lambda c: np.array(c, np.float32)
     parts = []
@@ -2274,18 +2356,21 @@ def trailer_arrays(wheels=True):
     return _finish_arrays(parts, (), 0.0, y0)
 
 
-def trailer_model():
-    pos, uv, col = trailer_arrays(False)
+def trailer_model(kind=None):
+    pos, uv, col = trailer_arrays(False, kind)
     return object_detail(make_model(pos, uv, col), "metal", 5)
 
 
-def trailer_axles():
-    """([axle x from the kingpin], radius, model of one axle's wheel pair at the origin) of the semi trailer."""
+def trailer_axles(kind=None):
+    """([axle x from the hitch], radius, model of one axle's wheel pair at the origin) of a rig's trailer."""
     A = lambda c: np.array(c, np.float32)
     T, W = V.SEMI_TRAILER_L, 2.55
+    tractor = kind == V.TRACTOR
+    z, radius, width, hub = ((V.RIGS[kind].box_w / 2 + 0.13, 0.45, 0.26, (150, 60, 40)) if tractor else
+                             (W / 2 - 0.02, 0.5, 0.3, (176, 178, 184)))
     vs, cs = [], []
     for sd in (-1, 1):
-        v, c = _cyl(0.0, 0.0, sd * (W / 2 - 0.02), 0.5, 0.3, A((26, 26, 28)), A((176, 178, 184)), 12, ("truck", 5), sd)
+        v, c = _cyl(0.0, 0.0, sd * z, radius, width, A((26, 26, 28)), A(hub), 12, ("truck", 5), sd)
         vs.append(v)
         cs.append(c)
     v, c = np.concatenate(vs), np.concatenate(cs)
@@ -2293,7 +2378,8 @@ def trailer_axles():
     rgba[:, :3] = np.clip(c, 0, 255)
     rgba[:, 3] = 255
     wheels = object_detail(make_model(v, np.zeros((len(v), 2), np.float32), rgba), "vehicle", 5)
-    return (-T + 1.4, -T + 2.6, -T + 3.8), 0.5, wheels
+    axle_x = (-V.RIGS[kind].axle,) if tractor else (-T + 1.4, -T + 2.6, -T + 3.8)
+    return axle_x, radius, wheels
 
 
 def _finish_arrays(parts, dents, burnt, belt):
@@ -2335,9 +2421,7 @@ def door_model(kind, color):
     L, W, y0, belt, roof = visual_dims(kind)
     _hx, dl = door_geom(kind)
     fixed = V.FIXED[kind]
-    two = color >= 12 and fixed is None
-    ci = (color * 5 + 3) % 12 if two else color % 12
-    bc = (206, 36, 36) if color < 0 else (fixed if fixed else CAR_COLORS[ci])
+    bc = paint_scheme(kind, color)[0]
     H = (belt + 1.5 if V.STYLE[kind] == "truck" else roof) - belt
     parts = []
     for y_, h_, c_, t_ in ((y0 + 0.1, belt - y0 - 0.1, bc, 0.07), (belt, 0.75 * H, GLASS, 0.03), (belt + 0.75 * H, 0.05, bc, 0.05)):

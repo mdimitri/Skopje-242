@@ -184,14 +184,15 @@ def parts(b):
         front_mid = rear_half = (L + hinge) / 2
         return ((b.x + math.cos(h) * front_mid, b.y + math.sin(h) * front_mid, h, (L - hinge) / 2, W),
                 (hx - math.cos(rear) * rear_half, hy - math.sin(rear) * rear_half, rear, rear_half, W))
-    if b.kind != vehicles.SEMI:
+    r = vehicles.RIGS.get(b.kind)
+    if r is None:
         return ((b.x, b.y, b.h, L, W),)
     c, s = math.cos(b.h), math.sin(b.h)
     th = b.trh if b.trh is not None else b.h
-    m = vehicles.SEMI_TRAILER_L / 2 - 0.3                        # trailer box: from 0.3 m ahead of the kingpin to its tail
-    hx, hy = b.x + c * vehicles.SEMI_HITCH, b.y + s * vehicles.SEMI_HITCH
-    return ((b.x + c * vehicles.SEMI_SHIFT, b.y + s * vehicles.SEMI_SHIFT, b.h, vehicles.SEMI_TRACTOR_L / 2, W),
-            (hx - math.cos(th) * m, hy - math.sin(th) * m, th, vehicles.SEMI_TRAILER_L / 2, W))
+    m = r.box_mid
+    hx, hy = b.x + c * r.hitch, b.y + s * r.hitch
+    return ((b.x + c * r.body, b.y + s * r.body, b.h, r.body_half, W),
+            (hx - math.cos(th) * m, hy - math.sin(th) * m, th, r.box_half, min(W, r.box_w / 2)))
 
 
 def _line_pts(x, y, h, half, r):
@@ -204,7 +205,7 @@ def _line_pts(x, y, h, half, r):
 
 def static_pts(p):
     """Collision circle centres for walls / posts: (x, y, lever along the heading for the knock-on spin, or None)."""
-    if p.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS):
+    if p.kind not in vehicles.ARTICULATED:
         fx, fy = math.cos(p.h), math.sin(p.h)
         return [(p.x + fx * o, p.y + fy * o, o) for o in offsets(p.kind)]
     r = CIRC[p.kind][1]
@@ -250,8 +251,8 @@ def turn_radius_factor(speed, kind=None):
 def pivot_x(kind):
     """x of the point a vehicle turns about (m, front +): its driven rear axle as the model is really drawn (the middle of
     axles 3-4 for the БТР-80, whose front pair steers); a semi's rear tandem."""
-    if kind == vehicles.SEMI:
-        return vehicles.SEMI_REAR
+    if kind in vehicles.RIGS:
+        return vehicles.RIGS[kind].rear
     if kind == vehicles.ARTIC_BUS:
         return vehicles.ARTIC_MIDDLE_AXLE
     return axles(kind)[1]
@@ -286,12 +287,37 @@ def reach(b, x, y):
     return math.hypot(x - (b.x + fx * t), y - (b.y + fy * t))
 
 
+def joint(kind):
+    """(hinge x, hinge-to-rear-axle distance, articulation stop) of a vehicle that bends."""
+    if kind == vehicles.ARTIC_BUS:
+        return vehicles.ARTIC_HINGE, vehicles.ARTIC_HINGE - vehicles.ARTIC_REAR_AXLE, vehicles.ARTIC_JACK
+    r = vehicles.RIGS[kind]
+    return r.hitch, r.axle, r.jack
+
+
+def locked_yaw(b, v, om, dt):
+    """The yaw rate a bending vehicle can really take at speed v when the driver asks for om.  With the joint on its stop,
+    a turn that would fold it further is not possible without dragging the rear axle sideways: the two parts then go round
+    together, on the circle their axles allow at that angle."""
+    if b.trh is None:
+        return om
+    hitch, La, stop = joint(b.kind)
+    phi = (b.h - b.trh + math.pi) % math.tau - math.pi
+    a = hitch - pivot_x(b.kind)                              # the joint ahead of (-: behind) the front part's turning axle
+    rear = (v * math.sin(phi) + om * a * math.cos(phi)) / La  # yaw rate of the rear part, free to follow its axle
+    then = phi + (om - rear) * dt                            # the joint's angle after this step
+    if abs(then) <= stop or abs(then) < abs(phi) - 1e-9 and abs(phi) <= stop + 0.01:
+        return om                                            # within the stop, or unfolding: nothing in the way
+    together = La - a * math.cos(phi)
+    if abs(together) < 0.1:
+        return om
+    reach = math.copysign(stop, then)                        # end the step exactly on the stop, both parts in step
+    return (v * math.sin(phi) + La * (reach - phi) / dt) / together
+
+
 def tow(b):
     """Make the rear axle follow the joint without sideways slip, with a stop at full articulation."""
-    if b.kind == vehicles.ARTIC_BUS:
-        hitch, La, stop = vehicles.ARTIC_HINGE, vehicles.ARTIC_HINGE - vehicles.ARTIC_REAR_AXLE, vehicles.ARTIC_JACK
-    else:
-        hitch, La, stop = vehicles.SEMI_HITCH, vehicles.SEMI_AXLE, vehicles.SEMI_JACK
+    hitch, La, stop = joint(b.kind)
     c, s = math.cos(b.h), math.sin(b.h)
     hx, hy = b.x + c * hitch, b.y + s * hitch
     if b.tra is None:
@@ -326,9 +352,9 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         throttle, steer_in, handbrake = 0.0, 0.0, True
     BRAKE, REV = (22.0 + ACC) * 1.3, 9.0                  # brakes (and braking with reverse) stop 30 % harder
     L_ = vehicles.DIMS[p.kind][0]
-    semi = p.kind == vehicles.SEMI
+    rig = vehicles.RIGS.get(p.kind)
     artic = p.kind == vehicles.ARTIC_BUS
-    wb = vehicles.SEMI_WB if semi else L_ * 0.62 if L_ < 6 else 3.7 + (L_ - 6) * 0.35   # long vehicles: wheelbase, not length; a semi: the tractor's own
+    wb = rig.wb if rig else L_ * 0.62 if L_ < 6 else 3.7 + (L_ - 6) * 0.35   # long vehicles: wheelbase, not length; a rig: the pulling unit's own
     if p.kind == vehicles.BTR:
         wb = 3.74                                 # БТР-80: axles 1-2 steer, it turns about the middle of axles 3-4
     elif artic:
@@ -343,16 +369,21 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     if p.player_car and p.ctl is None:
         response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 1.5
     p.steer += (steer_in - p.steer) * min(1.0, (9.0 if steer_in else 14.0) * dt * response * (0.7 if p.kind == vehicles.BTR else 1.0))
-    maxang = STEER / (1.0 + abs(vf) / (8.0 if L_ < 6 else 13.0))
+    maxang = STEER / (1.0 + abs(vf) / (8.0 if L_ < 6 or p.kind == vehicles.TRACTOR else 13.0))
     if artic:
         maxang = articulated_steer_limit(vf)
     p.wheel = p.steer * maxang
     om = 0.0
+    locked = False
     if abs(vf) > 0.15:
         radius_factor = turn_radius_factor(vf, p.kind)
         om = vf / (wb * radius_factor) * math.tan(p.steer * maxang)
         if handbrake:
             om *= 1.4
+        if rig or artic:
+            free = om
+            om = locked_yaw(p, vf, om, dt)
+            locked = om != free
         p.h += om * dt
     # the car turns about its rear axle (the front wheels steer): its middle, a little ahead of that, moves sideways into
     # the turn as it yaws -- without this it pivoted about its middle and the tail swung out as if the rear wheels steered
@@ -408,7 +439,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     vf = min(vf, vehicles.MAX_ROAD_SPEED)
     grip = 1.8 if handbrake else (GRIP * (0.9 if offr else 0.75) if sf == 0 else GRIP)
     p.slip = abs(vl - vk)
-    vl = vk + (vl - vk) * math.exp(-grip * dt)
+    vl = vk if locked else vk + (vl - vk) * math.exp(-grip * dt)    # a joint on its stop leaves no room to slide
     direction = 1.0 if speed_reference >= 0.1 else -1.0 if speed_reference <= -0.1 else (1.0 if vf >= 0.0 else -1.0)
     speed_budget = min(vehicles.MAX_ROAD_SPEED, max(0.0, speed_before + direction * (vf - speed_reference)))
     speed_now = math.hypot(vf, vl)
@@ -418,7 +449,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     p.vx, p.vy = fx * vf + rx * vl, fy * vf + ry * vl
     p.x += p.vx * dt
     p.y += p.vy * dt
-    if semi or artic:
+    if rig or artic:
         tow(p)
 
 
@@ -432,6 +463,8 @@ def axles(kind):
         L, W = vehicles.DIMS[kind][:2]
         if kind == vehicles.ARTIC_BUS:
             return vehicles.ARTIC_FRONT_AXLE, vehicles.ARTIC_MIDDLE_AXLE, W / 2 - 0.15
+        if kind == vehicles.TRACTOR:
+            return vehicles.TRACTOR_SHIFT + 1.56, vehicles.RIGS[kind].rear, 0.70
         a = (L * 0.31, -L * 0.31, max(0.3, W / 2 - 0.15))
         try:
             import gl3d                                      # the wheels the model is drawn with
@@ -469,27 +502,28 @@ def ride(b, s, x, y, h, dt, rate=9.0, dp=0.0, dr=0.0):
     L, _W, y0 = vehicles.DIMS[b.kind][:3]
     if y0 > 0.1:                                             # the underside: middle and both ends
         clr = 0.8 * y0
-        semi = b.kind == vehicles.SEMI
-        nose = vehicles.SEMI_SHIFT + vehicles.SEMI_TRACTOR_L / 2 if semi else L / 2
-        tail = vehicles.SEMI_REAR - 0.8 if semi else vehicles.ARTIC_HINGE if b.kind == vehicles.ARTIC_BUS else -L / 2
+        r = vehicles.RIGS.get(b.kind)
+        nose = L / 2
+        tail = r.under if r else vehicles.ARTIC_HINGE if b.kind == vehicles.ARTIC_BUS else -L / 2
         for u in ((xf + xr) / 2, nose, tail):
             g = at(u, 0.0) - u * sp - clr
             if g > gz:
                 gz = g
-    if b.kind == vehicles.SEMI:                              # the trailer hangs on the fifth wheel; its axles sit on the road
+    r = vehicles.RIGS.get(b.kind)
+    if r:                                                    # the trailer hangs on the hitch; its axles sit on the road
         th = b.trh if getattr(b, "trh", None) is not None else h
-        hx, hy = x + c * vehicles.SEMI_HITCH, y + sn * vehicles.SEMI_HITCH
-        hk = gz + vehicles.SEMI_HITCH * sp
+        hx, hy = x + c * r.hitch, y + sn * r.hitch
+        hk = gz + r.hitch * sp
         ct, st = math.cos(th), math.sin(th)
         tl, tv = -st, ct                             # the trailer's own left
-        T_ = vehicles.SEMI_TRAILER_L
-        tw_ = 1.1                                           # its tyre tracks (gl3d.trailer_arrays: tri-axle at -T+1.4 .. -T+3.8)
-        con = [(u, v, s(hx + ct * u + tl * v, hy + st * u + tv * v)) for u in (-T_ + 1.4, -T_ + 3.8) for v in (tw_, -tw_)]
+        T_ = r.length
+        tw_ = r.track                                       # its tyre tracks, at its outer axles (gl3d.trailer_arrays)
+        con = [(u, v, s(hx + ct * u + tl * v, hy + st * u + tv * v)) for u in (-r.contacts[0], -r.contacts[1]) for v in (tw_, -tw_)]
         tr = math.atan2((con[1][2] + con[3][2]) - (con[0][2] + con[2][2]), 4 * tw_)
         sr_ = math.sin(tr)
         q = min((hk - z - v * sr_) / -u for u, v, z in con)            # every trailer wheel on (not in) the road
         zm = s(hx - ct * T_ * 0.5, hy - st * T_ * 0.5)
-        q = min(q, (hk + 0.76 - zm) / (T_ * 0.5))           # the floor (0.95 m up) clears a crest under the middle
+        q = min(q, (hk + r.clear - zm) / (T_ * 0.5))        # the floor clears a crest under the middle
         b.tpitch = math.asin(max(-0.5, min(0.5, q)))
         b.tgz, b.troll = hk, tr
     return gz
@@ -854,10 +888,11 @@ def collide_static(p, world):
 
 def _rad(kind):
     L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
-    if kind == vehicles.SEMI:                                    # the trailer's tail corner, folded to the jackknife stop
-        j = vehicles.SEMI_JACK
-        tx = vehicles.SEMI_HITCH - math.cos(j) * vehicles.SEMI_TRAILER_L + math.sin(j) * W
-        ty = math.sin(j) * vehicles.SEMI_TRAILER_L + math.cos(j) * W
+    r = vehicles.RIGS.get(kind)
+    if r:                                                        # the trailer's tail corner, folded to the jackknife stop
+        j = r.jack
+        tx = r.hitch - math.cos(j) * r.length + math.sin(j) * W
+        ty = math.sin(j) * r.length + math.cos(j) * W
         return max(math.hypot(L, W), math.hypot(tx, ty)) + 0.05
     if kind == vehicles.ARTIC_BUS:
         return abs(vehicles.ARTIC_HINGE) + math.hypot(L + vehicles.ARTIC_HINGE, W) + 0.05
@@ -2322,6 +2357,16 @@ def _rank(cls):
     return RANK.get(cls.replace("_link", ""), 0)
 
 
+CARS_PER_DENSITY = 1.5           # cars kept alive per base car: the density setting 1x means half as many again as it did
+SPAWN_SAMPLES = 8                # places looked at for each new car; the roomier the road, the likelier it is picked
+
+
+def road_pull(e):
+    """How strongly traffic is drawn to a road: lanes in its busiest direction count most, main roads more than side streets."""
+    lanes = max(lane_count(e, 1), 0 if e["ow"] else lane_count(e, -1))
+    return (4.0 * lanes * lanes if lanes >= 2 else 1.0) * (2.5 if _rank(e["cls"]) >= 2 else 1.0)
+
+
 class Traffic:
     extra = ()                                     # multiplayer: other players this PC simulates the world for (x, y)
 
@@ -2338,8 +2383,8 @@ class Traffic:
                 continue
             length = vehicles.DIMS[b.kind][0]
             wb = vehicles.ARTIC_WB if b.kind == vehicles.ARTIC_BUS else (
-                vehicles.SEMI_WB if b.kind == vehicles.SEMI else length * 0.6)
-            if not ambient and b.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS):
+                vehicles.RIGS[b.kind].wb if b.kind in vehicles.RIGS else length * 0.6)
+            if not ambient and b.kind not in vehicles.ARTICULATED:
                 wb = length * 0.62 if length < 6.0 else 3.7 + (length - 6.0) * 0.35
             yaw = speed * math.tan(angle) / (wb * turn_radius_factor(speed, b.kind))
             probe = SimpleNamespace(x=b.x, y=b.y, h=b.h, kind=b.kind, trh=b.trh, tra=b.tra)
@@ -2549,7 +2594,7 @@ class Traffic:
             road = w.edges[ei]
             return (4.0 * self._queue_pressure(move) + 1.6 * self.route_demand.get(move, 0) / lane_count(road, d)
                     + (4.0 if self.signals is not None and (ei, int(d == 1)) in self.signals.by_edge else 0.0)
-                    + (12.0 if road["cls"] == "service" else 0.0))
+                    + (12.0 if road["cls"] == "service" else 4.0 if _rank(road["cls"]) <= 1 and lane_count(road, d) < 2 else 0.0))
 
         incoming = (c.e, c.d)
         def route_delay(move):
@@ -2618,7 +2663,7 @@ class Traffic:
             turns.append(t)
             congested = self.clogged and (e2["a"] in self.clogged or e2["b"] in self.clogged)
             wts.append(0.12 if congested else (1.0 + _rank(e2["cls"])) * (1.6 if abs(t) < 0.35 else 1.0)
-                       / (1.0 + 1.6 * qk * self._queue_pressure(o)))
+                       * math.sqrt(lane_count(e2, o[1])) / (1.0 + 1.6 * qk * self._queue_pressure(o)))
             if inside_complex and o[0] in self.internal_links:
                 wts[-1] *= 0.2
         keep = [i for i in range(len(good)) if abs(turns[i]) <= self.UTURN]      # never choose a U-turn when there is any other way on
@@ -2798,20 +2843,20 @@ class Traffic:
 
     def spawn(self, px, py, rmin=170, rmax=380):
         w, rng = self.w, self.rng
-        a, r = rng.uniform(0, 6.283), rng.uniform(rmin, rmax)
-        cell = (int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg))
-        lst = w.drive_cells.get(cell)
-        if not lst:
+        found = []
+        for _ in range(SPAWN_SAMPLES):
+            a, r = rng.uniform(0, 6.283), rng.uniform(rmin, rmax)
+            lst = w.drive_cells.get((int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg)))
+            if lst:
+                found.append(rng.choice(lst))
+        if not found:
             return
-        ei = rng.choice(lst)
+        ei = rng.choices(found, [road_pull(w.edges[i]) for i in found])[0]
         e = w.edges[ei]
         if ei in self.internal_links:
             return
         if self.clogged and (e["a"] in self.clogged or e["b"] in self.clogged):
             return                                            # never feed a jammed junction
-        lanes = lane_count(e, 1) + (0 if e["ow"] else lane_count(e, -1))
-        if rng.random() > min(1.0, 0.1 + 0.15 * lanes):      # multi-lane roads get most of the cars, side streets few
-            return
         c = Car()
         c.e = ei
         c.d = 1 if (e["ow"] or rng.random() < .5) else -1
@@ -2955,7 +3000,7 @@ class Traffic:
                     if ob is c or (not include_cars and isinstance(ob, Car)) or (o[6] is not None and abs(o[6] - c.gz) > 3.0):
                         continue
                     ox, oy, oh = o[0], o[1], o[5]
-                    if isinstance(ob, (Car, Body)) and getattr(ob, "kind", None) not in (vehicles.SEMI, vehicles.ARTIC_BUS):
+                    if isinstance(ob, (Car, Body)) and getattr(ob, "kind", None) not in vehicles.ARTICULATED:
                         ox, oy, oh = getattr(ob, "x", ox), getattr(ob, "y", oy), getattr(ob, "h", oh)
                     dx, dy = ox - cx, oy - cy
                     fwd = dx * hx + dy * hy
@@ -3112,7 +3157,7 @@ class Traffic:
 
     def _step_clear(self, c, x, y, h):
         self.step_blocker = None
-        if c.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS):
+        if c.kind not in vehicles.ARTICULATED:
             return self._path_clear(c, [(x, y, h, 0.0)], escaping=True, track_blocker=True)
         probe = SimpleNamespace(kind=c.kind, x=x, y=y, h=h, trh=c.trh, tra=c.tra)
         tow(probe)
@@ -3133,7 +3178,7 @@ class Traffic:
                         if ob is c or (oz is not None and abs(oz - c.gz) > 3.0):
                             continue
                         if isinstance(ob, Car):
-                            if ob.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS):
+                            if ob.kind not in vehicles.ARTICULATED:
                                 ox, oy, oh = ob.x, ob.y, ob.h
                             speed = -2.2 if ob.rev > 0 else ob.v
                             if eta and ob.turnaround is not None:
@@ -3360,7 +3405,7 @@ class Traffic:
         """Back up a car with a blocked nose only if the swept rear path stays on the road."""
         vx, vy = math.cos(c.h), math.sin(c.h)
         poses = [(c.x - n * vx, c.y - n * vy, c.h, n / 2.2) for n in (0.7, 1.6, 2.5)]
-        if c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or any(
+        if c.kind in vehicles.ARTICULATED or any(
                 self.w.surface(x, y) not in (2, 3) or self.w.kerb(x, y) for x, y, _, _ in poses):
             return False
         if not self._path_clear(c, poses, escaping=True):
@@ -3380,7 +3425,7 @@ class Traffic:
     def _untangle(self, c, e, gap, lead, dt, wb):
         """Choose a way out of a physical blockage and commit until there is room to resume the route."""
         ag = (getattr(self.sim, "aggro", 1) if self.sim else 1) % 4
-        if c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or c.stn is not None or c.rev > 0 or c.cool > 0:
+        if c.kind in vehicles.ARTICULATED or c.stn is not None or c.rev > 0 or c.cool > 0:
             return
         x, y, h = self._ref(e, c.d, c.s, 0.0)
         side = (x - c.x) * math.sin(h) + (c.y - y) * math.cos(h)
@@ -3411,7 +3456,7 @@ class Traffic:
                 return
             driver = c
             while driver.s >= 6.0 and c.s - driver.s <= 24.0:
-                if driver.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or driver.turnaround:
+                if driver.kind in vehicles.ARTICULATED or driver.turnaround:
                     break
                 if self._request_reverse(driver, refuge if driver is c else driver.lane + driver.shift):
                     return
@@ -3457,7 +3502,7 @@ class Traffic:
             return False                                     # moving or reversing
         if lead.blk is not None and (lead.e, lead.d) == (c.e, c.d):
             return False                                     # one car of a queue in our own lane (a car from another road is no queue)
-        if c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or e["len"] - c.s < 10.0:
+        if c.kind in vehicles.ARTICULATED or e["len"] - c.s < 10.0:
             return False
         lanes = self.lanes_of(e, c.d)
         permitted = movement_lanes(self.w, (c.e, c.d), c.nxt, c.turn) if c.nxt is not None else None
@@ -3563,7 +3608,7 @@ class Traffic:
                     if best is not None:
                         break
                 if best is None and self.OVERTAKE and not e["ow"] and not e["bridge"] and not c.shift and c.stn is None \
-                        and c.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS) and not c.rev and c.turnaround is None:
+                        and c.kind not in vehicles.ARTICULATED and not c.rev and c.turnaround is None:
                     best = self._overtake(c, e, obs, base, dhi, hwc, passing, ahead)
                 block = [g for lat, wid, g in obs if abs(lat) < hwc + wid + m and g < 1e8]
                 gap0 = min(block) if block else None
@@ -3985,7 +4030,7 @@ class Traffic:
         if self.LANE_PICK:
             for c in self.cars:
                 if (c.nxt is None or c.rev or c.turnaround or c.stn is not None or c.shift or c.lcd > 0 or c.cool > 0
-                        or c in self.exit_claims or c in self.narrow_wait or c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS)
+                        or c in self.exit_claims or c in self.narrow_wait or c.kind in vehicles.ARTICULATED
                         or c.e in self.internal_links):
                     continue
                 e = self.w.edges[c.e]
@@ -4038,7 +4083,7 @@ class Traffic:
                 lead = c.blk
                 if (isinstance(lead, Car) and (lead.e, lead.d) != (c.e, c.d) and c.v < 0.6 and lead.v < 0.2
                         and lead.stuck >= 3.0 and lead.blk is None and lead.rev <= 0 and not lead.turnaround
-                        and lead.cool <= 0 and lead.stn is None and lead.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS)
+                        and lead.cool <= 0 and lead.stn is None and lead.kind not in vehicles.ARTICULATED
                         and not any((x - lead.x) ** 2 + (y - lead.y) ** 2 < 28.0 ** 2 for x, y in reversing)):
                     if self._retreat_in_box(lead) if lead in self.exit_claims else self._request_reverse(lead, lead.lane):
                         reversing.append((lead.x, lead.y))
@@ -4075,7 +4120,7 @@ class Traffic:
                         break
                     c.lidx = old
             if (not isinstance(lead, Car) or lead.stuck < 3.0 or lead.blk is not c
-                    or c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or c.s < 7.0
+                    or c.kind in vehicles.ARTICULATED or c.s < 7.0
                     or any((x - c.x) ** 2 + (y - c.y) ** 2 < 28.0 ** 2 for x, y in reversing)):
                 continue
             if c in self.exit_claims or c.e in self.internal_links or rem < self._entry_line(c, node):
@@ -4364,7 +4409,7 @@ class Traffic:
         lane_load = {}
         for c in self.cars:
             lane_load.setdefault((c.e, c.d), []).append((c.lidx, c.s, c.v))
-            if c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS):
+            if c.kind in vehicles.ARTICULATED:
                 for x_, y_, h_, l_, w_ in parts(c):
                     h.setdefault((int(x_ // 16), int(y_ // 16)), []).append((x_, y_, w_, l_, c, h_, c.gz))
                 continue
@@ -4523,7 +4568,7 @@ class Traffic:
             if red_rem is not None and -2.5 < red_rem < 45.0:
                 vlim = min(vlim, math.sqrt(2 * 2.6 * max(red_rem, 0.0)))
                 stop = red_rem if stop is None else min(stop, red_rem)
-            wb = vehicles.SEMI_WB if c.kind == vehicles.SEMI else vehicles.DIMS[c.kind][0] * 0.6
+            wb = vehicles.RIGS[c.kind].wb if c.kind in vehicles.RIGS else vehicles.DIMS[c.kind][0] * 0.6
             if c.kind == vehicles.ARTIC_BUS:
                 wb = vehicles.ARTIC_WB
             previous_speed = c.v
@@ -4609,7 +4654,7 @@ class Traffic:
                 continue
             if bgap is not None and c.stuck > 2.0 and abs(c.avoid) > 0.3 and not at_red:
                 c.man = max(c.man, 2.5)
-            recovering = c.kind not in (vehicles.SEMI, vehicles.ARTIC_BUS) and (c.shift or c.man > 0 or (c.stuck > 2.0 and abs(c.avoid) > 0.3))
+            recovering = c.kind not in vehicles.ARTICULATED and (c.shift or c.man > 0 or (c.stuck > 2.0 and abs(c.avoid) > 0.3))
             tight = recovering and not at_red and (lead is None or isinstance(lead, (Car, Body)))
             la = (2.2 if c.man > 0 else 3.0) + c.v * 0.55
             if not recovering and abs(c.lane - self.lanes_of(e, c.d)[c.lidx]) > 0.05:
@@ -4695,7 +4740,7 @@ class Traffic:
                 slip = math.atan(arm * math.tan(steering))
                 x = c.x + math.cos(heading + slip) * c.v * dt
                 y = c.y + math.sin(heading + slip) * c.v * dt
-                check_turn = c.ghost <= 0 and (c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS) or c.lcd > 0)
+                check_turn = c.ghost <= 0 and (c.kind in vehicles.ARTICULATED or c.lcd > 0)
                 if (follow_route or recovering or check_turn or (isinstance(lead, Car) and (lead.rev > 0 or lead.turnaround))) and c.v > 0 \
                         and not self._step_clear(c, x, y, heading):
                     blocker = self.step_blocker
@@ -4777,7 +4822,7 @@ class Traffic:
             lv = w.level
             wy_ = 1e9 if e["bridge"] else c.gz - c.goff           # off a bridge its own height decides: a link joining a deck end drives up onto
             c.gz = lv(c.x, c.y, wy_)                              # the deck where it is drawn over the link, a street underneath stays below
-            if c.kind in (vehicles.SEMI, vehicles.ARTIC_BUS):
+            if c.kind in vehicles.ARTICULATED:
                 tow(c)
             if (w.hilly or e["bridge"]) and ((ci + tick) & 1 == 0 or dt != dt0):      # tilt and ride height follow the ground: every other frame is plenty
                 g_ = ride(c, lambda x_, y_: lv(x_, y_, wy_), c.x, c.y, c.h, dt, 8.0 if dt != dt0 else 16.0)
@@ -4820,6 +4865,7 @@ class Sim:
         self.walker = None
         self.weapon, self.guns = "fist", {}
         self.mode = "car"
+        n_cars = int(round(n_cars * CARS_PER_DENSITY))
         self.traffic = Traffic(world, rng, n_cars)
         self.peds = Peds(world, rng, n_peds)
         self.peds.sim = self
@@ -5726,7 +5772,7 @@ class Sim:
         ev = self.ev
         self.clock.update(dt)
         inp = self.stations.update(dt, inp) or inp                # fill-up / car wash for the player's car
-        self.traffic.target = max(6, int(self.base_cars * 1.5 * self.clock.traffic * self.dens_traffic))
+        self.traffic.target = max(6, int(self.base_cars * self.clock.traffic * self.dens_traffic))
         self.peds.target = max(6, int(self.base_peds * self.clock.peds * self.dens_peds))
         if getattr(self, "jack", None) is not None:              # the carjack plays out; the controls wait
             self._tick_jack(dt)

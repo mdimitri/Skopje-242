@@ -13,7 +13,7 @@ LEVELS = ((8.0, 0.09, 1.3, 1.2, 0.09, 1.0, 0.045),
 MAX_SLIDE = 1.2          # m/s sideways speed: more is a drift
 END_MARGIN = 10.0        # m from either end of the edge: junction mouths are left alone
 INPUT_CUT = 0.05         # any steering input above this ends the assist at once
-SKIP_KINDS = (vehicles.BTR, vehicles.SEMI, vehicles.ARTIC_BUS)
+SKIP_KINDS = (vehicles.BTR, vehicles.SEMI, vehicles.TRACTOR, vehicles.ARTIC_BUS)
 
 
 class LaneAssist:

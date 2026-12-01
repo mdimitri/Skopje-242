@@ -82,13 +82,77 @@ def _rgba(col):
     return out
 
 
-def body_parts(name, paint):
+STRIPE_GAP, STRIPE_EDGE = 0.042, 0.150        # racing stripes: from and to, as shares of the car's width, either side
+
+
+@lru_cache(maxsize=None)
+def striped(name, width):
+    """The painted triangles cut along the edges of two racing stripes down the middle, so the stripes are part of the
+    body surface: (positions, colours, normals, in-a-stripe flag per vertex)."""
+    body, _, normals = load(name)
+    cuts = [s * e * width for e in (STRIPE_GAP, STRIPE_EDGE) for s in (-1, 1)]
+    out = []
+    for (material, pos, col), normal in zip(body, normals):
+        if material != "paint":
+            continue
+        data = np.concatenate((pos, col, np.zeros_like(pos) if normal is None else normal), axis=1).reshape(-1, 3, 9)
+        tz = data[:, :, 2]
+        crossing = ((tz.min(1)[:, None] < np.array(cuts)) & (tz.max(1)[:, None] > np.array(cuts))).any(1)
+        whole = data[~crossing]                                   # most triangles lie wholly on one side of every cut
+        middle = np.abs(whole[:, :, 2].mean(1))
+        up = (whole[:, :, 7].mean(1) if normal is not None
+              else np.cross(whole[:, 1, :3] - whole[:, 0, :3], whole[:, 2, :3] - whole[:, 0, :3])[:, 1])
+        flag = ((up >= -0.35) & (middle > STRIPE_GAP * width) & (middle < STRIPE_EDGE * width)).astype(np.float32)
+        out.append(np.concatenate((whole, np.repeat(flag, 3).reshape(-1, 3, 1)), axis=2).reshape(-1, 10))
+        for tri in data[crossing]:
+            pieces = [list(tri)]
+            for z in sorted(cuts):
+                if not tri[:, 2].min() < z < tri[:, 2].max():
+                    continue
+                split = []
+                for poly in pieces:
+                    for sign in (-1.0, 1.0):                      # the part of the polygon on each side of the cut
+                        part = []
+                        for a, b in zip(poly[-1:] + poly[:-1], poly):
+                            da, db = sign * (a[2] - z), sign * (b[2] - z)
+                            if (da >= 0) != (db >= 0):
+                                part.append(a + (b - a) * da / (da - db))
+                            if db >= 0:
+                                part.append(b)
+                        if len(part) >= 3:
+                            split.append(part)
+                pieces = split
+            facing = np.cross(tri[1, :3] - tri[0, :3], tri[2, :3] - tri[0, :3])
+            under = (tri[:, 7].mean() if normal is not None else facing[1]) < -0.35
+            for poly in pieces:
+                middle = abs(float(np.mean([q[2] for q in poly])))
+                flag = float(not under and STRIPE_GAP * width < middle < STRIPE_EDGE * width)
+                for k in range(1, len(poly) - 1):
+                    out.append(np.array((np.append(poly[0], flag), np.append(poly[k], flag), np.append(poly[k + 1], flag))))
+    a = np.concatenate(out).astype(np.float32)
+    n = a[:, 6:9]
+    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    return a[:, :3], a[:, 3:6], n, a[:, 9] > 0.5
+
+
+def body_parts(name, paint, stripe=None, width=1.8):
     """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv per vertex: material
     tag and packed normal (0 = none)."""
     parts, tags = [], []
     body, _, normals = load(name)
+    body, normals = list(body), list(normals)
+    if stripe is not None:                    # the paint comes cut along the stripes instead
+        pos, col, normal, flag = striped(name, round(float(width), 3))
+        keep = [i for i, (m, _, _) in enumerate(body) if m != "paint"]
+        body = [("paint", pos, col)] + [body[i] for i in keep]
+        normals = [normal] + [normals[i] for i in keep]
     for (material, pos, col), normal in zip(body, normals):
-        rgb = col * np.asarray(paint, np.float32) * SHADE_MAX if material == "paint" else col * 255
+        if material == "paint":
+            rgb = col * np.asarray(paint, np.float32) * SHADE_MAX
+            if stripe is not None:
+                rgb[flag] = col[flag] * np.asarray(stripe, np.float32) * SHADE_MAX
+        else:
+            rgb = col * 255
         parts.append((pos.copy(), rgb.astype(np.float32), True))
         tag = np.full(len(pos), TAG.get(material, 0.0), np.float32)
         tags.append(np.column_stack((tag, np.zeros_like(tag) if normal is None else pack_normals(normal))))
