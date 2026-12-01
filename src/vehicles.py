@@ -264,6 +264,7 @@ FAVOURITE = frozenset(("BMW E36 Bavarka", "BMW X5 Chorbadzija", "Mercedes S Mafi
                        "BMW E39 520d", "Mercedes C Klasa W203", "Mercedes E Klasa W211", "Fiat Multipla", "Seat Leon Kupra",
                        "Volvo V70 Dedov", "Caddy Dostava", "Ford Transit Shverc"))
 STRIPED_DROP = 0.07              # a car with racing stripes sits this much lower on its springs (m)
+ENGINE_VOLUME = 1.5              # every engine plays this much past its 0..1 volume
 STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
 STRIPED_NIGHT_VOLUME = 3.0       # after dark it opens its exhaust: louder still, rougher (lower) and popping
 NIGHT = 0.35                     # clock darkness from which striped cars light their underglow and open their exhausts
