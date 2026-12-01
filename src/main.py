@@ -1930,7 +1930,7 @@ def main():
         w = max(0.0, min(1.0, (st - ENG_LAYERS[j_][1]) / (ENG_LAYERS[j_ + 1][1] - ENG_LAYERS[j_][1])))
         wt = {ENG_LAYERS[j_][0]: math.cos(w * 1.5708), ENG_LAYERS[j_ + 1][0]: math.sin(w * 1.5708)}
         vol = min(1.0, vol * (0.95 + 0.4 * min(1.6, max(0.0, st - 0.75) / 2.55) ** 0.8)) * size     # idle +50%, top revs a bit louder, smooth in between, never past full scale                        # louder as the revs climb
-        loud = vehicles.STRIPED_VOLUME if car is not None and vehicles.has_stripes(car.kind, car.color) else 1.0
+        loud = vehicles.STRIPED_VOLUME if car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)) else 1.0
         for nm in ENG_KINDS:
             v_, p_ = (vol * (1.0 - mix), st) if nm == prof else ((vol * mix, st * 0.85) if nm == alt else (0.0, 1.0))
             if nm == "engine_ev":
