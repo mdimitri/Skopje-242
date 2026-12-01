@@ -336,7 +336,7 @@ def tow(b):
     b.tra = (hx - math.cos(th) * La, hy - math.sin(th) * La)
 
 
-STEER_SENS = [1.0]                                                         # menu steering sensitivity: 1.5x = the former response, 1.0x (default) = that / 1.5
+STEER_SENS = [1.0]                                                         # menu steering sensitivity: 3.0x = the former 1.5x response, 1.0x (default) = that / 3 (half the former 1.0x)
 STEER_TWITCH_CUT = 0.35                                                    # player-driven vehicles: steering response rate is this much slower (less twitchy)
 CLUTCH_FLARE, CLUTCH_BITE, CLUTCH_SETTLE = 0.2, 0.24, 0.62               # clutch launch: revs flare (s), then the clutch bites (s); main.engine_pitch plays the same timing
 
@@ -367,7 +367,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     p.signal_turn(0, dt)                               # the car you drive never blinks (only AI traffic uses indicators)
     response = HERO["drv"] if p.player_car else 1.0
     if p.player_car and p.ctl is None:
-        response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 1.5
+        response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0
     p.steer += (steer_in - p.steer) * min(1.0, (9.0 if steer_in else 14.0) * dt * response * (0.7 if p.kind == vehicles.BTR else 1.0))
     maxang = STEER / (1.0 + abs(vf) / (8.0 if L_ < 6 or p.kind == vehicles.TRACTOR else 13.0))
     if artic:

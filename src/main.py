@@ -980,7 +980,7 @@ def main():
         sim.aggro, sim.lang = c["aggro"], c["lang"]
         sim.lane_assist_on = c["lane_assist"]
         sim.lane_assist.level = c["lane_assist_str"]
-        actors.STEER_SENS[0] = c["steer_sens"]
+        actors.STEER_SENS[0] = max(0.1, min(2.0, c["steer_sens"]))        # saved values from the 0.3-3.0 slider are clamped to 0.1-2.0
         sim.speech_freq = settings_mod.SPEECH_FREQ[c["speech_freq"] % len(settings_mod.SPEECH_FREQ)]
         if getattr(sim, "places", None) is not None:
             sim.places.lang = c["lang"]
