@@ -75,7 +75,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | skoda_octavia_karavan | [File:DSC05890 Škoda Octavia Combi, Berufsrettung Wien, 2023-10.jpg](https://commons.wikimedia.org/wiki/File:DSC05890_%C5%A0koda_Octavia_Combi,_Berufsrettung_Wien,_2023-10.jpg) | Aciarium | CC BY 4.0 |
 | skoda_octavia_taxi | [File:2007-2008 Škoda Octavia (1Z) Elegance sedan 02.jpg](https://commons.wikimedia.org/wiki/File:2007-2008_%C5%A0koda_Octavia_(1Z)_Elegance_sedan_02.jpg) | OSX | Public domain |
 | smart_fortwo | [File:Smart City-Coupé passion front.jpg](https://commons.wikimedia.org/wiki/File:Smart_City-Coup%C3%A9_passion_front.jpg) | M 93 | CC BY-SA 3.0 |
-| tanker_truck | [File:Benoa Bali Indonesia-Petamina-tank-truck-01.jpg](https://commons.wikimedia.org/wiki/File:Benoa_Bali_Indonesia-Petamina-tank-truck-01.jpg) | CEphoto, Uwe Aranas | CC BY-SA 3.0 |
 | tesla_model_s | [File:Tesla Model S (Facelift ab 04-2016) (cropped).jpg](https://commons.wikimedia.org/wiki/File:Tesla_Model_S_(Facelift_ab_04-2016)_(cropped).jpg) | Peteratkins | CC BY-SA 4.0 |
 | tow_truck | [File:Bois d'Arc Bash 2016 43 (parade).jpg](https://commons.wikimedia.org/wiki/File:Bois_d%27Arc_Bash_2016_43_(parade).jpg) | Michael Barera | CC BY-SA 4.0 |
 | toyota_corolla | [File:Toyota Corolla Altis (ninth generation) (front), Serdang.jpg](https://commons.wikimedia.org/wiki/File:Toyota_Corolla_Altis_(ninth_generation)_(front),_Serdang.jpg) | User:Two hundred percent. | CC BY-SA 3.0 |

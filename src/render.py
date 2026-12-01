@@ -23,7 +23,7 @@ import slang
 FOV = 38.0
 TILT = 0.20
 TAN = math.tan(math.radians(FOV / 2))
-WHITE = rl.WHITE
+WHITE = rl.Color(255, 255, 255, 255)                          # rl.WHITE is a plain tuple: no .r / .a
 V3 = rl.Vector3
 UP = V3(0, 1, 0)
 ONE = V3(1, 1, 1)
@@ -340,7 +340,18 @@ class Renderer:
             self._ov_model = m
 
     # ---------------------------------------------------------------- models
+    def _door_open_model(self, b):
+        """The body of a car whose driver's door is swung out: the same car with an open doorway."""
+        key = ("open", b.kind, b.color, tuple(b.dents))
+        m = self.car_models.get(key)
+        if m is None:
+            m = self.car_models[key] = gl3d.car_model(b.kind, b.color, b.dents, min(1.0, b.burn / 6.0) * 0.5,
+                                                      b.color < 0, scene=True, door="open")
+        return m
+
     def car_model(self, b):
+        if b.door > 0.01 and not b.exploded:
+            return self._door_open_model(b)
         if b.dirty or (b.model is None and (b.dents or b.exploded)):
             if b.model is not None:
                 gl3d.free_model(b.model)
@@ -479,12 +490,12 @@ class Renderer:
         mat.shader.id, mat.shader.locs = old_id, old_locs
         m.transform = old[0]
 
-    def _trailer(self, out, sh, kind, x, y, h, th, gy, pitch, roll, tgz=None, tpitch=None, troll=None, ckey=None):
+    def _trailer(self, out, sh, kind, x, y, h, th, gy, pitch, roll, tgz=None, tpitch=None, troll=None, ckey=None, color=0):
         """A rig at (x, y, h): shadow of the pulling unit and of the trailer hinged to it, trailer heading th.
         tgz / tpitch / troll: the trailer's own pose at the hitch (actors.ride), else the tractor's."""
         r = vehicles.RIGS[kind]
         hx, hy = x + math.cos(h) * r.hitch, y + math.sin(h) * r.hitch
-        out.append((hx, hy, th, gy if tgz is None else tgz, pitch if tpitch is None else tpitch, roll if troll is None else troll, ckey, kind))
+        out.append((hx, hy, th, gy if tgz is None else tgz, pitch if tpitch is None else tpitch, roll if troll is None else troll, ckey, kind, color))
         if self._near(x, y):
             return
         sh.append((x + math.cos(h) * r.body, y + math.sin(h) * r.body, h, r.body_half + 0.2, vehicles.DIMS[kind][1] / 2, 70, gy, vehicles.DIMS[kind][4]))
@@ -1160,7 +1171,7 @@ class Renderer:
                 if c.indicator:
                     indicators[id(c)] = (c.indicator, c.trh)
                 if c.kind in vehicles.RIGS:
-                    self._trailer(trailers, sh, c.kind, c.x, c.y, c.h, c.trh if c.trh is not None else c.h, c.gz, c.pitch, c.roll, c.tgz, c.tpitch, c.troll, id(c))
+                    self._trailer(trailers, sh, c.kind, c.x, c.y, c.h, c.trh if c.trh is not None else c.h, c.gz, c.pitch, c.roll, c.tgz, c.tpitch, c.troll, id(c), c.color)
                 elif c.kind == vehicles.ARTIC_BUS:
                     bus_bends[id(c)] = math.remainder(c.trh - c.h, math.tau) if c.trh is not None else 0.0
                     if not self._near(c.x, c.y):
@@ -1182,13 +1193,14 @@ class Renderer:
                     self.log(f"[vanish] player car not drawn: model {m is not None} own {b.model is not None} dirty {b.dirty} "
                              f"kind {b.kind} colour {b.color} y {gy}")
                 cars.append((b.x, b.y, b.h, m, tint, gy, b.pitch, b.roll, b.kind, b.wheel,
-                             b.color if b.model is None and b.color >= 0 and not b.exploded else None, id(b), math.hypot(b.vx, b.vy)))
+                             b.color if b.model is None and b.color >= 0 and not b.exploded and b.door <= 0.01 else None,
+                             id(b), math.hypot(b.vx, b.vy)))
                 if b.indicator and b.alive and not b.exploded:
                     indicators[id(b)] = (b.indicator, b.trh)
                 if b.door > 0.01:
                     doors.append((b, gy))
                 if b.kind in vehicles.RIGS:
-                    self._trailer(trailers, sh, b.kind, b.x, b.y, b.h, b.trh if b.trh is not None else b.h, gy, b.pitch, b.roll, getattr(b, "tgz", None), getattr(b, "tpitch", None), getattr(b, "troll", None), id(b))
+                    self._trailer(trailers, sh, b.kind, b.x, b.y, b.h, b.trh if b.trh is not None else b.h, gy, b.pitch, b.roll, getattr(b, "tgz", None), getattr(b, "tpitch", None), getattr(b, "troll", None), id(b), b.color)
                 elif b.kind == vehicles.ARTIC_BUS:
                     bus_bends[id(b)] = math.remainder(b.trh - b.h, math.tau) if b.trh is not None else 0.0
                     if not self._near(b.x, b.y):
@@ -1385,10 +1397,12 @@ class Renderer:
         if trailers:
             if self.trailer_m is None:
                 self.trailer_m = {}
-            for x, z, h, gy, pitch, roll, tkey, kind in trailers:
-                if kind not in self.trailer_m:
-                    self.trailer_m[kind] = gl3d.trailer_model(kind), gl3d.trailer_axles(kind)
-                tm, (tax, trr, twm) = self.trailer_m[kind]
+            for x, z, h, gy, pitch, roll, tkey, kind, color in trailers:
+                if (kind, color) not in self.trailer_m:
+                    if kind not in self.trailer_m:
+                        self.trailer_m[kind] = gl3d.trailer_axles(kind)
+                    self.trailer_m[kind, color] = gl3d.trailer_model(kind, color)
+                tm, (tax, trr, twm) = self.trailer_m[kind, color], self.trailer_m[kind]
                 old = _keep(tm.transform)
                 tm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_x(roll), rl.matrix_rotate_z(pitch)),
                                                                      rl.matrix_rotate_y(-h)), rl.matrix_translate(x, gy, z))
@@ -1519,10 +1533,9 @@ class Renderer:
                 m = self.car_models[key] = gl3d.door_model(b.kind, b.color)
             if m is None:
                 continue
-            hx, _dl = gl3d.door_geom(b.kind)
-            W = gl3d.visual_dims(b.kind)[1]
+            hx, hz = gl3d.door_pivot(b.kind)
             ang = -1.25 * b.door * (1.0 - 0.15 * (1.0 - b.door))
-            M = rl.matrix_multiply(rl.matrix_rotate_y(ang), rl.matrix_translate(hx, 0.0, -(W / 2 + 0.03)))
+            M = rl.matrix_multiply(rl.matrix_rotate_y(ang), rl.matrix_translate(hx, 0.0, hz))
             M = rl.matrix_multiply(M, rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_x(b.roll), rl.matrix_rotate_z(b.pitch)),
                                                                           rl.matrix_rotate_y(-b.h)), rl.matrix_translate(b.x, gy, b.y)))
             old = _keep(m.transform)

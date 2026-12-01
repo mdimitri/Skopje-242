@@ -11,6 +11,10 @@ All notable changes to Скопје · 242. Newest first.
 - Half as many cars again at every traffic density, and more of them on the multi-lane roads than on side streets.
 - Many more car colours, some cars with racing stripes, and the player's Red Lightning stripes are now painted onto the body. Striped cars ride lower and their engines are twice as loud.
 - Every everyday car is equally likely, moving and parked.
+- The fuel tanker is a rig: a new clean cab with a hinged tank semi-trailer that bends like the semi.
+- The driver's door is cut out of each model: it opens on its own hinge and leaves a doorway with the seat behind it.
+- Lorries, buses, the semi and the tanker are painted in several colours (cab, box or tank, chassis, roof), varying per vehicle.
+- Horns are very loud. After dark striped cars light neon underglow and run open exhausts that pop and bang.
 - Paint colour is a parameter, wheels spin and steer, and indicators and night lights follow each mesh's lamps. Each model has a reference sheet (photo, render, wireframe) beside it.
 
 ## Version 4.0

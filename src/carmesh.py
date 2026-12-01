@@ -14,6 +14,9 @@ from functools import lru_cache
 
 import numpy as np
 
+import cardoors
+import tankercab
+
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "cars")
 SHADE_MAX = 1.07                       # a paint vertex colour of 1.0 stands for this much of the body colour
 TAG = {"paint": 1.0, "glass": 2.0}     # uv.x for the gloss shader; everything else is matte (0)
@@ -37,6 +40,9 @@ def has(name):
 def load(name):
     """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 (N,3))], wheels = [(hub (3,), positions,
     colours)], normals = one (N,3) array or None per body entry."""
+    if index()[name].get("built"):                   # the tanker's cab is made from primitives; it borrows the semi's wheels
+        donor = load("Tir Rinfuz")[1]
+        return tankercab.build([next((p, c) for hub, p, c in donor if hub[2] * s > 0) for s in (-1, 1)])
     with open(os.path.join(DIR, index()[name]["key"] + ".glb"), "rb") as f:
         data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -85,78 +91,110 @@ def _rgba(col):
 STRIPE_GAP, STRIPE_EDGE = 0.042, 0.150        # racing stripes: from and to, as shares of the car's width, either side
 
 
-@lru_cache(maxsize=None)
-def striped(name, width):
-    """The painted triangles cut along the edges of two racing stripes down the middle, so the stripes are part of the
-    body surface: (positions, colours, normals, in-a-stripe flag per vertex)."""
+@lru_cache(maxsize=256)
+def cut(name, planes):
+    """The body with its triangles split along `planes` [(nx, ny, nz, c)], so that paint zones, stripes and door openings
+    have straight edges: [(material, positions, colours, normals or None)]."""
     body, _, normals = load(name)
-    cuts = [s * e * width for e in (STRIPE_GAP, STRIPE_EDGE) for s in (-1, 1)]
     out = []
     for (material, pos, col), normal in zip(body, normals):
-        if material != "paint":
-            continue
         data = np.concatenate((pos, col, np.zeros_like(pos) if normal is None else normal), axis=1).reshape(-1, 3, 9)
-        tz = data[:, :, 2]
-        crossing = ((tz.min(1)[:, None] < np.array(cuts)) & (tz.max(1)[:, None] > np.array(cuts))).any(1)
-        whole = data[~crossing]                                   # most triangles lie wholly on one side of every cut
-        middle = np.abs(whole[:, :, 2].mean(1))
-        up = (whole[:, :, 7].mean(1) if normal is not None
-              else np.cross(whole[:, 1, :3] - whole[:, 0, :3], whole[:, 2, :3] - whole[:, 0, :3])[:, 1])
-        flag = ((up >= -0.35) & (middle > STRIPE_GAP * width) & (middle < STRIPE_EDGE * width)).astype(np.float32)
-        out.append(np.concatenate((whole, np.repeat(flag, 3).reshape(-1, 3, 1)), axis=2).reshape(-1, 10))
-        for tri in data[crossing]:
-            pieces = [list(tri)]
-            for z in sorted(cuts):
-                if not tri[:, 2].min() < z < tri[:, 2].max():
-                    continue
-                split = []
-                for poly in pieces:
-                    for sign in (-1.0, 1.0):                      # the part of the polygon on each side of the cut
-                        part = []
-                        for a, b in zip(poly[-1:] + poly[:-1], poly):
-                            da, db = sign * (a[2] - z), sign * (b[2] - z)
-                            if (da >= 0) != (db >= 0):
-                                part.append(a + (b - a) * da / (da - db))
-                            if db >= 0:
-                                part.append(b)
-                        if len(part) >= 3:
-                            split.append(part)
-                pieces = split
-            facing = np.cross(tri[1, :3] - tri[0, :3], tri[2, :3] - tri[0, :3])
-            under = (tri[:, 7].mean() if normal is not None else facing[1]) < -0.35
-            for poly in pieces:
-                middle = abs(float(np.mean([q[2] for q in poly])))
-                flag = float(not under and STRIPE_GAP * width < middle < STRIPE_EDGE * width)
-                for k in range(1, len(poly) - 1):
-                    out.append(np.array((np.append(poly[0], flag), np.append(poly[k], flag), np.append(poly[k + 1], flag))))
-    a = np.concatenate(out).astype(np.float32)
-    n = a[:, 6:9]
-    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-    return a[:, :3], a[:, 3:6], n, a[:, 9] > 0.5
+        for plane in planes:
+            d = data[:, :, :3] @ np.array(plane[:3], np.float32) - plane[3]
+            crossing = (d.min(1) < -1e-4) & (d.max(1) > 1e-4)    # most triangles lie wholly on one side
+            if not crossing.any():
+                continue
+            pieces = [data[~crossing]]
+            for tri, dist in zip(data[crossing], d[crossing]):
+                for sign in (-1.0, 1.0):                         # the part of the triangle on each side of the cut
+                    part = []
+                    for i in range(3):
+                        a, b, da, db = tri[i - 1], tri[i], sign * dist[i - 1], sign * dist[i]
+                        if (da >= 0) != (db >= 0):
+                            part.append(a + (b - a) * da / (da - db))
+                        if db >= 0:
+                            part.append(b)
+                    if len(part) >= 3:
+                        pieces.append(np.array([(part[0], part[k], part[k + 1]) for k in range(1, len(part) - 1)], np.float32))
+            data = np.concatenate(pieces)
+        data = data.reshape(-1, 9).astype(np.float32)
+        n = None
+        if normal is not None:
+            n = data[:, 6:9] / np.maximum(np.linalg.norm(data[:, 6:9], axis=1, keepdims=True), 1e-9)
+        out.append((material, data[:, :3], data[:, 3:6], n))
+    return out
 
 
-def body_parts(name, paint, stripe=None, width=1.8):
+def in_outline(points, outline):
+    """Which points (N, 3) lie, seen from the side, inside the convex outline [(x, y)] (either winding)."""
+    q = np.array(outline, np.float32)
+    e = np.roll(q, -1, 0) - q
+    side = e[None, :, 0] * (points[:, 1:2] - q[None, :, 1]) - e[None, :, 1] * (points[:, 0:1] - q[None, :, 0])
+    return (side >= 0).all(1) | (side <= 0).all(1)
+
+
+@lru_cache(maxsize=None)
+def door_skin(name):
+    """(outline, z of the body side there, cut depth) of the driver's door of a model, or None."""
+    outline = cardoors.outline(name)
+    if outline is None:
+        return None
+    pts = np.concatenate([p for _, p, _ in load(name)[0]])
+    x, y = np.array(outline, np.float32).T
+    near = pts[(pts[:, 0] > x.min() - 0.15) & (pts[:, 0] < x.max() + 0.15) & (pts[:, 1] > y.min()) & (pts[:, 1] < y.max())
+               & (pts[:, 2] < 0)]
+    side = float(np.percentile(near[:, 2], 8))
+    return outline, side, min(-0.2, side + 0.38)
+
+
+def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
     """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv per vertex: material
-    tag and packed normal (0 = none)."""
+    tag and packed normal (0 = none).
+    zones = (cab back x, low y, roof y, box colour, low colour, roof colour): a big vehicle's paint in several colours.
+    door = "open": the body without its driver's door; "leaf": only that door."""
+    planes = []
+    if stripe is not None:
+        planes += [(0.0, 0.0, 1.0, round(s * e * width, 4)) for e in (STRIPE_GAP, STRIPE_EDGE) for s in (-1, 1)]
+    if zones is not None:
+        planes += [(1.0, 0.0, 0.0, zones[0]), (0.0, 1.0, 0.0, zones[1]), (0.0, 1.0, 0.0, zones[2])]
+    skin = door_skin(name) if door else None
+    if skin is not None:
+        outline = skin[0]
+        for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+            planes.append((by - ay, ax - bx, 0.0, (by - ay) * ax + (ax - bx) * ay))
     parts, tags = [], []
-    body, _, normals = load(name)
-    body, normals = list(body), list(normals)
-    if stripe is not None:                    # the paint comes cut along the stripes instead
-        pos, col, normal, flag = striped(name, round(float(width), 3))
-        keep = [i for i, (m, _, _) in enumerate(body) if m != "paint"]
-        body = [("paint", pos, col)] + [body[i] for i in keep]
-        normals = [normal] + [normals[i] for i in keep]
-    for (material, pos, col), normal in zip(body, normals):
+    for material, pos, col, normal in cut(name, tuple(planes)):
+        if skin is not None:
+            mid = pos.reshape(-1, 3, 3).mean(1)
+            inside = in_outline(mid, skin[0]) & (mid[:, 2] < skin[2])
+            keep = np.repeat(inside if door == "leaf" else ~inside, 3)
+            pos, col, normal = pos[keep], col[keep], None if normal is None else normal[keep]
+        elif door == "leaf":
+            continue
+        if not len(pos):
+            continue
         if material == "paint":
             rgb = col * np.asarray(paint, np.float32) * SHADE_MAX
+            mid = pos.reshape(-1, 3, 3).mean(1)
+            if zones is not None:
+                cab_x, low, roof, box_c, low_c, roof_c = zones
+                for where, colour in (((mid[:, 0] < cab_x), box_c), ((mid[:, 1] > roof) & (mid[:, 0] >= cab_x), roof_c),
+                                      ((mid[:, 1] < low), low_c)):
+                    at = np.repeat(where, 3)
+                    rgb[at] = col[at] * np.asarray(colour, np.float32) * SHADE_MAX
             if stripe is not None:
-                rgb[flag] = col[flag] * np.asarray(stripe, np.float32) * SHADE_MAX
+                tri = pos.reshape(-1, 3, 3)
+                up = (np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 1] if normal is None
+                      else normal.reshape(-1, 3, 3)[:, :, 1].mean(1))
+                z = np.abs(mid[:, 2])
+                at = np.repeat((up >= -0.35) & (z > STRIPE_GAP * width) & (z < STRIPE_EDGE * width), 3)
+                rgb[at] = col[at] * np.asarray(stripe, np.float32) * SHADE_MAX
         else:
             rgb = col * 255
         parts.append((pos.copy(), rgb.astype(np.float32), True))
         tag = np.full(len(pos), TAG.get(material, 0.0), np.float32)
         tags.append(np.column_stack((tag, np.zeros_like(tag) if normal is None else pack_normals(normal))))
-    return parts, np.concatenate(tags)
+    return parts, np.concatenate(tags) if tags else np.zeros((0, 2), np.float32)
 
 
 def wheel_parts(name):

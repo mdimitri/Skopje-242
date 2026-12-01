@@ -465,6 +465,8 @@ def axles(kind):
             return vehicles.ARTIC_FRONT_AXLE, vehicles.ARTIC_MIDDLE_AXLE, W / 2 - 0.15
         if kind == vehicles.TRACTOR:
             return vehicles.TRACTOR_SHIFT + 1.56, vehicles.RIGS[kind].rear, 0.70
+        if kind == vehicles.TANKER:
+            return vehicles.TANKER_SHIFT + 2.0, vehicles.TANKER_REAR, 1.02
         a = (L * 0.31, -L * 0.31, max(0.3, W / 2 - 0.15))
         try:
             import gl3d                                      # the wheels the model is drawn with
@@ -2399,7 +2401,7 @@ class Traffic:
                     probe.x += math.cos(mid) * speed * 0.35
                     probe.y += math.sin(mid) * speed * 0.35
                     probe.h += yaw * 0.35
-                if b.kind in (vehicles.ARTIC_BUS, vehicles.SEMI):
+                if b.kind in vehicles.ARTICULATED:
                     tow(probe)
                 poses.append((t, parts(probe)))
             forecasts[b] = poses

@@ -286,7 +286,8 @@
   "key": "semi_truck"
  },
  "Cisterna Gorivo": {
-  "key": "tanker_truck"
+  "key": "tanker_truck",
+  "built": true
  },
  "Voen Hamer": {
   "key": "army_humvee"

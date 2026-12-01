@@ -1807,11 +1807,11 @@ def paint_scheme(kind, color, player=False):
     return body, None, stripe
 
 
-def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False):
+def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, door=None):
     """car_arrays plus a material tag in uv.x for the gloss shader: 1 = paint, 2 = glass, 0 = matte.  The default shader
     samples a 1x1 white texture, so the tag changes nothing when gloss is off."""
     if carmesh.has(V.IDS[kind % V.N]):
-        return _mesh_arrays(kind % V.N, color, dents, burnt, player, steer_wheels)
+        return _mesh_arrays(kind % V.N, color, dents, burnt, player, steer_wheels, door)
     pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
     if burnt > 0 or len(pos) == 0:
         return pos, uv, col
@@ -1850,13 +1850,83 @@ def _sign_part(name, body):
     return pos.copy(), rgb.copy(), True
 
 
-def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
+_DARK, _WHITE, _SILVER = (40, 42, 46), (232, 232, 236), (188, 192, 198)
+# big vehicles painted in several colours: (cab back x, top of the chassis band, bottom of the roof band) in model metres, then
+# the colours the box / drum / bed, the chassis band and the roof come in (one of each per colour number)
+_BOXES = (_SILVER, _WHITE, (62, 92, 142), (156, 62, 48), (62, 112, 74), (218, 162, 44), (70, 72, 80))
+_ACCENTS = ((32, 70, 148), (172, 34, 38), (36, 110, 72), (222, 138, 28), (52, 54, 62))
+BIG_PAINT = {
+    "Pozharna": ((1.18, 1.35, 2.95), ((200, 30, 30),), (_SILVER,), (_WHITE,)),
+    "Smetar Kamion": ((2.25, 1.30, 2.62), ((218, 132, 34), (92, 150, 92), _SILVER), (_DARK,), (_WHITE,)),
+    "Betonjerka": ((2.30, 1.30, 2.80), (_WHITE, (62, 102, 160), (188, 52, 42), (70, 72, 80)), (_DARK,), (_WHITE,)),
+    "Kamion Tovarnik": ((0.90, 1.12, 2.42), _BOXES, (_DARK,), (_WHITE, _SILVER)),
+    "Tir Rinfuz": ((-9.0, 1.30, 3.30), (_DARK,), (_DARK, (92, 96, 102), _SILVER), (_WHITE, _SILVER, _DARK)),
+    "Cisterna Gorivo": ((-9.0, 1.30, 2.90), (_DARK,), (_DARK,), (_WHITE, _SILVER, _DARK)),
+    "Voen Kamion": ((1.60, 1.32, 9.0), ((112, 108, 74), (96, 104, 66)), ((38, 42, 30),), (V.ARMY,)),
+    "Kamion za Linii": ((0.55, 1.30, 2.35), (_WHITE, _SILVER), (_DARK,), (_WHITE,)),
+    "Signalen Kamion": ((0.68, 0.90, 2.05), (_SILVER,), (_DARK,), (_WHITE,)),
+    "Kamion za Konusi": ((0.68, 0.90, 2.00), (_SILVER,), (_DARK,), (_WHITE,)),
+    "Gradski Avtobus": ((-9.0, 0.95, 2.78), (_DARK,), _ACCENTS, (_SILVER, _DARK)),
+    "Avtobus Skopje-Ohrid": ((-9.0, 1.15, 3.22), (_DARK,), _ACCENTS, (_SILVER, (96, 100, 110))),
+    "JSP Dvokatnik": ((-9.0, 0.95, 3.98), (_DARK,), ((54, 56, 62),), (_WHITE,)),
+    "JSP Zglobni": ((-9.0, 0.95, 2.62), (_DARK,), ((54, 56, 62),), (_WHITE,)),
+}
+
+
+def big_paint(kind, color):
+    """(cab back x, low y, roof y, box colour, low colour, roof colour) for carmesh.body_parts, or None (one colour, or the
+    player's own car)."""
+    spec = BIG_PAINT.get(V.IDS[kind])
+    if spec is None or color < 0:
+        return None
+    cuts, *choices = spec
+    return cuts + tuple(options[(color // step) % len(options)] for options, step in zip(choices, (1, 5, 3)))
+
+
+def _door_pocket(name):
+    """What shows through an open driver's door: a dark hollow the shape of the doorway, and the seat in it."""
+    outline, side, _cut = carmesh.door_skin(name)
+    body = np.concatenate([p for _, p, _ in carmesh.load(name)[0]])
+    body = body[body[:, 2] < side + 0.3]
+    rim = []
+    for x, y in outline:                                      # each corner as far out as the body is there
+        d = np.hypot(body[:, 0] - x, body[:, 1] - y)
+        z = float(body[d < max(0.14, d.min() + 0.02), 2].mean())
+        rim.append((x, y, z + 0.015))
+    back = [(x, y, min(-0.05, z + 0.42)) for x, y, z in rim]
+    parts = []
+
+    def tris(points, rgb):
+        v = np.array(points, np.float32)
+        v = np.concatenate((v, v.reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3)))               # seen from either side
+        parts.append((v, np.tile(np.array(rgb, np.float32), (len(v), 1)), True))
+    n = len(rim)
+    for i in range(1, n - 1):
+        tris((back[0], back[i], back[i + 1]), (20, 20, 24))
+    for i in range(n):
+        j = (i + 1) % n
+        tris((rim[i], rim[j], back[j], rim[i], back[j], back[i]), (34, 34, 40))
+    x0, y0 = outline[0]
+    length, deep = outline[1][0] - x0, back[0][2] - rim[0][2]
+    z = rim[0][2] + deep * 0.65
+    for cx_, cy_, sx, sy, rgb in ((x0 + length * 0.42, y0 + 0.16, length * 0.52, 0.13, (104, 76, 54)),       # seat
+                                  (x0 + length * 0.18, y0 + 0.28, 0.14, 0.52, (92, 66, 48))):                # backrest
+        for _n, (v, normal) in box_faces(cx_, cy_, z, sx, sy, deep * 0.5, bottom=True).items():
+            parts.append((v, np.tile(np.array(rgb, np.float32) * _shade(np.array(normal, np.float32)), (len(v), 1)), True))
+    return parts
+
+
+def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
     """car_arrays of a vehicle that has a mesh (carmesh): its body in the car's colour, wheels unless the renderer draws
-    them, and the load bed of the crew trucks that share the cargo truck's model."""
+    them, and the load bed of the crew trucks that share the cargo truck's model.  door = "open" leaves the driver's
+    doorway open, "leaf" gives only the door itself."""
     name, ex = V.IDS[kind], V.EXTRA[kind]
     fixed = V.FIXED[kind]
     body, roof_colour, stripe = paint_scheme(kind, color, player)
-    parts, tags = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1])
+    if door and carmesh.door_skin(name) is None:
+        door = None
+    parts, tags = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1],
+                                     None if player else big_paint(kind, color), door)
     painted = np.concatenate([p[0] for p in parts])[tags[:, 0] == 1.0]
     if len(painted) and V.STYLE[kind] in carbody.LOFT_STYLES:
         top = float(painted[:, 1].max())
@@ -1891,10 +1961,30 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
 
         _crew_bed(ex, xb, x1, floor, visual_dims(kind)[1], visual_dims(kind)[4], box, quad)
     if name in livery.SIGNS:
-        extra = _sign_part(name, np.concatenate([p[0] for p in parts]))
+        whole = parts
+        if door:                                      # the lettering is laid on the whole body, then split like it
+            whole = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1])[0]
+        extra = _sign_part(name, np.concatenate([p[0] for p in whole]))
+        if door:
+            outline, _side, cut = carmesh.door_skin(name)
+            mid = extra[0].reshape(-1, 3, 3).mean(1)
+            inside = carmesh.in_outline(mid, outline) & (mid[:, 2] < cut)
+            keep = np.repeat(inside if door == "leaf" else ~inside, 3)
+            extra = (extra[0][keep], extra[1][keep], True)
         parts.append(extra)
         tags = np.concatenate((tags, np.zeros((len(extra[0]), 2), np.float32)))
-    if not steer_wheels:
+    if door == "open":
+        pocket = _door_pocket(name)
+        if stripe is not None:
+            pocket = [(p - np.array((0.0, V.STRIPED_DROP, 0.0), np.float32), c, d) for p, c, d in pocket]
+        parts += pocket
+        tags = np.concatenate((tags, np.zeros((sum(len(p[0]) for p in pocket), 2), np.float32)))
+    elif door == "leaf":                              # the inside of the door: trim, a little further in
+        inner = [((p + np.array((0.0, 0.0, 0.045), np.float32)).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3),
+                  np.tile(np.array((44, 42, 46), np.float32), (len(p), 1)), True) for p, _c, _d in parts]
+        parts += inner
+        tags = np.concatenate((tags, np.zeros((sum(len(p[0]) for p in inner), 2), np.float32)))
+    if not steer_wheels and door != "leaf":
         parts += carmesh.wheel_parts(name)
     if kind in V.RIGS:
         parts = [(p + np.array((V.RIGS[kind].shift, 0.0, 0.0), np.float32), c, d) for p, c, d in parts]
@@ -2310,41 +2400,117 @@ def _manure_arrays(wheels):
     return _finish_arrays(parts, (), 0.0, floor)
 
 
-def trailer_arrays(wheels=True, kind=None):
+def trailer_arrays(wheels=True, kind=None, color=0):
     if kind == V.TRACTOR:
         return _manure_arrays(wheels)
-    return _semi_trailer_arrays(wheels)
+    if kind == V.TANKER:
+        return _tank_trailer_arrays(wheels, color)
+    return _semi_trailer_arrays(wheels, color)
 
 
-def _semi_trailer_arrays(wheels=True):
+# the box of a semi trailer and the tank of a tanker come in these (body, band) colours, one pair per colour number
+SEMI_LIVERIES = (((214, 216, 220), (40, 90, 170)), ((232, 232, 228), (176, 34, 38)), ((40, 82, 140), (232, 232, 228)),
+                 ((166, 44, 40), (232, 232, 228)), ((46, 104, 70), (238, 190, 40)), ((222, 168, 40), (40, 42, 46)),
+                 ((120, 126, 134), (222, 120, 30)))
+TANK_LIVERIES = (((196, 200, 206), (190, 40, 36)), ((232, 232, 228), (36, 84, 160)), ((188, 44, 38), (232, 232, 228)),
+                 ((232, 190, 40), (40, 42, 46)), ((52, 112, 82), (232, 232, 228)), ((170, 176, 184), (36, 120, 80)))
+
+
+def _tank_trailer_arrays(wheels=True, color=0):
+    """The tanker's semi trailer: an oval tank with domed ends, bands, a walkway and a ladder.  Origin at the kingpin,
+    extending towards -x."""
+    A = lambda c: np.array(c, np.float32)
+    r = V.RIGS[V.TANKER]
+    T, parts = r.length, []
+    skin, band = TANK_LIVERIES[(color * 5 + color // 6) % len(TANK_LIVERIES)]
+    iron, steel = (40, 42, 46), (150, 154, 162)
+
+    def box(cx_, cy_, cz_, sx, sy, sz, col):
+        for _n, (v, n) in box_faces(cx_, cy_, cz_, sx, sy, sz, bottom=True).items():
+            parts.append((v, np.tile(A(col) * _shade(A(n)), (len(v), 1)), False))
+
+    def face(points, col, out):
+        v = A(points)
+        n = np.cross(v[1] - v[0], v[2] - v[0])
+        if n @ A(out) < 0:
+            v, n = v[[0, 2, 1]], -n
+        n = n / max(np.linalg.norm(n), 1e-6)
+        parts.append((v, np.tile(A(col) * _shade(n), (3, 1)).astype(np.float32), False))
+    cy, ry, rz, k = 2.12, 0.98, 1.20, 20
+    ring = [(math.sin(math.tau * i / k), math.cos(math.tau * i / k)) for i in range(k + 1)]
+    front, back = 0.62, -T + 0.12
+    # stations along the tank: (x, radius share); domed at both ends, a coloured band behind and ahead of the middle
+    st = [(back, 0.55), (back + 0.07, 0.84), (back + 0.2, 1.0), (back + 1.0, 1.0), (back + 1.45, 1.0),
+          (front - 1.45, 1.0), (front - 1.0, 1.0), (front - 0.2, 1.0), (front - 0.07, 0.84), (front, 0.55)]
+    for s, ((xa, fa), (xb, fb)) in enumerate(zip(st, st[1:])):
+        for i in range(k):
+            (sa, ca), (sb, cb) = ring[i], ring[i + 1]
+            a, b = (xa, cy + ry * fa * ca, rz * fa * sa), (xa, cy + ry * fa * cb, rz * fa * sb)
+            c, d = (xb, cy + ry * fb * cb, rz * fb * sb), (xb, cy + ry * fb * ca, rz * fb * sa)
+            col = band if s in (3, 5) or (-0.45 < (ca + cb) / 2 < -0.15) else skin
+            out = (0, ca + cb, sa + sb)
+            face((a, b, c), col, out)
+            face((a, c, d), col, out)
+    for x, f, o in ((back, 0.55, -1), (front, 0.55, 1)):
+        for i in range(k):
+            (sa, ca), (sb, cb) = ring[i], ring[i + 1]
+            face(((x + o * 0.03, cy, 0), (x, cy + ry * f * ca, rz * f * sa), (x, cy + ry * f * cb, rz * f * sb)), skin, (o, 0, 0))
+    box((front + back) / 2, cy + ry - 0.03, 0, front - back - 1.0, 0.07, 0.62, steel)             # walkway on top
+    for u in (back + 1.2, (front + back) / 2, front - 1.2):
+        box(u, cy + ry, 0, 0.52, 0.12, 0.52, iron)                                                # filler hatches
+    for s in (-1, 1):
+        box(back - 0.04, 0.95, s * 0.24, 0.04, 2.15, 0.05, iron)                                  # ladder
+        box((front + back) / 2, 1.02, s * 0.98, front - back - 0.9, 0.08, 0.12, steel)            # hose tray
+        box(-r.axle + 0.0, 1.12, s * 1.02, 2.5, 0.07, 0.40, iron)                                 # mudguards
+        box(-1.9, 0.30, s * 0.72, 0.14, 0.78, 0.14, (60, 62, 68))                                 # landing legs
+        box(back - 0.05, 0.94, s * r.lamp[2], 0.06, 0.16, 0.34, (214, 30, 28))                    # tail lamps
+        box(back + 0.02, 0.55, s * 0.9, 0.04, 0.4, 0.45, (28, 28, 30))                            # mudflaps
+    for y in np.linspace(1.25, 2.85, 6):
+        box(back - 0.04, y, 0, 0.03, 0.035, 0.48, iron)
+    box(back - 0.015, cy - 0.28, -0.6, 0.02, 0.32, 0.46, (236, 130, 20))                          # hazard plate
+    box((front + back) / 2 - 0.2, 0.92, 0, front - back - 0.5, 0.26, 0.86, iron)                  # chassis under the tank
+    for u in (back + 0.9, -r.axle + 2.4, -0.2):
+        box(u, 1.12, 0, 0.34, 0.20, 1.5, iron)                                                    # saddles
+    box(back + 0.0, 0.68, 0, 0.1, 0.14, 2.3, (60, 62, 68))                                        # underride bar
+    if wheels:
+        for ax in r.contacts:
+            for sd in (-1, 1):
+                v, c = _cyl(-ax, 0.54, sd * 1.02, 0.54, 0.40, A((26, 26, 28)), A((176, 178, 184)), 12, ("truck", 5), sd)
+                parts.append((v, c, False))
+    return _finish_arrays(parts, (), 0.0, 1.0)
+
+
+def _semi_trailer_arrays(wheels=True, color=0):
     """Semi trailer, origin at the kingpin, extending towards -x; hinged to the tractor's fifth wheel by the renderer."""
     A = lambda c: np.array(c, np.float32)
     parts = []
     W, T, y0, top = 2.55, V.SEMI_TRAILER_L, 0.95, 4.05
+    body, band = SEMI_LIVERIES[(color * 3 + color // 7) % len(SEMI_LIVERIES)]
+    shaded = lambda k_: tuple(int(c_ * k_) for c_ in body)
     def box(cx_, cy_, cz_, sx, sy, sz, col):
         for _n, (v, n) in box_faces(cx_, cy_, cz_, sx, sy, sz).items():
             parts.append((v, np.tile(A(col) * _shade(A(n)), (len(v), 1)), False))
     def quad(o, du, dv, n, col):
         v = grid_face(o, du, dv, 1, 1)
         parts.append((v, np.tile(A(col) * _shade(A(n)), (len(v), 1)), False))
-    box(-T / 2 + 0.3, y0, 0, T, top - y0, W, (214, 216, 220))                      # box body
+    box(-T / 2 + 0.3, y0, 0, T, top - y0, W, body)                                 # box body
     box(-T / 2 + 0.3, 0.62, 0, T - 0.4, 0.3, 0.9, (40, 42, 46))                    # chassis beam under it
     box(-0.1, 0.78, 0, 0.5, 0.2, 0.9, (40, 42, 46))                                 # kingpin plate
     box(-2.6, 0.3, 0.7, 0.14, 0.7, 0.14, (60, 62, 68))                              # landing legs
     box(-2.6, 0.3, -0.7, 0.14, 0.7, 0.14, (60, 62, 68))
     for sd in (-1, 1):
         zs = sd * (W / 2 + 0.012)
-        quad((-T + 0.6, y0 + 1.1, zs), (T - 0.9, 0, 0), (0, 0.55, 0), (0, 0, sd), (40, 90, 170))   # livery stripe
+        quad((-T + 0.6, y0 + 1.1, zs), (T - 0.9, 0, 0), (0, 0.55, 0), (0, 0, sd), band)             # livery stripe
         quad((-T + 0.4, y0 - 0.02, zs), (T - 0.6, 0, 0), (0, 0.12, 0), (0, 0, sd), (40, 42, 46))   # lower skirt rail
         for k in range(1, 5):
             quad((-k * T/5 + 0.04, y0+0.025, zs+sd*0.005), (0.15, 0, 0), (0, 0.058, 0), (0, 0, sd), (227, 143, 52))
         for x in np.linspace(-T+0.60, -0.07, 12):
             quad((x, y0+0.12, zs+sd*0.004), (0.039, 0, 0), (0, 0.62, 0), (0, 0, sd), (114, 121, 130))
         for k in range(1, 6):                                                        # panel ribs
-            quad((-k * T / 6.0, y0 + 0.1, zs), (0.05, 0, 0), (0, top - y0 - 0.2, 0), (0, 0, sd), (176, 178, 184))
+            quad((-k * T / 6.0, y0 + 0.1, zs), (0.05, 0, 0), (0, top - y0 - 0.2, 0), (0, 0, sd), shaded(0.82))
         box(-T + 0.15, y0 + 0.2, sd * (W / 2 - 0.2), 0.1, 0.18, 0.2, (210, 30, 30))      # tail lamps
         box(-T - 0.05, 0.62, sd * (W / 2 - 0.3), 0.04, 0.45, 0.5, (30, 30, 34))          # mudflaps
-    quad((-T + 0.3 - 0.01, y0 + 0.1, -W / 2 + 0.05), (0, 0, W - 0.1), (0, top - y0 - 0.2, 0), (-1, 0, 0), (200, 202, 208))  # rear doors
+    quad((-T + 0.3 - 0.01, y0 + 0.1, -W / 2 + 0.05), (0, 0, W - 0.1), (0, top - y0 - 0.2, 0), (-1, 0, 0), shaded(0.93))      # rear doors
     quad((-T + 0.3 - 0.012, y0 + 0.1, -0.015), (0, 0, 0.03), (0, top - y0 - 0.2, 0), (-1, 0, 0), (60, 62, 68))
     box(-T + 0.2, 0.62, 0, 0.1, 0.12, W * 0.92, (60, 62, 68))                         # underride bar
     for z in (-0.22, 0.22):
@@ -2356,8 +2522,8 @@ def _semi_trailer_arrays(wheels=True):
     return _finish_arrays(parts, (), 0.0, y0)
 
 
-def trailer_model(kind=None):
-    pos, uv, col = trailer_arrays(False, kind)
+def trailer_model(kind=None, color=0):
+    pos, uv, col = trailer_arrays(False, kind, color)
     return object_detail(make_model(pos, uv, col), "metal", 5)
 
 
@@ -2366,8 +2532,9 @@ def trailer_axles(kind=None):
     A = lambda c: np.array(c, np.float32)
     T, W = V.SEMI_TRAILER_L, 2.55
     tractor = kind == V.TRACTOR
+    tanker = kind == V.TANKER
     z, radius, width, hub = ((V.RIGS[kind].box_w / 2 + 0.13, 0.45, 0.26, (150, 60, 40)) if tractor else
-                             (W / 2 - 0.02, 0.5, 0.3, (176, 178, 184)))
+                             (1.02, 0.54, 0.40, (176, 178, 184)) if tanker else (W / 2 - 0.02, 0.5, 0.3, (176, 178, 184)))
     vs, cs = [], []
     for sd in (-1, 1):
         v, c = _cyl(0.0, 0.0, sd * z, radius, width, A((26, 26, 28)), A(hub), 12, ("truck", 5), sd)
@@ -2378,7 +2545,8 @@ def trailer_axles(kind=None):
     rgba[:, :3] = np.clip(c, 0, 255)
     rgba[:, 3] = 255
     wheels = object_detail(make_model(v, np.zeros((len(v), 2), np.float32), rgba), "vehicle", 5)
-    axle_x = (-V.RIGS[kind].axle,) if tractor else (-T + 1.4, -T + 2.6, -T + 3.8)
+    axle_x = ((-V.RIGS[kind].axle,) if tractor else tuple(-a for a in V.RIGS[kind].contacts) if tanker else
+              (-T + 1.4, -T + 2.6, -T + 3.8))
     return axle_x, radius, wheels
 
 
@@ -2416,8 +2584,21 @@ def door_geom(kind):
     return V.door_geom(kind)
 
 
+def door_pivot(kind):
+    """(x, z) of the driver's door hinge in car-local space."""
+    skin = carmesh.door_skin(V.IDS[kind]) if carmesh.has(V.IDS[kind]) else None
+    if skin is None:
+        return door_geom(kind)[0], -(visual_dims(kind)[1] / 2 + 0.03)
+    return door_geom(kind)[0], skin[1]
+
+
 def door_model(kind, color):
     """The swinging door panel; hinge at the origin, panel along -x, outer face toward -z."""
+    if carmesh.has(V.IDS[kind]) and carmesh.door_skin(V.IDS[kind]) is not None:        # the model's own door, cut out of it
+        pos, uv, col = car_arrays(kind, color, player=color < 0, steer_wheels=True, door="leaf")
+        x, z = door_pivot(kind)
+        pos = pos - np.array((x, 0.0, z), np.float32)
+        return gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color))
     L, W, y0, belt, roof = visual_dims(kind)
     _hx, dl = door_geom(kind)
     fixed = V.FIXED[kind]
@@ -2497,13 +2678,13 @@ def bus_bellows_arrays(bend):
     return np.asarray(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.asarray(colors, np.uint8)
 
 
-def car_scene_arrays(kind, color, dents=(), burnt=0.0, player=False):
-    arrays = car_arrays(kind, color, dents, burnt, player, steer_wheels=True)
+def car_scene_arrays(kind, color, dents=(), burnt=0.0, player=False, door=None):
+    arrays = car_arrays(kind, color, dents, burnt, player, steer_wheels=True, door=door)
     return _bus_section(arrays) if kind == V.ARTIC_BUS else arrays
 
 
-def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, scene=False):
-    pos, uv, col = car_scene_arrays(kind, color, dents, burnt, player) if scene else car_arrays(kind, color, dents, burnt, player, steer_wheels)
+def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, scene=False, door=None):
+    pos, uv, col = car_scene_arrays(kind, color, dents, burnt, player, door) if scene else car_arrays(kind, color, dents, burnt, player, steer_wheels)
     return gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color))
 
 

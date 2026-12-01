@@ -4,6 +4,7 @@ from collections import namedtuple
 
 # per style: (y0 body bottom, belt, roof) defaults
 from texts import TXT
+import cardoors
 _STYLE = {"hatch": (0.40, 0.95, 1.44), "sedan": (0.40, 0.98, 1.45), "taxi": (0.40, 0.98, 1.45), "mini": (0.38, 0.92, 1.36),
           "suv": (0.58, 1.10, 1.68), "van": (0.45, 1.00, 1.95), "pickup": (0.55, 1.10, 1.78), "bus": (0.50, 1.00, 3.10),
           "bike": (0.0, 0.55, 1.05), "heli": (0.55, 1.3, 3.4), "apc": (0.62, 1.55, 2.35), "wagon": (0.40, 0.97, 1.48), "limo": (0.40, 0.98, 1.40), "truck": (0.55, 1.15, 3.0), "tractor": (0.55, 1.00, 2.5)}
@@ -113,7 +114,7 @@ _V = [
     ("Maritsa", "van", 6.60, 2.10, 2.75, 1, (20, 38, 104), "marica"),
     ("Kamion Tovarnik", "truck", 8.60, 2.45, 3.60, 0, None, "cargo"),
     ("Tir Rinfuz", "truck", 15.80, 2.55, 4.05, 0, None, "semi"),
-    ("Cisterna Gorivo", "truck", 11.50, 2.50, 3.30, 0, SILVER, "tanker"),
+    ("Cisterna Gorivo", "truck", 11.50, 2.50, 3.30, 0, None, "tanker"),
     # ---- medical helicopter: parked on hospital helipads (Sim._make_helis), never in traffic
     ("Helikopter Brza Pomosh", "heli", 11.0, 2.6, 3.4, 0, WHITE_, "medheli"),
     # ---- army barracks (compounds.py): parked inside the Касарни only, never in traffic
@@ -165,7 +166,17 @@ TRACTOR = IDS.index("Traktor IMT")
 TRACTOR_SHIFT = DIMS[TRACTOR][0] / 2 - 1.97                  # the tractor's model reaches 1.97 m ahead of its own middle
 TRACTOR_TRAILER_L = 3.8
 _TH = TRACTOR_SHIFT - 1.15                                    # drawbar eye, just behind the tractor
+TANKER = IDS.index("Cisterna Gorivo")
+TANKER_UNIT_L = 5.8                                           # the pulling unit (tankercab); the rest of the 11.5 m rig is the tank
+TANKER_SHIFT = DIMS[TANKER][0] / 2 - TANKER_UNIT_L / 2
+TANKER_HITCH = TANKER_SHIFT - 1.55                            # fifth wheel (tankercab.HITCH)
+TANKER_TRAILER_L = DIMS[TANKER][0] / 2 + TANKER_HITCH         # kingpin to the tank's tail
+TANKER_REAR = TANKER_SHIFT - 1.70                             # between the unit's rear pair
 RIGS = {
+    TANKER: Rig(TANKER_SHIFT, TANKER_SHIFT, TANKER_UNIT_L / 2, TANKER_HITCH, TANKER_TRAILER_L, TANKER_TRAILER_L - 1.9,
+                (TANKER_TRAILER_L - 1.25, TANKER_TRAILER_L - 2.55), 1.02, 0.76, (TANKER_TRAILER_L - 0.7) / 2,
+                (TANKER_TRAILER_L + 0.7) / 2, 2.45 * 0.93, TANKER_REAR, TANKER_SHIFT + 2.0 - TANKER_REAR, 1.45,
+                TANKER_REAR - 0.8, 3.3, (TANKER_HITCH - TANKER_TRAILER_L - 0.01, 1.0, 0.9, 0.09, 0.07)),
     SEMI: Rig(SEMI_SHIFT, SEMI_SHIFT, SEMI_TRACTOR_L / 2, SEMI_HITCH, SEMI_TRAILER_L, SEMI_AXLE,
               (SEMI_TRAILER_L - 1.4, SEMI_TRAILER_L - 3.8), 1.1, 0.76, SEMI_TRAILER_L / 2 - 0.3, SEMI_TRAILER_L / 2, 2.55 * 0.93,
               SEMI_REAR, SEMI_WB, SEMI_JACK, SEMI_REAR - 0.8, 3.9,
@@ -194,14 +205,12 @@ def door_geom(kind):
     """(hinge x, door length) of the driver's door along the body (m, front +): where the door is drawn, where people get in and out."""
     import carbody
     L = DIMS[kind][0]
-    if kind == TRACTOR:
-        return TRACTOR_SHIFT - 0.1, 0.64
+    own = cardoors.DOORS.get(IDS[kind])
+    if own:                                                  # a mesh vehicle: where its model carries the door
+        return own[0] + (RIGS[kind].shift if kind in RIGS else 0.0), own[0] - own[1]
     if STYLE[kind] in carbody.LOFT_STYLES and carbody.has(IDS[kind]):
         lay = carbody.layout(IDS[kind], L)
         return lay["hinge"], lay["door"]
-    if EXTRA[kind] == "semi":
-        front = SEMI_SHIFT + SEMI_TRACTOR_L / 2 - 2.45 / 2 + 0.74
-        return front, 1.0
     cl_f, cx_f = _DOOR_CAB.get(STYLE[kind], (0.5, 0.0))
     cl, cx = L * cl_f, L * cx_f
     front, rear = cx + cl * 0.30, cx - cl * 0.20
@@ -256,6 +265,9 @@ FAVOURITE = frozenset(("BMW E36 Bavarka", "BMW X5 Chorbadzija", "Mercedes S Mafi
                        "Volvo V70 Dedov", "Caddy Dostava", "Ford Transit Shverc"))
 STRIPED_DROP = 0.07              # a car with racing stripes sits this much lower on its springs (m)
 STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
+STRIPED_NIGHT_VOLUME = 3.0       # after dark it opens its exhaust: louder still, rougher (lower) and popping
+NIGHT = 0.35                     # clock darkness from which striped cars light their underglow and open their exhausts
+NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 255), (255, 110, 20))     # underglow colours
 
 
 def has_stripes(kind, color):
@@ -266,6 +278,14 @@ def has_stripes(kind, color):
     if FIXED[kind] is not None and (IDS[kind] not in FAVOURITE or color % 5 < 2):
         return False
     return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
+
+
+def underglow(kind, color):
+    """The neon colour under a striped car at night, or None (no stripes, or not a car)."""
+    kind %= N
+    if STYLE[kind] not in STRIPE_STYLES or not has_stripes(kind, color):
+        return None
+    return NEON[(kind + max(0, color)) % len(NEON)]
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)
 # name, speed multiplier, spawn weight, one-liners

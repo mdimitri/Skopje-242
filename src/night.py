@@ -227,10 +227,14 @@ class Night:
                     self._vehicle(p.x, p.y, p.h, vehicles.JACK_KIND[p.arch], False)
             for c in sim.traffic.cars:
                 if lm.inside(c.x, c.y, 10.0):
-                    self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh)
+                    self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh, c.color if dark > vehicles.NIGHT else None)
         for b in sim.bodies:
-            if b.alive and not b.empty and not b.exploded and lm.inside(b.x, b.y, 10.0):
-                self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh)
+            if b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
+                neon_ = b.color if dark > vehicles.NIGHT else None
+                if not b.empty:
+                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_)
+                elif neon_ is not None:                          # a parked striped car keeps its underglow on
+                    self._underglow(b.x, b.y, b.h, b.kind, neon_)
         crews = getattr(sim, "crews", None)
         if crews is not None and crews.convoys:
             for x, y, r, col, k in crews.night_items(rect)[0]:
@@ -249,11 +253,23 @@ class Night:
             length += vehicles.ARTIC_HINGE
         return x - math.cos(h) * length, y - math.sin(h) * length, math.cos(h), math.sin(h)
 
-    def _vehicle(self, x, y, h, kind, braking, rear_heading=None):
-        """Headlight beams and tail light pools of one vehicle into the light map."""
+    def _underglow(self, x, y, h, kind, color):
+        """The neon pooled on the road under a striped car (nothing for any other vehicle)."""
+        neon = vehicles.underglow(kind, color)
+        if neon:
+            L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
+            ca, sa = math.cos(h), math.sin(h)
+            for u in (-0.62, 0.0, 0.62):
+                self.lm.pool(x + ca * L * u, y + sa * L * u, W + 1.15, neon, 0.8)
+
+    def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None):
+        """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
+        dark only) adds the underglow of a striped car."""
         lm = self.lm
         ca, sa = math.cos(h), math.sin(h)
         L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
+        if neon_color is not None:
+            self._underglow(x, y, h, kind, neon_color)
         if kind in vehicles.BIKES:
             lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
             return

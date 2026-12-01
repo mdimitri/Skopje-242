@@ -1494,7 +1494,7 @@ def main():
                 aud.at("crash" if d["impact"] > 6 else "crash_light", d["x"], d["y"], min(1.0, d["impact"] / 14.0), 1.0 + rng.uniform(-0.1, 0.1))
             elif kind == "horn":
                 k_ = d["body"].kind
-                aud.at(vehicles.HORN_SOUND[k_], d["body"].x, d["body"].y, 0.6 * vehicles.sound_gain(k_), (1.0 + (k_ % 3) * 0.04) * vehicles.sound_pitch(k_), maxd=160.0)
+                aud.horn(vehicles.HORN_SOUND[k_], d["body"].x, d["body"].y, (1.0 + (k_ % 3) * 0.04) * vehicles.sound_pitch(k_))
             elif kind == "explode":
                 if near(d["body"].x, d["body"].y, 90):
                     aud.at("crowd_panic", d["body"].x, d["body"].y, 0.5, 1.0, "ambient", 140.0, 20.0)
@@ -1940,6 +1940,23 @@ def main():
 
     ENG_LAYERS = engine_synth.LAYERS
 
+    pop_state = {}                                                    # per car: (revs last frame, pops left, next pop at)
+    pop_rng = random.Random(77)
+
+    def exhaust_pops(car, st, vol, pan):
+        """A burst of pops and bangs from an open exhaust whenever the revs fall: a gear change or a lifted foot."""
+        prev, left, due = pop_state.get(id(car), (st, 0, 0.0))
+        now = time.monotonic()
+        if left == 0 and now > due + 0.6 and st > 1.15 and st < prev - 0.035:
+            left, due = pop_rng.randint(2, 5), now
+        if left and now >= due:
+            aud.play(pop_rng.choice(("exhaust_pop", "exhaust_pop_b", "exhaust_pop_c")), vol * pop_rng.uniform(0.7, 1.0),
+                     pop_rng.uniform(0.85, 1.2), "engine", pan)
+            left, due = left - 1, now + pop_rng.uniform(0.06, 0.16)
+        if len(pop_state) > 200:
+            pop_state.clear()
+        pop_state[id(car)] = (st, left, due)
+
     def engine_layers(pre, prof, vol, st, pan, seed, alt=None, mix=0.0, size=1.0, car=None):
         """Two recordings per engine, a low-rev and a high-rev one, crossfaded (equal power) as the revs climb; the high one is
         pitched down so both agree where they meet.  Every other engine is silenced; a damaged light car blends in a lower, heavier
@@ -1950,7 +1967,13 @@ def main():
         w = max(0.0, min(1.0, (st - ENG_LAYERS[j_][1]) / (ENG_LAYERS[j_ + 1][1] - ENG_LAYERS[j_][1])))
         wt = {ENG_LAYERS[j_][0]: math.cos(w * 1.5708), ENG_LAYERS[j_ + 1][0]: math.sin(w * 1.5708)}
         vol = min(1.0, vol * (0.95 + 0.4 * min(1.6, max(0.0, st - 0.75) / 2.55) ** 0.8)) * size     # idle +50%, top revs a bit louder, smooth in between, never past full scale                        # louder as the revs climb
-        loud = vehicles.STRIPED_VOLUME if car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)) else 1.0
+        loud = 1.0
+        if car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)):
+            loud = vehicles.STRIPED_VOLUME
+            if sim.clock.dark > vehicles.NIGHT:                      # the night runs with an open exhaust
+                loud = vehicles.STRIPED_NIGHT_VOLUME
+                exhaust_pops(car, st, min(1.0, vol * 2.2), pan)
+                st *= 0.92
         for nm in ENG_KINDS:
             v_, p_ = (vol * (1.0 - mix), st) if nm == prof else ((vol * mix, st * 0.85) if nm == alt else (0.0, 1.0))
             if nm == "engine_ev":
@@ -2153,7 +2176,7 @@ def main():
             if r_ < 0.3:
                 aud.play("dog", 0.25 + 0.2 * (1 - dn), rng.uniform(0.8, 1.2), "ambient")
             elif r_ < 0.5 and dn > 0.3:
-                aud.play("horn", 0.12, rng.uniform(0.8, 1.1), "ambient")
+                aud.play("horn", 0.03, rng.uniform(0.8, 1.1), "ambient")
             elif r_ < 0.65:
                 aud.play("bell", 0.25, rng.uniform(0.9, 1.1), "ambient")
 

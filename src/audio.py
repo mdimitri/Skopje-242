@@ -25,6 +25,15 @@ SR = 22050
 
 
 CABIN = 0.55                      # loudness of the outside world heard from inside a car
+HORN_DRIVE = 4.0                  # horns are saturated this hard: far more loudness at the same peak
+HORN_BOOST = 1.25                 # ... and played past the 0..1 volume, with no cabin or camera-zoom damping
+HORN_REF, HORN_MAXD = 22.0, 260.0   # m: full volume within, silent beyond
+
+
+def _blare(x):
+    """A horn sample pushed into soft clipping: peak 0.98, much more power."""
+    x = x / (np.abs(x).max() + 1e-9)
+    return (np.tanh(HORN_DRIVE * x) / np.tanh(HORN_DRIVE) * 0.98).astype(np.float32)
 
 
 def _save(path, x, sr=SR):
@@ -98,6 +107,13 @@ def build():
     t = _t(0.55)
     x = (np.sin(2 * np.pi * 415 * t) + 0.6 * np.sin(2 * np.pi * 523 * t) + 0.3 * np.sign(np.sin(2 * np.pi * 415 * t))) * np.minimum(1, t / 0.02) * np.minimum(1, (0.55 - t) / 0.05)
     S["horn"] = x / np.abs(x).max() * 0.5
+    # exhaust pops of an open pipe: a hard crack on a short low boom, three of them
+    for k_, (suf, f0) in enumerate((("", 92.0), ("_b", 118.0), ("_c", 74.0))):
+        t = _t(0.2)
+        r_ = np.random.default_rng(70 + k_)                                 # its own generator: the sounds below stay as they were
+        x = _lp(r_.standard_normal(len(t)).astype(np.float32), 2) * np.exp(-t / 0.014) * 1.6 \
+            + np.sin(2 * np.pi * f0 * t) * np.exp(-t / 0.055) + _lp(r_.standard_normal(len(t)).astype(np.float32), 14) * np.exp(-t / 0.05)
+        S["exhaust_pop" + suf] = np.tanh(2.2 * x / np.abs(x).max()).astype(np.float32) * 0.9
     # crash: noise burst + low thump
     t = _t(0.7)
     nz = rng.standard_normal(len(t)).astype(np.float32)
@@ -368,7 +384,8 @@ def build():
     S.update(sfx_synth.build())                                         # every effect without a library recording: impacts, weapons, doors, machines, crowds, animals (reworked: realistic)
     S["dog_small"], S["dog_big"] = _pitched(S["bark_a"], 1.35), _pitched(S["bark_c"], 0.72)
     S["dog_pack_distant"] = _pack(S)
-    return loudness.level_all(S, LOOP_KEYS, SR)                         # one loudness scale for all (see loudness.py)
+    S = loudness.level_all(S, LOOP_KEYS, SR)                            # one loudness scale for all (see loudness.py)
+    return {k: _blare(x) if k.startswith("horn") else x for k, x in S.items()}   # ... and then the horns are far above it
 
 
 def build_cached():
@@ -556,6 +573,8 @@ class Audio:
                 pk = float(np.abs(y).max()) or 1e-4
                 g = soundproc.loudness_gain(y, sr, row[2], row[6], row[0])
                 y = np.clip(y * min(g, 0.98 / pk), -1.0, 1.0)
+                if row[0].startswith("horn"):
+                    y = _blare(y)
                 n += 1
                 p = os.path.join(self._tmp, f"lib_{n}.wav")
                 _save(p, y, sr)
@@ -622,6 +641,27 @@ class Audio:
             self.pend.append((time.perf_counter() + t, name, vol * k, pitch, bus, pan, far))
         else:
             self.play(name, vol * k, pitch, bus, pan, far=far)
+
+    def horn(self, name, x, y, pitch=1.0):
+        """A vehicle horn: the loudest thing on the street, heard through your own car's body too."""
+        d = math.hypot(x - self.lx, y - self.ly)
+        if d >= HORN_MAXD or not self.ok or self.muted:
+            return
+        now = time.perf_counter()
+        if now - self._lastp.get(name, -9.0) < 0.04:
+            return
+        self._lastp[name] = now
+        k = 1.0 if d <= HORN_REF else (HORN_REF / d) ** 0.8 * (1.0 - (d / HORN_MAXD) ** 2)
+        try:
+            s = self._pick(name, False)[0]
+            if s is None or self.dry:
+                return
+            rl.set_sound_volume(s, k * HORN_BOOST * self.master * self.bus.get("sfx", 1.0))
+            rl.set_sound_pitch(s, pitch)
+            rl.set_sound_pan(s, 0.5 + 0.45 * max(-1.0, min(1.0, (x - self.lx) / max(d, 12.0))))
+            rl.play_sound(s)
+        except Exception:  # noqa: BLE001
+            pass
 
     def update(self):
         """Play the sounds whose travel time has passed; feed the engine streams that are playing."""
