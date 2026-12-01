@@ -906,17 +906,21 @@ class World:
         if not heads or any(len(p) >= 5 and 0.09 < p[2] < 0.11 for p in getattr(self, "posts", ())):
             return
         cg, edges = self.cg, getattr(self, "edges", ())
-        old = [(p[0], p[1]) for p in getattr(self, "posts", ())]
+        old = {}                                                  # 1.4 m hash of every post so far: `free` looks at 9 cells, not at every post (was ~1e9 steps)
+        for p in getattr(self, "posts", ()):
+            old.setdefault((int(p[0] // 1.4), int(p[1] // 1.4)), []).append((p[0], p[1]))
 
         def free(x, y):
-            return not any(abs(x - ox) < 0.7 and abs(y - oy) < 0.7 for ox, oy in old)
+            cx, cy = int(x // 1.4), int(y // 1.4)
+            return not any(abs(x - ox) < 0.7 and abs(y - oy) < 0.7
+                           for i in (cx - 1, cx, cx + 1) for j in (cy - 1, cy, cy + 1) for ox, oy in old.get((i, j), ()))
 
         def add(x, y, r, hi, hide=None):
             g0 = th(x, y)
             if hide:
                 self.hide_extra[(x, y)] = hide
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, r, g0 - 1.0, g0 + hi))
-            old.append((x, y))
+            old.setdefault((int(x // 1.4), int(y // 1.4)), []).append((x, y))
         gantries = {}
         for h in heads:
             key, x, y, z = h[1], h[2], h[3], h[4]
