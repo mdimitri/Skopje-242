@@ -11,7 +11,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | audi_80 | [File:Audi80-1992.JPG](https://commons.wikimedia.org/wiki/File:Audi80-1992.JPG) | Mikael Wall | Public domain |
 | audi_a4_avant | [File:Audi A4 B7 Avant front.jpg](https://commons.wikimedia.org/wiki/File:Audi_A4_B7_Avant_front.jpg) | M 93 | CC BY-SA 3.0 |
 | audi_a6 | [File:Audi A6 C6 Limousine 3.0 TFSI quattro S line Facelift Aventurinblau.JPG](https://commons.wikimedia.org/wiki/File:Audi_A6_C6_Limousine_3.0_TFSI_quattro_S_line_Facelift_Aventurinblau.JPG) | Thomas doerfer | CC BY 3.0 |
-| bicycle | [File:Left side of Flying Pigeon.jpg](https://commons.wikimedia.org/wiki/File:Left_side_of_Flying_Pigeon.jpg) | 齐健 from Peking, People's Republic of China | CC BY 2.0 |
 | bmw_e36 | [File:1991-1996 BMW 318i (E36) sedan (2011-04-02) 01.jpg](https://commons.wikimedia.org/wiki/File:1991-1996_BMW_318i_(E36)_sedan_(2011-04-02)_01.jpg) | OSX | Public domain |
 | bmw_e39 | [File:2000-2003 BMW 525i (E39) Executive sedan (2010-10-02) 01.jpg](https://commons.wikimedia.org/wiki/File:2000-2003_BMW_525i_(E39)_Executive_sedan_(2010-10-02)_01.jpg) | OSX | Public domain |
 | bmw_e46 | [File:BMW E46 front 20080328.jpg](https://commons.wikimedia.org/wiki/File:BMW_E46_front_20080328.jpg) | Rudolf Stricker | CC BY-SA 3.0 |
@@ -24,10 +23,8 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | concrete_mixer | [File:Mercedes-Benz Axor based cement mixer truck.JPG](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_Axor_based_cement_mixer_truck.JPG) | High Contrast | CC BY 3.0 de |
 | dacia_duster | [File:2012 Dacia Duster 1.5 dCI front.JPG](https://commons.wikimedia.org/wiki/File:2012_Dacia_Duster_1.5_dCI_front.JPG) | Corvettec6r | CC0 |
 | dacia_logan | [File:Dacia Logan front 20080917.jpg](https://commons.wikimedia.org/wiki/File:Dacia_Logan_front_20080917.jpg) | Rudolf Stricker | Attribution |
-| delivery_scooter | [File:Honda Benly scooter.jpg](https://commons.wikimedia.org/wiki/File:Honda_Benly_scooter.jpg) | Matthew Paul Argall | CC BY 2.0 |
 | delivery_van_burek | [File:Citroen C15 First 760kg 2005 vu de profil.jpg](https://commons.wikimedia.org/wiki/File:Citroen_C15_First_760kg_2005_vu_de_profil.jpg) | Kakoula10 | CC BY-SA 4.0 |
 | double_decker | [File:Double decker bus in Skopje.JPG](https://commons.wikimedia.org/wiki/File:Double_decker_bus_in_Skopje.JPG) | Avi1111 dr. avishai teicher | CC BY-SA 4.0 |
-| e_scooter | [File:Xiaomi M365 blanche.jpg](https://commons.wikimedia.org/wiki/File:Xiaomi_M365_blanche.jpg) | Axel.206 | CC0 |
 | fiat_126 | [File:1973 Fiat 126 IMG 7855.jpg](https://commons.wikimedia.org/wiki/File:1973_Fiat_126_IMG_7855.jpg) | Tony Harrison | CC BY-SA 2.0 |
 | fiat_multipla | [File:Fiat Multipla front 20080825.jpg](https://commons.wikimedia.org/wiki/File:Fiat_Multipla_front_20080825.jpg) | Rudolf Stricker | Attribution |
 | fiat_punto | [File:Fiat Punto II front 20100509.jpg](https://commons.wikimedia.org/wiki/File:Fiat_Punto_II_front_20100509.jpg) | M 93 | Attribution |
@@ -48,7 +45,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | land_cruiser | [File:Land Cruiser HZJ105 2.jpg](https://commons.wikimedia.org/wiki/File:Land_Cruiser_HZJ105_2.jpg) | Cruiser-Aust | CC BY-SA 3.0 |
 | limousine | [File:Lincoln Town Car stretch limousine - 03.jpg](https://commons.wikimedia.org/wiki/File:Lincoln_Town_Car_stretch_limousine_-_03.jpg) | Oleg Yunakov | CC BY-SA 4.0 |
 | line_paint_truck | [File:GAZ truck for road marking (01).jpg](https://commons.wikimedia.org/wiki/File:GAZ_truck_for_road_marking_(01).jpg) | Georg Pik | CC0 |
-| medical_helicopter | [File:BK-117 Polizei-NRW D-HNWL.jpg](https://commons.wikimedia.org/wiki/File:BK-117_Polizei-NRW_D-HNWL.jpg) | Photographer: Arcturus | CC BY-SA 3.0 |
 | mercedes_g | [File:Mercedes-Benz W463 G 350 BlueTEC 01 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_W463_G_350_BlueTEC_01_(cropped).jpg) | Julian Herzog (Website) | CC BY 4.0 |
 | mercedes_s | [File:Mercedes-Benz S430 W220.jpg](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_S430_W220.jpg) | IFCAR | Public domain |
 | mercedes_sprinter | [File:2019 Mercedes-Benz Sprinter 314 CDi 2.1.jpg](https://commons.wikimedia.org/wiki/File:2019_Mercedes-Benz_Sprinter_314_CDi_2.1.jpg) | Vauxford | CC BY-SA 4.0 |
@@ -56,7 +52,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | mercedes_w201 | [File:1993 190E 2.3.jpg](https://commons.wikimedia.org/wiki/File:1993_190E_2.3.jpg) | Bretbmorgan | CC BY-SA 4.0 |
 | mercedes_w203 | [File:Mercedes-Benz W203 front 20171214.jpg](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_W203_front_20171214.jpg) | Rudolf Stricker | Attribution |
 | mercedes_w211 | [File:2002-2006 Mercedes-Benz E 55 AMG (W211) sedan 02.jpg](https://commons.wikimedia.org/wiki/File:2002-2006_Mercedes-Benz_E_55_AMG_(W211)_sedan_02.jpg) | OSX | Public domain |
-| moped_tomos | [File:Tomos Quadro Moped.jpg](https://commons.wikimedia.org/wiki/File:Tomos_Quadro_Moped.jpg) | Tim Fuller | CC BY 2.0 |
 | moskvich_412 | [File:Moskvitch 412 (6179057132).jpg](https://commons.wikimedia.org/wiki/File:Moskvitch_412_(6179057132).jpg) | wmbreedveld from Enschede, Netherlands | CC BY 2.0 |
 | nissan_qashqai | [File:Nissan Qashqai, Bj. 2008 - Front (2008-09-21 ret).jpg](https://commons.wikimedia.org/wiki/File:Nissan_Qashqai,_Bj._2008_-_Front_(2008-09-21_ret).jpg) | Spurzem - Lothar Spurzem | CC BY-SA 2.0 de |
 | opel_astra_caravan | [File:1995 Opel Astra Stationwagon 1.6i Club (51508443358).jpg](https://commons.wikimedia.org/wiki/File:1995_Opel_Astra_Stationwagon_1.6i_Club_(51508443358).jpg) | Rutger van der Maar | CC BY 2.0 |
@@ -67,7 +62,6 @@ Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some
 | peugeot_206 | [File:2002 Peugeot 206 LX 1.4 Front.jpg](https://commons.wikimedia.org/wiki/File:2002_Peugeot_206_LX_1.4_Front.jpg) | Vauxford | CC BY-SA 4.0 |
 | peugeot_307_sw | [File:2002 Peugeot 307 SW LX HDi 2.0 Front.jpg](https://commons.wikimedia.org/wiki/File:2002_Peugeot_307_SW_LX_HDi_2.0_Front.jpg) | Vauxford | CC BY-SA 4.0 |
 | pickup_truck | [File:Zastava Skala Poly 01.jpg](https://commons.wikimedia.org/wiki/File:Zastava_Skala_Poly_01.jpg) | 天然ガス | CC BY-SA 3.0 |
-| police_helicopter | [File:MSP Trooper 1 AW139 N384MD MD1.jpg](https://commons.wikimedia.org/wiki/File:MSP_Trooper_1_AW139_N384MD_MD1.jpg) | Acroterion | CC BY-SA 4.0 |
 | police_van | [File:Mercedes-Benz Sprinter Polizei Hamburg.jpg](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_Sprinter_Polizei_Hamburg.jpg) | Garitzko | Public domain |
 | porsche_cayenne | [File:Porsche Cayenne S 2004 Seite.jpg](https://commons.wikimedia.org/wiki/File:Porsche_Cayenne_S_2004_Seite.jpg) | HLW | CC BY-SA 3.0 |
 | post_van | [File:DiePost Paketzustellfahrzeug Renault Master III, Modell 2010.jpg](https://commons.wikimedia.org/wiki/File:DiePost_Paketzustellfahrzeug_Renault_Master_III,_Modell_2010.jpg) | JoachimKohler-HB | CC BY-SA 4.0 |

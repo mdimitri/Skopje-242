@@ -6,6 +6,7 @@ from functools import lru_cache
 import numpy as np
 
 import carmesh
+import livery
 import characterart
 import surfacepack
 import weaponart
@@ -1192,21 +1193,10 @@ def _polheli_parts(body_c, A, box, quad, parts):
     _tri_parts(_tube((0.05, 1.95, 0), (0.05, 2.22, 0), 0.1, 10), lambda q: dark, parts, lambda q: (0.05, q[1], 0.0))
     for sd in (-1, 1):
         _tri_parts(_tube((-0.9, 1.95, sd * 0.2), (-1.4, 1.93, sd * 0.24), 0.07, 8), lambda q: dark, parts, lambda q: (q[0], 1.94, sd * 0.22))
-    # white roof band with the red / blue light bar, ПОЛИЦИЈА on both cabin sides (the left side reads the other way round)
+    # white roof band with the red / blue light bar (ПОЛИЦИЈА on the cabin sides: livery.py)
     box(0.7, 1.72, 0, 0.8, 0.03, 0.1, white)
     box(0.55, 1.76, -0.11, 0.1, 0.06, 0.16, (220, 30, 30))
     box(0.55, 1.76, 0.11, 0.1, 0.06, 0.16, (40, 80, 230))
-    cell, gap = 0.04, 0.04
-    word = [_GLYPH[ch] for ch in "ПОЛИЦИЈА"]
-    gx0 = -0.5 * len(word) * (4 * cell + gap) - 0.35
-    for sd in (-1, 1):
-        for gi, g in enumerate(word):
-            for r, row in enumerate(g):
-                for cI, bit in enumerate(row):
-                    if bit == "1":
-                        cc = cI if sd == 1 else 3 - cI
-                        gj = gi if sd == 1 else len(word) - 1 - gi
-                        quad((gx0 + gj * (4 * cell + gap) + cc * cell, 1.00 - (r + 1) * cell + (cell if sd < 0 else 0.0), sd * 0.745), (cell, 0, 0), (0, sd * cell, 0), (0, 0, sd), (246, 246, 250))   # left side: v flipped so the face winds outwards
     # skids: two tubes with upturned toes and two cross tubes with struts to the cabin
     for sd in (-1, 1):
         z = sd * 0.86
@@ -1821,6 +1811,22 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     return pos, uv, col
 
 
+@lru_cache(maxsize=None)
+def _sign_cached(name, data, n):
+    pos, colour = livery.sign(name, np.frombuffer(data, np.float32).reshape(n, 3))
+    pos = pos.reshape(-1, 3)
+    shade = _shade(np.array((0.0, 0.0, 1.0), np.float32)), _shade(np.array((0.0, 0.0, -1.0), np.float32))
+    rgb = np.array(colour, np.float32) * np.where(pos[:, 2:3] > 0, shade[0], shade[1])
+    return pos, rgb.astype(np.float32)
+
+
+def _sign_part(name, body):
+    """The vehicle's lettering as one more part for _finish_arrays, laid on the body vertices (N,3)."""
+    body = np.ascontiguousarray(body, np.float32)
+    pos, rgb = _sign_cached(name, body.tobytes(), len(body))
+    return pos.copy(), rgb.copy(), True
+
+
 def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
     """car_arrays of a vehicle that has a mesh (carmesh): its body in the car's colour, wheels unless the renderer draws
     them, and the load bed of the crew trucks that share the cargo truck's model."""
@@ -1866,6 +1872,10 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels):
             add(grid_face(o, du, dv, 1, 1), n, rgb)
 
         _crew_bed(ex, xb, x1, floor, visual_dims(kind)[1], visual_dims(kind)[4], box, quad)
+    if name in livery.SIGNS:
+        extra = _sign_part(name, np.concatenate([p[0] for p in parts]))
+        parts.append(extra)
+        tags = np.concatenate((tags, np.zeros((len(extra[0]), 2), np.float32)))
     if not steer_wheels:
         parts += carmesh.wheel_parts(name)
     if ex == "semi":
@@ -1923,6 +1933,8 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
         return _finish_arrays(parts, dents, burnt, belt)
     if st == "heli":
         (_polheli_parts if ex == "polheli" else _heli_parts)(body_c, A, box, quad, parts)
+        if name in livery.SIGNS:
+            parts.append(_sign_part(name, np.concatenate([p[0] for p in parts])))
         return _finish_arrays(parts, dents, burnt, 1.0)
     if st == "apc":
         _apc_parts(body_c, A, box, quad, parts)
