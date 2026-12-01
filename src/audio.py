@@ -740,7 +740,7 @@ class Audio:
                 x = np.fft.irfft(np.fft.rfft(x) / np.sqrt(1.0 + (fq / 650.0) ** 6), len(x)).astype(np.float32)
                 vol *= CABIN
             if gain != 1.0:
-                x = np.clip(x * gain, -1.0, 1.0)                                   # police loudhailers: pushed past the normal speech level
+                x = np.tanh(x * gain)                                                  # police loudhailers: pushed far past the normal speech level (soft-limited, no hard clipping)
             _save(p, x, sr)
             for o, _p in self.dyn:                     # never two voices at once
                 rl.stop_sound(o)

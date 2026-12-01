@@ -1269,7 +1269,7 @@ def main():
         cop: a police shout in a chase: carries twice as far, cuts in on whatever is being said and is not muffled in the car."""
         fx_, fy_, _, _ = sim.focus()
         vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / (120.0 if heli else 70.0 if cop else 32.0))
-        gain_ = 2.2 if heli else 1.7 if cop else 1.0           # the police are loud: louder than everybody else, the helicopter's loudhailer most of all
+        gain_ = 4.4 if heli else 3.4 if cop else 1.0           # the police are loud: louder than everybody else, the helicopter's loudhailer most of all
         if cop:
             prio = True
         if vol < 0.15 or len(text) > 90:

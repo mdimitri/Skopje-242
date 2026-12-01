@@ -17,7 +17,7 @@ BED = -24.0                                  # background ambience at volume 1.0
 REF = (
     # explosions, weapons
     ("boom_distant", -23), ("boom_rocket", -13), ("boom", -13), ("rocket_launch", -17), ("fire_crackle", -27), ("fire_ignite", -20), ("fire_out_hiss", -25),
-    ("shot_distant", -24), ("shot", -16), ("bullet_", -21), ("weapon_pickup", -20), ("gun_jingle", -22),
+    ("shot_distant", -18), ("shot", -10), ("bullet_", -21), ("weapon_pickup", -20), ("gun_jingle", -22),
     # impacts
     ("crash_light", -21), ("crash_glass", -20), ("crash_metal", -20), ("crash_wood", -21), ("crash", -17), ("tree_break", -19), ("prop_thud", -22),
     ("kerb_bump", -22), ("bin_clang", -21), ("glass_bottle", -22), ("tin_roof_bang", -22),

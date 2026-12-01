@@ -34,7 +34,7 @@ from crosswalks import begin_frame, crosses_wall, walk_path
 from driving import brake_speed, follow_speed
 
 # ------------------------------------------------------------------------------------------------ numbers
-STAR_HEAT = (0.0, 20.0, 70.0, 160.0, 320.0, 600.0, 1000.0)       # heat that earns star n
+STAR_HEAT = (0.0, 10.0, 40.0, 100.0, 220.0, 420.0, 700.0)       # heat that earns star n
 HEAT_MAX = 1400.0
 EVADE_S = (0, 16, 26, 38, 54, 72, 95)                            # seconds out of sight (and not cornered) before the stars go
 SIGHT_M = (0, 55, 65, 75, 85, 95, 105)                           # how far an officer sees you (less at night)
@@ -55,12 +55,12 @@ BULLET_SPEED = 24.0                                              # police / army
 CRUISE = (0.0, 20.0, 24.0, 27.0, 30.0, 31.0, 32.0)               # top cruising speed of a chasing car per star (m/s)
 
 # crime -> (heat, needs a witness, loud: heard from afar).  Texts in the banner when the star count rises are below.
-CRIMES = {"assault": (8.0, True, False), "ko": (6.0, True, False), "kill": (28.0, True, False), "gunfire": (9.0, False, True),
-          "crash": (3.0, True, False), "carjack": (30.0, True, False), "theft": (10.0, True, False),
-          "theft_police": (80.0, False, False), "theft_service": (35.0, True, False), "assault_cop": (100.0, False, False),
+CRIMES = {"assault": (12.0, True, False), "ko": (14.0, True, False), "kill": (45.0, True, False), "gunfire": (14.0, False, True),
+          "crash": (6.0, True, False), "carjack": (45.0, True, False), "theft": (22.0, True, False),
+          "theft_police": (80.0, False, False), "theft_service": (50.0, True, False), "assault_cop": (100.0, False, False),
           "kill_cop": (240.0, False, True), "assault_soldier": (130.0, False, False), "kill_soldier": (300.0, False, True),
           "cop_car": (45.0, False, False), "wreck_cop": (150.0, False, True), "blast": (45.0, False, True)}
-COOL = {"gunfire": 3.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop": 2.5, "assault_soldier": 2.5, "kill": 0.4}
+COOL = {"gunfire": 2.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop": 2.5, "assault_soldier": 2.5, "kill": 0.4}
 HOSTILE = ("gunfire", "assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "cop_car", "wreck_cop", "blast")
 COP_SIDE = ("assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "theft_police", "cop_car", "wreck_cop")   # the victim is the police: they know at once
 
@@ -253,7 +253,7 @@ class Wanted:
         self._watch_police()
         self._phone(dt)
         if self.level == 0:
-            self.heat = max(0.0, self.heat - dt * 0.25)             # a single punch is forgotten
+            self.heat = max(0.0, self.heat - dt * 0.1)              # petty crimes are forgotten slowly
             if self.units:
                 self._release_all()
             self._tick_units(dt, me)
