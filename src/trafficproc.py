@@ -23,6 +23,7 @@ GHOST_M of a border are also sent to the neighbour as read-only ghosts (Traffic.
 and queues there but never stepped or counted.  A new car is only spawned by the worker whose strip it lies in (Traffic.owns), and
 each worker's target is the share of the spawn ring its strip covers."""
 import operator
+import pickle
 import os
 import math
 import random
@@ -200,6 +201,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         if msg is None:
             return
         try:
+            if "b" in msg:                                          # the part every worker gets, pickled once by the game
+                msg.update(pickle.loads(msg.pop("b")))
             if "inspect" in msg:                                  # live debug inspector (liveinspect.py): a question, not a frame
                 conn.send(("insp", _inspect(tr, by_uid, msg["inspect"])))
                 continue
@@ -739,9 +742,10 @@ class TrafficProc:
                 "closed": trn.closed if trn is not None else set(),
                 "sig_t": lights.t if lights is not None else 0.0, "sig_pre": lights.pre if lights is not None else {},
                 "bodies": bl, "peds": pl, "walker": wk, "view": getattr(sim, "view_rect", None)}
+        blob = pickle.dumps(base, 5)
         try:
             for wi, w in enumerate(ws):
-                msg = dict(base, pk=self.pkills[wi], pa=self.padds[wi], kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
+                msg = dict(b=blob, pk=self.pkills[wi], pa=self.padds[wi], kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
                            target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
                 w.pokes = []
                 self.pkills[wi], self.padds[wi] = [], []
