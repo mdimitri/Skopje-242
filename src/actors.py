@@ -2424,6 +2424,8 @@ class Traffic:
         self.rng = rng
         self.cars = []
         self.target = target
+        self.ghosts = ()             # cars of a neighbouring worker shard (trafficproc.py): seen by everything, never stepped or counted
+        self.owns = None             # worker shard: x -> True when a new car may be spawned here
         self.hash = {}
         self.hblk = {}
         self.signals = None          # signals.Signals, set by main: AI stops on red
@@ -2885,6 +2887,8 @@ class Traffic:
         c.x, c.y, c.h = self._place(c)
         c.gz = w.level(c.x, c.y, 1e9 if e["bridge"] else -1e9)
         if (c.x - px) ** 2 + (c.y - py) ** 2 < rmin * rmin * .8:
+            return
+        if self.owns is not None and not self.owns(c.x):
             return
         for o in self.cars:
             if abs(o.x - c.x) < 8 and abs(o.y - c.y) < 8:
@@ -4481,8 +4485,9 @@ class Traffic:
         for c in self.cars:
             if c.nxt is not None and w.edges[c.e]["len"] - c.s < self.PLAN_M:
                 self.route_demand[c.nxt] = self.route_demand.get(c.nxt, 0) + 1
+        ghosts = self.ghosts
         for ci, c in enumerate(self.cars):
-            if c.turnaround is not None:
+            if c.turnaround is not None or c in ghosts:
                 continue
             e = w.edges[c.e]
             rem = e["len"] - c.s
@@ -4508,6 +4513,9 @@ class Traffic:
         keep = []
         dt0 = dt
         for ci, c in enumerate(self.cars):
+            if c in ghosts:
+                keep.append(c)
+                continue
             if _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy)):         # off screen: one step in three, three times as long (nobody sees it)
                 if (ci + tick) % 3:
                     keep.append(c)
@@ -4841,7 +4849,7 @@ class Traffic:
             self._remember_queues(self._jam_t)
             self._jam_t = 0.0
         for _ in range(2):
-            if len(self.cars) < self.target:
+            if len(self.cars) - len(ghosts) < self.target:
                 self.spawn(*self._focus(fx, fy))
 
 

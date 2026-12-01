@@ -14,7 +14,14 @@ frame (about 16 ms) behind the inputs, which nobody can see.
 
 Anything the worker cannot do (it fails to start, raises, or dies) puts the cars back into the game process: the proxies
 are ordinary Car objects with the full state, so Traffic.update simply takes over.
-SK242_TRAFFIC_PROC=0 turns it off."""
+SK242_TRAFFIC_PROC=0 turns it off.
+
+With several fast cores the cars are sharded over n workers (SK242_WORKERS=n; default one per four logical CPUs, 1..4): vertical
+strips of the map (shards.py), borders following the cars so each worker owns about N/n of them.  A car that crosses a border is
+handed to the next worker (the game moves its full state: kill at the old one, add at the new one, in the same frame).  Cars within
+GHOST_M of a border are also sent to the neighbour as read-only ghosts (Traffic.ghosts): they are seen by following, junction claims
+and queues there but never stepped or counted.  A new car is only spawned by the worker whose strip it lies in (Traffic.owns), and
+each worker's target is the share of the spawn ring its strip covers."""
 import os
 import math
 import random
@@ -24,12 +31,23 @@ import traceback
 
 import actors
 import garbage
+import numpy as np
+import shards
 
 ON = os.environ.get("SK242_TRAFFIC_PROC", "1") != "0"
 SYNC = tuple(s for s in actors.Car.__slots__ if s not in ("blk", "uid"))      # blk points at another object: worker-side only
 POSITION = (SYNC.index("x"), SYNC.index("y"))
 MAX_CATCHUP = 0.1
 REPLY_TIMEOUT = 5.0
+GHOST_M = 60.0
+
+
+def worker_count():
+    try:
+        n = int(os.environ.get("SK242_WORKERS", ""))
+    except ValueError:
+        n = (os.cpu_count() or 4) // 4
+    return max(1, min(8, n))
 
 
 # ------------------------------------------------------------------------------------------------ worker side
@@ -134,7 +152,7 @@ def _inspect(tr, by_uid, req):
     return out
 
 
-def _serve(conn, path, seed, gsites=None):
+def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     try:
         import world as world_mod
         import stations
@@ -158,7 +176,8 @@ def _serve(conn, path, seed, gsites=None):
         return
     by_uid = {}
     sent = {}                                                     # uid -> the state last sent: only changes go over
-    uid_next = 1                                                  # worker uids are odd, the game's even
+    uid_next = 1 + 2 * wi                                         # worker uids are odd, the game's even; worker wi: 2k+1 with k = wi mod nw
+    ghost_objs, gset = {}, set()                                  # neighbour shards' cars (read-only copies)
     bodies, peds = {}, {}
     while True:
         try:
@@ -173,6 +192,9 @@ def _serve(conn, path, seed, gsites=None):
                 continue
             t0 = time.perf_counter()
             kills, adds, pokes = msg["kill"], msg["add"], msg["poke"]
+            if gset:
+                tr.cars = [c for c in tr.cars if c not in gset]
+                gset.clear()
             if kills:
                 tr.cars = [c for c in tr.cars if c.uid not in kills]
                 for u in kills:
@@ -184,14 +206,31 @@ def _serve(conn, path, seed, gsites=None):
                 c.uid, c.blk = u, None
                 by_uid[u] = c
                 tr.cars.append(c)
-                if u & 1 and u >= uid_next:                       # a restarted worker (F7) is handed cars that already carry its odd numbers
-                    uid_next = u + 2
+                if u & 1 and (u >> 1) % nw == wi and u >= uid_next:      # a restarted worker (F7) is handed cars that already carry its numbers
+                    uid_next = u + 2 * nw
             pokes_u = {u for u, _k, _v in pokes}
             for u, k, v in pokes:
                 c = by_uid.get(u)
                 if c is not None:
                     setattr(c, k, v)
             tr.target = msg["target"]
+            lo, hi = msg["own"]
+            tr.owns = None if lo == -math.inf and hi == math.inf else (lambda x, lo=lo, hi=hi: lo <= x < hi)
+            live_g = set()
+            for u, vals in msg["ghosts"]:
+                if u in by_uid:
+                    continue
+                g = ghost_objs.get(u)
+                if g is None:
+                    g = ghost_objs[u] = actors.Car.__new__(actors.Car)
+                _set(g, vals)
+                g.uid, g.blk = u, None
+                tr.cars.append(g)
+                gset.add(g)
+                live_g.add(u)
+            for u in [u for u in ghost_objs if u not in live_g]:
+                del ghost_objs[u]
+            tr.ghosts = gset
             sim.aggro = msg["aggro"]
             sim.clock.hour, sim.clock.speed = msg["hour"], msg["cspeed"]
             sim.trains.closed = msg["closed"]
@@ -219,12 +258,14 @@ def _serve(conn, path, seed, gsites=None):
                 wk.x, wk.y, wk.vx, wk.vy, wk.health, wk.az = msg["walker"]
             tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl, wk)
             for c in tr.cars:
+                if c in gset:
+                    continue
                 if getattr(c, "uid", None) is None:
                     c.uid = uid_next
-                    uid_next += 2
+                    uid_next += 2 * nw
                     by_uid[c.uid] = c
             if len(by_uid) > len(tr.cars) + 64:                   # despawned cars: forget them
-                live = {c.uid for c in tr.cars}
+                live = {c.uid for c in tr.cars if c not in gset}
                 for u in [u for u in by_uid if u not in live]:
                     del by_uid[u]
                     sent.pop(u, None)
@@ -235,6 +276,8 @@ def _serve(conn, path, seed, gsites=None):
             sim.peds.list.clear()
             out = []
             for c in tr.cars:
+                if c in gset:
+                    continue
                 st, old = _state(c), sent.get(c.uid)
                 if old is None or c.uid in pokes_u:
                     out.append((c.uid, st))
@@ -252,85 +295,123 @@ def _serve(conn, path, seed, gsites=None):
 
 
 # ------------------------------------------------------------------------------------------------ game side
+class _W:
+    """The game's end of one worker process."""
+
+    def __init__(self, conn, proc):
+        self.conn, self.proc = conn, proc
+        self.stash = None                   # a frame reply read early by inspect()
+        self.pokes = []
+        self.ms = 0.0
+
+
 class TrafficProc:
-    def __init__(self, sim, world, report=print):
+    def __init__(self, sim, world, report=print, n=None):
         import multiprocessing as mp
         self.sim, self.tr = sim, sim.traffic
         self.report = report
+        self.n = n or worker_count()
+        self.sh = shards.Shards(self.n)
         self.by_uid = {}
+        self.owner = {}                     # uid -> index of the worker that owns the car
         self.uid_next = 2
         self.published = set()
         self.pokes = []
         self.pending = False
         self.ok = False
-        self.ms = 0.0                       # the worker's own time for the last frame (ms)
-        self.wait_ms = 0.0                  # how long the game waited for it in the last frame
-        self.dt_acc = 0.0                   # frame time the worker has not heard of yet (it was still busy)
+        self.ms = 0.0                       # the slowest worker's own time for the last frame (ms)
+        self.wait_ms = 0.0                  # how long the game waited for them in the last frame
+        self.dt_acc = 0.0                   # frame time the workers have not heard of yet (they were still busy)
         self.sent_at = 0.0
-        self.stash = None                   # a frame reply read early by inspect()
+        self.frame_i = 0
+        self.shares = [1.0 / self.n] * self.n
         ctx = mp.get_context("spawn")
-        self.conn, child = ctx.Pipe()
         main = sys.modules.get("__main__")
         mf = getattr(main, "__file__", None)
+        sites = [garbage.site_for_worker(g) for g in (getattr(world, 'garbage_sites', None) or ())]
+        self.ws = []
         try:
             if mf is not None:
                 del main.__file__                              # the spawned worker must not re-run main.py (it opens a window)
-            self.proc = ctx.Process(target=_serve, args=(child, world.path, random.randrange(1 << 30), [garbage.site_for_worker(g) for g in (getattr(world, 'garbage_sites', None) or ())]), daemon=True,
-                                    name="sk242-traffic")
-            self.proc.start()
+            for wi in range(self.n):
+                conn, child = ctx.Pipe()
+                proc = ctx.Process(target=_serve, args=(child, world.path, random.randrange(1 << 30), sites, wi, self.n), daemon=True,
+                                   name=f"sk242-traffic-{wi}")
+                proc.start()
+                child.close()
+                self.ws.append(_W(conn, proc))
         finally:
             if mf is not None:
                 main.__file__ = mf
-        child.close()
+
+    @property
+    def conn(self):
+        return self.ws[0].conn
 
     def wait_ready(self, timeout=120.0, draw=None):
-        """Wait for the worker's world while continuing to draw the loading screen."""
+        """Wait for the workers' worlds while continuing to draw the loading screen."""
         deadline = time.perf_counter() + timeout
+        pids = []
         try:
-            while not self.conn.poll(min(0.01, max(0.0, deadline - time.perf_counter()))):
-                if time.perf_counter() >= deadline:
-                    self._fail("startup timed out")
+            for w in self.ws:
+                while not w.conn.poll(min(0.01, max(0.0, deadline - time.perf_counter()))):
+                    if time.perf_counter() >= deadline:
+                        self._fail("startup timed out")
+                        return False
+                    if draw is not None:
+                        draw()
+                r = w.conn.recv()
+                if r[0] != "ready":
+                    self._fail(r[1])
                     return False
-                if draw is not None:
-                    draw()
-            r = self.conn.recv()
+                pids.append(r[1])
         except (EOFError, OSError) as e:
             self._fail(f"worker exited during startup: {e!r}")
             return False
-        if r[0] == "ready":
-            self.ok = True
-            self.report(f"[traffic] AI traffic runs in its own process (pid {r[1]})")
-            return True
-        self._fail(r[1])
-        return False
+        self.ok = True
+        self.report(f"[traffic] AI traffic runs in {self.n} worker process(es) (pid {', '.join(map(str, pids))})")
+        return True
 
     def stop(self):
         self.ok = False
-        try:
-            self.conn.send(None)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            self.proc.join(0.5)
-            if self.proc.is_alive():
-                self.proc.kill()
-        except Exception:  # noqa: BLE001
-            pass
-        self.conn.close()
+        for w in self.ws:
+            try:
+                w.conn.send(None)
+            except Exception:  # noqa: BLE001
+                pass
+        for w in self.ws:
+            try:
+                w.proc.join(0.5)
+                if w.proc.is_alive():
+                    w.proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+            w.conn.close()
 
     def inspect(self, req):
-        """Ask the worker what it knows about the cars round req["cx"], req["cy"] (live debug inspector, game paused).  -> dict or None."""
+        """Ask the workers what they know about the cars round req["cx"], req["cy"] (live debug inspector, game paused).  -> dict or None."""
         if not self.ok:
             return None
+        out = None
         try:
-            if self.pending and self.stash is None:
-                self.stash = self.conn.recv()                     # the frame reply goes first; step() takes it from here later
-            self.conn.send({"inspect": req})
-            r = self.conn.recv()
+            for w in self.ws:
+                if self.pending and w.stash is None:
+                    w.stash = w.conn.recv()                   # the frame reply goes first; step() takes it from here later
+                w.conn.send({"inspect": req})
+                r = w.conn.recv()
+                if r[0] != "insp":
+                    return None
+                if out is None:
+                    out = r[1]
+                else:
+                    out["cars"].update(r[1]["cars"])
+                    out["junctions"].update(r[1]["junctions"])
+                    out["queue"].update(r[1]["queue"])
+                    out["passing"].update(r[1]["passing"])
         except (EOFError, OSError) as e:
             self._fail(f"inspect failed: {e!r}")
             return None
-        return r[1] if r[0] == "insp" else None
+        return out
 
     def poke(self, c, field, value):
         """The game changed one field of a traffic car (the worker owns the state): pass it on."""
@@ -342,21 +423,37 @@ class TrafficProc:
     def _fail(self, why):
         self.ok = False
         self.report(f"[traffic] falling back to in-process traffic: {why}")
-        self.conn.close()
-        try:
-            self.proc.kill()
-        except OSError:
-            pass
+        for w in self.ws:
+            try:
+                w.conn.close()
+            except OSError:
+                pass
+            try:
+                w.proc.kill()
+            except OSError:
+                pass
+
+    def _owner_of(self, xs):
+        return self.sh.assign(xs)
+
+    def _update_shares(self, fx, fy):
+        """Each worker's share of the spawn ring (170..380 m round the focus): it spawns that part of the target."""
+        if self.n == 1:
+            return
+        a = np.linspace(0.0, 6.283, 48, endpoint=False)
+        xs = np.concatenate([fx + math.cos(0.7 * k) * r * np.cos(a) for k, r in enumerate((190, 240, 290, 340))])
+        cnt = np.bincount(self.sh.assign(xs), minlength=self.n).astype(float)
+        self.shares = list(cnt / cnt.sum())
 
     def step(self, dt, fx, fy, bodies, peds, walker):
-        """In place of Traffic.update.  -> False when the worker is gone (the caller runs Traffic.update itself)."""
+        """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
         if not self.ok:
             return False
-        tr, sim = self.tr, self.sim
+        tr, sim, ws, n = self.tr, self.sim, self.ws, self.n
         cur = tr.cars
         if self.pending:
             try:
-                ready = self.stash is not None or self.conn.poll()
+                ready = all(w.stash is not None or w.conn.poll() for w in ws)
             except (EOFError, OSError) as e:
                 self._fail(f"poll failed: {e!r}")
                 return False
@@ -376,7 +473,7 @@ class TrafficProc:
                 return True
         dt, self.dt_acc = dt + self.dt_acc, 0.0
         live = set()
-        adds = []
+        adds = [[] for _ in ws]
         for c in cur:                                             # what the game itself changed since the last frame
             u = getattr(c, "uid", None)
             if u is None or u not in self.by_uid:
@@ -385,77 +482,126 @@ class TrafficProc:
                     self.uid_next += 2
                 c.blk = None
                 self.by_uid[u] = c
-                adds.append((u, _state(c)))
+                wi = int(self.sh.assign([c.x])[0])
+                self.owner[u] = wi
+                adds[wi].append((u, _state(c)))
             live.add(u)
-        kills = self.published - live
-        for u in kills:
+        kills_all = self.published - live
+        kills = [set() for _ in ws]
+        for u in kills_all:
             self.by_uid.pop(u, None)
-        if self.pending:                                          # the worker's answer to the last frame
+            wi = self.owner.pop(u, None)
+            if wi is not None:
+                kills[wi].add(u)
+        if self.pending:                                          # the workers' answers to the last frame
             t0 = time.perf_counter()
+            replies = []
             try:
-                r, self.stash = (self.stash, None) if self.stash is not None else (self.conn.recv(), None)
+                for w in ws:
+                    replies.append(w.stash if w.stash is not None else w.conn.recv())
+                    w.stash = None
             except (EOFError, OSError) as e:
                 self._fail(f"receive failed: {e!r}")
                 return False
             self.wait_ms = (time.perf_counter() - t0) * 1000.0
             self.pending = False
-            if r[0] != "ok":
-                self._fail(r[1])
-                return False
-            _ok, states, pre, shop, despawned, tr.queue, self.ms = r
-            new_ids = {u for u, _v in states}
-            keep = []
-            for u, vals in states:
-                if u in kills:
-                    continue                                      # removed by the game meanwhile
-                c = self.by_uid.get(u)
-                if c is None:
-                    c = actors.Car.__new__(actors.Car)
-                    c.uid, c.blk = u, None
-                    self.by_uid[u] = c
-                if type(vals) is tuple:
-                    _set(c, vals)                                 # new to the game (or poked): the whole state
-                else:
-                    for i, v in vals:                             # else only what changed since the last frame
-                        setattr(c, SYNC[i], v)
-                keep.append(c)
-            for u, _vals in adds:
-                if u not in new_ids:
-                    keep.append(self.by_uid[u])                   # added this frame: the worker hears of it now
-            retained_ids = new_ids.union(u for u, _ in adds)
-            gone = self.by_uid.keys() - retained_ids
-            for u in gone:
+            for r in replies:
+                if r[0] != "ok":
+                    self._fail(r[1])
+                    return False
+            keep, new_ids, queue, pre_all, shop_all, despawned = [], set(), {}, {}, [], 0
+            for wi, r in enumerate(replies):
+                _ok, states, pre, shop, desp, q, w_ms = r
+                ws[wi].ms = w_ms
+                queue.update(q)
+                pre_all.update(pre)
+                shop_all.extend(shop)
+                despawned += desp
+                for u, vals in states:
+                    if u in kills_all:
+                        continue                                  # removed by the game meanwhile
+                    c = self.by_uid.get(u)
+                    if c is None:
+                        c = actors.Car.__new__(actors.Car)
+                        c.uid, c.blk = u, None
+                        self.by_uid[u] = c
+                    if type(vals) is tuple:
+                        _set(c, vals)                             # new to the game (or poked): the whole state
+                    else:
+                        for i, v in vals:                         # else only what changed since the last frame
+                            setattr(c, SYNC[i], v)
+                    self.owner[u] = wi
+                    new_ids.add(u)
+                    keep.append(c)
+            self.ms = max(w.ms for w in ws)
+            for wi, lst in enumerate(adds):
+                for u, _vals in lst:
+                    if u not in new_ids:
+                        keep.append(self.by_uid[u])               # added this frame: the worker hears of it now
+                        new_ids.add(u)
+            for u in self.by_uid.keys() - new_ids:
                 del self.by_uid[u]
+                self.owner.pop(u, None)
             # A reply describes the previous step. Keep newer game-side damage and contact changes visible.
             for u, field, value in self.pokes:
                 c = self.by_uid.get(u)
                 if c is not None:
                     setattr(c, field, value)
             tr.cars[:] = keep                                     # same list object: anyone holding it sees the new cars
+            tr.queue = queue
             tr.despawned = despawned
             if getattr(sim, "lights", None) is not None:
-                sim.lights.pre = pre
+                sim.lights.pre = pre_all
             stn = getattr(sim, "stations", None)
-            for u, p, j in shop:                                  # drivers walking to the petrol station shop
+            for u, p, j in shop_all:                              # drivers walking to the petrol station shop
                 c = self.by_uid.get(u)
                 if c is not None and stn is not None:
                     sim.peds.list.append(p)
                     j.update(ped=p, car=c)
                     stn.shoppers.append(j)
-        self.published = {c.uid for c in tr.cars}
+        cars = tr.cars
+        self.published = {c.uid for c in cars}
+        ghosts = [[] for _ in ws]
+        if n > 1:
+            self.frame_i += 1
+            xs = np.fromiter((c.x for c in cars), float, len(cars))
+            own = np.fromiter((self.owner.get(c.uid, 0) for c in cars), np.int32, len(cars))
+            if self.frame_i == 1:
+                self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player: nobody has a car yet
+            if self.frame_i % 30 == 1:
+                self.sh.rebalance(xs)
+                self._update_shares(fx, fy)
+            new = self.sh.assign(xs, own)
+            for i in np.nonzero(new != own)[0].tolist():          # across a border: the car moves to the next worker
+                c, u = cars[i], cars[i].uid
+                kills[int(own[i])].add(u)
+                adds[int(new[i])].append((u, _state(c)))
+                self.owner[u] = int(new[i])
+            for wi, idx in enumerate(self.sh.ghost_for(xs, new)):
+                ghosts[wi] = [(cars[i].uid, _state(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
         bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az) for b in bodies]
         pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds if p.mode in actors.TRAFFIC_PED_MODES]
         wk = (walker.x, walker.y, walker.vx, walker.vy, walker.health, walker.az) if walker is not None else None
-        msg = {"dt": dt, "fx": fx, "fy": fy, "kill": kills, "add": adds, "poke": self.pokes,
-               "target": tr.target, "aggro": getattr(sim, "aggro", 1),
-               "hour": sim.clock.hour, "cspeed": sim.clock.speed,
-               "closed": trn.closed if trn is not None else set(),
-               "sig_t": lights.t if lights is not None else 0.0, "sig_pre": lights.pre if lights is not None else {},
-               "bodies": bl, "peds": pl, "walker": wk, "view": getattr(sim, "view_rect", None)}
+        for u, field, value in self.pokes:
+            wi = self.owner.get(u)
+            if wi is not None:
+                ws[wi].pokes.append((u, field, value))
         self.pokes = []
+        counts = np.bincount([self.owner.get(c.uid, 0) for c in cars], minlength=n).tolist() if n > 1 else None
+        room = max(0, tr.target - len(cars)) if n > 1 else 0               # free places in the whole target, spawned by the ring's shares
+        edges = [-math.inf] + [float(e) for e in self.sh.edges] + [math.inf]
+        base = {"dt": dt, "fx": fx, "fy": fy, "aggro": getattr(sim, "aggro", 1),
+                "hour": sim.clock.hour, "cspeed": sim.clock.speed,
+                "closed": trn.closed if trn is not None else set(),
+                "sig_t": lights.t if lights is not None else 0.0, "sig_pre": lights.pre if lights is not None else {},
+                "bodies": bl, "peds": pl, "walker": wk, "view": getattr(sim, "view_rect", None)}
         try:
-            self.conn.send(msg)
+            for wi, w in enumerate(ws):
+                msg = dict(base, kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
+                           target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
+                w.pokes = []
+                w.conn.send(msg)
         except (EOFError, OSError) as e:
             self._fail(f"send failed: {e!r}")
             return True                                           # this frame's cars are already in place
@@ -465,7 +611,7 @@ class TrafficProc:
 
 
 def start(sim, world, report=print):
-    """Start the worker while loading (a process start must not land inside a frame).  -> TrafficProc or None."""
+    """Start the workers while loading (a process start must not land inside a frame).  -> TrafficProc or None."""
     if not ON or getattr(sim, "client", False) or (getattr(sys, "frozen", False) and not hasattr(sys, "_MEIPASS")):
         return None
     try:
@@ -473,4 +619,3 @@ def start(sim, world, report=print):
     except Exception as e:  # noqa: BLE001
         report(f"[traffic] no worker process: {e!r}")
         return None
-
