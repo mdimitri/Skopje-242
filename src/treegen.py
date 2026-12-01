@@ -460,10 +460,36 @@ def place(trees, lvl):
     return cat(S, 3), cat(C, 3)
 
 
+def _disk_cache_path(levels):
+    """data/cache/treegen-<hash of this file + levels>.pkl: the meshes are deterministic, so a changed treegen.py is the only invalidation."""
+    import hashlib, os
+    h = hashlib.sha1(open(__file__, "rb").read() + repr(levels).encode()).hexdigest()[:12]
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "cache", f"treegen-{h}.pkl")
+
+
 def warm(levels=(1, 2, 3, 4)):
-    """Make every species / variant mesh of these levels now (loading screen) so the first chunks do not stall a frame."""
+    """Make every species / variant mesh of these levels now (loading screen) so the first chunks do not stall a frame.
+    The result is kept on disk (about 14 MB): later starts read it back in milliseconds instead of rebuilding it (4-9 s)."""
+    import os, pickle
+    path = None
+    try:
+        path = _disk_cache_path(levels)
+        with open(path, "rb") as f:
+            mesh, img = pickle.load(f)
+        _MESH.update(mesh); _ATLAS["img"] = img
+        return
+    except Exception:  # noqa: BLE001 - missing / unreadable cache: build it
+        pass
     atlas()
     for sp in SPECIES:
         for v in range(VARIANTS):
             for lv in levels:
                 tree_mesh(sp, lv, v)
+    if path:
+        try:
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as f:
+                pickle.dump(({k: _MESH[k] for k in _MESH}, _ATLAS["img"]), f, 5)
+            os.replace(tmp, path)
+        except Exception:  # noqa: BLE001 - read-only folder: just no cache
+            pass

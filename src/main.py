@@ -803,6 +803,14 @@ def main():
     def load_while_drawing(work):
         return loading_task(work, loader.draw)
 
+    _lap_t = [time.perf_counter()]
+
+    def lap(name):
+        """Log how long the load step that just finished took ([load] lines in logs/game.log)."""
+        now = time.perf_counter()
+        log(f"[load] {name} {now - _lap_t[0]:.2f}s")
+        _lap_t[0] = now
+
     if a.fetch_radio or os.environ.get("SK242_FETCH_RADIO"):          # the old downloader is off by default: the radio plays music/
         start_radio_fetch(loader)
     while True:
@@ -818,6 +826,7 @@ def main():
             loader.warn = ""
     log(f"[game] world: {len(world.buildings)} buildings, {len(world.roads)} roads, {len(world.edges)} edges, "
         f"{len(world.trees)} trees, {len(world.parked)} parked cars")
+    lap("world read (pickles, collision, graph)")
     import modelpool
     modelpool.start()                              # boot model workers while the window uploads shared textures
 
@@ -902,6 +911,7 @@ def main():
     loader.tick(0.96, "emergency routing")
     load_while_drawing(sim.services._graph)
     sim.car.color = -1                                   # the player's own car gets racing stripes
+    lap("Sim + pavement grid + emergency routing")
     sim.clock.hour = (a.hour if a.test or "--hour" in sys.argv else cfg["hour"]) % 24.0
     streamer.clock = sim.clock
     sim.auto_respawn = bool(a.test)
@@ -910,6 +920,7 @@ def main():
     import trafficproc
     sim.tproc = trafficproc.start(sim, world, report=log)  # AI traffic on its own core: the worker loads the world meanwhile
     loader.tick(0.97, "traffic lights")
+    lap("traffic worker start")
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     loader.tick(0.99, "sound")
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
@@ -925,6 +936,7 @@ def main():
     cabin_music = radio_mod.CabinMusic(aud, car_radio)
     spk = SpeechWorker()
     night = load_while_drawing(lambda: Night(world))
+    lap("sound + night")
     night.st = streamer
     places = Places(world)
     sim.places = places
@@ -940,9 +952,11 @@ def main():
             print(f"[game] extras skipped: {e_}")
     sim.transit = load_while_drawing(lambda: transit.Transit(sim, _osm))
     log(f"[game] city buses: {len(sim.transit.lines)} JSP lines, {len(sim.transit.stops)} stops")
+    lap("transit")
     import kids as kids_mod
     sim.kids = kids_mod.Kids(sim)
     log(f"[game] playgrounds / schools / pitches: {len(sim.kids.sites)}")
+    lap("kids")
     import dogs as dogs_mod
     sim.dogs = dogs_mod.Dogs(sim)
     import birds as birds_mod
@@ -952,6 +966,7 @@ def main():
     log(f"[game] rental e-scooters: {len(sim.rentals.spots)}")
     sim.works = works_mod.Works(sim)
     log(f"[game] building sites: {len(sim.works.sites)}")
+    lap("dogs/birds/rentals/works")
     sim.crews = crews_mod.Crews(sim)
     sim.crews.enabled = lambda: bool(cfg["road_crews"])
     pend_say = {}

@@ -1,4 +1,5 @@
 """GPU atlases for the generated city and expanded material packs."""
+import os
 from pathlib import Path
 from weakref import WeakValueDictionary
 
@@ -23,7 +24,36 @@ _uniforms = {}
 _objects = WeakValueDictionary()
 
 
-def _load_atlas(mode):
+def _atlas_pixels(mode):
+    """The decoded atlas array of a texture pack.  Decoding and resizing the ~340 source images takes 5-10 s, so the result is kept in
+    data/cache/surfacepack-<mode>-<hash>.npy (hash = this file + the names, sizes and times of the source images)."""
+    import hashlib
+    expanded = mode == 2
+    src = EXPANDED if expanded else DIRECTORY
+    stamp = hashlib.sha1(Path(__file__).read_bytes())
+    for f in sorted(src.iterdir()):
+        st = f.stat()
+        stamp.update(f"{f.name}|{st.st_size}|{st.st_mtime_ns}".encode())
+    cache = Path(__file__).resolve().parents[1] / "data" / "cache" / f"surfacepack-{mode}-{stamp.hexdigest()[:12]}.npy"
+    try:
+        return np.load(cache)
+    except (OSError, ValueError):
+        pass
+    atlas = _decode_atlas(mode)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        for old in cache.parent.glob(f"surfacepack-{mode}-*.npy"):
+            old.unlink(missing_ok=True)
+        tmp = cache.with_name(f"{cache.name}.{os.getpid()}.tmp")
+        with open(tmp, "wb") as f:
+            np.save(f, atlas)
+        os.replace(tmp, cache)
+    except OSError:
+        pass
+    return atlas
+
+
+def _decode_atlas(mode):
     expanded = mode == 2
     families = EXPANDED_FAMILIES if expanded else FAMILIES
     tile_size, gutter, variants = (
@@ -57,6 +87,12 @@ def _load_atlas(mode):
             atlas[row * cell:(row + 1) * cell, col * cell:(col + 1) * cell] = np.pad(
                 tile, ((gutter, gutter), (gutter, gutter), (0, 0)), mode="wrap")
 
+    return atlas
+
+
+def _load_atlas(mode):
+    expanded = mode == 2
+    atlas = _atlas_pixels(mode)
     height, width = atlas.shape[:2]
     pixel_format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 if expanded else rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8
     image = rl.Image(rl.ffi.from_buffer(atlas), width, height, 1, pixel_format)

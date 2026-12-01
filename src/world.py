@@ -56,6 +56,43 @@ def _read_with_progress(fn, progress, label, base, span):
         return pickle.load(Reader())
 
 
+class _HedgeGrid:
+    """The 16 m cell -> road-segment lists that World._hsub_cell reads, built lazily one 256 m tile at a time (the eager grid held
+    millions of entries and took 9 s of every start on a small map, about a minute on the real one)."""
+    TILE = 16                                                   # cells per tile side
+
+    def __init__(self, recs, boxes):
+        self.recs, self.boxes, self.tiles, self.cells = recs, boxes, set(), {}
+
+    def get(self, key, default=()):
+        t = (key[0] // self.TILE, key[1] // self.TILE)
+        if t not in self.tiles:
+            self._fill(*t)
+        return self.cells.get(key, default)
+
+    def _fill(self, tx, ty):
+        self.tiles.add((tx, ty))
+        n = self.TILE
+        bx0, bx1, by0, by1 = tx * n * 16, (tx + 1) * n * 16, ty * n * 16, (ty + 1) * n * 16
+        b = self.boxes
+        hit = np.nonzero((b[:, 0] < bx1) & (b[:, 1] >= bx0) & (b[:, 2] < by1) & (b[:, 3] >= by0))[0]
+        g = self.cells
+        for ei in hit.tolist():
+            ed, sides, sw, asp, fixed_width, reach = self.recs[ei]
+            for k, ((ax, ay), (bx, by)) in enumerate(zip(ed["pts"], ed["pts"][1:])):
+                dx, dy = bx - ax, by - ay
+                x0, x1 = min(ax, bx) - reach, max(ax, bx) + reach
+                y0, y1 = min(ay, by) - reach, max(ay, by) + reach
+                if x1 < bx0 or x0 >= bx1 or y1 < by0 or y0 >= by1:
+                    continue
+                s0, s1 = ed["cum"][k:k + 2]
+                seg = (x0, x1, y0, y1, ax, ay, dx, dy, dx * dx + dy * dy or 1e-9, ed, s0, s1 - s0,
+                       fixed_width, sides, sw, asp)
+                for cx in range(max(int(x0 // 16), tx * n), min(int(x1 // 16), (tx + 1) * n - 1) + 1):
+                    for cy in range(max(int(y0 // 16), ty * n), min(int(y1 // 16), (ty + 1) * n - 1) + 1):
+                        g.setdefault((cx, cy), []).append(seg)
+
+
 class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
@@ -519,7 +556,7 @@ class World:
         e[:-1, :] |= h[:-1, :] != h[1:, :]
         self._hedge = e.ravel().tobytes()
         self._hsub = {}
-        g = {}
+        recs, boxes = [], []                                    # per edge: its data and bounding box; the 16 m cells fill in lazily (_HedgeGrid)
         for ed in self.edges:                                   # the same edges / widths the build rasterised (tools/build_world.py)
             if ed.get("bridge"):
                 continue
@@ -535,17 +572,11 @@ class World:
             taper = ed.get("taper", (None, None))
             fixed_width = None if any(taper) else width
             reach = width + sum(max(0.0, end[1] - width) for end in taper if end) + (sw if any(sides) else 0.0)
-            for k, ((ax, ay), (bx, by)) in enumerate(zip(ed["pts"], ed["pts"][1:])):
-                s0, s1 = ed["cum"][k:k + 2]
-                dx, dy = bx - ax, by - ay
-                x0, x1 = min(ax, bx) - reach, max(ax, bx) + reach
-                y0, y1 = min(ay, by) - reach, max(ay, by) + reach
-                seg = (x0, x1, y0, y1, ax, ay, dx, dy, dx * dx + dy * dy or 1e-9, ed, s0, s1 - s0,
-                       fixed_width, sides, sw, asp)
-                for cx in range(int(x0 // 16), int(x1 // 16) + 1):
-                    for cy in range(int(y0 // 16), int(y1 // 16) + 1):
-                        g.setdefault((cx, cy), []).append(seg)
-        self._hgrid = g
+            pts = ed["pts"]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            recs.append((ed, sides, sw, asp, fixed_width, reach))
+            boxes.append((min(xs) - reach, max(xs) + reach, min(ys) - reach, max(ys) + reach))
+        self._hgrid = _HedgeGrid(recs, np.array(boxes, np.float64).reshape(-1, 4))
         return self._hedge
 
     FOOT_CLS = {"pedestrian", "footway", "path", "steps", "cycleway", "track"}           # = tools/roads3d.py FOOT / RANK
@@ -823,11 +854,14 @@ class World:
             return self._signs_dropped
         mp, self.mp_out = getattr(self, "mp_out", None), None
         n = 0
-        for cell in list(self.pgrid.values()):
-            for e in list(cell):
-                if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6 and self._asphalt(e[0], e[1]):
-                    self.break_point(e)
-                    n += 1
+        cand = [e for cell in list(self.pgrid.values()) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
+        on_road = {}
+        for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: the 64-tile surface cache does not thrash
+            on_road[e] = self._asphalt(e[0], e[1])
+        for e in cand:                                                       # broken in the original order
+            if on_road[e]:
+                self.break_point(e)
+                n += 1
         self.mp_out = mp
         self._signs_dropped = n
         return n
