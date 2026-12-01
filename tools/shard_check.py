@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 
-def run(path, n, frames, target, hx):
+def run(path, n, frames, target, npeds):
     os.environ["SK242_WORKERS"] = str(max(1, n))
     import actors
     import trafficproc
@@ -32,6 +32,12 @@ def run(path, n, frames, target, hx):
     sim.traffic = tr
     sim.lights = tr.signals
     sim.stations = stations.Stations(sim)
+    ped = None
+    if npeds:
+        ped = actors.Peds(w, rng, npeds)
+        ped.sim = sim
+        sim.bodies = []
+        sim.peds = ped
     tp = None
     if n:
         tp = trafficproc.TrafficProc(sim, w, report=lambda s: None, n=n)
@@ -39,20 +45,28 @@ def run(path, n, frames, target, hx):
     fx, fy, dt = 0.0, 0.0, 1 / 30
     for _ in range(target):                                   # the game starts with a crowd of cars the workers have never heard of
         tr.spawn(fx, fy, 0, 400)
-    cars_n, vs, stand, close, hand, wms = [], [], [], 0, 0, []
+    cars_n, vs, stand, close, hand, wms, pms, pstat = [], [], [], 0, 0, [], [], []
     for f in range(frames):
         if tp is not None:
             while tp.pending and not all(x.stash is not None or x.conn.poll() for x in tp.ws):
                 time.sleep(0.0005)
             before = dict(tp.owner)
-            if not tp.step(dt, fx, fy, [], [], None):
+            if not tp.step(dt, fx, fy, [], ped.list if ped else [], None):
                 raise SystemExit("workers failed")
             hand += sum(1 for u, o in tp.owner.items() if before.get(u, o) != o)
             wms.append(tp.ms)
         else:
             t0 = time.perf_counter()
-            tr.update(dt, fx, fy, [], [], None)
+            tr.update(dt, fx, fy, [], ped.list if ped else [], None)
             wms.append((time.perf_counter() - t0) * 1000)
+        if ped:
+            t0 = time.perf_counter()
+            ped.update(dt, fx, fy, [], lambda *a, **k: None)
+            if tp is not None:
+                tp.peds_post(fx, fy)
+            pms.append((time.perf_counter() - t0) * 1000)
+            if f >= frames // 3:
+                pstat.append((len(ped.list), sum(1 for q in ped.list if q.remote), sum(math.hypot(q.vx, q.vy) for q in ped.list if q.mode == 'walk') / max(1, sum(1 for q in ped.list if q.mode == 'walk'))))
         if f % 40 == 20 and tr.cars:                          # the game takes cars out of the traffic (crashes, jacking)
             tr.cars.remove(tr.cars[(f * 7) % len(tr.cars)])
         if f >= frames // 3:
@@ -72,6 +86,11 @@ def run(path, n, frames, target, hx):
         assert all(hasattr(c, "e") and hasattr(c, "v") for c in tr.cars), "half-built car"
         tp.stop()
     m = lambda l: sum(l) / max(1, len(l))
+    if ped:
+        pids = [q.pid for q in ped.list]
+        assert len(pids) == len(set(pids)), "duplicate pedestrians"
+        print(f"   peds {m([a for a, _b, _c in pstat]):.0f} (in workers {m([b for _a, b, _c in pstat]):.0f}), walking speed {m([c for _a, _b, c in pstat]):.2f}, "
+              f"main-thread Peds.update+post {m(pms):.2f} ms")
     print(f"workers={n}: cars {m(cars_n):.0f}  mean v {m(vs):.2f}  standing {100 * m(stand):.1f}%  close pairs {close}  "
           f"owner changes {hand}  worker ms {m(wms):.2f}")
 
@@ -82,6 +101,7 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, nargs="+", default=[1, 3, 0])
     ap.add_argument("--frames", type=int, default=1500)
     ap.add_argument("--target", type=int, default=90)
+    ap.add_argument("--peds", type=int, default=0)
     a = ap.parse_args()
     for n in a.workers:
-        run(a.world, n, a.frames, a.target, 0)
+        run(a.world, n, a.frames, a.target, a.peds)

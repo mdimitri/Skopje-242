@@ -22,6 +22,7 @@ handed to the next worker (the game moves its full state: kill at the old one, a
 GHOST_M of a border are also sent to the neighbour as read-only ghosts (Traffic.ghosts): they are seen by following, junction claims
 and queues there but never stepped or counted.  A new car is only spawned by the worker whose strip it lies in (Traffic.owns), and
 each worker's target is the share of the spawn ring its strip covers."""
+import operator
 import os
 import math
 import random
@@ -35,6 +36,8 @@ import numpy as np
 import shards
 
 ON = os.environ.get("SK242_TRAFFIC_PROC", "1") != "0"
+PEDS_ON = os.environ.get("SK242_PED_PROC", "0") == "1"      # opt-in until checked on the PC: walkers far from the player run in the workers too
+PED_OUT2, PED_BACK2 = 75.0 ** 2, 55.0 ** 2                      # beyond 75 m of the player a walker moves out, within 55 m it comes back
 SYNC = tuple(s for s in actors.Car.__slots__ if s not in ("blk", "uid"))      # blk points at another object: worker-side only
 POSITION = (SYNC.index("x"), SYNC.index("y"))
 MAX_CATCHUP = 0.1
@@ -88,6 +91,9 @@ class _Sim:
         self.trains = _Trains(trains.Trains(world).by_edge)
         self.peds = _Peds()
         self.fx = self.fy = 0.0
+        self.crowd_q = self.speech_freq = 1.0
+        self.lang = 1
+        self.lights = None
         self.view_rect = None              # the camera's ground rectangle (actors._lod_far: off-screen cars step less often)
         self.traffic = None
 
@@ -95,8 +101,11 @@ class _Sim:
         return self.fx, self.fy, 0.0, 0.0
 
 
-def _state(c):
-    return tuple(getattr(c, s) for s in SYNC)
+def _no_ev(*_a, **_k):
+    pass
+
+
+_state = operator.attrgetter(*SYNC)                           # c -> tuple of the synced fields, at C speed
 
 
 def _set(c, vals):
@@ -165,6 +174,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         sim.traffic = tr
         tr.signals = traffic_tuning.signals_for(w)
         tr.stn = stations.Stations(sim, extra=gsites)
+        sim.lights = tr.signals
+        pd = actors.Peds(w, sim.rng, 0)                        # walkers handed over by the game (never spawns: target 0)
+        pd.sim = sim
+        pd_by, psent = {}, {}
         # Build the static turn restrictions before the frame reply deadline starts.
         from driving import _slip_bypasses
         w._slip_bypasses = _slip_bypasses(w)
@@ -213,6 +226,19 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 c = by_uid.get(u)
                 if c is not None:
                     setattr(c, k, v)
+            if msg.get("pk"):
+                gone_ = set(msg["pk"])
+                for pid in gone_:
+                    pd_by.pop(pid, None)
+                    psent.pop(pid, None)
+                pd.list = [q for q in pd.list if q.pid not in gone_]
+            for pid, st in msg.get("pa", ()):
+                q = actors.Ped.__new__(actors.Ped)
+                q.__dict__.update(st)
+                q.remote = False
+                pd_by[pid] = q
+                psent[pid] = None
+                pd.list.append(q)
             tr.target = msg["target"]
             lo, hi = msg["own"]
             tr.owns = None if lo == -math.inf and hi == math.inf else (lambda x, lo=lo, hi=hi: lo <= x < hi)
@@ -241,9 +267,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             for k, (x, y, h, vx, vy, kind, trh, air, service, out, az) in enumerate(msg["bodies"]):
                 b = bodies.get(k)
                 if b is None:
-                    b = bodies[k] = actors.Body.__new__(actors.Body)
+                    b = bodies[k] = actors.Body(0.0, 0.0, 0.0)             # a whole Body (the walkers read many of its fields)
                 b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out = x, y, h, vx, vy, kind, trh, air, service, out
                 b.az = az
+                b.exploded, b.player_car = False, False
                 bl.append(b)
             pl = []
             for k, (x, y, vx, vy, mode, gz, arch) in enumerate(msg["peds"]):
@@ -257,6 +284,28 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 wk = actors.Walker.__new__(actors.Walker)
                 wk.x, wk.y, wk.vx, wk.vy, wk.health, wk.az = msg["walker"]
             tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl, wk)
+            t_a = time.perf_counter()
+            if pd.list:
+                pd.update(msg["dt"], msg["fx"], msg["fy"], bl, _no_ev)
+            t_b = time.perf_counter()
+            live_p = {q.pid for q in pd.list}
+            pgone = [pid for pid in pd_by if pid not in live_p]
+            for pid in pgone:
+                del pd_by[pid]
+                psent.pop(pid, None)
+            pst = []
+            for q in pd.list:
+                d = q.__dict__
+                old = psent.get(q.pid)
+                if old is None:
+                    snap = {k: (list(v) if type(v) is list else v) for k, v in d.items() if k != "remote"}
+                    psent[q.pid] = snap
+                    pst.append((q.pid, dict(snap)))
+                else:
+                    diff = {k: (list(v) if type(v) is list else v) for k, v in d.items() if k != "remote" and (k not in old or old[k] != v)}
+                    if diff:
+                        old.update(diff)
+                        pst.append((q.pid, diff))
             for c in tr.cars:
                 if c in gset:
                     continue
@@ -287,8 +336,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                     changes.extend((i, st[i]) for i in POSITION if st[i] == old[i])
                     out.append((c.uid, changes))
                 sent[c.uid] = st
+            if os.environ.get("SK242_WTIME"):
+                print(f"[w{wi}] traffic {(t_a - t0) * 1000:.1f} peds {(t_b - t_a) * 1000:.1f} rest {(time.perf_counter() - t_b) * 1000:.1f} n={len(pd.list)} uniq={len({q.pid for q in pd.list})} by={len(pd_by)} pa={len(msg.get('pa', ()))} pk={len(msg.get('pk', ()))}", flush=True)
             conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, tr.queue,
-                       (time.perf_counter() - t0) * 1000.0))
+                       (time.perf_counter() - t0) * 1000.0, pst, pgone))
         except Exception:  # noqa: BLE001
             conn.send(("err", traceback.format_exc()))
             return
@@ -324,6 +375,9 @@ class TrafficProc:
         self.dt_acc = 0.0                   # frame time the workers have not heard of yet (they were still busy)
         self.sent_at = 0.0
         self.frame_i = 0
+        self.pown, self.pproxy, self.psync = {}, {}, {}      # walkers in the workers: pid -> worker, pid -> the game's Ped, pid -> (mode, hp, x, y) last seen
+        self.padds = [[] for _ in range(self.n)]
+        self.pkills = [[] for _ in range(self.n)]
         self.shares = [1.0 / self.n] * self.n
         ctx = mp.get_context("spawn")
         main = sys.modules.get("__main__")
@@ -423,6 +477,10 @@ class TrafficProc:
     def _fail(self, why):
         self.ok = False
         self.report(f"[traffic] falling back to in-process traffic: {why}")
+        for p in self.pproxy.values():
+            p.remote = False
+        self.pown.clear()
+        self.pproxy.clear()
         for w in self.ws:
             try:
                 w.conn.close()
@@ -444,6 +502,68 @@ class TrafficProc:
         xs = np.concatenate([fx + math.cos(0.7 * k) * r * np.cos(a) for k, r in enumerate((190, 240, 290, 340))])
         cnt = np.bincount(self.sh.assign(xs), minlength=self.n).astype(float)
         self.shares = list(cnt / cnt.sum())
+
+    def _drop(self, pid):
+        self.pown.pop(pid, None)
+        self.pproxy.pop(pid, None)
+        self.psync.pop(pid, None)
+
+    def _home(self, p):
+        """The game takes the walker back (it fights, boards a bus, is near the player...): the worker forgets it."""
+        pid = p.pid
+        p.remote = False
+        wi = self.pown.get(pid)
+        if wi is not None:
+            self.pkills[wi].append(pid)
+        self._drop(pid)
+
+    def peds_post(self, fx, fy):
+        """After Peds.update: walkers beyond PED_OUT2 of the player go to the workers (Ped.remote); they come home when anything on this
+        side touches them (mode, hp or place changed), a fast vehicle comes near, or the player does."""
+        if not self.ok or not PEDS_ON:
+            return
+        sim = self.sim
+        peds = sim.peds
+        bodies = getattr(sim, "bodies", ())
+        fast = [(b.x, b.y) for b in bodies if b.speed > 2.2]
+        hall = peds.hall
+        mine, lst = [], peds.list
+        present = set()
+        for p in lst:
+            if p.mode == "gone":
+                continue
+            d2 = (p.x - fx) ** 2 + (p.y - fy) ** 2
+            if p.remote:
+                pid = p.pid
+                present.add(pid)
+                if (p.mode, p.hp, p.x, p.y) != self.psync.get(pid) or d2 < PED_BACK2 or any(
+                        (p.x - bx) ** 2 + (p.y - by) ** 2 < 20.0 ** 2 for bx, by in fast):
+                    self._home(p)
+                else:
+                    mine.append(p)
+            elif (p.mode == "walk" and d2 > PED_OUT2 and p.foe is None and p.convo_tree is None and not p.encounter and p.pose is None
+                  and p.vault_path is None and not p.work_role and not (hall is not None and hall(p.x, p.y))
+                  and not any((p.x - bx) ** 2 + (p.y - by) ** 2 < 30.0 ** 2 for bx, by in fast)):
+                wi = int(self.sh.assign([p.x])[0])
+                p.remote = True
+                self.pown[p.pid], self.pproxy[p.pid] = wi, p
+                self.psync[p.pid] = (p.mode, p.hp, p.x, p.y)
+                self.padds[wi].append((p.pid, dict(p.__dict__)))
+                present.add(p.pid)
+                mine.append(p)
+        peds.list = [p for p in lst if p.mode != "gone"]
+        for pid in [u for u in self.pown if u not in present]:       # the game removed it (hospital, hall, far cull): the worker forgets it
+            wi = self.pown.pop(pid)
+            self.pkills[wi].append(pid)
+            self._drop(pid)
+        if self.n > 1 and mine and self.frame_i % 10 == 0:             # across a border: on to the next worker
+            xs = np.fromiter((p.x for p in mine), float, len(mine))
+            own = np.fromiter((self.pown[p.pid] for p in mine), np.int32, len(mine))
+            for i in np.nonzero(self.sh.assign(xs, own) != own)[0].tolist():
+                p, new = mine[i], int(self.sh.assign(xs[i:i + 1])[0])
+                self.pkills[int(own[i])].append(p.pid)
+                self.padds[new].append((p.pid, dict(p.__dict__)))
+                self.pown[p.pid] = new
 
     def step(self, dt, fx, fy, bodies, peds, walker):
         """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
@@ -513,7 +633,18 @@ class TrafficProc:
                     return False
             keep, new_ids, queue, pre_all, shop_all, despawned = [], set(), {}, {}, [], 0
             for wi, r in enumerate(replies):
-                _ok, states, pre, shop, desp, q, w_ms = r
+                _ok, states, pre, shop, desp, q, w_ms, pst, pgone = r
+                for pid, diff in pst:
+                    p = self.pproxy.get(pid)
+                    if p is not None and p.remote and self.pown.get(pid) == wi:
+                        p.__dict__.update(diff)
+                        self.psync[pid] = (p.mode, p.hp, p.x, p.y)
+                for pid in pgone:
+                    p = self.pproxy.get(pid)
+                    if p is not None and p.remote and self.pown.get(pid) == wi:
+                        p.remote = False
+                        p.mode = "gone"                                      # the worker dropped it (far away / sealed in): out of the list below
+                        self._drop(pid)
                 ws[wi].ms = w_ms
                 queue.update(q)
                 pre_all.update(pre)
@@ -600,9 +731,10 @@ class TrafficProc:
                 "bodies": bl, "peds": pl, "walker": wk, "view": getattr(sim, "view_rect", None)}
         try:
             for wi, w in enumerate(ws):
-                msg = dict(base, kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
+                msg = dict(base, pk=self.pkills[wi], pa=self.padds[wi], kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
                            target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
                 w.pokes = []
+                self.pkills[wi], self.padds[wi] = [], []
                 w.conn.send(msg)
         except (EOFError, OSError) as e:
             self._fail(f"send failed: {e!r}")

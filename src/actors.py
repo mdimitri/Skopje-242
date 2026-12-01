@@ -1107,6 +1107,7 @@ def clear_secs(sim):
 
 class Ped:
     _n = 0
+    remote = False                  # True while a worker process owns this walker (trafficproc.py): Peds.update leaves it alone
 
     def __init__(self):
         Ped._n += 1
@@ -1463,7 +1464,7 @@ class Peds:
         pushed apart.  A bigger road user (wider radius) shoves a pedestrian further than the pedestrian moves it."""
         grid = {}
         for p in self.list:
-            if p.mode in self._SOLID and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 140 ** 2:
+            if p.mode in self._SOLID and not p.remote and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 140 ** 2:
                 grid.setdefault((int(p.x // 2.0), int(p.y // 2.0)), []).append(p)
         k = min(1.0, dt * 9.0)
         for (cx, cy), lst in grid.items():
@@ -1909,6 +1910,9 @@ class Peds:
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
+            if p.remote:
+                out.append(p)
+                continue
             if p.mode == "walk":
                 d2_ = self._d2(p.x, p.y, fx, fy)
                 if _lod_far(self, p.x, p.y, d2_):                 # off screen: one step in four, four times as long
@@ -6137,6 +6141,9 @@ class Sim:
         self.peds.walker = self.walker if self.mode == "foot" else None
         if not self.client:
             self.peds.update(dt, fx, fy, self.bodies, self.ev)
+            tp_ = getattr(self, "tproc", None)
+            if tp_ is not None:
+                tp_.peds_post(fx, fy)                                       # walkers far from the player move to the worker processes
         self._parked(fx, fy)
         # cleanup far away, burnt out or useless bodies
         keep = []
