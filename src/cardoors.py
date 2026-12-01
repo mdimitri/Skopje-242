@@ -110,4 +110,5 @@ def outline(name):
     if d is None:
         return None
     front, rear, low, belt, top, front_top = d
+    top -= 0.05                                    # just over the side window: the roof is no part of the door
     return [(rear, low), (front, low), (front, belt), (front_top, top), (rear, top)]

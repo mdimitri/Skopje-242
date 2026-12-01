@@ -1889,11 +1889,15 @@ def _door_pocket(name):
     body = np.concatenate([p for _, p, _ in carmesh.load(name)[0]])
     body = body[body[:, 2] < side + 0.3]
     rim = []
+    top = max(y for _x, y in outline)
     for x, y in outline:                                      # each corner as far out as the body is there
         d = np.hypot(body[:, 0] - x, body[:, 1] - y)
         z = float(body[d < max(0.14, d.min() + 0.02), 2].mean())
+        if y > top - 0.01:                                    # stay under the roof and behind the sloping pillar
+            x, y = x - (0.09 if x > outline[0][0] + 0.1 else 0.0), y - 0.05
         rim.append((x, y, z + 0.015))
-    back = [(x, y, min(-0.05, z + 0.42)) for x, y, z in rim]
+    middle = sum(x for x, _y, _z in rim) / len(rim)           # the far side of the hollow is smaller: it never shows above
+    back = [(middle + (x - middle) * 0.78, min(y, top - 0.2), min(-0.05, z + 0.42)) for x, y, z in rim]
     parts = []
 
     def tris(points, rgb):
@@ -1966,9 +1970,7 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
             whole = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1])[0]
         extra = _sign_part(name, np.concatenate([p[0] for p in whole]))
         if door:
-            outline, _side, cut = carmesh.door_skin(name)
-            mid = extra[0].reshape(-1, 3, 3).mean(1)
-            inside = carmesh.in_outline(mid, outline) & (mid[:, 2] < cut)
+            inside = carmesh.door_mask(extra[0], carmesh.door_skin(name))
             keep = np.repeat(inside if door == "leaf" else ~inside, 3)
             extra = (extra[0][keep], extra[1][keep], True)
         parts.append(extra)

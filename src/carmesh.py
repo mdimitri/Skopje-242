@@ -147,6 +147,18 @@ def door_skin(name):
     return outline, side, min(-0.2, side + 0.38)
 
 
+def door_mask(pos, skin):
+    """Which triangles of vertices (N, 3) belong to the driver's door: inside its outline, on the driver's side, and not
+    roof (a panel facing mostly up, above the window sill, stays on the body)."""
+    tri = pos.reshape(-1, 3, 3)
+    mid = tri.mean(1)
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    flat = np.abs(n[:, 1]) > 0.6 * np.maximum(np.linalg.norm(n, axis=1), 1e-12)
+    outline, _side, cut_z = skin
+    belt = outline[2][1]
+    return in_outline(mid, outline) & (mid[:, 2] < cut_z) & ~(flat & (mid[:, 1] > belt + 0.12))
+
+
 def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
     """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv per vertex: material
     tag and packed normal (0 = none).
@@ -165,8 +177,7 @@ def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
     parts, tags = [], []
     for material, pos, col, normal in cut(name, tuple(planes)):
         if skin is not None:
-            mid = pos.reshape(-1, 3, 3).mean(1)
-            inside = in_outline(mid, skin[0]) & (mid[:, 2] < skin[2])
+            inside = door_mask(pos, skin)
             keep = np.repeat(inside if door == "leaf" else ~inside, 3)
             pos, col, normal = pos[keep], col[keep], None if normal is None else normal[keep]
         elif door == "leaf":

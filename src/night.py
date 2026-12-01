@@ -256,15 +256,14 @@ class Night:
 
     def _underglow(self, x, y, h, kind, color):
         """The neon pooled on the road under a striped car (nothing for any other vehicle)."""
-        t = time.monotonic()
-        if vehicles.underglow(kind, color) is not None:
+        neon = vehicles.underglow(kind, color, time.monotonic())
+        if neon:
             L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
             ca, sa = math.cos(h), math.sin(h)
-            for s in (-1, 1):                    # a strip along each sill, ending short of the bumpers: nothing ahead or behind
-                neon = vehicles.underglow(kind, color, t, s)
-                for k in (0.95, 0.7):
-                    self.lm.spot(x - ca * L * 0.85 - sa * s * (W + 0.35), y - sa * L * 0.85 + ca * s * (W + 0.35), h,
-                                 L * 1.7, 1.3, neon, k)
+            for s in (-1, 1):                    # a tube tucked under each pair of doors: only its spill shows, at the sides
+                for k in (1.0, 0.95, 0.6):
+                    self.lm.spot(x - ca * L * 0.65 - sa * s * (W - 0.1), y - sa * L * 0.65 + ca * s * (W - 0.1), h,
+                                 L * 1.25, 1.4, neon, k)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after

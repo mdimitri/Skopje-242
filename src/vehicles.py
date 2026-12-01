@@ -285,16 +285,16 @@ def has_stripes(kind, color):
     return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
 
 
-def underglow(kind, color, t=0.0, side=1):
-    """The neon colour under one side (-1 / 1) of a striped car at night and time t (s), or None (no stripes, or not a car).
-    One car in four runs through the rainbow, its two sides a third of a turn apart."""
+def underglow(kind, color, t=0.0):
+    """The neon colour under a striped car at night and time t (s), or None (no stripes, or not a car).  One car in four
+    runs through the rainbow."""
     kind %= N
     if STYLE[kind] not in STRIPE_STYLES or not has_stripes(kind, color):
         return None
     key = kind * 5 + max(0, color)
     if key % 4:
         return NEON[key % len(NEON)]
-    hue = (t * NEON_CYCLE + key * 0.137 + (side > 0) / 3.0) % 1.0
+    hue = (t * NEON_CYCLE + key * 0.137) % 1.0
     return tuple(int(255 * c) for c in colorsys.hsv_to_rgb(hue, 0.95, 1.0))
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)
