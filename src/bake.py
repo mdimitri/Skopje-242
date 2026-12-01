@@ -552,7 +552,9 @@ class Streamer:
         job = self._tj.get(key)
         if job is None or job["lvl"] != lvl:
             w = self.world
-            tr = w.trees[np.asarray(ch["t"], np.int64)]
+            ti = np.asarray(ch["t"], np.int64)
+            tk = getattr(w, "tree_keep", None)
+            tr = w.trees[ti[tk[ti]] if tk is not None else ti]
             S = w.chunk
             own = (np.floor(tr[:, 0] / S) == key[0]) & (np.floor(tr[:, 1] / S) == key[1])      # a tree near an edge is listed by both chunks
             tr = tr[own]

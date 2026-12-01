@@ -69,6 +69,9 @@ class FarView:
             x0, y0, x1, y1 = b["bb"]
             bi.setdefault((math.floor((x0 + x1) / 2 / S), math.floor((y0 + y1) / 2 / S)), []).append(i)
         ta = np.asarray(getattr(w, "trees", ()), np.float64).reshape(-1, 4)
+        tk = getattr(w, "tree_keep", None)
+        if tk is not None and len(tk) == len(ta):
+            ta = ta[tk]
         ti = {}
         if len(ta):
             kx, ky = np.floor(ta[:, 0] / S).astype(np.int64), np.floor(ta[:, 1] / S).astype(np.int64)

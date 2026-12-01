@@ -159,6 +159,8 @@ def draw_beams(sim, in_rect):
     a = int(26 + 120 * dark)
     V3 = rl.Vector3
     rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+    rl.rl_draw_render_batch_active()
+    rl.rl_disable_depth_mask()                       # the glow must not write depth: it was hiding the hero (and anything drawn after it) inside the cone
     for u in wd.units:
         if u.role != "heli" or u.beam is None or u.body is None or not u.body.alive:
             continue
@@ -171,3 +173,5 @@ def draw_beams(sim, in_rect):
         rl.draw_cylinder_ex(V3(b.x, z0, b.y), V3(tx, tz + 0.05, ty), 0.15, 3.4, 14, col)
         rl.draw_cylinder(V3(tx, tz + 0.06, ty), 3.4, 3.4, 0.04, 20, rl.Color(255, 250, 220, int(min(255, (60 + 150 * dark) * k))))
     rl.end_blend_mode()
+    rl.rl_draw_render_batch_active()
+    rl.rl_enable_depth_mask()

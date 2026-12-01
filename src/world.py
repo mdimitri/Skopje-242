@@ -15,6 +15,29 @@ from roadwidth import half_width, has_sidewalk
 import vehicles
 
 
+PARK_TREE_KEEP = 0.2          # share of park / wood trees that stay (performance); street trees are all kept
+PARK_TREE_NEIGHBOURS = 8      # trees within the 3x3 cells (8 m) around one for it to count as a park / wood tree (park spacing 5.5 m, streets 15+ m)
+
+
+def thin_park_trees(ta):
+    """Keep mask over the (x, y, r, kind) rows: trees in dense clusters (parks, woods) keep PARK_TREE_KEEP of themselves, picked by a
+    position hash, so it is stable between runs and needs no world rebuild."""
+    n = len(ta)
+    if not n:
+        return np.ones(0, bool)
+    cx, cy = np.floor(ta[:, 0] / 8.0).astype(np.int64), np.floor(ta[:, 1] / 8.0).astype(np.int64)
+    key = (cx + 100000) * 200003 + (cy + 100000)
+    u, cnt = np.unique(key, return_counts=True)
+    tot = np.zeros(n, np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            k2 = key + dx * 200003 + dy
+            i = np.searchsorted(u, k2)
+            i[i >= len(u)] = 0
+            tot += np.where(u[i] == k2, cnt[i], 0)
+    h = ((np.floor(ta[:, 0] * 10).astype(np.int64) * 73856093) ^ (np.floor(ta[:, 1] * 10).astype(np.int64) * 19349663)) & 0xffff
+    return ~((tot >= PARK_TREE_NEIGHBOURS) & (h >= PARK_TREE_KEEP * 65536))
+
 class WorldError(Exception):
     pass
 
@@ -243,13 +266,16 @@ class World:
         th = self.th
         P(0.8, "trees")
         ta = np.empty((len(self.trees), 4), np.float64)
+        ta[:] = self.trees
+        self.tree_keep = thin_park_trees(ta)                             # False = thinned away: park / wood trees are kept at 0.2x
         for start in range(0, len(ta), 8192):
-            trees = self.trees[start:start + 8192]
-            batch = ta[start:start + len(trees)]
-            batch[:] = trees
-            xs, ys = batch[:, 0], batch[:, 1]
-            for (x, y, r, _s), t, cx, cy in zip(trees, self.th_v(xs, ys).tolist(),
-                    (xs // cg).astype(np.int64).tolist(), (ys // cg).astype(np.int64).tolist()):
+            trees = ta[start:start + 8192]
+            kp = self.tree_keep[start:start + 8192]
+            xs, ys = trees[:, 0], trees[:, 1]
+            for (x, y, r, _s), t, cx, cy, k in zip(trees, self.th_v(xs, ys).tolist(),
+                    (xs // cg).astype(np.int64).tolist(), (ys // cg).astype(np.int64).tolist(), kp.tolist()):
+                if not k:
+                    continue
                 pg.setdefault((cx, cy), []).append((x, y, 0.5 if r < 3.5 else 0.65, t - 1.0, t + 9.0))
             P(0.8 + 0.15 * (start + len(trees)) / len(ta), "trees")
         for x, y in self.lamps:
