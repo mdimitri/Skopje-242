@@ -4,6 +4,7 @@ import math
 
 import pyray as rl
 
+import carmesh
 import clock
 import vehicles
 import gl3d
@@ -257,10 +258,8 @@ class Night:
             lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
-        lp = gl3d.lamp_layout(kind)                                  # low-poly meshes: the tail lights sit where the mesh has them
-        wt = lp[1][2] if lp else W * 0.7
         for s in (-1, 1):
-            lm.pool(tx - rs * s * wt, ty + rc * s * wt, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            lm.pool(tx - rs * s * W * 0.7, ty + rc * s * W * 0.7, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
 
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3):
         """A headlight beam: exactly one soft triangle from the lamp forward."""
@@ -295,6 +294,10 @@ class Night:
         L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
         a = 150 * dark
         lamp_y = max(0.45, vehicles.DIMS[kind][3] - 0.3)            # headlight height (belt line), not one fixed value
+        name = vehicles.IDS[kind]
+        head_y, head_z, tail_y, tail_z = carmesh.lamps(name) if carmesh.has(name) else (None,) * 4
+        head_y, head_z = head_y or lamp_y, head_z or W * 0.7        # where the model carries its lamps
+        tail_y, tail_z = tail_y or lamp_y, tail_z or W * 0.7
         if kind in vehicles.BIKES:                                  # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
             hx, hy = x + ca * L * 0.8, y + sa * L * 0.8
@@ -304,20 +307,14 @@ class Night:
             self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
-        lp = gl3d.lamp_layout(kind)                                 # low-poly meshes: lamps where the mesh has them
-        if lp:
-            lamp_y = lp[0][1]
-            wh, wt = lp[0][2], lp[1][2]
-        else:
-            wh = wt = W * 0.7
         if far:                                                     # a speck from here: one wide beam, one head glow and one tail glow
             self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
-            self._glow(cam, x + ca * L, y + sa * L, lamp_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
-            self._glow(cam, tx, ty, lamp_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            self._glow(cam, x + ca * L, y + sa * L, head_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
+            self._glow(cam, tx, ty, tail_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         for s in (-1, 1):
-            hx, hy = x + ca * L - sa * s * wh, y + sa * L + ca * s * wh
+            hx, hy = x + ca * L - sa * s * head_z, y + sa * L + ca * s * head_z
             self._beam(cam, hx, hy, ca, sa, a)
-            self._glow(cam, hx, hy, lamp_y, 0.9 * ppm, (255, 250, 230), a * 1.4)
-            self._glow(cam, tx - rs * s * wt, ty + rc * s * wt, lamp_y,
+            self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4)
+            self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
                        (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))

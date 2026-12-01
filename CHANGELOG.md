@@ -2,9 +2,9 @@
 
 All notable changes to Скопје · 242. Newest first.
 
-## Low-poly car models
+## Low-poly vehicle models
 
-- 43 cars now use hand-checked low-poly meshes (about 3,000 triangles each, exactly symmetric, glass kept to its window openings) in `assets/cars`. Paint colour is a parameter, tyres spin and steer as before, and indicators and lights follow each mesh's lamp positions. Reference sheets (photo, render, wireframe) are in `assets/cars/reference`.
+- All 107 vehicles now use low-poly meshes (102 models, symmetric, windows kept to their openings) in `assets/cars`, with separate headlights and taillights. Paint colour is a parameter, wheels spin and steer, and indicators and night lights follow each mesh's lamps. Each model has a reference sheet (photo, render, wireframe) beside it.
 
 ## Version 4.0
 

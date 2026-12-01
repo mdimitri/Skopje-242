@@ -1,0 +1,383 @@
+{
+ "Zastava Yugo": {
+  "key": "zastava_yugo"
+ },
+ "Golf Dvojka": {
+  "key": "vw_golf_mk2"
+ },
+ "Kombi": {
+  "key": "vw_kombi_t2"
+ },
+ "Lada Niva": {
+  "key": "lada_niva"
+ },
+ "Mercedes 190": {
+  "key": "mercedes_w201"
+ },
+ "Taxi Zlatna Zolta": {
+  "key": "mercedes_w201",
+  "scale": [
+   0.9955,
+   0.9933,
+   0.9967
+  ]
+ },
+ "Gradski Avtobus": {
+  "key": "city_bus"
+ },
+ "Fico": {
+  "key": "fico"
+ },
+ "Pikap Tovarnik": {
+  "key": "pickup_truck"
+ },
+ "Zastava 101 Skala": {
+  "key": "zastava_101_skala"
+ },
+ "Zastava Koral": {
+  "key": "zastava_koral"
+ },
+ "Lada Samara": {
+  "key": "lada_samara"
+ },
+ "Lada 1500": {
+  "key": "lada_1500"
+ },
+ "Moskvich 412": {
+  "key": "moskvich_412"
+ },
+ "Trabant 601": {
+  "key": "trabant_601"
+ },
+ "Wartburg 353": {
+  "key": "wartburg_353"
+ },
+ "Skoda Octavia Karavan": {
+  "key": "skoda_octavia_karavan"
+ },
+ "Pachuvka 2CV": {
+  "key": "citroen_2cv"
+ },
+ "Renault 4 Katrca": {
+  "key": "renault_4"
+ },
+ "Fiat 126 Peglica": {
+  "key": "fiat_126"
+ },
+ "Fiat Punto": {
+  "key": "fiat_punto"
+ },
+ "Fiat Uno": {
+  "key": "fiat_uno"
+ },
+ "Opel Kadett": {
+  "key": "opel_kadett"
+ },
+ "Opel Astra Karavan": {
+  "key": "opel_astra_caravan"
+ },
+ "Audi 80 Bachok": {
+  "key": "audi_80"
+ },
+ "BMW E36 Bavarka": {
+  "key": "bmw_e36"
+ },
+ "BMW X5 Chorbadzija": {
+  "key": "bmw_x5"
+ },
+ "Mercedes 124 Taksist": {
+  "key": "mercedes_w124"
+ },
+ "Mercedes S Mafijash": {
+  "key": "mercedes_s"
+ },
+ "Mercedes G Politichar": {
+  "key": "mercedes_g"
+ },
+ "Sprinter Gastarbajter": {
+  "key": "mercedes_sprinter"
+ },
+ "Passat Dijaspora": {
+  "key": "vw_passat_b4"
+ },
+ "Golf Trojka Gastarbajter": {
+  "key": "vw_golf_mk3"
+ },
+ "Caddy Dostava": {
+  "key": "vw_caddy"
+ },
+ "Transporter Kombe": {
+  "key": "vw_transporter_t4"
+ },
+ "Renault Clio": {
+  "key": "renault_clio"
+ },
+ "Toyota Corolla": {
+  "key": "toyota_corolla"
+ },
+ "Land Cruiser Lovec": {
+  "key": "land_cruiser"
+ },
+ "Nissan Qashqai": {
+  "key": "nissan_qashqai"
+ },
+ "Dacia Duster": {
+  "key": "dacia_duster"
+ },
+ "Dacia Logan": {
+  "key": "dacia_logan"
+ },
+ "Kia Picanto": {
+  "key": "kia_picanto"
+ },
+ "Tesla Elon": {
+  "key": "tesla_model_s"
+ },
+ "Hummer Patriot": {
+  "key": "hummer_h2"
+ },
+ "Smart Sitnichka": {
+  "key": "smart_fortwo"
+ },
+ "Cayenne od Germanija": {
+  "key": "porsche_cayenne"
+ },
+ "Range Rover Ortak": {
+  "key": "range_rover"
+ },
+ "Policiska Skoda": {
+  "key": "skoda_octavia_taxi",
+  "scale": [
+   1.0066,
+   1.0066,
+   1.0066
+  ]
+ },
+ "Brza Pomosh": {
+  "key": "ambulance"
+ },
+ "Pozharna": {
+  "key": "fire_truck"
+ },
+ "Smetar Kamion": {
+  "key": "garbage_truck"
+ },
+ "Betonjerka": {
+  "key": "concrete_mixer"
+ },
+ "Pajak Vlechna Sluzhba": {
+  "key": "tow_truck"
+ },
+ "Burek Dostava": {
+  "key": "delivery_van_burek"
+ },
+ "Makedonska Posta": {
+  "key": "post_van"
+ },
+ "Traktor IMT": {
+  "key": "tractor_imt"
+ },
+ "Svadbarska Limuzina": {
+  "key": "limousine"
+ },
+ "Avtobus Skopje-Ohrid": {
+  "key": "coach_bus"
+ },
+ "Sladoled Kombe": {
+  "key": "ice_cream_van"
+ },
+ "Golf Petka TDI": {
+  "key": "vw_golf_mk5"
+ },
+ "Golf Shestka Uvezen": {
+  "key": "vw_golf_mk6"
+ },
+ "Passat B5 Karavan": {
+  "key": "vw_passat_b5_wagon"
+ },
+ "Passat B6 TDI": {
+  "key": "vw_passat_b6"
+ },
+ "Audi A4 Avant Shvajcarska": {
+  "key": "audi_a4_avant"
+ },
+ "Audi A6 Nemachka": {
+  "key": "audi_a6"
+ },
+ "BMW E46 Tjunirana": {
+  "key": "bmw_e46"
+ },
+ "BMW E39 520d": {
+  "key": "bmw_e39"
+ },
+ "Mercedes C Klasa W203": {
+  "key": "mercedes_w203"
+ },
+ "Mercedes E Klasa W211": {
+  "key": "mercedes_w211"
+ },
+ "Opel Astra G": {
+  "key": "opel_astra_g"
+ },
+ "Opel Corsa C": {
+  "key": "opel_corsa_c"
+ },
+ "Opel Zafira Familijarna": {
+  "key": "opel_zafira"
+ },
+ "Renault Megane Scenic": {
+  "key": "renault_scenic"
+ },
+ "Peugeot 206": {
+  "key": "peugeot_206"
+ },
+ "Peugeot 307 SW": {
+  "key": "peugeot_307_sw"
+ },
+ "Citroen Berlingo": {
+  "key": "citroen_berlingo"
+ },
+ "Fiat Stilo": {
+  "key": "fiat_stilo"
+ },
+ "Fiat Multipla": {
+  "key": "fiat_multipla"
+ },
+ "Skoda Fabia": {
+  "key": "skoda_fabia"
+ },
+ "Skoda Octavia Taksi": {
+  "key": "skoda_octavia_taxi"
+ },
+ "Seat Leon Kupra": {
+  "key": "seat_leon"
+ },
+ "Hyundai Getz": {
+  "key": "hyundai_getz"
+ },
+ "Toyota Yaris": {
+  "key": "toyota_yaris"
+ },
+ "Ford Focus Karavan": {
+  "key": "ford_focus_wagon"
+ },
+ "Ford Transit Shverc": {
+  "key": "ford_transit"
+ },
+ "Volvo V70 Dedov": {
+  "key": "volvo_v70"
+ },
+ "Golf Chetvorka Bez Registracija": {
+  "key": "vw_golf_mk4"
+ },
+ "JSP Dvokatnik": {
+  "key": "double_decker"
+ },
+ "JSP Zglobni": {
+  "key": "articulated_bus"
+ },
+ "Velosiped": {
+  "key": "bicycle"
+ },
+ "Moped Tomos": {
+  "key": "moped_tomos"
+ },
+ "Glovo Skuter": {
+  "key": "delivery_scooter"
+ },
+ "E-Trotinet": {
+  "key": "e_scooter"
+ },
+ "Maritsa": {
+  "key": "police_van"
+ },
+ "Kamion Tovarnik": {
+  "key": "cargo_truck"
+ },
+ "Tir Rinfuz": {
+  "key": "semi_truck"
+ },
+ "Cisterna Gorivo": {
+  "key": "tanker_truck"
+ },
+ "Helikopter Brza Pomosh": {
+  "key": "medical_helicopter",
+  "rotor": [
+   [
+    0.9,
+    2.98
+   ],
+   4.5,
+   [
+    -4.85,
+    2.72,
+    -0.3
+   ],
+   0.85
+  ]
+ },
+ "Voen Hamer": {
+  "key": "army_humvee"
+ },
+ "Voena Niva": {
+  "key": "lada_niva"
+ },
+ "Voen Kamion": {
+  "key": "army_truck"
+ },
+ "BTR-80": {
+  "key": "btr_80",
+  "turret": [
+   0.95,
+   1.52
+  ]
+ },
+ "Kamion za Linii": {
+  "key": "line_paint_truck"
+ },
+ "Signalen Kamion": {
+  "key": "cargo_truck",
+  "scale": [
+   0.8023,
+   0.9538,
+   1.0082
+  ],
+  "bed": [
+   -3.45,
+   0.722,
+   1.24
+  ]
+ },
+ "Kamion za Konusi": {
+  "key": "cargo_truck",
+  "scale": [
+   0.814,
+   0.9249,
+   1.0082
+  ],
+  "bed": [
+   -3.5,
+   0.733,
+   1.202
+  ]
+ },
+ "Soobrakaen Konus": {
+  "key": "traffic_cone"
+ },
+ "Helikopter Policija": {
+  "key": "police_helicopter",
+  "rotor": [
+   [
+    0.67,
+    1.93
+   ],
+   2.9,
+   [
+    -3.12,
+    1.91,
+    -0.17
+   ],
+   0.7
+  ]
+ }
+}
