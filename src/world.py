@@ -80,6 +80,69 @@ def _read_with_progress(fn, progress, label, base, span):
         return pickle.load(Reader())
 
 
+class _PropGrid(dict):
+    """16 m cell -> [(x, y, radius, low, high)] collision props.  Lamps, posts and signs are ordinary entries; the trees (the bulk, ~half a
+    million) stay in sorted numpy arrays and a cell's list is made the first time anything asks for that cell."""
+
+    def __init__(self, x, y, r, lo, hi, cx, cy):
+        super().__init__()
+        key = (cx + 1000000) * 2000003 + (cy + 1000000)
+        o = np.argsort(key, kind="stable")                       # stable: the trees of a cell keep their world order
+        self.k, self.cols = key[o], (x[o], y[o], r[o], lo[o], hi[o])
+        self.made = set()
+        self.building = True                                     # while lamps / posts are added, cells are not filled (they merge later)
+
+    def _cell(self, key):
+        if not self.building and key not in self.made:
+            self.made.add(key)
+            k = (key[0] + 1000000) * 2000003 + (key[1] + 1000000)
+            a, b = np.searchsorted(self.k, (k, k + 1))
+            if b > a:
+                rows = list(zip(*(c[a:b].tolist() for c in self.cols)))
+                lst = dict.get(self, key)
+                dict.__setitem__(self, key, rows + lst if lst else rows)          # trees first, then lamps / posts, as before
+
+    def get(self, key, default=None):
+        self._cell(key)
+        return dict.get(self, key, default)
+
+    def __getitem__(self, key):
+        self._cell(key)
+        return dict.__getitem__(self, key)
+
+    def __contains__(self, key):
+        self._cell(key)
+        return dict.__contains__(self, key)
+
+    def setdefault(self, key, default=None):
+        self._cell(key)
+        return dict.setdefault(self, key, default)
+
+    def _all(self):
+        for k in np.unique(self.k).tolist():
+            self._cell((k // 2000003 - 1000000, k % 2000003 - 1000000))
+
+    def values(self):
+        self._all()
+        return dict.values(self)
+
+    def items(self):
+        self._all()
+        return dict.items(self)
+
+    def keys(self):
+        self._all()
+        return dict.keys(self)
+
+    def __iter__(self):
+        self._all()
+        return dict.__iter__(self)
+
+    def __len__(self):
+        self._all()
+        return dict.__len__(self)
+
+
 class _HedgeGrid:
     """The 16 m cell -> road-segment lists that World._hsub_cell reads, built lazily one 256 m tile at a time (the eager grid held
     millions of entries and took 9 s of every start on a small map, about a minute on the real one)."""
@@ -132,6 +195,7 @@ class World:
                 gc.enable()
 
     def _init(self, path, progress, on_part, lean):
+        _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
         if err:
@@ -160,11 +224,17 @@ class World:
         self.hy = getattr(self, 'hy', self.half)
         self.ncx = int(2 * self.hx / self.cell)
         self.ncy = int(2 * self.hy / self.cell)
+        _t = time.perf_counter()
         self._load_terrain()
+        self.load_times = {"pickles": _t - _t0, "terrain": time.perf_counter() - _t}
         self.crossings = CrossingMap(getattr(self, "xwalks", ()), getattr(self, "junction_cores", ()))
+        _t = time.perf_counter()
         if not lean:
             self._build_collision(lambda f, note="": P(0.6 + 0.2 * f, note))
+        self.load_times["collision"] = time.perf_counter() - _t
+        _t = time.perf_counter()
         self._build_graph(lambda f, note="": P(0.8 + 0.2 * f, note))
+        self.load_times["graph"] = time.perf_counter() - _t
 
     # ---- GPU mesh blob -------------------------------------------------------------
     def mesh_arrays(self, off, n):
@@ -262,22 +332,16 @@ class World:
             if bi % 300 == 0:
                 P(0.8 * bi / max(nb, 1), f"building collision {bi}/{nb}")
         self.cgrid = g
-        pg = {}
         th = self.th
         P(0.8, "trees")
-        ta = np.empty((len(self.trees), 4), np.float64)
-        ta[:] = self.trees
+        ta = np.asarray(self.trees, np.float64).reshape(-1, 4)
         self.tree_keep = thin_park_trees(ta)                             # False = thinned away: park / wood trees are kept at 0.2x
-        for start in range(0, len(ta), 8192):
-            trees = ta[start:start + 8192]
-            kp = self.tree_keep[start:start + 8192]
-            xs, ys = trees[:, 0], trees[:, 1]
-            for (x, y, r, _s), t, cx, cy, k in zip(trees, self.th_v(xs, ys).tolist(),
-                    (xs // cg).astype(np.int64).tolist(), (ys // cg).astype(np.int64).tolist(), kp.tolist()):
-                if not k:
-                    continue
-                pg.setdefault((cx, cy), []).append((x, y, 0.5 if r < 3.5 else 0.65, t - 1.0, t + 9.0))
-            P(0.8 + 0.15 * (start + len(trees)) / len(ta), "trees")
+        kept = ta[self.tree_keep]
+        xs, ys = kept[:, 0], kept[:, 1]
+        ground = self.th_v(xs, ys).astype(np.float64)                    # (float32 heights, added in float64 as before)
+        pg = _PropGrid(xs, ys, np.where(kept[:, 2] < 3.5, 0.5, 0.65), ground - 1.0, ground + 9.0,
+                       (xs // cg).astype(np.int64), (ys // cg).astype(np.int64))
+        P(0.95, "trees")
         for x, y in self.lamps:
             t = th(x, y)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, 0.22, t - 1.0, t + 6.5))
@@ -292,6 +356,7 @@ class World:
             if len(p) >= 6 and p[5] and p[5][1] >= 4.0 and hi - lo > 5.0:
                 self.solid_posts.add((x, y))                       # gantry supports never break
         self._synth_signal_posts(pg, th)
+        pg.building = False
         self.pgrid = pg
         self.trees = ta                                                  # (x, y, radius, kind): half a million Python tuples become one 15 MB block
         self.broken, self.broken_ver = [], 0
@@ -890,7 +955,7 @@ class World:
             return self._signs_dropped
         mp, self.mp_out = getattr(self, "mp_out", None), None
         n = 0
-        cand = [e for cell in list(self.pgrid.values()) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
+        cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
         on_road = {}
         for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: the 64-tile surface cache does not thrash
             on_road[e] = self._asphalt(e[0], e[1])

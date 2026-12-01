@@ -828,6 +828,7 @@ def main():
     log(f"[game] world: {len(world.buildings)} buildings, {len(world.roads)} roads, {len(world.edges)} edges, "
         f"{len(world.trees)} trees, {len(world.parked)} parked cars")
     lap("world read (pickles, collision, graph)")
+    log("[load] world read parts: " + ", ".join(f"{k} {v:.2f}s" for k, v in getattr(world, "load_times", {}).items()))
     import modelpool
     modelpool.start()                              # boot model workers while the window uploads shared textures
 
