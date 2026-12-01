@@ -72,3 +72,4 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - Start each task with `git fetch` and rebase onto `origin/main`.
 - If `git status` shows a source or asset file that is neither committed nor ignored, stop and ask.
 - Never commit `settings.json`, `saves/`, `output/`, `tmp/` or built world data.
+- Every player-visible change: prepend one Macedonian line to `src/changelog_mk.txt` (newest first, never edit old lines); the updater prompt shows the new lines.

@@ -49,6 +49,32 @@ def local_version():
         return ""
 
 
+def _raw(sha, rel):
+    """Text of a repo file at commit `sha` ('' on any error)."""
+    try:
+        req = urllib.request.Request(f"https://raw.githubusercontent.com/{REPO}/{sha}/{rel}", headers={"User-Agent": "skopje-242"})
+        with urllib.request.urlopen(req, timeout=CHECK_TIMEOUT) as r:
+            return r.read().decode("utf-8", "ignore")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _entries(text):
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+
+
+def release_info(sha, limit=5):
+    """(newest release version, [Macedonian changelog lines in the new version but not in the installed one]); ('', []) offline.
+    The list is src/changelog_mk.txt (newest first), so no tokens or API calls are needed."""
+    ver = _raw(sha, "src/version.txt").strip()
+    try:
+        with open(os.path.join(ROOT, "src", "changelog_mk.txt"), encoding="utf-8") as f:
+            have = set(_entries(f.read()))
+    except OSError:
+        have = set()
+    return ver[:8], [e for e in _entries(_raw(sha, "src/changelog_mk.txt")) if e not in have][:limit]
+
+
 def remote_version():
     """Latest commit sha on main, or '' when it cannot be fetched."""
     try:
@@ -268,7 +294,7 @@ def _screen(lines, bar=None, music=None):
     rl.end_drawing()
 
 
-def _prompt(local, remote, music=None):
+def _prompt(local, remote, music=None, info=("", [])):
     """Themed update question: comic panel + the menus' skewed buttons, mouse hover / click or Enter / Esc."""
     import menu
     t0 = rl.get_time()
@@ -279,7 +305,7 @@ def _prompt(local, remote, music=None):
             music.update()
         W, H = rl.get_screen_width(), rl.get_screen_height()
         th = menu._th
-        pw, ph = min(W - 40, 880), 300
+        pw, ph = min(W - 40, 880), 300 + 30 * (len(info[1]) + 1 if info[1] else 0)
         px, py = (W - pw) // 2, (H - ph) // 2
         bw, bh, gap = (pw - 90) // 2, 56, 30
         by = py + ph - bh - 36
@@ -304,8 +330,12 @@ def _prompt(local, remote, music=None):
         rl.clear_background(th["paper"])
         menu._panel(px, py, pw, ph)
         for txt, sz, y, col in (("Достапна е нова верзија на Скопје 242", 36, py + 34, th["fg"]),
-                                (f"Тековна: {local[:7] or 'непозната'}   Нова: {remote[:7]}", 24, py + 100, th["mu"])):
+                                (f"Тековна верзија: {GAME_VERSION}   Нова верзија: {info[0] or remote[:7]}", 24, py + 100, th["mu"])):
             font.draw_text(txt, px + (pw - font.measure_text(txt, sz, "cond")) // 2, y, sz, col, bold="cond")
+        if info[1]:
+            for i, ln in enumerate(["Што е ново:"] + ["• " + e for e in info[1]]):
+                ln = font.fit(ln, 20, pw - 80, "cond")
+                font.draw_text(ln, px + 40, py + 150 + 30 * i, 20, th["fg"] if i == 0 else th["mu"], bold="cond")
         for i, (lab, (bx, byy)) in enumerate(zip(("Преземи и ажурирај", "Продолжи со тековната"), rects)):
             menu._btn(bx, byy, bw, bh, lab, sel == i, 26)
         if music is not None:
@@ -325,8 +355,9 @@ def check(wait, music=None):
     use_git, (local, remote) = wait(versions)
     if not remote or (remote == local and (use_git or os.path.exists(MUSIC_MARK))):
         return False
+    info = wait(lambda: release_info(remote))
     white, grey = rl.WHITE, rl.Color(170, 174, 184, 255)
-    if not _prompt(local, remote, music):
+    if not _prompt(local, remote, music, info):
         return False
     prog = {"done": 0, "total": 0, "err": "", "finished": False}
     th = threading.Thread(target=install_git if use_git else install, args=(remote, prog), daemon=True)
