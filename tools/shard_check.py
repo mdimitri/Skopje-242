@@ -37,6 +37,8 @@ def run(path, n, frames, target, hx):
         tp = trafficproc.TrafficProc(sim, w, report=lambda s: None, n=n)
         assert tp.wait_ready(), "workers did not start"
     fx, fy, dt = 0.0, 0.0, 1 / 30
+    for _ in range(target):                                   # the game starts with a crowd of cars the workers have never heard of
+        tr.spawn(fx, fy, 0, 400)
     cars_n, vs, stand, close, hand, wms = [], [], [], 0, 0, []
     for f in range(frames):
         if tp is not None:
@@ -51,6 +53,8 @@ def run(path, n, frames, target, hx):
             t0 = time.perf_counter()
             tr.update(dt, fx, fy, [], [], None)
             wms.append((time.perf_counter() - t0) * 1000)
+        if f % 40 == 20 and tr.cars:                          # the game takes cars out of the traffic (crashes, jacking)
+            tr.cars.remove(tr.cars[(f * 7) % len(tr.cars)])
         if f >= frames // 3:
             cs = tr.cars
             cars_n.append(len(cs))
@@ -63,6 +67,9 @@ def run(path, n, frames, target, hx):
                         if abs(a.x - b.x) < 1.6 and abs(a.y - b.y) < 1.6 and abs(a.gz - b.gz) < 2:
                             close += 1
     if tp is not None:
+        uids = [c.uid for c in tr.cars]
+        assert len(uids) == len(set(uids)), "duplicate car numbers"
+        assert all(hasattr(c, "e") and hasattr(c, "v") for c in tr.cars), "half-built car"
         tp.stop()
     m = lambda l: sum(l) / max(1, len(l))
     print(f"workers={n}: cars {m(cars_n):.0f}  mean v {m(vs):.2f}  standing {100 * m(stand):.1f}%  close pairs {close}  "

@@ -195,11 +195,6 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             if gset:
                 tr.cars = [c for c in tr.cars if c not in gset]
                 gset.clear()
-            if kills:
-                tr.cars = [c for c in tr.cars if c.uid not in kills]
-                for u in kills:
-                    by_uid.pop(u, None)
-                    sent.pop(u, None)
             for u, vals in adds:
                 c = actors.Car.__new__(actors.Car)
                 _set(c, vals)
@@ -208,6 +203,11 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 tr.cars.append(c)
                 if u & 1 and (u >> 1) % nw == wi and u >= uid_next:      # a restarted worker (F7) is handed cars that already carry its numbers
                     uid_next = u + 2 * nw
+            if kills:  # (after the adds: a car handed on in the frame it was added is in both)
+                tr.cars = [c for c in tr.cars if c.uid not in kills]
+                for u in kills:
+                    by_uid.pop(u, None)
+                    sent.pop(u, None)
             pokes_u = {u for u, _k, _v in pokes}
             for u, k, v in pokes:
                 c = by_uid.get(u)
@@ -472,6 +472,8 @@ class TrafficProc:
                             c.y += math.sin(c.h) * c.v * coast
                 return True
         dt, self.dt_acc = dt + self.dt_acc, 0.0
+        if n > 1 and self.frame_i == 0:
+            self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player, before any car is given an owner
         live = set()
         adds = [[] for _ in ws]
         for c in cur:                                             # what the game itself changed since the last frame
@@ -568,8 +570,6 @@ class TrafficProc:
             self.frame_i += 1
             xs = np.fromiter((c.x for c in cars), float, len(cars))
             own = np.fromiter((self.owner.get(c.uid, 0) for c in cars), np.int32, len(cars))
-            if self.frame_i == 1:
-                self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player: nobody has a car yet
             if self.frame_i % 30 == 1:
                 self.sh.rebalance(xs)
                 self._update_shares(fx, fy)
