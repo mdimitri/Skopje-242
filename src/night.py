@@ -22,6 +22,7 @@ def _col(r, g, b, a):
 
 
 FAR_LIGHT2 = 45.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
+NEON_OUT, NEON_WIDTH = 0.05, 1.0                              # m: underglow strip centre beyond the doors, and its width
 LIGHT_CARS = 110                                              # most cars that get headlight beams and glows in one frame
 
 
@@ -260,10 +261,12 @@ class Night:
         if neon:
             L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
             ca, sa = math.cos(h), math.sin(h)
-            for s in (-1, 1):                    # a tube tucked under each pair of doors: only its spill shows, at the sides
+            skin = carmesh.door_skin(vehicles.IDS[kind]) if carmesh.has(vehicles.IDS[kind]) else None
+            out = (-skin[1] if skin else W) + NEON_OUT       # the middle of each strip, just outside the model's own doors
+            for s in (-1, 1):
                 for k in (1.0, 0.95, 0.6):
-                    self.lm.spot(x - ca * L * 0.65 - sa * s * (W - 0.1), y - sa * L * 0.65 + ca * s * (W - 0.1), h,
-                                 L * 1.25, 1.4, neon, k)
+                    self.lm.spot(x - ca * L * 0.65 - sa * s * out, y - sa * L * 0.65 + ca * s * out, h,
+                                 L * 1.25, NEON_WIDTH, neon, k)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
