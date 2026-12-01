@@ -912,6 +912,13 @@ MINIMAP_SPAN = 380.0           # ground the minimap shows across (hud.py); the c
 BEHIND_R = MINIMAP_SPAN / 2 * 1.15      # cars and walkers this far behind the player's travel direction (15 % beyond the minimap edge) are removed
 
 
+def spawn_angle(rng, travel):
+    """Direction of a new car / walker from the player: anywhere round, or (travel known) ahead and to the sides, where it will stay."""
+    if travel is None:
+        return rng.uniform(0, 6.283)
+    return math.atan2(travel[1], travel[0]) + rng.uniform(-2.0, 2.0)
+
+
 def behind(travel, fx, fy, x, y):
     """True when (x, y) lies behind the player (focus fx, fy; travel = unit vector of the direction of travel) and beyond BEHIND_R."""
     dx, dy = x - fx, y - fy
@@ -1376,7 +1383,7 @@ class Peds:
 
     def spawn(self, px, py, rmin=95, rmax=240):
         w, rng = self.w, self.rng
-        a, r = rng.uniform(0, 6.283), rng.uniform(rmin, rmax)
+        a, r = spawn_angle(rng, self.travel), rng.uniform(rmin, rmax)
         cell = (int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg))
         lst = w.walk_cells.get(cell)
         if not lst:
@@ -2301,9 +2308,11 @@ class Peds:
         self.list = out
         dt = dt0
         self._separate(dt, fx, fy)
-        for _ in range(2):
-            if len([q for q in self.list if q.mode == "walk"]) < self.target:
+        nwalk = len([q for q in self.list if q.mode == "walk"])
+        for _ in range(4 if self.target - nwalk > 8 else 2):
+            if nwalk < self.target:
                 self.spawn(*self._focus(fx, fy))
+                nwalk += 1
 
 
 # ===================================================================== traffic
@@ -2866,7 +2875,7 @@ class Traffic:
         w, rng = self.w, self.rng
         found = []
         for _ in range(SPAWN_SAMPLES):
-            a, r = rng.uniform(0, 6.283), rng.uniform(rmin, rmax)
+            a, r = spawn_angle(rng, self.travel), rng.uniform(rmin, rmax)
             lst = w.drive_cells.get((int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg)))
             if lst:
                 found.append(rng.choice(lst))
@@ -4866,7 +4875,7 @@ class Traffic:
             self._track_jams(self._jam_t)
             self._remember_queues(self._jam_t)
             self._jam_t = 0.0
-        for _ in range(2):
+        for _ in range(4 if self.target - len(self.cars) + len(ghosts) > 8 else 2):       # far short of the target (after a fast run): refill faster
             if len(self.cars) - len(ghosts) < self.target:
                 self.spawn(*self._focus(fx, fy))
 

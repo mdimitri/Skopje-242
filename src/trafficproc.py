@@ -376,6 +376,8 @@ class TrafficProc:
         self.dt_acc = 0.0                   # frame time the workers have not heard of yet (they were still busy)
         self.sent_at = 0.0
         self.frame_i = 0
+        self.report_t = 0.0
+        self.handoffs = 0
         self.pown, self.pproxy, self.psync = {}, {}, {}      # walkers in the workers: pid -> worker, pid -> the game's Ped, pid -> (mode, hp, x, y) last seen
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
@@ -697,6 +699,12 @@ class TrafficProc:
                     stn.shoppers.append(j)
         cars = tr.cars
         self.published = {c.uid for c in cars}
+        if self.report_t <= time.perf_counter() - 20.0:                  # a line in the game log every 20 s: where the cars and walkers live
+            self.report_t = time.perf_counter()
+            per = np.bincount([self.owner.get(c.uid, 0) for c in cars], minlength=n).tolist()
+            pp = np.bincount(list(self.pown.values()) or [0], minlength=n).tolist() if self.pown else [0] * n
+            self.report(f"[traffic] {n} worker(s): cars per worker {per}, walkers in workers {pp} of {sum(1 for p in sim.peds.list if p.mode == 'walk')}, "
+                        f"borders {[round(float(e)) for e in self.sh.edges]}, worker ms {[round(w.ms, 1) for w in ws]}, handoffs {self.handoffs}")
         ghosts = [[] for _ in ws]
         if n > 1:
             self.frame_i += 1
@@ -711,6 +719,7 @@ class TrafficProc:
                 kills[int(own[i])].add(u)
                 adds[int(new[i])].append((u, _state(c)))
                 self.owner[u] = int(new[i])
+                self.handoffs += 1
             for wi, idx in enumerate(self.sh.ghost_for(xs, new)):
                 ghosts[wi] = [(cars[i].uid, _state(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
