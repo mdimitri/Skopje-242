@@ -1,6 +1,7 @@
 """Night look: a blue multiply tint over the 3D scene plus additive light pools (street lamps, headlights,
 tail lights, emergency light bars, burning wrecks).  Screen-space, drawn after the 3D pass and before the HUD."""
 import math
+import time
 
 import pyray as rl
 
@@ -255,11 +256,12 @@ class Night:
 
     def _underglow(self, x, y, h, kind, color):
         """The neon pooled on the road under a striped car (nothing for any other vehicle)."""
-        neon = vehicles.underglow(kind, color)
-        if neon:
+        t = time.monotonic()
+        if vehicles.underglow(kind, color) is not None:
             L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
             ca, sa = math.cos(h), math.sin(h)
             for s in (-1, 1):                    # a strip along each sill, ending short of the bumpers: nothing ahead or behind
+                neon = vehicles.underglow(kind, color, t, s)
                 for k in (0.95, 0.7):
                     self.lm.spot(x - ca * L * 0.85 - sa * s * (W + 0.35), y - sa * L * 0.85 + ca * s * (W + 0.35), h,
                                  L * 1.7, 1.3, neon, k)

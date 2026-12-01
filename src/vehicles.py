@@ -1,3 +1,4 @@
+import colorsys
 import math
 from collections import namedtuple
 """Vehicle and pedestrian catalogue: names, sizes, collision circles, spawn weights. Pure data (sim + renderer)."""
@@ -268,7 +269,10 @@ ENGINE_VOLUME = 1.5              # every engine plays this much past its 0..1 vo
 STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
 STRIPED_NIGHT_VOLUME = 3.0       # after dark it opens its exhaust: louder still, rougher (lower) and popping
 NIGHT = 0.35                     # clock darkness from which striped cars light their underglow and open their exhausts
-NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 255), (255, 110, 20))     # underglow colours
+# underglow colours: magenta, cyan, green, violet, blue, orange, red, yellow, pink, turquoise, ice white
+NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 255), (255, 110, 20), (255, 25, 25),
+        (255, 225, 20), (255, 110, 150), (20, 255, 175), (215, 235, 255))
+NEON_CYCLE = 0.45                # tacky RGB cycles per second, on one striped car in four
 
 
 def has_stripes(kind, color):
@@ -281,12 +285,17 @@ def has_stripes(kind, color):
     return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
 
 
-def underglow(kind, color):
-    """The neon colour under a striped car at night, or None (no stripes, or not a car)."""
+def underglow(kind, color, t=0.0, side=1):
+    """The neon colour under one side (-1 / 1) of a striped car at night and time t (s), or None (no stripes, or not a car).
+    One car in four runs through the rainbow, its two sides a third of a turn apart."""
     kind %= N
     if STYLE[kind] not in STRIPE_STYLES or not has_stripes(kind, color):
         return None
-    return NEON[(kind + max(0, color)) % len(NEON)]
+    key = kind * 5 + max(0, color)
+    if key % 4:
+        return NEON[key % len(NEON)]
+    hue = (t * NEON_CYCLE + key * 0.137 + (side > 0) / 3.0) % 1.0
+    return tuple(int(255 * c) for c in colorsys.hsv_to_rgb(hue, 0.95, 1.0))
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)
 # name, speed multiplier, spawn weight, one-liners
