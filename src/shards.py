@@ -14,7 +14,8 @@ import numpy as np
 
 MARGIN = 40.0
 HYST = 8.0
-EMA = 0.3
+EMA = 0.8                       # share of the way to the new quantiles taken at each rebalance ...
+MAX_STEP = 60.0                 # ... but never more than this many metres (a border sweeping through a crowd hands a lot of cars on)
 
 
 class Shards:
@@ -26,7 +27,7 @@ class Shards:
         if self.n == 1 or len(xs) < 4 * self.n:
             return self.edges
         q = np.quantile(np.asarray(xs, float), np.arange(1, self.n) / self.n)
-        self.edges = self.edges * (1 - EMA) + q * EMA
+        self.edges = self.edges + np.clip((q - self.edges) * EMA, -MAX_STEP, MAX_STEP)
         return self.edges
 
     def assign(self, xs, owner=None):

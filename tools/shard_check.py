@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 
-def run(path, n, frames, target, npeds):
+def run(path, n, frames, target, npeds, drive=0.0):
     os.environ["SK242_WORKERS"] = str(max(1, n))
     import actors
     import trafficproc
@@ -47,6 +47,13 @@ def run(path, n, frames, target, npeds):
         tr.spawn(fx, fy, 0, 400)
     cars_n, vs, stand, close, hand, wms, pms, pstat = [], [], [], 0, 0, [], [], []
     for f in range(frames):
+        fx += drive * dt                                      # the player drives east
+        if drive:
+            tr.travel = (1.0 if drive > 0 else -1.0, 0.0)
+            if f % 6 == 0:                                    # Sim._despawn_behind
+                tr.cars[:] = [c for c in tr.cars if not actors.behind(tr.travel, fx, fy, c.x, c.y)]
+        if tp is not None and f % 300 == 299:
+            print(f"   f{f}: cars per worker {[sum(1 for c in tr.cars if tp.owner.get(c.uid) == i) for i in range(n)]}, borders {[round(float(e)) for e in tp.sh.edges]}, focus {fx:.0f}")
         if tp is not None:
             while tp.pending and not all(x.stash is not None or x.conn.poll() for x in tp.ws):
                 time.sleep(0.0005)
@@ -102,6 +109,7 @@ if __name__ == "__main__":
     ap.add_argument("--frames", type=int, default=1500)
     ap.add_argument("--target", type=int, default=90)
     ap.add_argument("--peds", type=int, default=0)
+    ap.add_argument("--drive", type=float, default=0.0, help="focus speed east, m/s")
     a = ap.parse_args()
     for n in a.workers:
-        run(a.world, n, a.frames, a.target, a.peds)
+        run(a.world, n, a.frames, a.target, a.peds, a.drive)

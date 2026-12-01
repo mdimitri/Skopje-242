@@ -713,7 +713,7 @@ class TrafficProc:
             self.frame_i += 1
             xs = np.fromiter((c.x for c in cars), float, len(cars))
             own = np.fromiter((self.owner.get(c.uid, 0) for c in cars), np.int32, len(cars))
-            if self.frame_i % 30 == 1:
+            if self.frame_i % 15 == 1:
                 self.sh.rebalance(xs)
                 self._update_shares(fx, fy)
             new = self.sh.assign(xs, own)
