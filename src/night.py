@@ -259,8 +259,10 @@ class Night:
         if neon:
             L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
             ca, sa = math.cos(h), math.sin(h)
-            for u in (-0.62, 0.0, 0.62):
-                self.lm.pool(x + ca * L * u, y + sa * L * u, W + 1.15, neon, 0.8)
+            for s in (-1, 1):                    # a strip along each sill, ending short of the bumpers: nothing ahead or behind
+                for k in (0.95, 0.7):
+                    self.lm.spot(x - ca * L * 0.85 - sa * s * (W + 0.35), y - sa * L * 0.85 + ca * s * (W + 0.35), h,
+                                 L * 1.7, 1.3, neon, k)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
