@@ -1330,7 +1330,7 @@ class Renderer:
             rl.rl_enable_depth_test()
 
     def _service_hoses(self, sim, rect):
-        """A fire engine feeds one main hose to the fire, with a branch to each firefighter."""
+        """A fire engine feeds one thick main hose that splits near the fire into a branch for each firefighter."""
         w = self.w
         for j in sim.services.jobs:
             b = j.body
@@ -1345,26 +1345,33 @@ class Renderer:
 
             truck_y = b.az if b.az is not None else w.ground_y(*start)
 
-            def hose(a, z, height_a, height_z):
+            def hose(a, z, height_a, height_z, rad):
+                """A fire hose lying on the ground: thick cylinder pieces about a metre long, each resting on the terrain / deck under it."""
                 x0, y0 = a
                 x1, y1 = z
-                length = math.hypot(x1 - x0, y1 - y0) or 1.0
-                ox, oz = -(y1 - y0) / length * 0.035, (x1 - x0) / length * 0.035
-                for lift, col in ((0.055, rl.Color(32, 38, 44, 255)), (0.095, rl.Color(150, 157, 164, 255))):
-                    prev = None
-                    for k in range(13):
-                        u = k / 12.0
-                        x, z_ = x0 + (x1 - x0) * u + ox, y0 + (y1 - y0) * u + oz
-                        expected = height_a + (height_z - height_a) * u
-                        ground = w.level(x, z_, expected)
-                        point = V3(x, ground + lift, z_)
-                        if prev is not None:
-                            rl.draw_line_3d(prev, point, col)
-                        prev = point
+                n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 1.0))
+                prev = None
+                for k in range(n + 1):
+                    u = k / n
+                    x, z_ = x0 + (x1 - x0) * u, y0 + (y1 - y0) * u
+                    ground = w.level(x, z_, height_a + (height_z - height_a) * u)
+                    point = V3(x, ground + rad, z_)
+                    if prev is not None:
+                        rl.draw_cylinder_ex(prev, point, rad, rad, 6, rl.Color(196, 52, 38, 255))
+                    prev = point
+                return prev
 
-            for c in j.crew:                                 # one line from the engine to each firefighter holding a nozzle
-                worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, truck_y)
-                hose(start, (c.x, c.y), truck_y, worker_y)
+            crew = [c for c in j.crew]
+            tx_, ty_ = tgt.x, tgt.y
+            d_ = math.hypot(start[0] - tx_, start[1] - ty_) or 1.0
+            sd_ = min(9.0, d_ * 0.8)                              # the hose splits just outside the ring the firefighters stand in
+            split = (tx_ + (start[0] - tx_) / d_ * sd_, ty_ + (start[1] - ty_) / d_ * sd_)
+            split_y = w.level(split[0], split[1], truck_y)
+            hose(start, split, truck_y, split_y, 0.1)             # one main hose from the engine
+            rl.draw_sphere(V3(split[0], split_y + 0.16, split[1]), 0.2, rl.Color(214, 170, 60, 255))     # brass splitter
+            for c in crew:                                       # a branch to each firefighter holding a nozzle
+                worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, split_y)
+                hose(split, (c.x, c.y), split_y, worker_y, 0.065)
 
     def _draw_vehicle_models(self, sim, cars, trailers, indicators, bus_bends, doors):
         cam = self._cam
