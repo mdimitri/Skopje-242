@@ -749,6 +749,7 @@ def main():
         set_borderless(True)
     rl.set_target_fps(0 if a.test else 144)
     gc.set_threshold(50000, 20, 100)                  # world reads create many long-lived objects; avoid full collections during loading
+    gc.disable()                                      # ... and none at all until the world is up (halves the world read); re-enabled before 'ready'
     import cpusched
     window_priority = cpusched.thread_priority(2)
     _n = cpusched.game()
@@ -1152,6 +1153,7 @@ def main():
         loader.tile_state(key, "fail" if key in streamer.bad else "done")
         loader.tick((i + 1) / len(first), f"chunk {i + 1}/{len(first)}  ({key[0]},{key[1]})")
     keep_window_alive(False)
+    gc.enable()
     gc.collect(0)
     if sim.tproc is not None and not sim.tproc.wait_ready(draw=loader.draw):
         sim.tproc = None                           # the worker failed: traffic runs in this process as before

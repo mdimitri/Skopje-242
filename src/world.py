@@ -1,5 +1,6 @@
 """Runtime world: loads the baked pickle, builds collision grid + routing graph."""
 import array
+import gc
 import bisect
 import json
 import math
@@ -99,6 +100,15 @@ class World:
 
     def __init__(self, path, progress=None, on_part=None, lean=False):
         """lean: only what the road graph and the ground heights need (no buildings, chunks, collision grids): a worker's copy."""
+        gc_was = gc.isenabled()
+        gc.disable()                                       # half a million long-lived objects: the collector only slows the read (3.3 s -> 1.6 s)
+        try:
+            self._init(path, progress, on_part, lean)
+        finally:
+            if gc_was:
+                gc.enable()
+
+    def _init(self, path, progress, on_part, lean):
         P = progress or (lambda f, note="": None)
         err = validate(path)
         if err:
