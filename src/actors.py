@@ -2264,7 +2264,7 @@ class Peds:
                         if not p.encounter_spoke and (distance <= 1.5 or p.encounter < 2.5):
                             if not convo.allowed(p.convo_tree, getattr(self.sim, "lang", 1)):
                                 p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng, getattr(self.sim, "lang", 1))
-                            ev("shout", text=convo.opener(p.convo_tree), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                            ev("shout", text=convo.opener(p.convo_tree), x=p.x, y=p.y, who=vehicles.ped_who(p), encounter=True)
                             p.encounter_spoke = True
                         if p.encounter <= 0 and p.encounter_spoke and rng.random() < 0.4:
                             ev("shout", text=talk.encounter_line("leave", rng), x=p.x, y=p.y, who=vehicles.ped_who(p))
@@ -2339,7 +2339,7 @@ class Peds:
             p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
             p.say_t -= dt
             if p.say_t <= 0:
-                p.say_t = rng.uniform(10, 28) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
+                p.say_t = rng.uniform(10, 28) * max(0.45, getattr(self.sim, "speech_q", 1.0)) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
                 if (p.x - fx) ** 2 + (p.y - fy) ** 2 < 22 ** 2:
                     ev("shout", text=talk.say(p, self.sim, rng) if self.sim else rng.choice(lines("idle", p.arch)), x=p.x, y=p.y, who=vehicles.ped_who(p))
             if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
@@ -2553,6 +2553,28 @@ class Traffic:
             group = self.junction_complex.get(e["a"])
             if e["drive"] and group is not None and group == self.junction_complex.get(e["b"]) and e["len"] < 30.0:
                 self.internal_links[i] = group
+        turn_components = {node: node for node in self.junctions}
+
+        def turn_root(node):
+            while turn_components[node] != node:
+                node = turn_components[node]
+            return node
+
+        for e in world.edges:
+            a, b = e["a"], e["b"]
+            if (e["drive"] and a in turn_components and b in turn_components
+                    and e["len"] < min(25.0, self.junctions[a] + self.junctions[b] + 5.0)):
+                ra, rb = turn_root(a), turn_root(b)
+                turn_components[max(ra, rb)] = min(ra, rb)
+        turn_groups = {}
+        for node in turn_components:
+            turn_groups.setdefault(turn_root(node), []).append(node)
+        self.turn_regions = {node: group for group, nodes in turn_groups.items() if len(nodes) > 1 for node in nodes}
+        self.turn_links = {}
+        for i, e in enumerate(world.edges):
+            group = self.turn_regions.get(e["a"])
+            if e["drive"] and group is not None and group == self.turn_regions.get(e["b"]) and e["len"] < 30.0:
+                self.turn_links[i] = group
         self.single_file = {i: width for i, e in enumerate(world.edges)
                             if e["drive"] and (width := self._single_file_width(e)) < 5.0}
 
@@ -2628,7 +2650,10 @@ class Traffic:
         good, turns, k = r
         c.nxt, c.turn = good[k], turns[k]
         complex_route = self._complex_route(c, c.e, c.d, good) if c.stn is None else None
-        if complex_route:
+        if complex_route == []:
+            c.nxt = c.nx2 = None
+            return
+        if complex_route is not None:
             c.nxt, c.turn = complex_route[0]
             c.nx2 = complex_route[1:] or None
         if self.stn is not None:
@@ -2638,7 +2663,7 @@ class Traffic:
             if self._plan_trip(c, streets or good):
                 return
         c.goal = None
-        if complex_route:
+        if complex_route is not None:
             return
         plan, cur, dist, t = [], c.nxt, self.w.edges[c.nxt[0]]["len"], c.turn
         while dist < self.PLAN_M and abs(t) < self.TURN_LANE and len(plan) < 4:      # straight on over short links: plan up to the next real turn
@@ -2655,7 +2680,7 @@ class Traffic:
         w = self.w
         edge = w.edges[ei]
         start = edge["b" if d == 1 else "a"]
-        group = self.junction_complex.get(start)
+        group = self.turn_regions.get(start)
         if group is None:
             return None
 
@@ -2678,7 +2703,7 @@ class Traffic:
                 bend = sweep + abs(angle)
                 step = (move, angle)
                 end = road["b" if move[1] == 1 else "a"]
-                if self.internal_links.get(move[0]) == group:
+                if self.turn_links.get(move[0]) == group:
                     bend += abs(math.remainder(self._head(road, move[1], True)
                                                - self._head(road, move[1], False), math.tau))
                     if bend <= self.UTURN and end not in seen and len(path) < 20:
@@ -2691,7 +2716,7 @@ class Traffic:
 
         walk(start, (ei, d), [], {start}, 0.0, 0.0)
         if not candidates:
-            return None
+            return []
         return min(candidates, key=lambda candidate: candidate[0])[1]
 
     def _plan_trip(self, c, first):
@@ -2731,9 +2756,11 @@ class Traffic:
             return False
         plan = [(o, turn_angle(w.edges, i, o)) for i, o in zip((incoming,) + path, path)]
         group, rotation = None, 0.0
+        seen_regions = {}
         for i, (move, angle) in zip((incoming,) + path, plan):
             edge = w.edges[i[0]]
-            junction = self.junction_complex.get(edge["b" if i[1] == 1 else "a"])
+            previous_node = edge["b" if i[1] == 1 else "a"]
+            junction = self.turn_regions.get(previous_node)
             if junction is not None and junction == group:
                 curve = math.remainder(self._head(edge, i[1], True) - self._head(edge, i[1], False), math.tau)
                 rotation += abs(angle) + abs(curve)
@@ -2742,6 +2769,14 @@ class Traffic:
             group = junction
             if group is not None and rotation > self.UTURN:
                 return False                        # don't route a trip back around a large junction
+            start_node = w.edges[move[0]]["a" if move[1] == 1 else "b"]
+            end_node = w.edges[move[0]]["b" if move[1] == 1 else "a"]
+            region = self.turn_regions.get(end_node)
+            if region is not None:
+                visited = seen_regions.setdefault(region, {start_node} if self.turn_regions.get(start_node) == region else set())
+                if end_node in visited:
+                    return False
+                visited.add(end_node)
         c.nxt, c.turn = plan[0]
         c.nx2, c.goal = plan[1:] or None, goal
         return True

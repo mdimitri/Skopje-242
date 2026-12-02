@@ -475,7 +475,7 @@ class Hud:
                     self.set_banner("Навигацијата е откажана", 2.0)
                 self.sel = None
 
-    def draw(self, sim, sw, sh, show_map, prompt, streaming, ppm):
+    def draw(self, sim, sw, sh, show_map, prompt, streaming, ppm, prompt_big=False):
         W = self.w
         HX, HY = W.hx, W.hy
         st = sim.stats
@@ -501,9 +501,13 @@ class Hud:
         if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.BTR:
             self._btr_tips(sim, sw, sh)
         if prompt:
-            wpx = font.measure_text(prompt, 22)
-            hk.panel(sw // 2 - wpx // 2 - 18, sh - 128, wpx + 36, 42, 1.15, 0.5)
-            font.draw_text(prompt, sw // 2 - wpx // 2, sh - 119, 22, rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
+            size = 30 if prompt_big else 22
+            height = 62 if prompt_big else 42
+            panel_y = sh - 86 - height
+            wpx = font.measure_text(prompt, size)
+            hk.panel(sw // 2 - wpx // 2 - 18, panel_y, wpx + 36, height, 1.15, 0.5)
+            font.draw_text(prompt, sw // 2 - wpx // 2, panel_y + (height - size) // 2, size,
+                           rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
         if bs_ > 0:                                                    # busted: the arrest screen

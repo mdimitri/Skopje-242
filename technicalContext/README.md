@@ -124,6 +124,8 @@ The traffic worker builds the curb-height lookup index before reporting ready. T
 
 Pedestrian population follows the menu density and in-game hour profile; the frame-time scaler changes pedestrian model detail, not the spawn target. Traffic density remains subject to that scaler.
 
+When a pedestrian initiates a conversation, the opener uses a highlighted, larger world callout and the HUD shows a larger `[F]` prompt; F opens the existing conversation. Ambient pedestrian speech timing uses the performance quality scalar independently of spawn density.
+
 `src/characters.py` coordinates character identity and behavior. Character-specific assets and presentation live in `characterart.py`, `faces.py`, `facerig.py`, and supporting art modules. Story/dialogue content is split by role and content type across `hero_lines.py`, `hood_lines.py`, `peds_lines.py`, `dog_lines.py`, `bible_lines.py`, `hero_stories.py`, `hero_profiles.py`, `hero_names.py`, `slang.py`, `texts.py`, and `strings.py`. `src/talk.py` is a runtime interaction point. Read `text/README.md`, `docs/Skopje_slang_bible.txt`, and `docs/TEXT_SOURCES.md` before changing language conventions or sourced text.
 
 `src/characterart.py` poses the shared skinned pedestrian body from `src/herobody.py`, using the individual posture and motion profiles in `src/charactermotion.py`; `render.py` caches discrete gait and recovery frames. The nine vehicle riders retain their separate models and vehicle-specific motion in `gl3d._ped_special`. `Walker.update` records meaningful landing impacts and starts a one-second visual roll and stand-up (frames 48–55); movement remains controlled by the usual simulation. `tools/test_character_animation.py` checks the landing event and generated poses. `tools/shot_character_animation.py` renders pose sheets and GIFs; review captures are in `docs/character_animation/`.
@@ -152,7 +154,7 @@ The Expanded pack shares one color and height atlas across world and object shad
 
 ### Audio and voice
 
-`src/audio.py` coordinates game audio and generated/cached sounds. Sound building and processing support live in `soundlib.py`, `soundcat.py`, `soundproc.py`, `sfx_synth.py`, `loudness.py`, and `engine_synth.py`. Music selection/playback is handled by `radio.py` and `loadmusic.py`; the player radio works on foot and in vehicles, with 1–5 selecting stations and Shift+comma/period changing tracks. Voice playback, generation, and speech workers are separated into `voice.py`, `speech.py`, and `voicelab.py`.
+`src/audio.py` coordinates game audio and generated/cached sounds. Sound building and processing support live in `soundlib.py`, `soundcat.py`, `soundproc.py`, `sfx_synth.py`, `loudness.py`, and `engine_synth.py`. Music selection/playback is handled by `radio.py` and `loadmusic.py`; the player radio works only in vehicles and hides its icon while off, with 1–5 selecting stations and Shift+comma/period changing tracks. Voice playback, generation, and speech workers are separated into `voice.py`, `speech.py`, and `voicelab.py`.
 
 Vehicle horn samples are procedural in `audio.build()` and `vehicles.HORN_SOUND` assigns them by vehicle type; the current set includes normal, compact, truck, jingle, vintage and dual-tone horns.
 

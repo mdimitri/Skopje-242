@@ -1567,7 +1567,9 @@ def main():
                 if d.get("muted"):
                     continue
                 spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
-                if d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
+                if d.get("encounter"):
+                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.2, 5.0, (255, 232, 150), 28, spk_, True)
+                elif d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 34 if d.get("heli") else 28, spk_, True)
                 else:
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 2.6, 2.4, (255, 255, 255), 18, spk_)
@@ -2383,7 +2385,8 @@ def main():
                 else:
                     rl.enable_cursor()
                     mouse_grab = False
-                    res_ = menu_mod.run(cfg, apply_cfg, True, save_fn=lambda n_: savegame.save(sim, cfg, n_), music=radio_view)
+                    res_ = menu_mod.run(cfg, apply_cfg, True, save_fn=lambda n_: savegame.save(sim, cfg, n_),
+                                        music=radio_view if sim.mode == "car" else None)
                     if res_ == "quit":
                         break
                     if res_ == "mainmenu":                 # title menu in-process: the loaded world stays
@@ -2578,10 +2581,7 @@ def main():
         guard.run("places", handle_places, fx, fy)
         guard.run("audio", handle_audio, fx, fy)
         radio_controls_ok = not a.test and not busy_ and encounter_menu is None and not pois.busy
-        if sim.mode == "foot" and sim.walker is not None:
-            radio_controls_ok = radio_controls_ok and sim.walker.health > 0
-            radio_station_key_ok = radio_controls_ok and pois.cur is None and sim.near_kiosk(sim.walker.x, sim.walker.y) is None
-        elif sim.mode == "car" and sim.car is not None:
+        if sim.mode == "car" and sim.car is not None:
             radio_station_key_ok = radio_controls_ok and not sim.stations.prompt
         else:
             radio_controls_ok = radio_station_key_ok = False
@@ -2610,11 +2610,11 @@ def main():
                     car_radio.step((pick_[0] - car_radio.sel) % (len(car_radio.stations) + 1))
             elif radio_car_.kind in vehicles.KAFANA_KINDS:
                 car_radio.tune("кафански")                  # taxis, minibuses, trucks, tractors, garbage and road-work trucks
-        in_radio_ = sim.mode in ("car", "foot") and car_radio.aud.ok
+        in_radio_ = sim.mode == "car" and car_radio.aud.ok
         hud.radio_line = car_radio.label() if in_radio_ else ""
         hud.radio_keys = car_radio.keys_line() if in_radio_ else ""
         hud.radio_logo = car_radio.logo() if in_radio_ else None
-        song = guard.run("radio", car_radio.update, dt, sim.mode in ("car", "foot"), cfg["vol_radio"])
+        song = guard.run("radio", car_radio.update, dt, sim.mode == "car", cfg["vol_radio"])
         if song:
             hud.set_banner(TXT("main.0043") + song, 2.0)
         aud.cabin = sim.mode == "car"                            # inside a car: the world is muffled, your radio plays clearly
@@ -2787,6 +2787,7 @@ def main():
             if lod and ppm > 4.0 and flags["labels"] and not sf_on:
                 guard.run("labels", draw_labels, labels, cam, fx, fy, sw, sh)
             prompt = ""
+            prompt_big = False
             hud.prompt_dim = False
             if sim.mode == "foot" and sim.walker and sim.walker.health > 0:
                 for b in sim.bodies:
@@ -2808,7 +2809,8 @@ def main():
             if (encounter_menu is None and wk_talk is not None and not sim.client
                     and any(p.mode == "walk" and p.encounter > 0 and p.encounter_spoke
                             and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5 for p in sim.peds.list)):
-                prompt = TXT("encounter.0010")
+                prompt = TXT("encounter.0023")
+                prompt_big = True
             if sim.mode == "foot" and sim.walker and sim.walker.health <= 0 and sim.walker.cause != "fight":
                 prompt = TXT("main.0048")
             pending = sum(1 for k_ in wanted[:30] if k_ not in streamer.ground)
@@ -2822,8 +2824,8 @@ def main():
                                          encounter_menu.pending is not None)
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
             if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
-                guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None, ppm)
-            if not selfie.active and (sim.mode == "foot" or (sim.mode == "car" and sim.car is not None)):  # portable / car radio
+                guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None, ppm, prompt_big)
+            if not selfie.active and sim.mode == "car" and sim.car is not None:
                 radio_view.widget(keys=False, station_keys=False)
             vs_ = spk.status()
             if vs_:
@@ -2911,6 +2913,7 @@ def main():
                     log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
             sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult
             renderer.ped_quality = auto_q
+            sim.speech_q = auto_q
         boom_ = int(os.environ.get("SK242_TEST_BOOM", "-1"))
         if a.test and boom_ > 0 and frame == boom_:       # test hook: blow something up in front of the camera, shots follow
             particles.explosion(cam_x, cam_y)

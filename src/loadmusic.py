@@ -453,7 +453,7 @@ class CarRadioView:
 
     @property
     def ok(self):
-        return bool(self.r.aud.ok and self.r.stations)
+        return bool(self.r.aud.ok and self.r.stations and not self.r.off)
 
     @property
     def stations(self):

@@ -393,6 +393,41 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertTrue(tr._next_edge(c))
         self.assertEqual((c.e, c.d), (1, 1))
 
+    def test_unsignalized_boulevard_cluster_takes_exit_instead_of_circling(self):
+        tr = setup(
+            road(9, 0, (-10, 0), (0, 0), width=9.0, ow=True, lanes=2),
+            road(0, 1, (0, 0), (10, 0), width=9.0, ow=True, lanes=2),
+            road(1, 2, (10, 0), (10, 10), width=9.0, ow=True, lanes=2),
+            road(2, 3, (10, 10), (0, 10), width=9.0, ow=True, lanes=2),
+            road(3, 0, (0, 10), (0, 0), width=9.0, ow=True, lanes=2),
+            road(0, 10, (0, 0), (-10, -10), width=9.0, ow=True, lanes=2),
+            road(1, 11, (10, 0), (0, -10), width=9.0, ow=True, lanes=2),
+            road(1, 12, (10, 0), (20, 0), width=9.0, ow=True, lanes=2),
+            road(2, 13, (10, 10), (20, 0), width=9.0, ow=True, lanes=2),
+            road(3, 14, (0, 10), (10, 20), width=9.0, ow=True, lanes=2),
+        )
+        c = approach(tr, 0, 5.0, (0, -1))
+        tr._pick(c)
+        self.assertEqual(c.nxt, (1, 1))
+        self.assertEqual(c.nx2, [((7, 1), 0.0)])
+        self.assertEqual(set(tr.turn_regions), {0, 1, 2, 3})
+
+    def test_closed_boulevard_cluster_does_not_fall_back_to_a_loop(self):
+        tr = setup(
+            road(9, 0, (-10, 0), (0, 0), width=9.0, ow=True, lanes=2),
+            road(0, 1, (0, 0), (10, 0), width=9.0, ow=True, lanes=2),
+            road(1, 2, (10, 0), (10, 10), width=9.0, ow=True, lanes=2),
+            road(2, 3, (10, 10), (0, 10), width=9.0, ow=True, lanes=2),
+            road(3, 0, (0, 10), (0, 0), width=9.0, ow=True, lanes=2),
+            road(0, 10, (0, 0), (-10, -10), width=9.0, ow=True, lanes=2),
+            road(1, 11, (10, 0), (0, -10), width=9.0, ow=True, lanes=2),
+            road(2, 13, (10, 10), (20, 0), width=9.0, ow=True, lanes=2),
+            road(3, 14, (0, 10), (10, 20), width=9.0, ow=True, lanes=2),
+        )
+        c = approach(tr, 0, 5.0, (0, -1))
+        tr._pick(c)
+        self.assertIsNone(c.nxt)
+
     def test_blocked_corner_can_clear_via_a_short_exit_connector(self):
         e = road(0, 1, (0, 0), (10, 0), ow=True)
         tr = setup(e, road(1, 2, (10, 0), (10, -30), ow=True),
