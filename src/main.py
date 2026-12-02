@@ -2829,6 +2829,9 @@ def main():
             vs_ = spk.status()
             if vs_:
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))
+            if cfg["show_fps"] and not selfie.active:
+                fps_text = f"{rl.get_fps()} FPS"
+                font.draw_text(fps_text, (sw - font.measure_text(fps_text, 16)) // 2, 10, 16, rl.Color(255, 255, 255, 255))
             if show_dbg:
                 font.draw_text(f"{rl.get_fps()} fps  {dt_real * 1000:.1f} ms | ground {renderer.drawn_chunks}/{len(streamer.ground)} "
                              f"meshes {renderer.drawn_meshes}/{len(streamer.meshes)} baked {streamer.baked} (last {streamer.bake_ms:.0f} ms) "

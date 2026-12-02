@@ -18,7 +18,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 14. [ ] cars merging on the same lane immediately give right of way to eachother without stopping, one slows down, one speeds up and they merge quickly
 15. [ ] when you honk pedestrians run away or jump away
 16. [ ] some cars collide with eachother and their models intersect, this should not happen
-17. [ ] the menu needs an fps counter to be enabled, by default on ant is the middle top
+17. [x] the menu needs an fps counter to be enabled, by default on ant is the middle top
 18. [ ] the radio icon needs to be 50% bigger as with the widgets to change songs, as you walk or drive 1-2-3-4-5 change stations (hit the same number to turn the radio off, as a toggle) and < > change songs
 19. [ ] buildings need procedurally added footpaths that exit from main doors and side doors and connect to sidewalks or other footpaths in a natural way forming a dense foot network that is on top of the osm, this way empty areas will have some foot paths to guide pedestrians to walk through easily
 20. [ ] the trees need to be a bit more transparent, we will achieve this by making the leaves textures for the sprites more sparse with less leaves, cut them down by 50%, the ones that are already quite see-through should be cut down by only 10% progressively

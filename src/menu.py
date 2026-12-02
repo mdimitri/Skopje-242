@@ -256,6 +256,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (3, H("Екран")),
         (3, Row("choice", TXT("menu.0008"), "resolution", [S.res_label(w, h) for w, h in S.RESOLUTIONS])),
         (3, Row("toggle", TXT("menu.0009"), "fullscreen")),
+        (3, Row("toggle", "Прикажи FPS", "show_fps", note="број на слики во секунда на горниот дел од екранот")),
         # new labels live here until they can be added to text/ (human-edited)
         (3, Row("choice", "Скалирање на сликата", "scale", S.SCALE, note="кога прозорецот е поголем од избраната резолуција")),
         (3, H("Квалитет")),
