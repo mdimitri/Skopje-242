@@ -150,7 +150,7 @@ class Night:
         if lights is not None:                                       # traffic lights glow like tail lights: faint by day, bright at night
             col = ((60, 255, 110), (255, 205, 40), (255, 40, 30))
             for lx, lz, ly, st in lights.lit(rect):
-                self._glow(cam, lx, lz, ly, (1.3 + 2.0 * dark) * ppm, col[st], 70 + 150 * dark)
+                self._glow(cam, lx, lz, ly, (1.3 + 2.0 * dark) * ppm, col[st], 105 + 115 * dark)
                 if dark > 0.3:
                     self._glow(cam, lx, lz, ly, 0.8 * ppm, (255, 255, 255), 90 * dark)
         for b in sim.bodies:
