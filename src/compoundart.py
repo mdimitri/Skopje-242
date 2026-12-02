@@ -361,7 +361,8 @@ def sign_image(c):
     else:
         _emblem(d, 140, 128, 104, army)
     if army:
-        nm = (c.name or "").strip()
+        from ui import mk
+        nm = mk((c.name or "").strip())
         low = nm.lower()
         if low.startswith("касарна"):
             nm = nm[len("касарна"):].strip()
