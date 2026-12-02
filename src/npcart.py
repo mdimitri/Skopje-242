@@ -1,5 +1,5 @@
 """Street NPC roles for the skinned character body (characterart): colours, outfits and props, taken from the old
-box-built roles in gl3d._ped_special. Riders on vehicles (bikes, mopeds, scooters, skates, cart) keep the old models.
+box-built roles in gl3d._ped_special, including riders on bikes, scooters, skates and the cart.
 
 Each spec: build (scale, shoulder, waist, hips, gait), palette 'top trim legs shoes hair skin', hair style, outfit, props,
 hat (kind, colour), boxes (static props on the torso: x forward, y base height, z side, sx, sy, sz in metres, colour),
@@ -62,3 +62,16 @@ SPECS = {
     'Patar': dict(build=_B, palette=_p('c4e824', 'e8e8e4', 'e87018', '221e1a'), hair='short', outfit='vest', hat=('helmet', 'f0f0ec'),
                   held=((.1, .12, .1, 'f06e1e'),)),
 }
+
+# Riders share the same skinned bodies as people on foot.
+SPECS.update({
+    'Velosipedist': dict(build=(1., .20, .16, .17, 1.), palette=_p('f0e628', 'ddd030', '1e1e24'), hair='short', outfit='shorts', hat=('helmet', '1e1e22')),
+    'Dedo na Kolo': dict(build=(.95, .19, .19, .19, .65), palette=_p('786446', '604a30', '464038', hair='999999'), hair='short', outfit='jacket', hat=('flat', '6e665c')),
+    'Moped Tomos': dict(build=_B, palette=_p('5a3c28', '604830', '283250'), hair='short', outfit='jacket'),
+    'Glovo Skuter': dict(build=_B, palette=_p('ffd000', 'f0c000', '242832'), hair='short', outfit='jacket', hat=('helmet', 'f0f0f0')),
+    'Trotinet Dete': dict(build=(.64, .19, .16, .16, 1.1), palette=_p('f05050', 'f0d050', '344268'), hair='short', outfit='tee', hat=('helmet', 'f07828')),
+    'E-Trotinet Hipster': dict(build=_B, palette=_p('466e5a', '30483c', '1e1e22'), hair='short', outfit='jacket', hat=('beanie', '404042')),
+    'Skejter': dict(build=_B, palette=_p('e6e628', 'd05050', '505a6e'), hair='short', outfit='tee', hat=('cap', '1e1e22')),
+    'Rolerash': dict(build=_B, palette=_p('f07828', 'f0a040', '1e1e24'), hair='short', outfit='tee', hat=('helmet', '3c78dc')),
+    'Kocija': dict(build=(.95, .20, .19, .19, .7), palette=_p('826446', '604830', '3c3832'), hair='short', outfit='jacket', hat=('brim', '968250')),
+})

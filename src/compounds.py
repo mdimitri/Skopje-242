@@ -20,7 +20,7 @@ WARN_S = {"police": 4.0, "army": 3.5}           # seconds of warning before the 
 CALM_S = 6.0                                     # out of the compound this long: the guards go back to their posts
 NEAR = 300.0                                     # guards and vehicles appear within this distance of the compound
 FAR = 430.0
-BUST_S = 2.6                                     # hands up, cuffs on
+BUST_S = 5.6                                     # hands up, cuffs on, then escorted away
 BARB_DMG = 6.0
 RAM_V, PASS_S = 9.0, 60.0           # m/s into a fence that knocks a section down; seconds a gate pass lasts
 SOLDIER_DMG = 9.0                                # one soldier's Калаш round on you (or your car)
@@ -970,6 +970,25 @@ class Compounds:
             return
         b["t"] += dt
         g = b["g"]
+        if b["t"] >= 2.0:
+            if "target" not in b:
+                gates = getattr(b["c"], "gates", ())
+                b["target"] = (min(gates, key=lambda gate: math.hypot(gate[0] - wk.x, gate[1] - wk.y))[:2]
+                               if gates else (wk.x + 5 * math.cos(wk.h), wk.y + 5 * math.sin(wk.h)))
+            tx, ty = b["target"]
+            dx, dy = tx - wk.x, ty - wk.y
+            distance = math.hypot(dx, dy)
+            if distance > .5:
+                wk.h = math.atan2(dy, dx)
+                step = min(distance - .5, 1.4 * dt)
+                wk.x += dx / distance * step
+                wk.y += dy / distance * step
+                wk.anim += step
+                if wk.az is not None:
+                    wk.push_out(self.w)
+                b["walking"] = True
+            else:
+                b["walking"] = False
         bx, by = wk.x - math.cos(wk.h) * 0.75, wk.y - math.sin(wk.h) * 0.75     # the guard steps in behind you
         dx, dy = bx - g.x, by - g.y
         dd = math.hypot(dx, dy)

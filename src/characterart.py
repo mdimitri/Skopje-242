@@ -599,9 +599,16 @@ def _rest(index):
 def _pose(index, tier, frame):
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
     posture, arm_motion, knee_motion, body_twist = charactermotion.MOTION[key]
+    cuffed = 80 <= frame <= 88
+    if 80 <= frame <= 87:
+        frame = 20 + frame - 80
+    elif frame == 88:
+        frame = 12
     walk = 20 <= frame <= 27 or frame in (0, 1, 6, 7)
     run = 30 <= frame <= 37 or 8 <= frame <= 11
-    air, seated = frame == 16, frame == 13
+    riding = 70 <= frame <= 71
+    seated = frame == 13 or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
+    air = frame == 16
     punch, kick = frame == 4, frame == 5
     wave = travel = 0.
     if walk or run:
@@ -612,6 +619,8 @@ def _pose(index, tier, frame):
     rolling = 48 <= frame <= 55
     lean = posture + ((14 if run else 3) * gait if walk or run else 0.)
     lean += 12 if air or punch else -8 if kick else 0
+    if riding:
+        lean += 2 if frame == 70 else -2
     twist = (8 if run else 5) * wave * body_twist if tier == 3 else 0.
     if swing is not None:
         twist = math.degrees(.5 * max(-1.6, min(1.6, swing)))
@@ -650,7 +659,10 @@ def _pose(index, tier, frame):
         elif air:
             stride, knee, upper, elbow = -32 - 10*side, (57 + 8*side)*knee_motion, -135*arm_motion, -25
         elif seated:
-            stride, knee = -51 + 12*side, 63 - 14*side
+            pedal = (12 if frame == 70 else -12) if key in ('Velosipedist', 'Dedo na Kolo') else 0
+            stride, knee = -65 + pedal*side, 75 - pedal*side
+        elif riding and key in ('Skejter', 'Rolerash'):
+            stride, knee, upper, elbow = (15 if frame == 70 else -15)*side, 20, -35*side, -30
         elif frame == 3:
             upper, elbow = -113, -55
         elif punch:
@@ -663,9 +675,14 @@ def _pose(index, tier, frame):
         bone('foot'+tag, 'calf'+tag, (0,-.413,0), -.36*(stride+knee) if tier == 3 else 0., 0., -side*2)
         bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., side*(24 if frame == 3 else 12))
         bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow if tier > 1 else .75*elbow, 0., -side*4)
-        if seated or swing is not None:
-            target = ((.70, .96, -side*.27) if seated else weaponart.swing_grip(swing))
-            x, y, z = np.array(target) / (.88 * scale)
+        if cuffed:
+            upper, elbow = 25, -100
+            bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., -side*10)
+            bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow, 0., side*25)
+        elif seated or (riding and key in ('Trotinet Dete', 'E-Trotinet Hipster')) or swing is not None:
+            height = 1.15 if key == 'E-Trotinet Hipster' else .92 if key == 'Trotinet Dete' else 1.0 if key in ('Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter') else .75 if key == 'Kocija' else .88
+            target = ((.5, height, -side*.23) if riding else (.70, .96, -side*.27) if seated else weaponart.swing_grip(swing))
+            x, y, z = np.array(target) / (.88 * (1 if riding else scale))
             reach = np.array((-z + (.045*side if not seated else 0.), y, x))
             at = transforms['arm'+tag][1]
             joint, arm, fore = _reach(at, reach)
@@ -713,7 +730,7 @@ def mesh(arch, tone, frame, skin, tier):
 
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
-    ground = min(soles) if frame not in (13, 16, 17) and not 60 <= frame <= 67 else 0.
+    ground = min(soles) if frame not in (13, 16, 17, 70, 71) and not 60 <= frame <= 67 else 0.
     if crawl or 48 <= frame <= 55:
         ground = min(float(p[:, 1].min()) for p in points)
 

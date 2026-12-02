@@ -1293,7 +1293,8 @@ class Renderer:
                 frame = 2
             bp_ = sim.compounds.busted_pose() if getattr(sim, "compounds", None) is not None else 0
             if bp_:
-                frame = 3 if bp_ == 1 else 12                  # hands up, then hands behind the back in cuffs
+                frame = (3 if bp_ == 1 else 80 + int(wk.anim * 2.0) % 8
+                         if sim.compounds.bust.get("walking") else 88)
             if bp_ == 2:
                 gyc_ = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
                 bx_, by_ = wk.x - math.cos(wk.h) * 0.2, wk.y - math.sin(wk.h) * 0.2

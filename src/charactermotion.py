@@ -62,3 +62,11 @@ MOTION = {
     'Vojnik': (1, 1.08, 1.05, .40),
     'Patar': (3, .86, .85, .68),
 }
+
+MOTION.update({
+    'Velosipedist': (6, 1.03, 1.04, .81), 'Dedo na Kolo': (9, .51, .58, .54),
+    'Moped Tomos': (4, .77, .87, .83), 'Glovo Skuter': (5, .99, 1.03, .79),
+    'Trotinet Dete': (7, 1.22, 1.26, 1.16), 'E-Trotinet Hipster': (5, .81, .91, 1.10),
+    'Skejter': (6, 1.12, 1.11, 1.19), 'Rolerash': (7, 1.17, 1.18, 1.09),
+    'Kocija': (8, .59, .63, .56),
+})

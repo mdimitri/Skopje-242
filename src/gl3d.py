@@ -3118,7 +3118,7 @@ def _strike(add, kind, sk, legc, shoe, arm=None):
         add(0.87, 0.8, 0.11, 0.27, 0.13, 0.18, shoe, 'round', 1)
 
 
-def _ped_special(arch, tone, frame, skin, tier):
+def _ped_special(arch, tone, frame, skin, tier, vehicle_only=False):
     """Street roles with equipment or ride-specific poses, using shared human parts."""
     A = lambda c: np.array(c, np.float32)
     strike = frame if frame in (4, 5) else 0
@@ -3304,6 +3304,11 @@ def _ped_special(arch, tone, frame, skin, tier):
             for xx in (-0.28, 0.28):
                 for zz in (-0.08, 0.08):
                     wheel(xx, 0.07, zz, 0.05, 0.04, (220, 220, 220))
+        elif rider == "blades":
+            for zz in (-.11, .11):
+                add(0, .04, zz, .3, .08, .14, (35, 35, 40), 'round')
+                for xx in (-.1, 0, .1):
+                    wheel(xx, .035, zz, .035, .12)
         elif rider == "cart":
             horse = (110, 70, 40)
             add(1.68, .69, 0, 1.48, .66, .53, horse, 'round', 6)
@@ -3325,6 +3330,11 @@ def _ped_special(arch, tone, frame, skin, tier):
             for zz in (-0.65, 0.65):
                 wheel(-0.4, 0.5, zz, 0.5, 0.08, (60, 40, 24), (120, 90, 60))
             add(-0.8, 0.65, 0, 0.7, 0.8, 0.8, (210, 190, 120))                      # hay
+    if vehicle_only:
+        if not parts:
+            return None
+        pos = np.concatenate([p[0] for p in parts]).astype(np.float32) * ped_scale(arch)
+        return mesh.arrays(pos)
     # ---------------- legs
     feet = []
     if sit:
@@ -3588,6 +3598,13 @@ def ped_visual(arch, tone, frame, skin, tier):
         arch = characterart.hero_arch(arch)
     frame = characterart.lod_frame(frame, tier)
     if arch in characterart.DESIGNS:
+        if arch < 100 and V.PED_IDS[arch] in V.RIDERS and frame in (0, 1, 12):
+            ride_frame = frame if frame in (0, 1) else 0
+            body, grip = characterart.mesh(arch, tone, 70 + ride_frame, skin, tier)
+            vehicle = _ped_special(arch, tone, ride_frame, skin, tier, vehicle_only=True)
+            if vehicle is not None:
+                body = tuple(np.concatenate((a, b)) for a, b in zip(body, vehicle))
+            return body, grip
         return characterart.mesh(arch, tone, frame, skin, tier)
     return _street_arrays(arch, tone, frame, skin, tier), None
 

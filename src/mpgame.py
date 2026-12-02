@@ -141,6 +141,8 @@ class Game:
     @staticmethod
     def _atk_byte(wk):
         """0 idle; 1 + kind for a punch / kick; 64 + 0..7 for the frames of a bat / chain swing."""
+        if getattr(wk, "roll_t", 0) > 0:
+            return 80 + min(7, int((1.0 - wk.roll_t) * 8))
         if wk.atk_t <= 0:
             return 0
         if wk.weapon in actors.SWINGERS and wk.ammo > 0:
@@ -858,9 +860,9 @@ class Game:
                         s.bodies.remove(r["body"])
                     r["body"] = None
                 a = r["atk"]
-                frame = 2 if fl & 2 else ((60 + (a - 64) % 8 if a >= 64 else a - 1) if a else (None if fl & 8 else 12))
+                frame = 2 if fl & 2 else ((48 + a - 80 if 80 <= a <= 87 else 60 + (a - 64) % 8 if a >= 64 else a - 1) if a else (None if fl & 8 else 12))
                 wn = WLIST[r["wi"] % len(WLIST)]
-                if a and not r.get("atk_prev") and not fl & 2 and wn in actors.WEAPONS:           # a shot: the muzzle noise
+                if a and a < 80 and not r.get("atk_prev") and not fl & 2 and wn in actors.WEAPONS:           # a shot: the muzzle noise
                     s.ev("gunfire", x=r["x"], y=r["y"], kind=wn)
                 if a and not r.get("atk_prev") and not fl & 2 and (wn == "fist" or wn in actors.MELEE):   # a swing just started: this PC hears it too
                     s.ev("kick" if a == 6 else "punch" if wn == "fist" else "swing", x=r["x"], y=r["y"], hit=False, weapon=wn)
