@@ -505,6 +505,26 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertEqual(driver.shift, 0.0)
         self.assertIsNone(driver.turnaround)
 
+    def test_unsignalized_merge_rechecks_a_moving_gap_until_entry(self):
+        tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
+                   road(2, 1, (0, 20), (100, 0), ow=True, lanes=1),
+                   road(1, 3, (100, 0), (220, 0), ow=True, lanes=1))
+        joining = approach(tr, 1, 85.0, (2, 1))
+        joining.v = 5.0
+        lead = car(tr, 106.0, 0.0, speed=8.0)
+        lead.e, lead.s = 2, 6.0
+        lead.x, lead.y, lead.h = tr._place(lead)
+        self.step(tr, 0.05)
+        self.assertIn(joining, tr.exit_claims)
+        self.assertGreater(joining.v, 0)
+        lead.v = 0.0
+        self.step(tr, 0.05)
+        self.assertNotIn(joining, tr.exit_claims)
+        self.assertIn(joining, tr._blocked_exits)
+        self.step(tr, 5.0)
+        self.assertEqual(joining.e, 2)
+        self.assertGreater(lead.s, joining.s)
+
     def test_exit_reservation_reaches_past_short_link_and_serializes_merge(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (100, 75), (100, 0), ow=True, lanes=1),

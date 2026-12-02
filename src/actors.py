@@ -3857,7 +3857,8 @@ class Traffic:
         return entry, math.pi
 
     def _reserve_exits(self, mine):
-        """Grant space before the stop line, then keep it while the car crosses."""
+        """Check unsignalized gaps each tick and retain permissions for cars already crossing."""
+        sg = self.signals
         occupied, pending, complex_paths = set(), {}, {}
         for c, (approach, node, slots, deadline) in list(self.exit_claims.items()):
             on_approach = (c.e, c.d) == approach
@@ -3865,6 +3866,10 @@ class Traffic:
             if c not in self._order or (c.rev > 0 and not c.rev_box) or (c.turnaround and c.nxt is None) or (on_approach and not committed
                     and (c not in mine or c in self.narrow_wait or self.t > deadline or self._exit_slots(c) != slots)):
                 del self.exit_claims[c]
+                continue
+            signal_controlled = sg is not None and (approach[0], int(approach[1] == 1)) in sg.by_edge
+            if on_approach and not committed and not signal_controlled:
+                del self.exit_claims[c]  # reassess the gap using this tick's traffic
                 continue
             if not on_approach:
                 progress = next((i for i, (lane, _) in enumerate(slots) if lane[:2] == (c.e, c.d)), None)
@@ -3874,14 +3879,15 @@ class Traffic:
             # Once the vehicle has entered the receiving road, its position and
             # speed govern the next driver's gap check instead of a lane-wide lock.
             if on_approach:
-                occupied.update(lane for lane, _ in slots)
+                if signal_controlled:
+                    occupied.update(lane for lane, _ in slots)
                 pending.setdefault(node, []).append(c)
             group = self.junction_complex.get(node)
-            if group is not None:
+            if group is not None and signal_controlled:
                 complex_paths.setdefault(group, []).append(self._complex_movement(approach, slots, group))
         blocked, candidates = set(), []
         for c, me in mine.items():
-            node, _, _ = me
+            node, _, lit = me
             rem = self.w.edges[c.e]["len"] - c.s
             line = self._yield_line(c, node)
             if c in self.exit_claims or c in self.narrow_wait or not line - 0.2 <= rem <= line + max(5.0, c.v * c.v / 7.0 + 2.0 + self.CLAIM_LEAD * c.v) \
@@ -3913,17 +3919,16 @@ class Traffic:
                     planned.append((move, angle))
                     c.nx2 = planned
                     slots = self._exit_slots(c)
-            sg = self.signals
             signal_blocks_exit = sg is not None and any(
                 self.w.edges[ei]["len"] - sg.stopd.get((ei, int(direction == 1)), 10.0) - SIGNAL_STOP_BUFFER < end
                 and sg.state_of(ei, int(direction == 1)) in (1, 2)
                 for (ei, direction, _), end in slots)
-            if not self._exit_complete(c, slots) or self._exit_blocked(c, self.EXIT_ETA) or signal_blocks_exit:
+            arrive = min(3.0, (rem + self.junctions.get(node, 0.0)) / max(c.v, 3.0)) * self.EXIT_PATH_ETA
+            if not self._exit_complete(c, slots) or self._exit_blocked(c, self.EXIT_ETA if lit else arrive) or signal_blocks_exit:
                 blocked.add(c)
                 continue
             poses = []
             hl = vehicles.HALF_L[c.kind]
-            arrive = min(3.0, (rem + self.junctions.get(node, 0.0)) / max(c.v, 3.0)) * self.EXIT_PATH_ETA
             for (edge, direction, idx), end in slots:
                 road = self.w.edges[edge]
                 lane = self.lanes_of(road, direction)[idx]
@@ -3940,10 +3945,10 @@ class Traffic:
         ready = {request[1] for request in candidates}
         for _, c, me, rem, slots in sorted(
                 candidates, key=lambda request: (request[0][0], abs(request[1].turn) < 0.5, request[0][1:]), reverse=True):
-            node, (_, _, heading, _), _ = me
+            node, (_, _, heading, _), lit = me
             if any(lane in occupied for lane, _ in slots) or self._give_way(c, rem, me, ready):
                 continue
-            if self.CLAIM_GEOM:
+            if self.CLAIM_GEOM or not lit:
                 mine_path = self._claim_path(c, slots)
                 if any(self._paths_conflict(mine_path, self._claim_path(o, self.exit_claims[o][2]))
                        for o in pending.get(node, ()) if o in self.exit_claims):
@@ -3960,12 +3965,14 @@ class Traffic:
                     continue
                 through = bend < 0.45
                 active = complex_paths.setdefault(group, [])
-                if any(not (through and other_bend < 0.45 and abs(math.cos(whole_heading - other_heading)) > 0.88)
+                if lit and any(not (through and other_bend < 0.45 and abs(math.cos(whole_heading - other_heading)) > 0.88)
                        for other_heading, other_bend in active):
                     continue
-                active.append((whole_heading, bend))
+                if lit:
+                    active.append((whole_heading, bend))
             self.exit_claims[c] = ((c.e, c.d), node, slots, self.t + 3.0)
-            occupied.update(lane for lane, _ in slots)
+            if lit:
+                occupied.update(lane for lane, _ in slots)
             pending.setdefault(node, []).append(c)
 
     def _claim_path(self, c, slots):
@@ -4233,6 +4240,9 @@ class Traffic:
                 continue
             if eta2 > 4.0 and o.v > 1.0:
                 continue                                      # far enough off: there is a gap to go
+            if o in ready and not self._paths_conflict(self._claim_path(c, self._exit_slots(c)),
+                                                       self._claim_path(o, self._exit_slots(o))):
+                continue                                      # unrelated movements can use their gaps together
             if dh > 2.6 and c.turn > -0.5 and o.turn > -0.5:
                 continue                                      # opposite directions, nobody turns across
             return True
@@ -4744,7 +4754,8 @@ class Traffic:
             if c.v < vlim:
                 # Accelerate promptly into a clear opening while keeping every existing speed and stop limit.
                 clear_gap = (not at_red and stop is None and ped_gap is None and cg is None
-                             and c.rev <= 0 and c.ghost <= 0 and c.v < 2.0 and vlim > 2.0
+                             and c.rev <= 0 and c.ghost <= 0 and vlim > 2.0
+                             and (c.v < 2.0 or ((follow_route or gap is not None) and vlim > c.v + 1.0))
                              and (gap is None or gap > 2.0 * vehicles.HALF_L[c.kind]))
                 entry_boost = 1.5 if clear_gap else (1.2 if follow_route and not at_red else 1.0)
                 c.v = min(vlim, c.v + entry_boost * min(3.2, vehicles.PERF[c.kind][1] * 0.4) * dt)
