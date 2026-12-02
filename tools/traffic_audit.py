@@ -278,7 +278,12 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
                 state[("bb", key)] = state[("bb", key)] + 0.25 if (inbox and v[5] < 0.3) else 0.0
                 if state[("bb", key)] > 6.0 and t - flagged[("bb", key)] > 30:
                     flagged[("bb", key)] = t
-                    out["boxblock"].append(dict(t=round(t, 1), x=round(v[2]), y=round(v[3]), cls=e["cls"]))
+                    out["boxblock"].append(dict(t=round(t, 1), x=round(v[2]), y=round(v[3]), cls=e["cls"], edge=c.e,
+                                                direction=c.d, s=round(c.s, 1), rem=round(e["len"] - c.s, 1),
+                                                reason=T.audit_stops.get(c), next=c.nxt,
+                                                turn=round(c.turn, 2), stuck=round(c.stuck, 1),
+                                                blk=type(c.blk).__name__ if c.blk is not None else None,
+                                                trail=list(trail[key])[-20::2]))
                 reason = T.audit_stops.get(c)
                 for tag, condition, threshold in (
                     ("boxstop", inbox, 2.0),

@@ -470,37 +470,46 @@ def axles(kind):
             return vehicles.TANKER_SHIFT + 2.0, vehicles.TANKER_REAR, 1.02
         a = (L * 0.31, -L * 0.31, max(0.3, W / 2 - 0.15))
         try:
-            import gl3d                                      # the wheels the model is drawn with
-            semi = kind == vehicles.SEMI
-            lay = gl3d._wheel_layout(vehicles.STYLE[kind], vehicles.SEMI_TRACTOR_L if semi else L, vehicles.IDS[kind])
-            sh = vehicles.SEMI_SHIFT if semi else 0.0
-            xr = sum(q[0] for q in lay[1:]) / max(1, len(lay) - 1)
-            if lay[0][0] - xr > 0.5:
-                a = (lay[0][0] + sh, xr + sh, a[2])
+            import carmesh
+            name = vehicles.IDS[kind]
+            mounts = carmesh.axles(name) if carmesh.has(name) else ()
+            if len(mounts) >= 2:
+                shift = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
+                xs = [q[0] + shift for q in mounts]
+                a = (xs[0], sum(xs[1:]) / (len(xs) - 1), max(0.3, max(q[2] for q in mounts)))
+                _WHEEL_POINTS[kind] = (tuple((x + shift, side * track) for x, _r, track, _wheels in mounts[1:] for side in (-1, 1))
+                                       if len(mounts) > 2 else ())
+            else:
+                import gl3d                                  # procedural wheels and their axle layout
+                if kind in vehicles.BIKES:
+                    x = gl3d._BIKE_WHEELS[vehicles.EXTRA[kind]][0]
+                    a = (x, -x, 0.0)
+                else:
+                    semi = kind == vehicles.SEMI
+                    lay = gl3d._wheel_layout(vehicles.STYLE[kind], vehicles.SEMI_TRACTOR_L if semi else L, name)
+                    sh = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
+                    xr = sum(q[0] for q in lay[1:]) / max(1, len(lay) - 1)
+                    if lay[0][0] - xr > 0.5:
+                        if vehicles.STYLE[kind] == "apc":
+                            track = gl3d.APC_TRACK
+                        else:
+                            body = gl3d.carbody.layout(name, L) if gl3d.carbody.has(name) else None
+                            track = gl3d.carbody.wheel_track(W, lay[0][2]) if body else W / 2 - 0.02
+                        a = (lay[0][0] + sh, xr + sh, track)
+                        _WHEEL_POINTS[kind] = (tuple((q[0] + sh, side * track) for q in lay[1:] for side in (-1, 1))
+                                               if len(lay) > 2 else ())
         except Exception:  # noqa: BLE001 - headless tools without raylib: the old +-31 % of the length
-            pass
+            _WHEEL_POINTS[kind] = ()
         _AXLES[kind] = a
     return a
 
 
 def wheel_points(kind):
-    """Ground-contact x and side offsets of the model's wheel centres, cached by vehicle kind."""
+    """Additional ground-contact offsets for rear wheels beyond the averaged rear axle."""
     p = _WHEEL_POINTS.get(kind)
     if p is None:
-        p = ()
-        if kind != vehicles.ARTIC_BUS:
-            try:
-                import carmesh
-                name = vehicles.IDS[kind]
-                mounts = carmesh.axles(name) if carmesh.has(name) else ()
-                if mounts:
-                    shift = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
-                    p = tuple((x + shift, side * track) for x, _r, track, _wheels in mounts for side in (-1, 1))
-            except Exception:  # noqa: BLE001 - custom vehicles keep the four-point fallback
-                pass
-        if not p:
-            xf, xr, tw = axles(kind)
-            p = ((xf, tw), (xf, -tw), (xr, tw), (xr, -tw))
+        xf, xr, tw = axles(kind)
+        p = ((xf, tw), (xf, -tw), (xr, tw), (xr, -tw))
         _WHEEL_POINTS[kind] = p
     return p
 
