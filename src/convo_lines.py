@@ -296,7 +296,7 @@ SHARED = {
 LEAVE = ("Доста ми е од тебе, оди си.", "Морам да одам, пријатно.", "Ми беше мило, ќе се видиме.")
 # превод од расположение во бојата на лентата: во convo.py
 
-from convo_wild import BRANCHES, STORIES
+from convo_wild import BRANCHES, SCAMS, STORIES
 
 for _style, _stories in STORIES.items():
     for _i, (_opening, _detail, _ending) in enumerate(_stories):
@@ -320,3 +320,11 @@ for _style, _stories in STORIES.items():
                 ("Ајде, кажи ми како заврши.", "end", 0, 0, 0),
                 ("Скопје си е Скопје.", "g_hub", 0, 0, 0),
             ])
+            if (_style, _i) in SCAMS:
+                _pitch, _hesitation, _convince, _success, _blunder, _failure, _payout = SCAMS[_style, _i]
+                _nodes = TREES[f"wild_{_style}_{_i}"]["nodes"]
+                _nodes["wild"][1].append((_pitch, "scam", 0, 0, 0))
+                _nodes["scam"] = ((_hesitation,), [(_convince, "scam_success", 0, _payout, 0),
+                                                   (_blunder, "scam_failure", -1, 0, 0)])
+                _nodes["scam_success"] = ((_success,), [("Со здравје, ќе се видиме!", "g_hub", 0, 0, 0)])
+                _nodes["scam_failure"] = ((_failure,), [("Добро де, се шегував.", "g_hub", 0, 0, 0)])

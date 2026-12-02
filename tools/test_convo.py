@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import convo
 import convo_lines
-from convo_wild import BRANCHES, STORIES
+from convo_wild import BRANCHES, SCAMS, STORIES
 
 
 class ConversationTests(unittest.TestCase):
@@ -59,6 +59,30 @@ class ConversationTests(unittest.TestCase):
                     self.assertFalse(any(convo_lines.TREES[t].get('min_lang', 0) > 0 for t in picks))
                 if lang == 2:
                     self.assertTrue(all(f'wild_{style}_{i}' in picks for i in range(10)))
+
+    def test_scams_pay_only_on_the_convincing_path(self):
+        self.assertEqual({style for style, _ in SCAMS}, set(STORIES) - {'kid'})
+        for (style, i), (pitch, hesitation, convincing, success, blunder, failure, payout) in SCAMS.items():
+            self.assertIn((style, i), BRANCHES)
+            self.assertGreater(payout, 0)
+            tid = f'wild_{style}_{i}'
+            lang = convo_lines.TREES[tid]['min_lang']
+            if lang:
+                self.assertFalse(convo.allowed(tid, lang - 1))
+            for answer, expected, cash in ((convincing, success, payout), (blunder, failure, 0)):
+                c = convo.Convo(None, tid, random.Random(1))
+                for label in (None, BRANCHES[style, i][0], pitch):
+                    idx = 0 if label is None else next(j for j, choice in enumerate(c._visible(lang)) if choice[0] == label)
+                    self.assertIsNotNone(c.choose(idx, 0, lang))
+                    line, amount = c.answer()
+                    self.assertEqual(amount, 0)
+                self.assertEqual(line, hesitation)
+                idx = next(j for j, choice in enumerate(c._visible(lang)) if choice[0] == answer)
+                self.assertEqual(c.choose(idx, 0, lang), answer)
+                self.assertEqual(c.answer(), (expected, cash))
+                self.assertIsNotNone(c.choose(0, 0, lang))
+                self.assertEqual(c.answer()[1], 0)
+                self.assertEqual(c.node, 'g_hub')
 
     def test_every_story_can_be_played_and_references_are_valid(self):
         for tid, tree in convo_lines.TREES.items():
