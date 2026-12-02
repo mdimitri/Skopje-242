@@ -30,6 +30,12 @@ class VehicleKerbTests(unittest.TestCase):
         world = SimpleNamespace(KERB_H=0.16, G=9.81, road_surface_tiles=True,
                                 ground_y=lambda *_: 0.0, level=lambda *_a, **_k: 0.0,
                                 kerb=lambda x, _y: x > 0.0, wet=lambda *_: False)
+        parked = actors.Body(0, 0, 0, 1)
+        actors.settle(parked, world, 0.05)
+        parked.vx = 5.0
+        actors.settle(parked, world, 0.05)
+        self.assertEqual(parked.vz, 0.0)
+
         body = actors.Body(0, 0, 0, 1)
         body.vx = 10.0
         events = []

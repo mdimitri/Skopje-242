@@ -814,11 +814,12 @@ def settle(b, w, dt, ev=None):
     rx, ry = -fy, fx
     pt = rl_ = 0.0
     lift = 0.0
-    if math.hypot(b.vx, b.vy) > 0.8 and hasattr(w, "kerb"):    # wheels up on the pavement: bumpy, slower, tilted
+    if hasattr(w, "kerb"):                                    # wheels on the pavement: bumpy, slower, tilted
         W2 = vehicles.DIMS[b.kind][1] * 0.42
         on = [w.kerb(b.x + fx * u + rx * v, b.y + fy * u + ry * v) for u, v in ((wb, W2), (wb, -W2), (-wb, W2), (-wb, -W2))]
         n = sum(on)
-        if n:
+        speed = math.hypot(b.vx, b.vy)
+        if n and speed > 0.8:
             H = w.KERB_H
             if not getattr(w, "road_surface_tiles", None):
                 pt += math.atan2(H * ((on[0] + on[1]) - (on[2] + on[3])) / 2, 2 * wb)
@@ -827,7 +828,6 @@ def settle(b, w, dt, ev=None):
         mask = sum((1 << i) for i, contact in enumerate(on) if contact)
         previous = getattr(b, "kerb_mask", 0)
         entered = sum(contact and not (previous & (1 << i)) for i, contact in enumerate(on))
-        speed = math.hypot(b.vx, b.vy)
         if entered and speed > 0.8:
             loss = max(0.72, 1.0 - 0.06 * entered)
             b.vx *= loss

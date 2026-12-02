@@ -138,6 +138,8 @@ class Unit:
         self.burst = 0
         self.beam = None                       # helicopters: (target x, y, z, brightness) of the searchlight, None when it is off
         self.beam_xy = None
+        self.beam_goal = None
+        self.beam_pick_t = 0.0
         self.shout_cd = 2.0
         self.los_t, self.los = 0.0, False       # БТР: line of sight to you, refreshed every 0.3 s
         self.pass_side = 1 if random.random() < 0.5 else -1
@@ -567,18 +569,47 @@ class Wanted:
                             out.append((p.x, p.y, "foot"))
         return out
 
-    def _heli_los(self, b, me):
-        """Can the helicopter see the player?  The ray from the helicopter down to the player must clear every roof it passes over."""
+    def _heli_los_to(self, b, x, y):
+        """Can a helicopter see a ground point? The ray must clear every roof it passes over."""
         w = self.sim.w
-        z1 = w.ground_y(me.x, me.y) + 1.0
+        z1 = w.ground_y(x, y) + 1.0
         z0 = b.az if b.az is not None else z1 + 30.0
-        n = max(2, int(math.hypot(me.x - b.x, me.y - b.y) / 4.0))
+        n = max(2, int(math.hypot(x - b.x, y - b.y) / 4.0))
         for i in range(1, n):
             t = i / n
-            hit = actors._bld_at(w, b.x + (me.x - b.x) * t, b.y + (me.y - b.y) * t)
+            hit = actors._bld_at(w, b.x + (x - b.x) * t, b.y + (y - b.y) * t)
             if hit is not None and hit[1] > z0 + (z1 - z0) * t:
                 return False
         return True
+
+    def _heli_los(self, b, me):
+        return self._heli_los_to(b, me.x, me.y)
+
+    def _searchlight_goal(self, u, b, me, sees):
+        cx, cy = (me.x, me.y) if sees else self.last_seen
+        r0, r1 = (4.0, 20.0) if sees else (12.0, 52.0)
+        for _ in range(14):
+            a = self.rng.random() * math.tau
+            r = self.rng.uniform(r0, r1)
+            point = (cx + math.cos(a) * r, cy + math.sin(a) * r)
+            if not self._heli_los_to(b, *point):
+                continue
+            if any(other is not u and other.role == "heli" and other.state != "leave"
+                   and (other.beam_goal or other.beam_xy) is not None
+                   and math.hypot(point[0] - (other.beam_goal or other.beam_xy)[0],
+                                  point[1] - (other.beam_goal or other.beam_xy)[1]) < 13.0
+                   for other in self.units):
+                continue
+            return point
+        if sees and self._heli_los_to(b, me.x, me.y):
+            point = (me.x, me.y)
+            if not any(other is not u and other.role == "heli" and other.state != "leave"
+                       and (other.beam_goal or other.beam_xy) is not None
+                       and math.hypot(point[0] - (other.beam_goal or other.beam_xy)[0],
+                                      point[1] - (other.beam_goal or other.beam_xy)[1]) < 13.0
+                       for other in self.units):
+                return point
+        return None
 
     def _sight(self, dt, me):
         self._sight_cd -= dt
@@ -875,19 +906,22 @@ class Wanted:
         u.beam = None
         if u.state != "leave" and self.state in ("pursuit", "search") and not me.hidden:
             sees = self._heli_los(b, me)
-            if sees:
-                u.beam_xy = (me.x, me.y)
-            elif u.beam_xy is None:
-                u.beam_xy = self.last_seen
-            else:                                                   # lost you: the light goes to where it last saw you and sweeps about there
-                u.beam_xy = (u.beam_xy[0] + math.cos(u.phase * 4.0) * dt * 3.0, u.beam_xy[1] + math.sin(u.phase * 4.0) * dt * 3.0)
-            tx_, ty_ = u.beam_xy
-            ox, oy = tx_ - getattr(u, "beam_cur", (tx_, ty_))[0], ty_ - getattr(u, "beam_cur", (tx_, ty_))[1]
-            bc = getattr(u, "beam_cur", (tx_, ty_))
-            dd_ = math.hypot(ox, oy)
-            st_ = min(dd_, 9.0 * dt)                               # the spot trails you at 9 m/s: a sprint outruns it
-            u.beam_cur = (bc[0] + (ox / dd_ * st_ if dd_ > 1e-6 else 0.0), bc[1] + (oy / dd_ * st_ if dd_ > 1e-6 else 0.0))
-            u.beam = (u.beam_cur[0], u.beam_cur[1], self.sim.w.ground_y(*u.beam_cur), 1.0 if sees else 0.7)
+            u.beam_pick_t = max(0.0, u.beam_pick_t - dt)
+            if u.beam_pick_t <= 0.0:
+                u.beam_goal = self._searchlight_goal(u, b, me, sees)
+                u.beam_pick_t = self.rng.uniform(1.7, 3.8)
+            u.beam_xy = u.beam_goal
+            if u.beam_goal is not None:
+                bc = getattr(u, "beam_cur", u.beam_goal)
+                ox, oy = u.beam_goal[0] - bc[0], u.beam_goal[1] - bc[1]
+                dd_ = math.hypot(ox, oy)
+                st_ = min(dd_, 9.0 * dt)
+                u.beam_cur = (bc[0] + (ox / dd_ * st_ if dd_ > 1e-6 else 0.0),
+                              bc[1] + (oy / dd_ * st_ if dd_ > 1e-6 else 0.0))
+                if self._heli_los_to(b, *u.beam_cur):
+                    u.beam = (u.beam_cur[0], u.beam_cur[1], w.ground_y(*u.beam_cur), 1.0 if sees else 0.65)
+                else:
+                    u.beam_goal, u.beam_xy, u.beam_pick_t = None, None, 0.0
             dm = math.hypot(me.x - b.x, me.y - b.y)
             if sees and self.state == "pursuit" and dm < 110.0 and u.shout_cd <= 0.0:
                 u.shout_cd = self.rng.uniform(4.0, 6.5)
@@ -927,6 +961,10 @@ class Wanted:
         u = Unit("block", None)
         u.inside, u.centre = 0, (x, y)
         away = 1.0 if (ex * me.vx + ey * me.vy) > 0 else -1.0            # which way along the road the player comes from is the other way
+        u.spike = (x - ex * away * 8.0, y - ey * away * 8.0, ex, ey, width, away)
+        distances = (5.2, 7.8) if self.level >= 6 else ((5.2,) if self.level >= 4 else ())
+        u.barricades = [(x - ex * away * d, y - ey * away * d, ex, ey, width) for d in distances]
+        u.spike_hit = False
         for i in range(n):
             off = (i - (n - 1) / 2.0) * (width - 1.6) / max(1, n - 1)
             cx, cy = x + nx * off, y + ny * off
@@ -1119,6 +1157,19 @@ class Wanted:
     def _tick_block(self, u, dt, me):
         for p in u.crew:
             self._cop_tick(u, p, dt, me)
+        car = me.car
+        if car is not None and not u.spike_hit and u.spike is not None:
+            sx, sy, ex, ey, width, _away = u.spike
+            dx, dy = car.x - sx, car.y - sy
+            along = dx * ex + dy * ey
+            across = abs(dx * -ey + dy * ex)
+            if (abs(along) < vehicles.HALF_L[car.kind] + 0.55
+                    and across < width * 0.5 + vehicles.HALF_W[car.kind]
+                    and car.speed > 3.0):
+                car.flat_tires = max(2, getattr(car, "flat_tires", 0))
+                car.vx *= 0.78
+                car.vy *= 0.78
+                u.spike_hit = True
         d = math.hypot(u.centre[0] - me.x, u.centre[1] - me.y)
         gone = self.level == 0 or u.state == "leave" or u.age > 100.0 or (d > 130.0 and u.age > 8.0 and (u.centre[0] - me.x) * me.vx + (u.centre[1] - me.y) * me.vy < 0)
         if gone and not self._on_screen(*u.centre, 15.0):
