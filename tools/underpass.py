@@ -441,9 +441,10 @@ def cut(T, plans, hx, hy):
                     half = H[k] + (H[k + 1] - H[k]) * tc
                     if math.hypot(x - ax - dx * tc, y - ay - dy * tc) > half:
                         continue
-                    if (px, py) in want and want[(px, py)] < F[k] + (F[k + 1] - F[k]) * tc + MEDIAN_RISE:
+                    base = F[k] + (F[k + 1] - F[k]) * tc
+                    target = base + median["road_y"] + MEDIAN_HEIGHT
+                    if (px, py) in want and want[(px, py)] < target:
                         continue
-                    target = F[k] + (F[k + 1] - F[k]) * tc + median["road_y"] + MEDIAN_HEIGHT
                     change = target - T.hs(x, y)
                     if abs(change) > 0.02:
                         add[(px, py)] = change

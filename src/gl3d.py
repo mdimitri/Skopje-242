@@ -4068,7 +4068,7 @@ void main(){
   }
   c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
   c = shade(c, sunShadow(wp, nrm));
-  finalColor = vec4(c, base.a);
+  finalColor = vec4(c, 1.0);
 }"""
 _bld = None
 
