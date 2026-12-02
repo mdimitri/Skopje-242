@@ -37,7 +37,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 33. [ ] when you get wasted and die the screen becomes redder and it lists the reason you died like застрелан, прегазен, удавен, паднат or others that trigger this.
 34. [x] the time passes 50% slower than it does now at the same setting
 35. [ ] the firemen drag their hose end point with them (middle of the current team position), now the endpoint is anchored at the burning vehicle and when they leave the firetruck it has a loop going to the vehicle and coming back, it also needs to be ribbed and slightly zig-zag textured for realism. also a bit thicker.
-36. [ ] The spinny circle indicating progress in all cases needs to indicate the actual progress, and not spin continuously.
+36. [x] The spinny circle indicating progress in all cases needs to indicate the actual progress, and not spin continuously.
 37. [ ] the medics also carry a defibrillator and zap the died person. They need to have a red uniform with white patches and a red cross.
 38. [ ] the police needs to be more aggressive when driving towards you, avoiding traffic quickly and with efficiency, ramming you slightly.
 39. [ ] bridge connections with the roads are very messed up in all places, it needs to seamlessly connect with the same style of road on land, merging lanes with taper widening or narrowing.

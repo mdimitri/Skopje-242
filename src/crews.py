@@ -721,10 +721,11 @@ class Crews:
                 for v in cv.veh:
                     b = v[0]
                     if rect[0] - 6 < b.x < rect[2] + 6 and rect[1] - 6 < b.y < rect[3] + 6:
-                        self._spinner(rl, b.x, b.y, ground_y(b.x, b.y), vehicles.DIMS[b.kind][4], now, getattr(b, "fade", 1.0))
-            for x, y, top, glyph in svc:
+                        self._spinner(rl, b.x, b.y, ground_y(b.x, b.y), vehicles.DIMS[b.kind][4], now,
+                                      getattr(b, "fade", 1.0), progress=1.0)
+            for x, y, top, glyph, progress in svc:
                 if rect[0] - 6 < x < rect[2] + 6 and rect[1] - 6 < y < rect[3] + 6:
-                    self._spinner(rl, x, y, ground_y(x, y), top, now, 1.0, glyph)
+                    self._spinner(rl, x, y, ground_y(x, y), top, now, 1.0, glyph, progress)
             rl.rl_end()
             rl.rl_enable_depth_mask()
 
@@ -753,7 +754,7 @@ class Crews:
 
     @staticmethod
     def _services(sim):
-        """(x, y, top height, glyph) of the targets the emergency crews are working on: a plus over a patient being revived, a flame over a burning car being put out."""
+        """(x, y, top height, glyph, progress) for active emergency work and downed guards."""
         out = []
         sv = getattr(sim, "services", None)
         for j in (sv.jobs if sv is not None else ()):
@@ -761,30 +762,40 @@ class Crews:
             if t is None:
                 continue
             if j.kind == "amb" and j.state == "treat":
-                out.append((t.x, t.y, 1.0, "plus"))
+                out.append((t.x, t.y, 1.0, "plus", min(1.0, j.work_t / 5.5)))
             elif j.kind == "fire" and j.state == "work" and hasattr(t, "kind"):
-                out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire"))
+                out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire", 1.0 - min(1.0, max(0.0, t.fire_lvl))))
         for q in sim.peds.list:                                           # a shot-down officer / soldier lying 10 s: the ring turns over them
             if getattr(q, "down_t", 0.0) > 0.0:
-                out.append((q.x, q.y, 0.3, "plus"))
+                out.append((q.x, q.y, 0.3, "plus", min(1.0, max(0.0, (10.0 - q.down_t) / 10.0))))
         return out
 
     @staticmethod
-    def _spinner(rl, x, z, gy, top, now, fade, glyph="done"):
-        """A green loading ring (270 degree arc, bright at its head) turning above something, with a flat sign inside: plus (reviving) or flame (fire)."""
+    def _spinner(rl, x, z, gy, top, now, fade, glyph="done", progress=1.0):
+        """A filled progress ring above a service target or completed road crew, with a flat sign inside."""
         y = gy + top + 1.4 + 0.08 * math.sin(now * 2.0)
-        n, r0, r1 = 14, 0.55, 0.85
-        a0 = -now * 4.0
+        n, r0, r1 = 28, 0.55, 0.85
+        progress = max(0.0, min(1.0, progress))
         both = (0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2)                      # both faces: seen from above or below
         col = (90, 235, 120) if glyph == "done" else (255, 90, 80) if glyph == "plus" else (255, 150, 40)
         for i in range(n):
             t0, t1 = i / n, (i + 1) / n
-            u0, u1 = a0 + 4.71 * t0, a0 + 4.71 * t1
-            rl.rl_color4ub(*col, int(235 * fade * (0.15 + 0.85 * t1)))
+            u0, u1 = math.tau * (t0 - 0.25), math.tau * (t1 - 0.25)
             q = ((x + r0 * math.cos(u0), y, z + r0 * math.sin(u0)), (x + r1 * math.cos(u0), y, z + r1 * math.sin(u0)),
                  (x + r1 * math.cos(u1), y, z + r1 * math.sin(u1)), (x + r0 * math.cos(u1), y, z + r0 * math.sin(u1)))
+            rl.rl_color4ub(85, 90, 96, int(90 * fade))
             for k in both:
                 rl.rl_vertex3f(*q[k])
+            if t0 < progress:
+                filled_end = min(t1, progress)
+                u1 = math.tau * (filled_end - 0.25)
+                q = ((x + r0 * math.cos(u0), y + 0.005, z + r0 * math.sin(u0)),
+                     (x + r1 * math.cos(u0), y + 0.005, z + r1 * math.sin(u0)),
+                     (x + r1 * math.cos(u1), y + 0.005, z + r1 * math.sin(u1)),
+                     (x + r0 * math.cos(u1), y + 0.005, z + r0 * math.sin(u1)))
+                rl.rl_color4ub(*col, int(235 * fade))
+                for k in both:
+                    rl.rl_vertex3f(*q[k])
         shapes = []                                                       # (colour, polygon in ring units: x, z) of the sign
         if glyph == "plus":
             shapes = [((255, 255, 255), [(-.34, -.1), (.34, -.1), (.34, .1), (-.34, .1)]), ((255, 255, 255), [(-.1, -.34), (.1, -.34), (.1, .34), (-.1, .34)])]

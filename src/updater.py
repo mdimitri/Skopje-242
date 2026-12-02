@@ -300,12 +300,14 @@ def _prompt(local, remote, music=None, info=("", [])):
     t0 = rl.get_time()
     sel = 0
     last = None
+    notes = info[1] or (["Нема нови белешки за оваа верзија."] if info[0]
+                        else ["Белешките за промените не се достапни."])
     while not rl.window_should_close():
         if music is not None:
             music.update()
         W, H = rl.get_screen_width(), rl.get_screen_height()
         th = menu._th
-        pw, ph = min(W - 40, 880), 300 + 30 * (len(info[1]) + 1 if info[1] else 0)
+        pw, ph = min(W - 40, 880), 300 + 30 * (len(notes) + 1)
         px, py = (W - pw) // 2, (H - ph) // 2
         bw, bh, gap = (pw - 90) // 2, 56, 30
         by = py + ph - bh - 36
@@ -332,10 +334,9 @@ def _prompt(local, remote, music=None, info=("", [])):
         for txt, sz, y, col in (("Достапна е нова верзија на Скопје 242", 36, py + 34, th["fg"]),
                                 (f"Тековна верзија: {GAME_VERSION}   Нова верзија: {info[0] or remote[:7]}", 24, py + 100, th["mu"])):
             font.draw_text(txt, px + (pw - font.measure_text(txt, sz, "cond")) // 2, y, sz, col, bold="cond")
-        if info[1]:
-            for i, ln in enumerate(["Што е ново:"] + ["• " + e for e in info[1]]):
-                ln = font.fit(ln, 20, pw - 80, "cond")
-                font.draw_text(ln, px + 40, py + 150 + 30 * i, 20, th["fg"] if i == 0 else th["mu"], bold="cond")
+        for i, ln in enumerate(["Што е ново:"] + ["• " + e for e in notes]):
+            ln = font.fit(ln, 20, pw - 80, "cond")
+            font.draw_text(ln, px + 40, py + 150 + 30 * i, 20, th["fg"] if i == 0 else th["mu"], bold="cond")
         for i, (lab, (bx, byy)) in enumerate(zip(("Преземи и ажурирај", "Продолжи со тековната"), rects)):
             menu._btn(bx, byy, bw, bh, lab, sel == i, 26)
         if music is not None:
