@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 import characters
+import charactermotion
 import vehicles
 import weaponart
 import herobody
@@ -597,6 +598,7 @@ def _rest(index):
 
 def _pose(index, tier, frame):
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
+    posture, arm_motion, knee_motion, body_twist = charactermotion.MOTION[key]
     walk = 20 <= frame <= 27 or frame in (0, 1, 6, 7)
     run = 30 <= frame <= 37 or 8 <= frame <= 11
     air, seated = frame == 16, frame == 13
@@ -608,9 +610,9 @@ def _pose(index, tier, frame):
         wave, travel = math.cos(phase), math.sin(phase)
     swing = weaponart.swing_az((frame - 60 + .5) / 8) if 60 <= frame <= 67 else None
     rolling = 48 <= frame <= 55
-    lean = (5. if index in (0, 7) or key in ('baba', 'dedo') else 0.) + ((14 if run else 3) * gait if walk or run else 0.)
+    lean = posture + ((14 if run else 3) * gait if walk or run else 0.)
     lean += 12 if air or punch else -8 if kick else 0
-    twist = (8 if run else 5) * wave if tier == 3 else 0.
+    twist = (8 if run else 5) * wave * body_twist if tier == 3 else 0.
     if swing is not None:
         twist = math.degrees(.5 * max(-1.6, min(1.6, swing)))
     elif punch:
@@ -634,8 +636,8 @@ def _pose(index, tier, frame):
     for side in (-1, 1):
         tag = str(side)
         stride = (58 if run else 31)*gait*wave*side
-        knee = (78 if run else 38)*max(0., -travel*side)**1.25 * (1. if tier > 1 else .58)
-        upper = -stride * (.95 if run else .81)
+        knee = (78 if run else 38)*knee_motion*max(0., -travel*side)**1.25 * (1. if tier > 1 else .58)
+        upper = -stride * (.95 if run else .81) * arm_motion
         elbow = -(56 if run else 10) - (23 if run else 18)*max(0., wave*side)
         if side == 1 and index in (0,1,6,7,9):
             upper *= .64
@@ -644,9 +646,9 @@ def _pose(index, tier, frame):
             upper, elbow = -29 + 4*wave*side, -63
         if rolling:
             recover = (1., 1., 1., 1., 1., .8, .45, .12)[frame - 48]
-            stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover, (-95 + 12*side)*recover, -70*recover
+            stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover*knee_motion, (-95 + 12*side)*recover*arm_motion, -70*recover
         elif air:
-            stride, knee, upper, elbow = -32 - 10*side, 57 + 8*side, -135, -25
+            stride, knee, upper, elbow = -32 - 10*side, (57 + 8*side)*knee_motion, -135*arm_motion, -25
         elif seated:
             stride, knee = -51 + 12*side, 63 - 14*side
         elif frame == 3:

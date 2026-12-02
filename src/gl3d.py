@@ -3236,6 +3236,10 @@ def _ped_special(arch, tone, frame, skin, tier):
     th = max(-1.1, min(1.1, th * D["stride"]))             # (a long-striding jogger still keeps the hips together)
     sit = rider in ("road", "old", "moped", "courier", "cart") and frame < 2
     Y = -0.2 if sit else 0.0                                 # upper body lowered when seated
+    if rider and frame < 2:
+        bob = {"road": .012, "old": .020, "moped": .006, "courier": .009,
+               "kick": .018, "escooter": .006, "skate": .022, "blades": .025, "cart": .018}[rider]
+        Y += bob if frame == 0 else -bob
     bx = -0.05 if sit else 0.0
     # ---------------- vehicle under the rider (not drawn once knocked off)
     if rider and frame < 2:
@@ -3298,7 +3302,7 @@ def _ped_special(arch, tone, frame, skin, tier):
     if sit:
         hx0 = 0.09 if rider != "cart" else -0.06                # hip; the thigh runs forward to the knee, the shin down from it
         for s in (-1, 1):
-            pd = 0.3 * (1 if (frame == 0) == (s > 0) else -1) * (0.0 if rider in ("moped", "courier", "cart") else 1.0)
+            pd = (0.30 if rider == "road" else 0.20 if rider == "old" else 0.0) * (1 if (frame == 0) == (s > 0) else -1)
             i0 = len(parts)
             add(hx0 + 0.22, 0.585, s * 0.11, 0.52, 0.18, 0.18, legc, 'round', 4)
             i1 = len(parts)
@@ -3313,6 +3317,8 @@ def _ped_special(arch, tone, frame, skin, tier):
             if strike == 5 and s > 0:
                 continue
             step = -.45 if jump else -s * th
+            if rider in ("kick", "escooter", "skate") and frame < 2:
+                step = (th if s > 0 and rider != "escooter" else 0.0)
             flex = 1.0 if jump else _knee(-s, th, ph, run) * (.64, .85, 1.)[tier - 1]
             bare_shin = skirt or D["shorts"]
             _leg(parts, add, s * 0.11, step, flex, 0.82, sk if skirt else lc2, sk if bare_shin else lc2,

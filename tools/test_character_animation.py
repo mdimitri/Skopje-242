@@ -6,6 +6,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import numpy as np
 import actors
 import characterart
+import charactermotion
+import characters
+import gl3d
+import vehicles
 
 
 class FlatWorld:
@@ -18,6 +22,13 @@ class FlatWorld:
 
 
 def test():
+    assert set(charactermotion.MOTION) == {row[0] for row in characterart._CAST}
+    assert len(set(charactermotion.MOTION.values())) == len(charactermotion.MOTION)
+    for arch in (*range(vehicles.PED_COUNT), *range(100, 100 + len(characters.LIKOVI))):
+        frames = (0, 1) if arch < 100 and vehicles.PED_IDS[arch] in vehicles.RIDERS else (30, 32)
+        poses = [gl3d.ped_visual(arch, 0, frame, 0, 2)[0][0] for frame in frames]
+        assert all(len(pos) and np.isfinite(pos).all() for pos in poses), arch
+        assert poses[0].shape != poses[1].shape or not np.allclose(poses[0], poses[1]), arch
     for arch in (0, 100, 101):
         for tier in (1, 2, 3):
             for frame in (*range(30, 38), *range(48, 56)):
