@@ -3565,6 +3565,8 @@ class Traffic:
                    and math.cos(lead.h - c.h) < -0.65 and gap is not None and gap < 9.0)
         if not head_on and self._restore_lane(c, e, dt):
             return
+        if not head_on and not c.shift and own_side and self._dodge(c, e, gap, lead, side):
+            return
         if c.s < 4.0 or e["len"] - c.s < 6.0:
             return
         if head_on and c.v < 2.5 and (c.stuck >= 0.6 or c.shift or not own_side):
@@ -3596,8 +3598,6 @@ class Traffic:
                         or behind.s >= driver.s or back_gap >= 2.7:
                     break
                 driver = behind
-        if not head_on and not c.shift and own_side and self._dodge(c, e, gap, lead, side):
-            return
         if c.v > 0.35 or c.stuck < self.WAIT[ag] or gap is None or gap > 4.0:
             return
         if not head_on and not c.shift and own_side:
@@ -3936,6 +3936,23 @@ class Traffic:
             return False
         return any(lane[:2] == c.nxt for lane, _ in claim[2])
 
+    def _junction_zone(self, c, e=None):
+        """Return the junction currently occupied by a car, including either end of a short link."""
+        if c.e in self.internal_links:
+            return self.internal_links[c.e]
+        claim = self.exit_claims.get(c)
+        if claim is not None and (c.e, c.d) != claim[0]:
+            node = claim[1]
+            return self.junction_complex.get(node, node)
+        e = e or self.w.edges[c.e]
+        half = vehicles.HALF_L[c.kind] + 0.5
+        for node, distance in ((e["a" if c.d == 1 else "b"], c.s),
+                               (e["b" if c.d == 1 else "a"], e["len"] - c.s)):
+            radius = self.junctions.get(node, 0.0)
+            if radius and distance <= radius + half:
+                return self.junction_complex.get(node, node)
+        return None
+
     def _complex_movement(self, approach, slots, group):
         """Entry heading and net turn through the crossing, independent of the intermediate edges."""
         entry = self._head(self.w.edges[approach[0]], approach[1], True)
@@ -4134,39 +4151,79 @@ class Traffic:
                 c.goal = None                       # start a new trip if the old destination has no open route
 
     def _clear_blocked_corner(self, c, e, node):
-        """A stopped car already in the junction may take a clear forward exit."""
-        if c.nxt is None or abs(c.turn) < 0.5 or c.stuck < 1.5 or c.rerouted > self.t or c.stn is not None:
+        """A stopped car already in the junction may take a clear, legal forward exit."""
+        if c.nxt is None or c.stuck < 0.8 or c.rerouted > self.t or c.stn is not None:
             return
         c.rerouted = self.t + 2.0
         incoming = (c.e, c.d)
         old = c.nxt, c.turn, c.nx2, c.lidx
         claim = self.exit_claims.get(c)
-        for move in self.w.out.get(node, ()):
-            angle = turn_angle(self.w.edges, incoming, move)
-            if abs(angle) >= 0.35:
+        lane_indices = [c.lidx]
+        if c.kind not in vehicles.ARTICULATED and not c.shift and c.lcd <= 0.0:
+            for idx in (c.lidx - 1, c.lidx + 1):
+                if 0 <= idx < lane_count(e, c.d) and self._lane_room(c, e, self.lanes_of(e, c.d)[idx], 8.0, behind=4.0):
+                    lane_indices.append(idx)
+        candidates = {}
+        for idx in lane_indices:
+            c.lidx = idx
+            result = self._choose(c, *incoming)
+            if result is not None:
+                moves, angles, _ = result
+                for move, angle in zip(moves, angles):
+                    candidates.setdefault((move, angle, idx), None)
+        c.lidx = old[3]
+        if not candidates:
+            return
+        candidates = sorted(candidates, key=lambda item: (
+            item[0] != old[0], item[2] != old[3], abs(item[1])))
+        for move, angle, lane_idx in candidates:
+            if move == incoming or abs(angle) > 1.75:
                 continue
             lanes = movement_lanes(self.w, incoming, move, angle)
-            if lanes is not None and c.lidx not in lanes:
-                adjacent = [i for i in lanes if abs(i - c.lidx) == 1]
-                if not adjacent or not self._lane_room(c, e, self.lanes_of(e, c.d)[adjacent[0]], 8.0, behind=4.0):
-                    continue
-                c.lidx = adjacent[0]
+            if lanes is not None and lane_idx not in lanes:
+                continue
+            c.lidx = lane_idx
             road = self.w.edges[move[0]]
-            c.nxt, c.turn, c.nx2 = move, angle, None
+            plan = list(old[2] or ()) if move == old[0] and lane_idx == old[3] else []
+            c.nxt, c.turn, c.nx2 = move, angle, plan or None
             lane = self.lanes_of(road, move[1])[self._exit_lane(c, e, road)]
             slots = self._exit_slots(c)
-            plan, previous = [], move
+            plan_edges = list(plan)
+            seen = {incoming, move}
+            previous = move
+            last_node = self.w.edges[move[0]]["b" if move[1] == 1 else "a"]
+            seen_nodes = {node, last_node}
+            for planned, _ in plan_edges:
+                if planned in seen:
+                    last_node = -1
+                    break
+                start = self.w.edges[planned[0]]["a" if planned[1] == 1 else "b"]
+                end = self.w.edges[planned[0]]["b" if planned[1] == 1 else "a"]
+                if start != last_node or end in seen_nodes:
+                    last_node = -1
+                    break
+                seen.add(planned)
+                seen_nodes.add(end)
+                previous = planned
+                last_node = end
+            if last_node == -1:
+                c.nxt, c.turn, c.nx2, c.lidx = old
+                continue
             while not self._exit_complete(c, slots) and len(plan) < 3:
                 segment = self.w.edges[previous[0]]
                 end = segment["b" if previous[1] == 1 else "a"]
                 ahead = [(nxt, turn_angle(self.w.edges, previous, nxt)) for nxt in self.w.out.get(end, ())
-                         if nxt != incoming and nxt != move and all(nxt != planned for planned, _ in plan)]
+                         if nxt not in seen and nxt[0] != previous[0]]
                 straight = [(nxt, bend) for nxt, bend in ahead
                             if abs(bend) < 0.35 and movement_lanes(self.w, previous, nxt, bend) != []]
+                straight = [(nxt, bend) for nxt, bend in straight
+                            if self.w.edges[nxt[0]]["b" if nxt[1] == 1 else "a"] not in seen_nodes]
                 if not straight:
                     break
                 previous, bend = min(straight, key=lambda item: abs(item[1]))
                 plan.append((previous, bend))
+                seen.add(previous)
+                seen_nodes.add(self.w.edges[previous[0]]["b" if previous[1] == 1 else "a"])
                 c.nx2 = plan
                 slots = self._exit_slots(c)
             poses = [(*self._ref(road, move[1], min(road["len"], distance), lane), eta)
@@ -4702,7 +4759,9 @@ class Traffic:
             if c.nxt is not None and abs(c.turn) > self.UTURN and self._major_junction(node):
                 c.nxt, c.nx2 = None, None
                 self._pick(c)
-            if c.e in self.internal_links or self._carrying_exit(c):
+            near_end = (c.e in self.internal_links or self._carrying_exit(c)
+                        or (node in self.junctions and rem <= self.junctions[node] + vehicles.HALF_L[c.kind] + 0.5))
+            if near_end:
                 self._clear_blocked_corner(c, e, node)
             else:
                 self._review_turn(c, e, node, rem)
@@ -4711,7 +4770,12 @@ class Traffic:
         self._coordinate_jams(on_edge)
         self.merge_go.clear()
         self._reserve_exits(mine)
-        retreating = {self.internal_links.get(c.e) for c in self.cars if c.rev_box}
+        retreating = set()
+        for car_ in self.cars:
+            if car_.rev_box:
+                zone = self._junction_zone(car_, w.edges[car_.e])
+                if zone is not None:
+                    retreating.add(zone)
         keep = []
         dt0 = dt
         for ci, c in enumerate(self.cars):
@@ -4727,6 +4791,7 @@ class Traffic:
                 dt = dt0
             e = w.edges[c.e]
             L = e["len"]
+            zone = self._junction_zone(c, e)
             c.cool = max(0.0, c.cool - dt)
             c.honk_t = max(0.0, c.honk_t - dt)
             c.indicator_t = max(0.0, c.indicator_t - dt)
@@ -4923,6 +4988,12 @@ class Traffic:
                 c.stuck += dt
             elif c.v > 1.0:                                       # creeping a metre at a time is still being stuck
                 c.stuck = 0.0
+            if (zone is not None and zone not in retreating and c.stuck >= 2.2 and c.v < 0.3
+                    and (c.blk is not None or (lane_stop is not None and lane_stop < 1.5) or c in self._blocked_exits)
+                    and not at_red and c.rev <= 0 and c.cool <= 0.0
+                    and not c.shift and abs(c.avoid) < 0.3 and c.turnaround is None
+                    and self._retreat_in_box(c)):
+                retreating.add(zone)
             if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
                     and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
                     and (c.nxt is None or abs(c.turn) < self.GHOST_TURN)
@@ -4978,10 +5049,9 @@ class Traffic:
                         x, y, heading = c.x, c.y, c.h
                         c.v, c.braking = 0.0, True
                         c.stuck += dt
-                        group = self.internal_links.get(c.e)
-                        if (group is not None and group not in retreating and not at_red and c.cool <= 0.0
+                        if (zone is not None and zone not in retreating and not at_red and c.cool <= 0.0
                                 and c.stuck >= 2.2 and self._retreat_in_box(c)):
-                            retreating.add(group)
+                            retreating.add(zone)
                 road_h = self._ref(e, c.d, c.s, 0.0)[2]
                 c.s += max(0.0, (x - c.x) * math.cos(road_h) + (y - c.y) * math.sin(road_h))
                 if L - c.s < 10.0:                                  # a car swinging round a tight corner is turned away from the road by the time it is

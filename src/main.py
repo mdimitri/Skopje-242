@@ -2577,14 +2577,27 @@ def main():
         fx, fy, fvx, fvy = sim.focus()
         guard.run("places", handle_places, fx, fy)
         guard.run("audio", handle_audio, fx, fy)
-        if sim.mode == "car" and not a.test and not busy_:
-            for k_, d_ in ((rl.KEY_E, 1), (rl.KEY_Q, -1)):                  # Q / E: previous / next station (genre)
+        radio_controls_ok = not a.test and not busy_ and encounter_menu is None and not pois.busy
+        if sim.mode == "foot" and sim.walker is not None:
+            radio_controls_ok = radio_controls_ok and sim.walker.health > 0
+            radio_station_key_ok = radio_controls_ok and pois.cur is None and sim.near_kiosk(sim.walker.x, sim.walker.y) is None
+        elif sim.mode == "car" and sim.car is not None:
+            radio_station_key_ok = radio_controls_ok and not sim.stations.prompt
+        else:
+            radio_controls_ok = radio_station_key_ok = False
+        if radio_station_key_ok:
+            for i_, k_ in enumerate((rl.KEY_ONE, rl.KEY_TWO, rl.KEY_THREE, rl.KEY_FOUR, rl.KEY_FIVE)):
                 if rl.is_key_pressed(k_):
-                    hud.set_banner(car_radio.step(d_), 2.0)
-                    sim.car.radio_pick = (car_radio.sel,)      # an explicit choice sticks to this vehicle
-                    radio_view.poke()
+                    banner_ = car_radio.select(i_)
+                    if banner_:
+                        hud.set_banner(banner_, 2.0)
+                        if sim.mode == "car":
+                            sim.car.radio_pick = (car_radio.sel,)      # an explicit choice sticks to this vehicle
+                        radio_view.poke()
                     break
-            for k_, d_ in ((rl.KEY_PERIOD, 1), (rl.KEY_COMMA, -1)):         # , / .: previous / next track in the station
+        shifted_ = rl.is_key_down(rl.KEY_LEFT_SHIFT) or rl.is_key_down(rl.KEY_RIGHT_SHIFT)
+        if radio_controls_ok and shifted_:
+            for k_, d_ in ((rl.KEY_PERIOD, 1), (rl.KEY_COMMA, -1)):        # Shift + . / , types > / <: next / previous track
                 if rl.is_key_pressed(k_):
                     car_radio.skip(d_)
                     radio_view.poke()
@@ -2597,11 +2610,11 @@ def main():
                     car_radio.step((pick_[0] - car_radio.sel) % (len(car_radio.stations) + 1))
             elif radio_car_.kind in vehicles.KAFANA_KINDS:
                 car_radio.tune("кафански")                  # taxis, minibuses, trucks, tractors, garbage and road-work trucks
-        in_radio_ = sim.mode == "car" and car_radio.aud.ok
+        in_radio_ = sim.mode in ("car", "foot") and car_radio.aud.ok
         hud.radio_line = car_radio.label() if in_radio_ else ""
         hud.radio_keys = car_radio.keys_line() if in_radio_ else ""
         hud.radio_logo = car_radio.logo() if in_radio_ else None
-        song = guard.run("radio", car_radio.update, dt, sim.mode == "car", cfg["vol_radio"])
+        song = guard.run("radio", car_radio.update, dt, sim.mode in ("car", "foot"), cfg["vol_radio"])
         if song:
             hud.set_banner(TXT("main.0043") + song, 2.0)
         aud.cabin = sim.mode == "car"                            # inside a car: the world is muffled, your radio plays clearly
@@ -2810,7 +2823,7 @@ def main():
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
             if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None, ppm)
-            if not selfie.active and sim.mode == "car" and sim.car is not None:     # the radio button: the same place as everywhere else, but only while driving (it takes room otherwise)
+            if not selfie.active and (sim.mode == "foot" or (sim.mode == "car" and sim.car is not None)):  # portable / car radio
                 radio_view.widget(keys=False, station_keys=False)
             vs_ = spk.status()
             if vs_:

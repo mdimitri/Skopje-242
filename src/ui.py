@@ -552,6 +552,9 @@ class Loader:
             self.tile_counts[old - 1] -= 1
             self.tile_counts[new - 1] += 1
             self.tile_dirty = True
+            if not any(self.tile_counts[:2]):
+                self.tiles.clear()
+                self.tile_view = None
 
     def _draw_tiles(self, x, y, w, h):
         now = time.monotonic()

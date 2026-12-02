@@ -161,12 +161,17 @@ class Night:
             if not on:
                 continue
             ph = int(t * 6.0) & 1
-            L, _, _, _, roof = gl3d.visual_dims(kind)
+            L, _, _, belt, roof = gl3d.visual_dims(kind)
             if vehicles.STYLE[kind] == "truck":
                 hl = L / 2 - min(2.85, 0.40 * L) / 2
             else:
                 layout = carbody.layout(vehicles.IDS[kind], L)
                 hl = layout["cx"] + (layout["cl"] * 0.35 if vehicles.EXTRA[kind] == "ambulance" else 0.0)
+            windshield_x = windshield_y = None
+            if vehicles.EXTRA[kind] in ("police", "marica"):
+                profile = carbody.spec(vehicles.IDS[kind], L)
+                windshield_x = L * 0.5 - profile["fc"] * L + 0.035
+                windshield_y = belt + profile["dc"] + 0.095
             top = roof + 0.14
             ca, sa = math.cos(h), math.sin(h)
             a = 235 * max(0.55, dark)
@@ -176,6 +181,11 @@ class Night:
                     px, py = x + ca * hl - sa * 0.3 * side, y + sa * hl + ca * 0.3 * side
                     self._glow(cam, px, py, top, 6.5 * ppm, col, a)
                     self._glow(cam, px, py, top, 2.2 * ppm, (255, 255, 255), a * 0.6)
+                    if windshield_x is not None:
+                        px = x + ca * windshield_x - sa * 0.27 * side
+                        py = y + sa * windshield_x + ca * 0.27 * side
+                        self._glow(cam, px, py, windshield_y, 4.0 * ppm, col, a)
+                        self._glow(cam, px, py, windshield_y, 1.5 * ppm, (255, 255, 255), a * 0.6)
         crews = getattr(sim, "crews", None)
         if crews is not None and crews.convoys and dark > 0.02:        # work lights, beacons, flashing arrow board, cones, vests
             for x, y, h, r, col, a in crews.night_items(rect)[1]:

@@ -8,7 +8,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 4. [ ] driving on the sidewalk is toooo slow, it should be just as fast as normal, but acceleration is 30% slower, and each time you hit the curb the speed drops and the car slightly jumps, a bit more than what it does now simulating realistic suspension curb hits
 5. [x] traffic lights glow during daytime need to be 50% brighter
 6. [ ] cars should make u-turns at the nearest point in the intersection, not going to the middle and making a turn around an invisible central point
-7. [ ] police car needs flashers on the roof as boxes not just light glows, also blue and red flashers at the base of the windshield
+7. [x] police car needs flashers on the roof as boxes not just light glows, also blue and red flashers at the base of the windshield (Added roof and windshield flashers to the police car and van meshes.)
 8. [ ] cars that get blocked by others should try to swerver a bit around the blocking car and move past
 9. [ ] small hits of the signs or lights should also damage the car slightly
 10. [x] horn is too loud, reduce by 30%
@@ -19,7 +19,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 15. [x] when you honk pedestrians run away or jump away
 16. [ ] some cars collide with eachother and their models intersect, this should not happen
 17. [x] the menu needs an fps counter to be enabled, by default on ant is the middle top
-18. [ ] the radio icon needs to be 50% bigger as with the widgets to change songs, as you walk or drive 1-2-3-4-5 change stations (hit the same number to turn the radio off, as a toggle) and < > change songs
+18. [x] the radio icon needs to be 50% bigger as with the widgets to change songs, as you walk or drive 1-2-3-4-5 change stations (hit the same number to turn the radio off, as a toggle) and < > change songs (Radio playback and controls now work on foot and in vehicles; the icon and transport buttons are 50% larger.)
 19. [ ] buildings need procedurally added footpaths that exit from main doors and side doors and connect to sidewalks or other footpaths in a natural way forming a dense foot network that is on top of the osm, this way empty areas will have some foot paths to guide pedestrians to walk through easily
 20. [ ] the trees need to be a bit more transparent, we will achieve this by making the leaves textures for the sprites more sparse with less leaves, cut them down by 50%, the ones that are already quite see-through should be cut down by only 10% progressively
 21. [ ] when issuing a road crew on a lane, immediately render the traffic lines duller and washed out (by setting them from white over a time window of 3s) then as the road crew is spraying, they become white again as they were before, so this is new behavior. The person putting cones in front should be closer to the truck.

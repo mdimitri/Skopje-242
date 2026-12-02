@@ -721,6 +721,31 @@ def _crew_bed(ex, xb, x1, belt, W, top_h, box, quad):
                 quad((xb + 0.195, belt + 1.9 + yr - 0.05, zr * pw - 0.05), (0, 0, 0.1), (0, 0.1, 0), (-1, 0, 0), (255, 168, 24))
 
 
+def _police_light_parts(kind, parts, roof_y):
+    """Physical red and blue light modules on the roof and at the windshield base."""
+    name = V.IDS[kind]
+    if not carbody.has(name):
+        return
+    L, _, _, belt, _ = visual_dims(kind)
+    profile = carbody.spec(name, L)
+    roof_cx = carbody.layout(name, L)["cx"]
+    cowl_x = L * 0.5 - profile["fc"] * L + 0.035
+    cowl_y = belt + profile["dc"]
+
+    def add_box(cx, cy, cz, sx, sy, sz, color):
+        for _face, (verts, normal) in box_faces(cx, cy, cz, sx, sy, sz).items():
+            rgb = np.array(color, np.float32) * _shade(np.array(normal, np.float32))
+            parts.append((verts, np.tile(rgb, (len(verts), 1)), True))
+
+    red, blue = (222, 37, 42), (45, 92, 238)
+    add_box(roof_cx, roof_y + 0.025, 0, 0.16, 0.05, 1.02, (34, 36, 42))
+    for z, color in ((-0.27, red), (0.27, blue)):
+        add_box(roof_cx, roof_y + 0.125, z, 0.20, 0.15, 0.42, color)
+    add_box(cowl_x, cowl_y + 0.022, 0, 0.14, 0.044, 0.60, (34, 36, 42))
+    for z, color in ((-0.27, red), (0.27, blue)):
+        add_box(cowl_x, cowl_y + 0.095, z, 0.12, 0.10, 0.22, color)
+
+
 def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accent, parts, box, quad, cab_ref=None):
     """Body-specific add-ons: cargo boxes, sirens, ladders, luggage, logos. `box`/`quad` are car_arrays' helpers."""
     xb, xf = -L / 2, L / 2
@@ -818,7 +843,7 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
         for k in (-0.5, 0.0, 0.5):
             quad((cx + k * cl * 0.4, roof + 0.62, -cw * 0.3), (0.05, 0, 0), (0, 0, cw * 0.6), (0, 1, 0), (40, 40, 44))
     elif ex == "marica":                                                   # dark blue police van, ПОЛИЦИЈА in big white letters on both sides
-        bar(cx, 0.0, (220, 30, 30), (40, 80, 230))
+        _police_light_parts(kind, parts, roof)
         cell, gap = 0.09, 0.09
         word = [_GLYPH[ch] for ch in "ПОЛИЦИЈА"]
         x0 = -0.5 * len(word) * (4 * cell + gap) - 0.3
@@ -839,7 +864,7 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
             quad((cx - 0.15, belt - 0.42, s * (W / 2 + 0.014)), (0.36, 0, 0), (0, 0.22, 0), (0, 0, s), (200, 30, 30))
             quad((cx - 0.01, belt - 0.35, s * (W / 2 + 0.016)), (0.08, 0, 0), (0, 0.08, 0), (0, 0, s), (250, 210, 30))
     elif ex == "police":
-        bar(cx, 0.0, (220, 30, 30), (40, 80, 230))
+        _police_light_parts(kind, parts, roof)
         for s in (-1, 1):
             quad((xb + 0.3, belt - 0.5, s * (W / 2 + 0.012)), (L - 0.6, 0, 0), (0, 0.34, 0), (0, 0, s), (30, 70, 180))
     elif ex == "ambulance":
@@ -1975,6 +2000,9 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
             extra = (extra[0][keep], extra[1][keep], True)
         parts.append(extra)
         tags = np.concatenate((tags, np.zeros((len(extra[0]), 2), np.float32)))
+    if ex in ("police", "marica"):
+        roof_y = max(float(p[0][:, 1].max()) for p in parts if len(p[0]))
+        _police_light_parts(kind, parts, roof_y)
     if door == "open":
         pocket = _door_pocket(name)
         if stripe is not None:

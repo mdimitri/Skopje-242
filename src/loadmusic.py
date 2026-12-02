@@ -280,13 +280,13 @@ class LoadMusic:
             return
         import time
         import corner
-        sz = 27
-        b = 30
+        sz = 40
+        b = 45
         X, Y = 12, 10
         W, H = rl.get_screen_width(), rl.get_screen_height()
         multi = len(self.stations) > 1
-        S = 72 if multi else 38                                  # the button: as high as the two stripes together
-        SW = max(200, min(420, W - X - S - 8 - 12))              # both stripes, the same width
+        S = 108 if multi else 57                                 # the button: as high as the two stripes together
+        SW = max(256, min(420, W - X - S - 8 - 12))              # both stripes, the same width
         now = time.time()
         if getattr(self, "_idle", None) is None:
             self._idle, self._exp = now + 2.6, 1.0                # open for ~3 s at first, so it is seen
@@ -321,10 +321,10 @@ class LoadMusic:
             head = None
             y2 = Y
             if multi:
-                dh = 30
+                dh = 45
                 head = (sx, Y, SW, dh)
                 y2 = Y + dh + 4
-            name = font.fit(self.display_title or ("■" if self.stopped else "…"), sz, max(40, SW - 156), "cond")
+            name = font.fit(self.display_title or ("■" if self.stopped else "…"), sz, max(40, SW - 4 * (b + 4) - 20), "cond")
             w = SW
             rl.draw_rectangle(sx, y2, w, b + 8, rl.Color(10, 8, 16, 170))
             click = click_in and not self.menu_open
@@ -389,7 +389,7 @@ class LoadMusic:
         over = hx <= m.x < hx + hw and hy <= m.y < hy + dh
         rl.draw_rectangle(hx, hy, hw, dh, PINK if over else rl.Color(10, 8, 16, 190))
         rl.draw_rectangle_lines(hx, hy, hw, dh, rl.Color(226, 32, 104, 255))
-        font.draw_text(font.fit(self.stations[self.sel][0], 22, hw - 44, "cond"), hx + 10, hy + 3, 22, rl.WHITE, bold="cond")
+        font.draw_text(font.fit(self.stations[self.sel][0], 33, hw - 44, "cond"), hx + 10, hy + 3, 33, rl.WHITE, bold="cond")
         cx, cy, r = hx + hw - 18, hy + dh / 2, 6
         if self.menu_open:
             rl.draw_triangle(rl.Vector2(cx - r, cy + r / 2), rl.Vector2(cx + r, cy + r / 2), rl.Vector2(cx, cy - r / 2), rl.WHITE)
@@ -406,7 +406,7 @@ class LoadMusic:
                 ov = hx <= m.x < hx + hw and ry <= m.y < ry + dh
                 if ov or k == self.sel:
                     rl.draw_rectangle(hx, ry, hw, dh, PINK if ov else rl.Color(60, 40, 70, 230))
-                font.draw_text(font.fit(f"{nm}  ({len(ps)})", 22, hw - 20, "cond"), hx + 10, ry + 3, 22, rl.WHITE, bold="cond")
+                font.draw_text(font.fit(f"{nm}  ({len(ps)})", 33, hw - 20, "cond"), hx + 10, ry + 3, 33, rl.WHITE, bold="cond")
                 if ov and click:
                     hit = True
                     if k != self.sel:

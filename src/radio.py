@@ -27,7 +27,7 @@ HINT = (TXT("radio.0008"))
 LOOSE_NAME = "Мешано"                              # station for loose files that sit next to genre folders
 OFF_LINE = "Радио: исклучено"
 STATION_WORD = "Радио"
-KEYS_HINT = "[Q/E] станица   [, / .] песна"
+KEYS_HINT = "[1–5] станица   [< / >] песна"
 NO_TRACK = "…"
 
 
@@ -117,7 +117,7 @@ def load_logo(name):
     rl = audio_mod.rl
     with Image.open(path) as src:              # Pillow handles Cyrillic paths on Windows
         logo = src.convert("RGBA")
-        logo.thumbnail((72, 72), Image.Resampling.BILINEAR, reducing_gap=None)
+        logo.thumbnail((108, 108), Image.Resampling.BILINEAR, reducing_gap=None)
         pixels = logo.tobytes()
     data = rl.ffi.from_buffer(pixels)
     img = rl.Image(data, logo.width, logo.height, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
@@ -285,6 +285,14 @@ class Radio:
                 return "" if i == self.sel and not self.user_off else self.step((i - self.sel) % (n + 1))
         return ""
 
+    def select(self, i):
+        """Select station i, or toggle it off when it is already playing.  Returns a banner text."""
+        if not 0 <= i < len(self.stations):
+            return ""
+        if i == self.sel and not self.off:
+            return self.step(len(self.stations) - i)
+        return self.step((i - self.sel) % (len(self.stations) + 1))
+
     def skip(self, d):
         """Next (d=1) / previous (d=-1) track in this station's shuffled playlist.  Returns a banner text or ''."""
         if self.off or not self.orders:
@@ -390,7 +398,7 @@ class Radio:
         """The bus is about to call out a stop: drop to 25 % for `sec` s (and for as long as the voice speaks)."""
         self.duck_t = max(self.duck_t, sec)
 
-    def update(self, dt, in_vehicle, volume=0.7):
+    def update(self, dt, active, volume=0.7):
         """Call every frame.  Returns the new track title on the frame a track starts, else None."""
         if not self.aud.ok:
             return None
@@ -399,17 +407,17 @@ class Radio:
         want = DUCK if (self.duck_t > 0 or (self.gain < 0.99 and self.aud.speaking())) else 1.0
         self.gain += (want - self.gain) * min(1.0, dt * (6.0 if want < self.gain else 1.5))   # quick down, gentle back up
         volume *= self.gain
-        on = in_vehicle and not self.aud.muted and volume > 0.01 and not self.off
+        on = active and not self.aud.muted and volume > 0.01 and not self.off
         if not on:
             if self.state != "off":
                 self._silence()
-            if in_vehicle and not self.stations:
+            if active and not self.stations:
                 self._scan_t += dt
                 if self._scan_t > 5.0:                       # music dropped in while playing
                     self._scan_t = 0.0
                     self.rescan()
             return None
-        if self.state == "off":                      # just got in: rescan (files may have been added), tune in
+        if self.state == "off":                      # just activated: rescan (files may have been added), tune in
             self.rescan()
             if not self.off:
                 self._burst(0.3)

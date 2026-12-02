@@ -839,7 +839,7 @@ radio.0007 = Радио Таксист
 # --- module level · data `HINT` (1 texts) ---
 # used in: radio.py > Radio.__init__
 
-radio.0008 = Тука стави своја музика (mp3, ogg, wav, flac). Форматите m4a, aac и opus не се поддржани.\nСекоја потпапка станува радио-станица со името на папката; датотеките надвор од потпапките се распоредуваат во неколку станици.\nВо возило: со Q / E (или , / .) менувај станица; последниот избор го исклучува радиото.\n
+radio.0008 = Тука стави своја музика (mp3, ogg, wav, flac). Форматите m4a, aac и opus не се поддржани.\nСекоја потпапка станува радио-станица со името на папката; датотеките надвор од потпапките се распоредуваат во неколку станици.\nВо возило или пеш: со 1–5 избери станица; истата бројка го исклучува радиото. Со < / > менувај песна.\n
 
 # --- function/class `Radio.rescan` · data `self.hint` (1 texts) ---
 # called from: radio.py > Radio.__init__, radio.py > Radio._collect, radio.py > Radio.step, radio.py > Radio.update
@@ -850,9 +850,9 @@ radio.0009 = Радио: тишина. Стави музика во папкат
 # purpose: Persistent HUD line for the current station.
 # called from: bake.py > bake_overview.pass_, font.py > button, hud.py > Hud.draw, main.py > main, menu.py > Row.__init__, menu.py > _layout …
 
-radio.0010 = Радио: исклучено   [Q/E]
+radio.0010 = Радио: исклучено   [1–5]
 
-# sentence: Радио: ⟨f'{nm}'⟩⟨f' – {self.now}' if self.now e⟩ [Q/E]
+# sentence: Радио: ⟨f'{nm}'⟩⟨f' – {self.now}' if self.now e⟩ [1–5]
 radio.0011 = Радио:\s
 
 # --- function/class `Radio.step` (2 texts) ---

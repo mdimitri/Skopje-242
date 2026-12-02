@@ -385,12 +385,46 @@ class TrafficRecoveryTest(unittest.TestCase):
         tr.ph = {}
         c = approach(tr, 0, 6.0, (1, 1))
         c.stuck = 2.0
+        tr.occ[(1, 1, 0)] = [(0.0, 0.0, False)]
         following = Car()
         tr.exit_claims[following] = ((9, 1), 1, [((0, 1, 0), 10), ((2, 1, 0), 4)], 10)
         tr._clear_blocked_corner(c, e, 1)
         self.assertEqual(c.nxt, (2, 1))
         self.assertEqual(c.nx2, [((3, 1), 0.0)])
         self.assertTrue(tr._exit_complete(c, tr._exit_slots(c)))
+
+    def test_junction_recovery_uses_a_legal_move_when_the_turn_lane_is_unavailable(self):
+        incoming = road(0, 1, (-40, 0), (0, 0), ow=True, lanes=2, turn=("left|through", ""))
+        tr = setup(incoming, road(1, 2, (0, 0), (40, 0), 7.2, ow=True, lanes=2),
+                   road(1, 3, (0, 0), (0, -40), 7.2, ow=True, lanes=2))
+        c = approach(tr, 0, 32.0, (1, 1))
+        c.lidx = 0
+        tr._set_lane(c, incoming)
+        c.x, c.y, c.h = tr._place(c)
+        c.turn, c.stuck = 0.0, 1.0
+        tr.ph = {}
+        tr._lane_room = lambda *_args, **_kwargs: False
+        tr._clear_blocked_corner(c, incoming, 1)
+        self.assertEqual(c.nxt, (2, 1))
+        self.assertAlmostEqual(abs(c.turn), math.pi / 2)
+
+    def test_junction_zone_includes_the_start_of_a_short_connector(self):
+        tr = setup(road(0, 1, (-40, 0), (0, 0), ow=True),
+                   road(1, 2, (0, 0), (30, 0), ow=True),
+                   road(1, 3, (0, 0), (0, -30), ow=True))
+        c = approach(tr, 1, 0.5, (2, 1))
+        self.assertEqual(tr._junction_zone(c, tr.w.edges[1]), 1)
+
+    def test_short_connector_can_dodge_a_blocker_before_four_metres(self):
+        incoming = road(0, 1, (0, 0), (80, 0), 7.2, ow=True, lanes=2)
+        tr = setup(incoming, road(1, 2, (80, 0), (150, 0), 7.2, ow=True, lanes=2),
+                   road(3, 4, (80, -40), (80, 40), 7.2, ow=True, lanes=2))
+        c = approach(tr, 0, 2.0, (1, 1))
+        blocker = Car()
+        blocker.e, blocker.d, blocker.v = 2, 1, 0.0
+        tr._lane_room = lambda *_args, **_kwargs: True
+        tr._untangle(c, tr.w.edges[c.e], 1.5, blocker, 0.05, 3.0)
+        self.assertNotEqual(c.shift, 0.0)
 
     def test_blocked_corner_can_retreat_without_reversing_into_an_obstacle(self):
         e = road(0, 1, (0, 0), (16, 0), ow=True)
