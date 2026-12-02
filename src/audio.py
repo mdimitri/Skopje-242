@@ -202,6 +202,14 @@ def build():
     notes = (392, 392, 392, 523, 659)                                       # wedding / ice-cream-van jingle
     x = np.concatenate([np.sin(2 * np.pi * f * _t(0.16)) * np.minimum(1, _t(0.16) / 0.01) * np.minimum(1, (0.16 - _t(0.16)) / 0.03) for f in notes])
     S["horn_jingle"] = x * 0.4
+    t = _t(0.55)
+    env = np.minimum(1, t / 0.012) * np.minimum(1, (0.55 - t) / 0.06)
+    S["horn_dual"] = (np.sin(2 * np.pi * 330 * t) + 0.8 * np.sin(2 * np.pi * 495 * t) + 0.24 * np.sign(np.sin(2 * np.pi * 330 * t))) * env * 0.45
+    t = _t(0.48)
+    f = 300 + 4 * np.sin(2 * np.pi * 4 * t)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    env = np.minimum(1, t / 0.015) * np.minimum(1, (0.48 - t) / 0.055)
+    S["horn_vintage"] = (np.sin(ph) + 0.55 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph) + 0.16 * np.sin(4 * ph)) * env * 0.45
     # tyre screech (loop): rubber stick-slip squeal = a wavering ~1.1 kHz tone with harmonics and flutter, over a little band noise
     t = _t(2.0)
     drift = _lp(rng.standard_normal(len(t)), 2000)                         # slow random pitch wander

@@ -454,6 +454,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
 
 
 _AXLES = {}
+_WHEEL_POINTS = {}
 
 
 def axles(kind):
@@ -482,9 +483,31 @@ def axles(kind):
     return a
 
 
+def wheel_points(kind):
+    """Ground-contact x and side offsets of the model's wheel centres, cached by vehicle kind."""
+    p = _WHEEL_POINTS.get(kind)
+    if p is None:
+        p = ()
+        if kind != vehicles.ARTIC_BUS:
+            try:
+                import carmesh
+                name = vehicles.IDS[kind]
+                mounts = carmesh.axles(name) if carmesh.has(name) else ()
+                if mounts:
+                    shift = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
+                    p = tuple((x + shift, side * track) for x, _r, track, _wheels in mounts for side in (-1, 1))
+            except Exception:  # noqa: BLE001 - custom vehicles keep the four-point fallback
+                pass
+        if not p:
+            xf, xr, tw = axles(kind)
+            p = ((xf, tw), (xf, -tw), (xr, tw), (xr, -tw))
+        _WHEEL_POINTS[kind] = p
+    return p
+
+
 def ride(b, s, x, y, h, dt, rate=9.0, dp=0.0, dr=0.0):
     """Pose a vehicle on the surface s(x, y): pitch / roll from its real axles and tyre tracks (smoothed at `rate`),
-    and the height at which, with the tilt as drawn, no wheel and no part of the underside (between the axles, the
+    and the height at which, with the tilt as drawn, no rendered wheel contact point or part of the underside (between the axles, the
     bumpers) is below the surface -- on a slope change, a crest or while the tilt is still catching up.  Also poses
     a semi's trailer (b.tgz / b.tpitch / b.troll at the kingpin).  dp / dr: extra pitch / roll (kerbs).  -> height."""
     xf, xr, tw = axles(b.kind)
@@ -500,7 +523,9 @@ def ride(b, s, x, y, h, dt, rate=9.0, dp=0.0, dr=0.0):
     b.pitch += (pt - b.pitch) * k
     b.roll += (ro - b.roll) * k
     sp, sr = math.sin(b.pitch), math.sin(b.roll)
-    gz = max(fl - xf * sp + tw * sr, fr_ - xf * sp - tw * sr, rl_ - xr * sp + tw * sr, rr - xr * sp - tw * sr)
+    floor = [fl - xf * sp + tw * sr, fr_ - xf * sp - tw * sr, rl_ - xr * sp + tw * sr, rr - xr * sp - tw * sr]
+    floor.extend(at(u, v) - u * sp + v * sr for u, v in wheel_points(b.kind))
+    gz = max(floor)
     L, _W, y0 = vehicles.DIMS[b.kind][:3]
     if y0 > 0.1:                                             # the underside: middle and both ends
         clr = 0.8 * y0

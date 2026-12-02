@@ -555,6 +555,10 @@ for _i in (6, 49, 50, 51, 55, 57, 30, 34, *HEAVY):
     _HORN[_i] = "horn_truck"
 for _i in (7, 14, 19, 41, 44, 0, 17):
     _HORN[_i] = "horn_small"
+for _i in (11, 12, 13, 15, 18, 20, 21, 22):
+    _HORN[_i] = "horn_vintage"
+for _i in range(59, 87):
+    _HORN.setdefault(_i, "horn_dual")
 HORN_SOUND = [_HORN.get(i, "horn") for i in range(N)]
 # Bigger vehicle, louder and deeper engine and horn.  Tweak these numbers; the vehicle length (DIMS) drives everything.
 SND_REF_LEN = 4.4          # m: a normal car plays at its old level

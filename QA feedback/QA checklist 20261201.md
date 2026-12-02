@@ -72,8 +72,8 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 68. [ ] when you fight kids on a playground they run away in all directions.
 69. [ ] Some building textures are bit transparent at night?
 70. [ ] When you are wanted, pedestrian nps run away from you shouting funny quotes explaining the situation, at least 10 more per npc type for this situation ranged on the level of wanted they are running from.
-71. [ ] vehicles wheels seem to be slightly intersecting with the surfaces and rendered a bit under the asphalt, like 10cm or so which makes it look uncanny.
-72. [ ] add more horn styles
+71. [x] vehicles wheels seem to be slightly intersecting with the surfaces and rendered a bit under the asphalt, like 10cm or so which makes it look uncanny. (Ride height now checks every imported wheel contact point against the current surface.)
+72. [x] add more horn styles (Added distinct procedural vintage and dual-tone horns and assigned them to vehicle groups.)
 73. [ ] cops models seem like they have white boobs, what is that? make their model better and slightly more menacing
 74. [ ] the heli should be more vulnerable, single nice hit in a building makes you 10% health, wobbly, smoky and shaky cam. the heli spotlight can be max 500m long and tapering
 75. [ ] firement hose ends should reach their arms, and they should hold a nozzle, make this a bit more realistic
