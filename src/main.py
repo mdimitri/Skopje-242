@@ -2031,9 +2031,9 @@ def main():
             dmg_ = max(0.0, min(1.0, (70.0 - c.health) / 70.0))      # 0 healthy .. 1 about to blow
             aud.loop("engine_misfire", 1.3 * max(0.0, dmg_ - 0.1) ** 0.8, 0.9 + 0.2 * fr, "engine", 0.5, 0)       # rough chugging from the first damage
             aud.loop("engine_knock", 1.3 * max(0.0, dmg_ - 0.4) * 1.7, 0.85 + 0.3 * fr, "engine", 0.5, 0)          # heavy clunking when it is bad
-            aud.loop("screech", 0.35 if (c.slip > 3.0 and c.speed > 4) else 0.0, 0.9 + min(0.3, c.slip * 0.03), "sfx")
+            aud.loop("screech", 0.595 if (c.slip > 3.0 and c.speed > 4) else 0.0, 0.9 + min(0.3, c.slip * 0.03), "sfx")
             hard_brake = inp_last.get("throttle", 0) < -0.5 and c.speed > 6
-            aud.loop("screech", 0.12 if hard_brake else 0.0, 1.3, "sfx") if not (c.slip > 3.0 and c.speed > 4) else None   # brake squeal
+            aud.loop("screech", 0.204 if hard_brake else 0.0, 1.3, "sfx") if not (c.slip > 3.0 and c.speed > 4) else None   # brake squeal
             on_road = world.surface(c.x, c.y) in (2, 3)
             aud.loop("tyre_roll_asphalt", min(0.45, c.speed / 35.0) if on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
             aud.loop("tyre_gravel", min(0.45, c.speed / 25.0) if not on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
@@ -2829,9 +2829,6 @@ def main():
             vs_ = spk.status()
             if vs_:
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))
-            if not a.test:
-                font.draw_text(TXT("main.0050"),
-                             96, sh - 30 if False else 36, 16, rl.Color(255, 255, 255, 170))
             if show_dbg:
                 font.draw_text(f"{rl.get_fps()} fps  {dt_real * 1000:.1f} ms | ground {renderer.drawn_chunks}/{len(streamer.ground)} "
                              f"meshes {renderer.drawn_meshes}/{len(streamer.meshes)} baked {streamer.baked} (last {streamer.bake_ms:.0f} ms) "

@@ -80,7 +80,7 @@ class Settings(dict):
 
     @property
     def time_mult(self):
-        return TIME_SPEEDS[self["time_speed"]]
+        return 0.5 * TIME_SPEEDS[self["time_speed"]]
 
     @property
     def traffic_mult(self):

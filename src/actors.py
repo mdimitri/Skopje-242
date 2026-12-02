@@ -368,7 +368,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     response = HERO["drv"] if p.player_car else 1.0
     if p.player_car and p.ctl is None:
         response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0
-    p.steer += (steer_in - p.steer) * min(1.0, (9.0 if steer_in else 14.0) * dt * response * (0.7 if p.kind == vehicles.BTR else 1.0))
+    p.steer += (steer_in - p.steer) * min(1.0, (9.0 if steer_in else 18.9) * dt * response * (0.7 if p.kind == vehicles.BTR else 1.0))
     maxang = STEER / (1.0 + abs(vf) / (8.0 if L_ < 6 or p.kind == vehicles.TRACTOR else 13.0))
     if artic:
         maxang = articulated_steer_limit(vf)

@@ -26,7 +26,7 @@ SR = 22050
 
 CABIN = 0.55                      # loudness of the outside world heard from inside a car
 HORN_DRIVE = 4.0                  # horns are saturated this hard: far more loudness at the same peak
-HORN_BOOST = 1.25                 # ... and played past the 0..1 volume, with no cabin or camera-zoom damping
+HORN_BOOST = 0.875                 # ... played without cabin or camera-zoom damping
 HORN_REF, HORN_MAXD = 22.0, 260.0   # m: full volume within, silent beyond
 
 
