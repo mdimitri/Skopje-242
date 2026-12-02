@@ -68,6 +68,13 @@ class TrafficRecoveryTest(unittest.TestCase):
                             self.assertIsNone(hit, (a.x, a.y, b.x, b.y))
         return reversing
 
+    def test_clear_gap_accelerates_traffic_by_half_again(self):
+        tr = setup(road(0, 1, (0, 0), (200, 0)))
+        driver = car(tr, 50.0, 1.8)
+        tr.update(0.05, 70.0, 0.0, (), ())
+        acceleration = min(3.2, vehicles.PERF[driver.kind][1] * 0.4)
+        self.assertAlmostEqual(driver.v, 1.5 * acceleration * 0.05)
+
     def test_green_with_blocked_exit_holds_before_crossing_and_then_clears(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (100, -65), (100, 0), ow=True, lanes=1),

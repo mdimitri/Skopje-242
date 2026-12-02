@@ -3871,8 +3871,10 @@ class Traffic:
                 if progress is None or (progress == len(slots) - 1 and c.s >= slots[-1][1]):
                     del self.exit_claims[c]
                     continue
-            occupied.update(lane for lane, _ in slots)
+            # Once the vehicle has entered the receiving road, its position and
+            # speed govern the next driver's gap check instead of a lane-wide lock.
             if on_approach:
+                occupied.update(lane for lane, _ in slots)
                 pending.setdefault(node, []).append(c)
             group = self.junction_complex.get(node)
             if group is not None:
@@ -4740,7 +4742,11 @@ class Traffic:
             if cg is not None:                                     # someone will cut across our path: let them by
                 vlim = min(vlim, max(0.0, (cg - 1.5) * 0.7))
             if c.v < vlim:
-                entry_boost = 1.2 if follow_route and not at_red else 1.0
+                # Accelerate promptly into a clear opening while keeping every existing speed and stop limit.
+                clear_gap = (not at_red and stop is None and ped_gap is None and cg is None
+                             and c.rev <= 0 and c.ghost <= 0 and c.v < 2.0 and vlim > 2.0
+                             and (gap is None or gap > 2.0 * vehicles.HALF_L[c.kind]))
+                entry_boost = 1.5 if clear_gap else (1.2 if follow_route and not at_red else 1.0)
                 c.v = min(vlim, c.v + entry_boost * min(3.2, vehicles.PERF[c.kind][1] * 0.4) * dt)
             else:
                 c.v = max(vlim, c.v - self.BRAKE_DECEL * dt)
