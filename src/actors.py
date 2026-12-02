@@ -3591,7 +3591,7 @@ class Traffic:
             return None                                      # oncoming traffic: wait behind the obstruction
         return best
 
-    def _courtesy(self, c, e, vlim, ems, ph, dt):
+    def _courtesy(self, c, e, vlim, ems, ph, dt, traffic_blockers=True):
         """Swerve round kerb-parked cars and pull over for emergency vehicles.  Smooth sideways targets (c.avoid / c.yld);
         returns the speed limit, slowed while the room is tight."""
         bx, by, road_h = self._ref(e, c.d, c.s, 0.0) if ph or ems or c.stuck > 1.0 else (c.x, c.y, c.h)
@@ -3611,7 +3611,7 @@ class Traffic:
             for ix in range(gx - n, gx + n + 1):
                 for iy in range(gy - n, gy + n + 1):
                     obstacles = list(ph.get((ix, iy), ()))
-                    if c.stuck > 1.0:
+                    if traffic_blockers and c.stuck > 1.0:
                         for ox, oy, ohw, ohl, other, oh, oz in self.hash.get((ix, iy), ()):
                             if isinstance(other, Car) and other is not c and other.v < 0.3 and other.stuck > 2.0:
                                 obstacles.append((ox, oy, ohw, ohl, oh, oz))
@@ -4667,7 +4667,7 @@ class Traffic:
                 if remaining < 5.0:
                     c.man = max(c.man, 2.0)
             traffic_limit = vlim
-            vlim, bgap = self._courtesy(c, e, vlim, ems, ph, dt)
+            vlim, bgap = self._courtesy(c, e, vlim, ems, ph, dt, traffic_blockers=not at_red)
             self.lead = None
             turn_in_box = c.nxt is not None and abs(c.turn) > 0.4 and L - c.s < 10.0 and stop is None
             follow_route = carried or turn_in_box or (c in self.exit_claims and stop is None and L - c.s < 10.0)
