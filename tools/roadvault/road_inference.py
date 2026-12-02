@@ -243,7 +243,7 @@ def slip_sidewalk_curves(edges, node_arms, road_edges):
 
 
 def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
-    """Taper a single-lane change on a straight continuation of the same road."""
+    """Taper a single-lane change on a straight continuation or at a bridge mouth."""
     profiles = {}
     for hits in node_arms.values():
         if not 2 <= len(hits) <= 3 or not bounds.covers(Point(hits[0][0])):
@@ -260,10 +260,15 @@ def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
                 if wide.edge.section["lanes"] - narrow.edge.section["lanes"] == branch_lanes:
                     continue
         a, b = narrow.edge, wide.edge
-        name = tags_by_edge[a.id].get("name")
-        if (not name or name != tags_by_edge[b.id].get("name") or not a.section["ow"] or not b.section["ow"]
+        ta, tb = tags_by_edge[a.id], tags_by_edge[b.id]
+        same_name = bool(ta.get("name")) and ta.get("name") == tb.get("name")
+        same_ref = bool(ta.get("ref")) and ta.get("ref") == tb.get("ref")
+        bridge_pair = bool(ta.get("_candidate_bridge")) != bool(tb.get("_candidate_bridge"))
+        same_class = a.section["cls"].replace("_link", "") == b.section["cls"].replace("_link", "")
+        if (not (same_name or (bridge_pair and (same_ref or same_class))) or not a.section["ow"] or not b.section["ow"]
                 or narrow.at_end == wide.at_end or narrow.outward @ wide.outward > -0.94
-                or b.section["lanes"] - a.section["lanes"] not in (1, 2) or b.id in profiles):
+                or b.section["lanes"] - a.section["lanes"] not in (1, 2) or b.id in profiles
+                or b.section.get("lane_taper")):
             continue
         extra = b.section["w"] - a.section["w"] - branch_lanes * b.section["w"] / b.section["lanes"]
         if not 2 <= extra <= 7 or b.line.length < 7:

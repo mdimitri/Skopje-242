@@ -23,7 +23,7 @@ sys.path.insert(1, os.path.join(HERE, "..", "src"))
 import mapbox_earcut as earcut  # noqa: E402
 import junction_design as jd  # noqa: E402
 from junction_design import ASPH, GRASS, KERB, KFACE, KTOP, LW, SW, WHITE, Mesh  # noqa: E402
-from roadwidth import lane_bounds, lane_count as lanes_per_direction, lane_turns  # noqa: E402
+from roadwidth import half_width, lane_bounds, lane_count as lanes_per_direction, lane_offset, lane_turns  # noqa: E402
 
 CAP = {"motorway": 3, "trunk": 3, "primary": 3, "secondary": 3, "tertiary": 3, "unclassified": 1, "residential": 1,
        "living_street": 1, "service": 1}
@@ -681,6 +681,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
             P.append((p.x, p.y))
             F.append((-ty / l, tx / l))
         P, F = np.array(P), np.array(F)
+        hw = np.array([half_width(e, s_) for s_ in S], float)
         H = np.array([deck.at(x + cx, y + cy)[0] for x, y in P])
         G = np.asarray(T.h(P[:, 0] + cx, P[:, 1] + cy), float) if T is not None else H - 10.0
         # twin carriageway: the nearest parallel one-way deck, its edge-to-edge gap and side
@@ -704,7 +705,8 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                     ol = math.hypot(ox, oy) or 1.0
                     if abs((ox * F[i][1] - oy * F[i][0]) / ol) < 0.9:          # not running alongside
                         continue
-                    g = math.hypot(q.x - x, q.y - y) - hw - o["hw"]
+                    other_hw = half_width(o["e"], so)
+                    g = math.hypot(q.x - x, q.y - y) - hw[i] - other_hw
                     if g < gap[i]:
                         gap[i] = g
                         side[i] = 1.0 if (q.x - x) * F[i][0] + (q.y - y) * F[i][1] > 0 else -1.0
@@ -741,7 +743,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 m.quad((A[i][0], y0[i], A[i][1]), (A[i + 1][0], y0[i + 1], A[i + 1][1]), (A[i + 1][0], y1[i + 1], A[i + 1][1]), (A[i][0], y1[i], A[i][1]), col)
         low = (H - G < 6.0)
         low = low[:-1] & low[1:]
-        strip(-hw, hw, yA, (57, 61, 66))
+        strip(-hw, hw, yA, ASPH)
         ext = {}
         for sg in (-1, 1):
             if sg == inner:                                    # shoulder, kerbed median out to the middle, half of the central barrier
@@ -773,7 +775,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         for sg in (-1, 1):
             strip(sg * (hw - 0.42), sg * (hw - 0.28), yP, WHITE)
         if not e["ow"]:
-            divider = lane_bounds(e, 1)[0]
+            divider = np.array([lane_offset(e, 1, s_, lane_bounds(e, 1)[0]) for s_ in S])
             if max(lanes_per_direction(e, 1), lanes_per_direction(e, -1)) >= 2:
                 strip(divider + 0.085, divider + 0.195, yP, WHITE)
                 strip(divider - 0.195, divider - 0.085, yP, WHITE)
@@ -783,7 +785,8 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
             lo, hi = lane_bounds(e, direction)
             count = lanes_per_direction(e, direction)
             for k_ in range(1, count):
-                offset = direction * (lo + (hi - lo) * k_ / count)
+                nominal = direction * (lo + (hi - lo) * k_ / count)
+                offset = np.array([lane_offset(e, direction, s_, nominal) for s_ in S])
                 strip(offset - 0.075, offset + 0.075, yP, WHITE, dash)
     return m
 

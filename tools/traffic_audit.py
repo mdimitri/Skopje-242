@@ -183,18 +183,19 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
             c_ = v[7]
             moves = {(c_.e, c_.d), c_.nxt, *(move for move, _ in (c_.nx2 or ()))} if v[6] == "car" else None
             hl = vehicles.HALF_L[v[1]]
-            for n, jx, jz, idx in nodes:
-                if abs(jx - v[2]) > 45 or abs(jz - v[3]) > 45:
-                    continue
+            for n, _jx, _jz, idx in nodes:
                 for i in idx:
                     ax, ay = lights._axis(i)
                     ie, end = lights.items[i][1:3]
                     if lights.by_edge[(ie, end)] != i:
                         continue                                      # multiple lamp heads control the same approach
-                    if ((moves is not None and (ie, 1 if end else -1) not in moves) or ax * hx + ay * hy < 0.8
-                            or abs((jx - v[2]) * ay - (jz - v[3]) * ax) > world.edges[ie]["w"] * 0.5 + 1.2):
+                    sjx, sjz = lights.items[i][6:8]
+                    if abs(sjx - v[2]) > 45 or abs(sjz - v[3]) > 45:
                         continue
-                    distance = (jx - v[2] - hx * hl) * ax + (jz - v[3] - hy * hl) * ay
+                    if ((moves is not None and (ie, 1 if end else -1) not in moves) or ax * hx + ay * hy < 0.8
+                            or abs((sjx - v[2]) * ay - (sjz - v[3]) * ax) > world.edges[ie]["w"] * 0.5 + 1.2):
+                        continue
+                    distance = (sjx - v[2] - hx * hl) * ax + (sjz - v[3] - hy * hl) * ay
                     sl = lights.stopd.get((ie, end), 9.0)
                     key = (v[0], i)
                     old = rr_state.get(key, (k, distance))

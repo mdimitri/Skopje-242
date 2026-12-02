@@ -28,12 +28,14 @@ REFERENCE_SITES = ((41.99815, 21.42544, 95), (42.00547, 21.4169, 93),
 
 
 def osm_sections(elements):
-    """Read the same ground-road sections consumed by the candidate builder."""
+    """Read the same ground and bridge sections consumed by the road builder."""
     sections, raw_ways, node_uses = {}, [], Counter()
     for way in elements:
         tags = way.get("tags", {})
         cls = tags.get("highway", "")
-        if way.get("type") != "way" or cls.removesuffix("_link") not in DRIVE or not at_grade(tags):
+        bridge = tags.get("bridge") not in (None, "no") and tags.get("tunnel") in (None, "no")
+        if (way.get("type") != "way" or cls.removesuffix("_link") not in DRIVE
+                or not (at_grade(tags) or bridge)):
             continue
         tags = dict(tags)
         if cls == "motorway" and "oneway" not in tags:
@@ -50,11 +52,14 @@ def osm_sections(elements):
 
 
 def sync_graph_sections(edges, roads, elements):
-    """Use the same OSM cross-sections for ground traffic and candidate asphalt."""
+    """Use the same OSM cross-sections for ground traffic, candidate asphalt and bridge decks."""
     sections, raw_ways, node_uses = osm_sections(elements)
     normalized, originals = normalize_ways(raw_ways, {n for n, count in node_uses.items() if count > 1})
+    bridge_ways = {roads[edge["road"]]["id"] for edge in edges if edge["drive"] and edge["bridge"]}
     candidates, tags_by_edge = [], {}
     for way in normalized:
+        if originals[way["id"]] in bridge_ways:
+            way = {**way, "tags": {**way["tags"], "_candidate_bridge": True}}
         points = _points(way)
         points = [point for i, point in enumerate(points) if not i or point != points[i - 1]]
         if len(points) < 2:
@@ -64,13 +69,13 @@ def sync_graph_sections(edges, roads, elements):
         tags_by_edge[item.id] = way["tags"]
     arms = road_arms(candidates)
     profiles = lane_transition_profiles(arms, tags_by_edge, box(-1e9, -1e9, 1e9, 1e9), {})
-    align_slip_forks(arms)
+    align_slip_forks(road_arms([item for item in candidates if originals[item.id] not in bridge_ways]))
     by_way = {}
     for item in candidates:
         by_way.setdefault(originals[item.id], []).append(item)
     count = 0
     for edge in edges:
-        if not edge["drive"] or edge["bridge"]:
+        if not edge["drive"]:
             continue
         section = sections.get(roads[edge["road"]]["id"])
         if section is None or bool(section["ow"]) != bool(edge["ow"]):
@@ -83,9 +88,9 @@ def sync_graph_sections(edges, roads, elements):
         if matches:
             error, item = min(matches, key=lambda pair: pair[0])
             start, finish = item.line.project(first), item.line.project(last)
-            if error < 3 and finish > start and edge["len"] > 0 and item.section.get("fork_shifts"):
+            if not edge["bridge"] and error < 3 and finish > start and edge["len"] > 0 and item.section.get("fork_shifts"):
                 edge["candidate_shifts"] = (start, (finish - start) / edge["len"], item.line.length, item.section["fork_shifts"])
-            if error < 0.4 and finish > start + 0.5:
+            if not edge["bridge"] and error < 0.4 and finish > start + 0.5:
                 part = substring(item.line, start, finish)
                 points = list(part.coords)
                 points[0], points[-1] = edge["pts"][0], edge["pts"][-1]
@@ -369,8 +374,13 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
                           else source.node_ids.get(n, n) for n in (edge["a"], edge["b"]))
             section = dict(edge)
             section["lanes"] = lane_count(edge, 1) + (0 if edge["ow"] else lane_count(edge, -1))
+            if profile := edge.get("candidate_taper"):
+                taper_end, taper_len, _, _, _, amount = profile
+                foot_end = "start" if isinstance(edge["b"], tuple) else "end"
+                if taper_end == foot_end:
+                    section["tapers"] = [[taper_end, taper_len, amount, -amount]]
             candidates.append(Edge(key, nodes, line, section))
-            ways.append({"id": key, "nodes": nodes, "tags": tags})
+            ways.append({"id": key, "nodes": nodes, "tags": {**tags, "_candidate_bridge": True}})
             originals[key] = way
             continue
         if edge_ids is not None and isinstance(edge["b"], int) and edge["ow"]:

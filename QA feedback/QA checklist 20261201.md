@@ -40,7 +40,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 36. [x] The spinny circle indicating progress in all cases needs to indicate the actual progress, and not spin continuously.
 37. [ ] the medics also carry a defibrillator and zap the died person. They need to have a red uniform with white patches and a red cross.
 38. [ ] the police needs to be more aggressive when driving towards you, avoiding traffic quickly and with efficiency, ramming you slightly.
-39. [ ] bridge connections with the roads are very messed up in all places, it needs to seamlessly connect with the same style of road on land, merging lanes with taper widening or narrowing.
+39. [x] bridge connections with the roads are very messed up in all places, it needs to seamlessly connect with the same style of road on land, merging lanes with taper widening or narrowing. (Bridge mouths now share OSM cross-sections and asphalt style; eligible one-way lane changes taper through the approach/deck mesh.)
 40. [ ] walking and driving uphill is too slow, it needs to be 60% of normal.
 41. [ ] bridge lights should originate at the bridge deck, not the river. Bridge barriers should form seamless barrier at the outer edge of the sidewalks.
 42. [ ] Bridge side barriers should never overlap with the asphalt, always at the edge of a sidewalk. Cars should never have to hit barriers that are on the or along the asphalt lanes.
