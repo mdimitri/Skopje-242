@@ -32,7 +32,7 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 28. [ ] also at night the heli searchlight doesn't look realistic
 29. [ ] the police should try and make more effective roadblocks with spikes that pop tires and roadblocking barricades respective to the wanted level
 30. [ ] police and army shoots at you at a distance, but tries to run to arrest you if you get too close (half a screen distance triggers a chase regardless)
-31. [ ] when you die you lose all weapons too
+31. [x] when you die you lose all weapons too
 32. [ ] when you get busted, the pause is greater, the background is bluer and it lists your crimes and states that you are released on bail (like кривична пријава:.... пуштен со кауција од (#Денари) до судење). Some of the heroes can be released with less bail and this is stated like (пријателот (random Macedonian name) гарантира за тебе, ова да ти е последен пат!)
 33. [ ] when you get wasted and die the screen becomes redder and it lists the reason you died like застрелан, прегазен, удавен, паднат or others that trigger this.
 34. [x] the time passes 50% slower than it does now at the same setting

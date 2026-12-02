@@ -6034,6 +6034,10 @@ class Sim:
             else:
                 self.respawn_t += dt
                 ko = wk.cause == "fight"
+                if not ko:
+                    wk.guns.clear()
+                    wk.weapon = self.weapon = "fist"
+                    self.guns = wk.guns
                 if self.respawn_t == dt and ko:
                     lost = int(self.money * 0.4)
                     self.money -= lost
