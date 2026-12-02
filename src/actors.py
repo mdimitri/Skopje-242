@@ -2635,8 +2635,8 @@ class Traffic:
                     return
                 if move[0] == previous[0]:
                     continue
-            if not path and move not in first:
-                continue
+                if not path and move not in first:
+                    continue
                 road = w.edges[move[0]]
                 angle = turn_angle(w.edges, previous, move)
                 if abs(angle) > self.UTURN or movement_lanes(w, previous, move, angle) == []:
