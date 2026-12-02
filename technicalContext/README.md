@@ -71,6 +71,8 @@ Traffic accelerates at 1.5 times its normal rate when a clear opening lets it pu
 
 `Car.s` is progress in the current travel direction for both `d == 1` and `d == -1`. Remaining distance to the destination node is therefore always `edge["len"] - c.s`; signed gaps between cars traveling on the same `(edge, direction)` use `other.s - c.s` without multiplying by direction. Jam lane selection and its live inspector use this convention.
 
+`tools/traffic_audit.py` measures a red-light crossing against each signal item's attached junction endpoint and mapped stop distance. A signal group can span several adjacent junctions, so its group centre is not a valid shared stop-line origin.
+
 `Sim.ev("horn", body=...)` also starts a short flee response for walking pedestrians within 32 m; they run away from the honking vehicle. This covers both player and ambient traffic horns.
 
 The road shader in `src/gl3d.py` uses the baked road palette and surface slope to choose asphalt, paving or ground vegetation detail. It uses world-space textures to keep grain continuous between tiles. Generated ground and building materials blend four spatially selected variants with warped patch boundaries and per-variant scales in `surfacepack.SHADER`. `src/bake.py` offsets the candidate paint palette at upload so that asphalt triangulated separately on the terrain does not hide the markings. City controls skip stop bars that would touch a generated zebra.

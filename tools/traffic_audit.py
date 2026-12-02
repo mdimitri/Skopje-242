@@ -1,7 +1,7 @@
 """Traffic audit on a built world: drives the game's own Sim (traffic + buses + lights + pedestrians) around a district and
 counts the faults a player would notice, only for vehicles within VIEW m of the centre that have not ghosted for GHOST_QUIET s.
   overlap   two vehicles' true boxes (no padding) interpenetrate by more than 0.05 m (car/car, car/bus)
-  redrun    a vehicle crosses the stop line (9 m before the junction centre) while its approach shows red, at >= 1 m/s
+  redrun    a vehicle's front crosses its approach signal's mapped stop line while the signal shows red, at >= 0.8 m/s
   runover   a vehicle moving at >= 1.5 m/s drives through a walking pedestrian
   jam       a vehicle stands (< 0.3 m/s) for more than 25 s outside a red-light queue
   uturn     a U-turn (turn > 126 degrees) at a junction; 'legal' only on a single-lane road with nothing within 30 m
