@@ -431,12 +431,12 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertGreater(driver.x, wreck.x + 6.0)
         self.assertEqual(driver.rev, 0)
 
-    def test_stuck_driver_considers_a_stopped_traffic_car_for_swerving(self):
+    def test_driver_considers_a_stopped_traffic_car_for_swerving(self):
         tr = setup(road(0, 1, (0, 0), (180, 0), 5.6))
         driver = car(tr, 51.0, 1.4)
         blocker = car(tr, 59.0, 1.4)
         tr.update(0.05, 70.0, 0.0, (), ())
-        driver.stuck, blocker.stuck, blocker.v = 3.0, 3.0, 0.0
+        driver.stuck, blocker.stuck, blocker.v = 0.0, 3.0, 0.0
         tr._courtesy(driver, tr.w.edges[0], 10.0, [], {}, 0.1)
         self.assertLess(driver.avoid, 0.0)
 

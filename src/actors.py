@@ -3594,14 +3594,14 @@ class Traffic:
     def _courtesy(self, c, e, vlim, ems, ph, dt, traffic_blockers=True):
         """Swerve round kerb-parked cars and pull over for emergency vehicles.  Smooth sideways targets (c.avoid / c.yld);
         returns the speed limit, slowed while the room is tight."""
-        bx, by, road_h = self._ref(e, c.d, c.s, 0.0) if ph or ems or c.stuck > 1.0 else (c.x, c.y, c.h)
+        bx, by, road_h = self._ref(e, c.d, c.s, 0.0) if ph or ems or traffic_blockers else (c.x, c.y, c.h)
         hx, hy = math.cos(road_h), math.sin(road_h)
         rx, ry = -hy, hx
         hwc = vehicles.HALF_W[c.kind]
         ahead = 8.0 + c.v * 1.6
         tgt, bgap = 0.0, None
         tight = c.stuck > 2.0                                     # held up for a while: squeeze past with less spare room, up a kerb if need be
-        if ph or c.stuck > 1.0:
+        if ph or traffic_blockers:
             m = 0.15 if tight else 0.45
             obs = []                                              # standing vehicles near the path: (lateral offset, half-width, gap ahead)
             hl_c = vehicles.HALF_L[c.kind]
@@ -3611,7 +3611,7 @@ class Traffic:
             for ix in range(gx - n, gx + n + 1):
                 for iy in range(gy - n, gy + n + 1):
                     obstacles = list(ph.get((ix, iy), ()))
-                    if traffic_blockers and c.stuck > 1.0:
+                    if traffic_blockers:
                         for ox, oy, ohw, ohl, other, oh, oz in self.hash.get((ix, iy), ()):
                             if isinstance(other, Car) and other is not c and other.v < 0.3 and other.stuck > 2.0:
                                 obstacles.append((ox, oy, ohw, ohl, oh, oz))
