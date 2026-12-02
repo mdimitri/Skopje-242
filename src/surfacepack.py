@@ -162,8 +162,8 @@ def close():
 SHADER = """
 uniform sampler2D texture4;
 uniform int generatedSurfaces;
-float surfaceVariant(float region){
-  return floor(fract(sin(region * 127.1 + 43.7) * 43758.5453) * (generatedSurfaces == 2 ? 20.0 : 8.0));
+float surfaceHash(vec2 cell){
+  return fract(sin(dot(cell, vec2(127.1, 311.7)) + 43.7) * 43758.5453);
 }
 vec4 surfaceTile(vec2 uv, vec2 dx, vec2 dy, float family, float variant){
   if (generatedSurfaces == 2){
@@ -174,20 +174,29 @@ vec4 surfaceTile(vec2 uv, vec2 dx, vec2 dy, float family, float variant){
   vec2 coord = (vec2(variant, family) * 512.0 + 16.0 + fract(uv) * 480.0) / 4096.0;
   return vec4(textureGrad(texture4, coord, dx * (480.0 / 4096.0), dy * (480.0 / 4096.0)).rgb, 0.5);
 }
+vec4 surfaceCell(vec2 uv, vec2 dx, vec2 dy, float family, vec2 cell){
+  float count = generatedSurfaces == 2 ? 20.0 : 8.0;
+  float variant = floor(surfaceHash(cell) * count);
+  float scale = mix(0.78, 1.28, surfaceHash(cell + vec2(19.3, 47.1)));
+  vec2 offset = vec2(surfaceHash(cell + 71.4), surfaceHash(cell + 13.7));
+  return surfaceTile(uv * scale + offset, dx * scale, dy * scale, family, variant);
+}
 vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   float footprint = max(length(dx), length(dy)) * 480.0;
   strength *= 1.0 - smoothstep(6.0, 14.0, footprint);
   if (strength <= 0.001) return vec4(0.5);
-  float region = dot(world, vec2(0.007, 0.0049)) + 0.37;
-  float variant = surfaceVariant(floor(region));
-  vec4 tile = surfaceTile(uv, dx, dy, family, variant);
-  float blend = smoothstep(0.78, 1.0, fract(region));
-  if (blend > 0.0){
-    float next = surfaceVariant(floor(region) + 1.0);
-    tile = mix(tile, surfaceTile(uv, dx, dy, family, next), blend);
-  }
-  return mix(vec4(0.5), tile, strength);
+  // Two smooth, incommensurate warps break up the regular patch grid.
+  vec2 p = world / 22.0;
+  p += 0.38 * sin(world.yx / 37.0 + vec2(1.7, 4.1));
+  p += 0.18 * sin(world / 9.0 + vec2(2.4, 0.6));
+  vec2 cell = floor(p);
+  vec2 blend = smoothstep(vec2(0.15), vec2(0.85), fract(p));
+  vec4 a = surfaceCell(uv, dx, dy, family, cell);
+  vec4 b = surfaceCell(uv, dx, dy, family, cell + vec2(1.0, 0.0));
+  vec4 c = surfaceCell(uv, dx, dy, family, cell + vec2(0.0, 1.0));
+  vec4 d = surfaceCell(uv, dx, dy, family, cell + vec2(1.0, 1.0));
+  return mix(vec4(0.5), mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y), strength);
 }
 vec4 objectSample(vec2 uv, float family, float variant){
   vec2 dx = dFdx(uv), dy = dFdy(uv);
