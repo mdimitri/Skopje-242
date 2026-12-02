@@ -4650,7 +4650,7 @@ class Traffic:
                     lane_stop = remaining - 1.0
                     stop = lane_stop if stop is None else min(stop, lane_stop)
                     vlim = min(vlim, 3.2, brake_speed(stop, 3.5))
-            if uturn and 0.0 < remaining < 12.0 and not at_red and stop is None:
+            if uturn and 0.0 < remaining < 40.0 and not at_red and stop is None:
                 started = self._junction_turnaround(c, e, wb, remaining)
                 if started:
                     c.indicator = -1
