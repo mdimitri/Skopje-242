@@ -2476,6 +2476,7 @@ class Traffic:
         self.passing = {}            # narrow edge -> (driver going first, driver pulling over, s, offset)
         self.narrow_arrivals = {}
         self.narrow_wait = set()
+        self.merge_go = set()        # merge leaders that can claim the shared lane with a clear arrival gap
         self.appr = {}               # junction node -> [(priority key, car, heading, eta)] of cars close to it
         self.lead = None
         self.despawned = 0
@@ -2592,6 +2593,10 @@ class Traffic:
             return
         good, turns, k = r
         c.nxt, c.turn = good[k], turns[k]
+        complex_route = self._complex_route(c, c.e, c.d, good) if c.stn is None else None
+        if complex_route:
+            c.nxt, c.turn = complex_route[0]
+            c.nx2 = complex_route[1:] or None
         if self.stn is not None:
             self.stn.steer(c, good, turns)
         if c.stn is None and c.kind not in vehicles.HEAVY and (c.goal is not None or len(good) > 1):
@@ -2599,6 +2604,8 @@ class Traffic:
             if self._plan_trip(c, streets or good):
                 return
         c.goal = None
+        if complex_route:
+            return
         plan, cur, dist, t = [], c.nxt, self.w.edges[c.nxt[0]]["len"], c.turn
         while dist < self.PLAN_M and abs(t) < self.TURN_LANE and len(plan) < 4:      # straight on over short links: plan up to the next real turn
             r2 = self._choose(c, cur[0], cur[1])
@@ -2608,6 +2615,50 @@ class Traffic:
             plan.append((cur, t))
             dist += self.w.edges[cur[0]]["len"]
         c.nx2 = plan or None
+
+    def _complex_route(self, c, ei, d, first):
+        """Plan one simple, low-bend path across a multi-node junction instead of choosing links one at a time."""
+        w = self.w
+        edge = w.edges[ei]
+        start = edge["b" if d == 1 else "a"]
+        group = self.junction_complex.get(start)
+        if group is None:
+            return None
+
+        candidates = []
+        budget = [512]
+
+        def walk(node, previous, path, seen, sweep, length):
+            for move in w.out.get(node, ()):
+                budget[0] -= 1
+                if budget[0] < 0:
+                    return
+                if move[0] == previous[0]:
+                    continue
+            if not path and move not in first:
+                continue
+                road = w.edges[move[0]]
+                angle = turn_angle(w.edges, previous, move)
+                if abs(angle) > self.UTURN or movement_lanes(w, previous, move, angle) == []:
+                    continue
+                bend = sweep + abs(angle)
+                step = (move, angle)
+                end = road["b" if move[1] == 1 else "a"]
+                if self.internal_links.get(move[0]) == group:
+                    bend += abs(math.remainder(self._head(road, move[1], True)
+                                               - self._head(road, move[1], False), math.tau))
+                    if bend <= self.UTURN and end not in seen and len(path) < 20:
+                        walk(end, move, path + [step], seen | {end}, bend, length + road["len"])
+                else:
+                    rank = _rank(road["cls"])
+                    queue = self._queue_pressure(move)
+                    candidates.append((bend + length * 0.01 + road["len"] * 0.003
+                                       - rank * 0.08 + queue * 0.4, path + [step]))
+
+        walk(start, (ei, d), [], {start}, 0.0, 0.0)
+        if not candidates:
+            return None
+        return min(candidates, key=lambda candidate: candidate[0])[1]
 
     def _plan_trip(self, c, first):
         w = self.w
@@ -3960,8 +4011,18 @@ class Traffic:
                 continue
             if self.CLAIM_GEOM or not lit:
                 mine_path = self._claim_path(c, slots)
-                if any(self._paths_conflict(mine_path, self._claim_path(o, self.exit_claims[o][2]))
-                       for o in pending.get(node, ()) if o in self.exit_claims):
+                path_blocked = False
+                for o in pending.get(node, ()):
+                    if o not in self.exit_claims or not self._paths_conflict(
+                            mine_path, self._claim_path(o, self.exit_claims[o][2])):
+                        continue
+                    if self._same_lane_merge(c, o) and self._merge_gap_clear(c, o):
+                        lead = min((c, o), key=lambda car: self._mine[car][1][3])
+                        self.merge_go.add(lead)
+                        continue
+                    path_blocked = True
+                    break
+                if path_blocked:
                     continue
             elif any(not ((o.e, o.d) == (c.e, c.d) and o.lidx != c.lidx and max(abs(o.turn), abs(c.turn)) < 0.35)
                        and not (min(c.turn, o.turn) > -0.5 and math.cos(heading - self._head(self.w.edges[o.e], o.d, True)) < -0.86)
@@ -4253,10 +4314,55 @@ class Traffic:
             if o in ready and not self._paths_conflict(self._claim_path(c, self._exit_slots(c)),
                                                        self._claim_path(o, self._exit_slots(o))):
                 continue                                      # unrelated movements can use their gaps together
+            if o in ready and self._same_lane_merge(c, o):
+                lead, follow = (c, o) if eta <= eta2 else (o, c)
+                gap = abs(eta - eta2)
+                clearance = max(0.65, (vehicles.HALF_L[lead.kind] + vehicles.HALF_L[follow.kind] + 1.5)
+                                / max(4.0, min(lead.v, follow.v)))
+                if gap >= clearance:
+                    self.merge_go.add(lead)
+                    if c is lead:
+                        continue
+                    return True
             if dh > 2.6 and c.turn > -0.5 and o.turn > -0.5:
                 continue                                      # opposite directions, nobody turns across
             return True
         return False
+
+    def _same_lane_merge(self, a, b):
+        """Whether two compatible approaches feed the same receiving lane from the same direction."""
+        if a.nxt is None or b.nxt is None:
+            return False
+        an = self.w.edges[a.e]["b" if a.d == 1 else "a"]
+        bn = self.w.edges[b.e]["b" if b.d == 1 else "a"]
+        group = self.junction_complex.get(an)
+        if an != bn or (group is None and an not in self.junctions):
+            return False
+        if group is not None and self.junction_complex.get(bn) != group:
+            return False
+
+        def receiving(car):
+            for lane, _ in self._exit_slots(car):
+                if group is None or self.internal_links.get(lane[0]) != group:
+                    return lane
+            return None
+
+        la, lb = receiving(a), receiving(b)
+        if la is None or la != lb:
+            return False
+        ha = self._head(self.w.edges[a.e], a.d, True)
+        hb = self._head(self.w.edges[b.e], b.d, True)
+        return math.cos(ha - hb) > 0.0
+
+    def _merge_gap_clear(self, a, b):
+        ma, mb = self._mine.get(a), self._mine.get(b)
+        if ma is None or mb is None:
+            return False
+        ea, eb = ma[1][3], mb[1][3]
+        lead, follow = (a, b) if ea <= eb else (b, a)
+        clearance = max(0.65, (vehicles.HALF_L[lead.kind] + vehicles.HALF_L[follow.kind] + 1.5)
+                        / max(4.0, min(lead.v, follow.v)))
+        return abs(ea - eb) >= clearance
 
     def _queue_pressure(self, move):
         """Standing cars per lane, with a memory that survives a brief burst of movement."""
@@ -4569,6 +4675,7 @@ class Traffic:
         self._coordinate_narrow_roads(narrow_occupants)
         self._coordinate_pullouts(narrow_cars)
         self._coordinate_jams(on_edge)
+        self.merge_go.clear()
         self._reserve_exits(mine)
         retreating = {self.internal_links.get(c.e) for c in self.cars if c.rev_box}
         keep = []
@@ -4765,7 +4872,8 @@ class Traffic:
                 # Accelerate promptly into a clear opening while keeping every existing speed and stop limit.
                 clear_gap = (not at_red and stop is None and ped_gap is None and cg is None
                              and c.rev <= 0 and c.ghost <= 0 and vlim > 2.0
-                             and (c.v < 2.0 or ((follow_route or gap is not None) and vlim > c.v + 1.0))
+                             and (c.v < 2.0 or ((follow_route or gap is not None) and vlim > c.v + 1.0)
+                                  or (c in self.merge_go and vlim > c.v + 1.0))
                              and (gap is None or gap > 2.0 * vehicles.HALF_L[c.kind]))
                 entry_boost = 1.5 if clear_gap else (1.2 if follow_route and not at_red else 1.0)
                 c.v = min(vlim, c.v + entry_boost * min(3.2, vehicles.PERF[c.kind][1] * 0.4) * dt)
@@ -5073,6 +5181,10 @@ class Sim:
     # ---------------------------------------------------------------- helpers
     def ev(self, _kind, **kw):
         self.events.append((_kind, kw))
+        if _kind == "horn":
+            body = kw.get("body")
+            if body is not None and getattr(self, "peds", None) is not None:
+                self.honk(body.x, body.y)
 
     def _pay(self, amount, x, y):
         """Денари for mayhem: destruction, car hits, run-over people, punches."""
@@ -5389,6 +5501,19 @@ class Sim:
                     n += 1
                     self.ev("shout", text=talk.react("gun", p.arch, self, talk.GUN_PANIC, rng), x=p.x, y=p.y,
                             who=vehicles.ped_who(p))
+
+    def honk(self, x, y, r=32.0):
+        """Nearby walkers make room when a vehicle sounds its horn."""
+        for p in self.peds.list:
+            dx, dy = p.x - x, p.y - y
+            d2 = dx * dx + dy * dy
+            if p.mode not in ("walk", "brawl") or d2 >= r * r:
+                continue
+            d = math.sqrt(d2)
+            if d < 1e-4:
+                dx, dy, d = 1.0, 0.0, 1.0
+            p.mode, p.t, p.foe = "flee", self.rng.uniform(2.2, 3.2), None
+            p.vx, p.vy = dx / d * 4.2, dy / d * 4.2
 
     def blast(self, x, y):
         """Rocket impact: burning wrecks, people thrown, a crater."""

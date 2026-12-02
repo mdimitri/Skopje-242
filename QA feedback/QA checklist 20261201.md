@@ -15,8 +15,8 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 11. [ ] people should not walk all the time on the medians, try to go on the sidewalks
 12. [ ] dumpsters should be on the sidewalks, never on the asphalt, no one bit
 13. [ ] cars that almost touch or touch slightly should not stop completely, they should try to swerver and move around eachother even if they slightly bump
-14. [ ] cars merging on the same lane immediately give right of way to eachother without stopping, one slows down, one speeds up and they merge quickly
-15. [ ] when you honk pedestrians run away or jump away
+14. [x] cars merging on the same lane immediately give right of way to eachother without stopping, one slows down, one speeds up and they merge quickly
+15. [x] when you honk pedestrians run away or jump away
 16. [ ] some cars collide with eachother and their models intersect, this should not happen
 17. [x] the menu needs an fps counter to be enabled, by default on ant is the middle top
 18. [ ] the radio icon needs to be 50% bigger as with the widgets to change songs, as you walk or drive 1-2-3-4-5 change stations (hit the same number to turn the radio off, as a toggle) and < > change songs
