@@ -2649,9 +2649,13 @@ class Traffic:
         for i, (move, angle) in zip((incoming,) + path, plan):
             edge = w.edges[i[0]]
             junction = self.junction_complex.get(edge["b" if i[1] == 1 else "a"])
-            rotation = rotation + angle if junction is not None and junction == group else angle
+            if junction is not None and junction == group:
+                curve = math.remainder(self._head(edge, i[1], True) - self._head(edge, i[1], False), math.tau)
+                rotation += abs(angle) + abs(curve)
+            else:
+                rotation = abs(angle)
             group = junction
-            if group is not None and abs(rotation) > self.UTURN:
+            if group is not None and rotation > self.UTURN:
                 return False                        # don't route a trip back around a large junction
         c.nxt, c.turn = plan[0]
         c.nx2, c.goal = plan[1:] or None, goal
@@ -3850,10 +3854,16 @@ class Traffic:
     def _complex_movement(self, approach, slots, group):
         """Entry heading and net turn through the crossing, independent of the intermediate edges."""
         entry = self._head(self.w.edges[approach[0]], approach[1], True)
+        previous, sweep = approach, 0.0
         for (ei, direction, _), _end in slots:
+            move = (ei, direction)
+            sweep += abs(turn_angle(self.w.edges, previous, move))
             if self.internal_links.get(ei) != group:
-                exit_heading = self._head(self.w.edges[ei], direction, False)
-                return entry, abs(math.remainder(exit_heading - entry, math.tau))
+                return entry, sweep
+            road = self.w.edges[ei]
+            sweep += abs(math.remainder(self._head(road, direction, True)
+                                        - self._head(road, direction, False), math.tau))
+            previous = move
         return entry, math.pi
 
     def _reserve_exits(self, mine):

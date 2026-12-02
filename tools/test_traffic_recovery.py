@@ -248,6 +248,35 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.step(tr, 8)
         self.assertIn(c.e, (1, 5))
 
+    def test_gradual_duplicate_right_turn_uses_the_slip(self):
+        edges = [
+            road(0, 1, (-60, 0), (0, 0), ow=True),
+            road(1, 2, (0, 0), (14, 5), ow=True),
+            road(2, 3, (14, 5), (26, 15), ow=True),
+            road(3, 4, (26, 15), (33, 30), ow=True),
+            road(1, 5, (0, 0), (10, 12), ow=True),
+            road(5, 4, (10, 12), (33, 30), ow=True),
+            road(4, 6, (33, 30), (40, 70), ow=True),
+        ]
+        edges[4]["cls"] = edges[5]["cls"] = "tertiary_link"
+        tr = setup(*edges)
+        for i in range(3):
+            self.assertLess(turn_angle(edges, (i, 1), (i + 1, 1)), 0.5)
+        self.assertEqual(fastest_route(tr.w, 1, 6, (40, 70), incoming=(0, 1)), ((4, 1), (5, 1), (6, 1)))
+
+    def test_junction_complex_counts_the_turns_in_a_loop(self):
+        edges = [
+            road(0, 1, (-30, 0), (0, 0), ow=True),
+            road(1, 2, (0, 0), (0, -8), ow=True),
+            road(2, 3, (0, -8), (-8, -8), ow=True),
+            road(3, 4, (-8, -8), (-8, 2), ow=True),
+            road(4, 5, (-8, 2), (25, 2), ow=True),
+        ]
+        tr = setup(*edges)
+        tr.internal_links.update({1: 1, 2: 1, 3: 1})
+        slots = [((i, 1, 0), edges[i]["len"]) for i in range(1, 5)]
+        self.assertGreater(tr._complex_movement((0, 1), slots, 1)[1], tr.UTURN)
+
     def test_shallow_right_slip_uses_outer_lane(self):
         edges = [road(0, 1, (-60, 0), (0, 0), 9, True, lanes=3),
                  road(1, 2, (0, 0), (80, 0), 9, True, lanes=3),
@@ -1078,6 +1107,39 @@ class ArticulatedBusTest(unittest.TestCase):
                 self.assertAlmostEqual(body.x, 35 - 1.8 * sign, delta=0.5)
                 self.assertAlmostEqual(body.h, sign * math.pi / 2, delta=0.1)
                 self.assertGreater(bend, 0.4)
+
+    def test_route_bus_moves_left_before_entering_a_left_turn(self):
+        from transit import Bus, Line, Transit
+        world = SimpleNamespace(hilly=False, surface=lambda *_: 1)
+        transit = Transit.__new__(Transit)
+        transit.sim = SimpleNamespace(w=world)
+        transit._lane = lambda *_: (5.4, 7.2, 0.0, 10.0, 1.8)
+        transit._near = lambda *_, **_kw: []
+        transit._squeeze = lambda _: 0.0
+        transit._posts = lambda *_: (0.0, False)
+        transit._gap = lambda _: None
+        transit._pedestrian_in_path = lambda _: False
+        for kind in (BUS, ARTIC_BUS):
+            with self.subTest(kind=kind):
+                line = Line({"ref": "QA"}, [(0, 0), (40, 0), (80, 0), (120, 0), (120, -40), (120, -90)])
+                body = Body(65, 5.4, 0, kind, 0)
+                body.vx = 7.0
+                bus = Bus(line, body, 1)
+                transit._near = lambda *_, **_kw: [(-5.0, 1.8, 0.9, 8.0)]
+                transit._drive(bus, 1 / 30)
+                self.assertEqual(bus.lane_off, 5.4)
+                transit._near = lambda *_, **_kw: []
+                for _ in range(600):
+                    transit._drive(bus, 1 / 30)
+                    drive(body, *body.ctl, 1 / 30, world)
+                    if body.x > 105:
+                        break
+                self.assertGreater(body.x, 105)
+                self.assertLess(abs(body.y - 1.8), 0.5)
+                for _ in range(450):
+                    transit._drive(bus, 1 / 30)
+                    drive(body, *body.ctl, 1 / 30, world)
+                self.assertLess(body.y, -20.0)
 
     def test_bellows_joins_both_sections_at_full_lock(self):
         import gl3d

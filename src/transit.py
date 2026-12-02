@@ -577,13 +577,15 @@ class Transit:
         dd = math.hypot(ddx, ddy) or 1.0
         nx, ny = -ddy / dd, ddx / dd
         w = self.sim.w
-        right, hw, _, ahead_limit = self._lane(ln, j)
+        right, hw, _, ahead_limit = self._lane(ln, j)[:4]
         kb = bus.i                                                  # the vertex just behind the bus: where the road is now
         while kb > 0 and ln.cum[kb] > s_bus:
             kb -= 1
         while kb < len(ln.pts) - 2 and ln.cum[kb + 1] <= s_bus:
             kb += 1
-        r_b, hw_b, left, limit = self._lane(ln, kb)
+        lane_info = self._lane(ln, kb)
+        r_b, hw_b, left, limit = lane_info[:4]
+        left_lane = lane_info[4] if len(lane_info) > 4 else r_b
         if kb < j:                                                  # a road that widens or forks gives the wider lane only from
             right, hw = min(right, r_b), min(hw, hw_b)              # narrowing is still anticipated from the look-ahead
         off = max(right, hw - vehicles.DIMS[b.kind][1] / 2 - 0.4) if bus.next_stop - s_bus < 40.0 else right
@@ -601,7 +603,31 @@ class Transit:
             k2 += 1
         h_road = math.atan2(ln.pts[k2][1] - ln.pts[max(k2 - 1, 0)][1], ln.pts[k2][0] - ln.pts[max(k2 - 1, 0)][0])
         bus.lat = lat
-        want = self._squeeze(bus)                                   # round a parked car: just as far out as it takes,
+        base_heading = math.atan2(by_ - ay, bx_ - ax)
+        left_turn = math.inf
+        for k in range(seg + 1, len(ln.pts) - 1):
+            distance = ln.cum[k] - s_bus
+            if distance > 80.0 or distance > bus.next_stop - s_bus:
+                break
+            a, z = ln.pts[k], ln.pts[k + 1]
+            bend = _wrap(math.atan2(z[1] - a[1], z[0] - a[0]) - base_heading)
+            if bend <= -0.5:
+                left_turn = distance
+                break
+            if bend >= 0.5:
+                break
+        lining_up = left_turn < math.inf and left_lane < r_b - 0.5
+        lined_up = lat <= left_lane + 0.45
+        if lining_up:
+            hw_bus = vehicles.HALF_W[b.kind]
+            if lined_up or not any(abs(side - left_lane) < hw_bus + width + 0.2
+                                   and gap < 6.0 + abs(vf) and gap + 2.0 * vehicles.HALF_L[b.kind] > -12.0 - speed
+                                   for gap, side, width, speed in self._near(bus, reach=30.0, rear=25.0)):
+                off = left_lane
+            if not lined_up:
+                h_road = base_heading
+            bus.lane_off = off
+        want = 0.0 if lining_up else self._squeeze(bus)                                   # round a parked car: just as far out as it takes,
         if want < 0 and self._blocked(bus, want, moving=True):      # starting early, and only into a free lane
             want = 0.0
         post, crawl = self._posts(bus, off + want)                  # and clear of lamp posts, signs and shelters at the kerb
@@ -635,7 +661,6 @@ class Transit:
             return
         to_stop = bus.next_stop - s_bus
         signal = 0
-        base_heading = math.atan2(by_ - ay, bx_ - ax)
         for k in range(seg + 1, len(ln.pts) - 1):
             distance = ln.cum[k] - s_bus
             if distance > 40.0 or distance > to_stop:
@@ -650,6 +675,8 @@ class Transit:
                 brake_speed(ln.cum[j] - s_bus - 2.0, 2.2, ahead_limit * TRAFFIC_SPEED_FACTOR))
         v = min(v, brake_speed(to_stop - 1.5, 1.9))
         v = min(v, self._corner_v(ln, seg, s_bus))
+        if lining_up and not lined_up:
+            v = min(v, brake_speed(left_turn - vehicles.HALF_L[b.kind] - 2.0, 2.2))
         if articulated and b.trh is not None:
             v = min(v, 12.5 - 8.0 * abs(_wrap(b.trh - b.h)) / vehicles.ARTIC_JACK)
         g = self._gap(bus)
@@ -984,10 +1011,10 @@ class Transit:
         self.movers = keep
 
     def _lane(self, ln, j):
-        """Rightmost lane centre, road half width, left limit of travel and speed at a route vertex."""
+        """Right lane centre, half width, left boundary, speed and left lane centre at a route vertex."""
         r = ln.lane.get(j)
-        if r is None or len(r) < 4:
-            r = (1.8, 3.5, 0.0, 8.3)
+        if r is None or len(r) < 5:
+            r = (1.8, 3.5, 0.0, 8.3, 1.8)
             w = self.sim.w
             x, y = ln.pts[j]
             a, b_ = ln.pts[max(j - 1, 0)], ln.pts[min(j + 1, len(ln.pts) - 1)]
@@ -1007,19 +1034,19 @@ class Transit:
                         s0, s1 = e["cum"][k:k + 2]
                         hw = half_width(e, s0 + (s1 - s0) * t)
                         direction = 1 if alignment > 0 else -1
-                        lane = actors.Traffic.lanes_of(e, direction)[-1]
+                        lanes = actors.Traffic.lanes_of(e, direction)
                         scale = hw * 2 / e["w"]
-                        bd, r = d, (lane * scale, hw, lane_bounds(e, direction)[0] * scale, e["speed"])
+                        bd, r = d, (lanes[-1] * scale, hw, lane_bounds(e, direction)[0] * scale, e["speed"], lanes[0] * scale)
             ln.lane[j] = r
         return r
 
-    def _near(self, bus, standing=False, moving=False, reach=40.0, buses=True):
+    def _near(self, bus, standing=False, moving=False, reach=40.0, buses=True, rear=0.0):
         """Things on the road ahead of the bus, measured along its line: [(distance of their rear past the bus front,
         lateral offset, half width across the line, speed along the line)]."""
         sim, b, ln = self.sim, bus.body, bus.line
         L = vehicles.DIMS[b.kind][0] / 2
         skip = {id(o.body) for o in self.buses} if not buses else ()
-        r2 = (reach + L + 8.0) ** 2
+        r2 = (max(reach, rear) + L + 8.0) ** 2
         bx0, by0 = b.x, b.y
         rb2 = (reach + L + 8.0 + 30.0) ** 2                          # a body's parts (trailer, bendy rear) can sit up to ~30 m from its centre
         objs = [(x, y, h, hw, hl, o.az, o.vx, o.vy) for o in sim.bodies
@@ -1056,7 +1083,7 @@ class Transit:
                             ca, sa = abs(math.cos(h) * ux + math.sin(h) * uy), abs(-math.sin(h) * ux + math.cos(h) * uy)
                             best = (ln.cum[k] + t, lt, ca * hw + sa * hl, ca * hl + sa * hw, max(0.0, vx * ux + vy * uy))
                 k += 1
-            if best is not None and best[0] + best[3] > bus.s - L:          # not yet wholly behind the bus
+            if best is not None and best[0] + best[3] > bus.s - L - rear:          # not yet wholly behind the bus
                 out.append((best[0] - best[3] - bus.s - L, best[1], best[2], best[4]))
         return out
 

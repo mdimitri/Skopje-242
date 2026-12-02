@@ -132,8 +132,12 @@ def _slip_bypasses(world):
                 while todo:
                     cost, at, prev, path = heapq.heappop(todo)
                     if at == merge:
-                        banned.update((a, b) for a, b in zip((incoming,) + path, path)
-                                      if turn_angle(edges, a, b) >= 0.5)
+                        turns = [(turn_angle(edges, a, b), a, b) for a, b in zip((incoming,) + path, path)]
+                        sharp = [(a, b) for angle, a, b in turns if angle >= 0.5]
+                        if not sharp and turns and sum(angle for angle, _, _ in turns) >= 0.55:
+                            _, a, b = max(turns)
+                            sharp = [(a, b)]
+                        banned.update(sharp)
                         break
                     if prev in seen or len(path) >= 8:
                         continue
@@ -171,12 +175,13 @@ def movement_lanes(world, incoming, outgoing, angle):
     slip = right_slip(world, incoming, outgoing, angle)
     if abs(angle) > 2.2:
         return [0]
-    if angle >= 0.5 or slip:
+    if angle > 0.0 or slip:
         bypasses = getattr(world, "_slip_bypasses", None)
         if bypasses is None:
             bypasses = world._slip_bypasses = _slip_bypasses(world)
         if (incoming, outgoing) in bypasses:
             return []
+    if angle >= 0.5 or slip:
         lanes = turn_lanes(edge, direction, max(0.5, angle))
         curb = lane_count(edge, direction) - 1
         if lanes is None:
