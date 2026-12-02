@@ -38,6 +38,7 @@ CLEAR_Q = 2.4                   # headroom for a walkway under a deck on the qua
 MAX_LIFT = 0.15                 # ... at most this grade from the deck's ends
 DECK_G = 0.10                   # steepest grade a deck over the quays keeps between its lifts
 FOOTISH = ("footway", "cycleway", "path", "bridleway", "track")
+RIVER_PATH_W = 4.2                # shared running / cycling route, two 2.1 m lanes
 C_NONE, C_WATER, C_STONE, C_PROM, C_GRASS, C_WALL = 0, 1, 2, 3, 4, 5
 
 
@@ -463,6 +464,7 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
 
     # ---- lower promenade: paths running along the water, with room for the bank above them
     PB = [0.25, 0.1]                                    # progress range of the running promenade() pass
+    shared_paths = {}
 
     def promenade():
         for ch in chains:
@@ -483,13 +485,31 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
             d, j, t, side = _pieces(nearest_bank, P[:, 0], P[:, 1])
             gd = np.abs(np.gradient(d, 2.0)) if len(d) > 2 else np.zeros_like(d)
             use = (d >= -0.5) & (d <= LOW_D) & (gd < 0.45)
-            hw_ = max(rd["w"], 2.0) / 2
+            quay_path = rd["cls"] in ("footway", "cycleway", "path", "pedestrian")
+            hw_ = max(rd["w"], RIVER_PATH_W if quay_path else 2.0) / 2
             if use.any():                   # the bank between the path and protected ground (a street, its pavement,
                 drop = np.maximum(T.h(P[:, 0], P[:, 1]) - _pieces(level, P[:, 0], P[:, 1]) - RISE, 0.0)      # a building) must fit
                 use &= _pieces(prot_dist, P[:, 0], P[:, 1]) >= drop / KP + hw_ + MARGIN
             if not use.any():
                 continue
             nlow += 1
+            if quay_path and use.mean() >= 0.6:
+                rd["w"] = max(rd["w"], RIVER_PATH_W)
+                key = rd.get("id", ri_)
+                if key not in shared_paths:
+                    paths = []
+                    i = 0
+                    while i < len(use):
+                        if not use[i]:
+                            i += 1
+                            continue
+                        j = i
+                        while j + 1 < len(use) and use[j + 1]:
+                            j += 1
+                        if j - i >= 1:
+                            paths.append(P[i:j + 1].copy())
+                        i = j + 1
+                    shared_paths[key] = paths
             rch = np.maximum(d, 0.0) + hw_ + MARGIN
             for k in np.nonzero(use)[0]:
                 ci, kk = int(E[j[k], 5]), int(E[j[k], 6])
@@ -735,7 +755,7 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
         return None, {}
     ov = Overlay(hx, hy, idx, np.stack(Ds), np.stack(Cs))
     log(f"[quays] overlay: {len(Ds)} tiles of {TILE} m ({len(Ds) * (TILE + 1) ** 2 * 5 / 1e6:.1f} MB)")
-    return ov, {"chains": chains, "E": E}
+    return ov, {"chains": chains, "E": E, "shared_paths": list(shared_paths.values())}
 
 
 # --------------------------------------------------------------------------------------------- 3D: steps and copings
@@ -797,12 +817,36 @@ def _shade(col, k):
 
 
 def furnish(T, edges, info, add, chunk_of, mat, log=print):
-    """Steps where a walkway climbs a quay slope, and a stone coping along the top of the river revetments."""
+    """Shared river paths, quay steps and a stone coping along the top of the river revetments."""
     ov = getattr(T, "q", None)
     if ov is None:
         return 0
     M = _Mesh(add, chunk_of, mat)
     nst = 0
+    nmark = 0
+    for path in info.get("shared_paths", ()):
+        for P in path:
+            if len(P) < 2:
+                continue
+            lengths = np.hypot(*np.diff(P, axis=0).T)
+            s = np.concatenate([[0.0], np.cumsum(lengths)])
+            if s[-1] < 2.0:
+                continue
+            for start in np.arange(0.0, s[-1] - 1.0, 6.0):
+                end = min(start + 2.5, s[-1])
+                a = np.array([np.interp(start, s, P[:, 0]), np.interp(start, s, P[:, 1])])
+                b = np.array([np.interp(end, s, P[:, 0]), np.interp(end, s, P[:, 1])])
+                dx, dy = b - a
+                length = math.hypot(dx, dy)
+                if length < 1e-6:
+                    continue
+                nx_, ny_ = -dy / length * 0.06, dx / length * 0.06
+                p0, p1 = a + (nx_, ny_), b + (nx_, ny_)
+                p2, p3 = b - (nx_, ny_), a - (nx_, ny_)
+                top = [float(T.hs(x, y)) + 0.10 for x, y in (p0, p1, p2, p3)]
+                M.quad((p0[0], top[0], p0[1]), (p1[0], top[1], p1[1]),
+                       (p2[0], top[2], p2[1]), (p3[0], top[3], p3[1]), (210, 198, 155))
+                nmark += 1
     for e in edges:
         if e["cls"] not in STAIR_CLS or e.get("bridge") or len(e["pts"]) < 2:
             continue
@@ -880,7 +924,7 @@ def furnish(T, edges, info, add, chunk_of, mat, log=print):
                 M.box(corners, top, bot, _shade(C_COPING, 1.0), _shade(C_COPING, 0.8))
                 ncp += 1
     nv = M.flush()
-    log(f"[quays] {nst} flights of steps, {ncp * 2 / 1000:.1f} km of coping, {nv / 1e6:.2f} M vertices")
+    log(f"[quays] {nst} flights of steps, {nmark} shared-path lane marks, {ncp * 2 / 1000:.1f} km of coping, {nv / 1e6:.2f} M vertices")
     return nv
 
 

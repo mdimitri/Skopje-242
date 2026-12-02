@@ -12,7 +12,7 @@ import raylib as RL
 
 V3 = rl.Vector3
 SIZE = 512
-GRID = 28                        # the overlay is a GRID x GRID mesh draped over the terrain
+GRID = 56                        # the finer grid follows slopes without light pools clipping through terrain
 LIFT = 0.28                      # metres above the ground: above the 0.16 m pavements
 WIN_R = 90.0                     # windows glow within this distance of the view centre (top-down); STREET_WIN_R in street view
 STREET_WIN_R = 190.0             # the street view sees far down the street: all those facades get lit windows too
@@ -145,7 +145,13 @@ class LightMap:
             zs = self.oz + self._axis * (self.span / GRID)
             x, z = np.meshgrid(xs, zs)
             self._positions[:, 0] = x.ravel()
-            self._positions[:, 1] = (self.w.th_v(x, z).ravel() if self.w.hilly else 0.0) + LIFT
+            ground = self.w.th_v(x, z).ravel() if self.w.hilly else np.zeros(x.size, np.float32)
+            if getattr(self.w, "dgrid", None):
+                for i, (px, pz) in enumerate(zip(x.ravel(), z.ravel())):
+                    deck = self.w.deck_h(float(px), float(pz))
+                    if deck is not None and deck > ground[i]:
+                        ground[i] = deck
+            self._positions[:, 1] = ground + LIFT
             self._positions[:, 2] = z.ravel()
             self._uv[:, 0] = ((x - self.ox) / self.span).ravel()
             self._uv[:, 1] = (1.0 - (z - self.oz) / self.span).ravel()

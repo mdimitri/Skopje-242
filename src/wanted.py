@@ -145,6 +145,9 @@ class Unit:
         self.pass_side = 1 if random.random() < 0.5 else -1
         self.cars = []                         # roadblock: its cars
         self.centre = None
+        self.spike = None
+        self.spike_hit = False
+        self.barricades = []
         self.out_t = 0.0                       # seconds the crew has been out (a patrol car lets them go after a while)
 
 
@@ -182,6 +185,7 @@ class Wanted:
         self._errors = 0
         self._cfg_stars = 0
         self.flash = 0.0                 # HUD: flashing phase
+        self.arrest_until = 0.0          # suppress reports witnessed during the arrest and release sequence
         self.log = print
         sim.clear_wanted = self.clear_respray            # stations.py calls this after the expensive re-spray
         try:                                             # one pad and one parked police helicopter per station (yard or roof)
@@ -259,7 +263,19 @@ class Wanted:
             self._own.add(id(me.car))
         self.hostile_t = max(0.0, self.hostile_t - dt)
         self.cop_hurt_t = max(0.0, self.cop_hurt_t - dt)
+        if self.t < self.arrest_until:
+            self.heat, self.level, self.state = 0.0, 0, "none"
+            self.pending = []
+            self._ev_seen = len(sim.events)
+            self._tick_units(dt, me)
+            return
         self._scan_events(me)
+        if self.t < self.arrest_until:
+            self.heat, self.level, self.state = 0.0, 0, "none"
+            self.pending = []
+            self._ev_seen = len(sim.events)
+            self._tick_units(dt, me)
+            return
         self._watch_police()
         self._phone(dt)
         if self.level == 0:
@@ -585,6 +601,15 @@ class Wanted:
     def _heli_los(self, b, me):
         return self._heli_los_to(b, me.x, me.y)
 
+    def _beam_spot_free(self, u, point):
+        for other in self.units:
+            if other is u or other.role != "heli" or other.state == "leave":
+                continue
+            spot = other.beam_goal if other.beam_goal is not None else other.beam_xy
+            if spot is not None and math.hypot(point[0] - spot[0], point[1] - spot[1]) < 13.0:
+                return False
+        return True
+
     def _searchlight_goal(self, u, b, me, sees):
         cx, cy = (me.x, me.y) if sees else self.last_seen
         r0, r1 = (4.0, 20.0) if sees else (12.0, 52.0)
@@ -592,23 +617,12 @@ class Wanted:
             a = self.rng.random() * math.tau
             r = self.rng.uniform(r0, r1)
             point = (cx + math.cos(a) * r, cy + math.sin(a) * r)
-            if not self._heli_los_to(b, *point):
-                continue
-            if any(other is not u and other.role == "heli" and other.state != "leave"
-                   and (other.beam_goal or other.beam_xy) is not None
-                   and math.hypot(point[0] - (other.beam_goal or other.beam_xy)[0],
-                                  point[1] - (other.beam_goal or other.beam_xy)[1]) < 13.0
-                   for other in self.units):
+            if not self._heli_los_to(b, *point) or not self._beam_spot_free(u, point):
                 continue
             return point
-        if sees and self._heli_los_to(b, me.x, me.y):
-            point = (me.x, me.y)
-            if not any(other is not u and other.role == "heli" and other.state != "leave"
-                       and (other.beam_goal or other.beam_xy) is not None
-                       and math.hypot(point[0] - (other.beam_goal or other.beam_xy)[0],
-                                      point[1] - (other.beam_goal or other.beam_xy)[1]) < 13.0
-                       for other in self.units):
-                return point
+        point = (me.x, me.y)
+        if sees and self._heli_los_to(b, *point) and self._beam_spot_free(u, point):
+            return point
         return None
 
     def _sight(self, dt, me):
@@ -677,6 +691,10 @@ class Wanted:
 
     def clear(self, reason):
         """Stars gone: the units drive / walk / fly off (and are removed once out of sight)."""
+        if reason == "busted":
+            self.arrest_until = self.t + 15.0
+        elif reason in ("off", "wasted"):
+            self.arrest_until = 0.0
         had = self.level > 0
         self.heat, self.level, self.state = 0.0, 0, "none"
         self.sight_t = self.evade_t = 0.0

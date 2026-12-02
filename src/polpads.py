@@ -151,14 +151,29 @@ def draw(sim, in_rect):
         rl.draw_cube(V3(hx_ - 0.6 * k, g_ + 0.1, hy_), 1.9 * k, 0.04, 0.7, rl.Color(236, 236, 240, 255))
 
 
-def draw_beams(sim, in_rect):
-    """The chase helicopters' searchlights: a tapering pale cone, capped at 500 m and strongest at night."""
+def draw_beams(sim, in_rect, cam=None):
+    wd = getattr(sim, "wanted", None)
+    if wd is None or not wd.units:
+        return
+    if cam is not None:
+        rl.begin_mode_3d(cam)
+    try:
+        _draw_beams(sim, in_rect)
+    finally:
+        if cam is not None:
+            rl.end_mode_3d()
+
+
+def _draw_beams(sim, in_rect):
+    """The chase helicopters' tapering searchlights and their soft ground pools."""
     wd = getattr(sim, "wanted", None)
     if wd is None or not wd.units:
         return
     dark = getattr(sim.clock, "dark", 0.0)
-    a = int(26 + 120 * dark)
+    a = int(8 + 72 * dark)
     V3 = rl.Vector3
+    import fx
+    spot_tex = fx.soft_id()
     rl.begin_blend_mode(rl.BLEND_ADDITIVE)
     rl.rl_draw_render_batch_active()
     rl.rl_disable_depth_mask()                       # the glow must not write depth: it was hiding the hero (and anything drawn after it) inside the cone
@@ -183,11 +198,86 @@ def draw_beams(sim, in_rect):
             t0, t1 = i / 8.0, (i + 1) / 8.0
             p0 = tuple(v0 + v * t0 for v0, v in zip(start, segment))
             p1 = tuple(v0 + v * t1 for v0, v in zip(start, segment))
-            alpha = int(a * k * (1.0 - 0.55 * t0))
+            alpha = int(a * k * (1.0 - 0.62 * t0))
             col = rl.Color(255, 250, 215, alpha)
             rl.draw_cylinder_ex(V3(*p0), V3(*p1), 0.12 + 3.28 * t0, 0.12 + 3.28 * t1, 12, col)
         if reaches_ground:
-            rl.draw_cylinder(V3(tx, tz + 0.06, ty), 3.4, 3.4, 0.04, 20, rl.Color(255, 250, 220, int(min(255, (60 + 150 * dark) * k))))
+            rl.rl_draw_render_batch_active()
+            rl.rl_set_texture(spot_tex)
+            rl.rl_begin(rl.RL_QUADS)
+            rl.rl_color4ub(255, 250, 220, int((18 + 104 * dark) * k))
+            size, h = 4.2, tz + 0.08
+            rl.rl_tex_coord2f(0.0, 0.0)
+            rl.rl_vertex3f(tx - size, h, ty - size)
+            rl.rl_tex_coord2f(1.0, 0.0)
+            rl.rl_vertex3f(tx + size, h, ty - size)
+            rl.rl_tex_coord2f(1.0, 1.0)
+            rl.rl_vertex3f(tx + size, h, ty + size)
+            rl.rl_tex_coord2f(0.0, 1.0)
+            rl.rl_vertex3f(tx - size, h, ty + size)
+            rl.rl_end()
+            rl.rl_draw_render_batch_active()
+            rl.rl_set_texture(0)
     rl.end_blend_mode()
     rl.rl_draw_render_batch_active()
     rl.rl_enable_depth_mask()
+
+
+def draw_roadblocks(sim, in_rect):
+    """Raised tire spikes and wanted-level barricades, fitted to the road surface."""
+    wd = getattr(sim, "wanted", None)
+    if wd is None or not wd.units:
+        return
+    V3 = rl.Vector3
+    rl.begin_blend_mode(rl.BLEND_ALPHA)
+    rl.rl_draw_render_batch_active()
+    rl.rl_disable_depth_mask()
+    for u in wd.units:
+        if u.role != "block":
+            continue
+        spike = getattr(u, "spike", None)
+        if spike is not None and in_rect(spike[0], spike[1]):
+            sx, sy, ex, ey, width, away = spike
+            nx, ny = -ey, ex
+            h = sim.w.level(sx, sy, float("inf"))
+            rl.rl_push_matrix()
+            rl.rl_translatef(sx, h + 0.08, sy)
+            rl.rl_rotatef(math.degrees(math.atan2(-ny, nx)), 0.0, 1.0, 0.0)
+            rl.draw_cube(V3(0, 0, 0), width, 0.12, 0.52, rl.Color(42, 48, 54, 255))
+            rl.rl_pop_matrix()
+            teeth = max(3, int(width / 0.7))
+            rl.rl_draw_render_batch_active()
+            rl.rl_begin(rl.RL_TRIANGLES)
+            rl.rl_color4ub(192, 198, 202, 255)
+            for i in range(teeth):
+                off = ((i + 0.5) / teeth - 0.5) * width
+                cx, cy = sx + nx * off, sy + ny * off
+                half = min(0.17, width / teeth * 0.38)
+                points = ((cx - nx * half, h + 0.14, cy - ny * half),
+                          (cx + nx * half, h + 0.14, cy + ny * half),
+                          (cx + ex * away * 0.16, h + 0.31, cy + ey * away * 0.16))
+                for px, ph, py in points:
+                    rl.rl_vertex3f(px, ph, py)
+            rl.rl_end()
+            rl.rl_draw_render_batch_active()
+        for bx, by, ex, ey, width in getattr(u, "barricades", ()):
+            if not in_rect(bx, by):
+                continue
+            nx, ny = -ey, ex
+            h = sim.w.level(bx, by, float("inf"))
+            segments = max(2, int(math.ceil(width / 1.1)))
+            seg_w = width / segments + 0.04
+            angle = math.degrees(math.atan2(-ny, nx))
+            for i in range(segments):
+                off = ((i + 0.5) / segments - 0.5) * width
+                cx, cz = bx + nx * off, by + ny * off
+                col = rl.Color(230, 46, 34, 255) if i % 2 == 0 else rl.Color(240, 240, 234, 255)
+                for height in (0.55, 1.02):
+                    rl.rl_push_matrix()
+                    rl.rl_translatef(cx, h + height, cz)
+                    rl.rl_rotatef(angle, 0.0, 1.0, 0.0)
+                    rl.draw_cube(V3(0, 0, 0), seg_w, 0.24, 0.2, col)
+                    rl.rl_pop_matrix()
+    rl.rl_draw_render_batch_active()
+    rl.rl_enable_depth_mask()
+    rl.end_blend_mode()

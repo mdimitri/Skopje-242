@@ -436,7 +436,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         sl = world.slope_at(p.x, p.y, fx, fy, az, 1.4)
         slope_force = world.G * sl / math.sqrt(1.0 + sl * sl)
         if sl > 0.0:
-            slope_force = min(slope_force, ACC * 0.35)       # keep the uphill pull at about 60% of the rated pace
+            slope_force = min(slope_force, ACC * 0.4)        # keep at least 60% of the rated pull uphill
         vf -= slope_force * dt
         if handbrake and throttle == 0 and abs(vf) < 1.5 and abs(world.G * sl) < 6.0:      # parking brake holds
             vf = 0.0
@@ -4949,7 +4949,7 @@ class Traffic:
             vmax = min(e["speed"] * min(c.pace, TRAFFIC_SPEED_FACTOR), vehicles.PERF[c.kind][0] * 0.9, vehicles.MAX_ROAD_SPEED * 0.9)
             if w.hilly:                                           # engines labour uphill, brakes hold downhill
                 sl = c.pitch
-                vmax *= max(0.4, 1.0 - 4.5 * sl) if sl > 0 else 1.0
+                vmax *= max(0.6, 1.0 - 4.5 * sl) if sl > 0 else 1.0
             end_node = e["b"] if c.d == 1 else e["a"]
             if e["ow"] and not w.out.get(end_node) and L - c.s < self.APPR:
                 if self._d2(c.x, c.y, fx, fy) > 90 ** 2:
@@ -5864,6 +5864,16 @@ class Sim:
         if tr is not None:                                         # get off, only while the train stands in a station
             if tr.v < 0.1 and tr.wait > 0:
                 self.train_ride = None
+                if tr.last_stop is not None:
+                    px, py, _z, _h = tr.line.at(tr.last_stop)
+                    st = min(getattr(self.w, "stations", ()) or (), key=lambda q: (q[1] - px) ** 2 + (q[2] - py) ** 2, default=None)
+                    if st is not None and math.hypot(st[1] - px, st[2] - py) < 40.0:
+                        ex, ey = st[1] - math.sin(st[3]) * 8.0, st[2] + math.cos(st[3]) * 8.0
+                        self.walker.x, self.walker.y = ex, ey
+                        self.walker.az, self.walker.z = self.w.ground_y(ex, ey), 0.0
+                        self.walker.vx = self.walker.vy = self.walker.vz = 0.0
+                        self.walker.land_v = 0.0
+                        self.walker.lx, self.walker.ly = ex, ey
                 self.ev("alight", train=True)
             return False
         for t in self.trains.trains:
@@ -6365,8 +6375,8 @@ class Sim:
                     if w.wet(wk.x, wk.y, wk.az):
                         ev("splash", x=wk.x, y=wk.y, big=v > 5.0)
                         v *= 0.3
-                    if v > 8.5:
-                        dmg = (v - 8.5) * 8.0
+                    if v > 7.5:
+                        dmg = (v - 7.5) * 12.0
                         wk.health -= dmg
                         wk.hurt_t = 0.5
                         if wk.health <= 0:

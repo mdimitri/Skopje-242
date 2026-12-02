@@ -1835,12 +1835,24 @@ def paint_scheme(kind, color, player=False):
 def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, door=None):
     """car_arrays plus a material tag in uv.x for the gloss shader: 1 = paint, 2 = glass, 0 = matte.  The default shader
     samples a 1x1 white texture, so the tag changes nothing when gloss is off."""
+    kind %= V.N
     if carmesh.has(V.IDS[kind % V.N]):
-        return _mesh_arrays(kind % V.N, color, dents, burnt, player, steer_wheels, door)
-    pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
-    if burnt > 0 or len(pos) == 0:
+        pos, uv, col = _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door)
+    else:
+        pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
+    if burnt > 0 or len(pos) == 0 or V.STYLE[kind] in ("bike", "heli", "apc"):
         return pos, uv, col
-    kind = kind % V.N
+    L, W, y0 = V.DIMS[kind][:3]
+    shift = 0.0
+    if kind in V.RIGS:
+        rig = V.RIGS[kind]
+        L, shift = rig.body_half * 2.0, rig.body
+    plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift)
+    rgba = np.full((len(plate), 4), 255, np.uint8)
+    rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    pos = np.concatenate((pos, plate))
+    uv = np.concatenate((uv, np.zeros((len(plate), 2), np.float32)))
+    col = np.concatenate((col, rgba))
     body_, roof_, _stripe = paint_scheme(kind, color, player)
     two = roof_ is not None
     body = np.array(body_, np.float32)
@@ -2432,10 +2444,17 @@ def _manure_arrays(wheels):
 
 def trailer_arrays(wheels=True, kind=None, color=0):
     if kind == V.TRACTOR:
-        return _manure_arrays(wheels)
-    if kind == V.TANKER:
-        return _tank_trailer_arrays(wheels, color)
-    return _semi_trailer_arrays(wheels, color)
+        arrays = _manure_arrays(wheels)
+    elif kind == V.TANKER:
+        arrays = _tank_trailer_arrays(wheels, color)
+    else:
+        arrays = _semi_trailer_arrays(wheels, color)
+    r = V.RIGS[kind]
+    plate, rgb = livery.plate_mesh(kind, color, r.length, r.box_w, 0.62, rear_only=True)
+    pos, uv, col = arrays
+    rgba = np.full((len(plate), 4), 255, np.uint8)
+    rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    return np.concatenate((pos, plate)), np.concatenate((uv, np.zeros((len(plate), 2), np.float32))), np.concatenate((col, rgba))
 
 
 # the box of a semi trailer and the tank of a tanker come in these (body, band) colours, one pair per colour number
@@ -2876,7 +2895,7 @@ void main(){
     vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit;
     c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8) * k;
   }
-  finalColor = vec4(c, base.a);
+  finalColor = vec4(c, 1.0);
 }"""
 _gloss = {"on": False, "sh": None, "loc": None}
 

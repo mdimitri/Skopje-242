@@ -753,7 +753,7 @@ def mesh(arch, tone, frame, skin, tier):
         return p
 
     grip = None
-    if arch >= 100:
+    if arch >= 100 or vehicles.PED_IDS[arch] == 'Rabotnik':
         r, wrist = bones['hand-1']
         _, elbow = bones['fore-1']
         hand, start = game_space(np.array((wrist + r @ (0, -.04, .017), elbow)))

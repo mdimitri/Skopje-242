@@ -17,6 +17,8 @@ STRIPE = rl.Color(196, 40, 40, 255)
 ROOF = rl.Color(70, 72, 80, 255)
 GLASS = rl.Color(60, 90, 120, 255)
 BAR = (rl.Color(236, 236, 236, 255), rl.Color(214, 36, 36, 255))
+CARGO = (rl.Color(170, 72, 48, 255), rl.Color(48, 102, 144, 255), rl.Color(124, 132, 72, 255))
+CISTERN = rl.Color(190, 194, 192, 255)
 
 
 class Line:
@@ -55,8 +57,9 @@ class Line:
 
 
 class Train:
-    def __init__(self, line, s, d):
+    def __init__(self, line, s, d, kind="passenger"):
         self.line, self.s, self.d = line, s, d
+        self.kind = kind
         self.v, self.wait, self.last_stop = SPEED, 0.0, None
         self.ended = False                                    # set at the end of the line (the train leaves the map)
 
@@ -67,10 +70,14 @@ class Trains:
         self.lines = [Line(p) for p in tr.get("lines", ()) if len(p) >= 2]
         self.lines = [ln for ln in self.lines if ln.len > 600.0]
         self.trains = []
-        for i, ln in enumerate(self.lines[:3]):                 # one train per long line, two on the longest
-            self.trains.append(Train(ln, ln.len * 0.2, 1))
-            if i == 0 and ln.len > 3000:
-                self.trains.append(Train(ln, ln.len * 0.75, -1))
+        for ln in self.lines[:3]:
+            consists = [(0.25, 1, "passenger")]
+            if ln.len > 1500:
+                consists.append((0.72, -1, "cargo"))
+            if ln.len > 3000:
+                consists = [(0.14, 1, "passenger"), (0.38, -1, "cargo"), (0.62, 1, "tanker"), (0.86, -1, "passenger")]
+            for f, direction, kind in consists:
+                self.trains.append(Train(ln, ln.len * f, direction, kind))
         self.stops = {}                                       # line -> [s of each station on it]
         for _name, x, z, _yaw in getattr(world, "stations", ()) or ():
             for ln in self.lines:
@@ -142,12 +149,26 @@ class Trains:
                 rl.rl_translatef(x, y, z)
                 rl.rl_rotatef(-math.degrees(h), 0.0, 1.0, 0.0)
                 rl.draw_cube(rl.Vector3(0, 0.6, 0), CAR_L, 0.5, 2.9, ROOF)              # underframe
-                rl.draw_cube(rl.Vector3(0, 2.1, 0), CAR_L, 2.5, 3.0, BODY)
-                rl.draw_cube(rl.Vector3(0, 2.4, 0), CAR_L - 1.0, 0.9, 3.04, GLASS)      # window band
-                rl.draw_cube(rl.Vector3(0, 3.5, 0), CAR_L - 0.4, 0.3, 2.8, ROOF)
-                rl.draw_cube(rl.Vector3(0, 1.55, 0), CAR_L + 0.02, 0.45, 3.04, STRIPE)   # livery stripe
-                for e in ((t.d,) if k == 0 else ()) + ((-t.d,) if k == CARS - 1 else ()):
-                    rl.draw_cube(rl.Vector3(e * (CAR_L / 2 + 0.05), 2.0, 0), 0.2, 2.6, 2.9, GLASS)      # cab front
+                if t.kind == "passenger":
+                    rl.draw_cube(rl.Vector3(0, 2.1, 0), CAR_L, 2.5, 3.0, BODY)
+                    rl.draw_cube(rl.Vector3(0, 2.4, 0), CAR_L - 1.0, 0.9, 3.04, GLASS)  # window band
+                    rl.draw_cube(rl.Vector3(0, 3.5, 0), CAR_L - 0.4, 0.3, 2.8, ROOF)
+                    rl.draw_cube(rl.Vector3(0, 1.55, 0), CAR_L + 0.02, 0.45, 3.04, STRIPE)
+                    for e in ((t.d,) if k == 0 else ()) + ((-t.d,) if k == CARS - 1 else ()):
+                        rl.draw_cube(rl.Vector3(e * (CAR_L / 2 + 0.05), 2.0, 0), 0.2, 2.6, 2.9, GLASS)
+                elif t.kind == "cargo":
+                    col = CARGO[k % len(CARGO)]
+                    rl.draw_cube(rl.Vector3(0, 1.0, 0), CAR_L - 1.0, 0.28, 2.85, ROOF)
+                    rl.draw_cube(rl.Vector3(0, 2.25, 0), CAR_L - 3.0, 2.2, 2.75, col)
+                    for xx in range(-7, 8, 2):
+                        rl.draw_cube(rl.Vector3(xx, 2.25, 1.39), 0.07, 1.9, 0.06, ROOF)
+                    rl.draw_cube(rl.Vector3(0, 3.4, 0), CAR_L - 3.0, 0.16, 2.78, ROOF)
+                else:
+                    rl.draw_cube(rl.Vector3(0, 1.0, 0), CAR_L - 1.0, 0.28, 2.85, ROOF)
+                    rl.draw_cylinder_ex(rl.Vector3(-7.3, 2.1, 0), rl.Vector3(7.3, 2.1, 0), 1.12, 1.12, 20, CISTERN)
+                    rl.draw_sphere(rl.Vector3(-7.3, 2.1, 0), 1.12, CISTERN)
+                    rl.draw_sphere(rl.Vector3(7.3, 2.1, 0), 1.12, CISTERN)
+                    rl.draw_cube(rl.Vector3(0, 1.0, 1.3), 9.0, 0.12, 0.12, STRIPE)
                 rl.rl_pop_matrix()
         for (ei, es), (_ln, _s, x, z, yaw) in self.xings.items():
             if not (x0 - 5 < x < x1 + 5 and z0 - 5 < z < z1 + 5):

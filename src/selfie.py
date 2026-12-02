@@ -81,7 +81,8 @@ class Selfie:
         """-> (blend 0..1, heading) when o is down in a covered road underpass: 0 -> 1 over the first 10% of its length, back over the last 10%."""
         best = (0.0, 0.0)
         for u in getattr(world, "underpass", None) or ():
-            P = u["pts"]
+            P = u.get("camera_pts", u["pts"])
+            roof = u.get("camera_roof", u["roof"])
             cum = u.get("_cum")
             if cum is None:
                 cum = [0.0]
@@ -95,7 +96,7 @@ class Selfie:
                 dx, dy = bx - ax, by - ay
                 l2 = dx * dx + dy * dy or 1e-9
                 t = max(0.0, min(1.0, ((o.x - ax) * dx + (o.y - ay) * dy) / l2))
-                if math.hypot(o.x - ax - dx * t, o.y - ay - dy * t) < u["hw"] and o.az is not None and o.az < u["roof"][i] - 2.0:
+                if math.hypot(o.x - ax - dx * t, o.y - ay - dy * t) < u["hw"] and o.az is not None and o.az < roof[i] - 2.0:
                     sd = cum[i] + t * (cum[i + 1] - cum[i])
                     k = max(0.0, min(1.0, min(sd, L - sd) / (0.1 * L)))
                     if k > best[0]:
@@ -135,7 +136,13 @@ class Selfie:
         h = self.cy_
         az = o.az if o.az is not None else world.ground_y(o.x, o.y)
         heli = sim.mode == "car" and sim.car is not None and sim.car.kind in vehicles.FLY
-        back, up, ahead = (17.0, 8.5, 5.0) if heli else (8.0, 5.5, 3.0) if sim.mode == "car" else (4.5, 3.6, 2.0)   # pitched ~25 deg down: horizon near the top edge
+        length = vehicles.DIMS[o.kind][0] if sim.mode == "car" else 0.0
+        back, up, ahead = (17.0, 8.5, 5.0) if heli else (max(8.0, length * 0.9), 5.0, 3.0) if sim.mode == "car" else (4.5, 3.6, 2.0)
+        tunnel, _ = self.tunnel(world, o) if not heli else (0.0, 0.0)
+        smooth = getattr(self, "ch_tunnel_", 0.0)
+        smooth += (tunnel - smooth) * min(1.0, 8.0 * dt)
+        self.ch_tunnel_ = smooth
+        up -= 2.3 * smooth
         h += getattr(self, "look_yaw", 0.0)                # mouse free-look orbit (0 when the mouse steers)
         lp = getattr(self, "look_pitch", 0.0)
         up += max(lp, 0.0) * back
@@ -147,7 +154,7 @@ class Selfie:
         if ind is not None:                                # in the mall: its own walls and ceiling
             px, pz = ind.cam_fit(px, pz)
             cy_ = min(cy_, az + ind.cam_top(px, pz))        # under the mall's ceiling (lower in the corridors and doors)
-        cam = rl.Camera3D(V3(px, cy_, pz), V3(o.x + math.cos(h) * ahead, az + 0.4 + lift, o.y + math.sin(h) * ahead), UP, FOVY, rl.CAMERA_PERSPECTIVE)
+        cam = rl.Camera3D(V3(px, cy_, pz), V3(o.x + math.cos(h) * ahead, az + 0.4 + 0.6 * smooth + lift, o.y + math.sin(h) * ahead), UP, FOVY, rl.CAMERA_PERSPECTIVE)
         self.cam = cam
         f = VIEW * 2.25 * (2.0 if heli else 1.0)           # drawn out to the low-quality ring (twice as far from a helicopter)
         return cam, (o.x - f, o.y - f, o.x + f, o.y + f)

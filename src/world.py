@@ -343,11 +343,15 @@ class World:
         kept = ta[self.tree_keep]
         xs, ys = kept[:, 0], kept[:, 1]
         ground = self.th_v(xs, ys).astype(np.float64)                    # (float32 heights, added in float64 as before)
-        pg = _PropGrid(xs, ys, np.where(kept[:, 2] < 3.5, 0.5, 0.65), ground - 1.0, ground + 9.0,
+        shrub = kept[:, 3].astype(np.int64) == 255
+        pr = np.where(shrub, 0.55, np.where(kept[:, 2] < 3.5, 0.5, 0.65))
+        ph = np.where(shrub, 2.2, 9.0)
+        pg = _PropGrid(xs, ys, pr, ground - 1.0, ground + ph,
                        (xs // cg).astype(np.int64), (ys // cg).astype(np.int64))
         P(0.95, "trees")
-        for x, y in self.lamps:
-            t = th(x, y)
+        for lamp in self.lamps:
+            x, y = lamp[:2]
+            t = lamp[2] if len(lamp) > 2 else th(x, y)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, 0.22, t - 1.0, t + 6.5))
         self.hide_extra, self.broken_extra = {}, []
         self.solid_posts = set()
@@ -883,6 +887,8 @@ class World:
                 direction = (fall[0] / length, fall[1] / length)
         seed = int(e[0] * 37 + e[1] * 91) & 0xffff
         tree = e[2] >= 0.45 and e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3) > 8       # (`lo` of low props reaches far below the ground)
+        if not tree and e[2] <= 0.65 and int(self.tree_info(e[0], e[1])[1]) == 255:
+            tree = True
         hgt = e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3)
         if direction is None:
             if tree:

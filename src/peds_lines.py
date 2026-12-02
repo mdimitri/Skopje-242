@@ -167,12 +167,12 @@ HIT = [TXT("peds_lines.0479"), TXT("peds_lines.0480"), TXT("peds_lines.0481"), T
 PANIC = [TXT("peds_lines.0494"), TXT("peds_lines.0495"), TXT("peds_lines.0496"), TXT("peds_lines.0497"), TXT("peds_lines.0498"), TXT("peds_lines.0499"),
          TXT("peds_lines.0500"), TXT("peds_lines.0501"), TXT("peds_lines.0502"), TXT("peds_lines.0503")]
 WANTED_PANIC = (
-    (TXT("peds_lines.0580"), TXT("peds_lines.0581")),
-    (TXT("peds_lines.0582"), TXT("peds_lines.0583")),
-    (TXT("peds_lines.0584"), TXT("peds_lines.0585")),
-    (TXT("peds_lines.0586"), TXT("peds_lines.0587")),
-    (TXT("peds_lines.0588"), TXT("peds_lines.0589")),
-    (TXT("peds_lines.0590"), TXT("peds_lines.0591")),
+    (TXT("peds_lines.0580"), TXT("peds_lines.0581"), TXT("peds_lines.0592"), TXT("peds_lines.0593"), TXT("peds_lines.0594"), TXT("peds_lines.0595"), TXT("peds_lines.0596"), TXT("peds_lines.0597"), TXT("peds_lines.0598"), TXT("peds_lines.0599")),
+    (TXT("peds_lines.0582"), TXT("peds_lines.0583"), TXT("peds_lines.0600"), TXT("peds_lines.0601"), TXT("peds_lines.0602"), TXT("peds_lines.0603"), TXT("peds_lines.0604"), TXT("peds_lines.0605"), TXT("peds_lines.0606"), TXT("peds_lines.0607")),
+    (TXT("peds_lines.0584"), TXT("peds_lines.0585"), TXT("peds_lines.0608"), TXT("peds_lines.0609"), TXT("peds_lines.0610"), TXT("peds_lines.0611"), TXT("peds_lines.0612"), TXT("peds_lines.0613"), TXT("peds_lines.0614"), TXT("peds_lines.0615")),
+    (TXT("peds_lines.0586"), TXT("peds_lines.0587"), TXT("peds_lines.0616"), TXT("peds_lines.0617"), TXT("peds_lines.0618"), TXT("peds_lines.0619"), TXT("peds_lines.0620"), TXT("peds_lines.0621"), TXT("peds_lines.0622"), TXT("peds_lines.0623")),
+    (TXT("peds_lines.0588"), TXT("peds_lines.0589"), TXT("peds_lines.0624"), TXT("peds_lines.0625"), TXT("peds_lines.0626"), TXT("peds_lines.0627"), TXT("peds_lines.0628"), TXT("peds_lines.0629"), TXT("peds_lines.0630"), TXT("peds_lines.0631")),
+    (TXT("peds_lines.0590"), TXT("peds_lines.0591"), TXT("peds_lines.0632"), TXT("peds_lines.0633"), TXT("peds_lines.0634"), TXT("peds_lines.0635"), TXT("peds_lines.0636"), TXT("peds_lines.0637"), TXT("peds_lines.0638"), TXT("peds_lines.0639")),
 )
 FIGHT = [TXT("peds_lines.0504"), TXT("peds_lines.0505"), TXT("peds_lines.0506"), TXT("peds_lines.0507"),
          TXT("peds_lines.0508"), TXT("peds_lines.0509"), TXT("peds_lines.0510"), TXT("peds_lines.0511"),

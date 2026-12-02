@@ -249,7 +249,7 @@ import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reloa
 import faces   # noqa: E402
 import wantedhud   # noqa: E402
 from hud import Hud, build_labels, draw_labels, draw_players, draw_waypoint, draw_escape_markers, draw_gate_markers   # noqa: E402
-from render import LOD_PPM, TILT, Renderer, gait_cycle   # noqa: E402
+from render import LOD_PPM, TILT, Frustum, Renderer, gait_cycle   # noqa: E402
 from ui import Loader, fatal_screen, retry_screen   # noqa: E402
 from world import World, WorldError   # noqa: E402
 
@@ -1100,8 +1100,8 @@ def main():
         ks.sort(key=lambda c: (c[0] * S + S / 2 - cx_) ** 2 + (c[1] * S + S / 2 - cz_) ** 2)
         return ks
 
-    def ring_want(x_, z_, far, near, mid=1e18):
-        """Chunks round (x_, z_) nearer than far (gap to the chunk's nearest point), nearest centre first, as
+    def ring_want(x_, z_, far, near, mid=1e18, cam_=None):
+        """Visible chunks round (x_, z_) nearer than far (gap to the chunk's nearest point), nearest centre first, as
         [want_list(x_, z_, 1.0, 2 far, 2 far, 0) filtered by gap < far], {gap >= near}, {gap >= mid} - in numpy (the demo
         ring is ~2000 chunks: the per-key Python version cost ~5 ms a frame)."""
         kk = 1.0 + (35.0 / (far / math.tan(math.radians(38.0 / 2))) if world.hilly else 0.0)
@@ -1116,6 +1116,10 @@ def main():
         gap = np.hypot(gx, gy)
         d2 = (CX * S + S / 2 - x_) ** 2 + (CY * S + S / 2 - z_) ** 2
         o = np.flatnonzero(gap < far)
+        if cam_ is not None and len(o):
+            fr = Frustum(cam_, rl.get_render_width() / max(1, rl.get_render_height()), far)
+            spheres = np.column_stack((CX[o] * S + S / 2, np.zeros(len(o)), CY[o] * S + S / 2, np.full(len(o), S * 0.9 + 35.0)))
+            o = o[fr.spheres(spheres)]
         o = o[np.argsort(d2[o], kind="stable")]
         ks = list(zip(CX[o].tolist(), CY[o].tolist()))
         g = gap[o]
@@ -2716,7 +2720,7 @@ def main():
         if ch_on:                                  # street view: chunks out to 2.25x the full-detail radius, the far ring at low quality
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = selfie_mod.VIEW * 2.25, selfie_mod.VIEW
-            wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_)
+            wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=cam)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
             renderer.view_far = 2600.0 if flying_ else 1200.0
@@ -2766,6 +2770,10 @@ def main():
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on)
                 if renderer.far_keys is not None and getattr(renderer, "farview", None) is not None:
                     guard.run("farwindows", renderer.farview.windows, rl, cam, sim.clock.dark)
+            if not indoor_ and sim.wanted is not None and sim.wanted.units:
+                import polpads
+                in_rect = lambda x_, y_: renderer._in(x_, y_, rect)
+                guard.run("wanted_beams", polpads.draw_beams, sim, in_rect, cam)
             if particles.p:
                 guard.run("particles", particles.draw, cam)
             if cfg.get("smog", 1) and not sf_on:

@@ -245,6 +245,7 @@ SPECIES = {   # Skopje / Balkan street, park, riverside and hill trees
  "willow":   dict(kind="weep", bark=(86,72,54), pal=[(120,150,70),(132,158,76)], h=(9,13), rad=(3.2,4.2), tf=.42, fall=[(200,180,70)]),
  "oldpine":  dict(kind="broad", bark=(110,76,52), pal=[(58,104,56),(66,112,58)], h=(9,14), rad=(3.5,4.8), ry=.28, tf=.68, lumps=(5,7), spread=(1.0,1.4), leaf="needles"),
  "dead":     dict(kind="dead", bark=(80,66,54), h=(5,9), rad=(1.6,2.6), tf=.5),
+ "bush":     dict(kind="bush", bark=BARK, pal=[(68,112,48),(82,126,54),(58,98,42),(108,132,58),(72,118,68)], h=(.6,1.0), rad=(.5,.9)),
 }
 
 def branches(m, base, d, ln, r, depth, rnd, col, leaf, sides, leaf_sub, leaf_r, spread=0.7, kids=3):
@@ -385,13 +386,31 @@ def _uv(key):
 
 
 _MESH = {}
+BUSH_KIND = 255
+BUSH_VARIANTS = 8
 
 
 def tree_mesh(species, lvl, seed):
     """Cached (solid, cards) arrays for one tree; each is (pos float32 Nx3, uv float32 Nx2, col uint8 Nx4), triangle lists."""
     key = (species, lvl, seed)
     if key not in _MESH:
-        m = tree(species, lvl, seed)
+        if species == "bush":
+            m = M()
+            rnd = random.Random(seed * 7919 + 13)
+            pal = SPECIES[species]["pal"]
+            for i in range(2 if lvl <= 2 else 4):
+                a = 2 * math.pi * i / (2 if lvl <= 2 else 4) + rnd.uniform(-.25, .25)
+                cx, cz = math.cos(a) * rnd.uniform(0.0, .18), math.sin(a) * rnd.uniform(0.0, .18)
+                width, h = rnd.uniform(.62, .92), rnd.uniform(.58, .92)
+                col = jit(rnd.choice(pal), rnd, .12)
+                cards_at(m, (cx, .12, cz), width, 3 if lvl <= 2 else 5, col, rnd, "round", flat=True)
+                right = np.array([math.cos(a), 0.0, math.sin(a)]) * width * .42
+                card(m, (cx, .06, cz), right, (0.0, h * .43, 0.0), ("round", seed % 4), col)
+                a += math.pi / 2
+                right = np.array([math.cos(a), 0.0, math.sin(a)]) * width * .42
+                card(m, (cx, .06, cz), right, (0.0, h * .43, 0.0), ("round", (seed + i) % 4), jit(col, rnd, .08))
+        else:
+            m = tree(species, lvl, seed)
         if m.t:
             pos = np.array([[t[0], t[1], t[2]] for t in m.t], np.float32).reshape(-1, 3)
             col = np.array([[*t[3][:3], 255] for t in m.t for _ in range(3)], np.uint8)
@@ -424,6 +443,8 @@ def pick(x, y, r, kind):
     """(species, variant, yaw, scale, tint) of the tree at (x, y) from a hash of its position: the same tree every run."""
     h = (int(x * 73856093) ^ int(y * 19349663) ^ (int(r * 1000) * 83492791)) & 0x7fffffff
     rr = random.Random(h)
+    if int(kind) == BUSH_KIND:
+        return "bush", rr.randrange(BUSH_VARIANTS), rr.uniform(0, 6.2832), min(1.6, max(.75, r / .8)), rr.uniform(.9, 1.1)
     pool = FOREST if r >= 5.0 else URBAN
     sp = rr.choices([p[0] for p in pool], [p[1] for p in pool])[0]
     return sp, rr.randrange(VARIANTS), rr.uniform(0, 6.2832), rr.uniform(.85, 1.15) * min(1.6, max(.7, r / 2.8)), rr.uniform(.9, 1.1)
@@ -495,7 +516,7 @@ def warm(levels=(1, 2, 3, 4)):
         pass
     atlas()
     for sp in SPECIES:
-        for v in range(VARIANTS):
+        for v in range(BUSH_VARIANTS if sp == "bush" else VARIANTS):
             for lv in levels:
                 tree_mesh(sp, lv, v)
     if path:

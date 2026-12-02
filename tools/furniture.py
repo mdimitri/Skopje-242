@@ -777,7 +777,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
             continue
         deck = (decks or {}).get(ri)
         pts, w = rd["pts"], rd["w"]
-        hw = w / 2 + 0.55 + (roads3d.BRIDGE_SW if rd["drive"] else 0.0)
+        hw = w / 2 + (roads3d.BRIDGE_SW - 0.25 if rd["drive"] else 0.0)
         carried = False
         walked = 0.0
         for k in range(len(pts) - 1):
@@ -813,7 +813,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         posts.append((px, py, 0.5))
                     carried = True
                     if rd["walk"] and int(walked / step) % 14 == 0:
-                        lamps.append((px, py))
+                        lamps.append((px, py, dh) if deck is not None else (px, py))
         if carried:
             counts["bridges"] += 1
     log(f"[build] furniture: {counts}")

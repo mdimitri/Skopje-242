@@ -31,8 +31,10 @@ class Night:
         self.cells = {}
         self.w = world
         self.detail = 2
-        for x, y in getattr(world, "lamps", ()):
-            self.cells.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y))
+        for lamp in getattr(world, "lamps", ()):
+            x, y = lamp[:2]
+            base = lamp[2] if len(lamp) > 2 else None
+            self.cells.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y, base))
         self.og = {}                                   # building walls with their roof height, for hiding glows behind buildings
         for b in getattr(world, "buildings", ()):
             ring = b["ring"]
@@ -227,13 +229,14 @@ class Night:
         lm.begin(cam, rect, street)
         for cx in range(int((lm.cx - lm.span / 2) // CELL) - 1, int((lm.cx + lm.span / 2) // CELL) + 2):
             for cy in range(int((lm.cz - lm.span / 2) // CELL) - 1, int((lm.cz + lm.span / 2) // CELL) + 2):
-                for x, y in self.cells.get((cx, cy), ()):
+                for x, y, base in self.cells.get((cx, cy), ()):
                     if lm.inside(x, y, 30.0):
                         lm.pool(x, y, self._lamp_r(x, y), (255, 205, 120), 0.55)
                         key = x, y
                         height = self.lamp_height.get(key)
                         if height is None:
-                            height = self.lamp_height[key] = self.w.ground_y(x, y) + 4.6
+                            ground = base if base is not None else self.w.ground_y(x, y)
+                            height = self.lamp_height[key] = ground + 4.6
                         lm.bulb(x, height, y, (255, 215, 140))
         if self.detail >= 1:
             for p in sim.peds.list:

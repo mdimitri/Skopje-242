@@ -215,6 +215,7 @@ def _flag_sun(B, fx, fy, ux, uy, s0, s1, t0, t1):
 def _build_arrays(c, w):
     """Prepare a compound's static geometry in CELL-sized pieces without touching the GPU."""
     army = c.kind == "army"
+    public = c.kind == "public"
     cells = {}
 
     def B(x, y):
@@ -230,7 +231,8 @@ def _build_arrays(c, w):
         _gate(B(g[0], g[1]), w, g, army, 4.4 if army else 4.1)
     for x, y, z, h, wd, ht in c.signs[len(c.gates):]:                 # wall signs: a board on the wall
         b = B(x, y)
-        b.box(x - math.cos(h) * 0.02, z - 0.08, y - math.sin(h) * 0.02, h + math.pi / 2, wd + 0.16, 0.1, ht + 0.16, (40, 44, 40) if army else (24, 40, 110))
+        board_col = (40, 44, 40) if army else (24, 56, 92) if public else (24, 40, 110)
+        b.box(x - math.cos(h) * 0.02, z - 0.08, y - math.sin(h) * 0.02, h + math.pi / 2, wd + 0.16, 0.1, ht + 0.16, board_col)
     out = []
     for (kx, ky), b in cells.items():
         arrays = b.arrays()
@@ -330,6 +332,19 @@ def _emblem(d, cx, cy, r, army):
         t = "МВР"
         tw = d.textlength(t, font=f)
         d.text((cx - tw / 2, cy + r * 0.4), t, font=f, fill=(255, 255, 255))
+
+
+def _service_mark(d, cx, cy, r, service):
+    """A medical cross or open book on a blue public-service seal."""
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(242, 242, 238), outline=(22, 72, 140), width=max(2, int(r * 0.08)))
+    if service in ("hospital", "clinic"):
+        d.rounded_rectangle((cx - r * 0.6, cy - r * 0.6, cx + r * 0.6, cy + r * 0.6), radius=int(r * 0.12), fill=(190, 32, 42))
+        d.rectangle((cx - r * 0.15, cy - r * 0.46, cx + r * 0.15, cy + r * 0.46), fill=(255, 255, 255))
+        d.rectangle((cx - r * 0.46, cy - r * 0.15, cx + r * 0.46, cy + r * 0.15), fill=(255, 255, 255))
+    else:
+        d.polygon(((cx - r * 0.65, cy - r * 0.42), (cx, cy - r * 0.28), (cx + r * 0.65, cy - r * 0.42),
+                   (cx + r * 0.65, cy + r * 0.48), (cx, cy + r * 0.3), (cx - r * 0.65, cy + r * 0.48)), fill=(34, 88, 158))
+        d.line((cx, cy - r * 0.28, cx, cy + r * 0.31), fill=(255, 255, 255), width=max(2, int(r * 0.05)))
 
 
 def sign_image(c):
@@ -495,7 +510,7 @@ class Art:
                 if inr(x, y, 8):
                     if i < len(c.gates):                               # over the gate, on the board between the pillars
                         gx, gy = c.gates[i][0], c.gates[i][1]
-                        board(tex, gx, gy, w.ground_y(gx, gy) + (4.4 if c.kind == "army" else 4.1) - 0.7, h, 5.6, 1.4, 0.09)
+                        board(tex, gx, gy, z, h, wd, ht, 0.09)
                     else:
                         board(tex, x, y, z, h, wd, wd / 4.0, 0.08)
             et = self._emb(c.kind == "army")

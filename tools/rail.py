@@ -92,6 +92,7 @@ def viaduct(g_list, pts, th, in_lane, under, free=(True, True)):
     pcs, total = _pieces(pts)
     parts, posts, top = [], [], []
     ys = rail_profile(pcs, total, th, under, free)
+    top.append((round(pts[0][0], 1), round(pts[0][1], 1), round(ys[0] + 1.26, 2)))
     for i, (x, z, yaw, ln, run) in enumerate(pcs):
         ca, sa = math.cos(yaw), math.sin(yaw)
         nx, nz = -sa, ca
@@ -120,6 +121,7 @@ def viaduct(g_list, pts, th, in_lane, under, free=(True, True)):
                     gc.box(px, h - 0.5, pz, 1.1, y - h + 0.5, 1.1, CONC_D, yaw)
                     parts.append((px, pz, 0.0, gc))
                     posts.append((px, pz, 0.7, h - 1.0, y))
+    top.append((round(pts[-1][0], 1), round(pts[-1][1], 1), round(ys[-1] + 1.26, 2)))
     return parts, posts, top
 
 
@@ -132,6 +134,30 @@ def _out(g):
         pos = pos.copy()
         pos[:, 1] += ((pos[:, 0] - x) * ca + (pos[:, 2] - z) * sa) * slope
     return pos, uv, col
+
+
+def ground_track(a, b):
+    """Ballast, sleepers and two rails between adjacent sampled ground-line points."""
+    x0, z0, y0 = a
+    x1, z1, y1 = b
+    dx, dz = x1 - x0, z1 - z0
+    ln = math.hypot(dx, dz)
+    if ln < 0.5:
+        return None
+    yaw = math.atan2(dz, dx)
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    nx, nz = -sa, ca
+    xm, zm, ym = (x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2
+    g = G()
+    g.box(xm, ym - 0.29, zm, ln + 0.1, 0.24, 2.8, BALLAST, yaw)
+    count = max(1, int(ln / 2.4))
+    for k in range(count + 1):
+        t = k / count
+        g.box(x0 + dx * t, y0 + (y1 - y0) * t - 0.13, z0 + dz * t, 0.22, 0.12, 2.5, SLEEPER, yaw)
+    for side in (-1, 1):
+        g.box(xm + nx * 0.72 * side, ym - 0.08, zm + nz * 0.72 * side, ln + 0.1, 0.16, 0.11, STEEL, yaw)
+    g.shear = (xm, zm, ca, sa, (y1 - y0) / ln)
+    return g
 
 
 def crossing(x, z, yaw, ryaw, w):
@@ -259,7 +285,10 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
             via.update((p_[0], p_[1]) for p_ in top)
             nd += 1
         else:                                                    # ground line: rails across the streets it meets
-            runs.append([(round(x, 1), round(z, 1), round(th(x, z) + 0.25, 2)) for x, z, _yw, _l, _r in _pieces(pts)[0]])
+            gp = [(round(pts[0][0], 1), round(pts[0][1], 1), round(th(*pts[0]) + 0.25, 2))]
+            gp += [(round(x, 1), round(z, 1), round(th(x, z) + 0.25, 2)) for x, z, _yw, _l, _r in _pieces(pts)[0]]
+            gp.append((round(pts[-1][0], 1), round(pts[-1][1], 1), round(th(*pts[-1]) + 0.25, 2)))
+            runs.append(gp)
             for a, b in zip(pts, pts[1:]):
                 seen = set()
                 for gx in range(int(min(a[0], b[0]) // 30), int(max(a[0], b[0]) // 30) + 1):
@@ -314,6 +343,13 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
         return any(math.hypot(x - a, z - b) < 5.0 for cx in (-1, 0, 1) for cy in (-1, 0, 1)
                    for a, b in vg.get((int(x // 8) + cx, int(z // 8) + cy), ()))
     lines, nlift = _embank(lines, via, (lambda items: lift(items, keep_down)) if lift else None)
+    for line in lines:
+        for a, b in zip(line, line[1:]):
+            if (a[0], a[1]) in via and (b[0], b[1]) in via:
+                continue
+            g = ground_track(a, b)
+            if g is not None:
+                add_c(chunk_of((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), mat, *_out(g))
     log(f"[build] railway: {nlift} ground track points raised onto approach embankments; {nd} viaduct sections, {nc} ground crossings, {len(stations)} stations, {len(lines)} train lines")
     return posts, stations, {"lines": lines, "crossings": xings}
 
@@ -357,9 +393,16 @@ def _embank(lines, via, lift):
 
 
 def _chain(runs):
-    """Join way pieces that meet end to end (within 12 m) into long lines a train can run along, longest first."""
+    """Join way pieces only when their endpoints and approach directions meet."""
     runs = [list(r) for r in runs]
     out = []
+    tol2 = 2.5 ** 2
+
+    def aligned(a, b):
+        ax, az = a[0], a[1]
+        bx, bz = b[0], b[1]
+        return (ax * bx + az * bz) / ((math.hypot(ax, az) * math.hypot(bx, bz)) or 1.0) > 0.55
+
     while runs:
         cur = runs.pop(0)
         grown = True
@@ -367,9 +410,11 @@ def _chain(runs):
             grown = False
             for i, r in enumerate(runs):
                 for rr in (r, r[::-1]):
-                    if math.hypot(rr[0][0] - cur[-1][0], rr[0][1] - cur[-1][1]) < 12.0:
+                    if (rr[0][0] - cur[-1][0]) ** 2 + (rr[0][1] - cur[-1][1]) ** 2 < tol2 \
+                            and aligned((cur[-1][0] - cur[-2][0], cur[-1][1] - cur[-2][1]), (rr[1][0] - rr[0][0], rr[1][1] - rr[0][1])):
                         cur += rr[1:]
-                    elif math.hypot(rr[-1][0] - cur[0][0], rr[-1][1] - cur[0][1]) < 12.0:
+                    elif (rr[-1][0] - cur[0][0]) ** 2 + (rr[-1][1] - cur[0][1]) ** 2 < tol2 \
+                            and aligned((rr[-1][0] - rr[-2][0], rr[-1][1] - rr[-2][1]), (cur[1][0] - cur[0][0], cur[1][1] - cur[0][1])):
                         cur = rr[:-1] + cur
                     else:
                         continue

@@ -460,5 +460,7 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
                     posts.append((x, y, 0.35, float(fl[k] - 1.0), float(top[k] + 1.1)))
         for k0, k1 in runs:
             recs.append({"pts": [(float(x), float(y)) for x, y in X[k0:k1 + 1]], "hw": float(hw + 0.3),
-                         "roof": [float(v) for v in top[k0:k1 + 1]]})
+                         "roof": [float(v) for v in top[k0:k1 + 1]],
+                         "camera_pts": [(float(x), float(y)) for x, y in X],
+                         "camera_roof": [float(v) for v in top]})
     return posts, decks, recs

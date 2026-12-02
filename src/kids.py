@@ -68,8 +68,8 @@ class Kids:
                     p.wanted_level = wanted_level
                     p.sc, p.scx, p.scy = rng.uniform(6.0, 10.0), fx, fy
                     p.hv = 0.0
-                    text = peds_lines.wanted_panic(vehicles.PED_IDS[p.arch], wanted_level, rng)
-                    sim.ev("shout", text=text, x=p.x, y=p.y, who=vehicles.ped_who(p))
+                    p.wanted_quote = peds_lines.wanted_panic(vehicles.PED_IDS[p.arch], wanted_level, rng)
+                    p.wanted_quote_t = rng.uniform(0.0, 0.6)
             scared = [p for p in alive if p.sc > 0.0]
             for p in scared:                                      # scattering: run from the danger, shouting, then back to play
                 p.sc -= dt

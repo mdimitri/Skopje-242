@@ -81,7 +81,7 @@ def lanes_blockers(edges, props, th):
     def inside(x, y, r):
         return any(seg_dist(x, y, *s[:4]) < s[4] - r for s in grid.get((int(x // cg), int(y // cg)), ()))
 
-    return {"lamps": sum(inside(x, y, 0.22) for x, y in props["lamps"]), "trees": sum(inside(t[0], t[1], 0.5) for t in props["trees"]),
+    return {"lamps": sum(inside(lamp[0], lamp[1], 0.22) for lamp in props["lamps"]), "trees": sum(inside(t[0], t[1], 0.5) for t in props["trees"]),
             "posts at ground level": sum(inside(p[0], p[1], 0.0) for p in props["posts"]
                                          if len(p) < 5 or p[3] - 2.2 <= th(p[0], p[1]) < p[4])}
 

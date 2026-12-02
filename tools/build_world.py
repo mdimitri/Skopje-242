@@ -303,7 +303,7 @@ def _inside(x, y, ring):
     return c
 
 
-def _fill_lots(areas, bld_a, to_cell, ncx, ncy, hx, hy, occupancy=(0.62, 0.85)):
+def _fill_lots(areas, bld_a, to_cell, ncx, ncy, hx, hy, occupancy=None):
     """Car parks (amenity=parking areas): rows of 2.6 x 5.2 m bays along the lot's longest side, two rows nose to
     nose between 6 m aisles, filled to 62-85 %.  A bay is used only when the whole car stands inside the lot, clear of
     holes and buildings."""
@@ -313,7 +313,20 @@ def _fill_lots(areas, bld_a, to_cell, ncx, ncy, hx, hy, occupancy=(0.62, 0.85)):
             continue
         ring = ar["outer"]
         r = random.Random(ar["id"])
-        occ = r.uniform(*occupancy)
+        cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        radius = math.hypot(cx, cy)
+        if occupancy is None:
+            if ar["area"] >= 50000:
+                occ = (0.20, 0.35)
+            elif radius >= 2500:
+                occ = (0.35, 0.50)
+            elif radius >= 1800:
+                occ = (0.40, 0.56)
+            else:
+                occ = (0.48, 0.64)
+            occ = r.uniform(*occ)
+        else:
+            occ = r.uniform(*occupancy)
         (ax, ay), (bx, by) = max(zip(ring, ring[1:] + ring[:1]), key=lambda q: (q[1][0] - q[0][0]) ** 2 + (q[1][1] - q[0][1]) ** 2)
         L = math.hypot(bx - ax, by - ay) or 1.0
         ux, uy = (bx - ax) / L, (by - ay) / L                   # along the rows
@@ -1445,15 +1458,15 @@ def box(cx, cz, sx, sz, h, y0, col, yaw=0.0):
     return np.array(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.array(cols, np.uint8)
 
 
-def lamp_geo(x, z):
+def lamp_geo(x, z, base=0.0):
     pos, cols = [], []
     for ang in (0.0, math.pi / 2):
         ca, sa = math.cos(ang) * 0.09, math.sin(ang) * 0.09
         a = (x - ca, z - sa); b = (x + ca, z + sa)
-        pos += [(a[0], 0, a[1]), (b[0], 0, b[1]), (b[0], 6.4, b[1]), (a[0], 0, a[1]), (b[0], 6.4, b[1]), (a[0], 6.4, a[1])]
+        pos += [(a[0], base, a[1]), (b[0], base, b[1]), (b[0], base + 6.4, b[1]), (a[0], base, a[1]), (b[0], base + 6.4, b[1]), (a[0], base + 6.4, a[1])]
         cols += [(70, 72, 78, 255)] * 6
     hx, hz = 0.55, 0.28
-    y = 6.5
+    y = base + 6.5
     pos += [(x - hx, y, z - hz), (x + hx, y, z - hz), (x + hx, y, z + hz), (x - hx, y, z - hz), (x + hx, y, z + hz), (x - hx, y, z + hz)]
     cols += [(255, 238, 170, 255)] * 6
     return np.array(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.array(cols, np.uint8)
@@ -2474,13 +2487,13 @@ def main():
             diag = dense and w >= 6.0
             if diag:
                 e["sw"] = roads3d.SW_W * 1.5                             # wider pavement so the bays sit on it, not in the lane
-            ctr = min(1.0, max(0.35, math.hypot(mx, my) / 1800.0))      # fewer on wide roads towards the centre
+            center = max(0.0, 1.0 - math.hypot(mx, my) / 3000.0)
             sides = (1, -1) if dense and not e["ow"] and w >= 7.5 else (None,)     # round 31: narrow streets park one kerb only (two-kerb rows stalled traffic)
             for fixed in sides:
                 s = 14.0 if diag else 11.0
                 while s < L - (14.0 if diag else 11.0):
                     busy = 1.0 if dense else min(1.0, min(s if _deg.get(e["a"], 0) >= 3 else 99.0, (L - s) if _deg.get(e["b"], 0) >= 3 else 99.0) / 50.0)
-                    if r.random() < (0.78 if diag else 0.7 if dense else 0.10 * busy * ctr):     # wide roads: half the cars, tapering at busy junctions
+                    if r.random() < (0.585 if diag else 0.525 if dense else 0.045 * busy * (1.0 - 0.42 * center)):
                         x, y, dx, dy = at(s)
                         _, _, dx0, dy0 = at(max(s - 7.0, 0.0))
                         _, _, dx1, dy1 = at(min(s + 7.0, L))
@@ -2543,7 +2556,6 @@ def main():
         taken.setdefault((gx_, gy_), []).append(q)
         kept.append(q)
     parked = kept
-    parked = [q for q in parked if random.Random(int(q[0] * 7.0) * 100003 + int(q[1] * 13.0)).random() < 0.5]     # round 27: half as many everywhere, the centre-to-suburb gradient stays
     print(f"[build] trees {len(trees)}  lamps {len(lamps)}  parked cars {len(parked)}")
 
     stage("furniture", data=("bus_stops.json", "signals.json"), join=True)
@@ -2589,10 +2601,11 @@ def main():
     try:                                                        # round 13: bushes, playgrounds, pitches, school yards
         import leisure
         pois_ = _read_list(os.path.join(a.src, "map_pois.json"))
-        lp, sites = leisure.build(areas, [q for q in pois_ if len(q) == 4], edges, add_c, chunk_of,
-                                  lambda x, y: abs(x) < HX - 8 and abs(y) < HY - 8, free, _not_building,
-                                  lambda x, y, ring: _inside_ring(x, y, ring, 0.5))
+        lp, sites, shrub_rows = leisure.build(areas, [q for q in pois_ if len(q) == 4], edges, add_c, chunk_of,
+                                              lambda x, y: abs(x) < HX - 8 and abs(y) < HY - 8, free, _not_building,
+                                              lambda x, y, ring: _inside_ring(x, y, ring, 0.5))
         posts = list(posts) + lp
+        trees.extend(shrub_rows)
     except Exception as e:  # noqa: BLE001 - decoration
         import traceback
         traceback.print_exc()
@@ -2803,9 +2816,12 @@ def main():
     posts = [p if len(p) >= 5 else (p[0], p[1], p[2], T.hs(p[0], p[1]) - 1.0, T.hs(p[0], p[1]) + 2.4) for p in span(posts, 0.6, 0.7, "collision posts")]
 
     # trees are NOT baked any more (v78): the world keeps only (x, y, radius, kind) per tree and src/treegen.py makes the meshes at runtime
-    lj_ = [(x, y) for x, y in each(lamps, "lamp meshes", feed=("props", None, lambda p: [p[0], p[1]]))]
-    for (x, y), g_ in zip(lj_, par.pmap(_lamp_job, lj_, chunk=256, on=lambda d, t: frac(0.9 + 0.1 * d / t, "lamp meshes"))):
-        add_c(chunk_of(x, y), MAT_SOLID, *g_)
+    lj_ = [tuple(q) for q in each(lamps, "lamp meshes", feed=("props", None, lambda p: [p[0], p[1]]))]
+    for q, g_ in zip(lj_, par.pmap(_lamp_job, lj_, chunk=256, on=lambda d, t: frac(0.9 + 0.1 * d / t, "lamp meshes"))):
+        if len(q) > 2:
+            mesh.add(chunk_of(q[0], q[1]), MAT_SOLID, *g_)
+        else:
+            add_c(chunk_of(q[0], q[1]), MAT_SOLID, *g_)
 
     # ---- fire escapes up to the flat roofs, launch ramps between roofs ------------------------------
     stage("escapes", join=True)

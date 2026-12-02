@@ -1,7 +1,4 @@
-"""Round 13: breakable bushes, children's playgrounds, sports pitches and school yards.
-
-Geometry is baked into the chunk meshes like the other street furniture; the game gets the sites (kind, x, y, radius)
-so it can fill them with kids, and every bush / piece of equipment is a breakable collision post."""
+"""Children's playgrounds, sports pitches, school yards and placements for tree-sprite shrubs."""
 import math
 import random
 
@@ -9,21 +6,7 @@ from furniture import G
 from progress import span
 from junk import _prism
 
-BUSH_G = ((62, 112, 50), (76, 126, 56), (54, 98, 46), (96, 130, 60), (70, 110, 70), (120, 120, 60))
 STEEL, RED, YEL, BLUE, WOOD = (150, 150, 158), (200, 60, 50), (230, 190, 50), (60, 110, 190), (150, 110, 70)
-
-
-def bush(g, x, z, r, seed):
-    """A low, lumpy shrub: two stacked faceted rings plus a smaller side lump."""
-    rr = random.Random(seed)
-    c = BUSH_G[seed % len(BUSH_G)]
-    h = r * rr.uniform(0.9, 1.4)
-    _prism(g, x, 0.0, z, r, h * 0.55, 6, tuple(v * 0.85 for v in c))
-    _prism(g, x, h * 0.55, z, r * 0.7, h * 0.35, 6, c)
-    a = rr.uniform(0, 6.28)
-    _prism(g, x + math.cos(a) * r * 0.7, 0.0, z + math.sin(a) * r * 0.7, r * 0.55, h * 0.6, 5, tuple(min(255, v * 1.1) for v in c))
-    if rr.random() < 0.25:                                     # flowering
-        g.box(x, h * 0.9, z, r * 0.5, 0.08, r * 0.5, rr.choice(((230, 120, 160), (240, 230, 120), (240, 240, 240))))
 
 
 def _rect_axes(ring):
@@ -119,8 +102,8 @@ def flagpole(g, x, z):
 
 
 def build(areas, pois, edges, add, chunk_of, ok, free, not_building, inside, log=print):
-    """-> (posts, sites).  posts: breakable collision circles; sites: (kind, x, y, radius) for the kids."""
-    posts, sites = [], []
+    """-> (posts, sites, shrubs).  Shrubs are (x, y, radius, 255) tree-sprite rows."""
+    posts, sites, shrubs = [], [], []
     n_bush = n_play = n_pitch = n_school = 0
 
     def put(g, x, z):
@@ -180,11 +163,8 @@ def build(areas, pois, edges, add, chunk_of, ok, free, not_building, inside, log
                 while gx < x1:
                     px, py = gx + r.uniform(-4, 4), gy + r.uniform(-4, 4)
                     if inside(px, py, ring) and free(px, py) and ok(px, py):
-                        g = G()
                         rb = r.uniform(0.6, 1.2)
-                        bush(g, px, py, rb, n_bush)
-                        put(g, px, py)
-                        posts.append((px, py, rb * 0.75))
+                        shrubs.append((px, py, rb, 255))
                         n_bush += 1
                     gx += sp
                 gy += sp
@@ -223,12 +203,9 @@ def build(areas, pois, edges, add, chunk_of, ok, free, not_building, inside, log
             px = pts[i][0] + dx * t + dy / ln * side * off
             py = pts[i][1] + dy * t - dx / ln * side * off
             if ok(px, py) and not_building(px, py) and not_building(px + dy / ln * side * 1.3, py - dx / ln * side * 1.3) and free(px, py):
-                g = G()
                 rb = r.uniform(0.5, 1.0)
-                bush(g, px, py, rb, n_bush)
-                put(g, px, py)
-                posts.append((px, py, rb * 0.75))
+                shrubs.append((px, py, rb, 255))
                 n_bush += 1
             s += r.uniform(8, 26)
     log(f"[build] leisure: {n_bush} bushes, {n_play} playgrounds, {n_pitch} pitches, {n_school} school yards")
-    return posts, sites
+    return posts, sites, shrubs

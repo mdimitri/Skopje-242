@@ -16,7 +16,7 @@ import random
 
 import vehicles
 
-WARN_S = {"police": 4.0, "army": 3.5}           # seconds of warning before the guards come for you
+WARN_S = {"police": 4.0, "army": 3.5, "public": 2.5}  # seconds of warning before the guards come for you
 CALM_S = 6.0                                     # out of the compound this long: the guards go back to their posts
 NEAR = 300.0                                     # guards and vehicles appear within this distance of the compound
 FAR = 430.0
@@ -30,6 +30,8 @@ POLICE_TXT = {"warn": ["Стој! Полиција! Ова е забранет �
 ARMY_TXT = {"warn": ["Стој! Воен објект! Врати се или пукам!", "Стој! Забранета зона, назад!"],
             "arrest": ["Лези на земја! Рацете горе!", "Тревога! Натрапник!"],
             "cuff": ["Уапсен си!", "Не мрдај!"]}
+PUBLIC_TXT = {"warn": ["Стој! Побарај дозвола пред да влезеш!", "Ова е јавен објект, врати се до влезот!"],
+              "arrest": ["Излези од оградениот простор!", "Неовластен влез! Врати се веднаш!"]}
 
 
 def _seg_d2(px, py, ax, ay, bx, by):
@@ -87,8 +89,8 @@ def _cross(p1, p2, p3, p4):
 
 
 class Compound:
-    def __init__(self, kind, name, ring):
-        self.kind, self.name, self.ring = kind, name, ring
+    def __init__(self, kind, name, ring, service=None):
+        self.kind, self.name, self.ring, self.service = kind, name, ring, service
         xs, ys = [p[0] for p in ring], [p[1] for p in ring]
         self.bb = (min(xs), min(ys), max(xs), max(ys))
         self.fence = []            # (ax, ay, bx, by, height, barbed)
@@ -123,8 +125,8 @@ class Compound:
 
 
 BAKED = "compounds.json"            # the layout, written next to the built world so every player has the same one
-LAYOUT_V = 2                        # bump when placement changes: an older saved layout is placed again
-_FIELDS = ("fence", "gates", "booths", "bunkers", "spots", "posts", "route", "signs", "flat", "out_pt", "building")
+LAYOUT_V = 3                        # bump when placement changes: an older saved layout is placed again
+_FIELDS = ("fence", "gates", "booths", "bunkers", "spots", "posts", "route", "signs", "flat", "out_pt", "building", "service")
 
 
 def save(lst, path):
@@ -202,7 +204,8 @@ class Compounds:
                         for gy in range(int(min(ay, by) // 16), int(max(ay, by) // 16) + 1):
                             self._barb.setdefault((gx, gy), []).append(f)
         print(f"[compounds] {sum(1 for c in self.list if c.kind == 'police')} police stations, "
-              f"{sum(1 for c in self.list if c.kind == 'army')} barracks, {sum(len(c.bunkers) for c in self.list)} bunkers")
+              f"{sum(1 for c in self.list if c.kind == 'army')} barracks, "
+              f"{sum(1 for c in self.list if c.kind == 'public')} public-service yards, {sum(len(c.bunkers) for c in self.list)} bunkers")
 
     def _place(self, pois, osm_dir):
         """Where the stations and barracks, their fences, gates, bunkers and vehicles go (baked into the world, see bake())."""
@@ -223,6 +226,77 @@ class Compounds:
                 c = None
             if c is not None:
                 self.list.append(c)
+        self._public(pois, osm_dir)
+
+    def _public(self, pois, osm_dir):
+        """Fence mapped schools, kindergartens, hospitals and clinics around their nearby building footprint."""
+        try:
+            with open(os.path.join(osm_dir, "map_poi_kinds.json"), encoding="utf-8") as f:
+                kinds = json.load(f)
+        except (OSError, ValueError, TypeError):
+            kinds = {}
+        names = {"hospital": "БОЛНИЦА", "clinic": "КЛИНИКА", "school": "УЧИЛИШТЕ", "kindergarten": "ГРАДИНКА"}
+        for poi in pois or ():
+            if len(poi) < 4 or poi[2] not in ("school", "health"):
+                continue
+            x, y, _category, name = poi[:4]
+            x, y = float(x), float(y)
+            subtype = str(kinds.get(f"{x:.1f},{y:.1f}", "")).casefold()
+            low = str(name or "").casefold()
+            if poi[2] == "school":
+                service = "kindergarten" if "kindergarten" in subtype or "градин" in low else "school"
+            else:
+                if subtype == "pharmacy" or any(q in low for q in ("аптека", "зегин", "pharm")):
+                    continue
+                service = "hospital" if subtype == "hospital" or "болниц" in low or "hospital" in low else "clinic"
+            if any(c.kind == "public" and c.near(x, y, 24.0) for c in self.list):
+                continue
+            bld = self._bld_near(x, y, 45.0)
+            best = min(((min(_seg_d2(x, y, *ring[i - 1], *ring[i]) for i in range(len(ring))), ring, bb)
+                        for ring, _h, bb in bld), key=lambda q: q[0], default=None)
+            if best is not None and best[0] <= 25.0 ** 2:
+                bx0, by0, bx1, by1 = best[2]
+                cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+                hw, hh = min(36.0, max(9.0, (bx1 - bx0) / 2 + 5.0)), min(36.0, max(8.0, (by1 - by0) / 2 + 5.0))
+                building = best[1]
+            else:
+                cx, cy, hw, hh, building = x, y, 10.0, 8.0, None
+            ring = [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)]
+            ring = self._off_roads(ring)
+            if abs(_area(ring)) < 60.0:
+                continue
+            c = Compound("public", f"{names[service]} – {name or names[service]}", ring, service)
+            c.building = building
+            sgn = 1.0 if _area(ring) > 0 else -1.0
+            candidates = []
+            for i, (a, b) in enumerate(zip(ring, ring[1:] + ring[:1])):
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                length = math.hypot(dx, dy) or 1.0
+                nx, ny = dy / length * sgn, -dx / length * sgn
+                gx, gy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                q = self.w.nearest_walk_point(gx + nx * 2.0, gy + ny * 2.0, 60.0)
+                if q:
+                    px, py, _dx, _dy = self.w.edge_point(self.w.edges[q[0]], q[1])
+                    distance = math.hypot(px - gx, py - gy)
+                else:
+                    q = self.w.nearest_drive_point(gx + nx * 2.0, gy + ny * 2.0, 60.0)
+                    distance = math.hypot(q[0] - gx, q[1] - gy) if q else 1000.0
+                candidates.append((distance, gx, gy, math.atan2(dy, dx), nx, ny))
+            _dist, gx, gy, along, onx, ony = min(candidates)
+            gw = min(5.5, max(4.0, (hw + hh) * 0.18))
+            c.gates.append((gx, gy, along, gw, onx, ony))
+            c.posts = [(gx - onx * 2.0 - math.cos(along) * 1.4, gy - ony * 2.0 - math.sin(along) * 1.4, math.atan2(ony, onx)),
+                       (gx - onx * 2.0 + math.cos(along) * 1.4, gy - ony * 2.0 + math.sin(along) * 1.4, math.atan2(ony, onx))]
+            c.route = _offset(ring, 1.5)
+            c.signs.append((gx + onx * 0.3, gy + ony * 0.3, self.w.ground_y(gx, gy) + 3.2, math.atan2(ony, onx), 5.2, 1.3))
+            if building:
+                wall = self._wall_facing(building, gx, gy)
+                if wall:
+                    wx, wy, wh = wall
+                    c.signs.append((wx + math.cos(wh) * 0.15, wy + math.sin(wh) * 0.15, self.w.ground_y(wx, wy) + 3.2, wh, 4.8, 1.2))
+            c.out_pt = self._street(gx + onx * 12.0, gy + ony * 12.0, c)
+            self._fence_ring(c, ring, 2.2, False, [(gx, gy, gw)])
+            self.list.append(c)
 
     # ------------------------------------------------------------------ placing
     def _add_wall(self, ax, ay, bx, by):
@@ -748,7 +822,7 @@ class Compounds:
         rng, sim = self.rng, self.sim
         arch = vehicles.SOLDIER if c.kind == "army" else vehicles.COP
         roles = [("post", p) for p in c.posts]
-        npat = 2 if c.kind == "police" else min(6, 2 + len(c.route) // 8)
+        npat = 0 if c.kind == "public" else 2 if c.kind == "police" else min(6, 2 + len(c.route) // 8)
         for k in range(npat):
             roles.append(("patrol", k * len(c.route) // max(1, npat)))
         for role, arg in roles:
@@ -815,7 +889,7 @@ class Compounds:
         return wk.x, wk.y, False
 
     def _shout(self, c, p, key):
-        lines = (ARMY_TXT if c.kind == "army" else POLICE_TXT)[key]
+        lines = (ARMY_TXT if c.kind == "army" else PUBLIC_TXT if c.kind == "public" else POLICE_TXT)[key]
         txt = self.rng.choice(lines)
         self.sim.ev("shout", text=txt, x=p.x, y=p.y, who=vehicles.PED_NAMES[p.arch])
         return txt
@@ -884,7 +958,22 @@ class Compounds:
                 else:
                     in_car = sim.mode == "car"
                     running = (not in_car) and wk is not None and wk.speed > 7.0
-                    if c.kind == "army" and (in_car or running) and d < 55.0 and shooting < 3:
+                    if c.kind == "public" and not in_car:
+                        if d < 1.45 and wk is not None:
+                            p.h = face
+                            if p.gcd <= 0.0:
+                                p.gcd, p.atk_t, p.atk_kind = 0.9, 0.38, 4
+                                wk.health -= 7.0
+                                wk.hurt_t = 0.35
+                                sim.ev("punch", x=p.x, y=p.y, hit=True)
+                                sim.ev("hit", x=wk.x, y=wk.y, kick=False)
+                                if wk.health <= 0.0:
+                                    wk.cause = "guards"
+                                    sim.ev("walker_dead", cause="guards")
+                            tx, ty, sp = None, None, 0.0
+                        else:
+                            tx, ty, sp = pl[0], pl[1], 5.2
+                    elif c.kind == "army" and (in_car or running) and d < 55.0 and shooting < 3:
                         shooting += 1
                         sp, tx, ty = 0.0, None, None
                         p.h = face
@@ -1157,12 +1246,17 @@ class Compounds:
                             ("Побарај дозвола за влез", 0, 0, 0, "Дежурниот те пушта внатре. Имаш една минута", grant),
                             ("Плати казна", 200, 0, 0, "Казната е платена. Чисто досие... засега"),
                             ("Пријави кражба", 0, 0, 0, "Записникот е составен. Ќе ве известиме")]
-                else:
+                elif c.kind == "army":
                     nm = "Контролен пункт"
                     menu = [("За касарната", 0, 0, 0, f"{c.name}, Армија на Република Македонија. Воен објект, влез забранет"),
                             ("Побарај дозвола за влез", 100, 0, 0, "Дежурниот офицер те пушта. Една минута, ништо не допирај", grant),
                             ("Воена конзерва", 60, 25, 0, "Паштета од 1987. Изненадувачки добра"),
                             ("Прашај за регрутација", 0, 0, 0, "Дојди во понеделник во 7 со лична карта")]
+                else:
+                    nm = "Јавен влез"
+                    menu = [(f"За {c.name.lower()}", 0, 0, 0, f"{c.name}. Влез само со дозвола од обезбедувањето"),
+                            ("Побарај дозвола за влез", 0, 0, 0, "Обезбедувањето те пушта. Имаш една минута", grant),
+                            ("Плати за влез", 100, 0, 0, "Платена е еднократна дозвола за влез", grant)]
                 out.append(([x, y, "police" if c.kind == "police" else "public", f"{nm} {i + 1}" if len(c.gates) > 1 else nm], (c.name, menu)))
         self.places = [p for p, _m in out]                           # the gate pins (hud.draw_gate_markers)
         return out

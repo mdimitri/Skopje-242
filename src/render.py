@@ -1147,7 +1147,7 @@ class Renderer:
             polpads.draw(sim, lambda x_, y_: self._in(x_, y_, rect))
         if getattr(sim, "wanted", None) is not None and sim.wanted.units:
             import polpads
-            polpads.draw_beams(sim, lambda x_, y_: self._in(x_, y_, rect))
+            polpads.draw_roadblocks(sim, lambda x_, y_: self._in(x_, y_, rect))
         self._heli_wind(sim)
         cmp_ = getattr(sim, "compounds", None)
         if cmp_ is not None and cmp_.list:                            # police stations and barracks: fences, gates, bunkers, signs
@@ -1209,6 +1209,8 @@ class Renderer:
                                actors._heli_floor(b, w) if b.kind in vehicles.FLY else gy, vehicles.DIMS[b.kind][4]))
         # peds
         peds = []
+        hose_crew = {id(c) for j in getattr(getattr(sim, "services", None), "jobs", ())
+                     if j.kind == "fire" and j.state == "work" for c in j.crew}
         far2 = 90.0 ** 2 if self._ppm < 4.0 else 1e18                  # zoomed far out, people beyond 90 m from the view centre are 1-2 pixel dots: not worth a draw call each
         mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
         for p in sim.peds.list:
@@ -1241,7 +1243,8 @@ class Renderer:
                 elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
                     frame, lean, y = 4, -0.72, -0.3
                 pg = p.gz if p.gz is not None else w.ground_y(p.x, p.y)
-                peds.append((p.x, y + pg, p.y, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg))
+                peds.append((p.x, y + pg, p.y, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
+                             None, id(p) if id(p) in hose_crew else None))
                 if p.mode not in ("dead", "ko") and getattr(p, "down_t", 0.0) <= 0.0 and not self._near(p.x, p.y):
                     sh.append((p.x, p.y, p.h, 0.14, 0.24, 60, pg, 1.75))
         dogs = getattr(sim, "dogs", None)
@@ -1394,8 +1397,9 @@ class Renderer:
             rl.draw_sphere(V3(split[0], split_y + 0.16, split[1]), 0.18, rl.Color(214, 170, 60, 255))
             for c in crew:
                 worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, split_y)
-                end = (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
-                hose(split, end, split_y, worker_y + 0.65, 0.09)
+                hand = self._hose_hands.get(id(c))
+                end = (hand[0], hand[2]) if hand is not None else (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
+                hose(split, end, split_y, hand[1] if hand is not None else worker_y + 0.65, 0.09)
 
     def _service_defibrillators(self, sim, rect):
         for j in sim.services.jobs:
@@ -1579,6 +1583,7 @@ class Renderer:
     def _draw_ped_models(self, peds):
         fr = self.frustum
         px, py, pz = fr.p
+        self._hose_hands = {}
         for x, y, z, h, arch, tone, frame, skin, *ex in peds:
             tier = 1
             if self.ped_detail > 1:
@@ -1603,3 +1608,14 @@ class Renderer:
                     rl.draw_model_ex(pm, V3(x, y, z), UP, -math.degrees(h), ONE, WHITE)
                 if len(ex) > 2 and ex[2] is not None and grip is not None:
                     self._held(ex[2], x, y, z, h, shown_frame, grip)
+                if len(ex) > 3 and ex[3] is not None and grip is not None:
+                    hand = grip[0]
+                    c, s = math.cos(h), math.sin(h)
+                    hx, hy, hz = x + c * hand[0] - s * hand[2], y + hand[1], z + s * hand[0] + c * hand[2]
+                    self._hose_hands[ex[3]] = (hx, hy, hz)
+                    rl.draw_cylinder_ex(V3(hx - c * 0.11, hy, hz - s * 0.11),
+                                        V3(hx + c * 0.24, hy - 0.025, hz + s * 0.24),
+                                        0.044, 0.029, 8, rl.Color(44, 49, 53, 255))
+                    rl.draw_cylinder_ex(V3(hx + c * 0.10, hy - 0.018, hz + s * 0.10),
+                                        V3(hx + c * 0.24, hy - 0.025, hz + s * 0.24),
+                                        0.030, 0.020, 8, rl.Color(207, 165, 72, 255))

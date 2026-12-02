@@ -2,6 +2,7 @@
 curves.  Pure numpy + PIL; gl3d adds the triangles to the vehicle's arrays.
 """
 import os
+import random
 from functools import lru_cache
 
 import numpy as np
@@ -21,6 +22,58 @@ SIGNS = {
 ROWS = 36                     # raster rows over the height of a capital letter
 PIECE = 0.05                  # longest unbroken stretch of a row (m): short enough to follow a curved panel
 LIFT = 0.012                  # how far the letters stand off the body (m)
+
+
+@lru_cache(maxsize=2048)
+def plate_number(kind, colour):
+    """A deterministic Macedonian registration per vehicle model variation."""
+    rng = random.Random((int(kind) + 1) * 104729 + int(colour) * 13007)
+    city = "СК" if rng.random() < 0.5 else rng.choice(("КУ", "ТЕ", "ОХ", "БТ", "ПР", "ШТ", "ВЕ", "ГВ", "КИ", "КО", "РЕ", "СТ", "ДЕ", "КА", "НГ", "РА", "БР", "КР"))
+    letters = "АБВГДЕЗИКМНОПРСТУХ"
+    return city + str(rng.randint(100, 9999)) + rng.choice(letters) + rng.choice(letters)
+
+
+def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False):
+    """Two small EU-style Macedonian plates and raised Cyrillic registration lettering."""
+    code = plate_number(kind, colour)
+    pw, ph = min(0.55, width * 0.42), 0.12
+    y = y0 + 0.14
+    pixels, colours = [], []
+
+    def quad(x, y0_, y1_, z0, z1, normal, col):
+        z0, z1 = (z0, z1) if normal > 0 else (z1, z0)
+        points = ((x, y0_, z0), (x, y0_, z1), (x, y1_, z1), (x, y0_, z0), (x, y1_, z1), (x, y1_, z0))
+        pixels.extend(points)
+        colours.extend((col,) * 6)
+
+    def text_runs(text, x, cy, maxw, ht, normal, col):
+        font = ImageFont.truetype(FONT, 180)
+        box = font.getbbox(text)
+        mask = Image.new("L", (box[2] - box[0], box[3] - box[1]))
+        ImageDraw.Draw(mask).text((-box[0], -box[1]), text, font=font, fill=255)
+        cols = max(1, min(96, round(mask.width * 12 / max(mask.height, 1))))
+        rows = 12
+        mask = mask.resize((cols, rows), Image.LANCZOS)
+        on = np.asarray(mask) > 100
+        dz, dy = maxw / cols, ht / rows
+        for r in range(rows):
+            edges = np.flatnonzero(np.diff(np.concatenate(([False], on[r], [False])).astype(np.int8)))
+            for a, b in zip(edges[::2], edges[1::2]):
+                z0 = -maxw / 2 + int(a) * dz
+                z1 = -maxw / 2 + int(b) * dz
+                yy = cy + ht / 2 - r * dy
+                quad(x + normal * 0.002, yy - dy, yy, z0, z1, normal, col)
+
+    ends = ((1, length / 2 + 0.025), (-1, -length / 2 - 0.025)) if not rear_only else ((-1, -length - 0.025),)
+    for normal, x in ends:
+        x += shift
+        z0, z1 = -pw / 2, pw / 2
+        quad(x, y - ph / 2, y + ph / 2, z0, z1, normal, (236, 237, 232))
+        band = min(0.085, pw * 0.18)
+        quad(x + normal * 0.001, y - ph / 2 + 0.008, y + ph / 2 - 0.008, z0 + 0.006, z0 + band, normal, (22, 72, 174))
+        text_runs("МК", x + normal * 0.003, y, band * 0.78, ph * 0.53, normal, (255, 255, 255))
+        text_runs(code, x + normal * 0.003, y, pw - band - 0.035, ph * 0.66, normal, (18, 20, 24))
+    return np.asarray(pixels, np.float32), np.asarray(colours, np.float32)
 
 
 @lru_cache(maxsize=None)
