@@ -2339,7 +2339,7 @@ class Peds:
             p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
             p.say_t -= dt
             if p.say_t <= 0:
-                p.say_t = rng.uniform(10, 28) * max(0.45, getattr(self.sim, "crowd_q", 1.0)) / max(0.05, getattr(self.sim, "speech_freq", 1.0))   # a thinned crowd (quality scaler) talks proportionally more: the callouts stay as frequent
+                p.say_t = rng.uniform(10, 28) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
                 if (p.x - fx) ** 2 + (p.y - fy) ** 2 < 22 ** 2:
                     ev("shout", text=talk.say(p, self.sim, rng) if self.sim else rng.choice(lines("idle", p.arch)), x=p.x, y=p.y, who=vehicles.ped_who(p))
             if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
@@ -2751,6 +2751,11 @@ class Traffic:
     def _major_junction(self, node):
         return node in self.junction_complex or self.junctions.get(node, 0.0) >= 5.0
 
+    def _uturn_forbidden(self, e, direction, node=None):
+        node = node if node is not None else e["b" if direction == 1 else "a"]
+        boulevard = node in self.junctions and (len(self.lanes_of(e, direction)) >= 2 if e["ow"] else e["w"] >= 8.0)
+        return self._major_junction(node) or boulevard
+
     def _choose(self, c, ei, d):
         """Pick the edge after edge ei driven in direction d: the bigger road and straight on are likelier, a queue ahead
         puts it off (more so in the rush hours, when drivers cut through side streets), and the connected network wins over
@@ -2760,9 +2765,11 @@ class Traffic:
         node = e["b"] if d == 1 else e["a"]
         opts = w.out.get(node, [])
         major = self._major_junction(node)
+        forbid_uturn = self._uturn_forbidden(e, d, node)
         allowed = [(o, turn_angle(w.edges, (ei, d), o)) for o in opts]
-        if major:
+        if forbid_uturn:
             allowed = [(o, angle) for o, angle in allowed if abs(angle) <= self.UTURN]
+        if major:
             claim = self.exit_claims.get(c)
             if claim is not None and ei in self.internal_links and self.internal_links[ei] == self.junction_complex.get(claim[1]):
                 entry, direction = claim[0]
@@ -2770,7 +2777,7 @@ class Traffic:
                 allowed = [(o, angle) for o, angle in allowed
                            if abs(math.remainder(self._head(w.edges[o[0]], o[1], False) - heading, math.tau)) <= self.UTURN]
         good = [o for o, angle in allowed if o[0] != ei and movement_lanes(w, (ei, d), o, angle) != []]
-        if not good and not major:
+        if not good and not forbid_uturn:
             good = [o for o in opts if o[0] == ei]
         if not good:
             return None
@@ -3075,7 +3082,7 @@ class Traffic:
         if not opts:
             return False
         if (c.nxt not in opts or movement_lanes(w, (c.e, c.d), c.nxt, c.turn) == []
-                or (abs(c.turn) > self.UTURN and self._major_junction(node))):
+                or (abs(c.turn) > self.UTURN and self._uturn_forbidden(e, c.d, node))):
             self._pick(c)
             if c.nxt is None:
                 return False
@@ -3420,7 +3427,9 @@ class Traffic:
 
     def _junction_turnaround(self, c, e, wb, remaining):
         """Fit a left-hand U-turn into the nearest reachable receiving lane before passing the node."""
-        if c.lidx != 0 or c.kind in vehicles.HEAVY or c.kind == vehicles.ARTIC_BUS or c.shift or c.v > 3.5:
+        node = e["b" if c.d == 1 else "a"]
+        if (self._uturn_forbidden(e, c.d, node) or c.lidx != 0 or c.kind in vehicles.HEAVY
+                or c.kind == vehicles.ARTIC_BUS or c.shift or c.v > 3.5):
             return False
         ei, direction = c.nxt
         road = self.w.edges[ei]
@@ -3541,6 +3550,7 @@ class Traffic:
         if not self._path_clear(c, poses, escaping=True):
             return False
         c.rev, c.rev_box = 2.5 / 2.2, True
+        c.shift = c.shift_t = c.avoid = c.yld = 0.0
         return True
 
     def _restore_lane(self, c, e, dt):
@@ -4756,7 +4766,7 @@ class Traffic:
             if (tick + ci) % 15 == 0:
                 self._review_route(c, e, rem)
             node = e["b" if c.d == 1 else "a"]
-            if c.nxt is not None and abs(c.turn) > self.UTURN and self._major_junction(node):
+            if c.nxt is not None and abs(c.turn) > self.UTURN and self._uturn_forbidden(e, c.d, node):
                 c.nxt, c.nx2 = None, None
                 self._pick(c)
             near_end = (c.e in self.internal_links or self._carrying_exit(c)
@@ -4988,12 +4998,13 @@ class Traffic:
                 c.stuck += dt
             elif c.v > 1.0:                                       # creeping a metre at a time is still being stuck
                 c.stuck = 0.0
-            if (zone is not None and zone not in retreating and c.stuck >= 2.2 and c.v < 0.3
+            if (zone is not None and zone not in retreating and c.stuck >= 2.2 and c.v < 0.3 and c.cool <= 0.0
                     and (c.blk is not None or (lane_stop is not None and lane_stop < 1.5) or c in self._blocked_exits)
-                    and not at_red and c.rev <= 0 and c.cool <= 0.0
-                    and not c.shift and abs(c.avoid) < 0.3 and c.turnaround is None
-                    and self._retreat_in_box(c)):
-                retreating.add(zone)
+                    and not at_red and c.rev <= 0 and c.turnaround is None):
+                if self._retreat_in_box(c):
+                    retreating.add(zone)
+                else:
+                    c.cool = max(c.cool, 0.35)
             if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
                     and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
                     and (c.nxt is None or abs(c.turn) < self.GHOST_TURN)

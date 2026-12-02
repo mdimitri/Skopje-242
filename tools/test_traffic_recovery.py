@@ -377,6 +377,22 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertLessEqual(abs(c.turn), tr.UTURN)
         self.assertNotEqual(c.nxt, (0, -1))
 
+    def test_boulevard_intersection_never_falls_back_to_a_uturn(self):
+        incoming = road(0, 1, (0, 0), (60, 0), width=9.0, lanes=2, turn=("through|through", ""))
+        tr = setup(incoming, road(2, 1, (60, -60), (60, 0), ow=True, lanes=1),
+                   road(3, 1, (80, 0), (60, 0), ow=True, lanes=1))
+        c = approach(tr, 0, 50.0, (0, -1))
+        self.assertTrue(tr._uturn_forbidden(incoming, 1, 1))
+        self.assertIsNone(tr._choose(c, 0, 1))
+
+    def test_preplanned_boulevard_uturn_is_replaced_before_entering(self):
+        incoming = road(0, 1, (0, 0), (60, 0), width=9.0, lanes=2)
+        tr = setup(incoming, road(1, 2, (60, 0), (100, 0), ow=True),
+                   road(3, 1, (60, -60), (60, 0), ow=True))
+        c = approach(tr, 0, 59.0, (0, -1))
+        self.assertTrue(tr._next_edge(c))
+        self.assertEqual((c.e, c.d), (1, 1))
+
     def test_blocked_corner_can_clear_via_a_short_exit_connector(self):
         e = road(0, 1, (0, 0), (10, 0), ow=True)
         tr = setup(e, road(1, 2, (10, 0), (10, -30), ow=True),
@@ -436,7 +452,9 @@ class TrafficRecoveryTest(unittest.TestCase):
         tr.hash = {(0, 0): [(4.0, 0.0, 0.9, 2.0, obstacle, 0.0, 0.0)]}
         self.assertFalse(tr._retreat_in_box(c))
         tr.hash.clear()
+        c.shift, c.avoid, c.yld = 0.8, -1.2, 0.6
         self.assertTrue(tr._retreat_in_box(c))
+        self.assertEqual((c.shift, c.avoid, c.yld), (0.0, 0.0, 0.0))
         for _ in range(23):
             tr._back_up(c, e, 2.5, 0.05)
         self.assertLess(c.x, 5.6)

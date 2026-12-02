@@ -2909,9 +2909,8 @@ def main():
                     vs_on, vs_t = True, t_now
                     rl.set_window_state(rl.FLAG_VSYNC_HINT)
                     log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
-            sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult * auto_q
+            sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult
             renderer.ped_quality = auto_q
-            sim.crowd_q = auto_q                           # the pedestrians talk more often when the crowd is thinned (actors.Peds)
         boom_ = int(os.environ.get("SK242_TEST_BOOM", "-1"))
         if a.test and boom_ > 0 and frame == boom_:       # test hook: blow something up in front of the camera, shots follow
             particles.explosion(cam_x, cam_y)
