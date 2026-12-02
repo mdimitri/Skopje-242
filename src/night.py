@@ -276,7 +276,7 @@ class Night:
             x += math.cos(h) * vehicles.ARTIC_HINGE
             y += math.sin(h) * vehicles.ARTIC_HINGE
             h = rear_heading
-            length = (vehicles.ARTIC_LENGTH + vehicles.ARTIC_HINGE) / 2.0
+            length = vehicles.HALF_L[kind] + vehicles.ARTIC_HINGE
         return x - math.cos(h) * length, y - math.sin(h) * length, math.cos(h), math.sin(h)
 
     def _underglow(self, x, y, h, kind, color):
@@ -298,7 +298,7 @@ class Night:
             for s in (-1, 1):
                 sx = center_x - sa * s * out
                 sy = center_y + ca * s * out
-                self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 0.875)
+                self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 0.7)
                 self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.3745)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False):
