@@ -276,7 +276,7 @@ class Night:
             x += math.cos(h) * vehicles.ARTIC_HINGE
             y += math.sin(h) * vehicles.ARTIC_HINGE
             h = rear_heading
-            length += vehicles.ARTIC_HINGE
+            length = (vehicles.ARTIC_LENGTH + vehicles.ARTIC_HINGE) / 2.0
         return x - math.cos(h) * length, y - math.sin(h) * length, math.cos(h), math.sin(h)
 
     def _underglow(self, x, y, h, kind, color):
@@ -298,8 +298,8 @@ class Night:
             for s in (-1, 1):
                 sx = center_x - sa * s * out
                 sy = center_y + ca * s * out
-                self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 1.25)
-                self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.535)
+                self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 0.875)
+                self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.3745)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
@@ -309,6 +309,12 @@ class Night:
         L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
         if neon_color is not None:
             self._underglow(x, y, h, kind, neon_color)
+        if kind == vehicles.HELI:
+            tx, ty, _rc, _rs = self._tail(x, y, h, kind, rear_heading)
+            lm.pool(tx, ty, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            if reversing:
+                lm.pool(tx, ty, 2.4, (245, 248, 255), 0.62)
+            return
         if kind in vehicles.BIKES:
             lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
             return
@@ -366,6 +372,9 @@ class Night:
             self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
+        if kind == vehicles.HELI:
+            self._glow(cam, tx, ty, tail_y, 2.2 * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            return
         if far:                                                     # a speck from here: one wide beam, one head glow and one tail glow
             self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
             self._glow(cam, x + ca * L, y + sa * L, head_y, 1.5 * ppm, (255, 250, 230), a * 1.4)

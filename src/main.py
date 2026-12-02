@@ -1118,7 +1118,14 @@ def main():
         o = np.flatnonzero(gap < far)
         if cam_ is not None and len(o):
             fr = Frustum(cam_, rl.get_render_width() / max(1, rl.get_render_height()), far)
-            spheres = np.column_stack((CX[o] * S + S / 2, np.zeros(len(o)), CY[o] * S + S / 2, np.full(len(o), S * 0.9 + 35.0)))
+            tx = getattr(world, "tgrid", None)
+            if tx is not None and getattr(world, "tstep", 0) > 0:
+                ix = np.clip(np.rint((CX[o] * S + S / 2 + world.hx) / world.tstep).astype(int), 0, tx.shape[1] - 1)
+                iy = np.clip(np.rint((CY[o] * S + S / 2 + world.hy) / world.tstep).astype(int), 0, tx.shape[0] - 1)
+                ground = tx[iy, ix]
+            else:
+                ground = np.full(len(o), cam_.target.y)
+            spheres = np.column_stack((CX[o] * S + S / 2, ground, CY[o] * S + S / 2, np.full(len(o), S * 0.9 + 35.0)))
             o = o[fr.spheres(spheres)]
         o = o[np.argsort(d2[o], kind="stable")]
         ks = list(zip(CX[o].tolist(), CY[o].tolist()))
@@ -1413,7 +1420,8 @@ def main():
                 hud.set_banner(d["text"], 3.5)
                 aud.play("whistle_ref" if d["kind"] == "police" else "denied_buzz", 0.7)
             elif kind == "compound_alarm":
-                hud.set_banner("Уапси го!" if d["kind"] == "police" else "Тревога! Војската пука!", 2.5)
+                text = "Неовластен влез!" if d["kind"] == "public" else "Уапси го!" if d["kind"] == "police" else "Тревога! Војската пука!"
+                hud.set_banner(text, 2.5)
             elif kind == "wanted_up":                                   # stars rose (wanted.py)
                 hud.set_banner(d["text"], 3.0)
                 aud.play("whistle_ref", 0.7, 1.1)
@@ -2347,6 +2355,11 @@ def main():
                 "jump": rl.is_key_pressed(rl.KEY_SPACE),
                 "buy": next((i for i, k in enumerate((rl.KEY_ONE, rl.KEY_TWO, rl.KEY_THREE, rl.KEY_FOUR, rl.KEY_FIVE)) if rl.is_key_pressed(k)), None),
             }
+            if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI and inp["attack"]:
+                inp["spot_yaw"] = int(down(rl.KEY_LEFT)) - int(down(rl.KEY_RIGHT))
+                inp["spot_pitch"] = int(down(rl.KEY_UP)) - int(down(rl.KEY_DOWN))
+                inp["throttle"] = int(down(rl.KEY_W)) - int(down(rl.KEY_S))
+                inp["steer"] = int(down(rl.KEY_D)) - int(down(rl.KEY_A))
             if rl.is_key_pressed(rl.KEY_LEFT_BRACKET):
                 sim.clock.shift(-1.0)
             if rl.is_key_pressed(rl.KEY_RIGHT_BRACKET):
@@ -2770,10 +2783,11 @@ def main():
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on)
                 if renderer.far_keys is not None and getattr(renderer, "farview", None) is not None:
                     guard.run("farwindows", renderer.farview.windows, rl, cam, sim.clock.dark)
-            if not indoor_ and sim.wanted is not None and sim.wanted.units:
+            medical_heli = sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI
+            if not indoor_ and ((sim.wanted is not None and sim.wanted.units) or medical_heli):
                 import polpads
                 in_rect = lambda x_, y_: renderer._in(x_, y_, rect)
-                guard.run("wanted_beams", polpads.draw_beams, sim, in_rect, cam)
+                guard.run("helicopter_beams", polpads.draw_beams, sim, in_rect, cam)
             if particles.p:
                 guard.run("particles", particles.draw, cam)
             if cfg.get("smog", 1) and not sf_on:

@@ -31,7 +31,8 @@ ARMY_TXT = {"warn": ["Стој! Воен објект! Врати се или п
             "arrest": ["Лези на земја! Рацете горе!", "Тревога! Натрапник!"],
             "cuff": ["Уапсен си!", "Не мрдај!"]}
 PUBLIC_TXT = {"warn": ["Стој! Побарај дозвола пред да влезеш!", "Ова е јавен објект, врати се до влезот!"],
-              "arrest": ["Излези од оградениот простор!", "Неовластен влез! Врати се веднаш!"]}
+              "arrest": ["Излези од оградениот простор!", "Неовластен влез! Врати се веднаш!"],
+              "cuff": ["Сопрен си! Смири се!", "Не се противи, чекај полиција!"]}
 
 
 def _seg_d2(px, py, ax, ay, bx, by):
@@ -1047,7 +1048,8 @@ class Compounds:
         wk.vx = wk.vy = 0.0
         self.bust = {"t": 0.0, "g": g, "c": c}
         sim.jack = None
-        sim.ev("shout", text=self.rng.choice((ARMY_TXT if c.kind == "army" else POLICE_TXT)["cuff"]), x=g.x, y=g.y, who=vehicles.PED_NAMES[g.arch])
+        lines = ARMY_TXT if c.kind == "army" else PUBLIC_TXT if c.kind == "public" else POLICE_TXT
+        sim.ev("shout", text=self.rng.choice(lines["cuff"]), x=g.x, y=g.y, who=vehicles.PED_NAMES[g.arch])
         sim.ev("cuffs", x=wk.x, y=wk.y)
 
     def _tick_bust(self, dt):
@@ -1183,6 +1185,8 @@ class Compounds:
     def drop_cutters(self):
         """Wire cutters (Макази) lying in the street by every police station and barracks (with each fresh set of weapons)."""
         for c in self.list:
+            if c.kind == "public":
+                continue
             gx, gy, al, gw, onx, ony = c.gates[0]
             self.sim.pickups.append([gx + onx * 12.0 + math.cos(al) * (gw / 2 + 6.0), gy + ony * 12.0 + math.sin(al) * (gw / 2 + 6.0),
                                      "cutters", True, 0.0])

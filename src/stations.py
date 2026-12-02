@@ -97,7 +97,7 @@ class Stations:
             for i, o in enumerate(good):
                 for k, hops in self.entry.get(o, ()):
                     st = self.sites[k]
-                    if st["kind"] == 2 and tr.t - st.get("svc", -1e9) > garbage.SERVICED_T and tr.rng.random() < GARBAGE_P * (1.0 if hops == 0 else 0.7):
+                    if st["kind"] == 2 and tr.t - st.get("svc", -1e9) > garbage.SERVICED_T and tr.rng.random() < GARBAGE_P:
                         c.nxt, c.turn, c.stn, c.dwell, c.stn_t = o, turns[i], k, None, 120.0
                         return
             return

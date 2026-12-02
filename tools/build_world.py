@@ -26,10 +26,11 @@ from progress import Bar, each, phase, spread, flat, frac, span, tile_items
 import par
 import terrain as terrain_mod
 import arch as arch_mod
+import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 92
+VERSION = 93
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -1611,12 +1612,19 @@ def _bld_job(job):
         pos[:, 1] += base
         adds.append((m, pos, uv, col))
 
-    binf = (key, cxm, cym, base, h, 0.5 * max(ring[:, 0].max() - ring[:, 0].min(), ring[:, 1].max() - ring[:, 1].min()))
+    radius = 0.5 * max(ring[:, 0].max() - ring[:, 0].min(), ring[:, 1].max() - ring[:, 1].min())
+    landmark = (fit or {}).get("landmark")
+    if landmark and landmark.get("k") == "cross":
+        radius = max(radius, 22.0)
+    binf = (key, cxm, cym, base, h, radius, bool(landmark))
     if (fit or {}).get("arch"):                                       # Porta Macedonia: the arch mesh replaces walls and roof
         badd(MAT_SOLID, *arch_mod.arch_mesh(fit["arch"], box, shade))
         return binf, adds
     if (fit or {}).get("worship"):                                    # church / mosque model replaces walls and roof
         badd(MAT_SOLID, *worship.mesh(fit["worship"], shade))
+        return binf, adds
+    if (fit or {}).get("landmark"):
+        badd(MAT_SOLID, *landmarks.mesh(fit["landmark"], shade))
         return binf, adds
     sr_, sy_ = _split_party(outer, hide, -skirt) if hide else (outer, skirt_a)
     w = walls(sr_, h, wallc, sy_, fh, bw)
@@ -1787,6 +1795,18 @@ def main():
                     bb = (min(p[0] for p in outer), min(p[1] for p in outer), max(p[0] for p in outer), max(p[1] for p in outer))
                     pending.append((chunk_of((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), MAT_SOLID, outer, holes, verts, tri, arch_mod.H,
                                     (232, 228, 216), (232, 228, 216), ar, False, [], {"arch": frame}))
+                    continue
+                lk = landmarks.kind(t, el["id"])
+                lm = landmarks.build(lk, outer) if lk else None
+                if lm:
+                    lh = landmarks.height(lm)
+                    xs, ys = [p[0] for p in outer], [p[1] for p in outer]
+                    bb = (min(xs), min(ys), max(xs), max(ys))
+                    buildings.append({"ring": outer, "v": verts, "tri": tri, "h": lh, "bb": bb, "area": ar})
+                    od.polygon(cells(outer), fill=255)
+                    bd.polygon(cells(outer), fill=255)
+                    pending.append((chunk_of((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), MAT_SOLID, outer, holes, verts, tri, lh,
+                                    (210, 206, 194), (164, 164, 160), ar, False, [], {"landmark": lm}))
                     continue
                 ws = worship.kind(t, el["id"]) and worship.build(worship.kind(t, el["id"]), outer, t)
                 if ws:                                     # church / mosque / türbe model (tools/worship.py), never photo-fitted to a box
@@ -2025,7 +2045,7 @@ def main():
     for (key, mat, outer, holes, verts, tri, h, wallc, roofc, ar, small, rooftop, fit) in each(pending, "building meshes on terrain", feed=("bmesh", None, lambda it: list(it[2][0]))):
         o2 = clip_ring(outer, bgrid)
         bi_ = bmap.get(id(outer))
-        if o2 is not outer and bi_ and not ((fit or {}).get("arch") or (fit or {}).get("worship")):
+        if o2 is not outer and bi_ and not ((fit or {}).get("arch") or (fit or {}).get("worship") or (fit or {}).get("landmark")):
             move_ = mover.move(building_index[id(bi_)])
             if move_:
                 dx_, dy_ = move_
@@ -2093,7 +2113,7 @@ def main():
         od.polygon(cells(b_["ring"]), fill=255)
     print(f"[build] buildings beside roads: {n_moved} moved, {n_clip} trimmed, {n_drop} dropped")
     if binfo:                                                  # TV / phone cables from block to block
-        tall = [b for b in binfo if b[4] > 10]
+        tall = [b for b in binfo if b[4] > 10 and not b[6]]
         gx = {}
         for b in tall:
             gx.setdefault((int(b[1] // 40), int(b[2] // 40)), []).append(b)
@@ -2617,6 +2637,7 @@ def main():
     try:                                                        # round 32: Warrior on a Horse in the Macedonia Square fountain
         import monument
         posts = list(posts) + monument.build(add_c, chunk_of, lambda x, y: T.hs(x, y))
+        posts += landmarks.build_kale(areas, mesh.add, chunk_of, lambda x, y: T.hs(x, y))
         frac(0.5, "statues")
         import statues
         _sp, _placed = statues.build(add_c, chunk_of, lambda x, y: _not_building(x, y) and not _is_water(x, y), lambda x, y: T.hs(x, y))
@@ -2751,7 +2772,7 @@ def main():
         print(f"[build] railway skipped: {e}")
 
     n_t0 = len(trees)                                           # no trees under train tracks or overpasses (and none on the track bed)
-    tsegs = []
+    tsegs, ground_rail_segs = [], []
     for e_ in edges:
         if e_["bridge"] and (e_["drive"] or e_["walk"]):
             tsegs += [(a_[0], a_[1], b_[0], b_[1], e_["w"] / 2 + 2.0) for a_, b_ in zip(e_["pts"], e_["pts"][1:])]
@@ -2759,11 +2780,17 @@ def main():
         for r_ in (rl or []):
             if r_[0] == "way" and r_[1] == "rail" and not r_[3]:
                 rr_ = 5.0 if r_[2] else 3.5
-                tsegs += [(a_[0], a_[1], b_[0], b_[1], rr_) for a_, b_ in zip(r_[4], r_[4][1:])]
+                segs_ = [(a_[0], a_[1], b_[0], b_[1], rr_) for a_, b_ in zip(r_[4], r_[4][1:])]
+                tsegs += segs_
+                if not r_[2]:
+                    ground_rail_segs += [(a_[0], a_[1], b_[0], b_[1], 3.0) for a_, b_ in zip(r_[4], r_[4][1:])]
     except Exception:  # noqa: BLE001
         pass
     tgrid = seg_grid(tsegs)
     trees = [q for q in trees if (near_seg(tgrid, q[0], q[1]) or (1,))[0] >= 0]
+    railgrid = seg_grid(ground_rail_segs)
+    parked = [q for q in parked if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0]
+    lamps = [q for q in lamps if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0]
     print(f"[build] trees removed from under rails / overpasses: {n_t0 - len(trees)}")
     stage("roads3d", files=("tools/roadvault/partizanski_glavinov.json",))
     candidate_controls = {}

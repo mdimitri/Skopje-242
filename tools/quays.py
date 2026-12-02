@@ -843,7 +843,7 @@ def furnish(T, edges, info, add, chunk_of, mat, log=print):
                 nx_, ny_ = -dy / length * 0.06, dx / length * 0.06
                 p0, p1 = a + (nx_, ny_), b + (nx_, ny_)
                 p2, p3 = b - (nx_, ny_), a - (nx_, ny_)
-                top = [float(T.hs(x, y)) + 0.10 for x, y in (p0, p1, p2, p3)]
+                top = [float(T.hs(x, y)) + 0.05 for x, y in (p0, p1, p2, p3)]
                 M.quad((p0[0], top[0], p0[1]), (p1[0], top[1], p1[1]),
                        (p2[0], top[2], p2[1]), (p3[0], top[3], p3[1]), (210, 198, 155))
                 nmark += 1

@@ -277,6 +277,11 @@ class World:
         surface = self.surface(x, y)
         if surface == 1:
             return False
+        for ax, ay, bx, by, h0, h1 in getattr(self, "median_cells", {}).get((int(x // 16), int(y // 16)), ()):
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+            if math.hypot(x - ax - dx * t, y - ay - dy * t) < h0 + (h1 - h0) * t + 0.25:
+                return False
         zebra = self.on_zebra(x, y)
         kerb = self.kerb(x, y)
         return (surface != 3 or zebra or kerb) and (zebra or not (kerb and self.on_island(x, y)))
@@ -288,11 +293,18 @@ class World:
         cg = self.cg
         nb = len(self.buildings)
         ug = {}                                     # road underpasses: building walls over one stop only what is up on its roof
+        self.median_cells = {}
         for u in getattr(self, "underpass", ()) or ():
             for (ax, ay), (bx, by), ra, rb in zip(u["pts"], u["pts"][1:], u["roof"], u["roof"][1:]):
                 for cx in range(int((min(ax, bx) - u["hw"]) // cg), int((max(ax, bx) + u["hw"]) // cg) + 1):
                     for cy in range(int((min(ay, by) - u["hw"]) // cg), int((max(ay, by) + u["hw"]) // cg) + 1):
                         ug.setdefault((cx, cy), []).append((ax, ay, bx, by, u["hw"], min(ra, rb)))
+            for median in u.get("medians", ()):
+                for (ax, ay), (bx, by), h0, h1 in zip(median["pts"], median["pts"][1:], median["half"], median["half"][1:]):
+                    reach = max(h0, h1) + 0.25
+                    for cx in range(int((min(ax, bx) - reach) // cg), int((max(ax, bx) + reach) // cg) + 1):
+                        for cy in range(int((min(ay, by) - reach) // cg), int((max(ay, by) + reach) // cg) + 1):
+                            self.median_cells.setdefault((cx, cy), []).append((ax, ay, bx, by, h0, h1))
 
         def over(x, y):                             # -> roof height if (x, y) is over an underpass, else None
             for ax, ay, bx, by, hw, rf in ug.get((int(x // cg), int(y // cg)), ()):

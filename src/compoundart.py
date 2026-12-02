@@ -351,11 +351,15 @@ def sign_image(c):
     """1024 x 256 board: emblem on the left, the words on the right."""
     from PIL import Image, ImageDraw
     army = c.kind == "army"
+    public = c.kind == "public"
     W, H = 1024, 256
-    im = Image.new("RGB", (W, H), (44, 56, 32) if army else (22, 46, 130))
+    im = Image.new("RGB", (W, H), (44, 56, 32) if army else (24, 58, 112) if public else (22, 46, 130))
     d = ImageDraw.Draw(im)
     d.rectangle((6, 6, W - 7, H - 7), outline=(214, 176, 60) if army else (240, 240, 244), width=8)
-    _emblem(d, 140, 128, 104, army)
+    if public:
+        _service_mark(d, 140, 128, 104, c.service)
+    else:
+        _emblem(d, 140, 128, 104, army)
     if army:
         nm = (c.name or "").strip()
         low = nm.lower()
@@ -366,6 +370,11 @@ def sign_image(c):
             line1, line2 = "КАСАРНА", nm
         col1, col2 = (250, 226, 120), (236, 236, 226)
         sub = "Армија на Република Македонија"
+    elif public:
+        line1 = {"hospital": "БОЛНИЦА", "clinic": "КЛИНИКА", "school": "УЧИЛИШТЕ", "kindergarten": "ГРАДИНКА"}.get(c.service, "ЈАВНА УСТАНОВА")
+        line2 = "ЈАВНО ЗДРАВСТВО" if c.service in ("hospital", "clinic") else "ОБРАЗОВАНИЕ"
+        col1, col2 = (255, 255, 255), (236, 236, 240)
+        sub = "ЈАВЕН ОБЈЕКТ · ВЛЕЗ СО ДОЗВОЛА"
     else:
         line1, line2 = "ПОЛИЦИЈА", "МВР"
         col1, col2 = (255, 255, 255), (236, 236, 240)
@@ -386,12 +395,15 @@ def sign_image(c):
     return im
 
 
-def emblem_image(army):
+def emblem_image(army, service=None):
     """256 x 256 badge with a transparent corner (painted flat on the ground inside the gate)."""
     from PIL import Image, ImageDraw
     im = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    _emblem(d, 128, 128, 124, army)
+    if service is None:
+        _emblem(d, 128, 128, 124, army)
+    else:
+        _service_mark(d, 128, 128, 124, service)
     return im
 
 
@@ -458,12 +470,14 @@ class Art:
             self.tex[id(c)] = t
         return t
 
-    def _emb(self, army):
-        t = self.tex.get(("emb", army))
+    def _emb(self, c):
+        service = c.service if c.kind == "public" else None
+        key = ("emb", c.kind, service)
+        t = self.tex.get(key)
         if t is None:
-            t, buf = to_texture(emblem_image(army))
+            t, buf = to_texture(emblem_image(c.kind == "army", service))
             self.keep.append(buf)
-            self.tex[("emb", army)] = t
+            self.tex[key] = t
         return t
 
     def prepare(self, cmp, w, progress, loading):
@@ -513,7 +527,7 @@ class Art:
                         board(tex, gx, gy, z, h, wd, ht, 0.09)
                     else:
                         board(tex, x, y, z, h, wd, wd / 4.0, 0.08)
-            et = self._emb(c.kind == "army")
+            et = self._emb(c)
             for x, y, size, h in c.flat:
                 if inr(x, y, size):
                     flat(et, x, y, w.ground_y(x, y) + 0.09, size, h)

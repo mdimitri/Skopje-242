@@ -1840,14 +1840,17 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
         pos, uv, col = _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door)
     else:
         pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
-    if burnt > 0 or len(pos) == 0 or V.STYLE[kind] in ("bike", "heli", "apc"):
+    if burnt > 0 or len(pos) == 0 or V.STYLE[kind] == "heli":
         return pos, uv, col
     L, W, y0 = V.DIMS[kind][:3]
     shift = 0.0
     if kind in V.RIGS:
         rig = V.RIGS[kind]
         L, shift = rig.body_half * 2.0, rig.body
-    plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift)
+    if kind in V.BIKES:
+        plate, rgb = livery.plate_mesh(kind, color, L / 2.0, W, y0 + 0.24, rear_only=True)
+    else:
+        plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift)
     rgba = np.full((len(plate), 4), 255, np.uint8)
     rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
     pos = np.concatenate((pos, plate))
@@ -3180,7 +3183,7 @@ def _ped_special(arch, tone, frame, skin, tier, vehicle_only=False):
                   (-0.2, 0.75, 0.12, 0.09, 0.14, 0.08, (60, 44, 30)), (0.0, 0.8, 0, 0.29, 0.06, 0.52, (40, 40, 30))]
     elif name == "Pandur":
         D.update(torso=(70, 92, 134), legs=(44, 54, 86)); hat = ("cap", (40, 54, 94))
-        extra += [(0, 0.84, 0, 0.3, 0.06, 0.54, (240, 240, 240))]
+        extra += [(0, 0.84, 0, 0.3, 0.06, 0.54, (34, 45, 60))]
         held = [(0.06, 0.5, 0.06, (240, 240, 240), 0.55, 0.0)]
     elif name == "Parkingar":
         D.update(torso=(255, 150, 0), legs=(60, 60, 72)); hat = ("cap", (250, 220, 40))

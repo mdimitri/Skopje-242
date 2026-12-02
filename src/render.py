@@ -317,8 +317,8 @@ class Renderer:
                 step = 4                                           # every 40 m; minimum of the 5x5 posts around: never pokes through
                 g = getattr(w, "tgrid_low", w.tgrid)                # (lowered under the river quays)
                 ny, nx = g.shape
-                gi = np.arange(0, ny, step)
-                gj = np.arange(0, nx, step)
+                gi = np.unique(np.r_[np.arange(0, ny, step), ny - 1])
+                gj = np.unique(np.r_[np.arange(0, nx, step), nx - 1])
                 pad = np.pad(g, 2, mode="edge")
                 low = np.min([pad[2 + di:2 + di + ny, 2 + dj:2 + dj + nx] for di in range(-2, 3) for dj in range(-2, 3)], axis=0)
                 H = low[np.ix_(gi, gj)] - 0.4

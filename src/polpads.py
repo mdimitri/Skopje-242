@@ -153,12 +153,17 @@ def draw(sim, in_rect):
 
 def draw_beams(sim, in_rect, cam=None):
     wd = getattr(sim, "wanted", None)
-    if wd is None or not wd.units:
+    b = sim.car if sim.mode == "car" else None
+    medical = b is not None and b.kind == vehicles.HELI and b.alive
+    if not medical and (wd is None or not wd.units):
         return
     if cam is not None:
         rl.begin_mode_3d(cam)
     try:
-        _draw_beams(sim, in_rect)
+        if wd is not None and wd.units:
+            _draw_beams(sim, in_rect)
+        if medical:
+            _draw_medical_beam(sim, in_rect)
     finally:
         if cam is not None:
             rl.end_mode_3d()
@@ -218,6 +223,67 @@ def _draw_beams(sim, in_rect):
             rl.rl_end()
             rl.rl_draw_render_batch_active()
             rl.rl_set_texture(0)
+    rl.end_blend_mode()
+    rl.rl_draw_render_batch_active()
+    rl.rl_enable_depth_mask()
+
+
+def _draw_medical_beam(sim, in_rect):
+    """The medical helicopter's dim, player-aimed night searchlight."""
+    b = sim.car if sim.mode == "car" else None
+    dark = getattr(sim.clock, "dark", 0.0)
+    if b is None or b.kind != vehicles.HELI or not b.alive or dark <= 0.02:
+        return
+    start = (b.x, (b.az if b.az is not None else sim.w.ground_y(b.x, b.y) + 25.0) - 1.1, b.y)
+    pitch = max(0.10, min(1.05, getattr(b, "spot_pitch", 0.28)))
+    yaw = b.h + getattr(b, "spot_yaw", 0.0)
+    dx, dz = math.cos(yaw) * math.cos(pitch), math.sin(yaw) * math.cos(pitch)
+    dy = -math.sin(pitch)
+    end = tuple(start[i] + (dx, dy, dz)[i] * MAX_BEAM for i in range(3))
+    reaches_surface = False
+    for d in range(8, int(MAX_BEAM) + 1, 8):
+        x, y, z = start[0] + dx * d, start[1] + dy * d, start[2] + dz * d
+        ground = sim.w.ground_y(x, z)
+        roof = actors._bld_top(sim.w, x, z)
+        surface = max(ground, roof if roof is not None else ground)
+        if y <= surface + 0.1:
+            end = (x, surface + 0.05, z)
+            reaches_surface = True
+            break
+    if not (in_rect(b.x, b.y) or in_rect(end[0], end[2])):
+        return
+    a = int((8 + 72 * dark) * 0.7)                        # 70% of the police searchlight strength
+    V3 = rl.Vector3
+    rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+    rl.rl_draw_render_batch_active()
+    rl.rl_disable_depth_mask()
+    delta = tuple(v1 - v0 for v0, v1 in zip(start, end))
+    for i in range(8):
+        t0, t1 = i / 8.0, (i + 1) / 8.0
+        p0 = tuple(v0 + v * t0 for v0, v in zip(start, delta))
+        p1 = tuple(v0 + v * t1 for v0, v in zip(start, delta))
+        alpha = int(a * (1.0 - 0.62 * t0))
+        rl.draw_cylinder_ex(V3(*p0), V3(*p1), 0.12 + 3.28 * t0, 0.12 + 3.28 * t1, 12,
+                            rl.Color(255, 250, 215, alpha))
+    if reaches_surface:
+        import fx
+        rl.rl_draw_render_batch_active()
+        rl.rl_set_texture(fx.soft_id())
+        rl.rl_begin(rl.RL_QUADS)
+        rl.rl_color4ub(255, 250, 220, int((18 + 104 * dark) * 0.7))
+        x, h, z = end[0], end[1] + 0.03, end[2]
+        size = 4.2
+        rl.rl_tex_coord2f(0.0, 0.0)
+        rl.rl_vertex3f(x - size, h, z - size)
+        rl.rl_tex_coord2f(1.0, 0.0)
+        rl.rl_vertex3f(x + size, h, z - size)
+        rl.rl_tex_coord2f(1.0, 1.0)
+        rl.rl_vertex3f(x + size, h, z + size)
+        rl.rl_tex_coord2f(0.0, 1.0)
+        rl.rl_vertex3f(x - size, h, z + size)
+        rl.rl_end()
+        rl.rl_draw_render_batch_active()
+        rl.rl_set_texture(0)
     rl.end_blend_mode()
     rl.rl_draw_render_batch_active()
     rl.rl_enable_depth_mask()

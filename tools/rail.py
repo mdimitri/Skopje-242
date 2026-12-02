@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 from furniture import G
+import roads3d
 
 CLEAR = 5.5                          # deck underside above the terrain
 RAMP = 60.0                          # m over which the deck rises from the ground
@@ -136,40 +137,75 @@ def _out(g):
     return pos, uv, col
 
 
-def ground_track(a, b):
-    """Ballast, sleepers and two rails between adjacent sampled ground-line points."""
+def ground_track(a, b, crossings=()):
+    """Ballast, sleepers and rails, clipped where a level-crossing panel covers the track."""
     x0, z0, y0 = a
     x1, z1, y1 = b
     dx, dz = x1 - x0, z1 - z0
     ln = math.hypot(dx, dz)
     if ln < 0.5:
-        return None
+        return []
     yaw = math.atan2(dz, dx)
     ca, sa = math.cos(yaw), math.sin(yaw)
     nx, nz = -sa, ca
-    xm, zm, ym = (x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2
-    g = G()
-    g.box(xm, ym - 0.29, zm, ln + 0.1, 0.24, 2.8, BALLAST, yaw)
-    count = max(1, int(ln / 2.4))
-    for k in range(count + 1):
-        t = k / count
-        g.box(x0 + dx * t, y0 + (y1 - y0) * t - 0.13, z0 + dz * t, 0.22, 0.12, 2.5, SLEEPER, yaw)
-    for side in (-1, 1):
-        g.box(xm + nx * 0.72 * side, ym - 0.08, zm + nz * 0.72 * side, ln + 0.1, 0.16, 0.11, STEEL, yaw)
-    g.shear = (xm, zm, ca, sa, (y1 - y0) / ln)
-    return g
+    spans = [(0.0, 1.0)]
+    for cx, cz, ryaw, half, rail_y in crossings:
+        ox, oz = cx - x0, cz - z0
+        along = ox * ca + oz * sa
+        lateral = abs(-ox * sa + oz * ca)
+        if lateral > 2.0 or abs(math.cos(ryaw - yaw)) < 0.92:
+            continue
+        if abs(y0 + (y1 - y0) * min(1.0, max(0.0, along / ln)) - rail_y) > 1.5:
+            continue
+        lo = max(0.0, (along - half - 0.06) / ln)
+        hi = min(1.0, (along + half + 0.06) / ln)
+        if hi <= lo:
+            continue
+        kept = []
+        for start, end in spans:
+            if hi <= start or lo >= end:
+                kept.append((start, end))
+            else:
+                if lo - start > 1e-3:
+                    kept.append((start, min(end, lo)))
+                if end - hi > 1e-3:
+                    kept.append((max(start, hi), end))
+        spans = kept
+        if not spans:
+            break
+
+    parts = []
+    for start, end in spans:
+        ax, az = x0 + dx * start, z0 + dz * start
+        bx, bz = x0 + dx * end, z0 + dz * end
+        ay, by = y0 + (y1 - y0) * start, y0 + (y1 - y0) * end
+        length = math.hypot(bx - ax, bz - az)
+        if length < 0.5:
+            continue
+        xm, zm, ym = (ax + bx) / 2, (az + bz) / 2, (ay + by) / 2
+        g = G()
+        g.box(xm, ym - 0.29, zm, length + 0.1, 0.24, 2.8, BALLAST, yaw)
+        count = max(1, int(length / 2.4))
+        for k in range(count + 1):
+            t = k / count
+            g.box(ax + (bx - ax) * t, ay + (by - ay) * t - 0.13, az + (bz - az) * t, 0.22, 0.12, 2.5, SLEEPER, yaw)
+        for side in (-1, 1):
+            g.box(xm + nx * 0.72 * side, ym - 0.08, zm + nz * 0.72 * side, length + 0.1, 0.16, 0.11, STEEL, yaw)
+        g.shear = (xm, zm, ca, sa, (by - ay) / length)
+        parts.append(g)
+    return parts
 
 
-def crossing(x, z, yaw, ryaw, w):
+def crossing(x, z, yaw, ryaw, w, road_y):
     """Rails across the asphalt plus a striped post with a warning cross on the right kerb of both approaches.
     yaw = direction of the line, ryaw = direction of the street."""
     g = G()
     ca, sa = math.cos(yaw), math.sin(yaw)
     nx, nz = -sa, ca
     rx, rz = math.cos(ryaw), math.sin(ryaw)
-    g.box(x, 0.1, z, w + 3.0, 0.05, 3.4, (156, 152, 144), yaw)                    # concrete crossing panel over the asphalt
+    g.box(x, road_y - 0.015, z, w + 3.0, 0.05, 3.4, (156, 152, 144), yaw)         # panel top stays below the road markings
     for s in (-0.72, 0.72):
-        g.box(x + nx * s, 0.15, z + nz * s, w + 3.0, 0.07, 0.16, (170, 172, 182), yaw)
+        g.box(x + nx * s, 0.17, z + nz * s, w + 3.0, 0.16, 0.16, (170, 172, 182), yaw)
     for s in (-1, 1):
         px, pz = x + rx * 3.6 * s - rz * (w / 2 + 1.0) * s, z + rz * 3.6 * s + rx * (w / 2 + 1.0) * s
         for k in range(5):
@@ -250,7 +286,7 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
     embankments where the ground track has to climb to a viaduct end."""
     ways = [r for r in rl if r[0] == "way" and r[1] == "rail"]
     nodes = [r for r in rl if r[0] == "node"]
-    posts, stations, runs, xings = [], [], [], []
+    posts, stations, runs, xings, ground_crossings = [], [], [], [], []
     mat = 3                                                      # MAT_SOLID
 
     # streets as segments in a 30 m grid, for "is a street beneath this piece" and the ground crossings
@@ -299,10 +335,12 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
                             seen.add((ax, ay, bx, by))
                             p = _seg_hit(a, b, (ax, ay), (bx, by))
                             if p:
-                                g = crossing(p[0], p[1], math.atan2(b[1] - a[1], b[0] - a[0]), math.atan2(by - ay, bx - ax), w)
+                                ryaw = math.atan2(b[1] - a[1], b[0] - a[0])
+                                g = crossing(p[0], p[1], ryaw, math.atan2(by - ay, bx - ax), w, roads3d.y_of(edges[ei]))
                                 add_c(chunk_of(*p), mat, *g.out())
+                                ground_crossings.append((p[0], p[1], ryaw, (w + 3.0) / 2.0, float(th(*p)) + 0.25))
                                 xings.append((round(p[0], 1), round(p[1], 1), ei, round(s0 + math.hypot(p[0] - ax, p[1] - ay), 1),
-                                              round(math.atan2(b[1] - a[1], b[0] - a[0]), 3)))
+                                              round(ryaw, 3)))
                                 nc += 1
     for _k, kind, x, z, name in nodes:
         if kind not in ("station", "halt"):
@@ -347,8 +385,7 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
         for a, b in zip(line, line[1:]):
             if (a[0], a[1]) in via and (b[0], b[1]) in via:
                 continue
-            g = ground_track(a, b)
-            if g is not None:
+            for g in ground_track(a, b, ground_crossings):
                 add_c(chunk_of((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), mat, *_out(g))
     log(f"[build] railway: {nlift} ground track points raised onto approach embankments; {nd} viaduct sections, {nc} ground crossings, {len(stations)} stations, {len(lines)} train lines")
     return posts, stations, {"lines": lines, "crossings": xings}

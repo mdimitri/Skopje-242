@@ -130,6 +130,8 @@ class Heli(Body):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.wobble_t = 0.0
+        self.spot_yaw = 0.0
+        self.spot_pitch = 0.28
 
     @property
     def health(self):
@@ -232,7 +234,8 @@ def bump(b, impact, wx, wy, nx, ny):
         return
     if isinstance(b, Heli):
         b.wobble_t = max(b.wobble_t, min(3.5, impact * 0.35))
-    b.health -= max(0.0, impact - 2.0) * 3.4 / 1.33 * (0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0)   # sturdy builds
+    damage_scale = 1.0 if isinstance(b, Heli) else 0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0
+    b.health -= max(0.0, impact - 2.0) * 3.4 / 1.33 * damage_scale                 # sturdy builds
     mag = min(0.08 + impact * 0.04, 0.8)
     if isinstance(b, Apc):                            # armour plate: a БТР barely creases
         mag *= 0.2
@@ -594,6 +597,9 @@ def fly(p, inp, dt, w):
     pilot = (p.player_car or getattr(p, "ai_pilot", False)) and inp is not None and p.alive
     p.rpm += ((1.0 if pilot else 0.0) - p.rpm) * min(1.0, 0.7 * dt)
     p.rotor = (p.rotor + p.rpm * 38.0 * dt) % 6.2831853
+    if p.kind == vehicles.HELI and pilot:
+        p.spot_yaw = math.remainder(p.spot_yaw + inp.get("spot_yaw", 0) * dt * 0.8, math.tau)
+        p.spot_pitch = max(0.10, min(1.05, p.spot_pitch - inp.get("spot_pitch", 0) * dt * 0.55))
     alt = p.az - ground
     lift = pilot and p.rpm > 0.85
     want = 0.0

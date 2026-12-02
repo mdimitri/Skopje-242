@@ -14,11 +14,13 @@ store over Бул. Гоце Делчев), and every street over it became a hum
 
 plan() runs before lift_over_tunnels (the deep part of an open cutting is crossed by bridges too), cut() after the
 quays overlay exists; roof() adds the meshes / posts / decks."""
+import bisect
 import math
 
 import numpy as np
 from shapely import STRtree
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
+import roads3d
 
 DEPTH = 5.4            # street level -> tunnel floor (4.4 m headroom, 1.0 m roof)
 ROOF = 1.0
@@ -28,6 +30,10 @@ FULL = 12.0            # full depth continues this far out of the mouth (open cu
 SMOOTH = 36            # metres of the moving average on the floor: the vertical curves at both ends of a ramp
 SIDE = 1.6             # pavement / kerb either side of the carriageway inside the walls
 BRIDGE_DEPTH = 3.5     # an open cutting at least this deep is crossed on a bridge (like the covered part)
+MEDIAN_NAME = "Булевар Гоце Делчев"
+MEDIAN_HEIGHT = 2 * 0.16
+MEDIAN_TAPER = 25.0
+MEDIAN_MIN = 2.0
 
 
 def _key(p):
@@ -178,10 +184,78 @@ def plan(roads, T, log=print):
         floor = np.minimum(np.convolve(fl, np.ones(8) / 8, mode="same")[pad:pad + len(floor)], top)
         cover = np.zeros(len(X), bool)
         cover[n0:n1 + 1] = True
-        out.append({"pts": X, "top": top, "floor": floor, "cover": cover, "hw": hw, "nodes": nodes})
+        median_road = next((rd for rd, _ in chain if rd.get("name") == MEDIAN_NAME), None)
+        name = MEDIAN_NAME if median_road else ""
+        out.append({"pts": X, "top": top, "floor": floor, "cover": cover, "hw": hw, "nodes": nodes,
+                    "median_name": name, "median_road_y": roads3d.y_of(median_road) if median_road else 0.0})
     log(f"[underpass] {len(out)} road tunnels dug in: "
         + ", ".join(f"{int(p['cover'].sum())} m covered, {len(p['pts']) - int(p['cover'].sum())} m of ramps" for p in out[:6]))
     return out
+
+
+def _median_strips(plans):
+    """Concrete, raised divider between the parallel Goce Delcev underpass carriageways."""
+    pair = [p for p in plans if p.get("median_name") == MEDIAN_NAME]
+    if len(pair) != 2:
+        return []
+    a, b = pair
+    A, B = np.asarray(a["pts"], float), np.asarray(b["pts"], float)
+    line_b = LineString(B)
+    cum_b = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(B, axis=0).T))])
+    samples = []
+    for i, pa in enumerate(A):
+        ta = a["top"][i] - a["floor"][i]
+        if ta < BRIDGE_DEPTH:
+            samples.append(None)
+            continue
+        sb = line_b.project(Point(float(pa[0]), float(pa[1])))
+        j = max(0, min(len(B) - 2, bisect.bisect_right(cum_b, sb) - 1))
+        seg_len = cum_b[j + 1] - cum_b[j]
+        u = 0.0 if seg_len < 1e-6 else (sb - cum_b[j]) / seg_len
+        pb = B[j] + (B[j + 1] - B[j]) * u
+        floor_b = b["floor"][j] + (b["floor"][j + 1] - b["floor"][j]) * u
+        top_b = b["top"][j] + (b["top"][j + 1] - b["top"][j]) * u
+        if top_b - floor_b < BRIDGE_DEPTH or abs(floor_b - a["floor"][i]) > 0.6:
+            samples.append(None)
+            continue
+        delta = pb - pa
+        distance = float(np.linalg.norm(delta))
+        if not 12.0 < distance < 30.0:
+            samples.append(None)
+            continue
+        va = A[min(i + 1, len(A) - 1)] - A[max(i - 1, 0)]
+        vb = B[min(j + 1, len(B) - 1)] - B[max(j - 1, 0)]
+        parallel = abs(float(np.dot(va, vb))) / ((np.linalg.norm(va) * np.linalg.norm(vb)) or 1.0)
+        gap = distance - a["hw"] - b["hw"]
+        if parallel < 0.9 or gap < MEDIAN_MIN:
+            samples.append(None)
+            continue
+        samples.append({"pt": (pa + pb) * 0.5, "normal": delta / distance, "half": gap * 0.5,
+                        "base": (a["floor"][i] + floor_b) * 0.5,
+                        "road_y": (a["median_road_y"] + b["median_road_y"]) * 0.5})
+
+    groups, run = [], []
+    for sample in samples + [None]:
+        if sample is None:
+            if len(run) >= 2:
+                groups.append(run)
+            run = []
+        else:
+            run.append(sample)
+    strips = []
+    for group in groups:
+        points = np.asarray([s["pt"] for s in group])
+        lengths = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))])
+        total = lengths[-1]
+        if total < 10.0:
+            continue
+        strips.append({"pts": [tuple(p) for p in points],
+                       "normal": [tuple(s["normal"]) for s in group],
+                       "half": [s["half"] * max(0.0, min(1.0, lengths[i] / MEDIAN_TAPER,
+                                                           (total - lengths[i]) / MEDIAN_TAPER))
+                                for i, s in enumerate(group)],
+                       "base": [s["base"] for s in group], "road_y": group[0]["road_y"]})
+    return strips
 
 
 def bridge_lines(plans):
@@ -351,6 +425,28 @@ def cut(T, plans, hx, hy):
         v = f - T.hs(px * S - hx, py * S - hy)
         if v < -0.02:
             add[(px, py)] = v
+    medians = _median_strips(plans)
+    for median in medians:
+        P, H, F = median["pts"], median["half"], median["base"]
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(P, P[1:])):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy or 1e-9
+            reach = max(H[k], H[k + 1])
+            for px in range(int(math.floor((min(ax, bx) - reach + hx) / S)), int(math.ceil((max(ax, bx) + reach + hx) / S)) + 1):
+                x = px * S - hx
+                for py in range(int(math.floor((min(ay, by) - reach + hy) / S)), int(math.ceil((max(ay, by) + reach + hy) / S)) + 1):
+                    y = py * S - hy
+                    t = ((x - ax) * dx + (y - ay) * dy) / l2
+                    tc = max(0.0, min(1.0, t))
+                    half = H[k] + (H[k + 1] - H[k]) * tc
+                    if math.hypot(x - ax - dx * tc, y - ay - dy * tc) > half:
+                        continue
+                    if (px, py) in want and want[(px, py)] < F[k] + (F[k + 1] - F[k]) * tc + MEDIAN_RISE:
+                        continue
+                    target = F[k] + (F[k + 1] - F[k]) * tc + median["road_y"] + MEDIAN_HEIGHT
+                    change = target - T.hs(x, y)
+                    if abs(change) > 0.02:
+                        add[(px, py)] = change
     return ramps.merge_posts(T, add, hx, hy) if add else 0
 
 
@@ -463,4 +559,34 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
                          "roof": [float(v) for v in top[k0:k1 + 1]],
                          "camera_pts": [(float(x), float(y)) for x, y in X],
                          "camera_roof": [float(v) for v in top]})
+    medians = _median_strips(plans)
+    median_mesh = {}
+    for median in medians:
+        P, N, H, F = median["pts"], median["normal"], median["half"], median["base"]
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(P, P[1:])):
+            key = chunk_of((ax + bx) * 0.5, (ay + by) * 0.5)
+            tri = median_mesh.setdefault(key, [])
+            a0 = (ax - N[k][0] * H[k], ay - N[k][1] * H[k])
+            b0 = (ax + N[k][0] * H[k], ay + N[k][1] * H[k])
+            a1 = (bx - N[k + 1][0] * H[k + 1], by - N[k + 1][1] * H[k + 1])
+            b1 = (bx + N[k + 1][0] * H[k + 1], by + N[k + 1][1] * H[k + 1])
+            base_y0, base_y1 = F[k] + median["road_y"], F[k + 1] + median["road_y"]
+            top_y0, top_y1 = base_y0 + MEDIAN_HEIGHT + 0.01, base_y1 + MEDIAN_HEIGHT + 0.01
+            a0b, b0b = (a0[0], base_y0, a0[1]), (b0[0], base_y0, b0[1])
+            a1b, b1b = (a1[0], base_y1, a1[1]), (b1[0], base_y1, b1[1])
+            a0t, b0t = (a0[0], top_y0, a0[1]), (b0[0], top_y0, b0[1])
+            a1t, b1t = (a1[0], top_y1, a1[1]), (b1[0], top_y1, b1[1])
+            _slab(tri, a0t, a1t, b1t, b0t)
+            _slab(tri, a0b, a1b, a1t, a0t)
+            _slab(tri, a0t, a1t, a1b, a0b)
+            _slab(tri, b0b, b1b, b1t, b0t)
+            _slab(tri, b0t, b1t, b1b, b0b)
+    for key, tri in median_mesh.items():
+        pos = np.asarray(tri, np.float32)
+        uv = np.zeros((len(pos), 2), np.float32)
+        col = np.tile(np.array((174, 170, 164, 255), np.uint8), (len(pos), 1))
+        add_abs(key, mat, pos, uv, col)
+    if recs and medians:
+        recs[0]["medians"] = [{"pts": [(float(x), float(y)) for x, y in median["pts"]],
+                               "half": [float(v) for v in median["half"]]} for median in medians]
     return posts, decks, recs

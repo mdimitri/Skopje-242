@@ -21,7 +21,7 @@ SPECS = {
     'Devojka': dict(build=(.96, .18, .14, .21, .92), palette=_p('dc5a8c', 'f0a0c0', 'dba07c', 'c05878', '4a3020'), hair='long', outfit='skirt'),
     'Ti': dict(build=_B, palette=_p('3c823c', '2f5f2f', '2e344e'), hair='short', outfit='tee', hat=('cap', '2e6a2e')),
     'Pandur': dict(build=(1.04, .27, .22, .21, .85), palette=_p('344f73', '536b88', '26364f', '141a22'), hair='police', outfit='uniform',
-                   held=((.06, .5, .06, 'f0f0f0'),)),
+                   held=((.08, .24, .055, '20252b'),)),
     'Parkingar': dict(build=_B, palette=_p('ff9600', 'f0f070', '3c3c48'), hair='short', outfit='vest', hat=('cap', 'fadc28'),
                       held=((.2, .03, .15, 'f0f0f0'),)),
     'Pop': dict(build=(1.0, .21, .19, .2, .6), palette=_p('16161a', '16161a', '16161a', hair='3a3a3a'), hair='short', outfit='coat_skirt', hat=('tall', '16161a'),
