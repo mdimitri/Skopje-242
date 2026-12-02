@@ -3,7 +3,7 @@
 Each entry mirrors a paragraph in the original review. Checked entries have a source-level change and targeted checks; visual and playtest verification may still be useful. Unchecked entries have not yet been assessed or completed.
 
 1. [x] wasd vozi/odi space ... tips no need for these, remove from the UI top
-2. [ ] you should not be able to change hero, each game is one hero specific, that is what the progress is saved, you can have multiple games with the same hero but they will be all saved under different slot
+2. [x] you should not be able to change hero, each game is one hero specific, that is what the progress is saved, you can have multiple games with the same hero but they will be all saved under different slot
 3. [ ] hitting a light pole should lay it in the right direction on the road, the direction that it was struck, now it seems random or all in the same direction
 4. [ ] driving on the sidewalk is toooo slow, it should be just as fast as normal, but acceleration is 30% slower, and each time you hit the curb the speed drops and the car slightly jumps, a bit more than what it does now simulating realistic suspension curb hits
 5. [ ] traffic lights glow during daytime need to be 50% brighter

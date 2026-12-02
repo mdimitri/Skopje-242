@@ -196,7 +196,7 @@ Exact dependencies are expressed by `stage(name, data=...)` declarations and cod
 
 `src/settings.py` constructs defaults, reads `settings.json`, admits known keys whose values have the expected Python type, bounds selected values, and writes atomically via a temporary file. Session-only fields are omitted. This is user state and must not be committed.
 
-`src/savegame.py` stores a selected subset of simulation state in `saves/slot<N>.json`. Saves carry a version and are written through a temporary path then replaced. Traffic and pedestrians respawn by design. Verify capture, validation, restore, reset, and UI summary when changing save behavior.
+`src/savegame.py` stores a selected subset of simulation state in `saves/slot<N>.json`. Saves carry a version and are written through a temporary path then replaced. Traffic and pedestrians respawn by design. Each saved slot records its hero; choose a hero when starting a new game, and load another slot or return to the title for a different game. Verify capture, validation, restore, reset, and UI summary when changing save behavior.
 
 ### Geometry and units
 

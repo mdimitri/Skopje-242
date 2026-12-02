@@ -325,7 +325,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         g += [Row("head", TXT("menu.0044")), *[Row("action", (TXT("menu.0045") + f'{n}:  {slots[n - 1]}'), f"save{n}") for n in range(1, len(slots) + 1)]]
     g += [Row("head", TXT("menu.0046")), *[Row("action", (TXT("menu.0047") + f'{n}:  {slots[n - 1]}'), f"load{n}") for n in range(1, len(slots) + 1)]]
     if in_game:
-        g += [Row("head", ""), Row("action", TXT("menu.0048"), "chars"), Row("action", "Назад на главното мени", "mainmenu")]
+        g += [Row("head", ""), Row("action", "Назад на главното мени", "mainmenu")]
     g += [Row("action", TXT("menu.0049"), "quit")]
     return R + [(0, r) for r in g]
 

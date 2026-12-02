@@ -1253,7 +1253,6 @@ def main():
     last_crash_txt = 0.0
     tip_t = 25.0
     want_menu = False
-    want_chars = False
     encounter_menu = None
     convo_click = None
     convo_due = 0.0
@@ -2403,26 +2402,13 @@ def main():
                         snap = True
                         hud.set_banner(TXT("main.0039"), 3.0)
                         res_ = ""
-                    if res_ == "chars":
-                        if menu_mod.pick_character(cfg, aud, radio_view):
-                            break
-                        if not menu_mod.pick_character.back:
-                            savegame.new_character(sim, cfg["lik"])
-                            hud.set_banner(TXT("main.0038"), 3.0)
-                    elif res_.startswith("load"):
+                    if res_.startswith("load"):
                         d_ = savegame.read(int(res_[4:]))
                         if d_:
                             savegame.restore(sim, cfg, d_)
                             apply_cfg(cfg, True)
                             snap = True
                             hud.set_banner(TXT("main.0039"), 3.0)
-            if rl.is_key_pressed(rl.KEY_L) or want_chars:                  # L: switch character without opening the menu
-                want_chars = False
-                if menu_mod.pick_character(cfg, aud, radio_view):
-                    break
-                if not menu_mod.pick_character.back:
-                    savegame.new_character(sim, cfg["lik"])
-                    hud.set_banner(TXT("main.0040"), 3.0)
             if rl.is_key_pressed(rl.KEY_R) and sim.mode == "car":
                 p = world.nearest_drive_point(sim.car.x, sim.car.y)
                 if p:
@@ -2838,12 +2824,10 @@ def main():
                              f"| cars {len(sim.traffic.cars)} bodies {len(sim.bodies)} peds {len(sim.peds.list)} "
                              f"parts {len(particles.p)} | ppm {ppm:.1f} err {sum(guard.errors.values())}", 96, 10, 16, rl.Color(255, 255, 255, 255))
             if not a.test:                                     # mouse buttons: options menu and exit, always on screen
-                bx_ = sw - 300 - 112 * 3
-                if font.button(TXT("main.0051"), bx_, 10, 104, 34):
-                    want_chars = True
-                if font.button(TXT("main.0052"), bx_ + 112, 10, 104, 34):
+                bx_ = sw - 300 - 112 * 2
+                if font.button(TXT("main.0052"), bx_, 10, 104, 34):
                     want_menu = True
-                font.exit_button(bx_ + 224, 10)
+                font.exit_button(bx_ + 112, 10)
         finally:
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:
@@ -2865,7 +2849,7 @@ def main():
         ft_hist.append(dt_real)
         t_now = time.perf_counter()
         swap_ms = (t_now - t_sw) * 1000
-        if not a.test and not show_map and not want_menu and not want_chars and not present_mod.pending_quit:
+        if not a.test and not show_map and not want_menu and not present_mod.pending_quit:
             stream_ms = max(2.0, min(4.0, (1 / 60 - (t_sw - frame_start)) * 1000))      # never starve: on long frames this fell to 0.5 ms and approaching chunks (and their tree upgrades) crawled in
             ui_input = rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT) or any(
                 rl.is_key_pressed(key) for key in (rl.KEY_ESCAPE, rl.KEY_M, rl.KEY_L, rl.KEY_F11))
