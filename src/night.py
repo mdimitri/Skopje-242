@@ -142,10 +142,12 @@ class Night:
                 del seen_[LIGHT_CARS:]
             tx_, tz_ = cam.target.x, cam.target.z
             for c in seen_:
-                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2)
+                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2,
+                             c.v < -0.2)
             for b in sim.bodies:
                 if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
-                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh)
+                    reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
+                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing)
         lights = getattr(sim, "lights", None)
         if lights is not None:                                       # traffic lights glow like tail lights: faint by day, bright at night
             col = ((60, 255, 110), (255, 205, 40), (255, 40, 30))
@@ -239,12 +241,14 @@ class Night:
                     self._vehicle(p.x, p.y, p.h, vehicles.JACK_KIND[p.arch], False)
             for c in sim.traffic.cars:
                 if lm.inside(c.x, c.y, 10.0):
-                    self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh, c.color if dark > vehicles.NIGHT else None)
+                    self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh, c.color if dark > vehicles.NIGHT else None,
+                                  c.v < -0.2)
         for b in sim.bodies:
             if b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
                 neon_ = b.color if dark > vehicles.NIGHT else None
                 if not b.empty:
-                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_)
+                    reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
+                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_, reversing)
                 elif neon_ is not None:                          # a parked striped car keeps its underglow on
                     self._underglow(b.x, b.y, b.h, b.kind, neon_)
         crews = getattr(sim, "crews", None)
@@ -258,7 +262,14 @@ class Night:
     @staticmethod
     def _tail(x, y, h, kind, rear_heading):
         length = vehicles.HALF_L[kind]
-        if kind == vehicles.ARTIC_BUS and rear_heading is not None:
+        if kind in vehicles.RIGS:
+            rig = vehicles.RIGS[kind]
+            rear = rear_heading if rear_heading is not None else h
+            x += math.cos(h) * rig.hitch
+            y += math.sin(h) * rig.hitch
+            h = rear
+            length = rig.length
+        elif kind == vehicles.ARTIC_BUS and rear_heading is not None:
             x += math.cos(h) * vehicles.ARTIC_HINGE
             y += math.sin(h) * vehicles.ARTIC_HINGE
             h = rear_heading
@@ -271,14 +282,23 @@ class Night:
         if neon:
             L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
             ca, sa = math.cos(h), math.sin(h)
-            skin = carmesh.door_skin(vehicles.IDS[kind]) if carmesh.has(vehicles.IDS[kind]) else None
-            out = (-skin[1] if skin else W) + NEON_OUT       # the middle of each strip, just outside the model's own doors
+            door_front, door_len = vehicles.door_geom(kind)
+            door_mid = door_front - door_len * 0.5
+            length = min(L * 0.82, max(2.2, door_len * 1.6))
+            center_x = x + ca * door_mid
+            center_y = y + sa * door_mid
+            out = W + NEON_OUT
+            if carmesh.has(vehicles.IDS[kind]):
+                skin = carmesh.door_skin(vehicles.IDS[kind])
+                if skin is not None:
+                    out = -skin[1] + NEON_OUT
             for s in (-1, 1):
-                for k in (1.0, 0.95, 0.6):
-                    self.lm.spot(x - ca * L * 0.65 - sa * s * out, y - sa * L * 0.65 + ca * s * out, h,
-                                 L * 1.25, NEON_WIDTH, neon, k)
+                sx = center_x - sa * s * out
+                sy = center_y + ca * s * out
+                self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 1.25)
+                self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.535)
 
-    def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None):
+    def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
         dark only) adds the underglow of a striped car."""
         lm = self.lm
@@ -290,11 +310,15 @@ class Night:
             lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
+        tail_z = vehicles.RIGS[kind].lamp[2] if kind in vehicles.RIGS else W * 0.7
         for s in (-1, 1):
-            lm.pool(tx - rs * s * W * 0.7, ty + rc * s * W * 0.7, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            lx, ly = tx - rs * s * tail_z, ty + rc * s * tail_z
+            lm.pool(lx, ly, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            if reversing:
+                lm.pool(lx, ly, 2.4, (245, 248, 255), 0.62)
 
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3):
-        """A headlight beam: exactly one soft triangle from the lamp forward."""
+        """A headlight beam: exactly one soft triangle from the lamp forward, even if its glow is occluded."""
         p, q = cam.position, cam.target
         L = math.sqrt((q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2)
         def scr(d, side):
@@ -304,8 +328,6 @@ class Night:
             if (px - p.x) * (q.x - p.x) + (gy - p.y) * (q.y - p.y) + (py - p.z) * (q.z - p.z) <= 1.5 * L:
                 return None                                   # behind / right at the camera: it would project mirrored and screen-sized
             return rl.get_world_to_screen(V3(px, gy, py), cam)
-        if not self._seen(cam, x, y, self.w.ground_y(x, y) + 0.7):
-            return                                            # the lamp itself is hidden: no cone either
         p0, p1, p2 = scr(0.2, 0), scr(length, -1), scr(length, 1)
         if p0 is None or p1 is None or p2 is None:
             return
@@ -321,7 +343,7 @@ class Night:
         rl.rl_vertex2f(p2.x, p2.y)
         rl.rl_end()
 
-    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False):
+    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False):
         ca, sa = math.cos(h), math.sin(h)
         L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
         a = 150 * dark
@@ -330,6 +352,8 @@ class Night:
         head_y, head_z, tail_y, tail_z = carmesh.lamps(name) if carmesh.has(name) else (None,) * 4
         head_y, head_z = head_y or lamp_y, head_z or W * 0.7        # where the model carries its lamps
         tail_y, tail_z = tail_y or lamp_y, tail_z or W * 0.7
+        if kind in vehicles.RIGS:
+            tail_y, tail_z = vehicles.RIGS[kind].lamp[1:3]
         if kind in vehicles.BIKES:                                  # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
             hx, hy = x + ca * L * 0.8, y + sa * L * 0.8
@@ -343,6 +367,8 @@ class Night:
             self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
             self._glow(cam, x + ca * L, y + sa * L, head_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
             self._glow(cam, tx, ty, tail_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            if reversing:
+                self._glow(cam, tx, ty, tail_y, 1.2 * ppm, (245, 248, 255), a * 1.1)
             return
         for s in (-1, 1):
             hx, hy = x + ca * L - sa * s * head_z, y + sa * L + ca * s * head_z
@@ -350,3 +376,6 @@ class Night:
             self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4)
             self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
                        (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            if reversing:
+                self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
+                           0.8 * ppm, (245, 248, 255), a * 1.1)

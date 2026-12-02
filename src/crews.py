@@ -26,7 +26,7 @@ RING = (70.0, 380.0)             # a convoy starts this far from the player (not
 LOSE = 460.0                      # ... and goes away when the player is farther than this
 PAINT_SPEED = 1.3                 # m/s the paint truck advances
 CONE_GAP = 7.0                    # m between cones along the lane line
-AHEAD = 28.0                      # cones go out this far in front of the paint truck
+AHEAD = 21.0                      # cones and the placing worker stay closer to the paint truck
 SPACING = (0.0, -17.0)            # paint truck, cone truck (arrow board on its tail), behind the leader (m)
 PICKUP_AT = -32.0                 # cones behind this (relative to the paint truck) are collected
 SPEED_UP = float(os.environ.get("SK242_CREW_SPEED") or 1.0)          # test harness: run the crew faster than real time
@@ -171,6 +171,29 @@ class Convoy:
                 spans = [(a, b)]
             for lo_, hi_ in spans:
                 cr.add_paint(*self._lat_xy(lo_, lat), *self._lat_xy(hi_, lat), width + 0.04, 1)
+
+    def fade_segments(self):
+        """Current road marks three seconds ahead of the spray gun, before the fresh white paint follows."""
+        L = self.e["len"]
+        a = self.sp - GUN
+        b = min(self.s1, a + PAINT_SPEED * 3.0)
+        if b - a < 0.05:
+            return
+        if self.d == -1:
+            a, b = L - b, L - a
+        for lat, width, dashed in self.stripes:
+            if dashed:
+                k = int((a - self.s0 - 1.2) // 9.0) if self.d == 1 else int((a - (L - self.s0) - 1.2) // 9.0)
+                while True:
+                    base = (self.s0 if self.d == 1 else L - self.s0) + 1.2 + k * 9.0
+                    if base > b:
+                        break
+                    lo_, hi_ = max(a, base), min(b, base + 3.0)
+                    if hi_ - lo_ > 0.02:
+                        yield self._lat_xy(lo_, lat), self._lat_xy(hi_, lat), (width + 0.04) / 2
+                    k += 1
+            else:
+                yield self._lat_xy(a, lat), self._lat_xy(b, lat), (width + 0.04) / 2
 
     # ------------------------------------------------------------------ people and cones
     def _worker(self, role, s, lat):
@@ -651,6 +674,29 @@ class Crews:
                         rebaked += 1
                         self._bake_cell(bk, segs, n, ground_y)
                 cells.append((segs, bk[0], bk))
+        rl.rl_begin(rl.RL_TRIANGLES)
+        for cv in self.convoys:
+            if cv.state != "work":
+                continue
+            for (sx, sy), (ex, ey), hw in cv.fade_segments():
+                dx, dy = ex - sx, ey - sy
+                ln = math.hypot(dx, dy) or 1.0
+                nx, ny = -dy / ln * hw, dx / ln * hw
+                for i in range(8):
+                    u0, u1 = i / 8, (i + 1) / 8
+                    x0, y0 = sx + dx * u0, sy + dy * u0
+                    x1, y1 = sx + dx * u1, sy + dy * u1
+                    a0 = int(150 * (1.0 - u0) ** 2)
+                    a1 = int(150 * (1.0 - u1) ** 2)
+                    h0, h1 = ground_y(x0, y0) + LIFT + 0.02, ground_y(x1, y1) + LIFT + 0.02
+                    p0, p1 = (x0 + nx, h0, y0 + ny), (x1 + nx, h1, y1 + ny)
+                    p2, p3 = (x1 - nx, h1, y1 - ny), (x0 - nx, h0, y0 - ny)
+                    for color, tri in (((145, 145, 150, a0), (p0, p1, p3)),
+                                       ((145, 145, 150, a1), (p1, p2, p3))):
+                        rl.rl_color4ub(*color)
+                        for point in tri:
+                            rl.rl_vertex3f(*point)
+        rl.rl_end()
         for black in (0, 1):                                       # the black-out bands first, then the lines on top of them
             rl.rl_begin(rl.RL_TRIANGLES)
             for segs, n0, bk in cells:

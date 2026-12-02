@@ -13,6 +13,7 @@ from compounds import _inside, _offset, _seg_d2, _area
 
 R = 6.5                                          # pad radius (the hospital pads are 8)
 REPLACE_S = 240.0                                # a destroyed helicopter is replaced after this long (if you are not looking)
+MAX_BEAM = 500.0
 
 
 def _edge_dist(x, y, ring):
@@ -151,7 +152,7 @@ def draw(sim, in_rect):
 
 
 def draw_beams(sim, in_rect):
-    """The chase helicopters' searchlights: a pale cone from the helicopter to its spot on the ground (u.beam, set by wanted.py), strong at night."""
+    """The chase helicopters' searchlights: a tapering pale cone, capped at 500 m and strongest at night."""
     wd = getattr(sim, "wanted", None)
     if wd is None or not wd.units:
         return
@@ -169,9 +170,24 @@ def draw_beams(sim, in_rect):
         if not (in_rect(b.x, b.y) or in_rect(tx, ty)):
             continue
         z0 = (b.az if b.az is not None else tz + 25.0) - 1.1
-        col = rl.Color(255, 250, 215, int(a * k))
-        rl.draw_cylinder_ex(V3(b.x, z0, b.y), V3(tx, tz + 0.05, ty), 0.15, 3.4, 14, col)
-        rl.draw_cylinder(V3(tx, tz + 0.06, ty), 3.4, 3.4, 0.04, 20, rl.Color(255, 250, 220, int(min(255, (60 + 150 * dark) * k))))
+        start = (b.x, z0, b.y)
+        end = (tx, tz + 0.05, ty)
+        delta = tuple(v1 - v0 for v0, v1 in zip(start, end))
+        length = math.sqrt(sum(v * v for v in delta))
+        reaches_ground = length <= MAX_BEAM
+        if not reaches_ground:
+            scale = MAX_BEAM / length
+            end = tuple(v0 + v * scale for v0, v in zip(start, delta))
+        segment = tuple(v1 - v0 for v0, v1 in zip(start, end))
+        for i in range(8):
+            t0, t1 = i / 8.0, (i + 1) / 8.0
+            p0 = tuple(v0 + v * t0 for v0, v in zip(start, segment))
+            p1 = tuple(v0 + v * t1 for v0, v in zip(start, segment))
+            alpha = int(a * k * (1.0 - 0.55 * t0))
+            col = rl.Color(255, 250, 215, alpha)
+            rl.draw_cylinder_ex(V3(*p0), V3(*p1), 0.12 + 3.28 * t0, 0.12 + 3.28 * t1, 12, col)
+        if reaches_ground:
+            rl.draw_cylinder(V3(tx, tz + 0.06, ty), 3.4, 3.4, 0.04, 20, rl.Color(255, 250, 220, int(min(255, (60 + 150 * dark) * k))))
     rl.end_blend_mode()
     rl.rl_draw_render_batch_active()
     rl.rl_enable_depth_mask()

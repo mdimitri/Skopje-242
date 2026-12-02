@@ -75,9 +75,18 @@ def make_sites(w, seed=2411):
                 dx, dy = dx * d, dy * d
                 off = _half_width(e, s_c) + 0.75
                 px, py = x - dy * off, y + dx * off
-                ok = True
-                if kerb is not None:
-                    ok = kerb(x - dy * (off + 0.6), y + dx * (off + 0.6))
+                ok = kerb is not None
+                if ok:
+                    c, s = math.cos(math.atan2(dy, dx)), math.sin(math.atan2(dy, dx))
+                    for along in (-BODY_W / 2, 0.0, BODY_W / 2):
+                        for across in (-BODY_D / 2, 0.0, BODY_D / 2):
+                            bx = px + c * along - s * across
+                            by = py + s * along + c * across
+                            if not kerb(bx, by) or (hasattr(w, "on_island") and w.on_island(bx, by)):
+                                ok = False
+                                break
+                        if not ok:
+                            break
                 if ok and under_parked(px, py):
                     ok = False
                 if ok:

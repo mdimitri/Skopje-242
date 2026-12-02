@@ -90,6 +90,18 @@ def _parse(text):
     return out
 
 
+def input_warnings(text):
+    """Return structural warnings for text sent to the game's speech synthesiser."""
+    spoken = cyr_to_latin(text).translate(_FOLD).lower()
+    unsupported = sorted({ch for ch in spoken if ch.isalpha() and ch not in PH and ch not in "qxwy"})
+    warnings = []
+    if unsupported:
+        warnings.append("The speech path may skip or misread these letters: " + ", ".join(unsupported) + ".")
+    if any(ch.isdigit() for ch in spoken):
+        warnings.append("The speech path does not expand digits into spoken Macedonian number words.")
+    return warnings
+
+
 def _smooth(a, n):
     k = np.ones(n, np.float32) / n
     return np.convolve(np.pad(a, (n, n), mode="edge"), k, mode="same")[n:-n]

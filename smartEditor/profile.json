@@ -1,0 +1,25 @@
+{
+  "name": "Skopje game Macedonian",
+  "locale": "mk-MK",
+  "script": "Cyrillic",
+  "ui_register": "standard Macedonian",
+  "dialogue_register": "speaker-specific Skopje speech and slang",
+  "slang_reference": "docs/Skopje_slang_bible.txt",
+  "slang_reference_status": "Unverified by a native speaker; use as a project vocabulary aid, not as a normative source.",
+  "house_style": [
+    "Use Macedonian Cyrillic for Macedonian text.",
+    "Write ќе, not ке.",
+    "Use сѐ (with grave accent) when the word means everything; keep се where it is the clitic/pronoun.",
+    "Use Macedonian quotation marks „…“ in prose and dialogue unless the interface uses a documented control format.",
+    "Use a decimal comma in menus.",
+    "Check dates, number formats, units, names, and quotations against supplied approved references; do not guess when they are missing.",
+    "Preserve character voice, local slang, and intentional swearing.",
+    "Do not flag profanity by itself. Check whether it fits the speaker, audience, and dialogue tier.",
+    "Keep child dialogue age-appropriate and follow the game's clean, street, and uncensored tiers."
+  ],
+  "allowed_latin_terms": ["Wi-Fi", "GPS", "OSM", "SMS", "mp3", "ogg", "wav", "flac", "m4a", "aac", "opus"],
+  "reference_sources": [
+    "https://makedonski.gov.mk/"
+  ],
+  "reference_note": "Use supplied sources for factual claims, names, quotations, and local facts. Existing game slang and text sources are not automatically verified."
+}

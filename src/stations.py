@@ -16,7 +16,7 @@ import garbage
 FILL_PRICE = 45 * 82       # representative 45 L tank, 82 ден./L (23 Nov 2026 retail reference)
 WASH_PRICE, RESPRAY_PRICE = 300, 24_000
 FUEL_R, WASH_R = 9.0, 10.0  # how close the player's car must stand to the stop point (m)
-GARBAGE_P = 0.6                # chance a garbage truck stops at a container it passes
+GARBAGE_P = 1.0                # every serviceable container on the truck's route gets emptied
 ENTER_P = {0: 0.30, 1: 0.18}   # chance a car takes the entrance of a station it passes
 DWELL = {0: (18.0, 42.0), 1: (25.0, 45.0)}   # seconds a visitor stays
 WASH_SECS = 3.0

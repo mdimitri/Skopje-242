@@ -39,7 +39,7 @@ class Chaos:
         """Knock a prop out of the world (its mesh is hidden by World.break_point) and, if it is light, throw it."""
         sim, w, rng = self.sim, self.sim.w, self.rng
         k = _kind(w, pt)
-        w.break_point(pt)
+        w.break_point(pt, (vx, vy))
         if fly is None:
             fly = k == "light"
         if k == "tree":

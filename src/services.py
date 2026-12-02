@@ -35,6 +35,8 @@ class Job:
         self.pi = 0
         self.work_t = 0.0
         self.spray_t = 0.0
+        self.zapped = False
+        self.zap_flash = 0.0
         self.said = False
         self.cand = None                 # start nodes still to try, one route search per frame (None = not searched yet)
         self.queue = []                  # more emergencies on the same screen, served one by one before the crew drive off
@@ -387,6 +389,8 @@ class Services:
         j.target = j.queue.pop(0)
         j.done += 1
         j.work_t = j.spray_t = 0.0
+        j.zapped = False
+        j.zap_flash = 0.0
         j.said = False
         j.state = "work"
         return True
@@ -406,6 +410,7 @@ class Services:
     def _step(self, j, dt):
         sim = self.sim
         w = sim.w
+        j.zap_flash = max(0.0, j.zap_flash - dt)
         tgt = j.target
         if j.kind == "amb":
             j.x, j.y = tgt.x, tgt.y
@@ -495,11 +500,14 @@ class Services:
                         self._leave(j)
         elif j.state == "treat":
             j.work_t += dt
+            if j.work_t > 3.0 and not j.zapped:
+                j.zapped = True
+                j.zap_flash = 0.45
             for i, c in enumerate(j.crew):
-                c.pose = "cpr"                                        # kneeling over the patient, pumping the chest
+                c.pose = "defib" if i == 0 and j.zap_flash > 0 else "cpr"
                 c.anim = j.work_t * (2.0 + i * 0.3)
                 self._face(c, tgt.x, tgt.y)
-            if int(j.work_t * 2) != int((j.work_t - dt) * 2):
+            if j.zap_flash <= 0 and int(j.work_t * 2) != int((j.work_t - dt) * 2):
                 sim.ev("cpr", x=tgt.x, y=tgt.y)
             if j.work_t > 0.6 and not j.said:
                 j.said = True

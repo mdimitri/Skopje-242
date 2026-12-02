@@ -1,6 +1,6 @@
 """Check the text/ folder: syntax, keys used by the code vs keys defined.
 
-    python tools/check_text.py
+    python tools/check_text.py [--smart-editor]
 Exit code 1 on any problem.  Run it after editing text/*.txt.
 """
 import glob
@@ -38,5 +38,23 @@ for k in sorted(used - set(table)):
 for k in sorted(set(table) - used):
     print("key in text/ but not used by code: %s" % k)
     bad += 1
+
+if "--smart-editor" in sys.argv:
+    sys.path.insert(0, ROOT)
+    import smartEditor  # noqa: E402
+
+    entries = [{"id": key, "text": value, "context": {"surface": "game_text"}}
+               for key, value in sorted(table.items())]
+    language = smartEditor.check_batch(entries)
+    all_issues = [(r["id"], issue) for r in language["reports"] for issue in r["issues"]]
+    bad += sum(issue["severity"] in ("high", "blocker") for _, issue in all_issues)
+    human_review = sum(bool(r["review_required"]) for r in language["reports"])
+    print("SmartEditor: %d texts, %d findings; %d need agent/human review" % (
+        language["count"], len(all_issues), human_review))
+    for key, issue in all_issues[:100]:
+        print("  %s [%s/%s] %s" % (key, issue["severity"], issue["type"], issue["message"]))
+    if len(all_issues) > 100:
+        print("  ... %d more; use python -m smartEditor request batch.json for the full JSON report" % (len(all_issues) - 100))
+
 print("%d texts, %d keys used in code, %d problems" % (len(table), len(used), bad))
 sys.exit(1 if bad else 0)

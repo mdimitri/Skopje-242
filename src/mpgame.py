@@ -373,7 +373,7 @@ class Game:
             return
         s = self.sim
         gone = sorted(i for i in s.gone if isinstance(i, int))
-        brk = [[b[0], b[1]] for b in s.w.broken]
+        brk = [[b[0], b[1], b[6], b[7]] if b[4] == "post" else [b[0], b[1]] for b in s.w.broken]
         for k in range(0, len(gone), 150):
             self.ses.net.send_rel(a, {"t": "late", "g": gone[k:k + 150]})
         for k in range(0, len(brk), 80):
@@ -387,15 +387,18 @@ class Game:
                 self._gone_seen.add(i)
                 s.bodies = [b for b in s.bodies if not (b.parked_idx == i and b.empty and b is not s.car)]
         for xy in m.get("b", ())[:80]:
-            if isinstance(xy, list) and len(xy) == 2:
-                self._apply_brk({"x": xy[0], "y": xy[1]})
+            if isinstance(xy, list) and len(xy) in (2, 4):
+                msg = {"x": xy[0], "y": xy[1]}
+                if len(xy) == 4:
+                    msg.update(dx=xy[2], dy=xy[3])
+                self._apply_brk(msg)
 
     def _props(self, s):
         """Trees, posts and street furniture I knocked over are broken on every other PC as well."""
         out = s.w.mp_out
         if out:
-            for x, y in out[:20]:
-                self._bcast({"t": "brk", "x": x, "y": y})
+            for x, y, dx, dy in out[:20]:
+                self._bcast({"t": "brk", "x": x, "y": y, "dx": dx, "dy": dy})
             del out[:]
 
     def _apply_brk(self, m):
@@ -404,11 +407,15 @@ class Game:
             x, y = float(m["x"]), float(m["y"])
         except (KeyError, TypeError, ValueError):
             return
+        try:
+            fall = (float(m["dx"]), float(m["dy"]))
+        except (KeyError, TypeError, ValueError):
+            fall = None
         for e in w.points_near(x, y, 0.05):
             if e[0] == x and e[1] == y:
                 keep, w.mp_out = w.mp_out, None                     # do not send it back
                 try:
-                    w.break_point(e)
+                    w.break_point(e, fall)
                 finally:
                     w.mp_out = keep
                 self.sim.ev("prop_break", x=x, y=y, kind="mid", fly=False)

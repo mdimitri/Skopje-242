@@ -75,6 +75,39 @@ class TrafficRecoveryTest(unittest.TestCase):
         acceleration = min(3.2, vehicles.PERF[driver.kind][1] * 0.4)
         self.assertAlmostEqual(driver.v, 1.5 * acceleration * 0.05)
 
+    def test_stopped_car_moves_into_a_safe_half_car_pocket(self):
+        tr = setup(road(0, 1, (0, 0), (300, 0), width=9.0, ow=True, lanes=2))
+        driver = car(tr, 40.0, 1.8)
+        car(tr, 46.8, 1.8)
+        before = driver.x
+        tr.update(0.05, 70.0, 0.0, (), ())
+        self.assertGreater(driver.x, before)
+        self.assertGreater(driver.v, 0.0)
+        self.assertLessEqual(driver.v, 2.2)
+
+    def test_pocket_creep_does_not_override_a_red_stop(self):
+        tr = setup(road(0, 1, (0, 0), (300, 0), width=9.0, ow=True, lanes=2))
+        driver = car(tr, 40.0, 1.8)
+        car(tr, 46.8, 1.8)
+        tr.signals = SimpleNamespace(by_edge={(0, 1): 0}, stopd={(0, 1): 254.2}, state_of=lambda *_: 2)
+        before = driver.x
+        tr.update(0.05, 70.0, 0.0, (), ())
+        self.assertLess(driver.x - before, 0.1)
+
+    def test_unsignalized_junction_claim_is_limited_to_one_and_a_half_car_lengths(self):
+        for end in ((100, 0), (20, 100)):
+            with self.subTest(end=end):
+                tr = setup(road(0, 1, (0, 0), (20, 0), ow=True, lanes=2),
+                           road(1, 2, (20, 0), end, ow=True, lanes=2))
+                c = approach(tr, 0, 20.0, (1, 1))
+                slots = [((1, 1, 0), 50.0)]
+                path = tr._claim_path(c, slots)
+                length = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+                movement = tr._movement_path(c, slots)
+                movement_length = sum(math.dist(a, b) for a, b in zip(movement, movement[1:]))
+                self.assertLessEqual(length, 1.5 * DIMS[c.kind][0] + 0.05)
+                self.assertGreater(movement_length, length)
+
     def test_green_with_blocked_exit_holds_before_crossing_and_then_clears(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (100, -65), (100, 0), ow=True, lanes=1),
@@ -164,6 +197,7 @@ class TrafficRecoveryTest(unittest.TestCase):
         edge = road(0, 1, (0, 0), (150, 0))
         tr = setup(edge)
         tr.w.pedestrian_ground = lambda x, y: x < 50
+        tr.w.on_island = lambda *_: False
         tr.w.edges_near = lambda *_: ()
         crowd = Peds(tr.w, random.Random(1), target=0)
         p = Ped()
@@ -504,7 +538,7 @@ class TrafficRecoveryTest(unittest.TestCase):
         sim = Sim.__new__(Sim)
         sim.traffic, sim.rng, sim.events = tr, random.Random(2), []
         sim.bodies = [ram]
-        sim.peds = SimpleNamespace(eject=lambda *_a, **_kw: Ped())
+        sim.peds = SimpleNamespace(eject=lambda *_a, **_kw: Ped(), list=[])
         pokes = []
         def poke(vehicle, attr, value):
             pokes.append(attr)
@@ -665,7 +699,7 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertEqual(joining.e, 2)
         self.assertGreater(lead.s, joining.s)
 
-    def test_exit_reservation_reaches_past_short_link_and_serializes_merge(self):
+    def test_short_merge_claims_coordinate_without_reserving_the_full_path(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (100, 75), (100, 0), ow=True, lanes=1),
                    road(1, 3, (100, 0), (105, 0), ow=True, lanes=1),
@@ -678,9 +712,11 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertEqual((a.s, b.s), (89.0, 64.0))
         self.assertFalse(tr.exit_claims)
         self.step(tr, 0.05)
-        self.assertEqual(len(tr.exit_claims), 1)
-        claim = next(iter(tr.exit_claims))
-        self.assertEqual([lane[0] for lane, _ in tr.exit_claims[claim][2]], [2, 3])
+        self.assertEqual(len(tr.exit_claims), 2)
+        for car_, (_, _, slots, _) in tr.exit_claims.items():
+            path = tr._claim_path(car_, slots)
+            length = sum(math.dist(start, end) for start, end in zip(path, path[1:]))
+            self.assertLessEqual(length, 1.5 * DIMS[car_.kind][0] + 0.05)
         self.step(tr, 10.0)
         self.assertEqual((a.e, b.e), (3, 3))
 
@@ -1053,6 +1089,7 @@ class PlayerHandlingTest(unittest.TestCase):
         world = SimpleNamespace(ground_y=lambda *_: 0.0, edges_near=lambda *_: ())
         sim = Sim.__new__(Sim)
         sim.mode, sim.w, sim.riding = "car", world, None
+        sim.weapon, sim.guns = "fist", {}
         sim.car = Body(0.0, 0.0, 0.0, vehicles.HELI, 0)
         sim.car.az = 20.0
         sim.ev = lambda *_args, **_kwargs: None

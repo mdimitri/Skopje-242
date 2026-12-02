@@ -18,6 +18,8 @@ from actors import CAR_NAMES, WEAPONS
 from geo import project
 
 WEALTH_GOAL = 10_000_000
+DEATH_REASONS = {"shot": "hud.0025", "car": "hud.0026", "drown": "hud.0027", "fall": "hud.0028",
+                 "boom": "hud.0029", "barbed": "hud.0030"}
 
 _A = 110                             # faint
 POI_COL = {"shop": rl.Color(180, 90, 200, _A), "food": rl.Color(240, 140, 40, _A), "cafe": rl.Color(150, 100, 60, _A),
@@ -493,6 +495,17 @@ class Hud:
                     rl.draw_rectangle(0, 0, sw, sh, rl.Color(0, 0, 0, 170))
                     txt = TXT("hud.0017")
                     font.draw_text(txt, sw // 2 - font.measure_text(txt, 80) // 2, sh // 2 - 50, 80, rl.Color(255, 230, 90, 255))
+                elif wk.health <= 0:
+                    fade = min(1.0, getattr(sim, "respawn_t", 0.0) / 0.6)
+                    rl.draw_rectangle(0, 0, sw, sh, rl.Color(150, 12, 24, int(145 * fade)))
+                    title = TXT("hud.0024")
+                    reason = TXT(DEATH_REASONS.get(wk.cause, "hud.0031"))
+                    title_size = int(min(64, sh * 0.1))
+                    reason_size = int(min(30, sh * 0.05))
+                    font.draw_text(title, sw // 2 - font.measure_text(title, title_size, True) // 2,
+                                   sh // 2 - title_size, title_size, rl.Color(255, 234, 224, 255), True)
+                    font.draw_text(reason, sw // 2 - font.measure_text(reason, reason_size, True) // 2,
+                                   sh // 2 + 10, reason_size, rl.Color(255, 210, 170, 255), True)
                 k = sim.near_kiosk(wk.x, wk.y) if wk.health > 0 else None
                 if k is not None:
                     self._menu(sim, sw, sh)

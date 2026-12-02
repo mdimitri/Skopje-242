@@ -88,3 +88,9 @@ def TXT(key):
         return _TABLE[key]
     except KeyError:
         raise KeyError("missing text key %r (check the files in %s)" % (key, DIR)) from None
+
+
+def check_candidate(text, context=None, agent_review=None):
+    """Developer entry point to SmartEditor; do not call from per-frame code."""
+    from smart_editor import check_text
+    return check_text(text, context, agent_review=agent_review)

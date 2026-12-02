@@ -808,7 +808,6 @@ class Renderer:
                 self.drawn_chunks = self.drawn_meshes = 0
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
-                particles.draw()
                 return
             if lod:
                 x0, x1 = math.floor((rect[0]) / S), math.floor(rect[2] / S)
@@ -877,7 +876,6 @@ class Renderer:
                     sim.lights.draw(rect, w.ground_y, fr.seen)
                 if getattr(sim, "trains", None) is not None:
                     sim.trains.draw(rect, w.ground_y)
-                particles.draw()
         finally:
             rl.end_mode_3d()
 
@@ -1088,7 +1086,7 @@ class Renderer:
                     rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
         self._indicator_glows(cam, pk_glows)
         # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
-        for bx, bz, _r, _hi, bk, seed in w.broken:
+        for bx, bz, _r, _hi, bk, seed, dx, dy in w.broken:
             if self._in(bx, bz, rect):
                 key = (bk, seed % 6 if bk == "mid" else 0)
                 m = self.wreck_models.get(key)
@@ -1096,7 +1094,8 @@ class Renderer:
                     family = "bark" if bk == "tree" else "metal"
                     m = self.wreck_models[key] = gl3d.object_detail(gl3d.wreck_model(bk, seed), family, seed)
                 if m is not None:
-                    rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, float(seed % 360), ONE, WHITE)
+                    yaw = -math.degrees(math.atan2(dy, dx)) if bk == "post" else float(seed % 360)
+                    rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, yaw, ONE, WHITE)
         fl = getattr(w, "fallen", None)
         if fl and gl3d.tree_pack() is not None:                   # trees knocked over: they tip about their foot, then lie there
             now_ = time.monotonic()
@@ -1239,6 +1238,8 @@ class Renderer:
                     frame = 4 if int(p.anim * 2.4) & 1 else 12
                 elif p.pose == "cpr":                              # medic kneeling over the patient, pumping
                     frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
+                elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
+                    frame, lean, y = 4, -0.72, -0.3
                 pg = p.gz if p.gz is not None else w.ground_y(p.x, p.y)
                 peds.append((p.x, y + pg, p.y, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg))
                 if p.mode not in ("dead", "ko") and getattr(p, "down_t", 0.0) <= 0.0 and not self._near(p.x, p.y):
@@ -1320,6 +1321,7 @@ class Renderer:
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
         self._draw_ped_models(peds)
         self._service_hoses(sim, rect)
+        self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air
             if self._in(f[0], f[1], rect):
                 rl.rl_push_matrix()
@@ -1361,32 +1363,60 @@ class Renderer:
             truck_y = b.az if b.az is not None else w.ground_y(*start)
 
             def hose(a, z, height_a, height_z, rad):
-                """A fire hose lying on the ground: thick cylinder pieces about a metre long, each resting on the terrain / deck under it."""
+                """A ribbed hose following the crew with a shallow side-to-side lay."""
                 x0, y0 = a
                 x1, y1 = z
-                n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 1.0))
+                length = math.hypot(x1 - x0, y1 - y0) or 1.0
+                n = max(2, int(length / 0.55))
+                nx, ny = -(y1 - y0) / length, (x1 - x0) / length
                 prev = None
+                prev_rad = rad
                 for k in range(n + 1):
                     u = k / n
-                    x, z_ = x0 + (x1 - x0) * u, y0 + (y1 - y0) * u
+                    wave = math.sin(k * math.pi * 0.5) * 0.035
+                    x = x0 + (x1 - x0) * u + nx * wave
+                    z_ = y0 + (y1 - y0) * u + ny * wave
                     ground = w.level(x, z_, height_a + (height_z - height_a) * u)
                     point = V3(x, ground + rad, z_)
                     if prev is not None:
-                        rl.draw_cylinder_ex(prev, point, rad, rad, 6, rl.Color(196, 52, 38, 255))
+                        rib = k % 4 == 0
+                        curr_rad = rad * (1.18 if rib else 0.94)
+                        col = rl.Color(150, 34, 32, 255) if rib else rl.Color(196, 52, 38, 255)
+                        rl.draw_cylinder_ex(prev, point, prev_rad, curr_rad, 8, col)
+                        prev_rad = curr_rad
                     prev = point
                 return prev
 
             crew = [c for c in j.crew]
-            tx_, ty_ = tgt.x, tgt.y
-            d_ = math.hypot(start[0] - tx_, start[1] - ty_) or 1.0
-            sd_ = min(9.0, d_ * 0.8)                              # the hose splits just outside the ring the firefighters stand in
-            split = (tx_ + (start[0] - tx_) / d_ * sd_, ty_ + (start[1] - ty_) / d_ * sd_)
+            split = (sum(c.x for c in crew) / len(crew), sum(c.y for c in crew) / len(crew))
             split_y = w.level(split[0], split[1], truck_y)
-            hose(start, split, truck_y, split_y, 0.1)             # one main hose from the engine
-            rl.draw_sphere(V3(split[0], split_y + 0.16, split[1]), 0.2, rl.Color(214, 170, 60, 255))     # brass splitter
-            for c in crew:                                       # a branch to each firefighter holding a nozzle
+            hose(start, split, truck_y, split_y, 0.13)            # main line ends at the live centre of the crew
+            rl.draw_sphere(V3(split[0], split_y + 0.16, split[1]), 0.18, rl.Color(214, 170, 60, 255))
+            for c in crew:
                 worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, split_y)
-                hose(split, (c.x, c.y), split_y, worker_y, 0.065)
+                end = (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
+                hose(split, end, split_y, worker_y + 0.65, 0.09)
+
+    def _service_defibrillators(self, sim, rect):
+        for j in sim.services.jobs:
+            if j.kind != "amb" or j.state != "treat" or j.zap_flash <= 0.0 or not self._in(j.target.x, j.target.y, rect):
+                continue
+            x, z = j.target.x, j.target.y
+            floor = getattr(j.target, "gz", None)
+            if floor is None:
+                floor = getattr(j.target, "az", None)
+            if floor is None:
+                floor = self.w.ground_y(x, z)
+            center = V3(x, floor + 0.38, z)
+            pulse = min(1.0, j.zap_flash / 0.18)
+            rl.draw_sphere(center, 0.18 + pulse * 0.12, rl.Color(220, 248, 255, int(230 * pulse)))
+            phase = time.monotonic() * 26.0
+            for i in range(6):
+                a = phase + i * math.tau / 6
+                b = a + 0.9
+                rl.draw_line_3d(V3(x + math.cos(a) * 0.2, floor + 0.22, z + math.sin(a) * 0.2),
+                                V3(x + math.cos(b) * 0.38, floor + 0.58, z + math.sin(b) * 0.38),
+                                rl.Color(198, 238, 255, int(255 * pulse)))
 
     def _draw_vehicle_models(self, sim, cars, trailers, indicators, bus_bends, doors):
         cam = self._cam

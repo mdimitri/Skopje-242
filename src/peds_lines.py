@@ -166,6 +166,14 @@ HIT = [TXT("peds_lines.0479"), TXT("peds_lines.0480"), TXT("peds_lines.0481"), T
        TXT("peds_lines.0491"), TXT("peds_lines.0492"), TXT("peds_lines.0493")]
 PANIC = [TXT("peds_lines.0494"), TXT("peds_lines.0495"), TXT("peds_lines.0496"), TXT("peds_lines.0497"), TXT("peds_lines.0498"), TXT("peds_lines.0499"),
          TXT("peds_lines.0500"), TXT("peds_lines.0501"), TXT("peds_lines.0502"), TXT("peds_lines.0503")]
+WANTED_PANIC = (
+    (TXT("peds_lines.0580"), TXT("peds_lines.0581")),
+    (TXT("peds_lines.0582"), TXT("peds_lines.0583")),
+    (TXT("peds_lines.0584"), TXT("peds_lines.0585")),
+    (TXT("peds_lines.0586"), TXT("peds_lines.0587")),
+    (TXT("peds_lines.0588"), TXT("peds_lines.0589")),
+    (TXT("peds_lines.0590"), TXT("peds_lines.0591")),
+)
 FIGHT = [TXT("peds_lines.0504"), TXT("peds_lines.0505"), TXT("peds_lines.0506"), TXT("peds_lines.0507"),
          TXT("peds_lines.0508"), TXT("peds_lines.0509"), TXT("peds_lines.0510"), TXT("peds_lines.0511"),
          TXT("peds_lines.0512"), TXT("peds_lines.0513")]
@@ -216,6 +224,13 @@ def hit(arch):
 
 def panic(arch):
     return PANIC + [(TXT("peds_lines.0553") + f'{x}') for x in TYPE_HIT.get(arch, [])]
+
+
+def wanted_panic(arch, level, rng):
+    """A level-specific flight shout combined with a topic from this pedestrian's own style."""
+    lines = WANTED_PANIC[max(0, min(5, int(level) - 1))]
+    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    return rng.choice(lines).format(topic=topic)
 
 
 def fight(arch):

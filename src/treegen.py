@@ -51,6 +51,8 @@ def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, lo
         cl(top+np.array([rnd.uniform(-.4, .4), rnd.uniform(-.6, .9), rnd.uniform(-.4, .4)]), 0, unit([rnd.uniform(-1, 1), rnd.uniform(.2, .9), rnd.uniform(-1, 1)]), cr*.5, .6, 3)
 
 LEAFKIND = {"willow": "narrow"}
+LEAF_RETAIN = {"palmate": .50, "palmcomp": .55, "ovate": .55, "round": .60, "lobed": .50,
+               "pinnate": .90, "serrate": .80, "narrow": .90, "needles": .90}
 def _leaf_pts(kind, ln, wd, r):
     """Outline of one leaf, base at (0,0) pointing +x, as polygon points."""
     n = 28; up, dn = [], []
@@ -75,7 +77,8 @@ def leaf_tex(kind, variant, n=192):
         dl.line([(x0, y0), (x1, y1)], fill=60, width=max(3, int(8-lvl*2.6))); da.line([(x0, y0), (x1, y1)], fill=255, width=max(3, int(8-lvl*2.6)))
         return x1, y1
     sz = {"palmate": (.2, .2), "palmcomp": (.22, .2), "round": (.14, .13), "ovate": (.17, .15), "lobed": (.2, .13), "serrate": (.11, .09), "narrow": (.26, .05), "pinnate": (.07, .05), "needles": (.2, .012)}[kind]
-    dens = r.randint(26, 42) if kind not in ("pinnate", "needles", "palmate", "palmcomp") else r.randint(7, 12)
+    base_dens = r.randint(26, 42) if kind not in ("pinnate", "needles", "palmate", "palmcomp") else r.randint(7, 12)
+    dens = max(3, round(base_dens * LEAF_RETAIN[kind]))
     curve = r.uniform(-.35, .35); ang = -math.pi/2+r.uniform(-.2, .2); x, y = S*.5, S*.97; pts = [(x, y)]
     seg = S*.82/4
     for _ in range(4):                                     # main twig, slightly bowed
@@ -91,7 +94,17 @@ def leaf_tex(kind, variant, n=192):
             k = r.randint(1, 3); bx, by = pts[k]; a2 = ang+r.choice((-1, 1))*r.uniform(.6, 1.1); ex, ey = twig(bx, by, a2, seg*r.uniform(.8, 1.4), 1)
             for _ in range(dens//3): leaves.append((r.random(), ex+r.uniform(-.06, .06)*S, ey+r.uniform(-.06, .06)*S, a2+r.uniform(-1, 1), S*sz[0]*r.uniform(.7, 1.2)))
     leaves.append((1, pts[-1][0], pts[-1][1], ang, S*sz[0]*1.2))                # terminal leaf
+    crowding = base_dens * sz[0] * sz[1] * 3.0
+    if kind in ("palmate", "palmcomp"):
+        crowding *= 2.5
+    elif kind == "pinnate":
+        crowding *= 0.2
+    elif kind == "needles":
+        crowding *= 0.35
+    cut = 0.1 + 0.4 * min(1.0, crowding)
     for t, px, py, la, ln_ in sorted(leaves, key=lambda q: q[0]):
+        if r.random() < cut:
+            continue
         shade = int(r.uniform(.45, 1.0)*255*(.7+.3*t))                           # lower / inner leaves darker, tips brighter
         if kind == "pinnate":                               # compound leaf: rachis with paired leaflets
             ex, ey = px+math.cos(la)*ln_*1.7, py+math.sin(la)*ln_*1.7; dl.line([(px, py), (ex, ey)], fill=70, width=3); da.line([(px, py), (ex, ey)], fill=255, width=3)

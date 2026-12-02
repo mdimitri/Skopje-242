@@ -1533,7 +1533,7 @@ def main():
                     c = gl3d.paint_scheme(b.kind, b.color)[0]
                     particles.debris(d["x"], d["y"], c, int(min(10, imp)))
                 if b.player_car and sim.mode == "car":
-                    shake = max(shake, min(imp * 0.12, 1.8))
+                    shake = max(shake, min(imp * (0.26 if b.kind in vehicles.FLY else 0.12), 3.2))
                 if d["kind"] == "tree_shed":                       # first hit: the tree loses its leaves, they fly off all round
                     streamer.tree_changed(d["x"], d["y"])
                     particles.leaf_burst(d["x"], d["y"], world.tree_leaf_col(d["x"], d["y"]), 12, 4.0)       # a puff at the hit; the rest falls with the stripping (below)
@@ -2570,6 +2570,8 @@ def main():
         gains.update(dt)
         sim.money_pulse = gains.pulse
         hud.update(dt)
+        if sim.mode == "car" and sim.car is not None and sim.car.kind in vehicles.FLY and sim.car.health < 35.0:
+            shake = max(shake, (35.0 - sim.car.health) * 0.04)
         shake *= math.exp(-6 * dt)
         tip_t -= dt
         if tip_t < 0:
@@ -2764,6 +2766,8 @@ def main():
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on)
                 if renderer.far_keys is not None and getattr(renderer, "farview", None) is not None:
                     guard.run("farwindows", renderer.farview.windows, rl, cam, sim.clock.dark)
+            if particles.p:
+                guard.run("particles", particles.draw, cam)
             if cfg.get("smog", 1) and not sf_on:
                 guard.run("smog", smog.draw, cam, cam_x, cam_y, ppm, sw, sh, sim.clock.hour, t_game,
                           min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))), cfg.get("smog_level", 1.0), world.ground_y(cam_x, cam_y))

@@ -110,7 +110,16 @@ class Particles:
             out.append(q)
         self.p = out
 
-    def draw(self):
+    def draw(self, cam=None):
+        if cam is not None:
+            rl.begin_mode_3d(cam)
+        try:
+            self._draw()
+        finally:
+            if cam is not None:
+                rl.end_mode_3d()
+
+    def _draw(self):
         if not self.p:
             return
         global _SOFT, _RING

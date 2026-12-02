@@ -14,6 +14,7 @@ code (including loading-screen labels). Code can ask for text by key (`TXT("talk
 | `06_dialogue_slang.txt` | slang word lists and the per-character slang styles (see `docs/Skopje_slang_bible.txt`) |
 | `07_dialogue_hero_and_hood.txt` | hero lines, neighbourhood lines, bump comments, loading-screen showcase |
 | `08_tools_and_posters.txt` | poster captions, street-junk names, radio list (build tools) |
+| `09_pedestrian_encounters.txt` | pedestrian greetings, encounter prompts, replies, and escalating reactions |
 
 ## Format
 
@@ -41,6 +42,11 @@ python tools/check_text.py
 It checks syntax and literal key references. Dynamically constructed keys can be reported as unused;
 inspect their callers before removing them. Then run the game
 (`run.bat demo` for a quick look).
+
+For conservative language checks on every keyed text, run `python tools/check_text.py --smart-editor`.
+For a single candidate or agent workflow, use `python -m smartEditor check --text "..."` or send a JSON
+request with `python -m smartEditor request request.json`. SmartEditor applies only narrow mechanical fixes;
+grammar, meaning, natural Skopje usage, and speaker fit still need a contextual agent or human review.
 
 ## Notes for developers
 

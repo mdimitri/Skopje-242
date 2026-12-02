@@ -481,8 +481,17 @@ def _hero_details(add, garment, key, style, outfit, extras, top, trim, hair, hea
             add('torso', (0,y,.006), (.176,.092,.145), top, 2)
     elif outfit == 'uniform':
         add('pelvis', (0,.048,.03), (.224,.032,.132), '2f2d2b', 1)
-        for side in (-1,1):
-            add('torso', (side*.099,.320,.137), (.059,.052,.022), trim, 1)
+        if key.lower() == 'pandur':
+            add('torso', (0,.307,.136), (.212,.205,.048), '202b3d', 2)
+            add('torso', (0,.357,.166), (.142,.096,.018), '354b66', 1)
+            add('torso', (0,.318,.177), (.009,.155,.008), '718096', 1)
+            for side in (-1,1):
+                add('torso', (side*.073,.270,.168), (.052,.068,.018), '405772', 1)
+                add('torso', (side*.142,.423,.012), (.048,.075,.132), '26384f', 1)
+                add('torso', (side*.145,.102,.127), (.062,.070,.040), '202b3d', 1)
+        else:
+            for side in (-1,1):
+                add('torso', (side*.099,.320,.137), (.059,.052,.022), trim, 1)
 
     if 'backpack' in extras:
         add('torso', (0,.274,-.175), (.166,.212,.136), '4e4b3d' if key == 'vojnik' else '302d32', 1)

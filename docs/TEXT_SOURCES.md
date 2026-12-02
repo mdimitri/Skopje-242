@@ -5,6 +5,9 @@
 сленгот е од знаење, не од извор. Прочитајте ги листите во `src/slang.py`, `src/strings.py`, `src/vehicles.py` (MK_*), `src/places.py`
 и поправете каде што звучи неприродно – сè е обичен податок, без код.
 
+`smartEditor/` adds conservative spelling/format rules and a structured review workflow for tools and language-model agents.
+It does not change this native-speaker review status or treat the project's slang notes as verified authority.
+
 ## Што е „измислено“ и што не
 - Нема измислени цитати од вистински луѓе. Шегите се оригинални и се потпираат на факти од списокот подолу.
 - Имињата на населбите во играта доаѓаат директно од OpenStreetMap (`name`), значи на кирилица како што се запишани таму.

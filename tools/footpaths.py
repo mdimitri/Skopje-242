@@ -3,7 +3,7 @@
 Three kinds, all procedural and deterministic, returned as extra "path" roads flagged worn=True (walkable, never drivable,
 left off the minimap / map, no benches or lamps):
   cut     a shortcut between two walkable roads whose walk along the network is much longer than the straight line
-  door    a spur from a building's side to the nearest walkable road
+  door    one or more spurs from a building's main and side frontages to the nearest walkable road
   poi     a spur from a map POI standing on open ground to the nearest walkable road
 Ends are joined onto the existing roads with new junction nodes, so pedestrians can use them.
 """
@@ -265,7 +265,7 @@ def generate(roads, buildings, bld_img, surf_img, rails, pois, stops, T, hx, hy,
             bx, by = S[b][0], S[b][1]
             if at(bld_raw, (ax + bx) / 2, (ay + by) / 2) or at(hard, (ax + bx) / 2, (ay + by) / 2):
                 continue
-            if rnd.random() > (0.3 if attractive(ax, ay) or attractive(bx, by) else 0.1):
+            if rnd.random() > (0.45 if attractive(ax, ay) or attractive(bx, by) else 0.18):
                 continue
             if reach(a, b, 3.0 * d + 20):
                 continue                                            # the walk round is short: nobody would trample a shortcut
@@ -276,7 +276,7 @@ def generate(roads, buildings, bld_img, surf_img, rails, pois, stops, T, hx, hy,
             nc += 1
             break
 
-    # ---- 2: door spurs from buildings ---------------------------------------------------------------------------
+    # ---- 2: main and side entrances from building frontages -----------------------------------------------------
     nd = 0
     frac(0.18, "worn paths")
     for bi_, b in enumerate(buildings):
@@ -284,10 +284,10 @@ def generate(roads, buildings, bld_img, surf_img, rails, pois, stops, T, hx, hy,
             frac(0.18 + 0.01 * bi_ / max(1, len(buildings)), "worn paths")
         ring = b["ring"]
         rnd = random.Random(_number(seed, "door", round(ring[0][0], 2), round(ring[0][1], 2), len(ring)))
-        if b["area"] < 120 or rnd.random() > 0.12:
+        if b["area"] < 120:
             continue
         cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
-        best = None
+        fronts = {}
         for p, q in zip(ring, ring[1:] + ring[:1]):
             L = math.hypot(q[0] - p[0], q[1] - p[1])
             if L < 4:
@@ -297,19 +297,28 @@ def generate(roads, buildings, bld_img, surf_img, rails, pois, stops, T, hx, hy,
             if nxv * (mx - cx) + nyv * (my - cy) < 0:
                 nxv, nyv = -nxv, -nyv
             dx_, dy_ = mx + nxv * 1.0, my + nyv * 1.0
-            for d, si in near(dx_, dy_, 6.0, 40.0):
-                if si not in used and (best is None or d < best[0]):
-                    best = (d, si, dx_, dy_)
-        if best is None:
-            continue
-        d, si, dx_, dy_ = best
-        if near(dx_, dy_, 0.0, 5.5):
-            continue                                                # a real path already passes the door
-        pl = route((dx_, dy_), (S[si][0], S[si][1]), True, rnd)
-        if pl is None:
-            continue
-        emit(pl[::-1], si, None, rnd.uniform(1.0, 1.5), "door")
-        nd += 1
+            side = int((math.atan2(my - cy, mx - cx) % math.tau) / (math.tau / 8))
+            if L > fronts.get(side, (0.0,))[0]:
+                fronts[side] = (L, dx_, dy_)
+        limit = min(4, 1 + (b["area"] >= 300) + (b["area"] >= 900) + (b["area"] >= 2500))
+        candidates = []
+        for _side, (L, dx_, dy_) in fronts.items():
+            choices = sorted((d, si) for d, si in near(dx_, dy_, 6.0, 40.0) if si not in used)
+            if choices:
+                d, si = choices[0]
+                candidates.append((d, -L, _side, si, dx_, dy_))
+        chosen = []
+        for d, _neg_l, _side, si, dx_, dy_ in sorted(candidates):
+            if si in used or len(chosen) >= limit or any(math.hypot(dx_ - ox, dy_ - oy) < 8.0 for ox, oy in chosen):
+                continue
+            if near(dx_, dy_, 0.0, 5.5):
+                continue                                            # a path already passes this entrance
+            pl = route((dx_, dy_), (S[si][0], S[si][1]), True, rnd)
+            if pl is None:
+                continue
+            emit(pl[::-1], si, None, rnd.uniform(1.0, 1.5), "door")
+            chosen.append((dx_, dy_))
+            nd += 1
 
     # ---- 3: spurs to POIs on open ground ------------------------------------------------------------------------
     npoi = 0

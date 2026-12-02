@@ -1,16 +1,16 @@
 # QA review 2026-12-01 checklist
 
-Each entry mirrors a paragraph in the original review. Checked entries have a source-level change and targeted checks; visual and playtest verification may still be useful. Unchecked entries have not yet been assessed or completed.
+Each entry mirrors a paragraph in the original review. Checked entries have a source-level change; targeted checks and visual or playtest verification may still be useful. Unchecked entries have not yet been assessed or completed.
 
 1. [x] wasd vozi/odi space ... tips no need for these, remove from the UI top
 2. [x] you should not be able to change hero, each game is one hero specific, that is what the progress is saved, you can have multiple games with the same hero but they will be all saved under different slot
-3. [ ] hitting a light pole should lay it in the right direction on the road, the direction that it was struck, now it seems random or all in the same direction
-4. [ ] driving on the sidewalk is toooo slow, it should be just as fast as normal, but acceleration is 30% slower, and each time you hit the curb the speed drops and the car slightly jumps, a bit more than what it does now simulating realistic suspension curb hits
+3. [x] hitting a light pole should lay it in the right direction on the road, the direction that it was struck, now it seems random or all in the same direction (Fallen posts now use the impact direction and sync it in multiplayer.)
+4. [x] driving on the sidewalk is toooo slow, it should be just as fast as normal, but acceleration is 30% slower, and each time you hit the curb the speed drops and the car slightly jumps, a bit more than what it does now simulating realistic suspension curb hits (Raised pavement keeps normal top speed with 30% less throttle acceleration; new curb contacts cause a speed loss and small hop.)
 5. [x] traffic lights glow during daytime need to be 50% brighter
-6. [ ] cars should make u-turns at the nearest point in the intersection, not going to the middle and making a turn around an invisible central point
+6. [x] cars should make u-turns at the nearest point in the intersection, not going to the middle and making a turn around an invisible central point (U-turns use a tight steerable arc from the approach edge and check the sampled vehicle path.)
 7. [x] police car needs flashers on the roof as boxes not just light glows, also blue and red flashers at the base of the windshield (Added roof and windshield flashers to the police car and van meshes.)
-8. [ ] cars that get blocked by others should try to swerver a bit around the blocking car and move past
-9. [ ] small hits of the signs or lights should also damage the car slightly
+8. [x] cars that get blocked by others should try to swerver a bit around the blocking car and move past (Traffic now attempts to pass same-direction stopped or much slower cars when the path is clear.)
+9. [x] small hits of the signs or lights should also damage the car slightly (Low-speed impacts with signs and tall road fixtures cause a small amount of vehicle damage.)
 10. [x] horn is too loud, reduce by 30%
 11. [ ] people should not walk all the time on the medians, try to go on the sidewalks
 12. [ ] dumpsters should be on the sidewalks, never on the asphalt, no one bit
@@ -31,17 +31,17 @@ Each entry mirrors a paragraph in the original review. Checked entries have a so
 27. [ ] the helicopter searchlight should search a bit more random and respect lines of sight, also when multiple helis search you their searchlights should not be at the same spot
 28. [ ] also at night the heli searchlight doesn't look realistic
 29. [ ] the police should try and make more effective roadblocks with spikes that pop tires and roadblocking barricades respective to the wanted level
-30. [ ] police and army shoots at you at a distance, but tries to run to arrest you if you get too close (half a screen distance triggers a chase regardless)
+30. [x] police and army shoots at you at a distance, but tries to run to arrest you if you get too close (half a screen distance triggers a chase regardless) (Officers and soldiers now sprint into close arrests within the near-screen band.)
 31. [x] when you die you lose all weapons too
 32. [x] when you get busted, the pause is greater, the background is bluer and it lists your crimes and states that you are released on bail (like кривична пријава:.... пуштен со кауција од (#Денари) до судење). Some of the heroes can be released with less bail and this is stated like (пријателот (random Macedonian name) гарантира за тебе, ова да ти е последен пат!)
-33. [ ] when you get wasted and die the screen becomes redder and it lists the reason you died like застрелан, прегазен, удавен, паднат or others that trigger this.
+33. [x] when you get wasted and die the screen becomes redder and it lists the reason you died like застрелан, прегазен, удавен, паднат or others that trigger this. (Death now fades to a red screen and names the cause.)
 34. [x] the time passes 50% slower than it does now at the same setting
-35. [ ] the firemen drag their hose end point with them (middle of the current team position), now the endpoint is anchored at the burning vehicle and when they leave the firetruck it has a loop going to the vehicle and coming back, it also needs to be ribbed and slightly zig-zag textured for realism. also a bit thicker.
+35. [x] the firemen drag their hose end point with them (middle of the current team position), now the endpoint is anchored at the burning vehicle and when they leave the firetruck it has a loop going to the vehicle and coming back, it also needs to be ribbed and slightly zig-zag textured for realism. also a bit thicker. (The thicker ribbed hose now splits at the live team midpoint and follows each firefighter.)
 36. [x] The spinny circle indicating progress in all cases needs to indicate the actual progress, and not spin continuously.
-37. [ ] the medics also carry a defibrillator and zap the died person. They need to have a red uniform with white patches and a red cross.
-38. [ ] the police needs to be more aggressive when driving towards you, avoiding traffic quickly and with efficiency, ramming you slightly.
+37. [x] the medics also carry a defibrillator and zap the died person. They need to have a red uniform with white patches and a red cross. (Paramedics carry a marked AED, use it during treatment, and wear the requested red-and-white uniform.)
+38. [x] the police needs to be more aggressive when driving towards you, avoiding traffic quickly and with efficiency, ramming you slightly. (Pursuit cars start direct pursuit sooner, pass traffic through a clear side gap, and lightly ram the player car.)
 39. [x] bridge connections with the roads are very messed up in all places, it needs to seamlessly connect with the same style of road on land, merging lanes with taper widening or narrowing. (Bridge mouths now share OSM cross-sections and asphalt style; eligible one-way lane changes taper through the approach/deck mesh.)
-40. [ ] walking and driving uphill is too slow, it needs to be 60% of normal.
+40. [x] walking and driving uphill is too slow, it needs to be 60% of normal. (Walking keeps a 60% uphill pace floor and vehicle slope drag is capped to preserve roughly that pace.)
 41. [ ] bridge lights should originate at the bridge deck, not the river. Bridge barriers should form seamless barrier at the outer edge of the sidewalks.
 42. [ ] Bridge side barriers should never overlap with the asphalt, always at the edge of a sidewalk. Cars should never have to hit barriers that are on the or along the asphalt lanes.
 43. [ ] goce delcev underpass should have a non drivable median of concrete, and not raised terrain as it does now. also pedestrians should not be walking that or similar medians. In 3rd person the camera should lower more to mimic the low viewpoint as in top view. In top view the lowering of the camera should happen earlier before the car enters the underpass so you can see where you are going, now it comes too late and the animation shows the top content while you are driving the underpass and can hit something.

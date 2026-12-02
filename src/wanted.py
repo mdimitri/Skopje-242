@@ -140,6 +140,7 @@ class Unit:
         self.beam_xy = None
         self.shout_cd = 2.0
         self.los_t, self.los = 0.0, False       # БТР: line of sight to you, refreshed every 0.3 s
+        self.pass_side = 1 if random.random() < 0.5 else -1
         self.cars = []                         # roadblock: its cars
         self.centre = None
         self.out_t = 0.0                       # seconds the crew has been out (a patrol car lets them go after a while)
@@ -1139,8 +1140,8 @@ class Wanted:
         u.clear_t -= dt
         if u.clear_t <= 0:
             u.clear_t = 0.35
-            u.clear = d < 60.0 and not crosses_wall(sim.w, b.x, b.y, gx, gy) and (me.car is None or me.car.az is None or b.az is None or abs(me.car.az - b.az) < 3.0)
-        direct = pursuing and u.clear and d < 55.0
+        u.clear = d < 90.0 and not crosses_wall(sim.w, b.x, b.y, gx, gy) and (me.car is None or me.car.az is None or b.az is None or abs(me.car.az - b.az) < 3.0)
+        direct = pursuing and u.clear and d < 75.0
         u.jam_t = u.jam_t + dt if pursuing and u.inside and b.speed < 1.5 and d < 110.0 and me.speed < 8.0 else 0.0
         if u.jam_t > 3.5:                                       # stuck in a queue close to you: out and on foot
             self._deploy(u)
@@ -1156,7 +1157,7 @@ class Wanted:
         if not pursuing and d < 25.0 and not u.path:
             self._pick_patrol(u)
         if direct:
-            self._follow(u, dt, CRUISE[self.level], me, direct=True, goal=(gx + me.vx * 0.5, gy + me.vy * 0.5), goal_speed=me.speed, ram=self.level >= 3)
+            self._follow(u, dt, CRUISE[self.level], me, direct=True, goal=(gx + me.vx * 0.5, gy + me.vy * 0.5), goal_speed=me.speed, ram=True)
             return
         # road route to the goal; replan now and then (one search a frame, spread over the units)
         u.replan -= dt
@@ -1239,11 +1240,23 @@ class Wanted:
                     speed *= 2.6
                 v = min(v, brake_speed(dist - 1.0, 6.0, speed))
                 px, py = x, y
-        err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
-        v *= 1.0 - min(0.75, abs(err) / 1.1)
         gap = self._gap(b, 9.0 + max(vf, 0.0) * 2.4, skip=me.car if ram else None)
         if gap is not None:
-            v = min(v, follow_speed(*gap))
+            passed = None
+            if direct and ram and gap[0] < 14.0:
+                preferred = -1 if gap[2] > 0.1 else 1 if gap[2] < -0.1 else u.pass_side
+                for side in (preferred, -preferred):
+                    passed = self._pass_point(b, side, gap, me)
+                    if passed is not None:
+                        u.pass_side = side
+                        break
+            if passed is not None:
+                tx, ty = passed
+                v = min(v, max(6.0, min(10.0, follow_speed(gap[0], gap[1]))))
+            else:
+                v = min(v, follow_speed(gap[0], gap[1]))
+        err = _wrap(math.atan2(ty - b.y, tx - b.x) - b.h)
+        v *= 1.0 - min(0.75, abs(err) / 1.1)
         v = max(v, 0.0)
         thr = max(-1.0, min(1.0, (v - vf) * 0.8))
         steer = max(-1.0, min(1.0, err * 1.8))
@@ -1259,6 +1272,32 @@ class Wanted:
             u.stuck = max(0.0, u.stuck - dt * 2.0)
         b.signal_turn(0, dt)
         b.ctl = (thr, steer, v < 0.3 and abs(vf) < 0.8)
+
+    def _pass_point(self, b, side, gap, me):
+        """A clear-side waypoint lets a pursuing car pass a vehicle blocking its lane."""
+        sim = self.sim
+        fx, fy = math.cos(b.h), math.sin(b.h)
+        rx, ry = -fy, fx
+        ahead = gap[3] + gap[5] + vehicles.HALF_L[b.kind] + 2.0
+        offset = vehicles.HALF_W[b.kind] + gap[4] + 0.8
+        x, y = b.x + fx * ahead + rx * side * offset, b.y + fy * ahead + ry * side * offset
+        if crosses_wall(sim.w, b.x, b.y, x, y):
+            return None
+        radius = vehicles.HALF_W[b.kind] + 0.2
+        for o in sim.bodies:
+            if o is b or o is me.car or o.kind in vehicles.FLY:
+                continue
+            if o.az is not None and b.az is not None and abs(o.az - b.az) > 3.0:
+                continue
+            if abs(o.x - x) < 5.0 and abs(o.y - y) < 5.0 and actors.push_from_box(o, x, y, radius) is not None:
+                return None
+        for c in sim.traffic.cars:
+            if c.gz is not None and b.az is not None and abs(c.gz - b.az) > 3.0:
+                continue
+            clearance = radius + vehicles.HALF_W[c.kind] + 0.5
+            if (c.x - x) ** 2 + (c.y - y) ** 2 < clearance * clearance:
+                return None
+        return x, y
 
     def _gap(self, b, look, skip=None):
         """(bumper gap, speed of the thing ahead) of the nearest obstacle in front at the same level (like Services._gap, but a car being rammed is no obstacle)."""
@@ -1283,7 +1322,7 @@ class Wanted:
                 return
             g = fwd - hl_b - hl
             if best is None or g < best[0]:
-                best = (g, max(0.0, speed))
+                best = (g, max(0.0, speed), dx * rx + dy * ry, fwd, hw, hl)
 
         for o in sim.bodies:
             if o is not b and o is not skip and abs(o.x - b.x) < look + 8 and abs(o.y - b.y) < look + 8 and o.kind not in vehicles.FLY:
@@ -1397,29 +1436,35 @@ class Wanted:
             p.w_lt = 0.3 + self.rng.random() * 0.2
             p.w_los = d < 90.0 and not me.hidden and not crosses_wall(w, p.x, p.y, me.x, me.y)
         gun = GUN[role if role in GUN else "patrol"]
+        screen = getattr(sim, "shoot_rect", None)
+        half_screen = max(0.0, max(screen[2] - screen[0], screen[3] - screen[1]) * 0.5) if screen else 40.0
+        chase_range = min(gun[3] * 0.55, half_screen)
         sp = FOOT_SPEED.get(role, 5.5)
         pursuing = self.state == "pursuit"
         if pursuing and p.w_los:
             p.h = math.atan2(me.y - p.y, me.x - p.x)
-        # arrest: an officer who reaches you on foot (or a car that stopped) cuffs you; soldiers never do
-        if pursuing and role in ("patrol", "van", "block") and self.level <= 4:
-            if (me.wk is not None and d < 1.3) or (me.car is not None and me.speed < 2.0 and actors.reach(me.car, p.x, p.y) < 2.4 and self.level <= 3):
+        # Officers and soldiers rush in to cuff you once you are close; patrol cars can still pull over a stopped car.
+        if pursuing and role in ("patrol", "van", "army", "block"):
+            if (me.wk is not None and d < 1.6) or (role != "army" and me.car is not None and me.speed < 2.0
+                                                   and actors.reach(me.car, p.x, p.y) < 2.4 and self.level <= 3):
                 if self._bust(p):
                     self._say("arrest")
                     return
         if p.w_st == "hold":
             p.v = 0.0
         elif pursuing and p.w_los and d < gun[3] * 0.85:
-            # in range with a clear view: stand and shoot if allowed, else close in to arrest
+            # At range they fire; inside half the weapon range they sprint in to arrest instead.
             if self._weapons_free(role):
-                if d > gun[3] * 0.55 and role != "block":
+                if d <= chase_range and role != "block":
+                    self._walk(p, me.x, me.y, sp * 1.25, dt)
+                elif d > chase_range and role != "block":
                     self._walk(p, me.x, me.y, sp * 0.7, dt)
                 else:
                     p.v = 0.0
             else:
-                self._walk(p, me.x, me.y, sp, dt)
+                self._walk(p, me.x, me.y, sp * (1.25 if d <= chase_range else 1.0), dt)
         elif pursuing:
-            self._walk(p, me.x, me.y, sp, dt)
+            self._walk(p, me.x, me.y, sp * (1.25 if d <= chase_range else 1.0), dt)
             if d > 14.0:
                 self._unstick(p, me, dt)
         else:
@@ -1430,7 +1475,7 @@ class Wanted:
                 p.v = 0.0
                 p.h += dt * 0.7 * p.w_side
         # shooting
-        if pursuing and p.w_los and d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden and actors.on_camera(sim, p.x, p.y):
+        if pursuing and p.w_los and chase_range < d < gun[3] and self._weapons_free(role) and p.w_cd <= 0 and not me.hidden and actors.on_camera(sim, p.x, p.y):
             self._fire(p, me, gun, d)
         if pursuing and p.w_los and p.w_say <= 0 and d < 60.0:
             p.w_say = self.rng.uniform(3.0, 6.0)

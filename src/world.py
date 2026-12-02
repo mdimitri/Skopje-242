@@ -275,7 +275,11 @@ class World:
         if self.crossings.core(x, y):
             return False
         surface = self.surface(x, y)
-        return surface != 1 and (surface != 3 or self.on_zebra(x, y) or self.kerb(x, y))
+        if surface == 1:
+            return False
+        zebra = self.on_zebra(x, y)
+        kerb = self.kerb(x, y)
+        return (surface != 3 or zebra or kerb) and (zebra or not (kerb and self.on_island(x, y)))
 
     # ---- static collision: building footprints (edges) + trees/lamps (circles) in hashed grids
     def _build_collision(self, P):
@@ -872,15 +876,28 @@ class World:
     def break_point(self, e, fall=None):
         """A car knocked this tree / post / prop over: it stops colliding and its mesh triangles are hidden."""
         cg = self.cg
+        direction = None
+        if fall is not None:
+            length = math.hypot(fall[0], fall[1])
+            if math.isfinite(length) and length > 1e-6:
+                direction = (fall[0] / length, fall[1] / length)
+        seed = int(e[0] * 37 + e[1] * 91) & 0xffff
+        tree = e[2] >= 0.45 and e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3) > 8       # (`lo` of low props reaches far below the ground)
+        hgt = e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3)
+        if direction is None:
+            if tree:
+                angle = (int(e[0] * 13 + e[1] * 7) % 628) / 100.0
+                direction = (math.cos(angle), math.sin(angle))
+            else:
+                angle = math.radians(seed % 360)
+                direction = (math.cos(angle), -math.sin(angle))  # default orientation matches the former post wreck heading
         if getattr(self, "mp_out", None) is not None:
-            self.mp_out.append((e[0], e[1]))                  # multiplayer: the other players break it too (mpgame)
+            self.mp_out.append((e[0], e[1], direction[0], direction[1]))  # multiplayer: the other players break it too (mpgame)
         cell = self.pgrid.get((int(e[0] // cg), int(e[1] // cg)))
         if cell and e in cell:
             cell.remove(e)
-        tree = e[2] >= 0.45 and e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3) > 8       # (`lo` of low props reaches far below the ground)
-        hgt = e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3)
         self.broken.append((e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
-                            "tree" if tree else ("post" if hgt > 5.0 else "mid"), int(e[0] * 37 + e[1] * 91) & 0xffff))
+                            "tree" if tree else ("post" if hgt > 5.0 else "mid"), seed, direction[0], direction[1]))
         hx = self.hide_extra.get((e[0], e[1]))
         if hx:
             g0 = self.ground_y(e[0], e[1])
@@ -896,6 +913,8 @@ class World:
             if fall is None:
                 a = (int(e[0] * 13 + e[1] * 7) % 628) / 100.0
                 fall = (math.cos(a), math.sin(a))
+            else:
+                fall = direction
             self.fallen.append((e[0], e[1], sp, v, yaw, sc, fall[0], fall[1], now, bare))
         self.broken_ver += 1
 

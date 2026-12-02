@@ -90,6 +90,7 @@ class Body:
         self.age = 0.0
         self.ctl = None              # (throttle, steer, handbrake) when an AI (emergency service) drives it
         self.service = False
+        self.flat_tires = 0           # police spike strips flatten both driven-side tyres
         self.fuel = random.uniform(0.35, 1.0)   # only the player's car uses it up
         self.siren = False
         self.out = False             # fire put out
@@ -123,8 +124,12 @@ class Body:
 
 
 class Heli(Body):
-    """Helicopter body: an armoured airframe, it takes a third of the damage a car would (same 0..100 health scale)."""
-    ARMOR = 0.33
+    """Helicopter body: impacts are amplified against its 0..100 health scale."""
+    ARMOR = 4.4
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.wobble_t = 0.0
 
     @property
     def health(self):
@@ -225,6 +230,8 @@ def bump(b, impact, wx, wy, nx, ny):
     """Apply damage + a dent. (nx,ny) is the normal pointing from the obstacle toward the car."""
     if impact < 1.2:
         return
+    if isinstance(b, Heli):
+        b.wobble_t = max(b.wobble_t, min(3.5, impact * 0.35))
     b.health -= max(0.0, impact - 2.0) * 3.4 / 1.33 * (0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0)   # sturdy builds
     mag = min(0.08 + impact * 0.04, 0.8)
     if isinstance(b, Apc):                            # armour plate: a БТР barely creases
@@ -348,6 +355,10 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         VMAX *= HERO["top"]
         ACC *= HERO["acc"]
     VMAX = min(VMAX, vehicles.MAX_ROAD_SPEED)
+    flats = min(2, max(0, getattr(p, "flat_tires", 0)))
+    VMAX *= 1.0 - 0.18 * flats
+    ACC *= 1.0 - 0.24 * flats
+    accel = ACC * (0.7 if hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
     if p.exploded or (p.health <= 0 and p.ctl is not None):   # a burnt-out wreck never drives again; a burning AI car stops
         throttle, steer_in, handbrake = 0.0, 0.0, True
     BRAKE, REV = (22.0 + ACC) * 1.3, 9.0                  # brakes (and braking with reverse) stop 30 % harder
@@ -410,7 +421,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     if throttle > 0:
         top = VMAX * dmg                          # thrust tapers off and just beats drag at the rated top speed
         xr = min(1.0, max(0.0, vf / top))                    # gearing: pull fades with speed, and the last gear (above ~65 % of top) only creeps
-        vf += (ACC * dmg * cl * max(0.0, 1 - xr ** 3) * (0.3 + 0.7 * (1 - xr) ** 1.5) + (vf * vf * 0.00085 + 0.25) * min(1.0, vf / top) if vf >= 0 else BRAKE) * dt * throttle
+        vf += (accel * dmg * cl * max(0.0, 1 - xr ** 3) * (0.3 + 0.7 * (1 - xr) ** 1.5) + (vf * vf * 0.00085 + 0.25) * min(1.0, vf / top) if vf >= 0 else BRAKE) * dt * throttle
         p.braking = vf < 0
     elif throttle < 0:
         if vf > 0.8:
@@ -419,11 +430,14 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         else:
             rt = 0.6 * VMAX * dmg                  # reverse: half the forward top speed and half the forward pull
             xr = min(1.0, max(0.0, -vf / rt))
-            vf -= 0.5 * ACC * dmg * max(0.0, 1 - xr ** 3) * (0.3 + 0.7 * (1 - xr) ** 1.5) * dt
+            vf -= 0.5 * accel * dmg * max(0.0, 1 - xr ** 3) * (0.3 + 0.7 * (1 - xr) ** 1.5) * dt
     if world.hilly and not p.air:                                   # gravity along the slope: a = -g sin(angle)
         az = p.az if p.az is not None else world.ground_y(p.x, p.y)
         sl = world.slope_at(p.x, p.y, fx, fy, az, 1.4)
-        vf -= world.G * sl / math.sqrt(1.0 + sl * sl) * dt
+        slope_force = world.G * sl / math.sqrt(1.0 + sl * sl)
+        if sl > 0.0:
+            slope_force = min(slope_force, ACC * 0.35)       # keep the uphill pull at about 60% of the rated pace
+        vf -= slope_force * dt
         if handbrake and throttle == 0 and abs(vf) < 1.5 and abs(world.G * sl) < 6.0:      # parking brake holds
             vf = 0.0
             vl = 0.0
@@ -615,8 +629,12 @@ def fly(p, inp, dt, w):
             p.x, p.y = ox, oy
             hit = abs(vf)
             p.vx = p.vy = 0.0
-    p.pitch += (-0.22 * vf / VMAX - p.pitch) * min(1.0, 3 * dt)
-    p.roll += (p.steer * 0.3 * min(1.0, abs(vf) / 20.0) - p.roll) * min(1.0, 3 * dt)
+    wobble = min(1.0, max(0.0, (35.0 - p.health) / 25.0, getattr(p, "wobble_t", 0.0) / 3.5))
+    p.wobble_t = max(0.0, getattr(p, "wobble_t", 0.0) - dt)
+    if wobble:
+        p.h += math.sin(p.rotor * 0.08) * wobble * 0.14 * dt
+    p.pitch += (-0.22 * vf / VMAX + math.sin(p.rotor * 0.07) * wobble * 0.07 - p.pitch) * min(1.0, 3 * dt)
+    p.roll += (p.steer * 0.3 * min(1.0, abs(vf) / 20.0) + math.sin(p.rotor * 0.09 + 1.0) * wobble * 0.12 - p.roll) * min(1.0, 3 * dt)
     p.air = alt > 0.5
     return hit
 
@@ -806,14 +824,20 @@ def settle(b, w, dt, ev=None):
                 pt += math.atan2(H * ((on[0] + on[1]) - (on[2] + on[3])) / 2, 2 * wb)
                 rl_ += math.atan2(H * ((on[1] + on[3]) - (on[0] + on[2])) / 2, 2 * W2)
                 lift = H * n / 4
-            f = math.exp(-0.5 * n * dt)
-            b.vx *= f
-            b.vy *= f
-        if n > getattr(b, "kerb_n", 0) and math.hypot(b.vx, b.vy) > 3.5:
-            if ev:
-                ev("kerb", body=b, speed=math.hypot(b.vx, b.vy), x=b.x, y=b.y)
-            b.w += (0.5 - (hash((int(b.x), int(b.y))) & 1)) * 0.25     # the jolt kicks the steering a little
-        b.kerb_n = n
+        mask = sum((1 << i) for i, contact in enumerate(on) if contact)
+        previous = getattr(b, "kerb_mask", 0)
+        entered = sum(contact and not (previous & (1 << i)) for i, contact in enumerate(on))
+        speed = math.hypot(b.vx, b.vy)
+        if entered and speed > 0.8:
+            loss = max(0.72, 1.0 - 0.06 * entered)
+            b.vx *= loss
+            b.vy *= loss
+            b.vz = max(b.vz, min(1.35, 0.08 + speed * 0.06))
+            if speed > 3.5:
+                if ev:
+                    ev("kerb", body=b, speed=speed, x=b.x, y=b.y)
+                b.w += (0.5 - (hash((int(b.x), int(b.y))) & 1)) * 0.25     # the jolt kicks the steering a little
+        b.kerb_mask = mask
     b.lift = getattr(b, "lift", 0.0) + (lift - getattr(b, "lift", 0.0)) * min(1.0, dt * 12)
     gz = ride(b, lambda x_, y_: w.level(x_, y_, tgt, plat), b.x, b.y, b.h, dt, 9.0, pt, rl_)
     b.rlift = max(0.0, gz - tgt)                             # up on its wheels over a slope change / crest (not a fall)
@@ -823,6 +847,7 @@ def settle(b, w, dt, ev=None):
 def collide_static(p, world):
     """Walls, trees, lamp posts. Returns [(kind, impact, wx, wy, nx, ny)]."""
     events = []
+    chipped = set()
     fx, fy = math.cos(p.h), math.sin(p.h)
     off, R = CIRC[p.kind]
     az = p.az if p.az is not None else 0.0
@@ -877,14 +902,17 @@ def collide_static(p, world):
                 tree = tr >= 0.45 and hi - lo > 4.0
                 light = hi - lo < 3.5                              # benches, bins, junk: knocked over by any real touch
                 sign = 0.08 < tr < 0.2 and hi - lo < 4.6           # traffic signs go down at a slow touch too
+                road_fixture = sign or (tr < 0.45 and hi - max(lo, world.ground_y(tx, ty) - 0.3) > 5.0)
+                if vn < 0 and road_fixture and (tx, ty) not in chipped:
+                    scale = 0.3 if p.service else 0.5 if vehicles.LARGE[p.kind] else 1.0
+                    p.health -= max(0.0, -vn - 0.5) * 0.4 * scale
+                    p.dirty = True
+                    chipped.add((tx, ty))
                 stage = world.tree_hit((tx, ty, tr, lo, hi), -vn, nx, ny) if tree and vn < 0 and hasattr(world, "tree_hit") else None   # 1st hit strips the leaves, a later hard one fells the tree
                 if stage == "shed":
                     events.append(("tree_shed", -vn, tx, ty, nx, ny))
                 if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point") and (tx, ty) not in getattr(world, "solid_posts", ()):   # everything breaks, the car pays
-                    if tree:
-                        world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
-                    else:
-                        world.break_point((tx, ty, tr, lo, hi))
+                    world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
                     p.x -= nx * pen
                     p.y -= ny * pen
                     k = 0.55 if tree else (0.95 if light else 0.8 if tr > 0.3 else 0.88)
@@ -1004,15 +1032,15 @@ def _near(g, x, y, rings=1):
 
 
 def body_pairs(bodies):
-    """Broadphase: every pair of cars whose bounding circles overlap, found with a 20 m grid (bounding radii <= ~11 m)."""
+    """Broadphase: every pair of cars whose bounding circles overlap, found with a 20 m grid."""
     grid = {}
     for i, b in enumerate(bodies):
         grid.setdefault((int(b.x // 20), int(b.y // 20)), []).append(i)
     out = []
     for (cx, cy), idx in grid.items():
         cand = []
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
                 cand.extend(grid.get((cx + dx, cy + dy), ()))
         for i in idx:
             a = bodies[i]
@@ -1107,7 +1135,7 @@ def collide_bodies(a, b, ma=1.0, mb=1.0):
     db = min(pb, key=lambda c: (c[0] - qb[0]) * nx + (c[1] - qb[1]) * ny)
     wx, wy = (da[0] + db[0]) / 2, (da[1] + db[1]) / 2
     tot = ma + mb
-    pen = min(best_pen, 1.5)
+    pen = best_pen + 0.02
     a.x -= nx * pen * mb / tot
     a.y -= ny * pen * mb / tot
     b.x += nx * pen * ma / tot
@@ -1317,7 +1345,8 @@ class Walker:
         if world.hilly and self.z <= 0.001 and not (world.pg2 and self.az - world.ground_y(self.x, self.y) > 0.3):   # Tobler's (not on stairs / roofs) hiking function: slow uphill, a little faster gently downhill
             gr = world.slope_at(self.x, self.y, math.cos(self.h) * (1 if fwd >= 0 else -1), math.sin(self.h) * (1 if fwd >= 0 else -1), self.az, 1.0)
             self.grade = gr
-            sp *= max(0.15, min(1.25, math.exp(-3.5 * (abs(gr + 0.05) - 0.05))))
+            hill = math.exp(-3.5 * (abs(gr + 0.05) - 0.05))
+            sp *= max(0.6, hill) if gr > 0.0 else max(0.15, min(1.25, hill))
         self.stair = bool(world.pg2) and self.z <= 0.001 and world.on_ramp(self.x, self.y, self.az)
         if self.stair:
             sp = max(sp, 8.0 * HERO["spd"])                      # stairs are taken at a run, up and down
@@ -1406,6 +1435,7 @@ class Peds:
         self.walker = None           # set by Sim each frame while the player is on foot (fighters chase it)
         self.sim = None              # the Sim (language / aggression settings, places, clock)
         self.hall = None             # f(x, y) -> True inside the GTC mall (mall.Mall.in_hall), set by main
+        self._wanted_shout_t = 0.0
 
     def _place(self, p):
         e = self.w.edges[p.e]
@@ -1963,6 +1993,9 @@ class Peds:
         self.traffic_forecasts = Traffic.turn_forecasts((*bodies, *tc))
         g_b, g_a = _cells(bodies), _cells((*bodies, *tc))          # 10 m grids: each person only checks the cars next to them
         dt0 = dt
+        wanted = getattr(self.sim, "wanted", None)
+        wanted_level = int(getattr(wanted, "level", 0) or 0)
+        self._wanted_shout_t = max(0.0, self._wanted_shout_t - dt0)
         self._tick = getattr(self, "_tick", 0) + 1
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
@@ -1970,6 +2003,30 @@ class Peds:
             if p.remote:
                 out.append(p)
                 continue
+            if wanted_level <= 0:
+                p.wanted_level = 0
+                p.wanted_quote = None
+            elif p.mode in ("walk", "flee") and getattr(p, "wanted_level", 0) < wanted_level:
+                alert = 30.0 + 3.0 * wanted_level
+                dx, dy = p.x - fx, p.y - fy
+                d = math.hypot(dx, dy)
+                if d < alert:
+                    d = d or 1.0
+                    p.wanted_level = wanted_level
+                    p.mode, p.t, p.foe = "flee", rng.uniform(4.0, 6.0), None
+                    speed = 4.2 + 0.35 * wanted_level
+                    p.vx, p.vy = dx / d * speed, dy / d * speed
+                    p.wanted_quote = peds_lines.wanted_panic(vehicles.PED_IDS[p.arch], wanted_level, rng)
+                    p.wanted_quote_t = rng.uniform(0.0, 0.6)
+            if getattr(p, "wanted_quote", None):
+                if p.mode in ("dead", "air", "ko"):
+                    p.wanted_quote = None
+                else:
+                    p.wanted_quote_t -= dt0
+                    if p.wanted_quote_t <= 0.0 and self._wanted_shout_t <= 0.0:
+                        ev("shout", text=p.wanted_quote, x=p.x, y=p.y, who=vehicles.ped_who(p))
+                        p.wanted_quote = None
+                        self._wanted_shout_t = 0.9
             if p.mode == "walk":
                 d2_ = self._d2(p.x, p.y, fx, fy)
                 if _lod_far(self, p.x, p.y, d2_):                 # off screen: one step in four, four times as long
@@ -2286,7 +2343,8 @@ class Peds:
                 if p.gr_t <= 0.0 or not hasattr(p, "gr_k"):       # the slope under a walker changes slowly: look it up 3 times a second
                     p.gr_t = 0.33
                     gr = w.slope_at(p.x, p.y, math.cos(p.h), math.sin(p.h), p.gz if p.gz is not None else -1e9, 1.0)
-                    p.gr_k = max(0.2, min(1.25, math.exp(-3.5 * (abs(gr + 0.05) - 0.05))))
+                    hill = math.exp(-3.5 * (abs(gr + 0.05) - 0.05))
+                    p.gr_k = max(0.6, hill) if gr > 0.0 else max(0.2, min(1.25, hill))
                 vv *= p.gr_k
             p.s += vv * dt
             if p.s >= e["len"]:
@@ -3483,14 +3541,16 @@ class Traffic:
             if math.cos(th - c.h) > -0.997:
                 continue
             radius = ((ty - c.y) * math.cos(c.h) - (tx - c.x) * math.sin(c.h)) * 0.5
-            if radius > -minimum:
+            if radius >= 0.0:
                 continue
+            if radius > -minimum:
+                radius = -minimum                         # use the tightest steerable sweep and settle into the nearest lane on exit
             # Land slightly inside the receiving lane to shorten the sweep, within steering and body clearance.
             if not (road.get("taper") or road.get("candidate_taper")):
                 radius = min(-minimum, radius + landing_margin * 0.5)
-            # Begin as soon as the nose can sweep around the end of the approach.
-            edge_allowance = 0.6 if ei == c.e else min(e["w"], road["w"]) * 0.5
-            if remaining > abs(radius) + hl + 0.8 or remaining < abs(radius) + hl - edge_allowance:
+            # Start at the approach edge so the arc stays in the near part of the junction.
+            edge_allowance = 0.6 if ei == c.e else min(e["w"], road["w"]) * 0.25
+            if remaining > abs(radius) + hl + 0.15 or remaining < abs(radius) + hl - edge_allowance:
                 continue
             arc = (c.x, c.y, c.h, radius, 0.0)
             poses = []
@@ -3668,13 +3728,11 @@ class Traffic:
         c.cool = max(c.cool, 0.35)
 
     def _dodge(self, c, e, gap, lead, side):
-        """Space-based: the car ahead stands still and is not itself held by anything in front (a side-street car waiting
-        at its line, a slip-road car, a breakdown), so waiting behind it gains nothing.  Take a neighbouring lane the moment
-        that lane is free, no timer.  The shift is undone by _restore_lane once the own lane is clear again."""
+        """Take a free neighboring lane around a stopped or much slower car that is not itself queued in our lane."""
         if not self.DODGE or gap is None or not isinstance(lead, Car) or c.v > 7.0 or gap > 6.0 + c.v * 1.2:
             return False
-        if lead.v > 0.5 or lead.rev > 0 or lead.turnaround or c.rev > 0 or c.man > 0:
-            return False                                     # moving or reversing
+        if lead.v > min(2.5, c.v * 0.72) or lead.rev > 0 or lead.turnaround or c.rev > 0 or c.man > 0:
+            return False                                     # moving at a similar speed or reversing
         if lead.blk is not None and (lead.e, lead.d) == (c.e, c.d):
             return False                                     # one car of a queue in our own lane (a car from another road is no queue)
         if c.kind in vehicles.ARTICULATED or e["len"] - c.s < 10.0:
@@ -3747,8 +3805,12 @@ class Traffic:
                     obstacles = list(ph.get((ix, iy), ()))
                     if traffic_blockers:
                         for ox, oy, ohw, ohl, other, oh, oz in self.hash.get((ix, iy), ()):
-                            if isinstance(other, Car) and other is not c and other.v < 0.3 and other.stuck > 2.0:
-                                obstacles.append((ox, oy, ohw, ohl, oh, oz))
+                            if isinstance(other, Car) and other is not c:
+                                same_flow = math.cos(oh - road_h) > 0.55
+                                stopped = other.v < 0.4 and other.stuck > 0.6
+                                slow = c.v > 3.0 and other.v < c.v - max(1.0, c.v * 0.25)
+                                if (same_flow and (stopped or slow) and other.rev <= 0 and not other.turnaround):
+                                    obstacles.append((ox, oy, ohw, ohl, oh, oz))
                     for ox, oy, ohw, ohl, oh, oz in obstacles:
                         if oz is not None and abs(oz - c.gz) > 3.0:
                             continue
@@ -4143,7 +4205,36 @@ class Traffic:
             pending.setdefault(node, []).append(c)
 
     def _claim_path(self, c, slots):
-        """Where the car goes through a junction: its position, then the centre of every exit lane it needs."""
+        """The near-term pocket a car claims: a path no longer than one and a half vehicle lengths."""
+        pts = [(c.x, c.y)]
+        remaining = 3.0 * vehicles.HALF_L[c.kind]
+        approach = self.w.edges[c.e]
+        targets = [self._ref(approach, c.d, approach["len"], c.lane + c.shift)[:2]]
+        for (edge, direction, idx), end in slots:
+            road = self.w.edges[edge]
+            lane = self.lanes_of(road, direction)[idx]
+            path_end = min(road["len"], max(0.0, end - vehicles.HALF_L[c.kind]))
+            targets.append(self._ref(road, direction, path_end, lane)[:2])
+        for x, y in targets:
+            start_x, start_y = pts[-1]
+            dx, dy = x - start_x, y - start_y
+            distance = math.hypot(dx, dy)
+            if distance <= 1e-6:
+                continue
+            if distance <= remaining:
+                pts.append((x, y))
+                remaining -= distance
+            else:
+                if remaining > 0.0:
+                    scale = remaining / distance
+                    pts.append((start_x + dx * scale, start_y + dy * scale))
+                break
+            if remaining <= 0.0:
+                break
+        return pts
+
+    def _movement_path(self, c, slots):
+        """The full movement path used for same-tick yielding, without reserving it for later cars."""
         pts = [(c.x, c.y)]
         for (edge, direction, idx), end in slots:
             road = self.w.edges[edge]
@@ -4447,8 +4538,8 @@ class Traffic:
                 continue
             if eta2 > 4.0 and o.v > 1.0:
                 continue                                      # far enough off: there is a gap to go
-            if o in ready and not self._paths_conflict(self._claim_path(c, self._exit_slots(c)),
-                                                       self._claim_path(o, self._exit_slots(o))):
+            if o in ready and not self._paths_conflict(self._movement_path(c, self._exit_slots(c)),
+                                                       self._movement_path(o, self._exit_slots(o))):
                 continue                                      # unrelated movements can use their gaps together
             if o in ready and self._same_lane_merge(c, o):
                 lead, follow = (c, o) if eta <= eta2 else (o, c)
@@ -4704,6 +4795,7 @@ class Traffic:
 
     def make_body(self, c):
         b = Body(c.x, c.y, c.h, c.kind, c.color)
+        b.traffic_car = c
         speed = -2.2 if c.rev > 0.0 else c.v
         b.vx, b.vy = math.cos(c.h) * speed, math.sin(c.h) * speed
         b.az = c.gz
@@ -5012,13 +5104,20 @@ class Traffic:
             cg = self._cross(c) if c.ghost <= 0 and c.v > 0.5 else None
             if cg is not None:                                     # someone will cut across our path: let them by
                 vlim = min(vlim, max(0.0, (cg - 1.5) * 0.7))
+            pocket_gap = max(0.6, vehicles.HALF_L[c.kind] * 0.5)
+            if (c.v < 0.2 and isinstance(lead, Car) and gap is not None and gap > pocket_gap + 0.05
+                    and not at_red and stop is None
+                    and lane_stop is None and rail_stop is None and hold_at is None and ped_gap is None and cg is None
+                    and c.rev <= 0 and c.ghost <= 0 and c.stn is None):
+                pocket_speed = brake_speed(gap - pocket_gap, 3.5, max(0.0, lv))
+                vlim = max(vlim, min(2.2, pocket_speed))
             if c.v < vlim:
                 # Accelerate promptly into a clear opening while keeping every existing speed and stop limit.
                 clear_gap = (not at_red and stop is None and ped_gap is None and cg is None
                              and c.rev <= 0 and c.ghost <= 0 and vlim > 2.0
                              and (c.v < 2.0 or ((follow_route or gap is not None) and vlim > c.v + 1.0)
                                   or (c in self.merge_go and vlim > c.v + 1.0))
-                             and (gap is None or gap > 2.0 * vehicles.HALF_L[c.kind]))
+                             and (gap is None or gap > pocket_gap))
                 entry_boost = 1.5 if clear_gap else (1.2 if follow_route and not at_red else 1.0)
                 c.v = min(vlim, c.v + entry_boost * min(3.2, vehicles.PERF[c.kind][1] * 0.4) * dt)
             else:
@@ -6245,7 +6344,9 @@ class Sim:
                 px0, py0 = wk.x, wk.y
                 wk.jump_t = 0.35 if inp.get("jump") else getattr(wk, "jump_t", 0.0) - dt     # Space: hop over small / crawl under big vehicles in the way
                 if wk.duck_t > 0.0:
-                    wk.duck_t -= dt
+                    wk.duck_t = max(0.0, wk.duck_t - dt)
+                    if wk.duck_t == 0.0:
+                        wk.duck_b = None
                     wk.update(dt, inp["move"][0], inp["move"][1] * 0.5, False, w, False)      # crawling: half speed, no running or jumping
                     wk.anim += abs(inp["move"][1]) * dt * 1.2
                 else:
@@ -6299,7 +6400,8 @@ class Sim:
                         continue                           # a helicopter above you / you on a roof above it
                     if wk.z > top:                         # jumped onto / over the car
                         continue
-                    if wk.duck_t > 0.0 and getattr(wk, "duck_b", None) is b:
+                    obstacle = getattr(b, "traffic_car", b)
+                    if wk.duck_t > 0.0 and getattr(wk, "duck_b", None) is obstacle:
                         continue                           # crawling under it
                     hit = push_from_box(b, wk.x, wk.y, 0.38)
                     if hit is None:                        # swept: player and car moved a lot this frame (run, big dt): test the path
@@ -6317,7 +6419,8 @@ class Sim:
                         if top <= 1.15:                    # walking into a small vehicle: hop over it
                             wk.vz = 6.6
                             continue
-                        wk.duck_t, wk.duck_b = 2.2, b      # a big one: crouch and crawl underneath
+                        crawl_s = (2.0 * vehicles.HALF_L[b.kind] + 1.6) / 2.4
+                        wk.duck_t, wk.duck_b = max(2.2, crawl_s), obstacle  # allow time to crawl fully under long vehicles
                         continue
                     wk.x += nx * pen
                     wk.y += ny * pen

@@ -11,6 +11,7 @@ Kids with nobody to play with just wander and jump."""
 import math
 import random
 
+import peds_lines
 import vehicles
 
 HOURS = {"playground": (8.5, 20.5), "school": (7.5, 14.5), "pitch": (9.0, 21.5)}
@@ -31,6 +32,8 @@ class Kids:
             return
         sim, rng = self.sim, self.rng
         fx, fy = sim.focus()[:2]
+        wanted = getattr(sim, "wanted", None)
+        wanted_level = int(getattr(wanted, "level", 0) or 0)
         hour = sim.clock.hour
         peds = sim.peds.list
         for k, (kind, x, y, r) in enumerate(self.sites):
@@ -56,6 +59,17 @@ class Kids:
                     lst.append(p)
             alive = [p for p in lst if p in peds and p.mode == "play"]      # hit, scared, knocked out: no longer ours
             self.live[k] = alive
+            alert = 30.0 + 3.0 * wanted_level
+            for p in alive:
+                d2 = (p.x - fx) ** 2 + (p.y - fy) ** 2
+                if wanted_level <= 0 or (p.sc <= 0.0 and d2 >= alert * alert):
+                    p.wanted_level = 0
+                elif d2 < alert * alert and getattr(p, "wanted_level", 0) < wanted_level:
+                    p.wanted_level = wanted_level
+                    p.sc, p.scx, p.scy = rng.uniform(6.0, 10.0), fx, fy
+                    p.hv = 0.0
+                    text = peds_lines.wanted_panic(vehicles.PED_IDS[p.arch], wanted_level, rng)
+                    sim.ev("shout", text=text, x=p.x, y=p.y, who=vehicles.ped_who(p))
             scared = [p for p in alive if p.sc > 0.0]
             for p in scared:                                      # scattering: run from the danger, shouting, then back to play
                 p.sc -= dt

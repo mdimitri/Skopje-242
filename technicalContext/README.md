@@ -112,11 +112,17 @@ Police patrol-car and van meshes receive physical box flashers on the roof and a
 
 `actors.ride` raises a vehicle enough to keep each imported wheel contact point at or above the sampled road surface through slope changes and crests; it retains the four-point fallback for procedural and articulated vehicles.
 
+On hills, the player and ambient walkers keep at least 60% of their flat-ground pace uphill. Vehicle uphill gravity drag is capped at 35% of its current engine acceleration.
+
+`actors.drive` keeps normal top speed on raised pavements and uses 70% throttle acceleration while the vehicle centre is on one. `actors.settle` applies a one-time speed loss and vertical jolt when new wheels mount a curb, rather than continuously slowing a car that remains on the pavement. `World.break_point` stores the impact direction for a fallen post, and multiplayer sync carries it to other players.
+
 Traffic simulation has a separation boundary. `src/trafficproc.py` runs traffic work in a worker process and reconstructs a deliberately reduced simulation/world view. It communicates state through process connections and serializable values. Changes to live simulation types or road graph fields must be checked against the worker reconstruction/serialization protocol, startup/shutdown logic, and recovery paths. `src/traffic_tuning.py` stores tuning. `src/signals.py`, `src/transit.py`, `src/trains.py`, and `src/stations.py` cover traffic control and transport systems.
 
 When a junction has a left exit and another marked through lane, `driving.movement_lanes` reserves a shared leftmost lane for left turns. A shared lane can carry straight traffic when it is the only marked through lane or the node has no left exit.
 
-For an eligible junction U-turn on an untapered receiving road, the intersection arc can land slightly inside the receiving lane if steering radius and body clearance allow it. Parked-obstacle avoidance can extend onto the right sidewalk of a ground road after a delay. It caps the extension at 0.8 m or 70% of vehicle width, whichever is smaller.
+`actors.Traffic` groups nearby junction nodes joined by short drive links for maneuver planning, including unsignalized boulevard intersections. Routes through a group cannot revisit a junction node or turn more than the allowed U-turn sweep. Unsignalized movement claims cover at most 1.5 vehicle lengths; a stopped car following another traffic car may creep into the pocket down to a half-vehicle-length gap only when no signal, yield, rail, lane-alignment, pedestrian, or crossing constraint is active. Static bodies still trigger the existing avoidance behavior.
+
+Eligible junction U-turns favor the near receiving lane and use the tightest steerable semicircle when lane spacing is too small; they start at the approach edge and commit only when sampled body corners fit inside the junction width envelope and the trajectory clears traffic. `Traffic._courtesy` treats same-direction stopped or materially slower cars as passing obstacles when no signal or yield hold is active. Parked-obstacle avoidance can extend onto the right sidewalk of a ground road after a delay. It caps the extension at 0.8 m or 70% of vehicle width, whichever is smaller.
 
 The traffic worker builds the curb-height lookup index before reporting ready. This keeps the one-time citywide indexing work outside the per-frame reply deadline.
 
@@ -134,7 +140,11 @@ In `src/actors.py`, some walking pedestrians approach and address a nearby playe
 
 World interactions include locations, vendors, services, rentals, work activities, compounds, mall interiors, graffiti, garbage, and breakable chaos. Start from `places.py`, `poi.py`, `poi_vendors.py`, `services.py`, `rentals.py`, `works.py`, `compounds.py`, `mall.py`, or `chaos.py` depending on the feature, then trace main's integration. Compound arrests store a per-arrest snapshot of newly reported crimes and bail details for the HUD; heroes with charisma 80 or higher get a random character guarantor and pay half the usual bail.
 
+Wanted officers and soldiers fire outside the close engagement band, then sprint to cuff a nearby on-foot player; the band is the smaller of half the visible ground-screen span and 55% of weapon range. Pursuit vehicles begin direct line-of-sight pursuit within 75 m, ignore the player car as an obstacle for a light ram, and take a clear-side waypoint around nearby traffic blockers.
+
 `src/crews.py` draws service and completed-road-crew rings. Service rings use measured task progress (CPR elapsed time, fire level extinguished, or the downed guard’s ten-second timer); a completed road crew shows a full static ring.
+
+Ambulance jobs have the first medic use the AED once during treatment, followed by CPR and revival; `gl3d.py` gives paramedics a red uniform, white patches and a carried AED case, and `render.py` draws the brief shock flash. Fire hoses split at the live centre of the firefighter team and draw as thicker ribbed lines that follow each worker.
 
 New hero wallets use the profile's base amount times ten plus a 3,000-denar floor contribution. Loading restores the saved wallet as-is. The solo HUD shows a 10,000,000-denar cash target. Pump refueling charges for the missing fraction of a representative 45 L tank; the pedestrian fuel POI only offers directions, since the actual refuel is handled by the station interaction. The companion book's campaign multipliers and net-worth ledger are design proposals.
 
@@ -212,7 +222,7 @@ Exact dependencies are expressed by `stage(name, data=...)` declarations and cod
 
 ### Text files
 
-`src/texts.py` loads all `text/*.txt` entries by stable key; some player-facing strings also remain in code. Format, escapes, placeholders, source annotations, and validation are in `text/README.md`. `tools/check_text.py` checks syntax and literal code references, but reports dynamically generated keys as unused. Preserve numeric keys. Check for `WARNING: lookup` before rephrasing strings compared with map/data names. Build-baked text needs a world refresh or corresponding asset-generation step. Loading-screen tile labels use the translations in `src/strings.py` and `src/ui.py`; unknown labels are still transliterated rather than translated.
+`src/texts.py` loads all `text/*.txt` entries by stable key; some player-facing strings also remain in code. Format, escapes, placeholders, source annotations, and validation are in `text/README.md`. `tools/check_text.py` checks syntax and literal code references, but reports dynamically generated keys as unused; `--smart-editor` adds conservative language checks. The separate `smartEditor/` package exposes a JSON CLI and Python API, with `src/smart_editor.py` as the game-side import bridge. Its automatic rules are partial; agents or a Macedonian human must review context, grammar, meaning, and Skopje slang. Preserve numeric keys. Check for `WARNING: lookup` before rephrasing strings compared with map/data names. Build-baked text needs a world refresh or corresponding asset-generation step. Loading-screen tile labels use the translations in `src/strings.py` and `src/ui.py`; unknown labels are still transliterated rather than translated.
 
 ### Settings and saves
 
