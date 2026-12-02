@@ -60,6 +60,13 @@ CRIMES = {"assault": (12.0, True, False), "ko": (14.0, True, False), "kill": (45
           "theft_police": (80.0, False, False), "theft_service": (50.0, True, False), "assault_cop": (100.0, False, False),
           "kill_cop": (240.0, False, True), "assault_soldier": (130.0, False, False), "kill_soldier": (300.0, False, True),
           "cop_car": (45.0, False, False), "wreck_cop": (150.0, False, True), "blast": (45.0, False, True)}
+BUST_LABELS = {"assault": "Напад врз граѓанин", "ko": "Нокаутирање граѓанин", "kill": "Убиство на граѓанин",
+               "gunfire": "Пукање на јавно место", "crash": "Опасно возење", "carjack": "Кражба на возило со сила",
+               "theft": "Кражба на возило", "theft_police": "Кражба на полициско возило",
+               "theft_service": "Кражба на службено возило", "assault_cop": "Напад врз полицаец",
+               "kill_cop": "Убиство на полицаец", "assault_soldier": "Напад врз војник",
+               "kill_soldier": "Убиство на војник", "cop_car": "Кражба на полициски автомобил",
+               "wreck_cop": "Уништување полициско возило", "blast": "Предизвикување експлозија"}
 COOL = {"gunfire": 2.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop": 2.5, "assault_soldier": 2.5, "kill": 0.4}
 HOSTILE = ("gunfire", "assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "cop_car", "wreck_cop", "blast")
 COP_SIDE = ("assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "theft_police", "cop_car", "wreck_cop")   # the victim is the police: they know at once

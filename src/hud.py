@@ -507,13 +507,48 @@ class Hud:
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
         if bs_ > 0:                                                    # busted: the arrest screen
-            a_ = int(255 * min(1.0, bs_ / 0.6, (4.5 - bs_) / 0.3 + 0.2))
-            rl.draw_rectangle(0, 0, sw, sh, rl.Color(0, 0, 0, int(a_ * 0.65)))
-            for txt, size, y, col in (("УАПСЕН!", 96, sh // 2 - 90, rl.Color(230, 60, 50, a_)),
-                                      ("Приведен. Оружјето е одземено, парите преполовени.", 26, sh // 2 + 20, rl.Color(240, 240, 240, a_))):
-                wpx_ = font.measure_text(txt, size)
-                font.draw_text(txt, sw // 2 - wpx_ // 2 + 3, y + 3, size, rl.Color(0, 0, 0, a_))
-                font.draw_text(txt, sw // 2 - wpx_ // 2, y, size, col)
+            a_ = int(255 * min(1.0, bs_ / 0.7, (8.0 - bs_) / 0.5 + 0.2))
+            rl.draw_rectangle(0, 0, sw, sh, rl.Color(7, 24, 66, int(a_ * 0.88)))
+            info_ = cmp_.bust_info or {}
+            scale_ = min(1.0, sh / 650)
+            title_size_ = int(62 * scale_)
+            body_size_ = int(20 * scale_)
+            row_h_ = int(24 * scale_)
+            box_w_ = min(sw - 32, int(900 * scale_))
+            charges_ = info_.get("charges", [])
+            rows_ = []
+            for i_ in range(0, len(charges_), 2):
+                rows_.append(charges_[i:i_ + 2])
+            bail_lines_ = font.wrap(f"Пуштен си со кауција од {info_.get('bail', 0):,} денари до судење.", body_size_, box_w_ - 64)
+            friend_ = info_.get("guarantor")
+            friend_lines_ = font.wrap(f"Пријателот {friend_} гарантира за тебе, ова да ти е последен пат!" if friend_ else "", body_size_, box_w_ - 64) if friend_ else []
+            content_h_ = title_size_ + 30 + 28 + len(rows_) * row_h_ + 20 + len(bail_lines_) * (body_size_ + 5) + len(friend_lines_) * (body_size_ + 5) + 32
+            box_h_ = min(sh - 24, content_h_)
+            bx_, by_ = (sw - box_w_) // 2, (sh - box_h_) // 2
+            rl.draw_rectangle_rounded(rl.Rectangle(bx_, by_, box_w_, box_h_), 0.06, 12, rl.Color(13, 44, 104, int(a_ * 0.92)))
+            rl.draw_rectangle(bx_ + 28, by_ + 16, box_w_ - 56, 3, rl.Color(94, 165, 255, int(a_ * 0.9)))
+            y_ = by_ + 30
+            title_ = "УАПСЕН!"
+            font.draw_text(title_, sw // 2 - font.measure_text(title_, title_size_) // 2, y_, title_size_, rl.Color(255, 222, 130, a_))
+            y_ += title_size_ + 12
+            heading_ = "КРИВИЧНА ПРИЈАВА"
+            font.draw_text(heading_, sw // 2 - font.measure_text(heading_, body_size_ + 2, True) // 2, y_, body_size_ + 2, rl.Color(177, 210, 255, a_), True)
+            y_ += 30
+            if not rows_:
+                rows_ = [[("Нема пријавени кривични дела", 0)]]
+            col_w_ = (box_w_ - 64) // 2
+            for row_ in rows_:
+                for col_, (label_, count_) in enumerate(row_):
+                    charge_ = f"• {label_}" + (f" ×{count_}" if count_ > 1 else "")
+                    font.draw_text(font.fit(charge_, body_size_, col_w_ - 8), bx_ + 32 + col_ * col_w_, y_, body_size_, rl.Color(238, 244, 255, a_))
+                y_ += row_h_
+            y_ += 8
+            for line_ in bail_lines_:
+                font.draw_text(line_, sw // 2 - font.measure_text(line_, body_size_) // 2, y_, body_size_, rl.Color(255, 255, 255, a_))
+                y_ += body_size_ + 5
+            for line_ in friend_lines_:
+                font.draw_text(line_, sw // 2 - font.measure_text(line_, body_size_) // 2, y_, body_size_, rl.Color(170, 214, 255, a_))
+                y_ += body_size_ + 5
         t, s = self.banner
         if s > 0:
             a = min(1.0, s / 0.5)

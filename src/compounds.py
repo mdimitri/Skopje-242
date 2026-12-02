@@ -169,6 +169,8 @@ class Compounds:
         self.bust = None
         self.places = []
         self.bust_screen = 0.0
+        self.bust_info = None
+        self._bust_crime_counts = {}
         self.btr_tip = None
         self._chk = 0.0
         baked = os.path.join(getattr(self.w, "path", "") or "", BAKED)
@@ -986,8 +988,27 @@ class Compounds:
     def _busted(self, c):
         sim = self.sim
         wk = sim.walker
-        lost = sim.money - sim.money // 2
-        sim.money //= 2
+        import characters
+        import hero_profiles
+        import wanted
+
+        crimes = getattr(sim.wanted, "crimes", {}) if sim.wanted is not None else {}
+        charges = []
+        for kind, label in wanted.BUST_LABELS.items():
+            count = crimes.get(kind, 0) - self._bust_crime_counts.get(kind, 0)
+            if count > 0:
+                charges.append((label, count))
+        self._bust_crime_counts = dict(crimes)
+        regular_bail = sim.money - sim.money // 2
+        hero_id = characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0]
+        guarantor = None
+        if hero_profiles.stat(hero_id, "harizma") >= 80:
+            friends = [name for hid, name, *_ in characters.LIKOVI if hid != hero_id]
+            if friends:
+                guarantor = self.rng.choice(friends)
+        bail = regular_bail // 2 if guarantor else regular_bail
+        sim.money -= bail
+        lost = bail
         guns = sum(1 for k, v in wk.guns.items() if v > 0)
         wk.guns = {}
         wk.weapon = "fist"
@@ -999,7 +1020,8 @@ class Compounds:
         sim.safe = (x, y, wk.h)
         sim.safe_z = None
         self.bust = None
-        self.bust_screen = 4.5
+        self.bust_screen = 8.0
+        self.bust_info = {"charges": charges, "bail": bail, "guarantor": guarantor}
         c.state, c.calm_t = "calm", 0.0
         for p in c.guards:
             p.x, p.y, p.h = p.home
