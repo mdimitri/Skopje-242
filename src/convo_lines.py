@@ -296,12 +296,12 @@ SHARED = {
 LEAVE = ("Доста ми е од тебе, оди си.", "Морам да одам, пријатно.", "Ми беше мило, ќе се видиме.")
 # превод од расположение во бојата на лентата: во convo.py
 
-from convo_wild import STORIES
+from convo_wild import BRANCHES, STORIES
 
 for _style, _stories in STORIES.items():
     for _i, (_opening, _detail, _ending) in enumerate(_stories):
         TREES[f"wild_{_style}_{_i}"] = {
-            "open": _opening, "styles": (_style,), "min_lang": 0 if _style == "kid" else 1 + (_i >= 5),
+            "open": _opening, "styles": (_style,), "min_lang": 0 if _style == "kid" or _i < 2 else 1 if _i < 5 else 2,
             "start": "start", "bye": ("Ајде, доста беше.", "Ајде, со здравје.", "Баш ми беше мерак да направиме муабет."),
             "nodes": {
                 "start": ((_opening,), [("И што се случи?", "detail", 1, 0, 0),
@@ -313,3 +313,10 @@ for _style, _stories in STORIES.items():
                                       ("Скопје си е Скопје.", "g_hub", 0, 0, 0)]),
             },
         }
+        if (_style, _i) in BRANCHES:
+            _suggestion, _reaction = BRANCHES[_style, _i]
+            TREES[f"wild_{_style}_{_i}"]["nodes"]["detail"][1].append((_suggestion, "wild", 0, 0, 0))
+            TREES[f"wild_{_style}_{_i}"]["nodes"]["wild"] = ((_reaction,), [
+                ("Ајде, кажи ми како заврши.", "end", 0, 0, 0),
+                ("Скопје си е Скопје.", "g_hub", 0, 0, 0),
+            ])

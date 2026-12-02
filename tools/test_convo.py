@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import convo
 import convo_lines
-from convo_wild import STORIES
+from convo_wild import BRANCHES, STORIES
 
 
 class ConversationTests(unittest.TestCase):
@@ -21,7 +21,30 @@ class ConversationTests(unittest.TestCase):
                 self.assertTrue(all(story))
                 tid = f'wild_{style}_{i}'
                 self.assertEqual(convo_lines.TREES[tid]['styles'], (style,))
-                self.assertEqual(convo_lines.TREES[tid]['min_lang'], 0 if style == 'kid' else 1 + (i >= 5))
+                self.assertEqual(convo_lines.TREES[tid]['min_lang'], 0 if style == 'kid' or i < 2 else 1 if i < 5 else 2)
+
+    def test_suggestions_branch_and_follow_the_story_tier(self):
+        for style in STORIES:
+            indices = [i for s, i in BRANCHES if s == style]
+            self.assertGreaterEqual(len(indices), 5, style)
+            if style != 'kid':
+                self.assertTrue(any(i < 2 for i in indices), style)
+                self.assertTrue(any(2 <= i < 5 for i in indices), style)
+                self.assertTrue(any(i >= 5 for i in indices), style)
+        for (style, i), (suggestion, reaction) in BRANCHES.items():
+            tid = f'wild_{style}_{i}'
+            tree = convo_lines.TREES[tid]
+            lang = tree['min_lang']
+            if lang:
+                self.assertFalse(convo.allowed(tid, lang - 1))
+            c = convo.Convo(None, tid, random.Random(1))
+            self.assertIsNotNone(c.choose(0, 1000, lang))
+            c.answer()
+            labels = [label for label, _ in c.rows(1000, lang)]
+            self.assertIn(suggestion, labels)
+            self.assertEqual(c.choose(labels.index(suggestion), 1000, lang), suggestion)
+            self.assertEqual(c.answer()[0], reaction)
+            self.assertEqual(c.node, 'wild')
 
     def test_selection_respects_style_and_language(self):
         rng = random.Random(42)
