@@ -320,7 +320,7 @@ class Inspector:
         e = w.edges[c.e]
         end = 1 if c.d == 1 else 0
         d["edge"] = {"cls": e["cls"], "name": e.get("name"), "w": _r(e["w"]), "oneway": e["ow"], "len": _r(e["len"]), "a": e["a"], "b": e["b"]}
-        d["to_end"] = _r(e["len"] - c.s if c.d == 1 else c.s)
+        d["to_end"] = _r(e["len"] - c.s)
         d["end_signal"] = {None: None, 0: "green", 1: "yellow", 2: "red"}[sig.state_of(c.e, end)] if sig is not None else None
         return d
 

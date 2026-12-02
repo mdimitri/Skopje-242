@@ -218,6 +218,30 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertNotEqual(driver.lidx, first.lidx)
         self.assertEqual(driver.nxt, (1, 1))
 
+    def test_reverse_direction_coordinator_uses_travel_progress_for_gaps(self):
+        tr = setup(road(0, 1, (0, 0), (180, 0), 14.0, lanes=4, directional_lanes=(2, 2)),
+                   road(0, 2, (0, 0), (-80, 0), 7.0, ow=True, lanes=2))
+        driver = approach(tr, 0, 130.0, (1, 1), direction=-1)
+        leader = approach(tr, 0, 140.0, (1, 1), direction=-1)
+        driver.lidx, leader.lidx = 0, 0
+        driver.v = leader.v = 0.0
+        tr._lane_room = lambda *_args, **_kwargs: True
+        tr._exit_blocked = lambda *_args, **_kwargs: False
+        tr._coordinate_jams({(0, -1): [driver, leader]})
+        self.assertEqual(driver.lidx, 1)
+
+        tr = setup(road(0, 1, (0, 0), (180, 0), 14.0, lanes=4, directional_lanes=(2, 2)),
+                   road(0, 2, (0, 0), (-80, 0), 7.0, ow=True, lanes=2))
+        driver = approach(tr, 0, 130.0, (1, 1), direction=-1)
+        leader = approach(tr, 0, 140.0, (1, 1), direction=-1)
+        follower = approach(tr, 0, 125.0, (1, 1), direction=-1)
+        driver.lidx, leader.lidx, follower.lidx = 0, 0, 1
+        driver.v = leader.v = follower.v = 0.0
+        tr._lane_room = lambda *_args, **_kwargs: True
+        tr._exit_blocked = lambda *_args, **_kwargs: False
+        tr._coordinate_jams({(0, -1): [driver, leader, follower]})
+        self.assertEqual(driver.lidx, 0)
+
     def test_speed_allowance_tops_out_at_ten_percent(self):
         tr = setup(road(0, 1, (0, 0), (250, 0)))
         driver = car(tr, 55.0, 1.8, speed=12.0)

@@ -4161,7 +4161,7 @@ class Traffic:
                     continue
                 e = self.w.edges[c.e]
                 node = e["b" if c.d == 1 else "a"]
-                rem = e["len"] - c.s if c.d == 1 else c.s
+                rem = e["len"] - c.s
                 if rem < 16.0 or rem > 120.0 or (node in self.junctions and rem < self._entry_line(c, node) + 1.0):
                     continue
                 lanes = self.lanes_of(e, c.d)
@@ -4173,7 +4173,7 @@ class Traffic:
                     best = None
                     for o in cars_on:
                         if o is not c and o.lidx == idx:
-                            ds = (o.s - c.s) * c.d
+                            ds = o.s - c.s
                             if 0.0 < ds < 50.0 and (best is None or ds < best[0]):
                                 best = (ds, o.v)
                     return best
@@ -4193,7 +4193,7 @@ class Traffic:
                     free = 60.0 if other is None else other[0] + (8.0 * other[1] if other[1] > 2.0 else 0.0)
                     if other is not None and own is not None and free < own[0] + 14.0:
                         continue
-                    if any(o is not c and o.lidx == idx and -7.0 < (o.s - c.s) * c.d < 0.0 for o in cars_on):
+                    if any(o is not c and o.lidx == idx and -7.0 < o.s - c.s < 0.0 for o in cars_on):
                         continue
                     c.lidx = idx
                     ok = (not (node in self.junctions and self._exit_blocked(c, eta))
