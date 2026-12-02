@@ -223,6 +223,7 @@ import gl3d          # noqa: E402
 import surfacepack   # noqa: E402
 import present as present_mod   # noqa: E402
 import slang         # noqa: E402
+import bible_lines   # noqa: E402
 import vehicles      # noqa: E402
 import works as works_mod   # noqa: E402
 from types import SimpleNamespace   # noqa: E402
@@ -2480,13 +2481,15 @@ def main():
             if encounter_menu is None and frame == int(tc_):
                 p_ = min((q for q in sim.peds.list if q.mode == "walk"), key=lambda q: (q.x - wk_talk.x) ** 2 + (q.y - wk_talk.y) ** 2)
                 p_.x, p_.y, p_.encounter, p_.encounter_spoke = wk_talk.x + 1.3, wk_talk.y, 9.0, True
-                encounter_menu = convo.Convo(p_, p_.convo_tree or convo.pick("tough", rng), rng)
+                if not p_.convo_tree or not convo.allowed(p_.convo_tree, sim.lang):
+                    p_.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p_.arch]), rng, sim.lang)
+                encounter_menu = convo.Convo(p_, p_.convo_tree, rng)
             elif (frame - int(tc_)) % 90 == 40:
                 inp["buy"] = 0
         if encounter_menu is not None:                       # a conversation (convo.py): the pedestrian stays until the player says goodbye
             cv_ = encounter_menu
             p = cv_.ped
-            if (wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode != "walk"
+            if (not convo.allowed(cv_.tid, sim.lang) or wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode != "walk"
                     or math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) > 6.0):
                 encounter_menu = None
             else:
@@ -2536,7 +2539,9 @@ def main():
                       and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5]
             if nearby:
                 p_ = min(nearby, key=lambda p: (p.x - wk_talk.x) ** 2 + (p.y - wk_talk.y) ** 2)
-                encounter_menu = convo.Convo(p_, p_.convo_tree or convo.pick("tough", rng), rng)
+                if not p_.convo_tree or not convo.allowed(p_.convo_tree, sim.lang):
+                    p_.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p_.arch]), rng, sim.lang)
+                encounter_menu = convo.Convo(p_, p_.convo_tree, rng)
             else:
                 guard.run("enter", sim.try_enter)
         elif enter_pressed:

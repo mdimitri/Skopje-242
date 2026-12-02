@@ -14,10 +14,14 @@ _ANY = list(L.TREES)
 _MAX_CHOICES = 5
 
 
-def pick(style, rng=random):
-    """Која приказна ќе ја започне пешак од овој стил: 60% своја, инаку било која."""
-    own = _BY_STYLE.get(style)
-    return rng.choice(own) if own and rng.random() < 0.6 else rng.choice(_ANY)
+def allowed(tid, lang):
+    return L.TREES[tid].get("min_lang", 0) <= lang
+
+
+def pick(style, rng=random, lang=1):
+    """Приказна за стилот и избраното јазично ниво."""
+    own = [tid for tid in _BY_STYLE.get(style, ()) if allowed(tid, lang)]
+    return rng.choice(own or [tid for tid in _ANY if allowed(tid, 0)])
 
 
 def opener(tid, rng=random):
