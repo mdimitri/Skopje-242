@@ -1,0 +1,255 @@
+--- a/src/actors.py
++++ b/src/actors.py
+@@ -804,10 +804,11 @@
+                 vn = p.vx * nx + p.vy * ny
+                 tree = tr >= 0.45 and hi - lo > 4.0
+                 light = hi - lo < 3.5                              # benches, bins, junk: knocked over by any real touch
++                sign = 0.08 < tr < 0.2 and hi - lo < 4.6           # traffic signs go down at a slow touch too
+                 stage = world.tree_hit((tx, ty, tr, lo, hi), -vn, nx, ny) if tree and vn < 0 and hasattr(world, "tree_hit") else None   # 1st hit strips the leaves, a later hard one fells the tree
+                 if stage == "shed":
+                     events.append(("tree_shed", -vn, tx, ty, nx, ny))
+-                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light else 2.5)) and hasattr(world, "break_point"):   # everything breaks, the car pays
++                if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point"):   # everything breaks, the car pays
+                     if tree:
+                         world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
+                     else:
+@@ -827,6 +828,25 @@
+                     p.vy *= 0.8
+                     p.h += (o * (fx * ny - fy * nx)) * vn * 0.03
+                     events.append(("tree" if tr > 0.3 else "lamp", -vn, tx, ty, nx, ny))
++            bins = getattr(world, "bins", None)
++            if bins is not None and not high:                       # waste containers: solid, bend under a hit, never break
++                hit = bins.push(cx, cy, R)
++                if hit is not None:
++                    nx, ny, pen, bi, qx, qy = hit
++                    p.x += nx * pen
++                    p.y += ny * pen
++                    cx += nx * pen
++                    cy += ny * pen
++                    vn = p.vx * nx + p.vy * ny
++                    if vn < 0:
++                        p.vx -= 1.2 * vn * nx
++                        p.vy -= 1.2 * vn * ny
++                        p.vx *= 0.8
++                        p.vy *= 0.8
++                        p.h += (o * (fx * ny - fy * nx)) * vn * 0.03
++                        if -vn > 0.8:
++                            bins.dent(bi, nx, ny, -vn)
++                        events.append(("bin", -vn, qx, qy, nx, ny))
+     return events
+ 
+ 
+@@ -860,9 +880,15 @@
+     return d2 > LOD_NEAR2 and not (vr[0] < x < vr[2] and vr[1] < y < vr[3])
+ 
+ 
++class _Grid(dict):
++    def __init__(self):
++        super().__init__()
++        self.near = {}                       # (cell x, cell y, rings) -> _near's answer: people in one cell share it
++
++
+ def _cells(objs):
+     """Bucket objects with .x/.y into a _CELL grid (rebuilt every frame: cheap, objects move)."""
+-    g = {}
++    g = _Grid()
+     for b in objs:
+         row = g.setdefault(int(b.x // _CELL), {})
+         row.setdefault(int(b.y // _CELL), []).append(b)
+@@ -870,9 +896,13 @@
+ 
+ 
+ def _near(g, x, y, rings=1):
+-    """Objects in the surrounding grid cells."""
++    """Objects in the surrounding grid cells (a list shared between callers: read only)."""
+     cx, cy = int(x // _CELL), int(y // _CELL)
+-    res = []
++    key = cx, cy, rings
++    res = g.near.get(key)
++    if res is not None:
++        return res
++    res = g.near[key] = []
+     columns = range(cy - rings, cy + rings + 1)
+     for i in range(cx - rings, cx + rings + 1):
+         row = g.get(i)
+@@ -4772,6 +4802,9 @@
+             world.garbage_sites = garbage.make_sites(world)          # waste containers along the kerbs (and the trucks' stops at them)
+         self.stations = self.traffic.stn = stations.Stations(self)
+         self.garbage = garbage.Garbage(self, world.garbage_sites)
++        world.bins = self.garbage                                    # cars collide with the containers (actors.collide_static)
++        if hasattr(world, "drop_signs_on_asphalt"):
++            world.drop_signs_on_asphalt()                            # no traffic sign stands on a carriageway
+         self.clock = clock.GameClock(17.0)
+         self.base_cars, self.base_peds = n_cars, n_peds
+         self._cull_t = 0.0
+@@ -5575,8 +5608,11 @@
+         bgrid = {}
+         for b in self.bodies:
+             bgrid.setdefault((int(b.x // 20), int(b.y // 20)), []).append(b)
++        reach_ = {(x + dx, y + dy) for x, y in bgrid for dx in (-1, 0, 1) for dy in (-1, 0, 1)}       # cells with a body next to them
+         for c in list(self.traffic.cars):
+             gx_, gy_ = int(c.x // 20), int(c.y // 20)
++            if (gx_, gy_) not in reach_:
++                continue
+             near_ = [b for dx in (-1, 0, 1) for dy in (-1, 0, 1) for b in bgrid.get((gx_ + dx, gy_ + dy), ())]
+             for b in near_:
+                 rr_ = _RAD[b.kind] + _RAD[c.kind]
+--- a/src/transit.py
++++ b/src/transit.py
+@@ -1019,19 +1019,21 @@
+         sim, b, ln = self.sim, bus.body, bus.line
+         L = vehicles.DIMS[b.kind][0] / 2
+         skip = {id(o.body) for o in self.buses} if not buses else ()
++        r2 = (reach + L + 8.0) ** 2
++        bx0, by0 = b.x, b.y                      # out of reach is dropped before a tuple is built: ~1000 cars and people per bus
+         objs = [(x, y, h, hw, hl, o.az, o.vx, o.vy) for o in sim.bodies
+                 if o is not b and not (moving and o.speed < 0.3) and not (standing and o.speed >= 0.3) and id(o) not in skip
+                 for x, y, h, hl, hw in actors.parts(o)]
+         if not standing:
+             objs += [(c.x, c.y, c.h, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.gz,
+                       (-2.2 if c.rev > 0 else c.v) * math.cos(c.h),
+-                      (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars]
++                      (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars
++                     if (c.x - bx0) ** 2 + (c.y - by0) ** 2 <= r2]
+             objs += [(p.x, p.y, 0.0, 0.5, 0.4, p.gz, 0.0, 0.0) for p in sim.peds.list
+-                     if p.mode in ("walk", "flee", "rage", "brawl")]
++                     if (p.x - bx0) ** 2 + (p.y - by0) ** 2 <= r2 and p.mode in ("walk", "flee", "rage", "brawl")]
+             if sim.mode == "foot" and sim.walker is not None:
+                 p = sim.walker
+                 objs.append((p.x, p.y, 0.0, 0.5, 0.4, p.az, 0.0, 0.0))
+-        r2 = (reach + L + 8.0) ** 2
+         out = []
+         for x, y, h, hw, hl, z, vx, vy in objs:
+             if (x - b.x) ** 2 + (y - b.y) ** 2 > r2:
+--- a/src/render.py
++++ b/src/render.py
+@@ -68,6 +68,23 @@
+     return half(pts) + half(reversed(pts))
+ 
+ 
++def _swept_hull(fp, vx, vz):
++    """Convex hull of a counter-clockwise convex polygon and the same polygon slid by (vx, vz), in the same winding:
++    a corner moves when the edges around it face along the slide, and appears twice where that changes."""
++    n = len(fp)
++    front = [(fp[(i + 1) % n][1] - fp[i][1]) * vx - (fp[(i + 1) % n][0] - fp[i][0]) * vz > 0 for i in range(n)]
++    out = []
++    for i, (x, z) in enumerate(fp):
++        a, b = front[i - 1], front[i]
++        if not a:
++            out.append((x, z))
++        if a or b:
++            out.append((x + vx, z + vz))
++        if a and not b:
++            out.append((x, z))
++    return out
++
++
+ def _keep(M):
+     """An owned copy of a Model's transform (reading model.transform gives a view of the model's memory, so 'old = m.transform'
+     would change along with it and the restore would keep the new matrix). Restore with m.transform = old[0]."""
+@@ -895,6 +912,9 @@
+         """Skid marks, blood and scorch as flat quads just above the 3D road surface."""
+         w = self.w
+         S = w.chunk
++        heights = getattr(self, "_decal_y", None)
++        if heights is None or len(heights) > 20000:
++            heights = self._decal_y = {}                     # the ground under a mark never moves: look it up once
+         rl.rl_disable_depth_mask()
+         rl.rl_begin(rl.RL_QUADS)
+         n = 0
+@@ -907,7 +927,10 @@
+                         dx, dz = x2 - x1, z2 - z1
+                         l = math.hypot(dx, dz) or 1.0
+                         nx, nz = -dz / l * hw, dx / l * hw
+-                        y = max(w.ground_y(x1, z1), w.ground_y(x2, z2)) + 0.03
++                        key = x1, z1, x2, z2
++                        y = heights.get(key)
++                        if y is None:
++                            y = heights[key] = max(w.ground_y(x1, z1), w.ground_y(x2, z2)) + 0.03
+                         rl.rl_color4ub(col[0], col[1], col[2], col[3])
+                         rl.rl_vertex3f(x1 + nx, y, z1 + nz); rl.rl_vertex3f(x2 + nx, y, z2 + nz)
+                         rl.rl_vertex3f(x2 - nx, y, z2 - nz); rl.rl_vertex3f(x1 - nx, y, z1 - nz)
+@@ -921,7 +944,9 @@
+             rl.rl_set_texture(fx.soft_id())
+             rl.rl_begin(rl.RL_QUADS)
+             for _, x, z, r, col in blobs:
+-                y = w.ground_y(x, z) + 0.035
++                y = heights.get((x, z))
++                if y is None:
++                    y = heights[x, z] = w.ground_y(x, z) + 0.035
+                 hs = int(x * 31.7 + z * 17.3) & 0xFFFF
+                 for k in range(3):                   # main pool plus two smaller lobes, offset and turned by the position
+                     a = (hs * 0.37 + k * 2.1) % 6.283
+@@ -973,7 +998,7 @@
+             ca, sa = math.cos(h), math.sin(h)
+             vx, vz = sx * ht, sz * ht
+             fp = [(x + ca * lx - sa * lz, z + sa * lx + ca * lz) for lx, lz in ((-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw))]
+-            hull = _hull(fp + [(px + vx, pz + vz) for px, pz in fp] if vx or vz else fp)
++            hull = _swept_hull(fp, vx, vz)
+             # A convex polygon needs only n-2 triangles when anchored at a hull vertex.
+             x0, z0 = hull[0]
+             y = gy + 0.04
+--- a/src/crews.py
++++ b/src/crews.py
+@@ -49,6 +49,31 @@
+     return cls.replace("_link", "")
+ 
+ 
++def _cone_mesh():
++    """The cone's triangles around its foot, [(colour, corners)]: a black square foot, an orange cone with a white
++    reflective band, 6 sides.  Worked out once; the cones differ only in where they stand."""
++    n = 6
++    r0, r1, r2 = 0.16, 0.115, 0.04
++    y1, y2, y3 = 0.30, 0.42, 0.70
++    mesh = []
++    for i in range(n):
++        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
++        lit = 0.72 + 0.28 * math.cos((a0 + a1) / 2 - 0.9)
++        c_o = (int(244 * lit), int(104 * lit), int(26 * lit), 255)
++        c_w = (int(238 * lit), int(238 * lit), int(232 * lit), 255)
++        for ra, rb, ya, yb, col in ((r0, r1, 0.03, y1, c_o), (r1, 0.098, y1, y2, c_w), (0.098, r2, y2, y3, c_o)):
++            p = ((ra * math.cos(a0), ya, ra * math.sin(a0)), (ra * math.cos(a1), ya, ra * math.sin(a1)),
++                 (rb * math.cos(a1), yb, rb * math.sin(a1)), (rb * math.cos(a0), yb, rb * math.sin(a0)))
++            mesh.append((col, tuple(p[k] for k in (0, 1, 2, 0, 2, 3))))
++    f = 0.2                                                    # the foot
++    foot = ((-f, 0.035, -f), (f, 0.035, -f), (f, 0.035, f), (-f, 0.035, f))
++    mesh.append(((30, 30, 34, 255), tuple(foot[k] for k in (0, 1, 2, 0, 2, 3))))
++    return tuple(mesh)
++
++
++CONE_MESH = _cone_mesh()
++
++
+ class _Cone:
+     __slots__ = ("s", "x", "y", "body")
+ 
+@@ -657,23 +682,9 @@
+ 
+     @staticmethod
+     def _cone(rl, x, gy, z):
+-        """One traffic cone: a black square foot, an orange cone with a white reflective band, 6 sides."""
+-        n = 6
+-        r0, r1, r2 = 0.16, 0.115, 0.04
+-        y1, y2, y3 = 0.30, 0.42, 0.70
+-        for i in range(n):
+-            a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+-            lit = 0.72 + 0.28 * math.cos((a0 + a1) / 2 - 0.9)
+-            c_o = (int(244 * lit), int(104 * lit), int(26 * lit), 255)
+-            c_w = (int(238 * lit), int(238 * lit), int(232 * lit), 255)
+-            for ra, rb, ya, yb, col in ((r0, r1, 0.03, y1, c_o), (r1, 0.098, y1, y2, c_w), (0.098, r2, y2, y3, c_o)):
+-                rl.rl_color4ub(*col)
+-                p = ((x + ra * math.cos(a0), gy + ya, z + ra * math.sin(a0)), (x + ra * math.cos(a1), gy + ya, z + ra * math.sin(a1)),
+-                     (x + rb * math.cos(a1), gy + yb, z + rb * math.sin(a1)), (x + rb * math.cos(a0), gy + yb, z + rb * math.sin(a0)))
+-                for k in (0, 1, 2, 0, 2, 3):
+-                    rl.rl_vertex3f(*p[k])
+-        f = 0.2                                                    # the foot
+-        rl.rl_color4ub(30, 30, 34, 255)
+-        for k in (0, 1, 2, 0, 2, 3):
+-            px, pz = ((-f, -f), (f, -f), (f, f), (-f, f))[k]
+-            rl.rl_vertex3f(x + px, gy + 0.035, z + pz)
++        """One traffic cone (_cone_mesh) at (x, gy, z)."""
++        color, vertex = rl.rl_color4ub, rl.rl_vertex3f
++        for col, points in CONE_MESH:
++            color(*col)
++            for dx, dy, dz in points:
++                vertex(x + dx, gy + dy, z + dz)
