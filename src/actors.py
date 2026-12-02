@@ -1201,6 +1201,7 @@ class Walker:
         self.duck_b = None
         self.vz = 0.0
         self.az = None               # absolute feet height (None -> ground)
+        self.roll_t = 0.0            # landing roll and recovery animation time remaining
         self.land_v = 0.0            # vertical speed of the last landing (Sim turns hard ones into damage)
         self.grade = 0.0             # slope in the walking direction
         self.lx, self.ly = x, y
@@ -1263,6 +1264,7 @@ class Walker:
 
     def update(self, dt, turn, fwd, run, world, jump=False):
         """turn = A/D (-1..1) rotates, fwd = W/S (-1..1) walks forward/backward. SPACE jumps."""
+        self.roll_t = max(0.0, self.roll_t - dt)
         self.atk_t = max(0.0, self.atk_t - dt)
         self.atk_cd = max(0.0, self.atk_cd - dt)
         self.hurt_t = max(0.0, self.hurt_t - dt)
@@ -1272,6 +1274,7 @@ class Walker:
         if self.az is None:
             self.az = world.ground_y(self.x, self.y)
         if jump and self.z <= 0.001:
+            self.roll_t = 0.0
             self.vz = 6.4
             self.az += 0.02
         sp = (9.5 if run else 5.75) * HERO["spd"]
@@ -1311,11 +1314,13 @@ class Walker:
             self.push_out(world)
             # ---- vertical: stand on the terrain / deck under the feet, fall when it ends
             sup = world.level(self.x, self.y, self.az, True)
-        if self.az > sup + 0.05 or self.vz > 0.0:
+        if self.az > sup + 0.05 or self.vz != 0.0:
             self.vz -= 16.0 * dt
             self.az += self.vz * dt
             if self.az <= sup and self.vz <= 0.0:
                 self.land_v = max(self.land_v, -self.vz)
+                if self.vz < -4.0:
+                    self.roll_t = 1.0
                 self.az, self.vz = sup, 0.0
         else:
             self.az = sup

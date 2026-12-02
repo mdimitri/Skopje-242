@@ -1283,6 +1283,8 @@ class Renderer:
             swinging = wk.atk_t > 0 and wk.weapon in actors.SWINGERS and wk.ammo > 0
             if wk.atk_t > 0:
                 frame = 60 + min(7, int((1.0 - wk.atk_t / actors.SWING_T) * 8)) if swinging else wk.atk_kind   # bat: arms and torso swing with it
+            if wk.roll_t > 0.0:
+                frame = 48 + min(7, int((1.0 - wk.roll_t) * 8))
             if wk.z > 0.35 or getattr(wk, "vz", 0.0) > 1.0:   # a real jump / fall, not a step off a kerb or a slope
                 frame = 16                                 # jumping: upright, arms up, knees tucked
             if wk.duck_t > 0.0:

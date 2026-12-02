@@ -607,6 +607,7 @@ def _pose(index, tier, frame):
                            {0: 0., 1: .5, 6: .25, 7: .75, 8: 0., 9: .5, 10: .25, 11: .75}[frame])
         wave, travel = math.cos(phase), math.sin(phase)
     swing = weaponart.swing_az((frame - 60 + .5) / 8) if 60 <= frame <= 67 else None
+    rolling = 48 <= frame <= 55
     lean = (5. if index in (0, 7) or key in ('baba', 'dedo') else 0.) + ((14 if run else 3) * gait if walk or run else 0.)
     lean += 12 if air or punch else -8 if kick else 0
     twist = (8 if run else 5) * wave if tier == 3 else 0.
@@ -625,22 +626,26 @@ def _pose(index, tier, frame):
             turn = parent_turn @ turn
         transforms[name] = (turn, shift)
 
-    bone('pelvis', None, (0, .88 if seated else .961, .08 if punch else 0), lean*.19, -twist*.24)
+    roll_pitch = (25, 70, 135, 205, 275, 335, 355, 360)[frame - 48] if rolling else lean*.19
+    bone('pelvis', None, (0, .88 if seated else .961, .08 if punch else 0), roll_pitch, -twist*.24)
     bone('torso', 'pelvis', (0,0,0), 21 if seated else lean*.8, twist)
     bone('head', 'torso', (0,.599,.035), -lean*.46, -twist*.45)
     bone('scarf', 'torso', (0,.484,.145), -10*wave if tier == 3 else 0.)
     for side in (-1, 1):
         tag = str(side)
-        stride = (48 if run else 31)*gait*wave*side
-        knee = (61 if run else 38)*max(0., -travel*side)**1.25 * (1. if tier > 1 else .58)
-        upper = -stride * .81
+        stride = (58 if run else 31)*gait*wave*side
+        knee = (78 if run else 38)*max(0., -travel*side)**1.25 * (1. if tier > 1 else .58)
+        upper = -stride * (.95 if run else .81)
         elbow = -(56 if run else 10) - (23 if run else 18)*max(0., wave*side)
         if side == 1 and index in (0,1,6,7,9):
             upper *= .64
             elbow -= 10 if index in (6,9) else 0
         if (index == 3 or key == 'burek') and (walk or run or frame == 12):
             upper, elbow = -29 + 4*wave*side, -63
-        if air:
+        if rolling:
+            recover = (1., 1., 1., 1., 1., .8, .45, .12)[frame - 48]
+            stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover, (-95 + 12*side)*recover, -70*recover
+        elif air:
             stride, knee, upper, elbow = -32 - 10*side, 57 + 8*side, -135, -25
         elif seated:
             stride, knee = -51 + 12*side, 63 - 14*side
@@ -707,7 +712,7 @@ def mesh(arch, tone, frame, skin, tier):
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
     ground = min(soles) if frame not in (13, 16, 17) and not 60 <= frame <= 67 else 0.
-    if crawl:
+    if crawl or 48 <= frame <= 55:
         ground = min(float(p[:, 1].min()) for p in points)
 
     def game_space(p):

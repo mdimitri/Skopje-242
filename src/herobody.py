@@ -42,6 +42,7 @@ def loft(rings, sections, detail, rest):
     ctr = P.mean(axis=1, keepdims=True)
     N = _unit(np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)))
     N = np.where(((N * (P - ctr)).sum(-1, keepdims=True)) < 0, -N, N)
+    N[:, 0] = N[:, -1] = _unit(N[:, 0] + N[:, -1])
     pos, nrm, uvs, cols, ba, bb, ww = [], [], [], [], [], [], []
     row_of = {i: k for k, i in enumerate(keep)}
     for first, last, color, tile in sections:
