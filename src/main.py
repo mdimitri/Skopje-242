@@ -25,6 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+import gpu_choice
+
 import faulthandler   # noqa: E402 - a native crash (GPU / raylib) leaves a Python stack in logs/crash.log
 try:
     os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
@@ -142,6 +144,7 @@ def _early_splash():
     args = sys.argv[1:]
     if any(x.split("=")[0] in ("--test", "--sound-dry", "--help", "-h") for x in args):
         return
+    gpu_choice.prepare()
     try:
         import cpusched
         cpusched.thread_priority(2)
@@ -157,6 +160,7 @@ def _early_splash():
         rl.init_window(W, H, TXT("main.0002"))
         if not rl.is_window_ready():
             return
+        gpu_choice.verify()
         rl.set_exit_key(rl.KEY_NULL)          # Esc must not close the window (the update question uses it for "no")
         keep_window_alive(True)
         import poster
@@ -675,6 +679,7 @@ def _auto_mp(a):
 
 
 def main():
+    gpu_choice.prepare()
     ap = argparse.ArgumentParser()
     ap.add_argument("--world", help="world directory (default data/cache/world)")
     ap.add_argument("--size", default="")
@@ -736,6 +741,10 @@ def main():
     if not rl.is_window_ready():                       # fallback: no MSAA / vsync
         rl.set_config_flags(rl.FLAG_WINDOW_RESIZABLE)
         rl.init_window(W, H, TXT("main.0003"))
+    if os.name == "nt" and not rl.is_window_ready():
+        gpu_choice.fail("Не може да се отвори прозорец со OpenGL.", sys.executable)
+    gpu_choice.verify()
+    log(f"[gpu] {gpu_choice.active or platform.system()}; raylib GL version id {rl.rl_get_version()}; framebuffer {rl.get_render_width()}x{rl.get_render_height()}")
     if not a.size:                                     # a resolution bigger than the monitor: smaller window, the picture is scaled to it
         fw_, fh_ = fit_window(W, H)
         if (fw_, fh_) != (W, H):
@@ -756,13 +765,6 @@ def main():
     _n = cpusched.game()
     if _n:
         log(f"[cpu] {os.cpu_count()} logical CPUs, {platform.processor() or '?'}; {_n}; window priority {'highest' if window_priority else 'default'}")
-        try:                                                            # which GPU / driver / raylib this log came from
-            gpu = ""
-            if os.name == "nt":
-                gpu = " | ".join(x.strip() for x in subprocess.run(["wmic", "path", "win32_VideoController", "get", "name,driverversion"], capture_output=True, text=True, timeout=8).stdout.splitlines()[1:] if x.strip())
-            log(f"[gpu] {gpu or '?'}; raylib GL version id {rl.rl_get_version()}; framebuffer {rl.get_render_width()}x{rl.get_render_height()}")
-        except Exception:  # noqa: BLE001
-            pass
 
     music = None
     if not a.test:                                                     # quiet, "distant radio" music while loading and in the title menu
