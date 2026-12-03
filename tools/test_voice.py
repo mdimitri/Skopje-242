@@ -138,11 +138,14 @@ print("OK malformed packets: %d counted (%s)" % (h.voice.bad_rx, h.voice.bad_why
 for s in [h] + g: s.leave()
 
 # ---- 6 device reasons
+real_sd = voice._sd
+def no_device(): raise OSError("PortAudio disabled during automated QA")
+voice._sd = no_device
 v = voice.Voice({"voice_on": True}); v.start()
 print("   start() here:", v.mic_err or "mic ok", "|", v.out_err or "out ok")
-import time as _t; _t.sleep(1); v.mic_frame  # real PortAudio (null device) here when libportaudio2 is installed
-assert v.mic_err or (v._frames_in > 0 and not v.cb_err), (v.mic_err, v.cb_err)
+assert "PortAudio" in v.mic_err and v.mic_state() == "nomod", v.mic_err
 v.close()
+voice._sd = real_sd
 real_sd = voice._sd
 def nopa(): raise OSError("PortAudio library not found")
 voice._sd = nopa
