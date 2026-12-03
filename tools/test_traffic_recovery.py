@@ -1302,7 +1302,9 @@ class ArticulatedBusTest(unittest.TestCase):
         arrays = gl3d.car_arrays(ARTIC_BUS, 0, steer_wheels=True)
         front = gl3d._bus_section(arrays)[0]
         rear = gl3d._bus_section(arrays, rear=True)[0]
-        self.assertGreater(len(front), len(rear))
+        self.assertGreater(len(front), 0)
+        self.assertGreater(len(rear), 0)
+        self.assertGreater(float(front[:, 0].max() - front[:, 0].min()), float(rear[:, 0].max() - rear[:, 0].min()))
         gap = gl3d._BUS_BELLOWS_HALF
         self.assertAlmostEqual(float(front[:, 0].min()), ARTIC_HINGE + gap, places=5)
         self.assertAlmostEqual(float(rear[:, 0].max()), ARTIC_HINGE - gap, places=5)

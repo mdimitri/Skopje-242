@@ -71,6 +71,78 @@ def load(name):
     return body, wheels, normals
 
 
+@lru_cache(maxsize=None)
+def plate_mounts(name):
+    """Light-gray trim plates at each body end: {front/rear x sign: (x, y, z, width, height)}."""
+    if index().get(name, {}).get("built"):
+        return {}
+    body = load(name)[0]
+    if not body:
+        return {}
+    all_pos = np.concatenate([pos for _, pos, _ in body if len(pos)])
+    ends = {1: float(all_pos[:, 0].max()), -1: float(all_pos[:, 0].min())}
+    found = {1: [], -1: []}
+    for material, pos, col in body:
+        if material != "trim" or not len(pos):
+            continue
+        tri = pos.reshape(-1, 3, 3)
+        rgb = col.reshape(-1, 3, 3).mean(1)
+        lo, hi = tri.min(1), tri.max(1)
+        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        centre = tri.mean(1)
+        spans = hi - lo
+        grey = (rgb.min(1) > 0.38) & ((rgb.max(1) - rgb.min(1)) < 0.10) & (rgb.mean(1) < 0.86)
+        shape = (np.abs(normal[:, 0]) > 0.88) & (spans[:, 0] < 0.14) & (spans[:, 1] < 0.24) & (spans[:, 2] < 0.62)
+        for side, end in ends.items():
+            near = lo[:, 0] > end - 0.4 if side > 0 else hi[:, 0] < end + 0.4
+            keep = grey & shape & near & (centre[:, 1] > 0.25) & (centre[:, 1] < 1.8) & (np.abs(centre[:, 2]) < 0.35)
+            found[side].extend(tri[keep])
+
+    mounts = {}
+    for side, tris in found.items():
+        if not tris:
+            continue
+        tris = np.asarray(tris)
+        parent = list(range(len(tris)))
+
+        def root(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        vertices = {}
+        for i, t in enumerate(tris):
+            for p in t:
+                key = tuple(np.round(p, 3))
+                if key in vertices:
+                    a, b = root(i), root(vertices[key])
+                    parent[b] = a
+                else:
+                    vertices[key] = i
+        groups = {}
+        for i in range(len(tris)):
+            groups.setdefault(root(i), []).append(i)
+        end = ends[side]
+        candidates = []
+        for ids in groups.values():
+            points = tris[ids].reshape(-1, 3)
+            lo, hi = points.min(0), points.max(0)
+            width, height = hi[2] - lo[2], hi[1] - lo[1]
+            cx, cy = (hi[2] + lo[2]) * 0.5, (hi[1] + lo[1]) * 0.5
+            if (len(ids) >= 2 and 0.28 <= width <= 0.62 and 0.05 <= height <= 0.20
+                    and hi[0] - lo[0] <= 0.14 and abs(cx) < 0.25 and 0.25 <= cy <= 1.8):
+                x = hi[0] if side > 0 else lo[0]
+                gap = end - x if side > 0 else x - end
+                score = gap + abs(cx) * 0.2 + abs(width - 0.48) * 0.15 + abs(height - 0.12) * 0.1
+                candidates.append((score, x, cy, cx, width, height))
+        if candidates:
+            _score, x, y, z, width, height = min(candidates)
+            mounts[side] = (x, y, z, width, height)
+    return mounts
+
+
 def pack_normals(n):
     """Unit vectors as one float each (octahedral, 2 x 11 bits, exact in a float32); the shader reads them from uv.y."""
     n = n / np.maximum(np.abs(n).sum(1, keepdims=True), 1e-9)

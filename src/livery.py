@@ -35,21 +35,20 @@ def plate_number(kind, colour):
     return f"{city}-{number}-{suffix}"
 
 
-def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False):
+def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False, mounts=None):
     """Two small EU-style Macedonian plates and raised Cyrillic registration lettering."""
     code = plate_number(kind, colour)
-    pw, ph = min(0.55, width * 0.42), 0.12
-    y = y0 + 0.14
+    fallback_w, fallback_h = min(0.55, width * 0.42), 0.12
     pixels, colours = [], []
 
-    def quad(x, y0_, y1_, z0, z1, normal, col):
+    def quad(x, y0_, y1_, z0, z1, normal, col, centre_z=0.0):
         # Mirror the full front layout so both faces read left to right from outside the car.
-        z0, z1 = (-z1, -z0) if normal > 0 else (z1, z0)
+        z0, z1 = (2 * centre_z - z1, 2 * centre_z - z0) if normal > 0 else (z1, z0)
         points = ((x, y0_, z0), (x, y0_, z1), (x, y1_, z1), (x, y0_, z0), (x, y1_, z1), (x, y1_, z0))
         pixels.extend(points)
         colours.extend((col,) * 6)
 
-    def text_runs(text, x, cy, maxw, ht, normal, col):
+    def text_runs(text, x, cy, maxw, ht, normal, col, centre_z):
         font = ImageFont.truetype(FONT, 180)
         box = font.getbbox(text)
         mask = Image.new("L", (box[2] - box[0], box[3] - box[1]))
@@ -62,20 +61,26 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False):
         for r in range(rows):
             edges = np.flatnonzero(np.diff(np.concatenate(([False], on[r], [False])).astype(np.int8)))
             for a, b in zip(edges[::2], edges[1::2]):
-                z0 = -maxw / 2 + int(a) * dz
-                z1 = -maxw / 2 + int(b) * dz
+                z0 = centre_z - maxw / 2 + int(a) * dz
+                z1 = centre_z - maxw / 2 + int(b) * dz
                 yy = cy + ht / 2 - r * dy
-                quad(x + normal * 0.002, yy - dy, yy, z0, z1, normal, col)
+                quad(x + normal * 0.002, yy - dy, yy, z0, z1, normal, col, centre_z)
 
     ends = ((1, length / 2 + 0.025), (-1, -length / 2 - 0.025)) if not rear_only else ((-1, -length - 0.025),)
-    for normal, x in ends:
-        x += shift
-        z0, z1 = -pw / 2, pw / 2
-        quad(x, y - ph / 2, y + ph / 2, z0, z1, normal, (236, 237, 232))
+    for normal, fallback_x in ends:
+        mount = mounts.get(normal) if mounts else None
+        if mount is None:
+            x, y, centre_z, pw, ph = fallback_x + shift, y0 + 0.14, 0.0, fallback_w, fallback_h
+        else:
+            x, y, centre_z, mount_w, mount_h = mount
+            x += shift + normal * 0.006
+            pw, ph = min(0.55, mount_w * 0.98), min(0.12, mount_h * 0.96)
+        z0, z1 = centre_z - pw / 2, centre_z + pw / 2
+        quad(x, y - ph / 2, y + ph / 2, z0, z1, normal, (236, 237, 232), centre_z)
         band = min(0.085, pw * 0.18)
-        quad(x + normal * 0.001, y - ph / 2 + 0.008, y + ph / 2 - 0.008, z0 + 0.006, z0 + band, normal, (22, 72, 174))
-        text_runs("МК", x + normal * 0.003, y, band * 0.78, ph * 0.53, normal, (255, 255, 255))
-        text_runs(code, x + normal * 0.003, y, pw - band - 0.035, ph * 0.66, normal, (18, 20, 24))
+        quad(x + normal * 0.001, y - ph / 2 + 0.008, y + ph / 2 - 0.008, z0 + 0.006, z0 + band, normal, (22, 72, 174), centre_z)
+        text_runs("МК", x + normal * 0.003, y, band * 0.78, ph * 0.53, normal, (255, 255, 255), z0 + band / 2)
+        text_runs(code, x + normal * 0.003, y, pw - band - 0.02, ph * 0.66, normal, (18, 20, 24), centre_z + band / 2)
     return np.asarray(pixels, np.float32), np.asarray(colours, np.float32)
 
 

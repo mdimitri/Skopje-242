@@ -1850,7 +1850,11 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if kind in V.BIKES:
         plate, rgb = livery.plate_mesh(kind, color, L / 2.0, W, y0 + 0.24, rear_only=True)
     else:
-        plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift)
+        name = V.IDS[kind]
+        mounts = carmesh.plate_mounts(name) if carmesh.has(name) else None
+        if mounts and shift:
+            mounts = {side: (x + shift, y, z, pw, ph) for side, (x, y, z, pw, ph) in mounts.items()}
+        plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift, mounts=mounts)
     rgba = np.full((len(plate), 4), 255, np.uint8)
     rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
     pos = np.concatenate((pos, plate))
