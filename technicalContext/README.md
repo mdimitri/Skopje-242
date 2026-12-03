@@ -172,6 +172,8 @@ New hero wallets use the profile's base amount times ten plus a 3,000-denar floo
 
 ### Rendering, presentation, and world art
 
+`buildinglod.Captures` combines adjacent vertex spans of each material within one building before uploading its day and night capture meshes. Gaps belong to other geometry and must stay separate. `tools/test_building_lod.py` checks both representations and foreground depth.
+
 `src/render.py` and its imported rendering modules form the runtime drawing stack. `gfx.py`, `gl3d.py`, and `fastrl.py` provide graphics abstractions and optimized native bindings. `src/bake.py` prepares reusable visual data; `src/surfacepack.py`, `src/lightmap.py`, `src/sunshadow.py`, `src/night.py`, `src/smog.py`, and `src/fx.py` cover visual effects or environment behavior. Procedural building and compound helpers include `archkit.py`, `archlib.py`, `facade.py`, `compoundart.py`, and `treegen.py`.
 
 Keep resource lifecycle, coordinate conventions, draw ordering, and batching in mind. For rendering defects, find whether geometry is produced at build time or at runtime before editing. Model and screenshot helpers under `tools/` are useful for inspecting visual output without conflating editor/build behavior with gameplay.

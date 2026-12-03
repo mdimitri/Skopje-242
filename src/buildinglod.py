@@ -110,6 +110,17 @@ def prism_vertices(lo, hi):
     return [q[i] for q in faces for i in (0,1,2,0,2,3)]
 
 
+def material_spans(spans):
+    """Combine adjacent slices of the same chunk mesh without including gaps."""
+    merged = []
+    for mat, start, count in sorted(spans):
+        if merged and merged[-1][0] == mat and merged[-1][1] + merged[-1][2] == start:
+            merged[-1][2] += count
+        else:
+            merged.append([mat, start, count])
+    return merged
+
+
 class Captures:
     def __init__(self, world, textures):
         self.w, self.textures = world, textures
@@ -150,7 +161,7 @@ class Captures:
         if models is None:
             models = group["cur"] = []
             group["face"] = 0
-            for mat, start, count in spans:
+            for mat, start, count in material_spans(spans):
                 if mat == 6 and "graf" not in self.textures:
                     continue
                 off, n = self.w.chunks[key]["m"][mat]

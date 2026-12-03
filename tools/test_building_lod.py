@@ -40,11 +40,12 @@ def main():
     rl.unload_image(image)
     offset = np.array([35,0,-15],np.float32)
     arrays = np.concatenate([pos,pos+offset]),np.tile(uv,(2,1)),np.concatenate([col,col[:,[2,1,0,3]]])
-    records = [(lo,hi,[(0,0,len(pos))]),
+    assert lod.material_spans([(0,0,3),(1,0,6),(0,3,6),(0,12,3)]) == [[0,0,9],[0,12,3],[1,0,6]]
+    records = [(lo,hi,[(0,0,6),(0,6,len(pos)-6)]),
                ((np.array(lo)+offset).tolist(),(np.array(hi)+offset).tolist(),[(0,len(pos),len(pos))])]
     world = SimpleNamespace(chunks={(0,0):{"lod":records,"m":{0:(0,len(arrays[0]))}}},mesh_arrays=lambda off,n:arrays)
     captures = lod.Captures(world,{"A":tex})
-    for _ in records:
+    for _ in range(len(records) * ((len(lod.VIEWS) + lod.FACES_PER_CALL - 1) // lod.FACES_PER_CALL)):
         captures.next_capture = 0.0
         captures.prepare([(0,0)],1000)
     assert captures.groups[((0,0),0)]["models"], "capture never completed"
