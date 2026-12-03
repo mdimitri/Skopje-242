@@ -6745,6 +6745,14 @@ class Sim:
                 if b.model is not None:
                     self.ev("free_model", model=b.model)
                 continue
+            if (b.dents and b.empty and not b.service and not b.exploded and b.burn <= 0 and b.speed < 0.4
+                    and b is not self.last_exit and not getattr(b, "bus_line", None) and b.parked_idx is None
+                    and d2 > (getattr(self, "view_r", 150.0) + 95.0) ** 2 and not self.services.has_job_for(b)):
+                vr = getattr(self, "view_rect", None)         # a dented, abandoned car well off screen: let it go like the parked ones
+                if vr is None or not (vr[0] < b.x < vr[2] and vr[1] < b.y < vr[3]):
+                    if b.model is not None:
+                        self.ev("free_model", model=b.model)
+                    continue
             keep.append(b)
         self.bodies = keep
         self._swing_tick()
