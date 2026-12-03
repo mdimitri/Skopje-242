@@ -57,7 +57,7 @@ class TrackControlsTest(unittest.TestCase):
             rl.get_screen_width.return_value = 960
             rl.get_screen_height.return_value = 540
             rl.get_frame_time.return_value = 0.0
-            font.pointer.return_value = SimpleNamespace(x=75, y=16)
+            font.pointer.return_value = SimpleNamespace(x=90, y=24)
             font.clicked.return_value = True
             font.measure_text.return_value = 60
             music.widget(keys=False)

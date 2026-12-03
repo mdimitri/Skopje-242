@@ -25,7 +25,7 @@ def check_roster():
                 assert len(positions) % 3 == 0, (arch, frame, tier)
                 assert positions.shape == (len(uv), 3) and uv.shape == (len(colors), 2), (arch, frame, tier)
                 assert np.isfinite(positions).all() and np.isfinite(uv).all(), (arch, frame, tier)
-                assert (grip is not None) == (arch in heroes), (arch, frame, tier)
+                assert (grip is not None) == (arch in heroes or vehicles.PED_IDS[arch] == "Rabotnik"), (arch, frame, tier)
                 if tier > 1:
                     assert np.ptp(uv[:, 0]) > 0.05, (arch, frame, tier)
                 counts.append(len(positions) // 3)

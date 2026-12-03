@@ -7,9 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from actors import HERO, Body, Car, Ped, Peds, Sim, Traffic, Walker, _corners, _sat, drive, parts, tow, turn_radius_factor
+from actors import (HERO, STEER_SENS, STEER_TWITCH_CUT, Body, Car, Ped, Peds, Sim, Traffic, Walker,
+                    _corners, _sat, drive, parts, tow, turn_radius_factor)
 import vehicles
-from driving import fastest_route, movement_lanes, turn_angle, turn_lanes
+from driving import fastest_route, movement_lanes, turn_angle, turn_indicator, turn_lanes
 from vehicles import ARTIC_BUS, ARTIC_HINGE, ARTIC_JACK, ARTIC_REAR_AXLE, BUS, DIMS, IDS
 from world import World
 
@@ -878,7 +879,8 @@ class TrafficRecoveryTest(unittest.TestCase):
             hero.vx = speed
             for _ in range(8):
                 drive(hero, 0.4, direction * 0.65, False, 0.02, world)
-            self.assertEqual(hero.indicator, direction)
+            self.assertEqual(hero.indicator, 0)
+            self.assertEqual(turn_indicator(direction * 0.8, 10.0, max(speed, 1.0)), direction)
             for _ in range(75):
                 drive(hero, 0.0, 0.0, False, 0.02, world)
             self.assertEqual(hero.indicator, 0)
@@ -1112,7 +1114,7 @@ class PlayerHandlingTest(unittest.TestCase):
         b = Body(0, 0, 0, 0, 0)
         b.player_car = True
         drive(b, 0.0, 1.0, False, 0.01, world)
-        self.assertAlmostEqual(b.steer, 9.0 * 0.01 * HERO["drv"] * 0.8)
+        self.assertAlmostEqual(b.steer, 9.0 * 0.01 * HERO["drv"] * 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0)
         self.assertAlmostEqual(turn_radius_factor(5, BUS), 0.9 * turn_radius_factor(5))
         self.assertAlmostEqual(turn_radius_factor(5, ARTIC_BUS), 0.9 * 0.75 * 0.9)
 
