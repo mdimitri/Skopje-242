@@ -199,6 +199,8 @@ class World:
         self._ground_y_cache = {}
         self._road_surface_cache = {}
         self._rs_last = (None, None)
+        self._island_cache = {}
+        self._ped_ground_cache = {}
         _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
@@ -266,29 +268,62 @@ class World:
     def on_island(self, x, y):
         """A traffic island or median: kerb with roadway on opposite sides of it (a slip-lane triangle, the strip between carriageways).
         Pedestrians do not choose to stand there (only to cross over it)."""
-        if not self.kerb(x, y):
-            return False
-        for k in range(4):
-            dx, dy = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
-            for r in (3.5, 5.5, 8.0):
-                if self._asphalt(x + dx * r, y + dy * r) and self._asphalt(x - dx * r, y - dy * r):
-                    return True
-        return False
+        cache = getattr(self, "_island_cache", None)
+        if cache is not None:
+            key = (math.floor(x * 2.0), math.floor(y * 2.0))
+            hit = cache.get(key)
+            if hit is not None:
+                return hit
+        else:
+            key = None
+        res = False
+        if self.kerb(x, y):
+            for k in range(4):
+                dx, dy = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+                for r in (3.5, 5.5, 8.0):
+                    if self._asphalt(x + dx * r, y + dy * r) and self._asphalt(x - dx * r, y - dy * r):
+                        res = True
+                        break
+                if res:
+                    break
+        if cache is not None:
+            if len(cache) >= 131072:
+                cache.clear()
+            cache[key] = res
+        return res
 
     def pedestrian_ground(self, x, y):
+        cache = getattr(self, "_ped_ground_cache", None)
+        if cache is not None:
+            key = (math.floor(x * 4.0), math.floor(y * 4.0))
+            hit = cache.get(key)
+            if hit is not None:
+                return hit
+        else:
+            key = None
         if self.crossings.core(x, y):
-            return False
-        surface = self.surface(x, y)
-        if surface == 1:
-            return False
-        for ax, ay, bx, by, h0, h1 in getattr(self, "median_cells", {}).get((int(x // 16), int(y // 16)), ()):
-            dx, dy = bx - ax, by - ay
-            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
-            if math.hypot(x - ax - dx * t, y - ay - dy * t) < h0 + (h1 - h0) * t + 0.25:
-                return False
-        zebra = self.on_zebra(x, y)
-        kerb = self.kerb(x, y)
-        return (surface != 3 or zebra or kerb) and (zebra or not (kerb and self.on_island(x, y)))
+            res = False
+        else:
+            surface = self.surface(x, y)
+            if surface == 1:
+                res = False
+            else:
+                res = True
+                for ax, ay, bx, by, h0, h1 in getattr(self, "median_cells", {}).get((int(x // 16), int(y // 16)), ()):
+                    dx, dy = bx - ax, by - ay
+                    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+                    if math.hypot(x - ax - dx * t, y - ay - dy * t) < h0 + (h1 - h0) * t + 0.25:
+                        res = False
+                        break
+                if res:
+                    zebra = self.on_zebra(x, y)
+                    kerb = self.kerb(x, y)
+                    res = (surface != 3 or zebra or kerb) and (zebra or not (kerb and self.on_island(x, y)))
+        if cache is not None:
+            if len(cache) >= 131072:
+                cache.clear()
+            cache[key] = res
+        return res
 
     # ---- static collision: building footprints (edges) + trees/lamps (circles) in hashed grids
     def _build_collision(self, P):
