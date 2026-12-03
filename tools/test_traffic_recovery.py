@@ -137,6 +137,15 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertIn(straight, tr.exit_claims)
         self.assertNotIn(turning, tr.exit_claims)
 
+    def test_braking_car_is_not_predicted_to_clear_the_junction_exit(self):
+        tr = setup(road(0, 1, (0, 0), (100, 0), ow=True),
+                   road(1, 2, (100, 0), (210, 0), ow=True))
+        driver = approach(tr, 0, 88.0, (1, 1))
+        lead = car(tr, 105.0, 0.0, speed=5.0)
+        lead.e, lead.s, lead.braking = 1, 5.0, True
+        tr.update(0.05, 100.0, 0.0, (), ())
+        self.assertTrue(tr._exit_blocked(driver, 3.0))
+
     def test_through_car_does_not_stop_again_when_signal_plane_is_upstream_of_short_edge(self):
         tr = setup(road(0, 1, (90, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (100, -65), (100, 0), ow=True, lanes=1),

@@ -4953,7 +4953,8 @@ class Traffic:
             on_edge.setdefault(k, []).append(c)
             lk = (*k, c.lidx)
             rear = c.s - vehicles.HALF_L[c.kind]
-            occ.setdefault(lk, []).append((rear, c.v, c.v >= 1.5 and c.blk is None))
+            # A car already braking may stop before its rear clears the box.
+            occ.setdefault(lk, []).append((rear, c.v, c.v >= 1.5 and c.blk is None and not c.braking))
             if c.v < 0.5:
                 queue[k] = queue.get(k, 0) + 1
             rem = e["len"] - c.s
