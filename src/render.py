@@ -612,9 +612,24 @@ class Renderer:
             for offset, spec in enumerate(batch, start + 1):
                 if spec[0] == "car":
                     self.ai_model(*spec[1:])
+                    self._wheels(spec[1])                     # wheel / axle meshes too: their first sight no longer hitches
                 elif self._cached_ped(spec[1:]) is None:
                     self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
                 progress(offset, len(specs))
+
+    def _wheels(self, kind, budget=False):
+        """(front wheel, rear axles) of a kind, built once; with budget=True None while this frame's build budget is spent."""
+        fw, ra = self.front_wheels.get(kind), self.rear_axle_models.get(kind)
+        if fw is not None and ra is not None:
+            return fw, ra
+        if budget and self._built >= self.BUILD_BUDGET:
+            return None
+        self._built += 1
+        if fw is None:
+            fw = self.front_wheels[kind] = gl3d.front_wheel(kind) if kind not in vehicles.FLY else (0, 0, 0, None)
+        if ra is None:
+            ra = self.rear_axle_models[kind] = gl3d.rear_axles(kind)
+        return fw, ra
 
     def ai_model(self, kind, color):
         key = (kind, color)
@@ -1536,9 +1551,10 @@ class Renderer:
                     tm_.transform = rl.matrix_multiply(Lt_, M)
                     rl.draw_model(tm_, V3(0, 0, 0), 1.0, tint)
                     tm_.transform = oldt_[0]
-            fw = self.front_wheels.get(kind)
-            if fw is None:
-                fw = self.front_wheels[kind] = gl3d.front_wheel(kind) if kind not in vehicles.FLY else (0, 0, 0, None)
+            wa = self._wheels(kind, budget=True)
+            if wa is None:                                   # over this frame's build budget: wheels follow next frame
+                continue
+            fw, ra = wa
             wx, wr, hz, wm = fw
             if wm is None:
                 continue
@@ -1547,9 +1563,6 @@ class Renderer:
                 wheels.add(wm, rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_z(-sp_), rl.matrix_rotate_y(-ang)),
                                                                      rl.matrix_translate(wx, wr, sd)), M), tint)     # all wheels of a kind: one draw call
             if True:                                         # the other axles: one model per axle, spun about its own centre
-                ra = self.rear_axle_models.get(kind)
-                if ra is None:
-                    ra = self.rear_axle_models[kind] = gl3d.rear_axles(kind)
                 for i_, (ax_, rr_, _z, am_) in enumerate(ra):
                     if am_ is None:
                         continue
