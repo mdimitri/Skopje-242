@@ -104,6 +104,8 @@ class Body:
         self.fire_lvl = 1.0          # flames left (the fire brigade brings it down to 0)
         self.rotor = 0.0             # helicopter: main rotor angle (rad)
         self.rpm = 0.0               # helicopter: rotor speed 0..1 (spins up while someone sits in it)
+        self.spot_yaw = 0.0
+        self.spot_pitch = 0.28
         self.door = 0.0              # driver's door: 0 shut .. 1 wide open (carjack animation, drawn by the renderer)
 
     def signal_turn(self, signal, dt):
