@@ -256,7 +256,7 @@ When a direct build finds the world version, stage fingerprints, and manifest fi
 
 `src/world.py` declares semantic part names and validates manifest-recorded file sizes before loading. `tools/build_world.py` writes the format and world version. `tools/pack_world.py` includes manifest-listed files, `compounds.json` when present, and an explicit set of OSM inputs consumed at runtime. Pack format and world version metadata are distinct, and `tools/world_pack.json` carries release download metadata and a digest. When touching a world file, inspect stage output, writer/manifest, runtime loader, packer, and downloader. A local world can work while a distributable pack omits a required file.
 
-`World.ground_y` memoizes exact coordinate queries in a bounded 32,768-entry cache per `World`; `World.on_island` and `World.pedestrian_ground` also memoize static 0.5 m and 0.25 m grid cells in bounded 131,072-entry caches. Their terrain, surface, and road-height inputs are fixed after world loading.
+`World.ground_y` memoizes exact coordinate queries in a two-generation 32,768-entry cache per `World`; `World.on_island` and `World.pedestrian_ground` also memoize static 0.5 m and 0.25 m grid cells in bounded 131,072-entry caches. Their terrain, surface, and road-height inputs are fixed after world loading.
 
 ### Text files
 

@@ -197,6 +197,7 @@ class World:
 
     def _init(self, path, progress, on_part, lean):
         self._ground_y_cache = {}
+        self._ground_y_prev = {}
         self._road_surface_cache = {}
         self._rs_last = (None, None)
         self._island_cache = {}
@@ -665,9 +666,19 @@ class World:
         height = cache.get(key, _GROUND_MISS)
         if height is not _GROUND_MISS:
             return height
+        prev = getattr(self, "_ground_y_prev", None)
+        if prev:
+            height = prev.get(key, _GROUND_MISS)
+            if height is not _GROUND_MISS:
+                if len(cache) >= 32768:
+                    self._ground_y_prev = cache
+                    cache = self._ground_y_cache = {}
+                cache[key] = height
+                return height
         height = self._ground_y_uncached(x, y)
         if len(cache) >= 32768:
-            cache.clear()
+            self._ground_y_prev = cache
+            cache = self._ground_y_cache = {}
         cache[key] = height
         return height
 
