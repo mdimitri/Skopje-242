@@ -485,6 +485,9 @@ class Transit:
         sim = self.sim
         fx, fy = sim.focus()[:2]
         self.t -= dt
+        grid = self._veh_grid = {}                                   # 32 m cells of traffic cars and bodies: buses query only their neighbourhood
+        for o in (*getattr(getattr(sim, "traffic", None), "cars", ()), *sim.bodies):
+            grid.setdefault((int(o.x // 32), int(o.y // 32)), []).append(o)
         for bus in list(self.buses):
             b = bus.body
             far = math.hypot(b.x - fx, b.y - fy) > DESPAWN
@@ -694,17 +697,27 @@ class Transit:
         thr = 0.0 if stopped else max(-1.0, min(1.0, (v - vf) * 0.5))
         b.ctl = (thr, max(-1.0, min(1.0, err * 1.6)), stopped)
 
+    def _vehicles_near(self, x, y, r):
+        """Traffic cars and bodies within about r m (from this tick's grid; the full lists without one)."""
+        grid = getattr(self, "_veh_grid", None)
+        if grid is None:
+            sim = self.sim
+            return (*getattr(getattr(sim, "traffic", None), "cars", ()), *getattr(sim, "bodies", ()))
+        r += 4.0                                                     # things move a little between ticks
+        out = []
+        for cx in range(int((x - r) // 32), int((x + r) // 32) + 1):
+            for cy in range(int((y - r) // 32), int((y + r) // 32) + 1):
+                out.extend(grid.get((cx, cy), ()))
+        return out
+
     def _swept_traffic_gap(self, b, speed):
         """Check the actual turning footprint, including the rear section as the bus swings past another car."""
         if speed < 0.8:
             return None
-        sim = self.sim
-        traffic = getattr(getattr(sim, "traffic", None), "cars", ())
-        bodies = getattr(sim, "bodies", ())
         hx, hy = math.cos(b.h), math.sin(b.h)
         radius = 15.0 + speed * 1.45
         obstacles = []
-        for o in (*traffic, *bodies):
+        for o in self._vehicles_near(b.x, b.y, radius):
             dx, dy = o.x - b.x, o.y - b.y
             if o is b or dx * dx + dy * dy > radius * radius:
                 continue
@@ -775,7 +788,7 @@ class Transit:
                 b.x, b.y, b.h, b.trh, b.tra = previous
                 b.vx, b.vy, b.braking, b.bus_reverse = 0.0, 0.0, True, 0.0
                 return
-        for o in (*self.sim.traffic.cars, *self.sim.bodies):
+        for o in self._vehicles_near(b.x, b.y, 2 * max(actors._RAD) + 0.25):
             radius = actors._RAD[b.kind] + actors._RAD[o.kind] + 0.25
             if o is b or (b.x - o.x) ** 2 + (b.y - o.y) ** 2 > radius * radius:
                 continue
