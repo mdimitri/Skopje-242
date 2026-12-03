@@ -79,7 +79,7 @@ def unpack(d):
                         break
                     out.write(b)
                     done += len(b)
-                    frac(0.75 + 0.24 * done / tot, rel)
+                    frac(0.75 + 0.24 * done / tot, "files")
             os.replace(dest + ".new", dest)
     shutil.rmtree(WORLD, ignore_errors=True)
     os.replace(tmp, WORLD)

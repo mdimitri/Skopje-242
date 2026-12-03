@@ -50,7 +50,7 @@ MK_PART = {"meta": "основни податоци", "areas": "површини
 MK_NOTE = {"textures": "Текстури", "tree meshes": "Модели на дрвјата", "overview mesh": "Мрежа за прегледната мапа", "car & pedestrian models": "Модели на возила и пешаци",
            "your character": "Те облекувам тебе, јунаку", "pickups & weapons": "Предмети и оружје", "simulation": "Го палам градот",
            "pavement grid": "Мрежа на тротоарите", "traffic lights": "Ги палам семафорите", "sound": "Го вклучувам озвучувањето", "collision ready": "Судирите се подготвени",
-           "routing graph": "Сообраќајна мрежа", "cached": "од кешот", "land use & parks": "Паркови и површини", "rivers": "Реки",
+           "routing graph": "Сообраќајна мрежа", "emergency routing": "Маршрути за итни служби", "cached": "од кешот", "land use & parks": "Паркови и површини", "rivers": "Реки",
            "roads": "Улици", "bridges": "Мостови", "buildings": "Згради", "trees": "Дрвја", "saving the map": "Ја зачувувам мапата"}
 MK_RE = [(re.compile(r"^(\w+): reading (\d+)/(\d+) MB$"), lambda m: f"Читам {MK_PART.get(m[1], m[1])}: {m[2]}/{m[3]} {T.MB}"),
          (re.compile(r"^(\w+): unpacking$"), lambda m: f"Распакувам {MK_PART.get(m[1], m[1])}"),
@@ -62,6 +62,8 @@ MK_RE = [(re.compile(r"^(\w+): reading (\d+)/(\d+) MB$"), lambda m: f"Читам
 # what the running build step is making now (progress.span / Bar notes of the build tools)
 MK_SUB = {"geometry": "геометрија", "checking what changed": "проверувам што е сменето", "saving": "запишувам на диск", "cables": "кабли меѓу згради", "road paint": "боење на патиштата", "reading the map": "ја читам мапата", "monument": "споменик", "statues": "статуи", "meshes into the map": "ги ставам моделите во градот", "car parks": "паркинзи", "parked cars": "паркирани коли", "worn paths": "утрвени пешачки патеки", "tree meshes": "модели на дрвја", "lamp meshes": "модели на улични светилки", "rivers": "реки", "fire escapes": "пожарни скали",
           "roof jumps": "скокови меѓу покриви", "bridges over tunnels": "мостови над тунели", "quays": "кеј покрај реките", "roads joined": "спојувам улици", "junctions": "крстосници", "edges": "сообраќајни врски", "rounded corners": "заоблени агли",
+          "road candidate": "изработка на коловозите", "junction designer": "изработка на крстосниците", "lane arrows": "стрелки за насока", "files": "датотеки",
+          "map": "мапа", "bmesh": "3Д модели на зградите", "graph": "сообраќајна мрежа", "roads3d": "патишта во 3Д", "road_controls": "семафори и пешачки премини",
           "ways under bridges": "патишта под мостовите", "decks": "коловози на мостовите", "neighbourhoods": "населби",
           "trees and lamps from the map": "дрвја и светилки од мапата", "lane grid": "мрежа на лентите", "lamps": "светилки",
           "trees": "дрвја", "posts": "столбчиња", "pavements": "тротоари", "asphalt": "асфалт", "collision posts": "судири со столбчиња",
