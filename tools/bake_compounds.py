@@ -1,5 +1,6 @@
 """Bake the police stations' and army barracks' layout (fences, gates, bunkers, parked vehicles) into a built world:
 writes <world>/compounds.json, which the game loads instead of placing them itself, so every player has the same layout.
+The world manifest fingerprints its inputs so an unchanged layout can be copied from the preceding build.
 
     python tools/bake_compounds.py [--world data/cache/world] [--src data/osm]
 """
@@ -13,7 +14,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-WORLD_INPUTS = ("meta.pkl", "edges.pkl", "buildings.pkl", "props.pkl", "surf.pkl", "terrain.pkl")
+WORLD_INPUTS = ("meta.pkl", "edges.pkl", "buildings.pkl", "surf.pkl", "terrain.pkl")
 SOURCE_INPUTS = ("areas.json", "map_pois.json", "map_poi_kinds.json")
 SOURCE_CODE = ("src/compounds.py", "src/world.py", "src/roadwidth.py", "src/crosswalks.py", "src/vehicles.py", "src/geo.py",
                "tools/bake_compounds.py")
@@ -37,18 +38,33 @@ def _cache_key(world_dir, src_dir, layout_version):
                     h.update(block)
         except OSError:
             h.update(b"<missing>")
+    props_path = os.path.join(world_dir, "props.pkl")
+    h.update(b"\0world/props-layout")
+    try:
+        with open(props_path, "rb") as f:
+            props = pickle.load(f)
+        h.update(pickle.dumps((props.get("xwalks", ()), props.get("junction_cores", ())), protocol=pickle.HIGHEST_PROTOCOL))
+    except OSError:
+        h.update(b"<missing>")
     return h.hexdigest()
 
 
-def _reuse_layout(old_dir, world_dir, out, key):
+def _reuse_layout(old_dir, out, key, src_dir, layout_version):
     if not old_dir or not os.path.isfile(os.path.join(old_dir, "manifest.json")):
         return False
     try:
         with open(os.path.join(old_dir, "manifest.json"), encoding="utf-8") as f:
             cached = json.load(f)
         old_out = os.path.join(old_dir, os.path.basename(out))
-        if cached.get("compound_layout_key") != key or not os.path.isfile(old_out):
+        if not os.path.isfile(old_out):
             return False
+        with open(old_out, encoding="utf-8") as f:
+            if json.load(f).get("version") != layout_version:
+                return False
+        old_key = cached.get("compound_layout_key")
+        if old_key != key:
+            if old_key is not None or _cache_key(old_dir, src_dir, layout_version) != key:
+                return False
         if os.path.abspath(old_out) != os.path.abspath(out):
             shutil.copy2(old_out, out)
         return True
@@ -78,7 +94,7 @@ def main():
     out = os.path.join(a.world, compounds.BAKED)
     progress.phase("baking compounds")
     key = _cache_key(a.world, a.src, compounds.LAYOUT_V)
-    if _reuse_layout(a.reuse_from, a.world, out, key):
+    if _reuse_layout(a.reuse_from, out, key, a.src, compounds.LAYOUT_V):
         _write_cache(a.world, key)
         progress.frac(1.0, "reused unchanged compound layout")
         print(f"[bake] reused compounds -> {out}")

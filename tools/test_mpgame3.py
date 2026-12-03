@@ -1,4 +1,4 @@
-"""Three players (host + two guests) over loopback UDP: actions of one guest reach the other guest through the host.
+"""Four players (host + three guests) over loopback UDP: actions of one guest reach the others through the host.
 Usage: python3 tools/test_mpgame3.py <world_dir>"""
 import math, os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
@@ -8,7 +8,7 @@ from world import World
 from actors import Sim
 
 world = World(sys.argv[1], lambda f, note="": None)
-names = ["Домаќин", "Гостин1", "Гостин2"]
+names = ["Домаќин", "Гостин1", "Гостин2", "Гостин3"]
 profs, sims = [], []
 for i, n in enumerate(names):
     p = mpprofile.Profile("/nonexistent/p.json"); p.name, p.uid = n, "u%d" % i
@@ -26,6 +26,7 @@ def pump(n=1, cond=None):
         if cond and cond(): return True
     return False
 assert pump(600, lambda: all(g.state == "lobby" for g in guests))
+assert len(host.players) == 4, host.players
 host.set_cfg(ff=True)
 host.set_ready(True)
 for g_ in guests: g_.set_ready(True)
@@ -42,15 +43,15 @@ def frames(n):
         for s in sims: s.update(dt, IDLE, 2)
         for g in games: g.update(dt)
         time.sleep(0.003)
-hs, g1s, g2s = sims
+hs, g1s, g2s, g3s = sims
 hx, hy = hs.focus()[:2]
-for s in (g1s, g2s):
+for s in (g1s, g2s, g3s):
     nw = world.nearest_walk_point(hx + 5, hy + 5, 400)
     x, y, _a, _b = world.edge_point(world.edges[nw[0]], nw[1])
     w = s.walker; w.x, w.y, w.lx, w.ly, w.az = x, y, x, y, world.ground_y(x, y)
 frames(150)
 print("auth:", games[0].auth)
-assert len(set(games[0].auth.values())) == 1 and g1s.client and g2s.client
+assert len(games[0].auth) == 4 and len(set(games[0].auth.values())) == 1 and all(s.client for s in sims[1:])
 # guest 1 punches guest 2: guest 2 loses health and sees guest 1's punch frame
 w1, w2 = g1s.walker, g2s.walker
 w1.x, w1.y = w2.x - 1.0, w2.y; w1.lx, w1.ly = w1.x, w1.y; w1.h = 0.0
@@ -75,4 +76,4 @@ other = games[2].peds.get(wid, {}).get("obj")
 print("ped: host hp %.0f mode %s, guest2 sees mode %s" % (real.hp, real.mode, other.mode if other else None))
 assert real.hp < 40 or real.mode != "walk"
 assert other is not None and other.mode == real.mode
-print("OK 3 players")
+print("OK 4 players")

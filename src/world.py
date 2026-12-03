@@ -17,6 +17,7 @@ import vehicles
 
 PARK_TREE_KEEP = 0.2          # share of park / wood trees that stay (performance); street trees are all kept
 PARK_TREE_NEIGHBOURS = 8      # trees within the 3x3 cells (8 m) around one for it to count as a park / wood tree (park spacing 5.5 m, streets 15+ m)
+_GROUND_MISS = object()
 
 
 def thin_park_trees(ta):
@@ -195,6 +196,7 @@ class World:
                 gc.enable()
 
     def _init(self, path, progress, on_part, lean):
+        self._ground_y_cache = {}
         _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
@@ -621,6 +623,18 @@ class World:
 
     def ground_y(self, x, y):
         """Height of the walkable surface on the ground here: terrain + asphalt / pavement build-up."""
+        cache = self._ground_y_cache
+        key = (x, y)
+        height = cache.get(key, _GROUND_MISS)
+        if height is not _GROUND_MISS:
+            return height
+        height = self._ground_y_uncached(x, y)
+        if len(cache) >= 32768:
+            cache.clear()
+        cache[key] = height
+        return height
+
+    def _ground_y_uncached(self, x, y):
         st = self.tstep                                         # (th() inlined: this is called thousands of times per frame)
         dx, dy = x + self.hx, y + self.hy
         fx, fy = dx / st, dy / st

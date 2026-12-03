@@ -2,8 +2,8 @@
 
     python tools/pack_world.py [--world data/cache/world] [--osm data/osm] [--out dist/skopje242-world.zip]
 
-Contents: world/ (manifest.json + every file the manifest lists, nothing else: no overview cache, no stage cache) and the three
-small data/osm files the game reads while playing (osm/transit.json, map_pois.json, map_poi_kinds.json), plus world/pack.json.
+Contents: world/ (manifest.json + every file the manifest lists, plus compounds.json when present; no overview or stage cache) and
+the three small data/osm files the game reads while playing (osm/transit.json, map_pois.json, map_poi_kinds.json), plus world/pack.json.
 Never packed: text/, settings, saves, photos, photogram.json (it is baked into the world already).
 Writes tools/world_pack.json (url, size, sha256): the game reads it to download and verify the pack.
 """
@@ -30,11 +30,13 @@ def main():
         if os.path.getsize(os.path.join(a.world, fn)) != size:
             sys.exit(f"{fn}: wrong size, the world is incomplete")
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
-    total = sum(man["sizes"].values())
+    files = ["manifest.json"] + list(man["sizes"])
+    sidecars = [fn for fn in ("compounds.json",) if os.path.isfile(os.path.join(a.world, fn))]
+    total = sum(os.path.getsize(os.path.join(a.world, fn)) for fn in files + sidecars)
     done = 0
     with zipfile.ZipFile(a.out + ".tmp", "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         z.writestr("world/pack.json", json.dumps({"format": 1, "world_version": man["version"]}))
-        for fn in ["manifest.json"] + list(man["sizes"]):
+        for fn in files + sidecars:
             z.write(os.path.join(a.world, fn), "world/" + fn)
             done += os.path.getsize(os.path.join(a.world, fn))
             print(f"\r{done / total * 100:5.1f}%  {fn}".ljust(60), end="", flush=True)

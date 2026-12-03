@@ -6,8 +6,14 @@ import mp, mpgame, mpprofile
 mp.net.ensure_firewall = lambda: None
 from world import World
 from actors import Sim
+from types import SimpleNamespace
+import places
 
 world = World(sys.argv[1], lambda f, note="": None)
+spawn_probe = Sim(world, random.Random(99), 60, 40)
+for spawn_i in range(len(places.FALLBACK)):
+    assert mpgame.spawn(spawn_probe, world, SimpleNamespace(start_info={"spawn": spawn_i}, pid=0)) is not None, spawn_i
+print("0 all %d multiplayer spawn locations resolve" % len(places.FALLBACK))
 
 def mk(name, uid, seed):
     p = mpprofile.Profile("/nonexistent/p.json"); p.name, p.uid = name, uid

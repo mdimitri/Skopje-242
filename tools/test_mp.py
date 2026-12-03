@@ -2,6 +2,7 @@
 import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import mp, mpprofile as profile
+import places
 mp.net.ensure_firewall = lambda: None
 
 def prof(name, uid):
@@ -22,7 +23,11 @@ assert sorted(p["name"] for p in h.players.values()) == ["Ана", "Кико", "
 g[3].join({"addr": ["127.0.0.1", h.net.port], "lan": True}); pump([h] + g, 2)
 assert g[3].state == "closed" and g[3].error == "Игрот е полн", (g[3].state, g[3].error)
 g[0].send_chat("Ајде кај Кале"); g[1].set_color(0); g[1].set_color(1)
-h.set_cfg(spawn=3, ff=True); pump([h] + g, 0.6)
+for spawn in range(len(places.FALLBACK)):
+    ff = bool(spawn & 1)
+    h.set_cfg(spawn=spawn, ff=ff); pump([h] + g[:3], 0.2)
+    assert all(s.cfg == {"spawn": spawn, "ff": ff, "lock": False} for s in [h] + g[:3]), (spawn, [s.cfg for s in [h] + g[:3]])
+h.set_cfg(spawn=3, ff=True); pump([h] + g, 0.4)
 assert all(s.chat and s.chat[-1][1] == "Ајде кај Кале" for s in [h] + g[:3])
 assert g[1].cfg == {"spawn": 3, "ff": True, "lock": False}
 cols = [p["color"] for p in h.players.values()]; assert len(set(cols)) == 4, cols

@@ -364,6 +364,29 @@ def run(argv=None):
     version = ns["VERSION"]
     fps = fingerprints(a.src, version=version)
     names = [n for n, _ in fps]
+    force = os.environ.get("SK242_REBUILD_FROM")
+    if not force:
+        try:
+            with open(os.path.join(a.out, "manifest.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+            sizes = manifest["sizes"]
+            required = ("meta.pkl", "areas.pkl", "roads.pkl", "edges.pkl", "buildings.pkl", "props.pkl",
+                        "chunks.pkl", "surf.pkl", "terrain.pkl", "meshes.bin")
+            current_fps = {name: fp for name, fp in fps if name != "write"}
+            current = (manifest.get("version") == version and manifest.get("stages") == current_fps
+                       and all(name in sizes and os.path.getsize(os.path.join(a.out, name)) == int(sizes[name]) for name in required))
+        except (OSError, ValueError, TypeError, KeyError):
+            current = False
+        if current:
+            print("[stages] world matches source; skipping geometry rewrite")
+            phase("baking compounds")
+            import subprocess
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bake_compounds.py"), "--world", a.out, "--src", a.src,
+                                "--reuse-from", a.out])
+            if r.returncode:
+                print("[build] compounds bake failed: the game will place them on first load")
+            frac(1.0, "world is current")
+            return
     stored = {}
     try:
         stored = json.load(open(os.path.join(cache, "stages.json")))
@@ -375,7 +398,6 @@ def run(argv=None):
     state = _State()
     state.diff(ns)                                        # baseline: whatever the prelude made needs no snapshot
     modbase = {k: v for k, v in state.known.items() if k in modnames}
-    force = os.environ.get("SK242_REBUILD_FROM")
     forced = names.index(force) if force in names else len(names)
     os.makedirs(cache, exist_ok=True)
     os.environ["SK242_ROAD_CACHE"] = os.path.join(cache, "roadtiles")      # tools/road_cache.py

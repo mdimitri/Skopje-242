@@ -244,11 +244,15 @@ Current markers in `tools/build_world.py` establish stage ownership. Recheck nam
 
 Exact dependencies are expressed by `stage(name, data=...)` declarations and code analysis in `tools/stages.py`. For a data file to invalidate a stage, verify it is declared or included by the runner's broader fingerprint rules.
 
+When a direct build finds the world version, stage fingerprints, and manifest file sizes current, it skips rewriting the unchanged world and refreshes the compound sidecar.
+
 ## Data contracts and compatibility
 
 ### World files
 
-`src/world.py` declares semantic part names and validates manifest-recorded file sizes before loading. `tools/build_world.py` writes the format and world version. `tools/pack_world.py` includes manifest-listed files plus an explicit set of OSM inputs consumed at runtime. Pack format and world version metadata are distinct, and `tools/world_pack.json` carries release download metadata and a digest. When touching a world file, inspect stage output, writer/manifest, runtime loader, packer, and downloader. A local world can work while a distributable pack omits a required file.
+`src/world.py` declares semantic part names and validates manifest-recorded file sizes before loading. `tools/build_world.py` writes the format and world version. `tools/pack_world.py` includes manifest-listed files, `compounds.json` when present, and an explicit set of OSM inputs consumed at runtime. Pack format and world version metadata are distinct, and `tools/world_pack.json` carries release download metadata and a digest. When touching a world file, inspect stage output, writer/manifest, runtime loader, packer, and downloader. A local world can work while a distributable pack omits a required file.
+
+`World.ground_y` memoizes exact coordinate queries in a bounded 32,768-entry cache per `World`; its terrain and road-height inputs are fixed after world loading.
 
 ### Text files
 
