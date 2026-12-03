@@ -2644,6 +2644,28 @@ class Traffic:
                 self.turn_links[i] = group
         self.single_file = {i: width for i, e in enumerate(world.edges)
                             if e["drive"] and (width := self._single_file_width(e)) < 5.0}
+        rev_in, out_n, dead, q = {}, {}, set(), []
+        for ei, e in enumerate(world.edges):
+            if not e["drive"]:
+                continue
+            for d in ((1,) if e["ow"] else (1, -1)):
+                dest = e["b" if d == 1 else "a"]
+                rev_in.setdefault(dest, []).append((ei, d))
+                exits = sum(1 for o in world.out.get(dest, ()) if o[0] != ei)
+                out_n[(ei, d)] = exits
+                if not exits:
+                    dead.add((ei, d))
+                    q.append((ei, d))
+        while q:
+            ei, d = q.pop()
+            src = world.edges[ei]["a" if d == 1 else "b"]
+            for pe, pd in rev_in.get(src, ()):
+                if pe != ei and (pe, pd) not in dead:
+                    out_n[(pe, pd)] -= 1
+                    if out_n[(pe, pd)] <= 0:
+                        dead.add((pe, pd))
+                        q.append((pe, pd))
+        self.dead_moves = dead
 
     @staticmethod
     def lanes_of(e, direction=1):
@@ -2883,8 +2905,11 @@ class Traffic:
             good = [o for o in opts if o[0] == ei]
         if not good:
             return None
-        onward = [o for o in good if any(k[0] != o[0] for k in w.out.get(w.edges[o[0]]["b" if o[1] == 1 else "a"], ()))]
+        onward = [o for o in good if o not in self.dead_moves]
         good = onward or good
+        if e["cls"] != "service" and c.stn is None:
+            streets = [o for o in good if w.edges[o[0]]["cls"] != "service"]
+            good = streets or good
         main = [o for o in good if w.edges[o[0]]["a"] in w.main and w.edges[o[0]]["b"] in w.main]
         good = main or good
         h0 = self._head(e, d, True)
@@ -3099,7 +3124,8 @@ class Traffic:
                 found.append(rng.choice(lst))
         if not found:
             return
-        ei = rng.choices(found, [road_pull(w.edges[i]) for i in found])[0]
+        pool = [i for i in found if w.edges[i]["cls"] != "service"] or found
+        ei = rng.choices(pool, [road_pull(w.edges[i]) for i in pool])[0]
         e = w.edges[ei]
         if ei in self.internal_links:
             return
@@ -3108,6 +3134,11 @@ class Traffic:
         c = Car()
         c.e = ei
         c.d = 1 if (e["ow"] or rng.random() < .5) else -1
+        if (ei, c.d) in self.dead_moves:
+            if not e["ow"] and (ei, -c.d) not in self.dead_moves:
+                c.d = -c.d
+            elif len(w.edges) > 4:
+                return
         c.s = rng.uniform(0, e["len"])
         c.lidx = rng.randrange(lane_count(e, c.d))
         self._set_lane(c, e)
