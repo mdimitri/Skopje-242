@@ -2326,7 +2326,7 @@ class Peds:
                         else:
                             p.vx = p.vy = 0.0
                         if not p.encounter_spoke and (distance <= 1.5 or p.encounter < 2.5):
-                            if not convo.allowed(p.convo_tree, getattr(self.sim, "lang", 1)):
+                            if not p.convo_tree or not convo.allowed(p.convo_tree, getattr(self.sim, "lang", 1)):
                                 p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng, getattr(self.sim, "lang", 1))
                             ev("shout", text=convo.opener(p.convo_tree), x=p.x, y=p.y, who=vehicles.ped_who(p), encounter=True)
                             p.encounter_spoke = True

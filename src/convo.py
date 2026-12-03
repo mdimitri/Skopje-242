@@ -15,7 +15,7 @@ _MAX_CHOICES = 5
 
 
 def allowed(tid, lang):
-    return L.TREES[tid].get("min_lang", 0) <= lang
+    return bool(tid in L.TREES and L.TREES[tid].get("min_lang", 0) <= lang)
 
 
 def pick(style, rng=random, lang=1):

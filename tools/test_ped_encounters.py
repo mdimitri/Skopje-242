@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import actors
+import convo
 import talk
 import vehicles
 
@@ -37,7 +38,8 @@ class Encounters(unittest.TestCase):
         self.assertAlmostEqual(abs(self.p.h), math.pi)
         self.assertTrue(self.p.encounter_spoke)
         self.assertEqual(len(self.events), 1)
-        self.assertIn(self.events[0][1]["text"], [talk.encounter_line("open", random.Random(i)) for i in range(20)])
+        self.assertEqual(self.events[0][1]["text"], convo.opener(self.p.convo_tree))
+        self.assertTrue(self.events[0][1].get("encounter"))
 
     def test_three_bumps_trigger_fight(self):
         for _ in range(2):
