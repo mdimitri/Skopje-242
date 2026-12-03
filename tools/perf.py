@@ -40,6 +40,7 @@ ap.add_argument("--prof", action="store_true")
 ap.add_argument("--trace", action="store_true", help="save frame-level exclusive timings and worker telemetry")
 ap.add_argument("--gpu", action="store_true", help="record a separate OpenGL timestamp diagnostic (adds batch flushes)")
 ap.add_argument("--windowed", action="store_true", help="force windowed mode for comparable captures")
+ap.add_argument("--background", action="store_true", help="run in a hidden window without taking focus")
 ap.add_argument("--audio", action="store_true", help="include audio device and mixer work")
 ap.add_argument("--tag", default="")
 ap.add_argument("extra", nargs="*", help="more arguments for main.py (after --)")
@@ -72,6 +73,9 @@ game += a.extra
 sys.argv = game
 os.chdir(ROOT)
 
+import gpu_choice  # noqa: E402
+gpu_choice.prepare()  # relaunch before installing the profiler and catching SystemExit
+
 import pyray as rl  # noqa: E402
 from perf_gl import GpuTimeline  # noqa: E402
 try:
@@ -80,7 +84,8 @@ except ImportError:
     pass
 
 _scf = rl.set_config_flags
-rl.set_config_flags = lambda f: _scf(f & ~rl.FLAG_VSYNC_HINT)   # never wait for the monitor
+background = (rl.FLAG_WINDOW_HIDDEN | rl.FLAG_WINDOW_ALWAYS_RUN | rl.FLAG_WINDOW_UNFOCUSED) if a.background else 0
+rl.set_config_flags = lambda f: _scf((f & ~rl.FLAG_VSYNC_HINT) | background)
 _stf = rl.set_target_fps
 rl.set_target_fps = lambda n: _stf(0)
 
@@ -92,7 +97,7 @@ def _settings(self, *x, **kw):
     self["debug_chase"] = a.view in ("chase", "heli")  # in memory only, settings.json is not written
     if a.stress:
         self["traffic"] = self["peds"] = len(settings_mod.DENSITY) - 1
-    if a.windowed:
+    if a.windowed or a.background:
         self["fullscreen"] = False
     if a.no_dof:
         self["dof"] = False
@@ -368,7 +373,7 @@ valid_scene = len(scene_frames) == len(F) and all(
     scene["mode"] == expected_mode and (a.view != "heli" or scene["airborne"]) for scene in scene_frames)
 if not valid_scene:
     errors["scenario"] = "The requested player mode or airborne helicopter did not persist for the capture"
-out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings",
+out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", renderer=gpu_choice.active,
            settings=effective_settings, world=a.world, frames=len(F), hour=a.hour, audio=a.audio,
            startup_s=round(state["startup_s"], 2), complete=len(F) >= a.frames - a.warm and not exit_code,
            frame_ms=dict(mean=round(statistics.mean(ft), 2), median=round(statistics.median(ft), 2),

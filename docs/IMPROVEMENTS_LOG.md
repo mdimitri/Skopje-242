@@ -1,0 +1,15 @@
+# Skopje 242 — Continuous Improvements Log
+
+Baseline captured at `v5.06` (`Build 1543`, commit `28abd90`, RTX 4070 Laptop GPU, `1920x1080`, `data/cache/world`):
+- **Chase Driving (`wave1_chase_base`)**: `32.36 ms` mean (`30.9 fps`), median `31.35 ms`, p95 `47.15 ms`, worst `100.15 ms` (hitch frame 68: `render._draw_vehicle_models 46.2 ms`), `startup_s: 31.91 s` (`Sim + pavement grid + emergency routing 15.37 s`), GPU `scene: 6.85 ms`, `before sun: 1.50 ms`, `stream: 1.34 ms`, `composite: 0.50 ms`.
+- **Chase Foot (`wave1_foot_base`)**: `34.73 ms` mean (`28.8 fps`), median `32.01 ms`, p95 `50.04 ms`, worst `87.11 ms` (`render._draw_vehicle_models 44.6-48.8 ms`), `startup_s` includes `Sim + pavement grid + emergency routing 22.09 s`.
+- **Multi-District Traffic Audit (`logs/traffic_wave1_base.jsonl`, 3 seeds × 3 districts)**:
+  - `Центар`: `runover: 2` (seed 2), all other faults `0` across seeds 1–3.
+  - `Карпош`: `jam: 5` (seed 1), `uturn: 6, 8, 11` (total `25`), `loop: 0, 1, 2` (total `3`).
+  - `Аеродром`: `jam: 12, 11, 17` (total `40`), `tailgate: 1` (seed 1).
+
+## Improvements
+
+| ID | Target Ver | Category | Symptom & Root Cause | Fix & Files | Verification |
+| --- | --- | --- | --- | --- | --- |
+| `#00001` | `v5.07` | CPU Perf / Tooling | `tools/perf.py` took window focus during captures and skipped `gpu_choice.prepare()` on launch; `Selfie.tunnel` iterated every underpass polyline segment per frame (`0.382s / 240 frames`). | Added `--background` hidden/unfocused flags + `gpu_choice.prepare()` in `tools/perf.py`; cached `_camera_path` AABB `(x0, y0, x1, y1, P, roof, cum)` in `Selfie.tunnel` (`src/selfie.py`). | `perf.py --background --frames 360` completed cleanly on RTX 4070 without stealing focus (`32.36 ms` baseline). |

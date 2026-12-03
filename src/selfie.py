@@ -81,14 +81,21 @@ class Selfie:
         """-> (blend 0..1, heading) when o is down in a covered road underpass: 0 -> 1 over the first 10% of its length, back over the last 10%."""
         best = (0.0, 0.0)
         for u in getattr(world, "underpass", None) or ():
-            P = u.get("camera_pts", u["pts"])
-            roof = u.get("camera_roof", u["roof"])
-            cum = u.get("_cum")
-            if cum is None:
+            path = u.get("_camera_path")
+            if path is None:
+                P = u.get("camera_pts", u["pts"])
+                if len(P) < 2:
+                    continue
+                roof = u.get("camera_roof", u["roof"])
                 cum = [0.0]
                 for (ax, ay), (bx, by) in zip(P, P[1:]):
                     cum.append(cum[-1] + math.hypot(bx - ax, by - ay))
-                u["_cum"] = cum
+                xs, ys = zip(*P)
+                r = u["hw"]
+                path = u["_camera_path"] = (min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r, P, roof, cum)
+            x0, y0, x1, y1, P, roof, cum = path
+            if not (x0 <= o.x <= x1 and y0 <= o.y <= y1):
+                continue
             L = cum[-1]
             if L < 1.0:
                 continue
