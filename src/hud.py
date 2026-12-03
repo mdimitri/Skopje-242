@@ -534,9 +534,7 @@ class Hud:
             row_h_ = int(24 * scale_)
             box_w_ = min(sw - 32, int(900 * scale_))
             charges_ = info_.get("charges", [])
-            rows_ = []
-            for i_ in range(0, len(charges_), 2):
-                rows_.append(charges_[i:i_ + 2])
+            rows_ = [charges_[i_:i_ + 2] for i_ in range(0, len(charges_), 2)]
             bail_lines_ = font.wrap(f"Пуштен си со кауција од {info_.get('bail', 0):,} денари до судење.", body_size_, box_w_ - 64)
             friend_ = info_.get("guarantor")
             friend_lines_ = font.wrap(f"Пријателот {friend_} гарантира за тебе, ова да ти е последен пат!" if friend_ else "", body_size_, box_w_ - 64) if friend_ else []
