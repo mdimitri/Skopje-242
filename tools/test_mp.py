@@ -2,6 +2,7 @@
 import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import mp, mpprofile as profile
+mp.net.ensure_firewall = lambda: None
 
 def prof(name, uid):
     p = profile.Profile("/nonexistent/p.json"); p.name, p.uid = name, uid; return p
@@ -78,20 +79,24 @@ pump([h] + g + [gl], 3, lambda: gl.state == "playing")
 assert gl.state == "playing" and gl.start_info == h.start_info and len(h.players) == 4 and h.late == [max(h.players)], (gl.state, h.late)
 assert sorted(gl.players) == sorted(h.players)
 print("OK ready flow (sync, reset on join/settings, leave while ready), lock, beacon during game, late join")
+for s in [h] + g + [gl]: s.leave()
 
 
 # same-router join: the host advertises its LAN address; a guest with the same public IP must use it, not the public one
 import discovery
-discovery.stun_addr = lambda sock, timeout=1.5: ("9.9.9.9", sock.getsockname()[1])
+discovery.stun_addr = lambda sock, timeout=1.5, servers=None: ("9.9.9.9", sock.getsockname()[1])
+discovery.nat_kind = lambda sock, first: "cone"
 class FakeMqtt:
     connected = "x"
     def publish(self, *a): pass
+    def close(self): pass
 h2 = mp.Session(prof("Домаќин", "h9")); h2.host(internet=False)
 g2 = mp.Session(prof("Гост", "g9")); g2.mqtt = FakeMqtt()
 g2.join({"id": "h9", "name": "x", "addr": ["9.9.9.9", 5], "laddr": "127.0.0.1", "port": h2.net.port})
 pump([h2, g2], 3, lambda: g2.state == "lobby")
 assert g2.state == "lobby", (g2.state, g2.error)
 print("OK same-router join through the LAN address")
+h2.leave(); g2.leave()
 
 # join codes (shared over WhatsApp): round trip, sloppy typing / Cyrillic look-alikes, typos and truncation give reasons
 c = mp.make_code({"addr": ["85.12.3.4", 24242], "laddr": "192.168.1.10", "port": 24242, "rid": 123456789, "nat": "cone"})
@@ -113,6 +118,7 @@ g3.join(mp.parse_code(mp.make_code(dict(h3._info(), addr=None, laddr="127.0.0.1"
 pump([h3, g3], 3, lambda: g3.state == "lobby")
 assert g3.state == "lobby", (g3.state, g3.error)
 print("OK join codes: round trip, sloppy input, reasons for bad codes, LAN-only code joins")
+h3.leave(); g3.leave()
 import joinwords
 assert len(joinwords.WORDS) >= 180 and len({joinwords.slug(w + "1") for w in joinwords.WORDS}) == len(joinwords.WORDS)
 assert joinwords.slug("ШМЕКЕР 42") == joinwords.slug("shmeker-42") == "shmeker42" and joinwords.slug("S242-05AG") is None
@@ -135,3 +141,4 @@ gs.net.sock.sendto(fake, ("127.0.0.1", hs.net.port))      # so send it from the 
 pump([hs, gs], .5)
 assert hs.net.forged > f0 and all(c[1] != "lazno" for c in hs.chat) and any(c[1] == "прав" for c in hs.chat), (hs.net.forged, hs.chat)
 print("OK signing: DH handshake, every packet tagged, unsigned packet on a signed link dropped")
+hs.leave(); gs.leave()

@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 93
+VERSION = 94
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2705,8 +2705,8 @@ def main():
         print(f"[build] stations skipped: {e}")
 
     stage("fill", join=True)
-    phase("fill: gardens, scrub, boulders")
-    try:                                                        # round 29: open ground gets gardens, scrub, boulders, vines
+    phase("fill: gardens, bushes, boulders")
+    try:                                                        # round 29: open ground gets gardens, sprite bushes, boulders, vines
         import fill
         am = Image.new("L", (NCX, NCY), 0)
         amd = ImageDraw.Draw(am)

@@ -3,6 +3,7 @@ Usage: python3 tools/test_mpgame3.py <world_dir>"""
 import math, os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import mp, mpgame, mpprofile
+mp.net.ensure_firewall = lambda: None
 from world import World
 from actors import Sim
 

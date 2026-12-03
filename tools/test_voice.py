@@ -4,6 +4,7 @@ import os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import numpy as np
 import mp, mpprofile as profile, voice
+mp.net.ensure_firewall = lambda: None
 
 def speech(n, seed=0):
     """Speech-like test signal: voiced harmonics with a syllable envelope plus a little noise."""

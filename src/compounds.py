@@ -89,6 +89,26 @@ def _cross(p1, p2, p3, p4):
     return None
 
 
+def _grid_points_in_ring(ring, x0, y0, nx, ny, step):
+    """Grid points inside a polygon, using one scanline pass per row."""
+    for j in range(ny + 1):
+        y = y0 + j * step
+        crossings = []
+        xj, yj = ring[-1]
+        for xi, yi in ring:
+            if (yi > y) != (yj > y):
+                crossings.append((xj - xi) * (y - yi) / (yj - yi) + xi)
+            xj, yj = xi, yi
+        crossings.sort()
+        i = 0
+        for left, right in zip(crossings[::2], crossings[1::2]):
+            while i <= nx and x0 + i * step < left:
+                i += 1
+            while i <= nx and x0 + i * step < right:
+                yield x0 + i * step, y
+                i += 1
+
+
 class Compound:
     def __init__(self, kind, name, ring, service=None):
         self.kind, self.name, self.ring, self.service = kind, name, ring, service
@@ -207,6 +227,16 @@ class Compounds:
         print(f"[compounds] {sum(1 for c in self.list if c.kind == 'police')} police stations, "
               f"{sum(1 for c in self.list if c.kind == 'army')} barracks, "
               f"{sum(1 for c in self.list if c.kind == 'public')} public-service yards, {sum(len(c.bunkers) for c in self.list)} bunkers")
+
+    @classmethod
+    def bake_layout(cls, world, pois, osm_dir=None, seed=None):
+        """Generate the saved layout without constructing runtime collision and simulation state."""
+        obj = cls.__new__(cls)
+        obj.w = world
+        obj.rng = random.Random(242 if seed is None else seed)
+        obj.list = []
+        obj._place(pois, osm_dir)
+        return obj.list
 
     def _place(self, pois, osm_dir):
         """Where the stations and barracks, their fences, gates, bunkers and vehicles go (baked into the world, see bake())."""
@@ -484,20 +514,48 @@ class Compounds:
         x0, y0 = min(p[0] for p in ring) - pad, min(p[1] for p in ring) - pad
         x1, y1 = max(p[0] for p in ring) + pad, max(p[1] for p in ring) + pad
         out = []
-        for e in self.w.edges:
-            if not e["drive"]:
-                continue
+        for i in self._road_edges(x0, y0, x1, y1):
+            e = self.w.edges[i]
             pts, hw = e["pts"], e.get("w", 6.0) / 2
             for (ax, ay), (bx, by) in zip(pts, pts[1:]):
                 if max(ax, bx) > x0 and min(ax, bx) < x1 and max(ay, by) > y0 and min(ay, by) < y1:
                     out.append((ax, ay, bx, by, hw))
         return out
 
+    def _road_edges(self, x0, y0, x1, y1):
+        """Indices of drive edges whose bounding boxes touch a query box."""
+        cell = 128.0
+        grid = getattr(self, "_road_edge_grid", None)
+        if grid is None:
+            grid = {}
+            for i, e in enumerate(self.w.edges):
+                if not e["drive"]:
+                    continue
+                pts = e["pts"]
+                ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
+                ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
+                for cx in range(int(ex0 // cell), int(ex1 // cell) + 1):
+                    for cy in range(int(ey0 // cell), int(ey1 // cell) + 1):
+                        grid.setdefault((cx, cy), []).append(i)
+            self._road_edge_grid = grid
+        candidates = set()
+        for cx in range(int(x0 // cell), int(x1 // cell) + 1):
+            for cy in range(int(y0 // cell), int(y1 // cell) + 1):
+                candidates.update(grid.get((cx, cy), ()))
+        return sorted(candidates)
+
     def _off_roads(self, ring):
         """Move the ring's corners inwards wherever a road runs along the fence line (one that crosses it gets a gate instead)."""
         segs = self._road_segs(ring, 40.0)
         if not segs:
             return ring
+        cell, grid = 8.0, {}
+        for seg in segs:
+            ax, ay, bx, by, hw = seg
+            reach = hw + 2.0
+            for cx in range(int((min(ax, bx) - reach) // cell), int((max(ax, bx) + reach) // cell) + 1):
+                for cy in range(int((min(ay, by) - reach) // cell), int((max(ay, by) + reach) // cell) + 1):
+                    grid.setdefault((cx, cy), []).append(seg)
         ring = list(ring)
         n = len(ring)
         for _it in range(10):
@@ -511,7 +569,7 @@ class Compounds:
                 for j in range(int(L / 2.0) + 1):
                     t = min(1.0, j * 2.0 / L)
                     x, y = ax + (bx - ax) * t, ay + (by - ay) * t
-                    for sx, sy, ex, ey, hw in segs:
+                    for sx, sy, ex, ey, hw in grid.get((int(x // cell), int(y // cell)), ()):
                         d2 = _seg_d2(x, y, sx, sy, ex, ey)
                         if d2 > (hw + 2.0) ** 2:
                             continue
@@ -554,10 +612,28 @@ class Compounds:
         if ang is None:
             ang = math.atan2(ring[1][1] - ring[0][1], ring[1][0] - ring[0][0])
         out = []
-        blds = self._bld_near((x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, y1 - y0) / 2 + 10)
+        gx_, gy_ = gate
+        blds = self._bld_near(gx_, gy_, 105.0)                 # candidates are all within 90 m of the gate
+        near_fence = [(ring[k - 1][0], ring[k - 1][1], ring[k][0], ring[k][1]) for k in range(len(ring))
+                      if max(ring[k - 1][0], ring[k][0]) >= gx_ - 181 and min(ring[k - 1][0], ring[k][0]) <= gx_ + 181
+                      and max(ring[k - 1][1], ring[k][1]) >= gy_ - 181 and min(ring[k - 1][1], ring[k][1]) <= gy_ + 181]
+        if not near_fence:
+            near_fence = [(ring[k - 1][0], ring[k - 1][1], ring[k][0], ring[k][1]) for k in range(len(ring))]
+
+        def wall_near(x, y, radius):
+            if not hasattr(w, "cgrid"):
+                return False
+            lim = (W / 2 + 0.5) ** 2
+            cg = w.cg
+            for cx in range(int((x - radius) // cg), int((x + radius) // cg) + 1):
+                for cy in range(int((y - radius) // cg), int((y + radius) // cg) + 1):
+                    for wall in w.cgrid.get((cx, cy), ()):
+                        if _seg_d2(x, y, *wall) < lim:
+                            return True
+            return False
+
         cand = []
         st = 1.5
-        gx_, gy_ = gate
         for i in range(max(0, int((gx_ - 90 - x0) / st)), min(int((x1 - x0) / st), int((gx_ + 90 - x0) / st) + 1) + 1):
             for j in range(max(0, int((gy_ - 90 - y0) / st)), min(int((y1 - y0) / st), int((gy_ + 90 - y0) / st) + 1) + 1):
                 x, y = x0 + i * st, y0 + j * st
@@ -565,7 +641,7 @@ class Compounds:
                     continue
                 if not _inside(x, y, ring):
                     continue
-                edge = min(_seg_d2(x, y, *ring[k - 1], *ring[k]) for k in range(len(ring)))
+                edge = min(_seg_d2(x, y, *f) for f in near_fence)
                 cand.append((math.sqrt(edge) + 0.25 * math.hypot(x - gx_, y - gy_), x, y))   # along the fence, near the gate
         cand.sort()
         for kind in kinds:
@@ -580,8 +656,7 @@ class Compounds:
                         continue
                     if any(_inside(px, py, r) for px, py in pts for r, _h, _b in blds):
                         continue
-                    if any(True for _ in w.edges_near(x, y, max(L, W) / 2 + 0.4)
-                           if _seg_d2(x, y, _[0], _[1], _[2], _[3]) < (W / 2 + 0.5) ** 2):
+                    if wall_near(x, y, max(L, W) / 2 + 0.4):
                         continue
                     if (x - gx_) ** 2 + (y - gy_) ** 2 < 9.0 ** 2:
                         continue
@@ -640,19 +715,34 @@ class Compounds:
         # gates where drive roads cross the perimeter
         hits = []
         n = len(ring)
-        for e in w.edges:
-            if not e["drive"]:
-                continue
+        cell, ring_grid = 128.0, {}
+        for i in range(n):
+            ax, ay = ring[i]
+            bx, by = ring[(i + 1) % n]
+            for cx in range(int(min(ax, bx) // cell), int(max(ax, bx) // cell) + 1):
+                for cy in range(int(min(ay, by) // cell), int(max(ay, by) // cell) + 1):
+                    ring_grid.setdefault((cx, cy), []).append(i)
+        bx0, by0, bx1, by1 = c.bb
+        for ei in self._road_edges(bx0 - 5.0, by0 - 5.0, bx1 + 5.0, by1 + 5.0):
+            e = w.edges[ei]
             pts = e["pts"]
             if not any(c.near(px, py, 5.0) for px, py in (pts[0], pts[-1], pts[len(pts) // 2])) and \
                     not any(c.near(px, py, 5.0) for px, py in pts):
                 continue
             for k in range(len(pts) - 1):
-                for i in range(n):
-                    t = _cross(pts[k], pts[k + 1], ring[i], ring[(i + 1) % n])
+                (ax, ay), (bx, by) = pts[k], pts[k + 1]
+                candidates = set()
+                for cx in range(int(min(ax, bx) // cell), int(max(ax, bx) // cell) + 1):
+                    for cy in range(int(min(ay, by) // cell), int(max(ay, by) // cell) + 1):
+                        candidates.update(ring_grid.get((cx, cy), ()))
+                for i in sorted(candidates):
+                    (rx, ry), (sx, sy) = ring[i], ring[(i + 1) % n]
+                    if max(ax, bx) < min(rx, sx) or min(ax, bx) > max(rx, sx) or max(ay, by) < min(ry, sy) or min(ay, by) > max(ry, sy):
+                        continue
+                    t = _cross((ax, ay), (bx, by), (rx, ry), (sx, sy))
                     if t is not None:
-                        x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t
-                        y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t
+                        x = ax + (bx - ax) * t
+                        y = ay + (by - ay) * t
                         hits.append((-vehicles_rank(e["cls"]), x, y, max(6.0, e.get("w", 6.0) + 3.0), i))
         hits.sort()
         gates = []
@@ -720,12 +810,10 @@ class Compounds:
         if abs(_area(deep)) < 1000 or (_area(deep) > 0) != (_area(ring) > 0):
             deep = _offset(ring, 9.0)
         blds = self._bld_near((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 10)
-        cands = []
-        for i in range(int((max(xs) - min(xs)) / 6) + 1):
-            for j in range(int((max(ys) - min(ys)) / 6) + 1):
-                x, y = min(xs) + i * 6.0, min(ys) + j * 6.0
-                if _inside(x, y, deep):
-                    cands.append((math.hypot(x - g0[0], y - g0[1]), x, y))
+        x0, y0 = min(xs), min(ys)
+        nx, ny = int((max(xs) - x0) / 6.0), int((max(ys) - y0) / 6.0)
+        cands = [(math.hypot(x - g0[0], y - g0[1]), x, y)
+                 for x, y in _grid_points_in_ring(deep, x0, y0, nx, ny, 6.0)]
         cands.sort()
         rng = self.rng
 

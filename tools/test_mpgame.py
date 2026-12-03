@@ -3,6 +3,7 @@ Usage: python3 tools/test_mpgame.py <world_dir>"""
 import math, os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import mp, mpgame, mpprofile
+mp.net.ensure_firewall = lambda: None
 from world import World
 from actors import Sim
 
@@ -201,16 +202,25 @@ print("6d traffic car stolen by follower -> host dropped it:", hostcar not in hs
 assert hostcar not in hs.traffic.cars
 # the bus
 frames(120)
-bus = actors.Body(hw.x + 8, hw.y, 0.0, 1, 0); bus.bus_line = "T1"; bus.ctl = (0.0, 0.0, True); bus.empty = False
+hx, hy = hs.focus()[:2]
+bus = actors.Body(hx + 8, hy, 0.0, vehicles.BUS, 0); bus.bus_line = "T1"; bus.ctl = (0.0, 0.0, True); bus.empty = False
 hs.bodies.append(bus); frames(30)
 pb = [b for b in gs.bodies if getattr(b, "puppet", False) and getattr(b, "bus_line", None)]
 print("6e bus puppets on guest:", len(pb)); assert len(pb) == 1
 gs.exit_car() if gs.mode == "car" else None
-gw = gs.walker; gw.x, gw.y = pb[0].x + 0.3, pb[0].y + 1.2; gw.lx, gw.ly = gw.x, gw.y
+gw = gs.walker; gw.x, gw.y = actors.door_point(pb[0], 0.4); gw.lx, gw.ly = gw.x, gw.y
 gs.money = 100
 gs.bodies[:] = [b for b in gs.bodies if b is pb[0] or getattr(b, "puppet", False) or math.hypot(b.x - pb[0].x, b.y - pb[0].y) > 8]   # the car I stole earlier stands about: not what this step boards
 assert gs.try_enter() is True
-frames(40)
+for i in range(40):
+    hs.update(dt, IDLE, 2); gs.update(dt, IDLE, 2)
+    if i in (0, 1, 2, 5, 10, 20, 39):
+        print("6f sim %d: mode %s ride %s bus-in %s alive %s client %s auth %s" %
+              (i, gs.mode, gs.riding is pb[0], pb[0] in gs.bodies, pb[0].alive, gs.client, gg.auth))
+    hg.update(dt); gg.update(dt); time.sleep(0.003)
+    if i in (0, 1, 2, 5, 10, 20, 39):
+        print("6f mp %d: mode %s ride %s bus-in %s alive %s client %s auth %s" %
+              (i, gs.mode, gs.riding is pb[0], pb[0] in gs.bodies, pb[0].alive, gs.client, gg.auth))
 print("6f riding: guest riding puppet bus %s, mode %s; host sees guest drawn: body %s foot %s" % (gs.riding is not None, gs.mode, hg.remote[1].get("body"), 1 in hs.remote_foot))
 assert gs.riding is not None and gs.mode == "car" and gs.car in gs.bodies
 assert hg.remote[1].get("body") is None and 1 not in hs.remote_foot
@@ -218,7 +228,7 @@ gs.exit_car(); frames(10)
 assert gs.mode == "foot"
 # Keep the session and player updates flowing while its world snapshots stop.
 gw = gs.walker
-gw.x, gw.y = pb[0].x + .3, pb[0].y + 1.2
+gw.x, gw.y = actors.door_point(pb[0], 0.4)
 gw.lx, gw.ly = gw.x, gw.y
 gs.bodies[:] = [b for b in gs.bodies if b is pb[0] or getattr(b, "puppet", False) or math.hypot(b.x - pb[0].x, b.y - pb[0].y) > 8]
 assert gs.try_enter() is True and gs.riding is not None

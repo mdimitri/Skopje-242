@@ -2,6 +2,7 @@
 import os, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import mp, mpprofile as profile
+mp.net.ensure_firewall = lambda: None
 
 def prof(name, uid):
     p = profile.Profile("/nonexistent/p.json"); p.name, p.uid = name, uid; return p

@@ -1,9 +1,9 @@
 """Round 29: fill the empty ground with Skopje-flavoured small things instead of one repeated texture.
 
 Regions of open ground (no building, road, water or mapped area) are split into 18 m blocks.  Slow value noise picks a "mood"
-for each stretch of about 150-400 m, so neighbouring stretches differ: kitchen-garden plots with a shed, dry scrub and
-boulders, vine rows, haystacks and stubble, wild bushes.  Everything is a few dozen triangles baked into the chunk meshes
-(like the other street furniture); only walnuts and mulberries are returned as trees.  -> (posts, trees)"""
+for each stretch of about 150-400 m, so neighbouring stretches differ: kitchen-garden plots with a shed, scrub bushes,
+boulders, vine rows, haystacks and stubble.  The bushes are returned as tree-sprite rows; the other details are baked into
+the chunk meshes.  -> (posts, trees)"""
 import math
 import random
 
@@ -34,24 +34,6 @@ def _noise(n, rng, scale):
     fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
     return (lat[y0, x0] * (1 - fx) * (1 - fy) + lat[y0, x0 + 1] * fx * (1 - fy)
             + lat[y0 + 1, x0] * (1 - fx) * fy + lat[y0 + 1, x0 + 1] * fx * fy)
-
-
-def scrub(g, x, z, r, seed):
-    """Dry shrub: three overlapping lumps of different tone, so it reads as a bush, not a hexagon."""
-    rr = random.Random(seed)
-    c = DRY[seed % len(DRY)]
-    h = r * rr.uniform(0.7, 1.2)
-    _prism(g, x, 0.0, z, r, h * 0.55, 6, tuple(v * 0.84 for v in c))      # 6 / 5 sides (was 7 / 6): -18 % vertices, same silhouette at 1 m
-    for i in range(2):
-        a = rr.uniform(0, 6.28)
-        k = rr.uniform(0.88, 1.12)
-        _prism(g, x + math.cos(a) * r * 0.5, h * 0.3, z + math.sin(a) * r * 0.5, r * rr.uniform(0.5, 0.75), h * rr.uniform(0.5, 0.8), 5,
-               tuple(min(255, v * k) for v in c))
-    if rr.random() < 0.3:                                              # wild flowers: poppy, daisy, chicory
-        fc = rr.choice(((200, 60, 50), (240, 240, 235), (120, 140, 210), (236, 200, 60)))
-        for _ in range(3):
-            a = rr.uniform(0, 6.28)
-            g.box(x + math.cos(a) * r * 0.8, h * 0.55, z + math.sin(a) * r * 0.8, 0.12, 0.08, 0.12, fc)
 
 
 def tuft(g, x, z, seed):
@@ -136,10 +118,10 @@ def vines(g, x, z, yaw, rr):
 
 
 def _build_ops(ops):
-    """One block's scrub / boulders / haystacks / tufts -> its mesh (runs in a worker)."""
+    """One block's boulders / haystacks / tufts -> its mesh (runs in a worker)."""
     g = G()
     for op in ops:
-        {"s": scrub, "b": boulder, "h": haystack, "t": tuft}[op[0]](g, *op[1:])
+        {"b": boulder, "h": haystack, "t": tuft}[op[0]](g, *op[1:])
     return g.out()
 
 
@@ -154,13 +136,13 @@ def build(dense, free, area_ok, hs, add, chunk_of, HX, HY, log=print):
     wet = _noise(nn, rng, 14)
     posts, trees = [], []
     samples = []
-    cnt = dict(garden=0, scrub=0, vines=0, hay=0, rock=0, tuft=0, tree=0)
+    cnt = dict(garden=0, bush=0, vines=0, hay=0, rock=0, tuft=0, tree=0)
 
     def ok(x, z, r):
         return all(free(x + dx, z + dz) and area_ok(x + dx, z + dz) for dx, dz in ((0, 0), (r, 0), (-r, 0), (0, r), (0, -r)))
 
     jobs, ops_n = [], 0                                                     # in block order: ("add", key, mesh) | ("ops", key, [op, ...])
-    bar = Bar("fill: gardens, scrub, boulders", 1000, unit="")      # 0-30 %: planning the blocks, 30-100 %: building them on the pool
+    bar = Bar("fill: gardens, bushes, boulders", 1000, unit="")    # 0-30 %: planning the blocks, 30-100 %: building them on the pool
     for by in range(nb):
         bar.update(int(300 * by / nb))
         for bx in range(n):
@@ -196,8 +178,8 @@ def build(dense, free, area_ok, hs, add, chunk_of, HX, HY, log=print):
                     k = r.random()
                     if k < 0.40:
                         rb = r.uniform(0.5, 1.1)
-                        ops.append(("s", px, pz, rb, cnt["scrub"] + bx))
-                        cnt["scrub"] += 1
+                        trees.append((px, pz, rb, 255))
+                        cnt["bush"] += 1
                     elif k < 0.47:
                         rb = r.uniform(0.4, 0.9)
                         ops.append(("b", px, pz, rb, bx + by))

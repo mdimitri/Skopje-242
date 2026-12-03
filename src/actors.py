@@ -228,15 +228,15 @@ def circles(b):
     return [(b.x + fx * o, b.y + fy * o) for o in offsets(b.kind)], r
 
 
-def bump(b, impact, wx, wy, nx, ny):
+def bump(b, impact, wx, wy, nx, ny, damage_scale=1.0):
     """Apply damage + a dent. (nx,ny) is the normal pointing from the obstacle toward the car."""
     if impact < 1.2:
         return
     if isinstance(b, Heli):
         b.wobble_t = max(b.wobble_t, min(3.5, impact * 0.35))
-    damage_scale = 1.0 if isinstance(b, Heli) else 0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0
+    damage_scale *= 1.0 if isinstance(b, Heli) else 0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0
     b.health -= max(0.0, impact - 2.0) * 3.4 / 1.33 * damage_scale                 # sturdy builds
-    mag = min(0.08 + impact * 0.04, 0.8)
+    mag = min(0.08 + impact * 0.04, 0.8) * damage_scale
     if isinstance(b, Apc):                            # armour plate: a БТР barely creases
         mag *= 0.2
     dx, dy = wx - b.x, wy - b.y
@@ -1116,7 +1116,7 @@ def _sat(pa, ha, pb, hb):
     return best_pen, n_
 
 
-def collide_bodies(a, b, ma=1.0, mb=1.0):
+def collide_bodies(a, b, ma=1.0, mb=1.0, gentle_ai=False):
     """Oriented-box car/car collision (separating axis test) with a rigid-body impulse at the contact corner:
     a hit on the rear quarter spins the car, a head-on stops it. Returns (impact, wx, wy, nx, ny) or None,
     n pointing from a to b."""
@@ -1172,8 +1172,9 @@ def collide_bodies(a, b, ma=1.0, mb=1.0):
     b.vx += jt * tx / mb
     b.vy += jt * ty / mb
     imp = -rv
-    bump(a, imp, wx, wy, -nx, -ny)
-    bump(b, imp, wx, wy, nx, ny)
+    damage_scale = 0.05 if gentle_ai and imp <= 4.0 else 1.0
+    bump(a, imp, wx, wy, -nx, -ny, damage_scale)
+    bump(b, imp, wx, wy, nx, ny, damage_scale)
     return (imp, wx, wy, nx, ny)
 
 
@@ -4386,6 +4387,48 @@ class Traffic:
     def _coordinate_jams(self, on_edge):
         """Use the shared traffic snapshot to free a usable lane or assign one driver to make room."""
         reversing = [(c.x, c.y) for c in self.cars if c.rev > 0 or c.turnaround]
+        nudged = set()
+        for c in self.cars:
+            lead = c.blk
+            if (not isinstance(lead, Car) or lead in nudged or c.v >= 0.35 or c.stuck < 3.0
+                    or lead.v >= 0.35 or lead.stuck < 3.0 or lead.blk is not None
+                    or (c.e, c.d, c.lidx) != (lead.e, lead.d, lead.lidx) or lead.s <= c.s
+                    or c.rev or lead.rev or c.turnaround or lead.turnaround or c.ghost or lead.ghost
+                    or c.shift or lead.shift or abs(c.avoid) > 0.2 or abs(lead.avoid) > 0.2
+                    or c.stn is not None or lead.stn is not None or c.kind in vehicles.ARTICULATED
+                    or lead.kind in vehicles.ARTICULATED or c.cool > 0 or lead.cool > 0
+                    or lead.e in self.passing or lead in self.narrow_wait or lead in self._blocked_exits
+                    or (lead in self._mine and lead not in self.exit_claims)):
+                continue
+            e = self.w.edges[lead.e]
+            rem = e["len"] - lead.s
+            step = 0.45
+            if (rem <= step + vehicles.HALF_L[lead.kind] + 0.5 or lead.nxt is None
+                    or lead.e in self.internal_links):
+                continue
+            red = self._red_rem(lead, e["len"], self.signals)
+            if red is not None and 0.0 <= red < 2.0:
+                continue
+            if self._taper_stop(lead, e) is not None:
+                continue
+            trains = getattr(self.sim, "trains", None)
+            if trains is not None and trains.closed and trains.stop_at(lead.e, lead.d, lead.s, e["len"]) is not None:
+                continue
+            if rem < 20.0 and self._exit_blocked(lead):
+                continue
+            poses = [(*self._ref(e, lead.d, lead.s + step * 0.5, lead.lane), 0.0),
+                     (*self._ref(e, lead.d, lead.s + step, lead.lane), 0.5)]
+            if not self._path_clear(lead, poses, escaping=True):
+                continue
+            lead.s += step
+            lead.x, lead.y, lead.h = self._ref(e, lead.d, lead.s, lead.lane)
+            lead.v = 0.7
+            lead.stuck = c.stuck = 0.0
+            lead.cool = c.cool = 1.0
+            damage = max(0.0, 3.0 - 2.0) * 3.4 / 1.33 * 0.05
+            for car in (c, lead):
+                car.health -= damage * (0.5 if vehicles.LARGE[car.kind] else 1.0)
+            nudged.add(lead)
         if self.LANE_PICK:
             for c in self.cars:
                 if (c.nxt is None or c.rev or c.turnaround or c.stn is not None or c.shift or c.lcd > 0 or c.cool > 0
@@ -6218,15 +6261,17 @@ class Sim:
                     continue
                 tmp = self.traffic.make_body(c)
                 tmp.parked_idx = None
-                r = collide_bodies(b, tmp, vehicles.PERF[b.kind][4], vehicles.PERF[tmp.kind][4])
+                ai_contact = not b.player_car and b.ctl is not None
+                r = collide_bodies(b, tmp, vehicles.PERF[b.kind][4], vehicles.PERF[tmp.kind][4], gentle_ai=ai_contact)
                 if r is None:
                     continue
                 impact = r[0]
-                if impact > 2.0:
+                light_bump = ai_contact and impact <= 4.0
+                if impact > 2.0 and not light_bump:
                     ev("crash", body=b, kind="car", impact=impact, x=r[1], y=r[2], nx=r[3], ny=r[4])
                     if b.player_car and self.mode == "car" and b.health > 0:
                         self._pay(min(80, int(impact * 4)) if tmp.health <= 50.0 else min(30, int(impact * 2)), r[1], r[2])
-                if tmp.health <= 50.0:
+                if tmp.health <= 50.0 and not light_bump:
                     tmp.empty = True
                     self.bodies.append(tmp)
                     self.traffic.cars.remove(c)
@@ -6241,13 +6286,13 @@ class Sim:
                 poke(c, "v", max(0.0, min(c.v, speed)))
                 if c.turnaround is not None:
                     poke(c, "turnaround", None)
-                if impact > 2.0:
+                if impact > 2.0 or light_bump:
                     poke(c, "health", tmp.health)
-                    if c.rev > 0.0:
+                    if not light_bump and c.rev > 0.0:
                         poke(c, "rev", 0.0)
                         if c.rev_box:
                             poke(c, "rev_box", False)
-                    if c.honk_t <= 0.0:
+                    if not light_bump and c.honk_t <= 0.0:
                         poke(c, "honk_t", 1.2)
                         ev("horn", body=c)
 
@@ -6572,9 +6617,12 @@ class Sim:
             a, b = self.bodies[i], self.bodies[j]
             if _apart(a, a.az, b, b.az):
                 continue
-            r = collide_bodies(a, b, vehicles.PERF[a.kind][4], vehicles.PERF[b.kind][4])
+            ai_contact = (not a.player_car and not b.player_car and a.ctl is not None and b.ctl is not None)
+            r = collide_bodies(a, b, vehicles.PERF[a.kind][4], vehicles.PERF[b.kind][4], gentle_ai=ai_contact)
             if r and r[0] > 1.5:
-                ev("crash", body=a if a.player_car else b, kind="car", impact=r[0], x=r[1], y=r[2], nx=r[3], ny=r[4])
+                light_bump = ai_contact and r[0] <= 4.0
+                if not light_bump:
+                    ev("crash", body=a if a.player_car else b, kind="car", impact=r[0], x=r[1], y=r[2], nx=r[3], ny=r[4])
                 if (a.player_car or b.player_car) and r[0] > 3.0 and not (a.service or b.service) and self.mode == "car" \
                         and a.health > 0 and b.health > 0:            # (ramming a wreck again pays nothing)
                     self._pay(min(60, int(r[0] * 3)), r[1], r[2])             # smashing into things pays
