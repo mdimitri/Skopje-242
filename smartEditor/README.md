@@ -6,10 +6,20 @@ SmartEditor is a separate, dependency-light Macedonian text QA package for Skopj
 
 - Conservative local rules for Unicode normalization, the project's `ќе` spelling, punctuation spacing, mixed Cyrillic/Latin tokens, explicit glossary variants, supplied line limits, and optional plain-language sentence length.
 - Optional Hunspell word checks when a Macedonian `mk_MK` dictionary and the `hunspell` executable are installed. Unrecognized words are review suggestions because names, inflections, loanwords, and Skopje slang can be valid.
+- Bundled reference rule packs for selected `сѐ` fixed expressions and clear subject–copula agreement patterns. Findings include the source page, matched span, and replacement suggestion; they are review items, not silent rewrites.
 - Contextual review requests covering mechanics, grammar, meaning, naturalness, voice and audience, consistency, localization, inclusive wording, sources, accessibility, code-switching, pronunciation, presentation, and translation accuracy when a source is supplied.
 - Candidate validation that protects placeholders, format tokens, and line breaks when an agent returns a rewrite.
 
 The game profile is in [profile.json](profile.json). It treats the project's slang notes as an unverified vocabulary aid, permits profanity when it fits the speaker and game tier, and keeps child-dialogue constraints in view. The language-checking status in `docs/TEXT_SOURCES.md` remains unchanged until a native Macedonian reviewer has approved the text.
+
+## Bundled offline rule packs
+
+`rulepacks/mk_standard/` contains the first two source-backed packages:
+
+- `orthography.py` checks selected fixed expressions that use the quantitative pronoun `сѐ`, using the cited pages of *Правопис на македонскиот јазик* (2nd ed., 2017).
+- `grammar.py` reviews selected explicit-subject and copula person/number mismatches, based on the agreement section in Minova-Gjurkova's 2006 grammar (pp. 428–430).
+
+The reference rules are encoded in Python and bundled with the package. Runtime does not open the PDFs, call a web service, or require OCR. Rule findings return a cited page, matched text, replacement, and Unicode code-point offsets into `corrected_text`. The grammar PDF is a scan, so only the reviewed agreement pages are represented in this first package. See [the rule-pack source notes](rulepacks/mk_standard/README.md) for precise coverage and limitations.
 
 ## CLI
 
@@ -95,6 +105,6 @@ python tools/check_text.py --smart-editor
 
 ## Scope and limits
 
-The offline rules are intentionally conservative. They do not prove grammar, intent, regional authenticity, factual accuracy, inclusiveness, or pronunciation. For those checks, provide context and approved sources, then use a capable language-model agent or Macedonian language reviewer. The editor returns `needs_review` until the required contextual categories have been reviewed; an `agent_cleared` result is a review outcome, not a guarantee of correctness.
+The offline rules are intentionally conservative and cover only selected orthography and grammar patterns. They do not provide a complete dictionary or grammar, and they do not prove intent, regional authenticity, factual accuracy, inclusiveness, or pronunciation. For those checks, provide context and approved project data, then use an available language-model agent or Macedonian language reviewer. The editor returns `needs_review` until the required contextual categories have been reviewed; an `agent_cleared` result is a review outcome, not a guarantee of correctness.
 
 Set `SMARTEDITOR_HUNSPELL` to the Hunspell executable and `SMARTEDITOR_HUNSPELL_DICT` to the installed `mk_MK` dictionary name or path to enable dictionary checks for a single text. No external dictionary is bundled. Batch checks skip the subprocess dictionary path by default to avoid launching one process per string.

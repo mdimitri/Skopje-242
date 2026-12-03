@@ -18,8 +18,11 @@
     "Keep child dialogue age-appropriate and follow the game's clean, street, and uncensored tiers."
   ],
   "allowed_latin_terms": ["Wi-Fi", "GPS", "OSM", "SMS", "mp3", "ogg", "wav", "flac", "m4a", "aac", "opus"],
+  "offline_mode": true,
   "reference_sources": [
-    "https://makedonski.gov.mk/"
+    "MK-ORTH-2017: selected rules bundled in smartEditor/rulepacks/mk_standard/orthography.py",
+    "MK-GRAM-2006: selected rules bundled in smartEditor/rulepacks/mk_standard/grammar.py"
   ],
+  "offline_policy": "No network or API lookups. Use only bundled rule packs, supplied context, and project-approved data.",
   "reference_note": "Use supplied sources for factual claims, names, quotations, and local facts. Existing game slang and text sources are not automatically verified."
 }

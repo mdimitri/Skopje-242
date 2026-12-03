@@ -15,6 +15,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from .rulepacks import RULEPACKS as _RULEPACKS, check as _check_reference_rules
+
 
 _PACKAGE = Path(__file__).resolve().parent
 try:
@@ -68,6 +70,24 @@ def _issue(kind, severity, message, *, suggestion=None, confidence=1.0, source="
     if suggestion is not None:
         result["suggestion"] = suggestion
     return result
+
+
+def _reference_rule_issues(text, context):
+    issues = []
+    for finding in _check_reference_rules(text, context):
+        issue = _issue(
+            finding["type"], finding["severity"], finding["message"],
+            suggestion=finding.get("suggestion"),
+            confidence=finding.get("confidence", 0.6),
+            source=finding.get("source", "bundled Macedonian rule pack"),
+        )
+        for key in ("rule_id", "start_offset", "end_offset", "matched_text", "replacement"):
+            if key in finding:
+                issue[key] = finding[key]
+        if "start_offset" in issue:
+            issue["offset_base"] = "corrected_text"
+        issues.append(issue)
+    return issues
 
 
 def _is_cyr(ch):
@@ -289,6 +309,8 @@ def _agent_request(text, context, required):
         "text": text,
         "source_text": context.get("source_text"),
         "reference_sources": context.get("reference_sources", _PROFILE.get("reference_sources", [])),
+        "offline_rulepacks": copy.deepcopy(_RULEPACKS),
+        "offline_mode": True,
         "required_checks": [{"id": key, "instruction": _REVIEW_CATEGORIES[key]} for key in required],
         "rules": [
             "Preserve the author's meaning and speaker voice. Do not standardize dialogue that is intentionally colloquial.",
@@ -296,12 +318,13 @@ def _agent_request(text, context, required):
             "Ordinary curses and swearing are allowed in the game's spirit. Do not report profanity by itself; check audience and dialogue tier.",
             "Keep placeholders, formatting tokens, and line breaks unchanged unless context explicitly allows layout edits.",
             "Use supplied approved references for names, quotations, dates, numbers, and local facts. If evidence is missing, flag the point instead of guessing.",
+            "Use the bundled offline rulepacks and supplied context only; do not make network or API lookups.",
             "Return uncertainty explicitly. Never claim perfect or 100% certainty."
         ],
         "response_schema": {
             "candidate_text": "string; corrected text, or the input unchanged",
             "checked": ["category ids actually reviewed"],
-            "issues": [{"type": "category or issue id", "severity": "low|review|high|blocker", "message": "string", "suggestion": "optional string", "confidence": "0..1", "source": "optional reference"}],
+            "issues": [{"type": "category or issue id", "severity": "low|review|high|blocker", "message": "string", "suggestion": "optional string", "confidence": "0..1", "source": "optional reference", "rule_id": "optional local rule id", "start_offset": "optional Unicode code-point offset", "end_offset": "optional Unicode code-point offset", "offset_base": "corrected_text when offsets are present", "matched_text": "optional string", "replacement": "optional string"}],
             "questions": ["unresolved author questions"]
         }
     }
@@ -321,6 +344,7 @@ def check_text(text, context=None, *, agent_review=None):
         issues.append(_issue("unsupported_locale", "high", "SmartEditor currently checks Macedonian (mk-MK) only.",
                               suggestion="Set locale to mk-MK or use a checker for the requested language.", confidence=1.0))
     issues.extend(_script_issues(corrected, ctx))
+    issues.extend(_reference_rule_issues(corrected, ctx))
     issues.extend(_glossary_issues(corrected, ctx.get("glossary", {})))
     issues.extend(_layout_issues(corrected, ctx))
     issues.extend(_plain_language_issues(corrected, ctx))
@@ -345,8 +369,8 @@ def check_text(text, context=None, *, agent_review=None):
                                       source="Hunspell mk_MK"))
 
     checks = {
-        "spelling_mechanics": "partial_rules" if hunspell_status != "available" else "hunspell_plus_rules",
-        "grammar": "agent_or_human_required",
+        "spelling_mechanics": "partial_reference_rules" if hunspell_status != "available" else "hunspell_plus_partial_reference_rules",
+        "grammar": "partial_reference_rules_plus_agent_or_human",
         "meaning_clarity": "agent_or_human_required",
         "naturalness": "agent_or_human_required",
         "tone_audience": "agent_or_human_required",
@@ -421,6 +445,7 @@ def check_text(text, context=None, *, agent_review=None):
         "questions": questions,
         "decision": decision,
         "certainty_note": "No automated or AI checker can guarantee 100% linguistic accuracy; slang, meaning, context, and local usage require a qualified human review.",
+        "rulepacks": copy.deepcopy(_RULEPACKS),
         "agent_review_request": _agent_request(corrected, ctx, required) if required else None
     }
 
