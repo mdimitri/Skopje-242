@@ -868,8 +868,27 @@ class World:
 
     def tree_info(self, x, y):
         """(radius, kind) of the tree row at (x, y) in self.trees (its look is picked from them, see treegen.pick)."""
-        i = np.nonzero((self.trees[:, 0] == x) & (self.trees[:, 1] == y))[0]
-        return (float(self.trees[i[0], 2]), int(self.trees[i[0], 3])) if len(i) else (3.0, 0)
+        trees = getattr(self, "trees", None)
+        if trees is None or not len(trees):
+            return (3.0, 0)
+        if not isinstance(trees, np.ndarray):
+            trees = self.trees = np.asarray(trees, np.float64).reshape(-1, 4)
+        idx = getattr(self, "_tree_x_idx", None)
+        if idx is None or len(idx[0]) != len(trees):
+            order = np.argsort(trees[:, 0], kind="mergesort")
+            idx = self._tree_x_idx = (trees[order, 0], order)
+        tx, order = idx
+        xv = tx.dtype.type(x)
+        yv = trees.dtype.type(y)
+        lo = int(np.searchsorted(tx, xv, side="left"))
+        hi = int(np.searchsorted(tx, xv, side="right"))
+        if hi > lo:
+            cand = order[lo:hi]
+            hit = cand[trees[cand, 1] == yv]
+            if len(hit):
+                r0 = int(hit[0])
+                return (float(trees[r0, 2]), int(trees[r0, 3]))
+        return (3.0, 0)
 
     def tree_hit(self, e, impact, nx, ny):
         """A car runs into a tree (impact in m/s): the first real hit strips its leaves ("shed"), a later hard one fells it ("fall")."""
