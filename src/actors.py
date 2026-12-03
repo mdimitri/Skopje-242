@@ -4879,7 +4879,12 @@ class Traffic:
                 continue
             h.setdefault((int(c.x // 16), int(c.y // 16)), []).append((c.x, c.y, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c, c.h, c.gz))
         ph, ems = {}, []                                      # kerb-parked cars (for swerving) and emergency vehicles
+        bus_cells = set()
         for b in bodies:
+            if vehicles.STYLE[b.kind] == "bus":
+                # A bus can straddle lanes even when its centre misses the forward scan.
+                bx, by = int(b.x // 16), int(b.y // 16)
+                bus_cells.update((bx + dx, by + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
             if b.speed < 0.3 and not b.air:                     # standing cars (parked, wrecks, abandoned): drive round them
                 for x_, y_, h_, l_, w_ in parts(b):
                     ph.setdefault((int(x_ // 16), int(y_ // 16)), []).append((x_, y_, w_, l_, h_, b.az))
@@ -5237,7 +5242,8 @@ class Traffic:
                 slip = math.atan(arm * math.tan(steering))
                 x = c.x + math.cos(heading + slip) * c.v * dt
                 y = c.y + math.sin(heading + slip) * c.v * dt
-                check_turn = c.ghost <= 0 and (c.kind in vehicles.ARTICULATED or c.lcd > 0)
+                check_turn = c.ghost <= 0 and (c.kind in vehicles.ARTICULATED or c.lcd > 0
+                                               or (int(x // 16), int(y // 16)) in bus_cells)
                 if (follow_route or recovering or check_turn or (isinstance(lead, Car) and (lead.rev > 0 or lead.turnaround))) and c.v > 0 \
                         and not self._step_clear(c, x, y, heading):
                     blocker = self.step_blocker
