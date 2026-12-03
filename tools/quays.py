@@ -503,12 +503,12 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
                         if not use[i]:
                             i += 1
                             continue
-                        j = i
-                        while j + 1 < len(use) and use[j + 1]:
-                            j += 1
-                        if j - i >= 1:
-                            paths.append(P[i:j + 1].copy())
-                        i = j + 1
+                        run_end = i
+                        while run_end + 1 < len(use) and use[run_end + 1]:
+                            run_end += 1
+                        if run_end - i >= 1:
+                            paths.append(P[i:run_end + 1].copy())
+                        i = run_end + 1
                     shared_paths[key] = paths
             rch = np.maximum(d, 0.0) + hw_ + MARGIN
             for k in np.nonzero(use)[0]:
