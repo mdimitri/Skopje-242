@@ -6,7 +6,7 @@ SmartEditor is a separate, dependency-light Macedonian text QA package for Skopj
 
 - Conservative local rules for Unicode normalization, the project's `ќе` spelling, punctuation spacing, mixed Cyrillic/Latin tokens, explicit glossary variants, supplied line limits, and optional plain-language sentence length.
 - Optional Hunspell word checks when a Macedonian `mk_MK` dictionary and the `hunspell` executable are installed. Unrecognized words are review suggestions because names, inflections, loanwords, and Skopje slang can be valid.
-- Bundled reference rule packs for selected `сѐ` fixed expressions and clear subject–copula agreement patterns. Findings include the source page, matched span, and replacement suggestion; they are review items, not silent rewrites.
+- Bundled reference rule packs for selected `сѐ` fixed expressions, non-Macedonian Cyrillic letters, unpaired Macedonian quotation marks, and clear subject–copula agreement patterns. Findings include the source page, matched span, and replacement suggestion where available; they are review items, not silent rewrites.
 - Contextual review requests covering mechanics, grammar, meaning, naturalness, voice and audience, consistency, localization, inclusive wording, sources, accessibility, code-switching, pronunciation, presentation, and translation accuracy when a source is supplied.
 - Candidate validation that protects placeholders, format tokens, and line breaks when an agent returns a rewrite.
 
@@ -14,9 +14,10 @@ The game profile is in [profile.json](profile.json). It treats the project's sla
 
 ## Bundled offline rule packs
 
-`rulepacks/mk_standard/` contains the first two source-backed packages:
+`rulepacks/mk_standard/` contains three source-backed packages:
 
-- `orthography.py` checks selected fixed expressions that use the quantitative pronoun `сѐ`, using the cited pages of *Правопис на македонскиот јазик* (2nd ed., 2017).
+- `orthography.py` checks the Macedonian Cyrillic alphabet and selected fixed expressions that use the quantitative pronoun `сѐ`, using *Правопис на македонскиот јазик* (2nd ed., 2017).
+- `mechanics.py` reviews unmatched `„…“` quotation marks from the same reference (pp. 122–123).
 - `grammar.py` reviews selected explicit-subject and copula person/number mismatches, based on the agreement section in Minova-Gjurkova's 2006 grammar (pp. 428–430).
 
 The reference rules are encoded in Python and bundled with the package. Runtime does not open the PDFs, call a web service, or require OCR. Rule findings return a cited page, matched text, replacement, and Unicode code-point offsets into `corrected_text`. The grammar PDF is a scan, so only the reviewed agreement pages are represented in this first package. See [the rule-pack source notes](rulepacks/mk_standard/README.md) for precise coverage and limitations.

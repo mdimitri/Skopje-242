@@ -6,10 +6,10 @@ This package is part of SmartEditor and has no runtime dependencies. Its rules a
 
 | Source | Reviewed material | Encoded check |
 | --- | --- | --- |
-| *Правопис на македонскиот јазик*, second edition, 2017 | Printed pages 74, 78, and 97 | Review suggestions for a small set of fixed expressions where the quantitative pronoun is written `сѐ`, including `сѐ на сѐ`, `сѐ уште`, `сѐ повеќе`, `сѐ помалку`, `од сѐ срце`, `пред сѐ`, and `при сѐ што`. |
+| *Правопис на македонскиот јазик*, second edition, 2017 | Printed pages 3, 74, 78, 97, and 123 | Review suggestions for Cyrillic letters outside the Macedonian 31-letter alphabet; a small set of fixed expressions where the quantitative pronoun is written `сѐ`; and unpaired `„…“` quotation marks. |
 | Минова-Ѓуркова, *Граматика на македонскиот стандарден јазик за странци*, 2006 | Subject–predicate agreement, printed pages 428–430 | Review suggestions for selected mismatches between an explicit personal pronoun and a nearby present or past form of `сум`. |
 
-`orthography.py` and `grammar.py` return source citations, replacement suggestions, and Unicode code-point offsets. In SmartEditor's report, those offsets refer to `corrected_text`. These findings are advisory. The orthography check uses listed expressions because `се` can also be a valid clitic. The agreement check skips clitic forms and several common spacing ambiguities; dialogue that intentionally departs from the standard can set `allow_nonstandard_grammar` in its context.
+`orthography.py`, `mechanics.py`, and `grammar.py` return source citations, replacement suggestions where available, and Unicode code-point offsets. In SmartEditor's report, those offsets refer to `corrected_text`. These findings are advisory: foreign names and code-switching can contain other Cyrillic letters, and `се` can also be a valid clitic. The agreement check skips clitic forms and several common spacing ambiguities; dialogue that intentionally departs from the standard can set `allow_nonstandard_grammar` in its context.
 
 ## Limits
 

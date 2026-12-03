@@ -1,6 +1,11 @@
 """Conservative, reference-backed Macedonian orthography findings."""
 
 import re
+import unicodedata
+
+
+_TOKEN = re.compile(r"[^\W_]+(?:[-’'][^\W_]+)*", re.UNICODE)
+_MK_CYRILLIC = set("абвгдѓежзѕијклљмнњопрстќуфхцчџшѐ")
 
 
 _EXPRESSIONS = (
@@ -56,6 +61,29 @@ def check(text, context=None):
         return []
 
     findings = []
+    approved_words = {str(word).casefold() for word in context.get("allowed_words", [])}
+    if not context.get("allow_non_macedonian_cyrillic"):
+        for token in _TOKEN.finditer(text):
+            word = token.group(0)
+            if word.casefold() in approved_words:
+                continue
+            unusual = next((char for char in word
+                            if "CYRILLIC" in unicodedata.name(char, "")
+                            and char.casefold() not in _MK_CYRILLIC), None)
+            if unusual is not None:
+                findings.append({
+                    "rule_id": "mk.orthography.alphabet.non_macedonian_cyrillic",
+                    "type": "nonstandard_cyrillic_letter",
+                    "severity": "review",
+                    "message": f"The token {word!r} contains Cyrillic letter {unusual!r}, which is outside the Macedonian 31-letter alphabet; it may be an intentional name or code-switch.",
+                    "suggestion": "Verify the intended spelling or add the approved term to the context.",
+                    "confidence": 0.9,
+                    "source": "Правопис на македонскиот јазик, 2nd ed. (2017), p. 3",
+                    "start_offset": token.start(),
+                    "end_offset": token.end(),
+                    "matched_text": word,
+                })
+
     seen = set()
     for pattern, source in _EXPRESSIONS:
         for match in pattern.finditer(text):

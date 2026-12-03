@@ -21,6 +21,7 @@
   "offline_mode": true,
   "reference_sources": [
     "MK-ORTH-2017: selected rules bundled in smartEditor/rulepacks/mk_standard/orthography.py",
+    "MK-PUNCT-2017: selected rules bundled in smartEditor/rulepacks/mk_standard/mechanics.py",
     "MK-GRAM-2006: selected rules bundled in smartEditor/rulepacks/mk_standard/grammar.py"
   ],
   "offline_policy": "No network or API lookups. Use only bundled rule packs, supplied context, and project-approved data.",
