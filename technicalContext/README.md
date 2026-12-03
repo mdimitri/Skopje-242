@@ -27,7 +27,7 @@ Quick path map:
 
 `run.bat` is the supported launch path. It creates or uses the managed Python environment, installs requirements as needed, and enters the game startup. `src/main.py` first establishes logging and an early splash path, optionally checks for updates, imports the broad runtime system set, parses launch arguments, ensures the selected world exists and is usable, then constructs the runtime systems and enters interactive play. Startup paths include demo world, custom world, refresh/build, menu, and multiplayer host/join. Confirm exact flags and sequencing in current source.
 
-`src/updater.py` compares `src/changelog_mk.txt` with the installed copy to show Macedonian release notes. The update prompt always includes a Cyrillic “what’s new” section, even when there are no new notes or the remote changelog could not be fetched.
+`src/updater.py` compares changelog entries at the installed commit with the new commit, so notes still show when the local source file is already current. The update prompt keeps current-update notes first and provides a scrollable history since v4.0; it also shows a Macedonian fallback when notes are unavailable.
 
 The launcher monitors full city bakes for an hour without output. Download limits still apply to total elapsed time. The launcher passes UTF-8 to its tools so Macedonian build messages also work in redirected logs.
 

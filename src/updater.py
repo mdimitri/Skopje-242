@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -50,29 +51,35 @@ def local_version():
 
 
 def _raw(sha, rel):
-    """Text of a repo file at commit `sha` ('' on any error)."""
+    """Text of a repo file at commit `sha`; '' if absent, None on a request failure."""
     try:
         req = urllib.request.Request(f"https://raw.githubusercontent.com/{REPO}/{sha}/{rel}", headers={"User-Agent": "skopje-242"})
         with urllib.request.urlopen(req, timeout=CHECK_TIMEOUT) as r:
             return r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        return "" if e.code == 404 else None
     except Exception:  # noqa: BLE001
-        return ""
+        return None
 
 
 def _entries(text):
     return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
 
 
-def release_info(sha, limit=5):
-    """(newest release version, [Macedonian changelog lines in the new version but not in the installed one]); ('', []) offline.
-    The list is src/changelog_mk.txt (newest first), so no tokens or API calls are needed."""
-    ver = _raw(sha, "src/version.txt").strip()
+def release_info(sha, installed_sha=""):
+    """(newest version, added notes or None if unavailable, full history)."""
+    ver = (_raw(sha, "src/version.txt") or "").strip()
+    remote_text = _raw(sha, "src/changelog_mk.txt")
     try:
         with open(os.path.join(ROOT, "src", "changelog_mk.txt"), encoding="utf-8") as f:
-            have = set(_entries(f.read()))
+            local_text = f.read()
     except OSError:
-        have = set()
-    return ver[:8], [e for e in _entries(_raw(sha, "src/changelog_mk.txt")) if e not in have][:limit]
+        local_text = ""
+    base_text = _raw(installed_sha, "src/changelog_mk.txt") if len(installed_sha) == 40 else local_text
+    current = _entries(remote_text if remote_text is not None else local_text)
+    previous = set(_entries(base_text)) if base_text is not None else set()
+    notes = None if remote_text is None or base_text is None else [e for e in current if e not in previous]
+    return ver[:8], notes, current
 
 
 def remote_version():
@@ -294,25 +301,55 @@ def _screen(lines, bar=None, music=None):
     rl.end_drawing()
 
 
-def _prompt(local, remote, music=None, info=("", [])):
-    """Themed update question: comic panel + the menus' skewed buttons, mouse hover / click or Enter / Esc."""
+def _prompt(local, remote, music=None, info=("", [], [])):
+    """Themed update question with current notes and a scrollable history since v4.0."""
     import menu
     t0 = rl.get_time()
     sel = 0
     last = None
-    notes = info[1] or (["Нема нови белешки за оваа верзија."] if info[0]
-                        else ["Белешките за промените не се достапни."])
+    scroll = 0
+    history = info[2] if len(info) > 2 else []
+    notes = info[1]
+    if notes is None:
+        notes = ["Белешките за промените не се достапни."]
+    elif not notes:
+        notes = ["Нема нови ставки во дневникот за ова ажурирање."]
+    content = [("Што е ново во ова ажурирање:", "heading")]
+    content.extend(("• " + ln, "current") for ln in notes)
+    content.extend((("", "blank"), ("Промени од верзијата 4.0:", "heading")))
+    content.extend(("• " + ln, "history") for ln in history)
     while not rl.window_should_close():
         if music is not None:
             music.update()
         W, H = rl.get_screen_width(), rl.get_screen_height()
         th = menu._th
-        pw, ph = min(W - 40, 880), 300 + 30 * (len(notes) + 1)
+        pw, ph = min(W - 40, 920), min(H - 40, 760)
         px, py = (W - pw) // 2, (H - ph) // 2
         bw, bh, gap = (pw - 90) // 2, 56, 30
-        by = py + ph - bh - 36
+        by = py + ph - bh - 30
         rects = [(px + 30, by), (px + 60 + bw, by)]
+        fs = max(16, min(20, H // 36))
+        line_h = fs + 6
+        text_x, text_w = px + 38, pw - 100
+        content_y = py + 136
+        view_h = max(60, by - content_y - 14)
+        lines = []
+        for txt, kind in content:
+            if not txt:
+                lines.append(("", kind))
+            else:
+                bold = "cond" if kind == "heading" else False
+                lines.extend((part, kind) for part in font.wrap(txt, fs, text_w, bold))
+        content_h = len(lines) * line_h
+        max_scroll = max(0, content_h - view_h)
         m = rl.get_mouse_position()
+        if px + 20 <= m.x < px + pw - 20 and content_y <= m.y < content_y + view_h:
+            scroll -= round(rl.get_mouse_wheel_move()) * line_h * 3
+        if rl.is_key_pressed(rl.KEY_PAGE_UP):
+            scroll -= max(line_h, int(view_h * 0.8))
+        if rl.is_key_pressed(rl.KEY_PAGE_DOWN):
+            scroll += max(line_h, int(view_h * 0.8))
+        scroll = max(0, min(max_scroll, scroll))
         if last is not None and (m.x, m.y) != last:
             for i, (bx, byy) in enumerate(rects):
                 if bx <= m.x < bx + bw and byy <= m.y < byy + bh:
@@ -333,10 +370,21 @@ def _prompt(local, remote, music=None, info=("", [])):
         menu._panel(px, py, pw, ph)
         for txt, sz, y, col in (("Достапна е нова верзија на Скопје 242", 36, py + 34, th["fg"]),
                                 (f"Тековна верзија: {GAME_VERSION}   Нова верзија: {info[0] or remote[:7]}", 24, py + 100, th["mu"])):
+            txt = font.fit(txt, sz, pw - 50, "cond")
             font.draw_text(txt, px + (pw - font.measure_text(txt, sz, "cond")) // 2, y, sz, col, bold="cond")
-        for i, ln in enumerate(["Што е ново:"] + ["• " + e for e in notes]):
-            ln = font.fit(ln, 20, pw - 80, "cond")
-            font.draw_text(ln, px + 40, py + 150 + 30 * i, 20, th["fg"] if i == 0 else th["mu"], bold="cond")
+        rl.begin_scissor_mode(px + 24, content_y, pw - 48, view_h)
+        for i, (ln, kind) in enumerate(lines):
+            yy = content_y + i * line_h - scroll
+            if not ln or -line_h < yy - content_y < view_h:
+                col = th["a1"] if kind == "heading" else th["fg"] if kind == "current" else th["mu"]
+                font.draw_text(ln, text_x, yy, fs, col, bold="cond" if kind == "heading" else False)
+        rl.end_scissor_mode()
+        if max_scroll:
+            track_x, track_w = px + pw - 16, 6
+            thumb_h = max(22, int(view_h * view_h / content_h))
+            thumb_y = content_y + int((view_h - thumb_h) * scroll / max_scroll)
+            rl.draw_rectangle(track_x, content_y, track_w, view_h, th["p2"])
+            rl.draw_rectangle(track_x, thumb_y, track_w, thumb_h, th["a1"])
         for i, (lab, (bx, byy)) in enumerate(zip(("Преземи и ажурирај", "Продолжи со тековната"), rects)):
             menu._btn(bx, byy, bw, bh, lab, sel == i, 26)
         if music is not None:
@@ -356,7 +404,7 @@ def check(wait, music=None):
     use_git, (local, remote) = wait(versions)
     if not remote or (remote == local and (use_git or os.path.exists(MUSIC_MARK))):
         return False
-    info = wait(lambda: release_info(remote))
+    info = wait(lambda: release_info(remote, local))
     white, grey = rl.WHITE, rl.Color(170, 174, 184, 255)
     if not _prompt(local, remote, music, info):
         return False
