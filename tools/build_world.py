@@ -3015,16 +3015,20 @@ def main():
         if not tot:
             frac((k + 1) / len(parts), name)
     json.dump({"version": VERSION, "sizes": sizes, "stages": globals().get("STAGE_FPS")}, open(os.path.join(tmp, "manifest.json"), "w"))
+    phase("baking compounds")
+    import subprocess                                    # police stations / barracks layout, baked with the world (same for every player)
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "bake_compounds.py"), "--world", tmp, "--src", a.src]
+    if os.path.isdir(a.out):
+        cmd += ["--reuse-from", a.out]
+    r = subprocess.run(cmd)
+    if r.returncode:
+        print("[build] compounds bake failed: the game will place them on first load")
     frac(0.99, "replacing the old world")
     if os.path.isdir(a.out):
         import shutil
         shutil.rmtree(a.out)
     os.replace(tmp, a.out)
     print(f"[build] wrote {a.out} ({sum(sizes.values()) / 1e6:.1f} MB), {len(chunks)} chunks")
-    import subprocess                                    # police stations / barracks layout, baked with the world (same for every player)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bake_compounds.py"), "--world", a.out, "--src", a.src])
-    if r.returncode:
-        print("[build] compounds bake failed: the game will place them on first load")
 
 
 if __name__ == "__main__":

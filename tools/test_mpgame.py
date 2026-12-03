@@ -211,30 +211,9 @@ gs.exit_car() if gs.mode == "car" else None
 gw = gs.walker; gw.x, gw.y = actors.door_point(pb[0], 0.4); gw.lx, gw.ly = gw.x, gw.y
 gs.money = 100
 gs.bodies[:] = [b for b in gs.bodies if b is pb[0] or getattr(b, "puppet", False) or math.hypot(b.x - pb[0].x, b.y - pb[0].y) > 8]   # the car I stole earlier stands about: not what this step boards
-def region_diag():
-    x, y = gs.focus()[:2]
-    leader = gg.auth.get(gg.pid, gg.pid)
-    nearby = any(gg.auth.get(p) == leader and gg.now - r["seen"] < 2 * mpgame.REGION_TIMEOUT
-                 and (r["tx"] - x) ** 2 + (r["ty"] - y) ** 2 < mpgame.LEAVE_D ** 2 for p, r in gg.remote.items())
-    covered = (gg.region_center is None or (gg.region_center[0] - x) ** 2 + (gg.region_center[1] - y) ** 2 < mpgame.REGION_EDGE ** 2)
-    fresh = gg.now - gg.region_seen <= mpgame.REGION_TIMEOUT
-    if gg.region_center is not None:
-        fresh = fresh and all(gg.now - gg.region_activity.get(k, -float("inf")) <= mpgame.REGION_TIMEOUT for k in (mpgame.K_CARS, mpgame.K_PEDS))
-    remote = [(p, round(r["tx"], 1), round(r["ty"], 1), round(gg.now - r["seen"], 2)) for p, r in hg.remote.items()]
-    complete = {k: (round(v[2], 1), round(v[3], 1)) for k, v in gg.region_complete.items()}
-    return (round(x, 1), round(y, 1), leader, nearby, covered, fresh, round(gg.now - gg.region_seen, 2), gg.region_center, remote, complete)
-print("6f region before:", region_diag())
+frames(3)   # let the authority refresh its interest region after this test teleport
 assert gs.try_enter() is True
-print("6f region after:", region_diag())
-for i in range(40):
-    hs.update(dt, IDLE, 2); gs.update(dt, IDLE, 2)
-    if i in (0, 1, 2, 5, 10, 20, 39):
-        print("6f sim %d: mode %s ride %s bus-in %s alive %s client %s auth %s" %
-              (i, gs.mode, gs.riding is pb[0], pb[0] in gs.bodies, pb[0].alive, gs.client, gg.auth))
-    hg.update(dt); gg.update(dt); time.sleep(0.003)
-    if i in (0, 1, 2, 5, 10, 20, 39):
-        print("6f mp %d: mode %s ride %s bus-in %s alive %s client %s auth %s" %
-              (i, gs.mode, gs.riding is pb[0], pb[0] in gs.bodies, pb[0].alive, gs.client, gg.auth))
+frames(40)
 print("6f riding: guest riding puppet bus %s, mode %s; host sees guest drawn: body %s foot %s" % (gs.riding is not None, gs.mode, hg.remote[1].get("body"), 1 in hs.remote_foot))
 assert gs.riding is not None and gs.mode == "car" and gs.car in gs.bodies
 assert hg.remote[1].get("body") is None and 1 not in hs.remote_foot
@@ -245,6 +224,7 @@ gw = gs.walker
 gw.x, gw.y = actors.door_point(pb[0], 0.4)
 gw.lx, gw.ly = gw.x, gw.y
 gs.bodies[:] = [b for b in gs.bodies if b is pb[0] or getattr(b, "puppet", False) or math.hypot(b.x - pb[0].x, b.y - pb[0].y) > 8]
+frames(3)
 assert gs.try_enter() is True and gs.riding is not None
 snap = hg._snapshot_for
 hg._snapshot_for = lambda *_: []

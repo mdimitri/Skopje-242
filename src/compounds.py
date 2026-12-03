@@ -229,19 +229,19 @@ class Compounds:
               f"{sum(1 for c in self.list if c.kind == 'public')} public-service yards, {sum(len(c.bunkers) for c in self.list)} bunkers")
 
     @classmethod
-    def bake_layout(cls, world, pois, osm_dir=None, seed=None):
+    def bake_layout(cls, world, pois, osm_dir=None, seed=None, progress=None):
         """Generate the saved layout without constructing runtime collision and simulation state."""
         obj = cls.__new__(cls)
         obj.w = world
         obj.rng = random.Random(242 if seed is None else seed)
         obj.list = []
-        obj._place(pois, osm_dir)
+        obj._place(pois, osm_dir, progress)
         return obj.list
 
-    def _place(self, pois, osm_dir):
+    def _place(self, pois, osm_dir, progress=None):
         """Where the stations and barracks, their fences, gates, bunkers and vehicles go (baked into the world, see bake())."""
         pol = [p for p in (pois or ()) if len(p) >= 4 and p[2] == "police"]
-        for x, y, _c, nm in pol:
+        for i, (x, y, _c, nm) in enumerate(pol):
             try:
                 c = self._police(float(x), float(y), nm)
             except Exception as e:  # noqa: BLE001 - a strange footprint never stops the game
@@ -249,7 +249,10 @@ class Compounds:
                 c = None
             if c is not None:
                 self.list.append(c)
-        for nm, ring in self._military(osm_dir):
+            if progress:
+                progress(0.1 * (i + 1) / max(1, len(pol)), "police compounds")
+        military = self._military(osm_dir)
+        for i, (nm, ring) in enumerate(military):
             try:
                 c = self._army(nm, ring)
             except Exception as e:  # noqa: BLE001
@@ -257,9 +260,13 @@ class Compounds:
                 c = None
             if c is not None:
                 self.list.append(c)
-        self._public(pois, osm_dir)
+            if progress:
+                progress(0.1 + 0.1 * (i + 1) / max(1, len(military)), "military compounds")
+        self._public(pois, osm_dir, progress)
+        if progress:
+            progress(1.0, "public compounds")
 
-    def _public(self, pois, osm_dir):
+    def _public(self, pois, osm_dir, progress=None):
         """Fence mapped schools, kindergartens, hospitals and clinics around their nearby building footprint."""
         try:
             with open(os.path.join(osm_dir, "map_poi_kinds.json"), encoding="utf-8") as f:
@@ -267,7 +274,10 @@ class Compounds:
         except (OSError, ValueError, TypeError):
             kinds = {}
         names = {"hospital": "БОЛНИЦА", "clinic": "КЛИНИКА", "school": "УЧИЛИШТЕ", "kindergarten": "ГРАДИНКА"}
-        for poi in pois or ():
+        pois = pois or ()
+        for pi, poi in enumerate(pois):
+            if progress:
+                progress(0.2 + 0.8 * (pi + 1) / max(1, len(pois)), "public compounds")
             if len(poi) < 4 or poi[2] not in ("school", "health"):
                 continue
             x, y, _category, name = poi[:4]
@@ -528,21 +538,26 @@ class Compounds:
         grid = getattr(self, "_road_edge_grid", None)
         if grid is None:
             grid = {}
+            boxes = {}
             for i, e in enumerate(self.w.edges):
                 if not e["drive"]:
                     continue
                 pts = e["pts"]
                 ex0, ex1 = min(p[0] for p in pts), max(p[0] for p in pts)
                 ey0, ey1 = min(p[1] for p in pts), max(p[1] for p in pts)
+                boxes[i] = (ex0, ey0, ex1, ey1)
                 for cx in range(int(ex0 // cell), int(ex1 // cell) + 1):
                     for cy in range(int(ey0 // cell), int(ey1 // cell) + 1):
                         grid.setdefault((cx, cy), []).append(i)
             self._road_edge_grid = grid
+            self._road_edge_boxes = boxes
         candidates = set()
         for cx in range(int(x0 // cell), int(x1 // cell) + 1):
             for cy in range(int(y0 // cell), int(y1 // cell) + 1):
                 candidates.update(grid.get((cx, cy), ()))
-        return sorted(candidates)
+        boxes = self._road_edge_boxes
+        return sorted(i for i in candidates if boxes[i][2] > x0 and boxes[i][0] < x1
+                      and boxes[i][3] > y0 and boxes[i][1] < y1)
 
     def _off_roads(self, ring):
         """Move the ring's corners inwards wherever a road runs along the fence line (one that crosses it gets a gate instead)."""

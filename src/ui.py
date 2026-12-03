@@ -37,8 +37,8 @@ BUILD_DEFAULT = {
     "building meshes on terrain": 90, "graph": 10, "bridge decks": 5, "places": 2, "street furniture": 20,
     "procedural trees in parks/woods": 15, "street trees, lamps, parked cars": 25, "3D roads": 40, "ground rasters": 10,
     "tree meshes": 10, "lamp meshes": 5, "chunk index: areas": 10, "spawn point": 1, "write world": 2,
-    "write mesh blob": 10, "write world parts": 10,
-    "furniture": 30, "leisure": 5, "construction sites": 20, "fill: gardens, scrub, boulders": 260,
+    "write mesh blob": 10, "write world parts": 10, "baking compounds": 10,
+    "furniture": 30, "leisure": 5, "construction sites": 20, "fill: gardens, bushes, boulders": 260,
     "carriageway cleanup": 10, "railway": 3, "parked cars": 5, "cables and ground": 5, "saving the stage": 20, "loading saved stages": 20,
 }
 MK_LOG = "Тек на работата"
