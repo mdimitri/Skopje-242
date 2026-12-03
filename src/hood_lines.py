@@ -142,6 +142,8 @@ GENERIC = [TXT("hood_lines.0266"), TXT("hood_lines.0267"), TXT("hood_lines.0268"
            TXT("hood_lines.0276"), TXT("hood_lines.0277"),
            TXT("hood_lines.0278"), TXT("hood_lines.0279")]
 X_GENERIC = [TXT("hood_lines.0280"), TXT("hood_lines.0281")]
+GENERIC += TXT("hood_lines.0284").splitlines()
+GENERIC += TXT("hood_lines.0285").splitlines()
 
 
 def line(name, lang, rng=random):
@@ -150,7 +152,8 @@ def line(name, lang, rng=random):
     if own is None:                                   # numbered parts: "Карпош 3" -> Карпош, "Влае 2" -> Влае
         root = base.rsplit(" ", 1)[0] if base[-1:].isdigit() else base
         own = T.get(root)
-    lines = list(own or []) + [g.replace("{n}", base) for g in (GENERIC if not own else GENERIC[:4])]
+    generic = GENERIC if not own else rng.sample(GENERIC, 4)
+    lines = list(own or []) + [g.replace("{n}", base) for g in generic]
     if lang >= 2:
         lines += [x.replace("{n}", base) for x in X.get(base, []) + X_GENERIC]
         return rng.choice(lines)

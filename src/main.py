@@ -220,6 +220,7 @@ import hero_lines   # noqa: E402
 import characters   # noqa: E402
 import characterart   # noqa: E402
 import talk   # noqa: E402
+import street_speech   # noqa: E402
 import convo   # noqa: E402
 import settings as settings_mod   # noqa: E402
 import geo as geo_mod   # noqa: E402
@@ -1274,8 +1275,12 @@ def main():
         return characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][1]
 
     def hero_line():
-        lines = hero_lines.LINES.get(characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0])
-        return rng.choice(talk.pool(lines, getattr(sim, "lang", 1))) if lines else None
+        hero = characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0]
+        lang = getattr(sim, "lang", 1)
+        if rng.random() < 0.3:
+            return rng.choice(street_speech.HERO[0 if hero in ("mali", "palavko", "srednoskolec") else lang])
+        lines = hero_lines.LINES.get(hero)
+        return rng.choice(talk.pool(lines, lang)) if lines else None
     worst_bake = 0.0
 
     def say(text, x, y, who=None, prio=False, cop=False, heli=False):
@@ -2497,7 +2502,7 @@ def main():
         if encounter_menu is not None:                       # a conversation (convo.py): the pedestrian stays until the player says goodbye
             cv_ = encounter_menu
             p = cv_.ped
-            if (not convo.allowed(cv_.tid, sim.lang) or wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode != "walk"
+            if (not cv_.allowed(sim.lang) or wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode != "walk"
                     or math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) > 6.0):
                 encounter_menu = None
             else:

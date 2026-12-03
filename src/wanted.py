@@ -29,6 +29,7 @@ import numpy as np
 import actors
 import clock
 import polpads
+import street_speech
 import vehicles
 from crosswalks import begin_frame, crosses_wall, walk_path
 from driving import brake_speed, follow_speed
@@ -683,6 +684,8 @@ class Wanted:
             return
         army = best.arch == vehicles.SOLDIER
         lines = (ARMY_SHOUT if army else SHOUT).get(key) or SHOUT[key]
+        if not army and key in street_speech.ORDERS:
+            lines += street_speech.ORDERS[key][getattr(self.sim, "lang", 1)]
         self._shout_t = self.t + 2.0
         self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best), cop=True)
 
@@ -944,7 +947,8 @@ class Wanted:
             dm = math.hypot(me.x - b.x, me.y - b.y)
             if sees and self.state == "pursuit" and dm < 110.0 and u.shout_cd <= 0.0:
                 u.shout_cd = self.rng.uniform(4.0, 6.5)
-                self.sim.ev("shout", text=self.rng.choice(HELI_SHOUT), x=b.x, y=b.y, who=TXT_HELI, cop=True, heli=True)
+                lines = HELI_SHOUT + street_speech.ORDERS["helicopter"][getattr(self.sim, "lang", 1)]
+                self.sim.ev("shout", text=self.rng.choice(lines), x=b.x, y=b.y, who=TXT_HELI, cop=True, heli=True)
         if u.state == "leave" and math.hypot(b.x - me.x, b.y - me.y) > 380.0 and getattr(b, "home", None) is None:
             self._drop(u)
 

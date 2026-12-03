@@ -292,6 +292,67 @@ SHARED = {
                  ("Се жалиме, а никаде не одиме.", "g_hub", 1, 0, 0)]),
 }
 
+from convo_topics import TOPICS
+from convo_routes import LEADS, ROUTES
+
+HUB_CHOICES = list(SHARED["g_hub"][1])
+TOPIC_LEVEL = {}
+LONG_TOPICS = set()
+for _level, _topics in enumerate(TOPICS):
+    for _index, (_question, _account, _suggestion, _reaction) in enumerate(_topics):
+        _topic = f"g_topic_{_level}_{_index}"
+        _followup = _topic + "_followup"
+        HUB_CHOICES.append((_question, _topic, 0, 0, _level))
+        TOPIC_LEVEL.update({_topic: _level, _followup: _level})
+        SHARED[_topic] = ((_account,), [
+            (_suggestion, _followup, 1, 0, 0),
+            ("Ај друг муабет.", "g_hub", 0, 0, 0),
+        ])
+        SHARED[_followup] = ((_reaction,), [
+            ("Е, ова ќе го памтам.", "g_hub", 1, 0, 0),
+            ("Ај, што има друго?", "g_hub", 0, 0, 0),
+        ])
+        if (_level, _index) in ROUTES:
+            LONG_TOPICS.add(_topic)
+            _label, _line, _steps = ROUTES[_level, _index]
+            _route = _topic + "_route"
+            SHARED[_followup][1].insert(0, (_label, _route, 0, 0, 0))
+            _next = [("Да се вратиме на друг муабет.", "g_hub", 0, 0, 0)]
+            for _step, _answers in reversed(list(enumerate(_steps))):
+                _choices = []
+                for _side, (_label, _line_next) in enumerate(_answers):
+                    _node = f"{_route}_{_step}_{_side}"
+                    SHARED[_node] = ((_line_next,), _next)
+                    TOPIC_LEVEL[_node] = _level
+                    _choices.append((_label, _node, 0, 0, 0))
+                _next = _choices + [("Ај друг муабет.", "g_hub", 0, 0, 0)]
+            _route_intro = _route + "_intro"
+            SHARED[_route_intro] = (("Е, слушај што беше после.",), _next)
+            TOPIC_LEVEL[_route_intro] = _level
+            _groups = ("Прашај за местото.", "Прашај кој е вмешан.", "Прашај за чудните детали.")
+            _continue = ("Продолжи со приказната.", _route_intro, 0, 0, 0)
+            _lead_menu = [_continue]
+            _return = _route + "_return"
+            for _group, _group_label in enumerate(_groups):
+                _page = f"{_route}_leads_{_group}"
+                _lead_menu.append((_group_label, _page, 0, 0, 0))
+                _page_choices = []
+                for _side, (_lead, _reply) in enumerate(LEADS[_level, _index][_group * 3:_group * 3 + 3]):
+                    _lead_node = f"{_page}_{_side}"
+                    SHARED[_lead_node] = ((_reply,), [
+                        _continue, ("Имам уште прашања.", _return, 0, 0, 0),
+                    ])
+                    TOPIC_LEVEL[_lead_node] = _level
+                    _page_choices.append((_lead, _lead_node, 0, 0, 0))
+                SHARED[_page] = (("Ајде, што те копка?",), _page_choices + [
+                    ("Назад на прашањата.", _return, 0, 0, 0),
+                ])
+                TOPIC_LEVEL[_page] = _level
+            SHARED[_route] = ((_line,), _lead_menu)
+            SHARED[_return] = (("Што друго сакаш да знаеш?",), _lead_menu)
+            TOPIC_LEVEL[_route] = _level
+            TOPIC_LEVEL[_return] = _level
+
 # „заминувам“: еден избор на крајот на секој јазол, според расположението (лош, неутрален, добар)
 LEAVE = ("Доста ми е од тебе, оди си.", "Морам да одам, пријатно.", "Ми беше мило, ќе се видиме.")
 # превод од расположение во бојата на лентата: во convo.py

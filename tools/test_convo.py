@@ -8,9 +8,71 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import convo
 import convo_lines
 from convo_wild import BRANCHES, SCAMS, STORIES
+from convo_routes import LEADS, ROUTES
 
 
 class ConversationTests(unittest.TestCase):
+    def test_hub_choices_stay_stable_and_respect_language(self):
+        self.assertEqual(len(convo_lines.HUB_CHOICES), 64)
+        self.assertEqual(sum(choice[4] == 0 for choice in convo_lines.HUB_CHOICES), 40)
+        for tid in ('wild_old_0', 'wild_kid_0'):
+            c = convo.Convo(None, tid, random.Random(5))
+            seen = set()
+            for _ in range(500):
+                c._enter('g_hub')
+                for lang in range(3):
+                    rows = c.rows(0, lang)
+                    self.assertEqual(len(rows), 5)
+                    self.assertEqual(rows, c.rows(0, lang))
+                    self.assertIn(c._visible(lang)[0][1], convo_lines.LONG_TOPICS)
+                    for i, choice in enumerate(c._visible(lang)):
+                        self.assertLessEqual(choice[4], 0 if tid == 'wild_kid_0' else lang)
+                        self.assertEqual(c.choose(i, 0, lang), rows[i][0])
+                        seen.add(choice[1])
+                    self.assertEqual(c.choose(4, 0, lang), rows[4][0])
+            expected = {choice[1] for choice in convo_lines.HUB_CHOICES
+                        if choice[4] == 0 or tid == 'wild_old_0'}
+            self.assertEqual(seen, expected)
+
+    def test_long_topics_support_both_reply_paths_and_language_changes(self):
+        for (lang, index), (label, intro, steps) in ROUTES.items():
+            tid = f'g_topic_{lang}_{index}'
+            for side in range(2):
+                c = convo.Convo(None, 'wild_old_0', random.Random(9))
+                c._enter('g_hub')
+                choice = next(choice for choice in convo_lines.HUB_CHOICES if choice[1] == tid)
+                c.choices.remove(choice)
+                c.choices.insert(0, choice)
+                self.assertEqual(c.choose(0, 0, lang), choice[0])
+                if lang:
+                    self.assertFalse(c.allowed(lang - 1))
+                c.answer()
+                c.choose(0, 0, lang)
+                c.answer()
+                self.assertEqual(c.choose(0, 0, lang), label)
+                self.assertEqual(c.answer(), (intro, 0))
+                for i, (question, reply) in enumerate(LEADS[lang, index]):
+                    self.assertIsNotNone(c.choose(1 + i // 3, 0, lang))
+                    c.answer()
+                    self.assertEqual(c.choose(i % 3, 0, lang), question)
+                    self.assertEqual(c.answer(), (reply, 0))
+                    c.choose(1, 0, lang)
+                    self.assertEqual(c.answer()[1], 0)
+                    self.assertEqual(c.node, f'{tid}_route_return')
+                c.choose(0, 0, lang)
+                self.assertEqual(c.answer()[1], 0)
+                self.assertEqual(c.node, f'{tid}_route_intro')
+                for pair in steps:
+                    player, npc = pair[side]
+                    self.assertEqual(c.allowed(lang), True)
+                    if lang:
+                        self.assertFalse(c.allowed(lang - 1))
+                    self.assertEqual(c.choose(side, 0, lang), player)
+                    self.assertEqual(c.answer(), (npc, 0))
+                c.choose(0, 0, lang)
+                c.answer()
+                self.assertEqual(c.node, 'g_hub')
+
     def test_story_coverage_and_levels(self):
         self.assertEqual(len(STORIES), 10)
         for style, stories in STORIES.items():

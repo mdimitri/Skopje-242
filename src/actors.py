@@ -17,6 +17,7 @@ from hero_profiles import DEFAULT_STARTING_CASH
 from laneassist import LaneAssist
 import peds_lines
 import talk
+import street_speech
 import trains
 import projectiles
 from roadwidth import center_shift, half_width, has_sidewalk, lane_bounds, lane_count, lane_offset, nominal_offset
@@ -1632,6 +1633,8 @@ class Peds:
         text = bible_lines.bump(vehicles.PED_IDS[p.arch], stage, lang, rng) or bump_lines.line(vehicles.PED_IDS[p.arch], stage, rng)
         if not talk.allowed(text, lang):
             text = bump_lines.line(vehicles.PED_IDS[p.arch], stage, rng)
+        if stage == 3 and not kid and rng.random() < 0.4:
+            text = rng.choice(street_speech.THREATS[lang])
         ev("shout", text=text, x=p.x, y=p.y, who=vehicles.ped_who(p))
         p.encounter = 0.0
         p.encounter_cd = 30.0

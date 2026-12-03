@@ -10,6 +10,7 @@ import random
 import bible_lines
 import peds_lines
 import problems
+import street_speech
 
 # ---------------------------------------------------------------------------------------- words that mark a level
 RUDE = (TXT("talk.0001"), TXT("talk.0002"), TXT("talk.0003"), TXT("talk.0004"), TXT("talk.0005"), TXT("talk.0006"), TXT("talk.0007"), TXT("talk.0008"), TXT("talk.0009"), TXT("talk.0010"), TXT("talk.0011"),
@@ -297,6 +298,8 @@ def say(p, sim, rng=random):
     if aggro >= 2 and r < 0.08 * aggro:                     # nervous city: random cursing at nobody in particular
         return wchoice(NSFW if lang >= 2 else (STREET_INSULT if lang == 1 else POLITE_INSULT), rng)
     if rng.random() < 0.3:                                 # people with problems
+        if rng.random() < 0.35:
+            return rng.choice(street_speech.NAGS[0 if bible_lines.style_of(a) == "kid" else lang])
         return wchoice(pool(problems.for_arch(a), lang), rng)
     r = rng.random()
     if r < 0.08:
@@ -319,6 +322,8 @@ def say(p, sim, rng=random):
     elif r < 0.93:
         lines = POLITICS
     else:
+        if rng.random() < 0.35:
+            return rng.choice(street_speech.SAYINGS[0 if bible_lines.style_of(a) == "kid" else lang])
         lines = STEREO.get(a, JOKES) + JOKES
     return wchoice(pool(lines, lang), rng)
 

@@ -15,6 +15,22 @@ code (including loading-screen labels). Code can ask for text by key (`TXT("talk
 | `07_dialogue_hero_and_hood.txt` | hero lines, neighbourhood lines, bump comments, loading-screen showcase |
 | `08_tools_and_posters.txt` | poster captions, street-junk names, radio list (build tools) |
 | `09_pedestrian_encounters.txt` | pedestrian greetings, encounter prompts, replies, and escalating reactions |
+| `09_graffiti.txt` | graffiti picked and rasterized by `src/graffiti.py` |
+| `10_neighbourhood_tooltips.txt` | extra entrance banners picked by `src/hood_lines.py` |
+| `10_poi_tooltips.txt` | guidance picked on approach to a walk-in POI by `src/poi.py` |
+| `10_settings_explanations.txt` | alternative descriptions picked once when opening settings by `src/optmenu.py` |
+| `10_street_speech.txt`, `10_pursuit_orders.txt` | short shouts and sayings grouped by language setting |
+
+## Where variation is selected
+
+| Surface | Runtime selection |
+|---|---|
+| Menus, HUD, loading, updater | `menu.py`, `optmenu.py`, `hud.py`, `hudkit.py`, `strings.py`, `ui.py` and `updater.py` use a mix of keyed text and in-code strings. Some values are labels or names, while others are explanations and event messages. |
+| Walk-in places, shops and services | `poi.py`, `poi_vendors.py`, `services.py` and `compounds.py` own menu actions and their result text. POIs select guidance by category. Map matching and vendor inference also use names from data. |
+| Ambient and reactive pedestrian speech | `talk.py` chooses between personas, districts, time of day, problems, slang and jokes. `peds_lines.py` combines archetype topics with openers. `actors.py`, `bible_lines.py`, `bump_lines.py` and `wanted.py` select reactions by trigger, escalation and language level. |
+| F conversations | `convo.py` runs the graph from `convo_lines.py`. `convo_wild.py` supplies approach stories and game effects. `convo_topics.py` supplies shared exchanges and exit wording, and `convo_routes.py` adds longer location-based follow-ups. |
+| Heroes | `hero_profiles.py`, `hero_stories.py` and `hero_names.py` give each hero their identity. `main.py` selects H shouts from `hero_lines.py` and the extra language-tiered bank in `street_speech.py`. |
+| Signs, posters and graffiti | Captions and names pass through the relevant build or raster tools. The on-disk atlas or baked geometry determines when edits appear. |
 
 ## Format
 

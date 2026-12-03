@@ -2,6 +2,7 @@
 per-option reset to default, "changed" markers, keyboard / mouse / gamepad.
 The option rows themselves still come from menu._rows (one place that lists every option); this module only shows and edits them."""
 from texts import TXT
+import random
 import time
 
 import pyray as rl
@@ -15,6 +16,9 @@ RESET_SURE = "Сигурно? Притисни пак"
 SEARCH = "Пребарај (Ctrl+F)"
 NOTHING = "Нема таква поставка"
 HINTS = "Стрелки: ред и промена   Tab/Q/E категорија   R врати стандардно   Ctrl+F пребарај   Esc затвори"
+
+NOTES = {key: lines for key, *lines in
+         (row.split("|") for row in (TXT("optmenu.0001") + "\n" + TXT("optmenu.0002")).splitlines())}
 
 
 def _default(r):
@@ -52,6 +56,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
     """-> 'play' | 'quit' | 'chars' | 'mainmenu' | 'load1'..  (same results the old menu loop gave)"""
     import savegame
     rows_all = M._rows(in_game, slots, settings_only, cfg)
+    notes = {r.key: random.choice(([r.note] if r.note else []) + NOTES[r.key])
+             for _, r in rows_all if r.key in NOTES}
     for _, r in rows_all:
         if _is_opt(r) and r.key in cfg:
             _clamp(cfg, r)
@@ -71,7 +77,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             q = query.strip().lower()
             out = []
             for t, r in rows_all:
-                if t and _is_opt(r) and (q in r.label.lower() or q in (r.note or "").lower()):
+                if t and _is_opt(r) and (q in r.label.lower() or q in (r.note or "").lower()
+                                         or q in (notes.get(r.key) or "").lower()):
                     out.append((r, t))
             return out
         out = []
@@ -458,8 +465,13 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         rl.draw_rectangle_lines_ex(rl.Rectangle(cx - 8, dy, cw, 96), 2, th["ink"])
         if cur is not None and cur.kind != "action":
             font.draw_text(font.fit(cur.label.upper() + ("   ·   Задржи го глувчето тука за упатство" if cur.key == "gpu_mode" else ""), 26, cw - 30, CD), cx + 6, dy + 4, 26, th["a1"], bold=CD)
-            if cur.note:
-                font.draw_text(font.fit(cur.note, 24, cw - 30, CD), cx + 6, dy + 34, 24, th["fg"], bold=CD)
+            note = notes.get(cur.key, cur.note)
+            if note:
+                lines = font.wrap(note, 20, cw - 30, CD)
+                font.draw_text(lines[0], cx + 6, dy + 33, 20, th["fg"], bold=CD)
+                if len(lines) > 1:
+                    font.draw_text(font.fit(" ".join(lines[1:]), 20, cw - 30, CD),
+                                   cx + 6, dy + 54, 20, th["fg"], bold=CD)
             if cur.key == "gpu_mode":
                 import gpu_choice
                 import sys
@@ -477,7 +489,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             elif _is_opt(cur) and cur.key in cfg:
                 d = _default(cur)
                 same = _same(cfg[cur.key], d)
-                font.draw_text("Стандардно: " + _text(cur, d) + ("" if same else "   (R = врати)"), cx + 6, dy + 64, 22, th["mu"], bold=CD)
+                font.draw_text("Стандардно: " + _text(cur, d) + ("" if same else "   (R = врати)"), cx + 6, dy + 76, 17, th["mu"], bold=CD)
         # buttons + hints
         if can_reset:
             M._btn(bx_r, by, bw_r, bh, rl_t if time.time() - arm_t <= 3.0 else RESET.upper(), over_r or time.time() - arm_t <= 3.0, 24)
