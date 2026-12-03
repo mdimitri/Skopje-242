@@ -197,6 +197,8 @@ class World:
 
     def _init(self, path, progress, on_part, lean):
         self._ground_y_cache = {}
+        self._road_surface_cache = {}
+        self._rs_last = (None, None)
         _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
@@ -1158,22 +1160,24 @@ class World:
     KERB_W, KERB_H = 2.0, 0.16                     # pavement width / height, same as tools/roads3d.py
 
     def _road_surface_height(self, x, y):
-        ix, iy = math.floor(x * 2), math.floor(y * 2)
-        tx, px = divmod(ix, 600)
-        ty, py = divmod(iy, 600)
-        key = tx, ty
-        data = self.road_surface_tiles.get(key)
-        if data is None:
-            return None
-        cache = getattr(self, "_road_surface_cache", None)
-        if cache is None:
-            cache = self._road_surface_cache = {}
-        tile = cache.get(key)
-        if tile is None:
-            if len(cache) >= 64:
-                cache.pop(next(iter(cache)))
-            tile = cache[key] = zlib.decompress(data)
-        return tile[py * 600 + px]
+        ix, iy = math.floor(x * 2.0), math.floor(y * 2.0)
+        tx, ty = ix // 600, iy // 600
+        key = (tx, ty)
+        last_k, tile = getattr(self, "_rs_last", (None, None))
+        if key != last_k:
+            cache = getattr(self, "_road_surface_cache", None)
+            if cache is None:
+                cache = self._road_surface_cache = {}
+            tile = cache.get(key)
+            if tile is None:
+                data = self.road_surface_tiles.get(key)
+                if data is None:
+                    return None
+                if len(cache) >= 512:
+                    cache.pop(next(iter(cache)))
+                tile = cache[key] = zlib.decompress(data)
+            self._rs_last = (key, tile)
+        return tile[(iy - ty * 600) * 600 + (ix - tx * 600)]
 
     def _kerb_grid(self):
         g = {}
