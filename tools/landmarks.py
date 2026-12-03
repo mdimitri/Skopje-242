@@ -181,7 +181,8 @@ def mesh(spec, shade):
         _parliament(m, L, W)
     else:
         _post(m, L, W)
-    return m.out()
+    pos = np.asarray(m.P, np.float32).reshape(-1, 3)
+    return pos, np.zeros((len(pos), 2), np.float32), np.asarray(m.C, np.uint8).reshape(-1, 4)
 
 
 def build_kale(areas, add, chunk_of, terrain_h):
