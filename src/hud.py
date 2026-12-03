@@ -633,8 +633,13 @@ class Hud:
             def to_mm(x, y):
                 return mx + ((x + HX) * k - (cx - half)) / (half * 2) * ms, my + ((y + HY) * k - (cy - half)) / (half * 2) * ms
 
+            wcx, wcy, wr2 = cx / k - HX, cy / k - HY, (span / 2 + 2.0) ** 2   # the minimap's world circle: cheap pre-cull
+
+            def near(x, y):
+                return (x - wcx) ** 2 + (y - wcy) ** 2 < wr2
+
             for pk in sim.pickups:
-                if pk[3]:
+                if pk[3] and near(pk[0], pk[1]):
                     qx, qy = to_mm(pk[0], pk[1])
                     if inside(qx, qy):
                         if pk[2] in WEAPONS:                              # soft halo so weapons stand out
@@ -642,7 +647,8 @@ class Hud:
                         rl.draw_circle_v(rl.Vector2(qx, qy), 2.5, rl.Color(255, 200, 40, 255) if pk[2] == "burek" else rl.Color(230, 40, 40, 255))
                         if pk[2] in WEAPONS:                              # weapons carry their first letter
                             font.draw_text(WEAPONS[pk[2]][0][:1], int(qx) + 4, int(qy) - 8, 12, rl.Color(150, 10, 10, 255))
-            maplegend.draw(self.sites, to_mm, False, lambda q: inside(q[0], q[1]))
+            maplegend.draw(self.sites, to_mm, False, lambda q: inside(q[0], q[1]),
+                           near=lambda x, y, r: (x - wcx) ** 2 + (y - wcy) ** 2 < (span / 2 + r + 2.0) ** 2)
             for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations, named
                 qx, qy = to_mm(x, y)
                 if inside(qx, qy):
@@ -655,7 +661,7 @@ class Hud:
                 if inside(qx, qy):
                     rl.draw_rectangle_v(rl.Vector2(qx - 2, qy - 2), rl.Vector2(4, 4), rl.Color(30, 30, 30, 255))
             for bd in sim.bodies:                                            # parked and standing vehicles (the player's own is the arrow)
-                if bd is not c and bd.alive:
+                if bd is not c and bd.alive and near(bd.x, bd.y):
                     qx, qy = to_mm(bd.x, bd.y)
                     if inside(qx, qy):
                         rl.draw_rectangle_v(rl.Vector2(qx - 1, qy - 1), rl.Vector2(3, 3), rl.Color(170, 175, 185, 230))
@@ -665,6 +671,8 @@ class Hud:
                     if inside(qx, qy):
                         rl.draw_rectangle_v(rl.Vector2(qx - 2, qy - 2), rl.Vector2(5, 5), rl.Color(250, 190, 40, 255))
             for cc in sim.traffic.cars:
+                if not near(cc.x, cc.y):
+                    continue
                 qx, qy = to_mm(cc.x, cc.y)
                 if inside(qx, qy):
                     rl.draw_rectangle_v(rl.Vector2(qx - 1, qy - 1), rl.Vector2(3, 3), rl.Color(250, 250, 250, 230))

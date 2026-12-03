@@ -72,8 +72,23 @@ def _icon(kind, qx, qy, s):
         rl.draw_rectangle(int(qx - s * .55), int(qy - s * .35), int(s * 1.1), int(s * .7), rl.WHITE)
 
 
-def draw(sites, to, big, ok=lambda q: True):
-    """Areas first (fill + outline), then icons. `to` maps world -> screen; big=False is the minimap (outlines only, clipped by ok)."""
+_REACH = {}
+
+
+def _reach(site):
+    """World radius of a site's area round its centre (circle radius or farthest ring point), computed once."""
+    r = _REACH.get(id(site))
+    if r is None:
+        _kind, x, y, _n, ring, rad = site
+        r = _REACH[id(site)] = rad or (max(math.hypot(px - x, py - y) for px, py in ring) if ring else 0.0)
+    return r
+
+
+def draw(sites, to, big, ok=lambda q: True, near=None):
+    """Areas first (fill + outline), then icons. `to` maps world -> screen; big=False is the minimap (outlines only, clipped by ok).
+    near(x, y, r): optional world-space test that skips sites whose circle of radius r is entirely off the view."""
+    if near is not None:
+        sites = [s for s in sites if near(s[1], s[2], _reach(s))]
     for kind, x, y, _n, ring, r in sites:
         _l, f, o = KINDS[kind]
         pts = [to(px, py) for px, py in ring] if ring else (_circle_pts(x, y, r, to) if r else None)
