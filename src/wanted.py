@@ -288,7 +288,8 @@ class Wanted:
             self.clear("wasted")
             return
         self._sight(dt, me)
-        self._manage(dt, me)
+        if self.level:                                          # sight can end the search on this tick
+            self._manage(dt, me)
         self._tick_units(dt, me)
 
     def _me(self):
