@@ -223,6 +223,7 @@ def _mic_names(cfg):
 
 def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
     """-> list of (tab, Row)."""
+    import gpu_choice
     pct = lambda v: f"{int(v * 100)}%"
     xz = lambda v: f"{v:.2f}x".replace(".", ",")
     spd = [TXT("menu.0007"), "0,25x", "0,5x", "1x", "2x", "4x", "8x", "16x"]
@@ -254,6 +255,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (2, Row("toggle", "Посебен глас за секој лик и пешак", "voice_colour", note="боја, висина и тембар на гласот се различни за секого (бара pyworld; инаку зборува чистиот Сузе)")),
         (2, Row("choice", TXT("menu.0036"), "lang", S.LANGUAGE, note=TXT("menu.0037"))),
         (3, H("Екран")),
+        *([(3, Row("choice", "Графичка картичка (GPU)", "gpu_mode",
+                   ["Најбрза", "Штедлива"] if gpu_choice.device_ids[0] != gpu_choice.device_ids[1] else ["Најбрза"],
+                   note=f"Активна — {gpu_choice.active.split('/')[0]}"))] if gpu_choice.targets else []),
         (3, Row("choice", TXT("menu.0008"), "resolution", [S.res_label(w, h) for w, h in S.RESOLUTIONS])),
         (3, Row("toggle", TXT("menu.0009"), "fullscreen")),
         (3, Row("toggle", "Прикажи FPS", "show_fps", note="број на слики во секунда на горниот дел од екранот")),

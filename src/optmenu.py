@@ -457,10 +457,24 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         rl.draw_rectangle(cx - 8, dy, cw, 96, th["p2"])
         rl.draw_rectangle_lines_ex(rl.Rectangle(cx - 8, dy, cw, 96), 2, th["ink"])
         if cur is not None and cur.kind != "action":
-            font.draw_text(font.fit(cur.label.upper(), 26, cw - 30, CD), cx + 6, dy + 4, 26, th["a1"], bold=CD)
+            font.draw_text(font.fit(cur.label.upper() + ("   ·   Задржи го глувчето тука за упатство" if cur.key == "gpu_mode" else ""), 26, cw - 30, CD), cx + 6, dy + 4, 26, th["a1"], bold=CD)
             if cur.note:
                 font.draw_text(font.fit(cur.note, 24, cw - 30, CD), cx + 6, dy + 34, 24, th["fg"], bold=CD)
-            if _is_opt(cur) and cur.key in cfg:
+            if cur.key == "gpu_mode":
+                import gpu_choice
+                import sys
+                name = gpu_choice.targets[cfg[cur.key]]
+                font.draw_text(font.fit(f"По рестартирање — {name}   (R = најбрза)", 22, cw - 30), cx + 6, dy + 64, 22, th["mu"])
+                if cx <= m.x < cx + cw and dy <= m.y < dy + 96:
+                    policy = "Power saving" if cfg[cur.key] else "High performance"
+                    lines = ["Windows → Settings → System → Display → Graphics → Add desktop app",
+                             *font.wrap(sys.executable, 20, cw - 24), f"Options → {policy} → Save"]
+                    top = dy - 26 * len(lines) - 16
+                    rl.draw_rectangle(cx, top, cw, dy - top, th["paper"])
+                    rl.draw_rectangle_lines_ex(rl.Rectangle(cx, top, cw, dy - top), 2, th["a1"])
+                    for i, line in enumerate(lines):
+                        font.draw_text(line, cx + 10, top + 6 + 26 * i, 20, th["fg"])
+            elif _is_opt(cur) and cur.key in cfg:
                 d = _default(cur)
                 same = _same(cfg[cur.key], d)
                 font.draw_text("Стандардно: " + _text(cur, d) + ("" if same else "   (R = врати)"), cx + 6, dy + 64, 22, th["mu"], bold=CD)
