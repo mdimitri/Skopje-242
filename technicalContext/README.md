@@ -122,7 +122,7 @@ Every vehicle listed in `assets/cars/index.json` (vehicle name -> model key, opt
 
 Police patrol-car and van meshes receive physical box flashers on the roof and at the windshield base in `gl3d`; `night.Night.draw` places alternating red / blue glows at both locations while their emergency lights are active.
 
-`livery.plate_number` assigns each ground vehicle model and paint variant a deterministic Macedonian registration with a 50% СК share. `gl3d.car_arrays` adds raised EU-style Cyrillic plate geometry, and trailer meshes carry rear plates; helicopters are excluded from road-plate rendering.
+`livery.plate_number` assigns each ground vehicle model and paint variant a deterministic Macedonian registration in `CITY-123-AB` format with a 50% СК share. `gl3d.car_arrays` adds the raised EU-style Cyrillic plate geometry, with `livery.plate_mesh` mirroring the front face's width layout so both sides read correctly from outside the vehicle; trailer meshes carry rear plates, and helicopters are excluded from road-plate rendering.
 
 `actors.ride` raises a vehicle enough to keep each imported wheel contact point at or above the sampled road surface through slope changes and crests; it retains the four-point fallback for procedural and articulated vehicles.
 

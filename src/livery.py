@@ -30,7 +30,9 @@ def plate_number(kind, colour):
     rng = random.Random((int(kind) + 1) * 104729 + int(colour) * 13007)
     city = "СК" if rng.random() < 0.5 else rng.choice(("КУ", "ТЕ", "ОХ", "БТ", "ПР", "ШТ", "ВЕ", "ГВ", "КИ", "КО", "РЕ", "СТ", "ДЕ", "КА", "НГ", "РА", "БР", "КР"))
     letters = "АБВГДЕЗИКМНОПРСТУХ"
-    return city + str(rng.randint(100, 9999)) + rng.choice(letters) + rng.choice(letters)
+    number = f"{rng.randint(100, 999):03d}"
+    suffix = rng.choice(letters) + rng.choice(letters)
+    return f"{city}-{number}-{suffix}"
 
 
 def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False):
@@ -41,7 +43,8 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False):
     pixels, colours = [], []
 
     def quad(x, y0_, y1_, z0, z1, normal, col):
-        z0, z1 = (z0, z1) if normal > 0 else (z1, z0)
+        # Mirror the full front layout so both faces read left to right from outside the car.
+        z0, z1 = (-z1, -z0) if normal > 0 else (z1, z0)
         points = ((x, y0_, z0), (x, y0_, z1), (x, y1_, z1), (x, y0_, z0), (x, y1_, z1), (x, y1_, z0))
         pixels.extend(points)
         colours.extend((col,) * 6)
