@@ -10,6 +10,7 @@ Everyone sends own state at STATE_HZ; other players are a car body (sim.bodies, 
 Packet = kind(1) tick(4) count(1) src(1) dst(1) + entries; dst 255 = everybody.
 """
 from collections import deque
+import json
 import math
 import struct
 import time
@@ -374,10 +375,18 @@ class Game:
         s = self.sim
         gone = sorted(i for i in s.gone if isinstance(i, int))
         brk = [[b[0], b[1], b[6], b[7]] if b[4] == "post" else [b[0], b[1]] for b in s.w.broken]
-        for k in range(0, len(gone), 150):
-            self.ses.net.send_rel(a, {"t": "late", "g": gone[k:k + 150]})
-        for k in range(0, len(brk), 80):
-            self.ses.net.send_rel(a, {"t": "late", "b": brk[k:k + 80]})
+        for key, values, limit in (("g", gone, 150), ("b", brk, 80)):
+            chunk = []
+            for item in values:
+                candidate = chunk + [item]
+                size = len(json.dumps({"t": "late", key: candidate}, separators=(",", ":")).encode())
+                if chunk and (len(candidate) > limit or size > mp.net.MAX_PAYLOAD):
+                    self.ses.net.send_rel(a, {"t": "late", key: chunk})
+                    chunk = [item]
+                else:
+                    chunk = candidate
+            if chunk:
+                self.ses.net.send_rel(a, {"t": "late", key: chunk})
 
     def _apply_late(self, m):
         s = self.sim

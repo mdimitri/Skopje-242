@@ -41,7 +41,7 @@ Long-running and CPU-heavy work has explicit support: `src/cpusched.py` adjusts 
 
 The source world pipeline starts from OSM and elevation inputs fetched or placed under `data/`. `tools/build_world.py` interprets source features, applies project-specific procedural rules, and emits mesh layers and runtime metadata. The output is packed into a versioned world directory with a manifest. `src/world.py` validates that manifest, loads the baked components, and provides runtime world geometry, collision/spatial indexes, routing data, and terrain access. Its `lean=True` load mode intentionally omits expensive visual/collision structures for worker processes that only need road routing and heights.
 
-After writing the world parts, `tools/build_world.py` runs `tools/bake_compounds.py` as the separate `baking compounds` phase. The baker uses a lean `World` and `Compounds.bake_layout` without constructing `actors.Sim`; a sidecar fingerprint reuses `compounds.json` only when the placement code, relevant world parts, and compound source data match. On a cache miss it rebuilds the layout from those inputs.
+After writing the world parts, `tools/build_world.py` runs `tools/bake_compounds.py` as the separate `baking compounds` phase. The baker uses a lean `World` and `Compounds.bake_layout` without constructing `actors.Sim`; a fingerprint in `manifest.json` reuses `compounds.json` only when the placement code, relevant world parts, and compound source data match. On a cache miss it rebuilds the layout from those inputs.
 
 `tools/landmarks.py` replaces the mapped Millennium Cross, Parliament, Government House and Central Post Office with dedicated meshes; it also builds a collision wall around Kale from the mapped fortress perimeter. These meshes are baked into the world pack, so changes require a `build_world.VERSION` bump. Public hospital, clinic, school and kindergarten compounds use service-specific signs and entry warnings in `compounds.py` and `compoundart.py`.
 
@@ -201,6 +201,8 @@ Follow the documented asset provenance and mix standards in `docs/SOUND_LIBRARY.
 ### Multiplayer
 
 `src/mpnet.py` handles low-level networking primitives. `src/discovery.py` and `src/joinwords.py` support discovery and human-readable join codes. `src/mp.py` owns session states, players, transport lifecycle, and host/join connection behavior. `src/mpgame.py` owns replicated gameplay state and interpolation. `src/mpprofile.py` holds profile-related multiplayer data. Changes to packet fields or entity replication should be traced end-to-end across encoder, decoder, tick ordering, late/stale packet handling, and tests such as `tools/test_mp*.py`.
+
+`Game._late_sync` splits late-join parked-car removals and broken-prop state by both item count and `mpnet.MAX_PAYLOAD`; its byte sizing uses the same compact JSON encoding as `send_rel`. `_apply_late` retains per-message count caps.
 
 ## Context lookup recipes
 

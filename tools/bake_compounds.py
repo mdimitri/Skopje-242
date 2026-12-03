@@ -13,7 +13,6 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-CACHE = ".compounds-cache.json"
 WORLD_INPUTS = ("meta.pkl", "edges.pkl", "buildings.pkl", "props.pkl", "surf.pkl", "terrain.pkl")
 SOURCE_INPUTS = ("areas.json", "map_pois.json", "map_poi_kinds.json")
 SOURCE_CODE = ("src/compounds.py", "src/world.py", "src/roadwidth.py", "src/crosswalks.py", "src/vehicles.py", "src/geo.py",
@@ -42,13 +41,13 @@ def _cache_key(world_dir, src_dir, layout_version):
 
 
 def _reuse_layout(old_dir, world_dir, out, key):
-    if not old_dir or not os.path.isfile(os.path.join(old_dir, CACHE)):
+    if not old_dir or not os.path.isfile(os.path.join(old_dir, "manifest.json")):
         return False
     try:
-        with open(os.path.join(old_dir, CACHE), encoding="utf-8") as f:
+        with open(os.path.join(old_dir, "manifest.json"), encoding="utf-8") as f:
             cached = json.load(f)
         old_out = os.path.join(old_dir, os.path.basename(out))
-        if cached.get("key") != key or not os.path.isfile(old_out):
+        if cached.get("compound_layout_key") != key or not os.path.isfile(old_out):
             return False
         if os.path.abspath(old_out) != os.path.abspath(out):
             shutil.copy2(old_out, out)
@@ -58,10 +57,13 @@ def _reuse_layout(old_dir, world_dir, out, key):
 
 
 def _write_cache(world_dir, key):
-    path = os.path.join(world_dir, CACHE)
+    path = os.path.join(world_dir, "manifest.json")
     tmp = path + ".tmp"
+    with open(path, encoding="utf-8") as f:
+        manifest = json.load(f)
+    manifest["compound_layout_key"] = key
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"key": key}, f)
+        json.dump(manifest, f)
     os.replace(tmp, path)
 
 
