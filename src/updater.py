@@ -7,6 +7,7 @@ and the .bat files (cmd may be reading run.bat right now) are never touched; fil
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -62,12 +63,29 @@ def _raw(sha, rel):
         return None
 
 
-def _entries(text):
-    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+def _sections(text):
+    sections = []
+    current = None
+    for line in text.splitlines():
+        match = re.match(r"^(#{2,3})\s+(.+?)\s*$", line.strip())
+        if match:
+            if current is not None:
+                sections.append((current[0], current[1], current[2]))
+            current = [len(match.group(1)), match.group(2), []]
+        elif current is not None and line.strip() and not line.strip().startswith("#"):
+            current[2].append(line.strip())
+    if current is not None:
+        sections.append((current[0], current[1], current[2]))
+    return sections
+
+
+def _current_entries(text):
+    return next((entries for depth, title, entries in _sections(text)
+                 if depth == 2 and title == "Тековно ажурирање"), [])
 
 
 def release_info(sha, installed_sha=""):
-    """(newest version, added notes or None if unavailable, full history)."""
+    """(newest version, added current-update notes or None if unavailable, grouped history)."""
     ver = (_raw(sha, "src/version.txt") or "").strip()
     remote_text = _raw(sha, "src/changelog_mk.txt")
     try:
@@ -76,10 +94,13 @@ def release_info(sha, installed_sha=""):
     except OSError:
         local_text = ""
     base_text = _raw(installed_sha, "src/changelog_mk.txt") if len(installed_sha) == 40 else local_text
-    current = _entries(remote_text if remote_text is not None else local_text)
-    previous = set(_entries(base_text)) if base_text is not None else set()
+    display_text = remote_text if remote_text is not None else local_text
+    current = _current_entries(remote_text) if remote_text is not None else []
+    previous = set(_current_entries(base_text)) if base_text is not None else set()
     notes = None if remote_text is None or base_text is None else [e for e in current if e not in previous]
-    return ver[:8], notes, current
+    history = [(depth, title, entries) for depth, title, entries in _sections(display_text)
+               if not (depth == 2 and title == "Тековно ажурирање")]
+    return ver[:8], notes, history
 
 
 def remote_version():
@@ -302,7 +323,7 @@ def _screen(lines, bar=None, music=None):
 
 
 def _prompt(local, remote, music=None, info=("", [], [])):
-    """Themed update question with current notes and a scrollable history since v4.0."""
+    """Themed update question with current notes and a scrollable grouped release history."""
     import menu
     t0 = rl.get_time()
     sel = 0
@@ -316,8 +337,12 @@ def _prompt(local, remote, music=None, info=("", [], [])):
         notes = ["Нема нови ставки во дневникот за ова ажурирање."]
     content = [("Што е ново во ова ажурирање:", "heading")]
     content.extend(("• " + ln, "current") for ln in notes)
-    content.extend((("", "blank"), ("Промени од верзијата 4.0:", "heading")))
-    content.extend(("• " + ln, "history") for ln in history)
+    for depth, title, entries in history:
+        if depth == 2:
+            content.extend((("", "blank"), (title + ":", "heading")))
+        else:
+            content.append((title, "subheading"))
+        content.extend(("• " + ln, "history") for ln in entries)
     while not rl.window_should_close():
         if music is not None:
             music.update()
@@ -338,7 +363,7 @@ def _prompt(local, remote, music=None, info=("", [], [])):
             if not txt:
                 lines.append(("", kind))
             else:
-                bold = "cond" if kind == "heading" else False
+                bold = "cond" if kind in ("heading", "subheading") else False
                 lines.extend((part, kind) for part in font.wrap(txt, fs, text_w, bold))
         content_h = len(lines) * line_h
         max_scroll = max(0, content_h - view_h)
@@ -376,8 +401,8 @@ def _prompt(local, remote, music=None, info=("", [], [])):
         for i, (ln, kind) in enumerate(lines):
             yy = content_y + i * line_h - scroll
             if not ln or -line_h < yy - content_y < view_h:
-                col = th["a1"] if kind == "heading" else th["fg"] if kind == "current" else th["mu"]
-                font.draw_text(ln, text_x, yy, fs, col, bold="cond" if kind == "heading" else False)
+                col = th["a1"] if kind == "heading" else th["fg"] if kind in ("current", "subheading") else th["mu"]
+                font.draw_text(ln, text_x, yy, fs, col, bold="cond" if kind in ("heading", "subheading") else False)
         rl.end_scissor_mode()
         if max_scroll:
             track_x, track_w = px + pw - 16, 6
