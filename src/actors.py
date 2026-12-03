@@ -3072,6 +3072,19 @@ class Traffic:
         x, y, h = self._ref(road, direction, 0.0, lane)
         progress = (c.x - x) * math.cos(h) + (c.y - y) * math.sin(h)
         aim = min(road["len"], max(look + 2.0, progress + look))
+        # Parallel turns reach different exit lanes. Follow the approach
+        # until the assigned lane is within steering lookahead.
+        if 0.8 < abs(c.turn) < self.UTURN and lane_count(road, direction) > 1:
+            lanes = movement_lanes(self.w, (c.e, c.d), c.nxt, c.turn)
+            if lanes and len(lanes) > 1:
+                ax, ay, ah = self._ref(e, c.d, e["len"], c.lane)
+                cross = math.sin(h - ah)
+                if abs(cross) > 0.5:
+                    ahead = ((x - c.x) * math.sin(h) - (y - c.y) * math.cos(h)) / cross
+                    reach = min(look, 4.0)
+                    if ahead > reach and e["len"] - c.s > 1.0:
+                        return ax, ay, ah
+                    aim = min(aim, max(0.0, progress + reach - max(0.0, ahead)))
         return self._ref(road, direction, aim, lane)
 
     def spawn(self, px, py, rmin=170, rmax=380):

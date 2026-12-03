@@ -188,7 +188,15 @@ class TrafficRecoveryTest(unittest.TestCase):
                 tr._set_lane(c, incoming)
                 c.x, c.y, c.h = tr._place(c)
                 drivers.append(c)
-            self.step(tr, 8.0)                   # checks actual vehicle boxes every frame
+            for _ in range(160):
+                self.step(tr, 0.05)              # checks actual vehicle boxes every frame
+                for c in drivers:
+                    self.assertGreater(c.v, 0.5)
+                    for section in parts(c):
+                        for x, y in _corners(*section):
+                            approach_or_box = x <= 103.5 and abs(y) <= 5.25
+                            exit_lane = abs(x - 100) <= 3.5 and y * end[1] >= 0
+                            self.assertTrue(approach_or_box or exit_lane, (x, y))
             self.assertEqual([c.e for c in drivers], [1, 1])
             self.assertEqual([c.lidx for c in drivers], [0, 1])
             self.assertTrue(all(c.s > 20.0 for c in drivers))
