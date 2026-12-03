@@ -188,7 +188,7 @@ The third-person far ring captures each building's own facades and roof for text
 
 The Expanded pack shares one color and height atlas across world and object shaders. Runtime trees use bark detail on wood and foliage detail on solid crown LODs; individual leaf sprites retain their own atlas texture. `treegen.LEAF_RETAIN` reduces leaf counts from 50% for dense broadleaf kinds through 80% to 90% for already sparse kinds; the preexisting crown-crowding filter uses the unscaled density to preserve its gap pattern. The surface shader spatially hashes 20 variants per family, varies tile scale and offset, and blends warped neighboring patches. Mall geometry stores the atlas family in UV.x so floors, walls, fixtures and displays can share one draw while glass and lights skip surface relief. Distant geometry fades the detail to limit shimmer. Runtime particles draw after the night-lighting passes with their own explicit alpha blend mode, preserving transparent smoke sprites at dusk and night.
 
-Open-ground scrub from `tools/fill.py` is stored as kind-255 tree rows and rendered by `treegen`'s alpha-cut bush cards, rather than baked polygon meshes. World version 94 refreshes earlier baked shrub geometry.
+Open-ground scrub from `tools/fill.py` and mapped natural-scrub areas from `tools/build_world.py` are stored as kind-255 tree rows and rendered by `treegen`'s alpha-cut bush cards, rather than polygon tree meshes. World version 94 refreshes earlier baked shrub geometry.
 
 ### Audio and voice
 

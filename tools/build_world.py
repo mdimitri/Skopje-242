@@ -2442,7 +2442,9 @@ def main():
                 px, py = gx + r.uniform(-spacing * .4, spacing * .4), gy + r.uniform(-spacing * .4, spacing * .4)
                 ix, iy = int(px - x0), int(py - y0)
                 if 0 <= ix < w and 0 <= iy < h and ma[iy, ix] and free(px, py):
-                    trees.append((px, py, (r.uniform(2.2, 4.4) * (2.5 if big_wood else 1.0)) if ar["kind"] == "wood" else r.uniform(2.0, 3.8), r.randint(0, 3)))
+                    radius = (r.uniform(2.2, 4.4) * (2.5 if big_wood else 1.0)) if ar["kind"] == "wood" else r.uniform(2.0, 3.8)
+                    kind = 255 if ar["kind"] == "scrub" else r.randint(0, 3)
+                    trees.append((px, py, radius, kind))
                 gx += spacing
             gy += spacing
 
