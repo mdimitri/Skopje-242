@@ -265,26 +265,61 @@ def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
         same_ref = bool(ta.get("ref")) and ta.get("ref") == tb.get("ref")
         bridge_pair = bool(ta.get("_candidate_bridge")) != bool(tb.get("_candidate_bridge"))
         same_class = a.section["cls"].replace("_link", "") == b.section["cls"].replace("_link", "")
-        if (not (same_name or (bridge_pair and (same_ref or same_class))) or not a.section["ow"] or not b.section["ow"]
-                or narrow.at_end == wide.at_end or narrow.outward @ wide.outward > -0.94
+        oneway_pair = bool(a.section["ow"]) and bool(b.section["ow"])
+        if (not (same_name or (bridge_pair and (same_ref or same_class)))
+                or bool(a.section["ow"]) != bool(b.section["ow"])
+                or (oneway_pair and narrow.at_end == wide.at_end) or narrow.outward @ wide.outward > -0.94
                 or b.section["lanes"] - a.section["lanes"] not in (1, 2) or b.id in profiles
                 or b.section.get("lane_taper")):
             continue
         extra = b.section["w"] - a.section["w"] - branch_lanes * b.section["w"] / b.section["lanes"]
-        if not 2 <= extra <= 7 or b.line.length < 7:
+        if not 2 <= extra <= 7:
             continue
-        end = "end" if wide.at_end else "start"
-        length = min(50, b.line.length - 1)
-        entry = [end, length, extra / 2, -extra / 2]
-        b.section.setdefault("tapers", []).append(entry)
+        # Walk forward across adjacent straight wide segments so short segments still achieve a 25–50 m taper.
+        chain = [(b, "end" if wide.at_end else "start")]
+        avail = b.line.length
+        cur_edge, cur_at_end = b, wide.at_end
+        seen_ids = {a.id, b.id}
+        while avail < 50.0:
+            far_node = cur_edge.nodes[0 if cur_at_end else -1]
+            far_hits = node_arms.get(far_node, ())
+            if len(far_hits) != 2:
+                break
+            cur_far = next((arm for _, arm in far_hits if arm.edge.id == cur_edge.id), None)
+            nxt_arm = next((arm for _, arm in far_hits if arm.edge.id != cur_edge.id), None)
+            if cur_far is None or nxt_arm is None or nxt_arm.edge.id in seen_ids:
+                break
+            ne = nxt_arm.edge
+            if (ne.id in profiles or ne.section.get("lane_taper")
+                    or bool(ne.section["ow"]) != bool(b.section["ow"])
+                    or ne.section["lanes"] != b.section["lanes"]
+                    or abs(ne.section["w"] - b.section["w"]) > 0.15
+                    or cur_far.outward @ nxt_arm.outward > -0.94
+                    or (oneway_pair and cur_far.at_end == nxt_arm.at_end)):
+                break
+            chain.append((ne, "end" if nxt_arm.at_end else "start"))
+            avail += ne.line.length
+            seen_ids.add(ne.id)
+            cur_edge, cur_at_end = ne, nxt_arm.at_end
+        if avail < 7.0:
+            continue
+        total_len = min(50.0, avail - 1.0)
         turns = lane_turns(b.section)
         side = "right" if turns and any(t.endswith("right") for t in turns[-1]) and not (
             turns[0] and any(t.endswith("left") for t in turns[0])) else "left"
-        if b.section["lanes"] - a.section["lanes"] - branch_lanes == 2:
+        if not oneway_pair or b.section["lanes"] - a.section["lanes"] - branch_lanes == 2:
             side = "both"
-        b.section["lane_taper"] = [end, length, side]
-        profiles[b.id] = [end, length, side]
-        layout.setdefault("tapers", {}).setdefault(str(b.id), []).append(entry)
+        elapsed = 0.0
+        for seg, seg_end in chain:
+            if elapsed >= total_len - 0.5:
+                break
+            entry = [seg_end, total_len, extra / 2, -extra / 2] if elapsed == 0.0 else [seg_end, total_len, extra / 2, -extra / 2, -elapsed]
+            seg.section.setdefault("tapers", []).append(entry)
+            rem = min(seg.line.length, total_len - elapsed)
+            seg.section["lane_taper"] = [seg_end, rem, side]
+            profiles[seg.id] = [seg_end, rem, side]
+            layout.setdefault("tapers", {}).setdefault(str(seg.id), []).append(entry)
+            elapsed += seg.line.length
     layout["lane_tapers"] = {str(edge): profile for edge, profile in profiles.items()}
     return profiles
 

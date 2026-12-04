@@ -44,7 +44,7 @@ POSITION = (SYNC.index("x"), SYNC.index("y"))
 MAX_CATCHUP = 0.1
 REPLY_TIMEOUT = 5.0
 GHOST_M = 60.0
-DISPATCH_MIN_S = 0.058                                       # decoupled AI dispatch (~17 Hz max); cars & remote peds coast smoothly at 60-120+ Hz between ticks
+DISPATCH_MIN_S = 0.033                                       # decoupled AI dispatch (~30 Hz max); cars & remote peds coast smoothly at 60-120+ Hz between ticks
 
 
 def worker_count():
