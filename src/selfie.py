@@ -117,12 +117,12 @@ class Selfie:
         """Top view -> low wide 3rd-person view through a covered underpass (under its ceiling), blended by tunnel()."""
         k, hd = self.tunnel(world, o)
         k_ = getattr(self, "tk_", 0.0)
-        k_ += (k - k_) * min(1.0, 8.0 * dt)                # just smooths the step at the mouths
+        k_ += (k - k_) * (-math.expm1(-8.0 * dt))          # just smooths the step at the mouths
         self.tk_ = k_
         if k_ < 1e-3:
             return cam
         d = (hd - getattr(self, "th_", hd) + math.pi) % math.tau - math.pi
-        self.th_ = getattr(self, "th_", hd) + d * min(1.0, 3.0 * dt)
+        self.th_ = getattr(self, "th_", hd) + d * (-math.expm1(-3.0 * dt))
         h = self.th_
         self.yaw = h
         az = o.az if o.az is not None else world.ground_y(o.x, o.y)
@@ -139,15 +139,21 @@ class Selfie:
         o = sim.car if sim.mode == "car" else sim.walker
         tgt = o.h
         d = (tgt - getattr(self, "cy_", tgt) + math.pi) % math.tau - math.pi
-        self.cy_ = getattr(self, "cy_", tgt) + d * min(1.0, 5.0 * dt)
+        self.cy_ = getattr(self, "cy_", tgt) + d * (-math.expm1(-5.0 * dt))
         h = self.cy_
-        az = o.az if o.az is not None else world.ground_y(o.x, o.y)
+        az_tgt = o.az if o.az is not None else world.ground_y(o.x, o.y)
+        az = getattr(self, "ch_az_", None)
+        if az is None or abs(az_tgt - az) > 6.0:
+            az = az_tgt
+        else:
+            az += (az_tgt - az) * (-math.expm1(-10.0 * dt))
+        self.ch_az_ = az
         heli = sim.mode == "car" and sim.car is not None and sim.car.kind in vehicles.FLY
         length = vehicles.DIMS[o.kind][0] if sim.mode == "car" else 0.0
         back, up, ahead = (17.0, 8.5, 5.0) if heli else (max(8.0, length * 0.9), 5.0, 3.0) if sim.mode == "car" else (4.5, 3.6, 2.0)
         tunnel, _ = self.tunnel(world, o) if not heli else (0.0, 0.0)
         smooth = getattr(self, "ch_tunnel_", 0.0)
-        smooth += (tunnel - smooth) * min(1.0, 8.0 * dt)
+        smooth += (tunnel - smooth) * (-math.expm1(-8.0 * dt))
         self.ch_tunnel_ = smooth
         up -= 2.3 * smooth
         h += getattr(self, "look_yaw", 0.0)                # mouse free-look orbit (0 when the mouse steers)

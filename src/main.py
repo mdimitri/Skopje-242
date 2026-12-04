@@ -1266,7 +1266,10 @@ def main():
     popups.add(rng.choice(slang.TIPS), sx, sy, 6.0, 7.0, (200, 230, 255), 20)
 
     cam_x, cam_y, ppm = sx, sy, 9.0
+    cam_vx, cam_vy = 0.0, 0.0
+    cam_tx = cam_ty = None
     cam_h = world.ground_y(sx, sy)
+    dt_smooth = None
     user_zoom = a.zoom
     if a.test and os.environ.get("SK242_TEST_CHASE"):          # test harness: street-level chase camera (3D placement checks)
         cfg["debug_chase"] = True
@@ -2271,7 +2274,12 @@ def main():
             break
         frame_start = time.perf_counter()
         dt_real = rl.get_frame_time()
-        dt = 1 / 60 if a.test else min(dt_real, 0.05)
+        raw_dt = min(dt_real, 0.05)
+        if dt_smooth is None or dt_real > 0.15:
+            dt_smooth = raw_dt if raw_dt > 0.0 else 1 / 60
+        else:
+            dt_smooth += (raw_dt - dt_smooth) * 0.25
+        dt = 1 / 60 if a.test else dt_smooth
         if present_mod.pending_quit:                    # the exit button was pressed inside the frame buffer
             present_mod.pending_quit = False
             present_mod.off()
@@ -2463,6 +2471,7 @@ def main():
                     mouse_grab = False
                     res_ = menu_mod.run(cfg, apply_cfg, True, aud=aud, save_fn=lambda n_: savegame.save(sim, cfg, n_),
                                         music=radio_view if sim.mode == "car" else None, game_ctx={"sim": sim})
+                    dt_smooth = None
                     if res_ == "quit":
                         break
                     if res_ == "mainmenu":                 # title menu in-process: the loaded world stays
@@ -2715,7 +2724,17 @@ def main():
                     hud.set_banner(rng.choice(slang.NIGHT), 3.0)
             last_phase = ph_
         # ------------------------------------------------ camera
-        speed = math.hypot(fvx, fvy)
+        if snap:                                   # teleported: jump the camera instead of flying across the city
+            snap = False
+            cam_x, cam_y = fx, fy
+            cam_vx, cam_vy = fvx, fvy
+            cam_tx = cam_ty = None
+            cam_h = None
+        else:
+            kv = -math.expm1(-10.0 * dt)
+            cam_vx += (fvx - cam_vx) * kv
+            cam_vy += (fvy - cam_vy) * kv
+        speed = math.hypot(cam_vx, cam_vy)
         if sim.mode == "car":
             tgt_ppm = (sw / 100.0) * (10.5 - 2.3 * min(speed / 32.0, 1.0)) / 10.5 * user_zoom * cfg["zoom_car"]   # zoom 1 = 100 m of ground across the frame (sw = the frame buffer width, not the window)
             if sim.car is not None and sim.car.kind in vehicles.FLY:
@@ -2724,25 +2743,29 @@ def main():
             tgt_ppm = (sw / 60.0) * user_zoom * cfg["zoom_walk"]                                                 # zoom 1 = 60 m across
         tgt_ppm = max(tgt_ppm, (0.97 if sim.mode == "car" else 3.64) / 0.6)     # the farthest zoom-out is 60% of what it was (ppm floor = old floor / 0.6)
         tgt_ppm = max(tgt_ppm, sw / actors.MINIMAP_SPAN)       # never see more ground than the minimap shows (cars and walkers behind it are gone)
-        ppm += (tgt_ppm - ppm) * min(1.0, 2.5 * dt)
+        ppm += (tgt_ppm - ppm) * (-math.expm1(-2.5 * dt))
         sim.view_r = max(150.0, min(300.0, 1250.0 / max(ppm, 1.0) + 60.0))      # parked cars are placed this far round the camera
-        k = min(1.0, 6.0 * dt) if sim.mode == "car" else -math.expm1(-6.0 * dt)
-        if snap:                                   # teleported: jump the camera instead of flying across the city
-            snap = False
-            cam_x, cam_y, k = fx, fy, 1.0
-            cam_h = None
         lookahead = 0.45 if sim.mode == "car" else 0.15
         if insp.active:
             pdx_, pdy_ = insp.pan(dt, ppm)
             cam_x, cam_y = cam_x + pdx_, cam_y + pdy_
+            cam_tx = cam_ty = None
         else:
-            cam_x += (fx + fvx * lookahead - cam_x) * k
-            cam_y += (fy + fvy * lookahead - cam_y) * k
+            tx, ty = fx + cam_vx * lookahead, fy + cam_vy * lookahead
+            if cam_tx is None:
+                cam_tx, cam_ty = tx, ty
+            elif dt > 1e-6:
+                # Exact continuous-time follow of a moving target: steady-state lag is independent of dt (no car-vs-camera jitter when frame time varies)
+                k = -math.expm1(-6.0 * dt)
+                c_vel = 1.0 - k / (6.0 * dt)
+                cam_x += (cam_tx - cam_x) * k + (tx - cam_tx) * c_vel
+                cam_y += (cam_ty - cam_y) * k + (ty - cam_ty) * c_vel
+                cam_tx, cam_ty = tx, ty
         if sim.mode == "car":
             foc_h = sim.car.az if sim.car.az is not None else world.ground_y(fx, fy)
         else:
             foc_h = sim.walker.az if (sim.walker is not None and sim.walker.az is not None) else world.ground_y(fx, fy)
-        cam_h = foc_h if cam_h is None else cam_h + (foc_h - cam_h) * min(1.0, 4.0 * dt)
+        cam_h = foc_h if cam_h is None else cam_h + (foc_h - cam_h) * (-math.expm1(-4.0 * dt))
         jx, jy = random.uniform(-shake, shake) * cfg["shake"], random.uniform(-shake, shake) * cfg["shake"]
         sf_on = selfie.active and sim.walker is not None
         ch_on = (cfg["debug_chase"] or indoor_) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
@@ -2995,15 +3018,17 @@ def main():
                 auto_q = max(0.45, auto_q - 0.004)
             elif avg_ < 1 / 66:
                 auto_q = min(1.0, auto_q + 0.002)
-            if os.environ.get("SK242_VSYNC") != "0" and t_now - vs_t > 5.0:      # adaptive vsync: a frame that cannot make 50 fps waits a whole vsync (30 ms) on this GPU, so vsync goes off until the game is fast again
-                if vs_on and avg_ > 1 / 50:
+            if os.environ.get("SK242_VSYNC") != "0" and t_now - vs_t > 5.0:      # adaptive vsync: off if clearly below refresh rate, back on once safely above it
+                mon_hz = rl.get_monitor_refresh_rate(rl.get_current_monitor()) or 60
+                on_hz = min(mon_hz * 1.10, 138.0)
+                if vs_on and avg_ > 1.0 / (mon_hz * 0.83):
                     vs_on, vs_t = False, t_now
                     rl.clear_window_state(rl.FLAG_VSYNC_HINT)
-                    log(f"[vsync] off ({avg_ * 1000:.1f} ms/frame)")
-                elif not vs_on and avg_ < 1 / 110:
+                    log(f"[vsync] off ({avg_ * 1000:.1f} ms/frame, {mon_hz} Hz)")
+                elif not vs_on and avg_ < 1.0 / on_hz:
                     vs_on, vs_t = True, t_now
                     rl.set_window_state(rl.FLAG_VSYNC_HINT)
-                    log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame)")
+                    log(f"[vsync] on ({avg_ * 1000:.1f} ms/frame, {mon_hz} Hz)")
             sim.dens_traffic, sim.dens_peds = cfg.traffic_mult * auto_q, cfg.ped_mult
             renderer.ped_quality = auto_q
             sim.speech_q = auto_q
