@@ -333,41 +333,69 @@ def _parliament(m, L, W):
 
 
 def _government(m, L, W):
-    """Government House (Vlada na RSM): Petar Mulichkovski's pavilion complex wrapped in
-    a monumental white neoclassical colonnade, triangular pediments, and balustraded attic."""
-    hw, hl = W * 0.46, L * 0.46
-    # Stepped travertine podium
-    m.rect(-hw, hw, -hl, hl, -0.4, 2.4, TRAVERTINE)
-    # Main central pavilion + recessed connector wings
-    m.rect(-hw * 0.92, hw * 0.92, -hl * 0.86, hl * 0.86, 2.4, 18.4, WHITE)
-    # Raised central crown & flanking attic pavilions
-    m.rect(-hw * 0.52, hw * 0.52, -hl * 0.54, hl * 0.54, 18.4, 22.8, PURE_WHITE)
-    m.rect(-hw * 0.94, hw * 0.94, -hl * 0.88, hl * 0.88, 18.2, 19.2, CREAM)  # grand cornice
-    # Balustraded parapet rim
-    m.rect(-hw * 0.92, hw * 0.92, -hl * 0.86, hl * 0.86, 19.2, 20.3, WHITE, top=False)
+    """Government House (Vlada na RSM): Petar Mulichkovski's staggered cluster of 6+
+    independent cube pavilions linked by recessed vestibule bridges on a shared podium,
+    each wrapped in white neoclassical colonnades, cornices, balustrades, and pediments."""
+    # Scale factors normalized to the real OSM 41-vertex footprint (L~120.7, W~79.1)
+    sn_s, sa_s = W / 79.1, L / 120.7
 
-    # Grand Corinthian colonnades on BOTH main front (-A) and rear (+A) facades
-    ncol = max(8, min(12, int(W / 6.2)))
-    for sa in (-1, 1):
-        a_col = sa * (hl * 0.86 + 1.5)
-        _colonnade(m, -hw * 0.84, hw * 0.84, a_col, 2.4, 18.2, ncol, 0.55, PURE_WHITE, STONE, along_n=True)
-        # Projecting central portico pediment
-        p0, p1 = sorted((sa * hl * 0.84, sa * (hl * 0.86 + 2.3)))
-        m.rect(-hw * 0.58, hw * 0.58, p0, p1, 18.2, 19.1, WHITE)
-        m.gable(-hw * 0.56, hw * 0.56, p0, p1, 19.1, 4.2, STONE, PURE_WHITE, along_a=True)
+    def _pavilion(n0, n1, a0, a1, h_main, pediment_side=None, attic=True):
+        n0, n1, a0, a1 = n0 * sn_s, n1 * sn_s, a0 * sa_s, a1 * sa_s
+        # Stone plinth + main white neoclassical cube volume
+        m.rect(n0 - 0.5, n1 + 0.5, a0 - 0.5, a1 + 0.5, -0.4, 2.2, TRAVERTINE)
+        m.rect(n0, n1, a0, a1, 2.2, h_main, WHITE)
+        # Projecting classical entablature cornice + balustraded parapet
+        m.rect(n0 - 0.7, n1 + 0.7, a0 - 0.7, a1 + 0.7, h_main - 0.3, h_main + 0.65, CREAM)
+        m.rect(n0 - 0.3, n1 + 0.3, a0 - 0.3, a1 + 0.3, h_main + 0.65, h_main + 1.55, PURE_WHITE, top=False)
+        if attic:
+            pw, pl = (n1 - n0) * 0.28, (a1 - a0) * 0.28
+            m.rect(n0 + pw, n1 - pw, a0 + pl, a1 - pl, h_main + 0.65, h_main + 2.8, CONCRETE_LIGHT)
+        # Engaged classical pilasters on all 4 facades (square pilasters keep tris lean across 7 cubes)
+        for i in range(4):
+            t_n = n0 + 1.4 + (n1 - n0 - 2.8) * i / 3
+            t_a = a0 + 1.4 + (a1 - a0 - 2.8) * i / 3
+            m.rect(t_n - 0.35, t_n + 0.35, a0 - 0.42, a0, 2.2, h_main - 0.3, PURE_WHITE, top=False)
+            m.rect(t_n - 0.35, t_n + 0.35, a1, a1 + 0.42, 2.2, h_main - 0.3, PURE_WHITE, top=False)
+            m.rect(n0 - 0.42, n0, t_a - 0.35, t_a + 0.35, 2.2, h_main - 0.3, PURE_WHITE, top=False)
+            m.rect(n1, n1 + 0.42, t_a - 0.35, t_a + 0.35, 2.2, h_main - 0.3, PURE_WHITE, top=False)
+        # Rhythmic tall windows across each floor of the pavilion
+        floors = max(2, int((h_main - 3.5) / 4.8))
+        for f in range(floors):
+            y0 = 3.8 + f * 4.5
+            y1 = min(h_main - 1.0, y0 + 2.7)
+            _windows_n(m, n0 + 2.0, n1 - 2.0, a0, -1, y0, y1, 3, 0.54, GLASS)
+            _windows_n(m, n0 + 2.0, n1 - 2.0, a1, 1, y0, y1, 3, 0.54, GLASS)
+            _windows_a(m, a0 + 2.0, a1 - 2.0, n0, -1, y0, y1, 3, 0.54, GLASS)
+            _windows_a(m, a0 + 2.0, a1 - 2.0, n1, 1, y0, y1, 3, 0.54, GLASS)
+        # Classical triangular pediment on primary street/river-facing facades
+        if pediment_side == "+n":
+            m.gable(n1 - 1.5, n1 + 1.1, a0 + 2.0, a1 - 2.0, h_main + 0.65, 3.2, STONE, PURE_WHITE, along_a=False)
+        elif pediment_side == "-n":
+            m.gable(n0 - 1.1, n0 + 1.5, a0 + 2.0, a1 - 2.0, h_main + 0.65, 3.2, STONE, PURE_WHITE, along_a=False)
+        elif pediment_side == "-a":
+            m.gable(n0 + 2.0, n1 - 2.0, a0 - 1.1, a0 + 1.5, h_main + 0.65, 3.0, STONE, PURE_WHITE, along_a=True)
+        elif pediment_side == "+a":
+            m.gable(n0 + 2.0, n1 - 2.0, a1 - 1.5, a1 + 1.1, h_main + 0.65, 3.0, STONE, PURE_WHITE, along_a=True)
 
-    # Side wing colonnades (along +/-N)
-    s_col = max(6, min(10, int(L / 9.5)))
-    for sn in (-1, 1):
-        n_col = sn * (hw * 0.92 + 1.2)
-        _colonnade(m, -hl * 0.72, hl * 0.72, n_col, 2.4, 18.2, s_col, 0.48, WHITE, STONE, along_n=False)
+    # Recessed 2-story vestibule/foyer bridges connecting the pavilions into one superstructure
+    connectors = [
+        (-18.0, 12.0, -38.0, -10.0, 9.2),
+        (-20.0, 18.0, -12.0, 26.0, 9.2),
+        (-12.0, 20.0, 22.0, 42.0, 9.2),
+    ]
+    for n0, n1, a0, a1, ch in connectors:
+        m.rect(n0 * sn_s, n1 * sn_s, a0 * sa_s, a1 * sa_s, -0.4, 2.2, STONE_DARK)
+        m.rect(n0 * sn_s, n1 * sn_s, a0 * sa_s, a1 * sa_s, 2.2, ch, GLASS_DARK)
+        m.rect(n0 * sn_s, n1 * sn_s, a0 * sa_s, a1 * sa_s, ch, ch + 0.8, CREAM)
 
-    # Rhythmic tall neoclassical windows on all 4 walls
-    for y0, y1 in ((4.2, 7.6), (9.0, 12.6), (13.8, 16.8)):
-        _windows_n(m, -hw * 0.82, hw * 0.82, -hl * 0.86, -1, y0, y1, 11, 0.48, GLASS)
-        _windows_n(m, -hw * 0.82, hw * 0.82, hl * 0.86, 1, y0, y1, 11, 0.48, GLASS)
-        _windows_a(m, -hl * 0.76, hl * 0.76, -hw * 0.92, -1, y0, y1, 9, 0.48, GLASS)
-        _windows_a(m, -hl * 0.76, hl * 0.76, hw * 0.92, 1, y0, y1, 9, 0.48, GLASS)
+    # 7 distinct staggered cube pavilions directly matching OSM way 32855407's 41-vertex polygon
+    _pavilion(-23.8, -0.8, -60.0, -37.4, 16.0, pediment_side="-a", attic=False)   # Far-West wing
+    _pavilion(-39.2, -18.2, -19.6, 3.8, 17.5, pediment_side="-n", attic=False)    # North-West cube
+    _pavilion(-17.4, 12.2, -34.0, -10.6, 22.8, pediment_side="+n", attic=True)    # Central-West tall core
+    _pavilion(2.2, 26.2, -3.6, 19.0, 22.0, pediment_side="+n", attic=True)        # Central-South grand portico cube
+    _pavilion(-25.4, -4.4, 8.2, 31.8, 19.5, pediment_side="-n", attic=True)       # North-East cube
+    _pavilion(17.4, 39.2, 24.2, 45.8, 17.5, pediment_side="+n", attic=False)      # South-East cube
+    _pavilion(-10.8, 11.4, 38.0, 60.0, 16.0, pediment_side="+a", attic=False)     # Far-East wing
 
 
 def _post(m, L, W):
