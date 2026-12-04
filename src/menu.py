@@ -857,7 +857,7 @@ def title_menu(aud=None, music=None, cfg=None):
         rl.end_drawing()
 
 
-def run(cfg, apply, in_game=False, draw_bg=None, aud=None, save_fn=None, music=None, settings_only=False):
+def run(cfg, apply, in_game=False, draw_bg=None, aud=None, save_fn=None, music=None, settings_only=False, game_ctx=None):
     present.off()                         # menus draw straight to the window
 
     """Blocks until the player resumes or quits. `apply(cfg)` is called after every change; `save_fn(slot)` saves the game.
@@ -889,4 +889,4 @@ def run(cfg, apply, in_game=False, draw_bg=None, aud=None, save_fn=None, music=N
             break                               # L on the character screen: the load slots below
     slots = [savegame.summary(n) for n in range(1, savegame.SLOTS + 1)]
     import optmenu                         # the settings screen itself lives there (menu.py keeps the option rows, the title menu and the pickers)
-    return optmenu.loop(sys.modules[__name__], cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, slots)
+    return optmenu.loop(sys.modules[__name__], cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, slots, game_ctx=game_ctx)

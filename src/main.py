@@ -2461,8 +2461,8 @@ def main():
                 else:
                     rl.enable_cursor()
                     mouse_grab = False
-                    res_ = menu_mod.run(cfg, apply_cfg, True, save_fn=lambda n_: savegame.save(sim, cfg, n_),
-                                        music=radio_view if sim.mode == "car" else None)
+                    res_ = menu_mod.run(cfg, apply_cfg, True, aud=aud, save_fn=lambda n_: savegame.save(sim, cfg, n_),
+                                        music=radio_view if sim.mode == "car" else None, game_ctx={"sim": sim})
                     if res_ == "quit":
                         break
                     if res_ == "mainmenu":                 # title menu in-process: the loaded world stays

@@ -274,7 +274,7 @@ When a direct build finds the world version, stage fingerprints, and manifest fi
 
 ### Settings and saves
 
-`src/settings.py` constructs defaults, reads `settings.json`, admits known keys whose values have the expected Python type, bounds selected values, and writes atomically via a temporary file. Session-only fields are omitted. This is user state and must not be committed.
+`src/settings.py` constructs defaults, reads `settings.json`, admits known keys whose values have the expected Python type, bounds selected values, and writes atomically via a temporary file. Session-only fields are omitted. This is user state and must not be committed. `src/optmenu.py` implements the kinetic settings/pause menu (critically damped springs, inertial scroll, Latin+Cyrillic fuzzy search, modified-only filter, game-linked row controls, and live audio bus previews), paired with `src/optstage.py` for the live 3D `RenderTexture2D` Skopje car/hero stage and contextual 2D telemetry overlays (24h rush-hour/smog graph, 7-band audio mixer, display/AA loupe, and hero dossier); `main.py` passes `aud` and `game_ctx={"sim": sim}` through `menu.run`.
 
 `src/savegame.py` stores a selected subset of simulation state in `saves/slot<N>.json`. Saves carry a version and are written through a temporary path then replaced. Traffic and pedestrians respawn by design. Each saved slot records its hero; choose a hero when starting a new game, and load another slot or return to the title for a different game. Verify capture, validation, restore, reset, and UI summary when changing save behavior.
 
