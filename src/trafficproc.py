@@ -657,6 +657,7 @@ class TrafficProc:
                                     p.anim += math.hypot(pvx, pvy) * coast
                                     psync[pid] = (p.mode, p.hp, p.x, p.y)
                 return True
+        prev_acc = self.dt_acc
         dt, self.dt_acc = dt + self.dt_acc, 0.0
         if n > 1 and self.frame_i == 0:
             self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player, before any car is given an owner
@@ -729,18 +730,36 @@ class TrafficProc:
                     if u in kills_all:
                         continue                                  # removed by the game meanwhile
                     c = self.by_uid.get(u)
-                    if c is None:
+                    existed = c is not None
+                    if not existed:
                         if type(vals) is not tuple:
                             continue                              # a change for a car this side does not have: never build half a car
                         c = actors.Car.__new__(actors.Car)
                         c.uid, c.blk = u, None
                         self.by_uid[u] = c
+                    else:
+                        old_x, old_y, old_h = c.x, c.y, c.h
                     if type(vals) is tuple:
                         _set(c, vals)                             # new to the game (or poked): the whole state
                     else:
                         setters = _SETTERS
                         for i, v in vals:                         # direct C slot write for changed fields
                             setters[i](c, v)
+                    # Bring the 1-step-delayed worker pose up to the current display timestamp and smoothly
+                    # damp small steering/braking residuals so cars glide without 17 Hz sawtooth snap-back jitter.
+                    if existed and prev_acc > 0.0:
+                        lag = min(prev_acc, 0.08)
+                        cv = c.v
+                        if cv:
+                            c.x += math.cos(c.h) * cv * lag
+                            c.y += math.sin(c.h) * cv * lag
+                        dx_, dy_ = c.x - old_x, c.y - old_y
+                        if dx_ * dx_ + dy_ * dy_ < 9.0:
+                            c.x = old_x + dx_ * 0.45
+                            c.y = old_y + dy_ * 0.45
+                            dh_ = (c.h - old_h + math.pi) % math.tau - math.pi
+                            if abs(dh_) < 0.7:
+                                c.h = old_h + dh_ * 0.45
                     self.owner[u] = wi
                     new_ids.add(u)
                     keep.append(c)

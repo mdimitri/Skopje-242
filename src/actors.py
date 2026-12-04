@@ -1294,6 +1294,7 @@ class Ped:
         self.vault_t = 1.0
         self.vault_up = True
         self.vault_path = None
+        self.roll_t = 0.0            # landing roll and recovery animation time remaining
         self.walk_route = []
         self.traffic_target = None
         self.traffic_wait = 0.0
@@ -1329,6 +1330,7 @@ class Walker:
         self.vz = 0.0
         self.az = None               # absolute feet height (None -> ground)
         self.roll_t = 0.0            # landing roll and recovery animation time remaining
+        self.jump_run = False        # whether the current jump started while running
         self.land_v = 0.0            # vertical speed of the last landing (Sim turns hard ones into damage)
         self.grade = 0.0             # slope in the walking direction
         self.lx, self.ly = x, y
@@ -1397,11 +1399,12 @@ class Walker:
         self.hurt_t = max(0.0, self.hurt_t - dt)
         self.inv_t = max(0.0, self.inv_t - dt)
         if self.az is not None and (self.x - self.lx) ** 2 + (self.y - self.ly) ** 2 > 400.0:      # teleported
-            self.az, self.vz = None, 0.0
+            self.az, self.vz, self.jump_run = None, 0.0, False
         if self.az is None:
             self.az = world.ground_y(self.x, self.y)
         if jump and self.z <= 0.001:
             self.roll_t = 0.0
+            self.jump_run = bool((run or self.stair) and (abs(fwd) > 0.01 or self.speed > 5.0))
             self.vz = 6.4
             self.az += 0.02
         sp = (9.5 if run else 5.75) * HERO["spd"]
@@ -1447,12 +1450,14 @@ class Walker:
             self.az += self.vz * dt
             if self.az <= sup and self.vz <= 0.0:
                 self.land_v = max(self.land_v, -self.vz)
-                if self.vz < -4.0:
+                if self.vz < -4.0 and (self.jump_run or self.vz < -8.0):
                     self.roll_t = 1.0
+                self.jump_run = False
                 self.az, self.vz = sup, 0.0
         else:
             self.az = sup
             self.vz = 0.0
+            self.jump_run = False
         self.z = max(0.0, self.az - sup)
         self.lx, self.ly = self.x, self.y
 
@@ -1866,12 +1871,14 @@ class Peds:
         p.hy = height * math.sin(math.pi * u)
         p.anim += 4.0 * dt
         if p.vault == 0.0:
+            run = getattr(p, "vault_run", None)
+            was_running = bool(p.traffic_run or p.mode in ("flee", "brawl") or run is not None)
             p.vault_path, p.hy = None, 0.0
             p.walk_route.clear()
             p.traffic_wait = 0.65
             self.adopt(p, keep_heading=True)
-            run = getattr(p, "vault_run", None)
             p.vault_run = None
+            p.roll_t = 1.0 if was_running else 0.0
             if run is not None:                                   # landed: keep sprinting the same way for a few metres, no standing around
                 p.traffic_target, p.traffic_waypoint = run, None
                 p.traffic_run, p.traffic_wait = True, 0.0
@@ -2149,6 +2156,7 @@ class Peds:
                 continue
             if p.mode != "walk":
                 p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
+            p.roll_t = max(0.0, p.roll_t - dt)
             # ------------- ragdoll / dead
             if p.mode in ("dead", "air"):
                 p.t -= dt
@@ -2189,7 +2197,7 @@ class Peds:
                         hit = b
                         break
             if hit is not None:
-                p.vault, p.vault_path = 0.0, None
+                p.vault, p.vault_path, p.roll_t = 0.0, None, 0.0
                 p.mode = "air" if hit.speed > 9 else "dead"
                 p.t = clear_secs(self.sim)
                 p.vx, p.vy = hit.vx * 0.9 + rng.uniform(-1, 1), hit.vy * 0.9 + rng.uniform(-1, 1)

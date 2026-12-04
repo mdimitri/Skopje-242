@@ -37,16 +37,54 @@ def test():
                 if 48 <= frame <= 55:
                     assert abs(float(pos[:, 1].min())) < 1e-5
     world = FlatWorld()
+    # Static jump: normal jump, no rollover on landing
     player = actors.Walker(0, 0, 0)
     player.update(.01, 0, 0, False, world, True)
     for _ in range(150):
         player.update(.01, 0, 0, False, world)
+    assert player.roll_t == 0 and player.land_v > 4
+
+    # Walk jump: normal jump, no rollover on landing
+    player = actors.Walker(0, 0, 0)
+    for _ in range(20):
+        player.update(.01, 0, 1, False, world)
+    player.update(.01, 0, 1, False, world, True)
+    for _ in range(150):
+        player.update(.01, 0, 1, False, world)
+    assert player.roll_t == 0 and player.land_v > 4
+
+    # Running jump: rollover on landing
+    player = actors.Walker(0, 0, 0)
+    for _ in range(20):
+        player.update(.01, 0, 1, True, world)
+    player.update(.01, 0, 1, True, world, True)
+    for _ in range(150):
+        player.update(.01, 0, 1, True, world)
         if player.roll_t:
             break
     assert player.roll_t > 0 and player.land_v > 4
     for _ in range(110):
         player.update(.01, 0, 0, False, world)
     assert player.roll_t == 0
+
+    # NPC vault/leap: rollover only if running
+    peds = actors.Peds.__new__(actors.Peds)
+    peds.w = world
+    peds.adopt = lambda *a, **kw: None
+    npc_walk = actors.Ped()
+    npc_walk.vault_path = (0.0, 0.0, 2.0, 0.0, 0.75)
+    npc_walk.vault = npc_walk.vault_t = 0.2
+    npc_walk.traffic_run = False
+    peds._advance_vault(npc_walk, 0.25)
+    assert npc_walk.roll_t == 0.0
+
+    npc_run = actors.Ped()
+    npc_run.vault_path = (0.0, 0.0, 2.0, 0.0, 0.75)
+    npc_run.vault = npc_run.vault_t = 0.2
+    npc_run.traffic_run = True
+    peds._advance_vault(npc_run, 0.25)
+    assert npc_run.roll_t > 0.0
+
     player.az, player.vz, player.z = .06, -1, .06
     player.update(.05, 0, 0, False, world)
     assert player.roll_t == 0

@@ -626,11 +626,11 @@ def _pose(index, tier, frame):
         wave, travel = math.cos(phase), math.sin(phase)
     swing = weaponart.swing_az((frame - 60 + .5) / 8) if 60 <= frame <= 67 else None
     rolling = 48 <= frame <= 55
-    lean = posture + ((14 if run else 3) * gait if walk or run else 0.)
-    lean += 12 if air or punch else -8 if kick else 0
+    lean = posture + ((20 if run else 9) * gait if walk or run else 0.)
+    lean += 16 if air or punch else -8 if kick else 0
     if riding:
         lean += 2 if frame == 70 else -2
-    twist = (8 if run else 5) * wave * body_twist if tier == 3 else 0.
+    twist = (11 if run else 7) * wave * body_twist * (1. if tier == 3 else .5 if tier == 2 else 0.)
     if swing is not None:
         twist = math.degrees(.5 * max(-1.6, min(1.6, swing)))
     elif punch:
@@ -653,10 +653,10 @@ def _pose(index, tier, frame):
     bone('scarf', 'torso', (0,.484,.145), -10*wave if tier == 3 else 0.)
     for side in (-1, 1):
         tag = str(side)
-        stride = (58 if run else 31)*gait*wave*side
-        knee = (78 if run else 38)*knee_motion*max(0., -travel*side)**1.25 * (1. if tier > 1 else .58)
-        upper = -stride * (.95 if run else .81) * arm_motion
-        elbow = -(56 if run else 10) - (23 if run else 18)*max(0., wave*side)
+        stride = (66 if run else 40)*gait*wave*side
+        knee = (82 if run else 44)*knee_motion*max(0., travel*side)**1.25 * (1. if tier > 1 else .58)
+        upper = -stride * (1.05 if run else .90) * arm_motion
+        elbow = -(62 if run else 16) - (26 if run else 20)*max(0., wave*side)
         if side == 1 and index in (0,1,6,7,9):
             upper *= .64
             elbow -= 10 if index in (6,9) else 0
@@ -666,7 +666,7 @@ def _pose(index, tier, frame):
             recover = (1., 1., 1., 1., 1., .8, .45, .12)[frame - 48]
             stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover*knee_motion, (-95 + 12*side)*recover*arm_motion, -70*recover
         elif air:
-            stride, knee, upper, elbow = -32 - 10*side, (57 + 8*side)*knee_motion, -135*arm_motion, -25
+            stride, knee, upper, elbow = -32 - 18*side, (58 + 14*side)*knee_motion, -120*arm_motion, -30
         elif seated:
             pedal = (12 if frame == 70 else -12) if key in ('Velosipedist', 'Dedo na Kolo') else 0
             stride, knee = -65 + pedal*side, 75 - pedal*side
@@ -679,10 +679,12 @@ def _pose(index, tier, frame):
             upper, elbow = (-86, -5) if side == -1 else (-25, -65)
         elif kick and side == -1:
             stride, knee, upper, elbow = -82, 8, -23, -59
-        bone('thigh'+tag, 'pelvis', (side*hips*.54,-.047,0), stride, 0., side*2.5)
+        thigh_roll = side * (17. if air else 5.5 if walk or run else 3.5)
+        arm_roll = side * (34. if air else 24. if frame == 3 else 18. if run else 15. if walk else 12.)
+        bone('thigh'+tag, 'pelvis', (side*hips*.54,-.047,0), stride, 0., thigh_roll)
         bone('calf'+tag, 'thigh'+tag, (0,-.414,0), knee)
         bone('foot'+tag, 'calf'+tag, (0,-.413,0), -.36*(stride+knee) if tier == 3 else 0., 0., -side*2)
-        bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., side*(24 if frame == 3 else 12))
+        bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., arm_roll)
         bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow if tier > 1 else .75*elbow, 0., -side*4)
         if cuffed:
             upper, elbow = 25, -100

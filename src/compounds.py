@@ -602,8 +602,10 @@ class Compounds:
         return ring
 
     def _fence_ring(self, c, ring, h, barbed, gaps):
-        """Fence segments along a ring, with openings (x, y, width) where the gates are."""
+        """Fence segments along a ring, with openings (x, y, width) where the gates, drivable roads, or underpass cuttings cross."""
         n = len(ring)
+        segs = self._road_segs(ring, 14.0)
+        upass = getattr(self.w, "underpass", None) or ()
         for i in range(n):
             (ax, ay), (bx, by) = ring[i], ring[(i + 1) % n]
             L = math.hypot(bx - ax, by - ay)
@@ -614,9 +616,39 @@ class Compounds:
                 t = ((gx - ax) * (bx - ax) + (gy - ay) * (by - ay)) / (L * L)
                 if -0.05 <= t <= 1.05 and _seg_d2(gx, gy, ax, ay, bx, by) < 4.0:
                     cuts.append((t - gw / 2 / L, t + gw / 2 / L))
+            # Never fence across a drivable road carriageway or an underpass cutting (e.g. Goce Delcev underpass)
+            n_samp = max(2, int(math.ceil(L / 1.5)))
+            in_cut = False
+            cut_start = 0.0
+            for k in range(n_samp + 1):
+                t = k / n_samp
+                px, py = ax + (bx - ax) * t, ay + (by - ay) * t
+                blocked = False
+                for sx, sy, ex, ey, hw in segs:
+                    if _seg_d2(px, py, sx, sy, ex, ey) < (hw + 1.6) ** 2:
+                        blocked = True
+                        break
+                if not blocked and upass:
+                    for u in upass:
+                        upts = u.get("camera_pts") or u.get("pts") or ()
+                        uhw = float(u.get("hw", 6.0)) + 1.5
+                        for ua, ub in zip(upts, upts[1:]):
+                            if _seg_d2(px, py, ua[0], ua[1], ub[0], ub[1]) < uhw * uhw:
+                                blocked = True
+                                break
+                        if blocked:
+                            break
+                if blocked and not in_cut:
+                    in_cut = True
+                    cut_start = max(0.0, t - 0.75 / L)
+                elif not blocked and in_cut:
+                    in_cut = False
+                    cuts.append((cut_start, min(1.0, t + 0.75 / L)))
+            if in_cut:
+                cuts.append((cut_start, 1.0))
             t0 = 0.0
             for g0, g1 in sorted(cuts) + [(1.0, 1.0)]:
-                if g0 > t0:
+                if g0 > t0 + 0.2 / L:
                     c.fence.append((ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * min(1.0, g0), ay + (by - ay) * min(1.0, g0), h, barbed))
                 t0 = max(t0, g1)
 

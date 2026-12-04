@@ -1534,11 +1534,14 @@ class Renderer:
                 elif p.v < 0.1 and p.mode not in ("flee", "brawl"):
                     frame, y = 12, 0.0                             # standing still: arms down
                 else:
-                    frame, y = self._gait(p.arch, p.anim, p.traffic_run or p.mode in ("flee", "brawl")), (p.hy if p.vault > 0.0 else 0.0)
+                    running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None
+                    frame, y = self._gait(p.arch, p.anim, running), (p.hy if p.vault > 0.0 else 0.0)
                     if p.vault > 0.0 and p.vault_up:
-                        frame = 17 if p.arch in characterart.DESIGNS else 16
+                        frame = 17 if running and p.arch in characterart.DESIGNS else 16
                     elif p.vault > 0.0:
                         frame = 40 + (int(p.anim * 3.0) & 7)       # ducking under a big vehicle: crawling
+                    elif getattr(p, "roll_t", 0.0) > 0.0:
+                        frame = 48 + min(7, int((1.0 - p.roll_t) * 8))
                 lean = 0.0
                 if p.pose == "spray":                              # fire fighter: arms out holding the nozzle
                     frame = 4
