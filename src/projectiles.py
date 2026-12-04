@@ -12,6 +12,7 @@ import vehicles
 KINDS = {"bullet": (38.0, 0.06, (255, 236, 150)), "pellet": (32.0, 0.05, (255, 220, 140)),
          "rocket": (20.0, 0.16, (255, 160, 60)), "shell30": (76.0, 0.09, (255, 210, 120))}     # БТР-80 30 mm: twice a Калаш round's speed
 CONE = math.tan(math.radians(0.25))          # a 30 mm shell hits whatever is within 0.25 degrees of its line, not only on it
+AIM_CONE = math.tan(math.radians(2.5))       # the player's bullets and pellets hit whatever is within 2.5 degrees of their line
 SPLASH = 3.0                                 # m: shrapnel and sparks round a 30 mm hit
 PAY = {"ped": 5, "kill": 20, "car": 8, "wreck": 40, "wall": 1, "tree": 1}
 MARKS_MAX = 600
@@ -73,9 +74,9 @@ class Projectiles:
         x, y = p[0], p[1]
         r = 0.45 if p[7] != "rocket" else 0.7
         src = p[9]
-        cone = p[4] * CONE if p[7] == "shell30" else 0.0
-        r += cone
         npc = _npc(src)                                             # fired by a guard (a Ped) or a police / army vehicle, not by the player or the player's БТР
+        cone = p[4] * (CONE if p[7] == "shell30" else AIM_CONE if p[7] in ("bullet", "pellet") and not npc else 0.0)
+        r += cone
         if npc and sim.mode == "foot" and sim.walker is not None and sim.walker.health > 0:
             wk = sim.walker
             if (wk.x - x) ** 2 + (wk.y - y) ** 2 < r * r:

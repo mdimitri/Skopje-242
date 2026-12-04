@@ -2547,7 +2547,7 @@ def main():
                 inp["steer"] = mouse_steer
         elif grab_:
             if not inp.get("move", (0, 0))[0]:
-                sim.walker.h += rl.get_mouse_delta().x * 0.003 * cfg["mouse_sens"]
+                sim.walker.h += rl.get_mouse_delta().x * 0.003 * cfg["mouse_sens"] * (0.5 if sim.walker.weapon != "fist" else 1.0)
             inp["attack"] = inp.get("attack") or rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT)
         wk_talk = sim.walker if sim.mode == "foot" else None
         tc_ = os.environ.get("SK242_TEST_CONVO")             # developer: frame N pulls the nearest walker into a conversation, then picks answers

@@ -1408,7 +1408,7 @@ class Walker:
             self.vz = 6.4
             self.az += 0.02
         sp = (9.5 if run else 5.75) * HERO["spd"]
-        self.h += turn * (math.radians(300.0) if not run else 3.0) * dt
+        self.h += turn * (math.radians(300.0) if not run else 3.0) * (0.5 if self.weapon != "fist" else 1.0) * dt     # a drawn weapon halves the turn rate
         k = min(1.0, 12 * dt)
         if world.hilly and self.z <= 0.001 and not (world.pg2 and self.az - world.ground_y(self.x, self.y) > 0.3):   # Tobler's (not on stairs / roofs) hiking function: slow uphill, a little faster gently downhill
             gr = world.slope_at(self.x, self.y, math.cos(self.h) * (1 if fwd >= 0 else -1), math.sin(self.h) * (1 if fwd >= 0 else -1), self.az, 1.0)
