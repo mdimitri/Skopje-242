@@ -35,12 +35,12 @@ def brake_speed(distance, decel, end_speed=0.0):
 
 
 def follow_speed(gap, lead_speed):
-    """Close a gap smoothly while retaining room to brake after the leader."""
-    gap = max(0.0, gap - 2.2)
-    brake = 4.0
-    reaction = 1.35
+    """Close a gap smoothly while retaining room to brake after the leader (IDM+-inspired headway)."""
+    gap = max(0.0, gap - 1.85)
+    brake = 4.5
+    reaction = 0.95
     safe = math.sqrt((brake * reaction) ** 2 + lead_speed ** 2 + 2.0 * brake * gap) - brake * reaction
-    approach = lead_speed + (gap - reaction * lead_speed) / 2.2
+    approach = lead_speed + (gap - reaction * lead_speed) / 1.7
     return max(0.0, min(safe, approach))
 
 
@@ -240,7 +240,7 @@ def approach_lane(current, allowed, traffic, station, reach, speed):
         if lane in delay and 0 < distance < reach:
             speed_loss = max(0.0, 1 - velocity / max(4.0, speed))
             delay[lane] += 3.5 * speed_loss * (1 - distance / reach)
-    return min(candidates, key=lambda lane: (delay[lane] + (1.8 if lane != current else 0), lane != current, lane))
+    return min(candidates, key=lambda lane: (delay[lane] + (1.1 if lane != current else 0), lane != current, lane))
 
 
 def fastest_route(world, start, goal, goal_xy, *, incoming=None, delay=None, speed_cap=27.0, budget=None,

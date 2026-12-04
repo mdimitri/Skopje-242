@@ -10,7 +10,9 @@ from driving import SIGNAL_STOP_BUFFER
 CYCLE = 50.0
 GREEN, YELLOW, CLEAR = 24.0, 3.0, 1.5          # green of the major group; the minor one gets the rest of the cycle
 WAVE = 12.5                                     # m/s: speed of the green wave (≈ 45 km/h)
-CANDIDATE_GREEN, WALK, WALK_CLEAR = 14.0, 8.0, 8.0
+CANDIDATE_GREEN, CANDIDATE_MAJOR_GREEN, CANDIDATE_SOLO_GREEN = 16.0, 22.0, 24.0
+WALK, WALK_CLEAR = 6.0, 5.0
+SOLO_WALK, SOLO_WALK_CLEAR = 5.0, 4.0
 RANK = {"motorway": 6, "trunk": 5, "primary": 4, "secondary": 3, "tertiary": 2, "unclassified": 1, "residential": 1}
 COLS = {0: rl.Color(60, 235, 100, 255), 1: rl.Color(250, 200, 40, 255), 2: rl.Color(240, 50, 40, 255)}
 
@@ -65,6 +67,48 @@ class Signals:
         self.candidate_groups = {node: sorted({self.items[i][3] for i in indices})
                                  for node, (_, indices) in self.nodes.items()
                                  if isinstance(node, tuple) and node[0] == "candidate"}
+        self.candidate_phases = {}
+        for node, (_, indices) in self.nodes.items():
+            if node not in self.candidate_groups:
+                continue
+            by_grp = {}
+            for i in indices:
+                grp = self.items[i][3]
+                ax, ay = self._axis(i)
+                by_grp.setdefault(grp, []).append((ax, ay, rank.get((node, grp), 0.0)))
+            grp_meta = []
+            for grp, rows in by_grp.items():
+                mx = sum(r[0] for r in rows)
+                my = sum(r[1] for r in rows)
+                mag = math.hypot(mx, my) or 1.0
+                grp_meta.append((max(r[2] for r in rows), grp, mx / mag, my / mag))
+            grp_meta.sort(key=lambda item: (-item[0], item[1]))
+            clusters = []  # [(ax, ay, max_rank, [grps])]
+            for grank, grp, ax, ay in grp_meta:
+                for cl in clusters:
+                    if abs(cl[0] * ax + cl[1] * ay) >= 0.85:
+                        cl[3].append(grp)
+                        cl[2] = max(cl[2], grank)
+                        break
+                else:
+                    clusters.append([ax, ay, grank, [grp]])
+            if len(clusters) == 1:
+                phases = [(frozenset(clusters[0][3]), CANDIDATE_SOLO_GREEN)]
+                walk_d, clear_d = SOLO_WALK, SOLO_WALK_CLEAR
+            else:
+                top_rank = clusters[0][2]
+                phases = []
+                for idx_c, (_ax, _ay, cr, grps) in enumerate(clusters):
+                    if idx_c == 0:
+                        g_dur = CANDIDATE_MAJOR_GREEN
+                    elif cr >= top_rank - 0.15:
+                        g_dur = 20.0
+                    else:
+                        g_dur = CANDIDATE_GREEN
+                    phases.append((frozenset(grps), g_dur))
+                walk_d, clear_d = WALK, WALK_CLEAR
+            total = sum(g + YELLOW + CLEAR for _, g in phases) + walk_d + clear_d
+            self.candidate_phases[node] = (tuple(phases), walk_d, clear_d, total)
         self._order = sorted((i for i in range(len(self.items)) if self.items[i][4] == self.items[i][4]), key=lambda i: self.items[i][4])      # head-only signals (no pole: x is NaN) are never drawn, and NaN would break the sort      # by x: draw() only walks the strip in view
         self._xs = [self.items[i][4] for i in self._order]
         self._node_grid = {}
@@ -90,16 +134,18 @@ class Signals:
         hit = self._cphase_cache.get(node)
         if hit is not None:
             return hit
-        groups = self.candidate_groups[node]
-        span = CANDIDATE_GREEN + YELLOW + CLEAR
-        end = len(groups) * span
-        phase = (self.t - self.anchor[node] / WAVE) % (end + WALK + WALK_CLEAR)
-        if phase >= end:
-            res = (None, 2, phase < end + WALK)
-        else:
-            index = int(phase // span)
-            elapsed = phase - index * span
-            res = (groups[index], (0 if elapsed < CANDIDATE_GREEN else 1 if elapsed < span - CLEAR else 2), False)
+        phases, walk_d, clear_d, total = self.candidate_phases[node]
+        phase = (self.t - self.anchor[node] / WAVE) % total
+        cursor = 0.0
+        for grp_set, g_dur in phases:
+            span = g_dur + YELLOW + CLEAR
+            if phase < cursor + span:
+                elapsed = phase - cursor
+                res = (grp_set, (0 if elapsed < g_dur else 1 if elapsed < span - CLEAR else 2), False)
+                self._cphase_cache[node] = res
+                return res
+            cursor += span
+        res = (None, 2, phase < cursor + walk_d)
         self._cphase_cache[node] = res
         return res
 
@@ -119,7 +165,7 @@ class Signals:
             return 0 if grp == active and green_start <= self.t < hold_end else 2
         if node in self.candidate_groups:
             active, state, _ = self.candidate_phase(node)
-            return state if grp == active else 2
+            return state if active is not None and grp in active else 2
         ph = (self.t - self.anchor.get(node, jx) / WAVE) % CYCLE
         g1 = GREEN + YELLOW + CLEAR                      # the major group runs first, the minor one after it
         if grp == self.major.get(node, 0):

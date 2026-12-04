@@ -1401,6 +1401,98 @@ class ArticulatedBusTest(unittest.TestCase):
             self.assertEqual(len(pos), len(uv))
             self.assertEqual(len(pos), len(color))
 
+    def test_slip_lane_diverge_fork_does_not_create_phantom_reservation_stop(self):
+        # One-way boulevard splitting into a straight continuation + right-hand slip link
+        slip = road(1, 3, (80, 0), (110, 30), 4.8, ow=True, directional_lanes=(1, 0))
+        slip["cls"] = "tertiary_link"
+        edges = [
+            road(0, 1, (0, 0), (80, 0), 9.8, ow=True, directional_lanes=(3, 0)),
+            road(1, 2, (80, 0), (140, 0), 9.8, ow=True, directional_lanes=(3, 0)),
+            slip,
+        ]
+        tr = setup(*edges)
+        self.assertIn(1, tr.diverge_forks)
+        # Put a stopped car just past the fork on edge 1 (simulating a downstream red-light queue)
+        blocker = car(tr, 85.0, 0.0)
+        blocker.e, blocker.s, blocker.v = 1, 5.0, 0.0
+        approaching = approach(tr, 0, 62.0, (1, 1))
+        approaching.v = 8.0
+        tr.update(0.05, 80.0, 0.0, (), ())
+        # Car should NOT be stopped 11 m upstream by a phantom junction reservation at the diverge fork
+        self.assertNotIn(approaching, tr._mine)
+        self.assertNotIn(approaching, tr._blocked_exits)
+
+    def test_candidate_signals_pair_opposing_axes_into_shared_phases(self):
+        import signals
+        edges = [
+            road(0, 4, (-40, 0), (0, 0), 13.0, ow=True),
+            road(1, 4, (40, 0), (0, 0), 13.0, ow=True),
+            road(2, 4, (0, -40), (0, 0), 13.0, ow=True),
+            road(3, 4, (0, 40), (0, 0), 13.0, ow=True),
+        ]
+        node = ("candidate", "city", 680)
+        sigs = [
+            (node, 0, 1, 1139, -10.0, 0.0, 0.0, 0.0, 5.0, 10.0),
+            (node, 1, 1, 2883, 10.0, 0.0, 0.0, 0.0, 5.0, 10.0),
+            (node, 2, 1, 1197, 0.0, -10.0, 0.0, 0.0, 5.0, 10.0),
+            (node, 3, 1, 2837, 0.0, 10.0, 0.0, 0.0, 5.0, 10.0),
+        ]
+        tr = setup(*edges, signals=sigs)
+        sg = signals.Signals(tr.w)
+        phases, _walk, _clear, total = sg.candidate_phases[node]
+        # 4 opposing approaches must collapse into 2 axis phases, not 4 sequential phases
+        self.assertEqual(len(phases), 2)
+        self.assertEqual(phases[0][0], frozenset({1139, 2883}))
+        self.assertEqual(phases[1][0], frozenset({1197, 2837}))
+        self.assertLess(total, 65.0)
+        # Opposing eastbound and westbound approaches show green simultaneously
+        sg.t = 1.0
+        self.assertEqual(sg.state_of(0, 1), 0)
+        self.assertEqual(sg.state_of(1, 1), 0)
+        self.assertEqual(sg.state_of(2, 1), 2)
+        self.assertEqual(sg.state_of(3, 1), 2)
+
+    def test_lane_stop_reroutes_stalled_car_to_legal_exit_for_physical_lane(self):
+        edges = [
+            road(0, 1, (0, 0), (80, 0), 9.8, ow=True, directional_lanes=(3, 0)),
+            road(1, 2, (80, 0), (140, 0), 9.8, ow=True, directional_lanes=(3, 0)),
+            road(1, 3, (80, 0), (80, -60), 6.5, ow=True, directional_lanes=(2, 0)),
+            road(2, 4, (140, 0), (140, 60), 9.8, ow=True, directional_lanes=(3, 0)),
+            road(4, 0, (140, 60), (0, 0), 9.8, ow=True, directional_lanes=(3, 0)),
+            road(3, 0, (80, -60), (0, 0), 6.5, ow=True, directional_lanes=(2, 0)),
+        ]
+        edges[0]["turn"] = ("left|through|through", "")
+        tr = setup(*edges)
+        c = approach(tr, 0, 70.0, (2, 1))
+        # Car physically sits in rightmost lane (lidx=2) while lidx drifted toward 0 for a left turn
+        lanes = tr.lanes_of(edges[0], 1)
+        c.lane = lanes[2]
+        c.lidx = 0
+        c.stuck = 2.0
+        tr._review_turn(c, edges[0], 1, 10.0)
+        # Must reroute onto straight exit (edge 1) matching physical lane 2
+        self.assertEqual(c.nxt, (1, 1))
+        self.assertEqual(c.lidx, 2)
+
+    def test_wfg_three_car_circular_deadlock_breaks_without_hanging(self):
+        edges = [
+            road(0, 1, (0, 0), (60, 0), 6.5, ow=True),
+            road(1, 2, (60, 0), (60, 60), 6.5, ow=True),
+            road(2, 0, (60, 60), (0, 0), 6.5, ow=True),
+        ]
+        tr = setup(*edges)
+        a = approach(tr, 0, 30.0, (1, 1))
+        b = approach(tr, 1, 30.0, (2, 1))
+        c = approach(tr, 2, 30.0, (0, 1))
+        for x_ in (a, b, c):
+            x_.v = 0.0
+            x_.stuck = 6.0
+        a.blk, b.blk, c.blk = b, c, a
+        tr.ph = {}
+        tr._coordinate_jams({})
+        # At least one member of the 3-car cycle must begin retreating or ghost-clearing
+        self.assertTrue(any(x_.rev > 0 or x_.ghost > 0 for x_ in (a, b, c)))
+
 
 if __name__ == "__main__":
     unittest.main()

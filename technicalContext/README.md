@@ -148,6 +148,8 @@ Eligible junction U-turns favor the near receiving lane and use the tightest ste
 
 The traffic worker builds the curb-height lookup index before reporting ready. This keeps the one-time citywide indexing work outside the per-frame reply deadline.
 
+`signals.Signals.candidate_phases` clusters candidate signal groups by undirected approach axis (`|cos| >= 0.85`) so opposing boulevard approaches run simultaneously with road-rank-weighted green durations (`CANDIDATE_MAJOR_GREEN=22 s`, equal-rank cross axis `20 s`, minor `16 s`, solo crosswalk `24 s`) and balanced pedestrian walk windows (`WALK=6 s`, `WALK_CLEAR=5 s`). In `actors.Traffic`, pure unsignalized slip-lane diverge forks (`diverge_forks`: `in_arms <= 1` with a one-way `*_link` exit) are excluded from junction reservation stops, candidate signals resolve their graph endpoints into `junction_complex`, `_reserve_exits` allows moving green-light platoon followers and checks complex conflicts geometrically via `_claim_path`, `_give_way` filters non-conflicting vehicles inside wide boulevard boxes via `_seg_dist`, `_review_turn` reroutes stalled `lane_stop` vehicles against their physical lane, `_coordinate_jams` runs an $O(N)$ Wait-For Graph cycle detector for 3+ car circular deadlocks, and `driving.follow_speed` uses IDM+-inspired headway (`reaction=0.95 s`, `brake=4.5 m/s^2`, `gap-1.85 m`).
+
 ### People, story, and interaction
 
 Pedestrian population follows the menu density and in-game hour profile; the frame-time scaler changes pedestrian model detail, not the spawn target. Traffic density remains subject to that scaler.

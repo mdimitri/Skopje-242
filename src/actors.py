@@ -2679,13 +2679,31 @@ class Traffic:
         self.despawned = 0
         self._tick = 0
         self.stn = None              # stations.Stations, set by Sim: cars pull into petrol stations and car washes
-        arms, half_widths = {}, {}
+        arms, in_arms, half_widths = {}, {}, {}
         for e in world.edges:
             if e["drive"]:
                 for node in {e["a"], e["b"]}:
                     arms[node] = arms.get(node, 0) + 1
                     half_widths[node] = max(half_widths.get(node, 0.0), e["w"] / 2)
+                in_arms[e["b"]] = in_arms.get(e["b"], 0) + 1
+                if not e["ow"]:
+                    in_arms[e["a"]] = in_arms.get(e["a"], 0) + 1
+        sig_graph_nodes = set()
+        for signal in getattr(world, "signals", ()):
+            if signal[0] in arms:
+                sig_graph_nodes.add(signal[0])
+            elif 0 <= signal[1] < len(world.edges):
+                se = world.edges[signal[1]]
+                sig_graph_nodes.add(se["b"] if signal[2] == 1 else se["a"])
         self.junctions = {node: half_widths[node] for node, count in arms.items() if count >= 3}
+        # Pure slip-lane diverge forks (a single incoming approach peeling off a one-way *_link slip)
+        # have no cross or merging traffic and must not force cars to stop/reserve 11 m upstream.
+        self.diverge_forks = {
+            node for node in self.junctions
+            if in_arms.get(node, 0) <= 1 and node not in sig_graph_nodes
+            and any(world.edges[ei]["ow"] and world.edges[ei]["cls"].endswith("_link")
+                    for ei, _ in world.out.get(node, ()))
+        }
         self._clear_cache = {}
         self._node_edges = {}
         for ei_, e_ in enumerate(world.edges):
@@ -2693,7 +2711,7 @@ class Traffic:
                 continue
             self._node_edges.setdefault(e_["a"], []).append(ei_)
             self._node_edges.setdefault(e_["b"], []).append(ei_)
-        signal_nodes = {signal[0] for signal in getattr(world, "signals", ()) if signal[0] in self.junctions}
+        signal_nodes = {node for node in sig_graph_nodes if node in self.junctions}
         components = {node: node for node in signal_nodes}
 
         def root(node):
@@ -4236,7 +4254,7 @@ class Traffic:
     def _reserve_exits(self, mine):
         """Check unsignalized gaps each tick and retain permissions for cars already crossing."""
         sg = self.signals
-        occupied, pending, complex_paths = set(), {}, {}
+        occupied, pending, complex_paths = {}, {}, {}
         for c, (approach, node, slots, deadline) in list(self.exit_claims.items()):
             on_approach = (c.e, c.d) == approach
             committed = on_approach and self.w.edges[c.e]["len"] - c.s < self._yield_line(c, node) - 0.2
@@ -4257,11 +4275,12 @@ class Traffic:
             # speed govern the next driver's gap check instead of a lane-wide lock.
             if on_approach:
                 if signal_controlled:
-                    occupied.update(lane for lane, _ in slots)
+                    for lane, _ in slots:
+                        occupied[lane] = (approach, c)
                 pending.setdefault(node, []).append(c)
             group = self.junction_complex.get(node)
             if group is not None and signal_controlled:
-                complex_paths.setdefault(group, []).append(self._complex_movement(approach, slots, group))
+                complex_paths.setdefault(group, []).append(self._claim_path(c, slots))
         blocked, candidates = set(), []
         for c, me in mine.items():
             node, _, lit = me
@@ -4328,14 +4347,26 @@ class Traffic:
         for _, c, me, rem, slots in sorted(
                 candidates, key=lambda request: (request[0][0], abs(request[1].turn) < 0.5, request[0][1:]), reverse=True):
             node, (_, _, heading, _), lit = me
-            if any(lane in occupied for lane, _ in slots) or self._give_way(c, rem, me, ready):
+            lane_locked = False
+            for lane, _ in slots:
+                owner = occupied.get(lane)
+                if owner is not None:
+                    own_app, own_car = owner
+                    # Allow green-light platoon followers on the same approach when leader is already moving
+                    if not (lit and own_app == (c.e, c.d) and own_car.v > 2.0):
+                        lane_locked = True
+                        break
+            if lane_locked or self._give_way(c, rem, me, ready):
                 continue
+            mine_path = None
             if self.CLAIM_GEOM or not lit:
                 mine_path = self._claim_path(c, slots)
                 path_blocked = False
                 for o in pending.get(node, ()):
                     if o not in self.exit_claims or not self._paths_conflict(
                             mine_path, self._claim_path(o, self.exit_claims[o][2])):
+                        continue
+                    if lit and (o.e, o.d) == (c.e, c.d) and o.lidx == c.lidx and o.v > 2.0:
                         continue
                     if self._same_lane_merge(c, o) and self._merge_gap_clear(c, o):
                         lead = min((c, o), key=lambda car: self._mine[car][1][3])
@@ -4355,16 +4386,17 @@ class Traffic:
                 if bend > self.UTURN:
                     self._blocked_exits.add(c)
                     continue
-                through = bend < 0.45
                 active = complex_paths.setdefault(group, [])
-                if lit and any(not (through and other_bend < 0.45 and abs(math.cos(whole_heading - other_heading)) > 0.88)
-                       for other_heading, other_bend in active):
-                    continue
                 if lit:
-                    active.append((whole_heading, bend))
+                    if mine_path is None:
+                        mine_path = self._claim_path(c, slots)
+                    if any(self._paths_conflict(mine_path, other_path) for other_path in active):
+                        continue
+                    active.append(mine_path)
             self.exit_claims[c] = ((c.e, c.d), node, slots, self.t + 3.0)
             if lit:
-                occupied.update(lane for lane, _ in slots)
+                for lane, _ in slots:
+                    occupied[lane] = ((c.e, c.d), c)
             pending.setdefault(node, []).append(c)
 
     def _claim_path(self, c, slots):
@@ -4420,13 +4452,21 @@ class Traffic:
         if c.nxt is None or c.stn is not None or remaining >= 22.0:
             return
         lanes = movement_lanes(self.w, (c.e, c.d), c.nxt, c.turn)
-        wrong_lane = lanes is not None and c.lidx not in lanes and abs(self.lanes_of(e, c.d)[c.lidx] - c.lane) < 0.2
+        lane_centres = self.lanes_of(e, c.d)
+        phys_idx = min(range(len(lane_centres)), key=lambda i: abs(lane_centres[i] - c.lane))
+        wrong_lane = (lanes is not None
+                      and ((c.lidx not in lanes and abs(lane_centres[c.lidx] - c.lane) < 0.2)
+                           or (c.stuck > 1.5 and not any(abs(c.lane - lane_centres[i]) < 0.45 for i in lanes if i < len(lane_centres)))))
+        match_idx = phys_idx if c.stuck > 1.5 else c.lidx
         before_line = remaining >= self._entry_line(c, node) - 0.4
-        blocked = c.rerouted <= self.t and before_line and node in self.junctions and c.stuck > 7.0 and (c in self._blocked_exits or self._exit_blocked(c))
+        blocked = c.rerouted <= self.t and before_line and node in self.junctions and c.stuck > 5.0 and (c in self._blocked_exits or self._exit_blocked(c))
         if not (wrong_lane or blocked):
             return
-        c.rerouted = self.t + 5.0
+        c.rerouted = self.t + 4.0
+        old_lidx = c.lidx
+        c.lidx = match_idx
         result = self._choose(c, c.e, c.d)
+        c.lidx = old_lidx
         if result is None:
             return
         good, turns, _ = result
@@ -4434,13 +4474,15 @@ class Traffic:
         previous, previous_turn, previous_path = c.nxt, c.turn, c.nx2
         for o, angle in zip(good, turns):
             valid = movement_lanes(self.w, (c.e, c.d), o, angle)
-            if o != previous and abs(angle) <= self.UTURN and (valid is None or c.lidx in valid):
+            if o != previous and abs(angle) <= self.UTURN and (valid is None or match_idx in valid):
                 c.nxt, c.turn, c.nx2 = o, angle, None
                 if wrong_lane or not self._exit_blocked(c):
                     alternatives.append((o, angle))
         c.nxt, c.turn, c.nx2 = previous, previous_turn, previous_path
         if not alternatives:
             return
+        if wrong_lane and c.stuck > 1.5:
+            c.lidx = phys_idx
         if c.goal is not None and self._plan_trip(c, [o for o, _ in alternatives]):
             return
         if wrong_lane or blocked:
@@ -4655,10 +4697,10 @@ class Traffic:
                     if self._retreat_in_box(lead) if lead in self.exit_claims else self._request_reverse(lead, lead.lane):
                         reversing.append((lead.x, lead.y))
         for c in self.cars:
-            if c.stuck < 3.0 or c.v >= 0.35 or c.rev or c.turnaround or c.stn is not None or c.cool > 0:
+            if c.stuck < 1.5 or c.v >= 0.35 or c.rev or c.turnaround or c.stn is not None or c.cool > 0:
                 continue
             lead = c.blk
-            if c not in self._blocked_exits and not (isinstance(lead, Car) and lead.stuck >= 3.0):
+            if c not in self._blocked_exits and not (isinstance(lead, Car) and lead.stuck >= 1.5):
                 continue
             e = self.w.edges[c.e]
             node = e["b" if c.d == 1 else "a"]
@@ -4686,7 +4728,7 @@ class Traffic:
                         c.rerouted, c.lcd = self.t + 4.0, 2.5
                         break
                     c.lidx = old
-            if (not isinstance(lead, Car) or lead.stuck < 3.0 or lead.blk is not c
+            if (c.stuck < 3.0 or not isinstance(lead, Car) or lead.stuck < 3.0 or lead.blk is not c
                     or c.kind in vehicles.ARTICULATED or c.s < 7.0
                     or any((x - c.x) ** 2 + (y - c.y) ** 2 < 28.0 ** 2 for x, y in reversing)):
                 continue
@@ -4696,6 +4738,43 @@ class Traffic:
             elif not self._request_reverse(c, c.lane):
                 continue
             reversing.append((c.x, c.y))
+        # General N-car Wait-For Graph (WFG) cycle detection for 3+ car circular deadlocks
+        wfg_seen = set()
+        for start in self.cars:
+            if (start in wfg_seen or start.v >= 0.35 or start.stuck < 3.0
+                    or not isinstance(start.blk, Car) or start.rev > 0 or start.ghost > 0
+                    or start.turnaround is not None or start.stn is not None):
+                continue
+            path, pos = [], {}
+            cur = start
+            while (isinstance(cur, Car) and cur.v < 0.35 and cur.stuck >= 3.0
+                   and cur.rev <= 0 and cur.ghost <= 0 and cur.turnaround is None and cur.stn is None
+                   and len(path) < 8):
+                if cur in pos:
+                    cycle = path[pos[cur]:]
+                    if len(cycle) >= 3:
+                        # Exclude cycles waiting on a red signal
+                        if all((self._red_rem(m, self.w.edges[m.e]["len"], self.signals) or 99.0) > 12.0 for m in cycle):
+                            broken = False
+                            for m in cycle:
+                                if m.kind in vehicles.ARTICULATED or m.cool > 0:
+                                    continue
+                                if any((x - m.x) ** 2 + (y - m.y) ** 2 < 28.0 ** 2 for x, y in reversing):
+                                    continue
+                                if (self._retreat_in_box(m) if m in self.exit_claims else self._request_reverse(m, m.lane)):
+                                    reversing.append((m.x, m.y))
+                                    broken = True
+                                    break
+                            if not broken and min(m.stuck for m in cycle) >= 5.5:
+                                lead_c = max(cycle, key=lambda m: m.stuck)
+                                lead_c.ghost = 2.5
+                    break
+                if cur in wfg_seen:
+                    break
+                pos[cur] = len(path)
+                path.append(cur)
+                wfg_seen.add(cur)
+                cur = cur.blk
 
     def _give_way(self, c, rem, me, ready):
         """Should car c wait at the line?  Major road before minor, then first come first served (one total order, so
@@ -4713,6 +4792,7 @@ class Traffic:
         e = self.w.edges[c.e]
         jx, jy = e["pts"][-1] if c.d == 1 else e["pts"][0]
         rj = self.junctions[node] + 6.0                        # use the same box from every approach
+        my_path = None
         for ix in range(int((jx - rj) // 16), int((jx + rj) // 16) + 1):
             for iy in range(int((jy - rj) // 16), int((jy + rj) // 16) + 1):
                 for o in self.hash.get((ix, iy), ()):
@@ -4736,6 +4816,15 @@ class Traffic:
                         dh = abs((o[5] - h1 + math.pi) % (2 * math.pi) - math.pi)
                         if dh > 2.6 and c.turn > -0.5 and ob.turn > -0.5:
                             continue                          # oncoming, nobody turns across
+                        # On wide multi-lane boulevards, ignore cars inside the 20m radius that are well clear of our path
+                        if my_path is None:
+                            my_path = self._movement_path(c, self._exit_slots(c))
+                        if len(my_path) >= 2:
+                            clear_r = vehicles.HALF_W[c.kind] + vehicles.HALF_W[ob.kind] + 1.5
+                            ob_p = (o[0], o[1])
+                            ob_next = (o[0] + math.cos(o[5]) * max(2.0, ob.v * 1.2), o[1] + math.sin(o[5]) * max(2.0, ob.v * 1.2))
+                            if not any(_seg_dist(my_path[k], my_path[k + 1], ob_p, ob_next) < clear_r for k in range(len(my_path) - 1)):
+                                continue
                     return True                               # someone is still crossing the box: let it clear first
         for key2, o, h2, eta2 in self.appr.get(node, ()):
             if (o is c or (o.e == c.e and o.d == c.d) or o.blk is c or o in self.narrow_wait
@@ -5078,7 +5167,7 @@ class Traffic:
                 queue[k] = queue.get(k, 0) + 1
             rem = e["len"] - c.s
             node = e["b"] if c.d == 1 else e["a"]
-            if (c.e not in self.internal_links and node in self.junctions
+            if (c.e not in self.internal_links and node in self.junctions and node not in self.diverge_forks
                     and rem < max(self.APPR, self._yield_line(c, node) + c.v * c.v / 7.0 + 6.0 + self.CLAIM_LEAD * c.v)):
                 lit = sg is not None and (c.e, 1 if c.d == 1 else 0) in sg.by_edge
                 if lit and sg.stop_for(c.e, 1 if c.d == 1 else 0):
