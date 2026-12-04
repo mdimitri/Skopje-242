@@ -3770,6 +3770,37 @@ def pickup_model(kind):
 SHADOW_TEX = None               # packed-depth texture of the sun's view (set by sunshadow.py); models made later bind it to map 3
 _sun_shaders = []               # (shader, {uniform: location})
 _sun_state = {"L": SUN.copy(), "vp": np.eye(4), "shd": (0.0, 1.0 / 2048, 0.0)}
+_wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "view": (0.0, 30.0, 0.0), "skyZ": (0.36, 0.55, 0.82), "skyH": (0.76, 0.84, 0.92)}
+
+
+def _wet_push(sh, loc):
+    if loc["wetInfo"] >= 0:
+        rl.set_shader_value(sh, loc["wetInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["info"]]), rl.SHADER_UNIFORM_VEC4)
+    for name, key in (("wetView", "view"), ("wetSkyZ", "skyZ"), ("wetSkyH", "skyH")):
+        if loc[name] >= 0:
+            rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
+
+
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None):
+    """Push per-frame weather/wetness uniforms to all world shaders (4 shaders, negligible cost)."""
+    sun = np.asarray(SUN if sun is None else sun, np.float64)
+    elev = max(0.0, float(sun[1]))
+    low = 1.0 - min(1.0, elev / 0.35)
+    zen = _mix((0.36, 0.55, 0.82), (0.30, 0.33, 0.52), low)
+    hor = _mix((0.76, 0.84, 0.92), (0.98, 0.62, 0.38), low)
+    zen = _mix(zen, (0.03, 0.05, 0.10), dark)
+    hor = _mix(hor, (0.10, 0.12, 0.18), dark)
+    if wetness > 0.0:
+        # Overcast/rainy sky is cooler and more desaturated
+        ov = min(1.0, wetness * 0.75 + rain * 0.25)
+        zen = _mix(zen, _mix((0.38, 0.43, 0.50), (0.04, 0.06, 0.10), dark), ov * 0.65)
+        hor = _mix(hor, _mix((0.58, 0.63, 0.68), (0.11, 0.14, 0.20), dark), ov * 0.65)
+    _wet_state["info"] = (float(wetness), float(rain), float(dark), float(t))
+    _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
+    _wet_state["skyZ"] = zen
+    _wet_state["skyH"] = hor
+    for sh, loc in _sun_shaders:
+        _wet_push(sh, loc)
 
 
 def _sun_push(sh, loc):
@@ -3787,11 +3818,12 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "lightVP", "shd", "texture3")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "lightVP", "shd", "texture3", "wetInfo", "wetView", "wetSkyZ", "wetSkyH")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
     _sun_push(sh, loc)
+    _wet_push(sh, loc)
 
 
 def set_sun(toward_sun, strength, light_vp, texel, bias):
@@ -3816,6 +3848,10 @@ uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~6
 uniform sampler2D texture3;     // sun shadow map: depth packed into red + green, seen from the sun
 uniform mat4 lightVP;
 uniform vec4 shd;       // x = shadow strength (0 = off), y = texel size, z = depth bias, w = unused
+uniform vec4 wetInfo;   // x = wetness (0..1), y = rain (0..1), z = dark (0..1), w = time
+uniform vec3 wetView;   // camera world position
+uniform vec3 wetSkyZ;   // sky zenith colour
+uniform vec3 wetSkyH;   // sky horizon colour
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches
 vec3 bumpN(vec3 p, vec3 n, float h, float strength){
@@ -3850,6 +3886,30 @@ vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   float sm = 1.0 - rough;
   float spec = pow(max(dot(nb, SUNH), 0.0), mix(6.0, 120.0, sm * sm)) * sm * sm * 0.9 * sk;
   return c + vec3(1.0, 0.96, 0.88) * spec * k;
+}
+// Cheap sky/neon Fresnel sheen for wet roads, puddles, roofs and building glass (no extra passes or textures).
+vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
+  vec3 V = normalize(wetView - p);
+  float nv = max(dot(n, V), 0.0);
+  float fr = pow(1.0 - nv, 4.0);
+  vec3 R = reflect(-V, n);
+  float ry = clamp(R.y, 0.0, 1.0);
+  vec3 env = mix(wetSkyH, wetSkyZ, pow(ry, 0.55));
+  float neon = wetInfo.z * (0.35 + 0.65 * puddle);
+  env += vec3(0.45, 0.30, 0.16) * neon * (0.25 + 0.75 * fr);
+  float k = (0.14 + 0.54 * puddle) * (0.18 + 0.82 * fr) * specK * fade;
+  return mix(c, env, clamp(k, 0.0, 0.74));
+}
+vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
+  if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
+  vec2 cell = floor(p * 1.45);
+  vec2 f = fract(p * 1.45) - 0.5;
+  float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+  float ph = fract(wetInfo.w * (1.1 + 0.6 * h) + h * 6.283);
+  float r = length(f);
+  float ring = sin((r - ph * 0.45) * 42.0) * exp(-abs(r - ph * 0.45) * 26.0) * (1.0 - ph);
+  vec2 dir = f / (r + 0.001);
+  return normalize(n + vec3(dir.x, 0.0, dir.y) * ring * 0.22 * wetInfo.y * puddle);
 }
 """
 DETAIL_FS = """#version 330
@@ -3979,7 +4039,20 @@ void main(){
     }
     float rough = mix(mix(0.92, 0.97, grass), 0.86, paved);                                // grass / dirt chalky, asphalt a little tighter
     rough = mix(rough, 0.12, wet);                                                         // water: glossy
-    c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, wet));
+    float rainPuddle = 0.0;
+    if (wetInfo.x > 0.005 && wet < 0.5) {
+      float wetMask = max(paved, ground * 0.45);
+      c *= mix(1.0, mix(0.84, 0.60, paved), wetInfo.x * (1.0 - wet));
+      float pn = texture(texture1, wpos / 19.0).b * 0.65 + texture(texture1, wpos / 7.5 + 0.37).g * 0.35;
+      rainPuddle = smoothstep(0.68 - 0.26 * wetInfo.x, 0.78 - 0.22 * wetInfo.x, pn) * wetInfo.x * paved;
+      nb = mix(nb, rainRippleN(n0, wpos, rainPuddle), rainPuddle);
+      rough = mix(rough, 0.28, wetInfo.x * wetMask);
+      rough = mix(rough, 0.06, rainPuddle);
+    }
+    c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
+    if (wetInfo.x > 0.005 && wet < 0.5 && paved > 0.05) {
+      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * paved, fadeb);
+    }
   }
   c = shade(c, sunShadow(wp, geoN(wp)));
   finalColor = vec4(c, base.a);
@@ -4050,7 +4123,21 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     float rough = mix(0.62, 0.9, flat_);                                                     // poles, signs, car bodies of the mesh: semi-gloss; ground-level slabs: matt
     rough = mix(rough, 0.95, max(max(road, sw), grass));                                      // road, pavement and grass: matt
     rough = mix(rough, 0.3, (1.0 - road) * (1.0 - sw) * (1.0 - flat_));                  // upright props (signs, billboards, lamp poles): smooth painted metal, no relief
-    c = relight(c, nrm, nb, rough, fadeb);
+    float rainPuddle = 0.0;
+    if (wetInfo.x > 0.005) {
+      float wetSurf = max(road, sw * 0.75);
+      c *= mix(1.0, 0.58, wetInfo.x * road);
+      c *= mix(1.0, 0.78, wetInfo.x * sw);
+      float pn = texture(texture1, wpos / 19.0).b * 0.65 + texture(texture1, wpos / 7.5 + 0.37).g * 0.35;
+      rainPuddle = smoothstep(0.68 - 0.26 * wetInfo.x, 0.78 - 0.22 * wetInfo.x, pn) * wetInfo.x * wetSurf;
+      nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
+      rough = mix(rough, 0.26, wetInfo.x * wetSurf);
+      rough = mix(rough, 0.06, rainPuddle);
+    }
+    c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.45 * rainPuddle));
+    if (wetInfo.x > 0.005 && flat_ > 0.5) {
+      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * max(road, sw * 0.65), fadeb);
+    }
   }
   c = shade(c, sunShadow(wp, nrm));
   finalColor = vec4(c, base.a);
@@ -4095,7 +4182,16 @@ void main(){
     if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump);
     float rough = mix(0.88, 0.22, glass);
     rough = mix(rough, 0.75, (1.0 - wall) * 0.6);                                          // roofs: tile / metal sheet, a little sheen
+    if (wetInfo.x > 0.005) {
+      c *= 1.0 - wetInfo.x * mix(0.14, 0.08, wall);
+      rough = mix(rough, 0.32, wetInfo.x * (1.0 - wall) * 0.75);
+    }
     c = relight(c, nrm, nb, rough, fade * (0.9 + 1.4 * glass));
+    if (glass > 0.05) {
+      c = wetSheen(c, wp, nb, 0.35 + 0.4 * wetInfo.x, glass * (0.35 + 0.45 * wetInfo.x), fade);
+    } else if (wetInfo.x > 0.005 && wall < 0.5) {
+      c = wetSheen(c, wp, nb, 0.15, wetInfo.x * 0.45, fade);
+    }
   }
   if (wall > 0.5) {
     float lum = dot(c, vec3(0.333));

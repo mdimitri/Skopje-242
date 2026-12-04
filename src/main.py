@@ -246,6 +246,7 @@ from sunshadow import SunShadow   # noqa: E402
 from places import Places   # noqa: E402
 from speech import SpeechWorker   # noqa: E402
 import smog   # noqa: E402
+import weather as weather_mod   # noqa: E402
 import poi as poi_mod   # noqa: E402
 import selfie as selfie_mod   # noqa: E402
 import mall as mall_mod   # noqa: E402
@@ -693,6 +694,7 @@ def main():
     ap.add_argument("--zoom", type=float, default=1.0)
     ap.add_argument("--start", default="", help="x,y metres from centre (debug)")
     ap.add_argument("--hour", type=float, default=17.0, help="start time of day (0-24)")
+    ap.add_argument("--weather", choices=("", "clear", "cycle", "rain"), default="", help="override weather mode")
     ap.add_argument("--fetch-radio", dest="fetch_radio", action="store_true", help="legacy: download CC music into assets/radio (not needed, put files in music/)")
     ap.add_argument("--mute", action="store_true", help="no sound")
     ap.add_argument("--sound-dry", action="store_true", help="run the sound logic without an audio device and print what would play (library vs fallback)")
@@ -1281,6 +1283,13 @@ def main():
     shake = 0.0
     frame = 0
     t_game = 0.0
+    wx = weather_mod.Weather()
+    if a.weather:
+        wx_mode_cli = {"clear": 0, "cycle": 1, "rain": 2}[a.weather]
+        cfg["weather"] = wx_mode_cli
+        wx.reset(wx_mode_cli)
+    elif cfg.get("weather", 1) == 2:
+        wx.reset(2)
     ft_hist = []
     fps_acc = {"t": time.perf_counter(), "n": 0, "ms": {}, "cm": time.thread_time(), "cp": time.process_time(), "cpus": set()}
     hitch_t0, hitch_n = time.perf_counter(), 0          # frames over 100 ms are written to logs/game.log with what took the time
@@ -2842,6 +2851,8 @@ def main():
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
+        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult)
+        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")
@@ -2885,6 +2896,8 @@ def main():
                           min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))), cfg.get("smog_level", 1.0), world.ground_y(cam_x, cam_y))
             if cfg.get("smog", 1) and not sf_on:
                 guard.run("dust", sim.works.draw_dust, cam, cam_x, cam_y, sw, sh, t_game, world.ground_y(cam_x, cam_y), ppm)
+            if not indoor_ and (wx.cloud > 0.02 or wx.rain > 0.02):
+                guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark)
             if present.dof:                             # depth of field blurs only the world: the texts and markers from here on go to the sharp HUD layer
                 present.ui_layer()
             if indoor_:

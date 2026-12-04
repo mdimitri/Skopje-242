@@ -274,6 +274,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (3, Row("slider", "Јачина на заматувањето", "dof_k", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално")),
         (3, Row("slider", "Гама на длабочината", "dof_g", lo=0.0, hi=3.0, fmt=lambda v: f"{v:.1f}".replace(".", ","), note="1 = линеарно по растојание до најдалечниот поглед; под 1 се заматува поблиску, над 1 само далеку; 0 = без заматување")),
         (3, H("Околина")),
+        (3, Row("choice", "Временски циклус", "weather", S.WEATHER, note="ведро, автоматски циклус со дожд и влажни улици, или постојан дожд")),
         (3, Row("toggle", TXT("menu.0014"), "labels")),
         (3, Row("toggle", TXT("menu.0012"), "smog", note=TXT("menu.0013"))),
         (3, Row("slider", "Јачина на смог", "smog_level", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално, над тоа е густ, тежок смог")),
