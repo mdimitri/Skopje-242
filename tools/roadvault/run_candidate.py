@@ -77,7 +77,7 @@ def site_inputs(layout, osm, bounds, road_elements=None, area_elements=None):
     return edges, walks, greens
 
 
-def infer_site(layout, osm, bounds, replay=False):
+def infer_site(layout, osm, bounds, replay=False, extra=None, exclude_ways=()):
     if __package__:
         from .road_inference import at_grade, infer_layout, normalize_ways
     else:
@@ -128,7 +128,7 @@ def infer_site(layout, osm, bounds, replay=False):
             walkways.append(element)
             if tags.get("footway") == "crossing" and tags.get("crossing") not in {"unmarked", "no"}:
                 crossing_guides.append(line)
-        else:
+        elif element["id"] not in exclude_ways:
             ways[element["id"]] = element
     shared = {node for node, count in node_uses.items() if count > 1}
     signals = osm / "signals.json"
@@ -144,6 +144,11 @@ def infer_site(layout, osm, bounds, replay=False):
                     report.append(dict(kind="signal_position_needs_layout", position=[signal.x, signal.y]))
     normalized, originals = normalize_ways(ways.values(), shared)
     edges, walks, greens = site_inputs(layout, osm, bounds, normalized + walkways)
+    if extra:
+        extra_edges, extra_ways, extra_orig = extra
+        edges.extend(extra_edges)
+        normalized.extend(extra_ways)
+        originals.update(extra_orig)
     if replay:
         report = [item for item in layout.get("inference_diagnostics", [])
                   if item["kind"] not in {"gantry_location_needs_layout", "pole_location_needs_layout",

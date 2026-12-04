@@ -55,11 +55,16 @@ def _edge(source, edge):
 
 
 def key(job, G, size, margin):
+    from roadvault.road_inference import at_grade
     source, edges = G["source"], G["edges"]
     code = _once("code", lambda: _hash([_file(os.path.join(HERE, p)) for p in CODE], shapely.__version__, shapely.geos_version, np.__version__))
-    sub = [edges[i] for i in _used(job, edges)]
     bridges = sorted({source.road_ids[edges[i]["road"]] for i in job[2] if edges[i]["bridge"]})    # OSM ways drawn by their decks
-    parts = [code, size, margin, job[0], [_edge(source, e) for e in sub], bridges,
+    bset = set(bridges)
+    sub = [edges[i] for i in _used(job, edges)]
+    extra = [edges[i] for i in job[2] if edges[i]["drive"] and not edges[i]["bridge"] and not edges[i].get("tunnel")
+             and not (edges[i]["ow"] or edges[i].get("flat"))
+             and (source.road_ids[edges[i]["road"]] in bset or not at_grade(source.tags.get(source.road_ids[edges[i]["road"]], {})))]
+    parts = [code, size, margin, job[0], [_edge(source, e) for e in sub], [_edge(source, e) for e in extra], bridges,
              [source.tags.get(source.road_ids[e["road"]]) for e in sub]]
     flat = [e for e in sub if e.get("flat")]
     if flat and G["T"] is not None:                       # bridge mouths are laid on their deck over the ground

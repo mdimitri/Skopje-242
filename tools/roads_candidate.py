@@ -35,9 +35,8 @@ def osm_sections(elements):
     for way in elements:
         tags = way.get("tags", {})
         cls = tags.get("highway", "")
-        bridge = tags.get("bridge") not in (None, "no") and tags.get("tunnel") in (None, "no")
         if (way.get("type") != "way" or cls.removesuffix("_link") not in DRIVE
-                or not (at_grade(tags) or bridge)):
+                or tags.get("tunnel") not in (None, "no")):
             continue
         tags = dict(tags)
         if cls == "motorway" and "oneway" not in tags:
@@ -298,6 +297,60 @@ def _graph_records(edges, edge_ids, source):
     return records
 
 
+def _extra_ground_edges(source, edges, ox, oy, bounds):
+    """Cooked ground drive edges omitted from raw OSM at_grade() ways (demoted bridge ramps,
+    nonzero-layer ground streets, or ground halves of bridge-split ways) -> (edges, ways, originals, bridge_ways)."""
+    bridge_ways = {source.road_ids[edge["road"]] for edge in edges if edge["bridge"]}
+    extra_edges, extra_ways, extra_orig = [], [], {}
+    for i, edge in enumerate(edges, 1):
+        if edge["bridge"] or edge.get("tunnel") or not edge["drive"] or len(edge["pts"]) < 2:
+            continue
+        if not math.isfinite(edge["w"]) or edge["w"] <= 0:
+            continue
+        line = LineString([(x - ox, y - oy) for x, y in edge["pts"]])
+        if not line.length or not line.intersects(bounds):
+            continue
+        way = source.road_ids[edge["road"]]
+        tags = source.tags.get(way, {}).copy()
+        if edge.get("flat") and any(isinstance(n, tuple) and n[:1] == ("foot",) for n in (edge["a"], edge["b"])):
+            key = 10**15 + i
+            nodes = tuple(-10**15 - 2 * n[1] - n[2] if isinstance(n, tuple) and n[:1] == ("foot",)
+                          else source.node_ids.get(n, n) for n in (edge["a"], edge["b"]))
+            section = dict(edge)
+            section["lanes"] = lane_count(edge, 1) + (0 if edge["ow"] else lane_count(edge, -1))
+            if profile := edge.get("candidate_taper"):
+                taper_end, taper_len, _, _, _, amount = profile
+                foot_end = "start" if isinstance(edge["b"], tuple) else "end"
+                if taper_end == foot_end:
+                    section["tapers"] = [[taper_end, taper_len, amount, -amount]]
+            extra_edges.append(Edge(key, nodes, line, section))
+            extra_ways.append({"id": key, "nodes": nodes, "tags": {**tags, "_candidate_bridge": True}})
+            extra_orig[key] = way
+            continue
+        if way in bridge_ways or not at_grade(tags):
+            xy = [point for j, point in enumerate(line.coords) if not j or point != line.coords[j - 1]]
+            if len(xy) >= 2:
+                key = 2 * 10**15 + i
+                nodes = tuple(source.node_ids.get(n, n) for n in (edge["a"], edge["b"]))
+                clean_tags = {k: v for k, v in tags.items() if k not in ("bridge", "tunnel", "layer")}
+                if not clean_tags.get("highway"):
+                    clean_tags["highway"] = edge["cls"]
+                if edge["ow"] and "oneway" not in clean_tags:
+                    clean_tags["oneway"] = "yes"
+                cand = road_edge({"id": key, "nodes": nodes, "tags": clean_tags}, xy)
+                cand.section["w"] = edge["w"]
+                cand.section["ow"] = bool(edge["ow"])
+                cand.section["lanes"] = lane_count(edge, 1) + (0 if edge["ow"] else lane_count(edge, -1))
+                if edge.get("directional_lanes") is not None:
+                    cand.section["directional_lanes"] = edge["directional_lanes"]
+                if edge.get("sidewalk_sides") is not None:
+                    cand.section["sidewalk_sides"] = edge["sidewalk_sides"]
+                extra_edges.append(cand)
+                extra_ways.append({"id": key, "nodes": nodes, "tags": clean_tags})
+                extra_orig[key] = way
+    return extra_edges, extra_ways, extra_orig, bridge_ways
+
+
 def build_site(source, index, edges, edge_ids):
     """Compile one reviewed junction window -> (mesh in site coordinates, (ox, oy)), or None when it does not fit this
     OSM extract (the road tiles then pave it themselves).  mesh.surface is a half-metre height map whose first pixel is
@@ -310,7 +363,9 @@ def build_site(source, index, edges, edge_ids):
     try:
         if site["kind"] == "reference":
             layout = {"origin": site["origin"], "source": "osm-topology"}
-            site_edges, walks, greens, originals, report = infer_site(layout, source.osm, bounds)
+            ex_e, ex_w, ex_o, br_ways = _extra_ground_edges(source, edges, ox, oy, bounds)
+            site_edges, walks, greens, originals, report = infer_site(
+                layout, source.osm, bounds, extra=(ex_e, ex_w, ex_o), exclude_ways=br_ways)
             if not site_edges:
                 return None
         else:
@@ -357,9 +412,10 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
         else:
             greens.append(local)
 
+    bridge_ways = {source.road_ids[edge["road"]] for edge in edges if edge["bridge"]}
     candidates, ways, originals, cooked, reviewed_graph = [], [], {}, {}, {}
     for i, edge in enumerate(edges, 1):
-        if edge["bridge"] or len(edge["pts"]) < 2 or not math.isfinite(edge["w"]) or edge["w"] <= 0:
+        if edge["bridge"] or edge.get("tunnel") or len(edge["pts"]) < 2 or not math.isfinite(edge["w"]) or edge["w"] <= 0:
             continue
         line = LineString([(x - tx, y - ty) for x, y in edge["pts"]])
         if not line.length or not line.intersects(bounds):
@@ -394,8 +450,33 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
                 node = source.node_ids.get(edge["b"])
                 if node is not None:
                     node_tags[node] = {"highway": "traffic_signals", "point": end}
+        # Ground drive edges excluded from raw_ways (demoted bridge ramps like Avtokomanda/Kiro Gligorov,
+        # nonzero-layer ground streets, or ground portions of OSM ways partially extended onto a bridge)
+        # must still be paved by the candidate compiler with full asphalt, sidewalks, kerbs, and markings.
+        if way in bridge_ways or not at_grade(tags):
+            xy = [point for j, point in enumerate(line.coords) if not j or point != line.coords[j - 1]]
+            if len(xy) >= 2:
+                key = 2 * 10**15 + i
+                nodes = tuple(source.node_ids.get(n, n) for n in (edge["a"], edge["b"]))
+                clean_tags = {k: v for k, v in tags.items() if k not in ("bridge", "tunnel", "layer")}
+                if not clean_tags.get("highway"):
+                    clean_tags["highway"] = edge["cls"]
+                if edge["ow"] and "oneway" not in clean_tags:
+                    clean_tags["oneway"] = "yes"
+                cand = road_edge({"id": key, "nodes": nodes, "tags": clean_tags}, xy)
+                cand.section["w"] = edge["w"]
+                cand.section["ow"] = bool(edge["ow"])
+                cand.section["lanes"] = lane_count(edge, 1) + (0 if edge["ow"] else lane_count(edge, -1))
+                if edge.get("directional_lanes") is not None:
+                    cand.section["directional_lanes"] = edge["directional_lanes"]
+                if edge.get("sidewalk_sides") is not None:
+                    cand.section["sidewalk_sides"] = edge["sidewalk_sides"]
+                candidates.append(cand)
+                ways.append({"id": key, "nodes": nodes, "tags": clean_tags})
+                originals[key] = way
+                if edge_ids is not None and isinstance(edge["b"], int) and edge["ow"]:
+                    cooked[key] = [(edge_ids[i - 1], edge, translate(line, tx, ty))]
 
-    bridge_ways = {source.road_ids[edge["road"]] for edge in edges if edge["bridge"]}
     for way, line in raw_ways:
         if source.originals[way["id"]] in bridge_ways:
             continue

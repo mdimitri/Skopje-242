@@ -124,6 +124,46 @@ class BridgeInterfaces(unittest.TestCase):
         cleaned = underpass._smooth_mask(raw, min_solid=12, min_open=8)
         self.assertTrue(np.all(cleaned))
 
+    def test_candidate_paves_demoted_bridge_ramps_nonzero_layers_and_split_bridge_approaches(self):
+        # 1) Demoted bridge ramp (raw OSM bridge=yes, layer=1; cooked bridge=False) -> Kiro Gligorov / Avtokomanda
+        demoted = edge(0, 1, [(-40, 0), (0, 0)])
+        demoted.update(bridge=False, tunnel=False, road=0, ow=True, cls="tertiary_link", w=6.5, lanes=2)
+        # 2) Split bridge approach: same OSM road=1 has a bridge=True span AND a bridge=False ground approach -> 8-mi Septemvri / Momin Potok
+        split_ground = edge(1, 2, [(0, 0), (40, 0)])
+        split_ground.update(bridge=False, tunnel=False, road=1, ow=True, cls="tertiary", w=6.5, lanes=2)
+        split_bridge = edge(2, 3, [(40, 0), (80, 0)])
+        split_bridge.update(bridge=True, tunnel=False, road=1, ow=True, cls="tertiary", w=6.5, lanes=2)
+        # 3) Nonzero-layer ground road (raw OSM layer=1, no bridge/tunnel) -> Aleksandar Makedonski
+        layered = edge(4, 5, [(-20, 25), (20, 25)])
+        layered.update(bridge=False, tunnel=False, road=2, ow=True, cls="tertiary", w=6.5, lanes=2)
+        # 4) Tunnel must remain excluded from ground candidate
+        tun = edge(6, 7, [(-20, -25), (20, -25)])
+        tun.update(bridge=False, tunnel=True, road=3, ow=True, cls="tertiary", w=6.5, lanes=2)
+        split_line = LineString([(0, 0), (80, 0)])
+        source = SimpleNamespace(
+            features=[("road", dict(id=101, nodes=[201, 202, 203], tags=dict(highway="tertiary", oneway="yes", lanes="2")), split_line)],
+            index=STRtree([split_line]),
+            road_ids=[100, 101, 102, 103],
+            node_ids={0: 200, 1: 201, 2: 202, 3: 203, 4: 204, 5: 205, 6: 206, 7: 207},
+            originals={101: 101},
+            tags={
+                100: dict(highway="tertiary_link", bridge="yes", layer="1", oneway="yes", lanes="2"),
+                101: dict(highway="tertiary", oneway="yes", lanes="2"),
+                102: dict(highway="tertiary", layer="1", oneway="yes", lanes="2"),
+                103: dict(highway="tertiary", tunnel="yes", layer="-1", oneway="yes", lanes="2"),
+            },
+            sites=[], relations=[],
+        )
+        mesh = build_tile(source, [demoted, split_ground, split_bridge, layered, tun], 0, 0, 120)
+        triangles = np.asarray(mesh.P).reshape(-1, 3, 3)
+        asphalt = unary_union([Polygon(t[:, [0, 2]]) for t in triangles if np.allclose(t[:, 1], 0)])
+        # Demoted ramp, split ground approach, and nonzero-layer road must all have asphalt; bridge span & tunnel must not
+        self.assertTrue(asphalt.covers(Point(-20, 0)), "Demoted bridge ramp missing asphalt")
+        self.assertTrue(asphalt.covers(Point(20, 0)), "Split bridge ground approach missing asphalt")
+        self.assertTrue(asphalt.covers(Point(0, 25)), "Nonzero-layer ground road missing asphalt")
+        self.assertFalse(asphalt.covers(Point(60, 0)), "Bridge span should not be paved by ground candidate")
+        self.assertFalse(asphalt.covers(Point(0, -25)), "Tunnel should not be paved by ground candidate")
+
 
 if __name__ == "__main__":
     unittest.main()
