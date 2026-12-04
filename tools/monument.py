@@ -44,7 +44,7 @@ def blob(g, c, ax, rx, ry, rz, col, st=5, sl=9):
     """Ellipsoid centred at c; ax = unit direction of the first (rx) axis, ry along world-up-ish, rz sideways."""
     c = np.asarray(c, float)
     e1 = _unit(ax)
-    e3 = _unit(np.cross(e1, (0, 1, 0)))
+    e3 = _unit(np.cross(e1, (0, 1, 0) if abs(e1[1]) < 0.95 else (1, 0, 0)))
     e2 = np.cross(e3, e1)
     def P(i, j):
         th, ph = math.pi * i / st, 2 * math.pi * j / sl
@@ -52,10 +52,23 @@ def blob(g, c, ax, rx, ry, rz, col, st=5, sl=9):
     for i in range(st):
         for j in range(sl):
             p = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)]
-            n = _unit(np.cross(p[1] - p[0], p[3] - p[0]) if i else np.cross(p[2] - p[0], p[3] - p[0]))
-            if np.dot(n, p[0] - c) < 0:
-                n = -n
-            g.quad(*[tuple(q) for q in p], col, tuple(n))
+            if i == 0:
+                tri = [p[0], p[1], p[2]]
+            elif i == st - 1:
+                tri = [p[0], p[1], p[3]]
+            else:
+                tri = None
+            if tri is not None:
+                n = _unit(np.cross(tri[1] - tri[0], tri[2] - tri[0]))
+                if np.dot(n, (tri[0] + tri[1] + tri[2]) / 3 - c) < 0:
+                    n = -n
+                    tri = [tri[0], tri[2], tri[1]]
+                g.tri(*[tuple(q) for q in tri], col, tuple(n))
+            else:
+                n = _unit(np.cross(p[1] - p[0], p[3] - p[0]))
+                if np.dot(n, p[0] - c) < 0:
+                    n = -n
+                g.quad(*[tuple(q) for q in p], col, tuple(n))
 
 
 def disc(g, cx, y, cz, r0, r1, h, col, n=24):
@@ -79,29 +92,39 @@ def build_statue():
     def L(f, s):                                 # horizontal direction for a local (fwd, side) offset
         return fx * f + sx * s, fz * f + sz * s
 
-    # ---- plinth in the water, base tier with lions, relief pedestal, column ----
-    disc(g, x0, 0.0, z0, 5.6, 5.4, 0.9, STONE2)
-    disc(g, x0, 0.9, z0, 4.6, 4.4, 0.5, STONE)
+    # ---- plinth in the water, base tier with 4 inner lions + 4 outer basin lions, relief pedestal, column ----
+    disc(g, x0, 0.0, z0, 5.8, 5.5, 0.9, STONE2, 20)
+    disc(g, x0, 0.9, z0, 4.7, 4.5, 0.5, STONE, 20)
     yb = 1.4
     g.box(x0, yb, z0, 6.4, 1.2, 6.4, STONE, YAW)
-    g.box(x0, yb + 1.2, z0, 5.4, 0.25, 5.4, STONE2, YAW)
+    g.box(x0, yb + 1.2, z0, 5.6, 0.25, 5.6, STONE2, YAW)
     for fa, sa in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
         lion(g, x0 + fx * fa * 3.4 + sx * sa * 3.4, z0 + fz * fa * 3.4 + sz * sa * 3.4, YAW + math.atan2(sa, fa), yb)
+        # Four outer bronze lions perched on the fountain rim facing outward (authentic 8-lion layout)
+        ang_l = YAW + math.atan2(sa, fa) + math.pi / 4
+        lx, lz = x0 + math.cos(ang_l) * 11.7, z0 + math.sin(ang_l) * 11.7
+        g.box(lx, 0.0, lz, 2.2, 0.9, 1.4, STONE, ang_l)
+        lion(g, lx, lz, ang_l, -0.3)
     yp = yb + 1.45
-    g.box(x0, yp, z0, 4.4, 3.0, 4.4, STONE, YAW)                           # relief pedestal
-    for k in range(4):                                                      # bronze relief panels on the four faces
+    g.box(x0, yp, z0, 4.5, 3.0, 4.5, STONE, YAW)                           # relief pedestal
+    for k in range(4):                                                      # bronze relief panels + corner phalanx guards
         a = YAW + k * math.pi / 2
         px, pz = math.cos(a), math.sin(a)
         for t in (-0.95, 0.95):
-            g.box(x0 + px * 2.23 - pz * t, yp + 0.4, z0 + pz * 2.23 + px * t, 0.12, 2.2, 1.4, RELIEF, a)
-    g.box(x0, yp + 3.0, z0, 5.0, 0.3, 5.0, STONE2, YAW)
-    yc = yp + 3.3
-    disc(g, x0, yc, z0, 1.9, 1.5, 0.6, STONE)
-    disc(g, x0, yc + 0.6, z0, 1.3, 1.15, 7.2, STONE)                        # the column
-    for h in (2.2, 4.4, 6.4):
-        disc(g, x0, yc + 0.6 + h, z0, 1.38, 1.38, 0.18, STONE2)
-    disc(g, x0, yc + 7.8, z0, 1.15, 1.9, 0.7, STONE2)                       # capital
-    g.box(x0, yc + 8.5, z0, 3.4, 0.35, 3.4, STONE, YAW)                     # abacus
+            g.box(x0 + px * 2.28 - pz * t, yp + 0.4, z0 + pz * 2.28 + px * t, 0.12, 2.2, 1.4, RELIEF, a)
+        # Bronze phalanx sentinel figures guarding the pedestal faces
+        gx_, gz_ = x0 + px * 2.75, z0 + pz * 2.75
+        tube(g, (gx_, yp, gz_), (gx_, yp + 1.45, gz_), 0.26, 0.22, BRONZE, 6)
+        blob(g, (gx_, yp + 1.72, gz_), (px, 0, pz), 0.18, 0.2, 0.18, BRONZE, 4, 6)
+        tube(g, (gx_ - pz * 0.28, yp + 0.2, gz_ + px * 0.28), (gx_ - pz * 0.28, yp + 2.8, gz_ + px * 0.28), 0.04, 0.03, STEEL, 4)
+    g.box(x0, yp + 3.0, z0, 5.1, 0.32, 5.1, STONE2, YAW)
+    yc = yp + 3.32
+    disc(g, x0, yc, z0, 1.95, 1.55, 0.6, STONE, 18)
+    disc(g, x0, yc + 0.6, z0, 1.32, 1.16, 7.2, STONE, 18)                   # the column
+    for h in (1.6, 3.6, 5.6, 6.8):                                          # bronze relief rings around the marble shaft
+        disc(g, x0, yc + 0.6 + h, z0, 1.40, 1.40, 0.24, RELIEF, 18)
+    disc(g, x0, yc + 7.8, z0, 1.16, 1.95, 0.7, STONE2, 18)                  # capital
+    g.box(x0, yc + 8.5, z0, 3.5, 0.35, 3.5, STONE, YAW)                     # abacus
     top = yc + 8.85
 
     # ---- horse (local f = forward, h = up above the abacus, s = side) ----
@@ -303,9 +326,12 @@ def build_bridge(deck, terrain_h, add_abs, chunk_of):
     def side_pt(x, z, yaw, side, d):
         return x - math.sin(yaw) * side * d, z + math.cos(yaw) * side * d
 
-    def q2(a, b, c, d, col, n):                                  # both windings: seen from either side
-        g.quad(a, b, c, d, col, n)
-        g.quad(a, d, c, b, col, (-n[0], -n[1], -n[2]))
+    def q2(a, b, c, d, col, n):                                  # single-sided quad oriented outward along n (half the tris)
+        nn = np.cross(np.subtract(b, a), np.subtract(c, a))
+        if np.dot(nn, n) < 0:
+            g.quad(a, b, c, d, col, n)
+        else:
+            g.quad(a, d, c, b, col, n)
 
     for s_a, s_b in zip(ss, ss[1:]):
         xa, za, da, ya = at(s_a)
@@ -351,8 +377,21 @@ def build_bridge(deck, terrain_h, add_abs, chunk_of):
                 q2((a[0], gl, a[1]), (b[0], gl, b[1]), (b[0], top, b[1]), (a[0], top, a[1]), SAND, (nx / ln, 0, nz / ln))
             apex = ((fl_[0] + fr_[0]) / 2 * 0.7 + tip[0] * 0.3, top + 1.4, (fl_[1] + fr_[1]) / 2 * 0.7 + tip[1] * 0.3)
             for (a, b) in ((fl_, tip), (tip, fr_), (fr_, fl_)):
-                g.tri((a[0], top, a[1]), (b[0], top, b[1]), apex, SAND2, (0, 1, 0))
-                g.tri((a[0], top, a[1]), apex, (b[0], top, b[1]), SAND2, (0, 1, 0))
+                p0, p1 = (a[0], top, a[1]), (b[0], top, b[1])
+                if np.dot(np.cross(np.subtract(p1, p0), np.subtract(apex, p0)), (0, 1, 0)) < 0:
+                    g.tri(p0, p1, apex, SAND2, (0, 1, 0))
+                else:
+                    g.tri(p0, apex, p1, SAND2, (0, 1, 0))
+    # Central Ottoman mihrab / lookout bastion projecting from the middle pier
+    mid_sp = st[len(st) // 2]
+    mx, mz, mdh, myaw = at(mid_sp)
+    bx_, bz_ = side_pt(mx, mz, myaw, 1, off + 1.1)
+    g.box(bx_, mdh - 1.2, bz_, 4.2, 2.2, 2.2, SAND, myaw)
+    g.box(bx_, mdh + 1.0, bz_, 4.4, 0.25, 2.4, SAND2, myaw)
+    # Mihrab stone niche frame rising above the bastion parapet
+    mx2, mz2 = side_pt(mx, mz, myaw, 1, off + 2.0)
+    g.box(mx2, mdh + 1.25, mz2, 2.4, 2.6, 0.45, SAND, myaw)
+    g.box(mx2, mdh + 3.85, mz2, 2.7, 0.25, 0.6, SAND2, myaw)
     pos, uv, col = g.out()
     if len(pos):                                                 # one chunk per ~40 m piece (the mesh streams with its chunk)
         tri = pos.reshape(-1, 3, 3)

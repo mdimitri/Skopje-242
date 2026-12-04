@@ -450,7 +450,7 @@ def slip_like(edges, inc, ei):
 
 
 def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=None, log=print, decks=None, add_abs=None, terrain_h=None,
-          bus_stops=None, signals=None, candidate_controls=False):
+          bus_stops=None, signals=None, candidate_controls=False, in_underpass=None):
     """Returns (xwalks, posts, lamps). add(chunk, mat, pos, uv, col) puts geometry in the mesh accumulator."""
     rr = random.Random(2024)
     SIGNALS.clear()
@@ -504,6 +504,13 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
             pos = pos.copy()
             pos[:, 1] += y
             (add_abs or add)(chunk_of(x, z), MAT, pos, uv, col)
+
+    def dry(x, z):
+        if is_water(x, z) or is_water(x + 1.0, z) or is_water(x - 1.0, z) or is_water(x, z + 1.0) or is_water(x, z - 1.0):
+            return False
+        if in_underpass is not None and in_underpass(x, z):
+            return False
+        return True
 
     def ok(x, z, margin=8):
         hx_, hy_ = half if isinstance(half, tuple) else (half, half)
@@ -729,7 +736,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         if put(sign(px, py, -dx * sd, -dy * sd, kind_), px, py):
                             posts.append(sp(px, py, 0.16, 3.4))
                         counts["signs"] += 1
-        if e["drive"] and cls in ("primary", "secondary", "tertiary", "residential", "living_street") and L > 40:
+        if e["drive"] and not e["bridge"] and not e.get("tunnel") and cls in ("primary", "secondary", "tertiary", "residential", "living_street") and L > 40:
             sides = [side for side in (1, -1) if has_sidewalk(e, -side)]
             if not sides:
                 continue
@@ -739,7 +746,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 side = r.choice(sides)
                 off = w / 2 + 1.9
                 px, py = x + dy * side * off, y - dx * side * off
-                if ok(px, py) and not_building(px, py):
+                if ok(px, py) and dry(px, py) and not_building(px, py):
                     if r.random() < 0.55:
                         put(bench(px, py, math.atan2(dy, dx) + (math.pi if side > 0 else 0.0)), px, py)
                         posts.append((px, py, 0.45))
@@ -749,13 +756,13 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         posts.append((px, py, 0.25))
                         counts["bins"] += 1
                 s += r.uniform(30, 60)
-        if not e["drive"] and e["walk"] and cls in ("footway", "pedestrian", "path", "cycleway") and L > 30 and not e.get("worn"):
+        if not e["drive"] and e["walk"] and not e["bridge"] and not e.get("tunnel") and cls in ("footway", "pedestrian", "path", "cycleway") and L > 30 and not e.get("worn"):
             s = r.uniform(12, 30)
             while s < L - 10:
                 x, y, dx, dy = at(e, s)
                 side = r.choice((1, -1))
                 px, py = x + dy * side * (w / 2 + 0.8), y - dx * side * (w / 2 + 0.8)
-                if ok(px, py) and not_building(px, py):
+                if ok(px, py) and dry(px, py) and not_building(px, py):
                     if r.random() < 0.7:
                         put(bench(px, py, math.atan2(dy, dx)), px, py)
                         posts.append((px, py, 0.45))
@@ -823,7 +830,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
     pieces = []
     for e in span(edges, 0.8, 0.87, "junk and garbage"):
         cls, L, w = e["cls"], e["len"], e["w"]
-        if e["bridge"] or L < 20 or cls in ("motorway", "trunk"):
+        if e["bridge"] or e.get("tunnel") or L < 20 or cls in ("motorway", "trunk"):
             continue
         dens = {"residential": 0.5, "service": 0.6, "living_street": 0.6, "unclassified": 0.45, "footway": 0.35,
                 "path": 0.4, "track": 0.5, "tertiary": 0.3, "secondary": 0.22, "primary": 0.15}.get(cls, 0.2)
@@ -836,7 +843,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 off = w / 2 + r.uniform(1.4, 4.5)
                 px, py = x + dy * side * off, y - dx * side * off
                 i = r.choice(junk.STREET)
-                if ok(px, py) and not_building(px, py) and not on_road(px, py, junk.footprint(i) + 0.3):
+                if ok(px, py) and dry(px, py) and not_building(px, py) and not on_road(px, py, junk.footprint(i) + 0.3):
                     pieces.append((i, px, py, r.uniform(0, 6.283), nj))      # built in parallel below
                     nj += 1
                     if junk.footprint(i) > 0.55:

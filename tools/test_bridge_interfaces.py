@@ -105,6 +105,25 @@ class BridgeInterfaces(unittest.TestCase):
         split = jn.port_decks([da, db], [da], 0, 0, decks, None)
         np.testing.assert_allclose(alone.P, split.P)
 
+    def test_port_decks_leaves_open_span_clear_above_2_2m(self):
+        # A 5.2 m clearance overpass/river bridge must NOT emit solid concrete walls down to ground (no dams/underpass blocks).
+        e = edge(0, 1, [(0, 0), (60, 0)])
+        e.update(span=(0, 60))
+        d = dict(e=e, ln=LineString(e["pts"]), hw=3.5, per=1)
+        deck = SimpleNamespace(at=lambda x, y: (5.2 * np.sin(np.pi * x / 60.0), x, abs(y)))
+        terrain = SimpleNamespace(h=lambda x, y: np.zeros_like(x))
+        mesh = jn.port_decks([d], [d], 0, 0, {0: deck}, terrain)
+        pts = np.asarray(mesh.P)
+        mid = pts[(pts[:, 0] > 20.0) & (pts[:, 0] < 40.0)]
+        self.assertGreater(len(mid), 0)
+        # All mid-span geometry must stay at or above the deck underside (H - 1.1 >= 3.3 m), never dropping to y <= 1.0 m
+        self.assertTrue(np.all(mid[:, 1] > 2.5), f"Solid wall dropped into open span: min y={mid[:, 1].min():.2f}")
+
+    def test_underpass_smooth_mask_removes_isolated_wall_shards(self):
+        raw = [True] * 20 + [False] * 4 + [True] * 20
+        cleaned = underpass._smooth_mask(raw, min_solid=12, min_open=8)
+        self.assertTrue(np.all(cleaned))
+
 
 if __name__ == "__main__":
     unittest.main()

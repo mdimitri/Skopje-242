@@ -225,8 +225,12 @@ class Mesh:
         self.rect(cn - 0.45 * s, cn + 0.45 * s, ca - 0.05 * s, ca + 0.05 * s, y0 + 0.95 * s, y0 + 1.1 * s, col)
 
     def drum_dome(self, cn, ca, y0, r, hd, col_w, col_d, k=8, cross=True, alem=False):
-        """Octagonal drum (y0 .. y0 + hd) with its dome and a cross / crescent finial."""
+        """Octagonal/polygonal drum (y0 .. y0 + hd) with cornice, window band, dome and cross / crescent finial."""
         self.prism(self.ngon(cn, ca, r, k, math.pi / k), y0, y0 + hd, col_w, top=False)
+        if hd >= 1.4 and r >= 1.5:
+            # Subtle dark clerestory window band & stone cornice ring around the drum
+            self.prism(self.ngon(cn, ca, r * 1.015, k, math.pi / k), y0 + hd * 0.35, y0 + hd * 0.72, (72, 82, 92), top=False)
+            self.prism(self.ngon(cn, ca, r * 1.05, k, math.pi / k), y0 + hd - 0.25, y0 + hd, (226, 220, 206), top=False)
         self.dome(cn, ca, y0 + hd, r * 1.06, r * 0.95, col_d, k=max(8, k), rings=4)
         top = y0 + hd + r * 0.95
         if cross:
@@ -339,9 +343,10 @@ def mesh(spec, shade):
             m.cross(0, -hl - 0.1, E + rise - 0.1, 0.7)
     elif k == "rotunda":                                          # Sv. Kliment: central dome ringed by vaults and smaller domes
         S = min(L, W) / 2
-        wall, dome_c = (196, 158, 118), (82, 122, 102)
+        wall, dome_c = (204, 168, 128), (78, 128, 108)
         core = S * 0.5
-        m.prism(m.ngon(0, 0, S * 0.98, 16, math.pi / 16), -0.4, E * 0.6, wall, top=True)
+        m.prism(m.ngon(0, 0, S * 1.02, 16, math.pi / 16), -0.4, 0.9, STONE, top=True)            # stepped stone plinth
+        m.prism(m.ngon(0, 0, S * 0.98, 16, math.pi / 16), 0.9, E * 0.6, wall, top=True)
         for sn, sa in ((1, 0), (-1, 0), (0, 1), (0, -1)):        # the four arms: great copper vaults whose arched ends show white rims
             if sn:
                 m.prism([(-S * 0.98 if sn < 0 else core * 0.6, -S * 0.4), (-core * 0.6 if sn < 0 else S * 0.98, -S * 0.4),
@@ -355,9 +360,11 @@ def mesh(spec, shade):
             b = math.pi / 4 + i * math.pi / 2
             m.drum_dome(S * 0.66 * math.cos(b), S * 0.66 * math.sin(b), E * 0.6 - 0.2, S * 0.16, S * 0.3, wall, dome_c, k=12)
         yd = E * 0.6 + 0.4 * S                                     # the drum rises from the crowns of the vaults
-        m.prism(m.ngon(0, 0, core, 16, math.pi / 16), E * 0.6, yd + S * 0.25, wall, top=False)   # the drum, then the big dome
-        m.dome(0, 0, yd + S * 0.25, core * 1.04, core * 0.75, dome_c, k=16, rings=5)
-        m.cross(0, 0, yd + S * 0.25 + core * 0.75 - 0.05, 1.6)
+        m.prism(m.ngon(0, 0, core, 16, math.pi / 16), E * 0.6, yd + S * 0.28, wall, top=False)   # the drum
+        m.prism(m.ngon(0, 0, core * 1.02, 16, math.pi / 16), yd + S * 0.04, yd + S * 0.18, (64, 76, 86), top=False)  # clerestory ring
+        m.prism(m.ngon(0, 0, core * 1.05, 16, math.pi / 16), yd + S * 0.24, yd + S * 0.30, WHITE, top=False)         # white drum rim
+        m.dome(0, 0, yd + S * 0.30, core * 1.04, core * 0.78, dome_c, k=16, rings=5)
+        m.cross(0, 0, yd + S * 0.30 + core * 0.78 - 0.05, 1.8)
     elif k == "catholic":
         wall = pick((CREAM, WHITE, (222, 214, 200)))
         rise = 0.45 * W
@@ -373,7 +380,14 @@ def mesh(spec, shade):
         cap = spec.get("cap") or pick((TILE, LEAD, COPPER), 2)
         s = min(L, W) * 0.98
         yb = E * 0.78
-        m.rect(-s / 2, s / 2, -s / 2, s / 2, -0.4, yb, wall)
+        m.rect(-s / 2 - 0.3, s / 2 + 0.3, -s / 2 - 0.3, s / 2 + 0.3, -0.4, 1.4, STONE)
+        m.rect(-s / 2, s / 2, -s / 2, s / 2, 1.4, yb, wall)
+        if E >= 25.0:                                             # tall vertical recessed bell-slot accents (Sv. Kliment belfry)
+            sw = s * 0.16
+            for sg in (-1, 1):
+                m.rect(-sw, sw, sg * (s / 2) + (0.0 if sg > 0 else -0.06), sg * (s / 2) + (0.06 if sg > 0 else 0.0), 4.0, yb - 1.5, (72, 76, 82), top=False)
+                m.rect(sg * (s / 2) + (0.0 if sg > 0 else -0.06), sg * (s / 2) + (0.06 if sg > 0 else 0.0), -sw, sw, 4.0, yb - 1.5, (72, 76, 82), top=False)
+            m.rect(-s / 2 - 0.2, s / 2 + 0.2, -s / 2 - 0.2, s / 2 + 0.2, yb - 0.6, yb, WHITE)
         p = max(0.5, s * 0.2)
         for sn in (-1, 1):                                        # four corner piers frame the arched openings
             for sa in (-1, 1):
@@ -396,7 +410,11 @@ def mesh(spec, shade):
                 a_ = -hl + 1.0 + (L - 2.0) * i / (nf - 1)
                 m.rect(min(sn * (hw - 0.1), sn * (hw + 0.55)), max(sn * (hw - 0.1), sn * (hw + 0.55)), a_ - 0.2, a_ + 0.2, -0.4, E + 0.8, fin)
         m.rect(-hw * 0.55, hw * 0.55, -hl * 0.6, hl * 0.75, E, E + 4.5, wall)       # the raised middle volume over the nave
+        m.rect(-hw * 0.56, hw * 0.56, -hl * 0.61, hl * 0.76, E + 2.8, E + 4.2, (62, 84, 102), top=False)  # clerestory glass strip
         m.rect(-hw * 0.55 - 0.3, hw * 0.55 + 0.3, -hl * 0.6 - 0.3, hl * 0.75 + 0.3, E + 4.5, E + 5.0, trim)
+        # Projecting modernist entrance canopy on west front (-A)
+        m.rect(-hw * 0.38, hw * 0.38, -hl - 2.2, -hl + 0.2, 4.2, 4.8, fin)
+        m.rect(-hw * 0.28, hw * 0.28, -hl - 0.1, -hl + 0.05, -0.4, 4.2, (58, 72, 86), top=False)
         tx, ta = hw - 1.6, -hl + 2.6                              # the slender concrete bell tower at the front corner: two blades
         for d in (-1, 1):
             m.rect(tx - 1.2, tx + 1.2, ta + d * 1.0 - 0.35, ta + d * 1.0 + 0.35, -0.4, 26.0, wall, top=True)
@@ -454,13 +472,14 @@ def mesh(spec, shade):
             for i in range(nd):
                 n_ = -hw + W * (i + 0.5) / nd
                 m.dome(n_, -hl + d / 2, ph + 0.5, min(W / nd, d) * 0.42, min(W / nd, d) * 0.36, LEAD, k=8, rings=2)
-        # the minaret: square base by the front right corner of the hall, octagonal shaft, balcony, pencil cap
+        # the minaret: square base by the front right corner of the hall, 10-sided shaft, corbeled şerefe balcony, pencil cap
         for mn, ma, rm, hm in minarets(spec):
-            m.rect(mn - rm, mn + rm, ma - rm, ma + rm, -0.4, E * 0.7, wall)
-            m.prism(m.ngon(mn, ma, rm * 0.9, 8, math.pi / 8), E * 0.7, hm * 0.8, wall, top=False)
-            m.prism(m.ngon(mn, ma, rm * 1.45, 8, math.pi / 8), hm * 0.8, hm * 0.8 + 0.5, wall)
-            m.prism(m.ngon(mn, ma, rm * 0.75, 8, math.pi / 8), hm * 0.8 + 0.5, hm * 0.9, wall, top=False)
-            m.cone(mn, ma, hm * 0.9, rm * 0.95, hm * 0.1 + 2.5, LEAD)
-            m.rect(mn - 0.06, mn + 0.06, ma - 0.06, ma + 0.06, hm + 2.4, hm + 3.6, (200, 176, 90))
+            m.rect(mn - rm, mn + rm, ma - rm, ma + rm, -0.4, E * 0.72, wall)
+            m.prism(m.ngon(mn, ma, rm * 0.92, 10, math.pi / 10), E * 0.72, hm * 0.78, wall, top=False)
+            m.prism(m.ngon(mn, ma, rm * 1.18, 10, math.pi / 10), hm * 0.78, hm * 0.80, STONE, top=False)   # muqarnas corbel
+            m.prism(m.ngon(mn, ma, rm * 1.48, 10, math.pi / 10), hm * 0.80, hm * 0.80 + 0.75, WHITE)       # şerefe balcony
+            m.prism(m.ngon(mn, ma, rm * 0.74, 10, math.pi / 10), hm * 0.80 + 0.75, hm * 0.90, wall, top=False)
+            m.cone(mn, ma, hm * 0.90, rm * 0.95, hm * 0.1 + 2.6, LEAD, k=10)
+            m.rect(mn - 0.06, mn + 0.06, ma - 0.06, ma + 0.06, hm + 2.5, hm + 3.8, (200, 176, 90))
     P = np.array(m.P, np.float32).reshape(-1, 3)
     return P, np.zeros((len(P), 2), np.float32), np.array(m.C, np.uint8).reshape(-1, 4)

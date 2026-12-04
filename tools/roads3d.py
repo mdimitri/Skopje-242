@@ -1126,7 +1126,7 @@ def _refine(pos, col, T, levels=5):
         h = np.asarray(T.h(tri[:, :, 0].ravel(), tri[:, :, 2].ravel()), np.float64).reshape(-1, 3)
         hm = np.asarray(T.h(mid[:, :, 0].ravel(), mid[:, :, 2].ravel()), np.float64).reshape(-1, 3)
         long = np.hypot(nxt[:, :, 0] - tri[:, :, 0], nxt[:, :, 2] - tri[:, :, 2]) > 1.5
-        split = (hm - (h + h[:, [1, 2, 0]]) / 2 > REFINE_TOL) & long
+        split = (np.abs(hm - (h + h[:, [1, 2, 0]]) / 2) > REFINE_TOL) & long
         some = split.any(axis=1)
         done_t.append(tri[~some])
         done_c.append(rgb[~some])
@@ -1174,7 +1174,7 @@ def _junctions(out, edges, plates, ribs, hulls):
     print(f"[roads3d] {n} junction plates")
 
 
-def _pier(out, x, z, yaw, sx, sz, y0, y1, col=(168, 164, 156)):
+def _pier(out, x, z, yaw, sx, sz, y0, y1, col=(168, 164, 156), caps=False):
     ca, sa = math.cos(yaw), math.sin(yaw)
     c = [(-sx / 2, -sz / 2), (sx / 2, -sz / 2), (sx / 2, sz / 2), (-sx / 2, sz / 2)]
     w = [(x + ca * u - sa * v, z + sa * u + ca * v) for u, v in c]
@@ -1184,6 +1184,9 @@ def _pier(out, x, z, yaw, sx, sz, y0, y1, col=(168, 164, 156)):
         ln = math.hypot(nx, nz) or 1.0
         sh = 0.52 + 0.55 * max(0.0, (nx * SUN[0] + nz * SUN[2]) / ln)
         out.quad((a[0], y1, a[1]), (b[0], y1, b[1]), (b[0], y0, b[1]), (a[0], y0, a[1]), col, sh)
+    if caps:
+        out.quad((w[0][0], y1, w[0][1]), (w[1][0], y1, w[1][1]), (w[2][0], y1, w[2][1]), (w[3][0], y1, w[3][1]), col, TOP)
+        out.quad((w[3][0], y0, w[3][1]), (w[2][0], y0, w[2][1]), (w[1][0], y0, w[1][1]), (w[0][0], y0, w[0][1]), col, 0.50)
 
 
 class _X:
@@ -1688,17 +1691,33 @@ def _piers(pout, piers, deck, T):
         yaw = math.atan2(by - ay, bx - ax)
         dh = deck.h[k] + (deck.h[k + 1] - deck.h[k]) * t
         tg = T.hs(x, z) if T is not None else 0.0
-        if dh - tg > 1.6:
-            width = max(2.0, deck.hw * 2 - 1.5)
-            for lat in ((-1, 1) if width > 7 else (0,)):
+        if dh - tg > 2.0:
+            width = max(2.0, deck.hw * 2 - 1.4)
+            cap_h = min(0.85, max(0.45, (dh - SLAB - tg) * 0.22))
+            cap_y0 = dh - SLAB - cap_h
+            cap_y1 = dh - SLAB + 0.08
+            placed = []
+            for lat in ((-1, 1) if width > 6.5 else (0,)):
                 off = lat * width * 0.27
                 px, pz = x - math.sin(yaw) * off, z + math.cos(yaw) * off
-                sz = 1.3 if lat else min(width * 0.7, 6.0)
+                sz = 1.3 if lat else min(width * 0.45, 3.2)
                 if PIER_SKIP is not None and PIER_SKIP(px, pz, max(0.9, sz * 0.5)):
                     continue                               # the deck spans the street underneath instead
                 tg2 = T.hs(px, pz) if T is not None else 0.0
-                _pier(pout, px, pz, yaw, 1.3, sz, tg2 - 0.5, dh - SLAB + 0.05)
+                # concrete column shaft up to the pier cap underside
+                _pier(pout, px, pz, yaw, 1.3, sz, tg2 - 0.6, cap_y0 + 0.05)
+                # weathered concrete base pedestal / river footing plinth
+                plinth_h = min(1.05, max(0.4, (cap_y0 - tg2) * 0.25))
+                if cap_y0 - tg2 > 1.2:
+                    _pier(pout, px, pz, yaw, 1.9, sz + 0.6, tg2 - 0.7, tg2 + plinth_h, col=(144, 140, 134), caps=True)
                 piers.append((px, pz, max(0.9, sz * 0.5), tg2 - 1.0, dh - SLAB))
+                placed.append(off)
+            if placed:
+                # transverse structural pier cap (bent cap) uniting columns under the deck girders
+                cap_span = min(width + 0.4, max(2.4, (max(placed) - min(placed)) + 2.4))
+                cap_mid = 0.5 * (max(placed) + min(placed))
+                cx_, cz_ = x - math.sin(yaw) * cap_mid, z + math.cos(yaw) * cap_mid
+                _pier(pout, cx_, cz_, yaw, 1.75, cap_span, cap_y0, cap_y1, col=(178, 175, 168), caps=True)
         s += 22.0
 
 

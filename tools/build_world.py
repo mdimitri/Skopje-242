@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 94
+VERSION = 95
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -1796,6 +1796,8 @@ def main():
                     pending.append((chunk_of((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), MAT_SOLID, outer, holes, verts, tri, arch_mod.H,
                                     (232, 228, 216), (232, 228, 216), ar, False, [], {"arch": frame}))
                     continue
+                if landmarks.skip(el["id"]):
+                    continue
                 lk = landmarks.kind(t, el["id"])
                 lm = landmarks.build(lk, outer) if lk else None
                 if lm:
@@ -2603,12 +2605,14 @@ def main():
         mesh.add(key, mat, pos, uv, col)
 
     junction_cores = []
+    _ug = underpass.grid(upass)
     try:
         xwalks, posts, bridge_lamps = furniture.build(edges, roads, _is_water, _not_building, add_c, chunk_of, (HX, HY),
                                                       decks=decks, add_abs=mesh.add, terrain_h=lambda x, z: T.hs(x, z),
                                                       bus_stops=_read_list(os.path.join(a.src, "bus_stops.json")),
                                                       signals=_read_list(os.path.join(a.src, "signals.json")),
-                                                      candidate_controls=True)
+                                                      candidate_controls=True,
+                                                      in_underpass=lambda x, y: underpass.inside(_ug, x, y))
         junction_cores = list(furniture.JUNCTION_CORES)
         lamps += bridge_lamps
         _st = list(__import__("furniture").STOPS)
@@ -2764,7 +2768,8 @@ def main():
         rl = _read_list(os.path.join(a.src, "rail.json"))
         if rl:
             _barr = np.asarray(bld)
-            rp, stations, track = rail.build(rl, edges, add_c, mesh.add, chunk_of, lambda x, y: float(T.hs(x, y)), in_lane,
+            _T_rail = underpass.StreetTerrain(T, underpass.street_grid(upass))
+            rp, stations, track = rail.build(rl, edges, add_c, mesh.add, chunk_of, lambda x, y: float(_T_rail.hs(x, y)), in_lane,
                                              lift=lambda items, keep: __import__("ramps")._lift_overlay(T, items, lambda x, y, _v: keep(x, y) or bool(
                                                  _barr[min(NCY - 1, max(0, int((y + HY) / CELL))), min(NCX - 1, max(0, int((x + HX) / CELL)))]), HX, HY))
             posts = list(posts) + rp
@@ -2788,11 +2793,12 @@ def main():
                     ground_rail_segs += [(a_[0], a_[1], b_[0], b_[1], 3.0) for a_, b_ in zip(r_[4], r_[4][1:])]
     except Exception:  # noqa: BLE001
         pass
+    _ug_clear = underpass.grid(upass)
     tgrid = seg_grid(tsegs)
-    trees = [q for q in trees if (near_seg(tgrid, q[0], q[1]) or (1,))[0] >= 0]
+    trees = [q for q in trees if (near_seg(tgrid, q[0], q[1]) or (1,))[0] >= 0 and not underpass.inside(_ug_clear, q[0], q[1])]
     railgrid = seg_grid(ground_rail_segs)
-    parked = [q for q in parked if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0]
-    lamps = [q for q in lamps if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0]
+    parked = [q for q in parked if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0 and not underpass.inside(_ug_clear, q[0], q[1])]
+    lamps = [q for q in lamps if (near_seg(railgrid, q[0], q[1]) or (1,))[0] >= 0 and (len(q) >= 3 or not underpass.inside(_ug_clear, q[0], q[1]))]
     print(f"[build] trees removed from under rails / overpasses: {n_t0 - len(trees)}")
     stage("roads3d", files=("tools/roadvault/partizanski_glavinov.json",))
     candidate_controls = {}

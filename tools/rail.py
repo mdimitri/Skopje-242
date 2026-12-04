@@ -113,15 +113,26 @@ def viaduct(g_list, pts, th, in_lane, under, free=(True, True)):
         g.shear = (x, z, ca, sa, slope)
         parts.append((x, z, 0.0, g))
         top.append((round(x, 1), round(z, 1), round(y + 1.26, 2)))
-        if c > 2.0 and i % 3 == 1:                                                        # a pair of columns
+        if c > 2.0 and i % 3 == 1:                                                        # portal bent: paired columns + transverse bent cap + footings
+            cols = []
             for s in (-1, 1):
                 px, pz = x + nx * 2.2 * s, z + nz * 2.2 * s
                 if not in_lane(px, pz, -1.0):                                         # a column stands clear of every street
                     h = th(px, pz)
+                    cap_y0 = y - 0.72
                     gc = G()
-                    gc.box(px, h - 0.5, pz, 1.1, y - h + 0.5, 1.1, CONC_D, yaw)
+                    gc.box(px, h - 0.5, pz, 1.1, max(0.2, cap_y0 - h + 0.55), 1.1, CONC_D, yaw)
+                    if cap_y0 - h > 1.0:
+                        gc.box(px, h - 0.6, pz, 1.5, min(0.85, (cap_y0 - h) * 0.25) + 0.6, 1.5, (124, 122, 116), yaw)
                     parts.append((px, pz, 0.0, gc))
                     posts.append((px, pz, 0.7, h - 1.0, y))
+                    cols.append(s)
+            if cols:
+                gcap = G()
+                cap_w = 5.8 if len(cols) == 2 else 2.8
+                cap_off = 0.0 if len(cols) == 2 else 2.2 * cols[0]
+                gcap.box(x + nx * cap_off, y - 0.72, z + nz * cap_off, 1.4, 0.76, cap_w, CONC, yaw)
+                parts.append((x + nx * cap_off, z + nz * cap_off, 0.0, gcap))
     top.append((round(pts[-1][0], 1), round(pts[-1][1], 1), round(ys[-1] + 1.26, 2)))
     return parts, posts, top
 

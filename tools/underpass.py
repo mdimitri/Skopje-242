@@ -156,7 +156,7 @@ def plan(roads, T, log=print):
         hw = max(rd["w"] for rd, _ in chain) / 2 + SIDE
         Pc = _resample(C)
         Lc = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(Pc, Pc[1:]))
-        if Lc < 8:
+        if Lc < 12.0:
             continue
         ramps = []
         for end in (0, 1):
@@ -455,14 +455,56 @@ def _slab(pos, a, b, c, d):
     pos += [a, b, c, a, c, d]
 
 
+def _smooth_mask(mask, min_solid=12, min_open=8):
+    """Morphological run-length cleanup so twin-carriageway cuttings never leave isolated concrete wall shards."""
+    m = np.asarray(mask, bool).copy()
+    n = len(m)
+    if n < 4:
+        return m
+    for target, min_len in ((False, min_solid), (True, min_open)):
+        k = 0
+        while k < n:
+            if m[k] == target:
+                j = k
+                while j < n and m[j] == target:
+                    j += 1
+                if j - k < min_len and k > 0 and j < n:
+                    m[k:j] = not target
+                k = j
+            else:
+                k += 1
+    return m
+
+
+def _box_slab(q, p0, p1, q0, q1, y0, y1):
+    """3D rectangular concrete prism between front (p0..p1) and back (q0..q1) from y0 to y1."""
+    a0, b0, c0, d0 = (p0[0], y0, p0[1]), (p1[0], y0, p1[1]), (q1[0], y0, q1[1]), (q0[0], y0, q0[1])
+    a1, b1, c1, d1 = (p0[0], y1, p0[1]), (p1[0], y1, p1[1]), (q1[0], y1, q1[1]), (q0[0], y1, q0[1])
+    _slab(q, a1, b1, c1, d1)            # top
+    _slab(q, a0, d0, c0, b0)            # bottom soffit
+    _slab(q, a0, b0, b1, a1)            # front
+    _slab(q, b0, a0, a1, b1)
+    _slab(q, c0, d0, d1, c1)            # back
+    _slab(q, d0, c0, c1, d1)
+    _slab(q, d0, a0, a1, d1)            # left
+    _slab(q, b0, c0, c1, b1)            # right
+
+
 def roof(plans, add_abs, chunk_of, mat, T=None):
-    """Roof slabs, headwalls and wall posts.  -> (posts, decks, underpass records for the World)."""
+    """Roof slabs, 3D concrete portal headwalls, thickened parapet walls, and wall posts.  -> (posts, decks, underpass records)."""
     posts, decks, recs = [], [], []
     for p in plans:
         X, top, fl, cov, hw = p["pts"], p["top"], p["floor"], p["cover"], p["hw"]
         n = len(X)
         tang = np.gradient(X, axis=0)
         tang /= np.linalg.norm(tang, axis=1, keepdims=True) + 1e-9
+        # smooth tangent frame on curves so retaining walls and coping never fold over themselves
+        if n >= 5:
+            ker = np.ones(5) / 5.0
+            tx = np.convolve(np.pad(tang[:, 0], 2, mode="edge"), ker, mode="valid")
+            ty = np.convolve(np.pad(tang[:, 1], 2, mode="edge"), ker, mode="valid")
+            tang = np.stack([tx, ty], 1)
+            tang /= np.linalg.norm(tang, axis=1, keepdims=True) + 1e-9
         nrm = np.stack([-tang[:, 1], tang[:, 0]], 1)
         L_, R_ = X + nrm * (hw + 0.3), X - nrm * (hw + 0.3)
         cov = np.asarray(cov, bool)
@@ -482,29 +524,41 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
         sides = []
         for S_, sg in ((L_, 1.0), (R_, -1.0)):
             if T is None:
-                sides.append((S_, np.zeros(n, bool), None))
+                sides.append((S_, np.zeros(n, bool), None, sg))
                 continue
-            far = S_ + nrm * sg * 1.6
+            far1 = S_ + nrm * sg * 1.6
+            far2 = S_ + nrm * sg * 3.2
             ground = S_ + nrm * sg * 2.6
-            hout = np.array([T.hs(x, y) for x, y in far])
+            hout = np.minimum(np.array([T.hs(x, y) for x, y in far1]), np.array([T.hs(x, y) for x, y in far2]))
             hgr = np.array([T.hs(x, y) for x, y in ground])
-            sides.append((S_, (np.asarray(top) - hout) > 1.0, (S_ + nrm * sg * 2.2, hgr)))
+            opn = _smooth_mask((np.asarray(top) - hout) > 1.0)
+            sides.append((S_, opn, (S_ + nrm * sg * 2.2, hgr), sg))
+        opn_L, opn_R = sides[0][1], sides[1][1]
         by_chunk = {}
-        for k in (k for k0, k1 in runs for k in range(k0, k1)):    # roof: top at street level, underside ROOF lower
-            for (ya, yb, up) in ((top[k], top[k + 1], True), (top[k] - ROOF, top[k + 1] - ROOF, False)):
-                a = (L_[k][0], ya, L_[k][1])
-                b = (R_[k][0], ya, R_[k][1])
-                c = (R_[k + 1][0], yb, R_[k + 1][1])
-                d = (L_[k + 1][0], yb, L_[k + 1][1])
+        # roof slabs: extend outer edge +1.4 m to bridge the 1 m overlay moat, and inner edge +2.4 m when parallel to a twin tunnel
+        for k in (k for k0, k1 in runs for k in range(k0, k1)):
+            ext_L0 = 2.4 if opn_L[k] else 1.4
+            ext_L1 = 2.4 if opn_L[k + 1] else 1.4
+            ext_R0 = 2.4 if opn_R[k] else 1.4
+            ext_R1 = 2.4 if opn_R[k + 1] else 1.4
+            rl0, rl1 = L_[k] + nrm[k] * ext_L0, L_[k + 1] + nrm[k + 1] * ext_L1
+            rr0, rr1 = R_[k] - nrm[k] * ext_R0, R_[k + 1] - nrm[k + 1] * ext_R1
+            for (ya, yb, up) in ((top[k] + 0.02, top[k + 1] + 0.02, True), (top[k] - ROOF, top[k + 1] - ROOF, False)):
+                a = (rl0[0], ya, rl0[1])
+                b = (rr0[0], ya, rr0[1])
+                c = (rr1[0], yb, rr1[1])
+                d = (rl1[0], yb, rl1[1])
                 _slab(by_chunk.setdefault(chunk_of(X[k][0], X[k][1]), []), *((a, b, c, d) if up else (a, d, c, b)))
-        for k in range(n - 1):                                 # retaining walls along both sides (+ a parapet on the open part)
+        for k in range(n - 1):                                 # retaining walls along both sides (+ thickened parapet on open part)
             if min(top[k] - fl[k], top[k + 1] - fl[k + 1]) < 0.25:
                 continue
             q = by_chunk.setdefault(chunk_of(X[k][0], X[k][1]), [])
-            ya0, yb0 = fl[k] - 0.3, fl[k + 1] - 0.3
-            ya1 = top[k] - (ROOF if cov[k] or ud[k] else -1.0)
-            yb1 = top[k + 1] - (ROOF if cov[k + 1] or ud[k + 1] else -1.0)
-            for S_, opn, cap in sides:
+            ya0, yb0 = fl[k] - 0.35, fl[k + 1] - 0.35
+            open_k = not (cov[k] or ud[k])
+            open_k1 = not (cov[k + 1] or ud[k + 1])
+            ya1 = top[k] + (0.95 if open_k else -ROOF)
+            yb1 = top[k + 1] + (0.95 if open_k1 else -ROOF)
+            for S_, opn, cap, sg in sides:
                 if opn[k] and opn[k + 1]:
                     continue
                 a_ = (S_[k][0], ya0, S_[k][1])
@@ -513,20 +567,43 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
                 d_ = (S_[k][0], ya1, S_[k][1])
                 _slab(q, a_, b_, c_, d_)
                 _slab(q, a_, d_, c_, b_)
+                # thickened 0.45 m concrete parapet cap on the open cutting wall
+                if open_k and open_k1:
+                    O0 = S_[k] + nrm[k] * sg * 0.45
+                    O1 = S_[k + 1] + nrm[k + 1] * sg * 0.45
+                    _slab(q, (S_[k][0], ya1, S_[k][1]), (S_[k + 1][0], yb1, S_[k + 1][1]),
+                          (O1[0], yb1, O1[1]), (O0[0], ya1, O0[1]))
+                    _slab(q, (O0[0], top[k], O0[1]), (O1[0], top[k + 1], O1[1]),
+                          (O1[0], yb1, O1[1]), (O0[0], ya1, O0[1]))
+                    _slab(q, (O0[0], ya1, O0[1]), (O1[0], yb1, O1[1]),
+                          (O1[0], top[k + 1], O1[1]), (O0[0], top[k], O0[1]))
                 if cap is not None and not cov[k]:
                     C_, hg = cap
-                    ya2, yb2 = max(top[k], hg[k]) + 0.03, max(top[k + 1], hg[k + 1]) + 0.03
-                    a2, b2 = (S_[k][0], ya2, S_[k][1]), (S_[k + 1][0], yb2, S_[k + 1][1])
-                    c2, d2 = (C_[k + 1][0], yb2, C_[k + 1][1]), (C_[k][0], ya2, C_[k][1])
-                    _slab(q, a2, b2, c2, d2)
-                    _slab(q, a2, d2, c2, b2)
-        for k in (k for r in runs for k in r):                # headwalls over the mouths: roof underside -> street level
-            q = by_chunk.setdefault(chunk_of(X[k][0], X[k][1]), [])
-            for (y0, y1) in ((top[k] - ROOF, top[k] + 0.9),):
-                a = (L_[k][0], y0, L_[k][1])
-                b = (R_[k][0], y0, R_[k][1])
-                _slab(q, a, b, (b[0], y1, b[2]), (a[0], y1, a[2]))
-                _slab(q, b, a, (a[0], y1, a[2]), (b[0], y1, b[2]))
+                    # skip outer skirt if curved offset reverses direction (prevents curve self-intersection spikes)
+                    if np.dot(C_[k + 1] - C_[k], S_[k + 1] - S_[k]) > 0.0:
+                        ya2, yb2 = max(top[k], hg[k]) + 0.03, max(top[k + 1], hg[k + 1]) + 0.03
+                        a2, b2 = (S_[k][0], ya2, S_[k][1]), (S_[k + 1][0], yb2, S_[k + 1][1])
+                        c2, d2 = (C_[k + 1][0], yb2, C_[k + 1][1]), (C_[k][0], ya2, C_[k][1])
+                        _slab(q, a2, b2, c2, d2)
+                        _slab(q, a2, d2, c2, b2)
+        # architectural 3D concrete portal lintels + pilasters over tunnel mouths
+        for r0, r1 in runs:
+            for k, into in ((r0, 1.0), (r1, -1.0)):
+                q = by_chunk.setdefault(chunk_of(X[k][0], X[k][1]), [])
+                ext_L = 1.6 if not opn_L[k] else 0.4
+                ext_R = 1.6 if not opn_R[k] else 0.4
+                pL = L_[k] + nrm[k] * ext_L
+                pR = R_[k] - nrm[k] * ext_R
+                depth_v = tang[k] * into * 1.8
+                qL, qR = pL + depth_v, pR + depth_v
+                # massive 1.8 m deep concrete lintel beam + safety parapet over mouth
+                _box_slab(q, pL, pR, qL, qR, top[k] - ROOF, top[k] + 0.95)
+                # side concrete portal pilasters framing the tunnel entrance
+                for base_pt, sgn_p, is_opn in ((L_[k], 1.0, opn_L[k]), (R_[k], -1.0, opn_R[k])):
+                    if not is_opn:
+                        pi0 = base_pt
+                        pi1 = base_pt + nrm[k] * sgn_p * 0.9
+                        _box_slab(q, pi0, pi1, pi0 + depth_v, pi1 + depth_v, fl[k] - 0.3, top[k] - ROOF + 0.05)
         for key, tri in by_chunk.items():
             pos = np.array(tri, np.float32)
             nr = np.cross(pos[1::3] - pos[0::3], pos[2::3] - pos[0::3])
@@ -547,7 +624,7 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
             depth = top[k] - fl[k]
             if depth < 0.8:
                 continue
-            for side, opn, _cap in sides:
+            for side, opn, _cap, _sg in sides:
                 if opn[k]:
                     continue
                 x, y = float(side[k][0]), float(side[k][1])

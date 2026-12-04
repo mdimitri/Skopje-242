@@ -663,7 +663,8 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
     Low decks stand on solid side walls down to the ground, high ones on piers (roads3d._piers).  The metres where a
     deck still lies on the ground (e["span"]) are left to the ground designer.  Heights absolute, x/z relative to (cx, cy)."""
     m = Mesh()
-    CON, UND, WALL = (196, 194, 188), (150, 148, 142), (178, 176, 170)
+    CON, UND, WALL = (196, 194, 188), (138, 136, 132), (168, 166, 160)
+    FASCIA, JOINT_COL = (206, 204, 198), (50, 52, 56)
     for d in own:
         e, ln, hw = d["e"], d["ln"], d["hw"]
         deck = decks.get(e["road"])
@@ -741,8 +742,10 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 if mask is not None and not mask[i]:
                     continue
                 m.quad((A[i][0], y0[i], A[i][1]), (A[i + 1][0], y0[i + 1], A[i + 1][1]), (A[i + 1][0], y1[i + 1], A[i + 1][1]), (A[i][0], y1[i], A[i][1]), col)
-        low = (H - G < 6.0)
-        low = low[:-1] & low[1:]
+        clr = H - G
+        near_grounded = (((S - s0 < 16.0) & (clr[0] < 1.5)) | ((s1 - S < 16.0) & (clr[-1] < 1.5)))
+        abut_pt = (clr > 0.15) & (clr < 2.2) & near_grounded
+        low = abut_pt[:-1] & abut_pt[1:]
         strip(-hw, hw, yA, ASPH)
         ext = {}
         for sg in (-1, 1):
@@ -757,7 +760,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON)
                 strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206))
                 vwall(sg * ie, H - 1.1, top, CON)
-                vwall(sg * ie, G - 0.3, H - 1.1, WALL, low & (sj[:-1] < 0.5))
+                vwall(sg * ie, G - 0.4, H - 1.1, WALL, low & (sj[:-1] < 0.5))
                 ext[sg] = ie
                 continue
             o = hw + 2.4
@@ -765,10 +768,43 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
             strip(sg * hw, sg * (o - 0.25), yA + 0.145, (181, 175, 161))
             vwall(sg * (o - 0.25), yA + KERB, yA + par_, CON)
             strip(sg * (o - 0.25), sg * o, yA + par_, (214, 212, 206))
-            vwall(sg * o, H - 1.1, yA + par_, CON)
-            vwall(sg * o, G - 0.3, H - 1.1, WALL, low)
+            # structural deck fascia cornice overhang (0.16 m drip lip) for architectural relief
+            vwall(sg * (o + 0.16), H - 0.30, yA + par_, FASCIA)
+            strip(sg * o, sg * (o + 0.16), yA + par_, (214, 212, 206))
+            strip(sg * o, sg * (o + 0.16), H - 0.30, UND)
+            vwall(sg * o, H - 1.1, H - 0.30, CON)
+            vwall(sg * o, G - 0.4, H - 1.1, WALL, low)
             ext[sg] = o
         strip(-ext[-1], ext[1], H - 1.1, UND)
+        # transverse concrete abutment breast-walls where solid approach abutments transition to open span
+        for k in range(1, n):
+            if low[k - 1] != low[k]:
+                y_bot = min(float(G[k]) - 0.5, float(H[k]) - 1.2)
+                y_top = float(H[k]) - 1.05
+                if y_top - y_bot > 0.15:
+                    pl = P[k] - F[k] * float(ext[-1][k])
+                    pr = P[k] + F[k] * float(ext[1][k])
+                    m.quad((pl[0], y_bot, pl[1]), (pr[0], y_bot, pr[1]), (pr[0], y_top, pr[1]), (pl[0], y_top, pl[1]), WALL)
+                    m.quad((pr[0], y_bot, pr[1]), (pl[0], y_bot, pl[1]), (pl[0], y_top, pl[1]), (pr[0], y_top, pr[1]), WALL)
+        # bridge deck expansion joints at grounded mouths (elastomeric/steel strip flush with asphalt)
+        if s1 - s0 > 6.0 and n >= 2:
+            for idx_j in (0, n - 1):
+                if (idx_j == 0 and clr[0] < 1.5) or (idx_j == n - 1 and clr[-1] < 1.5):
+                    p0, p1 = P[idx_j], P[idx_j + 1]
+                    t0, t1 = (0.0, min(0.45, 0.36 / max(0.2, math.hypot(p1[0] - p0[0], p1[1] - p0[1])))) if idx_j == 0 else (
+                        max(0.55, 1.0 - 0.36 / max(0.2, math.hypot(p1[0] - p0[0], p1[1] - p0[1]))), 1.0)
+                    qa = p0 + (p1 - p0) * t0
+                    qb = p0 + (p1 - p0) * t1
+                    fa = F[idx_j] + (F[idx_j + 1] - F[idx_j]) * t0
+                    fb = F[idx_j] + (F[idx_j + 1] - F[idx_j]) * t1
+                    hwa = float(hw[idx_j] + (hw[idx_j + 1] - hw[idx_j]) * t0)
+                    hwb = float(hw[idx_j] + (hw[idx_j + 1] - hw[idx_j]) * t1)
+                    yj0 = float(yA[idx_j] + (yA[idx_j + 1] - yA[idx_j]) * t0) + 0.012
+                    yj1 = float(yA[idx_j] + (yA[idx_j + 1] - yA[idx_j]) * t1) + 0.012
+                    m.quad((qa[0] - fa[0] * hwa, yj0, qa[1] - fa[1] * hwa),
+                           (qb[0] - fb[0] * hwb, yj1, qb[1] - fb[1] * hwb),
+                           (qb[0] + fb[0] * hwb, yj1, qb[1] + fb[1] * hwb),
+                           (qa[0] + fa[0] * hwa, yj0, qa[1] + fa[1] * hwa), JOINT_COL)
         # paint, continuing the approach roads'
         yP = yA + 0.02
         dash = ((S[:-1] + S[1:]) / 2) % 9.0 < 3.0

@@ -149,8 +149,16 @@ def _quay_cells(w, x0, z0, side, n, sub=4, tol=0.025):
     zs = (z0 + ci * c)[:, None, None] + (t * c)[None, :, None] + np.zeros((1, 1, sub + 1))
     V = np.stack([xs, blk, zs], -1).reshape(len(ci), -1, 3)
     q = (np.arange(sub)[:, None] * (sub + 1) + np.arange(sub)[None, :]).ravel()
-    tri = np.stack([q, q + 1, q + sub + 2, q, q + sub + 2, q + sub + 1], 1).ravel()
-    return fine, V[:, tri, :].reshape(-1, 3).astype(np.float32)
+    # adaptive min-height-diff quad diagonal: aligns triangle creases with embankment / cutting / quay contours (no sawtooth spikes)
+    h00 = blk[:, :-1, :-1].reshape(len(ci), -1)
+    h01 = blk[:, :-1, 1:].reshape(len(ci), -1)
+    h10 = blk[:, 1:, :-1].reshape(len(ci), -1)
+    h11 = blk[:, 1:, 1:].reshape(len(ci), -1)
+    diag0 = np.abs(h00 - h11) <= np.abs(h01 - h10)
+    t_a = np.stack([q, q + 1, q + sub + 2, q, q + sub + 2, q + sub + 1], 1)
+    t_b = np.stack([q, q + 1, q + sub + 1, q + 1, q + sub + 2, q + sub + 1], 1)
+    tri = np.where(diag0[:, :, None], t_a[None, :, :], t_b[None, :, :]).reshape(len(ci), -1)
+    return fine, V[np.arange(len(ci))[:, None], tri, :].reshape(-1, 3).astype(np.float32)
 
 
 QUAY_STONE, QUAY_GRASS = (150, 144, 134), (118, 146, 86)
