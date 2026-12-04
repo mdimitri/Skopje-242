@@ -392,28 +392,28 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             changed = False
             changed_key = None
 
-            # ---- responsive 3-column studio geometry
-            pw = min(1680, W - 28)
+            # ---- responsive 3-column studio geometry (generous live 3D showcase)
+            pw = min(1760, W - 24)
             x0 = (W - pw) // 2
-            sw = 240 if W >= 1180 else 196
-            show_stage = W >= 980
-            stage_w = min(540, max(360, int(pw * 0.34))) if show_stage else 0
-            cx = x0 + sw + 22
-            cw = pw - sw - 22 - (stage_w + 22 if show_stage else 0)
-            sx = cx + cw + 22
-            y0 = 102
-            foot_h = 76 if show_stage else 174
+            sw = 218 if W >= 1180 else 186
+            show_stage = W >= 960
+            stage_w = min(740, max(400, int(pw * 0.43))) if show_stage else 0
+            cx = x0 + sw + 20
+            cw = pw - sw - 20 - (stage_w + 20 if show_stage else 0)
+            sx = cx + cw + 20
+            y0 = 100
+            foot_h = 74 if show_stage else 174
             avail = max(160, H - y0 - foot_h)
-            vx = cx + int(cw * 0.45)
-            bw = max(90, int(cw * 0.27))
+            vx = cx + int(cw * 0.47)
+            bw = max(84, int(cw * 0.27))
 
-            # Right stage rect (top ~64% live 3D/2D stage, bottom ~36% description & spec card)
-            stage_h = min(int(stage_w * 10 / 16) + 16, int(avail * 0.64)) if show_stage else 0
+            # Right stage rect (top ~70% large high-res live 3D/2D stage, bottom ~30% spec card)
+            stage_h = min(int(stage_w * 9 / 16) + 34, int(avail * 0.70)) if show_stage else 0
             stage_rect = (sx, y0, stage_w, stage_h)
-            desc_rect = (sx, y0 + stage_h + 14, stage_w, max(120, avail - stage_h - 14)) if show_stage else (cx - 8, H - foot_h + 6, cw, 96)
+            desc_rect = (sx, y0 + stage_h + 12, stage_w, max(120, avail - stage_h - 12)) if show_stage else (cx - 8, H - foot_h + 6, cw, 96)
 
-            # Allow 3D viewport orbit drag before list click handling
-            stage_dragging = show_stage and stage.handle_input(stage_rect, m, dt)
+            # Allow 3D viewport cycler clicks & orbit drag before list click handling
+            stage_dragging = show_stage and stage.handle_input(stage_rect, m, dt, aud=aud)
             if stage_dragging:
                 click = False
 
