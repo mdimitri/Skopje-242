@@ -24,31 +24,64 @@ class Works:
         self.live = {}
         self.rng = random.Random(2020)
         self.arch = [i for i, n in enumerate(vehicles.PED_IDS) if n == "Rabotnik"] or [0]
+        self._grid = {}
+        for k, s in enumerate(self.sites):
+            self._grid.setdefault((int(s[0] // 200), int(s[1] // 200)), []).append(k)
+        self._acc = 0.0
+        self._skip = 0
 
     def open(self):
         return HOURS[0] <= self.sim.clock.hour <= HOURS[1]
 
     def nearest(self, x, y):
         """Distance to the closest site that is working right now (for the noise)."""
-        if not self.open():
+        if not self.open() or not self.sites:
             return 1e9
-        return min((math.hypot(s[0] - x, s[1] - y) for s in self.sites), default=1e9)
+        gx0, gy0 = int(x // 200), int(y // 200)
+        grid = self._grid
+        sites = self.sites
+        best = 1e9
+        for gx in (gx0 - 1, gx0, gx0 + 1):
+            for gy in (gy0 - 1, gy0, gy0 + 1):
+                for k in grid.get((gx, gy), ()):
+                    s = sites[k]
+                    d = math.hypot(s[0] - x, s[1] - y)
+                    if d < best:
+                        best = d
+        return best
 
     # ------------------------------------------------------------------ crews
     def update(self, dt):
         if not self.sites:
             return
+        self._acc += dt
+        self._skip = (self._skip + 1) % 3
+        if self._skip:
+            return
+        dt, self._acc = self._acc, 0.0
         sim, rng = self.sim, self.rng
         fx, fy = sim.focus()[:2]
         peds = sim.peds.list
         open_ = self.open()
-        for k, s in enumerate(self.sites):
+        cand = set(self.live.keys())
+        if open_:
+            gx0, gy0 = int(fx // 200), int(fy // 200)
+            grid = self._grid
+            for gx in (gx0 - 1, gx0, gx0 + 1):
+                for gy in (gy0 - 1, gy0, gy0 + 1):
+                    cand.update(grid.get((gx, gy), ()))
+        if not cand:
+            return
+        ped_ids = {id(p) for p in peds}
+        sites = self.sites
+        for k in cand:
+            s = sites[k]
             d = abs(s[0] - fx) + abs(s[1] - fy)
             lst = self.live.get(k)
             if d > NEAR * 1.3 or not open_:
                 if lst is not None:
                     for p in lst:
-                        if p in peds and p.mode == "play":
+                        if id(p) in ped_ids and p.mode == "play":
                             peds.remove(p)
                     del self.live[k]
                 continue
@@ -58,12 +91,14 @@ class Works:
                 for _ in range(rng.randint(4, 6) if stage < 2 else rng.randint(3, 5)):
                     pt = self._spot(s)
                     if pt:
-                        lst.append(self._worker(*pt))
+                        w_ = self._worker(*pt)
+                        lst.append(w_)
+                        ped_ids.add(id(w_))
             if lst is None:
                 continue
             alive = []
             for p in lst:
-                if p not in peds:
+                if id(p) not in ped_ids:
                     continue
                 if p.mode != "play":                      # hit, scared, knocked out: no longer ours
                     p.pose = None

@@ -477,18 +477,36 @@ class Transit:
     def update(self, dt):
         if not self.lines:
             return
-        self._acc = getattr(self, "_acc", 0.0) + dt                 # buses and stops think every other frame: the physics keeps using the last controls
-        self._skip = not getattr(self, "_skip", False)
-        if self._skip:
-            return
-        dt, self._acc = self._acc, 0.0
+        # Round-robin 5-phase staggering: spreads bus AI and stop checks smoothly across frames (eliminates p95 spikes)
+        phase = getattr(self, "_phase", 0)
+        self._phase = (phase + 1) % 5
+        self._acc = getattr(self, "_acc", 0.0) + dt
+        for bus in self.buses:
+            bus._acc = getattr(bus, "_acc", 0.0) + dt
         sim = self.sim
         fx, fy = sim.focus()[:2]
-        self.t -= dt
-        grid = self._veh_grid = {}                                   # 32 m cells of traffic cars and bodies: buses query only their neighbourhood
-        for o in (*getattr(getattr(sim, "traffic", None), "cars", ()), *sim.bodies):
-            grid.setdefault((int(o.x // 32), int(o.y // 32)), []).append(o)
-        for bus in list(self.buses):
+        if phase == 0 or not hasattr(self, "_veh_grid"):
+            grid = self._veh_grid = {}                               # 32 m cells of traffic cars and bodies: buses query only their neighbourhood
+            bgrid = self._body_grid = {}
+            cgrid = self._car_grid = {}
+            pgrid = self._ped_grid = {}
+            if self.buses:
+                for o in sim.bodies:
+                    k_ = (int(o.x // 32), int(o.y // 32))
+                    grid.setdefault(k_, []).append(o)
+                    bgrid.setdefault(k_, []).append(o)
+                for c in getattr(getattr(sim, "traffic", None), "cars", ()):
+                    k_ = (int(c.x // 32), int(c.y // 32))
+                    grid.setdefault(k_, []).append(c)
+                    cgrid.setdefault(k_, []).append(c)
+                for p in sim.peds.list:
+                    if p.mode in ("walk", "flee", "rage", "brawl"):
+                        pgrid.setdefault((int(p.x // 32), int(p.y // 32)), []).append(p)
+        for idx, bus in enumerate(list(self.buses)):
+            if idx % 5 != phase:
+                continue
+            bdt = getattr(bus, "_acc", dt)
+            bus._acc = 0.0
             b = bus.body
             far = math.hypot(b.x - fx, b.y - fy) > DESPAWN
             if b not in sim.bodies or b.player_car:               # destroyed / removed, or the player took it
@@ -512,11 +530,14 @@ class Transit:
                     continue
                 b.ctl = (0.0, 0.0, True)
                 continue
-            self._drive(bus, dt)
-        self._people(dt, fx, fy)
-        if self.t <= 0 and len(self.buses) < MAX_BUSES:
-            self.t = 2.0
-            self._spawn(fx, fy)
+            self._drive(bus, bdt)
+        if phase == 4:
+            dt_all, self._acc = self._acc, 0.0
+            self.t -= dt_all
+            self._people(dt_all, fx, fy)
+            if self.t <= 0 and len(self.buses) < MAX_BUSES:
+                self.t = 2.0
+                self._spawn(fx, fy)
 
     def _spawn(self, fx, fy):
         sim = self.sim
@@ -764,6 +785,10 @@ class Transit:
 
     def drive_body(self, b, controls, dt):
         """Integrate a bus step and keep the last clear position if turning would strike another vehicle."""
+        if controls[2] and b.vx * b.vx + b.vy * b.vy < 0.0025 and getattr(b, "bus_reverse", 0.0) <= 0.0:
+            b.vx = b.vy = 0.0
+            b.braking = True
+            return
         backing = getattr(b, "bus_reverse", 0.0) > 0 and controls[0] > 0 and not controls[2]
         if backing:
             b.bus_reverse = max(0.0, b.bus_reverse - dt)
@@ -825,7 +850,15 @@ class Transit:
         zebra = getattr(getattr(self.sim, "w", None), "on_zebra", None)
         z = getattr(b, "az", None)
         hl, hw = vehicles.HALF_L[b.kind], vehicles.HALF_W[b.kind]
-        for p in self.sim.peds.list:
+        pgrid = getattr(self, "_ped_grid", None)
+        if pgrid is not None:
+            r_ = reach + 4.0
+            cand_peds = [p for cx in range(int((b.x - r_) // 32), int((b.x + r_) // 32) + 1)
+                         for cy in range(int((b.y - r_) // 32), int((b.y + r_) // 32) + 1)
+                         for p in pgrid.get((cx, cy), ())]
+        else:
+            cand_peds = self.sim.peds.list
+        for p in cand_peds:
             if p.mode not in ("walk", "flee", "rage", "brawl"):
                 continue
             pz = getattr(p, "gz", None)
@@ -921,8 +954,20 @@ class Transit:
         sim, rng = self.sim, self.rng
         if not self.stops:
             return
+        sgrid = getattr(self, "_stop_grid", None)
+        if sgrid is None:
+            sgrid = {}
+            for k, st in enumerate(self.stops):
+                sgrid.setdefault((int(st[0] // 160), int(st[1] // 160)), []).append(k)
+            self._stop_grid = sgrid
         alive = set(map(id, sim.peds.list))
-        for k, st in enumerate(self.stops):                    # queues at the stops near the player
+        near_k = set(self.queue.keys())
+        gx0, gy0 = int(fx // 160), int(fy // 160)
+        for gx in (gx0 - 1, gx0, gx0 + 1):
+            for gy in (gy0 - 1, gy0, gy0 + 1):
+                near_k.update(sgrid.get((gx, gy), ()))
+        for k in near_k:                    # queues at the stops near the player
+            st = self.stops[k]
             d = math.hypot(st[0] - fx, st[1] - fy)
             q = self.queue.get(k)
             if d > 160:
@@ -1059,45 +1104,101 @@ class Transit:
         sim, b, ln = self.sim, bus.body, bus.line
         L = vehicles.DIMS[b.kind][0] / 2
         skip = {id(o.body) for o in self.buses} if not buses else ()
-        r2 = (max(reach, rear) + L + 8.0) ** 2
+        rad = max(reach, rear) + L + 8.0
+        r2 = rad * rad
         bx0, by0 = b.x, b.y
-        rb2 = (reach + L + 8.0 + 30.0) ** 2                          # a body's parts (trailer, bendy rear) can sit up to ~30 m from its centre
-        objs = [(x, y, h, hw, hl, o.az, o.vx, o.vy) for o in sim.bodies
+        rb = reach + L + 38.0                                         # a body's parts (trailer, bendy rear) can sit up to ~30 m from its centre
+        rb2 = rb * rb
+        cx0, cy0 = int(bx0 // 32), int(by0 // 32)
+        bgrid = getattr(self, "_body_grid", None)
+        cgrid = getattr(self, "_car_grid", None)
+        pgrid = getattr(self, "_ped_grid", None)
+        if bgrid is not None:
+            crb = int(rb // 32) + 1
+            cand_b = [o for gx in range(cx0 - crb, cx0 + crb + 1) for gy in range(cy0 - crb, cy0 + crb + 1)
+                      for o in bgrid.get((gx, gy), ())]
+        else:
+            cand_b = sim.bodies
+        objs = [(x, y, h, hw, hl, o.az, o.vx, o.vy) for o in cand_b
                 if o is not b and (o.x - bx0) ** 2 + (o.y - by0) ** 2 < rb2
                 and not (moving and o.speed < 0.3) and not (standing and o.speed >= 0.3) and id(o) not in skip
                 for x, y, h, hl, hw in actors.parts(o)]
         if not standing:
-            objs += [(c.x, c.y, c.h, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.gz,
-                      (-2.2 if c.rev > 0 else c.v) * math.cos(c.h),
-                      (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars
-                     if (c.x - bx0) ** 2 + (c.y - by0) ** 2 < r2]
-            objs += [(p.x, p.y, 0.0, 0.5, 0.4, p.gz, 0.0, 0.0) for p in sim.peds.list
-                     if p.mode in ("walk", "flee", "rage", "brawl") and (p.x - bx0) ** 2 + (p.y - by0) ** 2 < r2]
+            cr = int(rad // 32) + 1
+            if cgrid is not None:
+                for gx in range(cx0 - cr, cx0 + cr + 1):
+                    for gy in range(cy0 - cr, cy0 + cr + 1):
+                        for c in cgrid.get((gx, gy), ()):
+                            if (c.x - bx0) ** 2 + (c.y - by0) ** 2 < r2:
+                                cv = -2.2 if c.rev > 0 else c.v
+                                objs.append((c.x, c.y, c.h, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.gz,
+                                             cv * math.cos(c.h), cv * math.sin(c.h)))
+            else:
+                objs += [(c.x, c.y, c.h, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.gz,
+                          (-2.2 if c.rev > 0 else c.v) * math.cos(c.h),
+                          (-2.2 if c.rev > 0 else c.v) * math.sin(c.h)) for c in sim.traffic.cars
+                         if (c.x - bx0) ** 2 + (c.y - by0) ** 2 < r2]
+            if pgrid is not None:
+                for gx in range(cx0 - cr, cx0 + cr + 1):
+                    for gy in range(cy0 - cr, cy0 + cr + 1):
+                        for p in pgrid.get((gx, gy), ()):
+                            if (p.x - bx0) ** 2 + (p.y - by0) ** 2 < r2:
+                                objs.append((p.x, p.y, 0.0, 0.5, 0.4, p.gz, 0.0, 0.0))
+            else:
+                objs += [(p.x, p.y, 0.0, 0.5, 0.4, p.gz, 0.0, 0.0) for p in sim.peds.list
+                         if p.mode in ("walk", "flee", "rage", "brawl") and (p.x - bx0) ** 2 + (p.y - by0) ** 2 < r2]
             if sim.mode == "foot" and sim.walker is not None:
                 p = sim.walker
-                objs.append((p.x, p.y, 0.0, 0.5, 0.4, p.az, 0.0, 0.0))
+                if (p.x - bx0) ** 2 + (p.y - by0) ** 2 < r2:
+                    objs.append((p.x, p.y, 0.0, 0.5, 0.4, p.az, 0.0, 0.0))
+        if not objs:
+            return []
+        seg_u = getattr(ln, "_seg_u", None)
+        if seg_u is None:
+            pts, cum = ln.pts, ln.cum
+            seg_u = []
+            for k_ in range(len(pts) - 1):
+                sl = cum[k_ + 1] - cum[k_]
+                if sl > 0:
+                    (ax, ay), (bx_, by_) = pts[k_], pts[k_ + 1]
+                    seg_u.append((ax, ay, (bx_ - ax) / sl, (by_ - ay) / sl, sl, cum[k_]))
+                else:
+                    seg_u.append(None)
+            ln._seg_u = seg_u
+        k0 = max(0, bus.i - 2)
+        nseg = len(seg_u)
+        cum = ln.cum
+        bus_s = bus.s
+        baz = b.az
         out = []
         for x, y, h, hw, hl, z, vx, vy in objs:
-            if (x - b.x) ** 2 + (y - b.y) ** 2 > r2:
+            if (x - bx0) ** 2 + (y - by0) ** 2 > r2:
                 continue
-            if b.az is not None and z is not None and abs(b.az - z) > 3.0:
+            if baz is not None and z is not None and abs(baz - z) > 3.0:
                 continue
+            ch, sh = (1.0, 0.0) if h == 0.0 else (math.cos(h), math.sin(h))
             best = None
-            k = max(0, bus.i - 2)
-            while k < len(ln.pts) - 1 and ln.cum[k] < bus.s + reach + L + hl:
-                (ax, ay), (bx_, by_) = ln.pts[k], ln.pts[k + 1]
-                sl = ln.cum[k + 1] - ln.cum[k]
-                if sl > 0:
-                    ux, uy = (bx_ - ax) / sl, (by_ - ay) / sl
-                    t = (x - ax) * ux + (y - ay) * uy
+            best_abs_lt = 1e18
+            slim = bus_s + reach + L + hl
+            k = k0
+            while k < nseg and cum[k] < slim:
+                su = seg_u[k]
+                if su is not None:
+                    ax, ay, ux, uy, sl, ck = su
+                    dx_, dy_ = x - ax, y - ay
+                    t = dx_ * ux + dy_ * uy
                     if -1.0 <= t <= sl + 1.0:
-                        lt = -(x - ax) * uy + (y - ay) * ux
-                        if best is None or abs(lt) < abs(best[1]):
-                            ca, sa = abs(math.cos(h) * ux + math.sin(h) * uy), abs(-math.sin(h) * ux + math.cos(h) * uy)
-                            best = (ln.cum[k] + t, lt, ca * hw + sa * hl, ca * hl + sa * hw, max(0.0, vx * ux + vy * uy))
+                        lt = -dx_ * uy + dy_ * ux
+                        alt = abs(lt)
+                        if alt < best_abs_lt:
+                            best_abs_lt = alt
+                            ca = abs(ch * ux + sh * uy)
+                            sa = abs(-sh * ux + ch * uy)
+                            sp_along = vx * ux + vy * uy
+                            best = (ck + t, lt, ca * hw + sa * hl, ca * hl + sa * hw, sp_along if sp_along > 0.0 else 0.0)
                 k += 1
-            if best is not None and best[0] + best[3] > bus.s - L - rear:          # not yet wholly behind the bus
-                out.append((best[0] - best[3] - bus.s - L, best[1], best[2], best[4]))
+            if best is not None and best[0] + best[3] > bus_s - L - rear:          # not yet wholly behind the bus
+                out.append((best[0] - best[3] - bus_s - L, best[1], best[2], best[4]))
         return out
 
     def _blocked(self, bus, extra=0.0, standing=False, moving=False):

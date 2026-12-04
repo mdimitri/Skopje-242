@@ -1,0 +1,730 @@
+"""Dense-traffic, day-night cycle CPU + GPU profiler for Skopje 242.
+
+Wraps the game from outside (zero game code modifications required for baselines):
+- Loads the real baked Skopje world with maximum traffic & pedestrian density (3.0x) and max detail.
+- Warms up at peak rush hour (17:30) until traffic and pedestrians densify.
+- Cycles through a full 24-hour day-night cycle over at least --duration wall-clock seconds (default 12s).
+- Records per-frame exclusive CPU spans, draw call counters, worker IPC compute/wait + worker CPU time,
+  OpenGL GL_TIMESTAMP pass intervals (--gpu), live nvidia-smi GPU telemetry, cProfile (--prof),
+  and optional day/dusk/night reference screenshots (--shots).
+"""
+import argparse
+from contextlib import contextmanager
+import cProfile
+import ctypes
+import json
+import os
+import pstats
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.append(os.path.join(ROOT, "tools"))
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--res", default="1920x1080", help="internal render resolution (e.g. 1920x1080 or 3840x2160)")
+ap.add_argument("--view", default="chase", choices=("chase", "top"), help="3rd-person chase or top-down view")
+ap.add_argument("--mode", default="car", choices=("car", "foot"))
+ap.add_argument("--duration", type=float, default=12.0, help="measured day-night cycle wall-clock duration in seconds")
+ap.add_argument("--warm", type=int, default=240, help="minimum warmup frames before waiting for traffic densification")
+ap.add_argument("--warm-max", type=int, default=420, help="maximum warmup frames")
+ap.add_argument("--aa", type=int, default=1, help="AA mode index (0=off, 1=MSAA4x, 2=FXAA, 3=MSAA4x+FXAA)")
+ap.add_argument("--dof", type=int, default=1, help="1=DOF on (strength 1.0), 0=DOF off")
+ap.add_argument("--gpu", action="store_true", help="enable OpenGL GL_TIMESTAMP GPU pass timings")
+ap.add_argument("--prof", action="store_true", help="enable cProfile during the measured window")
+ap.add_argument("--mute", action="store_true", help="mute audio (default: audio enabled)")
+ap.add_argument("--shots", default="", help="prefix to save day/dusk/night PNG screenshots")
+ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
+a = ap.parse_args()
+
+rw, rh = (int(v) for v in a.res.lower().split("x"))
+
+game = ["main.py", "--test", "30000", "--world", os.path.join(ROOT, "data", "cache", "world"), "--hour", "17.5"]
+os.environ["SK242_PERF_KEEP_MODE"] = "1"
+if a.mute:
+    game.append("--mute")
+if a.mode == "car":
+    game.append("--car")
+else:
+    game.append("--walker")
+sys.argv = game
+os.chdir(ROOT)
+
+import gpu_choice  # noqa: E402
+gpu_choice.prepare()
+
+import pyray as rl  # noqa: E402
+from perf_gl import GpuTimeline  # noqa: E402
+try:
+    import fastrl  # noqa: F401,E402
+except ImportError:
+    pass
+
+_scf = rl.set_config_flags
+rl.set_config_flags = lambda f: _scf(f & ~rl.FLAG_VSYNC_HINT)
+_stf = rl.set_target_fps
+rl.set_target_fps = lambda n: _stf(0)
+
+import settings as settings_mod  # noqa: E402
+if (rw, rh) not in settings_mod.RESOLUTIONS:
+    raise SystemExit(f"Resolution {(rw, rh)} not in settings.RESOLUTIONS: {settings_mod.RESOLUTIONS}")
+res_idx = settings_mod.RESOLUTIONS.index((rw, rh))
+
+_sinit = settings_mod.Settings.__init__
+effective_settings = {}
+
+
+def _settings(self, *x, **kw):
+    _sinit(self, *x, **kw)
+    self["resolution"] = res_idx
+    self["fullscreen"] = False
+    self["debug_chase"] = a.view == "chase"
+    self["traffic"] = len(settings_mod.DENSITY) - 1
+    self["peds"] = len(settings_mod.DENSITY) - 1
+    self["detail"] = len(settings_mod.DETAIL) - 1
+    self["character_detail"] = len(settings_mod.CHARACTER_DETAIL) - 1
+    self["material_pack"] = len(settings_mod.MATERIAL_PACKS) - 1
+    self["aa"] = a.aa
+    self["scale"] = 1
+    self["smog"] = True
+    self["smog_level"] = 0.8
+    self["pollution"] = 1.0
+    self["car_gloss"] = True
+    self["car_gloss_k"] = 1.0
+    self["dof"] = bool(a.dof)
+    self["dof_k"] = 1.0 if a.dof else 0.0
+    self["dof_g"] = 0.4
+    if not effective_settings:
+        effective_settings.update({
+            k: self[k] for k in (
+                "resolution", "scale", "aa", "detail", "character_detail",
+                "material_pack", "fullscreen", "smog", "car_gloss",
+                "traffic", "peds", "dof", "dof_k", "time_speed",
+            )
+        })
+        effective_settings["res_px"] = [rw, rh]
+
+
+settings_mod.Settings.__init__ = _settings
+
+import main as M  # noqa: E402
+import raylib  # noqa: E402
+
+
+# ---- Windows process CPU time helper (for measuring traffic worker process CPU too) ----
+def _proc_cpu_seconds(pid):
+    if os.name != "nt" or not pid:
+        return None
+    try:
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x0400, False, int(pid))  # PROCESS_QUERY_INFORMATION
+        if not h:
+            return None
+        try:
+            class FT(ctypes.Structure):
+                _fields_ = [("lo", ctypes.c_uint32), ("hi", ctypes.c_uint32)]
+            c, e, k, u = FT(), FT(), FT(), FT()
+            if not k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+                return None
+            kt = (k.hi << 32) | k.lo
+            ut = (u.hi << 32) | u.lo
+            return (kt + ut) * 1e-7
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return None
+
+
+# ---- Background nvidia-smi GPU telemetry sampler ----
+gpu_hw_samples = []
+_hw_stop = threading.Event()
+_hw_active = threading.Event()
+
+
+def _hw_sampler():
+    cmd = [
+        "nvidia-smi",
+        "--query-gpu=utilization.gpu,utilization.memory,memory.used,clocks.current.graphics,power.draw,temperature.gpu",
+        "--format=csv,noheader,nounits",
+    ]
+    while not _hw_stop.is_set():
+        if _hw_active.is_set():
+            try:
+                out = subprocess.check_output(cmd, text=True, timeout=1.5, creationflags=0x08000000).strip()
+                parts = [float(x.strip()) for x in out.splitlines()[0].split(",")]
+                gpu_hw_samples.append({
+                    "t": time.perf_counter(),
+                    "gpu_util_pct": parts[0],
+                    "mem_util_pct": parts[1],
+                    "vram_mb": parts[2],
+                    "gpu_clk_mhz": parts[3],
+                    "power_w": parts[4],
+                    "temp_c": parts[5],
+                })
+            except Exception:
+                pass
+        _hw_stop.wait(0.25)
+
+
+_hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
+_hw_thread.start()
+
+# ---- Frame / Span / GPU / Draw Call state ----
+frames, cur = [], {}
+exclusive, span_path, scopes = {}, [], []
+worker = {}
+gpu = None
+gpu_error = None
+sim_ref = [None]
+present_ref = [None]
+renderer_ref = [None]
+
+state = {
+    "n": 0, "t": None, "ready": None,
+    "measuring": False, "t_m0": None, "t_m1": None,
+    "c0": None, "c1": None, "tm0": None, "tm1": None,
+    "wc0": None, "wc1": None, "wpid": None,
+    "f0": 0, "startup_s": 0.0, "warm_frames": 0, "warm_s": 0.0,
+    "t_ready": None,
+    "shots_done": set(),
+    "rt_size": None, "win_size": None,
+}
+
+_orig_present_activate = M.present_mod.Present.activate
+
+
+def _wrap_present_activate(self, w, h):
+    present_ref[0] = self
+    res = _orig_present_activate(self, w, h)
+    if state["rt_size"] is None and self.rt is not None:
+        state["rt_size"] = [self.rt.texture.width, self.rt.texture.height]
+        state["win_size"] = [M.present_mod._orig_w(), M.present_mod._orig_h()]
+    return res
+
+
+M.present_mod.Present.activate = _wrap_present_activate
+
+
+@contextmanager
+def span(name):
+    span_path.append(name)
+    key = "/".join(span_path)
+    scope = [time.perf_counter_ns(), 0]
+    scopes.append(scope)
+    try:
+        yield
+    finally:
+        elapsed = time.perf_counter_ns() - scope[0]
+        exclusive[key] = exclusive.get(key, 0) + elapsed - scope[1]
+        scopes.pop()
+        span_path.pop()
+        if scopes:
+            scopes[-1][1] += elapsed
+
+
+calls = {"draw": 0, "instanced": 0}
+for mod, names in (
+    (rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")),
+    (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced")),
+):
+    for nm in names:
+        f0 = getattr(mod, nm)
+        is_inst = "instanced" in nm.lower()
+
+        def wrap(*x, _f=f0, _inst=is_inst):
+            calls["draw"] += 1
+            if _inst:
+                calls["instanced"] += 1
+            return _f(*x)
+
+        setattr(mod, nm, wrap)
+
+
+def gpu_timeline():
+    global gpu, gpu_error
+    if a.gpu and state["measuring"]:
+        if gpu is None and gpu_error is None:
+            try:
+                gpu = GpuTimeline()
+            except RuntimeError as exc:
+                gpu_error = str(exc)
+        if gpu is not None and gpu.marks is None:
+            gpu.collect()
+            gpu.start()
+        return gpu
+    return None
+
+
+# ---- Hook Sim.update to drive day-night cycle and record population ----
+_sim_update = M.Sim.update
+
+
+def _bench_sim_update(self, dt, inp, steps):
+    sim_ref[0] = self
+    if state["measuring"]:
+        elapsed = time.perf_counter() - state["t_m0"]
+        progress = min(1.0, elapsed / max(0.01, a.duration))
+        # Sweep full 24h: 12:00 (noon) -> 18:00 (dusk) -> 00:00 (night) -> 06:00 (dawn) -> 12:00
+        self.clock.hour = (12.0 + 24.0 * progress) % 24.0
+    elif state["ready"] is not None:
+        # Hold peak rush hour during warm-up so traffic & peds densify maximally
+        self.clock.hour = 17.5
+    res = _sim_update(self, dt, inp, steps)
+    cur["hour"] = round(self.clock.hour, 3)
+    cur["dark"] = round(self.clock.dark, 3)
+    cur["cars"] = len(self.traffic.cars)
+    cur["car_target"] = self.traffic.target
+    cur["peds"] = len(self.peds.list)
+    cur["ped_target"] = self.peds.target
+    cur["bodies"] = len(self.bodies)
+    return res
+
+
+M.Sim.update = _bench_sim_update
+
+# ---- Hook Guard.run & subsystem methods ----
+orig_run = M.Guard.run
+errors = {}
+
+
+def run(self, nm, fn, *x, **kw):
+    t0 = time.perf_counter()
+    e0 = self.errors.get(nm, 0)
+    c0 = calls["draw"]
+    try:
+        if a.gpu and nm in ("stream", "farprep", "sun", "nightprep", "night", "particles", "smog", "hud"):
+            tl = gpu_timeline()
+            if tl is not None:
+                tl.mark("pre_" + nm)
+        with span(nm):
+            result = orig_run(self, nm, fn, *x, **kw)
+        if gpu is not None and nm in ("stream", "farprep", "sun", "nightprep", "render", "night", "particles", "smog", "hud"):
+            gpu.mark("scene" if nm == "render" else nm)
+        return result
+    finally:
+        cur[nm] = cur.get(nm, 0.0) + (time.perf_counter() - t0) * 1000
+        if calls["draw"] != c0:
+            cur["calls_" + nm] = cur.get("calls_" + nm, 0) + calls["draw"] - c0
+        if self.errors.get(nm, 0) != e0:
+            errors[nm] = errors.get(nm, 0) + 1
+
+
+M.Guard.run = run
+
+
+def _sub(modname, cls, meth):
+    try:
+        C = getattr(__import__(modname), cls)
+        f0 = getattr(C, meth)
+    except (ImportError, AttributeError):
+        return
+    tagn = f"{modname}.{cls}.{meth}" if meth == "update" else f"{modname}.{meth}"
+
+    def w(*x, **kw):
+        if modname == "render" and cls == "Renderer" and renderer_ref[0] is None:
+            renderer_ref[0] = x[0]
+        t0, c0 = time.perf_counter(), calls["draw"]
+        try:
+            if gpu is not None and modname == "present" and meth == "end":
+                gpu.mark("ui_before_composite")
+            with span(tagn):
+                result = f0(*x, **kw)
+            if modname == "trafficproc" and x[0].ok:
+                worker.update(compute_ms=x[0].ms, wait_ms=x[0].wait_ms)
+                if state["wpid"] is None and getattr(x[0], "proc", None) is not None:
+                    state["wpid"] = x[0].proc.pid
+            return result
+        finally:
+            cur[tagn] = cur.get(tagn, 0.0) + (time.perf_counter() - t0) * 1000
+            if calls["draw"] != c0:
+                cur["calls_" + tagn] = cur.get("calls_" + tagn, 0) + calls["draw"] - c0
+
+    setattr(C, meth, w)
+
+
+for module, cls, methods in (
+    ("render", "Renderer", "_actors _decals _overview _collect_models _visible_meshes _shadow_batch _proj_shadow _shots _balls _draw_vehicle_models _draw_ped_models prepare_far draw"),
+    ("render", "Batch", "flush"),
+    ("farview", "FarView", "prepare draw windows"),
+    ("present", "Present", "activate begin ui_layer end"),
+    ("selfie", "Selfie", "sky haze overlay chase"),
+    ("poi", "Pois", "draw"),
+    ("fx", "Particles", "draw update"),
+    ("bake", "Streamer", "update _load_meshes _bake _evict _flush_decals"),
+    ("night", "Night", "prepare draw _beam _glow _seen _lights"),
+    ("lightmap", "LightMap", "render overlay windows _update_overlay"),
+    ("sunshadow", "SunShadow", "update _draw_depth _step_job"),
+    ("actors", "Traffic", "update"),
+    ("actors", "Peds", "update"),
+    ("actors", "Sim", "_dispatch _parked _traffic_crashes _swing_tick"),
+    ("actors", "Walker", "update"),
+    ("trafficproc", "TrafficProc", "step"),
+    ("clock", "GameClock", "update"),
+    ("stations", "Stations", "update"),
+    ("services", "Services", "update"),
+    ("chaos", "Chaos", "update"),
+    ("transit", "Transit", "update"),
+    ("compounds", "Compounds", "update"),
+    ("kids", "Kids", "update"),
+    ("dogs", "Dogs", "update"),
+    ("birds", "Birds", "update"),
+    ("rentals", "Rentals", "update"),
+    ("works", "Works", "update"),
+    ("projectiles", "Projectiles", "update"),
+    ("trains", "Trains", "update draw"),
+    ("signals", "Signals", "update draw"),
+    ("audio", "Audio", "update"),
+    ("hud", "Hud", "draw"),
+):
+    for method in methods.split():
+        _sub(module, cls, method)
+
+import gc  # noqa: E402
+_gc_t = [0.0]
+
+
+def _gccb(phase, info):
+    if phase == "start":
+        _gc_t[0] = time.perf_counter()
+    else:
+        k = f"gc{info['generation']}"
+        cur[k] = cur.get(k, 0.0) + (time.perf_counter() - _gc_t[0]) * 1000
+
+
+gc.callbacks.append(_gccb)
+
+prof = cProfile.Profile() if a.prof else None
+_log0 = M.log
+
+
+def _log(msg):
+    if "[game] ready" in str(msg) and state["ready"] is None:
+        state["ready"] = state["n"]
+        state["t_ready"] = time.perf_counter()
+        state["startup_s"] = state["t_ready"] - t_start
+    return _log0(msg)
+
+
+M.log = _log
+
+_bd = rl.begin_drawing
+_close = rl.close_window
+_ed = rl.end_drawing
+
+
+def begin_drawing():
+    tl = gpu_timeline()
+    if tl is not None:
+        tl.mark("before_scene")
+    return _bd()
+
+
+def close_window():
+    if gpu is not None:
+        gpu.collect(wait=True)
+    if prof:
+        prof.disable()
+    return _close()
+
+
+def _maybe_shot():
+    if not a.shots or not state["measuring"]:
+        return
+    h = cur.get("hour", 12.0)
+    targets = (("day", 13.0), ("dusk", 19.0), ("night", 23.5))
+    for label, th in targets:
+        if label not in state["shots_done"] and abs(h - th) < 0.45:
+            state["shots_done"].add(label)
+            try:
+                img = rl.load_image_from_screen()
+                outp = f"{a.shots}_{label}.png"
+                os.makedirs(os.path.dirname(os.path.abspath(outp)), exist_ok=True)
+                rl.export_image(img, outp)
+                rl.unload_image(img)
+            except Exception:
+                pass
+
+
+def end_drawing():
+    global cur
+    _maybe_shot()
+    t0 = time.perf_counter()
+    if gpu is not None:
+        gpu.finish(cur)
+    with span("swap"):
+        r = _ed()
+    t1 = time.perf_counter()
+    cur["swap"] = (t1 - t0) * 1000
+    if renderer_ref[0] is not None:
+        cur["drawn_chunks"] = renderer_ref[0].drawn_chunks
+        cur["drawn_meshes"] = renderer_ref[0].drawn_meshes
+    if state["t"] is not None:
+        cur["frame"] = (t1 - state["t"]) * 1000
+        cur["calls"] = calls["draw"]
+        cur["instanced_calls"] = calls["instanced"]
+        cur["exclusive_ms"] = {k: round(v / 1e6, 4) for k, v in exclusive.items()}
+        cur["worker_ms"] = dict(worker)
+        if state["measuring"]:
+            cur["t_rel"] = round(t1 - state["t_m0"], 4)
+            frames.append(cur)
+    state["t"] = t1
+    cur = {}
+    exclusive.clear()
+    worker.clear()
+    calls["draw"] = 0
+    calls["instanced"] = 0
+    state["n"] += 1
+
+    # Transition from warmup -> measured day-night cycle once traffic densifies
+    if state["ready"] is not None and not state["measuring"]:
+        wf = state["n"] - state["ready"]
+        sim = sim_ref[0]
+        dense = False
+        if sim is not None and wf >= a.warm:
+            cars = len(sim.traffic.cars)
+            ctgt = max(1, sim.traffic.target)
+            peds = len(sim.peds.list)
+            ptgt = max(1, sim.peds.target)
+            if (cars >= 0.80 * ctgt and peds >= 0.70 * ptgt) or wf >= a.warm_max:
+                dense = True
+        if dense:
+            state["measuring"] = True
+            state["warm_frames"] = wf
+            state["warm_s"] = t1 - state["t_ready"]
+            state["t_m0"] = t1
+            state["c0"] = time.process_time()
+            state["tm0"] = time.thread_time()
+            if sim is not None and getattr(sim, "tproc", None) is not None:
+                ws = getattr(sim.tproc, "ws", None) or getattr(sim.tproc, "workers", None) or []
+                state["wpids"] = [w.proc.pid for w in ws if getattr(w, "proc", None) is not None and w.proc.pid]
+            state["wc0"] = sum(v for v in (_proc_cpu_seconds(p) for p in state.get("wpids", ())) if v is not None) if state.get("wpids") else None
+            _hw_active.set()
+            if prof:
+                prof.enable()
+            print(f"[bench] warmup done ({wf} frames, {state['warm_s']:.1f}s) -> cars={len(sim.traffic.cars)}/{sim.traffic.target}, "
+                  f"peds={len(sim.peds.list)}/{sim.peds.target}; starting {a.duration:.1f}s 24h cycle...", flush=True)
+    elif state["measuring"]:
+        state["t_m1"] = t1
+        state["c1"] = time.process_time()
+        state["tm1"] = time.thread_time()
+        if t1 - state["t_m0"] >= a.duration:
+            state["wc1"] = sum(v for v in (_proc_cpu_seconds(p) for p in state.get("wpids", ())) if v is not None) if state.get("wpids") else None
+            _hw_active.clear()
+            if gpu is not None:
+                gpu.collect(wait=True)
+            if prof:
+                prof.disable()
+            raise SystemExit(0)
+    return r
+
+
+rl.begin_drawing = begin_drawing
+rl.close_window = close_window
+rl.end_drawing = end_drawing
+
+
+def _no_hard_exit(code=0):
+    raise SystemExit(code)
+
+
+os._exit = _no_hard_exit
+
+t_start = time.perf_counter()
+exit_code = 0
+try:
+    M.main()
+except SystemExit as exc:
+    exit_code = exc.code or 0
+finally:
+    _hw_stop.set()
+    if prof:
+        prof.disable()
+
+if not frames:
+    raise SystemExit(f"[bench] no measured frames (exit={exit_code})")
+
+ft = [f["frame"] for f in frames]
+q = sorted(ft)
+n = len(ft)
+wall = (state["t_m1"] - state["t_m0"]) if (state["t_m1"] and state["t_m0"]) else sum(ft) / 1000.0
+cpu_proc = (state["c1"] - state["c0"]) if (state["c1"] is not None and state["c0"] is not None) else 0.0
+cpu_main = (state["tm1"] - state["tm0"]) if (state["tm1"] is not None and state["tm0"] is not None) else 0.0
+cpu_worker = (state["wc1"] - state["wc0"]) if (state["wc1"] is not None and state["wc0"] is not None) else None
+
+# Aggregate exclusive spans
+all_spans = sorted({k for f in frames for k in f.get("exclusive_ms", {})})
+excl_mean = {k: round(sum(f["exclusive_ms"].get(k, 0.0) for f in frames) / n, 3) for k in all_spans}
+excl_p95 = {}
+for k in all_spans:
+    vals = sorted(f["exclusive_ms"].get(k, 0.0) for f in frames)
+    excl_p95[k] = round(vals[min(n - 1, int(n * 0.95))], 3)
+
+# Aggregate inclusive keys
+inc_keys = sorted({k for f in frames for k in f if isinstance(f[k], (int, float)) and k not in ("frame", "t_rel", "hour", "dark")})
+inc_mean = {k: round(sum(f.get(k, 0.0) for f in frames) / n, 3) for k in inc_keys}
+
+# Day / Dusk / Night phase split
+def _phase(h):
+    if 8.0 <= h < 17.5:
+        return "day"
+    if (5.5 <= h < 8.0) or (17.5 <= h < 20.5):
+        return "twilight"
+    return "night"
+
+
+phases = {}
+for ph in ("day", "twilight", "night"):
+    pf = [f for f in frames if _phase(f.get("hour", 12.0)) == ph]
+    if pf:
+        pft = sorted(f["frame"] for f in pf)
+        pn = len(pft)
+        phases[ph] = {
+            "frames": pn,
+            "mean_ms": round(statistics.mean(pft), 2),
+            "median_ms": round(statistics.median(pft), 2),
+            "p95_ms": round(pft[min(pn - 1, int(pn * 0.95))], 2),
+            "p99_ms": round(pft[min(pn - 1, int(pn * 0.99))], 2),
+            "fps": round(1000.0 / statistics.mean(pft), 1),
+            "pct_under_16_7": round(100.0 * sum(1 for x in pft if x <= 16.67) / pn, 1),
+            "mean_calls": round(statistics.mean(f.get("calls", 0) for f in pf), 1),
+            "mean_cars": round(statistics.mean(f.get("cars", 0) for f in pf), 1),
+            "mean_peds": round(statistics.mean(f.get("peds", 0) for f in pf), 1),
+        }
+
+# GPU timestamp summary
+gpu_frames = [f["gpu_ms"] for f in frames if "gpu_ms" in f]
+gpu_summary = {}
+if gpu_frames:
+    gkeys = sorted({k for g in gpu_frames for k in g})
+    gpu_summary = {
+        "covered_frames": len(gpu_frames),
+        "total_frames": n,
+        "passes_mean_ms": {k: round(sum(g.get(k, 0.0) for g in gpu_frames) / len(gpu_frames), 3) for k in gkeys},
+        "total_mean_ms": round(sum(sum(g.values()) for g in gpu_frames) / len(gpu_frames), 3),
+        "passes_by_phase": {},
+    }
+    for ph in ("day", "twilight", "night"):
+        pg = [f["gpu_ms"] for f in frames if "gpu_ms" in f and _phase(f.get("hour", 12.0)) == ph]
+        if pg:
+            gpu_summary["passes_by_phase"][ph] = {
+                k: round(sum(g.get(k, 0.0) for g in pg) / len(pg), 3) for k in gkeys
+            }
+
+# Hardware nvidia-smi summary
+hw_summary = {}
+if gpu_hw_samples:
+    for k in ("gpu_util_pct", "mem_util_pct", "vram_mb", "gpu_clk_mhz", "power_w", "temp_c"):
+        vals = [s[k] for s in gpu_hw_samples]
+        hw_summary[k] = {
+            "mean": round(statistics.mean(vals), 1),
+            "max": round(max(vals), 1),
+            "min": round(min(vals), 1),
+        }
+
+one_pct_count = max(1, n // 100)
+one_pct_low_ms = statistics.mean(q[-one_pct_count:])
+
+out = {
+    "tag": a.tag,
+    "view": a.view,
+    "mode": a.mode,
+    "res_req": [rw, rh],
+    "rt_size": state["rt_size"],
+    "win_size": state["win_size"],
+    "renderer": gpu_choice.active,
+    "settings": effective_settings,
+    "startup_s": round(state["startup_s"], 2),
+    "warm_frames": state["warm_frames"],
+    "warm_s": round(state["warm_s"], 2),
+    "wall_s": round(wall, 3),
+    "frames": n,
+    "frame_ms": {
+        "mean": round(statistics.mean(ft), 2),
+        "median": round(statistics.median(ft), 2),
+        "p90": round(q[min(n - 1, int(n * 0.90))], 2),
+        "p95": round(q[min(n - 1, int(n * 0.95))], 2),
+        "p99": round(q[min(n - 1, int(n * 0.99))], 2),
+        "one_pct_low_ms": round(one_pct_low_ms, 2),
+        "worst": round(q[-1], 2),
+        "pct_under_16_7": round(100.0 * sum(1 for x in ft if x <= 16.67) / n, 1),
+    },
+    "fps": {
+        "mean": round(n / wall, 1),
+        "median": round(1000.0 / statistics.median(ft), 1),
+        "p95": round(1000.0 / q[min(n - 1, int(n * 0.95))], 1),
+        "one_pct_low": round(1000.0 / one_pct_low_ms, 1),
+    },
+    "cpu": {
+        "main_thread_ms_per_frame": round(cpu_main * 1000.0 / n, 2),
+        "main_thread_util_pct": round(100.0 * cpu_main / max(0.001, wall), 1),
+        "process_cores_busy": round(cpu_proc / max(0.001, wall), 2),
+        "worker_cores_busy": round(cpu_worker / max(0.001, wall), 2) if cpu_worker is not None else None,
+        "total_cores_busy": round((cpu_proc + (cpu_worker or 0.0)) / max(0.001, wall), 2),
+        "cpu_count": os.cpu_count(),
+    },
+    "population": {
+        "cars": [min(f.get("cars", 0) for f in frames), max(f.get("cars", 0) for f in frames)],
+        "car_target": [min(f.get("car_target", 0) for f in frames), max(f.get("car_target", 0) for f in frames)],
+        "peds": [min(f.get("peds", 0) for f in frames), max(f.get("peds", 0) for f in frames)],
+        "ped_target": [min(f.get("ped_target", 0) for f in frames), max(f.get("ped_target", 0) for f in frames)],
+        "bodies": [min(f.get("bodies", 0) for f in frames), max(f.get("bodies", 0) for f in frames)],
+    },
+    "phases": phases,
+    "exclusive_mean_ms": excl_mean,
+    "exclusive_p95_ms": excl_p95,
+    "inclusive_mean": inc_mean,
+    "gpu_timeline": gpu_summary,
+    "gpu_error": gpu_error,
+    "gpu_hw": hw_summary,
+    "gpu_hw_samples": gpu_hw_samples,
+    "errors": errors,
+    "samples": frames,
+}
+
+if prof:
+    os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+    prof.dump_stats(os.path.join(ROOT, "logs", f"bench_{a.tag}.prof"))
+    st = pstats.Stats(prof)
+    rows_tot = sorted(st.stats.items(), key=lambda kv: -kv[1][2])[:50]
+    rows_cum = sorted(st.stats.items(), key=lambda kv: -kv[1][3])[:50]
+    out["top_tottime"] = [
+        [f"{os.path.basename(k[0])}:{k[1]} {k[2]}", v[1], round(v[2] * 1000 / n, 3), round(v[3] * 1000 / n, 3)]
+        for k, v in rows_tot
+    ]
+    out["top_cumtime"] = [
+        [f"{os.path.basename(k[0])}:{k[1]} {k[2]}", v[1], round(v[2] * 1000 / n, 3), round(v[3] * 1000 / n, 3)]
+        for k, v in rows_cum
+    ]
+
+os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+out_path = os.path.join(ROOT, "logs", f"bench_{a.tag}.json")
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(out, f, indent=1, ensure_ascii=False)
+
+print(f"\n=== BENCHMARK {a.tag} ({rw}x{rh}, rt={state['rt_size']}, view={a.view}) ===")
+print(f"Wall: {wall:.2f}s | Frames: {n} | Mean FPS: {out['fps']['mean']} | Median FPS: {out['fps']['median']} | 1% Low FPS: {out['fps']['one_pct_low']}")
+print(f"Frame ms: mean={out['frame_ms']['mean']} median={out['frame_ms']['median']} p95={out['frame_ms']['p95']} p99={out['frame_ms']['p99']} worst={out['frame_ms']['worst']} | <=16.67ms: {out['frame_ms']['pct_under_16_7']}%")
+print(f"CPU: main_thread={out['cpu']['main_thread_ms_per_frame']}ms/f ({out['cpu']['main_thread_util_pct']}%) | proc={out['cpu']['process_cores_busy']} cores | worker={out['cpu']['worker_cores_busy']} cores")
+if hw_summary:
+    print(f"GPU HW: util={hw_summary['gpu_util_pct']['mean']}% (max {hw_summary['gpu_util_pct']['max']}%) | mem={hw_summary['mem_util_pct']['mean']}% | VRAM={hw_summary['vram_mb']['mean']}MB | clk={hw_summary['gpu_clk_mhz']['mean']}MHz | pwr={hw_summary['power_w']['mean']}W")
+print(f"Pop: cars={out['population']['cars']} peds={out['population']['peds']} bodies={out['population']['bodies']} | draw_calls/f={inc_mean.get('calls', 0)} (instanced={inc_mean.get('instanced_calls', 0)})")
+print("Phases:", {k: f"{v['mean_ms']}ms ({v['fps']}fps, {v['pct_under_16_7']}%<=16.7ms)" for k, v in phases.items()})
+print("Top exclusive CPU spans (ms/frame):")
+for k, v in sorted(excl_mean.items(), key=lambda kv: -kv[1])[:18]:
+    print(f"  {v:7.3f} ms  (p95 {excl_p95[k]:7.3f})  {k}")
+if gpu_summary:
+    print(f"GPU GL_TIMESTAMP passes (total mean {gpu_summary['total_mean_ms']} ms, {gpu_summary['covered_frames']}/{n} frames):")
+    for k, v in sorted(gpu_summary["passes_mean_ms"].items(), key=lambda kv: -kv[1]):
+        print(f"  {v:7.3f} ms  {k}")
+if prof:
+    print("Top cProfile tottime (own ms/f, cum ms/f, calls):")
+    for r in out["top_tottime"][:20]:
+        print(f"  {r[2]:7.3f}  {r[3]:7.3f}  {r[1]:8d}  {r[0]}")
+print("Wrote:", out_path)
+if errors:
+    print("WARNING errors:", errors)
+    raise SystemExit(1)

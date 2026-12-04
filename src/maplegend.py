@@ -45,10 +45,17 @@ def _col(c, a):
 
 
 def _outline(pts, col, w, ok=lambda q: True):
-    for i in range(len(pts)):
-        a, b = pts[i], pts[(i + 1) % len(pts)]
+    import raylib as RL
+    RL.rlSetTexture(0)
+    RL.rlBegin(RL.RL_LINES)
+    RL.rlColor4ub(col.r, col.g, col.b, col.a)
+    v2 = RL.rlVertex2f
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
         if ok(a) and ok(b):
-            rl.draw_line_ex(rl.Vector2(*a), rl.Vector2(*b), w, col)
+            v2(a[0], a[1]); v2(b[0], b[1])
+    RL.rlEnd()
 
 
 def _circle_pts(x, y, r, to):

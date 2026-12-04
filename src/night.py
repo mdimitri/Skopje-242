@@ -4,9 +4,11 @@ import math
 import time
 
 import pyray as rl
+import raylib as RL
 
 import carmesh
 import clock
+import fx
 import vehicles
 import gl3d
 import carbody
@@ -21,9 +23,9 @@ def _col(r, g, b, a):
     return rl.Color(int(r), int(g), int(b), int(max(0, min(255, a))))
 
 
-FAR_LIGHT2 = 45.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
+FAR_LIGHT2 = 32.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
 NEON_OUT, NEON_WIDTH = 0.05, 1.0                              # m: underglow strip centre beyond the doors, and its width
-LIGHT_CARS = 110                                              # most cars that get headlight beams and glows in one frame
+LIGHT_CARS = 44                                               # most cars that get headlight beams and glows in one frame
 
 
 class Night:
@@ -56,112 +58,233 @@ class Night:
 
     def _seen(self, cam, x, z, y):
         """False when a building wall stands between the camera and the point (x, height y, z)."""
-        p = cam.position
-        px, py, pz = p.x, p.y, p.z
-        key = (round(px), round(py), round(pz))          # 1 m steps: a moving camera reuses the answers for a few frames
+        px, py, pz = self._cp
+        key = (int(px) >> 1, int(py) >> 1, int(pz) >> 1)   # 2 m steps: a moving camera reuses visibility for several frames
         if key != self.vis_cam:
             self.vis, self.vis_cam = {}, key
-        k = (round(x, 1), round(z, 1), round(y, 1))
+        k = (int(x * 2.0), int(z * 2.0), int(y * 2.0))
         r = self.vis.get(k)
         if r is not None:
             return r
         dx, dz, dy = x - px, z - pz, y - py
-        n = max(1, int(math.hypot(dx, dz) / (OG * 0.5)))
-        cells = {(int((px + dx * i / n) // OG), int((pz + dz * i / n) // OG)) for i in range(n + 1)}
+        dist = math.hypot(dx, dz)
+        n = int(dist * (2.0 / OG)) + 1
+        inv_n = 1.0 / n
+        inv_og = 1.0 / OG
+        og_get = self.og.get
         r = True
-        for c in cells:
-            for ax, ay, bx, by, top in self.og.get(c, ()):
+        last_c = None
+        for i in range(n + 1):
+            t_i = i * inv_n
+            gx = (px + dx * t_i) * inv_og
+            gz = (pz + dz * t_i) * inv_og
+            c = (int(gx) if gx >= 0.0 else math.floor(gx), int(gz) if gz >= 0.0 else math.floor(gz))
+            if c == last_c:
+                continue
+            last_c = c
+            walls = og_get(c)
+            if not walls:
+                continue
+            for ax, ay, bx, by, top in walls:
                 ex, ey = bx - ax, by - ay
                 den = dx * ey - dz * ex
-                if abs(den) < 1e-9:
+                if -1e-9 < den < 1e-9:
                     continue
-                t = ((ax - px) * ey - (ay - pz) * ex) / den       # along camera -> light
+                inv_d = 1.0 / den
+                t = ((ax - px) * ey - (ay - pz) * ex) * inv_d       # along camera -> light
                 if not 0.0 < t < 0.97:
                     continue
-                u = ((ax - px) * dz - (ay - pz) * dx) / den        # along the wall
+                u = ((ax - px) * dz - (ay - pz) * dx) * inv_d       # along the wall
                 if 0.0 <= u <= 1.0 and py + dy * t < top:
                     r = False
                     break
             if not r:
                 break
-        if r:                                      # vehicles near the camera hide lights too (not the one the light belongs to)
+        if r and self.occ:                         # vehicles near the camera hide lights too (not the one the light belongs to)
             l2 = dx * dx + dz * dz or 1e-9
-            for ox, oz, orad, top in self.occ:
-                if (x - ox) ** 2 + (z - oz) ** 2 < (orad * 2.6) ** 2:
+            inv_l2 = 1.0 / l2
+            for ox, oz, orad, orad2, skip2, top in self.occ:
+                if (x - ox) ** 2 + (z - oz) ** 2 < skip2:
                     continue
-                t = ((ox - px) * dx + (oz - pz) * dz) / l2
-                if 0.0 < t < 0.97 and (px + dx * t - ox) ** 2 + (pz + dz * t - oz) ** 2 < orad * orad and py + dy * t < top:
+                t = ((ox - px) * dx + (oz - pz) * dz) * inv_l2
+                if 0.0 < t < 0.97 and (px + dx * t - ox) ** 2 + (pz + dz * t - oz) ** 2 < orad2 and py + dy * t < top:
                     r = False
                     break
         self.vis[k] = r
         return r
 
-    def _glow(self, cam, x, z, y, rad_px, col, a):
-        gy = y + self.w.ground_y(x, z)
-        if self.street:
-            p, q = cam.position, cam.target
-            if (x - p.x) * (q.x - p.x) + (gy - p.y) * (q.y - p.y) + (z - p.z) * (q.z - p.z) <= 0:
-                return                                         # behind the camera
-            rad_px *= self.street / max(2.0, math.sqrt((x - p.x) ** 2 + (gy - p.y) ** 2 + (z - p.z) ** 2))
-            if rad_px < 0.5:
-                return                                         # far away: smaller than a pixel
-        sp = rl.get_world_to_screen(V3(x, gy, z), cam)
-        if not (-rad_px < sp.x < rl.get_screen_width() + rad_px and -rad_px < sp.y < rl.get_screen_height() + rad_px):
-            return                                             # off screen: no need for the (costly) wall test
-        if self._seen(cam, x, z, gy):
-            rl.draw_circle_gradient(rl.Vector2(sp.x, sp.y), rad_px, _col(col[0], col[1], col[2], a), _col(0, 0, 0, 0))
+    def _proj(self, x, gy, z):
+        """Fast inline world-to-screen projection using the frame's cached camera basis -> (sx, sy, zc) or None if behind."""
+        px, py, pz, fx_, fy_, fz_, rx, ry, rz, ux, uy, uz, fpx, hsw, hsh = self._cam_basis
+        dx, dy, dz = x - px, gy - py, z - pz
+        zc = dx * fx_ + dy * fy_ + dz * fz_
+        if zc <= 0.1:
+            return None
+        inv_z = fpx / zc
+        sx = hsw + (dx * rx + dy * ry + dz * rz) * inv_z
+        sy = hsh - (dx * ux + dy * uy + dz * uz) * inv_z
+        return sx, sy, zc
 
-    def draw(self, cam, rect, ppm, sim, dark, t, sw, sh, street=False):
-        cp = cam.position
-        self.occ = [(c.x, c.y, vehicles.DIMS[c.kind][1] / 2, self.w.ground_y(c.x, c.y) + vehicles.DIMS[c.kind][4])
-                    for c in list(sim.traffic.cars) + [b for b in sim.bodies if b.alive and not b.exploded]
-                    if (c.x - cp.x) ** 2 + (c.y - cp.z) ** 2 < 3600.0]
+    def _glow(self, cam, x, z, y, rad_px, col, a, base_gy=None, skip_seen=False):
+        gy = y + (base_gy if base_gy is not None else self.w.ground_y(x, z))
+        pr = self._proj(x, gy, z)
+        if pr is None:
+            return
+        sx, sy, zc = pr
+        if self.street:
+            px, py, pz = self._cp
+            d = math.sqrt((x - px) ** 2 + (gy - py) ** 2 + (z - pz) ** 2)
+            rad_px *= self.street / (d if d > 2.0 else 2.0)
+            if rad_px < 0.7:
+                return                                         # far away: smaller than a pixel
+        sw, sh = self._sw, self._sh
+        if not (-rad_px < sx < sw + rad_px and -rad_px < sy < sh + rad_px):
+            return                                             # off screen: no need for the (costly) wall test
+        if skip_seen or self._seen(cam, x, z, gy):
+            ai = int(a)
+            if ai > 255:
+                ai = 255
+            elif ai <= 0:
+                return
+            self._glow_q.append((sx, sy, rad_px, col[0], col[1], col[2], ai))
+
+    _GLOW_TEX = None
+
+    @classmethod
+    def _glow_tex_id(cls):
+        """64x64 linear radial gradient texture matching rl.draw_circle_gradient falloff exactly."""
+        if cls._GLOW_TEX is None:
+            img = rl.gen_image_gradient_radial(64, 64, 0.0, rl.WHITE, rl.BLANK)
+            tex = rl.load_texture_from_image(img)
+            rl.unload_image(img)
+            rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
+            cls._GLOW_TEX = tex
+        return cls._GLOW_TEX.id
+
+    def _flush_glows(self):
+        if not self._glow_q:
+            return
+        RL.rlSetTexture(self._glow_tex_id())
+        RL.rlBegin(RL.RL_QUADS)
+        c4 = RL.rlColor4ub
+        tc = RL.rlTexCoord2f
+        v2 = RL.rlVertex2f
+        for sx, sy, r, cr, cg, cb, ca in self._glow_q:
+            c4(cr, cg, cb, ca)
+            x0, x1, y0, y1 = sx - r, sx + r, sy - r, sy + r
+            tc(0.0, 0.0); v2(x0, y0)
+            tc(0.0, 1.0); v2(x0, y1)
+            tc(1.0, 1.0); v2(x1, y1)
+            tc(1.0, 0.0); v2(x1, y0)
+        RL.rlEnd()
+        RL.rlSetTexture(0)
+        self._glow_q.clear()
+
+    def _flush_beams(self):
+        if not self._beam_q:
+            return
+        RL.rlSetTexture(0)
+        RL.rlBegin(RL.RL_TRIANGLES)
+        c4 = RL.rlColor4ub
+        v2 = RL.rlVertex2f
+        for x0, y0, x1, y1, x2, y2, a0 in self._beam_q:
+            c4(255, 238, 190, a0)
+            v2(x0, y0)
+            c4(255, 238, 190, 0)
+            v2(x1, y1)
+            v2(x2, y2)
+        RL.rlEnd()
+        self._beam_q.clear()
+
+    def draw(self, cam, rect, ppm, sim, dark, t, sw, sh, street=False, frustum=None):
+        p, q, up = cam.position, cam.target, cam.up
+        px, py, pz = p.x, p.y, p.z
+        self._cp = (px, py, pz)
+        self._sw, self._sh = sw, sh
+        fx_, fy_, fz_ = q.x - px, q.y - py, q.z - pz
+        fl = math.sqrt(fx_ * fx_ + fy_ * fy_ + fz_ * fz_) or 1.0
+        fx_, fy_, fz_ = fx_ / fl, fy_ / fl, fz_ / fl
+        rx = fy_ * up.z - fz_ * up.y
+        ry = fz_ * up.x - fx_ * up.z
+        rz = fx_ * up.y - fy_ * up.x
+        rn = math.sqrt(rx * rx + ry * ry + rz * rz) or 1.0
+        rx, ry, rz = rx / rn, ry / rn, rz / rn
+        ux = ry * fz_ - rz * fy_
+        uy = rz * fx_ - rx * fz_
+        uz = rx * fy_ - ry * fx_
+        fpx = (sh * 0.5) / math.tan(math.radians(cam.fovy) * 0.5)
+        self._cam_basis = (px, py, pz, fx_, fy_, fz_, rx, ry, rz, ux, uy, uz, fpx, sw * 0.5, sh * 0.5)
+        self._glow_q = []
+        self._beam_q = []
         self.nf = getattr(self, "nf", 0) + 1
-        if self.nf % 4 == 0:
-            self.vis_cam = None                    # vehicles move: redo the visibility every 4th frame even if the camera stands
-        self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0   # street view: glows shrink with distance
-        emerg = []
-        for c in sim.traffic.cars:
-            if c.kind in clock.EMERGENCY and rect[0] < c.x < rect[2] and rect[1] < c.y < rect[3]:
-                emerg.append((c.x, c.y, c.h, c.v > 3, c.kind))
-        for b in sim.bodies:
-            if b.kind in clock.EMERGENCY and rect[0] < b.x < rect[2] and rect[1] < b.y < rect[3] and b.alive:
-                emerg.append((b.x, b.y, b.h, bool(getattr(b, "siren", False) or getattr(b, "service", False)) or (b.player_car and b.speed > 3), b.kind))
+        if self.nf % 6 == 0:
+            self.vis_cam = None                    # vehicles move: redo the visibility every 6th frame even if the camera stands
+        self.street = fpx / ppm if street else 0.0   # street view: glows shrink with distance
+        if dark > 0.02 or (self.nf & 3 == 0) or not hasattr(self, "_emerg_cache"):
+            emerg = []
+            for c in sim.traffic.cars:
+                if c.kind in clock.EMERGENCY and rect[0] < c.x < rect[2] and rect[1] < c.y < rect[3]:
+                    emerg.append((c.x, c.y, c.h, c.v > 3, c.kind, c.gz))
+            for b in sim.bodies:
+                if b.kind in clock.EMERGENCY and rect[0] < b.x < rect[2] and rect[1] < b.y < rect[3] and b.alive:
+                    emerg.append((b.x, b.y, b.h, bool(getattr(b, "siren", False) or getattr(b, "service", False)) or (b.player_car and b.speed > 3), b.kind, b.az))
+            self._emerg_cache = emerg
+        else:
+            emerg = self._emerg_cache
+        occ = []
+        if dark > 0.02 or emerg:
+            dims = vehicles.DIMS
+            for c in sim.traffic.cars:
+                if (c.x - px) ** 2 + (c.y - pz) ** 2 < 3600.0:
+                    orad = dims[c.kind][1] * 0.5
+                    occ.append((c.x, c.y, orad, orad * orad, (orad * 2.6) ** 2, c.gz + dims[c.kind][4]))
+            for b in sim.bodies:
+                if b.alive and not b.exploded and (b.x - px) ** 2 + (b.y - pz) ** 2 < 3600.0:
+                    orad = dims[b.kind][1] * 0.5
+                    bg = b.az if b.az is not None else self.w.ground_y(b.x, b.y)
+                    occ.append((b.x, b.y, orad, orad * orad, (orad * 2.6) ** 2, bg + dims[b.kind][4]))
+        self.occ = occ
         if dark > 0.02:
             tint = _col(255 - dark * 175, 255 - dark * 160, 255 - dark * 100, 255)      # never darker than ~30% / 37% / 61%: a baseline ambient light everywhere
             rl.begin_blend_mode(rl.BLEND_MULTIPLIED)
             rl.draw_rectangle(0, 0, sw, sh, tint)
             rl.end_blend_mode()
-        rl.begin_blend_mode(rl.BLEND_ADDITIVE)
         if dark > 0.02:
-            for p in (sim.peds.list if self.detail >= 1 else ()):         # NPC cyclists / mopeds / scooters: one lamp, one tail light
-                if p.mode == "walk" and p.arch in vehicles.JACK_KIND and self._vis(cam, rect, p.x, p.y):
-                    self._lights(cam, p.x, p.y, p.h, vehicles.JACK_KIND[p.arch], ppm, dark, False)
+            for p_ in (sim.peds.list if self.detail >= 1 else ()):         # NPC cyclists / mopeds / scooters: one lamp, one tail light
+                if p_.mode == "walk" and p_.arch in vehicles.JACK_KIND and self._vis(cam, rect, p_.x, p_.y):
+                    self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz)
             seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)]
             if len(seen_) > LIGHT_CARS:                        # a crowd: lamps and beams only for the nearest ones (the rest are specks)
-                tx_, tz_ = cam.target.x, cam.target.z
+                tx_, tz_ = q.x, q.z
                 seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
                 del seen_[LIGHT_CARS:]
-            tx_, tz_ = cam.target.x, cam.target.z
+            tx_, tz_ = q.x, q.z
             for c in seen_:
                 self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2,
-                             c.v < -0.2)
+                             c.v < -0.2, base_gy=c.gz)
             for b in sim.bodies:
                 if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
-                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing)
+                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing, base_gy=b.az)
         lights = getattr(sim, "lights", None)
         if lights is not None:                                       # traffic lights glow like tail lights: faint by day, bright at night
             col = ((60, 255, 110), (255, 205, 40), (255, 40, 30))
-            for lx, lz, ly, st in lights.lit(rect):
+            if street:
+                tx_, tz_ = q.x, q.z
+                sr_ = 130.0 if dark > 0.02 else 65.0
+                lrect = (max(rect[0], tx_ - sr_), max(rect[1], tz_ - sr_),
+                         min(rect[2], tx_ + sr_), min(rect[3], tz_ + sr_))
+            else:
+                lrect = rect
+            for lx, lz, ly, st in lights.lit(lrect):
                 self._glow(cam, lx, lz, ly, (1.3 + 2.0 * dark) * ppm, col[st], 105 + 115 * dark)
                 if dark > 0.3:
                     self._glow(cam, lx, lz, ly, 0.8 * ppm, (255, 255, 255), 90 * dark)
         for b in sim.bodies:
             if b.health <= 0 and not b.out and rect[0] < b.x < rect[2] and rect[1] < b.y < rect[3]:
-                fl = 0.75 + 0.25 * math.sin(t * 17 + b.x)
-                self._glow(cam, b.x, b.y, 1.2, 7 * ppm * fl, (255, 140, 40), 170 * max(0.35, dark))
-        for x, y, h, on, kind in emerg:
+                fl_ = 0.75 + 0.25 * math.sin(t * 17 + b.x)
+                self._glow(cam, b.x, b.y, 1.2, 7 * ppm * fl_, (255, 140, 40), 170 * max(0.35, dark), base_gy=b.az)
+        for x, y, h, on, kind, bgy in emerg:
             if not on:
                 continue
             ph = int(t * 6.0) & 1
@@ -182,27 +305,33 @@ class Night:
             for side, col in ((-1, (40, 80, 255) if vehicles.EXTRA[kind] == "ambulance" else (255, 30, 30)), (1, (40, 80, 255))):
                 lit = (ph == 0) == (side < 0)
                 if lit:
-                    px, py = x + ca * hl - sa * 0.3 * side, y + sa * hl + ca * 0.3 * side
-                    self._glow(cam, px, py, top, 6.5 * ppm, col, a)
-                    self._glow(cam, px, py, top, 2.2 * ppm, (255, 255, 255), a * 0.6)
+                    px_, py_ = x + ca * hl - sa * 0.3 * side, y + sa * hl + ca * 0.3 * side
+                    self._glow(cam, px_, py_, top, 6.5 * ppm, col, a, base_gy=bgy)
+                    self._glow(cam, px_, py_, top, 2.2 * ppm, (255, 255, 255), a * 0.6, base_gy=bgy)
                     if windshield_x is not None:
-                        px = x + ca * windshield_x - sa * 0.27 * side
-                        py = y + sa * windshield_x + ca * 0.27 * side
-                        self._glow(cam, px, py, windshield_y, 4.0 * ppm, col, a)
-                        self._glow(cam, px, py, windshield_y, 1.5 * ppm, (255, 255, 255), a * 0.6)
+                        px_ = x + ca * windshield_x - sa * 0.27 * side
+                        py_ = y + sa * windshield_x + ca * 0.27 * side
+                        self._glow(cam, px_, py_, windshield_y, 4.0 * ppm, col, a, base_gy=bgy)
+                        self._glow(cam, px_, py_, windshield_y, 1.5 * ppm, (255, 255, 255), a * 0.6, base_gy=bgy)
         crews = getattr(sim, "crews", None)
         if crews is not None and crews.convoys and dark > 0.02:        # work lights, beacons, flashing arrow board, cones, vests
             for x, y, h, r, col, a in crews.night_items(rect)[1]:
                 self._glow(cam, x, y, h, r * ppm, col, a * min(1.0, dark * 1.4))
-        rl.end_blend_mode()
+        if self._beam_q or self._glow_q:
+            rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+            self._flush_beams()
+            self._flush_glows()
+            rl.end_blend_mode()
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
-            self.lm.windows(cam, dark)                             # some windows glow
+            self.lm.windows(cam, dark, frustum)                    # some windows glow
 
     def _vis(self, cam, rect, x, y):
-        """Is (x, y) worth a glow: in the visible rect (top-down) or within 90 m of the camera (street view)."""
+        """Is (x, y) worth a glow: in the visible rect (top-down) or ahead and within 80 m of the camera (street view)."""
         if self.street:
-            return (x - cam.position.x) ** 2 + (y - cam.position.z) ** 2 < 8100.0
+            px, _py, pz, fx_, _fy, fz_ = self._cam_basis[:6]
+            dx, dz = x - px, y - pz
+            return dx * dx + dz * dz < 6400.0 and dx * fx_ + dz * fz_ > -8.0
         return rect[0] < x < rect[2] and rect[1] < y < rect[3]
 
     def _lamp_r(self, x, y):
@@ -220,12 +349,19 @@ class Night:
         """Before the frame is drawn (it renders a texture, which is not allowed inside the scene target): queue the lamps and
         vehicle lights and paint the light map."""
         self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0
-        self.active = False
         if dark <= 0.02 or self.st is None:
+            self.active = False
             return
         if self.lm is None:
             self.lm = LightMap(self.w, self.st)
         lm = self.lm
+        # Refresh the ground light-pool FBO at 20 Hz when the camera barely moved: keeps the previous texture intact
+        lp = getattr(self, "_lm_pos", None)
+        self._lm_skip = (getattr(self, "_lm_skip", 0) + 1) % 3
+        if self.active and self._lm_skip != 0 and lp is not None and (cam.target.x - lp[0]) ** 2 + (cam.target.z - lp[1]) ** 2 < 6.25:
+            return
+        self._lm_pos = (cam.target.x, cam.target.z)
+        self.active = False
         lm.begin(cam, rect, street)
         for cx in range(int((lm.cx - lm.span / 2) // CELL) - 1, int((lm.cx + lm.span / 2) // CELL) + 2):
             for cy in range(int((lm.cz - lm.span / 2) // CELL) - 1, int((lm.cz + lm.span / 2) // CELL) + 2):
@@ -326,68 +462,73 @@ class Night:
             if reversing:
                 lm.pool(lx, ly, 2.4, (245, 248, 255), 0.62)
 
-    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3):
+    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3, base_gy=None):
         """A headlight beam: exactly one soft triangle from the lamp forward, even if its glow is occluded."""
-        p, q = cam.position, cam.target
-        L = math.sqrt((q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2)
-        def scr(d, side):
-            w_ = d * spread * side
-            px, py = x + ca * d - sa * w_, y + sa * d + ca * w_
-            gy = self.w.ground_y(px, py) + 0.15
-            if (px - p.x) * (q.x - p.x) + (gy - p.y) * (q.y - p.y) + (py - p.z) * (q.z - p.z) <= 1.5 * L:
-                return None                                   # behind / right at the camera: it would project mirrored and screen-sized
-            return rl.get_world_to_screen(V3(px, gy, py), cam)
-        p0, p1, p2 = scr(0.2, 0), scr(length, -1), scr(length, 1)
-        if p0 is None or p1 is None or p2 is None:
+        gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
+        p0 = self._proj(x + ca * 0.2, gy0, y + sa * 0.2)
+        if p0 is None or p0[2] <= 1.5:
             return
-        if (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x) > 0:   # raylib needs counter-clockwise
-            p1, p2 = p2, p1
-        # vertex colours: full at the lamp, fading to nothing at the far edge
-        rl.rl_set_texture(0)
-        rl.rl_begin(rl.RL_TRIANGLES)
-        rl.rl_color4ub(255, 238, 190, int(min(255, a * 0.4)))
-        rl.rl_vertex2f(p0.x, p0.y)
-        rl.rl_color4ub(255, 238, 190, 0)
-        rl.rl_vertex2f(p1.x, p1.y)
-        rl.rl_vertex2f(p2.x, p2.y)
-        rl.rl_end()
+        w_ = length * spread
+        lx1, ly1 = x + ca * length + sa * w_, y + sa * length - ca * w_
+        lx2, ly2 = x + ca * length - sa * w_, y + sa * length + ca * w_
+        p1 = self._proj(lx1, gy0, ly1)
+        if p1 is None or p1[2] <= 1.5:
+            return
+        p2 = self._proj(lx2, gy0, ly2)
+        if p2 is None or p2[2] <= 1.5:
+            return
+        x0, y0 = p0[0], p0[1]
+        x1, y1 = p1[0], p1[1]
+        x2, y2 = p2[0], p2[1]
+        if (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) > 0:   # raylib needs counter-clockwise
+            x1, y1, x2, y2 = x2, y2, x1, y1
+        self._beam_q.append((x0, y0, x1, y1, x2, y2, int(min(255, a * 0.4))))
 
-    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False):
+    _LAMP_GEOM = {}
+
+    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False, base_gy=None):
         ca, sa = math.cos(h), math.sin(h)
-        L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
+        geom = self._LAMP_GEOM.get(kind)
+        if geom is None:
+            L, W = vehicles.DIMS[kind][0] * 0.5, vehicles.DIMS[kind][1] * 0.5
+            lamp_y = max(0.45, vehicles.DIMS[kind][3] - 0.3)
+            name = vehicles.IDS[kind]
+            head_y, head_z, tail_y, tail_z = carmesh.lamps(name) if carmesh.has(name) else (None,) * 4
+            head_y, head_z = head_y or lamp_y, head_z or W * 0.7
+            tail_y, tail_z = tail_y or lamp_y, tail_z or W * 0.7
+            if kind in vehicles.RIGS:
+                tail_y, tail_z = vehicles.RIGS[kind].lamp[1:3]
+            geom = self._LAMP_GEOM[kind] = (L, W, head_y, head_z, tail_y, tail_z, kind in vehicles.BIKES, kind == vehicles.HELI)
+        L, W, head_y, head_z, tail_y, tail_z, is_bike, is_heli = geom
+        bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
+        if not self._seen(cam, x, y, bgy + 1.0):
+            return                                                  # one occlusion ray per vehicle instead of 4-6 per lamp
         a = 150 * dark
-        lamp_y = max(0.45, vehicles.DIMS[kind][3] - 0.3)            # headlight height (belt line), not one fixed value
-        name = vehicles.IDS[kind]
-        head_y, head_z, tail_y, tail_z = carmesh.lamps(name) if carmesh.has(name) else (None,) * 4
-        head_y, head_z = head_y or lamp_y, head_z or W * 0.7        # where the model carries its lamps
-        tail_y, tail_z = tail_y or lamp_y, tail_z or W * 0.7
-        if kind in vehicles.RIGS:
-            tail_y, tail_z = vehicles.RIGS[kind].lamp[1:3]
-        if kind in vehicles.BIKES:                                  # two-wheelers: a single lamp and tail light on the centre line
+        if is_bike:                                                 # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
             hx, hy = x + ca * L * 0.8, y + sa * L * 0.8
-            self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25)
-            self._glow(cam, hx, hy, lamp_y, 0.8 * ppm, (255, 250, 230), a * 1.4)
+            self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy)
+            self._glow(cam, hx, hy, lamp_y, 0.8 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             tx, ty = x - ca * L * 0.9, y - sa * L * 0.9
-            self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            self._glow(cam, tx, ty, 0.6, (1.8 if braking else 1.0) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             return
         tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
-        if kind == vehicles.HELI:
-            self._glow(cam, tx, ty, tail_y, 2.2 * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+        if is_heli:
+            self._glow(cam, tx, ty, tail_y, 2.2 * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             return
         if far:                                                     # a speck from here: one wide beam, one head glow and one tail glow
-            self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42)
-            self._glow(cam, x + ca * L, y + sa * L, head_y, 1.5 * ppm, (255, 250, 230), a * 1.4)
-            self._glow(cam, tx, ty, tail_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+            self._beam(cam, x + ca * L, y + sa * L, ca, sa, a, 13.0, 0.42, bgy)
+            self._glow(cam, x + ca * L, y + sa * L, head_y, 1.5 * ppm, (255, 250, 230), a * 1.4, bgy, True)
+            self._glow(cam, tx, ty, tail_y, (3.2 if braking else 1.9) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             if reversing:
-                self._glow(cam, tx, ty, tail_y, 1.2 * ppm, (245, 248, 255), a * 1.1)
+                self._glow(cam, tx, ty, tail_y, 1.2 * ppm, (245, 248, 255), a * 1.1, bgy, True)
             return
         for s in (-1, 1):
             hx, hy = x + ca * L - sa * s * head_z, y + sa * L + ca * s * head_z
-            self._beam(cam, hx, hy, ca, sa, a)
-            self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4)
+            self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy)
+            self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
-                       (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7))
+                       (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             if reversing:
                 self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
-                           0.8 * ppm, (245, 248, 255), a * 1.1)
+                           0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)

@@ -55,8 +55,7 @@ TAIL = {
     "administratorka": [TXT("poi.0237"), TXT("poi.0238"), TXT("poi.0239")], "nastavnica": [TXT("poi.0240"), TXT("poi.0241"), TXT("poi.0242")],
 }
 GENERIC_TAIL = [TXT("poi.0243"), TXT("poi.0244"), TXT("poi.0245")]
-TIPS = {category: lines for category, *lines in
-        (row.split("|") for row in TXT("poi.0253").splitlines())}
+TIPS = TXT("poi.0253").splitlines()
 
 
 def tail_for(lik_id, rng):
@@ -109,7 +108,7 @@ class Pois:
             m = self._menus[k] = poi_vendors.menu_for(p[2], p[3], self.menu(p[2]), p[0], p[1])
         return m
 
-    def update(self, dt, sim, t_game, pick, lik_id, say, popups):
+    def update(self, dt, sim, t_game, pick, say, popups):
         """pick: 0..3 or None.  Returns True while the avatar is inside the animation (the caller blocks controls)."""
         wk = sim.walker
         self.cool -= dt
@@ -117,7 +116,12 @@ class Pois:
         if self.state is None:
             near = self.near(wk.x, wk.y) if ok and self.cool <= 0 else None
             if near != self.cur:
-                self.tip = self.rng.choice(TIPS.get(near[2], TIPS["default"])) if near else ""
+                self.tip = ""
+                if near:
+                    _, menu = self.menu_of(near)
+                    if menu:
+                        action = self.rng.choice(menu)[0]
+                        self.tip = self.rng.choice(TIPS).format(action=action)
             self.cur = near
             if self.cur is None or pick is None or sim.near_kiosk(wk.x, wk.y) is not None:
                 return False
@@ -161,7 +165,7 @@ class Pois:
                 sim.stats["poi"] = sim.stats.get("poi", 0) + 1
                 self.state, self.t = "out", 0.0
                 wk.hidden = False
-                line = f"{what}. {tail_for(lik_id, self.rng)}"
+                line = what if what.endswith((".", "!", "?", "…")) else what + "."
                 self.sup_until = t_game + 6.5
                 say(line, wk.x, wk.y)
                 col = (140, 255, 150) if gain > price else (255, 220, 120)
@@ -182,15 +186,16 @@ class Pois:
         if self.state is not None or self.cur is None or sim.walker is None:
             return
         vt, menu = self.menu_of(self.cur)
-        title = f"{self.cur[3]}  ·  {vt or TITLES.get(self.cur[2], TXT("poi.0252"))}"
+        category = vt or TITLES.get(self.cur[2], TXT("poi.0252"))
+        title = self.cur[3] if self.cur[3].casefold() == category.casefold() else f"{self.cur[3]}  ·  {category}"
         w, h = 470, 68 + 28 * len(menu)
         x, y = sw // 2 - w // 2, sh - h - 150
         rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.08, 6, rl.Color(10, 10, 14, 215))
-        font.draw_text(title[:40], x + 14, y + 8, 22, rl.Color(250, 214, 80, 255))
+        font.draw_text(font.fit(title, 22, w - 28), x + 14, y + 8, 22, rl.Color(250, 214, 80, 255))
         font.draw_text(font.fit(self.tip, 16, w - 28), x + 14, y + 36, 16, rl.Color(193, 195, 205, 255))
         for i, (lab, price, heal, gain, *_w) in enumerate(menu):
             ok = sim.money >= price
             col = rl.Color(235, 235, 235, 255) if ok else rl.Color(150, 150, 150, 255)
-            font.draw_text(f"[{i + 1}] {lab}", x + 14, y + 64 + i * 28, 20, col)
+            font.draw_text(font.fit(f"[{i + 1}] {lab}", 20, w - 143), x + 14, y + 64 + i * 28, 20, col)
             tag = ((f'+{gain}' + TXT("poi.0249")) if gain and not price else (f'-{price}' + TXT("poi.0250")) if price else TXT("poi.0251"))
             font.draw_text(tag, x + w - 120, y + 64 + i * 28, 20, rl.Color(130, 230, 140, 255) if ok else col)

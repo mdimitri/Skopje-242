@@ -753,13 +753,17 @@ class Crews:
             rl.rl_end()
             rl.rl_enable_depth_mask()
         if self.cone_bodies:
-            rl.rl_begin(rl.RL_TRIANGLES)
+            vis_cones = []
+            rx0, ry0, rx1, ry1 = rect[0] - 4.0, rect[1] - 4.0, rect[2] + 4.0, rect[3] + 4.0
             for b in self.cone_bodies:
-                if not (rect[0] - 4 < b.x < rect[2] + 4 and rect[1] - 4 < b.y < rect[3] + 4):
-                    continue
-                gy = ground_y(b.x, b.y)
-                self._cone(rl, b.x, gy, b.y)
-            rl.rl_end()
+                bx, by = b.x, b.y
+                if rx0 < bx < rx1 and ry0 < by < ry1:
+                    gy = getattr(b, "_cgy", None)
+                    if gy is None:
+                        gy = b._cgy = ground_y(bx, by)
+                    vis_cones.append((bx, gy, by))
+            if vis_cones:
+                self._draw_cones_instanced(rl, vis_cones)
         if parked or svc:
             rl.rl_disable_depth_mask()
             rl.rl_begin(rl.RL_TRIANGLES)
@@ -774,6 +778,52 @@ class Crews:
                     self._spinner(rl, x, y, ground_y(x, y), top, now, 1.0, glyph, progress)
             rl.rl_end()
             rl.rl_enable_depth_mask()
+
+    _CONE_MODEL = None
+    _CONE_MATS = None
+    _CONE_CAP = 0
+
+    @classmethod
+    def _draw_cones_instanced(cls, rl, cones):
+        """Draw all visible traffic cones in a single instanced GPU call instead of 114 Python vertices per cone."""
+        import raylib as RL
+        m = cls._CONE_MODEL
+        if m is None:
+            import numpy as np
+            import gl3d
+            pos, col = [], []
+            n = 6
+            r0, r1, r2 = 0.16, 0.115, 0.04
+            y1, y2, y3 = 0.30, 0.42, 0.70
+            for i in range(n):
+                a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+                ca0, sa0, ca1, sa1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+                lit = 0.72 + 0.28 * math.cos((a0 + a1) / 2 - 0.9)
+                c_o = (int(244 * lit), int(104 * lit), int(26 * lit), 255)
+                c_w = (int(238 * lit), int(238 * lit), int(232 * lit), 255)
+                for ra, rb, ya, yb, c_ in ((r0, r1, 0.03, y1, c_o), (r1, 0.098, y1, y2, c_w), (0.098, r2, y2, y3, c_o)):
+                    p = ((ra * ca0, ya, ra * sa0), (ra * ca1, ya, ra * sa1),
+                         (rb * ca1, yb, rb * sa1), (rb * ca0, yb, rb * sa0))
+                    for k in (0, 1, 2, 0, 2, 3):
+                        pos.append(p[k])
+                        col.append(c_)
+            f = 0.2
+            fp = ((-f, 0.035, -f), (f, 0.035, -f), (f, 0.035, f), (-f, 0.035, f))
+            for k in (0, 1, 2, 0, 2, 3):
+                pos.append(fp[k])
+                col.append((30, 30, 34, 255))
+            p_arr = np.asarray(pos, np.float32)
+            uv_arr = np.zeros((len(pos), 2), np.float32)
+            c_arr = np.asarray(col, np.uint8)
+            m = cls._CONE_MODEL = gl3d.make_model(p_arr, uv_arr, c_arr)
+        n = len(cones)
+        if n > cls._CONE_CAP:
+            cls._CONE_CAP = max(64, n * 2)
+            cls._CONE_MATS = RL.ffi.new("Matrix[]", cls._CONE_CAP)
+        arr = cls._CONE_MATS
+        for i, (x, gy, z) in enumerate(cones):
+            arr[i] = (1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, gy, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0)
+        RL.DrawMeshInstanced(m.meshes[0], m.materials[0], arr, n)
 
     @staticmethod
     def _cone(rl, x, gy, z):
@@ -812,7 +862,7 @@ class Crews:
             elif j.kind == "fire" and j.state == "work" and hasattr(t, "kind"):
                 out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire", 1.0 - min(1.0, max(0.0, t.fire_lvl))))
         for q in sim.peds.list:                                           # a shot-down officer / soldier lying 10 s: the ring turns over them
-            if getattr(q, "down_t", 0.0) > 0.0:
+            if q.down_t > 0.0:
                 out.append((q.x, q.y, 0.3, "plus", min(1.0, max(0.0, (10.0 - q.down_t) / 10.0))))
         return out
 

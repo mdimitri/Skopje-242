@@ -1,5 +1,6 @@
 import colorsys
 import math
+import random
 from collections import namedtuple
 """Vehicle and pedestrian catalogue: names, sizes, collision circles, spawn weights. Pure data (sim + renderer)."""
 
@@ -234,36 +235,50 @@ def rear_axle_x(kind):
 
 HALF_L = [d[0] / 2 for d in DIMS]                              # the body itself, no padding: what fits physically may pass
 HALF_W = [d[1] / 2 for d in DIMS]
-# everyday cars (no service, work or novelty vehicles): every model is equally likely, in traffic and parked
+# everyday cars (no service, work or novelty vehicles); spoiler-equipped sporty kinds have half the relative weight
 CAR_KINDS = [i for i in range(N) if _V[i][5] and STYLE[i] in ("hatch", "sedan", "mini", "suv", "wagon", "van", "pickup", "taxi")
              and EXTRA[i] in ("", "spoiler", "roofload", "logo")]
+SPORTY_KINDS = frozenset(i for i in CAR_KINDS if EXTRA[i] == "spoiler")
 _CAR_WEIGHT = sum(_V[i][5] for i in CAR_KINDS) / len(CAR_KINDS)      # so cars as a whole stay as common as before
-TRAFFIC_W = [_CAR_WEIGHT if i in CAR_KINDS else v[5] for i, v in enumerate(_V)]
+_CAR_SPAWN_SCALE = len(CAR_KINDS) / (len(CAR_KINDS) - 0.5 * len(SPORTY_KINDS))
+TRAFFIC_W = [_CAR_WEIGHT * _CAR_SPAWN_SCALE * (0.5 if i in SPORTY_KINDS else 1.0) if i in CAR_KINDS else v[5]
+             for i, v in enumerate(_V)]
 PARKED_KINDS = [i for i in CAR_KINDS if DIMS[i][0] <= 5.2]            # parking bays are laid out for cars up to this length
 
 
+def random_car_kind(rng, kinds=CAR_KINDS):
+    return rng.choices(kinds, [0.5 if i in SPORTY_KINDS else 1.0 for i in kinds])[0]
+
+
 def mix_parked(parked):
-    """The built world's parked cars [(x, y, heading, colour, kind)] with every everyday car given a model drawn evenly from
-    PARKED_KINDS (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the
-    same cars, whichever process loads it."""
-    everyday, n = set(CAR_KINDS), len(PARKED_KINDS)
+    """The built world's parked cars [(x, y, heading, colour, kind)] with everyday cars drawn from the weighted PARKED_KINDS
+    mix (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the same cars,
+    whichever process loads it."""
+    everyday = set(CAR_KINDS)
     out = []
     for i, q in enumerate(parked):
         if q[4] in everyday:
             k = (i + 1) * 2654435761 & 0xffffffff
-            q = (q[0], q[1], q[2], (k >> 3) % N_COLORS, PARKED_KINDS[(k >> 12) % n])
+            rng = random.Random(k)
+            kind = random_car_kind(rng, PARKED_KINDS)
+            q = (q[0], q[1], q[2], random_color(kind, rng), kind)
         out.append(q)
     return out
 # a car's colour number: below TWO_TONE one paint, then paint with a white or black roof, then paint with racing stripes
 # (the colours themselves: gl3d.paint_scheme); -1 is the player's own car
-N_COLORS = 48
-TWO_TONE, STRIPED = 34, 42
+N_COLORS = 56
+TWO_TONE, STRIPED = 40, 49
+PEARL_RATE = 0.30
+PEARL_COLORS = frozenset((0, 2, 4, 9, 13, 14, 15, 18, 20, 25, 27, 37, 40, 43, 47, 51, 54))
+PEARL_CHOICES = tuple(sorted(PEARL_COLORS))
+NON_PEARL_CHOICES = tuple(i for i in range(N_COLORS) if i not in PEARL_COLORS)
 STRIPE_STYLES = ("hatch", "sedan", "mini", "suv", "wagon")
 # private cars whose fixed colour is only their favourite: they wear it two times in five, else any colour
 FAVOURITE = frozenset(("BMW E36 Bavarka", "BMW X5 Chorbadzija", "Mercedes S Mafijash", "Mercedes G Politichar", "Tesla Elon",
                        "Hummer Patriot", "Cayenne od Germanija", "Range Rover Ortak", "Audi A6 Nemachka", "BMW E46 Tjunirana",
                        "BMW E39 520d", "Mercedes C Klasa W203", "Mercedes E Klasa W211", "Fiat Multipla", "Seat Leon Kupra",
                        "Volvo V70 Dedov", "Caddy Dostava", "Ford Transit Shverc"))
+PEARL_KINDS = frozenset(CAR_KINDS)
 STRIPED_DROP = 0.07              # a car with racing stripes sits this much lower on its springs (m)
 ENGINE_VOLUME = 1.5              # every engine plays this much past its 0..1 volume
 STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
@@ -275,11 +290,28 @@ NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 
 NEON_CYCLE = 0.45                # tacky RGB cycles per second, on one striped car in four
 
 
+def base_color(color):
+    """The paint and livery code; negative is the player's special paint."""
+    return int(color)
+
+
+def is_pearlescent(kind, color):
+    return color >= 0 and kind % N in PEARL_KINDS and base_color(color) in PEARL_COLORS
+
+
+def random_color(kind, rng):
+    kind %= N
+    if kind in PEARL_KINDS:
+        return rng.choice(PEARL_CHOICES if rng.random() < PEARL_RATE else NON_PEARL_CHOICES)
+    return rng.randrange(N_COLORS)
+
+
 def has_stripes(kind, color):
     """True for a car that wears racing stripes: the player's own (-1) and the striped colour numbers on car bodies."""
     kind %= N
     if color < 0:
         return True
+    color = base_color(color)
     if FIXED[kind] is not None and (IDS[kind] not in FAVOURITE or color % 5 < 2):
         return False
     return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
@@ -291,7 +323,7 @@ def underglow(kind, color, t=0.0):
     kind %= N
     if STYLE[kind] not in STRIPE_STYLES or not has_stripes(kind, color):
         return None
-    key = kind * 5 + max(0, color)
+    key = kind * 5 + max(0, base_color(color))
     if key % 4:
         return NEON[key % len(NEON)]
     hue = (t * NEON_CYCLE + key * 0.137) % 1.0

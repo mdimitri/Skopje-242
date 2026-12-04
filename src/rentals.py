@@ -21,22 +21,39 @@ class Rentals:
             for k in range(2 + i % 3):                 # 2-4 in a row along the kerb, a few metres past the shelter
                 self.spots.append((px + dx * (4.5 + 0.9 * k), py + dy * (4.5 + 0.9 * k), math.atan2(dy, dx) + 0.5))
         self.live = {}            # spot index -> Body
+        self._grid = {}
+        for i, (x, y, _h) in enumerate(self.spots):
+            self._grid.setdefault((int(x // 160), int(y // 160)), []).append(i)
+        self._acc = 0.0
 
     def update(self, dt):
+        self._acc += dt
+        if self._acc < 0.1 and self.live:
+            return
+        self._acc = 0.0
         import actors
         sim = self.sim
         fx, fy = sim.focus()[:2]
-        for i, (x, y, h) in enumerate(self.spots):
+        cand = set(self.live.keys())
+        gx0, gy0 = int(fx // 160), int(fy // 160)
+        grid = self._grid
+        for gx in (gx0 - 1, gx0, gx0 + 1):
+            for gy in (gy0 - 1, gy0, gy0 + 1):
+                cand.update(grid.get((gx, gy), ()))
+        spots = self.spots
+        bodies = sim.bodies
+        for i in cand:
+            x, y, h = spots[i]
             b = self.live.get(i)
-            near = (x - fx) ** 2 + (y - fy) ** 2 < 140 ** 2
+            near = (x - fx) ** 2 + (y - fy) ** 2 < 19600.0
             if b is not None:
-                if b not in sim.bodies or not b.rental:     # ridden away or wrecked: the spot fills again later
+                if b not in bodies or not b.rental:     # ridden away or wrecked: the spot fills again later
                     del self.live[i]
-                elif not near and math.hypot(b.x - x, b.y - y) < 1.0:
-                    sim.bodies.remove(b)
+                elif not near and (b.x - x) ** 2 + (b.y - y) ** 2 < 1.0:
+                    bodies.remove(b)
                     del self.live[i]
             elif near:
                 b = actors.Body(x, y, h, KIND, 0)
                 b.rental = True
-                sim.bodies.append(b)
+                bodies.append(b)
                 self.live[i] = b

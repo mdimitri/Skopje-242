@@ -26,17 +26,38 @@ class Kids:
         self.rng = random.Random(77)
         kid = [i for i, n in enumerate(vehicles.PED_IDS) if n == "Dete"]
         self.kid = kid or [5]
+        self._grid = {}
+        for k, (_kind, x, y, _r) in enumerate(self.sites):
+            self._grid.setdefault((int(x // 240), int(y // 240)), []).append(k)
+        self._acc = 0.0
+        self._skip = 0
 
     def update(self, dt):
         if not self.sites:
             return
+        self._acc += dt
+        self._skip = (self._skip + 1) % 3
+        if self._skip:
+            return
+        dt, self._acc = self._acc, 0.0
         sim, rng = self.sim, self.rng
         fx, fy = sim.focus()[:2]
         wanted = getattr(sim, "wanted", None)
         wanted_level = int(getattr(wanted, "level", 0) or 0)
         hour = sim.clock.hour
         peds = sim.peds.list
-        for k, (kind, x, y, r) in enumerate(self.sites):
+        cand = set(self.live.keys())
+        gx0, gy0 = int(fx // 240), int(fy // 240)
+        grid = self._grid
+        for gx in (gx0 - 1, gx0, gx0 + 1):
+            for gy in (gy0 - 1, gy0, gy0 + 1):
+                cand.update(grid.get((gx, gy), ()))
+        if not cand:
+            return
+        ped_ids = {id(p) for p in peds}
+        sites = self.sites
+        for k in cand:
+            kind, x, y, r = sites[k]
             d = abs(x - fx) + abs(y - fy)
             lst = self.live.get(k)
             lo, hi = HOURS.get(kind, (8, 20))
@@ -44,7 +65,7 @@ class Kids:
             if d > 230 or not open_:
                 if lst:
                     for p in lst:
-                        if p in peds and p.mode == "play":
+                        if id(p) in ped_ids and p.mode == "play":
                             peds.remove(p)
                     del self.live[k]
                 self.balls.pop(k, None)
@@ -57,7 +78,8 @@ class Kids:
                     p = self._kid(kind, x + rng.uniform(-r, r) * 0.7, y + rng.uniform(-r, r) * 0.7)
                     p.kr = "b" if i < nb else "t"
                     lst.append(p)
-            alive = [p for p in lst if p in peds and p.mode == "play"]      # hit, scared, knocked out: no longer ours
+                    ped_ids.add(id(p))
+            alive = [p for p in lst if id(p) in ped_ids and p.mode == "play"]      # hit, scared, knocked out: no longer ours
             self.live[k] = alive
             alert = 30.0 + 3.0 * wanted_level
             for p in alive:

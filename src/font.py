@@ -9,6 +9,7 @@ from texts import TXT
 import os
 
 import pyray as rl
+import raylib as RL
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(ROOT, "assets", "fonts")
@@ -55,28 +56,57 @@ def _f(bold):
     return _fonts.get("b" if bold else "r") or _fonts.get("r")
 
 
+_measure_cache = {}
+_fit_cache = {}
+_enc_cache = {}
+
+
 def draw_text(text, x, y, size, color, bold=False):
     f = _f(bold)
     if f is None:
         rl.draw_text(text, int(x), int(y), int(size), color)
     else:
-        rl.draw_text_ex(f, text, rl.Vector2(float(x), float(y)), float(size), size / 18.0, color)
+        b = _enc_cache.get(text)
+        if b is None:
+            if len(_enc_cache) > 2048:
+                _enc_cache.clear()
+            b = _enc_cache[text] = text.encode("utf-8")
+        RL.DrawTextEx(f, b, (float(x), float(y)), float(size), size / 18.0, color)
 
 
 def measure_text(text, size, bold=False):
+    key = (text, size, bold, _default)
+    w = _measure_cache.get(key)
+    if w is not None:
+        return w
     f = _f(bold)
     if f is None:
-        return rl.measure_text(text, int(size))
-    return int(rl.measure_text_ex(f, text, float(size), size / 18.0).x)
+        w = rl.measure_text(text, int(size))
+    else:
+        w = int(rl.measure_text_ex(f, text, float(size), size / 18.0).x)
+    if len(_measure_cache) > 4096:
+        _measure_cache.clear()
+    _measure_cache[key] = w
+    return w
 
 
 def fit(text, size, width, bold=False):
     """Shorten `text` with an ellipsis so it is at most `width` pixels wide."""
+    key = (text, size, width, bold, _default)
+    res = _fit_cache.get(key)
+    if res is not None:
+        return res
     if measure_text(text, size, bold) <= width:
-        return text
-    while len(text) > 1 and measure_text(text + "…", size, bold) > width:
-        text = text[:-1]
-    return text + "…"
+        res = text
+    else:
+        t = text
+        while len(t) > 1 and measure_text(t + "…", size, bold) > width:
+            t = t[:-1]
+        res = t + "…"
+    if len(_fit_cache) > 2048:
+        _fit_cache.clear()
+    _fit_cache[key] = res
+    return res
 
 
 def wrap(text, size, width, bold=False):

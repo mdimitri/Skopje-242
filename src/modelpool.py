@@ -22,6 +22,10 @@ def _job(spec):
         return gl3d.car_scene_arrays(spec[1], spec[2])
     if kind == "carlod":                                   # front wheels in the body (straight): one draw call for a distant car
         return gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False)
+    if kind == "trailer":
+        return gl3d.trailer_arrays(False, spec[1], spec[2])
+    if kind == "carbody":
+        return gl3d.car_scene_arrays(spec[1], spec[2], spec[3], spec[4], spec[5], spec[6])
     raise ValueError(spec)
 
 
@@ -71,7 +75,7 @@ def stop():
 class Builder:
     """Asks for models by key; ready() hands back the finished arrays (key, (pos, uv, col)) once per frame."""
 
-    def __init__(self, limit=48):
+    def __init__(self, limit=96):
         self.jobs = {}
         self.limit = limit
         self.failed = set()

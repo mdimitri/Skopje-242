@@ -1,5 +1,5 @@
-"""Per-place menus: on the first load every POI gets a guessed vendor type (from its name, else from its OSM category)
-and a witty set of 3 purchases + 1 freebie that such a shop might really sell in Skopje.
+"""Per-place menus using verified exceptions, mapped subtypes, and cautious name/category fallbacks.
+Choose up to four context-appropriate actions for each place.
 Item = (label, price ден., heal, gain ден., what the avatar says).  Stable per place (seeded by its name)."""
 from texts import TXT
 import json
@@ -7,7 +7,7 @@ import os
 import random
 import zlib
 
-VERSION = 6
+VERSION = 7
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # vendor: (title, [5 purchasable items], [2 free / money items])
@@ -410,16 +410,28 @@ _MORE_NAMES = [
 # OSM sub-tag values (data/osm/map_poi_kinds.json) -> kind
 _OSM_KINDS = {
     "bakery": "bakery", "pastry": "bakery", "confectionery": "sweets", "ice_cream": "sweets", "butcher": "butcher", "greengrocer": "greengrocer",
-    "supermarket": "supermarket", "convenience": "minimarket", "general": "minimarket", "kiosk": "kiosk", "mall": "supermarket", "department_store": "supermarket",
+    "supermarket": "supermarket", "convenience": "minimarket", "general": "minimarket", "kiosk": "kiosk", "mall": "mall", "department_store": "department_store",
     "clothes": "clothes", "shoes": "shoes", "boutique": "clothes", "jewelry": "jewelry", "mobile_phone": "mobile", "electronics": "electronics", "computer": "electronics",
     "hairdresser": "barber", "barber": "barber", "beauty": "beauty", "cosmetics": "beauty", "books": "books", "stationery": "books", "florist": "florist",
     "optician": "optics", "alcohol": "liquor", "beverages": "liquor", "wine": "liquor", "tobacco": "tobacco", "bookmaker": "betting", "lottery": "betting",
-    "car_repair": "autoservice", "car_parts": "autoservice", "tyres": "autoservice", "car": "autoservice", "laundry": "laundry", "dry_cleaning": "laundry",
-    "toys": "toys", "pet": "vet", "veterinary": "vet", "pharmacy": "pharmacy", "chemist": "pharmacy", "hospital": "hospital", "clinic": "hospital", "doctors": "hospital",
+    "car_repair": "autoservice", "car_parts": "car_parts", "tyres": "tyres", "car": "dealership", "laundry": "laundry", "dry_cleaning": "laundry",
+    "toys": "toys", "pet": "pet_shop", "veterinary": "vet", "pharmacy": "pharmacy", "chemist": "drugstore", "hospital": "hospital", "clinic": "hospital", "doctors": "hospital",
     "dentist": "dentist", "bank": "bank", "atm": "atm", "bureau_de_change": "exchange", "fitness_centre": "gym", "university": "university", "college": "university",
-    "kindergarten": "kindergarten", "cafe": "cafe", "bar": "bar", "pub": "bar", "nightclub": "bar", "restaurant": "kafana", "fast_food": "burek",
+    "kindergarten": "kindergarten", "cafe": "cafe", "bar": "bar", "pub": "bar", "nightclub": "bar", "restaurant": "restaurant", "fast_food": "fast_food",
     "fast_food/kebab": "kebab", "fast_food/pizza": "pizza", "restaurant/pizza": "pizza", "restaurant/kebab": "kebab", "restaurant/regional": "kafana",
-    "fast_food/burger": "kebab", "fast_food/sandwich": "bakery", "fast_food/bakery": "bakery",
+    "fast_food/burger": "burger", "restaurant/burger": "burger", "fast_food/sandwich": "sandwich", "fast_food/bakery": "bakery",
+    "restaurant/balkan": "kafana", "fast_food/italian": "pizza",
+    "furniture": "furniture", "travel_agency": "travel_agency", "sports": "sports_shop", "photo": "photo", "ticket": "ticket",
+    "post_office": "post_office", "library": "library", "townhall": "townhall", "stadium": "stadium", "sports_centre": "sports_centre",
+    "museum": "museum", "gallery": "gallery", "cinema": "cinema", "theatre": "theatre", "arts_centre": "arts_centre",
+    "viewpoint": "viewpoint", "memorial": "monument", "monument": "monument",
+    "place_of_worship": "worship_site",
+    "bicycle": "bicycle", "hardware": "hardware", "doityourself": "hardware", "copyshop": "copyshop", "gift": "gift",
+    "garden_centre": "garden_centre", "carpet": "carpet", "fashion_accessories": "clothes", "lighting": "lighting",
+    "motorcycle": "motorcycle", "health_food": "health_food", "seafood": "seafood", "tattoo": "tattoo", "coffee": "coffee_shop",
+    "houseware": "houseware", "bed": "bedding", "chocolate": "chocolate", "interior_decoration": "houseware",
+    "telecommunication": "telecom", "paint": "paint", "flooring": "flooring", "printer_ink": "printer_ink",
+    "massage": "massage", "outdoor": "sports_shop", "doors": "furniture", "watches": "nakit", "locksmith": "locksmith",
 }
 # no name, no sub-tag: category defaults to a witty kind (the rest keep the plain MENU of poi.py)
 _CAT_KINDS = {"cafe": "cafe", "food": "kebab", "money": "bank", "health": "pharmacy", "shop": "minimarket"}
@@ -427,7 +439,7 @@ _CAT_KINDS = {"cafe": "cafe", "food": "kebab", "money": "bank", "health": "pharm
 
 # my kind -> existing vendor key (pools are merged); kinds not listed here become new vendors
 _ALIAS = {"supermarket": "market", "bakery": "pekara", "sweets": "slatkarnica", "cafe": "kafe", "bar": "kafeana", "pharmacy": "apteka",
-          "electronics": "tech", "florist": "cvekjarnica", "bank": "menuvacnica", "autoservice": "auto", "books": "knigi",
+          "electronics": "tech", "florist": "cvekjarnica", "autoservice": "auto", "books": "knigi",
           "jewelry": "nakit", "greengrocer": "pazar", "mobile": "tech"}
 
 
@@ -453,17 +465,17 @@ def _merge():
 
 _merge()
 
-# category fallback: pool of plausible vendors, picked by the name's hash (the "estimate" when the name says nothing)
-POOL = {
-    "cafe": ("kafe", "kafe", "kafeana", "slatkarnica"),
-    "food": ("kebab", "pizza", "burek", "pekara", "mehana"),
-        "market": ("pazar", "market", "pazar"),
-    "night": ("kafeana", "kafeana", "kafe"),
-    "money": ("menuvacnica",),
-    "fuel": ("bencin",),
-    "sport": ("gym",),
-    "health": ("apteka",),
-}
+for _row in (TXT("poi_vendors.1070") + "\n" + TXT("poi_vendors.1071")).splitlines():
+    _kind, _title, *_entries = _row.split("|")
+    _menu = []
+    for _entry in _entries:
+        _label, _price, _heal, _gain, _response = _entry.split("~")
+        _menu.append((_label, int(_price), int(_heal), int(_gain), _response))
+    V[_kind] = (_title, [item for item in _menu if item[1]], [item for item in _menu if not item[1]])
+
+# Broad fallbacks for places whose name and mapped tags give no stronger evidence.
+FALLBACK_KIND = {"shop": "shop_unknown", "food": "restaurant", "money": "bank", "fuel": "bencin",
+                 "worship": "worship_site", "sport": "sports_centre", "sight": "site"}
 
 
 _SUBS = None
@@ -483,12 +495,20 @@ def _sub(x, y):
 
 # vendors that make sense per OSM category; a name keyword or sub-tag that points elsewhere is ignored
 # (Тутунска Банка is a bank, not a tobacco shop; Автокоманда is a district, not a garage).  No entry = plain MENU of poi.py.
-_FOOD = {"kebab", "pizza", "burek", "pekara", "mehana", "kafana", "slatkarnica", "kafeana", "kafe"}
-_SHOP = set(V) - _FOOD - {"atm", "menuvacnica", "bencin", "hospital", "dentist", "kindergarten", "university", "kafeana", "kafe", "mehana", "kafana", "gym"} | {"pekara", "slatkarnica", "burek"}
+_FOOD = {"kebab", "pizza", "burek", "pekara", "mehana", "kafana", "slatkarnica", "kafeana", "kafe",
+         "burger", "sandwich", "fast_food", "restaurant", "destan"}
+_CIVIC = {"post_office", "library", "townhall"}
+_CULTURE = {"museum", "gallery", "cinema", "theatre", "arts_centre"}
+_SIGHT = {"viewpoint", "monument", "site"}
+_SPORT = {"gym", "stadium", "sports_centre"}
+_SHOP = set(V) - (_FOOD | _CIVIC | _CULTURE | _SIGHT | _SPORT | {
+    "bank", "exchange", "atm", "menuvacnica", "bencin", "hospital", "dentist", "kindergarten", "university", "worship_site",
+}) | {"pekara", "slatkarnica", "burek"}
 ALLOW = {
     "shop": _SHOP, "food": _FOOD | {"liquor"}, "cafe": {"kafe", "kafeana", "slatkarnica", "pekara", "liquor"}, "night": {"kafeana", "kafe"},
-    "money": {"menuvacnica", "atm", "exchange"}, "health": {"apteka", "hospital", "dentist"}, "fuel": {"bencin"}, "sport": {"gym"},
-    "market": {"pazar", "market", "minimarket"}, "school": {"kindergarten", "university"}, "public": set(), "transport": set(),
+    "money": {"bank", "menuvacnica", "atm", "exchange"}, "health": {"apteka", "hospital", "dentist"}, "fuel": {"bencin"}, "sport": _SPORT,
+    "market": {"pazar", "market", "minimarket"}, "school": {"kindergarten", "university"}, "public": _CIVIC, "transport": set(),
+    "culture": _CULTURE, "sight": _SIGHT, "worship": {"worship_site"},
 }
 # chains, matched on the Latin name (the Cyrillic spellings are covered by the keyword lists above)
 _BRANDS = (("stokomak", "market"), ("alkoteka", "liquor"), ("motocentar", "auto"), ("mozzart", "betting"), ("sportsbet", "betting"),
@@ -497,23 +517,29 @@ _BRANDS = (("stokomak", "market"), ("alkoteka", "liquor"), ("motocentar", "auto"
 
 def vendor_for(cat, name, sub=""):
     low = (" " + (name or "").lower() + " ")
+    if cat == "food" and (low.strip() == "7" or any(s in low for s in ("fast food 7", "седмица", "7 fast food"))):
+        return "burger"
+    if cat == "food" and low.strip() in ("дестан", "destan", "дестан парк", "destan park"):
+        return "destan"
+    if cat == "shop" and (low.strip() == "dm" or "дрогерие маркт" in low or "dm drogerie" in low):
+        return "drugstore"
+    if cat == "culture" and any(n in low for n in ("даут пашин амам", "чифте амам", "daut pasha hamam")):
+        return "gallery"
     ok = ALLOW.get(cat)
-    if cat not in ALLOW and cat not in ("hotel", "sight", "worship", "police", "culture", "play"):
-        ok = None                                       # unknown category: no restriction
-    elif cat not in ALLOW:
-        return None                                     # hotels, churches, sights ...: plain category menu
+    if ok is None:
+        return None
     cands = [v for b, v in _BRANDS if b in low]
     cands += [v for v, keys in KEYS if any(k in low for k in keys)]
-    k = _OSM_KINDS.get(sub) or _OSM_KINDS.get(sub.split("/")[0]) if sub else None
+    k = _OSM_KINDS.get(sub)
     if k:
-        cands.insert(0, _ALIAS.get(k, k))               # an explicit OSM sub-tag beats a name guess
-    for v in cands:
-        if ok is None or v in ok:
+        v = _ALIAS.get(k, k)
+        if v in ok and v not in ("restaurant", "fast_food"):
             return v
-    pool = POOL.get(cat)
-    if pool:
-        return pool[zlib.crc32(low.encode("utf-8")) % len(pool)]
-    return None
+    for v in cands:
+        if v in ok and not (sub and v == "mehana"):
+            return v
+    broad = _OSM_KINDS.get(sub.partition("/")[0])
+    return broad if broad in {"restaurant", "fast_food"} and broad in ok else FALLBACK_KIND.get(cat)
 
 
 _CACHE_PATH = os.path.join(_ROOT, "data", "cache", "poi_menus.json")

@@ -898,19 +898,27 @@ class Compounds:
         check = self._chk <= 0
         if check:
             self._chk = 0.5
-        for c in self.list:
-            d = c.dist(fx, fy)
-            if check:
+            active = []
+            for c in self.list:
+                d = c.dist(fx, fy)
                 if not c.active and d < NEAR:
                     self._spawn(c, fx, fy)
                 elif c.active and d > FAR:
                     self._despawn(c)
                 elif c.active:
                     self._respawn_cars(c, fx, fy)
-            c.pass_t = max(0.0, c.pass_t - dt)
-            if c.active:
-                self._guards(c, dt, fx, fy)
-                self._keep_out(c)
+                if c.active:
+                    active.append(c)
+            self._active = active
+        else:
+            active = getattr(self, "_active", None)
+            if active is None:
+                active = self._active = [c for c in self.list if c.active]
+        for c in active:
+            if c.pass_t > 0.0:
+                c.pass_t = max(0.0, c.pass_t - dt)
+            self._guards(c, dt, fx, fy)
+            self._keep_out(c)
         self._barbs(dt)
         self._rams()
         car = sim.car

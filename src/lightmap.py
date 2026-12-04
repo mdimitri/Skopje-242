@@ -81,6 +81,10 @@ class LightMap:
         self.win = None
         self._overlay_model = None
         self._overlay_bounds = None
+        self._strength = -1.0
+        self._saved_sh = rl.ffi.new("Shader *")
+        self._win_wc = rl.ffi.new("float[3]")
+        self._win_wg = rl.ffi.new("float *")
         self._axis = np.arange(GRID + 1)
         i, j = np.meshgrid(self._axis[:-1], self._axis[:-1], indexing="ij")
         corner = (j * (GRID + 1) + i).ravel()
@@ -95,10 +99,15 @@ class LightMap:
     def begin(self, cam, rect, street):
         """The map covers the view: the visible rect (top-down) or 220 m around the avatar (street view)."""
         if street:
-            self.cx, self.cz, self.span = cam.target.x, cam.target.z, 220.0
+            cx, cz, span = cam.target.x, cam.target.z, 220.0
         else:
-            self.cx, self.cz = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
-            self.span = min(380.0, max(100.0, 1.15 * max(rect[2] - rect[0], rect[3] - rect[1])))
+            cx, cz = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+            span = min(380.0, max(100.0, 1.15 * max(rect[2] - rect[0], rect[3] - rect[1])))
+            span = round(span / 8.0) * 8.0
+        step = span / GRID                                       # snap to the overlay grid cell: avoids rebuilding/uploading the 57x57 VBO every frame
+        self.cx = round(cx / step) * step
+        self.cz = round(cz / step) * step
+        self.span = span
         self.ox, self.oz = self.cx - self.span / 2, self.cz - self.span / 2
         self.sprites, self.bulbs = [], []
         self.street = street
@@ -144,19 +153,23 @@ class LightMap:
             xs = self.ox + self._axis * (self.span / GRID)
             zs = self.oz + self._axis * (self.span / GRID)
             x, z = np.meshgrid(xs, zs)
-            self._positions[:, 0] = x.ravel()
+            xf, zf = x.ravel(), z.ravel()
+            self._positions[:, 0] = xf
             ground = self.w.th_v(x, z).ravel() if self.w.hilly else np.zeros(x.size, np.float32)
-            if getattr(self.w, "dgrid", None):
-                for i, (px, pz) in enumerate(zip(x.ravel(), z.ravel())):
-                    deck = self.w.deck_h(float(px), float(pz))
-                    if deck is not None and deck > ground[i]:
-                        ground[i] = deck
+            if self.w.dgrid:
+                if hasattr(self.w, "apply_deck_heights"):
+                    self.w.apply_deck_heights(xf, zf, ground)
+                else:
+                    for i, (px, pz) in enumerate(zip(xf, zf)):
+                        deck = self.w.deck_h(float(px), float(pz))
+                        if deck is not None and deck > ground[i]:
+                            ground[i] = deck
             self._positions[:, 1] = ground + LIFT
-            self._positions[:, 2] = z.ravel()
-            self._uv[:, 0] = ((x - self.ox) / self.span).ravel()
-            self._uv[:, 1] = (1.0 - (z - self.oz) / self.span).ravel()
-            radius = np.maximum(np.abs(x - self.cx), np.abs(z - self.cz)) / (self.span / 2)
-            self._fade = (1.0 - np.clip((radius - 0.75) / 0.25, 0.0, 1.0)).ravel()
+            self._positions[:, 2] = zf
+            self._uv[:, 0] = (xf - self.ox) / self.span
+            self._uv[:, 1] = 1.0 - (zf - self.oz) / self.span
+            radius = np.maximum(np.abs(xf - self.cx), np.abs(zf - self.cz)) / (self.span / 2)
+            self._fade = 1.0 - np.clip((radius - 0.75) / 0.25, 0.0, 1.0)
             self._overlay_bounds = bounds
         if geometry_changed or self._strength != strength:
             self._colors[:, 3] = 255 * strength * self._fade
@@ -199,10 +212,11 @@ class LightMap:
             rl.rl_disable_depth_mask()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
             rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.WHITE)
-            rl.rl_set_texture(self.soft.id)
-            rl.rl_begin(rl.RL_QUADS)
+            RL.rlSetTexture(self.soft.id)
+            RL.rlBegin(RL.RL_QUADS)
             p, q = cam.position, cam.target
-            fx_, fy_, fz_ = q.x - p.x, q.y - p.y, q.z - p.z
+            px0, py0, pz0 = p.x, p.y, p.z
+            fx_, fy_, fz_ = q.x - px0, q.y - py0, q.z - pz0
             fl = math.sqrt(fx_ * fx_ + fy_ * fy_ + fz_ * fz_) or 1.0
             fx_, fy_, fz_ = fx_ / fl, fy_ / fl, fz_ / fl
             rx, rz = fz_, -fx_                                              # right = forward x up
@@ -211,21 +225,34 @@ class LightMap:
             ux, uy, uz = -fy_ * rz, fx_ * rz - fz_ * rx, fy_ * rx           # up = right x forward
             un = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
             ux, uy, uz = ux / un, uy / un, uz / un
+            alpha = int(230 * min(1.0, dark * 1.5))
+            tc = RL.rlTexCoord2f
+            v3 = RL.rlVertex3f
+            c4 = RL.rlColor4ub
+            sqrt = math.sqrt
             for x, y, z, col in self.bulbs:
-                d = math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2)
-                s = max(0.5, d * 0.012)                                     # never smaller than a few pixels, grows slowly with distance
-                rl.rl_color4ub(col[0], col[1], col[2], int(230 * min(1.0, dark * 1.5)))
-                for (u, v, tu, tv) in ((-1, -1, 0, 0), (1, -1, 1, 0), (1, 1, 1, 1), (-1, 1, 0, 1)):
-                    rl.rl_tex_coord2f(tu, tv)
-                    rl.rl_vertex3f(x + (rx * u * s + ux * v * s), y + uy * v * s, z + (rz * u * s + uz * v * s))
-            rl.rl_end()
-            rl.rl_set_texture(0)
+                dx, dy, dz = x - px0, y - py0, z - pz0
+                if dx * fx_ + dy * fy_ + dz * fz_ <= 0.0:
+                    continue
+                d = sqrt(dx * dx + dy * dy + dz * dz)
+                s = d * 0.012
+                if s < 0.5:
+                    s = 0.5
+                rxs, rzs = rx * s, rz * s
+                uxs, uys, uzs = ux * s, uy * s, uz * s
+                c4(col[0], col[1], col[2], alpha)
+                tc(0.0, 0.0); v3(x - rxs - uxs, y - uys, z - rzs - uzs)
+                tc(1.0, 0.0); v3(x + rxs - uxs, y - uys, z + rzs - uzs)
+                tc(1.0, 1.0); v3(x + rxs + uxs, y + uys, z + rzs + uzs)
+                tc(0.0, 1.0); v3(x - rxs + uxs, y + uys, z - rzs + uzs)
+            RL.rlEnd()
+            RL.rlSetTexture(0)
             rl.end_blend_mode()
         finally:
             rl.rl_enable_depth_mask()
             rl.end_mode_3d()
 
-    def windows(self, cam, dark):
+    def windows(self, cam, dark, frustum=None):
         """Some facade windows glow: the chunk meshes near the view centre are drawn again, additively, with a tiny shader."""
         if self.win is None:
             try:
@@ -242,29 +269,40 @@ class LightMap:
         R = STREET_WIN_R if self.street else WIN_R
         if self.street and getattr(self.w, "version", 0) >= 87:
             R = BUILDING_WIN_R
-        rl.set_shader_value(sh, wcl, rl.ffi.new("float[3]", [self.cx, self.cz, R]), rl.SHADER_UNIFORM_VEC3)
-        rl.set_shader_value(sh, loc, rl.ffi.new("float *", min(1.0, dark * 1.4) * 0.95), rl.SHADER_UNIFORM_FLOAT)
+        self._win_wc[0], self._win_wc[1], self._win_wc[2] = self.cx, self.cz, R
+        self._win_wg[0] = min(1.0, dark * 1.4) * 0.95
+        rl.set_shader_value(sh, wcl, self._win_wc, rl.SHADER_UNIFORM_VEC3)
+        rl.set_shader_value(sh, loc, self._win_wg, rl.SHADER_UNIFORM_FLOAT)
         S, st = self.w.chunk, self.st
         ident = rl.matrix_identity()
+        saved = self._saved_sh
+        sph = st.sph
+        cx0, cz0 = self.cx, self.cz
+        rmax = R + S * 1.5
+        if self.street and rmax > 185.0:
+            rmax = 185.0                                           # farview.windows seamlessly handles distant night facades beyond ~180 m
         rl.begin_mode_3d(cam)
         try:
             rl.rl_disable_backface_culling()
             rl.rl_enable_depth_test()
             rl.rl_disable_depth_mask()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-            for cx_ in range(int((self.cx - R) // S), int((self.cx + R) // S) + 1):
-                for cy_ in range(int((self.cz - R) // S), int((self.cz + R) // S) + 1):
-                    me = st.meshes.get((cx_, cy_))
-                    if me is None:
+            for key, me in st.meshes.items():
+                kx, kz = key[0] * S + S * 0.5, key[1] * S + S * 0.5
+                if abs(kx - cx0) > rmax or abs(kz - cz0) > rmax:
+                    continue
+                if frustum is not None:
+                    sp = sph.get(key)
+                    if sp is not None and not frustum.sphere(*sp):
                         continue
-                    for mat_id, m in me[0].items():
-                        if mat_id in SKIP_MATS:
-                            continue
-                        mat = m.materials[0]
-                        old = rl.ffi.new("Shader *", mat.shader)             # a real copy: mat.shader is a view into the material
-                        mat.shader = sh
-                        rl.draw_mesh(m.meshes[0], mat, ident)
-                        mat.shader = old[0]
+                for mat_id, m in me[0].items():
+                    if mat_id in SKIP_MATS:
+                        continue
+                    mat = m.materials[0]
+                    saved[0] = mat.shader
+                    mat.shader = sh
+                    RL.DrawMesh(m.meshes[0], mat, ident)
+                    mat.shader = saved[0]
             rl.end_blend_mode()
         finally:
             rl.rl_enable_depth_mask()

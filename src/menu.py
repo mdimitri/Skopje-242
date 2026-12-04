@@ -268,7 +268,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (3, Row("choice", TXT("menu.0063"), "character_detail", S.CHARACTER_DETAIL, note=TXT("menu.0064"))),
         (3, Row("choice", TXT("menu.0065"), "material_pack", S.MATERIAL_PACKS, note=TXT("menu.0066"))),
         (3, Row("choice", "Измазнување на рабови", "aa", S.AA, note="се применува по рестарт на играта")),
-        (3, Row("toggle", "Сјајни возила", "car_gloss", note="рефлексии на стаклата и металик боја; исклучено = како досега")),
+        (3, Row("toggle", "Сјајни возила", "car_gloss", note="рефлексии на стаклата и металик боја; исклучено = без рефлексии")),
         (3, Row("slider", "Јачина на сјајот", "car_gloss_k", lo=0.0, hi=2.0, fmt=pct, note="100% е нормално")),
         (3, Row("toggle", "Длабочинска острина (3. лице)", "dof", note="заматува што е далеку или блиску од ликот, според длабочината на сликата; само во погледот од третото лице")),
         (3, Row("slider", "Јачина на заматувањето", "dof_k", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално")),

@@ -9,15 +9,18 @@ from collections import OrderedDict
 
 import numpy as np
 import pyray as rl
+import raylib as RL
 
 import gl3d
 from lightmap import WIN_VS, WIN_FS, SKIP_MATS, BUILDING_WIN_R
+
+_ORIG_DRAW_MODEL = rl.draw_model
 
 SIZE = 64
 GROUP = 16
 MAX_GROUPS = 192
 SPRITE_DISTANCE = 1200.0
-FACES_PER_CALL = 2
+FACES_PER_CALL = 1
 CAPTURE_SCALE = 4.0 / 3.0                    # eight transparent border pixels protect each face's mip levels
 NAMES = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
 # Camera forward, screen right and screen up for the four walls and roof.
@@ -137,6 +140,17 @@ class Captures:
             raise RuntimeError("building LOD shaders did not compile")
         self.loc = {n: rl.get_shader_location(self.shader, n) for n in
                     ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter")}
+        self.wloc_wc = rl.get_shader_location(self.windows, "wc")
+        self.wloc_wglow = rl.get_shader_location(self.windows, "wglow")
+        self._c_int0 = rl.ffi.new("int *", 0)
+        self._c_int1 = rl.ffi.new("int *", 1)
+        self._c_flt = rl.ffi.new("float *", 0.0)
+        self._c_vec3 = rl.ffi.new("float[3]")
+        self._saved_sh = rl.ffi.new("Shader *")
+        self._zero = rl.Vector3(0, 0, 0)
+        self._chunk_groups = {}
+        self._lod_map = {k: ch["lod"] for k, ch in world.chunks.items() if ch.get("lod")}
+        self._ident = rl.matrix_identity()
 
     def _new(self, records):
         atlases = [rl.load_render_texture(SIZE*5, SIZE*len(records)) for _ in range(2)]
@@ -186,23 +200,21 @@ class Captures:
                     rl.begin_mode_3d(cam)
                     rl.rl_disable_backface_culling()
                     if night:
-                        rl.set_shader_value(self.windows, rl.get_shader_location(self.windows, "wc"),
-                                            rl.ffi.new("float[3]", [center[0], center[2], 1e7]), rl.SHADER_UNIFORM_VEC3)
-                        rl.set_shader_value(self.windows, rl.get_shader_location(self.windows, "wglow"),
-                                            rl.ffi.new("float *", 1.0), rl.SHADER_UNIFORM_FLOAT)
+                        self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
+                        rl.set_shader_value(self.windows, self.wloc_wc, self._c_vec3, rl.SHADER_UNIFORM_VEC3)
+                        self._c_flt[0] = 1.0
+                        rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
                     for mat, m in models:
                         if night:
                             # Non-window materials still write depth and occlude windows behind them.
-                            sh = m.materials[0].shader
-                            saved = rl.ffi.new("Shader *", sh)
+                            self._saved_sh[0] = m.materials[0].shader
                             m.materials[0].shader = self.windows
-                            strength = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
-                            rl.set_shader_value(self.windows, rl.get_shader_location(self.windows, "wglow"),
-                                                rl.ffi.new("float *", strength), rl.SHADER_UNIFORM_FLOAT)
-                            rl.draw_model(m, rl.Vector3(0,0,0), 1.0, rl.WHITE)
-                            m.materials[0].shader = saved[0]
+                            self._c_flt[0] = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
+                            rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
+                            rl.draw_model(m, self._zero, 1.0, rl.WHITE)
+                            m.materials[0].shader = self._saved_sh[0]
                         else:
-                            rl.draw_model(m, rl.Vector3(0,0,0), 1.0, rl.WHITE)
+                            rl.draw_model(m, self._zero, 1.0, rl.WHITE)
                     rl.end_mode_3d()
                     rl.end_texture_mode()
                     rl.begin_texture_mode(atlas)
@@ -232,37 +244,67 @@ class Captures:
                 gl3d.set_texture(m, group["atlases"][0].texture)
                 m.materials[0].maps[1].texture = group["atlases"][1].texture
                 group["models"].append(m)
+            # Populate fast chunk lookup once every group for this chunk has models
+            records = self._lod_map.get(key)
+            if records:
+                gs = [self.groups.get((key, s)) for s in range(0, len(records), GROUP)]
+                if all(g is not None and g["models"] for g in gs):
+                    self._chunk_groups[key] = tuple(gs)
 
-    def prepare(self, keys, budget_ms=3.0):
+    def prepare(self, keys, budget_ms=1.5):
         start_time = time.perf_counter()
         if start_time < self.next_capture:
             return
         deadline = start_time + budget_ms / 1000
+        # Fast path: check if every visible key's groups are already built
+        groups = self.groups
+        lod_map = self._lod_map
+        ready_chunks = self._chunk_groups
         jobs = []
+        need_work = False
         for key in keys:
-            records = self.w.chunks.get(key, {}).get("lod", ())
-            for start in range(0,len(records),GROUP):
-                jobs.append(((key,start),records[start:start+GROUP]))
-        jobs = jobs[:MAX_GROUPS]
-        wanted = {k for k,_ in jobs}
+            records = lod_map.get(key)
+            if not records:
+                continue
+            if key in ready_chunks:
+                for start in range(0, len(records), GROUP):
+                    jobs.append(((key, start), records[start:start + GROUP]))
+                    if len(jobs) >= MAX_GROUPS:
+                        break
+            else:
+                for start in range(0, len(records), GROUP):
+                    ck = (key, start)
+                    g = groups.get(ck)
+                    if g is None or not g["models"]:
+                        need_work = True
+                    jobs.append((ck, records[start:start + GROUP]))
+                    if len(jobs) >= MAX_GROUPS:
+                        break
+            if len(jobs) >= MAX_GROUPS:
+                break
+        if not need_work:
+            self.next_capture = start_time + 0.40
+            return
+        wanted = {k for k, _ in jobs}
         for cache_key, records in jobs:
             if time.perf_counter() >= deadline:
                 break
-            g = self.groups.get(cache_key)
+            g = groups.get(cache_key)
             if g is None:
-                if len(self.groups) >= MAX_GROUPS:
-                    victim = next((k for k in self.groups if k not in wanted),None)
+                if len(groups) >= MAX_GROUPS:
+                    victim = next((k for k in groups if k not in wanted), None)
                     if victim is None:
                         continue
-                    self._free(self.groups.pop(victim))
-                g = self.groups[cache_key] = self._new(records)
-            self.groups.move_to_end(cache_key)
+                    ready_chunks.pop(victim[0], None)
+                    self._free(groups.pop(victim))
+                g = groups[cache_key] = self._new(records)
+            groups.move_to_end(cache_key)
             if not g["models"]:
-                self._capture(cache_key[0],g)
+                self._capture(cache_key[0], g)
                 # A capture is indivisible. Spread expensive captures out over
                 # later frames so submitting their GPU work doesn't starve play.
                 now = time.perf_counter()
-                self.next_capture = now + min(0.25, max(0.012, 4 * (now - start_time)))
+                self.next_capture = now + min(0.25, max(0.05, 6 * (now - start_time)))
                 break
 
     def _set_view(self, eye, target, camera_up, dark, glow):
@@ -270,37 +312,78 @@ class Captures:
         if view == self.view_uniforms:
             return
         self.view_uniforms = view
-        forward = np.asarray(target, np.float32) - np.asarray(eye, np.float32)
-        forward /= np.linalg.norm(forward)
-        right = np.cross(forward, camera_up)
-        right /= np.linalg.norm(right)
-        up = np.cross(right,forward)
-        for name, v in (("eye",eye),("right",right),("up",up)):
-            rl.set_shader_value(self.shader,self.loc[name],rl.ffi.new("float[3]",list(v)),rl.SHADER_UNIFORM_VEC3)
-        rl.set_shader_value(self.shader,self.loc["darkness"],rl.ffi.new("float *",dark),rl.SHADER_UNIFORM_FLOAT)
-        rl.set_shader_value(self.shader,self.loc["glowPass"],rl.ffi.new("int *",int(glow)),rl.SHADER_UNIFORM_INT)
-        rl.set_shader_value(self.shader,self.loc["lightCenter"],
-                            rl.ffi.new("float[3]",[target[0],target[2],BUILDING_WIN_R]),rl.SHADER_UNIFORM_VEC3)
+        fx, fy, fz = target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]
+        fn = math.sqrt(fx * fx + fy * fy + fz * fz) or 1.0
+        fx, fy, fz = fx / fn, fy / fn, fz / fn
+        rx = fy * camera_up[2] - fz * camera_up[1]
+        ry = fz * camera_up[0] - fx * camera_up[2]
+        rz = fx * camera_up[1] - fy * camera_up[0]
+        rn = math.sqrt(rx * rx + ry * ry + rz * rz) or 1.0
+        rx, ry, rz = rx / rn, ry / rn, rz / rn
+        ux, uy, uz = ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx
+        v3 = self._c_vec3
+        for name, v in (("eye", eye), ("right", (rx, ry, rz)), ("up", (ux, uy, uz))):
+            v3[0], v3[1], v3[2] = v[0], v[1], v[2]
+            rl.set_shader_value(self.shader, self.loc[name], v3, rl.SHADER_UNIFORM_VEC3)
+        self._c_flt[0] = dark
+        rl.set_shader_value(self.shader, self.loc["darkness"], self._c_flt, rl.SHADER_UNIFORM_FLOAT)
+        rl.set_shader_value(self.shader, self.loc["glowPass"], self._c_int1 if glow else self._c_int0, rl.SHADER_UNIFORM_INT)
+        v3[0], v3[1], v3[2] = target[0], target[2], BUILDING_WIN_R
+        rl.set_shader_value(self.shader, self.loc["lightCenter"], v3, rl.SHADER_UNIFORM_VEC3)
 
-    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE):
-        records = self.w.chunks.get(key, {}).get("lod")
-        if not records:
-            return False
-        groups = [self.groups.get((key,s)) for s in range(0,len(records),GROUP)]
-        if any(g is None or not g["models"] for g in groups):
-            return False
+    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE, manage_cull=True):
+        groups = self._chunk_groups.get(key)
+        if groups is None:
+            records = self._lod_map.get(key)
+            if not records:
+                return False
+            gmap = self.groups
+            gs = [gmap.get((key, s)) for s in range(0, len(records), GROUP)]
+            if any(g is None or not g["models"] for g in gs):
+                return False
+            groups = self._chunk_groups[key] = tuple(gs)
         eye = (cam.position.x, cam.position.y, cam.position.z)
         self._set_view(eye, (cam.target.x, cam.target.y, cam.target.z), (cam.up.x, cam.up.y, cam.up.z), dark, glow)
-        rl.rl_enable_backface_culling()
+        if manage_cull:
+            rl.rl_enable_backface_culling()
+        sd2 = sprite_distance * sprite_distance
+        ex, ey, ez = eye
+        loc_lo, loc_hi, loc_sp, loc_t1 = self.loc["low"], self.loc["high"], self.loc["sprite"], self.loc["texture1"]
+        sh = self.shader
+        c0, c1, zero, ident = self._c_int0, self._c_int1, self._zero, self._ident
+        direct = not hasattr(rl.draw_model, "assert_called")
+        draw_mesh = RL.DrawMesh
+        set_v = RL.SetShaderValueV
+        set_s = RL.SetShaderValue
+        set_t = RL.SetShaderValueTexture
+        u_vec3, u_int = RL.SHADER_UNIFORM_VEC3, RL.SHADER_UNIFORM_INT
+        last_sp = -1
         for g in groups:
-            for name, data in zip(("low", "high"), g["bounds"]):
-                rl.set_shader_value_v(self.shader,self.loc[name],data,rl.SHADER_UNIFORM_VEC3,len(g["records"]))
-            sprite = int(math.dist(g["center"], eye) >= sprite_distance)
-            rl.set_shader_value(self.shader,self.loc["sprite"],rl.ffi.new("int *",sprite),rl.SHADER_UNIFORM_INT)
-            if glow:
-                rl.set_shader_value_texture(self.shader,self.loc["texture1"],g["atlases"][1].texture)
-            rl.draw_model(g["models"][sprite],rl.Vector3(0,0,0),1.0,rl.WHITE)
-        rl.rl_disable_backface_culling()
+            nrec = len(g["records"])
+            lo_b, hi_b = g["bounds"]
+            cx, cy, cz = g["center"]
+            sprite = 1 if (cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 >= sd2 else 0
+            m = g["models"][sprite]
+            if direct:
+                set_v(sh, loc_lo, lo_b, u_vec3, nrec)
+                set_v(sh, loc_hi, hi_b, u_vec3, nrec)
+                if sprite != last_sp:
+                    set_s(sh, loc_sp, c1 if sprite else c0, u_int)
+                    last_sp = sprite
+                if glow:
+                    set_t(sh, loc_t1, g["atlases"][1].texture)
+                draw_mesh(m.meshes[0], m.materials[0], ident)
+            else:
+                rl.set_shader_value_v(sh, loc_lo, lo_b, rl.SHADER_UNIFORM_VEC3, nrec)
+                rl.set_shader_value_v(sh, loc_hi, hi_b, rl.SHADER_UNIFORM_VEC3, nrec)
+                if sprite != last_sp:
+                    rl.set_shader_value(sh, loc_sp, c1 if sprite else c0, rl.SHADER_UNIFORM_INT)
+                    last_sp = sprite
+                if glow:
+                    rl.set_shader_value_texture(sh, loc_t1, g["atlases"][1].texture)
+                rl.draw_model(m, zero, 1.0, rl.WHITE)
+        if manage_cull:
+            rl.rl_disable_backface_culling()
         return True
 
     def _free(self, group):

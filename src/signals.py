@@ -67,6 +67,14 @@ class Signals:
                                  if isinstance(node, tuple) and node[0] == "candidate"}
         self._order = sorted((i for i in range(len(self.items)) if self.items[i][4] == self.items[i][4]), key=lambda i: self.items[i][4])      # head-only signals (no pole: x is NaN) are never drawn, and NaN would break the sort      # by x: draw() only walks the strip in view
         self._xs = [self.items[i][4] for i in self._order]
+        self._node_grid = {}
+        for node, ((jx, jz), idx) in self.nodes.items():
+            self._node_grid.setdefault((int(jx // 64), int(jz // 64)), []).append((node, jx, jz, idx))
+        self._cphase_t = -1.0
+        self._cphase_cache = {}
+        self._item_y = {}
+        self._head_base_y = {}
+        self._head_rel_y = {}
         self._broken_count = 0
         self._dark_heads = {}
         self.pre = {}                                    # junction -> (requested group, clearing group, yellow end, green start, hold end)
@@ -76,15 +84,24 @@ class Signals:
         self.t += dt
 
     def candidate_phase(self, node):
+        if self._cphase_t != self.t:
+            self._cphase_t = self.t
+            self._cphase_cache.clear()
+        hit = self._cphase_cache.get(node)
+        if hit is not None:
+            return hit
         groups = self.candidate_groups[node]
         span = CANDIDATE_GREEN + YELLOW + CLEAR
         end = len(groups) * span
         phase = (self.t - self.anchor[node] / WAVE) % (end + WALK + WALK_CLEAR)
         if phase >= end:
-            return None, 2, phase < end + WALK
-        index = int(phase // span)
-        elapsed = phase - index * span
-        return groups[index], (0 if elapsed < CANDIDATE_GREEN else 1 if elapsed < span - CLEAR else 2), False
+            res = (None, 2, phase < end + WALK)
+        else:
+            index = int(phase // span)
+            elapsed = phase - index * span
+            res = (groups[index], (0 if elapsed < CANDIDATE_GREEN else 1 if elapsed < span - CLEAR else 2), False)
+        self._cphase_cache[node] = res
+        return res
 
     def pedestrian_green(self, node):
         pre = self.pre.get(node)
@@ -113,62 +130,73 @@ class Signals:
     def preempt(self, x, y, h, reach=90.0):
         """Hold green for the approach an emergency vehicle at (x, y) heading h is driving up to (within reach m)."""
         hx, hy = math.cos(h), math.sin(h)
-        for node, ((jx, jz), idx) in self.nodes.items():
-            if node in self.candidate_groups and self.candidate_phase(node)[0] is None:
-                continue  # pedestrians may still be clearing the crossing
-            dx, dy = jx - x, jz - y
-            if abs(dx) > reach or abs(dy) > reach:
-                continue
-            fwd = dx * hx + dy * hy
-            if not 0.0 < fwd < reach or abs(dy * hx - dx * hy) > 20.0:
-                continue
-            best, grp = -2.0, None
-            for i in idx:                                # the approach it comes along points the same way as it drives
-                _n, _e, _end, g, lx, lz, _jx, _jz, *_h = self.items[i]
-                ax, ay = self._axis(i)
-                d = ax * hx + ay * hy
-                if d > best:
-                    best, grp = d, g
-            if grp is not None and best > 0.5:
-                p = self.pre.get(node)
-                if p is not None and self.t < p[4]:
-                    if p[0] == grp:
-                        self.pre[node] = (*p[:4], max(p[4], self.t + 2.0))
-                    continue
-                states = {self.items[i][3]: self.state(i) for i in idx}
-                if states[grp] == 0:
-                    self.pre[node] = (grp, None, self.t, self.t, self.t + 2.0)
-                    continue
-                clearing = next((g for g, state in states.items() if g != grp and state != 2), None)
-                yellow_end = self.t + YELLOW if clearing is not None else self.t
-                green_start = yellow_end + CLEAR
-                self.pre[node] = (grp, clearing, yellow_end, green_start, green_start + 2.0)
+        cx, cy = int(x // 64), int(y // 64)
+        cr = int(reach // 64) + 1
+        ng = self._node_grid
+        for gx in range(cx - cr, cx + cr + 1):
+            for gy in range(cy - cr, cy + cr + 1):
+                for node, jx, jz, idx in ng.get((gx, gy), ()):
+                    if node in self.candidate_groups and self.candidate_phase(node)[0] is None:
+                        continue  # pedestrians may still be clearing the crossing
+                    dx, dy = jx - x, jz - y
+                    if abs(dx) > reach or abs(dy) > reach:
+                        continue
+                    fwd = dx * hx + dy * hy
+                    if not 0.0 < fwd < reach or abs(dy * hx - dx * hy) > 20.0:
+                        continue
+                    best, grp = -2.0, None
+                    for i in idx:                                # the approach it comes along points the same way as it drives
+                        _n, _e, _end, g, lx, lz, _jx, _jz, *_h = self.items[i]
+                        ax, ay = self._axis(i)
+                        d = ax * hx + ay * hy
+                        if d > best:
+                            best, grp = d, g
+                    if grp is not None and best > 0.5:
+                        p = self.pre.get(node)
+                        if p is not None and self.t < p[4]:
+                            if p[0] == grp:
+                                self.pre[node] = (*p[:4], max(p[4], self.t + 2.0))
+                            continue
+                        states = {self.items[i][3]: self.state(i) for i in idx}
+                        if states[grp] == 0:
+                            self.pre[node] = (grp, None, self.t, self.t, self.t + 2.0)
+                            continue
+                        clearing = next((g for g, state in states.items() if g != grp and state != 2), None)
+                        yellow_end = self.t + YELLOW if clearing is not None else self.t
+                        green_start = yellow_end + CLEAR
+                        self.pre[node] = (grp, clearing, yellow_end, green_start, green_start + 2.0)
 
     def red_ahead(self, x, y, h, reach=60.0, *, front=0.0, speed=0.0):
         """Distance from (x, y) to the stop line of the nearest signal that is not green on the approach a vehicle at (x, y)
         heading h is driving up to (None when there is none): for vehicles that follow a line of their own, not the road graph."""
         hx, hy = math.cos(h), math.sin(h)
         best = None
-        for node, ((jx, jz), idx) in self.nodes.items():
-            dx, dy = jx - x, jz - y
-            if abs(dx) > reach + 40 or abs(dy) > reach + 40:
-                continue
-            fwd = dx * hx + dy * hy
-            if not -2.0 < fwd < reach + 40.0 or abs(dy * hx - dx * hy) > 14.0:
-                continue
-            for i in idx:
-                ax, ay = self._axis(i)
-                k = (self.items[i][1], self.items[i][2])
-                rem = fwd - self.stopd[k] - front - SIGNAL_STOP_BUFFER
-                if not -1.5 < rem < reach or ax * hx + ay * hy <= 0.8:
-                    continue
-                if abs(-dx * ay + dy * ax) > self.edges[k[0]]["w"] / 2 + 1.0:
-                    continue
-                state = self.state(i)
-                if state == 1 and speed > 2.0 and rem < speed * speed / 7.0 + 0.5:
-                    continue       # already committed when the light changes to yellow
-                if state and (best is None or rem < best):
-                    best = rem
+        rad = reach + 40.0
+        cx, cy = int(x // 64), int(y // 64)
+        cr = int(rad // 64) + 1
+        ng = self._node_grid
+        for gx in range(cx - cr, cx + cr + 1):
+            for gy in range(cy - cr, cy + cr + 1):
+                for node, jx, jz, idx in ng.get((gx, gy), ()):
+                    dx, dy = jx - x, jz - y
+                    if abs(dx) > rad or abs(dy) > rad:
+                        continue
+                    fwd = dx * hx + dy * hy
+                    if not -2.0 < fwd < rad or abs(dy * hx - dx * hy) > 14.0:
+                        continue
+                    for i in idx:
+                        ax, ay = self._axis(i)
+                        k = (self.items[i][1], self.items[i][2])
+                        rem = fwd - self.stopd[k] - front - SIGNAL_STOP_BUFFER
+                        if not -1.5 < rem < reach or ax * hx + ay * hy <= 0.8:
+                            continue
+                        if abs(-dx * ay + dy * ax) > self.edges[k[0]]["w"] / 2 + 1.0:
+                            continue
+                        state = self.state(i)
+                        if state == 1 and speed > 2.0 and rem < speed * speed / 7.0 + 0.5:
+                            continue       # already committed when the light changes to yellow
+                        if state and (best is None or rem < best):
+                            best = rem
         return best
 
     def _axis(self, i):
@@ -228,63 +256,113 @@ class Signals:
             if y0 - 5 < it[5] < y1 + 5 and not self._smashed(i, it[4], it[5], it[8] if len(it) > 8 else 2.95):
                 st = self.state(i)
                 out.append((it[4], it[5], (it[8] if len(it) > 8 else 2.95) + 0.17 + 0.30 * (2 - (2, 1, 0)[st]), st))
-        for lx, lz, ly, _, _, _, state in self._candidate_lamps(rect):
-            out.append((lx, lz, ly - self.w.ground_y(lx, lz), state))
+        rel_cache = self._head_rel_y
+        for idx, x, z, y, _, _, _, state in self._candidate_lamps_idx(rect):
+            gy = rel_cache.get(idx)
+            if gy is None:
+                gy = rel_cache[idx] = self.w.ground_y(x, z)
+            out.append((x, z, y - gy, state))
         return out
 
-    def _candidate_lamps(self, rect):
+    def _candidate_lamps_idx(self, rect):
         import bisect
         x0, z0, x1, z1 = rect
-        for node, edge, x, z, bottom, fx, fz in self.heads[
-                bisect.bisect_left(self.head_x, x0 - 5):bisect.bisect_right(self.head_x, x1 + 5)]:
+        lo = bisect.bisect_left(self.head_x, x0 - 5)
+        hi = bisect.bisect_right(self.head_x, x1 + 5)
+        base_cache = self._head_base_y
+        heads = self.heads
+        for idx in range(lo, hi):
+            node, edge, x, z, bottom, fx, fz = heads[idx]
             if not z0 - 5 <= z <= z1 + 5:
                 continue
             pedestrian = edge is None
             if pedestrian:
                 state = 0 if self.pedestrian_green(node) else 2
-                height = 0 if state == 0 else 0.25
+                height = 0.0 if state == 0 else 0.25
             else:
                 approach = edge if isinstance(edge, tuple) else (edge, 1)
                 state = self.state_of(*approach)
                 if state is None:
                     continue
                 height = (0.19, 0.44, 0.69)[state]
-            yield x, z, self.w.th(x, z) + 0.06 + bottom + height, fx, fz, pedestrian, state
+            by = base_cache.get(idx)
+            if by is None:
+                by = base_cache[idx] = self.w.th(x, z) + 0.06 + bottom
+            yield idx, x, z, by + height, fx, fz, pedestrian, state
+
+    def _candidate_lamps(self, rect):
+        for _idx, x, z, y, fx, fz, pedestrian, state in self._candidate_lamps_idx(rect):
+            yield x, z, y, fx, fz, pedestrian, state
+
+    _DISC6 = tuple((math.cos(k * math.tau / 6), math.sin(k * math.tau / 6)) for k in range(6))
 
     def draw(self, rect, ground_y, seen=None):
         """The live lamp of every visible signal (the poles themselves are baked meshes).
         seen(x, y, z, r): False for a lamp outside the view or smaller than a pixel (street / demo views)."""
-        x0, y0, x1, y1 = rect
         import bisect
+        import raylib as RL
+        x0, y0, x1, y1 = rect
+        d0, d1, d2, d3, d4, d5 = self._DISC6
+        item_y = self._item_y
+        cols_rgb = ((60, 235, 100), (250, 200, 40), (240, 50, 40))
+        v3f = RL.rlVertex3f
+        c4ub = RL.rlColor4ub
+        RL.rlSetTexture(0)
+        RL.rlBegin(RL.RL_TRIANGLES)
         for i in self._order[bisect.bisect_right(self._xs, x0 - 5):bisect.bisect_left(self._xs, x1 + 5)]:
             it = self.items[i]
             lx, lz = it[4], it[5]
+            if not (y0 - 5 < lz < y1 + 5):
+                continue
             hb = it[8] if len(it) > 8 else 2.95
-            if y0 - 5 < lz < y1 + 5 and not self._smashed(i, lx, lz, hb):
-                y = ground_y(lx, lz)
-                if seen is not None and not seen(lx, y + hb + 0.6, lz, 0.6):
-                    continue
-                st = self.state(i)
-                ax, ay = self._axis(i)                      # the head faces the approaching traffic, so its lamps sit on that side
-                ly = y + hb + 0.17 + 0.30 * (2 - (2, 1, 0)[st])
-                a = rl.Vector3(lx - ax * 0.135, ly, lz - ay * 0.135)
-                rl.draw_cylinder_ex(a, rl.Vector3(a.x - ax * 0.03, ly, a.z - ay * 0.03), 0.105, 0.105, 10, COLS[st])
-                rl.draw_cube(rl.Vector3(lx, y + hb + 1.08, lz), 0.6, 0.05, 0.6, COLS[st])           # from the top-down camera the lamp is a dot: a bigger cap
-        for x, z, y, fx, fz, pedestrian, state in self._candidate_lamps(rect):
+            if self._smashed(i, lx, lz, hb):
+                continue
+            y = item_y.get(i)
+            if y is None:
+                y = item_y[i] = ground_y(lx, lz)
+            if seen is not None and not seen(lx, y + hb + 0.6, lz, 0.6):
+                continue
+            st = self.state(i)
+            ax, ay = self._axis(i)                      # the head faces the approaching traffic, so its lamps sit on that side
+            ly = y + hb + 0.17 + 0.30 * (2 - (2, 1, 0)[st])
+            r_, g_, b_ = cols_rgb[st]
+            c4ub(r_, g_, b_, 255)
+            # Facing quad (2 triangles = 6 verts) + top-down cap quad in one batched RL_TRIANGLES pass
+            cx, cz = lx - ax * 0.165, lz - ay * 0.165
+            rx, rz = -ay * 0.105, ax * 0.105
+            v3f(cx - rx, ly - 0.105, cz - rz); v3f(cx + rx, ly - 0.105, cz + rz); v3f(cx + rx, ly + 0.105, cz + rz)
+            v3f(cx - rx, ly - 0.105, cz - rz); v3f(cx + rx, ly + 0.105, cz + rz); v3f(cx - rx, ly + 0.105, cz - rz)
+            cap_y = y + hb + 1.105
+            v3f(lx - 0.3, cap_y, lz - 0.3); v3f(lx + 0.3, cap_y, lz - 0.3); v3f(lx + 0.3, cap_y, lz + 0.3)
+            v3f(lx - 0.3, cap_y, lz - 0.3); v3f(lx + 0.3, cap_y, lz + 0.3); v3f(lx - 0.3, cap_y, lz + 0.3)
+        ped_lines = []
+        for _idx, x, z, y, fx, fz, pedestrian, state in self._candidate_lamps_idx(rect):
             if seen is not None and not seen(x, y, z, 0.5):
                 continue
-            depth = 0.108 if pedestrian else 0.123
+            depth = 0.108 if pedestrian else 0.138
             fx, fz = float(fx), float(fz)
+            r_, g_, b_ = cols_rgb[state]
             if pedestrian:
                 cx, cz = x + fx * depth, z + fz * depth
-                color = COLS[state]
-                rl.draw_sphere(rl.Vector3(cx, y + 0.075, cz), 0.025, color)
-                rl.draw_line_3d(rl.Vector3(cx, y + 0.04, cz), rl.Vector3(cx, y - 0.02, cz), color)
-                for side in (-1, 1):
-                    spread = side * (0.064 if state == 0 else 0.025)
-                    rl.draw_line_3d(rl.Vector3(cx, y - 0.012, cz),
-                                    rl.Vector3(cx + fz * spread, y - 0.085, cz - fx * spread), color)
+                c4ub(r_, g_, b_, 255)
+                rx, rz = -fz * 0.032, fx * 0.032
+                hy = y + 0.075
+                v3f(cx - rx, hy - 0.032, cz - rz); v3f(cx + rx, hy - 0.032, cz + rz); v3f(cx + rx, hy + 0.032, cz + rz)
+                v3f(cx - rx, hy - 0.032, cz - rz); v3f(cx + rx, hy + 0.032, cz + rz); v3f(cx - rx, hy + 0.032, cz - rz)
+                ped_lines.append((cx, y, cz, fx, fz, state, r_, g_, b_))
             else:
-                a = rl.Vector3(x + fx * depth, y, z + fz * depth)
-                b = rl.Vector3(a.x + fx * 0.015, y, a.z + fz * 0.015)
-                rl.draw_cylinder_ex(a, b, 0.107, 0.107, 16, COLS[state])
+                cx, cz = x + fx * depth, z + fz * depth
+                c4ub(r_, g_, b_, 255)
+                rx, rz = -fz * 0.107, fx * 0.107
+                v3f(cx - rx, y - 0.107, cz - rz); v3f(cx + rx, y - 0.107, cz + rz); v3f(cx + rx, y + 0.107, cz + rz)
+                v3f(cx - rx, y - 0.107, cz - rz); v3f(cx + rx, y + 0.107, cz + rz); v3f(cx - rx, y + 0.107, cz - rz)
+        RL.rlEnd()
+        if ped_lines:
+            RL.rlBegin(RL.RL_LINES)
+            for cx, y, cz, fx, fz, state, r_, g_, b_ in ped_lines:
+                c4ub(r_, g_, b_, 255)
+                v3f(cx, y + 0.04, cz); v3f(cx, y - 0.02, cz)
+                spread = 0.064 if state == 0 else 0.025
+                v3f(cx, y - 0.012, cz); v3f(cx + fz * spread, y - 0.085, cz - fx * spread)
+                v3f(cx, y - 0.012, cz); v3f(cx - fz * spread, y - 0.085, cz + fx * spread)
+            RL.rlEnd()

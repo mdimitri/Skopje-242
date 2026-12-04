@@ -125,6 +125,24 @@ class TrafficRecoveryTest(unittest.TestCase):
                 self.assertGreater(driver.v, 0.3)
         self.assertEqual(driver.e, 2)
 
+    def test_tanker_waits_before_junction_when_next_signal_stop_overlaps_exit(self):
+        tr = setup(road(0, 1, (0, 0), (100, 0), width=13, ow=True),
+                   road(2, 1, (100, -60), (100, 0), width=10, ow=True),
+                   road(1, 3, (100, 0), (122, 0), width=13, ow=True),
+                   road(3, 4, (122, 0), (134, 0), width=13, ow=True))
+        red = [True]
+        tr.signals = SimpleNamespace(by_edge={(3, 1): 0}, stopd={(3, 1): 11.6},
+                                     stop_for=lambda *_: red[0],
+                                     state_of=lambda edge, end: (2 if red[0] else 0) if edge == 3 else None)
+        c = approach(tr, 0, 85.5, (2, 1))
+        c.kind = vehicles.TANKER
+        c.nx2 = [((3, 1), 0.0)]
+        tr.update(0.05, 100, 0, (), ())
+        self.assertIn(c, tr._blocked_exits)
+        red[0] = False
+        tr.update(0.05, 100, 0, (), ())
+        self.assertNotIn(c, tr._blocked_exits)
+
     def test_straight_car_goes_before_earlier_arriving_opposing_left_turn(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(2, 1, (175, 0), (100, 0), ow=True, lanes=1),
@@ -363,6 +381,19 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertLess(angle, 0.2)
         self.assertEqual(movement_lanes(tr.w, (0, 1), (2, 1), angle), [2])
 
+    def test_shallow_slip_blocks_the_duplicate_right_turn(self):
+        edges = [road(0, 1, (-60, 0), (0, 0), 9, True, lanes=2),
+                 road(1, 2, (0, 0), (12, -3), 9, True, lanes=2),
+                 road(2, 4, (12, -3), (15, 25), 9, True, lanes=2),
+                 road(1, 3, (0, 0), (10, 1), 4, True, lanes=1),
+                 road(3, 4, (10, 1), (15, 25), 4, True, lanes=1),
+                 road(4, 5, (15, 25), (15, 80), 9, True, lanes=2)]
+        edges[3]["cls"] = edges[4]["cls"] = "tertiary_link"
+        tr = setup(*edges)
+        self.assertLess(turn_angle(edges, (0, 1), (3, 1)), 0.2)
+        self.assertEqual(movement_lanes(tr.w, (1, 1), (2, 1),
+                                        turn_angle(edges, (1, 1), (2, 1))), [])
+
     def test_no_lane_change_starts_inside_a_junction(self):
         edges = [road(0, 1, (-60, 0), (0, 0), 14, ow=True, lanes=2),
                  road(1, 2, (0, 0), (120, 0), 14, ow=True, lanes=2),
@@ -463,6 +494,47 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertEqual(c.nxt, (1, 1))
         self.assertEqual(c.nx2, [((7, 1), 0.0)])
         self.assertEqual(set(tr.turn_regions), {0, 1, 2, 3})
+
+    def test_junction_route_rejects_reversal_on_final_exit(self):
+        tr = setup(road(0, 1, (-40, 0), (0, 0), width=9, ow=True, lanes=2),
+                   road(1, 2, (0, 0), (0, 10), width=9, ow=True, lanes=2),
+                   road(2, 3, (0, 10), (-50, 10), width=9, ow=True, lanes=2),
+                   road(2, 4, (0, 10), (0, 60), width=9, ow=True, lanes=2))
+        tr.turn_regions = {1: 1, 2: 1}
+        tr.turn_links = {1: 1}
+        c = approach(tr, 0, 30, (1, 1))
+        route = tr._complex_route(c, 0, 1, [(1, 1)])
+        self.assertEqual([move for move, _ in route], [(1, 1), (3, 1)])
+        tr.w.out[2] = [(2, 1)]
+        self.assertEqual(tr._complex_route(c, 0, 1, [(1, 1)]), [])
+
+    def test_junction_gap_steering_requires_the_entire_car_on_the_road(self):
+        tr = setup(road(0, 1, (0, 0), (100, 0), width=7, ow=True))
+        c = car(tr, 50.0, 0.0)
+        tr.w.surface = lambda x, y: 3 if abs(y) <= 3.5 else 0
+        tr.w.kerb = lambda x, y: abs(y) > 3.2
+        self.assertTrue(tr._road_clear(c, 50, 0, 0))
+        self.assertFalse(tr._road_clear(c, 50, 3.0, 0))
+        tr.w.surface = lambda x, y: 2
+        tr.w.kerb = lambda x, y: False
+        self.assertTrue(tr._road_clear(c, 50, 0, 0))
+
+    def test_junction_recovery_does_not_reverse_the_claimed_route(self):
+        edges = [road(0, 1, (-40, 0), (0, 0), width=7, ow=True),
+                 road(1, 2, (0, 0), (0, 10), width=7, ow=True),
+                 road(2, 3, (0, 10), (-50, 10), width=7, ow=True),
+                 road(2, 4, (0, 10), (0, 60), width=7, ow=True)]
+        tr = setup(*edges)
+        tr.internal_links[1] = tr.junction_complex[2] = 1
+        c = approach(tr, 1, 8, (3, 1))
+        c.stuck = 2
+        tr.exit_claims[c] = ((0, 1), 2, [((1, 1, 0), 10)], 100)
+        tr._choose = lambda *_: ([(2, 1)], [math.pi / 2], 0)
+        tr._exit_complete = lambda *_: True
+        tr._exit_blocked = lambda *_: False
+        tr._path_clear = lambda *_a, **_kw: True
+        tr._clear_blocked_corner(c, edges[1], 2)
+        self.assertEqual(c.nxt, (3, 1))
 
     def test_closed_boulevard_cluster_does_not_fall_back_to_a_loop(self):
         tr = setup(

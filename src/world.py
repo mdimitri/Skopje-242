@@ -202,6 +202,9 @@ class World:
         self._rs_last = (None, None)
         self._island_cache = {}
         self._ped_ground_cache = {}
+        self.road_surface_tiles = None
+        self.dgrid = None
+        self.pg2 = None
         _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
@@ -659,6 +662,11 @@ class World:
             return (a * (1 - ty) + b * ty + quay).astype(np.float32)
         return (a * (1 - ty) + b * ty).astype(np.float32)
 
+    _ground_y_prev = None
+    _rs_last = (None, None)
+    _road_surface_cache = None
+    road_surface_tiles = None
+
     def ground_y(self, x, y):
         """Height of the walkable surface on the ground here: terrain + asphalt / pavement build-up."""
         cache = self._ground_y_cache
@@ -666,7 +674,7 @@ class World:
         height = cache.get(key, _GROUND_MISS)
         if height is not _GROUND_MISS:
             return height
-        prev = getattr(self, "_ground_y_prev", None)
+        prev = self._ground_y_prev
         if prev:
             height = prev.get(key, _GROUND_MISS)
             if height is not _GROUND_MISS:
@@ -687,42 +695,50 @@ class World:
         dx, dy = x + self.hx, y + self.hy
         fx, fy = dx / st, dy / st
         nx = self.tnx
+        mx = nx - 1.001
         if fx < 0.0:
             fx = 0.0
-        elif fx > nx - 1.001:
-            fx = nx - 1.001
+        elif fx > mx:
+            fx = mx
+        my = self.tny - 1.001
         if fy < 0.0:
             fy = 0.0
-        elif fy > self.tny - 1.001:
-            fy = self.tny - 1.001
+        elif fy > my:
+            fy = my
         ix, iy = int(fx), int(fy)
         tx, ty = fx - ix, fy - iy
         g = self.tl
         i = iy * nx + ix
-        a = g[i] + (g[i + 1] - g[i]) * tx
-        b = g[i + nx] + (g[i + nx + 1] - g[i + nx]) * tx
+        gi = g[i]
+        gin = g[i + nx]
+        a = gi + (g[i + 1] - gi) * tx
+        b = gin + (g[i + nx + 1] - gin) * tx
         t = a + (b - a) * ty
         if self.qidx is not None:
             t += self.quay_cut(x, y)
-        if getattr(self, "road_surface_tiles", None):
+        if self.road_surface_tiles:
             height = self._road_surface_height(x, y)
             if height:
-                return t + height / 100
-        if self.hgt is None:
+                return t + height * 0.01
+        hgt = self.hgt
+        if hgt is None:
             return t
-        fx, fy = dx / self.cell, dy / self.cell
+        inv_cell = 1.0 / self.cell
+        fx, fy = dx * inv_cell, dy * inv_cell
         ix, iy = int(fx), int(fy)
         if 0 <= ix < self.ncx and 0 <= iy < self.ncy:
             k = iy * self.ncx + ix
             he = self._hedge
             if he is None:
                 he = self._hedge_mask()
-            c = self.hgt[k] & 3
+            c = hgt[k] & 3
             if c in (1, 2) or he[k]:                            # resolve asphalt and each side's kerb against the ribbon
                 sub = self._hsub.get(k)
                 if sub is None:
                     sub = self._hsub_cell(ix, iy, c)
-                return t + sub[min(3, int((fy - iy) * 4)) * 4 + min(3, int((fx - ix) * 4))]
+                sx = int((fx - ix) * 4.0)
+                sy = int((fy - iy) * 4.0)
+                return t + sub[(3 if sy > 3 else sy) * 4 + (3 if sx > 3 else sx)]
             return t + self.GROUND_Y[c]
         return t
 
@@ -857,13 +873,50 @@ class World:
             hw = hw + pad
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy
-            t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
+            if l2 == 0.0:
+                t = 0.0
+            else:
+                t = ((x - ax) * dx + (y - ay) * dy) / l2
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
             ex, ey = x - ax - dx * t, y - ay - dy * t
             d2 = ex * ex + ey * ey
             if d2 < hw * hw and d2 < bd - 1e-6:                 # the nearest centreline point decides the height
                 bd = d2
                 best = ha + (hb - ha) * t
         return best
+
+    def apply_deck_heights(self, xs, zs, ground):
+        """Raise ground[i] to bridge deck height only at vertices whose 8 m cell actually contains a deck."""
+        dg = self.dgrid
+        if not dg:
+            return
+        # Precompute a compact occupied-cell lookup bitmap once for O(1) vectorized NumPy filtering
+        occ = getattr(self, "_dgrid_occ", None)
+        if occ is None:
+            ks = np.asarray(list(dg.keys()), dtype=np.int32)
+            x0, y0 = int(ks[:, 0].min()), int(ks[:, 1].min())
+            x1, y1 = int(ks[:, 0].max()), int(ks[:, 1].max())
+            bm = np.zeros((y1 - y0 + 1, x1 - x0 + 1), dtype=np.bool_)
+            bm[ks[:, 1] - y0, ks[:, 0] - x0] = True
+            occ = self._dgrid_occ = (x0, y0, x1 - x0 + 1, y1 - y0 + 1, bm)
+        x0, y0, w_, h_, bm = occ
+        cx = np.floor(xs * 0.125).astype(np.int32) - x0
+        cy = np.floor(zs * 0.125).astype(np.int32) - y0
+        ok = (cx >= 0) & (cx < w_) & (cy >= 0) & (cy < h_)
+        if not ok.any():
+            return
+        idx = np.flatnonzero(ok)
+        hit = idx[bm[cy[idx], cx[idx]]]
+        if not hit.size:
+            return
+        deck_h = self.deck_h
+        for i in hit.tolist():
+            deck = deck_h(float(xs[i]), float(zs[i]))
+            if deck is not None and deck > ground[i]:
+                ground[i] = deck
 
     def level(self, x, y, wy, plat=False, *, ground=None):
         """Surface that something whose feet are at absolute height `wy` stands on: deck if on / above it, else ground.
@@ -1206,12 +1259,13 @@ class World:
     KERB_W, KERB_H = 2.0, 0.16                     # pavement width / height, same as tools/roads3d.py
 
     def _road_surface_height(self, x, y):
-        ix, iy = math.floor(x * 2.0), math.floor(y * 2.0)
+        ix = int(x * 2.0) if x >= 0.0 else math.floor(x * 2.0)
+        iy = int(y * 2.0) if y >= 0.0 else math.floor(y * 2.0)
         tx, ty = ix // 600, iy // 600
         key = (tx, ty)
-        last_k, tile = getattr(self, "_rs_last", (None, None))
+        last_k, tile = self._rs_last
         if key != last_k:
-            cache = getattr(self, "_road_surface_cache", None)
+            cache = self._road_surface_cache
             if cache is None:
                 cache = self._road_surface_cache = {}
             tile = cache.get(key)

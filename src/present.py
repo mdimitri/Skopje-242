@@ -39,24 +39,24 @@ uniform sampler2D texture0;     // the world colour
 uniform sampler2D texture1;     // its depth (a depth texture attached to the same frame buffer)
 uniform vec2 px;
 uniform vec4 dof;               // x = blur radius at full defocus (buffer pixels), y = focus distance (m), z = near, w = far
+uniform vec3 dof_t;             // x = tf = enc(focus), y = 1/(1-tf), z = 1/tf (precomputed on CPU)
 uniform float aa;               // 1: sharp pixels still go through FXAA
 uniform float keep;             // metres around the focus that never blur (the hero's own size)
-uniform float gam;              // depth gamma: depth / far distance ^ gam drives the blur (1 = linear in distance, <1 blurs nearer, >1 only far away)
+uniform float gam;              // depth gamma: depth / far distance ^ gam drives the blur
 out vec4 finalColor;
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
-float enc(float z) { return pow(clamp(z / dof.w, 0.0, 1.0), gam); }
-float coc(float z) {                                   // pixels; 0 at the focus, full radius at the camera and at the far plane, the middle band stays sharp
+float coc(float z) {
     float dz = z - dof.y;
-    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;                  // the hero and a little of what is right around it stay sharp
-    float t = enc(z), tf = enc(dof.y);
-    float x = (t > tf ? (t - tf) / max(1.0 - tf, 1e-3) : (tf - t) / max(tf, 1e-3));
+    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
+    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
+    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
     return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
 }
 void main() {
     vec2 uv = fragTexCoord;
     float c0 = coc(lin(uv));
-    if (c0 > 0.5) {                                     // out of focus: 14 taps on a rotated spiral, a tap counts only if its own blur reaches this pixel
+    if (c0 > 0.5) {                                     // out of focus: 14 taps on a rotated spiral
         float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         vec3 sum = texture(texture0, uv).rgb;
         float wsum = 1.0;
@@ -79,6 +79,98 @@ void main() {
     vec3 rgbSW = texture(texture0, uv + vec2(-1.0, 1.0) * px).rgb;
     vec3 rgbSE = texture(texture0, uv + vec2(1.0, 1.0) * px).rgb;
     float lM = luma(rgbM), lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float reduce = max((lNW + lNE + lSW + lSE) * 0.25 * (1.0 / 8.0), 1.0 / 128.0);
+    float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+    dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * px;
+    vec3 a = 0.5 * (texture(texture0, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(texture0, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(texture0, uv + dir * -0.5).rgb + texture(texture0, uv + dir * 0.5).rgb);
+    float lB = luma(b);
+    finalColor = vec4((lB < lMin || lB > lMax) ? a : b, 1.0);
+}
+"""
+
+# Half-resolution bokeh gather + full-resolution sharp/FXAA composite (GPU Gems 3 / Jimenez SIGGRAPH 2014)
+DOF_HALF_FS = """#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform sampler2D texture1;
+uniform vec2 px;
+uniform vec4 dof;
+uniform vec3 dof_t;
+uniform float keep;
+uniform float gam;
+out vec4 finalColor;
+float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
+float coc(float z) {
+    float dz = z - dof.y;
+    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
+    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
+    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
+    return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
+}
+void main() {
+    vec2 uv = fragTexCoord;
+    float c0 = coc(lin(uv));
+    if (c0 <= 0.5) {
+        finalColor = vec4(texture(texture0, uv).rgb, 0.0);
+        return;
+    }
+    float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 sum = texture(texture0, uv).rgb;
+    float wsum = 1.0;
+    for (int i = 0; i < 12; i++) {
+        float r = sqrt((float(i) + 0.5) / 12.0);
+        float a = rot + float(i) * 2.3999632;
+        vec2 o = vec2(cos(a), sin(a)) * r * c0;
+        vec2 tuv = uv + o * px;
+        float w = clamp(coc(lin(tuv)) - r * c0 + 1.0, 0.0, 1.0);
+        sum += texture(texture0, tuv).rgb * w;
+        wsum += w;
+    }
+    finalColor = vec4(sum / wsum, clamp((c0 - 0.5) * 0.5, 0.0, 1.0));
+}
+"""
+
+DOF_COMP_FS = """#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;     // full-res sharp world colour
+uniform sampler2D texture1;     // full-res depth
+uniform sampler2D texture2;     // half-res bokeh gather (rgb = blur, a = blend)
+uniform vec2 px;
+uniform vec4 dof;
+uniform vec3 dof_t;
+uniform float aa;
+uniform float keep;
+uniform float gam;
+out vec4 finalColor;
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+float lin(vec2 uv) { float d = texture(texture1, uv).r * 2.0 - 1.0; return 2.0 * dof.z * dof.w / (dof.w + dof.z - d * (dof.w - dof.z)); }
+float coc(float z) {
+    float dz = z - dof.y;
+    z = abs(dz) < keep ? dof.y : z - sign(dz) * keep;
+    float t = pow(clamp(z / dof.w, 0.0, 1.0), gam);
+    float x = (t > dof_t.x ? (t - dof_t.x) * dof_t.y : (dof_t.x - t) * dof_t.z);
+    return dof.x * clamp((x - 0.05) * 1.1, 0.0, 1.0);
+}
+void main() {
+    vec2 uv = fragTexCoord;
+    float c0 = coc(lin(uv));
+    vec3 sharp = texture(texture0, uv).rgb;
+    if (c0 > 0.5) {
+        vec4 b = texture(texture2, uv);
+        float blend = clamp((c0 - 0.5) * 0.5, 0.0, 1.0);
+        finalColor = vec4(mix(sharp, b.rgb, max(blend, b.a * step(0.5, c0))), 1.0);
+        return;
+    }
+    if (aa < 0.5) { finalColor = vec4(sharp, 1.0); return; }
+    vec3 rgbNW = texture(texture0, uv + vec2(-1.0, -1.0) * px).rgb;
+    vec3 rgbNE = texture(texture0, uv + vec2(1.0, -1.0) * px).rgb;
+    vec3 rgbSW = texture(texture0, uv + vec2(-1.0, 1.0) * px).rgb;
+    vec3 rgbSE = texture(texture0, uv + vec2(1.0, 1.0) * px).rgb;
+    float lM = luma(sharp), lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);
     float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
     float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
     vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
@@ -165,9 +257,16 @@ class Present:
         self.sh = None
         self.loc = 0
         self.dsh = None                  # depth-of-field shader (built on first use)
+        self.dhsh = None                 # half-resolution bokeh gather shader
+        self.dcsh = None                 # full-resolution sharp + half-res bokeh composite shader
+        self.dof_rt = None               # half-res bokeh render texture (for >= 1080p)
         self.dof = None                  # (radius px at full defocus, focus m, near, far) for this frame, or None: off
         self.depth = 0                   # id of the depth texture attached to rt (0 until depth of field is first used)
         self.dest = (0.0, 0.0, 1.0, 1.0)
+        self._u_v2 = rl.ffi.new("float[2]")
+        self._u_v3 = rl.ffi.new("float[3]")
+        self._u_v4 = rl.ffi.new("float[4]")
+        self._u_f = rl.ffi.new("float *")
 
     def _shader(self):
         if self.sh is None:
@@ -195,6 +294,9 @@ class Present:
             if self.rt is not None:
                 rl.unload_render_texture(self.rt)
                 rl.unload_render_texture(self.ui)
+            if self.dof_rt is not None:
+                rl.unload_render_texture(self.dof_rt)
+                self.dof_rt = None
             self.rt = rl.load_render_texture(w, h)
             self.depth = 0
             self.ui = rl.load_render_texture(w, h)
@@ -250,20 +352,75 @@ class Present:
         dst = rl.Rectangle(*self.dest)
         dof = self.dof if self.depth else None
         if dof:
-            if self.dsh is None:
-                self.dsh = rl.load_shader_from_memory(self._VS, DOF_FS)
-                self.dloc = {k: rl.get_shader_location(self.dsh, k) for k in ("px", "dof", "aa", "gam", "keep", "texture1")}
-            sh = self.dsh
-            rl.set_shader_value(sh, self.dloc["px"], rl.ffi.new("float[2]", [1.0 / vw, 1.0 / vh]), rl.SHADER_UNIFORM_VEC2)
-            rl.set_shader_value(sh, self.dloc["dof"], rl.ffi.new("float[4]", list(dof)), rl.SHADER_UNIFORM_VEC4)
-            rl.set_shader_value(sh, self.dloc["gam"], rl.ffi.new("float *", float(getattr(self, "dof_g", 1.0))), rl.SHADER_UNIFORM_FLOAT)
-            rl.set_shader_value(sh, self.dloc["keep"], rl.ffi.new("float *", float(getattr(self, "dof_keep", 1.0))), rl.SHADER_UNIFORM_FLOAT)
-            rl.set_shader_value(sh, self.dloc["aa"], rl.ffi.new("float *", 1.0 if fxaa else 0.0), rl.SHADER_UNIFORM_FLOAT)
-            rl.begin_shader_mode(sh)
-            rl.set_shader_value_texture(sh, self.dloc["texture1"], rl.Texture(self.depth, self.rt.texture.width, self.rt.texture.height, 1, 19))
+            gam = float(getattr(self, "dof_g", 1.0))
+            keep = float(getattr(self, "dof_keep", 1.0))
+            tf = max(0.0, min(1.0, dof[1] / max(dof[3], 1e-3))) ** gam
+            self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
+            self._u_v4[0], self._u_v4[1], self._u_v4[2], self._u_v4[3] = dof[0], dof[1], dof[2], dof[3]
+            self._u_v3[0], self._u_v3[1], self._u_v3[2] = tf, 1.0 / max(1.0 - tf, 1e-3), 1.0 / max(tf, 1e-3)
+            depth_tex = rl.Texture(self.depth, self.rt.texture.width, self.rt.texture.height, 1, 19)
+            if vw >= 1920 and vh >= 1080:
+                if self.dof_rt is None:
+                    self.dof_rt = rl.load_render_texture(vw // 2, vh // 2)
+                    rl.set_texture_filter(self.dof_rt.texture, rl.TEXTURE_FILTER_BILINEAR)
+                    rl.set_texture_wrap(self.dof_rt.texture, rl.TEXTURE_WRAP_CLAMP)
+                if self.dhsh is None:
+                    self.dhsh = rl.load_shader_from_memory(self._VS, DOF_HALF_FS)
+                    self.dhloc = {k: rl.get_shader_location(self.dhsh, k) for k in ("px", "dof", "dof_t", "gam", "keep", "texture1")}
+                    self.dcsh = rl.load_shader_from_memory(self._VS, DOF_COMP_FS)
+                    self.dcloc = {k: rl.get_shader_location(self.dcsh, k) for k in ("px", "dof", "dof_t", "aa", "gam", "keep", "texture1", "texture2")}
+                # Pass 1: half-resolution rotated bokeh gather (4x fewer pixels at 1080p/4K)
+                hsh, hloc = self.dhsh, self.dhloc
+                rl.set_shader_value(hsh, hloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
+                rl.set_shader_value(hsh, hloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
+                rl.set_shader_value(hsh, hloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                self._u_f[0] = gam
+                rl.set_shader_value(hsh, hloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                self._u_f[0] = keep
+                rl.set_shader_value(hsh, hloc["keep"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                rl.begin_texture_mode(self.dof_rt)
+                rl.begin_shader_mode(hsh)
+                rl.set_shader_value_texture(hsh, hloc["texture1"], depth_tex)
+                rl.draw_texture_pro(self.rt.texture, rl.Rectangle(0, 0, vw, -vh),
+                                    rl.Rectangle(0, 0, self.dof_rt.texture.width, self.dof_rt.texture.height),
+                                    rl.Vector2(0, 0), 0.0, rl.WHITE)
+                rl.end_shader_mode()
+                rl.end_texture_mode()
+                # Pass 2: full-resolution sharp + FXAA + half-res bokeh composite
+                rl.clear_background(rl.BLACK)
+                csh, cloc = self.dcsh, self.dcloc
+                rl.set_shader_value(csh, cloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
+                rl.set_shader_value(csh, cloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
+                rl.set_shader_value(csh, cloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                self._u_f[0] = gam
+                rl.set_shader_value(csh, cloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                self._u_f[0] = keep
+                rl.set_shader_value(csh, cloc["keep"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                self._u_f[0] = 1.0 if fxaa else 0.0
+                rl.set_shader_value(csh, cloc["aa"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                rl.begin_shader_mode(csh)
+                rl.set_shader_value_texture(csh, cloc["texture1"], depth_tex)
+                rl.set_shader_value_texture(csh, cloc["texture2"], self.dof_rt.texture)
+            else:
+                if self.dsh is None:
+                    self.dsh = rl.load_shader_from_memory(self._VS, DOF_FS)
+                    self.dloc = {k: rl.get_shader_location(self.dsh, k) for k in ("px", "dof", "dof_t", "aa", "gam", "keep", "texture1")}
+                sh = self.dsh
+                rl.set_shader_value(sh, self.dloc["px"], self._u_v2, rl.SHADER_UNIFORM_VEC2)
+                rl.set_shader_value(sh, self.dloc["dof"], self._u_v4, rl.SHADER_UNIFORM_VEC4)
+                rl.set_shader_value(sh, self.dloc["dof_t"], self._u_v3, rl.SHADER_UNIFORM_VEC3)
+                self._u_f[0] = gam
+                rl.set_shader_value(sh, self.dloc["gam"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                self._u_f[0] = keep
+                rl.set_shader_value(sh, self.dloc["keep"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                self._u_f[0] = 1.0 if fxaa else 0.0
+                rl.set_shader_value(sh, self.dloc["aa"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+                rl.begin_shader_mode(sh)
+                rl.set_shader_value_texture(sh, self.dloc["texture1"], depth_tex)
         elif fxaa:
             sh = self._shader()
-            rl.set_shader_value(sh, self.loc, rl.ffi.new("float[2]", [1.0 / vw, 1.0 / vh]), rl.SHADER_UNIFORM_VEC2)
+            self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
+            rl.set_shader_value(sh, self.loc, self._u_v2, rl.SHADER_UNIFORM_VEC2)
             rl.begin_shader_mode(sh)
         rl.draw_texture_pro(self.rt.texture, src, dst, rl.Vector2(0, 0), 0.0, rl.WHITE)
         if fxaa or dof:

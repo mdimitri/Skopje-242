@@ -125,7 +125,8 @@ def _slip_bypasses(world):
             for slip, last, merge in forks.get(node, ()):
                 bearing = turn_angle(edges, incoming, (slip, 1))
                 bend = math.remainder(_heading(edges, (last, 1), True) - heading, math.tau)
-                if not (0.20 < bearing < 1.7 and 0.55 < bend < 2.2):
+                if not (bearing < 1.7 and 0.55 < bend < 2.2
+                        and right_slip(world, incoming, (slip, 1), bearing)):
                     continue
                 todo = [(0.0, node, incoming, ())]
                 seen = set()

@@ -551,12 +551,12 @@ class Audio:
                 self._jobs.put((k, path, row, far))
             return None
         self._pending.discard(k)
-        p, mb = done
-        if p is None:
+        pcm, sr, mb = done
+        if pcm is None:
             return None
-        s = rl.load_sound(p)
+        w = rl.Wave(len(pcm), sr, 16, 1, rl.ffi.from_buffer(pcm))
+        s = rl.load_sound_from_wave(w)
         self._frame_loads = getattr(self, "_frame_loads", 0) + 1
-        os.remove(p)
         self._ls[k] = (s, mb)
         self._ls_mb += mb
         for _ in range(len(self._ls)):
@@ -572,14 +572,13 @@ class Audio:
         return s
 
     def _prepare_loop(self):
-        """Worker thread: decode, clean and level library files into wavs for _lib_load."""
-        n = 0
+        """Worker thread: decode, clean, level and resample library files to native 48 kHz int16 PCM in RAM."""
         while True:
             k, path, row, far = self._jobs.get()
             try:
                 x, sr = soundproc.decode(path)
                 if x is None:
-                    self._done[k] = (None, 0.0)
+                    self._done[k] = (None, 0, 0.0)
                     continue
                 y = soundproc.prepare(x, sr, self.info.get(path, {}), row[2], far)
                 pk = float(np.abs(y).max()) or 1e-4
@@ -587,12 +586,15 @@ class Audio:
                 y = np.clip(y * min(g, 0.98 / pk), -1.0, 1.0)
                 if row[0].startswith("horn"):
                     y = _blare(y)
-                n += 1
-                p = os.path.join(self._tmp, f"lib_{n}.wav")
-                _save(p, y, sr)
-                self._done[k] = (p, len(y) * 2 / 1e6)
+                if sr != 48000 and len(y) > 1:
+                    n_out = max(1, int(round(len(y) * 48000.0 / sr)))
+                    y = np.interp(np.linspace(0.0, len(y) - 1, n_out, dtype=np.float32),
+                                  np.arange(len(y), dtype=np.float32), y)
+                    sr = 48000
+                pcm = np.ascontiguousarray((np.clip(y, -1.0, 1.0) * 32000.0).astype(np.int16))
+                self._done[k] = (pcm, sr, len(pcm) * 2 / 1e6)
             except Exception:  # noqa: BLE001 - a broken file falls back to the procedural sound
-                self._done[k] = (None, 0.0)
+                self._done[k] = (None, 0, 0.0)
 
     def _ready(self, name, path, far):
         k = (name, path, far)
@@ -762,6 +764,14 @@ class Audio:
                 if vol > 0.01:
                     self._pick(name, False, variant)
                 return
+            playing = self.__dict__.setdefault("_playing", set())
+            if vol <= 0.01 and name not in playing and name not in self._mplay:
+                if bus == "ambient" and name in self._vol:
+                    v0 = self._vol[name]
+                    if v0 <= 0.01:
+                        return
+                else:
+                    return
             m_ = self.mus.get(name)
             if m_ is not None and not self.lib.get(soundcat.ALIAS.get(name, name)):
                 if self.cabin and not name.startswith("engine_"):
@@ -785,23 +795,29 @@ class Audio:
             if s is not None and self._cur_far.get(name, False) != muff:
                 rl.stop_sound(s)                                    # got in / out: swap to the muffled / clear recording
                 s = self._cur[name] = None
+                playing.discard(name)
             if self.muted:
                 vol = self._vol[name] = 0.0
             elif bus == "ambient":                                  # ambience eases in and out instead of jumping with the place
                 v0 = self._vol.get(name, 0.0)
                 vol = self._vol[name] = v0 + (vol - v0) * 0.05 if abs(vol - v0) > 0.004 else vol
             if vol <= 0.01 or self.muted:
-                if s is not None and rl.is_sound_playing(s):
-                    rl.stop_sound(s)
+                if s is not None and name in playing:
+                    if rl.is_sound_playing(s):
+                        rl.stop_sound(s)
+                    playing.discard(name)
                 return
             if s is not None and variant is not None and self._cur_var.get(name) != variant:
                 rl.stop_sound(s)                                    # another car: its own recording
                 s = None
+                playing.discard(name)
             if s is None or not rl.is_sound_playing(s):
                 s = self._pick(name, muff, variant)[0]
                 if s is None:
+                    playing.discard(name)
                     return
                 self._cur[name], self._cur_var[name], self._cur_far[name] = s, variant, muff
+                playing.add(name)
                 self._set(s, vol, pitch, bus, pan, name, boost)
                 rl.play_sound(s)
                 return

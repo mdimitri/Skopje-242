@@ -252,6 +252,11 @@ class Dogs:
 
     # ------------------------------------------------------------------ per frame
     def update(self, dt):
+        self._acc = getattr(self, "_acc", 0.0) + dt
+        self._skip = not getattr(self, "_skip", False)
+        if self._skip:
+            return
+        dt, self._acc = self._acc, 0.0
         sim = self.sim
         fx, fy = sim.focus()[:2]
         self.spawn_t -= dt

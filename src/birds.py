@@ -107,6 +107,11 @@ class Birds:
 
     # ------------------------------------------------------------------ update
     def update(self, dt):
+        self._acc = getattr(self, "_acc", 0.0) + dt
+        self._skip = not getattr(self, "_skip", False)
+        if self._skip:
+            return
+        dt, self._acc = self._acc, 0.0
         sim = self.sim
         fx, fy, vx, vy = sim.focus()
         self.spawn_t -= dt
@@ -167,8 +172,6 @@ class Birds:
     def _ground_tick(self, b, dt):
         rng = self.rng
         b.t -= dt
-        gy = self._ground(b, b.x, b.y)
-        b.z = gy
         if b.state == "idle":
             b.sp = 0.0
             if b.t <= 0:

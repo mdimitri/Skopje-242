@@ -44,11 +44,14 @@ class FarView:
 
     def prepare(self, pos, fr, far):
         """GPU captures must finish before entering the scene's 3D pass."""
+        if self.captures is None or time.perf_counter() < self.captures.next_capture:
+            return
         self._plan(pos[0], pos[1], NEAR_BAND, far)
-        if self.captures is not None:
-            # Prewarm visible full-mesh chunks too, before they leave the stream.
-            keys = [self._items[i] for i in np.flatnonzero(fr.spheres(self._sp))]
-            self.captures.prepare(keys)
+        vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
+        self._vis_cache = (fr.p, fr.f, vis)
+        # Prewarm visible full-mesh chunks too, before they leave the stream.
+        keys = [self._items[i] for i in vis]
+        self.captures.prepare(keys)
 
     def close(self):
         if self.captures is not None:
@@ -217,42 +220,69 @@ class FarView:
         self._sprite_distance = sprite_distance
         if not items:
             return 0
+        vc = getattr(self, "_vis_cache", None)
+        if vc is not None and vc[0] == fr.p and vc[1] == fr.f:
+            vis = vc[2]
+        else:
+            vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
         n = 0
-        zero, white = rl.Vector3(0, 0, 0), rl.WHITE
-        for i in np.flatnonzero(fr.spheres(self._sp)).tolist():
+        import raylib as RL
+        ident = rl.matrix_identity()
+        caps = self.captures
+        cull_on = False
+        fallback = []
+        for i in vis:
             k = items[i]
             if k in skip:
                 continue
-            if self.captures is not None and self.captures.draw(k, cam, dark, sprite_distance=sprite_distance):
-                self._captured.append(k)
-                if k not in self.tree_models:
-                    self.tree_models[k] = self._build(k, trees_only=True)
-                trees = self.tree_models[k]
-                if trees is not None:
-                    rl.draw_model(trees, zero, 1.0, white)
-                n += 1
-                continue
+            if caps is not None:
+                if not cull_on:
+                    RL.rlEnableBackfaceCulling()
+                    cull_on = True
+                if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False):
+                    self._captured.append(k)
+                    trees = self.tree_models.get(k, 0)
+                    if trees == 0:
+                        trees = self.tree_models[k] = self._build(k, trees_only=True)
+                    if trees is not None:
+                        fallback.append(trees)
+                    n += 1
+                    continue
             m = self.models.get(k, 0)
             if m == 0:
                 if (time.perf_counter() - t0) * 1000 > budget_ms:
                     continue
                 m = self.models[k] = self._build(k)
             if m is not None:
-                rl.draw_model(m, zero, 1.0, white)
+                fallback.append(m)
                 n += 1
+        if cull_on:
+            RL.rlDisableBackfaceCulling()
+        for m in fallback:
+            RL.DrawMesh(m.meshes[0], m.materials[0], ident)
         return n
 
     def windows(self, rl, cam, dark):
-        if self.captures is None or dark <= 0.02:
+        if self.captures is None or dark <= 0.02 or not self._captured:
+            return
+        from lightmap import BUILDING_WIN_R
+        S = self.w.chunk
+        tx, tz = cam.target.x, cam.target.z
+        rmax = BUILDING_WIN_R + S * 1.1
+        rmax2 = rmax * rmax
+        near_keys = [k for k in self._captured
+                     if ((k[0] + 0.5) * S - tx) ** 2 + ((k[1] + 0.5) * S - tz) ** 2 <= rmax2]
+        if not near_keys:
             return
         rl.begin_mode_3d(cam)
-        rl.rl_disable_backface_culling()
+        rl.rl_enable_backface_culling()
         rl.rl_disable_depth_mask()
         rl.begin_blend_mode(rl.BLEND_ADDITIVE)
         try:
-            for key in self._captured:
-                self.captures.draw(key, cam, dark, glow=True, sprite_distance=self._sprite_distance)
+            for key in near_keys:
+                self.captures.draw(key, cam, dark, glow=True, sprite_distance=self._sprite_distance, manage_cull=False)
         finally:
             rl.end_blend_mode()
             rl.rl_enable_depth_mask()
+            rl.rl_disable_backface_culling()
             rl.end_mode_3d()

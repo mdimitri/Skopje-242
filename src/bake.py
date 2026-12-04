@@ -534,6 +534,7 @@ class Streamer:
                 gl3d.free_model(m)
         y0, y1 = part[2], part[3]
         self.meshes[key] = [out, self.frame]
+        self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
         (self.lite_keys.add if lite else self.lite_keys.discard)(key)      # only now: a half-done upgrade must stay pending
         if len(part) > 5:
             self.tree_lvl[key] = part[5]
@@ -748,6 +749,7 @@ class Streamer:
                     for m in e[0].values():
                         gl3d.free_model(m)
                     del self.meshes[key]
+                    self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
                     self.tree_lvl.pop(key, None)
                     self._lite_run.pop(key, None)
                     self._tj.pop(key, None)
@@ -761,6 +763,7 @@ class Streamer:
         hist = self.decals.setdefault(key, [])
         if len(hist) < 700:
             hist.append(d)
+            self._decal_ver = getattr(self, "_decal_ver", 0) + 1
             if self.clock is not None and d[0] == "d":
                 self.born[id(d)] = self.clock.minutes
         self.pending.setdefault(key, []).append(d)
@@ -783,6 +786,7 @@ class Streamer:
                 continue
             gone = {id(d) for d in old}
             hist[:] = [d for d in hist if id(d) not in gone]
+            self._decal_ver = getattr(self, "_decal_ver", 0) + 1
             for i in gone:
                 self.born.pop(i, None)
             e = self.ground.get(key)

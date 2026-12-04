@@ -6,7 +6,12 @@ import random
 import time
 
 import pyray as rl
+import raylib as RL
 import font   # noqa: E402
+
+_MM_RING = tuple((math.cos(i * math.tau / 24), math.sin(i * math.tau / 24)) for i in range(25))
+_BIG_SHADOW = rl.Color(0, 0, 0, 200)
+_LABEL_GRID_CACHE = {"key": None, "grid": None, "lands": None}
 
 import slang
 import maplegend
@@ -265,12 +270,31 @@ def draw_waypoint(hud, sim, cam, sw, sh):
 
 
 def draw_labels(labels, cam, fx, fy, sw, sh):
+    key = (id(labels), len(labels))
+    if _LABEL_GRID_CACHE["key"] != key:
+        grid = {}
+        lands = []
+        for lb in labels:
+            if lb[4] == "land":
+                lands.append(lb)
+            else:
+                grid.setdefault((int(lb[1] // 80), int(lb[3] // 80)), []).append(lb)
+        _LABEL_GRID_CACHE["key"] = key
+        _LABEL_GRID_CACHE["grid"] = grid
+        _LABEL_GRID_CACHE["lands"] = lands
+    grid, lands = _LABEL_GRID_CACHE["grid"], _LABEL_GRID_CACHE["lands"]
     near = []
-    for lb in labels:
+    for lb in lands:
         d2 = (lb[1] - fx) ** 2 + (lb[3] - fy) ** 2
-        lim = 260 ** 2 if lb[4] == "land" else 75 ** 2
-        if d2 < lim:
+        if d2 < 260 ** 2:
             near.append((d2, lb))
+    cx0, cy0 = int(fx // 80), int(fy // 80)
+    for gx in (cx0 - 1, cx0, cx0 + 1):
+        for gy in (cy0 - 1, cy0, cy0 + 1):
+            for lb in grid.get((gx, gy), ()):
+                d2 = (lb[1] - fx) ** 2 + (lb[3] - fy) ** 2
+                if d2 < 75 ** 2:
+                    near.append((d2, lb))
     near.sort(key=lambda a: a[0])
     used = []
     for d2, (text, x, y, z, kind) in near[:40]:
@@ -343,7 +367,7 @@ class Hud:
     def _big(text, x, y, size, col):
         """Text with a dark outline so money / health / weapon stay readable on any ground."""
         for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2), (2, 2)):
-            font.draw_text(text, x + ox, y + oy, size, rl.Color(0, 0, 0, 200))
+            font.draw_text(text, x + ox, y + oy, size, _BIG_SHADOW)
         font.draw_text(text, x, y, size, col)
 
     HELI_TIPS = (("Space", "искачи"), ("Shift", "спушти / слетај"), ("W / S", "напред / назад"), ("A / D", "сврти"),
@@ -613,33 +637,44 @@ class Hud:
             mr, mcx, mcy = ms / 2, mx + ms / 2, my + ms / 2
             rl.draw_circle(int(mcx), int(mcy + 3), mr + 5, rl.Color(0, 0, 0, 90))      # soft drop shadow
             rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(14, 16, 22, 255))
-            rl.rl_set_texture(self.ov.id)                              # the map texture on a round triangle fan
-            rl.rl_begin(rl.RL_TRIANGLES)
-            rl.rl_color4ub(255, 255, 255, 255)
-            for i in range(64):
-                a0, a1 = i * math.tau / 64, (i + 1) * math.tau / 64
-                for a_ in (None, a0, a1):
-                    ux, uy = (0.0, 0.0) if a_ is None else (math.cos(a_), math.sin(a_))
-                    rl.rl_tex_coord2f((cx + ux * half) / N, (cy + uy * half) / NH)
-                    rl.rl_vertex2f(mcx + ux * mr, mcy + uy * mr)
-            rl.rl_end()
-            rl.rl_set_texture(0)
-            rl.draw_ring(rl.Vector2(mcx, mcy), mr - 1, mr + 3, 0, 360, 64, rl.Color(14, 16, 22, 255))
-            rl.draw_ring(rl.Vector2(mcx, mcy), mr + 2, mr + 3.2, 0, 360, 64, rl.Color(255, 255, 255, 70))
+            RL.rlSetTexture(self.ov.id)                              # the map texture on a round triangle fan (precomputed trig)
+            RL.rlBegin(RL.RL_TRIANGLES)
+            RL.rlColor4ub(255, 255, 255, 255)
+            tc, v2 = RL.rlTexCoord2f, RL.rlVertex2f
+            u_c, v_c = cx / N, cy / NH
+            u_h, v_h = half / N, half / NH
+            ring = _MM_RING
+            for i in range(24):
+                ux0, uy0 = ring[i]
+                ux1, uy1 = ring[i + 1]
+                tc(u_c, v_c); v2(mcx, mcy)
+                tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
+                tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
+            RL.rlEnd()
+            RL.rlSetTexture(0)
+            rl.draw_ring(rl.Vector2(mcx, mcy), mr - 1, mr + 3, 0, 360, 24, rl.Color(14, 16, 22, 255))
+            rl.draw_ring(rl.Vector2(mcx, mcy), mr + 2, mr + 3.2, 0, 360, 24, rl.Color(255, 255, 255, 70))
+
+            mr_in2 = (mr - 2.0) ** 2
+            scale_mm = ms / (half * 2.0)
+            off_x = mx - (cx - half) * scale_mm + HX * k * scale_mm
+            off_y = my - (cy - half) * scale_mm + HY * k * scale_mm
+            ks = k * scale_mm
 
             def inside(qx, qy):
-                return (qx - mcx) ** 2 + (qy - mcy) ** 2 < (mr - 2) ** 2
+                return (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2
 
             def to_mm(x, y):
-                return mx + ((x + HX) * k - (cx - half)) / (half * 2) * ms, my + ((y + HY) * k - (cy - half)) / (half * 2) * ms
+                return off_x + x * ks, off_y + y * ks
 
-            wcx, wcy, wr2 = cx / k - HX, cy / k - HY, (span / 2 + 2.0) ** 2   # the minimap's world circle: cheap pre-cull
+            wr = span * 0.5 + 2.0
+            wcx, wcy, wr2 = cx / k - HX, cy / k - HY, wr * wr   # the minimap's world circle: cheap pre-cull
 
             def near(x, y):
-                return (x - wcx) ** 2 + (y - wcy) ** 2 < wr2
+                return abs(x - wcx) < wr and abs(y - wcy) < wr and (x - wcx) ** 2 + (y - wcy) ** 2 < wr2
 
             for pk in sim.pickups:
-                if pk[3] and near(pk[0], pk[1]):
+                if pk[3] and abs(pk[0] - wcx) < wr and abs(pk[1] - wcy) < wr and (pk[0] - wcx) ** 2 + (pk[1] - wcy) ** 2 < wr2:
                     qx, qy = to_mm(pk[0], pk[1])
                     if inside(qx, qy):
                         if pk[2] in WEAPONS:                              # soft halo so weapons stand out
@@ -647,35 +682,47 @@ class Hud:
                         rl.draw_circle_v(rl.Vector2(qx, qy), 2.5, rl.Color(255, 200, 40, 255) if pk[2] == "burek" else rl.Color(230, 40, 40, 255))
                         if pk[2] in WEAPONS:                              # weapons carry their first letter
                             font.draw_text(WEAPONS[pk[2]][0][:1], int(qx) + 4, int(qy) - 8, 12, rl.Color(150, 10, 10, 255))
-            maplegend.draw(self.sites, to_mm, False, lambda q: inside(q[0], q[1]),
-                           near=lambda x, y, r: (x - wcx) ** 2 + (y - wcy) ** 2 < (span / 2 + r + 2.0) ** 2)
+            sc = getattr(self, "_site_cache", None)
+            if sc is None or (wcx - sc[0]) ** 2 + (wcy - sc[1]) ** 2 > 10000.0:
+                sc = self._site_cache = (wcx, wcy, [s for s in self.sites if (s[1] - wcx) ** 2 + (s[2] - wcy) ** 2 < (span * 0.5 + maplegend._reach(s) + 120.0) ** 2])
+            maplegend.draw(sc[2], to_mm, False, lambda q: inside(q[0], q[1]),
+                           near=lambda x, y, r: abs(x - wcx) < wr + r and abs(y - wcy) < wr + r and (x - wcx) ** 2 + (y - wcy) ** 2 < (wr + r) ** 2)
             for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations, named
-                qx, qy = to_mm(x, y)
-                if inside(qx, qy):
+                qx, qy = off_x + x * ks, off_y + y * ks
+                if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
                     rl.draw_rectangle_v(rl.Vector2(qx - 3, qy - 3), rl.Vector2(6, 6), rl.Color(150, 40, 40, 255))
                     if name:
                         font.draw_text(name, int(qx) + 5, int(qy) - 7, 12, rl.Color(150, 40, 40, 255))
+            # Batch all trains, parked bodies, buses, and traffic cars into ONE single RL_QUADS draw
+            RL.rlSetTexture(0)
+            RL.rlBegin(RL.RL_QUADS)
+            c4 = RL.rlColor4ub
+            c4(30, 30, 30, 255)
             for t_ in getattr(getattr(sim, "trains", None), "trains", ()):    # trains
                 tx_, ty_, _z, _h = t_.line.at(t_.s)
-                qx, qy = to_mm(tx_, ty_)
-                if inside(qx, qy):
-                    rl.draw_rectangle_v(rl.Vector2(qx - 2, qy - 2), rl.Vector2(4, 4), rl.Color(30, 30, 30, 255))
-            for bd in sim.bodies:                                            # parked and standing vehicles (the player's own is the arrow)
-                if bd is not c and bd.alive and near(bd.x, bd.y):
-                    qx, qy = to_mm(bd.x, bd.y)
-                    if inside(qx, qy):
-                        rl.draw_rectangle_v(rl.Vector2(qx - 1, qy - 1), rl.Vector2(3, 3), rl.Color(170, 175, 185, 230))
+                qx, qy = off_x + tx_ * ks, off_y + ty_ * ks
+                if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                    v2(qx - 2, qy - 2); v2(qx - 2, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 2)
+            c4(170, 175, 185, 230)
+            for bd in sim.bodies:                                            # parked and standing vehicles
+                if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
+                    qx, qy = off_x + bd.x * ks, off_y + bd.y * ks
+                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                        v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
+            c4(250, 190, 40, 255)
             for bus in sim.transit.buses:
-                if bus.body is not None:
-                    qx, qy = to_mm(bus.body.x, bus.body.y)
-                    if inside(qx, qy):
-                        rl.draw_rectangle_v(rl.Vector2(qx - 2, qy - 2), rl.Vector2(5, 5), rl.Color(250, 190, 40, 255))
+                bb_ = bus.body
+                if bb_ is not None:
+                    qx, qy = off_x + bb_.x * ks, off_y + bb_.y * ks
+                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                        v2(qx - 2, qy - 2); v2(qx - 2, qy + 3); v2(qx + 3, qy + 3); v2(qx + 3, qy - 2)
+            c4(250, 250, 250, 230)
             for cc in sim.traffic.cars:
-                if not near(cc.x, cc.y):
-                    continue
-                qx, qy = to_mm(cc.x, cc.y)
-                if inside(qx, qy):
-                    rl.draw_rectangle_v(rl.Vector2(qx - 1, qy - 1), rl.Vector2(3, 3), rl.Color(250, 250, 250, 230))
+                if abs(cc.x - wcx) < wr and abs(cc.y - wcy) < wr and (cc.x - wcx) ** 2 + (cc.y - wcy) ** 2 < wr2:
+                    qx, qy = off_x + cc.x * ks, off_y + cc.y * ks
+                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                        v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
+            RL.rlEnd()
             for j in sim.services.jobs:
                 if j.body is not None:
                     qx, qy = to_mm(j.body.x, j.body.y)

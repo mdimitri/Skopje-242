@@ -100,12 +100,14 @@ class Particles:
                 q[0] += math.sin(wv) * 0.55 * dt
                 q[2] += math.cos(wv * 0.8) * 0.45 * dt
             q[4] += q[11] * dt
-            q[3] *= (1 - 1.2 * dt)
-            q[5] *= (1 - 1.2 * dt)
-            g0 = _gy(q[0], q[2]) + 0.05
-            if q[1] < g0:
-                q[1] = g0
-                q[4] = 0
+            damp = 1.0 - 1.2 * dt
+            q[3] *= damp
+            q[5] *= damp
+            if q[11] < 0.0 or q[4] < 0.0:
+                g0 = _gy(q[0], q[2]) + 0.05
+                if q[1] < g0:
+                    q[1] = g0
+                    q[4] = 0
             q[8] += q[10] * dt * 0.5
             out.append(q)
         self.p = out
@@ -134,10 +136,13 @@ class Particles:
             k = q[13]
             tex = 0 if flat_quad(k, q[10]) else (_RING.id if k == "w" else _SOFT.id)
             buckets.setdefault((k in _GLOW, tex), []).append(q)
+        import raylib as RL
+        c4, tc, v3 = RL.rlColor4ub, RL.rlTexCoord2f, RL.rlVertex3f
+        cos_, sin_ = math.cos, math.sin
         for (add, tex), qs in sorted(buckets.items(), key=lambda kv: kv[0][0]):
             rl.begin_blend_mode(rl.BLEND_ADDITIVE if add else rl.BLEND_ALPHA)   # explicit: never inherit the night passes' blend state
-            rl.rl_set_texture(tex)
-            rl.rl_begin(QUADS)
+            RL.rlSetTexture(tex)
+            RL.rlBegin(QUADS)
             for x, y, z, _vx, _vy, _vz, life, life0, size, col, _g, _gr, rot, k in qs:
                 f = min(1.0, max(0.0, life / life0))
                 age = 1.0 - f
@@ -162,18 +167,14 @@ class Particles:
                 else:
                     r_, g_, b_ = col[0], col[1], col[2]
                     a = int(255 * min(1.0, f * 1.6) * (0.85 if col[0] > 200 and col[1] < 200 else 0.7))
-                rl.rl_color4ub(int(r_), int(g_), int(b_), a)
+                c4(int(r_), int(g_), int(b_), a)
                 h = size * 0.5
-                c, s = math.cos(rot) * h, math.sin(rot) * h
-                rl.rl_tex_coord2f(0, 0)
-                rl.rl_vertex3f(x - c - s, y, z - s + c)
-                rl.rl_tex_coord2f(1, 0)
-                rl.rl_vertex3f(x + c - s, y, z + s + c)
-                rl.rl_tex_coord2f(1, 1)
-                rl.rl_vertex3f(x + c + s, y, z + s - c)
-                rl.rl_tex_coord2f(0, 1)
-                rl.rl_vertex3f(x - c + s, y, z - s - c)
-            rl.rl_end()
+                c, s = cos_(rot) * h, sin_(rot) * h
+                tc(0.0, 0.0); v3(x - c - s, y, z - s + c)
+                tc(1.0, 0.0); v3(x + c - s, y, z + s + c)
+                tc(1.0, 1.0); v3(x + c + s, y, z + s - c)
+                tc(0.0, 1.0); v3(x - c + s, y, z - s - c)
+            RL.rlEnd()
             rl.end_blend_mode()
         rl.rl_set_texture(0)
         rl.rl_enable_depth_mask()

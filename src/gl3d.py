@@ -449,7 +449,9 @@ CAR_COLORS = [(190, 40, 40), (40, 80, 170), (230, 230, 232), (30, 30, 34), (150,
               (40, 120, 70), (200, 110, 40), (110, 40, 130), (90, 150, 170), (140, 100, 70), (170, 170, 120),
               (222, 108, 28), (122, 20, 38), (22, 126, 128), (104, 166, 220), (150, 192, 48), (108, 48, 140),
               (204, 184, 146), (104, 72, 46), (22, 32, 80), (146, 204, 178), (232, 108, 98), (110, 118, 58),
-              (190, 156, 76), (68, 72, 82), (218, 128, 170), (232, 222, 190), (240, 190, 20), (20, 90, 54)]
+              (190, 156, 76), (68, 72, 82), (218, 128, 170), (232, 222, 190), (240, 190, 20), (20, 90, 54),
+              (112, 142, 176), (76, 110, 92), (104, 42, 54), (130, 108, 82), (226, 212, 178), (54, 68, 86),
+              (158, 177, 174), (80, 112, 136), (152, 82, 52), (86, 98, 58)]
 GLASS = (36, 48, 62)
 # (cabin length frac, cabin centre frac, front taper, rear taper, side taper, side windows)
 _CAB = {"hatch": (0.56, -0.07, 0.26, 0.07, 0.12, 2), "sedan": (0.46, -0.06, 0.24, 0.22, 0.14, 2),
@@ -1816,6 +1818,7 @@ def paint_scheme(kind, color, player=False):
     if player or color < 0:
         return (206, 36, 36), None, (244, 244, 246)
     kind %= V.N
+    color = V.base_color(color)
     fixed, name = V.FIXED[kind], V.IDS[kind]
     if fixed is not None and (name not in V.FAVOURITE or color % 5 < 2):
         return fixed, None, None
@@ -1833,8 +1836,7 @@ def paint_scheme(kind, color, player=False):
 
 
 def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, door=None):
-    """car_arrays plus a material tag in uv.x for the gloss shader: 1 = paint, 2 = glass, 0 = matte.  The default shader
-    samples a 1x1 white texture, so the tag changes nothing when gloss is off."""
+    """Car arrays with a uv.x tag for paint, pearlescent paint, glass or matte surfaces."""
     kind %= V.N
     if carmesh.has(V.IDS[kind % V.N]):
         pos, uv, col = _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door)
@@ -1875,6 +1877,8 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if two:
         paint |= near((236, 236, 240) if color % 2 == 0 else (30, 30, 34), 0.002) & (n > 25)
     uv[:, 0] = np.where(near(GLASS, 0.003) & (n < 200), 2.0, np.where(paint, 1.0, 0.0))
+    if V.is_pearlescent(kind, color):
+        uv[uv[:, 0] == 1.0, 0] = 1.25
     return pos, uv, col
 
 
@@ -1923,6 +1927,7 @@ def big_paint(kind, color):
     spec = BIG_PAINT.get(V.IDS[kind])
     if spec is None or color < 0:
         return None
+    color = V.base_color(color)
     cuts, *choices = spec
     return cuts + tuple(options[(color // step) % len(options)] for options, step in zip(choices, (1, 5, 3)))
 
@@ -2614,14 +2619,15 @@ def _finish_arrays(parts, dents, burnt, belt):
     pos0 = pos.copy() if dents else pos
     for (lx, lz, nx, nz, mag) in dents:
         d = np.hypot(pos[:, 0] - lx, pos[:, 2] - lz)
-        rad = 0.9 + mag * 1.6
-        f = np.clip(1 - d / rad, 0, 1) ** 1.6 * deform
-        wob = np.sin(pos[:, 0] * 9.1 + pos[:, 2] * 7.3 + lx * 3) * 0.04 * mag
-        pos[:, 0] += nx * mag * f + wob * f
-        pos[:, 2] += nz * mag * f + wob * f
-        pos[:, 1] -= 0.10 * mag * f * (pos[:, 1] > belt - 0.2)
-        col *= (1 - 0.45 * np.clip(f * mag * 2.2, 0, 1))[:, None]
-        col[(f > 0.35), 0] += 18
+        rad = 0.46 + min(mag, 0.32) * 1.25
+        u = np.clip(1 - d / rad, 0, 1)
+        f = (u ** 2.2 - 0.06 * np.exp(-((d / rad - 0.82) / 0.12) ** 2)) * deform
+        pos[:, 0] += nx * mag * f
+        pos[:, 2] += nz * mag * f
+        pos[:, 1] -= 0.035 * mag * np.maximum(f, 0.0) * (pos[:, 1] > belt - 0.2)
+        stress = np.clip(np.maximum(f, 0.0) * mag * 2.0, 0, 1)
+        col *= (1 - 0.20 * stress)[:, None]
+        col += np.array((4.0, 3.0, 2.0), np.float32) * stress[:, None]
     if dents:                                         # many hits on one spot (a wreck traffic keeps running into) pushed a panel
         for ax, k in ((0, 0.22), (2, 0.30)):          # through the cabin and out the far side: crumple at most this share of the car
             lim = k * (pos0[:, ax].max() - pos0[:, ax].min())
@@ -2748,7 +2754,7 @@ def car_material_variant(kind, color):
     """Keep material variation consistent between the car's render models."""
     if kind == V.ARTIC_BUS:
         return kind  # The shared rear body uses the same material as the front.
-    return kind + 7 * color
+    return kind + 7 * V.base_color(color)
 
 
 # ------------------------------------------------------------------ glossy cars: clear-coat / metallic paint and reflective glass
@@ -2760,16 +2766,43 @@ out vec4 fragColor; out vec3 wp; out vec3 localPos; out vec2 uv;
 void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosition;
              wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
+VEHICLE_WEAR = """
+vec3 vehicleWear(vec3 color, vec3 localPos, vec3 localN){
+  vec2 panel = surfaceProjection(localPos, localN);
+  vec2 cell = floor(panel * vec2(4.0, 18.0));
+  vec2 f = fract(panel * vec2(4.0, 18.0));
+  float seed = surfaceHash(cell + vec2(3.1, 7.7));
+  float row = fract(f.y + surfaceHash(cell + vec2(19.2, 31.8)) * 0.5);
+  float line = 1.0 - smoothstep(0.02, 0.08, abs(row - 0.5));
+  float segment = smoothstep(0.06, 0.20, f.x) * (1.0 - smoothstep(0.55, 0.78, f.x));
+  float footprint = max(length(dFdx(panel)), length(dFdy(panel)));
+  float scratches = step(0.94, seed) * line * segment * (1.0 - smoothstep(0.025, 0.10, footprint));
+  float grit = surfaceHash(floor(panel * 5.0 + vec2(localPos.y * 3.0)));
+  float roadDust = 1.0 - smoothstep(0.44, 0.92, localPos.y);
+  color *= mix(vec3(1.0), vec3(0.80, 0.77, 0.71), roadDust * (0.08 + 0.07 * grit));
+  return mix(color, vec3(0.66, 0.65, 0.62), scratches * 0.20);
+}
+"""
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL;
 out vec4 finalColor;
-""" + surfacepack.SHADER + """void main(){
+""" + surfacepack.SHADER + VEHICLE_WEAR + """void main(){
   vec4 base = texture(texture0, uv) * colDiffuse * fragColor;
+  float role = round(colSpecular.r * 255.0);
+  if (role == 26.0 && uv.x > 0.5 && uv.x < 1.5){
+    vec3 wearN = normalize(cross(dFdx(localPos), dFdy(localPos)));
+    base.rgb = vehicleWear(base.rgb, localPos, wearN);
+    float pearl = smoothstep(1.05, 1.20, uv.x);
+    vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+    float sunSheen = pow(max(dot(n, normalize(SUNL)), 0.0), 2.0);
+    vec3 tint = mix(vec3(1.03, 0.98, 1.04), vec3(0.92, 1.02, 1.12), sunSheen);
+    base.rgb = mix(base.rgb, base.rgb * tint, pearl * 0.20);
+  }
   if (generatedSurfaces == 2){
-    float family = round(colSpecular.r * 255.0);
+    float family = role;
     float variant = round(colSpecular.g * 255.0);
     bool interior = family == 27.0;
     if (interior) {
@@ -2842,10 +2875,10 @@ CAR_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL; uniform vec3 viewPos;
-uniform vec4 gloss;              // x = strength (0 = exactly the plain look), y = light-source strength
+uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 out vec4 finalColor;
-""" + surfacepack.SHADER + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -2870,13 +2903,14 @@ vec3 reflectedSky(vec3 R){
 }
 void main(){
   vec4 base = colDiffuse * fragColor;
+  vec3 localN = normalize(cross(dFdx(localPos), dFdy(localPos)));
+  if (mat > 0.5 && mat < 1.5) base.rgb = vehicleWear(base.rgb, localPos, localN);
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
   bool smoothed = dot(smoothN, smoothN) > 0.25;
   if (smoothed) N = dot(smoothN, N) < 0.0 ? -normalize(smoothN) : normalize(smoothN);    // same side as the facet
   if (generatedSurfaces == 2 && mat < 1.5){
     float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
     float family = mat > 0.5 ? 20.0 : (lum < 0.13 ? 21.0 : 22.0);
-    vec3 localN = normalize(cross(dFdx(localPos), dFdy(localPos)));
     vec4 detail = objectSample(surfaceProjection(localPos, localN) / 0.65, family, round(colSpecular.r * 255.0));
     vec3 bumped = surfaceNormal(wp, N, detail.a, surfaceAmplitude(family));
     base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, 0.45)
@@ -2901,6 +2935,10 @@ void main(){
     float r = clamp(k * (0.26 + 0.65 * fr), 0.0, 0.9);
     vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit;
     c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8) * k;
+    float pearl = smoothstep(1.05, 1.20, mat);
+    float angle = pow(1.0 - nv, 1.6);
+    vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);
+    c += base.rgb * (tint - vec3(1.0)) * (0.16 + 0.10 * fr) * pearl;
   }
   finalColor = vec4(c, 1.0);
 }"""

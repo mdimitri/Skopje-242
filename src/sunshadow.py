@@ -18,7 +18,7 @@ SIZE = 2048                         # shadow map resolution
 HALF = 150.0                        # the map covers 300 m x 300 m of ground around the camera
 JOB_FRAMES = 8                      # a new map is painted over this many frames, then swapped in
 RECENTER = 40.0                     # redraw when the camera has moved this far from the centre of the map
-SUN_STEP = 0.004                    # redraw when the sun direction changed by this much (about 0.25 degrees)
+SUN_STEP = 0.008                    # redraw when the sun direction changed by this much (about 0.45 degrees)
 BIAS_M = 0.35                       # depth bias in metres
 SKIP_MATS = (3, 6, 21)              # road surface, graffiti decals and leaf sprites (square shadows: a crown blob, mat 22, stands in) cast none
 
@@ -114,6 +114,13 @@ class SunShadow:
             return
         L, e = sun_at(hour)
         k = strength_at(hour, dark)                         # no sun shadows once the game clock says it is getting dark
+        if k <= 0.005:                                      # night: no sun shadows to cast, skip 2048x2048 shadow map work
+            self.job = None
+            if self.strength > 0.0:
+                self.strength = 0.0
+                self.L = L
+                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0))
+            return
         redraw = (self.center is None or self.L is None or np.abs(L - self.L).max() > SUN_STEP
                   or math.hypot(cx - self.center[0], cz - self.center[1]) > RECENTER)
         if not redraw and self.st.mesh_loaded != self.loaded:              # new meshes: only those inside the map matter

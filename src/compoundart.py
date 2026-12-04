@@ -488,10 +488,16 @@ class Art:
             self.cells[id(c)] = (c.ver, _upload(pieces, lambda: progress((i - 1) / len(cmp.list))))
             progress(i / len(cmp.list))
 
-    def draw(self, cmp, sim, w, inr, fx, fy):
+    def draw(self, cmp, sim, w, inr, fx, fy, rect=None):
         """inr(x, y, pad) -> on screen."""
+        rx0 = ry0 = rx1 = ry1 = 0.0
+        has_rect = rect is not None
+        if has_rect:
+            rx0, ry0, rx1, ry1 = rect[0] - 26.0, rect[1] - 26.0, rect[2] + 26.0, rect[3] + 26.0
         for c in cmp.list:
             x0, y0, x1, y1 = c.bb
+            if has_rect and (x1 < rx0 or x0 > rx1 or y1 < ry0 or y0 > ry1):
+                continue
             if not inr((x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, y1 - y0) / 2 + 20):
                 continue
             got = self.cells.get(id(c))

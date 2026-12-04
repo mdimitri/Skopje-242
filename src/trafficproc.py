@@ -37,20 +37,22 @@ import numpy as np
 import shards
 
 ON = os.environ.get("SK242_TRAFFIC_PROC", "1") != "0"
-PEDS_ON = os.environ.get("SK242_PED_PROC", "0") == "1"      # opt-in until checked on the PC: walkers far from the player run in the workers too
-PED_OUT2, PED_BACK2 = 75.0 ** 2, 55.0 ** 2                      # beyond 75 m of the player a walker moves out, within 55 m it comes back
+PEDS_ON = os.environ.get("SK242_PED_PROC", "1") != "0"      # walkers far from the player run in the workers too
+PED_OUT2, PED_BACK2 = 30.0 ** 2, 22.0 ** 2                  # beyond 30 m of the player a walker moves out, within 22 m it comes back
 SYNC = tuple(s for s in actors.Car.__slots__ if s not in ("blk", "uid"))      # blk points at another object: worker-side only
 POSITION = (SYNC.index("x"), SYNC.index("y"))
 MAX_CATCHUP = 0.1
 REPLY_TIMEOUT = 5.0
 GHOST_M = 60.0
+DISPATCH_MIN_S = 0.058                                       # decoupled AI dispatch (~17 Hz max); cars & remote peds coast smoothly at 60-120+ Hz between ticks
 
 
 def worker_count():
     try:
         n = int(os.environ.get("SK242_WORKERS", ""))
     except ValueError:
-        n = 1                                             # sharding is opt-in (SK242_WORKERS=n) until proven on the PC
+        cpus = os.cpu_count() or 1
+        n = 2 if cpus >= 8 else 1
     return max(1, min(8, n))
 
 
@@ -109,9 +111,22 @@ def _no_ev(*_a, **_k):
 _state = operator.attrgetter(*SYNC)                           # c -> tuple of the synced fields, at C speed
 
 
+_SETTERS = tuple(getattr(actors.Car, s).__set__ for s in SYNC)
+
+
 def _set(c, vals):
-    for s, v in zip(SYNC, vals):
-        setattr(c, s, v)
+    for fn, v in zip(_SETTERS, vals):
+        fn(c, v)
+
+
+def _assign1(edges, x):
+    """Pure-Python scalar shard index (avoids NumPy array creation per car/ped)."""
+    i = 0
+    for e in edges:
+        if x < e:
+            return i
+        i += 1
+    return i
 
 
 def _ser(v, depth=0):
@@ -146,6 +161,9 @@ def _inspect(tr, by_uid, req):
     nodes, edges = set(), set()
     for c in near:
         d = {k: _ser(getattr(c, k, None)) for k in CAR_AI}
+        d.update(x=round(c.x, 2), y=round(c.y, 2), kind=c.kind)
+        if tr.audit_stops is not None:
+            d["stop_reason"] = tr.audit_stops.get(c)
         d["blk"] = _ser(c.blk)
         d["narrow_wait"] = c in tr.narrow_wait
         d["exit_claims"] = _ser(tr.exit_claims.get(c))
@@ -164,6 +182,8 @@ def _inspect(tr, by_uid, req):
 
 def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     try:
+        import cpusched
+        cpusched.worker()
         import world as world_mod
         import stations
         w = world_mod.World(path, lean=True)              # the road graph and ground heights only: less memory
@@ -171,6 +191,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         traffic_tuning.startup(w, lambda _s: None)         # the same traffic lab tuning as the game
         sim = _Sim(w, seed)
         tr = actors.Traffic(w, sim.rng, 0)
+        if os.environ.get("SK242_TRAFFIC_DIAG") == "1":
+            tr.audit_stops = {}
         tr.sim = sim
         sim.traffic = tr
         tr.signals = traffic_tuning.signals_for(w)
@@ -287,7 +309,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             if msg["walker"] is not None:
                 wk = actors.Walker.__new__(actors.Walker)
                 wk.x, wk.y, wk.vx, wk.vy, wk.health, wk.az = msg["walker"]
-            tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl, wk)
+            tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl + pd.list if pd.list else pl, wk)
             t_a = time.perf_counter()
             if pd.list:
                 pd.update(msg["dt"], msg["fx"], msg["fy"], bl, _no_ev)
@@ -299,13 +321,22 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 psent.pop(pid, None)
             pst = []
             for q in pd.list:
-                d = q.__dict__
                 old = psent.get(q.pid)
                 if old is None:
+                    d = q.__dict__
                     snap = {k: (list(v) if type(v) is list else v) for k, v in d.items() if k != "remote"}
                     psent[q.pid] = snap
                     pst.append((q.pid, dict(snap)))
+                elif q.mode == old.get("mode") and q.hp == old.get("hp") and q.pose == old.get("pose") and q.vault_path is None and old.get("vault_path") is None:
+                    # Fast tuple path for steady walking pedestrians (avoids dict allocation & string keys)
+                    qx, qy, qh, qvx, qvy, qa, qgz = q.x, q.y, q.h, q.vx, q.vy, q.anim, q.gz
+                    qe, qd, qs, qside, qtr = q.e, q.d, q.s, q.side, q.traffic_run
+                    if (qx != old.get("x") or qy != old.get("y") or qa != old.get("anim") or qh != old.get("h")):
+                        old["x"], old["y"], old["h"], old["vx"], old["vy"], old["anim"], old["gz"] = qx, qy, qh, qvx, qvy, qa, qgz
+                        old["e"], old["d"], old["s"], old["side"], old["traffic_run"] = qe, qd, qs, qside, qtr
+                        pst.append((q.pid, (qx, qy, qh, qvx, qvy, qa, qgz, qe, qd, qs, qside, qtr)))
                 else:
+                    d = q.__dict__
                     diff = {k: (list(v) if type(v) is list else v) for k, v in d.items() if k != "remote" and (k not in old or old[k] != v)}
                     if diff:
                         old.update(diff)
@@ -528,6 +559,9 @@ class TrafficProc:
         side touches them (mode, hp or place changed), a fast vehicle comes near, or the player does."""
         if not self.ok or not PEDS_ON:
             return
+        self._pp_tick = (getattr(self, "_pp_tick", 0) + 1) & 3
+        if self._pp_tick != 0 and self.pending:
+            return
         sim = self.sim
         peds = sim.peds
         bodies = getattr(sim, "bodies", ())
@@ -535,41 +569,50 @@ class TrafficProc:
         hall = peds.hall
         mine, lst = [], peds.list
         present = set()
+        edges = tuple(float(e) for e in self.sh.edges)
+        psync = self.psync
+        pown = self.pown
+        pproxy = self.pproxy
+        padds = self.padds
+        has_gone = False
         for p in lst:
             if p.mode == "gone":
+                has_gone = True
                 continue
-            d2 = (p.x - fx) ** 2 + (p.y - fy) ** 2
+            px, py = p.x, p.y
+            d2 = (px - fx) ** 2 + (py - fy) ** 2
             if p.remote:
                 pid = p.pid
                 present.add(pid)
-                if (p.mode, p.hp, p.x, p.y) != self.psync.get(pid) or d2 < PED_BACK2 or any(
-                        (p.x - bx) ** 2 + (p.y - by) ** 2 < 20.0 ** 2 for bx, by in fast):
+                if (p.mode, p.hp, px, py) != psync.get(pid) or d2 < PED_BACK2 or (fast and any(
+                        (px - bx) ** 2 + (py - by) ** 2 < 400.0 for bx, by in fast)):
                     self._home(p)
                 else:
                     mine.append(p)
             elif (p.mode == "walk" and d2 > PED_OUT2 and p.foe is None and p.convo_tree is None and not p.encounter and p.pose is None
-                  and p.vault_path is None and not p.work_role and not (hall is not None and hall(p.x, p.y))
-                  and not any((p.x - bx) ** 2 + (p.y - by) ** 2 < 30.0 ** 2 for bx, by in fast)):
-                wi = int(self.sh.assign([p.x])[0])
+                  and p.vault_path is None and not p.work_role and not (hall is not None and hall(px, py))
+                  and not (fast and any((px - bx) ** 2 + (py - by) ** 2 < 900.0 for bx, by in fast))):
+                wi = _assign1(edges, px)
                 p.remote = True
-                self.pown[p.pid], self.pproxy[p.pid] = wi, p
-                self.psync[p.pid] = (p.mode, p.hp, p.x, p.y)
-                self.padds[wi].append((p.pid, dict(p.__dict__)))
+                pown[p.pid], pproxy[p.pid] = wi, p
+                psync[p.pid] = (p.mode, p.hp, px, py)
+                padds[wi].append((p.pid, dict(p.__dict__)))
                 present.add(p.pid)
                 mine.append(p)
-        peds.list = [p for p in lst if p.mode != "gone"]
-        for pid in [u for u in self.pown if u not in present]:       # the game removed it (hospital, hall, far cull): the worker forgets it
-            wi = self.pown.pop(pid)
+        if has_gone:
+            peds.list = [p for p in lst if p.mode != "gone"]
+        for pid in [u for u in pown if u not in present]:       # the game removed it (hospital, hall, far cull): the worker forgets it
+            wi = pown.pop(pid)
             self.pkills[wi].append(pid)
             self._drop(pid)
         if self.n > 1 and mine and self.frame_i % 10 == 0:             # across a border: on to the next worker
             xs = np.fromiter((p.x for p in mine), float, len(mine))
-            own = np.fromiter((self.pown[p.pid] for p in mine), np.int32, len(mine))
+            own = np.fromiter((pown[p.pid] for p in mine), np.int32, len(mine))
             for i in np.nonzero(self.sh.assign(xs, own) != own)[0].tolist():
-                p, new = mine[i], int(self.sh.assign(xs[i:i + 1])[0])
+                p, new = mine[i], _assign1(edges, mine[i].x)
                 self.pkills[int(own[i])].append(p.pid)
-                self.padds[new].append((p.pid, dict(p.__dict__)))
-                self.pown[p.pid] = new
+                padds[new].append((p.pid, dict(p.__dict__)))
+                pown[p.pid] = new
 
     def step(self, dt, fx, fy, bodies, peds, walker):
         """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
@@ -578,40 +621,63 @@ class TrafficProc:
         tr, sim, ws, n = self.tr, self.sim, self.ws, self.n
         cur = tr.cars
         if self.pending:
-            try:
-                ready = all(w.stash is not None or w.conn.poll() for w in ws)
-            except (EOFError, OSError) as e:
-                self._fail(f"poll failed: {e!r}")
-                return False
+            now_ = time.perf_counter()
+            if now_ - self.sent_at < DISPATCH_MIN_S and self.dt_acc + dt < MAX_CATCHUP:
+                ready = False
+            else:
+                try:
+                    ready = all(w.stash is not None or w.conn.poll() for w in ws)
+                except (EOFError, OSError) as e:
+                    self._fail(f"poll failed: {e!r}")
+                    return False
             if not ready:
-                if time.perf_counter() - self.sent_at >= REPLY_TIMEOUT:
+                if now_ - self.sent_at >= REPLY_TIMEOUT:
                     self._fail(f"no response for {REPLY_TIMEOUT:g} seconds")
                     return False
-                # Coast only briefly. Cap catch-up so a slow worker never forces an oversized physics step.
+                # Coast smoothly at full display framerate while workers compute the next ~30 Hz step.
                 coast = min(dt, MAX_CATCHUP - self.dt_acc)
                 self.dt_acc += coast
                 self.wait_ms = 0.0
                 if coast > 0.0:
+                    cos_ = math.cos
+                    sin_ = math.sin
                     for c in cur:
-                        if c.v:
-                            c.x += math.cos(c.h) * c.v * coast
-                            c.y += math.sin(c.h) * c.v * coast
+                        cv = c.v
+                        if cv:
+                            c.x += cos_(c.h) * cv * coast
+                            c.y += sin_(c.h) * cv * coast
+                    if PEDS_ON and self.pproxy:
+                        psync = self.psync
+                        for pid, p in self.pproxy.items():
+                            if p.remote:
+                                pvx, pvy = p.vx, p.vy
+                                if pvx or pvy:
+                                    p.x += pvx * coast
+                                    p.y += pvy * coast
+                                    p.anim += math.hypot(pvx, pvy) * coast
+                                    psync[pid] = (p.mode, p.hp, p.x, p.y)
                 return True
         dt, self.dt_acc = dt + self.dt_acc, 0.0
         if n > 1 and self.frame_i == 0:
             self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player, before any car is given an owner
         live = set()
         adds = [[] for _ in ws]
+        edges_t = tuple(float(e) for e in self.sh.edges)
+        by_uid = self.by_uid
+        owner = self.owner
         for c in cur:                                             # what the game itself changed since the last frame
-            u = getattr(c, "uid", None)
-            if u is None or u not in self.by_uid:
+            try:
+                u = c.uid
+            except AttributeError:
+                u = None
+            if u is None or u not in by_uid:
                 if u is None:
                     u = c.uid = self.uid_next
                     self.uid_next += 2
                 c.blk = None
-                self.by_uid[u] = c
-                wi = int(self.sh.assign([c.x])[0])
-                self.owner[u] = wi
+                by_uid[u] = c
+                wi = _assign1(edges_t, c.x)
+                owner[u] = wi
                 adds[wi].append((u, _state(c)))
             live.add(u)
         kills_all = self.published - live
@@ -643,7 +709,10 @@ class TrafficProc:
                 for pid, diff in pst:
                     p = self.pproxy.get(pid)
                     if p is not None and p.remote and self.pown.get(pid) == wi:
-                        p.__dict__.update(diff)
+                        if type(diff) is tuple:
+                            p.x, p.y, p.h, p.vx, p.vy, p.anim, p.gz, p.e, p.d, p.s, p.side, p.traffic_run = diff
+                        else:
+                            p.__dict__.update(diff)
                         self.psync[pid] = (p.mode, p.hp, p.x, p.y)
                 for pid in pgone:
                     p = self.pproxy.get(pid)
@@ -669,8 +738,9 @@ class TrafficProc:
                     if type(vals) is tuple:
                         _set(c, vals)                             # new to the game (or poked): the whole state
                     else:
-                        for i, v in vals:                         # else only what changed since the last frame
-                            setattr(c, SYNC[i], v)
+                        setters = _SETTERS
+                        for i, v in vals:                         # direct C slot write for changed fields
+                            setters[i](c, v)
                     self.owner[u] = wi
                     new_ids.add(u)
                     keep.append(c)
@@ -727,7 +797,15 @@ class TrafficProc:
                 ghosts[wi] = [(cars[i].uid, _state(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
         bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az) for b in bodies]
-        pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds if p.mode in actors.TRAFFIC_PED_MODES]
+        # Workers already hold their own remote peds in pd.list; only send local peds + remote peds near a shard border!
+        if PEDS_ON and n > 1 and edges_t:
+            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
+                  if p.mode in actors.TRAFFIC_PED_MODES and (not p.remote or any(abs(p.x - e_) < 22.0 for e_ in edges_t))]
+        elif PEDS_ON:
+            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
+                  if p.mode in actors.TRAFFIC_PED_MODES and not p.remote]
+        else:
+            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds if p.mode in actors.TRAFFIC_PED_MODES]
         wk = (walker.x, walker.y, walker.vx, walker.vy, walker.health, walker.az) if walker is not None else None
         for u, field, value in self.pokes:
             wi = self.owner.get(u)

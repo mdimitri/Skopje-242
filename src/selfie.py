@@ -163,13 +163,53 @@ class Selfie:
             cy_ = min(cy_, az + ind.cam_top(px, pz))        # under the mall's ceiling (lower in the corridors and doors)
         cam = rl.Camera3D(V3(px, cy_, pz), V3(o.x + math.cos(h) * ahead, az + 0.4 + 0.6 * smooth + lift, o.y + math.sin(h) * ahead), UP, FOVY, rl.CAMERA_PERSPECTIVE)
         self.cam = cam
-        f = VIEW * 2.25 * (2.0 if heli else 1.0)           # drawn out to the low-quality ring (twice as far from a helicopter)
+        f = VIEW * 1.35 * (2.0 if heli else 1.0)           # matches main.py streaming ring; FarView + buildinglod seamlessly cover beyond
         return cam, (o.x - f, o.y - f, o.x + f, o.y + f)
+
+    _CLOUD_DISC = None
+
+    @classmethod
+    def _cloud_disc_id(cls):
+        if cls._CLOUD_DISC is None:
+            n = 64
+            img = rl.gen_image_color(n, n, rl.Color(255, 255, 255, 0))
+            for j in range(n):
+                dy = (j + 0.5) / n * 2.0 - 1.0
+                for i in range(n):
+                    dx = (i + 0.5) / n * 2.0 - 1.0
+                    d = math.hypot(dx, dy)
+                    if d <= 0.94:
+                        a = 255
+                    elif d < 1.0:
+                        a = int(255 * (1.0 - d) / 0.06)
+                    else:
+                        continue
+                    rl.image_draw_pixel(img, i, j, rl.Color(255, 255, 255, a))
+            tex = rl.load_texture_from_image(img)
+            rl.unload_image(img)
+            rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
+            cls._CLOUD_DISC = tex
+        return cls._CLOUD_DISC.id
 
     def sky(self, cam, dark, hour, t, sw, sh):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
-        far = V3(cam.position.x + math.cos(self.yaw) * 4000, cam.position.y, cam.position.z + math.sin(self.yaw) * 4000)
-        hz = max(-3.0 * sh, min(4.0 * sh, rl.get_world_to_screen(far, cam).y))   # true horizon: sky objects hang off it
+        import raylib as RL
+        # Fast inline horizon projection (avoids rl.get_world_to_screen CFFI alloc)
+        p_, q_, up_ = cam.position, cam.target, cam.up
+        fx_, fy_, fz_ = q_.x - p_.x, q_.y - p_.y, q_.z - p_.z
+        fl_ = math.sqrt(fx_ * fx_ + fy_ * fy_ + fz_ * fz_) or 1.0
+        fx_, fy_, fz_ = fx_ / fl_, fy_ / fl_, fz_ / fl_
+        rx_ = fy_ * up_.z - fz_ * up_.y
+        ry_ = fz_ * up_.x - fx_ * up_.z
+        rz_ = fx_ * up_.y - fy_ * up_.x
+        rn_ = math.sqrt(rx_ * rx_ + ry_ * ry_ + rz_ * rz_) or 1.0
+        rx_, ry_, rz_ = rx_ / rn_, ry_ / rn_, rz_ / rn_
+        ux_, uy_, uz_ = ry_ * fz_ - rz_ * fy_, rz_ * fx_ - rx_ * fz_, rx_ * fy_ - ry_ * fx_
+        fpx_ = (sh * 0.5) / math.tan(math.radians(cam.fovy) * 0.5)
+        dx_, dz_ = math.cos(self.yaw) * 4000.0, math.sin(self.yaw) * 4000.0
+        zc_ = dx_ * fx_ + dz_ * fz_
+        hz_raw = sh * 0.5 - ((dx_ * ux_ + dz_ * uz_) * (fpx_ / zc_)) if zc_ > 0.1 else -3.0 * sh
+        hz = max(-3.0 * sh, min(4.0 * sh, hz_raw))   # true horizon: sky objects hang off it
         hy = int(max(sh * 0.15, min(sh * 0.9, hz)))
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
         top = _mix(_mix((60, 120, 215), (230, 120, 90), dusk * 0.5), (6, 8, 26), dark)
@@ -183,14 +223,28 @@ class Selfie:
             return None if abs(d) > hfov * 0.7 else sw / 2 + math.tan(d) * ppr
         def ey(el):                                               # screen y of an elevation (el*0.6 rad above the horizon)
             return hz - math.tan(el * 0.6) * ppr
+        c4, v2, tc = RL.rlColor4ub, RL.rlVertex2f, RL.rlTexCoord2f
         if dark > 0.35:
             a = int(255 * min(1.0, (dark - 0.35) * 2.0))
+            RL.rlSetTexture(0)
+            RL.rlBegin(RL.RL_QUADS)
+            yaw_ = self.yaw
+            hfov_lim = hfov * 0.7
+            hsw = sw * 0.5
+            tau_, pi_ = math.tau, math.pi
+            sin_, tan_ = math.sin, math.tan
+            t2 = t * 2.0
             for az, el, br in self.stars:
-                x = sx(az)
-                if x is not None:
-                    y = ey(el)
-                    tw = 0.6 + 0.4 * math.sin(t * 2.0 + az * 9)
-                    rl.draw_circle(int(x), int(y), 1.4 if br > 0.8 else 1.0, rl.Color(255, 255, 235, int(a * br * tw)))
+                d = (az - yaw_ + pi_) % tau_ - pi_
+                if -hfov_lim <= d <= hfov_lim:
+                    y = hz - tan_(el * 0.6) * ppr
+                    if -4.0 < y < hy:
+                        x = hsw + tan_(d) * ppr
+                        tw = 0.6 + 0.4 * sin_(t2 + az * 9.0)
+                        rr = 1.4 if br > 0.8 else 1.0
+                        c4(255, 255, 235, int(a * br * tw))
+                        v2(x - rr, y - rr); v2(x - rr, y + rr); v2(x + rr, y + rr); v2(x + rr, y - rr)
+            RL.rlEnd()
             mx = sx(MOON_AZ)                                      # fixed spot in the world sky: only turning the camera moves it on screen
             if mx is not None:
                 my = int(ey(0.6))
@@ -200,25 +254,57 @@ class Selfie:
                 for cx, cy, cr in ((-0.35, -0.25, 0.22), (0.30, 0.1, 0.16), (-0.1, 0.38, 0.12)):   # craters
                     rl.draw_circle(int(mx + cx * r), int(my + cy * r), int(cr * r), rl.Color(214, 212, 190, a))
         night = min(1.0, max(0.0, dark - 0.45) / 0.45)                              # cartoon clouds: outline, shaded body, bright top, flat bottom
-        top_c = _mix(_mix((255, 255, 255), (255, 226, 196), dusk), (92, 102, 140), night)
-        body_c = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
-        line_c = _mix(_mix((118, 146, 192), (160, 92, 108), dusk), (26, 30, 56), night)
+        top_rgb = _mix(_mix((255, 255, 255), (255, 226, 196), dusk), (92, 102, 140), night)
+        body_rgb = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
+        line_rgb = _mix(_mix((118, 146, 192), (160, 92, 108), dusk), (26, 30, 56), night)
+        vis_clouds = []
         for az, el, sz, puffs in self.clouds:
             x = sx(az + t * 0.004)
             if x is None:
                 continue
             base = ey(el) + 20 * sz
+            if base - 80 * sz > hy + 40:
+                continue
             pc = [(x + ox * 90 * sz, r * 40 * sz) for ox, _oy, r in puffs]
-            x0, x1 = pc[0][0], pc[-1][0]
-            hb = min(r for _x, r in pc) * 1.2                           # height of the flat-bottomed slab under the puffs
-            for grow, col in ((3, line_c), (0, body_c)):
-                c = rl.Color(*col, 255)
-                rl.draw_rectangle_rounded(rl.Rectangle(x0 - grow, base - hb - grow, x1 - x0 + 2 * grow, hb + 2 * grow), 0.3, 4, c)
+            vis_clouds.append((pc, pc[0][0], pc[-1][0], base, min(r for _x, r in pc) * 1.2))
+        if vis_clouds:
+            # 1) Outline + body flat-bottom slabs (untextured quads)
+            # 2) Outline + body + lit-top puffs (4-vert textured disc quads = 10x fewer CFFI calls)
+            disc_id = self._cloud_disc_id()
+            for grow, rgb in ((3.0, line_rgb), (0.0, body_rgb)):
+                RL.rlSetTexture(0)
+                RL.rlBegin(RL.RL_QUADS)
+                c4(rgb[0], rgb[1], rgb[2], 255)
+                for _pc, x0, x1, base, hb in vis_clouds:
+                    rx0, ry0, rx1, ry1 = x0 - grow, base - hb - grow, x1 + grow, base + grow
+                    v2(rx0, ry0); v2(rx0, ry1); v2(rx1, ry1); v2(rx1, ry0)
+                RL.rlEnd()
+                RL.rlSetTexture(disc_id)
+                RL.rlBegin(RL.RL_QUADS)
+                c4(rgb[0], rgb[1], rgb[2], 255)
+                for pc, _x0, _x1, base, _hb in vis_clouds:
+                    for px, r in pc:
+                        rr = r + grow
+                        cy_ = base - r
+                        tc(0.0, 0.0); v2(px - rr, cy_ - rr)
+                        tc(0.0, 1.0); v2(px - rr, cy_ + rr)
+                        tc(1.0, 1.0); v2(px + rr, cy_ + rr)
+                        tc(1.0, 0.0); v2(px + rr, cy_ - rr)
+                RL.rlEnd()
+            RL.rlSetTexture(disc_id)
+            RL.rlBegin(RL.RL_QUADS)
+            c4(top_rgb[0], top_rgb[1], top_rgb[2], 255)
+            for pc, _x0, _x1, base, _hb in vis_clouds:
                 for px, r in pc:
-                    rl.draw_circle(int(px), int(base - r), r + grow, c)
-            c = rl.Color(*top_c, 255)
-            for px, r in pc:                                      # lit tops: smaller discs nudged up, leaving shade below
-                rl.draw_circle(int(px - r * 0.08), int(base - r * 1.22), r * 0.78, c)
+                    rr = r * 0.78
+                    cx_ = px - r * 0.08
+                    cy_ = base - r * 1.22
+                    tc(0.0, 0.0); v2(cx_ - rr, cy_ - rr)
+                    tc(0.0, 1.0); v2(cx_ - rr, cy_ + rr)
+                    tc(1.0, 1.0); v2(cx_ + rr, cy_ + rr)
+                    tc(1.0, 0.0); v2(cx_ + rr, cy_ - rr)
+            RL.rlEnd()
+            RL.rlSetTexture(0)
         return hy
 
     def haze(self, hy, dark, sw):

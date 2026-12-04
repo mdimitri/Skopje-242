@@ -108,6 +108,8 @@ class Body:
         self.spot_yaw = 0.0
         self.spot_pitch = 0.28
         self.door = 0.0              # driver's door: 0 shut .. 1 wide open (carjack animation, drawn by the renderer)
+        self.rest_n = 0
+        self.rest_pose = None
 
     def signal_turn(self, signal, dt):
         if signal:
@@ -239,7 +241,7 @@ def bump(b, impact, wx, wy, nx, ny, damage_scale=1.0):
         b.wobble_t = max(b.wobble_t, min(3.5, impact * 0.35))
     damage_scale *= 1.0 if isinstance(b, Heli) else 0.3 if b.service else 0.5 if vehicles.LARGE[b.kind] else 1.0
     b.health -= max(0.0, impact - 2.0) * 3.4 / 1.33 * damage_scale                 # sturdy builds
-    mag = min(0.08 + impact * 0.04, 0.8) * damage_scale
+    mag = min(0.012 + max(0.0, impact - 1.2) * 0.020, 0.32) * damage_scale
     if isinstance(b, Apc):                            # armour plate: a БТР barely creases
         mag *= 0.2
     dx, dy = wx - b.x, wy - b.y
@@ -863,6 +865,7 @@ def collide_static(p, world):
     high = p.az is not None and p.az - world.ground_y(p.x, p.y) > 4.0          # on a deck high above the buildings
     top = az + 1.5
     for _ in range(2):
+        hit_any = False
         x0, y0 = p.x, p.y
         for cx, cy, o in static_pts(p):
             cx, cy = cx + p.x - x0, cy + p.y - y0                 # earlier circles may have pushed the car already
@@ -876,6 +879,7 @@ def collide_static(p, world):
                 d = math.hypot(ex, ey)
                 if d >= R:
                     continue
+                hit_any = True
                 if d < 1e-6:
                     l = math.sqrt(l2) or 1.0
                     nx, ny = -dy / l, dx / l
@@ -901,6 +905,7 @@ def collide_static(p, world):
                 d = math.hypot(ex, ey)
                 if d >= R + tr or d < 1e-6:
                     continue
+                hit_any = True
                 nx, ny = ex / d, ey / d
                 pen = R + tr - d
                 p.x += nx * pen
@@ -941,6 +946,7 @@ def collide_static(p, world):
             if bins is not None and not high:                       # waste containers: solid, bend under a hit, never break
                 hit = bins.push(cx, cy, R)
                 if hit is not None:
+                    hit_any = True
                     nx, ny, pen, bi, qx, qy = hit
                     p.x += nx * pen
                     p.y += ny * pen
@@ -956,6 +962,8 @@ def collide_static(p, world):
                         if -vn > 0.8:
                             bins.dent(bi, nx, ny, -vn)
                         events.append(("bin", -vn, qx, qy, nx, ny))
+        if not hit_any:
+            break
     return events
 
 
@@ -1025,6 +1033,37 @@ def _cells(objs):
     return g
 
 
+def _cells_flat(objs, cell):
+    """Flat (cx, cy) -> list spatial grid: 1 dict insert per object."""
+    g = {}
+    inv = 1.0 / cell
+    for b in objs:
+        bx, by = b.x * inv, b.y * inv
+        k = (int(bx) if bx >= 0.0 else math.floor(bx), int(by) if by >= 0.0 else math.floor(by))
+        lst = g.get(k)
+        if lst is None:
+            g[k] = [b]
+        else:
+            lst.append(b)
+    return g
+
+
+def _near_flat(g, cx, cy):
+    """Collect objects in the 3x3 neighbourhood of (cx, cy) from a flat grid."""
+    gget = g.get
+    out = None
+    for dx in (-1, 0, 1):
+        ix = cx + dx
+        for dy in (-1, 0, 1):
+            lst = gget((ix, cy + dy))
+            if lst is not None:
+                if out is None:
+                    out = list(lst)
+                else:
+                    out.extend(lst)
+    return out
+
+
 def _near(g, x, y, rings=1):
     """Objects in the surrounding grid cells."""
     cx, cy = int(x // _CELL), int(y // _CELL)
@@ -1041,25 +1080,39 @@ def _near(g, x, y, rings=1):
 
 
 def body_pairs(bodies):
-    """Broadphase: every pair of cars whose bounding circles overlap, found with a 20 m grid."""
+    """Broadphase: every pair of cars whose bounding circles overlap, found with a 20 m grid.
+    Skips pairs where both bodies are sleeping (rest_n >= 60)."""
     grid = {}
+    awake = []
     for i, b in enumerate(bodies):
         grid.setdefault((int(b.x // 20), int(b.y // 20)), []).append(i)
+        if getattr(b, "rest_n", 0) < 60:
+            awake.append(i)
+    if not awake:
+        return []
     out = []
-    for (cx, cy), idx in grid.items():
-        cand = []
+    seen = set()
+    rad = _RAD
+    for i in awake:
+        a = bodies[i]
+        ax, ay, ar = a.x, a.y, rad[a.kind]
+        cx, cy = int(ax // 20), int(ay // 20)
         for dx in range(-2, 3):
             for dy in range(-2, 3):
-                cand.extend(grid.get((cx + dx, cy + dy), ()))
-        for i in idx:
-            a = bodies[i]
-            for j in cand:
-                if j <= i:
+                cell = grid.get((cx + dx, cy + dy))
+                if not cell:
                     continue
-                b = bodies[j]
-                r = _RAD[a.kind] + _RAD[b.kind]
-                if (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < r * r:
-                    out.append((i, j))
+                for j in cell:
+                    if j == i:
+                        continue
+                    pair = (i, j) if i < j else (j, i)
+                    if pair in seen:
+                        continue
+                    b = bodies[j]
+                    r = ar + rad[b.kind]
+                    if (ax - b.x) ** 2 + (ay - b.y) ** 2 < r * r:
+                        seen.add(pair)
+                        out.append(pair)
     return out
 
 
@@ -1195,6 +1248,8 @@ def clear_secs(sim):
 class Ped:
     _n = 0
     remote = False                  # True while a worker process owns this walker (trafficproc.py): Peds.update leaves it alone
+    down_t = 0.0
+    v = 1.3
 
     def __init__(self):
         Ped._n += 1
@@ -1402,15 +1457,14 @@ class Walker:
         self.lx, self.ly = self.x, self.y
 
 
+_PED_R_TAB = tuple(1.1 if nm == "Kocija" else 0.55 if nm in vehicles.RIDERS else 0.32 for nm in vehicles.PED_IDS)
+_PED_R_LEN = len(_PED_R_TAB)
+
+
 def _PED_R(p):
     """Body radius of a pedestrian or road user (m)."""
-    arch = getattr(p, "arch", -1)
-    nm = vehicles.PED_IDS[arch] if 0 <= arch < len(vehicles.PED_IDS) else ""
-    if nm == "Kocija":
-        return 1.1
-    if nm in vehicles.RIDERS:
-        return 0.55
-    return 0.32
+    arch = p.arch
+    return _PED_R_TAB[arch] if 0 <= arch < _PED_R_LEN else 0.32
 
 
 def _ped_v(arch, v):
@@ -2002,13 +2056,31 @@ class Peds:
         out = []
         aggro = getattr(self.sim, "aggro", 1) if self.sim else 1
         tc = self.sim.traffic.cars if self.sim is not None else ()
-        self.traffic_forecasts = Traffic.turn_forecasts((*bodies, *tc))
-        g_b, g_a = _cells(bodies), _cells((*bodies, *tc))          # 10 m grids: each person only checks the cars next to them
+        tp_ok = self.sim is not None and getattr(self.sim, "tproc", None) is not None and self.sim.tproc.ok
+        # On the main process with worker-offloaded peds, only local vehicles within ~110 m can interact with local peds
+        if tp_ok and not self.extra:
+            local_b = [b for b in bodies if abs(b.x - fx) < 110.0 and abs(b.y - fy) < 110.0]
+            local_c = [c for c in tc if abs(c.x - fx) < 110.0 and abs(c.y - fy) < 110.0]
+            all_v = (*local_b, *local_c)
+        else:
+            local_b = bodies
+            all_v = (*bodies, *tc)
+        self.traffic_forecasts = Traffic.turn_forecasts(all_v)
+        g_b = _cells_flat(local_b, _CELL)
+        g_a1 = _cells_flat(all_v, _CELL)
+        g_a2 = _cells_flat(all_v, _CELL * 2.0)
         dt0 = dt
         wanted = getattr(self.sim, "wanted", None)
         wanted_level = int(getattr(wanted, "level", 0) or 0)
         self._wanted_shout_t = max(0.0, self._wanted_shout_t - dt0)
         self._tick = getattr(self, "_tick", 0) + 1
+        tick = self._tick
+        vr = getattr(self.sim, "view_rect", None) if self.sim is not None else None
+        cam_fwd = getattr(self.sim, "cam_fwd", None) if self.sim is not None else None
+        has_extra = bool(self.extra)
+        has_pg = hasattr(w, "pedestrian_ground")
+        crossings = getattr(w, "crossings", None)
+        lights = getattr(self.sim, "lights", None) if self.sim is not None else None
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
@@ -2040,14 +2112,21 @@ class Peds:
                         p.wanted_quote = None
                         self._wanted_shout_t = 0.9
             if p.mode == "walk":
-                d2_ = self._d2(p.x, p.y, fx, fy)
-                if _lod_far(self, p.x, p.y, d2_):                 # off screen: one step in four, four times as long
-                    if (pi + self._tick) & 3:
+                px_, py_ = p.x, p.y
+                d2_ = self._d2(px_, py_, fx, fy) if has_extra else (px_ - fx) ** 2 + (py_ - fy) ** 2
+                if vr is not None:
+                    is_far = d2_ > LOD_NEAR2 and not (vr[0] < px_ < vr[2] and vr[1] < py_ < vr[3])
+                elif cam_fwd is not None:
+                    is_far = d2_ > LOD_FAR2 or (d2_ > LOD_NEAR2 and (px_ - fx) * cam_fwd[0] + (py_ - fy) * cam_fwd[1] < -10.0)
+                else:
+                    is_far = d2_ > LOD_FAR2
+                if is_far:                                        # off screen / behind camera: one step in four, four times as long
+                    if (pi + tick) & 3:
                         out.append(p)
                         continue
                     dt = dt0 * 4.0
-                elif d2_ > LOD_MID2:                              # on screen but far from the focus (tiny in the top view): one step in two
-                    if (pi + self._tick) & 1:
+                elif d2_ > 55.0 ** 2:                             # on screen but far from the focus: one step in two
+                    if (pi + tick) & 1:
                         out.append(p)
                         continue
                     dt = dt0 * 2.0
@@ -2095,16 +2174,20 @@ class Peds:
                 continue
             # ------------- hit by a moving car?
             hit = None
-            near_b = _near(g_b, p.x, p.y)
-            for b in near_b:
-                if abs(b.x - p.x) > 4 or abs(b.y - p.y) > 4:
-                    continue
-                if b.az is not None and p.gz is not None and abs(b.az - p.gz) > 2.2:
-                    continue
-                sp = b.speed
-                if sp > 2.2 and not b.exploded and p.hy < vehicles.DIMS[b.kind][4] and push_from_box(b, p.x, p.y, 0.34):
-                    hit = b
-                    break
+            px10, py10 = p.x * 0.1, p.y * 0.1
+            cx10 = int(px10) if px10 >= 0.0 else math.floor(px10)
+            cy10 = int(py10) if py10 >= 0.0 else math.floor(py10)
+            near_b = _near_flat(g_b, cx10, cy10)
+            if near_b:
+                for b in near_b:
+                    if abs(b.x - p.x) > 4 or abs(b.y - p.y) > 4:
+                        continue
+                    if b.az is not None and p.gz is not None and abs(b.az - p.gz) > 2.2:
+                        continue
+                    sp = b.speed
+                    if sp > 2.2 and not b.exploded and p.hy < vehicles.DIMS[b.kind][4] and push_from_box(b, p.x, p.y, 0.34):
+                        hit = b
+                        break
             if hit is not None:
                 p.vault, p.vault_path = 0.0, None
                 p.mode = "air" if hit.speed > 9 else "dead"
@@ -2126,37 +2209,44 @@ class Peds:
                 out.append(p)
                 continue
             blocked = None
-            if p.mode in ("walk", "flee", "rage", "brawl", "fight", "alight"):
-                for b in _near(g_a, p.x, p.y):
-                    if abs(b.x - p.x) > 7 or abs(b.y - p.y) > 7:
-                        continue
-                    z = b.gz if isinstance(b, Car) else b.az
-                    if z is not None and p.gz is not None and abs(z - p.gz) > 2.2:
-                        continue
-                    hit_ = push_from_box(b, p.x, p.y, 0.3)
-                    speed = b.v if isinstance(b, Car) else b.speed
-                    if hit_ is not None:
-                        p.x += hit_[0] * hit_[2]
-                        p.y += hit_[1] * hit_[2]
-                        blocked = b
-                        if p.mode == "walk" and speed < 0.3 and p.bump_cd <= 0 and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 40 ** 2:
-                            p.bump_cd = 7.0                                   # squeezed past a parked car: a grumble (the first-stage line)
-                            lang_ = getattr(self.sim, "lang", 1) if self.sim else 1
-                            text_ = bible_lines.bump(vehicles.PED_IDS[p.arch], 0, lang_, rng) or bump_lines.line(vehicles.PED_IDS[p.arch], 0, rng)
-                            if talk.allowed(text_, lang_):
-                                ev("shout", text=text_, x=p.x, y=p.y, who=vehicles.ped_who(p))
-                    elif blocked is None and p.mode in ("walk", "flee") and speed < 1.4:
-                        if push_from_box(b, p.x + math.cos(p.h) * 0.85, p.y + math.sin(p.h) * 0.85, 0.4):
+            active_m = p.mode in ("walk", "flee", "rage", "brawl", "fight", "alight")
+            if active_m:
+                near_a1 = _near_flat(g_a1, cx10, cy10)
+                if near_a1:
+                    for b in near_a1:
+                        if abs(b.x - p.x) > 7 or abs(b.y - p.y) > 7:
+                            continue
+                        z = b.gz if isinstance(b, Car) else b.az
+                        if z is not None and p.gz is not None and abs(z - p.gz) > 2.2:
+                            continue
+                        hit_ = push_from_box(b, p.x, p.y, 0.3)
+                        speed = b.v if isinstance(b, Car) else b.speed
+                        if hit_ is not None:
+                            p.x += hit_[0] * hit_[2]
+                            p.y += hit_[1] * hit_[2]
                             blocked = b
-            if p.mode in ("walk", "flee", "rage", "brawl", "fight", "alight") and self._avoid_traffic(
-                    p, _near(g_a, p.x, p.y, rings=2), dt, blocked):
-                # An ambient pedestrian sealed in by traffic and walls must eventually release the lane.
-                if p.traffic_stall >= (6.0 if p.traffic_target is not None or p.vault_path is not None else 3.0):
+                            if p.mode == "walk" and speed < 0.3 and p.bump_cd <= 0 and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 40 ** 2:
+                                p.bump_cd = 7.0                                   # squeezed past a parked car: a grumble (the first-stage line)
+                                lang_ = getattr(self.sim, "lang", 1) if self.sim else 1
+                                text_ = bible_lines.bump(vehicles.PED_IDS[p.arch], 0, lang_, rng) or bump_lines.line(vehicles.PED_IDS[p.arch], 0, rng)
+                                if talk.allowed(text_, lang_):
+                                    ev("shout", text=text_, x=p.x, y=p.y, who=vehicles.ped_who(p))
+                        elif blocked is None and p.mode in ("walk", "flee") and speed < 1.4:
+                            if push_from_box(b, p.x + math.cos(p.h) * 0.85, p.y + math.sin(p.h) * 0.85, 0.4):
+                                blocked = b
+                px20, py20 = p.x * 0.05, p.y * 0.05
+                near_a2 = _near_flat(g_a2, int(px20) if px20 >= 0.0 else math.floor(px20), int(py20) if py20 >= 0.0 else math.floor(py20))
+                if (near_a2 or blocked is not None or p.traffic_target is not None or p.traffic_wait > 0.0) and self._avoid_traffic(
+                        p, near_a2 or (), dt, blocked):
+                    # An ambient pedestrian sealed in by traffic and walls must eventually release the lane.
+                    if p.traffic_stall >= (6.0 if p.traffic_target is not None or p.vault_path is not None else 3.0):
+                        continue
+                    p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
+                    if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
+                        out.append(p)
                     continue
-                p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
-                if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
-                    out.append(p)
-                continue
+                elif p.traffic_stall:
+                    p.traffic_stall = 0.0
             p.traffic_run = False
             if p.mode == "alight":                             # resume the transit controller when the lane is clear
                 out.append(p)
@@ -2377,14 +2467,13 @@ class Peds:
             mx = (vv * 1.5 + 0.6) * dt
             if dd > mx:
                 ex, ey = ex / dd * mx, ey / dd * mx
-            if (not e["bridge"] and getattr(w, "crossings", None) is not None
-                    and w.crossings.wait_for_signal(p.x, p.y, p.x + ex, p.y + ey,
-                                                    getattr(getattr(self, "sim", None), "lights", None))):
+            if (not e["bridge"] and crossings is not None
+                    and crossings.wait_for_signal(p.x, p.y, p.x + ex, p.y + ey, lights)):
                 p.s = max(0.0, p.s - vv * dt)
                 p.vx = p.vy = 0.0
                 out.append(p)
                 continue
-            if (hasattr(w, "pedestrian_ground") and not e["bridge"]
+            if (has_pg and not e["bridge"]
                     and (not w.pedestrian_ground(p.x + ex, p.y + ey)
                          or crosses_wall(w, p.x, p.y, p.x + ex, p.y + ey))):
                 blocked = getattr(p, "walk_blocked", 0.0)
@@ -2406,7 +2495,10 @@ class Peds:
             if dd > 0.6:                                         # face where it is actually going
                 th = math.atan2(ey, ex)
             p.h += ((th - p.h + math.pi) % (2 * math.pi) - math.pi) * min(1.0, dt * 8)
-            p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
+            gzxy = getattr(p, "_gzxy", None)
+            if p.gz is None or e["bridge"] or gzxy is None or (p.x - gzxy[0]) ** 2 + (p.y - gzxy[1]) ** 2 > 0.25:
+                p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
+                p._gzxy = (p.x, p.y)
             p.say_t -= dt
             if p.say_t <= 0:
                 p.say_t = rng.uniform(10, 28) * max(0.45, getattr(self.sim, "speech_q", 1.0)) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
@@ -2418,7 +2510,8 @@ class Peds:
             out = [p for p in out if p.mode == "svc" or not self.hall(p.x, p.y)]
         self.list = out
         dt = dt0
-        self._separate(dt, fx, fy)
+        if (tick & 1) == 0:
+            self._separate(dt * 2.0, fx, fy)
         nwalk = len([q for q in self.list if q.mode == "walk"])
         for _ in range(4 if self.target - nwalk > 8 else 2):
             if nwalk < self.target:
@@ -2793,6 +2886,8 @@ class Traffic:
                 if abs(angle) > self.UTURN or movement_lanes(w, previous, move, angle) == []:
                     continue
                 bend = sweep + abs(angle)
+                if bend > self.UTURN:
+                    continue
                 step = (move, angle)
                 end = road["b" if move[1] == 1 else "a"]
                 if self.turn_links.get(move[0]) == group:
@@ -3151,14 +3246,14 @@ class Traffic:
         if e["w"] >= 5.5 and e["cls"] in ("residential", "living_street", "unclassified", "tertiary", "secondary") and rng.random() < 0.03:
             c.kind = garbage.truck_kind()                                   # garbage trucks go round the streets that have containers
         if vehicles.LARGE[c.kind] and e["w"] < (7 if c.kind in vehicles.HEAVY else 5.5 if c.kind == garbage.truck_kind() else 8):
-            c.kind = rng.choice(vehicles.CAR_KINDS)
+            c.kind = vehicles.random_car_kind(rng)
         if e.get("lane_taper"):
             fits = self._lanes_fit(e, c.d, c.s if c.d == 1 else e["len"] - c.s, vehicles.HALF_W[c.kind] + 0.1)
             if not fits:
                 return
             c.lidx = rng.choice(fits)
             self._set_lane(c, e)
-        c.color = rng.randrange(vehicles.N_COLORS)
+        c.color = vehicles.random_color(c.kind, rng)
         c.pace = rng.uniform(0.85, TRAFFIC_SPEED_FACTOR) * vehicles.SPEED[c.kind]
         c.v = 0.0
         c.x, c.y, c.h = self._place(c)
@@ -3449,6 +3544,13 @@ class Traffic:
         tow(probe)
         return all(self._path_clear(c, [(px, py, ph, 0.0)], escaping=True, section=old, track_blocker=True)
                    for old, (px, py, ph, _, _) in zip(parts(c), parts(probe)))
+
+    def _road_clear(self, c, x, y, h):
+        surface = getattr(self.w, "surface", None)
+        kerb = getattr(self.w, "kerb", None)
+        return surface is not None and all(
+            surface(px, py) in (2, 3) and (kerb is None or not kerb(px, py))
+            for px, py in _corners(x, y, h, vehicles.HALF_L[c.kind], vehicles.HALF_W[c.kind]))
 
     def _path_clear(self, c, poses, escaping=False, parked_only=False, reserved_exit=False, section=None, track_blocker=False):
         """Check the car's footprint along a proposed path, including approaching traffic."""
@@ -4198,6 +4300,11 @@ class Traffic:
                 self.w.edges[ei]["len"] - sg.stopd.get((ei, int(direction == 1)), 10.0) - SIGNAL_STOP_BUFFER < end
                 and sg.state_of(ei, int(direction == 1)) in (1, 2)
                 for (ei, direction, _), end in slots)
+            if red is not None and red >= rem:
+                # The next signal can have a stop line extending back across
+                # a short link. Reserve room for the whole vehicle before it.
+                clear_center = rem + self._exit_clearance(c)
+                signal_blocks_exit = signal_blocks_exit or red < clear_center
             arrive = min(3.0, (rem + self.junctions.get(node, 0.0)) / max(c.v, 3.0)) * self.EXIT_PATH_ETA
             if not self._exit_complete(c, slots) or self._exit_blocked(c, self.EXIT_ETA if lit else arrive) or signal_blocks_exit:
                 blocked.add(c)
@@ -4420,6 +4527,15 @@ class Traffic:
                 slots = self._exit_slots(c)
             poses = [(*self._ref(road, move[1], min(road["len"], distance), lane), eta)
                      for distance, eta in ((1.0, 0.0), (4.0, 0.6), (7.0, 1.1))]
+            if claim is not None and (c.e, c.d) != claim[0]:
+                group = self.junction_complex.get(claim[1])
+                prior = claim[2]
+                current = next((i for i, (key, _) in enumerate(prior) if key[:2] == incoming), None)
+                if group is not None and current is not None:
+                    _, sweep = self._complex_movement(claim[0], prior[:current + 1] + slots, group)
+                    if sweep > self.UTURN:
+                        c.nxt, c.turn, c.nx2, c.lidx = old
+                        continue
             if (self._exit_complete(c, slots) and not self._exit_blocked(c)
                     and self._red_rem(c, e["len"], self.signals) is None
                     and self._path_clear(c, poses, escaping=True)):
@@ -5284,11 +5400,15 @@ class Traffic:
                 if (follow_route or recovering or check_turn or (isinstance(lead, Car) and (lead.rev > 0 or lead.turnaround))) and c.v > 0 \
                         and not self._step_clear(c, x, y, heading):
                     blocker = self.step_blocker
-                    alternatives = (steering * 0.5, 0.0, -steering * 0.5) if c.e in self.internal_links else (steering * 0.5, 0.0)
+                    alternatives = (steering * 0.5, 0.0, -steering * 0.5)
                     for alternative in alternatives if follow_route and abs(steering) > 0.12 and c.v < 1.4 else ():
                         h2 = c.h + c.v * math.tan(alternative) / (wb * radius_factor) * dt
                         slip2 = math.atan(arm * math.tan(alternative))
                         x2, y2 = c.x + math.cos(h2 + slip2) * c.v * dt, c.y + math.sin(h2 + slip2) * c.v * dt
+                        # The opposite-steer option can use a gap beyond the
+                        # nominal curve only when the whole car stays on road.
+                        if alternative * steering < 0 and not self._road_clear(c, x2, y2, h2):
+                            continue
                         if self._step_clear(c, x2, y2, h2):
                             x, y, heading, steering = x2, y2, h2, alternative
                             break
@@ -5559,7 +5679,9 @@ class Sim:
     def _spawn_weapons(self, rng):
         """A fresh set of weapons in random places (called at start and every game morning)."""
         self.pickups = [pk for pk in self.pickups if pk[2] not in WEAPONS]
-        walk = [e for e in self.w.edges if e.get("walk") and e["len"] > 25]
+        walk = getattr(self, "_walk_edges", None)
+        if walk is None:
+            walk = self._walk_edges = [e for e in self.w.edges if e.get("walk") and e["len"] > 25]
         for e in rng.sample(walk, min(self.WEAPON_PICKUPS, len(walk))):
             x, y, dx, dy = self.w.edge_point(e, rng.uniform(5, e["len"] - 5))
             self.pickups.append([x, y, rng.choice(("pistol", "pistol", "bat", "bat", "knuckles", "chain", "uzi", "uzi", "shotgun", "kalash",
@@ -6303,17 +6425,32 @@ class Sim:
         ev, rng = self.ev, self.rng
         tp = getattr(self, "tproc", None)
         poke = tp.poke if tp is not None else setattr
-        bgrid = {}
-        for b in self.bodies:
-            bgrid.setdefault((int(b.x // 20), int(b.y // 20)), []).append(b)
+        bodies = self.bodies
+        if not bodies:
+            return
+        bgrid = _cells_flat(bodies, 20.0)
+        b_occ = set()
+        for cx_, cy_ in bgrid:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    b_occ.add((cx_ + dx, cy_ + dy))
+        rad = _RAD
         for c in list(self.traffic.cars):
-            gx_, gy_ = int(c.x // 20), int(c.y // 20)
-            near_ = [b for dx in (-1, 0, 1) for dy in (-1, 0, 1) for b in bgrid.get((gx_ + dx, gy_ + dy), ())]
+            cx_, cy_ = c.x * 0.05, c.y * 0.05
+            ix = int(cx_) if cx_ >= 0.0 else math.floor(cx_)
+            iy = int(cy_) if cy_ >= 0.0 else math.floor(cy_)
+            if (ix, iy) not in b_occ:
+                continue
+            near_ = _near_flat(bgrid, ix, iy)
+            if not near_:
+                continue
+            cr = rad[c.kind]
+            cx0, cy0, cgz = c.x, c.y, c.gz
             for b in near_:
-                rr_ = _RAD[b.kind] + _RAD[c.kind]
-                if (c.x - b.x) ** 2 + (c.y - b.y) ** 2 > rr_ * rr_:
+                rr_ = rad[b.kind] + cr
+                if (cx0 - b.x) ** 2 + (cy0 - b.y) ** 2 > rr_ * rr_:
                     continue
-                if b.az is not None and abs(b.az - c.gz) > 2.2:
+                if b.az is not None and abs(b.az - cgz) > 2.2:
                     continue
                 tmp = self.traffic.make_body(c)
                 tmp.parked_idx = None
@@ -6586,29 +6723,55 @@ class Sim:
         # ---------------- other bodies
         fx, fy, fvx, fvy = self.focus()
         if not self.client:
-            self._dispatch()
-            self.services.update(dt)
-        self.chaos.update(dt)
+            self._disp_t = (getattr(self, "_disp_t", 0) + 1) % 6
+            if self._disp_t == 0:
+                self._dispatch()
+            if self.services.jobs or (self._disp_t & 1 == 0):
+                self.services.update(dt if self.services.jobs else dt * 2.0)
+        if self.chaos.fly:
+            self.chaos.update(dt)
         if not self.client:
-            self.garbage.update(dt)
+            self._gb_acc = getattr(self, "_gb_acc", 0.0) + dt
+            self._gb_skip = (getattr(self, "_gb_skip", 0) + 1) % 3
+            if self._gb_skip == 0:
+                self.garbage.update(self._gb_acc)
+                self._gb_acc = 0.0
         if getattr(self, "compounds", None) is not None:
-            self.compounds.update(dt)
+            self._cmp_acc = getattr(self, "_cmp_acc", 0.0) + dt
+            self._cmp_skip = (getattr(self, "_cmp_skip", 0) + 1) % 3
+            if self._cmp_skip == 0:
+                self.compounds.update(self._cmp_acc)
+                self._cmp_acc = 0.0
         if getattr(self, "transit", None) is not None and not self.client:
             self.transit.update(dt)
         if getattr(self, "kids", None) is not None and not self.client:
             self.kids.update(dt)
+        self._fauna_phase = not getattr(self, "_fauna_phase", False)
         if getattr(self, "dogs", None) is not None:
-            self.dogs.update(dt)
+            self._dog_acc = getattr(self, "_dog_acc", 0.0) + dt
+            if self._fauna_phase:
+                self.dogs.update(self._dog_acc)
+                self._dog_acc = 0.0
         if getattr(self, "birds", None) is not None:
-            self.birds.update(dt)
+            self._bird_acc = getattr(self, "_bird_acc", 0.0) + dt
+            if not self._fauna_phase:
+                self.birds.update(self._bird_acc)
+                self._bird_acc = 0.0
         if getattr(self, "rentals", None) is not None:
             self.rentals.update(dt)
         if getattr(self, "works", None) is not None:
             self.works.update(dt)
         if getattr(self, "crews", None) is not None:
-            self.crews.update(dt)
+            self._cr_acc = getattr(self, "_cr_acc", 0.0) + dt
+            self._cr_skip = not getattr(self, "_cr_skip", False)
+            if not self._cr_skip:
+                self.crews.update(self._cr_acc)
+                self._cr_acc = 0.0
         self.shots.update(dt)
         for b in list(self.bodies):
+            if b.rest_n >= 60 and b.health > 0 and b.vx == 0.0 and b.vy == 0.0 and b.w == 0.0 and b.ctl is None and not b.player_car:
+                b.age += dt
+                continue
             if getattr(b, "remote", False):                      # another player's car / a host puppet: placed by mpgame, not simulated here
                 continue
             if getattr(b, "crew", None) is not None:                 # a road crew's truck: placed by crews.py, no physics
@@ -6618,10 +6781,13 @@ class Sim:
                 if b.ctl is None and not b.player_car and not b.air and b.vx * b.vx + b.vy * b.vy < 1e-8 and abs(b.w) < 1e-4:
                     rp = getattr(b, "rest_pose", None)           # at rest: after a second of standing still it sleeps
                     if rp is not None and abs(rp[0] - b.x) + abs(rp[1] - b.y) + abs(rp[2] - b.h) < 1e-4:
-                        b.rest_n = getattr(b, "rest_n", 0) + 1
-                        if b.rest_n >= 60:
+                        rn = getattr(b, "rest_n", 0) + 1
+                        b.rest_n = rn
+                        if rn >= 60:
                             b.w = 0.0
                             b.indicator = 0
+                            if b.health > 0:
+                                continue
                     else:
                         b.rest_pose, b.rest_n = (b.x, b.y, b.h), 0
                 else:
@@ -6634,12 +6800,15 @@ class Sim:
                         if (b.ctl is not None and not b.player_car and getattr(b, "bus_line", None)
                                 and getattr(self, "transit", None) is not None):
                             self.transit.drive_body(b, controls, dt)
+                            if not (controls[2] and b.vx * b.vx + b.vy * b.vy < 0.0025 and b.az is not None and not b.air):
+                                settle(b, w, dt, ev)
                         else:
                             drive(b, *controls, dt, w)
-                        settle(b, w, dt, ev)
-                    for e in collide_static(b, w):
-                        ev("crash", body=b, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
-                        bump(b, e[1] * 0.6, e[2], e[3], e[4], e[5])
+                            settle(b, w, dt, ev)
+                    if not (getattr(b, "bus_line", None) and b.vx * b.vx + b.vy * b.vy < 0.04):
+                        for e in collide_static(b, w):
+                            ev("crash", body=b, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
+                            bump(b, e[1] * 0.6, e[2], e[3], e[4], e[5])
                     if w.wet(b.x, b.y, b.az if b.az is not None else 0.0) and w.surface(b.x, b.y) != 3:
                         b.vx *= 0.9
                         b.vy *= 0.9
@@ -6682,7 +6851,9 @@ class Sim:
                 if (a.player_car or b.player_car) and r[0] > 3.0 and not (a.service or b.service) and self.mode == "car" \
                         and a.health > 0 and b.health > 0:            # (ramming a wreck again pays nothing)
                     self._pay(min(60, int(r[0] * 3)), r[1], r[2])             # smashing into things pays
-        self._traffic_crashes()
+        self._tc_skip = not getattr(self, "_tc_skip", False)
+        if not self._tc_skip:
+            self._traffic_crashes()
         self.trains.update(dt)
         tr = self.train_ride
         if tr is not None and self.mode == "foot" and self.walker is not None:
@@ -6728,7 +6899,12 @@ class Sim:
             tp_ = getattr(self, "tproc", None)
             if tp_ is not None:
                 tp_.peds_post(fx, fy)                                       # walkers far from the player move to the worker processes
-        self._parked(fx, fy)
+        self._parked_t = getattr(self, "_parked_t", 0) + 1
+        lp = getattr(self, "_parked_xy", None)
+        if self._parked_t >= 6 or lp is None or (fx - lp[0]) ** 2 + (fy - lp[1]) ** 2 > 64.0:
+            self._parked_t = 0
+            self._parked_xy = (fx, fy)
+            self._parked(fx, fy)
         # cleanup far away, burnt out or useless bodies
         keep = []
         for b in self.bodies:
@@ -6767,48 +6943,55 @@ class Sim:
             self._spawn_weapons(self.rng)
             ev("weapons_new")
         self._last_h = h_
-        pr = 2.6 if self.mode == "car" else 1.5
-        taken = []
-        for pk in self.pickups:
-            if pk[2] == "fuel":
-                if self.mode == "car" and pk[3] and abs(pk[0] - fx) < 3.0 and abs(pk[1] - fy) < 3.0:
-                    self.car.fuel = min(1.0, self.car.fuel + 0.5)
-                    ev("fuel", x=pk[0], y=pk[1], f=self.car.fuel)
-                    pk[3], pk[4] = False, 180.0
-                elif not pk[3]:
-                    pk[4] -= dt
-                    if pk[4] <= 0:
-                        pk[3] = True
-                continue
-            if pk[2] in ("cash",) + tuple(WEAPONS):
-                if self.mode == "foot" and self.walker.health > 0 and pk[3] and abs(pk[0] - fx) < 1.3 and abs(pk[1] - fy) < 1.3:
-                    if pk[2] == "cash":
-                        amt = 30 + int(abs(pk[0] * 7 + pk[1] * 3)) % 90
-                        self.money += amt
-                        ev("cash", amt=amt, x=pk[0], y=pk[1])
-                        taken.append(pk)
-                    else:
-                        self.walker.give(pk[2])
-                        ev("gun", x=pk[0], y=pk[1], kind=pk[2], name=WEAPONS[pk[2]][0])
-                        pk[3], pk[4] = False, 240.0
+        self._pk_acc = getattr(self, "_pk_acc", 0.0) + dt
+        self._pk_skip = (getattr(self, "_pk_skip", 0) + 1) % 3
+        if self._pk_skip == 0:
+            pdt, self._pk_acc = self._pk_acc, 0.0
+            pr = 2.6 if self.mode == "car" else 1.5
+            cash_weapons = getattr(self, "_cw_set", None)
+            if cash_weapons is None:
+                cash_weapons = self._cw_set = frozenset(("cash", *WEAPONS))
+            taken = []
+            for pk in self.pickups:
+                if pk[2] == "fuel":
+                    if self.mode == "car" and pk[3] and abs(pk[0] - fx) < 3.0 and abs(pk[1] - fy) < 3.0:
+                        self.car.fuel = min(1.0, self.car.fuel + 0.5)
+                        ev("fuel", x=pk[0], y=pk[1], f=self.car.fuel)
+                        pk[3], pk[4] = False, 180.0
+                    elif not pk[3]:
+                        pk[4] -= pdt
+                        if pk[4] <= 0:
+                            pk[3] = True
+                    continue
+                if pk[2] in cash_weapons:
+                    if self.mode == "foot" and self.walker.health > 0 and pk[3] and abs(pk[0] - fx) < 1.3 and abs(pk[1] - fy) < 1.3:
+                        if pk[2] == "cash":
+                            amt = 30 + int(abs(pk[0] * 7 + pk[1] * 3)) % 90
+                            self.money += amt
+                            ev("cash", amt=amt, x=pk[0], y=pk[1])
+                            taken.append(pk)
+                        else:
+                            self.walker.give(pk[2])
+                            ev("gun", x=pk[0], y=pk[1], kind=pk[2], name=WEAPONS[pk[2]][0])
+                            pk[3], pk[4] = False, 240.0
+                        continue
+                    if not pk[3]:
+                        pk[4] -= pdt
+                        if pk[4] <= 0:
+                            pk[3] = True
                     continue
                 if not pk[3]:
-                    pk[4] -= dt
+                    pk[4] -= pdt
                     if pk[4] <= 0:
                         pk[3] = True
-                continue
-            if not pk[3]:
-                pk[4] -= dt
-                if pk[4] <= 0:
-                    pk[3] = True
-                continue
-            if abs(pk[0] - fx) < pr and abs(pk[1] - fy) < pr:
-                if pk[2] == "burek":
-                    self.stats["burek"] += 1
-                    ev("burek", x=pk[0], y=pk[1])
-                    pk[3], pk[4] = False, 180.0
-        for pk in taken:
-            self.pickups.remove(pk)
+                    continue
+                if abs(pk[0] - fx) < pr and abs(pk[1] - fy) < pr:
+                    if pk[2] == "burek":
+                        self.stats["burek"] += 1
+                        ev("burek", x=pk[0], y=pk[1])
+                        pk[3], pk[4] = False, 180.0
+            for pk in taken:
+                self.pickups.remove(pk)
         if getattr(self, "wanted", None) is not None and not self.client:
             self.wanted.update(dt)                               # last: it reads this frame's events (main.py clears them after)
 

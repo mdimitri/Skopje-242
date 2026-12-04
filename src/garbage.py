@@ -409,27 +409,43 @@ class Garbage:
                    b.y + math.sin(b.h) * rig.hitch - math.sin(th) * rig.box_mid)
 
     # ------------------------------------------------------------------ drawing (renderer calls these)
-    def draw(self, rl, V3, gy_of, rect, t, cam_xy):
+    def draw(self, rl, V3, gy_of, rect, t, cam_xy, frustum=None):
         """Containers inside the rectangle, with their litter and flies (and the flies over any manure trailer)."""
         for k, (x, y) in enumerate(self.manure(cam_xy[0], cam_xy[1], 55.0)):
             self._flies(rl, V3, x, y, gy_of(x, y) + 2.2, t, 17 + k, 1.4)
         pad = 4.0
+        cx0, cy0 = cam_xy
+        # Clamp query range to 120 m around view centre: a 1.2 m bin past 120 m is sub-5px and mostly occluded
+        qx0 = max(rect[0] - pad, cx0 - 120.0)
+        qy0 = max(rect[1] - pad, cy0 - 120.0)
+        qx1 = min(rect[2] + pad, cx0 + 120.0)
+        qy1 = min(rect[3] + pad, cy0 + 120.0)
         jobs_by_site = self.jobs
-        for i in self.near(rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad):
-            st = self.sites[i]
-            if not (rect[0] - pad < st["x"] < rect[2] + pad and rect[1] - pad < st["y"] < rect[3] + pad):
+        dents = self.dents
+        sites = self.sites
+        fr_sphere = frustum.sphere if frustum is not None else None
+        for i in self.near(qx0, qy0, qx1, qy1):
+            st = sites[i]
+            sx_, sy_ = st["x"], st["y"]
+            if not (qx0 < sx_ < qx1 and qy0 < sy_ < qy1):
+                continue
+            gy = st.get("_gy")
+            if gy is None:
+                gy = st["_gy"] = gy_of(sx_, sy_)
+            if fr_sphere is not None and not fr_sphere(sx_, gy + 0.8, sy_, 2.5):
                 continue
             job = jobs_by_site.get(i)
             if job is not None and job.pose is not None:
                 x, y, yaw, lift, tilt, fill = job.pose
+                gy = gy_of(x, y)
             else:
-                x, y, yaw, lift, tilt, fill = st["x"], st["y"], st["yaw"], 0.0, 0.0, self.fill(i)
-            near = (x - cam_xy[0]) ** 2 + (y - cam_xy[1]) ** 2 < 55.0 ** 2
-            self._draw_one(rl, V3, st, x, y, gy_of(x, y), yaw, lift, tilt, fill, t, near, self.dents.get(i))
+                x, y, yaw, lift, tilt, fill = sx_, sy_, st["yaw"], 0.0, 0.0, self.fill(i)
+            near = (x - cx0) ** 2 + (y - cy0) ** 2 < 3025.0
+            self._draw_one(rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dents.get(i))
             if job is not None and job.pose is not None:
                 self._draw_rails(rl, V3, job, gy_of)
             if near and fill > 0.7:
-                self._flies(rl, V3, x, y, gy_of(x, y) + 1.7 + lift * 1.4, t, st["seed"], fill)
+                self._flies(rl, V3, x, y, gy + 1.7 + lift * 1.4, t, st["seed"], fill)
 
     def _draw_one(self, rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dn=None):
         col = st["col"]
@@ -468,27 +484,44 @@ class Garbage:
         else:
             rl.draw_cube(V3(0, BODY_H + 0.02, 0), BODY_W * 1.04, 0.06, BODY_D * 1.04, dark)
         if fill > 0.12:
-            rng = random.Random(st["seed"])
-            n = int(2 + 6 * min(fill, 1.6)) if near else int(2 + 3 * min(fill, 1.6))
-            for k in range(n):                                             # the heap: bags, boxes, rubbish, higher the fuller
-                cx_ = rng.uniform(-0.5, 0.5) * BODY_W
-                cz_ = rng.uniform(-0.38, 0.38) * BODY_D
-                hh = BODY_H - 0.08 + rng.uniform(0.0, 0.32) * min(1.0, fill) * (1.0 if fill > 0.8 else 0.0) + (fill - 1.0) * 0.5 * rng.random() * (fill > 1.0)
-                kind = rng.random()
-                c = (C(20, 22, 24, 255) if kind < 0.4 else C(214, 216, 210, 255) if kind < 0.6 else C(70, 100, 150, 255) if kind < 0.7
-                     else C(170, 130, 84, 255) if kind < 0.9 else C(190, 70, 60, 255))
-                sz = rng.uniform(0.22, 0.45)
-                rl.draw_cube(V3(cx_, hh + sz / 2 * 0.8, cz_), sz, sz * 0.8, sz * rng.uniform(0.8, 1.2), c)
+            heap = st.get("_heap")
+            if heap is None:
+                rng = random.Random(st["seed"])
+                heap = []
+                for _k in range(12):
+                    cx_ = rng.uniform(-0.5, 0.5) * BODY_W
+                    cz_ = rng.uniform(-0.38, 0.38) * BODY_D
+                    r_h1, r_h2 = rng.uniform(0.0, 0.32), rng.random()
+                    kind = rng.random()
+                    c = (C(20, 22, 24, 255) if kind < 0.4 else C(214, 216, 210, 255) if kind < 0.6 else C(70, 100, 150, 255) if kind < 0.7
+                         else C(170, 130, 84, 255) if kind < 0.9 else C(190, 70, 60, 255))
+                    sz = rng.uniform(0.22, 0.45)
+                    sz_z = sz * rng.uniform(0.8, 1.2)
+                    heap.append((cx_, cz_, r_h1, r_h2, sz, sz * 0.8, sz_z, c))
+                st["_heap"] = heap
+            n = min(12, int(2 + 6 * min(fill, 1.6)) if near else int(2 + 3 * min(fill, 1.6)))
+            f_min = min(1.0, fill) if fill > 0.8 else 0.0
+            f_ov = (fill - 1.0) * 0.5 if fill > 1.0 else 0.0
+            for cx_, cz_, r_h1, r_h2, sz, sz_y, sz_z, c in heap[:n]:
+                hh = BODY_H - 0.08 + r_h1 * f_min + f_ov * r_h2
+                rl.draw_cube(V3(cx_, hh + sz_y * 0.5, cz_), sz, sz_y, sz_z, c)
         rl.rl_pop_matrix()
         if overflow and not (tilt or lift):                                # bags and junk on the ground in front of the bin
-            rng = random.Random(st["seed"] + 5)
-            ca, sa = math.cos(yaw), math.sin(yaw)
-            for k in range(2 + int((fill - 1.0) * 6) + (1 if near else 0)):
-                lx, lz = rng.choice((-1, 1)) * rng.uniform(0.9, 1.7), rng.uniform(-0.3, 0.5)
-                wx, wz = x + ca * lx - sa * lz, y + sa * lx + ca * lz
-                sz = rng.uniform(0.25, 0.5)
-                c = C(20, 22, 24, 255) if rng.random() < 0.5 else C(214, 216, 210, 255) if rng.random() < 0.6 else C(170, 130, 84, 255)
-                rl.draw_cube(V3(wx, gy + sz * 0.35, wz), sz, sz * 0.7, sz * 0.9, c)
+            ov = st.get("_ov")
+            if ov is None:
+                rng = random.Random(st["seed"] + 5)
+                ca, sa = math.cos(yaw), math.sin(yaw)
+                ov = []
+                for _k in range(10):
+                    lx, lz = rng.choice((-1, 1)) * rng.uniform(0.9, 1.7), rng.uniform(-0.3, 0.5)
+                    wx, wz = x + ca * lx - sa * lz, y + sa * lx + ca * lz
+                    sz = rng.uniform(0.25, 0.5)
+                    c = C(20, 22, 24, 255) if rng.random() < 0.5 else C(214, 216, 210, 255) if rng.random() < 0.6 else C(170, 130, 84, 255)
+                    ov.append((wx, wz, sz, sz * 0.35, sz * 0.7, sz * 0.9, c))
+                st["_ov"] = ov
+            n_ov = min(10, 2 + int((fill - 1.0) * 6) + (1 if near else 0))
+            for wx, wz, sz, yoff, sy_, sz_, c in ov[:n_ov]:
+                rl.draw_cube(V3(wx, gy + yoff, wz), sz, sy_, sz_, c)
 
     def _draw_rails(self, rl, V3, job, gy_of):
         c = job.car

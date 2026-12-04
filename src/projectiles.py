@@ -35,12 +35,14 @@ class Projectiles:
 
     def update(self, dt):
         for q in self.sim.peds.list:                            # knocked-down police / soldiers: the 10 s on the ground, bleeding
-            if getattr(q, "down_t", 0.0) > 0.0:
+            if q.down_t > 0.0:
                 q.down_t -= dt
                 q.bleed_t = getattr(q, "bleed_t", 0.0) - dt
                 if q.bleed_t <= 0.0:
                     q.bleed_t = 0.6
                     self.sim.ev("bleed", x=q.x + self.sim.rng.uniform(-0.3, 0.3), y=q.y + self.sim.rng.uniform(-0.3, 0.3))
+        if not self.list:
+            return
         keep = []
         for p in self.list:
             sp = math.hypot(p[2], p[3]) or 1.0

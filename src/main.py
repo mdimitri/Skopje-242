@@ -880,6 +880,8 @@ def main():
     renderer.BUILD_BUDGET = 10 ** 9
     mesh_started = time.perf_counter()
     specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
+    specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
+                 if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
     for a_ in range(vehicles.PED_COUNT):
         fr_list = (0, 1, 12, *range(20, 28, 2), *range(30, 38, 2)) if a_ in vehicles.WALKERS else (0, 1)
         specs.extend(("ped", a_, 0, characterart.lod_frame(frame, 1), 0, 1) for frame in fr_list)
@@ -897,6 +899,11 @@ def main():
     renderer.pick_model("cash")
     for _k in ("pistol", "uzi", "shotgun", "kalash", "bat", "knuckles", "chain", "zolja", "machete", "revolver", "smg", "cutters", "fuel"):
         renderer.pick_model(_k)
+    renderer.trailer_m = {}
+    for _rk in vehicles.RIGS:
+        renderer.trailer_m[_rk] = gl3d.trailer_axles(_rk)
+        renderer.trailer_m[_rk, 0] = gl3d.trailer_model(_rk, 0)
+    renderer.car_models["bus_rear"] = gl3d.bus_rear_model()
     loader.tick(0.9, "pickups & weapons")
 
     rng = random.Random(a.seed)
@@ -1103,10 +1110,27 @@ def main():
         ks.sort(key=lambda c: (c[0] * S + S / 2 - cx_) ** 2 + (c[1] * S + S / 2 - cz_) ** 2)
         return ks
 
+    _rw_cache = [None]
+
     def ring_want(x_, z_, far, near, mid=1e18, cam_=None):
         """Visible chunks round (x_, z_) nearer than far (gap to the chunk's nearest point), nearest centre first, as
         [want_list(x_, z_, 1.0, 2 far, 2 far, 0) filtered by gap < far], {gap >= near}, {gap >= mid} - in numpy (the demo
-        ring is ~2000 chunks: the per-key Python version cost ~5 ms a frame)."""
+        ring is ~2000 chunks: the per-key Python version cost ~5 ms a frame). Cached while camera barely moves."""
+        if cam_ is not None:
+            cfx = cam_.target.x - cam_.position.x
+            cfy = cam_.target.y - cam_.position.y
+            cfz = cam_.target.z - cam_.position.z
+            cfl = math.sqrt(cfx * cfx + cfy * cfy + cfz * cfz) or 1.0
+            fwd = (cfx / cfl, cfy / cfl, cfz / cfl)
+        else:
+            fwd = None
+        prev = _rw_cache[0]
+        if prev is not None:
+            px_, pz_, pfar, pnear, pmid, pfwd, pres = prev
+            if (pfar == far and pnear == near and pmid == mid
+                    and (x_ - px_) ** 2 + (z_ - pz_) ** 2 < 64.0
+                    and (fwd is None or (pfwd is not None and fwd[0] * pfwd[0] + fwd[1] * pfwd[1] + fwd[2] * pfwd[2] > 0.999))):
+                return pres
         kk = 1.0 + (35.0 / (far / math.tan(math.radians(38.0 / 2))) if world.hilly else 0.0)
         hw = 2 * far / 2 * kk
         x0, x1 = math.floor((x_ - hw) / S), math.floor((x_ + hw) / S)
@@ -1135,7 +1159,9 @@ def main():
         g = gap[o]
         lite = {k for k, v in zip(ks, (g >= near).tolist()) if v}
         farset = {k for k, v in zip(ks, (g >= mid).tolist()) if v}
-        return ks, lite, farset
+        res = (ks, lite, farset)
+        _rw_cache[0] = (x_, z_, far, near, mid, fwd, res)
+        return res
 
     sites = sim.compounds is not None and bool(sim.compounds.list)
     stairs = getattr(sim, "heli_stairs", None)
@@ -1175,6 +1201,7 @@ def main():
         sim.tproc = None                           # the worker failed: traffic runs in this process as before
     loader.finish()
     gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
+    gc.set_threshold(50000, 10, 10)                # avoid gen0/gen1 micro-pauses on per-frame tuples/lists
     res_ = ""
     if a.window_pos:
         try:
@@ -1978,10 +2005,20 @@ def main():
             pop_state.clear()
         pop_state[id(car)] = (st, left, due)
 
+    eng_active = {"": set(), "ai_": set()}
+
     def engine_layers(pre, prof, vol, st, pan, seed, alt=None, mix=0.0, size=1.0, car=None):
         """Two recordings per engine, a low-rev and a high-rev one, crossfaded (equal power) as the revs climb; the high one is
         pitched down so both agree where they meet.  Every other engine is silenced; a damaged light car blends in a lower, heavier
         "alt" engine (mix 0..1) so it sounds more like a truck."""
+        bus_ = "traffic" if pre else "engine"
+        prev_on = eng_active.setdefault(pre, set())
+        if prof is None or vol <= 0.001:
+            if prev_on:
+                for key_ in prev_on:
+                    aud.loop(key_, 0.0, 1.0, bus_, pan, seed, 1.0)
+                prev_on.clear()
+            return
         j_ = 0                                                       # equal-power crossfade between the two layers whose rev point brackets st
         while j_ < len(ENG_LAYERS) - 2 and st > ENG_LAYERS[j_ + 1][1]:
             j_ += 1
@@ -1995,13 +2032,23 @@ def main():
             if night:
                 exhaust_pops(car, st, min(1.0, vol * 2.2), pan)
                 st *= 0.92
-        for nm in ENG_KINDS:
-            v_, p_ = (vol * (1.0 - mix), st) if nm == prof else ((vol * mix, st * 0.85) if nm == alt else (0.0, 1.0))
+        now_on = set()
+        targets = ((prof, vol * (1.0 - mix), st),) + (((alt, vol * mix, st * 0.85),) if alt and mix > 0.01 and alt != prof else ())
+        for nm, v_, p_ in targets:
             if nm == "engine_ev":
-                aud.loop(pre + nm, v_, p_, "traffic" if pre else "engine", pan, seed, loud)
+                key_ = pre + nm
+                now_on.add(key_)
+                aud.loop(key_, v_, p_, bus_, pan, seed, loud)
             else:
                 for sfx_, m_ in ENG_LAYERS:
-                    aud.loop(pre + nm + sfx_, v_ * wt.get(sfx_, 0.0), p_ / m_, "traffic" if pre else "engine", pan, seed, loud)
+                    lv = v_ * wt.get(sfx_, 0.0)
+                    if lv > 0.005:
+                        key_ = pre + nm + sfx_
+                        now_on.add(key_)
+                        aud.loop(key_, lv, p_ / m_, bus_, pan, seed, loud)
+        for key_ in prev_on - now_on:
+            aud.loop(key_, 0.0, 1.0, bus_, pan, seed, loud)
+        eng_active[pre] = now_on
 
     def doppler(b, lx, ly):
         """Pitch shift of a moving source: higher while it comes towards you, lower once it passes."""
@@ -2039,7 +2086,8 @@ def main():
                     hb_, hv_ = b_, v_
         aud.loop("rotor", 0.9 * hv_, 0.55 + 0.45 * hb_.rpm if hb_ is not None else 1.0, "engine")
         if sim.mode == "car" and sim.car.kind in vehicles.FLY:
-            for nm in ENG_KINDS + tuple(n_ + s_ for n_ in ENG_KINDS for s_ in ("_lo", "_mid", "_hi", "_x2", "_x3", "_x4")) + ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
+            engine_layers("", None, 0.0, 1.0, 0.5, 0)
+            for nm in ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
                 aud.loop(nm, 0.0)
         elif sim.mode == "car":
             c = sim.car
@@ -2058,138 +2106,142 @@ def main():
             aud.loop("tyre_roll_asphalt", min(0.45, c.speed / 35.0) if on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
             aud.loop("tyre_gravel", min(0.45, c.speed / 25.0) if not on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
         else:
-            for nm in ENG_KINDS + tuple(n_ + s_ for n_ in ENG_KINDS for s_ in ("_lo", "_mid", "_hi", "_x2", "_x3", "_x4")) + ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
+            engine_layers("", None, 0.0, 1.0, 0.5, 0)
+            for nm in ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
                 aud.loop(nm, 0.0)
-        near_c, nd = None, 45.0                                  # engine hum of the closest moving traffic car (quiet, fades with distance)
-        for c in sim.traffic.cars:
-            if c.v > 0.5 and abs(c.x - fx_) < nd and abs(c.y - fy_) < nd:
-                d_ = math.hypot(c.x - fx_, c.y - fy_)
-                if d_ < nd:
-                    near_c, nd = c, d_
-        for cv_ in sim.crews.convoys:                              # the crew's trucks idle and rev loudly (diesel work engines)
-            for v_ in cv_.veh:
-                b_ = v_[0]
-                d_ = math.hypot(b_.x - fx_, b_.y - fy_)
-                if d_ < nd:
-                    near_c, nd = SimpleNamespace(x=b_.x, y=b_.y, h=b_.h, kind=b_.kind, v=max(2.5, b_.speed), vx=b_.vx, vy=b_.vy, health=100.0), d_
-        if near_c is not None:
-            prof_ = vehicles.ENGINE_SOUND[near_c.kind]
-            fr_ = min(1.0, near_c.v / max(1.0, vehicles.PERF[near_c.kind][0]))
-            v0_ = eng_prevv.get(id(near_c), near_c.v)
-            eng_prevv.clear()
-            eng_prevv[id(near_c)] = near_c.v
-            thr_ai = 0.6 if near_c.v > v0_ + 0.005 or (near_c.v > 0.5 and near_c.v >= v0_) else 0.0          # on the gas while it speeds up or holds speed
-            engine_layers("ai_", prof_, (0.65 + 0.3 * thr_ai + 0.1 * fr_) * (1.0 - nd / 45.0) ** 1.5, engine_pitch(near_c, prof_, fr_, thr_ai) * vehicles.sound_pitch(near_c.kind) * doppler(near_c, fx_, fy_), pan_of(near_c.x, fx_, nd), car_seed(near_c), "engine_truck" if prof_ in LIGHT_ENGINES else None, min(0.8, max(0.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0 - 0.1) / 0.6), vehicles.sound_gain(near_c.kind), near_c)
-        else:
-            engine_layers("ai_", None, 0.0, 1.0, 0.5, 0)
-        dn_ = max(0.0, min(1.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0)) if near_c is not None else 0.0      # (traffic cars have no health)
-        aud.loop("ai_engine_misfire", 0.6 * max(0.0, dn_ - 0.1) * (1.0 - nd / 45.0) ** 2 if dn_ > 0 else 0.0, 0.95, "engine", pan_of(near_c.x, fx_, nd) if dn_ > 0 else 0.5, 0)
-        hw_, hh_ = sw / (2.0 * ppm), sh / (2.0 * ppm)            # half the ground the camera shows at this zoom (wide in the helicopter)
-        best, near_v = {}, {}                                    # per siren sound: the vehicle closest to the view, in view units
+        if frame & 3 == 0:
+            near_c, nd = None, 45.0                                  # engine hum of the closest moving traffic car (quiet, fades with distance)
+            for c in sim.traffic.cars:
+                if c.v > 0.5 and abs(c.x - fx_) < nd and abs(c.y - fy_) < nd:
+                    d_ = math.hypot(c.x - fx_, c.y - fy_)
+                    if d_ < nd:
+                        near_c, nd = c, d_
+            for cv_ in sim.crews.convoys:                              # the crew's trucks idle and rev loudly (diesel work engines)
+                for v_ in cv_.veh:
+                    b_ = v_[0]
+                    d_ = math.hypot(b_.x - fx_, b_.y - fy_)
+                    if d_ < nd:
+                        near_c, nd = SimpleNamespace(x=b_.x, y=b_.y, h=b_.h, kind=b_.kind, v=max(2.5, b_.speed), vx=b_.vx, vy=b_.vy, health=100.0), d_
+            if near_c is not None:
+                prof_ = vehicles.ENGINE_SOUND[near_c.kind]
+                fr_ = min(1.0, near_c.v / max(1.0, vehicles.PERF[near_c.kind][0]))
+                v0_ = eng_prevv.get(id(near_c), near_c.v)
+                eng_prevv.clear()
+                eng_prevv[id(near_c)] = near_c.v
+                thr_ai = 0.6 if near_c.v > v0_ + 0.005 or (near_c.v > 0.5 and near_c.v >= v0_) else 0.0          # on the gas while it speeds up or holds speed
+                engine_layers("ai_", prof_, (0.65 + 0.3 * thr_ai + 0.1 * fr_) * (1.0 - nd / 45.0) ** 1.5, engine_pitch(near_c, prof_, fr_, thr_ai) * vehicles.sound_pitch(near_c.kind) * doppler(near_c, fx_, fy_), pan_of(near_c.x, fx_, nd), car_seed(near_c), "engine_truck" if prof_ in LIGHT_ENGINES else None, min(0.8, max(0.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0 - 0.1) / 0.6), vehicles.sound_gain(near_c.kind), near_c)
+            else:
+                engine_layers("ai_", None, 0.0, 1.0, 0.5, 0)
+            dn_ = max(0.0, min(1.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0)) if near_c is not None else 0.0      # (traffic cars have no health)
+            aud.loop("ai_engine_misfire", 0.6 * max(0.0, dn_ - 0.1) * (1.0 - nd / 45.0) ** 2 if dn_ > 0 else 0.0, 0.95, "engine", pan_of(near_c.x, fx_, nd) if dn_ > 0 else 0.5, 0)
+            hw_, hh_ = sw / (2.0 * ppm), sh / (2.0 * ppm)            # half the ground the camera shows at this zoom (wide in the helicopter)
+            best, near_v = {}, {}                                    # per siren sound: the vehicle closest to the view, in view units
 
-        def siren_at(v):
-            n_ = max(abs(v.x - cam_x) / hw_, abs(v.y - cam_y) / hh_)          # 1 = on the screen edge, 1.5 = half a half-view beyond it
-            nm_ = vehicles.SIREN_SOUND[v.kind]
-            if n_ < best.get(nm_, SIREN_CUT):
-                best[nm_], near_v[nm_] = n_, v
-        for c in sim.traffic.cars:
-            if c.kind in vehicles.SIREN_SOUND and c.v > 3:
-                siren_at(c)
-        for b in sim.bodies:
-            if b.kind in vehicles.SIREN_SOUND and getattr(b, "siren", False) and b.alive:
-                siren_at(b)
-        for nm in SIREN_NAMES:                                   # by sound, not by kind: the Maritsa shares the police siren
-            v = near_v.get(nm)
-            if v is None:
-                aud.loop(nm, 0.0, 1.0, "sfx")
-                continue
-            d_ = math.hypot(v.x - fx_, v.y - fy_)
-            aud.loop(nm, 0.55 * siren_gain(best[nm]), doppler(v, fx_, fy_), "sfx", pan_of(v.x, fx_, d_))
-        spraying = any(j.kind == "fire" and j.state == "work" and j.work_t > 3.0 and math.hypot(j.x - fx_, j.y - fy_) < 60 for j in sim.services.jobs)
-        fire_spray = 0.4 if spraying else 0.0
-        aud.loop("construction", 0.55 * max(0.0, 1.0 - sim.works.nearest(fx_, fy_) / works_mod.HEAR) ** 1.5, 1.0, "ambient")
-        road_spray = sim.crews.sound(aud, fx_, fy_, rng)
-        aud.loop("spray", max(fire_spray, road_spray), 1.0, "sfx")
+            def siren_at(v):
+                n_ = max(abs(v.x - cam_x) / hw_, abs(v.y - cam_y) / hh_)          # 1 = on the screen edge, 1.5 = half a half-view beyond it
+                nm_ = vehicles.SIREN_SOUND[v.kind]
+                if n_ < best.get(nm_, SIREN_CUT):
+                    best[nm_], near_v[nm_] = n_, v
+            for c in sim.traffic.cars:
+                if c.kind in vehicles.SIREN_SOUND and c.v > 3:
+                    siren_at(c)
+            for b in sim.bodies:
+                if b.kind in vehicles.SIREN_SOUND and getattr(b, "siren", False) and b.alive:
+                    siren_at(b)
+            for nm in SIREN_NAMES:                                   # by sound, not by kind: the Maritsa shares the police siren
+                v = near_v.get(nm)
+                if v is None:
+                    aud.loop(nm, 0.0, 1.0, "sfx")
+                    continue
+                d_ = math.hypot(v.x - fx_, v.y - fy_)
+                aud.loop(nm, 0.55 * siren_gain(best[nm]), doppler(v, fx_, fy_), "sfx", pan_of(v.x, fx_, d_))
+            spraying = any(j.kind == "fire" and j.state == "work" and j.work_t > 3.0 and math.hypot(j.x - fx_, j.y - fy_) < 60 for j in sim.services.jobs)
+            fire_spray = 0.4 if spraying else 0.0
+            road_spray = sim.crews.sound(aud, fx_, fy_, rng)
+            aud.loop("spray", max(fire_spray, road_spray), 1.0, "sfx")
         dk = sim.clock.dark
         amb_state["dens"] += (density_at(fx_, fy_) - amb_state["dens"]) * 0.02
         dn = amb_state["dens"]
-        near_peds = sum(1 for p in sim.peds.list if p.mode == "walk" and abs(p.x - fx_) < 40 and abs(p.y - fy_) < 40)
-        aud.loop("city", 0.1 + 0.3 * dn * (0.4 + 0.6 * tf))
-        aud.loop("traffic", 0.45 * dn * tf)
-        aud.loop("crowd", min(0.5, near_peds * 0.03 + 0.25 * dn * sim.clock.peds / 1.5) * (1.0 - 0.6 * dk))
-        aud.loop("wind", 0.28 * (1.0 - dn))
-        if bio is not None and t_game >= sx["chk"]:
-            sx["chk"] = t_game + 0.25
-            pl_ = places.where(fx_, fy_)
-            sx["place"] = (pl_ or "").lower()
-            for k_, v_ in bio.at(fx_, fy_).items():
-                sx["env"][k_] = sx["env"].get(k_, 0.0) + (v_ - sx["env"].get(k_, 0.0)) * 0.25
-        e_ = sx["env"]
-        green = min(1.0, (e_["park"] + e_["tree"]) * 2.5)
-        day = max(0.0, 1.0 - dk * 1.6)
-        aud.loop("birds", day * (0.5 * (1.0 - 0.7 * dn) + 0.3 * green))
-        aud.loop("amb_park_day", 0.5 * day * min(1.0, e_["park"] * 3) * (1.0 - 0.5 * dn))
-        aud.loop("amb_forest_day", 0.55 * day * min(1.0, e_["tree"] * 3))
-        aud.loop("amb_forest_night", 0.5 * dk * min(1.0, e_["tree"] * 3))
-        aud.loop("amb_dawn_chorus", 0.5 * green * (1.0 if 4.5 <= sim.clock.hour < 7.5 else 0.0))
-        aud.loop("amb_river_vardar", 0.55 * min(1.0, e_["water"] * 5))
-        aud.loop("amb_river_ducks", 0.45 * day * min(1.0, e_["water"] * 4))
-        aud.loop("amb_street_night", 0.4 * dk * dn)
-        aud.loop("amb_cafe_terrace", 0.4 * day * min(1.0, near_peds / 8.0) * dn)
-        aud.loop("amb_bridge_traffic", 0.5 * (1.0 if world.surface(fx_, fy_) == 2 else 0.0) * tf)
-        aud.loop("frog_chorus", 0.35 * dk * min(1.0, e_["water"] * 4))
-        aud.loop("amb_industrial", 0.5 * min(1.0, e_.get("ind", 0) * 4))
-        aud.loop("amb_square_day", 0.5 * day * min(1.0, e_.get("plaza", 0) * 5))
-        aud.loop("amb_pigeons_square", 0.4 * day * min(1.0, e_.get("plaza", 0) * 5))
-        aud.loop("amb_city_far", 0.55 * (1.0 - aud.zoom) ** 1.2 * (0.4 + 0.6 * dn))
-        aud.loop("amb_wind_high", 0.5 * (1.0 - aud.zoom) ** 1.5)
-        aud.loop("amb_playground", 0.5 * day * min(1.0, e_.get("play", 0) * 5))
-        aud.loop("amb_football_pitch", 0.4 * day * min(1.0, e_.get("pitch", 0) * 5))
-        aud.loop("amb_lake_shore", 0.5 * min(1.0, e_.get("lake", 0) * 5))
-        aud.loop("amb_creek", 0.4 * min(1.0, e_.get("creek", 0) * 6))
-        aud.loop("amb_railway", 0.45 * min(1.0, e_.get("rail", 0) * 8))
-        aud.loop("amb_wind_trees", 0.4 * min(1.0, e_["tree"] * 3) * (1.0 - dn))
-        aud.loop("amb_meadow_day", 0.4 * day * (1.0 - dn) * (1.0 if e_["park"] > 0.15 and e_["tree"] < 0.1 else 0.0))
-        if sx["h0"] is None:
-            sx["h0"] = world.ground_y(fx_, fy_)
-        aud.loop("amb_hill_wind", 0.5 * max(0.0, min(1.0, (world.ground_y(fx_, fy_) - sx["h0"] - 40.0) / 80.0)))
-        slow_n = sum(1 for c in sim.traffic.cars if c.v < 1.5 and abs(c.x - fx_) < 50 and abs(c.y - fy_) < 50)
-        aud.loop("amb_traffic_jam", 0.55 * min(1.0, max(0.0, slow_n - 3) / 5.0))
-        aud.loop("amb_street_quiet", 0.35 * day * (1.0 if 0.25 < dn < 0.8 and tf < 0.5 else 0.0))
-        aud.loop("amb_courtyard", 0.3 * day * max(0.0, dn - 0.6) * 2.5)
-        aud.loop("street_lamp_buzz", 0.2 * dk * dn)
-        aud.loop("neon_buzz", 0.2 * dk * (1.0 if dn > 0.7 else 0.0))
-        hz_ = zlib.crc32(f"{int(fx_ // 300)},{int(fy_ // 300)}".encode()) % 13               # a few city blocks get their own event: a party, a market, a wedding ...
-        hr_ = sim.clock.hour
-        aud.loop("amb_night_party", 0.3 * dk * (1.0 if hz_ == 1 and dn > 0.4 else 0.0))
-        aud.loop("amb_market_morning", 0.4 * (1.0 if hz_ in (2, 3) and 6 <= hr_ < 13 and dn > 0.4 else 0.0))
-        aud.loop("amb_wedding_distant", 0.35 * (1.0 if hz_ == 4 and 14 <= hr_ < 23 else 0.0))
-        aud.loop("street_musician_accordion", 0.3 * day * (1.0 if hz_ == 5 and dn > 0.5 else 0.0))
-        aud.loop("power_transformer_hum", 0.25 * (1.0 if hz_ == 6 else 0.0))
-        aud.loop("amb_bazaar", 0.6 * day * (1.0 if "чаршија" in sx["place"] else 0.0))
-        if int(hr_) != sx["hour"]:
-            if sx["hour"] >= 0 and dn > 0.5:
-                aud.play("clock_tower", 0.3, 1.0, "ambient")
-            sx["hour"] = int(hr_)
-        fire_d = min((math.hypot(b.x - fx_, b.y - fy_) for b in sim.bodies if b.burn > 0.5 and abs(b.x - fx_) < 70 and abs(b.y - fy_) < 70), default=99.0)
-        aud.loop("fire_crackle", 0.6 * max(0.0, 1.0 - fire_d / 70.0), 1.0, "sfx")
-        near_site = min(sim.works.sites, key=lambda s_: math.hypot(s_[0] - fx_, s_[1] - fy_), default=None) if sim.works.open() else None
-        sd_ = math.hypot(near_site[0] - fx_, near_site[1] - fy_) if near_site else 1e9
-        prox = max(0.0, 1.0 - sd_ / works_mod.HEAR)
-        aud.loop("concrete_mixer", 0.5 * prox * prox, 1.0, "ambient")
-        aud.loop("jackhammer", 0.5 * prox * prox * (1.0 if near_site and int(near_site[0] + near_site[1]) % 3 == 0 else 0.0), 1.0, "ambient")
-        if near_site and t_game >= sx["wnext"] and sd_ < works_mod.HEAR:
-            sx["wnext"] = t_game + rng.uniform(1.2, 4.0)
-            aud.at(rng.choice(("hammer", "hammer", "hammer_steel", "drill", "metal_clank", "metal_clank", "angle_grinder", "shovel_gravel", "saw_wood",
-                               "fence_rattle", "wheelbarrow", "tin_roof_bang", "truck_reverse_beep", "crane_hum")),
-                   near_site[0] + rng.uniform(-8, 8), near_site[1] + rng.uniform(-8, 8), 0.7, 1.0, "ambient", works_mod.HEAR, 12.0)
-        aud.loop("cicadas", 0.3 * day * (1.0 - dn) * min(1.0, 0.3 + green) * (1.0 if 5 <= (sim.clock.hour // 1) <= 19 else 0.0))
-        steps_and_passby(fx_, fy_)
+        if frame & 3 == 0:                                       # ambient beds ease smoothly: 15 Hz is imperceptible and saves ~75% audio CPU
+            aud.loop("construction", 0.55 * max(0.0, 1.0 - sim.works.nearest(fx_, fy_) / works_mod.HEAR) ** 1.5, 1.0, "ambient")
+            near_peds = sum(1 for p in sim.peds.list if p.mode == "walk" and abs(p.x - fx_) < 40 and abs(p.y - fy_) < 40)
+            aud.loop("city", 0.1 + 0.3 * dn * (0.4 + 0.6 * tf))
+            aud.loop("traffic", 0.45 * dn * tf)
+            aud.loop("crowd", min(0.5, near_peds * 0.03 + 0.25 * dn * sim.clock.peds / 1.5) * (1.0 - 0.6 * dk))
+            aud.loop("wind", 0.28 * (1.0 - dn))
+            if bio is not None and t_game >= sx["chk"]:
+                sx["chk"] = t_game + 0.25
+                pl_ = places.where(fx_, fy_)
+                sx["place"] = (pl_ or "").lower()
+                for k_, v_ in bio.at(fx_, fy_).items():
+                    sx["env"][k_] = sx["env"].get(k_, 0.0) + (v_ - sx["env"].get(k_, 0.0)) * 0.25
+            e_ = sx["env"]
+            green = min(1.0, (e_["park"] + e_["tree"]) * 2.5)
+            day = max(0.0, 1.0 - dk * 1.6)
+            aud.loop("birds", day * (0.5 * (1.0 - 0.7 * dn) + 0.3 * green))
+            aud.loop("amb_park_day", 0.5 * day * min(1.0, e_["park"] * 3) * (1.0 - 0.5 * dn))
+            aud.loop("amb_forest_day", 0.55 * day * min(1.0, e_["tree"] * 3))
+            aud.loop("amb_forest_night", 0.5 * dk * min(1.0, e_["tree"] * 3))
+            aud.loop("amb_dawn_chorus", 0.5 * green * (1.0 if 4.5 <= sim.clock.hour < 7.5 else 0.0))
+            aud.loop("amb_river_vardar", 0.55 * min(1.0, e_["water"] * 5))
+            aud.loop("amb_river_ducks", 0.45 * day * min(1.0, e_["water"] * 4))
+            aud.loop("amb_street_night", 0.4 * dk * dn)
+            aud.loop("amb_cafe_terrace", 0.4 * day * min(1.0, near_peds / 8.0) * dn)
+            aud.loop("amb_bridge_traffic", 0.5 * (1.0 if world.surface(fx_, fy_) == 2 else 0.0) * tf)
+            aud.loop("frog_chorus", 0.35 * dk * min(1.0, e_["water"] * 4))
+            aud.loop("amb_industrial", 0.5 * min(1.0, e_.get("ind", 0) * 4))
+            aud.loop("amb_square_day", 0.5 * day * min(1.0, e_.get("plaza", 0) * 5))
+            aud.loop("amb_pigeons_square", 0.4 * day * min(1.0, e_.get("plaza", 0) * 5))
+            aud.loop("amb_city_far", 0.55 * (1.0 - aud.zoom) ** 1.2 * (0.4 + 0.6 * dn))
+            aud.loop("amb_wind_high", 0.5 * (1.0 - aud.zoom) ** 1.5)
+            aud.loop("amb_playground", 0.5 * day * min(1.0, e_.get("play", 0) * 5))
+            aud.loop("amb_football_pitch", 0.4 * day * min(1.0, e_.get("pitch", 0) * 5))
+            aud.loop("amb_lake_shore", 0.5 * min(1.0, e_.get("lake", 0) * 5))
+            aud.loop("amb_creek", 0.4 * min(1.0, e_.get("creek", 0) * 6))
+            aud.loop("amb_railway", 0.45 * min(1.0, e_.get("rail", 0) * 8))
+            aud.loop("amb_wind_trees", 0.4 * min(1.0, e_["tree"] * 3) * (1.0 - dn))
+            aud.loop("amb_meadow_day", 0.4 * day * (1.0 - dn) * (1.0 if e_["park"] > 0.15 and e_["tree"] < 0.1 else 0.0))
+            if sx["h0"] is None:
+                sx["h0"] = world.ground_y(fx_, fy_)
+            aud.loop("amb_hill_wind", 0.5 * max(0.0, min(1.0, (world.ground_y(fx_, fy_) - sx["h0"] - 40.0) / 80.0)))
+            slow_n = sum(1 for c in sim.traffic.cars if c.v < 1.5 and abs(c.x - fx_) < 50 and abs(c.y - fy_) < 50)
+            aud.loop("amb_traffic_jam", 0.55 * min(1.0, max(0.0, slow_n - 3) / 5.0))
+            aud.loop("amb_street_quiet", 0.35 * day * (1.0 if 0.25 < dn < 0.8 and tf < 0.5 else 0.0))
+            aud.loop("amb_courtyard", 0.3 * day * max(0.0, dn - 0.6) * 2.5)
+            aud.loop("street_lamp_buzz", 0.2 * dk * dn)
+            aud.loop("neon_buzz", 0.2 * dk * (1.0 if dn > 0.7 else 0.0))
+            hz_ = zlib.crc32(f"{int(fx_ // 300)},{int(fy_ // 300)}".encode()) % 13               # a few city blocks get their own event: a party, a market, a wedding ...
+            hr_ = sim.clock.hour
+            aud.loop("amb_night_party", 0.3 * dk * (1.0 if hz_ == 1 and dn > 0.4 else 0.0))
+            aud.loop("amb_market_morning", 0.4 * (1.0 if hz_ in (2, 3) and 6 <= hr_ < 13 and dn > 0.4 else 0.0))
+            aud.loop("amb_wedding_distant", 0.35 * (1.0 if hz_ == 4 and 14 <= hr_ < 23 else 0.0))
+            aud.loop("street_musician_accordion", 0.3 * day * (1.0 if hz_ == 5 and dn > 0.5 else 0.0))
+            aud.loop("power_transformer_hum", 0.25 * (1.0 if hz_ == 6 else 0.0))
+            aud.loop("amb_bazaar", 0.6 * day * (1.0 if "чаршија" in sx["place"] else 0.0))
+            if int(hr_) != sx["hour"]:
+                if sx["hour"] >= 0 and dn > 0.5:
+                    aud.play("clock_tower", 0.3, 1.0, "ambient")
+                sx["hour"] = int(hr_)
+            fire_d = min((math.hypot(b.x - fx_, b.y - fy_) for b in sim.bodies if b.burn > 0.5 and abs(b.x - fx_) < 70 and abs(b.y - fy_) < 70), default=99.0)
+            aud.loop("fire_crackle", 0.6 * max(0.0, 1.0 - fire_d / 70.0), 1.0, "sfx")
+            near_site = min(sim.works.sites, key=lambda s_: math.hypot(s_[0] - fx_, s_[1] - fy_), default=None) if sim.works.open() else None
+            sd_ = math.hypot(near_site[0] - fx_, near_site[1] - fy_) if near_site else 1e9
+            prox = max(0.0, 1.0 - sd_ / works_mod.HEAR)
+            aud.loop("concrete_mixer", 0.5 * prox * prox, 1.0, "ambient")
+            aud.loop("jackhammer", 0.5 * prox * prox * (1.0 if near_site and int(near_site[0] + near_site[1]) % 3 == 0 else 0.0), 1.0, "ambient")
+            if near_site and t_game >= sx["wnext"] and sd_ < works_mod.HEAR:
+                sx["wnext"] = t_game + rng.uniform(1.2, 4.0)
+                aud.at(rng.choice(("hammer", "hammer", "hammer_steel", "drill", "metal_clank", "metal_clank", "angle_grinder", "shovel_gravel", "saw_wood",
+                                   "fence_rattle", "wheelbarrow", "tin_roof_bang", "truck_reverse_beep", "crane_hum")),
+                       near_site[0] + rng.uniform(-8, 8), near_site[1] + rng.uniform(-8, 8), 0.7, 1.0, "ambient", works_mod.HEAR, 12.0)
+            aud.loop("cicadas", 0.3 * day * (1.0 - dn) * min(1.0, 0.3 + green) * (1.0 if 5 <= (sim.clock.hour // 1) <= 19 else 0.0))
+            aud.loop("crickets", 0.32 * max(0.0, dk * 1.4 - 0.3) * (1.0 - 0.5 * dn))
+        if frame & 3 == 0:
+            steps_and_passby(fx_, fy_)
         sx["next"] -= 1 / 60.0
         if bio is not None and sx["next"] <= 0:
             sx["next"] = rng.uniform(2.5, 7.0) * (1.0 + 1.5 * dn)
             wildlife(fx_, fy_, dn, dk)
-        aud.loop("crickets", 0.32 * max(0.0, dk * 1.4 - 0.3) * (1.0 - 0.5 * dn))
         amb_state["next"] -= 1 / 60.0
         if amb_state["next"] <= 0:
             amb_state["next"] = rng.uniform(14, 40)
@@ -2534,7 +2586,7 @@ def main():
                 inp["buy"] = None
                 if enter_pressed:
                     enter_pressed = False
-        busy_ = guard.run("poi", pois.update, dt, sim, t_game, inp.get("buy"), characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0],
+        busy_ = guard.run("poi", pois.update, dt, sim, t_game, inp.get("buy"),
                           lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True), popups) or selfie.active
         busy_ = busy_ or encounter_menu is not None          # talking: the player stands and listens
         if busy_:                                            # inside a shop / posing: the controls are off
@@ -2577,8 +2629,9 @@ def main():
             if mpg.ses.net is not None:
                 guard.run("mp flush", mpg.ses.net.flush_relay)      # this frame's relayed packets go out now, not next frame
         guard.run("events", handle_events)
-        guard.run("effects", effects, dt)
-        guard.run("exhaust", exhaust, dt)
+        if frame & 1 == 0:
+            guard.run("effects", effects, dt * 2.0)
+            guard.run("exhaust", exhaust, dt * 2.0)
         lights.update(dt)
         if getattr(world, "shedding", None):                # leaves leave the crown top-down, in step with the stripped sprites
             now_s = time.monotonic()
@@ -2605,7 +2658,8 @@ def main():
         # ------------------------------------------------ audio, speech, tooltips, clock banners
         fx, fy, fvx, fvy = sim.focus()
         guard.run("places", handle_places, fx, fy)
-        guard.run("audio", handle_audio, fx, fy)
+        if frame & 1 == 0:
+            guard.run("audio", handle_audio, fx, fy)
         radio_controls_ok = not a.test and not busy_ and encounter_menu is None and not pois.busy
         if sim.mode == "car" and sim.car is not None:
             radio_station_key_ok = radio_controls_ok and not sim.stations.prompt
@@ -2730,6 +2784,12 @@ def main():
             if o_ is not None:
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
         sim.view_rect = None if sf_on else (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate
+        if sf_on:
+            cfx_, cfz_ = cam.target.x - cam.position.x, cam.target.z - cam.position.z
+            cfl_ = math.hypot(cfx_, cfz_) or 1.0
+            sim.cam_fwd = (cfx_ / cfl_, cfz_ / cfl_)
+        else:
+            sim.cam_fwd = None
         sim.shoot_rect = None if sf_on else (rect[0], rect[1], rect[2], rect[3])      # police fire only from inside this (actors.on_camera)
         popups.street = ch_on
         # ------------------------------------------------ streaming
@@ -2737,20 +2797,20 @@ def main():
         lite_ = ()
         av_ = sim.car if sim.mode == "car" else sim.walker
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
-        if ch_on:                                  # street view: chunks out to 2.25x the full-detail radius, the far ring at low quality
+        if ch_on:                                  # street view: chunks out to 1.35x the full-detail radius, FarView + buildinglod seamlessly take over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
-            far_, near_ = selfie_mod.VIEW * 2.25, selfie_mod.VIEW
+            far_, near_ = selfie_mod.VIEW * 1.35, selfie_mod.VIEW
             wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=cam)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
-            renderer.view_far = 2600.0 if flying_ else 1200.0
-            renderer.far_sprite = 1200.0 if flying_ else 600.0
+            renderer.view_far = 2600.0 if flying_ else 850.0
+            renderer.far_sprite = 1200.0 if flying_ else 420.0
             renderer.far_keys = (o_.x, o_.y)
         else:
             renderer.view_far, renderer.far_keys = 0.0, None
             wanted = want_list(cam_x, cam_y, ppm, sw, sh, 70) if lod else []
         if a.test:
-            guard.run("stream", streamer.update, wanted, lod, 8.0, lite_)
+            guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
         if lod:
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
@@ -2787,7 +2847,7 @@ def main():
                                     *renderer._clip, cfg.get("dof_g", 0.4),
                                     max(1.5, vehicles.HALF_L[o_.kind] + 0.8) if o_ is sim.car else 1.5)
             if lod and not indoor_:
-                guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on)
+                guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)
                 if renderer.far_keys is not None and getattr(renderer, "farview", None) is not None:
                     guard.run("farwindows", renderer.farview.windows, rl, cam, sim.clock.dark)
             medical_heli = sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI
