@@ -418,6 +418,16 @@ class Bus:
         self.s, self.lat = line.cum[i], 0.0     # where it is along / across its line
 
 
+_BUS_CURSES = (
+    "Кај е овој автобус, цел саат чекам!",
+    "Аман бе ЈСП, пешки побрзо ќе стигнев!",
+    "Овој автобус изгледа воопшто нема да дојде!",
+    "Пак доцни петката, не се трпи веќе!",
+    "До кога ќе чекаме на постојкава?!",
+    "Никогаш на време не доаѓаат, страшно!",
+)
+
+
 class Transit:
     def __init__(self, sim, osm_dir):
         self.sim = sim
@@ -946,7 +956,7 @@ class Transit:
         if k is not None and math.hypot(self.stops[k][0] - b.x, self.stops[k][1] - b.y) < 25:
             for p in self.queue.pop(k, []):
                 if p in self.sim.peds.list and p.mode == "queue":
-                    p.mode, p.bus, p.goal, p.bus_obj = "board", b, None, bus
+                    p.mode, p.bus, p.goal, p.bus_obj, p.pose = "board", b, None, bus, None
                     self.movers.append(p)
             self.refill[k] = self.rng.uniform(25.0, 70.0)
 
@@ -999,12 +1009,47 @@ class Transit:
                                 self.movers.append(p)
                             else:
                                 p = self._new_ped(x, y, face, "queue")
+                        if j < 2 and abs(u) < 1.4:
+                            p.bus_role = "sit"
+                            if p.mode == "queue":
+                                p.pose = "sit"
+                        elif rng.random() < 0.50:
+                            p.bus_role = "pace"
+                            p.pace_o = (x, y)
+                            p.pace_u = 0.0
+                            p.pace_d = rng.choice((-1.0, 1.0))
+                            p.curse_t = rng.uniform(4.0, 14.0)
+                        else:
+                            p.bus_role = "stand"
                         q.append(p)
                 self.refill[k] = rng.uniform(30.0, 80.0)
             self.refill[k] = self.refill.get(k, 0) - dt
-            for p in q:                                          # fidget while waiting (those still walking up to the stop keep their stride)
+            for p in q:                                          # sit on bench, pace nervously & curse late bus, or stand waiting
                 if p.mode == "queue":
-                    p.anim = 0.0
+                    role = getattr(p, "bus_role", "stand")
+                    if role == "sit":
+                        p.pose = "sit"
+                        p.anim = 0.0
+                        p.vx = p.vy = 0.0
+                    elif role == "pace":
+                        p.pose = None
+                        pu = getattr(p, "pace_u", 0.0) + getattr(p, "pace_d", 1.0) * 1.25 * dt
+                        if abs(pu) > 1.5:
+                            p.pace_d = -getattr(p, "pace_d", 1.0)
+                            pu = max(-1.5, min(1.5, pu))
+                        p.pace_u = pu
+                        ox, oy = getattr(p, "pace_o", (p.x, p.y))
+                        p.x, p.y = ox + st[2] * pu, oy + st[3] * pu
+                        p.h = math.atan2(st[3] * p.pace_d, st[2] * p.pace_d)
+                        p.vx, p.vy = st[2] * p.pace_d * 1.25, st[3] * p.pace_d * 1.25
+                        p.anim += 1.25 * dt
+                        p.curse_t = getattr(p, "curse_t", 10.0) - dt
+                        if p.curse_t <= 0.0:
+                            p.curse_t = rng.uniform(14.0, 28.0)
+                            if d < 38.0:
+                                sim.ev("shout", text=rng.choice(_BUS_CURSES), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                    else:
+                        p.anim = 0.0
                 p.gz = sim.w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
         alive = set(map(id, sim.peds.list))                     # again: includes the people just added
         keep = []

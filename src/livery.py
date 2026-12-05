@@ -48,7 +48,7 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False, moun
         pixels.extend(points)
         colours.extend((col,) * 6)
 
-    def text_runs(text, x, cy, maxw, ht, normal, col, centre_z):
+    def text_runs(text, x, cy, maxw, ht, normal, col, centre_z, mirror_z=None):
         font = ImageFont.truetype(FONT, 180)
         box = font.getbbox(text)
         mask = Image.new("L", (box[2] - box[0], box[3] - box[1]))
@@ -58,13 +58,14 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False, moun
         mask = mask.resize((cols, rows), Image.LANCZOS)
         on = np.asarray(mask) > 100
         dz, dy = maxw / cols, ht / rows
+        mz = centre_z if mirror_z is None else mirror_z
         for r in range(rows):
             edges = np.flatnonzero(np.diff(np.concatenate(([False], on[r], [False])).astype(np.int8)))
             for a, b in zip(edges[::2], edges[1::2]):
                 z0 = centre_z - maxw / 2 + int(a) * dz
                 z1 = centre_z - maxw / 2 + int(b) * dz
                 yy = cy + ht / 2 - r * dy
-                quad(x + normal * 0.002, yy - dy, yy, z0, z1, normal, col, centre_z)
+                quad(x + normal * 0.002, yy - dy, yy, z0, z1, normal, col, mz)
 
     ends = ((1, length / 2 + 0.025), (-1, -length / 2 - 0.025)) if not rear_only else ((-1, -length - 0.025),)
     for normal, fallback_x in ends:
@@ -79,8 +80,8 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False, moun
         quad(x, y - ph / 2, y + ph / 2, z0, z1, normal, (236, 237, 232), centre_z)
         band = min(0.085, pw * 0.18)
         quad(x + normal * 0.001, y - ph / 2 + 0.008, y + ph / 2 - 0.008, z0 + 0.006, z0 + band, normal, (22, 72, 174), centre_z)
-        text_runs("МК", x + normal * 0.003, y, band * 0.78, ph * 0.53, normal, (255, 255, 255), z0 + band / 2)
-        text_runs(code, x + normal * 0.003, y, pw - band - 0.02, ph * 0.66, normal, (18, 20, 24), centre_z + band / 2)
+        text_runs("МК", x + normal * 0.003, y, band * 0.78, ph * 0.53, normal, (255, 255, 255), z0 + band / 2, centre_z)
+        text_runs(code, x + normal * 0.003, y, pw - band - 0.02, ph * 0.66, normal, (18, 20, 24), centre_z + band / 2, centre_z)
     return np.asarray(pixels, np.float32), np.asarray(colours, np.float32)
 
 

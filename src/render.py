@@ -1483,7 +1483,7 @@ class Renderer:
                          f"kind {b.kind} colour {b.color} y {gy}")
             cars.append((bx_, by_, b.h, m, tint, gy, b.pitch, b.roll, b.kind, b.wheel,
                          b.color if b.model is None and b.color >= 0 and not b.exploded and b.door <= 0.01 else None,
-                         id(b), math.hypot(b.vx, b.vy)))
+                         id(b), b.vx * math.cos(b.h) + b.vy * math.sin(b.h)))
             if b.indicator and b.alive and not b.exploded:
                 indicators[id(b)] = (b.indicator, b.trh)
             if b.door > 0.01:
@@ -1552,9 +1552,20 @@ class Renderer:
                     frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
                 elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
                     frame, lean, y = 4, -0.72, -0.3
+                elif p.pose == "sit":                              # waiting seated on a bus-stop bench
+                    frame, y = 13, -0.34
                 umb_id = (p.pid % 16) if (getattr(sim.peds, "raining", False) and (p.pid % 10) < 8
                                           and p.mode == "walk" and p.pose is None and p.down_t <= 0.0 and p.vault <= 0.0
                                           and p.arch not in vehicles.RIDERS) else -1
+                if umb_id >= 0:
+                    if 20 <= frame <= 27:
+                        frame = 100 + (frame - 20)
+                    elif 30 <= frame <= 37:
+                        frame = 110 + (frame - 30)
+                    elif frame == 12:
+                        frame = 118
+                    elif frame in (16, 17):
+                        frame = 119
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
                              None, id(p) if id(p) in hose_crew else None, umb_id))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
@@ -1644,6 +1655,29 @@ class Renderer:
             self._shadow_batch(sh)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
         self._draw_ped_models(peds)
+        # Bus-stop benches at visible stops so seated waiters sit on a real bench
+        tr_ = getattr(sim, "transit", None)
+        if tr_ is not None and getattr(tr_, "stops", None):
+            b_wood = rl.Color(126, 86, 52, 255)
+            b_leg = rl.Color(48, 52, 58, 255)
+            for st in tr_.stops:
+                sx_, sy_ = st[0], st[1]
+                if not self._in(sx_, sy_, rect):
+                    continue
+                if (sx_ - mcx) ** 2 + (sy_ - mcz) ** 2 > 130.0 ** 2:
+                    continue
+                bgy = w.level(sx_, sy_, -1e9)
+                tx_, ty_ = st[2], st[3]
+                # Seat slat + backrest + two metal legs along the shelter tangent
+                p0 = V3(sx_ - tx_ * 1.15, bgy + 0.44, sy_ - ty_ * 1.15)
+                p1 = V3(sx_ + tx_ * 1.15, bgy + 0.44, sy_ + ty_ * 1.15)
+                rl.draw_cylinder_ex(p0, p1, 0.14, 0.14, 4, b_wood)
+                nx_, ny_ = -ty_ * 0.18, tx_ * 0.18
+                rl.draw_cylinder_ex(V3(sx_ - tx_ * 1.15 + nx_, bgy + 0.78, sy_ - ty_ * 1.15 + ny_),
+                                    V3(sx_ + tx_ * 1.15 + nx_, bgy + 0.78, sy_ + ty_ * 1.15 + ny_), 0.10, 0.10, 4, b_wood)
+                for sgn in (-0.9, 0.9):
+                    lx, lz = sx_ + tx_ * sgn, sy_ + ty_ * sgn
+                    rl.draw_cylinder_ex(V3(lx, bgy, lz), V3(lx, bgy + 0.44, lz), 0.05, 0.05, 4, b_leg)
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air
@@ -1976,16 +2010,10 @@ class Renderer:
                     if um is not None:
                         c_, s_ = math.cos(h), math.sin(h)
                         sc = gl3d.ped_scale(arch)
-                        # Attach shaft grip to the pedestrian's hand/arm and bob smoothly with the gait cycle
-                        if grip is not None:
-                            hand = grip[0]
-                            ux = x + c_ * (hand[0] * 0.6 + 0.14 * sc) - s_ * (hand[2] + 0.16 * sc)
-                            uy = y + max(0.95 * sc, hand[1] + 0.12 * sc)
-                            uz = z + s_ * (hand[0] * 0.6 + 0.14 * sc) + c_ * (hand[2] + 0.16 * sc)
-                        else:
-                            bob = 0.045 * abs(math.sin(shown_frame * 0.785))
-                            ux = x + c_ * (0.14 * sc) - s_ * (0.24 * sc)
-                            uy = y + 1.06 * sc + bob
-                            uz = z + s_ * (0.14 * sc) + c_ * (0.24 * sc)
-                        uM = rigid_mat(ux, uy, uz, h, -0.10, 0.0)
+                        # Attach stalk J-handle to the pedestrian's half-raised left hand, bobbing with the gait cycle
+                        bob = 0.042 * abs(math.sin((shown_frame % 10) * 0.7854)) if shown_frame != 118 else 0.0
+                        ux = x + c_ * (0.28 * sc) + s_ * (0.22 * sc)
+                        uy = y + 1.18 * sc + bob
+                        uz = z + s_ * (0.28 * sc) - c_ * (0.22 * sc)
+                        uM = rigid_mat(ux, uy, uz, h, -0.08, 0.0)
                         draw_mesh(um.meshes[0], um.materials[0], uM)

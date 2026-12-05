@@ -268,9 +268,9 @@ class Selfie:
         body_rgb = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
         line_rgb = _mix(_mix((118, 146, 192), (160, 92, 108), dusk), (26, 30, 56), night)
         if ov > 0.01:
-            top_rgb = _mix(top_rgb, _mix((136, 142, 152), (42, 48, 62), night), ov * 0.85)
-            body_rgb = _mix(body_rgb, _mix((86, 94, 106), (26, 30, 42), night), ov * 0.88)
-            line_rgb = _mix(line_rgb, _mix((54, 60, 72), (16, 18, 28), night), ov * 0.88)
+            top_rgb = _mix(top_rgb, _mix((116, 124, 136), (34, 40, 54), night), ov * 0.90)
+            body_rgb = _mix(body_rgb, _mix((68, 76, 88), (20, 24, 36), night), ov * 0.92)
+            line_rgb = _mix(line_rgb, _mix((40, 46, 58), (12, 14, 24), night), ov * 0.92)
         vis_clouds = []
         for az, el, sz, puffs in self.clouds:
             x = sx(az + t * 0.004)
@@ -319,6 +319,16 @@ class Selfie:
                     tc(1.0, 0.0); v2(cx_ + rr, cy_ - rr)
             RL.rlEnd()
             RL.rlSetTexture(0)
+            # Subtle dark rain curtains hanging beneath storm clouds when raining
+            if rain > 0.15:
+                RL.rlBegin(RL.RL_QUADS)
+                rc = _mix((96, 108, 124), (24, 30, 44), night)
+                ra = int(52 * rain)
+                for _pc, x0, x1, base, _hb in vis_clouds:
+                    drop_h = max(35.0, (hy - base) * 0.55)
+                    c4(rc[0], rc[1], rc[2], ra); v2(x0 + 8, base); v2(x1 - 8, base)
+                    c4(rc[0], rc[1], rc[2], 0);  v2(x1 - 24, base + drop_h); v2(x0 - 8, base + drop_h)
+                RL.rlEnd()
         return hy
 
     def haze(self, hy, dark, sw, rain=0.0, cloud=0.0):

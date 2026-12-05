@@ -2769,18 +2769,24 @@ void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosi
 VEHICLE_WEAR = """
 vec3 vehicleWear(vec3 color, vec3 localPos, vec3 localN){
   vec2 panel = surfaceProjection(localPos, localN);
-  vec2 cell = floor(panel * vec2(4.0, 18.0));
-  vec2 f = fract(panel * vec2(4.0, 18.0));
-  float seed = surfaceHash(cell + vec2(3.1, 7.7));
+  float var = fract(colSpecular.r * 13.7 + 0.25);
+  float wearK = smoothstep(0.15, 0.95, var);                         // varies from clean to well-worn across cars
+  vec2 cell = floor(panel * vec2(3.5, 14.0));
+  vec2 f = fract(panel * vec2(3.5, 14.0));
+  float seed = surfaceHash(cell + vec2(3.1 + var * 11.0, 7.7));
   float row = fract(f.y + surfaceHash(cell + vec2(19.2, 31.8)) * 0.5);
-  float line = 1.0 - smoothstep(0.02, 0.08, abs(row - 0.5));
-  float segment = smoothstep(0.06, 0.20, f.x) * (1.0 - smoothstep(0.55, 0.78, f.x));
+  float line = 1.0 - smoothstep(0.02, 0.10, abs(row - 0.5));
+  float segment = smoothstep(0.05, 0.18, f.x) * (1.0 - smoothstep(0.55, 0.80, f.x));
   float footprint = max(length(dFdx(panel)), length(dFdy(panel)));
-  float scratches = step(0.94, seed) * line * segment * (1.0 - smoothstep(0.025, 0.10, footprint));
-  float grit = surfaceHash(floor(panel * 5.0 + vec2(localPos.y * 3.0)));
-  float roadDust = 1.0 - smoothstep(0.44, 0.92, localPos.y);
-  color *= mix(vec3(1.0), vec3(0.80, 0.77, 0.71), roadDust * (0.08 + 0.07 * grit));
-  return mix(color, vec3(0.66, 0.65, 0.62), scratches * 0.20);
+  float scratches = step(0.84 - 0.14 * wearK, seed) * line * segment * (1.0 - smoothstep(0.03, 0.12, footprint));
+  float grit = surfaceHash(floor(panel * 6.0 + vec2(localPos.y * 4.0 + var * 7.0)));
+  float roadDust = 1.0 - smoothstep(0.38, 1.05, localPos.y);
+  // Visible lower-body road grime + subtle rust patches near wheel arches/sills
+  float rustN = surfaceHash(floor(panel * 3.2 + vec2(var * 19.0, 5.1)));
+  float rust = smoothstep(0.76 - 0.14 * wearK, 0.92, rustN) * roadDust * wearK;
+  color *= mix(vec3(1.0), vec3(0.68, 0.63, 0.56), roadDust * (0.14 + 0.24 * wearK) * (0.55 + 0.45 * grit));
+  color = mix(color, vec3(0.46, 0.21, 0.10), rust * 0.52);
+  return mix(color, vec3(0.76, 0.75, 0.72), scratches * (0.28 + 0.25 * wearK));
 }
 """
 OBJECT_FS = """#version 330
@@ -3944,16 +3950,22 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
   vec2 acc = vec2(0.0);
   for (int k = 0; k < 2; k++) {
-    vec2 q = p * (k == 0 ? 1.55 : 2.35) + vec2(k * 7.3, k * 3.1);
+    // Rotate and scale each layer differently + random per-cell center jitter so ripples never look like a grid
+    vec2 q = (k == 0) ? (p * 1.35) : (mat2(0.76, -0.65, 0.65, 0.76) * p * 1.95 + vec2(17.3, -9.1));
     vec2 cell = floor(q);
-    vec2 f = fract(q) - 0.5;
-    float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-    float ph = fract(wetInfo.w * (1.35 + 0.75 * h) + h * 6.283);
+    float h1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+    float h2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
+    float h3 = fract(sin(dot(cell, vec2(419.2, 371.9))) * 43758.5453);
+    vec2 ctr = vec2(h1, h2) * 0.64 - 0.32;
+    vec2 f = fract(q) - 0.5 - ctr;
+    float ph = fract(wetInfo.w * (0.95 + 0.85 * h3) + h1 * 6.283 + h2 * 3.141);
+    float maxR = 0.28 + 0.22 * h2;
     float r = length(f);
-    float ring = sin((r - ph * 0.46) * 46.0) * exp(-abs(r - ph * 0.46) * 20.0) * (1.0 - ph);
+    float mask = smoothstep(maxR, maxR * 0.4, r) * (1.0 - ph);
+    float ring = sin((r - ph * maxR) * (34.0 + 18.0 * h3)) * exp(-abs(r - ph * maxR) * 22.0) * mask;
     acc += (f / (r + 0.001)) * ring;
   }
-  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.36 * wetInfo.y * puddle);
+  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.34 * wetInfo.y * puddle);
 }
 // Isotropic 3D radial distance fog for rain haze and Skopje smog: thickens equally in every look direction.
 vec3 rainHaze(vec3 c, float dist) {
@@ -4200,12 +4212,12 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       // Grass medians/parks: damp darker green + transparent shallow rainwater layer on top of grass
       c *= mix(1.0, 0.84, wetInfo.x * grass);
       // Strictly separate puddle domains: asphalt roads, raised sidewalks/islands, and grass (never crossing curbs!)
-      // Asphalt puddles bias ~30% more toward road edges/gutters & cracks while keeping random pools in the middle.
-      float edgeGrad = clamp(length(vec2(dFdx(road), dFdy(road))) * 16.0, 0.0, 1.0);
-      float edgeBias = edgeGrad * 0.14 * (0.4 + 0.6 * _pnVal(wpos * 0.08 + 5.3));
-      float asphaltBias = crack * 0.15 + (0.5 - grain.r) * 0.14 + edgeBias;
-      vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.68) * road;
-      vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.34, (0.5 - grain.r) * 0.14, 0.75) * sw;
+      // Asphalt puddles concentrate more along road edges/gutters; sidewalks & islands stay much sparser.
+      float edgeGrad = clamp(length(vec2(dFdx(road), dFdy(road))) * 22.0, 0.0, 1.0);
+      float edgeBias = edgeGrad * 0.24 * (0.45 + 0.55 * _pnVal(wpos * 0.08 + 5.3));
+      float asphaltBias = crack * 0.14 + (0.5 - grain.r) * 0.13 + edgeBias;
+      vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.70) * road;
+      vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.36, (0.5 - grain.r) * 0.12, 0.82) * sw;
       vec2 pfGr = puddleField(wpos + vec2(83.1, -47.5), wetInfo.x, 0.24, (0.5 - grain.r) * 0.16, 0.71) * grass;
       float halo = max(pfR.x, pfS.x);
       rainPuddle = max(max(pfR.y, pfS.y), pfGr.y);
@@ -4622,11 +4634,18 @@ def _make_umbrella(rad, dh, design, ca, cb):
         tris.append((p_top, p_m1, p_m0)); cols.append(col_in)
         tris.append((p_m0, p_o1, p_o0)); cols.append(col_in)
         tris.append((p_m0, p_m1, p_o1)); cols.append(col_in)
-    # Thin vertical shaft from hand grip (y=0) up through the canopy tip
-    w = 0.020
+    # Thin vertical stalk from hand grip (y=0) up through the canopy tip + curved J-handle below grip
+    w = 0.022
     for dx0, dz0, dx1, dz1 in ((-w, -w, w, -w), (w, -w, w, w), (w, w, -w, w), (-w, w, -w, -w)):
-        tris.append(((dx0, -0.08, dz0), (dx1, -0.08, dz1), (dx1, top_y + 0.06, dz1))); cols.append((36, 38, 42))
-        tris.append(((dx0, -0.08, dz0), (dx1, top_y + 0.06, dz1), (dx0, top_y + 0.06, dz0))); cols.append((36, 38, 42))
+        tris.append(((dx0, -0.10, dz0), (dx1, -0.10, dz1), (dx1, top_y + 0.07, dz1))); cols.append((34, 36, 40))
+        tris.append(((dx0, -0.10, dz0), (dx1, top_y + 0.07, dz1), (dx0, top_y + 0.07, dz0))); cols.append((34, 36, 40))
+    # J-handle crook below the hand grip
+    hw = 0.026
+    for y0_, y1_, x0_, x1_ in ((-0.16, -0.10, -0.02, 0.08), (-0.16, -0.07, 0.06, 0.11)):
+        for dz0, dz1 in ((-hw, hw), (hw, -hw)):
+            tris.append(((x0_, y0_, dz0), (x1_, y0_, dz0), (x1_, y1_, dz0))); cols.append((78, 52, 34))
+            tris.append(((x0_, y0_, dz0), (x1_, y1_, dz0), (x0_, y1_, dz0))); cols.append((78, 52, 34))
+            tris.append(((x0_, y0_, dz0), (x1_, y0_, dz1), (x1_, y0_, dz0))); cols.append((68, 44, 28))
     pos = np.array(tris, np.float32).reshape(-1, 3)
     col = np.repeat(np.array(cols, np.float32), 3, axis=0)
     uv = np.zeros((len(pos), 2), np.float32)

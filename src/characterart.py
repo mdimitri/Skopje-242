@@ -609,10 +609,19 @@ def _pose(index, tier, frame):
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
     posture, arm_motion, knee_motion, body_twist = charactermotion.MOTION[key]
     cuffed = 80 <= frame <= 88
+    umb = 100 <= frame <= 119
     if 80 <= frame <= 87:
         frame = 20 + frame - 80
     elif frame == 88:
         frame = 12
+    elif 100 <= frame <= 107:
+        frame = 20 + frame - 100
+    elif 110 <= frame <= 117:
+        frame = 30 + frame - 110
+    elif frame == 118:
+        frame = 12
+    elif frame == 119:
+        frame = 16
     walk = 20 <= frame <= 27 or frame in (0, 1, 6, 7)
     run = 30 <= frame <= 37 or 8 <= frame <= 11
     riding = 70 <= frame <= 71
@@ -679,6 +688,8 @@ def _pose(index, tier, frame):
             upper, elbow = (-86, -5) if side == -1 else (-25, -65)
         elif kick and side == -1:
             stride, knee, upper, elbow = -82, 8, -23, -59
+        if umb and side == -1:                                   # half-raised left arm holding an umbrella
+            upper, elbow = -52.0, -64.0
         thigh_roll = side * (17. if air else 5.5 if walk or run else 3.5)
         arm_roll = side * (34. if air else 24. if frame == 3 else 18. if run else 15. if walk else 12.)
         bone('thigh'+tag, 'pelvis', (side*hips*.54,-.047,0), stride, 0., thigh_roll)
