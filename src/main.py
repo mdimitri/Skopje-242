@@ -2884,7 +2884,7 @@ def main():
             # Speed-scaled water spray clouds from rear wheels of moving cars on wet roads
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
             for _vc in _sp_cars:
-                _spd = abs(getattr(_vc, "speed", 0.0))
+                _spd = abs(getattr(_vc, "v", getattr(_vc, "speed", 0.0)))
                 if _spd < 4.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
                     continue
                 if abs(_vc.x - cam_x) > 75.0 or abs(_vc.y - cam_y) > 75.0:
@@ -2892,7 +2892,7 @@ def main():
                 if random.random() < min(0.95, (_spd - 3.5) * 0.055 * wx.wetness):
                     _hl = vehicles.HALF_L[_vc.kind] * 0.72
                     _hw = vehicles.HALF_W[_vc.kind] * 0.85
-                    _ca, _sa = math.cos(_vc.ang), math.sin(_vc.ang)
+                    _ca, _sa = math.cos(_vc.h), math.sin(_vc.h)
                     for _side in (-1.0, 1.0):
                         _wx = _vc.x - _ca * _hl - _sa * _hw * _side
                         _wy = _vc.y - _sa * _hl + _ca * _hw * _side
