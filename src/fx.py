@@ -46,7 +46,7 @@ class Particles:
         if not in_puddle:
             # Wet asphalt outside a puddle: faint fine tyre mist only at higher speeds
             c = int(205 - 95 * dark)
-            self.emit("s", x, z, 0.18, car_vx * 0.45, car_vz * 0.45, 0.5 + 0.04 * speed, 1,
+            self.emit("p", x, z, 0.18, car_vx * 0.45, car_vz * 0.45, 0.5 + 0.04 * speed, 1,
                       0.22 + 0.012 * speed, 0.22, (int(c * 0.92), int(c * 0.96), min(255, int(c * 1.04))),
                       0.35, 1.8, -2.5)
             return
@@ -57,7 +57,7 @@ class Particles:
         vx = car_vx * 0.55 + side_x * (0.7 + 0.13 * speed)
         vz = car_vz * 0.55 + side_z * (0.7 + 0.13 * speed)
         vy = 0.75 + 0.16 * speed * wet
-        self.emit("s", x, z, 0.24, vx, vz, vy, 1, 0.34 + 0.46 * s, 0.32 + 0.36 * s,
+        self.emit("p", x, z, 0.24, vx, vz, vy, 1, 0.34 + 0.46 * s, 0.32 + 0.36 * s,
                   col, 0.45 + 0.95 * s, 2.5, -4.2)
 
     def sparks(self, x, z, n=8, y=0.8):
@@ -173,6 +173,9 @@ class Particles:
                     r_, g_, b_, a = col[0], col[1], col[2], int(255 * f)
                 elif k == "w":
                     r_, g_, b_, a = col[0], col[1], col[2], int(160 * f * f)
+                elif k == "p":                                  # water spray: soft low-alpha mist so overlapping puffs show no quad edges
+                    r_, g_, b_ = col[0], col[1], col[2]
+                    a = int(255 * math.sin(math.pi * min(1.0, max(0.0, age))) * 0.32)
                 elif k == "s":                                  # smoke lightens as it cools
                     lift = int(70 * age)
                     r_, g_, b_ = min(255, col[0] + lift), min(255, col[1] + lift), min(255, col[2] + lift)

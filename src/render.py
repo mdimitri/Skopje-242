@@ -1974,6 +1974,18 @@ class Renderer:
                     umbs = gl3d.umbrella_models()
                     um = umbs[ex[4] % len(umbs)]
                     if um is not None:
-                        uh = y + 1.66 * gl3d.ped_scale(arch)
-                        uM = rigid_mat(x, uh, z, h, -0.14, 0.0)
+                        c_, s_ = math.cos(h), math.sin(h)
+                        sc = gl3d.ped_scale(arch)
+                        # Attach shaft grip to the pedestrian's hand/arm and bob smoothly with the gait cycle
+                        if grip is not None:
+                            hand = grip[0]
+                            ux = x + c_ * (hand[0] * 0.6 + 0.14 * sc) - s_ * (hand[2] + 0.16 * sc)
+                            uy = y + max(0.95 * sc, hand[1] + 0.12 * sc)
+                            uz = z + s_ * (hand[0] * 0.6 + 0.14 * sc) + c_ * (hand[2] + 0.16 * sc)
+                        else:
+                            bob = 0.045 * abs(math.sin(shown_frame * 0.785))
+                            ux = x + c_ * (0.14 * sc) - s_ * (0.24 * sc)
+                            uy = y + 1.06 * sc + bob
+                            uz = z + s_ * (0.14 * sc) + c_ * (0.24 * sc)
+                        uM = rigid_mat(ux, uy, uz, h, -0.10, 0.0)
                         draw_mesh(um.meshes[0], um.materials[0], uM)

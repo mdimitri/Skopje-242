@@ -3936,9 +3936,9 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
     vec3 lcol = hue < 0.55 ? vec3(0.95, 0.58, 0.22) : (hue < 0.85 ? vec3(0.45, 0.72, 0.98) : vec3(0.88, 0.18, 0.14));
     env += lcol * (0.25 + 0.95 * lp) * wetInfo.z * (0.30 + 0.85 * puddle) * (0.35 + 0.65 * fr);
   }
-  // Physical shallow-water blend: slightly more reflective puddle centers while submerged surface stays readable
-  float refl = mix(0.05 + 0.22 * fr, 0.36 + 0.54 * fr, puddle) * specK * fade;
-  return mix(c, env, clamp(refl, 0.0, 0.86));
+  // Physical shallow-water blend: bright glossy sky/cloud reflections even when viewed from straight above
+  float refl = mix(0.05 + 0.22 * fr, 0.44 + 0.44 * fr, puddle) * specK * fade;
+  return mix(c, env, clamp(refl, 0.0, 0.88));
 }
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
@@ -4108,9 +4108,9 @@ void main(){
       vec2 pfGr = puddleField(wpos + vec2(83.1, -47.5), wetInfo.x, 0.22, (0.5 - d.r) * 0.16, 0.71) * grass;
       float halo = max(pfP.x, pfG.x);
       rainPuddle = max(max(pfP.y, pfG.y), pfGr.y);
-      c *= mix(1.0, 0.66, wetInfo.x * paved);
-      c *= mix(1.0, 0.76, wetInfo.x * ground * (1.0 - grass));
-      c *= 1.0 - 0.18 * halo - 0.24 * max(pfP.y, pfG.y) - 0.12 * pfGr.y;
+      c *= mix(1.0, 0.76, wetInfo.x * paved);
+      c *= mix(1.0, 0.82, wetInfo.x * ground * (1.0 - grass));
+      c *= 1.0 - 0.10 * halo - 0.10 * max(pfP.y, pfG.y) - 0.08 * pfGr.y;
       // Muddy brown tint in dirt puddles only (grass puddles stay transparent green)
       c = mix(c, c * vec3(0.68, 0.60, 0.50), pfG.y * 0.65);
       nb = mix(nb, rainRippleN(n0, wpos, rainPuddle), rainPuddle);
@@ -4209,9 +4209,9 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       vec2 pfGr = puddleField(wpos + vec2(83.1, -47.5), wetInfo.x, 0.24, (0.5 - grain.r) * 0.16, 0.71) * grass;
       float halo = max(pfR.x, pfS.x);
       rainPuddle = max(max(pfR.y, pfS.y), pfGr.y);
-      c *= mix(1.0, 0.62, wetInfo.x * road);
-      c *= mix(1.0, 0.80, wetInfo.x * sw);
-      c *= 1.0 - 0.20 * halo - 0.26 * max(pfR.y, pfS.y) - 0.12 * pfGr.y;
+      c *= mix(1.0, 0.74, wetInfo.x * road);
+      c *= mix(1.0, 0.84, wetInfo.x * sw);
+      c *= 1.0 - 0.10 * halo - 0.10 * max(pfR.y, pfS.y) - 0.08 * pfGr.y;
       nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
       float wetSurf = max(road, sw);
       rough = mix(rough, 0.26, wetInfo.x * wetSurf);
@@ -4591,9 +4591,12 @@ _RAINBOW = ((215, 52, 48), (232, 138, 36), (232, 204, 44), (56, 168, 76),
 def _make_umbrella(rad, dh, design, ca, cb):
     tris, cols = [], []
     segs = 8
-    top_y = 0.08 + dh
-    rim_y = 0.08
-    # 8-panel domed canopy (two rings: inner crown + outer skirt)
+    rad *= 1.32                                          # larger, realistic full-size umbrella canopy
+    dh *= 1.25
+    # Origin (0, 0, 0) is the hand grip at the bottom of the shaft; canopy sits above the head (+0.78 m)
+    rim_y = 0.76
+    top_y = rim_y + dh
+    # 8-panel double-sided domed canopy (opaque from both above and below, never culled/transparent)
     for i in range(segs):
         a0, a1 = (i / segs) * math.tau, ((i + 1) / segs) * math.tau
         c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
@@ -4604,20 +4607,26 @@ def _make_umbrella(rad, dh, design, ca, cb):
         else:
             col = ca
         col_mid = tuple(int(v * 0.92) for v in col)
-        col_rim = cb if design == "rim" else tuple(int(v * 0.80) for v in col)
+        col_rim = cb if design == "rim" else tuple(int(v * 0.82) for v in col)
+        col_in = tuple(int(v * 0.58) for v in col)
         r1 = rad * 0.56
         y1 = rim_y + dh * 0.68
         p_top = (0.0, top_y, 0.0)
         p_m0, p_m1 = (c0 * r1, y1, s0 * r1), (c1 * r1, y1, s1 * r1)
         p_o0, p_o1 = (c0 * rad, rim_y, s0 * rad), (c1 * rad, rim_y, s1 * rad)
-        tris.append((p_top, p_m1, p_m0)); cols.append(col)
-        tris.append((p_m0, p_m1, p_o1)); cols.append(col_mid)
-        tris.append((p_m0, p_o1, p_o0)); cols.append(col_rim)
-    # Thin vertical shaft down to the hand
-    w = 0.018
+        # Outer (top) surface
+        tris.append((p_top, p_m0, p_m1)); cols.append(col)
+        tris.append((p_m0, p_o0, p_o1)); cols.append(col_rim)
+        tris.append((p_m0, p_o1, p_m1)); cols.append(col_mid)
+        # Inner (underside) surface
+        tris.append((p_top, p_m1, p_m0)); cols.append(col_in)
+        tris.append((p_m0, p_o1, p_o0)); cols.append(col_in)
+        tris.append((p_m0, p_m1, p_o1)); cols.append(col_in)
+    # Thin vertical shaft from hand grip (y=0) up through the canopy tip
+    w = 0.020
     for dx0, dz0, dx1, dz1 in ((-w, -w, w, -w), (w, -w, w, w), (w, w, -w, w), (-w, w, -w, -w)):
-        tris.append(((dx0, -0.52, dz0), (dx1, -0.52, dz1), (dx1, top_y + 0.04, dz1))); cols.append((38, 40, 44))
-        tris.append(((dx0, -0.52, dz0), (dx1, top_y + 0.04, dz1), (dx0, top_y + 0.04, dz0))); cols.append((38, 40, 44))
+        tris.append(((dx0, -0.08, dz0), (dx1, -0.08, dz1), (dx1, top_y + 0.06, dz1))); cols.append((36, 38, 42))
+        tris.append(((dx0, -0.08, dz0), (dx1, top_y + 0.06, dz1), (dx0, top_y + 0.06, dz0))); cols.append((36, 38, 42))
     pos = np.array(tris, np.float32).reshape(-1, 3)
     col = np.repeat(np.array(cols, np.float32), 3, axis=0)
     uv = np.zeros((len(pos), 2), np.float32)
