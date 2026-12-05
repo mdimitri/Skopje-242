@@ -290,12 +290,12 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (4, Row("slider", "Осетливост на управувањето", "steer_sens", lo=0.1, hi=2.0, fmt=xz, note="колку брзо воланот го следи управувањето; 1,00x е новото стандардно (половина од претходното 1,00x)")),
         (4, H("Глувче")),
         (4, Row("choice", "Глувче во трето лице", "mouse_mode", S.MOUSE_MODE, note="следење: камерата оди зад ликот/колата, глувчето не прави ништо; или управување/слободно гледање со глувчето")),
-        (4, Row("slider", "Осетливост на глувчето", "mouse_sens", lo=0.2, hi=3.0, fmt=xz, note="вртење со глувчето во гледната точка од улица")),
+        (4, Row("slider", "Чувствителност на глувчето", "mouse_sens", lo=0.2, hi=3.0, fmt=xz, note="колку брзо се врти камерата со глувчето во погледот од улица")),
         (5, H("Јачина")),
         (5, Row("slider", TXT("menu.0019"), "vol_master", fmt=pct)),
         (5, Row("slider", TXT("menu.0020"), "vol_sfx", fmt=pct)),
         (5, Row("slider", TXT("menu.0021"), "vol_engine", fmt=pct)),
-        (5, Row("slider", "Мотори во сообраќајот", "vol_traffic", fmt=pct, note="колку гласно се другите возила, како дел од јачината на моторите")),
+        (5, Row("slider", "Мотори во сообраќајот", "vol_traffic", fmt=pct, note="колку гласно се слушаат моторите на другите возила")),
         (5, Row("slider", TXT("menu.0022"), "vol_ambient", fmt=pct)),
         (5, Row("slider", TXT("menu.0023"), "vol_speech", fmt=pct)),
         (5, Row("slider", TXT("menu.0024"), "vol_radio", fmt=pct)),
@@ -306,9 +306,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (5, Row("toggle", "Гласовен разговор", "voice_on", note="зборување со другите играчи во собата и во игра")),
         (5, Row("choice", "Микрофон", "voice_mic_i", _mic_names(cfg_now), note=_MIC_NOTE[0])),
         (5, Row("choice", "Кога се праќа гласот", "voice_mode", voice_mod.MODES)),
-        (5, Row("choice", "Копче за зборување", "voice_ptt", voice_mod.PTT_KEYS, note="се држи додека зборуваш (во собата, буквата V пишува порака)")),
+        (5, Row("choice", "Копче за зборување", "voice_ptt", voice_mod.PTT_KEYS, note="држи го додека зборуваш (во собата, со V почнуваш да пишуваш порака)")),
         (5, Row("slider", "Засилување на микрофонот", "voice_gain", lo=0.0, hi=4.0, fmt=pct)),
-        (5, Row("slider", "Праг за глас (автоматски)", "voice_vad", lo=0.002, hi=0.12, fmt=lambda v: "%.3f" % v, note="колку гласно мора да зборуваш за да се праќа")),
+        (5, Row("slider", "Праг за глас (автоматски)", "voice_vad", lo=0.002, hi=0.12, fmt=lambda v: "%.3f" % v, note="колку гласно треба да зборуваш за да те слушнат другите")),
         (5, Row("slider", "Јачина на гласовите на другите", "voice_vol", lo=0.0, hi=2.0, fmt=pct)),
         (5, Row("toggle", "Лица на играчите (мултиплејер)", "faces_on", note="мали анимирани лица на левиот раб: гледаат наоколу, а кога зборуваат ја следат насоката на гласот")),
         (5, Row("toggle", "Лицата од 3Д моделот на ликот", "faces_mesh", note="вистинската глава од моделот (анимирана); исклучено: само сликата од ликот")),
@@ -317,7 +317,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         *_voice_peer_rows(cfg_now),
         (6, H("Дебаг")),
         (6, Row("choice", "Тема на менијата", "theme", THEME_NAMES, note="изглед на менијата (стрип стил), се менува веднаш")),
-        (6, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера зад аватарот, ниско на улица")),
+        (6, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера ниско зад ликот, на ниво на улицата")),
         (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
         (6, Row("toggle", "Без апсење", "debug_nolaw", note="полиција и војска не те бркаат и не те апсат (за дебагирање, не се зачувува)")),
         (6, Row("toggle", "Потера со 6 ѕвезди", "wanted_on", note="за кривични дела те бара полиција: патроли, блокади, хеликоптер, специјалци, војска и БТР; во runDebug.bat е исклучено (не се зачувува)")),
@@ -743,7 +743,7 @@ def _confirm_rebuild(lines=None, yes="Изгради повторно"):
         y = py + 30
         for txt, sz, col in (lines or (("Повторно градење на светот", 48, _th["fg"]),
                              ("Ова трае долго (од неколку минути до половина час).", 32, _th["mu"]),
-                             ("Светот ќе се изгради од почеток, па играта продолжува.", 32, _th["mu"]))):
+                             ("Играта ќе продолжи штом светот се изгради одново.", 32, _th["mu"]))):
             txt = font.fit(txt, sz, pw - 60, "cond")
             font.draw_text(txt, px + (pw - font.measure_text(txt, sz, "cond")) // 2, y, sz, col or (_th["fg"] if sz > 40 else _th["mu"]), bold="cond")
             y += sz + 22

@@ -1,2 +1,2 @@
 # poi.py · Each line previews a label actually present in the current menu.
-poi.0253 = Ѕирни: „{action}“.\nОд понудата: „{action}“.\nТука можеш да одбереш „{action}“.\nЕдна од опциите е „{action}“.\nНа менито тука: „{action}“.
+poi.0253 = Ѕирни ја понудата. Има и „{action}“.\nЕве што има во понудата: „{action}“.\nТука можеш да одбереш „{action}“.\nПробај со „{action}“.\nНа менито има „{action}“.

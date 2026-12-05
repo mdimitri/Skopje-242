@@ -3,8 +3,8 @@ import heapq
 import math
 import time
 
-_BUDGET_MS = 3.0            # a single route search may take at most this long
-_BUDGET_CELLS = 2400        # grid cells all route searches of one frame may expand together (counted, not timed: it does not
+_BUDGET_MS = 2.0            # a single route search may take at most this long
+_BUDGET_CELLS = 1600        # grid cells all route searches of one frame may expand together (counted, not timed: it does not
 _frame_end = 0.0            # depend on how slow the rest of the frame was, and a late pedestrian is not starved)
 _cells_left = 0
 
@@ -60,6 +60,18 @@ class CrossingMap:
                 return True
         return False
 
+    def nearest_zebra(self, x, y, max_dist=18.0):
+        """Return (px, py, dx, dy, half, node) of the closest zebra within max_dist, or None."""
+        cx, cy = int(x // self.CELL), int(y // self.CELL)
+        best_d2, best = max_dist * max_dist, None
+        for ix in (cx - 1, cx, cx + 1):
+            for iy in (cy - 1, cy, cy + 1):
+                for z in self.zebras.get((ix, iy), ()):
+                    d2 = (z[0] - x) ** 2 + (z[1] - y) ** 2
+                    if d2 < best_d2:
+                        best_d2, best = d2, z
+        return best
+
 
 def crosses_wall(world, x, y, tx, ty):
     if not hasattr(world, "edges_near"):
@@ -77,18 +89,42 @@ def crosses_wall(world, x, y, tx, ty):
     return False
 
 
-def walk_path(world, start, goal, max_cells=950):
-    """Find a short route around an asphalt core, crossing roads only at marked crossings."""
-    def clear(a, b):
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        steps = max(1, math.ceil(math.hypot(dx, dy) / 0.65))
-        return (all(world.pedestrian_ground(a[0] + dx * i / steps, a[1] + dy * i / steps)
-                    for i in range(1, steps + 1))
-                and not crosses_wall(world, *a, *b))
+def segment_clear(world, a, b, sample=0.75):
+    """True when the straight segment a->b stays on walkable ground and crosses no building wall."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    dist = math.hypot(dx, dy)
+    steps = max(1, math.ceil(dist / sample))
+    pg = getattr(world, "pedestrian_ground", None)
+    if pg is not None:
+        for i in range(1, steps + 1):
+            f = i / steps
+            if not pg(a[0] + dx * f, a[1] + dy * f):
+                return False
+    return not crosses_wall(world, a[0], a[1], b[0], b[1])
 
-    if clear(start, goal):
+
+def _string_pull(world, start, path):
+    """Collapse collinear/visible grid steps into direct straight-line waypoints (Theta*-style)."""
+    if len(path) <= 1:
+        return path
+    pts = [start, *path]
+    out = []
+    i = 0
+    n = len(pts)
+    while i < n - 1:
+        j = n - 1
+        while j > i + 1 and not segment_clear(world, pts[i], pts[j]):
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out
+
+
+def walk_path(world, start, goal, max_cells=320):
+    """Find a short string-pulled route around asphalt cores, crossing roads only at marked crossings."""
+    if segment_clear(world, start, goal):
         return [goal]
-    step = 1.2
+    step = 2.0
     origin = round(start[0] / step), round(start[1] / step)
     finish = round(goal[0] / step), round(goal[1] / step)
     todo = [(math.dist(origin, finish), 0.0, origin)]
@@ -103,18 +139,19 @@ def walk_path(world, start, goal, max_cells=950):
         if cost != best[cell]:
             continue
         point = start if cell == origin else (cell[0] * step, cell[1] * step)
-        if math.dist(point, goal) <= 2.2 and clear(point, goal):
+        if math.dist(point, goal) <= 3.2 and segment_clear(world, point, goal):
             _cells_left -= len(best)
             path = [goal]
             while cell != origin:
                 path.append((cell[0] * step, cell[1] * step))
                 cell = links[cell]
-            return list(reversed(path))
+            path.reverse()
+            return _string_pull(world, start, path)
         for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             cell2 = cell[0] + dx, cell[1] + dy
             target = cell2[0] * step, cell2[1] * step
             new = cost + math.hypot(dx, dy)
-            if new < best.get(cell2, math.inf) and clear(point, target):
+            if new < best.get(cell2, math.inf) and segment_clear(world, point, target):
                 best[cell2], links[cell2] = new, cell
                 heapq.heappush(todo, (new + math.dist(cell2, finish), new, cell2))
     _cells_left -= len(best)

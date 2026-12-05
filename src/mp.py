@@ -827,7 +827,7 @@ class Session:
                 self._rebind(w)
         if now - r["at"] > 30:
             self._rec = None
-            self.state, self.error = "closed", "Врската се прекина: домаќинот не се јавува 30 s ни директно ни преку реле"
+            self.state, self.error = "closed", "Врската се прекина: 30 секунди нема одговор од домаќинот, ни директно ни преку реле"
             net.log("guest: recovery failed after 30 s")
 
     def _why_failed(self):
@@ -835,16 +835,16 @@ class Session:
         if self._game.get("lan"):
             return "Нема врска: домаќинот не одговара на LAN (фајервол на Windows блокира UDP %d?)" % self._target[1]
         if self.mqtt is None or not self.mqtt.connected:
-            return "Нема врска: интернет-таблата (MQTT) не е достапна, домаќинот не дозна за тебе"
+            return "Нема врска: интернет-таблата (MQTT) не е достапна, барањето за поврзување не стигна до домаќинот"
         if not self._mine:
-            return "Нема врска: STUN не одговори (UDP кон интернет блокиран?), не знаеме твоја јавна адреса"
+            return "Нема врска: STUN не одговори (UDP кон интернет блокиран?), јавната IP-адреса е непозната"
         if self.relayed:
             return "Нема врска: ни директно ни преку релето (MQTT %s): домаќинот не одговара" % (self.mqtt.connected or "прекинат")
         sym = [w for w, n in (("ти", self.nat), ("домаќинот", self._game.get("nat"))) if n in ("symmetric", "multi-ip")]
         if sym:
             return "Нема врска: симетричен NAT кај %s, директна врска не е можна (port forward UDP %d кај домаќинот, или VPN/ZeroTier)" % (
                 " и ".join(sym), net.PORT)
-        return "Нема врска: домаќинот не одговори 15 s (NAT/фајервол на рутерот го блокира UDP)"
+        return "Нема врска: домаќинот не одговори во рок од 15 секунди (NAT/фајервол на рутерот го блокира UDP)"
 
     def _comeback(self, addr, m):
         """Host: a known player (same uid) arrives from a new address - switched to the relay, changed Wi-Fi, or rejoined
@@ -988,7 +988,7 @@ class Session:
                 net.log("guest: welcome, I am player %d" % self.pid)
             elif t == "deny":
                 net.log("guest: host denied the join: %s" % m.get("why"))
-                self.state, self.error = "closed", {"full": "Игрот е полн", "ver": "Друга верзија на играта", "lock": "Собата е заклучена"}.get(m.get("why"), "Одбиено")
+                self.state, self.error = "closed", {"full": "Собата е полна", "ver": "Друга верзија на играта", "lock": "Собата е заклучена"}.get(m.get("why"), "Одбиено")
             elif t == "roster":
                 self._roster_seen({int(k) for k in m["pl"]})
                 self.players = {int(k): {"name": v[0], "color": v[1], "uid": v[2], "addr": None} for k, v in m["pl"].items()}

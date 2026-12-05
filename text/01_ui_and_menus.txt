@@ -78,12 +78,12 @@ menu.0028 = Брзина на времето
 menu.0029 = Колку брзо тече денот
 
 # [shown via Row(…)]
-menu.0030 = Густина на сообраќај
-menu.0031 = Густина на пешаци
+menu.0030 = Густина на сообраќајот
+menu.0031 = Густина на пешаците
 menu.0032 = Колку често зборуваат пешаците
 
 # [shown via Row(…) · argument `note`]
-menu.0033 = 1x е нормално
+menu.0033 = 1× е нормално
 
 # [shown via Row(…)]
 menu.0034 = Агресивност
@@ -122,7 +122,7 @@ menu.0046 = Вчитај
 # [shown via Row(…)]
 # sentence: Слот ⟨f'{n}: {slots[n - 1]}'⟩
 menu.0047 = Слот\s
-menu.0048 = Назад на избор на лик
+menu.0048 = Врати се на изборот на лик
 menu.0049 = Излез од играта
 
 # --- function/class `_title_card` · data `txt` (1 texts) ---
@@ -147,11 +147,11 @@ menu.0054 = Стрелки / глувче: избери   Enter: потврди 
 # purpose: Blocks until the player resumes or quits. `apply(cfg)` is called after every change; `save_fn(slot)` saves the game. -> 'play' | 'quit' | 'chars' (back to the character screen) | 'load1'..'load5'
 # called from: actors.py > Walker.__init__, actors.py > Walker.update, gl3d.py > _phase, main.py > main, render.py > Renderer._gait, terrain.py > make_deck …
 
-menu.0055 = Слотот е празен.
+menu.0055 = Тука нема зачувана игра.
 
 # keep placeholders: %d
-menu.0056 = Зачувано во слот %d.
-menu.0057 = Не успеав да зачувам.
+menu.0056 = Играта е зачувана во слот %d.
+menu.0057 = Играта не можеше да се зачува.
 
 # --- function/class `run` (5 texts) ---
 # purpose: Blocks until the player resumes or quits. `apply(cfg)` is called after every change; `save_fn(slot)` saves the game. -> 'play' | 'quit' | 'chars' (back to the character screen) | 'load1'..'load5'
@@ -254,12 +254,12 @@ hud.0020 = КИОСК – скопски специјалитети
 # sentence: ⟨f'{price}'⟩ ден. +⟨f'{heal}'⟩
 hud.0021 = \sден.  +
 hud.0022 = Цел: 10 милиони
-hud.0023 = 10 милиони достигнати
+hud.0023 = Собра 10 милиони!
 hud.0024 = ЗАГИНА
 hud.0025 = Застрелан
 hud.0026 = Прегазен
 hud.0027 = Удавен
-hud.0028 = Паднат
+hud.0028 = Пад од височина
 hud.0029 = Разнесен во експлозија
 hud.0030 = Смрт од бодликава жица
 hud.0031 = Не преживеа
@@ -372,7 +372,7 @@ font.0005 = × Излез
 
 # [shown via self.msg(…)]
 # sentence: ⟨f'{name}'⟩: исклучено по повторени грешки (види logs/game.log)
-main.0001 = : исклучено по повторени грешки (види logs/game.log)
+main.0001 = : исклучено по неколку грешки (види logs/game.log)
 
 # --- function/class `main` (13 texts) ---
 # called from: main.py, build_world.py, check_slang.py, fetch_extras.py, fetch_osm.py, fetch_pois.py …
@@ -404,7 +404,7 @@ main.0008 = Слезе од автобусот.
 main.0009 = \sден. (некој ти ги зеде)
 
 # [shown via hud.set_banner(…)]
-main.0010 = Се разбуди. Главата те боли.
+main.0010 = Се разбуди. Те боли главата.
 
 # [shown via popups.add(…)]
 # sentence: ⟨f"{d['item']} +{d['heal']}"⟩ здравје
@@ -425,7 +425,7 @@ main.0014 = ! Ctrl – пукај, Tab – смени оружје.
 # [shown via hud.set_banner(…)]
 # sentence: Бензин! Резервоарот е ⟨f"{int(d['f'] * 100)}%."⟩
 main.0015 = Бензин! Резервоарот е\s
-main.0016 = Бензинот е на резерва – барај канта!
+main.0016 = Возиш на резерва. Барај канта со бензин!
 main.0017 = Нема бензин, брат! Барај канта или укради друга кола.
 
 # [shown via popups.add(…)]
@@ -467,7 +467,7 @@ main.0032 = Огнот се прошири!
 main.0033 = Ќе експлодира и овој!
 
 # [shown via popups.add(…)]
-main.0034 = Украдена кола! +углед
+main.0034 = Украде кола! +углед
 
 # [shown via hud.set_banner(…)]
 main.0035 = Пак си тука. Нема фрка.
@@ -524,7 +524,7 @@ main.0052 = Мени (Esc)
 # --- module level (2 texts) ---
 
 # [shown via fatal_screen(…)]
-main.0053 = Скопје 242 падна
+main.0053 = Скопје · 242 се исклучи поради грешка
 
 # [shown via fatal_screen(…)]
 # sentence: Целиот дневник: ⟨f'{LOG_FILE}'⟩
@@ -556,7 +556,7 @@ splash3d.0004 = Бурек или живот?
 splash3d.0005 = Ми фали уште еден печат!
 splash3d.0006 = Мајка ми ме бара, бегај!
 splash3d.0007 = Овој град ме изеде.
-splash3d.0008 = Сè е под контрола. Не е.
+splash3d.0008 = Сѐ е под контрола. Демек.
 splash3d.0009 = Паркирав. Тука. Засекогаш.
 
 # --- module level · data `HONKS` (5 texts) ---
@@ -585,7 +585,7 @@ selfie.0006 = Нема фрка, слика е!
 selfie.0007 = Најдобар агол во градот!
 selfie.0008 = Еве го мојот профил!
 selfie.0009 = Ајде, лајкни!
-selfie.0010 = Насмевка како во Центар!
+selfie.0010 = Ај, насмевка за сликава!
 
 #=============================================================================
 # SECTION: src/fx.py
@@ -638,7 +638,7 @@ strings.0006 = уште околу
 # --- module level · data `L_MAP` (1 texts) ---
 # used in: ui.py > Loader._map
 
-strings.0007 = Што се презема и каде оди
+strings.0007 = Што се презема и каде се зачувува
 
 # --- module level · data `L_SPEED` (1 texts) ---
 # used in: ui.py > Loader._net_lines
@@ -708,7 +708,7 @@ strings.0021 = не успеа
 # --- module level · data `LEG_SPLIT` (1 texts) ---
 # used in: ui.py > Loader._map, ui.py > Loader.event
 
-strings.0022 = се дели на делови
+strings.0022 = се дели на помали делови
 
 # --- module level · data `OBJECTS` (1 texts) ---
 # used in: ui.py > Loader.event
@@ -912,7 +912,7 @@ strings.0081 = Истече вкупното време – продолжува
 strings.0082 = Нема интернет врска – продолжувам со податоците што ги имам.
 
 # [busy_other]
-strings.0083 = Друго преземање веќе е во тек – користам постоечки податоци.
+strings.0083 = Веќе тече друго преземање. Се користат зачуваните податоци.
 
 # [pbf_cut]
 strings.0084 = Преземам цела држава – го издвојувам Скопје од мапата на државата...

@@ -45,8 +45,8 @@ _SHOWCASE_CARS = (
 
 _SPEECH_SAMPLES = (
     ("Добар ден, комшија!", "Убав ден денес во Скопје.", "Извинете, каде е плоштадот?"),
-    ("Еј друже, пази малце!", "Гужва на Партизанска пак...", "Ајде бе, зелена е!"),
-    ("Абе глеј кај возиш, бе!", "Што ти е филмот денес?!", "Оди бегај таму, живти сè!"),
+    ("Еј друже, пази малце!", "Пак гужва на Партизанска…", "Ајде бе, зелена е!"),
+    ("Абе глеј кај возиш, бе!", "Шо ти е филмот денес?!", "Ај бегај таму, жими сѐ!"),
 )
 
 _CHAR_KEYS = frozenset({
@@ -859,7 +859,7 @@ class Stage:
         elif cur_key == "aggro":
             self._draw_aggro_strip(th, rx + 10, ry + rh - 42, rw - 20, 32, cfg)
         else:
-            hint = "влечи со глувчето за ротација · < > менувај модел"
+            hint = "влечи со глувчето за да го завртиш моделот · < > смени модел"
             hw = font.measure_text(hint, 15, CD) + 16
             rl.draw_rectangle(rx + 10, ry + rh - 30, hw, 22, rl.Color(12, 10, 20, 155))
             font.draw_text(hint, rx + 18, ry + rh - 27, 15, rl.Color(224, 224, 236, 220), bold=CD)
@@ -1086,10 +1086,10 @@ class Stage:
                 f"Паричник: {int(money):,} ден.".replace(",", "."),
                 f"Превоз: {mode}",
                 f"Градски саат: {int(hr) % 24:02d}:{int((hr % 1.0) * 60):02d}",
-                f"Сочувани слотови: {sum(1 for s in slots if s and 'праз' not in s.lower())}/{len(slots)}",
+                f"Зачувани игри: {sum(1 for s in slots if s and 'праз' not in s.lower())}/{len(slots)}",
             ]
         else:
-            lines = [f"Сочувани слотови: {len(slots)}"]
+            lines = [f"Зачувани игри: {len(slots)}"]
         for ln in lines:
             font.draw_text(font.fit(ln, 20, tw, CD), tx, y, 20, th["fg"], bold=CD)
             y += 28

@@ -445,11 +445,11 @@ def check(wait, music=None):
             mb = prog["done"] / 1048576
             # codeload sends no Content-Length (chunked zip): fall back to a typical zip size so the bar still moves
             frac, what = 0.7 * min(0.99, prog["done"] / (prog["total"] or 60 * 1048576)), f"Се презема: {mb:.1f} MB"
-        _screen([("Се презема и ажурира ...", 30, white), (what, 20, grey)], frac, music)
+        _screen([("Се презема и се ажурира…", 30, white), (what, 20, grey)], frac, music)
     if prog["err"]:
         t0 = rl.get_time()
         while rl.get_time() - t0 < 4 and not rl.window_should_close():
-            _screen([("Ажурирањето не успеа - продолжува тековната верзија", 26, white), (prog["err"][:90], 18, grey)],
+            _screen([("Ажурирањето не успеа. Играта ќе продолжи со тековната верзија.", 26, white), (prog["err"][:90], 18, grey)],
                     music=music)
         return False
     return True

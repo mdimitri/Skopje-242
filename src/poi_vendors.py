@@ -7,7 +7,7 @@ import os
 import random
 import zlib
 
-VERSION = 7
+VERSION = 8
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # vendor: (title, [5 purchasable items], [2 free / money items])
