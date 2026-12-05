@@ -986,7 +986,7 @@ def main():
     sim.crews.enabled = lambda: bool(cfg["road_crews"])
     pend_say = {}
     cop_glows = []                                         # [x, y, time] of recent police shouts (wantedhud.draw_glow)
-    say_state = {"t": -9.0}
+    say_state = {"t": -9.0, "sup_until": 0.0, "prio": False}
     flags = {"labels": True}
 
     hour_set = [cfg["hour"]]
@@ -1322,6 +1322,14 @@ def main():
         return rng.choice(talk.pool(lines, lang)) if lines else None
     worst_bake = 0.0
 
+    def npc_callouts_suppressed():
+        return (
+            t_game < pois.sup_until
+            or t_game < say_state["sup_until"]
+            or encounter_menu is not None
+            or (say_state["prio"] and (aud.speaking() or bool(pend_say)))
+        )
+
     def say(text, x, y, who=None, prio=False, cop=False, heli=False):
         """Speak a line (Macedonian formant synth, background thread). Volume falls off with distance.
         cop: a police shout in a chase: carries twice as far, cuts in on whatever is being said and is not muffled in the car."""
@@ -1332,17 +1340,19 @@ def main():
             prio = True
         if vol < 0.15 or len(text) > 90:
             return
-        if not prio and t_game < pois.sup_until:
-            return                                              # right after a POI visit / selfie only the avatar speaks
+        if not prio and npc_callouts_suppressed():
+            return                                              # hero / encounter / conversation speech suppresses other NPC callouts
         for k_ in [k_ for k_, v_ in pend_say.items() if t_game - v_[2] > 4.0]:   # lost requests never block speech
             del pend_say[k_]
         if not prio and (t_game - say_state["t"] < 1.3 or aud.speaking() or pend_say):
             return                                              # one voice at a time
         say_state["t"] = t_game
+        say_state["prio"] = prio
         key = (text, who or "")
         if prio:
             pend_say.clear()
             spk.flush()
+            aud.stop_speech()
         pend_say[key] = (vol, prio, t_game, gain_)
         spk.request(key, text, who or "")
 
@@ -1351,6 +1361,11 @@ def main():
         fxs, fys, _a, _b = sim.focus()
         wd_ = getattr(sim, "wanted", None)
         chase_ = wd_ is not None and wd_.active and wd_.level > 0
+        for kind_, d_ in sim.events:
+            if kind_ == "shout_self":
+                say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.0)
+            elif kind_ == "shout" and (d_.get("encounter") or d_.get("convo")):
+                say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.5)
 
         def near(x, y, r=60.0):
             return math.hypot(x - fxs, y - fys) < r
@@ -1569,7 +1584,11 @@ def main():
                 aud.at("body_hit_car", d["ped"].x, d["ped"].y, 0.6, 0.6)
             if kind == "shout":
                 rb_ = getattr(sim, "riding", None)
-                if rb_ is not None and d.get("who") == TXT("transit.0008") and math.hypot(d["x"] - fxs, d["y"] - fys) < 25:
+                if d.get("encounter") or d.get("convo"):
+                    say(d["text"], d["x"], d["y"], d.get("who"), prio=True)
+                elif npc_callouts_suppressed():
+                    d["muted"] = True
+                elif rb_ is not None and d.get("who") == TXT("transit.0008") and math.hypot(d["x"] - fxs, d["y"] - fys) < 25:
                     car_radio.duck(3.5)                  # your bus calls out the stop: the radio drops to 25 % first
                     say(d["text"], fxs, fys, d.get("who"), True)
                 elif d.get("cop") or not chase_ or rng.random() < 0.12:
@@ -1625,7 +1644,7 @@ def main():
                 if d.get("muted"):
                     continue
                 spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
-                if d.get("encounter"):
+                if d.get("encounter") or d.get("convo"):
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.2, 5.0, (255, 232, 150), 28, spk_, True)
                 elif d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 34 if d.get("heli") else 28, spk_, True)
@@ -2586,12 +2605,13 @@ def main():
                     line = cv_.choose(choice, sim.money, lang_)
                     if line:
                         popups.add(line, wk_talk.x, wk_talk.y, 2.5, 2.2, (200, 230, 255), 20)
+                        say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.0)
                         say(line, wk_talk.x, wk_talk.y, hero_who(), True)
                         convo_due = t_game + 1.6
                 elif cv_.pending is not None and t_game >= convo_due:
                     line, cash_ = cv_.answer()
                     sim.money += cash_
-                    sim.ev("shout", text=line, x=p.x, y=p.y, who=vehicles.ped_who(p))
+                    sim.ev("shout", text=line, x=p.x, y=p.y, who=vehicles.ped_who(p), convo=True)
                     if cv_.ended:
                         encounter_menu = None
                         p.encounter = 0.0

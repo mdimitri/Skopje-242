@@ -863,6 +863,25 @@ class Audio:
     def speaking(self):
         return bool(self._speak_worker and (not self._speak_q.empty() or not self._speak_done.empty())) or any(rl.is_sound_playing(s) for s, _p in self.dyn)
 
+    def stop_speech(self):
+        """Immediately silence any active or queued speech clip."""
+        self._speak_seq += 1
+        while not self._speak_done.empty():
+            try:
+                _seq, p, _vol, _gain = self._speak_done.get_nowait()
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+            except queue.Empty:
+                break
+        for s, _p in self.dyn:
+            try:
+                if rl.is_sound_playing(s):
+                    rl.stop_sound(s)
+            except Exception:  # noqa: BLE001
+                pass
+
     def reap(self):
         keep = []
         for s, p in self.dyn:
