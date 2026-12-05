@@ -2888,10 +2888,10 @@ def main():
             if indoor_:
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
             elif sf_on:
-                sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh)
+                sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain)
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
-                if not ch_on:                          # the street view has the horizon near the top: the band read as a veil
-                    selfie.haze(sf_hy, sim.clock.dark, sw)
+                if not ch_on or wx.rain > 0.05:
+                    selfie.haze(sf_hy, sim.clock.dark, sw, wx.rain, wx.cloud)
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
             if dof_on:

@@ -3910,14 +3910,24 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
 }
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
-  vec2 cell = floor(p * 1.45);
-  vec2 f = fract(p * 1.45) - 0.5;
-  float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-  float ph = fract(wetInfo.w * (1.1 + 0.6 * h) + h * 6.283);
-  float r = length(f);
-  float ring = sin((r - ph * 0.45) * 42.0) * exp(-abs(r - ph * 0.45) * 26.0) * (1.0 - ph);
-  vec2 dir = f / (r + 0.001);
-  return normalize(n + vec3(dir.x, 0.0, dir.y) * ring * 0.22 * wetInfo.y * puddle);
+  vec2 acc = vec2(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (k == 0 ? 1.55 : 2.35) + vec2(k * 7.3, k * 3.1);
+    vec2 cell = floor(q);
+    vec2 f = fract(q) - 0.5;
+    float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+    float ph = fract(wetInfo.w * (1.35 + 0.75 * h) + h * 6.283);
+    float r = length(f);
+    float ring = sin((r - ph * 0.46) * 46.0) * exp(-abs(r - ph * 0.46) * 20.0) * (1.0 - ph);
+    acc += (f / (r + 0.001)) * ring;
+  }
+  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.36 * wetInfo.y * puddle);
+}
+// Distance rain haze: softens far buildings & roads into cool misty rain without washing out the foreground.
+vec3 rainHaze(vec3 c, float dist) {
+  if (wetInfo.y <= 0.01) return c;
+  float hf = smoothstep(55.0, 290.0, dist) * wetInfo.y * 0.58;
+  return mix(c, wetSkyH * mix(0.92, 0.78, wetInfo.z), hf);
 }
 """
 DETAIL_FS = """#version 330
@@ -4052,7 +4062,7 @@ void main(){
       float wetMask = max(paved, ground * 0.45);
       c *= mix(1.0, mix(0.80, 0.46, paved), wetInfo.x * (1.0 - wet));
       float pn = texture(texture1, wpos / 15.0).b * 0.62 + texture(texture1, wpos / 6.2 + 0.37).g * 0.38;
-      rainPuddle = smoothstep(0.56 - 0.16 * wetInfo.x, 0.63 - 0.14 * wetInfo.x, pn) * wetInfo.x * paved;
+      rainPuddle = smoothstep(0.45 - 0.14 * wetInfo.x, 0.52 - 0.12 * wetInfo.x, pn) * wetInfo.x * paved;
       nb = mix(nb, rainRippleN(n0, wpos, rainPuddle), rainPuddle);
       rough = mix(rough, 0.22, wetInfo.x * wetMask);
       rough = mix(rough, 0.04, rainPuddle);
@@ -4064,6 +4074,7 @@ void main(){
     }
   }
   c = shade(c, sunShadow(wp, geoN(wp)));
+  c = rainHaze(c, gl_FragCoord.z / gl_FragCoord.w);
   finalColor = vec4(c, base.a);
 }"""
 # the road / prop mesh (one material for both): only flat dark-grey surfaces get the road wear, walls and trees stay as baked
@@ -4138,7 +4149,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       c *= mix(1.0, 0.46, wetInfo.x * road);
       c *= mix(1.0, 0.72, wetInfo.x * sw);
       float pn = texture(texture1, wpos / 15.0).b * 0.62 + texture(texture1, wpos / 6.2 + 0.37).g * 0.38;
-      rainPuddle = smoothstep(0.56 - 0.16 * wetInfo.x, 0.63 - 0.14 * wetInfo.x, pn) * wetInfo.x * wetSurf;
+      rainPuddle = smoothstep(0.45 - 0.14 * wetInfo.x, 0.52 - 0.12 * wetInfo.x, pn) * wetInfo.x * wetSurf;
       nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
       rough = mix(rough, 0.22, wetInfo.x * wetSurf);
       rough = mix(rough, 0.04, rainPuddle);
@@ -4150,6 +4161,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     }
   }
   c = shade(c, sunShadow(wp, nrm));
+  c = rainHaze(c, gl_FragCoord.z / gl_FragCoord.w);
   finalColor = vec4(c, base.a);
 }"""
 # facades and roofs: texture emboss towards the fixed sun (window frames, bricks, tiles get relief), fine grit and weathering streaks
@@ -4216,6 +4228,7 @@ void main(){
   }
   c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
   c = shade(c, sunShadow(wp, nrm));
+  c = rainHaze(c, gl_FragCoord.z / gl_FragCoord.w);
   finalColor = vec4(c, 1.0);
 }"""
 _bld = None
@@ -4296,6 +4309,7 @@ void main(){
   }
   if (base.a < 0.45 || wp.y > cut) discard;
   c = shade(c, sunShadow(wp, nrm));
+  c = rainHaze(c, gl_FragCoord.z / gl_FragCoord.w);
   finalColor = vec4(c, 1.0);
 }"""
 _tree = None

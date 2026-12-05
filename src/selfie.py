@@ -197,7 +197,7 @@ class Selfie:
             cls._CLOUD_DISC = tex
         return cls._CLOUD_DISC.id
 
-    def sky(self, cam, dark, hour, t, sw, sh):
+    def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
         import raylib as RL
         # Fast inline horizon projection (avoids rl.get_world_to_screen CFFI alloc)
@@ -220,6 +220,10 @@ class Selfie:
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
         top = _mix(_mix((60, 120, 215), (230, 120, 90), dusk * 0.5), (6, 8, 26), dark)
         hor = _mix(_mix((190, 220, 245), (255, 175, 120), dusk * 0.8), (28, 34, 70), dark)
+        ov = min(1.0, max(cloud, rain))
+        if ov > 0.01:
+            top = _mix(top, _mix((76, 84, 96), (12, 16, 26), dark), ov * 0.82)
+            hor = _mix(hor, _mix((132, 140, 152), (28, 34, 48), dark), ov * 0.85)
         rl.draw_rectangle_gradient_v(0, 0, sw, hy, rl.Color(*top, 255), rl.Color(*hor, 255))
         rl.draw_rectangle(0, hy, sw, sh - hy, rl.Color(*hor, 255))
         hfov = 2 * math.atan(math.tan(math.radians(FOVY) / 2) * sw / sh)
@@ -263,6 +267,10 @@ class Selfie:
         top_rgb = _mix(_mix((255, 255, 255), (255, 226, 196), dusk), (92, 102, 140), night)
         body_rgb = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
         line_rgb = _mix(_mix((118, 146, 192), (160, 92, 108), dusk), (26, 30, 56), night)
+        if ov > 0.01:
+            top_rgb = _mix(top_rgb, _mix((136, 142, 152), (42, 48, 62), night), ov * 0.85)
+            body_rgb = _mix(body_rgb, _mix((86, 94, 106), (26, 30, 42), night), ov * 0.88)
+            line_rgb = _mix(line_rgb, _mix((54, 60, 72), (16, 18, 28), night), ov * 0.88)
         vis_clouds = []
         for az, el, sz, puffs in self.clouds:
             x = sx(az + t * 0.004)
@@ -313,11 +321,17 @@ class Selfie:
             RL.rlSetTexture(0)
         return hy
 
-    def haze(self, hy, dark, sw):
-        """Soft band at the horizon hiding where full-detail buildings end."""
+    def haze(self, hy, dark, sw, rain=0.0, cloud=0.0):
+        """Soft band at the horizon hiding where full-detail buildings end, thickened by rain/overcast."""
+        ov = min(1.0, max(cloud * 0.7, rain))
         c = _mix((200, 215, 230), (30, 36, 70), dark)
-        rl.draw_rectangle_gradient_v(0, hy - 70, sw, 70, rl.Color(*c, 0), rl.Color(*c, 150))
-        rl.draw_rectangle_gradient_v(0, hy, sw, 50, rl.Color(*c, 150), rl.Color(*c, 0))
+        if ov > 0.01:
+            c = _mix(c, _mix((142, 152, 166), (26, 32, 46), dark), ov * 0.8)
+        a = min(225, int(150 + 70 * ov))
+        up = int(70 + 85 * ov)
+        dn = int(50 + 95 * ov)
+        rl.draw_rectangle_gradient_v(0, hy - up, sw, up, rl.Color(*c, 0), rl.Color(*c, a))
+        rl.draw_rectangle_gradient_v(0, hy, sw, dn, rl.Color(*c, a), rl.Color(*c, 0))
 
     def overlay(self, sw, sh):
         """Phone-style frame, caption and the flash of a shot."""
