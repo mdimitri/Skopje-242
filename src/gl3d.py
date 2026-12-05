@@ -3887,7 +3887,8 @@ vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   float spec = pow(max(dot(nb, SUNH), 0.0), mix(6.0, 120.0, sm * sm)) * sm * sm * 0.9 * sk;
   return c + vec3(1.0, 0.96, 0.88) * spec * k;
 }
-// High-contrast organic puddle islands on roads, sidewalks and ground (pure math, zero texture fetches).
+// Realistic 3-octave organic puddle noise (pure math, zero texture fetches).
+// Returns vec2(halo, core): halo = damp dark rim around puddle, core = standing water surface.
 float _pnHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float _pnVal(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -3895,29 +3896,41 @@ float _pnVal(vec2 p) {
   return mix(mix(_pnHash(i), _pnHash(i + vec2(1.0, 0.0)), f.x),
              mix(_pnHash(i + vec2(0.0, 1.0)), _pnHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-float puddleMask(vec2 p, float wet) {
-  float n = _pnVal(p * 0.14) * 0.65 + _pnVal(p * 0.37 + 11.3) * 0.35;
-  return smoothstep(0.64 - 0.16 * wet, 0.69 - 0.15 * wet, n) * wet;
+vec2 puddleField(vec2 p, float wet, float scale, float bias, float thresh) {
+  float n = _pnVal(p * scale) * 0.54
+          + _pnVal(p * (scale * 2.35) + 11.3) * 0.30
+          + _pnVal(p * (scale * 5.6) + 27.9) * 0.16
+          + bias;
+  float t = thresh - 0.18 * wet;
+  float halo = smoothstep(t - 0.09, t + 0.02, n) * smoothstep(0.02, 0.25, wet);
+  float core = smoothstep(t, t + 0.055, n) * smoothstep(0.15, 0.55, wet);
+  return vec2(halo, core);
 }
 // Cheap sky/cloud/neon Fresnel sheen for wet roads, puddles, roofs and building glass (car-style sky+cloud reflection).
 vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   vec3 V = normalize(wetView - p);
   float nv = max(dot(n, V), 0.0);
-  float fr = pow(1.0 - nv, 2.0);
+  float fr = pow(1.0 - nv, 2.4);
   vec3 R = reflect(-V, n);
   float ry = clamp(R.y, 0.0, 1.0);
-  vec3 env = mix(wetSkyH * 1.25, wetSkyZ * 1.10, pow(ry, 0.55));
+  vec3 env = mix(wetSkyH * 1.22, wetSkyZ * 1.08, pow(ry, 0.55));
   // Two-layer procedural sky/cloud reflection (matching CAR_FS generic reflections)
-  vec2 suv = R.xz / (ry + 0.25) + p.xz * 0.025;
+  vec2 suv = R.xz / (ry + 0.25) + p.xz * 0.03;
   float cl = _pnVal(suv * 0.9 + wetInfo.w * 0.02) * 0.6 + _pnVal(suv * 2.1 - wetInfo.w * 0.03) * 0.4;
-  env = mix(env * 0.78, env * 1.38 + vec3(0.06), smoothstep(0.42, 0.72, cl) * (1.0 - 0.65 * wetInfo.z));
-  // Warm streetlight/neon reflections on wet asphalt at dusk and night
-  float neon = wetInfo.z * (0.45 + 0.55 * puddle);
-  float streak = 0.5 + 0.5 * sin(p.x * 0.22 + p.z * 0.17 + R.x * 5.0);
-  env += mix(vec3(0.55, 0.34, 0.16), vec3(0.22, 0.42, 0.68), streak) * neon * (0.45 + 0.55 * fr);
-  // Crisp puddle rim darkening + strong mirror reflection inside puddles, subtle satin sheen outside
-  float refl = mix(0.08 + 0.28 * fr, 0.55 + 0.40 * fr, puddle) * specK * fade;
-  return mix(c, env, clamp(refl, 0.0, 0.85));
+  env = mix(env * 0.72, env * 1.42 + vec3(0.07), smoothstep(0.40, 0.72, cl) * (1.0 - 0.65 * wetInfo.z));
+  // Subtle ripple-ring sky highlight on standing water
+  float rip = clamp((1.0 - n.y) * 5.5, 0.0, 0.45) * puddle * wetInfo.y;
+  env += vec3(0.32, 0.36, 0.42) * rip * (1.0 - 0.45 * wetInfo.z);
+  // Urban streetlight, shopfront and brake/signal reflections in wet puddles at dusk and night
+  if (wetInfo.z > 0.02) {
+    float lp = smoothstep(0.48, 0.84, _pnVal(p.xz * 0.13 + R.xz * 1.4));
+    float hue = _pnVal(p.xz * 0.09 + vec2(17.3, -9.1));
+    vec3 lcol = hue < 0.55 ? vec3(0.95, 0.58, 0.22) : (hue < 0.85 ? vec3(0.45, 0.72, 0.98) : vec3(0.88, 0.18, 0.14));
+    env += lcol * (0.25 + 0.95 * lp) * wetInfo.z * (0.30 + 0.85 * puddle) * (0.35 + 0.65 * fr);
+  }
+  // Physical shallow-water blend: dark submerged asphalt shows through core while sky/clouds/lights reflect crisply
+  float refl = mix(0.05 + 0.22 * fr, 0.26 + 0.56 * fr, puddle) * specK * fade;
+  return mix(c, env, clamp(refl, 0.0, 0.80));
 }
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
@@ -4069,19 +4082,29 @@ void main(){
     float rough = mix(mix(0.92, 0.97, grass), 0.86, paved);                                // grass / dirt chalky, asphalt a little tighter
     rough = mix(rough, 0.12, wet);                                                         // water: glossy
     float rainPuddle = 0.0;
+    float sheenMask = 0.0;
     if (wetInfo.x > 0.005 && wet < 0.5) {
-      float wetMask = max(paved, ground * 0.75);
-      c *= mix(1.0, mix(0.80, 0.52, paved), wetInfo.x * (1.0 - wet));
-      rainPuddle = puddleMask(wpos, wetInfo.x) * wetMask;
-      c *= 1.0 - 0.22 * rainPuddle;
+      // Grass gets richer/darker damp green only (no mirror puddles on grass)
+      c *= mix(1.0, 0.84, wetInfo.x * grass);
+      // Independent puddle domains: paved roads vs bare dirt (never crossing surface boundaries)
+      vec2 pfP = puddleField(wpos, wetInfo.x, 0.16, (0.5 - d.r) * 0.14, 0.69) * paved;
+      vec2 pfG = puddleField(wpos + vec2(-61.3, 37.9), wetInfo.x, 0.28, (0.5 - d.r) * 0.16, 0.74) * ground * (1.0 - grass);
+      float halo = max(pfP.x, pfG.x);
+      rainPuddle = max(pfP.y, pfG.y);
+      c *= mix(1.0, 0.66, wetInfo.x * paved);
+      c *= mix(1.0, 0.76, wetInfo.x * ground * (1.0 - grass));
+      c *= 1.0 - 0.18 * halo - 0.26 * rainPuddle;
+      // Muddy brown tint in dirt puddles
+      c = mix(c, c * vec3(0.68, 0.60, 0.50), pfG.y * 0.65);
       nb = mix(nb, rainRippleN(n0, wpos, rainPuddle), rainPuddle);
-      rough = mix(rough, 0.24, wetInfo.x * wetMask);
+      rough = mix(rough, 0.26, wetInfo.x * max(paved, ground * 0.5));
       rough = mix(rough, 0.04, rainPuddle);
+      sheenMask = max(paved, pfG.y * 0.75);
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
-    if (wetInfo.x > 0.005 && wet < 0.5 && max(paved, ground) > 0.05) {
+    if (wetInfo.x > 0.005 && wet < 0.5 && sheenMask > 0.05) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
-      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * max(paved, ground * 0.75), wetFade);
+      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * sheenMask, wetFade);
     }
   }
   c = shade(c, sunShadow(wp, geoN(wp)));
@@ -4155,20 +4178,32 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     rough = mix(rough, 0.95, max(max(road, sw), grass));                                      // road, pavement and grass: matt
     rough = mix(rough, 0.3, (1.0 - road) * (1.0 - sw) * (1.0 - flat_));                  // upright props (signs, billboards, lamp poles): smooth painted metal, no relief
     float rainPuddle = 0.0;
+    float sheenMask = 0.0;
     if (wetInfo.x > 0.005) {
-      float wetSurf = max(road, max(sw * 0.85, flat_ * (1.0 - grass) * 0.7));
-      c *= mix(1.0, 0.52, wetInfo.x * road);
-      c *= mix(1.0, 0.74, wetInfo.x * sw);
-      rainPuddle = puddleMask(wpos, wetInfo.x) * wetSurf;
-      c *= 1.0 - 0.24 * rainPuddle;
+      // Grass medians/parks: damp darker green only, no puddles
+      c *= mix(1.0, 0.84, wetInfo.x * grass);
+      // Strictly separate puddle domains: asphalt roads vs raised sidewalks/islands (never crossing curbs!)
+      // Asphalt puddles bias toward worn cracks and grain dips; sidewalk puddles are smaller, sparser, independent.
+      float asphaltBias = crack * 0.16 + (0.5 - grain.r) * 0.15;
+      vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.68) * road;
+      vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.34, (0.5 - grain.r) * 0.14, 0.75) * sw;
+      float halo = max(pfR.x, pfS.x);
+      rainPuddle = max(pfR.y, pfS.y);
+      c *= mix(1.0, 0.62, wetInfo.x * road);
+      c *= mix(1.0, 0.80, wetInfo.x * sw);
+      c *= 1.0 - 0.20 * halo - 0.28 * rainPuddle;
       nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
-      rough = mix(rough, 0.24, wetInfo.x * wetSurf);
+      float wetSurf = max(road, sw);
+      rough = mix(rough, 0.26, wetInfo.x * wetSurf);
       rough = mix(rough, 0.04, rainPuddle);
+      // Lane paint / zebras keep crisp visibility under a thin wet film (no puddle blobs covering paint)
+      float paint = flat_ * (1.0 - road) * (1.0 - sw) * (1.0 - grass);
+      sheenMask = max(max(road, sw * 0.75), paint * 0.30);
     }
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
-    if (wetInfo.x > 0.005 && flat_ > 0.5 && grass < 0.5) {
+    if (wetInfo.x > 0.005 && sheenMask > 0.05) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
-      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * max(road, max(sw * 0.85, 0.65)), wetFade);
+      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * sheenMask, wetFade);
     }
   }
   c = shade(c, sunShadow(wp, nrm));

@@ -41,7 +41,7 @@ class Weather:
             self._bolt = None
             self._boom = None
 
-    def update(self, dt, mode=1, time_mult=0.5):
+    def update(self, dt, mode=1, time_mult=0.5, dark=0.0):
         """mode: 0 = off (clear), 1 = automatic cycle, 2 = always rain."""
         dt = max(0.0, min(0.25, float(dt)))
         if mode == 0:
@@ -66,12 +66,15 @@ class Weather:
         self.cloud += (tgt_c - self.cloud) * k
         self.rain += (tgt_r - self.rain) * min(1.0, dt * (1.5 if mode == 2 else 0.35))
         if self.rain > 0.05:
-            # Ground wets quickly during rain
-            wet_rate = 0.85 if mode == 2 else 0.22
+            # Puddles form gradually as natural rain progresses (fast when forced to Always Rain)
+            wet_rate = 0.85 if mode == 2 else 0.06
             self.wetness = min(1.0, self.wetness + dt * wet_rate * self.rain)
         else:
-            # Ground dries more slowly after rain stops (faster when forced off)
-            dry = 0.85 if mode == 0 else 0.035
+            # Sun dries puddles faster by day; at night they dry ~3x slower
+            if mode == 0:
+                dry = 0.85
+            else:
+                dry = 0.045 * (1.0 - 0.45 * self.cloud) * (1.0 - 0.70 * float(dark))
             self.wetness = max(0.0, self.wetness - dt * dry)
 
         if self.cloud < 0.002:

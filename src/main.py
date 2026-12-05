@@ -2871,7 +2871,7 @@ def main():
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
-        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult)
+        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         wx.advance_thunder(dt)
         th_ = wx.pop_thunder()
         if th_ is not None and not indoor_:
