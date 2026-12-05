@@ -531,6 +531,8 @@ class Hud:
                                    sh // 2 - title_size, title_size, rl.Color(255, 234, 224, 255), True)
                     font.draw_text(reason, sw // 2 - font.measure_text(reason, reason_size, True) // 2,
                                    sh // 2 + 10, reason_size, rl.Color(255, 210, 170, 255), True)
+                    hint = "[Enter] Продолжи"
+                    font.draw_text(hint, sw // 2 - font.measure_text(hint, 22) // 2, sh // 2 + 64, 22, rl.Color(255, 240, 180, 235))
                 k = sim.near_kiosk(wk.x, wk.y) if wk.health > 0 else None
                 if k is not None:
                     self._menu(sim, sw, sh)
@@ -548,8 +550,8 @@ class Hud:
                            rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
-        if bs_ > 0:                                                    # busted: the arrest screen
-            a_ = int(255 * min(1.0, bs_ / 0.7, (8.0 - bs_) / 0.5 + 0.2))
+        if bs_ > 0:                                                    # busted: stays until Enter is pressed
+            a_ = 255
             rl.draw_rectangle(0, 0, sw, sh, rl.Color(7, 24, 66, int(a_ * 0.88)))
             info_ = cmp_.bust_info or {}
             scale_ = min(1.0, sh / 650)

@@ -193,6 +193,7 @@ class Compounds:
         self.places = []
         self.bust_screen = 0.0
         self.bust_info = None
+        self.release_grace = 0.0
         self._bust_crime_counts = {}
         self.btr_tip = None
         self._chk = 0.0
@@ -922,7 +923,7 @@ class Compounds:
         if sim.client:
             return
         fx, fy = sim.focus()[:2]
-        self.bust_screen = max(0.0, self.bust_screen - dt)
+        self.release_grace = max(0.0, self.release_grace - dt)
         self.barb_cd = max(0.0, self.barb_cd - dt)
         if self.bust is not None:
             self._tick_bust(dt)
@@ -1063,7 +1064,7 @@ class Compounds:
                 if alive and sim.mode == "foot" and wk is not None and math.hypot(wk.x - p.x, wk.y - p.y) < 2.4 and self.bust is None:
                     self._start_bust(c, p)
                     return
-        if inside:
+        if inside and self.release_grace <= 0.0 and self.bust_screen <= 0.0:
             c.calm_t = 0.0
             if c.state == "calm":
                 c.state, c.warn_t = "warn", WARN_S[c.kind]
@@ -1266,6 +1267,12 @@ class Compounds:
         wk.guns = {}
         wk.weapon = "fist"
         x, y = c.out_pt or (c.ring[0][0], c.ring[0][1])
+        if c.inside(x, y):
+            cx_ = (c.bb[0] + c.bb[2]) * 0.5
+            cy_ = (c.bb[1] + c.bb[3]) * 0.5
+            dx_, dy_ = x - cx_, y - cy_
+            dl_ = math.hypot(dx_, dy_) or 1.0
+            x, y = x + (dx_ / dl_) * 5.0, y + (dy_ / dl_) * 5.0
         wk.x, wk.y = x, y
         wk.az, wk.vz, wk.vx, wk.vy = None, 0.0, 0.0, 0.0
         wk.inv_t = 3.0
@@ -1273,12 +1280,15 @@ class Compounds:
         sim.safe = (x, y, wk.h)
         sim.safe_z = None
         self.bust = None
-        self.bust_screen = 8.0
+        self.bust_screen = 1.0
+        self.release_grace = 15.0
         self.bust_info = {"charges": charges, "bail": bail, "guarantor": guarantor}
         c.state, c.calm_t = "calm", 0.0
         for p in c.guards:
             p.x, p.y, p.h = p.home
             p.ghp = p.hp
+        if sim.wanted is not None:
+            sim.wanted.clear("busted")
         sim.stats["busted"] = sim.stats.get("busted", 0) + 1
         sim.ev("busted", lost=lost, guns=guns, kind=c.kind)
 

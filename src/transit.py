@@ -994,8 +994,12 @@ class Transit:
                 if not q:
                     n_q = max(0, int(round(rng.randint(1, 5) * self._crowd() * rng.uniform(0.6, 1.4))))
                     for j in range(n_q):
-                        u = (j - (n_q - 1) / 2.0) * min(1.1, 3.8 / max(n_q, 1)) + rng.uniform(-0.25, 0.25)
-                        x, y = st[0] + st[2] * u + (st[4] - st[0]) * 0.25, st[1] + st[3] * u + (st[5] - st[1]) * 0.25
+                        if j < 2:
+                            seat_u = -0.52 if j == 0 else 0.52
+                            x, y = st[0] + st[2] * seat_u, st[1] + st[3] * seat_u
+                        else:
+                            u = (j - (n_q - 1) / 2.0) * min(1.1, 3.8 / max(n_q, 1)) + rng.uniform(-0.25, 0.25)
+                            x, y = st[0] + st[2] * u + (st[4] - st[0]) * 0.25, st[1] + st[3] * u + (st[5] - st[1]) * 0.25
                         face = math.atan2(st[5] - st[1], st[4] - st[0])
                         if d > 60:                              # out of sight: already waiting when you arrive
                             p = self._new_ped(x, y, face, "queue")
@@ -1009,7 +1013,7 @@ class Transit:
                                 self.movers.append(p)
                             else:
                                 p = self._new_ped(x, y, face, "queue")
-                        if j < 2 and abs(u) < 1.4:
+                        if j < 2:
                             p.bus_role = "sit"
                             if p.mode == "queue":
                                 p.pose = "sit"

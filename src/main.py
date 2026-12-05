@@ -2472,6 +2472,9 @@ def main():
                     for nm in list(aud._cur):
                         aud.loop(nm, 0.0)
             enter_pressed = rl.is_key_pressed(rl.KEY_F) or rl.is_key_pressed(rl.KEY_ENTER)
+            if (rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_KP_ENTER)) and getattr(sim, "compounds", None) is not None and sim.compounds.bust_screen > 0.0:
+                sim.compounds.bust_screen = 0.0
+                enter_pressed = False
             if rl.is_key_pressed(rl.KEY_TAB) and (rl.is_key_down(rl.KEY_LEFT_ALT) or rl.is_key_down(rl.KEY_RIGHT_ALT)):
                 log("[window] Alt+Tab reached the game (Windows did not switch) - minimising the window")
                 rl.minimize_window()

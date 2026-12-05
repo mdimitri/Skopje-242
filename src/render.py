@@ -1552,8 +1552,8 @@ class Renderer:
                     frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
                 elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
                     frame, lean, y = 4, -0.72, -0.3
-                elif p.pose == "sit":                              # waiting seated on a bus-stop bench
-                    frame, y = 13, -0.34
+                elif p.pose == "sit":                              # waiting seated squarely on a bus-stop bench
+                    frame, y = 13, -0.42
                 umb_id = (p.pid % 16) if (getattr(sim.peds, "raining", False) and (p.pid % 10) < 8
                                           and p.mode == "walk" and p.pose is None and p.down_t <= 0.0 and p.vault <= 0.0
                                           and p.arch not in vehicles.RIDERS) else -1
@@ -1668,16 +1668,23 @@ class Renderer:
                     continue
                 bgy = w.level(sx_, sy_, -1e9)
                 tx_, ty_ = st[2], st[3]
-                # Seat slat + backrest + two metal legs along the shelter tangent
+                # Seat slat + backrest (behind seated waiters, away from the road) + two metal legs
                 p0 = V3(sx_ - tx_ * 1.15, bgy + 0.44, sy_ - ty_ * 1.15)
                 p1 = V3(sx_ + tx_ * 1.15, bgy + 0.44, sy_ + ty_ * 1.15)
-                rl.draw_cylinder_ex(p0, p1, 0.14, 0.14, 4, b_wood)
-                nx_, ny_ = -ty_ * 0.18, tx_ * 0.18
+                rl.draw_cylinder_ex(p0, p1, 0.16, 0.16, 4, b_wood)
+                rdx_, rdy_ = st[4] - sx_, st[5] - sy_
+                rdl_ = math.hypot(rdx_, rdy_) or 1.0
+                nx_, ny_ = -(rdx_ / rdl_) * 0.22, -(rdy_ / rdl_) * 0.22
                 rl.draw_cylinder_ex(V3(sx_ - tx_ * 1.15 + nx_, bgy + 0.78, sy_ - ty_ * 1.15 + ny_),
                                     V3(sx_ + tx_ * 1.15 + nx_, bgy + 0.78, sy_ + ty_ * 1.15 + ny_), 0.10, 0.10, 4, b_wood)
                 for sgn in (-0.9, 0.9):
                     lx, lz = sx_ + tx_ * sgn, sy_ + ty_ * sgn
                     rl.draw_cylinder_ex(V3(lx, bgy, lz), V3(lx, bgy + 0.44, lz), 0.05, 0.05, 4, b_leg)
+        bb = getattr(self, "_billboards", None)
+        if bb is None:
+            import billboards as _bb_mod
+            bb = self._billboards = _bb_mod.Billboards(w)
+        bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0))
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air

@@ -7012,7 +7012,7 @@ class Sim:
                     ev("knocked_out", lost=lost)
                 waiting = (not ko) and self.services.amb_on and self.respawn_t < 50.0 and self.services.has_job_for(wk)
                 again = inp.get("respawn") or getattr(self, "auto_respawn", False)   # dead: R to start again
-                if (self.respawn_t > 4.5 if ko else (self.respawn_t > 1.0 and again)) and (not waiting or again):
+                if self.respawn_t > 0.6 and again:
                     self.respawn_t = 0
                     if not ko:
                         p = w.nearest_drive_point(*(self.respawn_hint or (wk.x, wk.y)))
