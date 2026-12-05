@@ -2881,7 +2881,9 @@ def main():
             aud.at("thunder", fx + tdx_, fy + tdy_, min(1.0, 1.15 - tdist_ / 360.0), rng.uniform(0.84, 1.12), "ambient", maxd=500.0, ref=120.0)
             if tdist_ < 95.0:
                 shake = max(shake, 0.25 * (1.0 - tdist_ / 95.0))
-        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun)
+        _smog_3d = (smog.density(sim.clock.hour, min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))))
+                    * cfg.get("smog_level", 1.0)) if (cfg.get("smog", 1) and not indoor_) else 0.0
+        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d)
         if not indoor_ and wx.wetness > 0.20:
             # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)

@@ -322,16 +322,14 @@ class Selfie:
         return hy
 
     def haze(self, hy, dark, sw, rain=0.0, cloud=0.0):
-        """Soft band at the horizon hiding where full-detail buildings end, thickened by rain/overcast."""
-        ov = min(1.0, max(cloud * 0.7, rain))
+        """Subtle far-clip blend at the horizon; fades out when 3D isotropic rain haze is active."""
+        ov = min(1.0, max(cloud * 0.5, rain))
+        a = int(110 * max(0.2, 1.0 - ov * 0.75))
         c = _mix((200, 215, 230), (30, 36, 70), dark)
         if ov > 0.01:
             c = _mix(c, _mix((142, 152, 166), (26, 32, 46), dark), ov * 0.8)
-        a = min(225, int(150 + 70 * ov))
-        up = int(70 + 85 * ov)
-        dn = int(50 + 95 * ov)
-        rl.draw_rectangle_gradient_v(0, hy - up, sw, up, rl.Color(*c, 0), rl.Color(*c, a))
-        rl.draw_rectangle_gradient_v(0, hy, sw, dn, rl.Color(*c, a), rl.Color(*c, 0))
+        rl.draw_rectangle_gradient_v(0, hy - 55, sw, 55, rl.Color(*c, 0), rl.Color(*c, a))
+        rl.draw_rectangle_gradient_v(0, hy, sw, 40, rl.Color(*c, a), rl.Color(*c, 0))
 
     def overlay(self, sw, sh):
         """Phone-style frame, caption and the flash of a shot."""
