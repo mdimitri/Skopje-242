@@ -418,14 +418,70 @@ class Bus:
         self.s, self.lat = line.cum[i], 0.0     # where it is along / across its line
 
 
-_BUS_CURSES = (
-    "Кај е овој автобус, цел саат чекам!",
-    "Аман бе ЈСП, пешки побрзо ќе стигнев!",
-    "Овој автобус изгледа воопшто нема да дојде!",
-    "Пак доцни петката, не се трпи веќе!",
-    "До кога ќе чекаме на постојкава?!",
-    "Никогаш на време не доаѓаат, страшно!",
-)
+# 10 bus-waiting curses & questions per person style/archetype group (penzioner, student/mlad, rabotnik/biznis, mahala/street)
+_BUS_CURSES_BY_TYPE = {
+    "penzioner": (
+        "Кај е овој автобус, нозете ми откажаа!",
+        "Во мое време автобусите одеа на минута!",
+        "Цел саат чекам за на пазар, срамота!",
+        "Аман бе ЈСП, ми се олади ручекот!",
+        "Пак ли се расипа петката, леле мајко?!",
+        "Ќе се стемни додека дојде автобусов!",
+        "Којзнае кај заглавил, ни трага ни глас!",
+        "Да тргнев пешки, до Бит Пазар ќе стигнев!",
+        "Секој ден исто, доцнат по половина час!",
+        "Ајде бе шоферу, чекаме на постојкава!",
+    ),
+    "mlad": (
+        "Брат, кај е автобусов, ќе задоцнам на факултет!",
+        "Аман бе ЈСП, ова е реално?!",
+        "Петкава изгледа воопшто не вози денес!",
+        "Уште 5 минути и викам такси, не се трпи!",
+        "Цела вечност помина, кај си бе автобусу?!",
+        "На апликација пишува 2 минути веќе 20 минути!",
+        "Пешки побрзо ќе стигнев до Центар, жими сè!",
+        "Пак гужва на Партизанска, нема шанси да дојде!",
+        "Ми се смрзнаа прстите чекајќи го овој!",
+        "Ако не дојде сега, одам на бурек!",
+    ),
+    "rabotnik": (
+        "Шефот ќе ме убие, кај е тој автобус?!",
+        "Секој божји ден доцни, невозможно!",
+        "Кај е автобусов бе, за на работа сум!",
+        "Плаќаме билет а чекаме како будали!",
+        "Овој возач да не заспал на последна?!",
+        "Уште малку и смената ќе ми заврши на постојка!",
+        "Ниеден автобус не помина веќе пола саат!",
+        "Аман веќе со овие застои низ Скопје!",
+        "Да имав кола, никогаш немаше да чекам вака!",
+        "Кај е двојката, кај е петката, ништо нема!",
+    ),
+    "street": (
+        "Кај е овој автобус бе, цел саат чекам!",
+        "Аман бе ЈСП, пешки побрзо ќе стигнев!",
+        "Овој автобус изгледа воопшто нема да дојде!",
+        "Пак доцни петката, не се трпи веќе!",
+        "До кога ќе чекаме на постојкава бе?!",
+        "Никогаш на време не доаѓаат, страшно!",
+        "Што е ова бе, три автобуси поминаа во спротивен правец!",
+        "Ајде бе мајсторе, додај малку гас!",
+        "Ќе пуштиме корени на оваа постојка!",
+        "Каде си бе автобусу, жива душа не остана!",
+    ),
+}
+
+
+def _bus_curse_for(p, rng):
+    nm = vehicles.PED_NAMES[p.arch] if 0 <= p.arch < len(vehicles.PED_NAMES) else ""
+    if nm in ("Penzioner", "Baba", "Dedo na Kolo"):
+        pool = _BUS_CURSES_BY_TYPE["penzioner"]
+    elif nm in ("Student", "Devojka", "Dete", "Trotinet Dete", "Skejter"):
+        pool = _BUS_CURSES_BY_TYPE["mlad"]
+    elif nm in ("Advokat", "Biznismen", "Doktor", "Profesor"):
+        pool = _BUS_CURSES_BY_TYPE["rabotnik"]
+    else:
+        pool = _BUS_CURSES_BY_TYPE["street"]
+    return rng.choice(pool)
 
 
 class Transit:
@@ -1037,21 +1093,22 @@ class Transit:
                         p.vx = p.vy = 0.0
                     elif role == "pace":
                         p.pose = None
-                        pu = getattr(p, "pace_u", 0.0) + getattr(p, "pace_d", 1.0) * 1.25 * dt
-                        if abs(pu) > 1.5:
+                        pace_v = 1.75
+                        pu = getattr(p, "pace_u", 0.0) + getattr(p, "pace_d", 1.0) * pace_v * dt
+                        if abs(pu) > 1.7:
                             p.pace_d = -getattr(p, "pace_d", 1.0)
-                            pu = max(-1.5, min(1.5, pu))
+                            pu = max(-1.7, min(1.7, pu))
                         p.pace_u = pu
                         ox, oy = getattr(p, "pace_o", (p.x, p.y))
                         p.x, p.y = ox + st[2] * pu, oy + st[3] * pu
                         p.h = math.atan2(st[3] * p.pace_d, st[2] * p.pace_d)
-                        p.vx, p.vy = st[2] * p.pace_d * 1.25, st[3] * p.pace_d * 1.25
-                        p.anim += 1.25 * dt
+                        p.vx, p.vy = st[2] * p.pace_d * pace_v, st[3] * p.pace_d * pace_v
+                        p.anim += pace_v * dt
                         p.curse_t = getattr(p, "curse_t", 10.0) - dt
                         if p.curse_t <= 0.0:
-                            p.curse_t = rng.uniform(14.0, 28.0)
-                            if d < 38.0:
-                                sim.ev("shout", text=rng.choice(_BUS_CURSES), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                            p.curse_t = rng.uniform(10.0, 22.0)
+                            if d < 40.0:
+                                sim.ev("shout", text=_bus_curse_for(p, rng), x=p.x, y=p.y, who=vehicles.ped_who(p))
                     else:
                         p.anim = 0.0
                 p.gz = sim.w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)

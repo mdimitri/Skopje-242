@@ -85,6 +85,7 @@ ART = r"C:\Users\mdimitri\.gemini\antigravity\brain\48c20402-f99d-4bde-b021-baba
 WEAR_SHEETS = (
     os.path.join(ART, "wear_sheet_1_noborder_1796502539521.jpg"),
     os.path.join(ART, "wear_sheet_2_1796502538387.jpg"),
+    os.path.join(ART, "wear_fine_1_1796503801457.jpg"),
 )
 AD_SHEETS = (
     os.path.join(ART, "ad_sheet_1_final_1796502570803.jpg"),
@@ -92,27 +93,45 @@ AD_SHEETS = (
     os.path.join(ART, "ad_sheet_3_1796502547145.jpg"),
     os.path.join(ART, "ad_sheet_4_clean_1796502543542.jpg"),
 )
+BADGES = ("АКЦИЈА!", "НОВО!", "-50%", "ХИТ!", "24/7", "ТОП!")
+STYLES = (
+    ((14, 18, 28, 215), (255, 210, 50, 255), (255, 235, 95, 255), (242, 246, 255, 255)),   # classic bold yellow/dark
+    ((145, 18, 34, 220), (255, 235, 80, 255), (255, 255, 255, 255), (255, 235, 160, 255)), # retro red-gold
+    ((18, 24, 58, 220), (0, 235, 255, 255), (90, 248, 255, 255), (255, 190, 240, 255)),    # neon cyber-Skopje
+    ((22, 68, 38, 220), (255, 196, 40, 255), (255, 230, 110, 255), (235, 255, 235, 255)),  # kafana green-gold
+    ((245, 236, 212, 235), (205, 32, 40, 255), (24, 24, 28, 255), (180, 28, 36, 255)),     # Yugoslav vintage cream poster
+    ((52, 16, 78, 220), (255, 82, 190, 255), (255, 232, 90, 255), (245, 220, 255, 255)),   # funky pop-art purple/pink
+)
 
 
 def slice_wear():
     os.makedirs(WEAR_OUT, exist_ok=True)
     idx = 0
-    for p in WEAR_SHEETS:
+    fine_tiles = []
+    for s_i, p in enumerate(WEAR_SHEETS):
         im = Image.open(p).convert("RGBA")
         w, h = im.size
         cw, ch = w // 5, h // 5
         for r in range(5):
             for c in range(5):
-                tile = im.crop((c * cw + 6, r * ch + 6, (c + 1) * cw - 6, (r + 1) * ch - 6)).resize((256, 256), Image.LANCZOS)
+                tile = im.crop((c * cw + 8, r * ch + 8, (c + 1) * cw - 8, (r + 1) * ch - 8)).resize((256, 256), Image.LANCZOS)
                 tile.save(os.path.join(WEAR_OUT, f"wear_{idx:02d}.png"))
+                if s_i == 2:
+                    fine_tiles.append(tile)
                 idx += 1
+    # 25 extra fine-detail micro-wear variants (rotated/cropped from AI fine-wear sheet) -> 100 total
+    for k, tile in enumerate(fine_tiles):
+        v = tile.transpose(Image.FLIP_LEFT_RIGHT if k % 2 == 0 else Image.ROTATE_90).crop((24, 24, 232, 232)).resize((256, 256), Image.LANCZOS)
+        v.save(os.path.join(WEAR_OUT, f"wear_{idx:02d}.png"))
+        idx += 1
     print(f"Sliced {idx} AI car wear textures into {WEAR_OUT}")
 
 
 def slice_ads():
     os.makedirs(AD_OUT, exist_ok=True)
-    f_big = ImageFont.truetype(FONT_B, 34)
-    f_sub = ImageFont.truetype(FONT_R, 21)
+    f_big = ImageFont.truetype(FONT_B, 33)
+    f_sub = ImageFont.truetype(FONT_R, 20)
+    f_bdg = ImageFont.truetype(FONT_B, 18)
     idx = 0
     for p in AD_SHEETS:
         im = Image.open(p).convert("RGB")
@@ -120,19 +139,28 @@ def slice_ads():
         cw, ch = w // 5, h // 5
         for r in range(5):
             for c in range(5):
-                tile = im.crop((c * cw + 6, r * ch + 6, (c + 1) * cw - 6, (r + 1) * ch - 6)).resize((512, 256), Image.LANCZOS)
+                tile = im.crop((c * cw + 8, r * ch + 8, (c + 1) * cw - 8, (r + 1) * ch - 8)).resize((512, 256), Image.LANCZOS)
                 dr = ImageDraw.Draw(tile, "RGBA")
-                # Dark bottom banner for crisp Macedonian Cyrillic text
-                dr.rectangle((0, 162, 512, 256), fill=(12, 16, 24, 205))
-                dr.rectangle((0, 160, 512, 164), fill=(255, 210, 60, 240))
+                bg, acc, tcol, scol = STYLES[idx % len(STYLES)]
+                # Funky outer accent frame + bottom banner
+                dr.rectangle((0, 0, 511, 255), outline=acc, width=5)
+                dr.rectangle((5, 162, 506, 250), fill=bg)
+                dr.rectangle((5, 158, 506, 164), fill=acc)
+                # Corner promo badge on every other ad
+                if idx % 2 == 0:
+                    bdg = BADGES[idx % len(BADGES)]
+                    dr.rounded_rectangle((394, 12, 498, 46), radius=8, fill=acc, outline=(20, 20, 24, 255), width=2)
+                    bw = dr.textlength(bdg, font=f_bdg)
+                    dr.text((446 - bw / 2, 18), bdg, font=f_bdg, fill=(18, 18, 22, 255))
                 title, sub = ADS[idx]
                 tw = dr.textlength(title, font=f_big)
                 sw = dr.textlength(sub, font=f_sub)
-                dr.text(((512 - tw) / 2, 170), title, font=f_big, fill=(255, 232, 95, 255))
-                dr.text(((512 - sw) / 2, 216), sub, font=f_sub, fill=(242, 246, 255, 255))
+                dr.text(((512 - tw) / 2 + 2, 171), title, font=f_big, fill=(0, 0, 0, 160))
+                dr.text(((512 - tw) / 2, 169), title, font=f_big, fill=tcol)
+                dr.text(((512 - sw) / 2, 214), sub, font=f_sub, fill=scol)
                 tile.save(os.path.join(AD_OUT, f"ad_{idx:02d}.png"))
                 idx += 1
-    print(f"Sliced {idx} AI Macedonian billboard ads into {AD_OUT}")
+    print(f"Sliced {idx} styled AI Macedonian billboard ads into {AD_OUT}")
 
 
 if __name__ == "__main__":

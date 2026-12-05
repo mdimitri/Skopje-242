@@ -1531,8 +1531,8 @@ class Renderer:
                     frame, y = (3 if int(p.anim) & 1 else 0), 0.0
                 elif p.mode == "play":                             # kids: tap / kick pose, jump, standing, walking or running
                     frame, y = (p.atk_kind if p.atk_t > 0 else 16 if p.hy > 0 else 12 if not (p.vx or p.vy) else self._gait(p.arch, p.anim, p.traffic_run)), p.hy
-                elif p.v < 0.1 and p.mode not in ("flee", "brawl"):
-                    frame, y = 12, 0.0                             # standing still: arms down
+                elif (p.v < 0.1 or (p.mode == "queue" and getattr(p, "bus_role", "stand") == "stand")) and p.mode not in ("flee", "brawl"):
+                    frame, y = 12, 0.0                             # standing still: legs straight, arms down
                 else:
                     rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
                     running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run

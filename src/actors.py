@@ -295,7 +295,17 @@ def reach(b, x, y):
     bus, a lorry), whose middle is nowhere near its door."""
     if vehicles.HALF_L[b.kind] > 3.5:
         dx_, dy_ = door_point(b, 0.4)
-        return math.hypot(x - dx_, y - dy_) - 0.5
+        best = math.hypot(x - dx_, y - dy_) - 0.5
+        if vehicles.STYLE[b.kind] == "bus":
+            # Allow entering a bus from its right front 1/3 passenger door zone
+            hl = vehicles.HALF_L[b.kind]
+            W = CIRC[b.kind][1]
+            fx, fy = math.cos(b.h), math.sin(b.h)
+            rx, ry = -math.sin(b.h), math.cos(b.h)
+            t = max(hl * 0.15, min(hl * 0.92, (x - b.x) * fx + (y - b.y) * fy))
+            px, py = b.x + fx * t + rx * (W + 0.4), b.y + fy * t + ry * (W + 0.4)
+            best = min(best, math.hypot(x - px, y - py) - 0.5)
+        return best
     L = CIRC[b.kind][0]
     fx, fy = math.cos(b.h), math.sin(b.h)
     t = max(-L, min(L, (x - b.x) * fx + (y - b.y) * fy))
