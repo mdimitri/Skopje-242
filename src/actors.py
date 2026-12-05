@@ -2243,6 +2243,8 @@ class Peds:
         dx, dy = wx - p.x, wy - p.y
         distance = math.hypot(dx, dy)
         vv = p.v * 1.25
+        if getattr(self, "raining", False) and (p.pid % 10) >= 8:
+            vv *= 1.85                                           # 20% of peds have no umbrella and run in the rain
         if w.hilly:
             p.gr_t = getattr(p, "gr_t", (id(p) >> 4) % 33 * 0.01) - dt
             if p.gr_t <= 0.0 or not hasattr(p, "gr_k"):

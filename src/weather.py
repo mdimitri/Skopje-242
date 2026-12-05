@@ -259,3 +259,37 @@ def draw_flash(sw, sh, flash, dark):
         return
     a = int((75 + 45 * dark) * min(1.0, flash))
     rl.draw_rectangle(0, 0, sw, sh, rl.Color(215, 232, 255, a))
+
+
+def _pn_hash(ix, iz):
+    v = math.sin(ix * 127.1 + iz * 311.7) * 43758.5453
+    return v - math.floor(v)
+
+
+def _pn_val(x, z):
+    ix, iz = math.floor(x), math.floor(z)
+    fx, fz = x - ix, z - iz
+    fx = fx * fx * (3.0 - 2.0 * fx)
+    fz = fz * fz * (3.0 - 2.0 * fz)
+    a = _pn_hash(ix, iz) + (_pn_hash(ix + 1, iz) - _pn_hash(ix, iz)) * fx
+    b = _pn_hash(ix, iz + 1) + (_pn_hash(ix + 1, iz + 1) - _pn_hash(ix, iz + 1)) * fx
+    return a + (b - a) * fz
+
+
+def _smoothstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def puddle_at(x, z, wet):
+    """Exact CPU mirror of GLSL SOLID_FS road puddle core (0..1) so cars only splash strongly in puddles."""
+    if wet <= 0.15:
+        return 0.0
+    macro = _pn_val(x * 0.0018 + 3.7, z * 0.0018 - 5.1) * 0.65 + _pn_val(x * 0.0062 - 8.3, z * 0.0062 + 4.4) * 0.35
+    scale = 0.15
+    n = (_pn_val(x * scale, z * scale) * 0.46
+         + _pn_val(x * scale * 2.4 + 11.3, z * scale * 2.4 + 11.3) * 0.27
+         + _pn_val(x * scale * 5.7 + 27.9, z * scale * 5.7 + 27.9) * 0.17
+         + _pn_val(x * scale * 13.0 + 51.2, z * scale * 13.0 + 51.2) * 0.10)
+    t = 0.68 - 0.19 * wet + (0.5 - macro) * 0.14
+    return _smoothstep(t, t + 0.055, n) * _smoothstep(0.15, 0.55, wet)

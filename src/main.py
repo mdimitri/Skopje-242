@@ -2872,6 +2872,8 @@ def main():
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
+        if getattr(sim, "peds", None) is not None:
+            sim.peds.raining = (not indoor_) and (wx.rain > 0.15)
         wx.advance_thunder(dt)
         th_ = wx.pop_thunder()
         if th_ is not None and not indoor_:
@@ -2880,8 +2882,8 @@ def main():
             if tdist_ < 95.0:
                 shake = max(shake, 0.25 * (1.0 - tdist_ / 95.0))
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun)
-        if not indoor_ and wx.wetness > 0.25:
-            # Speed-scaled water spray clouds from rear wheels of moving cars on wet roads
+        if not indoor_ and wx.wetness > 0.20:
+            # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
             for _vc in _sp_cars:
                 _spd = abs(getattr(_vc, "v", getattr(_vc, "speed", 0.0)))
@@ -2889,15 +2891,21 @@ def main():
                     continue
                 if abs(_vc.x - cam_x) > 75.0 or abs(_vc.y - cam_y) > 75.0:
                     continue
-                if random.random() < min(0.95, (_spd - 3.5) * 0.055 * wx.wetness):
-                    _hl = vehicles.HALF_L[_vc.kind] * 0.72
-                    _hw = vehicles.HALF_W[_vc.kind] * 0.85
-                    _ca, _sa = math.cos(_vc.h), math.sin(_vc.h)
-                    for _side in (-1.0, 1.0):
-                        _wx = _vc.x - _ca * _hl - _sa * _hw * _side
-                        _wy = _vc.y - _sa * _hl + _ca * _hw * _side
-                        particles.splash(_wx, _wy, -_ca * _spd * 0.22 - _sa * _side * 0.9,
-                                         -_sa * _spd * 0.22 + _ca * _side * 0.9, _spd, sim.clock.dark, wx.wetness)
+                _hl = vehicles.HALF_L[_vc.kind] * 0.72
+                _hw = vehicles.HALF_W[_vc.kind] * 0.85
+                _ca, _sa = math.cos(_vc.h), math.sin(_vc.h)
+                _cvx, _cvz = _ca * _spd, _sa * _spd
+                for _side in (-1.0, 1.0):
+                    _wx = _vc.x - _ca * _hl - _sa * _hw * _side
+                    _wy = _vc.y - _sa * _hl + _ca * _hw * _side
+                    _pud = weather_mod.puddle_at(_wx, _wy, wx.wetness)
+                    if _pud > 0.12:
+                        if random.random() < min(0.95, (_spd - 3.5) * 0.065 * _pud):
+                            particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
+                                             _spd, sim.clock.dark, wx.wetness * (0.5 + 0.5 * _pud), True)
+                    elif _spd > 14.0 and random.random() < 0.07 * wx.wetness:
+                        particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
+                                         _spd, sim.clock.dark, wx.wetness, False)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")

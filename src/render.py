@@ -1534,7 +1534,8 @@ class Renderer:
                 elif p.v < 0.1 and p.mode not in ("flee", "brawl"):
                     frame, y = 12, 0.0                             # standing still: arms down
                 else:
-                    running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None
+                    rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
+                    running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run
                     frame, y = self._gait(p.arch, p.anim, running), (p.hy if p.vault > 0.0 else 0.0)
                     if p.vault > 0.0 and p.vault_up:
                         frame = 17 if running and p.arch in characterart.DESIGNS else 16
@@ -1551,8 +1552,11 @@ class Renderer:
                     frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
                 elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
                     frame, lean, y = 4, -0.72, -0.3
+                umb_id = (p.pid % 16) if (getattr(sim.peds, "raining", False) and (p.pid % 10) < 8
+                                          and p.mode == "walk" and p.pose is None and p.down_t <= 0.0 and p.vault <= 0.0
+                                          and p.arch not in vehicles.RIDERS) else -1
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
-                             None, id(p) if id(p) in hose_crew else None))
+                             None, id(p) if id(p) in hose_crew else None, umb_id))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         dogs = getattr(sim, "dogs", None)
@@ -1966,3 +1970,10 @@ class Renderer:
                     rl.draw_cylinder_ex(V3(hx + c * 0.10, hy - 0.018, hz + s * 0.10),
                                         V3(hx + c * 0.24, hy - 0.025, hz + s * 0.24),
                                         0.030, 0.020, 8, rl.Color(207, 165, 72, 255))
+                if len(ex) > 4 and ex[4] >= 0:
+                    umbs = gl3d.umbrella_models()
+                    um = umbs[ex[4] % len(umbs)]
+                    if um is not None:
+                        uh = y + 1.66 * gl3d.ped_scale(arch)
+                        uM = rigid_mat(x, uh, z, h, -0.14, 0.0)
+                        draw_mesh(um.meshes[0], um.materials[0], uM)

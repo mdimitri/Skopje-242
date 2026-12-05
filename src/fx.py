@@ -41,13 +41,24 @@ class Particles:
         c = int(210 - 170 * dark)
         self.emit("s", x, z, y, vx * 0.2, vz * 0.2, 1.2, n, 0.7 * big, 1.6 + dark, (c, c, c), 0.6, 2.4)
 
-    def splash(self, x, z, vx=0.0, vz=0.0, speed=10.0, dark=0.0, wet=1.0):
-        """Water spray cloud kicked up by car wheels driving through puddles at speed."""
-        s = min(1.8, max(0.25, (speed - 3.0) / 14.0)) * wet
-        c = int(225 - 110 * dark)
-        col = (int(c * 0.90), int(c * 0.96), min(255, int(c * 1.06)))
-        self.emit("s", x, z, 0.25, vx, vz, 1.1 + 1.4 * s, 1, 0.32 + 0.48 * s, 0.35 + 0.35 * s,
-                  col, 0.55 + 1.1 * s, 2.4, -3.5)
+    def splash(self, x, z, car_vx=0.0, car_vz=0.0, side_x=0.0, side_z=0.0, speed=10.0, dark=0.0, wet=1.0, in_puddle=True):
+        """Water spray cloud kicked up by car wheels: velocity relative to car speed, strong only in puddles."""
+        if not in_puddle:
+            # Wet asphalt outside a puddle: faint fine tyre mist only at higher speeds
+            c = int(205 - 95 * dark)
+            self.emit("s", x, z, 0.18, car_vx * 0.45, car_vz * 0.45, 0.5 + 0.04 * speed, 1,
+                      0.22 + 0.012 * speed, 0.22, (int(c * 0.92), int(c * 0.96), min(255, int(c * 1.04))),
+                      0.35, 1.8, -2.5)
+            return
+        s = min(2.0, max(0.25, (speed - 3.0) / 14.0)) * wet
+        c = int(230 - 110 * dark)
+        col = (int(c * 0.90), int(c * 0.96), min(255, int(c * 1.08)))
+        # Splash carries forward momentum relative to the car + outward/upward kick proportional to speed
+        vx = car_vx * 0.55 + side_x * (0.7 + 0.13 * speed)
+        vz = car_vz * 0.55 + side_z * (0.7 + 0.13 * speed)
+        vy = 0.75 + 0.16 * speed * wet
+        self.emit("s", x, z, 0.24, vx, vz, vy, 1, 0.34 + 0.46 * s, 0.32 + 0.36 * s,
+                  col, 0.45 + 0.95 * s, 2.5, -4.2)
 
     def sparks(self, x, z, n=8, y=0.8):
         self.emit("k", x, z, y, 0, 0, 2.5, n, 0.14, 0.45, (255, 220, 120), 5.0, 0.6, -9.0)

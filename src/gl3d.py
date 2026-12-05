@@ -3897,11 +3897,15 @@ float _pnVal(vec2 p) {
              mix(_pnHash(i + vec2(0.0, 1.0)), _pnHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 vec2 puddleField(vec2 p, float wet, float scale, float bias, float thresh) {
-  float n = _pnVal(p * scale) * 0.54
-          + _pnVal(p * (scale * 2.35) + 11.3) * 0.30
-          + _pnVal(p * (scale * 5.6) + 27.9) * 0.16
+  // Macro 1x1km regional density variation + 4-octave multi-scale randomness
+  float macro = _pnVal(p * 0.0018 + vec2(3.7, -5.1)) * 0.65
+              + _pnVal(p * 0.0062 + vec2(-8.3, 4.4)) * 0.35;
+  float n = _pnVal(p * scale) * 0.46
+          + _pnVal(p * (scale * 2.4) + 11.3) * 0.27
+          + _pnVal(p * (scale * 5.7) + 27.9) * 0.17
+          + _pnVal(p * (scale * 13.0) + 51.2) * 0.10
           + bias;
-  float t = thresh - 0.18 * wet;
+  float t = thresh - 0.19 * wet + (0.5 - macro) * 0.14;
   float halo = smoothstep(t - 0.09, t + 0.02, n) * smoothstep(0.02, 0.25, wet);
   float core = smoothstep(t, t + 0.055, n) * smoothstep(0.15, 0.55, wet);
   return vec2(halo, core);
@@ -4184,8 +4188,10 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       // Grass medians/parks: damp darker green + transparent shallow rainwater layer on top of grass
       c *= mix(1.0, 0.84, wetInfo.x * grass);
       // Strictly separate puddle domains: asphalt roads, raised sidewalks/islands, and grass (never crossing curbs!)
-      // Asphalt puddles bias toward worn cracks and grain dips; sidewalk & grass puddles are independent.
-      float asphaltBias = crack * 0.16 + (0.5 - grain.r) * 0.15;
+      // Asphalt puddles bias ~30% more toward road edges/gutters & cracks while keeping random pools in the middle.
+      float edgeGrad = clamp(length(vec2(dFdx(road), dFdy(road))) * 16.0, 0.0, 1.0);
+      float edgeBias = edgeGrad * 0.14 * (0.4 + 0.6 * _pnVal(wpos * 0.08 + 5.3));
+      float asphaltBias = crack * 0.15 + (0.5 - grain.r) * 0.14 + edgeBias;
       vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.68) * road;
       vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.34, (0.5 - grain.r) * 0.14, 0.75) * sw;
       vec2 pfGr = puddleField(wpos + vec2(83.1, -47.5), wetInfo.x, 0.24, (0.5 - grain.r) * 0.16, 0.71) * grass;
@@ -4543,6 +4549,75 @@ def apply_ground_detail(model):
         model.materials[0].maps[2].texture = d[3]
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
+
+
+# ------------------------------------------------------------------ pedestrian umbrellas (cached low-poly pool)
+_UMBRELLAS = None
+# (radius, dome_h, design, col_a, col_b): designs = "solid", "stripe", "rim", "rainbow"
+_UMB_SPECS = (
+    (0.56, 0.20, "solid", (28, 30, 36), (28, 30, 36)),
+    (0.62, 0.22, "solid", (26, 48, 92), (26, 48, 92)),
+    (0.52, 0.18, "solid", (175, 34, 42), (175, 34, 42)),
+    (0.58, 0.21, "stripe", (195, 38, 44), (236, 236, 238)),
+    (0.54, 0.19, "solid", (215, 175, 32), (215, 175, 32)),
+    (0.64, 0.23, "stripe", (32, 62, 128), (235, 238, 244)),
+    (0.48, 0.17, "solid", (36, 112, 68), (36, 112, 68)),
+    (0.56, 0.20, "rim", (42, 44, 52), (220, 62, 68)),
+    (0.50, 0.18, "stripe", (218, 98, 148), (244, 240, 242)),
+    (0.60, 0.22, "solid", (112, 54, 132), (112, 54, 132)),
+    (0.55, 0.20, "rainbow", (220, 50, 50), (50, 140, 220)),
+    (0.66, 0.24, "solid", (34, 38, 44), (34, 38, 44)),
+    (0.52, 0.18, "stripe", (225, 180, 36), (34, 36, 42)),
+    (0.58, 0.20, "rim", (188, 212, 232), (220, 236, 248)),
+    (0.49, 0.17, "solid", (44, 138, 168), (44, 138, 168)),
+    (0.61, 0.21, "stripe", (42, 122, 74), (232, 234, 226)),
+)
+_RAINBOW = ((215, 52, 48), (232, 138, 36), (232, 204, 44), (56, 168, 76),
+            (46, 148, 212), (76, 86, 196), (156, 68, 186), (216, 82, 148))
+
+
+def _make_umbrella(rad, dh, design, ca, cb):
+    tris, cols = [], []
+    segs = 8
+    top_y = 0.08 + dh
+    rim_y = 0.08
+    # 8-panel domed canopy (two rings: inner crown + outer skirt)
+    for i in range(segs):
+        a0, a1 = (i / segs) * math.tau, ((i + 1) / segs) * math.tau
+        c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+        if design == "rainbow":
+            col = _RAINBOW[i % 8]
+        elif design == "stripe":
+            col = ca if (i & 1) == 0 else cb
+        else:
+            col = ca
+        col_mid = tuple(int(v * 0.92) for v in col)
+        col_rim = cb if design == "rim" else tuple(int(v * 0.80) for v in col)
+        r1 = rad * 0.56
+        y1 = rim_y + dh * 0.68
+        p_top = (0.0, top_y, 0.0)
+        p_m0, p_m1 = (c0 * r1, y1, s0 * r1), (c1 * r1, y1, s1 * r1)
+        p_o0, p_o1 = (c0 * rad, rim_y, s0 * rad), (c1 * rad, rim_y, s1 * rad)
+        tris.append((p_top, p_m1, p_m0)); cols.append(col)
+        tris.append((p_m0, p_m1, p_o1)); cols.append(col_mid)
+        tris.append((p_m0, p_o1, p_o0)); cols.append(col_rim)
+    # Thin vertical shaft down to the hand
+    w = 0.018
+    for dx0, dz0, dx1, dz1 in ((-w, -w, w, -w), (w, -w, w, w), (w, w, -w, w), (-w, w, -w, -w)):
+        tris.append(((dx0, -0.52, dz0), (dx1, -0.52, dz1), (dx1, top_y + 0.04, dz1))); cols.append((38, 40, 44))
+        tris.append(((dx0, -0.52, dz0), (dx1, top_y + 0.04, dz1), (dx0, top_y + 0.04, dz0))); cols.append((38, 40, 44))
+    pos = np.array(tris, np.float32).reshape(-1, 3)
+    col = np.repeat(np.array(cols, np.float32), 3, axis=0)
+    uv = np.zeros((len(pos), 2), np.float32)
+    return make_model(pos, uv, col)
+
+
+def umbrella_models():
+    """Cached pool of 16 varied pedestrian umbrellas (built once on first rain)."""
+    global _UMBRELLAS
+    if _UMBRELLAS is None:
+        _UMBRELLAS = [_make_umbrella(*spec) for spec in _UMB_SPECS]
+    return _UMBRELLAS
 
 
 def ground_time(t):
