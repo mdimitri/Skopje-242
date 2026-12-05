@@ -5880,6 +5880,8 @@ class Sim:
         self._make_pickups()
         self._make_kiosks()
         self._make_helis()
+        if hasattr(world, "init_billboards"):
+            world.init_billboards()
         for _ in range(n_cars * 6):
             if len(self.traffic.cars) < n_cars:
                 self.traffic.spawn(sx, sy, 60, 330)

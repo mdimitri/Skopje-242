@@ -1337,7 +1337,7 @@ class Renderer:
         self._indicator_glows(cam, pk_glows)
         # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
         for bx, bz, _r, _hi, bk, seed, dx, dy in w.broken:
-            if self._in(bx, bz, rect):
+            if bk != "billboard" and self._in(bx, bz, rect):
                 key = (bk, seed % 6 if bk == "mid" else 0)
                 m = self.wreck_models.get(key)
                 if m is None and key not in self.wreck_models:
@@ -1680,11 +1680,9 @@ class Renderer:
                 for sgn in (-0.9, 0.9):
                     lx, lz = sx_ + tx_ * sgn, sy_ + ty_ * sgn
                     rl.draw_cylinder_ex(V3(lx, bgy, lz), V3(lx, bgy + 0.44, lz), 0.05, 0.05, 4, b_leg)
-        bb = getattr(self, "_billboards", None)
-        if bb is None:
-            import billboards as _bb_mod
-            bb = self._billboards = _bb_mod.Billboards(w)
-        bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0))
+        bb = getattr(w, "billboards", None)
+        if bb is not None:
+            bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0))
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air

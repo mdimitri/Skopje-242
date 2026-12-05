@@ -374,7 +374,7 @@ class Game:
             return
         s = self.sim
         gone = sorted(i for i in s.gone if isinstance(i, int))
-        brk = [[b[0], b[1], b[6], b[7]] if b[4] == "post" else [b[0], b[1]] for b in s.w.broken]
+        brk = [[b[0], b[1], b[6], b[7]] if b[4] in ("post", "billboard") else [b[0], b[1]] for b in s.w.broken]
         for key, values, limit in (("g", gone, 150), ("b", brk, 80)):
             chunk = []
             for item in values:
@@ -400,7 +400,7 @@ class Game:
                 msg = {"x": xy[0], "y": xy[1]}
                 if len(xy) == 4:
                     msg.update(dx=xy[2], dy=xy[3])
-                self._apply_brk(msg)
+                self._apply_brk(msg, late=True)
 
     def _props(self, s):
         """Trees, posts and street furniture I knocked over are broken on every other PC as well."""
@@ -410,7 +410,7 @@ class Game:
                 self._bcast({"t": "brk", "x": x, "y": y, "dx": dx, "dy": dy})
             del out[:]
 
-    def _apply_brk(self, m):
+    def _apply_brk(self, m, late=False):
         w = self.sim.w
         try:
             x, y = float(m["x"]), float(m["y"])
@@ -425,6 +425,8 @@ class Game:
                 keep, w.mp_out = w.mp_out, None                     # do not send it back
                 try:
                     w.break_point(e, fall)
+                    if late and getattr(w, "billboards", None) is not None:
+                        w.billboards.finish_fall(x, y)
                 finally:
                     w.mp_out = keep
                 self.sim.ev("prop_break", x=x, y=y, kind="mid", fly=False)

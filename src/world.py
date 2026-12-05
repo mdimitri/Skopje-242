@@ -1023,6 +1023,11 @@ class World:
         r, kind = self.tree_info(x, y)
         return treegen.leaf_col(x, y, r, kind)
 
+    def init_billboards(self):
+        if getattr(self, "billboards", None) is None:
+            from billboards import Billboards
+            self.billboards = Billboards(self)
+
     def break_point(self, e, fall=None):
         """A car knocked this tree / post / prop over: it stops colliding and its mesh triangles are hidden."""
         cg = self.cg
@@ -1048,6 +1053,10 @@ class World:
         cell = self.pgrid.get((int(e[0] // cg), int(e[1] // cg)))
         if cell and e in cell:
             cell.remove(e)
+        boards = getattr(self, "billboards", None)
+        if boards is not None and boards.break_at(e[0], e[1], direction):
+            self.broken.append((e[0], e[1], e[2], e[4], "billboard", seed, *direction))
+            return
         self.broken.append((e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
                             "tree" if tree else ("post" if hgt > 5.0 else "mid"), seed, direction[0], direction[1]))
         hx = self.hide_extra.get((e[0], e[1]))
@@ -1144,7 +1153,8 @@ class World:
 
     def hide_broken(self, pos, bb):
         """Collapse the triangles of broken props inside one chunk mesh (all 3 vertices near the prop)."""
-        near = [b for b in self.broken if bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5)]
+        near = [b for b in self.broken if b[4] != "billboard" and
+                (bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5))]
         extra = [b for b in self.broken_extra if bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5)]
         if not near and not extra:
             return pos

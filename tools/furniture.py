@@ -233,7 +233,7 @@ def parapet(x, z, yaw, length):
     return g
 
 
-STOPS = []          # real bus stops placed by build(): (x, y, road dir x, road dir y, kerb x, kerb y, name)
+STOPS = []          # shelters placed by build(): (x, y, road dir x, road dir y, kerb x, kerb y, name)
 def plan_lights(edges, inc):
     """Which junctions get traffic lights, from the road network alone: nodes joined by short links (the two halves of a boulevard
     crossing, slip roads) form one junction; it is signalised when enough significant roads / lanes meet in it for the crossing flows
@@ -718,11 +718,13 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                     rx, ry = dy * side, -dx * side
                     off = w / 2 + 2.3
                     px, py = x + rx * off, y + ry * off
-                    if ok(px, py) and not_building(px, py) and not_building(px + rx * 1.2, py + ry * 1.2):
-                        put(bus_shelter(px, py, math.atan2(dy, dx) + (math.pi if side < 0 else 0.0)), px, py)
+                    if (ok(px, py) and not_building(px, py) and not_building(px + rx * 1.2, py + ry * 1.2)
+                            and put(bus_shelter(px, py, math.atan2(dy, dx) + (math.pi if side < 0 else 0.0)), px, py)):
                         if put(sign(px + dx * 2.2, py + dy * 2.2, rx, ry, "bus"), px + dx * 2.2, py + dy * 2.2):
                             posts.append(sp(px + dx * 2.2, py + dy * 2.2, 0.16, 3.4))
                         posts += [(px + dx * 2.3, py + dy * 2.3, 0.25), (px - dx * 2.3, py - dy * 2.3, 0.25)]
+                        STOPS.append((round(px, 1), round(py, 1), round(dx, 3), round(dy, 3),
+                                      round(x + rx * (w / 2 - 1.2), 1), round(y + ry * (w / 2 - 1.2), 1), ""))
                         counts["stops"] += 1
                 s += r.uniform(110, 200)
         if e["drive"] and not e["bridge"] and L > 30 and cls in RANK:      # one-way streets: the sign where they start, no entry where they end
