@@ -41,6 +41,14 @@ class Particles:
         c = int(210 - 170 * dark)
         self.emit("s", x, z, y, vx * 0.2, vz * 0.2, 1.2, n, 0.7 * big, 1.6 + dark, (c, c, c), 0.6, 2.4)
 
+    def splash(self, x, z, vx=0.0, vz=0.0, speed=10.0, dark=0.0, wet=1.0):
+        """Water spray cloud kicked up by car wheels driving through puddles at speed."""
+        s = min(1.8, max(0.25, (speed - 3.0) / 14.0)) * wet
+        c = int(225 - 110 * dark)
+        col = (int(c * 0.90), int(c * 0.96), min(255, int(c * 1.06)))
+        self.emit("s", x, z, 0.25, vx, vz, 1.1 + 1.4 * s, 1, 0.32 + 0.48 * s, 0.35 + 0.35 * s,
+                  col, 0.55 + 1.1 * s, 2.4, -3.5)
+
     def sparks(self, x, z, n=8, y=0.8):
         self.emit("k", x, z, y, 0, 0, 2.5, n, 0.14, 0.45, (255, 220, 120), 5.0, 0.6, -9.0)
 

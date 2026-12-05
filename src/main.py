@@ -2866,13 +2866,38 @@ def main():
         if lod:
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
-            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark)
+            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud)
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult)
+        wx.advance_thunder(dt)
+        th_ = wx.pop_thunder()
+        if th_ is not None and not indoor_:
+            tdx_, tdy_, tdist_ = th_
+            aud.at("thunder", fx + tdx_, fy + tdy_, min(1.0, 1.15 - tdist_ / 360.0), rng.uniform(0.84, 1.12), "ambient", maxd=500.0, ref=120.0)
+            if tdist_ < 95.0:
+                shake = max(shake, 0.25 * (1.0 - tdist_ / 95.0))
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun)
+        if not indoor_ and wx.wetness > 0.25:
+            # Speed-scaled water spray clouds from rear wheels of moving cars on wet roads
+            _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
+            for _vc in _sp_cars:
+                _spd = abs(getattr(_vc, "speed", 0.0))
+                if _spd < 4.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
+                    continue
+                if abs(_vc.x - cam_x) > 75.0 or abs(_vc.y - cam_y) > 75.0:
+                    continue
+                if random.random() < min(0.95, (_spd - 3.5) * 0.055 * wx.wetness):
+                    _hl = vehicles.HALF_L[_vc.kind] * 0.72
+                    _hw = vehicles.HALF_W[_vc.kind] * 0.85
+                    _ca, _sa = math.cos(_vc.ang), math.sin(_vc.ang)
+                    for _side in (-1.0, 1.0):
+                        _wx = _vc.x - _ca * _hl - _sa * _hw * _side
+                        _wy = _vc.y - _sa * _hl + _ca * _hw * _side
+                        particles.splash(_wx, _wy, -_ca * _spd * 0.22 - _sa * _side * 0.9,
+                                         -_sa * _spd * 0.22 + _ca * _side * 0.9, _spd, sim.clock.dark, wx.wetness)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")
@@ -2917,7 +2942,9 @@ def main():
             if cfg.get("smog", 1) and not sf_on:
                 guard.run("dust", sim.works.draw_dust, cam, cam_x, cam_y, sw, sh, t_game, world.ground_y(cam_x, cam_y), ppm)
             if not indoor_ and (wx.cloud > 0.02 or wx.rain > 0.02):
+                guard.run("lightning", weather_mod.draw_lightning, cam, wx, fx, fy, world.ground_y, sw, sh, sim.clock.dark)
                 guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark)
+                weather_mod.draw_flash(sw, sh, wx.flash, sim.clock.dark)
             if present.dof:                             # depth of field blurs only the world: the texts and markers from here on go to the sharp HUD layer
                 present.ui_layer()
             if indoor_:

@@ -105,7 +105,7 @@ class SunShadow:
         except Exception as e:  # noqa: BLE001 - no shadows rather than no game
             print(f"[gfx] sun shadows off: {e}")
 
-    def update(self, hour, cx, cz, dark=0.0):
+    def update(self, hour, cx, cz, dark=0.0, cloud=0.0):
         """Call once per frame before drawing (outside any texture mode): moves the sun and redraws the map when needed."""
         if not (self.ok and self.enabled):
             if self.strength:
@@ -113,7 +113,7 @@ class SunShadow:
                 gl3d.set_sun(self.L if self.L is not None else gl3d.SUN, 0.0, np.eye(4), 1.0 / SIZE, 0.0)
             return
         L, e = sun_at(hour)
-        k = strength_at(hour, dark)                         # no sun shadows once the game clock says it is getting dark
+        k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
         if k <= 0.005:                                      # night: no sun shadows to cast, skip 2048x2048 shadow map work
             self.job = None
             if self.strength > 0.0:
