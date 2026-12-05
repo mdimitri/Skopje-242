@@ -49,16 +49,17 @@ class Weather:
                     break
                 acc += dur
 
-        # Smooth transitions
-        k = min(1.0, dt * 0.28)
+        # Smooth transitions (fast ramp when forced to Always Rain in menu)
+        k = min(1.0, dt * (1.2 if mode == 2 else 0.28))
         self.cloud += (tgt_c - self.cloud) * k
-        self.rain += (tgt_r - self.rain) * min(1.0, dt * 0.35)
+        self.rain += (tgt_r - self.rain) * min(1.0, dt * (1.5 if mode == 2 else 0.35))
         if self.rain > 0.05:
             # Ground wets quickly during rain
-            self.wetness = min(1.0, self.wetness + dt * 0.14 * self.rain)
+            wet_rate = 0.85 if mode == 2 else 0.22
+            self.wetness = min(1.0, self.wetness + dt * wet_rate * self.rain)
         else:
             # Ground dries more slowly after rain stops (faster when forced off)
-            dry = 0.55 if mode == 0 else 0.035
+            dry = 0.85 if mode == 0 else 0.035
             self.wetness = max(0.0, self.wetness - dt * dry)
 
         if self.cloud < 0.002:
@@ -70,19 +71,13 @@ class Weather:
 
 
 def draw_rain(sw, sh, t, rain, cloud, dark):
-    """Cheap 2D atmospheric haze and rain streaks (skipped completely when dry)."""
-    if cloud > 0.02:
-        # Cool overcast / rainy atmospheric tint
-        a = min(72, int((26.0 * cloud + 24.0 * rain) * (1.0 - 0.35 * dark)))
-        if a > 0:
-            c = (95, 108, 126) if dark < 0.5 else (28, 36, 52)
-            rl.draw_rectangle(0, 0, sw, sh, rl.Color(c[0], c[1], c[2], a))
+    """Cheap 2D rain streaks (no milky grey full-screen washout; keeps wet contrast crisp)."""
     if rain <= 0.02:
         return
-    # Deterministic screen-space rain streaks: ~140 lines max, <0.05 ms on GPU
+    # Deterministic screen-space rain streaks: ~150 lines max, <0.05 ms on GPU
     count = int(45 + 115 * rain)
-    alpha = min(165, int((70 + 85 * rain) * (1.0 - 0.25 * dark)))
-    col = rl.Color(195, 212, 232, alpha) if dark < 0.5 else rl.Color(145, 168, 200, alpha)
+    alpha = min(155, int((65 + 80 * rain) * (1.0 - 0.2 * dark)))
+    col = rl.Color(210, 224, 240, alpha) if dark < 0.5 else rl.Color(155, 180, 215, alpha)
     speed = 1150.0 + 350.0 * rain
     dx = -10.0 - 8.0 * rain
     dy = 34.0 + 22.0 * rain
