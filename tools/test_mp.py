@@ -21,7 +21,7 @@ pump([h] + g, 3, lambda: len(h.players) == 4 and all(s.state == "lobby" for s in
 assert len(h.players) == 4 and all(s.state == "lobby" for s in g[:3]), (h.players, [s.state for s in g])
 assert sorted(p["name"] for p in h.players.values()) == ["Ана", "Кико", "Мартин", "Мартин2"], h.players
 g[3].join({"addr": ["127.0.0.1", h.net.port], "lan": True}); pump([h] + g, 2)
-assert g[3].state == "closed" and g[3].error == "Игрот е полн", (g[3].state, g[3].error)
+assert g[3].state == "closed" and g[3].error == "Собата е полна", (g[3].state, g[3].error)
 g[0].send_chat("Ајде кај Кале"); g[1].set_color(0); g[1].set_color(1)
 for spawn in range(len(places.FALLBACK)):
     ff = bool(spawn & 1)
