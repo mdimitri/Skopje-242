@@ -3904,10 +3904,10 @@ vec2 puddleField(vec2 p, float wet, float scale, float bias, float thresh) {
   // Macro 1x1km regional density variation + 4-octave multi-scale randomness
   float macro = _pnVal(p * 0.0018 + vec2(3.7, -5.1)) * 0.65
               + _pnVal(p * 0.0062 + vec2(-8.3, 4.4)) * 0.35;
-  float n = _pnVal(p * scale) * 0.46
-          + _pnVal(p * (scale * 2.4) + 11.3) * 0.27
-          + _pnVal(p * (scale * 5.7) + 27.9) * 0.17
-          + _pnVal(p * (scale * 13.0) + 51.2) * 0.10
+  float n = _pnVal(p * scale) * 0.54
+          + _pnVal(p * (scale * 2.4) + 11.3) * 0.29
+          + _pnVal(p * (scale * 5.7) + 27.9) * 0.12
+          + _pnVal(p * (scale * 13.0) + 51.2) * 0.05
           + bias;
   float t = thresh - 0.19 * wet + (0.5 - macro) * 0.14;
   float halo = smoothstep(t - 0.09, t + 0.02, n) * smoothstep(0.02, 0.25, wet);
@@ -4115,7 +4115,7 @@ void main(){
       c = mix(c, c * vec3(0.68, 0.60, 0.50), pfG.y * 0.65);
       nb = mix(nb, rainRippleN(n0, wpos, rainPuddle), rainPuddle);
       rough = mix(rough, 0.26, wetInfo.x * max(paved, ground * 0.5));
-      rough = mix(rough, 0.04, rainPuddle);
+      rough = mix(rough, 0.02, rainPuddle);
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
@@ -4215,7 +4215,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
       float wetSurf = max(road, sw);
       rough = mix(rough, 0.26, wetInfo.x * wetSurf);
-      rough = mix(rough, 0.04, rainPuddle);
+      rough = mix(rough, 0.02, rainPuddle);
       // Lane paint / zebras keep crisp visibility under a thin wet film; grass puddles stay transparent reflective water
       float paint = flat_ * (1.0 - road) * (1.0 - sw) * (1.0 - grass);
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
