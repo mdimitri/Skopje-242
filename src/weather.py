@@ -1,5 +1,6 @@
-"""Skopje weather cycle: clear -> overcast -> rain -> drying, plus cheap 2D rain streaks and haze."""
+"""Skopje weather cycle: clear -> overcast -> rain -> drying, plus cheap 2D rain streaks, lightning and haze."""
 import math
+import random
 import pyray as rl
 
 # (name, duration_s, target_cloud, target_rain)
@@ -21,13 +22,24 @@ class Weather:
         self.rain = 0.0
         self.wetness = 0.0
         self.phase = "clear"
+        self.flash = 0.0
+        self._flash_t = 0.0
+        self._flash_dur = 0.0
+        self._bolt = None
+        self._thunder_cd = 6.0
+        self._boom = None
+        self._rng = random.Random(242)
 
     def reset(self, mode=1):
         if mode == 2:
             self.cloud, self.rain, self.wetness, self.phase = 1.0, 0.85, 1.0, "rain"
+            self._thunder_cd = self._rng.uniform(2.5, 6.0)
         elif mode == 0:
             self.cloud = self.rain = self.wetness = 0.0
             self.phase = "clear"
+            self.flash = 0.0
+            self._bolt = None
+            self._boom = None
 
     def update(self, dt, mode=1, time_mult=0.5):
         """mode: 0 = off (clear), 1 = automatic cycle, 2 = always rain."""
@@ -68,6 +80,56 @@ class Weather:
             self.rain = 0.0
         if self.wetness < 0.002:
             self.wetness = 0.0
+
+        # Heavy rain -> occasional lightning strikes and delayed thunder
+        if self.rain >= 0.55 and mode != 0:
+            self._thunder_cd -= dt
+            if self._thunder_cd <= 0.0:
+                heavy = max(0.0, min(1.0, (self.rain - 0.55) / 0.30))
+                self._thunder_cd = self._rng.uniform(7.5, 17.0) * (1.15 - 0.35 * heavy)
+                ang = self._rng.uniform(0.0, math.tau)
+                dist = self._rng.uniform(45.0, 210.0)
+                dx, dy = math.cos(ang) * dist, math.sin(ang) * dist
+                self._flash_t = 0.0
+                self._flash_dur = 0.36
+                self._bolt = [dx, dy, self._rng.randrange(1 << 20), 0.26]
+                self._boom = [0.22 + dist / 340.0, dx, dy, dist]
+        else:
+            self._thunder_cd = min(self._thunder_cd, 4.0)
+
+        if self._flash_dur > 0.0:
+            u = self._flash_t / self._flash_dur
+            if u >= 1.0:
+                self.flash = 0.0
+                self._flash_dur = 0.0
+            else:
+                # Double-flicker envelope: sharp initial spike + secondary restrike
+                p1 = max(0.0, 1.0 - u / 0.28)
+                p2 = 0.72 * max(0.0, 1.0 - abs(u - 0.36) / 0.18) if 0.18 < u < 0.54 else 0.0
+                tail = max(0.0, 0.35 * (1.0 - (u - 0.54) / 0.46)) if u >= 0.54 else 0.0
+                self.flash = max(p1, p2, tail)
+                self._flash_t += dt
+        else:
+            self.flash = 0.0
+
+        if self._bolt is not None:
+            self._bolt[3] -= dt
+            if self._bolt[3] <= 0.0:
+                self._bolt = None
+
+    def pop_thunder(self):
+        """Return (dx, dy, dist) when a delayed thunderclap should sound, else None."""
+        if self._boom is None:
+            return None
+        if self._boom[0] > 0.0:
+            return None
+        _, dx, dy, dist = self._boom
+        self._boom = None
+        return dx, dy, dist
+
+    def advance_thunder(self, dt):
+        if self._boom is not None:
+            self._boom[0] -= dt
 
 
 def draw_rain(sw, sh, t, rain, cloud, dark):
@@ -130,3 +192,67 @@ def draw_rain(sw, sh, t, rain, cloud, dark):
         rl.draw_circle(x, y, rad, rl.Color(175, 196, 222, body_a))
         rl.draw_circle_lines(x, y, rad, rl.Color(210, 228, 248, int(52 * fade)))
         rl.draw_circle(int(x - rad * 0.28), int(y - rad * 0.30), max(1.2, rad * 0.28), rl.Color(240, 248, 255, rim_a))
+
+
+def draw_lightning(cam, wx, fx, fy, ground_y, sw, sh, dark):
+    """Draw active 3D lightning bolt + ground glow, and return flash alpha (0..1)."""
+    bolt = getattr(wx, "_bolt", None)
+    if bolt is None:
+        return
+    import raylib as RL
+    dx, dy, seed, ttl = bolt
+    k = min(1.0, max(0.0, ttl / 0.26))
+    bx, bz = fx + dx, fy + dy
+    gy = ground_y(bx, bz)
+    top_y = gy + 115.0
+    rng = random.Random(seed)
+    pts = [(bx, top_y, bz)]
+    segs = 11
+    cx, cz = bx, bz
+    for i in range(1, segs):
+        f = i / segs
+        cx = bx + rng.uniform(-7.5, 7.5) * (1.0 - 0.5 * f)
+        cz = bz + rng.uniform(-7.5, 7.5) * (1.0 - 0.5 * f)
+        pts.append((cx, top_y + (gy - top_y) * f, cz))
+    pts.append((bx, gy, bz))
+
+    branches = []
+    for i in range(2, segs - 2, 3):
+        px, py, pz = pts[i]
+        bpts = [(px, py, pz)]
+        bdx, bdz = rng.uniform(-12.0, 12.0), rng.uniform(-12.0, 12.0)
+        for j in range(1, 4):
+            bpts.append((px + bdx * (j / 3.0) + rng.uniform(-2.0, 2.0),
+                         py - 12.0 * j,
+                         pz + bdz * (j / 3.0) + rng.uniform(-2.0, 2.0)))
+        branches.append(bpts)
+
+    rl.begin_mode_3d(cam)
+    RL.rlSetTexture(0)
+    RL.rlDisableDepthMask()
+    RL.rlBegin(RL.RL_LINES)
+    a_glow = int(170 * k)
+    a_core = int(255 * k)
+    for ox, oz in ((0.0, 0.0), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.35), (0.0, -0.35)):
+        RL.rlColor4ub(160, 205, 255, a_glow if (ox or oz) else a_core)
+        for i in range(len(pts) - 1):
+            p0, p1 = pts[i], pts[i + 1]
+            RL.rlVertex3f(p0[0] + ox, p0[1], p0[2] + oz)
+            RL.rlVertex3f(p1[0] + ox, p1[1], p1[2] + oz)
+    RL.rlColor4ub(185, 220, 255, int(190 * k))
+    for bpts in branches:
+        for i in range(len(bpts) - 1):
+            p0, p1 = bpts[i], bpts[i + 1]
+            RL.rlVertex3f(p0[0], p0[1], p0[2])
+            RL.rlVertex3f(p1[0], p1[1], p1[2])
+    RL.rlEnd()
+    rl.draw_cylinder(rl.Vector3(bx, gy + 0.08, bz), 5.5, 5.5, 0.05, 16, rl.Color(190, 225, 255, int(120 * k)))
+    RL.rlEnableDepthMask()
+    rl.end_mode_3d()
+
+
+def draw_flash(sw, sh, flash, dark):
+    if flash <= 0.01:
+        return
+    a = int((75 + 45 * dark) * min(1.0, flash))
+    rl.draw_rectangle(0, 0, sw, sh, rl.Color(215, 232, 255, a))

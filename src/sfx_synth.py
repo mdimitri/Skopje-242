@@ -338,6 +338,10 @@ def build():
     S["boom"] = norm(explosion(2.2, 1.0))
     S["boom_rocket"] = norm(explosion(2.2, 1.3))
     S["boom_distant"] = norm(explosion(2.4, 0.9, True))
+    t = T(3.4); n = len(t)                                                      # thunder: sharp crack then rolling low-frequency rumble
+    th_crack = filt(nz(n), 140, 2600) * E(t, 0.004, 0.14) * 1.1
+    th_rumble = filt(nz(n), 28, 220) * (E(t, 0.03, 1.35) + 0.55 * E(np.maximum(0.0, t - 0.35), 0.05, 1.45))
+    S["thunder"] = norm(reverb(sweep_lp(th_crack + th_rumble, 1600, 140), 1.4, 0.7, 900) * np.minimum(1, t / 0.01))
     t = T(1.8); y = sweep_lp(filt(nz(len(t)), 200, 7000), 6000, 500) * np.interp(t, [0, 0.05, 0.5, 1.8], [0, 1, 0.8, 0]) + 0.8 * filt(nz(len(t)), 40, 300) * E(t, 0.02, 0.5)
     S["rocket_launch"] = norm(reverb(y + 0.6 * explosion(1.8, 0.6)[:len(t)] * E(t, 0.001, 0.4), 0.6, 0.2))
     t = T(0.7); f = 3500 * np.exp(-t / 0.25) + 700                               # ricochet: the ping slides down, a tiny noise burst at the hit
