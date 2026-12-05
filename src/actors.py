@@ -8,7 +8,7 @@ import bible_lines
 import bump_lines
 import clock
 import convo
-from crosswalks import begin_frame, crosses_wall, over_budget, walk_path
+from crosswalks import begin_frame, crosses_wall, over_budget, segment_clear, walk_path
 from driving import (SIGNAL_STOP_BUFFER, TRAFFIC_SPEED_FACTOR, approach_lane, brake_speed, corridor_entry, fastest_route,
                      follow_speed, movement_lanes, turn_angle, turn_indicator, turn_lanes)
 import escride
@@ -1250,6 +1250,8 @@ class Ped:
     remote = False                  # True while a worker process owns this walker (trafficproc.py): Peds.update leaves it alone
     down_t = 0.0
     v = 1.3
+    lane_off = 0.0
+    roam_t = 0.0
 
     def __init__(self):
         Ped._n += 1
@@ -1296,6 +1298,8 @@ class Ped:
         self.vault_path = None
         self.roll_t = 0.0            # landing roll and recovery animation time remaining
         self.walk_route = []
+        self.lane_off = 0.0
+        self.roam_t = 0.0
         self.traffic_target = None
         self.traffic_wait = 0.0
         self.traffic_stall = 0.0
@@ -1506,23 +1510,60 @@ class Peds:
         self.hall = None             # f(x, y) -> True inside the GTC mall (mall.Mall.in_hall), set by main
         self._wanted_shout_t = 0.0
 
-    def _place(self, p):
-        e = self.w.edges[p.e]
-        s = p.s if p.d == 1 else e["len"] - p.s
+    def _edge_waypoint(self, e, direction, side, along, lane_off=0.0):
+        s = along if direction == 1 else e["len"] - along
         x, y, dx, dy = self.w.edge_point(e, s)
-        if p.d == -1:
+        if direction == -1:
             dx, dy = -dx, -dy
-        side = p.side
         sides = e.get("sidewalk_sides")
         if sides is not None and sides[0] != sides[1]:
-            side = p.d if sides[1] else -p.d
-        off = (half_width(e, s) + 1.0) * side if e["drive"] else 0.5 * side
+            side = direction if sides[1] else -direction
+        off = (half_width(e, s) + 1.0 + lane_off) * side if e["drive"] else (0.5 * side + lane_off * 0.45)
         return x - dy * off, y + dx * off, math.atan2(dy, dx)
+
+    def _place(self, p):
+        return self._edge_waypoint(self.w.edges[p.e], p.d, p.side, p.s, getattr(p, "lane_off", 0.0))
+
+    def _spawn_open_ground(self, px, py, sx, sy):
+        """Spawn a pedestrian on grass, dirt, or open plaza ground outside buildings."""
+        w, rng = self.w, self.rng
+        if not hasattr(w, "edges_near") or not hasattr(w, "pedestrian_ground"):
+            return None
+        if w.surface(sx, sy) != 0 or w.kerb(sx, sy) or not w.pedestrian_ground(sx, sy):
+            return None
+        nw = w.nearest_walk_point(sx, sy, 65)
+        if nw is None:
+            return None
+        ei, s0 = nw
+        wx, wy, _, _ = w.edge_point(w.edges[ei], s0)
+        if crosses_wall(w, sx, sy, wx, wy):
+            return None
+        p = Ped()
+        p.e, p.s, p.d, p.side = ei, s0, rng.choice((1, -1)), rng.choice((-1, 1))
+        p.arch = rng.choices(range(vehicles.PED_COUNT), vehicles.PED_W)[0]
+        p.v = _ped_v(p.arch, rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch])
+        p.shirt, p.skin = rng.randrange(3), rng.randrange(4)
+        p.hp = float(vehicles.FIGHT[p.arch][0])
+        p.x, p.y, p.h = sx, sy, rng.uniform(-math.pi, math.pi)
+        p.lane_off = rng.uniform(-0.4, 0.4)
+        p.roam_t = rng.uniform(8.0, 20.0)
+        self._pick_grass_target(p)
+        return p
 
     def spawn(self, px, py, rmin=95, rmax=240):
         w, rng = self.w, self.rng
         a, r = spawn_angle(rng, self.travel), rng.uniform(rmin, rmax)
-        cell = (int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg))
+        sx, sy = px + math.cos(a) * r, py + math.sin(a) * r
+        if self.travel is not None and behind(self.travel, px, py, sx, sy):
+            return
+        if (sx - px) ** 2 + (sy - py) ** 2 < rmin * rmin * 0.7:
+            return
+        if rng.random() < 0.22:
+            p = self._spawn_open_ground(px, py, sx, sy)
+            if p is not None:
+                self.list.append(p)
+                return
+        cell = (int(sx // w.sg), int(sy // w.sg))
         lst = w.walk_cells.get(cell)
         if not lst:
             return
@@ -1532,6 +1573,7 @@ class Peds:
         p.d = rng.choice((1, -1))
         p.s = rng.uniform(0, e["len"])
         p.side = rng.choice((-1, 1))
+        p.lane_off = rng.uniform(-0.4, 0.4)
         p.arch = rng.choices(range(vehicles.PED_COUNT), vehicles.PED_W)[0]
         p.v = _ped_v(p.arch, rng.uniform(1.0, 1.7) * vehicles.PED_SPEED[p.arch])
         p.shirt = rng.randrange(3)
@@ -1544,6 +1586,7 @@ class Peds:
             return
         if self.travel is not None and behind(self.travel, px, py, p.x, p.y):
             return                                            # it would be removed straight away
+        self._queue_edge_leg(p, e)
         self.list.append(p)
 
     def adopt(self, p, keep_heading=False):
@@ -1615,13 +1658,18 @@ class Peds:
 
     _SOLID = ("walk", "flee", "rage", "brawl", "fight", "play", "crew")
 
-    def _separate(self, dt, fx, fy):
-        """People are solid to each other (cyclists, mopeds, scooters and the horse cart included): overlapping pairs are
-        pushed apart.  A bigger road user (wider radius) shoves a pedestrian further than the pedestrian moves it."""
+    def _build_crowd_grid(self, fx, fy):
         grid = {}
         for p in self.list:
             if p.mode in self._SOLID and not p.remote and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 140 ** 2:
-                grid.setdefault((int(p.x // 2.0), int(p.y // 2.0)), []).append(p)
+                grid.setdefault((int(p.x // 2.5), int(p.y // 2.5)), []).append(p)
+        return grid
+
+    def _separate(self, dt, fx, fy, grid=None):
+        """People are solid to each other (cyclists, mopeds, scooters and the horse cart included): overlapping pairs are
+        pushed apart.  A bigger road user (wider radius) shoves a pedestrian further than the pedestrian moves it."""
+        if grid is None:
+            grid = self._build_crowd_grid(fx, fy)
         k = min(1.0, dt * 9.0)
         for (cx, cy), lst in grid.items():
             for i, a in enumerate(lst):
@@ -1656,7 +1704,7 @@ class Peds:
                             b.y += ny * push * (1.0 - wa)
         wk = self.walker                                          # the player on foot is solid too: bump, bounce back, the other gets shoved
         if wk is not None and wk.health > 0 and wk.z < 0.5:
-            for (cx, cy) in ((int(wk.x // 2.0) + i, int(wk.y // 2.0) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+            for (cx, cy) in ((int(wk.x // 2.5) + i, int(wk.y // 2.5) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
                 for p in grid.get((cx, cy), ()):
                     r = _PED_R(p) + 0.38
                     ex, ey = p.x - wk.x, p.y - wk.y
@@ -1976,67 +2024,279 @@ class Peds:
             return True
         return False
 
+    def _route_to(self, p, tx, ty, allow_astar=True):
+        """Three-tier path to (tx, ty): direct clear -> zebra-assisted -> string-pulled A*."""
+        w = self.w
+        e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
+        if not hasattr(w, "pedestrian_ground") or (e is not None and e["bridge"]):
+            return [(tx, ty)]
+        start = (p.x, p.y)
+        goal = (tx, ty)
+        if segment_clear(w, start, goal):
+            return [goal]
+        crossings = getattr(w, "crossings", None)
+        if crossings is not None and hasattr(crossings, "nearest_zebra"):
+            z = crossings.nearest_zebra((p.x + tx) * 0.5, (p.y + ty) * 0.5, 22.0)
+            if z is not None:
+                zx, zy, zdx, zdy, _zhalf, _ = z
+                a = (zx - zdx * 2.2, zy - zdy * 2.2)
+                b = (zx + zdx * 2.2, zy + zdy * 2.2)
+                if (a[0] - p.x) ** 2 + (a[1] - p.y) ** 2 > (b[0] - p.x) ** 2 + (b[1] - p.y) ** 2:
+                    a, b = b, a
+                if segment_clear(w, start, a) and segment_clear(w, a, b) and segment_clear(w, b, goal):
+                    return [a, b, goal]
+        if allow_astar and not over_budget():
+            return walk_path(w, start, goal, 240)
+        return None
+
+    def _queue_edge_leg(self, p, e):
+        """Queue smooth waypoints along edge e from p.s to the end of e."""
+        pts, cum = e["pts"], e["cum"]
+        L = e["len"]
+        lane = getattr(p, "lane_off", 0.0)
+        wps = []
+        if len(pts) > 2:
+            for k in range(1, len(pts) - 1):
+                s_k = cum[k] if p.d == 1 else L - cum[k]
+                if p.s + 1.5 < s_k < L - 1.5:
+                    wx, wy, _ = self._edge_waypoint(e, p.d, p.side, s_k, lane)
+                    wps.append((wx, wy))
+        end_s = max(0.0, L - 0.8)
+        wx, wy, _ = self._edge_waypoint(e, p.d, p.side, end_s, lane)
+        wps.append((wx, wy))
+        p.walk_route = wps
+
+    def _pick_grass_target(self, p):
+        """Pick an open-ground (grass/dirt/park/plaza) waypoint verified clear of walls, water, and asphalt."""
+        w, rng = self.w, self.rng
+        if not hasattr(w, "edges_near") or not hasattr(w, "pedestrian_ground"):
+            return False
+        base_h = p.h
+        for i in range(4):
+            ang = base_h + (rng.uniform(-1.05, 1.05) if i < 2 else rng.uniform(-2.3, 2.3))
+            dist = rng.uniform(10.0, 30.0)
+            tx, ty = p.x + math.cos(ang) * dist, p.y + math.sin(ang) * dist
+            if w.surface(tx, ty) != 0 or w.kerb(tx, ty) or not w.pedestrian_ground(tx, ty):
+                continue
+            if segment_clear(w, (p.x, p.y), (tx, ty), sample=1.0):
+                p.walk_route = [(tx, ty)]
+                return True
+        return False
+
+    def _plan_next_leg(self, p):
+        """Choose the next destination: grass/dirt roaming, desire-line shortcut, or next graph edge."""
+        w, rng = self.w, self.rng
+        e = w.edges[p.e]
+        if getattr(p, "roam_t", 0.0) > 0.0 and hasattr(w, "edges_near") and w.surface(p.x, p.y) == 0 and not w.kerb(p.x, p.y):
+            if self._pick_grass_target(p):
+                return
+            p.roam_t = 0.0
+        if (hasattr(w, "edges_near") and hasattr(w, "pedestrian_ground") and not e["bridge"]
+                and w.surface(p.x, p.y) == 0 and rng.random() < 0.16):
+            if self._pick_grass_target(p):
+                p.roam_t = rng.uniform(6.0, 14.0)
+                return
+        # Rejoin nearest walk edge if we just finished roaming off-path
+        if p.s < e["len"] - 2.5:
+            wx, wy, _ = self._edge_waypoint(e, p.d, p.side, min(e["len"], p.s + 1.5), getattr(p, "lane_off", 0.0))
+            if (wx - p.x) ** 2 + (wy - p.y) ** 2 > 16.0:
+                route = self._route_to(p, wx, wy, allow_astar=True)
+                if route:
+                    p.walk_route = route
+                    return
+            p.s = e["len"]
+            self._queue_edge_leg(p, e)
+            return
+        node = e["b"] if p.d == 1 else e["a"]
+        opts = [o for o in w.walk_out.get(node, ()) if o[0] != p.e] or list(w.walk_out.get(node, ()))
+        if over_budget():
+            return
+        self._walk_corner(p, opts)
+
     def _walk_corner(self, p, opts):
-        """Keep the closest sidewalk through a junction whenever the graph offers one."""
+        """Transition smoothly onto the best outgoing sidewalk/footpath at a junction."""
         if not opts:
             p.d, p.side = -p.d, -p.side
+            self._queue_edge_leg(p, self.w.edges[p.e])
             return
+        hx, hy = math.cos(p.h), math.sin(p.h)
+        has_pg = hasattr(self.w, "pedestrian_ground")
+        has_surf = hasattr(self.w, "surface")
+        has_isl = hasattr(self.w, "on_island")
         candidates = []
+        lane = getattr(p, "lane_off", 0.0)
         for ei, direction in opts:
             e = self.w.edges[ei]
-            along = min(e["len"], p.s + 1.5)
-            along = along if direction == 1 else e["len"] - along
-            tx, ty, dx, dy = self.w.edge_point(e, along)
+            along = min(e["len"], 1.5)
             for side in (-1, 1):
                 sides = e.get("sidewalk_sides")
                 if e["drive"] and sides and any(sides) and not sides[int(side * direction > 0)]:
                     continue
-                offset = (half_width(e, along) + 1.0) * side * direction if e["drive"] else 0.5 * side * direction
-                x, y = tx - dy * offset, ty + dx * offset
-                if e["drive"] and self.w.on_island(x, y):
-                    continue                                          # not onto a traffic island / median
-                if hasattr(self.w, "pedestrian_ground") and not e["bridge"] and not self.w.pedestrian_ground(x, y):
-                    continue                                          # the spot on that pavement is a wall / building / road: no search can reach it
-                road_steps = sum(self.w.surface(p.x + (x - p.x) * f, p.y + (y - p.y) * f) == 3 for f in (0.25, 0.5, 0.75))
-                score = math.hypot(x - p.x, y - p.y) + 2.6 * road_steps + self.rng.uniform(0.0, 0.8)
+                x, y, _ = self._edge_waypoint(e, direction, side, along, lane)
+                if e["drive"] and has_isl and self.w.on_island(x, y):
+                    continue
+                if has_pg and not e["bridge"] and not self.w.pedestrian_ground(x, y):
+                    continue
+                dx, dy = x - p.x, y - p.y
+                dist = math.hypot(dx, dy) or 1e-4
+                fwd_bonus = -(dx * hx + dy * hy) / dist * 2.5
+                road_steps = sum(self.w.surface(p.x + dx * f, p.y + dy * f) == 3 for f in (0.25, 0.5, 0.75)) if has_surf else 0
+                score = dist + 2.6 * road_steps + fwd_bonus + self.rng.uniform(0.0, 1.4)
                 candidates.append((score, ei, direction, side, x, y))
-        route_aware = hasattr(self.w, "pedestrian_ground") and not self.w.edges[p.e]["bridge"]
+        route_aware = has_pg and not self.w.edges[p.e]["bridge"]
         for _, ei, direction, side, x, y in sorted(candidates):
-            if route_aware and not self.w.edges[ei]["bridge"]:
-                route = walk_path(self.w, (p.x, p.y), (x, y), 300)    # the next pavement is near: a long search only means it is not reachable
+            e_next = self.w.edges[ei]
+            if route_aware and not e_next["bridge"]:
+                route = self._route_to(p, x, y, allow_astar=True)
                 if route is None:
                     p.corner_wait = getattr(p, "corner_wait", 0.0) + 0.034
-                    if over_budget() and p.corner_wait < 1.5:                                 # no time to search is not "no route": wait here, never flip back
-                        p.s = self.w.edges[p.e]["len"]
+                    if over_budget() and p.corner_wait < 1.5:
                         return
                     continue
-                p.walk_route = route
-                p.s = min(self.w.edges[ei]["len"], p.s + 1.5)
+                p.e, p.d, p.side = ei, direction, side
+                p.s = min(e_next["len"], 1.5)
+                p.corner_wait = 0.0
+                self._queue_edge_leg(p, e_next)
+                p.walk_route = route + p.walk_route
+                return
             p.e, p.d, p.side = ei, direction, side
+            p.s = min(e_next["len"], 1.5)
             p.corner_wait = 0.0
+            self._queue_edge_leg(p, e_next)
             return
         p.corner_wait = 0.0
         p.d, p.side = -p.d, -p.side
+        p.s = max(0.0, self.w.edges[p.e]["len"] - p.s)
+        self._queue_edge_leg(p, self.w.edges[p.e])
 
     def _follow_walk_route(self, p, dt):
-        x, y = p.walk_route[0]
-        dx, dy = x - p.x, y - p.y
-        distance = math.hypot(dx, dy)
-        move = min(distance, p.v * 1.45 * dt)
-        if distance > 1e-4:
-            tx, ty = p.x + dx * move / distance, p.y + dy * move / distance
-            crossings = getattr(self.w, "crossings", None)
-            if crossings is not None and crossings.wait_for_signal(
-                    p.x, p.y, tx, ty, getattr(getattr(self, "sim", None), "lights", None)):
+        """Compatibility wrapper for single-step route following."""
+        self._step_walk(p, dt, None, hasattr(self.w, "pedestrian_ground"),
+                        getattr(self.w, "crossings", None),
+                        getattr(getattr(self, "sim", None), "lights", None))
+
+    def _crowd_steer(self, p, ux, uy, grid):
+        """Predictive lateral side-stepping (CPA social force) using the shared 2.5 m spatial grid."""
+        if not grid:
+            return ux, uy
+        cx, cy = int(p.x // 2.5), int(p.y // 2.5)
+        rp = _PED_R(p)
+        sx = sy = 0.0
+        px, py, pvx, pvy = p.x, p.y, p.vx, p.vy
+        pgz = p.gz
+        for ix in (cx - 1, cx, cx + 1):
+            for iy in (cy - 1, cy, cy + 1):
+                lst = grid.get((ix, iy))
+                if not lst:
+                    continue
+                for q in lst:
+                    if q is p:
+                        continue
+                    if pgz is not None and q.gz is not None and abs(pgz - q.gz) > 2.0:
+                        continue
+                    rx, ry = q.x - px, q.y - py
+                    d2 = rx * rx + ry * ry
+                    if d2 > 6.76 or d2 < 1e-4:
+                        continue
+                    rvx, rvy = pvx - q.vx, pvy - q.vy
+                    rv2 = rvx * rvx + rvy * rvy
+                    if rv2 > 0.04:
+                        t_cpa = max(0.0, min(1.3, (rx * rvx + ry * rvy) / rv2))
+                    else:
+                        t_cpa = 0.0
+                    mx, my = rx - rvx * t_cpa, ry - rvy * t_cpa
+                    md2 = mx * mx + my * my
+                    min_sep = rp + _PED_R(q) + 0.35
+                    if md2 < min_sep * min_sep:
+                        md = math.sqrt(md2)
+                        w_u = (1.0 - t_cpa / 1.35) * (min_sep - md) / min_sep
+                        # Right-hand passing bias so oncoming walkers pass shoulder-to-shoulder
+                        side_sign = 1.0 if (ux * ry - uy * rx) >= -0.05 else -1.0
+                        sx += uy * side_sign * w_u * 0.75
+                        sy -= ux * side_sign * w_u * 0.75
+        if sx or sy:
+            nx, ny = ux + sx, uy + sy
+            nl = math.hypot(nx, ny)
+            if nl > 1e-4:
+                return nx / nl, ny / nl
+        return ux, uy
+
+    def _step_walk(self, p, dt, crowd_grid, has_pg, crossings, lights):
+        """Continuous 2D waypoint steering with corner rounding, signal stops, and feeler wall-sliding."""
+        w = self.w
+        if p.roam_t > 0.0:
+            p.roam_t = max(0.0, p.roam_t - dt)
+        if not p.walk_route:
+            self._plan_next_leg(p)
+            if not p.walk_route:
                 p.vx = p.vy = 0.0
                 return
-            p.vx, p.vy = dx * move / (distance * dt), dy * move / (distance * dt)
-            p.x, p.y = tx, ty
-            p.h = math.atan2(dy, dx)
-            p.anim += move
-        else:
+        # Corner rounding: advance early to the next waypoint when close and more legs remain
+        round_r = 1.4 if (0 <= p.arch < _PED_R_LEN and _PED_R_TAB[p.arch] > 0.4) else 0.9
+        while len(p.walk_route) > 1:
+            wx, wy = p.walk_route[0]
+            if (wx - p.x) ** 2 + (wy - p.y) ** 2 <= round_r * round_r:
+                p.walk_route.pop(0)
+            else:
+                break
+        wx, wy = p.walk_route[0]
+        dx, dy = wx - p.x, wy - p.y
+        distance = math.hypot(dx, dy)
+        vv = p.v * 1.25
+        if w.hilly:
+            p.gr_t = getattr(p, "gr_t", (id(p) >> 4) % 33 * 0.01) - dt
+            if p.gr_t <= 0.0 or not hasattr(p, "gr_k"):
+                p.gr_t = 0.33
+                gr = w.slope_at(p.x, p.y, math.cos(p.h), math.sin(p.h), p.gz if p.gz is not None else -1e9, 1.0)
+                hill = math.exp(-3.5 * (abs(gr + 0.05) - 0.05))
+                p.gr_k = max(0.6, hill) if gr > 0.0 else max(0.2, min(1.25, hill))
+            vv *= p.gr_k
+        if getattr(p, "roam_t", 0.0) > 0.0:
+            vv *= 0.92
+        move = min(distance, vv * dt)
+        if distance <= 0.15:
+            p.walk_route.pop(0)
             p.vx = p.vy = 0.0
-        if distance <= move + 1e-4:
+            return
+        ux, uy = dx / distance, dy / distance
+        ux, uy = self._crowd_steer(p, ux, uy, crowd_grid)
+        e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
+        on_bridge = bool(e and e["bridge"])
+        nx, ny = p.x + ux * move, p.y + uy * move
+        if (not on_bridge and crossings is not None
+                and crossings.wait_for_signal(p.x, p.y, nx, ny, lights)):
+            p.vx = p.vy = 0.0
+            return
+        if has_pg and not on_bridge:
+            if not w.pedestrian_ground(nx, ny) or crosses_wall(w, p.x, p.y, nx, ny):
+                slid = False
+                for ang in (0.61, -0.61, 1.22, -1.22):
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    fx_, fy_ = ux * ca - uy * sa, ux * sa + uy * ca
+                    tx, ty = p.x + fx_ * move, p.y + fy_ * move
+                    if w.pedestrian_ground(tx, ty) and not crosses_wall(w, p.x, p.y, tx, ty):
+                        nx, ny, ux, uy = tx, ty, fx_, fy_
+                        slid = True
+                        break
+                if not slid:
+                    blocked = getattr(p, "walk_blocked", 0.0)
+                    if (blocked == 0.0 or int(blocked) != int(blocked + dt)) and not over_budget():
+                        if e is not None:
+                            self._recover_walk_route(p, e)
+                    p.walk_blocked = blocked + dt
+                    if p.walk_blocked >= 1.2:
+                        p.walk_route.clear()
+                    p.vx = p.vy = 0.0
+                    return
+        p.walk_blocked = 0.0
+        p.x, p.y = nx, ny
+        p.vx, p.vy = ux * (move / dt), uy * (move / dt)
+        th = math.atan2(uy, ux)
+        p.h += ((th - p.h + math.pi) % (2 * math.pi) - math.pi) * min(1.0, dt * 10.0)
+        p.anim += move
+        if e is not None and e["len"] > 1e-3:
+            p.s = min(e["len"], p.s + move)
+        if distance <= move + 0.15:
             p.walk_route.pop(0)
 
     def _recover_walk_route(self, p, e):
@@ -2088,6 +2348,7 @@ class Peds:
         has_pg = hasattr(w, "pedestrian_ground")
         crossings = getattr(w, "crossings", None)
         lights = getattr(self.sim, "lights", None) if self.sim is not None else None
+        crowd_grid = self._build_crowd_grid(fx, fy)
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
@@ -2439,73 +2700,15 @@ class Peds:
                         continue
             else:
                 p.encounter = 0.0
-            # ------------- walking along the graph
-            e = w.edges[p.e]
-            if p.walk_route:
-                self._follow_walk_route(p, dt)
-                p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
-                if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
-                    out.append(p)
+            # ------------- walking (waypoint + 2D steering + grass/dirt roaming)
+            e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
+            self._step_walk(p, dt, crowd_grid, has_pg, crossings, lights)
+            if getattr(p, "walk_blocked", 0.0) >= 2.5:
                 continue
-            vv = p.v * 1.25                                      # +25% walking pace
-            if w.hilly:                                           # Tobler's hiking function
-                p.gr_t = getattr(p, "gr_t", (id(p) >> 4) % 33 * 0.01) - dt
-                if p.gr_t <= 0.0 or not hasattr(p, "gr_k"):       # the slope under a walker changes slowly: look it up 3 times a second
-                    p.gr_t = 0.33
-                    gr = w.slope_at(p.x, p.y, math.cos(p.h), math.sin(p.h), p.gz if p.gz is not None else -1e9, 1.0)
-                    hill = math.exp(-3.5 * (abs(gr + 0.05) - 0.05))
-                    p.gr_k = max(0.6, hill) if gr > 0.0 else max(0.2, min(1.25, hill))
-                vv *= p.gr_k
-            p.s += vv * dt
-            if p.s >= e["len"]:
-                p.s -= e["len"]
-                node = e["b"] if p.d == 1 else e["a"]
-                opts = [o for o in w.walk_out.get(node, ()) if o[0] != p.e] or list(w.walk_out.get(node, ()))
-                if over_budget():
-                    p.s = e["len"]                                # route budget spent this frame: wait at the corner
-                else:
-                    self._walk_corner(p, opts)
-                e = w.edges[p.e]
-                if p.walk_route:
-                    out.append(p)
-                    continue
-            tx, ty, th = self._place(p)
-            ex, ey = tx - p.x, ty - p.y                          # walk to the path point at walking pace: no sliding
-            dd = math.hypot(ex, ey)
-            mx = (vv * 1.5 + 0.6) * dt
-            if dd > mx:
-                ex, ey = ex / dd * mx, ey / dd * mx
-            if (not e["bridge"] and crossings is not None
-                    and crossings.wait_for_signal(p.x, p.y, p.x + ex, p.y + ey, lights)):
-                p.s = max(0.0, p.s - vv * dt)
-                p.vx = p.vy = 0.0
-                out.append(p)
-                continue
-            if (has_pg and not e["bridge"]
-                    and (not w.pedestrian_ground(p.x + ex, p.y + ey)
-                         or crosses_wall(w, p.x, p.y, p.x + ex, p.y + ey))):
-                blocked = getattr(p, "walk_blocked", 0.0)
-                p.s = max(0.0, p.s - vv * dt)
-                if (blocked == 0.0 or int(blocked) != int(blocked + dt)) and not over_budget():
-                    self._recover_walk_route(p, e)
-                if not p.walk_route:
-                    p.walk_blocked = blocked + dt
-                    if p.walk_blocked >= 2.0:
-                        continue
-                p.vx = p.vy = 0.0
-                out.append(p)
-                continue
-            p.x += ex
-            p.y += ey
-            p.walk_blocked = 0.0
-            p.anim += math.hypot(ex, ey)
-            p.vx, p.vy = ex / dt, ey / dt
-            if dd > 0.6:                                         # face where it is actually going
-                th = math.atan2(ey, ex)
-            p.h += ((th - p.h + math.pi) % (2 * math.pi) - math.pi) * min(1.0, dt * 8)
             gzxy = getattr(p, "_gzxy", None)
-            if p.gz is None or e["bridge"] or gzxy is None or (p.x - gzxy[0]) ** 2 + (p.y - gzxy[1]) ** 2 > 0.25:
-                p.gz = w.level(p.x, p.y, 1e9 if e["bridge"] else -1e9)      # on the deck of a bridge edge, else on the ground
+            on_bridge = bool(e and e["bridge"])
+            if p.gz is None or on_bridge or gzxy is None or (p.x - gzxy[0]) ** 2 + (p.y - gzxy[1]) ** 2 > 0.25:
+                p.gz = w.level(p.x, p.y, 1e9 if on_bridge else -1e9)      # on the deck of a bridge edge, else on the ground
                 p._gzxy = (p.x, p.y)
             p.say_t -= dt
             if p.say_t <= 0:
@@ -2519,7 +2722,7 @@ class Peds:
         self.list = out
         dt = dt0
         if (tick & 1) == 0:
-            self._separate(dt * 2.0, fx, fy)
+            self._separate(dt * 2.0, fx, fy, crowd_grid)
         nwalk = len([q for q in self.list if q.mode == "walk"])
         for _ in range(4 if self.target - nwalk > 8 else 2):
             if nwalk < self.target:
@@ -5368,6 +5571,8 @@ class Traffic:
             if bgap is not None and (gap is None or bgap < gap):
                 gap, lead = bgap, None                           # a standing car it can't get round counts as a blocker
             c.blk = lead if gap is not None and gap < 3.0 else None
+            if c.stn is None and self.stn is not None and c.kind == garbage.truck_kind():
+                self.stn.pick_on_edge(c, e)
             if c.stn is not None and self.stn is not None:
                 vlim, waiting = self.stn.drive(c, e, vlim, dt)
                 if waiting:

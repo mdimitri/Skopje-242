@@ -100,6 +100,16 @@ class Stations:
                     if st["kind"] == 2 and tr.t - st.get("svc", -1e9) > garbage.SERVICED_T and tr.rng.random() < GARBAGE_P:
                         c.nxt, c.turn, c.stn, c.dwell, c.stn_t = o, turns[i], k, None, 120.0
                         return
+            w = self.sim.w
+            for i, o in enumerate(good):
+                e = w.edges[o[0]]
+                node = e["b"] if o[1] == 1 else e["a"]
+                for o2 in w.out.get(node, ()):
+                    for k, _hops in self.entry.get(o2, ()):
+                        st = self.sites[k]
+                        if st["kind"] == 2 and tr.t - st.get("svc", -1e9) > garbage.SERVICED_T and tr.rng.random() < GARBAGE_P:
+                            c.nxt, c.turn, c.stn, c.dwell, c.stn_t = o, turns[i], k, None, 120.0
+                            return
             return
         if c.kind in vehicles.LARGE or vehicles.STYLE[c.kind] not in CARS or c.kind in clock.EMERGENCY:
             return
@@ -111,6 +121,20 @@ class Stations:
                 if tr.rng.random() < ENTER_P[st["kind"]] * (1.0 if hops == 0 else 0.7):
                     c.nxt, c.turn, c.stn, c.dwell, c.stn_t = o, turns[i], k, None, 120.0
                     return
+
+    def pick_on_edge(self, c, e):
+        """Pick a serviceable container ahead on the truck's current edge when it has no target yet."""
+        tr = self.sim.traffic
+        for k, hops in self.entry.get((c.e, c.d), ()):
+            if hops != 0:
+                continue
+            st = self.sites[k]
+            if st["kind"] != 2 or tr.t - st.get("svc", -1e9) <= garbage.SERVICED_T:
+                continue
+            stop = st["s"] if c.d == 1 else e["len"] - st["s"]
+            if stop - c.s > 8.0 + max(0.0, c.v * 1.5):
+                c.stn, c.dwell, c.stn_t = k, None, 120.0
+                return
 
     def drive(self, c, e, vlim, dt):
         """Speed limit for a car heading for / standing at a station.  -> (vlim, waiting)"""

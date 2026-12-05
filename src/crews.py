@@ -787,6 +787,14 @@ class Crews:
     def _draw_cones_instanced(cls, rl, cones):
         """Draw all visible traffic cones in a single instanced GPU call instead of 114 Python vertices per cone."""
         import raylib as RL
+        import render
+        mp = render._inst_material()
+        if mp is None:
+            rl.rl_begin(rl.RL_TRIANGLES)
+            for x, gy, z in cones:
+                cls._cone(rl, x, gy, z)
+            rl.rl_end()
+            return
         m = cls._CONE_MODEL
         if m is None:
             import numpy as np
@@ -823,7 +831,8 @@ class Crews:
         arr = cls._CONE_MATS
         for i, (x, gy, z) in enumerate(cones):
             arr[i] = (1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, gy, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0)
-        RL.DrawMeshInstanced(m.meshes[0], m.materials[0], arr, n)
+        mp.maps[0].color = (255, 255, 255, 255)
+        RL.DrawMeshInstanced(m.meshes[0], mp[0], arr, n)
 
     @staticmethod
     def _cone(rl, x, gy, z):
