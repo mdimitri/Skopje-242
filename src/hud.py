@@ -215,42 +215,71 @@ def draw_gate_markers(sim, cam, sw, sh, reach):
         rl.draw_rectangle(int(sp.x - r * 0.12), int(sp.y - r * 0.2), max(3, int(r * 0.24)), int(r * 0.75), rl.Color(30, 30, 34, 255))
 
 
-def draw_waypoint(hud, sim, cam, sw, sh, mission=False):
-    """Navigation waypoint: a straight-line arrow at the screen edge (a pin when on screen) with the distance; clears itself within 50 m."""
-    target = sim.missions.destination() if mission else hud.wp
+def draw_waypoint(hud, sim, cam, sw, sh, mission=False, freeroam=False):
+    """Navigation waypoint: directional arrow (pin when on screen) with distance.
+    Mission and freeroam-mission arrows stay within 70% of the screen center and never touch screen edges."""
+    if freeroam:
+        target = sim.missions.nearest_offer(sim.focus()[:2]) if getattr(sim, "missions", None) is not None else None
+    else:
+        target = sim.missions.destination() if mission else hud.wp
     if not target:
         return
     fx, fy = sim.focus()[:2]
     tx, ty = target[:2]
     d = math.hypot(tx - fx, ty - fy)
-    if not mission and d < 50:
+    if not mission and not freeroam and d < 50:
         hud.wp = None
         hud.set_banner("Стигна на одредиште", 3.0)
         return
     lab = "%d м" % d if d < 1000 else "%.1f км" % (d / 1000)
-    rgb = (247, 58, 191) if mission else (40, 160, 255)
+    if freeroam:
+        rgb = (255, 178, 40)
+        hi = rl.Color(255, 224, 110, 255)
+        lo = rl.Color(232, 130, 18, 255)
+        sc = 0.65
+    elif mission:
+        rgb = (247, 58, 191)
+        hi = rl.Color(255, 156, 229, 255)
+        lo = rl.Color(211, 38, 156, 255)
+        sc = 1.0
+    else:
+        rgb = (40, 160, 255)
+        hi = rl.Color(90, 200, 255, 255)
+        lo = rl.Color(30, 120, 230, 255)
+        sc = 1.0
     col = rl.Color(*rgb, 255)
     target_height = sim.w.ground_y(tx, ty) + 3.0
     sp = rl.get_world_to_screen(rl.Vector3(tx, target_height, ty), cam)
     front = ((tx - cam.position.x) * (cam.target.x - cam.position.x)
              + (ty - cam.position.z) * (cam.target.z - cam.position.z)
              + (target_height - cam.position.y) * (cam.target.y - cam.position.y)) > 0
-    if not mission:
+    if not mission and not freeroam:
         hud.wp_t += rl.get_frame_time()
-    if (mission or hud.wp_t > 2.2) and 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30 and front:
-        if mission:
-            rl.draw_circle_gradient(rl.Vector2(sp.x, sp.y - 13), 30, rl.Color(*rgb, 100), rl.BLANK)
-        rl.draw_triangle(rl.Vector2(sp.x, sp.y), rl.Vector2(sp.x + 12, sp.y - 26), rl.Vector2(sp.x - 12, sp.y - 26), col)
-        font.draw_text(lab, int(sp.x - font.measure_text(lab, 18, True) / 2), int(sp.y - 48), 18, rl.WHITE, bold=True)
+    in_x = (0.15 * sw < sp.x < 0.85 * sw) if (mission or freeroam) else (30 < sp.x < sw - 30)
+    in_y = (0.15 * sh < sp.y < 0.85 * sh) if (mission or freeroam) else (30 < sp.y < sh - 30)
+    if (mission or freeroam or hud.wp_t > 2.2) and in_x and in_y and front:
+        if freeroam and d <= 43.0:
+            return                                              # world_icons already draws the mission start star nearby
+        if mission or freeroam:
+            rl.draw_circle_gradient(rl.Vector2(sp.x, sp.y - 13 * sc), 30 * sc, rl.Color(*rgb, 100), rl.BLANK)
+        rl.draw_triangle(rl.Vector2(sp.x, sp.y), rl.Vector2(sp.x + 12 * sc, sp.y - 26 * sc),
+                         rl.Vector2(sp.x - 12 * sc, sp.y - 26 * sc), col)
+        fsz = max(13, int(round(18 * sc)))
+        font.draw_text(lab, int(sp.x - font.measure_text(lab, fsz, True) / 2), int(sp.y - 48 * sc), fsz, rl.WHITE, bold=True)
         return
     cx, cy = sw / 2, sh / 2
     dx, dy = waypoint_screen_dir(cam, tx - cam.target.x, ty - cam.target.z)
     a = math.atan2(dy, dx)
-    k = min((sw / 2 - 60) / (abs(math.cos(a)) + 1e-6), (sh / 2 - 60) / (abs(math.sin(a)) + 1e-6))
-    pr = 1.0 if mission else min(1.0, hud.wp_t / 2.0)
+    if mission or freeroam:
+        max_rx = max(20.0, sw * 0.5 * 0.70 - 34.0 * sc)
+        max_ry = max(20.0, sh * 0.5 * 0.70 - 34.0 * sc)
+        k = min(max_rx / (abs(math.cos(a)) + 1e-6), max_ry / (abs(math.sin(a)) + 1e-6))
+    else:
+        k = min((sw / 2 - 60) / (abs(math.cos(a)) + 1e-6), (sh / 2 - 60) / (abs(math.sin(a)) + 1e-6))
+    pr = 1.0 if (mission or freeroam) else min(1.0, hud.wp_t / 2.0)
     pr = pr * pr * (3 - 2 * pr)                          # eases out from the screen centre to the edge: GPS is on, this way
     ax, ay = cx + math.cos(a) * k * pr, cy + math.sin(a) * k * pr
-    pul = 1.0 + 0.08 * math.sin(rl.get_time() * 5.0)
+    pul = (1.0 + 0.08 * math.sin(rl.get_time() * 5.0)) * sc
     ca, sa = math.cos(a), math.sin(a)
 
     def P(f, sd, ox=0.0, oy=0.0):                       # point f ahead / sd to the right of the arrow centre, in px
@@ -266,17 +295,17 @@ def draw_waypoint(hud, sim, cam, sw, sh, mission=False):
             rl.draw_triangle(u, w, v, c)
         return tip, wr, nt, wl
 
-    chevron(3, 4, rl.Color(0, 0, 0, 130), rl.Color(0, 0, 0, 130))
-    hi = rl.Color(255, 156, 229, 255) if mission else rl.Color(90, 200, 255, 255)
-    lo = rl.Color(211, 38, 156, 255) if mission else rl.Color(30, 120, 230, 255)
+    chevron(3 * sc, 4 * sc, rl.Color(0, 0, 0, 130), rl.Color(0, 0, 0, 130))
     tip, wr, nt, wl = chevron(0, 0, hi, lo)
     for p0, p1 in ((tip, wr), (wr, nt), (nt, wl), (wl, tip)):
-        rl.draw_line_ex(p0, p1, 2.0, rl.Color(255, 255, 255, 235))
-    wpx = font.measure_text(lab, 18, True)
-    lx = max(14, min(sw - wpx - 14, ax - ca * (46 + wpx / 2) - wpx / 2))
-    ly = max(10, min(sh - 34, ay - sa * 50 - 12))
-    rl.draw_rectangle_rounded(rl.Rectangle(lx - 8, ly - 3, wpx + 16, 26), 0.5, 6, rl.Color(10, 24, 50, 200))
-    font.draw_text(lab, int(lx), int(ly), 18, rl.WHITE, bold=True)
+        rl.draw_line_ex(p0, p1, max(1.4, 2.0 * sc), rl.Color(255, 255, 255, 235))
+    fsz = max(13, int(round(18 * sc)))
+    wpx = font.measure_text(lab, fsz, True)
+    pad_m = 46 * sc
+    lx = max(14, min(sw - wpx - 14, ax - ca * (pad_m + wpx / 2) - wpx / 2))
+    ly = max(10, min(sh - 34, ay - sa * (50 * sc) - fsz * 0.65))
+    rl.draw_rectangle_rounded(rl.Rectangle(lx - 7, ly - 3, wpx + 14, fsz + 8), 0.5, 6, rl.Color(10, 24, 50, 200))
+    font.draw_text(lab, int(lx), int(ly), fsz, rl.WHITE, bold=True)
 
 
 def draw_labels(labels, cam, fx, fy, sw, sh):

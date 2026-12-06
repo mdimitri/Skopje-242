@@ -145,7 +145,7 @@ def profile(kind, color=0):
 class Suspension:
     """3-DOF sprung chassis state (heave z, pitch p, roll r) relative to the wheel/road plane."""
 
-    __slots__ = ("kind", "color", "prof", "z", "vz", "p", "vp", "r", "vr", "prev_gz")
+    __slots__ = ("kind", "color", "prof", "z", "vz", "p", "vp", "r", "vr", "prev_gz", "r_cmd", "steer_spd")
 
     def __init__(self, kind, color=0, gz=None):
         self.kind = kind
@@ -158,8 +158,11 @@ class Suspension:
         self.r = 0.0
         self.vr = 0.0
         self.prev_gz = gz
+        self.r_cmd = 0.0
+        self.steer_spd = 0.0
 
-    def step(self, dt, a_lon, a_lat, gz, road_pitch, vf, air=False, landing_imp=0.0, curb_hits=0, speed=0.0):
+    def step(self, dt, a_lon, a_lat, gz, road_pitch, vf, air=False, landing_imp=0.0, curb_hits=0, speed=0.0,
+             steer_rate=None):
         """Advance heave, pitch, and roll springs by `dt` seconds."""
         if dt <= 0.0:
             return
@@ -211,13 +214,27 @@ class Suspension:
             z_tgt = pr.max_z_up * 0.45
             p_tgt = 0.0
             r_tgt = 0.0
+            self.r_cmd *= math.exp(-6.0 * dt)
+            self.steer_spd *= math.exp(-7.0 * dt)
         else:
             # Longitudinal squat (a_lon > 0 -> nose up) / dive (a_lon < 0 -> nose down).
             gain_p = pr.squat if a_lon >= 0.0 else pr.dive
             p_tgt = pr.max_p * math.tanh((gain_p * a_lon) / max(1e-4, pr.max_p))
             # Lateral body roll: 4-wheelers roll outward (-sign), bikes lean inward (+sign).
             sign_r = 1.0 if pr.lean_in else -1.0
-            r_tgt = sign_r * pr.max_r * math.tanh((pr.roll_gain * a_lat) / max(1e-4, pr.max_r))
+            r_raw = sign_r * pr.max_r * math.tanh((pr.roll_gain * a_lat) / max(1e-4, pr.max_r))
+            if pr.lean_in:
+                r_tgt = r_raw
+            elif steer_rate is not None:
+                # Sway scales relative to steering wheel rotation speed and ramps smoothly
+                # so initial turn-in does not snap or over-sway abruptly.
+                self.steer_spd += (abs(steer_rate) - self.steer_spd) * (1.0 - math.exp(-7.0 * dt))
+                sway_k = 0.35 + 0.65 * min(1.0, self.steer_spd / 2.2)
+                self.r_cmd += (r_raw * sway_k - self.r_cmd) * (1.0 - math.exp(-4.2 * dt))
+                r_tgt = self.r_cmd
+            else:
+                self.r_cmd += (r_raw - self.r_cmd) * (1.0 - math.exp(-6.0 * dt))
+                r_tgt = self.r_cmd
             # Subtle weight-transfer compression under heavy braking / cornering.
             z_tgt = -min(pr.max_z_dn * 0.18, (abs(p_tgt) * 0.12 + abs(r_tgt) * 0.08))
 

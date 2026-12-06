@@ -1070,6 +1070,8 @@ def main():
     fx_mod.GROUND = world.ground_y
     hud = Hud(world, overview, ov_size)
     sim.missions = Missions(world)
+    from missions.gps import MissionGPS
+    sim.mission_gps = MissionGPS(world)
     mission_briefing = mission_view.Briefing()
     mission_say_key = None
     mission_audio_ducked = False
@@ -1329,6 +1331,7 @@ def main():
     vs_on, vs_t = True, 0.0                              # adaptive vsync state
     last_crash_txt = 0.0
     tip_t = 25.0
+    mission_tip_t = 10.0                                   # first freeroam mission-arrow tooltip 10 s after start
     want_menu = False
     encounter_menu = None
     convo_click = None
@@ -1352,6 +1355,7 @@ def main():
             or t_game < say_state["sup_until"]
             or encounter_menu is not None
             or (say_state["prio"] and (aud.speaking() or bool(pend_say)))
+            or (sim.missions.enabled and sim.missions.callout_target(sim.focus()[:2]) is not None)
         )
 
     def say(text, x, y, who=None, prio=False, cop=False, heli=False):
@@ -1388,8 +1392,8 @@ def main():
         for kind_, d_ in sim.events:
             if kind_ == "shout_self":
                 say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.0)
-            elif kind_ == "shout" and (d_.get("encounter") or d_.get("convo")):
-                say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.5)
+            elif kind_ == "shout" and (d_.get("encounter") or d_.get("convo") or d_.get("mission")):
+                say_state["sup_until"] = max(say_state["sup_until"], t_game + 5.0)
 
         def near(x, y, r=60.0):
             return math.hypot(x - fxs, y - fys) < r
@@ -1608,7 +1612,7 @@ def main():
                 aud.at("body_hit_car", d["ped"].x, d["ped"].y, 0.6, 0.6)
             if kind == "shout":
                 rb_ = getattr(sim, "riding", None)
-                if d.get("encounter") or d.get("convo"):
+                if d.get("encounter") or d.get("convo") or d.get("mission"):
                     say(d["text"], d["x"], d["y"], d.get("who"), prio=True)
                 elif npc_callouts_suppressed():
                     d["muted"] = True
@@ -1668,7 +1672,9 @@ def main():
                 if d.get("muted"):
                     continue
                 spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
-                if d.get("encounter") or d.get("convo"):
+                if d.get("mission"):
+                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 5.2, (255, 196, 240), 26, None, True)
+                elif d.get("encounter") or d.get("convo"):
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.2, 5.0, (255, 232, 150), 28, spk_, True)
                 elif d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 34 if d.get("heli") else 28, spk_, True)
@@ -2488,7 +2494,8 @@ def main():
                 d_.x, d_.y, d_.mode, d_.t, d_.arch = px_ + 25, py_ + 3, "dead", 8.0, 0
                 sim.peds.list.append(d_)
                 wr = Body(px_ - 30, py_ + 8, 0.3, 1, 2)
-                wr.health, wr.burn, wr.empty = 0.0, 1.0, True
+                wr.set_health(0.0)
+                wr.burn, wr.empty = 1.0, True
                 sim.bodies.append(wr)
             if frame == 2:                                 # decal check: a skid line and a blood blob next to the player
                 fx_, fy_, _a, _b = sim.focus()
@@ -2528,7 +2535,7 @@ def main():
             if frame == 336:
                 enter_pressed = True                       # hijack a traffic car
             if frame == 700 and sim.mode == "car":
-                sim.car.health = 0                           # test: burn + explode
+                sim.car.set_health(0.0)                      # test: burn + explode
         elif not a.test:
             down = rl.is_key_down
             inp = {
@@ -2786,6 +2793,10 @@ def main():
             font.clear_latch()
             rl.poll_input_events()
             continue
+        if (not show_map and not busy_ and not insp.active and not a.test
+                and sim.mission_gps.can_use(sim) and rl.is_key_pressed(rl.KEY_G)):
+            gps_on_ = sim.mission_gps.toggle(sim)
+            hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
         mission_shoot = bool(sim.missions.meter()) and bool(inp.get("jump"))
         if sim.missions.meter():
             inp["jump"] = False
@@ -2796,6 +2807,7 @@ def main():
         guard.run("mall", gtc.update, sim)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot)
+            guard.run("mission gps", sim.mission_gps.update, sim, dt)
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
         if mpg is not None:
             if mpg.ses.voice is not None:
@@ -2831,6 +2843,18 @@ def main():
             tip_t = 40.0
             fx0, fy0, _, _ = sim.focus()
             popups.add(rng.choice(slang.TIPS), fx0, fy0, 7.0, 6.0, (200, 230, 255), 20)
+        mission_tip_t -= dt
+        if mission_tip_t <= 0.0 and not a.test:
+            freeroam_ = (sim.missions.enabled and sim.missions.active is None and sim.missions.modal is None
+                         and not show_map and not indoor_ and not selfie.active and encounter_menu is None
+                         and sim.missions.nearest_offer(sim.focus()[:2]) is not None)
+            if freeroam_ and hud.banner[1] <= 0.0:
+                hud.set_banner("Следи ги стрелките во слободно возење за да избереш мисија", 5.5)
+                mission_tip_t = rng.uniform(65.0, 95.0)    # never more than once a minute
+            elif freeroam_:
+                mission_tip_t = 5.0
+            else:
+                mission_tip_t = 15.0
         # ------------------------------------------------ audio, speech, tooltips, clock banners
         fx, fy, fvx, fvy = sim.focus()
         if cockpit.car is not None and cockpit_mod.available_car(sim) is not cockpit.car:
@@ -3140,7 +3164,10 @@ def main():
                 guard.run("voicehud", lobby_mod.draw_voice_hud, mpg.ses, sw, sh, 20 + faces.reserve(cfg, 1 + len(sim.mp_view["players"]) if sim.mp_view else 0))
             guard.run("waypoint", draw_waypoint, hud, sim, cam, sw, sh)
             if sim.missions.enabled and not indoor_ and not selfie.active and not show_map:
-                guard.run("mission arrow", draw_waypoint, hud, sim, cam, sw, sh, True)
+                if sim.missions.active is not None:
+                    guard.run("mission arrow", draw_waypoint, hud, sim, cam, sw, sh, True)
+                else:
+                    guard.run("freeroam mission arrow", draw_waypoint, hud, sim, cam, sw, sh, False, True)
                 guard.run("mission markers", mission_view.world_icons, sim.missions, sim, cam, sw, sh, t_game)
             guard.run("escapes", draw_escape_markers, sim, cam, sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
@@ -3227,8 +3254,16 @@ def main():
                 hit_exit, _ = _hk.top_button(lbl_exit, x_exit, 12, 34, 18, min_w=112)
                 if hit_exit:
                     present.pending_quit = True
-                if not busy_ and not insp.active and mission_view.hud(sim.missions, sw, sh, x_menu - 152, show_map):
-                    sim.missions.review()
+                if not busy_ and not insp.active:
+                    m_rev_, m_gps_ = mission_view.hud(
+                        sim.missions, sw, sh, x_menu - 152, show_map,
+                        sim.mission_gps.can_use(sim), sim.mission_gps.active,
+                    )
+                    if m_rev_:
+                        sim.missions.review()
+                    if m_gps_:
+                        gps_on_ = sim.mission_gps.toggle(sim)
+                        hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
         finally:
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:

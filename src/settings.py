@@ -74,6 +74,7 @@ class Settings(dict):
         self["car_wear_k"] = max(0.0, min(1.0, float(self["car_wear_k"])))
         self["hud_style"] = max(0, min(9, int(self["hud_style"])))
         self["cockpit_zoom"] = max(0.5, min(2.0, float(self["cockpit_zoom"])))
+        self["mouse_mode"] = max(0, min(len(MOUSE_MODE) - 1, int(self["mouse_mode"])))
 
     def save(self):
         try:

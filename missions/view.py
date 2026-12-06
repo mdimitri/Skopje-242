@@ -260,9 +260,9 @@ class Briefing:
         return repeat
 
 
-def hud(missions, sw, sh, button_x, show_map):
+def hud(missions, sw, sh, button_x, show_map, gps_avail=False, gps_on=False):
     if not missions.enabled or show_map:
-        return False
+        return False, False
     if missions.notice_time > 0:
         w = font.measure_text(missions.notice, 19, True) + 30
         rl.draw_rectangle((sw - w) // 2, sh - 105, w, 35, DARK)
@@ -272,7 +272,7 @@ def hud(missions, sw, sh, button_x, show_map):
         w = font.measure_text(label, 15, True)
         font.draw_text(label, max(12, button_x + (140 - w) // 2), 58, 15, PALE, True)
     if not missions.active:
-        return False
+        return False, False
     task = missions.step()
     run = missions.active
     if task["kind"] in ("race", "tail") and "remaining" in run:
@@ -288,4 +288,9 @@ def hud(missions, sw, sh, button_x, show_map):
         rl.draw_rectangle(int(x + width * (center - .30)), y, int(width * .60), 22, rl.Color(132, 44, 113, 255))
         rl.draw_rectangle(int(x + width * (center - .16)), y, int(width * .32), 22, PINK)
         rl.draw_rectangle(int(x + width * pos) - 2, y - 3, 4, 28, rl.WHITE)
-    return button("Мисија  [K]", max(10, button_x), 8, 140, 44, 19, primary=True)
+    gps_hit = False
+    if gps_avail:
+        gps_lbl = "GPS: ВКЛ  [G]" if gps_on else "GPS рута  [G]"
+        gps_w = max(132, font.measure_text(gps_lbl, 17, True) + 24)
+        gps_hit = button(gps_lbl, max(10, button_x - gps_w - 8), 8, gps_w, 44, 17, primary=gps_on)
+    return button("Мисија  [K]", max(10, button_x), 8, 140, 44, 19, primary=True), gps_hit

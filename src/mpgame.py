@@ -490,7 +490,8 @@ class Game:
                     b = actors.Body(float(m["x"]), float(m["y"]), float(m["h"]), int(m["k"]) % len(vehicles.HALF_L), int(m["c"]))
                 except (KeyError, TypeError, ValueError):
                     return
-                b.remote, b.drop_pid, b.empty, b.health = True, p, True, float(m.get("hp", 100))
+                b.remote, b.drop_pid, b.empty = True, p, True
+                b.set_health(float(m.get("hp", 100)))
                 b.name = self.ses.players[p]["name"] + "'s " + b.name
                 s.bodies.append(b)
         elif t == "undrop":
@@ -908,7 +909,7 @@ class Game:
                 if b.kind == vehicles.ARTIC_BUS:
                     actors.tow(b)
                 b.az = r["z"] or None
-                b.health = float(r["hp"])
+                b.set_health(float(r["hp"]))
                 b.w = 0.0
 
     # ------------------------------------------------------------------ guest: puppets for NPCs
@@ -979,7 +980,7 @@ class Game:
             b.indicator = _signal_side(t[12])
             b.burn = 1.0 if t[12] & 4 else 0.0
             b.bus_line = "mp" if t[12] & 32 else None
-            b.health = t[13] / 2.55
+            b.set_health(t[13] / 2.55)
             b.vx, b.vy = math.cos(b.h) * t[7], math.sin(b.h) * t[7]
             if b.kind == vehicles.ARTIC_BUS:
                 actors.tow(b)

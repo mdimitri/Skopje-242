@@ -1060,6 +1060,8 @@ class Renderer:
                     self._decals(rect)
                     if getattr(sim, "crews", None) is not None:
                         sim.crews.draw3d(rect, w.ground_y, rl)
+                if not mirror and getattr(sim, "mission_gps", None) is not None:
+                    sim.mission_gps.draw3d(rect, t, rl)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:

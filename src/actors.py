@@ -62,6 +62,7 @@ PLAYER_NAME = TXT("actors.0007")
 # ===================================================================== cars with physics & damage
 class Body:
     """A car driven by physics: the player's car, abandoned/hijacked cars, parked cars, wrecks."""
+    ARMOR = 0.5                      # 2x effective vehicle health across the 0..100 HUD/damage scale
 
     def __init__(self, x, y, h, kind=1, color=0):
         self.x, self.y, self.h = x, y, h
@@ -75,7 +76,7 @@ class Body:
         self.trh = None              # articulated vehicle's rear heading (None: straight behind its front section)
         self.tra = None              # semi: where the trailer's axle group is (x, y)
         self.kind, self.color = kind, color
-        self.health = 100.0
+        self.__dict__["_hp"] = 100.0
         self.dents = []              # (lx, lz, nx, nz, mag) in local space
         self.dirty = False           # model needs rebuilding
         self.model = None            # own (dented) model, else shared
@@ -124,6 +125,22 @@ class Body:
                 self.indicator = 0
 
     @property
+    def health(self):
+        return self.__dict__.get("_hp", 100.0)
+
+    @health.setter
+    def health(self, v):
+        old = self.__dict__.get("_hp")
+        self.__dict__["_hp"] = v if old is None or v >= old else old - (old - v) * self.ARMOR
+
+    def set_health(self, v):
+        self.__dict__["_hp"] = float(v)
+
+    def wreck(self):
+        self.__dict__["_hp"] = -1.0
+        self.dirty = True
+
+    @property
     def speed(self):
         return math.hypot(self.vx, self.vy)
 
@@ -133,8 +150,8 @@ class Body:
 
 
 class Heli(Body):
-    """Helicopter body: impacts are amplified against its 0..100 health scale."""
-    ARMOR = 4.4
+    """Helicopter body: impacts are amplified against its 0..100 health scale (2x health -> half prior ARMOR)."""
+    ARMOR = 2.2
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -142,19 +159,10 @@ class Heli(Body):
         self.spot_yaw = 0.0
         self.spot_pitch = 0.28
 
-    @property
-    def health(self):
-        return self.__dict__.get("_hp", 100.0)
-
-    @health.setter
-    def health(self, v):
-        old = self.__dict__.get("_hp")
-        self.__dict__["_hp"] = v if old is None or v >= old else old - (old - v) * self.ARMOR
-
 
 class Apc(Body):
-    """БТР-80: crashes and blasts barely scratch it (2 %); 100 small-arms hits or one direct Зоља hit finish it (Martin: 2x the hit points)."""
-    ARMOR = 0.02
+    """БТР-80: crashes and blasts barely scratch it (1 %); 200 small-arms hits or one direct Зоља hit finish it."""
+    ARMOR = 0.01
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -163,22 +171,9 @@ class Apc(Body):
         self.gun_cd = 0.0
         self.locked = False          # True: the crew keeps it shut (only one per barracks can be taken)
 
-    @property
-    def health(self):
-        return self.__dict__.get("_hp", 100.0)
-
-    @health.setter
-    def health(self, v):
-        old = self.__dict__.get("_hp")
-        self.__dict__["_hp"] = v if old is None or v >= old else old - (old - v) * self.ARMOR
-
     def shot(self, kind):
-        """A projectile hit: bullets and pellets chip it (50 rounds kill it), a 30 mm shell does five times that."""
-        self.__dict__["_hp"] = self.health - {"bullet": 1.0, "pellet": 0.35, "shell30": 5.0}.get(kind, 2.0)
-        self.dirty = True
-
-    def wreck(self):
-        self.__dict__["_hp"] = -1.0
+        """A projectile hit: bullets and pellets chip it (100 rounds kill it), a 30 mm shell does five times that."""
+        self.__dict__["_hp"] = self.health - {"bullet": 0.5, "pellet": 0.175, "shell30": 2.5}.get(kind, 1.0)
         self.dirty = True
 
 
@@ -5000,7 +4995,7 @@ class Traffic:
             lead.cool = c.cool = 1.0
             damage = max(0.0, 3.0 - 2.0) * 3.4 / 1.33 * 0.05
             for car in (c, lead):
-                car.health -= damage * (0.5 if vehicles.LARGE[car.kind] else 1.0)
+                car.health -= damage * 0.5 * (0.5 if vehicles.LARGE[car.kind] else 1.0)
             nudged.add(lead)
         if self.LANE_PICK:
             for c in self.cars:
@@ -5468,7 +5463,7 @@ class Traffic:
         speed = -2.2 if c.rev > 0.0 else c.v
         b.vx, b.vy = math.cos(c.h) * speed, math.sin(c.h) * speed
         b.az = c.gz
-        b.health = c.health
+        b.set_health(c.health)
         b.trh, b.tra = c.trh, c.tra                    # a hijacked semi keeps its trailer's angle
         return b
 
@@ -6510,8 +6505,7 @@ class Sim:
             d = math.hypot(b.x - x, b.y - y)
             if d < 7 and b is not self.car:
                 pay += 40 if b.health > 0 else 0
-                b.health = min(b.health, -1.0)
-                b.dirty = True
+                b.wreck()
                 b.vx += (b.x - x) / (d or 1) * 6
                 b.vy += (b.y - y) / (d or 1) * 6
         for p in self.peds.list:
@@ -7035,6 +7029,7 @@ class Sim:
             for _ in range(steps):
                 sdt = dt / steps
                 h0 = c.h
+                steer0 = c.steer
                 vf0 = c.vx * math.cos(h0) + c.vy * math.sin(h0)
                 if c.kind in vehicles.FLY:
                     hit = fly(c, inp, sdt, w)
@@ -7069,8 +7064,10 @@ class Sim:
                         vf1 = c.vx * math.cos(c.h) + c.vy * math.sin(c.h)
                         a_lon = (vf1 - vf0) / sdt
                         a_lat = vf1 * (math.remainder(c.h - h0, math.tau) / sdt)
+                        steer_rate = (c.steer - steer0) / sdt
                         c.susp.step(sdt, a_lon, a_lat, c.az, c.pitch, vf1, air=c.air,
-                                    landing_imp=c._susp_land, curb_hits=c._susp_curb, speed=math.hypot(c.vx, c.vy))
+                                    landing_imp=c._susp_land, curb_hits=c._susp_curb, speed=math.hypot(c.vx, c.vy),
+                                    steer_rate=steer_rate)
                 for e in collide_static(c, w):
                     ev("crash", body=c, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
                     bump(c, e[1] * (0.6 if e[0] != "wall" else 1.0), e[2], e[3], e[4], e[5])

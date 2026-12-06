@@ -10,6 +10,52 @@ ART = ROOT / "assets" / "side quests"
 MULTIPLIERS = (1.3, 1.7, 2.5)
 WALK_RANGE = 4.0
 DRIVE_RANGE = 15.0
+CALLOUT_RANGE = 24.0
+_CALLOUT_CACHE = {}
+
+
+def _trim_speech(text, limit=86):
+    text = " ".join(text.split()).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(",;:-—– ")
+    return (cut or text[:limit - 1]) + "…"
+
+
+def _callout_line(path, mode, task_index=0, kind="talk"):
+    """Return a short representative Macedonian callout sentence for a mission NPC."""
+    ck = (str(path), mode, task_index, kind)
+    cached = _CALLOUT_CACHE.get(ck)
+    if cached is not None:
+        return cached
+    title, quote, headings = "", "", []
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if line.startswith("# "):
+            title = line[2:].strip()
+        elif line.startswith("> ") and not quote:
+            quote = line[2:].strip().strip("„“\"'»«")
+        elif line.startswith("## "):
+            headings.append(line[3:].strip())
+    if mode == "offer":
+        first = quote
+        for sep in (". ", "! ", "? "):
+            if sep in first:
+                first = first.split(sep, 1)[0] + sep[0]
+                break
+        if first:
+            pref = f"Еј! {first}"
+            line = pref if len(pref) <= 86 else _trim_speech(first)
+        else:
+            line = _trim_speech(f"Еј, дојди ваму! Имам работа — {title}!")
+    else:
+        head = headings[task_index] if 0 <= task_index < len(headings) else title
+        if kind == "choice":
+            line = _trim_speech(f"Еј, дојди ваму! Време е да одлучиш — {head}!")
+        else:
+            line = _trim_speech(f"Еј, тука сум! Пријди да се договориме — {head}!")
+    _CALLOUT_CACHE[ck] = line
+    return line
 
 
 def read_brief(path):
@@ -73,6 +119,8 @@ class Missions:
         self.page = 0
         self.notice = ""
         self.notice_time = 0.0
+        self._callout_key = None
+        self._callout_cd = 0.0
 
     def save(self, sim):
         run = dict(self.active) if self.active else None
@@ -136,6 +184,21 @@ class Missions:
             yield from (q["start"] for key, q in self.catalog.items()
                         if key not in self.done and key not in self.closed and (
                             not offers_only or self.offer(key)))
+
+    def nearest_offer(self, pos):
+        """Return (x, y) of the closest available mission offer to `pos`, or None."""
+        if not self.enabled or self.active is not None:
+            return None
+        best_d, best_xy = math.inf, None
+        px, py = pos[0], pos[1]
+        for key, q in self.catalog.items():
+            if not self.offer(key):
+                continue
+            x, y = q["start"][:2]
+            d = (x - px) ** 2 + (y - py) ** 2
+            if d < best_d:
+                best_d, best_xy = d, (x, y)
+        return best_xy
 
     def current(self):
         return self.catalog[self.active["id"]] if self.active else None
@@ -375,7 +438,7 @@ class Missions:
         from actors import Body
         body = Body(*position[:3], spec["kind"], spec["color"])
         body.az = sim.w.ground_y(body.x, body.y)
-        body.health = spec.get("health", 100)
+        body.set_health(spec.get("health", 100))
         body.fuel = 1.0
         sim.bodies.append(body)
         return body
@@ -390,7 +453,7 @@ class Missions:
             if id_ == key and self.active.get("loan"):
                 if body is None and (saved := self.active.pop("loan_pose", None)):
                     body = self.new_car(sim, saved, spec)
-                    body.health = saved[3]
+                    body.set_health(saved[3])
                     self.cars[id_] = body
                 continue
             keep = (id_ == key or self.offer(id_)) and distance(position, quest["start"]) < 115
@@ -464,12 +527,51 @@ class Missions:
                 and distance(pos, destination) <= task.get("radius", DRIVE_RANGE)
                 and (not stop or sim.car.speed < 2.5))
 
+    def callout_target(self, pos):
+        """Return (mode, key, idx, x, y, kind, arch) for an interactive mission NPC within CALLOUT_RANGE, or None."""
+        if not self.enabled:
+            return None
+        import vehicles
+        walkers = sorted(vehicles.WALKERS)
+        if self.active is not None:
+            task = self.step()
+            at = self.destination()
+            if task and at and task["kind"] in ("talk", "choice") and not task.get("prop"):
+                if distance(pos, at) <= CALLOUT_RANGE:
+                    arch = walkers[(int(self.active["id"]) + self.active["index"] + 3) % len(walkers)]
+                    return ("task", self.active["id"], self.active["index"], at[0], at[1], task["kind"], arch)
+            return None
+        best_d, best = CALLOUT_RANGE, None
+        for key, q in self.catalog.items():
+            if not self.offer(key) or q.get("car"):
+                continue
+            d = distance(pos, q["start"])
+            if d <= best_d:
+                best_d = d
+                arch = walkers[q["arch"] % len(walkers)]
+                best = ("offer", key, 0, q["start"][0], q["start"][1], "offer", arch)
+        return best
+
     def update(self, sim, dt, shoot=False):
         if not self.enabled:
             return
         pos = sim.focus()[:2]
         self.notice_time = max(0.0, self.notice_time - dt)
+        self._callout_cd = max(0.0, self._callout_cd - dt)
         self.sync_cars(sim, pos)
+        if self.modal is None:
+            tgt = self.callout_target(pos)
+            if tgt is None:
+                self._callout_key = None
+            else:
+                ck = (tgt[0], tgt[1], tgt[2])
+                if ck != self._callout_key or self._callout_cd <= 0.0:
+                    import vehicles
+                    text = _callout_line(BRIEFS / f"{tgt[1]}.md", tgt[0], tgt[2], tgt[5])
+                    who = vehicles.PED_NAMES[tgt[6]] if 0 <= tgt[6] < len(vehicles.PED_NAMES) else ""
+                    sim.ev("shout", text=text, x=tgt[3], y=tgt[4], who=who, mission=True)
+                    self._callout_key = ck
+                    self._callout_cd = 12.0
         run, task = self.active, self.step()
         if task is None:
             return

@@ -81,7 +81,8 @@ def restore(sim, cfg, d):
     c = sim.car
     s = d["car"]
     c.x, c.y, c.h, c.vx, c.vy, c.w = s["x"], s["y"], s["h"], 0.0, 0.0, 0.0
-    c.kind, c.color, c.health, c.fuel = s["kind"], s["color"], s["health"], s.get("fuel", 1.0)
+    c.kind, c.color, c.fuel = s["kind"], s["color"], s.get("fuel", 1.0)
+    c.set_health(s["health"])
     c.az = None
     c.burn, c.exploded, c.drown, c.skid = 0.0, False, 0.0, None
     c.dirty = True

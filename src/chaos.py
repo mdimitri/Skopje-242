@@ -192,8 +192,7 @@ class Chaos:
                     continue
                 o.ignite += dt * (1.0 - d / FIRE_REACH) * 2.0 / FIRE_TIME * 1.6
                 if o.ignite >= 1.0:
-                    o.health = min(o.health, -1.0)
-                    o.dirty = True
+                    o.wreck()
                     self.fires += 1
                     sim.ev("car_ignite", body=o)
             for c in list(sim.traffic.cars):                      # moving traffic: the driver bails out, the car is a wreck
