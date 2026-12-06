@@ -3117,6 +3117,20 @@ def _phase(frame):
     -> (base frame, leg swing angle, forward lean as a shear, cycle phase in radians or None, running)."""
     if frame == 12:
         return 0, 0.0, 0.0, None, False
+    if (characterart.WALK_BASE <= frame < characterart.WALK_BASE + characterart.GAIT_STEPS
+            or characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS
+            or characterart.UMB_WALK_BASE <= frame < characterart.UMB_WALK_BASE + characterart.GAIT_STEPS
+            or characterart.UMB_RUN_BASE <= frame < characterart.UMB_RUN_BASE + characterart.GAIT_STEPS):
+        run = (characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS
+               or characterart.UMB_RUN_BASE <= frame < characterart.UMB_RUN_BASE + characterart.GAIT_STEPS)
+        base = (characterart.UMB_RUN_BASE if frame >= characterart.UMB_RUN_BASE else
+                characterart.UMB_WALK_BASE if frame >= characterart.UMB_WALK_BASE else
+                characterart.RUN_BASE if frame >= characterart.RUN_BASE else characterart.WALK_BASE)
+        amp = WALK_AMP * (1.85 if run else 1.2)
+        ph = 2 * math.pi * (frame - base) / characterart.GAIT_STEPS
+        w = (ph + math.pi) % (2 * math.pi) - math.pi
+        tri = 1.0 - 2.0 * abs(w) / math.pi
+        return 0, amp * (0.2 * math.cos(ph) + 0.8 * tri), (0.42 if run else 0.14), ph, run
     if 20 <= frame < 38:
         run = frame >= 30
         amp = WALK_AMP * (1.75 if run else 1.0)
@@ -4685,7 +4699,9 @@ def _make_umbrella(rad, dh, design, ca, cb):
             tris.append(((x0_, y0_, dz0), (x1_, y1_, dz0), (x0_, y1_, dz0))); cols.append((78, 52, 34))
             tris.append(((x0_, y0_, dz0), (x1_, y0_, dz1), (x1_, y0_, dz0))); cols.append((68, 44, 28))
     pos = np.array(tris, np.float32).reshape(-1, 3)
-    col = np.repeat(np.array(cols, np.float32), 3, axis=0)
+    rgb_ = np.repeat(np.array(cols, np.uint8), 3, axis=0)
+    col = np.full((len(pos), 4), 255, np.uint8)
+    col[:, :3] = rgb_
     uv = np.zeros((len(pos), 2), np.float32)
     return make_model(pos, uv, col)
 

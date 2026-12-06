@@ -886,9 +886,13 @@ def main():
     specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
                  if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
     for a_ in range(vehicles.PED_COUNT):
-        fr_list = (0, 1, 12, *range(20, 28, 2), *range(30, 38, 2)) if a_ in vehicles.WALKERS else (0, 1)
+        fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
+                   *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)
         specs.extend(("ped", a_, 0, characterart.lod_frame(frame, 1), 0, 1) for frame in fr_list)
-    own_ = (0, 2, 3, 4, 5, 12, 13, 16, 17) + tuple(range(20, 28)) + tuple(range(30, 38)) + tuple(range(40, 48)) + tuple(range(60, 68))
+    own_ = ((0, 2, 3, 4, 5, 12, 13, 16, 17, characterart.UMB_IDLE, characterart.UMB_JUMP)
+            + tuple(range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS))
+            + tuple(range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
+            + tuple(range(40, 48)) + tuple(range(60, 68)))
     arch_ = characterart.hero_arch(100 + cfg["lik"] % len(characters.LIKOVI))
     for frame in own_:
         specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))

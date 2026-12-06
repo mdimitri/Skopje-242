@@ -31,11 +31,49 @@ def test():
         assert poses[0].shape != poses[1].shape or not np.allclose(poses[0], poses[1]), arch
     for arch in (0, 100, 101):
         for tier in (1, 2, 3):
-            for frame in (*range(30, 38), *range(48, 56)):
-                (pos, _, _), _ = characterart.mesh(arch, 0, frame, 0, tier)
+            for frame in (*range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS),
+                          *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS),
+                          *range(characterart.UMB_WALK_BASE, characterart.UMB_WALK_BASE + characterart.GAIT_STEPS),
+                          *range(characterart.UMB_RUN_BASE, characterart.UMB_RUN_BASE + characterart.GAIT_STEPS),
+                          characterart.UMB_IDLE, characterart.UMB_JUMP,
+                          *range(48, 56)):
+                (pos, _, _), grip = characterart.mesh(arch, 0, frame, 0, tier)
                 assert len(pos) and np.isfinite(pos).all()
+                if characterart.is_umbrella_frame(frame):
+                    assert grip is not None and len(grip) == 3 and np.isfinite(grip[2]).all(), (arch, frame)
                 if 48 <= frame <= 55:
                     assert abs(float(pos[:, 1].min())) < 1e-5
+    # Verify wider strides produce clear forward/back foot span in walk and run
+    for arch in (0, 100):
+        walk_span = max(float(np.ptp(characterart.mesh(arch, 0, f, 0, 3)[0][0][:, 0]))
+                        for f in range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS))
+        run_span = max(float(np.ptp(characterart.mesh(arch, 0, f, 0, 3)[0][0][:, 0]))
+                       for f in range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
+        assert walk_span > 0.75 and run_span > walk_span + 0.15, (arch, walk_span, run_span)
+    # Verify weapon stances and attack animations produce valid finite poses and grips
+    weapon_frames = (
+        characterart.GUN1_IDLE, *range(characterart.GUN1_WALK_BASE, characterart.GUN1_WALK_BASE + 8),
+        *range(characterart.GUN1_RUN_BASE, characterart.GUN1_RUN_BASE + 8),
+        *range(characterart.GUN1_FIRE_BASE, characterart.GUN1_FIRE_BASE + 4),
+        characterart.GUN2_IDLE, *range(characterart.GUN2_WALK_BASE, characterart.GUN2_WALK_BASE + 8),
+        *range(characterart.GUN2_RUN_BASE, characterart.GUN2_RUN_BASE + 8),
+        *range(characterart.GUN2_FIRE_BASE, characterart.GUN2_FIRE_BASE + 4),
+        characterart.RPG_IDLE, *range(characterart.RPG_WALK_BASE, characterart.RPG_WALK_BASE + 8),
+        *range(characterart.RPG_RUN_BASE, characterart.RPG_RUN_BASE + 8),
+        *range(characterart.RPG_FIRE_BASE, characterart.RPG_FIRE_BASE + 4),
+        *range(60, 68),
+        *range(characterart.SLASH_BASE, characterart.SLASH_BASE + 8),
+        *range(characterart.PUNCH_BASE, characterart.PUNCH_BASE + 4),
+        *range(characterart.KICK_BASE, characterart.KICK_BASE + 4),
+        *range(characterart.SNIP_BASE, characterart.SNIP_BASE + 4),
+    )
+    for frame in weapon_frames:
+        (pos, _, _), grip = characterart.mesh(100, 0, frame, 0, 3)
+        assert len(pos) and np.isfinite(pos).all() and grip is not None and np.isfinite(grip[0]).all(), frame
+    # Verify umbrella pose differs from non-umbrella pose (left arm raised)
+    p_no_umb = characterart.mesh(100, 0, characterart.WALK_BASE, 0, 3)[0][0]
+    p_umb = characterart.mesh(100, 0, characterart.UMB_WALK_BASE, 0, 3)[0][0]
+    assert not np.allclose(p_no_umb, p_umb)
     world = FlatWorld()
     # Static jump: normal jump, no rollover on landing
     player = actors.Walker(0, 0, 0)

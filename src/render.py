@@ -32,12 +32,11 @@ ZERO = V3(0, 0, 0)
 
 
 def gait_cycle(arch, run):
-    """Ground covered by one stride cycle (two steps) of a person model, matched to how far its legs reach (gl3d.WALK_AMP):
-    ~1.85 m walking, ~2.85 m running at full size. The player moves at game speed (5.75 / 9.5 m/s), faster than real
-    legs could keep up with, so its cycle is longer (a little foot slide instead of a frantic shuffle)."""
+    """Ground covered by one stride cycle (two steps) of a person model, matched to how far its legs reach:
+    wider strides (~2.55 m walking, ~3.7 m running for NPCs; ~2.8 / ~4.3 m for the faster player)."""
     if arch >= 100:
-        return gl3d.ped_scale(arch) * (3.8 if run else 2.4)
-    return gl3d.ped_scale(arch) * (3.2 if run else 2.2)
+        return gl3d.ped_scale(arch) * (4.3 if run else 2.8)
+    return gl3d.ped_scale(arch) * (3.7 if run else 2.55)
 
 
 def character_tier(height_px, maximum, quality=1.0):
@@ -727,8 +726,9 @@ class Renderer:
         """Frame of the walk / run cycle: four poses per stride for people, two for riders and carts."""
         if 10 <= arch < 100 and vehicles.PED_IDS[arch] in vehicles.RIDERS:
             return int(anim * 2.2) & 1
-        # eight phases per stride cycle (two steps); anim is the ground covered, so feet stay planted
-        return (30 if run else 20) + (int(anim * 8 / gait_cycle(arch, run)) & 7)
+        # sixteen phases per stride cycle (two steps); anim is the ground covered, so feet stay planted
+        base = characterart.RUN_BASE if run else characterart.WALK_BASE
+        return base + (int(anim * characterart.GAIT_STEPS / gait_cycle(arch, run)) & (characterart.GAIT_STEPS - 1))
 
     def _cached_ped(self, key):
         if key in self.ped_models:
@@ -810,15 +810,35 @@ class Renderer:
         wm = self.pick_model(weapon)
         if wm is None:
             return
+        hand, fa = grip[0], grip[1]
         melee = weapon in actors.SWINGERS
         if melee and 60 <= frame <= 67:
             u = (frame - 60 + 0.5) / 8.0
             psi = weaponart.swing_az(u)
-            hand = grip[0]
             pitch, yaw = 0.1 + 0.9 * (1.0 - u) ** 2, -psi
+        elif characterart.SLASH_BASE <= frame < characterart.SLASH_BASE + 8:
+            u = (frame - characterart.SLASH_BASE + 0.5) / 8.0
+            e = u * u * (3.0 - 2.0 * u)
+            pitch, yaw = 1.2 - 1.9 * e, -0.8 + 1.9 * e
+        elif characterart.SNIP_BASE <= frame < characterart.SNIP_BASE + 4:
+            pitch, yaw = 0.05, 0.0
+        elif characterart.GUN1_IDLE <= frame < characterart.GUN1_FIRE_BASE + 4:
+            rec = (0.28, 0.16, 0.06, 0.0)[frame - characterart.GUN1_FIRE_BASE] if frame >= characterart.GUN1_FIRE_BASE else 0.0
+            pitch = rec if frame < characterart.GUN1_RUN_BASE or frame >= characterart.GUN1_FIRE_BASE else -0.25
+            yaw = 0.0
+        elif characterart.GUN2_IDLE <= frame < characterart.GUN2_FIRE_BASE + 4:
+            rec = (0.22, 0.13, 0.05, 0.0)[frame - characterart.GUN2_FIRE_BASE] if frame >= characterart.GUN2_FIRE_BASE else 0.0
+            running = characterart.GUN2_RUN_BASE <= frame < characterart.GUN2_RUN_BASE + 8
+            pitch = -0.18 if running else rec
+            yaw = -0.35 if running else 0.0
+        elif characterart.RPG_IDLE <= frame < characterart.RPG_FIRE_BASE + 4:
+            rec = (0.16, 0.09, 0.03, 0.0)[frame - characterart.RPG_FIRE_BASE] if frame >= characterart.RPG_FIRE_BASE else 0.0
+            pitch, yaw = rec, 0.0
+        elif weapon in actors.MELEE:
+            pitch = max(-0.4, min(1.2, 0.55 + 0.35 * (fa - 0.15)))
+            yaw = 0.0
         else:
-            hand, fa = grip
-            pitch = max(-0.8, min(1.4, (1.0 if melee else 0.05) + fa - 0.25))
+            pitch = max(-0.6, min(0.8, 0.05 + 0.35 * (fa - 0.25)))
             yaw = 0.0
         Mh = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(1.1, 1.1, 1.1), rl.matrix_rotate_z(pitch)),
                                 rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_y(yaw), rl.matrix_translate(*hand)), rl.matrix_rotate_y(-h)))
@@ -1558,14 +1578,18 @@ class Renderer:
                                           and p.mode == "walk" and p.pose is None and p.down_t <= 0.0 and p.vault <= 0.0
                                           and p.arch not in vehicles.RIDERS) else -1
                 if umb_id >= 0:
-                    if 20 <= frame <= 27:
+                    if characterart.WALK_BASE <= frame < characterart.WALK_BASE + characterart.GAIT_STEPS:
+                        frame = characterart.UMB_WALK_BASE + (frame - characterart.WALK_BASE)
+                    elif characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS:
+                        frame = characterart.UMB_RUN_BASE + (frame - characterart.RUN_BASE)
+                    elif 20 <= frame <= 27:
                         frame = 100 + (frame - 20)
                     elif 30 <= frame <= 37:
                         frame = 110 + (frame - 30)
                     elif frame == 12:
-                        frame = 118
+                        frame = characterart.UMB_IDLE
                     elif frame in (16, 17):
-                        frame = 119
+                        frame = characterart.UMB_JUMP
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
                              None, id(p) if id(p) in hose_crew else None, umb_id))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
@@ -1606,10 +1630,46 @@ class Renderer:
                     sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
         if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):   # hidden: inside a POI
-            frame = self._gait(100 + getattr(sim, "lik", 0), wk.anim, wk.speed > 6.0 or wk.esc_on or wk.stair) if wk.moving else 12
-            swinging = wk.atk_t > 0 and wk.weapon in actors.SWINGERS and wk.ammo > 0
-            if wk.atk_t > 0:
-                frame = 60 + min(7, int((1.0 - wk.atk_t / actors.SWING_T) * 8)) if swinging else wk.atk_kind   # bat: arms and torso swing with it
+            hero_id = 100 + getattr(sim, "lik", 0)
+            running = wk.speed > 6.0 or wk.esc_on or wk.stair
+            frame = self._gait(hero_id, wk.anim, running) if wk.moving else 12
+            weapon = (wk.weapon if wk.health > 0 and wk.weapon in weaponart.BOXES
+                      and (wk.weapon in actors.MELEE or wk.ammo > 0) else None)
+            if weapon in ("pistol", "revolver", "uzi", "smg", "shotgun", "kalash", "zolja"):
+                step8 = (int(wk.anim * 8 / gait_cycle(hero_id, running)) & 7)
+                if weapon == "zolja":
+                    if wk.atk_t > 0:
+                        frame = characterart.RPG_FIRE_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / 0.2)) * 4))
+                    elif wk.moving:
+                        frame = (characterart.RPG_RUN_BASE if running else characterart.RPG_WALK_BASE) + step8
+                    else:
+                        frame = characterart.RPG_IDLE
+                elif weapon in ("shotgun", "kalash"):
+                    if wk.atk_t > 0:
+                        frame = characterart.GUN2_FIRE_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / 0.2)) * 4))
+                    elif wk.moving:
+                        frame = (characterart.GUN2_RUN_BASE if running else characterart.GUN2_WALK_BASE) + step8
+                    else:
+                        frame = characterart.GUN2_IDLE
+                else:
+                    if wk.atk_t > 0:
+                        frame = characterart.GUN1_FIRE_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / 0.2)) * 4))
+                    elif wk.moving:
+                        frame = (characterart.GUN1_RUN_BASE if running else characterart.GUN1_WALK_BASE) + step8
+                    else:
+                        frame = characterart.GUN1_IDLE
+            elif wk.atk_t > 0:
+                if weapon in actors.SWINGERS:
+                    frame = 60 + min(7, int((1.0 - min(1.0, wk.atk_t / actors.SWING_T)) * 8))
+                elif weapon == "machete":
+                    frame = characterart.SLASH_BASE + min(7, int((1.0 - min(1.0, wk.atk_t / actors.SWING_T)) * 8))
+                elif weapon == "cutters":
+                    frame = characterart.SNIP_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / actors.SWING_T)) * 4))
+                elif wk.atk_kind == 5:
+                    frame = characterart.KICK_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / 0.3)) * 4))
+                else:
+                    dur = actors.SWING_T if weapon == "knuckles" else 0.3
+                    frame = characterart.PUNCH_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / dur)) * 4))
             if wk.roll_t > 0.0:
                 frame = 48 + min(7, int((1.0 - wk.roll_t) * 8))
             if wk.z > 0.35 or getattr(wk, "vz", 0.0) > 1.0:   # a real jump / fall, not a step off a kerb or a slope
@@ -1622,6 +1682,18 @@ class Renderer:
             if bp_:
                 frame = (3 if bp_ == 1 else 80 + int(wk.anim * 2.0) % 8
                          if sim.compounds.bust.get("walking") else 88)
+            hero_umb = (getattr(sim, "lik", 0) % 16) if (getattr(sim.peds, "raining", False) and wk.health > 0
+                                                         and weapon is None and wk.duck_t <= 0.0 and wk.roll_t <= 0.0
+                                                         and not bp_ and wk.atk_t <= 0.0) else -1
+            if hero_umb >= 0:
+                if characterart.WALK_BASE <= frame < characterart.WALK_BASE + characterart.GAIT_STEPS:
+                    frame = characterart.UMB_WALK_BASE + (frame - characterart.WALK_BASE)
+                elif characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS:
+                    frame = characterart.UMB_RUN_BASE + (frame - characterart.RUN_BASE)
+                elif frame == 12:
+                    frame = characterart.UMB_IDLE
+                elif frame in (16, 17):
+                    frame = characterart.UMB_JUMP
             if bp_ == 2:
                 gyc_ = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
                 bx_, by_ = wk.x - math.cos(wk.h) * 0.2, wk.y - math.sin(wk.h) * 0.2
@@ -1630,11 +1702,9 @@ class Renderer:
             if wk.hurt_t > 0 and int(t * 20) & 1 and wk.health > 0:
                 pass                                       # flicker while hurt
             else:
-                weapon = (wk.weapon if wk.health > 0 and wk.weapon in weaponart.BOXES
-                          and (wk.weapon in actors.MELEE or wk.ammo > 0) else None)
                 feet = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
-                peds.append((wk.x, feet, wk.y, wk.h, 100 + getattr(sim, "lik", 0), 0, frame, 3, 0.0,
-                             feet - wk.z if wk.az is not None else feet, weapon))
+                peds.append((wk.x, feet, wk.y, wk.h, hero_id, 0, frame, 3, 0.0,
+                             feet - wk.z if wk.az is not None else feet, weapon, None, hero_umb))
             if not self._near(wk.x, wk.y):
                 sh.append((wk.x, wk.y, wk.h, 0.14, 0.24, 70 if wk.z < 0.1 else 40, (wk.az - wk.z) if wk.az is not None else 0.0, 1.75 + wk.z))
         kgrid = getattr(self, "_kiosk_grid", None)
@@ -2014,11 +2084,15 @@ class Renderer:
                     um = umbs[ex[4] % len(umbs)]
                     if um is not None:
                         c_, s_ = math.cos(h), math.sin(h)
-                        sc = gl3d.ped_scale(arch)
-                        # Attach stalk J-handle to the pedestrian's half-raised left hand, bobbing with the gait cycle
-                        bob = 0.042 * abs(math.sin((shown_frame % 10) * 0.7854)) if shown_frame != 118 else 0.0
-                        ux = x + c_ * (0.28 * sc) + s_ * (0.22 * sc)
-                        uy = y + 1.18 * sc + bob
-                        uz = z + s_ * (0.28 * sc) - c_ * (0.22 * sc)
-                        uM = rigid_mat(ux, uy, uz, h, -0.08, 0.0)
+                        if grip is not None and len(grip) > 2 and grip[2] is not None:
+                            lh = grip[2]
+                            ux = x + c_ * lh[0] - s_ * lh[2]
+                            uy = y + lh[1]
+                            uz = z + s_ * lh[0] + c_ * lh[2]
+                        else:
+                            sc = gl3d.ped_scale(arch)
+                            ux = x + c_ * (0.28 * sc) + s_ * (0.22 * sc)
+                            uy = y + 1.18 * sc
+                            uz = z + s_ * (0.28 * sc) - c_ * (0.22 * sc)
+                        uM = rigid_mat(ux, uy, uz, h, -0.06, 0.0)
                         draw_mesh(um.meshes[0], um.materials[0], uM)

@@ -84,8 +84,44 @@ def hero_arch(arch):
     return 100 + (arch - 100) % len(characters.LIKOVI)
 
 
+GAIT_STEPS = 16
+WALK_BASE = 200          # 200..215: 16-step walk (no umbrella)
+RUN_BASE = 220           # 220..235: 16-step run (no umbrella)
+UMB_WALK_BASE = 240      # 240..255: 16-step walk (with umbrella)
+UMB_RUN_BASE = 260       # 260..275: 16-step run (with umbrella)
+UMB_IDLE = 118
+UMB_JUMP = 119
+GUN1_IDLE = 300          # one-handed firearm: pistol, revolver, uzi, smg
+GUN1_WALK_BASE = 301     # 301..308
+GUN1_RUN_BASE = 310      # 310..317
+GUN1_FIRE_BASE = 320     # 320..323
+GUN2_IDLE = 330          # two-handed firearm: shotgun, kalash
+GUN2_WALK_BASE = 331     # 331..338
+GUN2_RUN_BASE = 340      # 340..347
+GUN2_FIRE_BASE = 350     # 350..353
+RPG_IDLE = 360           # shoulder-mounted launcher: zolja
+RPG_WALK_BASE = 361      # 361..368
+RPG_RUN_BASE = 370       # 370..377
+RPG_FIRE_BASE = 380      # 380..383
+SLASH_BASE = 390         # 390..397: machete diagonal slash
+PUNCH_BASE = 400         # 400..403: animated fist / knuckles punch
+KICK_BASE = 404          # 404..407: animated snap kick
+SNIP_BASE = 408          # 408..411: two-handed bolt-cutter snip
+
+
+def is_umbrella_frame(frame):
+    return (100 <= frame <= 119
+            or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
+            or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS)
+
+
 def lod_frame(frame, tier):
-    if tier == 1 and (20 <= frame <= 27 or 30 <= frame <= 37 or 40 <= frame <= 47):
+    if tier == 1 and (20 <= frame <= 27 or 30 <= frame <= 37 or 40 <= frame <= 47
+                      or 100 <= frame <= 107 or 110 <= frame <= 117
+                      or WALK_BASE <= frame < WALK_BASE + GAIT_STEPS
+                      or RUN_BASE <= frame < RUN_BASE + GAIT_STEPS
+                      or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
+                      or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS):
         return frame & ~1
     return frame
 
@@ -609,41 +645,132 @@ def _pose(index, tier, frame):
     key, _, scale, shoulder, _, hips, gait = _CAST[index]
     posture, arm_motion, knee_motion, body_twist = charactermotion.MOTION[key]
     cuffed = 80 <= frame <= 88
-    umb = 100 <= frame <= 119
+    umb = is_umbrella_frame(frame)
+    wstance = None          # 'gun1', 'gun2', 'rpg'
+    wfire = -1              # 0..3 recoil phase
+    slash_u = None          # 0..1 machete slash progress
+    punch_k = -1            # 0..3 animated punch
+    kick_k = -1             # 0..3 animated kick
+    snip_k = -1             # 0..3 animated bolt-cutter snip
+    phase = None
+    walk = run = False
+
     if 80 <= frame <= 87:
-        frame = 20 + frame - 80
+        walk, phase = True, math.tau * (frame - 80) / 8
     elif frame == 88:
         frame = 12
+    elif WALK_BASE <= frame < WALK_BASE + GAIT_STEPS:
+        walk, phase = True, math.tau * (frame - WALK_BASE) / GAIT_STEPS
+    elif RUN_BASE <= frame < RUN_BASE + GAIT_STEPS:
+        run, phase = True, math.tau * (frame - RUN_BASE) / GAIT_STEPS
+    elif UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS:
+        walk, phase = True, math.tau * (frame - UMB_WALK_BASE) / GAIT_STEPS
+    elif UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS:
+        run, phase = True, math.tau * (frame - UMB_RUN_BASE) / GAIT_STEPS
     elif 100 <= frame <= 107:
-        frame = 20 + frame - 100
+        walk, phase = True, math.tau * (frame - 100) / 8
     elif 110 <= frame <= 117:
-        frame = 30 + frame - 110
-    elif frame == 118:
+        run, phase = True, math.tau * (frame - 110) / 8
+    elif frame == UMB_IDLE:
         frame = 12
-    elif frame == 119:
+    elif frame == UMB_JUMP:
         frame = 16
-    walk = 20 <= frame <= 27 or frame in (0, 1, 6, 7)
-    run = 30 <= frame <= 37 or 8 <= frame <= 11
+    elif frame == GUN1_IDLE:
+        wstance, frame = 'gun1', 12
+    elif GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8:
+        wstance, walk, phase = 'gun1', True, math.tau * (frame - GUN1_WALK_BASE) / 8
+    elif GUN1_RUN_BASE <= frame < GUN1_RUN_BASE + 8:
+        wstance, run, phase = 'gun1', True, math.tau * (frame - GUN1_RUN_BASE) / 8
+    elif GUN1_FIRE_BASE <= frame < GUN1_FIRE_BASE + 4:
+        wstance, wfire = 'gun1', frame - GUN1_FIRE_BASE
+    elif frame == GUN2_IDLE:
+        wstance, frame = 'gun2', 12
+    elif GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8:
+        wstance, walk, phase = 'gun2', True, math.tau * (frame - GUN2_WALK_BASE) / 8
+    elif GUN2_RUN_BASE <= frame < GUN2_RUN_BASE + 8:
+        wstance, run, phase = 'gun2', True, math.tau * (frame - GUN2_RUN_BASE) / 8
+    elif GUN2_FIRE_BASE <= frame < GUN2_FIRE_BASE + 4:
+        wstance, wfire = 'gun2', frame - GUN2_FIRE_BASE
+    elif frame == RPG_IDLE:
+        wstance, frame = 'rpg', 12
+    elif RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8:
+        wstance, walk, phase = 'rpg', True, math.tau * (frame - RPG_WALK_BASE) / 8
+    elif RPG_RUN_BASE <= frame < RPG_RUN_BASE + 8:
+        wstance, run, phase = 'rpg', True, math.tau * (frame - RPG_RUN_BASE) / 8
+    elif RPG_FIRE_BASE <= frame < RPG_FIRE_BASE + 4:
+        wstance, wfire = 'rpg', frame - RPG_FIRE_BASE
+    elif SLASH_BASE <= frame < SLASH_BASE + 8:
+        slash_u = (frame - SLASH_BASE + .5) / 8
+    elif PUNCH_BASE <= frame < PUNCH_BASE + 4:
+        punch_k = frame - PUNCH_BASE
+    elif KICK_BASE <= frame < KICK_BASE + 4:
+        kick_k = frame - KICK_BASE
+    elif SNIP_BASE <= frame < SNIP_BASE + 4:
+        snip_k = frame - SNIP_BASE
+    elif 20 <= frame <= 27:
+        walk, phase = True, math.tau * (frame - 20) / 8
+    elif 30 <= frame <= 37:
+        run, phase = True, math.tau * (frame - 30) / 8
+    elif frame in (0, 1, 6, 7):
+        walk, phase = True, math.tau * {0: 0., 1: .5, 6: .25, 7: .75}[frame]
+    elif 8 <= frame <= 11:
+        run, phase = True, math.tau * {8: 0., 9: .5, 10: .25, 11: .75}[frame]
+
     riding = 70 <= frame <= 71
     seated = frame == 13 or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
     air = frame == 16
-    punch, kick = frame == 4, frame == 5
+    punch, kick = frame == 4 or punch_k >= 0, frame == 5 or kick_k >= 0
     wave = travel = 0.
-    if walk or run:
-        phase = math.tau * ((frame % 10) / 8 if frame >= 20 else
-                           {0: 0., 1: .5, 6: .25, 7: .75, 8: 0., 9: .5, 10: .25, 11: .75}[frame])
+    if phase is not None:
         wave, travel = math.cos(phase), math.sin(phase)
-    swing = weaponart.swing_az((frame - 60 + .5) / 8) if 60 <= frame <= 67 else None
+    swing_u = (frame - 60 + .5) / 8 if 60 <= frame <= 67 else None
+    swing = weaponart.swing_az(swing_u) if swing_u is not None else None
     rolling = 48 <= frame <= 55
-    lean = posture + ((20 if run else 9) * gait if walk or run else 0.)
-    lean += 16 if air or punch else -8 if kick else 0
+    recoil = (1.0, 0.58, 0.22, 0.0)[wfire] if wfire >= 0 else 0.0
+
+    lean = posture + ((22 if run else 11) * gait if walk or run else 0.)
+    lean += 16 if air else 0
+    if punch:
+        p_ext = (0.35, 1.0, 0.75, 0.25)[punch_k] if punch_k >= 0 else 1.0
+        lean += 16 * p_ext
+    elif kick:
+        k_ext = (0.2, 1.0, 0.65, 0.15)[kick_k] if kick_k >= 0 else 1.0
+        lean -= 12 * k_ext
+    elif slash_u is not None:
+        lean += 14 * math.sin(math.pi * slash_u)
+    elif swing_u is not None:
+        lean += 12 * math.sin(math.pi * swing_u)
+    elif wstance == 'gun1':
+        lean += (4. - 5. * recoil) if not (walk or run) else -3. * recoil
+    elif wstance == 'gun2':
+        lean += (6. - 9. * recoil) if not (walk or run) else -5. * recoil
+    elif wstance == 'rpg':
+        lean += (-6. - 10. * recoil)
+    elif snip_k >= 0:
+        lean += 12.
     if riding:
         lean += 2 if frame == 70 else -2
-    twist = (11 if run else 7) * wave * body_twist * (1. if tier == 3 else .5 if tier == 2 else 0.)
+
+    twist = (14 if run else 9) * wave * body_twist * (1. if tier == 3 else .55 if tier == 2 else .25)
     if swing is not None:
-        twist = math.degrees(.5 * max(-1.6, min(1.6, swing)))
+        twist = math.degrees(.58 * max(-1.6, min(1.6, swing)))
+    elif slash_u is not None:
+        twist = -34. + 74. * (slash_u * slash_u * (3 - 2 * slash_u))
     elif punch:
-        twist = 20. if tier == 3 else 10.
+        p_tw = (-12., 26., 18., 6.)[punch_k] if punch_k >= 0 else 20.
+        twist = p_tw * (1. if tier == 3 else .6)
+    elif kick:
+        k_tw = (-6., -16., -10., -2.)[kick_k] if kick_k >= 0 else -12.
+        twist = k_tw * (1. if tier == 3 else .6)
+    elif wstance == 'gun1':
+        twist = 10. + (4. * wave if walk or run else 0.) - 4. * recoil
+    elif wstance == 'gun2':
+        twist = 24. + (5. * wave if walk or run else 0.) - 5. * recoil
+    elif wstance == 'rpg':
+        twist = 18. + (4. * wave if walk or run else 0.) - 4. * recoil
+    elif snip_k >= 0:
+        twist = 8.
+
     transforms = {}
 
     def bone(name, parent, offset, pitch=0., yaw=0., roll=0.):
@@ -656,21 +783,40 @@ def _pose(index, tier, frame):
         transforms[name] = (turn, shift)
 
     roll_pitch = (25, 70, 135, 205, 275, 335, 355, 360)[frame - 48] if rolling else lean*.19
-    bone('pelvis', None, (0, .88 if seated else .961, .08 if punch else 0), roll_pitch, -twist*.24)
+    pelvis_z = .08 if (punch and (punch_k < 0 or punch_k in (1, 2))) else .06 if slash_u is not None else 0.
+    pelvis_y = .88 if seated else (.93 if (swing is not None or slash_u is not None or wstance in ('gun2', 'rpg')) and not (walk or run) else .961)
+    bone('pelvis', None, (0, pelvis_y, pelvis_z), roll_pitch, -twist*.24)
     bone('torso', 'pelvis', (0,0,0), 21 if seated else lean*.8, twist)
-    bone('head', 'torso', (0,.599,.035), -lean*.46, -twist*.45)
-    bone('scarf', 'torso', (0,.484,.145), -10*wave if tier == 3 else 0.)
+    head_yaw = -twist * (.75 if wstance is not None else .45)
+    bone('head', 'torso', (0,.599,.035), -lean*.46, head_yaw)
+    bone('scarf', 'torso', (0,.484,.145), -12*wave if tier == 3 else 0.)
+
+    # Stride amplitudes: wider, longer strides for both walking and running
+    walk_amp = min(68., 54. * gait)
+    run_amp = min(96., 84. * gait)
+
     for side in (-1, 1):
         tag = str(side)
-        stride = (66 if run else 40)*gait*wave*side
-        knee = (82 if run else 44)*knee_motion*max(0., travel*side)**1.25 * (1. if tier > 1 else .58)
-        upper = -stride * (1.05 if run else .90) * arm_motion
-        elbow = -(62 if run else 16) - (26 if run else 20)*max(0., wave*side)
-        if side == 1 and index in (0,1,6,7,9):
+        if walk or run:
+            amp = run_amp if run else walk_amp
+            fwd_reach = (6. if run else 4.) * max(0., -wave * side)
+            stride = amp * wave * side - fwd_reach
+            swing_knee = (96. if run else 54.) * knee_motion * max(0., travel * side) ** 1.15 * (1. if tier > 1 else .62)
+            push_knee = (24. if run else 12.) * knee_motion * max(0., wave * side) ** 1.5 * (1. if tier > 1 else .6)
+            land_knee = (10. if run else 5.) * max(0., -wave * side)
+            knee = swing_knee + push_knee + land_knee
+            upper = -stride * (1.10 if run else .94) * arm_motion
+            elbow = -(72. if run else 20.) - (30. if run else 24.) * max(0., wave * side)
+        else:
+            stride = knee = upper = 0.
+            elbow = -14.
+
+        if side == 1 and index in (0,1,6,7,9) and not umb and wstance is None:
             upper *= .64
             elbow -= 10 if index in (6,9) else 0
-        if (index == 3 or key == 'burek') and (walk or run or frame == 12):
+        if (index == 3 or key == 'burek') and (walk or run or frame == 12) and not umb and wstance is None:
             upper, elbow = -29 + 4*wave*side, -63
+
         if rolling:
             recover = (1., 1., 1., 1., 1., .8, .45, .12)[frame - 48]
             stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover*knee_motion, (-95 + 12*side)*recover*arm_motion, -70*recover
@@ -683,36 +829,125 @@ def _pose(index, tier, frame):
             stride, knee, upper, elbow = (15 if frame == 70 else -15)*side, 20, -35*side, -30
         elif frame == 3:
             upper, elbow = -113, -55
+        elif swing_u is not None:
+            # Planted athletic batter's stance shifting weight into the swing
+            wt = swing_u * swing_u * (3 - 2 * swing_u)
+            stride = (-22. - 14. * wt) if side == 1 else (18. + 10. * wt)
+            knee = (28. + 10. * wt) if side == 1 else (22. + 14. * (1. - wt))
+        elif slash_u is not None:
+            e = slash_u * slash_u * (3 - 2 * slash_u)
+            stride = (-28. * e - 8.) if side == -1 else (14. + 12. * e)
+            knee = (24. + 12. * e) if side == -1 else (18. + 8. * (1. - e))
+            if side == -1:
+                upper = -148. + 126. * e        # high wind-up -> diagonal downward slash
+                elbow = -58. + 48. * math.sin(math.pi * slash_u)
+            else:
+                upper = -35. + 55. * e          # left arm counterbalances
+                elbow = -52.
         elif punch:
-            stride, knee = (-22, 22) if side == -1 else (13, 12)
-            upper, elbow = (-86, -5) if side == -1 else (-25, -65)
-        elif kick and side == -1:
-            stride, knee, upper, elbow = -82, 8, -23, -59
-        if umb and side == -1:                                   # half-raised left arm holding an umbrella
-            upper, elbow = -52.0, -64.0
-        thigh_roll = side * (17. if air else 5.5 if walk or run else 3.5)
-        arm_roll = side * (34. if air else 24. if frame == 3 else 18. if run else 15. if walk else 12.)
+            if punch_k >= 0:
+                if side == -1:
+                    stride, knee = (-12., -28., -22., -8.)[punch_k], (16., 28., 22., 10.)[punch_k]
+                    upper, elbow = (-30., -98., -84., -42.)[punch_k], (-92., -6., -18., -68.)[punch_k]
+                else:
+                    stride, knee = (10., 18., 14., 6.)[punch_k], (14., 18., 14., 8.)[punch_k]
+                    upper, elbow = (-48., -22., -28., -40.)[punch_k], (-78., -82., -74., -68.)[punch_k]
+            else:
+                stride, knee = (-22, 22) if side == -1 else (13, 12)
+                upper, elbow = (-86, -5) if side == -1 else (-25, -65)
+        elif kick:
+            if kick_k >= 0:
+                if side == -1:
+                    stride = (-54., -98., -72., -18.)[kick_k]
+                    knee = (92., 8., 54., 16.)[kick_k]
+                    upper, elbow = (-28., -18., -24., -20.)[kick_k], (-68., -58., -64., -50.)[kick_k]
+                else:
+                    stride, knee = (6., 10., 8., 2.)[kick_k], (14., 16., 12., 6.)[kick_k]
+                    upper, elbow = (-40., -52., -44., -26.)[kick_k], (-74., -64., -68., -52.)[kick_k]
+            elif side == -1:
+                stride, knee, upper, elbow = -82, 8, -23, -59
+        elif snip_k >= 0:
+            stride, knee = (-16., 20.) if side == -1 else (14., 16.)
+            spread = (14., 4., -2., 8.)[snip_k]
+            upper, elbow = -66., -38. - spread
+        elif wstance is not None:
+            if not (walk or run):
+                # Braced combat stance when standing still with a firearm/launcher
+                stride = (-16. if side == 1 else 14.)
+                knee = (18. if side == 1 else 16.)
+            if wstance == 'gun1':
+                if side == -1:
+                    if run:
+                        upper, elbow = -64. + 8. * wave, -36.
+                    else:
+                        upper = -88. - 18. * recoil + (3. * wave if walk else 0.)
+                        elbow = -8. - 14. * recoil
+                elif not (walk or run):
+                    upper, elbow = -22., -48.
+
+        if umb and side == 1:                                     # raised left arm holding the umbrella handle
+            upper = -48.0 - (6.0 if run else 2.5 if walk else 0.0) * wave
+            elbow = -72.0
+
+        thigh_roll = side * (17. if air else 6.0 if walk or run else 4.5 if wstance else 3.5)
+        if umb and side == 1:
+            arm_roll = 8.0
+        elif wstance == 'gun1' and side == -1:
+            arm_roll = -4.0
+        elif slash_u is not None and side == -1:
+            arm_roll = -28. + 64. * (slash_u * slash_u * (3 - 2 * slash_u))
+        elif snip_k >= 0:
+            arm_roll = side * (22., 8., 4., 14.)[snip_k]
+        else:
+            arm_roll = side * (34. if air else 24. if frame == 3 else 20. if run else 16. if walk else 12.)
+
         bone('thigh'+tag, 'pelvis', (side*hips*.54,-.047,0), stride, 0., thigh_roll)
         bone('calf'+tag, 'thigh'+tag, (0,-.414,0), knee)
-        bone('foot'+tag, 'calf'+tag, (0,-.413,0), -.36*(stride+knee) if tier == 3 else 0., 0., -side*2)
+        if walk or run:
+            foot_pitch = -.38 * (stride + knee) + (12. * max(0., wave * side) if run else 6. * max(0., wave * side))
+        else:
+            foot_pitch = -.36 * (stride + knee)
+        bone('foot'+tag, 'calf'+tag, (0,-.413,0), foot_pitch if tier >= 2 else 0., 0., -side*2)
         bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., arm_roll)
         bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow if tier > 1 else .75*elbow, 0., -side*4)
+
         if cuffed:
             upper, elbow = 25, -100
             bone('arm'+tag, 'torso', (side*shoulder*.94,.469,-.003), upper, 0., -side*10)
             bone('fore'+tag, 'arm'+tag, (0,-.295,0), elbow, 0., side*25)
+        elif wstance == 'gun2':
+            bob = (.035 if run else .018) * abs(wave) if (walk or run) else 0.
+            if run:
+                reach = np.array((-.13 if side == -1 else .04, 1.12 + bob, .28 if side == -1 else .44), np.float32)
+            else:
+                reach = np.array((-.14 if side == -1 else -.05,
+                                  (1.24 if side == -1 else 1.26) + .04 * recoil + bob,
+                                  (.27 if side == -1 else .50) - .05 * recoil), np.float32)
+            at = transforms['arm'+tag][1]
+            joint, arm_m, fore_m = _reach(at, reach)
+            transforms['arm'+tag] = arm_m, at
+            transforms['fore'+tag] = fore_m, joint
+        elif wstance == 'rpg':
+            bob = (.03 if run else .015) * abs(wave) if (walk or run) else 0.
+            reach = np.array((-.20 if side == -1 else -.15,
+                              1.40 + .05 * recoil + bob,
+                              (.16 if side == -1 else .42) - .06 * recoil), np.float32)
+            at = transforms['arm'+tag][1]
+            joint, arm_m, fore_m = _reach(at, reach)
+            transforms['arm'+tag] = arm_m, at
+            transforms['fore'+tag] = fore_m, joint
         elif seated or (riding and key in ('Trotinet Dete', 'E-Trotinet Hipster')) or swing is not None:
             height = 1.15 if key == 'E-Trotinet Hipster' else .92 if key == 'Trotinet Dete' else 1.0 if key in ('Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter') else .75 if key == 'Kocija' else .88
             target = ((.5, height, -side*.23) if riding else (.70, .96, -side*.27) if seated else weaponart.swing_grip(swing))
             x, y, z = np.array(target) / (.88 * (1 if riding else scale))
             reach = np.array((-z + (.045*side if not seated else 0.), y, x))
             at = transforms['arm'+tag][1]
-            joint, arm, fore = _reach(at, reach)
-            transforms['arm'+tag] = arm, at
-            transforms['fore'+tag] = fore, joint
+            joint, arm_m, fore_m = _reach(at, reach)
+            transforms['arm'+tag] = arm_m, at
+            transforms['fore'+tag] = fore_m, joint
         bone('hand'+tag, 'fore'+tag, (0,-.231,0))
-        bone('hair'+tag, 'head', (0,.224,-.04), 5*wave if tier == 3 else 0.)
-    bone('carry', 'torso', (0,.167,.333) if walk or run or frame == 12 else (0,.22,-.28), -lean*.5)
+        bone('hair'+tag, 'head', (0,.224,-.04), 6*wave if tier == 3 else 0.)
+    bone('carry', 'torso', (0,.167,.333) if (walk or run or frame == 12) and wstance is None else (0,.22,-.28), -lean*.5)
     return transforms
 
 
@@ -766,11 +1001,15 @@ def mesh(arch, tone, frame, skin, tier):
         return p
 
     grip = None
-    if arch >= 100 or vehicles.PED_IDS[arch] == 'Rabotnik':
+    need_umb_grip = is_umbrella_frame(frame)
+    if arch >= 100 or vehicles.PED_IDS[arch] == 'Rabotnik' or need_umb_grip:
         r, wrist = bones['hand-1']
         _, elbow = bones['fore-1']
-        hand, start = game_space(np.array((wrist + r @ (0, -.04, .017), elbow)))
-        grip = tuple(float(v) for v in hand), math.atan2(hand[0] - start[0], start[1] - hand[1])
+        rl_, wrist_l = bones['hand1']
+        hand, start, hand_l = game_space(np.array((wrist + r @ (0, -.04, .017), elbow, wrist_l + rl_ @ (0, -.04, .017))))
+        grip = (tuple(float(v) for v in hand),
+                math.atan2(hand[0] - start[0], start[1] - hand[1]),
+                tuple(float(v) for v in hand_l))
     pos = game_space(np.concatenate(points)).astype(np.float32, copy=False)
     rgba = np.full((len(pos), 4), 255, np.uint8)
     rgba[:, :3] = np.concatenate(colors)
