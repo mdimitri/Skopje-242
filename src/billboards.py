@@ -11,6 +11,8 @@ import pyray as rl
 import raylib as RL
 
 import carwear
+from adfrontage import FacadeGeometry
+from adshelters import align_shelters
 from roadwidth import half_width, has_sidewalk
 from crosswalks import crosses_wall
 
@@ -22,6 +24,8 @@ ROAD_LIMIT = 5600
 WALL_LIMIT = 2000
 CELL = 48.0
 VIEW = 180.0
+SHOP_LIMIT = 800
+VERTICAL_LIMIT = 50
 LOADS_PER_DRAW = 8
 POLE_FOOTPRINT = tuple((0.23 * math.cos(i * math.tau / 8), 0.23 * math.sin(i * math.tau / 8)) for i in range(8))
 QUAD_UV = ((0, 1), (1, 1), (1, 0), (0, 0))
@@ -42,6 +46,7 @@ class Panel:
     mount: str
     cycles: bool
     seed: int
+    art_seed: int = 0
 
     def collision_point(self):
         radius = (0.22 if self.cycles else 0.14) if self.mount == "road" else 0.12
@@ -87,20 +92,29 @@ class Billboards:
         self._grid = {}
         self._mounts = {}
         self._broken = set()
+        self._hit_margin = 0.0
         self._falling = {}
         self._shown = {}
         self._step = 0
         self._tex = {}
         self._legacy_masks = {}
-        self._ad_files = sorted(
-            os.path.join(AD_DIR, name) for name in os.listdir(AD_DIR) if name.lower().endswith(".png")
-        ) if os.path.isdir(AD_DIR) else []
-        if self._ad_files:
+        self._shelter_meshes = {}
+        self._catalogs = {}
+        self._ad_files = []
+        for mount, directory in (("default", AD_DIR), ("vertical", os.path.join(AD_DIR, "vertical")),
+                                 ("shop", os.path.join(ROOT, "assets", "izlozi"))):
+            files = sorted(os.path.join(directory, name) for name in os.listdir(directory)
+                           if name.lower().endswith(".png")) if os.path.isdir(directory) else []
+            if files:
+                self._catalogs[mount] = (len(self._ad_files), len(files))
+                self._ad_files.extend(files)
+        if "default" in self._catalogs:
             self._place(world)
 
-    def _add(self, world, x, z, ground, nx, nz, width, height, base, mount, cycles):
-        panel = Panel(x, z, ground, nx, nz, width, height, base, mount, cycles, len(self.items))
+    def _add(self, world, x, z, ground, nx, nz, width, height, base, mount, cycles, art_seed=0):
+        panel = Panel(x, z, ground, nx, nz, width, height, base, mount, cycles, len(self.items), art_seed)
         self.items.append(panel)
+        self._hit_margin = max(self._hit_margin, width * .5)
         self._grid.setdefault((math.floor(x / CELL), math.floor(z / CELL)), []).append(panel)
         self._mounts[(x, z)] = panel
         cg = world.cg
@@ -108,6 +122,7 @@ class Billboards:
 
     def _place(self, world):
         buildings = world.buildings
+        frontage = FacadeGeometry(world)
         blocks = {}
         for building in buildings:
             for cell in _cells(*building["bb"]):
@@ -138,8 +153,6 @@ class Billboards:
 
         def open_ground(x, z):
             return world.surface(x, z) == 0 and outside_buildings(x, z) and outside_greenery(x, z)
-
-        self._retire_legacy_in_greenery(world, outside_greenery)
 
         # Interleave the whole road network deterministically, so reaching a cap does not fill just one district.
         roads = [e for e in world.edges if e["drive"] and not e["bridge"] and not e["tunnel"] and e["len"] >= 16]
@@ -178,26 +191,46 @@ class Billboards:
                         continue
                     if any((p[0] - x) ** 2 + (p[1] - z) ** 2 < (p[2] + 0.4) ** 2 for p in world.points_near(x, z, 0.8)):
                         continue
+                    ground, base = world.th(x, z), 3.2 if cycles else 2.2
+                    if not frontage.clear(x, z, ground + base, nx, nz, width, width / 2):
+                        continue
                     road_cells.add(cell)
-                    self._add(world, x, z, world.th(x, z), nx, nz, width,
-                              width / 2, 3.2 if cycles else 2.2, "road", cycles)
+                    self._add(world, x, z, ground, nx, nz, width, width / 2, base, "road", cycles)
                     break
                 if len(self.items) >= ROAD_LIMIT:
                     break
             if len(self.items) >= ROAD_LIMIT:
                 break
+        self._replace_legacy(world, frontage, outside_buildings, outside_greenery)
 
         facade_candidates = list(buildings)
         rng.shuffle(facade_candidates)
         wall_cells = set()
         wall_count = 0
         frontage_roads = {}
+        approaches = {}
+        busy = ("trunk", "primary", "secondary", "tertiary")
         for e in roads:
             if e["cls"] in ("motorway", "service", "track", "living_street"):
                 continue
             for a, b in zip(e["pts"], e["pts"][1:]):
                 for cell in _cells(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])):
                     frontage_roads.setdefault(cell, []).append((a, b))
+        # The short links between divided carriageways still count as junction approaches.
+        for e in world.edges:
+            if not e["drive"] or e["bridge"] or e["tunnel"] or e["cls"] in ("service", "track", "living_street"):
+                continue
+            for node, other, point in ((e["a"], e["b"], e["pts"][0]), (e["b"], e["a"], e["pts"][-1])):
+                approaches.setdefault(node, (point, {}))[1][other] = e["cls"] in busy and e["w"] >= 7
+        major = {}
+        for (x, z), links in approaches.values():
+            if len(links) >= 3 and any(links.values()):
+                major.setdefault((math.floor(x / CELL), math.floor(z / CELL)), []).append((x, z))
+
+        def distance_to_junction(x, z):
+            return min(((x - px) ** 2 + (z - pz) ** 2
+                        for c in _cells(x - 64, z - 64, x + 64, z + 64)
+                        for px, pz in major.get(c, ())), default=math.inf)
 
         def road_front(x, z, nx, nz):
             candidates = []
@@ -214,6 +247,17 @@ class Billboards:
                        all(outside_greenery(x + rx * t, z + rz * t) for t in (0.25, 0.5, 0.75))
                        for _, rx, rz in sorted(candidates))
 
+        if "vertical" in self._catalogs:
+            def junction_priority(building):
+                if building["h"] < 10:
+                    return math.inf
+                x0, z0, x1, z1 = building["bb"]
+                distance = distance_to_junction((x0 + x1) * .5, (z0 + z1) * .5)
+                return distance if distance <= 64 ** 2 else math.inf
+
+            facade_candidates.sort(key=junction_priority)
+
+        shop_count = tall_count = 0
         for building in facade_candidates:
             ring = building["ring"]
             if len(ring) < 3 or building["h"] < 7.5:
@@ -226,43 +270,59 @@ class Billboards:
                 if length < 7.5:
                     break
                 nx, nz = winding * dz / length, -winding * dx / length
-                x, z = (ax + bx) * 0.5 + nx * 0.20, (az + bz) * 0.5 + nz * 0.20
+                mx, mz = (ax + bx) * 0.5, (az + bz) * 0.5
+                x, z = mx + nx * 0.20, mz + nz * 0.20
                 cell = (math.floor(x / 16), math.floor(z / 16))
                 if cell in wall_cells or not open_ground(x, z) or not road_front(x, z, nx, nz):
                     continue
-                wall_cells.add(cell)
+                ground = world.th(x, z)
                 cycles = (len(self.items) & 1) == 0
-                self._add(world, x, z, world.th(x, z), nx, nz, 6.0 if cycles else 4.0,
-                          3.0 if cycles else 2.0, 4.2 if cycles else 3.4, "wall", cycles)
+                mount, width, height, base = "wall", (6.0 if cycles else 4.0), (3.0 if cycles else 2.0), (4.2 if cycles else 3.4)
+                tall_height = building["h"] - 3.65
+                tall_width = max(length * .25, min(length * .34, tall_height * .5))
+                if ("vertical" in self._catalogs and tall_count < VERTICAL_LIMIT and tall_height >= 6.35 and
+                        1.4 <= tall_height / tall_width <= 3.0 and distance_to_junction(x, z) <= 64 ** 2):
+                    mount, width, height, base = "vertical", tall_width, tall_height, 3.15
+                standoff = frontage.standoff(mx, mz, ground + base, nx, nz, width, height)
+                if mount == "vertical" and (standoff is None or not open_ground(mx + nx * standoff, mz + nz * standoff)):
+                    mount, width, height, base = "wall", 4.0, 2.0, 3.4
+                    standoff = frontage.standoff(mx, mz, ground + base, nx, nz, width, height)
+                if standoff is None or not open_ground(mx + nx * standoff, mz + nz * standoff):
+                    continue
+                wall_cells.add(cell)
+                self._add(world, mx + nx * standoff, mz + nz * standoff, ground, nx, nz,
+                          width, height, base, mount, cycles, tall_count)
+                tall_count += mount == "vertical"
                 wall_count += 1
+                if "shop" in self._catalogs and shop_count < SHOP_LIMIT:
+                    # The storefront stays below the upper display. Offset along the wall to keep both mounts addressable.
+                    sx, sz = mx + nz * .42, mz - nx * .42
+                    shop_depth = frontage.standoff(sx, sz, ground + 1.95, nx, nz, 2.4, 1.2)
+                    if shop_depth is not None and open_ground(sx + nx * shop_depth, sz + nz * shop_depth):
+                        self._add(world, sx + nx * shop_depth, sz + nz * shop_depth, ground,
+                                  nx, nz, 2.4, 1.2, 1.95, "shop", False, shop_count)
+                        shop_count += 1
                 break
             if wall_count >= WALL_LIMIT:
                 break
 
-        for x, z, tx, tz, kerb_x, kerb_z, _ in getattr(world, "bus_stops", ()):
-            length = math.hypot(tx, tz)
-            if not length:
-                continue
-            nx, nz = -tz / length, tx / length
-            if (kerb_x - x) * nx + (kerb_z - z) * nz < 0:
-                nx, nz = -nx, -nz
+        shelters, self._shelter_meshes = align_shelters(world, outside_buildings)
+        for x, z, _, _, _, _, _, nx, nz, floor in shelters:
             # The baked back wall is 0.8 m behind the shelter centre and 0.05 m thick.
             px, pz = x - nx * 0.8, z - nz * 0.8
             if (px, pz) not in self._mounts and outside_greenery(px, pz):
-                # The builder samples terrain at the shelter mesh's mean, slightly behind centre.
-                floor = world.th(x - nx * (1.6 / 7), z - nz * (1.6 / 7))
                 self._add(world, px, pz, floor, nx, nz, 3.4, 1.7, 0.5, "stop", False)
 
-        self._place_street_extras(world, roads, outside_buildings, outside_greenery)
+        self._place_street_extras(world, roads, frontage, outside_buildings, outside_greenery)
 
-    def _retire_legacy_in_greenery(self, world, outside_greenery):
-        """Find complete baked furniture.billboard meshes before excluding them from saved worlds."""
+    def _replace_legacy(self, world, frontage, outside_buildings, outside_greenery):
+        """Replace complete baked colour-block signs with the runtime ads."""
+        shifts = ((0., 0.), (0., .6), (0., -.6), (.9, 0.), (-.9, 0.), (0., 1.4), (0., -1.4),
+                  (1.8, 0.), (-1.8, 0.), (0., 2.4), (0., -2.4), (0., 3.5), (0., -3.5))
         for post in getattr(world, "posts", ()):
             if len(post) < 6 or post[2] != 0.35 or post[5] != (2.6, 3.4, 6.7):
                 continue
             x, z, _, lo, _ = post[:5]
-            if outside_greenery(x, z):
-                continue
             key = (math.floor(x / world.chunk), math.floor(z / world.chunk))
             entry = world.chunks.get(key, {}).get("m", {}).get(3)
             if entry is None:
@@ -288,16 +348,39 @@ class Billboards:
                 cell = world.pgrid.get((math.floor(x / world.cg), math.floor(z / world.cg)))
                 if cell and post[:5] in cell:
                     cell.remove(post[:5])
+                if outside_greenery(x, z):
+                    rail = mesh[31] - mesh[30]
+                    length = math.hypot(rail[0], rail[2])
+                    nx, nz = -float(rail[2]) / length, float(rail[0]) / length
+                    for along, across in shifts:
+                        px, pz = x + nz * along + nx * across, z - nx * along + nz * across
+                        if not outside_buildings(px, pz) or not outside_greenery(px, pz):
+                            continue
+                        if any(world.surface(px + dx, pz + dz) in (1, 2) or world._asphalt(px + dx, pz + dz)
+                               or world.on_zebra(px + dx, pz + dz) or world.crossings.core(px + dx, pz + dz)
+                               for dx, dz in ((0., 0.), *POLE_FOOTPRINT)):
+                            continue
+                        if any((p[0] - px) ** 2 + (p[1] - pz) ** 2 < (p[2] + .22) ** 2
+                               for p in world.points_near(px, pz, .9)):
+                            continue
+                        ground = world.th(px, pz) if along or across else lo + 1
+                        if frontage.clear(px, pz, ground + 4.6, nx, nz, 4.0, 2.0):
+                            self._add(world, px, pz, ground, nx, nz, 4.0, 2.0, 4.6, "road", False)
+                            break
                 break
 
-    def filter_legacy_mesh(self, offset, positions):
-        if ranges := self._legacy_masks.get(offset):
+    def filter_furniture_mesh(self, offset, positions):
+        ranges = self._legacy_masks.get(offset, ())
+        replacements = self._shelter_meshes.get(offset, ())
+        if ranges or replacements:
             positions = positions.copy()
             for vertices in ranges:
                 positions[vertices] = 0
+            for vertices, mesh in replacements:
+                positions[vertices] = mesh
         return positions
 
-    def _place_street_extras(self, world, roads, outside_buildings, outside_greenery):
+    def _place_street_extras(self, world, roads, frontage, outside_buildings, outside_greenery):
         """Fill verified gaps in the street furniture after the original mounts are registered."""
         def clear(x, z, median):
             surface = world.surface(x, z)
@@ -329,7 +412,10 @@ class Billboards:
             if any((p[0] - x) ** 2 + (p[1] - z) ** 2 < (p[2] + 1.1) ** 2 for p in world.points_near(x, z, 2)):
                 return False
             ground = world.ground_y(x, z) if median else world.th(x, z)
-            self._add(world, x, z, ground, nx, nz, width, width * 0.5, 2.8 if cycles else 2.55, "road", cycles)
+            base = 2.8 if cycles else 2.55
+            if not frontage.clear(x, z, ground + base, nx, nz, width, width / 2):
+                return False
+            self._add(world, x, z, ground, nx, nz, width, width / 2, base, "road", cycles)
             return True
 
         def shoulder(edge, station, width, cycles=False):
@@ -408,13 +494,16 @@ class Billboards:
                     break
 
     def _ad_index(self, panel):
-        return (self._step + panel.seed * 7) % len(self._ad_files) if panel.cycles else panel.seed * 13 % len(self._ad_files)
+        offset, count = self._catalogs.get(panel.mount, self._catalogs["default"])
+        if panel.mount in ("vertical", "shop"):
+            return offset + (panel.art_seed + (self._step if panel.cycles else 0)) % count
+        return offset + ((self._step + panel.seed * 7) if panel.cycles else panel.seed * 13) % count
 
     def break_at(self, x, z, direction):
         panel = self._mounts.get((x, z))
         if panel is None or panel.seed in self._broken:
             return False
-        side = 1 if panel.mount == "wall" or direction[0] * panel.nx + direction[1] * panel.nz >= 0 else -1
+        side = 1 if panel.mount in ("wall", "vertical", "shop") or direction[0] * panel.nx + direction[1] * panel.nz >= 0 else -1
         self._broken.add(panel.seed)
         index = self._shown.pop(panel.seed, self._ad_index(panel))
         self._falling[panel.seed] = (panel, time.monotonic(), side, index)
@@ -433,7 +522,8 @@ class Billboards:
             return None
         best = 2.0
         point = None
-        for cell in _cells(min(ax, bx) - 4, min(az, bz) - 4, max(ax, bx) + 4, max(az, bz) + 4):
+        margin = self._hit_margin
+        for cell in _cells(min(ax, bx) - margin, min(az, bz) - margin, max(ax, bx) + margin, max(az, bz) + margin):
             for panel in self._grid.get(cell, ()):
                 if panel.seed in self._broken:
                     continue

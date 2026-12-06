@@ -251,7 +251,7 @@ class World:
         mm = self.mesh_file
         pos = np.frombuffer(mm[off: off + n * 12], dtype=np.float32).reshape(n, 3)
         if (boards := getattr(self, "billboards", None)) is not None:
-            pos = boards.filter_legacy_mesh(off, pos)
+            pos = boards.filter_furniture_mesh(off, pos)
         uv = np.frombuffer(mm[off + n * 12: off + n * 20], dtype=np.float32).reshape(n, 2)
         col = np.frombuffer(mm[off + n * 20: off + n * 24], dtype=np.uint8).reshape(n, 4)
         return pos, uv, col
