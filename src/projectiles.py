@@ -230,8 +230,7 @@ class Projectiles:
         if kind == "shell30":
             self._splash(p, x, y, obj)
         if pay and not _npc(src):
-            sim.money += pay
-            sim.ev("pay", x=x, y=y, amount=pay)
+            sim.award(pay, x, y, kind="shot")
         return True
 
     def _splash(self, p, x, y, skip=None):

@@ -120,9 +120,10 @@ def run_quest(world, key, *, honest=False):
     assert m.active is None and m.done == {key}
     assert not m.offer(key) and q["start"] not in list(m.pins())
     assert m.multiplier == MULTIPLIERS[q["difficulty"] - 1]
-    assert m.points == round(q["points"] * m.multiplier)
-    assert any(event == "pay" for event, _ in sim.events)
-    assert m.add_points(10) == round(10 * m.multiplier)
+    base_cash = q["cash"] + (q.get("choice_cash", 0) if honest and any(t.get("changes_route") for t in q["tasks"]) else 0)
+    expected_cash = max(0, round(base_cash * m.multiplier))
+    pay_events = [d["amount"] for event, d in sim.events if event == "pay"]
+    assert pay_events == [expected_cash], (key, pay_events, expected_cash)
     m.restore(sim, m.save(sim))
     assert m.active is None and m.done == {key}
     return sim, m

@@ -2493,7 +2493,7 @@ class Peds:
                 p.hy = 0.2
                 ev("ped_hit", ped=p, body=hit)
                 if self.sim is not None and hit.player_car:
-                    self.sim._pay(min(70, 25 + int(hit.speed * 2)), p.x, p.y)       # running people over pays (badly)
+                    self.sim._pay(min(70, 25 + int(hit.speed * 2)), p.x, p.y, "ped")       # running people over pays (badly)
                 out.append(p)
                 continue
             if p.mode in ("queue", "board", "play", "guard", "crew"):       # moved by Transit / Kids / Compounds / Crews (they can still be hit)
@@ -5870,6 +5870,8 @@ class Sim:
         self.respawn_t = 0.0
         self.pickups = []
         self.money = DEFAULT_STARTING_CASH
+        self.sim_t = 0.0
+        self._pay_streak = {}
         self.jack = None                     # carjack in progress (see _start_jack)
         self.esc = None                      # fire-escape ride in progress (escride.py)
         self.esc_prompt = ""
@@ -5991,12 +5993,35 @@ class Sim:
             if body is not None and getattr(self, "peds", None) is not None:
                 self.honk(body.x, body.y)
 
-    def _pay(self, amount, x, y):
+    COMBO_WINDOW = 2.0
+    COMBO_STEP = 1.5
+    COMBO_MAX = 12
+
+    def award(self, amount, x, y, kind="action", mission=False):
+        """Pay денари with the active mission multiplier and progressive 1.5x streak within 2 s."""
+        if amount <= 0:
+            return 0
+        missions = getattr(self, "missions", None)
+        mult = missions.multiplier if (missions is not None and missions.enabled) else 1.0
+        combo = 1.0
+        streak = 0
+        if not mission:
+            now = getattr(self, "sim_t", 0.0)
+            streaks = self.__dict__.setdefault("_pay_streak", {})
+            prev_t, prev_n = streaks.get(kind, (-99.0, -1))
+            streak = min(self.COMBO_MAX, prev_n + 1) if (now - prev_t) <= self.COMBO_WINDOW else 0
+            streaks[kind] = (now, streak)
+            combo = self.COMBO_STEP ** streak
+        paid = max(1, round(amount * mult * combo))
+        self.money += paid
+        self.ev("pay", x=x, y=y, amount=paid, mission=mission, kind=kind, combo=combo, streak=streak)
+        return paid
+
+    def _pay(self, amount, x, y, kind="action"):
         """Денари for mayhem: destruction, car hits, run-over people, punches."""
         if amount > 0:
-            amount *= 3                                   # crime pays triple
-            self.money += int(amount)
-            self.ev("pay", x=x, y=y, amount=int(amount))
+            return self.award(int(amount * 3), x, y, kind=kind)
+        return 0
 
     def focus(self):
         if self.mode == "car":
@@ -6158,7 +6183,7 @@ class Sim:
             self.chaos.punch(wk, kick)                 # nobody there: street furniture takes it
             return
         p = best
-        self._pay(rng.randint(6, 11) if kick else rng.randint(3, 6), p.x, p.y)
+        self._pay(rng.randint(6, 11) if kick else rng.randint(3, 6), p.x, p.y, "hit")
         p.hp -= dmg * rng.uniform(0.85, 1.15)
         kb = 5.5 if kick else 3.0
         p.vx, p.vy = fx * kb, fy * kb
@@ -6349,9 +6374,7 @@ class Sim:
                 self.stats["peds"] += 1
                 pay += 25
         if pay:
-            pay *= 3                                       # crime pays triple
-            self.money += pay
-            self.ev("pay", x=x, y=y, amount=pay)
+            self._pay(pay, x, y, "boom")
         for rp in self.remote_foot.values():
             if math.hypot(rp["x"] - x, rp["y"] - y) < 5:
                 self._pvp_hit(rp["pid"], "boom", 60)
@@ -6802,7 +6825,7 @@ class Sim:
                 if impact > 2.0 and not light_bump:
                     ev("crash", body=b, kind="car", impact=impact, x=r[1], y=r[2], nx=r[3], ny=r[4])
                     if b.player_car and self.mode == "car" and b.health > 0:
-                        self._pay(min(80, int(impact * 4)) if tmp.health <= 50.0 else min(30, int(impact * 2)), r[1], r[2])
+                        self._pay(min(80, int(impact * 4)) if tmp.health <= 50.0 else min(30, int(impact * 2)), r[1], r[2], "crash")
                 if tmp.health <= 50.0 and not light_bump:
                     tmp.empty = True
                     self.bodies.append(tmp)
@@ -6830,6 +6853,7 @@ class Sim:
 
     # ---------------------------------------------------------------- per-frame update
     def update(self, dt, inp, steps):
+        self.sim_t = getattr(self, "sim_t", 0.0) + dt
         w, rng = self.w, self.rng
         HX, HY = w.hx, w.hy
         ev = self.ev
@@ -7174,7 +7198,7 @@ class Sim:
                     ev("explode", body=b)
                     self.chaos.blast(b.x, b.y, 9.0)
                     if (b.x - fx) ** 2 + (b.y - fy) ** 2 < 120 ** 2:
-                        self._pay(60 if not b.service else 0, b.x, b.y)
+                        self._pay(60 if not b.service else 0, b.x, b.y, "crash")
                     for o in self.bodies:
                         if o is not b:
                             d = math.hypot(o.x - b.x, o.y - b.y)
@@ -7202,7 +7226,7 @@ class Sim:
                     ev("crash", body=a if a.player_car else b, kind="car", impact=r[0], x=r[1], y=r[2], nx=r[3], ny=r[4])
                 if (a.player_car or b.player_car) and r[0] > 3.0 and not (a.service or b.service) and self.mode == "car" \
                         and a.health > 0 and b.health > 0:            # (ramming a wreck again pays nothing)
-                    self._pay(min(60, int(r[0] * 3)), r[1], r[2])             # smashing into things pays
+                    self._pay(min(60, int(r[0] * 3)), r[1], r[2], "crash")             # smashing into things pays
         self._tc_skip = not getattr(self, "_tc_skip", False)
         if not self._tc_skip:
             self._traffic_crashes()

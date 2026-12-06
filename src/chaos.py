@@ -58,10 +58,9 @@ class Chaos:
         sim.ev("prop_break", x=pt[0], y=pt[1], kind=k, fly=bool(fly))
         return k
 
-    def _pay(self, amount, x, y):
+    def _pay(self, amount, x, y, kind="prop"):
         if amount > 0:
-            self.sim.money += amount
-            self.sim.ev("pay", x=x, y=y, amount=amount)
+            self.sim.award(amount, x, y, kind=kind)
 
     def punch(self, wk, kick, ang=None, dist=None):
         """A punch / kick lands in front of the player: small things fly, bigger ones break, posts need a kick."""

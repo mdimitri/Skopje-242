@@ -1441,8 +1441,6 @@ def main():
             elif kind == "weapons_new":
                 hud.set_banner(TXT("main.0005"), 4.0)
             elif kind == "pay":
-                if sim.missions.enabled and d["amount"] > 0 and not d.get("mission"):
-                    sim.missions.add_points(d["amount"])
                 gains.add(d["amount"], d["x"], d["y"])
                 aud.play("cash", 0.35, 1.0 + min(0.5, d["amount"] / 80.0))
             elif kind == "board":
@@ -2731,7 +2729,10 @@ def main():
                         convo_due = t_game + 1.6
                 elif cv_.pending is not None and t_game >= convo_due:
                     line, cash_ = cv_.answer()
-                    sim.money += cash_
+                    if cash_ > 0:
+                        sim.award(cash_, p.x, p.y, kind="convo")
+                    elif cash_ < 0:
+                        sim.money += cash_
                     sim.ev("shout", text=line, x=p.x, y=p.y, who=vehicles.ped_who(p), convo=True)
                     if cv_.ended:
                         encounter_menu = None

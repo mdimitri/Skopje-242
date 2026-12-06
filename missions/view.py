@@ -163,7 +163,8 @@ class Briefing:
         for i in range(3):
             star(text_x + 9 + i * 22, y + 13, 8, PINK if i < quest["difficulty"] else MUTED)
         mult = MULTIPLIERS[quest["difficulty"] - 1]
-        reward = f"{quest['cash']:,} ден.     {quest['points']:,} поени     ×{mult:g}"
+        cash = round(quest["cash"] * missions.multiplier * mult)
+        reward = f"{cash:,} ден.     ×{mult:g}"
         font.draw_text(reward, text_x + 74, y + 3, 18, PALE, True)
         y += 34
         if any(step.get("one_shot") or step["kind"] == "basket" for step in quest["tasks"]):
@@ -253,8 +254,8 @@ def hud(missions, sw, sh, button_x, show_map):
         w = font.measure_text(missions.notice, 19, True) + 30
         rl.draw_rectangle((sw - w) // 2, sh - 105, w, 35, DARK)
         font.draw_text(missions.notice, (sw - w) // 2 + 15, sh - 98, 19, PALE, True)
-    if missions.active or missions.points:
-        label = f"{missions.points:,} поени  ×{missions.multiplier:,.2f}"
+    if missions.multiplier > 1.0:
+        label = f"×{missions.multiplier:,.2f} ден."
         w = font.measure_text(label, 15, True)
         font.draw_text(label, max(12, button_x + (140 - w) // 2), 58, 15, PALE, True)
     if not missions.active:

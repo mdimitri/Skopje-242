@@ -67,7 +67,6 @@ class Missions:
     def reset(self):
         self.done = set()
         self.closed = set()
-        self.points = 0
         self.multiplier = 1.0
         self.active = None
         self.modal = None
@@ -84,7 +83,7 @@ class Missions:
             elif run.get("loan"):
                 run["loan_pose"] = [car.x, car.y, car.h, car.health]
         return {"done": sorted(self.done), "closed": sorted(self.closed),
-                "points": self.points, "multiplier": self.multiplier, "active": run}
+                "multiplier": self.multiplier, "active": run}
 
     def restore(self, sim, data):
         self.reset()
@@ -94,9 +93,7 @@ class Missions:
             values = data.get(field)
             if isinstance(values, list):
                 setattr(self, field, {v for v in values if isinstance(v, str) and v in self.catalog})
-        points, mult = data.get("points"), data.get("multiplier")
-        if type(points) is int and points >= 0:
-            self.points = points
+        mult = data.get("multiplier")
         if type(mult) in (float, int) and math.isfinite(mult) and mult >= 1:
             self.multiplier = float(mult)
         run = data.get("active")
@@ -203,20 +200,18 @@ class Missions:
         run = self.active
         self.done.add(quest["id"])
         self.multiplier *= MULTIPLIERS[quest["difficulty"] - 1]
-        points = self.add_points(quest["points"])
-        cash = quest["cash"] + (quest.get("choice_cash", 0) if run.get("route") else 0)
-        sim.money += cash
+        base_cash = quest["cash"] + (quest.get("choice_cash", 0) if run.get("route") else 0)
         x, y = sim.focus()[:2]
-        sim.ev("pay", x=x, y=y, amount=cash, mission=True)
+        if hasattr(sim, "award"):
+            cash = sim.award(base_cash, x, y, kind="mission", mission=True)
+        else:
+            cash = max(0, round(base_cash * self.multiplier))
+            sim.money += cash
+            sim.ev("pay", x=x, y=y, amount=cash, mission=True)
         if quest.get("item"):
             self.give(sim, quest["item"])
-        self.notify(f"Завршена мисија  +{cash:,} ден.  +{points:,} поени")
+        self.notify(f"Завршена мисија  +{cash:,} ден.  (×{self.multiplier:,.2f})")
         self.end_run(sim)
-
-    def add_points(self, base):
-        points = round(base * self.multiplier)
-        self.points += points
-        return points
 
     def end_run(self, sim):
         key = self.active["id"]
