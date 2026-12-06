@@ -3029,23 +3029,27 @@ def main():
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))
             if cfg["show_fps"] and not selfie.active:
                 import hudkit as _hk
+                _hm = _hk.get_style()["mode"]
                 fps_text = f"{rl.get_fps()} FPS"
                 fp_w = font.measure_text(fps_text, 16, True) + 18
                 fp_x = (sw - fp_w) // 2
-                _hk.panel(fp_x, 10, fp_w, 28, 0.85, 0.35)
-                font.draw_text(fps_text, fp_x + 9, 15, 16, _hk.get_style()["accent2"], True)
+                fp_y = 60 if _hm == "sports" else (48 if _hm == "tactical" else 10)
+                _hk.panel(fp_x, fp_y, fp_w, 28, 0.85, 0.35)
+                font.draw_text(fps_text, fp_x + 9, fp_y + 5, 16, _hk.get_style()["accent2"], True)
             if show_dbg:
                 font.draw_text(f"{rl.get_fps()} fps  {dt_real * 1000:.1f} ms | ground {renderer.drawn_chunks}/{len(streamer.ground)} "
                              f"meshes {renderer.drawn_meshes}/{len(streamer.meshes)} baked {streamer.baked} (last {streamer.bake_ms:.0f} ms) "
                              f"| cars {len(sim.traffic.cars)} bodies {len(sim.bodies)} peds {len(sim.peds.list)} "
                              f"parts {len(particles.p)} | ppm {ppm:.1f} err {sum(guard.errors.values())}", 96, 10, 16, rl.Color(255, 255, 255, 255))
-            if not a.test:                                     # mouse buttons: options menu and exit, auto-sized clear of the top-right HUD card
+            if not a.test:                                     # mouse buttons: options menu and exit, layout-aware and auto-sized
                 import hudkit as _hk
+                _hm = _hk.get_style()["mode"]
                 lbl_menu = TXT("main.0052")
                 lbl_exit = TXT("font.0005")
                 w_exit = font.button_width(lbl_exit, 18, min_w=112, pad=30)
                 w_menu = font.button_width(lbl_menu, 18, min_w=124, pad=30)
-                x_exit = sw - 16 - 252 - 12 - w_exit
+                right_reserve = 0 if _hm in ("sports", "phone", "retro") else (238 if _hm == "tactical" else 264)
+                x_exit = sw - 16 - right_reserve - w_exit
                 x_menu = x_exit - 8 - w_menu
                 hit_menu, _ = _hk.top_button(lbl_menu, x_menu, 12, 34, 18, min_w=124)
                 if hit_menu:

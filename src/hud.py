@@ -633,33 +633,67 @@ class Hud:
         k = N / (2 * HX)
         if not show_map:
             self.sel, self._drag, self._menu_rect = None, False, None
-            ms = max(130, min(300, int(sh * 0.27)))                       # 240 px at 900 p; shrinks with the render resolution
-            mx, my = sw - ms - 16, sh - ms - 16
+            st_hud = hk.get_style()
+            mode_hud = st_hud["mode"]
+            m_pos = st_hud["map_pos"]
+            m_shape = st_hud["map_shape"]
+            if mode_hud == "retro":
+                ms = max(106, min(142, int(sh * 0.16)))
+                mx, my = sw - ms - 24, sh - ms - 22
+            else:
+                ms = max(130, min(280, int(sh * 0.25)))
+                if m_pos == "tl":
+                    mx, my = 16, 16
+                elif m_pos == "bl":
+                    mx, my = 16, sh - ms - (42 if mode_hud == "classic_gta" else 16)
+                else:
+                    mx, my = sw - ms - 16, sh - ms - 16
             if mpv and mpv.get("network"):
-                _draw_network(mpv["network"], mx, my - 71, max(148, min(190, ms)))
+                ny_net = my + ms + 10 if m_pos == "tl" else my - 71
+                _draw_network(mpv["network"], mx, ny_net, max(148, min(190, ms)))
             span = 380
             half = span * k / 2
             cx = min(max((fx + HX) * k, half), N - half)
             cy = min(max((fy + HY) * k, half), NH - half)
             mr, mcx, mcy = ms / 2, mx + ms / 2, my + ms / 2
-            rl.draw_circle(int(mcx), int(mcy + 3), mr + 5, rl.Color(0, 0, 0, 90))      # soft drop shadow
-            rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(14, 16, 22, 255))
-            RL.rlSetTexture(self.ov.id)                              # the map texture on a round triangle fan (precomputed trig)
-            RL.rlBegin(RL.RL_TRIANGLES)
-            RL.rlColor4ub(255, 255, 255, 255)
-            tc, v2 = RL.rlTexCoord2f, RL.rlVertex2f
-            u_c, v_c = cx / N, cy / NH
-            u_h, v_h = half / N, half / NH
-            ring = _MM_RING
-            for i in range(24):
-                ux0, uy0 = ring[i]
-                ux1, uy1 = ring[i + 1]
-                tc(u_c, v_c); v2(mcx, mcy)
-                tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
-                tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
-            RL.rlEnd()
-            RL.rlSetTexture(0)
-            hk.minimap_frame(mcx, mcy, mr)
+            is_circ = (m_shape == "circle")
+
+            if is_circ:
+                rl.draw_circle(int(mcx), int(mcy + 3), mr + 5, rl.Color(0, 0, 0, 90))
+                rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(14, 16, 22, 255))
+                RL.rlSetTexture(self.ov.id)
+                RL.rlBegin(RL.RL_TRIANGLES)
+                RL.rlColor4ub(255, 255, 255, 255)
+                tc, v2 = RL.rlTexCoord2f, RL.rlVertex2f
+                u_c, v_c = cx / N, cy / NH
+                u_h, v_h = half / N, half / NH
+                ring = _MM_RING
+                for i in range(24):
+                    ux0, uy0 = ring[i]
+                    ux1, uy1 = ring[i + 1]
+                    tc(u_c, v_c); v2(mcx, mcy)
+                    tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
+                    tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
+                RL.rlEnd()
+                RL.rlSetTexture(0)
+                hk.minimap_frame(mcx, mcy, mr)
+            else:
+                v2 = RL.rlVertex2f
+                rl.draw_rectangle(int(mx - 2), int(my - 2), int(ms + 4), int(ms + 4), rl.Color(12, 14, 20, 230))
+                rl.draw_texture_pro(self.ov,
+                                    rl.Rectangle(cx - half, cy - half, half * 2.0, half * 2.0),
+                                    rl.Rectangle(float(mx), float(my), float(ms), float(ms)),
+                                    rl.Vector2(0, 0), 0.0, rl.WHITE)
+                if mode_hud == "retro":
+                    rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(30, 60, 24, 58))
+                elif mode_hud == "tactical":
+                    rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(12, 40, 20, 62))
+                elif mode_hud == "cyber":
+                    rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(8, 22, 48, 52))
+                hk.minimap_box_frame(mx, my, ms, m_shape)
+                if mode_hud == "phone":
+                    hk.panel(mx, my - 26, ms, 24, 0.96, 0.45)
+                    font.draw_text("GPS · Скопје", int(mx + 10), int(my - 21), 13, st_hud["accent"], True)
 
             mr_in2 = (mr - 2.0) ** 2
             scale_mm = ms / (half * 2.0)
@@ -668,7 +702,9 @@ class Hud:
             ks = k * scale_mm
 
             def inside(qx, qy):
-                return (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2
+                if is_circ:
+                    return (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2
+                return mx + 3 < qx < mx + ms - 3 and my + 3 < qy < my + ms - 3
 
             def to_mm(x, y):
                 return off_x + x * ks, off_y + y * ks
@@ -695,7 +731,7 @@ class Hud:
                            near=lambda x, y, r: abs(x - wcx) < wr + r and abs(y - wcy) < wr + r and (x - wcx) ** 2 + (y - wcy) ** 2 < (wr + r) ** 2)
             for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations, named
                 qx, qy = off_x + x * ks, off_y + y * ks
-                if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                if inside(qx, qy):
                     rl.draw_rectangle_v(rl.Vector2(qx - 3, qy - 3), rl.Vector2(6, 6), rl.Color(150, 40, 40, 255))
                     if name:
                         font.draw_text(name, int(qx) + 5, int(qy) - 7, 12, rl.Color(150, 40, 40, 255))
@@ -707,26 +743,26 @@ class Hud:
             for t_ in getattr(getattr(sim, "trains", None), "trains", ()):    # trains
                 tx_, ty_, _z, _h = t_.line.at(t_.s)
                 qx, qy = off_x + tx_ * ks, off_y + ty_ * ks
-                if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                if inside(qx, qy):
                     v2(qx - 2, qy - 2); v2(qx - 2, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 2)
             c4(170, 175, 185, 230)
             for bd in sim.bodies:                                            # parked and standing vehicles
                 if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
                     qx, qy = off_x + bd.x * ks, off_y + bd.y * ks
-                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                    if inside(qx, qy):
                         v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
             c4(250, 190, 40, 255)
             for bus in sim.transit.buses:
                 bb_ = bus.body
                 if bb_ is not None:
                     qx, qy = off_x + bb_.x * ks, off_y + bb_.y * ks
-                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                    if inside(qx, qy):
                         v2(qx - 2, qy - 2); v2(qx - 2, qy + 3); v2(qx + 3, qy + 3); v2(qx + 3, qy - 2)
             c4(250, 250, 250, 230)
             for cc in sim.traffic.cars:
                 if abs(cc.x - wcx) < wr and abs(cc.y - wcy) < wr and (cc.x - wcx) ** 2 + (cc.y - wcy) ** 2 < wr2:
                     qx, qy = off_x + cc.x * ks, off_y + cc.y * ks
-                    if (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2:
+                    if inside(qx, qy):
                         v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
             RL.rlEnd()
             for j in sim.services.jobs:
@@ -751,8 +787,19 @@ class Hud:
                 rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(40, 160, 255, 255))
             qx, qy = to_mm(fx, fy)
             self._arrow(qx, qy, ang, 15)
-            hk.panel(mcx - 11, my - 9, 22, 22, 1.4, 0.5)                                # north mark on the rim
-            font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, hk.GOLD, True)
+            if is_circ:
+                hk.panel(mcx - 11, my - 9, 22, 22, 1.4, 0.5)
+                font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, hk.GOLD, True)
+            if mode_hud == "classic_gta":
+                # Integrated health & fuel bars directly underneath the bottom-left square minimap!
+                hp_g = (max(0.0, sim.car.health) / 100.0) if (sim.mode == "car" and sim.car is not None) else (max(0.0, sim.walker.health) / 100.0 if sim.walker is not None else 1.0)
+                fu_g = max(0.0, getattr(sim.car, "fuel", 1.0)) if (sim.mode == "car" and sim.car is not None) else 1.0
+                by_g = my + ms + 8
+                rl.draw_rectangle(int(mx - 2), int(by_g - 2), int(ms + 4), 22, rl.Color(10, 12, 16, 220))
+                hw_g = ms // 2 - 4 if sim.mode == "car" else ms - 4
+                hk.thin_bar(mx + 2, by_g + 3, hw_g, 12, hp_g, hk.health_col(hp_g))
+                if sim.mode == "car":
+                    hk.thin_bar(mx + ms // 2 + 2, by_g + 3, ms // 2 - 4, 12, fu_g, hk.RED if fu_g < 0.15 else st_hud["accent2"])
         else:
             mx, my, mw, mh = self.map_rect(sw, sh)
             rl.draw_rectangle(0, 0, sw, sh, rl.Color(6, 6, 10, 175))           # dim the game behind the map: the map is the focus
@@ -808,34 +855,93 @@ class Hud:
             self._map_pick_ui(sim, sw, sh, to_big, (mx, my, mw, mh), (fx, fy))
 
     def _top_right(self, sim, sw, mpv):
-        """Money + clock card and the small tally card under it; returns the y of the card bottom (stars go below)."""
+        """Layout-aware money/clock/tally HUD block; returns the y bottom on the right edge for wanted stars."""
         st = sim.stats
         clk = sim.clock
+        st_hud = hk.get_style()
+        mode = st_hud["mode"]
+        wallet = f"{sim.money:,}".replace(",", " ") + TXT("hud.0004")
+        lab = clk.label()
+        pz = getattr(sim, "money_pulse", 0.0)
+        rows = ((TXT("hud.0005"), st["burek"]), (TXT("hud.0006"), st["peds"]), (TXT("hud.0007"), st.get("ko", 0)),
+                (TXT("hud.0008"), st["stolen"]), (TXT("hud.0009"), st["boom"]), (TXT("hud.0010"), st["deaths"]))
+
+        if mode == "sports":
+            # Slim horizontal telemetry bar across top-center
+            bw = min(sw - 340, 520)
+            bx = (sw - bw) // 2
+            hk.panel(bx, 10, bw, 44, 0.94, 0.2)
+            hk.num(wallet, bx + 16, 15, 28, hk.GREEN)
+            hk.num(lab, bx + bw - 16 - hk.num_w(lab, 26), 16, 26, hk.TEXT)
+            mid_s = f"Бурек {st['burek']}  ·  Коли {st['stolen']}  ·  КО {st.get('ko', 0)}"
+            mw = font.measure_text(mid_s, 15, True)
+            font.draw_text(mid_s, bx + (bw - mw) // 2, 23, 15, hk.DIM, True)
+            return 52
+
+        if mode == "phone":
+            # Dynamic Island status pill top-left + compact tally pill top-right
+            pw_i = 320
+            hk.panel(16, 12, pw_i, 44, 0.96, 0.5)
+            hk.num(lab, 32, 18, 24, hk.TEXT)
+            hk.num(wallet, 112, 17, 26, st_hud["accent2"])
+            hk.thin_bar(32, 48, pw_i - 32, 3, max(0.02, sim.money / WEALTH_GOAL), st_hud["accent"])
+            return 52
+
+        if mode == "retro":
+            # Minimal clock top-right (wallet & speed live in the full-width bottom Yugo dashboard!)
+            hk.panel(sw - 126, 54, 110, 42, 0.94)
+            hk.num(lab, sw - 114, 60, 28, st_hud["accent"])
+            return 100
+
+        if mode == "minimal":
+            # Frameless floating crisp typography top-right
+            R = sw - 18
+            hk.num(lab, R - hk.num_w(lab, 32), 14, 32, hk.TEXT)
+            hk.num(wallet, R - hk.num_w(wallet, 34), 48, 34, st_hud["accent2"])
+            mini_s = f"Б:{st['burek']}  К:{st['stolen']}  П:{st['peds']}"
+            font.draw_text(mini_s, R - font.measure_text(mini_s, 14, True), 86, 14, hk.DIM, True)
+            return 106
+
+        if mode == "classic_gta":
+            # Classic 2000s open-world giant outlined clock + huge green cash stack top-right
+            R = sw - 20
+            self._big(lab, R - font.measure_text(lab, 34, True), 14, 34, rl.Color(235, 238, 244, 255))
+            self._big(wallet, R - font.measure_text(wallet, 40, True), 52, 40, st_hud["accent"])
+            return 104
+
+        if mode == "tactical":
+            # Live rotating compass tape top-center + phosphor-green telemetry top-right
+            ang_h = sim.car.h if (sim.mode == "car" and sim.car is not None) else (sim.walker.h if sim.walker is not None else 0.0)
+            hk.compass_tape(sw // 2, 10, min(360, max(200, sw // 4)), 30, ang_h)
+            R, w = sw - 16, 224
+            x = R - w
+            hk.panel(x, 12, w, 72, 0.9)
+            hk.num(wallet, x + 12, 18, 28, st_hud["accent"])
+            hk.num(lab, R - 12 - hk.num_w(lab, 24), 20, 24, hk.TEXT)
+            font.draw_text(f"БУРЕК {st['burek']}  ·  КОЛИ {st['stolen']}", x + 12, 54, 14, hk.DIM, True)
+            return 88
+
+        # Default card layout (glass, comic, cyber, arcade) — shaped by hk.panel!
         R, w = sw - 16, 252
         x = R - w
-        pz = getattr(sim, "money_pulse", 0.0)                          # swells when flying денари land
         hk.panel(x, 12, w, 84)
-        wallet = f"{sim.money:,}".replace(",", " ") + TXT("hud.0004")
         size = 36 + int(pz * 6)
         while size > 16 and hk.num_w(wallet, size) > w - 112:
             size -= 2
         hk.coin(x + 24, 38, 11 + pz * 2)
-        wc = hk.GREEN if hk.get_style()["light"] else rl.Color(130 + int(pz * 120), 232, 142 - int(pz * 80), 255)
+        wc = hk.GREEN if st_hud["light"] else rl.Color(130 + int(pz * 120), 232, 142 - int(pz * 80), 255)
         hk.num(wallet, x + 44, 20 - int(pz * 3), size, wc)
-        lab = clk.label()
         hk.num(lab, R - 14 - hk.num_w(lab, 30), 17, 30, hk.TEXT)
         tag = TXT("hud.0002") if clk.rush else (TXT("hud.0003") if clk.dark > 0.5 else "")
         if tag:
             font.draw_text(tag, R - 14 - font.measure_text(tag, 13, True), 48, 13, rl.Color(255, 130, 100, 255) if clk.rush else hk.BLUE, True)
-        if mpv:                                                        # multiplayer: the team's money (everybody's added up)
+        if mpv:
             font.draw_text("Тим: %d" % mpv["team"], x + 16, 66, 18, rl.Color(120, 200, 255, 255), True)
         else:
             goal = TXT("hud.0022") if sim.money < WEALTH_GOAL else TXT("hud.0023")
             font.draw_text(font.fit(goal, 13, w - 32), x + 16, 64, 13, hk.DIM)
             hk.thin_bar(x + 16, 82, w - 32, 4, max(0.02, sim.money / WEALTH_GOAL), hk.GOLD)
         y0 = 12 + 84 + 8
-        rows = ((TXT("hud.0005"), st["burek"]), (TXT("hud.0006"), st["peds"]), (TXT("hud.0007"), st.get("ko", 0)),
-                (TXT("hud.0008"), st["stolen"]), (TXT("hud.0009"), st["boom"]), (TXT("hud.0010"), st["deaths"]))
         h = 14 + 21 * len(rows)
         hk.panel(x, y0, w, h, 0.8)
         for i, (lbl, val) in enumerate(rows):
@@ -846,17 +952,166 @@ class Hud:
         return y0 + h
 
     def _vitals(self, sim, sw, sh):
-        """Lower-left card: speed, vehicle health and fuel in a car; weapon and health on foot."""
+        """Layout-aware vitals & speedometer / weapon cluster (10 genuinely distinct layouts)."""
+        st_hud = hk.get_style()
+        mode = st_hud["mode"]
+        in_car = (sim.mode == "car" and sim.car is not None)
+        c = sim.car if in_car else None
+        wk = sim.walker if not in_car else None
+        hp = (max(0.0, c.health) / 100.0) if in_car else (max(0.0, wk.health) / 100.0 if wk is not None else 1.0)
+        fu = max(0.0, getattr(c, "fuel", 1.0)) if in_car else 1.0
+        kmh_val = (c.speed * 3.6) if in_car else 0.0
+        kmh = str(int(kmh_val))
+
+        if mode == "sports":
+            # Analog 240° radial needle speedometer in bottom-right!
+            if in_car:
+                r = min(84, max(62, int(sh * 0.095)))
+                hk.radial_speedo(sw - r - 24, sh - r - 38, r, kmh_val, 180.0, hp, fu, c.name)
+                return
+            x, w, h = sw - 260 - 16, 260, 106
+            y = sh - 16 - h
+            hk.panel(x, y, w, h)
+            if wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                self.weapon_icon(wk.weapon if armed else "fist", x + 12, y + 18, 32)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                font.draw_text(font.fit(gun, 16, w - 120), x + 104, y + 20, 16, hk.TEXT, True)
+                hk.seg_bar(x + 14, y + 76, w - 28, 12, hp, hk.health_col(hp), 16)
+            return
+
+        if mode == "cyber":
+            # Bottom-center wide chamfered cockpit wing bar!
+            cw = min(sw - 60, 460)
+            ch = 78
+            cx, cy = (sw - cw) // 2, sh - ch - 16
+            hk.chamfer_panel(cx, cy, cw, ch, 14)
+            wing = cw // 3 - 20
+            font.draw_text("ЗДРАВЈЕ", cx + 18, cy + 16, 12, hk.DIM, True)
+            hk.seg_bar(cx + 18, cy + 34, wing, 14, hp, hk.health_col(hp), 10)
+            if in_car:
+                hk.num(kmh, cx + cw // 2 - hk.num_w(kmh, 52) // 2, cy + 6, 52, st_hud["accent"])
+                font.draw_text(TXT("hud.0011"), cx + cw // 2 - font.measure_text(TXT("hud.0011"), 12, True) // 2, cy + 58, 12, hk.DIM, True)
+                font.draw_text("ГОРИВО", cx + cw - wing - 18, cy + 16, 12, hk.DIM, True)
+                hk.seg_bar(cx + cw - wing - 18, cy + 34, wing, 14, fu, hk.RED if fu < 0.15 else st_hud["accent2"], 10)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                font.draw_text(font.fit(gun, 17, cw // 3 + 20), cx + cw // 2 - 48, cy + 20, 17, st_hud["accent2"], True)
+                if armed and wk.weapon not in _a.MELEE:
+                    hk.num(str(wk.ammo), cx + cw - 72, cy + 24, 28, st_hud["accent"])
+            return
+
+        if mode == "retro":
+            # Full-width 1980s Yugo dashboard binnacle along the bottom!
+            dh = max(124, min(160, int(sh * 0.18)))
+            dy = sh - dh - 12
+            dw = sw - 28
+            hk.panel(14, dy, dw, dh, 0.96)
+            # Left: twin amber LED clusters for Health & Fuel
+            lw = min(280, max(180, dw // 4))
+            font.draw_text("ЗДРАВЈЕ", 28, dy + 22, 15, hk.DIM, True)
+            hk.seg_bar(28, dy + 42, lw, 16, hp, st_hud["accent2"] if hp > 0.25 else hk.RED, 14)
+            font.draw_text("ГОРИВО" if in_car else "ОРУЖЈЕ", 28, dy + 72, 15, hk.DIM, True)
+            if in_car:
+                hk.seg_bar(28, dy + 92, lw, 16, fu, hk.RED if fu < 0.15 else st_hud["accent"], 14)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                font.draw_text(_a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015"), 28, dy + 92, 18, hk.TEXT, True)
+            # Center: huge glowing amber speedometer + odometer wallet
+            cx_m = sw // 2 - 40
+            if in_car:
+                hk.num(kmh, cx_m - hk.num_w(kmh, 66) // 2, dy + 8, 66, st_hud["accent"])
+                font.draw_text(TXT("hud.0011") + "  ·  " + font.fit(c.name, 16, 180), cx_m - 76, dy + 74, 16, hk.TEXT, True)
+            else:
+                hk.num(f"{int(hp * 100)}%", cx_m - 42, dy + 14, 54, st_hud["accent2"])
+            wal = f"{sim.money:,}".replace(",", " ") + TXT("hud.0004")
+            rl.draw_rectangle(cx_m - 90, dy + dh - 34, 180, 24, rl.Color(12, 10, 8, 240))
+            rl.draw_rectangle_lines(cx_m - 90, dy + dh - 34, 180, 24, st_hud["border"])
+            font.draw_text(wal, cx_m - font.measure_text(wal, 16, True) // 2, dy + dh - 30, 16, st_hud["accent2"], True)
+            return
+
+        if mode == "tactical":
+            # Left-edge vertical telemetry columns + phosphor numeric readout!
+            by = sh - 16 - 118
+            hk.v_bar(18, by, 14, 114, hp, st_hud["accent"] if hp > 0.25 else hk.RED)
+            hk.v_bar(38, by, 14, 114, fu, st_hud["accent2"] if fu >= 0.15 else hk.RED)
+            if in_car:
+                hk.num(kmh, 64, by + 18, 66, st_hud["text"])
+                font.draw_text(TXT("hud.0011"), 66, by + 84, 15, st_hud["accent"], True)
+                font.draw_text(font.fit(c.name, 14, 190), 66, by + 102, 14, hk.DIM)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                self.weapon_icon(wk.weapon if armed else "fist", 64, by + 26, 32)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                font.draw_text(font.fit(gun, 16, 160), 64, by + 68, 16, st_hud["text"], True)
+                if armed and wk.weapon not in _a.MELEE:
+                    hk.num(str(wk.ammo), 64, by + 88, 26, st_hud["accent2"])
+            return
+
+        if mode == "minimal":
+            # Frameless floating giant speed + whisper-thin 3px hairlines bottom-left!
+            y = sh - 104
+            if in_car:
+                hk.num(kmh, 22, y, 68, hk.TEXT)
+                font.draw_text(TXT("hud.0011"), 28 + hk.num_w(kmh, 68), y + 42, 16, hk.DIM, True)
+                hk.thin_bar(22, y + 72, 190, 4, hp, st_hud["accent2"] if hp > 0.25 else hk.RED)
+                hk.thin_bar(22, y + 82, 190, 3, fu, hk.RED if fu < 0.15 else hk.TEXT)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                font.draw_text(gun, 22, y + 36, 20, hk.TEXT, True)
+                hk.thin_bar(22, y + 70, 190, 4, hp, st_hud["accent2"] if hp > 0.25 else hk.RED)
+            return
+
+        if mode == "classic_gta":
+            # Health & fuel bars are already integrated under the bottom-left square minimap!
+            # Bottom-right shows bold outlined speed or weapon badge.
+            R = sw - 20
+            if in_car:
+                sp_s = f"{kmh} {TXT('hud.0011')}"
+                self._big(sp_s, R - font.measure_text(sp_s, 36, True), sh - 78, 36, st_hud["accent2"])
+                cn = font.fit(c.name, 16, 240)
+                font.draw_text(cn, R - font.measure_text(cn, 16, True), sh - 38, 16, hk.TEXT, True)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                self.weapon_icon(wk.weapon if armed else "fist", R - 96, sh - 66, 36)
+                if armed and wk.weapon not in _a.MELEE:
+                    self._big(str(wk.ammo), R - 110 - font.measure_text(str(wk.ammo), 28, True), sh - 60, 28, hk.TEXT)
+            return
+
+        if mode == "arcade":
+            # Bottom-right slanted neon RPM/chevron cluster (radar is top-left)!
+            w, h = 290, 126
+            x, y = sw - w - 20, sh - h - 16
+            hk.panel(x, y, w, h, 0.95)
+            if in_car:
+                hk.num(kmh, x + 20, y + 4, 66, st_hud["accent"])
+                font.draw_text(TXT("hud.0011"), x + 26 + hk.num_w(kmh, 66), y + 44, 17, st_hud["accent2"], True)
+                hk.chevron_bar(x + 18, y + 80, w - 36, 13, hp, hk.health_col(hp), 12)
+                hk.chevron_bar(x + 18, y + 100, w - 36, 10, fu, hk.RED if fu < 0.15 else st_hud["accent2"], 12)
+            elif wk is not None:
+                import actors as _a
+                armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
+                self.weapon_icon(wk.weapon if armed else "fist", x + 18, y + 18, 34)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                font.draw_text(font.fit(gun, 17, w - 130), x + 114, y + 22, 17, hk.TEXT, True)
+                hk.chevron_bar(x + 18, y + 86, w - 36, 14, hp, hk.health_col(hp), 12)
+            return
+
+        # Classic Glass (0), Comic Pop (3), Phone OS (9): lower-left card shaped by hk.panel!
         x, w = 16, 300
-        if sim.mode == "car":
-            c = sim.car
-            hp = max(0.0, c.health) / 100.0
-            fu = max(0.0, getattr(c, "fuel", 1.0))
+        if in_car:
             btr = c.kind == vehicles.BTR
             h = 148 + (30 if btr else 0)
             y = sh - 16 - h
             hk.panel(x, y, w, h)
-            kmh = str(int(c.speed * 3.6))
             hk.num(kmh, x + 18, y + 6, 70, hk.GOLD)
             font.draw_text(TXT("hud.0011"), x + 24 + hk.num_w(kmh, 70), y + 50, 18, hk.DIM, True)
             font.draw_text(font.fit(c.name, 16, w - 36), x + 18, y + 80, 16, hk.TEXT)
@@ -869,10 +1124,9 @@ class Hud:
             hk.thin_bar(x + 46, y + 131, w - 100, 6, fu, hk.RED if low else rl.Color(240, 170, 40, 255))
             fl = f"{int(fu * 100)}%" if fu > 0 else "ПРАЗНО!"
             font.draw_text(fl, x + w - 16 - font.measure_text(fl, 14, True), y + 126, 14, hk.RED if low else hk.DIM, True)
-            if btr:                                                     # БТР-80: 30 mm rounds left
+            if btr:
                 hk.num(f"30 мм: {getattr(c, 'ammo', 0)}", x + 18, y + h - 34, 26, rl.Color(255, 230, 140, 255))
             return
-        wk = sim.walker
         y = sh - 16 - 116
         hk.panel(x, y, w, 116)
         font.draw_text(TXT("hud.0014"), x + 16, y + 8, 13, hk.DIM, True)
@@ -884,10 +1138,9 @@ class Hud:
         gun = (_a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015"))
         font.draw_text(font.fit(gun, 17, w - 150), x + 118, y + 28, 17, hk.TEXT, True)
         if armed and wk.weapon not in _a.MELEE:
-            hk.num(str(wk.ammo), x + 118, y + 46, 30, rl.Color(255, 230, 140, 255))
+            hk.num(str(wk.ammo), x + 118, y + 46, 30, hk.GOLD)
         else:
             font.draw_text("[Ctrl]" if not armed else "[Tab]", x + 118, y + 52, 15, hk.DIM)
-        hp = max(0.0, wk.health) / 100.0
         hk.heart(x + 26, y + 98, 8, hk.health_col(hp) if hp > 0.25 or int(rl.get_time() * 4) & 1 else hk.RED)
         hk.seg_bar(x + 46, y + 92, w - 100, 12, hp, hk.health_col(hp), 16)
         pc = f"{int(max(0, wk.health))}%"
