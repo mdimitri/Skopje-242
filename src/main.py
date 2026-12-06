@@ -3040,7 +3040,7 @@ def main():
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
             for _vc in _sp_cars:
                 _spd = abs(getattr(_vc, "v", getattr(_vc, "speed", 0.0)))
-                if _spd < 4.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
+                if _spd < 3.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
                     continue
                 if abs(_vc.x - cam_x) > 75.0 or abs(_vc.y - cam_y) > 75.0:
                     continue
@@ -3053,7 +3053,7 @@ def main():
                     _wy = _vc.y - _sa * _hl + _ca * _hw * _side
                     _pud = weather_mod.puddle_at(_wx, _wy, wx.wetness)
                     if _pud > 0.12:
-                        if random.random() < min(0.95, (_spd - 3.5) * 0.065 * _pud):
+                        if random.random() < min(1.0, (_spd - 2.5) * 0.0975 * _pud):
                             particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
                                              _spd, sim.clock.dark, wx.wetness * (0.5 + 0.5 * _pud), True)
                     elif _spd > 14.0 and random.random() < 0.07 * wx.wetness:

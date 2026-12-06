@@ -54,11 +54,12 @@ class Particles:
         c = int(230 - 110 * dark)
         col = (int(c * 0.90), int(c * 0.96), min(255, int(c * 1.08)))
         # Splash carries forward momentum relative to the car + outward/upward kick proportional to speed
-        vx = car_vx * 0.55 + side_x * (0.7 + 0.13 * speed)
-        vz = car_vz * 0.55 + side_z * (0.7 + 0.13 * speed)
-        vy = 0.75 + 0.16 * speed * wet
-        self.emit("p", x, z, 0.24, vx, vz, vy, 1, 0.34 + 0.46 * s, 0.32 + 0.36 * s,
-                  col, 0.45 + 0.95 * s, 2.5, -4.2)
+        vx = car_vx * 0.55 + side_x * (0.95 + 0.17 * speed)
+        vz = car_vz * 0.55 + side_z * (0.95 + 0.17 * speed)
+        vy = 1.0 + 0.21 * speed * wet
+        n = 2 if (s > 0.55 or self.rng.random() < 0.5) else 1
+        self.emit("p", x, z, 0.24, vx, vz, vy, n, (0.34 + 0.46 * s) * 1.25, 0.36 + 0.40 * s,
+                  col, (0.45 + 0.95 * s) * 1.25, 2.7, -4.2)
 
     def sparks(self, x, z, n=8, y=0.8):
         self.emit("k", x, z, y, 0, 0, 2.5, n, 0.14, 0.45, (255, 220, 120), 5.0, 0.6, -9.0)
@@ -175,7 +176,7 @@ class Particles:
                     r_, g_, b_, a = col[0], col[1], col[2], int(160 * f * f)
                 elif k == "p":                                  # water spray: soft low-alpha mist so overlapping puffs show no quad edges
                     r_, g_, b_ = col[0], col[1], col[2]
-                    a = int(255 * math.sin(math.pi * min(1.0, max(0.0, age))) * 0.32)
+                    a = int(255 * math.sin(math.pi * min(1.0, max(0.0, age))) * 0.44)
                 elif k == "s":                                  # smoke lightens as it cools
                     lift = int(70 * age)
                     r_, g_, b_ = min(255, col[0] + lift), min(255, col[1] + lift), min(255, col[2] + lift)
