@@ -29,9 +29,13 @@ def test_all_hero_meshes():
         styles[rig["style"]["key"]] = rig["style"]
 
     assert styles["kumplung"]["glove"] is True
+    assert styles["kumplung"]["nail_col"] is None
     assert styles["bilder"]["wide"] > 1.35
     assert styles["fitka"]["wristband"] is True
     assert styles["doktor"]["bare_fore"] is False
+    for fkey in ("shmizla", "maca", "influenserka", "administratorka"):
+        assert styles[fkey]["female"] is True and styles[fkey]["nail_col"] is not None
+        assert styles[fkey]["bracelet"] is True
     print(f"[OK] Built and verified high-LOD arm/hand/finger/cigarette meshes for all {n_heroes} heroes.")
 
 

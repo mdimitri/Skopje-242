@@ -31,7 +31,8 @@ def main():
             car.wheel, car.braking, car.honk_t = 0.15, True, 1.0
             assert cockpit.available_car(SimpleNamespace(car=car, mode="car")) is car
             cab.select(car)
-            cab.camera(world, 1, 1 / 60)
+            cam = cab.camera(world, 1, 1 / 60)
+            assert cam.target.y < cam.position.y, f"Camera must look slightly down at road for vehicle {kind}"
             if cab.dash is None:
                 cab._load()
             else:
@@ -40,6 +41,11 @@ def main():
             assert cab.gps(800, 450).width > 30
             if kind in cockpit.cockpit_art.SHEETS:
                 assert len(cab.parts) == 6 and all(t.id and t.width > 5 and t.height > 5 for t in cab.parts.values())
+                assert cab.glass_masks["left"].id and cab.glass_masks["rear"].id
+                lbox = cab.glass_boxes["left"]
+                assert (lbox[0] + lbox[2]) * 0.5 <= 0.52, f"Side mirror {kind} not canonically left-oriented: {lbox}"
+                gbox = cab.glass_boxes["gps"]
+                assert (gbox[2] - gbox[0]) > 0.30 and (gbox[3] - gbox[1]) > 0.30, f"GPS box too small for {kind}: {gbox}"
             mask = rl.load_image_from_texture(cab.window_mask)
             try:
                 pixels = np.frombuffer(rl.ffi.buffer(mask.data, 320 * 180 * 4), dtype=np.uint8).reshape(180, 320, 4)

@@ -34,13 +34,32 @@ STANCE_MIN_S = 10.0
 STANCE_MAX_S = 15.0
 TRANSITION_S = 0.70
 
-# Canonical 3D cockpit camera matching cockpit.py's 1672x941 plate and steering wheel
+# Canonical 3D cockpit camera matching cockpit.py's 1672x941 plate and steering wheel.
+# ARM_PAD expands the offscreen arm render frustum and draw quad identically around the
+# controls center so arms extend well past every screen edge and never show cutouts.
 ASPECT = 1672.0 / 941.0
 FOVY = 48.0
 TAN_HALF_Y = math.tan(math.radians(FOVY * 0.5))
+ARM_PAD = 1.75
+FOVY_CAM = math.degrees(2.0 * math.atan(ARM_PAD * TAN_HALF_Y))
 WHEEL_Z = -0.65
 WHEEL_U, WHEEL_V = 0.311, 0.949
 WHEEL_R_V = 0.325
+
+_FEMALE_KEYS = frozenset({
+    "maca", "influenserka", "tetkica", "baba",
+    "fitka", "shmizla", "administratorka", "nastavnica",
+})
+_NAIL_POLISH = {
+    "shmizla": (238, 72, 138),
+    "maca": (212, 34, 48),
+    "influenserka": (228, 146, 154),
+    "administratorka": (148, 34, 62),
+    "nastavnica": (208, 128, 132),
+    "fitka": (236, 118, 96),
+}
+_BRACELET_KEYS = frozenset({"shmizla", "maca", "influenserka", "administratorka"})
+_WATCH_KEYS = frozenset({"mile", "doktor", "pandur", "dedo"})
 
 # Bone layout per arm (19 bones each -> 38 total, plus 1 bone for the cigarette = 39 bones)
 _ARM_BONES = (
@@ -142,12 +161,58 @@ def hero_arm_style(lik_idx):
     cuff = trim if index in (1, 4, 5) else sleeve
     hand_col = "2e2926" if index == 5 else skin  # kumplung wears dark gloves
     wear = 0.14 if key in ("baba", "dedo") or index == 0 else 0.10 if key in ("radnik", "burek", "boza") or index == 5 else 0.045
+    female = key in _FEMALE_KEYS
+    kid = key in ("mali", "palavko")
+    glove = index == 5
+    skin_rgb = np.array(characterart.rgb(skin), np.float32)
+    if glove:
+        nail_col = None
+        nail_len = 0.0
+        nail_gloss = False
+    elif key in _NAIL_POLISH:
+        nail_col = np.array(_NAIL_POLISH[key], np.float32)
+        nail_len = 1.48 if key in ("shmizla", "maca", "influenserka", "administratorka") else 1.18
+        nail_gloss = True
+    elif female:
+        nail_col = np.clip(skin_rgb * 0.90 + np.array([34.0, 26.0, 28.0], np.float32), 0, 255)
+        nail_len = 0.95
+        nail_gloss = False
+    else:
+        nail_col = np.clip(skin_rgb * 0.92 + np.array([26.0, 20.0, 18.0], np.float32), 0, 255)
+        nail_len = 0.68
+        nail_gloss = False
+    if female:
+        arm_slim = 0.83 if key in ("maca", "influenserka", "fitka", "shmizla") else 0.89 if key in ("administratorka", "nastavnica") else 0.95
+        palm_w_mul = 0.86
+        finger_r_mul = 0.85
+        finger_len_mul = 1.06
+    elif kid:
+        arm_slim = 0.84
+        palm_w_mul = 0.88
+        finger_r_mul = 0.88
+        finger_len_mul = 0.96
+    elif key == "bilder":
+        arm_slim = 1.10
+        palm_w_mul = 1.12
+        finger_r_mul = 1.10
+        finger_len_mul = 1.00
+    else:
+        arm_slim = 1.00
+        palm_w_mul = 1.04 if wide > 1.1 else 0.98
+        finger_r_mul = 1.04 if wide > 1.1 else 0.98
+        finger_len_mul = 1.00
     return dict(
         lik=lik_idx % len(characters.LIKOVI),
         key=key,
         scale=float(sc),
         wide=float(wide),
-        skin=np.array(characterart.rgb(skin), np.float32),
+        female=bool(female),
+        kid=bool(kid),
+        arm_slim=float(arm_slim),
+        palm_w_mul=float(palm_w_mul),
+        finger_r_mul=float(finger_r_mul),
+        finger_len_mul=float(finger_len_mul),
+        skin=skin_rgb,
         hand=np.array(characterart.rgb(hand_col), np.float32),
         sleeve=np.array(characterart.rgb(sleeve), np.float32),
         cuff=np.array(characterart.rgb(cuff), np.float32),
@@ -155,8 +220,13 @@ def hero_arm_style(lik_idx):
         short_sleeve=bool(look and bare_fore and sleeve != skin),
         bare_arm=(sleeve == skin),
         wear=float(wear),
-        glove=(index == 5),
+        glove=bool(glove),
         wristband=(index == 9),
+        bracelet=(key in _BRACELET_KEYS),
+        watch=(key in _WATCH_KEYS),
+        nail_col=nail_col,
+        nail_len=float(nail_len),
+        nail_gloss=bool(nail_gloss),
     )
 
 
@@ -285,7 +355,7 @@ def build_hero_arm_mesh(lik_idx):
     """
     style = hero_arm_style(lik_idx)
     sc = 0.88 * style["scale"]
-    wd = style["wide"]
+    wd = style["wide"] * style["arm_slim"]
     skin = style["skin"]
     hand_col = style["hand"]
     sleeve = style["sleeve"]
@@ -293,17 +363,20 @@ def build_hero_arm_mesh(lik_idx):
     l_upper = 0.31 * sc
     l_fore = 0.27 * sc
     palm_len = 0.088 * sc
-    palm_w = 0.044 * sc
-    palm_t = 0.019 * sc
+    palm_w = 0.044 * sc * style["palm_w_mul"]
+    palm_t = 0.019 * sc * (0.90 if style["female"] else 1.0)
     r_sh = 0.062 * wd * sc
     r_bi = 0.056 * wd * sc
     r_el = 0.045 * wd * sc
     r_fo = 0.046 * wd * sc
-    r_wr = 0.031 * sc
+    r_wr = 0.031 * sc * style["arm_slim"]
+    f_rmul = style["finger_r_mul"]
+    f_lmul = style["finger_len_mul"]
 
     rest = _rest_bones(sc)
     I = np.eye(3, dtype=np.float32)
     chunks = []
+    nail_chunks = []
 
     def _arm_col_tile(t_a):
         if style["bare_arm"]:
@@ -324,8 +397,11 @@ def build_hero_arm_mesh(lik_idx):
         el = rest[pfx + "fore"][1]
         wr = rest[pfx + "palm"][1]
 
-        # Continuous upper arm -> elbow -> forearm -> wrist
+        # Continuous proximal torso/shoulder continuation -> upper arm -> elbow -> forearm -> wrist
+        # Extending behind the shoulder ensures no open arm cutout is ever visible during bobbing or panning.
         arm_spec = (
+            (sh - (el - sh) * 0.72,        r_sh * 1.18, r_sh * 1.24, 0.00, b_up, b_up, 0.0),
+            (sh - (el - sh) * 0.32,        r_sh * 1.10, r_sh * 1.15, 0.00, b_up, b_up, 0.0),
             (sh,                           r_sh,        r_sh * 1.06, 0.00, b_up, b_up, 0.0),
             (sh + (el - sh) * 0.35,        r_bi,        r_bi * 1.05, 0.18, b_up, b_up, 0.0),
             (sh + (el - sh) * 0.72,        r_el * 1.08, r_el * 1.12, 0.36, b_up, b_fo, 0.15),
@@ -354,6 +430,33 @@ def build_hero_arm_mesh(lik_idx):
             ]
             chunks.append(_loft_skinned(w_rings, sides=14))
 
+        # Slim metallic bracelet on left wrist for stylish female heroes
+        if style["bracelet"] and side == -1:
+            b_pos = el + (wr - el) * 0.90
+            b_col = np.array([224, 188, 96], np.float32) if style["key"] in ("shmizla", "maca") else np.array([204, 210, 218], np.float32)
+            b_rings = [
+                (b_pos + np.array([0.0, dy * sc, 0.0], np.float32), I, r_wr * 1.15, r_wr * 0.96, b_col, 0, b_fo, b_pa, 0.25)
+                for dy in (-0.0045, 0.0, 0.0045)
+            ]
+            chunks.append(_loft_skinned(b_rings, sides=14, cap_start=True, cap_end=True))
+
+        # Classic wristwatch on left wrist
+        if style["watch"] and side == -1:
+            w_pos = el + (wr - el) * 0.88
+            strap_col = np.array([46, 38, 34], np.float32) if style["key"] != "doktor" else np.array([175, 182, 188], np.float32)
+            w_rings = [
+                (w_pos + np.array([0.0, dy * sc, 0.0], np.float32), I, r_wr * 1.10, r_wr * 0.94, strap_col, 0, b_fo, b_pa, 0.20)
+                for dy in (-0.009, 0.0, 0.009)
+            ]
+            chunks.append(_loft_skinned(w_rings, sides=14, cap_start=True, cap_end=True))
+            # Dorsal watch bezel face
+            dial_col = np.array([220, 224, 230], np.float32)
+            d_rings = [
+                (w_pos + np.array([0.0, dy * sc, r_wr * 0.96], np.float32), I, r_wr * 0.44 * r_m, r_wr * 0.16 * r_m, dial_col, 0, b_fo, b_pa, 0.20)
+                for dy, r_m in ((-0.011, 0.65), (-0.005, 1.0), (0.005, 1.0), (0.011, 0.65))
+            ]
+            chunks.append(_loft_skinned(d_rings, sides=12, cap_start=True, cap_end=True))
+
         # Sculpted palm
         palm_rings = [
             (wr,                                              I, r_wr * 1.02, r_wr * 0.78, hand_col, 7, b_fo, b_pa, 0.55),
@@ -372,27 +475,47 @@ def build_hero_arm_mesh(lik_idx):
             ("pinky",  (0.029, 0.020, 0.016), 0.0080),
             ("thumb",  (0.032, 0.027),        0.0112),
         )
+        nail_col = style["nail_col"]
+        nail_len_k = style["nail_len"]
         for fname, slens, rb in finger_defs:
-            base_r = rb * sc
+            base_r = rb * sc * f_rmul
             b0_id = BONE_ID[f"{pfx}{fname}0"]
             p = rest[f"{pfx}{fname}0"][1].copy()
             f_rings = [(p.copy(), I, base_r * 1.08, base_r * 1.02, hand_col, 7, b_pa, b0_id, 0.50)]
             last_b = b0_id
+            last_seg = slens[-1] * sc
             for j, sl in enumerate(slens):
                 bj = BONE_ID[f"{pfx}{fname}{j}"]
                 bn = BONE_ID[f"{pfx}{fname}{j + 1}"] if j + 1 < len(slens) else bj
-                t0 = 1.0 - 0.14 * j
-                t1 = 1.0 - 0.14 * (j + 1)
-                mid_p = p + np.array([0.0, sl * sc * 0.5, 0.0], np.float32)
-                end_p = p + np.array([0.0, sl * sc, 0.0], np.float32)
+                t0 = 1.0 - 0.15 * j
+                t1 = 1.0 - 0.15 * (j + 1)
+                seg_l = sl * sc * (f_lmul if j == len(slens) - 1 else 1.0)
+                mid_p = p + np.array([0.0, seg_l * 0.5, 0.0], np.float32)
+                end_p = p + np.array([0.0, seg_l, 0.0], np.float32)
                 f_rings.append((mid_p, I, base_r * (t0 + t1) * 0.48, base_r * (t0 + t1) * 0.46, hand_col, 7, bj, bj, 0.0))
                 f_rings.append((end_p, I, base_r * t1, base_r * t1 * 0.92, hand_col, 7, bj, bn, 0.50 if bn != bj else 0.0))
                 p = end_p
                 last_b = bj
-            tip_r = base_r * (1.0 - 0.14 * len(slens))
+                last_seg = seg_l
+            tip_r = base_r * (1.0 - 0.15 * len(slens))
             for f_step, r_mul in ((0.45, 0.72), (0.85, 0.30)):
                 f_rings.append((p + np.array([0.0, tip_r * f_step, 0.0], np.float32), I, tip_r * r_mul, tip_r * r_mul * 0.82, hand_col, 7, last_b, last_b, 0.0))
             chunks.append(_loft_skinned(f_rings, sides=10, cap_start=True, cap_end=True))
+
+            # Sculpted dorsal fingernail plate (longer + painted for female heroes, subtle natural for bare males)
+            if nail_col is not None:
+                n_w = tip_r * (0.84 if style["female"] else 0.78)
+                n_t = tip_r * 0.24
+                n_start = p - np.array([0.0, last_seg * 0.46, 0.0], np.float32)
+                n_tip = p + np.array([0.0, tip_r * nail_len_k, 0.0], np.float32)
+                z_off = tip_r * 0.78
+                n_rings = [
+                    (n_start + np.array([0.0, 0.0, z_off * 0.95], np.float32), I, n_w * 0.72, n_t * 0.75, nail_col, 0, last_b, last_b, 0.0),
+                    (n_start * 0.45 + n_tip * 0.55 + np.array([0.0, 0.0, z_off * 1.05], np.float32), I, n_w * 1.00, n_t, nail_col, 0, last_b, last_b, 0.0),
+                    (n_start * 0.12 + n_tip * 0.88 + np.array([0.0, 0.0, z_off * 0.92], np.float32), I, n_w * (0.76 if style["female"] else 0.82), n_t * 0.78, nail_col, 0, last_b, last_b, 0.0),
+                    (n_tip + np.array([0.0, 0.0, z_off * 0.74], np.float32), I, n_w * 0.32, n_t * 0.42, nail_col, 0, last_b, last_b, 0.0),
+                ]
+                nail_chunks.append(_loft_skinned(n_rings, sides=8, cap_start=True, cap_end=True))
 
     # Cigarette mesh on bone "cig" (local +Y along cigarette, anchor at 0)
     b_cig = BONE_ID["cig"]
@@ -414,14 +537,18 @@ def build_hero_arm_mesh(lik_idx):
         ]
         chunks.append(_loft_skinned(c_rings, sides=10, cap_start=cs, cap_end=ce))
 
-    pos = np.concatenate([c[0] for c in chunks], axis=0)
-    nrm = np.concatenate([c[1] for c in chunks], axis=0)
-    uv = np.concatenate([c[2] for c in chunks], axis=0)
-    col = np.concatenate([c[3] for c in chunks], axis=0)
-    ba = np.concatenate([c[4] for c in chunks], axis=0)
-    bb = np.concatenate([c[5] for c in chunks], axis=0)
-    wb = np.concatenate([c[6] for c in chunks], axis=0)
-    is_ember = (col[:, 0] > 245) & (col[:, 2] < 50)
+    all_chunks = chunks + nail_chunks
+    pos = np.concatenate([c[0] for c in all_chunks], axis=0)
+    nrm = np.concatenate([c[1] for c in all_chunks], axis=0)
+    uv = np.concatenate([c[2] for c in all_chunks], axis=0)
+    col = np.concatenate([c[3] for c in all_chunks], axis=0)
+    ba = np.concatenate([c[4] for c in all_chunks], axis=0)
+    bb = np.concatenate([c[5] for c in all_chunks], axis=0)
+    wb = np.concatenate([c[6] for c in all_chunks], axis=0)
+    n_body = sum(len(c[0]) for c in chunks)
+    is_nail = np.zeros(len(pos), dtype=bool)
+    is_nail[n_body:] = True
+    is_ember = (col[:, 0] > 245) & (col[:, 2] < 50) & (~is_nail)
     return dict(
         style=style,
         sc=sc,
@@ -434,6 +561,7 @@ def build_hero_arm_mesh(lik_idx):
         bb=bb,
         wb=wb,
         is_ember=is_ember,
+        is_nail=is_nail,
     )
 
 
@@ -455,8 +583,8 @@ def _wheel_grip_target(side, theta_rad):
 
 def _window_prop_target():
     """Target (wrist_pos, hand_frame) for left arm propped on the left window sill, clear of the steering wheel."""
-    wrist = _uv_to_3d(0.082, 0.69, -0.45)
-    hand_y = _unit(np.array([-0.15, 0.15, -0.97], np.float32))
+    wrist = _uv_to_3d(0.015, 0.68, -0.44)
+    hand_y = _unit(np.array([-0.18, 0.14, -0.97], np.float32))
     dorsal = _unit(np.array([-0.35, 0.91, 0.20], np.float32))
     return wrist, _basis_from_dir(hand_y, dorsal)
 
@@ -747,7 +875,7 @@ class CockpitArms:
             rl.Vector3(0.0, 0.0, 0.0),
             rl.Vector3(0.0, 0.0, -1.0),
             rl.Vector3(0.0, 1.0, 0.0),
-            FOVY,
+            FOVY_CAM,
             rl.CAMERA_PERSPECTIVE,
         )
 
@@ -798,7 +926,7 @@ class CockpitArms:
 
     def _ensure_gpu(self):
         if self.rt is None:
-            self.rt = rl.load_render_texture(960, 540)
+            self.rt = rl.load_render_texture(1280, 720)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
         if self.ped_tex is None:
             size = characterart.ATLAS_SIZES[2]
@@ -904,8 +1032,8 @@ class CockpitArms:
         )
 
         center = _uv_to_3d(WHEEL_U, WHEEL_V, WHEEL_Z)
-        sh_l = np.array([center[0] - 0.24, -0.32, 0.04], np.float32)
-        sh_r = np.array([center[0] + 0.24, -0.32, 0.04], np.float32)
+        sh_l = np.array([center[0] - 0.27, -0.44, 0.06], np.float32)
+        sh_r = np.array([center[0] + 0.27, -0.44, 0.06], np.float32)
 
         posed = {}
         cig_a, cig_d = _pose_arm_bones(posed, -1, "L_", sc, sh_l, lw, lf, wk, finger_fx=finger_fx)
@@ -940,6 +1068,9 @@ class CockpitArms:
         nd_f = np.maximum(0.0, nrm @ _FILL_LIGHT)
         nd_r = np.maximum(0.0, nrm @ _RIM_LIGHT)
         shade = 0.58 + 0.36 * nd_k + 0.15 * nd_f + 0.06 * nd_r
+        if rig["style"]["nail_gloss"]:
+            spec = np.power(np.maximum(0.0, nd_k), 6.0) * 0.28
+            shade = np.where(rig["is_nail"], shade + spec, shade)
         night_k = 1.0 - 0.42 * float(dark)
         ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6)
         shade = np.where(rig["is_ember"], ember_pulse, shade * night_k)
@@ -1028,7 +1159,13 @@ class CockpitArms:
         if self.rt is None:
             return
         src = rl.Rectangle(0, 0, self.rt.texture.width, -self.rt.texture.height)
-        rl.draw_texture_pro(self.rt.texture, src, plate, rl.Vector2(0, 0), 0.0, rl.WHITE)
+        arm_rect = rl.Rectangle(
+            plate.x + plate.width * (1.0 - ARM_PAD) * 0.5,
+            plate.y + plate.height * (1.0 - ARM_PAD) * 0.5,
+            plate.width * ARM_PAD,
+            plate.height * ARM_PAD,
+        )
+        rl.draw_texture_pro(self.rt.texture, src, arm_rect, rl.Vector2(0, 0), 0.0, rl.WHITE)
 
         # Glowing cigarette ember halo
         eu, ev = self.ember_uv

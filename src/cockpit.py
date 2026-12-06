@@ -15,8 +15,8 @@ YUGO = vehicles.IDS.index("Zastava Yugo")
 GOLF = vehicles.IDS.index("Golf Dvojka")
 INTERIORS = {YUGO, GOLF} | cockpit_art.SHEETS.keys()
 TOP, CHASE, INSIDE = range(3)
-BASE_FOV = math.degrees(2.0 * math.atan(math.tan(math.radians(48.0) * 0.5) / 0.49))
-LOOK_LIMIT = math.radians(12)
+BASE_FOV = 62.0
+LOOK_LIMIT = math.radians(20)
 ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
 PIVOT_Y = 0.658
@@ -136,16 +136,18 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
 uniform sampler2D sideMask;
+uniform sampler2D glassMask;
 uniform vec4 mirrorBox;
-uniform vec3 mirrorMode; // mirror feed or housing, side, horizontal flip
+uniform vec4 glassBox;   // sprite UV (u0, v0, uw, vh) of the mirror glass; uw <= 0 uses rounded fallback
+uniform vec4 mirrorMode; // x: housing(1)/feed(0), y: side(-1/0/+1), z: horiz flip, w: mirror glassMask X
 out vec4 finalColor;
 void main() {
     vec2 uv = fragTexCoord;
+    vec2 local = uv;
+    if (mirrorMode.z != 0.0) local.x = 1.0 - local.x;
+    if (mirrorMode.x == 0.0) local.y = 1.0 - local.y;
     float clip = 1.0;
     if (mirrorMode.y != 0.0) {
-        vec2 local = uv;
-        if (mirrorMode.z != 0.0) local.x = 1.0 - local.x;
-        if (mirrorMode.x == 0.0) local.y = 1.0 - local.y;
         vec2 opacity = texture(sideMask, mirrorBox.xy + local * mirrorBox.zw).rg;
         clip = mirrorMode.y < 0.0 ? opacity.r : opacity.g;
     }
@@ -154,10 +156,17 @@ void main() {
         finalColor.a *= clip;
         return;
     }
-    vec2 p = abs(fragTexCoord - 0.5);
-    float corner = length(max((p - vec2(0.414, 0.326)) / vec2(0.086, 0.174), vec2(0.0)));
-    float edge = 1.0 - smoothstep(0.91, 1.0, corner);
-    finalColor = vec4(texture(texture0, fragTexCoord).rgb * fragColor.rgb, edge * clip);
+    float edge;
+    if (glassBox.z > 0.0) {
+        float lx = mirrorMode.w != 0.0 ? 1.0 - local.x : local.x;
+        vec2 gUv = glassBox.xy + vec2(lx, local.y) * glassBox.zw;
+        edge = texture(glassMask, gUv).r;
+    } else {
+        vec2 p = abs(local - 0.5);
+        float corner = length(max((p - vec2(0.414, 0.326)) / vec2(0.086, 0.174), vec2(0.0)));
+        edge = 1.0 - smoothstep(0.91, 1.0, corner);
+    }
+    finalColor = vec4(texture(texture0, uv).rgb * fragColor.rgb, edge * clip);
 }
 """
 
@@ -210,8 +219,11 @@ class Cockpit:
         self.root = os.path.join(root, "assets", "interiors")
         self.art_kind = None
         self.parts = {}
+        self.glass_masks = {}
+        self.glass_boxes = {}
         self.window_mask = None
-        self.sill = PIVOT_Y
+        self.sill = 0.42
+        self.ws_top = 0.11
         self.side_sign = 0
         self.turn_look = 0.0
         self.car = None
@@ -222,6 +234,8 @@ class Cockpit:
         self.rain = self.wiper = 0.0
         self.rear_at = self.left_at = -math.inf
         self.dash = None
+        self.mirror_mask = None
+        self.mirror_glass_box = None
         self.arms = cockpit_arms.CockpitArms()
 
     def select(self, car):
@@ -240,9 +254,17 @@ class Cockpit:
         z = max(0.5, min(2.0, float(zoom)))
         return math.degrees(2.0 * math.atan(math.tan(math.radians(BASE_FOV) * 0.5) / z))
 
+    def _plate_dims(self):
+        """Return (scale_w, scale_h, y_off) showing ~top 60% of the cabin plate with pan/bobbing margin."""
+        scale_h = max(1.32, min(1.72, 0.665 / max(0.35, self.sill)))
+        scale_w = max(1.46, min(1.72, scale_h * 0.98))
+        return scale_w, scale_h, -0.055
+
     def _max_yaw(self, aspect=ASPECT):
+        scale_w, _, _ = self._plate_dims()
+        half_margin = (scale_w - 1.0) * 0.46
         tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
-        return min(LOOK_LIMIT, math.atan(2.0 * tan_hfov_half * 0.094))
+        return min(LOOK_LIMIT, math.atan(2.0 * tan_hfov_half * half_margin))
 
     def look(self, dx, dt, recenter=False):
         lim = self._max_yaw()
@@ -268,8 +290,15 @@ class Cockpit:
         attitude = car.pitch + pitch * 0.38
         bank = car.roll + roll * 0.16
         right = -min(0.65, max(0.32, vehicles.HALF_W[car.kind] * 0.50))
-        return _camera(car, eye, -0.24, right + yaw * 0.12, car.h + yaw,
-                       attitude - 0.11, bank, self.fov_for_zoom(self.zoom))
+        fov = self.fov_for_zoom(self.zoom)
+        # Place the horizon in the upper-middle of the windshield so the road stretches from
+        # right past the hood to the horizon in the distance, matching the driver's head pose.
+        _, scale_h, y_off = self._plate_dims()
+        sill_screen = y_off + self.sill * scale_h
+        horizon_y = max(0.30, min(0.40, sill_screen - 0.25))
+        down_pitch = math.atan(((0.50 - horizon_y) / 0.50) * math.tan(math.radians(fov) * 0.5))
+        return _camera(car, eye, -0.22, right + yaw * 0.12, car.h + yaw,
+                       attitude - down_pitch, bank, fov)
 
     @property
     def view_yaw(self):
@@ -283,11 +312,16 @@ class Cockpit:
                 rl.unload_texture(self.window_mask)
             for tex in self.parts.values():
                 rl.unload_texture(tex)
-            self.parts, self.sill = {}, PIVOT_Y
+            for tex in self.glass_masks.values():
+                rl.unload_texture(tex)
+            self.parts, self.glass_masks, self.glass_boxes = {}, {}, {}
+            self.sill, self.ws_top = 0.42, 0.11
             if kind in cockpit_art.SHEETS:
-                self.dash, self.parts, self.sill, self.window_mask = cockpit_art.load(kind)
+                self.dash, self.parts, self.sill, self.window_mask, self.ws_top, self.glass_masks, self.glass_boxes = cockpit_art.load(kind)
             else:
-                self.dash, self.sill, self.window_mask = cockpit_art.load_cabin(os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png"))
+                self.dash, self.sill, self.window_mask, self.ws_top = cockpit_art.load_cabin(
+                    os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png")
+                )
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
             self.art_kind = kind
 
@@ -295,29 +329,37 @@ class Cockpit:
         self._ensure_art()
         shared = os.path.join(self.root, f"vehicle{YUGO}")
         self.wheel = rl.load_texture(os.path.join(shared, "steering-wheel.png"))
-        self.mirror_housing = rl.load_texture(os.path.join(shared, "left-mirror.png"))
+        self.mirror_housing, self.mirror_mask, self.mirror_glass_box = cockpit_art.load_mirror(
+            os.path.join(shared, "left-mirror.png")
+        )
         self.glass = rl.load_shader_from_memory(rl.ffi.NULL, GLASS_FS)
         self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
         self.glass_loc = rl.get_shader_location(self.glass, "glass")
         self.sun_loc = rl.get_shader_location(self.glass, "sun")
         self.sill_loc = rl.get_shader_location(self.glass, "sill")
         self.mask_loc = rl.get_shader_location(self.mirror_shader, "sideMask")
+        self.glass_mask_loc = rl.get_shader_location(self.mirror_shader, "glassMask")
         self.mirror_box_loc = rl.get_shader_location(self.mirror_shader, "mirrorBox")
+        self.glass_box_loc = rl.get_shader_location(self.mirror_shader, "glassBox")
         self.mirror_mode_loc = rl.get_shader_location(self.mirror_shader, "mirrorMode")
         self.mirror_box = rl.ffi.new("float[4]")
-        self.mirror_mode = rl.ffi.new("float[3]")
+        self.glass_box = rl.ffi.new("float[4]")
+        self.mirror_mode = rl.ffi.new("float[4]")
         self.glass_info = rl.ffi.new("float[4]")
         self.sun_info = rl.ffi.new("float[4]")
         self.rear = rl.load_render_texture(416, 110)
-        self.left = rl.load_render_texture(216, 112)
-        for tex in (self.dash, self.wheel, self.mirror_housing, self.rear.texture, self.left.texture):
+        self.left = rl.load_render_texture(216, 144)
+        for tex in (self.dash, self.wheel, self.mirror_housing, self.mirror_mask, self.rear.texture, self.left.texture):
             rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
 
     def close(self):
         if self.dash is not None:
-            for tex in (self.dash, self.window_mask, self.wheel, self.mirror_housing):
-                rl.unload_texture(tex)
+            for tex in (self.dash, self.window_mask, self.wheel, self.mirror_housing, self.mirror_mask):
+                if tex is not None:
+                    rl.unload_texture(tex)
             for tex in self.parts.values():
+                rl.unload_texture(tex)
+            for tex in self.glass_masks.values():
                 rl.unload_texture(tex)
             for target in (self.rear, self.left):
                 rl.unload_render_texture(target)
@@ -331,14 +373,15 @@ class Cockpit:
     def arms_pass(self, sim, now, dt, height):
         if self.car is None:
             return
-        self._ensure_dials_cache(height * 1.055 * 0.56)
+        _, scale_h, _ = self._plate_dims()
+        self._ensure_dials_cache(height * scale_h * 0.56)
         self.arms.render_pass(getattr(sim, "lik", 0), self.car, now, dt, sim.clock.dark)
 
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
         if self.dash is None:
             self._load()
         self._ensure_art()
-        side = -1 if self.view_yaw < -0.060 else 1 if self.view_yaw > 0.060 else 0
+        side = -1 if self.view_yaw < -0.035 else 1 if self.view_yaw > 0.035 else 0
         length, width, _, _, _ = vehicles.DIMS[self.car.kind]
         if side and (side != self.side_sign or
                      self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15):
@@ -373,22 +416,26 @@ class Cockpit:
             renderer.view_far, renderer.far_keys = far, keys
 
     def _plate(self, sw, sh):
+        scale_w, scale_h, y_off = self._plate_dims()
         aspect = sw / max(1.0, sh)
         tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
         pan = math.tan(self.view_yaw) / (2.0 * tan_hfov_half)
-        reveal = max(0.0, -self.view_yaw) * 0.19
-        x = max(-0.219, min(-0.021, -0.12 - pan + reveal))
-        return rl.Rectangle(sw * x, -0.018 * sh, sw * 1.24, sh * 1.055)
+        extra = scale_w - 1.0
+        neutral_x = -extra * 0.44
+        min_x = -extra + 0.012
+        max_x = -0.012
+        x = max(min_x, min(max_x, neutral_x - pan))
+        return rl.Rectangle(sw * x, y_off * sh, sw * scale_w, sh * scale_h)
 
     def _motion(self, sw, sh):
         """Interior plate (dx, dy, rot_deg, zoom) from suspension: tilts, shifts and zooms slightly while eyes stay on the road."""
         susp = self.car.susp if self.car is not None else None
         if susp is None:
-            return 0.0, 0.0, 0.0, 1.035
-        rot_deg = max(-2.2, min(2.2, math.degrees(susp.r * 0.45)))
-        dx = max(-0.018, min(0.018, -susp.r * 0.16)) * sw
+            return 0.0, 0.0, 0.0, 1.04
+        rot_deg = max(-2.0, min(2.0, math.degrees(susp.r * 0.42)))
+        dx = max(-0.016, min(0.016, -susp.r * 0.14)) * sw
         dy = max(-0.014, min(0.014, -susp.p * 0.14 - susp.z * 0.09)) * sh
-        zoom = 1.035 * (1.0 + max(-0.018, min(0.028, -susp.p * 0.28)))
+        zoom = 1.04 * (1.0 + max(-0.014, min(0.024, -susp.p * 0.24)))
         return dx, dy, rot_deg, zoom
 
     def _cam2d(self, sw, sh):
@@ -400,10 +447,38 @@ class Cockpit:
     def _box(plate, x, y, w, h):
         return rl.Rectangle(plate.x + x * plate.width, plate.y + y * plate.height, w * plate.width, h * plate.height)
 
+    def _gps_bezel(self, plate):
+        """Outer GPS housing rectangle placed above the center console (30% smaller than legacy)."""
+        if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
+            return self._box(plate, 0.474, self.sill + 0.034, 0.078, 0.166)
+        tex = self.parts.get("gps")
+        bw = 0.076
+        if tex is not None and tex.width > 0:
+            bh = min(0.092, max(0.056, bw * plate.width / max(1.0, plate.height) * tex.height / tex.width))
+        else:
+            bh = 0.064
+        # Center above the center console with the mounting foot resting on the dashboard sill.
+        bx = 0.506 - bw * 0.5
+        by = self.sill + 0.015 - bh
+        return self._box(plate, bx, by, bw, bh)
+
     def _gps_screen(self, plate):
-        if vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
-            return self._box(plate, 0.462, self.sill + 0.078, 0.069, 0.198)
-        return self._box(plate, 0.64, self.sill + 0.035, 0.113, 0.108)
+        bezel = self._gps_bezel(plate)
+        if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
+            pad_x, pad_y = bezel.width * 0.06, bezel.height * 0.04
+            return rl.Rectangle(bezel.x + pad_x, bezel.y + pad_y,
+                                bezel.width - 2 * pad_x, bezel.height - 2 * pad_y)
+        box = self.glass_boxes.get("gps")
+        if box is not None:
+            u0, v0, u1, v1 = box
+            return rl.Rectangle(
+                bezel.x + u0 * bezel.width,
+                bezel.y + v0 * bezel.height,
+                max(4.0, (u1 - u0) * bezel.width),
+                max(4.0, (v1 - v0) * bezel.height),
+            )
+        pad = bezel.height * 0.08
+        return rl.Rectangle(bezel.x + pad, bezel.y + pad, bezel.width - 2 * pad, bezel.height - 2 * pad)
 
     def _controls_plate(self, plate):
         scale = 0.56
@@ -486,12 +561,12 @@ class Cockpit:
             rl.begin_shader_mode(self.glass)
             _texture(self.dash, plate, tint)
             rl.end_shader_mode()
-            gps = self._gps_screen(plate)
-            pad = plate.height * 0.012
-            bezel = rl.Rectangle(gps.x - pad, gps.y - pad, gps.width + 2 * pad, gps.height + 2 * pad)
-            rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
+            bezel = self._gps_bezel(plate)
             if self.parts:
-                _texture(self.parts["gps"], bezel, tint)
+                if vehicles.ENGINE_SOUND[self.car.kind] != "engine_ev":
+                    _texture(self.parts["gps"], bezel, tint)
+            else:
+                rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
             self._mirrors(plate, tint)
             if vehicles.ENGINE_SOUND[self.car.kind] == "engine_ev" and self.parts:
                 self._digital_cluster(plate, clock, handbrake, now)
@@ -505,46 +580,89 @@ class Cockpit:
     def _mirrors(self, plate, tint):
         box = self._box
         if self.parts:
-            _texture(self.parts["rear"], box(plate, 0.442, 0.103, 0.175, 0.111), tint)
-            rear = box(plate, 0.453, 0.152, 0.153, 0.051)
+            rear_tex = self.parts["rear"]
+            mw = 0.155
+            mh = min(0.112, max(0.062, mw * plate.width / max(1.0, plate.height) * rear_tex.height / max(1, rear_tex.width)))
+            mx = 0.50 - mw * 0.5
+            my = max(0.045, self.ws_top - mh * 0.18)
+            housing = box(plate, mx, my, mw, mh)
+            _texture(rear_tex, housing, tint)
+            gbox = self.glass_boxes.get("rear")
+            gmask = self.glass_masks.get("rear")
+            if gbox is not None and gmask is not None:
+                u0, v0, u1, v1 = gbox
+                rear = rl.Rectangle(
+                    housing.x + u0 * housing.width,
+                    housing.y + v0 * housing.height,
+                    (u1 - u0) * housing.width,
+                    (v1 - v0) * housing.height,
+                )
+                rl.begin_shader_mode(self.mirror_shader)
+                self._mirror_mode(0.0, 0, True, glass_box=(u0, v0, u1 - u0, v1 - v0), glass_mask=gmask)
+                _texture(self.rear.texture, rear, rl.Color(208, 221, 221, 255), flip=True)
+                rl.end_shader_mode()
+                return
+            rear = box(plate, mx + mw * 0.06, my + mh * 0.44, mw * 0.88, mh * 0.48)
         else:
-            rear = box(plate, 0.489, 0.087, 0.203, 0.094)
-            stalk = box(plate, 0.580, 0.023, 0.018, 0.083)
+            rear = box(plate, 0.42, self.ws_top + 0.015, 0.16, 0.062)
+            stalk = box(plate, 0.493, self.ws_top - 0.025, 0.014, 0.048)
             rl.draw_rectangle_rec(stalk, DIAL)
             bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
                                  rear.width + rear.height * 0.18, rear.height * 1.22)
             rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
         rl.begin_shader_mode(self.mirror_shader)
-        self._mirror_mode(0.0, 0, False)
+        self._mirror_mode(0.0, 0, True)
         _texture(self.rear.texture, rear, rl.Color(208, 221, 221, 255), flip=True)
         rl.end_shader_mode()
 
-    def _mirror_mode(self, housing, side, reverse, box=(0.0, 0.0, 1.0, 1.0)):
+    def _mirror_mode(self, housing, side, reverse, box=(0.0, 0.0, 1.0, 1.0),
+                     glass_box=(0.0, 0.0, 0.0, 0.0), glass_mask=None, mirror_glass_x=False):
         rl.rl_draw_render_batch_active()
-        self.mirror_mode[0:3] = (housing, side, float(reverse))
+        self.mirror_mode[0:4] = (housing, side, float(reverse), float(mirror_glass_x))
         self.mirror_box[0:4] = box
-        rl.set_shader_value(self.mirror_shader, self.mirror_mode_loc, self.mirror_mode, rl.SHADER_UNIFORM_VEC3)
+        self.glass_box[0:4] = glass_box
+        rl.set_shader_value(self.mirror_shader, self.mirror_mode_loc, self.mirror_mode, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.mirror_shader, self.mirror_box_loc, self.mirror_box, rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(self.mirror_shader, self.glass_box_loc, self.glass_box, rl.SHADER_UNIFORM_VEC4)
         if side:
             rl.set_shader_value_texture(self.mirror_shader, self.mask_loc, self.window_mask)
+        if glass_mask is not None:
+            rl.set_shader_value_texture(self.mirror_shader, self.glass_mask_loc, glass_mask)
 
     def _side_mirror(self, plate, tint):
         side = self.side_sign
-        if not side or side * self.view_yaw <= 0.060 or self.left_at == -math.inf:
+        if not side or side * self.view_yaw <= 0.035 or self.left_at == -math.inf:
             return
-        width = 0.128
-        x = 0.048 if side < 0 else 0.952 - width
-        y = self.sill - 0.073
         housing = self.parts.get("left", self.mirror_housing)
-        mask_x = x + (0.009 if side < 0 else 0.029)
-        height = min(0.165, max(0.115, width * plate.width / plate.height * housing.height / housing.width))
+        gmask = self.glass_masks.get("left", self.mirror_mask)
+        gbox = self.glass_boxes.get("left", self.mirror_glass_box)
+        sp_aspect = housing.height / max(1, housing.width)
+        plate_aspect = plate.width / max(1.0, plate.height)
+        if sp_aspect > 1.15:
+            # Tall vertical bus/truck mirror: size by height so it keeps its authentic silhouette.
+            height = 0.155
+            width = min(0.135, max(0.065, height / (plate_aspect * sp_aspect)))
+        else:
+            width = 0.118
+            height = min(0.145, max(0.072, width * plate_aspect * sp_aspect))
+        x = 0.048 if side < 0 else 0.952 - width
+        y = self.sill - height * 0.62
         # Draw from the outside. The opaque door and pillar in the cabin plate
         # occlude both the housing and its live reflection at the actual glass edge.
         rl.begin_shader_mode(self.mirror_shader)
         self._mirror_mode(1.0, side, side > 0, (x, y, width, height))
         _texture(housing, self._box(plate, x, y, width, height), tint, reverse=side > 0)
-        lens = (mask_x, y + height * 0.13, width * 0.69, height * 0.65)
-        self._mirror_mode(0.0, side, True, lens)
+        if gbox is not None and gmask is not None:
+            u0, v0, u1, v1 = gbox
+            gu, gw = (u0, u1 - u0) if side < 0 else (1.0 - u1, u1 - u0)
+            lens = (x + gu * width, y + v0 * height, gw * width, (v1 - v0) * height)
+            self._mirror_mode(0.0, side, True, lens,
+                              glass_box=(u0, v0, u1 - u0, v1 - v0),
+                              glass_mask=gmask, mirror_glass_x=side > 0)
+        else:
+            mask_x = x + (0.009 if side < 0 else 0.029)
+            lens = (mask_x, y + height * 0.13, width * 0.69, height * 0.65)
+            self._mirror_mode(0.0, side, True, lens)
         _texture(self.left.texture, self._box(plate, *lens), rl.Color(208, 221, 221, 255), flip=True)
         rl.end_shader_mode()
 
@@ -552,7 +670,7 @@ class Cockpit:
         car = self.car
         forward = car.vx * math.cos(car.h) + car.vy * math.sin(car.h)
         gear = "R" if forward < -0.4 else "D"
-        box = self._box(plate, 0.267, self.sill + 0.019, 0.124, 0.088)
+        box = self._box(plate, 0.288, self.sill + 0.040, 0.092, 0.056)
         rl.draw_rectangle_rounded(box, 0.22, 10, DIAL)
         size = max(10, int(box.height * 0.38))
         font.draw_text(f"{car.speed * 3.6:.0f}   {gear}", int(box.x + size * 0.35), int(box.y + box.height * 0.12), size, rl.WHITE, True)
