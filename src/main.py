@@ -3078,6 +3078,9 @@ def main():
         if cp_on:
             renderer.indoor = None
             guard.run("mirrors", cockpit.mirror_pass, renderer, sim, selfie, night, wx, t_game, frame_start)
+            guard.run("cockpit_arms", cockpit.arms_pass, sim, t_game, dt)
+            if getattr(renderer, "_clip", None):
+                rl.rl_set_clip_planes(*renderer._clip)
             if not cp_covered:
                 cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh)
         present.begin(dof_on)

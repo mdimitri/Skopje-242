@@ -4,6 +4,7 @@ import os
 
 import pyray as rl
 
+import cockpit_arms
 import font
 import sunshadow
 import vehicles
@@ -145,6 +146,7 @@ class Cockpit:
         self.rain = self.wiper = 0.0
         self.rear_at = self.left_at = -math.inf
         self.dash = None
+        self.arms = cockpit_arms.CockpitArms()
 
     def select(self, car):
         if car is not self.car:
@@ -153,6 +155,7 @@ class Cockpit:
             self.rpm, self.gear = 800.0, 1
             self.rain = self.wiper = 0.0
             self.rear_at = self.left_at = -math.inf
+            self.arms.reset()
 
     @staticmethod
     def fov_for_zoom(zoom=1.0):
@@ -211,6 +214,12 @@ class Cockpit:
                 self._dials_rt = None
             rl.unload_shader(self.glass)
             rl.unload_shader(self.mirror_shader)
+        self.arms.close()
+
+    def arms_pass(self, sim, now, dt):
+        if self.car is None:
+            return
+        self.arms.render_pass(sim.lik, self.car, now, dt, sim.clock.dark)
 
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
         if self.dash is None:
@@ -346,6 +355,7 @@ class Cockpit:
             self._mirrors(plate, tint)
             self._cluster(plate, clock, now, handbrake)
             self._steering(plate, tint)
+            self.arms.draw_overlay(plate, now, clock.dark)
         finally:
             rl.end_mode_2d()
 

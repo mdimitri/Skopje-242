@@ -1,0 +1,822 @@
+"""First-person hero arms, articulated 5-finger hands, cigarette, and smoke for the Yugo cockpit view.
+
+Each playable hero in characters.LIKOVI gets its own extra high-LOD skinned arm/hand mesh
+matching its skin tone, arm build, sleeves/cuffs, gloves (Kumplung), or wristband (Fitka).
+Stances switch randomly every 10-15 seconds between two-handed grip, left-hand-only grip,
+and left arm propped on the left window while steering with the right hand.
+"""
+import math
+import random
+
+import numpy as np
+import pyray as rl
+
+import characterart
+import characters
+
+ffi = rl.ffi
+
+# Driving stances
+TWO_HANDS = 0
+LEFT_ONLY = 1
+WINDOW_CIG = 2
+STANCE_NAMES = ("two_hands", "left_only", "window_cig")
+
+STANCE_MIN_S = 10.0
+STANCE_MAX_S = 15.0
+TRANSITION_S = 0.70
+
+# Canonical 3D cockpit camera matching cockpit.py's 1672x941 plate and steering wheel
+ASPECT = 1672.0 / 941.0
+FOVY = 48.0
+TAN_HALF_Y = math.tan(math.radians(FOVY * 0.5))
+WHEEL_Z = -0.65
+WHEEL_U, WHEEL_V = 0.311, 0.949
+WHEEL_R_V = 0.325
+
+# Bone layout per arm (19 bones each -> 38 total, plus 1 bone for the cigarette = 39 bones)
+_ARM_BONES = (
+    "upper", "fore", "palm",
+    "thumb0", "thumb1",
+    "index0", "index1", "index2",
+    "middle0", "middle1", "middle2",
+    "ring0", "ring1", "ring2",
+    "pinky0", "pinky1", "pinky2",
+)
+BONES = tuple(f"L_{b}" for b in _ARM_BONES) + tuple(f"R_{b}" for b in _ARM_BONES) + ("cig",)
+BONE_ID = {name: i for i, name in enumerate(BONES)}
+
+_KEY_LIGHT = np.array([-0.35, 0.72, 0.60], np.float32)
+_KEY_LIGHT /= np.linalg.norm(_KEY_LIGHT)
+_FILL_LIGHT = np.array([0.65, 0.25, 0.45], np.float32)
+_FILL_LIGHT /= np.linalg.norm(_FILL_LIGHT)
+_RIM_LIGHT = np.array([-0.55, 0.50, -0.66], np.float32)
+_RIM_LIGHT /= np.linalg.norm(_RIM_LIGHT)
+
+
+def _unit(v):
+    n = np.linalg.norm(v, axis=-1, keepdims=True)
+    return v / np.maximum(n, 1e-6)
+
+
+def _basis_from_dir(axis_y, hint_z):
+    """Right-handed orthonormal 3x3 basis with local +Y = axis_y and local +Z near hint_z."""
+    y = _unit(np.asarray(axis_y, np.float32))
+    x = np.cross(y, np.asarray(hint_z, np.float32))
+    if float(np.linalg.norm(x)) < 1e-5:
+        x = np.cross(y, np.array([1.0, 0.0, 0.0], np.float32))
+    x = _unit(x)
+    z = _unit(np.cross(x, y))
+    return np.stack((x, y, z), axis=-1).astype(np.float32)
+
+
+def _rot_x(deg):
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return np.array(((1.0, 0.0, 0.0), (0.0, c, s), (0.0, -s, c)), np.float32)
+
+
+def _rot_z(deg):
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return np.array(((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0)), np.float32)
+
+
+def _uv_to_3d(u, v, z):
+    d = -z
+    full_h = 2.0 * d * TAN_HALF_Y
+    full_w = full_h * ASPECT
+    return np.array([(u - 0.5) * full_w, (0.5 - v) * full_h, z], np.float32)
+
+
+def _project_to_plate_uv(pt3):
+    d = max(0.05, float(-pt3[2]))
+    full_h = 2.0 * d * TAN_HALF_Y
+    full_w = full_h * ASPECT
+    return float(0.5 + pt3[0] / full_w), float(0.5 - pt3[1] / full_h)
+
+
+def _blend_basis(f0, f1, u):
+    """Smoothly blend two orthonormal 3x3 frames and re-orthonormalize."""
+    y = _unit(f0[:, 1] * (1.0 - u) + f1[:, 1] * u)
+    z = _unit(f0[:, 2] * (1.0 - u) + f1[:, 2] * u)
+    return _basis_from_dir(y, z)
+
+
+def _solve_arm_ik(shoulder, wrist, l_upper, l_fore, pole_hint):
+    d_vec = wrist - shoulder
+    dist = float(np.linalg.norm(d_vec))
+    max_d = (l_upper + l_fore) * 0.995
+    min_d = abs(l_upper - l_fore) + 0.02
+    dist_c = max(min_d, min(max_d, dist))
+    dir_sw = d_vec / max(dist, 1e-6)
+    cos_a = (l_upper * l_upper + dist_c * dist_c - l_fore * l_fore) / (2.0 * l_upper * dist_c)
+    cos_a = max(-1.0, min(1.0, cos_a))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    p = pole_hint - dir_sw * float(np.dot(pole_hint, dir_sw))
+    pn = float(np.linalg.norm(p))
+    p = p / pn if pn > 1e-5 else np.array([0.0, -1.0, 0.0], np.float32)
+    return shoulder + dir_sw * (l_upper * cos_a) + p * (l_upper * sin_a)
+
+
+def hero_arm_style(lik_idx):
+    """Extract per-hero arm/sleeve/hand/skin styling from characterart for any hero in characters.LIKOVI."""
+    arch = 100 + (lik_idx % len(characters.LIKOVI))
+    index = characterart.DESIGNS[arch]
+    key, _, sc, *_ = characterart._CAST[index]
+    look = characterart._ALL_LOOKS.get(key)
+    outfit = look.outfit if look else ""
+    top, trim, _, _, _, skin = characterart._PALETTES[index]
+    midriff = index == 9 or outfit == "crop"
+    sleeve = skin if index in (6, 9) or midriff else trim if index in (7, 8) or outfit == "vest" else top
+    bare_fore = index in (3, 6, 7, 8, 9) or outfit in ("shirt", "crop", "tee", "shorts", "apron") or key == "pandur"
+    wide = 1.42 if key == "bilder" else 1.21 if index in (3, 5, 7, 8) or key == "pandur" else 0.94
+    cuff = trim if index in (1, 4, 5) else sleeve
+    hand_col = "2e2926" if index == 5 else skin  # kumplung wears dark gloves
+    wear = 0.14 if key in ("baba", "dedo") or index == 0 else 0.10 if key in ("radnik", "burek", "boza") or index == 5 else 0.045
+    return dict(
+        lik=lik_idx % len(characters.LIKOVI),
+        key=key,
+        scale=float(sc),
+        wide=float(wide),
+        skin=np.array(characterart.rgb(skin), np.float32),
+        hand=np.array(characterart.rgb(hand_col), np.float32),
+        sleeve=np.array(characterart.rgb(sleeve), np.float32),
+        cuff=np.array(characterart.rgb(cuff), np.float32),
+        bare_fore=bool(bare_fore),
+        short_sleeve=bool(look and bare_fore and sleeve != skin),
+        bare_arm=(sleeve == skin),
+        wear=float(wear),
+        glove=(index == 5),
+        wristband=(index == 9),
+    )
+
+
+def _loft_skinned(rings, sides, cap_start=False, cap_end=False):
+    """Loft a smooth 3D tube with 2-bone linear blend skinning weights.
+
+    Each ring is (center, frame3x3, rx, rz, color3, tile, bone_a_id, bone_b_id, weight_b).
+    Returns (pos, nrm, uv, col, ba, bb, wb, is_ember).
+    """
+    n_r = len(rings)
+    theta = np.linspace(0.0, math.tau, sides + 1, dtype=np.float32)
+    ct, st = np.cos(theta), np.sin(theta)
+    P = np.empty((n_r, sides + 1, 3), np.float32)
+    centers = np.empty((n_r, 3), np.float32)
+    for i, (ctr, fr, rx, rz, *_rest) in enumerate(rings):
+        centers[i] = ctr
+        local = np.stack((rx * ct, np.zeros_like(ct), rz * st), axis=-1)
+        P[i] = local @ fr.T + ctr
+    d_theta = np.gradient(P, axis=1)
+    d_row = np.gradient(P, axis=0)
+    N = _unit(np.cross(d_theta, d_row))
+    N = np.where(((N * (P - centers[:, None, :])).sum(-1, keepdims=True)) < 0, -N, N)
+    N[:, 0] = N[:, -1] = _unit(N[:, 0] + N[:, -1])
+
+    pos, nrm, uvs, cols, ba, bb, wb = [], [], [], [], [], [], []
+    for s in range(n_r - 1):
+        tile = rings[s][5]
+        v0 = s / max(1, n_r - 1)
+        v1 = (s + 1) / max(1, n_r - 1)
+        tv0 = (tile // 4 + 0.045 + (1.0 - v0) * 0.91) / 2.0
+        tv1 = (tile // 4 + 0.045 + (1.0 - v1) * 0.91) / 2.0
+        for k in range(sides):
+            u0 = (tile % 4 + 0.045 + (k / sides) * 0.91) / 4.0
+            u1 = (tile % 4 + 0.045 + ((k + 1) / sides) * 0.91) / 4.0
+            for tri in (
+                ((s, k, u0, tv0), (s + 1, k, u0, tv1), (s, k + 1, u1, tv0)),
+                ((s, k + 1, u1, tv0), (s + 1, k, u0, tv1), (s + 1, k + 1, u1, tv1)),
+            ):
+                for r_i, c_i, uu, vv in tri:
+                    ring = rings[r_i]
+                    pos.append(P[r_i, c_i])
+                    nrm.append(N[r_i, c_i])
+                    uvs.append((uu, vv))
+                    cols.append(ring[4])
+                    ba.append(ring[6])
+                    bb.append(ring[7])
+                    wb.append(ring[8])
+
+    if cap_start:
+        ring = rings[0]
+        c0, n0 = ring[0], -ring[1][:, 1]
+        tu = (ring[5] % 4 + 0.5) / 4.0
+        tv = (ring[5] // 4 + 0.5) / 2.0
+        for k in range(sides):
+            for p_pt, n_pt in ((c0, n0), (P[0, k + 1], N[0, k + 1]), (P[0, k], N[0, k])):
+                pos.append(p_pt); nrm.append(n_pt); uvs.append((tu, tv))
+                cols.append(ring[4]); ba.append(ring[6]); bb.append(ring[7]); wb.append(ring[8])
+    if cap_end:
+        ring = rings[-1]
+        ce, ne = ring[0], ring[1][:, 1]
+        tu = (ring[5] % 4 + 0.5) / 4.0
+        tv = (ring[5] // 4 + 0.5) / 2.0
+        for k in range(sides):
+            for p_pt, n_pt in ((ce, ne), (P[-1, k], N[-1, k]), (P[-1, k + 1], N[-1, k + 1])):
+                pos.append(p_pt); nrm.append(n_pt); uvs.append((tu, tv))
+                cols.append(ring[4]); ba.append(ring[6]); bb.append(ring[7]); wb.append(ring[8])
+
+    return (
+        np.array(pos, np.float32),
+        np.array(nrm, np.float32),
+        np.array(uvs, np.float32),
+        np.array(cols, np.float32),
+        np.array(ba, np.int16),
+        np.array(bb, np.int16),
+        np.array(wb, np.float32),
+    )
+
+
+def _rest_bones(sc):
+    """Canonical rest-pose transforms for both arms, 10 fingers, and cigarette."""
+    l_upper = 0.31 * sc
+    l_fore = 0.27 * sc
+    palm_len = 0.088 * sc
+    palm_w = 0.044 * sc
+    I = np.eye(3, dtype=np.float32)
+    rest = {}
+
+    for side, pfx in ((-1, "L_"), (1, "R_")):
+        inner = -side
+        # Place left and right rest arms separated in X so rest geometry never overlaps
+        x0 = side * 0.50
+        sh = np.array([x0, 0.0, 0.0], np.float32)
+        el = sh + np.array([0.0, l_upper, 0.0], np.float32)
+        wr = el + np.array([0.0, l_fore, 0.0], np.float32)
+        rest[pfx + "upper"] = (I.copy(), sh)
+        rest[pfx + "fore"] = (I.copy(), el)
+        rest[pfx + "palm"] = (I.copy(), wr)
+
+        # Thumb rest (2 segments)
+        th_b = wr + np.array([0.90 * inner * palm_w, 0.36 * palm_len, -0.008 * sc], np.float32)
+        rest[pfx + "thumb0"] = (I.copy(), th_b)
+        rest[pfx + "thumb1"] = (I.copy(), th_b + np.array([0.0, 0.032 * sc, 0.0], np.float32))
+
+        # 4 fingers rest (3 segments each)
+        specs = (
+            ("index",  0.72 * inner, 0.98, (0.036, 0.025, 0.019)),
+            ("middle", 0.24 * inner, 1.02, (0.040, 0.028, 0.020)),
+            ("ring",  -0.26 * inner, 0.98, (0.037, 0.025, 0.019)),
+            ("pinky", -0.74 * inner, 0.90, (0.029, 0.020, 0.016)),
+        )
+        for fname, xf, yf, slens in specs:
+            fb = wr + np.array([xf * palm_w, yf * palm_len, 0.0], np.float32)
+            p = fb.copy()
+            for j, sl in enumerate(slens):
+                rest[f"{pfx}{fname}{j}"] = (I.copy(), p.copy())
+                p = p + np.array([0.0, sl * sc, 0.0], np.float32)
+
+    rest["cig"] = (I.copy(), np.zeros(3, np.float32))
+    return rest
+
+
+def build_hero_arm_mesh(lik_idx):
+    """Build the rest-pose high-LOD skinned mesh for a hero player model (Option A: 16-side smooth arms + 5 fingers).
+
+    Returns a dict with rest-pose arrays, rest bone transforms, and hero style metadata.
+    """
+    style = hero_arm_style(lik_idx)
+    sc = 0.88 * style["scale"]
+    wd = style["wide"]
+    skin = style["skin"]
+    hand_col = style["hand"]
+    sleeve = style["sleeve"]
+    cuff = style["cuff"]
+    l_upper = 0.31 * sc
+    l_fore = 0.27 * sc
+    palm_len = 0.088 * sc
+    palm_w = 0.044 * sc
+    palm_t = 0.019 * sc
+    r_sh = 0.062 * wd * sc
+    r_bi = 0.056 * wd * sc
+    r_el = 0.045 * wd * sc
+    r_fo = 0.046 * wd * sc
+    r_wr = 0.031 * sc
+
+    rest = _rest_bones(sc)
+    I = np.eye(3, dtype=np.float32)
+    chunks = []
+
+    def _arm_col_tile(t_a):
+        if style["bare_arm"]:
+            return skin, 7
+        if style["short_sleeve"]:
+            return (sleeve, 1) if t_a < 0.36 else (skin, 7)
+        if style["bare_fore"]:
+            return (sleeve, 1) if t_a < 0.52 else (skin, 7)
+        if t_a > 0.90:
+            return cuff, 2
+        return sleeve, 1
+
+    for side, pfx in ((-1, "L_"), (1, "R_")):
+        b_up = BONE_ID[pfx + "upper"]
+        b_fo = BONE_ID[pfx + "fore"]
+        b_pa = BONE_ID[pfx + "palm"]
+        sh = rest[pfx + "upper"][1]
+        el = rest[pfx + "fore"][1]
+        wr = rest[pfx + "palm"][1]
+
+        # Continuous upper arm -> elbow -> forearm -> wrist
+        arm_spec = (
+            (sh,                           r_sh,        r_sh * 1.06, 0.00, b_up, b_up, 0.0),
+            (sh + (el - sh) * 0.35,        r_bi,        r_bi * 1.05, 0.18, b_up, b_up, 0.0),
+            (sh + (el - sh) * 0.72,        r_el * 1.08, r_el * 1.12, 0.36, b_up, b_fo, 0.15),
+            (el,                           r_el,        r_el * 1.04, 0.50, b_up, b_fo, 0.50),
+            (el + (wr - el) * 0.25,        r_fo,        r_fo * 1.04, 0.62, b_fo, b_fo, 0.0),
+            (el + (wr - el) * 0.62,        r_fo * 0.84, r_fo * 0.88, 0.81, b_fo, b_fo, 0.0),
+            (el + (wr - el) * 0.88,        r_wr * 1.06, r_wr * 0.92, 0.92, b_fo, b_pa, 0.25),
+            (wr,                           r_wr * 1.02, r_wr * 0.78, 1.00, b_fo, b_pa, 0.55),
+        )
+        rings = []
+        for pt, rx, rz, t_a, b0, b1, wb in arm_spec:
+            col, tile = _arm_col_tile(t_a)
+            if not style["bare_arm"] and not style["bare_fore"] and 0.88 <= t_a <= 0.94:
+                rx *= 1.05
+                rz *= 1.05
+            rings.append((pt, I, rx, rz, col, tile, b0, b1, wb))
+        chunks.append(_loft_skinned(rings, sides=16, cap_start=True, cap_end=False))
+
+        # Fitka's wristband on right forearm
+        if style["wristband"] and side == 1:
+            w_pos = el + (wr - el) * 0.87
+            w_col = np.array([39, 35, 49], np.float32)
+            w_rings = [
+                (w_pos + np.array([0.0, dy, 0.0], np.float32), I, r_wr * 1.14, r_wr * 1.02, w_col, 0, b_fo, b_fo, 0.0)
+                for dy in (-0.012, 0.0, 0.012)
+            ]
+            chunks.append(_loft_skinned(w_rings, sides=14))
+
+        # Sculpted palm
+        palm_rings = [
+            (wr,                                              I, r_wr * 1.02, r_wr * 0.78, hand_col, 7, b_fo, b_pa, 0.55),
+            (wr + np.array([0.0, palm_len * 0.30, -0.002 * sc], np.float32), I, palm_w * 0.94, palm_t * 1.12, hand_col, 7, b_pa, b_pa, 0.0),
+            (wr + np.array([0.0, palm_len * 0.68, 0.0], np.float32),         I, palm_w * 1.04, palm_t * 1.05, hand_col, 7, b_pa, b_pa, 0.0),
+            (wr + np.array([0.0, palm_len, 0.0], np.float32),                I, palm_w * 1.00, palm_t * 0.92, hand_col, 7, b_pa, b_pa, 0.0),
+            (wr + np.array([0.0, palm_len * 1.08, 0.0], np.float32),         I, palm_w * 0.65, palm_t * 0.45, hand_col, 7, b_pa, b_pa, 0.0),
+        ]
+        chunks.append(_loft_skinned(palm_rings, sides=16, cap_start=False, cap_end=True))
+
+        # 5 articulated fingers (4 x 3-segment + 1 x 2-segment thumb)
+        finger_defs = (
+            ("index",  (0.036, 0.025, 0.019), 0.0098),
+            ("middle", (0.040, 0.028, 0.020), 0.0102),
+            ("ring",   (0.037, 0.025, 0.019), 0.0094),
+            ("pinky",  (0.029, 0.020, 0.016), 0.0080),
+            ("thumb",  (0.032, 0.027),        0.0112),
+        )
+        for fname, slens, rb in finger_defs:
+            base_r = rb * sc
+            b0_id = BONE_ID[f"{pfx}{fname}0"]
+            p = rest[f"{pfx}{fname}0"][1].copy()
+            f_rings = [(p.copy(), I, base_r * 1.08, base_r * 1.02, hand_col, 7, b_pa, b0_id, 0.50)]
+            last_b = b0_id
+            for j, sl in enumerate(slens):
+                bj = BONE_ID[f"{pfx}{fname}{j}"]
+                bn = BONE_ID[f"{pfx}{fname}{j + 1}"] if j + 1 < len(slens) else bj
+                t0 = 1.0 - 0.14 * j
+                t1 = 1.0 - 0.14 * (j + 1)
+                mid_p = p + np.array([0.0, sl * sc * 0.5, 0.0], np.float32)
+                end_p = p + np.array([0.0, sl * sc, 0.0], np.float32)
+                f_rings.append((mid_p, I, base_r * (t0 + t1) * 0.48, base_r * (t0 + t1) * 0.46, hand_col, 7, bj, bj, 0.0))
+                f_rings.append((end_p, I, base_r * t1, base_r * t1 * 0.92, hand_col, 7, bj, bn, 0.50 if bn != bj else 0.0))
+                p = end_p
+                last_b = bj
+            tip_r = base_r * (1.0 - 0.14 * len(slens))
+            for f_step, r_mul in ((0.45, 0.72), (0.85, 0.30)):
+                f_rings.append((p + np.array([0.0, tip_r * f_step, 0.0], np.float32), I, tip_r * r_mul, tip_r * r_mul * 0.82, hand_col, 7, last_b, last_b, 0.0))
+            chunks.append(_loft_skinned(f_rings, sides=10, cap_start=True, cap_end=True))
+
+    # Cigarette mesh on bone "cig" (local +Y along cigarette, anchor at 0)
+    b_cig = BONE_ID["cig"]
+    r_c = 0.0044
+    col_filter = np.array([218, 152, 76], np.float32)
+    col_paper = np.array([242, 238, 228], np.float32)
+    col_ash = np.array([82, 78, 76], np.float32)
+    col_ember = np.array([255, 112, 26], np.float32)
+    cig_segs = (
+        (-0.016, 0.010, r_c, r_c, col_filter, True, False),
+        (0.010,  0.062, r_c, r_c, col_paper,  False, False),
+        (0.062,  0.068, r_c, r_c * 0.95, col_ash, False, False),
+        (0.068,  0.074, r_c * 0.95, r_c * 0.65, col_ember, False, True),
+    )
+    for y0, y1, r0, r1, col_c, cs, ce in cig_segs:
+        c_rings = [
+            (np.array([0.0, y0, 0.0], np.float32), I, r0, r0, col_c, 0, b_cig, b_cig, 0.0),
+            (np.array([0.0, y1, 0.0], np.float32), I, r1, r1, col_c, 0, b_cig, b_cig, 0.0),
+        ]
+        chunks.append(_loft_skinned(c_rings, sides=10, cap_start=cs, cap_end=ce))
+
+    pos = np.concatenate([c[0] for c in chunks], axis=0)
+    nrm = np.concatenate([c[1] for c in chunks], axis=0)
+    uv = np.concatenate([c[2] for c in chunks], axis=0)
+    col = np.concatenate([c[3] for c in chunks], axis=0)
+    ba = np.concatenate([c[4] for c in chunks], axis=0)
+    bb = np.concatenate([c[5] for c in chunks], axis=0)
+    wb = np.concatenate([c[6] for c in chunks], axis=0)
+    is_ember = (col[:, 0] > 245) & (col[:, 2] < 50)
+    return dict(
+        style=style,
+        sc=sc,
+        rest=rest,
+        pos=pos,
+        nrm=nrm,
+        uv=uv,
+        col=col,
+        ba=ba,
+        bb=bb,
+        wb=wb,
+        is_ember=is_ember,
+    )
+
+
+def _wheel_grip_target(side, theta_rad):
+    """Target (wrist_pos, hand_frame) for gripping the steering wheel rim at angle theta_rad (0=12 o'clock, +CW)."""
+    d = -WHEEL_Z
+    full_h = 2.0 * d * TAN_HALF_Y
+    r_w = WHEEL_R_V * full_h
+    center = _uv_to_3d(WHEEL_U, WHEEL_V, WHEEL_Z)
+    radial_out = np.array([math.sin(theta_rad), math.cos(theta_rad), 0.0], np.float32)
+    rim_pt = center + radial_out * r_w
+    fore_origin = center + np.array([side * 0.24, -0.26, 0.56], np.float32)
+    approach = _unit(rim_pt - fore_origin)
+    dorsal = _unit(np.array([radial_out[0] * 0.35, radial_out[1] * 0.35 + 0.25, 0.85], np.float32))
+    wrist = rim_pt - approach * 0.048 + dorsal * 0.012
+    hand_y = _unit(approach * 0.85 + np.array([0.0, 0.0, -0.35], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _window_prop_target():
+    """Target (wrist_pos, hand_frame) for left arm propped on the left window sill, clear of the steering wheel."""
+    wrist = _uv_to_3d(0.082, 0.69, -0.45)
+    hand_y = _unit(np.array([-0.15, 0.15, -0.97], np.float32))
+    dorsal = _unit(np.array([-0.35, 0.91, 0.20], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _right_rest_target():
+    """Off-screen resting target for the right arm when driving with only the left hand."""
+    wrist = _uv_to_3d(0.56, 1.24, -0.46)
+    hand_y = _unit(np.array([-0.10, -0.30, -0.94], np.float32))
+    dorsal = _unit(np.array([0.25, 0.85, 0.45], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _stance_targets(stance, track_rad):
+    """Return (l_wrist, l_frame, l_window_k, r_wrist, r_frame) for a stance at wheel tracking angle track_rad."""
+    if stance == TWO_HANDS:
+        lw, lf = _wheel_grip_target(-1, math.radians(-56.0) + track_rad)
+        rw, rf = _wheel_grip_target(1, math.radians(56.0) + track_rad)
+        return lw, lf, 0.0, rw, rf
+    if stance == LEFT_ONLY:
+        lw, lf = _wheel_grip_target(-1, math.radians(-18.0) + track_rad)
+        rw, rf = _right_rest_target()
+        return lw, lf, 0.0, rw, rf
+    # WINDOW_CIG
+    lw, lf = _window_prop_target()
+    rw, rf = _wheel_grip_target(1, math.radians(38.0) + track_rad)
+    return lw, lf, 1.0, rw, rf
+
+
+def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, pose_kind, window_k=0.0):
+    """Populate bone transforms for one arm + 5 articulated fingers; returns (cig_anchor, cig_dir) for left arm."""
+    l_upper = 0.31 * sc
+    l_fore = 0.27 * sc
+    palm_len = 0.088 * sc
+    palm_w = 0.044 * sc
+
+    pole_wheel = np.array([side * 0.65, -0.78, 0.18], np.float32)
+    pole_win = np.array([-0.85, -0.55, 0.15], np.float32)
+    pole = _unit(pole_wheel * (1.0 - window_k) + pole_win * window_k) if side == -1 else pole_wheel
+    elbow = _solve_arm_ik(shoulder, wrist, l_upper, l_fore, pole)
+
+    u_dir = _unit(elbow - shoulder)
+    f_dir = _unit(wrist - elbow)
+    u_frame = _basis_from_dir(u_dir, hand_frame[:, 2])
+    f_frame = _basis_from_dir(f_dir, hand_frame[:, 2])
+    posed[pfx + "upper"] = (u_frame, shoulder)
+    posed[pfx + "fore"] = (f_frame, elbow)
+    posed[pfx + "palm"] = (hand_frame, wrist)
+
+    hx, hy, hz = hand_frame[:, 0], hand_frame[:, 1], hand_frame[:, 2]
+    inner = -side
+
+    if side == 1:
+        curls = {"index": (58, 62, 42), "middle": (62, 66, 44), "ring": (64, 68, 45), "pinky": (62, 64, 42)}
+        splays = {"index": -4 * inner, "middle": 0, "ring": 3 * inner, "pinky": 7 * inner}
+        th_curls = (28, 32)
+    else:
+        # Smoothly blend left finger pose between wheel_cig (window_k=0) and window_cig (window_k=1)
+        def _lerp3(a, b):
+            return tuple(x * (1.0 - window_k) + y * window_k for x, y in zip(a, b))
+        curls = {
+            "index":  _lerp3((14, 16, 12), (10, 14, 10)),
+            "middle": _lerp3((18, 18, 14), (14, 18, 12)),
+            "ring":   _lerp3((64, 68, 46), (42, 48, 32)),
+            "pinky":  _lerp3((66, 66, 44), (48, 52, 34)),
+        }
+        splays = {
+            "index":  (-13 * (1.0 - window_k) - 12 * window_k) * inner,
+            "middle": 10 * inner,
+            "ring":   (4 * (1.0 - window_k) + 5 * window_k) * inner,
+            "pinky":  (8 * (1.0 - window_k) + 9 * window_k) * inner,
+        }
+        th_curls = (26 * (1.0 - window_k) + 18 * window_k, 30 * (1.0 - window_k) + 22 * window_k)
+
+    # Thumb
+    th_base = wrist + hx * (0.90 * inner * palm_w) + hy * (0.36 * palm_len) - hz * (0.008 * sc)
+    th_dir = _unit(hy * 0.72 + hx * (0.58 * inner) - hz * 0.34)
+    th_f = _basis_from_dir(th_dir, _unit(hz + hx * (0.3 * inner)))
+    th_f0 = th_f @ _rot_x(th_curls[0])
+    th_p1 = th_base + th_f0[:, 1] * (0.032 * sc)
+    th_f1 = th_f0 @ _rot_x(th_curls[1])
+    posed[pfx + "thumb0"] = (th_f0, th_base)
+    posed[pfx + "thumb1"] = (th_f1, th_p1)
+
+    # 4 fingers
+    f_specs = (
+        ("index",  0.72 * inner, 0.98, (0.036, 0.025, 0.019)),
+        ("middle", 0.24 * inner, 1.02, (0.040, 0.028, 0.020)),
+        ("ring",  -0.26 * inner, 0.98, (0.037, 0.025, 0.019)),
+        ("pinky", -0.74 * inner, 0.90, (0.029, 0.020, 0.016)),
+    )
+    bases = {}
+    for fname, xf, yf, slens in f_specs:
+        fb = wrist + hx * (xf * palm_w) + hy * (yf * palm_len)
+        bases[fname] = fb
+        cur_f = hand_frame @ _rot_z(splays[fname])
+        cur_p = fb
+        for j, (sl, cd) in enumerate(zip(slens, curls[fname])):
+            cur_f = cur_f @ _rot_x(cd)
+            posed[f"{pfx}{fname}{j}"] = (cur_f, cur_p)
+            cur_p = cur_p + cur_f[:, 1] * (sl * sc)
+
+    if side == -1:
+        cig_anchor = (bases["index"] + bases["middle"]) * 0.5 + hy * (0.026 * sc) + hz * (0.002 * sc)
+        d_wheel = _unit(hz * 0.55 + hy * 0.45 - hx * 0.52 + np.array([0.0, 0.35, 0.0], np.float32))
+        d_win = _unit(np.array([0.28, 0.88, -0.35], np.float32))
+        cig_dir = _unit(d_wheel * (1.0 - window_k) + d_win * window_k)
+        return cig_anchor, cig_dir
+    return None, None
+
+
+class CockpitArms:
+    """Manages per-hero high-LOD cockpit arm meshes, 10-15s random stance switching, and cigarette smoke."""
+
+    def __init__(self, rng=None):
+        self.rng = rng or random.Random()
+        self.stance = TWO_HANDS
+        self.prev_stance = TWO_HANDS
+        self.blend = 1.0
+        self.hold_t = self.rng.uniform(STANCE_MIN_S, STANCE_MAX_S)
+        self.lik = None
+        self.rig = None
+        self.model = None
+        self.ped_tex = None
+        self.rt = None
+        self._pos = None
+        self._col = None
+        self._M = np.empty((len(BONES), 3, 3), np.float32)
+        self._T = np.empty((len(BONES), 3), np.float32)
+        self.ember_uv = (0.15, 0.65)
+        self.smoke = []          # list of [u, v, vx, vy, age, life, phase]
+        self._smoke_acc = 0.0
+        self._cam = rl.Camera3D(
+            rl.Vector3(0.0, 0.0, 0.0),
+            rl.Vector3(0.0, 0.0, -1.0),
+            rl.Vector3(0.0, 1.0, 0.0),
+            FOVY,
+            rl.CAMERA_PERSPECTIVE,
+        )
+
+    def reset(self):
+        self.stance = TWO_HANDS
+        self.prev_stance = TWO_HANDS
+        self.blend = 1.0
+        self.hold_t = self.rng.uniform(STANCE_MIN_S, STANCE_MAX_S)
+        self.smoke.clear()
+        self._smoke_acc = 0.0
+
+    def _ensure_hero(self, lik_idx):
+        lik_idx = int(lik_idx) % len(characters.LIKOVI)
+        if self.lik == lik_idx and self.rig is not None:
+            return
+        self._free_model()
+        self.lik = lik_idx
+        self.rig = build_hero_arm_mesh(lik_idx)
+        n = len(self.rig["pos"])
+        self._pos = np.empty((n, 3), np.float32)
+        self._col = np.full((n, 4), 255, np.uint8)
+
+    def _ensure_gpu(self):
+        if self.rt is None:
+            self.rt = rl.load_render_texture(960, 540)
+            rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
+        if self.ped_tex is None:
+            size = characterart.ATLAS_SIZES[2]
+            pixels = characterart.atlas(size)
+            img = rl.Image()
+            img.data = ffi.from_buffer(pixels)
+            img.width = img.height = size
+            img.mipmaps = 1
+            img.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+            self.ped_tex = rl.load_texture_from_image(img)
+            rl.set_texture_filter(self.ped_tex, rl.TEXTURE_FILTER_BILINEAR)
+
+    def _free_model(self):
+        if self.model is not None:
+            rl.unload_model(self.model)
+            self.model = None
+
+    def close(self):
+        self._free_model()
+        if self.rt is not None:
+            rl.unload_render_texture(self.rt)
+            self.rt = None
+        if self.ped_tex is not None:
+            rl.unload_texture(self.ped_tex)
+            self.ped_tex = None
+
+    def step_stance(self, dt):
+        """Advance the 10-15 second random stance switch timer and smooth transition."""
+        dt = max(0.0, min(0.1, float(dt)))
+        if self.blend < 1.0:
+            self.blend = min(1.0, self.blend + dt / TRANSITION_S)
+        else:
+            self.hold_t -= dt
+            if self.hold_t <= 0.0:
+                choices = [s for s in (TWO_HANDS, LEFT_ONLY, WINDOW_CIG) if s != self.stance]
+                self.prev_stance = self.stance
+                self.stance = self.rng.choice(choices)
+                self.blend = 0.0
+                self.hold_t = self.rng.uniform(STANCE_MIN_S, STANCE_MAX_S)
+
+    def _pose_cpu(self, car, now, dark):
+        """Pose the active hero's arm/hand/cigarette mesh in CPU arrays and update ember_uv."""
+        rig = self.rig
+        sc = rig["sc"]
+        wheel_deg = math.degrees(car.wheel) * 9.0 if car is not None else 0.0
+        # Soft-clamp wheel tracking so hands follow turns naturally without crossing/twisting at extreme lock
+        track_rad = math.radians(48.0 * math.tanh(wheel_deg / 52.0))
+
+        u = self.blend * self.blend * (3.0 - 2.0 * self.blend)
+        lw1, lf1, wk1, rw1, rf1 = _stance_targets(self.stance, track_rad)
+        if u < 1.0:
+            lw0, lf0, wk0, rw0, rf0 = _stance_targets(self.prev_stance, track_rad)
+            lw = lw0 * (1.0 - u) + lw1 * u
+            lf = _blend_basis(lf0, lf1, u)
+            wk = wk0 * (1.0 - u) + wk1 * u
+            rw = rw0 * (1.0 - u) + rw1 * u
+            rf = _blend_basis(rf0, rf1, u)
+        else:
+            lw, lf, wk, rw, rf = lw1, lf1, wk1, rw1, rf1
+
+        # Subtle alive idle breathing / engine micro-motion
+        breath = 0.0022 * math.sin(now * 2.1)
+        lw = lw + np.array([0.0, breath, 0.0], np.float32)
+        rw = rw + np.array([0.0, breath * 0.8, 0.0], np.float32)
+
+        center = _uv_to_3d(WHEEL_U, WHEEL_V, WHEEL_Z)
+        sh_l = np.array([center[0] - 0.24, -0.32, 0.04], np.float32)
+        sh_r = np.array([center[0] + 0.24, -0.32, 0.04], np.float32)
+
+        posed = {}
+        cig_a, cig_d = _pose_arm_bones(posed, -1, "L_", sc, sh_l, lw, lf, "left", wk)
+        _pose_arm_bones(posed, 1, "R_", sc, sh_r, rw, rf, "right", 0.0)
+        cig_frame = _basis_from_dir(cig_d, np.array([0.0, 1.0, 0.0], np.float32))
+        posed["cig"] = (cig_frame, cig_a)
+
+        ember_3d = cig_a + cig_d * 0.074
+        self.ember_uv = _project_to_plate_uv(ember_3d)
+
+        # Linear blend skinning
+        rest = rig["rest"]
+        M, T = self._M, self._T
+        for i, bname in enumerate(BONES):
+            pr, pt = posed[bname]
+            rr, rt_ = rest[bname]
+            M[i] = pr @ rr.T
+            T[i] = pt - M[i] @ rt_
+
+        ba, bb = rig["ba"], rig["bb"]
+        w = rig["wb"][:, None]
+        pos = (np.einsum("nij,nj->ni", M[ba], rig["pos"]) + T[ba]) * (1.0 - w) + (
+            np.einsum("nij,nj->ni", M[bb], rig["pos"]) + T[bb]
+        ) * w
+        nrm = _unit(
+            np.einsum("nij,nj->ni", M[ba], rig["nrm"]) * (1.0 - w)
+            + np.einsum("nij,nj->ni", M[bb], rig["nrm"]) * w
+        )
+
+        # Option A warm game-matched lighting, dimmed at night while keeping cigarette ember glowing bright
+        nd_k = np.maximum(0.0, nrm @ _KEY_LIGHT)
+        nd_f = np.maximum(0.0, nrm @ _FILL_LIGHT)
+        nd_r = np.maximum(0.0, nrm @ _RIM_LIGHT)
+        shade = 0.58 + 0.36 * nd_k + 0.15 * nd_f + 0.06 * nd_r
+        night_k = 1.0 - 0.42 * float(dark)
+        ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6)
+        shade = np.where(rig["is_ember"], ember_pulse, shade * night_k)
+
+        self._pos[:] = pos
+        self._col[:, :3] = np.clip(rig["col"] * shade[:, None] + 6.0 * night_k, 0, 255).astype(np.uint8)
+        self._col[:, 3] = 255
+
+    def _update_smoke(self, car, dt, now):
+        dt = max(0.0, min(0.1, float(dt)))
+        eu, ev = self.ember_uv
+        self._smoke_acc += dt * 16.0
+        while self._smoke_acc >= 1.0:
+            self._smoke_acc -= 1.0
+            self.smoke.append([
+                eu + self.rng.uniform(-0.0012, 0.0012),
+                ev - 0.002,
+                self.rng.uniform(-0.004, 0.008),
+                -self.rng.uniform(0.075, 0.105),
+                0.0,
+                self.rng.uniform(1.4, 2.1),
+                self.rng.uniform(0.0, math.tau),
+            ])
+        steer_drift = -(car.wheel if car is not None else 0.0) * 0.035
+        speed_k = min(1.0, (car.speed if car is not None else 0.0) / 18.0)
+        alive = []
+        for p in self.smoke:
+            p[4] += dt
+            if p[4] < p[5]:
+                age = p[4] / p[5]
+                curl = 0.014 * math.sin(age * 6.5 + now * 2.1 + p[6])
+                p[0] += (p[2] + curl + steer_drift + 0.008 * speed_k) * dt
+                p[1] += p[3] * (1.0 - 0.35 * age) * dt
+                alive.append(p)
+        self.smoke = alive[-42:]
+
+    def render_pass(self, lik_idx, car, now, dt, dark):
+        """Update stance, skin the hero's arm mesh, and render to the offscreen transparent RenderTexture."""
+        self._ensure_hero(lik_idx)
+        self._ensure_gpu()
+        self.step_stance(dt)
+        self._pose_cpu(car, now, dark)
+        self._update_smoke(car, dt, now)
+
+        if self.model is None:
+            m = rl.Mesh()
+            n = len(self._pos)
+            m.vertexCount, m.triangleCount = n, n // 3
+            m.vertices = ffi.cast("float *", ffi.from_buffer(self._pos))
+            m.texcoords = ffi.cast("float *", ffi.from_buffer(self.rig["uv"]))
+            m.colors = ffi.cast("unsigned char *", ffi.from_buffer(self._col))
+            rl.upload_mesh(ffi.addressof(m), True)
+            m.vertices = ffi.NULL
+            m.texcoords = ffi.NULL
+            m.colors = ffi.NULL
+            self.model = rl.load_model_from_mesh(m)
+            rl.set_material_texture(self.model.materials[0], rl.MATERIAL_MAP_DIFFUSE, self.ped_tex)
+        else:
+            mesh = self.model.meshes[0]
+            rl.update_mesh_buffer(mesh, 0, ffi.cast("void *", ffi.from_buffer(self._pos)), self._pos.nbytes, 0)
+            rl.update_mesh_buffer(mesh, 3, ffi.cast("void *", ffi.from_buffer(self._col)), self._col.nbytes, 0)
+
+        rl.rl_set_texture(0)
+        rl.end_shader_mode()
+        rl.end_blend_mode()
+        rl.end_scissor_mode()
+        rl.rl_enable_depth_test()
+        rl.rl_enable_depth_mask()
+        rl.rl_enable_color_blend()
+        rl.begin_texture_mode(self.rt)
+        try:
+            rl.clear_background(rl.Color(0, 0, 0, 0))
+            rl.rl_set_clip_planes(0.05, 10.0)
+            rl.begin_mode_3d(self._cam)
+            rl.rl_disable_backface_culling()
+            rl.draw_model(self.model, rl.Vector3(0.0, 0.0, 0.0), 1.0, rl.WHITE)
+            rl.rl_draw_render_batch_active()
+            rl.rl_enable_backface_culling()
+            rl.end_mode_3d()
+        finally:
+            rl.end_texture_mode()
+
+    def draw_overlay(self, plate, now, dark):
+        """Composite the rendered 3D arms + glowing ember + rising cigarette smoke in plate space (inside mode_2d)."""
+        if self.rt is None:
+            return
+        src = rl.Rectangle(0, 0, self.rt.texture.width, -self.rt.texture.height)
+        rl.draw_texture_pro(self.rt.texture, src, plate, rl.Vector2(0, 0), 0.0, rl.WHITE)
+
+        # Glowing cigarette ember halo
+        eu, ev = self.ember_uv
+        ex = plate.x + eu * plate.width
+        ey = plate.y + ev * plate.height
+        h = plate.height
+        pulse = 0.88 + 0.12 * math.sin(now * 2.6)
+        rl.draw_circle_v(rl.Vector2(ex, ey), h * 0.0082 * pulse, rl.Color(255, 108, 28, int(115 + 45 * dark)))
+        rl.draw_circle_v(rl.Vector2(ex, ey), h * 0.0038 * pulse, rl.Color(255, 212, 115, 215))
+
+        # Soft rising smoke wisps
+        smoke_luma = int(222 - 55 * dark)
+        for p in self.smoke:
+            age = p[4] / p[5]
+            sx = plate.x + p[0] * plate.width
+            sy = plate.y + p[1] * plate.height
+            rad = h * (0.0042 + 0.022 * (age ** 0.85))
+            alpha = int(72 * math.sin(math.pi * min(1.0, age * 1.15)) * (1.0 - 0.55 * age))
+            if alpha > 2:
+                rl.draw_circle_v(rl.Vector2(sx, sy), rad, rl.Color(smoke_luma, smoke_luma + 4, min(255, smoke_luma + 12), alpha))
