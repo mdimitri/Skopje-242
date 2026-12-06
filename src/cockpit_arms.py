@@ -478,11 +478,11 @@ def _horn_slam_target():
 
 
 def _bird_flip_target():
-    """Target (wrist_pos, hand_frame) for flipping the middle finger toward the windshield."""
+    """Target (wrist_pos, hand_frame) for flipping the middle finger toward the windshield (palm & curled fingers facing driver)."""
     wrist = _uv_to_3d(0.46, 0.63, -0.45)
-    # Palm points up and forward toward the windshield, rotated slightly 3/4 so curled fingers & thumb read crisply
-    hand_y = _unit(np.array([-0.08, 0.90, -0.42], np.float32))
-    dorsal = _unit(np.array([-0.46, 0.24, 0.85], np.float32))
+    # Palm & curled fingers face inward toward the driver (-dorsal); back of hand faces forward toward the windshield (-Z)
+    hand_y = _unit(np.array([-0.06, 0.91, -0.40], np.float32))
+    dorsal = _unit(np.array([0.28, -0.34, -0.90], np.float32))
     return wrist, _basis_from_dir(hand_y, dorsal)
 
 
