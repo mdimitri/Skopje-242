@@ -28,3 +28,13 @@ Create one precise production sprite atlas for a logo-free driving game, wide la
 | 15 | Wartburg 353 W, late-1970s East German saloon, slim dark horizontal dashboard with a wide recessed strip for instruments, deeply inset glovebox, plain narrow-spoke wheel |
 | 16 | early-2000s Skoda Octavia Mk1 Combi, arched recessed cluster, tall double-DIN center stack, charcoal molded plastics and plain four-spoke wheel |
 | 17 | late-1970s Citroen 2CV, simple exposed painted steel and gray padded dash, ventilator flap, umbrella-style dash gear selector and single-spoke thin wheel |
+| 18 | 1980s Renault 4 GTL, sparse dark dashboard with small rectangular hood, exposed painted door tops, tall umbrella gear lever through the dash, thin black two-spoke wheel |
+| 19 | late-1980s Fiat 126p, very narrow cabin and thin pillars, tiny recessed rectangular binnacle, simple black plastic dashboard, shallow central tunnel and thin two-spoke rim |
+| 20 | mid-1990s Fiat Punto Mk1, rounded gray molded dash, oval central vent panel and simple center stack, curved instrument hood, plain four-spoke wheel |
+| 21 | late-1980s Fiat Uno Mk1, squared black and gray dashboard, rectangular instrument hood with prominent side switch pods, modest center stack and plain two-spoke rim |
+| 22 | late-1980s Opel Kadett E, long squared charcoal dashboard, wide rectangular instrument hood and twin center vents with stacked heater controls, period plain steering wheel |
+| 23 | late-1990s Opel Astra F Caravan, restrained charcoal dashboard with broad rounded instrument hood and slim horizontal center vents, squared mid-console, cloth doors and four-spoke wheel |
+| 24 | late-1980s Audi 80 B3, rounded black dash with a broad hooded gauge cluster, rectangular central ventilation grille and sloping slim center stack, restrained gray fabric and plain four-spoke wheel |
+| 25 | mid-1990s BMW E36 saloon, black cabin with distinctive driver-angled center stack, twin central rectangular vents, wide twin-dial hood, period manual console and plain four-spoke wheel |
+| 26 | early-2000s BMW X5 E53, high upright SUV driver position, broad dashboard with wood strip and twin high central vents, integrated navigation recess left blank, tall center tunnel and plain multi-spoke wheel |
+| 27 | early-1990s Mercedes-Benz W124 Balkan city taxi, black dashboard with long rectangular vents and broad three-gauge opening, understated zebrano console, small period taxi meter and plain four-spoke steering wheel |
