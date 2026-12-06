@@ -9,6 +9,7 @@ import font   # noqa: E402
 import corner
 
 import characters as C
+import hudkit
 import poster
 import present
 import settings as S
@@ -180,7 +181,7 @@ class Row:
         self.lo, self.hi, self.fmt, self.note = lo, hi, fmt, note
 
 
-TABS = [TXT("menu.0006"), "Градот", "Луѓето", "Графика", "Контроли", TXT("menu.0003"), "Дебаг"]   # Игра · Градот · Луѓето · Графика · Контроли · Звук · Дебаг
+TABS = [TXT("menu.0006"), "Изглед и UI", "Графика", "Свет и Град", "Контроли", "Звук и Глас", "Дебаг"]
 
 
 _cfg = None
@@ -236,61 +237,71 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
     dens = [f"{d:g}x".replace(".", ",") for d in S.DENSITY]
     H = lambda t: Row("head", t)
     R = [
-        # tabs: 0 Игра · 1 Градот · 2 Луѓето · 3 Графика · 4 Контроли · 5 Звук · 6 Дебаг  (new labels live here until they can be added to text/)
-        (1, H("Време")),
-        (1, Row("slider", TXT("menu.0027"), "hour", lo=0.0, hi=23.99, fmt=lambda v: f"{int(v):02d}:{int((v % 1) * 60):02d}")),
-        (1, Row("choice", TXT("menu.0028"), "time_speed", spd, bar=True, note=TXT("menu.0029"))),
-        (1, H("Сообраќај и служби")),
-        (1, Row("choice", TXT("menu.0030"), "traffic", dens, bar=True)),
-        (1, Row("toggle", TXT("menu.0038"), "ambulance")),
-        (1, Row("toggle", TXT("menu.0039"), "fire")),
-        (1, H("Податоци за мапата")),
-        (1, Row("choice", TXT("menu.0040"), "osm_source", S.MAP_SOURCES, note=TXT("menu.0041"))),
-        (2, H("Население")),
-        (2, Row("choice", TXT("menu.0031"), "peds", dens, bar=True)),
-        (2, H("Однесување")),
-        (2, Row("choice", TXT("menu.0034"), "aggro", S.AGGRO, bar=True, note=TXT("menu.0035"))),
-        (2, H("Разговори")),
-        (2, Row("choice", TXT("menu.0032"), "speech_freq", [f"{v:g}x".replace(".", ",") for v in S.SPEECH_FREQ], bar=True, note=TXT("menu.0033"))),
-        (2, Row("toggle", "Посебен глас за секој лик и пешак", "voice_colour", note="боја, висина и тембар на гласот се различни за секого (бара pyworld; инаку зборува чистиот Сузе)")),
-        (2, Row("choice", TXT("menu.0036"), "lang", S.LANGUAGE, note=TXT("menu.0037"))),
-        (3, H("Екран")),
-        *([(3, Row("choice", "Графичка картичка (GPU)", "gpu_mode",
+        # tabs: 0 Игра · 1 Изглед и UI · 2 Графика · 3 Свет и Град · 4 Контроли · 5 Звук и Глас · 6 Дебаг
+        # ---- 1: Изглед и UI
+        (1, H("Интерфејс")),
+        (1, Row("choice", "Изглед на HUD", "hud_style", hudkit.STYLE_NAMES, note="10 различни стилови за интерфејсот во игра (панели, копчиња, минимапа, барови); се менува веднаш")),
+        (1, Row("choice", "Тема на менијата", "theme", THEME_NAMES, note="палета и стил на менијата, се менува веднаш")),
+        (1, Row("toggle", "Прикажи FPS", "show_fps", note="број на слики во секунда на горниот дел од екранот")),
+        (1, Row("toggle", TXT("menu.0014"), "labels")),
+        (1, H("Лица на играчи (мултиплејер)")),
+        (1, Row("toggle", "Лица на играчите", "faces_on", note="мали анимирани лица на левиот раб: гледаат наоколу, а кога зборуваат ја следат насоката на гласот")),
+        (1, Row("toggle", "Лицата од 3Д моделот на ликот", "faces_mesh", note="вистинската глава од моделот (анимирана); исклучено: само сликата од ликот")),
+        (1, Row("choice", "Големина на лицата", "faces_size", faces_mod.SIZE_NAMES)),
+        # ---- 2: Графика
+        (2, H("Екран")),
+        *([(2, Row("choice", "Графичка картичка (GPU)", "gpu_mode",
                    ["Најбрза", "Штедлива"] if gpu_choice.device_ids[0] != gpu_choice.device_ids[1] else ["Најбрза"],
                    note=f"Активна — {gpu_choice.active.split('/')[0]}"))] if gpu_choice.targets else []),
-        (3, Row("choice", TXT("menu.0008"), "resolution", [S.res_label(w, h) for w, h in S.RESOLUTIONS])),
-        (3, Row("toggle", TXT("menu.0009"), "fullscreen")),
-        (3, Row("toggle", "Прикажи FPS", "show_fps", note="број на слики во секунда на горниот дел од екранот")),
-        # new labels live here until they can be added to text/ (human-edited)
-        (3, Row("choice", "Скалирање на сликата", "scale", S.SCALE, note="кога прозорецот е поголем од избраната резолуција")),
-        (3, H("Квалитет")),
-        (3, Row("choice", TXT("menu.0010"), "detail", S.DETAIL, note=TXT("menu.0011"))),
-        (3, Row("choice", TXT("menu.0063"), "character_detail", S.CHARACTER_DETAIL, note=TXT("menu.0064"))),
-        (3, Row("choice", TXT("menu.0065"), "material_pack", S.MATERIAL_PACKS, note=TXT("menu.0066"))),
-        (3, Row("choice", "Измазнување на рабови", "aa", S.AA, note="се применува по рестарт на играта")),
-        (3, Row("toggle", "Сјајни возила", "car_gloss", note="рефлексии на стаклата и металик боја; исклучено = без рефлексии")),
-        (3, Row("slider", "Јачина на сјајот", "car_gloss_k", lo=0.0, hi=2.0, fmt=pct, note="100% е нормално")),
-        (3, Row("toggle", "Длабочинска острина (3. лице)", "dof", note="заматува што е далеку или блиску од ликот, според длабочината на сликата; само во погледот од третото лице")),
-        (3, Row("slider", "Јачина на заматувањето", "dof_k", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално")),
-        (3, Row("slider", "Гама на длабочината", "dof_g", lo=0.0, hi=3.0, fmt=lambda v: f"{v:.1f}".replace(".", ","), note="1 = линеарно по растојание до најдалечниот поглед; под 1 се заматува поблиску, над 1 само далеку; 0 = без заматување")),
-        (3, H("Околина")),
+        (2, Row("choice", TXT("menu.0008"), "resolution", [S.res_label(w, h) for w, h in S.RESOLUTIONS])),
+        (2, Row("toggle", TXT("menu.0009"), "fullscreen")),
+        (2, Row("choice", "Скалирање на сликата", "scale", S.SCALE, note="кога прозорецот е поголем од избраната резолуција")),
+        (2, Row("choice", "Измазнување на рабови", "aa", S.AA, note="се применува по рестарт на играта")),
+        (2, H("Детали и материјали")),
+        (2, Row("choice", TXT("menu.0010"), "detail", S.DETAIL, note=TXT("menu.0011"))),
+        (2, Row("choice", TXT("menu.0063"), "character_detail", S.CHARACTER_DETAIL, note=TXT("menu.0064"))),
+        (2, Row("choice", TXT("menu.0065"), "material_pack", S.MATERIAL_PACKS, note=TXT("menu.0066"))),
+        (2, H("Возила и камера ефекти")),
+        (2, Row("toggle", "Сјајни возила", "car_gloss", note="рефлексии на стаклата и металик боја; исклучено = без рефлексии")),
+        (2, Row("slider", "Јачина на сјајот", "car_gloss_k", lo=0.0, hi=2.0, fmt=pct, note="100% е нормално")),
+        (2, Row("slider", "Истрошеност на возила", "car_wear_k", lo=0.0, hi=1.0, fmt=pct, note="0% = нови, 20% = нормално, 100% = многу истрошени")),
+        (2, Row("toggle", "Длабочинска острина (3. лице)", "dof", note="заматува што е далеку или блиску од ликот, според длабочината на сликата; само во погледот од третото лице")),
+        (2, Row("slider", "Јачина на заматувањето", "dof_k", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално")),
+        (2, Row("slider", "Гама на длабочината", "dof_g", lo=0.0, hi=3.0, fmt=lambda v: f"{v:.1f}".replace(".", ","), note="1 = линеарно по растојание до најдалечниот поглед; под 1 се заматува поблиску, над 1 само далеку; 0 = без заматување")),
+        # ---- 3: Свет и Град
+        (3, H("Време и клима")),
+        (3, Row("slider", TXT("menu.0027"), "hour", lo=0.0, hi=23.99, fmt=lambda v: f"{int(v):02d}:{int((v % 1) * 60):02d}")),
+        (3, Row("choice", TXT("menu.0028"), "time_speed", spd, bar=True, note=TXT("menu.0029"))),
         (3, Row("choice", "Временски циклус", "weather", S.WEATHER, note="ведро, автоматски циклус со дожд и влажни улици, или постојан дожд")),
-        (3, Row("toggle", TXT("menu.0014"), "labels")),
         (3, Row("toggle", TXT("menu.0012"), "smog", note=TXT("menu.0013"))),
         (3, Row("slider", "Јачина на смог", "smog_level", lo=0.0, hi=3.0, fmt=pct, note="100% е нормално, над тоа е густ, тежок смог")),
         (3, Row("slider", "Загадување од возила", "pollution", lo=0.0, hi=3.0, fmt=pct, note="колку чадат автомобилите")),
+        (3, H("Сообраќај и служби")),
+        (3, Row("choice", TXT("menu.0030"), "traffic", dens, bar=True)),
+        (3, Row("toggle", "Екипи за патни ознаки", "road_crews", note="камион што ги боса лентите, работници што поставуваат и собираат конуси; сообраќајот ја заобиколува работната зона")),
+        (3, Row("toggle", TXT("menu.0038"), "ambulance")),
+        (3, Row("toggle", TXT("menu.0039"), "fire")),
+        (3, H("Пешаци и улица")),
+        (3, Row("choice", TXT("menu.0031"), "peds", dens, bar=True)),
+        (3, Row("choice", TXT("menu.0034"), "aggro", S.AGGRO, bar=True, note=TXT("menu.0035"))),
+        (3, Row("choice", TXT("menu.0036"), "lang", S.LANGUAGE, note=TXT("menu.0037"))),
+        (3, Row("choice", TXT("menu.0032"), "speech_freq", [f"{v:g}x".replace(".", ",") for v in S.SPEECH_FREQ], bar=True, note=TXT("menu.0033"))),
+        (3, H("Податоци за мапата")),
+        (3, Row("choice", TXT("menu.0040"), "osm_source", S.MAP_SOURCES, note=TXT("menu.0041"))),
+        # ---- 4: Контроли
         (4, H("Камера")),
         (4, Row("slider", TXT("menu.0015"), "zoom_walk", lo=0.4, hi=2.4, fmt=mz(60.0, 3.64 / 0.6), note=TXT("menu.0016"))),
         (4, Row("slider", TXT("menu.0017"), "zoom_car", lo=0.4, hi=2.4, fmt=mz(100.0, 0.97 / 0.6))),
         (4, Row("slider", TXT("menu.0018"), "shake", lo=0.0, hi=2.0, fmt=pct)),
+        (4, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера ниско зад ликот, на ниво на улицата")),
         (4, H("Возење")),
-        (4, Row("toggle", "Екипи за патни ознаки", "road_crews", note="камион што ги боса лентите, работници што поставуваат и собираат конуси; сообраќајот ја заобиколува работната зона")),
         (4, Row("toggle", "Помош за држење на лентата", "lane_assist", note="те враќа во средина на лентата кога возиш право и не управуваш; веднаш престанува штом ќе управуваш, сопираш или лизгаш")),
         (4, Row("choice", "Јачина на помошта за лентата", "lane_assist_str", ["Нежна", "Средна", "Силна"], bar=True)),
         (4, Row("slider", "Осетливост на управувањето", "steer_sens", lo=0.1, hi=2.0, fmt=xz, note="колку брзо воланот го следи управувањето; 1,00x е новото стандардно (половина од претходното 1,00x)")),
         (4, H("Глувче")),
         (4, Row("choice", "Глувче во трето лице", "mouse_mode", S.MOUSE_MODE, note="следење: камерата оди зад ликот/колата, глувчето не прави ништо; или управување/слободно гледање со глувчето")),
         (4, Row("slider", "Чувствителност на глувчето", "mouse_sens", lo=0.2, hi=3.0, fmt=xz, note="колку брзо се врти камерата со глувчето во погледот од улица")),
+        # ---- 5: Звук и Глас
         (5, H("Јачина")),
         (5, Row("slider", TXT("menu.0019"), "vol_master", fmt=pct)),
         (5, Row("slider", TXT("menu.0020"), "vol_sfx", fmt=pct)),
@@ -302,6 +313,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (5, H("Говор")),
         (5, Row("choice", TXT("menu.0025"), "voice", S.VOICES)),
         (5, Row("choice", TXT("menu.0026"), "speech_speed", [f"{v:g}x".replace(".", ",") for v in S.SPEECH_SPEEDS], bar=True)),
+        (5, Row("toggle", "Посебен глас за секој лик и пешак", "voice_colour", note="боја, висина и тембар на гласот се различни за секого (бара pyworld; инаку зборува чистиот Сузе)")),
         (5, H("Гласовен разговор (мултиплејер)")),
         (5, Row("toggle", "Гласовен разговор", "voice_on", note="зборување со другите играчи во собата и во игра")),
         (5, Row("choice", "Микрофон", "voice_mic_i", _mic_names(cfg_now), note=_MIC_NOTE[0])),
@@ -310,18 +322,15 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (5, Row("slider", "Засилување на микрофонот", "voice_gain", lo=0.0, hi=4.0, fmt=pct)),
         (5, Row("slider", "Праг за глас (автоматски)", "voice_vad", lo=0.002, hi=0.12, fmt=lambda v: "%.3f" % v, note="колку гласно треба да зборуваш за да те слушнат другите")),
         (5, Row("slider", "Јачина на гласовите на другите", "voice_vol", lo=0.0, hi=2.0, fmt=pct)),
-        (5, Row("toggle", "Лица на играчите (мултиплејер)", "faces_on", note="мали анимирани лица на левиот раб: гледаат наоколу, а кога зборуваат ја следат насоката на гласот")),
-        (5, Row("toggle", "Лицата од 3Д моделот на ликот", "faces_mesh", note="вистинската глава од моделот (анимирана); исклучено: само сликата од ликот")),
-        (5, Row("choice", "Големина на лицата", "faces_size", faces_mod.SIZE_NAMES)),
         (5, Row("choice", "Квалитет на гласот", "voice_quality", voice_mod.QUALITY, note="автоматски: се спушта при загуби/џитер/висок пинг, се враќа по 10 s добра врска")),
         *_voice_peer_rows(cfg_now),
-        (6, H("Дебаг")),
-        (6, Row("choice", "Тема на менијата", "theme", THEME_NAMES, note="изглед на менијата (стрип стил), се менува веднаш")),
-        (6, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера ниско зад ликот, на ниво на улицата")),
-        (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
-        (6, Row("toggle", "Без апсење", "debug_nolaw", note="полиција и војска не те бркаат и не те апсат (за дебагирање, не се зачувува)")),
+        # ---- 6: Дебаг
+        (6, H("Потера и полиција")),
         (6, Row("toggle", "Потера со 6 ѕвезди", "wanted_on", note="за кривични дела те бара полиција: патроли, блокади, хеликоптер, специјалци, војска и БТР; во runDebug.bat е исклучено (не се зачувува)")),
         (6, Row("choice", "Скокни на ниво на потера", "debug_stars", S.WANTED_PICK, note="веднаш ги поставува ѕвездите (го вклучува системот) за тестирање; 'Нема' ги брише (не се зачувува)")),
+        (6, Row("toggle", "Без апсење", "debug_nolaw", note="полиција и војска не те бркаат и не те апсат (за дебагирање, не се зачувува)")),
+        (6, H("Алатки")),
+        (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
     ]
     if settings_only:                    # opened from the title menu: only the options, and a way back
         return R + [(0, Row("action", BACK, "play"))]

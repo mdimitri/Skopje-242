@@ -15,6 +15,8 @@ WEAR_MAP = 1  # texture1 (MATERIAL_MAP_METALNESS), unused on CAR_FS and OBJECT_F
 
 _atlas = None
 _tried = False
+_strength = 0.2
+_strength_locs = {}
 
 
 def _extract_tile(path, idx):
@@ -138,14 +140,30 @@ def atlas():
 
 
 def register(shader):
-    """Bind the car wear sampler and readiness flag on a vehicle shader."""
+    """Bind the car wear sampler, readiness flag, and strength uniform on a vehicle shader."""
     tex = atlas()
     loc_t = rl.get_shader_location(shader, "texture1")
     loc_on = rl.get_shader_location(shader, "carWearReady")
+    loc_k = rl.get_shader_location(shader, "carWearStrength")
     if loc_t >= 0:
         rl.set_shader_value(shader, loc_t, rl.ffi.new("int *", WEAR_MAP), rl.SHADER_UNIFORM_INT)
     if loc_on >= 0:
         rl.set_shader_value(shader, loc_on, rl.ffi.new("int *", 1 if tex is not None else 0), rl.SHADER_UNIFORM_INT)
+    if loc_k >= 0:
+        rl.set_shader_value(shader, loc_k, rl.ffi.new("float *", _strength), rl.SHADER_UNIFORM_FLOAT)
+        _strength_locs[shader.id] = (shader, loc_k)
+
+
+def set_strength(value):
+    """Set global vehicle wear visibility (0.0 = clean, 0.2 = default, 1.0 = heavily rundown)."""
+    global _strength
+    v = max(0.0, min(1.0, float(value)))
+    if abs(v - _strength) < 1e-4:
+        return
+    _strength = v
+    buf = rl.ffi.new("float *", _strength)
+    for shader, loc in _strength_locs.values():
+        rl.set_shader_value(shader, loc, buf, rl.SHADER_UNIFORM_FLOAT)
 
 
 def bind(model):
@@ -161,3 +179,4 @@ def close():
         rl.unload_texture(_atlas)
         _atlas = None
     _tried = False
+    _strength_locs.clear()

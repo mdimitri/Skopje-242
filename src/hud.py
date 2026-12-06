@@ -546,8 +546,8 @@ class Hud:
             panel_y = sh - 86 - height
             wpx = font.measure_text(prompt, size)
             hk.panel(sw // 2 - wpx // 2 - 18, panel_y, wpx + 36, height, 1.15, 0.5)
-            font.draw_text(prompt, sw // 2 - wpx // 2, panel_y + (height - size) // 2, size,
-                           rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else rl.Color(255, 240, 150, 255))
+            p_col = rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else (hk.TEXT if hk.get_style()["light"] else rl.Color(255, 240, 150, 255))
+            font.draw_text(prompt, sw // 2 - wpx // 2, panel_y + (height - size) // 2, size, p_col)
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
         if bs_ > 0:                                                    # busted: stays until Enter is pressed
@@ -602,8 +602,10 @@ class Hud:
                 wpx = font.measure_text(t, bs, True)
             by = int(sh * 0.18)
             hk.panel(sw // 2 - wpx // 2 - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
-            rl.draw_rectangle_rounded(rl.Rectangle(sw // 2 - wpx // 2 - 18, by + 4, 4, bs - 6), 1.0, 4, rl.Color(255, 205, 64, int(255 * a)))
-            font.draw_text(t, sw // 2 - wpx // 2, by, bs, rl.Color(255, 236, 150, int(255 * a)), True)
+            ac = hk.GOLD
+            rl.draw_rectangle_rounded(rl.Rectangle(sw // 2 - wpx // 2 - 18, by + 4, 4, bs - 6), 1.0, 4, rl.Color(ac.r, ac.g, ac.b, int(255 * a)))
+            bt_col = hk.TEXT if hk.get_style()["light"] else rl.Color(255, 236, 150, 255)
+            font.draw_text(t, sw // 2 - wpx // 2, by, bs, rl.Color(bt_col.r, bt_col.g, bt_col.b, int(255 * a)), True)
         pn, pl, ps = self.place
         if ps > 0:
             a = max(0.0, min(1.0, ps / 0.6, (self.place_t0 - ps) / 0.4 + 0.01))    # (was 5.0 - ps: invisible while more than 5 s were left)
@@ -611,9 +613,12 @@ class Hud:
             bw = max(wn, wl) + 48
             bx, by = sw // 2 - bw // 2, int(sh * 0.07)
             hk.panel(bx, by, bw, 78, a, 0.2)
-            rl.draw_rectangle(bx + 24, by + 44, bw - 48, 1, rl.Color(255, 205, 64, int(110 * a)))
-            font.draw_text(pn, sw // 2 - wn // 2, by + 6, 32, rl.Color(255, 226, 120, int(255 * a)), True)
-            font.draw_text(pl, sw // 2 - wl // 2, by + 50, 18, rl.Color(222, 232, 255, int(235 * a)))
+            ac = hk.GOLD
+            rl.draw_rectangle(bx + 24, by + 44, bw - 48, 1, rl.Color(ac.r, ac.g, ac.b, int(130 * a)))
+            pt_col = ac if hk.get_style()["light"] else rl.Color(255, 226, 120, 255)
+            pl_col = hk.DIM if hk.get_style()["light"] else rl.Color(222, 232, 255, 255)
+            font.draw_text(pn, sw // 2 - wn // 2, by + 6, 32, rl.Color(pt_col.r, pt_col.g, pt_col.b, int(255 * a)), True)
+            font.draw_text(pl, sw // 2 - wl // 2, by + 50, 18, rl.Color(pl_col.r, pl_col.g, pl_col.b, int(235 * a)))
         if streaming:
             n, tot = streaming
             if tot > 0 and n < tot:
@@ -654,8 +659,7 @@ class Hud:
                 tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
             RL.rlEnd()
             RL.rlSetTexture(0)
-            rl.draw_ring(rl.Vector2(mcx, mcy), mr - 1, mr + 3, 0, 360, 24, rl.Color(14, 16, 22, 255))
-            rl.draw_ring(rl.Vector2(mcx, mcy), mr + 2, mr + 3.2, 0, 360, 24, rl.Color(255, 255, 255, 70))
+            hk.minimap_frame(mcx, mcy, mr)
 
             mr_in2 = (mr - 2.0) ** 2
             scale_mm = ms / (half * 2.0)
@@ -748,7 +752,7 @@ class Hud:
             qx, qy = to_mm(fx, fy)
             self._arrow(qx, qy, ang, 15)
             hk.panel(mcx - 11, my - 9, 22, 22, 1.4, 0.5)                                # north mark on the rim
-            font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, rl.Color(255, 205, 64, 255), True)
+            font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, hk.GOLD, True)
         else:
             mx, my, mw, mh = self.map_rect(sw, sh)
             rl.draw_rectangle(0, 0, sw, sh, rl.Color(6, 6, 10, 175))           # dim the game behind the map: the map is the focus
@@ -816,7 +820,8 @@ class Hud:
         while size > 16 and hk.num_w(wallet, size) > w - 112:
             size -= 2
         hk.coin(x + 24, 38, 11 + pz * 2)
-        hk.num(wallet, x + 44, 20 - int(pz * 3), size, rl.Color(130 + int(pz * 120), 232, 142 - int(pz * 80), 255))
+        wc = hk.GREEN if hk.get_style()["light"] else rl.Color(130 + int(pz * 120), 232, 142 - int(pz * 80), 255)
+        hk.num(wallet, x + 44, 20 - int(pz * 3), size, wc)
         lab = clk.label()
         hk.num(lab, R - 14 - hk.num_w(lab, 30), 17, 30, hk.TEXT)
         tag = TXT("hud.0002") if clk.rush else (TXT("hud.0003") if clk.dark > 0.5 else "")
@@ -852,7 +857,7 @@ class Hud:
             y = sh - 16 - h
             hk.panel(x, y, w, h)
             kmh = str(int(c.speed * 3.6))
-            hk.num(kmh, x + 18, y + 6, 70, rl.Color(255, 214, 80, 255))
+            hk.num(kmh, x + 18, y + 6, 70, hk.GOLD)
             font.draw_text(TXT("hud.0011"), x + 24 + hk.num_w(kmh, 70), y + 50, 18, hk.DIM, True)
             font.draw_text(font.fit(c.name, 16, w - 36), x + 18, y + 80, 16, hk.TEXT)
             hk.heart(x + 26, y + 112, 8, hk.health_col(hp) if hp > 0.25 or int(rl.get_time() * 4) & 1 else hk.RED)
@@ -945,7 +950,8 @@ class Hud:
             wpx = font.measure_text(st["shown"], 20)
             x, y = sw // 2 - wpx // 2, sh - 66
             hk.panel(x - 16, y - 6, wpx + 32, 34, st["a"], 0.5)
-            font.draw_text(st["shown"], x, y, 20, rl.Color(240, 240, 235, int(230 * st["a"])))
+            tc = hk.TEXT
+            font.draw_text(st["shown"], x, y, 20, rl.Color(tc.r, tc.g, tc.b, int(235 * st["a"])))
 
     def _pois_near(self, fx, fy):
         """The POIs within 400 m of (fx, fy), in list order (numpy prefilter: the list has thousands of entries)."""

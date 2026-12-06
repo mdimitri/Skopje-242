@@ -994,6 +994,8 @@ def main():
 
     def apply_cfg(c, first=False):
         """Push the menu settings into the running game."""
+        import hudkit as _hk
+        _hk.set_style(c.get("hud_style", 0))
         aud.master = 0.0 if a.mute else c["vol_master"]
         _vs = getattr(menu_mod.MP.get("session"), "voice", None)
         if _vs is not None:
@@ -2875,6 +2877,7 @@ def main():
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
+        carwear.set_strength(cfg.get("car_wear_k", 0.2))
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if getattr(sim, "peds", None) is not None:
             sim.peds.raining = (not indoor_) and (wx.rain > 0.15)
@@ -3021,18 +3024,31 @@ def main():
             if vs_:
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))
             if cfg["show_fps"] and not selfie.active:
+                import hudkit as _hk
                 fps_text = f"{rl.get_fps()} FPS"
-                font.draw_text(fps_text, (sw - font.measure_text(fps_text, 16)) // 2, 10, 16, rl.Color(255, 255, 255, 255))
+                fp_w = font.measure_text(fps_text, 16, True) + 18
+                fp_x = (sw - fp_w) // 2
+                _hk.panel(fp_x, 10, fp_w, 28, 0.85, 0.35)
+                font.draw_text(fps_text, fp_x + 9, 15, 16, _hk.get_style()["accent2"], True)
             if show_dbg:
                 font.draw_text(f"{rl.get_fps()} fps  {dt_real * 1000:.1f} ms | ground {renderer.drawn_chunks}/{len(streamer.ground)} "
                              f"meshes {renderer.drawn_meshes}/{len(streamer.meshes)} baked {streamer.baked} (last {streamer.bake_ms:.0f} ms) "
                              f"| cars {len(sim.traffic.cars)} bodies {len(sim.bodies)} peds {len(sim.peds.list)} "
                              f"parts {len(particles.p)} | ppm {ppm:.1f} err {sum(guard.errors.values())}", 96, 10, 16, rl.Color(255, 255, 255, 255))
-            if not a.test:                                     # mouse buttons: options menu and exit, always on screen
-                bx_ = sw - 300 - 112 * 2
-                if font.button(TXT("main.0052"), bx_, 10, 104, 34):
+            if not a.test:                                     # mouse buttons: options menu and exit, auto-sized clear of the top-right HUD card
+                import hudkit as _hk
+                lbl_menu = TXT("main.0052")
+                lbl_exit = TXT("font.0005")
+                w_exit = font.button_width(lbl_exit, 18, min_w=112, pad=30)
+                w_menu = font.button_width(lbl_menu, 18, min_w=124, pad=30)
+                x_exit = sw - 16 - 252 - 12 - w_exit
+                x_menu = x_exit - 8 - w_menu
+                hit_menu, _ = _hk.top_button(lbl_menu, x_menu, 12, 34, 18, min_w=124)
+                if hit_menu:
                     want_menu = True
-                font.exit_button(bx_ + 112, 10)
+                hit_exit, _ = _hk.top_button(lbl_exit, x_exit, 12, 34, 18, min_w=112)
+                if hit_exit:
+                    present.pending_quit = True
         finally:
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:

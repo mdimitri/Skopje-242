@@ -164,6 +164,11 @@ def pointer():
     return rl.get_mouse_position()
 
 
+def button_width(label, size=18, min_w=88, pad=28):
+    """Minimum button width so `label` never touches or escapes the borders."""
+    return max(int(min_w), int(measure_text(label, size, True)) + int(pad))
+
+
 def button(label, x, y, w, h, size=18):
     """Flat button with a gold edge on the left; True on the frame it is clicked."""
     m = pointer()
@@ -172,7 +177,13 @@ def button(label, x, y, w, h, size=18):
     rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.25, 6, rl.Color(70, 46, 40, 240) if on else rl.Color(18, 20, 30, 225))
     rl.draw_rectangle_lines(x, y, w, h, rl.Color(255, 205, 90, 255) if on else rl.Color(110, 112, 128, 255))
     rl.draw_rectangle(x + 6, y + 8, 3, h - 16, rl.Color(240, 200, 60, 255))
-    draw_text(label, int(x + 9 + (w - 9 - measure_text(label, size, True)) / 2), int(y + (h - size) / 2 - 1), size, rl.WHITE, bold=True)
+    avail = max(16, w - 20)
+    sz = int(size)
+    while sz > 12 and measure_text(label, sz, True) > avail:
+        sz -= 1
+    shown = fit(label, sz, avail, True)
+    tw = measure_text(shown, sz, True)
+    draw_text(shown, int(x + 12 + (avail - tw) / 2), int(y + (h - sz) / 2 - 1), sz, rl.WHITE, bold=True)
     return on and clicked()
 
 
@@ -255,11 +266,13 @@ def confirm_leave():
                 return None
 
 
-def exit_button(x=None, y=10):
+def exit_button(x=None, y=10, w=None):
     """The always-there "× Излез" button: asks first, then closes the game."""
+    lab = TXT("font.0005")
+    bw = int(w) if w is not None else button_width(lab, 18, min_w=112, pad=30)
     if x is None:
-        x = rl.get_screen_width() - 120
-    if button(TXT("font.0005"), x, y, 108, 34):
+        x = rl.get_screen_width() - bw - 12
+    if button(lab, x, y, bw, 34):
         import present
         if present.vw:                       # inside the game frame buffer: the main loop asks, outside it
             present.pending_quit = True
