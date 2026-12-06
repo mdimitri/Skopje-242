@@ -117,12 +117,18 @@ class Projectiles:
                     return self._impact(p, "traffic", c, x, y)
         boards = getattr(w, "billboards", None)
         ad = boards.projectile_hit(ox, oy, x, y, p[8]) if boards is not None else None
-        end_x, end_y = (ox + ad[0] * (x - ox), oy + ad[0] * (y - oy)) if ad else (x, y)
+        missions = getattr(sim, "missions", None)
+        quest_hit = missions.shot((ox, oy), (x, y), src is None) if missions is not None else None
+        first = min(ad[0] if ad else 1.0, quest_hit if quest_hit is not None else 1.0)
+        end_x, end_y = ox + first * (x - ox), oy + first * (y - oy)
         for ax, ay, bx, by in w.edges_near(end_x, end_y, 0.3):   # only walls between the shot and the panel can block it
             if _cross(ox, oy, end_x, end_y, ax, ay, bx, by):
                 nx, ny = by - ay, -(bx - ax)
                 ln = math.hypot(nx, ny) or 1.0
                 return self._impact(p, "wall", (nx / ln, ny / ln), end_x, end_y)
+        if quest_hit is not None and first == quest_hit:
+            missions.hit_target(sim)
+            return self._impact(p, "tree", None, end_x, end_y)
         if ad:
             sim.chaos.smash(ad[1], p[2], p[3], fly=False)
             return self._impact(p, "tree", None, end_x, end_y)

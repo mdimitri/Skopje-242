@@ -215,23 +215,28 @@ def draw_gate_markers(sim, cam, sw, sh, reach):
         rl.draw_rectangle(int(sp.x - r * 0.12), int(sp.y - r * 0.2), max(3, int(r * 0.24)), int(r * 0.75), rl.Color(30, 30, 34, 255))
 
 
-def draw_waypoint(hud, sim, cam, sw, sh):
+def draw_waypoint(hud, sim, cam, sw, sh, mission=False):
     """Navigation waypoint: a straight-line arrow at the screen edge (a pin when on screen) with the distance; clears itself within 50 m."""
-    if not hud.wp:
+    target = sim.missions.destination() if mission else hud.wp
+    if not target:
         return
     fx, fy = sim.focus()[:2]
-    tx, ty = hud.wp
+    tx, ty = target[:2]
     d = math.hypot(tx - fx, ty - fy)
-    if d < 50:
+    if not mission and d < 50:
         hud.wp = None
         hud.set_banner("Стигна на одредиште", 3.0)
         return
     lab = "%d м" % d if d < 1000 else "%.1f км" % (d / 1000)
-    col = rl.Color(40, 160, 255, 255)
+    rgb = (247, 58, 191) if mission else (40, 160, 255)
+    col = rl.Color(*rgb, 255)
     sp = rl.get_world_to_screen(rl.Vector3(tx, sim.w.ground_y(tx, ty) + 3.0, ty), cam)
     front = (tx - cam.position.x) * 0 + (ty - cam.position.z) * (cam.target.z - cam.position.z) < 0   # in front of the camera (it looks towards -z)
-    hud.wp_t += rl.get_frame_time()
-    if hud.wp_t > 2.2 and 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30 and front:
+    if not mission:
+        hud.wp_t += rl.get_frame_time()
+    if (mission or hud.wp_t > 2.2) and 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30 and front:
+        if mission:
+            rl.draw_circle_gradient(int(sp.x), int(sp.y) - 13, 30, rl.Color(*rgb, 100), rl.BLANK)
         rl.draw_triangle(rl.Vector2(sp.x, sp.y), rl.Vector2(sp.x + 12, sp.y - 26), rl.Vector2(sp.x - 12, sp.y - 26), col)
         font.draw_text(lab, int(sp.x - font.measure_text(lab, 18, True) / 2), int(sp.y - 48), 18, rl.WHITE, bold=True)
         return
@@ -239,7 +244,7 @@ def draw_waypoint(hud, sim, cam, sw, sh):
     dx, dy = waypoint_screen_dir(cam, tx - cam.target.x, ty - cam.target.z)
     a = math.atan2(dy, dx)
     k = min((sw / 2 - 60) / (abs(math.cos(a)) + 1e-6), (sh / 2 - 60) / (abs(math.sin(a)) + 1e-6))
-    pr = min(1.0, hud.wp_t / 2.0)
+    pr = 1.0 if mission else min(1.0, hud.wp_t / 2.0)
     pr = pr * pr * (3 - 2 * pr)                          # eases out from the screen centre to the edge: GPS is on, this way
     ax, ay = cx + math.cos(a) * k * pr, cy + math.sin(a) * k * pr
     pul = 1.0 + 0.08 * math.sin(rl.get_time() * 5.0)
@@ -249,7 +254,7 @@ def draw_waypoint(hud, sim, cam, sw, sh):
         return rl.Vector2(ax + ox + (ca * f - sa * sd) * pul, ay + oy + (sa * f + ca * sd) * pul)
 
     for rr, al in ((40, 30), (30, 45)):                 # soft glow
-        rl.draw_circle(int(ax), int(ay), rr * pul, rl.Color(40, 160, 255, al))
+        rl.draw_circle(int(ax), int(ay), rr * pul, rl.Color(*rgb, al))
 
     def chevron(ox, oy, c1, c2):
         tip, wr, nt, wl = P(30, 0, ox, oy), P(-18, 22, ox, oy), P(-6, 0, ox, oy), P(-18, -22, ox, oy)
@@ -259,7 +264,9 @@ def draw_waypoint(hud, sim, cam, sw, sh):
         return tip, wr, nt, wl
 
     chevron(3, 4, rl.Color(0, 0, 0, 130), rl.Color(0, 0, 0, 130))
-    tip, wr, nt, wl = chevron(0, 0, rl.Color(90, 200, 255, 255), rl.Color(30, 120, 230, 255))
+    hi = rl.Color(255, 156, 229, 255) if mission else rl.Color(90, 200, 255, 255)
+    lo = rl.Color(211, 38, 156, 255) if mission else rl.Color(30, 120, 230, 255)
+    tip, wr, nt, wl = chevron(0, 0, hi, lo)
     for p0, p1 in ((tip, wr), (wr, nt), (nt, wl), (wl, tip)):
         rl.draw_line_ex(p0, p1, 2.0, rl.Color(255, 255, 255, 235))
     wpx = font.measure_text(lab, 18, True)
@@ -502,15 +509,18 @@ class Hud:
                     self.set_banner("Навигацијата е откажана", 2.0)
                 self.sel = None
 
-    def draw(self, sim, sw, sh, show_map, prompt, streaming, ppm, prompt_big=False):
+    def draw(self, sim, sw, sh, show_map, prompt, streaming, ppm, prompt_big=False, gps=None):
         W = self.w
         HX, HY = W.hx, W.hy
         st = sim.stats
         mpv = getattr(sim, "mp_view", None)
         c = sim.car
+        on_dash = gps is not None and not show_map
+        notice_x = int(sw * 0.77) if on_dash else sw // 2
         top = self._top_right(sim, sw, mpv)
         wantedhud.draw_stars(sim, sw, top)                              # wanted level: stars under the stats card
-        self._vitals(sim, sw, sh)                                       # lower left: speed / health / fuel, or weapon / health
+        if gps is None:
+            self._vitals(sim, sw, sh)                                   # the cockpit has its own speed, health and fuel instruments
         if sim.mode != "car":
             wk = sim.walker
             if wk is not None:
@@ -545,9 +555,13 @@ class Hud:
             height = 62 if prompt_big else 42
             panel_y = sh - 86 - height
             wpx = font.measure_text(prompt, size)
-            hk.panel(sw // 2 - wpx // 2 - 18, panel_y, wpx + 36, height, 1.15, 0.5)
+            prompt_x = sw // 2 - wpx // 2
+            if on_dash:
+                prompt_x = min(sw - wpx - 22, max(22, notice_x - wpx // 2))
+                panel_y = min(sh - height - 12, int(sh * 0.785))
+            hk.panel(prompt_x - 18, panel_y, wpx + 36, height, 1.15, 0.5)
             p_col = rl.Color(130, 130, 130, 200) if getattr(self, "prompt_dim", False) else (hk.TEXT if hk.get_style()["light"] else rl.Color(255, 240, 150, 255))
-            font.draw_text(prompt, sw // 2 - wpx // 2, panel_y + (height - size) // 2, size, p_col)
+            font.draw_text(prompt, prompt_x, panel_y + (height - size) // 2, size, p_col)
         cmp_ = getattr(sim, "compounds", None)
         bs_ = cmp_.bust_screen if cmp_ is not None else 0.0
         if bs_ > 0:                                                    # busted: stays until Enter is pressed
@@ -594,31 +608,38 @@ class Hud:
         t, s = self.banner
         if s > 0:
             a = min(1.0, s / 0.5)
-            bs = 30
+            bs = max(12, min(22, int(sh * 0.025))) if on_dash else 30
+            limit = int(sw * 0.44) - 56 if on_dash else sw - 120
             wpx = font.measure_text(t, bs, True)
-            if wpx > sw - 120:                                  # long (radio track) titles: shrink, then cut
-                bs = max(20, int(bs * (sw - 120) / wpx))
-                t = font.fit(t, bs, sw - 120, True)
+            if wpx > limit:                                       # long (radio track) titles: shrink, then cut
+                bs = max(11 if on_dash else 20, int(bs * limit / wpx))
+                t = font.fit(t, bs, limit, True)
                 wpx = font.measure_text(t, bs, True)
-            by = int(sh * 0.18)
-            hk.panel(sw // 2 - wpx // 2 - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
+            by = sh - bs - 17 if on_dash else int(sh * 0.18)
+            bx = notice_x - wpx // 2
+            hk.panel(bx - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
             ac = hk.GOLD
-            rl.draw_rectangle_rounded(rl.Rectangle(sw // 2 - wpx // 2 - 18, by + 4, 4, bs - 6), 1.0, 4, rl.Color(ac.r, ac.g, ac.b, int(255 * a)))
+            rl.draw_rectangle_rounded(rl.Rectangle(bx - 18, by + 4, 4, bs - 6), 1.0, 4, rl.Color(ac.r, ac.g, ac.b, int(255 * a)))
             bt_col = hk.TEXT if hk.get_style()["light"] else rl.Color(255, 236, 150, 255)
-            font.draw_text(t, sw // 2 - wpx // 2, by, bs, rl.Color(bt_col.r, bt_col.g, bt_col.b, int(255 * a)), True)
+            font.draw_text(t, bx, by, bs, rl.Color(bt_col.r, bt_col.g, bt_col.b, int(255 * a)), True)
         pn, pl, ps = self.place
         if ps > 0:
             a = max(0.0, min(1.0, ps / 0.6, (self.place_t0 - ps) / 0.4 + 0.01))    # (was 5.0 - ps: invisible while more than 5 s were left)
-            wn, wl = font.measure_text(pn, 32, True), font.measure_text(pl, 18)
+            title_size, desc_size = (18, 12) if on_dash else (32, 18)
+            if on_dash:
+                pn = font.fit(pn, title_size, int(sw * 0.44) - 48, True)
+                pl = font.fit(pl, desc_size, int(sw * 0.44) - 48)
+            wn, wl = font.measure_text(pn, title_size, True), font.measure_text(pl, desc_size)
             bw = max(wn, wl) + 48
-            bx, by = sw // 2 - bw // 2, int(sh * 0.07)
-            hk.panel(bx, by, bw, 78, a, 0.2)
+            bx, by = notice_x - bw // 2, int(sh * (0.852 if on_dash else 0.07))
+            div_y = title_size + (7 if on_dash else 12)
+            hk.panel(bx, by, bw, 46 if on_dash else 78, a, 0.2)
             ac = hk.GOLD
-            rl.draw_rectangle(bx + 24, by + 44, bw - 48, 1, rl.Color(ac.r, ac.g, ac.b, int(130 * a)))
+            rl.draw_rectangle(bx + 24, by + div_y, bw - 48, 1, rl.Color(ac.r, ac.g, ac.b, int(130 * a)))
             pt_col = ac if hk.get_style()["light"] else rl.Color(255, 226, 120, 255)
             pl_col = hk.DIM if hk.get_style()["light"] else rl.Color(222, 232, 255, 255)
-            font.draw_text(pn, sw // 2 - wn // 2, by + 6, 32, rl.Color(pt_col.r, pt_col.g, pt_col.b, int(255 * a)), True)
-            font.draw_text(pl, sw // 2 - wl // 2, by + 50, 18, rl.Color(pl_col.r, pl_col.g, pl_col.b, int(235 * a)))
+            font.draw_text(pn, notice_x - wn // 2, by + 6, title_size, rl.Color(pt_col.r, pt_col.g, pt_col.b, int(255 * a)), True)
+            font.draw_text(pl, notice_x - wl // 2, by + div_y + 6, desc_size, rl.Color(pl_col.r, pl_col.g, pl_col.b, int(235 * a)))
         if streaming:
             n, tot = streaming
             if tot > 0 and n < tot:
@@ -651,11 +672,16 @@ class Hud:
             if mpv and mpv.get("network"):
                 ny_net = my + ms + 10 if m_pos == "tl" else my - 71
                 _draw_network(mpv["network"], mx, ny_net, max(148, min(190, ms)))
+            mh = ms
+            if gps is not None:
+                mx, my, ms, mh = int(gps.x), int(gps.y), max(1, int(gps.width)), max(1, int(gps.height))
+                mode_hud, m_shape = "gps", "square"
             span = 380
             half = span * k / 2
+            half_y = half * mh / ms
             cx = min(max((fx + HX) * k, half), N - half)
-            cy = min(max((fy + HY) * k, half), NH - half)
-            mr, mcx, mcy = ms / 2, mx + ms / 2, my + ms / 2
+            cy = min(max((fy + HY) * k, half_y), NH - half_y)
+            mr, mcx, mcy = min(ms, mh) / 2, mx + ms / 2, my + mh / 2
             is_circ = (m_shape == "circle")
 
             if is_circ:
@@ -679,18 +705,20 @@ class Hud:
                 hk.minimap_frame(mcx, mcy, mr)
             else:
                 v2 = RL.rlVertex2f
-                rl.draw_rectangle(int(mx - 2), int(my - 2), int(ms + 4), int(ms + 4), rl.Color(12, 14, 20, 230))
+                if gps is None:
+                    rl.draw_rectangle(int(mx - 2), int(my - 2), int(ms + 4), int(ms + 4), rl.Color(12, 14, 20, 230))
                 rl.draw_texture_pro(self.ov,
-                                    rl.Rectangle(cx - half, cy - half, half * 2.0, half * 2.0),
-                                    rl.Rectangle(float(mx), float(my), float(ms), float(ms)),
-                                    rl.Vector2(0, 0), 0.0, rl.WHITE)
+                                    rl.Rectangle(cx - half, cy - half_y, half * 2.0, half_y * 2.0),
+                                    rl.Rectangle(float(mx), float(my), float(ms), float(mh)),
+                                    rl.Vector2(0, 0), 0.0, rl.WHITE if gps is None else rl.Color(202, 231, 210, 255))
                 if mode_hud == "retro":
                     rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(30, 60, 24, 58))
                 elif mode_hud == "tactical":
                     rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(12, 40, 20, 62))
                 elif mode_hud == "cyber":
                     rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(8, 22, 48, 52))
-                hk.minimap_box_frame(mx, my, ms, m_shape)
+                if gps is None:
+                    hk.minimap_box_frame(mx, my, ms, m_shape)
                 if mode_hud == "phone":
                     hk.panel(mx, my - 26, ms, 24, 0.96, 0.45)
                     font.draw_text("GPS · Скопје", int(mx + 10), int(my - 21), 13, st_hud["accent"], True)
@@ -698,13 +726,13 @@ class Hud:
             mr_in2 = (mr - 2.0) ** 2
             scale_mm = ms / (half * 2.0)
             off_x = mx - (cx - half) * scale_mm + HX * k * scale_mm
-            off_y = my - (cy - half) * scale_mm + HY * k * scale_mm
+            off_y = my - (cy - half_y) * scale_mm + HY * k * scale_mm
             ks = k * scale_mm
 
             def inside(qx, qy):
                 if is_circ:
                     return (qx - mcx) ** 2 + (qy - mcy) ** 2 < mr_in2
-                return mx + 3 < qx < mx + ms - 3 and my + 3 < qy < my + ms - 3
+                return mx + 3 < qx < mx + ms - 3 and my + 3 < qy < my + mh - 3
 
             def to_mm(x, y):
                 return off_x + x * ks, off_y + y * ks
@@ -715,6 +743,8 @@ class Hud:
             def near(x, y):
                 return abs(x - wcx) < wr and abs(y - wcy) < wr and (x - wcx) ** 2 + (y - wcy) ** 2 < wr2
 
+            if gps is not None:
+                rl.begin_scissor_mode(mx, my, ms, mh)
             for pk in sim.pickups:
                 if pk[3] and abs(pk[0] - wcx) < wr and abs(pk[1] - wcy) < wr and (pk[0] - wcx) ** 2 + (pk[1] - wcy) ** 2 < wr2:
                     qx, qy = to_mm(pk[0], pk[1])
@@ -785,8 +815,13 @@ class Hud:
                     qx, qy = mcx + (qx - mcx) / d * (mr - 6), mcy + (qy - mcy) / d * (mr - 6)
                 rl.draw_circle_v(rl.Vector2(qx, qy), 6, rl.WHITE)
                 rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(40, 160, 255, 255))
+            if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
+                from missions.view import map_pins
+                map_pins(missions, to_mm, inside, 5)
             qx, qy = to_mm(fx, fy)
-            self._arrow(qx, qy, ang, 15)
+            self._arrow(qx, qy, ang, 15 if gps is None else min(10, mh * 0.20))
+            if gps is not None:
+                rl.end_scissor_mode()
             if is_circ:
                 hk.panel(mcx - 11, my - 9, 22, 22, 1.4, 0.5)
                 font.draw_text("С", int(mcx - font.measure_text("С", 14, True) / 2), my - 6, 14, hk.GOLD, True)
@@ -845,6 +880,9 @@ class Hud:
                 rl.draw_circle(int(qx), int(qy), 9, rl.WHITE)
                 rl.draw_circle(int(qx), int(qy), 7, rl.Color(*q["color"], 255))
                 font.draw_text(q["name"], int(qx) + 11, int(qy) - 9, 18, rl.Color(*q["color"], 255))
+            if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
+                from missions.view import map_pins
+                map_pins(missions, to_big, lambda x, y: mx <= x <= mx + mw and my <= y <= my + mh, 7)
             qx, qy = to_big(fx, fy)
             self._arrow(qx, qy, ang, 20)
             font.draw_text(TXT("hud.0019"), mx, my - 30, 22, rl.Color(255, 255, 255, 255))

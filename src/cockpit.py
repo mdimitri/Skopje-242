@@ -1,0 +1,378 @@
+"""Driver-seat presentation. The artwork is a foreground plate over the live world."""
+import math
+import os
+
+import pyray as rl
+
+import font
+import sunshadow
+import vehicles
+
+YUGO = vehicles.IDS.index("Zastava Yugo")
+TOP, CHASE, INSIDE = range(3)
+LOOK_LIMIT = math.radians(22)
+ASPECT = 1672 / 941
+PIVOTS = (0.32, 0.64)
+PIVOT_Y = 0.658
+WIPE_START, WIPE_SWEEP = 0.11, 1.65
+MIRROR_RANGE = 120.0
+WARM = rl.Color(247, 211, 157, 255)
+DIAL = rl.Color(18, 19, 19, 255)
+
+# The plate's alpha masks glass effects against its pillars, roof and dashboard.
+# The two swept arcs share their pivots, span and timing with the drawn blades.
+GLASS_FS = """#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 glass; // time, rain deposited on glass, wiper cycle, wear
+uniform vec4 sun;   // position in plate UV, flare intensity, aspect-correct viewport center x
+out vec4 finalColor;
+
+float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float wipe(vec2 p, float pivot) {
+    vec2 d = vec2((p.x - pivot) * 1.777, 0.658 - p.y);
+    float r = length(d);
+    float u = (atan(d.y, d.x) - 0.11) / 1.65;
+    if (r < 0.21 || r > 0.487 || u < 0.0 || u > 1.0) return 1.0;
+    float crossed = 0.36 * acos(1.0 - 2.0 * u) / 3.14159265;
+    if (glass.z > 0.72 - crossed) crossed = 0.72 - crossed;
+    float age = fract(glass.z - crossed);
+    return mix(0.06, 1.0, smoothstep(0.03, 0.75, age));
+}
+float drops(vec2 p, float cols, float speed) {
+    p = p * vec2(cols, cols * 0.78);
+    p.y -= glass.x * speed;
+    vec2 cell = floor(p);
+    float h = hash(cell);
+    vec2 d = fract(p) - vec2(0.2 + 0.6 * hash(cell + 17.0), 0.24 + 0.52 * hash(cell + 7.0));
+    float body = 1.0 - smoothstep(0.085, 0.21, length(d * vec2(1.0, 0.83)));
+    float trail = (1.0 - smoothstep(0.006, 0.05, abs(d.x))) *
+                  smoothstep(-0.49, -0.22, d.y) * (1.0 - smoothstep(-0.16, 0.02, d.y));
+    return step(h, glass.y * 0.92) * (0.78 * body + 0.38 * trail);
+}
+void main() {
+    vec2 p = fragTexCoord;
+    vec4 plate = texture(texture0, p) * fragColor;
+    if (plate.a >= 0.999) { finalColor = plate; return; }
+    if (p.y > 0.67 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
+    vec2 glassP = p * vec2(1.777, 1.0);
+    float edge = smoothstep(0.22, 0.62, abs(p.x - 0.5))
+               + 0.5 * smoothstep(0.4, 0.65, p.y);
+    vec2 scratches = glassP * vec2(66.0, 45.0);
+    vec2 cell = floor(scratches);
+    vec2 f = fract(scratches) - 0.5;
+    float a = hash(cell + 3.0) * 3.14159;
+    vec2 d = vec2(dot(f, vec2(cos(a), sin(a))), dot(f, vec2(-sin(a), cos(a))));
+    float fine = step(0.87, hash(cell)) * (1.0 - smoothstep(0.012, 0.047, abs(d.y)))
+               * (1.0 - smoothstep(0.13, 0.48, abs(d.x)));
+    float grit = step(0.96, hash(floor(p * vec2(414.0, 221.0))));
+    float dirt = glass.w * (0.025 * edge + 0.083 * fine + 0.037 * grit);
+    float wet = 0.0;
+    if (glass.y > 0.003) {
+        wet = glass.y * (0.47 * drops(glassP, 27.0, 2.8) + 0.29 * drops(glassP, 58.0, 1.05) + 0.045);
+        wet *= min(wipe(p, 0.32), wipe(p, 0.64));
+    }
+    vec2 src = sun.xy * vec2(1.777, 1.0);
+    vec2 toward = vec2(sun.w, 0.45) - src;
+    float glow = sun.z * (0.77 * exp(-length(glassP - src) * 20.0)
+                         + 0.27 * exp(-length(glassP - src) * 6.0));
+    float ghost = sun.z * (0.31 * (1.0 - smoothstep(0.013, 0.038, length(glassP - src - toward * 0.84)))
+                          + 0.20 * (1.0 - smoothstep(0.009, 0.022, length(glassP - src - toward * 1.52)))
+                          + 0.095 * (1.0 - smoothstep(0.044, 0.070, length(glassP - src - toward * 1.24))));
+    float alpha = clamp(dirt + wet + glow + ghost, 0.0, 0.8);
+    vec3 glassCol = (vec3(0.87, 0.84, 0.72) * dirt + vec3(0.69, 0.79, 0.86) * wet
+                    + vec3(1.0, 0.70, 0.39) * glow + vec3(1.0, 0.52, 0.40) * ghost)
+                    / max(0.001, dirt + wet + glow + ghost);
+    float outA = plate.a + alpha * (1.0 - plate.a);
+    finalColor = vec4((plate.rgb * plate.a + glassCol * alpha * (1.0 - plate.a)) / max(outA, 0.001), outA);
+}
+"""
+
+MIRROR_FS = """#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main() {
+    vec2 p = abs(fragTexCoord - 0.5);
+    float corner = length(max((p - vec2(0.414, 0.326)) / vec2(0.086, 0.174), vec2(0.0)));
+    float edge = 1.0 - smoothstep(0.91, 1.0, corner);
+    finalColor = vec4(texture(texture0, fragTexCoord).rgb * fragColor.rgb, edge);
+}
+"""
+
+
+def next_view(view, has_interior):
+    return (view + 1) % (3 if has_interior else 2)
+
+
+def available_car(sim):
+    car = sim.car if sim.mode == "car" else None
+    return car if car is not None and car.kind == YUGO and car.alive else None
+
+
+def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False):
+    src = rl.Rectangle(0, 0, -tex.width if flip else tex.width,
+                       -tex.height if flip else tex.height)
+    rl.draw_texture_pro(tex, src, dest, pivot or rl.Vector2(0, 0), angle, tint)
+
+
+def _camera(car, height, fore, right, yaw, pitch, roll, fov):
+    ca, sa = math.cos(car.h), math.sin(car.h)
+    fx, fz = math.cos(yaw), math.sin(yaw)
+    down = math.cos(pitch)
+    forward = (fx * down, math.sin(pitch), fz * down)
+    x, y, z = car.x + fore * ca - right * sa, height + fore * math.sin(car.pitch), car.y + fore * sa + right * ca
+    up = rl.Vector3(-fz * math.sin(roll), math.cos(roll), fx * math.sin(roll))
+    return rl.Camera3D(rl.Vector3(x, y, z), rl.Vector3(x + forward[0], y + forward[1], z + forward[2]),
+                       up, fov, rl.CAMERA_PERSPECTIVE)
+
+
+class Cockpit:
+    def __init__(self, root):
+        self.root = os.path.join(root, "assets", "interiors", f"vehicle{YUGO}")
+        self.car = None
+        self.yaw = self.aim = 0.0
+        self.rpm = 800.0
+        self.gear = 1
+        self.rain = self.wiper = 0.0
+        self.rear_at = self.left_at = -math.inf
+        self.dash = None
+
+    def select(self, car):
+        if car is not self.car:
+            self.car = car
+            self.yaw = self.aim = 0.0
+            self.rpm, self.gear = 800.0, 1
+            self.rain = self.wiper = 0.0
+            self.rear_at = self.left_at = -math.inf
+
+    def look(self, dx, dt, recenter=False):
+        self.aim = 0.0 if recenter else max(-LOOK_LIMIT, min(LOOK_LIMIT, self.aim + dx))
+        self.yaw += (self.aim - self.yaw) * -math.expm1(-18 * dt)
+
+    def camera(self, world):
+        car = self.car
+        ground = car.az if car.az is not None else world.ground_y(car.x, car.y)
+        susp = car.susp
+        heave, pitch, roll = (susp.z, susp.p, susp.r) if susp is not None else (0.0, 0.0, 0.0)
+        eye = ground + 1.17 + heave
+        attitude = car.pitch + pitch
+        bank = car.roll + roll
+        return _camera(car, eye, -0.24, -0.42 + self.yaw * 0.12, car.h + self.yaw,
+                       attitude - 0.13, bank, 48.0)
+
+    def _load(self):
+        self.dash = rl.load_texture(os.path.join(self.root, "dashboard.png"))
+        self.wheel = rl.load_texture(os.path.join(self.root, "steering-wheel.png"))
+        self.mirror_housing = rl.load_texture(os.path.join(self.root, "left-mirror.png"))
+        self.glass = rl.load_shader_from_memory(rl.ffi.NULL, GLASS_FS)
+        self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
+        self.glass_loc = rl.get_shader_location(self.glass, "glass")
+        self.sun_loc = rl.get_shader_location(self.glass, "sun")
+        self.glass_info = rl.ffi.new("float[4]")
+        self.sun_info = rl.ffi.new("float[4]")
+        self.rear = rl.load_render_texture(416, 110)
+        self.left = rl.load_render_texture(216, 112)
+        for tex in (self.dash, self.wheel, self.mirror_housing, self.rear.texture, self.left.texture):
+            rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
+
+    def close(self):
+        if self.dash is not None:
+            for tex in (self.dash, self.wheel, self.mirror_housing):
+                rl.unload_texture(tex)
+            for target in (self.rear, self.left):
+                rl.unload_render_texture(target)
+            rl.unload_shader(self.glass)
+            rl.unload_shader(self.mirror_shader)
+
+    def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
+        if self.dash is None:
+            self._load()
+        show_left = self.yaw < -0.055
+        if show_left and self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 20:
+            rt, fore, right, yaw, fov = self.left, 0.47, -0.92, 0.35, 38.0
+            self.left_at = frame_time
+        elif frame_time >= self.rear_at + 1 / 20:
+            rt, fore, right, yaw, fov = self.rear, -1.32, 0.0, 0.0, 24.0
+            self.rear_at = frame_time
+        else:
+            return
+        car = self.car
+        ground = car.az if car.az is not None else sim.w.ground_y(car.x, car.y)
+        rect = (car.x - MIRROR_RANGE, car.y - MIRROR_RANGE, car.x + MIRROR_RANGE, car.y + MIRROR_RANGE)
+        far, keys = renderer.view_far, renderer.far_keys
+        renderer.view_far, renderer.far_keys = 0.0, None
+        cam = _camera(car, ground + (1.14 if not right else 1.01), fore, right, car.h + math.pi + yaw,
+                      -car.pitch - 0.04, -car.roll, fov)
+        w, h = rt.texture.width, rt.texture.height
+        rl.begin_texture_mode(rt)
+        try:
+            rl.clear_background(rl.BLACK)
+            selfie.sky(cam, sim.clock.dark, sim.clock.hour, now, w, h, wx.cloud, wx.rain)
+            renderer.draw(cam, 0.0, rect, 26.0, sim, None, now, True, 0.12, True, hidden_car=car, aspect=w / h)
+            night.vis.clear()
+            night.draw(cam, rect, 26.0, sim, sim.clock.dark, now, w, h, True, renderer.frustum)
+        finally:
+            rl.end_texture_mode()
+            night.vis.clear()
+            renderer.view_far, renderer.far_keys = far, keys
+
+    def _plate(self, sw, sh):
+        return rl.Rectangle(sw * (-0.045 - 0.112 * self.yaw), 0, sw * 1.09, sh)
+
+    @staticmethod
+    def _box(plate, x, y, w, h):
+        return rl.Rectangle(plate.x + x * plate.width, y * plate.height, w * plate.width, h * plate.height)
+
+    def gps(self, sw, sh):
+        return self._box(self._plate(sw, sh), 0.6925, 0.669, 0.0735, 0.0735)
+
+    def sun(self, cam, world, hour, wx, sw, sh):
+        direction, elevation = sunshadow.sun_at(hour)
+        if elevation <= 0 or wx.cloud > 0.84:
+            return None
+        dx, dz = direction[0], direction[2]
+        dy = math.tan(elevation) * math.hypot(dx, dz)
+        pos, target = cam.position, cam.target
+        if dx * (target.x - pos.x) + dy * (target.y - pos.y) + dz * (target.z - pos.z) <= 0:
+            return None
+        point = rl.get_world_to_screen_ex(rl.Vector3(pos.x + dx * 1000, pos.y + dy * 1000, pos.z + dz * 1000), cam, sw, sh)
+        if not (0 <= point.x < sw and 0 <= point.y < sh):
+            return None
+        for distance in (1, 3, 5, 8, 12, 17, 24, 34, 48, 68, 96, 136, 192, 272, 384, 544, 768):
+            x, z, y = pos.x + dx * distance, pos.z + dz * distance, pos.y + dy * distance
+            if world.plat_wall(x, z, y - 0.7) or world.th(x, z) > y:
+                return None
+            deck = world.deck_h(x, z)
+            if deck is not None and y <= deck and pos.y < deck:
+                return None
+        glow = min(1.0, elevation * 48) * math.exp(-elevation * 3.8) * (1.0 - wx.cloud) ** 2
+        return point, glow
+
+    def draw(self, sw, sh, clock, wx, now, dt, sun, covered, handbrake, wear):
+        plate = self._plate(sw, sh)
+        rain = 0.0 if covered else wx.rain
+        self.rain += (rain - self.rain) * -math.expm1(-1.7 * dt)
+        cycle = 0.25 + 0.90 * rain
+        self.wiper = (self.wiper + cycle * dt) % 1.0 if rain > 0.05 or 0 < self.wiper < 0.72 else 0.0
+        pos = min(self.wiper / 0.36, (0.72 - self.wiper) / 0.36)
+        angle = WIPE_START + WIPE_SWEEP * (1.0 - math.cos(math.pi * max(0.0, pos))) * 0.5
+        # Blades have a rubber edge and a lighter stamped arm.
+        for x in PIVOTS:
+            pivot = self._box(plate, x, PIVOT_Y, 0, 0)
+            vx = math.cos(angle) * plate.width / ASPECT
+            vy = -math.sin(angle) * sh
+            start = rl.Vector2(pivot.x, pivot.y)
+            joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
+            a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
+            b = rl.Vector2(pivot.x + vx * 0.487, pivot.y + vy * 0.487)
+            rl.draw_line_ex(start, joint, sh * 0.0040, DIAL)
+            rl.draw_line_ex(start, joint, sh * 0.0018, rl.Color(52, 55, 55, 255))
+            rl.draw_line_ex(a, b, sh * 0.0058, rl.Color(9, 12, 13, 255))
+        sx, sy, strength = -1.0, -1.0, 0.0
+        if sun is not None and not covered:
+            point, strength = sun
+            sx, sy = (point.x - plate.x) / plate.width, point.y / sh
+            if not (0.08 + 0.105 * sy < sx < 0.93 - 0.105 * sy and 0.045 < sy < 0.63):
+                strength = 0.0
+        tint = rl.Color(int(255 - clock.dark * 113), int(255 - clock.dark * 101), int(255 - clock.dark * 71), 255)
+        self.glass_info[0:4] = (now % 4096, self.rain, self.wiper, 0.25 + wear)
+        self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
+        rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
+        rl.begin_shader_mode(self.glass)
+        _texture(self.dash, plate, tint)
+        rl.end_shader_mode()
+        self._mirrors(plate, tint)
+        self._cluster(plate, clock, now, handbrake)
+        self._steering(plate, tint)
+
+    def _mirrors(self, plate, tint):
+        box = self._box
+        rear = box(plate, 0.489, 0.087, 0.203, 0.094)
+        stalk = box(plate, 0.580, 0.023, 0.018, 0.083)
+        rl.draw_rectangle_rec(stalk, DIAL)
+        bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
+                             rear.width + rear.height * 0.18, rear.height * 1.22)
+        rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
+        left_x = -0.143 - self.yaw * 0.38
+        show_left = self.yaw < -0.055 and self.left_at > -math.inf
+        if show_left:
+            _texture(self.mirror_housing, box(plate, left_x, 0.512, 0.107, 0.105), tint)
+        rl.begin_shader_mode(self.mirror_shader)
+        _texture(self.rear.texture, rear, rl.Color(208, 221, 221, 255), flip=True)
+        if show_left:
+            _texture(self.left.texture, box(plate, left_x + 0.0045, 0.524, 0.0735, 0.068), rl.Color(208, 221, 221, 255), flip=True)
+        rl.end_shader_mode()
+
+    def _cluster(self, plate, clock, now, handbrake):
+        car = self.car
+        h = plate.height
+        box = self._box
+        font_size = max(6, int(h * 0.014))
+        for u, value, limit, increment, label in ((0.253, car.speed * 3.6, 140, 20, "km/h"), (0.363, self.rpm, 6000, 1000, "rpm ×1000")):
+            p = box(plate, u, 0.811, 0, 0)
+            x, y, r = p.x, p.y, h * 0.074
+            rl.draw_circle_v(rl.Vector2(x, y), r * 1.05, rl.Color(53, 51, 47, 255))
+            rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
+            for i in range(0, limit + 1, increment // 4):
+                a = math.radians(145 + 250 * i / limit)
+                dx, dy = math.cos(a), math.sin(a)
+                major = i % increment == 0
+                start = r * (0.72 if major else 0.84)
+                col = rl.Color(230, 82, 60, 255) if label != "km/h" and i >= 5000 else WARM
+                rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
+                                max(0.7, h * (0.002 if major else 0.001)), col)
+                if major:
+                    s = str(i if limit < 200 else i // 1000)
+                    font.draw_text(s, int(x + dx * r * 0.56 - font.measure_text(s, font_size) / 2),
+                                   int(y + dy * r * 0.56 - font_size / 2), font_size, col)
+            fs = max(6, int(font_size * 0.85))
+            font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.36), fs, WARM)
+            a = math.radians(145 + 250 * min(1.0, max(0.0, value / limit)))
+            rl.draw_line_ex(rl.Vector2(x, y), rl.Vector2(x + math.cos(a) * r * 0.87, y + math.sin(a) * r * 0.87),
+                            max(1.0, h * 0.003), rl.Color(250, 91, 48, 255))
+            rl.draw_circle_v(rl.Vector2(x, y), max(1.4, h * 0.006), rl.Color(93, 70, 53, 255))
+        forward = car.vx * math.cos(car.h) + car.vy * math.sin(car.h)
+        gear = "R" if forward < -0.4 else str(self.gear)
+        p = box(plate, 0.309, 0.752, 0, 0)
+        size = max(9, int(h * 0.022))
+        font.draw_text(gear, int(p.x - font.measure_text(gear, size) / 2), int(p.y), size, WARM, True)
+        blink = int(now * 3.2) % 2 == 0
+        states = (("<", car.indicator < 0 and blink, (131, 238, 120)),
+                  (">", car.indicator > 0 and blink, (131, 238, 120)),
+                  ("L", vehicles.headlights(car, clock.dark), (120, 209, 250)),
+                  ("P", handbrake or car.braking, (253, 103, 70)),
+                  ("H", car.honk_t > 0.88, (255, 215, 120)))
+        for i, (label, active, rgb) in enumerate(states):
+            p = box(plate, 0.305 + (i % 2) * 0.0105, 0.789 + (i // 2) * 0.022, 0, 0)
+            font.draw_text(label, int(p.x - font.measure_text(label, font_size) / 2), int(p.y), font_size,
+                           rl.Color(*rgb, 255) if active else rl.Color(104, 96, 85, 255), True)
+        for i, (label, fraction) in enumerate((("F", car.fuel), ("+", car.health / 100.0))):
+            p = box(plate, 0.417, 0.789 + 0.036 * i, 0.025, 0.009)
+            font.draw_text(label, int(p.x), int(p.y - font_size * 0.48), font_size, WARM)
+            bar = rl.Rectangle(p.x + font_size, p.y, p.width, p.height)
+            rl.draw_rectangle_rec(bar, rl.Color(69, 62, 54, 255))
+            bar.width *= max(0.0, min(1.0, fraction))
+            rl.draw_rectangle_rec(bar, WARM if fraction > 0.2 else rl.Color(253, 103, 70, 255))
+
+    def _steering(self, plate, tint):
+        car = self.car
+        p = self._box(plate, 0.311, 0.949, 0, 0)
+        h = plate.height
+        for side, tilt in ((-1, car.indicator * 0.035), (1, 0.018 if car.headlights is False else -0.012 if car.headlights else 0.0)):
+            base = rl.Vector2(p.x + side * h * 0.052, p.y - h * 0.020)
+            tip = rl.Vector2(p.x + side * h * 0.349, p.y + h * (-0.088 + tilt))
+            rl.draw_line_ex(base, tip, h * 0.015, DIAL)
+            knob = rl.Vector2(tip.x + side * h * 0.028, tip.y - h * 0.006)
+            rl.draw_line_ex(tip, knob, h * 0.024, rl.Color(37, 39, 38, 255))
+            rl.draw_line_ex(tip, knob, h * 0.006, rl.Color(139, 138, 126, 255))
+        size = h * 0.65
+        _texture(self.wheel, rl.Rectangle(p.x, p.y, size, size), tint,
+                 math.degrees(car.wheel) * 9.0, rl.Vector2(size / 2, size / 2))

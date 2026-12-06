@@ -265,7 +265,11 @@ class Night:
             for b in sim.bodies:
                 if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
-                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing, base_gy=b.az)
+                    self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
+                                 base_gy=b.az, headlights=vehicles.headlights(b, dark))
+        elif sim.mode == "car" and sim.car is not None and getattr(sim.car, "headlights", None) is True:
+            b = sim.car
+            self._lights(cam, b.x, b.y, b.h, b.kind, ppm, 0.18, b.braking, b.trh, base_gy=b.az)
         lights = getattr(sim, "lights", None)
         if lights is not None:                                       # traffic lights glow like tail lights: faint by day, bright at night
             col = ((60, 255, 110), (255, 205, 40), (255, 40, 30))
@@ -387,7 +391,7 @@ class Night:
                 neon_ = b.color if dark > vehicles.NIGHT else None
                 if not b.empty:
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
-                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_, reversing)
+                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_, reversing, vehicles.headlights(b, dark))
                 elif neon_ is not None:                          # a parked striped car keeps its underglow on
                     self._underglow(b.x, b.y, b.h, b.kind, neon_)
         crews = getattr(sim, "crews", None)
@@ -437,7 +441,7 @@ class Night:
                 self.lm.spot(sx, sy, h, length, NEON_WIDTH, neon, 0.7)
                 self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.3745)
 
-    def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False):
+    def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False, headlights=True):
         """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
         dark only) adds the underglow of a striped car."""
         lm = self.lm
@@ -458,7 +462,8 @@ class Night:
         tail_z = vehicles.RIGS[kind].lamp[2] if kind in vehicles.RIGS else W * 0.7
         for s in (-1, 1):
             lx, ly = tx - rs * s * tail_z, ty + rc * s * tail_z
-            lm.pool(lx, ly, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
+            if headlights or braking:
+                lm.pool(lx, ly, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
             if reversing:
                 lm.pool(lx, ly, 2.4, (245, 248, 255), 0.62)
 
@@ -486,7 +491,7 @@ class Night:
 
     _LAMP_GEOM = {}
 
-    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False, base_gy=None):
+    def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False, base_gy=None, headlights=True):
         ca, sa = math.cos(h), math.sin(h)
         geom = self._LAMP_GEOM.get(kind)
         if geom is None:
@@ -525,10 +530,12 @@ class Night:
             return
         for s in (-1, 1):
             hx, hy = x + ca * L - sa * s * head_z, y + sa * L + ca * s * head_z
-            self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy)
-            self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4, bgy, True)
-            self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
-                       (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
+            if headlights:
+                self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy)
+                self._glow(cam, hx, hy, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4, bgy, True)
+            if headlights or braking:
+                self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
+                           (2.2 if braking else 1.2) * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             if reversing:
                 self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
                            0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)

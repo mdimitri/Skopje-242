@@ -70,6 +70,8 @@ class Body:
         self.wheel = 0.0             # front-wheel angle drawn (rad)
         self.indicator = 0          # -1 left, +1 right
         self.indicator_t = 0.0
+        self.manual_indicator = 0
+        self.headlights = None      # automatic dusk lights, or an explicit on/off from the stalk
         self.trh = None              # articulated vehicle's rear heading (None: straight behind its front section)
         self.tra = None              # semi: where the trailer's axle group is (x, y)
         self.kind, self.color = kind, color
@@ -395,7 +397,10 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     fx, fy = math.cos(p.h), math.sin(p.h)
     old_vf = p.vx * fx + p.vy * fy
     vf = old_vf
-    p.signal_turn(0, dt)                               # the car you drive never blinks (only AI traffic uses indicators)
+    if p.player_car and p.manual_indicator:
+        p.signal_turn(p.manual_indicator, dt)
+    else:
+        p.signal_turn(0, dt)
     response = HERO["drv"] if p.player_car else 1.0
     if p.player_car and p.ctl is None:
         response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0
@@ -6644,6 +6649,8 @@ class Sim:
         if self.car is not None and self.car is not b:
             self.car.player_car = False
             self.car.susp = None
+            if self.car.manual_indicator:
+                self.car.manual_indicator = self.car.indicator = 0
         self.car = b
         b.player_car, b.empty = True, False
         b.skid = None
@@ -6719,6 +6726,8 @@ class Sim:
             return
         b.empty = True
         b.player_car = False
+        if b.manual_indicator:
+            b.manual_indicator = b.indicator = 0
         b.susp = None
         self.last_exit = b
         L, W = CIRC[b.kind][0], CIRC[b.kind][1]
@@ -7383,11 +7392,13 @@ class Sim:
                 grid.setdefault((int(q[0] // 48), int(q[1] // 48)), []).append(i)
         r2, k0, n_new = R * R, int(R // 48) + 1, 0
         cx, cy = int(fx // 48), int(fy // 48)
+        quests = getattr(self, "missions", None)
+        reserved = quests.parking if quests is not None and quests.enabled else ()
         cells = sorted(((gx, gy) for gx in range(cx - k0, cx + k0 + 1) for gy in range(cy - k0, cy + k0 + 1) if (gx, gy) in grid),
                        key=lambda c: (c[0] * 48 + 24 - fx) ** 2 + (c[1] * 48 + 24 - fy) ** 2)       # nearest first: the street you look at fills first
         for c in cells:
             for idx in grid[c]:
-                if idx in self.parked or idx in self.gone:
+                if idx in self.parked or idx in self.gone or idx in reserved:
                     continue
                 x, y, ang, col, kind = P[idx]
                 if (x - fx) ** 2 + (y - fy) ** 2 < r2:

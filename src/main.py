@@ -24,6 +24,7 @@ if hasattr(sys.stdout, "reconfigure"):
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+sys.path.insert(1, ROOT)                         # project-level packages such as the editable mission briefs
 
 import gpu_choice
 
@@ -215,6 +216,8 @@ import radio as radio_mod   # noqa: E402
 import menu as menu_mod   # noqa: E402
 import lobby as lobby_mod   # noqa: E402
 import savegame   # noqa: E402
+from missions.logic import Missions   # noqa: E402
+from missions import view as mission_view   # noqa: E402
 import trains   # noqa: E402
 import hero_lines   # noqa: E402
 import characters   # noqa: E402
@@ -250,6 +253,7 @@ import smog   # noqa: E402
 import weather as weather_mod   # noqa: E402
 import poi as poi_mod   # noqa: E402
 import selfie as selfie_mod   # noqa: E402
+import cockpit as cockpit_mod   # noqa: E402
 import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
 import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reload
@@ -1065,6 +1069,8 @@ def main():
     gains = fx_mod.Gains()
     fx_mod.GROUND = world.ground_y
     hud = Hud(world, overview, ov_size)
+    sim.missions = Missions(world)
+    mission_briefing = mission_view.Briefing()
     try:                                                   # faint points of interest on the maps
         with open(os.path.join(os.environ.get("SK242_OSM_DIR") or os.path.join(ROOT, "data", "osm"), "map_pois.json"), encoding="utf-8") as f_:
             hud.pois = [p_ for p_ in json.load(f_) if isinstance(p_, list) and len(p_) == 4]
@@ -1100,6 +1106,7 @@ def main():
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
     selfie = selfie_mod.Selfie(ROOT)
+    cockpit = cockpit_mod.Cockpit(ROOT)
     gtc = mall_mod.Mall(world)
     sim.peds.hall = gtc.in_hall if gtc.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
@@ -1282,10 +1289,18 @@ def main():
     user_zoom = a.zoom
     if a.test and os.environ.get("SK242_TEST_CHASE"):          # test harness: street-level chase camera (3D placement checks)
         cfg["debug_chase"] = True
+    view_mode = cockpit_mod.CHASE if cfg["debug_chase"] else cockpit_mod.TOP
+    test_cockpit = os.environ.get("SK242_TEST_COCKPIT", "") if a.test else ""
+    if test_cockpit:
+        car_ = actors.Body(sim.car.x, sim.car.y, sim.car.h, cockpit_mod.YUGO, sim.car.color)
+        sim.bodies.remove(sim.car)
+        sim.bodies.append(car_)
+        sim._board(car_)
+        view_mode = cockpit_mod.INSIDE
     show_map = False
     mouse_grab = False
     mouse_steer = 0.0
-    show_dbg = a.test > 0
+    show_dbg = a.test > 0 and not test_cockpit
     perf_capture = bool(a.test and os.environ.get("SK242_PERF_KEEP_MODE"))
     shake = 0.0
     frame = 0
@@ -1424,6 +1439,8 @@ def main():
             elif kind == "weapons_new":
                 hud.set_banner(TXT("main.0005"), 4.0)
             elif kind == "pay":
+                if sim.missions.enabled and d["amount"] > 0 and not d.get("mission"):
+                    sim.missions.add_points(d["amount"])
                 gains.add(d["amount"], d["x"], d["y"])
                 aud.play("cash", 0.35, 1.0 + min(0.5, d["amount"] / 80.0))
             elif kind == "board":
@@ -2002,6 +2019,8 @@ def main():
             elif v < 1.5 and thr < 0.05:
                 rpm = RPM_IDLE + 15 * math.sin(now * 54) + 10 * math.sin(now * 138)                 # uneven idle
             eng_gear[id(b)] = g
+            if b is cockpit.car:
+                cockpit.rpm, cockpit.gear = rpm, g + 1
             sh_ = eng_shift.get(id(b))
             p0_, ps_ = ENG_PITCH.get(nm, (0.75, 2.55))
             tgt = p0_ + ps_ * max(0.0, min(1.6, (rpm - RPM_IDLE) / (top_rpm - RPM_IDLE)))
@@ -2111,6 +2130,10 @@ def main():
 
     def handle_audio(fx_, fy_):
         if not aud.ok or aud.muted:
+            c = cockpit.car
+            if c is not None:
+                engine_pitch(c, vehicles.ENGINE_SOUND[c.kind], min(1.0, c.speed / vehicles.PERF[c.kind][0]),
+                             abs(inp_last.get("throttle", 0)))
             return
         aud.listener(fx_, fy_)
         aud.update()
@@ -2322,6 +2345,22 @@ def main():
                 break
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
         present.activate(sw, sh)                        # the frame is drawn at the menu resolution and scaled to the window
+        sim.missions.enabled = mpg is None and not a.demo
+        if sim.missions.modal is not None:
+            if mouse_grab:
+                rl.enable_cursor()
+                mouse_grab = False
+            rl.begin_drawing()
+            present.begin()
+            try:
+                mission_briefing.draw(sim.missions, sim, sw, sh)
+            finally:
+                present.end(False, False)
+                rl.end_drawing()
+            if sim.missions.modal is None:
+                dt_smooth = None
+                font.clear_latch()
+            continue
         focused_now = bool(rl.is_window_focused())
         if focused_now != win_focus:
             win_focus = focused_now
@@ -2567,13 +2606,36 @@ def main():
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
                 pois.sup_until = t_game + selfie_mod.DUR + 4.0
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
-        grab_ = (cfg["debug_chase"] or indoor_) and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car") and not selfie.active and not show_map and not a.test and cfg["mouse_mode"] != 0 and not insp.active
+        yugo_ = cockpit_mod.available_car(sim)
+        if view_mode == cockpit_mod.INSIDE and yugo_ is None:
+            view_mode = cockpit_mod.CHASE
+        controls_view = focused_now and not selfie.active and not show_map and not a.test and not insp.active and encounter_menu is None
+        if controls_view and rl.is_key_pressed(rl.KEY_C):
+            view_mode = cockpit_mod.next_view(view_mode, yugo_ is not None)
+            selfie.look_yaw = selfie.look_pitch = mouse_steer = 0.0
+        if controls_view and yugo_ is not None:
+            signal_ = int(rl.is_key_pressed(rl.KEY_X)) - int(rl.is_key_pressed(rl.KEY_Z))
+            if signal_:
+                yugo_.manual_indicator = 0 if yugo_.manual_indicator == signal_ else signal_
+                yugo_.indicator = yugo_.manual_indicator
+            if rl.is_key_pressed(rl.KEY_J):
+                yugo_.headlights = False if yugo_.headlights is True else None if yugo_.headlights is False else True
+        cockpit.select(yugo_ if view_mode == cockpit_mod.INSIDE else None)
+        grab_ = controls_view and (cockpit.car is not None or (
+            (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0
+            and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car")))
+        dont_jump_mouse = grab_ and not mouse_grab
         if grab_ != mouse_grab:                               # street view on foot: the mouse is captured and turns the avatar
             (rl.disable_cursor if grab_ else rl.enable_cursor)()
             mouse_grab = grab_
-        if cfg["mouse_mode"] != 2 or not grab_:
+        if cfg["mouse_mode"] != 2 or not grab_ or cockpit.car is not None:
             selfie.look_yaw = selfie.look_pitch = 0.0
-        if grab_ and cfg["mouse_mode"] == 2:                  # free-look: the mouse only orbits the camera, keys do all the moving
+        if grab_ and cockpit.car is not None:
+            dx_ = 0.0 if dont_jump_mouse else rl.get_mouse_delta().x
+            cockpit.look(dx_ * 0.0035 * cfg["mouse_sens"], dt, rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_MIDDLE))
+        elif cockpit.car is not None and test_cockpit == "left":
+            cockpit.look(-cockpit_mod.LOOK_LIMIT, dt)
+        elif grab_ and cfg["mouse_mode"] == 2:                  # free-look: the mouse only orbits the camera, keys do all the moving
             md_ = rl.get_mouse_delta()
             selfie.look_yaw = (getattr(selfie, "look_yaw", 0.0) + md_.x * 0.004 * cfg["mouse_sens"] + math.pi) % math.tau - math.pi
             selfie.look_pitch = max(-1.0, min(1.2, getattr(selfie, "look_pitch", 0.0) + md_.y * 0.003 * cfg["mouse_sens"]))
@@ -2647,6 +2709,11 @@ def main():
             pass                                             # Enter / F at a GTC door: through it
         elif enter_pressed and escride.start(sim):
             pass                                             # F at a fire escape: the ride starts (or stops)
+        elif enter_pressed and not show_map and not insp.active and sim.missions.interact(sim):
+            if sim.missions.modal is not None:
+                font.clear_latch()
+                rl.poll_input_events()
+                continue
         elif enter_pressed and wk_talk is not None and not sim.client:
             nearby = [p for p in sim.peds.list if p.mode == "walk" and p.encounter > 0 and p.encounter_spoke
                       and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5]
@@ -2663,11 +2730,22 @@ def main():
             else:
                 guard.run("enter", sim.try_enter)
         # ------------------------------------------------ simulation
+        if (sim.missions.enabled and sim.missions.active and not show_map and not busy_
+                and not insp.active and not a.test and rl.is_key_pressed(rl.KEY_K)):
+            sim.missions.review()
+            font.clear_latch()
+            rl.poll_input_events()
+            continue
+        mission_shoot = bool(sim.missions.meter()) and bool(inp.get("jump"))
+        if sim.missions.meter():
+            inp["jump"] = False
         if insp.active:
             pass                                                    # F8: the simulation stands still while we look at it
         elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
             hud.set_banner(TXT("main.0042"), 4)
         guard.run("mall", gtc.update, sim)
+        if not insp.active:
+            guard.run("side quests", sim.missions.update, sim, dt, mission_shoot)
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
         if mpg is not None:
             if mpg.ses.voice is not None:
@@ -2705,6 +2783,9 @@ def main():
             popups.add(rng.choice(slang.TIPS), fx0, fy0, 7.0, 6.0, (200, 230, 255), 20)
         # ------------------------------------------------ audio, speech, tooltips, clock banners
         fx, fy, fvx, fvy = sim.focus()
+        if cockpit.car is not None and cockpit_mod.available_car(sim) is not cockpit.car:
+            cockpit.select(None)
+            view_mode = cockpit_mod.CHASE
         guard.run("places", handle_places, fx, fy)
         if frame & 1 == 0:
             guard.run("audio", handle_audio, fx, fy)
@@ -2807,9 +2888,11 @@ def main():
         cam_h = foc_h if cam_h is None else cam_h + (foc_h - cam_h) * (-math.expm1(-4.0 * dt))
         jx, jy = random.uniform(-shake, shake) * cfg["shake"], random.uniform(-shake, shake) * cfg["shake"]
         sf_on = selfie.active and sim.walker is not None
-        ch_on = (cfg["debug_chase"] or indoor_) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
+        cp_on = cockpit.car is not None and not sf_on
+        ch_on = (view_mode == cockpit_mod.CHASE or indoor_) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
+        street_on = ch_on or cp_on
         cx_, cz_ = cam_x + jx, cam_y + jy
-        snapped = cfg["scale"] == 0 and not sf_on and not ch_on and not indoor_
+        snapped = cfg["scale"] == 0 and not sf_on and not street_on and not indoor_
         if snapped:                                # pixelated view: the camera moves in whole buffer pixels (the image never gets resampled),
             kx_ = ppm / math.sqrt(1.0 + TILT ** 2)             # buffer pixels per metre of ground at the focus, along x and along z
             kz_ = ppm / (1.0 + TILT ** 2)                      # (the rest of the move is a sub-pixel shift of the finished frame)
@@ -2818,7 +2901,7 @@ def main():
             cx_, cz_ = cx_s, cz_s
         cam, Hc, rect = renderer.camera(cx_, cz_, ppm, sw, sh, cam_h)
         tun_ = False
-        if not sf_on and not ch_on:                # down in a covered underpass: the top view blends into a low 3rd-person view
+        if not sf_on and not street_on:                # down in a covered underpass: the top view blends into a low 3rd-person view
             o_ = sim.car if sim.mode == "car" else sim.walker
             if o_ is not None:
                 cam_t = selfie.tunnel_cam(cam, o_, world, dt)
@@ -2832,12 +2915,17 @@ def main():
         elif ch_on:
             cam, rect = selfie.chase(sim, world, dt)
             Hc = 0.0
-        sf_on = sf_on or ch_on or tun_
+        elif cp_on:
+            cam = cockpit.camera(world)
+            r_ = selfie_mod.VIEW * 1.35
+            rect = fx - r_, fy - r_, fx + r_, fy + r_
+            Hc = 0.0
+        sf_on = sf_on or street_on or tun_
         insp.sample(sim, t_game)
         if insp.active:
             insp.collect(sim, cam, sw, sh)
             insp.handle_click(sim, sw, sh, t_game)
-        if cfg["scale"] == 0 and sf_on:             # the free cameras too: orientation and sideways position on the pixel lattice, the rest as a shift
+        if cfg["scale"] == 0 and sf_on and not cp_on:  # driver's eye and dashboard must stay aligned
             cam, shf_ = present_mod.snap_cam(cam, sw, sh)
             present.set_shift(*shf_)
         near_sv = 0.1
@@ -2845,6 +2933,8 @@ def main():
             o_ = sim.car if sim.mode == "car" and sim.car is not None else sim.walker
             if o_ is not None:
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
+        if cp_on:
+            near_sv = 0.13
         sim.view_rect = None if sf_on else (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate
         if sf_on:
             cfx_, cfz_ = cam.target.x - cam.position.x, cam.target.z - cam.position.z
@@ -2853,16 +2943,16 @@ def main():
         else:
             sim.cam_fwd = None
         sim.shoot_rect = None if sf_on else (rect[0], rect[1], rect[2], rect[3])      # police fire only from inside this (actors.on_camera)
-        popups.street = ch_on
+        popups.street = street_on
         # ------------------------------------------------ streaming
         lod = ppm >= LOD_PPM
         lite_ = ()
         av_ = sim.car if sim.mode == "car" else sim.walker
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
-        if ch_on:                                  # street view: chunks out to 1.35x the full-detail radius, FarView + buildinglod seamlessly take over beyond
+        if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = selfie_mod.VIEW * 1.35, selfie_mod.VIEW
-            wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=cam)
+            wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
             renderer.view_far = 2600.0 if flying_ else 850.0
@@ -2926,7 +3016,14 @@ def main():
                 rl.rl_set_clip_planes(*renderer._clip)
         # ------------------------------------------------ draw
         rl.begin_drawing()
-        dof_on = bool(cfg.get("dof")) and sf_on                 # depth of field: the free 3D views only
+        dof_on = bool(cfg.get("dof")) and sf_on and not cp_on   # the driver needs a sharp view of the road
+        cp_covered = cp_on and selfie.tunnel(world, sim.car)[0] > 0.2
+        cp_sun = None
+        if cp_on:
+            renderer.indoor = None
+            guard.run("mirrors", cockpit.mirror_pass, renderer, sim, selfie, night, wx, t_game, frame_start)
+            if not cp_covered:
+                cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh)
         present.begin(dof_on)
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
@@ -2935,8 +3032,13 @@ def main():
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
             elif sf_on:
                 sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain)
-                guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
-                if not ch_on or wx.rain > 0.05:
+                if cp_sun is not None:
+                    sp_, sk_ = cp_sun
+                    rl.draw_circle_gradient(sp_, sh * 0.030, rl.Color(255, 195, 115, int(160 * sk_)), rl.BLANK)
+                    rl.draw_circle_v(sp_, sh * 0.007, rl.Color(255, 232, 175, 240))
+                guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
+                          sim.car if cp_on else None)
+                if not street_on or wx.rain > 0.05:
                     selfie.haze(sf_hy, sim.clock.dark, sw, wx.rain, wx.cloud)
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
@@ -2970,7 +3072,7 @@ def main():
                 present.ui_layer()
             if indoor_:
                 guard.run("mall_labels", gtc.labels, cam, sw, sh)
-            guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if ch_on and sim.mode == "car" else None)
+            guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if street_on and sim.mode == "car" else None)
             guard.run("gains", gains.draw, cam, (sw - 230, 26))
             guard.run("players", draw_players, sim, cam, sw, sh)
             guard.run("copglow", wantedhud.draw_glow, cop_glows, cam, sw, sh, t_game)
@@ -2978,6 +3080,9 @@ def main():
                 guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "blit")
                 guard.run("voicehud", lobby_mod.draw_voice_hud, mpg.ses, sw, sh, 20 + faces.reserve(cfg, 1 + len(sim.mp_view["players"]) if sim.mp_view else 0))
             guard.run("waypoint", draw_waypoint, hud, sim, cam, sw, sh)
+            if sim.missions.enabled and not indoor_ and not selfie.active and not show_map:
+                guard.run("mission arrow", draw_waypoint, hud, sim, cam, sw, sh, True)
+                guard.run("mission markers", mission_view.world_icons, sim.missions, sim, cam, sw, sh, t_game)
             guard.run("escapes", draw_escape_markers, sim, cam, sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
             guard.run("mall_doors", gtc.markers, sim, cam, sw, sh)
@@ -3010,8 +3115,13 @@ def main():
                 prompt_big = True
             if sim.mode == "foot" and sim.walker and sim.walker.health <= 0 and sim.walker.cause != "fight":
                 prompt = TXT("main.0048")
+            elif not busy_ and not show_map and sim.missions.enabled and (mission_prompt := sim.missions.prompt(sim)):
+                prompt, prompt_big, hud.prompt_dim = mission_prompt, True, False
             pending = sum(1 for k_ in wanted[:30] if k_ not in streamer.ground)
             present.ui_layer()                          # from here on the HUD: its own layer, never shifted
+            if cp_on and cockpit.dash is not None:
+                guard.run("cockpit", cockpit.draw, sw, sh, sim.clock, wx, t_game, dt, cp_sun, cp_covered,
+                          inp.get("handbrake", False), cfg.get("car_wear_k", 0.2))
             if sf_on and selfie.active:
                 selfie.overlay(sw, sh)
             elif encounter_menu is None:
@@ -3021,13 +3131,14 @@ def main():
                                          encounter_menu.pending is not None)
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
             if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
-                guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None, ppm, prompt_big)
+                guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
+                          ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)
             if not selfie.active and sim.mode == "car" and sim.car is not None:
                 radio_view.widget(keys=False, station_keys=False)
             vs_ = spk.status()
             if vs_:
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))
-            if cfg["show_fps"] and not selfie.active:
+            if cfg["show_fps"] and not selfie.active and not test_cockpit:
                 import hudkit as _hk
                 _hm = _hk.get_style()["mode"]
                 fps_text = f"{rl.get_fps()} FPS"
@@ -3057,6 +3168,8 @@ def main():
                 hit_exit, _ = _hk.top_button(lbl_exit, x_exit, 12, 34, 18, min_w=112)
                 if hit_exit:
                     present.pending_quit = True
+                if not busy_ and not insp.active and mission_view.hud(sim.missions, sw, sh, x_menu - 152, show_map):
+                    sim.missions.review()
         finally:
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:
@@ -3143,6 +3256,7 @@ def main():
             break
     if mpg is not None:
         mpg.ses.leave()
+    mission_briefing.unload()
     spk.dead = True
     if aud.dry:
         for (nm_, src_), n_ in sorted(aud.stats.items()):
@@ -3175,6 +3289,7 @@ def main():
     if night.lm is not None:
         night.lm.close()
     carwear.close()
+    cockpit.close()
     surfacepack.close()
     rl.close_window()
     # normal exit: hard-exit so no lingering non-daemon thread or child process keeps python (and the console window) alive

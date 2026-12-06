@@ -24,6 +24,8 @@ def capture(sim, cfg):
                  "fuel": getattr(c, "fuel", 1.0)}}
     if wk is not None:
         d["walker"] = {"x": wk.x, "y": wk.y, "h": wk.h, "health": wk.health, "weapon": wk.weapon, "guns": dict(wk.guns)}
+    if (missions := getattr(sim, "missions", None)) is not None:
+        d["side_quests"] = missions.save(sim)
     return d
 
 
@@ -61,6 +63,8 @@ def restore(sim, cfg, d):
     """Apply a save to a running Sim.  Returns (x, y) to snap the camera to."""
     import actors
     import characters
+    if (missions := getattr(sim, "missions", None)) is not None:
+        missions.clear_entities(sim)
     sim.lik = d["lik"]
     characters.set_hero(sim.lik)
     sim.money = d["money"]
@@ -83,6 +87,8 @@ def restore(sim, cfg, d):
     c.dirty = True
     c.model = None
     c.name = actors.CAR_NAMES[c.kind]
+    if missions is not None:
+        missions.restore(sim, d.get("side_quests"))
     if d["mode"] == "foot" and d.get("walker"):
         w = d["walker"]
         wk = actors.Walker(w["x"], w["y"], w["h"])
@@ -119,6 +125,9 @@ def new_character(sim, i):
 
 def reset_world(sim, seed):
     """Forget the old run: emergency calls and their vehicles, traffic, pedestrians, player position; reseed everything."""
+    if (missions := getattr(sim, "missions", None)) is not None:
+        missions.clear_entities(sim)
+        missions.reset()
     sv = sim.services
     for j in list(sv.jobs):
         sv._abort(j)

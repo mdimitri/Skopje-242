@@ -69,6 +69,9 @@ BUST_LABELS = {"assault": "Напад врз граѓанин", "ko": "Нока�
                "kill_soldier": "Убиство на војник", "cop_car": "Кражба на полициски автомобил",
                "wreck_cop": "Уништување на полициско возило", "blast": "Предизвикување на експлозија"}
 COOL = {"gunfire": 2.0, "crash": 4.0, "blast": 2.0, "cop_car": 5.0, "assault_cop": 2.5, "assault_soldier": 2.5, "kill": 0.4}
+CRIMES.update({"quest_theft": (25.0, False, False), "quest_fraud": (30.0, False, False),
+               "quest_damage": (32.0, False, False)})
+BUST_LABELS.update({"quest_theft": "Кражба", "quest_fraud": "Измама", "quest_damage": "Оштетување имот"})
 HOSTILE = ("gunfire", "assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "cop_car", "wreck_cop", "blast")
 COP_SIDE = ("assault_cop", "kill_cop", "assault_soldier", "kill_soldier", "theft_police", "cop_car", "wreck_cop")   # the victim is the police: they know at once
 

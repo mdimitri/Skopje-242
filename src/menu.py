@@ -293,7 +293,6 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (4, Row("slider", TXT("menu.0015"), "zoom_walk", lo=0.4, hi=2.4, fmt=mz(60.0, 3.64 / 0.6), note=TXT("menu.0016"))),
         (4, Row("slider", TXT("menu.0017"), "zoom_car", lo=0.4, hi=2.4, fmt=mz(100.0, 0.97 / 0.6))),
         (4, Row("slider", TXT("menu.0018"), "shake", lo=0.0, hi=2.0, fmt=pct)),
-        (4, Row("toggle", "Гледна точка од улица", "debug_chase", note="камера ниско зад ликот, на ниво на улицата")),
         (4, H("Возење")),
         (4, Row("toggle", "Помош за држење на лентата", "lane_assist", note="те враќа во средина на лентата кога возиш право и не управуваш; веднаш престанува штом ќе управуваш, сопираш или лизгаш")),
         (4, Row("choice", "Јачина на помошта за лентата", "lane_assist_str", ["Нежна", "Средна", "Силна"], bar=True)),

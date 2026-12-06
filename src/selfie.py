@@ -43,7 +43,6 @@ class Selfie:
         self.clouds = [(az, el, sz, sorted((ox, 0.0, (0.6 + 0.4 * (1 - abs(ox))) * r) for ox, _oy, r in puffs)) for az, el, sz, puffs in self.clouds]
         self.stars = [(self.rng.uniform(0, math.tau), self.rng.uniform(0.05, 0.9), self.rng.uniform(0.4, 1.0)) for _ in range(190)]
         self.phrase = ""
-        self.yaw = 0.0
         self.cam = None
         self.flash = 0.0
         self.saved_dir = ""
@@ -72,7 +71,6 @@ class Selfie:
         az = wk.az if wk.az is not None else world.ground_y(wk.x, wk.y)
         px, pz = wk.x + math.cos(ang) * d, wk.y + math.sin(ang) * d
         eye = az + 1.62 + 0.08 * math.sin(s * 5.0)
-        self.yaw = math.atan2(wk.y - pz, wk.x - px)
         cam = rl.Camera3D(V3(px, eye, pz), V3(wk.x, az + 1.52, wk.y), UP, FOVY, rl.CAMERA_PERSPECTIVE)
         rect = (wk.x - VIEW, wk.y - VIEW, wk.x + VIEW, wk.y + VIEW)
         return cam, rect
@@ -124,7 +122,6 @@ class Selfie:
         d = (hd - getattr(self, "th_", hd) + math.pi) % math.tau - math.pi
         self.th_ = getattr(self, "th_", hd) + d * (-math.expm1(-3.0 * dt))
         h = self.th_
-        self.yaw = h
         az = o.az if o.az is not None else world.ground_y(o.x, o.y)
         P = (o.x - math.cos(h) * 7.0, az + 2.7, o.y - math.sin(h) * 7.0)      # 4.4 m headroom: well under the ceiling
         T = (o.x + math.cos(h) * 3.0, az + 1.0, o.y + math.sin(h) * 3.0)
@@ -135,7 +132,7 @@ class Selfie:
                            UP, m(cam.fovy, FOVY * 1.12), rl.CAMERA_PERSPECTIVE)
 
     def chase(self, sim, world, dt):
-        """Debug street-level chase camera: slightly behind and above the avatar (or car), looking where it faces."""
+        """Street-level chase camera: slightly behind and above the avatar or car."""
         o = sim.car if sim.mode == "car" else sim.walker
         tgt = o.h
         d = (tgt - getattr(self, "cy_", tgt) + math.pi) % math.tau - math.pi
@@ -161,7 +158,6 @@ class Selfie:
         up += max(lp, 0.0) * back
         lift = max(-lp, 0.0) * 30.0                     # mouse up: the camera tilts up towards the sky
         ind = getattr(o, "indoor", None)
-        self.yaw = h
         px, pz = o.x - math.cos(h) * back, o.y - math.sin(h) * back
         cy_ = az + up
         if ind is not None:                                # in the mall: its own walls and ceiling
@@ -212,7 +208,8 @@ class Selfie:
         rx_, ry_, rz_ = rx_ / rn_, ry_ / rn_, rz_ / rn_
         ux_, uy_, uz_ = ry_ * fz_ - rz_ * fy_, rz_ * fx_ - rx_ * fz_, rx_ * fy_ - ry_ * fx_
         fpx_ = (sh * 0.5) / math.tan(math.radians(cam.fovy) * 0.5)
-        dx_, dz_ = math.cos(self.yaw) * 4000.0, math.sin(self.yaw) * 4000.0
+        yaw = math.atan2(fz_, fx_)
+        dx_, dz_ = math.cos(yaw) * 4000.0, math.sin(yaw) * 4000.0
         zc_ = dx_ * fx_ + dz_ * fz_
         hz_raw = sh * 0.5 - ((dx_ * ux_ + dz_ * uz_) * (fpx_ / zc_)) if zc_ > 0.1 else -3.0 * sh
         hz = max(-3.0 * sh, min(4.0 * sh, hz_raw))   # true horizon: sky objects hang off it
@@ -226,10 +223,10 @@ class Selfie:
             hor = _mix(hor, _mix((132, 140, 152), (28, 34, 48), dark), ov * 0.85)
         rl.draw_rectangle_gradient_v(0, 0, sw, hy, rl.Color(*top, 255), rl.Color(*hor, 255))
         rl.draw_rectangle(0, hy, sw, sh - hy, rl.Color(*hor, 255))
-        hfov = 2 * math.atan(math.tan(math.radians(FOVY) / 2) * sw / sh)
+        hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
         ppr = sw / (2 * math.tan(hfov / 2))                           # pixels per radian near the centre
         def sx(az):
-            d = (az - self.yaw + math.pi) % math.tau - math.pi
+            d = (az - yaw + math.pi) % math.tau - math.pi
             return None if abs(d) > hfov * 0.7 else sw / 2 + math.tan(d) * ppr
         def ey(el):                                               # screen y of an elevation (el*0.6 rad above the horizon)
             return hz - math.tan(el * 0.6) * ppr
@@ -238,7 +235,7 @@ class Selfie:
             a = int(255 * min(1.0, (dark - 0.35) * 2.0))
             RL.rlSetTexture(0)
             RL.rlBegin(RL.RL_QUADS)
-            yaw_ = self.yaw
+            yaw_ = yaw
             hfov_lim = hfov * 0.7
             hsw = sw * 0.5
             tau_, pi_ = math.tau, math.pi

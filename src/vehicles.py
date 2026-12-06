@@ -284,6 +284,11 @@ ENGINE_VOLUME = 1.5              # every engine plays this much past its 0..1 vo
 STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
 STRIPED_NIGHT_VOLUME = 3.0       # after dark it opens its exhaust: louder still, rougher (lower) and popping
 NIGHT = 0.35                     # clock darkness from which striped cars light their underglow and open their exhausts
+
+
+def headlights(body, dark):
+    override = getattr(body, "headlights", None)
+    return dark > 0.02 if override is None else override
 # underglow colours: magenta, cyan, green, violet, blue, orange, red, yellow, pink, turquoise, ice white
 NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 255), (255, 110, 20), (255, 25, 25),
         (255, 225, 20), (255, 110, 150), (20, 255, 175), (215, 235, 255))

@@ -342,6 +342,7 @@ class Renderer:
         self.drawn_chunks = 0
         self.drawn_meshes = 0
         self.frustum = None
+        self._hidden_car = None
         self.mb = modelpool.Builder()             # new car / person models made on other cores
         self.car_lods = {}                        # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
 
@@ -902,8 +903,9 @@ class Renderer:
         fr = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
         self.farview.prepare(fk, fr, self.view_far - 100)
 
-    def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False):
+    def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None):
         self._built = 0
+        self._hidden_car = hidden_car
         self._collect_models(4)
         self._ppm = ppm
         self._far_overview = far_overview
@@ -926,7 +928,7 @@ class Renderer:
             lod = ppm >= LOD_PPM
             drawn = 0
             missing = not lod
-            fr = self.frustum = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
+            fr = self.frustum = Frustum(cam, aspect or rl.get_render_width() / max(1, rl.get_render_height()), far_)
             gsph = st.gsph
             ind = getattr(self, "indoor", None)
             if ind is not None:                            # inside the GTC mall: only its hall and the actors are drawn
@@ -1481,6 +1483,10 @@ class Renderer:
             if not (rx0 < bx_ < rx1 and ry0 < by_ < ry1):
                 continue
             gy = b.az if b.az is not None else w.ground_y(bx_, by_)
+            if b is self._hidden_car:
+                d_ = dims[b.kind]
+                sh.append((bx_, by_, b.h, d_[0] * 0.5, d_[1] * 0.5, 80, gy, d_[4]))
+                continue
             if fr is not None:
                 dx_, dy_, dz_ = bx_ - fpx_, gy + 2.0 - fpy_, by_ - fpz_
                 zc_ = dx_ * ffx + dy_ * ffy + dz_ * ffz
@@ -1520,6 +1526,9 @@ class Renderer:
                            actors._heli_floor(b, w) if b.kind in vehicles.FLY else gy, d_[4]))
         # peds
         peds = []
+        if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
+            from missions.view import contact_meshes
+            peds.extend(contact_meshes(missions, rect, t))
         hose_crew = {id(c) for j in getattr(getattr(sim, "services", None), "jobs", ())
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
         far2 = 90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18)
@@ -1800,7 +1809,7 @@ class Renderer:
         # the player's marker shines through the bridge deck when they are underneath it
         if sim.mode == "foot" and sim.walker is not None and sim.walker.az is not None:
             mx, mz, maz = sim.walker.x, sim.walker.y, sim.walker.az
-        elif sim.mode == "car" and sim.car is not None and sim.car.az is not None:
+        elif sim.mode == "car" and sim.car is not None and sim.car is not self._hidden_car and sim.car.az is not None:
             mx, mz, maz = sim.car.x, sim.car.y, sim.car.az
         else:
             return

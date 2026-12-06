@@ -6,7 +6,7 @@ cd /d "%~dp0"
 set /p PY=<".runtime\python.txt"
 set /p WORLD=<".runtime\world.txt"
 "%PY%" -m pip install --disable-pip-version-check pyinstaller || exit /b 1
-"%PY%" -m PyInstaller --noconfirm --onedir --name Skopje242 --paths src --paths . --hidden-import smart_editor --hidden-import smartEditor --add-data "smartEditor\profile.json;smartEditor" --collect-all pyray --collect-all raylib src\main.py || exit /b 1
+"%PY%" -m PyInstaller --noconfirm --onedir --name Skopje242 --paths src --paths . --hidden-import smart_editor --hidden-import smartEditor --add-data "smartEditor\profile.json;smartEditor" --add-data "missions\*.md;missions" --add-data "missions\catalog.json;missions" --add-data "assets\side quests;assets\side quests" --add-data "assets\interiors;assets\interiors" --collect-all pyray --collect-all raylib src\main.py || exit /b 1
 mkdir dist\Skopje242\data\cache 2>nul
 xcopy /E /I /Y "%WORLD%" dist\Skopje242\data\cache\world >nul
 echo @echo off> dist\Skopje242\play.bat

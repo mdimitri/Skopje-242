@@ -434,12 +434,6 @@ class Stage:
             want_pitch = 0.16 + self.orbit_pitch
             want_yaw = 0.42 + math.sin(self.t * 0.42) * 0.32 + self.orbit_offset
             want_fov = 36.0
-        elif cur_key == "debug_chase":
-            want_tx, want_ty = 0.0, 1.15
-            if cfg.get("debug_chase", False):
-                want_dist, want_pitch, want_yaw, want_fov = 4.8, 0.14 + self.orbit_pitch, math.pi + self.orbit_offset, 44.0
-            else:
-                want_dist, want_pitch, want_yaw, want_fov = 11.2, 0.85 + self.orbit_pitch, 0.2 + self.orbit_offset, 38.0
         elif cur_key == "zoom_car":
             want_tx, want_ty = 0.0, 0.86
             want_dist = 8.0 / max(0.45, min(2.2, float(cfg.get("zoom_car", 1.0))))
