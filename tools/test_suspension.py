@@ -7,6 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 import actors
+import cockpit
 import suspension
 import vehicles
 
@@ -78,7 +79,7 @@ def test_physics_responses():
     for _ in range(35):
         suv.step(dt, a_lon=0.0, a_lat=10.0, gz=0.0, road_pitch=0.0, vf=12.0)
         bike.step(dt, a_lon=0.0, a_lat=8.0, gz=0.0, road_pitch=0.0, vf=10.0)
-    assert suv.r < -0.08, f"expected SUV to roll outward (left, r<0) on right turn, got r={suv.r}"
+    assert -0.14 < suv.r < -0.055, f"expected toned-down SUV outward roll on right turn, got r={suv.r}"
     assert bike.r > 0.12, f"expected bike to lean inward (right, r>0) on right turn, got r={bike.r}"
 
     # 4. Curb climb on front-right corner: compresses heave, kicks nose up and leans left
@@ -139,8 +140,63 @@ def test_player_only_scope():
     assert sim.mode == "foot"
 
 
+def test_cockpit_motion_and_coverage():
+    cp = cockpit.Cockpit(ROOT)
+    car = actors.Body(0.0, 0.0, 0.0, cockpit.YUGO, 0)
+    car.susp = suspension.Suspension(car.kind, car.color, 0.0)
+    cp.select(car)
+    sw, sh = 1920.0, 1080.0
+
+    # At rest
+    dx, dy, rot, zoom = cp._motion(sw, sh)
+    assert dx == 0.0 and dy == 0.0 and rot == 0.0 and abs(zoom - 1.035) < 1e-6
+
+    # Acceleration: zooms out slightly and shifts up
+    car.susp.p, car.susp.r, car.susp.z = 0.08, 0.0, 0.0
+    dx, dy, rot, zoom_acc = cp._motion(sw, sh)
+    assert zoom_acc < 1.035 and dy < 0.0
+
+    # Braking: zooms in slightly and shifts down
+    car.susp.p, car.susp.r, car.susp.z = -0.09, 0.0, 0.0
+    dx, dy, rot, zoom_brk = cp._motion(sw, sh)
+    assert zoom_brk > 1.035 and dy > 0.0
+
+    # Right turn (susp.r < 0): cabin tilts CCW (rot < 0) and shifts right (dx > 0)
+    car.susp.p, car.susp.r, car.susp.z = 0.0, -0.09, 0.0
+    dx, dy, rot, _ = cp._motion(sw, sh)
+    assert rot < 0.0 and dx > 0.0
+
+    # Worst-case viewport corner coverage: no screen corner ever falls outside the interior plate
+    for yaw in (-cockpit.LOOK_LIMIT, cockpit.LOOK_LIMIT):
+        cp.yaw = yaw
+        plate = cp._plate(sw, sh)
+        for p_val in (-0.15, 0.15):
+            for r_val in (-0.15, 0.15):
+                for z_val in (-0.15, 0.15):
+                    car.susp.p, car.susp.r, car.susp.z = p_val, r_val, z_val
+                    dx, dy, rot, zoom = cp._motion(sw, sh)
+                    a = math.radians(-rot)
+                    ca, sa = math.cos(a), math.sin(a)
+                    for sx, sy in ((0.0, 0.0), (sw, 0.0), (0.0, sh), (sw, sh)):
+                        vx = (sx - (sw * 0.5 + dx)) / zoom
+                        vy = (sy - (sh * 0.5 + dy)) / zoom
+                        wx = sw * 0.5 + vx * ca - vy * sa
+                        wy = sh * 0.5 + vx * sa + vy * ca
+                        assert plate.x <= wx <= plate.x + plate.width, (
+                            f"horizontal edge exposed: wx={wx} not in [{plate.x}, {plate.x + plate.width}]"
+                        )
+                        assert plate.y <= wy <= plate.y + plate.height, (
+                            f"vertical edge exposed: wy={wy} not in [{plate.y}, {plate.y + plate.height}]"
+                        )
+
+    # GPS rect stays finite and inside screen
+    gps = cp.gps(sw, sh)
+    assert 0 < gps.x < sw and 0 < gps.y < sh and gps.width > 0 and gps.height > 0
+
+
 if __name__ == "__main__":
     test_profiles()
     test_physics_responses()
     test_player_only_scope()
+    test_cockpit_motion_and_coverage()
     print("OK: all suspension tests passed")

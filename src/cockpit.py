@@ -161,9 +161,10 @@ class Cockpit:
         ground = car.az if car.az is not None else world.ground_y(car.x, car.y)
         susp = car.susp
         heave, pitch, roll = (susp.z, susp.p, susp.r) if susp is not None else (0.0, 0.0, 0.0)
-        eye = ground + 1.17 + heave
-        attitude = car.pitch + pitch
-        bank = car.roll + roll
+        # Keep the 3D view mostly fixated on the road while the interior overlay carries cabin motion.
+        eye = ground + 1.17 + heave * 0.25
+        attitude = car.pitch + pitch * 0.20
+        bank = car.roll + roll * 0.16
         return _camera(car, eye, -0.24, -0.42 + self.yaw * 0.12, car.h + self.yaw,
                        attitude - 0.13, bank, 48.0)
 
@@ -224,14 +225,38 @@ class Cockpit:
             renderer.view_far, renderer.far_keys = far, keys
 
     def _plate(self, sw, sh):
-        return rl.Rectangle(sw * (-0.045 - 0.112 * self.yaw), 0, sw * 1.09, sh)
+        return rl.Rectangle(sw * (-0.075 - 0.112 * self.yaw), -0.045 * sh, sw * 1.15, sh * 1.09)
+
+    def _motion(self, sw, sh):
+        """Interior plate (dx, dy, rot_deg, zoom) from suspension: tilts, shifts and zooms slightly while eyes stay on the road."""
+        susp = self.car.susp if self.car is not None else None
+        if susp is None:
+            return 0.0, 0.0, 0.0, 1.035
+        rot_deg = max(-2.2, min(2.2, math.degrees(susp.r * 0.45)))
+        dx = max(-0.018, min(0.018, -susp.r * 0.16)) * sw
+        dy = max(-0.014, min(0.014, -susp.p * 0.14 - susp.z * 0.09)) * sh
+        zoom = 1.035 * (1.0 + max(-0.018, min(0.028, -susp.p * 0.28)))
+        return dx, dy, rot_deg, zoom
+
+    def _cam2d(self, sw, sh):
+        dx, dy, rot_deg, zoom = self._motion(sw, sh)
+        return rl.Camera2D(rl.Vector2(sw * 0.5 + dx, sh * 0.5 + dy),
+                           rl.Vector2(sw * 0.5, sh * 0.5), rot_deg, zoom)
 
     @staticmethod
     def _box(plate, x, y, w, h):
-        return rl.Rectangle(plate.x + x * plate.width, y * plate.height, w * plate.width, h * plate.height)
+        return rl.Rectangle(plate.x + x * plate.width, plate.y + y * plate.height, w * plate.width, h * plate.height)
 
     def gps(self, sw, sh):
-        return self._box(self._plate(sw, sh), 0.6925, 0.669, 0.0735, 0.0735)
+        box = self._box(self._plate(sw, sh), 0.6925, 0.669, 0.0735, 0.0735)
+        dx, dy, rot_deg, zoom = self._motion(sw, sh)
+        cx, cy = box.x + box.width * 0.5 - sw * 0.5, box.y + box.height * 0.5 - sh * 0.5
+        a = math.radians(rot_deg)
+        ca, sa = math.cos(a), math.sin(a)
+        nx = sw * 0.5 + dx + (cx * ca - cy * sa) * zoom
+        ny = sh * 0.5 + dy + (cx * sa + cy * ca) * zoom
+        w, h = box.width * zoom, box.height * zoom
+        return rl.Rectangle(nx - w * 0.5, ny - h * 0.5, w, h)
 
     def sun(self, cam, world, hour, wx, sw, sh):
         direction, elevation = sunshadow.sun_at(hour)
@@ -257,28 +282,18 @@ class Cockpit:
 
     def draw(self, sw, sh, clock, wx, now, dt, sun, covered, handbrake, wear):
         plate = self._plate(sw, sh)
+        cam2d = self._cam2d(sw, sh)
         rain = 0.0 if covered else wx.rain
         self.rain += (rain - self.rain) * -math.expm1(-1.7 * dt)
         cycle = 0.25 + 0.90 * rain
         self.wiper = (self.wiper + cycle * dt) % 1.0 if rain > 0.05 or 0 < self.wiper < 0.72 else 0.0
         pos = min(self.wiper / 0.36, (0.72 - self.wiper) / 0.36)
         angle = WIPE_START + WIPE_SWEEP * (1.0 - math.cos(math.pi * max(0.0, pos))) * 0.5
-        # Blades have a rubber edge and a lighter stamped arm.
-        for x in PIVOTS:
-            pivot = self._box(plate, x, PIVOT_Y, 0, 0)
-            vx = math.cos(angle) * plate.width / ASPECT
-            vy = -math.sin(angle) * sh
-            start = rl.Vector2(pivot.x, pivot.y)
-            joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
-            a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
-            b = rl.Vector2(pivot.x + vx * 0.487, pivot.y + vy * 0.487)
-            rl.draw_line_ex(start, joint, sh * 0.0040, DIAL)
-            rl.draw_line_ex(start, joint, sh * 0.0018, rl.Color(52, 55, 55, 255))
-            rl.draw_line_ex(a, b, sh * 0.0058, rl.Color(9, 12, 13, 255))
         sx, sy, strength = -1.0, -1.0, 0.0
         if sun is not None and not covered:
             point, strength = sun
-            sx, sy = (point.x - plate.x) / plate.width, point.y / sh
+            wp = rl.get_screen_to_world_2d(point, cam2d)
+            sx, sy = (wp.x - plate.x) / plate.width, (wp.y - plate.y) / plate.height
             if not (0.08 + 0.105 * sy < sx < 0.93 - 0.105 * sy and 0.045 < sy < 0.63):
                 strength = 0.0
         tint = rl.Color(int(255 - clock.dark * 113), int(255 - clock.dark * 101), int(255 - clock.dark * 71), 255)
@@ -286,12 +301,28 @@ class Cockpit:
         self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
         rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
-        rl.begin_shader_mode(self.glass)
-        _texture(self.dash, plate, tint)
-        rl.end_shader_mode()
-        self._mirrors(plate, tint)
-        self._cluster(plate, clock, now, handbrake)
-        self._steering(plate, tint)
+        rl.begin_mode_2d(cam2d)
+        try:
+            # Blades have a rubber edge and a lighter stamped arm.
+            for x in PIVOTS:
+                pivot = self._box(plate, x, PIVOT_Y, 0, 0)
+                vx = math.cos(angle) * plate.width / ASPECT
+                vy = -math.sin(angle) * plate.height
+                start = rl.Vector2(pivot.x, pivot.y)
+                joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
+                a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
+                b = rl.Vector2(pivot.x + vx * 0.487, pivot.y + vy * 0.487)
+                rl.draw_line_ex(start, joint, plate.height * 0.0040, DIAL)
+                rl.draw_line_ex(start, joint, plate.height * 0.0018, rl.Color(52, 55, 55, 255))
+                rl.draw_line_ex(a, b, plate.height * 0.0058, rl.Color(9, 12, 13, 255))
+            rl.begin_shader_mode(self.glass)
+            _texture(self.dash, plate, tint)
+            rl.end_shader_mode()
+            self._mirrors(plate, tint)
+            self._cluster(plate, clock, now, handbrake)
+            self._steering(plate, tint)
+        finally:
+            rl.end_mode_2d()
 
     def _mirrors(self, plate, tint):
         box = self._box

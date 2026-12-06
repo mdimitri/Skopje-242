@@ -131,7 +131,8 @@ def profile(kind, color=0):
     max_z_up = min(max_z_up, 0.38 * clearance)
     max_p = min(max_p, math.atan2(0.75 * clearance, max(0.8, L * 0.45)))
     if not lean_in:
-        max_r = min(max_r, math.atan2(0.82 * clearance, max(0.4, W * 0.48)))
+        roll_gain *= 0.70
+        max_r = min(max_r * 0.70, math.atan2(0.82 * clearance, max(0.4, W * 0.48)))
 
     prof = Profile(
         wn_z, zeta_z, wn_p, zeta_p, wn_r, zeta_r, squat, dive, roll_gain,
@@ -183,22 +184,22 @@ class Suspension:
                 self.vz -= k * 0.55
                 self.vp += k * 0.90
                 if not pr.lean_in:
-                    self.vr -= k * 1.10
+                    self.vr -= k * 0.77
             if curb_hits & 2:  # front-left
                 self.vz -= k * 0.55
                 self.vp += k * 0.90
                 if not pr.lean_in:
-                    self.vr += k * 1.10
+                    self.vr += k * 0.77
             if curb_hits & 4:  # rear-right
                 self.vz -= k * 0.50
                 self.vp -= k * 0.80
                 if not pr.lean_in:
-                    self.vr -= k * 1.00
+                    self.vr -= k * 0.70
             if curb_hits & 8:  # rear-left
                 self.vz -= k * 0.50
                 self.vp -= k * 0.80
                 if not pr.lean_in:
-                    self.vr += k * 1.00
+                    self.vr += k * 0.70
 
         # Landing compression when returning to the ground from air.
         if landing_imp > 0.25:
