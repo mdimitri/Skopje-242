@@ -143,6 +143,12 @@ class Missions:
     def step(self):
         return self.current()["tasks"][self.active["index"]] if self.active else None
 
+    def carried_item(self):
+        """Return the 3D item_id currently carried by the player, or None."""
+        if not self.enabled or not self.active:
+            return None
+        return self.active.get("carried")
+
     def destination(self):
         task = self.step()
         if not self.enabled or task is None:
@@ -239,7 +245,7 @@ class Missions:
             self.finish(sim)
             return
         self.active = {k: v for k, v in run.items()
-                       if k in ("id", "index", "committed", "route", "loan", "chased")}
+                       if k in ("id", "index", "committed", "route", "loan", "chased", "carried")}
         self.active["index"] += 1
         self.review()
 
@@ -334,6 +340,11 @@ class Missions:
         else:
             if task.get("give"):
                 self.give(sim, task["give"])
+            elif kind == "get":
+                from .items import item_for_task
+                item_id = item_for_task(self.active["id"], self.active["index"], task)
+                if item_id:
+                    self.active["carried"] = item_id
             if kind in ("tool", "crime") and task.get("crime"):
                 self.crime(sim, task["crime"], *self.destination()[:2])
             self.advance(sim)

@@ -45,8 +45,10 @@ class Weather:
         """mode: 0 = off (clear), 1 = automatic cycle, 2 = always rain."""
         dt = max(0.0, min(0.25, float(dt)))
         if mode == 0:
+            rate = 1.0
             tgt_c, tgt_r, self.phase = 0.0, 0.0, "clear"
         elif mode == 2:
+            rate = 1.0
             tgt_c, tgt_r, self.phase = 1.0, 0.85, "rain"
         else:
             # Advance with game time (clamped so 0x clock still drifts gently, fast clock doesn't strobe)
@@ -62,19 +64,19 @@ class Weather:
                 acc += dur
 
         # Smooth transitions (fast ramp when forced to Always Rain in menu)
-        k = min(1.0, dt * (1.2 if mode == 2 else 0.28))
+        k = min(1.0, dt * (1.2 if mode == 2 else 0.34))
         self.cloud += (tgt_c - self.cloud) * k
-        self.rain += (tgt_r - self.rain) * min(1.0, dt * (1.5 if mode == 2 else 0.35))
-        if self.rain > 0.05:
-            # Puddles form gradually as natural rain progresses (fast when forced to Always Rain)
-            wet_rate = 0.85 if mode == 2 else 0.06
-            self.wetness = min(1.0, self.wetness + dt * wet_rate * self.rain)
+        self.rain += (tgt_r - self.rain) * min(1.0, dt * (1.5 if mode == 2 else 0.48))
+        if self.rain > 0.03:
+            # Puddles start forming quickly after rain begins and scale with weather cycle speed
+            wet_rate = 0.85 if mode == 2 else 0.095 * max(1.0, rate)
+            self.wetness = min(1.0, self.wetness + dt * wet_rate * (0.55 + 0.45 * self.rain))
         else:
             # Sun dries puddles faster by day; at night they dry ~3x slower
             if mode == 0:
                 dry = 0.85
             else:
-                dry = 0.045 * (1.0 - 0.45 * self.cloud) * (1.0 - 0.70 * float(dark))
+                dry = 0.045 * max(0.8, rate * 0.65) * (1.0 - 0.45 * self.cloud) * (1.0 - 0.70 * float(dark))
             self.wetness = max(0.0, self.wetness - dt * dry)
 
         if self.cloud < 0.002:
@@ -283,13 +285,18 @@ def _smoothstep(e0, e1, x):
 
 def puddle_at(x, z, wet):
     """Exact CPU mirror of GLSL SOLID_FS road puddle core (0..1) so cars only splash strongly in puddles."""
-    if wet <= 0.15:
+    if wet <= 0.02:
         return 0.0
     macro = _pn_val(x * 0.0018 + 3.7, z * 0.0018 - 5.1) * 0.65 + _pn_val(x * 0.0062 - 8.3, z * 0.0062 + 4.4) * 0.35
     scale = 0.15
-    n = (_pn_val(x * scale, z * scale) * 0.46
-         + _pn_val(x * scale * 2.4 + 11.3, z * scale * 2.4 + 11.3) * 0.27
-         + _pn_val(x * scale * 5.7 + 27.9, z * scale * 5.7 + 27.9) * 0.17
-         + _pn_val(x * scale * 13.0 + 51.2, z * scale * 13.0 + 51.2) * 0.10)
-    t = 0.68 - 0.19 * wet + (0.5 - macro) * 0.14
-    return _smoothstep(t, t + 0.055, n) * _smoothstep(0.15, 0.55, wet)
+    basin = _pn_val(x * (scale * 0.42) + 4.1, z * (scale * 0.42) - 7.3)
+    stagger = _pn_val(x * (scale * 0.58) + 19.4, z * (scale * 0.58) - 13.7)
+    raw = (_pn_val(x * scale, z * scale) * 0.50
+           + _pn_val(x * (scale * 2.3) + 11.3, z * (scale * 2.3) + 11.3) * 0.30
+           + _pn_val(x * (scale * 5.4) + 27.9, z * (scale * 5.4) + 27.9) * 0.14
+           + _pn_val(x * (scale * 12.0) + 51.2, z * (scale * 12.0) + 51.2) * 0.06)
+    pockets = _smoothstep(0.18, 0.84, raw)
+    n = pockets * 0.68 + basin * 0.32 + (stagger - 0.5) * 0.22
+    w = max(0.0, min(1.0, wet)) ** 0.72
+    t = 0.87 - 0.40 * w + (0.5 - macro) * 0.12
+    return _smoothstep(t, t + 0.042, n) * _smoothstep(0.02, 0.08, wet)

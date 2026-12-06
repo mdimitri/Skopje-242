@@ -851,6 +851,30 @@ class Renderer:
         rl.draw_model(wm, V3(0, 0, 0), 1.0, WHITE)
         wm.transform = old_t[0]
 
+    def _carried(self, item_id, x, gy, z, h, grip, has_weapon=False, has_umb=False):
+        """Attach a carried mission item to the player's free hand socket."""
+        from missions.items import carry_pose, get_model
+        cm = get_model(item_id)
+        if cm is None:
+            return
+        use_left = has_weapon and not has_umb and len(grip) > 2 and grip[2] is not None
+        hand = grip[2] if use_left else grip[0]
+        dx, dy, dz, pitch, yaw, sc = carry_pose(item_id)
+        if use_left:
+            dz = -dz
+        Mh = rl.matrix_multiply(
+            rl.matrix_multiply(rl.matrix_scale(sc, sc, sc), rl.matrix_rotate_z(pitch)),
+            rl.matrix_multiply(
+                rl.matrix_multiply(rl.matrix_rotate_y(yaw), rl.matrix_translate(hand[0] + dx, hand[1] + dy, hand[2] + dz)),
+                rl.matrix_rotate_y(-h),
+            ),
+        )
+        Mh = rl.matrix_multiply(Mh, rl.matrix_translate(x, gy, z))
+        old_t = _keep(cm.transform)
+        cm.transform = Mh
+        rl.draw_model(cm, V3(0, 0, 0), 1.0, WHITE)
+        cm.transform = old_t[0]
+
     def pick_model(self, kind):
         m = self.pick_models.get(kind)
         if m is None:
@@ -1760,8 +1784,11 @@ class Renderer:
                 pass                                       # flicker while hurt
             else:
                 feet = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
+                carried = (sim.missions.carried_item()
+                           if getattr(sim, "missions", None) is not None and wk.health > 0
+                           and wk.duck_t <= 0.0 and wk.roll_t <= 0.0 and not bp_ else None)
                 peds.append((wk.x, feet, wk.y, wk.h, hero_id, 0, frame, 3, 0.0,
-                             feet - wk.z if wk.az is not None else feet, weapon, None, hero_umb))
+                             feet - wk.z if wk.az is not None else feet, weapon, None, hero_umb, carried))
             if not self._near(wk.x, wk.y):
                 sh.append((wk.x, wk.y, wk.h, 0.14, 0.24, 70 if wk.z < 0.1 else 40, (wk.az - wk.z) if wk.az is not None else 0.0, 1.75 + wk.z))
         kgrid = getattr(self, "_kiosk_grid", None)
@@ -2170,3 +2197,5 @@ class Renderer:
                             uz = z + s_ * (0.28 * sc) - c_ * (0.22 * sc)
                         uM = rigid_mat(ux, uy, uz, h, -0.06, 0.0)
                         draw_mesh(um.meshes[0], um.materials[0], uM)
+                if len(ex) > 5 and ex[5] is not None and grip is not None:
+                    self._carried(ex[5], x, y, z, h, grip, ex[2] is not None, len(ex) > 4 and ex[4] >= 0)

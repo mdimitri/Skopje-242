@@ -3966,17 +3966,23 @@ float _pnVal(vec2 p) {
              mix(_pnHash(i + vec2(0.0, 1.0)), _pnHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 vec2 puddleField(vec2 p, float wet, float scale, float bias, float thresh) {
-  // Macro 1x1km regional density variation + 4-octave multi-scale randomness
+  // Macro 1x1km regional density variation
   float macro = _pnVal(p * 0.0018 + vec2(3.7, -5.1)) * 0.65
               + _pnVal(p * 0.0062 + vec2(-8.3, 4.4)) * 0.35;
-  float n = _pnVal(p * scale) * 0.54
-          + _pnVal(p * (scale * 2.4) + 11.3) * 0.29
-          + _pnVal(p * (scale * 5.7) + 27.9) * 0.12
-          + _pnVal(p * (scale * 13.0) + 51.2) * 0.05
-          + bias;
-  float t = thresh - 0.19 * wet + (0.5 - macro) * 0.14;
-  float halo = smoothstep(t - 0.09, t + 0.02, n) * smoothstep(0.02, 0.25, wet);
-  float core = smoothstep(t, t + 0.055, n) * smoothstep(0.15, 0.55, wet);
+  // Connected low-frequency basins + multi-octave individual pockets + smooth per-basin depth stagger
+  float basin = _pnVal(p * (scale * 0.42) + vec2(4.1, -7.3));
+  float stagger = _pnVal(p * (scale * 0.58) + vec2(19.4, -13.7));
+  float raw = _pnVal(p * scale) * 0.50
+            + _pnVal(p * (scale * 2.3) + 11.3) * 0.30
+            + _pnVal(p * (scale * 5.4) + 27.9) * 0.14
+            + _pnVal(p * (scale * 12.0) + 51.2) * 0.06;
+  // Deepest depressions nucleate crisp small puddles first, then expand one by one and merge across saddles.
+  float pockets = smoothstep(0.18, 0.84, raw);
+  float n = mix(pockets, basin, 0.32) + (stagger - 0.5) * 0.22 + bias;
+  float w = pow(clamp(wet, 0.0, 1.0), 0.72);
+  float t = (thresh + 0.17) - 0.40 * w + (0.5 - macro) * 0.12;
+  float halo = smoothstep(t - 0.075, t + 0.015, n) * smoothstep(0.01, 0.06, wet);
+  float core = smoothstep(t, t + 0.042, n) * smoothstep(0.02, 0.08, wet);
   return vec2(halo, core);
 }
 // Cheap sky/cloud/neon Fresnel sheen for wet roads, puddles, roofs and building glass (car-style sky+cloud reflection).
@@ -4190,9 +4196,9 @@ void main(){
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
-    if (wetInfo.x > 0.005 && wet < 0.5 && sheenMask > 0.05) {
+    if (wetInfo.x > 0.005 && wet < 0.5 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
-      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * sheenMask, wetFade);
+      c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
   c = shade(c, sunShadow(wp, geoN(wp)));
@@ -4292,9 +4298,9 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
     }
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
-    if (wetInfo.x > 0.005 && sheenMask > 0.05) {
+    if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
-      c = wetSheen(c, wp, nb, rainPuddle, wetInfo.x * sheenMask, wetFade);
+      c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
   c = shade(c, sunShadow(wp, nrm));

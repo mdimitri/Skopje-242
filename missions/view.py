@@ -82,7 +82,20 @@ def contact_meshes(missions, rect, time):
             if kind in ("talk", "choice") and not task.get("prop"):
                 arch = walkers[(int(missions.active["id"]) + missions.active["index"] + 3) % len(walkers)]
                 meshes.append((x, height, y, math.atan2(py - y, px - x), arch, 0, 0, 0))
-            elif kind in ("get", "look", "tool", "crime", "target"):
+            elif kind == "get":
+                from .items import get_model, item_for_task, world_scale
+                item_id = item_for_task(missions.active["id"], missions.active["index"], task)
+                model = get_model(item_id)
+                if model is not None:
+                    sc = world_scale(item_id)
+                    bob = 0.22 + 0.08 * math.sin(time * 2.8)
+                    rl.draw_model_ex(model, rl.Vector3(x, height + bob, y),
+                                     rl.Vector3(0, 1, 0), math.degrees(time * 1.35),
+                                     rl.Vector3(sc, sc, sc), rl.WHITE)
+                    centers.append((x, y, height, False))
+                else:
+                    rl.draw_cube(rl.Vector3(x, height + .23, y), .52, .46, .32, rl.Color(113, 90, 78, 255))
+            elif kind in ("look", "tool", "crime", "target"):
                 target = kind == "target"
                 rl.draw_cube(rl.Vector3(x, height + (.58 if target else .23), y),
                              .82 if target else .52, 1.16 if target else .46, .32,
