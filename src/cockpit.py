@@ -452,7 +452,7 @@ class Cockpit:
         if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
             return self._box(plate, 0.474, self.sill + 0.034, 0.078, 0.166)
         tex = self.parts.get("gps")
-        bw = 0.076
+        bw = 0.106 if self.car.kind in vehicles.BIKES else 0.076
         if tex is not None and tex.width > 0:
             bh = min(0.092, max(0.056, bw * plate.width / max(1.0, plate.height) * tex.height / tex.width))
         else:
@@ -521,14 +521,15 @@ class Cockpit:
     def draw(self, sw, sh, clock, wx, now, dt, sun, covered, handbrake, wear):
         plate = self._plate(sw, sh)
         cam2d = self._cam2d(sw, sh)
-        rain = 0.0 if covered else wx.rain
+        bike = self.car.kind in vehicles.BIKES
+        rain = 0.0 if covered or bike else wx.rain
         self.rain += (rain - self.rain) * -math.expm1(-1.7 * dt)
         cycle = 0.25 + 0.90 * rain
-        self.wiper = (self.wiper + cycle * dt) % 1.0 if rain > 0.05 or 0 < self.wiper < 0.72 else 0.0
+        self.wiper = (self.wiper + cycle * dt) % 1.0 if not bike and (rain > 0.05 or 0 < self.wiper < 0.72) else 0.0
         pos = min(self.wiper / 0.36, (0.72 - self.wiper) / 0.36)
         angle = WIPE_START + WIPE_SWEEP * (1.0 - math.cos(math.pi * max(0.0, pos))) * 0.5
         sx, sy, strength = -1.0, -1.0, 0.0
-        if sun is not None and not covered:
+        if sun is not None and not covered and not bike:
             point, strength = sun
             wp = rl.get_screen_to_world_2d(point, cam2d)
             sx, sy = (wp.x - plate.x) / plate.width, (wp.y - plate.y) / plate.height
@@ -545,22 +546,25 @@ class Cockpit:
         rl.begin_mode_2d(cam2d)
         try:
             self._side_mirror(plate, tint)
-            # Blades have a rubber edge and a lighter stamped arm.
-            for x in PIVOTS:
-                pivot = self._box(plate, x, self.sill, 0, 0)
-                scale = self.sill / PIVOT_Y
-                vx = math.cos(angle) * plate.width / ASPECT * scale
-                vy = -math.sin(angle) * plate.height * scale
-                start = rl.Vector2(pivot.x, pivot.y)
-                joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
-                a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
-                b = rl.Vector2(pivot.x + vx * 0.487, pivot.y + vy * 0.487)
-                rl.draw_line_ex(start, joint, plate.height * 0.0040, DIAL)
-                rl.draw_line_ex(start, joint, plate.height * 0.0018, rl.Color(52, 55, 55, 255))
-                rl.draw_line_ex(a, b, plate.height * 0.0058, rl.Color(9, 12, 13, 255))
-            rl.begin_shader_mode(self.glass)
-            _texture(self.dash, plate, tint)
-            rl.end_shader_mode()
+            if not bike:
+                # Blades have a rubber edge and a lighter stamped arm.
+                for x in PIVOTS:
+                    pivot = self._box(plate, x, self.sill, 0, 0)
+                    scale = self.sill / PIVOT_Y
+                    vx = math.cos(angle) * plate.width / ASPECT * scale
+                    vy = -math.sin(angle) * plate.height * scale
+                    start = rl.Vector2(pivot.x, pivot.y)
+                    joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
+                    a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
+                    b = rl.Vector2(pivot.x + vx * 0.487, pivot.y + vy * 0.487)
+                    rl.draw_line_ex(start, joint, plate.height * 0.0040, DIAL)
+                    rl.draw_line_ex(start, joint, plate.height * 0.0018, rl.Color(52, 55, 55, 255))
+                    rl.draw_line_ex(a, b, plate.height * 0.0058, rl.Color(9, 12, 13, 255))
+                rl.begin_shader_mode(self.glass)
+                _texture(self.dash, plate, tint)
+                rl.end_shader_mode()
+            else:
+                _texture(self.dash, plate, tint)
             bezel = self._gps_bezel(plate)
             if self.parts:
                 if vehicles.ENGINE_SOUND[self.car.kind] != "engine_ev":
@@ -578,6 +582,8 @@ class Cockpit:
             rl.end_mode_2d()
 
     def _mirrors(self, plate, tint):
+        if self.car.kind in vehicles.BIKES:
+            return
         box = self._box
         if self.parts:
             rear_tex = self.parts["rear"]
@@ -633,9 +639,11 @@ class Cockpit:
         side = self.side_sign
         if not side or side * self.view_yaw <= 0.035 or self.left_at == -math.inf:
             return
-        housing = self.parts.get("left", self.mirror_housing)
-        gmask = self.glass_masks.get("left", self.mirror_mask)
-        gbox = self.glass_boxes.get("left", self.mirror_glass_box)
+        bike = self.car.kind in vehicles.BIKES
+        mirror_part = "rear" if bike and side > 0 else "left"
+        housing = self.parts.get(mirror_part, self.mirror_housing)
+        gmask = self.glass_masks.get(mirror_part, self.mirror_mask)
+        gbox = self.glass_boxes.get(mirror_part, self.mirror_glass_box)
         sp_aspect = housing.height / max(1, housing.width)
         plate_aspect = plate.width / max(1.0, plate.height)
         if sp_aspect > 1.15:
@@ -650,13 +658,13 @@ class Cockpit:
         # Draw from the outside. The opaque door and pillar in the cabin plate
         # occlude both the housing and its live reflection at the actual glass edge.
         rl.begin_shader_mode(self.mirror_shader)
-        self._mirror_mode(1.0, side, side > 0, (x, y, width, height))
+        self._mirror_mode(1.0, 0 if bike else side, side > 0, (x, y, width, height))
         _texture(housing, self._box(plate, x, y, width, height), tint, reverse=side > 0)
         if gbox is not None and gmask is not None:
             u0, v0, u1, v1 = gbox
             gu, gw = (u0, u1 - u0) if side < 0 else (1.0 - u1, u1 - u0)
             lens = (x + gu * width, y + v0 * height, gw * width, (v1 - v0) * height)
-            self._mirror_mode(0.0, side, True, lens,
+            self._mirror_mode(0.0, 0 if bike else side, True, lens,
                               glass_box=(u0, v0, u1 - u0, v1 - v0),
                               glass_mask=gmask, mirror_glass_x=side > 0)
         else:
