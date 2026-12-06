@@ -20,6 +20,7 @@ import math
 import pyray as rl
 
 import carwear
+import characterart
 import characters as C
 import clock as clk_mod
 import font
@@ -289,12 +290,18 @@ class Stage:
         self._free_ped()
         try:
             self.ped_atlas = gl3d.ped_atlas(tier)
-            for fr in (12, 4, 20, 21, 22, 23, 24, 25, 26, 27):
-                arrays, _grip = gl3d.ped_visual(100 + lik, 0, fr, 0, tier)
+            self.ped_grips = {}
+            frames = (12, characterart.UMB_IDLE,
+                      *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS),
+                      *range(characterart.UMB_WALK_BASE, characterart.UMB_WALK_BASE + characterart.GAIT_STEPS),
+                      *range(characterart.PUNCH_BASE, characterart.PUNCH_BASE + 4))
+            for fr in frames:
+                arrays, grip = gl3d.ped_visual(100 + lik, 0, fr, 0, tier)
                 m = gl3d.make_model(*arrays)
                 if self.ped_atlas is not None:
                     gl3d.set_texture(m, self.ped_atlas)
                 self.ped_mods[fr] = m
+                self.ped_grips[fr] = grip
             self.ped_key = key
         except Exception:  # noqa: BLE001
             self._free_ped()
@@ -821,21 +828,27 @@ class Stage:
         if self.ped_mods:
             aggro = int(cfg.get("aggro", 1))
             n_peds = max(1, min(5, int(round(cfg.ped_mult * 1.8)))) if cur_key == "peds" else 1
+            raining_stage = rain > 0.08
+            umbs = gl3d.umbrella_models() if raining_stage else None
             for pi in range(n_peds):
+                use_umb = raining_stage and not (pi == 0 and cur_key == "aggro" and aggro >= 2)
                 if pi == 0:
                     if cur_key == "aggro" and aggro >= 2:
-                        fr = 4 if (self.t % 2.2) < 0.7 else 12
+                        phase_a = self.t % 2.2
+                        fr = (characterart.PUNCH_BASE + min(3, int(phase_a / 0.7 * 4))) if phase_a < 0.7 else 12
                         ped_z = 0.2
                     elif cur_key == "peds":
-                        fr = 20 + int(self.t * 7.0) % 8
+                        base = characterart.UMB_WALK_BASE if use_umb else characterart.WALK_BASE
+                        fr = base + int(self.t * 14.0) % characterart.GAIT_STEPS
                         ped_z = ((self.t * 1.15 + 3.0) % 6.0) - 3.0
                     else:
-                        fr = 12
+                        fr = characterart.UMB_IDLE if use_umb else 12
                         ped_z = 0.2
                     ped_x = 4.2 if cur_key in _CHAR_KEYS else 5.0
                     yaw_p = 0.0 if cur_key == "peds" else -38.0
                 else:
-                    fr = 20 + int(self.t * (6.5 + pi * 0.4) + pi * 3) % 8
+                    base = characterart.UMB_WALK_BASE if use_umb else characterart.WALK_BASE
+                    fr = base + int(self.t * (13.0 + pi * 0.8) + pi * 5) % characterart.GAIT_STEPS
                     side_p = 1.0 if pi % 2 == 1 else -1.0
                     ped_x = side_p * (5.2 + (pi % 2) * 0.7)
                     ped_z = ((((self.t * (1.0 + pi * 0.2) + pi * 3.1) % 14.0) - 7.0) * side_p)
@@ -847,6 +860,17 @@ class Stage:
                 rl.draw_model_ex(pm, rl.Vector3(ped_x, ped_y, ped_z),
                                  rl.Vector3(0.0, 1.0, 0.0), yaw_p,
                                  rl.Vector3(1.0, breath, 1.0), rl.WHITE)
+                if use_umb and umbs:
+                    grip = getattr(self, "ped_grips", {}).get(fr)
+                    if grip is not None and len(grip) > 2 and grip[2] is not None:
+                        lh = grip[2]
+                        yr = math.radians(-yaw_p)
+                        c_, s_ = math.cos(yr), math.sin(yr)
+                        ux = ped_x + c_ * lh[0] - s_ * lh[2]
+                        uy = ped_y + lh[1] * breath
+                        uz = ped_z + s_ * lh[0] + c_ * lh[2]
+                        rl.draw_model_ex(umbs[(self.hero_idx + pi) % len(umbs)], rl.Vector3(ux, uy, uz),
+                                         rl.Vector3(0.0, 1.0, 0.0), yaw_p, rl.Vector3(1.0, 1.0, 1.0), rl.WHITE)
 
         rl.rl_enable_backface_culling()
         rl.end_mode_3d()

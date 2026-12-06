@@ -1546,11 +1546,21 @@ class Renderer:
                 elif p.mode == "ko" or p.down_t > 0.0:
                     frame, y = 2, 0.0
                 elif p.mode == "fight":
-                    frame, y = (p.atk_kind if p.atk_t > 0 else self._gait(p.arch, p.anim, True)), 0.0
+                    if p.atk_t > 0:
+                        k_ = min(3, int((1.0 - min(1.0, p.atk_t / 0.3)) * 4))
+                        frame = (characterart.KICK_BASE if p.atk_kind == 5 else characterart.PUNCH_BASE) + k_
+                    else:
+                        frame = self._gait(p.arch, p.anim, True)
+                    y = 0.0
                 elif p.mode == "rage":
                     frame, y = (3 if int(p.anim) & 1 else 0), 0.0
                 elif p.mode == "play":                             # kids: tap / kick pose, jump, standing, walking or running
-                    frame, y = (p.atk_kind if p.atk_t > 0 else 16 if p.hy > 0 else 12 if not (p.vx or p.vy) else self._gait(p.arch, p.anim, p.traffic_run)), p.hy
+                    if p.atk_t > 0:
+                        k_ = min(3, int((1.0 - min(1.0, p.atk_t / 0.3)) * 4))
+                        frame = (characterart.KICK_BASE if p.atk_kind == 5 else characterart.PUNCH_BASE) + k_
+                    else:
+                        frame = 16 if p.hy > 0 else 12 if not (p.vx or p.vy) else self._gait(p.arch, p.anim, p.traffic_run)
+                    y = p.hy
                 elif (p.v < 0.1 or (p.mode == "queue" and getattr(p, "bus_role", "stand") == "stand")) and p.mode not in ("flee", "brawl"):
                     frame, y = 12, 0.0                             # standing still: legs straight, arms down
                 else:
@@ -1621,11 +1631,34 @@ class Renderer:
                          cb.h, 100 + getattr(sim, "lik", 0), 0, 13 if seat else 12, 3, 0.0, gy))
         for rp in getattr(sim, "remote_foot", {}).values():            # other players on foot (multiplayer)
             if self._in(rp["x"], rp["y"], rect):
-                fr = rp["frame"] if rp["frame"] is not None else self._gait(100 + rp["lik"], rp["anim"], rp["run"])
+                rp_arch = 100 + rp["lik"]
+                fr = rp["frame"] if rp["frame"] is not None else self._gait(rp_arch, rp["anim"], rp["run"])
                 gy = rp["z"] or w.ground_y(rp["x"], rp["y"])
                 weapon = rp.get("weapon")
-                peds.append((rp["x"], gy, rp["y"], rp["h"], 100 + rp["lik"], 0, fr, 3, 0.0, gy,
-                             weapon if weapon in weaponart.BOXES and fr != 2 else None))
+                w_held = weapon if weapon in weaponart.BOXES and fr != 2 else None
+                if w_held in ("pistol", "revolver", "uzi", "smg", "shotgun", "kalash", "zolja") and fr != 2 and not (48 <= fr <= 55):
+                    step8 = int(rp["anim"] * 8 / gait_cycle(rp_arch, rp["run"])) & 7
+                    if w_held == "zolja":
+                        fr = characterart.RPG_FIRE_BASE if fr == 4 else ((characterart.RPG_RUN_BASE if rp["run"] else characterart.RPG_WALK_BASE) + step8 if rp["frame"] is None else characterart.RPG_IDLE)
+                    elif w_held in ("shotgun", "kalash"):
+                        fr = characterart.GUN2_FIRE_BASE if fr == 4 else ((characterart.GUN2_RUN_BASE if rp["run"] else characterart.GUN2_WALK_BASE) + step8 if rp["frame"] is None else characterart.GUN2_IDLE)
+                    else:
+                        fr = characterart.GUN1_FIRE_BASE if fr == 4 else ((characterart.GUN1_RUN_BASE if rp["run"] else characterart.GUN1_WALK_BASE) + step8 if rp["frame"] is None else characterart.GUN1_IDLE)
+                elif fr == 4 and w_held == "machete":
+                    fr = characterart.SLASH_BASE + 3
+                elif fr == 4 and w_held == "cutters":
+                    fr = characterart.SNIP_BASE + 2
+                rp_umb = (rp["lik"] % 16) if (getattr(sim.peds, "raining", False) and w_held is None and fr != 2 and not (48 <= fr <= 55)) else -1
+                if rp_umb >= 0:
+                    if characterart.WALK_BASE <= fr < characterart.WALK_BASE + characterart.GAIT_STEPS:
+                        fr = characterart.UMB_WALK_BASE + (fr - characterart.WALK_BASE)
+                    elif characterart.RUN_BASE <= fr < characterart.RUN_BASE + characterart.GAIT_STEPS:
+                        fr = characterart.UMB_RUN_BASE + (fr - characterart.RUN_BASE)
+                    elif fr == 12:
+                        fr = characterart.UMB_IDLE
+                    elif fr in (16, 17):
+                        fr = characterart.UMB_JUMP
+                peds.append((rp["x"], gy, rp["y"], rp["h"], rp_arch, 0, fr, 3, 0.0, gy, w_held, None, rp_umb))
                 if not self._near(rp["x"], rp["y"]):
                     sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
