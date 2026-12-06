@@ -22,6 +22,14 @@ LEFT_ONLY = 1
 WINDOW_CIG = 2
 STANCE_NAMES = ("two_hands", "left_only", "window_cig")
 
+# Punchy honk reactions (right arm)
+HONK_NONE = 0
+HONK_SLAM = 1      # angrily slamming/pounding the steering wheel horn pad
+HONK_BIRD = 2      # flipping the middle finger toward the windshield
+HONK_NAMES = ("none", "slam", "bird")
+HONK_SLAM_DUR = 0.96
+HONK_BIRD_DUR = 1.15
+
 STANCE_MIN_S = 10.0
 STANCE_MAX_S = 15.0
 TRANSITION_S = 0.70
@@ -461,6 +469,88 @@ def _right_rest_target():
     return wrist, _basis_from_dir(hand_y, dorsal)
 
 
+def _horn_slam_target():
+    """Target (wrist_pos, hand_frame) for angrily slamming the center horn pad of the Yugo steering wheel."""
+    wrist = _uv_to_3d(WHEEL_U + 0.032, WHEEL_V - 0.035, WHEEL_Z + 0.035)
+    hand_y = _unit(np.array([-0.38, 0.34, -0.86], np.float32))
+    dorsal = _unit(np.array([0.15, 0.58, 0.80], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _bird_flip_target():
+    """Target (wrist_pos, hand_frame) for flipping the middle finger toward the windshield."""
+    wrist = _uv_to_3d(0.46, 0.63, -0.45)
+    # Palm points up and forward toward the windshield, rotated slightly 3/4 so curled fingers & thumb read crisply
+    hand_y = _unit(np.array([-0.08, 0.90, -0.42], np.float32))
+    dorsal = _unit(np.array([-0.46, 0.24, 0.85], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _ease_out_back(t, s=1.85):
+    t = max(0.0, min(1.0, t))
+    u = t - 1.0
+    return 1.0 + (s + 1.0) * (u ** 3) + s * (u ** 2)
+
+
+def _honk_right_pose(kind, t, base_w, base_f):
+    """Compute punchy right-arm (wrist, frame, gesture_weight, gesture_kind) during a honk reaction."""
+    if kind == HONK_SLAM:
+        tw, tf = _horn_slam_target()
+        # Wind-up -> slam #1 -> bounce -> slam #2 -> angry press hold -> snappy return
+        if t < 0.07:
+            u = t / 0.07
+            u = u * u
+            wind_w = base_w * (1.0 - u) + (tw + np.array([0.04, 0.06, 0.11], np.float32)) * u
+            return wind_w, _blend_basis(base_f, tf, u * 0.65), u, HONK_SLAM
+        if t < 0.15:
+            u = (t - 0.07) / 0.08
+            u_p = u * u * u
+            wind_w = tw + np.array([0.04, 0.06, 0.11], np.float32)
+            return wind_w * (1.0 - u_p) + tw * u_p, _blend_basis(base_f, tf, 0.65 + 0.35 * u_p), 1.0, HONK_SLAM
+        if t < 0.25:
+            u = (t - 0.15) / 0.10
+            lift = math.sin(math.pi * u)
+            w = tw + np.array([0.015 * lift, 0.032 * lift, 0.068 * lift], np.float32)
+            return w, tf, 1.0, HONK_SLAM
+        if t < 0.33:
+            u = (t - 0.25) / 0.08
+            u_p = u * u
+            lift_w = tw + np.array([0.01, 0.025, 0.055], np.float32)
+            return lift_w * (1.0 - u_p) + tw * u_p, tf, 1.0, HONK_SLAM
+        if t < 0.62:
+            # Angry press with frustrated high-frequency tremor
+            shake = np.array([0.0028 * math.sin(t * 62.0), 0.0025 * math.cos(t * 54.0), -0.008], np.float32)
+            return tw + shake, tf, 1.0, HONK_SLAM
+        u = min(1.0, (t - 0.62) / (HONK_SLAM_DUR - 0.62))
+        e = u * u * (3.0 - 2.0 * u)
+        return tw * (1.0 - e) + base_w * e, _blend_basis(tf, base_f, e), 1.0 - e, HONK_SLAM
+
+    if kind == HONK_BIRD:
+        tw, tf = _bird_flip_target()
+        if t < 0.14:
+            # Explosive whip-up with spring overshoot
+            e = _ease_out_back(t / 0.14, s=2.1)
+            w = base_w + (tw - base_w) * e
+            f = _blend_basis(base_f, tf, min(1.0, max(0.0, e)))
+            return w, f, min(1.0, t / 0.10), HONK_BIRD
+        if t < 0.36:
+            # Punchy angry jab forward toward the windshield
+            u = (t - 0.14) / 0.22
+            jab = math.sin(math.pi * u) ** 0.7
+            w = tw + np.array([-0.008 * jab, 0.028 * jab, -0.055 * jab], np.float32)
+            return w, tf, 1.0, HONK_BIRD
+        if t < 0.84:
+            # Proud angry hold with slight impatient shake
+            u = (t - 0.36) / 0.48
+            shake = np.array([0.004 * math.sin(t * 28.0), 0.003 * math.cos(t * 22.0), -0.006 * math.sin(u * math.pi)], np.float32)
+            return tw + shake, tf, 1.0, HONK_BIRD
+        u = min(1.0, (t - 0.84) / (HONK_BIRD_DUR - 0.84))
+        e = u * u * (3.0 - 2.0 * u)
+        return tw * (1.0 - e) + base_w * e, _blend_basis(tf, base_f, e), 1.0 - e, HONK_BIRD
+
+    return base_w, base_f, 0.0, HONK_NONE
+
+
 def _stance_targets(stance, track_rad):
     """Return (l_wrist, l_frame, l_window_k, r_wrist, r_frame) for a stance at wheel tracking angle track_rad."""
     if stance == TWO_HANDS:
@@ -477,16 +567,33 @@ def _stance_targets(stance, track_rad):
     return lw, lf, 1.0, rw, rf
 
 
-def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, pose_kind, window_k=0.0):
-    """Populate bone transforms for one arm + 5 articulated fingers; returns (cig_anchor, cig_dir) for left arm."""
+def _lerp3(a, b, t):
+    return (
+        a[0] * (1.0 - t) + b[0] * t,
+        a[1] * (1.0 - t) + b[1] * t,
+        a[2] * (1.0 - t) + b[2] * t,
+    )
+
+
+def _add3(a, d):
+    return (a[0] + d, a[1] + d * 0.9, a[2] + d * 0.65)
+
+
+def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, window_k=0.0,
+                    finger_fx=None, honk_kind=HONK_NONE, honk_w=0.0):
+    """Populate bone transforms for one arm + 5 animated fingers; returns (cig_anchor, cig_dir) for left arm."""
     l_upper = 0.31 * sc
     l_fore = 0.27 * sc
     palm_len = 0.088 * sc
     palm_w = 0.044 * sc
+    fx = finger_fx or {}
 
     pole_wheel = np.array([side * 0.65, -0.78, 0.18], np.float32)
     pole_win = np.array([-0.85, -0.55, 0.15], np.float32)
     pole = _unit(pole_wheel * (1.0 - window_k) + pole_win * window_k) if side == -1 else pole_wheel
+    if side == 1 and honk_w > 0.01:
+        pole_honk = np.array([0.42, -0.88, 0.20], np.float32) if honk_kind == HONK_BIRD else np.array([0.78, -0.60, 0.15], np.float32)
+        pole = _unit(pole * (1.0 - honk_w) + pole_honk * honk_w)
     elbow = _solve_arm_ik(shoulder, wrist, l_upper, l_fore, pole)
 
     u_dir = _unit(elbow - shoulder)
@@ -500,27 +607,74 @@ def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, pose_kind
     hx, hy, hz = hand_frame[:, 0], hand_frame[:, 1], hand_frame[:, 2]
     inner = -side
 
+    grip_tight = fx.get("grip_tight", 0.0)
+    reach_open = fx.get("reach_open", 0.0)
+    drum = fx.get("drum", (0.0, 0.0, 0.0, 0.0))
+    win_sway = fx.get("win_sway", (0.0, 0.0))
+    cig_flick = fx.get("cig_flick", 0.0)
+    steer_bal = fx.get("steer_bal", 0.0)
+
     if side == 1:
-        curls = {"index": (58, 62, 42), "middle": (62, 66, 44), "ring": (64, 68, 45), "pinky": (62, 64, 42)}
-        splays = {"index": -4 * inner, "middle": 0, "ring": 3 * inner, "pinky": 7 * inner}
-        th_curls = (28, 32)
-    else:
-        # Smoothly blend left finger pose between wheel_cig (window_k=0) and window_cig (window_k=1)
-        def _lerp3(a, b):
-            return tuple(x * (1.0 - window_k) + y * window_k for x, y in zip(a, b))
+        # Base right-hand wheel grip with dynamic steering/braking clench, reach uncurl, and idle rim tapping
+        base_d = 14.0 * grip_tight - 26.0 * reach_open
         curls = {
-            "index":  _lerp3((14, 16, 12), (10, 14, 10)),
-            "middle": _lerp3((18, 18, 14), (14, 18, 12)),
-            "ring":   _lerp3((64, 68, 46), (42, 48, 32)),
-            "pinky":  _lerp3((66, 66, 44), (48, 52, 34)),
+            "index":  _add3((58.0, 62.0, 42.0), base_d - drum[0]),
+            "middle": _add3((62.0, 66.0, 44.0), base_d - drum[1]),
+            "ring":   _add3((64.0, 68.0, 45.0), base_d - drum[2]),
+            "pinky":  _add3((62.0, 64.0, 42.0), base_d - drum[3]),
+        }
+        splays = {"index": -4.0 * inner, "middle": 0.0, "ring": 3.0 * inner, "pinky": 7.0 * inner}
+        th_curls = (28.0 + 10.0 * grip_tight - 16.0 * reach_open, 32.0 + 10.0 * grip_tight - 16.0 * reach_open)
+
+        if honk_w > 0.001:
+            if honk_kind == HONK_SLAM:
+                # Tight angry fist / heel-of-palm horn slam
+                t_curls = {
+                    "index":  (88.0, 96.0, 72.0),
+                    "middle": (90.0, 98.0, 74.0),
+                    "ring":   (90.0, 98.0, 74.0),
+                    "pinky":  (86.0, 94.0, 70.0),
+                }
+                t_splays = {"index": -2.0 * inner, "middle": 0.0, "ring": 2.0 * inner, "pinky": 4.0 * inner}
+                t_th = (46.0, 52.0)
+            else:  # HONK_BIRD: middle finger ramrod straight, all other fingers tightly curled!
+                t_curls = {
+                    "index":  (95.0, 102.0, 74.0),
+                    "middle": (-4.0, -2.0, -2.0),
+                    "ring":   (96.0, 104.0, 74.0),
+                    "pinky":  (94.0, 100.0, 72.0),
+                }
+                t_splays = {"index": -6.0 * inner, "middle": 0.0, "ring": 6.0 * inner, "pinky": 10.0 * inner}
+                t_th = (52.0, 56.0)
+            for k in curls:
+                curls[k] = _lerp3(curls[k], t_curls[k], honk_w)
+                splays[k] = splays[k] * (1.0 - honk_w) + t_splays[k] * honk_w
+            th_curls = (
+                th_curls[0] * (1.0 - honk_w) + t_th[0] * honk_w,
+                th_curls[1] * (1.0 - honk_w) + t_th[1] * honk_w,
+            )
+    else:
+        # Left hand: index & middle ALWAYS hold the cigarette snugly while subtly balancing/flicking;
+        # ring, pinky, and thumb dynamically grip/relax/tap to match wheel turning, transitions, or window rest.
+        on_wheel = 1.0 - window_k
+        grip_d = (14.0 * grip_tight - 24.0 * reach_open) * on_wheel
+        curls = {
+            "index":  _add3(_lerp3((14.0, 16.0, 12.0), (10.0, 14.0, 10.0), window_k), -5.0 * cig_flick + 3.0 * steer_bal),
+            "middle": _add3(_lerp3((18.0, 18.0, 14.0), (14.0, 18.0, 12.0), window_k), -5.0 * cig_flick + 3.0 * steer_bal),
+            "ring":   _add3(_lerp3((64.0, 68.0, 46.0), (42.0, 48.0, 32.0), window_k), grip_d - drum[2] * on_wheel + win_sway[0] * window_k),
+            "pinky":  _add3(_lerp3((66.0, 66.0, 44.0), (48.0, 52.0, 34.0), window_k), grip_d - drum[3] * on_wheel + win_sway[1] * window_k),
         }
         splays = {
-            "index":  (-13 * (1.0 - window_k) - 12 * window_k) * inner,
-            "middle": 10 * inner,
-            "ring":   (4 * (1.0 - window_k) + 5 * window_k) * inner,
-            "pinky":  (8 * (1.0 - window_k) + 9 * window_k) * inner,
+            "index":  (-13.0 * on_wheel - 12.0 * window_k) * inner,
+            "middle": 10.0 * inner,
+            "ring":   (4.0 * on_wheel + 5.0 * window_k) * inner,
+            "pinky":  (8.0 * on_wheel + 9.0 * window_k) * inner,
         }
-        th_curls = (26 * (1.0 - window_k) + 18 * window_k, 30 * (1.0 - window_k) + 22 * window_k)
+        th_d = (10.0 * grip_tight - 14.0 * reach_open) * on_wheel
+        th_curls = (
+            26.0 * on_wheel + 18.0 * window_k + th_d,
+            30.0 * on_wheel + 22.0 * window_k + th_d,
+        )
 
     # Thumb
     th_base = wrist + hx * (0.90 * inner * palm_w) + hy * (0.36 * palm_len) - hz * (0.008 * sc)
@@ -551,9 +705,12 @@ def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, pose_kind
             cur_p = cur_p + cur_f[:, 1] * (sl * sc)
 
     if side == -1:
-        cig_anchor = (bases["index"] + bases["middle"]) * 0.5 + hy * (0.026 * sc) + hz * (0.002 * sc)
+        # Attach cigarette right between the posed index & middle proximal phalanges so it tracks finger motion
+        idx_f0, idx_p0 = posed["L_index0"]
+        mid_f0, mid_p0 = posed["L_middle0"]
+        cig_anchor = (idx_p0 + mid_p0) * 0.5 + (idx_f0[:, 1] + mid_f0[:, 1]) * (0.5 * 0.026 * sc) + hz * (0.002 * sc)
         d_wheel = _unit(hz * 0.55 + hy * 0.45 - hx * 0.52 + np.array([0.0, 0.35, 0.0], np.float32))
-        d_win = _unit(np.array([0.28, 0.88, -0.35], np.float32))
+        d_win = _unit(np.array([0.28, 0.88 + 0.12 * cig_flick, -0.35], np.float32))
         cig_dir = _unit(d_wheel * (1.0 - window_k) + d_win * window_k)
         return cig_anchor, cig_dir
     return None, None
@@ -580,6 +737,12 @@ class CockpitArms:
         self.ember_uv = (0.15, 0.65)
         self.smoke = []          # list of [u, v, vx, vy, age, life, phase]
         self._smoke_acc = 0.0
+        self.honk_kind = HONK_NONE
+        self.honk_anim_t = 0.0
+        self.honk_dur = 0.0
+        self._prev_honk_t = 0.0
+        self._prev_wheel_deg = 0.0
+        self._wheel_vel = 0.0
         self._cam = rl.Camera3D(
             rl.Vector3(0.0, 0.0, 0.0),
             rl.Vector3(0.0, 0.0, -1.0),
@@ -595,6 +758,32 @@ class CockpitArms:
         self.hold_t = self.rng.uniform(STANCE_MIN_S, STANCE_MAX_S)
         self.smoke.clear()
         self._smoke_acc = 0.0
+        self.honk_kind = HONK_NONE
+        self.honk_anim_t = 0.0
+        self.honk_dur = 0.0
+        self._prev_honk_t = 0.0
+        self._prev_wheel_deg = 0.0
+        self._wheel_vel = 0.0
+
+    def trigger_honk(self, kind=None):
+        """Start a punchy honk animation: either angrily slamming the horn or flipping the bird."""
+        self.honk_kind = self.rng.choice((HONK_SLAM, HONK_BIRD)) if kind is None else kind
+        self.honk_anim_t = 0.0
+        self.honk_dur = HONK_SLAM_DUR if self.honk_kind == HONK_SLAM else HONK_BIRD_DUR
+
+    def step_honk(self, car, dt):
+        """Detect fresh car.honk_t rising edge and advance active honk reaction."""
+        dt = max(0.0, min(0.1, float(dt)))
+        ht = float(getattr(car, "honk_t", 0.0)) if car is not None else 0.0
+        if ht > self._prev_honk_t + 0.15:
+            self.trigger_honk()
+        self._prev_honk_t = ht
+        if self.honk_kind != HONK_NONE:
+            self.honk_anim_t += dt
+            if self.honk_anim_t >= self.honk_dur:
+                self.honk_kind = HONK_NONE
+                self.honk_anim_t = 0.0
+                self.honk_dur = 0.0
 
     def _ensure_hero(self, lik_idx):
         lik_idx = int(lik_idx) % len(characters.LIKOVI)
@@ -650,11 +839,15 @@ class CockpitArms:
                 self.blend = 0.0
                 self.hold_t = self.rng.uniform(STANCE_MIN_S, STANCE_MAX_S)
 
-    def _pose_cpu(self, car, now, dark):
+    def _pose_cpu(self, car, now, dt, dark):
         """Pose the active hero's arm/hand/cigarette mesh in CPU arrays and update ember_uv."""
         rig = self.rig
         sc = rig["sc"]
         wheel_deg = math.degrees(car.wheel) * 9.0 if car is not None else 0.0
+        if dt > 1e-4:
+            raw_vel = (wheel_deg - self._prev_wheel_deg) / dt
+            self._wheel_vel += (raw_vel - self._wheel_vel) * min(1.0, dt * 12.0)
+        self._prev_wheel_deg = wheel_deg
         # Soft-clamp wheel tracking so hands follow turns naturally without crossing/twisting at extreme lock
         track_rad = math.radians(48.0 * math.tanh(wheel_deg / 52.0))
 
@@ -675,13 +868,48 @@ class CockpitArms:
         lw = lw + np.array([0.0, breath, 0.0], np.float32)
         rw = rw + np.array([0.0, breath * 0.8, 0.0], np.float32)
 
+        # Punchy honk override on the right arm (horn slam or windshield bird flip)
+        honk_w, honk_k = 0.0, HONK_NONE
+        if self.honk_kind != HONK_NONE:
+            rw, rf, honk_w, honk_k = _honk_right_pose(self.honk_kind, self.honk_anim_t, rw, rf)
+
+        # Compute dynamic finger animation matching live driving actions
+        steer_load = min(1.0, abs(wheel_deg) / 48.0 + abs(self._wheel_vel) / 150.0)
+        brake_load = 1.0 if (car is not None and getattr(car, "braking", False)) else 0.0
+        grip_tight = min(1.0, steer_load * 0.85 + brake_load * 0.55)
+        reach_open = math.sin(math.pi * self.blend) if self.blend < 1.0 else 0.0
+
+        # Relaxed finger drumming on wheel rim when stopped or cruising steadily
+        speed = float(getattr(car, "speed", 0.0)) if car is not None else 0.0
+        drum_amp = max(0.0, 1.0 - speed / 5.0) * max(0.0, 1.0 - steer_load * 3.0) * (1.0 - reach_open) * (1.0 - honk_w)
+        drum = tuple(
+            13.0 * drum_amp * max(0.0, math.sin(now * 4.2 - i * 0.75)) ** 2
+            for i in range(4)
+        )
+        # Relaxed window-sill finger sway + periodic subtle ash-flick while keeping cigarette held
+        win_sway = (
+            8.0 * math.sin(now * 2.4),
+            10.0 * math.sin(now * 2.4 - 0.65),
+        )
+        flick_cycle = now % 4.6
+        cig_flick = math.sin(math.pi * flick_cycle / 0.28) if (wk > 0.5 and flick_cycle < 0.28) else 0.0
+        steer_bal = max(-1.0, min(1.0, wheel_deg / 45.0))
+        finger_fx = dict(
+            grip_tight=grip_tight,
+            reach_open=reach_open,
+            drum=drum,
+            win_sway=win_sway,
+            cig_flick=cig_flick,
+            steer_bal=steer_bal,
+        )
+
         center = _uv_to_3d(WHEEL_U, WHEEL_V, WHEEL_Z)
         sh_l = np.array([center[0] - 0.24, -0.32, 0.04], np.float32)
         sh_r = np.array([center[0] + 0.24, -0.32, 0.04], np.float32)
 
         posed = {}
-        cig_a, cig_d = _pose_arm_bones(posed, -1, "L_", sc, sh_l, lw, lf, "left", wk)
-        _pose_arm_bones(posed, 1, "R_", sc, sh_r, rw, rf, "right", 0.0)
+        cig_a, cig_d = _pose_arm_bones(posed, -1, "L_", sc, sh_l, lw, lf, wk, finger_fx=finger_fx)
+        _pose_arm_bones(posed, 1, "R_", sc, sh_r, rw, rf, 0.0, finger_fx=finger_fx, honk_kind=honk_k, honk_w=honk_w)
         cig_frame = _basis_from_dir(cig_d, np.array([0.0, 1.0, 0.0], np.float32))
         posed["cig"] = (cig_frame, cig_a)
 
@@ -749,11 +977,12 @@ class CockpitArms:
         self.smoke = alive[-42:]
 
     def render_pass(self, lik_idx, car, now, dt, dark):
-        """Update stance, skin the hero's arm mesh, and render to the offscreen transparent RenderTexture."""
+        """Update stance, honk reaction, skin the hero's arm mesh, and render to the offscreen transparent RenderTexture."""
         self._ensure_hero(lik_idx)
         self._ensure_gpu()
         self.step_stance(dt)
-        self._pose_cpu(car, now, dark)
+        self.step_honk(car, dt)
+        self._pose_cpu(car, now, dt, dark)
         self._update_smoke(car, dt, now)
 
         if self.model is None:

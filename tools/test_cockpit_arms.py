@@ -61,13 +61,36 @@ def test_stance_switching_10_to_15s():
     print(f"[OK] Verified 10-15s random stance switching ({switches} switches, all 3 stances visited).")
 
 
+def test_honk_reactions():
+    arms = cockpit_arms.CockpitArms(rng=random.Random(242))
+    car = SimpleNamespace(wheel=0.0, speed=10.0, braking=False, honk_t=0.0)
+    seen = set()
+    for _ in range(12):
+        # Reset honk_t to 0, then trigger fresh honk rising edge (1.2)
+        car.honk_t = 0.0
+        arms.step_honk(car, 0.05)
+        car.honk_t = 1.2
+        arms.step_honk(car, 0.05)
+        assert arms.honk_kind in (cockpit_arms.HONK_SLAM, cockpit_arms.HONK_BIRD)
+        seen.add(arms.honk_kind)
+        # Advance through completion
+        t_left = arms.honk_dur
+        while t_left > 0:
+            car.honk_t = max(0.0, car.honk_t - 0.05)
+            arms.step_honk(car, 0.05)
+            t_left -= 0.05
+        assert arms.honk_kind == cockpit_arms.HONK_NONE
+    assert seen == {cockpit_arms.HONK_SLAM, cockpit_arms.HONK_BIRD}, f"Expected both honk animations, got {seen}"
+    print("[OK] Verified random honk animation choice (horn slam & windshield bird flip) and completion.")
+
+
 def test_gpu_render_and_smoke():
     rl.set_trace_log_level(rl.LOG_WARNING)
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(640, 360, "test_cockpit_arms")
     try:
         arms = cockpit_arms.CockpitArms(rng=random.Random(7))
-        car = SimpleNamespace(wheel=0.0, speed=12.0)
+        car = SimpleNamespace(wheel=0.0, speed=12.0, braking=False, honk_t=0.0)
         plate = rl.Rectangle(-640 * 0.115, -0.06 * 360, 640 * 1.23, 360 * 1.12)
 
         for lik in (0, 2, 10, 16):  # kumplung, mile, doktor, bilder
@@ -77,6 +100,7 @@ def test_gpu_render_and_smoke():
                 arms.blend = 1.0
                 for step in range(4):
                     car.wheel = math.radians(-20 + step * 15)
+                    car.braking = (step == 3)
                     t = step * 0.1
                     arms.render_pass(lik, car, t, 0.05, 0.15)
                     rl.begin_drawing()
@@ -87,8 +111,18 @@ def test_gpu_render_and_smoke():
                 eu, ev = arms.ember_uv
                 assert 0.0 <= eu <= 0.5 and 0.3 <= ev <= 0.95, f"Ember UV out of bounds for stance {st}: {arms.ember_uv}"
 
+        # Also exercise both honk animations on GPU
+        for h_kind in (cockpit_arms.HONK_SLAM, cockpit_arms.HONK_BIRD):
+            arms.trigger_honk(h_kind)
+            for step in range(6):
+                arms.render_pass(2, car, step * 0.08, 0.08, 0.0)
+                rl.begin_drawing()
+                rl.clear_background(rl.Color(40, 50, 60, 255))
+                arms.draw_overlay(plate, step * 0.08, 0.0)
+                rl.end_drawing()
+
         arms.close()
-        print("[OK] Verified GPU render_pass, draw_overlay, hero switching, steering tracking, and smoke.")
+        print("[OK] Verified GPU render_pass, draw_overlay, hero switching, steering, honk animations, and smoke.")
     finally:
         rl.close_window()
 
@@ -96,4 +130,5 @@ def test_gpu_render_and_smoke():
 if __name__ == "__main__":
     test_all_hero_meshes()
     test_stance_switching_10_to_15s()
+    test_honk_reactions()
     test_gpu_render_and_smoke()
