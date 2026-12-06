@@ -63,16 +63,13 @@ Create one precise production sprite atlas for a logo-free driving game, wide la
 | 51 | European cab-over concrete mixer based on the game's orange four-axle work truck, high driver's eye, large upright windshield, deep black heavy-truck instrument surround, practical gray console and tall exterior mirror housing |
 | 52 | yellow American heavy-duty pickup-based recovery tow truck, upright windshield, broad molded pickup dashboard and steering column, sturdy center storage, exterior tow mirror on a long arm and a plain dash-mounted GPS |
 | 53 | small Balkan bakery delivery van based on the game's compact European panel van, basic early-2000s charcoal plastic dashboard, shallow instrument hood, tall manual shifter, durable cloth and dash-mounted blank GPS; small hint of yellow painted window surround |
-
-## Queued briefs
-
-ImageGen reached its usage limit before these sheets could be generated.
-
-| Vehicle ID | Model brief to append |
-|---|---|
 | 49 | European red cab-over fire engine based on the game's boxy four-door municipal fire truck, high upright windshield, charcoal heavy-truck dash, wide analog cluster, plain emergency switch bank, large nonbranded wheel, and tall reinforced exterior mirror |
 | 54 | yellow Balkan postal delivery van based on the game's tall European Sprinter-style van, very upright windshield, practical gray molded dashboard with wide storage trays, small dash-mounted shifter, parcel-use fabric and windshield-mounted blank GPS |
 | 55 | classic red Yugoslav IMT farm tractor with the game's boxy enclosed glazed cab. Plain small industrial gauge pod, painted red steel under the windshield, exposed hydraulic levers at seat level, spare black rubber floor, large thin steering wheel, small clamp-on GPS. Separate parts are period-appropriate tractor controls, no passenger-car center console |
 | 56 | early-2000s Lincoln Town Car stretch limousine used for weddings, stock wide front cab with plush pale leather, horizontal wood-trim dashboard, broad soft analog instrument recess, column automatic shifter and front desk console, blank removable GPS and unmarked wheel |
 | 57 | late-1990s or early-2000s European full-size Skopje–Ohrid intercity coach, tall panoramic forward windshield, high receding cab with wraparound molded instrument pod, separate retarder and shift lever, blank mounted GPS and large tall exterior coach mirror; no passenger compartment seats in the foreground |
 | 58 | pink classic VW Type 2-style ice cream van, high panoramic windshield, simple horizontal painted-metal dash, small round dial recess and tall slim gearshift, pale pink exposed painted door tops and period vinyl, blank removable navigation phone in a dash clamp and thin wheel |
+| 59 | mid-2000s VW Golf Mk5 TDI, high charcoal dashboard with wide rounded twin-dial hood, recessed twin center vents above a double-DIN radio, matte molded door tops and logo-free three-spoke steering wheel |
+| 60 | late-2000s VW Golf Mk6, compact charcoal cabin with twin hooded instruments and clean paired rectangular center vents, brushed dark trim and a plain three-spoke steering wheel; cabin layout of the Mk6 generation |
+| 61 | late-1990s VW Passat B5 estate, rounded gauge cowl, narrow rectilinear center vents over period dark audio and climate stack, cloth door cards, broad transmission tunnel and plain four-spoke steering wheel |
+| 62 | mid-2000s VW Passat B6 TDI sedan, broad layered dashboard with a slim brushed silver strip, twin rectangular central vents surrounding the dark center stack, twin-dial hood and plain three-spoke steering wheel. Strict mask requirement: delete the entire pane contents inside all three window outlines, leaving their center pixels at alpha zero, crisp edges, no fog, white or gray wash, gradient, glow or residual background. Maintain six distinctly isolated components on alpha zero. |
