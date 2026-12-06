@@ -2777,35 +2777,35 @@ vec4 wearAtlasTile(vec2 uv, vec2 dx, vec2 dy, float idx){
   return textureGrad(texture1, coord, dx * 0.1, dy * 0.1);
 }
 vec4 vehicleWear(vec3 color, vec3 localPos, vec3 localN, float wearSeed){
-  float wearK = smoothstep(0.10, 0.92, fract(wearSeed * 0.371 + 0.19));
-  float roadDust = 1.0 - smoothstep(0.32, 0.98, localPos.y);
-  color *= mix(vec3(1.0), vec3(0.72, 0.67, 0.60), roadDust * (0.12 + 0.20 * wearK));
-  if (carWearReady == 0) return vec4(color, roadDust * 0.22);
+  float wearK = mix(0.22, 1.0, smoothstep(0.05, 0.90, fract(wearSeed * 0.371 + 0.19)));
+  float roadDust = 1.0 - smoothstep(0.32, 1.02, localPos.y);
+  color *= mix(vec3(1.0), vec3(0.70, 0.65, 0.58), roadDust * (0.14 + 0.22 * wearK));
+  if (carWearReady == 0) return vec4(color, roadDust * 0.24);
   vec2 panel = surfaceProjection(localPos, localN);
   vec2 dx = dFdx(panel), dy = dFdy(panel);
-  float distFade = 1.0 - smoothstep(0.022, 0.075, max(length(dx), length(dy)));
-  if (distFade <= 0.001) return vec4(color, roadDust * 0.22);
+  float distFade = 1.0 - smoothstep(0.040, 0.115, max(length(dx), length(dy)));
+  if (distFade <= 0.001) return vec4(color, roadDust * 0.24);
   // Layer 1: fine micro-wear (swirls, water spots, stone chips: tiles 50..99).
   vec2 fUv = panel * 1.15 + vec2(fract(wearSeed * 0.13) * 3.7, fract(wearSeed * 0.29) * 5.1);
   vec2 fCell = floor(fUv);
   float fIdx = 50.0 + mod(wearSeed + floor(surfaceHash(fCell + vec2(wearSeed * 0.17, 1.3)) * 50.0), 50.0);
   vec4 fineW = wearAtlasTile(fract(fUv), dx * 1.15, dy * 1.15, fIdx);
-  float fineA = fineW.a * (0.24 + 0.34 * wearK) * distFade;
+  float fineA = min(0.85, fineW.a * (0.36 + 0.42 * wearK) * distFade);
   color = mix(color, fineW.rgb, fineA);
-  float rough = max(roadDust * 0.22, fineA * 0.85);
+  float rough = max(roadDust * 0.24, fineA * 0.88);
   // Layer 2: sparse localized decals (tiles 0..24 rust/mud/peel; 25..49 scratches/chips).
   vec2 dScale = vec2(0.85, 0.95);
   vec2 dUv = panel * dScale + vec2(fract(wearSeed * 0.41) * 4.3, fract(wearSeed * 0.67) * 2.9);
   vec2 dCell = floor(dUv);
   float roll = surfaceHash(dCell + vec2(wearSeed * 0.31 + 3.7, 9.1));
-  float prob = (0.14 + 0.34 * wearK) + roadDust * (0.16 + 0.24 * wearK);
+  float prob = (0.26 + 0.38 * wearK) + roadDust * (0.20 + 0.22 * wearK);
   if (roll < prob){
     float h2 = surfaceHash(dCell + vec2(17.3, wearSeed * 0.53 + 2.1));
-    float heavy = step(0.42 - 0.28 * roadDust - 0.18 * wearK, h2);
+    float heavy = step(0.38 - 0.28 * roadDust - 0.18 * wearK, h2);
     float dIdx = heavy > 0.5 ? mod(wearSeed * 3.0 + floor(h2 * 73.0), 25.0)
                              : 25.0 + mod(wearSeed * 5.0 + floor(h2 * 89.0), 25.0);
     vec4 dec = wearAtlasTile(fract(dUv), dx * dScale, dy * dScale, dIdx);
-    float decA = dec.a * (0.42 + 0.46 * wearK) * distFade;
+    float decA = min(0.95, dec.a * (0.58 + 0.42 * wearK) * distFade);
     color = mix(color, dec.rgb, decA);
     rough = max(rough, decA * 0.95);
   }
