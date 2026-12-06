@@ -16,7 +16,7 @@ class Fixture:
     def __init__(self, world):
         self.w = world
         self.mode = "foot"
-        self.walker = SimpleNamespace(health=100, cause="", z=0.0, az=None, weapon="fist", guns={})
+        self.walker = SimpleNamespace(health=100, cause="", z=0.0, az=0.0, weapon="fist", guns={})
         self.riding = self.train_ride = self.jack = None
         self.money = 2000
         self.car = SimpleNamespace(alive=True, health=100, speed=0.0, kind=1, h=0.0)
@@ -40,7 +40,7 @@ class Fixture:
         self.mode, self.car = "car", car
 
 
-def zero(*_):
+def zero(x, y):
     return 0
 
 

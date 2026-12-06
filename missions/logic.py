@@ -148,7 +148,7 @@ class Missions:
         if not self.enabled or task is None:
             return None
         if task["kind"] == "board" and not self.active.get("loan"):
-            return self.current()["start"]
+            return self.current()["start"][:2]
         if task["kind"] == "race":
             path = task["route"]
             return path[min(self.active.get("gate", 0), len(path) - 1)]
@@ -269,7 +269,7 @@ class Missions:
         if target is None or not self.on_foot(sim) or distance(sim.focus(), target) > radius:
             return False
         height = sim.walker.az
-        return height is None or abs(height - self.world.ground_y(*target)) < 2.5
+        return height is None or abs(height - self.world.ground_y(*target[:2])) < 2.5
 
     def requirements(self, sim, task):
         item = task.get("item")
@@ -335,7 +335,7 @@ class Missions:
             if task.get("give"):
                 self.give(sim, task["give"])
             if kind in ("tool", "crime") and task.get("crime"):
-                self.crime(sim, task["crime"], *self.destination())
+                self.crime(sim, task["crime"], *self.destination()[:2])
             self.advance(sim)
         return True
 
@@ -409,7 +409,7 @@ class Missions:
         task = self.step()
         if task and task["kind"] == "target":
             if task.get("crime"):
-                self.crime(sim, task["crime"], *self.destination())
+                self.crime(sim, task["crime"], *self.destination()[:2])
             self.advance(sim)
 
     def meter(self):
