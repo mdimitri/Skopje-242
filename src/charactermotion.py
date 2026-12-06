@@ -64,6 +64,7 @@ MOTION = {
 }
 
 MOTION.update({
+    'Obezbeduvanje': MOTION['Pandur'],
     'Velosipedist': (6, 1.03, 1.04, .81), 'Dedo na Kolo': (9, .51, .58, .54),
     'Moped Tomos': (4, .77, .87, .83), 'Glovo Skuter': (5, .99, 1.03, .79),
     'Trotinet Dete': (7, 1.22, 1.26, 1.16), 'E-Trotinet Hipster': (5, .81, .91, 1.10),

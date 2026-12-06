@@ -52,16 +52,17 @@ def _cabin(cabin):
     window = np.array(alpha) < 70
     mask = np.zeros((180, 320, 4), dtype=np.uint8)
     mask[..., 3] = 255
-    for channel, outer in enumerate((0, 319)):
+    for channel, target in enumerate((28, 291)):
         isolated = window.copy()
         if channel == 0:
             isolated[:, 70:] = False
         else:
             isolated[:, :250] = False
-        edge = np.flatnonzero(isolated[35:105, outer])
-        if edge.size:
-            filled = Image.fromarray(isolated.astype(np.uint8))
-            ImageDraw.floodfill(filled, (outer, int(edge[len(edge) // 2]) + 35), 255)
+        yy, xx = np.where(isolated[35:105])
+        if xx.size:
+            i = np.argmin((xx - target) ** 2 + (yy - 43) ** 2)
+            filled = Image.fromarray(isolated.astype(np.uint8)).copy()
+            ImageDraw.floodfill(filled, (int(xx[i]), int(yy[i]) + 35), 255)
             mask[..., channel] = np.where(np.array(filled) == 255, 255, 0)
     return _texture(cabin), max(0.39, min(0.58, sill)), _texture(mask)
 

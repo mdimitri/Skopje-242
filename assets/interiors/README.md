@@ -2,7 +2,7 @@
 
 The wide cockpit sheets use vehicle IDs from `src/vehicles.py`. Each `cockpit-atlas.png` is ImageGen source artwork. The cabin is in the upper panel and the steering wheel, turn stalk, second stalk, GPS mount, left exterior mirror, and center mirror are in the lower strip. The GPS and mirror faces are blank for live game rendering.
 
-The source sheets need sprite extraction, edge cleanup, and model-specific placement before they can be used by the game. The active Yugo and Golf cockpit assets have separate filenames.
+The cockpit renderer splits each sheet into a cabin and six component textures at load time. It uses the two side-window openings to mask the exterior mirrors. The Yugo and Golf use their separate `wide-cabin.png` artwork with the shared wheel and mirror assets. Some generated sheets retain visible edges or backgrounds that can be refined individually.
 
 ## ImageGen prompt
 
