@@ -225,6 +225,7 @@ import convo   # noqa: E402
 import settings as settings_mod   # noqa: E402
 import geo as geo_mod   # noqa: E402
 import gl3d          # noqa: E402
+import carwear       # noqa: E402
 import surfacepack   # noqa: E402
 import present as present_mod   # noqa: E402
 import slang         # noqa: E402
@@ -3149,6 +3150,7 @@ def main():
         renderer.farview.close()
     if night.lm is not None:
         night.lm.close()
+    carwear.close()
     surfacepack.close()
     rl.close_window()
     # normal exit: hard-exit so no lingering non-daemon thread or child process keeps python (and the console window) alive

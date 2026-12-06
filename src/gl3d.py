@@ -6,6 +6,7 @@ from functools import lru_cache
 import numpy as np
 
 import carmesh
+import carwear
 import livery
 import characterart
 import surfacepack
@@ -2767,26 +2768,48 @@ void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosi
              wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
 VEHICLE_WEAR = """
-vec3 vehicleWear(vec3 color, vec3 localPos, vec3 localN){
+uniform sampler2D texture1;
+uniform int carWearReady;
+vec4 wearAtlasTile(vec2 uv, vec2 dx, vec2 dy, float idx){
+  float col = mod(idx, 10.0);
+  float row = floor(idx * 0.1);
+  vec2 coord = (vec2(col, row) + clamp(uv, 0.01, 0.99)) * 0.1;
+  return textureGrad(texture1, coord, dx * 0.1, dy * 0.1);
+}
+vec4 vehicleWear(vec3 color, vec3 localPos, vec3 localN, float wearSeed){
+  float wearK = smoothstep(0.10, 0.92, fract(wearSeed * 0.371 + 0.19));
+  float roadDust = 1.0 - smoothstep(0.32, 0.98, localPos.y);
+  color *= mix(vec3(1.0), vec3(0.72, 0.67, 0.60), roadDust * (0.12 + 0.20 * wearK));
+  if (carWearReady == 0) return vec4(color, roadDust * 0.22);
   vec2 panel = surfaceProjection(localPos, localN);
-  float var = fract(colSpecular.r * 13.7 + 0.25);
-  float wearK = smoothstep(0.15, 0.95, var);                         // varies from clean to well-worn across cars
-  vec2 cell = floor(panel * vec2(3.5, 14.0));
-  vec2 f = fract(panel * vec2(3.5, 14.0));
-  float seed = surfaceHash(cell + vec2(3.1 + var * 11.0, 7.7));
-  float row = fract(f.y + surfaceHash(cell + vec2(19.2, 31.8)) * 0.5);
-  float line = 1.0 - smoothstep(0.02, 0.10, abs(row - 0.5));
-  float segment = smoothstep(0.05, 0.18, f.x) * (1.0 - smoothstep(0.55, 0.80, f.x));
-  float footprint = max(length(dFdx(panel)), length(dFdy(panel)));
-  float scratches = step(0.84 - 0.14 * wearK, seed) * line * segment * (1.0 - smoothstep(0.03, 0.12, footprint));
-  float grit = surfaceHash(floor(panel * 6.0 + vec2(localPos.y * 4.0 + var * 7.0)));
-  float roadDust = 1.0 - smoothstep(0.38, 1.05, localPos.y);
-  // Visible lower-body road grime + subtle rust patches near wheel arches/sills
-  float rustN = surfaceHash(floor(panel * 3.2 + vec2(var * 19.0, 5.1)));
-  float rust = smoothstep(0.76 - 0.14 * wearK, 0.92, rustN) * roadDust * wearK;
-  color *= mix(vec3(1.0), vec3(0.68, 0.63, 0.56), roadDust * (0.14 + 0.24 * wearK) * (0.55 + 0.45 * grit));
-  color = mix(color, vec3(0.46, 0.21, 0.10), rust * 0.52);
-  return mix(color, vec3(0.76, 0.75, 0.72), scratches * (0.28 + 0.25 * wearK));
+  vec2 dx = dFdx(panel), dy = dFdy(panel);
+  float distFade = 1.0 - smoothstep(0.022, 0.075, max(length(dx), length(dy)));
+  if (distFade <= 0.001) return vec4(color, roadDust * 0.22);
+  // Layer 1: fine micro-wear (swirls, water spots, stone chips: tiles 50..99).
+  vec2 fUv = panel * 1.15 + vec2(fract(wearSeed * 0.13) * 3.7, fract(wearSeed * 0.29) * 5.1);
+  vec2 fCell = floor(fUv);
+  float fIdx = 50.0 + mod(wearSeed + floor(surfaceHash(fCell + vec2(wearSeed * 0.17, 1.3)) * 50.0), 50.0);
+  vec4 fineW = wearAtlasTile(fract(fUv), dx * 1.15, dy * 1.15, fIdx);
+  float fineA = fineW.a * (0.24 + 0.34 * wearK) * distFade;
+  color = mix(color, fineW.rgb, fineA);
+  float rough = max(roadDust * 0.22, fineA * 0.85);
+  // Layer 2: sparse localized decals (tiles 0..24 rust/mud/peel; 25..49 scratches/chips).
+  vec2 dScale = vec2(0.85, 0.95);
+  vec2 dUv = panel * dScale + vec2(fract(wearSeed * 0.41) * 4.3, fract(wearSeed * 0.67) * 2.9);
+  vec2 dCell = floor(dUv);
+  float roll = surfaceHash(dCell + vec2(wearSeed * 0.31 + 3.7, 9.1));
+  float prob = (0.14 + 0.34 * wearK) + roadDust * (0.16 + 0.24 * wearK);
+  if (roll < prob){
+    float h2 = surfaceHash(dCell + vec2(17.3, wearSeed * 0.53 + 2.1));
+    float heavy = step(0.42 - 0.28 * roadDust - 0.18 * wearK, h2);
+    float dIdx = heavy > 0.5 ? mod(wearSeed * 3.0 + floor(h2 * 73.0), 25.0)
+                             : 25.0 + mod(wearSeed * 5.0 + floor(h2 * 89.0), 25.0);
+    vec4 dec = wearAtlasTile(fract(dUv), dx * dScale, dy * dScale, dIdx);
+    float decA = dec.a * (0.42 + 0.46 * wearK) * distFade;
+    color = mix(color, dec.rgb, decA);
+    rough = max(rough, decA * 0.95);
+  }
+  return vec4(color, clamp(rough, 0.0, 1.0));
 }
 """
 OBJECT_FS = """#version 330
@@ -2800,7 +2823,7 @@ out vec4 finalColor;
   float role = round(colSpecular.r * 255.0);
   if (role == 26.0 && uv.x > 0.5 && uv.x < 1.5){
     vec3 wearN = normalize(cross(dFdx(localPos), dFdy(localPos)));
-    base.rgb = vehicleWear(base.rgb, localPos, wearN);
+    base.rgb = vehicleWear(base.rgb, localPos, wearN, round(colSpecular.b * 255.0)).rgb;
     float pearl = smoothstep(1.05, 1.20, uv.x);
     vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
     float sunSheen = pow(max(dot(n, normalize(SUNL)), 0.0), 2.0);
@@ -2851,6 +2874,7 @@ def object_detail(model, role, variant=0):
         if sh.id and sh.id != rl.rl_get_shader_id_default():
             _sun_register(sh)
             surfacepack.register(sh)
+            carwear.register(sh)
             sh.locs[rl.SHADER_LOC_COLOR_SPECULAR] = rl.get_shader_location(sh, "colSpecular")
             _object_shader = sh
         else:
@@ -2858,8 +2882,10 @@ def object_detail(model, role, variant=0):
     if _object_shader:
         material = model.materials[0]
         material.shader = _object_shader
-        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, 0, 255)
+        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100, 255)
         surfacepack.track(model)
+        if role == "vehicle":
+            carwear.bind(model)
     return model
 
 
@@ -2910,7 +2936,12 @@ vec3 reflectedSky(vec3 R){
 void main(){
   vec4 base = colDiffuse * fragColor;
   vec3 localN = normalize(cross(dFdx(localPos), dFdy(localPos)));
-  if (mat > 0.5 && mat < 1.5) base.rgb = vehicleWear(base.rgb, localPos, localN);
+  float wearRough = 0.0;
+  if (mat > 0.5 && mat < 1.5){
+    vec4 w = vehicleWear(base.rgb, localPos, localN, round(colSpecular.b * 255.0));
+    base.rgb = w.rgb;
+    wearRough = w.a;
+  }
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
   bool smoothed = dot(smoothN, smoothN) > 0.25;
   if (smoothed) N = dot(smoothN, N) < 0.0 ? -normalize(smoothN) : normalize(smoothN);    // same side as the facet
@@ -2938,9 +2969,10 @@ void main(){
     float r = clamp(k * (0.38 + 0.62 * fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
-    float r = clamp(k * (0.26 + 0.65 * fr), 0.0, 0.9);
-    vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit;
-    c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8) * k;
+    float clearcoat = 1.0 - wearRough * 0.78;
+    float r = clamp(k * (0.26 + 0.65 * fr) * clearcoat, 0.0, 0.9);
+    vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit * clearcoat;
+    c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8 * clearcoat) * k;
     float pearl = smoothstep(1.05, 1.20, mat);
     float angle = pow(1.0 - nv, 1.6);
     vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);
@@ -2958,6 +2990,7 @@ def _gloss_shader():
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)
         surfacepack.register(sh)
+        carwear.register(sh)
         sh.locs[rl.SHADER_LOC_COLOR_SPECULAR] = rl.get_shader_location(sh, "colSpecular")
     return _gloss["sh"]
 
@@ -2968,8 +3001,9 @@ def gloss_apply(model, variant=0):
         return object_detail(model, "vehicle", variant)
     material = model.materials[0]
     material.shader = _gloss_shader()
-    material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(int(variant) % 20, 0, 0, 255)
+    material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(int(variant) % 20, 0, int(variant) % 100, 255)
     surfacepack.track(model)
+    carwear.bind(model)
     return model
 
 
