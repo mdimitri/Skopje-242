@@ -10,6 +10,7 @@ import numpy as np
 import pyray as rl
 import raylib as RL
 
+import carwear
 from roadwidth import half_width, has_sidewalk
 from crosswalks import crosses_wall
 
@@ -24,6 +25,8 @@ VIEW = 180.0
 LOADS_PER_DRAW = 8
 POLE_FOOTPRINT = tuple((0.23 * math.cos(i * math.tau / 8), 0.23 * math.sin(i * math.tau / 8)) for i in range(8))
 QUAD_UV = ((0, 1), (1, 1), (1, 0), (0, 0))
+# Rain trails, scratches, flaking paint and rust from assets/car_wear.
+WEAR_TILES = (4, 11, 14, 16, 19, 21, 22, 28, 29, 30, 31, 36, 37, 42, 45)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,35 +81,6 @@ def _vertices(cx, cy, cz, nx, nz, width, height, pitch, fall_side, face, clearan
     )
 
 
-def _wear_texture(variant):
-    """A small shared decal for water streaks, torn edges and surface scratches."""
-    rng = np.random.default_rng(103 + variant)
-    y, x = np.indices((64, 128), dtype=np.float32)
-    edge = np.minimum.reduce((x, 127 - x, y, 63 - y))
-    grit = rng.random(edge.shape)
-    flakes = np.clip((2.3 + 2.0 * grit - edge) * (grit - 0.22) * 0.36, 0, 0.55)
-    streak = np.zeros_like(edge)
-    for _ in range(13):
-        cx, width, length = rng.uniform(0, 128), rng.uniform(0.35, 1.7), rng.uniform(12, 56)
-        streak += np.exp(-((x - cx) / width) ** 2) * np.maximum(0, 1 - y / length) * 0.31
-    scratches = np.zeros_like(edge)
-    for _ in range(10):
-        cx, cy = rng.uniform(4, 115), rng.uniform(3, 62)
-        length, slope = rng.uniform(3, 14), rng.uniform(-0.65, 0.65)
-        scratches += ((x >= cx) & (x <= cx + length) & (abs(y - cy - (x - cx) * slope) < 0.48)) * 0.48
-    light = np.maximum(flakes, scratches) > streak
-    pixels = np.empty((*edge.shape, 4), dtype=np.uint8)
-    pixels[..., :3] = np.where(light[..., None], (207, 183, 142), (56, 42, 31))
-    pixels[..., 3] = (255 * np.clip(np.maximum.reduce((flakes, streak, scratches)) + grit * 0.035, 0, 0.65)).astype(np.uint8)
-    image = rl.Image(rl.ffi.from_buffer(pixels), 128, 64, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
-    texture = rl.load_texture_from_image(image)
-    if texture.id:
-        rl.gen_texture_mipmaps(texture)
-        rl.set_texture_filter(texture, rl.TEXTURE_FILTER_TRILINEAR)
-        rl.set_texture_wrap(texture, rl.TEXTURE_WRAP_CLAMP)
-    return texture
-
-
 class Billboards:
     def __init__(self, world):
         self.items = []
@@ -117,7 +91,6 @@ class Billboards:
         self._shown = {}
         self._step = 0
         self._tex = {}
-        self._wear = {}
         self._legacy_masks = {}
         self._ad_files = sorted(
             os.path.join(AD_DIR, name) for name in os.listdir(AD_DIR) if name.lower().endswith(".png")
@@ -518,24 +491,17 @@ class Billboards:
         def faces(w, h, depth):
             return [_vertices(x, y, z, nx, nz, w, h, pitch, side, face, depth) for face in (1, -1)]
 
-        def draw_faces(tex, depth, alpha):
+        def draw_faces(tex, quads, alpha, uv=QUAD_UV):
             RL.rlSetTexture(tex.id)
             RL.rlBegin(RL.RL_QUADS)
             RL.rlColor4ub(lit, lit, lit, alpha)
-            for quad in faces(width, height, depth):
-                for (u, v), vertex in zip(QUAD_UV, quad):
+            for quad in quads:
+                for (u, v), vertex in zip(uv, quad):
                     RL.rlTexCoord2f(u, v)
                     RL.rlVertex3f(*vertex)
             RL.rlEnd()
 
-        draw_faces(texture, clearance, 255)
-        if weather:
-            variant = panel.seed % 4
-            if variant not in self._wear:
-                self._wear[variant] = _wear_texture(variant)
-            wear = self._wear[variant]
-            if wear.id:
-                draw_faces(wear, clearance + 0.006, 160 + panel.seed * 37 % 96)
+        draw_faces(texture, faces(width, height, clearance), 255)
         RL.rlSetTexture(RL.rlGetTextureIdDefault())
         rim = 0.06 if panel.mount == "stop" else 0.10
         inside = faces(width - 0.035, height - 0.035, clearance + 0.019)
@@ -555,6 +521,13 @@ class Billboards:
             for vertex in (front[j], front[i], back[mirrored[i]], back[mirrored[j]]):
                 RL.rlVertex3f(*vertex)
         RL.rlEnd()
+        if weather and (wear := carwear.atlas()) is not None:
+            row, col = divmod(WEAR_TILES[panel.seed % len(WEAR_TILES)], carwear.GRID)
+            # Keep sampling inside the chosen tile at grazing angles and distant mip levels.
+            uv = tuple(((col + 0.06 + u * 0.88) / carwear.GRID, (row + 0.06 + v * 0.88) / carwear.GRID)
+                       for u, v in QUAD_UV)
+            draw_faces(wear, faces(width + 2 * rim, height + 2 * rim, clearance + 0.025),
+                       115 + panel.seed * 37 % 61, uv)
         RL.rlSetTexture(0)
 
     def draw(self, rect, mcx, mcz, t_game, dark=0.0):
