@@ -557,16 +557,21 @@ class Transit:
             cgrid = self._car_grid = {}
             pgrid = self._ped_grid = {}
             if self.buses:
+                lim = DESPAWN + 40.0
                 for o in sim.bodies:
+                    if abs(o.x - fx) > lim or abs(o.y - fy) > lim:
+                        continue
                     k_ = (int(o.x // 32), int(o.y // 32))
                     grid.setdefault(k_, []).append(o)
                     bgrid.setdefault(k_, []).append(o)
                 for c in getattr(getattr(sim, "traffic", None), "cars", ()):
+                    if abs(c.x - fx) > lim or abs(c.y - fy) > lim:
+                        continue
                     k_ = (int(c.x // 32), int(c.y // 32))
                     grid.setdefault(k_, []).append(c)
                     cgrid.setdefault(k_, []).append(c)
                 for p in sim.peds.list:
-                    if p.mode in ("walk", "flee", "rage", "brawl"):
+                    if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - fx) <= lim and abs(p.y - fy) <= lim:
                         pgrid.setdefault((int(p.x // 32), int(p.y // 32)), []).append(p)
         for idx, bus in enumerate(list(self.buses)):
             if idx % 5 != phase:

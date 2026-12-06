@@ -2485,7 +2485,10 @@ class Peds:
         else:
             local_b = bodies
             all_v = (*bodies, *tc)
-        self.traffic_forecasts = Traffic.turn_forecasts(all_v)
+        self._tick = getattr(self, "_tick", 0) + 1
+        tick = self._tick
+        if (tick & 1) == 0 or not hasattr(self, "traffic_forecasts"):
+            self.traffic_forecasts = Traffic.turn_forecasts(all_v)
         g_b = _cells_flat(local_b, _CELL)
         g_a1 = _cells_flat(all_v, _CELL)
         g_a2 = _cells_flat(all_v, _CELL * 2.0)
@@ -2493,15 +2496,15 @@ class Peds:
         wanted = getattr(self.sim, "wanted", None)
         wanted_level = int(getattr(wanted, "level", 0) or 0)
         self._wanted_shout_t = max(0.0, self._wanted_shout_t - dt0)
-        self._tick = getattr(self, "_tick", 0) + 1
-        tick = self._tick
         vr = getattr(self.sim, "view_rect", None) if self.sim is not None else None
         cam_fwd = getattr(self.sim, "cam_fwd", None) if self.sim is not None else None
         has_extra = bool(self.extra)
         has_pg = hasattr(w, "pedestrian_ground")
         crossings = getattr(w, "crossings", None)
         lights = getattr(self.sim, "lights", None) if self.sim is not None else None
-        crowd_grid = self._build_crowd_grid(fx, fy)
+        if (tick & 1) == 0 or not hasattr(self, "_crowd_cache"):
+            self._crowd_cache = self._build_crowd_grid(fx, fy)
+        crowd_grid = self._crowd_cache
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
@@ -2546,7 +2549,7 @@ class Peds:
                         out.append(p)
                         continue
                     dt = dt0 * 4.0
-                elif d2_ > 55.0 ** 2:                             # on screen but far from the focus: one step in two
+                elif d2_ > 35.0 ** 2:                             # on screen but mid/far from the focus: one step in two
                     if (pi + tick) & 1:
                         out.append(p)
                         continue

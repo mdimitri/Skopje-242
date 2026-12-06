@@ -208,7 +208,7 @@ class FarView:
         self._items = [items[i] for i in o]
         self._sp = np.asarray([sp[i] for i in o], np.float64).reshape(-1, 4)
 
-    def draw(self, rl, pos, skip, fr, far, budget_ms=3.0, cam=None, dark=0.0, sprite_distance=1200.0):
+    def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0):
         """Draws the far blocks round pos = (x, y) out to `far` m, leaving out chunks in `skip` (streamed meshes) and what is
         outside the frustum; builds missing ones within the time budget. Returns the number of draw calls."""
         if self.idx is None:

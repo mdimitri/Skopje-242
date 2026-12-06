@@ -21,7 +21,7 @@ ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
 PIVOT_Y = 0.658
 WIPE_START, WIPE_SWEEP = 0.11, 1.65
-MIRROR_RANGE = 85.0
+MIRROR_RANGE = 65.0
 WARM = rl.Color(247, 211, 157, 255)
 DIAL = rl.Color(18, 19, 19, 255)
 
@@ -388,8 +388,12 @@ class Cockpit:
     def arms_pass(self, sim, now, dt, height):
         if self.car is None:
             return
+        if self.dash is None:
+            self._load()
+        else:
+            self._ensure_art()
         _, scale_h, _ = self._plate_dims()
-        self._ensure_dials_cache(height * scale_h * 0.56)
+        self._ensure_dials_cache(height * scale_h * 0.54)
         self.arms.render_pass(getattr(sim, "lik", 0), self.car, now, dt, sim.clock.dark)
 
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
@@ -399,11 +403,11 @@ class Cockpit:
         side = -1 if self.view_yaw < -0.035 else 1 if self.view_yaw > 0.035 else 0
         length, width, _, _, _ = vehicles.DIMS[self.car.kind]
         if side and (side != self.side_sign or
-                     self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15):
+                     self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 8):
             rt, fore, right, yaw, fov = self.left, length * 0.13, side * (width * 0.5 + 0.10), -side * 0.35, 38.0
             self.side_sign = side
             self.left_at = frame_time
-        elif frame_time >= self.rear_at + 1 / 15:
+        elif frame_time >= self.rear_at + 1 / 8:
             rt, fore, right, yaw, fov = self.rear, -length * 0.39, 0.0, 0.0, 24.0
             self.rear_at = frame_time
         else:
@@ -420,7 +424,7 @@ class Cockpit:
         rl.begin_texture_mode(rt)
         try:
             rl.clear_background(rl.BLACK)
-            selfie.sky(cam, sim.clock.dark, sim.clock.hour, now, w, h, wx.cloud, wx.rain)
+            selfie.sky(cam, sim.clock.dark, sim.clock.hour, now, w, h, wx.cloud, wx.rain, simple=True)
             renderer.draw(cam, 0.0, rect, 26.0, sim, None, now, True, 0.12, True, hidden_car=car, aspect=w / h, mirror=True)
             if sim.clock.dark > 0.25:
                 night.vis.clear()
@@ -576,9 +580,14 @@ class Cockpit:
         self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
         rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
-        rl.set_shader_value(self.glass, self.sill_loc, rl.ffi.new("float *", self.sill), rl.SHADER_UNIFORM_FLOAT)
+        sill_buf = getattr(self, "_sill_info", None)
+        if sill_buf is None:
+            sill_buf = self._sill_info = rl.ffi.new("float[1]")
+        sill_buf[0] = self.sill
+        rl.set_shader_value(self.glass, self.sill_loc, sill_buf, rl.SHADER_UNIFORM_FLOAT)
         controls = self._controls_plate(plate)
-        self._ensure_dials_cache(controls.height)
+        if getattr(self, "_dials_rt", None) is None:
+            self._ensure_dials_cache(controls.height)
         rl.begin_mode_2d(cam2d)
         try:
             self._side_mirror(plate, tint)
@@ -793,15 +802,17 @@ class Cockpit:
         h = plate.height
         box = self._box
         font_size = max(6, int(h * 0.014))
-        rt = self._ensure_dials_cache(h)
+        rt = self._dials_rt if getattr(self, "_dials_rt", None) is not None else self._ensure_dials_cache(h)
         pad = self._dials_pad
         cell = pad * 2
         r = h * 0.074
+        draw_pad = pad * (h / max(1.0, self._dials_key[0]))
+        draw_cell = draw_pad * 2
         for idx, (u, value, limit) in enumerate(((0.253, car.speed * 3.6, self._speed_limit()), (0.363, self.rpm, 6000))):
             p = box(plate, u, 0.811, 0, 0)
             x, y = p.x, p.y
             src = rl.Rectangle(idx * cell, 0, cell, -cell)
-            rl.draw_texture_pro(rt.texture, src, rl.Rectangle(x - pad, y - pad, cell, cell), rl.Vector2(0, 0), 0.0, rl.WHITE)
+            rl.draw_texture_pro(rt.texture, src, rl.Rectangle(x - draw_pad, y - draw_pad, draw_cell, draw_cell), rl.Vector2(0, 0), 0.0, rl.WHITE)
             a = math.radians(145 + 250 * min(1.0, max(0.0, value / limit)))
             rl.draw_line_ex(rl.Vector2(x, y), rl.Vector2(x + math.cos(a) * r * 0.87, y + math.sin(a) * r * 0.87),
                             max(1.0, h * 0.003), rl.Color(250, 91, 48, 255))

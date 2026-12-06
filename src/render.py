@@ -737,7 +737,7 @@ class Renderer:
             m = self.car_models[key] = gl3d.car_model(kind, color, scene=True)
         return m
 
-    LOD_PX = 165.0                        # a plain car shorter than this on screen is drawn as one model (front wheels straight)
+    LOD_PX = 245.0                        # a plain car shorter than this on screen is drawn as one model (front wheels straight)
 
     def car_lod(self, kind, color):
         key = (kind, color)
@@ -971,8 +971,9 @@ class Renderer:
         self._cam, self._clip = cam, (near, far_)
         # full-model shadows for everything on screen: the frame's half diagonal on the ground (resolution x zoom setting x
         # the current zoom-out), the street view out to its full-detail distance; beyond that the parallelogram
-        r = 150.0 if far_overview else 0.5 * math.hypot(rl.get_render_width(), rl.get_render_height()) / max(ppm, 0.1) + 8.0
-        r = min(r, 28.0)                                       # mesh-accurate shadows near the hero; beyond 28 m the cheap VBO rectangle batch takes over
+        r = 0.0 if (far_overview and H > 22.0) else (150.0 if far_overview else 0.5 * math.hypot(rl.get_render_width(), rl.get_render_height()) / max(ppm, 0.1) + 8.0)
+        r = min(r, 20.0)                                       # mesh-accurate shadows near the hero; beyond 20 m the cheap VBO rectangle batch takes over
+        self._high_alt = far_overview and H > 22.0
         r = float(os.environ.get("SK242_SHADOW_R") or r)      # test harness: force the full-model range (0: all parallelograms)
         self._sh_r2 = r * r
         rl.begin_mode_3d(cam)
@@ -1416,8 +1417,8 @@ class Renderer:
                         rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
             self._indicator_glows(cam, pk_glows)
             # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
-            for bx, bz, _r, _hi, bk, seed, dx, dy in w.broken:
-                if bk != "billboard" and self._in(bx, bz, rect):
+            for bx, bz, _r, _hi, bk, seed, dx, dy in getattr(w, "broken_vis", w.broken):
+                if bk not in ("billboard", "hidden") and self._in(bx, bz, rect):
                     key = (bk, seed % 6 if bk == "mid" else 0)
                     m = self.wreck_models.get(key)
                     if m is None and key not in self.wreck_models:
@@ -1683,19 +1684,20 @@ class Renderer:
                              None, id(p) if id(p) in hose_crew else None, umb_id))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
-        dogs = None if is_mirror else getattr(sim, "dogs", None)
+        high_alt = getattr(self, "_high_alt", False)
+        dogs = None if (is_mirror or high_alt) else getattr(sim, "dogs", None)
         if dogs is not None:                                           # stray dogs: small, so culled early when zoomed out
             for d in dogs.live:
-                if self._in(d.x, d.y, rect) and (d.x - mcx) ** 2 + (d.y - mcz) ** 2 < min(far2, 70.0 ** 2):
+                if self._in(d.x, d.y, rect) and (d.x - mcx) ** 2 + (d.y - mcz) ** 2 < min(far2, 45.0 ** 2):
                     dm = self.dog_model(d.coat, dogs.frame(d, t))
                     if dm is not None:
                         dg = d.gz if d.gz is not None else w.ground_y(d.x, d.y)
                         rl.draw_model_ex(dm, V3(d.x, dg, d.y), UP, -math.degrees(d.h), V3(1.3, 1.3, 1.3), WHITE)           # a bit bigger than life: cute and readable from above
                         sh.append((d.x, d.y, d.h, 0.4 if d.pose != "sleep" else 0.32, 0.22, 55, dg, 0.55 if d.pose != "sleep" else 0.25))
-        birds = None if is_mirror else getattr(sim, "birds", None)
+        birds = None if (is_mirror or high_alt) else getattr(sim, "birds", None)
         if birds is not None:                                          # ducks, pigeons, crows: tiny, culled early
             for b in birds.live:
-                if self._in(b.x, b.y, rect) and (b.x - mcx) ** 2 + (b.y - mcz) ** 2 < min(far2, 60.0 ** 2):
+                if self._in(b.x, b.y, rect) and (b.x - mcx) ** 2 + (b.y - mcz) ** 2 < min(far2, 45.0 ** 2):
                     bm = self.bird_model(b.art, birds.frame(b))
                     if bm is not None:
                         sc = 1.9 * birdart.SIZE[b.art]

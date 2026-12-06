@@ -871,6 +871,7 @@ class CockpitArms:
         self._prev_honk_t = 0.0
         self._prev_wheel_deg = 0.0
         self._wheel_vel = 0.0
+        self._render_acc = 1.0
         self._cam = rl.Camera3D(
             rl.Vector3(0.0, 0.0, 0.0),
             rl.Vector3(0.0, 0.0, -1.0),
@@ -892,6 +893,7 @@ class CockpitArms:
         self._prev_honk_t = 0.0
         self._prev_wheel_deg = 0.0
         self._wheel_vel = 0.0
+        self._render_acc = 1.0
 
     def trigger_honk(self, kind=None):
         """Start a punchy honk animation: either angrily slamming the horn or flipping the bird."""
@@ -921,12 +923,45 @@ class CockpitArms:
         self.lik = lik_idx
         self.rig = build_hero_arm_mesh(lik_idx)
         n = len(self.rig["pos"])
+        # Reorder triangle-soup vertices into contiguous ba-bone slices? No: mesh is unindexed triangles, so keep triangle order,
+        # but deduplicate unique (pos, nrm, ba, bb, wb) vertices so skinning runs on ~4x fewer vertices!
+        pos_all = self.rig["pos"]
+        nrm_all = self.rig["nrm"]
+        ba_all = self.rig["ba"]
+        bb_all = self.rig["bb"]
+        wb_all = self.rig["wb"]
+        keys = np.column_stack((pos_all, nrm_all, ba_all.astype(np.float32), bb_all.astype(np.float32), wb_all))
+        keys_view = np.ascontiguousarray(keys).view(np.dtype((np.void, keys.dtype.itemsize * keys.shape[1]))).ravel()
+        _, uniq_idx, inv_idx = np.unique(keys_view, return_index=True, return_inverse=True)
+        nu = len(uniq_idx)
+        u_pos = np.ascontiguousarray(pos_all[uniq_idx], np.float32)
+        u_nrm = np.ascontiguousarray(nrm_all[uniq_idx], np.float32)
+        u_ba = ba_all[uniq_idx]
+        u_bb = bb_all[uniq_idx]
+        u_wb = wb_all[uniq_idx]
+        self._u_pos = np.empty((nu, 3), np.float32)
+        self._u_nrm = np.empty((nu, 3), np.float32)
+        self._inv = inv_idx
         self._pos = np.empty((n, 3), np.float32)
         self._col = np.full((n, 4), 255, np.uint8)
+        self._u_col_base = np.ascontiguousarray(self.rig["col"][uniq_idx], np.float32)
+        self._u_is_nail = self.rig["is_nail"][uniq_idx]
+        self._u_is_ember = self.rig["is_ember"][uniq_idx]
+        self._u_col_out = np.full((nu, 4), 255, np.uint8)
+        self._ba_groups = []
+        self._bb_groups = []
+        for bi in range(len(BONES)):
+            ia = np.flatnonzero(u_ba == bi)
+            if len(ia):
+                self._ba_groups.append((bi, ia, u_pos[ia], u_nrm[ia], (1.0 - u_wb[ia])[:, None].astype(np.float32)))
+            ib = np.flatnonzero((u_bb == bi) & (u_wb > 1e-5))
+            if len(ib):
+                self._bb_groups.append((bi, ib, u_pos[ib], u_nrm[ib], u_wb[ib][:, None].astype(np.float32)))
+        self._render_acc = 1.0
 
     def _ensure_gpu(self):
         if self.rt is None:
-            self.rt = rl.load_render_texture(1280, 720)
+            self.rt = rl.load_render_texture(768, 432)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
         if self.ped_tex is None:
             size = characterart.ATLAS_SIZES[2]
@@ -1044,7 +1079,7 @@ class CockpitArms:
         ember_3d = cig_a + cig_d * 0.074
         self.ember_uv = _project_to_plate_uv(ember_3d)
 
-        # Linear blend skinning
+        # Linear blend skinning on deduplicated unique vertices (~4x fewer verts than triangle soup)
         rest = rig["rest"]
         M, T = self._M, self._T
         for i, bname in enumerate(BONES):
@@ -1053,15 +1088,17 @@ class CockpitArms:
             M[i] = pr @ rr.T
             T[i] = pt - M[i] @ rt_
 
-        ba, bb = rig["ba"], rig["bb"]
-        w = rig["wb"][:, None]
-        pos = (np.einsum("nij,nj->ni", M[ba], rig["pos"]) + T[ba]) * (1.0 - w) + (
-            np.einsum("nij,nj->ni", M[bb], rig["pos"]) + T[bb]
-        ) * w
-        nrm = _unit(
-            np.einsum("nij,nj->ni", M[ba], rig["nrm"]) * (1.0 - w)
-            + np.einsum("nij,nj->ni", M[bb], rig["nrm"]) * w
-        )
+        pos_out = self._u_pos
+        nrm_out = self._u_nrm
+        for bi, ia, vp, vn, wa in self._ba_groups:
+            mt = M[bi].T
+            pos_out[ia] = (vp @ mt + T[bi]) * wa
+            nrm_out[ia] = (vn @ mt) * wa
+        for bi, ib, vp, vn, wb_ in self._bb_groups:
+            mt = M[bi].T
+            pos_out[ib] += (vp @ mt + T[bi]) * wb_
+            nrm_out[ib] += (vn @ mt) * wb_
+        nrm = _unit(nrm_out)
 
         # Option A warm game-matched lighting, dimmed at night while keeping cigarette ember glowing bright
         nd_k = np.maximum(0.0, nrm @ _KEY_LIGHT)
@@ -1069,15 +1106,17 @@ class CockpitArms:
         nd_r = np.maximum(0.0, nrm @ _RIM_LIGHT)
         shade = 0.58 + 0.36 * nd_k + 0.15 * nd_f + 0.06 * nd_r
         if rig["style"]["nail_gloss"]:
-            spec = np.power(np.maximum(0.0, nd_k), 6.0) * 0.28
-            shade = np.where(rig["is_nail"], shade + spec, shade)
+            k2 = nd_k * nd_k
+            spec = k2 * k2 * k2 * 0.28
+            shade = np.where(self._u_is_nail, shade + spec, shade)
         night_k = 1.0 - 0.42 * float(dark)
         ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6)
-        shade = np.where(rig["is_ember"], ember_pulse, shade * night_k)
+        shade = np.where(self._u_is_ember, ember_pulse, shade * night_k)
 
-        self._pos[:] = pos
-        self._col[:, :3] = np.clip(rig["col"] * shade[:, None] + 6.0 * night_k, 0, 255).astype(np.uint8)
-        self._col[:, 3] = 255
+        self._u_col_out[:, :3] = np.clip(self._u_col_base * shade[:, None] + 6.0 * night_k, 0, 255).astype(np.uint8)
+        inv = self._inv
+        self._pos[:] = pos_out[inv]
+        self._col[:] = self._u_col_out[inv]
 
     def _update_smoke(self, car, dt, now):
         dt = max(0.0, min(0.1, float(dt)))
@@ -1113,8 +1152,12 @@ class CockpitArms:
         self._ensure_gpu()
         self.step_stance(dt)
         self.step_honk(car, dt)
-        self._pose_cpu(car, now, dt, dark)
         self._update_smoke(car, dt, now)
+        self._render_acc += max(0.0, float(dt))
+        if self.model is not None and self.honk_kind == HONK_NONE and self.blend >= 1.0 and self._render_acc < (1.0 / 24.0):
+            return
+        self._render_acc = 0.0
+        self._pose_cpu(car, now, dt, dark)
 
         if self.model is None:
             m = rl.Mesh()

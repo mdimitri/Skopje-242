@@ -251,7 +251,7 @@ class Captures:
                 if all(g is not None and g["models"] for g in gs):
                     self._chunk_groups[key] = tuple(gs)
 
-    def prepare(self, keys, budget_ms=1.5):
+    def prepare(self, keys, budget_ms=0.6):
         start_time = time.perf_counter()
         if start_time < self.next_capture:
             return

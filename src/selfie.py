@@ -193,7 +193,7 @@ class Selfie:
             cls._CLOUD_DISC = tex
         return cls._CLOUD_DISC.id
 
-    def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0):
+    def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
         import raylib as RL
         # Fast inline horizon projection (avoids rl.get_world_to_screen CFFI alloc)
@@ -223,6 +223,8 @@ class Selfie:
             hor = _mix(hor, _mix((132, 140, 152), (28, 34, 48), dark), ov * 0.85)
         rl.draw_rectangle_gradient_v(0, 0, sw, hy, rl.Color(*top, 255), rl.Color(*hor, 255))
         rl.draw_rectangle(0, hy, sw, sh - hy, rl.Color(*hor, 255))
+        if simple:
+            return hy
         hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
         ppr = sw / (2 * math.tan(hfov / 2))                           # pixels per radian near the centre
         def sx(az):
@@ -241,14 +243,16 @@ class Selfie:
             tau_, pi_ = math.tau, math.pi
             sin_, tan_ = math.sin, math.tan
             t2 = t * 2.0
-            for az, el, br in self.stars:
+            stars_t = getattr(self, "_stars_t", None)
+            if stars_t is None:
+                stars_t = self._stars_t = [(az, math.tan(el * 0.6), br, 1.4 if br > 0.8 else 1.0, az * 9.0) for az, el, br in self.stars]
+            for az, tan_el, br, rr, ph in stars_t:
                 d = (az - yaw_ + pi_) % tau_ - pi_
                 if -hfov_lim <= d <= hfov_lim:
-                    y = hz - tan_(el * 0.6) * ppr
+                    y = hz - tan_el * ppr
                     if -4.0 < y < hy:
                         x = hsw + tan_(d) * ppr
-                        tw = 0.6 + 0.4 * sin_(t2 + az * 9.0)
-                        rr = 1.4 if br > 0.8 else 1.0
+                        tw = 0.6 + 0.4 * sin_(t2 + ph)
                         c4(255, 255, 235, int(a * br * tw))
                         v2(x - rr, y - rr); v2(x - rr, y + rr); v2(x + rr, y + rr); v2(x + rr, y - rr)
             RL.rlEnd()

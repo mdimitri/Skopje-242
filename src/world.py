@@ -433,7 +433,7 @@ class World:
         pg.building = False
         self.pgrid = pg
         self.trees = ta                                                  # (x, y, radius, kind): half a million Python tuples become one 15 MB block
-        self.broken, self.broken_ver = [], 0
+        self.broken, self.broken_vis, self.broken_ver = [], [], 0
         self.tree_state, self.fallen, self.shedding = {}, [], {}                            # (x, y) -> (1 stripped | 2 felled, time); trees lying down: see break_point
         P(1.0, "collision ready")
 
@@ -1055,7 +1055,7 @@ class World:
             from billboards import Billboards
             self.billboards = Billboards(self)
 
-    def break_point(self, e, fall=None):
+    def break_point(self, e, fall=None, silent=False):
         """A car knocked this tree / post / prop over: it stops colliding and its mesh triangles are hidden."""
         cg = self.cg
         direction = None
@@ -1094,8 +1094,14 @@ class World:
         if boards is not None and boards.break_at(e[0], e[1], direction):
             self.broken.append((e[0], e[1], e[2], e[4], "billboard", seed, *direction))
             return
-        self.broken.append((e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
-                            "tree" if tree else ("post" if hgt > 5.0 else "mid"), seed, direction[0], direction[1]))
+        bk = "hidden" if silent else ("tree" if tree else ("post" if hgt > 5.0 else "mid"))
+        rec = (e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
+               bk, seed, direction[0], direction[1])
+        self.broken.append(rec)
+        if not silent:
+            if not hasattr(self, "broken_vis"):
+                self.broken_vis = []
+            self.broken_vis.append(rec)
         hx = self.hide_extra.get((e[0], e[1]))
         if hx:
             if g0 is None:
@@ -1180,7 +1186,7 @@ class World:
         cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
         for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: surface and height caches do not thrash
             if self._asphalt(e[0], e[1]):
-                self.break_point(e)
+                self.break_point(e, silent=True)
                 n += 1
         self.mp_out = mp
         self._signs_dropped = n

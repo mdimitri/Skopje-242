@@ -3044,8 +3044,8 @@ def main():
             wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
-            renderer.view_far = 2600.0 if flying_ else 850.0
-            renderer.far_sprite = 1200.0 if flying_ else 420.0
+            renderer.view_far = 1750.0 if flying_ else 850.0
+            renderer.far_sprite = 680.0 if flying_ else 420.0
             renderer.far_keys = (o_.x, o_.y)
         else:
             renderer.view_far, renderer.far_keys = 0.0, None
