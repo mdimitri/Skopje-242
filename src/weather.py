@@ -137,61 +137,72 @@ class Weather:
             self._boom[0] -= dt
 
 
+_RAIN_BG = tuple((
+    ((i * 2654435761) & 0xFFFF) / 65535.0,
+    (((i * 2246822519) ^ 0x5A5A) & 0xFFFF) / 65535.0,
+    0.45 + 0.35 * (((i * 3266489917) & 0xFF) / 255.0),
+) for i in range(280))
+_RAIN_FG = tuple((
+    (((j + 4096) * 2654435761) & 0xFFFF) / 65535.0,
+    ((((j + 4096) * 2246822519) ^ 0xA5A5) & 0xFFFF) / 65535.0,
+    0.85 + 0.55 * ((((j + 4096) * 3266489917) & 0xFF) / 255.0),
+) for j in range(180))
+_RAIN_DROPS = tuple((
+    0.04 + 0.92 * ((((i + 9001) * 2654435761) & 0xFFFF) / 65535.0),
+    ((((i + 9001) * 2246822519) ^ 0x3C3C) & 0xFFFF) / 65535.0,
+    (((i + 9001) * 3266489917) & 0xFF) / 255.0,
+) for i in range(36))
+
+
 def draw_rain(sw, sh, t, rain, cloud, dark):
     """Batched 2D rain streaks (1 draw call) + sliding camera-lens water droplets."""
     if rain <= 0.02:
         return
     import raylib as RL
     # Two depth layers of rain streaks batched into one RL_LINES call
-    bg_n = int(90 + 170 * rain)
-    fg_n = int(50 + 110 * rain)
+    bg_n = min(len(_RAIN_BG), int(90 + 170 * rain))
+    fg_n = min(len(_RAIN_FG), int(50 + 110 * rain))
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a_bg = min(135, int((48 + 68 * rain) * (1.0 - 0.18 * dark)))
     a_fg = min(195, int((85 + 95 * rain) * (1.0 - 0.15 * dark)))
     spd = 1150.0 + 420.0 * rain
     dx = -11.0 - 9.0 * rain
     dy = 36.0 + 26.0 * rain
-    slope = dx / dy
+    t_spd = t * spd
+    t_spd_sl = t_spd * (dx / dy)
+    sh60, sw40 = sh + 60.0, sw + 40.0
+    sh80, sw50 = sh + 80.0, sw + 50.0
+    rlVertex2f = RL.rlVertex2f
 
     RL.rlSetTexture(0)
     RL.rlBegin(RL.RL_LINES)
     RL.rlColor4ub(r_c, g_c, b_c, a_bg)
-    for i in range(bg_n):
-        h1 = ((i * 2654435761) & 0xFFFF) / 65535.0
-        h2 = (((i * 2246822519) ^ 0x5A5A) & 0xFFFF) / 65535.0
-        d = 0.45 + 0.35 * (((i * 3266489917) & 0xFF) / 255.0)
-        y = (h2 * sh + t * spd * d) % (sh + 60.0) - 30.0
-        x = (h1 * sw + t * spd * d * slope) % (sw + 40.0) - 20.0
-        RL.rlVertex2f(x, y)
-        RL.rlVertex2f(x + dx * d, y + dy * d)
+    for h1, h2, d in _RAIN_BG[:bg_n]:
+        y = (h2 * sh + t_spd * d) % sh60 - 30.0
+        x = (h1 * sw + t_spd_sl * d) % sw40 - 20.0
+        rlVertex2f(x, y)
+        rlVertex2f(x + dx * d, y + dy * d)
     RL.rlColor4ub(min(255, r_c + 20), min(255, g_c + 20), min(255, b_c + 15), a_fg)
-    for j in range(fg_n):
-        i = j + 4096
-        h1 = ((i * 2654435761) & 0xFFFF) / 65535.0
-        h2 = (((i * 2246822519) ^ 0xA5A5) & 0xFFFF) / 65535.0
-        d = 0.85 + 0.55 * (((i * 3266489917) & 0xFF) / 255.0)
-        y = (h2 * sh + t * spd * 1.18 * d) % (sh + 80.0) - 40.0
-        x = (h1 * sw + t * spd * 1.18 * d * slope) % (sw + 50.0) - 25.0
-        RL.rlVertex2f(x, y)
-        RL.rlVertex2f(x + dx * d, y + dy * d)
+    t_spd_fg = t_spd * 1.18
+    t_spd_fg_sl = t_spd_sl * 1.18
+    for h1, h2, d in _RAIN_FG[:fg_n]:
+        y = (h2 * sh + t_spd_fg * d) % sh80 - 40.0
+        x = (h1 * sw + t_spd_fg_sl * d) % sw50 - 25.0
+        rlVertex2f(x, y)
+        rlVertex2f(x + dx * d, y + dy * d)
     RL.rlEnd()
 
     # Camera-lens water droplets: slowly slide down and fade out
-    drops = int(10 + 22 * rain)
-    for i in range(drops):
-        seed = i + 9001
-        h1 = ((seed * 2654435761) & 0xFFFF) / 65535.0
-        h2 = (((seed * 2246822519) ^ 0x3C3C) & 0xFFFF) / 65535.0
-        h3 = ((seed * 3266489917) & 0xFF) / 255.0
+    drops = min(len(_RAIN_DROPS), int(10 + 22 * rain))
+    for rx, h2, h3 in _RAIN_DROPS[:drops]:
         life = 3.2 + 2.8 * h3
         ph = ((t + h2 * life) % life) / life
         fade = (min(1.0, ph / 0.12) * max(0.0, 1.0 - max(0.0, ph - 0.65) / 0.35)) * rain
         if fade <= 0.03:
             continue
-        x = int((0.04 + 0.92 * h1) * sw)
+        x = int(rx * sw)
         y = int((0.06 + 0.72 * h2) * sh + ph * ph * (55.0 + 75.0 * h3))
         rad = (3.5 + 5.5 * h3) * (0.75 + 0.25 * fade)
-        # Soft translucent body + bright top-left lens glint
         body_a = int(38 * fade)
         rim_a = int(105 * fade)
         rl.draw_circle(x, y, rad, rl.Color(175, 196, 222, body_a))

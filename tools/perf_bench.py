@@ -27,8 +27,9 @@ sys.path.append(os.path.join(ROOT, "tools"))
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--res", default="1920x1080", help="internal render resolution (e.g. 1920x1080 or 3840x2160)")
-ap.add_argument("--view", default="chase", choices=("chase", "top"), help="3rd-person chase or top-down view")
+ap.add_argument("--view", default="chase", choices=("chase", "top", "inside"), help="3rd-person chase, top-down, or in-car cockpit view")
 ap.add_argument("--mode", default="car", choices=("car", "foot"))
+ap.add_argument("--weather", default="", choices=("", "clear", "cycle", "rain"), help="optional weather override")
 ap.add_argument("--duration", type=float, default=12.0, help="measured day-night cycle wall-clock duration in seconds")
 ap.add_argument("--warm", type=int, default=240, help="minimum warmup frames before waiting for traffic densification")
 ap.add_argument("--warm-max", type=int, default=420, help="maximum warmup frames")
@@ -45,6 +46,10 @@ rw, rh = (int(v) for v in a.res.lower().split("x"))
 
 game = ["main.py", "--test", "30000", "--world", os.path.join(ROOT, "data", "cache", "world"), "--hour", "17.5"]
 os.environ["SK242_PERF_KEEP_MODE"] = "1"
+if a.view == "inside":
+    os.environ["SK242_TEST_COCKPIT"] = "1"
+if a.weather:
+    game.extend(["--weather", a.weather])
 if a.mute:
     game.append("--mute")
 if a.mode == "car":

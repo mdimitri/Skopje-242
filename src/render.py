@@ -929,10 +929,12 @@ class Renderer:
         fr = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
         self.farview.prepare(fk, fr, self.view_far - 100)
 
-    def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None):
+    def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None, mirror=False):
         self._built = 0
         self._hidden_car = hidden_car
-        self._collect_models(4)
+        self._mirror = mirror
+        if not mirror:
+            self._collect_models(4)
         self._ppm = ppm
         self._far_overview = far_overview
         w, st = self.w, self.st
@@ -1031,7 +1033,7 @@ class Renderer:
                             draw_mesh(m.meshes[0], m.materials[0], ident)
                         else:
                             draw_model(m, ZERO, 1.0, WHITE)
-                if detail:                                   # frames, sills, relief, clutter: pulled a hair towards the camera so
+                if detail and not mirror:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
                     gl_["polyoffset"](-1.0, -2.0)
@@ -1042,7 +1044,7 @@ class Renderer:
                             draw_model(m, ZERO, 1.0, WHITE)
                     rl.rl_draw_render_batch_active()
                     gl_["disable"](0x8037)
-                if decals:
+                if decals and not mirror:
                     rl.rl_draw_render_batch_active()
                     rl.rl_disable_depth_mask()
                     for m in decals:
@@ -1054,23 +1056,24 @@ class Renderer:
                     rl.rl_enable_depth_mask()
             self.drawn_meshes = nm
             if lod:
-                if getattr(w, "roads3d", False):
+                if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)
                     if getattr(sim, "crews", None) is not None:
                         sim.crews.draw3d(rect, w.ground_y, rl)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
-                self._balls(rect, sim)
-                self._garbage(rect, sim, t)
-                if getattr(sim, "lights", None) is not None:
-                    if far_overview:
-                        tx_, tz_ = cam.target.x, cam.target.z
-                        srect = (max(rect[0], tx_ - 165.0), max(rect[1], tz_ - 165.0),
-                                 min(rect[2], tx_ + 165.0), min(rect[3], tz_ + 165.0))
-                        sim.lights.draw(srect, w.ground_y, fr.seen)
-                    else:
-                        sim.lights.draw(rect, w.ground_y, fr.seen)
-                if getattr(sim, "trains", None) is not None:
+                if not mirror:
+                    self._balls(rect, sim)
+                    self._garbage(rect, sim, t)
+                    if getattr(sim, "lights", None) is not None:
+                        if far_overview:
+                            tx_, tz_ = cam.target.x, cam.target.z
+                            srect = (max(rect[0], tx_ - 165.0), max(rect[1], tz_ - 165.0),
+                                     min(rect[2], tx_ + 165.0), min(rect[3], tz_ + 165.0))
+                            sim.lights.draw(srect, w.ground_y, fr.seen)
+                        else:
+                            sim.lights.draw(rect, w.ground_y, fr.seen)
+                if not mirror and getattr(sim, "trains", None) is not None:
                     sim.trains.draw(rect, w.ground_y)
         finally:
             rl.end_mode_3d()
@@ -1362,104 +1365,106 @@ class Renderer:
         if self._frames % 240 == 0:
             self._free_orphans(sim.bodies)
         sh = []
-        # pickups
-        pk_glows = []
-        for x, z, kind, alive, _t in sim.pickups:
-            if not alive or not (rect[0] - 6.0 < x < rect[2] + 6.0 and rect[1] - 6.0 < z < rect[3] + 6.0):
-                continue
-            gy0 = w.ground_y(x, z)
-            if self._in(x, z, rect, gy=gy0):
-                m = self.pick_model(kind)
-                if kind in weaponart.BOXES:                           # weapons: the real shape, big, slowly turning, over a glow disc
-                    rl.draw_cylinder(V3(x, gy0 + 0.04, z), 0.9, 0.9, 0.03, 16, rl.Color(255, 200, 60, 90))
-                    Mw = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(2.4, 2.4, 2.4), rl.matrix_rotate_x(1.45)),   # side face up, so the top view shows the shape
-                                            rl.matrix_rotate_y(math.radians((t * 70 + x * 13) % 360)))
-                    Mw = rl.matrix_multiply(Mw, rl.matrix_translate(x, gy0 + 1.0 + 0.15 * math.sin(t * 3 + x), z))
-                    old_t = _keep(m.transform)
-                    m.transform = Mw
-                    rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
-                    m.transform = old_t[0]
-                    pk_glows.append((V3(x, gy0 + 1.0, z), 4.0))        # one soft additive sprite, grows with distance
-                else:
-                    rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
-        self._indicator_glows(cam, pk_glows)
-        # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
-        for bx, bz, _r, _hi, bk, seed, dx, dy in w.broken:
-            if bk != "billboard" and self._in(bx, bz, rect):
-                key = (bk, seed % 6 if bk == "mid" else 0)
-                m = self.wreck_models.get(key)
-                if m is None and key not in self.wreck_models:
-                    family = "bark" if bk == "tree" else "metal"
-                    m = self.wreck_models[key] = gl3d.object_detail(gl3d.wreck_model(bk, seed), family, seed)
-                if m is not None:
-                    yaw = -math.degrees(math.atan2(dy, dx)) if bk == "post" else float(seed % 360)
-                    rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, yaw, ONE, WHITE)
-        fl = getattr(w, "fallen", None)
-        if fl and gl3d.tree_pack() is not None:                   # trees knocked over: they tip about their foot, then lie there
-            now_ = time.monotonic()
-            for fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_ in fl:
-                if not self._in(fx_, fy_, rect, 8.0):
+        is_mirror = getattr(self, "_mirror", False)
+        if not is_mirror:
+            # pickups
+            pk_glows = []
+            for x, z, kind, alive, _t in sim.pickups:
+                if not alive or not (rect[0] - 6.0 < x < rect[2] + 6.0 and rect[1] - 6.0 < z < rect[3] + 6.0):
                     continue
-                age = min(1.0, (now_ - t0_) / 1.5)
-                ang = 82.0 * age * age
-                ms = self._fall_model(sp_, v_, 4 if len(fl) < 12 else 3)
-                M_ = rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_))
-                M_ = rl.matrix_multiply(M_, rl.matrix_rotate(V3(dz_, 0, -dx_), math.radians(ang)))
-                M_ = rl.matrix_multiply(M_, rl.matrix_translate(fx_, w.ground_y(fx_, fy_) + 0.9 * sc_ * age * age, fy_))
-                for m_ in (ms[:1] if bare_ else ms):             # a tree stripped by an earlier hit lies bare
-                    if m_ is not None:
-                        old_t = _keep(m_.transform)
-                        m_.transform = M_
-                        rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
-                        m_.transform = old_t[0]
-        sg = getattr(w, "shedding", None)
-        if sg and gl3d.tree_pack() is not None:                    # a tree losing its leaves: they go from the top down
-            now_ = time.monotonic()
-            for sx_, sy_, sp_, v_, yaw_, sc_, t0_, hh_, rr_, _c in list(sg.values()):
-                if not self._in(sx_, sy_, rect, 8.0):
-                    continue
-                prog = min(1.0, (now_ - t0_) / w.SHED_T)
-                M_ = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_)),
-                                        rl.matrix_translate(sx_, w.ground_y(sx_, sy_), sy_))
-                for i_, m_ in enumerate(self._fall_model(sp_, v_, 4)):
-                    if m_ is not None:
-                        gl3d.tree_cut(1e9 if i_ == 0 else hh_ * (1.0 - prog) ** 1.0)
-                        old_t = _keep(m_.transform)
-                        m_.transform = M_
-                        rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
-                        m_.transform = old_t[0]
-                gl3d.tree_cut(1e9)
-        for hx_, hy_, hz_, roof_ in getattr(sim, "helipads", ()):  # hospital helipads: grey disc with a white ring and H
-            if self._in(hx_, hy_, rect):
-                if roof_ is not None:                             # roof pad: a steel deck on posts, clear of the roof surface
-                    rl.draw_cube(V3(hx_, (roof_ + hz_) / 2 - 0.3, hy_), 14.0, hz_ - roof_ + 0.6, 14.0, rl.Color(70, 72, 78, 255))
-                g_ = hz_ + 0.06
-                rl.draw_cylinder(V3(hx_, g_, hy_), 8.0, 8.0, 0.05, 28, rl.Color(96, 98, 104, 255))
-                rl.draw_cylinder(V3(hx_, g_ + 0.04, hy_), 6.6, 6.6, 0.03, 28, rl.Color(236, 236, 240, 255))
-                rl.draw_cylinder(V3(hx_, g_ + 0.06, hy_), 6.2, 6.2, 0.03, 28, rl.Color(96, 98, 104, 255))
-                rl.draw_cube(V3(hx_, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
-                rl.draw_cube(V3(hx_ - 1.4, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
-                rl.draw_cube(V3(hx_ - 0.7, g_ + 0.1, hy_), 2.2, 0.04, 0.8, rl.Color(236, 236, 240, 255))
-        if getattr(sim, "pol_pad_draw", None):                          # police helicopter pads (polpads.py)
-            import polpads
-            polpads.draw(sim, lambda x_, y_: self._in(x_, y_, rect))
-        if getattr(sim, "wanted", None) is not None and sim.wanted.units:
-            import polpads
-            polpads.draw_roadblocks(sim, lambda x_, y_: self._in(x_, y_, rect))
-        self._heli_wind(sim)
-        cmp_ = getattr(sim, "compounds", None)
-        if cmp_ is not None and cmp_.list:                            # police stations and barracks: fences, gates, bunkers, signs
-            if getattr(self, "cmp_art", None) is None:
-                import compoundart
-                self.cmp_art = compoundart.Art()
-            fx_, fy_ = sim.focus()[:2]
-            self.cmp_art.draw(cmp_, sim, w, lambda x_, y_, pad_: self._in(x_, y_, rect, pad_), fx_, fy_, rect)
-        st_ = getattr(sim, "heli_stairs", None)
-        if st_:                                                       # steel stairs up to the roof helipads
-            if getattr(self, "_stairs_m", None) is None:
-                self._stairs_m = gl3d.stairs_model(st_)
-            if self._stairs_m is not None:
-                rl.draw_model(self._stairs_m, V3(0, 0, 0), 1.0, WHITE)
+                gy0 = w.ground_y(x, z)
+                if self._in(x, z, rect, gy=gy0):
+                    m = self.pick_model(kind)
+                    if kind in weaponart.BOXES:                           # weapons: the real shape, big, slowly turning, over a glow disc
+                        rl.draw_cylinder(V3(x, gy0 + 0.04, z), 0.9, 0.9, 0.03, 16, rl.Color(255, 200, 60, 90))
+                        Mw = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(2.4, 2.4, 2.4), rl.matrix_rotate_x(1.45)),   # side face up, so the top view shows the shape
+                                                rl.matrix_rotate_y(math.radians((t * 70 + x * 13) % 360)))
+                        Mw = rl.matrix_multiply(Mw, rl.matrix_translate(x, gy0 + 1.0 + 0.15 * math.sin(t * 3 + x), z))
+                        old_t = _keep(m.transform)
+                        m.transform = Mw
+                        rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
+                        m.transform = old_t[0]
+                        pk_glows.append((V3(x, gy0 + 1.0, z), 4.0))        # one soft additive sprite, grows with distance
+                    else:
+                        rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
+            self._indicator_glows(cam, pk_glows)
+            # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
+            for bx, bz, _r, _hi, bk, seed, dx, dy in w.broken:
+                if bk != "billboard" and self._in(bx, bz, rect):
+                    key = (bk, seed % 6 if bk == "mid" else 0)
+                    m = self.wreck_models.get(key)
+                    if m is None and key not in self.wreck_models:
+                        family = "bark" if bk == "tree" else "metal"
+                        m = self.wreck_models[key] = gl3d.object_detail(gl3d.wreck_model(bk, seed), family, seed)
+                    if m is not None:
+                        yaw = -math.degrees(math.atan2(dy, dx)) if bk == "post" else float(seed % 360)
+                        rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, yaw, ONE, WHITE)
+            fl = getattr(w, "fallen", None)
+            if fl and gl3d.tree_pack() is not None:                   # trees knocked over: they tip about their foot, then lie there
+                now_ = time.monotonic()
+                for fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_ in fl:
+                    if not self._in(fx_, fy_, rect, 8.0):
+                        continue
+                    age = min(1.0, (now_ - t0_) / 1.5)
+                    ang = 82.0 * age * age
+                    ms = self._fall_model(sp_, v_, 4 if len(fl) < 12 else 3)
+                    M_ = rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_))
+                    M_ = rl.matrix_multiply(M_, rl.matrix_rotate(V3(dz_, 0, -dx_), math.radians(ang)))
+                    M_ = rl.matrix_multiply(M_, rl.matrix_translate(fx_, w.ground_y(fx_, fy_) + 0.9 * sc_ * age * age, fy_))
+                    for m_ in (ms[:1] if bare_ else ms):             # a tree stripped by an earlier hit lies bare
+                        if m_ is not None:
+                            old_t = _keep(m_.transform)
+                            m_.transform = M_
+                            rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
+                            m_.transform = old_t[0]
+            sg = getattr(w, "shedding", None)
+            if sg and gl3d.tree_pack() is not None:                    # a tree losing its leaves: they go from the top down
+                now_ = time.monotonic()
+                for sx_, sy_, sp_, v_, yaw_, sc_, t0_, hh_, rr_, _c in list(sg.values()):
+                    if not self._in(sx_, sy_, rect, 8.0):
+                        continue
+                    prog = min(1.0, (now_ - t0_) / w.SHED_T)
+                    M_ = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_)),
+                                            rl.matrix_translate(sx_, w.ground_y(sx_, sy_), sy_))
+                    for i_, m_ in enumerate(self._fall_model(sp_, v_, 4)):
+                        if m_ is not None:
+                            gl3d.tree_cut(1e9 if i_ == 0 else hh_ * (1.0 - prog) ** 1.0)
+                            old_t = _keep(m_.transform)
+                            m_.transform = M_
+                            rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
+                            m_.transform = old_t[0]
+                    gl3d.tree_cut(1e9)
+            for hx_, hy_, hz_, roof_ in getattr(sim, "helipads", ()):  # hospital helipads: grey disc with a white ring and H
+                if self._in(hx_, hy_, rect):
+                    if roof_ is not None:                             # roof pad: a steel deck on posts, clear of the roof surface
+                        rl.draw_cube(V3(hx_, (roof_ + hz_) / 2 - 0.3, hy_), 14.0, hz_ - roof_ + 0.6, 14.0, rl.Color(70, 72, 78, 255))
+                    g_ = hz_ + 0.06
+                    rl.draw_cylinder(V3(hx_, g_, hy_), 8.0, 8.0, 0.05, 28, rl.Color(96, 98, 104, 255))
+                    rl.draw_cylinder(V3(hx_, g_ + 0.04, hy_), 6.6, 6.6, 0.03, 28, rl.Color(236, 236, 240, 255))
+                    rl.draw_cylinder(V3(hx_, g_ + 0.06, hy_), 6.2, 6.2, 0.03, 28, rl.Color(96, 98, 104, 255))
+                    rl.draw_cube(V3(hx_, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
+                    rl.draw_cube(V3(hx_ - 1.4, g_ + 0.1, hy_), 0.8, 0.04, 4.0, rl.Color(236, 236, 240, 255))
+                    rl.draw_cube(V3(hx_ - 0.7, g_ + 0.1, hy_), 2.2, 0.04, 0.8, rl.Color(236, 236, 240, 255))
+            if getattr(sim, "pol_pad_draw", None):                          # police helicopter pads (polpads.py)
+                import polpads
+                polpads.draw(sim, lambda x_, y_: self._in(x_, y_, rect))
+            if getattr(sim, "wanted", None) is not None and sim.wanted.units:
+                import polpads
+                polpads.draw_roadblocks(sim, lambda x_, y_: self._in(x_, y_, rect))
+            self._heli_wind(sim)
+            cmp_ = getattr(sim, "compounds", None)
+            if cmp_ is not None and cmp_.list:                            # police stations and barracks: fences, gates, bunkers, signs
+                if getattr(self, "cmp_art", None) is None:
+                    import compoundart
+                    self.cmp_art = compoundart.Art()
+                fx_, fy_ = sim.focus()[:2]
+                self.cmp_art.draw(cmp_, sim, w, lambda x_, y_, pad_: self._in(x_, y_, rect, pad_), fx_, fy_, rect)
+            st_ = getattr(sim, "heli_stairs", None)
+            if st_:                                                       # steel stairs up to the roof helipads
+                if getattr(self, "_stairs_m", None) is None:
+                    self._stairs_m = gl3d.stairs_model(st_)
+                if self._stairs_m is not None:
+                    rl.draw_model(self._stairs_m, V3(0, 0, 0), 1.0, WHITE)
         # Fast inline rect + frustum cull parameters for dense actor loops
         rx0, ry0, rx1, ry1 = rect[0] - 6.0, rect[1] - 6.0, rect[2] + 6.0, rect[3] + 6.0
         fr = self.frustum
@@ -1557,7 +1562,7 @@ class Renderer:
             peds.extend(contact_meshes(missions, rect, t))
         hose_crew = {id(c) for j in getattr(getattr(sim, "services", None), "jobs", ())
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
-        far2 = 90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18)
+        far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
         mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
         for p in sim.peds.list:
             px_, py_ = p.x, p.y
@@ -1651,7 +1656,7 @@ class Renderer:
                              None, id(p) if id(p) in hose_crew else None, umb_id))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
-        dogs = getattr(sim, "dogs", None)
+        dogs = None if is_mirror else getattr(sim, "dogs", None)
         if dogs is not None:                                           # stray dogs: small, so culled early when zoomed out
             for d in dogs.live:
                 if self._in(d.x, d.y, rect) and (d.x - mcx) ** 2 + (d.y - mcz) ** 2 < min(far2, 70.0 ** 2):
@@ -1660,7 +1665,7 @@ class Renderer:
                         dg = d.gz if d.gz is not None else w.ground_y(d.x, d.y)
                         rl.draw_model_ex(dm, V3(d.x, dg, d.y), UP, -math.degrees(d.h), V3(1.3, 1.3, 1.3), WHITE)           # a bit bigger than life: cute and readable from above
                         sh.append((d.x, d.y, d.h, 0.4 if d.pose != "sleep" else 0.32, 0.22, 55, dg, 0.55 if d.pose != "sleep" else 0.25))
-        birds = getattr(sim, "birds", None)
+        birds = None if is_mirror else getattr(sim, "birds", None)
         if birds is not None:                                          # ducks, pigeons, crows: tiny, culled early
             for b in birds.live:
                 if self._in(b.x, b.y, rect) and (b.x - mcx) ** 2 + (b.y - mcz) ** 2 < min(far2, 60.0 ** 2):
@@ -1791,52 +1796,72 @@ class Renderer:
                              feet - wk.z if wk.az is not None else feet, weapon, None, hero_umb, carried))
             if not self._near(wk.x, wk.y):
                 sh.append((wk.x, wk.y, wk.h, 0.14, 0.24, 70 if wk.z < 0.1 else 40, (wk.az - wk.z) if wk.az is not None else 0.0, 1.75 + wk.z))
-        kgrid = getattr(self, "_kiosk_grid", None)
-        if kgrid is None and sim.kiosks:
-            kgrid = {}
-            for kx, kz, kh in sim.kiosks:
-                kgrid.setdefault((int(kx // 160), int(kz // 160)), []).append((kx, w.ground_y(kx, kz), kz, kh))
-            self._kiosk_grid = kgrid
-        if kgrid:
-            for gcx in range(int((rx0) // 160), int((rx1) // 160) + 1):
-                for gcy in range(int((ry0) // 160), int((ry1) // 160) + 1):
-                    for kx, kgy, kz, kh in kgrid.get((gcx, gcy), ()):
-                        if rx0 < kx < rx1 and ry0 < kz < ry1 and self._in(kx, kz, rect, gy=kgy):
-                            self._kiosk(kx, kgy, kz, kh)
+        if not is_mirror:
+            kgrid = getattr(self, "_kiosk_grid", None)
+            if kgrid is None and sim.kiosks:
+                kgrid = {}
+                for kx, kz, kh in sim.kiosks:
+                    kgrid.setdefault((int(kx // 160), int(kz // 160)), []).append((kx, w.ground_y(kx, kz), kz, kh))
+                self._kiosk_grid = kgrid
+            if kgrid:
+                for gcx in range(int((rx0) // 160), int((rx1) // 160) + 1):
+                    for gcy in range(int((ry0) // 160), int((ry1) // 160) + 1):
+                        for kx, kgy, kz, kh in kgrid.get((gcx, gcy), ()):
+                            if rx0 < kx < rx1 and ry0 < kz < ry1 and self._in(kx, kz, rect, gy=kgy):
+                                self._kiosk(kx, kgy, kz, kh)
         if AUDIT3D and self._frames % 30 == 0:
             self._audit3d(cars, trailers, peds)
-        if self.shadows:
+        if self.shadows and not is_mirror:
             self._shadow_batch(sh)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
         self._draw_ped_models(peds)
-        # Bus-stop benches at visible stops so seated waiters sit on a real bench
-        tr_ = getattr(sim, "transit", None)
-        if tr_ is not None and getattr(tr_, "stops", None):
-            b_wood = rl.Color(126, 86, 52, 255)
-            b_leg = rl.Color(48, 52, 58, 255)
-            for st in tr_.stops:
-                sx_, sy_ = st[0], st[1]
-                if not self._in(sx_, sy_, rect):
-                    continue
-                if (sx_ - mcx) ** 2 + (sy_ - mcz) ** 2 > 130.0 ** 2:
-                    continue
-                bgy = w.level(sx_, sy_, -1e9)
-                tx_, ty_ = st[2], st[3]
-                # Seat slat + backrest (behind seated waiters, away from the road) + two metal legs
-                p0 = V3(sx_ - tx_ * 1.15, bgy + 0.44, sy_ - ty_ * 1.15)
-                p1 = V3(sx_ + tx_ * 1.15, bgy + 0.44, sy_ + ty_ * 1.15)
-                rl.draw_cylinder_ex(p0, p1, 0.16, 0.16, 4, b_wood)
-                rdx_, rdy_ = st[4] - sx_, st[5] - sy_
-                rdl_ = math.hypot(rdx_, rdy_) or 1.0
-                nx_, ny_ = -(rdx_ / rdl_) * 0.22, -(rdy_ / rdl_) * 0.22
-                rl.draw_cylinder_ex(V3(sx_ - tx_ * 1.15 + nx_, bgy + 0.78, sy_ - ty_ * 1.15 + ny_),
-                                    V3(sx_ + tx_ * 1.15 + nx_, bgy + 0.78, sy_ + ty_ * 1.15 + ny_), 0.10, 0.10, 4, b_wood)
-                for sgn in (-0.9, 0.9):
-                    lx, lz = sx_ + tx_ * sgn, sy_ + ty_ * sgn
-                    rl.draw_cylinder_ex(V3(lx, bgy, lz), V3(lx, bgy + 0.44, lz), 0.05, 0.05, 4, b_leg)
-        bb = getattr(w, "billboards", None)
-        if bb is not None:
-            bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0))
+        if not is_mirror:
+            # Bus-stop benches at visible stops so seated waiters sit on a real bench (spatial-gridded & precomputed once)
+            tr_ = getattr(sim, "transit", None)
+            if tr_ is not None and getattr(tr_, "stops", None):
+                bgrid = getattr(self, "_bench_grid", None)
+                if bgrid is None:
+                    bgrid = {}
+                    for st in tr_.stops:
+                        sx_, sy_ = st[0], st[1]
+                        bgy = w.level(sx_, sy_, -1e9)
+                        tx_, ty_ = st[2], st[3]
+                        rdx_, rdy_ = st[4] - sx_, st[5] - sy_
+                        rdl_ = math.hypot(rdx_, rdy_) or 1.0
+                        nx_, ny_ = -(rdx_ / rdl_) * 0.22, -(rdy_ / rdl_) * 0.22
+                        entry = (
+                            sx_, sy_, bgy,
+                            V3(sx_ - tx_ * 1.15, bgy + 0.44, sy_ - ty_ * 1.15),
+                            V3(sx_ + tx_ * 1.15, bgy + 0.44, sy_ + ty_ * 1.15),
+                            V3(sx_ - tx_ * 1.15 + nx_, bgy + 0.78, sy_ - ty_ * 1.15 + ny_),
+                            V3(sx_ + tx_ * 1.15 + nx_, bgy + 0.78, sy_ + ty_ * 1.15 + ny_),
+                            V3(sx_ - tx_ * 0.9, bgy, sy_ - ty_ * 0.9),
+                            V3(sx_ - tx_ * 0.9, bgy + 0.44, sy_ - ty_ * 0.9),
+                            V3(sx_ + tx_ * 0.9, bgy, sy_ + ty_ * 0.9),
+                            V3(sx_ + tx_ * 0.9, bgy + 0.44, sy_ + ty_ * 0.9),
+                        )
+                        bgrid.setdefault((int(sx_ // 160), int(sy_ // 160)), []).append(entry)
+                    self._bench_grid = bgrid
+                b_wood = rl.Color(126, 86, 52, 255)
+                b_leg = rl.Color(48, 52, 58, 255)
+                bx0, by0 = max(rx0, mcx - 130.0), max(ry0, mcz - 130.0)
+                bx1, by1 = min(rx1, mcx + 130.0), min(ry1, mcz + 130.0)
+                for gcx in range(int(bx0 // 160), int(bx1 // 160) + 1):
+                    for gcy in range(int(by0 // 160), int(by1 // 160) + 1):
+                        for sx_, sy_, bgy, p0, p1, bp0, bp1, l0a, l0b, l1a, l1b in bgrid.get((gcx, gcy), ()):
+                            if not (bx0 < sx_ < bx1 and by0 < sy_ < by1):
+                                continue
+                            if (sx_ - mcx) ** 2 + (sy_ - mcz) ** 2 > 130.0 ** 2:
+                                continue
+                            if not self._in(sx_, sy_, rect, gy=bgy):
+                                continue
+                            rl.draw_cylinder_ex(p0, p1, 0.16, 0.16, 4, b_wood)
+                            rl.draw_cylinder_ex(bp0, bp1, 0.10, 0.10, 4, b_wood)
+                            rl.draw_cylinder_ex(l0a, l0b, 0.05, 0.05, 4, b_leg)
+                            rl.draw_cylinder_ex(l1a, l1b, 0.05, 0.05, 4, b_leg)
+            bb = getattr(w, "billboards", None)
+            if bb is not None:
+                bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0), self.frustum)
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air
@@ -1980,7 +2005,8 @@ class Renderer:
         fly_set = vehicles.FLY
         skip_lod = vehicles.BIKES | fly_set
         artic_bus = vehicles.ARTIC_BUS
-        sh_on = self.shadows and self._sh_k[2] >= 0.12
+        is_mirror = getattr(self, "_mirror", False)
+        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         has_fr = fr is not None
@@ -2013,7 +2039,7 @@ class Renderer:
             rear_basis = M
             if kind == artic_bus:
                 rear_basis = self._bus_rear(M, bus_bends[ckey], x, z, gy, tint)
-            if ckey in indicators:
+            if (not is_mirror) and ckey in indicators:
                 side, rear_heading = indicators[ckey]
                 old_side, start = blink_start.get(ckey, (side, now_))
                 start = now_ if old_side != side else start
@@ -2035,7 +2061,7 @@ class Renderer:
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 lh = dims[kind][0] * lod_fpx
-                if lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
+                if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
                     ml = car_lods_get((kind, col))
                     if ml is None:
                         ml = self.car_lod(kind, col)
@@ -2139,12 +2165,13 @@ class Renderer:
         fr = self.frustum
         px, py, pz = fr.p
         self._hose_hands = {}
-        ped_detail = self.ped_detail
+        is_mirror = getattr(self, "_mirror", False)
+        ped_detail = 1 if is_mirror else self.ped_detail
         ped_quality = self.ped_quality
         fpx = fr.lod_fpx
         draw_mesh = RL.DrawMesh
         rigid_mat = _rigid_mat
-        sh_on = self.shadows and self._sh_k[2] >= 0.12
+        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         ped_model = self.ped_model

@@ -1493,6 +1493,26 @@ class ArticulatedBusTest(unittest.TestCase):
         # At least one member of the 3-car cycle must begin retreating or ghost-clearing
         self.assertTrue(any(x_.rev > 0 or x_.ghost > 0 for x_ in (a, b, c)))
 
+    def test_ai_car_brakes_smoothly_without_instant_stop(self):
+        edges = [road(0, 1, (0, 0), (150, 0), 7.2, ow=True)]
+        tr = setup(*edges)
+        c = car(tr, 40.0, 0.0, speed=10.0)
+        # Suddenly force a red signal stop line right at the bumper
+        tr._red_rem = lambda *_args, **_kwargs: 0.0
+        dt = 0.05
+        speeds = [c.v]
+        for _ in range(30):
+            tr.update(dt, 40.0, 0.0, (), ())
+            speeds.append(c.v)
+        # First tick must NOT snap from 10 m/s to 0 instantaneously
+        self.assertGreater(speeds[1], 8.0)
+        self.assertLess(speeds[1], 10.0)
+        # Every tick's deceleration must stay within EMERG_DECEL (+ small epsilon)
+        for v0, v1 in zip(speeds, speeds[1:]):
+            self.assertLessEqual(v0 - v1, tr.EMERG_DECEL * dt + 1e-6)
+        # And the car still comes to a complete stop within ~1.5 s
+        self.assertLess(speeds[-1], 0.1)
+
 
 if __name__ == "__main__":
     unittest.main()

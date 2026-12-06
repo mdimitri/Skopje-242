@@ -3,7 +3,9 @@ from bisect import bisect_right
 from dataclasses import dataclass
 import math
 import os
+import queue
 import random
+import threading
 import time
 
 import numpy as np
@@ -97,6 +99,11 @@ class Billboards:
         self._shown = {}
         self._step = 0
         self._tex = {}
+        self._geom = {}
+        self._tex_req = queue.Queue()
+        self._tex_ready = queue.Queue()
+        self._tex_pending = set()
+        self._tex_worker = None
         self._legacy_masks = {}
         self._shelter_meshes = {}
         self._catalogs = {}
@@ -549,13 +556,126 @@ class Billboards:
                     best, point = t, panel.collision_point()
         return (best, point) if point is not None else None
 
+    def _ensure_tex_worker(self):
+        if self._tex_worker is not None:
+            return
+        files = self._ad_files
+        req_q = self._tex_req
+        ready_q = self._tex_ready
+
+        def _run():
+            while True:
+                idx = req_q.get()
+                if idx is None:
+                    return
+                try:
+                    img = rl.load_image(files[idx])
+                except Exception:
+                    img = None
+                ready_q.put((idx, img))
+
+        t = threading.Thread(target=_run, name="billboard-tex", daemon=True)
+        t.start()
+        self._tex_worker = t
+
+    def _drain_tex_uploads(self, budget=1):
+        uploaded = 0
+        while uploaded < budget:
+            try:
+                idx, img = self._tex_ready.get_nowait()
+            except queue.Empty:
+                break
+            self._tex_pending.discard(idx)
+            if img is not None and img.data != rl.ffi.NULL:
+                texture = rl.load_texture_from_image(img)
+                rl.unload_image(img)
+                if texture.id:
+                    rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
+                self._tex[idx] = texture
+                uploaded += 1
+            else:
+                self._tex[idx] = None
+
+    def _request_tex(self, index):
+        tex = self._tex.get(index)
+        if tex is not None:
+            return tex if tex.id else None
+        if index in self._tex:
+            return None
+        if index not in self._tex_pending:
+            self._ensure_tex_worker()
+            self._tex_pending.add(index)
+            self._tex_req.put(index)
+        return None
+
+    def _static_geom(self, panel):
+        g = self._geom.get(panel.seed)
+        if g is not None:
+            return g
+        x, y, z = panel.x, panel.ground, panel.z
+        nx, nz, width, height = panel.nx, panel.nz, panel.width, panel.height
+        center_h = panel.base + height * 0.5
+        oxidation = panel.seed * 13 % 21
+        pole = None
+        if panel.mount == "road":
+            radius = 0.22 if panel.cycles else 0.14
+            pole = (
+                rl.Vector3(x, y, z),
+                rl.Vector3(x, y + panel.base, z),
+                radius,
+                radius - 0.02,
+                rl.Color(61 + oxidation, 60, 62 - oxidation // 2, 255),
+            )
+        cy = y + center_h
+        clearance = 0.13 if panel.mount == "stop" else 0.045
+        ad_quads = (
+            _vertices(x, cy, z, nx, nz, width, height, 0.0, 1, 1, clearance),
+            _vertices(x, cy, z, nx, nz, width, height, 0.0, 1, -1, clearance),
+        )
+        rim = 0.06 if panel.mount == "stop" else 0.10
+        inside = (
+            _vertices(x, cy, z, nx, nz, width - 0.035, height - 0.035, 0.0, 1, 1, clearance + 0.019),
+            _vertices(x, cy, z, nx, nz, width - 0.035, height - 0.035, 0.0, 1, -1, clearance + 0.019),
+        )
+        outside = (
+            _vertices(x, cy, z, nx, nz, width + 2 * rim, height + 2 * rim, 0.0, 1, 1, clearance + 0.019),
+            _vertices(x, cy, z, nx, nz, width + 2 * rim, height + 2 * rim, 0.0, 1, -1, clearance + 0.019),
+        )
+        # Pre-unrolled frame quads: (r, g, b, v0, v1, v2, v3) where r<0 means fixed dark side colour (43,42,43)
+        frame_quads = []
+        top_rgb = (64 + oxidation, 56, 49)
+        side_rgb = (66, 70, 73)
+        for inner, outer in zip(inside, outside):
+            for i, j in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                rgb = top_rgb if i == 0 else side_rgb
+                frame_quads.append((rgb[0], rgb[1], rgb[2], outer[i], outer[j], inner[j], inner[i]))
+        front, back = outside
+        mirrored = (1, 0, 3, 2)
+        for i, j in ((0, 1), (1, 2), (2, 3), (3, 0)):
+            frame_quads.append((-1, 0, 0, front[j], front[i], back[mirrored[i]], back[mirrored[j]]))
+        wear_quads = (
+            _vertices(x, cy, z, nx, nz, width + 2 * rim, height + 2 * rim, 0.0, 1, 1, clearance + 0.025),
+            _vertices(x, cy, z, nx, nz, width + 2 * rim, height + 2 * rim, 0.0, 1, -1, clearance + 0.025),
+        )
+        row, col = divmod(WEAR_TILES[panel.seed % len(WEAR_TILES)], carwear.GRID)
+        wear_uv = tuple(((col + 0.06 + u * 0.88) / carwear.GRID, (row + 0.06 + v * 0.88) / carwear.GRID)
+                        for u, v in QUAD_UV)
+        wear_alpha = 115 + panel.seed * 37 % 61
+        rad = math.hypot(width * 0.5, height * 0.5) + 0.5
+        g = (cy, rad, ad_quads, tuple(frame_quads), wear_quads, wear_uv, wear_alpha, pole)
+        self._geom[panel.seed] = g
+        return g
+
     def _get_tex(self, index):
-        if index not in self._tex:
-            texture = rl.load_texture(self._ad_files[index])
-            if texture.id:
-                rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
-            self._tex[index] = texture
-        texture = self._tex[index]
+        tex = self._tex.get(index)
+        if tex is not None:
+            return tex if tex.id else None
+        if index in self._tex:
+            return None
+        texture = rl.load_texture(self._ad_files[index])
+        if texture.id:
+            rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
+        self._tex[index] = texture
         return texture if texture.id else None
 
     def _draw_panel(self, panel, texture, lit, age=0.0, side=1, weather=True):
@@ -620,41 +740,163 @@ class Billboards:
                        115 + panel.seed * 37 % 61, uv)
         RL.rlSetTexture(0)
 
-    def draw(self, rect, mcx, mcz, t_game, dark=0.0):
+    def draw(self, rect, mcx, mcz, t_game, dark=0.0, frustum=None):
         if not self._ad_files:
             return
+        self._drain_tex_uploads(1)
         self._step = int(t_game // CYCLE_S)
         now = time.monotonic()
         lit = int(255 - 35 * dark)
         x0, z0, x1, z1 = rect
         x0, z0 = max(x0, mcx - VIEW), max(z0, mcz - VIEW)
         x1, z1 = min(x1, mcx + VIEW), min(z1, mcz + VIEW)
-        loads = 0
-        for cell in _cells(x0 - 8, z0 - 8, x1 + 8, z1 + 8):
-            for panel in self._grid.get(cell, ()):
-                wreck = self._falling.get(panel.seed)
-                if panel.seed in self._broken and wreck is None:
+        x0p, z0p, x1p, z1p = x0 - 8.0, z0 - 8.0, x1 + 8.0, z1 + 8.0
+        view2 = VIEW * VIEW
+        wear2 = 95.0 * 95.0
+        if frustum is not None:
+            fpx, fpy, fpz = frustum.p
+            ffx, ffy, ffz = frustum.f
+            frx, _, frz = frustum.r
+            fux, fuy, fuz = frustum.u
+            fth, ftv, fkh, fkv, ffar = frustum.th, frustum.tv, frustum.kh, frustum.kv, frustum.far
+        grid = self._grid
+        broken = self._broken
+        falling = self._falling
+        shown = self._shown
+        ad_batches = {}
+        static_frames = []
+        static_wear = []
+        static_poles = []
+        falling_draws = []
+        for cell in _cells(x0p, z0p, x1p, z1p):
+            panels = grid.get(cell)
+            if not panels:
+                continue
+            for panel in panels:
+                seed = panel.seed
+                wreck = falling.get(seed)
+                if seed in broken and wreck is None:
                     continue
-                if not (x0 - 8 <= panel.x <= x1 + 8 and z0 - 8 <= panel.z <= z1 + 8):
+                px, pz = panel.x, panel.z
+                if not (x0p <= px <= x1p and z0p <= pz <= z1p):
                     continue
-                distance_sq = (panel.x - mcx) ** 2 + (panel.z - mcz) ** 2
-                if distance_sq > VIEW ** 2:
+                dxm, dzm = px - mcx, pz - mcz
+                distance_sq = dxm * dxm + dzm * dzm
+                if distance_sq > view2:
                     continue
-                age, side, index = (now - wreck[1], wreck[2], wreck[3]) if wreck else (0.0, 1, self._ad_index(panel))
-                if age >= WRECK_S:
+                if wreck is not None:
+                    age, side, index = now - wreck[1], wreck[2], wreck[3]
+                    if age >= WRECK_S:
+                        continue
+                    texture = self._request_tex(index)
+                    if texture is None:
+                        prev_idx = shown.get(seed)
+                        texture = self._request_tex(prev_idx) if prev_idx is not None else None
+                    if texture is not None:
+                        falling_draws.append((panel, texture, age, side, distance_sq < wear2))
                     continue
-                if index not in self._tex:
-                    if loads < LOADS_PER_DRAW:
-                        loads += 1
+                g = self._static_geom(panel)
+                if frustum is not None:
+                    cy, rad = g[0], g[1]
+                    dx, dy, dz = px - fpx, cy - fpy, pz - fpz
+                    zc = dx * ffx + dy * ffy + dz * ffz
+                    if zc < -rad or zc > ffar + rad:
+                        continue
+                    if abs(dx * frx + dz * frz) - zc * fth > fkh * rad:
+                        continue
+                    if abs(dx * fux + dy * fuy + dz * fuz) - zc * ftv > fkv * rad:
+                        continue
+                index = self._ad_index(panel)
+                texture = self._request_tex(index)
+                if texture is None:
+                    prev_idx = shown.get(seed)
+                    if prev_idx is None:
+                        continue
+                    texture = self._request_tex(prev_idx)
+                    if texture is None:
+                        continue
+                else:
+                    shown[seed] = index
+                tid = texture.id
+                batch = ad_batches.get(tid)
+                if batch is None:
+                    ad_batches[tid] = [g[2]]
+                else:
+                    batch.append(g[2])
+                static_frames.append(g[3])
+                if distance_sq < wear2:
+                    static_wear.append((g[4], g[5], g[6]))
+                if g[7] is not None:
+                    static_poles.append(g[7])
+
+        rlSetTexture = RL.rlSetTexture
+        rlBegin = RL.rlBegin
+        rlEnd = RL.rlEnd
+        rlColor4ub = RL.rlColor4ub
+        rlTexCoord2f = RL.rlTexCoord2f
+        rlVertex3f = RL.rlVertex3f
+        RL_QUADS = RL.RL_QUADS
+
+        # 1. Batched ad faces grouped by texture id
+        if ad_batches:
+            u0, v0 = QUAD_UV[0]
+            u1, v1 = QUAD_UV[1]
+            u2, v2 = QUAD_UV[2]
+            u3, v3 = QUAD_UV[3]
+            for tid, quad_pairs in ad_batches.items():
+                rlSetTexture(tid)
+                rlBegin(RL_QUADS)
+                rlColor4ub(lit, lit, lit, 255)
+                for q0, q1 in quad_pairs:
+                    for q in (q0, q1):
+                        p0, p1, p2, p3 = q
+                        rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                        rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                        rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                        rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+                rlEnd()
+
+        # 2. Single batched draw for all panel frames & edges
+        if static_frames:
+            rlSetTexture(RL.rlGetTextureIdDefault())
+            rlBegin(RL_QUADS)
+            rlTexCoord2f(0.5, 0.5)
+            for fquads in static_frames:
+                for r, g_, b, p0, p1, p2, p3 in fquads:
+                    if r < 0:
+                        rlColor4ub(43, 42, 43, 255)
                     else:
-                        index = self._shown.get(panel.seed)
-                        if index is None:
-                            continue
-                texture = self._get_tex(index)
-                if texture is not None:
-                    if not wreck:
-                        self._shown[panel.seed] = index
-                    self._draw_panel(panel, texture, lit, age, side, weather=distance_sq < 95 ** 2)
-        for seed, (_, start, _, _) in tuple(self._falling.items()):
-            if now - start >= WRECK_S:
-                del self._falling[seed]
+                        rlColor4ub(r * lit // 255, g_ * lit // 255, b * lit // 255, 255)
+                    rlVertex3f(p0[0], p0[1], p0[2])
+                    rlVertex3f(p1[0], p1[1], p1[2])
+                    rlVertex3f(p2[0], p2[1], p2[2])
+                    rlVertex3f(p3[0], p3[1], p3[2])
+            rlEnd()
+
+        # 3. Single batched draw for close wear overlays
+        if static_wear and (wear := carwear.atlas()) is not None:
+            rlSetTexture(wear.id)
+            rlBegin(RL_QUADS)
+            for (q0, q1), uv, alpha in static_wear:
+                rlColor4ub(lit, lit, lit, alpha)
+                (u0, v0), (u1, v1), (u2, v2), (u3, v3) = uv
+                for q in (q0, q1):
+                    p0, p1, p2, p3 = q
+                    rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                    rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                    rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                    rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+            rlEnd()
+
+        rlSetTexture(0)
+
+        # 4. Poles & rare falling panels
+        for p0, p1, r0, r1, col in static_poles:
+            rl.draw_cylinder_ex(p0, p1, r0, r1, 6, col)
+        for panel, texture, age, side, do_wear in falling_draws:
+            self._draw_panel(panel, texture, lit, age, side, weather=do_wear)
+
+        if falling:
+            for seed, (_, start, _, _) in tuple(falling.items()):
+                if now - start >= WRECK_S:
+                    del falling[seed]

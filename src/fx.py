@@ -30,12 +30,14 @@ class Particles:
 
     def emit(self, kind, x, z, y=0.6, vx=0.0, vz=0.0, vy=0.0, n=1, size=0.5, life=1.0, col=(255, 255, 255), spread=1.0, grow=1.0, grav=0.0):
         r = self.rng
+        gy = _gy(x, z)
+        g0 = gy + 0.05
         for _ in range(n):
             if len(self.p) >= self.max:
                 self.p.pop(0)
-            self.p.append([x + r.uniform(-spread, spread) * 0.3, y + _gy(x, z), z + r.uniform(-spread, spread) * 0.3,
+            self.p.append([x + r.uniform(-spread, spread) * 0.3, y + gy, z + r.uniform(-spread, spread) * 0.3,
                            vx + r.uniform(-spread, spread), vy + r.uniform(0, spread * 0.5) if vy == 0 else vy + r.uniform(-.3, .3),
-                           vz + r.uniform(-spread, spread), life * r.uniform(0.7, 1.2), life, size * r.uniform(0.7, 1.3), col, grow, grav, r.uniform(0, 6.28), kind])
+                           vz + r.uniform(-spread, spread), life * r.uniform(0.7, 1.2), life, size * r.uniform(0.7, 1.3), col, grow, grav, r.uniform(0, 6.28), kind, g0])
 
     def smoke(self, x, z, dark=0.0, n=1, y=0.8, vx=0, vz=0, big=1.0):
         c = int(210 - 170 * dark)
@@ -124,7 +126,7 @@ class Particles:
             q[3] *= damp
             q[5] *= damp
             if q[11] < 0.0 or q[4] < 0.0:
-                g0 = _gy(q[0], q[2]) + 0.05
+                g0 = q[14]
                 if q[1] < g0:
                     q[1] = g0
                     q[4] = 0
@@ -163,7 +165,7 @@ class Particles:
             rl.begin_blend_mode(rl.BLEND_ADDITIVE if add else rl.BLEND_ALPHA)   # explicit: never inherit the night passes' blend state
             RL.rlSetTexture(tex)
             RL.rlBegin(QUADS)
-            for x, y, z, _vx, _vy, _vz, life, life0, size, col, _g, _gr, rot, k in qs:
+            for x, y, z, _vx, _vy, _vz, life, life0, size, col, _g, _gr, rot, k, _g0 in qs:
                 f = min(1.0, max(0.0, life / life0))
                 age = 1.0 - f
                 if k == "f":                                    # flame ramp: white-yellow -> orange -> deep red, shrinking

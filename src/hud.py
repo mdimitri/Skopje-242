@@ -1202,23 +1202,56 @@ class Hud:
     def _street_at(self, x, y):
         """Name of the nearest named street within a few metres of (x, y), else ''."""
         W = self.w
-        sg, best, name = W.sg, 1e18, ""
+        sg, best, name = W.sg, 6.0, ""
+        seen = set()
+        drive_cells = W.drive_cells
+        edges = W.edges
+        roads = W.roads
         for cx in range(int((x - 12) // sg), int((x + 12) // sg) + 1):
             for cy in range(int((y - 12) // sg), int((y + 12) // sg) + 1):
-                for ei in W.drive_cells.get((cx, cy), ()) or ():
-                    e = W.edges[ei]
-                    nm = W.roads[e["road"]].get("name") if "road" in e else ""
+                cell = drive_cells.get((cx, cy))
+                if not cell:
+                    continue
+                for ei in cell:
+                    if ei in seen:
+                        continue
+                    seen.add(ei)
+                    e = edges[ei]
+                    ri = e.get("road")
+                    if ri is None:
+                        continue
+                    nm = roads[ri].get("name")
                     if not nm:
                         continue
+                    hw = e["w"] * 0.5
+                    lim = best + hw
+                    lim2 = lim * lim
                     p = e["pts"]
-                    for k in range(len(p) - 1):
-                        ax, ay = p[k]
-                        dx, dy = p[k + 1][0] - ax, p[k + 1][1] - ay
-                        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
-                        d = math.hypot(x - ax - dx * t, y - ay - dy * t) - e["w"] / 2
-                        if d < best:
-                            best, name = d, nm
-        return name if best < 6 else ""
+                    ax, ay = p[0]
+                    for k in range(1, len(p)):
+                        bx, by = p[k]
+                        dx, dy = bx - ax, by - ay
+                        l2 = dx * dx + dy * dy
+                        if l2 > 1e-9:
+                            t = ((x - ax) * dx + (y - ay) * dy) / l2
+                            if t < 0.0:
+                                t = 0.0
+                            elif t > 1.0:
+                                t = 1.0
+                            ex_, ey_ = x - ax - dx * t, y - ay - dy * t
+                        else:
+                            ex_, ey_ = x - ax, y - ay
+                        d2 = ex_ * ex_ + ey_ * ey_
+                        if d2 < lim2:
+                            d = math.sqrt(d2) - hw
+                            if d < best:
+                                best, name = d, nm
+                                lim = best + hw
+                                lim2 = lim * lim if lim > 0.0 else 0.0
+                        ax, ay = bx, by
+                    if best <= 0.0:
+                        return name
+        return name if best < 6.0 else ""
 
     def _street_label(self, fx, fy, sw, sh):
         """Quiet street-name caption; a new name must hold 0.8 s to replace the shown one, a gap holds it 3 s (no flicker)."""

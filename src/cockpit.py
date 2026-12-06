@@ -16,7 +16,7 @@ ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
 PIVOT_Y = 0.658
 WIPE_START, WIPE_SWEEP = 0.11, 1.65
-MIRROR_RANGE = 120.0
+MIRROR_RANGE = 85.0
 WARM = rl.Color(247, 211, 157, 255)
 DIAL = rl.Color(18, 19, 19, 255)
 
@@ -206,6 +206,9 @@ class Cockpit:
                 rl.unload_texture(tex)
             for target in (self.rear, self.left):
                 rl.unload_render_texture(target)
+            if getattr(self, "_dials_rt", None) is not None:
+                rl.unload_render_texture(self._dials_rt)
+                self._dials_rt = None
             rl.unload_shader(self.glass)
             rl.unload_shader(self.mirror_shader)
 
@@ -213,10 +216,10 @@ class Cockpit:
         if self.dash is None:
             self._load()
         show_left = self.yaw < -0.055
-        if show_left and self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 20:
+        if show_left and self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15:
             rt, fore, right, yaw, fov = self.left, 0.47, -0.92, 0.35, 38.0
             self.left_at = frame_time
-        elif frame_time >= self.rear_at + 1 / 20:
+        elif frame_time >= self.rear_at + 1 / 15:
             rt, fore, right, yaw, fov = self.rear, -1.32, 0.0, 0.0, 24.0
             self.rear_at = frame_time
         else:
@@ -233,9 +236,10 @@ class Cockpit:
         try:
             rl.clear_background(rl.BLACK)
             selfie.sky(cam, sim.clock.dark, sim.clock.hour, now, w, h, wx.cloud, wx.rain)
-            renderer.draw(cam, 0.0, rect, 26.0, sim, None, now, True, 0.12, True, hidden_car=car, aspect=w / h)
-            night.vis.clear()
-            night.draw(cam, rect, 26.0, sim, sim.clock.dark, now, w, h, True, renderer.frustum)
+            renderer.draw(cam, 0.0, rect, 26.0, sim, None, now, True, 0.12, True, hidden_car=car, aspect=w / h, mirror=True)
+            if sim.clock.dark > 0.25:
+                night.vis.clear()
+                night.draw(cam, rect, 26.0, sim, sim.clock.dark, now, w, h, True, renderer.frustum)
         finally:
             rl.end_texture_mode()
             night.vis.clear()
@@ -321,6 +325,7 @@ class Cockpit:
         self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
         rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
+        self._ensure_dials_cache(plate.height)
         rl.begin_mode_2d(cam2d)
         try:
             # Blades have a rubber edge and a lighter stamped arm.
@@ -362,30 +367,60 @@ class Cockpit:
             _texture(self.left.texture, box(plate, left_x + 0.0045, 0.524, 0.0735, 0.068), rl.Color(208, 221, 221, 255), flip=True)
         rl.end_shader_mode()
 
+    def _ensure_dials_cache(self, h):
+        key = int(round(h))
+        if getattr(self, "_dials_key", None) == key and getattr(self, "_dials_rt", None) is not None:
+            return self._dials_rt
+        if getattr(self, "_dials_rt", None) is not None:
+            rl.unload_render_texture(self._dials_rt)
+        r = h * 0.074
+        pad = int(math.ceil(r * 1.15))
+        cell = pad * 2
+        rt = rl.load_render_texture(cell * 2, cell)
+        rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_BILINEAR)
+        font_size = max(6, int(h * 0.014))
+        fs = max(6, int(font_size * 0.85))
+        rl.begin_texture_mode(rt)
+        try:
+            rl.clear_background(rl.BLANK)
+            for idx, (limit, increment, label) in enumerate(((140, 20, "km/h"), (6000, 1000, "rpm ×1000"))):
+                x, y = pad + idx * cell, pad
+                rl.draw_circle_v(rl.Vector2(x, y), r * 1.05, rl.Color(53, 51, 47, 255))
+                rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
+                for i in range(0, limit + 1, increment // 4):
+                    a = math.radians(145 + 250 * i / limit)
+                    dx, dy = math.cos(a), math.sin(a)
+                    major = i % increment == 0
+                    start = r * (0.72 if major else 0.84)
+                    col = rl.Color(230, 82, 60, 255) if label != "km/h" and i >= 5000 else WARM
+                    rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
+                                    max(0.7, h * (0.002 if major else 0.001)), col)
+                    if major:
+                        s = str(i if limit < 200 else i // 1000)
+                        font.draw_text(s, int(x + dx * r * 0.56 - font.measure_text(s, font_size) / 2),
+                                       int(y + dy * r * 0.56 - font_size / 2), font_size, col)
+                font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.36), fs, WARM)
+        finally:
+            rl.end_texture_mode()
+        self._dials_rt = rt
+        self._dials_key = key
+        self._dials_pad = pad
+        return rt
+
     def _cluster(self, plate, clock, now, handbrake):
         car = self.car
         h = plate.height
         box = self._box
         font_size = max(6, int(h * 0.014))
-        for u, value, limit, increment, label in ((0.253, car.speed * 3.6, 140, 20, "km/h"), (0.363, self.rpm, 6000, 1000, "rpm ×1000")):
+        rt = self._ensure_dials_cache(h)
+        pad = self._dials_pad
+        cell = pad * 2
+        r = h * 0.074
+        for idx, (u, value, limit) in enumerate(((0.253, car.speed * 3.6, 140), (0.363, self.rpm, 6000))):
             p = box(plate, u, 0.811, 0, 0)
-            x, y, r = p.x, p.y, h * 0.074
-            rl.draw_circle_v(rl.Vector2(x, y), r * 1.05, rl.Color(53, 51, 47, 255))
-            rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
-            for i in range(0, limit + 1, increment // 4):
-                a = math.radians(145 + 250 * i / limit)
-                dx, dy = math.cos(a), math.sin(a)
-                major = i % increment == 0
-                start = r * (0.72 if major else 0.84)
-                col = rl.Color(230, 82, 60, 255) if label != "km/h" and i >= 5000 else WARM
-                rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
-                                max(0.7, h * (0.002 if major else 0.001)), col)
-                if major:
-                    s = str(i if limit < 200 else i // 1000)
-                    font.draw_text(s, int(x + dx * r * 0.56 - font.measure_text(s, font_size) / 2),
-                                   int(y + dy * r * 0.56 - font_size / 2), font_size, col)
-            fs = max(6, int(font_size * 0.85))
-            font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.36), fs, WARM)
+            x, y = p.x, p.y
+            src = rl.Rectangle(idx * cell, 0, cell, -cell)
+            rl.draw_texture_pro(rt.texture, src, rl.Rectangle(x - pad, y - pad, cell, cell), rl.Vector2(0, 0), 0.0, rl.WHITE)
             a = math.radians(145 + 250 * min(1.0, max(0.0, value / limit)))
             rl.draw_line_ex(rl.Vector2(x, y), rl.Vector2(x + math.cos(a) * r * 0.87, y + math.sin(a) * r * 0.87),
                             max(1.0, h * 0.003), rl.Color(250, 91, 48, 255))

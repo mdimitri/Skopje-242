@@ -3038,11 +3038,15 @@ def main():
         if not indoor_ and wx.wetness > 0.05:
             # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
+            _p_len = len(particles.p)
             for _vc in _sp_cars:
+                _is_player = _vc is sim.car
+                if not _is_player and _p_len >= 240:
+                    break
                 _spd = abs(getattr(_vc, "v", getattr(_vc, "speed", 0.0)))
                 if _spd < 3.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
                     continue
-                if abs(_vc.x - cam_x) > 75.0 or abs(_vc.y - cam_y) > 75.0:
+                if not _is_player and (abs(_vc.x - cam_x) > 55.0 or abs(_vc.y - cam_y) > 55.0):
                     continue
                 _hl = vehicles.HALF_L[_vc.kind] * 0.72
                 _hw = vehicles.HALF_W[_vc.kind] * 0.85
@@ -3056,9 +3060,11 @@ def main():
                         if random.random() < min(1.0, (_spd - 2.5) * 0.0975 * _pud):
                             particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
                                              _spd, sim.clock.dark, wx.wetness * (0.5 + 0.5 * _pud), True)
+                            _p_len += 2
                     elif _spd > 14.0 and random.random() < 0.07 * wx.wetness:
                         particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
                                          _spd, sim.clock.dark, wx.wetness, False)
+                        _p_len += 1
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")

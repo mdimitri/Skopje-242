@@ -3736,6 +3736,7 @@ class Traffic:
     YIELD_BACKOFF = False                          # a waiting car that blocks a priority car from another road backs off to let it pass
     EXIT_ETA = 0.5                                 # s: a waiting car counts exit-lane cars as gone once they will have moved on by the time it arrives (0.5 = only those already clear)
     BRAKE_DECEL = 5.0                              # m/s2: hardest slowing a car applies towards its speed limit
+    EMERG_DECEL = 11.5                             # m/s2: hard emergency braking (~1.17 g) so AI cars never freeze in 1 frame
     EXIT_PATH_ETA = 1.0                            # 0..1: how much of the car's own arrival time the exit-path check lets moving cars cover first (0 = judge by where they are now)
     LANE_PICK = True                               # a car approaching a junction whose exit lane is occupied moves to a neighbouring lane whose exit is free
     CLAIM_GEOM = False                             # junction exit claims are shared by movements whose paths do not come within a car's width of each other (not one movement at a time)
@@ -5798,11 +5799,15 @@ class Traffic:
                 c.v = min(vlim, c.v + entry_boost * min(3.2, vehicles.PERF[c.kind][1] * 0.4) * dt)
             else:
                 c.v = max(vlim, c.v - self.BRAKE_DECEL * dt)
+            emerg_floor = max(0.0, previous_speed - self.EMERG_DECEL * dt)
             if gap is not None and c.rev <= 0 and not tight:
-                # If a blocker cuts in within braking distance, never integrate through its bumper.
-                c.v = min(c.v, max(0.0, gap - 0.4 + lv * dt) / dt)
+                # Brake hard physically (EMERG_DECEL) instead of freezing in 1 frame, while still preventing bumper overlap.
+                soft_v = max(emerg_floor, max(0.0, gap - 0.4 + lv * dt) / dt)
+                hard_v = max(0.0, gap - 0.12 + lv * dt) / dt
+                c.v = min(c.v, min(soft_v, hard_v))
             if stop is not None:
-                c.v = min(c.v, max(0.0, stop) / dt)
+                # Virtual stop lines (signals, yields, tapers) decelerate physically instead of snapping to 0 in 1 frame.
+                c.v = min(c.v, max(emerg_floor, max(0.0, stop) / dt))
             c.braking = c.v < previous_speed - 0.25 * dt
             if c.v < 0.2:
                 c.stuck += dt
@@ -5869,15 +5874,31 @@ class Traffic:
                             x, y, heading, steering = x2, y2, h2, alternative
                             break
                     else:
-                        blocked_step = True
-                        if isinstance(blocker, Car):
-                            c.blk = blocker
-                        x, y, heading = c.x, c.y, c.h
-                        c.v, c.braking = 0.0, True
-                        c.stuck += dt
-                        if (zone is not None and zone not in retreating and not at_red and c.cool <= 0.0
-                                and c.stuck >= 2.2 and self._retreat_in_box(c)):
-                            retreating.add(zone)
+                        # Try braking smoothly into any remaining clearance before coming to a full stop.
+                        v_brake = max(0.0, previous_speed - self.EMERG_DECEL * dt)
+                        moved = False
+                        for frac in (1.0, 0.5, 0.25):
+                            v_try = v_brake * frac
+                            if v_try < 0.15:
+                                break
+                            ht = c.h + v_try * math.tan(steering) / (wb * radius_factor) * dt
+                            xt = c.x + math.cos(ht + slip) * v_try * dt
+                            yt = c.y + math.sin(ht + slip) * v_try * dt
+                            if self._step_clear(c, xt, yt, ht):
+                                x, y, heading = xt, yt, ht
+                                c.v, c.braking = v_try, True
+                                moved = True
+                                break
+                        if not moved:
+                            blocked_step = True
+                            if isinstance(blocker, Car):
+                                c.blk = blocker
+                            x, y, heading = c.x, c.y, c.h
+                            c.v, c.braking = 0.0, True
+                            c.stuck += dt
+                            if (zone is not None and zone not in retreating and not at_red and c.cool <= 0.0
+                                    and c.stuck >= 2.2 and self._retreat_in_box(c)):
+                                retreating.add(zone)
                 road_h = self._ref(e, c.d, c.s, 0.0)[2]
                 c.s += max(0.0, (x - c.x) * math.cos(road_h) + (y - c.y) * math.sin(road_h))
                 if L - c.s < 10.0:                                  # a car swinging round a tight corner is turned away from the road by the time it is
