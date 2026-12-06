@@ -4657,10 +4657,10 @@ def _make_umbrella(rad, dh, design, ca, cb):
     segs = 8
     rad *= 1.32                                          # larger, realistic full-size umbrella canopy
     dh *= 1.25
-    # Origin (0, 0, 0) is the hand grip at the bottom of the shaft; canopy sits above the head (+0.78 m)
+    # Origin (0, 0, 0) is the hand grip; canopy sits above the head (+0.76 m)
     rim_y = 0.76
     top_y = rim_y + dh
-    # 8-panel double-sided domed canopy (opaque from both above and below, never culled/transparent)
+    # 8-panel double-sided domed canopy (outer + 4 mm inset inner shell: opaque from every angle, zero z-fighting)
     for i in range(segs):
         a0, a1 = (i / segs) * math.tau, ((i + 1) / segs) * math.tau
         c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
@@ -4671,33 +4671,64 @@ def _make_umbrella(rad, dh, design, ca, cb):
         else:
             col = ca
         col_mid = tuple(int(v * 0.92) for v in col)
-        col_rim = cb if design == "rim" else tuple(int(v * 0.82) for v in col)
-        col_in = tuple(int(v * 0.58) for v in col)
+        col_rim = cb if design == "rim" else tuple(int(v * 0.84) for v in col)
+        col_in = tuple(int(v * 0.56) for v in col)
         r1 = rad * 0.56
         y1 = rim_y + dh * 0.68
         p_top = (0.0, top_y, 0.0)
         p_m0, p_m1 = (c0 * r1, y1, s0 * r1), (c1 * r1, y1, s1 * r1)
         p_o0, p_o1 = (c0 * rad, rim_y, s0 * rad), (c1 * rad, rim_y, s1 * rad)
-        # Outer (top) surface
-        tris.append((p_top, p_m0, p_m1)); cols.append(col)
-        tris.append((p_m0, p_o0, p_o1)); cols.append(col_rim)
-        tris.append((p_m0, p_o1, p_m1)); cols.append(col_mid)
-        # Inner (underside) surface
-        tris.append((p_top, p_m1, p_m0)); cols.append(col_in)
-        tris.append((p_m0, p_o1, p_o0)); cols.append(col_in)
-        tris.append((p_m0, p_m1, p_o1)); cols.append(col_in)
-    # Thin vertical stalk from hand grip (y=0) up through the canopy tip + curved J-handle below grip
-    w = 0.022
-    for dx0, dz0, dx1, dz1 in ((-w, -w, w, -w), (w, -w, w, w), (w, w, -w, w), (-w, w, -w, -w)):
-        tris.append(((dx0, -0.10, dz0), (dx1, -0.10, dz1), (dx1, top_y + 0.07, dz1))); cols.append((34, 36, 40))
-        tris.append(((dx0, -0.10, dz0), (dx1, top_y + 0.07, dz1), (dx0, top_y + 0.07, dz0))); cols.append((34, 36, 40))
-    # J-handle crook below the hand grip
-    hw = 0.026
-    for y0_, y1_, x0_, x1_ in ((-0.16, -0.10, -0.02, 0.08), (-0.16, -0.07, 0.06, 0.11)):
-        for dz0, dz1 in ((-hw, hw), (hw, -hw)):
-            tris.append(((x0_, y0_, dz0), (x1_, y0_, dz0), (x1_, y1_, dz0))); cols.append((78, 52, 34))
-            tris.append(((x0_, y0_, dz0), (x1_, y1_, dz0), (x0_, y1_, dz0))); cols.append((78, 52, 34))
-            tris.append(((x0_, y0_, dz0), (x1_, y0_, dz1), (x1_, y0_, dz0))); cols.append((68, 44, 28))
+        # Outer (top) surface — CCW when viewed from +Y
+        tris.append((p_top, p_m1, p_m0)); cols.append(col)
+        tris.append((p_m0, p_o1, p_o0)); cols.append(col_rim)
+        tris.append((p_m0, p_m1, p_o1)); cols.append(col_mid)
+        # Inner (underside) surface — 4 mm below outer shell, CCW when viewed from -Y
+        q_top = (0.0, top_y - 0.004, 0.0)
+        q_m0, q_m1 = (c0 * r1, y1 - 0.004, s0 * r1), (c1 * r1, y1 - 0.004, s1 * r1)
+        q_o0, q_o1 = (c0 * rad, rim_y - 0.004, s0 * rad), (c1 * rad, rim_y - 0.004, s1 * rad)
+        tris.append((q_top, q_m0, q_m1)); cols.append(col_in)
+        tris.append((q_m0, q_o0, q_o1)); cols.append(col_in)
+        tris.append((q_m0, q_o1, q_m1)); cols.append(col_in)
+
+    def _add_tube(pts, r, color, sides=6):
+        rings = []
+        for idx, p in enumerate(pts):
+            p = np.asarray(p, np.float32)
+            if idx == 0:
+                t = np.asarray(pts[1], np.float32) - p
+            elif idx == len(pts) - 1:
+                t = p - np.asarray(pts[-2], np.float32)
+            else:
+                t = np.asarray(pts[idx + 1], np.float32) - np.asarray(pts[idx - 1], np.float32)
+            t = t / max(1e-6, float(np.linalg.norm(t)))
+            ref = np.array([0.0, 0.0, 1.0], np.float32) if abs(t[2]) < 0.9 else np.array([1.0, 0.0, 0.0], np.float32)
+            u = np.cross(t, ref); u /= max(1e-6, float(np.linalg.norm(u)))
+            v = np.cross(t, u)
+            ring = [tuple((p + (math.cos(k * math.tau / sides) * u + math.sin(k * math.tau / sides) * v) * r).tolist())
+                    for k in range(sides)]
+            rings.append((tuple(p.tolist()), ring))
+        for (c0_, r0), (c1_, r1_) in zip(rings, rings[1:]):
+            for k in range(sides):
+                kn = (k + 1) % sides
+                tris.append((r0[k], r0[kn], r1_[kn])); cols.append(color)
+                tris.append((r0[k], r1_[kn], r1_[k])); cols.append(color)
+        # End caps
+        c_end, r_end = rings[-1]
+        for k in range(sides):
+            tris.append((c_end, r_end[k], r_end[(k + 1) % sides])); cols.append(color)
+
+    # Metallic shaft from grip up through the canopy tip
+    _add_tube([(0.0, -0.02, 0.0), (0.0, top_y + 0.09, 0.0)], 0.015, (38, 40, 46), sides=6)
+    # Curved wooden J-shaped handle below the grip
+    j_r = 0.056
+    j_cy = -0.095
+    j_pts = [(0.0, 0.02, 0.0), (0.0, j_cy, 0.0)]
+    for k in range(1, 8):
+        ang = math.pi + (k / 7.0) * math.pi              # curves down (-Y) then back up (+Y) on +X side
+        j_pts.append((j_r + math.cos(ang) * j_r, j_cy + math.sin(ang) * j_r, 0.0))
+    j_pts.append((2.0 * j_r, j_cy + 0.032, 0.0))
+    _add_tube(j_pts, 0.020, (104, 66, 40), sides=6)
+
     pos = np.array(tris, np.float32).reshape(-1, 3)
     rgb_ = np.repeat(np.array(cols, np.uint8), 3, axis=0)
     col = np.full((len(pos), 4), 255, np.uint8)
