@@ -1723,10 +1723,14 @@ class Peds:
                             push = (r - d) * k
                             wa = rb / r                                   # the bigger one moves less
                             nx, ny = ex / d, ey / d
-                            a.x -= nx * push * wa
-                            a.y -= ny * push * wa
-                            b.x += nx * push * (1.0 - wa)
-                            b.y += ny * push * (1.0 - wa)
+                            ax2, ay2 = a.x - nx * push * wa, a.y - ny * push * wa
+                            bx2, by2 = b.x + nx * push * (1.0 - wa), b.y + ny * push * (1.0 - wa)
+                            if a.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(ax2, ay2) or not self.w.pedestrian_ground(a.x, a.y):
+                                if a.mode != "walk" or not crosses_wall(self.w, a.x, a.y, ax2, ay2):
+                                    a.x, a.y = ax2, ay2
+                            if b.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(bx2, by2) or not self.w.pedestrian_ground(b.x, b.y):
+                                if b.mode != "walk" or not crosses_wall(self.w, b.x, b.y, bx2, by2):
+                                    b.x, b.y = bx2, by2
         wk = self.walker                                          # the player on foot is solid too: bump, bounce back, the other gets shoved
         if wk is not None and wk.health > 0 and wk.z < 0.5:
             for (cx, cy) in ((int(wk.x // 2.5) + i, int(wk.y // 2.5) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
@@ -1973,7 +1977,14 @@ class Peds:
             p.traffic_target = p.traffic_waypoint = None
         if danger is not None or blocked is not None:
             _, nx, ny, side, exposed = danger[:5] if danger is not None else (1.0, 0.0, 0.0, 1.0, True)
-            p.traffic_wait = max(p.traffic_wait, 0.8)
+            if not exposed and waiting is None and blocked is None:
+                # Don't freeze a walker who is safely on a sidewalk/open ground and not stepping onto asphalt
+                on_safe = self.w.kerb(p.x, p.y) or self.w.surface(p.x, p.y) == 0
+                if on_safe:
+                    fx_, fy_ = p.x + p.vx * 0.45, p.y + p.vy * 0.45
+                    if self.w.kerb(fx_, fy_) or self.w.surface(fx_, fy_) == 0:
+                        return False
+            p.traffic_wait = max(p.traffic_wait, 0.55)
             if (exposed or waiting is not None) and p.traffic_target is None:
                 sign = 1.0 if side >= 0.0 else -1.0
                 nx, ny = nx * sign, ny * sign
@@ -2041,6 +2052,7 @@ class Peds:
                 p.traffic_waypoint = None
                 return True
             p.traffic_target = None
+            p.traffic_wait = 0.0
             p.walk_route.clear()
             self.adopt(p, keep_heading=True)
         if p.traffic_wait > 0.0:
@@ -2097,9 +2109,9 @@ class Peds:
         if not hasattr(w, "edges_near") or not hasattr(w, "pedestrian_ground"):
             return False
         base_h = p.h
-        for i in range(4):
-            ang = base_h + (rng.uniform(-1.05, 1.05) if i < 2 else rng.uniform(-2.3, 2.3))
-            dist = rng.uniform(10.0, 30.0)
+        for i in range(6):
+            ang = base_h + (rng.uniform(-1.05, 1.05) if i < 3 else rng.uniform(-2.6, 2.6))
+            dist = rng.uniform(10.0, 28.0)
             tx, ty = p.x + math.cos(ang) * dist, p.y + math.sin(ang) * dist
             if w.surface(tx, ty) != 0 or w.kerb(tx, ty) or not w.pedestrian_ground(tx, ty):
                 continue
@@ -2107,6 +2119,64 @@ class Peds:
                 p.walk_route = [(tx, ty)]
                 return True
         return False
+
+    def _pick_opportunistic_target(self, p, turn_away=False):
+        """Pick any clear, reachable walkable target nearby (open ground, plaza, or sidewalk) so a ped never stalls."""
+        w, rng = self.w, self.rng
+        if not hasattr(w, "pedestrian_ground"):
+            return False
+        has_isl = hasattr(w, "on_island")
+        base_h = p.h + (math.pi if turn_away else 0.0)
+        # Try medium-to-long clear rays first, then shorter escapes across 360 degrees
+        for dist_lo, dist_hi, spread, tries in (
+            (10.0, 26.0, 1.2, 6),
+            (8.0, 20.0, math.pi, 8),
+            (3.5, 9.0, math.pi, 10),
+        ):
+            for _ in range(tries):
+                ang = base_h + rng.uniform(-spread, spread)
+                dist = rng.uniform(dist_lo, dist_hi)
+                tx, ty = p.x + math.cos(ang) * dist, p.y + math.sin(ang) * dist
+                if not w.pedestrian_ground(tx, ty) or (has_isl and w.on_island(tx, ty)):
+                    continue
+                if segment_clear(w, (p.x, p.y), (tx, ty), sample=0.85):
+                    p.walk_route = [(tx, ty)]
+                    p.roam_t = max(getattr(p, "roam_t", 0.0), rng.uniform(4.0, 10.0))
+                    return True
+        return False
+
+    @staticmethod
+    def _crossing_clear(x, y, pgz, nearby):
+        """True when no nearby vehicle is occupying or closely approaching the crosswalk point (x, y)."""
+        if not nearby:
+            return True
+        for b in nearby:
+            if isinstance(b, Car):
+                v = -2.2 if b.rev > 0 else b.v
+                sp = abs(v)
+                hx, hy = (math.cos(b.h), math.sin(b.h)) if v >= 0 else (-math.cos(b.h), -math.sin(b.h))
+                z = b.gz
+            else:
+                if b.exploded:
+                    continue
+                sp = math.hypot(b.vx, b.vy)
+                hx, hy = (b.vx / sp, b.vy / sp) if sp > 0.2 else (math.cos(b.h), math.sin(b.h))
+                z = b.az
+            if z is not None and pgz is not None and abs(z - pgz) > 2.2:
+                continue
+            dx, dy = x - b.x, y - b.y
+            d2 = dx * dx + dy * dy
+            if d2 < 20.25:                                        # vehicle within 4.5 m of the crossing
+                return False
+            if sp < 1.0 or d2 > 625.0:                            # stopped or > 25 m away
+                continue
+            fwd = dx * hx + dy * hy
+            if fwd <= 0.0:                                        # already passed the crossing
+                continue
+            lat = abs(-dx * hy + dy * hx)
+            if lat < 3.6 and fwd / sp < 3.2:                      # approaching crossing within 3.2 s
+                return False
+        return True
 
     def _plan_next_leg(self, p):
         """Choose the next destination: grass/dirt roaming, desire-line shortcut, or next graph edge."""
@@ -2125,9 +2195,14 @@ class Peds:
         if p.s < e["len"] - 2.5:
             wx, wy, _ = self._edge_waypoint(e, p.d, p.side, min(e["len"], p.s + 1.5), getattr(p, "lane_off", 0.0))
             if (wx - p.x) ** 2 + (wy - p.y) ** 2 > 16.0:
+                if self.adopt(p, keep_heading=True):
+                    e = w.edges[p.e]
+                    wx, wy, _ = self._edge_waypoint(e, p.d, p.side, min(e["len"], p.s + 1.5), getattr(p, "lane_off", 0.0))
                 route = self._route_to(p, wx, wy, allow_astar=True)
                 if route:
                     p.walk_route = route
+                    return
+                if self._pick_opportunistic_target(p):
                     return
             p.s = e["len"]
             self._queue_edge_leg(p, e)
@@ -2135,12 +2210,16 @@ class Peds:
         node = e["b"] if p.d == 1 else e["a"]
         opts = [o for o in w.walk_out.get(node, ()) if o[0] != p.e] or list(w.walk_out.get(node, ()))
         if over_budget():
+            if self._pick_opportunistic_target(p):
+                return
             return
         self._walk_corner(p, opts)
 
     def _walk_corner(self, p, opts):
         """Transition smoothly onto the best outgoing sidewalk/footpath at a junction."""
         if not opts:
+            if self._pick_opportunistic_target(p):
+                return
             p.d, p.side = -p.d, -p.side
             self._queue_edge_leg(p, self.w.edges[p.e])
             return
@@ -2175,7 +2254,7 @@ class Peds:
                 route = self._route_to(p, x, y, allow_astar=True)
                 if route is None:
                     p.corner_wait = getattr(p, "corner_wait", 0.0) + 0.034
-                    if over_budget() and p.corner_wait < 1.5:
+                    if over_budget() and p.corner_wait < 0.6:
                         return
                     continue
                 p.e, p.d, p.side = ei, direction, side
@@ -2190,9 +2269,13 @@ class Peds:
             self._queue_edge_leg(p, e_next)
             return
         p.corner_wait = 0.0
+        # Opportunistically roam to a clear nearby spot rather than ping-ponging on a short dead-end stub
+        if self._pick_opportunistic_target(p):
+            return
+        e_cur = self.w.edges[p.e]
         p.d, p.side = -p.d, -p.side
-        p.s = max(0.0, self.w.edges[p.e]["len"] - p.s)
-        self._queue_edge_leg(p, self.w.edges[p.e])
+        p.s = max(0.0, e_cur["len"] - p.s)
+        self._queue_edge_leg(p, e_cur)
 
     def _follow_walk_route(self, p, dt):
         """Compatibility wrapper for single-step route following."""
@@ -2246,11 +2329,27 @@ class Peds:
                 return nx / nl, ny / nl
         return ux, uy
 
-    def _step_walk(self, p, dt, crowd_grid, has_pg, crossings, lights):
-        """Continuous 2D waypoint steering with corner rounding, signal stops, and feeler wall-sliding."""
+    def _step_walk(self, p, dt, crowd_grid, has_pg, crossings, lights, nearby=()):
+        """Continuous 2D waypoint steering with corner rounding, opportunistic signal crossing, and feeler wall-sliding."""
         w = self.w
         if p.roam_t > 0.0:
             p.roam_t = max(0.0, p.roam_t - dt)
+        # Progress watchdog: detect ping-ponging or micro-oscillation quickly and reroute opportunistically
+        prog_t = getattr(p, "prog_t", 0.0) + dt
+        if prog_t >= 2.5:
+            ax, ay = getattr(p, "prog_xy", (p.x + 99.0, p.y))
+            if (p.x - ax) ** 2 + (p.y - ay) ** 2 < 1.44:
+                p.walk_route.clear()
+                if self._pick_opportunistic_target(p, turn_away=True):
+                    p.walk_blocked = 0.0
+                    p.stuck_n = getattr(p, "stuck_n", 0) + 1
+                else:
+                    p.stuck_n = getattr(p, "stuck_n", 0) + 2
+            else:
+                p.stuck_n = 0
+            p.prog_t, p.prog_xy = 0.0, (p.x, p.y)
+        else:
+            p.prog_t = prog_t
         if not p.walk_route:
             self._plan_next_leg(p)
             if not p.walk_route:
@@ -2267,6 +2366,19 @@ class Peds:
         wx, wy = p.walk_route[0]
         dx, dy = wx - p.x, wy - p.y
         distance = math.hypot(dx, dy)
+        if distance <= 0.15:
+            p.walk_route.pop(0)
+            if not p.walk_route:
+                self._plan_next_leg(p)
+            if not p.walk_route:
+                p.vx = p.vy = 0.0
+                return
+            wx, wy = p.walk_route[0]
+            dx, dy = wx - p.x, wy - p.y
+            distance = math.hypot(dx, dy)
+            if distance <= 0.15:
+                p.vx = p.vy = 0.0
+                return
         vv = p.v * 1.25
         if getattr(self, "raining", False) and (p.pid % 10) >= 8:
             vv *= 1.85                                           # 20% of peds have no umbrella and run in the rain
@@ -2281,10 +2393,6 @@ class Peds:
         if getattr(p, "roam_t", 0.0) > 0.0:
             vv *= 0.92
         move = min(distance, vv * dt)
-        if distance <= 0.15:
-            p.walk_route.pop(0)
-            p.vx = p.vy = 0.0
-            return
         ux, uy = dx / distance, dy / distance
         ux, uy = self._crowd_steer(p, ux, uy, crowd_grid)
         e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
@@ -2292,12 +2400,18 @@ class Peds:
         nx, ny = p.x + ux * move, p.y + uy * move
         if (not on_bridge and crossings is not None
                 and crossings.wait_for_signal(p.x, p.y, nx, ny, lights)):
-            p.vx = p.vy = 0.0
-            return
+            # Only wait for a red pedestrian light when actually stepping off the kerb into approaching traffic;
+            # if the road is clear (or the ped is on a traffic island / still on kerb), cross opportunistically.
+            on_isl = hasattr(w, "on_island") and w.on_island(p.x, p.y)
+            still_kerb = hasattr(w, "kerb") and w.kerb(nx, ny)
+            if not on_isl and not still_kerb and not self._crossing_clear(nx, ny, p.gz, nearby):
+                p.prog_t = 0.0                                    # legitimate yield to approaching vehicle, not stuck
+                p.vx = p.vy = 0.0
+                return
+        slid = False
         if has_pg and not on_bridge:
             if not w.pedestrian_ground(nx, ny) or crosses_wall(w, p.x, p.y, nx, ny):
-                slid = False
-                for ang in (0.61, -0.61, 1.22, -1.22):
+                for ang in (0.61, -0.61, 1.22, -1.22, 1.75, -1.75):
                     ca, sa = math.cos(ang), math.sin(ang)
                     fx_, fy_ = ux * ca - uy * sa, ux * sa + uy * ca
                     tx, ty = p.x + fx_ * move, p.y + fy_ * move
@@ -2305,17 +2419,30 @@ class Peds:
                         nx, ny, ux, uy = tx, ty, fx_, fy_
                         slid = True
                         break
+                if not slid and not w.pedestrian_ground(p.x, p.y):
+                    # Currently off pedestrian ground (e.g. island or road edge): step toward nearest valid ground
+                    for k in range(8):
+                        ang = k * (math.pi * 0.25)
+                        fx_, fy_ = math.cos(ang), math.sin(ang)
+                        for probe in (0.6, 1.4):
+                            if w.pedestrian_ground(p.x + fx_ * probe, p.y + fy_ * probe) and not crosses_wall(w, p.x, p.y, p.x + fx_ * move, p.y + fy_ * move):
+                                nx, ny, ux, uy = p.x + fx_ * move, p.y + fy_ * move, fx_, fy_
+                                slid = True
+                                break
+                        if slid:
+                            break
                 if not slid:
                     blocked = getattr(p, "walk_blocked", 0.0)
                     if (blocked == 0.0 or int(blocked) != int(blocked + dt)) and not over_budget():
-                        if e is not None:
+                        if not self._pick_opportunistic_target(p, turn_away=True) and e is not None:
                             self._recover_walk_route(p, e)
                     p.walk_blocked = blocked + dt
-                    if p.walk_blocked >= 1.2:
+                    if p.walk_blocked >= 1.0:
                         p.walk_route.clear()
+                        self._pick_opportunistic_target(p, turn_away=True)
                     p.vx = p.vy = 0.0
                     return
-        p.walk_blocked = 0.0
+        p.walk_blocked = max(0.0, getattr(p, "walk_blocked", 0.0) - dt * (0.35 if slid else 2.0))
         p.x, p.y = nx, ny
         p.vx, p.vy = ux * (move / dt), uy * (move / dt)
         th = math.atan2(uy, ux)
@@ -2729,8 +2856,8 @@ class Peds:
                 p.encounter = 0.0
             # ------------- walking (waypoint + 2D steering + grass/dirt roaming)
             e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
-            self._step_walk(p, dt, crowd_grid, has_pg, crossings, lights)
-            if getattr(p, "walk_blocked", 0.0) >= 2.5:
+            self._step_walk(p, dt, crowd_grid, has_pg, crossings, lights, near_a2 or ())
+            if getattr(p, "walk_blocked", 0.0) >= 2.5 or getattr(p, "stuck_n", 0) >= 2:
                 continue
             gzxy = getattr(p, "_gzxy", None)
             on_bridge = bool(e and e["bridge"])

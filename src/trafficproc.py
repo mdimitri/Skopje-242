@@ -331,7 +331,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                     # Fast tuple path for steady walking pedestrians (avoids dict allocation & string keys)
                     qx, qy, qh, qvx, qvy, qa, qgz = q.x, q.y, q.h, q.vx, q.vy, q.anim, q.gz
                     qe, qd, qs, qside, qtr = q.e, q.d, q.s, q.side, q.traffic_run
-                    if (qx != old.get("x") or qy != old.get("y") or qa != old.get("anim") or qh != old.get("h")):
+                    if (qx != old.get("x") or qy != old.get("y") or qa != old.get("anim") or qh != old.get("h")
+                            or qvx != old.get("vx") or qvy != old.get("vy") or qtr != old.get("traffic_run")):
                         old["x"], old["y"], old["h"], old["vx"], old["vy"], old["anim"], old["gz"] = qx, qy, qh, qvx, qvy, qa, qgz
                         old["e"], old["d"], old["s"], old["side"], old["traffic_run"] = qe, qd, qs, qside, qtr
                         pst.append((q.pid, (qx, qy, qh, qvx, qvy, qa, qgz, qe, qd, qs, qside, qtr)))

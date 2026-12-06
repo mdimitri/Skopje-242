@@ -1570,18 +1570,23 @@ class Renderer:
                     else:
                         frame = 16 if p.hy > 0 else 12 if not (p.vx or p.vy) else self._gait(p.arch, p.anim, p.traffic_run)
                     y = p.hy
-                elif (p.v < 0.1 or (p.mode == "queue" and getattr(p, "bus_role", "stand") == "stand")) and p.mode not in ("flee", "brawl"):
+                elif p.vault > 0.0 and p.vault_up:
+                    rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
+                    running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run
+                    frame, y = (17 if running and p.arch in characterart.DESIGNS else 16), p.hy
+                elif p.vault > 0.0:
+                    frame, y = 40 + (int(p.anim * 3.0) & 7), p.hy  # ducking under a big vehicle: crawling
+                elif getattr(p, "roll_t", 0.0) > 0.0:
+                    frame, y = 48 + min(7, int((1.0 - p.roll_t) * 8)), 0.0
+                elif ((p.v < 0.1
+                       or (p.mode in ("walk", "queue", "board", "alight") and p.vx * p.vx + p.vy * p.vy < 0.01)
+                       or (p.mode == "queue" and getattr(p, "bus_role", "stand") == "stand"))
+                      and p.mode not in ("flee", "brawl")):
                     frame, y = 12, 0.0                             # standing still: legs straight, arms down
                 else:
                     rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
                     running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run
-                    frame, y = self._gait(p.arch, p.anim, running), (p.hy if p.vault > 0.0 else 0.0)
-                    if p.vault > 0.0 and p.vault_up:
-                        frame = 17 if running and p.arch in characterart.DESIGNS else 16
-                    elif p.vault > 0.0:
-                        frame = 40 + (int(p.anim * 3.0) & 7)       # ducking under a big vehicle: crawling
-                    elif getattr(p, "roll_t", 0.0) > 0.0:
-                        frame = 48 + min(7, int((1.0 - p.roll_t) * 8))
+                    frame, y = self._gait(p.arch, p.anim, running), 0.0
                 lean = 0.0
                 if p.pose == "spray":                              # fire fighter: arms out holding the nozzle
                     frame = 4
