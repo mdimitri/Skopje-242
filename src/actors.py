@@ -22,6 +22,7 @@ import trains
 import projectiles
 from roadwidth import center_shift, half_width, has_sidewalk, lane_bounds, lane_count, lane_offset, nominal_offset
 import slang
+import suspension
 import vehicles
 
 _LINES = {}
@@ -101,6 +102,7 @@ class Body:
         self.air = False             # between a deck and the ground
         self.pitch = 0.0             # tilt on slopes (rad): nose up > 0
         self.roll = 0.0
+        self.susp = None             # player-vehicle spring-damper suspension (None for all other vehicles)
         self.ignite = 0.0            # 0..1: heat soaked up from burning neighbours (1 -> catches fire)
         self.fire_lvl = 1.0          # flames left (the fire brigade brings it down to 0)
         self.rotor = 0.0             # helicopter: main rotor angle (rad)
@@ -816,6 +818,8 @@ def settle(b, w, dt, ev=None):
         if b.az <= tgt:
             imp = -b.vz
             b.az, b.vz, b.air = tgt, 0.0, False
+            if b.susp is not None:
+                b._susp_land = imp
             if imp > 5.0:
                 b.health -= (imp - 5.0) * 5.0 / 1.33          # 33% sturdier cars
                 b.dirty = True
@@ -848,12 +852,18 @@ def settle(b, w, dt, ev=None):
                 lift = H * n / 4
         mask = sum((1 << i) for i, contact in enumerate(on) if contact)
         previous = getattr(b, "kerb_mask", 0)
+        entered_mask = mask & ~previous
         entered = sum(contact and not (previous & (1 << i)) for i, contact in enumerate(on))
         if entered and speed > 0.8:
             loss = max(0.72, 1.0 - 0.06 * entered)
             b.vx *= loss
             b.vy *= loss
-            b.vz = max(b.vz, min(1.35, 0.08 + speed * 0.06))
+            if b.susp is not None:
+                b._susp_curb = entered_mask
+                if speed > 9.0:
+                    b.vz = max(b.vz, min(1.1, (speed - 8.0) * 0.06))
+            else:
+                b.vz = max(b.vz, min(1.35, 0.08 + speed * 0.06))
             if speed > 3.5:
                 if ev:
                     ev("kerb", body=b, speed=speed, x=b.x, y=b.y)
@@ -6633,9 +6643,11 @@ class Sim:
             self.weapon, self.guns = self.walker.weapon, self.walker.guns
         if self.car is not None and self.car is not b:
             self.car.player_car = False
+            self.car.susp = None
         self.car = b
         b.player_car, b.empty = True, False
         b.skid = None
+        b.susp = None
         self.mode = "car"
         self.walker = None
 
@@ -6693,6 +6705,7 @@ class Sim:
         b = self.car
         if getattr(self, "riding", None) is not None:              # get off the bus; it carries on along its line
             self.riding = None
+            b.susp = None
             x, y = door_point(b, 1.0, -1)
             self.walker = Walker(x, y, b.h)
             self.walker.weapon, self.walker.guns = self.weapon, self.guns
@@ -6706,6 +6719,7 @@ class Sim:
             return
         b.empty = True
         b.player_car = False
+        b.susp = None
         self.last_exit = b
         L, W = CIRC[b.kind][0], CIRC[b.kind][1]
         lx, ly = math.sin(b.h), -math.cos(b.h)
@@ -6834,8 +6848,13 @@ class Sim:
                 self._btr(c, inp, dt)
                 if inp.get("run"):                                    # Shift: the steering keys turn the turret, not the wheels
                     inp = dict(inp, steer=0.0)
+            if c.kind not in vehicles.FLY:
+                if c.susp is None or c.susp.kind != c.kind or c.susp.color != c.color:
+                    c.susp = suspension.Suspension(c.kind, c.color, c.az)
             for _ in range(steps):
                 sdt = dt / steps
+                h0 = c.h
+                vf0 = c.vx * math.cos(h0) + c.vy * math.sin(h0)
                 if c.kind in vehicles.FLY:
                     hit = fly(c, inp, sdt, w)
                     thr = 0.0
@@ -6862,7 +6881,15 @@ class Sim:
                     if was > 0 >= c.fuel:
                         ev("fuel_out")
                 if c.kind not in vehicles.FLY:
+                    c._susp_land = 0.0
+                    c._susp_curb = 0
                     settle(c, w, sdt, ev)
+                    if c.susp is not None:
+                        vf1 = c.vx * math.cos(c.h) + c.vy * math.sin(c.h)
+                        a_lon = (vf1 - vf0) / sdt
+                        a_lat = vf1 * (math.remainder(c.h - h0, math.tau) / sdt)
+                        c.susp.step(sdt, a_lon, a_lat, c.az, c.pitch, vf1, air=c.air,
+                                    landing_imp=c._susp_land, curb_hits=c._susp_curb, speed=math.hypot(c.vx, c.vy))
                 for e in collide_static(c, w):
                     ev("crash", body=c, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
                     bump(c, e[1] * (0.6 if e[0] != "wall" else 1.0), e[2], e[3], e[4], e[5])

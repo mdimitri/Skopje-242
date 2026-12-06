@@ -1626,8 +1626,9 @@ class Renderer:
         cb = sim.car
         if sim.mode == "car" and cb is not None and cb.kind in vehicles.BIKES and getattr(sim, "riding", None) is None:
             gy = cb.az if cb.az is not None else w.ground_y(cb.x, cb.y)       # you, sitting on (or standing on) the two-wheeler
+            sz = cb.susp.z if getattr(cb, "susp", None) is not None else 0.0
             seat = vehicles.EXTRA[cb.kind] != "kick"
-            peds.append((cb.x - math.cos(cb.h) * (0.3 if seat else 0.0), gy + (0.0 if seat else 0.2), cb.y - math.sin(cb.h) * (0.3 if seat else 0.0),
+            peds.append((cb.x - math.cos(cb.h) * (0.3 if seat else 0.0), gy + sz + (0.0 if seat else 0.2), cb.y - math.sin(cb.h) * (0.3 if seat else 0.0),
                          cb.h, 100 + getattr(sim, "lik", 0), 0, 13 if seat else 12, 3, 0.0, gy))
         for rp in getattr(sim, "remote_foot", {}).values():            # other players on foot (multiplayer)
             if self._in(rp["x"], rp["y"], rect):
@@ -1938,10 +1939,18 @@ class Renderer:
             lod_fpx = fr.lod_fpx
             lod_px2 = self.LOD_PX * self.LOD_PX
         car_lods_get = self.car_lods.get
+        susp_car = sim.car if sim.mode == "car" and sim.car is not None and getattr(sim.car, "susp", None) is not None else None
+        susp_key = id(susp_car) if susp_car is not None else 0
+        susp_obj = susp_car.susp if susp_car is not None else None
+        bikes_set = vehicles.BIKES
         for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd in cars:
             if m is None:
                 continue
-            M = rigid_mat(x, gy, z, h, pitch, roll)
+            if ckey == susp_key:
+                M_w = rigid_mat(x, gy, z, h, pitch, roll + susp_obj.r if kind in bikes_set else roll)
+                M = rigid_mat(x, gy + susp_obj.z, z, h, pitch + susp_obj.p, roll + susp_obj.r)
+            else:
+                M = M_w = rigid_mat(x, gy, z, h, pitch, roll)
             hf_ = None
             if kind in fly_set:                             # helicopter: the shadow falls on the ground or roof below it
                 hb_ = next((b_ for b_ in sim.bodies if id(b_) == ckey), None)
@@ -1974,7 +1983,7 @@ class Renderer:
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
-            if col is not None and has_fr and kind != artic_bus and kind not in skip_lod:
+            if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 lh = dims[kind][0] * lod_fpx
                 if lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
                     ml = car_lods_get((kind, col))
@@ -2036,16 +2045,25 @@ class Renderer:
                 continue
             sp_ = spin_[ckey] = (spin_.get(ckey, 0.0) + cspd * sdt_ / max(0.1, wr)) % 6.2831853       # rolled distance / radius: the rim turns
             for sd in ((-hz, hz) if hz else (0.0,)):                             # front wheels turned about their own centres by the steering angle
-                wheels.add(wm, _wheel_mat(M, sp_, ang, wx, wr, sd), tint)         # all wheels of a kind: one draw call
+                wheels.add(wm, _wheel_mat(M_w, sp_, ang, wx, wr, sd), tint)       # all wheels of a kind: one draw call
             if True:                                         # the other axles: one model per axle, spun about its own centre
                 for i_, (ax_, rr_, _z, am_) in enumerate(ra):
                     if am_ is None:
                         continue
                     if i_ == 0 and kind == vehicles.BTR:           # БТР-80: the second axle steers too, less than the first (turn centre between axles 3 and 4)
                         for sd in (-hz, hz):
-                            wheels.add(wm, _wheel_mat(M, sp_, ang * 0.6, ax_, rr_, sd), tint)
+                            wheels.add(wm, _wheel_mat(M_w, sp_, ang * 0.6, ax_, rr_, sd), tint)
                         continue
-                    base = rear_basis if kind == vehicles.ARTIC_BUS and i_ == 1 else M
+                    if kind == vehicles.ARTIC_BUS and i_ == 1:
+                        if ckey == susp_key:
+                            hng = vehicles.ARTIC_HINGE
+                            base = rl.matrix_multiply(rl.matrix_multiply(
+                                rl.matrix_multiply(rl.matrix_translate(-hng, 0.0, 0.0), rl.matrix_rotate_y(-bus_bends[ckey])),
+                                rl.matrix_translate(hng, 0.0, 0.0)), M_w)
+                        else:
+                            base = rear_basis
+                    else:
+                        base = M_w
                     wheels.add(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
         wheels.flush()
         self._indicator_blinks = this_blink
