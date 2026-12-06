@@ -10,8 +10,10 @@ import sunshadow
 import vehicles
 
 YUGO = vehicles.IDS.index("Zastava Yugo")
+GOLF = vehicles.IDS.index("Golf Dvojka")
+INTERIORS = {YUGO, GOLF}
 TOP, CHASE, INSIDE = range(3)
-BASE_FOV = math.degrees(2.0 * math.atan(math.tan(math.radians(48.0) * 0.5) / 0.7))  # ~64.9 deg (0.7x unzoom of 48 deg = 1.0x)
+BASE_FOV = math.degrees(2.0 * math.atan(math.tan(math.radians(48.0) * 0.5) / 0.49))
 LOOK_LIMIT = math.radians(12)
 ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
@@ -115,7 +117,7 @@ def next_view(view, has_interior):
 
 def available_car(sim):
     car = sim.car if sim.mode == "car" else None
-    return car if car is not None and car.kind == YUGO and car.alive else None
+    return car if car is not None and car.kind in INTERIORS and car.alive else None
 
 
 def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False):
@@ -137,7 +139,9 @@ def _camera(car, height, fore, right, yaw, pitch, roll, fov):
 
 class Cockpit:
     def __init__(self, root):
-        self.root = os.path.join(root, "assets", "interiors", f"vehicle{YUGO}")
+        self.root = os.path.join(root, "assets", "interiors")
+        self.art_kind = None
+        self.turn_look = 0.0
         self.car = None
         self.yaw = self.aim = 0.0
         self.zoom = 1.0
@@ -152,6 +156,7 @@ class Cockpit:
         if car is not self.car:
             self.car = car
             self.yaw = self.aim = 0.0
+            self.turn_look = 0.0
             self.rpm, self.gear = 800.0, 1
             self.rain = self.wiper = 0.0
             self.rear_at = self.left_at = -math.inf
@@ -172,26 +177,43 @@ class Cockpit:
         self.yaw += (self.aim - self.yaw) * -math.expm1(-18 * dt)
         self.yaw = max(-lim, min(lim, self.yaw))
 
-    def camera(self, world, zoom=1.0):
+    def camera(self, world, zoom=1.0, dt=0.0):
         self.zoom = max(0.5, min(2.0, float(zoom)))
         lim = self._max_yaw()
         self.aim = max(-lim, min(lim, self.aim))
         self.yaw = max(-lim, min(lim, self.yaw))
         car = self.car
+        target = max(-0.09, min(0.09, car.w * 0.30))
+        self.turn_look += (target - self.turn_look) * -math.expm1(-4.0 * dt)
+        yaw = self.view_yaw
         ground = car.az if car.az is not None else world.ground_y(car.x, car.y)
         susp = car.susp
         heave, pitch, roll = (susp.z, susp.p, susp.r) if susp is not None else (0.0, 0.0, 0.0)
         # Keep the 3D view mostly fixated on the road while the interior overlay carries cabin motion.
         eye = ground + 1.17 + heave * 0.25
-        attitude = car.pitch + pitch * 0.20
+        attitude = car.pitch + pitch * 0.38
         bank = car.roll + roll * 0.16
-        return _camera(car, eye, -0.24, -0.42 + self.yaw * 0.12, car.h + self.yaw,
+        return _camera(car, eye, -0.24, -0.42 + yaw * 0.12, car.h + yaw,
                        attitude - 0.13, bank, self.fov_for_zoom(self.zoom))
 
+    @property
+    def view_yaw(self):
+        return max(-LOOK_LIMIT, min(LOOK_LIMIT, self.yaw + self.turn_look))
+
+    def _ensure_art(self):
+        kind = self.car.kind if self.car is not None else YUGO
+        if self.art_kind != kind:
+            if self.dash is not None:
+                rl.unload_texture(self.dash)
+            self.dash = rl.load_texture(os.path.join(self.root, f"vehicle{kind}", "dashboard.png"))
+            rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
+            self.art_kind = kind
+
     def _load(self):
-        self.dash = rl.load_texture(os.path.join(self.root, "dashboard.png"))
-        self.wheel = rl.load_texture(os.path.join(self.root, "steering-wheel.png"))
-        self.mirror_housing = rl.load_texture(os.path.join(self.root, "left-mirror.png"))
+        self._ensure_art()
+        shared = os.path.join(self.root, f"vehicle{YUGO}")
+        self.wheel = rl.load_texture(os.path.join(shared, "steering-wheel.png"))
+        self.mirror_housing = rl.load_texture(os.path.join(shared, "left-mirror.png"))
         self.glass = rl.load_shader_from_memory(rl.ffi.NULL, GLASS_FS)
         self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
         self.glass_loc = rl.get_shader_location(self.glass, "glass")
@@ -224,7 +246,8 @@ class Cockpit:
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
         if self.dash is None:
             self._load()
-        show_left = self.yaw < -0.055
+        self._ensure_art()
+        show_left = self.view_yaw < -0.060
         if show_left and self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15:
             rt, fore, right, yaw, fov = self.left, 0.47, -0.92, 0.35, 38.0
             self.left_at = frame_time
@@ -257,8 +280,9 @@ class Cockpit:
     def _plate(self, sw, sh):
         aspect = sw / max(1.0, sh)
         tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
-        pan = max(-0.094, min(0.094, math.tan(self.yaw) / (2.0 * tan_hfov_half)))
-        return rl.Rectangle(sw * (-0.115 - pan), -0.06 * sh, sw * 1.23, sh * 1.12)
+        pan = math.tan(self.view_yaw) / (2.0 * tan_hfov_half)
+        reveal = max(0.0, -self.view_yaw) * 0.56
+        return rl.Rectangle(sw * (-0.035 - pan + reveal), -0.018 * sh, sw * 1.07, sh * 1.055)
 
     def _motion(self, sw, sh):
         """Interior plate (dx, dy, rot_deg, zoom) from suspension: tilts, shifts and zooms slightly while eyes stay on the road."""
@@ -274,15 +298,19 @@ class Cockpit:
     def _cam2d(self, sw, sh):
         dx, dy, rot_deg, zoom = self._motion(sw, sh)
         return rl.Camera2D(rl.Vector2(sw * 0.5 + dx, sh * 0.5 + dy),
-                           rl.Vector2(sw * 0.5, sh * 0.5), rot_deg, zoom)
+                           rl.Vector2(sw * 0.5, sh * 0.5), rot_deg, zoom * max(1.0, self.zoom))
 
     @staticmethod
     def _box(plate, x, y, w, h):
         return rl.Rectangle(plate.x + x * plate.width, plate.y + y * plate.height, w * plate.width, h * plate.height)
 
+    def _gps_screen(self, plate):
+        return self._box(plate, 0.72925 - 0.062475, 0.70575 - 0.062475, 0.12495, 0.12495)
+
     def gps(self, sw, sh):
-        box = self._box(self._plate(sw, sh), 0.6925, 0.669, 0.0735, 0.0735)
+        box = self._gps_screen(self._plate(sw, sh))
         dx, dy, rot_deg, zoom = self._motion(sw, sh)
+        zoom *= max(1.0, self.zoom)
         cx, cy = box.x + box.width * 0.5 - sw * 0.5, box.y + box.height * 0.5 - sh * 0.5
         a = math.radians(rot_deg)
         ca, sa = math.cos(a), math.sin(a)
@@ -352,6 +380,15 @@ class Cockpit:
             rl.begin_shader_mode(self.glass)
             _texture(self.dash, plate, tint)
             rl.end_shader_mode()
+            if plate.x > 0:
+                rl.draw_rectangle_rec(rl.Rectangle(-sw * 0.08, -sh * 0.08,
+                                                     plate.x + sw * 0.08, sh * 0.114), DIAL)
+                rl.draw_rectangle_rec(rl.Rectangle(-sw * 0.08, sh * 0.65,
+                                                     plate.x + sw * 0.08, sh * 0.49), DIAL)
+            gps = self._gps_screen(plate)
+            pad = plate.height * 0.012
+            rl.draw_rectangle_rounded(rl.Rectangle(gps.x - pad, gps.y - pad, gps.width + 2 * pad,
+                                                    gps.height + 2 * pad), 0.20, 10, DIAL)
             self._mirrors(plate, tint)
             self._cluster(plate, clock, now, handbrake)
             self._steering(plate, tint)
@@ -367,8 +404,8 @@ class Cockpit:
         bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
                              rear.width + rear.height * 0.18, rear.height * 1.22)
         rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
-        left_x = -0.055 - self.yaw * 0.55
-        show_left = self.yaw < -0.055 and self.left_at > -math.inf
+        left_x = -0.083
+        show_left = self.view_yaw < -0.060 and self.left_at > -math.inf
         if show_left:
             _texture(self.mirror_housing, box(plate, left_x, 0.512, 0.107, 0.105), tint)
         rl.begin_shader_mode(self.mirror_shader)

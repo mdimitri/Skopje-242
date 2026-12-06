@@ -2660,21 +2660,21 @@ def main():
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
                 pois.sup_until = t_game + selfie_mod.DUR + 4.0
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
-        yugo_ = cockpit_mod.available_car(sim)
-        if view_mode == cockpit_mod.INSIDE and yugo_ is None:
+        interior_car_ = cockpit_mod.available_car(sim)
+        if view_mode == cockpit_mod.INSIDE and interior_car_ is None:
             view_mode = cockpit_mod.CHASE
         controls_view = focused_now and not selfie.active and not show_map and not a.test and not insp.active and encounter_menu is None
         if controls_view and rl.is_key_pressed(rl.KEY_C):
-            view_mode = cockpit_mod.next_view(view_mode, yugo_ is not None)
+            view_mode = cockpit_mod.next_view(view_mode, interior_car_ is not None)
             selfie.look_yaw = selfie.look_pitch = mouse_steer = 0.0
-        if controls_view and yugo_ is not None:
+        if controls_view and interior_car_ is not None:
             signal_ = int(rl.is_key_pressed(rl.KEY_X)) - int(rl.is_key_pressed(rl.KEY_Z))
             if signal_:
-                yugo_.manual_indicator = 0 if yugo_.manual_indicator == signal_ else signal_
-                yugo_.indicator = yugo_.manual_indicator
+                interior_car_.manual_indicator = 0 if interior_car_.manual_indicator == signal_ else signal_
+                interior_car_.indicator = interior_car_.manual_indicator
             if rl.is_key_pressed(rl.KEY_J):
-                yugo_.headlights = False if yugo_.headlights is True else None if yugo_.headlights is False else True
-        cockpit.select(yugo_ if view_mode == cockpit_mod.INSIDE else None)
+                interior_car_.headlights = False if interior_car_.headlights is True else None if interior_car_.headlights is False else True
+        cockpit.select(interior_car_ if view_mode == cockpit_mod.INSIDE else None)
         grab_ = controls_view and (cockpit.car is not None or (
             (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0
             and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car")))
@@ -2990,7 +2990,7 @@ def main():
             cam, rect = selfie.chase(sim, world, dt)
             Hc = 0.0
         elif cp_on:
-            cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0))
+            cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0), dt)
             r_ = selfie_mod.VIEW * 1.35
             rect = fx - r_, fy - r_, fx + r_, fy + r_
             Hc = 0.0
