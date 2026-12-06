@@ -8,6 +8,7 @@ class FacadeGeometry:
     def __init__(self, world):
         self.world = world
         self.cells = {}
+        self._pos_cache = {}
         # Building meshes are stored by building origin. Index their actual extents,
         # since a balcony or a long wall can protrude into a neighbouring chunk.
         for chunk in world.chunks.values():
@@ -15,6 +16,16 @@ class FacadeGeometry:
                 entry = low, high, chunk["m"], spans
                 for cell in self._cells(low[0], low[2], high[0], high[2]):
                     self.cells.setdefault(cell, []).append(entry)
+
+    def _pos(self, off, size):
+        pos = self._pos_cache.get((off, size))
+        if pos is None:
+            if len(self._pos_cache) > 512:
+                self._pos_cache.clear()
+            raw, _, _ = self.world.mesh_arrays(off, size)
+            pos = np.asarray(raw)
+            self._pos_cache[(off, size)] = pos
+        return pos
 
     def _cells(self, x0, z0, x1, z1):
         size = self.world.chunk
@@ -44,7 +55,7 @@ class FacadeGeometry:
                     if material == 6 or not count:
                         continue
                     off, size = materials[material]
-                    pos, _, _ = self.world.mesh_arrays(off, size)
+                    pos = self._pos(off, size)
                     triangles = pos[start:start + count].reshape(-1, 3, 3)
                     dx, dz = triangles[..., 0] - x, triangles[..., 2] - z
                     side = dx * nz - dz * nx

@@ -10,6 +10,8 @@
 
 The text of this module is only data and animation: no in-game strings."""
 import math
+import os
+import pickle
 import random
 
 import vehicles
@@ -41,6 +43,9 @@ def _half_width(e, s):
 
 
 # ------------------------------------------------------------------------------------------------- sites
+_SITES_CACHE_VER = 1
+
+
 def make_sites(w, seed=2411):
     """-> list of container sites.  Each is a dict:
     x, y     the container's position (on the kerb), yaw  the truck's travel heading (its front faces the road, its hinge side the houses)
@@ -48,6 +53,17 @@ def make_sites(w, seed=2411):
     s        stop of the truck's centre in the stored direction of the edge (stations.py convention)
     cap      how full it gets (1.0 = brim, above that it overflows)
     kind     = 2 (stations.py)"""
+    sig = w.manifest_sig() if hasattr(w, "manifest_sig") else None
+    cache_path = os.path.join(w.path, "garbage_cache.pkl") if sig and getattr(w, "path", None) else None
+    cache_key = (_SITES_CACHE_VER, sig, seed) if cache_path else None
+    if cache_path and os.path.exists(cache_path):
+        try:
+            with open(cache_path, "rb") as f:
+                cached = pickle.load(f)
+            if cached.get("key") == cache_key:
+                return [dict(s) for s in cached["sites"]]
+        except Exception:  # noqa: BLE001
+            pass
     sites = []
     L = vehicles.DIMS[truck_kind()][0]
     kerb = getattr(w, "kerb", None)
@@ -98,6 +114,14 @@ def make_sites(w, seed=2411):
                                       "col": r.choice(((52, 112, 72), (52, 112, 72), (52, 112, 72), (46, 84, 148), (96, 100, 106))),
                                       "seed": r.randrange(1 << 20)})
                 u += r.uniform(*SPACING)
+    if cache_path:
+        try:
+            tmp = cache_path + ".tmp"
+            with open(tmp, "wb") as f:
+                pickle.dump({"key": cache_key, "sites": sites}, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass
     return sites
 
 

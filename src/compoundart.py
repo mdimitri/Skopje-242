@@ -2,6 +2,8 @@
 bunkers, and the МВР / ПОЛИЦИЈА and КАСАРНА / АРМ signs (textures drawn with PIL in the game's own Cyrillic font)."""
 import math
 import os
+import threading
+import time
 
 import numpy as np
 import pyray as rl
@@ -482,11 +484,28 @@ class Art:
         return t
 
     def prepare(self, cmp, w, progress, loading):
-        """Build arrays in the background and yield to the loader between GPU uploads."""
-        for i, c in enumerate(cmp.list, 1):
-            pieces = loading(lambda: _build_arrays(c, w))
-            self.cells[id(c)] = (c.ver, _upload(pieces, lambda: progress((i - 1) / len(cmp.list))))
-            progress(i / len(cmp.list))
+        """Synchronously prepare nearby compounds for instant spawn, and pre-build distant ones on a background thread."""
+        ordered = sorted(cmp.list, key=lambda c: (c.bb[0] + c.bb[2]) ** 2 + (c.bb[1] + c.bb[3]) ** 2)
+        near = ordered[:20]
+        rest = ordered[20:]
+        total = max(1, len(near))
+        built = loading(lambda: [(c, _build_arrays(c, w)) for c in near])
+        last_tick = time.perf_counter()
+        for i, (c, pieces) in enumerate(built, 1):
+            self.cells[id(c)] = (c.ver, _upload(pieces))
+            now = time.perf_counter()
+            if now - last_tick >= 0.05 or i == total:
+                progress(i / total)
+                last_tick = now
+        self._bg_ready = {}
+        if rest:
+            def _bg():
+                for c in sorted(rest, key=lambda q: (int(q.bb[0] // 300), int(q.bb[1] // 300))):
+                    try:
+                        self._bg_ready[id(c)] = (c.ver, _build_arrays(c, w))
+                    except Exception:  # noqa: BLE001
+                        pass
+            threading.Thread(target=_bg, daemon=True, name="compoundart-bg").start()
 
     def draw(self, cmp, sim, w, inr, fx, fy, rect=None):
         """inr(x, y, pad) -> on screen."""
@@ -505,7 +524,11 @@ class Art:
                 if got is not None:
                     for *_bb, m in got[1]:
                         gl3d.free_model(m)
-                got = self.cells[id(c)] = (c.ver, build(c, w))
+                bg = getattr(self, "_bg_ready", {}).pop(id(c), None)
+                if bg is not None and bg[0] == c.ver:
+                    got = self.cells[id(c)] = (c.ver, _upload(bg[1]))
+                else:
+                    got = self.cells[id(c)] = (c.ver, build(c, w))
             pieces = got[1]
             for a, b, c2, d, m in pieces:
                 if inr((a + c2) / 2, (b + d) / 2, (c2 - a) / 2 + 10):

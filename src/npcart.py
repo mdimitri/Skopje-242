@@ -61,6 +61,8 @@ SPECS = {
     'Vojnik': dict(build=(1.02, .24, .2, .2, .9), palette=_p('546038', '3a4228', '4c5636', '161616'), hair='short', outfit='uniform', hat=('helmet', '3e482c')),
     'Patar': dict(build=_B, palette=_p('c4e824', 'e8e8e4', 'e87018', '221e1a'), hair='short', outfit='vest', hat=('helmet', 'f0f0ec'),
                   held=((.1, .12, .1, 'f06e1e'),)),
+    'Obezbeduvanje': dict(build=(1.05, .28, .22, .21, .85), palette=_p('181a20', '282c36', '14161a', '101012', '1e1814'),
+                          hair='short', outfit='jacket', props='stubble'),
 }
 
 # Riders share the same skinned bodies as people on foot.

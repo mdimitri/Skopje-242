@@ -4,14 +4,16 @@ import os
 
 import pyray as rl
 
+import carmesh
 import cockpit_arms
+import cockpit_art
 import font
 import sunshadow
 import vehicles
 
 YUGO = vehicles.IDS.index("Zastava Yugo")
 GOLF = vehicles.IDS.index("Golf Dvojka")
-INTERIORS = {YUGO, GOLF}
+INTERIORS = {YUGO, GOLF} | cockpit_art.SHEETS.keys()
 TOP, CHASE, INSIDE = range(3)
 BASE_FOV = math.degrees(2.0 * math.atan(math.tan(math.radians(48.0) * 0.5) / 0.49))
 LOOK_LIMIT = math.radians(12)
@@ -31,6 +33,7 @@ in vec4 fragColor;
 uniform sampler2D texture0;
 uniform vec4 glass; // time, rain deposited on glass, wiper cycle, wear
 uniform vec4 sun;   // position in plate UV, flare intensity, aspect-correct viewport center x
+uniform float sill;
 out vec4 finalColor;
 
 float hash(vec2 p) {
@@ -39,7 +42,7 @@ float hash(vec2 p) {
     return fract(p.x * p.y);
 }
 float wipe(vec2 p, float pivot) {
-    vec2 d = vec2((p.x - pivot) * 1.777, 0.658 - p.y);
+    vec2 d = vec2((p.x - pivot) * 1.777, sill - p.y) * (0.658 / sill);
     float r = length(d);
     float u = (atan(d.y, d.x) - 0.11) / 1.65;
     if (r < 0.21 || r > 0.487 || u < 0.0 || u > 1.0) return 1.0;
@@ -48,22 +51,49 @@ float wipe(vec2 p, float pivot) {
     float age = fract(glass.z - crossed);
     return mix(0.06, 1.0, smoothstep(0.03, 0.75, age));
 }
-float drops(vec2 p, float cols, float speed) {
-    p = p * vec2(cols, cols * 0.78);
-    p.y -= glass.x * speed;
-    vec2 cell = floor(p);
-    float h = hash(cell);
-    vec2 d = fract(p) - vec2(0.2 + 0.6 * hash(cell + 17.0), 0.24 + 0.52 * hash(cell + 7.0));
-    float body = 1.0 - smoothstep(0.085, 0.21, length(d * vec2(1.0, 0.83)));
-    float trail = (1.0 - smoothstep(0.006, 0.05, abs(d.x))) *
-                  smoothstep(-0.49, -0.22, d.y) * (1.0 - smoothstep(-0.16, 0.02, d.y));
-    return step(h, glass.y * 0.92) * (0.78 * body + 0.38 * trail);
+float drops(vec2 p, float cols, float speed, float seed, float density) {
+    // Non-uniform per-column speed, stick-slip slide, horizontal wobble, and varied drop radii break any grid feel.
+    float cs = cos(seed * 0.37), sn = sin(seed * 0.37);
+    vec2 q = mat2(cs, -sn, sn, cs) * p + vec2(seed * 1.73, seed * 2.91);
+    q *= vec2(cols, cols * 0.74);
+    float colId = floor(q.x);
+    float colRand = hash(vec2(colId, seed * 19.3));
+    float t = glass.x * speed * (0.45 + 1.15 * colRand) + colRand * 37.0;
+    float slip = t + 0.32 * sin(t * 2.1 + colRand * 6.28) + 0.14 * sin(t * 4.7 + colId);
+    q.y -= slip;
+    q.x += 0.12 * sin(q.y * 1.7 + colRand * 11.0);
+    vec2 cell = floor(q);
+    float h = hash(cell + seed * 31.7);
+    float h2 = hash(cell + vec2(17.3, 43.1) + seed * 13.0);
+    float h3 = hash(cell + vec2(71.9, 11.7) + seed * 29.0);
+    float h4 = hash(cell + vec2(5.1, 89.3) + seed * 7.0);
+    vec2 center = vec2(0.16 + 0.68 * h2, 0.18 + 0.64 * h3);
+    vec2 d = fract(q) - center;
+    float rad = mix(0.065, 0.24, h4 * h4);
+    float stretch = mix(0.68, 1.08, h2);
+    float body = 1.0 - smoothstep(rad * 0.42, rad, length(d * vec2(1.0, stretch)));
+    float trail = (1.0 - smoothstep(0.005, 0.042 * (0.5 + h4), abs(d.x))) *
+                  smoothstep(-0.52, -0.18, d.y) * (1.0 - smoothstep(-0.12, 0.04, d.y)) *
+                  step(0.32, h4) * smoothstep(0.0, 0.4, speed);
+    float show = smoothstep(density, density * 0.72, h / max(0.001, glass.y));
+    return show * (0.85 * body + 0.42 * trail);
+}
+float microDrops(vec2 p, float scale, float seed) {
+    vec2 q = p * vec2(scale, scale * 0.88) + vec2(seed * 4.1, seed * 7.3);
+    vec2 cell = floor(q);
+    float h = hash(cell + seed * 53.0);
+    float h2 = hash(cell + vec2(23.1, 61.7));
+    float h3 = hash(cell + vec2(83.3, 19.9));
+    vec2 d = fract(q) - vec2(0.18 + 0.64 * h2, 0.18 + 0.64 * h3);
+    float rad = mix(0.08, 0.22, hash(cell + 91.7));
+    float bead = 1.0 - smoothstep(rad * 0.4, rad, length(d));
+    return step(h, min(0.95, glass.y * 1.35)) * bead;
 }
 void main() {
     vec2 p = fragTexCoord;
     vec4 plate = texture(texture0, p) * fragColor;
     if (plate.a >= 0.999) { finalColor = plate; return; }
-    if (p.y > 0.67 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
+    if (p.y > sill + 0.012 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
     vec2 glassP = p * vec2(1.777, 1.0);
     float edge = smoothstep(0.22, 0.62, abs(p.x - 0.5))
                + 0.5 * smoothstep(0.4, 0.65, p.y);
@@ -78,7 +108,11 @@ void main() {
     float dirt = glass.w * (0.025 * edge + 0.083 * fine + 0.037 * grit);
     float wet = 0.0;
     if (glass.y > 0.003) {
-        wet = glass.y * (0.47 * drops(glassP, 27.0, 2.8) + 0.29 * drops(glassP, 58.0, 1.05) + 0.045);
+        float d1 = drops(glassP, 23.0, 2.6, 0.0, 1.15);
+        float d2 = drops(glassP, 41.0, 1.45, 0.11, 1.30);
+        float d3 = drops(glassP, 68.0, 0.65, -0.09, 1.40);
+        float d4 = microDrops(glassP, 108.0, 3.7) * 0.65 + microDrops(glassP, 156.0, 8.2) * 0.45;
+        wet = glass.y * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.22 * d4 + 0.045, 0.0, 1.15);
         wet *= min(wipe(p, 0.32), wipe(p, 0.64));
     }
     vec2 src = sun.xy * vec2(1.777, 1.0);
@@ -101,12 +135,29 @@ MIRROR_FS = """#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
+uniform sampler2D sideMask;
+uniform vec4 mirrorBox;
+uniform vec3 mirrorMode; // mirror feed or housing, side, horizontal flip
 out vec4 finalColor;
 void main() {
+    vec2 uv = fragTexCoord;
+    float clip = 1.0;
+    if (mirrorMode.y != 0.0) {
+        vec2 local = uv;
+        if (mirrorMode.z != 0.0) local.x = 1.0 - local.x;
+        if (mirrorMode.x == 0.0) local.y = 1.0 - local.y;
+        vec2 opacity = texture(sideMask, mirrorBox.xy + local * mirrorBox.zw).rg;
+        clip = mirrorMode.y < 0.0 ? opacity.r : opacity.g;
+    }
+    if (mirrorMode.x != 0.0) {
+        finalColor = texture(texture0, uv) * fragColor;
+        finalColor.a *= clip;
+        return;
+    }
     vec2 p = abs(fragTexCoord - 0.5);
     float corner = length(max((p - vec2(0.414, 0.326)) / vec2(0.086, 0.174), vec2(0.0)));
     float edge = 1.0 - smoothstep(0.91, 1.0, corner);
-    finalColor = vec4(texture(texture0, fragTexCoord).rgb * fragColor.rgb, edge);
+    finalColor = vec4(texture(texture0, fragTexCoord).rgb * fragColor.rgb, edge * clip);
 }
 """
 
@@ -115,13 +166,30 @@ def next_view(view, has_interior):
     return (view + 1) % (3 if has_interior else 2)
 
 
+_SEAT_H = {}
+
+
+def seat_eye_height(kind):
+    """Driver eye height above ground (m) matching the vehicle's 3D model seating position."""
+    h = _SEAT_H.get(kind)
+    if h is None:
+        h = carmesh.driver_eye(vehicles.IDS[kind])
+        if h is None:
+            h = max(1.22, vehicles.DIMS[kind][4] * 0.84)
+        _SEAT_H[kind] = h
+    return h
+
+
 def available_car(sim):
+    cmp_ = getattr(sim, "compounds", None)
+    if (cmp_ is not None and cmp_.bust is not None) or getattr(sim, "riding", None) is not None:
+        return None
     car = sim.car if sim.mode == "car" else None
     return car if car is not None and car.kind in INTERIORS and car.alive else None
 
 
-def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False):
-    src = rl.Rectangle(0, 0, -tex.width if flip else tex.width,
+def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False, reverse=False):
+    src = rl.Rectangle(0, 0, -tex.width if flip or reverse else tex.width,
                        -tex.height if flip else tex.height)
     rl.draw_texture_pro(tex, src, dest, pivot or rl.Vector2(0, 0), angle, tint)
 
@@ -141,6 +209,11 @@ class Cockpit:
     def __init__(self, root):
         self.root = os.path.join(root, "assets", "interiors")
         self.art_kind = None
+        self.parts = {}
+        self.window_mask = None
+        self.wide = False
+        self.sill = PIVOT_Y
+        self.side_sign = 0
         self.turn_look = 0.0
         self.car = None
         self.yaw = self.aim = 0.0
@@ -160,6 +233,7 @@ class Cockpit:
             self.rpm, self.gear = 800.0, 1
             self.rain = self.wiper = 0.0
             self.rear_at = self.left_at = -math.inf
+            self.side_sign = 0
             self.arms.reset()
 
     @staticmethod
@@ -190,11 +264,13 @@ class Cockpit:
         susp = car.susp
         heave, pitch, roll = (susp.z, susp.p, susp.r) if susp is not None else (0.0, 0.0, 0.0)
         # Keep the 3D view mostly fixated on the road while the interior overlay carries cabin motion.
-        eye = ground + 1.17 + heave * 0.25
+        seat_h = seat_eye_height(car.kind)
+        eye = ground + seat_h + heave * 0.25
         attitude = car.pitch + pitch * 0.38
         bank = car.roll + roll * 0.16
-        return _camera(car, eye, -0.24, -0.42 + yaw * 0.12, car.h + yaw,
-                       attitude - 0.13, bank, self.fov_for_zoom(self.zoom))
+        right = -min(0.65, max(0.32, vehicles.HALF_W[car.kind] * 0.50))
+        return _camera(car, eye, -0.24, right + yaw * 0.12, car.h + yaw,
+                       attitude - 0.11, bank, self.fov_for_zoom(self.zoom))
 
     @property
     def view_yaw(self):
@@ -205,7 +281,15 @@ class Cockpit:
         if self.art_kind != kind:
             if self.dash is not None:
                 rl.unload_texture(self.dash)
-            self.dash = rl.load_texture(os.path.join(self.root, f"vehicle{kind}", "dashboard.png"))
+                rl.unload_texture(self.window_mask)
+            for tex in self.parts.values():
+                rl.unload_texture(tex)
+            self.parts, self.sill = {}, PIVOT_Y
+            self.wide = True
+            if kind in cockpit_art.SHEETS:
+                self.dash, self.parts, self.sill, self.window_mask = cockpit_art.load(kind)
+            else:
+                self.dash, self.sill, self.window_mask = cockpit_art.load_cabin(os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png"))
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
             self.art_kind = kind
 
@@ -218,6 +302,12 @@ class Cockpit:
         self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
         self.glass_loc = rl.get_shader_location(self.glass, "glass")
         self.sun_loc = rl.get_shader_location(self.glass, "sun")
+        self.sill_loc = rl.get_shader_location(self.glass, "sill")
+        self.mask_loc = rl.get_shader_location(self.mirror_shader, "sideMask")
+        self.mirror_box_loc = rl.get_shader_location(self.mirror_shader, "mirrorBox")
+        self.mirror_mode_loc = rl.get_shader_location(self.mirror_shader, "mirrorMode")
+        self.mirror_box = rl.ffi.new("float[4]")
+        self.mirror_mode = rl.ffi.new("float[3]")
         self.glass_info = rl.ffi.new("float[4]")
         self.sun_info = rl.ffi.new("float[4]")
         self.rear = rl.load_render_texture(416, 110)
@@ -227,7 +317,9 @@ class Cockpit:
 
     def close(self):
         if self.dash is not None:
-            for tex in (self.dash, self.wheel, self.mirror_housing):
+            for tex in (self.dash, self.window_mask, self.wheel, self.mirror_housing):
+                rl.unload_texture(tex)
+            for tex in self.parts.values():
                 rl.unload_texture(tex)
             for target in (self.rear, self.left):
                 rl.unload_render_texture(target)
@@ -238,21 +330,25 @@ class Cockpit:
             rl.unload_shader(self.mirror_shader)
         self.arms.close()
 
-    def arms_pass(self, sim, now, dt):
+    def arms_pass(self, sim, now, dt, height):
         if self.car is None:
             return
+        self._ensure_dials_cache(height * 1.055 * (0.56 if self.wide else 1.0))
         self.arms.render_pass(sim.lik, self.car, now, dt, sim.clock.dark)
 
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
         if self.dash is None:
             self._load()
         self._ensure_art()
-        show_left = self.view_yaw < -0.060
-        if show_left and self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15:
-            rt, fore, right, yaw, fov = self.left, 0.47, -0.92, 0.35, 38.0
+        side = -1 if self.view_yaw < -0.060 else 1 if self.view_yaw > 0.060 else 0
+        length, width, _, _, _ = vehicles.DIMS[self.car.kind]
+        if side and (side != self.side_sign or
+                     self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 15):
+            rt, fore, right, yaw, fov = self.left, length * 0.13, side * (width * 0.5 + 0.10), -side * 0.35, 38.0
+            self.side_sign = side
             self.left_at = frame_time
         elif frame_time >= self.rear_at + 1 / 15:
-            rt, fore, right, yaw, fov = self.rear, -1.32, 0.0, 0.0, 24.0
+            rt, fore, right, yaw, fov = self.rear, -length * 0.39, 0.0, 0.0, 24.0
             self.rear_at = frame_time
         else:
             return
@@ -261,7 +357,8 @@ class Cockpit:
         rect = (car.x - MIRROR_RANGE, car.y - MIRROR_RANGE, car.x + MIRROR_RANGE, car.y + MIRROR_RANGE)
         far, keys = renderer.view_far, renderer.far_keys
         renderer.view_far, renderer.far_keys = 0.0, None
-        cam = _camera(car, ground + (1.14 if not right else 1.01), fore, right, car.h + math.pi + yaw,
+        seat_h = seat_eye_height(car.kind)
+        cam = _camera(car, ground + (seat_h - 0.03 if not right else seat_h - 0.16), fore, right, car.h + math.pi + yaw,
                       -car.pitch - 0.04, -car.roll, fov)
         w, h = rt.texture.width, rt.texture.height
         rl.begin_texture_mode(rt)
@@ -305,7 +402,17 @@ class Cockpit:
         return rl.Rectangle(plate.x + x * plate.width, plate.y + y * plate.height, w * plate.width, h * plate.height)
 
     def _gps_screen(self, plate):
+        if self.wide:
+            if vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
+                return self._box(plate, 0.462, self.sill + 0.078, 0.069, 0.198)
+            return self._box(plate, 0.665, self.sill + 0.035, 0.113, 0.108)
         return self._box(plate, 0.72925 - 0.062475, 0.70575 - 0.062475, 0.12495, 0.12495)
+
+    def _controls_plate(self, plate):
+        if not self.wide:
+            return plate
+        scale = 0.56
+        return self._box(plate, 0.334 - 0.311 * scale, self.sill + 0.154 - 0.949 * scale, scale, scale)
 
     def gps(self, sw, sh):
         box = self._gps_screen(self._plate(sw, sh))
@@ -355,21 +462,25 @@ class Cockpit:
             point, strength = sun
             wp = rl.get_screen_to_world_2d(point, cam2d)
             sx, sy = (wp.x - plate.x) / plate.width, (wp.y - plate.y) / plate.height
-            if not (0.08 + 0.105 * sy < sx < 0.93 - 0.105 * sy and 0.045 < sy < 0.63):
+            if not (0.08 + 0.105 * sy < sx < 0.93 - 0.105 * sy and 0.045 < sy < self.sill):
                 strength = 0.0
         tint = rl.Color(int(255 - clock.dark * 113), int(255 - clock.dark * 101), int(255 - clock.dark * 71), 255)
         self.glass_info[0:4] = (now % 4096, self.rain, self.wiper, 0.25 + wear)
         self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
         rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
-        self._ensure_dials_cache(plate.height)
+        rl.set_shader_value(self.glass, self.sill_loc, rl.ffi.new("float *", self.sill), rl.SHADER_UNIFORM_FLOAT)
+        controls = self._controls_plate(plate)
+        self._ensure_dials_cache(controls.height)
         rl.begin_mode_2d(cam2d)
         try:
+            self._side_mirror(plate, tint)
             # Blades have a rubber edge and a lighter stamped arm.
             for x in PIVOTS:
-                pivot = self._box(plate, x, PIVOT_Y, 0, 0)
-                vx = math.cos(angle) * plate.width / ASPECT
-                vy = -math.sin(angle) * plate.height
+                pivot = self._box(plate, x, self.sill, 0, 0)
+                scale = self.sill / PIVOT_Y
+                vx = math.cos(angle) * plate.width / ASPECT * scale
+                vy = -math.sin(angle) * plate.height * scale
                 start = rl.Vector2(pivot.x, pivot.y)
                 joint = rl.Vector2(pivot.x + vx * 0.34, pivot.y + vy * 0.34)
                 a = rl.Vector2(pivot.x + vx * 0.21, pivot.y + vy * 0.21)
@@ -387,35 +498,90 @@ class Cockpit:
                                                      plate.x + sw * 0.08, sh * 0.49), DIAL)
             gps = self._gps_screen(plate)
             pad = plate.height * 0.012
-            rl.draw_rectangle_rounded(rl.Rectangle(gps.x - pad, gps.y - pad, gps.width + 2 * pad,
-                                                    gps.height + 2 * pad), 0.20, 10, DIAL)
+            bezel = rl.Rectangle(gps.x - pad, gps.y - pad, gps.width + 2 * pad, gps.height + 2 * pad)
+            if self.parts:
+                _texture(self.parts["gps"], bezel, tint)
+            else:
+                rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
             self._mirrors(plate, tint)
-            self._cluster(plate, clock, now, handbrake)
-            self._steering(plate, tint)
-            self.arms.draw_overlay(plate, now, clock.dark)
+            if vehicles.ENGINE_SOUND[self.car.kind] == "engine_ev" and self.parts:
+                self._digital_cluster(plate, clock, handbrake, now)
+            else:
+                self._cluster(controls, clock, now, handbrake)
+            self._steering(controls, tint)
+            self.arms.draw_overlay(controls, now, clock.dark)
         finally:
             rl.end_mode_2d()
 
     def _mirrors(self, plate, tint):
         box = self._box
-        rear = box(plate, 0.489, 0.087, 0.203, 0.094)
-        stalk = box(plate, 0.580, 0.023, 0.018, 0.083)
-        rl.draw_rectangle_rec(stalk, DIAL)
-        bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
-                             rear.width + rear.height * 0.18, rear.height * 1.22)
-        rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
-        left_x = -0.083
-        show_left = self.view_yaw < -0.060 and self.left_at > -math.inf
-        if show_left:
-            _texture(self.mirror_housing, box(plate, left_x, 0.512, 0.107, 0.105), tint)
+        if self.parts:
+            _texture(self.parts["rear"], box(plate, 0.442, 0.103, 0.175, 0.111), tint)
+            rear = box(plate, 0.453, 0.152, 0.153, 0.051)
+        else:
+            rear = box(plate, 0.489, 0.087, 0.203, 0.094)
+            stalk = box(plate, 0.580, 0.023, 0.018, 0.083)
+            rl.draw_rectangle_rec(stalk, DIAL)
+            bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
+                                 rear.width + rear.height * 0.18, rear.height * 1.22)
+            rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
         rl.begin_shader_mode(self.mirror_shader)
+        self._mirror_mode(0.0, 0, False)
         _texture(self.rear.texture, rear, rl.Color(208, 221, 221, 255), flip=True)
-        if show_left:
-            _texture(self.left.texture, box(plate, left_x + 0.0045, 0.524, 0.0735, 0.068), rl.Color(208, 221, 221, 255), flip=True)
         rl.end_shader_mode()
 
+    def _mirror_mode(self, housing, side, reverse, box=(0.0, 0.0, 1.0, 1.0)):
+        rl.rl_draw_render_batch_active()
+        self.mirror_mode[0:3] = (housing, side, float(reverse))
+        self.mirror_box[0:4] = box
+        rl.set_shader_value(self.mirror_shader, self.mirror_mode_loc, self.mirror_mode, rl.SHADER_UNIFORM_VEC3)
+        rl.set_shader_value(self.mirror_shader, self.mirror_box_loc, self.mirror_box, rl.SHADER_UNIFORM_VEC4)
+        if side:
+            rl.set_shader_value_texture(self.mirror_shader, self.mask_loc, self.window_mask)
+
+    def _side_mirror(self, plate, tint):
+        side = self.side_sign
+        if not side or side * self.view_yaw <= 0.060 or self.left_at == -math.inf:
+            return
+        if self.wide:
+            width = 0.128
+            x = 0.048 if side < 0 else 0.952 - width
+            y = self.sill - 0.073
+            housing = self.parts.get("left", self.mirror_housing)
+            mask_x = x + (0.009 if side < 0 else 0.029)
+            height = min(0.165, max(0.115, width * plate.width / plate.height * housing.height / housing.width))
+        else:
+            x, y, width, height, mask_x = -0.045, 0.512, 0.107, 0.105, -0.041
+            housing = self.mirror_housing
+        # Draw from the outside. The opaque door and pillar in the cabin plate
+        # occlude both the housing and its live reflection at the actual glass edge.
+        rl.begin_shader_mode(self.mirror_shader)
+        self._mirror_mode(1.0, side, side > 0, (x, y, width, height))
+        _texture(housing, self._box(plate, x, y, width, height), tint, reverse=side > 0)
+        lens = (mask_x, y + height * 0.13, width * 0.69, height * 0.65)
+        self._mirror_mode(0.0, side, True, lens)
+        _texture(self.left.texture, self._box(plate, *lens), rl.Color(208, 221, 221, 255), flip=True)
+        rl.end_shader_mode()
+
+    def _digital_cluster(self, plate, clock, handbrake, now):
+        car = self.car
+        forward = car.vx * math.cos(car.h) + car.vy * math.sin(car.h)
+        gear = "R" if forward < -0.4 else "D"
+        box = self._box(plate, 0.267, self.sill + 0.019, 0.124, 0.088)
+        rl.draw_rectangle_rounded(box, 0.22, 10, DIAL)
+        size = max(10, int(box.height * 0.38))
+        font.draw_text(f"{car.speed * 3.6:.0f}   {gear}", int(box.x + size * 0.35), int(box.y + box.height * 0.12), size, rl.WHITE, True)
+        blink = int(now * 3.2) % 2 == 0
+        lights = " ".join(label for label, on in (
+            ("<", car.indicator < 0 and blink), (">", car.indicator > 0 and blink),
+            ("L", vehicles.headlights(car, clock.dark)), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
+        ) if on)
+        font.draw_text(f"{car.fuel:.0%}  {lights}", int(box.x + size * 0.35), int(box.y + box.height * 0.56),
+                       max(7, int(size * 0.66)), rl.Color(130, 220, 247, 255), True)
+
     def _ensure_dials_cache(self, h):
-        key = int(round(h))
+        speed_limit = self._speed_limit()
+        key = int(round(h)), speed_limit
         if getattr(self, "_dials_key", None) == key and getattr(self, "_dials_rt", None) is not None:
             return self._dials_rt
         if getattr(self, "_dials_rt", None) is not None:
@@ -430,7 +596,8 @@ class Cockpit:
         rl.begin_texture_mode(rt)
         try:
             rl.clear_background(rl.BLANK)
-            for idx, (limit, increment, label) in enumerate(((140, 20, "km/h"), (6000, 1000, "rpm ×1000"))):
+            step = 40 if speed_limit > 200 else 20
+            for idx, (limit, increment, label) in enumerate(((speed_limit, step, "km/h"), (6000, 1000, "rpm ×1000"))):
                 x, y = pad + idx * cell, pad
                 rl.draw_circle_v(rl.Vector2(x, y), r * 1.05, rl.Color(53, 51, 47, 255))
                 rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
@@ -439,11 +606,11 @@ class Cockpit:
                     dx, dy = math.cos(a), math.sin(a)
                     major = i % increment == 0
                     start = r * (0.72 if major else 0.84)
-                    col = rl.Color(230, 82, 60, 255) if label != "km/h" and i >= 5000 else WARM
+                    col = rl.Color(230, 82, 60, 255) if idx == 1 and i >= 5000 else WARM
                     rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
                                     max(0.7, h * (0.002 if major else 0.001)), col)
                     if major:
-                        s = str(i if limit < 200 else i // 1000)
+                        s = str(i if idx == 0 else i // 1000)
                         font.draw_text(s, int(x + dx * r * 0.56 - font.measure_text(s, font_size) / 2),
                                        int(y + dy * r * 0.56 - font_size / 2), font_size, col)
                 font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.36), fs, WARM)
@@ -454,6 +621,9 @@ class Cockpit:
         self._dials_pad = pad
         return rt
 
+    def _speed_limit(self):
+        return max(120, 40 * math.ceil(vehicles.PERF[self.car.kind][0] * 3.6 / 40))
+
     def _cluster(self, plate, clock, now, handbrake):
         car = self.car
         h = plate.height
@@ -463,7 +633,7 @@ class Cockpit:
         pad = self._dials_pad
         cell = pad * 2
         r = h * 0.074
-        for idx, (u, value, limit) in enumerate(((0.253, car.speed * 3.6, 140), (0.363, self.rpm, 6000))):
+        for idx, (u, value, limit) in enumerate(((0.253, car.speed * 3.6, self._speed_limit()), (0.363, self.rpm, 6000))):
             p = box(plate, u, 0.811, 0, 0)
             x, y = p.x, p.y
             src = rl.Rectangle(idx * cell, 0, cell, -cell)
@@ -500,6 +670,14 @@ class Cockpit:
         p = self._box(plate, 0.311, 0.949, 0, 0)
         h = plate.height
         for side, tilt in ((-1, car.indicator * 0.035), (1, 0.018 if car.headlights is False else -0.012 if car.headlights else 0.0)):
+            if self.parts:
+                stalk = self.parts["turn" if side < 0 else "lights"]
+                width = h * 0.31
+                height = min(h * 0.078, width * stalk.height / stalk.width)
+                pivot = rl.Vector2(width * (0.91 if side < 0 else 0.09), height * 0.5)
+                _texture(stalk, rl.Rectangle(p.x + side * h * 0.07, p.y - h * 0.067, width, height),
+                         tint, -side * (12 + tilt * 250), pivot)
+                continue
             base = rl.Vector2(p.x + side * h * 0.052, p.y - h * 0.020)
             tip = rl.Vector2(p.x + side * h * 0.349, p.y + h * (-0.088 + tilt))
             rl.draw_line_ex(base, tip, h * 0.015, DIAL)
@@ -507,5 +685,5 @@ class Cockpit:
             rl.draw_line_ex(tip, knob, h * 0.024, rl.Color(37, 39, 38, 255))
             rl.draw_line_ex(tip, knob, h * 0.006, rl.Color(139, 138, 126, 255))
         size = h * 0.65
-        _texture(self.wheel, rl.Rectangle(p.x, p.y, size, size), tint,
+        _texture(self.parts.get("wheel", self.wheel), rl.Rectangle(p.x, p.y, size, size), tint,
                  math.degrees(car.wheel) * 9.0, rl.Vector2(size / 2, size / 2))

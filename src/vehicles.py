@@ -387,7 +387,7 @@ MK_PED = {
     "Nevesta": TXT("vehicles.0118"), "Dostavuvach": TXT("vehicles.0119"), "Velosipedist": TXT("vehicles.0120"), "Dedo na Kolo": TXT("vehicles.0121"), "Moped Tomos": TXT("vehicles.0122"),
     "Glovo Skuter": TXT("vehicles.0123"), "Trotinet Dete": TXT("vehicles.0124"), "E-Trotinet Hipster": TXT("vehicles.0125"), "Skejter": TXT("vehicles.0126"),
     "Rolerash": TXT("vehicles.0127"), "Kocija": TXT("vehicles.0128"), "Jogger": TXT("vehicles.0129"),
-    "Vojnik": "Војник", "Paramedik": "Болничар", "Patar": "Патен работник",
+    "Vojnik": "Војник", "Paramedik": "Болничар", "Patar": "Патен работник", "Obezbeduvanje": "Обезбедување",
 }
 MK_LINES = {
     "Chichko": [TXT("vehicles.0130"), TXT("vehicles.0131")],
@@ -480,6 +480,7 @@ _P = [
     ("Paramedik", 1.0, 0, []),                                    # ambulance crew (services.py), never a street walker
     ("Vojnik", 1.0, 0, []),                                       # barracks guard (compounds.py), never a street walker
     ("Patar", 1.0, 0, []),                                        # road-crew worker (crews.py), never a street walker
+    ("Obezbeduvanje", 1.0, 0, []),                                # school / hospital bouncer (compounds.py), never a street walker
 ]
 PED_IDS = [p[0] for p in _P]                                      # internal keys (models, fight table)
 PED_NAMES = [MK_PED.get(p[0], p[0]) for p in _P]                    # what the player reads
@@ -516,11 +517,12 @@ KAFANA_KINDS = frozenset(i for i, n in enumerate(IDS) if (STYLE[i] in KAFANA_STY
 ARMY_CARS = [IDS.index(n) for n in ("Voen Hamer", "Voena Niva", "Voen Kamion")]
 FUEL_MULT = {BTR: 6.0}                                          # the APC's tanks last this many times longer
 PED_ARCH_N = PED_COUNT                                          # kept for compatibility
-WALKERS = [i for i in range(PED_COUNT) if i != PLAYER and PED_IDS[i] not in RIDERS and PED_IDS[i] not in ("Vojnik", "Paramedik", "Patar")]
+WALKERS = [i for i in range(PED_COUNT) if i != PLAYER and PED_IDS[i] not in RIDERS and PED_IDS[i] not in ("Vojnik", "Paramedik", "Patar", "Obezbeduvanje")]
 PATAR = PED_IDS.index("Patar")
 PARAMEDIC = PED_IDS.index("Paramedik")
 SOLDIER = PED_IDS.index("Vojnik")
 COP = PED_IDS.index("Pandur")
+BOUNCER = PED_IDS.index("Obezbeduvanje")
 
 # ---------------------------------------------------------------------------- handling: (top speed m/s, accel m/s2, steering, grip, mass)
 MAX_ROAD_SPEED = 160.0 / 3.6
@@ -561,7 +563,7 @@ _FIGHT_NAME = {"Chichko": (45, 0.45, 7), "Baba": (28, 0.2, 5), "Biznismen": (40,
                "Gastarbajter": (52, 0.6, 8), "Majka so Kolichka": (36, 0.2, 5), "Partiski Aktivist": (42, 0.4, 6), "Advokat": (40, 0.15, 5),
                "Teretana Brat": (100, 0.95, 14), "Kiosk Chika": (38, 0.5, 6), "Ribar": (42, 0.4, 6), "Golabar": (26, 0.1, 4),
                "Komunalec": (46, 0.35, 6), "Nevesta": (32, 0.3, 5), "Dostavuvach": (40, 0.2, 5), "Jogger": (40, 0.2, 5),
-               "Vojnik": (260, 1.0, 16), "Paramedik": (45, 0.1, 4), "Patar": (55, 0.5, 8)}
+               "Vojnik": (260, 1.0, 16), "Paramedik": (45, 0.1, 4), "Patar": (55, 0.5, 8), "Obezbeduvanje": (140, 1.0, 12)}
 FIGHT = [_FIGHT_NAME.get(n, (30, 0.0, 3)) for n in PED_IDS]       # riders and the player fall back to the default
 KIOSK_MENU = [(TXT("vehicles.0246"), 120, 30), (TXT("vehicles.0247"), 45, 15), (TXT("vehicles.0248"), 220, 50), (TXT("vehicles.0249"), 110, 35)]
 

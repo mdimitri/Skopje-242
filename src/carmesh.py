@@ -322,6 +322,33 @@ def indicator_mounts(name):
 
 
 @lru_cache(maxsize=None)
+@lru_cache(maxsize=256)
+def driver_eye(name):
+    """Driver eye height (m above ground) derived from the model's front windshield glass band."""
+    if not has(name):
+        return None
+    body, _, _ = load(name)
+    glass = [p for m, p, _ in body if m == "glass" and len(p)]
+    if not glass:
+        all_y = np.concatenate([p[:, 1] for _, p, _ in body if len(p)])
+        return float(all_y.max()) * 0.84 if len(all_y) else None
+    gp = np.concatenate(glass)
+    # Double-decker buses have an upper-deck windshield; keep the lower-deck cab glass.
+    if gp[:, 1].max() > 3.5:
+        lower = gp[gp[:, 1] < 2.65]
+        if len(lower) >= 6:
+            gp = lower
+    gx_max, gx_min = float(gp[:, 0].max()), float(gp[:, 0].min())
+    front = gp[gp[:, 0] >= gx_max - max(0.6, (gx_max - gx_min) * 0.35)]
+    if len(front) < 3:
+        front = gp
+    glo, ghi = float(front[:, 1].min()), float(front[:, 1].max())
+    # If front glass extends down to a full-height bus door, anchor the lower edge near the dashboard beltline.
+    if ghi - glo > 1.35:
+        glo = max(glo, ghi - 1.05)
+    return max(1.22, glo + (ghi - glo) * 0.65)
+
+
 def lamps(name):
     """(headlight height, headlight half-spacing, tail light height, tail light half-spacing); None entries where absent."""
     out = []

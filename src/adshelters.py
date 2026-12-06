@@ -74,7 +74,7 @@ def _street_tangent(world, x, z, tx, tz, nx, nz, kerb_x, kerb_z):
     return sign * dx / length, sign * dz / length
 
 
-def align_shelters(world, outside_buildings):
+def align_shelters(world, outside_buildings, pgrid_moves=None):
     """Update shelter vertices, collision posts, queue direction and the matching advert mount."""
     result, replacements, completed = [], {}, {}
     shifts = [(along, across) for along in (0., -.75, .75, -1.5, 1.5, -2.5, 2.5, -4., 4.)
@@ -120,7 +120,10 @@ def align_shelters(world, outside_buildings):
                             world.pgrid[(math.floor(point[0] / world.cg), math.floor(point[1] / world.cg))].remove(point)
                             qx, qz = px + s * ux, pz + s * uz
                             cell = (math.floor(qx / world.cg), math.floor(qz / world.cg))
-                            world.pgrid.setdefault(cell, []).append((qx, qz, .25, point[3] + shift_y, point[4] + shift_y))
+                            moved = (qx, qz, .25, point[3] + shift_y, point[4] + shift_y)
+                            world.pgrid.setdefault(cell, []).append(moved)
+                            if pgrid_moves is not None:
+                                pgrid_moves.append((point, moved))
                             break
                 x, z, tx, tz, nx, nz, floor = px, pz, ux, uz, vx, vz, floor + shift_y
                 break

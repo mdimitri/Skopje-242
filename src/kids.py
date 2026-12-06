@@ -17,10 +17,24 @@ import vehicles
 HOURS = {"playground": (8.5, 20.5), "school": (7.5, 14.5), "pitch": (9.0, 21.5)}
 
 
+def _in_underpass(w, x, y, pad=2.5):
+    for u in getattr(w, "underpass", None) or ():
+        upts = u.get("camera_pts") or u.get("pts") or ()
+        r2 = (float(u.get("hw", 6.0)) + pad) ** 2
+        for (ax, ay), (bx, by) in zip(upts, upts[1:]):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
+            if (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2 < r2:
+                return True
+    return False
+
+
 class Kids:
     def __init__(self, sim):
         self.sim = sim
-        self.sites = [tuple(s) for s in (getattr(sim.w, "sites", None) or [])]
+        self.sites = [tuple(s) for s in (getattr(sim.w, "sites", None) or [])
+                      if not _in_underpass(sim.w, s[1], s[2])]
         self.live = {}            # site index -> [ped]
         self.balls = {}           # pitch site index -> [x, y, vx, vy, z, vz]
         self.rng = random.Random(77)

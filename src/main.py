@@ -825,6 +825,8 @@ def main():
 
     if a.fetch_radio or os.environ.get("SK242_FETCH_RADIO"):          # the old downloader is off by default: the radio plays music/
         start_radio_fetch(loader)
+    import modelpool
+    modelpool.start()                              # boot model workers in parallel with world loading
     while True:
         try:
             world = ensure_world(a.world, loader, a.demo, a.refresh, need, use_pack=not a.rebuild)
@@ -840,8 +842,6 @@ def main():
         f"{len(world.trees)} trees, {len(world.parked)} parked cars")
     lap("world read (pickles, collision, graph)")
     log("[load] world read parts: " + ", ".join(f"{k} {v:.2f}s" for k, v in getattr(world, "load_times", {}).items()))
-    import modelpool
-    modelpool.start()                              # boot model workers while the window uploads shared textures
 
     loader.begin("overview")
     t0 = time.time()
@@ -1204,16 +1204,23 @@ def main():
     loader.begin("chunks")
     first = want_list(sx, sy, 7.0, W, H, 30)[:40]
     loader.plan_tiles(T.STAGE["chunks"], S, first)
-    for i, key in enumerate(first):
+    for key in first:
         loader.tile_state(key, "active")
-        loader.tick(i / len(first), f"chunk {i + 1}/{len(first)}  ({key[0]},{key[1]})")
-        while True:
-            streamer.update([key], True, 4.0)
+    done_keys = set()
+    total_chunks = max(1, len(first))
+    while len(done_keys) < len(first):
+        pending = [k for k in first if k not in done_keys]
+        streamer.update(pending, True, 4.0)
+        progressed = False
+        for key in pending:
             if key in streamer.bad or (key in streamer.ground and (key not in world.chunks or key in streamer.meshes)):
-                break
+                done_keys.add(key)
+                loader.tile_state(key, "fail" if key in streamer.bad else "done")
+                progressed = True
+        if progressed:
+            loader.tick(len(done_keys) / total_chunks, f"chunk {len(done_keys)}/{len(first)}")
+        else:
             loader.draw()
-        loader.tile_state(key, "fail" if key in streamer.bad else "done")
-        loader.tick((i + 1) / len(first), f"chunk {i + 1}/{len(first)}  ({key[0]},{key[1]})")
     keep_window_alive(False)
     gc.enable()
     gc.collect(0)
@@ -1296,7 +1303,12 @@ def main():
     view_mode = cockpit_mod.CHASE if cfg["debug_chase"] else cockpit_mod.TOP
     test_cockpit = os.environ.get("SK242_TEST_COCKPIT", "") if a.test else ""
     if test_cockpit:
-        car_ = actors.Body(sim.car.x, sim.car.y, sim.car.h, cockpit_mod.YUGO, sim.car.color)
+        kind_, sep_, look_ = test_cockpit.partition(":")
+        kind_ = int(kind_) if kind_.isdigit() else cockpit_mod.YUGO
+        test_cockpit = look_ if sep_ and look_ else test_cockpit
+        if kind_ not in cockpit_mod.INTERIORS:
+            raise ValueError(f"No cockpit art for vehicle {kind_}")
+        car_ = actors.Body(sim.car.x, sim.car.y, sim.car.h, kind_, sim.car.color)
         sim.bodies.remove(sim.car)
         sim.bodies.append(car_)
         sim._board(car_)
@@ -3102,7 +3114,7 @@ def main():
         if cp_on:
             renderer.indoor = None
             guard.run("mirrors", cockpit.mirror_pass, renderer, sim, selfie, night, wx, t_game, frame_start)
-            guard.run("cockpit_arms", cockpit.arms_pass, sim, t_game, dt)
+            guard.run("cockpit_arms", cockpit.arms_pass, sim, t_game, dt, sh)
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
             if not cp_covered:

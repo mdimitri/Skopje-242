@@ -211,21 +211,30 @@ class World:
         if err:
             raise WorldError(err)
         self.path = path
-        n = len(PARTS)
+        names = [name for name in PARTS if not (lean and name in self.LEAN_SKIP)]
+        n = len(names)
         try:
-            for i, name in enumerate(PARTS):
-                if lean and name in self.LEAN_SKIP:
-                    continue
-                d = _read_with_progress(os.path.join(path, name + ".pkl"), progress, name, i / n * 0.6, 0.6 / n)
-                self.__dict__.update(d)
-                if on_part:
-                    on_part(name, d)
-                P((i + 1) / n * 0.6, f"{name}: ok")
-            self.parked = vehicles.mix_parked(self.parked)
-            self.stamp = os.path.getmtime(os.path.join(path, "manifest.json"))
-            self.surf = zlib.decompress(self.surf)
-            self.hgt = zlib.decompress(self.hgt) if getattr(self, "hgt", None) else None
-            self.mesh_file = np.memmap(os.path.join(path, "meshes.bin"), dtype=np.uint8, mode="r")
+            # Prefetch raw .pkl bytes on a helper thread so disk I/O overlaps with CPU unpickling.
+            from concurrent.futures import ThreadPoolExecutor
+            def _read_bytes(p):
+                with open(p, "rb") as f:
+                    return f.read()
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futs = [pool.submit(_read_bytes, os.path.join(path, name + ".pkl")) for name in names]
+                for i, (name, fut) in enumerate(zip(names, futs)):
+                    raw = fut.result()
+                    d = pickle.loads(raw)
+                    self.__dict__.update(d)
+                    if on_part:
+                        on_part(name, d)
+                    P((i + 1) / max(1, n) * 0.6, f"{name}: ok")
+                self.parked = vehicles.mix_parked(self.parked)
+                self.stamp = os.path.getmtime(os.path.join(path, "manifest.json"))
+                f_surf = pool.submit(zlib.decompress, self.surf)
+                f_hgt = pool.submit(zlib.decompress, self.hgt) if getattr(self, "hgt", None) else None
+                self.mesh_file = np.memmap(os.path.join(path, "meshes.bin"), dtype=np.uint8, mode="r")
+                self.surf = f_surf.result()
+                self.hgt = f_hgt.result() if f_hgt is not None else None
         except WorldError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -1025,6 +1034,22 @@ class World:
         r, kind = self.tree_info(x, y)
         return treegen.leaf_col(x, y, r, kind)
 
+    def manifest_sig(self):
+        """Stable cache key for runtime sidecars derived solely from the baked world."""
+        sig = getattr(self, "_manifest_sig", None)
+        if sig is not None:
+            return sig
+        path = getattr(self, "path", None)
+        if not path:
+            return None
+        try:
+            with open(os.path.join(path, "manifest.json"), "rb") as f:
+                sig = f.read()
+        except OSError:
+            return None
+        self._manifest_sig = sig
+        return sig
+
     def init_billboards(self):
         if getattr(self, "billboards", None) is None:
             from billboards import Billboards
@@ -1039,10 +1064,20 @@ class World:
             if math.isfinite(length) and length > 1e-6:
                 direction = (fall[0] / length, fall[1] / length)
         seed = int(e[0] * 37 + e[1] * 91) & 0xffff
-        tree = e[2] >= 0.45 and e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3) > 8       # (`lo` of low props reaches far below the ground)
-        if not tree and e[2] <= 0.65 and int(self.tree_info(e[0], e[1])[1]) == 255:
-            tree = True
-        hgt = e[4] - max(e[3], self.ground_y(e[0], e[1]) - 0.3)
+        g0 = None
+        if e[2] >= 0.45:
+            g0 = self.ground_y(e[0], e[1])
+            tree = e[4] - max(e[3], g0 - 0.3) > 8       # (`lo` of low props reaches far below the ground)
+            if not tree and e[2] <= 0.65 and int(self.tree_info(e[0], e[1])[1]) == 255:
+                tree = True
+        else:
+            tree = False
+        if e[4] - e[3] <= 5.0:
+            hgt = e[4] - e[3]
+        else:
+            if g0 is None:
+                g0 = self.ground_y(e[0], e[1])
+            hgt = e[4] - max(e[3], g0 - 0.3)
         if direction is None:
             if tree:
                 angle = (int(e[0] * 13 + e[1] * 7) % 628) / 100.0
@@ -1063,7 +1098,8 @@ class World:
                             "tree" if tree else ("post" if hgt > 5.0 else "mid"), seed, direction[0], direction[1]))
         hx = self.hide_extra.get((e[0], e[1]))
         if hx:
-            g0 = self.ground_y(e[0], e[1])
+            if g0 is None:
+                g0 = self.ground_y(e[0], e[1])
             self.broken_extra.append((e[0], e[1], hx[0], g0 + hx[1], g0 + hx[2]) + ((e[0] + hx[3], e[1] + hx[4]) if len(hx) > 3 else ()))
         if tree:
             now = time.monotonic()
@@ -1142,11 +1178,8 @@ class World:
         mp, self.mp_out = getattr(self, "mp_out", None), None
         n = 0
         cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
-        on_road = {}
-        for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: the 64-tile surface cache does not thrash
-            on_road[e] = self._asphalt(e[0], e[1])
-        for e in cand:                                                       # broken in the original order
-            if on_road[e]:
+        for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: surface and height caches do not thrash
+            if self._asphalt(e[0], e[1]):
                 self.break_point(e)
                 n += 1
         self.mp_out = mp

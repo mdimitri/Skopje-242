@@ -1521,27 +1521,33 @@ class Wanted:
         if pursuing and p.w_los:
             p.h = math.atan2(me.y - p.y, me.x - p.x)
         # Officers and soldiers rush in to cuff you once you are close; patrol cars can still pull over a stopped car.
+        door_xy = None
+        if (me.car is not None and me.car.kind not in vehicles.BIKES
+                and me.car.kind not in vehicles.FLY and me.car.kind != vehicles.BTR):
+            door_xy = actors.door_point(me.car, 0.75)
         if pursuing and role in ("patrol", "van", "army", "block"):
+            at_door = door_xy is not None and math.hypot(door_xy[0] - p.x, door_xy[1] - p.y) < 1.8
             if (me.wk is not None and d < 1.6) or (role != "army" and me.car is not None and me.speed < 2.0
-                                                   and actors.reach(me.car, p.x, p.y) < 2.4 and self.level <= 3):
+                                                   and (at_door or actors.reach(me.car, p.x, p.y) < 2.2) and self.level <= 3):
                 if self._bust(p):
                     self._say("arrest")
                     return
+        aim_x, aim_y = door_xy if (door_xy is not None and d < 14.0 and role != "army") else (me.x, me.y)
         if p.w_st == "hold":
             p.v = 0.0
         elif pursuing and p.w_los and d < gun[3] * 0.85:
             # At range they fire; inside half the weapon range they sprint in to arrest instead.
             if self._weapons_free(role):
                 if d <= chase_range and role != "block":
-                    self._walk(p, me.x, me.y, sp * 1.25, dt)
+                    self._walk(p, aim_x, aim_y, sp * 1.25, dt)
                 elif d > chase_range and role != "block":
-                    self._walk(p, me.x, me.y, sp * 0.7, dt)
+                    self._walk(p, aim_x, aim_y, sp * 0.7, dt)
                 else:
                     p.v = 0.0
             else:
-                self._walk(p, me.x, me.y, sp * (1.25 if d <= chase_range else 1.0), dt)
+                self._walk(p, aim_x, aim_y, sp * (1.25 if d <= chase_range else 1.0), dt)
         elif pursuing:
-            self._walk(p, me.x, me.y, sp * (1.25 if d <= chase_range else 1.0), dt)
+            self._walk(p, aim_x, aim_y, sp * (1.25 if d <= chase_range else 1.0), dt)
             if d > 14.0:
                 self._unstick(p, me, dt)
         else:

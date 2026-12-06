@@ -31,8 +31,8 @@ ARMY_TXT = {"warn": ["Стој! Воен објект! Врати се или п
             "arrest": ["Лези на земја! Рацете горе!", "Тревога! Натрапник!"],
             "cuff": ["Уапсен си!", "Не мрдај!"]}
 PUBLIC_TXT = {"warn": ["Стој! Побарај дозвола пред да влезеш!", "Ова е јавен објект, врати се до влезот!"],
-              "arrest": ["Излези од оградениот простор!", "Неовластен влез! Врати се веднаш!"],
-              "cuff": ["Сопрен си! Смири се!", "Не се противи, чекај полиција!"]}
+              "arrest": ["Излези надвор или ќе јадеш ќотек!", "Неовластен влез! Сега ќе видиш!"],
+              "cuff": ["Надвор, бе!", "Бегај оттука!"]}
 
 
 def _seg_d2(px, py, ax, ay, bx, by):
@@ -208,6 +208,15 @@ class Compounds:
                 print(f"[compounds] could not save {baked}: {e}")
         else:
             print(f"[compounds] baked layout from {baked}")
+            # Drop any previously baked public-service compound placed over an underpass cutting (e.g. Stokovna Kukja Most).
+            self.list = [
+                c for c in self.list
+                if c.kind != "public" or (
+                    not self._in_underpass(sum(p[0] for p in c.ring) / len(c.ring),
+                                           sum(p[1] for p in c.ring) / len(c.ring), 2.0)
+                    and not any(self._in_underpass(g[0], g[1], 2.5) for g in c.gates)
+                )
+            ]
         self.drop_cutters()
         w = self.w
         for c in self.list:                                    # fences and bunker walls are walls for cars, people and bullets
@@ -293,6 +302,8 @@ class Compounds:
                 service = "hospital" if subtype == "hospital" or "болниц" in low or "hospital" in low else "clinic"
             if any(c.kind == "public" and c.near(x, y, 24.0) for c in self.list):
                 continue
+            if self._in_underpass(x, y, 2.0):
+                continue
             bld = self._bld_near(x, y, 45.0)
             best = min(((min(_seg_d2(x, y, *ring[i - 1], *ring[i]) for i in range(len(ring))), ring, bb)
                         for ring, _h, bb in bld), key=lambda q: q[0], default=None)
@@ -303,9 +314,11 @@ class Compounds:
                 building = best[1]
             else:
                 cx, cy, hw, hh, building = x, y, 10.0, 8.0, None
+            if self._in_underpass(cx, cy, 2.0):
+                continue
             ring = [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)]
             ring = self._off_roads(ring)
-            if abs(_area(ring)) < 60.0:
+            if abs(_area(ring)) < 60.0 or sum(1 for px, py in ring if self._in_underpass(px, py, 2.0)) >= 2:
                 continue
             c = Compound("public", f"{names[service]} – {name or names[service]}", ring, service)
             c.building = building
@@ -316,6 +329,8 @@ class Compounds:
                 length = math.hypot(dx, dy) or 1.0
                 nx, ny = dy / length * sgn, -dx / length * sgn
                 gx, gy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                if self._in_underpass(gx, gy, 2.5):
+                    continue
                 q = self.w.nearest_walk_point(gx + nx * 2.0, gy + ny * 2.0, 60.0)
                 if q:
                     px, py, _dx, _dy = self.w.edge_point(self.w.edges[q[0]], q[1])
@@ -324,6 +339,8 @@ class Compounds:
                     q = self.w.nearest_drive_point(gx + nx * 2.0, gy + ny * 2.0, 60.0)
                     distance = math.hypot(q[0] - gx, q[1] - gy) if q else 1000.0
                 candidates.append((distance, gx, gy, math.atan2(dy, dx), nx, ny))
+            if not candidates:
+                continue
             _dist, gx, gy, along, onx, ony = min(candidates)
             gw = min(5.5, max(4.0, (hw + hh) * 0.18))
             c.gates.append((gx, gy, along, gw, onx, ony))
@@ -339,6 +356,31 @@ class Compounds:
             c.out_pt = self._street(gx + onx * 12.0, gy + ony * 12.0, c)
             self._fence_ring(c, ring, 2.2, False, [(gx, gy, gw)])
             self.list.append(c)
+
+    def _upass_boxes(self):
+        boxes = getattr(self, "_upass_bb", None)
+        if boxes is None:
+            boxes = []
+            for u in getattr(self.w, "underpass", None) or ():
+                upts = u.get("camera_pts") or u.get("pts") or ()
+                if len(upts) >= 2:
+                    xs = [p[0] for p in upts]
+                    ys = [p[1] for p in upts]
+                    boxes.append((min(xs), min(ys), max(xs), max(ys), float(u.get("hw", 6.0)), upts))
+            self._upass_bb = boxes
+        return boxes
+
+    def _in_underpass(self, x, y, pad=2.0):
+        """True if (x, y) lies inside or directly over a covered/cut road underpass."""
+        for x0, y0, x1, y1, hw, upts in self._upass_boxes():
+            r = hw + pad
+            if x < x0 - r or x > x1 + r or y < y0 - r or y > y1 + r:
+                continue
+            r2 = r * r
+            for ua, ub in zip(upts, upts[1:]):
+                if _seg_d2(x, y, ua[0], ua[1], ub[0], ub[1]) < r2:
+                    return True
+        return False
 
     # ------------------------------------------------------------------ placing
     def _add_wall(self, ax, ay, bx, by):
@@ -629,16 +671,8 @@ class Compounds:
                     if _seg_d2(px, py, sx, sy, ex, ey) < (hw + 1.6) ** 2:
                         blocked = True
                         break
-                if not blocked and upass:
-                    for u in upass:
-                        upts = u.get("camera_pts") or u.get("pts") or ()
-                        uhw = float(u.get("hw", 6.0)) + 1.5
-                        for ua, ub in zip(upts, upts[1:]):
-                            if _seg_d2(px, py, ua[0], ua[1], ub[0], ub[1]) < uhw * uhw:
-                                blocked = True
-                                break
-                        if blocked:
-                            break
+                if not blocked and upass and self._in_underpass(px, py, 1.5):
+                    blocked = True
                 if blocked and not in_cut:
                     in_cut = True
                     cut_start = max(0.0, t - 0.75 / L)
@@ -965,7 +999,7 @@ class Compounds:
         self._respawn_cars(c, fx, fy)
         import actors
         rng, sim = self.rng, self.sim
-        arch = vehicles.SOLDIER if c.kind == "army" else vehicles.COP
+        arch = vehicles.SOLDIER if c.kind == "army" else vehicles.BOUNCER if c.kind == "public" else vehicles.COP
         roles = [("post", p) for p in c.posts]
         npat = 0 if c.kind == "public" else 2 if c.kind == "police" else min(6, 2 + len(c.route) // 8)
         for k in range(npat):
@@ -974,7 +1008,7 @@ class Compounds:
             p = actors.Ped()
             p.arch = arch
             p.shirt, p.skin = rng.randrange(3), rng.randrange(4)
-            p.hp = 260.0 if c.kind == "army" else 220.0
+            p.hp = 260.0 if c.kind == "army" else 140.0 if c.kind == "public" else 220.0
             if role == "post":
                 p.x, p.y, p.h = arg
                 p.post = arg
@@ -1061,7 +1095,7 @@ class Compounds:
                 if c.state != "arrest":
                     c.state = "arrest"
                     self._shout(c, p, "arrest")
-                if alive and sim.mode == "foot" and wk is not None and math.hypot(wk.x - p.x, wk.y - p.y) < 2.4 and self.bust is None:
+                if c.kind != "public" and alive and sim.mode == "foot" and wk is not None and math.hypot(wk.x - p.x, wk.y - p.y) < 2.4 and self.bust is None:
                     self._start_bust(c, p)
                     return
         if inside and self.release_grace <= 0.0 and self.bust_screen <= 0.0:
@@ -1103,21 +1137,26 @@ class Compounds:
                 else:
                     in_car = sim.mode == "car"
                     running = (not in_car) and wk is not None and wk.speed > 7.0
-                    if c.kind == "public" and not in_car:
-                        if d < 1.45 and wk is not None:
+                    if c.kind == "public":
+                        if not in_car and d < 1.45 and wk is not None:
                             p.h = face
                             if p.gcd <= 0.0:
-                                p.gcd, p.atk_t, p.atk_kind = 0.9, 0.38, 4
-                                wk.health -= 7.0
+                                kick = self.rng.random() < 0.35
+                                p.gcd, p.atk_t, p.atk_kind = 0.85, 0.38, (5 if kick else 4)
+                                wk.health -= 9.0 if kick else 7.5
                                 wk.hurt_t = 0.35
                                 sim.ev("punch", x=p.x, y=p.y, hit=True)
-                                sim.ev("hit", x=wk.x, y=wk.y, kick=False)
+                                sim.ev("hit", x=wk.x, y=wk.y, kick=kick)
                                 if wk.health <= 0.0:
-                                    wk.cause = "guards"
-                                    sim.ev("walker_dead", cause="guards")
+                                    wk.cause = "fight"
+                                    sim.ev("walker_dead", cause="fight")
                             tx, ty, sp = None, None, 0.0
+                        elif in_car:
+                            lim = c.inside(pl[0], pl[1]) or d < 8.0
+                            tx, ty, sp = (pl[0], pl[1], 4.8) if (lim and d > 2.8) else (None, None, 0.0)
                         else:
-                            tx, ty, sp = pl[0], pl[1], 5.2
+                            lim = c.inside(pl[0], pl[1]) or d < 14.0
+                            tx, ty, sp = (pl[0], pl[1], 5.2) if lim else (None, None, 0.0)
                     elif c.kind == "army" and (in_car or running) and d < 55.0 and shooting < 3:
                         shooting += 1
                         sp, tx, ty = 0.0, None, None
@@ -1180,9 +1219,20 @@ class Compounds:
     # ------------------------------------------------------------------ arrest
     def _start_bust(self, c, g):
         sim = self.sim
-        if sim.mode == "car":
-            if sim.car is not None:
-                sim.car.vx = sim.car.vy = sim.car.w = 0.0
+        sim.jack = None
+        lines = ARMY_TXT if c.kind == "army" else PUBLIC_TXT if c.kind == "public" else POLICE_TXT
+        if sim.mode == "car" and sim.car is not None:
+            car = sim.car
+            car.vx = car.vy = car.w = 0.0
+            if car.kind not in vehicles.BIKES and car.kind not in vehicles.FLY:
+                self.bust = {
+                    "t": 0.0, "g": g, "c": c, "car": car,
+                    "pull": 0.0, "pulled": False, "drag_t": 0.0,
+                    "gx0": g.x, "gy0": g.y,
+                }
+                sim.ev("shout", text="Излези од колата! " + self.rng.choice(lines["cuff"]),
+                       x=g.x, y=g.y, who=vehicles.PED_NAMES[g.arch])
+                return
             sim.exit_car()
             if sim.mode != "foot":
                 return
@@ -1191,18 +1241,89 @@ class Compounds:
             return
         wk.vx = wk.vy = 0.0
         self.bust = {"t": 0.0, "g": g, "c": c}
-        sim.jack = None
-        lines = ARMY_TXT if c.kind == "army" else PUBLIC_TXT if c.kind == "public" else POLICE_TXT
         sim.ev("shout", text=self.rng.choice(lines["cuff"]), x=g.x, y=g.y, who=vehicles.PED_NAMES[g.arch])
         sim.ev("cuffs", x=wk.x, y=wk.y)
 
     def _tick_bust(self, dt):
+        import actors
         sim = self.sim
         b = self.bust
+        g = b["g"]
+        car = b.get("car")
+        if car is not None and not b.get("pulled"):
+            if sim.mode != "car" or sim.car is not car or not car.alive:
+                car.door = 0.0
+                self.bust = None
+                return
+            car.vx = car.vy = car.w = 0.0
+            b["pull"] += dt
+            pt = b["pull"]
+            dx_, dy_ = actors.door_point(car, 0.65)
+            lx, ly = math.sin(car.h), -math.cos(car.h)
+            if pt < 0.35:
+                k = min(1.0, pt / 0.35)
+                g.x = b["gx0"] + (dx_ - b["gx0"]) * k
+                g.y = b["gy0"] + (dy_ - b["gy0"]) * k
+                g.anim += dt * 3.0
+                g.v = 1.0
+                g.h = math.atan2(dy_ - b["gy0"], dx_ - b["gx0"]) if (dx_ - b["gx0"]) ** 2 + (dy_ - b["gy0"]) ** 2 > 0.01 else math.atan2(-ly, -lx)
+            else:
+                g.x, g.y, g.v = dx_, dy_, 0.0
+                g.h = math.atan2(-ly, -lx)
+                if car.door == 0.0:
+                    sim.ev("door", body=car)
+                car.door = min(1.0, (pt - 0.35) / 0.30)
+                if pt >= 0.55:
+                    g.atk_t, g.atk_kind = 0.14, 4
+            g.gz = self.w.level(g.x, g.y, g.gz if g.gz is not None else -1e9)
+            if pt >= 0.72:
+                sim.exit_car(force=True)
+                wk = sim.walker
+                if wk is None or sim.mode != "foot":
+                    car.door = 0.0
+                    self.bust = None
+                    return
+                sx, sy = actors.door_point(car, -0.15)
+                ex, ey = actors.door_point(car, 1.15)
+                wk.x, wk.y = sx, sy
+                wk.vx = wk.vy = 0.0
+                wk.az = self.w.level(sx, sy, car.az if car.az is not None else -1e9)
+                b["pulled"] = True
+                b["drag_t"] = 0.0
+                b["sx"], b["sy"] = sx, sy
+                b["ex"], b["ey"] = ex, ey
+                b["gx1"], b["gy1"] = g.x, g.y
+            return
         wk = sim.walker
         if wk is None or sim.mode != "foot":
+            if car is not None:
+                car.door = 0.0
             self.bust = None
             return
+        if car is not None and b.get("pulled") and b.get("drag_t", 1.0) < 0.55:
+            car.vx = car.vy = car.w = 0.0
+            b["drag_t"] += dt
+            k = min(1.0, b["drag_t"] / 0.50)
+            wk.x = b["sx"] + (b["ex"] - b["sx"]) * k
+            wk.y = b["sy"] + (b["ey"] - b["sy"]) * k
+            wk.vx = wk.vy = 0.0
+            wk.anim += dt * 2.5
+            wk.az = self.w.level(wk.x, wk.y, wk.az if wk.az is not None else -1e9)
+            gx2, gy2 = actors.door_point(car, 1.65)
+            g.x = b["gx1"] + (gx2 - b["gx1"]) * k
+            g.y = b["gy1"] + (gy2 - b["gy1"]) * k
+            g.h = math.atan2(wk.y - g.y, wk.x - g.x)
+            wk.h = math.atan2(g.y - wk.y, g.x - wk.x)
+            g.atk_t, g.atk_kind = 0.14, 4
+            g.v = 0.8
+            g.gz = self.w.level(g.x, g.y, g.gz if g.gz is not None else -1e9)
+            if b["drag_t"] >= 0.55:
+                sim.ev("cuffs", x=wk.x, y=wk.y)
+            return
+        if car is not None and car.door > 0.0:
+            car.door = max(0.0, car.door - dt / 0.35)
+            if car.door <= 0.0:
+                sim.ev("door_shut", body=car)
         b["t"] += dt
         g = b["g"]
         if b["t"] >= 2.0:

@@ -3,6 +3,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 import math
 import os
+import pickle
 import queue
 import random
 import threading
@@ -116,7 +117,74 @@ class Billboards:
                 self._catalogs[mount] = (len(self._ad_files), len(files))
                 self._ad_files.extend(files)
         if "default" in self._catalogs:
-            self._place(world)
+            if not self._load_cache(world):
+                self._legacy_removed = []
+                self._shelter_moves = []
+                self._place(world)
+                self._save_cache(world)
+
+    _CACHE_VER = 1
+
+    def _cache_key(self, world):
+        sig = world.manifest_sig() if hasattr(world, "manifest_sig") else None
+        if not sig or not getattr(world, "path", None):
+            return None
+        return (self._CACHE_VER, sig, tuple(os.path.basename(p) for p in self._ad_files), tuple(sorted(self._catalogs.items())))
+
+    def _load_cache(self, world):
+        key = self._cache_key(world)
+        if key is None:
+            return False
+        path = os.path.join(world.path, "billboards_cache.pkl")
+        if not os.path.exists(path):
+            return False
+        try:
+            with open(path, "rb") as f:
+                data = pickle.load(f)
+            if data.get("key") != key:
+                return False
+            cg = world.cg
+            for pt in data["legacy_removed"]:
+                cell = world.pgrid.get((math.floor(pt[0] / cg), math.floor(pt[1] / cg)))
+                if cell and pt in cell:
+                    cell.remove(pt)
+            for old_pt, new_pt in data["shelter_moves"]:
+                oc = world.pgrid.get((math.floor(old_pt[0] / cg), math.floor(old_pt[1] / cg)))
+                if oc and old_pt in oc:
+                    oc.remove(old_pt)
+                nc = (math.floor(new_pt[0] / cg), math.floor(new_pt[1] / cg))
+                world.pgrid.setdefault(nc, []).append(new_pt)
+            world.bus_stops = data["bus_stops"]
+            self._legacy_masks = data["legacy_masks"]
+            self._shelter_meshes = data["shelter_meshes"]
+            for args in data["panels"]:
+                self._add(world, *args)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _save_cache(self, world):
+        key = self._cache_key(world)
+        if key is None:
+            return
+        path = os.path.join(world.path, "billboards_cache.pkl")
+        tmp = path + ".tmp"
+        try:
+            data = {
+                "key": key,
+                "panels": [(p.x, p.z, p.ground, p.nx, p.nz, p.width, p.height, p.base, p.mount, p.cycles, p.art_seed)
+                           for p in self.items],
+                "legacy_masks": self._legacy_masks,
+                "legacy_removed": self._legacy_removed,
+                "shelter_meshes": self._shelter_meshes,
+                "shelter_moves": self._shelter_moves,
+                "bus_stops": world.bus_stops,
+            }
+            with open(tmp, "wb") as f:
+                pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, path)
+        except OSError:
+            pass
 
     def _add(self, world, x, z, ground, nx, nz, width, height, base, mount, cycles, art_seed=0):
         panel = Panel(x, z, ground, nx, nz, width, height, base, mount, cycles, len(self.items), art_seed)
@@ -313,7 +381,7 @@ class Billboards:
             if wall_count >= WALL_LIMIT:
                 break
 
-        shelters, self._shelter_meshes = align_shelters(world, outside_buildings)
+        shelters, self._shelter_meshes = align_shelters(world, outside_buildings, self._shelter_moves)
         for x, z, _, _, _, _, _, nx, nz, floor in shelters:
             # The baked back wall is 0.8 m behind the shelter centre and 0.05 m thick.
             px, pz = x - nx * 0.8, z - nz * 0.8
@@ -355,6 +423,7 @@ class Billboards:
                 cell = world.pgrid.get((math.floor(x / world.cg), math.floor(z / world.cg)))
                 if cell and post[:5] in cell:
                     cell.remove(post[:5])
+                    self._legacy_removed.append(post[:5])
                 if outside_greenery(x, z):
                     rail = mesh[31] - mesh[30]
                     length = math.hypot(rail[0], rail[2])

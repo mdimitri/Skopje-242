@@ -44,7 +44,7 @@ def start():
     try:
         import concurrent.futures as cf
         import multiprocessing as mp
-        n = max(1, min(4, (os.cpu_count() or 2) - 2))
+        n = max(1, min(8, (os.cpu_count() or 2) - 2))
         main = sys.modules.get("__main__")
         mf = getattr(main, "__file__", None)
         try:

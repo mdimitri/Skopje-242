@@ -1106,7 +1106,7 @@ def body_pairs(bodies):
     awake = []
     for i, b in enumerate(bodies):
         grid.setdefault((int(b.x // 20), int(b.y // 20)), []).append(i)
-        if getattr(b, "rest_n", 0) < 60:
+        if getattr(b, "rest_n", 0) < 60 or b.player_car or b.ctl is not None or b.vx != 0.0 or b.vy != 0.0 or b.w != 0.0:
             awake.append(i)
     if not awake:
         return []
@@ -1247,6 +1247,8 @@ def collide_bodies(a, b, ma=1.0, mb=1.0, gentle_ai=False):
     a.vy -= jt * ty / ma
     b.vx += jt * tx / mb
     b.vy += jt * ty / mb
+    a.rest_n = 0
+    b.rest_n = 0
     imp = -rv
     damage_scale = 0.05 if gentle_ai and imp <= 4.0 else 1.0
     bump(a, imp, wx, wy, -nx, -ny, damage_scale)
@@ -4244,14 +4246,14 @@ class Traffic:
             return
         if not head_on and not c.shift and own_side:
             for lane in sorted(self.lanes_of(e, c.d), key=lambda lane: abs(lane - side)):
-                if abs(lane - side) > 0.65 and self._lane_room(c, e, lane, 14.0, behind=7.0):
+                if abs(lane - side) > 0.65 and self._lane_room(c, e, lane, 11.0, behind=4.5):
                     c.shift, c.shift_t, c.man, c.stuck = lane - c.lane, 0.0, 3.0, 0.0
                     c.avoid = 0.0
                     return
-            if (not e["ow"] and c.s > 14.0 and e["len"] - c.s > 45.0 and c.stuck > self.WAIT[ag] + 1.0
-                    and (lead is None or isinstance(lead, Body) or (isinstance(lead, Car) and lead.stuck > 3.0))):
+            if (not e["ow"] and c.s > 6.0 and e["len"] - c.s > 20.0 and c.stuck > self.WAIT[ag] * 0.6
+                    and (lead is None or isinstance(lead, Body) or (isinstance(lead, Car) and lead.stuck > 1.5))):
                 lane = -self.lanes_of(e, -c.d)[0]
-                if self._lane_room(c, e, lane, 38.0, behind=7.0, opposing=True):
+                if self._lane_room(c, e, lane, 24.0, behind=4.0, opposing=True):
                     c.shift, c.shift_t, c.man, c.stuck = lane - c.lane, 0.0, 3.0, 0.0
                     c.avoid = 0.0
                     return
@@ -4265,22 +4267,26 @@ class Traffic:
         c.cool = max(c.cool, 0.35)
 
     def _dodge(self, c, e, gap, lead, side):
-        """Take a free neighboring lane around a stopped or much slower car that is not itself queued in our lane."""
-        if not self.DODGE or gap is None or not isinstance(lead, Car) or c.v > 7.0 or gap > 6.0 + c.v * 1.2:
+        """Take a free neighboring lane around a parked, stopped or much slower vehicle that is not itself queued in our lane."""
+        if not self.DODGE or gap is None or c.v > 12.0 or gap > 12.0 + c.v * 1.5:
             return False
-        if lead.v > min(2.5, c.v * 0.72) or lead.rev > 0 or lead.turnaround or c.rev > 0 or c.man > 0:
-            return False                                     # moving at a similar speed or reversing
-        if lead.blk is not None and (lead.e, lead.d) == (c.e, c.d):
-            return False                                     # one car of a queue in our own lane (a car from another road is no queue)
-        if c.kind in vehicles.ARTICULATED or e["len"] - c.s < 10.0:
+        if c.rev > 0 or c.man > 0 or c.kind in vehicles.ARTICULATED or e["len"] - c.s < 8.0:
             return False
+        if isinstance(lead, Car):
+            if lead.v > min(3.2, c.v * 0.78) or lead.rev > 0 or lead.turnaround:
+                return False                                     # moving at a similar speed or reversing
+            if lead.blk is not None and (lead.e, lead.d) == (c.e, c.d) and lead.stuck < 1.5:
+                return False                                     # one car of a moving queue in our own lane
+        elif lead is not None and isinstance(lead, Body):
+            if lead.speed > 2.0:
+                return False
         lanes = self.lanes_of(e, c.d)
         permitted = movement_lanes(self.w, (c.e, c.d), c.nxt, c.turn) if c.nxt is not None else None
         for idx in sorted(range(len(lanes)), key=lambda i: abs(lanes[i] - side)):
             lane = lanes[idx]
             if abs(lane - side) <= 0.65 or abs(lane - side) > 4.2 or (permitted is not None and idx not in permitted):
                 continue
-            if self._lane_room(c, e, lane, 14.0 + c.v * 1.5, behind=7.0):
+            if self._lane_room(c, e, lane, 10.0 + c.v * 1.2, behind=4.5):
                 c.shift, c.shift_t, c.man = lane - c.lane, 0.0, 3.0
                 c.avoid = 0.0
                 return True
@@ -4293,16 +4299,16 @@ class Traffic:
         Only on a straight, long-enough, two-way road, and only while the oncoming lane is clear for the whole pass.  A car
         already across the line carries on (the oncoming cars brake for it, a stop half way would block both lanes)."""
         L = e["len"]
-        span = max([g for _, _, g in obs if g < 1e8] + [0.0]) + 24.0 + c.v * 1.0
-        if c.s < 4.0 or L - c.s < span + 8.0:
+        span = max([g for _, _, g in obs if g < 1e8] + [0.0]) + 15.0 + c.v * 0.8
+        if c.s < 2.0 or L - c.s < span + 3.0:
             return None
-        if not committed and min([g for _, _, g in obs if g < 1e8] + [1e9]) < 4.0:
+        if not committed and min([g for _, _, g in obs if g < 1e8] + [1e9]) < 1.5:
             return None                                      # too close to start a swerve: the stuck-recovery logic handles it
         _x, _y, h1 = self._ref(e, c.d, c.s + span, 0.0)
-        if math.cos(h1 - self._ref(e, c.d, c.s, 0.0)[2]) < 0.985:
+        if math.cos(h1 - self._ref(e, c.d, c.s, 0.0)[2]) < 0.94:
             return None
         lo = -e["w"] / 2 + hwc + 0.2
-        for m in (0.55, 0.3):
+        for m in (0.50, 0.30):
             need = [(lat, hwc + wid + m) for lat, wid, _g in obs]
             cands = [0.0, lo - base, dhi]
             for lat, r in need:
@@ -4327,11 +4333,11 @@ class Traffic:
         hx, hy = math.cos(road_h), math.sin(road_h)
         rx, ry = -hy, hx
         hwc = vehicles.HALF_W[c.kind]
-        ahead = 8.0 + c.v * 1.6
+        ahead = 14.0 + c.v * 2.0
         tgt, bgap = 0.0, None
-        tight = c.stuck > 2.0                                     # held up for a while: squeeze past with less spare room, up a kerb if need be
+        tight = c.stuck > 0.6                                     # held up briefly: squeeze past with less spare room, up a kerb if need be
         if ph or traffic_blockers:
-            m = 0.15 if tight else 0.45
+            m = 0.12 if tight else 0.28
             obs = []                                              # standing vehicles near the path: (lateral offset, half-width, gap ahead)
             hl_c = vehicles.HALF_L[c.kind]
             passing = self.OVERTAKE and abs(c.avoid) > 0.3
@@ -4344,8 +4350,8 @@ class Traffic:
                         for ox, oy, ohw, ohl, other, oh, oz in self.hash.get((ix, iy), ()):
                             if isinstance(other, Car) and other is not c:
                                 same_flow = math.cos(oh - road_h) > 0.55
-                                stopped = other.v < 0.4 and other.stuck > 0.6
-                                slow = c.v > 3.0 and other.v < c.v - max(1.0, c.v * 0.25)
+                                stopped = other.v < 0.6 and other.stuck > 0.35
+                                slow = c.v > 2.2 and other.v < c.v - max(0.8, c.v * 0.22)
                                 if (same_flow and (stopped or slow) and other.rev <= 0 and not other.turnaround):
                                     obstacles.append((ox, oy, ohw, ohl, oh, oz))
                     for ox, oy, ohw, ohl, oh, oz in obstacles:
@@ -4403,8 +4409,9 @@ class Traffic:
                 if bgap is not None:
                     vlim = min(vlim, max(0.0, (bgap - 1.5) * 0.7))
                 elif abs(tgt) > 0.2:
-                    vlim = min(vlim, 5.0)
-        c.avoid += max(-1.5 * dt, min(1.5 * dt, tgt - c.avoid))
+                    vlim = min(vlim, 8.0)
+        rate = 3.2 if abs(tgt) > abs(c.avoid) else 2.2
+        c.avoid += max(-rate * dt, min(rate * dt, tgt - c.avoid))
         ytgt = 0.0
         for b in ems:
             dx, dy = c.x - b.x, c.y - b.y
@@ -6818,6 +6825,7 @@ class Sim:
                 self.car.manual_indicator = self.car.indicator = 0
         self.car = b
         b.player_car, b.empty = True, False
+        b.rest_n = 0
         b.skid = None
         b.susp = None
         self.mode = "car"
@@ -7008,7 +7016,7 @@ class Sim:
             inp = dict(inp, move=(0, 0), attack=False, jump=False)
         cmp_ = getattr(self, "compounds", None)
         if cmp_ is not None and cmp_.bust is not None:            # being arrested: hands up, cuffs on
-            inp = dict(inp, move=(0, 0), attack=False, jump=False, throttle=0.0, steer=0.0)
+            inp = dict(inp, move=(0, 0), attack=False, jump=False, throttle=0.0, steer=0.0, brake=True)
         inp = escride.tick(self, dt, inp)                        # F at a fire escape: automatic climb (and its prompt)
         # ---------------- player
         if self.mode == "car" and getattr(self, "riding", None) is not None:
@@ -7298,6 +7306,8 @@ class Sim:
             if getattr(b, "crew", None) is not None:                 # a road crew's truck: placed by crews.py, no physics
                 continue
             b.age += dt
+            if b is self.car and self.mode == "car":
+                b.rest_n = 0
             if b is not self.car or self.mode == "foot":
                 if b.ctl is None and not b.player_car and not b.air and b.vx * b.vx + b.vy * b.vy < 1e-8 and abs(b.w) < 1e-4:
                     rp = getattr(b, "rest_pose", None)           # at rest: after a second of standing still it sleeps
