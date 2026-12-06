@@ -18,3 +18,13 @@ Create one precise production sprite atlas for a logo-free driving game, wide la
 | 6 | late 1990s Skopje urban city transit bus, tall upright windshield and broad angular instrument pod, elevated driver's station and square bus mirrors, no passenger area in front |
 | 7 | 1970 Zastava 750 Fico based on Fiat 600D, exposed body-color steel dash, tiny rounded instrument binnacle, low tunnel and thin period steering wheel |
 | 9 | 1980s Zastava 101 Skala based on Fiat 128, narrow ribbed black instrument housing, simple sliders, upright low center stack and thin two-spoke wheel |
+| 5 | late-1980s Mercedes-Benz 190E W201 yellow city taxi, country-correct left hand drive, simple dashboard taxi meter in addition to the blank GPS module, black cloth trim and plain period four-spoke wheel |
+| 8 | 1990s compact single-cab work pickup, tall narrow windshield, upright square dashboard, ribbed vinyl door cards, rubber floor and tall manual shifter, plain four-spoke wheel |
+| 10 | early-1990s Zastava Koral 55, dark charcoal dashboard with recessed rectangular binnacle, period square heater vents and black vinyl doors, thin two-spoke wheel |
+| 11 | late-1980s Lada Samara 2108, early low angular dash, horizontal heater sliders, large boxy instrument hood and simple two-spoke steering wheel |
+| 12 | 1970s VAZ-2103 Lada 1500, long walnut-look dashboard with round black recessed dials, slim bright trim, period thin rim and chrome door handles |
+| 13 | 1970s Moskvich 412, body-tone steel and black padded dashboard, horizontal analog cluster opening, black vinyl door tops and very thin round steering wheel |
+| 14 | 1980s Trabant 601, body-color painted steel dashboard, tiny circular instrument opening, shelf below dash, tubular gear-selector area and plain thin two-spoke wheel |
+| 15 | Wartburg 353 W, late-1970s East German saloon, slim dark horizontal dashboard with a wide recessed strip for instruments, deeply inset glovebox, plain narrow-spoke wheel |
+| 16 | early-2000s Skoda Octavia Mk1 Combi, arched recessed cluster, tall double-DIN center stack, charcoal molded plastics and plain four-spoke wheel |
+| 17 | late-1970s Citroen 2CV, simple exposed painted steel and gray padded dash, ventilator flap, umbrella-style dash gear selector and single-spoke thin wheel |
