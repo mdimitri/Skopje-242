@@ -3120,18 +3120,24 @@ def _phase(frame):
         return 0, 0.0, 0.0, None, False
     if (characterart.WALK_BASE <= frame < characterart.WALK_BASE + characterart.GAIT_STEPS
             or characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS
+            or characterart.STROLL_BASE <= frame < characterart.STROLL_BASE + characterart.GAIT_STEPS
             or characterart.UMB_WALK_BASE <= frame < characterart.UMB_WALK_BASE + characterart.GAIT_STEPS
-            or characterart.UMB_RUN_BASE <= frame < characterart.UMB_RUN_BASE + characterart.GAIT_STEPS):
+            or characterart.UMB_RUN_BASE <= frame < characterart.UMB_RUN_BASE + characterart.GAIT_STEPS
+            or characterart.UMB_STROLL_BASE <= frame < characterart.UMB_STROLL_BASE + characterart.GAIT_STEPS):
         run = (characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS
                or characterart.UMB_RUN_BASE <= frame < characterart.UMB_RUN_BASE + characterart.GAIT_STEPS)
-        base = (characterart.UMB_RUN_BASE if frame >= characterart.UMB_RUN_BASE else
+        stroll = (characterart.STROLL_BASE <= frame < characterart.STROLL_BASE + characterart.GAIT_STEPS
+                  or characterart.UMB_STROLL_BASE <= frame < characterart.UMB_STROLL_BASE + characterart.GAIT_STEPS)
+        base = (characterart.UMB_STROLL_BASE if frame >= characterart.UMB_STROLL_BASE else
+                characterart.STROLL_BASE if frame >= characterart.STROLL_BASE else
+                characterart.UMB_RUN_BASE if frame >= characterart.UMB_RUN_BASE else
                 characterart.UMB_WALK_BASE if frame >= characterart.UMB_WALK_BASE else
                 characterart.RUN_BASE if frame >= characterart.RUN_BASE else characterart.WALK_BASE)
-        amp = WALK_AMP * (1.85 if run else 1.2)
+        amp = WALK_AMP * (1.45 if run else 0.72 if stroll else 1.0)
         ph = 2 * math.pi * (frame - base) / characterart.GAIT_STEPS
         w = (ph + math.pi) % (2 * math.pi) - math.pi
         tri = 1.0 - 2.0 * abs(w) / math.pi
-        return 0, amp * (0.2 * math.cos(ph) + 0.8 * tri), (0.42 if run else 0.14), ph, run
+        return 0, amp * (0.2 * math.cos(ph) + 0.8 * tri), (0.28 if run else 0.06 if stroll else 0.11), ph, run
     if 20 <= frame < 38:
         run = frame >= 30
         amp = WALK_AMP * (1.75 if run else 1.0)

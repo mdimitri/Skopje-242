@@ -31,12 +31,14 @@ LOD_PPM = 2.4
 ZERO = V3(0, 0, 0)
 
 
-def gait_cycle(arch, run):
+def gait_cycle(arch, run, slow=False):
     """Ground covered by one stride cycle (two steps) of a person model, matched to how far its legs reach:
-    wider strides (~2.55 m walking, ~3.7 m running for NPCs; ~2.8 / ~4.3 m for the faster player)."""
+    stroll (~1.45 m), walk (~1.95 m NPC / ~2.15 m player), run (~2.85 m NPC / ~3.3 m player)."""
+    if slow and not run:
+        return gl3d.ped_scale(arch) * 1.45
     if arch >= 100:
-        return gl3d.ped_scale(arch) * (4.3 if run else 2.8)
-    return gl3d.ped_scale(arch) * (3.7 if run else 2.55)
+        return gl3d.ped_scale(arch) * (3.3 if run else 2.15)
+    return gl3d.ped_scale(arch) * (2.85 if run else 1.95)
 
 
 def character_tier(height_px, maximum, quality=1.0):
@@ -723,13 +725,13 @@ class Renderer:
         return m
 
     @staticmethod
-    def _gait(arch, anim, run):
-        """Frame of the walk / run cycle: four poses per stride for people, two for riders and carts."""
+    def _gait(arch, anim, run, slow=False):
+        """Frame of the stroll / walk / run cycle: sixteen phases per stride for people, two for riders and carts."""
         if 10 <= arch < 100 and vehicles.PED_IDS[arch] in vehicles.RIDERS:
             return int(anim * 2.2) & 1
         # sixteen phases per stride cycle (two steps); anim is the ground covered, so feet stay planted
-        base = characterart.RUN_BASE if run else characterart.WALK_BASE
-        return base + (int(anim * characterart.GAIT_STEPS / gait_cycle(arch, run)) & (characterart.GAIT_STEPS - 1))
+        base = characterart.RUN_BASE if run else (characterart.STROLL_BASE if slow else characterart.WALK_BASE)
+        return base + (int(anim * characterart.GAIT_STEPS / gait_cycle(arch, run, slow)) & (characterart.GAIT_STEPS - 1))
 
     def _cached_ped(self, key):
         if key in self.ped_models:
@@ -1586,7 +1588,12 @@ class Renderer:
                 else:
                     rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
                     running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run
-                    frame, y = self._gait(p.arch, p.anim, running), 0.0
+                    speed2 = p.vx * p.vx + p.vy * p.vy
+                    slow = (not running) and (
+                        (p.mode == "walk" and (speed2 < 2.9 or getattr(p, "roam_t", 0.0) > 0.0))
+                        or (p.mode == "queue" and getattr(p, "bus_role", "stand") != "stand")
+                        or (p.mode in ("guard", "crew") and p.v < 1.5))
+                    frame, y = self._gait(p.arch, p.anim, running, slow), 0.0
                 lean = 0.0
                 if p.pose == "spray":                              # fire fighter: arms out holding the nozzle
                     frame = 4
@@ -1604,6 +1611,8 @@ class Renderer:
                 if umb_id >= 0:
                     if characterart.WALK_BASE <= frame < characterart.WALK_BASE + characterart.GAIT_STEPS:
                         frame = characterart.UMB_WALK_BASE + (frame - characterart.WALK_BASE)
+                    elif characterart.STROLL_BASE <= frame < characterart.STROLL_BASE + characterart.GAIT_STEPS:
+                        frame = characterart.UMB_STROLL_BASE + (frame - characterart.STROLL_BASE)
                     elif characterart.RUN_BASE <= frame < characterart.RUN_BASE + characterart.GAIT_STEPS:
                         frame = characterart.UMB_RUN_BASE + (frame - characterart.RUN_BASE)
                     elif 20 <= frame <= 27:

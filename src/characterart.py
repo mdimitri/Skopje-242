@@ -89,6 +89,8 @@ WALK_BASE = 200          # 200..215: 16-step walk (no umbrella)
 RUN_BASE = 220           # 220..235: 16-step run (no umbrella)
 UMB_WALK_BASE = 240      # 240..255: 16-step walk (with umbrella)
 UMB_RUN_BASE = 260       # 260..275: 16-step run (with umbrella)
+STROLL_BASE = 280        # 280..295: 16-step slow walk / stroll (no umbrella)
+UMB_STROLL_BASE = 420    # 420..435: 16-step slow walk / stroll (with umbrella)
 UMB_IDLE = 118
 UMB_JUMP = 119
 GUN1_IDLE = 300          # one-handed firearm: pistol, revolver, uzi, smg
@@ -112,7 +114,8 @@ SNIP_BASE = 408          # 408..411: two-handed bolt-cutter snip
 def is_umbrella_frame(frame):
     return (100 <= frame <= 119
             or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
-            or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS)
+            or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
+            or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS)
 
 
 def lod_frame(frame, tier):
@@ -120,8 +123,10 @@ def lod_frame(frame, tier):
                       or 100 <= frame <= 107 or 110 <= frame <= 117
                       or WALK_BASE <= frame < WALK_BASE + GAIT_STEPS
                       or RUN_BASE <= frame < RUN_BASE + GAIT_STEPS
+                      or STROLL_BASE <= frame < STROLL_BASE + GAIT_STEPS
                       or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
-                      or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS):
+                      or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
+                      or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS):
         return frame & ~1
     return frame
 
@@ -653,7 +658,7 @@ def _pose(index, tier, frame):
     kick_k = -1             # 0..3 animated kick
     snip_k = -1             # 0..3 animated bolt-cutter snip
     phase = None
-    walk = run = False
+    walk = run = stroll = False
 
     if 80 <= frame <= 87:
         walk, phase = True, math.tau * (frame - 80) / 8
@@ -663,10 +668,14 @@ def _pose(index, tier, frame):
         walk, phase = True, math.tau * (frame - WALK_BASE) / GAIT_STEPS
     elif RUN_BASE <= frame < RUN_BASE + GAIT_STEPS:
         run, phase = True, math.tau * (frame - RUN_BASE) / GAIT_STEPS
+    elif STROLL_BASE <= frame < STROLL_BASE + GAIT_STEPS:
+        stroll, walk, phase = True, True, math.tau * (frame - STROLL_BASE) / GAIT_STEPS
     elif UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS:
         walk, phase = True, math.tau * (frame - UMB_WALK_BASE) / GAIT_STEPS
     elif UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS:
         run, phase = True, math.tau * (frame - UMB_RUN_BASE) / GAIT_STEPS
+    elif UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS:
+        stroll, walk, phase = True, True, math.tau * (frame - UMB_STROLL_BASE) / GAIT_STEPS
     elif 100 <= frame <= 107:
         walk, phase = True, math.tau * (frame - 100) / 8
     elif 110 <= frame <= 117:
@@ -728,7 +737,7 @@ def _pose(index, tier, frame):
     rolling = 48 <= frame <= 55
     recoil = (1.0, 0.58, 0.22, 0.0)[wfire] if wfire >= 0 else 0.0
 
-    lean = posture + ((22 if run else 11) * gait if walk or run else 0.)
+    lean = posture + ((16 if run else 5 if stroll else 8) * gait if walk or run else 0.)
     lean += 16 if air else 0
     if punch:
         p_ext = (0.35, 1.0, 0.75, 0.25)[punch_k] if punch_k >= 0 else 1.0
@@ -751,7 +760,7 @@ def _pose(index, tier, frame):
     if riding:
         lean += 2 if frame == 70 else -2
 
-    twist = (14 if run else 9) * wave * body_twist * (1. if tier == 3 else .55 if tier == 2 else .25)
+    twist = (11 if run else 5 if stroll else 7.5) * wave * body_twist * (1. if tier == 3 else .55 if tier == 2 else .25)
     if swing is not None:
         twist = math.degrees(.58 * max(-1.6, min(1.6, swing)))
     elif slash_u is not None:
@@ -791,22 +800,23 @@ def _pose(index, tier, frame):
     bone('head', 'torso', (0,.599,.035), -lean*.46, head_yaw)
     bone('scarf', 'torso', (0,.484,.145), -12*wave if tier == 3 else 0.)
 
-    # Stride amplitudes: wider, longer strides for both walking and running
-    walk_amp = min(68., 54. * gait)
-    run_amp = min(96., 84. * gait)
+    # Natural stride amplitudes: relaxed stroll, readable walk, athletic run (no gymnastic splits)
+    stroll_amp = min(24., 21. * gait)
+    walk_amp = min(38., 32. * gait)
+    run_amp = min(56., 46. * gait)
 
     for side in (-1, 1):
         tag = str(side)
         if walk or run:
-            amp = run_amp if run else walk_amp
-            fwd_reach = (6. if run else 4.) * max(0., -wave * side)
+            amp = run_amp if run else (stroll_amp if stroll else walk_amp)
+            fwd_reach = (4. if run else 1.5 if stroll else 2.5) * max(0., -wave * side)
             stride = amp * wave * side - fwd_reach
-            swing_knee = (96. if run else 54.) * knee_motion * max(0., travel * side) ** 1.15 * (1. if tier > 1 else .62)
-            push_knee = (24. if run else 12.) * knee_motion * max(0., wave * side) ** 1.5 * (1. if tier > 1 else .6)
-            land_knee = (10. if run else 5.) * max(0., -wave * side)
+            swing_knee = (72. if run else 24. if stroll else 38.) * knee_motion * max(0., travel * side) ** 1.15 * (1. if tier > 1 else .62)
+            push_knee = (16. if run else 6. if stroll else 9.) * knee_motion * max(0., wave * side) ** 1.5 * (1. if tier > 1 else .6)
+            land_knee = (8. if run else 3. if stroll else 4.) * max(0., -wave * side)
             knee = swing_knee + push_knee + land_knee
-            upper = -stride * (1.10 if run else .94) * arm_motion
-            elbow = -(72. if run else 20.) - (30. if run else 24.) * max(0., wave * side)
+            upper = -stride * (1.05 if run else .72 if stroll else .88) * arm_motion
+            elbow = -(68. if run else 15. if stroll else 18.) - (26. if run else 12. if stroll else 18.) * max(0., wave * side)
         else:
             stride = knee = upper = 0.
             elbow = -14.
@@ -988,6 +998,22 @@ def mesh(arch, tone, frame, skin, tier):
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
     ground = min(soles) if frame not in (13, 16, 17, 70, 71) and not 60 <= frame <= 67 else 0.
+    # Cap upward sole-grounding during run/walk so peak-stride flight keeps the torso steady instead of bobbing down
+    is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
+                 or 30 <= frame <= 37 or 110 <= frame <= 117 or 8 <= frame <= 11
+                 or GUN1_RUN_BASE <= frame < GUN1_RUN_BASE + 8
+                 or GUN2_RUN_BASE <= frame < GUN2_RUN_BASE + 8
+                 or RPG_RUN_BASE <= frame < RPG_RUN_BASE + 8)
+    is_walk_fr = (WALK_BASE <= frame < WALK_BASE + GAIT_STEPS or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
+                  or STROLL_BASE <= frame < STROLL_BASE + GAIT_STEPS or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS
+                  or 20 <= frame <= 27 or 100 <= frame <= 107 or frame in (0, 1, 6, 7)
+                  or GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8
+                  or GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8
+                  or RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8)
+    if is_run_fr:
+        ground = min(ground, 0.08)
+    elif is_walk_fr:
+        ground = min(ground, 0.10)
     if crawl or 48 <= frame <= 55:
         ground = min(float(p[:, 1].min()) for p in points)
 

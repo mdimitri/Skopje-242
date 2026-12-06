@@ -31,8 +31,10 @@ def test():
         assert poses[0].shape != poses[1].shape or not np.allclose(poses[0], poses[1]), arch
     for arch in (0, 100, 101):
         for tier in (1, 2, 3):
-            for frame in (*range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS),
+            for frame in (*range(characterart.STROLL_BASE, characterart.STROLL_BASE + characterart.GAIT_STEPS),
+                          *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS),
                           *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS),
+                          *range(characterart.UMB_STROLL_BASE, characterart.UMB_STROLL_BASE + characterart.GAIT_STEPS),
                           *range(characterart.UMB_WALK_BASE, characterart.UMB_WALK_BASE + characterart.GAIT_STEPS),
                           *range(characterart.UMB_RUN_BASE, characterart.UMB_RUN_BASE + characterart.GAIT_STEPS),
                           characterart.UMB_IDLE, characterart.UMB_JUMP,
@@ -43,13 +45,18 @@ def test():
                     assert grip is not None and len(grip) == 3 and np.isfinite(grip[2]).all(), (arch, frame)
                 if 48 <= frame <= 55:
                     assert abs(float(pos[:, 1].min())) < 1e-5
-    # Verify wider strides produce clear forward/back foot span in walk and run
+    # Verify natural stride progression (stroll < walk < run) and bounded vertical head bob (no splits/frog-hop)
     for arch in (0, 100):
+        stroll_span = max(float(np.ptp(characterart.mesh(arch, 0, f, 0, 3)[0][0][:, 0]))
+                          for f in range(characterart.STROLL_BASE, characterart.STROLL_BASE + characterart.GAIT_STEPS))
         walk_span = max(float(np.ptp(characterart.mesh(arch, 0, f, 0, 3)[0][0][:, 0]))
                         for f in range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS))
-        run_span = max(float(np.ptp(characterart.mesh(arch, 0, f, 0, 3)[0][0][:, 0]))
-                       for f in range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
-        assert walk_span > 0.75 and run_span > walk_span + 0.15, (arch, walk_span, run_span)
+        run_meshes = [characterart.mesh(arch, 0, f, 0, 3)[0][0]
+                      for f in range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS)]
+        run_span = max(float(np.ptp(m[:, 0])) for m in run_meshes)
+        run_head_bob = float(np.ptp([float(m[:, 1].max()) for m in run_meshes]))
+        assert 0.45 < stroll_span < walk_span < run_span < 1.35, (arch, stroll_span, walk_span, run_span)
+        assert run_head_bob < 0.14, (arch, run_head_bob)
     # Verify weapon stances and attack animations produce valid finite poses and grips
     weapon_frames = (
         characterart.GUN1_IDLE, *range(characterart.GUN1_WALK_BASE, characterart.GUN1_WALK_BASE + 8),
