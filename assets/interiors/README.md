@@ -58,3 +58,21 @@ Create one precise production sprite atlas for a logo-free driving game, wide la
 | 45 | first-generation Porsche Cayenne 955, tall sporting SUV cabin, charcoal dash with a deep multi-dial cluster, rectangular central ventilation strip, silver upright console supports framing the dark infotainment recess, tall automatic tunnel and plain unbadged three-spoke wheel |
 | 46 | early Range Rover L322, upright luxury SUV cabin with broad horizontal dash, restrained walnut and silver trim, squared center vents, vertical multimedia and climate controls, substantial auto console and plain unbadged four-spoke wheel |
 | 47 | first-generation Skoda Octavia Mk1 police patrol sedan based on the game's Octavia model, charcoal utilitarian dash and paired rectangular central vents, broad molded instrument hood, plain four-spoke wheel, discreet dash-mounted patrol radio blank and GPS mount, no crests or lettering |
+| 48 | Skopje high-roof ambulance with an early Mercedes Sprinter-style cab, high windshield, gray molded dashboard with short manual selector, and small plain radio and emergency-light controls; civilian ambulance driving area only, no medical markings or decals |
+| 50 | European municipal refuse truck in the game's green cab-over design, tall square windshield, industrial charcoal dash, durable rubber flooring, tall driver door glass and large vertical exterior mirror assembly; blank service controls |
+| 51 | European cab-over concrete mixer based on the game's orange four-axle work truck, high driver's eye, large upright windshield, deep black heavy-truck instrument surround, practical gray console and tall exterior mirror housing |
+| 52 | yellow American heavy-duty pickup-based recovery tow truck, upright windshield, broad molded pickup dashboard and steering column, sturdy center storage, exterior tow mirror on a long arm and a plain dash-mounted GPS |
+| 53 | small Balkan bakery delivery van based on the game's compact European panel van, basic early-2000s charcoal plastic dashboard, shallow instrument hood, tall manual shifter, durable cloth and dash-mounted blank GPS; small hint of yellow painted window surround |
+
+## Queued briefs
+
+ImageGen reached its usage limit before these sheets could be generated.
+
+| Vehicle ID | Model brief to append |
+|---|---|
+| 49 | European red cab-over fire engine based on the game's boxy four-door municipal fire truck, high upright windshield, charcoal heavy-truck dash, wide analog cluster, plain emergency switch bank, large nonbranded wheel, and tall reinforced exterior mirror |
+| 54 | yellow Balkan postal delivery van based on the game's tall European Sprinter-style van, very upright windshield, practical gray molded dashboard with wide storage trays, small dash-mounted shifter, parcel-use fabric and windshield-mounted blank GPS |
+| 55 | classic red Yugoslav IMT farm tractor with the game's boxy enclosed glazed cab. Plain small industrial gauge pod, painted red steel under the windshield, exposed hydraulic levers at seat level, spare black rubber floor, large thin steering wheel, small clamp-on GPS. Separate parts are period-appropriate tractor controls, no passenger-car center console |
+| 56 | early-2000s Lincoln Town Car stretch limousine used for weddings, stock wide front cab with plush pale leather, horizontal wood-trim dashboard, broad soft analog instrument recess, column automatic shifter and front desk console, blank removable GPS and unmarked wheel |
+| 57 | late-1990s or early-2000s European full-size Skopje–Ohrid intercity coach, tall panoramic forward windshield, high receding cab with wraparound molded instrument pod, separate retarder and shift lever, blank mounted GPS and large tall exterior coach mirror; no passenger compartment seats in the foreground |
+| 58 | pink classic VW Type 2-style ice cream van, high panoramic windshield, simple horizontal painted-metal dash, small round dial recess and tall slim gearshift, pale pink exposed painted door tops and period vinyl, blank removable navigation phone in a dash clamp and thin wheel |
