@@ -2916,7 +2916,7 @@ def main():
             cam, rect = selfie.chase(sim, world, dt)
             Hc = 0.0
         elif cp_on:
-            cam = cockpit.camera(world)
+            cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0))
             r_ = selfie_mod.VIEW * 1.35
             rect = fx - r_, fy - r_, fx + r_, fy + r_
             Hc = 0.0

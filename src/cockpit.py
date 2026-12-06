@@ -10,7 +10,8 @@ import vehicles
 
 YUGO = vehicles.IDS.index("Zastava Yugo")
 TOP, CHASE, INSIDE = range(3)
-LOOK_LIMIT = math.radians(22)
+BASE_FOV = math.degrees(2.0 * math.atan(math.tan(math.radians(48.0) * 0.5) / 0.7))  # ~64.9 deg (0.7x unzoom of 48 deg = 1.0x)
+LOOK_LIMIT = math.radians(12)
 ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
 PIVOT_Y = 0.658
@@ -138,6 +139,7 @@ class Cockpit:
         self.root = os.path.join(root, "assets", "interiors", f"vehicle{YUGO}")
         self.car = None
         self.yaw = self.aim = 0.0
+        self.zoom = 1.0
         self.rpm = 800.0
         self.gear = 1
         self.rain = self.wiper = 0.0
@@ -152,11 +154,26 @@ class Cockpit:
             self.rain = self.wiper = 0.0
             self.rear_at = self.left_at = -math.inf
 
-    def look(self, dx, dt, recenter=False):
-        self.aim = 0.0 if recenter else max(-LOOK_LIMIT, min(LOOK_LIMIT, self.aim + dx))
-        self.yaw += (self.aim - self.yaw) * -math.expm1(-18 * dt)
+    @staticmethod
+    def fov_for_zoom(zoom=1.0):
+        z = max(0.5, min(2.0, float(zoom)))
+        return math.degrees(2.0 * math.atan(math.tan(math.radians(BASE_FOV) * 0.5) / z))
 
-    def camera(self, world):
+    def _max_yaw(self, aspect=ASPECT):
+        tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
+        return min(LOOK_LIMIT, math.atan(2.0 * tan_hfov_half * 0.094))
+
+    def look(self, dx, dt, recenter=False):
+        lim = self._max_yaw()
+        self.aim = 0.0 if recenter else max(-lim, min(lim, self.aim + dx))
+        self.yaw += (self.aim - self.yaw) * -math.expm1(-18 * dt)
+        self.yaw = max(-lim, min(lim, self.yaw))
+
+    def camera(self, world, zoom=1.0):
+        self.zoom = max(0.5, min(2.0, float(zoom)))
+        lim = self._max_yaw()
+        self.aim = max(-lim, min(lim, self.aim))
+        self.yaw = max(-lim, min(lim, self.yaw))
         car = self.car
         ground = car.az if car.az is not None else world.ground_y(car.x, car.y)
         susp = car.susp
@@ -166,7 +183,7 @@ class Cockpit:
         attitude = car.pitch + pitch * 0.20
         bank = car.roll + roll * 0.16
         return _camera(car, eye, -0.24, -0.42 + self.yaw * 0.12, car.h + self.yaw,
-                       attitude - 0.13, bank, 48.0)
+                       attitude - 0.13, bank, self.fov_for_zoom(self.zoom))
 
     def _load(self):
         self.dash = rl.load_texture(os.path.join(self.root, "dashboard.png"))
@@ -225,7 +242,10 @@ class Cockpit:
             renderer.view_far, renderer.far_keys = far, keys
 
     def _plate(self, sw, sh):
-        return rl.Rectangle(sw * (-0.075 - 0.112 * self.yaw), -0.045 * sh, sw * 1.15, sh * 1.09)
+        aspect = sw / max(1.0, sh)
+        tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
+        pan = max(-0.094, min(0.094, math.tan(self.yaw) / (2.0 * tan_hfov_half)))
+        return rl.Rectangle(sw * (-0.115 - pan), -0.06 * sh, sw * 1.23, sh * 1.12)
 
     def _motion(self, sw, sh):
         """Interior plate (dx, dy, rot_deg, zoom) from suspension: tilts, shifts and zooms slightly while eyes stay on the road."""
@@ -332,7 +352,7 @@ class Cockpit:
         bezel = rl.Rectangle(rear.x - rear.height * 0.09, rear.y - rear.height * 0.11,
                              rear.width + rear.height * 0.18, rear.height * 1.22)
         rl.draw_rectangle_rounded(bezel, 0.38, 12, rl.Color(20, 22, 23, 255))
-        left_x = -0.143 - self.yaw * 0.38
+        left_x = -0.055 - self.yaw * 0.55
         show_left = self.yaw < -0.055 and self.left_at > -math.inf
         if show_left:
             _texture(self.mirror_housing, box(plate, left_x, 0.512, 0.107, 0.105), tint)

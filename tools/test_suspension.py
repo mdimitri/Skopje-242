@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 import actors
 import cockpit
+import gl3d
+import settings
 import suspension
 import vehicles
 
@@ -166,32 +168,54 @@ def test_cockpit_motion_and_coverage():
     dx, dy, rot, _ = cp._motion(sw, sh)
     assert rot < 0.0 and dx > 0.0
 
-    # Worst-case viewport corner coverage: no screen corner ever falls outside the interior plate
-    for yaw in (-cockpit.LOOK_LIMIT, cockpit.LOOK_LIMIT):
-        cp.yaw = yaw
-        plate = cp._plate(sw, sh)
-        for p_val in (-0.15, 0.15):
-            for r_val in (-0.15, 0.15):
-                for z_val in (-0.15, 0.15):
-                    car.susp.p, car.susp.r, car.susp.z = p_val, r_val, z_val
-                    dx, dy, rot, zoom = cp._motion(sw, sh)
-                    a = math.radians(-rot)
-                    ca, sa = math.cos(a), math.sin(a)
-                    for sx, sy in ((0.0, 0.0), (sw, 0.0), (0.0, sh), (sw, sh)):
-                        vx = (sx - (sw * 0.5 + dx)) / zoom
-                        vy = (sy - (sh * 0.5 + dy)) / zoom
-                        wx = sw * 0.5 + vx * ca - vy * sa
-                        wy = sh * 0.5 + vx * sa + vy * ca
-                        assert plate.x <= wx <= plate.x + plate.width, (
-                            f"horizontal edge exposed: wx={wx} not in [{plate.x}, {plate.x + plate.width}]"
-                        )
-                        assert plate.y <= wy <= plate.y + plate.height, (
-                            f"vertical edge exposed: wy={wy} not in [{plate.y}, {plate.y + plate.height}]"
-                        )
+    # Worst-case viewport corner coverage across zoom levels: no screen corner ever falls outside the interior plate
+    for z_slider in (0.5, 1.0, 1.5, 2.0):
+        cp.zoom = z_slider
+        lim = cp._max_yaw(sw / sh)
+        for yaw in (-lim, lim):
+            cp.yaw = yaw
+            plate = cp._plate(sw, sh)
+            for p_val in (-0.15, 0.15):
+                for r_val in (-0.15, 0.15):
+                    for z_val in (-0.15, 0.15):
+                        car.susp.p, car.susp.r, car.susp.z = p_val, r_val, z_val
+                        dx, dy, rot, zoom = cp._motion(sw, sh)
+                        a = math.radians(-rot)
+                        ca, sa = math.cos(a), math.sin(a)
+                        for sx, sy in ((0.0, 0.0), (sw, 0.0), (0.0, sh), (sw, sh)):
+                            vx = (sx - (sw * 0.5 + dx)) / zoom
+                            vy = (sy - (sh * 0.5 + dy)) / zoom
+                            wx = sw * 0.5 + vx * ca - vy * sa
+                            wy = sh * 0.5 + vx * sa + vy * ca
+                            assert plate.x <= wx <= plate.x + plate.width, (
+                                f"horizontal edge exposed (zoom={z_slider}): wx={wx} not in [{plate.x}, {plate.x + plate.width}]"
+                            )
+                            assert plate.y <= wy <= plate.y + plate.height, (
+                                f"vertical edge exposed (zoom={z_slider}): wy={wy} not in [{plate.y}, {plate.y + plate.height}]"
+                            )
+
+    # FOV 0.7x unzoom at 1.0x and 1:1 perspective pan match
+    fov1 = cp.fov_for_zoom(1.0)
+    assert abs(math.tan(math.radians(fov1) * 0.5) / math.tan(math.radians(48.0) * 0.5) - (1.0 / 0.7)) < 1e-6
+    assert abs(cp.fov_for_zoom(1.0 / 0.7) - 48.0) < 1e-6
+    assert settings.DEFAULTS["cockpit_zoom"] == 1.0
 
     # GPS rect stays finite and inside screen
+    cp.zoom = 1.0
+    cp.yaw = 0.0
     gps = cp.gps(sw, sh)
     assert 0 < gps.x < sw and 0 < gps.y < sh and gps.width > 0 and gps.height > 0
+
+
+def test_door_leaf_excludes_plates():
+    for name in ("Zastava Yugo", "Golf Dvojka", "Mercedes 190"):
+        k = _kind(name)
+        pos, _uv, _col = gl3d.car_arrays(k, 0, steer_wheels=True, door="leaf")
+        assert len(pos) > 0
+        hx, dl = vehicles.door_geom(k)
+        # License plates sit at the extreme nose (+L/2) and tail (-L/2), far outside the driver's door span.
+        assert float(pos[:, 0].min()) > hx - dl - 0.35, f"{name} door leaf leaked rear vertices: min_x={pos[:, 0].min()}"
+        assert float(pos[:, 0].max()) < hx + 0.35, f"{name} door leaf leaked front vertices: max_x={pos[:, 0].max()}"
 
 
 if __name__ == "__main__":
@@ -199,4 +223,5 @@ if __name__ == "__main__":
     test_physics_responses()
     test_player_only_scope()
     test_cockpit_motion_and_coverage()
+    test_door_leaf_excludes_plates()
     print("OK: all suspension tests passed")

@@ -383,7 +383,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     accel = ACC * (0.7 if hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
     if p.exploded or (p.health <= 0 and p.ctl is not None):   # a burnt-out wreck never drives again; a burning AI car stops
         throttle, steer_in, handbrake = 0.0, 0.0, True
-    BRAKE, REV = (22.0 + ACC) * 1.3, 9.0                  # brakes (and braking with reverse) stop 30 % harder
+    BRAKE, REV = (22.0 + ACC) * 1.3 * 0.7, 9.0            # 30% softer stopping power across all vehicles
     L_ = vehicles.DIMS[p.kind][0]
     rig = vehicles.RIGS.get(p.kind)
     artic = p.kind == vehicles.ARTIC_BUS
@@ -473,7 +473,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     lift = 1.25 if throttle == 0 else 1.0                           # off the gas the car slows 25 % faster
     vf -= (vf * abs(vf) * 0.00085 * dt + (0.25 * dt if vf > 0 else -0.25 * dt if vf < 0 else 0)) * lift
     if handbrake:
-        vf *= math.exp(-1.43 * dt)
+        vf *= math.exp(-1.43 * 0.7 * dt)
         p.braking = True
     vf = min(vf, vehicles.MAX_ROAD_SPEED)
     grip = 1.8 if handbrake else (GRIP * (0.9 if offr else 0.75) if sf == 0 else GRIP)

@@ -1845,24 +1845,25 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
         pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
     if burnt > 0 or len(pos) == 0 or V.STYLE[kind] == "heli":
         return pos, uv, col
-    L, W, y0 = V.DIMS[kind][:3]
-    shift = 0.0
-    if kind in V.RIGS:
-        rig = V.RIGS[kind]
-        L, shift = rig.body_half * 2.0, rig.body
-    if kind in V.BIKES:
-        plate, rgb = livery.plate_mesh(kind, color, L / 2.0, W, y0 + 0.24, rear_only=True)
-    else:
-        name = V.IDS[kind]
-        mounts = carmesh.plate_mounts(name) if carmesh.has(name) else None
-        if mounts and shift:
-            mounts = {side: (x + shift, y, z, pw, ph) for side, (x, y, z, pw, ph) in mounts.items()}
-        plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift, mounts=mounts)
-    rgba = np.full((len(plate), 4), 255, np.uint8)
-    rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
-    pos = np.concatenate((pos, plate))
-    uv = np.concatenate((uv, np.zeros((len(plate), 2), np.float32)))
-    col = np.concatenate((col, rgba))
+    if door != "leaf":
+        L, W, y0 = V.DIMS[kind][:3]
+        shift = 0.0
+        if kind in V.RIGS:
+            rig = V.RIGS[kind]
+            L, shift = rig.body_half * 2.0, rig.body
+        if kind in V.BIKES:
+            plate, rgb = livery.plate_mesh(kind, color, L / 2.0, W, y0 + 0.24, rear_only=True)
+        else:
+            name = V.IDS[kind]
+            mounts = carmesh.plate_mounts(name) if carmesh.has(name) else None
+            if mounts and shift:
+                mounts = {side: (x + shift, y, z, pw, ph) for side, (x, y, z, pw, ph) in mounts.items()}
+            plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift, mounts=mounts)
+        rgba = np.full((len(plate), 4), 255, np.uint8)
+        rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+        pos = np.concatenate((pos, plate))
+        uv = np.concatenate((uv, np.zeros((len(plate), 2), np.float32)))
+        col = np.concatenate((col, rgba))
     body_, roof_, _stripe = paint_scheme(kind, color, player)
     two = roof_ is not None
     body = np.array(body_, np.float32)
