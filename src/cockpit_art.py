@@ -27,13 +27,23 @@ def _texture(pixels):
 
 
 def _sprite(pixels):
-    """Trim the cell gutters and remove the pale flat backdrop from opaque sheets."""
+    """Trim the cell gutters and remove pale flat backdrops from opaque or haloed sheets."""
     pixels = pixels.copy()
     alpha = pixels[..., 3]
-    luma = pixels[..., :3].mean(axis=2)
+    rgb = pixels[..., :3]
+    luma = rgb.mean(axis=2)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
     border = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
     if np.median(border[:, 3]) > 120 and np.median(border[:, :3]) > 115:
         alpha[:] = np.minimum(alpha, np.clip((165 - luma) * 5, 0, 255).astype(np.uint8))
+    # Flood-fill any pale low-saturation backdrop connected to the cell border (removes white/gray halos).
+    bg_cand = (alpha < 210) | ((luma > 168) & (sat < 28))
+    seed = np.zeros_like(bg_cand)
+    seed[0, :] = seed[-1, :] = seed[:, 0] = seed[:, -1] = True
+    seed &= bg_cand
+    if seed.any():
+        bg = ndimage.binary_propagation(seed, mask=bg_cand)
+        alpha[bg] = 0
     # Some sheets have bright vertical rules between cells. A rule at the
     # crop edge would otherwise rotate with the wheel or outline the GPS.
     dividers = np.mean((luma > 125) & (alpha > 90), axis=0) > 0.45
@@ -111,6 +121,116 @@ def load_mirror(path):
     return _texture(pixels), _texture(mask_rgba), box
 
 
+def _strip_baked_wipers(cabin, ws_top, sill):
+    """Erase thin baked windshield wiper blades protruding into the transparent windshield."""
+    ch, cw = cabin.shape[:2]
+    opaque = cabin[..., 3] >= 64
+    trans = ~opaque
+    mid_y = int(ch * max(0.15, min(0.42, (ws_top + sill) * 0.5)))
+    row = trans[mid_y]
+    cx = cw // 2
+    if not row[cx]:
+        return
+    lx = cx
+    while lx > 0 and row[lx]:
+        lx -= 1
+    rx = cx
+    while rx < cw - 1 and row[rx]:
+        rx += 1
+    x0 = min(cw - 1, lx + max(12, int(cw * 0.010)))
+    x1 = max(x0 + 1, rx - max(12, int(cw * 0.010)))
+    y0 = int(ch * max(0.04, ws_top + 0.008))
+    y1 = int(ch * min(0.72, sill + 0.025))
+    if y1 <= y0 + 8 or x1 <= x0 + 40:
+        return
+    # Any thick solid structure (dashboard, hood, pillars, exhaust stack) survives vertical opening;
+    # thin horizontal/diagonal wiper blades (including thicker bus/truck blades) do not.
+    h_open = max(16, int(ch * 0.038))
+    thick = ndimage.binary_opening(opaque, structure=np.ones((h_open, 1), dtype=bool))
+    thin = np.zeros_like(opaque)
+    thin[y0:y1, x0:x1] = opaque[y0:y1, x0:x1] & (~thick[y0:y1, x0:x1])
+    if not thin.any():
+        return
+    labels, n = ndimage.label(thin)
+    if n == 0:
+        return
+    min_w = max(28, int(cw * 0.022))
+    wipe_mask = np.zeros_like(opaque)
+    slices = ndimage.find_objects(labels)
+    for idx, sl in enumerate(slices, 1):
+        if sl is None:
+            continue
+        ys, xs = sl
+        if (xs.stop - xs.start) >= min_w:
+            wipe_mask[ys, xs] |= (labels[ys, xs] == idx)
+    if wipe_mask.any():
+        # Remove the anti-aliased fringe around the blade without biting into thick dash/headliner.
+        wipe_mask = ndimage.binary_dilation(wipe_mask, iterations=2) & (~thick)
+        cabin[wipe_mask, 3] = 0
+
+
+def _detect_cluster(cabin, sill):
+    """Locate the driver's instrument binnacle center (cluster_u, cluster_v) in normalized cabin UVs."""
+    ch, cw = cabin.shape[:2]
+    opaque = cabin[..., 3] >= 64
+    luma = cabin[..., :3].mean(axis=2)
+    # Per-column windshield sill height in the upper 72% of the cabin.
+    scan_h = int(ch * 0.72)
+    trans = ~opaque[:scan_h]
+    # Last transparent row per column (0 if column is fully opaque).
+    rev = trans[::-1]
+    has_t = rev.any(axis=0)
+    sill_y = np.where(has_t, (scan_h - 1 - rev.argmax(axis=0)) / float(ch), 0.0)
+    # Center-dash baseline sill.
+    c0, c1 = int(cw * 0.46), int(cw * 0.64)
+    c_vals = sill_y[c0:c1]
+    c_valid = c_vals[c_vals > 0.15]
+    base_sill = float(np.median(c_valid)) if c_valid.size else sill
+    # Look for the raised instrument binnacle hood arch on the driver's side.
+    d0, d1 = int(cw * 0.21), int(cw * 0.45)
+    drv_sill = sill_y[d0:d1]
+    raised = (drv_sill > 0.12) & (drv_sill < base_sill - 0.012)
+    if raised.sum() >= max(12, int(cw * 0.025)):
+        xs_r = np.flatnonzero(raised) + d0
+        hood_u = float(np.median(xs_r)) / cw
+        hood_top = float(np.percentile(sill_y[xs_r], 15))
+    else:
+        hood_u = 0.330
+        hood_top = base_sill
+    # Refine inside the opaque dash below the hood using the dark recessed gauge cluster.
+    ux0 = max(int(cw * 0.20), int((hood_u - 0.105) * cw))
+    ux1 = min(int(cw * 0.46), int((hood_u + 0.105) * cw))
+    vy0 = max(0, int((hood_top + 0.018) * ch))
+    vy1 = min(ch - 1, int(min(0.76, base_sill + 0.165) * ch))
+    cluster_u = hood_u
+    cluster_v = max(hood_top + 0.055, base_sill + 0.068)
+    if vy1 > vy0 + 10 and ux1 > ux0 + 20:
+        sub_op = opaque[vy0:vy1, ux0:ux1]
+        sub_lu = luma[vy0:vy1, ux0:ux1]
+        dark = sub_op & (sub_lu < 68.0)
+        if dark.sum() >= 60:
+            labels, n = ndimage.label(dark)
+            if n > 0:
+                counts = np.bincount(labels.ravel())
+                counts[0] = 0
+                lid = int(counts.argmax())
+                if counts[lid] >= 40:
+                    yy, xx = np.where(labels == lid)
+                    cand_u = (ux0 + float(xx.mean())) / cw
+                    cand_v = (vy0 + float(yy.mean())) / ch
+                    # Blend gently with hood_u if a clear hood arch was detected.
+                    cluster_u = 0.55 * hood_u + 0.45 * cand_u if raised.sum() >= max(12, int(cw * 0.025)) else cand_u
+                    cluster_v = cand_v
+    cluster_u = max(0.24, min(0.41, cluster_u))
+    # Guarantee the cluster sits strictly below the local dashboard top at cluster_u (never floating in windshield!).
+    col_x = min(cw - 1, max(0, int(cluster_u * cw)))
+    local_sill = float(sill_y[col_x]) if sill_y[col_x] > 0.12 else hood_top
+    min_v = max(hood_top + 0.048, local_sill + 0.048)
+    max_v = min(0.74, base_sill + 0.145)
+    cluster_v = max(min_v, min(max_v, cluster_v))
+    return cluster_u, cluster_v
+
+
 def _cabin(cabin):
     h, w = cabin.shape[:2]
     cabin[..., 3][cabin[..., 3] < 28] = 0
@@ -118,12 +238,19 @@ def _cabin(cabin):
     open_rows = np.flatnonzero(windshield[:int(h * 0.68)] < 64)
     ws_top = float(open_rows[0] / h) if open_rows.size else 0.11
     sill = float(open_rows[-1] / h) if open_rows.size else 0.48
+    _strip_baked_wipers(cabin, ws_top, sill)
+    # Recompute sill cleanly after removing any baked wiper sitting on the center line.
+    windshield = cabin[:, w // 2, 3]
+    open_rows = np.flatnonzero(windshield[:int(h * 0.68)] < 64)
+    ws_top = float(open_rows[0] / h) if open_rows.size else ws_top
+    sill = float(open_rows[-1] / h) if open_rows.size else sill
     # Flood from the outer door glass, keeping the forward aperture outside
     # either mask even when an imperfect generated edge joins their alpha.
     alpha = Image.fromarray(cabin[..., 3]).resize((320, 180), Image.Resampling.BOX)
     window = np.array(alpha) < 70
     mask = np.zeros((180, 320, 4), dtype=np.uint8)
     mask[..., 3] = 255
+    side_wins = []
     for channel, target in enumerate((28, 291)):
         isolated = window.copy()
         if channel == 0:
@@ -135,8 +262,28 @@ def _cabin(cabin):
             i = np.argmin((xx - target) ** 2 + (yy - 43) ** 2)
             filled = Image.fromarray(isolated.astype(np.uint8)).copy()
             ImageDraw.floodfill(filled, (int(xx[i]), int(yy[i]) + 35), 255)
-            mask[..., channel] = np.where(np.array(filled) == 255, 255, 0)
-    return _texture(cabin), max(0.35, min(0.58, sill)), _texture(mask), max(0.06, min(0.20, ws_top))
+            m = np.array(filled) == 255
+            mask[..., channel] = np.where(m, 255, 0)
+            my, mx = np.where(m)
+            if mx.size:
+                v0, v1 = float(my.min()) / 180.0, float(my.max() + 1) / 180.0
+                # Measure the A-pillar edge in the lower half of the side window where the mirror mounts.
+                low = my >= my.min() + (my.max() - my.min()) * 0.45
+                lx = mx[low] if low.any() else mx
+                u0, u1 = float(lx.min()) / 320.0, float(lx.max() + 1) / 320.0
+                side_wins.append((u0, v0, u1, v1))
+            else:
+                side_wins.append((0.0, 0.12, 0.16, sill) if channel == 0 else (0.84, 0.12, 1.0, sill))
+        else:
+            side_wins.append((0.0, 0.12, 0.16, sill) if channel == 0 else (0.84, 0.12, 1.0, sill))
+    cluster_u, cluster_v = _detect_cluster(cabin, sill)
+    layout = {
+        "ws_top": max(0.06, min(0.20, ws_top)),
+        "cluster_u": cluster_u,
+        "cluster_v": cluster_v,
+        "side_wins": (side_wins[0], side_wins[1]),
+    }
+    return _texture(cabin), max(0.35, min(0.58, sill)), _texture(mask), layout
 
 
 def load_cabin(path):
@@ -152,7 +299,7 @@ def load(kind):
     difference = np.abs(np.diff(premultiplied, axis=0)).mean(axis=(1, 2))
     start = int(h * 0.66)
     split = start + int(difference[start:int(h * 0.89)].argmax()) + 1
-    cabin, sill, mask, ws_top = _cabin(pixels[:split])
+    cabin, sill, mask, layout = _cabin(pixels[:split])
     borders = [int(f * w) for f in (0, .155, .315, .48, .648, .82, 1)]
     sprites = {}
     masks = {}
@@ -176,4 +323,4 @@ def load(kind):
             _, box = _extract_glass_mask(sp, min_frac=0.18, upper_only=True)
             boxes["gps"] = box
         sprites[part] = _texture(sp)
-    return cabin, sprites, sill, mask, ws_top, masks, boxes
+    return cabin, sprites, sill, mask, layout, masks, boxes

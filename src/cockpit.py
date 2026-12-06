@@ -224,6 +224,9 @@ class Cockpit:
         self.window_mask = None
         self.sill = 0.42
         self.ws_top = 0.11
+        self.cluster_u = 0.334
+        self.cluster_v = 0.495
+        self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
         self.side_sign = 0
         self.turn_look = 0.0
         self.car = None
@@ -254,15 +257,21 @@ class Cockpit:
         z = max(0.5, min(2.0, float(zoom)))
         return math.degrees(2.0 * math.atan(math.tan(math.radians(BASE_FOV) * 0.5) / z))
 
-    def _plate_dims(self):
-        """Return (scale_w, scale_h, y_off) showing ~top 60% of the cabin plate with pan/bobbing margin."""
+    def _plate_dims(self, sw=1672.0, sh=941.0):
+        """Return (scale_w, scale_h, y_off) preserving the cabin's native aspect ratio while showing ~top 60%."""
+        screen_aspect = sw / max(1.0, sh)
+        dash_aspect = (self.dash.width / max(1, self.dash.height)) if self.dash is not None else ASPECT
+        if self.car is not None and self.car.kind in vehicles.BIKES:
+            scale_h = 1.18
+            scale_w = max(1.15, min(2.4, scale_h * (dash_aspect / screen_aspect)))
+            return scale_w, scale_h, -0.02
         scale_h = max(1.32, min(1.72, 0.665 / max(0.35, self.sill)))
-        scale_w = max(1.46, min(1.72, scale_h * 0.98))
+        scale_w = max(1.20, scale_h * (dash_aspect / screen_aspect))
         return scale_w, scale_h, -0.055
 
     def _max_yaw(self, aspect=ASPECT):
-        scale_w, _, _ = self._plate_dims()
-        half_margin = (scale_w - 1.0) * 0.46
+        scale_w, _, _ = self._plate_dims(aspect * 1000.0, 1000.0)
+        half_margin = max(0.08, (scale_w - 1.0) * 0.48)
         tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
         return min(LOOK_LIMIT, math.atan(2.0 * tan_hfov_half * half_margin))
 
@@ -316,12 +325,18 @@ class Cockpit:
                 rl.unload_texture(tex)
             self.parts, self.glass_masks, self.glass_boxes = {}, {}, {}
             self.sill, self.ws_top = 0.42, 0.11
+            self.cluster_u, self.cluster_v = 0.334, 0.495
+            self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
             if kind in cockpit_art.SHEETS:
-                self.dash, self.parts, self.sill, self.window_mask, self.ws_top, self.glass_masks, self.glass_boxes = cockpit_art.load(kind)
+                self.dash, self.parts, self.sill, self.window_mask, layout, self.glass_masks, self.glass_boxes = cockpit_art.load(kind)
             else:
-                self.dash, self.sill, self.window_mask, self.ws_top = cockpit_art.load_cabin(
+                self.dash, self.sill, self.window_mask, layout = cockpit_art.load_cabin(
                     os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png")
                 )
+            self.ws_top = layout["ws_top"]
+            self.cluster_u = layout["cluster_u"]
+            self.cluster_v = layout["cluster_v"]
+            self.side_wins = layout["side_wins"]
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
             self.art_kind = kind
 
@@ -416,15 +431,30 @@ class Cockpit:
             renderer.view_far, renderer.far_keys = far, keys
 
     def _plate(self, sw, sh):
-        scale_w, scale_h, y_off = self._plate_dims()
+        scale_w, scale_h, y_off = self._plate_dims(sw, sh)
         aspect = sw / max(1.0, sh)
         tan_hfov_half = aspect * math.tan(math.radians(self.fov_for_zoom(self.zoom)) * 0.5)
         pan = math.tan(self.view_yaw) / (2.0 * tan_hfov_half)
-        extra = scale_w - 1.0
-        neutral_x = -extra * 0.44
-        min_x = -extra + 0.012
-        max_x = -0.012
-        x = max(min_x, min(max_x, neutral_x - pan))
+        extra = max(0.0, scale_w - 1.0)
+        bike = self.car is not None and self.car.kind in vehicles.BIKES
+        # Keep the driver's instrument binnacle/wheel around screen_x=0.34 (center for bikes),
+        # while allowing mouse-look to pan all the way to both side mirrors without exposing borders.
+        if bike:
+            neutral_x = -extra * 0.5
+        else:
+            neutral_x = 0.34 - self.cluster_u * scale_w
+            neutral_x = max(-extra + 0.010, min(-0.010, neutral_x))
+        min_x = -extra + 0.010
+        max_x = -0.010
+        if self.view_yaw < 0.0:
+            t = min(1.0, abs(self.view_yaw) / max(1e-4, self._max_yaw(aspect)))
+            x = neutral_x + (max_x - neutral_x) * max(t, min(1.0, -pan / max(0.05, max_x - neutral_x)))
+        elif self.view_yaw > 0.0:
+            t = min(1.0, abs(self.view_yaw) / max(1e-4, self._max_yaw(aspect)))
+            x = neutral_x + (min_x - neutral_x) * max(t, min(1.0, pan / max(0.05, neutral_x - min_x)))
+        else:
+            x = neutral_x
+        x = max(min_x, min(max_x, x))
         return rl.Rectangle(sw * x, y_off * sh, sw * scale_w, sh * scale_h)
 
     def _motion(self, sw, sh):
@@ -452,14 +482,15 @@ class Cockpit:
         if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
             return self._box(plate, 0.474, self.sill + 0.034, 0.078, 0.166)
         tex = self.parts.get("gps")
-        bw = 0.106 if self.car.kind in vehicles.BIKES else 0.076
-        if tex is not None and tex.width > 0:
-            bh = min(0.092, max(0.056, bw * plate.width / max(1.0, plate.height) * tex.height / tex.width))
+        plate_aspect = plate.width / max(1.0, plate.height)
+        bh = 0.088 if (self.car is not None and self.car.kind in vehicles.BIKES) else 0.074
+        if tex is not None and tex.height > 0:
+            bw = min(0.115, max(0.045, bh * (tex.width / tex.height) / plate_aspect))
         else:
-            bh = 0.064
+            bw = bh * 1.35 / plate_aspect
         # Center above the center console with the mounting foot resting on the dashboard sill.
-        bx = 0.506 - bw * 0.5
-        by = self.sill + 0.015 - bh
+        bx = 0.504 - bw * 0.5
+        by = self.sill + 0.014 - bh
         return self._box(plate, bx, by, bw, bh)
 
     def _gps_screen(self, plate):
@@ -481,8 +512,13 @@ class Cockpit:
         return rl.Rectangle(bezel.x + pad, bezel.y + pad, bezel.width - 2 * pad, bezel.height - 2 * pad)
 
     def _controls_plate(self, plate):
-        scale = 0.56
-        return self._box(plate, 0.334 - 0.311 * scale, self.sill + 0.154 - 0.949 * scale, scale, scale)
+        """Aspect-correct (1672:941) controls frame anchored to the vehicle's detected instrument binnacle."""
+        ctrl_h = plate.height * 0.54
+        ctrl_w = ctrl_h * ASPECT
+        cx = plate.x + self.cluster_u * plate.width
+        cy = plate.y + self.cluster_v * plate.height
+        # Dials center sits at (0.309, 0.811) in controls space; wheel hub at (0.311, 0.949).
+        return rl.Rectangle(cx - 0.309 * ctrl_w, cy - 0.811 * ctrl_h, ctrl_w, ctrl_h)
 
     def gps(self, sw, sh):
         box = self._gps_screen(self._plate(sw, sh))
@@ -587,8 +623,9 @@ class Cockpit:
         box = self._box
         if self.parts:
             rear_tex = self.parts["rear"]
-            mw = 0.155
-            mh = min(0.112, max(0.062, mw * plate.width / max(1.0, plate.height) * rear_tex.height / max(1, rear_tex.width)))
+            plate_aspect = plate.width / max(1.0, plate.height)
+            mh = 0.092
+            mw = min(0.165, max(0.085, mh * (rear_tex.width / max(1, rear_tex.height)) / plate_aspect))
             mx = 0.50 - mw * 0.5
             my = max(0.045, self.ws_top - mh * 0.18)
             housing = box(plate, mx, my, mw, mh)
@@ -646,15 +683,31 @@ class Cockpit:
         gbox = self.glass_boxes.get(mirror_part, self.mirror_glass_box)
         sp_aspect = housing.height / max(1, housing.width)
         plate_aspect = plate.width / max(1.0, plate.height)
+        win_u0, win_v0, win_u1, win_v1 = self.side_wins[0 if side < 0 else 1]
+        win_w = max(0.06, win_u1 - win_u0)
         if sp_aspect > 1.15:
             # Tall vertical bus/truck mirror: size by height so it keeps its authentic silhouette.
-            height = 0.155
-            width = min(0.135, max(0.065, height / (plate_aspect * sp_aspect)))
+            height = 0.165
+            width = min(win_w * 0.85, max(0.045, height / (plate_aspect * sp_aspect)))
+            height = width * plate_aspect * sp_aspect
         else:
-            width = 0.118
-            height = min(0.145, max(0.072, width * plate_aspect * sp_aspect))
-        x = 0.048 if side < 0 else 0.952 - width
-        y = self.sill - height * 0.62
+            height = 0.105
+            width = height / max(0.25, plate_aspect * sp_aspect)
+            max_w = min(0.115, win_w * 0.88)
+            if width > max_w:
+                width = max_w
+                height = width * plate_aspect * sp_aspect
+        if bike:
+            x = 0.08 if side < 0 else 0.92 - width
+            y = self.sill - height * 0.72
+        elif side < 0:
+            # Anchor the mounting stalk flush into the left A-pillar, glass extending cleanly into the left window.
+            x = max(win_u0 + 0.004, min(win_u1 - width * 0.72, win_u1 + 0.010 - width))
+            y = max(win_v0 + 0.02, min(self.sill + 0.02 - height * 0.45, win_v1 - height * 0.88))
+        else:
+            # Anchor the mounting stalk flush into the right A-pillar, glass extending cleanly into the right window.
+            x = min(win_u1 - width - 0.004, max(win_u0 - width * 0.28, win_u0 - 0.010))
+            y = max(win_v0 + 0.02, min(self.sill + 0.02 - height * 0.45, win_v1 - height * 0.88))
         # Draw from the outside. The opaque door and pillar in the cabin plate
         # occlude both the housing and its live reflection at the actual glass edge.
         rl.begin_shader_mode(self.mirror_shader)
@@ -670,7 +723,7 @@ class Cockpit:
         else:
             mask_x = x + (0.009 if side < 0 else 0.029)
             lens = (mask_x, y + height * 0.13, width * 0.69, height * 0.65)
-            self._mirror_mode(0.0, side, True, lens)
+            self._mirror_mode(0.0, 0 if bike else side, True, lens)
         _texture(self.left.texture, self._box(plate, *lens), rl.Color(208, 221, 221, 255), flip=True)
         rl.end_shader_mode()
 
