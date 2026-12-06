@@ -68,5 +68,70 @@ with tempfile.TemporaryDirectory() as tmp:
                     sheet.paste(image, (x, y + 22))
                     draw.text((x + 8, y + 4), f'{stem}  frame {frames[i]}', fill='black')
                 sheet.save(out / f'{stem}.png')
+    weapon_sequences = {
+        'pistol': ([characterart.GUN1_IDLE, *range(characterart.GUN1_FIRE_BASE, characterart.GUN1_FIRE_BASE + 4),
+                    *range(characterart.GUN1_WALK_BASE, characterart.GUN1_WALK_BASE + 3)], 'pistol', 120),
+        'kalash': ([characterart.GUN2_IDLE, *range(characterart.GUN2_FIRE_BASE, characterart.GUN2_FIRE_BASE + 4),
+                    *range(characterart.GUN2_WALK_BASE, characterart.GUN2_WALK_BASE + 3)], 'kalash', 120),
+        'zolja': ([characterart.RPG_IDLE, *range(characterart.RPG_FIRE_BASE, characterart.RPG_FIRE_BASE + 4),
+                   *range(characterart.RPG_WALK_BASE, characterart.RPG_WALK_BASE + 3)], 'zolja', 120),
+        'machete': (list(range(characterart.SLASH_BASE, characterart.SLASH_BASE + 8)), 'machete', 75),
+        'bat': (list(range(60, 68)), 'bat', 75),
+    }
+    for action, (frames, wkind, duration) in weapon_sequences.items():
+        wm = gl3d.weapon_model(wkind)
+        for view, eye in views.items():
+            images = []
+            camera = rl.Camera3D(V(*eye), V(0, 1.0, 0), V(0, 1, 0), 3.0, rl.CAMERA_ORTHOGRAPHIC)
+            for frame in frames:
+                arrays, grip = gl3d.ped_visual(100, 0, frame, 0, 3)
+                model = gl3d.make_model(*arrays)
+                gl3d.set_texture(model, texture)
+                hand, fa = grip[0], grip[1]
+                if wkind == 'bat' and 60 <= frame <= 67:
+                    u = (frame - 60 + 0.5) / 8.0
+                    pitch, yaw = 0.1 + 0.9 * (1.0 - u) ** 2, -weaponart.swing_az(u)
+                elif characterart.SLASH_BASE <= frame < characterart.SLASH_BASE + 8:
+                    u = (frame - characterart.SLASH_BASE + 0.5) / 8.0
+                    e = u * u * (3.0 - 2.0 * u)
+                    pitch, yaw = 1.2 - 1.9 * e, -0.8 + 1.9 * e
+                elif characterart.GUN1_IDLE <= frame < characterart.GUN1_FIRE_BASE + 4:
+                    pitch = (0.28, 0.16, 0.06, 0.0)[frame - characterart.GUN1_FIRE_BASE] if frame >= characterart.GUN1_FIRE_BASE else 0.0
+                    yaw = 0.0
+                elif characterart.GUN2_IDLE <= frame < characterart.GUN2_FIRE_BASE + 4:
+                    pitch = (0.22, 0.13, 0.05, 0.0)[frame - characterart.GUN2_FIRE_BASE] if frame >= characterart.GUN2_FIRE_BASE else 0.0
+                    yaw = 0.0
+                elif characterart.RPG_IDLE <= frame < characterart.RPG_FIRE_BASE + 4:
+                    pitch = (0.16, 0.09, 0.03, 0.0)[frame - characterart.RPG_FIRE_BASE] if frame >= characterart.RPG_FIRE_BASE else 0.0
+                    yaw = 0.0
+                else:
+                    pitch, yaw = 0.0, 0.0
+                Mh = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(1.1, 1.1, 1.1), rl.matrix_rotate_z(pitch)),
+                                        rl.matrix_multiply(rl.matrix_rotate_y(yaw), rl.matrix_translate(*hand)))
+                wm.transform = Mh
+                for _ in range(2):
+                    rl.begin_drawing()
+                    rl.clear_background(rl.Color(205, 210, 215, 255))
+                    rl.begin_mode_3d(camera)
+                    rl.draw_grid(10, .5)
+                    rl.draw_model(model, V(0, 0, 0), 1, rl.WHITE)
+                    rl.draw_model(wm, V(0, 0, 0), 1, rl.WHITE)
+                    rl.end_mode_3d()
+                    rl.end_drawing()
+                image = rl.load_image_from_screen()
+                rl.export_image(image, shot)
+                rl.unload_image(image)
+                images.append(Image.open(shot).convert('RGB'))
+                gl3d.free_model(model)
+            stem = f'hero_{action}_{view}'
+            images[0].save(out / f'{stem}.gif', save_all=True, append_images=images[1:], duration=duration, loop=0)
+            sheet = Image.new('RGB', (W * 4, (H + 22) * ((len(images) + 3) // 4)), 'white')
+            draw = ImageDraw.Draw(sheet)
+            for i, image in enumerate(images):
+                x, y = (i % 4) * W, (i // 4) * (H + 22)
+                sheet.paste(image, (x, y + 22))
+                draw.text((x + 8, y + 4), f'{stem}  frame {frames[i]}', fill='black')
+            sheet.save(out / f'{stem}.png')
+        gl3d.free_model(wm)
 rl.unload_texture(texture)
 rl.close_window()
