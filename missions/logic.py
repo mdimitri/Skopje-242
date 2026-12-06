@@ -39,6 +39,17 @@ def distance(position, target):
     return math.hypot(position[0] - target[0], position[1] - target[1])
 
 
+def _join_speech(parts):
+    out = []
+    for raw in parts:
+        part = raw.strip()
+        if not part:
+            continue
+        tail = part.rstrip("„“\"'»«)")
+        out.append(part if tail and tail[-1] in ".!?…" else part + ".")
+    return " ".join(out)
+
+
 class Missions:
     def __init__(self, world):
         self.world = world
@@ -163,7 +174,26 @@ class Missions:
         if self.active or not self.offer(key):
             return
         self.active = {"id": key, "index": 0}
-        self.modal = None
+        self.review()
+
+    def narration(self):
+        """Return (cache_key, spoken_text) for the currently open modal, or (None, '')."""
+        if self.modal is None:
+            return None, ""
+        mode, key, (title, intro, tasks) = self.modal
+        page = self.page
+        nkey = ("mission", mode, key, page)
+        if mode == "abandon":
+            text = ("Понудата ќе се повлече." if self.active and self.active.get("committed")
+                    else "Можеш пак да ја прифатиш понудата.")
+            return nkey, text
+        if page == 0:
+            return nkey, _join_speech([title, *intro.splitlines()])
+        head, body, choices = tasks[page - 1]
+        parts = [head, body]
+        if mode == "choice" and choices:
+            parts.extend(f"Избор {i + 1}: {label}" for i, label in enumerate(choices))
+        return nkey, _join_speech(parts)
 
     def notify(self, message):
         self.notice, self.notice_time = message, 4.0
@@ -216,6 +246,7 @@ class Missions:
         self.active = {k: v for k, v in run.items()
                        if k in ("id", "index", "committed", "route", "loan", "chased")}
         self.active["index"] += 1
+        self.review()
 
     @staticmethod
     def give(sim, item):
@@ -322,11 +353,11 @@ class Missions:
         sim.money -= cost
         if task.get("changes_route"):
             self.active["route"] = index
+        self.modal = None
         if task["kind"] == "basket":
             self.active.update(shooting=True, elapsed=0.0, committed=True, score=0, shots=0)
         else:
             self.advance(sim)
-        self.modal = None
 
     @staticmethod
     def crime(sim, kind, x, y):

@@ -451,17 +451,17 @@ class SpeechWorker:
     def status(self):
         return self.neural.note if self.engine == 1 else ""
 
-    def request(self, key, text, who):
+    def request(self, key, text, who, clear=False):
         eff = 1 if (self.engine == 1 and self.neural.state in ("ready", "idle")) else 0
-        if eff and self.colour and (not _VL or _VL[0] is not None):     # (imported on the speech thread, never here)
+        if eff and not clear and self.colour and (not _VL or _VL[0] is not None):     # (imported on the speech thread, never here)
             eff = 2
-        ck = (key, eff)
+        ck = (key, eff, bool(clear))
         if ck in self.cache:
             pcm, sr = self.cache[ck]
             self.done.put((key, pcm, sr))
             return
         try:
-            self.q.put_nowait((key, text, who, eff))
+            self.q.put_nowait((key, text, who, eff, bool(clear)))
         except queue.Full:
             pass
 
@@ -479,18 +479,29 @@ class SpeechWorker:
             _voicelab()                             # import pyworld here, not on the game thread at the first line
         while not self.dead:
             try:
-                key, text, who, eff = self.q.get(timeout=0.3)
+                key, text, who, eff, clear = self.q.get(timeout=0.3)
             except queue.Empty:
                 continue
-            eff = (2 if eff == 2 else 1) if eff and self.neural.state == "ready" else 0
+            eff = (2 if eff == 2 and not clear else 1) if eff and self.neural.state == "ready" else 0
             try:
-                res = self._coloured(text, who) if eff == 2 else None
-                if res is None and eff:
-                    res = self.neural.synth(text, who, self.speed)
+                if clear and eff:
+                    wav = self.neural.synth_raw(text, self.speed)
+                    if wav is not None:
+                        pk = float(np.max(np.abs(wav))) or 1.0
+                        res = ((wav / pk * 0.95 * 32767).astype(np.int16), 22050)
+                    else:
+                        res = None
+                else:
+                    res = self._coloured(text, who) if eff == 2 else None
+                    if res is None and eff:
+                        res = self.neural.synth(text, who, self.speed)
                 if res is None:
-                    f0, sp, fm = voice_for(who)
-                    res = (synth(text, f0, sp * self.speed, fm), SR)
-                self.cache[(key, eff)] = res
+                    if clear:
+                        res = (synth(text, 155.0, 1.05 * self.speed, 1.0), SR)
+                    else:
+                        f0, sp, fm = voice_for(who)
+                        res = (synth(text, f0, sp * self.speed, fm), SR)
+                self.cache[(key, eff, clear)] = res
                 if len(self.cache) > 120:
                     self.cache.pop(next(iter(self.cache)))
                 self.done.put((key, res[0], res[1]))

@@ -465,7 +465,9 @@ class Audio:
         self.mus, self._mplay = {}, set()              # engine layers as seamless looping streams; the ones playing now
         self.dyn = []                                   # (sound, path) for speech clips, unloaded when finished
         self.master = 0.8
+        self.duck = 1.0
         self.bus = {"sfx": 1.0, "ambient": 1.0, "speech": 1.0, "engine": 1.0, "traffic": 0.5}
+        self._snd_vol, self._mus_vol = {}, {}
         self.cabin = False                              # you sit in a car: the world outside is muffled (low-passed, quieter)
         self._cur_far = {}
         self.muted = False
@@ -567,6 +569,7 @@ class Audio:
                 self._ls.move_to_end(k0)
                 continue
             del self._ls[k0]
+            self._snd_vol.pop(id(s0), None)
             rl.unload_sound(s0)
             self._ls_mb -= mb0
         return s
@@ -670,14 +673,40 @@ class Audio:
             s = self._pick(name, False)[0]
             if s is None or self.dry:
                 return
-            rl.set_sound_volume(s, k * HORN_BOOST * self.master * self.bus.get("sfx", 1.0))
+            base = k * HORN_BOOST * self.master * self.bus.get("sfx", 1.0)
+            self._snd_vol[id(s)] = (s, base)
+            rl.set_sound_volume(s, base * self.duck)
             rl.set_sound_pitch(s, pitch)
             rl.set_sound_pan(s, 0.5 + 0.45 * max(-1.0, min(1.0, (x - self.lx) / max(d, 12.0))))
             rl.play_sound(s)
         except Exception:  # noqa: BLE001
             pass
 
-    def update(self):
+    def set_duck(self, factor):
+        """Scale all non-speech audio (loops, engine streams, active one-shots) by factor in [0, 1]."""
+        factor = max(0.0, min(1.0, float(factor)))
+        if abs(factor - self.duck) < 1e-4:
+            return
+        self.duck = factor
+        if not self.ok or self.dry:
+            return
+        for name in list(self._mplay):
+            m_ = self.mus.get(name)
+            if m_ is not None:
+                try:
+                    rl.set_music_volume(m_, self._mus_vol.get(name, 0.0) * factor)
+                except Exception:  # noqa: BLE001
+                    pass
+        for sid, (s, base) in list(self._snd_vol.items()):
+            try:
+                if rl.is_sound_playing(s):
+                    rl.set_sound_volume(s, base * factor)
+                else:
+                    self._snd_vol.pop(sid, None)
+            except Exception:  # noqa: BLE001
+                self._snd_vol.pop(sid, None)
+
+    def update(self, paused=False):
         """Play the sounds whose travel time has passed; feed the engine streams that are playing; drain prepared speech."""
         self._frame_loads = 0
         latest = None
@@ -693,14 +722,19 @@ class Audio:
         except queue.Empty:
             pass
         if latest is not None:
-            _seq, p, vol, gain = latest
+            _seq, p, vol, gain, clear = latest
             try:
                 if self.ok and not self.muted:
                     for o, _p in self.dyn:
                         rl.stop_sound(o)
                     s = rl.load_sound(p)
                     self._frame_loads += 1
-                    rl.set_sound_volume(s, min(1.0, vol * (1.0 if gain > 1.0 else self.zk["speech"])) * self.master * self.bus.get("speech", 1.0))
+                    sp_bus = self.bus.get("speech", 1.0)
+                    if clear:
+                        v = min(1.0, vol) * self.master * (min(1.0, sp_bus * 1.35) if sp_bus > 0 else 0.0)
+                    else:
+                        v = min(1.0, vol * (1.0 if gain > 1.0 else self.zk["speech"])) * self.master * sp_bus
+                    rl.set_sound_volume(s, v)
                     rl.play_sound(s)
                     self.dyn.append((s, p))
                 else:
@@ -712,7 +746,7 @@ class Audio:
                     pass
         for n_ in self._mplay:
             rl.update_music_stream(self.mus[n_])
-        if self.pend:
+        if not paused and self.pend:
             now = time.perf_counter()
             due = [q for q in self.pend if q[0] <= now]
             if due:
@@ -729,7 +763,10 @@ class Audio:
 
     def _set(self, s, vol, pitch, bus, pan, name=None, boost=1.0):
         z = (0.6 + 0.8 * (1.0 - self.zoom)) if name in self.BED else self.zk.get(bus, 1.0)       # the bed grows as you zoom out, the detail fades
-        rl.set_sound_volume(s, min(1.0, vol * z) * boost * self.master * self.bus.get(bus, 1.0))
+        base = min(1.0, vol * z) * boost * self.master * self.bus.get(bus, 1.0)
+        if bus != "speech":
+            self._snd_vol[id(s)] = (s, base)
+        rl.set_sound_volume(s, base * (1.0 if bus == "speech" else self.duck))
         rl.set_sound_pitch(s, pitch)
         rl.set_sound_pan(s, pan)
 
@@ -781,7 +818,9 @@ class Audio:
                         rl.stop_music_stream(m_)
                         self._mplay.discard(name)
                     return
-                rl.set_music_volume(m_, min(1.0, vol * self.zk.get(bus, 1.0)) * boost * self.master * self.bus.get(bus, 1.0))
+                base = min(1.0, vol * self.zk.get(bus, 1.0)) * boost * self.master * self.bus.get(bus, 1.0)
+                self._mus_vol[name] = base
+                rl.set_music_volume(m_, base * self.duck)
                 rl.set_music_pitch(m_, pitch)
                 rl.set_music_pan(m_, pan)
                 if name not in self._mplay:
@@ -828,14 +867,19 @@ class Audio:
     def _speak_loop(self):
         """Worker thread: level, filter and write speech clips off the main thread."""
         while True:
-            seq, pcm, vol, sr, muffle, gain = self._speak_q.get()
+            seq, pcm, vol, sr, muffle, gain, clear = self._speak_q.get()
             if seq < self._speak_seq:
                 continue
             try:
                 p = os.path.join(self._tmp, f"sp_{seq % 16}_{id(pcm) & 0xffff}.wav")
                 x = pcm.astype(np.float32) / 32768.0
                 pv = float(np.abs(x).max())
-                x = loudness.level(x, sr, loudness.SPEECH_LUFS + 20 * math.log10(max(pv, 0.3)))
+                target_lufs = (loudness.SPEECH_LUFS + 5.0) if clear else (loudness.SPEECH_LUFS + 20 * math.log10(max(pv, 0.3)))
+                x = loudness.level(x, sr, target_lufs)
+                if clear:
+                    pk = float(np.abs(x).max()) or 1.0
+                    if pk > 0.96:
+                        x = x * (0.96 / pk)
                 if muffle and len(x) > 16:
                     fq = np.fft.rfftfreq(len(x), 1.0 / sr)
                     x = np.fft.irfft(np.fft.rfft(x) / np.sqrt(1.0 + (fq / 650.0) ** 6), len(x)).astype(np.float32)
@@ -843,12 +887,13 @@ class Audio:
                 if gain != 1.0:
                     x = np.tanh(x * gain)
                 _save(p, x, sr)
-                self._speak_done.put((seq, p, vol, gain))
+                self._speak_done.put((seq, p, vol, gain, clear))
             except Exception:  # noqa: BLE001
                 pass
 
-    def speak(self, pcm, vol, sr=SR, muffle=False, gain=1.0):
-        """muffle: someone outside while you sit in a car - low-passed through the car body, quieter."""
+    def speak(self, pcm, vol, sr=SR, muffle=False, gain=1.0, clear=False):
+        """muffle: someone outside while you sit in a car - low-passed through the car body, quieter.
+        clear: louder, undistorted foreground narration (bypasses zoom/muffle)."""
         if not self.ok or self.muted or self._tmp is None:
             return
         try:
@@ -856,7 +901,7 @@ class Audio:
             if self._speak_worker is None:
                 self._speak_worker = threading.Thread(target=self._speak_loop, daemon=True)
                 self._speak_worker.start()
-            self._speak_q.put((self._speak_seq, pcm, vol, sr, muffle, gain))
+            self._speak_q.put((self._speak_seq, pcm, vol, sr, muffle, gain, clear))
         except Exception:  # noqa: BLE001
             pass
 
@@ -868,7 +913,7 @@ class Audio:
         self._speak_seq += 1
         while not self._speak_done.empty():
             try:
-                _seq, p, _vol, _gain = self._speak_done.get_nowait()
+                _seq, p, _vol, _gain, _clear = self._speak_done.get_nowait()
                 try:
                     os.remove(p)
                 except OSError:

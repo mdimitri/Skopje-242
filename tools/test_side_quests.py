@@ -51,7 +51,10 @@ def run_quest(world, key, *, honest=False):
     sim.at = q["start"]
     m.sync_cars(sim, sim.at)
     assert m.interact(sim) and m.modal[:2] == ("offer", key)
+    assert m.narration()[1]
     m.accept(key)
+    assert m.modal[0] == "review" and m.page == 1
+    assert m.narration()[1]
     m.review()
     assert m.modal[0] == "review"
     m.modal = None
@@ -96,6 +99,7 @@ def run_quest(world, key, *, honest=False):
                 sim.walker.weapon = t["item"]
             assert m.interact(sim), (key, i, kind)
             if kind in ("choice", "basket"):
+                assert m.modal[0] == "choice" and m.narration()[1]
                 m.choose(sim, int(honest))
             if kind == "hold":
                 m.update(sim, t.get("seconds", 5))
@@ -108,6 +112,8 @@ def run_quest(world, key, *, honest=False):
                 sim.at = m.destination()
                 m.update(sim, .1)
         if m.active:
+            assert m.modal is not None and m.modal[0] == "review" and m.page == i + 2
+            assert m.narration()[1]
             saved = m.save(sim)
             m.restore(sim, saved)
             assert m.active["index"] == i + 1

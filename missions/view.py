@@ -112,7 +112,7 @@ def world_icons(missions, sim, camera, width, height, time):
         q = rl.get_world_to_screen(rl.Vector3(x, wz, y), camera)
         if 10 < q.x < width - 10 and 10 < q.y < height - 10:
             radius = 6.5 + 1.3 * math.sin(time * 3.2)
-            rl.draw_circle_gradient(int(q.x), int(q.y), radius * 2, rl.Color(255, 20, 183, 85), rl.BLANK)
+            rl.draw_circle_gradient(q, radius * 2, rl.Color(255, 20, 183, 85), rl.BLANK)
             star(q.x, q.y, radius)
 
 
@@ -208,8 +208,12 @@ class Briefing:
             if font.key_pressed(rl.KEY_RIGHT):
                 missions.page = min(len(tasks), mission_page + 1)
         yes, no = font.key_pressed(rl.KEY_ENTER), font.key_pressed(rl.KEY_ESCAPE)
-        first = min(255, (width - text_x * 2 - 12) // 2)
+        rep_w = min(176, max(126, width // 6))
+        rep_x = width - text_x - rep_w
+        avail_w = max(200, rep_x - text_x - 16)
+        first = min(255, (avail_w - 12) // 2)
         second_x = text_x + first + 12
+        repeat = button("Повтори  [R]", rep_x, bottom, rep_w, 40) or font.key_pressed(rl.KEY_R)
         if mode == "offer":
             if button("Прифати", text_x, bottom, first, 40, primary=True) or yes:
                 missions.accept(key)
@@ -230,7 +234,7 @@ class Briefing:
                 missions.review()
         else:
             for i, label in enumerate(tasks[mission_page - 1][2]):
-                w = min(500, width - 2 * text_x)
+                w = min(500, avail_w)
                 if button(f"{i + 1}. {label}", text_x, bottom - (1 - i) * 46, w, 41, primary=i == 0) or (
                         font.key_pressed((rl.KEY_ONE, rl.KEY_TWO)[i])):
                     missions.choose(sim, i)
@@ -239,6 +243,7 @@ class Briefing:
                 font.draw_text(missions.notice, text_x, bottom - 80, 18, PINK, True)
             if no:
                 missions.modal = None
+        return repeat
 
 
 def hud(missions, sw, sh, button_x, show_map):

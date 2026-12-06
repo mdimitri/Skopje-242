@@ -1071,6 +1071,8 @@ def main():
     hud = Hud(world, overview, ov_size)
     sim.missions = Missions(world)
     mission_briefing = mission_view.Briefing()
+    mission_say_key = None
+    mission_audio_ducked = False
     try:                                                   # faint points of interest on the maps
         with open(os.path.join(os.environ.get("SK242_OSM_DIR") or os.path.join(ROOT, "data", "osm"), "map_pois.json"), encoding="utf-8") as f_:
             hud.pois = [p_ for p_ in json.load(f_) if isinstance(p_, list) and len(p_) == 4]
@@ -2350,17 +2352,64 @@ def main():
             if mouse_grab:
                 rl.enable_cursor()
                 mouse_grab = False
+            if not mission_audio_ducked:
+                mission_audio_ducked = True
+                aud.set_duck(0.1)
+                car_radio.apply_duck()
+                cabin_music.apply_duck()
+                pend_say.clear()
+                spk.flush()
+                aud.stop_speech()
+            nkey, ntext = sim.missions.narration()
+            if nkey != mission_say_key and ntext:
+                mission_say_key = nkey
+                pend_say.clear()
+                spk.flush()
+                aud.stop_speech()
+                spk.request(nkey, ntext, "", clear=True)
+            latest_narration = None
+            while (res := spk.poll()) is not None:
+                if res[0] == mission_say_key:
+                    latest_narration = res
+            if latest_narration is not None:
+                _rkey, pcm, sr_ = latest_narration
+                aud.speak(pcm, 1.0, sr_, muffle=False, gain=1.0, clear=True)
+            aud.update(paused=True)
+            aud.reap()
             rl.begin_drawing()
             present.begin()
+            repeat_narration = False
             try:
-                mission_briefing.draw(sim.missions, sim, sw, sh)
+                repeat_narration = bool(mission_briefing.draw(sim.missions, sim, sw, sh))
             finally:
                 present.end(False, False)
                 rl.end_drawing()
             if sim.missions.modal is None:
+                mission_say_key = None
+                mission_audio_ducked = False
+                pend_say.clear()
+                spk.flush()
+                aud.stop_speech()
+                aud.set_duck(1.0)
+                car_radio.apply_duck()
+                cabin_music.apply_duck()
                 dt_smooth = None
                 font.clear_latch()
+            elif repeat_narration:
+                nkey, ntext = sim.missions.narration()
+                if ntext:
+                    mission_say_key = nkey
+                    pend_say.clear()
+                    spk.flush()
+                    aud.stop_speech()
+                    spk.request(nkey, ntext, "", clear=True)
             continue
+        elif mission_audio_ducked:
+            mission_say_key = None
+            mission_audio_ducked = False
+            aud.set_duck(1.0)
+            car_radio.apply_duck()
+            cabin_music.apply_duck()
         focused_now = bool(rl.is_window_focused())
         if focused_now != win_focus:
             win_focus = focused_now

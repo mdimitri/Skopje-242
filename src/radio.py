@@ -182,6 +182,7 @@ class Radio:
         self._burst_len = 0.3
         self.duck_t = 0.0              # > 0: an announcement is coming / playing - the music drops to DUCK
         self.gain = 1.0
+        self._base_vol = 0.0
         if not aud.ok:
             return
         try:
@@ -358,7 +359,8 @@ class Radio:
             order = self.orders[self.sel]
             self.next_pos = (j["pos"] + 1) % len(order)
             self.now = os.path.splitext(os.path.basename(j["path"]))[0].replace("_", " ")
-            rl.set_sound_volume(snd, self.volume * self.aud.master)
+            self._base_vol = self.volume * self.aud.master
+            rl.set_sound_volume(snd, self._base_vol * self.aud.duck)
             rl.play_sound(snd)
             self.state = "play"
             return True
@@ -380,7 +382,7 @@ class Radio:
         self.state, self.t, self.now = "static", 0.0, ""
         self._burst_len = dur
         try:
-            rl.set_sound_volume(self.static, 0.25 * self.volume * self.aud.master)
+            rl.set_sound_volume(self.static, 0.25 * self.volume * self.aud.master * self.aud.duck)
             rl.play_sound(self.static)
         except Exception:  # noqa: BLE001
             pass
@@ -397,6 +399,19 @@ class Radio:
     def duck(self, sec=3.0):
         """The bus is about to call out a stop: drop to 25 % for `sec` s (and for as long as the voice speaks)."""
         self.duck_t = max(self.duck_t, sec)
+
+    def apply_duck(self):
+        """Immediately apply aud.duck to any active radio sound (used while simulation is paused)."""
+        if not self.aud.ok:
+            return
+        rl = self._rl()
+        try:
+            if self.snd is not None and rl.is_sound_playing(self.snd):
+                rl.set_sound_volume(self.snd, self._base_vol * self.aud.duck)
+            if self.static is not None and rl.is_sound_playing(self.static):
+                rl.set_sound_volume(self.static, 0.12 * self._base_vol * self.aud.duck)
+        except Exception:  # noqa: BLE001
+            pass
 
     def update(self, dt, active, volume=0.7):
         """Call every frame.  Returns the new track title on the frame a track starts, else None."""
@@ -430,11 +445,12 @@ class Radio:
                 return self.now
             if self.t > self._burst_len and not rl.is_sound_playing(self.static) and self.t < 30:
                 if self._ready is None:                       # still decoding: keep a faint hiss going
-                    rl.set_sound_volume(self.static, 0.12 * volume * self.aud.master)
+                    rl.set_sound_volume(self.static, 0.12 * volume * self.aud.master * self.aud.duck)
                     rl.play_sound(self.static)
             return None
         try:
-            rl.set_sound_volume(self.snd, volume * self.aud.master)
+            self._base_vol = volume * self.aud.master
+            rl.set_sound_volume(self.snd, self._base_vol * self.aud.duck)
             if not rl.is_sound_playing(self.snd):
                 self._burst(random.uniform(0.15, 0.3))
         except Exception:  # noqa: BLE001
@@ -454,7 +470,7 @@ class CabinMusic:
 
     def __init__(self, aud, radio):
         self.aud, self.radio = aud, radio
-        self.play = []                     # [(sound, car)]
+        self.play = []                     # [(sound, car, base_vol)]
         self.ready = []                    # paths of finished muffled fragments, not loaded yet
         self.job = None
         self.n = 0
@@ -494,9 +510,21 @@ class CabinMusic:
             pass
 
     def _stop(self):
-        for snd, _c in self.play:
+        for snd, _c, _v in self.play:
             self._stop_one(snd)
         self.play = []
+
+    def apply_duck(self):
+        """Immediately apply aud.duck to active nearby-car music."""
+        if not self.aud.ok:
+            return
+        rl = self._rl()
+        for snd, _c, base in self.play:
+            try:
+                if rl.is_sound_playing(snd):
+                    rl.set_sound_volume(snd, base * self.aud.duck)
+            except Exception:  # noqa: BLE001
+                pass
 
     def update(self, dt, cars, fx, fy, active, volume):
         """cars: traffic cars; active: False while you sit in a car yourself or the game is muted."""
@@ -515,22 +543,23 @@ class CabinMusic:
         if self.t >= 0:
             self._prepare()
         keep = []
-        for snd, c in self.play:           # the playing ones: louder as the car comes close, gone when it is far
+        for snd, c, _v in self.play:           # the playing ones: louder as the car comes close, gone when it is far
             d = ((c.x - fx) ** 2 + (c.y - fy) ** 2) ** 0.5
             try:
                 if c not in cars or d > self.RANGE or not rl.is_sound_playing(snd):
                     self._stop_one(snd)
                     continue
                 k = 1.0 - d / self.RANGE
-                rl.set_sound_volume(snd, min(1.0, 1.1 * k ** 1.5 * volume * self.aud.master))
+                base = min(1.0, 1.1 * k ** 1.5 * volume * self.aud.master)
+                rl.set_sound_volume(snd, base * self.aud.duck)
                 rl.set_sound_pan(snd, 0.5 + 0.4 * max(-1.0, min(1.0, (c.x - fx) / max(d, 8.0))))
-                keep.append((snd, c))
+                keep.append((snd, c, base))
             except Exception:  # noqa: BLE001
                 self._stop_one(snd)
         self.play = keep
         if not self.ready or len(self.play) >= self.MAX:
             return
-        busy = {id(c) for _s, c in self.play}
+        busy = {id(c) for _s, c, _v in self.play}
         best, bd = None, self.RANGE * 0.9
         for c in cars:
             if c.cab and id(c) not in busy and abs(c.x - fx) < bd and abs(c.y - fy) < bd:
@@ -546,7 +575,7 @@ class CabinMusic:
             best.cab = False               # one song per car
             rl.set_sound_volume(snd, 0.0)
             rl.play_sound(snd)
-            self.play.append((snd, best))
+            self.play.append((snd, best, 0.0))
         except Exception:  # noqa: BLE001
             pass
 

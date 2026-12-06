@@ -1,6 +1,6 @@
 # Странични мисии
 
-The Skopje single-player map has 50 side quests. Use **F** at a pulsing magenta contact. The briefing pauses the city. During a quest, **K** or **Мисија** reopens the briefing, and the pink GPS arrow follows the current objective.
+The Skopje single-player map has 50 side quests. Use **F** at a pulsing magenta contact. The briefing pauses the city, opens again for each new intermediate task, ducks all other game audio and radio by 90%, reads the mission or task text aloud clearly, and provides a **Повтори [R]** button to replay the reading. During a quest, **K** or **Мисија** reopens the briefing, and the pink GPS arrow follows the current objective.
 
 ## Editing a brief
 

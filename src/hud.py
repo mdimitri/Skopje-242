@@ -230,13 +230,16 @@ def draw_waypoint(hud, sim, cam, sw, sh, mission=False):
     lab = "%d м" % d if d < 1000 else "%.1f км" % (d / 1000)
     rgb = (247, 58, 191) if mission else (40, 160, 255)
     col = rl.Color(*rgb, 255)
-    sp = rl.get_world_to_screen(rl.Vector3(tx, sim.w.ground_y(tx, ty) + 3.0, ty), cam)
-    front = (tx - cam.position.x) * 0 + (ty - cam.position.z) * (cam.target.z - cam.position.z) < 0   # in front of the camera (it looks towards -z)
+    target_height = sim.w.ground_y(tx, ty) + 3.0
+    sp = rl.get_world_to_screen(rl.Vector3(tx, target_height, ty), cam)
+    front = ((tx - cam.position.x) * (cam.target.x - cam.position.x)
+             + (ty - cam.position.z) * (cam.target.z - cam.position.z)
+             + (target_height - cam.position.y) * (cam.target.y - cam.position.y)) > 0
     if not mission:
         hud.wp_t += rl.get_frame_time()
     if (mission or hud.wp_t > 2.2) and 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30 and front:
         if mission:
-            rl.draw_circle_gradient(int(sp.x), int(sp.y) - 13, 30, rl.Color(*rgb, 100), rl.BLANK)
+            rl.draw_circle_gradient(rl.Vector2(sp.x, sp.y - 13), 30, rl.Color(*rgb, 100), rl.BLANK)
         rl.draw_triangle(rl.Vector2(sp.x, sp.y), rl.Vector2(sp.x + 12, sp.y - 26), rl.Vector2(sp.x - 12, sp.y - 26), col)
         font.draw_text(lab, int(sp.x - font.measure_text(lab, 18, True) / 2), int(sp.y - 48), 18, rl.WHITE, bold=True)
         return
