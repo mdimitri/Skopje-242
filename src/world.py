@@ -219,7 +219,7 @@ class World:
             def _read_bytes(p):
                 with open(p, "rb") as f:
                     return f.read()
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            with ThreadPoolExecutor(max_workers=min(8, max(2, len(names)))) as pool:
                 futs = [pool.submit(_read_bytes, os.path.join(path, name + ".pkl")) for name in names]
                 for i, (name, fut) in enumerate(zip(names, futs)):
                     raw = fut.result()

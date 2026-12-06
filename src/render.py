@@ -662,28 +662,53 @@ class Renderer:
     BUILD_BUDGET = 1                      # new procedural models per frame (keeps the first sight of a new car/person smooth)
 
     def warm_models(self, specs, progress):
-        """Generate startup meshes on the model workers, then upload them on the window thread."""
+        """Generate startup meshes across all model workers using a continuous sliding window, then upload on the window thread."""
         import time
 
-        for start in range(0, len(specs), self.mb.limit):
-            batch = specs[start:start + self.mb.limit]
-            for spec in batch:
-                self.mb.want(spec, spec)
-            while self.mb.jobs:
+        total = max(1, len(specs))
+        old_lim = self.mb.limit
+        self.mb.limit = max(old_lim, 256)
+        idx = 0
+        done = 0
+        last_tick = time.perf_counter()
+        try:
+            while idx < len(specs) or self.mb.jobs:
+                while idx < len(specs) and len(self.mb.jobs) < self.mb.limit:
+                    spec = specs[idx]
+                    idx += 1
+                    if not self.mb.want(spec, spec):
+                        # Pool disabled or failed: build synchronously
+                        if spec[0] == "car":
+                            self.ai_model(*spec[1:])
+                        elif spec[0] == "carlod":
+                            self.car_lod(*spec[1:])
+                        elif self._cached_ped(spec[1:]) is None:
+                            self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
+                        done += 1
+                before = len(self.mb.jobs)
                 self._collect_models()
-                progress(start + len(batch) - len(self.mb.jobs), len(specs))
-                if self.mb.jobs:
-                    time.sleep(0.002)
-            # The normal synchronous path covers disabled workers and failed jobs.
-            for offset, spec in enumerate(batch, start + 1):
+                done += before - len(self.mb.jobs)
+                now = time.perf_counter()
+                if now - last_tick >= 0.04:
+                    progress(min(done, total), total)
+                    last_tick = now
+                if self.mb.jobs and (idx >= len(specs) or len(self.mb.jobs) >= self.mb.limit):
+                    time.sleep(0.001)
+            # Build wheels/axles and catch any failed worker jobs synchronously
+            for i, spec in enumerate(specs, 1):
                 if spec[0] == "car":
                     self.ai_model(*spec[1:])
-                    self._wheels(spec[1])                     # wheel / axle meshes too: their first sight no longer hitches
+                    self._wheels(spec[1])
                 elif spec[0] == "carlod":
                     self.car_lod(*spec[1:])
                 elif self._cached_ped(spec[1:]) is None:
                     self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
-                progress(offset, len(specs))
+                now = time.perf_counter()
+                if now - last_tick >= 0.04 or i == len(specs):
+                    progress(total, total)
+                    last_tick = now
+        finally:
+            self.mb.limit = old_lim
 
     def _wheels(self, kind, budget=False):
         """(front wheel, rear axles) of a kind, built once; with budget=True None while this frame's build budget is spent."""

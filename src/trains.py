@@ -1,6 +1,7 @@
 """Trains on the railway built by tools/rail.py: a few three-car trains run up and down the longest lines, wait at the
 stations, and close the level crossings (barriers down, road traffic stops) while they pass."""
 import math
+import numpy as np
 
 import pyray as rl
 
@@ -28,6 +29,14 @@ class Line:
         for a, b in zip(pts, pts[1:]):
             self.cum.append(self.cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
         self.len = self.cum[-1]
+        arr = np.asarray(pts, dtype=np.float64)
+        self._ax = arr[:-1, 0]
+        self._az = arr[:-1, 1]
+        self._dx = arr[1:, 0] - self._ax
+        self._dz = arr[1:, 1] - self._az
+        self._l2 = np.maximum(self._dx * self._dx + self._dz * self._dz, 1e-9)
+        self._slen = np.sqrt(self._l2)
+        self._cum_arr = np.asarray(self.cum[:-1], dtype=np.float64)
 
     def at(self, s):
         """(x, z, y, heading) at distance s along the line."""
@@ -45,15 +54,14 @@ class Line:
 
     def project(self, x, z):
         """Distance along the line of the point nearest (x, z), and how far that point is."""
-        best = (1e18, 0.0)
-        for k, (a, b) in enumerate(zip(self.p, self.p[1:])):
-            dx, dz = b[0] - a[0], b[1] - a[1]
-            l2 = dx * dx + dz * dz or 1e-9
-            t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / l2))
-            d = math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)
-            if d < best[0]:
-                best = (d, self.cum[k] + t * math.sqrt(l2))
-        return best[1], best[0]
+        rx = x - self._ax
+        rz = z - self._az
+        t = np.clip((rx * self._dx + rz * self._dz) / self._l2, 0.0, 1.0)
+        ex = rx - self._dx * t
+        ez = rz - self._dz * t
+        d2 = ex * ex + ez * ez
+        k = int(np.argmin(d2))
+        return float(self._cum_arr[k] + t[k] * self._slen[k]), float(math.sqrt(d2[k]))
 
 
 class Train:

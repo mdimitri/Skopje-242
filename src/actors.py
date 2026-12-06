@@ -695,14 +695,16 @@ def _bld_at(w, x, y):
         g = w._heli_bg = {}
         for b in getattr(w, "buildings", ()):
             x0, y0, x1, y1 = b["bb"]
-            top = w.ground_y((x0 + x1) / 2, (y0 + y1) / 2) + b["h"]
+            entry = (b["bb"], b["ring"], b["h"])
             for cx in range(int(x0 // 16), int(x1 // 16) + 1):
                 for cy in range(int(y0 // 16), int(y1 // 16) + 1):
-                    g.setdefault((cx, cy), []).append((b["bb"], b["ring"], top))
+                    g.setdefault((cx, cy), []).append(entry)
     best = None
-    for (x0, y0, x1, y1), ring, top in g.get((int(x // 16), int(y // 16)), ()):
-        if x0 <= x <= x1 and y0 <= y <= y1 and (best is None or top > best[1]) and w._in_ring(x, y, ring):
-            best = (ring, top)
+    for (x0, y0, x1, y1), ring, h in g.get((int(x // 16), int(y // 16)), ()):
+        if x0 <= x <= x1 and y0 <= y <= y1 and w._in_ring(x, y, ring):
+            top = w.ground_y((x0 + x1) * 0.5, (y0 + y1) * 0.5) + h
+            if best is None or top > best[1]:
+                best = (ring, top)
     return best
 
 

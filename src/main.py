@@ -436,8 +436,10 @@ def plan_needs(a):
     extras = all(os.path.exists(os.path.join(osm, f)) for f in ("rail.json", "signals.json"))   # trains + real lights
     n = {"osm": a.refresh or not have or not box_ok or retry or (not extras and bool(box) and box.get("complete", True)),
          "dem": not terrain_ok(osm)}
-    if not a.refresh and not a.rebuild and _current_world_version(os.path.join(real, "pack.json"), "world_version"):
-        return {"osm": False, "dem": False, "build": False}      # the downloaded world ships without its OSM sources: nothing to compare with
+    if not a.refresh and not a.rebuild and (
+            _current_world_version(os.path.join(real, "pack.json"), "world_version")
+            or _current_world_version(os.path.join(real, "manifest.json"), "version")):
+        return {"osm": False, "dem": False, "build": False}      # built world is already at current version: skip slow stages.py hash scan
     n["build"] = n["osm"] or n["dem"] or not os.path.isdir(real) or _stale(real, osm)
     return n
 
@@ -903,6 +905,7 @@ def main():
         if renderer.ped_detail > 1:
             specs.append(("ped", arch_, 0, frame, 0, renderer.ped_detail))
     renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: loader.tick(0.25 + 0.65 * n / total, "car & pedestrian models"))
+    modelpool.set_gameplay_mode()                  # splash burst done: move model workers back to E-cores / EcoQoS
     log(f"[game] startup models in {time.perf_counter() - mesh_started:.2f}s")
     renderer.BUILD_BUDGET = type(renderer).BUILD_BUDGET
     renderer.pick_model("burek")
@@ -1210,7 +1213,7 @@ def main():
     total_chunks = max(1, len(first))
     while len(done_keys) < len(first):
         pending = [k for k in first if k not in done_keys]
-        streamer.update(pending, True, 4.0)
+        streamer.update(pending, True, 32.0)
         progressed = False
         for key in pending:
             if key in streamer.bad or (key in streamer.ground and (key not in world.chunks or key in streamer.meshes)):

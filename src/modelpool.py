@@ -10,6 +10,7 @@ import os
 import sys
 
 _EX = None
+_WORKERS = 0
 _ON = os.environ.get("SK242_MODELPOOL", "1") != "0"
 
 
@@ -29,37 +30,59 @@ def _job(spec):
     raise ValueError(spec)
 
 
-def _warm():
-    import cpusched
-    cpusched.worker()                                  # efficiency cores: the frame loop keeps the performance cores
+def _warm(eco=False):
+    if eco:
+        import cpusched
+        cpusched.worker()                              # efficiency cores: the frame loop keeps the performance cores
     import gl3d  # noqa: F401
     return True
 
 
-def start():
-    """Start the workers (call while loading: a process start must not land inside a frame)."""
-    global _EX
+def _set_eco():
+    import cpusched
+    cpusched.worker()
+    return True
+
+
+def start(startup_burst=True):
+    """Start the workers (call while loading: a process start must not land inside a frame).
+    With startup_burst=True, uses up to 16 full-speed P+E cores during loading; call set_gameplay_mode() after warm_models."""
+    global _EX, _WORKERS
     if _EX is not None or not _ON or (getattr(sys, "frozen", False) and not hasattr(sys, "_MEIPASS")):
         return _EX
     try:
         import concurrent.futures as cf
         import multiprocessing as mp
-        n = max(1, min(8, (os.cpu_count() or 2) - 2))
+        cap = 16 if startup_burst else 4
+        n = max(1, min(cap, (os.cpu_count() or 2) - 2))
         main = sys.modules.get("__main__")
         mf = getattr(main, "__file__", None)
         try:
             if mf is not None:
                 del main.__file__                          # spawned workers must not re-run main.py (it opens a window)
             _EX = cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn"))
+            _WORKERS = n
             for _ in range(n):
-                _EX.submit(_warm)                          # starts the n workers now and imports gl3d in each
+                _EX.submit(_warm, not startup_burst)       # starts the n workers now and imports gl3d in each
         finally:
             if mf is not None:
                 main.__file__ = mf
     except Exception as e:  # noqa: BLE001 - no pool: models are built in the frame as before
         print(f"[modelpool] off: {e}")
         _EX = None
+        _WORKERS = 0
     return _EX
+
+
+def set_gameplay_mode():
+    """After splash loading finishes, move model workers to E-cores / EcoQoS so the frame thread keeps P-cores."""
+    if _EX is None or _WORKERS <= 0:
+        return
+    try:
+        for _ in range(_WORKERS):
+            _EX.submit(_set_eco)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def stop():
