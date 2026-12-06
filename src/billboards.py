@@ -282,7 +282,7 @@ class Billboards:
                 tall_width = max(length * .25, min(length * .34, tall_height * .5))
                 if ("vertical" in self._catalogs and tall_count < VERTICAL_LIMIT and tall_height >= 6.35 and
                         1.4 <= tall_height / tall_width <= 3.0 and distance_to_junction(x, z) <= 64 ** 2):
-                    mount, width, height, base = "vertical", tall_width, tall_height, 3.15
+                    mount, width, height, base = "vertical", tall_width, tall_height, 3.45
                 standoff = frontage.standoff(mx, mz, ground + base, nx, nz, width, height)
                 if mount == "vertical" and (standoff is None or not open_ground(mx + nx * standoff, mz + nz * standoff)):
                     mount, width, height, base = "wall", 4.0, 2.0, 3.4
