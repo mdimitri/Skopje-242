@@ -14,6 +14,10 @@ import cockpit
 
 
 def main():
+    sample = np.zeros((32, 48, 4), dtype=np.uint8)
+    sample[8:24, 16:32, 3] = 255
+    sample[:, -2:] = 255
+    assert cockpit.cockpit_art._sprite(sample).shape == (16, 16, 4)
     rl.set_trace_log_level(rl.LOG_WARNING)
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(800, 450, "Cockpit artwork test")

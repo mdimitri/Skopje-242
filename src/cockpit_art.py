@@ -29,10 +29,16 @@ def _sprite(pixels):
     """Trim the cell gutters and remove the pale flat backdrop from opaque sheets."""
     pixels = pixels.copy()
     alpha = pixels[..., 3]
+    luma = pixels[..., :3].mean(axis=2)
     border = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
     if np.median(border[:, 3]) > 120 and np.median(border[:, :3]) > 115:
-        luma = pixels[..., :3].mean(axis=2)
         alpha[:] = np.minimum(alpha, np.clip((165 - luma) * 5, 0, 255).astype(np.uint8))
+    # Some sheets have bright vertical rules between cells. A rule at the
+    # crop edge would otherwise rotate with the wheel or outline the GPS.
+    dividers = np.mean((luma > 125) & (alpha > 90), axis=0) > 0.45
+    margin = max(1, pixels.shape[1] // 8)
+    dividers[margin:-margin] = False
+    alpha[:, dividers] = 0
     alpha[alpha < 22] = 0
     yy, xx = np.where(alpha > 75)
     if len(xx):
