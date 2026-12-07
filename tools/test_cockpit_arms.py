@@ -13,6 +13,7 @@ import pyray as rl
 
 import characters
 import cockpit_arms
+import vehicles
 
 
 def test_all_hero_meshes():
@@ -125,8 +126,32 @@ def test_gpu_render_and_smoke():
                 arms.draw_overlay(plate, step * 0.08, 0.0)
                 rl.end_drawing()
 
+        # Also exercise helicopter in-cabin arms (right hand on joystick, left smoking & fidgeting)
+        heli = SimpleNamespace(kind=vehicles.HELI, wheel=0.0, steer=0.5, pitch=-0.12, speed=25.0, braking=False, honk_t=0.0)
+        arms.reset()
+        saw_puff = False
+        saw_flick = False
+        for t in (0.2, 1.3, 2.2, 4.5, 6.45, 8.0):
+            _, _, pk, fk = cockpit_arms._heli_left_smoke_fidget(t)
+            saw_puff = saw_puff or pk > 0.9
+            saw_flick = saw_flick or fk > 0.5
+            heli.steer = math.sin(t)
+            heli.pitch = -0.15 * math.cos(t)
+            arms.render_pass(2, heli, t, 0.05, 0.1)
+            rl.begin_drawing()
+            rl.clear_background(rl.Color(40, 50, 60, 255))
+            arms.draw_overlay(plate, t, 0.1)
+            rl.end_drawing()
+            eu, ev = arms.ember_uv
+            assert 0.0 <= eu <= 0.5 and 0.25 <= ev <= 0.95, f"Heli ember UV out of bounds at t={t}: {arms.ember_uv}"
+        assert saw_puff, "Expected helicopter left-hand smoking puff phase"
+        assert saw_flick, "Expected helicopter left-hand ash-flick phase"
+        w_l, _ = cockpit_arms._heli_stick_target(-0.8, 0.0, 0.0)
+        w_r, _ = cockpit_arms._heli_stick_target(0.8, 0.0, 0.0)
+        assert w_r[0] > w_l[0], "Expected right hand on heli joystick to track lateral steer"
+
         arms.close()
-        print("[OK] Verified GPU render_pass, draw_overlay, hero switching, steering, honk animations, and smoke.")
+        print("[OK] Verified GPU render_pass, draw_overlay, hero switching, steering, honk animations, heli arms, and smoke.")
     finally:
         rl.close_window()
 

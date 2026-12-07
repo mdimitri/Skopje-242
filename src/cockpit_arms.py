@@ -13,6 +13,7 @@ import pyray as rl
 
 import characterart
 import characters
+import vehicles
 
 ffi = rl.ffi
 
@@ -695,6 +696,65 @@ def _stance_targets(stance, track_rad):
     return lw, lf, 1.0, rw, rf
 
 
+def _heli_stick_target(steer, pitch, now):
+    """Target (wrist_pos, hand_frame) for right hand gripping the 40%-scale cyclic joystick."""
+    # Rotor vibration micro-tremor so the stick feels alive
+    vib_x = 0.0014 * math.sin(now * 27.0)
+    vib_y = 0.0012 * math.cos(now * 31.0)
+    u = WHEEL_U + 0.032 + steer * 0.018
+    v = WHEEL_V + 0.012 - pitch * 0.045
+    z = WHEEL_Z + 0.042 + pitch * 0.14
+    wrist = _uv_to_3d(u, v, z) + np.array([vib_x, vib_y, 0.0], np.float32)
+    hand_y = _unit(np.array([-0.42 + steer * 0.18, 0.24 - pitch * 0.40, -0.87], np.float32))
+    dorsal = _unit(np.array([0.84, 0.42 - steer * 0.15, 0.34], np.float32))
+    return wrist, _basis_from_dir(hand_y, dorsal)
+
+
+def _heli_left_smoke_fidget(now):
+    """Target (wrist_pos, hand_frame, puff_k, flick_k) for left hand smoking and fidgeting in the heli cabin."""
+    # Relaxed idle base on the left side of the cabin with restless figure-8 fidget drift
+    fidget_u = 0.018 * math.sin(now * 0.85) + 0.009 * math.sin(now * 2.15 + 0.7)
+    fidget_v = 0.014 * math.cos(now * 1.15) + 0.006 * math.sin(now * 2.7)
+    base_w = _uv_to_3d(0.068 + fidget_u, 0.78 + fidget_v, -0.46)
+    roll = 0.18 * math.sin(now * 1.4 + 0.4)
+    base_y = _unit(np.array([0.16 + 0.12 * math.sin(now * 1.1), 0.24 + 0.10 * math.cos(now * 1.6), -0.95], np.float32))
+    base_d = _unit(np.array([-0.48 + roll, 0.84, 0.22], np.float32))
+    base_f = _basis_from_dir(base_y, base_d)
+
+    # Periodic cigarette drag/puff: lift toward mouth, hold briefly, then lower back
+    puff_cycle = now % 9.5
+    puff_k = 0.0
+    if puff_cycle < 2.8:
+        if puff_cycle < 0.85:
+            t = puff_cycle / 0.85
+            puff_k = t * t * (3.0 - 2.0 * t)
+        elif puff_cycle < 1.85:
+            puff_k = 1.0
+        else:
+            t = (puff_cycle - 1.85) / 0.95
+            puff_k = 1.0 - t * t * (3.0 - 2.0 * t)
+
+    # Periodic crisp ash-flick when not taking a drag
+    flick_cycle = (now + 2.1) % 4.2
+    flick_k = math.sin(math.pi * flick_cycle / 0.30) if (puff_k < 0.05 and flick_cycle < 0.30) else 0.0
+
+    if puff_k > 0.001:
+        puff_w = _uv_to_3d(0.205, 0.645, -0.34)
+        puff_y = _unit(np.array([0.42, 0.56, -0.71], np.float32))
+        puff_d = _unit(np.array([-0.68, 0.58, -0.45], np.float32))
+        puff_f = _basis_from_dir(puff_y, puff_d)
+        wrist = base_w * (1.0 - puff_k) + puff_w * puff_k
+        frame = _blend_basis(base_f, puff_f, puff_k)
+        return wrist, frame, puff_k, 0.0
+
+    if flick_k > 0.001:
+        flick_w = base_w + np.array([-0.008 * flick_k, -0.014 * flick_k, -0.006 * flick_k], np.float32)
+        flick_y = _unit(base_y + np.array([-0.14 * flick_k, -0.28 * flick_k, 0.0], np.float32))
+        return flick_w, _basis_from_dir(flick_y, base_d), 0.0, flick_k
+
+    return base_w, base_f, 0.0, 0.0
+
+
 def _lerp3(a, b, t):
     return (
         a[0] * (1.0 - t) + b[0] * t,
@@ -741,18 +801,31 @@ def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, window_k=
     win_sway = fx.get("win_sway", (0.0, 0.0))
     cig_flick = fx.get("cig_flick", 0.0)
     steer_bal = fx.get("steer_bal", 0.0)
+    heli_stick = fx.get("heli_stick", False)
 
     if side == 1:
-        # Base right-hand wheel grip with dynamic steering/braking clench, reach uncurl, and idle rim tapping
-        base_d = 14.0 * grip_tight - 26.0 * reach_open
-        curls = {
-            "index":  _add3((58.0, 62.0, 42.0), base_d - drum[0]),
-            "middle": _add3((62.0, 66.0, 44.0), base_d - drum[1]),
-            "ring":   _add3((64.0, 68.0, 45.0), base_d - drum[2]),
-            "pinky":  _add3((62.0, 64.0, 42.0), base_d - drum[3]),
-        }
-        splays = {"index": -4.0 * inner, "middle": 0.0, "ring": 3.0 * inner, "pinky": 7.0 * inner}
-        th_curls = (28.0 + 10.0 * grip_tight - 16.0 * reach_open, 32.0 + 10.0 * grip_tight - 16.0 * reach_open)
+        if heli_stick:
+            # Snug cylindrical grip around the helicopter cyclic joystick
+            base_d = 10.0 * grip_tight
+            curls = {
+                "index":  _add3((78.0, 86.0, 62.0), base_d),
+                "middle": _add3((82.0, 90.0, 66.0), base_d),
+                "ring":   _add3((84.0, 92.0, 68.0), base_d),
+                "pinky":  _add3((80.0, 86.0, 62.0), base_d),
+            }
+            splays = {"index": -2.0 * inner, "middle": 0.0, "ring": 2.0 * inner, "pinky": 5.0 * inner}
+            th_curls = (42.0 + 8.0 * grip_tight, 46.0 + 8.0 * grip_tight)
+        else:
+            # Base right-hand wheel grip with dynamic steering/braking clench, reach uncurl, and idle rim tapping
+            base_d = 14.0 * grip_tight - 26.0 * reach_open
+            curls = {
+                "index":  _add3((58.0, 62.0, 42.0), base_d - drum[0]),
+                "middle": _add3((62.0, 66.0, 44.0), base_d - drum[1]),
+                "ring":   _add3((64.0, 68.0, 45.0), base_d - drum[2]),
+                "pinky":  _add3((62.0, 64.0, 42.0), base_d - drum[3]),
+            }
+            splays = {"index": -4.0 * inner, "middle": 0.0, "ring": 3.0 * inner, "pinky": 7.0 * inner}
+            th_curls = (28.0 + 10.0 * grip_tight - 16.0 * reach_open, 32.0 + 10.0 * grip_tight - 16.0 * reach_open)
 
         if honk_w > 0.001:
             if honk_kind == HONK_SLAM:
@@ -1007,65 +1080,89 @@ class CockpitArms:
         """Pose the active hero's arm/hand/cigarette mesh in CPU arrays and update ember_uv."""
         rig = self.rig
         sc = rig["sc"]
-        wheel_deg = math.degrees(car.wheel) * 9.0 if car is not None else 0.0
-        if dt > 1e-4:
-            raw_vel = (wheel_deg - self._prev_wheel_deg) / dt
-            self._wheel_vel += (raw_vel - self._wheel_vel) * min(1.0, dt * 12.0)
-        self._prev_wheel_deg = wheel_deg
-        # Soft-clamp wheel tracking so hands follow turns naturally without crossing/twisting at extreme lock
-        track_rad = math.radians(48.0 * math.tanh(wheel_deg / 52.0))
+        is_heli = car is not None and getattr(car, "kind", -1) in vehicles.FLY
+        puff_k = 0.0
 
-        u = self.blend * self.blend * (3.0 - 2.0 * self.blend)
-        lw1, lf1, wk1, rw1, rf1 = _stance_targets(self.stance, track_rad)
-        if u < 1.0:
-            lw0, lf0, wk0, rw0, rf0 = _stance_targets(self.prev_stance, track_rad)
-            lw = lw0 * (1.0 - u) + lw1 * u
-            lf = _blend_basis(lf0, lf1, u)
-            wk = wk0 * (1.0 - u) + wk1 * u
-            rw = rw0 * (1.0 - u) + rw1 * u
-            rf = _blend_basis(rf0, rf1, u)
+        if is_heli:
+            steer = float(getattr(car, "steer", 0.0))
+            pitch = float(getattr(car, "pitch", 0.0))
+            rw, rf = _heli_stick_target(steer, pitch, now)
+            lw, lf, puff_k, cig_flick = _heli_left_smoke_fidget(now)
+            wk = 1.0
+            honk_w, honk_k = 0.0, HONK_NONE
+            grip_tight = min(1.0, abs(steer) * 0.75 + abs(pitch) * 3.0)
+            # Restless left-hand finger fidgeting (ring & pinky tapping/curling) while smoking
+            fidget_r = 16.0 * math.sin(now * 3.3) + 6.0 * math.sin(now * 5.7)
+            fidget_p = 18.0 * math.sin(now * 3.3 - 0.85) + 7.0 * math.cos(now * 4.9)
+            finger_fx = dict(
+                grip_tight=grip_tight,
+                reach_open=0.0,
+                drum=(0.0, 0.0, 0.0, 0.0),
+                win_sway=(fidget_r * (1.0 - puff_k), fidget_p * (1.0 - puff_k)),
+                cig_flick=cig_flick,
+                steer_bal=0.0,
+                heli_stick=True,
+            )
         else:
-            lw, lf, wk, rw, rf = lw1, lf1, wk1, rw1, rf1
+            wheel_deg = math.degrees(car.wheel) * 9.0 if car is not None else 0.0
+            if dt > 1e-4:
+                raw_vel = (wheel_deg - self._prev_wheel_deg) / dt
+                self._wheel_vel += (raw_vel - self._wheel_vel) * min(1.0, dt * 12.0)
+            self._prev_wheel_deg = wheel_deg
+            # Soft-clamp wheel tracking so hands follow turns naturally without crossing/twisting at extreme lock
+            track_rad = math.radians(48.0 * math.tanh(wheel_deg / 52.0))
 
-        # Subtle alive idle breathing / engine micro-motion
-        breath = 0.0022 * math.sin(now * 2.1)
-        lw = lw + np.array([0.0, breath, 0.0], np.float32)
-        rw = rw + np.array([0.0, breath * 0.8, 0.0], np.float32)
+            u = self.blend * self.blend * (3.0 - 2.0 * self.blend)
+            lw1, lf1, wk1, rw1, rf1 = _stance_targets(self.stance, track_rad)
+            if u < 1.0:
+                lw0, lf0, wk0, rw0, rf0 = _stance_targets(self.prev_stance, track_rad)
+                lw = lw0 * (1.0 - u) + lw1 * u
+                lf = _blend_basis(lf0, lf1, u)
+                wk = wk0 * (1.0 - u) + wk1 * u
+                rw = rw0 * (1.0 - u) + rw1 * u
+                rf = _blend_basis(rf0, rf1, u)
+            else:
+                lw, lf, wk, rw, rf = lw1, lf1, wk1, rw1, rf1
 
-        # Punchy honk override on the right arm (horn slam or windshield bird flip)
-        honk_w, honk_k = 0.0, HONK_NONE
-        if self.honk_kind != HONK_NONE:
-            rw, rf, honk_w, honk_k = _honk_right_pose(self.honk_kind, self.honk_anim_t, rw, rf)
+            # Subtle alive idle breathing / engine micro-motion
+            breath = 0.0022 * math.sin(now * 2.1)
+            lw = lw + np.array([0.0, breath, 0.0], np.float32)
+            rw = rw + np.array([0.0, breath * 0.8, 0.0], np.float32)
 
-        # Compute dynamic finger animation matching live driving actions
-        steer_load = min(1.0, abs(wheel_deg) / 48.0 + abs(self._wheel_vel) / 150.0)
-        brake_load = 1.0 if (car is not None and getattr(car, "braking", False)) else 0.0
-        grip_tight = min(1.0, steer_load * 0.85 + brake_load * 0.55)
-        reach_open = math.sin(math.pi * self.blend) if self.blend < 1.0 else 0.0
+            # Punchy honk override on the right arm (horn slam or windshield bird flip)
+            honk_w, honk_k = 0.0, HONK_NONE
+            if self.honk_kind != HONK_NONE:
+                rw, rf, honk_w, honk_k = _honk_right_pose(self.honk_kind, self.honk_anim_t, rw, rf)
 
-        # Relaxed finger drumming on wheel rim when stopped or cruising steadily
-        speed = float(getattr(car, "speed", 0.0)) if car is not None else 0.0
-        drum_amp = max(0.0, 1.0 - speed / 5.0) * max(0.0, 1.0 - steer_load * 3.0) * (1.0 - reach_open) * (1.0 - honk_w)
-        drum = tuple(
-            13.0 * drum_amp * max(0.0, math.sin(now * 4.2 - i * 0.75)) ** 2
-            for i in range(4)
-        )
-        # Relaxed window-sill finger sway + periodic subtle ash-flick while keeping cigarette held
-        win_sway = (
-            8.0 * math.sin(now * 2.4),
-            10.0 * math.sin(now * 2.4 - 0.65),
-        )
-        flick_cycle = now % 4.6
-        cig_flick = math.sin(math.pi * flick_cycle / 0.28) if (wk > 0.5 and flick_cycle < 0.28) else 0.0
-        steer_bal = max(-1.0, min(1.0, wheel_deg / 45.0))
-        finger_fx = dict(
-            grip_tight=grip_tight,
-            reach_open=reach_open,
-            drum=drum,
-            win_sway=win_sway,
-            cig_flick=cig_flick,
-            steer_bal=steer_bal,
-        )
+            # Compute dynamic finger animation matching live driving actions
+            steer_load = min(1.0, abs(wheel_deg) / 48.0 + abs(self._wheel_vel) / 150.0)
+            brake_load = 1.0 if (car is not None and getattr(car, "braking", False)) else 0.0
+            grip_tight = min(1.0, steer_load * 0.85 + brake_load * 0.55)
+            reach_open = math.sin(math.pi * self.blend) if self.blend < 1.0 else 0.0
+
+            # Relaxed finger drumming on wheel rim when stopped or cruising steadily
+            speed = float(getattr(car, "speed", 0.0)) if car is not None else 0.0
+            drum_amp = max(0.0, 1.0 - speed / 5.0) * max(0.0, 1.0 - steer_load * 3.0) * (1.0 - reach_open) * (1.0 - honk_w)
+            drum = tuple(
+                13.0 * drum_amp * max(0.0, math.sin(now * 4.2 - i * 0.75)) ** 2
+                for i in range(4)
+            )
+            # Relaxed window-sill finger sway + periodic subtle ash-flick while keeping cigarette held
+            win_sway = (
+                8.0 * math.sin(now * 2.4),
+                10.0 * math.sin(now * 2.4 - 0.65),
+            )
+            flick_cycle = now % 4.6
+            cig_flick = math.sin(math.pi * flick_cycle / 0.28) if (wk > 0.5 and flick_cycle < 0.28) else 0.0
+            steer_bal = max(-1.0, min(1.0, wheel_deg / 45.0))
+            finger_fx = dict(
+                grip_tight=grip_tight,
+                reach_open=reach_open,
+                drum=drum,
+                win_sway=win_sway,
+                cig_flick=cig_flick,
+                steer_bal=steer_bal,
+            )
 
         center = _uv_to_3d(WHEEL_U, WHEEL_V, WHEEL_Z)
         sh_l = np.array([center[0] - 0.27, -0.44, 0.06], np.float32)
@@ -1111,7 +1208,7 @@ class CockpitArms:
             spec = k2 * k2 * k2 * 0.28
             shade = np.where(self._u_is_nail, shade + spec, shade)
         night_k = 1.0 - 0.42 * float(dark)
-        ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6)
+        ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6) + 0.35 * puff_k
         shade = np.where(self._u_is_ember, ember_pulse, shade * night_k)
 
         self._u_col_out[:, :3] = np.clip(self._u_col_base * shade[:, None] + 6.0 * night_k, 0, 255).astype(np.uint8)
@@ -1134,7 +1231,7 @@ class CockpitArms:
                 self.rng.uniform(1.4, 2.1),
                 self.rng.uniform(0.0, math.tau),
             ])
-        steer_drift = -(car.wheel if car is not None else 0.0) * 0.035
+        steer_drift = -(getattr(car, "steer", 0.0) if (car is not None and getattr(car, "kind", -1) in vehicles.FLY) else (car.wheel if car is not None else 0.0)) * 0.035
         speed_k = min(1.0, (car.speed if car is not None else 0.0) / 18.0)
         alive = []
         for p in self.smoke:
@@ -1151,8 +1248,10 @@ class CockpitArms:
         """Update stance, honk reaction, skin the hero's arm mesh, and render to the offscreen transparent RenderTexture."""
         self._ensure_hero(lik_idx)
         self._ensure_gpu()
-        self.step_stance(dt)
-        self.step_honk(car, dt)
+        is_heli = car is not None and getattr(car, "kind", -1) in vehicles.FLY
+        if not is_heli:
+            self.step_stance(dt)
+            self.step_honk(car, dt)
         self._update_smoke(car, dt, now)
         self._render_acc += max(0.0, float(dt))
         if self.model is not None and self.honk_kind == HONK_NONE and self.blend >= 1.0 and self._render_acc < (1.0 / 24.0):

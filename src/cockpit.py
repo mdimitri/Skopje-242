@@ -1138,6 +1138,15 @@ class Cockpit:
         car = self.car
         p = self._box(plate, 0.311, 0.949, 0, 0)
         h = plate.height
+        if car.kind in vehicles.FLY:
+            size = h * 0.65 * 0.40
+            steer = float(getattr(car, "steer", 0.0))
+            pitch = float(getattr(car, "pitch", 0.0))
+            dx = steer * size * 0.14
+            dy = -pitch * size * 0.35
+            _texture(self.parts.get("wheel", self.wheel), rl.Rectangle(p.x + dx, p.y + dy, size, size), tint,
+                     steer * 14.0, rl.Vector2(size / 2, size / 2))
+            return
         for side, tilt in ((-1, car.indicator * 0.035), (1, 0.018 if car.headlights is False else -0.012 if car.headlights else 0.0)):
             if self.parts:
                 stalk = self.parts["turn" if side < 0 else "lights"]
