@@ -1,4 +1,5 @@
 """Bridge approach, deck geometry and lane-marking regressions."""
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -163,6 +164,88 @@ class BridgeInterfaces(unittest.TestCase):
         self.assertTrue(asphalt.covers(Point(0, 25)), "Nonzero-layer ground road missing asphalt")
         self.assertFalse(asphalt.covers(Point(60, 0)), "Bridge span should not be paved by ground candidate")
         self.assertFalse(asphalt.covers(Point(0, -25)), "Tunnel should not be paved by ground candidate")
+
+    def test_make_deck_has_no_6m_step_kink(self):
+        import terrain as terrain_mod
+        # 44 m bridge over a 2.5 m river dip: previously had a 25%+ V-kink at s=6 m and s=38 m
+        T = terrain_mod.flat(100, 100)
+        # Carve a smooth river dip between x=14 and x=30
+        xs = np.linspace(-100, 100, T.nx)
+        for ix, xv in enumerate(xs):
+            if 12 <= xv <= 32:
+                T.g[:, ix] = -2.5 * math.sin(math.pi * (xv - 12.0) / 20.0)
+        dk = terrain_mod.make_deck(T, {"pts": [(0.0, 0.0), (44.0, 0.0)]}, lambda x, y: 0.0, 6.0)
+        hs = np.asarray(dk.h)
+        cum = np.asarray(dk.cum)
+        gs = np.diff(hs) / np.diff(cum)
+        brk = float(np.max(np.abs(np.diff(gs))))
+        self.assertLess(brk, 0.04, f"Inner grade break too sharp: {brk:.1%}")
+
+    def test_demote_flat_culverts_flattens_intersection_culvert_only(self):
+        import ramps
+        import terrain as terrain_mod
+        T = terrain_mod.flat(100, 100)
+        flat_culv = dict(pts=[(0.0, 0.0), (10.0, 0.0)], nodes=[1, 2], w=6.5, drive=True, walk=True, bridge=True, layer=1)
+        cross_br = dict(pts=[(40.0, 0.0), (50.0, 0.0)], nodes=[3, 4], w=6.5, drive=True, walk=True, bridge=True, layer=1)
+        under_rd = dict(pts=[(45.0, -10.0), (45.0, 10.0)], nodes=[5, 6], w=6.5, drive=True, walk=True, bridge=False, layer=0)
+        ramps.demote_flat_culverts([flat_culv, cross_br, under_rd], T, log=lambda *a: None)
+        self.assertFalse(flat_culv["bridge"])
+        self.assertTrue(cross_br["bridge"])
+
+    def test_extend_over_cuttings_lifts_bridge_end_out_of_underpass_pit(self):
+        import ramps
+        import terrain as terrain_mod
+        T = terrain_mod.flat(100, 100)
+        # Simulate a -4 m cutting covering x in [15, 25]
+        cut_posts = {(int(x + 100), int(y + 100)): -4.0 for x in range(15, 26) for y in range(-15, 16)}
+        ramps.merge_posts(T, cut_posts, 100, 100)
+        br = dict(pts=[(0.0, 0.0), (20.0, 0.0)], nodes=[1, 2], w=6.5, drive=True, walk=True, bridge=True, layer=1)
+        cont = dict(pts=[(20.0, 0.0), (50.0, 0.0)], nodes=[2, 3], w=6.5, drive=True, walk=True, bridge=False, layer=0)
+        out = ramps.extend_over_cuttings([br, cont], T, [], log=lambda *a: None)
+        bridges = [r for r in out if r["bridge"]]
+        max_x = max(p[0] for r in bridges for p in r["pts"])
+        self.assertGreaterEqual(max_x, 28.0, f"Bridge did not extend past cutting: max_x={max_x}")
+
+    def test_port_decks_smooth_parapet_and_mitered_joint(self):
+        # Noisy terrain G underneath an elevated bridge must NOT cause stair-stepped parapet heights.
+        e = edge(0, 1, [(0, 0), (30, 0)])
+        e.update(span=(0, 30))
+        d = dict(e=e, ln=LineString(e["pts"]), hw=3.5, per=1)
+        deck = SimpleNamespace(at=lambda x, y: (4.0, x, abs(y)))
+        # Jagged 0..3.5 m oscillating terrain underneath
+        terrain = SimpleNamespace(h=lambda x, y: 1.75 + 1.75 * np.sin(np.asarray(x) * 1.5))
+        mesh = jn.port_decks([d], [d], 0, 0, {0: deck}, terrain)
+        pts = np.asarray(mesh.P)
+        # Mid-span outer parapet top sits at constant yA + 1.05 = 5.11 despite noisy terrain below
+        mid_top = pts[(pts[:, 0] > 7.0) & (pts[:, 0] < 23.0) & (pts[:, 1] > 4.6)]
+        self.assertGreater(len(mid_top), 0)
+        self.assertLess(float(mid_top[:, 1].max() - mid_top[:, 1].min()), 0.02,
+                        "Parapet top stair-stepped with noisy terrain")
+
+    def test_road_grade_levels_hillside_roadbed_and_respects_buildings(self):
+        import road_grade
+        import terrain as terrain_mod
+        T = terrain_mod.flat(100, 100)
+        # 40% cross-slope hillside along y (z = 0.4 * y)
+        ys = np.linspace(-100, 100, T.ny)
+        for iy, yv in enumerate(ys):
+            T.g[iy, :] = 0.4 * yv
+        e = edge(0, 1, [(-40.0, 0.0), (40.0, 0.0)])
+        e.update(bridge=False, tunnel=False, w=7.0)
+        bld = np.zeros((200, 200), dtype=np.uint8)
+        bld[104:112, 95:105] = 1  # building right beside the road at (x in [-5, 5], y in [4, 12])
+        h_bld_before = T.hs(0.0, 8.0)
+        st = road_grade.grade_roads(T, [e], {}, [], bld, None, 1.0, 100.0, 100.0, log=lambda *a: None)
+        self.assertGreater(st["posts"], 0)
+        # Cross-slope across the carriageway at x=20 should be dramatically reduced from 40% to < 6%
+        camber_after = abs(T.hs(20.0, 3.5) - T.hs(20.0, -3.5)) / 7.0
+        self.assertLess(camber_after, 0.06, f"Hillside roadbed still tilted: {camber_after:.1%}")
+        # Longitudinal grade along the road passing the building must stay smooth (no 1 m cliff step)
+        hs_long = np.array([T.hs(float(x), 0.0) for x in range(-30, 31, 2)])
+        max_long_brk = float(np.max(np.abs(np.diff(np.diff(hs_long) / 2.0))))
+        self.assertLess(max_long_brk, 0.05, f"Longitudinal grade break near building: {max_long_brk:.1%}")
+        # Building post untouched
+        self.assertAlmostEqual(T.hs(0.0, 8.0), h_bld_before, places=3)
 
 
 if __name__ == "__main__":

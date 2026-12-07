@@ -665,6 +665,42 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
     m = Mesh()
     CON, UND, WALL = (196, 194, 188), (138, 136, 132), (168, 166, 160)
     FASCIA, JOINT_COL = (206, 204, 198), (50, 52, 56)
+    # Precompute shared bridge-to-bridge endpoints so multi-segment bridges miter cleanly with zero V-notches.
+    end_vecs = {}
+    for b_ in B:
+        bln = b_["ln"]
+        if bln.length < 0.5:
+            continue
+        for end_i, s_a, sgn in ((0, 0.0, 1.0), (1, bln.length, -1.0)):
+            pa = bln.interpolate(s_a)
+            pb = bln.interpolate(max(0.0, min(bln.length, s_a + sgn * min(1.5, bln.length))))
+            dx, dy = (pb.x - pa.x) * sgn, (pb.y - pa.y) * sgn   # always oriented forward along b_
+            ln_v = math.hypot(dx, dy) or 1.0
+            key_e = (round(pa.x * 2), round(pa.y * 2))
+            end_vecs.setdefault(key_e, []).append((b_["e"]["road"], pa.x, pa.y, dx / ln_v, dy / ln_v))
+
+    def _joint_frame(road_id, px, py, tx, ty):
+        """Return (is_joined, mitered_normal) for a deck endpoint if another bridge segment meets it."""
+        kx, ky = round(px * 2), round(py * 2)
+        others = []
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                for rid, qx, qy, ux, uy in end_vecs.get((kx + ox, ky + oy), ()):
+                    if rid == road_id:
+                        continue
+                    if math.hypot(qx - px, qy - py) < 0.65:
+                        # Align orientation with (tx, ty) before averaging
+                        if ux * tx + uy * ty < 0:
+                            ux, uy = -ux, -uy
+                        if ux * tx + uy * ty > 0.5:
+                            others.append((ux, uy))
+        if not others:
+            return False, (-ty, tx)
+        ax = tx + sum(u for u, _ in others)
+        ay = ty + sum(v for _, v in others)
+        al = math.hypot(ax, ay) or 1.0
+        return True, (-ay / al, ax / al)
+
     for d in own:
         e, ln, hw = d["e"], d["ln"], d["hw"]
         deck = decks.get(e["road"])
@@ -673,15 +709,22 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
             continue
         n = max(2, int((s1 - s0) / step))
         S = np.linspace(s0, s1, n + 1)
-        P, F = [], []
+        P, F, Tvec = [], [], []
         for s_ in S:
             p = ln.interpolate(s_)
             q, r = ln.interpolate(min(ln.length, s_ + 1.0)), ln.interpolate(max(0.0, s_ - 1.0))
             tx, ty = q.x - r.x, q.y - r.y
             l = math.hypot(tx, ty) or 1.0
             P.append((p.x, p.y))
+            Tvec.append((tx / l, ty / l))
             F.append((-ty / l, tx / l))
         P, F = np.array(P), np.array(F)
+        j0, fn0 = _joint_frame(e["road"], P[0][0], P[0][1], Tvec[0][0], Tvec[0][1]) if s0 < 0.5 else (False, tuple(F[0]))
+        j1, fn1 = _joint_frame(e["road"], P[-1][0], P[-1][1], Tvec[-1][0], Tvec[-1][1]) if ln.length - s1 < 0.5 else (False, tuple(F[-1]))
+        if j0:
+            F[0] = fn0
+        if j1:
+            F[-1] = fn1
         hw = np.array([half_width(e, s_) for s_ in S], float)
         H = np.array([deck.at(x + cx, y + cy)[0] for x, y in P])
         G = np.asarray(T.h(P[:, 0] + cx, P[:, 1] + cy), float) if T is not None else H - 10.0
@@ -721,7 +764,14 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         sj = _ss((6.0 - gf) / 3.0) if inner else np.zeros(n + 1)          # 1: one shared deck, 0: two decks apart
         ie = np.maximum(hw + 0.3, hw + 0.55 + (np.minimum(gf, 40.0) / 2 - 0.55) * sj)
         yA = H + 0.06
-        par_ = np.minimum(1.05, KERB + 0.3 * np.maximum(0.0, H - G))     # parapets fade where the deck meets the ground
+        clr = H - G
+        # Architectural smooth parapets: taper smoothly over 5.5 m at true grounded ends only (never stair-step over noisy G).
+        gnd0 = (not j0) and (clr[0] < 0.85)
+        gnd1 = (not j1) and (clr[-1] < 0.85)
+        par_max = min(1.05, KERB + 0.45 * max(0.0, float(clr.max()))) if float(clr.max()) < 2.0 else 1.05
+        t_p0 = _ss((S - s0) / 5.5) if gnd0 else np.ones(n + 1)
+        t_p1 = _ss((s1 - S) / 5.5) if gnd1 else np.ones(n + 1)
+        par_ = KERB + (par_max - KERB) * np.minimum(t_p0, t_p1)
 
         def at(off):
             off = np.broadcast_to(np.asarray(off, float), (n + 1,))
@@ -742,11 +792,19 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 if mask is not None and not mask[i]:
                     continue
                 m.quad((A[i][0], y0[i], A[i][1]), (A[i + 1][0], y0[i + 1], A[i + 1][1]), (A[i + 1][0], y1[i + 1], A[i + 1][1]), (A[i][0], y1[i], A[i][1]), col)
-        clr = H - G
-        near_grounded = (((S - s0 < 16.0) & (clr[0] < 1.5)) | ((s1 - S < 16.0) & (clr[-1] < 1.5)))
-        abut_pt = (clr > 0.15) & (clr < 2.2) & near_grounded
+        near_grounded = (((S - s0 < 12.0) & (not j0) & (clr[0] < 1.5)) | ((s1 - S < 12.0) & (not j1) & (clr[-1] < 1.5)))
+        abut_pt = (clr > 0.15) & (clr < 2.0) & near_grounded
         low = abut_pt[:-1] & abut_pt[1:]
         strip(-hw, hw, yA, ASPH)
+        # Seamless tucked asphalt approach lip at grounded ends to prevent hairline cracks to ground candidate road.
+        for end_i, is_gnd, sgn_e in ((0, (not j0) and (clr[0] < 1.5), -1.0), (n, (not j1) and (clr[-1] < 1.5), 1.0)):
+            if is_gnd:
+                p_e, f_e, t_e, hw_e, y_e = P[end_i], F[end_i], np.array(Tvec[end_i]), float(hw[end_i]), float(yA[end_i])
+                p_out = p_e + t_e * (sgn_e * 0.30)
+                m.quad((p_e[0] - f_e[0] * hw_e, y_e, p_e[1] - f_e[1] * hw_e),
+                       (p_out[0] - f_e[0] * hw_e, y_e - 0.015, p_out[1] - f_e[1] * hw_e),
+                       (p_out[0] + f_e[0] * hw_e, y_e - 0.015, p_out[1] + f_e[1] * hw_e),
+                       (p_e[0] + f_e[0] * hw_e, y_e, p_e[1] + f_e[1] * hw_e), ASPH)
         ext = {}
         for sg in (-1, 1):
             if sg == inner:                                    # shoulder, kerbed median out to the middle, half of the central barrier
@@ -756,11 +814,12 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 med = med[:-1] & med[1:]
                 vwall(sg * sh, yA, yA + KERB, KFACE, med)
                 strip(sg * sh, sg * (ie - 0.3), yA + KERB, (204, 202, 196), med)
-                top = yA + 0.8 + 0.25 * (1 - sj)
+                med_par = KERB + (0.8 + 0.25 * (1 - sj) - KERB) * np.minimum(t_p0, t_p1)
+                top = yA + med_par
                 vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON)
                 strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206))
                 vwall(sg * ie, H - 1.1, top, CON)
-                vwall(sg * ie, G - 0.4, H - 1.1, WALL, low & (sj[:-1] < 0.5))
+                vwall(sg * ie, G - 1.2, H - 1.1, WALL, low & (sj[:-1] < 0.5))
                 ext[sg] = ie
                 continue
             o = hw + 2.4
@@ -773,23 +832,23 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
             strip(sg * o, sg * (o + 0.16), yA + par_, (214, 212, 206))
             strip(sg * o, sg * (o + 0.16), H - 0.30, UND)
             vwall(sg * o, H - 1.1, H - 0.30, CON)
-            vwall(sg * o, G - 0.4, H - 1.1, WALL, low)
+            vwall(sg * o, G - 1.2, H - 1.1, WALL, low)
             ext[sg] = o
         strip(-ext[-1], ext[1], H - 1.1, UND)
         # transverse concrete abutment breast-walls where solid approach abutments transition to open span
         for k in range(1, n):
             if low[k - 1] != low[k]:
-                y_bot = min(float(G[k]) - 0.5, float(H[k]) - 1.2)
+                y_bot = min(float(G[k]) - 1.2, float(H[k]) - 1.2)
                 y_top = float(H[k]) - 1.05
                 if y_top - y_bot > 0.15:
                     pl = P[k] - F[k] * float(ext[-1][k])
                     pr = P[k] + F[k] * float(ext[1][k])
                     m.quad((pl[0], y_bot, pl[1]), (pr[0], y_bot, pr[1]), (pr[0], y_top, pr[1]), (pl[0], y_top, pl[1]), WALL)
                     m.quad((pr[0], y_bot, pr[1]), (pl[0], y_bot, pl[1]), (pl[0], y_top, pl[1]), (pr[0], y_top, pr[1]), WALL)
-        # bridge deck expansion joints at grounded mouths (elastomeric/steel strip flush with asphalt)
+        # bridge deck expansion joints at true grounded mouths only (never mid-bridge at OSM way splits)
         if s1 - s0 > 6.0 and n >= 2:
             for idx_j in (0, n - 1):
-                if (idx_j == 0 and clr[0] < 1.5) or (idx_j == n - 1 and clr[-1] < 1.5):
+                if (idx_j == 0 and not j0 and clr[0] < 1.5) or (idx_j == n - 1 and not j1 and clr[-1] < 1.5):
                     p0, p1 = P[idx_j], P[idx_j + 1]
                     t0, t1 = (0.0, min(0.45, 0.36 / max(0.2, math.hypot(p1[0] - p0[0], p1[1] - p0[1])))) if idx_j == 0 else (
                         max(0.55, 1.0 - 0.36 / max(0.2, math.hypot(p1[0] - p0[0], p1[1] - p0[1]))), 1.0)

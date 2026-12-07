@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 96
+VERSION = 97
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -63,7 +63,7 @@ AREA_STYLE = {   # kind: (z-order, rgb)
 TUNNEL_ROADS = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential")
 
 
-def lift_over_tunnels(roads, margin=8.0, extra=()):
+def lift_over_tunnels(roads, margin=9.5, extra=()):
     """A road tunnel lies on the ground here, so whatever crosses over it (a plaza, a street, a footpath on a higher layer) is cut
     at the crossing and the cut piece becomes a bridge: the existing deck code then lifts it clear of the road below."""
     tun = [r for r in roads if r.get("tunnel")] + list(extra)          # extra: the deep open part of an underpass cutting
@@ -2019,6 +2019,11 @@ def main():
     import quays
     T.q, quay_info = quays.build(T, river_polys, [(wl["pts"], wl["w"]) for wl in wlines], roads, buildings, bld, CELL, HX, HY)
     print(f"[build] underpasses: {underpass.cut(T, upass, HX, HY)} ground posts dug")
+    _rail_ground = [w[4] for w in _read_list(os.path.join(a.src, "rail.json")) if w[0] == "way" and w[1] == "rail" and not w[2] and not w[3]] if os.path.exists(os.path.join(a.src, "rail.json")) else ()
+    roads = __import__("ramps").demote_flat_culverts(roads, T, water_a=water_a, cell=CELL, hx=HX, hy=HY, rail=_rail_ground)
+    roads = __import__("ramps").extend_over_cuttings(roads, T, upass)
+    roads = __import__("ramps").extend_to_banks(roads, T)
+    roads = __import__("ramps").align_twins(roads)
     frac(1.0, "quays")
     del lakes, ld
 
@@ -2342,6 +2347,7 @@ def main():
         for ri, d in decks.items():
             d.h = list(_hs[ri])
         __import__("ramps").footbridges(T, decks, roads)          # footbridges over streets: a level top and stairs
+        __import__("road_grade").grade_roads(T, edges, decks, upass, _barr, water_a, CELL, HX, HY)
     except Exception as ex:  # noqa: BLE001 - the old profiles stay
         import traceback
         traceback.print_exc()

@@ -592,7 +592,9 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
 
     def cut0(x, y):
         h, base, inside, d, e, lim = profile(x, y)
-        h = np.where(inside, h, -_smin(-h, -lim, 0.25))
+        # Never drop a ground drivable road or building (lim == base) straight down a river quay cliff
+        # when the coarse 1 m water polygon slightly overlaps the road's shoulder.
+        h = np.where(inside & (lim < base - 0.15), h, -_smin(-h, -lim, 0.25))
         return np.maximum(0.0, (base - h) * np.clip((REACH - d) / 8.0, 0.0, 1.0))
 
     # ---- walkways: one network (ways joined at their shared nodes) that follows the quay profile but never
@@ -718,9 +720,11 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
         if (d > REACH).all() and not inside.any():
             return None
         wl = walk_lim(x, y, base)
-        walled = (h < np.maximum(lim, wl) - 0.02) & ~inside
+        prot_road = lim >= base - 0.15
+        carve_in = inside & ~prot_road
+        walled = (h < np.maximum(lim, wl) - 0.02) & ~carve_in
         # walls rounded off; the walkway ramps exact (a rounded max would put a hump at the foot of every ramp)
-        h = np.where(inside, h, np.maximum(-_smin(-h, -lim, 0.25), wl))
+        h = np.where(carve_in, h, np.maximum(-_smin(-h, -lim, 0.25), wl))
         fade = np.clip((REACH - d) / 8.0, 0.0, 1.0)
         delta = np.minimum(0.0, (h - base) * fade)
         if not (delta < -0.01).any():
@@ -731,7 +735,7 @@ def build(T, river_polys, river_lines, roads, buildings, bld_img, cell, hx, hy, 
         cls[cut & (d > e)] = C_GRASS
         cls[cut & (d < R_W)] = C_STONE
         cls[cut & walled] = C_WALL
-        cls[inside] = C_WATER
+        cls[carve_in] = C_WATER
         return delta.reshape(TILE + 1, TILE + 1).astype(np.float32), cls.reshape(TILE + 1, TILE + 1)
 
     tiles = sorted(want)

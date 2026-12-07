@@ -33,7 +33,7 @@ BRIDGE_DEPTH = 3.5     # an open cutting at least this deep is crossed on a brid
 MEDIAN_NAME = "Булевар Гоце Делчев"
 MEDIAN_HEIGHT = 2 * 0.16
 MEDIAN_TAPER = 25.0
-MEDIAN_MIN = 2.0
+MEDIAN_MIN = 0.5
 
 
 def _key(p):
@@ -194,7 +194,9 @@ def plan(roads, T, log=print):
 
 
 def _median_strips(plans):
-    """Concrete, raised divider between the parallel Goce Delcev underpass carriageways."""
+    """Concrete, raised divider between parallel Goce Delcev underpass carriageways,
+    spanning both the covered tunnel and the open approach ramps (>= 0.35 m deep) so no
+    jagged dirt cliff stands between the two sunken lanes."""
     pair = [p for p in plans if p.get("median_name") == MEDIAN_NAME]
     if len(pair) != 2:
         return []
@@ -205,7 +207,7 @@ def _median_strips(plans):
     samples = []
     for i, pa in enumerate(A):
         ta = a["top"][i] - a["floor"][i]
-        if ta < BRIDGE_DEPTH:
+        if ta < 0.35:
             samples.append(None)
             continue
         sb = line_b.project(Point(float(pa[0]), float(pa[1])))
@@ -215,7 +217,7 @@ def _median_strips(plans):
         pb = B[j] + (B[j + 1] - B[j]) * u
         floor_b = b["floor"][j] + (b["floor"][j + 1] - b["floor"][j]) * u
         top_b = b["top"][j] + (b["top"][j + 1] - b["top"][j]) * u
-        if top_b - floor_b < BRIDGE_DEPTH or abs(floor_b - a["floor"][i]) > 0.6:
+        if top_b - floor_b < 0.35 or abs(floor_b - a["floor"][i]) > 0.8:
             samples.append(None)
             continue
         delta = pb - pa
@@ -278,15 +280,23 @@ def bridge_lines(plans):
 
 
 def grid(plans, cell=16.0):
-    """8 m-ish lookup of the cutting corridors (where the ground is dug down at least 1 m)."""
+    """Lookup of cutting corridors (dug >= 0.4 m) AND covered roof slabs (with margin), so no trees/shrubs/props
+    spawn inside cuttings or poke through underpass roof slabs."""
     g = {}
     for p in plans:
-        X, hw = p["pts"], p["hw"]
-        dug = p["top"] - p["floor"] >= 1.0
+        X, hw = p["pts"], p["hw"] + 1.8
+        dug = (p["top"] - p["floor"] >= 0.4) | np.asarray(p.get("cover", np.zeros(len(X), bool)), bool)
         for k in range(len(X) - 1):
             if not (dug[k] or dug[k + 1]):
                 continue
             (ax, ay), (bx, by) = X[k], X[k + 1]
+            for cx in range(int((min(ax, bx) - hw) // cell), int((max(ax, bx) + hw) // cell) + 1):
+                for cy in range(int((min(ay, by) - hw) // cell), int((max(ay, by) + hw) // cell) + 1):
+                    g.setdefault((cx, cy), []).append((ax, ay, bx, by, hw))
+    for median in _median_strips(plans):
+        P, H = median["pts"], median["half"]
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(P, P[1:])):
+            hw = max(H[k], H[k + 1]) + 1.0
             for cx in range(int((min(ax, bx) - hw) // cell), int((max(ax, bx) + hw) // cell) + 1):
                 for cy in range(int((min(ay, by) - hw) // cell), int((max(ay, by) + hw) // cell) + 1):
                     g.setdefault((cx, cy), []).append((ax, ay, bx, by, hw))
@@ -577,11 +587,11 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
                           (O1[0], yb1, O1[1]), (O0[0], ya1, O0[1]))
                     _slab(q, (O0[0], ya1, O0[1]), (O1[0], yb1, O1[1]),
                           (O1[0], top[k + 1], O1[1]), (O0[0], top[k], O0[1]))
-                if cap is not None and not cov[k]:
+                if cap is not None and not (cov[k] or cov[k + 1]):
                     C_, hg = cap
                     # skip outer skirt if curved offset reverses direction (prevents curve self-intersection spikes)
                     if np.dot(C_[k + 1] - C_[k], S_[k + 1] - S_[k]) > 0.0:
-                        ya2, yb2 = max(top[k], hg[k]) + 0.03, max(top[k + 1], hg[k + 1]) + 0.03
+                        ya2, yb2 = top[k] + 0.03, top[k + 1] + 0.03
                         a2, b2 = (S_[k][0], ya2, S_[k][1]), (S_[k + 1][0], yb2, S_[k + 1][1])
                         c2, d2 = (C_[k + 1][0], yb2, C_[k + 1][1]), (C_[k][0], ya2, C_[k][1])
                         _slab(q, a2, b2, c2, d2)

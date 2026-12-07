@@ -262,6 +262,6 @@ def make_deck(T, edge, lower, hw):
     chord = t_end0 + (s_arr / max(L, 1e-6)) * inter
     prof = np.maximum(prof, chord)
     ground = T.h(np.array([p[0] for p in pts]), np.array([p[1] for p in pts]))
-    keep = (s_arr >= 6) & (s_arr <= L - 6)
-    prof = np.where(keep, np.maximum(prof, ground + 0.35), prof)
+    # Keep deck cleanly at or above terrain without injecting a hard step discontinuity near bridge mouths.
+    prof = np.maximum(prof, ground)
     return Deck(pts, prof, hw)

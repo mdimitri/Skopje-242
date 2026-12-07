@@ -1107,13 +1107,13 @@ def _corners(out, edges, plates, ribs, trims, cov, hulls):
                          (I[j][0], SW_H, I[j][1]), (226, 224, 218), 0.95)
 
 
-REFINE_TOL = 0.025                                      # a ground triangle whose terrain bulges this much above its flat face is split
+REFINE_TOL = 0.020                                      # a ground triangle edge whose terrain deviates this much from linear is split
 
 
 def _refine(pos, col, T, levels=5):
-    """Split the edges of ground triangles wherever the terrain under their middle is not close enough to the straight
-    edge: a 24 m ribbon piece or a junction plate over the curve of an approach embankment, a cutting or a hillside let
-    the ground mesh show through the asphalt as holes.  Both triangles beside an edge split it, so no cracks open."""
+    """Split the edges of ground triangles wherever the terrain under their midpoint or quarter-points deviates from
+    linear interpolation. Every predicate depends strictly on the edge endpoints so adjacent triangles always agree
+    and zero cracks open, while flat and planar-sloped roads remain lean."""
     n = len(pos) // 3
     if n == 0:
         return pos, col
@@ -1122,11 +1122,22 @@ def _refine(pos, col, T, levels=5):
     done_t, done_c = [], []
     for _ in range(levels):
         nxt = tri[:, [1, 2, 0]]
-        mid = (tri + nxt) / 2
-        h = np.asarray(T.h(tri[:, :, 0].ravel(), tri[:, :, 2].ravel()), np.float64).reshape(-1, 3)
+        edge_len = np.hypot(nxt[:, :, 0] - tri[:, :, 0], nxt[:, :, 2] - tri[:, :, 2])
+        long = edge_len > 1.5
+        if not long.any():
+            break
+        q1 = tri * 0.75 + nxt * 0.25
+        mid = (tri + nxt) * 0.5
+        q3 = tri * 0.25 + nxt * 0.75
+        h0 = np.asarray(T.h(tri[:, :, 0].ravel(), tri[:, :, 2].ravel()), np.float64).reshape(-1, 3)
+        h1 = h0[:, [1, 2, 0]]
+        hq1 = np.asarray(T.h(q1[:, :, 0].ravel(), q1[:, :, 2].ravel()), np.float64).reshape(-1, 3)
         hm = np.asarray(T.h(mid[:, :, 0].ravel(), mid[:, :, 2].ravel()), np.float64).reshape(-1, 3)
-        long = np.hypot(nxt[:, :, 0] - tri[:, :, 0], nxt[:, :, 2] - tri[:, :, 2]) > 1.5
-        split = (np.abs(hm - (h + h[:, [1, 2, 0]]) / 2) > REFINE_TOL) & long
+        hq3 = np.asarray(T.h(q3[:, :, 0].ravel(), q3[:, :, 2].ravel()), np.float64).reshape(-1, 3)
+        err = np.maximum(np.abs(hm - (h0 + h1) * 0.5),
+                         np.maximum(np.abs(hq1 - (h0 * 0.75 + h1 * 0.25)),
+                                    np.abs(hq3 - (h0 * 0.25 + h1 * 0.75))))
+        split = (err > REFINE_TOL) & long
         some = split.any(axis=1)
         done_t.append(tri[~some])
         done_c.append(rgb[~some])

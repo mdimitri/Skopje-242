@@ -451,8 +451,6 @@ def _network(T, dlist, group, nodes, pos, roads, rindex, ugrid, stats):
                 req[k] = max(req[k], Ha[k])
     ground_end = {nid[n] for n in nid if any(ids[0] == nid[n] for ids, _ in apps)}
     floor = t.copy()
-    dist_g = _spread(adj, {k: 0.0 for k in ground_end}, len(X))
-    floor[:deck_n] = np.where(dist_g[:deck_n] > 6.0, t[:deck_n] + 0.35, t[:deck_n])
     is_term = np.zeros(len(X), bool)
     is_term[terms] = True
     for g in (G_MAX, 0.085, G_SHORT, 0.12):               # the gentlest grade whose cones are down by the approach ends
@@ -466,7 +464,7 @@ def _network(T, dlist, group, nodes, pos, roads, rindex, ugrid, stats):
     for _ in range(int(W * W / 6)):                       # vertical curves: ~ a W m moving average along every road
         nb = np.array([sum(prof[b] for b, _ in a) / len(a) if a else prof[k] for k, a in enumerate(adj)])
         prof = np.where(fixed, prof, 0.5 * prof + 0.5 * nb)
-    prof = np.maximum(prof, floor)
+    prof = np.maximum(prof, t)
     lift = prof - t
     writes = [(i, Xa[ids], prof[ids]) for i, ids in pieces.items()]
     items = []
@@ -605,7 +603,6 @@ def smooth(T, decks, roads, blocked, hx, hy, log=print, rail=()):
         el = H - tg > LIFT_MIN
         req[n0:n0 + Ld][el] = H[el]
         floor = t.copy()
-        floor[n0 + 6:n0 + Ld - 6] = np.maximum(floor[n0 + 6:n0 + Ld - 6], t[n0 + 6:n0 + Ld - 6] + 0.35)
         if not el.any():                                      # a deck on the ground: just round it into the roads
             req[n0:n0 + Ld] = H
         for ke, rng in ((n0, range(n0 - 1, -1, -1)), (n0 + Ld - 1, range(n0 + Ld, len(X)))):
@@ -640,11 +637,16 @@ def smooth(T, decks, roads, blocked, hx, hy, log=print, rail=()):
         ext = np.concatenate([np.full(pad, t[0]), prof, np.full(pad, t[-1])])
         ker = np.ones(pad) / pad
         sm = np.convolve(ext, ker, mode="same")[pad:pad + len(prof)]
-        prof = np.maximum(sm, floor)
+        prof = np.maximum(sm, t)
         fade = np.ones(len(X))
-        k3 = min(3, len(X) // 2)
-        fade[:k3] = np.linspace(0, 1, k3, endpoint=False) if k3 else fade[:k3]
-        fade[len(X) - k3:] = np.linspace(1, 0, k3) if k3 else fade[len(X) - k3:]
+        k0 = min(10 if n0 >= 10 else 3, len(X) // 2)
+        k1 = min(10 if (len(X) - n0 - Ld) >= 10 else 3, len(X) // 2)
+        if k0 > 1:
+            u = np.linspace(0.0, 1.0, k0)
+            fade[:k0] = u * u * (3.0 - 2.0 * u)
+        if k1 > 1:
+            u = np.linspace(1.0, 0.0, k1)
+            fade[len(X) - k1:] = u * u * (3.0 - 2.0 * u)
         lift = (prof - t) * fade
         prof = t + lift
         if _DBG and min(math.hypot(P[0][0] - _DBG[0], P[0][1] - _DBG[1]), math.hypot(P[-1][0] - _DBG[0], P[-1][1] - _DBG[1])) < 15:
@@ -726,11 +728,12 @@ def smooth(T, decks, roads, blocked, hx, hy, log=print, rail=()):
         corr = np.zeros(len(P))
         dl = [newH[0] - T.hs(P[0][0], P[0][1]), newH[-1] - T.hs(P[-1][0], P[-1][1])]
         dl = [v if abs(v) > END_TOL and ease[e] else 0.0 for e, v in enumerate(dl)]
-        R_ = [max(8.0, abs(v) / G_EASE) for v in dl]
+        R_ = [max(14.0, abs(v) / G_MAX) for v in dl]
         stats["ends_eased"] += sum(1 for v in dl if v)
-        Lm = max(L_, 1e-6)                                      # (each easing ends by the other end: a short deck never
-        corr = (dl[0] * np.clip(1.0 - s_ / min(R_[0], Lm), 0.0, 1.0)      # sinks below both its ends)
-                + dl[1] * np.clip(1.0 - (L_ - s_) / min(R_[1], Lm), 0.0, 1.0))
+        Lm = max(L_, 1e-6)                                      # smoothstep easing avoids slope kinks where easing ends
+        u0 = np.clip(1.0 - s_ / min(R_[0], Lm), 0.0, 1.0)
+        u1 = np.clip(1.0 - (L_ - s_) / min(R_[1], Lm), 0.0, 1.0)
+        corr = dl[0] * u0 * u0 * (3.0 - 2.0 * u0) + dl[1] * u1 * u1 * (3.0 - 2.0 * u1)
         if corr.any():
             _write(dlist, chain, P, own, newH - corr)
     stats["dug"] = _dig_under(T, decks, roads, ugrid, hx, hy, rail)
@@ -769,16 +772,31 @@ def _dig_under(T, decks, roads, ugrid, hx, hy, rail=()):
                     lack = float(T.hs(*p)) + c + SLAB - 0.3 - hd
                     if lack > 0.1:
                         want.setdefault(ri, []).append((_arc(roads[ri]["pts"] if ri >= 0 else rail[-1 - ri], p), lack))
-    def on_road(x, y):
-        """Under a street's or path's surface (+0.5 m)."""
-        for ax, ay, bx, by, hw, c, ri in ugrid.get((int(x // 16), int(y // 16)), ()):
-            if ri < 0:
-                continue
-            dx, dy = bx - ax, by - ay
-            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
-            if math.hypot(x - ax - dx * t, y - ay - dy * t) < roads[ri]["w"] / 2 + 0.5:
-                return True
-        return False
+    # Protect every grounded bridge end and other crossing streets from being undermined by _dig_under.
+    br_ends = [p for d in decks.values() if d.hw >= 3.0 for p in (d.pts[0], d.pts[-1])]
+    br_end_grid = {}
+    for px, py in br_ends:
+        br_end_grid.setdefault((int(px // 16), int(py // 16)), []).append((px, py))
+
+    def keep_other(ri_self):
+        def _fn(x, y):
+            for cx in range(int((x - 6) // 16), int((x + 6) // 16) + 1):
+                for cy in range(int((y - 6) // 16), int((y + 6) // 16) + 1):
+                    for px, py in br_end_grid.get((cx, cy), ()):
+                        if math.hypot(x - px, y - py) < 5.5:
+                            return True
+            for ax, ay, bx, by, hw, c, ri in ugrid.get((int(x // 16), int(y // 16)), ()):
+                if ri < 0 or ri == ri_self:
+                    continue
+                if ri_self >= 0 and set(roads[ri].get("nodes") or ()).intersection(roads[ri_self].get("nodes") or ()):
+                    continue
+                dx, dy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+                if math.hypot(x - ax - dx * t, y - ay - dy * t) < roads[ri]["w"] / 2 + 0.5:
+                    return True
+            return False
+        return _fn
+
     plans = []
     for ri, lst in want.items():
         rd = roads[ri] if ri >= 0 else {"pts": rail[-1 - ri], "w": 4.4}
@@ -789,8 +807,12 @@ def _dig_under(T, decks, roads, ugrid, hx, hy, rail=()):
         for sk, lk in lst:
             dig = np.maximum(dig, lk + 0.5 - np.abs(s - sk) * g_)
         dig = np.clip(dig, 0.0, None)
+        if len(dig) >= 8:
+            pad_d = min(24, len(dig))
+            ext_d = np.concatenate([np.zeros(pad_d), dig, np.zeros(pad_d)])
+            dig = np.convolve(ext_d, np.ones(pad_d) / pad_d, mode="same")[pad_d:pad_d + len(dig)]
         top = np.array([T.hs(x, y) for x, y in X])
-        plans.append({"pts": X, "floor": top - dig, "hw": rd["w"] / 2 + 0.3, "keep": None if ri >= 0 else on_road})
+        plans.append({"pts": X, "floor": top - dig, "hw": rd["w"] / 2 + 0.3, "keep": keep_other(ri)})
     return underpass.cut(T, plans, hx, hy) and len(plans) if plans else 0
 
 
@@ -1533,10 +1555,10 @@ def _carry(roads, cut, fresh):
 
 
 def _foot_roads(roads):
-    """Bridge-end node -> [(bridge road, end)], node -> the one drivable road leaving it, node degrees."""
+    """Bridge-end node -> [(bridge road, end)], node -> drivable roads leaving it, drive-only node degrees."""
     ends, by_end, deg = [], {}, {}
     for ri, rd in enumerate(roads):
-        if (rd.get("drive") or rd.get("walk")) and len(rd["nodes"]) == len(rd["pts"]):
+        if rd.get("drive") and len(rd["nodes"]) == len(rd["pts"]):
             for n in rd["nodes"]:
                 deg[n] = deg.get(n, 0) + 1
         if len(rd["pts"]) < 2 or len(rd["nodes"]) != len(rd["pts"]) or not rd.get("drive") or rd.get("tunnel"):
@@ -1547,6 +1569,194 @@ def _foot_roads(roads):
             by_end.setdefault(rd["nodes"][0], []).append((ri, 0))
             by_end.setdefault(rd["nodes"][-1], []).append((ri, 1))
     return ends, by_end, deg
+
+
+def demote_flat_culverts(roads, T, water_a=None, cell=1.0, hx=0.0, hy=0.0, rail=(), log=print):
+    """Short OSM bridge ways (<= 16 m) over flat dry ground that cross no road, path, rail, tunnel, or water dip
+    are flush culverts: demote to ground road so they render seamlessly without artificial speed-bump humps or parapets."""
+    cross_grid = {}
+    for ri, rd in enumerate(roads):
+        if rd.get("bridge") or not (rd.get("drive") or rd.get("walk")) or len(rd["pts"]) < 2:
+            continue
+        nds = set(rd.get("nodes") or ())
+        for a, b in zip(rd["pts"], rd["pts"][1:]):
+            for cx in range(int(min(a[0], b[0]) // 32), int(max(a[0], b[0]) // 32) + 1):
+                for cy in range(int(min(a[1], b[1]) // 32), int(max(a[1], b[1]) // 32) + 1):
+                    cross_grid.setdefault((cx, cy), []).append((a, b, nds, ri))
+    for pts in rail:
+        for a, b in zip(pts, pts[1:]):
+            for cx in range(int(min(a[0], b[0]) // 32), int(max(a[0], b[0]) // 32) + 1):
+                for cy in range(int(min(a[1], b[1]) // 32), int(max(a[1], b[1]) // 32) + 1):
+                    cross_grid.setdefault((cx, cy), []).append((a, b, set(), -1))
+    br_deg = {}
+    for rd in roads:
+        if rd.get("bridge") and rd.get("drive") and len(rd["nodes"]) >= 2:
+            for n in (rd["nodes"][0], rd["nodes"][-1]):
+                br_deg[n] = br_deg.get(n, 0) + 1
+    n_dem = 0
+    for rd in roads:
+        if not rd.get("bridge") or not rd.get("drive") or len(rd["pts"]) < 2 or len(rd["nodes"]) != len(rd["pts"]):
+            continue
+        if br_deg.get(rd["nodes"][0], 0) > 1 or br_deg.get(rd["nodes"][-1], 0) > 1:
+            continue                                       # part of a multi-segment bridge chain: keep
+        L = _poly_len(rd["pts"])
+        if L > 16.0:
+            continue
+        R = _resample(rd["pts"], 1.0)
+        hs = [float(T.hs(x, y)) for x, y in R]
+        if min(hs) < min(hs[0], hs[-1]) - 0.55:
+            continue                                       # genuinely spans a dip / stream channel
+        if water_a is not None:
+            wh, ww = water_a.shape
+            wet = False
+            for x, y in R:
+                ix = max(0, min(ww - 1, int((x + hx) / cell)))
+                iy = max(0, min(wh - 1, int((y + hy) / cell)))
+                if water_a[iy, ix]:
+                    wet = True
+                    break
+            if wet:
+                continue
+        mine = set(rd["nodes"])
+        hits = False
+        for a, b in zip(rd["pts"], rd["pts"][1:]):
+            for cx in range(int(min(a[0], b[0]) // 32), int(max(a[0], b[0]) // 32) + 1):
+                for cy in range(int(min(a[1], b[1]) // 32), int(max(a[1], b[1]) // 32) + 1):
+                    for pa, pb, nds, _ri2 in cross_grid.get((cx, cy), ()):
+                        if nds & mine:
+                            continue
+                        if _isect(a, b, pa, pb):
+                            hits = True
+                            break
+                    if hits:
+                        break
+                if hits:
+                    break
+            if hits:
+                break
+        if hits:
+            continue
+        rd["bridge"], rd["layer"] = False, 0
+        n_dem += 1
+    log(f"[ramps] {n_dem} short flat-ground culverts demoted to seamless at-grade road")
+    return roads
+
+
+def extend_over_cuttings(roads, T, upass=(), log=print):
+    """Any bridge (street or footbridge) whose end sits inside a dug underpass/quay cutting (T.q < -0.35 m
+    or inside an underpass cutting corridor) is extended straight along its continuing road/path until it
+    lands solidly on uncut ground (+3 m bank), preventing vertical cliffs at overpass ends."""
+    ov = getattr(T, "q", None)
+    if ov is None and not upass:
+        return roads
+    import underpass as _up
+    _sync_fresh(roads)
+    ug = _up.grid(upass) if upass else {}
+
+    def in_cut(x, y):
+        if ov is not None and ov.at_s(x, y) < -0.35:
+            return True
+        for ax, ay, bx, by, hw in ug.get((int(x // 16), int(y // 16)), ()):
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+            if math.hypot(x - ax - dx * t, y - ay - dy * t) <= hw + 3.0:
+                return True
+        return False
+
+    by_end = {}
+    for ri, rd in enumerate(roads):
+        if rd.get("bridge") or rd.get("tunnel") or len(rd["pts"]) < 2 or len(rd["nodes"]) != len(rd["pts"]):
+            continue
+        if not (rd.get("drive") or rd.get("walk")):
+            continue
+        by_end.setdefault(rd["nodes"][0], []).append((ri, 0))
+        by_end.setdefault(rd["nodes"][-1], []).append((ri, 1))
+
+    br_ends = {}
+    for ri, rd in enumerate(roads):
+        if rd.get("bridge") and (rd.get("drive") or rd.get("walk")) and len(rd["pts"]) >= 2 and len(rd["nodes"]) == len(rd["pts"]):
+            br_ends.setdefault(rd["nodes"][0], []).append(ri)
+            br_ends.setdefault(rd["nodes"][-1], []).append(ri)
+
+    cut = {}
+    full_promote = set()
+    n_ext = 0
+    for ri, rd in enumerate(roads):
+        if not rd.get("bridge") or not (rd.get("drive") or rd.get("walk")) or len(rd["pts"]) < 2 or len(rd["nodes"]) != len(rd["pts"]):
+            continue
+        P = rd["pts"]
+        is_drive = bool(rd.get("drive"))
+        for end in (0, 1):
+            node = rd["nodes"][0 if end == 0 else -1]
+            if len(br_ends.get(node, ())) > 1:
+                continue                                   # internal bridge-to-bridge joint
+            p = P[0] if end == 0 else P[-1]
+            if not in_cut(p[0], p[1]):
+                continue
+            q = P[1] if end == 0 else P[-2]
+            ux, uy = p[0] - q[0], p[1] - q[1]
+            ul = math.hypot(ux, uy) or 1.0
+            ux, uy = ux / ul, uy / ul
+            # Walk straight ahead across continuing non-bridge ways (even across minor split nodes)
+            cur_node, cur_u, walked, chain_ways = node, (ux, uy), 0.0, []
+            visited = {ri}
+            landed = False
+            while walked < 45.0:
+                best = None
+                for ri2, e2 in by_end.get(cur_node, ()):
+                    if ri2 in visited or ri2 in cut or ri2 in full_promote:
+                        continue
+                    r2 = roads[ri2]
+                    if bool(r2.get("drive")) != is_drive:
+                        continue
+                    W = r2["pts"] if e2 == 0 else r2["pts"][::-1]
+                    dx, dy = W[1][0] - W[0][0], W[1][1] - W[0][1]
+                    dl = math.hypot(dx, dy) or 1.0
+                    c = (dx * cur_u[0] + dy * cur_u[1]) / dl
+                    if c > 0.65 and (best is None or c > best[0]):
+                        best = (c, ri2, e2)
+                if best is None:
+                    break
+                _, ri2, e2 = best
+                visited.add(ri2)
+                r2 = roads[ri2]
+                W = r2["pts"] if e2 == 0 else r2["pts"][::-1]
+                Wn = r2["nodes"] if e2 == 0 else r2["nodes"][::-1]
+                R = _resample(W, 1.0)
+                L2 = _poly_len(W)
+                clear_s = None
+                for k, pt in enumerate(R):
+                    if not in_cut(pt[0], pt[1]) and (ov is None or ov.at_s(pt[0], pt[1]) > -0.12):
+                        clear_s = float(k) + 3.0
+                        break
+                if clear_s is not None and clear_s < L2 - 1.5:
+                    chain_ways.append((ri2, e2, clear_s))
+                    landed = True
+                    break
+                chain_ways.append((ri2, e2, None))         # whole short segment is inside the cutting
+                walked += L2
+                if clear_s is not None:
+                    landed = True
+                    break
+                cur_node = Wn[-1]
+                dx, dy = W[-1][0] - W[-2][0], W[-1][1] - W[-2][1]
+                dl = math.hypot(dx, dy) or 1.0
+                cur_u = (dx / dl, dy / dl)
+            if landed and chain_ways:
+                for ri2, e2, m in chain_ways:
+                    if m is None:
+                        full_promote.add(ri2)
+                    else:
+                        cut[ri2] = (e2, m)
+                n_ext += 1
+    out = []
+    for ri, rd in enumerate(roads):
+        if ri in full_promote:
+            out.append(dict(rd, bridge=True, layer=max(rd.get("layer", 0), 1)))
+        else:
+            out.append(rd)
+    log(f"[ramps] cutting bridge ends: {n_ext} bridge ends extended onto uncut bank ({len(full_promote)} full + {len(cut)} split)")
+    return _carry(out, cut, _FRESH)
 
 
 BANK = 1.0             # road ground this much below the ground further on: still in the channel / gully under the bridge

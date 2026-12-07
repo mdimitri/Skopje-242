@@ -303,7 +303,7 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
     # streets as segments in a 30 m grid, for "is a street beneath this piece" and the ground crossings
     grid = {}
     for ei, e in enumerate(edges):
-        if e["drive"] and not e["bridge"]:
+        if e["drive"] and not e["bridge"] and not e.get("tunnel"):
             for k, ((ax, ay), (bx, by)) in enumerate(zip(e["pts"], e["pts"][1:])):
                 for gx in range(int(min(ax, bx) // 30), int(max(ax, bx) // 30) + 1):
                     for gy in range(int(min(ay, by) // 30), int(max(ay, by) // 30) + 1):
@@ -397,7 +397,7 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
             if (a[0], a[1]) in via and (b[0], b[1]) in via:
                 continue
             for g in ground_track(a, b, ground_crossings):
-                add_c(chunk_of((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), mat, *_out(g))
+                add_abs(chunk_of((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), mat, *_out(g))
     log(f"[build] railway: {nlift} ground track points raised onto approach embankments; {nd} viaduct sections, {nc} ground crossings, {len(stations)} stations, {len(lines)} train lines")
     return posts, stations, {"lines": lines, "crossings": xings}
 

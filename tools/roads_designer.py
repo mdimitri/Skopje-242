@@ -76,7 +76,8 @@ def deck_feet(edges, decks, T, lift=0.02):
 
 
 def drape_feet(P, edges, decks, T, tx, ty):
-    """Keep candidate bridge mouths on their deck profile, including rising portals."""
+    """Keep candidate bridge mouths on their deck profile, including rising portals,
+    with smooth lateral feathering across the outer verge so adjacent triangles never tear."""
     if decks is None or T is None:
         return
     points = P.reshape(-1, 3)
@@ -88,11 +89,47 @@ def drape_feet(P, edges, decks, T, tx, ty):
         deck = decks.get(edge["road"])
         if deck is None:
             continue
-        mouth = LineString(edge["pts"]).buffer(edge["w"] / 2 + 2.4, cap_style="flat")
+        ln = LineString(edge["pts"])
+        hw_core = edge["w"] / 2 + 2.4
+        mouth = ln.buffer(hw_core, cap_style="flat")
         ids = np.flatnonzero(intersects_xy(mouth, x, y))
-        heights = np.array([deck.at(x[i], y[i])[0] for i in ids])
-        rise[ids] = np.maximum(rise[ids], heights - T.h(x[ids], y[ids]))
+        if len(ids):
+            heights = np.array([deck.at(x[i], y[i])[0] for i in ids])
+            rise[ids] = np.maximum(rise[ids], heights - T.h(x[ids], y[ids]))
+        # Feather laterally across 1.6 m beyond the sidewalk edge so verge triangles never step vertically
+        outer = ln.buffer(hw_core + 1.6, cap_style="flat").difference(mouth)
+        oids = np.flatnonzero(intersects_xy(outer, x, y))
+        if len(oids):
+            for i in oids:
+                dh_i, _, dl_i = deck.at(x[i], y[i])
+                u = max(0.0, min(1.0, 1.0 - (dl_i - hw_core) / 1.6))
+                w_ = u * u * (3.0 - 2.0 * u)
+                val = (dh_i - float(T.hs(x[i], y[i]))) * w_
+                if val > rise[i]:
+                    rise[i] = val
     points[:, 1] += rise
+
+
+def _split_near_feet(P, C, edges, tx, ty, maxlen=2.5, rounds=3):
+    """Subdivide candidate triangles near bridge mouths down to maxlen so drape_feet follows deck rise cleanly."""
+    feet = [LineString(e["pts"]).buffer(e["w"] / 2 + 5.0)
+            for e in edges if e.get("flat") and any(isinstance(n, tuple) and n[:1] == ("foot",) for n in (e["a"], e["b"]))]
+    if not feet or not len(P):
+        return P, C
+    from shapely.ops import unary_union
+    zone = unary_union(feet)
+    for _ in range(rounds):
+        nxt = P[:, [1, 2, 0]]
+        mid = (P + nxt) * 0.5
+        long = np.hypot(nxt[:, :, 0] - P[:, :, 0], nxt[:, :, 2] - P[:, :, 2]) > maxlen
+        if not long.any():
+            break
+        in_z = intersects_xy(zone, mid[:, :, 0] + tx, mid[:, :, 2] + ty)
+        flags = long & in_z
+        if not flags.any():
+            break
+        P, C = subdivide.split_edges(P, C, flags)
+    return P, C
 
 
 def _split(P, C, maxlen=6.0, rounds=7):
@@ -166,6 +203,7 @@ def _ground(m, sub, tx, ty, maxlen, rounds):
     P = np.array(m.P, np.float32).reshape(-1, 3, 3)
     C = np.array(m.C, np.uint8).reshape(-1, 3, 4)[:, 0]
     P, C = _split(P, C, maxlen=maxlen, rounds=rounds)
+    P, C = _split_near_feet(P, C, sub, tx, ty)
     drape_feet(P, sub, _G["decks"], _G["T"], tx, ty)
     P[:, :, 1] += 0.06                                    # the game lifts its asphalt Y_BASE above the terrain
     P[:, :, 0] += tx
@@ -203,7 +241,7 @@ def _compile_job(job):
             return None
         m, (ox, oy) = built
         surface = np.asarray(m.surface, np.uint8)
-        blocks = _ground(m, sub, ox, oy, 18, 4) if m.P else []
+        blocks = _ground(m, sub, ox, oy, 14.0, 4) if m.P else []
         return blocks, m.controls, (m.surface_pixel, surface.shape, zlib.compress(surface.tobytes(), 1))
     (tx, ty), idx, skip = job[1:]
     sub = [edges[i] for i in idx]
@@ -211,7 +249,7 @@ def _compile_job(job):
     key = math.floor(tx / TILE), math.floor(ty / TILE)
     tile_state(key, "active")
     m = roads_candidate.build_tile(_G["source"], sub, tx, ty, TILE / 2, idx, skip)
-    blocks = _ground(m, sub, tx, ty, 18, 4) if m.P else []
+    blocks = _ground(m, sub, tx, ty, 14.0, 4) if m.P else []
     tile_state(key, "done")
     return blocks, m.controls
 
