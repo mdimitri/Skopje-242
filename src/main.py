@@ -2689,6 +2689,8 @@ def main():
                 interior_car_.indicator = interior_car_.manual_indicator
             if rl.is_key_pressed(rl.KEY_J):
                 interior_car_.headlights = False if interior_car_.headlights is True else None if interior_car_.headlights is False else True
+        if interior_car_ is not None and view_mode != cockpit_mod.INSIDE:
+            cockpit_mod.cockpit_art.prefetch(interior_car_.kind)
         cockpit.select(interior_car_ if view_mode == cockpit_mod.INSIDE else None)
         grab_ = controls_view and (cockpit.car is not None or (
             (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0

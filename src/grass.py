@@ -35,9 +35,9 @@ float tuftHash(vec2 p){
 void main(){
   vec3 p = vertexPosition;
   float d = length(p.xz - camPos.xz);
-  // Stochastic distance thinning: ~50% of tufts thin out smoothly past mid-range while survivors expand
+  // Stochastic distance thinning: ~60% of tufts thin out smoothly past 28 m while survivors expand
   float h = tuftHash(p.xz);
-  float maxDist = mix(fadeRange.x * 0.85, fadeRange.y, h);
+  float maxDist = mix(fadeRange.x * 0.70, fadeRange.y, h);
   if (d > maxDist) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     fragTexCoord = vec2(0.0);
@@ -47,14 +47,14 @@ void main(){
     return;
   }
   float tip = vertexColor.a;
-  float fadeStart = maxDist * 0.72;
+  float fadeStart = maxDist * 0.70;
   float scale = 1.0 - smoothstep(fadeStart, maxDist, d);
 
-  // Distance-adaptive expansion: tufts grow wider & slightly taller at 20-85 m to cover distant grass fields
-  float farK = smoothstep(18.0, 68.0, d) * scale;
+  // Distance-adaptive expansion: surviving tufts widen & lift slightly at 18-72 m to cover distant meadows
+  float farK = smoothstep(18.0, 62.0, d) * scale;
   float localU = fract(vertexTexCoord.x * 8.0) - 0.5;
-  p += camRight * (localU * 0.95 * farK);
-  p.y += (0.28 * farK - (1.0 - scale) * 0.68) * tip;
+  p += camRight * (localU * 0.82 * farK);
+  p.y += (0.24 * farK - (1.0 - scale) * 0.65) * tip;
 
   // Multi-frequency GPU wind wave sway on blade tips only
   float phase = time * 2.3 + p.x * 0.19 + p.z * 0.15 + h * 1.4;
@@ -97,9 +97,8 @@ float sunShadowGrass(vec3 p){
 }
 
 void main(){
-  if (fragColor.a <= 0.02) discard;
   vec4 tex = texture(texture0, fragTexCoord);
-  if (tex.a < 0.38) discard;
+  if (tex.a < 0.42 || fragColor.a <= 0.02) discard;
 
   vec3 c = tex.rgb * fragColor.rgb;
   float darkK = hazeInfo.z;
@@ -254,9 +253,10 @@ def build_chunk(world, key, rt, detail=2):
 
     inner_px = max(1, (iw - 2 * m_px) * (ih - 2 * m_px))
     cov = total_grass_px / float(inner_px)
-    max_tufts = 11500 if detail >= 2 else 5800
+    max_tufts = 4800 if detail >= 2 else 2400
     n_target = max(24, int(round(max_tufts * cov)))
-    n_pick = min(n_target, total_grass_px)
+    # Oversample slightly before road/asphalt/building filtering so grass areas keep full density
+    n_pick = min(int(n_target * 1.45), total_grass_px)
 
     seed = ((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF
     rng = np.random.default_rng(seed)
@@ -268,20 +268,84 @@ def build_chunk(world, key, rt, detail=2):
     wx = ox + (px + rng.uniform(0.0, 1.0, n_pick)) * (side / iw)
     wy = oy + (py + rng.uniform(0.0, 1.0, n_pick)) * (side / ih)
 
+    # 1. Strict exclusion of ALL asphalt roads, bridges, and water via world.surf (+1.6 m safety margin)
+    ok = np.ones(n_pick, dtype=bool)
+    surf = getattr(world, "surf", None)
+    if surf is not None:
+        surf_arr = np.frombuffer(surf, dtype=np.uint8)
+        ncx, ncy, cell, hx, hy = world.ncx, world.ncy, world.cell, world.hx, world.hy
+        for dox, doy in ((0.0, 0.0), (1.6, 0.0), (-1.6, 0.0), (0.0, 1.6), (0.0, -1.6)):
+            ix = np.floor((wx + dox + hx) / cell).astype(np.int64)
+            iy = np.floor((wy + doy + hy) / cell).astype(np.int64)
+            inb = (ix >= 0) & (ix < ncx) & (iy >= 0) & (iy < ncy)
+            idx = np.where(inb, iy * ncx + ix, 0)
+            ok &= (~inb) | (surf_arr[idx] == 0)
+    if not ok.any():
+        return None
+    wx, wy, px, py = wx[ok], wy[ok], px[ok], py[ok]
+
+    # 2. Vectorized exclusion of ALL 3D candidate road/asphalt/sidewalk tiles (0.5 m map, +1.4 m margin)
+    rs_tiles = getattr(world, "road_surface_tiles", None)
+    if rs_tiles:
+        cache = getattr(world, "_road_surface_cache", None)
+        if cache is None:
+            cache = world._road_surface_cache = {}
+        import zlib
+        keep_r = np.ones(len(wx), dtype=bool)
+        for dox, doy in ((0.0, 0.0), (1.4, 0.0), (-1.4, 0.0), (0.0, 1.4), (0.0, -1.4)):
+            ix = np.floor((wx + dox) * 2.0).astype(np.int64)
+            iy = np.floor((wy + doy) * 2.0).astype(np.int64)
+            tx = ix // 600
+            ty = iy // 600
+            for tkey in set(zip(tx.tolist(), ty.tolist())):
+                raw_t = rs_tiles.get(tkey)
+                if raw_t is None:
+                    continue
+                tile = cache.get(tkey)
+                if tile is None:
+                    if len(cache) >= 512:
+                        cache.pop(next(iter(cache)))
+                    tile = cache[tkey] = zlib.decompress(raw_t)
+                t_arr = np.frombuffer(tile, dtype=np.uint8).reshape(600, 600)
+                sel_t = (tx == tkey[0]) & (ty == tkey[1]) & keep_r
+                if sel_t.any():
+                    lx = ix[sel_t] - tkey[0] * 600
+                    ly = iy[sel_t] - tkey[1] * 600
+                    keep_r[sel_t] &= (t_arr[ly, lx] == 0)
+        if not keep_r.any():
+            return None
+        wx, wy, px, py = wx[keep_r], wy[keep_r], px[keep_r], py[keep_r]
+
+    # 3. Exclude building footprints in this chunk (+0.8 m margin)
+    ch = world.chunks.get(key)
+    if ch and ch.get("b"):
+        B = world.buildings
+        keep_b = np.ones(len(wx), dtype=bool)
+        for bi in ch["b"]:
+            x0b, y0b, x1b, y1b = B[bi]["bb"]
+            keep_b &= ~((wx >= x0b - 0.8) & (wx <= x1b + 0.8) & (wy >= y0b - 0.8) & (wy <= y1b + 0.8))
+        if not keep_b.any():
+            return None
+        wx, wy, px, py = wx[keep_b], wy[keep_b], px[keep_b], py[keep_b]
+
+    # Trim to target count after filtering
+    if len(wx) > n_target:
+        wx, wy, px, py = wx[:n_target], wy[:n_target], px[:n_target], py[:n_target]
+
     if world.hilly:
         wh = world.th_v(wx, wy).astype(np.float32)
         wh_x = world.th_v(wx + 0.75, wy).astype(np.float32)
         wh_y = world.th_v(wx, wy + 0.75).astype(np.float32)
         slope = np.hypot(wh_x - wh, wh_y - wh) / 0.75
-        ok = slope <= 0.58
-        if not ok.any():
+        ok_s = slope <= 0.58
+        if not ok_s.any():
             return None
-        wx, wy, wh = wx[ok].astype(np.float32), wy[ok].astype(np.float32), wh[ok]
-        px, py = px[ok], py[ok]
+        wx, wy, wh = wx[ok_s].astype(np.float32), wy[ok_s].astype(np.float32), wh[ok_s]
+        px, py = px[ok_s], py[ok_s]
     else:
         wx = wx.astype(np.float32)
         wy = wy.astype(np.float32)
-        wh = np.zeros(n_pick, dtype=np.float32)
+        wh = np.zeros(len(wx), dtype=np.float32)
 
     n = len(wx)
     if n == 0:
@@ -305,8 +369,8 @@ def build_chunk(world, key, rt, detail=2):
 
     yaw = rng.uniform(0.0, math.pi, n).astype(np.float32)
     # Wide natural size distribution: short trimmed lawn to wild tall clumps
-    tw = (rng.uniform(0.58, 1.28, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
-    th = (rng.uniform(0.24, 0.68, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
+    tw = (rng.uniform(0.72, 1.38, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
+    th = (rng.uniform(0.26, 0.70, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
     var = rng.integers(0, _VARIANTS, n).astype(np.float32)
     card_ang = rng.uniform(0.36 * math.pi, 0.64 * math.pi, n).astype(np.float32)  # non-orthogonal crossing for organic look
 
@@ -374,8 +438,8 @@ def draw(cam, streamer, world, t, detail=2, frustum=None):
     fl = math.hypot(fx, fz) or 1.0
     rx, rz = -fz / fl, fx / fl
 
-    fade_end = 92.0 if detail >= 2 else 68.0
-    fade_start = 52.0 if detail >= 2 else 38.0
+    fade_end = 76.0 if detail >= 2 else 52.0
+    fade_start = 40.0 if detail >= 2 else 28.0
     u_cam[0], u_cam[1], u_cam[2] = cx_w, cam.position.y, cy_w
     u_right[0], u_right[1], u_right[2] = rx, 0.0, rz
     u_time[0] = float(t % 10000.0)

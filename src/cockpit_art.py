@@ -1,5 +1,8 @@
 """Split the generated cockpit sheets into the textures used by the live layers."""
-import io
+import hashlib
+import os
+import pickle
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -9,21 +12,24 @@ from scipy import ndimage
 
 
 ROOT = Path(__file__).resolve().parents[1] / "assets" / "interiors"
+CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "cache" / "cockpits"
 SHEETS = {int(p.parent.name[7:]): p for p in ROOT.glob("vehicle*/cockpit-atlas.png")}
 PARTS = ("wheel", "turn", "lights", "gps", "left", "rear")
+_CACHE_VER = 1
+_MEM_CACHE = {}      # kind -> decoded raw arrays + layout (CPU-only, thread-safe)
+_LOCK = threading.Lock()
+_PENDING = set()
 
 
 def _texture(pixels):
-    buf = io.BytesIO()
-    Image.fromarray(pixels).save(buf, format="PNG", compress_level=1)
-    data = buf.getvalue()
-    image = rl.load_image_from_memory(".png", rl.ffi.from_buffer("unsigned char[]", data), len(data))
-    try:
-        texture = rl.load_texture_from_image(image)
-        rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
-        return texture
-    finally:
-        rl.unload_image(image)
+    """Upload an RGBA uint8 numpy array straight to a GPU Texture2D (zero PNG encode/decode overhead)."""
+    arr = np.ascontiguousarray(pixels, dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fmt = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 if (arr.ndim == 3 and arr.shape[2] == 4) else rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8
+    image = rl.Image(rl.ffi.from_buffer(arr), w, h, 1, fmt)
+    texture = rl.load_texture_from_image(image)
+    rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
+    return texture
 
 
 def _sprite(pixels):
@@ -480,15 +486,38 @@ def _cabin(cabin):
         "screen_box": screen_box,
         "info_screen": info_screen,
     }
-    return _texture(cabin), max(0.35, min(0.58, sill)), _texture(mask), layout
+    return cabin, max(0.35, min(0.58, sill)), mask, layout
 
 
 def load_cabin(path):
     with Image.open(path) as image:
-        return _cabin(np.array(image.convert("RGBA")))
+        cabin, sill, mask, layout = _cabin(np.array(image.convert("RGBA")))
+    return _texture(cabin), sill, _texture(mask), layout
 
 
-def load(kind):
+def _cache_path(kind):
+    p = SHEETS[kind]
+    st = p.stat()
+    tag = hashlib.sha1(f"{_CACHE_VER}|{p.name}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:12]
+    return CACHE_DIR / f"cockpit_{kind}_{tag}.pkl"
+
+
+def _decode_sheet(kind):
+    """Pure CPU decode + layout detection for cockpit sheet `kind`, cached in RAM and data/cache/cockpits/."""
+    with _LOCK:
+        hit = _MEM_CACHE.get(kind)
+    if hit is not None:
+        return hit
+    cpath = _cache_path(kind)
+    try:
+        with open(cpath, "rb") as f:
+            data = pickle.load(f)
+        with _LOCK:
+            _MEM_CACHE[kind] = data
+        return data
+    except (OSError, ValueError, EOFError, pickle.UnpicklingError):
+        pass
+
     with Image.open(SHEETS[kind]) as image:
         pixels = np.array(image.convert("RGBA"))
     h, w = pixels.shape[:2]
@@ -496,28 +525,71 @@ def load(kind):
     difference = np.abs(np.diff(premultiplied, axis=0)).mean(axis=(1, 2))
     start = int(h * 0.66)
     split = start + int(difference[start:int(h * 0.89)].argmax()) + 1
-    cabin, sill, mask, layout = _cabin(pixels[:split])
+    cabin_arr, sill, mask_arr, layout = _cabin(pixels[:split])
     borders = [int(f * w) for f in (0, .155, .315, .48, .648, .82, 1)]
-    sprites = {}
-    masks = {}
+    sprites_arr = {}
+    masks_arr = {}
     boxes = {}
     for part, left, right in zip(PARTS, borders, borders[1:]):
         sp = _sprite(pixels[split + 4:, left + 4:right - 4])
         if part == "left":
             m_rgba, box = _extract_glass_mask(sp)
-            # Canonical driver's left side mirror: mounting stalk on right, glass on left.
             if (box[0] + box[2]) * 0.5 > 0.5:
                 sp = sp[:, ::-1].copy()
                 m_rgba = m_rgba[:, ::-1].copy()
                 box = (1.0 - box[2], box[1], 1.0 - box[0], box[3])
-            masks["left"] = _texture(m_rgba)
+            masks_arr["left"] = m_rgba
             boxes["left"] = box
         elif part == "rear":
             m_rgba, box = _extract_glass_mask(sp)
-            masks["rear"] = _texture(m_rgba)
+            masks_arr["rear"] = m_rgba
             boxes["rear"] = box
         elif part == "gps":
             _, box = _extract_glass_mask(sp, min_frac=0.18, upper_only=True)
             boxes["gps"] = box
-        sprites[part] = _texture(sp)
+        sprites_arr[part] = sp
+    data = (cabin_arr, sprites_arr, sill, mask_arr, layout, masks_arr, boxes)
+    with _LOCK:
+        _MEM_CACHE[kind] = data
+    try:
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        for old in cpath.parent.glob(f"cockpit_{kind}_*.pkl"):
+            if old != cpath:
+                old.unlink(missing_ok=True)
+        tmp = cpath.with_name(f"{cpath.name}.{os.getpid()}.tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, cpath)
+    except OSError:
+        pass
+    return data
+
+
+def prefetch(kind):
+    """Warm cockpit sheet `kind` on a background thread so pressing C to enter cockpit view is instant."""
+    if kind not in SHEETS:
+        return
+    with _LOCK:
+        if kind in _MEM_CACHE or kind in _PENDING:
+            return
+        _PENDING.add(kind)
+
+    def _run():
+        try:
+            _decode_sheet(kind)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _LOCK:
+                _PENDING.discard(kind)
+
+    threading.Thread(target=_run, daemon=True, name=f"cockpit-pre-{kind}").start()
+
+
+def load(kind):
+    cabin_arr, sprites_arr, sill, mask_arr, layout, masks_arr, boxes = _decode_sheet(kind)
+    cabin = _texture(cabin_arr)
+    mask = _texture(mask_arr)
+    sprites = {k: _texture(v) for k, v in sprites_arr.items()}
+    masks = {k: _texture(v) for k, v in masks_arr.items()}
     return cabin, sprites, sill, mask, layout, masks, boxes
