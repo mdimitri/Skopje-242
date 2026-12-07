@@ -346,6 +346,7 @@ class Cockpit:
         self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
         self.dials = []
         self.screen_box = None
+        self.info_screen = None
         self.side_sign = 0
         self.turn_look = 0.0
         self.car = None
@@ -458,6 +459,7 @@ class Cockpit:
             self.side_wins = layout["side_wins"]
             self.dials = self._assign_dial_roles(layout.get("dials", []))
             self.screen_box = layout.get("screen_box")
+            self.info_screen = layout.get("info_screen")
             self._dials_key = None
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
             self.art_kind = kind
@@ -648,7 +650,10 @@ class Cockpit:
         return rl.Rectangle(plate.x + x * plate.width, plate.y + y * plate.height, w * plate.width, h * plate.height)
 
     def _gps_bezel(self, plate):
-        """Outer GPS housing rectangle placed above the center console (30% smaller than legacy)."""
+        """Outer GPS housing rectangle: uses the dash infotainment screen when large enough, else addon GPS."""
+        if self.info_screen is not None:
+            u0, v0, u1, v1 = self.info_screen
+            return self._box(plate, u0, v0, max(0.01, u1 - u0), max(0.01, v1 - v0))
         if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
             return self._box(plate, 0.474, self.sill + 0.034, 0.078, 0.166)
         tex = self.parts.get("gps")
@@ -665,6 +670,8 @@ class Cockpit:
 
     def _gps_screen(self, plate):
         bezel = self._gps_bezel(plate)
+        if self.info_screen is not None:
+            return bezel
         if self.art_kind is not None and vehicles.ENGINE_SOUND[self.art_kind] == "engine_ev":
             pad_x, pad_y = bezel.width * 0.06, bezel.height * 0.04
             return rl.Rectangle(bezel.x + pad_x, bezel.y + pad_y,
@@ -788,11 +795,12 @@ class Cockpit:
             else:
                 _texture(self.dash, plate, tint)
             bezel = self._gps_bezel(plate)
-            if self.parts:
-                if vehicles.ENGINE_SOUND[self.car.kind] != "engine_ev":
-                    _texture(self.parts["gps"], bezel, tint)
-            else:
-                rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
+            if self.info_screen is None:
+                if self.parts:
+                    if vehicles.ENGINE_SOUND[self.car.kind] != "engine_ev":
+                        _texture(self.parts["gps"], bezel, tint)
+                else:
+                    rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
             self._mirrors(plate, tint)
             if (vehicles.ENGINE_SOUND[self.car.kind] == "engine_ev" or (not self.dials and self.screen_box is not None)) and self.parts:
                 self._digital_cluster(plate, clock, handbrake, now)

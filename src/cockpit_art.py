@@ -323,6 +323,97 @@ def _detect_gauges(cabin, cu, cv, sill):
     return dials, screen_box
 
 
+def _detect_infotainment(cabin, sill, cluster_u, dials):
+    """Detect a large flat dark rectangular center-dash infotainment screen (u0, v0, u1, v1).
+
+    Returns None when no sufficiently large, clean rectangular dash screen is present
+    (so the caller falls back to the addon GPS attachment).
+    """
+    ch, cw = cabin.shape[:2]
+    # Center-console / dash search region (right of driver's primary cluster, below windshield sill)
+    u_min = max(0.39, cluster_u + 0.05)
+    x0 = max(0, int(u_min * cw))
+    x1 = min(cw, int(0.74 * cw))
+    y0 = max(0, int(max(0.24, sill - 0.04) * ch))
+    y1 = min(ch, int(0.88 * ch))
+    roi = cabin[y0:y1, x0:x1]
+    s = 2
+    small = roi[::s, ::s]
+    sh, sw = small.shape[:2]
+    if sh < 16 or sw < 20:
+        return None
+    op = small[..., 3] > 200
+    if op.sum() < 200:
+        return None
+    rgb = small[..., :3].astype(np.float32)
+    luma = rgb.mean(axis=2)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    gx = ndimage.sobel(luma, axis=1)
+    gy = ndimage.sobel(luma, axis=0)
+    mag = np.hypot(gx, gy)
+
+    # Mask out any detected circular dials so we never mistake a dial face for a screen
+    yy_g, xx_g = np.ogrid[:sh, :sw]
+    dial_mask = np.zeros((sh, sw), dtype=bool)
+    for du, dv, dr in dials:
+        dcx = (du * cw - x0) / s
+        dcy = (dv * ch - y0) / s
+        drr = (dr * ch / s) * 1.15
+        dial_mask |= ((xx_g - dcx) ** 2 + (yy_g - dcy) ** 2) <= drr ** 2
+
+    # Flat, dark, low-saturation glass interior
+    flat = op & (~dial_mask) & (luma < 92.0) & (sat < 30.0) & (mag < 15.0)
+    flat = ndimage.binary_opening(flat, iterations=2)
+    flat = ndimage.binary_fill_holes(flat)
+    labels, n = ndimage.label(flat)
+    if n == 0:
+        return None
+
+    best = None
+    best_score = 0.0
+    for lid in range(1, n + 1):
+        comp = labels == lid
+        area_px = int(comp.sum())
+        if area_px < 120:
+            continue
+        yy, xx = np.where(comp)
+        rx0, rx1 = int(xx.min()), int(xx.max())
+        ry0, ry1 = int(yy.min()), int(yy.max())
+        bw = rx1 - rx0 + 1
+        bh = ry1 - ry0 + 1
+        rect_fill = area_px / float(bw * bh)
+        if rect_fill < 0.74:
+            continue
+        # Normalized cabin UV dimensions
+        u0 = (x0 + rx0 * s) / cw
+        u1 = (x0 + (rx1 + 1) * s) / cw
+        v0 = (y0 + ry0 * s) / ch
+        v1 = (y0 + (ry1 + 1) * s) / ch
+        uw = u1 - u0
+        vh = v1 - v0
+        # Reject screens that are too small to comfortably display the minimap
+        if uw < 0.058 or vh < 0.068 or (uw * vh) < 0.0052:
+            continue
+        # Reject extreme aspect ratios (narrow vents, trim strips, glovebox gaps)
+        aspect = (uw * cw) / max(1.0, vh * ch)
+        if aspect < 0.65 or aspect > 2.65:
+            continue
+        # Interior must be uniformly flat (low luma std) and surrounded by a visible bezel/frame
+        if float(luma[comp].std()) > 13.0:
+            continue
+        border = ndimage.binary_dilation(comp, iterations=2) & (~comp) & op
+        if border.sum() < 20 or float(mag[border].mean()) < float(mag[comp].mean()) * 1.6 + 6.0:
+            continue
+        # Slight inset so the minimap sits flush inside the glass without overlapping the bezel
+        ins_u = min(0.003, uw * 0.03)
+        ins_v = min(0.004, vh * 0.03)
+        score = (uw * vh) * rect_fill
+        if score > best_score:
+            best_score = score
+            best = (u0 + ins_u, v0 + ins_v, u1 - ins_u, v1 - ins_v)
+    return best
+
+
 def _cabin(cabin):
     h, w = cabin.shape[:2]
     cabin[..., 3][cabin[..., 3] < 28] = 0
@@ -379,6 +470,7 @@ def _cabin(cabin):
     elif screen_box is not None:
         cluster_u = (screen_box[0] + screen_box[2]) * 0.5
         cluster_v = (screen_box[1] + screen_box[3]) * 0.5
+    info_screen = _detect_infotainment(cabin, sill, cluster_u, dials)
     layout = {
         "ws_top": max(0.06, min(0.20, ws_top)),
         "cluster_u": cluster_u,
@@ -386,6 +478,7 @@ def _cabin(cabin):
         "side_wins": (side_wins[0], side_wins[1]),
         "dials": dials,
         "screen_box": screen_box,
+        "info_screen": info_screen,
     }
     return _texture(cabin), max(0.35, min(0.58, sill)), _texture(mask), layout
 
