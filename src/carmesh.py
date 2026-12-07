@@ -328,10 +328,11 @@ def driver_eye(name):
     if not has(name):
         return None
     body, _, _ = load(name)
+    all_y = np.concatenate([p[:, 1] for _, p, _ in body if len(p)])
+    roof_y = float(all_y.max()) if len(all_y) else 0.0
     glass = [p for m, p, _ in body if m == "glass" and len(p)]
     if not glass:
-        all_y = np.concatenate([p[:, 1] for _, p, _ in body if len(p)])
-        return float(all_y.max()) * 0.84 if len(all_y) else None
+        return max(1.32, roof_y * 0.84) if roof_y else None
     gp = np.concatenate(glass)
     # Double-decker buses have an upper-deck windshield; keep the lower-deck cab glass.
     if gp[:, 1].max() > 3.5:
@@ -346,7 +347,10 @@ def driver_eye(name):
     # If front glass extends down to a full-height bus door, anchor the lower edge near the dashboard beltline.
     if ghi - glo > 1.35:
         glo = max(glo, ghi - 1.05)
-    return max(1.22, glo + (ghi - glo) * 0.65)
+    eye = glo + (ghi - glo) * 0.72
+    if roof_y and roof_y <= 3.5:
+        eye = max(eye, min(roof_y - 0.14, roof_y * 0.84))
+    return max(1.32, eye)
 
 
 def lamps(name):

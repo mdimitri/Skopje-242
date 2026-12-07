@@ -495,7 +495,7 @@ class Renderer:
 
     def _near(self, x, z):
         """On screen: its shadow is the projected mesh (see _proj_shadow), not the parallelogram."""
-        return self.shadows and self._sh_k[2] >= 0.12 and (x - self._sh_c[0]) ** 2 + (z - self._sh_c[1]) ** 2 < self._sh_r2
+        return self.shadows and (x - self._sh_c[0]) ** 2 + (z - self._sh_c[1]) ** 2 < self._sh_r2
 
     def _heli_wind(self, sim):
         """Flying: air streaks fixed in the world round the helicopter, so they stream past against the travel direction
@@ -1278,8 +1278,8 @@ class Renderer:
         x, z, h, hl, hw, gy, ht = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3], arr[:, 4], arr[:, 6], arr[:, 7]
         ca, sa = np.cos(h), np.sin(h)
         vx, vz = sx * ht, sz * ht
-        ex = hl + 0.5 * np.abs(vx * ca + vz * sa)
-        ez = hw + 0.5 * np.abs(-vx * sa + vz * ca)
+        ex = (hl + 0.5 * np.abs(vx * ca + vz * sa)) * 1.12
+        ez = (hw + 0.5 * np.abs(-vx * sa + vz * ca)) * 1.12
         cx, cz, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.04
         fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
         # 4 corners -> 2 triangles (6 vertices) per shadow
@@ -1293,6 +1293,7 @@ class Renderer:
             self._sh_cap = cap
             self._sh_pos = np.empty((cap * 6, 3), dtype=np.float32)
             self._sh_col = np.empty((cap * 6, 4), dtype=np.uint8)
+            self._sh_uv = np.tile(np.array([[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]], dtype=np.float32), (cap, 1))
             self._sh_col[:, 0] = 10
             self._sh_col[:, 1] = 10
             self._sh_col[:, 2] = 20
@@ -1302,10 +1303,12 @@ class Renderer:
             mesh.vertexCount = cap * 6
             mesh.triangleCount = cap * 2
             mesh.vertices = RL.ffi.from_buffer("float[]", self._sh_pos)
+            mesh.texcoords = RL.ffi.from_buffer("float[]", self._sh_uv)
             mesh.colors = RL.ffi.from_buffer("unsigned char[]", self._sh_col)
             rl.upload_mesh(RL.ffi.addressof(mesh), True)
-            mesh.vertices = mesh.colors = RL.ffi.NULL
+            mesh.vertices = mesh.texcoords = mesh.colors = RL.ffi.NULL
             self._sh_model = rl.load_model_from_mesh(mesh)
+            self._sh_model.materials[0].maps[rl.MATERIAL_MAP_ALBEDO].texture = fx.soft_tex()
             self._sh_ident = rl.matrix_identity()
         pos = self._sh_pos[:n * 6].reshape(n, 6, 3)
         pos[:, 0, 0], pos[:, 0, 1], pos[:, 0, 2] = x0, y, z0
@@ -1505,7 +1508,7 @@ class Renderer:
         # cars
         cars, doors, trailers, bus_bends, indicators = [], [], [], {}, {}
         sh_cx, sh_cz = self._sh_c
-        sh_r2 = self._sh_r2 if (self.shadows and self._sh_k[2] >= 0.12) else 0.0
+        sh_r2 = self._sh_r2 if self.shadows else 0.0
         dims = vehicles.DIMS
         car_models = self.car_models
         for c in sim.traffic.cars:
@@ -2035,7 +2038,7 @@ class Renderer:
         skip_lod = vehicles.BIKES | fly_set
         artic_bus = vehicles.ARTIC_BUS
         is_mirror = getattr(self, "_mirror", False)
-        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
+        sh_on = (not is_mirror) and self.shadows
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         has_fr = fr is not None
@@ -2200,7 +2203,7 @@ class Renderer:
         fpx = fr.lod_fpx
         draw_mesh = RL.DrawMesh
         rigid_mat = _rigid_mat
-        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
+        sh_on = (not is_mirror) and self.shadows
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         ped_model = self.ped_model

@@ -343,7 +343,7 @@ class SuzeVoice:
                 return
             v.Voice = tok
             self._v, self._cc = v, cc
-            self.state, self.note = "ready", TXT("speech.0152")
+            self.state, self.note = "ready", ""
         except Exception as e:  # noqa: BLE001 - not Windows / no SAPI: formant voice
             self.state, self.note = "error", (TXT("speech.0153") + f'{str(e)[:80]}')
 

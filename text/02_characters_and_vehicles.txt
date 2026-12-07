@@ -1203,12 +1203,11 @@ speech.0149 = а
 # WARNING: lookup – this text is also compared/looked up by the code; do not reword without the developer
 speech.0150 = џ
 
-# --- function/class `SuzeVoice.load` · data `(self.state, self.note)` (3 texts) ---
+# --- function/class `SuzeVoice.load` · data `(self.state, self.note)` (2 texts) ---
 # purpose: Call on the thread that will synthesise (COM is per thread).
 # called from: main.py > main, main.py > plan_needs, menu.py > pick_character, menu.py > run, poi_vendors.py > _cache, poi_vendors.py > _sub …
 
 speech.0151 = Сузе не е инсталирана - стартувај run.bat повторно
-speech.0152 = Сузе (RHVoice) е подготвена
 
 # sentence: Сузе не работи: ⟨f'{str(e)[:80]}'⟩
 speech.0153 = Сузе не работи:\s

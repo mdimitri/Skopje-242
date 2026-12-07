@@ -663,8 +663,8 @@ class Night:
             sz[over] *= sc_
         vx, vz = sx * ht, sz * ht
         ca, sa = np.cos(h), np.sin(h)
-        ex = hl + 0.5 * np.abs(vx * ca + vz * sa)
-        ez = hw + 0.5 * np.abs(-vx * sa + vz * ca)
+        ex = (hl + 0.5 * np.abs(vx * ca + vz * sa)) * 1.12
+        ez = (hw + 0.5 * np.abs(-vx * sa + vz * ca)) * 1.12
         cx_, cz_, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.05
         fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
         x0, z0 = cx_ - fx_ - rx_, cz_ - fz_ - rz_
@@ -677,6 +677,7 @@ class Night:
             self._lsh_cap = cap
             self._lsh_pos = np.empty((cap * 6, 3), dtype=np.float32)
             self._lsh_col = np.empty((cap * 6, 4), dtype=np.uint8)
+            self._lsh_uv = np.tile(np.array([[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]], dtype=np.float32), (cap, 1))
             self._lsh_col[:, 0] = 6
             self._lsh_col[:, 1] = 8
             self._lsh_col[:, 2] = 18
@@ -686,10 +687,12 @@ class Night:
             mesh.vertexCount = cap * 6
             mesh.triangleCount = cap * 2
             mesh.vertices = RL.ffi.from_buffer("float[]", self._lsh_pos)
+            mesh.texcoords = RL.ffi.from_buffer("float[]", self._lsh_uv)
             mesh.colors = RL.ffi.from_buffer("unsigned char[]", self._lsh_col)
             rl.upload_mesh(RL.ffi.addressof(mesh), True)
-            mesh.vertices = mesh.colors = RL.ffi.NULL
+            mesh.vertices = mesh.texcoords = mesh.colors = RL.ffi.NULL
             self._lsh_model = rl.load_model_from_mesh(mesh)
+            self._lsh_model.materials[0].maps[rl.MATERIAL_MAP_ALBEDO].texture = fx.soft_tex()
             self._lsh_ident = rl.matrix_identity()
         pos = self._lsh_pos[:n * 6].reshape(n, 6, 3)
         pos[:, 0, 0], pos[:, 0, 1], pos[:, 0, 2] = x0, y, z0

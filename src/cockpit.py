@@ -193,14 +193,14 @@ void main() {
     vec2 dp = p - src;
     float d = length(dp);
     float lowSun = flareCol.w;
-    float boost = intensity * mix(0.85, 1.85, lowSun);
+    float boost = min(1.15, intensity) * mix(0.45, 0.75, lowSun);
     vec3 sCol = max(flareCol.rgb, vec3(0.05));
     vec3 whiteHot = vec3(1.0, 0.99, 0.95);
 
-    // 1. Blinding white-hot HDR sun core + inverse-square optical bloom + sunset veiling glare
-    float core = exp(-d * 46.0) * 1.85 + exp(-d * 18.0) * 0.95;
-    float halo = 0.52 / (1.0 + d * d * 42.0);
-    float veil = (0.16 + 0.22 * lowSun) / (1.0 + d * d * 5.2);
+    // 1. Tight sun core + restrained optical bloom + subtle sunset veiling glare so the road stays visible
+    float core = exp(-d * 60.0) * 1.10 + exp(-d * 24.0) * 0.38;
+    float halo = 0.16 / (1.0 + d * d * 68.0);
+    float veil = (0.035 + 0.045 * lowSun) / (1.0 + d * d * 12.0);
 
     // 2. Sharp 6-point + 12-point starburst diffraction spikes piercing across the cabin
     float ang = atan(dp.y, dp.x);
@@ -244,7 +244,7 @@ void main() {
              + sCol * (halo + veil + rays6 + rays12 + anamTight * 0.45 + anamWide)
              + ghosts;
     col *= boost;
-    finalColor = vec4(clamp(col, 0.0, 1.6), 1.0);
+    finalColor = vec4(clamp(col, 0.0, 0.90), 1.0);
 }
 """
 
@@ -301,7 +301,7 @@ def seat_eye_height(kind):
     if h is None:
         h = carmesh.driver_eye(vehicles.IDS[kind])
         if h is None:
-            h = max(1.22, vehicles.DIMS[kind][4] * 0.84)
+            h = max(1.32, vehicles.DIMS[kind][4] * 0.84)
         _SEAT_H[kind] = h
     return h
 

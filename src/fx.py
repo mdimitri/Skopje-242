@@ -227,11 +227,16 @@ def _soft_texture(ring=False):
 
 def soft_id():
     """Texture id of the shared soft disc (also used for ground blobs)."""
+    return soft_tex().id
+
+
+def soft_tex():
+    """Shared soft radial disc Texture2D (created lazily on first use)."""
     global _SOFT, _RING
     if _SOFT is None:
         _SOFT = _soft_texture()
         _RING = _soft_texture(ring=True)
-    return _SOFT.id
+    return _SOFT
 
 
 def read_time(text, secs):
