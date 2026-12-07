@@ -2652,6 +2652,10 @@ def main():
             user_zoom = max(0.35, min(2.4, user_zoom * (1.12 ** rl.get_mouse_wheel_move())))
         inp_last.clear()
         inp_last.update(inp)
+        if not a.test and hud.act is not None and hud.act[0] == "toggle_map":
+            hud.act = None
+            show_map = not show_map
+            aud.play("map_paper", 0.5)
         if show_map and not a.test:
             hud.debug = bool(cfg.get("debug"))
             pick = hud.act

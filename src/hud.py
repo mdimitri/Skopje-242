@@ -552,7 +552,7 @@ class Hud:
         on_dash = gps is not None and not show_map
         notice_x = int(sw * 0.77) if on_dash else sw // 2
         top = self._top_right(sim, sw, mpv)
-        wantedhud.draw_stars(sim, sw, top)                              # wanted level: stars under the stats card
+        wantedhud.draw_stars(sim, sw, top, sh)                           # wanted level: stars under the stats card (animates on change)
         if gps is None:
             self._vitals(sim, sw, sh)                                   # the cockpit has its own speed, health and fuel instruments
         if sim.mode != "car":
@@ -718,6 +718,16 @@ class Hud:
             mr, mcx, mcy = min(ms, mh) / 2, mx + ms / 2, my + mh / 2
             is_circ = (m_shape == "circle")
 
+            # Click on the minimap opens the full map (same as pressing M)
+            if not rl.is_cursor_hidden():
+                mp_ = rl.get_mouse_position()
+                mm_hover = (((mp_.x - mcx) ** 2 + (mp_.y - mcy) ** 2 <= (mr + 4) ** 2)
+                            if is_circ else (mx <= mp_.x <= mx + ms and my <= mp_.y <= my + mh))
+                if mm_hover and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
+                    self.act = ("toggle_map",)
+            else:
+                mm_hover = False
+
             if is_circ:
                 rl.draw_circle(int(mcx), int(mcy + 3), mr + 5, rl.Color(0, 0, 0, 90))
                 rl.draw_circle(int(mcx), int(mcy), mr + 3, rl.Color(14, 16, 22, 255))
@@ -737,6 +747,8 @@ class Hud:
                 RL.rlEnd()
                 RL.rlSetTexture(0)
                 hk.minimap_frame(mcx, mcy, mr)
+                if mm_hover:
+                    rl.draw_ring(rl.Vector2(mcx, mcy), max(0.0, mr - 1.5), mr + 1.5, 0, 360, 36, rl.Color(255, 255, 255, 95))
             else:
                 v2 = RL.rlVertex2f
                 if gps is None:
@@ -753,6 +765,8 @@ class Hud:
                     rl.draw_rectangle(int(mx), int(my), int(ms), int(ms), rl.Color(8, 22, 48, 52))
                 if gps is None:
                     hk.minimap_box_frame(mx, my, ms, m_shape)
+                if mm_hover:
+                    rl.draw_rectangle_lines(int(mx), int(my), int(ms), int(mh), rl.Color(255, 255, 255, 115))
                 if mode_hud == "phone":
                     hk.panel(mx, my - 26, ms, 24, 0.96, 0.45)
                     font.draw_text("GPS · Скопје", int(mx + 10), int(my - 21), 13, st_hud["accent"], True)
