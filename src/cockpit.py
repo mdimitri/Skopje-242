@@ -424,7 +424,7 @@ class Cockpit:
         _, scale_h, y_off = self._plate_dims()
         sill_screen = y_off + self.sill * scale_h
         horizon_y = max(0.28, min(0.40, sill_screen - 0.24))
-        down_pitch = math.atan(((0.50 - horizon_y) / 0.50) * math.tan(math.radians(fov) * 0.5))
+        down_pitch = math.atan(((0.50 - horizon_y) / 0.50) * math.tan(math.radians(fov) * 0.5)) * 0.80
         return _camera(car, eye, -0.22, right + yaw * 0.12, car.h + yaw,
                        attitude - down_pitch, bank, fov)
 

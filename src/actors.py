@@ -398,7 +398,9 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         p.signal_turn(0, dt)
     response = HERO["drv"] if p.player_car else 1.0
     if p.player_car and p.ctl is None:
-        response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0
+        spd_t = max(0.0, min(1.0, (abs(vf) - 5.0) / 17.0))
+        spd_k = 1.25 - 0.75 * spd_t * spd_t * (3.0 - 2.0 * spd_t)  # +25% when slow (<=5 m/s), -50% at speed (>=22 m/s)
+        response *= 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0 * spd_k
     p.steer += (steer_in - p.steer) * min(1.0, (9.0 if steer_in else 18.9) * dt * response * (0.7 if p.kind == vehicles.BTR else 1.0))
     maxang = STEER / (1.0 + abs(vf) / (8.0 if L_ < 6 or p.kind == vehicles.TRACTOR else 13.0))
     if artic:
