@@ -243,8 +243,9 @@ void main() {
     vec3 col = whiteHot * (core + anamTight * 0.55)
              + sCol * (halo + veil + rays6 + rays12 + anamTight * 0.45 + anamWide)
              + ghosts;
-    col *= boost;
-    finalColor = vec4(clamp(col, 0.0, 0.90), 1.0);
+    col = clamp(col * boost, 0.0, 1.0);
+    float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 0.88);
+    finalColor = vec4(col, a);
 }
 """
 
@@ -818,7 +819,8 @@ class Cockpit:
             self.flare_col_info[0:4] = (sun_rgb[0], sun_rgb[1], sun_rgb[2], low_k)
             rl.set_shader_value(self.flare_shader, self.flare_sun_loc, self.flare_sun_info, rl.SHADER_UNIFORM_VEC4)
             rl.set_shader_value(self.flare_shader, self.flare_col_loc, self.flare_col_info, rl.SHADER_UNIFORM_VEC4)
-            rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+            rl.rl_set_blend_factors_separate(0x0001, 0x0001, 0x0001, 0x0303, 0x8006, 0x8006)
+            rl.begin_blend_mode(rl.BLEND_CUSTOM_SEPARATE)
             rl.begin_shader_mode(self.flare_shader)
             rl.draw_texture_pro(self._white_tex, rl.Rectangle(0, 0, 2, 2), rl.Rectangle(0, 0, sw, sh),
                                 rl.Vector2(0, 0), 0.0, rl.WHITE)

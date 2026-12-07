@@ -495,7 +495,7 @@ class Renderer:
 
     def _near(self, x, z):
         """On screen: its shadow is the projected mesh (see _proj_shadow), not the parallelogram."""
-        return self.shadows and (x - self._sh_c[0]) ** 2 + (z - self._sh_c[1]) ** 2 < self._sh_r2
+        return self.shadows and self._sh_k[2] >= 0.12 and (x - self._sh_c[0]) ** 2 + (z - self._sh_c[1]) ** 2 < self._sh_r2
 
     def _heli_wind(self, sim):
         """Flying: air streaks fixed in the world round the helicopter, so they stream past against the travel direction
@@ -1508,7 +1508,7 @@ class Renderer:
         # cars
         cars, doors, trailers, bus_bends, indicators = [], [], [], {}, {}
         sh_cx, sh_cz = self._sh_c
-        sh_r2 = self._sh_r2 if self.shadows else 0.0
+        sh_r2 = self._sh_r2 if (self.shadows and self._sh_k[2] >= 0.12) else 0.0
         dims = vehicles.DIMS
         car_models = self.car_models
         for c in sim.traffic.cars:
@@ -2038,7 +2038,7 @@ class Renderer:
         skip_lod = vehicles.BIKES | fly_set
         artic_bus = vehicles.ARTIC_BUS
         is_mirror = getattr(self, "_mirror", False)
-        sh_on = (not is_mirror) and self.shadows
+        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         has_fr = fr is not None
@@ -2203,7 +2203,7 @@ class Renderer:
         fpx = fr.lod_fpx
         draw_mesh = RL.DrawMesh
         rigid_mat = _rigid_mat
-        sh_on = (not is_mirror) and self.shadows
+        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         ped_model = self.ped_model

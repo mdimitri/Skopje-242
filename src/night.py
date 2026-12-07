@@ -619,53 +619,42 @@ class Night:
         dx_all = arr[:, 0:1] - lx[None, :]                         # (N, M)
         dz_all = arr[:, 1:2] - lz[None, :]
         d2_all = dx_all * dx_all + dz_all * dz_all
-        k_near = 2 if m >= 2 else 1
-        if m > k_near:
-            idx = np.argpartition(d2_all, k_near - 1, axis=1)[:, :k_near]
-        else:
-            idx = np.broadcast_to(np.arange(m, dtype=np.intp), (len(arr), m))
-        row = np.arange(len(arr))[:, None]
-        d2 = d2_all[row, idx]                                      # (N, k_near)
-        if k_near == 2:
-            swap = d2[:, 1] < d2[:, 0]
-            if swap.any():
-                idx[swap] = idx[swap, ::-1]
-                d2[swap] = d2[swap, ::-1]
+        idx = np.argmin(d2_all, axis=1)
+        row = np.arange(len(arr))
+        d2 = d2_all[row, idx]                                      # (N,)
         LAMP_R2 = 26.0 * 26.0
         keep = d2 < LAMP_R2
         if not keep.any():
             return
-        a_idx, s_idx = np.nonzero(keep)
-        l_idx = idx[a_idx, s_idx]
-        sel = arr[a_idx]
+        sel = arr[keep]
+        l_idx = idx[keep]
         x, z, h, hl, hw, gy, ht, base_a = (
             sel[:, 0], sel[:, 1], sel[:, 2], sel[:, 3], sel[:, 4], sel[:, 5], sel[:, 6], sel[:, 7]
         )
         dx = x - lx[l_idx]
         dz = z - lz[l_idx]
-        dd2 = d2[a_idx, s_idx]
+        dd2 = d2[keep]
         falloff = np.maximum(0.0, 1.0 - dd2 * (1.0 / LAMP_R2))
-        weight = np.where(s_idx == 0, 1.0, 0.62).astype(np.float32)
-        alpha = np.clip(base_a * (lamp_k * falloff * weight), 0.0, 148.0).astype(np.uint8)
+        alpha = np.clip(base_a * (lamp_k * falloff * 0.78), 0.0, 105.0).astype(np.uint8)
         vis = alpha > 4
         if not vis.any():
             return
         x, z, h, hl, hw, gy, ht = x[vis], z[vis], h[vis], hl[vis], hw[vis], gy[vis], ht[vis]
         dx, dz, alpha = dx[vis], dz[vis], alpha[vis]
         n = len(x)
-        # Project radially away from a 7.5 m street-lamp bulb, clamped to 2.6x object height
+        # Project radially away from a 7.5 m street-lamp bulb, clamped to 1.4x object height so shadows stay compact
         sx, sz = dx * (1.0 / 7.5), dz * (1.0 / 7.5)
         slen = np.hypot(sx, sz)
-        over = slen > 2.6
+        over = slen > 1.4
         if over.any():
-            sc_ = 2.6 / np.maximum(slen[over], 1e-5)
+            sc_ = 1.4 / np.maximum(slen[over], 1e-5)
             sx[over] *= sc_
             sz[over] *= sc_
         vx, vz = sx * ht, sz * ht
         ca, sa = np.cos(h), np.sin(h)
-        ex = (hl + 0.5 * np.abs(vx * ca + vz * sa)) * 1.12
-        ez = (hw + 0.5 * np.abs(-vx * sa + vz * ca)) * 1.12
-        cx_, cz_, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.05
+        ex = (hl + 0.30 * np.abs(vx * ca + vz * sa)) * 1.12
+        ez = (hw + 0.30 * np.abs(-vx * sa + vz * ca)) * 1.12
+        cx_, cz_, y = x + 0.35 * vx, z + 0.35 * vz, gy + 0.05
         fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
         x0, z0 = cx_ - fx_ - rx_, cz_ - fz_ - rz_
         x1, z1 = cx_ + fx_ + rx_, cz_ + fz_ + rz_
