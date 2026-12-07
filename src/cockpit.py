@@ -142,54 +142,109 @@ void main() {
         wet *= min(wipe(p, 0.32), wipe(p, 0.64));
     }
 
-    // Time-of-day colour-matched sun glare, starburst, anamorphic streak, chromatic aperture ghosts, and glass scatter.
+    // Sun-lit glass scatter: catches wiper arcs, hairline scratches, micro-pits, and dust inside the glass aperture.
     vec3 sCol = max(sunCol.rgb, vec3(0.05));
     float lowSun = sunCol.w;
-    float sunsetBoost = mix(1.0, 2.15, lowSun);
+    float sunsetBoost = mix(1.0, 2.0, lowSun);
     vec2 src = sun.xy * vec2(1.777, 1.0);
-    vec2 dp = glassP - src;
-    float dist = length(dp);
-    vec2 toward = vec2(sun.w, 0.38) - src;
-    float glow = 0.0;
-    float streak = 0.0;
-    float ghost = 0.0;
+    float dist = length(glassP - src);
     float scatter = 0.0;
-    vec3 ghostCol = sCol;
     if (sun.z > 0.002) {
-        float ang = atan(dp.y, dp.x);
-        float star = pow(abs(cos(ang * 3.0)), 14.0) * exp(-dist * 10.5) * 0.52;
-        float anam = exp(-abs(dp.y) * 46.0) * exp(-abs(dp.x) * 3.4) * (0.34 + 0.36 * lowSun);
-        float veiling = exp(-dist * 3.0) * (0.24 + 0.34 * lowSun)
-                      + exp(-dist * 9.5) * 0.56
-                      + exp(-dist * 26.0) * 0.85;
-        glow = sun.z * sunsetBoost * (veiling + star);
-        streak = sun.z * sunsetBoost * anam;
-        // Glare catches wiper arcs, hairline scratches, micro-pits, and dust on the windshield!
-        float wearCatch = 0.16 + 2.6 * (arcWear + pits * 1.3 + fine * 0.9 + edge * 0.25);
-        scatter = sun.z * sunsetBoost * exp(-dist * 3.8) * wearCatch * (0.12 + 0.32 * glass.w);
-        // Chromatic optical aperture ghosts + soft prismatic halo ring along the sun-to-center axis.
-        float g1 = 0.34 * (1.0 - smoothstep(0.014, 0.046, length(glassP - src - toward * 0.62)));
-        float g2 = 0.26 * (1.0 - smoothstep(0.010, 0.028, length(glassP - src - toward * 1.18)));
-        float g3 = 0.18 * (1.0 - smoothstep(0.024, 0.068, length(glassP - src - toward * 1.56)));
-        float ringD = length(glassP - src - toward * 0.92);
-        float ring = 0.22 * exp(-pow((ringD - 0.072) * 58.0, 2.0));
-        ghost = sun.z * sunsetBoost * (g1 + g2 + g3 + ring);
-        vec3 warmG = mix(sCol, vec3(1.0, 0.56, 0.26), 0.35);
-        vec3 coolG = mix(sCol, vec3(0.48, 0.82, 1.0), 0.45);
-        ghostCol = mix(warmG, coolG, clamp((g2 + ring) / max(0.001, g1 + g2 + g3 + ring), 0.0, 1.0));
+        float wearCatch = 0.12 + 2.8 * (arcWear + pits * 1.4 + fine * 1.0 + edge * 0.28);
+        scatter = sun.z * sunsetBoost * exp(-dist * 3.4) * wearCatch * (0.14 + 0.34 * glass.w);
     }
 
-    float flareSum = glow + streak + ghost + scatter;
-    float alpha = clamp(dirt + wet + flareSum, 0.0, 0.88);
-    vec3 warmCore = mix(sCol, vec3(1.0, 0.97, 0.90), 0.35);
+    float alpha = clamp(dirt + wet + scatter, 0.0, 0.82);
     vec3 glassCol = (vec3(0.86, 0.83, 0.74) * dirt
                     + vec3(0.69, 0.79, 0.86) * wet
-                    + warmCore * (glow + streak)
-                    + sCol * scatter
-                    + ghostCol * ghost)
-                    / max(0.001, dirt + wet + flareSum);
+                    + mix(sCol, vec3(1.0, 0.94, 0.82), 0.25) * scatter)
+                    / max(0.001, dirt + wet + scatter);
     float outA = plate.a + alpha * (1.0 - plate.a);
     finalColor = vec4((plate.rgb * plate.a + glassCol * alpha * (1.0 - plate.a)) / max(outA, 0.001), outA);
+}
+"""
+
+# Screen-space additive optical lens flare pass (drawn AFTER the cabin, wheel, and arms so blinding
+# sun bloom, starburst rays, anamorphic streaks, and chromatic hexagonal ghosts pierce inside the car).
+FLARE_FS = """#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform vec4 flareSun;  // xy = sun screen UV (0..1), z = intensity, w = screen aspect
+uniform vec4 flareCol;  // rgb = sun colour temperature, w = low-sun sunset boost (0..1)
+out vec4 finalColor;
+
+float hexDist(vec2 p) {
+    p = abs(p);
+    return max(dot(p, normalize(vec2(1.0, 1.7320508))), p.x);
+}
+float hexGhost(vec2 p, vec2 center, float rad, float softness) {
+    float d = hexDist(p - center);
+    float body = 1.0 - smoothstep(rad * (1.0 - softness), rad, d);
+    float rim = smoothstep(rad * 0.65, rad * 0.95, d) * (1.0 - smoothstep(rad * 0.95, rad * 1.05, d));
+    return body * 0.55 + rim * 0.65;
+}
+void main() {
+    float intensity = flareSun.z;
+    if (intensity <= 0.002) { finalColor = vec4(0.0); return; }
+    float asp = max(0.5, flareSun.w);
+    vec2 uv = fragTexCoord;
+    vec2 p = vec2((uv.x - 0.5) * asp, uv.y - 0.5);
+    vec2 src = vec2((flareSun.x - 0.5) * asp, flareSun.y - 0.5);
+    vec2 dp = p - src;
+    float d = length(dp);
+    float lowSun = flareCol.w;
+    float boost = intensity * mix(0.85, 1.85, lowSun);
+    vec3 sCol = max(flareCol.rgb, vec3(0.05));
+    vec3 whiteHot = vec3(1.0, 0.99, 0.95);
+
+    // 1. Blinding white-hot HDR sun core + inverse-square optical bloom + sunset veiling glare
+    float core = exp(-d * 46.0) * 1.85 + exp(-d * 18.0) * 0.95;
+    float halo = 0.52 / (1.0 + d * d * 42.0);
+    float veil = (0.16 + 0.22 * lowSun) / (1.0 + d * d * 5.2);
+
+    // 2. Sharp 6-point + 12-point starburst diffraction spikes piercing across the cabin
+    float ang = atan(dp.y, dp.x);
+    float rays6 = pow(abs(cos(ang * 3.0 + 0.26)), 26.0) * exp(-d * 4.2) * 0.68;
+    float rays12 = pow(abs(cos(ang * 6.0 - 0.15)), 40.0) * exp(-d * 7.5) * 0.42;
+
+    // 3. Cinema anamorphic horizontal glare streaks (razor core + warm wide wash)
+    float anamTight = exp(-abs(dp.y) * 82.0) * exp(-abs(dp.x) * 2.2) * (0.48 + 0.42 * lowSun);
+    float anamWide  = exp(-abs(dp.y) * 19.0) * exp(-abs(dp.x) * 1.4) * (0.16 + 0.18 * lowSun);
+
+    // 4. Chromatic hexagonal aperture ghosts & prismatic halo ring piercing over dashboard & arms
+    vec2 axis = -src;
+    vec3 ghosts = vec3(0.0);
+    // Chromatic offsets along optical axis for authentic lens dispersion (R/G/B split)
+    float g1r = hexGhost(p, src + axis * 0.54, 0.052, 0.35);
+    float g1g = hexGhost(p, src + axis * 0.56, 0.054, 0.35);
+    float g1b = hexGhost(p, src + axis * 0.58, 0.056, 0.35);
+    ghosts += vec3(g1r, g1g, g1b) * mix(sCol, vec3(1.0, 0.78, 0.42), 0.35) * 0.24;
+
+    float g2r = hexGhost(p, src + axis * 1.12, 0.032, 0.25);
+    float g2g = hexGhost(p, src + axis * 1.15, 0.034, 0.25);
+    float g2b = hexGhost(p, src + axis * 1.18, 0.036, 0.25);
+    ghosts += vec3(g2r, g2g, g2b) * mix(sCol, vec3(0.45, 0.85, 1.0), 0.45) * 0.22;
+
+    float g3r = hexGhost(p, src + axis * 1.58, 0.085, 0.42);
+    float g3g = hexGhost(p, src + axis * 1.62, 0.088, 0.42);
+    float g3b = hexGhost(p, src + axis * 1.66, 0.091, 0.42);
+    ghosts += vec3(g3r, g3g, g3b) * mix(sCol, vec3(1.0, 0.52, 0.28), 0.40) * 0.17;
+
+    float g4 = hexGhost(p, src + axis * 2.15, 0.044, 0.30);
+    ghosts += sCol * g4 * 0.14;
+
+    // Subtle chromatic rainbow halo ring around the optical axis
+    float ringD = length(p - (src + axis * 0.86));
+    float rr = exp(-pow((ringD - 0.118) * 52.0, 2.0));
+    float rg = exp(-pow((ringD - 0.112) * 52.0, 2.0));
+    float rb = exp(-pow((ringD - 0.106) * 52.0, 2.0));
+    ghosts += vec3(rr, rg, rb) * mix(sCol, vec3(0.95, 0.85, 1.0), 0.35) * (0.14 + 0.10 * lowSun);
+
+    vec3 col = whiteHot * (core + anamTight * 0.55)
+             + sCol * (halo + veil + rays6 + rays12 + anamTight * 0.45 + anamWide)
+             + ghosts;
+    col *= boost;
+    finalColor = vec4(clamp(col, 0.0, 1.6), 1.0);
 }
 """
 
@@ -446,11 +501,14 @@ class Cockpit:
             os.path.join(shared, "left-mirror.png")
         )
         self.glass = rl.load_shader_from_memory(rl.ffi.NULL, GLASS_FS)
+        self.flare_shader = rl.load_shader_from_memory(rl.ffi.NULL, FLARE_FS)
         self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
         self.glass_loc = rl.get_shader_location(self.glass, "glass")
         self.sun_loc = rl.get_shader_location(self.glass, "sun")
         self.sun_col_loc = rl.get_shader_location(self.glass, "sunCol")
         self.sill_loc = rl.get_shader_location(self.glass, "sill")
+        self.flare_sun_loc = rl.get_shader_location(self.flare_shader, "flareSun")
+        self.flare_col_loc = rl.get_shader_location(self.flare_shader, "flareCol")
         self.mask_loc = rl.get_shader_location(self.mirror_shader, "sideMask")
         self.glass_mask_loc = rl.get_shader_location(self.mirror_shader, "glassMask")
         self.mirror_box_loc = rl.get_shader_location(self.mirror_shader, "mirrorBox")
@@ -462,6 +520,11 @@ class Cockpit:
         self.glass_info = rl.ffi.new("float[4]")
         self.sun_info = rl.ffi.new("float[4]")
         self.sun_col_info = rl.ffi.new("float[4]")
+        self.flare_sun_info = rl.ffi.new("float[4]")
+        self.flare_col_info = rl.ffi.new("float[4]")
+        img1 = rl.gen_image_color(2, 2, rl.WHITE)
+        self._white_tex = rl.load_texture_from_image(img1)
+        rl.unload_image(img1)
         self.rear = rl.load_render_texture(416, 110)
         self.left = rl.load_render_texture(216, 144)
         for tex in (self.dash, self.wheel, self.mirror_housing, self.mirror_mask, self.rear.texture, self.left.texture):
@@ -482,7 +545,10 @@ class Cockpit:
                 rl.unload_render_texture(self._dials_rt)
                 self._dials_rt = None
             rl.unload_shader(self.glass)
+            rl.unload_shader(self.flare_shader)
             rl.unload_shader(self.mirror_shader)
+            if getattr(self, "_white_tex", None) is not None:
+                rl.unload_texture(self._white_tex)
         self.arms.close()
 
     def arms_pass(self, sim, now, dt, height):
@@ -736,6 +802,20 @@ class Cockpit:
             self.arms.draw_overlay(controls, now, clock.dark)
         finally:
             rl.end_mode_2d()
+        # Additive piercing optical lens flare pass: blinding sun core, starburst, anamorphic streak,
+        # and chromatic hexagonal ghosts pierce across the windshield, dashboard, wheel, and arms (<0.15 ms).
+        if sun is not None and strength > 0.002 and not covered:
+            point, _, _, _ = sun
+            self.flare_sun_info[0:4] = (point.x / max(1.0, sw), point.y / max(1.0, sh), strength, sw / max(1.0, sh))
+            self.flare_col_info[0:4] = (sun_rgb[0], sun_rgb[1], sun_rgb[2], low_k)
+            rl.set_shader_value(self.flare_shader, self.flare_sun_loc, self.flare_sun_info, rl.SHADER_UNIFORM_VEC4)
+            rl.set_shader_value(self.flare_shader, self.flare_col_loc, self.flare_col_info, rl.SHADER_UNIFORM_VEC4)
+            rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+            rl.begin_shader_mode(self.flare_shader)
+            rl.draw_texture_pro(self._white_tex, rl.Rectangle(0, 0, 2, 2), rl.Rectangle(0, 0, sw, sh),
+                                rl.Vector2(0, 0), 0.0, rl.WHITE)
+            rl.end_shader_mode()
+            rl.end_blend_mode()
 
     def _mirrors(self, plate, tint):
         if self.car.kind in vehicles.BIKES:
@@ -983,7 +1063,8 @@ class Cockpit:
     def _cluster(self, plate, controls, clock, now, handbrake):
         car = self.car
         ph = plate.height
-        rt = self._dials_rt if getattr(self, "_dials_rt", None) is not None else self._ensure_dials_cache(ph)
+        rt = (self._dials_rt if getattr(self, "_dials_rt", None) is not None and getattr(self, "_dials_key", None) is not None
+              else self._ensure_dials_cache(ph))
         scale_k = ph / max(1.0, self._dials_key[0])
         specs = self._dial_specs()
         slots = getattr(self, "_dials_slots", ())
