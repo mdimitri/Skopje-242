@@ -1,6 +1,16 @@
 # Странични мисии
 
-The Skopje single-player map has 50 side quests. Use **F** at a pulsing magenta contact. The briefing pauses the city, opens again for each new intermediate task, ducks all other game audio and radio by 90%, reads the mission or task text aloud clearly, and provides a **Повтори [R]** button to replay the reading. During a quest, **K** or **Мисија** reopens the briefing, and the pink GPS arrow follows the current objective.
+The Skopje single-player map has 50 interactive side quests. Use **F** at a pulsing magenta contact. The briefing pauses the city, opens again for each new intermediate task, ducks all other game audio and radio by 90%, reads the mission or task text aloud clearly, and provides a **Повтори [R]** button to replay the reading. During a quest, **K** or **Мисија** reopens the briefing, and the pink GPS arrow follows the current objective (switching to in-world search mode inside search zones).
+
+## Interactive mission dynamics
+
+`missions/challenges.py` layers authored interactive gameplay across all 50 quests without altering the Markdown structure or artwork slots:
+- **Search zones & decoys (`search`)**: GPS guides to a neighborhood search ring (`missions/view.py` draws the ground ring and 3D candidates); players inspect clues and reject decoys without hard-failing, with acoustic/radio/scent proximity homing on audio/signal quests (`16`, `23`, `29`).
+- **Forensic & negotiation puzzles (`puzzle`)**: Interactive clue-board modal (`mode == "puzzle"`) with deterministically shuffled options, Macedonian TTS narration, and instant low-cost retry on wrong guesses.
+- **Hands-on HUD micro-games (`steady`, `spotter`, `wires`, `tension`)**: Precision flow/calibration gauges, active target spotting, 3-switch circuit/load isolation (`[1][2][3]` + `[Space]`), and timed lookout cutting/stamping.
+- **Social basketball (`basket_social`, Quest `02`)**: Adds a **Сомнеж од осми** suspicion meter on the rigged 9-point route and `[E]` teammate passing/faking on the honest 11-point route.
+- **Live vehicle dynamics**: Fragile cargo / taxi passenger comfort (`fragile`, `fragile_park`, `taxi_mood`), 3-stage mechanical road diagnostics (`diag_test`, Quest `49`), overheating sputtering engine during pursuit (`overheat`, Quest `03`), and 3D precision parking bays (`precision`).
+- **Asymmetric choices, reputation & mastery**: Every choice carries real cash, wanted-risk, and persistent **Образ** (honor) vs **Врски** (street cred) trade-offs, cross-quest continuity bonuses (`01`→`07`, `03`→`38`, `24`→`25`), and an **S / A / B** mastery rank debrief card (+25% / +10% bonus).
 
 ## Editing a brief
 
@@ -8,6 +18,6 @@ Each numbered Markdown file matches the same ID in [catalog.json](catalog.json).
 
 A quest may have a timed objective, a vehicle or equipment requirement, a reported crime, or a point at which failure permanently closes the offer. Changing those rules, positions, or rewards takes a catalog or logic change. Artwork is kept in `assets/side quests/<id>/`. Image `0.jpg` is the contact and each remaining number is its corresponding task.
 
-The mission reward shows the money payout and the multiplier grant. There are no separate points: a successful mission first multiplies the current global money multiplier by **1.3**, **1.7**, or **2.5**, then pays its denar reward at the new rate. The ongoing multiplier applies to all money earned from actions and crimes, and repeated similar hits or crimes within 2 seconds escalate progressively by **1.5×** per successive hit (up to 12 steps). Saves hold the active step, decisions that affect later tasks, timers, completed and permanently failed offers, and the money multiplier.
+The mission reward shows the money payout and the multiplier grant. There are no separate points: a successful mission first multiplies the current global money multiplier by **1.3**, **1.7**, or **2.5**, then pays its denar reward at the new rate (plus mastery, reputation synergy, and continuity bonuses). The ongoing multiplier applies to all money earned from actions and crimes, and repeated similar hits or crimes within 2 seconds escalate progressively by **1.5×** per successive hit (up to 12 steps). Saves hold the active step, decisions that affect later tasks, timers, completed and permanently failed offers, money multiplier, persistent `honor`/`hustle` reputation, cross-quest `flags`, and per-quest `ranks`.
 
-From the project root, run `python tools/test_side_quests.py --world data/cache/world` with the game runtime to verify the catalog, images, world positions, state transitions and old-save defaults.
+From the project root, run `python tools/test_side_quests.py --world data/cache/world` with the game runtime to verify the catalog, interactive challenges, images, world positions, state transitions and old-save defaults.

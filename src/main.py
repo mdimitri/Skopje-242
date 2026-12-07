@@ -2812,8 +2812,19 @@ def main():
                 and sim.mission_gps.can_use(sim) and rl.is_key_pressed(rl.KEY_G)):
             gps_on_ = sim.mission_gps.toggle(sim)
             hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
-        mission_shoot = bool(sim.missions.meter()) and bool(inp.get("jump"))
-        if sim.missions.meter():
+        m_wants = sim.missions.wants_action_keys()
+        mission_shoot = m_wants and (bool(inp.get("jump")) or rl.is_key_pressed(rl.KEY_SPACE))
+        mission_hold = bool(sim.missions.active_minigame()) and rl.is_key_down(rl.KEY_SPACE)
+        mission_toggle = -1
+        if sim.missions.active_minigame():
+            if rl.is_key_pressed(rl.KEY_ONE):
+                mission_toggle = 0
+            elif rl.is_key_pressed(rl.KEY_TWO):
+                mission_toggle = 1
+            elif rl.is_key_pressed(rl.KEY_THREE):
+                mission_toggle = 2
+        mission_pass = bool(sim.missions.meter()) and rl.is_key_pressed(rl.KEY_E)
+        if m_wants:
             inp["jump"] = False
         if insp.active:
             pass                                                    # F8: the simulation stands still while we look at it
@@ -2821,7 +2832,8 @@ def main():
             hud.set_banner(TXT("main.0042"), 4)
         guard.run("mall", gtc.update, sim)
         if not insp.active:
-            guard.run("side quests", sim.missions.update, sim, dt, mission_shoot)
+            guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
+                      mission_hold, mission_toggle, mission_pass)
             guard.run("mission gps", sim.mission_gps.update, sim, dt)
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
         if mpg is not None:
@@ -3273,7 +3285,7 @@ def main():
                 if not busy_ and not insp.active:
                     m_rev_, m_gps_ = mission_view.hud(
                         sim.missions, sw, sh, x_menu - 152, show_map,
-                        sim.mission_gps.can_use(sim), sim.mission_gps.active,
+                        sim.mission_gps.can_use(sim), sim.mission_gps.active, sim=sim,
                     )
                     if m_rev_:
                         sim.missions.review()

@@ -221,6 +221,8 @@ def draw_waypoint(hud, sim, cam, sw, sh, mission=False, freeroam=False):
     if freeroam:
         target = sim.missions.nearest_offer(sim.focus()[:2]) if getattr(sim, "missions", None) is not None else None
     else:
+        if mission and getattr(sim, "missions", None) is not None and sim.missions.in_search_zone(sim.focus()[:2]):
+            return
         target = sim.missions.destination() if mission else hud.wp
     if not target:
         return
