@@ -227,6 +227,8 @@ class Cockpit:
         self.cluster_u = 0.334
         self.cluster_v = 0.495
         self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
+        self.dials = []
+        self.screen_box = None
         self.side_sign = 0
         self.turn_look = 0.0
         self.car = None
@@ -337,8 +339,42 @@ class Cockpit:
             self.cluster_u = layout["cluster_u"]
             self.cluster_v = layout["cluster_v"]
             self.side_wins = layout["side_wins"]
+            self.dials = self._assign_dial_roles(layout.get("dials", []))
+            self.screen_box = layout.get("screen_box")
+            self._dials_key = None
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
             self.art_kind = kind
+
+    @staticmethod
+    def _assign_dial_roles(dials):
+        """Map detected [(u, v, r), ...] circles to (role, u, v, r) gauge assignments."""
+        if not dials:
+            return []
+        if len(dials) == 1:
+            u, v, r = dials[0]
+            return [("speed", u, v, r)]
+        max_r = max(d[2] for d in dials)
+        prim = [i for i, d in enumerate(dials) if d[2] >= max_r * 0.72]
+        prim.sort(key=lambda i: (-dials[i][2], dials[i][0]))
+        roles = [None] * len(dials)
+        if len(prim) >= 2:
+            a, b = sorted(prim[:2], key=lambda i: dials[i][0])
+            roles[a] = "speed"
+            roles[b] = "rpm"
+        else:
+            sp = prim[0]
+            roles[sp] = "speed"
+            rem = [i for i in range(len(dials)) if i != sp]
+            # Pick the largest remaining dial for RPM (preferring right side on ties).
+            rpm_i = max(rem, key=lambda i: (round(dials[i][2], 3), 1 if dials[i][0] > dials[sp][0] else 0))
+            roles[rpm_i] = "rpm"
+        aux_roles = ("fuel", "health", "volts", "boost")
+        ai = 0
+        for i in range(len(dials)):
+            if roles[i] is None:
+                roles[i] = aux_roles[ai % len(aux_roles)]
+                ai += 1
+        return [(roles[i], dials[i][0], dials[i][1], dials[i][2]) for i in range(len(dials))]
 
     def _load(self):
         self._ensure_art()
@@ -393,7 +429,7 @@ class Cockpit:
         else:
             self._ensure_art()
         _, scale_h, _ = self._plate_dims()
-        self._ensure_dials_cache(height * scale_h * 0.54)
+        self._ensure_dials_cache(height * scale_h)
         self.arms.render_pass(getattr(sim, "lik", 0), self.car, now, dt, sim.clock.dark)
 
     def mirror_pass(self, renderer, sim, selfie, night, wx, now, frame_time):
@@ -587,7 +623,7 @@ class Cockpit:
         rl.set_shader_value(self.glass, self.sill_loc, sill_buf, rl.SHADER_UNIFORM_FLOAT)
         controls = self._controls_plate(plate)
         if getattr(self, "_dials_rt", None) is None:
-            self._ensure_dials_cache(controls.height)
+            self._ensure_dials_cache(plate.height)
         rl.begin_mode_2d(cam2d)
         try:
             self._side_mirror(plate, tint)
@@ -617,10 +653,10 @@ class Cockpit:
             else:
                 rl.draw_rectangle_rounded(bezel, 0.20, 10, DIAL)
             self._mirrors(plate, tint)
-            if vehicles.ENGINE_SOUND[self.car.kind] == "engine_ev" and self.parts:
+            if (vehicles.ENGINE_SOUND[self.car.kind] == "engine_ev" or (not self.dials and self.screen_box is not None)) and self.parts:
                 self._digital_cluster(plate, clock, handbrake, now)
             else:
-                self._cluster(controls, clock, now, handbrake)
+                self._cluster(plate, controls, clock, now, handbrake)
             self._steering(controls, tint)
             self.arms.draw_overlay(controls, now, clock.dark)
         finally:
@@ -739,106 +775,208 @@ class Cockpit:
     def _digital_cluster(self, plate, clock, handbrake, now):
         car = self.car
         forward = car.vx * math.cos(car.h) + car.vy * math.sin(car.h)
-        gear = "R" if forward < -0.4 else "D"
-        box = self._box(plate, 0.288, self.sill + 0.040, 0.092, 0.056)
-        rl.draw_rectangle_rounded(box, 0.22, 10, DIAL)
-        size = max(10, int(box.height * 0.38))
-        font.draw_text(f"{car.speed * 3.6:.0f}   {gear}", int(box.x + size * 0.35), int(box.y + box.height * 0.12), size, rl.WHITE, True)
+        gear = "R" if forward < -0.4 else ("D" if vehicles.ENGINE_SOUND[car.kind] == "engine_ev" else str(self.gear))
+        if self.screen_box is not None:
+            u0, v0, u1, v1 = self.screen_box
+            pad_u = (u1 - u0) * 0.06
+            pad_v = (v1 - v0) * 0.08
+            box = self._box(plate, u0 + pad_u, v0 + pad_v, max(0.04, u1 - u0 - 2 * pad_u), max(0.03, v1 - v0 - 2 * pad_v))
+        else:
+            box = self._box(plate, self.cluster_u - 0.046, self.cluster_v - 0.028, 0.092, 0.056)
+        rl.draw_rectangle_rounded(box, 0.20, 10, rl.Color(14, 17, 20, 235))
+        size = max(10, int(box.height * 0.36))
+        sub = max(7, int(size * 0.58))
+        spd_txt = f"{car.speed * 3.6:.0f}"
+        font.draw_text(spd_txt, int(box.x + box.width * 0.10), int(box.y + box.height * 0.12), size, rl.WHITE, True)
+        font.draw_text("km/h", int(box.x + box.width * 0.10 + font.measure_text(spd_txt, size, True) + 4),
+                       int(box.y + box.height * 0.12 + size * 0.36), max(6, int(sub * 0.85)), rl.Color(150, 172, 188, 255))
+        font.draw_text(gear, int(box.x + box.width * 0.80), int(box.y + box.height * 0.14), size, WARM, True)
+        # Compact RPM / power bar across the middle of the digital screen
+        bar_x = box.x + box.width * 0.10
+        bar_y = box.y + box.height * 0.55
+        bar_w = box.width * 0.80
+        bar_h = max(3.0, box.height * 0.08)
+        rl.draw_rectangle_rec(rl.Rectangle(bar_x, bar_y, bar_w, bar_h), rl.Color(42, 48, 54, 255))
+        frac = min(1.0, max(0.0, (car.speed * 3.6 / self._speed_limit()) if vehicles.ENGINE_SOUND[car.kind] == "engine_ev" else (self.rpm / 6000.0)))
+        bar_col = rl.Color(235, 86, 62, 255) if frac > 0.82 else rl.Color(115, 212, 245, 255)
+        rl.draw_rectangle_rec(rl.Rectangle(bar_x, bar_y, bar_w * frac, bar_h), bar_col)
         blink = int(now * 3.2) % 2 == 0
         lights = " ".join(label for label, on in (
             ("<", car.indicator < 0 and blink), (">", car.indicator > 0 and blink),
             ("L", vehicles.headlights(car, clock.dark)), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
         ) if on)
-        font.draw_text(f"{car.fuel:.0%}  {lights}", int(box.x + size * 0.35), int(box.y + box.height * 0.56),
-                       max(7, int(size * 0.66)), rl.Color(130, 220, 247, 255), True)
+        font.draw_text(f"F {car.fuel:.0%}  +{car.health:.0f}%  {lights}", int(bar_x), int(box.y + box.height * 0.69),
+                       sub, rl.Color(138, 220, 245, 255), True)
 
-    def _ensure_dials_cache(self, h):
+    @staticmethod
+    def _draw_dial_face(x, y, r, role, speed_limit):
+        """Draw one static analog dial face centered at (x, y) with radius r."""
+        rl.draw_circle_v(rl.Vector2(x, y), r * 1.03, rl.Color(48, 46, 43, 255))
+        rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
+        if role in ("speed", "rpm"):
+            limit = speed_limit if role == "speed" else 6000
+            step = (40 if speed_limit > 200 else 20) if role == "speed" else 1000
+            label = "km/h" if role == "speed" else "rpm ×1000"
+            font_size = max(5, int(r * 0.21))
+            fs = max(5, int(font_size * 0.82))
+            for i in range(0, limit + 1, max(1, step // 4)):
+                a = math.radians(145 + 250 * i / limit)
+                dx, dy = math.cos(a), math.sin(a)
+                major = i % step == 0
+                start = r * (0.70 if major else 0.83)
+                col = rl.Color(230, 82, 60, 255) if role == "rpm" and i >= 5000 else WARM
+                rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
+                                max(0.7, r * (0.032 if major else 0.016)), col)
+                if major and r >= 16:
+                    s = str(i if role == "speed" else i // 1000)
+                    font.draw_text(s, int(x + dx * r * 0.54 - font.measure_text(s, font_size) / 2),
+                                   int(y + dy * r * 0.54 - font_size / 2), font_size, col)
+            if r >= 16:
+                font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.34), fs, WARM)
+        else:
+            # Compact analog auxiliary dial: fuel (F), health/temp (+), volts (V), or oil/boost (P)
+            lbl = {"fuel": "F", "health": "+", "volts": "V", "boost": "P"}.get(role, "")
+            fs = max(5, int(r * 0.34))
+            for i in range(9):
+                a = math.radians(170 + 200 * i / 8.0)
+                dx, dy = math.cos(a), math.sin(a)
+                major = i % 2 == 0
+                start = r * (0.64 if major else 0.78)
+                red = (role in ("fuel", "health") and i <= 1) or (role == "boost" and i >= 7)
+                col = rl.Color(235, 84, 60, 255) if red else WARM
+                rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.92, y + dy * r * 0.92),
+                                max(0.7, r * (0.048 if major else 0.025)), col)
+            if lbl:
+                font.draw_text(lbl, int(x - font.measure_text(lbl, fs) / 2), int(y + r * 0.24), fs, WARM)
+
+    def _dial_specs(self):
+        if self.dials:
+            return self.dials
+        # Fallback 2-dial layout when no circular recesses were detected (e.g. legacy wide-cabin.png).
+        return [("speed", None, None, 0.040), ("rpm", None, None, 0.040)]
+
+    def _ensure_dials_cache(self, plate_h):
         speed_limit = self._speed_limit()
-        key = int(round(h)), speed_limit
+        specs = self._dial_specs()
+        sig = tuple((role, round(r, 3)) for role, _, _, r in specs)
+        key = int(round(plate_h)), speed_limit, sig
         if getattr(self, "_dials_key", None) == key and getattr(self, "_dials_rt", None) is not None:
             return self._dials_rt
         if getattr(self, "_dials_rt", None) is not None:
             rl.unload_render_texture(self._dials_rt)
-        r = h * 0.074
-        pad = int(math.ceil(r * 1.15))
-        cell = pad * 2
-        rt = rl.load_render_texture(cell * 2, cell)
+        radii = [max(10.0, plate_h * r * 0.94) for _, _, _, r in specs]
+        pads = [int(math.ceil(r * 1.12)) for r in radii]
+        total_w = sum(p * 2 for p in pads)
+        max_h = max(p * 2 for p in pads)
+        rt = rl.load_render_texture(max(4, total_w), max(4, max_h))
         rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_BILINEAR)
-        font_size = max(6, int(h * 0.014))
-        fs = max(6, int(font_size * 0.85))
+        offsets = []
         rl.begin_texture_mode(rt)
         try:
             rl.clear_background(rl.BLANK)
-            step = 40 if speed_limit > 200 else 20
-            for idx, (limit, increment, label) in enumerate(((speed_limit, step, "km/h"), (6000, 1000, "rpm ×1000"))):
-                x, y = pad + idx * cell, pad
-                rl.draw_circle_v(rl.Vector2(x, y), r * 1.05, rl.Color(53, 51, 47, 255))
-                rl.draw_circle_v(rl.Vector2(x, y), r, DIAL)
-                for i in range(0, limit + 1, increment // 4):
-                    a = math.radians(145 + 250 * i / limit)
-                    dx, dy = math.cos(a), math.sin(a)
-                    major = i % increment == 0
-                    start = r * (0.72 if major else 0.84)
-                    col = rl.Color(230, 82, 60, 255) if idx == 1 and i >= 5000 else WARM
-                    rl.draw_line_ex(rl.Vector2(x + dx * start, y + dy * start), rl.Vector2(x + dx * r * 0.94, y + dy * r * 0.94),
-                                    max(0.7, h * (0.002 if major else 0.001)), col)
-                    if major:
-                        s = str(i if idx == 0 else i // 1000)
-                        font.draw_text(s, int(x + dx * r * 0.56 - font.measure_text(s, font_size) / 2),
-                                       int(y + dy * r * 0.56 - font_size / 2), font_size, col)
-                font.draw_text(label, int(x - font.measure_text(label, fs) / 2), int(y + r * 0.36), fs, WARM)
+            ox = 0
+            for (role, _, _, _), r, pad in zip(specs, radii, pads):
+                cell = pad * 2
+                cy = max_h * 0.5
+                self._draw_dial_face(ox + pad, cy, r, role, speed_limit)
+                offsets.append((ox, (max_h - cell) * 0.5, cell, pad, r))
+                ox += cell
         finally:
             rl.end_texture_mode()
         self._dials_rt = rt
         self._dials_key = key
-        self._dials_pad = pad
+        self._dials_slots = offsets
         return rt
 
     def _speed_limit(self):
         return max(120, 40 * math.ceil(vehicles.PERF[self.car.kind][0] * 3.6 / 40))
 
-    def _cluster(self, plate, clock, now, handbrake):
+    def _dial_value(self, role):
         car = self.car
-        h = plate.height
-        box = self._box
-        font_size = max(6, int(h * 0.014))
-        rt = self._dials_rt if getattr(self, "_dials_rt", None) is not None else self._ensure_dials_cache(h)
-        pad = self._dials_pad
-        cell = pad * 2
-        r = h * 0.074
-        draw_pad = pad * (h / max(1.0, self._dials_key[0]))
-        draw_cell = draw_pad * 2
-        for idx, (u, value, limit) in enumerate(((0.253, car.speed * 3.6, self._speed_limit()), (0.363, self.rpm, 6000))):
-            p = box(plate, u, 0.811, 0, 0)
-            x, y = p.x, p.y
-            src = rl.Rectangle(idx * cell, 0, cell, -cell)
-            rl.draw_texture_pro(rt.texture, src, rl.Rectangle(x - draw_pad, y - draw_pad, draw_cell, draw_cell), rl.Vector2(0, 0), 0.0, rl.WHITE)
-            a = math.radians(145 + 250 * min(1.0, max(0.0, value / limit)))
-            rl.draw_line_ex(rl.Vector2(x, y), rl.Vector2(x + math.cos(a) * r * 0.87, y + math.sin(a) * r * 0.87),
-                            max(1.0, h * 0.003), rl.Color(250, 91, 48, 255))
-            rl.draw_circle_v(rl.Vector2(x, y), max(1.4, h * 0.006), rl.Color(93, 70, 53, 255))
+        if role == "speed":
+            return min(1.0, max(0.0, (car.speed * 3.6) / self._speed_limit())), 145.0, 250.0
+        if role == "rpm":
+            return min(1.0, max(0.0, self.rpm / 6000.0)), 145.0, 250.0
+        if role == "fuel":
+            return min(1.0, max(0.0, car.fuel)), 170.0, 200.0
+        if role == "health":
+            return min(1.0, max(0.0, car.health / 100.0)), 170.0, 200.0
+        if role == "volts":
+            return min(1.0, max(0.0, 0.55 + 0.25 * (self.rpm / 6000.0))), 170.0, 200.0
+        return min(1.0, max(0.0, (self.rpm / 6000.0) * 0.85)), 170.0, 200.0
+
+    def _cluster(self, plate, controls, clock, now, handbrake):
+        car = self.car
+        ph = plate.height
+        rt = self._dials_rt if getattr(self, "_dials_rt", None) is not None else self._ensure_dials_cache(ph)
+        scale_k = ph / max(1.0, self._dials_key[0])
+        specs = self._dial_specs()
+        slots = getattr(self, "_dials_slots", ())
+        centers = []
+        for idx, (role, du, dv, dr) in enumerate(specs):
+            if idx >= len(slots):
+                break
+            ox, oy, cell, pad, r_cached = slots[idx]
+            if du is not None:
+                x = plate.x + du * plate.width
+                y = plate.y + dv * plate.height
+            else:
+                p = self._box(controls, 0.253 if idx == 0 else 0.363, 0.811, 0, 0)
+                x, y = p.x, p.y
+            draw_pad = pad * scale_k
+            draw_cell = draw_pad * 2
+            r = r_cached * scale_k
+            src = rl.Rectangle(ox, oy, cell, -cell)
+            rl.draw_texture_pro(rt.texture, src, rl.Rectangle(x - draw_pad, y - draw_pad, draw_cell, draw_cell),
+                                rl.Vector2(0, 0), 0.0, rl.WHITE)
+            frac, a0, sweep = self._dial_value(role)
+            a = math.radians(a0 + sweep * frac)
+            rl.draw_line_ex(rl.Vector2(x, y), rl.Vector2(x + math.cos(a) * r * 0.84, y + math.sin(a) * r * 0.84),
+                            max(1.0, r * 0.055), rl.Color(250, 91, 48, 255))
+            rl.draw_circle_v(rl.Vector2(x, y), max(1.3, r * 0.10), rl.Color(93, 70, 53, 255))
+            centers.append((role, x, y, r))
+        # Gear & indicator lamps placed cleanly between primary dials (or inside lower speedo on 1-dial dashes).
         forward = car.vx * math.cos(car.h) + car.vy * math.sin(car.h)
         gear = "R" if forward < -0.4 else str(self.gear)
-        p = box(plate, 0.309, 0.752, 0, 0)
-        size = max(9, int(h * 0.022))
-        font.draw_text(gear, int(p.x - font.measure_text(gear, size) / 2), int(p.y), size, WARM, True)
+        spd_c = next((c for c in centers if c[0] == "speed"), None)
+        rpm_c = next((c for c in centers if c[0] == "rpm"), None)
+        if spd_c is not None and rpm_c is not None and abs(rpm_c[1] - spd_c[1]) > (spd_c[3] + rpm_c[3]) * 0.95:
+            gx = (spd_c[1] + rpm_c[1]) * 0.5
+            gy = (spd_c[2] + rpm_c[2]) * 0.5
+            g_size = max(8, int(min(spd_c[3], rpm_c[3]) * 0.36))
+        elif spd_c is not None:
+            gx = spd_c[1]
+            gy = spd_c[2] + spd_c[3] * 0.52
+            g_size = max(8, int(spd_c[3] * 0.32))
+        else:
+            p = self._box(controls, 0.309, 0.77, 0, 0)
+            gx, gy, g_size = p.x, p.y, max(8, int(controls.height * 0.022))
+        font.draw_text(gear, int(gx - font.measure_text(gear, g_size) / 2), int(gy - g_size * 0.85), g_size, WARM, True)
         blink = int(now * 3.2) % 2 == 0
         states = (("<", car.indicator < 0 and blink, (131, 238, 120)),
                   (">", car.indicator > 0 and blink, (131, 238, 120)),
                   ("L", vehicles.headlights(car, clock.dark), (120, 209, 250)),
                   ("P", handbrake or car.braking, (253, 103, 70)),
                   ("H", car.honk_t > 0.88, (255, 215, 120)))
+        l_size = max(6, int(g_size * 0.68))
+        span = l_size * 1.15
+        lx0 = gx - span * 2.0
         for i, (label, active, rgb) in enumerate(states):
-            p = box(plate, 0.305 + (i % 2) * 0.0105, 0.789 + (i // 2) * 0.022, 0, 0)
-            font.draw_text(label, int(p.x - font.measure_text(label, font_size) / 2), int(p.y), font_size,
-                           rl.Color(*rgb, 255) if active else rl.Color(104, 96, 85, 255), True)
-        for i, (label, fraction) in enumerate((("F", car.fuel), ("+", car.health / 100.0))):
-            p = box(plate, 0.417, 0.789 + 0.036 * i, 0.025, 0.009)
-            font.draw_text(label, int(p.x), int(p.y - font_size * 0.48), font_size, WARM)
-            bar = rl.Rectangle(p.x + font_size, p.y, p.width, p.height)
-            rl.draw_rectangle_rec(bar, rl.Color(69, 62, 54, 255))
-            bar.width *= max(0.0, min(1.0, fraction))
-            rl.draw_rectangle_rec(bar, WARM if fraction > 0.2 else rl.Color(253, 103, 70, 255))
+            lx = lx0 + i * span
+            font.draw_text(label, int(lx - font.measure_text(label, l_size) / 2), int(gy + g_size * 0.15), l_size,
+                           rl.Color(*rgb, 255) if active else rl.Color(94, 88, 78, 255), True)
+        # If this vehicle has no analog fuel/health mini-dials, draw compact fuel/health bars cleanly underneath.
+        has_aux = any(r in ("fuel", "health") for r, _, _, _ in centers)
+        if not has_aux and spd_c is not None:
+            bw = max(24.0, spd_c[3] * 0.75)
+            bh = max(3.0, spd_c[3] * 0.09)
+            bx = gx - bw * 0.5
+            by = gy + g_size * 0.95
+            for i, (fraction, col_ok) in enumerate(((car.fuel, WARM), (car.health / 100.0, rl.Color(131, 238, 120, 255)))):
+                bar = rl.Rectangle(bx, by + i * (bh + 3), bw, bh)
+                rl.draw_rectangle_rec(bar, rl.Color(54, 49, 44, 255))
+                bar.width *= max(0.0, min(1.0, fraction))
+                rl.draw_rectangle_rec(bar, col_ok if fraction > 0.2 else rl.Color(253, 103, 70, 255))
 
     def _steering(self, plate, tint):
         car = self.car

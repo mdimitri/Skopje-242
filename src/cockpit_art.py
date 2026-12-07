@@ -231,6 +231,98 @@ def _detect_cluster(cabin, sill):
     return cluster_u, cluster_v
 
 
+def _detect_gauges(cabin, cu, cv, sill):
+    """Detect exact circular dial recesses [(u, v, r_in_ch), ...] or a flat digital screen box inside the binnacle."""
+    ch, cw = cabin.shape[:2]
+    x0 = max(0, int((cu - 0.15) * cw))
+    x1 = min(cw, int((cu + 0.15) * cw))
+    y0 = max(0, int(max(sill - 0.09, cv - 0.13) * ch))
+    y1 = min(ch, int(min(0.90, cv + 0.16) * ch))
+    roi = cabin[y0:y1, x0:x1]
+    s = 2
+    small = roi[::s, ::s]
+    sh, sw = small.shape[:2]
+    if sh < 16 or sw < 20:
+        return [], None
+    op = small[..., 3] > 200
+    if not op.any():
+        return [], None
+    luma = small[..., :3].mean(axis=2)
+    gx = ndimage.sobel(luma, axis=1)
+    gy = ndimage.sobel(luma, axis=0)
+    mag = np.hypot(gx, gy)
+    thr = max(6.0, float(np.percentile(mag[op], 68)))
+    ey, ex = np.where(op & (mag >= thr))
+    cands = []
+    if ex.size >= 20:
+        nx = gx[ey, ex] / np.maximum(mag[ey, ex], 1e-5)
+        ny = gy[ey, ex] / np.maximum(mag[ey, ex], 1e-5)
+        max_r = min(54, sh // 2)
+        yy_g, xx_g = np.ogrid[:sh, :sw]
+        for r in range(8, max_r):
+            acc = np.zeros((sh, sw), dtype=np.float32)
+            for sign in (-1.0, 1.0):
+                cx = np.rint(ex + sign * r * nx).astype(np.int32)
+                cy = np.rint(ey + sign * r * ny).astype(np.int32)
+                ok = (cx >= r // 2) & (cx < sw - r // 2) & (cy >= r // 2) & (cy < sh - r // 2)
+                np.add.at(acc, (cy[ok], cx[ok]), 1.0)
+            acc = ndimage.gaussian_filter(acc, sigma=1.1)
+            score_map = acc / (2.0 * np.pi * r)
+            mx = ndimage.maximum_filter(score_map, size=7)
+            min_sc = 0.036 if (r * s) / ch >= 0.036 else 0.052
+            py, px = np.where((score_map == mx) & (score_map >= min_sc))
+            for y, x in zip(py, px):
+                d2 = (xx_g - x) ** 2 + (yy_g - y) ** 2
+                inside = d2 <= (r * 0.72) ** 2
+                if inside.sum() < 12 or not op[inside].all():
+                    continue
+                if float(luma[inside].std()) > 11.5 or float(np.median(luma[inside])) > 125.0:
+                    continue
+                ring = (d2 >= (r * 0.85) ** 2) & (d2 <= (r * 1.15) ** 2)
+                if ring.any() and float(mag[ring].mean()) < float(mag[inside].mean()) * 1.45 + 3.5:
+                    continue
+                cands.append((float(score_map[y, x]), x, y, r))
+    cands.sort(key=lambda c: c[0] * (c[3] ** 0.38), reverse=True)
+    kept = []
+    for sc, x, y, r in cands:
+        if any(np.hypot(x - kx, y - ky) < max(r, kr) * 0.82 for _, kx, ky, kr in kept):
+            continue
+        kept.append((sc, x, y, r))
+        if len(kept) >= 6:
+            break
+    dials = [((x0 + x * s) / cw, (y0 + y * s) / ch, (r * s) / ch) for _, x, y, r in kept]
+    # Filter stray small knobs/switches outside the main dial cluster.
+    big = [d for d in dials if d[2] >= 0.039]
+    if not big:
+        dials = []
+    else:
+        bx0 = min(d[0] for d in big) - 0.095
+        bx1 = max(d[0] for d in big) + 0.095
+        by0 = min(d[1] for d in big) - 0.065
+        by1 = max(d[1] for d in big) + 0.065
+        dials = [d for d in dials if d[2] >= 0.039 or (bx0 <= d[0] <= bx1 and by0 <= d[1] <= by1)]
+        dials.sort(key=lambda d: d[0])
+    # Detect flat digital/LCD screen box inside the binnacle (used for EVs and non-dial clusters).
+    screen_box = None
+    flat = op & (mag < max(14.0, float(np.percentile(mag[op], 50)))) & (luma < 140.0)
+    flat = ndimage.binary_opening(flat, iterations=2)
+    flat = ndimage.binary_fill_holes(flat)
+    labels, n = ndimage.label(flat)
+    if n > 0:
+        counts = np.bincount(labels.ravel())
+        counts[0] = 0
+        lid = int(counts.argmax())
+        if counts[lid] >= 90:
+            yy, xx = np.where(labels == lid)
+            u0 = (x0 + float(xx.min()) * s) / cw
+            u1 = (x0 + float(xx.max() + 1) * s) / cw
+            v0 = (y0 + float(yy.min()) * s) / ch
+            v1 = (y0 + float(yy.max() + 1) * s) / ch
+            if (u1 - u0) >= 0.05 and (v1 - v0) >= 0.035:
+                screen_box = (u0, v0, u1, v1)
+    return dials, screen_box
+
+
 def _cabin(cabin):
     h, w = cabin.shape[:2]
     cabin[..., 3][cabin[..., 3] < 28] = 0
@@ -277,11 +369,23 @@ def _cabin(cabin):
         else:
             side_wins.append((0.0, 0.12, 0.16, sill) if channel == 0 else (0.84, 0.12, 1.0, sill))
     cluster_u, cluster_v = _detect_cluster(cabin, sill)
+    dials, screen_box = _detect_gauges(cabin, cluster_u, cluster_v, sill)
+    if dials:
+        # Refine cluster_u/cluster_v to the horizontal center of the primary dials so the steering wheel aligns too.
+        max_r = max(d[2] for d in dials)
+        prim = [d for d in dials if d[2] >= max_r * 0.70]
+        cluster_u = float(np.mean([d[0] for d in prim]))
+        cluster_v = float(np.mean([d[1] for d in prim]))
+    elif screen_box is not None:
+        cluster_u = (screen_box[0] + screen_box[2]) * 0.5
+        cluster_v = (screen_box[1] + screen_box[3]) * 0.5
     layout = {
         "ws_top": max(0.06, min(0.20, ws_top)),
         "cluster_u": cluster_u,
         "cluster_v": cluster_v,
         "side_wins": (side_wins[0], side_wins[1]),
+        "dials": dials,
+        "screen_box": screen_box,
     }
     return _texture(cabin), max(0.35, min(0.58, sill)), _texture(mask), layout
 
