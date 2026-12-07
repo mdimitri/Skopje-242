@@ -13,6 +13,7 @@ import birdart
 import characterart
 import fx
 import gl3d
+import grass
 import farview
 import modelpool
 import weaponart
@@ -1081,6 +1082,8 @@ class Renderer:
                     rl.rl_draw_render_batch_active()
                     rl.rl_enable_depth_mask()
             self.drawn_meshes = nm
+            if lod and show_meshes and not mirror and st.detail > 0:
+                grass.draw(cam, st, w, t, st.detail)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)

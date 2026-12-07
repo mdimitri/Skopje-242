@@ -3149,8 +3149,6 @@ def main():
                     rl.draw_circle_v(sp_, sh * (0.008 + 0.005 * slow_), rl.Color(min(255, sr_ + 25), min(255, sg_ + 28), min(255, sb_ + 28), 245))
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
-                if not street_on or wx.rain > 0.05:
-                    selfie.haze(sf_hy, sim.clock.dark, sw, wx.rain, wx.cloud)
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
             if dof_on:
@@ -3293,6 +3291,7 @@ def main():
                         gps_on_ = sim.mission_gps.toggle(sim)
                         hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
         finally:
+            present.set_dark(sim.clock.dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:
                 guard.run("faces check", faces.verify, present.dest, present.rt.texture.width, present.rt.texture.height)

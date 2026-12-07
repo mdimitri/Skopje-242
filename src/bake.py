@@ -13,6 +13,7 @@ import pyray as rl
 
 from gfx import disc, fill_tris, quad, rect_rot, seg
 import gl3d
+import grass
 import surfacepack
 import treegen
 
@@ -377,6 +378,7 @@ class Streamer:
         self.stale = set()                       # chunks whose meshes are redone (a prop broke) while the old ones keep drawing
         self.detail = 2                          # the ДЕТАЛИ setting (main.py): 0 leaves out facade relief, 0-1 the clutter
         self.ground = {}      # key -> [rt, last_used]
+        self.grass = {}       # key -> static sprited grass VBO Model (or None)
         self.meshes = {}      # key -> [{mat: model}, last_used]
         self.bad = set()
         if getattr(world, "version", 0) >= TREES_FROM:
@@ -474,6 +476,10 @@ class Streamer:
         rl.set_texture_wrap(rt.texture, rl.TEXTURE_WRAP_CLAMP)
         old = self.ground.get(key)
         self.ground[key] = [rt, self.frame, self._ground_model(key, rt)]
+        old_g = self.grass.pop(key, None)
+        if old_g is not None:
+            gl3d.free_model(old_g)
+        self.grass[key] = grass.build_chunk(self.world, key, rt, self.detail)
         self.baked += 1
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
@@ -766,6 +772,9 @@ class Streamer:
                     self.pool.append(e[0])
                     gl3d.free_model(e[2])
                     del self.ground[key]
+                    gm = self.grass.pop(key, None)
+                    if gm is not None:
+                        gl3d.free_model(gm)
         if len(self.meshes) > self.max_mesh:
             for key, e in sorted(self.meshes.items(), key=lambda kv: kv[1][1])[: len(self.meshes) - self.max_mesh]:
                 if e[1] < self.frame - 2:
@@ -817,6 +826,9 @@ class Streamer:
                 self.pool.append(e[0])
                 gl3d.free_model(e[2])
                 del self.ground[key]
+                gm = self.grass.pop(key, None)
+                if gm is not None:
+                    gl3d.free_model(gm)
 
     def _flush_decals(self):
         if not self.pending:

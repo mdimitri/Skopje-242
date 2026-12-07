@@ -184,7 +184,8 @@ vec4 surfaceCell(vec2 uv, vec2 dx, vec2 dy, float family, vec2 cell){
 vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   float footprint = max(length(dx), length(dy)) * 480.0;
-  strength *= 1.0 - smoothstep(6.0, 14.0, footprint);
+  float nearFade = 1.0 - smoothstep(5.0, 16.0, footprint);
+  strength *= max(nearFade, 0.42);
   if (strength <= 0.001) return vec4(0.5);
   // Two smooth, incommensurate warps break up the regular patch grid.
   vec2 p = world / 22.0;
@@ -196,7 +197,9 @@ vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
   vec4 b = surfaceCell(uv, dx, dy, family, cell + vec2(1.0, 0.0));
   vec4 c = surfaceCell(uv, dx, dy, family, cell + vec2(0.0, 1.0));
   vec4 d = surfaceCell(uv, dx, dy, family, cell + vec2(1.0, 1.0));
-  return mix(vec4(0.5), mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y), strength);
+  vec4 s_ = mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
+  s_.rgb = clamp(0.5 + (s_.rgb - 0.5) * 1.72, 0.06, 0.96);
+  return mix(vec4(0.5), s_, strength);
 }
 vec4 objectSample(vec2 uv, float family, float variant){
   vec2 dx = dFdx(uv), dy = dFdy(uv);

@@ -3950,14 +3950,23 @@ float sunShadow(vec3 p, vec3 n){
   float occ = dot(vec4(lessThan(d, vec4(z))), vec4(0.25));
   return shd.x * edge * k * occ;
 }
-vec3 shade(vec3 c, float s){ return c * (1.0 - s * vec3(0.42, 0.37, 0.24)); }     // shadow: darker and a little blue
-// rough: 0 = mirror (glass, wet water), 1 = chalk. Relights the baked colour for the bumped normal and adds the sun glint.
+vec3 shade(vec3 c, float s){ return c * (1.0 - s * vec3(0.48, 0.40, 0.25)); }     // shadow: darker and cool-sky tinted
+// rough: 0 = mirror (glass, wet water), 1 = chalk. Relights the baked colour for the bumped normal, adds hemisphere bounce & sun glint.
 vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   float sk = clamp(shd.x / 0.92, 0.0, 1.0);                       // how much real sun there is: no relief relight or glint at night
   float d = 0.55 * (dot(nb, SUNL) - dot(n, SUNL)) * sk;
   c *= 1.0 + k * d / (0.52 + 0.55 * max(dot(n, SUNL), 0.0));
   float sm = 1.0 - rough;
   float spec = pow(max(dot(nb, SUNH), 0.0), mix(6.0, 120.0, sm * sm)) * sm * sm * 0.9 * sk;
+  // Hemisphere sky/ground indirect fill + directional sun warmth (adapts smoothly to dusk/night)
+  float darkK = hazeInfo.z;
+  float hemi = nb.y * 0.5 + 0.5;
+  vec3 skyAmb = mix(vec3(0.92, 0.99, 1.10), mix(wetSkyH * 1.15, vec3(0.76, 0.84, 1.08), darkK), clamp(darkK * 1.6, 0.0, 1.0));
+  vec3 grdAmb = mix(vec3(0.76, 0.71, 0.64), vec3(0.62, 0.64, 0.72), darkK);
+  vec3 ambTint = mix(grdAmb, skyAmb, hemi);
+  float wrapSun = clamp((dot(nb, SUNL) + 0.25) / 1.25, 0.0, 1.0);
+  vec3 sunTint = mix(vec3(1.08, 1.03, 0.96), SUNCOL * 1.12, clamp(1.0 - SUNL.y * 1.4, 0.0, 0.75));
+  c *= mix(ambTint * mix(0.90, 0.96, darkK), sunTint, wrapSun * 0.68 * sk * (1.0 - 0.75 * darkK));
   return c + SUNCOL * spec * k;
 }
 // Realistic 3-octave organic puddle noise (pure math, zero texture fetches).
@@ -4036,8 +4045,18 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   }
   return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.34 * wetInfo.y * puddle);
 }
-// Isotropic 3D radial distance fog for rain haze and Skopje smog: thickens equally in every look direction.
+// Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
 vec3 rainHaze(vec3 c, float dist) {
+  // True 3D aerial perspective driven by live sky horizon colour, SUNCOL temperature, and dark factor
+  {
+    vec3 vd = normalize(wp - wetView);
+    float dAir = max(0.0, dist - 22.0);
+    float hFall = exp(-max(0.0, wp.y - 10.0) * 0.0040);
+    float fog = clamp((1.0 - exp(-dAir * 0.00185 * (0.45 + 0.55 * hFall))) * (1.0 - 0.68 * hazeInfo.z), 0.0, 0.76);
+    float sunAmt = pow(max(dot(vd, SUNL), 0.0), 4.0) * (1.0 - 0.85 * hazeInfo.z);
+    vec3 airCol = mix(wetSkyH * mix(0.96, 0.65, hazeInfo.z), mix(wetSkyH, SUNCOL, 0.65), sunAmt * 0.75);
+    c = mix(c, airCol, fog);
+  }
   float d = max(0.0, dist - 22.0);
   if (hazeInfo.x > 0.01) {
     float sf = clamp(1.0 - exp(-d * 0.0042 * hazeInfo.x), 0.0, 0.78);
@@ -4111,15 +4130,39 @@ void main(){
   float grass = clamp((base.g - max(base.r, base.b)) * 8.0, 0.0, 1.0);
   float k = max(max(ground, grass), 0.3);                          // roads keep a light asphalt grain
   if (generatedSurfaces != 0) k *= 0.45;
-  vec3 c = base.rgb * mix(1.0, lit * (0.88 + 0.24 * d.g), k);
+  vec3 baseAdj = base.rgb;
+  // Natural Balkan meadow grass (replace neon cartoon lime with rich olive/meadow greens)
+  if (grass > 0.01) {
+    vec3 natGrass = vec3(baseAdj.r * 0.76 + 0.02, baseAdj.g * 0.74, baseAdj.b * 0.64);
+    float dry = _pnVal(wpos * 0.018 + vec2(3.1, -4.7)) * 0.65 + _pnVal(wpos * 0.055) * 0.35;
+    natGrass = mix(natGrass * vec3(0.86, 0.94, 0.80), natGrass * vec3(1.12, 1.00, 0.76), smoothstep(0.35, 0.78, dry));
+    baseAdj = mix(baseAdj, natGrass, grass);
+  }
+  // Natural compacted Balkan soil/dirt (replace chalky peach beige with earthy warm loam/gravel)
+  if (ground > 0.01) {
+    float loam = _pnVal(wpos * 0.022 + vec2(-5.4, 8.2)) * 0.6 + _pnVal(wpos * 0.09) * 0.4;
+    vec3 natDirt = mix(vec3(0.46, 0.41, 0.34), vec3(0.60, 0.54, 0.44), loam);
+    baseAdj = mix(baseAdj, natDirt, ground * 0.88);
+  }
+  vec3 c = baseAdj * mix(1.0, lit * (0.88 + 0.24 * d.g), k);
   if (ground > 0.0) {                                              // dirt / ochre-green patches: only on bare ground (texture fetches skipped elsewhere)
     float big = texture(texture1, wpos / 41.0).b;                  // large patches of dirt / worn ground
     float big2 = w.b;                                              // the 53 m warp sample doubles as the second, incommensurate patch scale
     float macro = texture(texture1, mat2(0.6, 0.8, -0.8, 0.6) * wpos / 211.0 + 0.3).b;
     c = mix(c, c * vec3(0.93, 0.88, 0.8), ground * smoothstep(0.55, 0.8, big * 0.55 + big2 * 0.45) * 0.8);   // dirt patches
-    c *= mix(vec3(1.0), mix(vec3(1.08, 0.97, 0.78), vec3(0.84, 1.04, 0.82), smoothstep(0.3, 0.7, macro)), ground * 0.85);   // dry ochre ... fresh green stretches
+    c *= mix(vec3(1.0), mix(vec3(1.04, 0.98, 0.90), vec3(0.90, 0.93, 0.84), smoothstep(0.3, 0.7, macro)), ground * 0.42);
   }
   c = mix(c, c * vec3(0.8, 0.95, 0.75), grass * d.a * 0.6);                           // grass blades
+  // Dual-octave macro terrain detail (22 m + 78 m rotated) that stays crisp at 30-400 m
+  if (grass > 0.05 || ground > 0.05) {
+    float m1 = _pnVal(wpos * 0.045 + vec2(1.7, -3.1));
+    float m2 = _pnVal(mat2(0.8, -0.6, 0.6, 0.8) * wpos * 0.14 + vec2(9.2, 4.4));
+    float m3 = _pnVal(wpos * 0.42 - vec2(4.1, 7.8));
+    float macroMod = (m1 * 0.45 + m2 * 0.35 + m3 * 0.20) - 0.5;
+    c *= 1.0 + macroMod * (0.34 * max(grass, ground));
+    vec3 varTint = mix(vec3(0.92, 0.96, 0.88), vec3(1.08, 1.00, 0.88), m1);
+    c *= mix(vec3(1.0), varTint, 0.55 * max(grass, ground));
+  }
   float lum = dot(base.rgb, vec3(0.333));
   float grey = 1.0 - clamp((max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b))) * 9.0, 0.0, 1.0);
   float paved = grey * (1.0 - grass) * (1.0 - ground);                                 // asphalt and concrete: cracks and patches
@@ -4137,10 +4180,16 @@ void main(){
   if (generatedSurfaces != 0) {
     float asphalt = grey * (1.0 - smoothstep(0.47, 0.59, lum));
     float paving = (1.0 - smoothstep(0.025, 0.085, distance(base.rgb, vec3(0.72, 0.70, 0.66)))) * (1.0 - ground);
-    float plants = smoothstep(0.01, 0.12, base.g - max(base.r, base.b));
-    float soil = max(ground, smoothstep(0.04, 0.17, base.r - base.b) *
-                             smoothstep(0.005, 0.09, base.r - base.g) *
-                             smoothstep(0.025, 0.09, base.g - base.b));
+    // Organic noise-warped grass-to-dirt edge blending (breaks up blurry 4 px/m chunk edges)
+    float edgeN = (_pnVal(wpos * 0.48) * 0.62 + _pnVal(wpos * 1.65 + 7.3) * 0.38) - 0.5;
+    float gDelta = (base.g - max(base.r, base.b)) + edgeN * 0.075;
+    float plants = smoothstep(0.015, 0.085, gDelta);
+    float soil = max(smoothstep(0.02, 0.14, 0.16 - distance(base.rgb, GROUND) + edgeN * 0.06),
+                     smoothstep(0.04, 0.17, base.r - base.b) *
+                     smoothstep(0.005, 0.09, base.r - base.g) *
+                     smoothstep(0.025, 0.09, base.g - base.b));
+    float transBand = plants * (1.0 - plants) * 4.0;
+    c = mix(c, c * mix(vec3(0.82, 0.77, 0.68), vec3(0.86, 0.94, 0.78), smoothstep(-0.15, 0.18, edgeN)), transBand * 0.65 * (1.0 - wet));
     float family = asphalt >= paving ? 0.0 : 1.0;
     float coverage = max(asphalt, paving);
     if (plants > coverage) { family = 2.0; coverage = plants; }
@@ -4161,20 +4210,69 @@ void main(){
     float r1 = texture(texture1, wpos / 9.0 + vec2(time * 0.031, time * 0.012)).r;
     float r2 = texture(texture1, wpos / 6.0 - vec2(time * 0.019, -time * 0.027)).r;
     float wave = r1 + r2 - 1.0;
-    vec3 wc = base.rgb * (1.0 + wave * 0.22) + vec3(0.9, 0.95, 1.0) * smoothstep(0.38, 0.5, wave) * 0.25;
-    c = mix(c, wc, wet);
+    float r3 = _pnVal(wpos * 0.95 + vec2(time * 0.18, -time * 0.12));
+    float wave2 = wave * 0.65 + (r3 - 0.5) * 0.45;
+    float dkW = hazeInfo.z;
+    vec3 Vw = normalize(wetView - wp);
+    vec3 Nw = normalize(vec3(dFdx(wave2) * 5.2, 1.0, dFdy(wave2) * 5.2));
+    float nvW = max(dot(Nw, Vw), 0.0);
+    float fresnelW = 0.04 + 0.96 * pow(1.0 - nvW, 4.2);
+    vec3 Rw = reflect(-Vw, Nw);
+    vec3 skyRefl = mix(wetSkyH * 1.08, wetSkyZ * 1.05, pow(clamp(Rw.y, 0.0, 1.0), 0.55));
+    float clW = _pnVal(Rw.xz / (max(Rw.y, 0.05) + 0.22) * 0.65 + wp.xz * 0.008);
+    skyRefl = mix(skyRefl, mix(vec3(0.92, 0.93, 0.94), wetSkyH * 1.25, clamp(dkW * 1.5, 0.0, 1.0)), smoothstep(0.45, 0.78, clW) * 0.48 * (1.0 - 0.75 * dkW));
+    if (dkW > 0.15) {
+      float citySpark = smoothstep(0.54, 0.88, _pnVal(wp.xz * 0.11 + Rw.xz * 1.8));
+      vec3 cityCol = mix(vec3(1.0, 0.62, 0.24), vec3(0.50, 0.76, 1.0), _pnVal(wp.xz * 0.06));
+      skyRefl += cityCol * citySpark * dkW * 0.55;
+    }
+    vec3 deepCol = mix(vec3(0.11, 0.21, 0.24), vec3(0.03, 0.05, 0.09), dkW);
+    vec3 shallowCol = mix(vec3(0.22, 0.30, 0.26), vec3(0.06, 0.09, 0.13), dkW);
+    float bankEdge = smoothstep(0.96, 0.25, wet);
+    vec3 waterCol = mix(deepCol, shallowCol, bankEdge);
+    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.92 + 0.14, 0.0, 0.92));
+    vec3 Hw = normalize(SUNL + Vw);
+    float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.45 + pow(max(dot(Nw, Hw), 0.0), 18.0) * 0.16;
+    waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);
+    c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet));
     wh = wave * 0.5 + 0.5;
   }
   {
     float fadeb = 1.0 - smoothstep(40.0, 130.0, gl_FragCoord.z / gl_FragCoord.w);          // relief only up close
     vec3 n0 = geoN(wp);
+    // Slope-dependent dry earth, gravel & stratified limestone exposure on hillsides and embankments
+    float slope = 1.0 - clamp(n0.y, 0.0, 1.0);
+    float slopeN = (_pnVal(wpos * 0.24) * 0.6 + _pnVal(wpos * 0.85 + 3.7) * 0.4) - 0.5;
+    float screeMask = smoothstep(0.06, 0.24, slope + slopeN * 0.06) * (1.0 - wet) * (1.0 - paved);
+    float rockMask  = smoothstep(0.18, 0.42, slope + slopeN * 0.08) * (1.0 - wet) * (1.0 - paved);
+    if (screeMask > 0.01) {
+      float strata = 0.85 + 0.28 * sin(wp.y * 3.8 + _pnVal(wpos * 0.5) * 4.2);
+      float gritS = _pnVal(wpos * 2.1 + wp.y * 1.4);
+      vec3 dryEarth = vec3(0.47, 0.41, 0.33) * (0.86 + 0.28 * gritS);
+      vec3 limestone = vec3(0.52, 0.50, 0.46) * strata * (0.84 + 0.30 * gritS);
+      c = mix(c, dryEarth, screeMask * 0.72);
+      c = mix(c, limestone, rockMask * 0.82);
+      materialBump *= 1.0 + rockMask * 1.8;
+    }
     float hb = mix(d.r, wh, wet);
     float strg = mix(mix(0.10, 0.05, grass), 0.012, wet);
     if (generatedSurfaces != 0) strg *= mix(0.45, 1.0, wet);
     vec3 nb = bumpN(wp, n0, hb, strg * 1.25);
     if (generatedSurfaces == 2){
       c *= mix(vec3(1.0), material.rgb * 2.0, mix(1.0, 0.32, wet));
-      nb = surfaceNormal(wp, nb, material.a, materialBump);
+      // Micro-relief normal boost + height-derived cavity AO + sunlit grazing grass sheen
+      float aoScale = mix(1.0, 2.8, max(grass, ground));
+      nb = surfaceNormal(wp, nb, material.a, materialBump * aoScale);
+      float cavAO = mix(0.62, 1.18, smoothstep(0.14, 0.84, material.a));
+      c *= mix(1.0, cavAO, max(grass, ground) * (1.0 - wet) * 0.92);
+      if (grass > 0.05 && wet < 0.2) {
+        vec3 Vg = normalize(wetView - wp);
+        float graze = pow(1.0 - max(dot(n0, Vg), 0.0), 2.2);
+        float backLit = pow(max(dot(-Vg, SUNL), 0.0), 2.2);
+        float bladeTip = smoothstep(0.38, 0.86, material.a);
+        vec3 fuzzCol = vec3(0.76, 0.80, 0.42) * SUNCOL;
+        c += fuzzCol * grass * bladeTip * (0.24 * graze + 0.18 * backLit) * clamp(shd.x / 0.92, 0.0, 1.0);
+      }
     }
     float rough = mix(mix(0.92, 0.97, grass), 0.86, paved);                                // grass / dirt chalky, asphalt a little tighter
     rough = mix(rough, 0.12, wet);                                                         // water: glossy
@@ -4225,6 +4323,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
              * (1.0 - smoothstep(0.06, 0.14, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))))
              * flatSurface;                                       // warm pale concrete: sidewalks, islands and ramps
   float grass = smoothstep(0.05, 0.105, base.g - max(base.r, base.b)) * flatSurface;
+  if (grass > 0.01) c = mix(c, vec3(c.r * 0.76 + 0.02, c.g * 0.74, c.b * 0.64), grass);
   vec4 grain = texture(texture1, wpos / 2.3);
   float detailStrength = generatedSurfaces == 0 ? 1.0 : 0.65;
   c *= 1.0 + detailStrength * ((0.24 * road + 0.34 * grass) * (grain.r - 0.5) - 0.14 * grass * grain.a);
@@ -4376,6 +4475,8 @@ void main(){
   c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
   c = shade(c, sunShadow(wp, nrm));
   c = rainHaze(c, length(wp - wetView));
+  float ge = max(0.0, c.g - max(c.r, c.b));
+  c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
   finalColor = vec4(c, 1.0);
 }"""
 _bld = None
@@ -4457,6 +4558,8 @@ void main(){
   if (base.a < 0.45 || wp.y > cut) discard;
   c = shade(c, sunShadow(wp, nrm));
   c = rainHaze(c, length(wp - wetView));
+  float ge = max(0.0, c.g - max(c.r, c.b));
+  c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
   finalColor = vec4(c, 1.0);
 }"""
 _tree = None
