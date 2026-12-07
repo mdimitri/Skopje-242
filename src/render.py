@@ -1083,7 +1083,7 @@ class Renderer:
                     rl.rl_enable_depth_mask()
             self.drawn_meshes = nm
             if lod and show_meshes and not mirror and st.detail > 0:
-                grass.draw(cam, st, w, t, st.detail)
+                grass.draw(cam, st, w, t, st.detail, fr)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)
