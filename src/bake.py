@@ -534,6 +534,21 @@ class Streamer:
                     gl3d.apply_building_detail(m, mat)               # facade / roof relief towards the sun, grit, streaks
                 surfacepack.bind(m)
                 out[mat] = m
+                if mat == 3 and not lite and len(pos) >= 3:
+                    # Shadow-only proxy (mat 23): elevated street furniture (bus stops, gantries, signs, lamps, bridge decks)
+                    # extracted from mat 3 without flat road asphalt so roads never self-shadow.
+                    tris = pos[:len(pos) - len(pos) % 3].reshape(-1, 3, 3)
+                    tri_x = tris[:, :, 0].mean(axis=1)
+                    tri_z = tris[:, :, 2].mean(axis=1)
+                    g_tri = self.world.th_v(tri_x, tri_z)
+                    elev = tris[:, :, 1].max(axis=1) > g_tri + 0.50
+                    if elev.any():
+                        sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
+                        su = np.zeros((len(sp), 2), dtype=np.float32)
+                        sc = np.full((len(sp), 4), 255, dtype=np.uint8)
+                        sm = gl3d.make_model(sp, su, sc)
+                        if sm is not None:
+                            out[23] = sm
         del self._part[key]
         self.stale.discard(key)
         old = self.meshes.get(key)

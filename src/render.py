@@ -1038,7 +1038,7 @@ class Renderer:
                 st_frame = st.frame
                 for key, e in self._visible_meshes(st, fr, rect):
                     for mat, m in e[0].items():
-                        if mat == 22:
+                        if mat in (22, 23):
                             continue
                         if mat == 6:
                             decals.append(m)
