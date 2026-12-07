@@ -40,7 +40,7 @@ TRANSITION_S = 0.70
 ASPECT = 1672.0 / 941.0
 FOVY = 48.0
 TAN_HALF_Y = math.tan(math.radians(FOVY * 0.5))
-ARM_PAD = 1.75
+ARM_PAD = 1.65
 FOVY_CAM = math.degrees(2.0 * math.atan(ARM_PAD * TAN_HALF_Y))
 WHEEL_Z = -0.65
 WHEEL_U, WHEEL_V = 0.311, 0.949
@@ -418,7 +418,7 @@ def build_hero_arm_mesh(lik_idx):
                 rx *= 1.05
                 rz *= 1.05
             rings.append((pt, I, rx, rz, col, tile, b0, b1, wb))
-        chunks.append(_loft_skinned(rings, sides=16, cap_start=True, cap_end=False))
+        chunks.append(_loft_skinned(rings, sides=24, cap_start=True, cap_end=False))
 
         # Fitka's wristband on right forearm
         if style["wristband"] and side == 1:
@@ -465,7 +465,7 @@ def build_hero_arm_mesh(lik_idx):
             (wr + np.array([0.0, palm_len, 0.0], np.float32),                I, palm_w * 1.00, palm_t * 0.92, hand_col, 7, b_pa, b_pa, 0.0),
             (wr + np.array([0.0, palm_len * 1.08, 0.0], np.float32),         I, palm_w * 0.65, palm_t * 0.45, hand_col, 7, b_pa, b_pa, 0.0),
         ]
-        chunks.append(_loft_skinned(palm_rings, sides=16, cap_start=False, cap_end=True))
+        chunks.append(_loft_skinned(palm_rings, sides=20, cap_start=False, cap_end=True))
 
         # 5 articulated fingers (4 x 3-segment + 1 x 2-segment thumb)
         finger_defs = (
@@ -500,7 +500,7 @@ def build_hero_arm_mesh(lik_idx):
             tip_r = base_r * (1.0 - 0.15 * len(slens))
             for f_step, r_mul in ((0.45, 0.72), (0.85, 0.30)):
                 f_rings.append((p + np.array([0.0, tip_r * f_step, 0.0], np.float32), I, tip_r * r_mul, tip_r * r_mul * 0.82, hand_col, 7, last_b, last_b, 0.0))
-            chunks.append(_loft_skinned(f_rings, sides=10, cap_start=True, cap_end=True))
+            chunks.append(_loft_skinned(f_rings, sides=14, cap_start=True, cap_end=True))
 
             # Sculpted dorsal fingernail plate (longer + painted for female heroes, subtle natural for bare males)
             if nail_col is not None:
@@ -515,7 +515,7 @@ def build_hero_arm_mesh(lik_idx):
                     (n_start * 0.12 + n_tip * 0.88 + np.array([0.0, 0.0, z_off * 0.92], np.float32), I, n_w * (0.76 if style["female"] else 0.82), n_t * 0.78, nail_col, 0, last_b, last_b, 0.0),
                     (n_tip + np.array([0.0, 0.0, z_off * 0.74], np.float32), I, n_w * 0.32, n_t * 0.42, nail_col, 0, last_b, last_b, 0.0),
                 ]
-                nail_chunks.append(_loft_skinned(n_rings, sides=8, cap_start=True, cap_end=True))
+                nail_chunks.append(_loft_skinned(n_rings, sides=10, cap_start=True, cap_end=True))
 
     # Cigarette mesh on bone "cig" (local +Y along cigarette, anchor at 0)
     b_cig = BONE_ID["cig"]
@@ -961,10 +961,10 @@ class CockpitArms:
 
     def _ensure_gpu(self):
         if self.rt is None:
-            self.rt = rl.load_render_texture(768, 432)
+            self.rt = rl.load_render_texture(1920, 1080)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
         if self.ped_tex is None:
-            size = characterart.ATLAS_SIZES[2]
+            size = 1024
             pixels = characterart.atlas(size)
             img = rl.Image()
             img.data = ffi.from_buffer(pixels)
@@ -972,7 +972,8 @@ class CockpitArms:
             img.mipmaps = 1
             img.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
             self.ped_tex = rl.load_texture_from_image(img)
-            rl.set_texture_filter(self.ped_tex, rl.TEXTURE_FILTER_BILINEAR)
+            rl.gen_texture_mipmaps(ffi.addressof(self.ped_tex))
+            rl.set_texture_filter(self.ped_tex, rl.TEXTURE_FILTER_TRILINEAR)
 
     def _free_model(self):
         if self.model is not None:

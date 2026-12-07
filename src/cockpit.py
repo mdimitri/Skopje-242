@@ -15,7 +15,7 @@ YUGO = vehicles.IDS.index("Zastava Yugo")
 GOLF = vehicles.IDS.index("Golf Dvojka")
 INTERIORS = {YUGO, GOLF} | cockpit_art.SHEETS.keys()
 TOP, CHASE, INSIDE = range(3)
-BASE_FOV = 62.0
+BASE_FOV = 68.0
 LOOK_LIMIT = math.radians(20)
 ASPECT = 1672 / 941
 PIVOTS = (0.32, 0.64)
@@ -31,8 +31,9 @@ GLASS_FS = """#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
-uniform vec4 glass; // time, rain deposited on glass, wiper cycle, wear
-uniform vec4 sun;   // position in plate UV, flare intensity, aspect-correct viewport center x
+uniform vec4 glass;  // time, rain deposited on glass, wiper cycle, wear
+uniform vec4 sun;    // position in plate UV, flare intensity, aspect-correct viewport center x
+uniform vec4 sunCol; // sun colour temperature RGB, w = low-sun sunset factor (0..1)
 uniform float sill;
 out vec4 finalColor;
 
@@ -50,6 +51,18 @@ float wipe(vec2 p, float pivot) {
     if (glass.z > 0.72 - crossed) crossed = 0.72 - crossed;
     float age = fract(glass.z - crossed);
     return mix(0.06, 1.0, smoothstep(0.03, 0.75, age));
+}
+float wiperArcWear(vec2 p, float pivot) {
+    vec2 d = vec2((p.x - pivot) * 1.777, sill - p.y) * (0.658 / sill);
+    float r = length(d);
+    float u = (atan(d.y, d.x) - 0.11) / 1.65;
+    if (r < 0.21 || r > 0.495 || u < 0.0 || u > 1.0) return 0.0;
+    float band = smoothstep(0.21, 0.25, r) * (1.0 - smoothstep(0.465, 0.495, r));
+    // Concentric fine rubber-blade arc tracks + slight grit buildup near outer arc tip.
+    float ringId = floor(r * 240.0);
+    float track = step(0.76, hash(vec2(ringId, pivot * 37.0))) * (1.0 - abs(fract(r * 240.0) - 0.5) * 2.0);
+    float outerRim = smoothstep(0.44, 0.488, r) * (1.0 - smoothstep(0.488, 0.495, r)) * 0.45;
+    return band * (0.35 * track + outerRim) * smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.92, u);
 }
 float drops(vec2 p, float cols, float speed, float seed, float density) {
     // Non-uniform per-column speed, stick-slip slide, horizontal wobble, and varied drop radii break any grid feel.
@@ -95,17 +108,30 @@ void main() {
     if (plate.a >= 0.999) { finalColor = plate; return; }
     if (p.y > sill + 0.012 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
     vec2 glassP = p * vec2(1.777, 1.0);
-    float edge = smoothstep(0.22, 0.62, abs(p.x - 0.5))
-               + 0.5 * smoothstep(0.4, 0.65, p.y);
-    vec2 scratches = glassP * vec2(66.0, 45.0);
-    vec2 cell = floor(scratches);
-    vec2 f = fract(scratches) - 0.5;
-    float a = hash(cell + 3.0) * 3.14159;
-    vec2 d = vec2(dot(f, vec2(cos(a), sin(a))), dot(f, vec2(-sin(a), cos(a))));
-    float fine = step(0.87, hash(cell)) * (1.0 - smoothstep(0.012, 0.047, abs(d.y)))
-               * (1.0 - smoothstep(0.13, 0.48, abs(d.x)));
-    float grit = step(0.96, hash(floor(p * vec2(414.0, 221.0))));
-    float dirt = glass.w * (0.025 * edge + 0.083 * fine + 0.037 * grit);
+    // High-quality windshield wear: edge dust, multi-scale hairline scratches, road-sand micro-pits, and wiper-arc tracks.
+    float edge = smoothstep(0.20, 0.56, abs(p.x - 0.5)) * 0.85
+               + 0.65 * smoothstep(max(0.15, sill - 0.16), sill, p.y)
+               + 0.25 * smoothstep(0.16, 0.08, p.y);
+    vec2 sc1 = glassP * vec2(74.0, 52.0);
+    vec2 c1 = floor(sc1); vec2 f1 = fract(sc1) - 0.5;
+    float a1 = hash(c1 + 3.0) * 3.14159;
+    vec2 d1s = vec2(dot(f1, vec2(cos(a1), sin(a1))), dot(f1, vec2(-sin(a1), cos(a1))));
+    float fine1 = step(0.84, hash(c1)) * (1.0 - smoothstep(0.010, 0.040, abs(d1s.y)))
+                * (1.0 - smoothstep(0.12, 0.46, abs(d1s.x)));
+    vec2 sc2 = glassP * vec2(138.0, 96.0) + vec2(11.7, 5.3);
+    vec2 c2 = floor(sc2); vec2 f2 = fract(sc2) - 0.5;
+    float a2 = hash(c2 + 17.0) * 3.14159;
+    vec2 d2s = vec2(dot(f2, vec2(cos(a2), sin(a2))), dot(f2, vec2(-sin(a2), cos(a2))));
+    float fine2 = step(0.88, hash(c2)) * (1.0 - smoothstep(0.012, 0.044, abs(d2s.y)))
+                * (1.0 - smoothstep(0.10, 0.44, abs(d2s.x)));
+    float fine = fine1 + 0.65 * fine2;
+    vec2 pitGrid = glassP * vec2(260.0, 180.0);
+    vec2 pitCell = floor(pitGrid);
+    vec2 pitOff = fract(pitGrid) - vec2(0.2 + 0.6 * hash(pitCell + 7.1), 0.2 + 0.6 * hash(pitCell + 19.3));
+    float pits = step(0.955, hash(pitCell + 41.0)) * (1.0 - smoothstep(0.06, 0.16, length(pitOff)));
+    float arcWear = max(wiperArcWear(p, 0.32), wiperArcWear(p, 0.64));
+    float dirt = glass.w * (0.036 * edge + 0.072 * fine + 0.055 * pits + 0.062 * arcWear);
+
     float wet = 0.0;
     if (glass.y > 0.003) {
         float d1 = drops(glassP, 23.0, 2.6, 0.0, 1.15);
@@ -115,17 +141,53 @@ void main() {
         wet = glass.y * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.22 * d4 + 0.045, 0.0, 1.15);
         wet *= min(wipe(p, 0.32), wipe(p, 0.64));
     }
+
+    // Time-of-day colour-matched sun glare, starburst, anamorphic streak, chromatic aperture ghosts, and glass scatter.
+    vec3 sCol = max(sunCol.rgb, vec3(0.05));
+    float lowSun = sunCol.w;
+    float sunsetBoost = mix(1.0, 2.15, lowSun);
     vec2 src = sun.xy * vec2(1.777, 1.0);
-    vec2 toward = vec2(sun.w, 0.45) - src;
-    float glow = sun.z * (0.77 * exp(-length(glassP - src) * 20.0)
-                         + 0.27 * exp(-length(glassP - src) * 6.0));
-    float ghost = sun.z * (0.31 * (1.0 - smoothstep(0.013, 0.038, length(glassP - src - toward * 0.84)))
-                          + 0.20 * (1.0 - smoothstep(0.009, 0.022, length(glassP - src - toward * 1.52)))
-                          + 0.095 * (1.0 - smoothstep(0.044, 0.070, length(glassP - src - toward * 1.24))));
-    float alpha = clamp(dirt + wet + glow + ghost, 0.0, 0.8);
-    vec3 glassCol = (vec3(0.87, 0.84, 0.72) * dirt + vec3(0.69, 0.79, 0.86) * wet
-                    + vec3(1.0, 0.70, 0.39) * glow + vec3(1.0, 0.52, 0.40) * ghost)
-                    / max(0.001, dirt + wet + glow + ghost);
+    vec2 dp = glassP - src;
+    float dist = length(dp);
+    vec2 toward = vec2(sun.w, 0.38) - src;
+    float glow = 0.0;
+    float streak = 0.0;
+    float ghost = 0.0;
+    float scatter = 0.0;
+    vec3 ghostCol = sCol;
+    if (sun.z > 0.002) {
+        float ang = atan(dp.y, dp.x);
+        float star = pow(abs(cos(ang * 3.0)), 14.0) * exp(-dist * 10.5) * 0.52;
+        float anam = exp(-abs(dp.y) * 46.0) * exp(-abs(dp.x) * 3.4) * (0.34 + 0.36 * lowSun);
+        float veiling = exp(-dist * 3.0) * (0.24 + 0.34 * lowSun)
+                      + exp(-dist * 9.5) * 0.56
+                      + exp(-dist * 26.0) * 0.85;
+        glow = sun.z * sunsetBoost * (veiling + star);
+        streak = sun.z * sunsetBoost * anam;
+        // Glare catches wiper arcs, hairline scratches, micro-pits, and dust on the windshield!
+        float wearCatch = 0.16 + 2.6 * (arcWear + pits * 1.3 + fine * 0.9 + edge * 0.25);
+        scatter = sun.z * sunsetBoost * exp(-dist * 3.8) * wearCatch * (0.12 + 0.32 * glass.w);
+        // Chromatic optical aperture ghosts + soft prismatic halo ring along the sun-to-center axis.
+        float g1 = 0.34 * (1.0 - smoothstep(0.014, 0.046, length(glassP - src - toward * 0.62)));
+        float g2 = 0.26 * (1.0 - smoothstep(0.010, 0.028, length(glassP - src - toward * 1.18)));
+        float g3 = 0.18 * (1.0 - smoothstep(0.024, 0.068, length(glassP - src - toward * 1.56)));
+        float ringD = length(glassP - src - toward * 0.92);
+        float ring = 0.22 * exp(-pow((ringD - 0.072) * 58.0, 2.0));
+        ghost = sun.z * sunsetBoost * (g1 + g2 + g3 + ring);
+        vec3 warmG = mix(sCol, vec3(1.0, 0.56, 0.26), 0.35);
+        vec3 coolG = mix(sCol, vec3(0.48, 0.82, 1.0), 0.45);
+        ghostCol = mix(warmG, coolG, clamp((g2 + ring) / max(0.001, g1 + g2 + g3 + ring), 0.0, 1.0));
+    }
+
+    float flareSum = glow + streak + ghost + scatter;
+    float alpha = clamp(dirt + wet + flareSum, 0.0, 0.88);
+    vec3 warmCore = mix(sCol, vec3(1.0, 0.97, 0.90), 0.35);
+    vec3 glassCol = (vec3(0.86, 0.83, 0.74) * dirt
+                    + vec3(0.69, 0.79, 0.86) * wet
+                    + warmCore * (glow + streak)
+                    + sCol * scatter
+                    + ghostCol * ghost)
+                    / max(0.001, dirt + wet + flareSum);
     float outA = plate.a + alpha * (1.0 - plate.a);
     finalColor = vec4((plate.rgb * plate.a + glassCol * alpha * (1.0 - plate.a)) / max(outA, 0.001), outA);
 }
@@ -267,9 +329,9 @@ class Cockpit:
             scale_h = 1.18
             scale_w = max(1.15, min(2.4, scale_h * (dash_aspect / screen_aspect)))
             return scale_w, scale_h, -0.02
-        scale_h = max(1.32, min(1.72, 0.665 / max(0.35, self.sill)))
-        scale_w = max(1.20, scale_h * (dash_aspect / screen_aspect))
-        return scale_w, scale_h, -0.055
+        scale_h = max(1.14, min(1.46, 0.565 / max(0.35, self.sill)))
+        scale_w = max(1.14, scale_h * (dash_aspect / screen_aspect))
+        return scale_w, scale_h, -0.042
 
     def _max_yaw(self, aspect=ASPECT):
         scale_w, _, _ = self._plate_dims(aspect * 1000.0, 1000.0)
@@ -306,7 +368,7 @@ class Cockpit:
         # right past the hood to the horizon in the distance, matching the driver's head pose.
         _, scale_h, y_off = self._plate_dims()
         sill_screen = y_off + self.sill * scale_h
-        horizon_y = max(0.30, min(0.40, sill_screen - 0.25))
+        horizon_y = max(0.28, min(0.40, sill_screen - 0.24))
         down_pitch = math.atan(((0.50 - horizon_y) / 0.50) * math.tan(math.radians(fov) * 0.5))
         return _camera(car, eye, -0.22, right + yaw * 0.12, car.h + yaw,
                        attitude - down_pitch, bank, fov)
@@ -387,6 +449,7 @@ class Cockpit:
         self.mirror_shader = rl.load_shader_from_memory(rl.ffi.NULL, MIRROR_FS)
         self.glass_loc = rl.get_shader_location(self.glass, "glass")
         self.sun_loc = rl.get_shader_location(self.glass, "sun")
+        self.sun_col_loc = rl.get_shader_location(self.glass, "sunCol")
         self.sill_loc = rl.get_shader_location(self.glass, "sill")
         self.mask_loc = rl.get_shader_location(self.mirror_shader, "sideMask")
         self.glass_mask_loc = rl.get_shader_location(self.mirror_shader, "glassMask")
@@ -398,6 +461,7 @@ class Cockpit:
         self.mirror_mode = rl.ffi.new("float[4]")
         self.glass_info = rl.ffi.new("float[4]")
         self.sun_info = rl.ffi.new("float[4]")
+        self.sun_col_info = rl.ffi.new("float[4]")
         self.rear = rl.load_render_texture(416, 110)
         self.left = rl.load_render_texture(216, 144)
         for tex in (self.dash, self.wheel, self.mirror_housing, self.mirror_mask, self.rear.texture, self.left.texture):
@@ -574,15 +638,15 @@ class Cockpit:
 
     def sun(self, cam, world, hour, wx, sw, sh):
         direction, elevation = sunshadow.sun_at(hour)
-        if elevation <= 0 or wx.cloud > 0.84:
+        if elevation <= -0.025 or wx.cloud > 0.86:
             return None
         dx, dz = direction[0], direction[2]
-        dy = math.tan(elevation) * math.hypot(dx, dz)
+        dy = math.tan(max(-0.02, elevation)) * math.hypot(dx, dz)
         pos, target = cam.position, cam.target
         if dx * (target.x - pos.x) + dy * (target.y - pos.y) + dz * (target.z - pos.z) <= 0:
             return None
         point = rl.get_world_to_screen_ex(rl.Vector3(pos.x + dx * 1000, pos.y + dy * 1000, pos.z + dz * 1000), cam, sw, sh)
-        if not (0 <= point.x < sw and 0 <= point.y < sh):
+        if not (-sw * 0.15 <= point.x < sw * 1.15 and -sh * 0.15 <= point.y < sh * 1.15):
             return None
         for distance in (1, 3, 5, 8, 12, 17, 24, 34, 48, 68, 96, 136, 192, 272, 384, 544, 768):
             x, z, y = pos.x + dx * distance, pos.z + dz * distance, pos.y + dy * distance
@@ -591,8 +655,12 @@ class Cockpit:
             deck = world.deck_h(x, z)
             if deck is not None and y <= deck and pos.y < deck:
                 return None
-        glow = min(1.0, elevation * 48) * math.exp(-elevation * 3.8) * (1.0 - wx.cloud) ** 2
-        return point, glow
+        # Flare & glare peak strongly as the sun drops toward the horizon (sunset/sunrise), matching sun colour temperature.
+        horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
+        low_k = max(0.0, min(1.0, (math.radians(26.0) - elevation) / math.radians(24.0)))
+        glow = horizon_fade * (0.42 + 0.88 * (low_k ** 1.35)) * max(0.0, 1.0 - wx.cloud * 0.88) ** 2
+        sun_rgb = sunshadow.sun_color(hour, wx.cloud)
+        return point, glow, sun_rgb, low_k
 
     def draw(self, sw, sh, clock, wx, now, dt, sun, covered, handbrake, wear):
         plate = self._plate(sw, sh)
@@ -605,17 +673,24 @@ class Cockpit:
         pos = min(self.wiper / 0.36, (0.72 - self.wiper) / 0.36)
         angle = WIPE_START + WIPE_SWEEP * (1.0 - math.cos(math.pi * max(0.0, pos))) * 0.5
         sx, sy, strength = -1.0, -1.0, 0.0
+        sun_rgb, low_k = sunshadow.sun_color(getattr(clock, "hour", 13.0), getattr(wx, "cloud", 0.0)), 0.0
         if sun is not None and not covered and not bike:
-            point, strength = sun
+            point, strength, sun_rgb, low_k = sun
             wp = rl.get_screen_to_world_2d(point, cam2d)
             sx, sy = (wp.x - plate.x) / plate.width, (wp.y - plate.y) / plate.height
-            if not (0.08 + 0.105 * sy < sx < 0.93 - 0.105 * sy and 0.045 < sy < self.sill):
+            if not (-0.06 <= sx <= 1.06 and -0.05 <= sy <= self.sill + 0.05):
                 strength = 0.0
-        tint = rl.Color(int(255 - clock.dark * 113), int(255 - clock.dark * 101), int(255 - clock.dark * 71), 255)
-        self.glass_info[0:4] = (now % 4096, self.rain, self.wiper, 0.25 + wear)
+        tr, tg, tb = sunshadow.sun_city_tint(getattr(clock, "hour", 13.0), clock.dark, getattr(wx, "cloud", 0.0))
+        cr = int(max(90, min(255, (255 - clock.dark * 113) * (0.72 + 0.28 * tr))))
+        cg = int(max(95, min(255, (255 - clock.dark * 101) * (0.72 + 0.28 * tg))))
+        cb = int(max(105, min(255, (255 - clock.dark * 71) * (0.72 + 0.28 * tb))))
+        tint = rl.Color(cr, cg, cb, 255)
+        self.glass_info[0:4] = (now % 4096, self.rain, self.wiper, 0.34 + wear)
         self.sun_info[0:4] = (sx, sy, strength, (sw / 2 - plate.x) / plate.width * ASPECT)
+        self.sun_col_info[0:4] = (sun_rgb[0], sun_rgb[1], sun_rgb[2], low_k)
         rl.set_shader_value(self.glass, self.glass_loc, self.glass_info, rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(self.glass, self.sun_loc, self.sun_info, rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(self.glass, self.sun_col_loc, self.sun_col_info, rl.SHADER_UNIFORM_VEC4)
         sill_buf = getattr(self, "_sill_info", None)
         if sill_buf is None:
             sill_buf = self._sill_info = rl.ffi.new("float[1]")

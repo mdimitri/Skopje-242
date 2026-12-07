@@ -3025,9 +3025,10 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength):
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
     low = 1.0 - min(1.0, elev / 0.35)                                  # 1 near sunrise / sunset
-    zen = _mix((0.36, 0.55, 0.82), (0.30, 0.33, 0.52), low)
-    hor = _mix((0.76, 0.84, 0.92), (0.98, 0.62, 0.38), low)
-    sunc = _mix((1.0, 0.97, 0.9), (1.0, 0.62, 0.35), low)
+    import sunshadow
+    sunc = sunshadow.sun_color(hour)
+    zen = _mix((0.36, 0.55, 0.82), (0.28, 0.30, 0.50), low)
+    hor = _mix((0.76, 0.84, 0.92), (sunc[0], sunc[1] * 0.92, sunc[2] * 0.85), low)
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
     moon = np.array([0.35, 0.75, -0.55]) / np.linalg.norm([0.35, 0.75, -0.55])
@@ -3875,7 +3876,7 @@ def _sun_push(sh, loc):
     L = _sun_state["L"]
     H = L + np.array([0.0, 0.894, 0.447])
     H = H / np.linalg.norm(H)
-    for name, v in (("SUNL", L), ("SUNH", H)):
+    for name, v in (("SUNL", L), ("SUNH", H), ("SUNCOL", _sun_state.get("col", (1.0, 0.96, 0.88)))):
         if loc[name] >= 0:
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in v]), rl.SHADER_UNIFORM_VEC3)
     if loc["shd"] >= 0:
@@ -3886,7 +3887,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
@@ -3894,11 +3895,13 @@ def _sun_register(sh):
     _wet_push(sh, loc)
 
 
-def set_sun(toward_sun, strength, light_vp, texel, bias):
+def set_sun(toward_sun, strength, light_vp, texel, bias, sun_col=None):
     """Move the sun: unit vector towards it, shadow strength 0..1, the shadow map's view-projection matrix (4x4, column vectors)."""
     _sun_state["L"] = np.asarray(toward_sun, np.float64)
     _sun_state["vp"] = light_vp
     _sun_state["shd"] = (float(strength), float(texel), float(bias))
+    if sun_col is not None:
+        _sun_state["col"] = tuple(float(x) for x in sun_col)
     for sh, loc in _sun_shaders:
         _sun_push(sh, loc)
 
@@ -3913,6 +3916,7 @@ void main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; wpos = vert
 BUMP_FN = """
 uniform vec3 SUNL;      // unit vector towards the sun (moves with the game clock, see set_sun)
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
+uniform vec3 SUNCOL;    // sun colour temperature (deep orange-red at sunset to crisp white at midday)
 uniform sampler2D texture3;     // sun shadow map: depth packed into red + green, seen from the sun
 uniform mat4 lightVP;
 uniform vec4 shd;       // x = shadow strength (0 = off), y = texel size, z = depth bias, w = unused
@@ -3954,7 +3958,7 @@ vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   c *= 1.0 + k * d / (0.52 + 0.55 * max(dot(n, SUNL), 0.0));
   float sm = 1.0 - rough;
   float spec = pow(max(dot(nb, SUNH), 0.0), mix(6.0, 120.0, sm * sm)) * sm * sm * 0.9 * sk;
-  return c + vec3(1.0, 0.96, 0.88) * spec * k;
+  return c + SUNCOL * spec * k;
 }
 // Realistic 3-octave organic puddle noise (pure math, zero texture fetches).
 // Returns vec2(halo, core): halo = damp dark rim around puddle, core = standing water surface.

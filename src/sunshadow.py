@@ -14,7 +14,7 @@ LAT = math.radians(41.9973)         # Skopje
 DECL = math.radians(18.0)           # sun declination: a late-spring / early-autumn day, ~14 h of daylight
 NOON = 13.0                         # solar noon in game (local summer) time
 MIN_ELEV = math.radians(7.0)        # shadows never get longer than ~8x the height; the sun is faded out below this
-SIZE = 2048                         # shadow map resolution
+SIZE = 3072                         # shadow map resolution (9.7 cm/texel over 300 m: crisp gantry, sign and bus-stop shadows)
 HALF = 150.0                        # the map covers 300 m x 300 m of ground around the camera
 JOB_FRAMES = 8                      # a new map is painted over this many frames, then swapped in
 RECENTER = 40.0                     # redraw when the camera has moved this far from the centre of the map
@@ -42,6 +42,64 @@ def sun_at(hour):
     az = math.atan2(-math.cos(DECL) * math.sin(h) / ce, (math.sin(DECL) - se * math.sin(LAT)) / (ce * math.cos(LAT)))
     ee = max(e, MIN_ELEV)                                   # keep the direction usable below the horizon (strength is 0 there)
     return np.array([math.cos(ee) * math.sin(az), math.sin(ee), -math.cos(ee) * math.cos(az)]), e
+
+
+def sun_color(hour, cloud=0.0):
+    """Physically motivated sun RGB (0..1) from solar elevation: deep orange-red at sunset/sunrise to crisp white at noon."""
+    _, e = sun_at(hour)
+    deg = math.degrees(e)
+    # Control points in degrees of elevation: horizon -> golden hour -> afternoon/morning -> high noon
+    stops = (
+        (-2.0, (1.00, 0.34, 0.12)),
+        (3.5,  (1.00, 0.48, 0.18)),
+        (10.0, (1.00, 0.68, 0.34)),
+        (20.0, (1.00, 0.85, 0.64)),
+        (36.0, (1.00, 0.96, 0.88)),
+        (58.0, (1.00, 0.99, 0.96)),
+    )
+    if deg <= stops[0][0]:
+        r, g, b = stops[0][1]
+    elif deg >= stops[-1][0]:
+        r, g, b = stops[-1][1]
+    else:
+        r, g, b = stops[-1][1]
+        for (d0, c0), (d1, c1) in zip(stops, stops[1:]):
+            if d0 <= deg <= d1:
+                t = (deg - d0) / max(1e-5, d1 - d0)
+                t = t * t * (3.0 - 2.0 * t)
+                r = c0[0] + (c1[0] - c0[0]) * t
+                g = c0[1] + (c1[1] - c0[1]) * t
+                b = c0[2] + (c1[2] - c0[2]) * t
+                break
+    # Overcast clouds cool and desaturate direct sunlight toward neutral overcast sky.
+    c = max(0.0, min(1.0, float(cloud))) * 0.62
+    return (
+        r + (0.93 - r) * c,
+        g + (0.95 - g) * c,
+        b + (0.98 - b) * c,
+    )
+
+
+def sun_city_tint(hour, dark=0.0, cloud=0.0):
+    """Multiply-blend RGB tint (0..1) for the entire city matching sun color temperature and night transition."""
+    sr, sg, sb = sun_color(hour, cloud)
+    _, e = sun_at(hour)
+    # Warm daylight wash scales with how low the sun is; at midday it stays neutral (1, 1, 1).
+    low = max(0.0, min(1.0, (math.radians(26.0) - e) / math.radians(24.0)))
+    warm_k = low * 0.44 * max(0.0, 1.0 - dark * 0.9) * max(0.25, 1.0 - float(cloud) * 0.65)
+    dr = 1.0 + (sr - 1.0) * warm_k
+    dg = 1.0 + (sg - 1.0) * warm_k
+    db = 1.0 + (sb - 1.0) * warm_k
+    # Blend smoothly into the cool night ambient multiply tint as dark approaches 1.
+    nr = 1.0 - dark * (175.0 / 255.0)
+    ng = 1.0 - dark * (160.0 / 255.0)
+    nb = 1.0 - dark * (100.0 / 255.0)
+    d = max(0.0, min(1.0, float(dark)))
+    return (
+        dr * (1.0 - d) + nr * d,
+        dg * (1.0 - d) + ng * d,
+        db * (1.0 - d) + nb * d,
+    )
 
 
 def _strength(e):
@@ -87,6 +145,9 @@ class SunShadow:
         self.loaded = -1
         self.job = None
         self.strength = 0.0
+        self._sun_col = (1.0, 0.96, 0.88)
+        self._bb_model = None
+        self._bb_cap = 0
         try:
             self.rt = rl.load_render_texture(SIZE, SIZE)
             self.rt2 = rl.load_render_texture(SIZE, SIZE)          # the map being painted over several frames
@@ -105,7 +166,52 @@ class SunShadow:
         except Exception as e:  # noqa: BLE001 - no shadows rather than no game
             print(f"[gfx] sun shadows off: {e}")
 
-    def update(self, hour, cx, cz, dark=0.0, cloud=0.0):
+    def _billboard_shadow_mesh(self, cx, cz, pad):
+        """Pack nearby freestanding roadside/shelter billboard quads into one reusable shadow-only mesh."""
+        boards = getattr(self.world, "billboards", None)
+        if boards is None or not getattr(boards, "_grid", None):
+            return None
+        from billboards import CELL, _vertices
+        x0, x1, z0, z1 = cx - pad, cx + pad, cz - pad, cz + pad
+        broken = boards._broken
+        tris = []
+        for gx in range(math.floor(x0 / CELL), math.floor(x1 / CELL) + 1):
+            for gz in range(math.floor(z0 / CELL), math.floor(z1 / CELL) + 1):
+                for p in boards._grid.get((gx, gz), ()):
+                    if p.mount not in ("road", "stop") or p in broken:
+                        continue
+                    if p.x < x0 or p.x > x1 or p.z < z0 or p.z > z1:
+                        continue
+                    cy = p.ground + p.base + p.height * 0.5
+                    v0, v1, v2, v3 = _vertices(p.x, cy, p.z, p.nx, p.nz, p.width, p.height, 0.0, 1.0, 1.0, 0.0)
+                    tris.extend((v0, v1, v2, v0, v2, v3))
+        if not tris:
+            return None
+        arr = np.asarray(tris, dtype=np.float32)
+        n = len(arr)
+        if n > self._bb_cap or self._bb_model is None:
+            if self._bb_model is not None:
+                gl3d.free_model(self._bb_model)
+            cap = max(512, n * 2)
+            self._bb_cap = cap
+            self._bb_pos = np.zeros((cap, 3), dtype=np.float32)
+            self._bb_pos[:n] = arr
+            mesh = rl.Mesh()
+            mesh.vertexCount = cap
+            mesh.triangleCount = cap // 3
+            mesh.vertices = ffi.from_buffer("float[]", self._bb_pos)
+            rl.upload_mesh(ffi.addressof(mesh), True)
+            mesh.vertices = ffi.NULL
+            self._bb_model = rl.load_model_from_mesh(mesh)
+        else:
+            self._bb_pos[:n] = arr
+            rl.update_mesh_buffer(self._bb_model.meshes[0], 0, ffi.cast("void *", ffi.from_buffer(self._bb_pos)), n * 12, 0)
+        mesh = self._bb_model.meshes[0]
+        mesh.vertexCount = n
+        mesh.triangleCount = n // 3
+        return mesh
+
+    def update(self, hour, cx, cz, dark=0.0, cloud=0.0, renderer=None):
         """Call once per frame before drawing (outside any texture mode): moves the sun and redraws the map when needed."""
         if not (self.ok and self.enabled):
             if self.strength:
@@ -113,13 +219,16 @@ class SunShadow:
                 gl3d.set_sun(self.L if self.L is not None else gl3d.SUN, 0.0, np.eye(4), 1.0 / SIZE, 0.0)
             return
         L, e = sun_at(hour)
+        sc = sun_color(hour, cloud)
+        col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
         if k <= 0.005:                                      # night: no sun shadows to cast, skip 2048x2048 shadow map work
             self.job = None
-            if self.strength > 0.0:
+            if self.strength > 0.0 or col_moved:
                 self.strength = 0.0
                 self.L = L
-                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0))
+                self._sun_col = sc
+                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
             return
         redraw = (self.center is None or self.L is None or np.abs(L - self.L).max() > SUN_STEP
                   or math.hypot(cx - self.center[0], cz - self.center[1]) > RECENTER)
@@ -138,9 +247,10 @@ class SunShadow:
                 self._step_job(k)
                 return
         if not redraw:
-            if abs(k - self.strength) > 0.01:                # the strength fades slowly at dawn and dusk
+            if abs(k - self.strength) > 0.01 or col_moved:   # the strength and colour temperature shift smoothly at dawn and dusk
                 self.strength = k
-                gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias)
+                self._sun_col = sc
+                gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias, sc)
             return
         w = self.world
         gy = float(w.ground_y(cx, cz))
@@ -157,14 +267,25 @@ class SunShadow:
             if bb is None or bb[2] < cx - pad or bb[0] > cx + pad or bb[3] < cz - pad or bb[1] > cz + pad:
                 continue
             todo.extend(m.meshes[0] for mat, m in models.items() if mat not in SKIP_MATS)
+        # Include runtime freestanding billboards and compound fences/booths in the sun shadow map.
+        bb_mesh = self._billboard_shadow_mesh(cx, cz, pad)
+        if bb_mesh is not None:
+            todo.append(bb_mesh)
+        cmp_art = getattr(renderer, "cmp_art", None) if renderer is not None else None
+        if cmp_art is not None and getattr(cmp_art, "cells", None):
+            for _ver, pieces in cmp_art.cells.values():
+                for x0, y0, x1, y1, m in pieces:
+                    if x1 >= cx - pad and x0 <= cx + pad and y1 >= cz - pad and y0 <= cz + pad:
+                        todo.append(m.meshes[0])
         if self.center is None:                            # the first map: all at once, the screen has nothing to show before it
             self.L, self.center, self.loaded, self.strength = L, (cx, cz), self.st.mesh_loaded, k
             self.vp, self.bias = P @ V, BIAS_M / (far - near)
+            self._sun_col = sc
             self._draw_depth(self.rt, _mat(V), _mat(P), todo, True)
-            gl3d.set_sun(L, k, self.vp, 1.0 / SIZE, self.bias)
+            gl3d.set_sun(L, k, self.vp, 1.0 / SIZE, self.bias, sc)
             return
         self.job = {"L": L, "c": (cx, cz), "loaded": self.st.mesh_loaded, "V": _mat(V), "P": _mat(P), "todo": todo, "i": 0,
-                    "vp": P @ V, "bias": BIAS_M / (far - near)}
+                    "vp": P @ V, "bias": BIAS_M / (far - near), "col": sc}
         self._step_job(k)
 
     def _step_job(self, k):
@@ -182,7 +303,8 @@ class SunShadow:
         rl.end_texture_mode()
         self.L, self.center, self.loaded, self.strength = job["L"], job["c"], job["loaded"], k
         self.vp, self.bias = job["vp"], job["bias"]
-        gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias)
+        self._sun_col = job.get("col", self._sun_col)
+        gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias, self._sun_col)
 
     def _draw_depth(self, rt, view, proj, meshes, clear):
         ident = rl.matrix_identity()

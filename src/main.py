@@ -3055,7 +3055,7 @@ def main():
         if lod:
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
-            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud)
+            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer)
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
@@ -3131,9 +3131,10 @@ def main():
             elif sf_on:
                 sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain)
                 if cp_sun is not None:
-                    sp_, sk_ = cp_sun
-                    rl.draw_circle_gradient(sp_, sh * 0.030, rl.Color(255, 195, 115, int(160 * sk_)), rl.BLANK)
-                    rl.draw_circle_v(sp_, sh * 0.007, rl.Color(255, 232, 175, 240))
+                    sp_, sk_, scol_, slow_ = cp_sun
+                    sr_, sg_, sb_ = int(scol_[0] * 255), int(scol_[1] * 255), int(scol_[2] * 255)
+                    rl.draw_circle_gradient(sp_, sh * (0.045 + 0.040 * slow_), rl.Color(sr_, sg_, sb_, int(min(230, (145 + 85 * slow_) * sk_))), rl.BLANK)
+                    rl.draw_circle_v(sp_, sh * (0.008 + 0.005 * slow_), rl.Color(min(255, sr_ + 25), min(255, sg_ + 28), min(255, sb_ + 28), 245))
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
                 if not street_on or wx.rain > 0.05:

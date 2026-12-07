@@ -244,8 +244,11 @@ class Night:
                     bg = b.az if b.az is not None else self.w.ground_y(b.x, b.y)
                     occ.append((b.x, b.y, orad, orad * orad, (orad * 2.6) ** 2, bg + dims[b.kind][4]))
         self.occ = occ
-        if dark > 0.02:
-            tint = _col(255 - dark * 175, 255 - dark * 160, 255 - dark * 100, 255)      # never darker than ~30% / 37% / 61%: a baseline ambient light everywhere
+        import sunshadow
+        hour_ = getattr(getattr(sim, "clock", None), "hour", 13.0)
+        tr, tg, tb = sunshadow.sun_city_tint(hour_, dark)
+        if dark > 0.02 or min(tr, tg, tb) < 0.992:
+            tint = _col(tr * 255.0, tg * 255.0, tb * 255.0, 255)
             rl.begin_blend_mode(rl.BLEND_MULTIPLIED)
             rl.draw_rectangle(0, 0, sw, sh, tint)
             rl.end_blend_mode()
