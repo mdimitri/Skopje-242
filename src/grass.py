@@ -1,5 +1,6 @@
-"""Per-chunk static-VBO sprited 3D grass tufts (crossed cards, GPU wind sway, distance shrink,
-sun shadow, time-of-day tinting & aerial perspective). Zero disk assets, 1-4 DrawMesh calls/frame."""
+"""Per-chunk static-VBO sprited 3D grass tufts (crossed cards, 8 varied tuft archetypes,
+distance-adaptive expansion + stochastic thinning, GPU wind sway, sun shadow & aerial perspective).
+Zero disk assets, 1-9 DrawMesh calls/frame."""
 import math
 import numpy as np
 from PIL import Image, ImageDraw
@@ -8,8 +9,9 @@ import raylib as RL
 
 import gl3d
 
-_state = None  # (shader, atlas_tex, loc_cam, loc_time, loc_fade)
+_state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade)
 _ident = None
+_VARIANTS = 8
 
 GRASS_VS = """#version 330
 in vec3 vertexPosition;
@@ -17,18 +19,26 @@ in vec2 vertexTexCoord;
 in vec4 vertexColor; // rgb = terrain-matched tuft tint, a = blade tip factor (0=root, 1=tip)
 uniform mat4 mvp;
 uniform vec3 camPos;
+uniform vec3 camRight;
 uniform float time;
-uniform vec2 fadeRange;
+uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
 out vec2 fragTexCoord;
 out vec4 fragColor;
 out vec3 wp;
 out float tipK;
 
+float tuftHash(vec2 p){
+  vec2 c = floor(p * 1.25);
+  return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
+}
+
 void main(){
   vec3 p = vertexPosition;
   float d = length(p.xz - camPos.xz);
-  if (d > fadeRange.y) {
-    // Hardware-clip out-of-range tufts before rasterization (zero fragment cost)
+  // Stochastic distance thinning: ~50% of tufts thin out smoothly past mid-range while survivors expand
+  float h = tuftHash(p.xz);
+  float maxDist = mix(fadeRange.x * 0.85, fadeRange.y, h);
+  if (d > maxDist) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     fragTexCoord = vec2(0.0);
     fragColor = vec4(0.0);
@@ -37,11 +47,18 @@ void main(){
     return;
   }
   float tip = vertexColor.a;
-  float scale = 1.0 - smoothstep(fadeRange.x, fadeRange.y, d);
-  // Smoothly sink distant tufts into the terrain so pop-in is invisible
-  p.y -= (1.0 - scale) * 0.62 * tip;
-  float phase = time * 2.4 + p.x * 0.22 + p.z * 0.17;
-  float gust = sin(phase) * 0.09 + sin(phase * 2.3 + p.x * 0.5) * 0.035;
+  float fadeStart = maxDist * 0.72;
+  float scale = 1.0 - smoothstep(fadeStart, maxDist, d);
+
+  // Distance-adaptive expansion: tufts grow wider & slightly taller at 20-85 m to cover distant grass fields
+  float farK = smoothstep(18.0, 68.0, d) * scale;
+  float localU = fract(vertexTexCoord.x * 8.0) - 0.5;
+  p += camRight * (localU * 0.95 * farK);
+  p.y += (0.28 * farK - (1.0 - scale) * 0.68) * tip;
+
+  // Multi-frequency GPU wind wave sway on blade tips only
+  float phase = time * 2.3 + p.x * 0.19 + p.z * 0.15 + h * 1.4;
+  float gust = sin(phase) * 0.10 + sin(phase * 2.4 + p.x * 0.48) * 0.04;
   p.x += gust * tip * scale;
   p.z += gust * 0.65 * tip * scale;
 
@@ -82,17 +99,17 @@ float sunShadowGrass(vec3 p){
 void main(){
   if (fragColor.a <= 0.02) discard;
   vec4 tex = texture(texture0, fragTexCoord);
-  if (tex.a < 0.40) discard;
+  if (tex.a < 0.38) discard;
 
   vec3 c = tex.rgb * fragColor.rgb;
   float darkK = hazeInfo.z;
   float sk = clamp(shd.x / 0.92, 0.0, 1.0);
   // Root ambient occlusion + sunlit golden-olive tip translucency
-  c *= mix(0.64, 1.10, tipK);
+  c *= mix(0.66, 1.12, tipK);
   vec3 V = normalize(wetView - wp);
   float backLit = pow(max(dot(-V, SUNL), 0.0), 2.5);
   c += vec3(0.22, 0.26, 0.10) * SUNCOL * tipK * (0.24 + 0.50 * backLit) * sk * (1.0 - 0.85 * darkK);
-  // Adapt to night darkness smoothly
+  // Adapt smoothly to night darkness
   c *= mix(vec3(1.0), vec3(0.32, 0.38, 0.52), darkK * 0.82);
 
   // Real-time sun shadow (single tap)
@@ -111,35 +128,41 @@ void main(){
 
 
 def _make_atlas():
-    """Generate a 512x128 RGBA procedural atlas of 4 multi-blade grass bunch sprites."""
-    w_a, h_a = 512, 128
+    """Generate a 1024x128 RGBA procedural atlas of 8 varied Balkan grass & meadow tuft archetypes."""
+    w_a, h_a = 128 * _VARIANTS, 128
     img = Image.new("RGBA", (w_a, h_a), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(77)
 
-    palettes = (
-        ((96, 114, 72), (144, 166, 102), (196, 208, 134)),   # lush meadow
-        ((106, 118, 76), (156, 170, 108), (210, 212, 140)),  # sunlit olive
-        ((112, 110, 78), (164, 158, 106), (216, 202, 140)),  # dry warm grass
-        ((88, 112, 74), (134, 162, 102), (186, 204, 132)),   # deep park tuft
+    # (root_rgb, mid_rgb, tip_rgb, n_blades, h_range, w_range, lean_range, flowers)
+    archetypes = (
+        ((96, 118, 72), (144, 170, 102), (196, 212, 134), 24, (58, 114), (4.4, 7.6), (-28, 28), None),   # 0: lush meadow
+        ((104, 116, 74), (156, 172, 106), (212, 216, 140), 19, (76, 124), (3.8, 6.4), (-38, 38), None),  # 1: tall wild arched
+        ((118, 112, 76), (170, 160, 104), (222, 204, 136), 22, (52, 108), (4.2, 7.2), (-32, 32), None),  # 2: sun-baked dry olive
+        ((82, 112, 72), (126, 160, 98), (178, 202, 128), 26, (50, 102), (4.6, 8.2), (-24, 24), None),    # 3: deep shaded park clump
+        ((92, 122, 76), (138, 172, 106), (186, 208, 136), 28, (36, 74), (5.5, 9.5), (-22, 22), None),    # 4: low broad clover/herb
+        ((94, 116, 72), (144, 168, 102), (196, 210, 134), 22, (54, 110), (4.2, 7.0), (-30, 30), (242, 238, 190)),  # 5: meadow + white/cream buds
+        ((108, 114, 72), (158, 162, 102), (210, 198, 132), 16, (64, 120), (3.2, 5.4), (-44, 44), None),  # 6: wispy wind-bent grass
+        ((102, 114, 74), (152, 164, 104), (206, 204, 132), 23, (48, 108), (4.4, 7.4), (-30, 30), (236, 206, 112)),  # 7: mixed lush/dry + yellow buds
     )
-    for v in range(4):
+    for v, (c_root, c_mid, c_tip, n_blades, h_rng, w_rng, l_rng, flower_col) in enumerate(archetypes):
         x_off = v * 128
-        c_root, c_mid, c_tip = palettes[v]
-        for _ in range(24):
+        tip_pts = []
+        for _ in range(n_blades):
             bx = x_off + float(rng.uniform(12, 116))
-            lean = float(rng.uniform(-30, 30))
-            h = float(rng.uniform(58, 118))
-            w_base = float(rng.uniform(4.4, 7.8))
+            lean = float(rng.uniform(*l_rng))
+            h = float(rng.uniform(*h_rng))
+            w_base = float(rng.uniform(*w_rng))
             segs = 6
             pts_l, pts_r = [], []
             for s in range(segs + 1):
                 t = s / segs
                 cx = bx + lean * (t * t)
                 cy = (h_a - 1) - h * t
-                hw = w_base * (1.0 - t * 0.92)
+                hw = w_base * (1.0 - t * 0.90)
                 pts_l.append((cx - hw, cy))
                 pts_r.append((cx + hw, cy))
+            tip_pts.append(((pts_l[-1][0] + pts_r[-1][0]) * 0.5, pts_l[-1][1]))
             for s in range(segs):
                 t = (s + 0.5) / segs
                 if t < 0.5:
@@ -148,9 +171,13 @@ def _make_atlas():
                 else:
                     u = (t - 0.5) * 2.0
                     col = tuple(int(c_mid[k] * (1.0 - u) + c_tip[k] * u) for k in range(3))
-                j = float(rng.uniform(0.88, 1.12))
+                j = float(rng.uniform(0.84, 1.16))
                 col = tuple(max(0, min(255, int(c * j))) for c in col) + (255,)
                 dr.polygon([pts_l[s], pts_r[s], pts_r[s + 1], pts_l[s + 1]], fill=col)
+        if flower_col is not None:
+            for fx, fy in tip_pts[:4]:
+                r_f = float(rng.uniform(2.2, 3.6))
+                dr.ellipse([fx - r_f, fy - r_f, fx + r_f, fy + r_f], fill=flower_col + (255,))
 
     arr = np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
     rimg = rl.Image(rl.ffi.from_buffer(arr), w_a, h_a, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
@@ -174,9 +201,13 @@ def _ensure():
             gl3d._sun_register(sh)
             tex = _make_atlas()
             loc_cam = rl.get_shader_location(sh, "camPos")
+            loc_right = rl.get_shader_location(sh, "camRight")
             loc_time = rl.get_shader_location(sh, "time")
             loc_fade = rl.get_shader_location(sh, "fadeRange")
-            _state = (sh, tex, loc_cam, loc_time, loc_fade, rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"))
+            _state = (
+                sh, tex, loc_cam, loc_right, loc_time, loc_fade,
+                rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"),
+            )
             _ident = rl.matrix_identity()
         except Exception as exc:  # noqa: BLE001
             print(f"[grass] disabled: {exc}")
@@ -192,25 +223,21 @@ def build_chunk(world, key, rt, detail=2):
     if st is None:
         return None
 
-    # Read back the already-baked 4 px/m chunk texture once to mask exact grass areas (skips roads/water/buildings/dirt)
     img = rl.load_image_from_texture(rt.texture)
     if not img.data or img.width <= 0 or img.height <= 0:
         return None
     try:
         iw, ih = img.width, img.height
         raw = np.frombuffer(rl.ffi.buffer(img.data, iw * ih * 4), dtype=np.uint8).reshape(ih, iw, 4)
-        # RenderTexture2D is stored upside down in OpenGL; flip vertically to match world +y south
         rgb = raw[::-1, :, :3].copy()
     finally:
         rl.unload_image(img)
 
-    # Identify green grass pixels (parks, lawns, embankments, road medians)
     r = rgb[:, :, 0].astype(np.int16)
     g = rgb[:, :, 1].astype(np.int16)
     b = rgb[:, :, 2].astype(np.int16)
     mask = (g - np.maximum(r, b) >= 12) & (g >= 95)
 
-    # Restrict strictly to the inner chunk box (exclude margin overlap with neighbour chunks)
     S, M = world.chunk, world.margin
     side = S + 2 * M
     m_px = int(round(M / side * iw))
@@ -225,10 +252,9 @@ def build_chunk(world, key, rt, detail=2):
     if total_grass_px < 16:
         return None
 
-    # Scale tuft count smoothly with chunk grass coverage & detail setting
     inner_px = max(1, (iw - 2 * m_px) * (ih - 2 * m_px))
     cov = total_grass_px / float(inner_px)
-    max_tufts = 12000 if detail >= 2 else 6000
+    max_tufts = 11500 if detail >= 2 else 5800
     n_target = max(24, int(round(max_tufts * cov)))
     n_pick = min(n_target, total_grass_px)
 
@@ -239,11 +265,9 @@ def build_chunk(world, key, rt, detail=2):
     py = gy[sel]
 
     ox, oy = key[0] * S - M, key[1] * S - M
-    # Add sub-pixel jitter so tufts never align on the 0.25 m pixel grid
     wx = ox + (px + rng.uniform(0.0, 1.0, n_pick)) * (side / iw)
     wy = oy + (py + rng.uniform(0.0, 1.0, n_pick)) * (side / ih)
 
-    # Sample terrain height & filter out steep vertical walls
     if world.hilly:
         wh = world.th_v(wx, wy).astype(np.float32)
         wh_x = world.th_v(wx + 0.75, wy).astype(np.float32)
@@ -263,33 +287,44 @@ def build_chunk(world, key, rt, detail=2):
     if n == 0:
         return None
 
-    # Inherit underlying baked grass pixel color (naturalized to match our Balkan meadow shader palette)
+    # Macro organic patchiness: smooth height & warmth variation across 15-40 m meadow patches
+    patch_h = 0.5 + 0.5 * np.sin(wx * 0.085 + 1.3) * np.cos(wy * 0.092 - 0.7)
+    patch_dry = 0.5 + 0.5 * np.sin(wx * 0.055 - wy * 0.048 + 2.4)
+
     pr = rgb[py, px, 0].astype(np.float32) / 255.0
     pg = rgb[py, px, 1].astype(np.float32) / 255.0
     pb = rgb[py, px, 2].astype(np.float32) / 255.0
-    jit = rng.uniform(0.90, 1.14, n).astype(np.float32)
-    r8 = np.clip((pr * 1.02 + 0.05) * jit * 255.0, 0, 255).astype(np.uint8)
-    g8 = np.clip((pg * 1.00 + 0.04) * jit * 255.0, 0, 255).astype(np.uint8)
-    b8 = np.clip((pb * 0.88) * jit * 255.0, 0, 255).astype(np.uint8)
+    jit = rng.uniform(0.84, 1.18, n).astype(np.float32)
+    # Blend lush olive patches with warmer sun-dried golden patches
+    warm_r = 0.96 + 0.22 * patch_dry
+    warm_g = 1.04 - 0.08 * patch_dry
+    warm_b = 0.94 - 0.16 * patch_dry
+    r8 = np.clip((pr * 1.00 + 0.04) * warm_r * jit * 255.0, 0, 255).astype(np.uint8)
+    g8 = np.clip((pg * 0.98 + 0.03) * warm_g * jit * 255.0, 0, 255).astype(np.uint8)
+    b8 = np.clip((pb * 0.86) * warm_b * jit * 255.0, 0, 255).astype(np.uint8)
 
     yaw = rng.uniform(0.0, math.pi, n).astype(np.float32)
-    tw = rng.uniform(0.72, 1.22, n).astype(np.float32) * 0.5
-    th = rng.uniform(0.36, 0.66, n).astype(np.float32)
-    var = rng.integers(0, 4, n).astype(np.float32)
+    # Wide natural size distribution: short trimmed lawn to wild tall clumps
+    tw = (rng.uniform(0.58, 1.28, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
+    th = (rng.uniform(0.24, 0.68, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
+    var = rng.integers(0, _VARIANTS, n).astype(np.float32)
+    card_ang = rng.uniform(0.36 * math.pi, 0.64 * math.pi, n).astype(np.float32)  # non-orthogonal crossing for organic look
 
     pos = np.empty((n, 12, 3), dtype=np.float32)
     uv = np.empty((n, 12, 2), dtype=np.float32)
     col = np.empty((n, 12, 4), dtype=np.uint8)
 
-    u0 = var * 0.25 + 0.004
-    u1 = (var + 1.0) * 0.25 - 0.004
+    step_u = 1.0 / _VARIANTS
+    u0 = var * step_u + 0.002
+    u1 = (var + 1.0) * step_u - 0.002
 
     for card in range(2):
-        a = yaw + card * (math.pi * 0.5)
+        a = yaw + (card_ang if card == 1 else 0.0)
         dx = np.cos(a) * tw
         dz = np.sin(a) * tw
-        splay_x = -np.sin(a) * (th * 0.14)
-        splay_z = np.cos(a) * (th * 0.14)
+        splay_k = rng.uniform(0.08, 0.24, n).astype(np.float32) * (1.0 if card == 0 else -1.0)
+        splay_x = -np.sin(a) * (th * splay_k)
+        splay_z = np.cos(a) * (th * splay_k)
 
         b0 = card * 6
         bl = np.stack([wx - dx, wh - 0.03, wy - dz], -1)
@@ -322,24 +357,31 @@ def build_chunk(world, key, rt, detail=2):
     return m
 
 
-def draw(cam, streamer, world, t, detail=2):
-    """Draw static grass VBOs for the 1-4 chunks within fade range of the camera."""
+def draw(cam, streamer, world, t, detail=2, frustum=None):
+    """Draw static grass VBOs for frustum-visible chunks within distance-adaptive range of the camera."""
     if detail <= 0:
         return
     st = _ensure()
     if st is None:
         return
-    sh, _tex, loc_cam, loc_time, loc_fade, u_cam, u_time, u_fade = st
+    sh, _tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade = st
     cx_w, cy_w = cam.position.x, cam.position.z
-    # Auto-skip in high-altitude helicopter / far top-down views (0.00 ms cost)
-    if cam.position.y - world.ground_y(cx_w, cy_w) > 30.0:
+    if cam.position.y - world.ground_y(cx_w, cy_w) > 32.0:
         return
-    fade_end = 58.0 if detail >= 2 else 42.0
-    fade_start = 32.0 if detail >= 2 else 24.0
+    # Compute horizontal camera-right unit vector for distance-adaptive tuft widening
+    fx = cam.target.x - cx_w
+    fz = cam.target.z - cy_w
+    fl = math.hypot(fx, fz) or 1.0
+    rx, rz = -fz / fl, fx / fl
+
+    fade_end = 92.0 if detail >= 2 else 68.0
+    fade_start = 52.0 if detail >= 2 else 38.0
     u_cam[0], u_cam[1], u_cam[2] = cx_w, cam.position.y, cy_w
+    u_right[0], u_right[1], u_right[2] = rx, 0.0, rz
     u_time[0] = float(t % 10000.0)
     u_fade[0], u_fade[1] = fade_start, fade_end
     rl.set_shader_value(sh, loc_cam, u_cam, rl.SHADER_UNIFORM_VEC3)
+    rl.set_shader_value(sh, loc_right, u_right, rl.SHADER_UNIFORM_VEC3)
     rl.set_shader_value(sh, loc_time, u_time, rl.SHADER_UNIFORM_FLOAT)
     rl.set_shader_value(sh, loc_fade, u_fade, rl.SHADER_UNIFORM_VEC2)
 
@@ -349,12 +391,19 @@ def draw(cam, streamer, world, t, detail=2):
     y0 = math.floor((cy_w - fade_end) / S)
     y1 = math.floor((cy_w + fade_end) / S)
     gmap = streamer.grass
+    gsph = streamer.gsph
+    fr_sphere = frustum.sphere if frustum is not None else None
     draw_mesh = RL.DrawMesh
     ident = _ident
     for gx in range(x0, x1 + 1):
         for gy in range(y0, y1 + 1):
-            m = gmap.get((gx, gy))
+            k_ = (gx, gy)
+            m = gmap.get(k_)
             if m is not None:
+                if fr_sphere is not None:
+                    sp = gsph.get(k_)
+                    if sp is not None and not fr_sphere(*sp):
+                        continue
                 if gl3d.SHADOW_TEX is not None and m.materials[0].maps[3].texture.id != gl3d.SHADOW_TEX.id:
                     m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
                 draw_mesh(m.meshes[0], m.materials[0], ident)

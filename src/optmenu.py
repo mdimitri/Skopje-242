@@ -260,6 +260,7 @@ def _draw_row_control(M, th, r, v, vx, y, ctrl_w, rh, on, anim_f):
 
 def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, slots, game_ctx=None):
     """Run the reworked settings/pause menu until the user resumes, loads, or quits."""
+    orig_cfg = dict(cfg)
     M._cfg = cfg
     M.set_theme(cfg["theme"])
     hk.set_style(cfg.get("hud_style", 0))
@@ -363,6 +364,14 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         cfg.save()
         return ret
 
+    def _cancel():
+        cfg.clear()
+        cfg.update(orig_cfg)
+        M.set_theme(cfg["theme"])
+        hk.set_style(cfg.get("hud_style", 0))
+        apply(cfg)
+        return "play"
+
     try:
         while True:
             if rl.window_should_close():
@@ -439,17 +448,22 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             vx = list_x + left_w - ctrl_w - 34
 
             # Footer buttons (dynamically sized, never overflow!)
-            sl = (TXT("menu.0055") if in_game else TXT("menu.0056")).upper()
-            bw_s = max(180, font.measure_text(sl, 22, CD) + 40)
+            cl_t = "Откажи".upper()
+            bw_c = max(130, font.measure_text(cl_t, 22, CD) + 36)
             bh_f = 38
             by_f = H - foot_h + 8
-            bx_s = W - pad_x - bw_s
+            bx_c = W - pad_x - bw_c
+            over_c = bx_c <= m.x < bx_c + bw_c and by_f <= m.y < by_f + bh_f
+
+            sl_t = "Зачувај".upper()
+            bw_s = max(140, font.measure_text(sl_t, 22, CD) + 36)
+            bx_s = bx_c - bw_s - 10
             over_s = bx_s <= m.x < bx_s + bw_s and by_f <= m.y < by_f + bh_f
 
             can_reset = any(_is_opt(r) and r.key in cfg and not _same(cfg[r.key], _default(r)) for r, _ in items)
             rl_t = (RESET_SURE if time.time() - arm_t <= 3.0 else RESET).upper()
             bw_r = max(175, font.measure_text(rl_t, 19, CD) + 34)
-            bx_r = bx_s - bw_r - 12
+            bx_r = bx_s - bw_r - 10
             over_r = can_reset and bx_r <= m.x < bx_r + bw_r and by_f <= m.y < by_f + bh_f
 
             # ---- Active dropdown geometry
@@ -727,6 +741,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                 # Footer buttons
                 if click and over_s:
                     return _finish("play")
+                if click and over_c:
+                    return _cancel()
                 if click and over_r and can_reset:
                     if time.time() - arm_t <= 3.0:
                         for t_r, r in rows_all:
@@ -973,7 +989,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             # ---- Footer Bar
             if can_reset:
                 M._btn(bx_r, by_f, bw_r, bh_f, rl_t, over_r or time.time() - arm_t <= 3.0, 19)
-            M._btn(bx_s, by_f, bw_s, bh_f, sl, over_s, 22)
+            M._btn(bx_s, by_f, bw_s, bh_f, sl_t, over_s, 22)
+            M._btn(bx_c, by_f, bw_c, bh_f, cl_t, over_c, 22)
             hints_s = HINTS_PAD if using_pad else HINTS_KB
             max_hint_w = max(120, (bx_r if can_reset else bx_s) - pad_x - 16)
             font.draw_text(font.fit(hints_s, 17, max_hint_w, CD), pad_x, H - 36, 17, th["mu"], bold=CD)
