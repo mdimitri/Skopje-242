@@ -21,6 +21,10 @@ RECENTER = 40.0                     # redraw when the camera has moved this far 
 SUN_STEP = 0.008                    # redraw when the sun direction changed by this much (about 0.45 degrees)
 BIAS_M = 0.35                       # depth bias in metres
 SKIP_MATS = (3, 6, 21)              # road surface, graffiti decals and leaf sprites (square shadows: a crown blob, mat 22, stands in) cast none
+MOON_AZ = 2.2                       # matches selfie.py MOON_AZ so night shadows align with the sky moon
+MOON_EL = 0.6                       # matches selfie.py moon elevation (~34 deg)
+MOON_L = np.array([math.cos(MOON_EL) * math.cos(MOON_AZ), math.sin(MOON_EL), math.cos(MOON_EL) * math.sin(MOON_AZ)])
+MOON_COL = (0.64, 0.74, 0.96)       # cool silver-blue moonlight specular tint
 
 DEPTH_VS = """#version 330
 in vec3 vertexPosition;
@@ -110,6 +114,12 @@ def _strength(e):
 def strength_at(hour, dark=0.0):
     """Shadow strength 0..0.92 at a game hour: follows the sun's height and is 0 whenever the clock says it is dark."""
     return _strength(sun_at(hour)[1]) * max(0.0, 1.0 - 2.0 * dark)
+
+
+def moon_strength_at(dark, cloud=0.0):
+    """Subtle moonlight directional shadow strength (0..0.24) at night, faded smoothly by dusk and cloud cover."""
+    t = max(0.0, min(1.0, (float(dark) - 0.52) / 0.35))
+    return 0.24 * t * t * (3.0 - 2.0 * t) * max(0.0, 1.0 - 0.85 * float(cloud))
 
 
 def _look_at(eye, target):
@@ -220,16 +230,21 @@ class SunShadow:
             return
         L, e = sun_at(hour)
         sc = sun_color(hour, cloud)
-        col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
-        if k <= 0.005:                                      # night: no sun shadows to cast, skip 2048x2048 shadow map work
-            self.job = None
-            if self.strength > 0.0 or col_moved:
-                self.strength = 0.0
-                self.L = L
-                self._sun_col = sc
-                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
-            return
+        if k <= 0.005:
+            km = moon_strength_at(dark, cloud)
+            if km > 0.005:                                  # night: subtle moonlight directional shadows along the sky moon vector
+                L, k, sc = MOON_L, km, MOON_COL
+            else:                                           # twilight crossover: neither sun nor moon casts shadows
+                col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
+                self.job = None
+                if self.strength > 0.0 or col_moved:
+                    self.strength = 0.0
+                    self.L = L
+                    self._sun_col = sc
+                    gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
+                return
+        col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
         redraw = (self.center is None or self.L is None or np.abs(L - self.L).max() > SUN_STEP
                   or math.hypot(cx - self.center[0], cz - self.center[1]) > RECENTER)
         if not redraw and self.st.mesh_loaded != self.loaded:              # new meshes: only those inside the map matter

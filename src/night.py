@@ -3,6 +3,7 @@ tail lights, emergency light bars, burning wrecks).  Screen-space, drawn after t
 import math
 import time
 
+import numpy as np
 import pyray as rl
 import raylib as RL
 
@@ -331,6 +332,8 @@ class Night:
             rl.end_blend_mode()
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
+            if dark > 0.12 and self.cells:
+                self._lamp_shadows(cam, rect, sim, dark)           # nearest-lamp radial shadows cut into the street-lamp pools
             self.lm.windows(cam, dark, frustum)                    # some windows glow
 
     def _vis(self, cam, rect, x, y):
@@ -542,3 +545,172 @@ class Night:
             if reversing:
                 self._glow(cam, tx - rs * s * tail_z, ty + rc * s * tail_z, tail_y,
                            0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)
+
+    def _lamp_shadows(self, cam, rect, sim, dark):
+        """Nearest-lamp radial shadows for nearby cars and pedestrians, batched into one dynamic VBO."""
+        lamp_k = min(1.0, max(0.0, (dark - 0.12) / 0.45))
+        if lamp_k <= 0.01:
+            return
+        tx_, tz_ = cam.target.x, cam.target.z
+        rx0, rz0, rx1, rz1 = rect[0] - 6.0, rect[1] - 6.0, rect[2] + 6.0, rect[3] + 6.0
+        car_r2 = 90.0 * 90.0
+        ped_r2 = 55.0 * 55.0
+        dims = vehicles.DIMS
+        fly_set = vehicles.FLY
+        w = self.w
+        actors_ = []
+        for c in sim.traffic.cars:
+            if c.kind in fly_set:
+                continue
+            x, z = c.x, c.y
+            if not (rx0 < x < rx1 and rz0 < z < rz1):
+                continue
+            if (x - tx_) ** 2 + (z - tz_) ** 2 > car_r2:
+                continue
+            d_ = dims[c.kind]
+            actors_.append((x, z, c.h, d_[0] * 0.5, d_[1] * 0.5, c.gz, d_[4], 115.0))
+        for b in sim.bodies:
+            if not b.alive or b.kind in fly_set:
+                continue
+            x, z = b.x, b.y
+            if not (rx0 < x < rx1 and rz0 < z < rz1):
+                continue
+            if (x - tx_) ** 2 + (z - tz_) ** 2 > car_r2:
+                continue
+            gy = b.az if b.az is not None else w.ground_y(x, z)
+            d_ = dims[b.kind]
+            actors_.append((x, z, b.h, d_[0] * 0.5, d_[1] * 0.5, gy, d_[4], 120.0))
+        peds_obj = getattr(sim, "peds", None)
+        if peds_obj is not None:
+            for p in peds_obj.list:
+                if p.mode in ("dead", "ko") or p.down_t > 0.0:
+                    continue
+                x, z = p.x, p.y
+                if not (rx0 < x < rx1 and rz0 < z < rz1):
+                    continue
+                if (x - tx_) ** 2 + (z - tz_) ** 2 > ped_r2:
+                    continue
+                actors_.append((x, z, p.h, 0.18, 0.28, p.gz, 1.75, 88.0))
+        wk = getattr(sim, "walker", None)
+        if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):
+            gy = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
+            actors_.append((wk.x, wk.y, wk.h, 0.18, 0.28, gy, 1.75, 95.0))
+        if not actors_:
+            return
+        # Gather street lamps within reach of the actor search radius
+        pad = 120.0
+        cx0, cx1 = int((tx_ - pad) // CELL), int((tx_ + pad) // CELL)
+        cz0, cz1 = int((tz_ - pad) // CELL), int((tz_ + pad) // CELL)
+        lx_list, lz_list = [], []
+        cells_get = self.cells.get
+        for gcx in range(cx0, cx1 + 1):
+            for gcz in range(cz0, cz1 + 1):
+                bucket = cells_get((gcx, gcz))
+                if bucket:
+                    for lx_, lz_, _base in bucket:
+                        lx_list.append(lx_)
+                        lz_list.append(lz_)
+        m = len(lx_list)
+        if m == 0:
+            return
+        arr = np.asarray(actors_, dtype=np.float32)                # (N, 8)
+        lx = np.asarray(lx_list, dtype=np.float32)                 # (M,)
+        lz = np.asarray(lz_list, dtype=np.float32)                 # (M,)
+        dx_all = arr[:, 0:1] - lx[None, :]                         # (N, M)
+        dz_all = arr[:, 1:2] - lz[None, :]
+        d2_all = dx_all * dx_all + dz_all * dz_all
+        k_near = 2 if m >= 2 else 1
+        if m > k_near:
+            idx = np.argpartition(d2_all, k_near - 1, axis=1)[:, :k_near]
+        else:
+            idx = np.broadcast_to(np.arange(m, dtype=np.intp), (len(arr), m))
+        row = np.arange(len(arr))[:, None]
+        d2 = d2_all[row, idx]                                      # (N, k_near)
+        if k_near == 2:
+            swap = d2[:, 1] < d2[:, 0]
+            if swap.any():
+                idx[swap] = idx[swap, ::-1]
+                d2[swap] = d2[swap, ::-1]
+        LAMP_R2 = 26.0 * 26.0
+        keep = d2 < LAMP_R2
+        if not keep.any():
+            return
+        a_idx, s_idx = np.nonzero(keep)
+        l_idx = idx[a_idx, s_idx]
+        sel = arr[a_idx]
+        x, z, h, hl, hw, gy, ht, base_a = (
+            sel[:, 0], sel[:, 1], sel[:, 2], sel[:, 3], sel[:, 4], sel[:, 5], sel[:, 6], sel[:, 7]
+        )
+        dx = x - lx[l_idx]
+        dz = z - lz[l_idx]
+        dd2 = d2[a_idx, s_idx]
+        falloff = np.maximum(0.0, 1.0 - dd2 * (1.0 / LAMP_R2))
+        weight = np.where(s_idx == 0, 1.0, 0.62).astype(np.float32)
+        alpha = np.clip(base_a * (lamp_k * falloff * weight), 0.0, 148.0).astype(np.uint8)
+        vis = alpha > 4
+        if not vis.any():
+            return
+        x, z, h, hl, hw, gy, ht = x[vis], z[vis], h[vis], hl[vis], hw[vis], gy[vis], ht[vis]
+        dx, dz, alpha = dx[vis], dz[vis], alpha[vis]
+        n = len(x)
+        # Project radially away from a 7.5 m street-lamp bulb, clamped to 2.6x object height
+        sx, sz = dx * (1.0 / 7.5), dz * (1.0 / 7.5)
+        slen = np.hypot(sx, sz)
+        over = slen > 2.6
+        if over.any():
+            sc_ = 2.6 / np.maximum(slen[over], 1e-5)
+            sx[over] *= sc_
+            sz[over] *= sc_
+        vx, vz = sx * ht, sz * ht
+        ca, sa = np.cos(h), np.sin(h)
+        ex = hl + 0.5 * np.abs(vx * ca + vz * sa)
+        ez = hw + 0.5 * np.abs(-vx * sa + vz * ca)
+        cx_, cz_, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.05
+        fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
+        x0, z0 = cx_ - fx_ - rx_, cz_ - fz_ - rz_
+        x1, z1 = cx_ + fx_ + rx_, cz_ + fz_ + rz_
+        x2, z2 = cx_ + fx_ - rx_, cz_ + fz_ - rz_
+        x3, z3 = cx_ - fx_ + rx_, cz_ - fz_ + rz_
+        cap = getattr(self, "_lsh_cap", 0)
+        if n > cap:
+            cap = max(256, n * 2)
+            self._lsh_cap = cap
+            self._lsh_pos = np.empty((cap * 6, 3), dtype=np.float32)
+            self._lsh_col = np.empty((cap * 6, 4), dtype=np.uint8)
+            self._lsh_col[:, 0] = 6
+            self._lsh_col[:, 1] = 8
+            self._lsh_col[:, 2] = 18
+            if getattr(self, "_lsh_model", None) is not None:
+                rl.unload_model(self._lsh_model)
+            mesh = rl.Mesh()
+            mesh.vertexCount = cap * 6
+            mesh.triangleCount = cap * 2
+            mesh.vertices = RL.ffi.from_buffer("float[]", self._lsh_pos)
+            mesh.colors = RL.ffi.from_buffer("unsigned char[]", self._lsh_col)
+            rl.upload_mesh(RL.ffi.addressof(mesh), True)
+            mesh.vertices = mesh.colors = RL.ffi.NULL
+            self._lsh_model = rl.load_model_from_mesh(mesh)
+            self._lsh_ident = rl.matrix_identity()
+        pos = self._lsh_pos[:n * 6].reshape(n, 6, 3)
+        pos[:, 0, 0], pos[:, 0, 1], pos[:, 0, 2] = x0, y, z0
+        pos[:, 1, 0], pos[:, 1, 1], pos[:, 1, 2] = x1, y, z1
+        pos[:, 2, 0], pos[:, 2, 1], pos[:, 2, 2] = x2, y, z2
+        pos[:, 3, 0], pos[:, 3, 1], pos[:, 3, 2] = x0, y, z0
+        pos[:, 4, 0], pos[:, 4, 1], pos[:, 4, 2] = x3, y, z3
+        pos[:, 5, 0], pos[:, 5, 1], pos[:, 5, 2] = x1, y, z1
+        col = self._lsh_col[:n * 6].reshape(n, 6, 4)
+        col[:, :, 3] = alpha[:, None]
+        mesh = self._lsh_model.meshes[0]
+        mesh.vertexCount = n * 6
+        mesh.triangleCount = n * 2
+        RL.UpdateMeshBuffer(mesh, 0, RL.ffi.from_buffer(self._lsh_pos), n * 6 * 12, 0)
+        RL.UpdateMeshBuffer(mesh, 3, RL.ffi.from_buffer(self._lsh_col), n * 6 * 4, 0)
+        rl.begin_mode_3d(cam)
+        try:
+            rl.rl_disable_backface_culling()
+            rl.rl_enable_depth_test()
+            RL.rlDisableDepthMask()
+            RL.DrawMesh(mesh, self._lsh_model.materials[0], self._lsh_ident)
+        finally:
+            RL.rlEnableDepthMask()
+            rl.end_mode_3d()
