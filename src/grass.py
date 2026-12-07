@@ -26,11 +26,20 @@ out float tipK;
 
 void main(){
   vec3 p = vertexPosition;
-  float tip = vertexColor.a;
   float d = length(p.xz - camPos.xz);
+  if (d > fadeRange.y) {
+    // Hardware-clip out-of-range tufts before rasterization (zero fragment cost)
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    fragTexCoord = vec2(0.0);
+    fragColor = vec4(0.0);
+    wp = p;
+    tipK = 0.0;
+    return;
+  }
+  float tip = vertexColor.a;
   float scale = 1.0 - smoothstep(fadeRange.x, fadeRange.y, d);
-  // Smoothly sink distant tufts into the terrain so pop-in is invisible and far triangles collapse
-  p.y -= (1.0 - scale) * 0.58 * tip;
+  // Smoothly sink distant tufts into the terrain so pop-in is invisible
+  p.y -= (1.0 - scale) * 0.62 * tip;
   float phase = time * 2.4 + p.x * 0.22 + p.z * 0.17;
   float gust = sin(phase) * 0.09 + sin(phase * 2.3 + p.x * 0.5) * 0.035;
   p.x += gust * tip * scale;
@@ -117,11 +126,11 @@ def _make_atlas():
     for v in range(4):
         x_off = v * 128
         c_root, c_mid, c_tip = palettes[v]
-        for _ in range(22):
-            bx = x_off + float(rng.uniform(14, 114))
-            lean = float(rng.uniform(-28, 28))
-            h = float(rng.uniform(52, 114))
-            w_base = float(rng.uniform(3.2, 6.2))
+        for _ in range(24):
+            bx = x_off + float(rng.uniform(12, 116))
+            lean = float(rng.uniform(-30, 30))
+            h = float(rng.uniform(58, 118))
+            w_base = float(rng.uniform(4.4, 7.8))
             segs = 6
             pts_l, pts_r = [], []
             for s in range(segs + 1):
@@ -219,8 +228,8 @@ def build_chunk(world, key, rt, detail=2):
     # Scale tuft count smoothly with chunk grass coverage & detail setting
     inner_px = max(1, (iw - 2 * m_px) * (ih - 2 * m_px))
     cov = total_grass_px / float(inner_px)
-    max_tufts = 4200 if detail >= 2 else 2100
-    n_target = max(16, int(round(max_tufts * cov)))
+    max_tufts = 12000 if detail >= 2 else 6000
+    n_target = max(24, int(round(max_tufts * cov)))
     n_pick = min(n_target, total_grass_px)
 
     seed = ((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF
@@ -258,14 +267,14 @@ def build_chunk(world, key, rt, detail=2):
     pr = rgb[py, px, 0].astype(np.float32) / 255.0
     pg = rgb[py, px, 1].astype(np.float32) / 255.0
     pb = rgb[py, px, 2].astype(np.float32) / 255.0
-    jit = rng.uniform(0.88, 1.12, n).astype(np.float32)
-    r8 = np.clip((pr * 0.90 + 0.05) * jit * 255.0, 0, 255).astype(np.uint8)
-    g8 = np.clip((pg * 0.86 + 0.03) * jit * 255.0, 0, 255).astype(np.uint8)
-    b8 = np.clip((pb * 0.78) * jit * 255.0, 0, 255).astype(np.uint8)
+    jit = rng.uniform(0.90, 1.14, n).astype(np.float32)
+    r8 = np.clip((pr * 1.02 + 0.05) * jit * 255.0, 0, 255).astype(np.uint8)
+    g8 = np.clip((pg * 1.00 + 0.04) * jit * 255.0, 0, 255).astype(np.uint8)
+    b8 = np.clip((pb * 0.88) * jit * 255.0, 0, 255).astype(np.uint8)
 
     yaw = rng.uniform(0.0, math.pi, n).astype(np.float32)
-    tw = rng.uniform(0.50, 0.96, n).astype(np.float32) * 0.5
-    th = rng.uniform(0.28, 0.56, n).astype(np.float32)
+    tw = rng.uniform(0.72, 1.22, n).astype(np.float32) * 0.5
+    th = rng.uniform(0.36, 0.66, n).astype(np.float32)
     var = rng.integers(0, 4, n).astype(np.float32)
 
     pos = np.empty((n, 12, 3), dtype=np.float32)

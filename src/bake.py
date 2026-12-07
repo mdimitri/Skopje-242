@@ -324,6 +324,7 @@ def bake_steps(world, cx, cy, rt, decals=()):
     yield
     for stage in stages():
         rl.begin_texture_mode(rt)
+        rl.rl_disable_backface_culling()
         rl.begin_mode_2d(rl.Camera2D(rl.Vector2(0, 0), rl.Vector2(ox, oy), 0.0, PPM))
         try:
             stage()
