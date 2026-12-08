@@ -1297,7 +1297,9 @@ class Renderer:
         vx, vz = sx * ht, sz * ht
         ex = (hl + 0.5 * np.abs(vx * ca + vz * sa)) * 1.12
         ez = (hw + 0.5 * np.abs(-vx * sa + vz * ca)) * 1.12
-        cx, cz, y = x + 0.5 * vx, z + 0.5 * vz, gy + 0.04
+        cx, cz = x + 0.5 * vx, z + 0.5 * vz
+        # far quads are level but the road under them may climb (ramps, bridge approaches): lift them with distance from the view centre (the parallax is invisible there) so the road cannot cut through them in stripes
+        y = gy + 0.04 + np.clip(np.hypot(x - self._sh_c[0], z - self._sh_c[1]) * 0.0012, 0.0, 0.4)
         fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
         # 4 corners -> 2 triangles (6 vertices) per shadow
         x0, z0 = cx - fx_ - rx_, cz - fz_ - rz_
