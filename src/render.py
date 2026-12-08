@@ -398,7 +398,7 @@ class Renderer:
             self._ov_model = m
 
     # ---------------------------------------------------------------- models
-    _CAR_CACHE_MAX = 420
+    _CAR_CACHE_MAX = 1200
     _DOOR_CACHE_MAX = 16
 
     def _want_model(self, key, spec):
@@ -1590,6 +1590,8 @@ class Renderer:
             cm_ = car_models.get((c.kind, c.color))
             if cm_ is None:
                 cm_ = self.ai_model(c.kind, c.color)
+            elif len(car_models) > 900:
+                car_models.move_to_end((c.kind, c.color))
             cars.append((cx_, cy_, c.h, cm_, WHITE, cgz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v))
             if c.indicator:
                 indicators[id(c)] = (c.indicator, c.trh)
@@ -2159,6 +2161,8 @@ class Renderer:
                     ml = car_lods_get((kind, col))
                     if ml is None:
                         ml = self.car_lod(kind, col)
+                    elif len(self.car_lods) > 900:
+                        self.car_lods.move_to_end((kind, col))
                     if ml is not None:                       # small on screen: one model, front wheels straight
                         if ml.meshCount == 1 and tint == WHITE:
                             draw_mesh(ml.meshes[0], ml.materials[0], M)

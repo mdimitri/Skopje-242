@@ -107,11 +107,6 @@ class Birds:
 
     # ------------------------------------------------------------------ update
     def update(self, dt):
-        self._acc = getattr(self, "_acc", 0.0) + dt
-        self._skip = not getattr(self, "_skip", False)
-        if self._skip:
-            return
-        dt, self._acc = self._acc, 0.0
         sim = self.sim
         fx, fy, vx, vy = sim.focus()
         self.spawn_t -= dt
@@ -128,7 +123,7 @@ class Birds:
             if (b.x - fx) ** 2 + (b.y - fy) ** 2 > DESPAWN ** 2:
                 self.live.remove(b)
                 continue
-            b.anim += dt * (14 if b.state in ("fly", "land") else 6 if b.sp > 0.3 else 0)
+            b.anim += dt * (16 if b.state in ("fly", "land") else 6 if b.sp > 0.3 else 0)
             if b.state not in ("fly", "land"):
                 fd = SPECIES[b.species][3]
                 dd = (b.x - fx) ** 2 + (b.y - fy) ** 2
@@ -199,7 +194,7 @@ class Birds:
 
     def frame(self, b):
         if b.state == "fly" or b.state == "land":
-            return 4 + (int(b.anim) & 1)
+            return (4, 7, 5, 8)[int(b.anim) & 3]
         if b.sw:
             return 6
         if b.state == "peck":

@@ -597,11 +597,9 @@ class Cockpit:
             selfie.sky(cam, sim.clock.dark, sim.clock.hour, now, w, h, wx.cloud, wx.rain, simple=True)
             renderer.draw(cam, 0.0, rect, 26.0, sim, None, now, True, 0.12, True, hidden_car=car, aspect=w / h, mirror=True)
             if sim.clock.dark > 0.25:
-                night.vis.clear()
-                night.draw(cam, rect, 26.0, sim, sim.clock.dark, now, w, h, True, renderer.frustum)
+                night.draw(cam, rect, 26.0, sim, sim.clock.dark, now, w, h, True, renderer.frustum, mirror=True)
         finally:
             rl.end_texture_mode()
-            night.vis.clear()
             renderer.view_far, renderer.far_keys = far, keys
 
     def _plate(self, sw, sh):

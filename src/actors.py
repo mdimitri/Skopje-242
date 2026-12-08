@@ -7322,10 +7322,7 @@ class Sim:
                 self.dogs.update(self._dog_acc)
                 self._dog_acc = 0.0
         if getattr(self, "birds", None) is not None:
-            self._bird_acc = getattr(self, "_bird_acc", 0.0) + dt
-            if not self._fauna_phase:
-                self.birds.update(self._bird_acc)
-                self._bird_acc = 0.0
+            self.birds.update(dt)
         if getattr(self, "rentals", None) is not None:
             self.rentals.update(dt)
         if getattr(self, "works", None) is not None:

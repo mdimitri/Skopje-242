@@ -480,7 +480,17 @@ class Streamer:
         old_g = self.grass.pop(key, None)
         if old_g is not None:
             gl3d.free_model(old_g)
-        self.grass[key] = grass.build_chunk(self.world, key, rt, self.detail)
+        # Defer expensive glGetTexImage grass builds for chunks beyond 95 m (grass only draws within 76 m)
+        foc = self.focus
+        S = self.world.chunk
+        if foc is not None and math.hypot((key[0] + 0.5) * S - foc[0], (key[1] + 0.5) * S - foc[1]) > 95.0 + S * 0.72:
+            self.grass[key] = None
+            gp = getattr(self, "_grass_pending", None)
+            if gp is None:
+                gp = self._grass_pending = set()
+            gp.add(key)
+        else:
+            self.grass[key] = grass.build_chunk(self.world, key, rt, self.detail)
         self.baked += 1
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
@@ -654,8 +664,6 @@ class Streamer:
                 gl3d.free_model(old)
         e[0].update(new)
         self.tree_lvl[key] = lvl
-        self.mesh_loaded += 1                                    # (the sun shadow redraws for them)
-        self.recent.append((self.mesh_loaded, ch.get("bb")))
         return True
 
     def _drop_part(self, key):
@@ -762,6 +770,21 @@ class Streamer:
             self._abandon_bake()                                 # walked away from a half-painted chunk
         for key in [k for k in self._part if k not in wanted]:
             self._drop_part(key)                                 # walked away from a half-loaded chunk
+        # Build at most 1 deferred nearby grass chunk when within 90 m and frame budget remains
+        gp = getattr(self, "_grass_pending", None)
+        if gp and self.focus is not None and (time.perf_counter() - t0) * 1000 < budget_ms:
+            fx_, fy_ = self.focus
+            S = self.world.chunk
+            lim_ = 90.0 + S * 0.72
+            for gk in list(gp):
+                ge = self.ground.get(gk)
+                if ge is None:
+                    gp.discard(gk)
+                    continue
+                if math.hypot((gk[0] + 0.5) * S - fx_, (gk[1] + 0.5) * S - fy_) <= lim_:
+                    gp.discard(gk)
+                    self.grass[gk] = grass.build_chunk(self.world, gk, ge[0], self.detail)
+                    break
         self._evict()
         self._purge_decals()
         self._flush_decals()

@@ -25,10 +25,11 @@ def _col(r, g, b, a):
 
 
 FAR_LIGHT2 = 65.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
+BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = 0.05, 1.0                              # m: underglow strip centre beyond the doors, and its width
-BEAM_RAYS = 6                                                 # rays across an NPC headlight beam, each clipped by building walls
-HERO_BEAM_RAYS = 36                                           # high-resolution rays for hero shadow-casting headlight beams
-LIGHT_CARS = 96                                               # most cars that get headlight beams and glows in one frame
+BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
+HERO_BEAM_RAYS = 22                                           # focused rays for hero shadow-casting headlight beams
+LIGHT_CARS = 64                                               # most cars that get glows in one frame
 
 
 class Night:
@@ -210,7 +211,7 @@ class Night:
         RL.rlEnd()
         self._beam_q.clear()
 
-    def draw(self, cam, rect, ppm, sim, dark, t, sw, sh, street=False, frustum=None):
+    def draw(self, cam, rect, ppm, sim, dark, t, sw, sh, street=False, frustum=None, mirror=False):
         p, q, up = cam.position, cam.target, cam.up
         px, py, pz = p.x, p.y, p.z
         self._cp = (px, py, pz)
@@ -278,17 +279,22 @@ class Night:
                 del seen_[LIGHT_CARS:]
             tx_, tz_ = q.x, q.z
             for c in seen_:
-                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2,
-                             c.v < -0.2, base_gy=c.gz)
+                d2_ = (c.x - tx_) ** 2 + (c.y - tz_) ** 2
+                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, d2_ > FAR_LIGHT2,
+                             c.v < -0.2, base_gy=c.gz, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
             for b in sim.bodies:
                 is_own = b is self.own
                 if (is_own or self._vis(cam, rect, b.x, b.y)) and b.alive and not b.empty and not b.exploded:
+                    if mirror and is_own:
+                        continue
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
+                    d2_ = (b.x - tx_) ** 2 + (b.y - tz_) ** 2
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
                                  base_gy=b.az, headlights=vehicles.headlights(b, dark),
-                                 hero_sim=sim if b is hero_car else None, hero_body=b if b is hero_car else None,
-                                 skip_glows=is_own)
-        elif hero_car is not None and getattr(hero_car, "headlights", None) is True:
+                                 hero_sim=sim if (b is hero_car and not mirror) else None,
+                                 hero_body=b if (b is hero_car and not mirror) else None,
+                                 skip_glows=is_own, draw_beam=(not mirror and (b is hero_car or d2_ <= BEAM_MAX2)))
+        elif not mirror and hero_car is not None and getattr(hero_car, "headlights", None) is True:
             b = hero_car
             self._lights(cam, b.x, b.y, b.h, b.kind, ppm, 0.22, b.braking, b.trh, base_gy=b.az,
                          hero_sim=sim, hero_body=b, skip_glows=(b is self.own))
@@ -358,9 +364,10 @@ class Night:
                 rl.end_mode_3d()
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
-            if dark > 0.12 and self.cells:
-                self._lamp_shadows(cam, rect, sim, dark)           # nearest-lamp radial shadows cut into the street-lamp pools
-            self.lm.windows(cam, dark, frustum)                    # some windows glow
+            if not mirror:
+                if dark > 0.12 and self.cells:
+                    self._lamp_shadows(cam, rect, sim, dark)       # nearest-lamp radial shadows cut into the street-lamp pools
+                self.lm.windows(cam, dark, frustum)                # some windows glow
 
     def _vis(self, cam, rect, x, y):
         """Is (x, y) worth a glow: in the visible rect (top-down) or ahead and within 220 m of the camera (street view)."""
@@ -415,22 +422,14 @@ class Night:
                             ground = base if base is not None else self.w.ground_y(x, y)
                             height = self.lamp_height[key] = ground + 4.6
                         lm.bulb(x, height, y, (255, 215, 140))
-        if self.detail >= 1:
-            for p in sim.peds.list:
-                if p.mode == "walk" and p.arch in vehicles.JACK_KIND and lm.inside(p.x, p.y, 10.0):
-                    self._vehicle(p.x, p.y, p.h, vehicles.JACK_KIND[p.arch], False)
+        if self.detail >= 1 and dark > vehicles.NIGHT:
             for c in sim.traffic.cars:
                 if lm.inside(c.x, c.y, 10.0):
-                    self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh, c.color if dark > vehicles.NIGHT else None,
-                                  c.v < -0.2)
-        for b in sim.bodies:
-            if b is not self.own and b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
-                neon_ = b.color if dark > vehicles.NIGHT else None
-                if not b.empty:
-                    reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
-                    self._vehicle(b.x, b.y, b.h, b.kind, b.braking, b.trh, neon_, reversing, vehicles.headlights(b, dark))
-                elif neon_ is not None:                          # a parked striped car keeps its underglow on
-                    self._underglow(b.x, b.y, b.h, b.kind, neon_)
+                    self._underglow(c.x, c.y, c.h, c.kind, c.color)
+        if dark > vehicles.NIGHT:
+            for b in sim.bodies:
+                if b is not self.own and b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
+                    self._underglow(b.x, b.y, b.h, b.kind, b.color)
         crews = getattr(sim, "crews", None)
         if crews is not None and crews.convoys:
             for x, y, r, col, k in crews.night_items(rect)[0]:
@@ -479,30 +478,9 @@ class Night:
                 self.lm.spot(sx, sy, h, length, NEON_WIDTH * 1.6, neon, 0.3745)
 
     def _vehicle(self, x, y, h, kind, braking, rear_heading=None, neon_color=None, reversing=False, headlights=True):
-        """Headlight beams and tail light pools of one vehicle into the light map; neon_color (the car's colour number, after
-        dark only) adds the underglow of a striped car."""
-        lm = self.lm
-        ca, sa = math.cos(h), math.sin(h)
-        L, W = vehicles.DIMS[kind][0] / 2, vehicles.DIMS[kind][1] / 2
+        """Underglow of a striped car into the light map (car front/rear lights are crisp per-frame glows, not baked on the ground)."""
         if neon_color is not None:
             self._underglow(x, y, h, kind, neon_color)
-        if kind == vehicles.HELI:
-            tx, ty, _rc, _rs = self._tail(x, y, h, kind, rear_heading)
-            lm.pool(tx, ty, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
-            if reversing:
-                lm.pool(tx, ty, 2.4, (245, 248, 255), 0.62)
-            return
-        if kind in vehicles.BIKES:
-            lm.pool(x - ca * L * 0.9, y - sa * L * 0.9, 2.5, (255, 30, 20), 0.7 if braking else 0.3)
-            return
-        tx, ty, rc, rs = self._tail(x, y, h, kind, rear_heading)
-        tail_z = vehicles.RIGS[kind].lamp[2] if kind in vehicles.RIGS else W * 0.7
-        for s in (-1, 1):
-            lx, ly = tx - rs * s * tail_z, ty + rc * s * tail_z
-            if headlights or braking:
-                lm.pool(lx, ly, 3.2, (255, 30, 20), 0.7 if braking else 0.3)
-            if reversing:
-                lm.pool(lx, ly, 2.4, (245, 248, 255), 0.62)
 
     def _clip(self, x, y, dx, dy, length, gy):
         """How far a beam ray from (x, y) along (dx, dy) travels before a building wall taller than the road stops it."""
@@ -539,7 +517,8 @@ class Night:
         x0, z0 = x + ca * 0.15, y + sa * 0.15
         w_ = length * spread
         pts = []
-        ground_y = self.w.ground_y
+        hilly = self.w.hilly
+        th = self.w.th
         for k in range(BEAM_RAYS + 1):
             f = 2.0 * k / BEAM_RAYS - 1.0                       # -1 .. 1 across the beam
             ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
@@ -547,7 +526,7 @@ class Night:
             hit = self._clip(x, y, ex / el, ey / el, el, gy0) if self.og else el
             k_ = max(0.0, hit - 0.35) / el                      # stop just short of the wall
             wx, wz = x + ex * k_, y + ey * k_
-            wy = ground_y(wx, wz) + 0.16
+            wy = (th(wx, wz) + 0.16) if hilly else gy0
             pts.append((wx, wy, wz, 1.0 if hit >= el else 0.55 * k_))
         a0 = int(min(255, a * 0.42))
         if a0 <= 0:
@@ -640,16 +619,13 @@ class Night:
         return best
 
     def _hero_beam(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs):
-        """Real focused hero headlight beam: same cone shape, terrain-hugging 3D light + volumetric haze,
-        casting crisp real-time shadows behind buildings, cars, pedestrians, trees, and posts."""
+        """Single focused 3D shadow-casting hero headlight beam: same cone shape, terrain-hugging light
+        that casts crisp shadows behind buildings, cars, pedestrians, trees, and posts."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
-        ly0 = gy0 - 0.15 + lamp_y
         x0, z0 = x + ca * 0.12, y + sa * 0.12
         w_ = length * spread
         n_rays = HERO_BEAM_RAYS
-        n_rings = 5
         ground_y = self.w.ground_y
-        # Raycast every ray in the focused cone against walls + dynamic occluders.
         rays = []
         for k in range(n_rays + 1):
             f = 2.0 * k / n_rays - 1.0
@@ -662,64 +638,44 @@ class Night:
             blocked = hit < el - 0.05
             reach_k = max(0.0, hit - (0.08 if blocked else 0.0))
             ang_k = 0.28 + 0.72 * (max(0.0, math.cos(f * 1.5707963)) ** 1.45)
-            # Sample terrain-following vertices along the ray.
-            pts = []
-            for ri in range(1, n_rings + 1):
-                frac = ri / n_rings
-                dist = reach_k * frac
-                wx, wz = x0 + dx * dist, z0 + dy * dist
-                wy = ground_y(wx, wz) + 0.14
-                norm_d = dist / el
-                fall = (1.0 - norm_d) ** 1.35 if not blocked else max(0.18, (1.0 - norm_d * 0.82) ** 1.15)
-                pts.append((wx, wy, wz, fall))
-            rays.append((pts, ang_k, blocked, reach_k, dx, dy))
-        base_a = min(255.0, a * 0.62)
+            # Midpoint + endpoint rings (2 ground_y samples per ray) for smooth terrain hugging at low CPU cost
+            d1 = reach_k * 0.48
+            m1x, m1z = x0 + dx * d1, z0 + dy * d1
+            m1y = ground_y(m1x, m1z) + 0.14
+            nd1 = d1 / el
+            f1 = (1.0 - nd1) ** 1.35 if not blocked else max(0.22, (1.0 - nd1 * 0.78) ** 1.15)
+            m2x, m2z = x0 + dx * reach_k, z0 + dy * reach_k
+            m2y = ground_y(m2x, m2z) + 0.14
+            nd2 = reach_k / el
+            f2 = 0.0 if not blocked else max(0.18, (1.0 - nd2 * 0.82) ** 1.15)
+            rays.append((m1x, m1y, m1z, f1, m2x, m2y, m2z, f2, ang_k, blocked))
+        base_a = min(255.0, a * 0.64)
         if base_a <= 1.0:
             return
         q = self._beam_q
         cr, cg, cb = 255, 242, 204
         for r1, r2 in zip(rays, rays[1:]):
-            pts1, ang1, blk1, _, _, _ = r1
-            pts2, ang2, blk2, _, _, _ = r2
-            a_root1 = int(base_a * ang1)
-            a_root2 = int(base_a * ang2)
-            # First segment from lamp root to ring 1
-            p1x, p1y, p1z, f1 = pts1[0]
-            p2x, p2y, p2z, f2 = pts2[0]
-            a1 = int(base_a * ang1 * f1)
-            a2 = int(base_a * ang2 * f2)
-            a_root = (a_root1 + a_root2) >> 1
-            q.append((x0, gy0, z0, a_root, p1x, p1y, p1z, a1, p2x, p2y, p2z, a2, cr, cg, cb))
-            # Outer rings: focused light on the road/terrain, sharply cut off by any occluder
-            for ri in range(n_rings - 1):
-                ax, ay, az, fa = pts1[ri]
-                bx, by, bz, fb = pts2[ri]
-                cx_, cy_, cz_, fc = pts1[ri + 1]
-                dx_, dy_, dz_, fd = pts2[ri + 1]
-                aa = int(base_a * ang1 * fa)
-                ab = int(base_a * ang2 * fb)
-                ac = int(base_a * ang1 * fc)
-                ad = int(base_a * ang2 * fd)
-                q.append((ax, ay, az, aa, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
-                q.append((ax, ay, az, aa, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
-            # Subtle volumetric 3D beam from lamp height down to the hit surface
-            e1x, e1y, e1z, ef1 = pts1[-1]
-            e2x, e2y, e2z, ef2 = pts2[-1]
-            va0 = int(base_a * 0.28 * ((ang1 + ang2) * 0.5))
-            va1 = int(base_a * 0.16 * ang1 * ef1) if blk1 else 0
-            va2 = int(base_a * 0.16 * ang2 * ef2) if blk2 else 0
-            q.append((x0, ly0, z0, va0, e1x, e1y + 0.18, e1z, va1, e2x, e2y + 0.18, e2z, va2, 255, 244, 214))
+            ax, ay, az, fa, cx_, cy_, cz_, fc, ang1, blk1 = r1
+            bx, by, bz, fb, dx_, dy_, dz_, fd, ang2, blk2 = r2
+            a_root = int(base_a * ((ang1 + ang2) * 0.5))
+            aa = int(base_a * ang1 * fa)
+            ab = int(base_a * ang2 * fb)
+            ac = int(base_a * ang1 * fc)
+            ad = int(base_a * ang2 * fd)
+            q.append((x0, gy0, z0, a_root, ax, ay, az, aa, bx, by, bz, ab, cr, cg, cb))
+            q.append((ax, ay, az, aa, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
+            q.append((ax, ay, az, aa, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
             # Lit contact splash on the front face of an object blocking both adjacent rays
             if blk1 and blk2:
-                sa1 = int(min(170, base_a * 0.65 * ang1 * ef1))
-                sa2 = int(min(170, base_a * 0.65 * ang2 * ef2))
-                q.append((e1x, e1y, e1z, sa1, e1x, e1y + 0.95, e1z, 0, e2x, e2y + 0.95, e2z, 0, cr, cg, cb))
-                q.append((e1x, e1y, e1z, sa1, e2x, e2y + 0.95, e2z, 0, e2x, e2y, e2z, sa2, cr, cg, cb))
+                sa1 = int(min(165, base_a * 0.62 * ang1 * fc))
+                sa2 = int(min(165, base_a * 0.62 * ang2 * fd))
+                q.append((cx_, cy_, cz_, sa1, cx_, cy_ + 0.9, cz_, 0, dx_, dy_ + 0.9, dz_, 0, cr, cg, cb))
+                q.append((cx_, cy_, cz_, sa1, dx_, dy_ + 0.9, dz_, 0, dx_, dy_, dz_, sa2, cr, cg, cb))
 
     _LAMP_GEOM = {}
 
     def _lights(self, cam, x, y, h, kind, ppm, dark, braking, rear_heading=None, far=False, reversing=False,
-                base_gy=None, headlights=True, hero_sim=None, hero_body=None, skip_glows=False):
+                base_gy=None, headlights=True, hero_sim=None, hero_body=None, skip_glows=False, draw_beam=True):
         ca, sa = math.cos(h), math.sin(h)
         geom = self._LAMP_GEOM.get(kind)
         if geom is None:
@@ -751,7 +707,7 @@ class Night:
                 if hero_sim is not None:
                     obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 16.0)
                     self._hero_beam(hx, hy, ca, sa, a, 16.0, 0.26, bgy, lamp_y, obbs, circs)
-                else:
+                elif draw_beam:
                     self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.05, hy + sa * 0.05, lamp_y, 0.8 * ppm, (255, 250, 230), a * 1.4, bgy, True)
@@ -767,9 +723,10 @@ class Night:
             if not skip_glows:
                 self._glow(cam, tx, ty, tail_y, 2.2 * ppm, (255, 20, 20), a * (1.6 if braking else 0.7), bgy, True)
             return
-        if far and hero_sim is None:                                # a speck from here: one wide beam, one head glow and one tail glow
+        if far and hero_sim is None:                                # beyond 65 m: crisp front/rear glows, cone only within 85 m
             if headlights:
-                self._beam(cam, x + ca * head_x, y + sa * head_x, ca, sa, a, 13.0, 0.42, bgy)
+                if draw_beam:
+                    self._beam(cam, x + ca * head_x, y + sa * head_x, ca, sa, a, 13.0, 0.42, bgy)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
@@ -786,7 +743,7 @@ class Night:
             if headlights:
                 if hero_sim is not None:
                     self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.30, bgy, head_y, obbs, circs)
-                else:
+                elif draw_beam:
                     self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.06, hy + sa * 0.06, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4, bgy, True)

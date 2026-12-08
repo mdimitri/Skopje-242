@@ -245,11 +245,14 @@ class FarView:
                     self._captured.append(k)
                     trees = self.tree_models.get(k, 0)
                     if trees == 0:
-                        trees = self.tree_models[k] = self._build(k, trees_only=True)
-                        while len(self.tree_models) > 256:
-                            _, old_t = self.tree_models.popitem(last=False)
-                            if old_t is not None:
-                                gl3d.free_model(old_t)
+                        if (time.perf_counter() - t0) * 1000 <= budget_ms:
+                            trees = self.tree_models[k] = self._build(k, trees_only=True)
+                            while len(self.tree_models) > 256:
+                                _, old_t = self.tree_models.popitem(last=False)
+                                if old_t is not None:
+                                    gl3d.free_model(old_t)
+                        else:
+                            trees = None
                     else:
                         self.tree_models.move_to_end(k)
                     if trees is not None:
