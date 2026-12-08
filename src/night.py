@@ -26,6 +26,7 @@ def _col(r, g, b, a):
 
 FAR_LIGHT2 = 32.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
 NEON_OUT, NEON_WIDTH = 0.05, 1.0                              # m: underglow strip centre beyond the doors, and its width
+BEAM_RAYS = 6                                                 # rays across a headlight beam, each clipped by building walls
 LIGHT_CARS = 44                                               # most cars that get headlight beams and glows in one frame
 
 
@@ -189,11 +190,12 @@ class Night:
         RL.rlBegin(RL.RL_TRIANGLES)
         c4 = RL.rlColor4ub
         v2 = RL.rlVertex2f
-        for x0, y0, x1, y1, x2, y2, a0 in self._beam_q:
+        for x0, y0, x1, y1, x2, y2, a0, f1, f2 in self._beam_q:
             c4(255, 238, 190, a0)
             v2(x0, y0)
-            c4(255, 238, 190, 0)
+            c4(255, 238, 190, int(a0 * 0.35 * (1.0 - f1)) if f1 < 1.0 else 0)   # a ray stopped by a wall ends lit, then falls off
             v2(x1, y1)
+            c4(255, 238, 190, int(a0 * 0.35 * (1.0 - f2)) if f2 < 1.0 else 0)
             v2(x2, y2)
         RL.rlEnd()
         self._beam_q.clear()
@@ -474,27 +476,59 @@ class Night:
             if reversing:
                 lm.pool(lx, ly, 2.4, (245, 248, 255), 0.62)
 
+    def _clip(self, x, y, dx, dy, length, gy):
+        """How far a beam ray from (x, y) along (dx, dy) travels before a building wall taller than the road stops it."""
+        inv_og = 1.0 / OG
+        og_get = self.og.get
+        best = length
+        n = int(length * inv_og * 2.0) + 2
+        last_c = None
+        for i in range(n + 1):
+            d = length * i / n
+            gx, gz = (x + dx * d) * inv_og, (y + dy * d) * inv_og
+            c = (math.floor(gx), math.floor(gz))
+            if c == last_c:
+                continue
+            last_c = c
+            for ax, ay, bx, by, top in og_get(c, ()):
+                if top < gy + 0.5:
+                    continue
+                ex, ey = bx - ax, by - ay
+                den = dx * ey - dy * ex
+                if -1e-9 < den < 1e-9:
+                    continue
+                t = ((ax - x) * ey - (ay - y) * ex) / den
+                if not 0.0 < t < best:
+                    continue
+                u = ((ax - x) * dy - (ay - y) * dx) / den
+                if 0.0 <= u <= 1.0:
+                    best = t
+        return best
+
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3, base_gy=None):
-        """A headlight beam: exactly one soft triangle from the lamp forward, even if its glow is occluded."""
+        """A headlight beam: a soft fan from the lamp forward; each ray stops at the first building wall, so the beam leaves a shadow behind it."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
         p0 = self._proj(x + ca * 0.2, gy0, y + sa * 0.2)
         if p0 is None or p0[2] <= 1.5:
             return
         w_ = length * spread
-        lx1, ly1 = x + ca * length + sa * w_, y + sa * length - ca * w_
-        lx2, ly2 = x + ca * length - sa * w_, y + sa * length + ca * w_
-        p1 = self._proj(lx1, gy0, ly1)
-        if p1 is None or p1[2] <= 1.5:
-            return
-        p2 = self._proj(lx2, gy0, ly2)
-        if p2 is None or p2[2] <= 1.5:
-            return
+        pts = []
+        for k in range(BEAM_RAYS + 1):
+            f = 2.0 * k / BEAM_RAYS - 1.0                       # -1 .. 1 across the beam
+            ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
+            el = math.hypot(ex, ey)
+            hit = self._clip(x, y, ex / el, ey / el, el, gy0) if self.og else el
+            k_ = max(0.0, hit - 0.4) / el                       # stop just short of the wall
+            p = self._proj(x + ex * k_, gy0, y + ey * k_)
+            if p is None or p[2] <= 1.5:
+                return
+            pts.append((p[0], p[1], 1.0 if hit >= el else 0.55 * k_))   # a blocked ray fades sooner: soft edge
         x0, y0 = p0[0], p0[1]
-        x1, y1 = p1[0], p1[1]
-        x2, y2 = p2[0], p2[1]
-        if (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) > 0:   # raylib needs counter-clockwise
-            x1, y1, x2, y2 = x2, y2, x1, y1
-        self._beam_q.append((x0, y0, x1, y1, x2, y2, int(min(255, a * 0.4))))
+        a0 = int(min(255, a * 0.4))
+        for (x1, y1, f1), (x2, y2, f2) in zip(pts, pts[1:]):
+            if (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) > 0:   # raylib needs counter-clockwise
+                x1, y1, x2, y2, f1, f2 = x2, y2, x1, y1, f2, f1
+            self._beam_q.append((x0, y0, x1, y1, x2, y2, a0, f1, f2))
 
     _LAMP_GEOM = {}
 
