@@ -1,6 +1,7 @@
 """Driver-seat presentation. The artwork is a foreground plate over the live world."""
 import math
 import os
+import time
 
 import pyray as rl
 
@@ -710,31 +711,63 @@ class Cockpit:
         w, h = box.width * zoom, box.height * zoom
         return rl.Rectangle(nx - w * 0.5, ny - h * 0.5, w, h)
 
-    def sun(self, cam, world, hour, wx, sw, sh):
+    def sun(self, cam, world, hour, wx, sw, sh, occluded=False):
+        now_t = time.perf_counter()
+        prev_t = getattr(self, "_flare_t", None)
+        dt = 1.0 / 60.0 if prev_t is None else max(0.0, min(0.15, now_t - prev_t))
+        self._flare_t = now_t
+        vis = getattr(self, "_flare_vis", 0.0)
+        last = getattr(self, "_flare_last", None)
+
         direction, elevation = sunshadow.sun_at(hour)
-        if elevation <= -0.025 or wx.cloud > 0.86:
-            return None
-        dx, dz = direction[0], direction[2]
-        dy = math.tan(max(-0.02, elevation)) * math.hypot(dx, dz)
-        pos, target = cam.position, cam.target
-        if dx * (target.x - pos.x) + dy * (target.y - pos.y) + dz * (target.z - pos.z) <= 0:
-            return None
-        point = rl.get_world_to_screen_ex(rl.Vector3(pos.x + dx * 1000, pos.y + dy * 1000, pos.z + dz * 1000), cam, sw, sh)
-        if not (-sw * 0.15 <= point.x < sw * 1.15 and -sh * 0.15 <= point.y < sh * 1.15):
-            return None
-        for distance in (1, 3, 5, 8, 12, 17, 24, 34, 48, 68, 96, 136, 192, 272, 384, 544, 768):
-            x, z, y = pos.x + dx * distance, pos.z + dz * distance, pos.y + dy * distance
-            if world.plat_wall(x, z, y - 0.7) or world.th(x, z) > y:
-                return None
-            deck = world.deck_h(x, z)
-            if deck is not None and y <= deck and pos.y < deck:
-                return None
-        # Flare & glare peak strongly as the sun drops toward the horizon (sunset/sunrise), matching sun colour temperature.
-        horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
-        low_k = max(0.0, min(1.0, (math.radians(26.0) - elevation) / math.radians(24.0)))
-        glow = horizon_fade * (0.42 + 0.88 * (low_k ** 1.35)) * max(0.0, 1.0 - wx.cloud * 0.88) ** 2
+        sun_up = elevation > -0.025 and wx.cloud <= 0.86
+        point = None
+        target_vis = 0.0
+        glow = 0.0
         sun_rgb = sunshadow.sun_color(hour, wx.cloud)
-        return point, glow, sun_rgb, low_k
+        low_k = 0.0
+
+        if sun_up:
+            dx, dz = direction[0], direction[2]
+            dy = math.tan(max(-0.02, elevation)) * math.hypot(dx, dz)
+            pos, target = cam.position, cam.target
+            in_front = dx * (target.x - pos.x) + dy * (target.y - pos.y) + dz * (target.z - pos.z) > 0
+            if in_front:
+                point = rl.get_world_to_screen_ex(rl.Vector3(pos.x + dx * 1000, pos.y + dy * 1000, pos.z + dz * 1000), cam, sw, sh)
+                on_screen = -sw * 0.15 <= point.x < sw * 1.15 and -sh * 0.15 <= point.y < sh * 1.15
+                if on_screen and not occluded:
+                    blocked = False
+                    for distance in (1, 3, 6, 10, 15, 22, 31, 42, 56, 74, 96, 124, 160, 206, 265, 340, 440, 580, 768):
+                        x, z, y = pos.x + dx * distance, pos.z + dz * distance, pos.y + dy * distance
+                        if world.plat_wall(x, z, y - 0.7) or world.th(x, z) > y:
+                            blocked = True
+                            break
+                        deck = world.deck_h(x, z)
+                        if deck is not None and y <= deck and pos.y < deck:
+                            blocked = True
+                            break
+                    if not blocked:
+                        target_vis = 1.0
+                horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
+                low_k = max(0.0, min(1.0, (math.radians(26.0) - elevation) / math.radians(24.0)))
+                glow = horizon_fade * (0.42 + 0.88 * (low_k ** 1.35)) * max(0.0, 1.0 - wx.cloud * 0.88) ** 2
+
+        # Retina burn-in smoothing: smooth bloom-in when emerging, slower afterimage fade-out behind objects.
+        rate = 2.6 if target_vis > vis else (1.35 if point is not None else 3.5)
+        vis += (target_vis - vis) * -math.expm1(-rate * dt)
+        if vis < 0.002 and target_vis == 0.0:
+            vis = 0.0
+        self._flare_vis = vis
+
+        if point is not None and glow > 0.0:
+            self._flare_last = (point, glow, sun_rgb, low_k)
+        elif last is not None and point is not None:
+            self._flare_last = (point, last[1], last[2], last[3])
+
+        if vis <= 0.002 or self._flare_last is None:
+            return None
+        pt, g0, rgb0, lk0 = self._flare_last
+        return pt, g0 * vis, rgb0, lk0
 
     def draw(self, sw, sh, clock, wx, now, dt, sun, covered, handbrake, wear):
         plate = self._plate(sw, sh)

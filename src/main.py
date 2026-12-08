@@ -2817,6 +2817,7 @@ def main():
             font.clear_latch()
             rl.poll_input_events()
             continue
+        sim.map_wp = hud.wp
         if (not show_map and not busy_ and not insp.active and not a.test
                 and sim.mission_gps.can_use(sim) and rl.is_key_pressed(rl.KEY_G)):
             gps_on_ = sim.mission_gps.toggle(sim)
@@ -3065,7 +3066,7 @@ def main():
             wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
-            renderer.view_far = 1750.0 if flying_ else 850.0
+            renderer.view_far = 1750.0 if flying_ else (1250.0 if sim.clock.dark > 0.15 else 850.0)
             renderer.far_sprite = 680.0 if flying_ else 420.0
             renderer.far_keys = (o_.x, o_.y)
         else:
@@ -3141,8 +3142,7 @@ def main():
             guard.run("cockpit_arms", cockpit.arms_pass, sim, t_game, dt, sh)
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
-            if not cp_covered:
-                cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh)
+            cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered)
         present.begin(dof_on)
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
@@ -3301,6 +3301,13 @@ def main():
                     if m_gps_:
                         gps_on_ = sim.mission_gps.toggle(sim)
                         hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
+                    elif not show_map and sim.map_wp is not None and sim.mission_gps.can_use(sim) and (not sim.missions.enabled or sim.missions.active is None):
+                        lbl_gps = "GPS: ВКЛ  [G]" if sim.mission_gps.active else "GPS рута  [G]"
+                        w_gps = font.button_width(lbl_gps, 18, min_w=132)
+                        hit_gps, _ = _hk.top_button(lbl_gps, x_menu - 8 - w_gps, 12, 34, 18, min_w=132)
+                        if hit_gps:
+                            gps_on_ = sim.mission_gps.toggle(sim)
+                            hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
         finally:
             present.set_dark(sim.clock.dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
@@ -3321,6 +3328,8 @@ def main():
             t_sw = time.perf_counter()
             rl.end_drawing()
         ft_hist.append(dt_real)
+        if not a.test and len(ft_hist) > 120:
+            del ft_hist[:-60]
         t_now = time.perf_counter()
         swap_ms = (t_now - t_sw) * 1000
         if not a.test and not show_map and not want_menu and not present_mod.pending_quit:

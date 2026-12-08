@@ -223,30 +223,55 @@ def _build_polyline(world, sx, sy, sh, tx, ty):
 
 
 class MissionGPS:
-    """Visual turn-by-turn magenta road GPS overlay for active mission driving."""
+    """Visual turn-by-turn 3D GPS overlay for map 'Навигирај' routes and active mission driving."""
 
     def __init__(self, world):
         self.world = world
         self.active = False
+        self.mode = "mission"            # "map" (cyan hovering AR line) or "mission" (magenta road ribbon)
         self.path = []
         self.turns = []
         self._dest = None
         self._recalc_cd = 0.0
 
-    def can_use(self, sim):
+    @staticmethod
+    def _target(sim):
+        """Return (mode, (tx, ty)) for the active navigation target (map waypoint or mission destination), or (None, None)."""
+        wp = getattr(sim, "map_wp", None)
+        if wp is not None:
+            if sim.mode == "car" and (sim.car is None or not sim.car.alive or sim.car.kind in vehicles.FLY):
+                return None, None
+            fx, fy = sim.focus()[:2]
+            if math.hypot(wp[0] - fx, wp[1] - fy) > 20.0:
+                return "map", (float(wp[0]), float(wp[1]))
         missions = getattr(sim, "missions", None)
         if missions is None or not missions.enabled or missions.active is None:
-            return False
+            return None, None
         if sim.mode != "car" or sim.car is None or not sim.car.alive or sim.car.kind in vehicles.FLY:
-            return False
+            return None, None
         task = missions.step()
         if task is None or task["kind"] in _STATIC_TASKS:
-            return False
+            return None, None
         dest = missions.destination()
         if dest is None:
-            return False
+            return None, None
         fx, fy = sim.focus()[:2]
-        return math.hypot(dest[0] - fx, dest[1] - fy) > 20.0
+        if math.hypot(dest[0] - fx, dest[1] - fy) > 20.0:
+            return "mission", (float(dest[0]), float(dest[1]))
+        return None, None
+
+    @staticmethod
+    def _origin(sim):
+        if sim.mode == "car" and sim.car is not None:
+            return sim.car.x, sim.car.y, sim.car.h
+        if getattr(sim, "walker", None) is not None:
+            return sim.walker.x, sim.walker.y, sim.walker.h
+        fx, fy = sim.focus()[:2]
+        return fx, fy, 0.0
+
+    def can_use(self, sim):
+        mode, dest = self._target(sim)
+        return mode is not None and dest is not None
 
     def clear(self):
         self.path = []
@@ -266,32 +291,32 @@ class MissionGPS:
         return self.active
 
     def _recompute(self, sim):
-        dest = sim.missions.destination()
-        if dest is None or sim.car is None:
+        mode, dest = self._target(sim)
+        if mode is None or dest is None:
             self.clear()
             return
-        self._dest = (float(dest[0]), float(dest[1]))
+        self.mode = mode
+        self._dest = dest
+        ox, oy, oh = self._origin(sim)
         self.path, self.turns = _build_polyline(
-            self.world, sim.car.x, sim.car.y, sim.car.h, dest[0], dest[1]
+            self.world, ox, oy, oh, dest[0], dest[1]
         )
         self._recalc_cd = 1.0
 
     def update(self, sim, dt):
         self._recalc_cd = max(0.0, self._recalc_cd - dt)
-        missions = getattr(sim, "missions", None)
-        if missions is None or not missions.enabled or missions.active is None or missions.destination() is None:
+        mode, dest = self._target(sim)
+        if mode is None or dest is None:
             if self.active or self.path:
                 self.active = False
                 self.clear()
             return
-        if not self.active or not self.can_use(sim):
+        if not self.active:
             return
-        dest = missions.destination()
-        dxy = (float(dest[0]), float(dest[1]))
-        if self._dest != dxy:
+        if self._dest != dest or self.mode != mode:
             self._recompute(sim)
             return
-        cx, cy = sim.car.x, sim.car.y
+        cx, cy, ch = self._origin(sim)
         if len(self.path) >= 2:
             # Trim passed vertices from the front of the polyline.
             scan = min(len(self.path) - 1, 18)
@@ -315,9 +340,9 @@ class MissionGPS:
                 return
             if best_proj is not None:
                 self.path = [best_proj, *self.path[best_i + 1:]]
-            # Drop turns that are already behind or within 7 m of the car.
+            # Drop turns that are already behind or within 7 m of the player.
             if self.turns:
-                hx, hy = math.cos(sim.car.h), math.sin(sim.car.h)
+                hx, hy = math.cos(ch), math.sin(ch)
                 while self.turns:
                     tx, ty, _tz, _ang = self.turns[0]
                     dx_, dy_ = tx - cx, ty - cy
@@ -328,13 +353,43 @@ class MissionGPS:
         elif self._recalc_cd <= 0.0:
             self._recompute(sim)
 
+    def _lookahead_limit(self):
+        """Return max cumulative distance to render so at least 3 turns ahead (+65 m) are always shown."""
+        min_dist = 360.0
+        if len(self.turns) >= 3:
+            t3x, t3y = self.turns[2][0], self.turns[2][1]
+            cum = 0.0
+            for i in range(len(self.path) - 1):
+                ax, ay, _ = self.path[i]
+                bx, by, _ = self.path[i + 1]
+                seg = math.hypot(bx - ax, by - ay)
+                cum += seg
+                if (bx - t3x) ** 2 + (by - t3y) ** 2 < 25.0:
+                    return max(min_dist, cum + 65.0)
+        return max(min_dist, 1200.0)
+
     def draw3d(self, rect, t, rl):
-        """Draw the glowing magenta road ribbon, flowing chevrons, and turn arrows in 3D."""
+        """Draw the 3D hovering GPS navigation line (map cyan / mission magenta), chevrons, and turn markers."""
         if not self.active or len(self.path) < 2:
             return
-        x0, y0, x1, y1 = rect
-        pad = 25.0
-        rx0, ry0, rx1, ry1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+        max_dist = self._lookahead_limit()
+        fade_len = 40.0
+        is_map = self.mode == "map"
+
+        if is_map:
+            col_aura = (36, 184, 255)
+            col_core = (175, 242, 255)
+            col_chev = (238, 252, 255)
+            col_turn_h = (36, 184, 255)
+            col_turn_i = (225, 250, 255)
+            hover_h = 1.15
+        else:
+            col_aura = (247, 58, 191)
+            col_core = (255, 88, 224)
+            col_chev = (255, 218, 248)
+            col_turn_h = (247, 58, 191)
+            col_turn_i = (255, 235, 252)
+            hover_h = 0.0
 
         rl.rl_draw_render_batch_active()
         rl.rl_disable_depth_mask()
@@ -343,7 +398,10 @@ class MissionGPS:
             rl.rl_begin(rl.RL_TRIANGLES)
 
             def quad(ax, az, ay, bx, bz, by, cx, cz, cy, dx, dz, dy, r, g, b, a):
-                rl.rl_color4ub(r, g, b, a)
+                ai = int(max(0, min(255, a)))
+                if ai <= 0:
+                    return
+                rl.rl_color4ub(r, g, b, ai)
                 rl.rl_vertex3f(ax, az, ay)
                 rl.rl_vertex3f(bx, bz, by)
                 rl.rl_vertex3f(cx, cz, cy)
@@ -352,13 +410,16 @@ class MissionGPS:
                 rl.rl_vertex3f(dx, dz, dy)
 
             def chevron_3d(px, py, pz, ang, scale, r, g, b, a):
+                ai = int(max(0, min(255, a)))
+                if ai <= 0:
+                    return
                 ca, sa = math.cos(ang), math.sin(ang)
                 nx, ny = -sa, ca
                 tip = (px + ca * 1.45 * scale, py + sa * 1.45 * scale)
                 wr = (px - ca * 0.75 * scale + nx * 1.15 * scale, py - sa * 0.75 * scale + ny * 1.15 * scale)
                 wl = (px - ca * 0.75 * scale - nx * 1.15 * scale, py - sa * 0.75 * scale - ny * 1.15 * scale)
                 nt = (px - ca * 0.15 * scale, py - sa * 0.15 * scale)
-                rl.rl_color4ub(r, g, b, a)
+                rl.rl_color4ub(r, g, b, ai)
                 rl.rl_vertex3f(tip[0], pz, tip[1])
                 rl.rl_vertex3f(wr[0], pz, wr[1])
                 rl.rl_vertex3f(nt[0], pz, nt[1])
@@ -366,37 +427,59 @@ class MissionGPS:
                 rl.rl_vertex3f(nt[0], pz, nt[1])
                 rl.rl_vertex3f(wl[0], pz, wl[1])
 
-            # 1. Outer soft magenta glow + crisp inner core ribbon + flowing directional chevrons.
+            # 1. Ground shadow/guide + hovering luminous ribbon + flowing directional chevrons.
             cum = 0.0
             phase = (t * 11.0) % 10.0
             for i in range(len(self.path) - 1):
+                if cum >= max_dist:
+                    break
                 ax, ay, az = self.path[i]
                 bx, by, bz = self.path[i + 1]
                 seg = math.hypot(bx - ax, by - ay)
                 if seg < 0.1:
                     continue
-                if (max(ax, bx) < rx0 or min(ax, bx) > rx1 or max(ay, by) < ry0 or min(ay, by) > ry1):
-                    cum += seg
-                    continue
                 ux, uy = (bx - ax) / seg, (by - ay) / seg
                 nx, ny = -uy, ux
-                # Outer soft glow (half-width 0.95 m)
-                gw = 0.95
-                quad(ax - nx * gw, az, ay - ny * gw,
-                     ax + nx * gw, az, ay + ny * gw,
-                     bx + nx * gw, bz, by + ny * gw,
-                     bx - nx * gw, bz, by - ny * gw,
-                     247, 58, 191, 72)
-                # Bright inner magenta core (half-width 0.36 m)
-                cw = 0.36
-                quad(ax - nx * cw, az + 0.02, ay - ny * cw,
-                     ax + nx * cw, az + 0.02, ay + ny * cw,
-                     bx + nx * cw, bz + 0.02, by + ny * cw,
-                     bx - nx * cw, bz + 0.02, by - ny * cw,
-                     255, 88, 224, 225)
-                # Animated flowing chevrons every 10 m along the path
                 s0 = cum
                 s1 = cum + seg
+                fade = 1.0 if s1 < max_dist - fade_len else max(0.0, (max_dist - s0) / fade_len)
+                if is_map:
+                    # Subtle ground projection strip under the hovering line
+                    gw = 0.65
+                    quad(ax - nx * gw, az, ay - ny * gw,
+                         ax + nx * gw, az, ay + ny * gw,
+                         bx + nx * gw, bz, by + ny * gw,
+                         bx - nx * gw, bz, by - ny * gw,
+                         col_aura[0], col_aura[1], col_aura[2], 46 * fade)
+                    # Gently undulating hovering AR navigation ribbon
+                    ha = az + hover_h + 0.09 * math.sin(t * 2.8 - s0 * 0.07)
+                    hb = bz + hover_h + 0.09 * math.sin(t * 2.8 - s1 * 0.07)
+                    aw = 0.72
+                    quad(ax - nx * aw, ha, ay - ny * aw,
+                         ax + nx * aw, ha, ay + ny * aw,
+                         bx + nx * aw, hb, by + ny * aw,
+                         bx - nx * aw, hb, by - ny * aw,
+                         col_aura[0], col_aura[1], col_aura[2], 92 * fade)
+                    cw = 0.24
+                    quad(ax - nx * cw, ha + 0.02, ay - ny * cw,
+                         ax + nx * cw, ha + 0.02, ay + ny * cw,
+                         bx + nx * cw, hb + 0.02, by + ny * cw,
+                         bx - nx * cw, hb + 0.02, by - ny * cw,
+                         col_core[0], col_core[1], col_core[2], 235 * fade)
+                else:
+                    gw = 0.95
+                    quad(ax - nx * gw, az, ay - ny * gw,
+                         ax + nx * gw, az, ay + ny * gw,
+                         bx + nx * gw, bz, by + ny * gw,
+                         bx - nx * gw, bz, by - ny * gw,
+                         col_aura[0], col_aura[1], col_aura[2], 72 * fade)
+                    cw = 0.36
+                    quad(ax - nx * cw, az + 0.02, ay - ny * cw,
+                         ax + nx * cw, az + 0.02, ay + ny * cw,
+                         bx + nx * cw, bz + 0.02, by + ny * cw,
+                         bx - nx * cw, bz + 0.02, by - ny * cw,
+                         col_core[0], col_core[1], col_core[2], 225 * fade)
+                # Animated flowing chevrons every 10 m along the path
                 first = math.floor((s0 - phase) / 10.0) * 10.0 + phase
                 if first < s0:
                     first += 10.0
@@ -404,19 +487,30 @@ class MissionGPS:
                 s = first
                 while s <= s1:
                     f = (s - s0) / seg
-                    chevron_3d(ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f + 0.04,
-                               ang, 0.72, 255, 218, 248, 235)
+                    pz_ = az + (bz - az) * f + (hover_h + 0.09 * math.sin(t * 2.8 - s * 0.07) + 0.04 if is_map else 0.04)
+                    chevron_3d(ax + (bx - ax) * f, ay + (by - ay) * f, pz_,
+                               ang, 0.78 if is_map else 0.72, col_chev[0], col_chev[1], col_chev[2], 240 * fade)
                     s += 10.0
                 cum = s1
 
-            # 2. Pulsing turn arrows at significant turns.
+            # 2. Pulsing turn arrows at significant turns (always render at least the next 3 turns ahead).
             pul = 1.0 + 0.14 * math.sin(t * 5.5)
-            for tx, ty, tz, out_ang in self.turns:
-                if not (rx0 < tx < rx1 and ry0 < ty < ry1):
-                    continue
-                # Magenta halo chevron + bright white-pink inner chevron
-                chevron_3d(tx, ty, tz, out_ang, 1.55 * pul, 247, 58, 191, 150)
-                chevron_3d(tx, ty, tz + 0.02, out_ang, 1.15 * pul, 255, 235, 252, 245)
+            shown_turns = self.turns[:max(4, len(self.turns))]
+            for idx, (tx, ty, tz, out_ang) in enumerate(shown_turns):
+                if idx >= 3:
+                    # Beyond the guaranteed 3 turns ahead, skip very distant off-screen turns
+                    if (tx - self.path[0][0]) ** 2 + (ty - self.path[0][1]) ** 2 > max_dist * max_dist:
+                        continue
+                tz_h = tz + (hover_h + 0.14 if is_map else 0.0)
+                if is_map:
+                    # Subtle vertical light pillar tying the hovering turn arrow to the road surface
+                    pw = 0.12
+                    quad(tx - pw, tz, ty, tx + pw, tz, ty, tx + pw, tz_h, ty, tx - pw, tz_h, ty,
+                         col_turn_h[0], col_turn_h[1], col_turn_h[2], 90)
+                    quad(tx, tz, ty - pw, tx, tz, ty + pw, tx, tz_h, ty + pw, tx, tz_h, ty - pw,
+                         col_turn_h[0], col_turn_h[1], col_turn_h[2], 90)
+                chevron_3d(tx, ty, tz_h, out_ang, 1.55 * pul, col_turn_h[0], col_turn_h[1], col_turn_h[2], 165)
+                chevron_3d(tx, ty, tz_h + 0.03, out_ang, 1.15 * pul, col_turn_i[0], col_turn_i[1], col_turn_i[2], 245)
 
             rl.rl_end()
         finally:

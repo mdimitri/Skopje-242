@@ -360,3 +360,18 @@ def lamps(name):
         box = _lamp(name, material, end)
         out += [None, None] if box is None else [float(box[0][1] + box[1][1]) / 2, float(box[0][2] + box[1][2]) / 2]
     return tuple(out)
+
+
+@lru_cache(maxsize=None)
+def lamp_positions(name):
+    """(head_x, head_y, head_z, tail_x, tail_y, tail_z) from the actual rendered headlight/taillight geometry."""
+    out = []
+    for end, material in ((1, "headlight"), (-1, "taillight")):
+        box = _lamp(name, material, end)
+        if box is None:
+            out += [None, None, None]
+        else:
+            lo, hi = box
+            x = float(hi[0]) if end == 1 else float(lo[0])
+            out += [x, float(lo[1] + hi[1]) * 0.5, float(lo[2] + hi[2]) * 0.5]
+    return tuple(out)

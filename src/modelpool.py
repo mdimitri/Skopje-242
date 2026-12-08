@@ -75,8 +75,14 @@ def start(startup_burst=True):
 
 
 def set_gameplay_mode():
-    """After splash loading finishes, move model workers to E-cores / EcoQoS so the frame thread keeps P-cores."""
+    """After splash loading finishes, shrink the startup burst pool to <=4 EcoQoS workers to save RAM and keep P-cores free."""
+    global _EX, _WORKERS
     if _EX is None or _WORKERS <= 0:
+        return
+    target = max(1, min(4, (os.cpu_count() or 2) - 2))
+    if _WORKERS > target:
+        stop()
+        start(startup_burst=False)
         return
     try:
         for _ in range(_WORKERS):
@@ -86,13 +92,14 @@ def set_gameplay_mode():
 
 
 def stop():
-    global _EX
+    global _EX, _WORKERS
     if _EX is not None:
         try:
             _EX.shutdown(wait=False, cancel_futures=True)
         except Exception:  # noqa: BLE001
             pass
         _EX = None
+    _WORKERS = 0
 
 
 class Builder:

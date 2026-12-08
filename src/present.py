@@ -345,6 +345,9 @@ class Present:
         """Loop start: choose the buffer size, map the mouse (call once per frame, before reading input)."""
         global vw, vh
         if self.rt is None or (vw, vh) != (w, h) and (self.rt.texture.width, self.rt.texture.height) != (w, h):
+            if self.depth:
+                rl.rl_unload_texture(self.depth)
+                self.depth = 0
             if self.rt is not None:
                 rl.unload_render_texture(self.rt)
                 rl.unload_render_texture(self.ui)
@@ -352,7 +355,6 @@ class Present:
                 rl.unload_render_texture(self.dof_rt)
                 self.dof_rt = None
             self.rt = rl.load_render_texture(w, h)
-            self.depth = 0
             self.ui = rl.load_render_texture(w, h)
         self.shift = None
         vw, vh = w, h

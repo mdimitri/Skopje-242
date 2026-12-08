@@ -325,10 +325,12 @@ class Renderer:
         self.shadows = True
         self.sun_k = 1.0              # 0..1: how much real sun there is (people's shadows fade with it)
         self.sun = None               # unit vector towards the sun (set by main each frame): contact shadows fall away from it
-        self.car_models = {}
+        self.car_models = OrderedDict()
         self.front_wheels = {}        # kind -> (axle x, radius, track half, model)
         self.rear_axle_models = {}    # kind -> [(axle x, radius, 0, model)] of the other axles
         self._own = {}                         # id(body) -> body with its own model
+        self._door_models = OrderedDict()      # bounded LRU for dented open-door bodies
+        self._ready_q = OrderedDict()          # finished worker arrays waiting for GPU upload (deduplicated by key)
         self._frames = 0
         self.log, self._vanish_t = print, -99.0          # main points log at logs/game.log
         self.ped_models = {}                       # tier 1 with the default palette, used as worker fallbacks
@@ -347,7 +349,7 @@ class Renderer:
         self.frustum = None
         self._hidden_car = None
         self.mb = modelpool.Builder()             # new car / person models made on other cores
-        self.car_lods = {}                        # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
+        self.car_lods = OrderedDict()             # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
 
     # ---------------------------------------------------------------- camera
     def camera(self, cx, cz, ppm, sw, sh, cy=0.0):
@@ -396,13 +398,39 @@ class Renderer:
             self._ov_model = m
 
     # ---------------------------------------------------------------- models
+    _CAR_CACHE_MAX = 420
+    _DOOR_CACHE_MAX = 16
+
+    def _want_model(self, key, spec):
+        """Request a background model build, skipping if it is already queued for GPU upload."""
+        if key in self._ready_q:
+            return True
+        return self.mb.want(key, spec)
+
+    def _put_car_cache(self, store, key, model):
+        store[key] = model
+        store.move_to_end(key)
+        if len(store) > self._CAR_CACHE_MAX:
+            for k in list(store.keys()):
+                if len(store) <= self._CAR_CACHE_MAX:
+                    break
+                if not isinstance(k, tuple) or len(k) != 2 or k[1] <= 0:
+                    continue                                  # keep base (kind, 0), player (<0), and special keys pinned
+                old = store.pop(k)
+                gl3d.free_model(old)
+
     def _door_open_model(self, b):
         """The body of a car whose driver's door is swung out: the same car with an open doorway."""
         key = ("open", b.kind, b.color, tuple(b.dents))
-        m = self.car_models.get(key)
-        if m is None:
-            m = self.car_models[key] = gl3d.car_model(b.kind, b.color, b.dents, min(1.0, b.burn / 6.0) * 0.5,
-                                                      b.color < 0, scene=True, door="open")
+        m = self._door_models.get(key)
+        if m is not None:
+            self._door_models.move_to_end(key)
+            return m
+        m = self._door_models[key] = gl3d.car_model(b.kind, b.color, b.dents, min(1.0, b.burn / 6.0) * 0.5,
+                                                    b.color < 0, scene=True, door="open")
+        while len(self._door_models) > self._DOOR_CACHE_MAX:
+            _, old = self._door_models.popitem(last=False)
+            gl3d.free_model(old)
         return m
 
     def car_model(self, b):
@@ -413,7 +441,7 @@ class Renderer:
                 key = ("carbody", id(b))
                 spec = ("carbody", b.kind, b.color, tuple(b.dents),
                         1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5, b.color < 0, None)
-                if self.mb.want(key, spec):
+                if self._want_model(key, spec):
                     db = getattr(self, "_dirty_bodies", None)
                     if db is None:
                         db = self._dirty_bodies = {}
@@ -742,14 +770,17 @@ class Renderer:
     def ai_model(self, kind, color):
         key = (kind, color)
         m = self.car_models.get(key)
-        if m is None:
-            fb = self.car_models.get((kind, 0))
-            if fb is not None:
-                self.mb.want(("car", kind, color), ("car", kind, color))
-                if modelpool._EX is not None or self._built >= self.BUILD_BUDGET:
-                    return fb                                     # built on a worker; never stall the frame thread
-            self._built += 1
-            m = self.car_models[key] = gl3d.car_model(kind, color, scene=True)
+        if m is not None:
+            self.car_models.move_to_end(key)
+            return m
+        fb = self.car_models.get((kind, 0))
+        if fb is not None:
+            self._want_model(("car", kind, color), ("car", kind, color))
+            if modelpool._EX is not None or self._built >= self.BUILD_BUDGET:
+                return fb                                     # built on a worker; never stall the frame thread
+        self._built += 1
+        m = gl3d.car_model(kind, color, scene=True)
+        self._put_car_cache(self.car_models, key, m)
         return m
 
     LOD_PX = 245.0                        # a plain car shorter than this on screen is drawn as one model (front wheels straight)
@@ -757,11 +788,14 @@ class Renderer:
     def car_lod(self, kind, color):
         key = (kind, color)
         m = self.car_lods.get(key)
-        if m is None:
-            self.mb.want(("carlod",) + key, ("carlod",) + key)
-            if modelpool._EX is None and self._built < self.BUILD_BUDGET:
-                self._built += 1
-                m = self.car_lods[key] = gl3d.car_model(kind, color, (), 0.0, False, False)
+        if m is not None:
+            self.car_lods.move_to_end(key)
+            return m
+        self._want_model(("carlod",) + key, ("carlod",) + key)
+        if modelpool._EX is None and self._built < self.BUILD_BUDGET:
+            self._built += 1
+            m = gl3d.car_model(kind, color, (), 0.0, False, False)
+            self._put_car_cache(self.car_lods, key, m)
         return m
 
     @staticmethod
@@ -817,7 +851,7 @@ class Renderer:
                     or self.ped_models.get((arch, 0, 12, 0, 1))
                     or self.ped_models.get((arch, 0, 0, 0, 1)))
         job = ("ped",) + key
-        if fallback is not None and (self.mb.want(job, job) or self._built >= self.BUILD_BUDGET):
+        if fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET):
             return fallback
         self._built += 1
         return self._upload_ped(key, gl3d.ped_visual(*key))
@@ -924,27 +958,35 @@ class Renderer:
     # ---------------------------------------------------------------- scene
     def _collect_models(self, limit=None):
         """Upload the models the workers finished (arrays -> VRAM). Cap per-frame uploads to prevent p95 stalls."""
-        q = getattr(self, "_ready_q", None)
-        if q is None:
-            q = self._ready_q = []
-        q.extend(self.mb.ready())
+        q = self._ready_q
+        for key, arrs in self.mb.ready():
+            q[key] = arrs
+        db = getattr(self, "_dirty_bodies", None)
+        if db and self.mb.failed:
+            for bid in list(db):
+                if ("carbody", bid) in self.mb.failed:
+                    db.pop(bid, None)
+        while len(q) > 192:
+            q.popitem(last=False)
         if not q:
             return
-        n = len(q) if limit is None else min(len(q), limit)
-        for key, arrs in q[:n]:
+        uploaded = 0
+        while q and (limit is None or uploaded < limit):
+            key, arrs = q.popitem(last=False)
             kind, k = key[0], key[1:]
             if kind == "ped":
                 if self._cached_ped(k) is None:
                     self._upload_ped(k, arrs)
+                    uploaded += 1
                 continue
             if kind == "trailer":
                 if self.trailer_m is None:
                     self.trailer_m = {}
                 if k not in self.trailer_m:
                     self.trailer_m[k] = gl3d.object_detail(gl3d.make_model(*arrs), "metal", 5)
+                    uploaded += 1
                 continue
             if kind == "carbody":
-                db = getattr(self, "_dirty_bodies", None)
                 b = db.pop(k[0], None) if db else None
                 if b is not None:
                     if b.model is not None:
@@ -952,11 +994,12 @@ class Renderer:
                         b.model = None
                     b.model = gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(b.kind, b.color))
                     self._own[id(b)] = b
+                    uploaded += 1
                 continue
             store = self.car_models if kind == "car" else self.car_lods
             if store.get(k) is None:
-                store[k] = gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(*k))
-        del q[:n]
+                self._put_car_cache(store, k, gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(*k)))
+                uploaded += 1
 
     def prepare_far(self, cam, H):
         """Before present.begin(): capture targets must not unbind the scene target."""
@@ -2031,7 +2074,7 @@ class Renderer:
                 if tm is None:
                     fb = self.trailer_m.get((kind, 0))
                     if fb is not None and modelpool._EX is not None:
-                        self.mb.want(("trailer", kind, color), ("trailer", kind, color))
+                        self._want_model(("trailer", kind, color), ("trailer", kind, color))
                         tm = fb
                     else:
                         tm = self.trailer_m[kind, color] = gl3d.trailer_model(kind, color)

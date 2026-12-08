@@ -534,7 +534,7 @@ class Hud:
             if font.button(b, bx, y0 + i * (h + 4), S, h, 18) and not self._drag:
                 if b.startswith("Навиг"):
                     self.wp, self.wp_t = (sx, sy), 0.0
-                    self.set_banner("Навигација активирана", 2.0)
+                    self.set_banner("Навигација активирана  [G за GPS линија]", 3.0)
                     self.act = ("close",)
                 elif b.startswith("Телеп"):
                     self.act = ("teleport", sx, sy)

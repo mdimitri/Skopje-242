@@ -2,6 +2,7 @@
 Legacy worlds and pending captures use footprint blocks. Trees retain their cheap
 pyramids. GPU captures are prepared before the main 3D pass, within a frame budget.
 """
+from collections import OrderedDict
 import math
 import time
 
@@ -32,12 +33,12 @@ class FarView:
                 self.tex = t
             except Exception as e:  # noqa: BLE001 - untextured blocks rather than no far view
                 print(f"[farview] texture copy failed: {e}")
-        self.models = {}                         # chunk key -> Model or None (empty chunk)
+        self.models = OrderedDict()              # chunk key -> Model or None (empty chunk)
         self.idx = None
         self.sph = {}
         self.captures = None
         self._captured = []
-        self.tree_models = {}
+        self.tree_models = OrderedDict()
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
             from buildinglod import Captures
             self.captures = Captures(world, textures)
@@ -61,6 +62,7 @@ class FarView:
         for model in self.tree_models.values():
             gl3d.free_model(model)
         self.models.clear()
+        self.tree_models.clear()
         if self.tex is not None:
             import pyray as rl
             rl.unload_texture(self.tex)
@@ -244,6 +246,12 @@ class FarView:
                     trees = self.tree_models.get(k, 0)
                     if trees == 0:
                         trees = self.tree_models[k] = self._build(k, trees_only=True)
+                        while len(self.tree_models) > 256:
+                            _, old_t = self.tree_models.popitem(last=False)
+                            if old_t is not None:
+                                gl3d.free_model(old_t)
+                    else:
+                        self.tree_models.move_to_end(k)
                     if trees is not None:
                         fallback.append(trees)
                     n += 1
@@ -253,6 +261,12 @@ class FarView:
                 if (time.perf_counter() - t0) * 1000 > budget_ms:
                     continue
                 m = self.models[k] = self._build(k)
+                while len(self.models) > 256:
+                    _, old_m = self.models.popitem(last=False)
+                    if old_m is not None:
+                        gl3d.free_model(old_m)
+            else:
+                self.models.move_to_end(k)
             if m is not None:
                 fallback.append(m)
                 n += 1

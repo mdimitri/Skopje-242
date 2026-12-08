@@ -14,8 +14,8 @@ V3 = rl.Vector3
 SIZE = 512
 GRID = 56                        # the finer grid follows slopes without light pools clipping through terrain
 LIFT = 0.28                      # metres above the ground: above the 0.16 m pavements
-WIN_R = 90.0                     # windows glow within this distance of the view centre (top-down); STREET_WIN_R in street view
-STREET_WIN_R = 190.0             # the street view sees far down the street: all those facades get lit windows too
+WIN_R = 150.0                    # windows glow within this distance of the view centre (top-down); STREET_WIN_R in street view
+STREET_WIN_R = 300.0             # the street view sees far down the street: all those facades get lit windows too
 BUILDING_WIN_R = 2600.0          # full meshes and captured building LODs share one night-light fade
 SKIP_MATS = (3, 6, 20, 21, 22, 23)              # trees (leaf sprites are dark green: they glowed as windows), road surface meshes, shadow proxies and graffiti decals have no windows (the decal's transparent texels would glow as a lit pane)
 
@@ -97,12 +97,17 @@ class LightMap:
 
     # ------------------------------------------------------------ region + queue (before the frame's drawing starts)
     def begin(self, cam, rect, street):
-        """The map covers the view: the visible rect (top-down) or 220 m around the avatar (street view)."""
+        """The map covers the view: the visible rect (top-down) or 380 m forward-biased around the view (street view)."""
         if street:
-            cx, cz, span = cam.target.x, cam.target.z, 220.0
+            fx = cam.target.x - cam.position.x
+            fz = cam.target.z - cam.position.z
+            fl = math.hypot(fx, fz) or 1.0
+            cx = cam.target.x + (fx / fl) * 55.0
+            cz = cam.target.z + (fz / fl) * 55.0
+            span = 380.0
         else:
             cx, cz = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
-            span = min(380.0, max(100.0, 1.15 * max(rect[2] - rect[0], rect[3] - rect[1])))
+            span = min(480.0, max(120.0, 1.25 * max(rect[2] - rect[0], rect[3] - rect[1])))
             span = round(span / 8.0) * 8.0
         step = span / GRID                                       # snap to the overlay grid cell: avoids rebuilding/uploading the 57x57 VBO every frame
         self.cx = round(cx / step) * step
@@ -279,8 +284,8 @@ class LightMap:
         sph = st.sph
         cx0, cz0 = self.cx, self.cz
         rmax = R + S * 1.5
-        if self.street and rmax > 185.0:
-            rmax = 185.0                                           # farview.windows seamlessly handles distant night facades beyond ~180 m
+        if self.street and rmax > 260.0:
+            rmax = 260.0                                           # farview.windows seamlessly handles distant night facades beyond ~260 m
         rl.begin_mode_3d(cam)
         try:
             rl.rl_disable_backface_culling()
