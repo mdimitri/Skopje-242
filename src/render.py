@@ -540,7 +540,21 @@ class Renderer:
         a = int(a * (0.4 + 0.6 * k))
         if a <= 0 or m is None:
             return
-        S = rl.Matrix(1.0, sx, 0.0, -sx * gy,  0.0, 0.0, 0.0, gy + 0.04,  0.0, sz, 1.0, -sz * gy,  0.0, 0.0, 0.0, 1.0)
+        gx = gz = 0.0                                          # the road under the actor may climb: shadow lands on its tilted plane, not a level one (a level plane cut through ramps / bridge approaches as zebra stripes)
+        w, x0, z0 = getattr(self, "w", None), M.m12, M.m14
+        if w is not None:
+            try:
+                if abs(w.ground_y(x0, z0) - gy) < 0.15:       # (a roof or deck top the actor stands on keeps the level plane)
+                    gx = max(-0.4, min(0.4, (w.ground_y(x0 + 2.0, z0) - w.ground_y(x0 - 2.0, z0)) / 4.0))
+                    gz = max(-0.4, min(0.4, (w.ground_y(x0, z0 + 2.0) - w.ground_y(x0, z0 - 2.0)) / 4.0))
+            except Exception:
+                gx = gz = 0.0
+        C = gy - gx * x0 - gz * z0 + 0.04
+        e = 1.0 / (1.0 + gx * sx + gz * sz)
+        S = rl.Matrix(1.0 - e * sx * gx, e * sx, -e * sx * gz, -e * sx * C,
+                      e * gx, 1.0 - e, e * gz, e * C,
+                      -e * sz * gx, e * sz, 1.0 - e * sz * gz, -e * sz * C,
+                      0.0, 0.0, 0.0, 1.0)
         old = _keep(m.transform)
         m.transform = rl.matrix_multiply(M, S)
         sh = _flat_shader()
