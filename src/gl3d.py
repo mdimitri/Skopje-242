@@ -4230,7 +4230,9 @@ void main(){
     vec3 shallowCol = mix(vec3(0.22, 0.30, 0.26), vec3(0.06, 0.09, 0.13), dkW);
     float bankEdge = smoothstep(0.96, 0.25, wet);
     vec3 waterCol = mix(deepCol, shallowCol, bankEdge);
-    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.92 + 0.14, 0.0, 0.92));
+    float sunRefl = max(dot(Rw, SUNL), 0.0);                                           // the sun's glow and aureole mirror in the water like in the new sky
+    skyRefl += SUNCOL * (pow(sunRefl, 10.0) * 0.30 + pow(sunRefl, 90.0) * 0.9) * (1.0 - dkW);
+    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.92 + 0.30, 0.0, 0.94));
     vec3 Hw = normalize(SUNL + Vw);
     float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.45 + pow(max(dot(Nw, Hw), 0.0), 18.0) * 0.16;
     waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);

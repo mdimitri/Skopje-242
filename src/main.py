@@ -3155,6 +3155,8 @@ def main():
                     rl.draw_circle_v(sp_, sh * (0.008 + 0.005 * slow_), rl.Color(min(255, sr_ + 25), min(255, sg_ + 28), min(255, sb_ + 28), 245))
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
+                if cp_sun is None and not cp_on:
+                    guard.run("sun_flare", lambda: cockpit.outside_flare(sw, sh, cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh)))
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
             if dof_on:

@@ -827,6 +827,30 @@ class Cockpit:
             rl.end_shader_mode()
             rl.end_blend_mode()
 
+    def outside_flare(self, sw, sh, sun):
+        """Lens flare over the 3D street / selfie view (the same additive pass as inside the cabin)."""
+        if sun is None or sun[1] <= 0.002:
+            return
+        ex = getattr(self, "_ext_flare", None)
+        if ex is None:
+            shd = rl.load_shader_from_memory(rl.ffi.NULL, FLARE_FS)
+            img = rl.gen_image_color(2, 2, rl.WHITE)
+            ex = self._ext_flare = (shd, rl.get_shader_location(shd, "flareSun"), rl.get_shader_location(shd, "flareCol"),
+                                    rl.load_texture_from_image(img), rl.ffi.new("float[4]"), rl.ffi.new("float[4]"))
+            rl.unload_image(img)
+        shd, l1, l2, white, b1, b2 = ex
+        point, strength, sun_rgb, low_k = sun
+        b1[0:4] = (point.x / max(1.0, sw), point.y / max(1.0, sh), strength * 0.8, sw / max(1.0, sh))
+        b2[0:4] = (sun_rgb[0], sun_rgb[1], sun_rgb[2], low_k)
+        rl.set_shader_value(shd, l1, b1, rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(shd, l2, b2, rl.SHADER_UNIFORM_VEC4)
+        rl.rl_set_blend_factors_separate(0x0001, 0x0001, 0x0001, 0x0303, 0x8006, 0x8006)
+        rl.begin_blend_mode(rl.BLEND_CUSTOM_SEPARATE)
+        rl.begin_shader_mode(shd)
+        rl.draw_texture_pro(white, rl.Rectangle(0, 0, 2, 2), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_blend_mode()
+
     def _mirrors(self, plate, tint):
         if self.car.kind in vehicles.BIKES:
             return

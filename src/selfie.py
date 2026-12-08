@@ -28,6 +28,87 @@ def _mix(a, b, k):
     return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
 
 
+SKY_FS = """#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform vec3 camF; uniform vec3 camR; uniform vec3 camU;   // camera basis (world: x east, y up, z south)
+uniform vec4 proj;                                         // x = tan(fovy/2), y = aspect, z = time, w = night (0..1)
+uniform vec4 sunD;                                         // xyz = unit vector to the sun, w = elevation (rad)
+uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
+uniform vec3 moonD;                                        // unit vector to the moon
+
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+
+void main(){
+  vec2 q = vec2((fragTexCoord.x - 0.5) * 2.0 * proj.y, (0.5 - fragTexCoord.y) * 2.0) * proj.x;
+  vec3 d = normalize(camF + camR * q.x + camU * q.y);
+  vec3 s = sunD.xyz;
+  float el = sunD.w;                               // sun elevation, radians
+  float day = smoothstep(-0.10, 0.12, el);         // 0 = night sky, 1 = full daylight
+  float twi = 1.0 - smoothstep(0.0, 0.30, abs(el + 0.02) * 1.6);   // strongest right around sunrise / sunset
+  float mu = dot(d, s);
+  float y = max(d.y, 0.0);
+  // Rayleigh-ish clear sky: deep blue overhead, pale at the horizon (long air path), brighter and whiter nearer the sun
+  float path = 1.0 / (y + 0.12);
+  vec3 zen = mix(vec3(0.04, 0.10, 0.30), vec3(0.10, 0.27, 0.66), smoothstep(0.0, 0.5, sin(max(el, 0.0))));
+  vec3 hor = mix(vec3(0.40, 0.52, 0.72), vec3(0.62, 0.76, 0.94), smoothstep(0.0, 0.7, sin(max(el, 0.0))));
+  vec3 sky = mix(hor, zen, pow(y, 0.45));
+  // Mie forward scatter: warm glow round the sun, wide halo plus a tight bright aureole
+  float glow = pow(max(mu, 0.0), 6.0) * 0.30 + pow(max(mu, 0.0), 48.0) * 0.55 + pow(max(mu, 0.0), 600.0) * 1.8;
+  vec3 mieC = mix(vec3(1.0, 0.93, 0.80), sunC.rgb, 0.7);
+  sky += mieC * glow * (0.35 + 0.65 * (1.0 - y)) * smoothstep(-0.12, 0.1, el);
+  // Twilight: sun side of the horizon burns orange-red, the opposite side shows a pink belt of Venus over a blue-grey earth shadow
+  float az = dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(s.x, 0.0, s.z) + 1e-5));
+  float sunSide = smoothstep(-0.3, 1.0, az);
+  float hb = exp(-y * 3.0);                                      // hugging the horizon
+  vec3 burn = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.72, 0.42), 1.0 - sunSide);
+  sky = mix(sky, burn * (0.55 + 0.7 * sunSide), min(1.0, twi * 1.5) * hb * (0.30 + 0.70 * sunSide) * (1.0 - 0.2 * y));
+  vec3 vio = vec3(0.50, 0.38, 0.62);
+  float oppo = (1.0 - sunSide) * twi;
+  sky = mix(sky, mix(vio, vec3(0.95, 0.62, 0.62), exp(-y * 14.0)), oppo * exp(-y * 3.2) * 0.55);
+  sky = mix(sky, vec3(0.22, 0.26, 0.42), oppo * exp(-y * 40.0) * 0.30);
+  // Night: deep navy gradient, faint horizon sky-glow, stars and the milky band, a real moon
+  vec3 nz = vec3(0.012, 0.020, 0.060), nh = vec3(0.060, 0.075, 0.140);
+  vec3 night = mix(nh, nz, pow(y, 0.5));
+  vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 70.0;
+  vec2 cell = floor(sp); vec2 fc = fract(sp) - 0.5;
+  float r = h21(cell);
+  float starMask = step(0.985, r) * smoothstep(0.5, 0.0, length(fc + (vec2(h21(cell + 7.3), h21(cell + 3.1)) - 0.5) * 0.5));
+  float tw = 0.65 + 0.35 * sin(proj.z * (1.5 + 3.0 * r) + r * 40.0);
+  vec3 starC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.70), h21(cell + 11.0));
+  night += starC * starMask * tw * (0.5 + 1.5 * r) * smoothstep(0.0, 0.12, d.y);
+  float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.80, -0.48))) * 5.0, 2.0));
+  night += vec3(0.055, 0.060, 0.085) * band * (0.5 + vnoise(sp * 0.35)) * 0.8 * smoothstep(0.0, 0.2, d.y);
+  float mm = dot(d, moonD);
+  float moonDisc = smoothstep(0.99955, 0.99975, mm);             // ~2 degrees: a little larger than the real half degree
+  vec3 mt = normalize(cross(moonD, vec3(0.0, 1.0, 0.0))); vec3 mu2 = cross(mt, moonD);
+  vec2 mp = vec2(dot(d, mt), dot(d, mu2)) / 0.0300;
+  float lit = smoothstep(-0.25, 0.35, mp.x * 0.8 + 0.25);        // gibbous phase
+  float crater = 0.78 + 0.22 * vnoise(mp * 3.0 + 4.0) * vnoise(mp * 7.0);
+  night += vec3(0.95, 0.93, 0.85) * moonDisc * mix(0.12, 1.0, lit) * crater * 1.7;
+  night += vec3(0.45, 0.55, 0.80) * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
+  night *= 1.0 - 0.0 * y;
+  float below = smoothstep(0.0, -0.04, d.y);
+  vec3 col = mix(night, sky, day);
+  // Sun disc and bloom, only when it is up and not covered; clouds / rain grey the whole sky
+  float sd = smoothstep(0.99985, 0.99992, mu) * smoothstep(-0.05, 0.02, el + (d.y - s.y) * 0.0);
+  col += sunC.rgb * sd * 6.0 * (1.0 - sunC.a);
+  float cover = sunC.a;
+  vec3 gray = mix(vec3(0.60, 0.64, 0.70), vec3(0.03, 0.035, 0.05), 1.0 - day) * (0.55 + 0.45 * (1.0 - y * 0.6));
+  gray += mix(vec3(0.0), burn * 0.35, twi * hb * sunSide);
+  col = mix(col, gray, cover * 0.85);
+  col = mix(col, mix(night, sky, day) * 0.0 + col, 0.0);
+  col = mix(col, hor * mix(0.04, 1.0, day) * 0.9, below);
+  // filmic tone map + gamma
+  col = 1.0 - exp(-col * 1.7);
+  col = pow(col, vec3(0.92));
+  finalColor = vec4(col, 1.0);
+}
+"""
+
+
 MOON_AZ = 2.2                                             # fixed moon azimuth (rad)
 
 class Selfie:
@@ -193,6 +274,31 @@ class Selfie:
             cls._CLOUD_DISC = tex
         return cls._CLOUD_DISC.id
 
+    def _sky_shader_draw(self, cam, f, r, u, hour, dark, t, sw, sh, cover):
+        """Whole sky in one full-screen pass: scattering gradient, sun disc and glow, twilight belts, stars, moon."""
+        import sunshadow
+        sh_ = getattr(self, "_sky_sh", None)
+        if sh_ is None:
+            sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD")}
+            self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
+            self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
+        sv, el = sunshadow.sun_at(hour)
+        hl = math.hypot(sv[0], sv[2]) or 1.0
+        ce = math.cos(el)
+        sd = (sv[0] / hl * ce, math.sin(el), sv[2] / hl * ce)                         # true direction, also below the horizon
+        sc = sunshadow.sun_color(hour, cover)
+        ml = sunshadow.MOON_L
+        vals = {"camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
+                "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
+                "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
+        for n, v in vals.items():
+            self._sky_buf[n][0:4] = v
+            rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU", "moonD") else rl.SHADER_UNIFORM_VEC4)
+        rl.begin_shader_mode(sh_)
+        rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, 2, 2), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
+        rl.end_shader_mode()
+
     def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
         import raylib as RL
@@ -215,14 +321,8 @@ class Selfie:
         hz = max(-3.0 * sh, min(4.0 * sh, hz_raw))   # true horizon: sky objects hang off it
         hy = int(max(sh * 0.15, min(sh * 0.9, hz)))
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
-        top = _mix(_mix((60, 120, 215), (230, 120, 90), dusk * 0.5), (6, 8, 26), dark)
-        hor = _mix(_mix((190, 220, 245), (255, 175, 120), dusk * 0.8), (28, 34, 70), dark)
         ov = min(1.0, max(cloud, rain))
-        if ov > 0.01:
-            top = _mix(top, _mix((76, 84, 96), (12, 16, 26), dark), ov * 0.82)
-            hor = _mix(hor, _mix((132, 140, 152), (28, 34, 48), dark), ov * 0.85)
-        rl.draw_rectangle_gradient_v(0, 0, sw, hy, rl.Color(*top, 255), rl.Color(*hor, 255))
-        rl.draw_rectangle(0, hy, sw, sh - hy, rl.Color(*hor, 255))
+        self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov)
         if simple:
             return hy
         hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
@@ -233,37 +333,6 @@ class Selfie:
         def ey(el):                                               # screen y of an elevation (el*0.6 rad above the horizon)
             return hz - math.tan(el * 0.6) * ppr
         c4, v2, tc = RL.rlColor4ub, RL.rlVertex2f, RL.rlTexCoord2f
-        if dark > 0.35:
-            a = int(255 * min(1.0, (dark - 0.35) * 2.0))
-            RL.rlSetTexture(0)
-            RL.rlBegin(RL.RL_QUADS)
-            yaw_ = yaw
-            hfov_lim = hfov * 0.7
-            hsw = sw * 0.5
-            tau_, pi_ = math.tau, math.pi
-            sin_, tan_ = math.sin, math.tan
-            t2 = t * 2.0
-            stars_t = getattr(self, "_stars_t", None)
-            if stars_t is None:
-                stars_t = self._stars_t = [(az, math.tan(el * 0.6), br, 1.4 if br > 0.8 else 1.0, az * 9.0) for az, el, br in self.stars]
-            for az, tan_el, br, rr, ph in stars_t:
-                d = (az - yaw_ + pi_) % tau_ - pi_
-                if -hfov_lim <= d <= hfov_lim:
-                    y = hz - tan_el * ppr
-                    if -4.0 < y < hy:
-                        x = hsw + tan_(d) * ppr
-                        tw = 0.6 + 0.4 * sin_(t2 + ph)
-                        c4(255, 255, 235, int(a * br * tw))
-                        v2(x - rr, y - rr); v2(x - rr, y + rr); v2(x + rr, y + rr); v2(x + rr, y - rr)
-            RL.rlEnd()
-            mx = sx(MOON_AZ)                                      # fixed spot in the world sky: only turning the camera moves it on screen
-            if mx is not None:
-                my = int(ey(0.6))
-                r = int(sh * 0.11)                                # cartoonishly big
-                rl.draw_circle_gradient(rl.Vector2(int(mx), my), r * 2.6, rl.Color(200, 215, 255, int(70 * a / 255)), rl.Color(200, 215, 255, 0))
-                rl.draw_circle(int(mx), my, r, rl.Color(244, 242, 220, a))
-                for cx, cy, cr in ((-0.35, -0.25, 0.22), (0.30, 0.1, 0.16), (-0.1, 0.38, 0.12)):   # craters
-                    rl.draw_circle(int(mx + cx * r), int(my + cy * r), int(cr * r), rl.Color(214, 212, 190, a))
         night = min(1.0, max(0.0, dark - 0.45) / 0.45)                              # cartoon clouds: outline, shaded body, bright top, flat bottom
         top_rgb = _mix(_mix((255, 255, 255), (255, 226, 196), dusk), (92, 102, 140), night)
         body_rgb = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
