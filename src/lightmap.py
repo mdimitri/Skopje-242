@@ -13,7 +13,7 @@ import raylib as RL
 V3 = rl.Vector3
 SIZE = 512
 GRID = 56                        # the finer grid follows slopes without light pools clipping through terrain
-LIFT = 0.28                      # metres above the ground: above the 0.16 m pavements
+LIFT = 0.18                      # metres above the ground: just above the 0.16 m kerb tops (0.28 floated visibly over the asphalt)
 WIN_R = 150.0                    # windows glow within this distance of the view centre (top-down); STREET_WIN_R in street view
 STREET_WIN_R = 300.0             # the street view sees far down the street: all those facades get lit windows too
 BUILDING_WIN_R = 2600.0          # full meshes and captured building LODs share one night-light fade
@@ -215,8 +215,15 @@ class LightMap:
             rl.rl_disable_backface_culling()
             rl.rl_enable_depth_test()
             rl.rl_disable_depth_mask()
+            # Light multiplies the already-lit ground (dst*(1+light)) so asphalt texture, paint and kerbs keep their detail;
+            # a flat additive layer lifted dark asphalt into a grey haze.  Three passes = dst*(1+l)^3: a lamp pool is clearly bright.
+            rl.rl_set_blend_factors_separate(0x0306, 1, 0, 1, 0x8006, 0x8006)       # DST_COLOR, ONE
+            rl.begin_blend_mode(rl.BLEND_CUSTOM_SEPARATE)
+            for _ in range(3):
+                rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.WHITE)
+            rl.end_blend_mode()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-            rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.WHITE)
+            rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.Color(255, 255, 255, 40))   # faint tint only: colour cast, no veil
             RL.rlSetTexture(self.soft.id)
             RL.rlBegin(RL.RL_QUADS)
             p, q = cam.position, cam.target
