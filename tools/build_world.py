@@ -2980,6 +2980,9 @@ def main():
         mesh_bar.done()
     print(f"[build] meshes: {nverts_total / 1e6:.2f} M vertices, {off / 1e6:.1f} MB")
 
+    import autocollide
+    _extra, posts = autocollide.run(os.path.join(tmp, "meshes.bin"), chunks, buildings, posts, lambda x, y: T.hs(x, y), edges)
+    posts = list(posts) + _extra
     parts = {
         "meta": {"version": VERSION, "hx": HX, "hy": HY, "half": HX, "chunk": CHUNK, "margin": MARGIN, "cell": CELL, "spawn": spawn,
                  "area_style": dict(AREA_STYLE), "ncx": NCX, "ncy": NCY, "roads3d": bool(roads3d_ok)},
