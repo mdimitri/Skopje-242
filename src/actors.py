@@ -1399,10 +1399,43 @@ class Walker:
         self.weapon = have[(i + 1) % len(have)]
         return self.weapon
 
+    def _sweep_walls(self, world, R):
+        """A long step (a slow frame, a run at 10 fps) can jump clean over a wall that push_out only tests by distance: stop at the first wall
+        the step from the last position crosses, on the side it came from."""
+        sx, sy, ex, ey = self.lx, self.ly, self.x, self.y
+        mx, my = ex - sx, ey - sy
+        L = math.hypot(mx, my)
+        if L < 0.25 or L > 20.0:
+            return
+        best = None
+        for ax, ay, bx, by in world.edges_near((sx + ex) / 2, (sy + ey) / 2, L / 2 + R + 0.2):
+            wx, wy = bx - ax, by - ay
+            den = mx * wy - my * wx
+            if abs(den) < 1e-9:
+                continue
+            t = ((ax - sx) * wy - (ay - sy) * wx) / den                 # along the step
+            u = ((ax - sx) * my - (ay - sy) * mx) / den                 # along the wall
+            if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0 and (best is None or t < best[0]):
+                wl = math.hypot(wx, wy) or 1.0
+                nx, ny = -wy / wl, wx / wl
+                if nx * (sx - ax) + ny * (sy - ay) < 0:
+                    nx, ny = -nx, -ny
+                best = (t, nx, ny)
+        if best is not None:
+            t, nx, ny = best
+            self.x = sx + mx * t + nx * (R + 0.02)
+            self.y = sy + my * t + ny * (R + 0.02)
+            vn = self.vx * nx + self.vy * ny
+            if vn < 0:
+                self.vx -= vn * nx
+                self.vy -= vn * ny
+
     def push_out(self, world):
         """Keep the player out of walls, trees and posts (also after a car shoved it)."""
         R = 0.38
         high = self.az - world.ground_y(self.x, self.y) > 4.0
+        if not high:
+            self._sweep_walls(world, R)
         for ax, ay, bx, by in (() if high else world.edges_near(self.x, self.y, R + 0.1)):
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy

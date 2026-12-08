@@ -100,7 +100,7 @@ def garden(g, x, z, yaw, rr):
     g.box(sx, 1.9, sz, 2.3, 0.1, 2.7, sc, yaw)
     bx, bz = P(-w / 2 + 1.2, d / 2 - 1.0)
     _prism(g, bx, 0, bz, 0.35, 0.9, 8, (60, 90, 150))
-    return w, d
+    return w, d, sx, sz
 
 
 def vines(g, x, z, yaw, rr):
@@ -156,9 +156,9 @@ def build(dense, free, area_ok, hs, add, chunk_of, HX, HY, log=print):
             roll = r.random()
             if hi and m < 0.42 and roll < 0.30 and ok(cx, cz, 7.0):
                 g = G()
-                w, dd = garden(g, cx, cz, r.choice((0, math.pi / 2)) + r.uniform(-.15, .15), r)
+                w, dd, shx, shz = garden(g, cx, cz, r.choice((0, math.pi / 2)) + r.uniform(-.15, .15), r)
                 jobs.append(("add", chunk_of(cx, cz), g.out()))
-                posts.append((cx - w / 2 + 1.4, cz, 1.3))
+                posts.append((shx, shz, 1.5))                          # the shed, wherever the plot's yaw put it (it was fixed at the unrotated spot: a wall of air + a shed you walk through)
                 samples.append((round(cx), round(cz)))
                 cnt["garden"] += 1
                 if r.random() < 0.7:

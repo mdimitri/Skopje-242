@@ -848,7 +848,7 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 if ok(px, py) and dry(px, py) and not_building(px, py) and not on_road(px, py, junk.footprint(i) + 0.3):
                     pieces.append((i, px, py, r.uniform(0, 6.283), nj))      # built in parallel below
                     nj += 1
-                    if junk.footprint(i) > 0.55:
+                    if junk.footprint(i) > 0.55 and junk.CATALOG[i][1] != "flat":          # a pallet is 14 cm high: no 2.4 m wall of air around it
                         posts.append((px, py, min(1.2, junk.footprint(i) * 0.8)))
             s += r.uniform(1.4, 2.6)
     counts["junk"] = nj
