@@ -85,6 +85,9 @@ def audit(chunks, key, min_h):
         lo, hi = t[:, 1].min(), t[:, 1].max()
         if hi - lo < min_h * 0.8:
             continue
+        el = max(np.linalg.norm(t[1] - t[0]), np.linalg.norm(t[2] - t[1]), np.linalg.norm(t[0] - t[2]))
+        if 0.5 * np.linalg.norm(np.cross(t[1] - t[0], t[2] - t[0])) < 0.04 * el * el:
+            continue                                                  # a sliver (near-collinear corners), not a wall
         for p in (t[t[:, 1].argmin()], t.mean(0)):               # the foot corner and the centre
             ix, iz = int((p[0] - x0) / G), int((p[2] - z0) / G)
             if 3 <= ix < W - 3 and 3 <= iz < H - 3:

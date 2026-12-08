@@ -423,11 +423,13 @@ class World:
         self.solid_posts = set()
         for p in list(getattr(self, "posts", ())) + roof_posts:
             x, y, r = p[0], p[1], p[2]
-            if len(p) >= 6 and p[5]:
+            if len(p) >= 6 and p[5] == "solid":
+                self.solid_posts.add((p[0], p[1]))                  # a barrier: never knocked down
+            elif len(p) >= 6 and p[5]:
                 self.hide_extra[(p[0], p[1])] = tuple(p[5])         # (radius, from, to): signal arm / billboard panel that falls with its pole
             lo, hi = (p[3], p[4]) if len(p) >= 5 else (th(x, y) - 1.0, th(x, y) + 2.4)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, r, lo, hi))
-            if len(p) >= 6 and p[5] and p[5][1] >= 4.0 and hi - lo > 5.0:
+            if len(p) >= 6 and p[5] != "solid" and p[5] and p[5][1] >= 4.0 and hi - lo > 5.0:
                 self.solid_posts.add((x, y))                       # gantry supports never break
         self._synth_signal_posts(pg, th)
         pg.building = False
@@ -1180,7 +1182,7 @@ class World:
         """Nothing but marking paint may stand on the finished asphalt.  Props placed before the road builder knew the real carriageway
         (nominal OSM widths: junction mouths, turn pockets, widened lanes) are taken away at load: street trees leave the tree list, signs,
         lamps, benches, bins and other posts are broken silently (no collision, mesh hidden).  Gantry supports and large props
-        (shelters, billboards, r > 0.8) stay.  Returns how many."""
+        (r > 1.3) and props on bridge decks stay.  Returns how many."""
         if getattr(self, "_signs_dropped", None) is not None:
             return self._signs_dropped
         mp, self.mp_out = getattr(self, "mp_out", None), None
@@ -1195,7 +1197,7 @@ class World:
                     tk[i] = False
                     gone.add((x, y))
         cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell)
-                if e[2] <= 0.8 and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 2.0]     # (props on bridge decks start above the ground)
+                if e[2] <= 1.3 and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 0.5]     # (props on bridge decks start above the ground)
         for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: surface and height caches do not thrash
             if (e[0], e[1]) in gone:
                 cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))

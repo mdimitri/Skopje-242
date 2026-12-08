@@ -157,12 +157,21 @@ def _decks_job(tx, ty, sub, own):
     mine = [d for d in B if any(d["e"] is _G["edges"][i] for i in own)]
     m = jn.port_decks(B, mine, tx, ty, _G["decks"], _G["T"])
     if not m.P:
-        return []
+        return _Blocks()
     P = np.array(m.P, np.float32).reshape(-1, 3, 3)
     C = np.array(m.C, np.uint8).reshape(-1, 3, 4)[:, 0]
     P[:, :, 0] += tx
     P[:, :, 2] += ty
-    return _by_chunk(P, C)
+    blocks = _Blocks(_by_chunk(P, C))
+    T = _G["T"]
+    if T is not None:                                   # the barrier's collision posts, heights relative to the terrain as the controls' posts are
+        blocks.posts = [(x, y, r, lo - float(T.hs(x, y)), hi - float(T.hs(x, y)), tag) for x, y, r, lo, hi, tag in m.median_posts]
+    return blocks
+
+
+class _Blocks(list):
+    """A deck job's chunk meshes, carrying the collision posts of its median barriers."""
+    posts = ()
 
 
 def _by_chunk(P, C):
@@ -365,6 +374,7 @@ def add_tiles(out, edges, prog=None, decks=None, T=None, source=None, controls=N
     for j, r in sorted(zip(jobs, results), key=lambda q: {"road": 0, "site": 1, "deck": 2}[q[0][0]]):
         if j[0] == "deck":
             ground(r, ABS)
+            found.setdefault("posts", []).extend(getattr(r, "posts", ()))
             continue
         if r is None:
             continue

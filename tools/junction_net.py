@@ -701,6 +701,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         al = math.hypot(ax, ay) or 1.0
         return True, (-ay / al, ax / al)
 
+    mposts = []                                             # (x, y, r, lo, hi, "solid"): collision posts along twin-bridge median barriers
     for d in own:
         e, ln, hw = d["e"], d["ln"], d["hw"]
         deck = decks.get(e["road"])
@@ -762,7 +763,9 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         k = 6
         gf = np.convolve(np.concatenate([np.full(k, gf[0]), gf, np.full(k, gf[-1])]), np.ones(2 * k + 1) / (2 * k + 1), "valid")
         sj = _ss((6.0 - gf) / 3.0) if inner else np.zeros(n + 1)          # 1: one shared deck, 0: two decks apart
-        ie = np.maximum(hw + 0.3, hw + 0.55 + (np.minimum(gf, 40.0) / 2 - 0.55) * sj)
+        trim = np.clip(0.3 - np.minimum(gf, 40.0) / 2, 0.0, 0.3) * sj      # decks that touch: each gives up a strip of asphalt, so the barrier never stands on asphalt
+        hwi = hw - trim                                                    # the inner carriageway edge
+        ie = np.maximum(hwi + 0.3, hw + 0.55 + (np.minimum(gf, 40.0) / 2 - 0.55) * sj)
         yA = H + 0.06
         clr = H - G
         # Architectural smooth parapets: taper smoothly over 5.5 m at true grounded ends only (never stair-step over noisy G).
@@ -795,7 +798,10 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         near_grounded = (((S - s0 < 12.0) & (not j0) & (clr[0] < 1.5)) | ((s1 - S < 12.0) & (not j1) & (clr[-1] < 1.5)))
         abut_pt = (clr > 0.15) & (clr < 2.0) & near_grounded
         low = abut_pt[:-1] & abut_pt[1:]
-        strip(-hw, hw, yA, ASPH)
+        if inner:
+            strip(-hw if inner > 0 else -hwi, hwi if inner > 0 else hw, yA, ASPH)
+        else:
+            strip(-hw, hw, yA, ASPH)
         # Seamless tucked asphalt approach lip at grounded ends to prevent hairline cracks to ground candidate road.
         for end_i, is_gnd, sgn_e in ((0, (not j0) and (clr[0] < 1.5), -1.0), (n, (not j1) and (clr[-1] < 1.5), 1.0)):
             if is_gnd:
@@ -822,14 +828,14 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                         so = o_["ln"].project(pt)
                         if not 0.05 < so < o_["ln"].length - 0.05:         # beyond its end: its continuation, not beside
                             continue
-                        if o_["ln"].distance(pt) < half_width(o_["e"], so) - 0.05 and abs(od.at(x + cx, y + cy)[0] - H[i]) < 1.2:
+                        if o_["ln"].distance(pt) < half_width(o_["e"], so) - 0.4 and abs(od.at(x + cx, y + cy)[0] - H[i]) < 1.2:
                             bad[i] = True
             return ~(bad[:-1] | bad[1:])
 
         for sg in (-1, 1):
             if sg == inner:                                    # shoulder, kerbed median out to the middle, half of the central barrier
-                sh = np.minimum(hw + 0.5, ie - 0.3)
-                strip(sg * hw, sg * sh, yA, ASPH)
+                sh = np.minimum(hwi + 0.5, ie - 0.3)
+                strip(sg * hwi, sg * sh, yA, ASPH)
                 free = clear(sg * (ie - 0.3), sg * ie)
                 med = (ie - 0.3 - sh) > 0.05
                 med = med[:-1] & med[1:] & free
@@ -841,6 +847,12 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON, free)
                 strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206), free)
                 vwall(sg * ie, H - 1.1, top, CON, free)
+                if sj.max() > 0.5:                                  # the barrier stops cars and people: solid collision posts along it, even on a bridge
+                    bp = at(sg * (ie - 0.15))
+                    for i in range(n):
+                        if free[i] and sj[i] > 0.5 and sj[i + 1] > 0.5:
+                            bx_, by_ = (bp[i] + bp[i + 1]) / 2
+                            mposts.append((float(bx_ + cx), float(by_ + cy), 0.45, float((H[i] + H[i + 1]) / 2 - 0.3), float((H[i] + H[i + 1]) / 2 + 0.9), "solid"))
                 vwall(sg * ie, G - 1.2, H - 1.1, WALL, low & (sj[:-1] < 0.5))
                 ext[sg] = ie
                 continue
@@ -907,6 +919,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 nominal = direction * (lo + (hi - lo) * k_ / count)
                 offset = np.array([lane_offset(e, direction, s_, nominal) for s_ in S])
                 strip(offset - 0.075, offset + 0.075, yP, WHITE, dash)
+    m.median_posts = mposts
     return m
 
 
