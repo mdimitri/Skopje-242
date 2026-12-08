@@ -77,6 +77,22 @@ def _offset(ring, d):
     return out
 
 
+def _hull(pts):
+    """Convex hull (counter-clockwise) of a point list."""
+    pts = sorted(set((round(x, 3), round(y, 3)) for x, y in pts))
+    if len(pts) < 3:
+        return pts
+
+    def half(seq):
+        h = []
+        for q in seq:
+            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (q[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (q[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(q)
+        return h[:-1]
+    return half(pts) + half(pts[::-1])
+
+
 def _cross(p1, p2, p3, p4):
     """Intersection point of segments p1-p2 and p3-p4, or None (and the parameter along p1-p2)."""
     d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0])
@@ -146,7 +162,7 @@ class Compound:
 
 
 BAKED = "compounds.json"            # the layout, written next to the built world so every player has the same one
-LAYOUT_V = 3                        # bump when placement changes: an older saved layout is placed again
+LAYOUT_V = 4                        # bump when placement changes: an older saved layout is placed again
 _FIELDS = ("fence", "gates", "booths", "bunkers", "spots", "posts", "route", "signs", "flat", "out_pt", "building", "service")
 
 
@@ -304,6 +320,7 @@ class Compounds:
                 continue
             if self._in_underpass(x, y, 2.0):
                 continue
+            hull_ring = None
             bld = self._bld_near(x, y, 45.0)
             best = min(((min(_seg_d2(x, y, *ring[i - 1], *ring[i]) for i in range(len(ring))), ring, bb)
                         for ring, _h, bb in bld), key=lambda q: q[0], default=None)
@@ -312,11 +329,14 @@ class Compounds:
                 cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
                 hw, hh = min(36.0, max(9.0, (bx1 - bx0) / 2 + 5.0)), min(36.0, max(8.0, (by1 - by0) / 2 + 5.0))
                 building = best[1]
+                hull = _hull(building)
+                if len(hull) >= 3 and bx1 - bx0 <= 72.0 and by1 - by0 <= 72.0:
+                    hull_ring = _offset(hull, -4.0)                     # the fence follows the building outline, 4 m out
             else:
                 cx, cy, hw, hh, building = x, y, 10.0, 8.0, None
             if self._in_underpass(cx, cy, 2.0):
                 continue
-            ring = [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)]
+            ring = hull_ring or [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)]
             ring = self._off_roads(ring)
             if abs(_area(ring)) < 60.0 or sum(1 for px, py in ring if self._in_underpass(px, py, 2.0)) >= 2:
                 continue
@@ -327,6 +347,8 @@ class Compounds:
             for i, (a, b) in enumerate(zip(ring, ring[1:] + ring[:1])):
                 dx, dy = b[0] - a[0], b[1] - a[1]
                 length = math.hypot(dx, dy) or 1.0
+                if length < 6.0 and len(ring) > 4:
+                    continue                                            # too short for a gate
                 nx, ny = dy / length * sgn, -dx / length * sgn
                 gx, gy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
                 if self._in_underpass(gx, gy, 2.5):
@@ -649,6 +671,7 @@ class Compounds:
         n = len(ring)
         segs = self._road_segs(ring, 14.0)
         upass = getattr(self.w, "underpass", None) or ()
+        first = len(c.fence)
         for i in range(n):
             (ax, ay), (bx, by) = ring[i], ring[(i + 1) % n]
             L = math.hypot(bx - ax, by - ay)
@@ -668,7 +691,7 @@ class Compounds:
                 px, py = ax + (bx - ax) * t, ay + (by - ay) * t
                 blocked = False
                 for sx, sy, ex, ey, hw in segs:
-                    if _seg_d2(px, py, sx, sy, ex, ey) < (hw + 1.6) ** 2:
+                    if _seg_d2(px, py, sx, sy, ex, ey) < (hw + 2.0) ** 2:                    # carriageway plus its 2 m pavement
                         blocked = True
                         break
                 if not blocked and upass and self._in_underpass(px, py, 1.5):
@@ -686,6 +709,51 @@ class Compounds:
                 if g0 > t0 + 0.2 / L:
                     c.fence.append((ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * min(1.0, g0), ay + (by - ay) * min(1.0, g0), h, barbed))
                 t0 = max(t0, g1)
+        c.fence[first:] = self._clip_buildings(c.fence[first:])
+
+    def _bld_grid(self):
+        grid = getattr(self, "_bgrid", None)
+        if grid is None:
+            grid = self._bgrid = {}
+            for b in getattr(self.w, "buildings", ()):
+                x0, y0, x1, y1 = b["bb"]
+                for cx in range(int(x0 // 64), int(x1 // 64) + 1):
+                    for cy in range(int(y0 // 64), int(y1 // 64) + 1):
+                        grid.setdefault((cx, cy), []).append(b)
+        return grid
+
+    def _clip_buildings(self, segs):
+        """Fence pieces lose the parts inside any building; the cut ends sit exactly on the walls so the fence joins them."""
+        grid = self._bld_grid()
+        out = []
+        for seg in segs:
+            ax, ay, bx, by = seg[:4]
+            if math.hypot(bx - ax, by - ay) < 0.05:
+                continue
+            blds = {}
+            for cx in range(int(min(ax, bx) // 64), int(max(ax, bx) // 64) + 1):
+                for cy in range(int(min(ay, by) // 64), int(max(ay, by) // 64) + 1):
+                    for b in grid.get((cx, cy), ()):
+                        x0, y0, x1, y1 = b["bb"]
+                        if max(ax, bx) >= x0 and min(ax, bx) <= x1 and max(ay, by) >= y0 and min(ay, by) <= y1:
+                            blds[id(b)] = b["ring"]
+            ts = [0.0, 1.0]
+            for r in blds.values():
+                for k in range(len(r)):
+                    t = _cross((ax, ay), (bx, by), r[k - 1], r[k])
+                    if t is not None:
+                        ts.append(t)
+            ts.sort()
+            L = math.hypot(bx - ax, by - ay)
+            for t0, t1 in zip(ts, ts[1:]):
+                if (t1 - t0) * L < 0.15:
+                    continue
+                tm = (t0 + t1) / 2
+                mx, my = ax + (bx - ax) * tm, ay + (by - ay) * tm
+                if any(_inside(mx, my, r) for r in blds.values()):
+                    continue
+                out.append((ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1) + tuple(seg[4:]))
+        return out
 
     def _park(self, c, ring, bld, kinds, gate, avoid=(), ang=None):
         """Greedy parking: each vehicle on a free spot inside `ring`, clear of the building, the fence, the gate lane and the others."""
