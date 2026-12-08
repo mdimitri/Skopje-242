@@ -2347,6 +2347,10 @@ def main():
         for ri, d in decks.items():
             d.h = list(_hs[ri])
         __import__("ramps").footbridges(T, decks, roads)          # footbridges over streets: a level top and stairs
+        if os.environ.get("SK242_GRADE_DUMP"):
+            with open(os.environ["SK242_GRADE_DUMP"], "wb") as f_:
+                pickle.dump((T, edges, decks, upass, _barr, water_a, CELL, HX, HY), f_, protocol=4)
+            raise SystemExit(0)
         __import__("road_grade").grade_roads(T, edges, decks, upass, _barr, water_a, CELL, HX, HY)
     except Exception as ex:  # noqa: BLE001 - the old profiles stay
         import traceback
@@ -2824,6 +2828,7 @@ def main():
         print(f"[build] 3D roads: {nv / 1e6:.2f} M vertices")
         if T.q is not None:
             __import__("quays").furnish(T, edges, quay_info, mesh.add, chunk_of, MAT_SOLID)
+        print(f"[build] retaining walls: {__import__('road_grade').wall_mesh(T, mesh.add, chunk_of, MAT_SOLID)} faces")
     except Exception as e:  # noqa: BLE001 - fall back to the flat 2D roads in the ground texture
         raise
     _up_posts, up_decks, up_recs = underpass.roof(upass, mesh.add, chunk_of, MAT_SOLID, T)     # roof slab, walls, roof deck
