@@ -42,6 +42,7 @@ class Night:
             base = lamp[2] if len(lamp) > 2 else None
             self.cells.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y, base))
         self.og = {}                                   # building walls with their roof height, for hiding glows behind buildings
+        self._beam_hits = {}                           # NPC beam ray -> distance to the first wall
         for b in getattr(world, "buildings", ()):
             ring = b["ring"]
             cx_, cy_ = ring[0]
@@ -553,7 +554,15 @@ class Night:
             f = 2.0 * k / BEAM_RAYS - 1.0                       # -1 .. 1 across the beam
             ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
             el = math.hypot(ex, ey)
-            hit = self._clip(x, y, ex / el, ey / el, el, gy0) if self.og else el
+            if self.og:                                         # walls do not move: reuse the clip until the car moves ~0.5 m or turns ~2 degrees
+                key = (round(x * 2.0), round(y * 2.0), round(ex * 2.0), round(ey * 2.0), round(gy0))
+                hit = self._beam_hits.get(key)
+                if hit is None:
+                    if len(self._beam_hits) > 8000:
+                        self._beam_hits.clear()
+                    hit = self._beam_hits[key] = self._clip(x, y, ex / el, ey / el, el, gy0)
+            else:
+                hit = el
             k_ = max(0.0, hit - 0.35) / el                      # stop just short of the wall
             wx, wz = x + ex * k_, y + ey * k_
             wy = (th(wx, wz) + 0.16) if hilly else gy0
