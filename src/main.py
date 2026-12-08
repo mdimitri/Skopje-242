@@ -1746,6 +1746,8 @@ def main():
                     sx["cpr"] = t_game + 3.0
                     aud.at("cpr_pump", d["x"], d["y"], 0.5)
                 particles.emit("c", d["x"], d["y"], 1.2, 0, 0, 1.5, 1, 0.3, 0.9, (255, 110, 150), 2.0, 0.8, 0.6)
+            elif kind == "defib":
+                aud.at("defib_zap", d["x"], d["y"], 0.8)
             elif kind == "car_ignite":
                 b = d["body"]
                 aud.at("fire_ignite", b.x, b.y, 0.7)

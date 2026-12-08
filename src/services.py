@@ -462,7 +462,7 @@ class Services:
                 for i, c in enumerate(j.crew):                        # one medic each side of the patient
                     side = 1 if i == 0 else -1
                     ang = math.atan2(b.y - tgt.y, b.x - tgt.x) + side * 1.25
-                    self._walk_to(c, tgt.x + math.cos(ang) * 0.95, tgt.y + math.sin(ang) * 0.95, dt, 4.2)
+                    self._walk_to(c, tgt.x + math.cos(ang) * 0.7, tgt.y + math.sin(ang) * 0.7, dt, 4.2)
                     c.pose = None
                     if math.hypot(c.x - tgt.x, c.y - tgt.y) < 1.5:
                         self._face(c, tgt.x, tgt.y)
@@ -500,19 +500,21 @@ class Services:
                         self._leave(j)
         elif j.state == "treat":
             j.work_t += dt
-            if j.work_t > 3.0 and not j.zapped:
+            t = j.work_t                                              # CPR, paddles, shock, CPR again, revive
+            if t > 4.6 and not j.zapped:
                 j.zapped = True
                 j.zap_flash = 0.45
+                sim.ev("defib", x=tgt.x, y=tgt.y)
             for i, c in enumerate(j.crew):
-                c.pose = "defib" if i == 0 and j.zap_flash > 0 else "cpr"
-                c.anim = j.work_t * (2.0 + i * 0.3)
+                c.pose = "zap" if j.zap_flash > 0 else "defib" if 3.4 < t < 5.4 else "cpr"
+                c.anim = t * (2.0 + i * 0.3)
                 self._face(c, tgt.x, tgt.y)
-            if j.zap_flash <= 0 and int(j.work_t * 2) != int((j.work_t - dt) * 2):
+            if j.crew and j.crew[0].pose == "cpr" and int(t * 3.4) != int((t - dt) * 3.4):
                 sim.ev("cpr", x=tgt.x, y=tgt.y)
             if j.work_t > 0.6 and not j.said:
                 j.said = True
                 sim.ev("shout", text=self.rng.choice((TXT("services.0009"), TXT("services.0010"), TXT("services.0011"))), x=tgt.x, y=tgt.y, who=TXT("services.0012"))
-            if j.work_t > 5.5:
+            if j.work_t > 9.0:
                 for c in j.crew:
                     c.pose = None
                 self._revive(tgt)

@@ -109,6 +109,7 @@ SLASH_BASE = 390         # 390..397: machete diagonal slash
 PUNCH_BASE = 400         # 400..403: animated fist / knuckles punch
 KICK_BASE = 404          # 404..407: animated snap kick
 SNIP_BASE = 408          # 408..411: two-handed bolt-cutter snip
+CPR_BASE = 440           # 440..443: kneeling medic: compression up / down, paddles leaning in / zap (feet planted at y=0)
 
 
 def is_umbrella_frame(frame):
@@ -725,6 +726,7 @@ def _pose(index, tier, frame):
     elif 8 <= frame <= 11:
         run, phase = True, math.tau * {8: 0., 9: .5, 10: .25, 11: .75}[frame]
 
+    cpr_k = frame - CPR_BASE if CPR_BASE <= frame < CPR_BASE + 4 else -1
     riding = 70 <= frame <= 71
     seated = frame == 13 or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
     air = frame == 16
@@ -793,11 +795,12 @@ def _pose(index, tier, frame):
 
     roll_pitch = (25, 70, 135, 205, 275, 335, 355, 360)[frame - 48] if rolling else lean*.19
     pelvis_z = .08 if (punch and (punch_k < 0 or punch_k in (1, 2))) else .06 if slash_u is not None else 0.
-    pelvis_y = .88 if seated else (.93 if (swing is not None or slash_u is not None or wstance in ('gun2', 'rpg')) and not (walk or run) else .961)
+    pelvis_y = .52 if cpr_k >= 0 else .88 if seated else (.93 if (swing is not None or slash_u is not None or wstance in ('gun2', 'rpg')) and not (walk or run) else .961)
     bone('pelvis', None, (0, pelvis_y, pelvis_z), roll_pitch, -twist*.24)
-    bone('torso', 'pelvis', (0,0,0), 21 if seated else lean*.8, twist)
+    cpr_lean = (52., 58., 34., 18.)[cpr_k] if cpr_k >= 0 else 0.
+    bone('torso', 'pelvis', (0,0,0), cpr_lean if cpr_k >= 0 else 21 if seated else lean*.8, 0. if cpr_k >= 0 else twist)
     head_yaw = -twist * (.75 if wstance is not None else .45)
-    bone('head', 'torso', (0,.599,.035), -lean*.46, head_yaw)
+    bone('head', 'torso', (0,.599,.035), -cpr_lean*.7 if cpr_k >= 0 else -lean*.46, head_yaw)
     bone('scarf', 'torso', (0,.484,.145), -12*wave if tier == 3 else 0.)
 
     # Natural stride amplitudes: relaxed stroll, readable walk, athletic run (no gymnastic splits)
@@ -827,7 +830,10 @@ def _pose(index, tier, frame):
         if (index == 3 or key == 'burek') and (walk or run or frame == 12) and not umb and wstance is None:
             upper, elbow = -29 + 4*wave*side, -63
 
-        if rolling:
+        if cpr_k >= 0:                                            # kneeling: thighs upright, shins folded back; arms straight down onto the chest
+            stride, knee = -8., 118.
+            upper, elbow = ((-cpr_lean + 4., -2.), (-cpr_lean - 6., -2.), (-cpr_lean - 28., -38.), (-cpr_lean - 62., -30.))[cpr_k]
+        elif rolling:
             recover = (1., 1., 1., 1., 1., .8, .45, .12)[frame - 48]
             stride, knee, upper, elbow = (-45 + 8*side)*recover, 95*recover*knee_motion, (-95 + 12*side)*recover*arm_motion, -70*recover
         elif air:
@@ -997,7 +1003,7 @@ def mesh(arch, tone, frame, skin, tier):
 
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
-    ground = min(soles) if frame not in (13, 16, 17, 70, 71) and not 60 <= frame <= 67 else 0.
+    ground = min(soles) if frame not in (13, 16, 17, 70, 71, 440, 441, 442, 443) and not 60 <= frame <= 67 else 0.
     # Cap upward sole-grounding during run/walk so peak-stride flight keeps the torso steady instead of bobbing down
     is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
                  or 30 <= frame <= 37 or 110 <= frame <= 117 or 8 <= frame <= 11

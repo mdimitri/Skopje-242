@@ -56,8 +56,8 @@ SPECS = {
     'Nevesta': dict(build=(.96, .18, .14, .22, .8), palette=_p('f8f8fa', 'ffffff', 'f8f8fa', 'e8e8e8', '3a2418'), hair='long', outfit='skirt',
                     held=((.12, .12, .12, 'f078a0'),)),
     'Jogger': dict(build=(1.0, .2, .15, .17, 1.3), palette=_p('3cdc78', '1c8c4c', '1e1e24', 'f0f0f0'), hair='short', outfit='tee', hat=('band', 'f0f0f0')),
-    'Paramedik': dict(build=_B, palette=_p('ff7018', 'f0f0ec', '283450', '1a1a1c'), hair='short', outfit='jacket',
-                      held=((.05, .1, .05, 'e6e6e2'),)),
+    'Paramedik': dict(build=_B, palette=_p('c8202c', 'f0f0ec', '8c1822', '1a1a1c'), hair='short', outfit='jacket',
+                      held=((.14, .22, .3, 'd8dad6'),)),                       # the defibrillator case
     'Vojnik': dict(build=(1.02, .24, .2, .2, .9), palette=_p('546038', '3a4228', '4c5636', '161616'), hair='short', outfit='uniform', hat=('helmet', '3e482c')),
     'Patar': dict(build=_B, palette=_p('c4e824', 'e8e8e4', 'e87018', '221e1a'), hair='short', outfit='vest', hat=('helmet', 'f0f0ec'),
                   held=((.1, .12, .1, 'f06e1e'),)),

@@ -1662,10 +1662,10 @@ class Renderer:
                     frame = 4
                 elif p.pose == "work":                             # building site: hammering / shovelling, arms up and down
                     frame = 4 if int(p.anim * 2.4) & 1 else 12
-                elif p.pose == "cpr":                              # medic kneeling over the patient, pumping
-                    frame, lean, y = 4, -1.05 + 0.1 * math.sin(p.anim * 6.0), -0.3
-                elif p.pose == "defib":                            # medic leaning in with the defibrillator paddles
-                    frame, lean, y = 4, -0.72, -0.3
+                elif p.pose == "cpr":                              # medic kneeling over the patient, pumping the chest
+                    frame = characterart.CPR_BASE + (int(p.anim * 3.4) & 1) if p.arch in characterart.DESIGNS else 4
+                elif p.pose in ("defib", "zap"):                   # paddles on the chest: leaning in, then arms locked for the shock
+                    frame = characterart.CPR_BASE + (3 if p.pose == "zap" else 2) if p.arch in characterart.DESIGNS else 4
                 elif p.pose == "sit":                              # waiting seated squarely on a bus-stop bench
                     frame, y = 13, -0.42
                 umb_id = (p.pid % 16) if (getattr(sim.peds, "raining", False) and (p.pid % 10) < 8
