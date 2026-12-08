@@ -3950,7 +3950,16 @@ float sunShadow(vec3 p, vec3 n){
   float occ = dot(vec4(lessThan(d, vec4(z))), vec4(0.25));
   return shd.x * edge * k * occ;
 }
-vec3 shade(vec3 c, float s){ return c * (1.0 - s * vec3(0.48, 0.40, 0.25)); }     // shadow: darker and cool-sky tinted
+vec3 shade(vec3 c, float s){                                  // shadow = lit by sky only: cool blue, deepening to violet and darker as the sun sinks
+  float low = clamp(1.0 - SUNL.y * 2.2, 0.0, 1.0) * (1.0 - 0.8 * hazeInfo.z);
+  return c * mix(vec3(1.0), mix(vec3(0.52, 0.60, 0.75), vec3(0.38, 0.43, 0.68), low), s);
+}
+// golden-hour light: sun-facing, unshadowed surfaces take the sun's warm colour (sunrise and sunset), nothing at midday or night
+vec3 golden(vec3 c, vec3 n, float s){
+  float low = clamp(1.0 - SUNL.y * 2.2, 0.0, 1.0) * (1.0 - hazeInfo.z) * clamp(shd.x / 0.92, 0.0, 1.0);
+  float k = low * clamp(dot(n, SUNL) * 1.2, 0.0, 1.0) * (1.0 - s / max(shd.x, 0.01));
+  return c * mix(vec3(1.0), clamp(SUNCOL * 1.35, 0.0, 1.5), k * 0.75);
+}
 // rough: 0 = mirror (glass, wet water), 1 = chalk. Relights the baked colour for the bumped normal, adds hemisphere bounce & sun glint.
 vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   float sk = clamp(shd.x / 0.92, 0.0, 1.0);                       // how much real sun there is: no relief relight or glint at night
@@ -4205,6 +4214,18 @@ void main(){
     materialBump = surfaceAmplitude(family);
     if (generatedSurfaces == 1) c *= material.rgb * 2.0;
   }
+  {                                                                          // paving: real slabs with joints, plaza stone instead of noise
+    float pav = (1.0 - smoothstep(0.025, 0.09, distance(base.rgb, vec3(0.72, 0.70, 0.66)))) * (1.0 - ground) * (1.0 - wet);
+    if (pav > 0.01) {
+      vec2 g = mat2(0.9988, 0.05, -0.05, 0.9988) * wpos / 0.75;
+      vec2 fq = abs(fract(g) - 0.5);
+      float near = 1.0 - smoothstep(18.0, 55.0, 1.0 / max(gl_FragCoord.w, 1e-4));
+      float joint = smoothstep(0.455, 0.485, max(fq.x, fq.y));
+      float slab = fract(sin(dot(floor(g), vec2(127.1, 311.7))) * 43758.5453);
+      c *= 1.0 + (slab - 0.5) * 0.18 * pav;
+      c *= 1.0 - joint * 0.34 * pav * near;
+    }
+  }
   float wh = 0.0;
   if (wet > 0.0) {
     float r1 = texture(texture1, wpos / 9.0 + vec2(time * 0.031, time * 0.012)).r;
@@ -4305,7 +4326,7 @@ void main(){
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
-  c = shade(c, sunShadow(wp, geoN(wp)));
+  { float _s = sunShadow(wp, geoN(wp)); c = golden(shade(c, _s), geoN(wp), _s); }
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
@@ -4408,7 +4429,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
-  c = shade(c, sunShadow(wp, nrm));
+  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
@@ -4475,7 +4496,7 @@ void main(){
     c = mix(c, vec3(0.50, 0.44, 0.38) * (0.8 + lum * 0.3), peel * g * 0.55);
   }
   c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
-  c = shade(c, sunShadow(wp, nrm));
+  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
@@ -4558,7 +4579,7 @@ void main(){
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
   }
   if (base.a < 0.45 || wp.y > cut) discard;
-  c = shade(c, sunShadow(wp, nrm));
+  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
