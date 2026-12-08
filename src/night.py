@@ -50,6 +50,7 @@ class Night:
                         self.og.setdefault((gx, gy), []).append((ax, ay, bx, by, top))
         self.vis, self.vis_cam = {}, None
         self.street = 0.0
+        self.own = None                  # the car whose cabin the camera is in: its own lamps are below the driver's eyes, so no glow/beams
         self.occ = []
         self.st = None                                 # the Streamer (set by main): its meshes are redrawn with the light shader
         self.lm = None                                 # the light map (lightmap.py), made on first use
@@ -267,7 +268,7 @@ class Night:
                 self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, (c.x - tx_) ** 2 + (c.y - tz_) ** 2 > FAR_LIGHT2,
                              c.v < -0.2, base_gy=c.gz)
             for b in sim.bodies:
-                if self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
+                if b is not self.own and self._vis(cam, rect, b.x, b.y) and b.alive and not b.empty and not b.exploded:
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
                                  base_gy=b.az, headlights=vehicles.headlights(b, dark))
@@ -393,7 +394,7 @@ class Night:
                     self._vehicle(c.x, c.y, c.h, c.kind, c.braking, c.trh, c.color if dark > vehicles.NIGHT else None,
                                   c.v < -0.2)
         for b in sim.bodies:
-            if b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
+            if b is not self.own and b.alive and not b.exploded and lm.inside(b.x, b.y, 10.0):
                 neon_ = b.color if dark > vehicles.NIGHT else None
                 if not b.empty:
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4

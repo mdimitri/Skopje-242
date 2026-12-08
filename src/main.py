@@ -2696,6 +2696,7 @@ def main():
         if interior_car_ is not None and view_mode != cockpit_mod.INSIDE:
             cockpit_mod.cockpit_art.prefetch(interior_car_.kind)
         cockpit.select(interior_car_ if view_mode == cockpit_mod.INSIDE else None)
+        night.own = interior_car_ if view_mode == cockpit_mod.INSIDE else None
         grab_ = controls_view and (cockpit.car is not None or (
             (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0
             and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car")))
