@@ -1180,8 +1180,9 @@ class Renderer:
                             dx, dz = x2 - x1, z2 - z1
                             l = math.hypot(dx, dz) or 1.0
                             nx, nz = -dz / l * hw, dx / l * hw
-                            y = max(w.ground_y(x1, z1), w.ground_y(x2, z2)) + 0.03
-                            geom = dy_cache[did] = (x1 + nx, z1 + nz, x2 + nx, z2 + nz, x2 - nx, z2 - nz, x1 - nx, z1 - nz, y)
+                            c8 = (x1 + nx, z1 + nz, x2 + nx, z2 + nz, x2 - nx, z2 - nz, x1 - nx, z1 - nz)
+                            yc = [w.ground_y(c8[k], c8[k + 1]) for k in (0, 2, 4, 6)]       # each corner on its own ground height: one level quad cut through sloped asphalt
+                            geom = dy_cache[did] = c8 + tuple(v + 0.03 for v in yc)
                         lines.append((geom, col))
                     else:
                         blobs.append(d)
@@ -1214,9 +1215,8 @@ class Renderer:
                 pos = self._dec_pos[:nl * 6].reshape(nl, 6, 3)
                 col_a = self._dec_col[:nl * 6].reshape(nl, 6, 4)
                 for i, (g, col) in enumerate(lines):
-                    y = g[8]
-                    pos[i, 0] = (g[0], y, g[1]); pos[i, 1] = (g[2], y, g[3]); pos[i, 2] = (g[4], y, g[5])
-                    pos[i, 3] = (g[0], y, g[1]); pos[i, 4] = (g[4], y, g[5]); pos[i, 5] = (g[6], y, g[7])
+                    pos[i, 0] = (g[0], g[8], g[1]); pos[i, 1] = (g[2], g[9], g[3]); pos[i, 2] = (g[4], g[10], g[5])
+                    pos[i, 3] = (g[0], g[8], g[1]); pos[i, 4] = (g[4], g[10], g[5]); pos[i, 5] = (g[6], g[11], g[7])
                     col_a[i, :] = col
                 mesh = self._dec_model.meshes[0]
                 mesh.vertexCount = nl * 6
