@@ -12,6 +12,7 @@ from shapely.ops import unary_union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import junction_net as jn
+import roads3d
 import underpass
 from roads_candidate import build_tile
 from roads_designer import deck_feet, drape_feet
@@ -94,6 +95,23 @@ class BridgeInterfaces(unittest.TestCase):
         alone = jn.port_decks([da], [da], 0, 0, decks, None)
         stacked = jn.port_decks([da, db], [da], 0, 0, decks, None)
         np.testing.assert_allclose(alone.P, stacked.P)
+
+    def test_no_barrier_on_a_merging_deck(self):
+        main = edge(0, 1, [(0, 0), (60, 0)])
+        ramp = edge(2, 3, [(0, -20), (60, 0)])
+        ramp["road"] = 1
+        both = [dict(e=e, ln=LineString(e["pts"]), hw=3.5, per=1) for e in (main, ramp)]
+        decks = {i: SimpleNamespace(at=lambda x, y: (10.0, x, abs(y))) for i in (0, 1)}
+        twin = roads3d.Twin([main, ramp], decks)
+        for d, other in (both, both[::-1]):
+            P = np.asarray(jn.port_decks(both, [d], 0, 0, decks, None).P).reshape(-1, 3, 3)
+            raised = P[P[:, :, 1].max(1) > 10.1].mean(1)           # kerbs, pavements, parapets
+            inside = [p for p in raised if 1 < other["ln"].project(Point(p[0], p[2])) < other["ln"].length - 1
+                      and other["ln"].distance(Point(p[0], p[2])) < 3.0]
+            self.assertEqual(len(inside), 0)
+            self.assertGreater(len(raised), 0)
+        self.assertTrue(twin.on_deck(50.0, 0.0, 10.0, 0))
+        self.assertFalse(twin.on_deck(50.0, 0.0, 20.0, 0))
 
     def test_split_edges_of_one_bridge_do_not_form_a_twin(self):
         a = edge(0, 1, [(0, 0), (10, 0)])

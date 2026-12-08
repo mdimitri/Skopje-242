@@ -705,6 +705,25 @@ class Twin:
                     best = g
         return best
 
+    def on_deck(self, x, y, h, road, pad=0.25):
+        """Is (x, y) at height h on the carriageway of another road's bridge deck?"""
+        c = self.CELL
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                for j, k in self.g.get((int(x // c) + ox, int(y // c) + oy), ()):
+                    f = self.edges[j]
+                    if not f["bridge"] or f["road"] == road:
+                        continue
+                    (ax, ay), (bx, by) = f["pts"][k], f["pts"][k + 1]
+                    sx, sy = bx - ax, by - ay
+                    u = ((x - ax) * sx + (y - ay) * sy) / (sx * sx + sy * sy or 1.0)
+                    if not -0.02 <= u <= 1.02 or math.hypot(x - ax - sx * u, y - ay - sy * u) >= f["w"] / 2 + pad:
+                        continue
+                    z = self._h(j, x, y)
+                    if z is not None and abs(z - h) < 1.2:
+                        return True
+        return False
+
     def gaps(self, i, P, fr, hw, side):
         return [self.gap(i, p[0], p[1], f[0][0], f[0][1], side, hw) for p, f in zip(P, fr)]
 

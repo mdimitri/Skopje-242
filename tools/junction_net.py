@@ -806,30 +806,54 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                        (p_out[0] + f_e[0] * hw_e, y_e - 0.015, p_out[1] + f_e[1] * hw_e),
                        (p_e[0] + f_e[0] * hw_e, y_e, p_e[1] + f_e[1] * hw_e), ASPH)
         ext = {}
+
+        def clear(*offs):
+            """Per segment: no part of a barrier at these offsets stands on another deck's carriageway at about this level
+            (a ramp that merges or splits); where it would, only a flush strip of asphalt closes the surface."""
+            bad = np.zeros(n + 1, bool)
+            Q = [at(f_) for f_ in offs]
+            for o_ in B:
+                od = decks.get(o_["e"]["road"])
+                if o_ is d or od is None or o_["ln"].distance(ln) > 40.0:
+                    continue
+                for A in Q:
+                    for i, (x, y) in enumerate(A):
+                        pt = Point(x, y)
+                        so = o_["ln"].project(pt)
+                        if not 0.05 < so < o_["ln"].length - 0.05:         # beyond its end: its continuation, not beside
+                            continue
+                        if o_["ln"].distance(pt) < half_width(o_["e"], so) - 0.05 and abs(od.at(x + cx, y + cy)[0] - H[i]) < 1.2:
+                            bad[i] = True
+            return ~(bad[:-1] | bad[1:])
+
         for sg in (-1, 1):
             if sg == inner:                                    # shoulder, kerbed median out to the middle, half of the central barrier
                 sh = np.minimum(hw + 0.5, ie - 0.3)
                 strip(sg * hw, sg * sh, yA, ASPH)
+                free = clear(sg * (ie - 0.3), sg * ie)
                 med = (ie - 0.3 - sh) > 0.05
-                med = med[:-1] & med[1:]
+                med = med[:-1] & med[1:] & free
+                strip(sg * sh, sg * ie, yA - 0.01, ASPH, ~free)
                 vwall(sg * sh, yA, yA + KERB, KFACE, med)
                 strip(sg * sh, sg * (ie - 0.3), yA + KERB, (204, 202, 196), med)
                 med_par = KERB + (0.8 + 0.25 * (1 - sj) - KERB) * np.minimum(t_p0, t_p1)
                 top = yA + med_par
-                vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON)
-                strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206))
-                vwall(sg * ie, H - 1.1, top, CON)
+                vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON, free)
+                strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206), free)
+                vwall(sg * ie, H - 1.1, top, CON, free)
                 vwall(sg * ie, G - 1.2, H - 1.1, WALL, low & (sj[:-1] < 0.5))
                 ext[sg] = ie
                 continue
             o = hw + 2.4
-            vwall(sg * hw, yA, yA + 0.145, (154, 148, 136))
-            strip(sg * hw, sg * (o - 0.25), yA + 0.145, (181, 175, 161))
-            vwall(sg * (o - 0.25), yA + KERB, yA + par_, CON)
-            strip(sg * (o - 0.25), sg * o, yA + par_, (214, 212, 206))
+            free = clear(sg * (hw + 0.1), sg * (hw + 1.2), sg * (o + 0.16))
+            strip(sg * hw, sg * o, yA - 0.01, ASPH, ~free)
+            vwall(sg * hw, yA, yA + 0.145, (154, 148, 136), free)
+            strip(sg * hw, sg * (o - 0.25), yA + 0.145, (181, 175, 161), free)
+            vwall(sg * (o - 0.25), yA + KERB, yA + par_, CON, free)
+            strip(sg * (o - 0.25), sg * o, yA + par_, (214, 212, 206), free)
             # structural deck fascia cornice overhang (0.16 m drip lip) for architectural relief
-            vwall(sg * (o + 0.16), H - 0.30, yA + par_, FASCIA)
-            strip(sg * o, sg * (o + 0.16), yA + par_, (214, 212, 206))
+            vwall(sg * (o + 0.16), H - 0.30, yA + par_, FASCIA, free)
+            strip(sg * o, sg * (o + 0.16), yA + par_, (214, 212, 206), free)
             strip(sg * o, sg * (o + 0.16), H - 0.30, UND)
             vwall(sg * o, H - 1.1, H - 0.30, CON)
             vwall(sg * o, G - 1.2, H - 1.1, WALL, low)

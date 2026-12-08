@@ -813,6 +813,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         dh, high = 0.0, False
                     if not (is_water(ox, oy) or high) or not ok(cx, cy, 4):
                         continue
+                    if deck is not None and any(twin.on_deck(px + dx * a, py + dy * a, dh, ri) for a in (-step / 2, 0.0, step / 2)):
+                        continue                            # a merging / splitting ramp: never a parapet on its asphalt
                     g = parapet(px, py, math.atan2(dy, dx), step + 0.08)
                     if deck is not None:
                         put_abs(g, px, py, dh)
