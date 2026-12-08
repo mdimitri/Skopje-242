@@ -1177,15 +1177,32 @@ class World:
                     self.solid_posts.add((x, y))
 
     def drop_signs_on_asphalt(self):
-        """Traffic signs whose post stands on the finished asphalt (placed before the road builder knew the real carriageway, e.g. in
-        junction mouths and turn pockets) are taken down at load: no collision, no mesh.  Returns how many."""
+        """Nothing but marking paint may stand on the finished asphalt.  Props placed before the road builder knew the real carriageway
+        (nominal OSM widths: junction mouths, turn pockets, widened lanes) are taken away at load: street trees leave the tree list, signs,
+        lamps, benches, bins and other posts are broken silently (no collision, mesh hidden).  Gantry supports and large props
+        (shelters, billboards, r > 0.8) stay.  Returns how many."""
         if getattr(self, "_signs_dropped", None) is not None:
             return self._signs_dropped
         mp, self.mp_out = getattr(self, "mp_out", None), None
         n = 0
-        cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell) if 0.08 < e[2] < 0.2 and 3.0 < e[4] - e[3] < 4.6]
+        tk = getattr(self, "tree_keep", None)
+        gone = set()
+        if tk is not None and len(self.trees) == len(tk):
+            ta = self.trees
+            for i in np.flatnonzero(tk):
+                x, y = float(ta[i, 0]), float(ta[i, 1])
+                if self._asphalt(x, y):
+                    tk[i] = False
+                    gone.add((x, y))
+        cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell)
+                if e[2] <= 0.8 and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 2.0]     # (props on bridge decks start above the ground)
         for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: surface and height caches do not thrash
-            if self._asphalt(e[0], e[1]):
+            if (e[0], e[1]) in gone:
+                cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
+                if cell and e in cell:
+                    cell.remove(e)
+                n += 1
+            elif self._asphalt(e[0], e[1]):
                 self.break_point(e, silent=True)
                 n += 1
         self.mp_out = mp
