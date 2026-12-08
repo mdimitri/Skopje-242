@@ -261,6 +261,7 @@ class Night:
         self.occ = occ
         import sunshadow
         hour_ = getattr(getattr(sim, "clock", None), "hour", 13.0)
+        self._hour = hour_
         tr, tg, tb = sunshadow.sun_city_tint(hour_, dark)
         if dark > 0.02 or min(tr, tg, tb) < 0.992:
             tint = _col(tr * 255.0, tg * 255.0, tb * 255.0, 255)
@@ -365,7 +366,7 @@ class Night:
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
             if not mirror:
-                if dark > 0.12 and self.cells:
+                if False and dark > 0.12 and self.cells:    # pools are per-pixel lights now
                     self._lamp_shadows(cam, rect, sim, dark)       # nearest-lamp radial shadows cut into the street-lamp pools
                 self.lm.windows(cam, dark, frustum)                # some windows glow
 
@@ -376,6 +377,34 @@ class Night:
             dx, dz = x - px, y - pz
             return dx * dx + dz * dz < 48400.0 and dx * fx_ + dz * fz_ > -12.0
         return rect[0] < x < rect[2] and rect[1] < y < rect[3]
+
+    def _shader_lamps(self, cam, dark, street):
+        """The ~12 street lamps nearest the view focus become real per-pixel lights in the world shaders (gl3d.lampLight)."""
+        if dark <= 0.02:
+            gl3d.set_lamps([], 0.0, (1, 1, 1))
+            return
+        fx_, fz_ = cam.target.x, cam.target.z
+        if street:                                         # look ahead: the street in front matters more than the one behind
+            dx, dz = fx_ - cam.position.x, fz_ - cam.position.z
+            dl = math.hypot(dx, dz) or 1.0
+            fx_, fz_ = fx_ + dx / dl * 25.0, fz_ + dz / dl * 25.0
+        cand = []
+        for cx in range(int((fx_ - 70) // CELL), int((fx_ + 70) // CELL) + 1):
+            for cy in range(int((fz_ - 70) // CELL), int((fz_ + 70) // CELL) + 1):
+                for x, y, base in self.cells.get((cx, cy), ()):
+                    d2 = (x - fx_) ** 2 + (y - fz_) ** 2
+                    if d2 < 4900.0:
+                        cand.append((d2, x, y, base))
+        cand.sort()
+        out = []
+        for d2, x, y, base in cand[:12]:
+            hgt = self.lamp_height.get((x, y))
+            if hgt is None:
+                hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
+            out.append((x, hgt, y, self._lamp_r(x, y)))
+        import sunshadow
+        tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
+        gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb))
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 22 m, up to 34 m beside boulevards (wide roads), looked up once per lamp."""
@@ -392,6 +421,7 @@ class Night:
         """Before the frame is drawn (it renders a texture, which is not allowed inside the scene target): queue the lamps and
         vehicle lights and paint the light map."""
         self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0
+        self._shader_lamps(cam, dark, street)
         if dark <= 0.02 or self.st is None:
             self.active = False
             return
@@ -414,7 +444,7 @@ class Night:
                 for x, y, base in self.cells.get((cx, cy), ()):
                     in_lm = lm.inside(x, y, 30.0)
                     if in_lm:
-                        lm.pool(x, y, self._lamp_r(x, y), (255, 205, 120), 0.55)
+                        pass                                           # the lamp's light is per-pixel in the world shaders now (gl3d.lampLight)
                     if in_lm or (x - bx0) ** 2 + (y - bz0) ** 2 <= bulb_r2:
                         key = x, y
                         height = self.lamp_height.get(key)

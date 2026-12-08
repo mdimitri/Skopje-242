@@ -3849,6 +3849,26 @@ def _wet_push(sh, loc):
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
 
 
+_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0)}
+
+
+def _lamp_push(sh, loc):
+    if loc["lampInfo"] >= 0:
+        rl.set_shader_value(sh, loc["lampInfo"], ffi.new("float[4]", [float(_lamp_state["n"]), _lamp_state["k"], 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        if _lamp_state["n"] and loc["lampP[0]"] >= 0:
+            rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
+        rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
+
+
+def set_lamps(lamps, k, tint):
+    """Once a frame: up to 12 nearest street lamps [(x, y, z, reach)] for the per-pixel lamp light (none = day), intensity k, night tint rgb 0..1."""
+    lamps = lamps[:12]
+    _lamp_state["n"], _lamp_state["k"], _lamp_state["tint"] = len(lamps), float(k), tuple(float(t) for t in tint)
+    _lamp_state["pos"] = [float(v) for l in lamps for v in l]
+    for sh, loc in _sun_shaders:
+        _lamp_push(sh, loc)
+
+
 def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
@@ -3887,12 +3907,13 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
     _sun_push(sh, loc)
     _wet_push(sh, loc)
+    _lamp_push(sh, loc)
 
 
 def set_sun(toward_sun, strength, light_vp, texel, bias, sun_col=None):
@@ -3925,6 +3946,23 @@ uniform vec4 hazeInfo;  // x = smog (0..3), y = rain haze (0..1), z = dark (0..1
 uniform vec3 wetView;   // camera world position
 uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
+uniform vec4 lampP[12];  // nearest street lamps: xyz = bulb position, w = reach in metres
+uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity
+uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
+// Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
+vec3 lampLight(vec3 p, vec3 n){
+  float acc = 0.0;
+  int cnt = int(lampInfo.x);
+  for (int i = 0; i < 12; i++) {
+    if (i >= cnt) break;
+    vec3 d = lampP[i].xyz - p;
+    float d2 = dot(d, d), r = lampP[i].w;
+    if (d2 >= r * r) continue;
+    float f = 1.0 - d2 / (r * r);
+    acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
+  }
+  return vec3(1.0, 0.76, 0.42) * (acc * lampInfo.y) / max(lampTint, vec3(0.06));
+}
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches
 vec3 bumpN(vec3 p, vec3 n, float h, float strength){
@@ -4321,6 +4359,7 @@ void main(){
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
+    c *= 1.0 + lampLight(wp, nb);
     if (wetInfo.x > 0.005 && wet < 0.5 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
@@ -4424,6 +4463,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
     }
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
+    c *= 1.0 + lampLight(wp, nb);
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
@@ -4478,6 +4518,7 @@ void main(){
       rough = mix(rough, 0.32, wetInfo.x * (1.0 - wall) * 0.75);
     }
     c = relight(c, nrm, nb, rough, fade * (0.9 + 1.4 * glass));
+    c *= 1.0 + lampLight(wp, nb);
     if (glass > 0.05) {
       c = wetSheen(c, wp, nb, 0.35 + 0.4 * wetInfo.x, glass * (0.35 + 0.45 * wetInfo.x), fade);
     } else if (wetInfo.x > 0.005 && wall < 0.5) {
@@ -4577,6 +4618,7 @@ void main(){
     vec4 detail = surfaceSample(uv, wpos, family, strength);
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
+    c *= 1.0 + lampLight(wp, bumped);
   }
   if (base.a < 0.45 || wp.y > cut) discard;
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
