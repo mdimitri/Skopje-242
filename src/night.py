@@ -30,8 +30,9 @@ FAR_LIGHT2 = 65.0 ** 2                                       # beyond this dista
 BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow strip centre beyond the doors, and its width
 BEAM_WIDEN = 1.0                                              # extra widening factor; the 20% widening is already in the spread values
+BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer than this to the player's car keep all their rays
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
-HERO_BEAM_RAYS = 40                                           # focused rays for hero shadow-casting headlight beams
+HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
 
 
@@ -57,6 +58,7 @@ class Night:
                         self.og.setdefault((gx, gy), []).append((ax, ay, bx, by, top))
         self.vis, self.vis_cam = {}, None
         self.street = 0.0
+        self._tgt = (0.0, 0.0)
         self.own = None                  # the car whose cabin the camera is in: its own lamps are below the driver's eyes, so no glow/beams
         self.occ = []
         self.st = None                                 # the Streamer (set by main): its meshes are redrawn with the light shader
@@ -219,6 +221,7 @@ class Night:
         p, q, up = cam.position, cam.target, cam.up
         px, py, pz = p.x, p.y, p.z
         self._cp = (px, py, pz)
+        self._tgt = (q.x, q.z)
         self._sw, self._sh = sw, sh
         fx_, fy_, fz_ = q.x - px, q.y - py, q.z - pz
         fl = math.sqrt(fx_ * fx_ + fy_ * fy_ + fz_ * fz_) or 1.0
@@ -601,8 +604,10 @@ class Night:
         pts = []
         hilly = self.w.hilly
         th = self.w.th
-        for k in range(BEAM_RAYS + 1):
-            f = 2.0 * k / BEAM_RAYS - 1.0                       # -1 .. 1 across the beam
+        tg = self._tgt
+        nr = BEAM_RAYS if (x - tg[0]) ** 2 + (y - tg[1]) ** 2 < BEAM_NEAR2 else 2        # beyond ~45 m a beam is a few pixels wide: two segments are enough
+        for k in range(nr + 1):
+            f = 2.0 * k / nr - 1.0                              # -1 .. 1 across the beam
             ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
             el = math.hypot(ex, ey)
             if self.og:                                         # walls do not move: reuse the clip until the car moves ~0.5 m or turns ~2 degrees
