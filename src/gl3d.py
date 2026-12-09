@@ -4192,7 +4192,7 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
     float ring = sin((r - ph * maxR) * (34.0 + 18.0 * h3)) * exp(-abs(r - ph * maxR) * 15.0) * mask;
     acc += (f / (r + 0.001)) * ring;
   }
-  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.66 * wetInfo.y * puddle);
+  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.95 * wetInfo.y * puddle);
 }
 // Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
 vec3 rainHaze(vec3 c, float dist) {
@@ -4378,7 +4378,7 @@ void main(){
     float dkW = hazeInfo.z;
     vec3 Vw = normalize(wetView - wp);
     vec3 Nw = normalize(vec3(dFdx(wave2) * 5.2, 1.0, dFdy(wave2) * 5.2));
-    Nw = rainRippleN(Nw, wpos, 1.0);                                                  // raindrop rings on rivers and lakes
+    Nw = rainRippleN(Nw, wpos, 1.8);                                                  // raindrop rings on rivers and lakes (stronger than on puddles: open water shows them best)
     float nvW = max(dot(Nw, Vw), 0.0);
     float fresnelW = 0.04 + 0.96 * pow(1.0 - nvW, 4.2);
     vec3 Rw = reflect(-Vw, Nw);
