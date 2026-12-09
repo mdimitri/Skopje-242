@@ -155,7 +155,7 @@ _RAIN_DROPS = tuple((
 
 
 _RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1F1F) & 0xFFFF) / 65535.0,
-                (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.75 + 0.5 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
+                (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.55 + 1.1 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
 
 
 def draw_rain3d(cam, ground_y, t, rain, dark):
@@ -168,7 +168,7 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     top = min(300.0, max(18.0, cam.position.y - ground_y(tx, tz) + 6.0)) if dist > 60.0 else 22.0
     n = min(len(_RAIN3D), int((420 + 700 * rain) * (0.5 + 0.5 * min(1.0, 60.0 / max(60.0, half)) ** 0.5)))
     gy = ground_y(tx, tz)
-    fall = 11.0 + 4.0 * rain
+    fall = 19.0 + 6.0 * rain                                   # faster: the speed of each drop is this times its own 0.55..1.65
     slant = -1.6 - 1.2 * rain                                    # a little wind, in world metres per second
     ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
@@ -181,13 +181,17 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     RL.rlBegin(RL.RL_LINES)
     RL.rlColor4ub(r_c, g_c, b_c, a)
     v3 = RL.rlVertex3f
+    c4 = RL.rlColor4ub
     for h1, h2, h3, sp in _RAIN3D[:n]:
         y = gy + top - (h3 * top + t * fall * sp) % top
         # world-fixed column that wraps around the focus, so moving the camera moves the rain past it
-        x = x0 + (h1 * w2 - x0 + t * slant * sp) % w2
+        v_ = (h1 * 13.7 + h2 * 7.3) % 1.0                         # per-drop variation: brightness, wind slant, streak length
+        sl = slant * (0.5 + 1.1 * ((h2 * 5.1 + h3 * 3.3) % 1.0))
+        x = x0 + (h1 * w2 - x0 + t * sl * sp) % w2
         z = z0 + (h2 * w2 - z0) % w2
+        c4(r_c, g_c, b_c, min(255, int(a * (0.35 + 0.9 * v_)) if v_ < 0.9 else int(a * 1.35)))
         v3(x, y, z)
-        v3(x - slant * ln / fall, y + ln, z)
+        v3(x - sl * ln * sp / fall, y + ln * sp * (0.7 + 0.6 * v_), z)
     RL.rlEnd()
     RL.rlEnableDepthMask()
     rl.end_mode_3d()
