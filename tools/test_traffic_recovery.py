@@ -620,6 +620,24 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertFalse(c.rev_box)
         self.assertEqual(c.h, 0.0)
 
+    def test_car_swerves_round_the_obstacle_after_backing_off_it(self):
+        e = road(0, 1, (0, 0), (120, 0), width=9.0, ow=True, lanes=2)
+        tr = setup(e)
+        tr.w.surface, tr.w.kerb = lambda *_: 3, lambda *_: False
+        tr.ph = {}
+        c = car(tr, 40.0, 0.0)
+        c.lane = 0.0
+        obstacle = Body(46, 0.0, 0, 0, 0)
+        tr.hash = {}
+        tr.hash[(2, 0)] = [(46.0, 0.0, 0.9, 2.0, obstacle, 0.0, 0.0)]
+        c.rev = 0.02
+        tr._back_up(c, e, 2.5, 0.05)
+        self.assertEqual(c.rev, 0.0)
+        self.assertTrue(c.shift != 0.0, "no sideways line chosen after reversing")
+        self.assertGreaterEqual(abs(c.shift), 1.2)
+        self.step(tr, 14.0, (obstacle,))                      # and it drives round it without touching it again
+        self.assertGreater(c.x, 52.0)
+
     def test_crash_survivor_keeps_damage_and_honks(self):
         tr = setup(road(0, 1, (0, 0), (150, 0)))
         c = car(tr, 53.0, 0.0)
