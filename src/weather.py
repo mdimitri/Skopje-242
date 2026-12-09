@@ -158,6 +158,9 @@ _RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1
                 (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.55 + 1.1 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
 
 
+_RAIN_STATE = {"t": None, "ph": 0.0, "x": 0.0, "z": 0.0, "v": 0.0}
+
+
 def draw_rain3d(cam, ground_y, t, rain, dark):
     """Rain as real 3D streaks falling straight down in a box that wraps around the view focus: perspective (they fan out from the
     vanishing point when looking down), camera motion and speed all come from the world, in every view (top-down, chase, cabin)."""
@@ -170,6 +173,16 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     gy = ground_y(tx, tz)
     fall = 19.0 + 6.0 * rain                                   # faster: the speed of each drop is this times its own 0.55..1.65
     slant = -1.6 - 1.2 * rain                                    # a little wind, in world metres per second
+    st = _RAIN_STATE
+    dt_ = 0.0 if st["t"] is None else max(0.0, min(0.1, t - st["t"]))
+    v_f = math.hypot(tx - st["x"], tz - st["z"]) / dt_ if dt_ > 1e-4 else st["v"]
+    st["v"] += (min(v_f, 60.0) - st["v"]) * min(1.0, dt_ * 4.0)       # smoothed speed of the view focus (the hero)
+    st["t"], st["x"], st["z"] = t, tx, tz
+    k_fall = 1.0
+    if dist > 60.0:                                              # top-down: every drop falls straight at the hero (no wind slant), and a bit slower
+        slant = 0.0                                              # while he moves, so the rain reads as high above the ground
+        k_fall = 1.0 - 0.28 * min(1.0, st["v"] / 18.0)
+    st["ph"] += dt_ * k_fall
     ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a = int(min(235, (120 + 120 * rain) * (1.0 - 0.15 * dark)))
@@ -183,7 +196,7 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     v3 = RL.rlVertex3f
     c4 = RL.rlColor4ub
     for h1, h2, h3, sp in _RAIN3D[:n]:
-        y = gy + top - (h3 * top + t * fall * sp) % top
+        y = gy + top - (h3 * top + st["ph"] * fall * sp) % top
         # world-fixed column that wraps around the focus, so moving the camera moves the rain past it
         v_ = (h1 * 13.7 + h2 * 7.3) % 1.0                         # per-drop variation: brightness, wind slant, streak length
         sl = slant * (0.5 + 1.1 * ((h2 * 5.1 + h3 * 3.3) % 1.0))
