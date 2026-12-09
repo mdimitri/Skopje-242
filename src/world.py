@@ -239,6 +239,10 @@ class World:
             raise
         except Exception as e:  # noqa: BLE001
             raise WorldError(f"cannot load world data: {e}") from e
+        # worlds built before the plaza colour changed (same VERSION, so not rebuilt) painted squares so close to the bare
+        # ground colour that the ground shader drew them as dirt, not paving
+        if "plaza" in getattr(self, "area_style", {}):
+            self.area_style["plaza"] = (self.area_style["plaza"][0], (176, 172, 166))
         self.hx = getattr(self, 'hx', self.half)
         self.hy = getattr(self, 'hy', self.half)
         self.ncx = int(2 * self.hx / self.cell)
