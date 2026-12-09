@@ -568,10 +568,11 @@ class Night:
         return best
 
     @staticmethod
-    def _root(q, x0, y0, z0, a0, ca, sa, p1, a1, p2, a2, cr, cg, cb, cut=0.20):
-        """The fan triangle (apex, p1, p2) without the first `cut` m behind the lamp: the part inside the car body is not drawn."""
+    def _root(q, x0, y0, z0, a0, ca, sa, p1, a1, p2, a2, cr, cg, cb, cut=0.20, a0b=None):
+        """The fan triangle (apex, p1, p2) without the first `cut` m behind the lamp: the part inside the car body is not drawn.
+        a0 / a0b are the apex alpha along p1's and p2's ray (equal if a0b is None): neighbouring triangles must agree on their shared ray, or each shows as a separate wedge."""
         pts = []
-        for px, py, pz, al in ((p1[0], p1[1], p1[2], a1), (p2[0], p2[1], p2[2], a2)):
+        for px, py, pz, al, a0 in ((p1[0], p1[1], p1[2], a1, a0), (p2[0], p2[1], p2[2], a2, a0 if a0b is None else a0b)):
             proj = (px - x0) * ca + (pz - z0) * sa
             t = min(1.0, cut / proj) if proj > 1e-3 else 1.0
             pts.append((x0 + (px - x0) * t, y0 + (py - y0) * t, z0 + (pz - z0) * t, int(a0 + (al - a0) * t)))
@@ -841,14 +842,17 @@ class Night:
         for r1, r2 in zip(rays, rays[1:]):
             ax, ay, az, fa, cx_, cy_, cz_, fc, ang1, blk1 = r1
             bx, by, bz, fb, dx_, dy_, dz_, fd, ang2, blk2 = r2
-            a_root = int(base_a * ((ang1 + ang2) * 0.5))
             aa = int(base_a * ang1 * fa)
             ab = int(base_a * ang2 * fb)
             ac = int(base_a * ang1 * fc)
             ad = int(base_a * ang2 * fd)
-            self._root(q, x0, gy0 + lamp_y, z0, a_root, ca, sa, (ax, ay, az), aa, (bx, by, bz), ab, cr, cg, cb)
-            q.append((ax, ay, az, aa, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
-            q.append((ax, ay, az, aa, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
+            self._root(q, x0, gy0 + lamp_y, z0, int(base_a * ang1), ca, sa, (ax, ay, az), aa, (bx, by, bz), ab, cr, cg, cb, a0b=int(base_a * ang2))
+            mx_, my_, mz_ = (ax + bx + cx_ + dx_) * 0.25, (ay + by + cy_ + dy_) * 0.25, (az + bz + cz_ + dz_) * 0.25
+            am = int((aa + ab + ac + ad) * 0.25 + 0.5)          # four triangles round the middle: one diagonal per strip would show as thin spokes
+            q.append((mx_, my_, mz_, am, ax, ay, az, aa, cx_, cy_, cz_, ac, cr, cg, cb))
+            q.append((mx_, my_, mz_, am, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
+            q.append((mx_, my_, mz_, am, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
+            q.append((mx_, my_, mz_, am, bx, by, bz, ab, ax, ay, az, aa, cr, cg, cb))
             # Lit contact splash on the front face of an object blocking both adjacent rays
             if blk1 and blk2:
                 sa1 = int(min(165, base_a * 0.62 * ang1 * fc))
