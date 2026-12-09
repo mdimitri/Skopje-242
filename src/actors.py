@@ -4210,10 +4210,12 @@ class Traffic:
         lo, hi = lane_bounds(e, c.d)
         lo, hi = lo + hw + 0.15, hi - hw - 0.1                  # own side of the road (all of it on a one-way street)
         best = None
-        for off in (1.2, -1.2, 2.2, -2.2, 3.2, -3.2, 4.2, -4.2):
+        wide = (-e["w"] / 2 + hw + 0.15, e["w"] / 2 - hw - 0.1) if not e["ow"] and not e["bridge"] else (lo, hi)
+        for off in (1.2, -1.2, 2.2, -2.2, 3.2, -3.2, 4.2, -4.2, 5.2, -5.2, 6.2, -6.2):
             lane = c.lane + off
-            if not lo <= lane <= hi:
-                continue                                      # off the road, or across the centre line of a two-way street
+            lim = (lo, hi) if abs(off) < 4.3 else wide       # none free on our side: cross the centre line if oncoming is clear too
+            if not lim[0] <= lane <= lim[1]:
+                continue                                      # off the road
             poses = []
             for k in (3.0, 6.0, 9.0, 12.0, 15.0):
                 if c.s + k >= e["len"]:
