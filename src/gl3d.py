@@ -4108,6 +4108,15 @@ vec2 puddleField(vec2 p, float wet, float scale, float bias, float thresh) {
   float core = smoothstep(t, t + 0.042, n) * smoothstep(0.02, 0.08, wet);
   return vec2(halo, core);
 }
+// Night colour for grass and leaves: the blue multiply tint of the night pass would turn them the same grey-blue as asphalt, so
+// pre-compensate it (moonlit greens stay green and a little more saturated); k = how much of the pixel is vegetation.
+vec3 nightGreen(vec3 c, float k) {
+  float n = clamp(wetInfo.z, 0.0, 1.0) * clamp(k, 0.0, 1.0);
+  if (n <= 0.001) return c;
+  float l = dot(c, vec3(0.30, 0.59, 0.11));
+  c = mix(vec3(l), c, 1.0 + 0.9 * n);
+  return c * mix(vec3(1.0), vec3(1.55, 1.38, 0.82), 0.62 * n);
+}
 // Cheap sky/cloud/neon Fresnel sheen for wet roads, puddles, roofs and building glass (car-style sky+cloud reflection).
 vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   vec3 V = normalize(wetView - p);
@@ -4121,8 +4130,8 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   float cl = _pnVal(suv * 0.9 + wetInfo.w * 0.02) * 0.6 + _pnVal(suv * 2.1 - wetInfo.w * 0.03) * 0.4;
   env = mix(env * 0.72, env * 1.42 + vec3(0.07), smoothstep(0.40, 0.72, cl) * (1.0 - 0.65 * wetInfo.z));
   // Subtle ripple-ring sky highlight on standing water
-  float rip = clamp((1.0 - n.y) * 5.5, 0.0, 0.45) * puddle * wetInfo.y;
-  env += vec3(0.32, 0.36, 0.42) * rip * (1.0 - 0.45 * wetInfo.z);
+  float rip = clamp((1.0 - n.y) * 9.0, 0.0, 0.8) * puddle * wetInfo.y;
+  env += vec3(0.42, 0.47, 0.54) * rip * (1.0 - 0.30 * wetInfo.z);
   // Urban streetlight, shopfront and brake/signal reflections in wet puddles at dusk and night
   if (wetInfo.z > 0.02) {
     float lp = smoothstep(0.48, 0.84, _pnVal(p.xz * 0.13 + R.xz * 1.4));
@@ -4152,10 +4161,10 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
     float maxR = 0.28 + 0.22 * h2;
     float r = length(f);
     float mask = smoothstep(maxR, maxR * 0.4, r) * (1.0 - ph);
-    float ring = sin((r - ph * maxR) * (34.0 + 18.0 * h3)) * exp(-abs(r - ph * maxR) * 22.0) * mask;
+    float ring = sin((r - ph * maxR) * (34.0 + 18.0 * h3)) * exp(-abs(r - ph * maxR) * 15.0) * mask;
     acc += (f / (r + 0.001)) * ring;
   }
-  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.34 * wetInfo.y * puddle);
+  return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.66 * wetInfo.y * puddle);
 }
 // Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
 vec3 rainHaze(vec3 c, float dist) {
@@ -4341,6 +4350,7 @@ void main(){
     float dkW = hazeInfo.z;
     vec3 Vw = normalize(wetView - wp);
     vec3 Nw = normalize(vec3(dFdx(wave2) * 5.2, 1.0, dFdy(wave2) * 5.2));
+    Nw = rainRippleN(Nw, wpos, 1.0);                                                  // raindrop rings on rivers and lakes
     float nvW = max(dot(Nw, Vw), 0.0);
     float fresnelW = 0.04 + 0.96 * pow(1.0 - nvW, 4.2);
     vec3 Rw = reflect(-Vw, Nw);
@@ -4427,6 +4437,7 @@ void main(){
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
+    c = nightGreen(c, grass * (1.0 - wet));
     c *= 1.0 + lampLight(wp, nb);
     c += lampPool(wp, nb, rough);
     if (wetInfo.x > 0.005 && wet < 0.5 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
@@ -4688,6 +4699,7 @@ void main(){
     vec4 detail = surfaceSample(uv, wpos, family, strength);
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
+    c = nightGreen(c, foliage ? 1.0 : 0.0);
     c *= 1.0 + lampLight(wp, bumped);
   }
   if (base.a < 0.45 || wp.y > cut) discard;
