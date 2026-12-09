@@ -29,6 +29,7 @@ def _col(r, g, b, a):
 FAR_LIGHT2 = 65.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
 BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow strip centre beyond the doors, and its width
+BEAM_WIDEN = 1.2                                              # headlight cones are 20% wider than their base spread (hero and NPC)
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 40                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
@@ -595,7 +596,7 @@ class Night:
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
         x0, z0 = x - ca * 0.20, y - sa * 0.20                    # the cone's apex sits 20 cm behind the lamp, so it leaves the lens already spread
         length += 0.35
-        w_ = length * spread
+        w_ = length * spread * BEAM_WIDEN
         pts = []
         hilly = self.w.hilly
         th = self.w.th
@@ -801,7 +802,7 @@ class Night:
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
         x0, z0 = x - ca * 0.20, y - sa * 0.20                    # apex 20 cm behind the lamp: the beam leaves the lens already spread
         length += 0.32
-        w_ = length * spread
+        w_ = length * spread * BEAM_WIDEN
         n_rays = HERO_BEAM_RAYS
         ground_y = self.w.ground_y
         rays = []
