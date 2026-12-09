@@ -908,7 +908,7 @@ class Night:
             if headlights:
                 if draw_beam:                                       # one cone per headlamp, starting at the lamp itself
                     for s in (-1, 1):
-                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.36, bgy, lamp_y=head_y, col=hc)
+                        self._beam(cam, x + ca * (head_x - 0.10) - sa * s * head_z, y + sa * (head_x - 0.10) + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.36, bgy, lamp_y=head_y, col=hc)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, hcg, a * 1.4, bgy, True)
             if not skip_glows:
@@ -923,10 +923,11 @@ class Night:
         for s in (-1, 1):
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
             if headlights:
+                bx_, by_ = hx - ca * 0.10, hy - sa * 0.10                  # the beam leaves from inside the lamp housing, not from the bumper's edge
                 if hero_sim is not None:
-                    self._hero_beam(hx, hy, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs, hc)
+                    self._hero_beam(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs, hc)
                 elif draw_beam:
-                    self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)
+                    self._beam(cam, bx_, by_, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.06, hy + sa * 0.06, head_y, 0.9 * ppm, hcg, a * 1.4, bgy, True)
             if not skip_glows:
