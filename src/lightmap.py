@@ -237,7 +237,7 @@ class LightMap:
             ux, uy, uz = -fy_ * rz, fx_ * rz - fz_ * rx, fy_ * rx           # up = right x forward
             un = math.sqrt(ux * ux + uy * uy + uz * uz) or 1.0
             ux, uy, uz = ux / un, uy / un, uz / un
-            alpha = int(230 * min(1.0, dark * 1.5))
+            alpha = int(255 * min(1.0, dark * 1.5))
             tc = RL.rlTexCoord2f
             v3 = RL.rlVertex3f
             c4 = RL.rlColor4ub

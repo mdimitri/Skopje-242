@@ -147,7 +147,7 @@ class Night:
         sw, sh = self._sw, self._sh
         if not (-rad_px < sx < sw + rad_px and -rad_px < sy < sh + rad_px):
             return                                             # off screen
-        ai = int(a)
+        ai = int(a * 1.35)                                     # the gradient's centre only reaches alpha*1: push the core to full white-hot
         if ai > 255:
             ai = 255
         elif ai <= 0:
