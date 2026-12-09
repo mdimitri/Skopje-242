@@ -280,9 +280,21 @@ class Night:
                 seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
                 del seen_[LIGHT_CARS:]
             tx_, tz_ = q.x, q.z
+            now_ = time.monotonic()
+            brk = self.__dict__.setdefault("_brk", {})              # traffic brake lights: lit after 0.15 s of braking, out after 0.6 s of not braking
+            for key in [k for k, v in brk.items() if now_ - v[2] > 2.0]:
+                del brk[key]
             for c in seen_:
                 d2_ = (c.x - tx_) ** 2 + (c.y - tz_) ** 2
-                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, c.braking, c.trh, d2_ > FAR_LIGHT2,
+                st = brk.get(id(c))
+                if st is None:
+                    st = brk[id(c)] = [bool(c.braking), bool(c.braking), now_, now_]
+                if bool(c.braking) != st[1]:
+                    st[1], st[3] = bool(c.braking), now_
+                st[2] = now_
+                if st[1] != st[0] and now_ - st[3] >= (0.15 if st[1] else 0.6):
+                    st[0] = st[1]
+                self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, st[0], c.trh, d2_ > FAR_LIGHT2,
                              c.v < -0.2, base_gy=c.gz, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
             for b in sim.bodies:
                 is_own = b is self.own
