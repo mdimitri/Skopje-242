@@ -383,6 +383,7 @@ class Night:
         """The ~12 street lamps nearest the view focus become real per-pixel lights in the world shaders (gl3d.lampLight)."""
         if dark <= 0.02:
             gl3d.set_lamps([], 0.0, (1, 1, 1))
+            self.__dict__["_hl"] = []
             return
         fx_, fz_ = cam.target.x, cam.target.z
         if street:                                         # look ahead: the street in front matters more than the one behind
@@ -408,7 +409,10 @@ class Night:
             out.append((x, hgt, y, r_))
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
-        gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb))
+        cx_, cz_ = cam.position.x, cam.position.z
+        cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:6]
+        self.__dict__["_hl"] = []
+        gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 22 m, up to 34 m beside boulevards (wide roads), looked up once per lamp."""
@@ -742,6 +746,10 @@ class Night:
         head_x, head_y, head_z, tail_x, tail_y, tail_z, is_bike, is_heli, is_artic = geom
         bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
         a = 150 * dark
+        if headlights and not is_heli:                              # remembered for next frame's wet-surface headlight reflections
+            hl = self.__dict__.setdefault("_hl", [])
+            if len(hl) < 40:
+                hl.append((x + ca * head_x, bgy + head_y, y + sa * head_x, ca, sa))
         if is_bike:                                                 # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
             hx, hy = x + ca * (head_x * 0.85), y + sa * (head_x * 0.85)

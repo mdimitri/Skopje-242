@@ -3849,22 +3849,31 @@ def _wet_push(sh, loc):
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
 
 
-_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0)}
+_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0}
 
 
 def _lamp_push(sh, loc):
     if loc["lampInfo"] >= 0:
-        rl.set_shader_value(sh, loc["lampInfo"], ffi.new("float[4]", [float(_lamp_state["n"]), _lamp_state["k"], 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, loc["lampInfo"], ffi.new("float[4]", [float(_lamp_state["n"]), _lamp_state["k"], _lamp_state["glint"], float(len(_lamp_state["cars"]) // 8)]), rl.SHADER_UNIFORM_VEC4)
+        if _lamp_state["cars"] and loc["carL[0]"] >= 0:
+            rl.set_shader_value_v(sh, loc["carL[0]"], ffi.new("float[]", _lamp_state["cars"]), rl.SHADER_UNIFORM_VEC4, len(_lamp_state["cars"]) // 4)
         if _lamp_state["n"] and loc["lampP[0]"] >= 0:
             rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
         rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
 
 
-def set_lamps(lamps, k, tint):
+def set_wet_glints(on):
+    """Settings: mirror street lamps and car headlights in wet roads, puddles and the river (cheap analytic streaks)."""
+    _lamp_state["glint"] = 1.0 if on else 0.0
+
+
+def set_lamps(lamps, k, tint, cars=()):
     """Once a frame: up to 12 nearest street lamps [(x, y, z, reach)] for the per-pixel lamp light (none = day), intensity k, night tint rgb 0..1."""
     lamps = lamps[:12]
     _lamp_state["n"], _lamp_state["k"], _lamp_state["tint"] = len(lamps), float(k), tuple(float(t) for t in tint)
     _lamp_state["pos"] = [float(v) for l in lamps for v in l]
+    # cars: up to 6 headlamp pairs (x, y, z, dir_x, dir_z): two vec4 each (position+1, direction)
+    _lamp_state["cars"] = [float(v) for c in cars[:6] for v in (c[0], c[1], c[2], 1.0, c[3], 0.0, c[4], 0.0)]
     for sh, loc in _sun_shaders:
         _lamp_push(sh, loc)
 
@@ -3907,7 +3916,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
@@ -3947,7 +3956,8 @@ uniform vec3 wetView;   // camera world position
 uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
 uniform vec4 lampP[12];  // nearest street lamps: xyz = bulb position, w = reach in metres
-uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity
+uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
+uniform vec4 carL[12];   // nearest lit headlamp pairs: [2i] = position (w=1), [2i+1] = heading (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
@@ -3962,6 +3972,36 @@ vec3 lampLight(vec3 p, vec3 n){
     acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
   }
   return vec3(1.0, 0.76, 0.42) * (acc * lampInfo.y) / max(lampTint, vec3(0.06));
+}
+// Mirror streaks of the real lamps and headlights on a wet horizontal surface (analytic, no extra texture): the view ray's mirror direction is compared with the
+// direction to the lamp; the streak is long along the line of sight and narrow sideways, and widens as the surface gets rougher/rippled.
+vec3 lampGlint(vec3 p, vec3 R, float wide){
+  vec3 acc = vec3(0.0);
+  if (lampInfo.z < 0.5 || R.y < 0.02) return acc;
+  vec3 hz = normalize(vec3(R.x, 0.0, R.z) + vec3(1e-4, 0.0, 0.0));
+  vec3 lat = vec3(-hz.z, 0.0, hz.x);
+  float sl = 0.016 + 0.05 * wide, sv = 0.06 + 0.16 * wide;
+  int cnt = int(lampInfo.x);
+  for (int i = 0; i < 12; i++) {
+    if (i >= cnt) break;
+    vec3 d = lampP[i].xyz - p;
+    float L2 = dot(d, d); if (L2 > 2500.0) continue;
+    vec3 e = d * inversesqrt(L2) - R;
+    float g = exp(-(dot(e, lat) * dot(e, lat)) / (sl * sl) - (e.y * e.y) / (sv * sv));
+    acc += vec3(1.0, 0.72, 0.4) * g * (1.0 - L2 / 2500.0) * 0.9;
+  }
+  int cc = int(lampInfo.w);
+  for (int i = 0; i < 6; i++) {
+    if (i >= cc) break;
+    vec3 d = carL[2 * i].xyz - p;
+    float L2 = dot(d, d); if (L2 > 6400.0) continue;
+    vec3 dn = d * inversesqrt(L2);
+    vec3 e = dn - R;
+    float face = smoothstep(-0.3, 0.6, dot(carL[2 * i + 1].xyz, -vec3(dn.x, 0.0, dn.z)));
+    float g = exp(-(dot(e, lat) * dot(e, lat)) / (sl * sl * 2.2) - (e.y * e.y) / (sv * sv * 1.5));
+    acc += vec3(1.0, 0.97, 0.88) * g * face * (1.0 - L2 / 6400.0) * 1.4;
+  }
+  return acc * lampInfo.y * 0.45;
 }
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches
@@ -4069,7 +4109,9 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   }
   // Physical shallow-water blend: bright glossy sky/cloud reflections even when viewed from straight above
   float refl = mix(0.05 + 0.22 * fr, 0.44 + 0.44 * fr, puddle) * specK * fade;
-  return mix(c, env, clamp(refl, 0.0, 0.88));
+  vec3 outc = mix(c, env, clamp(refl, 0.0, 0.88));
+  if (wetInfo.z > 0.02) outc += lampGlint(p, R, 0.25 + 0.75 * (1.0 - puddle) + rip * 2.0) * specK * fade * (0.35 + 0.65 * fr + 0.4 * puddle);
+  return outc;
 }
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
@@ -4297,6 +4339,7 @@ void main(){
     vec3 Hw = normalize(SUNL + Vw);
     float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.45 + pow(max(dot(Nw, Hw), 0.0), 18.0) * 0.16;
     waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);
+    if (dkW > 0.15) waterCol += lampGlint(wp, Rw, 0.7) * dkW * (0.3 + 0.7 * fresnelW);
     c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet)) * (1.0 - 0.7 * shK * wet);
     wh = wave * 0.5 + 0.5;
   }

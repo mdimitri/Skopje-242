@@ -3081,6 +3081,7 @@ def main():
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92
             guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
+        gl3d.set_wet_glints(cfg.get("wet_glints", True))
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
         carwear.set_strength(cfg.get("car_wear_k", 0.2))
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
