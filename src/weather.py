@@ -1,6 +1,8 @@
 """Skopje weather cycle: clear -> overcast -> rain -> drying, plus cheap 2D rain streaks, lightning and haze."""
 import math
 import random
+
+import numpy as np
 import pyray as rl
 
 # (name, duration_s, target_cloud, target_rain)
@@ -161,6 +163,11 @@ _RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1
 _RAIN_STATE = {"t": None, "ph": 0.0, "x": 0.0, "z": 0.0, "v": 0.0, "ox": 0.0, "oz": 0.0, "px": 0.0, "pz": 0.0}
 
 
+_R_ARR = np.array(_RAIN3D, dtype=np.float64)                  # the same drops as columns: h1, h2, h3, speed
+_R_V = (_R_ARR[:, 0] * 13.7 + _R_ARR[:, 1] * 7.3) % 1.0           # per-drop brightness / streak-length variation
+_R_SL = 0.5 + 1.1 * ((_R_ARR[:, 1] * 5.1 + _R_ARR[:, 2] * 3.3) % 1.0)   # per-drop wind slant factor
+
+
 def draw_rain3d(cam, ground_y, t, rain, dark):
     """Rain as real 3D streaks falling straight down in a box that wraps around the view focus: perspective (they fan out from the
     vanishing point when looking down), camera motion and speed all come from the world, in every view (top-down, chase, cabin)."""
@@ -198,16 +205,19 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     RL.rlColor4ub(r_c, g_c, b_c, a)
     v3 = RL.rlVertex3f
     c4 = RL.rlColor4ub
-    for h1, h2, h3, sp in _RAIN3D[:n]:
-        y = gy + top - (h3 * top + st["ph"] * fall * sp) % top
-        # world-fixed column that wraps around the focus, so moving the camera moves the rain past it
-        v_ = (h1 * 13.7 + h2 * 7.3) % 1.0                         # per-drop variation: brightness, wind slant, streak length
-        sl = slant * (0.5 + 1.1 * ((h2 * 5.1 + h3 * 3.3) % 1.0))
-        x = x0 + (h1 * w2 - x0 + t * sl * sp + ox_) % w2
-        z = z0 + (h2 * w2 - z0 + oz_) % w2
-        c4(r_c, g_c, b_c, min(255, int(a * (0.35 + 0.9 * v_)) if v_ < 0.9 else int(a * 1.35)))
+    h1, h2, h3, sp = _R_ARR[:n, 0], _R_ARR[:n, 1], _R_ARR[:n, 2], _R_ARR[:n, 3]          # the whole drop field in one array pass
+    v_ = _R_V[:n]
+    ys = gy + top - (h3 * top + st["ph"] * fall * sp) % top
+    sls = slant * _R_SL[:n]
+    xs = x0 + (h1 * w2 - x0 + t * sls * sp + ox_) % w2        # world-fixed column that wraps around the focus: moving the camera moves the rain past it
+    zs = z0 + (h2 * w2 - z0 + oz_) % w2
+    xe = xs - sls * ln * sp / fall
+    ye = ys + ln * sp * (0.7 + 0.6 * v_)
+    al = np.where(v_ < 0.9, np.minimum(255, (a * (0.35 + 0.9 * v_)).astype(np.int64)), np.minimum(255, int(a * 1.35)))
+    for al_, x, y, z, x2, y2 in zip(al.tolist(), xs.tolist(), ys.tolist(), zs.tolist(), xe.tolist(), ye.tolist()):
+        c4(r_c, g_c, b_c, al_)
         v3(x, y, z)
-        v3(x - sl * ln * sp / fall, y + ln * sp * (0.7 + 0.6 * v_), z)
+        v3(x2, y2, z)
     RL.rlEnd()
     RL.rlEnableDepthMask()
     rl.end_mode_3d()
