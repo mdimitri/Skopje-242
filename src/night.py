@@ -673,6 +673,7 @@ class Night:
         n_rays = HERO_BEAM_RAYS
         ground_y = self.w.ground_y
         rays = []
+        cast = []
         for k in range(n_rays + 1):
             f = 2.0 * k / n_rays - 1.0
             ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
@@ -681,9 +682,15 @@ class Night:
             hit = self._clip(x0, z0, dx, dy, el, gy0) if self.og else el
             if obbs or circs:
                 hit = self._clip_dynamic(x0, z0, dx, dy, hit, obbs, circs)
+            cast.append([f, dx, dy, el, hit])
+        for _ in range(2):                                     # 1-2-1 blur of the reach across neighbouring rays: soft, blended edges where the beam meets things
+            hs = [r[4] for r in cast]
+            for k in range(1, len(cast) - 1):
+                cast[k][4] = min(cast[k][3], 0.25 * hs[k - 1] + 0.5 * hs[k] + 0.25 * hs[k + 1])
+        for f, dx, dy, el, hit in cast:
             blocked = hit < el - 0.05
             reach_k = max(0.0, hit - (0.08 if blocked else 0.0))
-            ang_k = 0.28 + 0.72 * (max(0.0, math.cos(f * 1.5707963)) ** 1.45)
+            ang_k = 0.05 + 0.95 * (max(0.0, math.cos(f * 1.5707963)) ** 1.25)
             # Midpoint + endpoint rings (2 ground_y samples per ray) for smooth terrain hugging at low CPU cost
             d1 = reach_k * 0.48
             m1x, m1z = x0 + dx * d1, z0 + dy * d1
