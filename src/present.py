@@ -2,12 +2,15 @@
 and scaled to the window (windowed, maximized or fullscreen) with the chosen filter, letterboxed, optionally through FXAA.
 While active, rl.get_screen_width/height and rl.get_world_to_screen report the buffer, not the window, so all drawing
 code keeps working in the chosen resolution; the mouse is mapped back through rl.set_mouse_scale/offset."""
+import os
 import pyray as rl
 
 def _hdr_target(w, h):
     """The world's render target with a half-float colour buffer: lamp and headlight light can go above 1.0 (and past the blue night
     multiply) and is compressed by the filmic curve in the final pass, instead of clipping at the tint colour. Falls back to 8 bit."""
     rt = rl.load_render_texture(w, h)
+    if os.environ.get("SK242_HDR") == "0":                         # A/B switch for profiling
+        return rt
     try:
         tex = rl.rl_load_texture(rl.ffi.NULL, w, h, rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1)
         if tex:
