@@ -402,7 +402,10 @@ class Night:
             hgt = self.lamp_height.get((x, y))
             if hgt is None:
                 hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
-            out.append((x, hgt, y, self._lamp_r(x, y)))
+            r_ = self._lamp_r(x, y)
+            if base is not None:                           # a bridge lamp hangs high above the river and the ground below: reach down to them
+                r_ += max(0.0, base - self.w.th(x, y))
+            out.append((x, hgt, y, r_))
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
         gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb))

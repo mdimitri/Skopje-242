@@ -1867,8 +1867,8 @@ def main():
         if not t or "building" in t:
             continue
         try:
-            if el["type"] == "way" and t.get("highway") and t.get("area") != "yes":
-                continue
+            if el["type"] == "way" and t.get("highway") and t.get("area") != "yes" and t.get("place") != "square":
+                continue                # a place=square ring that also carries highway=pedestrian is the plaza, not a street
             ww = t.get("waterway")
             if ww in ("river", "stream", "canal") and el["type"] == "way":
                 w = {"river": 22.0, "canal": 8.0, "stream": 3.0}[ww]
