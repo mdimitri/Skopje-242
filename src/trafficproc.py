@@ -27,7 +27,9 @@ import pickle
 import os
 import math
 import random
+import queue
 import sys
+import threading
 import time
 import traceback
 
@@ -382,14 +384,34 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
 
 
 # ------------------------------------------------------------------------------------------------ game side
+_STOP = object()
+
+
 class _W:
     """The game's end of one worker process."""
 
     def __init__(self, conn, proc):
         self.conn, self.proc = conn, proc
+        self.tx = queue.Queue()             # frame messages: written to the pipe by a thread, so a worker that is slow to wake never blocks the frame
+        self.tx_err = None
+        threading.Thread(target=self._pump, daemon=True, name="sk242-traffic-tx").start()
         self.stash = None                   # a frame reply read early by inspect()
         self.pokes = []
         self.ms = 0.0
+
+
+    def _pump(self):
+        while True:
+            msg = self.tx.get()
+            try:
+                if self.tx_err is None:
+                    self.conn.send(None if msg is _STOP else msg)
+            except Exception as e:  # noqa: BLE001
+                self.tx_err = e
+            finally:
+                self.tx.task_done()
+            if msg is _STOP:
+                return
 
 
 class TrafficProc:
@@ -468,7 +490,7 @@ class TrafficProc:
         self.ok = False
         for w in self.ws:
             try:
-                w.conn.send(None)
+                w.tx.put(_STOP)
             except Exception:  # noqa: BLE001
                 pass
         for w in self.ws:
@@ -489,6 +511,7 @@ class TrafficProc:
             for w in self.ws:
                 if self.pending and w.stash is None:
                     w.stash = w.conn.recv()                   # the frame reply goes first; step() takes it from here later
+                w.tx.join()
                 w.conn.send({"inspect": req})
                 r = w.conn.recv()
                 if r[0] != "insp":
@@ -847,10 +870,14 @@ class TrafficProc:
                            target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
                 w.pokes = []
                 self.pkills[wi], self.padds[wi] = [], []
-                w.conn.send(msg)
+                w.tx.put(msg)
         except (EOFError, OSError) as e:
             self._fail(f"send failed: {e!r}")
             return True                                           # this frame's cars are already in place
+        for w in ws:
+            if w.tx_err is not None:
+                self._fail(f"send failed: {w.tx_err!r}")
+                return True
         self.pending = True
         self.sent_at = time.perf_counter()
         return True
