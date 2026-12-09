@@ -29,7 +29,7 @@ def _col(r, g, b, a):
 FAR_LIGHT2 = 65.0 ** 2                                       # beyond this distance from the view centre a car gets two glows instead of beams and four glows
 BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow strip centre beyond the doors, and its width
-BEAM_WIDEN = 1.2                                              # headlight cones are 20% wider than their base spread (hero and NPC)
+BEAM_WIDEN = 1.0                                              # extra widening factor; the 20% widening is already in the spread values
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 40                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
