@@ -4,6 +4,28 @@ While active, rl.get_screen_width/height and rl.get_world_to_screen report the b
 code keeps working in the chosen resolution; the mouse is mapped back through rl.set_mouse_scale/offset."""
 import pyray as rl
 
+def _hdr_target(w, h):
+    """The world's render target with a half-float colour buffer: lamp and headlight light can go above 1.0 (and past the blue night
+    multiply) and is compressed by the filmic curve in the final pass, instead of clipping at the tint colour. Falls back to 8 bit."""
+    rt = rl.load_render_texture(w, h)
+    try:
+        tex = rl.rl_load_texture(rl.ffi.NULL, w, h, rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1)
+        if tex:
+            rl.rl_framebuffer_attach(rt.id, tex, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+            if rl.rl_framebuffer_complete(rt.id):
+                rl.rl_unload_texture(rt.texture.id)
+                rt.texture.id = tex
+                rt.texture.format = rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+                return rt
+            rl.rl_unload_texture(tex)
+        rl.unload_render_texture(rt)
+        rt = rl.load_render_texture(w, h)
+    except Exception as e:  # noqa: BLE001 - plain 8-bit target
+        print(f"[present] HDR target off: {e}")
+        rt = rl.load_render_texture(w, h)
+    return rt
+
+
 FILMIC_FN = """
 uniform float darkK;
 vec3 _aces(vec3 x) {
@@ -354,7 +376,7 @@ class Present:
             if self.dof_rt is not None:
                 rl.unload_render_texture(self.dof_rt)
                 self.dof_rt = None
-            self.rt = rl.load_render_texture(w, h)
+            self.rt = _hdr_target(w, h)
             self.ui = rl.load_render_texture(w, h)
         self.shift = None
         vw, vh = w, h

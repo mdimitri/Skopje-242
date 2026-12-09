@@ -4003,7 +4003,7 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
     vec3 col = head > 0.5 ? vec3(1.0, 0.97, 0.88) * 0.9 : vec3(1.0, 0.10, 0.06) * 0.7;      // two white streaks per car (one per bike), two red at the back
     acc += col * g * face * (1.0 - L2 / 6400.0) * 0.65;                                      // 35% weaker than the first version
   }
-  return acc * lampInfo.y * 0.45;
+  return acc * lampInfo.y * 0.7;
 }
 // The multiplier above can never lift dark asphalt past grey (dark albedo x light = dark). A real lit surface also shows the lamp's own
 // colour: a soft additive hot spot under each lamp that peaks warm-white at the centre and falls off fast (cubic), so the pool saturates
@@ -4024,7 +4024,7 @@ vec3 lampPool(vec3 p, vec3 n, float rough){
     // glint of the lamp on the bumped surface (relief and wetness make it sharper): Blinn-Phong with the lamp's own falloff
     sp += f * f * pow(max(dot(n, normalize(L + V)), 0.0), mix(14.0, 110.0, gl * gl)) * gl;
   }
-  return (vec3(1.0, 0.80, 0.50) * acc * 0.05 + vec3(1.0, 0.86, 0.62) * sp * 0.14) * lampInfo.y / max(lampTint, vec3(0.06));
+  return (vec3(1.0, 0.80, 0.50) * acc * 0.0 + vec3(1.0, 0.86, 0.62) * sp * 0.2) * lampInfo.y / max(lampTint, vec3(0.06));
 }
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches

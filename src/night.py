@@ -198,25 +198,6 @@ class Night:
         RL.rlSetTexture(0)
         self._glow_q.clear()
 
-    def _flush_pools(self, dark):
-        """Street-lamp light on the ground as soft additive discs AFTER the blue night multiply: shader light is clamped to the tint
-        colour (blue-grey), these can reach warm white at the centre and fall off smoothly."""
-        q = getattr(self, "_pool_q", None)
-        if not q or dark <= 0.02:
-            return
-        a = int(min(255, 52 * min(1.0, dark * 1.5)))
-        RL.rlSetTexture(self._glow_tex_id())
-        RL.rlBegin(RL.RL_QUADS)
-        c4, tc, v3 = RL.rlColor4ub, RL.rlTexCoord2f, RL.rlVertex3f
-        for x, gy, z, r in q:
-            c4(255, 226, 170, a)
-            tc(0.0, 0.0); v3(x - r, gy, z - r)
-            tc(0.0, 1.0); v3(x - r, gy, z + r)
-            tc(1.0, 1.0); v3(x + r, gy, z + r)
-            tc(1.0, 0.0); v3(x + r, gy, z - r)
-        RL.rlEnd()
-        RL.rlSetTexture(0)
-
     def _flush_beams(self):
         if not self._beam_q:
             return
@@ -370,14 +351,13 @@ class Night:
         if crews is not None and crews.convoys and dark > 0.02:        # work lights, beacons, flashing arrow board, cones, vests
             for x, y, h, r, col, a in crews.night_items(rect)[1]:
                 self._glow(cam, x, y, h, r * ppm, col, a * min(1.0, dark * 1.4))
-        if self._beam_q or self._glow_q or getattr(self, "_pool_q", None):
+        if self._beam_q or self._glow_q:
             rl.begin_mode_3d(cam)
             try:
                 rl.rl_disable_backface_culling()
                 rl.rl_enable_depth_test()
                 rl.rl_disable_depth_mask()
                 rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-                self._flush_pools(dark)
                 self._flush_beams()
                 self._flush_glows()
                 rl.end_blend_mode()
@@ -404,7 +384,6 @@ class Night:
         if dark <= 0.02:
             gl3d.set_lamps([], 0.0, (1, 1, 1))
             self.__dict__["_hl"] = []
-            self._pool_q = []
             return
         fx_, fz_ = cam.target.x, cam.target.z
         if street:                                         # look ahead: the street in front matters more than the one behind
@@ -420,7 +399,6 @@ class Night:
                         cand.append((d2, x, y, base))
         cand.sort()
         out = []
-        pools = self._pool_q = []                          # warm-white ground discs drawn after the night tint (they can exceed it)
         for d2, x, y, base in cand[:12]:
             hgt = self.lamp_height.get((x, y))
             if hgt is None:
@@ -429,13 +407,12 @@ class Night:
             if base is not None:                           # a bridge lamp hangs high above the river and the ground below: reach down to them
                 r_ += max(0.0, base - self.w.th(x, y))
             out.append((x, hgt, y, r_))
-            pools.append((x, hgt - 4.6 + 0.12, y, r_ * 0.45))
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
         cx_, cz_ = cam.position.x, cam.position.z
         cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
-        gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
+        gl3d.set_lamps(out, 1.6 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 22 m, up to 34 m beside boulevards (wide roads), looked up once per lamp."""
