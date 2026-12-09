@@ -442,17 +442,27 @@ class TrafficProc:
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
         self.shares = [1.0 / self.n] * self.n
+        self.world_path = world.path
+        self.sites = [garbage.site_for_worker(g) for g in (getattr(world, 'garbage_sites', None) or ())]
+        self.fails = []                     # when the workers died (monotonic seconds): restarts are rationed
+        self.respawn_at = None              # when to start new workers after a failure (None: not planned / given up)
+        self.starting = False               # new workers are loading their world; traffic runs in this process meanwhile
+        self.ws = []
+        self._spawn()
+
+    def _spawn(self):
+        """Start the worker processes (the worlds load in them meanwhile; wait_ready / _recover collect the 'ready')."""
+        import multiprocessing as mp
         ctx = mp.get_context("spawn")
         main = sys.modules.get("__main__")
         mf = getattr(main, "__file__", None)
-        sites = [garbage.site_for_worker(g) for g in (getattr(world, 'garbage_sites', None) or ())]
         self.ws = []
         try:
             if mf is not None:
                 del main.__file__                              # the spawned worker must not re-run main.py (it opens a window)
             for wi in range(self.n):
                 conn, child = ctx.Pipe()
-                proc = ctx.Process(target=_serve, args=(child, world.path, random.randrange(1 << 30), sites, wi, self.n), daemon=True,
+                proc = ctx.Process(target=_serve, args=(child, self.world_path, random.randrange(1 << 30), self.sites, wi, self.n), daemon=True,
                                    name=f"sk242-traffic-{wi}")
                 proc.start()
                 child.close()
@@ -489,7 +499,54 @@ class TrafficProc:
         self.report(f"[traffic] AI traffic runs in {self.n} worker process(es) (pid {', '.join(map(str, pids))})")
         return True
 
+    def _recover(self):
+        """After a failure: start new workers once their time has come, take their 'ready' without ever blocking a frame, then hand
+        them every car again (step() sees the cars it does not know and adds them)."""
+        now = time.monotonic()
+        if not self.starting:
+            if self.respawn_at is None or now < self.respawn_at:
+                return
+            try:
+                self._spawn()
+            except Exception as e:  # noqa: BLE001
+                self._fail(f"restart failed: {e!r}")
+                return
+            self.starting, self.start_t = True, now
+            return
+        try:
+            if not all(w.conn.poll() for w in self.ws):
+                if now - self.start_t > 120.0:
+                    self._fail("restart timed out")
+                return
+            for w in self.ws:
+                r = w.conn.recv()
+                if r[0] != "ready":
+                    self._fail(f"restart: {r[1]}")
+                    return
+        except (EOFError, OSError) as e:
+            self._fail(f"worker exited during restart: {e!r}")
+            return
+        self.by_uid.clear()
+        self.owner.clear()
+        self.published = set()
+        self.pokes = []
+        self.pending = False
+        self.dt_acc = 0.0
+        self.frame_i = 0
+        self.sh = shards.Shards(self.n)
+        self.padds = [[] for _ in range(self.n)]
+        self.pkills = [[] for _ in range(self.n)]
+        self.pown.clear()
+        self.pproxy.clear()
+        self.psync.clear()
+        self.shares = [1.0 / self.n] * self.n
+        self.starting = False
+        self.ok = True
+        self.report(f"[traffic] new AI traffic worker(s) running again ({len(self.fails)} failure(s) in the last {self.RESTART_WINDOW:.0f} s)")
+
     def stop(self):
+        self.respawn_at = None
+        self.starting = False
         self.ok = False
         for w in self.ws:
             try:
@@ -538,9 +595,20 @@ class TrafficProc:
         if self.ok and u is not None:
             self.pokes.append((u, field, value))
 
+    RESTARTS, RESTART_WINDOW = 6, 600.0
+
     def _fail(self, why):
+        was_ok = self.ok or self.starting
         self.ok = False
-        self.report(f"[traffic] falling back to in-process traffic: {why}")
+        self.starting = False
+        now = time.monotonic()
+        self.fails = [t for t in self.fails if now - t < self.RESTART_WINDOW] + [now]
+        if len(self.fails) <= self.RESTARTS:
+            self.respawn_at = now + min(8.0, 1.0 * 2 ** (len(self.fails) - 1))
+            self.report(f"[traffic] worker lost ({why}); traffic runs in this process while a new worker starts in {self.respawn_at - now:.0f} s")
+        else:
+            self.respawn_at = None
+            self.report(f"[traffic] falling back to in-process traffic for good: {why} ({len(self.fails)} failures in {self.RESTART_WINDOW:.0f} s)")
         for p in self.pproxy.values():
             p.remote = False
         self.pown.clear()
@@ -644,7 +712,8 @@ class TrafficProc:
     def step(self, dt, fx, fy, bodies, peds, walker):
         """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
         if not self.ok:
-            return False
+            self._recover()
+            return False                                           # this frame's cars are stepped in this process
         tr, sim, ws, n = self.tr, self.sim, self.ws, self.n
         cur = tr.cars
         if self.pending:
