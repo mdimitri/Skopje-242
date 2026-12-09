@@ -198,6 +198,25 @@ class Night:
         RL.rlSetTexture(0)
         self._glow_q.clear()
 
+    def _flush_pools(self, dark):
+        """Street-lamp light on the ground as soft additive discs AFTER the blue night multiply: shader light is clamped to the tint
+        colour (blue-grey), these can reach warm white at the centre and fall off smoothly."""
+        q = getattr(self, "_pool_q", None)
+        if not q or dark <= 0.02:
+            return
+        a = int(min(255, 52 * min(1.0, dark * 1.5)))
+        RL.rlSetTexture(self._glow_tex_id())
+        RL.rlBegin(RL.RL_QUADS)
+        c4, tc, v3 = RL.rlColor4ub, RL.rlTexCoord2f, RL.rlVertex3f
+        for x, gy, z, r in q:
+            c4(255, 226, 170, a)
+            tc(0.0, 0.0); v3(x - r, gy, z - r)
+            tc(0.0, 1.0); v3(x - r, gy, z + r)
+            tc(1.0, 1.0); v3(x + r, gy, z + r)
+            tc(1.0, 0.0); v3(x + r, gy, z - r)
+        RL.rlEnd()
+        RL.rlSetTexture(0)
+
     def _flush_beams(self):
         if not self._beam_q:
             return
@@ -351,13 +370,14 @@ class Night:
         if crews is not None and crews.convoys and dark > 0.02:        # work lights, beacons, flashing arrow board, cones, vests
             for x, y, h, r, col, a in crews.night_items(rect)[1]:
                 self._glow(cam, x, y, h, r * ppm, col, a * min(1.0, dark * 1.4))
-        if self._beam_q or self._glow_q:
+        if self._beam_q or self._glow_q or getattr(self, "_pool_q", None):
             rl.begin_mode_3d(cam)
             try:
                 rl.rl_disable_backface_culling()
                 rl.rl_enable_depth_test()
                 rl.rl_disable_depth_mask()
                 rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+                self._flush_pools(dark)
                 self._flush_beams()
                 self._flush_glows()
                 rl.end_blend_mode()
@@ -384,6 +404,7 @@ class Night:
         if dark <= 0.02:
             gl3d.set_lamps([], 0.0, (1, 1, 1))
             self.__dict__["_hl"] = []
+            self._pool_q = []
             return
         fx_, fz_ = cam.target.x, cam.target.z
         if street:                                         # look ahead: the street in front matters more than the one behind
@@ -399,6 +420,7 @@ class Night:
                         cand.append((d2, x, y, base))
         cand.sort()
         out = []
+        pools = self._pool_q = []                          # warm-white ground discs drawn after the night tint (they can exceed it)
         for d2, x, y, base in cand[:12]:
             hgt = self.lamp_height.get((x, y))
             if hgt is None:
@@ -407,6 +429,7 @@ class Night:
             if base is not None:                           # a bridge lamp hangs high above the river and the ground below: reach down to them
                 r_ += max(0.0, base - self.w.th(x, y))
             out.append((x, hgt, y, r_))
+            pools.append((x, hgt - 4.6 + 0.12, y, r_ * 0.45))
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
         cx_, cz_ = cam.position.x, cam.position.z
@@ -549,7 +572,7 @@ class Night:
                     best = t
         return best
 
-    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3, base_gy=None):
+    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3, base_gy=None, lamp_y=0.0):
         """A 3D depth-tested headlight cone: a soft fan from the lamp forward; each ray stops at building walls."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
         x0, z0 = x + ca * 0.15, y + sa * 0.15
@@ -581,7 +604,7 @@ class Night:
         for (x1, y1, z1, f1), (x2, y2, z2, f2) in zip(pts, pts[1:]):
             a1 = int(a0 * 0.35 * (1.0 - f1)) if f1 < 1.0 else 0
             a2 = int(a0 * 0.35 * (1.0 - f2)) if f2 < 1.0 else 0
-            q.append((x0, gy0, z0, a0, x1, y1, z1, a1, x2, y2, z2, a2, 255, 238, 190))
+            q.append((x0, gy0 + lamp_y, z0, a0, x1, y1, z1, a1, x2, y2, z2, a2, 255, 238, 190))   # the cone starts at the lamp's height and lands on the ground
 
     def _hero_occluders(self, sim, hero, x, y, ca, sa, reach):
         """Gather nearby vehicles (OBBs), pedestrians (circles), and static props/trees (circles) in front of the hero car."""
@@ -708,7 +731,7 @@ class Night:
             ab = int(base_a * ang2 * fb)
             ac = int(base_a * ang1 * fc)
             ad = int(base_a * ang2 * fd)
-            q.append((x0, gy0, z0, a_root, ax, ay, az, aa, bx, by, bz, ab, cr, cg, cb))
+            q.append((x0, gy0 + lamp_y, z0, a_root, ax, ay, az, aa, bx, by, bz, ab, cr, cg, cb))
             q.append((ax, ay, az, aa, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
             q.append((ax, ay, az, aa, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
             # Lit contact splash on the front face of an object blocking both adjacent rays
@@ -766,7 +789,7 @@ class Night:
                     obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 16.0)
                     self._hero_beam(hx, hy, ca, sa, a, 16.0, 0.26, bgy, lamp_y, obbs, circs)
                 elif draw_beam:
-                    self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy)
+                    self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy, lamp_y=lamp_y)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.05, hy + sa * 0.05, lamp_y, 0.8 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
@@ -785,7 +808,7 @@ class Night:
             if headlights:
                 if draw_beam:                                       # one cone per headlamp, starting at the lamp itself
                     for s in (-1, 1):
-                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.3, bgy)
+                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.3, bgy, lamp_y=head_y)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
@@ -803,7 +826,7 @@ class Night:
                 if hero_sim is not None:
                     self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.30, bgy, head_y, obbs, circs)
                 elif draw_beam:
-                    self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy)
+                    self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy, lamp_y=head_y)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.06, hy + sa * 0.06, head_y, 0.9 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
