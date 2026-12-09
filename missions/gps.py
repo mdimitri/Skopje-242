@@ -222,6 +222,9 @@ def _build_polyline(world, sx, sy, sh, tx, ty):
     return raw, turns
 
 
+START_AHEAD = 15.0                                            # m: the GPS line starts at least this far in front of the car
+
+
 class MissionGPS:
     """Visual turn-by-turn 3D GPS overlay for map 'Навигирај' routes and active mission driving."""
 
@@ -442,10 +445,19 @@ class MissionGPS:
                 nx, ny = -uy, ux
                 s0 = cum
                 s1 = cum + seg
+                if s1 <= START_AHEAD:                       # the line begins START_AHEAD m in front of the car, not under it
+                    cum = s1
+                    continue
+                if s0 < START_AHEAD:
+                    k_ = (START_AHEAD - s0) / seg
+                    ax, ay, az = ax + (bx - ax) * k_, ay + (by - ay) * k_, az + (bz - az) * k_
+                    seg = s1 - START_AHEAD
+                    s0 = START_AHEAD
                 fade = 1.0 if s1 < max_dist - fade_len else max(0.0, (max_dist - s0) / fade_len)
+                fade *= min(1.0, (s0 - START_AHEAD) / 6.0 + 0.35)         # a short fade-in at the start
                 if is_map:
                     # Subtle ground projection strip under the hovering line
-                    gw = 0.65
+                    gw = 0.36
                     quad(ax - nx * gw, az, ay - ny * gw,
                          ax + nx * gw, az, ay + ny * gw,
                          bx + nx * gw, bz, by + ny * gw,
@@ -454,26 +466,26 @@ class MissionGPS:
                     # Gently undulating hovering AR navigation ribbon
                     ha = az + hover_h + 0.09 * math.sin(t * 2.8 - s0 * 0.07)
                     hb = bz + hover_h + 0.09 * math.sin(t * 2.8 - s1 * 0.07)
-                    aw = 0.72
+                    aw = 0.40
                     quad(ax - nx * aw, ha, ay - ny * aw,
                          ax + nx * aw, ha, ay + ny * aw,
                          bx + nx * aw, hb, by + ny * aw,
                          bx - nx * aw, hb, by - ny * aw,
                          col_aura[0], col_aura[1], col_aura[2], 92 * fade)
-                    cw = 0.24
+                    cw = 0.13
                     quad(ax - nx * cw, ha + 0.02, ay - ny * cw,
                          ax + nx * cw, ha + 0.02, ay + ny * cw,
                          bx + nx * cw, hb + 0.02, by + ny * cw,
                          bx - nx * cw, hb + 0.02, by - ny * cw,
                          col_core[0], col_core[1], col_core[2], 235 * fade)
                 else:
-                    gw = 0.95
+                    gw = 0.52
                     quad(ax - nx * gw, az, ay - ny * gw,
                          ax + nx * gw, az, ay + ny * gw,
                          bx + nx * gw, bz, by + ny * gw,
                          bx - nx * gw, bz, by - ny * gw,
                          col_aura[0], col_aura[1], col_aura[2], 72 * fade)
-                    cw = 0.36
+                    cw = 0.19
                     quad(ax - nx * cw, az + 0.02, ay - ny * cw,
                          ax + nx * cw, az + 0.02, ay + ny * cw,
                          bx + nx * cw, bz + 0.02, by + ny * cw,
