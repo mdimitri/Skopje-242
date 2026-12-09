@@ -870,6 +870,7 @@ class Night:
                 head_x, head_y, head_z, tail_x, tail_y, tail_z = carmesh.lamp_positions(name)
             else:
                 head_x = head_y = head_z = tail_x = tail_y = tail_z = None
+            mesh_head = head_x is not None                       # the cab model's measured lamp (in its own frame), not the default at the rig's front
             head_x = head_x if head_x is not None else L
             head_y = head_y if head_y is not None else lamp_y
             head_z = head_z if head_z is not None else W * 0.7
@@ -879,7 +880,7 @@ class Night:
             if kind in vehicles.RIGS:
                 rig = vehicles.RIGS[kind]
                 tail_y, tail_z = rig.lamp[1:3]
-                if carmesh.has(name):
+                if mesh_head:
                     head_x += rig.shift                         # the cab model's own frame: its front is `shift` ahead of the rig's middle, not on the tank
                 tail_x = rig.hitch - rig.length                  # the tail lamps are on the trailer's rear
             is_artic = (kind in vehicles.RIGS) or (kind == vehicles.ARTIC_BUS)
