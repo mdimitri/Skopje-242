@@ -746,7 +746,11 @@ class Night:
             tail_y = tail_y if tail_y is not None else lamp_y
             tail_z = tail_z if tail_z is not None else W * 0.7
             if kind in vehicles.RIGS:
-                tail_y, tail_z = vehicles.RIGS[kind].lamp[1:3]
+                rig = vehicles.RIGS[kind]
+                tail_y, tail_z = rig.lamp[1:3]
+                if carmesh.has(name):
+                    head_x += rig.shift                         # the cab model's own frame: its front is `shift` ahead of the rig's middle, not on the tank
+                tail_x = rig.hitch - rig.length                  # the tail lamps are on the trailer's rear
             is_artic = (kind in vehicles.RIGS) or (kind == vehicles.ARTIC_BUS)
             geom = self._LAMP_GEOM[kind] = (head_x, head_y, head_z, tail_x, tail_y, tail_z,
                                             kind in vehicles.BIKES, kind == vehicles.HELI, is_artic)
