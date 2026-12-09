@@ -177,6 +177,12 @@ if ($LASTEXITCODE -ne 0) {
     & $py -m pip install --disable-pip-version-check --no-warn-script-location --prefer-binary osmium 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { Say "pyosmium could not be installed - the map will come from Overpass." }
 }
+# optional: numba compiles the hot array loops (the game falls back to numpy without it). Never fatal.
+& $py -c "import numba" 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Say "Installing the optional speed-up library (numba) ..."
+    [void](Pip-Install @('numba'))
+}
 # the Macedonian voice: Suze for RHVoice, through Windows speech (SAPI); a failure never blocks the game
 # optional: per-character voice colour (WORLD vocoder). Never fatal - without it plain Suze speaks.
 & $py -c "import pyworld, scipy" 2>&1 | Out-Null

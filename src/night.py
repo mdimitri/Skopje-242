@@ -13,11 +13,13 @@ import fx
 import vehicles
 import gl3d
 import carbody
+import fastpath
 from lightmap import LightMap
 
 V3 = rl.Vector3
 CELL = 60.0
 OG = 16.0
+_NO_F, _NO_6, _NO_3 = np.empty(0), np.empty((0, 6)), np.empty((0, 3))
 
 
 def _col(r, g, b, a):
@@ -718,9 +720,27 @@ class Night:
             cache[cell] = arr
         return arr
 
+    def _hero_walls(self, x0, z0, dx, dy, el):
+        """The wall columns (ax, ay, ex, ey, top) of every grid cell the hero beam's bounding box touches, or None."""
+        ex_, ey_ = x0 + dx * el, z0 + dy * el
+        cx0, cx1 = math.floor(min(x0, float(ex_.min())) / OG), math.floor(max(x0, float(ex_.max())) / OG)
+        cy0, cy1 = math.floor(min(z0, float(ey_.min())) / OG), math.floor(max(z0, float(ey_.max())) / OG)
+        cols = [self._og_arrays((gx, gz)) for gx in range(cx0, cx1 + 1) for gz in range(cy0, cy1 + 1)]
+        cols = [c for c in cols if c]
+        if not cols:
+            return None
+        return tuple(np.concatenate([c[i] for c in cols]) for i in range(5))
+
     def _hero_hits(self, x0, z0, dx, dy, el, gy0, obbs, circs):
         """How far each hero-beam ray (origin x0, z0; unit directions dx, dy; lengths el) travels before a building wall, a vehicle, a pedestrian,
         a tree or a post stops it: _clip and _clip_dynamic for all rays at once (rays x walls / circles / boxes as numpy arrays)."""
+        if fastpath.HAVE:
+            walls = self._hero_walls(x0, z0, dx, dy, el) if self.og else None
+            if walls is None:
+                walls = (_NO_F, _NO_F, _NO_F, _NO_F, _NO_F)
+            return fastpath.hero_hits(x0, z0, dx, dy, el, gy0, *walls,
+                                      np.asarray(obbs, dtype=np.float64).reshape(-1, 6) if obbs else _NO_6,
+                                      np.asarray(circs, dtype=np.float64).reshape(-1, 3) if circs else _NO_3)
         hit = el.copy()
         if self.og:
             ex_, ey_ = x0 + dx * el, z0 + dy * el
