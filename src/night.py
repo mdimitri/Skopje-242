@@ -814,14 +814,14 @@ class Night:
         hits = self._hero_hits(x0, z0, dxs, dys, els, gy0, obbs, circs)
         for f, dx, dy, el, hit in zip(fs.tolist(), dxs.tolist(), dys.tolist(), els.tolist(), hits.tolist()):
             cast.append([f, dx, dy, el, hit])
-        for _ in range(2):                                     # 1-2-1 blur of the reach across neighbouring rays: soft, blended edges where the beam meets things
+        for _ in range(4):                                     # 1-2-1 blur of the reach across neighbouring rays: soft, blended edges where the beam meets things
             hs = [r[4] for r in cast]
             for k in range(1, len(cast) - 1):
                 cast[k][4] = min(cast[k][3], 0.25 * hs[k - 1] + 0.5 * hs[k] + 0.25 * hs[k + 1])
         for f, dx, dy, el, hit in cast:
             blocked = hit < el - 0.05
             reach_k = max(0.0, hit - (0.08 if blocked else 0.0))
-            ang_k = 0.05 + 0.95 * (max(0.0, math.cos(f * 1.5707963)) ** 1.25)
+            ang_k = 0.02 + 0.98 * (max(0.0, math.cos(f * 1.5707963)) ** 2.0)          # bell-shaped across the beam: no visible edge or ray seams, two lamps merge into one pool
             # Midpoint + endpoint rings (2 ground_y samples per ray) for smooth terrain hugging at low CPU cost
             d1 = reach_k * 0.48
             m1x, m1z = x0 + dx * d1, z0 + dy * d1
@@ -833,7 +833,7 @@ class Night:
             nd2 = reach_k / el
             f2 = 0.0 if not blocked else max(0.18, (1.0 - nd2 * 0.82) ** 1.15)
             rays.append((m1x, m1y, m1z, f1, m2x, m2y, m2z, f2, ang_k, blocked))
-        base_a = min(255.0, a * 0.64)
+        base_a = min(255.0, a * 0.74)
         if base_a <= 1.0:
             return
         q = self._beam_q
