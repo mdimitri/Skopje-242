@@ -4221,7 +4221,9 @@ void main(){
     float road = paved * (1.0 - smoothstep(0.38, 0.52, lum));
     c = wear(c, road, crack);
   }
-  float wet = 1.0 - smoothstep(0.04, 0.12, distance(base.rgb, WATER));   // rivers / lakes: moving ripples
+  vec3 shAx = vec3(0.047, 0.133, 0.243) - WATER;                       // towards the bridge deck shadow baked onto the river (bake.py)
+  float shK = clamp(dot(base.rgb - WATER, shAx) / dot(shAx, shAx), 0.0, 0.6);                      // shadowed water is still water
+  float wet = 1.0 - smoothstep(0.04, 0.12, distance(base.rgb, WATER + shAx * shK));   // rivers / lakes: moving ripples
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
   if (generatedSurfaces != 0) {
@@ -4295,7 +4297,7 @@ void main(){
     vec3 Hw = normalize(SUNL + Vw);
     float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.45 + pow(max(dot(Nw, Hw), 0.0), 18.0) * 0.16;
     waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);
-    c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet));
+    c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet)) * (1.0 - 0.7 * shK * wet);
     wh = wave * 0.5 + 0.5;
   }
   {
