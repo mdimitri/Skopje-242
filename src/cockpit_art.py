@@ -477,7 +477,19 @@ def _cabin(cabin):
         cluster_u = (screen_box[0] + screen_box[2]) * 0.5
         cluster_v = (screen_box[1] + screen_box[3]) * 0.5
     info_screen = _detect_infotainment(cabin, sill, cluster_u, dials)
+    # Where the open glass really ends (bus/truck windshields run lower than the clamped sill the layout uses): the first
+    # transparent run from the top of the centre columns, bridging small gaps, so rain and dirt cover the whole pane.
+    col = (cabin[:, int(w * 0.40):int(w * 0.60), 3] < 64).mean(axis=1) > 0.5
+    glass_bottom, gap = sill, 0
+    for row in range(int(ws_top * h), int(h * 0.95)):
+        if col[row]:
+            glass_bottom, gap = row / float(h), 0
+        else:
+            gap += 1
+            if gap > 5:
+                break
     layout = {
+        "glass_bottom": max(sill, min(0.92, glass_bottom)),
         "ws_top": max(0.06, min(0.20, ws_top)),
         "cluster_u": cluster_u,
         "cluster_v": cluster_v,

@@ -4003,6 +4003,22 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
   }
   return acc * lampInfo.y * 0.45;
 }
+// The multiplier above can never lift dark asphalt past grey (dark albedo x light = dark). A real lit surface also shows the lamp's own
+// colour: a soft additive hot spot under each lamp that peaks warm-white at the centre and falls off fast (cubic), so the pool saturates
+// in the middle without a flat clipped plateau and without getting super bright.
+vec3 lampPool(vec3 p, vec3 n){
+  float acc = 0.0;
+  int cnt = int(lampInfo.x);
+  for (int i = 0; i < 12; i++) {
+    if (i >= cnt) break;
+    vec3 d = lampP[i].xyz - p;
+    float d2 = dot(d, d), r = lampP[i].w;
+    if (d2 >= r * r) continue;
+    float f = 1.0 - d2 / (r * r);
+    acc += f * f * f * f * (0.35 + 0.65 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
+  }
+  return vec3(1.0, 0.80, 0.50) * (acc * lampInfo.y * 0.05) / max(lampTint, vec3(0.06));
+}
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches
 vec3 bumpN(vec3 p, vec3 n, float h, float strength){
@@ -4405,6 +4421,7 @@ void main(){
     }
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
     c *= 1.0 + lampLight(wp, nb);
+    c += lampPool(wp, nb);
     if (wetInfo.x > 0.005 && wet < 0.5 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
@@ -4509,6 +4526,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     }
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
     c *= 1.0 + lampLight(wp, nb);
+    c += lampPool(wp, nb);
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);

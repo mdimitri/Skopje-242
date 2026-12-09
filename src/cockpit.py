@@ -36,6 +36,7 @@ uniform vec4 glass;  // time, rain deposited on glass, wiper cycle, wear
 uniform vec4 sun;    // position in plate UV, flare intensity, aspect-correct viewport center x
 uniform vec4 sunCol; // sun colour temperature RGB, w = low-sun sunset factor (0..1)
 uniform float sill;
+uniform float glassBot;   // lowest row of open glass (>= sill): drops and dirt reach it
 out vec4 finalColor;
 
 float hash(vec2 p) {
@@ -107,11 +108,11 @@ void main() {
     vec2 p = fragTexCoord;
     vec4 plate = texture(texture0, p) * fragColor;
     if (plate.a >= 0.999) { finalColor = plate; return; }
-    if (p.y > sill + 0.012 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
+    if (p.y > glassBot + 0.012 || p.x < 0.024 || p.x > 0.976) { finalColor = plate; return; }
     vec2 glassP = p * vec2(1.777, 1.0);
     // High-quality windshield wear: edge dust, multi-scale hairline scratches, road-sand micro-pits, and wiper-arc tracks.
     float edge = smoothstep(0.20, 0.56, abs(p.x - 0.5)) * 0.85
-               + 0.65 * smoothstep(max(0.15, sill - 0.16), sill, p.y)
+               + 0.65 * smoothstep(max(0.15, glassBot - 0.16), glassBot, p.y)
                + 0.25 * smoothstep(0.16, 0.08, p.y);
     vec2 sc1 = glassP * vec2(74.0, 52.0);
     vec2 c1 = floor(sc1); vec2 f1 = fract(sc1) - 0.5;
@@ -447,6 +448,7 @@ class Cockpit:
                 rl.unload_texture(tex)
             self.parts, self.glass_masks, self.glass_boxes = {}, {}, {}
             self.sill, self.ws_top = 0.42, 0.11
+            self.glass_bottom = 0.42
             self.cluster_u, self.cluster_v = 0.334, 0.495
             self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
             if kind in cockpit_art.SHEETS:
@@ -456,6 +458,7 @@ class Cockpit:
                     os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png")
                 )
             self.ws_top = layout["ws_top"]
+            self.glass_bottom = layout.get("glass_bottom", self.sill)
             self.cluster_u = layout["cluster_u"]
             self.cluster_v = layout["cluster_v"]
             self.side_wins = layout["side_wins"]
@@ -801,6 +804,11 @@ class Cockpit:
             sill_buf = self._sill_info = rl.ffi.new("float[1]")
         sill_buf[0] = self.sill
         rl.set_shader_value(self.glass, self.sill_loc, sill_buf, rl.SHADER_UNIFORM_FLOAT)
+        gb_buf = getattr(self, "_gb_info", None)
+        if gb_buf is None:
+            gb_buf = self._gb_info = rl.ffi.new("float[1]")
+        gb_buf[0] = getattr(self, "glass_bottom", self.sill)
+        rl.set_shader_value(self.glass, rl.get_shader_location(self.glass, "glassBot"), gb_buf, rl.SHADER_UNIFORM_FLOAT)
         controls = self._controls_plate(plate)
         if getattr(self, "_dials_rt", None) is None:
             self._ensure_dials_cache(plate.height)
