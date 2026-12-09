@@ -292,7 +292,7 @@ def headlights(body, dark):
 # underglow colours: magenta, cyan, green, violet, blue, orange, red, yellow, pink, turquoise, ice white
 NEON = ((255, 30, 200), (20, 230, 255), (60, 255, 70), (150, 60, 255), (30, 90, 255), (255, 110, 20), (255, 25, 25),
         (255, 225, 20), (255, 110, 150), (20, 255, 175), (215, 235, 255))
-NEON_CYCLE = 0.45                # tacky RGB cycles per second, on one striped car in four
+NEON_CYCLE = 0.12                # slow RGB cycles per second, on one striped car in four
 
 
 def base_color(color):
@@ -332,7 +332,7 @@ def underglow(kind, color, t=0.0):
     if key % 4:
         return NEON[key % len(NEON)]
     hue = (t * NEON_CYCLE + key * 0.137) % 1.0
-    return tuple(int(255 * c) for c in colorsys.hsv_to_rgb(hue, 0.95, 1.0))
+    return tuple(int(255 * c) for c in colorsys.hsv_to_rgb(hue, 0.85, 1.0))
 
 # ---------------------------------------------------------------------------- road users (0-8 classic, 9 = you)
 # name, speed multiplier, spawn weight, one-liners

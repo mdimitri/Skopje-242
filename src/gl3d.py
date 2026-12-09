@@ -2926,6 +2926,33 @@ float cloudNoise(vec3 p){
   return mix(mix(mix(a.x, a.y, f.x), mix(a.z, a.w, f.x), f.y),
              mix(mix(b.x, b.y, f.x), mix(b.z, b.w, f.x), f.y), f.z);
 }
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Night city in the paint: cheap procedural mirror image (sodium horizon haze, lit windows and signs on the skyline, street-lamp pools on the road).
+vec3 cityMirror(vec3 R, vec3 P){
+  vec3 c = vec3(0.0);
+  float az = atan(R.z, R.x);
+  if (R.y > 0.0) {
+    float band = 1.0 - smoothstep(0.0, 0.42, R.y);
+    c += vec3(0.95, 0.52, 0.20) * band * band * 0.34;                         // the glow of the city over the roofs
+    vec2 g = vec2(az * 26.0, R.y * 14.0);
+    vec2 id = floor(g); vec2 f = fract(g) - 0.5;
+    float hcell = h21(vec2(id.x, 7.0));
+    float roof = 0.10 + 0.34 * hcell;                                          // building height of this column
+    float on = step(0.80, h21(id)) * step(id.y * 0.0714, roof * 1.7);
+    float spot = on * smoothstep(0.38, 0.05, max(abs(f.x), abs(f.y)));
+    float hue = h21(id + 3.7);
+    vec3 lc = hue < 0.55 ? vec3(1.0, 0.72, 0.38) : (hue < 0.82 ? vec3(0.62, 0.80, 1.0) : (hue < 0.93 ? vec3(1.0, 0.30, 0.22) : vec3(0.40, 1.0, 0.55)));
+    c += lc * spot * 1.5 * band;
+  } else {
+    float t = max(1.0, P.y) / max(0.12, -R.y);
+    vec2 q = (P.xz + R.xz * t) / 17.0;
+    vec2 cid = floor(q + 0.5);
+    float d = length(q - cid - (vec2(h21(cid), h21(cid + 5.1)) - 0.5) * 0.5);
+    float pool = exp(-d * d * 14.0) * step(0.35, h21(cid + 9.3));
+    c += vec3(1.0, 0.66, 0.30) * pool * 1.4 * clamp(-R.y * 3.0, 0.0, 1.0);    // lamp pools on the asphalt seen in the body
+  }
+  return c;
+}
 vec3 reflectedSky(vec3 R){
   if (R.y <= 0.0) return mix(skyH * 0.7, grnd, clamp(-R.y * 4.0, 0.0, 1.0));
   vec3 env = mix(skyH, skyZ, sqrt(R.y));
@@ -2966,6 +2993,7 @@ void main(){
   float nv = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
   vec3 env = reflectedSky(R);
+  if (gloss.z > 0.02) env = env + cityMirror(R, wp) * gloss.z;
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
   vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit;
@@ -2975,7 +3003,7 @@ void main(){
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
     float clearcoat = 1.0 - wearRough * 0.78;
-    float r = clamp(k * (0.26 + 0.65 * fr) * clearcoat, 0.0, 0.9);
+    float r = clamp(k * (0.26 + 0.65 * fr) * clearcoat * (1.0 + 0.45 * gloss.z), 0.0, 0.9);
     vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit * clearcoat;
     c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8 * clearcoat) * k;
     float pearl = smoothstep(1.05, 1.20, mat);
@@ -3041,7 +3069,7 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength):
         if loc[n] >= 0:
             rl.set_shader_value(sh, loc[n], ffi.new("float[3]", [float(x) for x in v]), rl.SHADER_UNIFORM_VEC3)
     if loc["gloss"] >= 0:
-        rl.set_shader_value(sh, loc["gloss"], ffi.new("float[4]", [float(strength) if on else 0.0, float(li), 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, loc["gloss"], ffi.new("float[4]", [float(strength) if on else 0.0, float(li), float(max(0.0, min(1.0, dark))), 0.0]), rl.SHADER_UNIFORM_VEC4)
 
 
 # ------------------------------------------------------------------ pedestrians
