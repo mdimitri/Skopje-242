@@ -676,6 +676,77 @@ class Night:
                 best = tmin
         return best
 
+    def _og_arrays(self, cell):
+        """The walls of one grid cell as numpy columns (ax, ay, ex, ey, top); the walls never move, so each cell is converted once."""
+        cache = self.__dict__.setdefault("_og_np", {})
+        arr = cache.get(cell)
+        if arr is None:
+            w = self.og.get(cell)
+            if w:
+                m = np.array(w, dtype=np.float64)
+                arr = (m[:, 0], m[:, 1], m[:, 2] - m[:, 0], m[:, 3] - m[:, 1], m[:, 4])
+            else:
+                arr = ()
+            cache[cell] = arr
+        return arr
+
+    def _hero_hits(self, x0, z0, dx, dy, el, gy0, obbs, circs):
+        """How far each hero-beam ray (origin x0, z0; unit directions dx, dy; lengths el) travels before a building wall, a vehicle, a pedestrian,
+        a tree or a post stops it: _clip and _clip_dynamic for all rays at once (rays x walls / circles / boxes as numpy arrays)."""
+        hit = el.copy()
+        if self.og:
+            ex_, ey_ = x0 + dx * el, z0 + dy * el
+            cx0, cx1 = math.floor(min(x0, float(ex_.min())) / OG), math.floor(max(x0, float(ex_.max())) / OG)
+            cy0, cy1 = math.floor(min(z0, float(ey_.min())) / OG), math.floor(max(z0, float(ey_.max())) / OG)
+            cols = [self._og_arrays((gx, gz)) for gx in range(cx0, cx1 + 1) for gz in range(cy0, cy1 + 1)]
+            cols = [c for c in cols if c]
+            if cols:
+                ax, ay, sx, sy, top = (np.concatenate([c[i] for c in cols]) for i in range(5))
+                keep = top >= gy0 + 0.5
+                if keep.any():
+                    ax, ay, sx, sy = ax[keep], ay[keep], sx[keep], sy[keep]
+                    den = dx[:, None] * sy[None, :] - dy[:, None] * sx[None, :]
+                    ok = np.abs(den) >= 1e-9
+                    den = np.where(ok, den, 1.0)
+                    t = ((ax - x0) * sy - (ay - z0) * sx)[None, :] / den
+                    u = ((ax - x0)[None, :] * dy[:, None] - (ay - z0)[None, :] * dx[:, None]) / den
+                    ok &= (t > 0.0) & (t < el[:, None]) & (u >= 0.0) & (u <= 1.0)
+                    hit = np.minimum(hit, np.where(ok, t, np.inf).min(axis=1))
+        if circs:
+            c = np.array(circs, dtype=np.float64)
+            vx, vy = c[:, 0][None, :] - x0, c[:, 1][None, :] - z0
+            proj = vx * dx[:, None] + vy * dy[:, None]
+            d2 = vx * vx + vy * vy - proj * proj
+            rr = (c[:, 2] * c[:, 2])[None, :]
+            ok = (proj > 0.0) & (d2 < rr)
+            t = proj - np.sqrt(np.where(ok, rr - d2, 0.0))
+            ok &= (t > 0.15)
+            hit = np.minimum(hit, np.where(ok, t, np.inf).min(axis=1))
+        if obbs:
+            o = np.array(obbs, dtype=np.float64)
+            cxs, cys, cas, sas, hls, hws = (o[:, i][None, :] for i in range(6))
+            rx0, ry0 = x0 - cxs, z0 - cys
+            lx0 = rx0 * cas + ry0 * sas
+            ly0 = -rx0 * sas + ry0 * cas
+            ldx = dx[:, None] * cas + dy[:, None] * sas
+            ldy = -dx[:, None] * sas + dy[:, None] * cas
+            okx, oky = np.abs(ldx) >= 1e-7, np.abs(ldy) >= 1e-7
+            invx = 1.0 / np.where(okx, ldx, 1.0)
+            invy = 1.0 / np.where(oky, ldy, 1.0)
+            t1, t2 = (-hls - lx0) * invx, (hls - lx0) * invx
+            txmin, txmax = np.minimum(t1, t2), np.maximum(t1, t2)
+            t1, t2 = (-hws - ly0) * invy, (hws - ly0) * invy
+            tymin, tymax = np.minimum(t1, t2), np.maximum(t1, t2)
+            inx = np.abs(lx0) <= hls
+            iny = np.abs(ly0) <= hws
+            txmin, txmax = np.where(okx, txmin, -1e9), np.where(okx, txmax, 1e9)
+            tymin, tymax = np.where(oky, tymin, -1e9), np.where(oky, tymax, 1e9)
+            valid = (okx | inx) & (oky | iny)
+            tmin, tmax = np.maximum(txmin, tymin), np.minimum(txmax, tymax)
+            valid &= (tmax >= tmin) & (tmin > 0.15)
+            hit = np.minimum(hit, np.where(valid, tmin, np.inf).min(axis=1))
+        return hit
+
     def _hero_beam(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs):
         """Single focused 3D shadow-casting hero headlight beam: same cone shape, terrain-hugging light
         that casts crisp shadows behind buildings, cars, pedestrians, trees, and posts."""
@@ -686,14 +757,12 @@ class Night:
         ground_y = self.w.ground_y
         rays = []
         cast = []
-        for k in range(n_rays + 1):
-            f = 2.0 * k / n_rays - 1.0
-            ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
-            el = math.hypot(ex, ey)
-            dx, dy = ex / el, ey / el
-            hit = self._clip(x0, z0, dx, dy, el, gy0) if self.og else el
-            if obbs or circs:
-                hit = self._clip_dynamic(x0, z0, dx, dy, hit, obbs, circs)
+        fs = 2.0 * np.arange(n_rays + 1) / n_rays - 1.0
+        exs, eys = ca * length + sa * w_ * fs, sa * length - ca * w_ * fs
+        els = np.hypot(exs, eys)
+        dxs, dys = exs / els, eys / els
+        hits = self._hero_hits(x0, z0, dxs, dys, els, gy0, obbs, circs)
+        for f, dx, dy, el, hit in zip(fs.tolist(), dxs.tolist(), dys.tolist(), els.tolist(), hits.tolist()):
             cast.append([f, dx, dy, el, hit])
         for _ in range(2):                                     # 1-2-1 blur of the reach across neighbouring rays: soft, blended edges where the beam meets things
             hs = [r[4] for r in cast]
