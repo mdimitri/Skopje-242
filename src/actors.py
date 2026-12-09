@@ -7066,6 +7066,9 @@ class Sim:
                     if not light_bump and c.honk_t <= 0.0:
                         poke(c, "honk_t", 1.2)
                         ev("horn", body=c)
+                    if not light_bump:                              # a car that was hit does not sit there waiting: it starts its recovery (back off,
+                        poke(c, "stuck", max(c.stuck, 7.0))         # swerve round, squeeze out) at once, as if it had been held up for a long time
+                        poke(c, "cool", 0.0)
 
     # ---------------------------------------------------------------- per-frame update
     def update(self, dt, inp, steps):
