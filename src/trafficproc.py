@@ -43,6 +43,7 @@ PEDS_ON = os.environ.get("SK242_PED_PROC", "1") != "0"      # walkers far from t
 PED_OUT2, PED_BACK2 = 30.0 ** 2, 22.0 ** 2                  # beyond 30 m of the player a walker moves out, within 22 m it comes back
 SYNC = tuple(s for s in actors.Car.__slots__ if s not in ("blk", "uid"))      # blk points at another object: worker-side only
 POSITION = (SYNC.index("x"), SYNC.index("y"))
+VEL = SYNC.index("v")
 MAX_CATCHUP = 0.1
 REPLY_TIMEOUT = 5.0
 GHOST_M = 60.0
@@ -370,8 +371,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                     out.append((c.uid, st))
                 else:
                     changes = [(i, v) for i, (v, o) in enumerate(zip(st, old)) if v is not o and v != o]
-                    # Resync even a stopped car if the game extrapolated its previous velocity.
-                    changes.extend((i, st[i]) for i in POSITION if st[i] == old[i])
+                    # Resync a car that did not move this tick only when its velocity changed (the game extrapolated the old one).  A car the AI
+                    # skipped (off screen: one step in three) keeps its speed: resyncing it dragged the game's coasting copy back every tick.
+                    if st[VEL] != old[VEL]:
+                        changes.extend((i, st[i]) for i in POSITION if st[i] == old[i])
                     out.append((c.uid, changes))
                 sent[c.uid] = st
             if os.environ.get("SK242_WTIME"):

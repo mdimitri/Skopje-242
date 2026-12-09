@@ -3046,7 +3046,7 @@ def main():
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
         if cp_on:
             near_sv = 0.13
-        sim.view_rect = None if sf_on else (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate
+        sim.view_rect = (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate (street, chase and helicopter views too: their rectangle is the streamed ring, so far cars in view are not stepped at 20 Hz)
         if sf_on:
             cfx_, cfz_ = cam.target.x - cam.position.x, cam.target.z - cam.position.z
             cfl_ = math.hypot(cfx_, cfz_) or 1.0
