@@ -561,6 +561,18 @@ class Night:
                     best = t
         return best
 
+    @staticmethod
+    def _root(q, x0, y0, z0, a0, ca, sa, p1, a1, p2, a2, cr, cg, cb, cut=0.20):
+        """The fan triangle (apex, p1, p2) without the first `cut` m behind the lamp: the part inside the car body is not drawn."""
+        pts = []
+        for px, py, pz, al in ((p1[0], p1[1], p1[2], a1), (p2[0], p2[1], p2[2], a2)):
+            proj = (px - x0) * ca + (pz - z0) * sa
+            t = min(1.0, cut / proj) if proj > 1e-3 else 1.0
+            pts.append((x0 + (px - x0) * t, y0 + (py - y0) * t, z0 + (pz - z0) * t, int(a0 + (al - a0) * t)))
+        (l1x, l1y, l1z, la1), (l2x, l2y, l2z, la2) = pts
+        q.append((l1x, l1y, l1z, la1, p1[0], p1[1], p1[2], a1, p2[0], p2[1], p2[2], a2, cr, cg, cb))
+        q.append((l1x, l1y, l1z, la1, p2[0], p2[1], p2[2], a2, l2x, l2y, l2z, la2, cr, cg, cb))
+
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0):
         """A 3D depth-tested headlight cone: a soft fan from the lamp forward; each ray stops at building walls."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
@@ -594,7 +606,7 @@ class Night:
         for (x1, y1, z1, f1), (x2, y2, z2, f2) in zip(pts, pts[1:]):
             a1 = int(a0 * 0.35 * (1.0 - f1)) if f1 < 1.0 else 0
             a2 = int(a0 * 0.35 * (1.0 - f2)) if f2 < 1.0 else 0
-            q.append((x0, gy0 + lamp_y, z0, a0, x1, y1, z1, a1, x2, y2, z2, a2, 255, 238, 190))   # the cone starts at the lamp's height and lands on the ground
+            self._root(q, x0, gy0 + lamp_y, z0, a0, ca, sa, (x1, y1, z1), a1, (x2, y2, z2), a2, 255, 238, 190)   # from the lamp's height, landing on the ground
 
     def _hero_occluders(self, sim, hero, x, y, ca, sa, reach):
         """Gather nearby vehicles (OBBs), pedestrians (circles), and static props/trees (circles) in front of the hero car."""
@@ -798,7 +810,7 @@ class Night:
             ab = int(base_a * ang2 * fb)
             ac = int(base_a * ang1 * fc)
             ad = int(base_a * ang2 * fd)
-            q.append((x0, gy0 + lamp_y, z0, a_root, ax, ay, az, aa, bx, by, bz, ab, cr, cg, cb))
+            self._root(q, x0, gy0 + lamp_y, z0, a_root, ca, sa, (ax, ay, az), aa, (bx, by, bz), ab, cr, cg, cb)
             q.append((ax, ay, az, aa, cx_, cy_, cz_, ac, dx_, dy_, dz_, ad, cr, cg, cb))
             q.append((ax, ay, az, aa, dx_, dy_, dz_, ad, bx, by, bz, ab, cr, cg, cb))
             # Lit contact splash on the front face of an object blocking both adjacent rays
