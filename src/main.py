@@ -3187,7 +3187,7 @@ def main():
                 guard.run("dust", sim.works.draw_dust, cam, cam_x, cam_y, sw, sh, t_game, world.ground_y(cam_x, cam_y), ppm)
             if not indoor_ and (wx.cloud > 0.02 or wx.rain > 0.02):
                 guard.run("lightning", weather_mod.draw_lightning, cam, wx, fx, fy, world.ground_y, sw, sh, sim.clock.dark)
-                guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark)
+                guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark, cam, world.ground_y)
                 weather_mod.draw_flash(sw, sh, wx.flash, sim.clock.dark)
             if present.dof:                             # depth of field blurs only the world: the texts and markers from here on go to the sharp HUD layer
                 present.ui_layer()

@@ -343,10 +343,17 @@ class Selfie:
             line_rgb = _mix(line_rgb, _mix((40, 46, 58), (12, 14, 24), night), ov * 0.92)
         vis_clouds = []
         for az, el, sz, puffs in self.clouds:
-            x = sx(az + t * 0.004)
-            if x is None:
+            # project the cloud's true direction through the real camera basis: it pitches, heaves and rolls exactly like the 3D world
+            a_, e_ = az + t * 0.004, el * 0.6
+            ce_ = math.cos(e_)
+            dxc, dyc, dzc = math.cos(a_) * ce_, math.sin(e_), math.sin(a_) * ce_
+            zc = dxc * fx_ + dyc * fy_ + dzc * fz_
+            if zc < 0.15:
                 continue
-            base = ey(el) + 20 * sz
+            x = sw / 2 + (dxc * rx_ + dyc * ry_ + dzc * rz_) / zc * fpx_
+            if x < -0.6 * sw or x > 1.6 * sw:
+                continue
+            base = sh / 2 - (dxc * ux_ + dyc * uy_ + dzc * uz_) / zc * fpx_ + 20 * sz
             if base - 80 * sz > hy + 40:
                 continue
             pc = [(x + ox * 90 * sz, r * 40 * sz) for ox, _oy, r in puffs]

@@ -154,11 +154,54 @@ _RAIN_DROPS = tuple((
 ) for i in range(36))
 
 
-def draw_rain(sw, sh, t, rain, cloud, dark):
-    """Batched 2D rain streaks (1 draw call) + sliding camera-lens water droplets."""
+_RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1F1F) & 0xFFFF) / 65535.0,
+                (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.75 + 0.5 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
+
+
+def draw_rain3d(cam, ground_y, t, rain, dark):
+    """Rain as real 3D streaks falling straight down in a box that wraps around the view focus: perspective (they fan out from the
+    vanishing point when looking down), camera motion and speed all come from the world, in every view (top-down, chase, cabin)."""
+    import raylib as RL
+    tx, tz = cam.target.x, cam.target.z
+    dist = math.sqrt((cam.position.x - tx) ** 2 + (cam.position.y - cam.target.y) ** 2 + (cam.position.z - tz) ** 2)
+    half = min(260.0, max(22.0, dist * 0.85))                  # street cameras: a small box around the car; top-down: wide
+    top = min(300.0, max(18.0, cam.position.y - ground_y(tx, tz) + 6.0)) if dist > 60.0 else 22.0
+    n = min(len(_RAIN3D), int((420 + 700 * rain) * (0.5 + 0.5 * min(1.0, 60.0 / max(60.0, half)) ** 0.5)))
+    gy = ground_y(tx, tz)
+    fall = 11.0 + 4.0 * rain
+    slant = -1.6 - 1.2 * rain                                    # a little wind, in world metres per second
+    ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
+    r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
+    a = int(min(235, (120 + 120 * rain) * (1.0 - 0.15 * dark)))
+    x0, z0 = tx - half, tz - half
+    w2 = 2.0 * half
+    rl.begin_mode_3d(cam)
+    RL.rlSetTexture(0)
+    RL.rlDisableDepthMask()
+    RL.rlBegin(RL.RL_LINES)
+    RL.rlColor4ub(r_c, g_c, b_c, a)
+    v3 = RL.rlVertex3f
+    for h1, h2, h3, sp in _RAIN3D[:n]:
+        y = gy + top - (h3 * top + t * fall * sp) % top
+        # world-fixed column that wraps around the focus, so moving the camera moves the rain past it
+        x = x0 + (h1 * w2 - x0 + t * slant * sp) % w2
+        z = z0 + (h2 * w2 - z0) % w2
+        v3(x, y, z)
+        v3(x - slant * ln / fall, y + ln, z)
+    RL.rlEnd()
+    RL.rlEnableDepthMask()
+    rl.end_mode_3d()
+
+
+def draw_rain(sw, sh, t, rain, cloud, dark, cam=None, ground_y=None):
+    """Rain streaks (real 3D when the camera is given, else batched 2D) + sliding camera-lens water droplets."""
     if rain <= 0.02:
         return
     import raylib as RL
+    if cam is not None and ground_y is not None:
+        draw_rain3d(cam, ground_y, t, rain, dark)
+        _lens_drops(sw, sh, t, rain)
+        return
     # Two depth layers of rain streaks batched into one RL_LINES call
     bg_n = min(len(_RAIN_BG), int(90 + 170 * rain))
     fg_n = min(len(_RAIN_FG), int(50 + 110 * rain))
@@ -192,6 +235,10 @@ def draw_rain(sw, sh, t, rain, cloud, dark):
         rlVertex2f(x + dx * d, y + dy * d)
     RL.rlEnd()
 
+    _lens_drops(sw, sh, t, rain)
+
+
+def _lens_drops(sw, sh, t, rain):
     # Camera-lens water droplets: slowly slide down and fade out
     drops = min(len(_RAIN_DROPS), int(10 + 22 * rain))
     for rx, h2, h3 in _RAIN_DROPS[:drops]:
