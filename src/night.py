@@ -549,7 +549,7 @@ class Night:
                     best = t
         return best
 
-    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.3, base_gy=None, lamp_y=0.0):
+    def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0):
         """A 3D depth-tested headlight cone: a soft fan from the lamp forward; each ray stops at building walls."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
         x0, z0 = x + ca * 0.15, y + sa * 0.15
@@ -771,9 +771,9 @@ class Night:
             if headlights:
                 if hero_sim is not None:
                     obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
-                    self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.39, bgy, lamp_y, obbs, circs)
+                    self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, obbs, circs)
                 elif draw_beam:
-                    self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy, lamp_y=lamp_y)
+                    self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.30, bgy, lamp_y=lamp_y)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.05, hy + sa * 0.05, lamp_y, 0.8 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
@@ -792,7 +792,7 @@ class Night:
             if headlights:
                 if draw_beam:                                       # one cone per headlamp, starting at the lamp itself
                     for s in (-1, 1):
-                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.3, bgy, lamp_y=head_y)
+                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.36, bgy, lamp_y=head_y)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:
@@ -808,7 +808,7 @@ class Night:
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
             if headlights:
                 if hero_sim is not None:
-                    self._hero_beam(hx, hy, ca, sa, a, 36.0, 0.45, bgy, head_y, obbs, circs)
+                    self._hero_beam(hx, hy, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs)
                 elif draw_beam:
                     self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy, lamp_y=head_y)
                 if not skip_glows:
