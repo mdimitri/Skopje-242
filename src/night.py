@@ -410,7 +410,7 @@ class Night:
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
         cx_, cz_ = cam.position.x, cam.position.z
-        cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:6]
+        cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
         gl3d.set_lamps(out, 2.4 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
@@ -746,10 +746,18 @@ class Night:
         head_x, head_y, head_z, tail_x, tail_y, tail_z, is_bike, is_heli, is_artic = geom
         bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
         a = 150 * dark
-        if headlights and not is_heli:                              # remembered for next frame's wet-surface headlight reflections
-            hl = self.__dict__.setdefault("_hl", [])
-            if len(hl) < 40:
-                hl.append((x + ca * head_x, bgy + head_y, y + sa * head_x, ca, sa))
+        hl = self.__dict__.setdefault("_hl", [])                   # lamps remembered for next frame's wet-surface reflections
+        lit_tail = (headlights or braking) and not is_heli
+        if len(hl) < 160 and (headlights or lit_tail) and not is_heli:
+            if is_bike:
+                if headlights:
+                    hl.append((x + ca * head_x * 0.85, bgy + 0.95, y + sa * head_x * 0.85, ca, sa, 1.0))
+                hl.append((x + ca * tail_x * 0.9, bgy + 0.6, y + sa * tail_x * 0.9, -ca, -sa, 0.0))
+            else:
+                for s_ in (-1, 1):
+                    if headlights:
+                        hl.append((x + ca * head_x - sa * s_ * head_z, bgy + head_y, y + sa * head_x + ca * s_ * head_z, ca, sa, 1.0))
+                    hl.append((x + ca * tail_x - sa * s_ * tail_z, bgy + tail_y, y + sa * tail_x + ca * s_ * tail_z, -ca, -sa, 0.0))
         if is_bike:                                                 # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
             hx, hy = x + ca * (head_x * 0.85), y + sa * (head_x * 0.85)
@@ -775,8 +783,9 @@ class Night:
             return
         if far and hero_sim is None:                                # beyond 65 m: crisp front/rear glows, cone only within 85 m
             if headlights:
-                if draw_beam:
-                    self._beam(cam, x + ca * head_x, y + sa * head_x, ca, sa, a, 13.0, 0.42, bgy)
+                if draw_beam:                                       # one cone per headlamp, starting at the lamp itself
+                    for s in (-1, 1):
+                        self._beam(cam, x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.3, bgy)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, (255, 250, 230), a * 1.4, bgy, True)
             if not skip_glows:

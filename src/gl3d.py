@@ -3872,8 +3872,8 @@ def set_lamps(lamps, k, tint, cars=()):
     lamps = lamps[:12]
     _lamp_state["n"], _lamp_state["k"], _lamp_state["tint"] = len(lamps), float(k), tuple(float(t) for t in tint)
     _lamp_state["pos"] = [float(v) for l in lamps for v in l]
-    # cars: up to 6 headlamp pairs (x, y, z, dir_x, dir_z): two vec4 each (position+1, direction)
-    _lamp_state["cars"] = [float(v) for c in cars[:6] for v in (c[0], c[1], c[2], 1.0, c[3], 0.0, c[4], 0.0)]
+    # cars: up to 16 vehicle lamps (x, y, z, dir_x, dir_z, kind 1 = head / 0 = tail): two vec4 each (position+kind, heading)
+    _lamp_state["cars"] = [float(v) for c in cars[:16] for v in (c[0], c[1], c[2], c[5], c[3], 0.0, c[4], 0.0)]
     for sh, loc in _sun_shaders:
         _lamp_push(sh, loc)
 
@@ -3957,7 +3957,7 @@ uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
 uniform vec4 lampP[12];  // nearest street lamps: xyz = bulb position, w = reach in metres
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
-uniform vec4 carL[12];   // nearest lit headlamp pairs: [2i] = position (w=1), [2i+1] = heading (x, 0, z)
+uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
@@ -3991,15 +3991,17 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
     acc += vec3(1.0, 0.72, 0.4) * g * (1.0 - L2 / 2500.0) * 0.9;
   }
   int cc = int(lampInfo.w);
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i >= cc) break;
     vec3 d = carL[2 * i].xyz - p;
     float L2 = dot(d, d); if (L2 > 6400.0) continue;
     vec3 dn = d * inversesqrt(L2);
     vec3 e = dn - R;
+    float head = carL[2 * i].w;
     float face = smoothstep(-0.3, 0.6, dot(carL[2 * i + 1].xyz, -vec3(dn.x, 0.0, dn.z)));
-    float g = exp(-(dot(e, lat) * dot(e, lat)) / (sl * sl * 2.2) - (e.y * e.y) / (sv * sv * 1.5));
-    acc += vec3(1.0, 0.97, 0.88) * g * face * (1.0 - L2 / 6400.0) * 1.4;
+    float g = exp(-(dot(e, lat) * dot(e, lat)) / (sl * sl * 1.4) - (e.y * e.y) / (sv * sv * 1.5));
+    vec3 col = head > 0.5 ? vec3(1.0, 0.97, 0.88) * 0.9 : vec3(1.0, 0.10, 0.06) * 0.7;      // two white streaks per car (one per bike), two red at the back
+    acc += col * g * face * (1.0 - L2 / 6400.0) * 0.65;                                      // 35% weaker than the first version
   }
   return acc * lampInfo.y * 0.45;
 }
