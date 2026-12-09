@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 97
+VERSION = 98
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2499,7 +2499,7 @@ def main():
                 s += step * r.uniform(0.8, 1.3)
         if cls in ("primary", "secondary", "tertiary", "trunk", "residential", "unclassified"):
             big = cls in ("trunk", "primary", "secondary") or (cls == "tertiary" and w >= 9.0)      # round 31: boulevards and big streets are lit on both kerbs
-            step = 22.0 if cls in ("trunk", "primary", "secondary") else 28.0 if big else 36.0 if cls == "tertiary" else 55.0
+            step = 15.0 if cls in ("trunk", "primary", "secondary") else 19.0 if big else 25.0 if cls == "tertiary" else 38.0   # +45% lamps (Martin 2026-12-09)
             s, side = r.uniform(5, step), 1
             while s < L - 3:
                 x, y, dx, dy = at(s)

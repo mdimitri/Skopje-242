@@ -28,7 +28,7 @@ FAR_LIGHT2 = 65.0 ** 2                                       # beyond this dista
 BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = 0.05, 1.0                              # m: underglow strip centre beyond the doors, and its width
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
-HERO_BEAM_RAYS = 22                                           # focused rays for hero shadow-casting headlight beams
+HERO_BEAM_RAYS = 40                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
 
 
@@ -391,15 +391,15 @@ class Night:
             dl = math.hypot(dx, dz) or 1.0
             fx_, fz_ = fx_ + dx / dl * 25.0, fz_ + dz / dl * 25.0
         cand = []
-        for cx in range(int((fx_ - 70) // CELL), int((fx_ + 70) // CELL) + 1):
-            for cy in range(int((fz_ - 70) // CELL), int((fz_ + 70) // CELL) + 1):
+        for cx in range(int((fx_ - 90) // CELL), int((fx_ + 90) // CELL) + 1):
+            for cy in range(int((fz_ - 90) // CELL), int((fz_ + 90) // CELL) + 1):
                 for x, y, base in self.cells.get((cx, cy), ()):
                     d2 = (x - fx_) ** 2 + (y - fz_) ** 2
-                    if d2 < 4900.0:
+                    if d2 < 8100.0:
                         cand.append((d2, x, y, base))
         cand.sort()
         out = []
-        for d2, x, y, base in cand[:12]:
+        for d2, x, y, base in cand[:16]:
             hgt = self.lamp_height.get((x, y))
             if hgt is None:
                 hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
@@ -415,14 +415,14 @@ class Night:
         gl3d.set_lamps(out, 1.6 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
     def _lamp_r(self, x, y):
-        """Reach of a street lamp: 22 m, up to 34 m beside boulevards (wide roads), looked up once per lamp."""
+        """Reach of a street lamp: 31 m, up to 48 m beside boulevards (wide roads), looked up once per lamp."""
         k = (x, y)
         r = self.lamp_r.get(k)
         if r is None:
             sg, w = self.w.sg, self.w
             wmax = max((w.edges[i]["w"] for cx in (int((x - 12) // sg), int((x + 12) // sg)) for cy in (int((y - 12) // sg), int((y + 12) // sg))
                         for i in w.drive_cells.get((cx, cy), ())), default=7.0)
-            r = self.lamp_r[k] = min(34.0, 22.0 + 1.5 * max(0.0, wmax - 8.0))
+            r = self.lamp_r[k] = min(48.0, 31.0 + 2.1 * max(0.0, wmax - 8.0))
         return r
 
     def prepare(self, cam, rect, ppm, sim, dark, sh, street=False):
@@ -763,8 +763,8 @@ class Night:
             hx, hy = x + ca * (head_x * 0.85), y + sa * (head_x * 0.85)
             if headlights:
                 if hero_sim is not None:
-                    obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 16.0)
-                    self._hero_beam(hx, hy, ca, sa, a, 16.0, 0.26, bgy, lamp_y, obbs, circs)
+                    obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
+                    self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.39, bgy, lamp_y, obbs, circs)
                 elif draw_beam:
                     self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.25, bgy, lamp_y=lamp_y)
                 if not skip_glows:
@@ -796,12 +796,12 @@ class Night:
             return
         obbs = circs = None
         if hero_sim is not None and headlights:
-            obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
+            obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 36.0)
         for s in (-1, 1):
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
             if headlights:
                 if hero_sim is not None:
-                    self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.30, bgy, head_y, obbs, circs)
+                    self._hero_beam(hx, hy, ca, sa, a, 36.0, 0.45, bgy, head_y, obbs, circs)
                 elif draw_beam:
                     self._beam(cam, hx, hy, ca, sa, a, base_gy=bgy, lamp_y=head_y)
                 if not skip_glows:

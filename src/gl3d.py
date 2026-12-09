@@ -3869,7 +3869,7 @@ def set_wet_glints(on):
 
 def set_lamps(lamps, k, tint, cars=()):
     """Once a frame: up to 12 nearest street lamps [(x, y, z, reach)] for the per-pixel lamp light (none = day), intensity k, night tint rgb 0..1."""
-    lamps = lamps[:12]
+    lamps = lamps[:16]
     _lamp_state["n"], _lamp_state["k"], _lamp_state["tint"] = len(lamps), float(k), tuple(float(t) for t in tint)
     _lamp_state["pos"] = [float(v) for l in lamps for v in l]
     # cars: up to 16 vehicle lamps (x, y, z, dir_x, dir_z, kind 1 = head / 0 = tail): two vec4 each (position+kind, heading)
@@ -3955,7 +3955,7 @@ uniform vec4 hazeInfo;  // x = smog (0..3), y = rain haze (0..1), z = dark (0..1
 uniform vec3 wetView;   // camera world position
 uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
-uniform vec4 lampP[12];  // nearest street lamps: xyz = bulb position, w = reach in metres
+uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach in metres
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
@@ -3963,7 +3963,7 @@ uniform vec3 lampTint;   // the night tint that is multiplied over the frame: th
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
   int cnt = int(lampInfo.x);
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;
     vec3 d = lampP[i].xyz - p;
     float d2 = dot(d, d), r = lampP[i].w;
@@ -3982,7 +3982,7 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
   vec3 lat = vec3(-hz.z, 0.0, hz.x);
   float sl = 0.016 + 0.05 * wide, sv = 0.06 + 0.16 * wide;
   int cnt = int(lampInfo.x);
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;
     vec3 d = lampP[i].xyz - p;
     float L2 = dot(d, d); if (L2 > 2500.0) continue;
@@ -4013,7 +4013,7 @@ vec3 lampPool(vec3 p, vec3 n, float rough){
   vec3 V = normalize(wetView - p);
   float gl = 0.25 + 0.75 * (1.0 - rough);
   int cnt = int(lampInfo.x);
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;
     vec3 d = lampP[i].xyz - p;
     float d2 = dot(d, d), r = lampP[i].w;
