@@ -158,7 +158,7 @@ _RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1
                 (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.55 + 1.1 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
 
 
-_RAIN_STATE = {"t": None, "ph": 0.0, "x": 0.0, "z": 0.0, "v": 0.0}
+_RAIN_STATE = {"t": None, "ph": 0.0, "x": 0.0, "z": 0.0, "v": 0.0, "ox": 0.0, "oz": 0.0, "px": 0.0, "pz": 0.0}
 
 
 def draw_rain3d(cam, ground_y, t, rain, dark):
@@ -178,11 +178,14 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     v_f = math.hypot(tx - st["x"], tz - st["z"]) / dt_ if dt_ > 1e-4 else st["v"]
     st["v"] += (min(v_f, 60.0) - st["v"]) * min(1.0, dt_ * 4.0)       # smoothed speed of the view focus (the hero)
     st["t"], st["x"], st["z"] = t, tx, tz
-    k_fall = 1.0
-    if dist > 60.0:                                              # top-down: every drop falls straight at the hero (no wind slant), and a bit slower
-        slant = 0.0                                              # while he moves, so the rain reads as high above the ground
-        k_fall = 1.0 - 0.28 * min(1.0, st["v"] / 18.0)
-    st["ph"] += dt_ * k_fall
+    if dist > 60.0:                                              # top-down: every drop falls straight at the hero (no wind slant), and the rain
+        slant = 0.0                                              # slides past left-right / up-down more slowly than the ground (it is high above it):
+        if dt_ > 0.0 and dt_ < 0.1:                              # it is dragged along with 45% of the hero's movement
+            st["ox"] += 0.45 * (tx - st["px"])
+            st["oz"] += 0.45 * (tz - st["pz"])
+    st["px"], st["pz"] = tx, tz
+    st["ph"] += dt_
+    ox_, oz_ = st["ox"], st["oz"]
     ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a = int(min(235, (120 + 120 * rain) * (1.0 - 0.15 * dark)))
@@ -200,8 +203,8 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
         # world-fixed column that wraps around the focus, so moving the camera moves the rain past it
         v_ = (h1 * 13.7 + h2 * 7.3) % 1.0                         # per-drop variation: brightness, wind slant, streak length
         sl = slant * (0.5 + 1.1 * ((h2 * 5.1 + h3 * 3.3) % 1.0))
-        x = x0 + (h1 * w2 - x0 + t * sl * sp) % w2
-        z = z0 + (h2 * w2 - z0) % w2
+        x = x0 + (h1 * w2 - x0 + t * sl * sp + ox_) % w2
+        z = z0 + (h2 * w2 - z0 + oz_) % w2
         c4(r_c, g_c, b_c, min(255, int(a * (0.35 + 0.9 * v_)) if v_ < 0.9 else int(a * 1.35)))
         v3(x, y, z)
         v3(x - sl * ln * sp / fall, y + ln * sp * (0.7 + 0.6 * v_), z)
