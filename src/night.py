@@ -564,7 +564,8 @@ class Night:
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0):
         """A 3D depth-tested headlight cone: a soft fan from the lamp forward; each ray stops at building walls."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
-        x0, z0 = x + ca * 0.15, y + sa * 0.15
+        x0, z0 = x - ca * 0.20, y - sa * 0.20                    # the cone's apex sits 20 cm behind the lamp, so it leaves the lens already spread
+        length += 0.35
         w_ = length * spread
         pts = []
         hilly = self.w.hilly
@@ -751,7 +752,8 @@ class Night:
         """Single focused 3D shadow-casting hero headlight beam: same cone shape, terrain-hugging light
         that casts crisp shadows behind buildings, cars, pedestrians, trees, and posts."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
-        x0, z0 = x + ca * 0.12, y + sa * 0.12
+        x0, z0 = x - ca * 0.20, y - sa * 0.20                    # apex 20 cm behind the lamp: the beam leaves the lens already spread
+        length += 0.32
         w_ = length * spread
         n_rays = HERO_BEAM_RAYS
         ground_y = self.w.ground_y
