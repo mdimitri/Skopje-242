@@ -50,8 +50,8 @@ worlds' street-view full meshes and captures share `lightmap.BUILDING_WIN_R`
 (2600 m) and the same fade, strength and deterministic window selection. The far
 ring is enabled for walking and driving in third-person chase view, as well as
 helicopters. Regular third person retains full meshes to 150 m and lite meshes
-to 337.5 m, then uses captured prisms to 600 m and sprites out to about 1100 m
-(1200 m clip range with the existing 100 m far-ring margin). Helicopters retain
+to 337.5 m, then uses captured prisms to 600 m and sprites out to the active
+view range (1000 m at night and 850 m by day). Helicopters retain
 the 1200 m sprite threshold and approximately 2500 m far ring (2600 m clip range).
 These are distance bands; chunk bounds and cached streamed meshes can overlap
 them. `main.py` sets `renderer.far_sprite` and `view_far` each frame, so switching

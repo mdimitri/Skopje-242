@@ -38,6 +38,7 @@ BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
+LIGHT_CARS_STREET = 40                                        # fewer overlapping traffic lights in the narrow chase-view frustum
 
 
 class Night:
@@ -338,10 +339,11 @@ class Night:
                     self._vel = (0.0, 0.0)
                     self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz)
             seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)]
-            if len(seen_) > LIGHT_CARS:                        # a crowd: lamps and beams only for the nearest ones (the rest are specks)
+            car_limit = LIGHT_CARS_STREET if street else LIGHT_CARS
+            if len(seen_) > car_limit:                          # a crowd: lamps and beams only for the nearest ones (the rest are specks)
                 tx_, tz_ = q.x, q.z
                 seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
-                del seen_[LIGHT_CARS:]
+                del seen_[car_limit:]
             tx_, tz_ = q.x, q.z
             now_ = time.monotonic()
             brk = self.__dict__.setdefault("_brk", {})              # traffic brake lights: lit after 0.15 s of braking, out after 0.6 s of not braking
