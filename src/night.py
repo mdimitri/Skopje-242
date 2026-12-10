@@ -872,8 +872,8 @@ class Night:
     def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
         if not GPU_BEAMS:
             return self._hero_beam(x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col)
-        gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
-        self._spot_add(x - ca * 0.20, y - sa * 0.20, lamp_y, ca, sa, a, length + 0.32, spread, gy0, col, obbs, circs, False)
+        bike = length < 30.0                                          # the player's own lamps: the same cones as every other vehicle (no car / person shadows)
+        self._beam_r(None, x, y, ca, sa, a, 10.0 if bike else 13.0, 0.30 if bike else 0.36, base_gy, lamp_y, col)
 
     def _beam_r(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190)):
         if not GPU_BEAMS:
@@ -996,7 +996,7 @@ class Night:
             hx, hy = x + ca * (head_x * 0.85), y + sa * (head_x * 0.85)
             if headlights:
                 if hero_sim is not None:
-                    obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
+                    obbs, circs = (None, None) if GPU_BEAMS else self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
                     self._hero_beam_r(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, obbs, circs, hc)
                 elif draw_beam:
                     self._beam_r(cam, hx, hy, ca, sa, a, 10.0, 0.30, bgy, lamp_y=lamp_y, col=hc)
@@ -1028,7 +1028,7 @@ class Night:
                     self._glow(cam, tx - rc * 0.06, ty - rs * 0.06, tail_y, 1.2 * ppm, (245, 248, 255), a * 1.1, bgy, True)
             return
         obbs = circs = None
-        if hero_sim is not None and headlights:
+        if hero_sim is not None and headlights and not GPU_BEAMS:
             obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 36.0)
         for s in (-1, 1):
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
