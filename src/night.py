@@ -33,7 +33,7 @@ NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow s
 BEAM_WIDEN = 1.0                                              # extra widening factor; the 20% widening is already in the spread values
 GPU_BEAMS = os.environ.get("SK242_GPU_BEAMS", "1") != "0"                # headlight beams as per-pixel spot lights in the world shaders (0: the old triangle fans)
 MAX_SPOTS = 16
-BEAM_LONG, BEAM_WIDE = 1.5, 1.35 / 1.5
+BEAM_LONG, BEAM_WIDE = 1.5, 1.35        # 1.35 = the 35% wider beam (0.9) made another 50% wider
 BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer than this to the player's car keep all their rays
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
