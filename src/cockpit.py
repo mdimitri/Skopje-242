@@ -314,7 +314,7 @@ def available_car(sim):
     if (cmp_ is not None and cmp_.bust is not None) or getattr(sim, "riding", None) is not None:
         return None
     car = sim.car if sim.mode == "car" else None
-    return car if car is not None and car.kind in INTERIORS and car.alive else None
+    return car if car is not None and car.kind in INTERIORS and car.kind not in vehicles.BIKES and car.alive else None
 
 
 def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False, reverse=False):

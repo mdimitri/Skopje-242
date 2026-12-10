@@ -787,7 +787,8 @@ class Renderer:
         self._put_car_cache(self.car_models, key, m)
         return m
 
-    LOD_PX = 245.0                        # a plain car shorter than this on screen is drawn as one model (front wheels straight)
+    LOD_PX = 245.0 / (3.0 if carmesh.ultra() else 1.0)  # a plain car shorter than this on screen is drawn as one model (front wheels
+    #                                                     straight, standard mesh); the detailed one is kept three times further out
 
     def car_lod(self, kind, color):
         key = (kind, color)

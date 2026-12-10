@@ -134,11 +134,21 @@ class FarView:
             for x, y, r, _k in T.tolist():
                 g = w.ground_y(x, y)
                 r = max(1.6, r)
-                h0, h1 = g + 1.2, g + 1.2 + 2.6 * r
-                ap = (x, h1, y)
-                b4 = [(x + r, h0, y), (x, h0, y + r), (x - r, h0, y), (x, h0, y - r)]
-                for j in range(4):
-                    tris.append((b4[j], b4[(j + 1) % 4], ap))
+                h0, h1 = g + 1.2, g + 1.2 + 2.4 * r         # a rounded crown (a 4-sided spike read as a box from above)
+                turn = (x * 7.3 + y * 3.1) % 6.2832
+                rings = [[(x + r * k * math.cos(turn + j * math.pi / 3 + o), h0 + (h1 - h0) * f, y + r * k * math.sin(turn + j * math.pi / 3 + o))
+                          for j in range(6)] for f, k, o in ((0.28, 0.95, 0.0), (0.72, 0.78, 0.52))]
+                lo, hi = rings
+                faces = []
+                for j in range(6):
+                    n_ = (j + 1) % 6
+                    faces += [((x, h0, y), lo[j], lo[n_]), (lo[j], hi[j], lo[n_]), (lo[n_], hi[j], hi[n_]), (hi[j], (x, h1, y), hi[n_])]
+                for fc in faces:
+                    p0, p1, p2 = (np.array(q) for q in fc)
+                    nr = np.cross(p1 - p0, p2 - p0)
+                    if nr @ ((p0 + p1 + p2) / 3 - (x, (h0 + h1) / 2, y)) < 0:      # all faces wound outwards
+                        fc = (fc[0], fc[2], fc[1])
+                    tris.append(fc)
                     cols.append(TREE)
                     uvs.append((PL, PL, PL))
         if not tris:

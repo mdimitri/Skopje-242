@@ -106,7 +106,7 @@ def plate_mounts(name):
 def _plate_mounts(name, detailed):
     """Light-gray trim plates at each body end: {front/rear x sign: (x, y, z, width, height)}."""
     if index().get(name, {}).get("built"):
-        return {}
+        return {1: (3.006, 0.85, 0.0, 0.55, 0.14)}          # the tanker cab's bumper plate (tankercab.py)
     body = load(name)[0]
     if not body:
         return {}

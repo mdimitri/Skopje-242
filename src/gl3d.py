@@ -1862,8 +1862,6 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
         else:
             name = V.IDS[kind]
             mounts = carmesh.plate_mounts(name) if carmesh.has(name) else None
-            if mounts and shift:
-                mounts = {side: (x + shift, y, z, pw, ph) for side, (x, y, z, pw, ph) in mounts.items()}
             plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift, mounts=mounts)
         rgba = np.full((len(plate), 4), 255, np.uint8)
         rgba[:, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
@@ -2727,7 +2725,8 @@ def bus_rear_model():
 
 def bus_bellows_arrays(bend):
     """The folds span the front and rear cross-sections at the given articulation angle."""
-    _, width, bottom, _, top = visual_dims(V.ARTIC_BUS)
+    _, width, _, _, top = visual_dims(V.ARTIC_BUS)
+    bottom = 0.34                                    # level with the lower edge of the body shell (no slot under the folds)
     hinge, gap = V.ARTIC_HINGE, _BUS_BELLOWS_HALF + _BUS_BELLOWS_OVERLAP
     c, s = math.cos(bend), math.sin(bend)
     rings = []
@@ -3069,9 +3068,23 @@ void main(){
 _gloss = {"on": False, "sh": None, "loc": None}
 
 
+def _car_fs():
+    """CAR_FS plus the headlight spots, so the paint and glass of a car catch the beams of other vehicles."""
+    chunk = BUMP_FN[BUMP_FN.index("uniform vec3 lampTint;"):BUMP_FN.index("// Real street-lamp light")]
+    fs = CAR_FS.replace("void main(){\n  vec4 base", chunk + "void main(){\n  vec4 base", 1)
+    lit = "base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38"
+    for old, new in (("  if (k <= 0.0) { finalColor = base; return; }",
+                      "  vec3 sl_ = spotInfo.x > 0.5 ? spotLight(wp, N) : vec3(0.0);\n"
+                      "  if (k <= 0.0) { finalColor = vec4(" + lit + ", base.a); return; }"),
+                     ("  finalColor = vec4(c, 1.0);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, 1.0);")):
+        assert old in fs
+        fs = fs.replace(old, new)
+    return fs
+
+
 def _gloss_shader():
     if _gloss["sh"] is None:
-        sh = rl.load_shader_from_memory(CAR_VS, CAR_FS)
+        sh = rl.load_shader_from_memory(CAR_VS, _car_fs())
         _gloss["sh"] = sh
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)

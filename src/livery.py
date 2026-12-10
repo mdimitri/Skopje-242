@@ -74,7 +74,7 @@ def plate_mesh(kind, colour, length, width, y0, shift=0.0, rear_only=False, moun
             x, y, centre_z, pw, ph = fallback_x + shift, y0 + 0.14, 0.0, fallback_w, fallback_h
         else:
             x, y, centre_z, mount_w, mount_h = mount
-            x += shift + normal * 0.006
+            x += shift + normal * 0.012
             pw, ph = min(0.55, mount_w * 0.98), min(0.12, mount_h * 0.96)
         z0, z1 = centre_z - pw / 2, centre_z + pw / 2
         quad(x, y - ph / 2, y + ph / 2, z0, z1, normal, (236, 237, 232), centre_z)

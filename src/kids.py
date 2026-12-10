@@ -167,7 +167,7 @@ class Kids:
         b[2] *= k
         b[3] *= k
         nx, ny = b[0] + b[2] * dt, b[1] + b[3] * dt
-        if math.hypot(nx - cx, ny - cy) > r or any(True for _ in self.sim.w.edges_near(nx, ny, 0.3)):
+        if math.hypot(nx - cx, ny - cy) > r or self._wall(nx, ny, 0.3):
             b[2], b[3] = -b[2] * 0.5, -b[3] * 0.5
         else:
             b[0], b[1] = nx, ny
@@ -176,6 +176,16 @@ class Kids:
             b[5] -= 9.8 * dt
             if b[4] <= 0:
                 b[4], b[5] = 0.0, (-b[5] * 0.45 if b[5] < -1.5 else 0.0)
+
+    def _wall(self, x, y, r):
+        """A wall within r of (x, y). edges_near returns everything in the grid cells around, near or not."""
+        for ax, ay, bx, by in self.sim.w.edges_near(x, y, r):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
+            if (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2 < r * r:
+                return True
+        return False
 
     def _step(self, p, tx, ty, dt, cx, cy, r):
         """Move a kid toward the wanted velocity (tx, ty): quick acceleration, turns to face the way it runs, never through a wall.
@@ -189,7 +199,7 @@ class Kids:
             p.vx = p.vy = 0.0
         else:
             nx, ny = p.x + p.vx * dt, p.y + p.vy * dt
-            if math.hypot(nx - cx, ny - cy) > r or any(True for _ in w.edges_near(nx, ny, 0.4)):
+            if math.hypot(nx - cx, ny - cy) > r or self._wall(nx, ny, 0.4):
                 p.vx = p.vy = 0.0                         # a wall or the yard's edge: stop, the game picks a new way
                 p.t = min(p.t, 0.0)
             else:
