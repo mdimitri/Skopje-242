@@ -31,6 +31,8 @@ def _hdr_target(w, h):
 
 FILMIC_FN = """
 uniform float darkK;
+uniform sampler2D bloomTex;     // quarter-res blurred light above the threshold (Bloom), added before tone mapping
+uniform float bloomK;           // 0 = off
 vec3 _aces(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
@@ -48,6 +50,7 @@ vec3 _cas(sampler2D tex, vec2 uv, vec2 px, vec3 c) {
 }
 vec3 _filmic(vec3 c, vec2 uv) {
     vec3 lin = pow(max(c, vec3(0.0)), vec3(2.2));
+    if (bloomK > 0.0) lin += texture(bloomTex, uv).rgb * bloomK;
     float ge = max(0.0, lin.g - max(lin.r, lin.b));
     lin.g -= ge * 0.14 * (1.0 - 0.6 * darkK);
     lin.r += ge * 0.05 * (1.0 - 0.6 * darkK);
@@ -254,6 +257,44 @@ void main() {
 }
 """
 
+# Bloom (HDR glow): bright pass + 13-tap downsample to half res, then a separable 9-tap Gaussian at quarter res; the result is added
+# in linear light inside _filmic, so lamps, headlights and the low sun glow instead of clipping. SK242_BLOOM=0 off, =k strength.
+BRIGHT_FS = """#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec2 px;                // source texel size
+uniform float thr;              // linear-light threshold
+out vec4 finalColor;
+vec3 lin(vec2 o) { return pow(max(texture(texture0, fragTexCoord + o * px).rgb, vec3(0.0)), vec3(2.2)); }
+void main() {
+    vec3 c = lin(vec2(0.0)) * 0.125
+           + (lin(vec2(-1.0, -1.0)) + lin(vec2(1.0, -1.0)) + lin(vec2(-1.0, 1.0)) + lin(vec2(1.0, 1.0))) * 0.125
+           + (lin(vec2(-2.0, 0.0)) + lin(vec2(2.0, 0.0)) + lin(vec2(0.0, -2.0)) + lin(vec2(0.0, 2.0))) * 0.0625
+           + (lin(vec2(-2.0, -2.0)) + lin(vec2(2.0, -2.0)) + lin(vec2(-2.0, 2.0)) + lin(vec2(2.0, 2.0))) * 0.03125;
+    float l = max(c.r, max(c.g, c.b));
+    float soft = clamp(l - thr + 0.25, 0.0, 0.5);          // soft knee 0.25 wide
+    float w = max(l - thr, soft * soft * 2.0) / max(l, 1e-4);
+    finalColor = vec4(min(c * w, vec3(32.0)), 1.0);
+}
+"""
+BLUR_FS = """#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec2 dir;               // one texel along the blur axis
+out vec4 finalColor;
+void main() {
+    vec3 c = texture(texture0, fragTexCoord).rgb * 0.227027;
+    c += (texture(texture0, fragTexCoord + dir * 1.384615).rgb + texture(texture0, fragTexCoord - dir * 1.384615).rgb) * 0.316216;
+    c += (texture(texture0, fragTexCoord + dir * 3.230769).rgb + texture(texture0, fragTexCoord - dir * 3.230769).rgb) * 0.070270;
+    finalColor = vec4(c, 1.0);
+}
+"""
+try:
+    BLOOM_K = float(os.environ.get("SK242_BLOOM", "0.35"))
+except ValueError:
+    BLOOM_K = 0.35
+BLOOM_THR = 1.0
+
 MARGIN = 2
 
 _orig_w, _orig_h, _orig_w2s = rl.get_screen_width, rl.get_screen_height, rl.get_world_to_screen
@@ -335,6 +376,9 @@ class Present:
         self.dof_rt = None               # half-res bokeh render texture (for >= 1080p)
         self.dof = None                  # (radius px at full defocus, focus m, near, far) for this frame, or None: off
         self.depth = 0                   # id of the depth texture attached to rt (0 until depth of field is first used)
+        self.bl = None                   # bloom buffers (half, quarter, quarter), float
+        self.blsh = None                 # (bright pass shader, blur shader, their uniform locations)
+        self.bl_locs = {}                # final shader id -> (bloomTex, bloomK) locations
         self.dest = (0.0, 0.0, 1.0, 1.0)
         self._u_v2 = rl.ffi.new("float[2]")
         self._u_v3 = rl.ffi.new("float[3]")
@@ -379,6 +423,10 @@ class Present:
             if self.dof_rt is not None:
                 rl.unload_render_texture(self.dof_rt)
                 self.dof_rt = None
+            if self.bl is not None:
+                for t_ in self.bl:
+                    rl.unload_render_texture(t_)
+                self.bl = None
             self.rt = _hdr_target(w, h)
             self.ui = rl.load_render_texture(w, h)
         self.shift = None
@@ -415,6 +463,57 @@ class Present:
         rl.begin_blend_mode(rl.BLEND_CUSTOM_SEPARATE)
         self.stage = 1
 
+    def _pass(self, src, dst, sh):
+        rl.begin_texture_mode(dst)
+        rl.begin_shader_mode(sh)
+        rl.draw_texture_pro(src.texture, rl.Rectangle(0, 0, src.texture.width, -src.texture.height),
+                            rl.Rectangle(0, 0, dst.texture.width, dst.texture.height), rl.Vector2(0, 0), 0.0, rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+
+    def _bloom(self):
+        """Blur the light above BLOOM_THR into the quarter-res buffer; returns it, or None when off or unsupported."""
+        if BLOOM_K <= 0.0 or self.rt.texture.format != rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16 or vw < 64 or vh < 64:
+            return None
+        if self.blsh is None:
+            try:
+                b, g = rl.load_shader_from_memory(self._VS, BRIGHT_FS), rl.load_shader_from_memory(self._VS, BLUR_FS)
+                ok = rl.is_shader_valid(b) and rl.is_shader_valid(g)
+            except Exception as e:  # noqa: BLE001 - bloom is optional
+                print(f"[present] bloom off: {e}")
+                ok = False
+            self.blsh = (b, g, rl.get_shader_location(b, "px"), rl.get_shader_location(b, "thr"), rl.get_shader_location(g, "dir")) if ok else False
+        if not self.blsh:
+            return None
+        if self.bl is None:
+            self.bl = (_hdr_target(vw // 2, vh // 2), _hdr_target(vw // 4, vh // 4), _hdr_target(vw // 4, vh // 4))
+            for t_ in self.bl:
+                rl.set_texture_filter(t_.texture, rl.TEXTURE_FILTER_BILINEAR)
+                rl.set_texture_wrap(t_.texture, rl.TEXTURE_WRAP_CLAMP)
+        b, g, lpx, lthr, ldir = self.blsh
+        a, q1, q2 = self.bl
+        self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
+        rl.set_shader_value(b, lpx, self._u_v2, rl.SHADER_UNIFORM_VEC2)
+        self._u_f[0] = BLOOM_THR
+        rl.set_shader_value(b, lthr, self._u_f, rl.SHADER_UNIFORM_FLOAT)
+        self._pass(self.rt, a, b)
+        qw, qh = 1.0 / q1.texture.width, 1.0 / q1.texture.height
+        for src, dst, dx, dy in ((a, q1, 1.0 / a.texture.width * 2.0, 0.0), (q1, q2, 0.0, qh), (q2, q1, qw * 2.0, 0.0), (q1, q2, 0.0, qh * 2.0)):
+            self._u_v2[0], self._u_v2[1] = dx, dy
+            rl.set_shader_value(g, ldir, self._u_v2, rl.SHADER_UNIFORM_VEC2)
+            self._pass(src, dst, g)
+        return q2.texture
+
+    def _bind_bloom(self, sh, tex):
+        """After begin_shader_mode(sh): the final pass adds `tex` (None: strength 0)."""
+        locs = self.bl_locs.get(sh.id)
+        if locs is None:
+            locs = self.bl_locs[sh.id] = (rl.get_shader_location(sh, "bloomTex"), rl.get_shader_location(sh, "bloomK"))
+        self._u_f[0] = BLOOM_K if tex is not None else 0.0
+        rl.set_shader_value(sh, locs[1], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+        if tex is not None:
+            rl.set_shader_value_texture(sh, locs[0], tex)
+
     def end(self, nearest, fxaa):
         """Close the buffer and draw it onto the window (call before end_drawing)."""
         if self.stage == 1:
@@ -422,6 +521,7 @@ class Present:
         rl.end_texture_mode()
         if vw <= 0 or vh <= 0:   # window minimised: nothing to draw
             return
+        bloom = self._bloom()
         flt = rl.TEXTURE_FILTER_POINT if nearest else rl.TEXTURE_FILTER_BILINEAR
         rl.set_texture_filter(self.rt.texture, flt)
         rl.clear_background(rl.BLACK)
@@ -484,6 +584,7 @@ class Present:
                 rl.begin_shader_mode(csh)
                 rl.set_shader_value_texture(csh, cloc["texture1"], depth_tex)
                 rl.set_shader_value_texture(csh, cloc["texture2"], self.dof_rt.texture)
+                self._bind_bloom(csh, bloom)
             else:
                 if self.dsh is None:
                     self.dsh = rl.load_shader_from_memory(self._VS, DOF_FS)
@@ -502,6 +603,7 @@ class Present:
                 rl.set_shader_value(sh, self.dloc["darkK"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
                 rl.begin_shader_mode(sh)
                 rl.set_shader_value_texture(sh, self.dloc["texture1"], depth_tex)
+                self._bind_bloom(sh, bloom)
         else:
             sh = self._shader()
             self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
@@ -511,6 +613,7 @@ class Present:
             self._u_f[0] = self.dark
             rl.set_shader_value(sh, self.loc_dk, self._u_f, rl.SHADER_UNIFORM_FLOAT)
             rl.begin_shader_mode(sh)
+            self._bind_bloom(sh, bloom)
         rl.draw_texture_pro(self.rt.texture, src, dst, rl.Vector2(0, 0), 0.0, rl.WHITE)
         rl.end_shader_mode()
         if self.stage == 1:

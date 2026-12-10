@@ -3,6 +3,7 @@ import math
 import random
 from functools import lru_cache
 
+import os
 import numpy as np
 
 import carmesh
@@ -46,6 +47,8 @@ def set_texture(model, tex):
 
 def free_model(model):
     if model is not None:
+        if model.meshCount:
+            SHADOW_PROXY.pop(model.meshes[0].vaoId, None)
         surfacepack.forget(model)
         rl.unload_model(model)
 
@@ -2749,7 +2752,40 @@ def car_scene_arrays(kind, color, dents=(), burnt=0.0, player=False, door=None):
 
 def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, scene=False, door=None):
     pos, uv, col = car_scene_arrays(kind, color, dents, burnt, player, door) if scene else car_arrays(kind, color, dents, burnt, player, steer_wheels)
-    return gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color))
+    m = gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color))
+    if m is not None and PROXY_ON:
+        key = (kind, player, scene, door)
+        px = _PROXY_BY_KIND.get(key, False)
+        if px is False:
+            q = shadow_proxy_arrays(pos)
+            px = _PROXY_BY_KIND[key] = make_model(q, np.zeros((len(q), 2), np.float32), np.full((len(q), 4), 255, np.uint8)) if len(q) else None
+        if px is not None:
+            SHADOW_PROXY[m.meshes[0].vaoId] = px
+    return m
+
+
+# ------------------------------------------------------------------ low-poly shadow proxies: the projected car shadow draws ~1.3K instead of ~4.4K triangles
+# One proxy per car kind (colour and dents don't change the silhouette enough to matter), built once (~7 ms) and kept for the session.
+PROXY_ON = os.environ.get("SK242_SHADOW_PROXY") != "0"
+SHADOW_PROXY = {}                # car model's VAO id -> its proxy model (render._proj_shadow looks it up)
+_PROXY_BY_KIND = {}
+
+
+def shadow_proxy_arrays(pos, cell=0.14):
+    """Vertex clustering: snap vertices to a `cell` m grid, move each cluster to its mean, drop collapsed and duplicate triangles.
+    The silhouette stays within one cell of the real mesh, which is all a flat projected shadow shows."""
+    p = np.asarray(pos, np.float32).reshape(-1, 3)
+    p = p[:len(p) - len(p) % 3]
+    if not len(p):
+        return p
+    _, inv = np.unique(np.floor(p / cell).astype(np.int64), axis=0, return_inverse=True)
+    inv = inv.ravel()
+    cnt = np.bincount(inv)
+    cen = np.stack([np.bincount(inv, p[:, i]) / cnt for i in range(3)], 1).astype(np.float32)
+    t = inv.reshape(-1, 3)
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    _, first = np.unique(np.sort(t, 1), axis=0, return_index=True)
+    return cen[t[np.sort(first)].ravel()]
 
 
 def car_material_variant(kind, color):

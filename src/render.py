@@ -583,6 +583,9 @@ class Renderer:
                       e * gx, 1.0 - e, e * gz, e * C,
                       -e * sz * gx, e * sz, 1.0 - e * sz * gz, -e * sz * C,
                       0.0, 0.0, 0.0, 1.0)
+        px = gl3d.SHADOW_PROXY.get(m.meshes[0].vaoId) if m.meshCount else None
+        if px is not None:                                     # low-poly stand-in with the same silhouette (gl3d.shadow_proxy_arrays)
+            m = px
         old = _keep(m.transform)
         m.transform = rl.matrix_multiply(M, S)
         sh = _flat_shader()
