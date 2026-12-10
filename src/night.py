@@ -452,6 +452,10 @@ class Night:
         """Every lamp of the 1 km window around the view goes to the shaders through lampgrid's cell grid (rebuilt when the view moves 200 m)."""
         if not gl3d.LAMPGRID_ON:
             return
+        boards = getattr(self.w, "billboards", None)
+        nb = len(boards.items) if boards is not None else 0
+        if self.__dict__.get("_lg_arr") is not None and nb != self.__dict__.get("_lg_nb", 0):
+            self._lg_arr = self._lg_c = None                     # the billboards were placed after the lamps were gathered
         c = self.__dict__.get("_lg_c")
         if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
             return
@@ -467,6 +471,15 @@ class Night:
                         r_ += max(0.0, base - self.w.th(x, y))
                     pos.append((x, hgt, y))
                     rr.append(r_)
+            if boards is not None:                               # billboards and shop windows throw light on the pavement in front of them
+                for b in boards.items:
+                    if b.mount == "shop":
+                        pos.append((b.x + b.nx * 0.8, b.ground + b.base + b.height * 0.5, b.z + b.nz * 0.8))
+                        rr.append(4.0 + 0.5 * b.width)
+                    else:
+                        pos.append((b.x + b.nx * 1.0, b.ground + b.base + b.height + 0.4, b.z + b.nz * 1.0))
+                        rr.append(min(16.0, 8.0 + 0.4 * b.width))
+            self._lg_nb = nb
             self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32))
         import lampgrid
         grid, data, origin = lampgrid.build(self._lg_arr[0], self._lg_arr[1], fx, fz)
