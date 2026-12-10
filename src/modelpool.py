@@ -22,7 +22,8 @@ def _job(spec):
     if kind == "car":
         return gl3d.car_scene_arrays(spec[1], spec[2])
     if kind == "carlod":                                   # front wheels in the body (straight): one draw call for a distant car
-        return gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False)
+        with gl3d.carmesh.standard():                      # too small on screen to show the detailed mesh
+            return gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False)
     if kind == "trailer":
         return gl3d.trailer_arrays(False, spec[1], spec[2])
     if kind == "carbody":

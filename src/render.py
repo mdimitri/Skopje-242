@@ -10,6 +10,7 @@ import raylib as RL            # the raw cffi functions: no per-call argument co
 
 import actors
 import birdart
+import carmesh
 import characterart
 import fx
 import gl3d
@@ -398,7 +399,7 @@ class Renderer:
             self._ov_model = m
 
     # ---------------------------------------------------------------- models
-    _CAR_CACHE_MAX = 1200
+    _CAR_CACHE_MAX = 500 if carmesh.ultra() else 1200       # a detailed car is about 1 MB of video memory
     _DOOR_CACHE_MAX = 16
 
     def _want_model(self, key, spec):
@@ -797,7 +798,8 @@ class Renderer:
         self._want_model(("carlod",) + key, ("carlod",) + key)
         if modelpool._EX is None and self._built < self.BUILD_BUDGET:
             self._built += 1
-            m = gl3d.car_model(kind, color, (), 0.0, False, False)
+            with carmesh.standard():
+                m = gl3d.car_model(kind, color, (), 0.0, False, False)
             self._put_car_cache(self.car_lods, key, m)
         return m
 

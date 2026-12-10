@@ -10,6 +10,7 @@ Pure numpy.
 import json
 import os
 import struct
+from contextlib import contextmanager
 from functools import lru_cache
 
 import numpy as np
@@ -18,8 +19,27 @@ import cardoors
 import tankercab
 
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "cars")
+ULTRA_DIR = DIR + "_ultra"             # detailed meshes of the "ultra" car quality, same file names and node names
+_standard = 0
 SHADE_MAX = 1.07                       # a paint vertex colour of 1.0 stands for this much of the body colour
 TAG = {"paint": 1.0, "glass": 2.0}     # uv.x for the gloss shader; everything else is matte (0)
+
+
+def ultra():
+    """Whether the detailed meshes are in use: the car quality setting (main.py puts it in the environment, so the model
+    workers see it too), except inside `standard()`."""
+    return not _standard and os.environ.get("SK242_CAR_ULTRA") == "1"
+
+
+@contextmanager
+def standard():
+    """Build with the plain meshes: cars too small on screen to show the detail."""
+    global _standard
+    _standard += 1
+    try:
+        yield
+    finally:
+        _standard -= 1
 
 
 @lru_cache(maxsize=None)
@@ -36,14 +56,21 @@ def has(name):
     return name in index()
 
 
-@lru_cache(maxsize=None)
 def load(name):
+    return _load(name, ultra())
+
+
+@lru_cache(maxsize=None)
+def _load(name, detailed):
     """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 (N,3))], wheels = [(hub (3,), positions,
     colours)], normals = one (N,3) array or None per body entry."""
     if index()[name].get("built"):                   # the tanker's cab is made from primitives; it borrows the semi's wheels
         donor = load("Tir Rinfuz")[1]
         return tankercab.build([next((p, c) for hub, p, c in donor if hub[2] * s > 0) for s in (-1, 1)])
-    with open(os.path.join(DIR, index()[name]["key"] + ".glb"), "rb") as f:
+    path = os.path.join(ULTRA_DIR, index()[name]["key"] + ".glb")
+    if not (detailed and os.path.exists(path)):
+        path = os.path.join(DIR, index()[name]["key"] + ".glb")
+    with open(path, "rb") as f:
         data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
     gltf, blob = json.loads(data[20:20 + size]), data[28 + size:]
@@ -71,8 +98,12 @@ def load(name):
     return body, wheels, normals
 
 
-@lru_cache(maxsize=None)
 def plate_mounts(name):
+    return _plate_mounts(name, ultra())
+
+
+@lru_cache(maxsize=None)
+def _plate_mounts(name, detailed):
     """Light-gray trim plates at each body end: {front/rear x sign: (x, y, z, width, height)}."""
     if index().get(name, {}).get("built"):
         return {}
@@ -163,8 +194,12 @@ def _rgba(col):
 STRIPE_GAP, STRIPE_EDGE = 0.042, 0.150        # racing stripes: from and to, as shares of the car's width, either side
 
 
-@lru_cache(maxsize=256)
 def cut(name, planes):
+    return _cut(name, planes, ultra())
+
+
+@lru_cache(maxsize=256)
+def _cut(name, planes, detailed):
     """The body with its triangles split along `planes` [(nx, ny, nz, c)], so that paint zones, stripes and door openings
     have straight edges: [(material, positions, colours, normals or None)]."""
     body, _, normals = load(name)

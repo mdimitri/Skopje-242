@@ -7,6 +7,7 @@ import os
 import numpy as np
 
 import carmesh
+import wheels
 import carwear
 import livery
 import characterart
@@ -1330,6 +1331,8 @@ def _apc_lo(x, y, s, d=0.012):
 def _apc_wheel(cx, cy, cz, face=0, R=0.60, wd=0.42):
     """BTR-80 wheel, axis along z: tall KI-80 off-road tyre with staggered tread lugs, deep sidewall, small green hub with the
     tyre-inflation cap.  Returns (verts, colours) like _cyl."""
+    if carmesh.ultra():
+        return wheels.apc_wheel(cx, cy, cz, face, R, wd, A_ARMY)
     vs, cs = [], []
     tyre, side, hub, dark = np.array((30, 30, 30), np.float32), np.array((38, 38, 37), np.float32), A_ARMY * 1.04, np.array((39, 42, 33), np.float32)
     n = 28

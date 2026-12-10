@@ -262,6 +262,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (2, Row("choice", TXT("menu.0063"), "character_detail", S.CHARACTER_DETAIL, note=TXT("menu.0064"))),
         (2, Row("choice", TXT("menu.0065"), "material_pack", S.MATERIAL_PACKS, note=TXT("menu.0066"))),
         (2, H("Возила и камера ефекти")),
+        (2, Row("choice", "Квалитет на возила", "car_quality", S.CAR_QUALITY, note="Ултра: подетални каросерии и гуми; се применува по рестарт на играта")),
         (2, Row("toggle", "Сјајни возила", "car_gloss", note="рефлексии на стаклата и металик боја; исклучено = без рефлексии")),
         (2, Row("toggle", "Одблесоци на мокро", "wet_glints", note="светилките и фаровите се огледуваат во мокар асфалт, бари и реката ноќе")),
         (2, Row("slider", "Јачина на сјајот", "car_gloss_k", lo=0.0, hi=2.0, fmt=pct, note="100% е нормално")),
