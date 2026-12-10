@@ -995,13 +995,15 @@ class Renderer:
                     if b.model is not None:
                         gl3d.free_model(b.model)
                         b.model = None
-                    b.model = gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(b.kind, b.color))
+                    b.model = gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(b.kind, b.color)),
+                                                (b.kind, "body"), arrs[0])
                     self._own[id(b)] = b
                     uploaded += 1
                 continue
             store = self.car_models if kind == "car" else self.car_lods
             if store.get(k) is None:
-                self._put_car_cache(store, k, gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(*k)))
+                self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(*k)),
+                                                                (k[0], kind), arrs[0]))
                 uploaded += 1
 
     def prepare_far(self, cam, H):
