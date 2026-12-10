@@ -71,6 +71,57 @@ class Night:
         self.active = False                            # prepare() queued lights for this frame
         self.lamp_r = {}
         self.lamp_height = {}
+        self.doors = self._door_lights()
+
+    def _door_lights(self):
+        """One entrance lamp per building (two on big ones), on the wall that faces the nearest street lamp, so side streets are not pitch dark:
+        [(x, y up, z, reach)]. The map has no door positions, so this is a guess in the same spirit as tools/footpaths.py's door spurs."""
+        out = []
+        if os.environ.get("SK242_DOORS") == "0":
+            return out
+        w, cells = self.w, self.cells
+        for b in getattr(w, "buildings", ()):
+            ring = b["ring"]
+            if b.get("area", 0.0) < 120.0 or len(ring) < 3:
+                continue
+            cx = sum(p[0] for p in ring) / len(ring)
+            cy = sum(p[1] for p in ring) / len(ring)
+            lamp, bd = None, 3600.0
+            gx, gy = int(cx // CELL), int(cy // CELL)
+            for ix in (gx - 1, gx, gx + 1):
+                for iy in (gy - 1, gy, gy + 1):
+                    for lx, ly, _ in cells.get((ix, iy), ()):
+                        d = (lx - cx) ** 2 + (ly - cy) ** 2
+                        if d < bd:
+                            lamp, bd = (lx, ly), d
+            edges = []
+            for i in range(len(ring)):
+                p, q = ring[i], ring[(i + 1) % len(ring)]
+                L = math.hypot(q[0] - p[0], q[1] - p[1])
+                if L < 4.0:
+                    continue
+                mx, my = (p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5
+                nx, ny = (q[1] - p[1]) / L, -(q[0] - p[0]) / L
+                if nx * (mx - cx) + ny * (my - cy) < 0.0:
+                    nx, ny = -nx, -ny
+                face = 0.0
+                if lamp is not None:
+                    dl = math.hypot(lamp[0] - mx, lamp[1] - my) or 1.0
+                    face = (nx * (lamp[0] - mx) + ny * (lamp[1] - my)) / dl
+                edges.append((face + 0.02 * min(L, 30.0), mx, my, nx, ny))
+            if not edges:
+                continue
+            edges.sort(reverse=True)
+            picks = [edges[0]]
+            if b["area"] >= 900.0:
+                for e in edges[1:]:
+                    if math.hypot(e[1] - picks[0][1], e[2] - picks[0][2]) > 10.0:
+                        picks.append(e)
+                        break
+            for _, mx, my, nx, ny in picks:
+                x, y = mx + nx * 0.7, my + ny * 0.7
+                out.append((x, w.ground_y(x, y) + 2.6, y, 6.0))
+        return out
 
     def _seen(self, cam, x, z, y):
         """False when a building wall stands between the camera and the point (x, height y, z)."""
@@ -447,7 +498,7 @@ class Night:
         cx_, cz_ = cam.position.x, cam.position.z
         cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
-        gl3d.set_lamps(out, 1.35 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
+        gl3d.set_lamps(out, 1.5 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
     def _lamp_grid(self, fx, fz):
         """Every lamp of the 1 km window around the view goes to the shaders through lampgrid's cell grid (rebuilt when the view moves 200 m)."""
@@ -461,7 +512,7 @@ class Night:
         if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
             return
         if self.__dict__.get("_lg_arr") is None:
-            pos, rr = [], []
+            pos, rr, wt = [], [], []
             for cell in self.cells.values():
                 for x, y, base in cell:
                     hgt = self.lamp_height.get((x, y))
@@ -472,18 +523,25 @@ class Night:
                         r_ += max(0.0, base - self.w.th(x, y))
                     pos.append((x, hgt, y))
                     rr.append(r_)
+                    wt.append(1.0)
+            for x, hgt, y, r_ in self.doors:
+                pos.append((x, hgt, y))
+                rr.append(r_)
+                wt.append(0.45)
             if boards is not None:                               # billboards and shop windows throw light on the pavement in front of them
                 for b in boards.items:
                     if b.mount == "shop":
                         pos.append((b.x + b.nx * 0.8, b.ground + b.base + b.height * 0.5, b.z + b.nz * 0.8))
                         rr.append(4.0 + 0.5 * b.width)
+                        wt.append(0.5)
                     else:
                         pos.append((b.x + b.nx * 1.0, b.ground + b.base + b.height + 0.4, b.z + b.nz * 1.0))
                         rr.append(min(16.0, 8.0 + 0.4 * b.width))
+                        wt.append(0.5)
             self._lg_nb = nb
-            self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32))
+            self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32), np.asarray(wt, np.float32))
         import lampgrid
-        grid, data, origin = lampgrid.build(self._lg_arr[0], self._lg_arr[1], fx, fz)
+        grid, data, origin = lampgrid.build(self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2])
         gl3d.set_lamp_grid(grid, data, origin, lampgrid.CELL)
         self._lg_c = (fx, fz)
 

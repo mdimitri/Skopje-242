@@ -3991,7 +3991,7 @@ def _lamp_textures():
     global LAMP_GRID_TEX, LAMP_DATA_TEX
     if LAMP_GRID_TEX is None:
         import lampgrid
-        for rows_, cols_, name in ((lampgrid.N, lampgrid.N, "g"), (8, lampgrid.DATA_W, "d")):
+        for rows_, cols_, name in ((lampgrid.N, lampgrid.N * 2, "g"), (8, lampgrid.DATA_W, "d")):
             img = rl.gen_image_color(cols_, rows_, rl.BLACK)
             rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32)
             tex = rl.load_texture_from_image(img)
@@ -4019,7 +4019,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_state["gi"] = (0.0, 0.0, 1.0, 0.0)
     else:
         g, d = _lamp_textures()
-        ga = np.ascontiguousarray(np.asarray(grid, np.float32).transpose(1, 0, 2))      # texture rows = z, columns = x
+        ga = np.ascontiguousarray(np.asarray(grid, np.float32).transpose(1, 0, 2))      # texture rows = z, two texels (8 lamp ids) per x column
         rl.update_texture(g, ffi.cast("void *", ffi.from_buffer("float[]", ga)))
         full = np.zeros((8, data.shape[1], 4), np.float32)
         full[:min(8, data.shape[0])] = data[:8]
@@ -4102,7 +4102,7 @@ uniform vec3 SUNL;      // unit vector towards the sun (moves with the game cloc
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
 uniform vec3 SUNCOL;    // sun colour temperature (deep orange-red at sunset to crisp white at midday)
 uniform sampler2D texture3;     // sun shadow map: depth packed into red + green, seen from the sun
-uniform sampler2D texture6;     // lamp grid (lampgrid.py): per cell the ids of the 4 lamps that reach it, -1 = none
+uniform sampler2D texture6;     // lamp grid (lampgrid.py): per cell the ids of the 8 lamps that matter most there (two texels per cell), -1 = none
 uniform sampler2D texture7;     // lamp data: x, y, z, reach, one texel per lamp
 uniform vec4 lampGridInfo;      // x, y = window origin (m), z = 1 / cell size, w = cells per side (0 = grid off)
 uniform mat4 lightVP;
@@ -4153,16 +4153,17 @@ vec3 spotLight(vec3 p, vec3 n){
   }
   return acc / max(lampTint, vec3(0.06));
 }
-float lampKnee(float a){ return a / (1.0 + 0.6 * a); }          // soft shoulder: the middle under a lamp no longer blasts, the wide tail stays
+float lampKnee(float a){ return a / (1.0 + 0.4 * a); }          // soft shoulder: the middle under a lamp no longer blasts, the wide tail stays
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
   if (lampGridInfo.w > 0.5) {
     vec2 g = (p.xz - lampGridInfo.xy) * lampGridInfo.z;
     if (g.x >= 0.0 && g.y >= 0.0 && g.x < lampGridInfo.w && g.y < lampGridInfo.w) {
-      vec4 ids = texelFetch(texture6, ivec2(g), 0);
-      for (int k = 0; k < 4; k++) {
-        float id = ids[k];
+      vec4 ids0 = texelFetch(texture6, ivec2(int(g.x) * 2, int(g.y)), 0);
+      vec4 ids1 = texelFetch(texture6, ivec2(int(g.x) * 2 + 1, int(g.y)), 0);
+      for (int k = 0; k < 8; k++) {
+        float id = k < 4 ? ids0[k & 3] : ids1[k & 3];
         if (id < -0.5) break;
         int ii = int(id + 0.5);
         vec4 L4 = texelFetch(texture7, ivec2(ii & 1023, ii >> 10), 0);
@@ -4269,7 +4270,8 @@ float sunShadow(vec3 p, vec3 n){
 float ambK(){
   float e = SUNL.y;
   float f = mix(1.0, 0.5, smoothstep(-0.12, 0.02, e));
-  return mix(f, 0.75, smoothstep(0.08, 0.8, e));
+  f = mix(f, 0.75, smoothstep(0.08, 0.8, e));
+  return mix(f, 1.0, clamp(hazeInfo.z, 0.0, 1.0));              // at night SUNL is the moon: the night pass decides, nothing changes
 }
 vec3 shade(vec3 c, float s){                                  // shadow = lit by sky only: cool blue, deepening to violet and darker as the sun sinks
   float low = clamp(1.0 - SUNL.y * 2.2, 0.0, 1.0) * (1.0 - 0.8 * hazeInfo.z);

@@ -5,13 +5,13 @@ import numpy as np
 
 CELL = 8.0
 N = 128                      # cells per side: a 1024 m window around the camera
-SLOTS = 4                    # lamps per cell (RGBA of one texel)
+SLOTS = 8                    # lamps per cell (two RGBA texels side by side)
 DATA_W = 1024                # lamp-data texture width (one texel per lamp: x, y, z, reach)
 MAX_LAMPS = DATA_W * 8
 
 
-def build(pos, reach, cx, cz):
-    """pos: (M, 3) float lamp bulb positions (x, y up, z), reach: (M,) metres. Returns (grid (N, N, SLOTS) float32 of lamp ids / -1,
+def build(pos, reach, cx, cz, weight=None):
+    """pos: (M, 3) float lamp bulb positions (x, y up, z), reach: (M,) metres, weight: (M,) how much a light matters when a cell is full (street lamps 1, entrance lamps less). Returns (grid (N, N, SLOTS) float32 of lamp ids / -1,
     data (rows, DATA_W, 4) float32, origin (ox, oz)). The window is centred on (cx, cz) and snapped to whole cells."""
     half = N * CELL * 0.5
     ox = np.floor((cx - half) / CELL) * CELL
@@ -19,6 +19,7 @@ def build(pos, reach, cx, cz):
     grid = np.full((N, N, SLOTS), -1.0, np.float32)
     pos = np.asarray(pos, np.float32).reshape(-1, 3)
     reach = np.asarray(reach, np.float32)
+    weight = np.ones(len(reach), np.float32) if weight is None else np.asarray(weight, np.float32)
     if len(pos):
         rmax = float(reach.max())
         keep = np.nonzero((pos[:, 0] > ox - rmax) & (pos[:, 0] < ox + N * CELL + rmax)
@@ -33,6 +34,7 @@ def build(pos, reach, cx, cz):
     if len(keep):
         data[:len(keep), :3] = pos[keep]
         data[:len(keep), 3] = reach[keep]
+        lw = weight[keep]
         lx, lz, lr = pos[keep, 0], pos[keep, 2], reach[keep]
         ci = np.floor((lx - ox) / CELL).astype(np.int64)
         cj = np.floor((lz - oz) / CELL).astype(np.int64)
@@ -53,7 +55,8 @@ def build(pos, reach, cx, cz):
             ii, jj = np.concatenate(cell_i), np.concatenate(cell_j)
             l, d2 = np.concatenate(lamp_id), np.concatenate(dist2)
             cid = ii * N + jj
-            o = np.lexsort((d2, cid))
+            gain = np.clip(1.0 - d2 / (lr[l] ** 2), 0.0, 1.0) ** 2 * lw[l]      # what the light adds at the cell centre, weighted: the biggest first
+            o = np.lexsort((-gain, cid))
             cid, ii, jj, l = cid[o], ii[o], jj[o], l[o]
             first = np.r_[0, np.nonzero(np.diff(cid))[0] + 1]
             start = np.repeat(first, np.diff(np.r_[first, len(cid)]))
