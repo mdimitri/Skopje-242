@@ -332,6 +332,12 @@ def react(kind, arch, sim, base, rng=random):
     """Hit / panic / fight / KO lines filtered by the language level, with more insults when aggressive."""
     lang = getattr(sim, "lang", 1)
     aggro = getattr(sim, "aggro", 1)
+    if kind == "fight" and rng.random() < 0.65:
+        try:
+            import vehicles
+            return peds_lines.fight_extra(vehicles.PED_IDS[arch], lang, rng)
+        except (IndexError, KeyError):
+            pass
     try:
         import vehicles
         b = bible_lines.react(kind, vehicles.PED_IDS[arch], lang, rng)

@@ -40,7 +40,7 @@ HEAT_MAX = 1400.0
 EVADE_S = (0, 16, 26, 38, 54, 72, 95)                            # seconds out of sight (and not cornered) before the stars go
 SIGHT_M = (0, 55, 65, 75, 85, 95, 105)                           # how far an officer sees you (less at night)
 HELI_SIGHT = 130.0
-LOSE_S = 3.5                                                     # seconds without a sighting before the stars start to flash
+LOSE_S = 2.4                                                     # seconds without a sighting before the stars start to flash
 CORNER_M = 32.0                                                  # an officer this close stops the evade clock
 # (patrol cars, special vans, army trucks, БТР, helicopters, roadblocks) wanted at once per star level
 PLAN = {1: (2, 0, 0, 0, 0, 0), 2: (4, 0, 0, 0, 0, 0), 3: (5, 0, 0, 0, 1, 1), 4: (5, 2, 0, 0, 1, 2), 5: (4, 2, 2, 0, 2, 2), 6: (4, 2, 3, 1, 2, 3)}
@@ -48,12 +48,12 @@ ROLES = ("patrol", "van", "army", "apc")
 CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
 BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
 HP = {"patrol": 150.0, "van": 240.0, "army": 260.0, "block": 170.0}
-FOOT_SPEED = {"patrol": 5.5, "van": 5.9, "army": 5.7, "block": 0.0}
+FOOT_SPEED = {"patrol": 6.4, "van": 6.7, "army": 6.5, "block": 0.0}
 # role -> (weapon name for the sound, damage per hit, seconds between shots, range m, spread rad, shots per burst, pause after a burst s)
 GUN = {"patrol": ("pistol", 7.0, 1.5, 34.0, 0.09, 1, 0.0), "van": ("pistol", 7.0, 1.0, 38.0, 0.10, 2, 2.0),
        "army": ("pistol", 8.0, 0.9, 45.0, 0.08, 2, 2.0), "block": ("pistol", 7.0, 1.5, 36.0, 0.09, 1, 0.0)}
 BULLET_SPEED = 24.0                                              # police / army pistol rounds are slow enough to see coming and step out of (m/s; the player's are 38)
-CRUISE = (0.0, 20.0, 24.0, 27.0, 30.0, 31.0, 32.0)               # top cruising speed of a chasing car per star (m/s)
+CRUISE = (0.0, 23.0, 26.0, 29.0, 32.0, 34.0, 36.0)               # top cruising speed of a chasing car per star (m/s)
 
 # crime -> (heat, needs a witness, loud: heard from afar).  Texts in the banner when the star count rises are below.
 CRIMES = {"assault": (12.0, True, False), "ko": (14.0, True, False), "kill": (45.0, True, False), "gunfire": (14.0, False, True),
@@ -689,6 +689,8 @@ class Wanted:
         lines = (ARMY_SHOUT if army else SHOUT).get(key) or SHOUT[key]
         if not army and key in street_speech.ORDERS:
             lines += street_speech.ORDERS[key][getattr(self.sim, "lang", 1)]
+        if key == "arrest" and not army and getattr(self.sim, "lang", 1) >= 2:
+            lines += street_speech.ARREST
         self._shout_t = self.t + 2.0
         self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best), cop=True)
 
@@ -745,7 +747,7 @@ class Wanted:
                 self._leave(extra)
             if self._count(role) < need[i] and self.t >= self._spawn_t:
                 if self._spawn_car(role, me):
-                    self._spawn_t = self.t + 1.1
+                    self._spawn_t = self.t + 0.7
                     break
         if self._count("heli") > need[4]:
             self._leave(next(u for u in reversed(self.units) if u.role == "heli" and u.state != "leave"))
@@ -753,7 +755,7 @@ class Wanted:
             self._heli_t = self.t + 6.0
             self._spawn_heli(me)
         if self.state == "pursuit" and me.car is not None and me.speed > 6.0 and self._count("block") < need[5] and self.t >= self._block_t:
-            self._block_t = self.t + 12.0
+            self._block_t = self.t + 8.0
             self._spawn_block(me)
 
     def _on_screen(self, x, y, margin=25.0):
@@ -983,7 +985,7 @@ class Wanted:
         role = "army" if army else "patrol"
         nx, ny = -ey, ex
         width = e["w"]
-        n = max(2, min(4, int(math.ceil(width / 4.0))))
+        n = max(2, min(6, int(math.ceil(width / 2.6))))
         u = Unit("block", None)
         u.inside, u.centre = 0, (x, y)
         away = 1.0 if (ex * me.vx + ey * me.vy) > 0 else -1.0            # which way along the road the player comes from is the other way
@@ -1220,7 +1222,7 @@ class Wanted:
         u.clear = d < 90.0 and not crosses_wall(sim.w, b.x, b.y, gx, gy) and (me.car is None or me.car.az is None or b.az is None or abs(me.car.az - b.az) < 3.0)
         direct = pursuing and u.clear and d < 75.0
         u.jam_t = u.jam_t + dt if pursuing and u.inside and b.speed < 1.5 and d < 110.0 and me.speed < 8.0 else 0.0
-        if u.jam_t > 3.5:                                       # stuck in a queue close to you: out and on foot
+        if u.jam_t > 2.2:                                       # stuck in a queue close to you: out and on foot
             self._deploy(u)
             return
         # on foot, close enough: stop and get out (and a stopped car: the officers come to take you out of it)

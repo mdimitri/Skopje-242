@@ -728,7 +728,7 @@ def _pose(index, tier, frame):
 
     cpr_k = frame - CPR_BASE if CPR_BASE <= frame < CPR_BASE + 4 else -1
     riding = 70 <= frame <= 71
-    seated = frame == 13 or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
+    seated = frame in (13, 14) or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
     air = frame == 16
     punch, kick = frame == 4 or punch_k >= 0, frame == 5 or kick_k >= 0
     wave = travel = 0.
@@ -886,6 +886,9 @@ def _pose(index, tier, frame):
             stride, knee = (-16., 20.) if side == -1 else (14., 16.)
             spread = (14., 4., -2., 8.)[snip_k]
             upper, elbow = -66., -38. - spread
+        elif seated and frame == 14:
+            stride, knee = ((18., 36.) if side == -1 else (-8., 20.))
+            upper, elbow = -5., -18.
         elif wstance is not None:
             if not (walk or run):
                 # Braced combat stance when standing still with a firearm/launcher
@@ -1003,7 +1006,7 @@ def mesh(arch, tone, frame, skin, tier):
 
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
-    ground = min(soles) if frame not in (13, 16, 17, 70, 71, 440, 441, 442, 443) and not 60 <= frame <= 67 else 0.
+    ground = min(soles) if frame not in (13, 14, 16, 17, 70, 71, 440, 441, 442, 443) and not 60 <= frame <= 67 else 0.
     # Cap upward sole-grounding during run/walk so peak-stride flight keeps the torso steady instead of bobbing down
     is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
                  or 30 <= frame <= 37 or 110 <= frame <= 117 or 8 <= frame <= 11

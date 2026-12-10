@@ -1017,9 +1017,10 @@ class World:
                 self.tree_state[k] = (1, now)
                 import treegen
                 r, kind = self.tree_info(e[0], e[1])
-                sp, v, yaw, sc, _t = treegen.pick(e[0], e[1], r, kind)
+                sp, v, yaw, sc, tint = treegen.pick(e[0], e[1], r, kind)
                 hh, rr = treegen.extent(sp, v)
-                self.shedding[k] = (e[0], e[1], sp, v, yaw, sc, now, hh, rr, treegen.leaf_col(e[0], e[1], r, kind))   # drawn on its own while the leaves go
+                self.shedding[k] = (e[0], e[1], sp, v, yaw, sc, now, hh, rr,
+                                    treegen.leaf_col(e[0], e[1], r, kind), tint)   # drawn on its own while the leaves go
                 return "shed"
         elif st[0] == 1 and impact > 6.0 and now - st[1] > 0.8:
             return "fall"
@@ -1120,13 +1121,13 @@ class World:
             self.shedding.pop((e[0], e[1]), None)
             import treegen
             r, kind = self.tree_info(e[0], e[1])
-            sp, v, yaw, sc, _tint = treegen.pick(e[0], e[1], r, kind)
+            sp, v, yaw, sc, tint = treegen.pick(e[0], e[1], r, kind)
             if fall is None:
                 a = (int(e[0] * 13 + e[1] * 7) % 628) / 100.0
                 fall = (math.cos(a), math.sin(a))
             else:
                 fall = direction
-            self.fallen.append((e[0], e[1], sp, v, yaw, sc, fall[0], fall[1], now, bare))
+            self.fallen.append((e[0], e[1], sp, v, yaw, sc, fall[0], fall[1], now, bare, tint))
         self.broken_ver += 1
 
     def _synth_signal_posts(self, pg, th):

@@ -1503,7 +1503,7 @@ class Renderer:
             fl = getattr(w, "fallen", None)
             if fl and gl3d.tree_pack() is not None:                   # trees knocked over: they tip about their foot, then lie there
                 now_ = time.monotonic()
-                for fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_ in fl:
+                for fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_, tint_ in fl:
                     if not self._in(fx_, fy_, rect, 8.0):
                         continue
                     age = min(1.0, (now_ - t0_) / 1.5)
@@ -1516,12 +1516,13 @@ class Renderer:
                         if m_ is not None:
                             old_t = _keep(m_.transform)
                             m_.transform = M_
-                            rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
+                            tc_ = int(max(0, min(255, 255 * tint_)))
+                            rl.draw_model(m_, V3(0, 0, 0), 1.0, rl.Color(tc_, tc_, tc_, 255))
                             m_.transform = old_t[0]
             sg = getattr(w, "shedding", None)
             if sg and gl3d.tree_pack() is not None:                    # a tree losing its leaves: they go from the top down
                 now_ = time.monotonic()
-                for sx_, sy_, sp_, v_, yaw_, sc_, t0_, hh_, rr_, _c in list(sg.values()):
+                for sx_, sy_, sp_, v_, yaw_, sc_, t0_, hh_, rr_, _c_, tint_ in list(sg.values()):
                     if not self._in(sx_, sy_, rect, 8.0):
                         continue
                     prog = min(1.0, (now_ - t0_) / w.SHED_T)
@@ -1532,7 +1533,8 @@ class Renderer:
                             gl3d.tree_cut(1e9 if i_ == 0 else hh_ * (1.0 - prog) ** 1.0)
                             old_t = _keep(m_.transform)
                             m_.transform = M_
-                            rl.draw_model(m_, V3(0, 0, 0), 1.0, WHITE)
+                            tc_ = int(max(0, min(255, 255 * tint_)))
+                            rl.draw_model(m_, V3(0, 0, 0), 1.0, rl.Color(tc_, tc_, tc_, 255))
                             m_.transform = old_t[0]
                     gl3d.tree_cut(1e9)
             for hx_, hy_, hz_, roof_ in getattr(sim, "helipads", ()):  # hospital helipads: grey disc with a white ring and H
@@ -1735,8 +1737,8 @@ class Renderer:
                     frame = characterart.CPR_BASE + (int(p.anim * 3.4) & 1) if p.arch in characterart.DESIGNS else 4
                 elif p.pose in ("defib", "zap"):                   # paddles on the chest: leaning in, then arms locked for the shock
                     frame = characterart.CPR_BASE + (3 if p.pose == "zap" else 2) if p.arch in characterart.DESIGNS else 4
-                elif p.pose == "sit":                              # waiting seated squarely on a bus-stop bench
-                    frame, y = 13, -0.42
+                elif p.pose in ("sit", "sit_cross"):
+                    frame, y = (14 if p.pose == "sit_cross" else 13), -0.42
                 umb_id = (p.pid % 16) if (getattr(sim.peds, "raining", False) and (p.pid % 10) < 8
                                           and p.mode == "walk" and p.pose is None and p.down_t <= 0.0 and p.vault <= 0.0
                                           and p.arch not in vehicles.RIDERS) else -1
@@ -1821,7 +1823,12 @@ class Renderer:
         wk = sim.walker
         if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):   # hidden: inside a POI
             hero_id = 100 + getattr(sim, "lik", 0)
-            running = wk.speed > 6.0 or wk.esc_on or wk.stair
+            running = getattr(wk, "run_anim", False)
+            if wk.speed > 6.5 or wk.esc_on or wk.stair:
+                running = True
+            elif wk.speed < 5.3 and not wk.esc_on and not wk.stair:
+                running = False
+            wk.run_anim = running
             frame = self._gait(hero_id, wk.anim, running) if wk.moving else 12
             weapon = (wk.weapon if wk.health > 0 and wk.weapon in weaponart.BOXES
                       and (wk.weapon in actors.MELEE or wk.ammo > 0) else None)
@@ -1918,7 +1925,7 @@ class Renderer:
         if self.shadows and not is_mirror:
             self._shadow_batch(sh)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
-        self._draw_ped_models(peds)
+        self._draw_ped_models(peds, getattr(getattr(sim, "clock", None), "dark", 0.0))
         if not is_mirror:
             # Bus-stop benches at visible stops so seated waiters sit on a real bench (spatial-gridded & precomputed once)
             tr_ = getattr(sim, "transit", None)
@@ -2267,7 +2274,21 @@ class Renderer:
             rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
             m.transform = old[0]
 
-    def _draw_ped_models(self, peds):
+    def _nearest_lamp(self, x, z):
+        cells = getattr(self, "lamp_cells", None)
+        if not cells:
+            return None
+        cx, cz = int(x // 60.0), int(z // 60.0)
+        best, best2 = None, float("inf")
+        for ix in (cx - 1, cx, cx + 1):
+            for iz in (cz - 1, cz, cz + 1):
+                for lx, lz, _base in cells.get((ix, iz), ()):
+                    d2 = (lx - x) ** 2 + (lz - z) ** 2
+                    if d2 < best2:
+                        best, best2 = (lx, lz), d2
+        return best if best2 < 28.0 ** 2 else None
+
+    def _draw_ped_models(self, peds, dark=0.0):
         fr = self.frustum
         px, py, pz = fr.p
         self._hose_hands = {}
@@ -2277,7 +2298,7 @@ class Renderer:
         fpx = fr.lod_fpx
         draw_mesh = RL.DrawMesh
         rigid_mat = _rigid_mat
-        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
+        sh_on = (not is_mirror) and self.shadows
         sh_cx, sh_cz = self._sh_c
         sh_r2 = self._sh_r2
         ped_model = self.ped_model
@@ -2292,7 +2313,19 @@ class Renderer:
                 lean = ex[0] if ex else 0.0
                 M = rigid_mat(x, y, z, h, lean, 0.0)
                 if sh_on and frame != 2 and len(ex) > 1 and (x - sh_cx) ** 2 + (z - sh_cz) ** 2 < sh_r2:
-                    self._proj_shadow(pm, M, ex[1], 60)
+                    if arch >= 100 and dark > 0.12:
+                        lamp = self._nearest_lamp(x, z)
+                        if lamp is not None:
+                            dx, dz = x - lamp[0], z - lamp[1]
+                            d = math.hypot(dx, dz) or 1.0
+                            k = min(1.0, max(0.0, (dark - 0.12) / 0.45)) * max(0.0, 1.0 - d / 28.0)
+                            slide = min(3.5, d / 4.6)
+                            old_sh = self._sh_k
+                            self._sh_k = (dx / d * slide, dz / d * slide, k)
+                            self._proj_shadow(pm, M, ex[1], 60)
+                            self._sh_k = old_sh
+                    elif self._sh_k[2] >= 0.12:
+                        self._proj_shadow(pm, M, ex[1], 60)
                 if pm.meshCount == 1:
                     draw_mesh(pm.meshes[0], pm.materials[0], M)
                 else:

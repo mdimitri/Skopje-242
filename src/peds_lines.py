@@ -237,6 +237,20 @@ def fight(arch):
     return FIGHT + TYPE_HIT.get(arch, []) * 2
 
 
+def fight_extra(arch, lang, rng):
+    """Thirty topic-specific lines per language level for each pedestrian archetype."""
+    import bible_lines
+    tier = 0 if bible_lines.style_of(arch) == "kid" else max(0, min(2, int(lang)))
+    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    return rng.choice(street_speech.FIGHT_QUOTES[tier]).format(topic=topic)
+
+
+def gun_reaction(arch, rng):
+    """Ten gunfire reactions, personalized with the pedestrian archetype's own topics."""
+    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    return rng.choice(street_speech.GUN_QUOTES).format(topic=topic)
+
+
 def work(role, kind):
     """Short shouts for workers who defend themselves when the player attacks them."""
     return WORK_LINES.get(role, {}).get(kind, FIGHT)

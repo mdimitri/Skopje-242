@@ -338,7 +338,7 @@ def tree(species, lvl, seed=7, season=0, cards=True):
             top = (lx, th*.85+.3, lz); cyl(m, (0,0,0), top, .25, .13, ns, bark)
             crown_tree(m, top, cr, ch, p["nl"], p["spr"], lvl, rnd, bark, col, p.get('leaf', 'ovate'), low=(species == "oldpine"))
         elif lvl == 1:
-            cyl(m, (0,0,0), (lx, th, lz), .17, .12, ns, bark); blob(m, (cx, cy, cz), cr*.88, ch*.88, cr*.88, 0, col, rnd)
+            cyl(m, (0,0,0), (lx, th, lz), .17, .12, ns, bark); blob(m, (cx, cy, cz), cr*.88, ch*.88, cr*.88, 1, col, rnd)
         elif lvl == 2:
             cyl(m, (0,0,0), (lx, th+.8, lz), .22, .1, ns, bark); blob(m, (cx, cy, cz), cr*.9, ch*.9, cr*.9, 1, col, rnd, .12)
         elif lvl == 3:
@@ -403,7 +403,7 @@ def tree_mesh(species, lvl, seed):
                 cx, cz = math.cos(a) * rnd.uniform(0.0, .18), math.sin(a) * rnd.uniform(0.0, .18)
                 width, h = rnd.uniform(.62, .92), rnd.uniform(.58, .92)
                 col = jit(rnd.choice(pal), rnd, .12)
-                cards_at(m, (cx, .12, cz), width, 3 if lvl <= 2 else 5, col, rnd, "round", flat=True)
+                cards_at(m, (cx, .12, cz), width, 3 if lvl <= 2 else 5, col, rnd, "round")
                 right = np.array([math.cos(a), 0.0, math.sin(a)]) * width * .42
                 card(m, (cx, .06, cz), right, (0.0, h * .43, 0.0), ("round", seed % 4), col)
                 a += math.pi / 2

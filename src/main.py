@@ -966,6 +966,7 @@ def main():
     night = load_while_drawing(lambda: Night(world))
     lap("sound + night")
     night.st = streamer
+    renderer.lamp_cells = night.cells
     places = Places(world)
     sim.places = places
     import transit
@@ -2861,7 +2862,7 @@ def main():
         lights.update(dt)
         if getattr(world, "shedding", None):                # leaves leave the crown top-down, in step with the stripped sprites
             now_s = time.monotonic()
-            for sx_, sy_, _sp, _v, _yw, sc_, t0_, hh_, rr_, col_ in world.shedding.values():
+            for sx_, sy_, _sp, _v, _yw, sc_, t0_, hh_, rr_, col_, _tint in world.shedding.values():
                 prog = (now_s - t0_) / world.SHED_T
                 if prog < 1.0 and math.hypot(sx_ - sim.focus()[0], sy_ - sim.focus()[1]) < 120:
                     ncut = max(1, int(round(60 * dt / world.SHED_T)))
@@ -3181,6 +3182,9 @@ def main():
                 guard.run("helicopter_beams", polpads.draw_beams, sim, in_rect, cam)
             if particles.p:
                 guard.run("particles", particles.draw, cam)
+            if not indoor_:
+                guard.run("rainbow", weather_mod.draw_rainbow, cam, sim.clock.hour, sim.clock.dark,
+                          wx.rain, wx.cloud, wx.wetness)
             if cfg.get("smog", 1) and not sf_on:
                 guard.run("smog", smog.draw, cam, cam_x, cam_y, ppm, sw, sh, sim.clock.hour, t_game,
                           min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))), cfg.get("smog_level", 1.0), world.ground_y(cam_x, cam_y))

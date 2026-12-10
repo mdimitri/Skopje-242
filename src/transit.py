@@ -1076,8 +1076,10 @@ class Transit:
                                 p = self._new_ped(x, y, face, "queue")
                         if j < 2:
                             p.bus_role = "sit"
+                            p.bus_sit_t = rng.uniform(24.0, 55.0)
+                            p.bus_sit_style = "sit_cross" if rng.random() < 0.35 else "sit"
                             if p.mode == "queue":
-                                p.pose = "sit"
+                                p.pose = p.bus_sit_style
                         elif rng.random() < 0.50:
                             p.bus_role = "pace"
                             p.pace_o = (x, y)
@@ -1093,9 +1095,16 @@ class Transit:
                 if p.mode == "queue":
                     role = getattr(p, "bus_role", "stand")
                     if role == "sit":
-                        p.pose = "sit"
-                        p.anim = 0.0
-                        p.vx = p.vy = 0.0
+                        p.bus_sit_t = getattr(p, "bus_sit_t", 30.0) - dt
+                        if p.bus_sit_t <= 0.0:
+                            if p.pose in ("sit", "sit_cross"):
+                                p.pose, p.bus_sit_t = None, rng.uniform(5.0, 11.0)
+                            else:
+                                p.pose = getattr(p, "bus_sit_style", "sit")
+                                p.bus_sit_t = rng.uniform(24.0, 55.0)
+                        if p.pose is not None:
+                            p.anim = 0.0
+                            p.vx = p.vy = 0.0
                     elif role == "pace":
                         p.pose = None
                         pace_v = 1.75

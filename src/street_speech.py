@@ -13,3 +13,6 @@ ORDERS = {
     kind: tuple(tuple(_ORDERS[tier * 5 + i].split("|")) for tier in range(3))
     for i, kind in enumerate(("stop", "arrest", "seen", "lost", "helicopter"))
 }
+ARREST = tuple(TXT("streetspeech.0006").split("|"))
+FIGHT_QUOTES = tuple(tuple(row.split("|")) for row in TXT("streetspeech.0007").splitlines())
+GUN_QUOTES = tuple(TXT("streetspeech.0008").split("|"))

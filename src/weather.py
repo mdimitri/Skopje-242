@@ -160,7 +160,7 @@ _RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1
                 (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.55 + 1.1 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
 
 
-_RAIN_STATE = {"t": None, "ph": 0.0, "x": 0.0, "z": 0.0, "v": 0.0, "ox": 0.0, "oz": 0.0, "px": 0.0, "pz": 0.0}
+_RAIN_STATE = {"t": None, "ph": 0.0}
 
 
 _R_ARR = np.array(_RAIN3D, dtype=np.float64)                  # the same drops as columns: h1, h2, h3, speed
@@ -175,24 +175,18 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     tx, tz = cam.target.x, cam.target.z
     dist = math.sqrt((cam.position.x - tx) ** 2 + (cam.position.y - cam.target.y) ** 2 + (cam.position.z - tz) ** 2)
     half = min(260.0, max(22.0, dist * 0.85))                  # street cameras: a small box around the car; top-down: wide
-    top = min(300.0, max(18.0, cam.position.y - ground_y(tx, tz) + 6.0)) if dist > 60.0 else 22.0
+    # Keep the rain volume over the ego's elevation in every camera, including roofs and top view.
+    base_y = cam.target.y
+    top = 22.0
     n = min(len(_RAIN3D), int((420 + 700 * rain) * (0.5 + 0.5 * min(1.0, 60.0 / max(60.0, half)) ** 0.5)))
-    gy = ground_y(tx, tz)
     fall = 19.0 + 6.0 * rain                                   # faster: the speed of each drop is this times its own 0.55..1.65
     slant = -1.6 - 1.2 * rain                                    # a little wind, in world metres per second
     st = _RAIN_STATE
     dt_ = 0.0 if st["t"] is None else max(0.0, min(0.1, t - st["t"]))
-    v_f = math.hypot(tx - st["x"], tz - st["z"]) / dt_ if dt_ > 1e-4 else st["v"]
-    st["v"] += (min(v_f, 60.0) - st["v"]) * min(1.0, dt_ * 4.0)       # smoothed speed of the view focus (the hero)
-    st["t"], st["x"], st["z"] = t, tx, tz
-    if dist > 60.0:                                              # top-down: every drop falls straight at the hero (no wind slant), and the rain
-        slant = 0.0                                              # slides past left-right / up-down more slowly than the ground (it is high above it):
-        if dt_ > 0.0 and dt_ < 0.1:                              # it is dragged along with 45% of the hero's movement
-            st["ox"] += 0.45 * (tx - st["px"])
-            st["oz"] += 0.45 * (tz - st["pz"])
-    st["px"], st["pz"] = tx, tz
+    st["t"] = t
+    if dist > 60.0:                                              # top-down: rain falls straight; it stays world-fixed as the ego moves
+        slant = 0.0
     st["ph"] += dt_
-    ox_, oz_ = st["ox"], st["oz"]
     ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a = int(min(235, (120 + 120 * rain) * (1.0 - 0.15 * dark)))
@@ -207,10 +201,10 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     c4 = RL.rlColor4ub
     h1, h2, h3, sp = _R_ARR[:n, 0], _R_ARR[:n, 1], _R_ARR[:n, 2], _R_ARR[:n, 3]          # the whole drop field in one array pass
     v_ = _R_V[:n]
-    ys = gy + top - (h3 * top + st["ph"] * fall * sp) % top
+    ys = base_y + top - (h3 * top + st["ph"] * fall * sp) % top
     sls = slant * _R_SL[:n]
-    xs = x0 + (h1 * w2 - x0 + t * sls * sp + ox_) % w2        # world-fixed column that wraps around the focus: moving the camera moves the rain past it
-    zs = z0 + (h2 * w2 - z0 + oz_) % w2
+    xs = x0 + (h1 * w2 - x0 + t * sls * sp) % w2             # world-fixed columns wrap around the ego; ego motion moves past the rain
+    zs = z0 + (h2 * w2 - z0) % w2
     xe = xs - sls * ln * sp / fall
     ye = ys + ln * sp * (0.7 + 0.6 * v_)
     al = np.where(v_ < 0.9, np.minimum(255, (a * (0.35 + 0.9 * v_)).astype(np.int64)), np.minimum(255, int(a * 1.35)))
@@ -220,6 +214,40 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
         v3(x2, y2, z)
     RL.rlEnd()
     RL.rlEnableDepthMask()
+    rl.end_mode_3d()
+
+
+def draw_rainbow(cam, hour, dark, rain, cloud, wetness):
+    """Draw a faint depth-tested rainbow after a wet daytime rain clears."""
+    if rain > 0.02 or cloud > 0.32 or wetness < 0.42 or dark > 0.20:
+        return
+    import raylib as RL
+    import sunshadow
+    sun, elev = sunshadow.sun_at(hour)
+    if elev < 0.16:
+        return
+    anti = np.array((-sun[0], -sun[1], -sun[2]), dtype=np.float64)
+    ref = np.array((0.0, 1.0, 0.0))
+    right = np.cross(anti, ref)
+    right /= np.linalg.norm(right) + 1e-9
+    up = np.cross(right, anti)
+    center = np.array((cam.target.x, cam.target.y, cam.target.z), dtype=np.float64)
+    colors = ((255, 75, 58), (255, 160, 50), (255, 228, 70), (92, 207, 100),
+              (72, 152, 255), (90, 90, 230), (172, 92, 215))
+    radius, distance = math.radians(42.0), 520.0
+    rl.begin_mode_3d(cam)
+    RL.rlSetTexture(0)
+    RL.rlBegin(RL.RL_LINES)
+    for band, color in enumerate(colors):
+        RL.rlColor4ub(*color, int(62 * min(1.0, wetness)))
+        r = radius * (1.0 - band * 0.025)
+        for i in range(40):
+            a0, a1 = math.tau * i / 40, math.tau * (i + 1) / 40
+            p0 = anti * math.cos(r) + (right * math.cos(a0) + up * math.sin(a0)) * math.sin(r)
+            p1 = anti * math.cos(r) + (right * math.cos(a1) + up * math.sin(a1)) * math.sin(r)
+            for p in (p0, p1):
+                RL.rlVertex3f(*(center + p * distance).tolist())
+    RL.rlEnd()
     rl.end_mode_3d()
 
 

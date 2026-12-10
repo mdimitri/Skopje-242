@@ -4724,7 +4724,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
   if (generatedSurfaces != 0) {
     float family = road >= sw ? 0.0 : 1.0;
     float weight = max(road, sw);
-    vec2 uv = wpos / 3.0;
+    vec2 uv = wpos / (road >= sw ? 3.0 : 1.0);
     if (grass > weight) {
       family = 2.0;
       weight = grass;

@@ -2,6 +2,7 @@
 from texts import TXT
 import math
 import random
+import time
 from types import SimpleNamespace
 
 import bible_lines
@@ -4403,7 +4404,7 @@ class Traffic:
         hwc = vehicles.HALF_W[c.kind]
         ahead = 14.0 + c.v * 2.0
         tgt, bgap = 0.0, None
-        tight = c.stuck > 0.6                                     # held up briefly: squeeze past with less spare room, up a kerb if need be
+        tight = c.stuck > 0.35                                    # held up briefly: squeeze past with less spare room, up a kerb if need be
         if ph or traffic_blockers:
             m = 0.12 if tight else 0.28
             obs = []                                              # standing vehicles near the path: (lateral offset, half-width, gap ahead)
@@ -5897,6 +5898,9 @@ class Traffic:
                          or (isinstance(c.blk, Body) and c.stuck > 2.5 * self.GRIDLOCK_S and not getattr(c.blk, "player_car", False) and math.hypot(c.blk.vx, c.blk.vy) < 0.3
                              and vehicles.STYLE[c.blk.kind] != "bus"))):
                 c.ghost = self.GHOST_S                            # a standstill nobody can resolve (box gridlock, mutual wait, a parked car): drive on through it
+            if c.stuck >= 60.0 and c.v < 0.5 and not at_red and rail_stop is None and hold_at is None and c.stn is None:
+                self.despawned += 1
+                continue
             if c.stuck > 5.0 and c.v < 0.5 and not at_red:
                 d2 = self._d2(c.x, c.y, fx, fy)
                 if d2 > 150 ** 2 and c.stuck > 8.0 and _lod_far(self, c.x, c.y, d2):
@@ -6063,6 +6067,7 @@ class Sim:
         self.mp_taken = []                        # multiplayer follower: puppet traffic cars I stole (the authority must drop them)
         self.last_exit = None                     # the car I got out of last (multiplayer shares it as a dropped car)
         self.pvp_out = []                         # (pid, kind, amount) hits this player landed on others; mpgame sends them
+        self._gun_shout_t = 0.0
         sx, sy, sh = world.spawn
         self.car = Body(sx, sy, sh, 1, 0)
         self.car.fuel = 1.0
@@ -6543,13 +6548,16 @@ class Sim:
         if getattr(self, "kids", None) is not None:
             self.kids.scare(x, y, r)
         for p in self.peds.list:
-            if p.mode in ("walk", "brawl") and (p.x - x) ** 2 + (p.y - y) ** 2 < r * r:
+            if p.mode in ("walk", "brawl", "queue") and (p.x - x) ** 2 + (p.y - y) ** 2 < r * r:
                 d = math.hypot(p.x - x, p.y - y) or 1.0
                 p.mode, p.t, p.foe = "flee", rng.uniform(4.0, 7.0), None
+                p.pose = None
+                p.bus_role = None
                 p.vx, p.vy = (p.x - x) / d * 4.6, (p.y - y) / d * 4.6
-                if n < 2 and rng.random() < 0.35:
+                if n < 2 and rng.random() < 0.55 and time.monotonic() - self._gun_shout_t > 0.8:
                     n += 1
-                    self.ev("shout", text=talk.react("gun", p.arch, self, talk.GUN_PANIC, rng), x=p.x, y=p.y,
+                    self._gun_shout_t = time.monotonic()
+                    self.ev("shout", text=peds_lines.gun_reaction(vehicles.PED_IDS[p.arch], rng), x=p.x, y=p.y,
                             who=vehicles.ped_who(p))
 
     def honk(self, x, y, r=32.0):
