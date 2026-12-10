@@ -3904,14 +3904,14 @@ def set_wet_glints(on):
 
 
 def set_spots(spots):
-    """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach16)] for the per-pixel beam light
+    """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach16, half_lamp_gap)] for the per-pixel beam light
     (gl3d.spotLight). None / empty = no beams (day, or the old triangle beams are in use)."""
     spots = list(spots or ())[:16]
     st = _lamp_state
     st["ns"] = len(spots)
     st["sa"] = [float(v) for sp in spots for v in (sp[0], sp[1], sp[2], sp[3])]
     st["sb"] = [float(v) for sp in spots for v in (sp[4], sp[5], sp[6], sp[7])]
-    st["sc"] = [float(v) for sp in spots for v in (sp[8][0], sp[8][1], sp[8][2], 0.0)]
+    st["sc"] = [float(v) for sp in spots for v in (sp[8][0], sp[8][1], sp[8][2], sp[10])]
     st["sr"] = [float(v) for sp in spots for v in sp[9]]
     for sh, loc in _sun_shaders:
         _lamp_push(sh, loc)
@@ -4012,7 +4012,7 @@ uniform vec3 lampTint;   // the night tint that is multiplied over the frame: th
 uniform vec4 spotInfo;   // x = headlight spot count (0 by day)
 uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam length in metres
 uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
-uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = unused
+uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = half the gap between two lamps sharing this spot (0 = one lamp)
 uniform float spotR[256]; // 16 reach samples per spot across the beam (-1 .. 1): how far each ray got before a wall / car / person, as a fraction of its length
 // Real headlight light: the beam's cone (bell-shaped across, fading along), cut where a wall, car or person blocked the ray (the reach samples come from the CPU
 // ray casts that used to build the beam's triangles). Returns rgb to add; the same night tint compensation as the street lamps.
@@ -4025,8 +4025,9 @@ vec3 spotLight(vec3 p, vec3 n){
     vec2 d = p.xz - A.xz;
     float al = dot(d, B.xy);
     if (al <= 0.05 || al >= A.w) continue;
-    float t = (d.x * B.y - d.y * B.x) / (al * B.z);
-    if (abs(t) >= 1.0) continue;
+    float side = d.x * B.y - d.y * B.x, gap = spotC[i].w, wid = al * B.z;
+    if (abs(side) >= wid + gap) continue;
+    float t = clamp(side / (wid + gap), -1.0, 1.0);                     // position across the whole footprint: the reach samples
     float u = (t * 0.5 + 0.5) * 15.0;
     int k = int(u);
     float f = u - float(k);
@@ -4035,8 +4036,8 @@ vec3 spotLight(vec3 p, vec3 n){
     if (al > lim + 0.15) continue;
     float pitch = (p.y - A.y) / al;
     float vf = (1.0 - smoothstep(0.12, 0.30, pitch)) * smoothstep(-0.9, -0.5, pitch);
-    float c = cos(t * 1.5707963);
-    float bell = 0.02 + 0.98 * c * c;
+    float c1 = cos(min(abs(side - gap) / wid, 1.0) * 1.5707963), c2 = cos(min(abs(side + gap) / wid, 1.0) * 1.5707963);
+    float bell = gap > 0.0 ? c1 * c1 + c2 * c2 : 0.02 + 0.98 * c1 * c1;     // one cone per lamp
     float fall = pow(1.0 - al / A.w, 1.35);
     vec3 L = normalize(vec3(A.x - p.x, A.y - p.y, A.z - p.z));
     float ndl = 0.55 + 0.45 * clamp(dot(n, L) * 3.0, 0.0, 1.0);

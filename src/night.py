@@ -825,11 +825,10 @@ class Night:
         if npc and sp:
             q = sp[-1]
             if q["npc"] and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
-                q["x"], q["z"] = 0.5 * (q["x"] + x0), 0.5 * (q["z"] + z0)       # the car's second lamp: one merged, slightly wider spot
-                q["inten"] += a_
-                q["spread"] += 0.04
+                q["half"] = 0.5 * math.hypot(q["x"] - x0, q["z"] - z0)             # the car's second lamp: one spot entry, the shader draws both cones
+                q["x"], q["z"] = 0.5 * (q["x"] + x0), 0.5 * (q["z"] + z0)
                 return
-        sp.append(dict(x=x0, z=z0, y=gy0 + lamp_y, gy0=gy0, ca=ca, sa=sa, inten=a_, length=length, spread=spread, col=col, obbs=obbs, circs=circs,
+        sp.append(dict(x=x0, z=z0, y=gy0 + lamp_y, gy0=gy0, ca=ca, sa=sa, inten=a_, length=length, spread=spread, col=col, obbs=obbs, circs=circs, half=0.0,
                        npc=npc, vx=vx, vy=vy))
 
     def _spot_flush(self, tgt, dt, tint_div=1.0):
@@ -867,7 +866,7 @@ class Night:
                     hs = hf.copy()
                     hf[1:-1] = np.minimum(1.0, 0.25 * hs[:-2] + 0.5 * hs[1:-1] + 0.25 * hs[2:])
             c = q["col"]
-            out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), hf.tolist()))
+            out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), hf.tolist(), q["half"]))
         gl3d.set_spots(out)
 
     def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
