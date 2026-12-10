@@ -435,6 +435,7 @@ class TrafficProc:
         self.wait_ms = 0.0                  # how long the game waited for them in the last frame
         self.dt_acc = 0.0                   # frame time the workers have not heard of yet (they were still busy)
         self.sent_at = 0.0
+        self.wait_g = 0.0
         self.frame_i = 0
         self.report_t = 0.0
         self.handoffs = 0
@@ -727,7 +728,8 @@ class TrafficProc:
                     self._fail(f"poll failed: {e!r}")
                     return False
             if not ready:
-                if now_ - self.sent_at >= REPLY_TIMEOUT:
+                self.wait_g += min(dt, 0.1)                      # game time that passed while waiting: a stall of the whole game (pause, loading, a sleeping PC) is not the worker's fault
+                if now_ - self.sent_at >= REPLY_TIMEOUT and self.wait_g >= REPLY_TIMEOUT:
                     self._fail(f"no response for {REPLY_TIMEOUT:g} seconds")
                     return False
                 # Coast smoothly at full display framerate while workers compute the next ~30 Hz step.
@@ -952,6 +954,7 @@ class TrafficProc:
                 return True
         self.pending = True
         self.sent_at = time.perf_counter()
+        self.wait_g = 0.0
         return True
 
 

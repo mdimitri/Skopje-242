@@ -1,6 +1,7 @@
 """Night look: a blue multiply tint over the 3D scene plus additive light pools (street lamps, headlights,
 tail lights, emergency light bars, burning wrecks).  Screen-space, drawn after the 3D pass and before the HUD."""
 import math
+import os
 import time
 
 import numpy as np
@@ -30,6 +31,8 @@ FAR_LIGHT2 = 65.0 ** 2                                       # beyond this dista
 BEAM_MAX2 = 85.0 ** 2                                        # beyond 85 m, NPC cars keep crisp front/rear glows out to 220 m without headlight cone raycasts
 NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow strip centre beyond the doors, and its width
 BEAM_WIDEN = 1.0                                              # extra widening factor; the 20% widening is already in the spread values
+GPU_BEAMS = os.environ.get("SK242_GPU_BEAMS", "1") != "0"                # headlight beams as per-pixel spot lights in the world shaders (0: the old triangle fans)
+MAX_SPOTS = 16
 BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer than this to the player's car keep all their rays
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
@@ -59,6 +62,7 @@ class Night:
         self.vis, self.vis_cam = {}, None
         self.street = 0.0
         self._tgt = (0.0, 0.0)
+        self._spot_new, self._vel, self._t_prev = [], (0.0, 0.0), None
         self.own = None                  # the car whose cabin the camera is in: its own lamps are below the driver's eyes, so no glow/beams
         self.occ = []
         self.st = None                                 # the Streamer (set by main): its meshes are redrawn with the light shader
@@ -279,6 +283,7 @@ class Night:
         if dark > 0.02:
             for p_ in (sim.peds.list if self.detail >= 1 else ()):         # NPC cyclists / mopeds / scooters: one lamp, one tail light
                 if p_.mode == "walk" and p_.arch in vehicles.JACK_KIND and self._vis(cam, rect, p_.x, p_.y):
+                    self._vel = (0.0, 0.0)
                     self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz)
             seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)]
             if len(seen_) > LIGHT_CARS:                        # a crowd: lamps and beams only for the nearest ones (the rest are specks)
@@ -300,6 +305,7 @@ class Night:
                 st[2] = now_
                 if st[1] != st[0] and now_ - st[3] >= (0.15 if st[1] else 0.6):
                     st[0] = st[1]
+                self._vel = (c.v * math.cos(c.h), c.v * math.sin(c.h))
                 self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, st[0], c.trh, d2_ > FAR_LIGHT2,
                              c.v < -0.2, base_gy=c.gz, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
             for b in sim.bodies:
@@ -309,6 +315,7 @@ class Night:
                         continue
                     reversing = b.vx * math.cos(b.h) + b.vy * math.sin(b.h) < -0.4
                     d2_ = (b.x - tx_) ** 2 + (b.y - tz_) ** 2
+                    self._vel = (b.vx, b.vy)
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
                                  base_gy=b.az, headlights=vehicles.headlights(b, dark),
                                  hero_sim=sim if (b is hero_car and not mirror) else None,
@@ -316,6 +323,7 @@ class Night:
                                  skip_glows=is_own, draw_beam=(not mirror and (b is hero_car or d2_ <= BEAM_MAX2)))
         elif not mirror and hero_car is not None and getattr(hero_car, "headlights", None) is True:
             b = hero_car
+            self._vel = (b.vx, b.vy)
             self._lights(cam, b.x, b.y, b.h, b.kind, ppm, 0.22, b.braking, b.trh, base_gy=b.az,
                          hero_sim=sim, hero_body=b, skip_glows=(b is self.own))
         lights = getattr(sim, "lights", None)
@@ -369,6 +377,10 @@ class Night:
         if crews is not None and crews.convoys and dark > 0.02:        # work lights, beacons, flashing arrow board, cones, vests
             for x, y, h, r, col, a in crews.night_items(rect)[1]:
                 self._glow(cam, x, y, h, r * ppm, col, a * min(1.0, dark * 1.4))
+        if not mirror:
+            dt_ = 0.0 if self._t_prev is None else max(0.0, min(0.05, t - self._t_prev))
+            self._t_prev = t
+            self._spot_flush((q.x, q.z), dt_)                     # headlight spots for the next frame's world shaders (one frame behind: moved ahead by the car's speed)
         if self._beam_q or self._glow_q:
             rl.begin_mode_3d(cam)
             try:
@@ -802,6 +814,74 @@ class Night:
             hit = np.minimum(hit, np.where(valid, tmin, np.inf).min(axis=1))
         return hit
 
+    # ---- headlight beams as GPU spot lights (gl3d.spotLight): the CPU only casts the rays; the shader paints the cone ----
+    def _spot_add(self, x0, z0, lamp_y, ca, sa, a, length, spread, gy0, col, obbs, circs, npc):
+        """Queue one headlight spot for this frame (the nearest MAX_SPOTS go to the shaders in _spot_flush)."""
+        a_ = (min(255.0, a * 0.74) if not npc else min(255.0, a * 0.42)) / 255.0
+        if a_ <= 0.004:
+            return
+        sp = self._spot_new
+        vx, vy = self._vel
+        if npc and sp:
+            q = sp[-1]
+            if q["npc"] and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
+                q["x"], q["z"] = 0.5 * (q["x"] + x0), 0.5 * (q["z"] + z0)       # the car's second lamp: one merged, slightly wider spot
+                q["inten"] += a_
+                q["spread"] += 0.04
+                return
+        sp.append(dict(x=x0, z=z0, y=gy0 + lamp_y, gy0=gy0, ca=ca, sa=sa, inten=a_, length=length, spread=spread, col=col, obbs=obbs, circs=circs,
+                       npc=npc, vx=vx, vy=vy))
+
+    def _spot_flush(self, tgt, dt, tint_div=1.0):
+        """Pick the nearest spots, cast their rays (16 per spot, numba when available) and hand them to the shaders."""
+        sp = self._spot_new
+        self._spot_new = []
+        if not sp:
+            gl3d.set_spots(())
+            return
+        tx, tz = tgt
+        hero = [q for q in sp if not q["npc"]]
+        rest = sorted((q for q in sp if q["npc"]), key=lambda q: (q["x"] - tx) ** 2 + (q["z"] - tz) ** 2)
+        out = []
+        fs = 2.0 * np.arange(16) / 15.0 - 1.0
+        for q in (hero + rest)[:MAX_SPOTS]:
+            ca, sa = q["ca"], q["sa"]
+            x0, z0 = q["x"] + q["vx"] * dt, q["z"] + q["vy"] * dt                  # the shaders draw next frame: move the lamp to where the car will be
+            length, spread = q["length"], q["spread"]
+            w_ = length * spread
+            exs, eys = ca * length + sa * w_ * fs, sa * length - ca * w_ * fs
+            els = np.hypot(exs, eys)
+            dxs, dys = exs / els, eys / els
+            if self.og or q["obbs"] or q["circs"]:
+                if q["npc"] and not fastpath.HAVE:                                   # numpy path: 8 rays, interpolated, to keep the CPU cost down
+                    sel = np.arange(0, 16, 2)
+                    h8 = self._hero_hits(x0, z0, dxs[sel], dys[sel], els[sel], q["gy0"], q["obbs"], q["circs"])
+                    hits = np.interp(np.arange(16), sel, h8)
+                else:
+                    hits = self._hero_hits(x0, z0, dxs, dys, els, q["gy0"], q["obbs"], q["circs"])
+            else:
+                hits = els
+            hf = np.minimum(1.0, hits / els)
+            if not q["npc"]:
+                for _ in range(4):                                                    # 1-2-1 blur of the reach across neighbouring rays (soft shadow edges)
+                    hs = hf.copy()
+                    hf[1:-1] = np.minimum(1.0, 0.25 * hs[:-2] + 0.5 * hs[1:-1] + 0.25 * hs[2:])
+            c = q["col"]
+            out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), hf.tolist()))
+        gl3d.set_spots(out)
+
+    def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
+        if not GPU_BEAMS:
+            return self._hero_beam(x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col)
+        gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
+        self._spot_add(x - ca * 0.20, y - sa * 0.20, lamp_y, ca, sa, a, length + 0.32, spread, gy0, col, obbs, circs, False)
+
+    def _beam_r(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190)):
+        if not GPU_BEAMS:
+            return self._beam(cam, x, y, ca, sa, a, length, spread, base_gy, lamp_y, col)
+        gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
+        self._spot_add(x - ca * 0.20, y - sa * 0.20, lamp_y, ca, sa, a, length + 0.35, spread, gy0, col, None, None, True)
+
     def _hero_beam(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
         """Single focused 3D shadow-casting hero headlight beam: same cone shape, terrain-hugging light
         that casts crisp shadows behind buildings, cars, pedestrians, trees, and posts."""
@@ -918,9 +998,9 @@ class Night:
             if headlights:
                 if hero_sim is not None:
                     obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
-                    self._hero_beam(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, obbs, circs, hc)
+                    self._hero_beam_r(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, obbs, circs, hc)
                 elif draw_beam:
-                    self._beam(cam, hx, hy, ca, sa, a, 10.0, 0.30, bgy, lamp_y=lamp_y, col=hc)
+                    self._beam_r(cam, hx, hy, ca, sa, a, 10.0, 0.30, bgy, lamp_y=lamp_y, col=hc)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.05, hy + sa * 0.05, lamp_y, 0.8 * ppm, hcg, a * 1.4, bgy, True)
             if not skip_glows:
@@ -939,7 +1019,7 @@ class Night:
             if headlights:
                 if draw_beam:                                       # one cone per headlamp, starting at the lamp itself
                     for s in (-1, 1):
-                        self._beam(cam, x + ca * (head_x - 0.10) - sa * s * head_z, y + sa * (head_x - 0.10) + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.36, bgy, lamp_y=head_y, col=hc)
+                        self._beam_r(cam, x + ca * (head_x - 0.10) - sa * s * head_z, y + sa * (head_x - 0.10) + ca * s * head_z, ca, sa, a * 0.7, 13.0, 0.36, bgy, lamp_y=head_y, col=hc)
                 if not skip_glows:
                     self._glow(cam, x + ca * (head_x + 0.06), y + sa * (head_x + 0.06), head_y, 1.5 * ppm, hcg, a * 1.4, bgy, True)
             if not skip_glows:
@@ -956,9 +1036,9 @@ class Night:
             if headlights:
                 bx_, by_ = hx - ca * 0.10, hy - sa * 0.10                  # the beam leaves from inside the lamp housing, not from the bumper's edge
                 if hero_sim is not None:
-                    self._hero_beam(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs, hc)
+                    self._hero_beam_r(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs, hc)
                 elif draw_beam:
-                    self._beam(cam, bx_, by_, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)
+                    self._beam_r(cam, bx_, by_, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)
                 if not skip_glows:
                     self._glow(cam, hx + ca * 0.06, hy + sa * 0.06, head_y, 0.9 * ppm, hcg, a * 1.4, bgy, True)
             if not skip_glows:

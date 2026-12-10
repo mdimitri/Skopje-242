@@ -3877,7 +3877,7 @@ def _wet_push(sh, loc):
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
 
 
-_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0}
+_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0, "ns": 0, "sa": [], "sb": [], "sc": [], "sr": []}
 
 
 def _lamp_push(sh, loc):
@@ -3888,11 +3888,33 @@ def _lamp_push(sh, loc):
         if _lamp_state["n"] and loc["lampP[0]"] >= 0:
             rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
         rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
+    if loc.get("spotInfo", -1) >= 0:
+        ns = _lamp_state["ns"]
+        rl.set_shader_value(sh, loc["spotInfo"], ffi.new("float[4]", [float(ns), 0.0, 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        if ns:
+            for key, name, kind, cnt in (("sa", "spotA[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sb", "spotB[0]", rl.SHADER_UNIFORM_VEC4, ns),
+                                         ("sc", "spotC[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sr", "spotR[0]", rl.SHADER_UNIFORM_FLOAT, ns * 16)):
+                if loc.get(name, -1) >= 0:
+                    rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", _lamp_state[key]), kind, cnt)
 
 
 def set_wet_glints(on):
     """Settings: mirror street lamps and car headlights in wet roads, puddles and the river (cheap analytic streaks)."""
     _lamp_state["glint"] = 1.0 if on else 0.0
+
+
+def set_spots(spots):
+    """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach16)] for the per-pixel beam light
+    (gl3d.spotLight). None / empty = no beams (day, or the old triangle beams are in use)."""
+    spots = list(spots or ())[:16]
+    st = _lamp_state
+    st["ns"] = len(spots)
+    st["sa"] = [float(v) for sp in spots for v in (sp[0], sp[1], sp[2], sp[3])]
+    st["sb"] = [float(v) for sp in spots for v in (sp[4], sp[5], sp[6], sp[7])]
+    st["sc"] = [float(v) for sp in spots for v in (sp[8][0], sp[8][1], sp[8][2], 0.0)]
+    st["sr"] = [float(v) for sp in spots for v in sp[9]]
+    for sh, loc in _sun_shaders:
+        _lamp_push(sh, loc)
 
 
 def set_lamps(lamps, k, tint, cars=()):
@@ -3944,7 +3966,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
@@ -3987,6 +4009,42 @@ uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
+uniform vec4 spotInfo;   // x = headlight spot count (0 by day)
+uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam length in metres
+uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
+uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = unused
+uniform float spotR[256]; // 16 reach samples per spot across the beam (-1 .. 1): how far each ray got before a wall / car / person, as a fraction of its length
+// Real headlight light: the beam's cone (bell-shaped across, fading along), cut where a wall, car or person blocked the ray (the reach samples come from the CPU
+// ray casts that used to build the beam's triangles). Returns rgb to add; the same night tint compensation as the street lamps.
+vec3 spotLight(vec3 p, vec3 n){
+  vec3 acc = vec3(0.0);
+  int cnt = int(spotInfo.x);
+  for (int i = 0; i < 16; i++) {
+    if (i >= cnt) break;
+    vec4 A = spotA[i], B = spotB[i];
+    vec2 d = p.xz - A.xz;
+    float al = dot(d, B.xy);
+    if (al <= 0.05 || al >= A.w) continue;
+    float t = (d.x * B.y - d.y * B.x) / (al * B.z);
+    if (abs(t) >= 1.0) continue;
+    float u = (t * 0.5 + 0.5) * 15.0;
+    int k = int(u);
+    float f = u - float(k);
+    float hf = mix(spotR[i * 16 + k], spotR[i * 16 + min(k + 1, 15)], f);
+    float lim = hf * A.w;
+    if (al > lim + 0.15) continue;
+    float pitch = (p.y - A.y) / al;
+    float vf = (1.0 - smoothstep(0.12, 0.30, pitch)) * smoothstep(-0.9, -0.5, pitch);
+    float c = cos(t * 1.5707963);
+    float bell = 0.02 + 0.98 * c * c;
+    float fall = pow(1.0 - al / A.w, 1.35);
+    vec3 L = normalize(vec3(A.x - p.x, A.y - p.y, A.z - p.z));
+    float ndl = 0.55 + 0.45 * clamp(dot(n, L) * 3.0, 0.0, 1.0);
+    float edge = 1.0 - smoothstep(lim - 0.4, lim + 0.15, al);
+    acc += spotC[i].rgb * (B.w * 2.6 * bell * fall * vf * ndl * edge);
+  }
+  return acc / max(lampTint, vec3(0.06));
+}
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
@@ -4467,6 +4525,7 @@ void main(){
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
     c = nightGreen(c, grass * (1.0 - wet));
     c *= 1.0 + lampLight(wp, nb);
+    { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
     if (wetInfo.x > 0.005 && wet < 0.5 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
@@ -4572,6 +4631,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     }
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
     c *= 1.0 + lampLight(wp, nb);
+    { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
@@ -4628,6 +4688,7 @@ void main(){
     }
     c = relight(c, nrm, nb, rough, fade * (0.9 + 1.4 * glass));
     c *= 1.0 + lampLight(wp, nb);
+    { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     if (glass > 0.05) {
       c = wetSheen(c, wp, nb, 0.35 + 0.4 * wetInfo.x, glass * (0.35 + 0.45 * wetInfo.x), fade);
     } else if (wetInfo.x > 0.005 && wall < 0.5) {
@@ -4729,6 +4790,7 @@ void main(){
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
     c = nightGreen(c, foliage ? 1.0 : 0.0);
     c *= 1.0 + lampLight(wp, bumped);
+    { vec3 sl_ = spotLight(wp, bumped); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
   }
   if (base.a < 0.45 || wp.y > cut) discard;
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
