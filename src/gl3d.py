@@ -2910,13 +2910,22 @@ _object_shader = None
 _OBJECT_ROLES = {name: i for i, name in enumerate(surfacepack.EXPANDED_FAMILIES + ("character", "vehicle", "interior"))}
 
 
+def _object_fs():
+    """OBJECT_FS plus the headlight spots (cars and people catch the beams of other vehicles: gl3d.spotLight)."""
+    chunk = BUMP_FN[BUMP_FN.index("uniform vec3 lampTint;"):BUMP_FN.index("// Real street-lamp light")]
+    fs = OBJECT_FS.replace("void main(){", chunk + "void main(){", 1)
+    tail = "  finalColor = base;\n}"
+    k = fs.rindex(tail)
+    return fs[:k] + "  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, normalize(cross(dFdx(wp), dFdy(wp)))); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }\n" + fs[k:]
+
+
 def object_detail(model, role, variant=0):
     """Give a mesh a stable material family and variant in the expanded pack."""
     global _object_shader
     if model is None:
         return None
     if _object_shader is None:
-        sh = rl.load_shader_from_memory(OBJECT_VS, OBJECT_FS)
+        sh = rl.load_shader_from_memory(OBJECT_VS, _object_fs())
         if sh.id and sh.id != rl.rl_get_shader_id_default():
             _sun_register(sh)
             surfacepack.register(sh)
@@ -3930,6 +3939,7 @@ def _lamp_push(sh, loc):
             rl.set_shader_value(sh, loc["lampGridInfo"], ffi.new("float[4]", list(_lamp_state["gi"])), rl.SHADER_UNIFORM_VEC4)
         if _lamp_state["n"] and loc["lampP[0]"] >= 0:
             rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
+    if loc["lampTint"] >= 0:
         rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
     if loc.get("spotInfo", -1) >= 0:
         ns = _lamp_state["ns"]
@@ -4139,10 +4149,11 @@ vec3 spotLight(vec3 p, vec3 n){
     vec3 L = normalize(vec3(A.x - p.x, A.y - p.y, A.z - p.z));
     float ndl = 0.55 + 0.45 * clamp(dot(n, L) * 3.0, 0.0, 1.0);
     float edge = 1.0 - smoothstep(lim - 0.4, lim + 0.15, al);
-    acc += spotC[i].rgb * (B.w * 2.6 * bell * fall * vf * ndl * edge);
+    acc += spotC[i].rgb * (B.w * 2.6 * bell * fall * vf * ndl * edge * (1.0 + 1.2 * (1.0 - abs(n.y))));      // upright surfaces (facades, car sides, people) catch more of the beam
   }
   return acc / max(lampTint, vec3(0.06));
 }
+float lampKnee(float a){ return a / (1.0 + 0.6 * a); }          // soft shoulder: the middle under a lamp no longer blasts, the wide tail stays
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
@@ -4161,7 +4172,7 @@ vec3 lampLight(vec3 p, vec3 n){
         float f = 1.0 - d2 / (r * r);
         acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
       }
-      return vec3(1.0, 0.76, 0.42) * (acc * lampInfo.y) / max(lampTint, vec3(0.06));
+      return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
     }
   }
   int cnt = int(lampInfo.x);
@@ -4173,7 +4184,7 @@ vec3 lampLight(vec3 p, vec3 n){
     float f = 1.0 - d2 / (r * r);
     acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
   }
-  return vec3(1.0, 0.76, 0.42) * (acc * lampInfo.y) / max(lampTint, vec3(0.06));
+  return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
 }
 // Mirror streaks of the real lamps and headlights on a wet horizontal surface (analytic, no extra texture): the view ray's mirror direction is compared with the
 // direction to the lamp; the streak is long along the line of sight and narrow sideways, and widens as the surface gets rougher/rippled.
@@ -4253,9 +4264,16 @@ float sunShadow(vec3 p, vec3 n){
   float occ = dot(vec4(lessThan(d, vec4(z))), vec4(0.25));
   return shd.x * edge * k * occ;
 }
+// How much of the sky's ambient light is left: half of it while the sun is low (long, dark shadows), three quarters at midday, all of it at night
+// (where the night pass and the lamps take over).
+float ambK(){
+  float e = SUNL.y;
+  float f = mix(1.0, 0.5, smoothstep(-0.12, 0.02, e));
+  return mix(f, 0.75, smoothstep(0.08, 0.8, e));
+}
 vec3 shade(vec3 c, float s){                                  // shadow = lit by sky only: cool blue, deepening to violet and darker as the sun sinks
   float low = clamp(1.0 - SUNL.y * 2.2, 0.0, 1.0) * (1.0 - 0.8 * hazeInfo.z);
-  return c * mix(vec3(1.0), mix(vec3(0.52, 0.60, 0.75), vec3(0.38, 0.43, 0.68), low), s);
+  return c * mix(vec3(1.0), mix(vec3(0.52, 0.60, 0.75), vec3(0.38, 0.43, 0.68), low) * ambK(), s);
 }
 // golden-hour light: sun-facing, unshadowed surfaces take the sun's warm colour (sunrise and sunset), nothing at midday or night
 vec3 golden(vec3 c, vec3 n, float s){
@@ -4275,7 +4293,7 @@ vec3 relight(vec3 c, vec3 n, vec3 nb, float rough, float k){
   float hemi = nb.y * 0.5 + 0.5;
   vec3 skyAmb = mix(vec3(0.92, 0.99, 1.10), mix(wetSkyH * 1.15, vec3(0.76, 0.84, 1.08), darkK), clamp(darkK * 1.6, 0.0, 1.0));
   vec3 grdAmb = mix(vec3(0.76, 0.71, 0.64), vec3(0.62, 0.64, 0.72), darkK);
-  vec3 ambTint = mix(grdAmb, skyAmb, hemi);
+  vec3 ambTint = mix(grdAmb, skyAmb, hemi) * ambK();
   float wrapSun = clamp((dot(nb, SUNL) + 0.25) / 1.25, 0.0, 1.0);
   vec3 sunTint = mix(vec3(1.08, 1.03, 0.96), SUNCOL * 1.12, clamp(1.0 - SUNL.y * 1.4, 0.0, 0.75));
   c *= mix(ambTint * mix(0.90, 0.96, darkK), sunTint, wrapSun * 0.68 * sk * (1.0 - 0.75 * darkK));

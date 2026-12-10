@@ -33,6 +33,7 @@ NEON_OUT, NEON_WIDTH = -0.30, 0.55                              # m: underglow s
 BEAM_WIDEN = 1.0                                              # extra widening factor; the 20% widening is already in the spread values
 GPU_BEAMS = os.environ.get("SK242_GPU_BEAMS", "1") != "0"                # headlight beams as per-pixel spot lights in the world shaders (0: the old triangle fans)
 MAX_SPOTS = 16
+BEAM_LONG, BEAM_WIDE = 1.5, 1.35 / 1.5
 BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer than this to the player's car keep all their rays
 BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
 HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
@@ -446,7 +447,7 @@ class Night:
         cx_, cz_ = cam.position.x, cam.position.z
         cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
-        gl3d.set_lamps(out, 1.6 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
+        gl3d.set_lamps(out, 1.35 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
 
     def _lamp_grid(self, fx, fz):
         """Every lamp of the 1 km window around the view goes to the shaders through lampgrid's cell grid (rebuilt when the view moves 200 m)."""
@@ -859,6 +860,7 @@ class Night:
     # ---- headlight beams as GPU spot lights (gl3d.spotLight): the CPU only casts the rays; the shader paints the cone ----
     def _spot_add(self, x0, z0, lamp_y, ca, sa, a, length, spread, gy0, col, obbs, circs, npc):
         """Queue one headlight spot for this frame (the nearest MAX_SPOTS go to the shaders in _spot_flush)."""
+        length, spread = length * BEAM_LONG, spread * BEAM_WIDE      # every vehicle: 50% longer, 35% wider (spread is the half width per metre, so it shrinks as the length grows)
         a_ = (min(255.0, a * 0.74) if not npc else min(255.0, a * 0.42)) / 255.0
         if a_ <= 0.004:
             return

@@ -27,6 +27,7 @@ ROAD_LIMIT = 5600
 WALL_LIMIT = 2000
 CELL = 48.0
 VIEW = 180.0
+GLOW_ALPHA = 235                 # night: how strongly an ad adds its own light (0..255)
 SHOP_LIMIT = 800
 VERTICAL_LIMIT = 50
 LOADS_PER_DRAW = 8
@@ -924,6 +925,27 @@ class Billboards:
                         rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
                         rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
                 rlEnd()
+
+        # 1b. At night the ads glow: the same faces again, added on top (the night tint is multiplied over the frame afterwards, so a lit ad survives it)
+        if ad_batches and dark > 0.12:
+            RL.rlDrawRenderBatchActive()
+            rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+            glow_a = int(min(1.0, dark * 1.1) * GLOW_ALPHA)
+            for tid, quad_pairs in ad_batches.items():
+                rlSetTexture(tid)
+                rlBegin(RL_QUADS)
+                rlColor4ub(255, 255, 255, glow_a)
+                for q0, q1 in quad_pairs:
+                    for q in (q0, q1):
+                        p0, p1, p2, p3 = q
+                        rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                        rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                        rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                        rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+                rlEnd()
+            rlSetTexture(0)
+            RL.rlDrawRenderBatchActive()
+            rl.end_blend_mode()
 
         # 2. Single batched draw for all panel frames & edges
         if static_frames:
