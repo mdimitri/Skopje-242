@@ -3173,8 +3173,6 @@ def main():
                                     max(1.5, vehicles.HALF_L[o_.kind] + 0.8) if o_ is sim.car else 1.5)
             if lod and not indoor_:
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)
-                if renderer.far_keys is not None and getattr(renderer, "farview", None) is not None:
-                    guard.run("farwindows", renderer.farview.windows, rl, cam, sim.clock.dark)
             medical_heli = sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI
             if not indoor_ and ((sim.wanted is not None and sim.wanted.units) or medical_heli):
                 import polpads

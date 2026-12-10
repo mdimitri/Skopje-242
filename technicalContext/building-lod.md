@@ -43,10 +43,12 @@ The renderer caches bounds per atlas group and uploads camera uniforms when the
 camera or render pass changes. The day pass samples the color atlas. The glow
 pass also samples the window-emission atlas.
 
-The day pass writes the captured albedo. After `Night.draw` applies ambient tint,
-`FarView.windows` adds captured emission with depth testing and no depth writes.
-Backface culling prevents hidden prism faces from adding emission twice. New
-worlds' street-view full meshes and captures share `lightmap.BUILDING_WIN_R`
+The far pass samples the captured albedo and window emission together. It
+precompensates emission for `sunshadow.sun_city_tint`, so the later screen-wide
+night tint darkens the facade while preserving the previous window brightness;
+this replaces a second draw of every captured building. Live streetlamp and
+headlight effects remain dynamic. New worlds' street-view full meshes and
+captures share `lightmap.BUILDING_WIN_R`
 (2600 m) and the same fade, strength and deterministic window selection. The far
 ring is enabled for walking and driving in third-person chase view, as well as
 helicopters. Regular third person retains full meshes to 150 m and lite meshes

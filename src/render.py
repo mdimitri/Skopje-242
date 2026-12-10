@@ -1085,9 +1085,11 @@ class Renderer:
                 self._overview()
             fk = getattr(self, "far_keys", None)
             if fk and show_meshes and getattr(self, "farview", None) is not None:
+                import sunshadow
+                city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
                 self.drawn_far = self.farview.draw(rl, fk, st.meshes, fr, self.view_far - 100,
                                                  cam=cam, dark=sim.clock.dark,
-                                                 sprite_distance=self.far_sprite)
+                                                 sprite_distance=self.far_sprite, city_tint=city_tint)
             self.drawn_chunks = drawn
             nm = 0
             if lod and show_meshes:

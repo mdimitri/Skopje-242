@@ -220,7 +220,7 @@ class FarView:
         self._items = [items[i] for i in o]
         self._sp = np.asarray([sp[i] for i in o], np.float64).reshape(-1, 4)
 
-    def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0):
+    def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0, city_tint=(1.0, 1.0, 1.0)):
         """Draws the far blocks round pos = (x, y) out to `far` m, leaving out chunks in `skip` (streamed meshes) and what is
         outside the frustum; builds missing ones within the time budget. Returns the number of draw calls."""
         if self.idx is None:
@@ -228,8 +228,6 @@ class FarView:
         t0 = time.perf_counter()
         self._plan(pos[0], pos[1], NEAR_BAND, far)
         items = self._items
-        self._captured = []
-        self._sprite_distance = sprite_distance
         if not items:
             return 0
         vc = getattr(self, "_vis_cache", None)
@@ -251,8 +249,7 @@ class FarView:
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
-                if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False):
-                    self._captured.append(k)
+                if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint):
                     trees = self.tree_models.get(k, 0)
                     if trees == 0:
                         if (time.perf_counter() - t0) * 1000 <= budget_ms:
@@ -288,28 +285,3 @@ class FarView:
         for m in fallback:
             RL.DrawMesh(m.meshes[0], m.materials[0], ident)
         return n
-
-    def windows(self, rl, cam, dark):
-        if self.captures is None or dark <= 0.02 or not self._captured:
-            return
-        from lightmap import BUILDING_WIN_R
-        S = self.w.chunk
-        tx, tz = cam.target.x, cam.target.z
-        rmax = BUILDING_WIN_R + S * 1.1
-        rmax2 = rmax * rmax
-        near_keys = [k for k in self._captured
-                     if ((k[0] + 0.5) * S - tx) ** 2 + ((k[1] + 0.5) * S - tz) ** 2 <= rmax2]
-        if not near_keys:
-            return
-        rl.begin_mode_3d(cam)
-        rl.rl_enable_backface_culling()
-        rl.rl_disable_depth_mask()
-        rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-        try:
-            for key in near_keys:
-                self.captures.draw(key, cam, dark, glow=True, sprite_distance=self._sprite_distance, manage_cull=False)
-        finally:
-            rl.end_blend_mode()
-            rl.rl_enable_depth_mask()
-            rl.rl_disable_backface_culling()
-            rl.end_mode_3d()

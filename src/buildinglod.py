@@ -56,7 +56,7 @@ FS = """#version 330
 in vec3 wp; flat in int building;
 uniform mat4 mvp;
 uniform sampler2D texture0, texture1;
-uniform vec3 eye, low[16], high[16];
+uniform vec3 eye, low[16], high[16], cityTint;
 uniform float darkness;
 uniform int glowPass;
 uniform vec3 lightCenter;
@@ -95,7 +95,14 @@ void main(){
     glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
     finalColor=vec4(glow,1.0);
   }else{
-    finalColor=vec4(day.rgb,1.0);
+    vec3 surface=day.rgb;
+    if(darkness>0.02){
+      vec3 glow=textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
+      glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
+      // Night.draw applies cityTint after this pass; preserve the former untinted window emission.
+      surface += glow/max(cityTint,vec3(0.06));
+    }
+    finalColor=vec4(surface,1.0);
   }
   vec4 clip=mvp*vec4(p,1.0);
   gl_FragDepth=clip.z/clip.w*0.5+0.5;
@@ -139,7 +146,7 @@ class Captures:
         if not rl.is_shader_valid(self.shader) or not rl.is_shader_valid(self.windows):
             raise RuntimeError("building LOD shaders did not compile")
         self.loc = {n: rl.get_shader_location(self.shader, n) for n in
-                    ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter")}
+                    ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter", "cityTint")}
         self.wloc_wc = rl.get_shader_location(self.windows, "wc")
         self.wloc_wglow = rl.get_shader_location(self.windows, "wglow")
         self._c_int0 = rl.ffi.new("int *", 0)
@@ -307,8 +314,8 @@ class Captures:
                 self.next_capture = now + min(0.25, max(0.05, 6 * (now - start_time)))
                 break
 
-    def _set_view(self, eye, target, camera_up, dark, glow):
-        view = (eye, target, camera_up, dark, glow)
+    def _set_view(self, eye, target, camera_up, dark, glow, city_tint):
+        view = (eye, target, camera_up, dark, glow, city_tint)
         if view == self.view_uniforms:
             return
         self.view_uniforms = view
@@ -330,8 +337,10 @@ class Captures:
         rl.set_shader_value(self.shader, self.loc["glowPass"], self._c_int1 if glow else self._c_int0, rl.SHADER_UNIFORM_INT)
         v3[0], v3[1], v3[2] = target[0], target[2], BUILDING_WIN_R
         rl.set_shader_value(self.shader, self.loc["lightCenter"], v3, rl.SHADER_UNIFORM_VEC3)
+        v3[0], v3[1], v3[2] = city_tint
+        rl.set_shader_value(self.shader, self.loc["cityTint"], v3, rl.SHADER_UNIFORM_VEC3)
 
-    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE, manage_cull=True):
+    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE, manage_cull=True, city_tint=(1.0, 1.0, 1.0)):
         groups = self._chunk_groups.get(key)
         if groups is None:
             records = self._lod_map.get(key)
@@ -343,7 +352,7 @@ class Captures:
                 return False
             groups = self._chunk_groups[key] = tuple(gs)
         eye = (cam.position.x, cam.position.y, cam.position.z)
-        self._set_view(eye, (cam.target.x, cam.target.y, cam.target.z), (cam.up.x, cam.up.y, cam.up.z), dark, glow)
+        self._set_view(eye, (cam.target.x, cam.target.y, cam.target.z), (cam.up.x, cam.up.y, cam.up.z), dark, glow, city_tint)
         if manage_cull:
             rl.rl_enable_backface_culling()
         sd2 = sprite_distance * sprite_distance
