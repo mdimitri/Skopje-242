@@ -414,12 +414,16 @@ class Night:
         if dark <= 0.02:
             gl3d.set_lamps([], 0.0, (1, 1, 1))
             self.__dict__["_hl"] = []
+            if self.__dict__.get("_lg_c") is not None:
+                self._lg_c = None
+                gl3d.set_lamp_grid(None, None, None, 1.0)
             return
         fx_, fz_ = cam.target.x, cam.target.z
         if street:                                         # look ahead: the street in front matters more than the one behind
             dx, dz = fx_ - cam.position.x, fz_ - cam.position.z
             dl = math.hypot(dx, dz) or 1.0
             fx_, fz_ = fx_ + dx / dl * 25.0, fz_ + dz / dl * 25.0
+        self._lamp_grid(fx_, fz_)
         cand = []
         for cx in range(int((fx_ - 90) // CELL), int((fx_ + 90) // CELL) + 1):
             for cy in range(int((fz_ - 90) // CELL), int((fz_ + 90) // CELL) + 1):
@@ -443,6 +447,31 @@ class Night:
         cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
         gl3d.set_lamps(out, 1.6 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
+
+    def _lamp_grid(self, fx, fz):
+        """Every lamp of the 1 km window around the view goes to the shaders through lampgrid's cell grid (rebuilt when the view moves 200 m)."""
+        if not gl3d.LAMPGRID_ON:
+            return
+        c = self.__dict__.get("_lg_c")
+        if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
+            return
+        if self.__dict__.get("_lg_arr") is None:
+            pos, rr = [], []
+            for cell in self.cells.values():
+                for x, y, base in cell:
+                    hgt = self.lamp_height.get((x, y))
+                    if hgt is None:
+                        hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
+                    r_ = self._lamp_r(x, y)
+                    if base is not None:
+                        r_ += max(0.0, base - self.w.th(x, y))
+                    pos.append((x, hgt, y))
+                    rr.append(r_)
+            self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32))
+        import lampgrid
+        grid, data, origin = lampgrid.build(self._lg_arr[0], self._lg_arr[1], fx, fz)
+        gl3d.set_lamp_grid(grid, data, origin, lampgrid.CELL)
+        self._lg_c = (fx, fz)
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 31 m, up to 48 m beside boulevards (wide roads), looked up once per lamp."""

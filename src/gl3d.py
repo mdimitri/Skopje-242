@@ -3918,7 +3918,7 @@ def _wet_push(sh, loc):
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
 
 
-_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0, "ns": 0, "sa": [], "sb": [], "sc": [], "sr": []}
+_lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0, "ns": 0, "sa": [], "sb": [], "sc": [], "sr": [], "gi": (0.0, 0.0, 1.0, 0.0)}
 
 
 def _lamp_push(sh, loc):
@@ -3926,6 +3926,8 @@ def _lamp_push(sh, loc):
         rl.set_shader_value(sh, loc["lampInfo"], ffi.new("float[4]", [float(_lamp_state["n"]), _lamp_state["k"], _lamp_state["glint"], float(len(_lamp_state["cars"]) // 8)]), rl.SHADER_UNIFORM_VEC4)
         if _lamp_state["cars"] and loc["carL[0]"] >= 0:
             rl.set_shader_value_v(sh, loc["carL[0]"], ffi.new("float[]", _lamp_state["cars"]), rl.SHADER_UNIFORM_VEC4, len(_lamp_state["cars"]) // 4)
+        if loc["lampGridInfo"] >= 0:
+            rl.set_shader_value(sh, loc["lampGridInfo"], ffi.new("float[4]", list(_lamp_state["gi"])), rl.SHADER_UNIFORM_VEC4)
         if _lamp_state["n"] and loc["lampP[0]"] >= 0:
             rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
         rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
@@ -3969,6 +3971,54 @@ def set_lamps(lamps, k, tint, cars=()):
         _lamp_push(sh, loc)
 
 
+LAMP_GRID_TEX = None            # lampgrid.py's cells (float RGBA = 4 lamp ids), bound to map 6 of the world materials
+LAMP_DATA_TEX = None            # one texel per lamp (x, y, z, reach), map 10 (7-9 are cube maps in raylib)
+LAMPGRID_ON = os.environ.get("SK242_LAMPGRID") != "0"
+
+
+def _lamp_textures():
+    """Create the two float textures once (a fixed id, filled in place by set_lamp_grid, so models made earlier stay bound)."""
+    global LAMP_GRID_TEX, LAMP_DATA_TEX
+    if LAMP_GRID_TEX is None:
+        import lampgrid
+        for rows_, cols_, name in ((lampgrid.N, lampgrid.N, "g"), (8, lampgrid.DATA_W, "d")):
+            img = rl.gen_image_color(cols_, rows_, rl.BLACK)
+            rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32)
+            tex = rl.load_texture_from_image(img)
+            rl.unload_image(img)
+            rl.set_texture_filter(tex, rl.TEXTURE_FILTER_POINT)
+            rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
+            if name == "g":
+                LAMP_GRID_TEX = tex
+            else:
+                LAMP_DATA_TEX = tex
+    return LAMP_GRID_TEX, LAMP_DATA_TEX
+
+
+def bind_lamp_maps(material):
+    """World shaders read the lamp grid from material maps 6 and 10 (call next to the shadow-map binding)."""
+    if LAMPGRID_ON:
+        g, d = _lamp_textures()
+        material.maps[6].texture = g
+        material.maps[10].texture = d
+
+
+def set_lamp_grid(grid, data, origin, cell):
+    """Upload the lamp grid built by lampgrid.build (None / empty = off: the shaders fall back to the nearest-16 uniform lamps)."""
+    if grid is None or not LAMPGRID_ON:
+        _lamp_state["gi"] = (0.0, 0.0, 1.0, 0.0)
+    else:
+        g, d = _lamp_textures()
+        ga = np.ascontiguousarray(np.asarray(grid, np.float32).transpose(1, 0, 2))      # texture rows = z, columns = x
+        rl.update_texture(g, ffi.cast("void *", ffi.from_buffer("float[]", ga)))
+        full = np.zeros((8, data.shape[1], 4), np.float32)
+        full[:min(8, data.shape[0])] = data[:8]
+        rl.update_texture(d, ffi.cast("void *", ffi.from_buffer("float[]", full)))
+        _lamp_state["gi"] = (float(origin[0]), float(origin[1]), 1.0 / cell, float(grid.shape[0]))
+    for sh, loc in _sun_shaders:
+        _lamp_push(sh, loc)
+
+
 def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
@@ -4007,9 +4057,12 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
+    for nm, unit in (("texture6", 6), ("texture7", 10)):
+        if loc[nm] >= 0:
+            rl.set_shader_value(sh, loc[nm], ffi.new("int *", unit), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
     _sun_push(sh, loc)
     _wet_push(sh, loc)
@@ -4039,6 +4092,9 @@ uniform vec3 SUNL;      // unit vector towards the sun (moves with the game cloc
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
 uniform vec3 SUNCOL;    // sun colour temperature (deep orange-red at sunset to crisp white at midday)
 uniform sampler2D texture3;     // sun shadow map: depth packed into red + green, seen from the sun
+uniform sampler2D texture6;     // lamp grid (lampgrid.py): per cell the ids of the 4 lamps that reach it, -1 = none
+uniform sampler2D texture7;     // lamp data: x, y, z, reach, one texel per lamp
+uniform vec4 lampGridInfo;      // x, y = window origin (m), z = 1 / cell size, w = cells per side (0 = grid off)
 uniform mat4 lightVP;
 uniform vec4 shd;       // x = shadow strength (0 = off), y = texel size, z = depth bias, w = unused
 uniform vec4 wetInfo;   // x = wetness (0..1), y = rain (0..1), z = dark (0..1), w = time
@@ -4090,6 +4146,24 @@ vec3 spotLight(vec3 p, vec3 n){
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
+  if (lampGridInfo.w > 0.5) {
+    vec2 g = (p.xz - lampGridInfo.xy) * lampGridInfo.z;
+    if (g.x >= 0.0 && g.y >= 0.0 && g.x < lampGridInfo.w && g.y < lampGridInfo.w) {
+      vec4 ids = texelFetch(texture6, ivec2(g), 0);
+      for (int k = 0; k < 4; k++) {
+        float id = ids[k];
+        if (id < -0.5) break;
+        int ii = int(id + 0.5);
+        vec4 L4 = texelFetch(texture7, ivec2(ii & 1023, ii >> 10), 0);
+        vec3 d = L4.xyz - p;
+        float d2 = dot(d, d), r = L4.w;
+        if (d2 >= r * r) continue;
+        float f = 1.0 - d2 / (r * r);
+        acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
+      }
+      return vec3(1.0, 0.76, 0.42) * (acc * lampInfo.y) / max(lampTint, vec3(0.06));
+    }
+  }
   int cnt = int(lampInfo.x);
   for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;
@@ -4790,6 +4864,7 @@ def apply_building_detail(model, material):
             _BUILD_SURFACE_FAMILIES[material], _EXPANDED_BUILD_FAMILIES[material], 0, 255)
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
+        bind_lamp_maps(model.materials[0])
 
 
 # ------------------------------------------------------------------ runtime trees (src/treegen.py): leaf sprites + wind
@@ -4883,6 +4958,7 @@ def tree_model(pos, uv, col):
         m.materials[0].maps[0].texture = d[1]
         if SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = SHADOW_TEX
+        bind_lamp_maps(m.materials[0])
         surfacepack.track(m)
     return m
 
@@ -4933,6 +5009,7 @@ def apply_road_detail(model):
         model.materials[0].maps[2].texture = d[2]
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
+        bind_lamp_maps(model.materials[0])
 
 
 _detail = None
@@ -5024,6 +5101,7 @@ def apply_ground_detail(model):
         model.materials[0].maps[2].texture = d[3]
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
+        bind_lamp_maps(model.materials[0])
 
 
 # ------------------------------------------------------------------ pedestrian umbrellas (cached low-poly pool)
