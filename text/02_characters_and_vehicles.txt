@@ -536,7 +536,7 @@ vehicles.0164 = Светецот ќе ти помогне, не GPS.
 # [Hipster]
 vehicles.0165 = Ова кафе е премногу мејнстрим.
 vehicles.0166 = Мора да најдам Wi-Fi.
-vehicles.0167 = Брату, ова е винтиџ.
+vehicles.0167 = Брате, ова е винтиџ.
 
 # [Influenser]
 vehicles.0168 = Лајкни ме!
@@ -565,7 +565,7 @@ vehicles.0182 = Зошто толку многу статуи?
 
 # [Gastarbajter]
 vehicles.0183 = Во Германија е поинаку.
-vehicles.0184 = Овде доле е поефтино!
+vehicles.0184 = Долу е поевтино!
 vehicles.0185 = Мерцедесот остана дома.
 
 # [Majka so Kolichka]
