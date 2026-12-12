@@ -39,6 +39,11 @@ ap.add_argument("--gpu", action="store_true", help="enable OpenGL GL_TIMESTAMP G
 ap.add_argument("--prof", action="store_true", help="enable cProfile during the measured window")
 ap.add_argument("--mute", action="store_true", help="mute audio (default: audio enabled)")
 ap.add_argument("--shots", default="", help="prefix to save day/dusk/night PNG screenshots")
+ap.add_argument("--session", action="store_true", help="gameplay session instead of the day-night sweep: 4 districts, each by day (13:00) and night (22:00); on foot the player walks, runs and fires")
+ap.add_argument("--seg", type=float, default=6.0, help="--session: measured seconds per district and time of day")
+ap.add_argument("--settle", type=float, default=4.0, help="--session: seconds left out after each jump to a new district")
+ap.add_argument("--own", action="store_true", help="keep the graphics options of settings.json (only resolution, traffic and pedestrians are forced)")
+ap.add_argument("--hidden", action="store_true", help="hidden window, no focus taken")
 ap.add_argument("--tag", required=True, help="output tag -> logs/bench_<tag>.json")
 a = ap.parse_args()
 
@@ -70,7 +75,8 @@ except ImportError:
     pass
 
 _scf = rl.set_config_flags
-rl.set_config_flags = lambda f: _scf(f & ~rl.FLAG_VSYNC_HINT)
+_hide = (rl.FLAG_WINDOW_HIDDEN | rl.FLAG_WINDOW_ALWAYS_RUN | rl.FLAG_WINDOW_UNFOCUSED) if a.hidden else 0
+rl.set_config_flags = lambda f: _scf((f & ~rl.FLAG_VSYNC_HINT) | _hide)
 _stf = rl.set_target_fps
 rl.set_target_fps = lambda n: _stf(0)
 
@@ -90,19 +96,20 @@ def _settings(self, *x, **kw):
     self["debug_chase"] = a.view == "chase"
     self["traffic"] = len(settings_mod.DENSITY) - 1
     self["peds"] = len(settings_mod.DENSITY) - 1
-    self["detail"] = len(settings_mod.DETAIL) - 1
-    self["character_detail"] = len(settings_mod.CHARACTER_DETAIL) - 1
-    self["material_pack"] = len(settings_mod.MATERIAL_PACKS) - 1
-    self["aa"] = a.aa
-    self["scale"] = 1
-    self["smog"] = True
-    self["smog_level"] = 0.8
-    self["pollution"] = 1.0
-    self["car_gloss"] = True
-    self["car_gloss_k"] = 1.0
-    self["dof"] = bool(a.dof)
-    self["dof_k"] = 1.0 if a.dof else 0.0
-    self["dof_g"] = 0.4
+    if not a.own:
+        self["detail"] = len(settings_mod.DETAIL) - 1
+        self["character_detail"] = len(settings_mod.CHARACTER_DETAIL) - 1
+        self["material_pack"] = len(settings_mod.MATERIAL_PACKS) - 1
+        self["aa"] = a.aa
+        self["scale"] = 1
+        self["smog"] = True
+        self["smog_level"] = 0.8
+        self["pollution"] = 1.0
+        self["car_gloss"] = True
+        self["car_gloss_k"] = 1.0
+        self["dof"] = bool(a.dof)
+        self["dof_k"] = 1.0 if a.dof else 0.0
+        self["dof_g"] = 0.4
     if not effective_settings:
         effective_settings.update({
             k: self[k] for k in (
@@ -144,6 +151,18 @@ def _proc_cpu_seconds(pid):
         return None
 
 
+def _mem_io(pid):
+    """-> (working set MB, bytes read, read operations) of a process."""
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    h = ctypes.c_void_p(k32.OpenProcess(0x0400, False, int(pid)))
+    pmc, io = (ctypes.c_size_t * 10)(), (ctypes.c_uint64 * 6)()
+    ctypes.windll.psapi.GetProcessMemoryInfo(h, pmc, ctypes.sizeof(pmc))
+    k32.GetProcessIoCounters(h, io)
+    k32.CloseHandle(h)
+    return pmc[2] / 1048576.0, io[3], io[0]
+
+
 # ---- Background nvidia-smi GPU telemetry sampler ----
 gpu_hw_samples = []
 _hw_stop = threading.Event()
@@ -169,12 +188,18 @@ def _hw_sampler():
                     "gpu_clk_mhz": parts[3],
                     "power_w": parts[4],
                     "temp_c": parts[5],
+                    "rss_mb": _mem_io(os.getpid())[0],
+                    "workers_rss_mb": sum(_mem_io(p)[0] for p in state.get("wpids", ())),
+                    "read_mb": _mem_io(os.getpid())[1] / 1048576.0,
+                    "read_ops": _mem_io(os.getpid())[2],
                 })
             except Exception:
                 pass
         _hw_stop.wait(0.25)
 
 
+if a.session:
+    a.duration = 8 * (a.seg + a.settle)
 _hw_thread = threading.Thread(target=_hw_sampler, daemon=True)
 _hw_thread.start()
 
@@ -268,9 +293,47 @@ def gpu_timeline():
 _sim_update = M.Sim.update
 
 
+STOPS = (("Centar", 41.9961, 21.4316), ("Old Bazaar", 42.0007, 21.4375), ("Karposh", 42.0050, 21.3960), ("Avtokomanda", 42.0030, 21.4520))
+SEGS = [(n, la, lo, h) for n, la, lo in STOPS for h in (13.0, 22.0)]
+
+
+def _session_step(self, inp):
+    """Where the scripted session is now: jump to the next district, hold its hour, walk / fire."""
+    from geo import project
+    t, i = time.perf_counter() - state["t_m0"], 0
+    for i, (_n, _la, _lo, _h) in enumerate(SEGS):
+        d = a.seg + a.settle
+        if t < d:
+            break
+        t -= d
+    name, la, lo, hour = SEGS[i]
+    if state.get("seg") != i:
+        if state.get("seg") is None or SEGS[state["seg"]][0] != name:
+            self.teleport(*project(la, lo))
+        state["seg"] = i
+    self.clock.hour = hour
+    cur["seg"], cur["settle"] = i, t < a.settle
+    if t < a.settle:                                  # how fast the main core runs right now: a laptop swings by 30% between runs
+        c0, x = time.perf_counter(), 0
+        for k in range(20000):
+            x += k * k
+        cur["calib"] = (time.perf_counter() - c0) * 1000.0
+    wk = self.walker
+    if self.mode == "foot" and wk is not None:
+        wk.health = 100
+        wk.weapon, wk.ammo = "kalash", 99
+        inp = dict(inp, attack=(t % 3.0) < 1.5)
+    elif self.mode == "car":
+        self.car.set_health(100.0)
+    return inp
+
+
 def _bench_sim_update(self, dt, inp, steps):
     sim_ref[0] = self
-    if state["measuring"]:
+    cur["pmode"], cur["hour"] = self.mode, self.clock.hour
+    if state["measuring"] and a.session:
+        inp = _session_step(self, inp)
+    elif state["measuring"]:
         elapsed = time.perf_counter() - state["t_m0"]
         progress = min(1.0, elapsed / max(0.01, a.duration))
         # Sweep full 24h: 12:00 (noon) -> 18:00 (dusk) -> 00:00 (night) -> 06:00 (dawn) -> 12:00
@@ -286,6 +349,7 @@ def _bench_sim_update(self, dt, inp, steps):
     cur["peds"] = len(self.peds.list)
     cur["ped_target"] = self.peds.target
     cur["bodies"] = len(self.bodies)
+    cur["pmode"] = self.mode
     return res
 
 
@@ -475,8 +539,9 @@ def end_drawing():
         cur["worker_ms"] = dict(worker)
         if state["measuring"]:
             cur["t_rel"] = round(t1 - state["t_m0"], 4)
+            cur["cpu_main"] = (time.thread_time() - state.get("tt", 0.0)) * 1000 if "tt" in state else 0.0
             frames.append(cur)
-    state["t"] = t1
+    state["t"], state["tt"] = t1, time.thread_time()
     cur = {}
     exclusive.clear()
     worker.clear()
@@ -552,6 +617,11 @@ finally:
 if not frames:
     raise SystemExit(f"[bench] no measured frames (exit={exit_code})")
 
+if a.session:
+    _cal = sorted(f["calib"] for f in frames if "calib" in f)
+    state["calib"] = round(_cal[len(_cal) // 2], 3) if _cal else None
+    frames = [f for f in frames if not f.get("settle", True)]
+    state["modes"] = sorted({f["pmode"] for f in frames})
 ft = [f["frame"] for f in frames]
 q = sorted(ft)
 n = len(ft)
@@ -600,6 +670,16 @@ for ph in ("day", "twilight", "night"):
             "mean_peds": round(statistics.mean(f.get("peds", 0) for f in pf), 1),
         }
 
+segments = []
+for i_ in sorted({f["seg"] for f in frames}) if a.session else ():
+    sf = [f for f in frames if f["seg"] == i_]
+    sft = sorted(f["frame"] for f in sf)
+    segments.append({"stop": SEGS[i_][0], "hour": SEGS[i_][3], "frames": len(sf), "fps": round(1000.0 / statistics.mean(sft), 1),
+                     "median_ms": round(statistics.median(sft), 2), "p95_ms": round(sft[min(len(sft) - 1, int(len(sft) * 0.95))], 2),
+                     "worst_ms": round(sft[-1], 1), "pct_under_16_7": round(100.0 * sum(1 for x in sft if x <= 16.67) / len(sft), 1),
+                     "cpu_main_ms": round(statistics.mean(f["cpu_main"] for f in sf), 2),
+                     "cars": max(f.get("cars", 0) for f in sf), "peds": max(f.get("peds", 0) for f in sf), "calls": round(statistics.mean(f["calls"] for f in sf))})
+
 # GPU timestamp summary
 gpu_frames = [f["gpu_ms"] for f in frames if "gpu_ms" in f]
 gpu_summary = {}
@@ -622,7 +702,7 @@ if gpu_frames:
 # Hardware nvidia-smi summary
 hw_summary = {}
 if gpu_hw_samples:
-    for k in ("gpu_util_pct", "mem_util_pct", "vram_mb", "gpu_clk_mhz", "power_w", "temp_c"):
+    for k in ("gpu_util_pct", "mem_util_pct", "vram_mb", "gpu_clk_mhz", "power_w", "temp_c", "rss_mb", "workers_rss_mb", "read_mb", "read_ops"):
         vals = [s[k] for s in gpu_hw_samples]
         hw_summary[k] = {
             "mean": round(statistics.mean(vals), 1),
@@ -658,13 +738,13 @@ out = {
         "pct_under_16_7": round(100.0 * sum(1 for x in ft if x <= 16.67) / n, 1),
     },
     "fps": {
-        "mean": round(n / wall, 1),
+        "mean": round(1000.0 / statistics.mean(ft), 1),
         "median": round(1000.0 / statistics.median(ft), 1),
         "p95": round(1000.0 / q[min(n - 1, int(n * 0.95))], 1),
         "one_pct_low": round(1000.0 / one_pct_low_ms, 1),
     },
     "cpu": {
-        "main_thread_ms_per_frame": round(cpu_main * 1000.0 / n, 2),
+        "main_thread_ms_per_frame": round(statistics.mean(f.get("cpu_main", 0.0) for f in frames), 2),
         "main_thread_util_pct": round(100.0 * cpu_main / max(0.001, wall), 1),
         "process_cores_busy": round(cpu_proc / max(0.001, wall), 2),
         "worker_cores_busy": round(cpu_worker / max(0.001, wall), 2) if cpu_worker is not None else None,
@@ -679,6 +759,9 @@ out = {
         "bodies": [min(f.get("bodies", 0) for f in frames), max(f.get("bodies", 0) for f in frames)],
     },
     "phases": phases,
+    "segments": segments,
+    "modes": state.get("modes"),
+    "calib_ms": state.get("calib"),
     "exclusive_mean_ms": excl_mean,
     "exclusive_p95_ms": excl_p95,
     "inclusive_mean": inc_mean,
@@ -712,12 +795,14 @@ with open(out_path, "w", encoding="utf-8") as f:
 
 print(f"\n=== BENCHMARK {a.tag} ({rw}x{rh}, rt={state['rt_size']}, view={a.view}) ===")
 print(f"Wall: {wall:.2f}s | Frames: {n} | Mean FPS: {out['fps']['mean']} | Median FPS: {out['fps']['median']} | 1% Low FPS: {out['fps']['one_pct_low']}")
-print(f"Frame ms: mean={out['frame_ms']['mean']} median={out['frame_ms']['median']} p95={out['frame_ms']['p95']} p99={out['frame_ms']['p99']} worst={out['frame_ms']['worst']} | <=16.67ms: {out['frame_ms']['pct_under_16_7']}%")
+print(f"Frame ms: mean={out['frame_ms']['mean']} median={out['frame_ms']['median']} p95={out['frame_ms']['p95']} p99={out['frame_ms']['p99']} worst={out['frame_ms']['worst']} | <=16.67ms: {out['frame_ms']['pct_under_16_7']}%" + (f" | speed reference {out['calib_ms']} ms" if out.get("calib_ms") else ""))
 print(f"CPU: main_thread={out['cpu']['main_thread_ms_per_frame']}ms/f ({out['cpu']['main_thread_util_pct']}%) | proc={out['cpu']['process_cores_busy']} cores | worker={out['cpu']['worker_cores_busy']} cores")
 if hw_summary:
     print(f"GPU HW: util={hw_summary['gpu_util_pct']['mean']}% (max {hw_summary['gpu_util_pct']['max']}%) | mem={hw_summary['mem_util_pct']['mean']}% | VRAM={hw_summary['vram_mb']['mean']}MB | clk={hw_summary['gpu_clk_mhz']['mean']}MHz | pwr={hw_summary['power_w']['mean']}W")
 print(f"Pop: cars={out['population']['cars']} peds={out['population']['peds']} bodies={out['population']['bodies']} | draw_calls/f={inc_mean.get('calls', 0)} (instanced={inc_mean.get('instanced_calls', 0)})")
 print("Phases:", {k: f"{v['mean_ms']}ms ({v['fps']}fps, {v['pct_under_16_7']}%<=16.7ms)" for k, v in phases.items()})
+for s_ in segments:
+    print("  ", s_)
 print("Top exclusive CPU spans (ms/frame):")
 for k, v in sorted(excl_mean.items(), key=lambda kv: -kv[1])[:18]:
     print(f"  {v:7.3f} ms  (p95 {excl_p95[k]:7.3f})  {k}")

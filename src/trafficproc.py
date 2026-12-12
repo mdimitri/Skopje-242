@@ -22,6 +22,7 @@ handed to the next worker (the game moves its full state: kill at the old one, a
 GHOST_M of a border are also sent to the neighbour as read-only ghosts (Traffic.ghosts): they are seen by following, junction claims
 and queues there but never stepped or counted.  A new car is only spawned by the worker whose strip it lies in (Traffic.owns), and
 each worker's target is the share of the spawn ring its strip covers."""
+import gc
 import operator
 import pickle
 import os
@@ -189,6 +190,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         cpusched.worker()
         import world as world_mod
         import stations
+        gc.disable()                                      # none while the world loads
         w = world_mod.World(path, lean=True)              # the road graph and ground heights only: less memory
         import traffic_tuning
         traffic_tuning.startup(w, lambda _s: None)         # the same traffic lab tuning as the game
@@ -209,6 +211,11 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         w._slip_bypasses = _slip_bypasses(w)
         if w.hgt is not None:
             w._hedge_mask()
+        w._kerb_grid()
+        gc.enable()
+        gc.collect()
+        gc.freeze()                                       # as the game does (main.py): a full collection of the world's objects stalled a tick for 0.2-1 s
+        gc.set_threshold(50000, 10, 10)
         conn.send(("ready", os.getpid()))
     except Exception:  # noqa: BLE001
         conn.send(("err", traceback.format_exc()))

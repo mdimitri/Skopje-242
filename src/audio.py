@@ -14,6 +14,7 @@ import numpy as np
 
 import engine_synth
 import loudness
+import modelpool
 import pyray as rl
 
 import soundcat
@@ -34,6 +35,26 @@ def _blare(x):
     """A horn sample pushed into soft clipping: peak 0.98, much more power."""
     x = x / (np.abs(x).max() + 1e-9)
     return (np.tanh(HORN_DRIVE * x) / np.tanh(HORN_DRIVE) * 0.98).astype(np.float32)
+
+
+def _prepare_file(path, info, row, far):
+    """Decode, clean, level and resample one library file to native 48 kHz int16 PCM: (pcm, rate, MB)."""
+    x, sr = soundproc.decode(path)
+    if x is None:
+        return None, 0, 0.0
+    y = soundproc.prepare(x, sr, info, row[2], far)
+    pk = float(np.abs(y).max()) or 1e-4
+    g = soundproc.loudness_gain(y, sr, row[2], row[6], row[0])
+    y = np.clip(y * min(g, 0.98 / pk), -1.0, 1.0)
+    if row[0].startswith("horn"):
+        y = _blare(y)
+    if sr != 48000 and len(y) > 1:
+        n_out = max(1, int(round(len(y) * 48000.0 / sr)))
+        y = np.interp(np.linspace(0.0, len(y) - 1, n_out, dtype=np.float32),
+                      np.arange(len(y), dtype=np.float32), y)
+        sr = 48000
+    pcm = np.ascontiguousarray((np.clip(y, -1.0, 1.0) * 32000.0).astype(np.int16))
+    return pcm, sr, len(pcm) * 2 / 1e6
 
 
 def _save(path, x, sr=SR):
@@ -575,27 +596,12 @@ class Audio:
         return s
 
     def _prepare_loop(self):
-        """Worker thread: decode, clean, level and resample library files to native 48 kHz int16 PCM in RAM."""
+        """Background thread that has the model workers prepare library files one at a time. Done in this process, the filtering
+        took up to 0.87 of a core and, through the interpreter lock, made every part of the frame about 1.4 times slower."""
         while True:
             k, path, row, far = self._jobs.get()
             try:
-                x, sr = soundproc.decode(path)
-                if x is None:
-                    self._done[k] = (None, 0, 0.0)
-                    continue
-                y = soundproc.prepare(x, sr, self.info.get(path, {}), row[2], far)
-                pk = float(np.abs(y).max()) or 1e-4
-                g = soundproc.loudness_gain(y, sr, row[2], row[6], row[0])
-                y = np.clip(y * min(g, 0.98 / pk), -1.0, 1.0)
-                if row[0].startswith("horn"):
-                    y = _blare(y)
-                if sr != 48000 and len(y) > 1:
-                    n_out = max(1, int(round(len(y) * 48000.0 / sr)))
-                    y = np.interp(np.linspace(0.0, len(y) - 1, n_out, dtype=np.float32),
-                                  np.arange(len(y), dtype=np.float32), y)
-                    sr = 48000
-                pcm = np.ascontiguousarray((np.clip(y, -1.0, 1.0) * 32000.0).astype(np.int16))
-                self._done[k] = (pcm, sr, len(pcm) * 2 / 1e6)
+                self._done[k] = modelpool.call(_prepare_file, path, self.info.get(path, {}), row, far)
             except Exception:  # noqa: BLE001 - a broken file falls back to the procedural sound
                 self._done[k] = (None, 0, 0.0)
 

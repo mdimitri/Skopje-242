@@ -87,6 +87,28 @@ class FarView:
                 ti[(int(ks[a, 0]), int(ks[a, 1]))] = o[a:b]
         self.idx, self.ta = (bi, ti), ta
 
+    def _crowns(self, T):
+        """Rounded far tree crowns (a 4-sided spike read as a box from above): (24 x trees, 3, 3) triangles, wound outwards.
+        Built for the whole chunk at once: one face at a time took 30-100 ms per wooded chunk, inside a frame."""
+        x, y, r = T[:, 0], T[:, 1], np.maximum(1.6, T[:, 2])
+        g = np.array([self.w.ground_y(a, b) for a, b in T[:, :2].tolist()])
+        h0, h1 = g + 1.2, g + 1.2 + 2.4 * r
+        turn = (x * 7.3 + y * 3.1) % 6.2832
+        j = np.arange(6) * math.pi / 3
+        rings = []
+        for f, k, o in ((0.28, 0.95, 0.0), (0.72, 0.78, 0.52)):
+            a = turn[:, None] + j + o
+            rings.append(np.stack([x[:, None] + (r * k)[:, None] * np.cos(a), np.repeat((h0 + (h1 - h0) * f)[:, None], 6, 1),
+                                   y[:, None] + (r * k)[:, None] * np.sin(a)], 2))
+        lo, hi = rings
+        lo2, hi2 = np.roll(lo, -1, 1), np.roll(hi, -1, 1)
+        bot, top = (np.repeat(np.stack([x, h, y], 1)[:, None], 6, 1) for h in (h0, h1))
+        t = np.stack([np.stack(q, 2) for q in ((bot, lo, lo2), (lo, hi, lo2), (lo2, hi, hi2), (hi, top, hi2))], 2)      # tree, side, face, corner, xyz
+        mid = np.stack([x, (h0 + h1) / 2, y], 1)[:, None, None]
+        inward = (np.cross(t[..., 1, :] - t[..., 0, :], t[..., 2, :] - t[..., 0, :]) * (t.mean(3) - mid)).sum(-1) < 0
+        t[inward] = t[inward][:, [0, 2, 1]]
+        return t.reshape(-1, 3, 3).astype(np.float32)
+
     def _build(self, key, trees_only=False):
         """key: a chunk (cx, cy) -> textured blocks and trees; or a tile ("T", tx, ty) of TILE x TILE chunks -> one coarse
         merged mesh for the last band: only buildings that make the skyline (tall or big), plain walls, no trees, hazed."""
@@ -129,41 +151,27 @@ class FarView:
                     cols.append(rc)
                     uvs.append((PL, PL, PL))
         tk = None if coarse else ti.get(key)
+        crowns = None
         if tk is not None:
-            T = self.ta[tk]
-            for x, y, r, _k in T.tolist():
-                g = w.ground_y(x, y)
-                r = max(1.6, r)
-                h0, h1 = g + 1.2, g + 1.2 + 2.4 * r         # a rounded crown (a 4-sided spike read as a box from above)
-                turn = (x * 7.3 + y * 3.1) % 6.2832
-                rings = [[(x + r * k * math.cos(turn + j * math.pi / 3 + o), h0 + (h1 - h0) * f, y + r * k * math.sin(turn + j * math.pi / 3 + o))
-                          for j in range(6)] for f, k, o in ((0.28, 0.95, 0.0), (0.72, 0.78, 0.52))]
-                lo, hi = rings
-                faces = []
-                for j in range(6):
-                    n_ = (j + 1) % 6
-                    faces += [((x, h0, y), lo[j], lo[n_]), (lo[j], hi[j], lo[n_]), (lo[n_], hi[j], hi[n_]), (hi[j], (x, h1, y), hi[n_])]
-                for fc in faces:
-                    p0, p1, p2 = (np.array(q) for q in fc)
-                    nr = np.cross(p1 - p0, p2 - p0)
-                    if nr @ ((p0 + p1 + p2) / 3 - (x, (h0 + h1) / 2, y)) < 0:      # all faces wound outwards
-                        fc = (fc[0], fc[2], fc[1])
-                    tris.append(fc)
-                    cols.append(TREE)
-                    uvs.append((PL, PL, PL))
-        if not tris:
+            crowns = self._crowns(self.ta[tk])
+        if not tris and crowns is None:
             return None
-        t = np.asarray(tris, np.float32)
+        t = np.asarray(tris, np.float32).reshape(-1, 3, 3)
+        cols, uvs = np.asarray(cols, np.float32).reshape(-1, 3), np.asarray(uvs, np.float32).reshape(-1, 3, 2)
+        if crowns is not None:
+            t = np.concatenate([t, crowns])
+            cols = np.concatenate([cols, np.broadcast_to(TREE, (len(crowns), 3))])
+            uvs = np.concatenate([uvs, np.broadcast_to(np.float32(PL), (len(crowns), 3, 2))])
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
         n *= np.where(n[:, 1:2] < -0.2, -1.0, 1.0)            # roofs / tree faces lit from above whichever way they wind
-        c = np.asarray(cols, np.float32) * np.clip(0.62 + 0.45 * np.abs(n @ gl3d.SUN), 0, 1.15)[:, None]
+        c = cols * np.clip(0.62 + 0.45 * np.abs(n @ gl3d.SUN), 0, 1.15)[:, None]
         if coarse:
             c = c * 0.7 + HAZE * 0.3                          # aerial perspective: the far skyline fades towards the sky
 
         rgba = np.full((len(t) * 3, 4), 255, np.uint8)
         rgba[:, :3] = np.clip(np.repeat(c, 3, 0), 0, 255)
-        m = gl3d.make_model(t.reshape(-1, 3), np.asarray(uvs, np.float32).reshape(-1, 2), rgba)
+        m = gl3d.make_model(t.reshape(-1, 3), uvs.reshape(-1, 2), rgba)
         if m is not None and self.tex is not None:
             gl3d.set_texture(m, self.tex)
         return m

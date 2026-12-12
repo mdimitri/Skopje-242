@@ -103,6 +103,17 @@ def stop():
     _WORKERS = 0
 
 
+def call(fn, *args):
+    """fn(*args) on a worker, waited for by the calling (background) thread; here when there is no pool or it is being replaced."""
+    ex = _EX
+    if ex is not None:
+        try:
+            return ex.submit(fn, *args).result()
+        except Exception:  # noqa: BLE001 - CancelledError / BrokenProcessPool / the job's own error: try it here
+            pass
+    return fn(*args)
+
+
 class Builder:
     """Asks for models by key; ready() hands back the finished arrays (key, (pos, uv, col)) once per frame."""
 

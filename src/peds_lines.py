@@ -5,6 +5,7 @@
 Сленгот е од Мартин (леле, брат, брату, сељак, сељаци, не биди сељак, ѓубре) и од општиот скопски говор;
 форумите не можеа да се пребараат, па сè е непроверено од мајчин говорител (docs/TEXT_SOURCES.md)."""
 
+import street_speech
 from texts import TXT
 OPENERS = [TXT("peds_lines.0001"), TXT("peds_lines.0002"), TXT("peds_lines.0003"), TXT("peds_lines.0004"), TXT("peds_lines.0005"), TXT("peds_lines.0006"), TXT("peds_lines.0007"), TXT("peds_lines.0008"), TXT("peds_lines.0009"), TXT("peds_lines.0010")]
 

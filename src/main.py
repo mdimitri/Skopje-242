@@ -1234,6 +1234,7 @@ def main():
     loader.finish()
     gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
     gc.set_threshold(50000, 10, 10)                # avoid gen0/gen1 micro-pauses on per-frame tuples/lists
+    sys.setswitchinterval(0.001)                   # a background thread keeps the interpreter lock from the frame 1 ms at a time, not 5
     res_ = ""
     if a.window_pos:
         try:

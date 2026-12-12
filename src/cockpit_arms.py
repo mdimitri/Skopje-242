@@ -13,6 +13,7 @@ import pyray as rl
 
 import characterart
 import characters
+import fastpath
 import vehicles
 
 ffi = rl.ffi
@@ -80,22 +81,32 @@ _FILL_LIGHT = np.array([0.65, 0.25, 0.45], np.float32)
 _FILL_LIGHT /= np.linalg.norm(_FILL_LIGHT)
 _RIM_LIGHT = np.array([-0.55, 0.50, -0.66], np.float32)
 _RIM_LIGHT /= np.linalg.norm(_RIM_LIGHT)
+_LIGHTS = np.stack((_KEY_LIGHT, _FILL_LIGHT, _RIM_LIGHT)).astype(np.float32)
 
 
 def _unit(v):
+    if v.ndim == 1:
+        return v / max(math.sqrt(float(v.dot(v))), 1e-6)
     n = np.linalg.norm(v, axis=-1, keepdims=True)
     return v / np.maximum(n, 1e-6)
 
 
 def _basis_from_dir(axis_y, hint_z):
     """Right-handed orthonormal 3x3 basis with local +Y = axis_y and local +Z near hint_z."""
-    y = _unit(np.asarray(axis_y, np.float32))
-    x = np.cross(y, np.asarray(hint_z, np.float32))
-    if float(np.linalg.norm(x)) < 1e-5:
-        x = np.cross(y, np.array([1.0, 0.0, 0.0], np.float32))
-    x = _unit(x)
-    z = _unit(np.cross(x, y))
-    return np.stack((x, y, z), axis=-1).astype(np.float32)
+    yx, yy, yz = map(float, axis_y)                          # plain floats: np.cross on single vectors costs 70 us a call
+    k = 1.0 / max(math.sqrt(yx * yx + yy * yy + yz * yz), 1e-6)
+    yx, yy, yz = yx * k, yy * k, yz * k
+    hx, hy, hz = map(float, hint_z)
+    xx, xy, xz = yy * hz - yz * hy, yz * hx - yx * hz, yx * hy - yy * hx
+    n = math.sqrt(xx * xx + xy * xy + xz * xz)
+    if n < 1e-5:
+        xx, xy, xz = 0.0, yz, -yy
+        n = math.sqrt(xy * xy + xz * xz)
+    k = 1.0 / max(n, 1e-6)
+    xx, xy, xz = xx * k, xy * k, xz * k
+    zx, zy, zz = xy * yz - xz * yy, xz * yx - xx * yz, xx * yy - xy * yx
+    k = 1.0 / max(math.sqrt(zx * zx + zy * zy + zz * zz), 1e-6)
+    return np.array(((xx, yx, zx * k), (xy, yy, zy * k), (xz, yz, zz * k)), np.float32)
 
 
 def _rot_x(deg):
@@ -1021,6 +1032,7 @@ class CockpitArms:
         self._u_is_nail = self.rig["is_nail"][uniq_idx]
         self._u_is_ember = self.rig["is_ember"][uniq_idx]
         self._u_col_out = np.full((nu, 4), 255, np.uint8)
+        self._skin_in = (u_pos, u_nrm, u_ba.astype(np.int64), u_bb.astype(np.int64), np.ascontiguousarray(u_wb, np.float32))
         self._ba_groups = []
         self._bb_groups = []
         for bi in range(len(BONES)):
@@ -1186,6 +1198,13 @@ class CockpitArms:
             M[i] = pr @ rr.T
             T[i] = pt - M[i] @ rt_
 
+        night_k = 1.0 - 0.42 * float(dark)
+        ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6) + 0.35 * puff_k
+        if fastpath.HAVE:
+            fastpath.skin_arms(*self._skin_in, M, T, self._u_col_base, self._u_is_nail, self._u_is_ember, _LIGHTS,
+                               bool(rig["style"]["nail_gloss"]), night_k, ember_pulse, self._inv, self._pos, self._col)
+            return
+
         pos_out = self._u_pos
         nrm_out = self._u_nrm
         for bi, ia, vp, vn, wa in self._ba_groups:
@@ -1207,8 +1226,6 @@ class CockpitArms:
             k2 = nd_k * nd_k
             spec = k2 * k2 * k2 * 0.28
             shade = np.where(self._u_is_nail, shade + spec, shade)
-        night_k = 1.0 - 0.42 * float(dark)
-        ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6) + 0.35 * puff_k
         shade = np.where(self._u_is_ember, ember_pulse, shade * night_k)
 
         self._u_col_out[:, :3] = np.clip(self._u_col_base * shade[:, None] + 6.0 * night_k, 0, 255).astype(np.uint8)

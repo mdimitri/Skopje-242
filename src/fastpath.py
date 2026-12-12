@@ -8,7 +8,7 @@ import os
 import numpy as np
 
 HAVE = False
-hero_hits = None
+hero_hits = skin_arms = None
 
 if os.environ.get("SK242_NUMBA") != "0":
     try:
@@ -85,10 +85,56 @@ if os.environ.get("SK242_NUMBA") != "0":
                 hit[r] = best
             return hit
 
+        @njit(cache=True)
+        def _skin_arms(pos, nrm, ba, bb, wb, M, T, col, nail, ember, lights, gloss, night, pulse, inv, pos_out, col_out):
+            """Skin and light the cockpit arms (CockpitArms._pose_cpu): unique vertices first, then the triangle soup the GPU gets."""
+            n = pos.shape[0]
+            p = np.empty((n, 3), np.float32)
+            c = np.empty((n, 3), np.uint8)
+            for i in range(n):
+                nx = ny = nz = 0.0
+                px = py = pz = 0.0
+                for s in range(2):
+                    b = bb[i] if s else ba[i]
+                    w = float(wb[i]) if s else 1.0 - wb[i]
+                    if w <= 1e-5:
+                        continue
+                    m = M[b]
+                    x, y, z = pos[i, 0], pos[i, 1], pos[i, 2]
+                    px += (m[0, 0] * x + m[0, 1] * y + m[0, 2] * z + T[b, 0]) * w
+                    py += (m[1, 0] * x + m[1, 1] * y + m[1, 2] * z + T[b, 1]) * w
+                    pz += (m[2, 0] * x + m[2, 1] * y + m[2, 2] * z + T[b, 2]) * w
+                    x, y, z = nrm[i, 0], nrm[i, 1], nrm[i, 2]
+                    nx += (m[0, 0] * x + m[0, 1] * y + m[0, 2] * z) * w
+                    ny += (m[1, 0] * x + m[1, 1] * y + m[1, 2] * z) * w
+                    nz += (m[2, 0] * x + m[2, 1] * y + m[2, 2] * z) * w
+                p[i, 0], p[i, 1], p[i, 2] = px, py, pz
+                if ember[i]:
+                    shade = pulse
+                else:
+                    k = 1.0 / max(math.sqrt(nx * nx + ny * ny + nz * nz), 1e-6)
+                    key = max(0.0, (nx * lights[0, 0] + ny * lights[0, 1] + nz * lights[0, 2]) * k)
+                    fill = max(0.0, (nx * lights[1, 0] + ny * lights[1, 1] + nz * lights[1, 2]) * k)
+                    rim = max(0.0, (nx * lights[2, 0] + ny * lights[2, 1] + nz * lights[2, 2]) * k)
+                    shade = 0.58 + 0.36 * key + 0.15 * fill + 0.06 * rim
+                    if gloss and nail[i]:
+                        shade += key ** 6 * 0.28
+                    shade *= night
+                for j in range(3):
+                    c[i, j] = int(min(255.0, max(0.0, col[i, j] * shade + 6.0 * night)))
+            for k in range(inv.shape[0]):
+                i = inv[k]
+                for j in range(3):
+                    pos_out[k, j] = p[i, j]
+                    col_out[k, j] = c[i, j]
+
         _e = np.empty(0)
         _hero_hits(0.0, 0.0, np.ones(2), np.zeros(2), np.ones(2), 0.0, _e, _e, _e, _e, _e, np.empty((0, 6)), np.empty((0, 3)))      # compile (or load the cache) now, not mid-frame
-        hero_hits = _hero_hits
+        _f3, _i1, _b1 = np.zeros((1, 3), np.float32), np.zeros(1, np.int64), np.zeros(1, np.bool_)
+        _skin_arms(_f3, _f3, _i1, _i1, np.zeros(1, np.float32), np.zeros((1, 3, 3), np.float32), _f3, _f3, _b1, _b1, np.zeros((3, 3), np.float32),
+                   True, 1.0, 1.0, _i1, np.zeros((1, 3), np.float32), np.zeros((1, 4), np.uint8))
+        hero_hits, skin_arms = _hero_hits, _skin_arms
         HAVE = True
     except Exception:  # noqa: BLE001 - no numba / no compiler cache: the numpy paths are used
         HAVE = False
-        hero_hits = None
+        hero_hits = skin_arms = None

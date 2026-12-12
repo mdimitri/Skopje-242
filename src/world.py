@@ -181,6 +181,32 @@ class _HedgeGrid:
                         g.setdefault((cx, cy), []).append(seg)
 
 
+class _KerbGrid(_HedgeGrid):
+    """The same lazy tiles for World.kerb. Built for the whole map at once it took 6.5 s on the real city, and far longer on the
+    traffic worker's slow cores: the game gave the worker up as lost and drove all the traffic itself."""
+
+    def _fill(self, tx, ty):
+        self.tiles.add((tx, ty))
+        n = self.TILE
+        bx0, bx1, by0, by1 = tx * n * 16, (tx + 1) * n * 16, ty * n * 16, (ty + 1) * n * 16
+        b = self.boxes
+        hit = np.nonzero((b[:, 0] < bx1) & (b[:, 1] >= bx0) & (b[:, 2] < by1) & (b[:, 3] >= by0))[0]
+        g = self.cells
+        for ei in hit.tolist():
+            e, sides, sw, fixed_width, reach = self.recs[ei]
+            for i, ((ax, ay), (bx, by)) in enumerate(zip(e["pts"], e["pts"][1:])):
+                x0, x1 = min(ax, bx) - reach, max(ax, bx) + reach
+                y0, y1 = min(ay, by) - reach, max(ay, by) + reach
+                if x1 < bx0 or x0 >= bx1 or y1 < by0 or y0 >= by1:
+                    continue
+                s0, s1 = e["cum"][i:i + 2]
+                dx, dy = bx - ax, by - ay
+                segment = (ax, ay, dx, dy, dx * dx + dy * dy or 1e-9, e, s0, s1 - s0, fixed_width, sides, sw)
+                for cx in range(max(int(x0 // 16), tx * n), min(int(x1 // 16), (tx + 1) * n - 1) + 1):
+                    for cy in range(max(int(y0 // 16), ty * n), min(int(y1 // 16), (ty + 1) * n - 1) + 1):
+                        g.setdefault((cx, cy), []).append(segment)
+
+
 class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
@@ -1355,7 +1381,7 @@ class World:
         return tile[(iy - ty * 600) * 600 + (ix - tx * 600)]
 
     def _kerb_grid(self):
-        g = {}
+        recs, boxes = [], []                                    # per edge: its data and bounding box; the 16 m cells fill in lazily (_KerbGrid)
         for e in self.edges:
             if not e["drive"] or e["bridge"]:
                 continue
@@ -1364,15 +1390,13 @@ class World:
             taper = e.get("taper", (None, None))
             base = e["w"] / 2
             fixed_width = None if e.get("candidate_taper") or any(taper) else base
-            for i, ((ax, ay), (bx, by)) in enumerate(zip(e["pts"], e["pts"][1:])):
-                s0, s1 = e["cum"][i:i + 2]
-                rr = (max(base, half_width(e, s0), half_width(e, s1)) if fixed_width is None else base) + sw + 1
-                dx, dy = bx - ax, by - ay
-                segment = (ax, ay, dx, dy, dx * dx + dy * dy or 1e-9, e, s0, s1 - s0, fixed_width, sides, sw)
-                for cx in range(int((min(ax, bx) - rr) // 16), int((max(ax, bx) + rr) // 16) + 1):
-                    for cy in range(int((min(ay, by) - rr) // 16), int((max(ay, by) + rr) // 16) + 1):
-                        g.setdefault((cx, cy), []).append(segment)
-        self._kg = g
+            reach = base + sum(max(0.0, end[1] - base) for end in taper if end) + sw + 1
+            if profile := e.get("candidate_taper"):
+                reach += max(0.0, -profile[5])
+            xs, ys = [p[0] for p in e["pts"]], [p[1] for p in e["pts"]]
+            recs.append((e, sides, sw, fixed_width, reach))
+            boxes.append((min(xs) - reach, max(xs) + reach, min(ys) - reach, max(ys) + reach))
+        self._kg = _KerbGrid(recs, np.array(boxes, np.float64).reshape(-1, 4))
 
     def kerb(self, x, y):
         """True when (x, y) is on a raised pavement beside a city street (and not on any road's asphalt)."""
