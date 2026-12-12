@@ -37,7 +37,7 @@ ap.add_argument("--aa", type=int, default=1, help="AA mode index (0=off, 1=MSAA4
 ap.add_argument("--dof", type=int, default=1, help="1=DOF on (strength 1.0), 0=DOF off")
 ap.add_argument("--gpu", action="store_true", help="enable OpenGL GL_TIMESTAMP GPU pass timings")
 ap.add_argument("--prof", action="store_true", help="enable cProfile during the measured window")
-ap.add_argument("--mute", action="store_true", help="mute audio (default: audio enabled)")
+ap.add_argument("--mute", action="store_true", help="no sound system at all (default: the game mixes its sounds at volume 0)")
 ap.add_argument("--shots", default="", help="prefix to save day/dusk/night PNG screenshots")
 ap.add_argument("--session", action="store_true", help="gameplay session instead of the day-night sweep: 4 districts, each by day (13:00) and night (22:00); on foot the player walks, runs and fires")
 ap.add_argument("--seg", type=float, default=6.0, help="--session: measured seconds per district and time of day")
@@ -73,6 +73,19 @@ try:
     import fastrl  # noqa: F401,E402
 except ImportError:
     pass
+_open_audio = rl.init_audio_device                # after fastrl, which replaces the pyray names
+
+
+def _open_audio_silent():
+    """The game does all its sound work (--mute would skip it), but nothing is heard: people use the PC meanwhile."""
+    _open_audio()
+    rl.set_master_volume(0.0)
+    if rl.get_master_volume() > 0.0:
+        print("[bench] cannot silence the game, stopping", flush=True)
+        os._exit(3)
+
+
+rl.init_audio_device = _open_audio_silent
 
 _scf = rl.set_config_flags
 _hide = (rl.FLAG_WINDOW_HIDDEN | rl.FLAG_WINDOW_ALWAYS_RUN | rl.FLAG_WINDOW_UNFOCUSED) if a.hidden else 0
@@ -579,6 +592,7 @@ def end_drawing():
             _hw_active.set()
             if prof:
                 prof.enable()
+            print(f"[bench] output volume {rl.get_master_volume():.2f}")
             print(f"[bench] warmup done ({wf} frames, {state['warm_s']:.1f}s) -> cars={len(sim.traffic.cars)}/{sim.traffic.target}, "
                   f"peds={len(sim.peds.list)}/{sim.peds.target}; starting {a.duration:.1f}s 24h cycle...", flush=True)
     elif state["measuring"]:
