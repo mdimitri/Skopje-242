@@ -10,7 +10,6 @@ import raylib as RL
 
 import carmesh
 import clock
-import fx
 import vehicles
 import gl3d
 import carbody
@@ -35,7 +34,7 @@ GPU_BEAMS = os.environ.get("SK242_GPU_BEAMS", "1") != "0"                # headl
 MAX_SPOTS = 16
 BEAM_LONG, BEAM_WIDE = 1.5, 1.35        # 1.35 = the 35% wider beam (0.9) made another 50% wider
 BEAM_NEAR2 = 45.0 ** 2                                        # NPC beams nearer than this to the player's car keep all their rays
-BEAM_RAYS = 4                                                 # rays across an NPC headlight beam, each clipped by building walls
+BEAM_RAYS = 4                                                 # segments across a traffic headlight beam
 HERO_BEAM_RAYS = 28                                           # focused rays for hero shadow-casting headlight beams
 LIGHT_CARS = 64                                               # most cars that get glows in one frame
 LIGHT_CARS_STREET = 40                                        # fewer overlapping traffic lights in the narrow chase-view frustum
@@ -51,7 +50,6 @@ class Night:
             base = lamp[2] if len(lamp) > 2 else None
             self.cells.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y, base))
         self.og = {}                                   # building walls with their roof height, for hiding glows behind buildings
-        self._beam_hits = {}                           # NPC beam ray -> distance to the first wall
         for b in getattr(world, "buildings", ()):
             ring = b["ring"]
             cx_, cy_ = ring[0]
@@ -193,7 +191,7 @@ class Night:
         sy = hsh - (dx * ux + dy * uy + dz * uz) * inv_z
         return sx, sy, zc
 
-    def _glow(self, cam, x, z, y, rad_px, col, a, base_gy=None, skip_seen=False):
+    def _glow(self, cam, x, z, y, rad_px, col, a, base_gy=None, vehicle_glow=False):
         gy = y + (base_gy if base_gy is not None else self.w.ground_y(x, z))
         pr = self._proj(x, gy, z)
         if pr is None:
@@ -209,10 +207,10 @@ class Night:
         sw, sh = self._sw, self._sh
         if not (-rad_px < sx < sw + rad_px and -rad_px < sy < sh + rad_px):
             return                                             # off screen
-        ai = int(a * 1.35)                                     # the gradient's centre only reaches alpha*1: push the core to full white-hot
-        if ai > 255:
-            ai = 255
-        elif ai <= 0:
+        ai = min(255, int(a * 1.35))
+        if vehicle_glow:
+            ai //= 2
+        if ai <= 0:
             return
         fpx = self._cam_basis[12]
         r_world = rad_px * zc / fpx
@@ -451,8 +449,6 @@ class Night:
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
             if not mirror:
-                if False and dark > 0.12 and self.cells:    # pools are per-pixel lights now
-                    self._lamp_shadows(cam, rect, sim, dark)       # nearest-lamp radial shadows cut into the street-lamp pools
                 self.lm.windows(cam, dark, frustum)                # some windows glow
 
     def _vis(self, cam, rect, x, y):
@@ -656,35 +652,6 @@ class Night:
         if neon_color is not None:
             self._underglow(x, y, h, kind, neon_color)
 
-    def _clip(self, x, y, dx, dy, length, gy):
-        """How far a beam ray from (x, y) along (dx, dy) travels before a building wall taller than the road stops it."""
-        inv_og = 1.0 / OG
-        og_get = self.og.get
-        best = length
-        n = int(length * inv_og * 2.0) + 2
-        last_c = None
-        for i in range(n + 1):
-            d = length * i / n
-            gx, gz = (x + dx * d) * inv_og, (y + dy * d) * inv_og
-            c = (math.floor(gx), math.floor(gz))
-            if c == last_c:
-                continue
-            last_c = c
-            for ax, ay, bx, by, top in og_get(c, ()):
-                if top < gy + 0.5:
-                    continue
-                ex, ey = bx - ax, by - ay
-                den = dx * ey - dy * ex
-                if -1e-9 < den < 1e-9:
-                    continue
-                t = ((ax - x) * ey - (ay - y) * ex) / den
-                if not 0.0 < t < best:
-                    continue
-                u = ((ax - x) * dy - (ay - y) * dx) / den
-                if 0.0 <= u <= 1.0:
-                    best = t
-        return best
-
     @staticmethod
     def _root(q, x0, y0, z0, a0, ca, sa, p1, a1, p2, a2, cr, cg, cb, cut=0.20, a0b=None):
         """The fan triangle (apex, p1, p2) without the first `cut` m behind the lamp: the part inside the car body is not drawn.
@@ -711,7 +678,7 @@ class Night:
         return col
 
     def _beam(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190)):
-        """A 3D depth-tested headlight cone: a soft fan from the lamp forward; each ray stops at building walls."""
+        """A 3D depth-tested headlight cone: a soft fan from the lamp forward; traffic beams have no shadow rays."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
         x0, z0 = x - ca * 0.20, y - sa * 0.20                    # the cone's apex sits 20 cm behind the lamp, so it leaves the lens already spread
         length += 0.35
@@ -724,53 +691,21 @@ class Night:
         for k in range(nr + 1):
             f = 2.0 * k / nr - 1.0                              # -1 .. 1 across the beam
             ex, ey = ca * length + sa * w_ * f, sa * length - ca * w_ * f
-            el = math.hypot(ex, ey)
-            if self.og:                                         # walls do not move: reuse the clip until the car moves ~0.5 m or turns ~2 degrees
-                key = (round(x * 2.0), round(y * 2.0), round(ex * 2.0), round(ey * 2.0), round(gy0))
-                hit = self._beam_hits.get(key)
-                if hit is None:
-                    if len(self._beam_hits) > 8000:
-                        self._beam_hits.clear()
-                    hit = self._beam_hits[key] = self._clip(x, y, ex / el, ey / el, el, gy0)
-            else:
-                hit = el
-            k_ = max(0.0, hit - 0.35) / el                      # stop just short of the wall
-            wx, wz = x + ex * k_, y + ey * k_
+            wx, wz = x + ex, y + ey
             wy = (th(wx, wz) + 0.16) if hilly else gy0
-            pts.append((wx, wy, wz, 1.0 if hit >= el else 0.55 * k_))
+            pts.append((wx, wy, wz))
         a0 = int(min(255, a * 0.42))
         if a0 <= 0:
             return
-        q = self._beam_q
-        for (x1, y1, z1, f1), (x2, y2, z2, f2) in zip(pts, pts[1:]):
-            a1 = int(a0 * 0.35 * (1.0 - f1)) if f1 < 1.0 else 0
-            a2 = int(a0 * 0.35 * (1.0 - f2)) if f2 < 1.0 else 0
-            self._root(q, x0, gy0 + lamp_y, z0, a0, ca, sa, (x1, y1, z1), a1, (x2, y2, z2), a2, col[0], col[1], col[2])   # from the lamp's height, landing on the ground
+        for p1, p2 in zip(pts, pts[1:]):
+            self._root(self._beam_q, x0, gy0 + lamp_y, z0, a0, ca, sa, p1, 0, p2, 0, col[0], col[1], col[2])
 
-    def _hero_occluders(self, sim, hero, x, y, ca, sa, reach):
-        """Gather nearby vehicles (OBBs), pedestrians (circles), and static props/trees (circles) in front of the hero car."""
-        obbs = []
+    def _hero_occluders(self, hero, x, y, ca, sa, reach):
+        """Only static props can occlude the player's legacy beam."""
         circs = []
         mx, my = x + ca * (reach * 0.5), y + sa * (reach * 0.5)
         r_check = reach * 0.65 + 5.0
         r_check2 = r_check * r_check
-        dims = vehicles.DIMS
-        for c in sim.traffic.cars:
-            dx, dy = c.x - mx, c.y - my
-            if dx * dx + dy * dy <= r_check2:
-                d = dims[c.kind]
-                obbs.append((c.x, c.y, math.cos(c.h), math.sin(c.h), d[0] * 0.5, d[1] * 0.5))
-        for b in sim.bodies:
-            if b is hero or not b.alive or b.exploded:
-                continue
-            dx, dy = b.x - mx, b.y - my
-            if dx * dx + dy * dy <= r_check2:
-                d = dims[b.kind]
-                obbs.append((b.x, b.y, math.cos(b.h), math.sin(b.h), d[0] * 0.5, d[1] * 0.5))
-        for p in sim.peds.list:
-            dx, dy = p.x - mx, p.y - my
-            if dx * dx + dy * dy <= r_check2:
-                circs.append((p.x, p.y, 0.38))
         pgrid = getattr(self.w, "pgrid", None)
         if pgrid is not None:
             cg = getattr(self.w, "cg", 16.0)
@@ -784,7 +719,7 @@ class Night:
                             dx, dy = px_ - mx, py_ - my
                             if dx * dx + dy * dy <= r_check2:
                                 circs.append((px_, py_, max(0.24, min(0.75, pr_))))
-        return obbs, circs
+        return circs
 
     @staticmethod
     def _clip_dynamic(ox, oy, dx, dy, best, obbs, circs):
@@ -853,15 +788,14 @@ class Night:
             return None
         return tuple(np.concatenate([c[i] for c in cols]) for i in range(5))
 
-    def _hero_hits(self, x0, z0, dx, dy, el, gy0, obbs, circs):
-        """How far each hero-beam ray (origin x0, z0; unit directions dx, dy; lengths el) travels before a building wall, a vehicle, a pedestrian,
-        a tree or a post stops it: _clip and _clip_dynamic for all rays at once (rays x walls / circles / boxes as numpy arrays)."""
+    def _hero_hits(self, x0, z0, dx, dy, el, gy0, circs):
+        """Clip player rays against walls and optional static prop circles."""
         if fastpath.HAVE:
             walls = self._hero_walls(x0, z0, dx, dy, el) if self.og else None
             if walls is None:
                 walls = (_NO_F, _NO_F, _NO_F, _NO_F, _NO_F)
             return fastpath.hero_hits(x0, z0, dx, dy, el, gy0, *walls,
-                                      np.asarray(obbs, dtype=np.float64).reshape(-1, 6) if obbs else _NO_6,
+                                      _NO_6,
                                       np.asarray(circs, dtype=np.float64).reshape(-1, 3) if circs else _NO_3)
         hit = el.copy()
         if self.og:
@@ -892,51 +826,28 @@ class Night:
             t = proj - np.sqrt(np.where(ok, rr - d2, 0.0))
             ok &= (t > 0.15)
             hit = np.minimum(hit, np.where(ok, t, np.inf).min(axis=1))
-        if obbs:
-            o = np.array(obbs, dtype=np.float64)
-            cxs, cys, cas, sas, hls, hws = (o[:, i][None, :] for i in range(6))
-            rx0, ry0 = x0 - cxs, z0 - cys
-            lx0 = rx0 * cas + ry0 * sas
-            ly0 = -rx0 * sas + ry0 * cas
-            ldx = dx[:, None] * cas + dy[:, None] * sas
-            ldy = -dx[:, None] * sas + dy[:, None] * cas
-            okx, oky = np.abs(ldx) >= 1e-7, np.abs(ldy) >= 1e-7
-            invx = 1.0 / np.where(okx, ldx, 1.0)
-            invy = 1.0 / np.where(oky, ldy, 1.0)
-            t1, t2 = (-hls - lx0) * invx, (hls - lx0) * invx
-            txmin, txmax = np.minimum(t1, t2), np.maximum(t1, t2)
-            t1, t2 = (-hws - ly0) * invy, (hws - ly0) * invy
-            tymin, tymax = np.minimum(t1, t2), np.maximum(t1, t2)
-            inx = np.abs(lx0) <= hls
-            iny = np.abs(ly0) <= hws
-            txmin, txmax = np.where(okx, txmin, -1e9), np.where(okx, txmax, 1e9)
-            tymin, tymax = np.where(oky, tymin, -1e9), np.where(oky, tymax, 1e9)
-            valid = (okx | inx) & (oky | iny)
-            tmin, tmax = np.maximum(txmin, tymin), np.minimum(txmax, tymax)
-            valid &= (tmax >= tmin) & (tmin > 0.15)
-            hit = np.minimum(hit, np.where(valid, tmin, np.inf).min(axis=1))
         return hit
 
     # ---- headlight beams as GPU spot lights (gl3d.spotLight): the CPU only casts the rays; the shader paints the cone ----
-    def _spot_add(self, x0, z0, lamp_y, ca, sa, a, length, spread, gy0, col, obbs, circs, npc):
+    def _spot_add(self, x0, z0, lamp_y, ca, sa, a, length, spread, gy0, col, npc):
         """Queue one headlight spot for this frame (the nearest MAX_SPOTS go to the shaders in _spot_flush)."""
         length, spread = length * BEAM_LONG, spread * BEAM_WIDE      # every vehicle: 50% longer, 35% wider (spread is the half width per metre, so it shrinks as the length grows)
-        a_ = (min(255.0, a * 0.74) if not npc else min(255.0, a * 0.42)) / 255.0
+        a_ = min(255.0, a * 0.42) / 255.0
         if a_ <= 0.004:
             return
         sp = self._spot_new
         vx, vy = self._vel
-        if npc and sp:
+        if sp:
             q = sp[-1]
-            if q["npc"] and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
+            if q["npc"] == npc and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
                 q["half"] = 0.5 * math.hypot(q["x"] - x0, q["z"] - z0)             # the car's second lamp: one spot entry, the shader draws both cones
                 q["x"], q["z"] = 0.5 * (q["x"] + x0), 0.5 * (q["z"] + z0)
                 return
-        sp.append(dict(x=x0, z=z0, y=gy0 + lamp_y, gy0=gy0, ca=ca, sa=sa, inten=a_, length=length, spread=spread, col=col, obbs=obbs, circs=circs, half=0.0,
+        sp.append(dict(x=x0, z=z0, y=gy0 + lamp_y, gy0=gy0, ca=ca, sa=sa, inten=a_, length=length, spread=spread, col=col, half=0.0,
                        npc=npc, vx=vx, vy=vy))
 
     def _spot_flush(self, tgt, dt, tint_div=1.0):
-        """Pick the nearest spots, cast their rays (16 per spot, numba when available) and hand them to the shaders."""
+        """Only the player beam needs wall clipping. Traffic uses full reach."""
         sp = self._spot_new
         self._spot_new = []
         if not sp:
@@ -946,48 +857,36 @@ class Night:
         hero = [q for q in sp if not q["npc"]]
         rest = sorted((q for q in sp if q["npc"]), key=lambda q: (q["x"] - tx) ** 2 + (q["z"] - tz) ** 2)
         out = []
-        fs = 2.0 * np.arange(16) / 15.0 - 1.0
         for q in (hero + rest)[:MAX_SPOTS]:
             ca, sa = q["ca"], q["sa"]
             x0, z0 = q["x"] + q["vx"] * dt, q["z"] + q["vy"] * dt                  # the shaders draw next frame: move the lamp to where the car will be
             length, spread = q["length"], q["spread"]
-            w_ = length * spread
-            exs, eys = ca * length + sa * w_ * fs, sa * length - ca * w_ * fs
-            els = np.hypot(exs, eys)
-            dxs, dys = exs / els, eys / els
-            if self.og or q["obbs"] or q["circs"]:
-                if q["npc"] and not fastpath.HAVE:                                   # numpy path: 8 rays, interpolated, to keep the CPU cost down
-                    sel = np.arange(0, 16, 2)
-                    h8 = self._hero_hits(x0, z0, dxs[sel], dys[sel], els[sel], q["gy0"], q["obbs"], q["circs"])
-                    hits = np.interp(np.arange(16), sel, h8)
-                else:
-                    hits = self._hero_hits(x0, z0, dxs, dys, els, q["gy0"], q["obbs"], q["circs"])
-            else:
-                hits = els
-            hf = np.minimum(1.0, hits / els)
-            if not q["npc"]:
-                for _ in range(4):                                                    # 1-2-1 blur of the reach across neighbouring rays (soft shadow edges)
-                    hs = hf.copy()
-                    hf[1:-1] = np.minimum(1.0, 0.25 * hs[:-2] + 0.5 * hs[1:-1] + 0.25 * hs[2:])
+            reach = ()
+            if not q["npc"] and self.og:
+                offsets = length * spread * np.linspace(-1.0, 1.0, 16)
+                exs, eys = ca * length + sa * offsets, sa * length - ca * offsets
+                els = np.hypot(exs, eys)
+                hits = self._hero_hits(x0, z0, exs / els, eys / els, els, q["gy0"], None)
+                reach = np.minimum(1.0, hits / els).tolist()
             c = q["col"]
-            out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), hf.tolist(), q["half"]))
+            out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), reach, q["half"]))
         gl3d.set_spots(out)
 
-    def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
+    def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, circs, col=(255, 242, 204)):
         if not GPU_BEAMS:
-            return self._hero_beam(x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col)
+            return self._hero_beam(x, y, ca, sa, a, length, spread, base_gy, lamp_y, circs, col)
         bike = length < 30.0                                          # the player's own lamps: the same cones as every other vehicle (no car / person shadows)
-        self._beam_r(None, x, y, ca, sa, a, 10.0 if bike else 13.0, 0.30 if bike else 0.36, base_gy, lamp_y, col)
+        self._beam_r(None, x, y, ca, sa, a, 10.0 if bike else 13.0, 0.30 if bike else 0.36, base_gy, lamp_y, col, npc=False)
 
-    def _beam_r(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190)):
+    def _beam_r(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190), npc=True):
         if not GPU_BEAMS:
             return self._beam(cam, x, y, ca, sa, a, length, spread, base_gy, lamp_y, col)
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.16
-        self._spot_add(x - ca * 0.20, y - sa * 0.20, lamp_y, ca, sa, a, length + 0.35, spread, gy0, col, None, None, True)
+        self._spot_add(x - ca * 0.20, y - sa * 0.20, lamp_y, ca, sa, a, length + 0.35, spread, gy0, col, npc)
 
-    def _hero_beam(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, obbs, circs, col=(255, 242, 204)):
+    def _hero_beam(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, circs, col=(255, 242, 204)):
         """Single focused 3D shadow-casting hero headlight beam: same cone shape, terrain-hugging light
-        that casts crisp shadows behind buildings, cars, pedestrians, trees, and posts."""
+        that casts crisp shadows behind buildings, trees, and posts."""
         gy0 = (base_gy if base_gy is not None else self.w.ground_y(x, y)) + 0.15
         x0, z0 = x - ca * 0.20, y - sa * 0.20                    # apex 20 cm behind the lamp: the beam leaves the lens already spread
         length += 0.32
@@ -1000,7 +899,7 @@ class Night:
         exs, eys = ca * length + sa * w_ * fs, sa * length - ca * w_ * fs
         els = np.hypot(exs, eys)
         dxs, dys = exs / els, eys / els
-        hits = self._hero_hits(x0, z0, dxs, dys, els, gy0, obbs, circs)
+        hits = self._hero_hits(x0, z0, dxs, dys, els, gy0, circs)
         for f, dx, dy, el, hit in zip(fs.tolist(), dxs.tolist(), dys.tolist(), els.tolist(), hits.tolist()):
             cast.append([f, dx, dy, el, hit])
         for _ in range(4):                                     # 1-2-1 blur of the reach across neighbouring rays: soft, blended edges where the beam meets things
@@ -1100,8 +999,8 @@ class Night:
             hx, hy = x + ca * (head_x * 0.85), y + sa * (head_x * 0.85)
             if headlights:
                 if hero_sim is not None:
-                    obbs, circs = (None, None) if GPU_BEAMS else self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 24.0)
-                    self._hero_beam_r(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, obbs, circs, hc)
+                    circs = None if GPU_BEAMS else self._hero_occluders(hero_body, x, y, ca, sa, 24.0)
+                    self._hero_beam_r(hx, hy, ca, sa, a, 24.0, 0.47, bgy, lamp_y, circs, hc)
                 elif draw_beam:
                     self._beam_r(cam, hx, hy, ca, sa, a, 10.0, 0.30, bgy, lamp_y=lamp_y, col=hc)
                 if not skip_glows:
@@ -1131,15 +1030,15 @@ class Night:
                 if reversing:
                     self._glow(cam, tx - rc * 0.06, ty - rs * 0.06, tail_y, 1.2 * ppm, (245, 248, 255), a * 1.1, bgy, True)
             return
-        obbs = circs = None
+        circs = None
         if hero_sim is not None and headlights and not GPU_BEAMS:
-            obbs, circs = self._hero_occluders(hero_sim, hero_body, x, y, ca, sa, 36.0)
+            circs = self._hero_occluders(hero_body, x, y, ca, sa, 36.0)
         for s in (-1, 1):
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
             if headlights:
                 bx_, by_ = hx - ca * 0.10, hy - sa * 0.10                  # the beam leaves from inside the lamp housing, not from the bumper's edge
                 if hero_sim is not None:
-                    self._hero_beam_r(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, obbs, circs, hc)
+                    self._hero_beam_r(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, circs, hc)
                 elif draw_beam:
                     self._beam_r(cam, bx_, by_, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)
                 if not skip_glows:
@@ -1152,164 +1051,3 @@ class Night:
                 if reversing:
                     self._glow(cam, rtx, rty, tail_y,
                                0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)
-
-    def _lamp_shadows(self, cam, rect, sim, dark):
-        """Nearest-lamp radial shadows for nearby cars and pedestrians, batched into one dynamic VBO."""
-        lamp_k = min(1.0, max(0.0, (dark - 0.12) / 0.45))
-        if lamp_k <= 0.01:
-            return
-        tx_, tz_ = cam.target.x, cam.target.z
-        rx0, rz0, rx1, rz1 = rect[0] - 6.0, rect[1] - 6.0, rect[2] + 6.0, rect[3] + 6.0
-        car_r2 = 90.0 * 90.0
-        ped_r2 = 55.0 * 55.0
-        dims = vehicles.DIMS
-        fly_set = vehicles.FLY
-        w = self.w
-        actors_ = []
-        for c in sim.traffic.cars:
-            if c.kind in fly_set:
-                continue
-            x, z = c.x, c.y
-            if not (rx0 < x < rx1 and rz0 < z < rz1):
-                continue
-            if (x - tx_) ** 2 + (z - tz_) ** 2 > car_r2:
-                continue
-            d_ = dims[c.kind]
-            actors_.append((x, z, c.h, d_[0] * 0.5, d_[1] * 0.5, c.gz, d_[4], 115.0))
-        for b in sim.bodies:
-            if not b.alive or b.kind in fly_set:
-                continue
-            x, z = b.x, b.y
-            if not (rx0 < x < rx1 and rz0 < z < rz1):
-                continue
-            if (x - tx_) ** 2 + (z - tz_) ** 2 > car_r2:
-                continue
-            gy = b.az if b.az is not None else w.ground_y(x, z)
-            d_ = dims[b.kind]
-            actors_.append((x, z, b.h, d_[0] * 0.5, d_[1] * 0.5, gy, d_[4], 120.0))
-        peds_obj = getattr(sim, "peds", None)
-        if peds_obj is not None:
-            for p in peds_obj.list:
-                if p.mode in ("dead", "ko") or p.down_t > 0.0:
-                    continue
-                x, z = p.x, p.y
-                if not (rx0 < x < rx1 and rz0 < z < rz1):
-                    continue
-                if (x - tx_) ** 2 + (z - tz_) ** 2 > ped_r2:
-                    continue
-                actors_.append((x, z, p.h, 0.18, 0.28, p.gz, 1.75, 88.0))
-        wk = getattr(sim, "walker", None)
-        if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):
-            gy = wk.az if wk.az is not None else w.ground_y(wk.x, wk.y)
-            actors_.append((wk.x, wk.y, wk.h, 0.18, 0.28, gy, 1.75, 95.0))
-        if not actors_:
-            return
-        # Gather street lamps within reach of the actor search radius
-        pad = 120.0
-        cx0, cx1 = int((tx_ - pad) // CELL), int((tx_ + pad) // CELL)
-        cz0, cz1 = int((tz_ - pad) // CELL), int((tz_ + pad) // CELL)
-        lx_list, lz_list = [], []
-        cells_get = self.cells.get
-        for gcx in range(cx0, cx1 + 1):
-            for gcz in range(cz0, cz1 + 1):
-                bucket = cells_get((gcx, gcz))
-                if bucket:
-                    for lx_, lz_, _base in bucket:
-                        lx_list.append(lx_)
-                        lz_list.append(lz_)
-        m = len(lx_list)
-        if m == 0:
-            return
-        arr = np.asarray(actors_, dtype=np.float32)                # (N, 8)
-        lx = np.asarray(lx_list, dtype=np.float32)                 # (M,)
-        lz = np.asarray(lz_list, dtype=np.float32)                 # (M,)
-        dx_all = arr[:, 0:1] - lx[None, :]                         # (N, M)
-        dz_all = arr[:, 1:2] - lz[None, :]
-        d2_all = dx_all * dx_all + dz_all * dz_all
-        idx = np.argmin(d2_all, axis=1)
-        row = np.arange(len(arr))
-        d2 = d2_all[row, idx]                                      # (N,)
-        LAMP_R2 = 26.0 * 26.0
-        keep = d2 < LAMP_R2
-        if not keep.any():
-            return
-        sel = arr[keep]
-        l_idx = idx[keep]
-        x, z, h, hl, hw, gy, ht, base_a = (
-            sel[:, 0], sel[:, 1], sel[:, 2], sel[:, 3], sel[:, 4], sel[:, 5], sel[:, 6], sel[:, 7]
-        )
-        dx = x - lx[l_idx]
-        dz = z - lz[l_idx]
-        dd2 = d2[keep]
-        falloff = np.maximum(0.0, 1.0 - dd2 * (1.0 / LAMP_R2))
-        alpha = np.clip(base_a * (lamp_k * falloff * 0.78), 0.0, 105.0).astype(np.uint8)
-        vis = alpha > 4
-        if not vis.any():
-            return
-        x, z, h, hl, hw, gy, ht = x[vis], z[vis], h[vis], hl[vis], hw[vis], gy[vis], ht[vis]
-        dx, dz, alpha = dx[vis], dz[vis], alpha[vis]
-        n = len(x)
-        # Project radially away from a 7.5 m street-lamp bulb, clamped to 1.4x object height so shadows stay compact
-        sx, sz = dx * (1.0 / 7.5), dz * (1.0 / 7.5)
-        slen = np.hypot(sx, sz)
-        over = slen > 1.4
-        if over.any():
-            sc_ = 1.4 / np.maximum(slen[over], 1e-5)
-            sx[over] *= sc_
-            sz[over] *= sc_
-        vx, vz = sx * ht, sz * ht
-        ca, sa = np.cos(h), np.sin(h)
-        ex = (hl + 0.30 * np.abs(vx * ca + vz * sa)) * 1.12
-        ez = (hw + 0.30 * np.abs(-vx * sa + vz * ca)) * 1.12
-        cx_, cz_, y = x + 0.35 * vx, z + 0.35 * vz, gy + 0.05
-        fx_, fz_, rx_, rz_ = ca * ex, sa * ex, -sa * ez, ca * ez
-        x0, z0 = cx_ - fx_ - rx_, cz_ - fz_ - rz_
-        x1, z1 = cx_ + fx_ + rx_, cz_ + fz_ + rz_
-        x2, z2 = cx_ + fx_ - rx_, cz_ + fz_ - rz_
-        x3, z3 = cx_ - fx_ + rx_, cz_ - fz_ + rz_
-        cap = getattr(self, "_lsh_cap", 0)
-        if n > cap:
-            cap = max(256, n * 2)
-            self._lsh_cap = cap
-            self._lsh_pos = np.empty((cap * 6, 3), dtype=np.float32)
-            self._lsh_col = np.empty((cap * 6, 4), dtype=np.uint8)
-            self._lsh_uv = np.tile(np.array([[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]], dtype=np.float32), (cap, 1))
-            self._lsh_col[:, 0] = 6
-            self._lsh_col[:, 1] = 8
-            self._lsh_col[:, 2] = 18
-            if getattr(self, "_lsh_model", None) is not None:
-                rl.unload_model(self._lsh_model)
-            mesh = rl.Mesh()
-            mesh.vertexCount = cap * 6
-            mesh.triangleCount = cap * 2
-            mesh.vertices = RL.ffi.from_buffer("float[]", self._lsh_pos)
-            mesh.texcoords = RL.ffi.from_buffer("float[]", self._lsh_uv)
-            mesh.colors = RL.ffi.from_buffer("unsigned char[]", self._lsh_col)
-            rl.upload_mesh(RL.ffi.addressof(mesh), True)
-            mesh.vertices = mesh.texcoords = mesh.colors = RL.ffi.NULL
-            self._lsh_model = rl.load_model_from_mesh(mesh)
-            self._lsh_model.materials[0].maps[rl.MATERIAL_MAP_ALBEDO].texture = fx.soft_tex()
-            self._lsh_ident = rl.matrix_identity()
-        pos = self._lsh_pos[:n * 6].reshape(n, 6, 3)
-        pos[:, 0, 0], pos[:, 0, 1], pos[:, 0, 2] = x0, y, z0
-        pos[:, 1, 0], pos[:, 1, 1], pos[:, 1, 2] = x1, y, z1
-        pos[:, 2, 0], pos[:, 2, 1], pos[:, 2, 2] = x2, y, z2
-        pos[:, 3, 0], pos[:, 3, 1], pos[:, 3, 2] = x0, y, z0
-        pos[:, 4, 0], pos[:, 4, 1], pos[:, 4, 2] = x3, y, z3
-        pos[:, 5, 0], pos[:, 5, 1], pos[:, 5, 2] = x1, y, z1
-        col = self._lsh_col[:n * 6].reshape(n, 6, 4)
-        col[:, :, 3] = alpha[:, None]
-        mesh = self._lsh_model.meshes[0]
-        mesh.vertexCount = n * 6
-        mesh.triangleCount = n * 2
-        RL.UpdateMeshBuffer(mesh, 0, RL.ffi.from_buffer(self._lsh_pos), n * 6 * 12, 0)
-        RL.UpdateMeshBuffer(mesh, 3, RL.ffi.from_buffer(self._lsh_col), n * 6 * 4, 0)
-        rl.begin_mode_3d(cam)
-        try:
-            rl.rl_disable_backface_culling()
-            rl.rl_enable_depth_test()
-            RL.rlDisableDepthMask()
-            RL.DrawMesh(mesh, self._lsh_model.materials[0], self._lsh_ident)
-        finally:
-            RL.rlEnableDepthMask()
-            rl.end_mode_3d()

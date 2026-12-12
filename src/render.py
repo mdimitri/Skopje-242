@@ -524,7 +524,7 @@ class Renderer:
                   f"worst={[(round(a, 2), b) for a, b in bad]}", flush=True)
 
     def _near(self, x, z):
-        """On screen: its shadow is the projected mesh (see _proj_shadow), not the parallelogram."""
+        """Use a detailed player shadow only in direct sun and within the mesh range."""
         return self.shadows and self._sh_k[2] >= 0.12 and (x - self._sh_c[0]) ** 2 + (z - self._sh_c[1]) ** 2 < self._sh_r2
 
     def _heli_wind(self, sim):
@@ -566,7 +566,7 @@ class Renderer:
         """Shadow of the real mesh: every vertex slid along the sun direction down onto the ground plane (a shear), drawn flat dark.
         Depth writes stay on, so where limbs / body / trailer overlap the shadow is not darkened twice."""
         sx, sz, k = self._sh_k
-        a = int(a * (0.4 + 0.6 * k))
+        a = int(a * k)
         if a <= 0 or m is None:
             return
         gx = gz = 0.0                                          # the road under the actor may climb: shadow lands on its tilted plane, not a level one (a level plane cut through ramps / bridge approaches as zebra stripes)
@@ -609,12 +609,12 @@ class Renderer:
         r = vehicles.RIGS[kind]
         hx, hy = x + math.cos(h) * r.hitch, y + math.sin(h) * r.hitch
         out.append((hx, hy, th, gy if tgz is None else tgz, pitch if tpitch is None else tpitch, roll if troll is None else troll, ckey, kind, color))
-        if self._near(x, y):
+        if ckey is not None and ckey == self._shadow_car:
             return
-        sh.append((x + math.cos(h) * r.body, y + math.sin(h) * r.body, h, r.body_half + 0.2, vehicles.DIMS[kind][1] / 2, 70, gy, vehicles.DIMS[kind][4]))
-        sh.append((hx - math.cos(th) * r.box_mid, hy - math.sin(th) * r.box_mid, th, r.box_half + 0.2, r.box_w / 2, 70, gy, r.shadow_h))
+        sh.append((x + math.cos(h) * r.body, y + math.sin(h) * r.body, h, r.body_half + 0.2, vehicles.DIMS[kind][1] / 2, 70, gy, vehicles.DIMS[kind][4], x, y))
+        sh.append((hx - math.cos(th) * r.box_mid, hy - math.sin(th) * r.box_mid, th, r.box_half + 0.2, r.box_w / 2, 70, gy, r.shadow_h, x, y))
 
-    def _bus_rear(self, M, bend, x, z, gy, tint):
+    def _bus_rear(self, M, bend, gy, tint, project):
         hinge = vehicles.ARTIC_HINGE
         joint = rl.matrix_multiply(rl.matrix_translate(-hinge, 0, 0), rl.matrix_rotate_y(-bend))
         joint = rl.matrix_multiply(joint, rl.matrix_translate(hinge, 0, 0))
@@ -633,7 +633,7 @@ class Renderer:
                 old = _keep(model.transform)
                 model.transform = transform
                 rl.draw_model(model, ZERO, 1.0, tint)
-                if self._near(x, z):
+                if project:
                     self._proj_shadow(model, transform, gy, 70)
                 model.transform = old[0]
         return rear_basis
@@ -1035,8 +1035,7 @@ class Renderer:
         far_ = max(H * 4 + 400, getattr(self, "view_far", 0.0))     # third-person street views: out to the far ring
         rl.rl_set_clip_planes(near, far_)
         self._cam, self._clip = cam, (near, far_)
-        # full-model shadows for everything on screen: the frame's half diagonal on the ground (resolution x zoom setting x
-        # the current zoom-out), the street view out to its full-detail distance; beyond that the parallelogram
+        # Only the nearby player uses a projected mesh in sunlight.
         r = 0.0 if (far_overview and H > 22.0) else (150.0 if far_overview else 0.5 * math.hypot(rl.get_render_width(), rl.get_render_height()) / max(ppm, 0.1) + 8.0)
         r = min(r, 20.0)                                       # mesh-accurate shadows near the hero; beyond 20 m the cheap VBO rectangle batch takes over
         self._high_alt = far_overview and H > 22.0
@@ -1332,18 +1331,51 @@ class Renderer:
             gy = self.w.ground_y(x, z)
         return fr.sphere(x, gy + 2.0, z, pad + 4.0)      # behind / beside the camera (street views)      # behind / beside the camera (street views)
 
-    def _shadow_batch(self, items):
-        """Far-away shadows (off screen / beyond the full-model range): vectorized NumPy quad generation into one dynamic VBO."""
+    def _lamp_shadow(self, x, z):
+        """One streetlamp per actor. Only visit 60 m cells intersecting the 20 m search box."""
+        cells = self.lamp_cells
+        best2 = 400.0
+        for ix in range(math.floor((x - 20) / 60), math.floor((x + 20) / 60) + 1):
+            for iz in range(math.floor((z - 20) / 60), math.floor((z + 20) / 60) + 1):
+                for lx, lz, _ in cells.get((ix, iz), ()):
+                    dx, dz = x - lx, z - lz
+                    d2 = dx * dx + dz * dz
+                    if d2 < best2:
+                        best2, bx, bz = d2, dx, dz
+        if best2 == 400.0:
+            return None
+        d = math.sqrt(best2)
+        scale = 1.0 / max(4.6, d / 1.4)
+        return bx * scale, bz * scale, 1.0 - d / 20.0
+
+    def _shadow_batch(self, items, dark):
+        """Project oriented footprints into one dynamic VBO, two triangles per rigid section."""
         if not items:
             return
         sx, sz, k = self._sh_k
-        arr = np.asarray(items, dtype=np.float32)                     # (N, 8): x, z, h, hl, hw, a, gy, ht
-        alpha = (arr[:, 5] * (0.4 + 0.6 * k)).astype(np.int32)
-        keep = alpha > 0
-        if not keep.any():
-            return
-        arr = arr[keep]
-        alpha = np.clip(alpha[keep], 0, 255).astype(np.uint8)
+        if dark >= 0.5:
+            if not getattr(self, "lamp_cells", None):
+                return
+            lit = []
+            last = None
+            for item in items:
+                # A trailer or articulated rear shares its tractor's light and fade.
+                origin = item[8:] if len(item) > 8 else item[:2]
+                if origin != last:
+                    light = self._lamp_shadow(*origin)
+                    last = origin
+                if light is not None:
+                    lit.append((*item[:8], *light))
+            if not lit:
+                return
+            arr = np.asarray(lit, dtype=np.float32)
+            sx, sz = arr[:, 8], arr[:, 9]
+            alpha = (arr[:, 5] * arr[:, 10] * min(1.0, (dark - 0.5) * 5.0)).round().astype(np.uint8)
+        else:
+            if k <= 0.0:
+                return
+            arr = np.asarray([item[:8] for item in items], dtype=np.float32)
+            alpha = (arr[:, 5] * k).astype(np.uint8)
         n = len(arr)
         x, z, h, hl, hw, gy, ht = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3], arr[:, 4], arr[:, 6], arr[:, 7]
         ca, sa = np.cos(h), np.sin(h)
@@ -1459,12 +1491,13 @@ class Renderer:
         self._frames += 1
         self._sh_c = ((rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5)
         L = self.sun if self.sun is not None else gl3d.SUN
-        k = self.sun_k
+        dark = getattr(getattr(sim, "clock", None), "dark", 0.0)
+        k = self.sun_k if dark < 0.5 and not self._mirror else 0.0
         sx, sz = (-L[0] / L[1], -L[2] / L[1]) if L[1] > 1e-6 else (0.0, 0.0)
         n = math.hypot(sx, sz)
         if n > 3.5:
             sx, sz = sx * 3.5 / n, sz * 3.5 / n
-        self._sh_k = (sx * k, sz * k, k)                 # shadow slide per metre of height, no sun: straight down
+        self._sh_k = (sx * k, sz * k, k)
         if self._frames % 240 == 0:
             self._free_orphans(sim.bodies)
         sh = []
@@ -1581,8 +1614,8 @@ class Renderer:
             fth, ftv, fkh, fkv, ffar = fr.th, fr.tv, fr.kh * 10.0, fr.kv * 10.0, fr.far + 10.0
         # cars
         cars, doors, trailers, bus_bends, indicators = [], [], [], {}, {}
-        sh_cx, sh_cz = self._sh_c
-        sh_r2 = self._sh_r2 if (self.shadows and self._sh_k[2] >= 0.12) else 0.0
+        player = sim.car if sim.mode == "car" else None
+        self._shadow_car = id(player) if player is not None and self._near(player.x, player.y) else None
         dims = vehicles.DIMS
         car_models = self.car_models
         for c in sim.traffic.cars:
@@ -1611,9 +1644,8 @@ class Renderer:
                 self._trailer(trailers, sh, c.kind, cx_, cy_, c.h, c.trh if c.trh is not None else c.h, cgz, c.pitch, c.roll, c.tgz, c.tpitch, c.troll, id(c), c.color)
             elif c.kind == vehicles.ARTIC_BUS:
                 bus_bends[id(c)] = math.remainder(c.trh - c.h, math.tau) if c.trh is not None else 0.0
-                if (cx_ - sh_cx) ** 2 + (cy_ - sh_cz) ** 2 >= sh_r2:
-                    sh.extend((*part, 70, cgz, dims[c.kind][4]) for part in actors.parts(c))
-            elif (cx_ - sh_cx) ** 2 + (cy_ - sh_cz) ** 2 >= sh_r2:
+                sh.extend((*part, 70, cgz, dims[c.kind][4], cx_, cy_) for part in actors.parts(c))
+            else:
                 d_ = dims[c.kind]
                 sh.append((cx_, cy_, c.h, d_[0] * 0.5, d_[1] * 0.5, 70, cgz, d_[4]))
         for b in sim.bodies:
@@ -1656,17 +1688,20 @@ class Renderer:
                 self._trailer(trailers, sh, b.kind, bx_, by_, b.h, b.trh if b.trh is not None else b.h, gy, b.pitch, b.roll, getattr(b, "tgz", None), getattr(b, "tpitch", None), getattr(b, "troll", None), id(b), b.color)
             elif b.kind == vehicles.ARTIC_BUS:
                 bus_bends[id(b)] = math.remainder(b.trh - b.h, math.tau) if b.trh is not None else 0.0
-                if (bx_ - sh_cx) ** 2 + (by_ - sh_cz) ** 2 >= sh_r2:
-                    sh.extend((*part, 80, gy, dims[b.kind][4]) for part in actors.parts(b))
-            elif (bx_ - sh_cx) ** 2 + (by_ - sh_cz) ** 2 >= sh_r2:
+                if id(b) != self._shadow_car:
+                    sh.extend((*part, 80, gy, dims[b.kind][4], bx_, by_) for part in actors.parts(b))
+            elif id(b) != self._shadow_car:
                 d_ = dims[b.kind]
                 sh.append((bx_, by_, b.h, d_[0] * 0.5, d_[1] * 0.5, 80,
                            actors._heli_floor(b, w) if b.kind in vehicles.FLY else gy, d_[4]))
         # peds
         peds = []
+        hero_shadow = None
         if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
             from missions.view import contact_meshes
             peds.extend(contact_meshes(missions, rect, t))
+            for x, gy, z, h, *_ in peds:
+                sh.append((x, z, h, 0.14, 0.24, 60, gy, 1.75))
         hose_crew = {id(c) for j in getattr(getattr(sim, "services", None), "jobs", ())
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
         far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
@@ -1761,7 +1796,7 @@ class Renderer:
                         frame = characterart.UMB_JUMP
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
                              None, id(p) if id(p) in hose_crew else None, umb_id))
-                if p.mode not in ("dead", "ko") and p.down_t <= 0.0 and (px_ - sh_cx) ** 2 + (py_ - sh_cz) ** 2 >= sh_r2:
+                if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         high_alt = getattr(self, "_high_alt", False)
         dogs = None if (is_mirror or high_alt) else getattr(sim, "dogs", None)
@@ -1820,8 +1855,7 @@ class Renderer:
                     elif fr in (16, 17):
                         fr = characterart.UMB_JUMP
                 peds.append((rp["x"], gy, rp["y"], rp["h"], rp_arch, 0, fr, 3, 0.0, gy, w_held, None, rp_umb))
-                if not self._near(rp["x"], rp["y"]):
-                    sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
+                sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
         if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):   # hidden: inside a POI
             hero_id = 100 + getattr(sim, "lik", 0)
@@ -1905,10 +1939,13 @@ class Renderer:
                 carried = (sim.missions.carried_item()
                            if getattr(sim, "missions", None) is not None and wk.health > 0
                            and wk.duck_t <= 0.0 and wk.roll_t <= 0.0 and not bp_ else None)
+                ground = feet - wk.z if wk.az is not None else feet
                 peds.append((wk.x, feet, wk.y, wk.h, hero_id, 0, frame, 3, 0.0,
-                             feet - wk.z if wk.az is not None else feet, weapon, None, hero_umb, carried))
-            if not self._near(wk.x, wk.y):
-                sh.append((wk.x, wk.y, wk.h, 0.14, 0.24, 70 if wk.z < 0.1 else 40, (wk.az - wk.z) if wk.az is not None else 0.0, 1.75 + wk.z))
+                             ground, weapon, None, hero_umb, carried))
+                if self._near(wk.x, wk.y):
+                    hero_shadow = peds[-1]
+                elif frame != 2:
+                    sh.append((wk.x, wk.y, wk.h, 0.14, 0.24, 70 if wk.z < 0.1 else 40, ground, 1.75 + wk.z))
         if not is_mirror:
             kgrid = getattr(self, "_kiosk_grid", None)
             if kgrid is None and sim.kiosks:
@@ -1925,9 +1962,9 @@ class Renderer:
         if AUDIT3D and self._frames % 30 == 0:
             self._audit3d(cars, trailers, peds)
         if self.shadows and not is_mirror:
-            self._shadow_batch(sh)
+            self._shadow_batch(sh, dark)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
-        self._draw_ped_models(peds, getattr(getattr(sim, "clock", None), "dark", 0.0))
+        self._draw_ped_models(peds, hero_shadow)
         if not is_mirror:
             # Bus-stop benches at visible stops so seated waiters sit on a real bench (spatial-gridded & precomputed once)
             tr_ = getattr(sim, "transit", None)
@@ -2102,7 +2139,7 @@ class Renderer:
                 tm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_x(roll), rl.matrix_rotate_z(pitch)),
                                                                      rl.matrix_rotate_y(-h)), rl.matrix_translate(x, gy, z))
                 rl.draw_model(tm, V3(0, 0, 0), 1.0, WHITE)
-                if self._near(x, z):
+                if tkey == self._shadow_car:
                     self._proj_shadow(tm, tm.transform, gy, 70)
                 Mt, old_w = tm.transform, _keep(twm.transform)
                 for axx in tax:                              # trailer wheels roll with the tractor's
@@ -2119,9 +2156,6 @@ class Renderer:
         skip_lod = vehicles.BIKES | fly_set
         artic_bus = vehicles.ARTIC_BUS
         is_mirror = getattr(self, "_mirror", False)
-        sh_on = (not is_mirror) and self.shadows and self._sh_k[2] >= 0.12
-        sh_cx, sh_cz = self._sh_c
-        sh_r2 = self._sh_r2
         has_fr = fr is not None
         if has_fr:
             fpx, fpy, fpz = fr.p
@@ -2147,11 +2181,11 @@ class Renderer:
                 rt_ = actors._bld_top(self.w, x, z)
                 if rt_ is not None and rt_ <= gy + 0.7:
                     hf_ = max(hf_, rt_)
-            if sh_on and (x - sh_cx) ** 2 + (z - sh_cz) ** 2 < sh_r2:
+            if ckey == self._shadow_car:
                 self._proj_shadow(m, M, hf_ if hf_ is not None else gy, int(75 * tint.a / 255))
             rear_basis = M
             if kind == artic_bus:
-                rear_basis = self._bus_rear(M, bus_bends[ckey], x, z, gy, tint)
+                rear_basis = self._bus_rear(M, bus_bends[ckey], gy, tint, ckey == self._shadow_car)
             if (not is_mirror) and ckey in indicators:
                 side, rear_heading = indicators[ckey]
                 old_side, start = blink_start.get(ckey, (side, now_))
@@ -2213,7 +2247,7 @@ class Renderer:
                     oldr = _keep(rm.transform)
                     rm.transform = rl.matrix_multiply(L_, M)
                     rl.draw_model(rm, V3(0, 0, 0), 1.0, tint)
-                    if hf_ is not None and self._near(x, z):
+                    if hf_ is not None and ckey == self._shadow_car:
                         self._proj_shadow(rm, rm.transform, hf_, 55)
                     rm.transform = oldr[0]
             if kind == vehicles.BTR:                         # БТР-80: the turret turns on its ring
@@ -2276,21 +2310,7 @@ class Renderer:
             rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
             m.transform = old[0]
 
-    def _nearest_lamp(self, x, z):
-        cells = getattr(self, "lamp_cells", None)
-        if not cells:
-            return None
-        cx, cz = int(x // 60.0), int(z // 60.0)
-        best, best2 = None, float("inf")
-        for ix in (cx - 1, cx, cx + 1):
-            for iz in (cz - 1, cz, cz + 1):
-                for lx, lz, _base in cells.get((ix, iz), ()):
-                    d2 = (lx - x) ** 2 + (lz - z) ** 2
-                    if d2 < best2:
-                        best, best2 = (lx, lz), d2
-        return best if best2 < 28.0 ** 2 else None
-
-    def _draw_ped_models(self, peds, dark=0.0):
+    def _draw_ped_models(self, peds, hero_shadow=None):
         fr = self.frustum
         px, py, pz = fr.p
         self._hose_hands = {}
@@ -2300,11 +2320,9 @@ class Renderer:
         fpx = fr.lod_fpx
         draw_mesh = RL.DrawMesh
         rigid_mat = _rigid_mat
-        sh_on = (not is_mirror) and self.shadows
-        sh_cx, sh_cz = self._sh_c
-        sh_r2 = self._sh_r2
         ped_model = self.ped_model
-        for x, y, z, h, arch, tone, frame, skin, *ex in peds:
+        for ped in peds:
+            x, y, z, h, arch, tone, frame, skin, *ex = ped
             tier = 1
             if ped_detail > 1:
                 distance = math.sqrt((x - px) ** 2 + (y + 0.8 - py) ** 2 + (z - pz) ** 2)
@@ -2314,20 +2332,8 @@ class Renderer:
             if pm is not None:
                 lean = ex[0] if ex else 0.0
                 M = rigid_mat(x, y, z, h, lean, 0.0)
-                if sh_on and frame != 2 and len(ex) > 1 and (x - sh_cx) ** 2 + (z - sh_cz) ** 2 < sh_r2:
-                    if arch >= 100 and dark > 0.12:
-                        lamp = self._nearest_lamp(x, z)
-                        if lamp is not None:
-                            dx, dz = x - lamp[0], z - lamp[1]
-                            d = math.hypot(dx, dz) or 1.0
-                            k = min(1.0, max(0.0, (dark - 0.12) / 0.45)) * max(0.0, 1.0 - d / 28.0)
-                            slide = min(3.5, d / 4.6)
-                            old_sh = self._sh_k
-                            self._sh_k = (dx / d * slide, dz / d * slide, k)
-                            self._proj_shadow(pm, M, ex[1], 60)
-                            self._sh_k = old_sh
-                    elif self._sh_k[2] >= 0.12:
-                        self._proj_shadow(pm, M, ex[1], 60)
+                if ped is hero_shadow and frame != 2:
+                    self._proj_shadow(pm, M, ex[1], 60)
                 if pm.meshCount == 1:
                     draw_mesh(pm.meshes[0], pm.materials[0], M)
                 else:

@@ -3959,11 +3959,12 @@ def _lamp_push(sh, loc):
         rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
     if loc.get("spotInfo", -1) >= 0:
         ns = _lamp_state["ns"]
-        rl.set_shader_value(sh, loc["spotInfo"], ffi.new("float[4]", [float(ns), 0.0, 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        samples = len(_lamp_state["sr"])
+        rl.set_shader_value(sh, loc["spotInfo"], ffi.new("float[4]", [float(ns), samples / 16.0, 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
         if ns:
             for key, name, kind, cnt in (("sa", "spotA[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sb", "spotB[0]", rl.SHADER_UNIFORM_VEC4, ns),
-                                         ("sc", "spotC[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sr", "spotR[0]", rl.SHADER_UNIFORM_FLOAT, ns * 16)):
-                if loc.get(name, -1) >= 0:
+                                         ("sc", "spotC[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sr", "spotR[0]", rl.SHADER_UNIFORM_FLOAT, samples)):
+                if cnt and loc.get(name, -1) >= 0:
                     rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", _lamp_state[key]), kind, cnt)
 
 
@@ -3974,7 +3975,7 @@ def set_wet_glints(on):
 
 def set_spots(spots):
     """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach16, half_lamp_gap)] for the per-pixel beam light
-    (gl3d.spotLight). None / empty = no beams (day, or the old triangle beams are in use)."""
+    (gl3d.spotLight). Player spots with 16 wall samples come first. Traffic supplies an empty reach tuple."""
     spots = list(spots or ())[:16]
     st = _lamp_state
     st["ns"] = len(spots)
@@ -4132,13 +4133,12 @@ uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
-uniform vec4 spotInfo;   // x = headlight spot count (0 by day)
+uniform vec4 spotInfo;   // x = spot count, y = number of leading spots clipped against walls
 uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam length in metres
 uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
 uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = half the gap between two lamps sharing this spot (0 = one lamp)
-uniform float spotR[256]; // 16 reach samples per spot across the beam (-1 .. 1): how far each ray got before a wall / car / person, as a fraction of its length
-// Real headlight light: the beam's cone (bell-shaped across, fading along), cut where a wall, car or person blocked the ray (the reach samples come from the CPU
-// ray casts that used to build the beam's triangles). Returns rgb to add; the same night tint compensation as the street lamps.
+uniform float spotR[32]; // up to two player headlights, 16 wall samples each
+// Only the player's beams use wall samples. Traffic cones fade over their full length.
 vec3 spotLight(vec3 p, vec3 n){
   vec3 acc = vec3(0.0);
   int cnt = int(spotInfo.x);
@@ -4150,13 +4150,13 @@ vec3 spotLight(vec3 p, vec3 n){
     if (al <= 0.05 || al >= A.w) continue;
     float side = d.x * B.y - d.y * B.x, gap = spotC[i].w, wid = al * B.z;
     if (abs(side) >= wid + gap) continue;
-    float t = clamp(side / (wid + gap), -1.0, 1.0);                     // position across the whole footprint: the reach samples
-    float u = (t * 0.5 + 0.5) * 15.0;
-    int k = int(u);
-    float f = u - float(k);
-    float hf = mix(spotR[i * 16 + k], spotR[i * 16 + min(k + 1, 15)], f);
-    float lim = hf * A.w;
-    if (al > lim + 0.15) continue;
+    float lim = A.w;
+    if (i < int(spotInfo.y)) {
+      float u = (clamp(side / (wid + gap), -1.0, 1.0) * 0.5 + 0.5) * 15.0;
+      int k = int(u);
+      lim *= mix(spotR[i * 16 + k], spotR[i * 16 + min(k + 1, 15)], fract(u));
+      if (al > lim + 0.15) continue;
+    }
     float pitch = (p.y - A.y) / al;
     float vf = (1.0 - smoothstep(0.12, 0.30, pitch)) * smoothstep(-0.9, -0.5, pitch);
     float c1 = cos(min(abs(side - gap) / wid, 1.0) * 1.5707963), c2 = cos(min(abs(side + gap) / wid, 1.0) * 1.5707963);
