@@ -93,6 +93,11 @@ float drops(vec2 p, float cols, float speed, float seed, float density) {
     float show = smoothstep(density, density * 0.72, h / max(0.001, glass.y));
     return show * (0.85 * body + 0.42 * trail);
 }
+float patchNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 float microDrops(vec2 p, float scale, float seed) {
     vec2 q = p * vec2(scale, scale * 0.88) + vec2(seed * 4.1, seed * 7.3);
     vec2 cell = floor(q);
@@ -102,7 +107,7 @@ float microDrops(vec2 p, float scale, float seed) {
     vec2 d = fract(q) - vec2(0.18 + 0.64 * h2, 0.18 + 0.64 * h3);
     float rad = mix(0.08, 0.22, hash(cell + 91.7));
     float bead = 1.0 - smoothstep(rad * 0.4, rad, length(d));
-    return step(h, min(0.95, glass.y * 1.35)) * bead;
+    return step(h, min(0.95, glass.y * 2.0)) * bead;
 }
 void main() {
     vec2 p = fragTexCoord;
@@ -141,7 +146,9 @@ void main() {
         float d3 = drops(glassP, 68.0, 0.65, -0.09, 1.40);
         float d4 = microDrops(glassP, 108.0, 3.7) * 0.65 + microDrops(glassP, 156.0, 8.2) * 0.45;
         float rr = min(1.0, glass.y / 0.85);
-        wet = glass.y * (1.0 + 1.5 * rr * rr) * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.22 * d4 + 0.045, 0.0, 1.15);   // heavier rain: up to 2.5x the glass wetness
+        // uneven coverage: slowly drifting patches of heavier and lighter wetness (mean ~1, so the total stays at the target)
+        float patch = 0.35 + 1.3 * (0.6 * patchNoise(glassP * 3.3 + vec2(0.0, glass.x * 0.05)) + 0.4 * patchNoise(glassP * 9.0 + vec2(7.0, -glass.x * 0.11)));
+        wet = glass.y * (1.0 + 2.5 * rr * rr) * patch * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.33 * d4 + 0.045, 0.0, 1.15);   // heavier rain: up to 3.5x the glass wetness
         wet *= min(wipe(p, 0.32), wipe(p, 0.64));
     }
 
