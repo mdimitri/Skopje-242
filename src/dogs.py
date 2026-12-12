@@ -10,6 +10,8 @@ import dog_lines
 import math
 import random
 
+import numpy as np
+
 import vehicles
 
 CAP = 22
@@ -44,6 +46,7 @@ class Dogs:
         self.live = []
         self.hubs = {}            # grid cell -> [(x, y, kind)]
         self.hub_live = {}        # (kind, x, y) -> [Dog] (empty list: rolled for no dogs)
+        self.road_segs = {}
         self.road_memo = {}       # 1 m cell -> on a carriageway
         self.snap = {}            # food place (x, y) -> pavement point in front of it
         self.bin_cells = {}       # grid cell -> [(x, y)] street bins found in the collision points
@@ -84,28 +87,19 @@ class Dogs:
         if r is None:
             w = self.sim.w
             sg = w.sg
-            cx, cy = int(x // sg), int(y // sg)
-            r = False
-            for gx in (cx - 1, cx, cx + 1):
-                for gy in (cy - 1, cy, cy + 1):
-                    for ei in w.drive_cells.get((gx, gy), ()):
-                        e = w.edges[ei]
-                        hw = e["w"] / 2 + 0.2
-                        pts = e["pts"]
-                        for i in range(len(pts) - 1):
-                            ax, ay = pts[i]
-                            dx, dy = pts[i + 1][0] - ax, pts[i + 1][1] - ay
-                            L2 = dx * dx + dy * dy or 1.0
-                            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
-                            if (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2 < hw * hw:
-                                r = True
-                                break
-                        if r:
-                            break
-                    if r:
-                        break
-                if r:
-                    break
+            block = int(x // sg), int(y // sg)
+            segs = self.road_segs.get(block)
+            if segs is None:                                       # all road segments of the 3 x 3 cells around, once per cell
+                segs = []
+                for ei in {ei for gx in (-1, 0, 1) for gy in (-1, 0, 1) for ei in w.drive_cells.get((block[0] + gx, block[1] + gy), ())}:
+                    e = w.edges[ei]
+                    hw = e["w"] / 2 + 0.2
+                    for (ax, ay), (bx, by) in zip(e["pts"], e["pts"][1:]):
+                        segs.append((ax, ay, bx - ax, by - ay, (bx - ax) ** 2 + (by - ay) ** 2 or 1.0, hw * hw))
+                segs = self.road_segs[block] = np.array(segs, np.float64).reshape(-1, 6).T
+            ax, ay, dx, dy, l2, hw2 = segs
+            t = np.clip(((x - ax) * dx + (y - ay) * dy) / l2, 0.0, 1.0)
+            r = bool(((ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2 < hw2).any())
             if len(self.road_memo) > 40000:
                 self.road_memo.clear()
             self.road_memo[k] = r

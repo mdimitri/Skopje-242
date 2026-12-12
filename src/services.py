@@ -72,6 +72,7 @@ class Services:
         self._node_ids = tuple(nodes)
         self._node_xy = np.asarray(tuple(nodes.values()), dtype=np.float64).reshape(-1, 2)
         self._route_costs = {}
+        self._lane_pts = {}
         for entries in radj.values():
             for _, index, direction in entries:
                 edge = w.edges[index]
@@ -114,25 +115,36 @@ class Services:
             return []
         out = []
         for k, (ei, direction) in enumerate(path):
-            e = w.edges[ei]
-            length = e["len"]
-            speed = min(13.0, e["speed"])
-            lane = actors.Traffic.lanes_of(e, direction)[-1]
-            # Keep the edge endpoint for turns and sample the lane in between, even on long straight edges.
-            count = max(1, math.ceil(length / 7.0))
-            for j in range(count + 1):
-                if k and j == 0:
-                    x, y, old_speed = out[-1]
-                    out[-1] = (x, y, min(old_speed, speed))
-                    continue
-                distance = length * j / count
-                s = distance if direction == 1 else length - distance
-                x, y, dx, dy = w.edge_point(e, s)
-                taper = min(1.0, distance / 6.0 if k else 1.0, (length - distance) / 6.0)
-                hw = half_width(e, s)
-                clear = max(0.0, hw - max(vehicles.HALF_W[AMBULANCE], vehicles.HALF_W[FIRE_ENGINE]) - 0.35)
-                off = min(lane * 2.0 * hw / e["w"], clear) * direction * taper
-                out.append((x - dy * off, y + dx * off, speed))
+            lane_pts = self._lane_pts.get((ei, direction, k > 0))     # the same streets come up again and again
+            if lane_pts is None:
+                lane_pts = self._lane_pts[ei, direction, k > 0] = self._lane_points(ei, direction, k > 0)
+            if k:
+                x, y, old_speed = out[-1]
+                out[-1] = (x, y, min(old_speed, lane_pts[0][2]))
+                out.extend(lane_pts[1:])
+            else:
+                out.extend(lane_pts)
+        return out
+
+    def _lane_points(self, ei, direction, joined):
+        """Waypoints (x, y, speed) along the kerb lane of one edge; joined: the lane starts at the end of another edge."""
+        w = self.sim.w
+        e = w.edges[ei]
+        length = e["len"]
+        speed = min(13.0, e["speed"])
+        lane = actors.Traffic.lanes_of(e, direction)[-1]
+        # Keep the edge endpoint for turns and sample the lane in between, even on long straight edges.
+        count = max(1, math.ceil(length / 7.0))
+        out = []
+        for j in range(count + 1):
+            distance = length * j / count
+            s = distance if direction == 1 else length - distance
+            x, y, dx, dy = w.edge_point(e, s)
+            taper = min(1.0, distance / 6.0 if joined else 1.0, (length - distance) / 6.0)
+            hw = half_width(e, s)
+            clear = max(0.0, hw - max(vehicles.HALF_W[AMBULANCE], vehicles.HALF_W[FIRE_ENGINE]) - 0.35)
+            off = min(lane * 2.0 * hw / e["w"], clear) * direction * taper
+            out.append((x - dy * off, y + dx * off, speed))
         return out
 
     def _to(self, x, y, limit=105.0):

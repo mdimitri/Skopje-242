@@ -14,10 +14,13 @@ import vehicles
 import gl3d
 import carbody
 import fastpath
+import modelpool
+from concurrent.futures import ThreadPoolExecutor
 from lightmap import LightMap
 
 V3 = rl.Vector3
 CELL = 60.0
+_GRID_THREAD = ThreadPoolExecutor(1, "lamp-grid")          # waits for the worker that builds the lamp grid
 OG = 16.0
 _NO_F, _NO_6, _NO_3 = np.empty(0), np.empty((0, 6)), np.empty((0, 3))
 
@@ -465,7 +468,7 @@ class Night:
             gl3d.set_lamps([], 0.0, (1, 1, 1))
             self.__dict__["_hl"] = []
             if self.__dict__.get("_lg_c") is not None:
-                self._lg_c = None
+                self._lg_c = self._lg_job = None
                 gl3d.set_lamp_grid(None, None, None, 1.0)
             return
         fx_, fz_ = cam.target.x, cam.target.z
@@ -505,7 +508,16 @@ class Night:
         boards = getattr(self.w, "billboards", None)
         nb = len(boards.items) if boards is not None else 0
         if self.__dict__.get("_lg_arr") is not None and nb != self.__dict__.get("_lg_nb", 0):
-            self._lg_arr = self._lg_c = None                     # the billboards were placed after the lamps were gathered
+            self._lg_arr = self._lg_c = self._lg_job = None                     # the billboards were placed after the lamps were gathered
+        import lampgrid
+        job = self.__dict__.get("_lg_job")
+        if job is not None:
+            if not job[0].done():
+                return
+            self._lg_job = None
+            grid, data, origin = job[0].result()
+            gl3d.set_lamp_grid(grid, data, origin, lampgrid.CELL)
+            self._lg_c = job[1]
         c = self.__dict__.get("_lg_c")
         if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
             return
@@ -538,10 +550,8 @@ class Night:
                         wt.append(0.5)
             self._lg_nb = nb
             self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32), np.asarray(wt, np.float32))
-        import lampgrid
-        grid, data, origin = lampgrid.build(self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2])
-        gl3d.set_lamp_grid(grid, data, origin, lampgrid.CELL)
-        self._lg_c = (fx, fz)
+        # 10-15 ms: built by a model worker while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
+        self._lg_job = _GRID_THREAD.submit(modelpool.call, lampgrid.build, self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2]), (fx, fz)
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 31 m, up to 48 m beside boulevards (wide roads), looked up once per lamp."""

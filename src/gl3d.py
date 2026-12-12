@@ -3946,26 +3946,37 @@ def _wet_push(sh, loc):
 _lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0, "ns": 0, "sa": [], "sb": [], "sc": [], "sr": [], "gi": (0.0, 0.0, 1.0, 0.0)}
 
 
+def _put(sh, loc, name, kind, vals, count=1):
+    """Set a uniform unless this shader already holds exactly these values (set_lamps, set_spots and set_lamp_grid push the same
+    block two or three times a frame to every world shader)."""
+    if loc.get(name, -1) < 0:
+        return
+    sent = loc.setdefault("_sent", {})
+    if sent.get(name) == vals:
+        return
+    sent[name] = vals
+    rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", vals), kind, count)
+
+
 def _lamp_push(sh, loc):
+    st = _lamp_state
+    V4 = rl.SHADER_UNIFORM_VEC4
     if loc["lampInfo"] >= 0:
-        rl.set_shader_value(sh, loc["lampInfo"], ffi.new("float[4]", [float(_lamp_state["n"]), _lamp_state["k"], _lamp_state["glint"], float(len(_lamp_state["cars"]) // 8)]), rl.SHADER_UNIFORM_VEC4)
-        if _lamp_state["cars"] and loc["carL[0]"] >= 0:
-            rl.set_shader_value_v(sh, loc["carL[0]"], ffi.new("float[]", _lamp_state["cars"]), rl.SHADER_UNIFORM_VEC4, len(_lamp_state["cars"]) // 4)
-        if loc["lampGridInfo"] >= 0:
-            rl.set_shader_value(sh, loc["lampGridInfo"], ffi.new("float[4]", list(_lamp_state["gi"])), rl.SHADER_UNIFORM_VEC4)
-        if _lamp_state["n"] and loc["lampP[0]"] >= 0:
-            rl.set_shader_value_v(sh, loc["lampP[0]"], ffi.new("float[]", _lamp_state["pos"]), rl.SHADER_UNIFORM_VEC4, _lamp_state["n"])
-    if loc["lampTint"] >= 0:
-        rl.set_shader_value(sh, loc["lampTint"], ffi.new("float[3]", list(_lamp_state["tint"])), rl.SHADER_UNIFORM_VEC3)
+        _put(sh, loc, "lampInfo", V4, [float(st["n"]), st["k"], st["glint"], float(len(st["cars"]) // 8)])
+        if st["cars"]:
+            _put(sh, loc, "carL[0]", V4, st["cars"], len(st["cars"]) // 4)
+        _put(sh, loc, "lampGridInfo", V4, list(st["gi"]))
+        if st["n"]:
+            _put(sh, loc, "lampP[0]", V4, st["pos"], st["n"])
+    _put(sh, loc, "lampTint", rl.SHADER_UNIFORM_VEC3, list(st["tint"]))
     if loc.get("spotInfo", -1) >= 0:
-        ns = _lamp_state["ns"]
-        samples = len(_lamp_state["sr"])
-        rl.set_shader_value(sh, loc["spotInfo"], ffi.new("float[4]", [float(ns), samples / 16.0, 0.0, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        ns, samples = st["ns"], len(st["sr"])
+        _put(sh, loc, "spotInfo", V4, [float(ns), samples / 16.0, 0.0, 0.0])
         if ns:
-            for key, name, kind, cnt in (("sa", "spotA[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sb", "spotB[0]", rl.SHADER_UNIFORM_VEC4, ns),
-                                         ("sc", "spotC[0]", rl.SHADER_UNIFORM_VEC4, ns), ("sr", "spotR[0]", rl.SHADER_UNIFORM_FLOAT, samples)):
-                if cnt and loc.get(name, -1) >= 0:
-                    rl.set_shader_value_v(sh, loc[name], ffi.new("float[]", _lamp_state[key]), kind, cnt)
+            for key, name in (("sa", "spotA[0]"), ("sb", "spotB[0]"), ("sc", "spotC[0]")):
+                _put(sh, loc, name, V4, st[key], ns)
+            if samples:
+                _put(sh, loc, "spotR[0]", rl.SHADER_UNIFORM_FLOAT, st["sr"], samples)
 
 
 def set_wet_glints(on):

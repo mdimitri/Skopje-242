@@ -63,5 +63,17 @@ def _install():
         setattr(pyray, st, make)
 
 
+def _uniform_setter(wrapped, raw):
+    """Shader uniforms: hundreds of calls a frame, all handing over a ready C array, which the raw function takes as it is."""
+    def setter(*a):
+        try:
+            return raw(*a)
+        except TypeError:                                    # a struct by value or a Python list: the wrapper converts it
+            return wrapped(*a)
+    return setter
+
+
 if os.environ.get("SK242_FASTRL", "1") != "0":
     _install()
+    pyray.set_shader_value = _uniform_setter(pyray.set_shader_value, lib.SetShaderValue)
+    pyray.set_shader_value_v = _uniform_setter(pyray.set_shader_value_v, lib.SetShaderValueV)

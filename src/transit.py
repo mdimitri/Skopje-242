@@ -11,6 +11,8 @@ from driving import TRAFFIC_SPEED_FACTOR, brake_speed, fastest_route, follow_spe
 from roadwidth import half_width, lane_bounds
 import os
 import random
+
+import numpy as np
 from types import SimpleNamespace
 
 import actors
@@ -612,15 +614,15 @@ class Transit:
 
     def _spawn(self, fx, fy):
         sim = self.sim
-        cand = []
-        for ln in self.lines:
-            for k in range(0, len(ln.pts) - 3, 6):
-                d = math.hypot(ln.pts[k][0] - fx, ln.pts[k][1] - fy)
-                if SPAWN_MIN < d < SPAWN_MAX:
-                    cand.append((ln, k))
-        if not cand:
+        if getattr(self, "_starts_of", None) is not self.lines:              # every 6th point of every line, in one array
+            self._starts_of = self.lines
+            self._starts = [(ln, k) for ln in self.lines for k in range(0, len(ln.pts) - 3, 6)]
+            self._starts_xy = np.array([ln.pts[k][:2] for ln, k in self._starts], np.float64).reshape(-1, 2)
+        d = np.hypot(self._starts_xy[:, 0] - fx, self._starts_xy[:, 1] - fy)
+        cand = np.flatnonzero((d > SPAWN_MIN) & (d < SPAWN_MAX))
+        if not len(cand):
             return
-        ln, k = self.rng.choice(cand)
+        ln, k = self._starts[self.rng.choice(cand)]
         x, y = ln.pts[k]
         h = math.atan2(ln.pts[k + 1][1] - y, ln.pts[k + 1][0] - x)
         right = self._lane(ln, k)[0]                                         # in its lane, not on the road's centre line

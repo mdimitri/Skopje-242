@@ -248,6 +248,7 @@ def fastest_route(world, start, goal, goal_xy, *, incoming=None, delay=None, spe
     """A* in travel seconds over directed edges, retaining the approach for turn costs."""
     if start == goal and outgoing is None:
         return ()
+    turns = world.__dict__.setdefault("_route_turns", {})      # (approach, move) -> angle, or None when that movement is not allowed
     initial = (start, incoming)
     best, prev = {initial: 0.0}, {}
     todo = [(0.0, 0.0, start, incoming or (-1, 0))]
@@ -270,7 +271,6 @@ def fastest_route(world, start, goal, goal_xy, *, incoming=None, delay=None, spe
             if not budget:
                 break
             budget -= 1
-        arrival = _heading(world.edges, approach, True) if approach[0] >= 0 else None
         for move in world.out.get(node, ()):
             ei, direction = move
             if ei == approach[0] or (state == initial and first is not None and move not in first):
@@ -279,8 +279,13 @@ def fastest_route(world, start, goal, goal_xy, *, incoming=None, delay=None, spe
             end = e["b"] if direction == 1 else e["a"]
             if main_only and end not in world.main:
                 continue
-            angle = (_heading(world.edges, move, False) - arrival + math.pi) % (2.0 * math.pi) - math.pi if arrival is not None else 0.0
-            if abs(angle) > 2.2 or (approach[0] >= 0 and movement_lanes(world, approach, move, angle) == []):
+            angle = turns.get((approach, move), 9.0) if approach[0] >= 0 else 0.0
+            if angle == 9.0:
+                angle = (_heading(world.edges, move, False) - _heading(world.edges, approach, True) + math.pi) % (2.0 * math.pi) - math.pi
+                if abs(angle) > 2.2 or movement_lanes(world, approach, move, angle) == []:
+                    angle = None
+                turns[approach, move] = angle
+            if angle is None:
                 continue
             wait = delay(move) if delay else 0.0
             nd = cost + edge_seconds(e, direction, speed_cap, 0) + wait + abs(angle) * 1.4 + (1.0 if angle < -0.5 else 0.0)
