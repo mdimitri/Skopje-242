@@ -361,6 +361,7 @@ TREE_NEAR, TREE_FAR = 3, 1                # tree detail level inside / beyond th
 TREE_RINGS = ((60.0, 4), (150.0, 3), (300.0, 2))   # metres from the avatar to the chunk -> tree level (4 = most detailed); beyond the last ring: TREE_FAR. Same in every view
 TREE_SLICE = 40                          # trees made per step of a chunk's tree job (spreads a dense chunk's ~90 ms over frames)
 TREE_DOWN_AFTER = 120                    # updates a chunk must stay in the far ring before its trees drop to TREE_FAR (no flip-flop at the border)
+PARTS = 4                        # chunks loading side by side (one waits for the prep thread while another uploads)
 TREES_FROM = 78                      # world format version from which tree meshes are made at runtime (tools/build_world.py VERSION)
 
 
@@ -751,6 +752,9 @@ class Streamer:
         self.frame += 1
         t0 = time.perf_counter()
         n = 0
+        if self._baking is not None and self._baking[0] in wanted:       # finish the half-painted chunk first: a turn of the camera must not throw it away
+            self._bake(self._baking[0], t0 + budget_ms / 1000.0)
+            n = 1
         for key in wanted:
             need_g = key not in self.ground and key not in self.bad
             up = key in self.meshes and ((key in self.lite_keys and key not in lite) or key in self.stale)           # came close: swap the low-quality meshes for full ones
@@ -780,8 +784,12 @@ class Streamer:
                 if need_m:
                     if need_g and (time.perf_counter() - t0) * 1000 > budget_ms:       # the bake alone used the frame's budget: meshes next frame
                         break
+                    if key not in self._part and len(self._part) >= PARTS:
+                        continue
                     if not self._load_meshes(key, key in lite, t0 + budget_ms / 1000.0):
-                        break                                    # unfinished: carries on next frame
+                        if time.perf_counter() - t0 > budget_ms / 1000.0:
+                            break                                # unfinished: carries on next frame
+                        continue                                 # waits for the prep thread: the next chunks get ready meanwhile
             except Exception as e:  # noqa: BLE001 - never let one chunk kill the game
                 self.errors += 1
                 self.bad.add(key)

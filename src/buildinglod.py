@@ -6,6 +6,7 @@ bounded and contain only geometry identified by the world's per-building spans.
 import math
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pyray as rl
@@ -18,9 +19,9 @@ _ORIG_DRAW_MODEL = rl.draw_model
 
 SIZE = 64
 GROUP = 16
-MAX_GROUPS = 192
+MAX_GROUPS = 256
+PACE = 10                                    # rest this many times as long as the last pictures took: at most ~9 % of the time
 SPRITE_DISTANCE = 1200.0
-FACES_PER_CALL = 1
 CAPTURE_SCALE = 4.0 / 3.0                    # eight transparent border pixels protect each face's mip levels
 NAMES = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
 # Camera forward, screen right and screen up for the four walls and roof.
@@ -36,9 +37,10 @@ uniform mat4 mvp;
 uniform vec3 eye, right, up;
 uniform vec3 low[16], high[16];
 uniform int sprite;
-out vec3 wp;
+out vec3 card;
 flat out int building;
 void main(){
+  vec3 wp;
   building = int(vertexTexCoord.x + 0.5);
   wp = vertexPosition;
   if(sprite == 1){
@@ -49,27 +51,49 @@ void main(){
     r *= d / sqrt(max(d*d-r*r, 0.01));
     wp = c + r * (right * vertexPosition.x + up * vertexPosition.y);
   }
+  card = wp;
   gl_Position = mvp * vec4(wp, 1.0);
 }"""
 
+# fade: viewer x, z, distance where the dissolve starts, distance where nothing is left (0 = off)
+FADE_FN = """bool farFade(vec2 p, vec4 fade){
+  if(fade.w <= 0.0) return false;
+  float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056,0.00583715))));
+  return grain < (length(p-fade.xy)-fade.z)/(fade.w-fade.z);
+}
+"""
+# The same sun, sky light and air as the full meshes (gl3d.BUILD_FS without the close-up detail): the swap keeps its colour,
+# and the far edge sinks into the haze like everything else. Reads the global wp, the world position.
+FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
+  c = relight(c, n, n, 0.88, 0.0);
+  c *= mix(1.0, (0.52 + 0.55 * max(dot(n, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(n, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));
+  c = rainHaze(golden(c, n, 0.0), length(wp - wetView));
+  float ge = max(0.0, c.g - max(c.r, c.b));
+  return vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
+}
+"""
 FS = """#version 330
-in vec3 wp; flat in int building;
+in vec3 card; flat in int building;
+vec3 wp;
 uniform mat4 mvp;
 uniform sampler2D texture0, texture1;
 uniform vec3 eye, low[16], high[16], cityTint;
 uniform float darkness;
 uniform int glowPass;
 uniform vec3 lightCenter;
+uniform vec4 fade;
 out vec4 finalColor;
-void main(){
+""" + FAR_FN + """void main(){
   vec3 lo = low[building], hi = high[building];
-  vec3 ray = normalize(wp-eye);
+  vec3 ray = normalize(card-eye);
   vec3 inv = 1.0 / mix(vec3(0.000001), ray, greaterThan(abs(ray),vec3(0.000001)));
   vec3 a = (lo-eye)*inv, b = (hi-eye)*inv;
   vec3 entry = min(a,b), leave = max(a,b);
   float t = max(max(entry.x, entry.y), entry.z);
   if(t < 0.0 || t > min(min(leave.x, leave.y), leave.z)) discard;
   vec3 p = eye + ray*t, c = (lo+hi)*0.5;
+  if(farFade(p.xz, fade)) discard;
+  wp = p;
   float scale = max(max(hi.x-lo.x, hi.y-lo.y), hi.z-lo.z) * (4.0/3.0);
   vec2 uv; int face;
   if(entry.y >= entry.x && entry.y >= entry.z){
@@ -95,7 +119,8 @@ void main(){
     glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
     finalColor=vec4(glow,1.0);
   }else{
-    vec3 surface=day.rgb;
+    vec3 n = face == 4 ? vec3(0,1,0) : face < 2 ? vec3(face == 1 ? 1 : -1, 0, 0) : vec3(0, 0, face == 3 ? 1 : -1);
+    vec3 surface=farLight(day.rgb/day.a, n);     // divided: the empty texels around the building are black, mips mixed them in as a dark outline
     if(darkness>0.02){
       vec3 glow=textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
       glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
@@ -131,14 +156,25 @@ def material_spans(spans):
     return merged
 
 
+def _atlas(w, h):
+    """A render texture without the depth buffer raylib adds: the faces are only copied in, and 40 % of the video memory is saved."""
+    fbo = rl.rl_load_framebuffer()
+    rl.rl_enable_framebuffer(fbo)
+    tid = rl.rl_load_texture(rl.ffi.NULL, w, h, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1)
+    rl.rl_framebuffer_attach(fbo, tid, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+    rl.rl_disable_framebuffer()
+    return rl.RenderTexture(fbo, rl.Texture(tid, w, h, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8), rl.Texture(0, w, h, 1, 19))
+
+
 class Captures:
     def __init__(self, world, textures):
         self.w, self.textures = world, textures
         self.groups = OrderedDict()
         self.next_capture = 0.0
         self.view_uniforms = None
-        self.tile = rl.load_render_texture(SIZE, SIZE)
+        self.tile = rl.load_render_texture(SIZE * len(VIEWS), SIZE)      # one building, its faces side by side
         self.shader = rl.load_shader_from_memory(VS, FS)
+        gl3d._sun_register(self.shader)
         # Unlike the additive runtime pass, black non-window fragments must write
         # depth here so roofs and frames occlude windows on the opposite wall.
         win_fs = WIN_FS.replace("discard;", "{ finalColor=vec4(0.0,0.0,0.0,1.0); return; }")
@@ -146,7 +182,7 @@ class Captures:
         if not rl.is_shader_valid(self.shader) or not rl.is_shader_valid(self.windows):
             raise RuntimeError("building LOD shaders did not compile")
         self.loc = {n: rl.get_shader_location(self.shader, n) for n in
-                    ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter", "cityTint")}
+                    ("eye", "right", "up", "low", "high", "sprite", "darkness", "texture1", "glowPass", "lightCenter", "cityTint", "fade")}
         self.wloc_wc = rl.get_shader_location(self.windows, "wc")
         self.wloc_wglow = rl.get_shader_location(self.windows, "wglow")
         self._c_int0 = rl.ffi.new("int *", 0)
@@ -156,11 +192,12 @@ class Captures:
         self._saved_sh = rl.ffi.new("Shader *")
         self._zero = rl.Vector3(0, 0, 0)
         self._chunk_groups = {}
+        self._ex = ThreadPoolExecutor(1, "lod-prep")
         self._lod_map = {k: ch["lod"] for k, ch in world.chunks.items() if ch.get("lod")}
         self._ident = rl.matrix_identity()
 
     def _new(self, records):
-        atlases = [rl.load_render_texture(SIZE*5, SIZE*len(records)) for _ in range(2)]
+        atlases = [_atlas(SIZE*5, SIZE*len(records)) for _ in range(2)]
         for rt in atlases:
             rl.begin_texture_mode(rt)
             rl.clear_background(rl.BLANK)
@@ -173,68 +210,73 @@ class Captures:
         return {"records": records, "atlases": atlases, "done": 0, "models": [],
                 "bounds": bounds, "center": center}
 
+    def _arrays(self, key, record):
+        """One building's triangles by material. Reads and slices the chunk's meshes, so it runs on the lod-prep thread."""
+        out = []
+        for mat, start, count in material_spans(record[2]):
+            if mat == 6 and "graf" not in self.textures:
+                continue
+            out.append((mat, [np.array(a[start:start+count]) for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
+        return out
+
     def _capture(self, key, group):
+        """One step of the group's next building: upload its triangles, or draw its pictures. False while they are still being read."""
         row = group["done"]
-        lo, hi, spans = group["records"][row]
+        lo, hi, _ = group["records"][row]
         center = (np.asarray(lo)+hi)*0.5
         scale = max(np.asarray(hi)-lo)*CAPTURE_SCALE
         models = group.get("cur")
         if models is None:
+            job = group.get("job")
+            if job is None:
+                job = group["job"] = self._ex.submit(self._arrays, key, group["records"][row])
+            if not job.done():
+                return False
+            group["job"] = None
+            if row + 1 < len(group["records"]):
+                group["job"] = self._ex.submit(self._arrays, key, group["records"][row + 1])
             models = group["cur"] = []
-            group["face"] = 0
-            for mat, start, count in material_spans(spans):
-                if mat == 6 and "graf" not in self.textures:
-                    continue
-                off, n = self.w.chunks[key]["m"][mat]
-                arrays = self.w.mesh_arrays(off, n)
-                m = gl3d.make_model(*(a[start:start+count] for a in arrays))
+            for mat, arrays in job.result():
+                m = gl3d.make_model(*arrays)
                 if m is not None:
                     gl3d.set_texture(m, self.textures.get(NAMES[mat]) or self.textures["A"])
                     models.append((mat, m))
-        face0 = group["face"]
-        group["face"] = face0 + FACES_PER_CALL                      # a building takes several calls: each submits only a few faces
-        done_row = group["face"] >= len(VIEWS)
+            return True
+        half, far = float(scale) * 0.5, max(100.0, float(scale) * 5.0)
+        proj = rl.matrix_ortho(-half, half, -half, half, 0.1, far)
+        cams = [rl.Camera3D(rl.Vector3(*(center-np.asarray(forward)*scale*2)), rl.Vector3(*center), rl.Vector3(*up),
+                            float(scale), rl.CAMERA_ORTHOGRAPHIC) for forward, _, up in VIEWS]
+        self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
+        rl.set_shader_value(self.windows, self.wloc_wc, self._c_vec3, rl.SHADER_UNIFORM_VEC3)
         try:
-            rl.rl_set_clip_planes(0.1, max(100.0,float(scale)*5.0))
-            for face, (forward, _, up) in enumerate(VIEWS):
-                if not face0 <= face < face0 + FACES_PER_CALL:
-                    continue
-                cam = rl.Camera3D(rl.Vector3(*(center-np.asarray(forward)*scale*2)),
-                                  rl.Vector3(*center), rl.Vector3(*up), float(scale), rl.CAMERA_ORTHOGRAPHIC)
-                for night, atlas in enumerate(group["atlases"]):
-                    rl.begin_texture_mode(self.tile)
-                    rl.clear_background(rl.BLANK)
+            for night, atlas in enumerate(group["atlases"]):
+                rl.begin_texture_mode(self.tile)
+                rl.clear_background(rl.BLANK)
+                for face, cam in enumerate(cams):
                     rl.begin_mode_3d(cam)
+                    rl.rl_set_matrix_projection(proj)
+                    rl.rl_viewport(face*SIZE, 0, SIZE, SIZE)
                     rl.rl_disable_backface_culling()
-                    if night:
-                        self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
-                        rl.set_shader_value(self.windows, self.wloc_wc, self._c_vec3, rl.SHADER_UNIFORM_VEC3)
-                        self._c_flt[0] = 1.0
-                        rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
                     for mat, m in models:
+                        material = m.materials[0]
                         if night:
                             # Non-window materials still write depth and occlude windows behind them.
-                            self._saved_sh[0] = m.materials[0].shader
-                            m.materials[0].shader = self.windows
+                            self._saved_sh[0] = material.shader
+                            material.shader = self.windows
                             self._c_flt[0] = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
                             rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
-                            rl.draw_model(m, self._zero, 1.0, rl.WHITE)
-                            m.materials[0].shader = self._saved_sh[0]
-                        else:
-                            rl.draw_model(m, self._zero, 1.0, rl.WHITE)
+                        RL.DrawMesh(m.meshes[0], material, self._ident)
+                        if night:
+                            material.shader = self._saved_sh[0]
                     rl.end_mode_3d()
-                    rl.end_texture_mode()
-                    rl.begin_texture_mode(atlas)
-                    rl.draw_texture_rec(self.tile.texture, rl.Rectangle(0,0,SIZE,-SIZE),
-                                        rl.Vector2(face*SIZE,row*SIZE), rl.WHITE)
-                    rl.end_texture_mode()
+                rl.end_texture_mode()
+                rl.begin_texture_mode(atlas)
+                rl.draw_texture_rec(self.tile.texture, rl.Rectangle(0,0,SIZE*len(VIEWS),-SIZE), rl.Vector2(0,row*SIZE), rl.WHITE)
+                rl.end_texture_mode()
         finally:
-            if done_row:
-                for _, m in models:
-                    gl3d.free_model(m)
-                group["cur"] = None
-        if not done_row:
-            return
+            for _, m in models:
+                gl3d.free_model(m)
+            group["cur"] = None
         group["done"] += 1
         if group["done"] == len(group["records"]):
             for rt in group["atlases"]:
@@ -257,62 +299,51 @@ class Captures:
                 gs = [self.groups.get((key, s)) for s in range(0, len(records), GROUP)]
                 if all(g is not None and g["models"] for g in gs):
                     self._chunk_groups[key] = tuple(gs)
+        return True
 
-    def prepare(self, keys, budget_ms=0.6):
-        start_time = time.perf_counter()
-        if start_time < self.next_capture:
+    def prepare(self, keys, budget_ms=0.8):
+        """Takes the missing pictures of the chunks in keys, most wanted first, a few faces per frame."""
+        t0 = time.perf_counter()
+        if t0 < self.next_capture:
             return
-        deadline = start_time + budget_ms / 1000
-        # Fast path: check if every visible key's groups are already built
-        groups = self.groups
-        lod_map = self._lod_map
-        ready_chunks = self._chunk_groups
-        jobs = []
-        need_work = False
+        deadline = t0 + budget_ms / 1000
+        groups, lod_map, ready = self.groups, self._lod_map, self._chunk_groups
+        wanted = None
+        waiting = 0
+        idle = True
         for key in keys:
-            records = lod_map.get(key)
-            if not records:
+            if key in ready or key not in lod_map:
                 continue
-            if key in ready_chunks:
-                for start in range(0, len(records), GROUP):
-                    jobs.append(((key, start), records[start:start + GROUP]))
-                    if len(jobs) >= MAX_GROUPS:
+            records = lod_map[key]
+            for start in range(0, len(records), GROUP):
+                g = groups.get((key, start))
+                if g is not None and g["models"]:
+                    continue
+                if g is None:
+                    if len(groups) >= MAX_GROUPS:
+                        if wanted is None:
+                            wanted = set(keys)
+                        victim = next((k for k in groups if k[0] not in wanted), None)
+                        if victim is None:                         # all room is taken by chunks of this view
+                            self.next_capture = t0 + 0.40
+                            return
+                        ready.pop(victim[0], None)
+                        self._free(groups.pop(victim))
+                    g = groups[(key, start)] = self._new(records[start:start + GROUP])
+                idle = False
+                while not g["models"] and time.perf_counter() < deadline:
+                    if not self._capture(key, g):
+                        waiting += 1                               # its triangles are being read: go on with the next group
                         break
-            else:
-                for start in range(0, len(records), GROUP):
-                    ck = (key, start)
-                    g = groups.get(ck)
-                    if g is None or not g["models"]:
-                        need_work = True
-                    jobs.append((ck, records[start:start + GROUP]))
-                    if len(jobs) >= MAX_GROUPS:
-                        break
-            if len(jobs) >= MAX_GROUPS:
-                break
-        if not need_work:
-            self.next_capture = start_time + 0.40
-            return
-        wanted = {k for k, _ in jobs}
-        for cache_key, records in jobs:
-            if time.perf_counter() >= deadline:
-                break
-            g = groups.get(cache_key)
-            if g is None:
-                if len(groups) >= MAX_GROUPS:
-                    victim = next((k for k in groups if k not in wanted), None)
-                    if victim is None:
-                        continue
-                    ready_chunks.pop(victim[0], None)
-                    self._free(groups.pop(victim))
-                g = groups[cache_key] = self._new(records)
-            groups.move_to_end(cache_key)
-            if not g["models"]:
-                self._capture(cache_key[0], g)
-                # A capture is indivisible. Spread expensive captures out over
-                # later frames so submitting their GPU work doesn't starve play.
                 now = time.perf_counter()
-                self.next_capture = now + min(0.25, max(0.05, 6 * (now - start_time)))
-                break
+                if waiting >= 3 or now >= deadline:
+                    self.next_capture = now + PACE * (now - t0)
+                    return
+        if idle:
+            self.next_capture = t0 + 0.40
+
+    def set_fade(self, fade):
+        rl.set_shader_value(self.shader, self.loc["fade"], rl.ffi.new("float[4]", fade), rl.SHADER_UNIFORM_VEC4)
 
     def _set_view(self, eye, target, camera_up, dark, glow, city_tint):
         view = (eye, target, camera_up, dark, glow, city_tint)
@@ -396,6 +427,8 @@ class Captures:
         return True
 
     def _free(self, group):
+        if group.get("job") is not None:
+            group["job"].cancel()
         for _, m in group.get("cur") or ():
             gl3d.free_model(m)
         for m in group["models"]:
@@ -404,6 +437,7 @@ class Captures:
             rl.unload_render_texture(rt)
 
     def close(self):
+        self._ex.shutdown(cancel_futures=True)
         for g in self.groups.values():
             self._free(g)
         self.groups.clear()

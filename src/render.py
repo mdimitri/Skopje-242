@@ -363,9 +363,12 @@ class Renderer:
         return cam, H, rect
 
     # ---------------------------------------------------------------- the whole city, far LOD: coarse terrain under the overview map
-    def _overview(self):
+    def _overview(self, street=False):
         self.build_overview()
         if self._ov_model is not None:
+            if getattr(self, "_ov_shaders", None) is None:
+                self._ov_shaders = self._ov_model.materials[0].shader, farview.load_shader(ground=True)[0]
+            self._ov_model.materials[0].shader = self._ov_shaders[1 if street else 0]      # street views: the light and haze of the ground next to it
             rl.draw_model(self._ov_model, V3(0, 0, 0), 1.0, WHITE)
 
     def build_overview(self):
@@ -1018,7 +1021,7 @@ class Renderer:
             self.farview = farview.FarView(self.w, self.st.tex.get("A"), self.st.tex)
         far_ = max(H * 4 + 400, self.view_far)
         fr = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
-        self.farview.prepare(fk, fr, self.view_far - 100)
+        self.farview.prepare(fk, fr, self.view_far - 20, self.st.meshes)
 
     def draw(self, cam, H, rect, ppm, sim, particles, t, show_meshes=True, near=2.0, far_overview=False, hidden_car=None, aspect=None, mirror=False):
         self._built = 0
@@ -1081,12 +1084,13 @@ class Renderer:
                         else:
                             missing = True
             if missing or far_overview:                    # the coarse whole-city model is only seen where a chunk is not baked yet
-                self._overview()
+                self._overview(far_overview)
+            visible = self._visible_meshes(st, fr, rect) if lod and show_meshes else ()
             fk = getattr(self, "far_keys", None)
             if fk and show_meshes and getattr(self, "farview", None) is not None:
                 import sunshadow
                 city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
-                self.drawn_far = self.farview.draw(rl, fk, st.meshes, fr, self.view_far - 100,
+                self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
                                                  cam=cam, dark=sim.clock.dark,
                                                  sprite_distance=self.far_sprite, city_tint=city_tint)
             self.drawn_chunks = drawn
@@ -1103,7 +1107,7 @@ class Renderer:
                 draw_mesh = RL.DrawMesh
                 draw_model = RL.DrawModel
                 st_frame = st.frame
-                for key, e in self._visible_meshes(st, fr, rect):
+                for key, e in visible:
                     for mat, m in e[0].items():
                         if mat in (22, 23):
                             continue

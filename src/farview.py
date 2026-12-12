@@ -3,12 +3,14 @@ Legacy worlds and pending captures use footprint blocks. Trees retain their chea
 pyramids. GPU captures are prepared before the main 3D pass, within a frame budget.
 """
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 import math
 import time
 
 import numpy as np
 
 import gl3d
+from buildinglod import FAR_FN
 
 WALLS = np.array([(214, 204, 186), (226, 220, 206), (196, 186, 170), (232, 214, 190), (186, 184, 180), (210, 196, 172)], np.float32)
 ROOFS = np.array([(150, 148, 146), (168, 92, 70), (128, 128, 130), (176, 170, 160)], np.float32)
@@ -16,6 +18,44 @@ TREE = np.array((70, 112, 58), np.float32)
 HAZE = np.array((196, 210, 226), np.float32)
 TILE = 3                                     # chunks per side of a last-band tile (360 m)
 NEAR_BAND = 900.0                            # textured per-chunk blocks out to here, coarse merged tiles beyond
+
+FADE = 120.0                                 # the last metres of the far ring dissolve, so a new chunk never appears at once
+
+VS = """#version 330
+in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
+uniform mat4 mvp;
+out vec3 wp; out vec2 uv; out vec4 col;
+void main(){ wp = vertexPosition; uv = vertexTexCoord; col = vertexColor; gl_Position = mvp*vec4(vertexPosition,1.0); }"""
+FS = """#version 330
+in vec3 wp; in vec2 uv; in vec4 col;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse, fade;
+out vec4 finalColor;
+""" + FAR_FN + """void main(){
+  vec3 n = cross(dFdx(wp), dFdy(wp));
+  float l = length(n);
+  n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
+  if(dot(n, wetView - wp) < 0.0) n = -n;
+  vec3 c = (texture(texture0,uv)*colDiffuse*col).rgb;
+  if(fade.w < 0.0){                                     // the city's ground model: lit like gl3d.DETAIL_FS, no dissolve
+    finalColor = vec4(rainHaze(golden(relight(c, n, n, 0.9, 0.0), n, 0.0), length(wp - wetView)), 1.0);
+    return;
+  }
+  if(farFade(wp.xz, fade)) discard;
+  finalColor = vec4(farLight(c, n), 1.0);
+}"""
+
+
+
+def load_shader(ground=False):
+    """-> (shader, location of fade); ground: for the coarse city model under the far ring."""
+    import pyray as rl
+    sh = rl.load_shader_from_memory(VS, FS)
+    gl3d._sun_register(sh)
+    loc = rl.get_shader_location(sh, "fade")
+    if ground:
+        rl.set_shader_value(sh, loc, rl.ffi.new("float[4]", [0.0, 0.0, 0.0, -1.0]), rl.SHADER_UNIFORM_VEC4)
+    return sh, loc
 
 
 class FarView:
@@ -33,36 +73,36 @@ class FarView:
                 self.tex = t
             except Exception as e:  # noqa: BLE001 - untextured blocks rather than no far view
                 print(f"[farview] texture copy failed: {e}")
-        self.models = OrderedDict()              # chunk key -> Model or None (empty chunk)
+        self.models = OrderedDict()              # chunk key -> (blocks, trees), each a Model or None
+        self._jobs = {}                          # chunk key -> future of _arrays
+        self._ex = ThreadPoolExecutor(1, "far-prep")
+        self.shader = None
         self.idx = None
         self.sph = {}
         self.captures = None
-        self._captured = []
-        self.tree_models = OrderedDict()
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
             from buildinglod import Captures
             self.captures = Captures(world, textures)
 
-    def prepare(self, pos, fr, far):
+    def prepare(self, pos, fr, far, near=()):
         """GPU captures must finish before entering the scene's 3D pass."""
         if self.captures is None or time.perf_counter() < self.captures.next_capture:
             return
         self._plan(pos[0], pos[1], NEAR_BAND, far)
         vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
         self._vis_cache = (fr.p, fr.f, vis)
-        # Prewarm visible full-mesh chunks too, before they leave the stream.
-        keys = [self._items[i] for i in vis]
-        self.captures.prepare(keys)
+        # What is on screen first, then the rest of the ring (off screen), last the chunks still shown as full meshes: all before they are needed.
+        seen = set(vis)
+        rank = [2 if k in near else 0 if i in seen else 1 for i, k in enumerate(self._items)]
+        self.captures.prepare([self._items[i] for i in sorted(range(len(rank)), key=rank.__getitem__)])
 
     def close(self):
+        self._ex.shutdown(cancel_futures=True)
         if self.captures is not None:
             self.captures.close()
-        for model in self.models.values():
-            gl3d.free_model(model)
-        for model in self.tree_models.values():
-            gl3d.free_model(model)
+        for pair in self.models.values():
+            self._free(pair)
         self.models.clear()
-        self.tree_models.clear()
         if self.tex is not None:
             import pyray as rl
             rl.unload_texture(self.tex)
@@ -109,7 +149,42 @@ class FarView:
         t[inward] = t[inward][:, [0, 2, 1]]
         return t.reshape(-1, 3, 3).astype(np.float32)
 
-    def _build(self, key, trees_only=False):
+    @staticmethod
+    def _free(pair):
+        for m in pair:
+            if m is not None:
+                gl3d.free_model(m)
+
+    def _arrays(self, key):
+        """(blocks, trees) of one key as mesh arrays. Takes up to 600 ms for a big wood, so it runs on the far-prep thread."""
+        return self._mesh(key, False), self._mesh(key, True)
+
+    def _load(self, order, budget_ms):
+        """Uploads what the thread finished and hands it the next missing keys, most wanted first."""
+        t0 = time.perf_counter()
+        for key in [k for k, j in self._jobs.items() if j.done()]:
+            pair = []
+            for arrays in self._jobs.pop(key).result():
+                m = gl3d.make_model(*arrays) if arrays is not None else None
+                if m is not None:
+                    m.materials[0].shader = self.shader
+                    if self.tex is not None:
+                        gl3d.set_texture(m, self.tex)
+                pair.append(m)
+            self.models[key] = tuple(pair)
+            if (time.perf_counter() - t0) * 1000 > budget_ms:
+                break
+        for key in order:
+            if len(self._jobs) >= 4:
+                break
+            if key not in self.models and key not in self._jobs:
+                self._jobs[key] = self._ex.submit(self._arrays, key)
+        if len(self.models) > max(256, len(self._items) + 64):
+            keep = set(self._items)
+            for key in [k for k in self.models if k not in keep][:8]:
+                self._free(self.models.pop(key))
+
+    def _mesh(self, key, trees_only):
         """key: a chunk (cx, cy) -> textured blocks and trees; or a tile ("T", tx, ty) of TILE x TILE chunks -> one coarse
         merged mesh for the last band: only buildings that make the skyline (tall or big), plain walls, no trees, hazed."""
         w = self.w
@@ -150,10 +225,11 @@ class FarView:
                     tris.append(tuple((float(V[k, 0]), top, float(V[k, 1])) for k in t))
                     cols.append(rc)
                     uvs.append((PL, PL, PL))
-        tk = None if coarse else ti.get(key)
+        tk = ti.get(key) if trees_only and not coarse else None
         crowns = None
         if tk is not None:
-            crowns = self._crowns(self.ta[tk])
+            T = self.ta[tk]
+            crowns = np.concatenate([self._crowns(T[i:i + 200]) for i in range(0, len(T), 200)])      # in slices: one big numpy step would hold up the frame
         if not tris and crowns is None:
             return None
         t = np.asarray(tris, np.float32).reshape(-1, 3, 3)
@@ -171,10 +247,7 @@ class FarView:
 
         rgba = np.full((len(t) * 3, 4), 255, np.uint8)
         rgba[:, :3] = np.clip(np.repeat(c, 3, 0), 0, 255)
-        m = gl3d.make_model(t.reshape(-1, 3), uvs.reshape(-1, 2), rgba)
-        if m is not None and self.tex is not None:
-            gl3d.set_texture(m, self.tex)
-        return m
+        return t.reshape(-1, 3), uvs.reshape(-1, 2), rgba
 
     def _plan(self, x, y, near, far):
         """Items for the view from (x, y): per-chunk blocks where any part of the tile is nearer than NEAR_BAND, one coarse
@@ -230,10 +303,15 @@ class FarView:
 
     def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0, city_tint=(1.0, 1.0, 1.0)):
         """Draws the far blocks round pos = (x, y) out to `far` m, leaving out chunks in `skip` (streamed meshes) and what is
-        outside the frustum; builds missing ones within the time budget. Returns the number of draw calls."""
+        outside the frustum; uploads new ones within the time budget. Returns the number of draw calls."""
         if self.idx is None:
             self._index()
-        t0 = time.perf_counter()
+        if self.shader is None:
+            self.shader, self._fade_loc = load_shader()
+        fade = [pos[0], pos[1], far - FADE, far]
+        rl.set_shader_value(self.shader, self._fade_loc, rl.ffi.new("float[4]", fade), rl.SHADER_UNIFORM_VEC4)
+        if self.captures is not None:
+            self.captures.set_fade(fade)
         self._plan(pos[0], pos[1], NEAR_BAND, far)
         items = self._items
         if not items:
@@ -243,6 +321,7 @@ class FarView:
             vis = vc[2]
         else:
             vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
+        self._load([items[i] for i in vis if items[i] not in skip] + items, budget_ms)
         n = 0
         import raylib as RL
         ident = rl.matrix_identity()
@@ -253,41 +332,18 @@ class FarView:
             k = items[i]
             if k in skip:
                 continue
+            blocks, trees = self.models.get(k, (None, None))
             if caps is not None:
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
                 if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint):
-                    trees = self.tree_models.get(k, 0)
-                    if trees == 0:
-                        if (time.perf_counter() - t0) * 1000 <= budget_ms:
-                            trees = self.tree_models[k] = self._build(k, trees_only=True)
-                            while len(self.tree_models) > 256:
-                                _, old_t = self.tree_models.popitem(last=False)
-                                if old_t is not None:
-                                    gl3d.free_model(old_t)
-                        else:
-                            trees = None
-                    else:
-                        self.tree_models.move_to_end(k)
-                    if trees is not None:
-                        fallback.append(trees)
+                    blocks = None
                     n += 1
-                    continue
-            m = self.models.get(k, 0)
-            if m == 0:
-                if (time.perf_counter() - t0) * 1000 > budget_ms:
-                    continue
-                m = self.models[k] = self._build(k)
-                while len(self.models) > 256:
-                    _, old_m = self.models.popitem(last=False)
-                    if old_m is not None:
-                        gl3d.free_model(old_m)
-            else:
-                self.models.move_to_end(k)
-            if m is not None:
-                fallback.append(m)
-                n += 1
+            for m in (blocks, trees):
+                if m is not None:
+                    fallback.append(m)
+                    n += 1
         if cull_on:
             RL.rlDisableBackfaceCulling()
         for m in fallback:

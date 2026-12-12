@@ -4,6 +4,7 @@ Run with the managed Python. Writes a review image under output/building_lod/.
 """
 import os
 import sys
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -45,7 +46,10 @@ def main():
                ((np.array(lo)+offset).tolist(),(np.array(hi)+offset).tolist(),[(0,len(pos),len(pos))])]
     world = SimpleNamespace(chunks={(0,0):{"lod":records,"m":{0:(0,len(arrays[0]))}}},mesh_arrays=lambda off,n:arrays)
     captures = lod.Captures(world,{"A":tex})
-    for _ in range(len(records) * ((len(lod.VIEWS) + lod.FACES_PER_CALL - 1) // lod.FACES_PER_CALL)):
+    for _ in range(200):
+        if captures.groups and captures.groups[((0,0),0)]["models"]:
+            break
+        time.sleep(0.01)                                 # the triangles are read on a thread
         captures.next_capture = 0.0
         captures.prepare([(0,0)],1000)
     assert captures.groups[((0,0),0)]["models"], "capture never completed"

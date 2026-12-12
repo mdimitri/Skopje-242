@@ -1138,7 +1138,8 @@ def main():
     _rw_cache = [None]
 
     def ring_want(x_, z_, far, near, mid=1e18, cam_=None):
-        """Visible chunks round (x_, z_) nearer than far (gap to the chunk's nearest point), nearest centre first, as
+        """Chunks round (x_, z_): first the visible ones nearer than far (gap to the chunk's nearest point), then, so that nothing has to load
+        in plain sight, the rest of that circle (behind the camera) and one more ring of chunks around it. Nearest centre first, as
         [want_list(x_, z_, 1.0, 2 far, 2 far, 0) filtered by gap < far], {gap >= near}, {gap >= mid} - in numpy (the demo
         ring is ~2000 chunks: the per-key Python version cost ~5 ms a frame). Cached while camera barely moves."""
         if cam_ is not None:
@@ -1156,8 +1157,9 @@ def main():
                     and (x_ - px_) ** 2 + (z_ - pz_) ** 2 < 64.0
                     and (fwd is None or (pfwd is not None and fwd[0] * pfwd[0] + fwd[1] * pfwd[1] + fwd[2] * pfwd[2] > 0.999))):
                 return pres
+        ahead = far + S
         kk = 1.0 + (35.0 / (far / math.tan(math.radians(38.0 / 2))) if world.hilly else 0.0)
-        hw = 2 * far / 2 * kk
+        hw = ahead * kk
         x0, x1 = math.floor((x_ - hw) / S), math.floor((x_ + hw) / S)
         y0, y1 = math.floor((z_ - hw) / S), math.floor((z_ + hw) / S)
         lx, ly = int(world.hx // S) + 1, int(world.hy // S) + 1
@@ -1179,7 +1181,10 @@ def main():
                 ground = np.full(len(o), cam_.target.y)
             spheres = np.column_stack((CX[o] * S + S / 2, ground, CY[o] * S + S / 2, np.full(len(o), S * 0.9 + 35.0)))
             o = o[fr.spheres(spheres)]
-        o = o[np.argsort(d2[o], kind="stable")]
+        seen = np.zeros(len(gap), bool)
+        seen[o] = True
+        o = np.flatnonzero(gap < ahead)
+        o = o[np.lexsort((d2[o], ~seen[o]))]
         ks = list(zip(CX[o].tolist(), CY[o].tolist()))
         g = gap[o]
         lite = {k for k, v in zip(ks, (g >= near).tolist()) if v}
@@ -3066,7 +3071,7 @@ def main():
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = selfie_mod.VIEW * 1.35, selfie_mod.VIEW
-            wanted, lite_, _f = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)
+            wanted = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)[0]      # all in full quality at once: no second load when they come close
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
             renderer.view_far = 1750.0 if flying_ else (1000.0 if sim.clock.dark > 0.15 else 850.0)
@@ -3074,7 +3079,7 @@ def main():
             renderer.far_keys = (o_.x, o_.y)
         else:
             renderer.view_far, renderer.far_keys = 0.0, None
-            wanted = want_list(cam_x, cam_y, ppm, sw, sh, 70) if lod else []
+            wanted = want_list(cam_x, cam_y, ppm, sw, sh, S) if lod else []
         if a.test:
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
         if lod:
