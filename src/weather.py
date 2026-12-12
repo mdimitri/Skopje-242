@@ -311,7 +311,7 @@ def draw_rainbow(cam, hour, dark, rain, cloud, wetness):
     RL.rlDisableBackfaceCulling()
     rl.begin_blend_mode(rl.BLEND_ADDITIVE)
     RL.rlBegin(RL.RL_TRIANGLES)
-    for r0, r1, peak, rev in ((39.5, 45.5, 0.75, False), (50.0, 55.0, 0.22, True)):
+    for r0, r1, peak, rev in ((59.0, 68.0, 0.75, False), (75.0, 82.0, 0.22, True)):
         radii = np.radians(np.linspace(r0, r1, NR + 1))
         pts = anti[None, None, :] * np.cos(radii)[None, :, None] + ring[:, None, :] * np.sin(radii)[None, :, None]
         pts = center + pts * distance                      # (NA+1, NR+1, 3)
