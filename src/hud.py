@@ -564,6 +564,12 @@ class Hud:
                     rl.draw_rectangle(0, 0, sw, sh, rl.Color(0, 0, 0, 170))
                     txt = TXT("hud.0017")
                     font.draw_text(txt, sw // 2 - font.measure_text(txt, 80) // 2, sh // 2 - 50, 80, rl.Color(255, 230, 90, 255))
+                    frac = min(1.0, getattr(sim, "respawn_t", 0.0) / 10.0)   # actors.KO_RECOVER_S
+                    cx, cy, ro = sw // 2, sh // 2 + 100, max(24, int(sh * 0.05))
+                    rl.draw_ring(rl.Vector2(cx, cy), ro - 8, ro, -90.0, 270.0, 48, rl.Color(255, 255, 255, 50))
+                    rl.draw_ring(rl.Vector2(cx, cy), ro - 8, ro, -90.0, -90.0 + 360.0 * frac, 48, rl.Color(255, 230, 90, 255))
+                    sec = str(max(1, int(math.ceil(10.0 * (1.0 - frac)))))
+                    font.draw_text(sec, cx - font.measure_text(sec, 28) // 2, cy - 14, 28, rl.Color(255, 240, 180, 255))
                 elif wk.health <= 0:
                     fade = min(1.0, getattr(sim, "respawn_t", 0.0) / 0.6)
                     rl.draw_rectangle(0, 0, sw, sh, rl.Color(150, 12, 24, int(145 * fade)))
