@@ -244,9 +244,9 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     tx, tz = cam.target.x, cam.target.z
     dist = math.sqrt((cam.position.x - tx) ** 2 + (cam.position.y - cam.target.y) ** 2 + (cam.position.z - tz) ** 2)
     top_view = dist > 60.0
-    half = min(260.0, max(22.0, dist * 0.85))
+    half = 22.0 if not top_view else (64.0 if dist < 90.0 else 128.0 if dist < 190.0 else 256.0)   # fixed steps: a box that rescales with the camera drags every drop with it
     base_y = cam.target.y - 1.0
-    top = min(90.0, max(22.0, cam.position.y - base_y)) if top_view else 22.0
+    top = 22.0 if not top_view else (60.0 if half < 100.0 else 90.0)
     fall = 19.0 + 6.0 * rain
     wx = 0.0 if top_view else -1.6 - 1.2 * rain
     st = _RAIN_STATE
@@ -257,7 +257,7 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a = min(0.8, (0.3 + 0.4 * rain) * (1.0 - 0.15 * dark))
     # alive fraction: the same density law as before, scaled to the box area so the top view is not a blizzard or a desert
-    frac = (0.12 + 0.12 * rain) if not top_view else (0.16 + 0.2 * rain)
+    frac = (0.12 + 0.12 * rain) if not top_view else (0.16 + 0.2 * rain) * (half / 128.0) ** 0.5
     sh = g["shader"]
     loc = g["loc"]
     _setv(sh, loc["box"], (tx, tz, half, base_y))
