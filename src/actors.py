@@ -1092,15 +1092,6 @@ def _near_flat(g, cx, cy):
     return out
 
 
-def _near_traffic(grid, x, y):
-    """Include the entire 25 m crossing horizon plus one walking step."""
-    out = []
-    for i in range(math.floor((x - 26) / 20), math.floor((x + 26) / 20) + 1):
-        for j in range(math.floor((y - 26) / 20), math.floor((y + 26) / 20) + 1):
-            out.extend(grid.get((i, j), ()))
-    return out
-
-
 def _near(g, x, y, rings=1):
     """Objects in the surrounding grid cells."""
     cx, cy = int(x // _CELL), int(y // _CELL)
@@ -1732,8 +1723,8 @@ class Peds:
 
     def _build_crowd_grid(self, fx, fy):
         grid = {}
-        for p in (*self.list, *getattr(self, "neighbors", ())):
-            if p.mode in self._SOLID and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 140 ** 2:
+        for p in self.list:
+            if p.mode in self._SOLID and not p.remote and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 140 ** 2:
                 grid.setdefault((int(p.x // 2.5), int(p.y // 2.5)), []).append(p)
         return grid
 
@@ -1754,9 +1745,7 @@ class Peds:
                         if not o:
                             continue
                         for b in (lst[i + 1:] if (dx_, dy_) == (0, 0) else o):
-                            if a.remote and b.remote:
-                                continue
-                            if a.mode == "brawl" and b.mode == "brawl" and (getattr(a, "foe", None) is b or getattr(b, "foe", None) is a):
+                            if a.mode == "brawl" and b.mode == "brawl" and (a.foe is b or b.foe is a):
                                 continue                                  # the two fighters stand toe to toe on purpose
                             if (a.gz is not None and b.gz is not None and abs(a.gz - b.gz) > 2.0):
                                 continue                                  # different levels (bridge over street)
@@ -1768,27 +1757,22 @@ class Peds:
                                 continue
                             d = math.sqrt(d2)
                             if d < 1e-4:
-                                angle = (min(a.pid, b.pid) * 31 + max(a.pid, b.pid)) % math.tau
-                                sign = 1 if a.pid < b.pid else -1
-                                nx, ny = sign * math.cos(angle), sign * math.sin(angle)
-                            else:
-                                nx, ny = ex / d, ey / d
+                                ex, ey, d = math.cos(id(a) % 6.283), math.sin(id(a) % 6.283), 1.0
                             push = (r - d) * k
-                            wa = rb / r
+                            wa = rb / r                                   # the bigger one moves less
+                            nx, ny = ex / d, ey / d
                             ax2, ay2 = a.x - nx * push * wa, a.y - ny * push * wa
                             bx2, by2 = b.x + nx * push * (1.0 - wa), b.y + ny * push * (1.0 - wa)
-                            if not a.remote and (a.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(ax2, ay2) or not self.w.pedestrian_ground(a.x, a.y)):
+                            if a.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(ax2, ay2) or not self.w.pedestrian_ground(a.x, a.y):
                                 if a.mode != "walk" or not crosses_wall(self.w, a.x, a.y, ax2, ay2):
                                     a.x, a.y = ax2, ay2
-                            if not b.remote and (b.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(bx2, by2) or not self.w.pedestrian_ground(b.x, b.y)):
+                            if b.mode != "walk" or not hasattr(self.w, "pedestrian_ground") or self.w.pedestrian_ground(bx2, by2) or not self.w.pedestrian_ground(b.x, b.y):
                                 if b.mode != "walk" or not crosses_wall(self.w, b.x, b.y, bx2, by2):
                                     b.x, b.y = bx2, by2
         wk = self.walker                                          # the player on foot is solid too: bump, bounce back, the other gets shoved
         if wk is not None and wk.health > 0 and wk.z < 0.5:
             for (cx, cy) in ((int(wk.x // 2.5) + i, int(wk.y // 2.5) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
                 for p in grid.get((cx, cy), ()):
-                    if p.remote:
-                        continue
                     r = _PED_R(p) + 0.38
                     ex, ey = p.x - wk.x, p.y - wk.y
                     d2 = ex * ex + ey * ey
@@ -2129,17 +2113,15 @@ class Peds:
         if crossings is not None and hasattr(crossings, "nearest_zebra"):
             z = crossings.nearest_zebra((p.x + tx) * 0.5, (p.y + ty) * 0.5, 22.0)
             if z is not None:
-                zx, zy, zdx, zdy, half, _ = z
-                d = half + 0.6
-                a, b = getattr(crossings, "links", {}).get((zx, zy), (
-                    (zx + zdy * d, zy - zdx * d), (zx - zdy * d, zy + zdx * d)))
+                zx, zy, zdx, zdy, _zhalf, _ = z
+                a = (zx - zdx * 2.2, zy - zdy * 2.2)
+                b = (zx + zdx * 2.2, zy + zdy * 2.2)
                 if (a[0] - p.x) ** 2 + (a[1] - p.y) ** 2 > (b[0] - p.x) ** 2 + (b[1] - p.y) ** 2:
                     a, b = b, a
-                if (segment_clear(w, start, a) and segment_clear(w, a, (zx, zy))
-                        and segment_clear(w, (zx, zy), b) and segment_clear(w, b, goal)):
-                    return [a, (zx, zy), b, goal]
+                if segment_clear(w, start, a) and segment_clear(w, a, b) and segment_clear(w, b, goal):
+                    return [a, b, goal]
         if allow_astar and not over_budget():
-            return walk_path(w, start, goal, 240, shared=True)
+            return walk_path(w, start, goal, 240)
         return None
 
     def _queue_edge_leg(self, p, e):
@@ -2222,7 +2204,7 @@ class Peds:
                 continue
             dx, dy = x - b.x, y - b.y
             d2 = dx * dx + dy * dy
-            if d2 < 20.25 and (sp >= 1.0 or push_from_box(b, x, y, 0.5)):
+            if d2 < 20.25:                                        # vehicle within 4.5 m of the crossing
                 return False
             if sp < 1.0 or d2 > 625.0:                            # stopped or > 25 m away
                 continue
@@ -2258,7 +2240,7 @@ class Peds:
                 if route:
                     p.walk_route = route
                     return
-                if over_budget() or self._pick_opportunistic_target(p):
+                if self._pick_opportunistic_target(p):
                     return
             p.s = e["len"]
             self._queue_edge_leg(p, e)
@@ -2266,7 +2248,9 @@ class Peds:
         node = e["b"] if p.d == 1 else e["a"]
         opts = [o for o in w.walk_out.get(node, ()) if o[0] != p.e] or list(w.walk_out.get(node, ()))
         if over_budget():
-            return  # retry this same junction on the next step
+            if self._pick_opportunistic_target(p):
+                return
+            return
         self._walk_corner(p, opts)
 
     def _walk_corner(self, p, opts):
@@ -2341,12 +2325,13 @@ class Peds:
         """Predictive lateral side-stepping (CPA social force) using the shared 2.5 m spatial grid."""
         if not grid:
             return ux, uy
+        cx, cy = int(p.x // 2.5), int(p.y // 2.5)
         rp = _PED_R(p)
         sx = sy = 0.0
         px, py, pvx, pvy = p.x, p.y, p.vx, p.vy
         pgz = p.gz
-        for ix in range(math.floor((px - 2.6) / 2.5), math.floor((px + 2.6) / 2.5) + 1):
-            for iy in range(math.floor((py - 2.6) / 2.5), math.floor((py + 2.6) / 2.5) + 1):
+        for ix in (cx - 1, cx, cx + 1):
+            for iy in (cy - 1, cy, cy + 1):
                 lst = grid.get((ix, iy))
                 if not lst:
                     continue
@@ -2372,11 +2357,7 @@ class Peds:
                         md = math.sqrt(md2)
                         w_u = (1.0 - t_cpa / 1.35) * (min_sep - md) / min_sep
                         # Right-hand passing bias so oncoming walkers pass shoulder-to-shoulder
-                        lateral = ux * ry - uy * rx
-                        side_sign = 1.0 if lateral >= -0.05 else -1.0
-                        if abs(lateral) < 0.18 and getattr(p, "passing_pid", None) == q.pid:
-                            side_sign = p.passing_side
-                        p.passing_pid, p.passing_side = q.pid, side_sign
+                        side_sign = 1.0 if (ux * ry - uy * rx) >= -0.05 else -1.0
                         sx += uy * side_sign * w_u * 0.75
                         sy -= ux * side_sign * w_u * 0.75
         if sx or sy:
@@ -2387,7 +2368,7 @@ class Peds:
         return ux, uy
 
     def _step_walk(self, p, dt, crowd_grid, has_pg, crossings, lights, nearby=()):
-        """Continuous waypoint steering with signal waits and wall sliding."""
+        """Continuous 2D waypoint steering with corner rounding, opportunistic signal crossing, and feeler wall-sliding."""
         w = self.w
         if p.roam_t > 0.0:
             p.roam_t = max(0.0, p.roam_t - dt)
@@ -2417,11 +2398,6 @@ class Peds:
         while len(p.walk_route) > 1:
             wx, wy = p.walk_route[0]
             if (wx - p.x) ** 2 + (wy - p.y) ** 2 <= round_r * round_r:
-                # A crossing landing may be just outside the paint. Reach it
-                # before changing direction or rounding can cut across a curb.
-                if (crossings and hasattr(crossings, "zebra") and crossings.zebra(*p.walk_route[1])
-                        and (wx-p.x)**2 + (wy-p.y)**2 > 0.15**2):
-                    break
                 p.walk_route.pop(0)
             else:
                 break
@@ -2462,17 +2438,14 @@ class Peds:
         nx, ny = p.x + ux * move, p.y + uy * move
         if (not on_bridge and crossings is not None
                 and crossings.wait_for_signal(p.x, p.y, nx, ny, lights)):
-            p.prog_t = p.wd_t = p.wd_n = 0
-            p.vx = p.vy = 0.0
-            p.signal_wait = True
-            return
-        p.signal_wait = False
-        if (not on_bridge and crossings is not None and nearby and hasattr(crossings, "zebra")
-                and crossings.zebra(nx, ny) and not crossings.zebra(p.x, p.y)
-                and not self._crossing_clear(nx, ny, p.gz, nearby)):
-            p.prog_t = p.wd_t = p.wd_n = 0
-            p.vx = p.vy = 0.0
-            return
+            # Only wait for a red pedestrian light when actually stepping off the kerb into approaching traffic;
+            # if the road is clear (or the ped is on a traffic island / still on kerb), cross opportunistically.
+            on_isl = hasattr(w, "on_island") and w.on_island(p.x, p.y)
+            still_kerb = hasattr(w, "kerb") and w.kerb(nx, ny)
+            if not on_isl and not still_kerb and not self._crossing_clear(nx, ny, p.gz, nearby):
+                p.prog_t = 0.0                                    # legitimate yield to approaching vehicle, not stuck
+                p.vx = p.vy = 0.0
+                return
         slid = False
         if has_pg and not on_bridge:
             if not w.pedestrian_ground(nx, ny) or crosses_wall(w, p.x, p.y, nx, ny):
@@ -2507,13 +2480,6 @@ class Peds:
                         self._pick_opportunistic_target(p, turn_away=True)
                     p.vx = p.vy = 0.0
                     return
-        if slid and crossings is not None:
-            p.signal_wait = crossings.wait_for_signal(p.x, p.y, nx, ny, lights)
-            if p.signal_wait or (nearby and hasattr(crossings, "zebra") and crossings.zebra(nx, ny)
-                                 and not crossings.zebra(p.x, p.y) and not self._crossing_clear(nx, ny, p.gz, nearby)):
-                p.prog_t = p.wd_t = p.wd_n = 0
-                p.vx = p.vy = 0.0
-                return
         p.walk_blocked = max(0.0, getattr(p, "walk_blocked", 0.0) - dt * (0.35 if slid else 2.0))
         p.x, p.y = nx, ny
         p.vx, p.vy = ux * (move / dt), uy * (move / dt)
@@ -2522,7 +2488,7 @@ class Peds:
         p.anim += move
         if e is not None and e["len"] > 1e-3:
             p.s = min(e["len"], p.s + move)
-        if (wx - nx)**2 + (wy - ny)**2 <= 0.15**2:
+        if distance <= move + 0.15:
             p.walk_route.pop(0)
 
     def _recover_walk_route(self, p, e):
@@ -2535,7 +2501,7 @@ class Peds:
             tx, ty, _ = self._place(p)
             if math.hypot(tx - p.x, ty - p.y) < 0.6 or not self.w.pedestrian_ground(tx, ty) or self.w.on_island(tx, ty):
                 continue
-            route = walk_path(self.w, (p.x, p.y), (tx, ty), shared=True)
+            route = walk_path(self.w, (p.x, p.y), (tx, ty))
             if route:
                 p.walk_route, p.walk_blocked = route, 0.0
                 return True
@@ -2575,7 +2541,9 @@ class Peds:
         has_pg = hasattr(w, "pedestrian_ground")
         crossings = getattr(w, "crossings", None)
         lights = getattr(self.sim, "lights", None) if self.sim is not None else None
-        crowd_grid = self._build_crowd_grid(fx, fy)
+        if (tick & 1) == 0 or not hasattr(self, "_crowd_cache"):
+            self._crowd_cache = self._build_crowd_grid(fx, fy)
+        crowd_grid = self._crowd_cache
         begin_frame()                                             # route searches share a few ms per frame
         for pi, p in enumerate(self.list):
             dt = dt0
@@ -2615,22 +2583,31 @@ class Peds:
                     is_far = d2_ > LOD_FAR2 or (d2_ > LOD_NEAR2 and (px_ - fx) * cam_fwd[0] + (py_ - fy) * cam_fwd[1] < -10.0)
                 else:
                     is_far = d2_ > LOD_FAR2
-                period = 4 if is_far else 2 if d2_ > LOD_NEAR2 else 1
-                elapsed = dt0 + getattr(p, "pending_dt", 0.0)
-                if (period > 1 and (p.pid + tick) % period and elapsed < 0.15
-                        and not p.traffic_target and not p.traffic_wait and not getattr(p, "signal_wait", False)
-                        and not (crossings and hasattr(crossings, "zebra") and crossings.zebra(p.x, p.y))):
-                    p.pending_dt = elapsed
+                period = 4 if is_far else 2 if d2_ > 35.0 ** 2 else 1     # off screen: one step in four; mid/far on screen: one in two
+                if period > 1 and (p.pid + tick) % period:        # a fixed phase per walker (its list index moves as others leave)
+                    if getattr(p, "lod_base", None) is None:
+                        p.lod_base = (p.x, p.y, p.anim, tick)
+                    if period == 2:                               # in view: glide on at 60 Hz between its AI steps (no 30 Hz judder)
+                        p.x += p.vx * dt0
+                        p.y += p.vy * dt0
+                        p.anim += math.hypot(p.vx, p.vy) * dt0
+                    p.lod_dt = getattr(p, "lod_dt", 0.0) + dt0
                     out.append(p)
                     continue
-                dt, p.pending_dt = elapsed, 0.0
+                base = getattr(p, "lod_base", None)
+                if base is not None:                              # step from where the AI left it; the glide was only for the eye
+                    if tick - base[3] <= 4:
+                        p.x, p.y, p.anim = base[0], base[1], base[2]
+                    p.lod_base = None
+                dt = dt0 + getattr(p, "lod_dt", 0.0)
+                p.lod_dt = 0.0
             if p.mode == "walk":                                  # watchdog: a walker that stays inside 4 m for ~20 s is sealed in (dead-end
                 p.wd_t = getattr(p, "wd_t", 0.0) + dt             # footway stubs, blocked pavement): far from the player it is released
                 if p.wd_t >= 10.0:
                     ax, ay = getattr(p, "wd_xy", (p.x + 99.0, p.y))
                     if (p.x - ax) ** 2 + (p.y - ay) ** 2 < 16.0:
                         p.wd_n = getattr(p, "wd_n", 0) + 1
-                        if p.wd_n >= 2 and _lod_far(self, p.x, p.y, self._d2(p.x, p.y, fx, fy)):
+                        if p.wd_n >= 2 and self._d2(p.x, p.y, fx, fy) > 35 ** 2:
                             continue                              # (the spawner refills the crowd)
                         if p.wd_n >= 3:                           # in view: turn round and pick a fresh way instead
                             p.walk_route, p.d, p.side, p.s, p.wd_n = [], -p.d, -p.side, w.edges[p.e]["len"] - p.s, 1
@@ -2729,16 +2706,13 @@ class Peds:
                         elif blocked is None and p.mode in ("walk", "flee") and speed < 1.4:
                             if push_from_box(b, p.x + math.cos(p.h) * 0.85, p.y + math.sin(p.h) * 0.85, 0.4):
                                 blocked = b
-                near_a2 = _near_traffic(g_a2, p.x, p.y)
+                px20, py20 = p.x * 0.05, p.y * 0.05
+                near_a2 = _near_flat(g_a2, int(px20) if px20 >= 0.0 else math.floor(px20), int(py20) if py20 >= 0.0 else math.floor(py20))
                 if (near_a2 or blocked is not None or p.traffic_target is not None or p.traffic_wait > 0.0) and self._avoid_traffic(
                         p, near_a2 or (), dt, blocked):
                     # An ambient pedestrian sealed in by traffic and walls must eventually release the lane.
                     if p.traffic_stall >= (6.0 if p.traffic_target is not None or p.vault_path is not None else 3.0):
-                        if (_lod_far(self, p.x, p.y, self._d2(p.x, p.y, fx, fy))
-                                or not self._pick_opportunistic_target(p, turn_away=True)):
-                            continue
-                        p.traffic_stall = p.traffic_wait = 0.0
-                        p.traffic_target = None
+                        continue
                     p.gz = w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
                     if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
                         out.append(p)
@@ -2933,12 +2907,7 @@ class Peds:
             e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
             self._step_walk(p, dt, crowd_grid, has_pg, crossings, lights, near_a2 or ())
             if getattr(p, "walk_blocked", 0.0) >= 2.5 or getattr(p, "stuck_n", 0) >= 2:
-                if _lod_far(self, p.x, p.y, self._d2(p.x, p.y, fx, fy)):
-                    continue
-                p.walk_blocked = p.stuck_n = 0
-                p.walk_route.clear()
-                if e is not None:
-                    self._recover_walk_route(p, e)
+                continue
             gzxy = getattr(p, "_gzxy", None)
             on_bridge = bool(e and e["bridge"])
             if p.gz is None or on_bridge or gzxy is None or (p.x - gzxy[0]) ** 2 + (p.y - gzxy[1]) ** 2 > 0.25:
@@ -2953,10 +2922,6 @@ class Peds:
                 out.append(p)
         if self.hall is not None:                  # people who wander into the GTC hall leave: they would ignore its walls
             out = [p for p in out if p.mode == "svc" or not self.hall(p.x, p.y)]
-        if over_budget() and len(out) > 1:
-            # Give a different group first access to next tick's shared searches.
-            cut = min(7, len(out) - 1)
-            out = out[cut:] + out[:cut]
         self.list = out
         dt = dt0
         if (tick & 1) == 0:
@@ -3111,9 +3076,8 @@ class Traffic:
         self.hblk = {}
         self.signals = None          # signals.Signals, set by main: AI stops on red
         self.sim = None              # set by Sim (game clock for the junction jam timer)
-        self.jam = {}                # junction -> seconds without discharge under sustained demand
-        self.discharged = set()
-        self.clogged = set()         # junctions jammed for CLOG_SECONDS: nothing new spawns into them
+        self.jam = {}                # junction node -> game minutes it has had >= 3 cars stuck waiting for it
+        self.clogged = set()         # junctions jammed for CLOG_MIN game minutes: nothing new spawns into them
         self._jam_t = 0.0
         self.t = 0.0                 # seconds of traffic time (arrival order at junctions)
         self.occ = {}                # (edge, dir, lane) -> rear bumper of the nearest slow car
@@ -3123,6 +3087,8 @@ class Traffic:
         self.exit_claims = {}        # car -> reserved exit lanes until it clears the junction
         self.audit_stops = None      # populated only by the traffic audit
         self._blocked_exits = set()
+        self.soft = set()            # ghosts in the player's view: they skip give-way and stop lines but still never drive into anyone
+        self.waitfor = {}            # car -> the car it is queued behind (within WAIT_GAP), for deadlock detection
         self.passing = {}            # narrow edge -> (driver going first, driver pulling over, s, offset)
         self.narrow_arrivals = {}
         self.narrow_wait = set()
@@ -3590,15 +3556,6 @@ class Traffic:
         if k == want or (not must_merge and rem < 20.0 and (permitted is None or k in permitted)):
             return
         k2 = k + (1 if want > k else -1)
-        if balancing and not must_merge:
-            # MOBIL-style rear safety gate before a discretionary lane change.
-            for idx, s, speed in lane_load.get((c.e, c.d), ()):
-                if idx != k2 or s >= c.s or speed <= c.v:
-                    continue
-                gap = c.s - s - 2 * vehicles.HALF_L[c.kind]
-                if follow_speed(gap, c.v) < speed - 3.0:
-                    c.lcd = 1.0
-                    return
         if self._lane_room(c, e, ls[k2], min(24.0, max(12.0, c.v * 2.0)) if balancing else 12.0,
                            behind=7.0 + c.v):
             c.lidx = k2
@@ -3673,18 +3630,7 @@ class Traffic:
         """Aim ahead of the car's projection on the exit lane, even after it cuts the corner."""
         ei, direction = c.nxt
         road = self.w.edges[ei]
-        dest = self._exit_lane(c, e, road)
-        lane = self.lanes_of(road, direction)[dest]
-        if not c.shift and abs(c.avoid) < 0.1:
-            turn = getattr(self.w, "turn_paths", {}).get(((c.e, c.d), c.lidx, c.nxt, dest))
-            if turn and (c.kind in turn[1] or (c.kind not in vehicles.ARTICULATED
-                         and vehicles.HALF_W[c.kind] <= 1.0 and vehicles.HALF_L[c.kind] <= 2.4)):
-                path = turn[0]
-                near = min(range(len(path)), key=lambda i: (c.x-path[i][0])**2 + (c.y-path[i][1])**2)
-                for i in range(near + 1, len(path)):
-                    px, py = path[i]
-                    if (px - c.x)**2 + (py - c.y)**2 >= look**2:
-                        return px, py, math.atan2(py-path[i-1][1], px-path[i-1][0])
+        lane = self.lanes_of(road, direction)[self._exit_lane(c, e, road)]
         x, y, h = self._ref(road, direction, 0.0, lane)
         progress = (c.x - x) * math.cos(h) + (c.y - y) * math.sin(h)
         aim = min(road["len"], max(look + 2.0, progress + look))
@@ -3821,7 +3767,6 @@ class Traffic:
             self._pick(c)
             if c.nxt is None:
                 return False
-        self.discharged.add(node)
         plan = c.nx2
         c.lidx = self._exit_lane(c, e, w.edges[c.nxt[0]])
         if c.indicator:
@@ -4029,42 +3974,12 @@ class Traffic:
     LOCK_MAN = math.atan(1.5 * math.tan(0.55))   # front-wheel lock while manoeuvring: turns 50 % tighter than normal driving
     LOCK_WAY = math.atan(2.0 * math.tan(0.55))   # making way for an oncoming car: half the normal turning radius
 
-    def _surface_violation(self, pose, avoiding):
-        """Check each transverse slice. In recovery keep the inner 30% on asphalt."""
-        x, y, h, hl, hw = pose
-        height = self.w._road_surface_height
-        dx, dy = math.cos(h), math.sin(h)
-        for along in (-hl, 0, hl):
-            ax, ay = x + dx * along, y + dy * along
-            a, b = height(ax - dy * hw, ay + dx * hw), height(ax + dy * hw, ay - dx * hw)
-            if a == b == 6:
-                continue
-            if not avoiding or (a != 6 and b != 6):
-                return True
-            # Only a raised sidewalk/curb is a permissible escape surface.
-            if (a if b == 6 else b) not in range(7, 23):
-                return True
-            offset = 0.4 * hw if a == 6 else -0.4 * hw
-            if height(ax - dy * offset, ay + dx * offset) != 6:
-                return True
-        return False
-
     def _step_clear(self, c, x, y, h):
         self.step_blocker = None
-        check_surface = getattr(self.w, "road_surface_tiles", None) and not self.w.edges[c.e]["bridge"]
-        avoiding = c.man > 0 or bool(c.avoid or c.yld or c.rev or c.stuck > 2.0)
         if c.kind not in vehicles.ARTICULATED:
-            if check_surface:
-                hl, hw = vehicles.HALF_L[c.kind], vehicles.HALF_W[c.kind]
-                if (self._surface_violation((x, y, h, hl, hw), avoiding)
-                        and not self._surface_violation((c.x, c.y, c.h, hl, hw), avoiding)):
-                    return False
             return self._path_clear(c, [(x, y, h, 0.0)], escaping=True, track_blocker=True)
         probe = SimpleNamespace(kind=c.kind, x=x, y=y, h=h, trh=c.trh, tra=c.tra)
         tow(probe)
-        if check_surface and any(self._surface_violation(new, avoiding) and not self._surface_violation(old, avoiding)
-                                 for old, new in zip(parts(c), parts(probe))):
-            return False
         return all(self._path_clear(c, [(px, py, ph, 0.0)], escaping=True, section=old, track_blocker=True)
                    for old, (px, py, ph, _, _) in zip(parts(c), parts(probe)))
 
@@ -4288,7 +4203,7 @@ class Traffic:
             heading = c.h - distance * math.tan(angle) / wb
             travel = (c.h + heading) * 0.5 + math.atan(0.52 * math.tan(angle))
             x, y = c.x - distance * math.cos(travel), c.y - distance * math.sin(travel)
-            if (c.rev_box or c.s > 2.5) and self._step_clear(c, x, y, heading):
+            if (c.rev_box or c.s > 2.5) and self._path_clear(c, [(x, y, heading, 0.0)], escaping=True):
                 c.x, c.y, c.h, c.str = x, y, heading, angle
                 c.s = max(0.0, c.s - distance * max(0.0, math.cos(travel - road_h)))
                 c.rev -= dt
@@ -4904,12 +4819,6 @@ class Traffic:
                         break
             if lane_locked or self._give_way(c, rem, me, ready):
                 continue
-            conflicts = getattr(self.w, "turn_conflicts", None)
-            if conflicts and slots:
-                blocked_paths = conflicts.get(((c.e, c.d), c.lidx, c.nxt, slots[0][0][2]))
-                if blocked_paths and any(((o.e, o.d), o.lidx, o.nxt, self.exit_claims[o][2][0][0][2]) in blocked_paths
-                                         for o in pending.get(node, ())):
-                    continue
             mine_path = None
             if self.CLAIM_GEOM or not lit:
                 mine_path = self._claim_path(c, slots)
@@ -5149,7 +5058,7 @@ class Traffic:
         nudged = set()
         for c in self.cars:
             lead = c.blk
-            if (c in self.ghosts or lead in self.ghosts or not isinstance(lead, Car) or lead in nudged or c.v >= 0.35 or c.stuck < 3.0
+            if (not isinstance(lead, Car) or lead in nudged or c.v >= 0.35 or c.stuck < 3.0
                     or lead.v >= 0.35 or lead.stuck < 3.0 or lead.blk is not None
                     or (c.e, c.d, c.lidx) != (lead.e, lead.d, lead.lidx) or lead.s <= c.s
                     or c.rev or lead.rev or c.turnaround or lead.turnaround or c.ghost or lead.ghost
@@ -5179,9 +5088,14 @@ class Traffic:
                      (*self._ref(e, lead.d, lead.s + step, lead.lane), 0.5)]
             if not self._path_clear(lead, poses, escaping=True):
                 continue
-            lead.v = 0.7  # let the normal swept movement advance it without a pose jump
+            lead.s += step
+            lead.x, lead.y, lead.h = self._ref(e, lead.d, lead.s, lead.lane)
+            lead.v = 0.7
             lead.stuck = c.stuck = 0.0
             lead.cool = c.cool = 1.0
+            damage = max(0.0, 3.0 - 2.0) * 3.4 / 1.33 * 0.05
+            for car in (c, lead):
+                car.health -= damage * 0.5 * (0.5 if vehicles.LARGE[car.kind] else 1.0)
             nudged.add(lead)
         if self.LANE_PICK:
             for c in self.cars:
@@ -5295,16 +5209,16 @@ class Traffic:
             path, pos = [], {}
             cur = start
             while (isinstance(cur, Car) and cur.v < 0.35 and cur.stuck >= 3.0
-                   and cur.rev <= 0 and cur.ghost <= 0 and cur.turnaround is None and cur.stn is None):
+                   and cur.rev <= 0 and cur.ghost <= 0 and cur.turnaround is None and cur.stn is None
+                   and len(path) < 8):
                 if cur in pos:
                     cycle = path[pos[cur]:]
                     if len(cycle) >= 3:
                         # Exclude cycles waiting on a red signal
-                        if all((red := self._red_rem(m, self.w.edges[m.e]["len"], self.signals)) is None
-                               or red > 12.0 for m in cycle):
+                        if all((self._red_rem(m, self.w.edges[m.e]["len"], self.signals) or 99.0) > 12.0 for m in cycle):
                             broken = False
                             for m in cycle:
-                                if m in self.ghosts or m.kind in vehicles.ARTICULATED or m.cool > 0:
+                                if m.kind in vehicles.ARTICULATED or m.cool > 0:
                                     continue
                                 if any((x - m.x) ** 2 + (y - m.y) ** 2 < 28.0 ** 2 for x, y in reversing):
                                     continue
@@ -5313,9 +5227,10 @@ class Traffic:
                                     broken = True
                                     break
                             if not broken and min(m.stuck for m in cycle) >= 5.5:
-                                far = [m for m in cycle if m not in self.ghosts and getattr(m, "offscreen", False)]
-                                if far:
-                                    max(far, key=lambda m: m.stuck).ghost = 2.5
+                                lead_c = max(cycle, key=lambda m: m.stuck)
+                                lead_c.ghost = 2.5
+                                if lead_c.stuck < self.LAST_RESORT_S and not getattr(lead_c, "offscreen", True):
+                                    self.soft.add(lead_c)
                     break
                 if cur in wfg_seen:
                     break
@@ -5615,34 +5530,52 @@ class Traffic:
             return None
         return e["len"] - s - c.s - vehicles.HALF_L[c.kind] - vehicles.HALF_L[yielder.kind] - 2.0
 
+    WAIT_GAP = 10.0                  # m: a car this close behind another stopped car is in its queue, not gridlocked
+
+    def _queued(self, c):
+        """True when c waits in an ordinary queue: following the wait-for chain ends at a car that is not waiting on
+        anyone (the head of the queue at a light, a give-way or a blocked exit).  A chain that comes back to c is a
+        deadlock cycle, which the ghost rule may break (A/B Street's cycle detector, a wait-for graph)."""
+        seen, o = {c}, self.waitfor.get(c)
+        while o is not None:
+            if o in seen:
+                return False                               # a cycle (through c or ahead of it): not an ordinary queue
+            seen.add(o)
+            nxt = self.waitfor.get(o)
+            if nxt is None:
+                return True
+            o = nxt
+        return False
+
+    LAST_RESORT_S = 30.0             # s: in view a gridlocked car may slip through others only after this long
     GRIDLOCK_S = 8.0                 # a car standing this long with no red light and no car really in its way is gridlocked (see ghost)
     GHOST_TURN = 0.9                 # rad: sharper turns (left across traffic) are not forced through, they circle
     GHOST_S = 3.0                    # ... and drives on through the others for this long
-    CLOG_SECONDS = 8.0
+    CLOG_MIN = 30.0                  # game minutes of standstill before a junction counts as clogged
 
     def _track_jams(self, dt):
-        """Suppress upstream demand when stopped traffic cannot discharge on green."""
+        """Count cars that have been stopped for a while on the approach to each junction; a junction that keeps >= 3
+        of them for CLOG_MIN game minutes is clogged and gets no new traffic until it clears."""
+        w = self.w
+        clk = getattr(self.sim, "clock", None)
+        gm = dt * 60.0 * (clk.speed / clk.SECONDS_PER_HOUR if clk else 1.0 / 55.0)       # game minutes that passed
         cnt = {}
         for c in self.cars:
-            if c.v >= 0.3 or c.stuck <= 6.0 or c.stn is not None:
-                continue
-            e = self.w.edges[c.e]
-            node = e["b"] if c.d == 1 else e["a"]
-            if node in self.discharged or e["len"] - c.s > 65:
-                continue
-            red = self._red_rem(c, e["len"], self.signals)
-            if red is None or red < -2.5:
+            if c.v < 0.3 and c.stuck > 6.0:
+                e = w.edges[c.e]
+                node = e["b"] if c.d == 1 else e["a"]
                 cnt[node] = cnt.get(node, 0) + 1
-        self.discharged.clear()
-        for node in self.jam.keys() | cnt.keys():
-            score = self.jam.get(node, 0.0) + (dt if cnt.get(node, 0) >= 3 else -3 * dt)
-            if score <= 0:
-                self.jam.pop(node, None)
-                self.clogged.discard(node)
-            else:
-                self.jam[node] = min(self.CLOG_SECONDS, score)
-                if score >= self.CLOG_SECONDS:
-                    self.clogged.add(node)
+        for node, n in cnt.items():
+            if n >= 3:
+                self.jam[node] = self.jam.get(node, 0.0) + gm
+        for node in list(self.jam):
+            if cnt.get(node, 0) < 3:
+                self.jam[node] -= gm * 3.0                    # it moves again: the jam score drains fast
+                if self.jam[node] <= 0:
+                    del self.jam[node]
+                    self.clogged.discard(node)
+            elif self.jam[node] >= self.CLOG_MIN:
+                self.clogged.add(node)
 
     def make_body(self, c):
         b = Body(c.x, c.y, c.h, c.kind, c.color)
@@ -5658,15 +5591,13 @@ class Traffic:
         w, rng = self.w, self.rng
         if self.audit_stops is not None:
             self.audit_stops.clear()
+        if self.waitfor and len(self.waitfor) > len(self.cars):
+            alive = set(self.cars)
+            self.waitfor = {c: o for c, o in self.waitfor.items() if c in alive}
+            self.soft &= alive
         h = {}
         lane_load = {}
-        # A vehicle moving laterally can hit the flank of a straight-running
-        # neighbour outside its forward cone. Check both cars during the pass.
-        lateral_cells = set()
         for c in self.cars:
-            if c.shift or c.avoid or c.rev or c.man > 0 or c.lcd > 0:
-                ix, iy = int(c.x // 16), int(c.y // 16)
-                lateral_cells.update((ix+i, iy+j) for i in (-1, 0, 1) for j in (-1, 0, 1))
             lane_load.setdefault((c.e, c.d), []).append((c.lidx, c.s, c.v))
             if c.kind in vehicles.ARTICULATED:
                 for x_, y_, h_, l_, w_ in parts(c):
@@ -5783,14 +5714,13 @@ class Traffic:
                 keep.append(c)
                 continue
             c.offscreen = _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy))
-            if not c.offscreen:
-                c.ghost = 0.0
-            if (c.offscreen and c not in mine and c not in self.exit_claims and not c.rev and not c.turnaround
-                    and (tick + (ci if c.uid is None else c.uid)) % 3 and c.pending_dt < 0.1):
-                c.pending_dt += dt0
-                keep.append(c)
-                continue
-            dt, c.pending_dt = dt0 + c.pending_dt, 0.0
+            if c.offscreen:         # off screen: one step in three, three times as long (nobody sees it)
+                if (ci + tick) % 3:
+                    keep.append(c)
+                    continue
+                dt = dt0 * 3.0
+            else:
+                dt = dt0
             e = w.edges[c.e]
             L = e["len"]
             zone = self._junction_zone(c, e)
@@ -5817,7 +5747,7 @@ class Traffic:
                 vmax *= max(0.6, 1.0 - 4.5 * sl) if sl > 0 else 1.0
             end_node = e["b"] if c.d == 1 else e["a"]
             if e["ow"] and not w.out.get(end_node) and L - c.s < self.APPR:
-                if c.offscreen and self._d2(c.x, c.y, fx, fy) > 90 ** 2:
+                if self._d2(c.x, c.y, fx, fy) > 90 ** 2:
                     self.despawned += 1
                     continue
                 vmax = min(vmax, math.sqrt(7.0 * max(0.0, L - c.s - vehicles.HALF_L[c.kind] - 1.0)))
@@ -5907,15 +5837,19 @@ class Traffic:
                              else self._target(c, e, max(4.0, L - c.s + 2.0)))
                 arc = math.remainder(math.atan2(ay - c.y, ax - c.x) - c.h, math.tau)
                 scan_h, scan_dist = c.h + max(-0.65, min(0.65, arc)), min(scan_dist, 9.0)
-            gap = self.scan(c, scan_dist, heading=scan_h, include_cars=not follow_route) if c.ghost <= 0 else None
+            gap = self.scan(c, scan_dist, heading=scan_h, include_cars=not follow_route) if c.ghost <= 0 or c in self.soft else None
             lead = self.lead[4] if gap is not None and self.lead is not None else None
-            if follow_route and c.ghost <= 0:
+            if follow_route and (c.ghost <= 0 or c in self.soft):
                 route_gap, route_lead = self._route_gap(c, e, max(scan_dist, 12.0), on_edge)
                 if route_gap is not None and (gap is None or route_gap < gap):
                     gap, lead = route_gap, route_lead
             if bgap is not None and (gap is None or bgap < gap):
                 gap, lead = bgap, None                           # a standing car it can't get round counts as a blocker
             c.blk = lead if gap is not None and gap < 3.0 else None
+            if isinstance(lead, Car) and gap is not None and gap < self.WAIT_GAP:
+                self.waitfor[c] = lead                           # wait-for graph: who this car is queued behind
+            else:
+                self.waitfor.pop(c, None)
             if c.stn is None and self.stn is not None and c.kind == garbage.truck_kind():
                 self.stn.pick_on_edge(c, e)
             if c.stn is not None and self.stn is not None:
@@ -5965,10 +5899,10 @@ class Traffic:
                     lv = lead.vx * math.cos(c.h) + lead.vy * math.sin(c.h)
                 if not tight:
                     vlim = min(vlim, follow_speed(gap, max(0.0, lv)), max(0.0, brake_speed(gap - 1.4, 4.0) + min(0.0, lv)))
-            ped_gap = self._ped_gap(c)
+            ped_gap = self._ped_gap(c) if c.ghost <= 0 or c in self.soft else None
             if ped_gap is not None:
                 vlim = min(vlim, brake_speed(ped_gap - 0.55, 3.0))
-            cg = self._cross(c) if c.ghost <= 0 and c.v > 0.5 else None
+            cg = self._cross(c) if (c.ghost <= 0 or c in self.soft) and c.v > 0.5 else None
             if cg is not None:                                     # someone will cut across our path: let them by
                 vlim = min(vlim, max(0.0, (cg - 1.5) * 0.7))
             pocket_gap = max(0.6, vehicles.HALF_L[c.kind] * 0.5)
@@ -6010,16 +5944,17 @@ class Traffic:
                     retreating.add(zone)
                 else:
                     c.cool = max(c.cool, 0.35)
-            if (c.stuck > self.GRIDLOCK_S and ped_gap is None and _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy))
-                    and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
+            if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
                     and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
                     and (c.nxt is None or abs(c.turn) < self.GHOST_TURN)
+                    and not self._queued(c)
                     and (c.blk is None or (isinstance(c.blk, Car) and c.blk.blk is c)
                          or (isinstance(c.blk, Body) and c.stuck > 2.5 * self.GRIDLOCK_S and not getattr(c.blk, "player_car", False) and math.hypot(c.blk.vx, c.blk.vy) < 0.3
                              and vehicles.STYLE[c.blk.kind] != "bus"))):
                 c.ghost = self.GHOST_S                            # a standstill nobody can resolve (box gridlock, mutual wait, a parked car): drive on through it
-            if (c.stuck >= 60.0 and c.v < 0.5 and not at_red and rail_stop is None and hold_at is None
-                    and c.stn is None and _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy))):
+                if c.stuck < self.LAST_RESORT_S and not _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy)):
+                    self.soft.add(c)                              # in view: only push in where there is room, never through a car
+            if c.stuck >= 60.0 and c.v < 0.5 and not at_red and rail_stop is None and hold_at is None and c.stn is None:
                 self.despawned += 1
                 continue
             if c.stuck > 5.0 and c.v < 0.5 and not at_red:
@@ -6030,7 +5965,9 @@ class Traffic:
             if c.man > 0:
                 c.man -= dt
             if c.ghost > 0:
-                c.ghost = max(0.0, c.ghost - dt)
+                c.ghost -= dt
+                if c.ghost <= 0:
+                    self.soft.discard(c)
                 if c.ghost <= 0 and (self.scan(c, 1.0, back=-vehicles.HALF_L[c.kind]) or 0.0) < 0.0:
                     c.ghost = 0.5                                 # still inside another car: slip on until clear
             if c.rev > 0 and not c.rev_box and abs((c.h - _th + math.pi) % (2 * math.pi) - math.pi) > 1.3:
@@ -6051,13 +5988,9 @@ class Traffic:
                 slip = math.atan(arm * math.tan(steering))
                 x = c.x + math.cos(heading + slip) * c.v * dt
                 y = c.y + math.sin(heading + slip) * c.v * dt
-                check_turn = c.ghost <= 0 and (c.kind in vehicles.ARTICULATED or c.lcd > 0
-                                               or c.avoid or c.yld or (int(x // 16), int(y // 16)) in bus_cells
-                                               or (e["ow"] and len(self.lanes_of(e, c.d)) > 1
-                                                   and (L - c.s < 12.0 or c.s < 12.0)))
-                closing = isinstance(lead, Car) and (lead.rev > 0 or lead.turnaround or gap < 1.5 + max(0.0, c.v - lead.v) * dt)
-                flanked = c.ghost <= 0 and (int(x // 16), int(y // 16)) in lateral_cells
-                if (follow_route or recovering or check_turn or closing or flanked) and c.v > 0 \
+                check_turn = (c.ghost <= 0 or c in self.soft) and (c.kind in vehicles.ARTICULATED or c.lcd > 0
+                                               or (int(x // 16), int(y // 16)) in bus_cells)
+                if (follow_route or recovering or check_turn or (isinstance(lead, Car) and (lead.rev > 0 or lead.turnaround))) and c.v > 0 \
                         and not self._step_clear(c, x, y, heading):
                     blocker = self.step_blocker
                     alternatives = (steering * 0.5, 0.0, -steering * 0.5)
@@ -6128,7 +6061,7 @@ class Traffic:
                 # rate, so cars swing round bends and into other lanes along believable arcs instead of sliding
                 c.x, c.y, c.h, c.str = x, y, heading, steering
                 rx_, ry_, _rh = self._ref(e, c.d, c.s, c.lane + c.shift + c.avoid + c.yld)
-                if c.offscreen and (rx_ - c.x) ** 2 + (ry_ - c.y) ** 2 > 400.0 and (c.ghost > 0 or (self.scan(c, 0.5, rx_ - c.x, ry_ - c.y, back=-vehicles.HALF_L[c.kind]) or 1.0) >= 0.0):
+                if (rx_ - c.x) ** 2 + (ry_ - c.y) ** 2 > 400.0 and (c.ghost > 0 or (self.scan(c, 0.5, rx_ - c.x, ry_ - c.y, back=-vehicles.HALF_L[c.kind]) or 1.0) >= 0.0):
                     c.x, c.y, c.h = rx_, ry_, _rh                   # lost (a 20 m detour is fine round corners) (spawned, or pushed): put it back, unless another car is there
             if self.audit_stops is not None and c.v < 0.45 and c.rev <= 0:
                 if red_rem is not None and -2.5 < red_rem < 1.5:

@@ -174,7 +174,7 @@ def _inspect(tr, by_uid, req):
         edges.add(c.e)
         e = tr.w.edges[c.e]
         nodes.update((e["a"], e["b"]))
-    out["junctions"] = {str(n): {"jam_seconds": _ser(tr.jam.get(n)), "clogged": n in tr.clogged,
+    out["junctions"] = {str(n): {"jam_min": _ser(tr.jam.get(n)), "clogged": n in tr.clogged,
                                  "approach": _ser(list(tr.appr.get(n, ())))}
                         for n in nodes}
     out["queue"] = {str(k): _ser(v) for k, v in tr.queue.items() if k[0] in edges}

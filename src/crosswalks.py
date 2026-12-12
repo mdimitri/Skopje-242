@@ -4,20 +4,20 @@ import math
 import time
 
 _BUDGET_MS = 2.0            # a single route search may take at most this long
-_BUDGET_CELLS = 1600        # grid cells all route searches of one frame may expand together
-_remaining = 0.0
+_BUDGET_CELLS = 1600        # grid cells all route searches of one frame may expand together (counted, not timed: it does not
+_frame_end = 0.0            # depend on how slow the rest of the frame was, and a late pedestrian is not starved)
 _cells_left = 0
 
 
 def begin_frame():
     """Called once per pedestrian update: opens this frame's route-search budget."""
-    global _remaining, _cells_left
-    _remaining = _BUDGET_MS / 1000.0
+    global _frame_end, _cells_left
+    _frame_end = time.perf_counter() + _BUDGET_MS / 1000.0
     _cells_left = _BUDGET_CELLS
 
 
 def over_budget():
-    return _cells_left <= 0 or _remaining <= 0
+    return _cells_left <= 0
 
 
 class CrossingMap:
@@ -62,9 +62,10 @@ class CrossingMap:
 
     def nearest_zebra(self, x, y, max_dist=18.0):
         """Return (px, py, dx, dy, half, node) of the closest zebra within max_dist, or None."""
+        cx, cy = int(x // self.CELL), int(y // self.CELL)
         best_d2, best = max_dist * max_dist, None
-        for ix in range(math.floor((x-max_dist)/self.CELL), math.floor((x+max_dist)/self.CELL)+1):
-            for iy in range(math.floor((y-max_dist)/self.CELL), math.floor((y+max_dist)/self.CELL)+1):
+        for ix in (cx - 1, cx, cx + 1):
+            for iy in (cy - 1, cy, cy + 1):
                 for z in self.zebras.get((ix, iy), ()):
                     d2 = (z[0] - x) ** 2 + (z[1] - y) ** 2
                     if d2 < best_d2:
@@ -119,21 +120,7 @@ def _string_pull(world, start, path):
     return out
 
 
-def walk_path(world, start, goal, max_cells=320, *, shared=False):
-    """Charge only search time, leaving independent non-crowd callers their own budget."""
-    global _remaining
-    start_time = time.perf_counter()
-    if not shared:
-        return _search(world, start, goal, max_cells, start_time + _BUDGET_MS / 1000, False)
-    if over_budget():
-        return None
-    try:
-        return _search(world, start, goal, min(max_cells, _cells_left), start_time + _remaining, True)
-    finally:
-        _remaining -= time.perf_counter() - start_time
-
-
-def _search(world, start, goal, max_cells, stop, shared):
+def walk_path(world, start, goal, max_cells=320):
     """Find a short string-pulled route around asphalt cores, crossing roads only at marked crossings."""
     if segment_clear(world, start, goal):
         return [goal]
@@ -143,16 +130,17 @@ def _search(world, start, goal, max_cells, stop, shared):
     todo = [(math.dist(origin, finish), 0.0, origin)]
     best, links = {origin: 0.0}, {}
     global _cells_left
+    stop = time.perf_counter() + _BUDGET_MS / 1000.0
     while todo and len(best) < max_cells:
         if time.perf_counter() > stop:                # out of time: give up like "no route" (the caller retries later)
-            _cells_left -= len(best) if shared else 0
+            _cells_left -= len(best)
             return None
         _, cost, cell = heapq.heappop(todo)
         if cost != best[cell]:
             continue
         point = start if cell == origin else (cell[0] * step, cell[1] * step)
         if math.dist(point, goal) <= 3.2 and segment_clear(world, point, goal):
-            _cells_left -= len(best) if shared else 0
+            _cells_left -= len(best)
             path = [goal]
             while cell != origin:
                 path.append((cell[0] * step, cell[1] * step))
@@ -166,5 +154,5 @@ def _search(world, start, goal, max_cells, stop, shared):
             if new < best.get(cell2, math.inf) and segment_clear(world, point, target):
                 best[cell2], links[cell2] = new, cell
                 heapq.heappush(todo, (new + math.dist(cell2, finish), new, cell2))
-    _cells_left -= len(best) if shared else 0
+    _cells_left -= len(best)
     return None
