@@ -3971,7 +3971,7 @@ def _lamp_push(sh, loc):
     _put(sh, loc, "lampTint", rl.SHADER_UNIFORM_VEC3, list(st["tint"]))
     if loc.get("spotInfo", -1) >= 0:
         ns, samples = st["ns"], len(st["sr"])
-        _put(sh, loc, "spotInfo", V4, [float(ns), samples / 16.0, 0.0, 0.0])
+        _put(sh, loc, "spotInfo", V4, [float(ns), samples / float(BEAM_RAYS), 0.0, 0.0])
         if ns:
             for key, name in (("sa", "spotA[0]"), ("sb", "spotB[0]"), ("sc", "spotC[0]")):
                 _put(sh, loc, name, V4, st[key], ns)
@@ -3984,9 +3984,12 @@ def set_wet_glints(on):
     _lamp_state["glint"] = 1.0 if on else 0.0
 
 
+BEAM_RAYS = 32                  # directions across a player beam (spotR in the shader)
+
+
 def set_spots(spots):
-    """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach16, half_lamp_gap)] for the per-pixel beam light
-    (gl3d.spotLight). Player spots with 16 wall samples come first. Traffic supplies an empty reach tuple."""
+    """Once a frame: up to 16 headlight spots [(x, y, z, length, dir_x, dir_z, half_width_per_length, intensity, (r, g, b) 0..1, reach, half_lamp_gap)] for the per-pixel beam light
+    (gl3d.spotLight). Player spots with BEAM_RAYS reach samples come first. Traffic supplies an empty reach tuple."""
     spots = list(spots or ())[:16]
     st = _lamp_state
     st["ns"] = len(spots)
@@ -4144,12 +4147,12 @@ uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
-uniform vec4 spotInfo;   // x = spot count, y = number of leading spots clipped against walls
+uniform vec4 spotInfo;   // x = spot count, y = number of leading spots with reach samples
 uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam length in metres
 uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
 uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = half the gap between two lamps sharing this spot (0 = one lamp)
-uniform float spotR[32]; // up to two player headlights, 16 wall samples each
-// Only the player's beams use wall samples. Traffic cones fade over their full length.
+uniform float spotR[64]; // up to two player headlights, 32 samples each: how far the light gets past walls, cars, people and posts
+// Only the player's beams use them. Traffic cones fade over their full length.
 vec3 spotLight(vec3 p, vec3 n){
   vec3 acc = vec3(0.0);
   int cnt = int(spotInfo.x);
@@ -4163,9 +4166,9 @@ vec3 spotLight(vec3 p, vec3 n){
     if (abs(side) >= wid + gap) continue;
     float lim = A.w;
     if (i < int(spotInfo.y)) {
-      float u = (clamp(side / (wid + gap), -1.0, 1.0) * 0.5 + 0.5) * 15.0;
+      float u = (clamp(side / (wid + gap), -1.0, 1.0) * 0.5 + 0.5) * 31.0;
       int k = int(u);
-      lim *= mix(spotR[i * 16 + k], spotR[i * 16 + min(k + 1, 15)], fract(u));
+      lim *= mix(spotR[i * 32 + k], spotR[i * 32 + min(k + 1, 31)], fract(u));
       if (al > lim + 0.15) continue;
     }
     float pitch = (p.y - A.y) / al;

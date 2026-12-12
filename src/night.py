@@ -857,7 +857,7 @@ class Night:
                        npc=npc, vx=vx, vy=vy))
 
     def _spot_flush(self, tgt, dt, tint_div=1.0):
-        """Only the player beam needs wall clipping. Traffic uses full reach."""
+        """Only the player beam is blocked by walls, vehicles, people and props. Traffic uses full reach."""
         sp = self._spot_new
         self._spot_new = []
         if not sp:
@@ -872,20 +872,65 @@ class Night:
             x0, z0 = q["x"] + q["vx"] * dt, q["z"] + q["vy"] * dt                  # the shaders draw next frame: move the lamp to where the car will be
             length, spread = q["length"], q["spread"]
             reach = ()
-            if not q["npc"] and self.og:
-                offsets = length * spread * np.linspace(-1.0, 1.0, 16)
-                exs, eys = ca * length + sa * offsets, sa * length - ca * offsets
-                els = np.hypot(exs, eys)
-                hits = self._hero_hits(x0, z0, exs / els, eys / els, els, q["gy0"], None)
-                reach = np.minimum(1.0, hits / els).tolist()
+            if not q["npc"]:
+                reach = self._beam_reach(x0, z0, q["y"], ca, sa, length, spread, q["half"], q["gy0"])
             c = q["col"]
             out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), reach, q["half"]))
         gl3d.set_spots(out)
 
+    def _beam_reach(self, x0, z0, y, ca, sa, length, spread, half, gy0):
+        """How far (0..1 of its length) the player's beam gets in gl3d.BEAM_RAYS directions, each the mean of four rays so shadow edges
+        glide instead of jumping. Light stops at the front of a wall, but at the back of a vehicle, person or prop: the thing itself is lit."""
+        n = gl3d.BEAM_RAYS
+        back = half / spread                                          # two lamps: the shader's cone narrows to a point this far behind them
+        ax, az, far = x0 - ca * back, z0 - sa * back, length + back
+        u = (np.linspace(-1.0, 1.0, n)[:, None] + np.array([-0.75, -0.25, 0.25, 0.75]) / (n - 1)).ravel()
+        dx, dz = ca + sa * spread * u, sa - ca * spread * u           # one metre along the beam's axis per unit
+        k = np.hypot(dx, dz)
+        hit = self._hero_hits(ax, az, dx / k, dz / k, far * k, gy0, None) / k
+        occ = self._beam_occluders(ax, az, y, ca, sa, back, far, spread)
+        if len(occ):
+            rx, rz, c, s, hl, hw = ax - occ[:, 0], az - occ[:, 1], occ[:, 2], occ[:, 3], occ[:, 4], occ[:, 5]
+            ux, uz = dx[:, None] * c + dz[:, None] * s, dz[:, None] * c - dx[:, None] * s       # rays x boxes, in each box's own frame
+            ux, uz = np.where(np.abs(ux) < 1e-9, 1e-9, ux), np.where(np.abs(uz) < 1e-9, 1e-9, uz)
+            mx, mz, wx, wz = -(rx * c + rz * s) / ux, -(rz * c - rx * s) / uz, hl / np.abs(ux), hw / np.abs(uz)
+            t0, t1 = np.maximum(mx - wx, mz - wz), np.minimum(mx + wx, mz + wz)
+            hit = np.minimum(hit, np.where((t1 >= t0) & (t0 > back), t1, np.inf).min(axis=1))   # a box round the lamps is the player's own vehicle
+        return np.clip((hit - back) / length, 0.0, 1.0).reshape(n, 4).mean(axis=1).tolist()
+
+    def _beam_occluders(self, ax, az, y, ca, sa, back, far, spread):
+        """Boxes (x, z, cos, sin, half length, half width) that the player's beam can reach: within its length, its left and right
+        edge and its height. Vehicles and people are the renderer's shadow footprints, trees / lamps / posts come from the prop grid."""
+        w = far * spread
+        xs = (ax, ax + ca * far + sa * w, ax + ca * far - sa * w)
+        zs = (az, az + sa * far - ca * w, az + sa * far + ca * w)
+        x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+        rows = [(i[0], i[1], i[2], i[3], i[4], i[6], i[6] + i[7]) for i in getattr(self, "footprints", ())
+                if x0 - i[3] < i[0] < x1 + i[3] and z0 - i[3] < i[1] < z1 + i[3]]
+        pgrid = getattr(self.w, "pgrid", None)
+        if pgrid is not None:
+            cg = getattr(self.w, "cg", 16.0)
+            h = math.atan2(sa, ca)
+            for cx in range(int(x0 // cg), int(x1 // cg) + 1):
+                for cz in range(int(z0 // cg), int(z1 // cg) + 1):
+                    for px, pz, pr, lo, hi in pgrid.get((cx, cz), ()):
+                        if x0 < px < x1 and z0 < pz < z1:
+                            r = max(0.24, min(0.75, pr))
+                            rows.append((px, pz, h, r, r, lo, hi))
+        if not rows:
+            return ()
+        o = np.array(rows, np.float64)
+        dx, dz, rad = o[:, 0] - ax, o[:, 1] - az, np.hypot(o[:, 3], o[:, 4])
+        al, side = dx * ca + dz * sa, np.abs(dx * sa - dz * ca)
+        up = np.maximum(al - back, 0.0)
+        o = o[(al + rad > back) & (al - rad < far) & (side < al * spread + rad * math.hypot(1.0, spread))
+              & (o[:, 5] < y + 0.30 * up) & (o[:, 6] > y - 0.12 * up)]          # the cone's rise in gl3d.spotLight; below, a slope of 12 %
+        return np.column_stack((o[:, 0], o[:, 1], np.cos(o[:, 2]), np.sin(o[:, 2]), o[:, 3], o[:, 4]))
+
     def _hero_beam_r(self, x, y, ca, sa, a, length, spread, base_gy, lamp_y, circs, col=(255, 242, 204)):
         if not GPU_BEAMS:
             return self._hero_beam(x, y, ca, sa, a, length, spread, base_gy, lamp_y, circs, col)
-        bike = length < 30.0                                          # the player's own lamps: the same cones as every other vehicle (no car / person shadows)
+        bike = length < 30.0                                          # the player's own lamps: the same cones as every other vehicle, with shadows (_beam_reach)
         self._beam_r(None, x, y, ca, sa, a, 10.0 if bike else 13.0, 0.30 if bike else 0.36, base_gy, lamp_y, col, npc=False)
 
     def _beam_r(self, cam, x, y, ca, sa, a, length=13.0, spread=0.36, base_gy=None, lamp_y=0.0, col=(255, 238, 190), npc=True):

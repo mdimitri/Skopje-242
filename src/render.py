@@ -1961,6 +1961,8 @@ class Renderer:
                                 self._kiosk(kx, kgy, kz, kh)
         if AUDIT3D and self._frames % 30 == 0:
             self._audit3d(cars, trailers, peds)
+        if not is_mirror:
+            self.footprints = sh                                     # what can stand in the player's headlights (Night._beam_occluders)
         if self.shadows and not is_mirror:
             self._shadow_batch(sh, dark)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)

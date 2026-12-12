@@ -62,12 +62,28 @@ class ActorShadows(unittest.TestCase):
         with patch.object(night, "GPU_BEAMS", True):
             n._beam_r(None, 0, 0, 1, 0, 150, base_gy=0)
             n._hero_beam_r(1, 0, 1, 0, 150, 36, 0.54, 0, 1, None)
+            n.w = SimpleNamespace()
             n._spot_flush((0, 0), 0)
         state = night.gl3d._lamp_state
         self.assertEqual(state["ns"], 2)
         self.assertAlmostEqual(state["sa"][0], 0.8)
-        self.assertEqual(len(state["sr"]), 16)
-        self.assertLess(state["sr"][8], 1)
+        self.assertEqual(len(state["sr"]), 32)
+        self.assertLess(state["sr"][16], 1)
+
+    def test_player_beam_shadows(self):
+        n = night.Night.__new__(night.Night)
+        n.og, n.w = {}, SimpleNamespace(pgrid={(0, 0): [(10, 4, 0.22, -1, 6.5)]}, cg=16.0)
+        own, car, person = (-2, 0, 0, 2.1, 0.9, 80, 0, 1.5), (12, 0, 0, 2.1, 0.9, 70, 0, 1.5), (8, -3, 0, 0.14, 0.24, 60, 0, 1.75)
+        n.footprints = [own, car, person, (12, 11, 0, 2.1, 0.9, 70, 0, 1.5), (40, 0, 0, 2.1, 0.9, 70, 0, 1.5),
+                        (-9, 0, 0, 2.1, 0.9, 70, 0, 1.5), (12, 0, 0, 2.1, 0.9, 70, 9, 1.5), (9, 0, 0, 2.1, 0.9, 70, -6, 1.5)]
+        length, spread, half = 20.0, 0.486, 0.6
+        self.assertEqual(len(n._beam_occluders(-0.3 - half / spread, 0, 0.7, 1, 0, half / spread, length + half / spread, spread)), 4)     # car, person, post and the own car (it never blocks, see below)
+        reach = n._beam_reach(-0.3, 0, 0.7, 1, 0, length, spread, half, 0)
+        lit = lambda x, z: x + 0.3 < length * reach[round((min(1, max(-1, -z / ((x + 0.3) * spread + half))) * 0.5 + 0.5) * 31)]      # as gl3d.spotLight
+        self.assertTrue(lit(9.8, 0) and lit(13.5, 0) and lit(7.9, -3) and lit(15, -3.5))
+        self.assertFalse(lit(17, 0) or lit(11, -3 * 11.6 / 8.6) or lit(13, 5))
+        n.footprints, n.w = [own], SimpleNamespace()
+        self.assertEqual(n._beam_reach(-0.3, 0, 0.7, 1, 0, length, spread, half, 0), [1.0] * 32)
 
     def test_vehicle_glow_halves_after_clamping(self):
         n = night.Night.__new__(night.Night)
