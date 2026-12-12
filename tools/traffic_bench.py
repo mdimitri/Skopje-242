@@ -77,6 +77,14 @@ inp = {"throttle": 0, "steer": 0, "handbrake": False, "horn": False, "move": (0.
        "buy": None, "jump": False}
 wk = sim.walker
 hx, hy = wk.x, wk.y
+if hasattr(wd, "pedestrian_ground") and not wd.pedestrian_ground(hx, hy):     # leaving the car can put the player in a lane: step onto the pavement
+    for r in range(1, 40):
+        spot = next(((hx + r * 0.5 * math.cos(k * 0.3927), hy + r * 0.5 * math.sin(k * 0.3927)) for k in range(16)
+                     if wd.pedestrian_ground(hx + r * 0.5 * math.cos(k * 0.3927), hy + r * 0.5 * math.sin(k * 0.3927))), None)
+        if spot is not None:
+            hx, hy = spot
+            break
+print(f"[bench] player stands at {hx:.1f},{hy:.1f}", flush=True)
 
 
 def key(o):
