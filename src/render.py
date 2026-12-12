@@ -976,8 +976,8 @@ class Renderer:
             q.popitem(last=False)
         if not q:
             return
-        uploaded = 0
-        while q and (limit is None or uploaded < limit):
+        uploaded, t0 = 0, time.perf_counter()
+        while q and (limit is None or uploaded < limit and time.perf_counter() - t0 < 0.002):
             key, arrs = q.popitem(last=False)
             kind, k = key[0], key[1:]
             if kind == "ped":
@@ -998,15 +998,15 @@ class Renderer:
                     if b.model is not None:
                         gl3d.free_model(b.model)
                         b.model = None
-                    b.model = gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(b.kind, b.color)),
-                                                (b.kind, "body"), arrs[0])
+                    b.model = gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs[:3]), gl3d.car_material_variant(b.kind, b.color)),
+                                                (b.kind, "body"), arrs[0], *arrs[3:])
                     self._own[id(b)] = b
                     uploaded += 1
                 continue
             store = self.car_models if kind == "car" else self.car_lods
             if store.get(k) is None:
-                self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs), gl3d.car_material_variant(*k)),
-                                                                (k[0], kind), arrs[0]))
+                self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs[:3]), gl3d.car_material_variant(*k)),
+                                                                (k[0], kind), arrs[0], *arrs[3:]))
                 uploaded += 1
 
     def prepare_far(self, cam, H):

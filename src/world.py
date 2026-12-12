@@ -18,6 +18,7 @@ import vehicles
 PARK_TREE_KEEP = 0.2          # share of park / wood trees that stay (performance); street trees are all kept
 PARK_TREE_NEIGHBOURS = 8      # trees within the 3x3 cells (8 m) around one for it to count as a park / wood tree (park spacing 5.5 m, streets 15+ m)
 _GROUND_MISS = object()
+_TOPS = np.empty(16)                              # scratch of World._hsub_cell
 
 
 def thin_park_trees(ta):
@@ -151,6 +152,16 @@ class _HedgeGrid:
 
     def __init__(self, recs, boxes):
         self.recs, self.boxes, self.tiles, self.cells = recs, boxes, set(), {}
+        self.arr = {}                                           # cell -> array() of it
+
+    def array(self, key):
+        """A cell's segments as one array for fastpath.ribbon_tops, or None when a road in it changes width (the Python loop does those)."""
+        segs = self.get(key)
+        a = None
+        if all(s[12] is not None for s in segs):
+            a = np.array([(*s[:9], s[12], *s[13], s[14], -1.0 if s[15] is None else s[15]) for s in segs], np.float64).reshape(-1, 14)
+        self.arr[key] = a
+        return a
 
     def get(self, key, default=()):
         t = (key[0] // self.TILE, key[1] // self.TILE)
@@ -819,6 +830,7 @@ class World:
             recs.append((ed, sides, sw, asp, fixed_width, reach))
             boxes.append((min(xs) - reach, max(xs) + reach, min(ys) - reach, max(ys) + reach))
         self._hgrid = _HedgeGrid(recs, np.array(boxes, np.float64).reshape(-1, 4))
+        import fastpath  # noqa: F401 - load the compiled kernels now, not in a frame
         return self._hedge
 
     FOOT_CLS = {"pedestrian", "footway", "path", "steps", "cycleway", "track"}           # = tools/roads3d.py FOOT / RANK
@@ -852,7 +864,23 @@ class World:
         """Surface build-up of the 4 x 4 sub-cells (0.5 m) of one cell, as the 3D roads draw it: the highest asphalt
         ribbon within its half width, else pavement up to KERB_W beyond a city street, else bare ground. Where the road
         geometry finds nothing (junction plates, areas) the 2 m mask's class decides."""
+        import fastpath                                         # here: numba takes a second to import, and not every user of this module needs it
         out = array.array("f")
+        x0, y0, step = (ix + 0.125) * self.cell - self.hx, (iy + 0.125) * self.cell - self.hy, self.cell / 4
+        key = (int(x0 // 16), int(y0 // 16))
+        if fastpath.HAVE and key == (int((x0 + 3 * step) // 16), int((y0 + 3 * step) // 16)):
+            segs = self._hgrid.arr.get(key, False)
+            if segs is False:
+                segs = self._hgrid.array(key)
+            if segs is not None:
+                fastpath.ribbon_tops(x0, y0, step, segs, _TOPS)
+                for k, top in enumerate(_TOPS.tolist()):
+                    if top == -2.0:
+                        out.append(min(self.GROUND_Y[2], self._ramp_h(x0 + (k & 3) * step, y0 + (k >> 2) * step)))
+                    else:
+                        out.append(top if top >= 0.0 else (self.GROUND_Y[1] if cls == 1 else 0.0))
+                self._hsub[iy * self.ncx + ix] = out
+                return out
         for j in range(4):
             for i in range(4):
                 x = (ix + (i + 0.5) / 4) * self.cell - self.hx

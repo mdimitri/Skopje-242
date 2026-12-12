@@ -3,6 +3,7 @@ also when a chunk upgrade is interrupted by the frame budget.   xvfb-run -a pyth
 import math
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
@@ -49,6 +50,7 @@ def settle(x, y, frames, budget):
     wanted, lite = ring(x, y)
     for _ in range(frames):
         st.update(wanted, True, budget, lite)
+        time.sleep(0.005)                          # a frame lasts a while: the chunk-prep thread works meanwhile
     return wanted, lite
 
 

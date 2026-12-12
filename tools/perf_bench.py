@@ -297,6 +297,9 @@ STOPS = (("Centar", 41.9961, 21.4316), ("Old Bazaar", 42.0007, 21.4375), ("Karpo
 SEGS = [(n, la, lo, h) for n, la, lo in STOPS for h in (13.0, 22.0)]
 
 
+import cpusched  # noqa: E402 - src is on the path by now
+
+
 def _session_step(self, inp):
     """Where the scripted session is now: jump to the next district, hold its hour, walk / fire."""
     from geo import project
@@ -318,6 +321,7 @@ def _session_step(self, inp):
         for k in range(20000):
             x += k * k
         cur["calib"] = (time.perf_counter() - c0) * 1000.0
+        cur["cpu"] = cpusched.cpu_now()
     wk = self.walker
     if self.mode == "foot" and wk is not None:
         wk.health = 100
@@ -620,6 +624,11 @@ if not frames:
 if a.session:
     _cal = sorted(f["calib"] for f in frames if "calib" in f)
     state["calib"] = round(_cal[len(_cal) // 2], 3) if _cal else None
+    state["calib_by_stop"] = []                       # [speed reference, {logical CPU: frames}] for each of the 8 stops
+    for i in range(len(SEGS)):
+        fs = [f for f in frames if f.get("seg") == i and "calib" in f]
+        c = sorted(f["calib"] for f in fs)
+        state["calib_by_stop"].append([round(c[len(c) // 2], 3) if c else None, {k: sum(f["cpu"] == k for f in fs) for k in {f["cpu"] for f in fs}}])
     frames = [f for f in frames if not f.get("settle", True)]
     state["modes"] = sorted({f["pmode"] for f in frames})
 ft = [f["frame"] for f in frames]
@@ -762,6 +771,7 @@ out = {
     "segments": segments,
     "modes": state.get("modes"),
     "calib_ms": state.get("calib"),
+    "calib_by_stop": state.get("calib_by_stop"),
     "exclusive_mean_ms": excl_mean,
     "exclusive_p95_ms": excl_p95,
     "inclusive_mean": inc_mean,

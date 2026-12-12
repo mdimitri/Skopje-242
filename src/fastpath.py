@@ -8,7 +8,7 @@ import os
 import numpy as np
 
 HAVE = False
-hero_hits = skin_arms = None
+hero_hits = skin_arms = ribbon_tops = None
 
 if os.environ.get("SK242_NUMBA") != "0":
     try:
@@ -128,13 +128,35 @@ if os.environ.get("SK242_NUMBA") != "0":
                     pos_out[k, j] = p[i, j]
                     col_out[k, j] = c[i, j]
 
+        @njit(cache=True)
+        def _ribbon_tops(x0, y0, step, segs, out):
+            """The road ribbons over 4 x 4 points (World._hsub_cell): highest asphalt top, -1 bare ground, -2 pavement only."""
+            for j in range(4):
+                y = y0 + j * step
+                for i in range(4):
+                    x = x0 + i * step
+                    top = -1.0
+                    for s in range(segs.shape[0]):
+                        if not (segs[s, 0] <= x <= segs[s, 1] and segs[s, 2] <= y <= segs[s, 3]):
+                            continue
+                        px, py, dx, dy = x - segs[s, 4], y - segs[s, 5], segs[s, 6], segs[s, 7]
+                        t = max(0.0, min(1.0, (px * dx + py * dy) / segs[s, 8]))
+                        d = math.hypot(px - dx * t, py - dy * t)
+                        hw = segs[s, 9]
+                        if segs[s, 13] >= 0.0 and d < hw:
+                            top = max(top, segs[s, 13])
+                        elif top == -1.0 and d < hw + segs[s, 12] and segs[s, 11 if dx * py > dy * px else 10] > 0.0:
+                            top = -2.0
+                    out[j * 4 + i] = top
+
         _e = np.empty(0)
         _hero_hits(0.0, 0.0, np.ones(2), np.zeros(2), np.ones(2), 0.0, _e, _e, _e, _e, _e, np.empty((0, 6)), np.empty((0, 3)))      # compile (or load the cache) now, not mid-frame
         _f3, _i1, _b1 = np.zeros((1, 3), np.float32), np.zeros(1, np.int64), np.zeros(1, np.bool_)
         _skin_arms(_f3, _f3, _i1, _i1, np.zeros(1, np.float32), np.zeros((1, 3, 3), np.float32), _f3, _f3, _b1, _b1, np.zeros((3, 3), np.float32),
                    True, 1.0, 1.0, _i1, np.zeros((1, 3), np.float32), np.zeros((1, 4), np.uint8))
-        hero_hits, skin_arms = _hero_hits, _skin_arms
+        _ribbon_tops(0.0, 0.0, 0.5, np.ones((1, 14)), np.empty(16))
+        hero_hits, skin_arms, ribbon_tops = _hero_hits, _skin_arms, _ribbon_tops
         HAVE = True
     except Exception:  # noqa: BLE001 - no numba / no compiler cache: the numpy paths are used
         HAVE = False
-        hero_hits = skin_arms = None
+        hero_hits = skin_arms = ribbon_tops = None

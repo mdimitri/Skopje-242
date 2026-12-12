@@ -2757,14 +2757,14 @@ def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False
     return attach_proxy(gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color)), (kind, player, scene, door), pos)
 
 
-def attach_proxy(m, key, pos):
-    """Give car model m the low-poly shadow proxy for `key` (built from pos the first time; normally during the loading screen,
-    where render.warm_models uploads every car model). Returns m."""
+def attach_proxy(m, key, pos, proxy=None):
+    """Give car model m the low-poly shadow proxy for `key` (the first time: the vertices a model worker made, or built here from pos).
+    Returns m."""
     if m is None or not PROXY_ON:
         return m
     px = _PROXY_BY_KIND.get(key, False)
     if px is False:
-        q = shadow_proxy_arrays(pos)
+        q = shadow_proxy_arrays(pos) if proxy is None else proxy
         px = _PROXY_BY_KIND[key] = make_model(q, np.zeros((len(q), 2), np.float32), np.full((len(q), 4), 255, np.uint8)) if len(q) else None
     if px is not None:
         SHADOW_PROXY[m.meshes[0].vaoId] = px

@@ -7,6 +7,7 @@ import math
 import os
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pyray as rl
@@ -401,6 +402,8 @@ class Streamer:
         self.born = {}        # id(decal) -> clock.minutes when it was added
         self._purge_t = 0
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
+        self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
+        self._prep_ex = ThreadPoolExecutor(1, "chunk-prep")
 
     def set_texture_pack(self, mode):
         if surfacepack.select(mode):
@@ -495,6 +498,39 @@ class Streamer:
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
 
+    def _mesh_data(self, key, mat, off, n, lite):
+        """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy or None), or None when it is not drawn.
+        Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
+        ch = self.world.chunks[key]
+        pos, uv, col = self.world.mesh_arrays(off, n)
+        y0, y1 = (float(pos[:, 1].min()), float(pos[:, 1].max())) if n else (1e9, -1e9)
+        if mat == 6 and ("graf" not in self.tex or lite):
+            return None, y0, y1                          # atlas failed: no decals rather than facade-textured ones
+        if (mat == 18 and (lite or self.detail < 1)) or (mat == 19 and (lite or self.detail < 2)):
+            return None, y0, y1                          # facade relief / clutter (src/archkit.py TIER): detail setting, far ring
+        if self.world.broken or getattr(self.world, "broken_extra", None):
+            pos = self.world.hide_broken(pos, ch.get("bb"))
+        if mat == 3 and getattr(self.world, "roads3d", False):
+            # Candidate paint and asphalt use different triangulations on the terrain.
+            # Keep the paint above local asphalt humps in already baked worlds too.
+            paint = (col[:, 0] == 236) & (col[:, 1] == 233) & (col[:, 2] == 216)
+            if paint.any():
+                pos = pos.copy()
+                pos[paint, 1] += 0.075
+        shadow = None
+        if mat == 3 and not lite and len(pos) >= 3:
+            # Shadow-only proxy (mat 23): elevated street furniture (bus stops, gantries, signs, lamps, bridge decks)
+            # extracted from mat 3 without flat road asphalt so roads never self-shadow.
+            tris = pos[:len(pos) - len(pos) % 3].reshape(-1, 3, 3)
+            tri_x = tris[:, :, 0].mean(axis=1)
+            tri_z = tris[:, :, 2].mean(axis=1)
+            g_tri = self.world.th_v(tri_x, tri_z)
+            elev = tris[:, :, 1].max(axis=1) > g_tri + 0.50
+            if elev.any():
+                sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
+                shadow = (sp, np.zeros((len(sp), 2), dtype=np.float32), np.full((len(sp), 4), 255, dtype=np.uint8))
+        return (np.array(pos), np.array(uv), np.array(col), shadow), y0, y1       # copies: the disk pages are read here, not in the upload
+
     def _load_meshes(self, key, lite=False, deadline=None):
         """Uploads a chunk's meshes one material at a time; past `deadline` (perf_counter) it stops and the next call
         carries on, so one big chunk cannot cost a whole frame.  Returns True when the chunk is complete."""
@@ -513,6 +549,12 @@ class Streamer:
         while todo:
             if deadline is not None and (out or processed) and time.perf_counter() > deadline:
                 return False
+            if todo[0][0] != "trees" and deadline is not None and deadline - time.perf_counter() < 0.02:       # in play: the thread prepares, the frame uploads
+                prep = self._prep.get(key)
+                if prep is None:
+                    prep = self._prep[key] = {m_: self._prep_ex.submit(self._mesh_data, key, m_, o_[0], o_[1], lite) for m_, o_ in todo if m_ != "trees"}
+                if not prep[todo[0][0]].done():
+                    return False
             mat, (off, n) = todo.pop(0) if todo[0][0] != "trees" else (todo.pop(0)[0], (0, 0))
             processed = True
             if mat == "trees":
@@ -520,23 +562,12 @@ class Streamer:
                     todo.insert(0, ("trees", None))              # unfinished: carries on next frame
                     return False
                 continue
-            pos, uv, col = self.world.mesh_arrays(off, n)
-            if n:
-                ys = pos[:, 1]
-                part[2], part[3] = min(part[2], float(ys.min())), max(part[3], float(ys.max()))
-            if mat == 6 and ("graf" not in self.tex or lite):
-                continue                                     # atlas failed: no decals rather than facade-textured ones
-            if (mat == 18 and (lite or self.detail < 1)) or (mat == 19 and (lite or self.detail < 2)):
-                continue                                     # facade relief / clutter (src/archkit.py TIER): detail setting, far ring
-            if self.world.broken or getattr(self.world, "broken_extra", None):
-                pos = self.world.hide_broken(pos, ch.get("bb"))
-            if mat == 3 and getattr(self.world, "roads3d", False):
-                # Candidate paint and asphalt use different triangulations on the terrain.
-                # Keep the paint above local asphalt humps in already baked worlds too.
-                paint = (col[:, 0] == 236) & (col[:, 1] == 233) & (col[:, 2] == 216)
-                if paint.any():
-                    pos = pos.copy()
-                    pos[paint, 1] += 0.075
+            prep = self._prep.get(key)
+            data, y0, y1 = prep.pop(mat).result() if prep else self._mesh_data(key, mat, off, n, lite)
+            part[2], part[3] = min(part[2], y0), max(part[3], y1)
+            if data is None:
+                continue
+            pos, uv, col, shadow = data
             m = gl3d.make_model(pos, uv, col)
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
@@ -551,22 +582,12 @@ class Streamer:
                     gl3d.apply_building_detail(m, mat)               # facade / roof relief towards the sun, grit, streaks
                 surfacepack.bind(m)
                 out[mat] = m
-                if mat == 3 and not lite and len(pos) >= 3:
-                    # Shadow-only proxy (mat 23): elevated street furniture (bus stops, gantries, signs, lamps, bridge decks)
-                    # extracted from mat 3 without flat road asphalt so roads never self-shadow.
-                    tris = pos[:len(pos) - len(pos) % 3].reshape(-1, 3, 3)
-                    tri_x = tris[:, :, 0].mean(axis=1)
-                    tri_z = tris[:, :, 2].mean(axis=1)
-                    g_tri = self.world.th_v(tri_x, tri_z)
-                    elev = tris[:, :, 1].max(axis=1) > g_tri + 0.50
-                    if elev.any():
-                        sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
-                        su = np.zeros((len(sp), 2), dtype=np.float32)
-                        sc = np.full((len(sp), 4), 255, dtype=np.uint8)
-                        sm = gl3d.make_model(sp, su, sc)
-                        if sm is not None:
-                            out[23] = sm
+                if shadow is not None:
+                    sm = gl3d.make_model(*shadow)
+                    if sm is not None:
+                        out[23] = sm
         del self._part[key]
+        self._prep.pop(key, None)
         self.stale.discard(key)
         old = self.meshes.get(key)
         if old:                                                  # low-quality set swapped for the full one only now
@@ -668,6 +689,8 @@ class Streamer:
 
     def _drop_part(self, key):
         self._tj.pop(key, None)
+        for f in self._prep.pop(key, {}).values():
+            f.cancel()
         part = self._part.pop(key, None)
         if part:
             for m in part[0].values():

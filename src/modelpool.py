@@ -14,20 +14,33 @@ _WORKERS = 0
 _ON = os.environ.get("SK242_MODELPOOL", "1") != "0"
 
 
+_PROXY = {}                                                # gl3d.attach_proxy key -> shadow proxy vertices, kept by each worker
+
+
+def _with_proxy(key, arrs):
+    """The car arrays plus its low-poly shadow proxy: 14-23 ms for a detailed car, made in the frame it used to be a spike."""
+    import gl3d
+    if not gl3d.PROXY_ON:
+        return arrs
+    if key not in _PROXY:
+        _PROXY[key] = gl3d.shadow_proxy_arrays(arrs[0])
+    return (*arrs[:3], _PROXY[key])
+
+
 def _job(spec):
     import gl3d                                            # the worker imports it once
     kind = spec[0]
     if kind == "ped":
         return gl3d.ped_visual(*spec[1:])
     if kind == "car":
-        return gl3d.car_scene_arrays(spec[1], spec[2])
+        return _with_proxy((spec[1], kind), gl3d.car_scene_arrays(spec[1], spec[2]))
     if kind == "carlod":                                   # front wheels in the body (straight): one draw call for a distant car
         with gl3d.carmesh.standard():                      # too small on screen to show the detailed mesh
-            return gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False)
+            return _with_proxy((spec[1], kind), gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False))
     if kind == "trailer":
         return gl3d.trailer_arrays(False, spec[1], spec[2])
     if kind == "carbody":
-        return gl3d.car_scene_arrays(spec[1], spec[2], spec[3], spec[4], spec[5], spec[6])
+        return _with_proxy((spec[1], "body"), gl3d.car_scene_arrays(spec[1], spec[2], spec[3], spec[4], spec[5], spec[6]))
     raise ValueError(spec)
 
 
