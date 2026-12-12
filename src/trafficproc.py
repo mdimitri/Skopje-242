@@ -50,6 +50,80 @@ REPLY_TIMEOUT = 5.0
 DISPATCH_MIN_S = 0.033                                       # decoupled AI dispatch (~30 Hz max); cars & remote peds coast smoothly at 60-120+ Hz between ticks
 
 
+GLIDE_TAU = 0.09                 # s: a worker correction is blended into the drawn pose over about this long, never snapped
+
+
+def _arc(x, y, h, v, w, t):
+    """Pose after t seconds at speed v and turn rate w (a constant-turn arc, exact for w = 0)."""
+    if abs(w) < 1e-4:
+        return x + math.cos(h) * v * t, y + math.sin(h) * v * t, h
+    h2 = h + w * t
+    r = v / w
+    return x + r * (math.sin(h2) - math.sin(h)), y - r * (math.cos(h2) - math.cos(h)), h2
+
+
+def _glide(cars, dr, t, frame_dt):
+    """Between worker ticks: move each drawn car along its arc and blend in part of its remaining correction."""
+    k = 1.0 - math.exp(-frame_dt / GLIDE_TAU)
+    for c in cars:
+        cv = -2.2 if c.rev > 0 else c.v
+        st = dr.get(c.uid)
+        w = st[0] if st is not None else 0.0
+        if cv or w:
+            c.x, c.y, c.h = _arc(c.x, c.y, c.h, cv, w if cv else 0.0, t)
+        if st is not None and (st[1] or st[2] or st[3]):
+            c.x += st[1] * k
+            c.y += st[2] * k
+            c.h += st[3] * k
+            st[1] *= 1.0 - k
+            st[2] *= 1.0 - k
+            st[3] *= 1.0 - k
+        if st is not None and len(st) > 4:
+            _ease_z(c, st, k)
+
+
+def _ease_z(c, st, k):
+    """Height, pitch and roll ease towards the worker's latest values instead of stepping at the tick rate."""
+    gz, pitch, roll = st[4], st[5], st[6]
+    if gz is not None and c.gz is not None:
+        c.gz += (gz - c.gz) * k
+    else:
+        c.gz = gz
+    c.pitch += (pitch - c.pitch) * k
+    c.roll += (roll - c.roll) * k
+
+
+def _settle(st, c, old_z, frame_dt):
+    gz0, p0, r0 = old_z
+    st[4:] = [c.gz, c.pitch, c.roll]
+    if gz0 is None or c.gz is None or abs(c.gz - gz0) > 1.5:
+        return                                                          # onto a bridge deck or down from one: no slow slide through it
+    c.gz, c.pitch, c.roll = gz0, p0, r0
+    _ease_z(c, st, 1.0 - math.exp(-frame_dt / GLIDE_TAU))
+
+
+def _reckon(dr, u, c, prev_auth, step_dt, lag, old_x, old_y, old_h, frame_dt):
+    """A worker answer arrived: c holds the worker's pose for a moment `lag` ago.  Work out the turn rate, where the car
+    should be drawn now, and keep the drawn car moving on from where it was drawn last frame with the difference
+    as a correction blended in over GLIDE_TAU (dead reckoning with error smoothing, as networked games draw remote cars)."""
+    w = 0.0
+    if prev_auth is not None and step_dt > 1e-3:
+        w = max(-1.6, min(1.6, math.remainder(c.h - prev_auth[2], math.tau) / step_dt))
+    cv = -2.2 if c.rev > 0 else c.v
+    tx, ty, th = _arc(c.x, c.y, c.h, cv, w if cv else 0.0, lag)              # the worker's pose brought up to now
+    st = dr.get(u)
+    w_old = st[0] if st is not None else w
+    px, py, ph = _arc(old_x, old_y, old_h, cv, w_old if cv else 0.0, frame_dt)   # where the drawn car goes on its own
+    ex, ey, eh = tx - px, ty - py, math.remainder(th - ph, math.tau)
+    if ex * ex + ey * ey > 9.0 or abs(eh) > 0.9:
+        dr[u] = [w, 0.0, 0.0, 0.0]                                     # a real jump (teleport, respawn, reversing start): snap
+        c.x, c.y, c.h = tx, ty, th
+        return
+    k = 1.0 - math.exp(-frame_dt / GLIDE_TAU)
+    c.x, c.y, c.h = px + ex * k, py + ey * k, ph + eh * k
+    dr[u] = [w, ex * (1.0 - k), ey * (1.0 - k), eh * (1.0 - k)]
+
+
 def worker_count():
     try:
         n = int(os.environ.get("SK242_WORKERS", ""))
@@ -469,6 +543,8 @@ class TrafficProc:
         self.report_t = 0.0
         self.handoffs = 0
         self.authoritative = {}
+        self.dr = {}                 # uid -> [turn rate, x, y, heading error still to blend in]: dead reckoning between worker ticks
+        self.sent_dt = 0.0
         self.pown, self.pproxy, self.psync = {}, {}, {}      # walkers in the workers: pid -> worker, pid -> the game's Ped, pid -> (mode, hp, x, y) last seen
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
@@ -568,6 +644,7 @@ class TrafficProc:
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
         self.authoritative.clear()
+        self.dr.clear()
         self.pown.clear()
         self.pproxy.clear()
         self.psync.clear()
@@ -644,6 +721,7 @@ class TrafficProc:
         for p in self.pproxy.values():
             p.remote = False
         self.authoritative.clear()
+        self.dr.clear()
         self.pown.clear()
         self.pproxy.clear()
         for w in self.ws:
@@ -777,13 +855,7 @@ class TrafficProc:
                 self.dt_acc += coast
                 self.wait_ms = 0.0
                 if coast > 0.0:
-                    cos_ = math.cos
-                    sin_ = math.sin
-                    for c in cur:
-                        cv = -2.2 if c.rev > 0 else c.v
-                        if cv:
-                            c.x += cos_(c.h) * cv * coast
-                            c.y += sin_(c.h) * cv * coast
+                    _glide(cur, self.dr, coast, dt)
                     if PEDS_ON and self.pproxy:
                         psync = self.psync
                         for pid, p in self.pproxy.items():
@@ -796,7 +868,9 @@ class TrafficProc:
                                     psync[pid] = (p.mode, p.hp, p.x, p.y)
                 return True
         prev_acc = self.dt_acc
+        frame_dt = dt
         dt, self.dt_acc = dt + self.dt_acc, 0.0
+        step_dt, self.sent_dt = self.sent_dt, dt                 # the reply below answers the step sent last time
         if n > 1 and self.frame_i == 0:
             self.sh.edges = fx + np.linspace(-300.0, 300.0, n + 1)[1:-1]        # start round the player, before any car is given an owner
         live = set()
@@ -824,6 +898,7 @@ class TrafficProc:
         for u in kills_all:
             self.by_uid.pop(u, None)
             self.authoritative.pop(u, None)
+            self.dr.pop(u, None)
             wi = self.owner.pop(u, None)
             if wi is not None:
                 kills[wi].add(u)
@@ -879,6 +954,7 @@ class TrafficProc:
                         self.by_uid[u] = c
                     else:
                         old_x, old_y, old_h = c.x, c.y, c.h
+                        old_z = (c.gz, c.pitch, c.roll)
                         if u in self.authoritative:
                             c.x, c.y, c.h = self.authoritative[u]
                     if type(vals) is tuple:
@@ -887,22 +963,14 @@ class TrafficProc:
                         setters = _SETTERS
                         for i, v in vals:                         # direct C slot write for changed fields
                             setters[i](c, v)
+                    prev_auth = self.authoritative.get(u)
                     self.authoritative[u] = c.x, c.y, c.h
-                    # Bring the 1-step-delayed worker pose up to the current display timestamp and smoothly
-                    # damp small steering/braking residuals so cars glide without 17 Hz sawtooth snap-back jitter.
-                    if existed and prev_acc > 0.0:
-                        lag = min(prev_acc, 0.08) + c.pending_dt
-                        cv = -2.2 if c.rev > 0 else c.v
-                        if cv:
-                            c.x += math.cos(c.h) * cv * lag
-                            c.y += math.sin(c.h) * cv * lag
-                        dx_, dy_ = c.x - old_x, c.y - old_y
-                        if dx_ * dx_ + dy_ * dy_ < 9.0:
-                            c.x = old_x + dx_ * 0.45
-                            c.y = old_y + dy_ * 0.45
-                            dh_ = (c.h - old_h + math.pi) % math.tau - math.pi
-                            if abs(dh_) < 0.7:
-                                c.h = old_h + dh_ * 0.45
+                    if existed:
+                        _reckon(self.dr, u, c, prev_auth, step_dt, min(prev_acc + frame_dt, 0.12) + c.pending_dt,
+                                old_x, old_y, old_h, frame_dt)
+                        _settle(self.dr[u], c, old_z, frame_dt)
+                    else:
+                        self.dr.pop(u, None)
                     self.owner[u] = wi
                     new_ids.add(u)
                     keep.append(c)
