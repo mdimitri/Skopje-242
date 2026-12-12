@@ -156,63 +156,121 @@ _RAIN_DROPS = tuple((
 ) for i in range(36))
 
 
-_RAIN3D = tuple((((i * 2654435761) & 0xFFFF) / 65535.0, (((i * 2246822519) ^ 0x1F1F) & 0xFFFF) / 65535.0,
-                (((i * 3266489917) ^ 0x77) & 0xFFFF) / 65535.0, 0.55 + 1.1 * (((i * 40503) & 0xFF) / 255.0)) for i in range(1400))
-
-
+_RAIN_N = 6000                                                  # drops in the static GPU mesh; rain intensity picks how many are alive
+_RAIN_VS = """#version 330
+in vec3 vertexPosition;      // per-drop random seed (h1, h2, h3)
+in vec2 vertexTexCoord;      // x: 0 head / 1 tail, y: -1 / +1 side of the streak
+in vec4 vertexColor;         // r: speed factor, g: variation, b: alive threshold
+uniform mat4 mvp;
+uniform vec4 box;            // centre x, centre z, half size, base y
+uniform vec4 par;            // top (m), fall speed (m/s), phase (s), streak length (m)
+uniform vec4 wind;           // wind x, wind z, rain 0..1, pixel width in NDC y
+uniform vec2 view;           // viewport w, h
+out float vA;
+void main() {
+    float sp = 0.55 + 1.1 * vertexColor.r;
+    float v = vertexColor.g;
+    float w2 = 2.0 * box.z;
+    vec3 s = vertexPosition;
+    float y = box.w + par.x - mod(s.z * par.x + par.z * par.y * sp, par.x);
+    float drift = 0.5 + 1.1 * fract(s.y * 5.1 + s.z * 3.3);
+    float x0 = box.x - box.z, z0 = box.y - box.z;
+    float x = x0 + mod(s.x * w2 - x0 + par.z * wind.x * drift * sp, w2);
+    float z = z0 + mod(s.y * w2 - z0 + par.z * wind.y * drift * sp, w2);
+    vec3 head = vec3(x, y, z);
+    // the streak follows the real velocity: fall + wind, so it is exact in every view, including straight down
+    vec3 vel = vec3(wind.x * drift, -par.y, wind.y * drift) * sp;
+    vec3 tail = head - vel / par.y * par.w * sp * (0.7 + 0.6 * v);
+    vec4 ph = mvp * vec4(head, 1.0), pt = mvp * vec4(tail, 1.0);
+    vec4 p = vertexTexCoord.x < 0.5 ? ph : pt;
+    // a hair-thin quad in screen space
+    vec2 a = ph.xy / max(ph.w, 0.01), b = pt.xy / max(pt.w, 0.01);
+    vec2 d = (b - a) * view;
+    vec2 n = normalize(vec2(-d.y, d.x) + vec2(1e-5)) * (wind.w) / view * 2.0;
+    p.xy += n * vertexTexCoord.y * p.w;
+    bool alive = vertexColor.b < wind.z;
+    float fade = 0.35 + 0.9 * v;
+    vA = alive ? (v < 0.9 ? min(1.0, fade) : 1.0) : 0.0;
+    gl_Position = alive ? p : vec4(2.0, 2.0, 2.0, 1.0);
+}
+"""
+_RAIN_FS = """#version 330
+in float vA;
+uniform vec4 col;
+out vec4 finalColor;
+void main() { finalColor = vec4(col.rgb, col.a * vA); }
+"""
+_RAIN_GPU = {"model": None, "shader": None, "ok": None}
 _RAIN_STATE = {"t": None, "ph": 0.0}
 
 
-_R_ARR = np.array(_RAIN3D, dtype=np.float64)                  # the same drops as columns: h1, h2, h3, speed
-_R_V = (_R_ARR[:, 0] * 13.7 + _R_ARR[:, 1] * 7.3) % 1.0           # per-drop brightness / streak-length variation
-_R_SL = 0.5 + 1.1 * ((_R_ARR[:, 1] * 5.1 + _R_ARR[:, 2] * 3.3) % 1.0)   # per-drop wind slant factor
+def _rain_gpu_init():
+    import gl3d
+    g = _RAIN_GPU
+    g["ok"] = False
+    n = _RAIN_N
+    rng = np.random.default_rng(242)
+    seed = rng.random((n, 3)).astype(np.float32)
+    spd, var, thr = rng.random(n), rng.random(n), (np.arange(n) + 0.5) / n
+    pos = np.repeat(seed, 6, axis=0)
+    corner = np.array([(0, -1), (0, 1), (1, -1), (0, 1), (1, 1), (1, -1)], np.float32)
+    uv = np.tile(corner, (n, 1))
+    col = np.repeat(np.stack([spd * 255, var * 255, thr * 255, np.full(n, 255.0)], 1), 6, axis=0).astype(np.uint8)
+    g["model"] = gl3d.make_model(pos, uv, col)
+    sh = rl.load_shader_from_memory(_RAIN_VS, _RAIN_FS)
+    if g["model"] is None or not rl.is_shader_valid(sh):
+        return
+    g["shader"] = sh
+    g["loc"] = {k: rl.get_shader_location(sh, k) for k in ("box", "par", "wind", "view", "col")}
+    g["model"].materials[0].shader = sh
+    g["ok"] = True
+
+
+def _setv(sh, loc, vals):
+    rl.set_shader_value(sh, loc, rl.ffi.new("float[%d]" % len(vals), list(vals)),
+                        rl.SHADER_UNIFORM_VEC4 if len(vals) == 4 else rl.SHADER_UNIFORM_VEC2)
 
 
 def draw_rain3d(cam, ground_y, t, rain, dark):
-    """Rain as real 3D streaks falling straight down in a box that wraps around the view focus: perspective (they fan out from the
-    vanishing point when looking down), camera motion and speed all come from the world, in every view (top-down, chase, cabin)."""
+    """GPU rain: one static mesh of 6000 camera-facing hairline streaks; the vertex shader wraps every drop through a box that
+    follows the view focus, so there is no per-frame Python per drop. Drops fall from camera height to the ground, so from
+    above they rush toward the lens and fan out from the nadir in true perspective."""
+    g = _RAIN_GPU
+    if g["ok"] is None:
+        _rain_gpu_init()
+    if not g["ok"]:
+        return
     import raylib as RL
     tx, tz = cam.target.x, cam.target.z
     dist = math.sqrt((cam.position.x - tx) ** 2 + (cam.position.y - cam.target.y) ** 2 + (cam.position.z - tz) ** 2)
-    half = min(260.0, max(22.0, dist * 0.85))                  # street cameras: a small box around the car; top-down: wide
-    # Keep the rain volume over the ego's elevation in every camera, including roofs and top view.
-    base_y = cam.target.y
-    top = 22.0
-    n = min(len(_RAIN3D), int((420 + 700 * rain) * (0.5 + 0.5 * min(1.0, 60.0 / max(60.0, half)) ** 0.5)))
-    fall = 19.0 + 6.0 * rain                                   # faster: the speed of each drop is this times its own 0.55..1.65
-    slant = -1.6 - 1.2 * rain                                    # a little wind, in world metres per second
+    top_view = dist > 60.0
+    half = min(260.0, max(22.0, dist * 0.85))
+    base_y = cam.target.y - 1.0
+    top = min(90.0, max(22.0, cam.position.y - base_y)) if top_view else 22.0
+    fall = 19.0 + 6.0 * rain
+    wx = 0.0 if top_view else -1.6 - 1.2 * rain
     st = _RAIN_STATE
     dt_ = 0.0 if st["t"] is None else max(0.0, min(0.1, t - st["t"]))
     st["t"] = t
-    if dist > 60.0:                                              # top-down: rain falls straight; it stays world-fixed as the ego moves
-        slant = 0.0
-    st["ph"] += dt_
-    ln = 1.0 + 0.05 * dist + 0.6 * rain                         # metres a drop travels while the shutter is open
+    st["ph"] = (st["ph"] + dt_) % 3600.0
+    ln = (1.0 + 0.05 * dist + 0.6 * rain) * (0.55 if dist > 60.0 else 1.0)
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
-    a = int(min(235, (120 + 120 * rain) * (1.0 - 0.15 * dark)))
-    x0, z0 = tx - half, tz - half
-    w2 = 2.0 * half
+    a = min(0.8, (0.3 + 0.4 * rain) * (1.0 - 0.15 * dark))
+    # alive fraction: the same density law as before, scaled to the box area so the top view is not a blizzard or a desert
+    frac = (0.12 + 0.12 * rain) if not top_view else (0.16 + 0.2 * rain)
+    sh = g["shader"]
+    loc = g["loc"]
+    _setv(sh, loc["box"], (tx, tz, half, base_y))
+    _setv(sh, loc["par"], (top, fall, st["ph"], ln))
+    _setv(sh, loc["wind"], (wx, 0.0, frac, 1.15 if not top_view else 1.0))
+    _setv(sh, loc["view"], (float(rl.get_screen_width()), float(rl.get_screen_height())))
+    _setv(sh, loc["col"], (r_c / 255.0, g_c / 255.0, b_c / 255.0, a))
     rl.begin_mode_3d(cam)
     RL.rlSetTexture(0)
     RL.rlDisableDepthMask()
-    RL.rlBegin(RL.RL_LINES)
-    RL.rlColor4ub(r_c, g_c, b_c, a)
-    v3 = RL.rlVertex3f
-    c4 = RL.rlColor4ub
-    h1, h2, h3, sp = _R_ARR[:n, 0], _R_ARR[:n, 1], _R_ARR[:n, 2], _R_ARR[:n, 3]          # the whole drop field in one array pass
-    v_ = _R_V[:n]
-    ys = base_y + top - (h3 * top + st["ph"] * fall * sp) % top
-    sls = slant * _R_SL[:n]
-    xs = x0 + (h1 * w2 - x0 + t * sls * sp) % w2             # world-fixed columns wrap around the ego; ego motion moves past the rain
-    zs = z0 + (h2 * w2 - z0) % w2
-    xe = xs - sls * ln * sp / fall
-    ye = ys + ln * sp * (0.7 + 0.6 * v_)
-    al = np.where(v_ < 0.9, np.minimum(255, (a * (0.35 + 0.9 * v_)).astype(np.int64)), np.minimum(255, int(a * 1.35)))
-    for al_, x, y, z, x2, y2 in zip(al.tolist(), xs.tolist(), ys.tolist(), zs.tolist(), xe.tolist(), ye.tolist()):
-        c4(r_c, g_c, b_c, al_)
-        v3(x, y, z)
-        v3(x2, y2, z)
-    RL.rlEnd()
+    rl.rl_disable_backface_culling()
+    rl.draw_model(g["model"], rl.Vector3(0, 0, 0), 1.0, rl.WHITE)
+    rl.rl_enable_backface_culling()
     RL.rlEnableDepthMask()
     rl.end_mode_3d()
 
