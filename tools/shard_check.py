@@ -45,6 +45,7 @@ def run(path, n, frames, target, npeds, drive=0.0):
     fx, fy, dt = 0.0, 0.0, 1 / 30
     for _ in range(target):                                   # the game starts with a crowd of cars the workers have never heard of
         tr.spawn(fx, fy, 0, 400)
+    ages = []
     cars_n, vs, stand, close, hand, wms, pms, pstat = [], [], [], 0, 0, [], [], []
     for f in range(frames):
         fx += drive * dt                                      # the player drives east
@@ -58,10 +59,13 @@ def run(path, n, frames, target, npeds, drive=0.0):
             while tp.pending and not all(x.stash is not None or x.conn.poll() for x in tp.ws):
                 time.sleep(0.0005)
             before = dict(tp.owner)
+            sent = tp.sent_at
             if not tp.step(dt, fx, fy, [], ped.list if ped else [], None):
                 raise SystemExit("workers failed")
             hand += sum(1 for u, o in tp.owner.items() if before.get(u, o) != o)
-            wms.append(tp.ms)
+            if tp.sent_at != sent and sent:
+                ages.append((time.perf_counter() - sent) * 1000)
+                wms.append(tp.ms)
         else:
             t0 = time.perf_counter()
             tr.update(dt, fx, fy, [], ped.list if ped else [], None)
@@ -98,6 +102,10 @@ def run(path, n, frames, target, npeds, drive=0.0):
         assert len(pids) == len(set(pids)), "duplicate pedestrians"
         print(f"   peds {m([a for a, _b, _c in pstat]):.0f} (in workers {m([b for _a, b, _c in pstat]):.0f}), walking speed {m([c for _a, _b, c in pstat]):.2f}, "
               f"main-thread Peds.update+post {m(pms):.2f} ms")
+    for label, samples in (("simulation", wms), ("dispatch interval", ages)):
+        if samples:
+            samples.sort()
+            print(f"   {label} ms p95 {samples[int(.95 * len(samples))]:.2f} p99 {samples[int(.99 * len(samples))]:.2f}")
     print(f"workers={n}: cars {m(cars_n):.0f}  mean v {m(vs):.2f}  standing {100 * m(stand):.1f}%  close pairs {close}  "
           f"owner changes {hand}  worker ms {m(wms):.2f}")
 

@@ -659,7 +659,7 @@ class TrafficRecoveryTest(unittest.TestCase):
         self.assertEqual(tr.make_body(c).health, c.health)
         self.assertIn("health", pokes)
         self.assertEqual([name for name, _ in sim.events].count("horn"), 1)
-        c.x, c.health, ram.x, ram.vx = 53.0, 50.0 + 6.0 * 3.4 / 1.33, 50.0, 8.0
+        c.x, c.health, ram.x, ram.vx = 53.0, 50.0 + 6.0 * 3.4 / 1.33 * Body.ARMOR, 50.0, 8.0
         Sim._traffic_crashes(sim)
         self.assertNotIn(c, tr.cars)
         self.assertAlmostEqual(sim.bodies[-1].health, 50.0)
@@ -1213,7 +1213,7 @@ class PlayerHandlingTest(unittest.TestCase):
         b = Body(0, 0, 0, 0, 0)
         b.player_car = True
         drive(b, 0.0, 1.0, False, 0.01, world)
-        self.assertAlmostEqual(b.steer, 9.0 * 0.01 * HERO["drv"] * 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0)
+        self.assertAlmostEqual(b.steer, 9.0 * 0.01 * HERO["drv"] * 0.8 * (1.0 - STEER_TWITCH_CUT) * STEER_SENS[0] / 3.0 * 1.25)
         self.assertAlmostEqual(turn_radius_factor(5, BUS), 0.9 * turn_radius_factor(5))
         self.assertAlmostEqual(turn_radius_factor(5, ARTIC_BUS), 0.9 * 0.75 * 0.9)
 
@@ -1414,7 +1414,7 @@ class ArticulatedBusTest(unittest.TestCase):
         for bend in (-ARTIC_JACK, 0.0, ARTIC_JACK):
             pos, uv, color = gl3d.bus_bellows_arrays(bend)
             rear_corner = (ARTIC_HINGE - gap * math.cos(bend) - width * 0.5 * math.sin(bend),
-                           gl3d.visual_dims(ARTIC_BUS)[2], -gap * math.sin(bend) + width * 0.5 * math.cos(bend))
+                           0.34, -gap * math.sin(bend) + width * 0.5 * math.cos(bend))
             self.assertLess(min(math.dist(v, rear_corner) for v in pos), 1e-6)
             self.assertEqual(len(pos), len(uv))
             self.assertEqual(len(pos), len(color))

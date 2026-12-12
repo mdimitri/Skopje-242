@@ -218,21 +218,39 @@ class _KerbGrid(_HedgeGrid):
                         g.setdefault((cx, cy), []).append(segment)
 
 
+class _WallTiles:
+    """Lazy 256 m pages of the same clipped wall segments used by the main process."""
+    def __init__(self, tiles):
+        self.tiles = tiles
+        self.cache = {}
+
+    def get(self, cell):
+        key = cell[0] // 16, cell[1] // 16
+        page = self.cache.get(key)
+        if page is None:
+            data = self.tiles.get(key)
+            page = pickle.loads(zlib.decompress(data)) if data else {}
+            if len(self.cache) >= 64:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[key] = page
+        return page.get(cell)
+
+
 class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
 
-    def __init__(self, path, progress=None, on_part=None, lean=False):
-        """lean: only what the road graph and the ground heights need (no buildings, chunks, collision grids): a worker's copy."""
+    def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True):
+        """lean: worker graph, terrain and lazy wall collision tiles."""
         gc_was = gc.isenabled()
         gc.disable()                                       # half a million long-lived objects: the collector only slows the read (3.3 s -> 1.6 s)
         try:
-            self._init(path, progress, on_part, lean)
+            self._init(path, progress, on_part, lean, navigation)
         finally:
             if gc_was:
                 gc.enable()
 
-    def _init(self, path, progress, on_part, lean):
+    def _init(self, path, progress, on_part, lean, navigation):
         self._ground_y_cache = {}
         self._ground_y_prev = {}
         self._road_surface_cache = {}
@@ -289,6 +307,22 @@ class World:
         self.load_times = {"pickles": _t - _t0, "terrain": time.perf_counter() - _t}
         self.crossings = CrossingMap(getattr(self, "xwalks", ()), getattr(self, "junction_cores", ()))
         _t = time.perf_counter()
+        self.turn_paths = {}
+        self.crossings.links = {}
+        nav = os.path.join(path, "navigation.pkl")
+        if navigation and os.path.isfile(nav):
+            with open(nav, "rb") as f:
+                self.crossings.links, self.turn_paths, conflicts = pickle.load(f)
+                self.turn_conflicts = conflicts
+                if lean:
+                    self.cg = 16.0
+                    self.median_cells, tiles = pickle.load(f)
+                    self.cgrid = _WallTiles(tiles)
+        elif lean:
+            with open(os.path.join(path, "buildings.pkl"), "rb") as f:
+                self.buildings = pickle.load(f)["buildings"]
+            self._build_collision(lambda *_: None, walls_only=True)
+            del self.buildings
         if not lean:
             self._build_collision(lambda f, note="": P(0.6 + 0.2 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
@@ -382,7 +416,7 @@ class World:
         return res
 
     # ---- static collision: building footprints (edges) + trees/lamps (circles) in hashed grids
-    def _build_collision(self, P):
+    def _build_collision(self, P, walls_only=False):
         self.cg = 16.0
         g = {}
         cg = self.cg
@@ -443,6 +477,8 @@ class World:
             if bi % 300 == 0:
                 P(0.8 * bi / max(nb, 1), f"building collision {bi}/{nb}")
         self.cgrid = g
+        if walls_only:
+            return
         th = self.th
         P(0.8, "trees")
         ta = np.asarray(self.trees, np.float64).reshape(-1, 4)

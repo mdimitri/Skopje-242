@@ -4,6 +4,7 @@ import math
 import zlib
 from collections import Counter
 from pathlib import Path
+import numpy as np
 from PIL import Image, ImageDraw
 
 from shapely import STRtree
@@ -130,8 +131,8 @@ class TileMesh(Mesh):
         for part in polys(shape):
             clipped = part.intersection(self.bounds)
             super().poly(clipped, y, col, lit)
-            if hasattr(self, "surface") and y in (0, 0.125, 0.145, 0.155):
-                height = round((y + 0.06) * 100)
+            if hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155)):
+                height = None if callable(y) else round((y + 0.06) * 100)
                 ox, oy = self.surface_origin
                 def pixels(ring):
                     return [(int((x - ox) * 2), int((z - oy) * 2)) for x, z in ring.coords]
@@ -144,7 +145,15 @@ class TileMesh(Mesh):
                     draw.polygon([(x - x0, z - y0) for x, z in outer], fill=1)
                     for hole in polygon.interiors:
                         draw.polygon([(x - x0, z - y0) for x, z in pixels(hole)], fill=0)
-                    self.surface.paste(height, (x0, y0, x1 + 1, y1 + 1), mask)
+                    # Curb ramps use a height function. Sample only covered pixels,
+                    # so AI and wheel contacts see the same incline as the mesh.
+                    fill = height
+                    if callable(y):
+                        rows, cols = np.nonzero(np.asarray(mask))
+                        values = np.zeros((mask.height, mask.width), dtype=np.uint8)
+                        values[rows, cols] = np.rint(6 + 100 * y(ox + (cols+x0+.5)/2, oy + (rows+y0+.5)/2))
+                        fill = Image.fromarray(values)
+                    self.surface.paste(fill, (x0, y0, x1 + 1, y1 + 1), mask)
 
     def wall_ring(self, coords, y0, y1, col):
         cut = LineString(coords).intersection(self.bounds)

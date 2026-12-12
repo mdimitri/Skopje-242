@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 98
+VERSION = 99
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -3032,8 +3032,10 @@ def main():
         if not tot:
             frac((k + 1) / len(parts), name)
     json.dump({"version": VERSION, "sizes": sizes, "stages": globals().get("STAGE_FPS")}, open(os.path.join(tmp, "manifest.json"), "w"))
+    import subprocess
+    phase("baking navigation")
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bake_navigation.py"), tmp], check=True)
     phase("baking compounds")
-    import subprocess                                    # police stations / barracks layout, baked with the world (same for every player)
     cmd = [sys.executable, os.path.join(ROOT, "tools", "bake_compounds.py"), "--world", tmp, "--src", a.src]
     if os.path.isdir(a.out):
         cmd += ["--reuse-from", a.out]

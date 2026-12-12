@@ -60,7 +60,7 @@ LIST = [
     # ---- Junctions
     P("appr", "Junctions", "Approach zone (m)", 24.0, 8.0, 60.0, 1.0, "Traffic.APPR: where cars sort out who goes first", "actors.Traffic.APPR"),
     P("claim_lead", "Junctions", "Claim look-ahead (s)", 1.4, 0.0, 5.0, 0.1, "Traffic.CLAIM_LEAD: extra time to ask for the junction", "actors.Traffic.CLAIM_LEAD"),
-    P("clog_min", "Junctions", "Clogged after (game min)", 30.0, 2.0, 120.0, 1.0, "Traffic.CLOG_MIN: no new spawns feed a junction jammed this long", "actors.Traffic.CLOG_MIN"),
+    P("clog_seconds", "Junctions", "Clogged after (seconds)", 8.0, 2.0, 120.0, 1.0, "Traffic.CLOG_SECONDS: no new spawns feed a junction jammed this long", "actors.Traffic.CLOG_SECONDS"),
     P("stop_buffer", "Junctions", "Stop-line buffer (m)", 3.0, 0.5, 8.0, 0.25, "driving.SIGNAL_STOP_BUFFER (read by the traffic code)", "actors.SIGNAL_STOP_BUFFER"),
 
     # ---- Signals

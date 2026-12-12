@@ -28,10 +28,14 @@ a = ap.parse_args()
 
 w = World(a.world)
 rng = random.Random(a.seed)
-sim = actors.Sim(w, rng, a.cars, a.peds) if a.cars else None
-peds = sim.peds if sim else actors.Peds(w, rng, target=a.peds)
+import signals
+sim = actors.Sim(w, rng, a.cars, a.peds)
+sim.traffic.signals = sim.lights = signals.Signals(w)
+peds = sim.peds
 fx = fy = 0.0
 for _ in range(a.peds * 4):
+    if len(peds.list) >= a.peds:
+        break
     peds.spawn(fx, fy, 0, 300)
 dt = 1 / 30
 win = int(a.window / dt)
@@ -43,36 +47,40 @@ hist = Counter()
 speeds = []
 ev = lambda *x, **k: None
 for k in range(steps):
-    if sim:
+    sim.lights.update(dt)
+    if a.cars:
         sim.traffic.update(dt, fx, fy, [], peds.list, None)
     peds.update(dt, fx, fy, [], ev)
     if k % win == 0:
         walkers = [p for p in peds.list if p.mode == "walk"]
         for p in walkers:
-            m = mark.get(id(p))
+            if getattr(p, "signal_wait", False):
+                hist["signal_wait"] += 1
+                streak.pop(p.pid, None)
+                continue
+            m = mark.get(p.pid)
             if m and math.hypot(p.x - m[0], p.y - m[1]) < 0.6 and (k - m[2]) >= win:
-                streak[id(p)] = streak.get(id(p), 0) + 1
-                if streak[id(p)] < 2:                             # one slow window is a pause (a signal, a queue); two in a row is stuck
+                streak[p.pid] = streak.get(p.pid, 0) + 1
+                if streak[p.pid] < 2:                             # one slow window is a pause (a signal, a queue); two in a row is stuck
                     continue
                 key = (round(p.x), round(p.y))
-                stuck_ids[id(p)] = (p.x, p.y, bool(p.walk_route), p.e, getattr(p, "walk_blocked", 0.0))
+                stuck_ids[p.pid] = (p.x, p.y, bool(p.walk_route), p.e, getattr(p, "walk_blocked", 0.0))
                 hist["stuck"] += 1
                 e = w.edges[p.e]
                 tx, ty, _ = peds._place(p)
-                sig = w.crossings.wait_for_signal(p.x, p.y, tx, ty, None) if hasattr(w.crossings, "wait_for_signal") else False
                 cause = ("route" if p.walk_route else "ground" if not w.pedestrian_ground(p.x, p.y)
                          else "target_blocked" if not w.pedestrian_ground(tx, ty) else "wall" if actors.crosses_wall(w, p.x, p.y, tx, ty)
-                         else "signal?" if sig else "other")
+                         else "traffic" if p.traffic_stall else "other")
                 hist[cause] += 1
                 if cause == "other" and hist[cause] < 6:
                     near = [q for q in peds.list if q is not p and math.hypot(q.x - p.x, q.y - p.y) < 1.2]
                     print("  other:", round(p.x), round(p.y), "d to target", round(math.hypot(tx - p.x, ty - p.y), 2), "near", len(near),
                           "sv", round(p.vx, 2), round(p.vy, 2), "mode", p.mode, "bridge", e["bridge"])
         for q in walkers:
-            m = mark.get(id(q))
+            m = mark.get(q.pid)
             if not (m and math.hypot(q.x - m[0], q.y - m[1]) < 0.6):
-                streak.pop(id(q), None)
-        mark = {id(p): (p.x, p.y, k) for p in walkers}
+                streak.pop(q.pid, None)
+        mark = {p.pid: (p.x, p.y, k) for p in walkers}
         hist["checks"] += len(walkers)
     if k % 30 == 0:
         speeds.extend(math.hypot(p.vx, p.vy) for p in peds.list if p.mode == "walk" and (p.vx or p.vy))

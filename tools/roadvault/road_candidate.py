@@ -601,6 +601,23 @@ def pedestrian_geometry(edges, layout, walks, asphalt, bounds, refuges, sidewalk
         b = terminals[b_way][int(b_side == "right")]
         links.append(stroke(LineString([a, b]), 2.1))
     cut_throughs = polygonal(unary_union(cuts).intersection(bounds).difference(asphalt))
+    # Close short gaps from isolated inferred ramps to an existing sidewalk.
+    # Do not bridge a road or median, even where the opposite pavement is nearer.
+    if layout.get("source") == "osm-topology" and not sidewalk.is_empty:
+        for ends in terminals.values():
+            for end in ends:
+                point = Point(end)
+                if sidewalk.distance(point) <= 1.35 or refuges.distance(point) < 0.4:
+                    continue
+                target = shapely.shortest_line(point, sidewalk)
+                if target.length > 3.5:
+                    continue
+                a, b = map(np.asarray, target.coords)
+                delta = (b - a) / target.length
+                patch = stroke(LineString([a + delta * 0.4, b + delta * 0.35]), 1.8)
+                if (bounds.covers(patch) and patch.disjoint(asphalt) and patch.disjoint(divider)
+                        and patch.disjoint(refuges)):
+                    links.append(patch)
     routes = polygonal(unary_union(links).intersection(bounds).difference(asphalt))
     curb = curb.union(cut_throughs.buffer(0.32, quad_segs=ARC).difference(asphalt).difference(sidewalk))
     curb = unary_union(polys(curb.difference(routes).difference(cut_throughs)))

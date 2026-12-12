@@ -73,6 +73,7 @@ BUILD = {
     "write world": TXT("strings.0064"),
     "write mesh blob": TXT("strings.0065"),
     "write world parts": TXT("strings.0066"),
+    "baking navigation": "Ги пресметувам свиоците и пешачките премини",
     "baking compounds": "Ги распоредувам комплексите",
     "furniture": "Улична опрема",
     "leisure": "Клупи, игралишта, терени",

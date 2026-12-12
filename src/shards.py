@@ -41,18 +41,16 @@ class Shards:
         stay = (xs >= lo - HYST) & (xs < hi + HYST)
         return np.where(stay, owner, new).astype(np.int32)
 
-    def ghost_for(self, xs, owner):
+    def ghost_for(self, xs, owner, extra=0.0):
         xs = np.asarray(xs, float)
         owner = np.asarray(owner, np.int32)
         out = [[] for _ in range(self.n)]
         if self.n == 1:
             return out
-        lo = np.concatenate(([-np.inf], self.edges))[owner]
-        hi = np.concatenate((self.edges, [np.inf]))[owner]
-        left = np.nonzero((xs - lo < MARGIN) & (owner > 0))[0]       # near the border with the shard to the west
-        right = np.nonzero((hi - xs < MARGIN) & (owner < self.n - 1))[0]
-        for i in left:
-            out[owner[i] - 1].append(int(i))
-        for i in right:
-            out[owner[i] + 1].append(int(i))
+        # Narrow strips can have more than one neighbour inside the horizon.
+        margin = MARGIN + extra
+        for i in range(self.n):
+            lo = self.edges[i-1] if i else -np.inf
+            hi = self.edges[i] if i < self.n-1 else np.inf
+            out[i] = np.flatnonzero((owner != i) & (xs >= lo - margin) & (xs <= hi + margin)).tolist()
         return out

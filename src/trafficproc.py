@@ -16,10 +16,10 @@ Anything the worker cannot do (it fails to start, raises, or dies) puts the cars
 are ordinary Car objects with the full state, so Traffic.update simply takes over.
 SK242_TRAFFIC_PROC=0 turns it off.
 
-With several fast cores the cars are sharded over n workers (SK242_WORKERS=n; default one per four logical CPUs, 1..4): vertical
+With several fast cores the cars are sharded over n workers (SK242_WORKERS=n; default two on eight or more logical CPUs, otherwise one): vertical
 strips of the map (shards.py), borders following the cars so each worker owns about N/n of them.  A car that crosses a border is
 handed to the next worker (the game moves its full state: kill at the old one, add at the new one, in the same frame).  Cars within
-GHOST_M of a border are also sent to the neighbour as read-only ghosts (Traffic.ghosts): they are seen by following, junction claims
+shards.MARGIN of a border are also sent to the neighbour as read-only ghosts (Traffic.ghosts): they are seen by following, junction claims
 and queues there but never stepped or counted.  A new car is only spawned by the worker whose strip it lies in (Traffic.owns), and
 each worker's target is the share of the spawn ring its strip covers."""
 import gc
@@ -47,7 +47,6 @@ POSITION = (SYNC.index("x"), SYNC.index("y"))
 VEL = SYNC.index("v")
 MAX_CATCHUP = 0.1
 REPLY_TIMEOUT = 5.0
-GHOST_M = 60.0
 DISPATCH_MIN_S = 0.033                                       # decoupled AI dispatch (~30 Hz max); cars & remote peds coast smoothly at 60-120+ Hz between ticks
 
 
@@ -175,7 +174,7 @@ def _inspect(tr, by_uid, req):
         edges.add(c.e)
         e = tr.w.edges[c.e]
         nodes.update((e["a"], e["b"]))
-    out["junctions"] = {str(n): {"jam_min": _ser(tr.jam.get(n)), "clogged": n in tr.clogged,
+    out["junctions"] = {str(n): {"jam_seconds": _ser(tr.jam.get(n)), "clogged": n in tr.clogged,
                                  "approach": _ser(list(tr.appr.get(n, ())))}
                         for n in nodes}
     out["queue"] = {str(k): _ser(v) for k, v in tr.queue.items() if k[0] in edges}
@@ -293,6 +292,15 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             for u in [u for u in ghost_objs if u not in live_g]:
                 del ghost_objs[u]
             tr.ghosts = gset
+            for u, _ in (*adds, *msg["ghosts"]):
+                obj = by_uid.get(u) or ghost_objs.get(u)
+                if obj is None:
+                    continue
+                if obj.claim:
+                    tr.exit_claims[obj] = (*obj.claim[:3], tr.t + obj.claim[3])
+                else:
+                    tr.exit_claims.pop(obj, None)
+                obj.blk = by_uid.get(obj.blocker_uid) or ghost_objs.get(obj.blocker_uid)
             sim.aggro = msg["aggro"]
             sim.clock.hour, sim.clock.speed = msg["hour"], msg["cspeed"]
             sim.trains.closed = msg["closed"]
@@ -300,21 +308,26 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             sim.view_rect = msg.get("view")
             tr.signals.t, tr.signals.pre = msg["sig_t"], msg["sig_pre"]
             bl = []
-            for k, (x, y, h, vx, vy, kind, trh, air, service, out, az) in enumerate(msg["bodies"]):
+            for k, (x, y, h, vx, vy, kind, trh, air, service, out, az, wheel, tra, exploded, player, driven) in enumerate(msg["bodies"]):
                 b = bodies.get(k)
                 if b is None:
                     b = bodies[k] = actors.Body(0.0, 0.0, 0.0)             # a whole Body (the walkers read many of its fields)
                 b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out = x, y, h, vx, vy, kind, trh, air, service, out
                 b.az = az
-                b.exploded, b.player_car = False, False
+                b.wheel, b.tra, b.exploded, b.player_car = wheel, tra, exploded, player
+                b.ctl = True if driven else None
                 bl.append(b)
             pl = []
-            for k, (x, y, vx, vy, mode, gz, arch) in enumerate(msg["peds"]):
+            for k, (pid, x, y, vx, vy, mode, gz, arch) in enumerate(msg["peds"]):
+                if pid in pd_by:
+                    continue
                 p = peds.get(k)
                 if p is None:
                     p = peds[k] = actors.Ped.__new__(actors.Ped)
                 p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch = x, y, vx, vy, mode, gz, arch
+                p.pid, p.remote = pid, True
                 pl.append(p)
+            pd.neighbors = pl
             wk = None
             if msg["walker"] is not None:
                 wk = actors.Walker.__new__(actors.Walker)
@@ -337,7 +350,9 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                     snap = {k: (list(v) if type(v) is list else v) for k, v in d.items() if k != "remote"}
                     psent[q.pid] = snap
                     pst.append((q.pid, dict(snap)))
-                elif q.mode == old.get("mode") and q.hp == old.get("hp") and q.pose == old.get("pose") and q.vault_path is None and old.get("vault_path") is None:
+                elif (q.mode == old.get("mode") and q.hp == old.get("hp") and q.pose == old.get("pose") and q.vault_path is None and old.get("vault_path") is None
+                      and q.walk_route == old.get("walk_route") and q.traffic_target == old.get("traffic_target")
+                      and q.traffic_wait == old.get("traffic_wait") and getattr(q, "signal_wait", False) == old.get("signal_wait", False)):
                     # Fast tuple path for steady walking pedestrians (avoids dict allocation & string keys)
                     qx, qy, qh, qvx, qvy, qa, qgz = q.x, q.y, q.h, q.vx, q.vy, q.anim, q.gz
                     qe, qd, qs, qside, qtr = q.e, q.d, q.s, q.side, q.traffic_run
@@ -370,9 +385,16 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             tr.stn.shoppers = []
             sim.peds.list.clear()
             out = []
+            owned_queue = {}
             for c in tr.cars:
                 if c in gset:
                     continue
+                if c.v < 0.5:
+                    key = c.e, c.d
+                    owned_queue[key] = owned_queue.get(key, 0) + 1
+                claim = tr.exit_claims.get(c)
+                c.claim = (*claim[:3], claim[3] - tr.t) if claim else None
+                c.blocker_uid = c.blk.uid if isinstance(c.blk, actors.Car) else None
                 st, old = _state(c), sent.get(c.uid)
                 if old is None or c.uid in pokes_u:
                     out.append((c.uid, st))
@@ -386,7 +408,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 sent[c.uid] = st
             if os.environ.get("SK242_WTIME"):
                 print(f"[w{wi}] traffic {(t_a - t0) * 1000:.1f} peds {(t_b - t_a) * 1000:.1f} rest {(time.perf_counter() - t_b) * 1000:.1f} n={len(pd.list)} uniq={len({q.pid for q in pd.list})} by={len(pd_by)} pa={len(msg.get('pa', ()))} pk={len(msg.get('pk', ()))}", flush=True)
-            conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, tr.queue,
+            conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, owned_queue,
                        (time.perf_counter() - t0) * 1000.0, pst, pgone))
         except Exception:  # noqa: BLE001
             conn.send(("err", traceback.format_exc()))
@@ -446,6 +468,7 @@ class TrafficProc:
         self.frame_i = 0
         self.report_t = 0.0
         self.handoffs = 0
+        self.authoritative = {}
         self.pown, self.pproxy, self.psync = {}, {}, {}      # walkers in the workers: pid -> worker, pid -> the game's Ped, pid -> (mode, hp, x, y) last seen
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
@@ -544,6 +567,7 @@ class TrafficProc:
         self.sh = shards.Shards(self.n)
         self.padds = [[] for _ in range(self.n)]
         self.pkills = [[] for _ in range(self.n)]
+        self.authoritative.clear()
         self.pown.clear()
         self.pproxy.clear()
         self.psync.clear()
@@ -619,6 +643,7 @@ class TrafficProc:
             self.report(f"[traffic] falling back to in-process traffic for good: {why} ({len(self.fails)} failures in {self.RESTART_WINDOW:.0f} s)")
         for p in self.pproxy.values():
             p.remote = False
+        self.authoritative.clear()
         self.pown.clear()
         self.pproxy.clear()
         for w in self.ws:
@@ -717,6 +742,14 @@ class TrafficProc:
                 padds[new].append((p.pid, dict(p.__dict__)))
                 pown[p.pid] = new
 
+    def _snapshot(self, c):
+        pose = self.authoritative.get(c.uid)
+        if pose is None:
+            return _state(c)
+        state = list(_state(c))
+        state[POSITION[0]], state[POSITION[1]], state[SYNC.index("h")] = pose
+        return tuple(state)
+
     def step(self, dt, fx, fy, bodies, peds, walker):
         """In place of Traffic.update.  -> False when the workers are gone (the caller runs Traffic.update itself)."""
         if not self.ok:
@@ -747,7 +780,7 @@ class TrafficProc:
                     cos_ = math.cos
                     sin_ = math.sin
                     for c in cur:
-                        cv = c.v
+                        cv = -2.2 if c.rev > 0 else c.v
                         if cv:
                             c.x += cos_(c.h) * cv * coast
                             c.y += sin_(c.h) * cv * coast
@@ -790,6 +823,7 @@ class TrafficProc:
         kills = [set() for _ in ws]
         for u in kills_all:
             self.by_uid.pop(u, None)
+            self.authoritative.pop(u, None)
             wi = self.owner.pop(u, None)
             if wi is not None:
                 kills[wi].add(u)
@@ -827,7 +861,8 @@ class TrafficProc:
                         p.mode = "gone"                                      # the worker dropped it (far away / sealed in): out of the list below
                         self._drop(pid)
                 ws[wi].ms = w_ms
-                queue.update(q)
+                for key, count in q.items():
+                    queue[key] = queue.get(key, 0) + count
                 pre_all.update(pre)
                 shop_all.extend(shop)
                 despawned += desp
@@ -844,17 +879,20 @@ class TrafficProc:
                         self.by_uid[u] = c
                     else:
                         old_x, old_y, old_h = c.x, c.y, c.h
+                        if u in self.authoritative:
+                            c.x, c.y, c.h = self.authoritative[u]
                     if type(vals) is tuple:
                         _set(c, vals)                             # new to the game (or poked): the whole state
                     else:
                         setters = _SETTERS
                         for i, v in vals:                         # direct C slot write for changed fields
                             setters[i](c, v)
+                    self.authoritative[u] = c.x, c.y, c.h
                     # Bring the 1-step-delayed worker pose up to the current display timestamp and smoothly
                     # damp small steering/braking residuals so cars glide without 17 Hz sawtooth snap-back jitter.
                     if existed and prev_acc > 0.0:
-                        lag = min(prev_acc, 0.08)
-                        cv = c.v
+                        lag = min(prev_acc, 0.08) + c.pending_dt
+                        cv = -2.2 if c.rev > 0 else c.v
                         if cv:
                             c.x += math.cos(c.h) * cv * lag
                             c.y += math.sin(c.h) * cv * lag
@@ -876,12 +914,15 @@ class TrafficProc:
                         new_ids.add(u)
             for u in self.by_uid.keys() - new_ids:
                 del self.by_uid[u]
+                self.authoritative.pop(u, None)
                 self.owner.pop(u, None)
             # A reply describes the previous step. Keep newer game-side damage and contact changes visible.
             for u, field, value in self.pokes:
                 c = self.by_uid.get(u)
                 if c is not None:
                     setattr(c, field, value)
+                    if field in ("x", "y", "h"):
+                        self.authoritative[u] = c.x, c.y, c.h
             tr.cars[:] = keep                                     # same list object: anyone holding it sees the new cars
             tr.queue = queue
             tr.despawned = despawned
@@ -910,26 +951,47 @@ class TrafficProc:
             if self.frame_i % 15 == 1:
                 self.sh.rebalance(xs)
                 self._update_shares(fx, fy)
+            edges_t = tuple(float(e) for e in self.sh.edges)
             new = self.sh.assign(xs, own)
+            # Put competing approaches under one authority near the stop line.
+            # Use a common graph anchor even for short links in a signal complex.
+            for i, c in enumerate(cars):
+                e = tr.w.edges[c.e]
+                if c.claim:
+                    node = c.claim[1]
+                elif e["len"] - c.s <= tr.APPR:
+                    node = e["b"] if c.d == 1 else e["a"]
+                    if node not in tr.junctions:
+                        continue
+                else:
+                    continue
+                root = tr.junction_complex.get(node, node)
+                anchor = tr.w.edges[tr._node_edges[root][0]]
+                ax = anchor["pts"][0 if anchor["a"] == root else -1][0]
+                if abs(xs[i] - ax) <= tr.APPR:
+                    new[i] = _assign1(edges_t, ax)
             for i in np.nonzero(new != own)[0].tolist():          # across a border: the car moves to the next worker
                 c, u = cars[i], cars[i].uid
                 kills[int(own[i])].add(u)
-                adds[int(new[i])].append((u, _state(c)))
+                adds[int(new[i])].append((u, self._snapshot(c)))
                 self.owner[u] = int(new[i])
                 self.handoffs += 1
-            for wi, idx in enumerate(self.sh.ghost_for(xs, new)):
-                ghosts[wi] = [(cars[i].uid, _state(cars[i])) for i in idx]
+            for wi, idx in enumerate(self.sh.ghost_for(xs, new, extra=tr.APPR)):
+                ghosts[wi] = [(cars[i].uid, self._snapshot(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
-        bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az) for b in bodies]
+        bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
+               b.wheel, b.tra, b.exploded, b.player_car, b.ctl is not None) for b in bodies]
         # Workers already hold their own remote peds in pd.list; only send local peds + remote peds near a shard border!
         if PEDS_ON and n > 1 and edges_t:
-            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
-                  if p.mode in actors.TRAFFIC_PED_MODES and (not p.remote or any(abs(p.x - e_) < 22.0 for e_ in edges_t))]
+            # Cover the full prediction radius even at a moving ownership boundary.
+            halo = tr.APPR + shards.HYST + 5.0 + (max((c.v for c in cars), default=0.0) + 5.0) * 2.4
+            pl = [(p.pid, p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
+                  if p.mode in actors.TRAFFIC_PED_MODES and (not p.remote or any(abs(p.x - e_) < halo for e_ in edges_t) or self.pown.get(p.pid) != _assign1(edges_t, p.x))]
         elif PEDS_ON:
-            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
+            pl = [(p.pid, p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds
                   if p.mode in actors.TRAFFIC_PED_MODES and not p.remote]
         else:
-            pl = [(p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds if p.mode in actors.TRAFFIC_PED_MODES]
+            pl = [(p.pid, p.x, p.y, p.vx, p.vy, p.mode, p.gz, p.arch) for p in peds if p.mode in actors.TRAFFIC_PED_MODES]
         wk = (walker.x, walker.y, walker.vx, walker.vy, walker.health, walker.az) if walker is not None else None
         for u, field, value in self.pokes:
             wi = self.owner.get(u)

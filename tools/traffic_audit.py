@@ -1,5 +1,5 @@
 """Traffic audit on a built world: drives the game's own Sim (traffic + buses + lights + pedestrians) around a district and
-counts the faults a player would notice, only for vehicles within VIEW m of the centre that have not ghosted for GHOST_QUIET s.
+counts the faults a player would notice, for vehicles within VIEW m of the centre, including forced recovery.
   overlap   two vehicles' true boxes (no padding) interpenetrate by more than 0.05 m (car/car, car/bus)
   redrun    a vehicle's front crosses its approach signal's mapped stop line while the signal shows red, at >= 0.8 m/s
   runover   a vehicle moving at >= 1.5 m/s drives through a walking pedestrian
@@ -21,11 +21,13 @@ import multiprocessing as mp
 import os
 import random
 import sys
+import time
+import statistics
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from traffic_study import HOODS      # noqa: E402  (same hoods as the study)
 
-VIEW, GHOST_QUIET = 85.0, 10.0
+VIEW = 85.0
 PARTIZANSKI = {"Franklin Ruzvelt": (-1219, -368), "8-mi Septemvri": (-1930, -500),
                "Kliment Ohridski": (-211, -93), "Ljubljanska": (-3124, -718)}
 
@@ -82,10 +84,14 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
     T.audit_stops = {}
     upd = T.update
     T.update = lambda d, fx, fy, bodies, peds, walker=None: upd(d, fx, fy, bodies, peds, None)      # the idle player is no obstacle
-    ghost_at = {}                      # id(car) -> last time it was ghosting
+    _KEEP.clear()
+    observed, walking, recovering = {}, set(), set()
+    flow = collections.Counter()
+    step_ms, waits, crossing_starts = [], [], {}
+    longest = 0
     ov_open, rr_state, ro_open = {}, {}, {}
     standing = collections.defaultdict(float)
-    out = dict(overlap=[], redrun=[], runover=[], jam=[], uturn=[], loop=[], wrongway=[], oncoming=[], speeding=[],
+    out = dict(recovery=[], lost=[], release=[], overlap=[], redrun=[], runover=[], jam=[], uturn=[], loop=[], wrongway=[], oncoming=[], speeding=[],
                tailgate=[], boxblock=[], boxstop=[], openstop=[])
     yaw = collections.defaultdict(lambda: collections.deque(maxlen=48))        # unwrapped heading, every 0.25 s for 12 s
     flagged = collections.defaultdict(float)                                   # (kind, car) -> time of the last report
@@ -97,6 +103,8 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
         e0 = world.edges[c.e]
         turn, x, y = c.turn, c.x, c.y
         ok = orig_next(c)
+        if ok and clock[0] >= warm and math.hypot(x - cx, y - cy) < VIEW:
+            flow["edge_transitions"] += 1
         if abs(turn) > T.UTURN and math.hypot(x - cx, y - cy) < VIEW and clock[0] > warm:
             near = [o for o in T.cars if o is not c and math.hypot(o.x - x, o.y - y) < 30.0] + \
                    [b for b in sim.bodies if b.speed >= 0.3 and math.hypot(b.x - x, b.y - y) < 30.0]    # parked cars do not move into the turn
@@ -120,15 +128,61 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
         t = k * dt
         lights.update(dt)
         clock[0] = t
+        start = time.perf_counter()
         sim.update(dt, inp, 1)
         if t < warm:
             continue
+        step_ms.append(1000 * (time.perf_counter() - start))
+        present = {_aid(c): c for c in T.cars}
+        visible = {key: c for key, c in present.items() if math.hypot(c.x-cx, c.y-cy) < VIEW}
+        flow["vehicle_ticks"] += len(visible)
+        if len(step_ms) > 1:
+            flow["entries"] += len(visible.keys() - observed.keys())
+        for key in observed.keys() - visible.keys():
+            if key not in present:
+                out["lost"].append(dict(t=t, edge=observed[key][0], stopped=standing[key]))
+            elif math.dist(observed[key][1:], (present[key].x, present[key].y)) > 8:
+                flow["discontinuities"] += 1
+            else:
+                flow["departures"] += 1
+            if standing[key]:
+                waits.append(standing[key])
+            standing.pop(key, None)
+        observed = {key: (c.e, c.x, c.y) for key, c in visible.items()}
+        active = {key for key, c in visible.items() if c.ghost > 0}
+        for key in active - recovering:
+            out["recovery"].append(dict(t=t, edge=visible[key].e))
+        recovering = active
+        walkers = {p.pid for p in sim.peds.list if p.mode == "walk" and math.hypot(p.x-cx, p.y-cy) < VIEW}
+        flow["walker_ticks"] += len(walkers)
+        flow["walker_losses"] += len(walking - {p.pid for p in sim.peds.list})
+        walking = walkers
+        for p in sim.peds.list:
+            if p.pid not in walkers:
+                continue
+            z = crossing_starts.get(p.pid)
+            if z is None and world.on_zebra(p.x, p.y):
+                z = world.crossings.nearest_zebra(p.x, p.y, 40)
+                if z:
+                    zx, zy, dx, dy, half, _ = z
+                    side = dx*(p.y-zy) - dy*(p.x-zx)
+                    if abs(side) >= half:
+                        crossing_starts[p.pid] = zx, zy, dx, dy, half, side
+                        flow["crossing_entries"] += 1
+            elif z and not world.on_zebra(p.x, p.y):
+                zx, zy, dx, dy, half, side = crossing_starts.pop(p.pid)
+                end = dx*(p.y-zy) - dy*(p.x-zx)
+                if side * end < 0 and abs(end) >= half and abs(dx*(p.x-zx) + dy*(p.y-zy)) <= 2:
+                    flow["crossing_completions"] += 1
+                else:
+                    flow["crossing_aborts"] += 1
+        for pid in crossing_starts.keys() - walkers:
+            del crossing_starts[pid]
+            flow["crossing_unresolved"] += 1
         veh = []                                         # (key, kind, x, y, h, v, label)
-        for c in T.cars:
-            if c.ghost > 0:
-                ghost_at[_aid(c)] = t
-            if math.hypot(c.x - cx, c.y - cy) < VIEW and t - ghost_at.get(_aid(c), -99.0) > GHOST_QUIET:
-                veh.append((_aid(c), c.kind, c.x, c.y, c.h, c.v, "car", c))
+        for key, c in visible.items():
+            assert 0 <= c.lidx < len(T.lanes_of(world.edges[c.e], c.d)), (t, c.e, c.d, c.lidx)
+            veh.append((key, c.kind, c.x, c.y, c.h, c.v, "car", c))
         for b in sim.bodies:
             if b.exploded or math.hypot(b.x - cx, b.y - cy) > VIEW:
                 continue
@@ -233,13 +287,17 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
                 red = red_distance is not None and -2.5 < red_distance < 45.0
                 if v[5] < 0.3 and not red:
                     standing[v[0]] += 1.0
+                    flow["non_signal_stop_seconds"] += 1
+                    longest = max(longest, standing[v[0]])
                     if standing[v[0]] == 25.0:
                         out["jam"].append(dict(t=round(t, 1), x=round(c.x), y=round(c.y), cls=e["cls"], rem=round(e["len"] - c.s), edge=c.e,
                                                reason=T.audit_stops.get(c), next=c.nxt,
                                                blk=type(c.blk).__name__ if c.blk is not None else None, rev=c.rev > 0))
                 else:
                     if standing[v[0]] >= 25.0:
-                        out["jam"].append(dict(t=round(t, 1), x=round(v[2]), y=round(v[3]), freed_after=standing[v[0]]))      # how long it took to get going again
+                        out["release"].append(dict(t=round(t, 1), x=round(v[2]), y=round(v[3]), freed_after=standing[v[0]]))      # how long it took to get going again
+                    if standing[v[0]]:
+                        waits.append(standing[v[0]])
                     standing[v[0]] = 0.0
         # --- traffic law checks, one pass per 0.25 s
         if k % 5 == 0:
@@ -293,7 +351,18 @@ def run(world, osm_dir, name, cx, cy, cars=90, hour=11.0, aggro=1, secs=240, war
                     if state[(tag, key)] == threshold:
                         out[tag].append(dict(t=round(t, 1), x=round(v[2], 1), y=round(v[3], 1), edge=c.e, direction=c.d,
                                              rem=round(e["len"] - c.s, 1), reason=reason, next=c.nxt, turn=round(c.turn, 2)))
-    return dict(name=name, cars=cars, secs=secs, counts={k: len(v) for k, v in out.items()}, **out)
+    flow["open_jams"] = sum(s >= 25 for s in standing.values())
+    flow["longest_stop"] = longest
+    flow["crossing_unresolved"] += len(crossing_starts)
+    waits.extend(s for s in standing.values() if s)
+    if waits:
+        flow["stop_p95_s"] = sorted(waits)[math.ceil(.95 * len(waits))-1]
+    if flow["vehicle_ticks"]:
+        flow["overlaps_per_1000_car_minutes"] = round(len(out["overlap"]) * 60000 / (dt * flow["vehicle_ticks"]), 2)
+    if len(step_ms) >= 2:
+        quantiles = statistics.quantiles(step_ms, n=100, method="inclusive")
+        flow.update(dict(sim_p95_ms=round(quantiles[94], 2), sim_p99_ms=round(quantiles[98], 2)))
+    return dict(name=name, cars=cars, secs=secs, seed=seed, flow=dict(flow), counts={k: len(v) for k, v in out.items()}, **out)
 
 
 _W = {}
@@ -317,4 +386,4 @@ if __name__ == "__main__":
         for r in pool.imap(_job, jobs):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
             f.flush()
-            print(r["name"], r["counts"], flush=True)
+            print(r["name"], r["counts"], r["flow"], flush=True)

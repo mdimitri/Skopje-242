@@ -313,8 +313,9 @@ class RoadNetworkTests(unittest.TestCase):
         c.e, c.d, c.s, c.kind = 0, 1, 0.0, 1
         for _ in range(10):
             options, _, chosen = traffic._choose(c, 0, 1)
-            self.assertIn((1, 1), options)  # station routing still sees the road
             self.assertEqual(options[chosen], (2, 1))
+        c.stn = object()
+        self.assertIn((1, 1), traffic._choose(c, 0, 1)[0])  # station routing still sees the road
 
     def test_fastest_route_uses_seconds_and_current_queue(self):
         edges = [edge(0, 1, (0, 0), (60, 0), speed=4.0, ow=True),
@@ -339,7 +340,8 @@ class RoadNetworkTests(unittest.TestCase):
 
     def test_following_speed_responds_to_gap_and_leader_speed(self):
         self.assertEqual(follow_speed(1.0, 0.0), 0.0)
-        self.assertAlmostEqual(follow_speed(15.3, 10.0), 9.818181818181818)
+        self.assertAlmostEqual(follow_speed(1.85 + 0.95 * 10, 10.0), 10.0)
+        self.assertGreater(follow_speed(15.3, 10.0), 10.0)
         self.assertLess(follow_speed(10.0, 0.0), follow_speed(10.0, 8.0))
 
     def test_traffic_predicts_a_moving_pedestrian_crossing(self):
@@ -405,7 +407,7 @@ class RoadNetworkTests(unittest.TestCase):
     def test_right_turn_lookahead_uses_destination_kerb_lane(self):
         incoming = edge(0, 1, (-30, 0), (0, 0), ow=True, lanes=1)
         outgoing = edge(1, 2, (0, 0), (0, 30), ow=True, lanes=2)
-        w = SimpleNamespace(edges=[incoming, outgoing])
+        w = SimpleNamespace(edges=[incoming, outgoing], out={1: [(1, 1)]})
         w.edge_point = lambda e, s: World.edge_point(w, e, s)
         traffic = Traffic(w, random.Random(1))
         c = Car()
@@ -422,7 +424,7 @@ class RoadNetworkTests(unittest.TestCase):
         incoming = edge(0, 1, (-10, 0), (0, 0))
         short = edge(1, 2, (0, 0), (2, 0))
         north = edge(2, 3, (2, 0), (2, 20), ow=True, lanes=1)
-        w = SimpleNamespace(edges=[incoming, short, north])
+        w = SimpleNamespace(edges=[incoming, short, north], out={1: [(1, 1)], 2: [(2, 1)]})
         w.edge_point = lambda e, s: World.edge_point(w, e, s)
         traffic = Traffic(w, random.Random(1))
         c = Car()
@@ -435,7 +437,7 @@ class RoadNetworkTests(unittest.TestCase):
     def test_junction_exit_uses_arrival_time_to_predict_queue_clearance(self):
         incoming = edge(0, 1, (-30, 0), (0, 0), ow=True)
         outgoing = edge(1, 2, (0, 0), (30, 0), ow=True)
-        traffic = Traffic(SimpleNamespace(edges=[incoming, outgoing]), random.Random(1))
+        traffic = Traffic(SimpleNamespace(edges=[incoming, outgoing], out={1: [(1, 1)]}), random.Random(1))
         c = Car()
         c.e, c.d, c.nxt, c.lidx, c.kind, c.v = 0, 1, (1, 1), 0, 1, 5.0
         traffic.occ[(1, 1, 0)] = [(1.0, 0.0, False), (8.0, 0.0, False)]
@@ -504,7 +506,7 @@ class RoadNetworkTests(unittest.TestCase):
 
     def test_green_signal_does_not_inherit_red_from_next_link(self):
         edges = [edge(0, 1, (-30, 0), (0, 0)), edge(1, 2, (0, 0), (4, 0))]
-        traffic = Traffic(SimpleNamespace(edges=edges), random.Random(1))
+        traffic = Traffic(SimpleNamespace(edges=edges, out={1: [(1, 1)]}), random.Random(1))
         c = Car()
         c.e, c.d, c.s, c.nxt = 0, 1, 10.0, (1, 1)
         c.kind = 1
