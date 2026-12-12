@@ -1098,9 +1098,23 @@ class World:
                 return (float(trees[r0, 2]), int(trees[r0, 3]))
         return (3.0, 0)
 
+    def has_tree(self, x, y):
+        """True when (x, y) is a real row of self.trees (a prop collider that is not a tree must never shed or fell one)."""
+        trees = getattr(self, "trees", None)
+        if trees is None or not len(trees):
+            return False
+        self.tree_info(x, y)                         # builds the x index
+        tx, order = self._tree_x_idx
+        tr = self.trees
+        lo = int(np.searchsorted(tx, tx.dtype.type(x), side="left"))
+        hi = int(np.searchsorted(tx, tx.dtype.type(x), side="right"))
+        return hi > lo and bool((tr[order[lo:hi], 1] == tr.dtype.type(y)).any())
+
     def tree_hit(self, e, impact, nx, ny):
         """A car runs into a tree (impact in m/s): the first real hit strips its leaves ("shed"), a later hard one fells it ("fall")."""
         k, now = (e[0], e[1]), time.monotonic()
+        if not self.has_tree(e[0], e[1]):
+            return None
         st = self.tree_state.get(k)
         if st is None:
             if impact > 2.5:
@@ -1169,6 +1183,8 @@ class World:
                 tree = True
         else:
             tree = False
+        if tree and len(getattr(self, "trees", ())) and not self.has_tree(e[0], e[1]):
+            tree = False                                # a tall pole / mast is not a tree: no fallen tree model, no leaves
         if e[4] - e[3] <= 5.0:
             hgt = e[4] - e[3]
         else:

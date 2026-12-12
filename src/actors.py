@@ -941,7 +941,7 @@ def collide_static(p, world):
                 cx += nx * pen
                 cy += ny * pen
                 vn = p.vx * nx + p.vy * ny
-                tree = tr >= 0.45 and hi - lo > 4.0
+                tree = tr >= 0.45 and hi - lo > 4.0 and (not hasattr(world, "has_tree") or world.has_tree(tx, ty))   # only a real tree row: a box or pole must not shed leaves / conjure a tree
                 light = hi - lo < 3.5                              # benches, bins, junk: knocked over by any real touch
                 sign = 0.08 < tr < 0.2 and hi - lo < 4.6           # traffic signs go down at a slow touch too
                 road_fixture = sign or (tr < 0.45 and hi - max(lo, world.ground_y(tx, ty) - 0.3) > 5.0)
