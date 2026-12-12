@@ -566,7 +566,7 @@ class Renderer:
         """Shadow of the real mesh: every vertex slid along the sun direction down onto the ground plane (a shear), drawn flat dark.
         Depth writes stay on, so where limbs / body / trailer overlap the shadow is not darkened twice."""
         sx, sz, k = self._sh_k
-        a = int(a * k)
+        a = int(a * (0.4 + 0.6 * k)) if k > 0.0 else 0
         if a <= 0 or m is None:
             return
         gx = gz = 0.0                                          # the road under the actor may climb: shadow lands on its tilted plane, not a level one (a level plane cut through ramps / bridge approaches as zebra stripes)
@@ -2333,7 +2333,7 @@ class Renderer:
                 lean = ex[0] if ex else 0.0
                 M = rigid_mat(x, y, z, h, lean, 0.0)
                 if ped is hero_shadow and frame != 2:
-                    self._proj_shadow(pm, M, ex[1], 60)
+                    self._proj_shadow(pm, M, ex[1], 120)
                 if pm.meshCount == 1:
                     draw_mesh(pm.meshes[0], pm.materials[0], M)
                 else:
