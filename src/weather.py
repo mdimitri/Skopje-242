@@ -275,9 +275,20 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     rl.end_mode_3d()
 
 
+_BOW = ((255, 70, 60), (255, 150, 50), (255, 225, 80), (110, 215, 110), (70, 160, 255), (110, 90, 235), (180, 100, 220))
+
+
+def _bow_color(u):
+    """Spectrum colour at u in 0..1 (red outside, violet inside)."""
+    f = min(max(u, 0.0), 1.0) * (len(_BOW) - 1)
+    i = min(int(f), len(_BOW) - 2)
+    k = f - i
+    return [_BOW[i][j] + (_BOW[i + 1][j] - _BOW[i][j]) * k for j in range(3)]
+
+
 def draw_rainbow(cam, hour, dark, rain, cloud, wetness):
-    """Draw a faint depth-tested rainbow after a wet daytime rain clears."""
-    if rain > 0.02 or cloud > 0.32 or wetness < 0.42 or dark > 0.20:
+    """Wide soft depth-tested rainbow (plus a faint reversed secondary bow) opposite the sun after a wet daytime rain clears."""
+    if rain > 0.02 or cloud > 0.32 or wetness < 0.30 or dark > 0.20:
         return
     import raylib as RL
     import sunshadow
@@ -285,27 +296,43 @@ def draw_rainbow(cam, hour, dark, rain, cloud, wetness):
     if elev < 0.16:
         return
     anti = np.array((-sun[0], -sun[1], -sun[2]), dtype=np.float64)
-    ref = np.array((0.0, 1.0, 0.0))
-    right = np.cross(anti, ref)
+    right = np.cross(anti, np.array((0.0, 1.0, 0.0)))
     right /= np.linalg.norm(right) + 1e-9
     up = np.cross(right, anti)
     center = np.array((cam.target.x, cam.target.y, cam.target.z), dtype=np.float64)
-    colors = ((255, 75, 58), (255, 160, 50), (255, 228, 70), (92, 207, 100),
-              (72, 152, 255), (90, 90, 230), (172, 92, 215))
-    radius, distance = math.radians(42.0), 520.0
+    fade = min(1.0, (wetness - 0.30) / 0.4) * min(1.0, (0.32 - cloud) / 0.15) * min(1.0, (elev - 0.16) / 0.15)
+    distance = 700.0
+    NA, NR = 90, 12
+    th = np.linspace(0.0, math.tau, NA + 1)
+    ring = right[None, :] * np.cos(th)[:, None] + up[None, :] * np.sin(th)[:, None]
     rl.begin_mode_3d(cam)
     RL.rlSetTexture(0)
-    RL.rlBegin(RL.RL_LINES)
-    for band, color in enumerate(colors):
-        RL.rlColor4ub(*color, int(62 * min(1.0, wetness)))
-        r = radius * (1.0 - band * 0.025)
-        for i in range(40):
-            a0, a1 = math.tau * i / 40, math.tau * (i + 1) / 40
-            p0 = anti * math.cos(r) + (right * math.cos(a0) + up * math.sin(a0)) * math.sin(r)
-            p1 = anti * math.cos(r) + (right * math.cos(a1) + up * math.sin(a1)) * math.sin(r)
-            for p in (p0, p1):
-                RL.rlVertex3f(*(center + p * distance).tolist())
+    RL.rlDisableDepthMask()
+    RL.rlDisableBackfaceCulling()
+    rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+    RL.rlBegin(RL.RL_TRIANGLES)
+    for r0, r1, peak, rev in ((39.5, 45.5, 0.75, False), (50.0, 55.0, 0.22, True)):
+        radii = np.radians(np.linspace(r0, r1, NR + 1))
+        pts = anti[None, None, :] * np.cos(radii)[None, :, None] + ring[:, None, :] * np.sin(radii)[None, :, None]
+        pts = center + pts * distance                      # (NA+1, NR+1, 3)
+        h = (pts[:, :, 1] - center[1]) / distance          # sky height of every vertex
+        edge = np.sin(np.linspace(0.0, math.pi, NR + 1)) ** 1.5
+        alpha = peak * fade * edge[None, :] * np.clip(h * 6.0 + 0.1, 0.0, 1.0)
+        cols = [_bow_color(1.0 - j / NR if rev else j / NR) for j in range(NR + 1)]
+        def vert(i, j):
+            c = cols[j]
+            RL.rlColor4ub(int(c[0]), int(c[1]), int(c[2]), int(255 * min(1.0, alpha[i, j])))
+            RL.rlVertex3f(*pts[i, j].tolist())
+        for i in range(NA):
+            if alpha[i].max() <= 0.004 and alpha[i + 1].max() <= 0.004:
+                continue
+            for j in range(NR):
+                for (ii, jj) in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j), (i + 1, j + 1), (i, j + 1)):
+                    vert(ii, jj)
     RL.rlEnd()
+    rl.end_blend_mode()
+    RL.rlEnableBackfaceCulling()
+    RL.rlEnableDepthMask()
     rl.end_mode_3d()
 
 
