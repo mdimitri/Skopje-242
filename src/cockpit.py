@@ -140,7 +140,8 @@ void main() {
         float d2 = drops(glassP, 41.0, 1.45, 0.11, 1.30);
         float d3 = drops(glassP, 68.0, 0.65, -0.09, 1.40);
         float d4 = microDrops(glassP, 108.0, 3.7) * 0.65 + microDrops(glassP, 156.0, 8.2) * 0.45;
-        wet = glass.y * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.22 * d4 + 0.045, 0.0, 1.15);
+        float rr = min(1.0, glass.y / 0.85);
+        wet = glass.y * (1.0 + 1.5 * rr * rr) * clamp(0.42 * d1 + 0.34 * d2 + 0.26 * d3 + 0.22 * d4 + 0.045, 0.0, 1.15);   // heavier rain: up to 2.5x the glass wetness
         wet *= min(wipe(p, 0.32), wipe(p, 0.64));
     }
 
