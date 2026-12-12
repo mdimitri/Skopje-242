@@ -560,12 +560,14 @@ class Present:
                 self._u_f[0] = keep
                 rl.set_shader_value(hsh, hloc["keep"], self._u_f, rl.SHADER_UNIFORM_FLOAT)
                 rl.begin_texture_mode(self.dof_rt)
+                rl.rl_disable_color_blend()      # alpha is the blur weight: blended, the old frames stayed as a ghost picture just beyond the focus
                 rl.begin_shader_mode(hsh)
                 rl.set_shader_value_texture(hsh, hloc["texture1"], depth_tex)
                 rl.draw_texture_pro(self.rt.texture, rl.Rectangle(0, 0, vw, -vh),
                                     rl.Rectangle(0, 0, self.dof_rt.texture.width, self.dof_rt.texture.height),
                                     rl.Vector2(0, 0), 0.0, rl.WHITE)
                 rl.end_shader_mode()
+                rl.rl_enable_color_blend()
                 rl.end_texture_mode()
                 # Pass 2: full-resolution sharp + FXAA + half-res bokeh composite
                 rl.clear_background(rl.BLACK)
