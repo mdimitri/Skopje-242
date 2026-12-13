@@ -44,6 +44,29 @@ import vehicles        # noqa: E402
 import world as W      # noqa: E402
 
 VIEW, DT = 140.0, 1.0 / 30.0
+
+WHY = {}                                                         # body id -> last limiting inputs of its controller (--why)
+if a.why:
+    import junctiongate, services, wanted                        # noqa: E402
+
+    def _rec(key, f, body_of):
+        def g(*args, **kw):
+            r = f(*args, **kw)
+            try:
+                WHY.setdefault(k_ if isinstance(k_ := body_of(args), tuple) else id(k_), {})[key] = (None if r is None else
+                    tuple(round(x, 1) if isinstance(x, float) else x for x in r) if isinstance(r, tuple) else round(r, 1) if isinstance(r, float) else r)
+            except Exception:
+                pass
+            return r
+        return g
+    junctiongate.gate = _rec("gate", junctiongate.gate, lambda a_: a_[1])
+    for mod in (transit, services, wanted):                      # road_control_speed(sim, x, y, ...): keyed by the position it was asked at
+        mod.road_control_speed = _rec("red", mod.road_control_speed, lambda a_: (round(a_[1], 1), round(a_[2], 1)))
+    transit.Transit._gap = _rec("gap", transit.Transit._gap, lambda a_: a_[1].body)
+    transit.Transit._swept_traffic_gap = _rec("swept", transit.Transit._swept_traffic_gap, lambda a_: a_[1])
+    transit.Transit._pedestrian_in_path = _rec("ped", transit.Transit._pedestrian_in_path, lambda a_: a_[1].body)
+    services.Services._gap = _rec("gap", services.Services._gap, lambda a_: a_[1])
+    wanted.Wanted._gap = _rec("gap", wanted.Wanted._gap, lambda a_: a_[1])
 cx, cy = (float(v) for v in a.at.split(","))
 wd = W.World(a.world)
 sim = actors.Sim(wd, random.Random(a.seed), 110, 110)
@@ -185,10 +208,34 @@ for k in range(n):
             if standing[key] > 20.0:
                 if key not in stuck20[cls]:                      # where and why: the nearest vehicle ahead
                     fx_, fy_ = math.cos(b.h), math.sin(b.h)
-                    ahead = min(((((o.x - b.x) * fx_ + (o.y - b.y) * fy_), abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_), vehicles.IDS[o.kind])
+                    ahead = min(((((o.x - b.x) * fx_ + (o.y - b.y) * fy_), abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_), vehicles.IDS[o.kind], o)
                                  for o in (*T.cars, *sim.bodies) if o is not b and 0 < (o.x - b.x) * fx_ + (o.y - b.y) * fy_ < 25
-                                 and abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_) < 4), default=None)
-                    stuck_at.append((cls, round(b.x), round(b.y), in_box(b.x, b.y), ahead and (round(ahead[0], 1), round(ahead[1], 1), ahead[2])))
+                                 and abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_) < 4), default=None, key=lambda r: r[0])
+                    info = None
+                    if ahead is not None:
+                        o = ahead[3]                             # what the vehicle ahead waits on: b itself means a mutual standoff
+                        ob = getattr(o, "blk", None)
+                        info = (round(ahead[0], 1), round(ahead[1], 1), ahead[2], "car" if isinstance(o, actors.Car) else "body",
+                                round(getattr(o, "stuck", -1), 1), "B" if ob is b else (vehicles.IDS[ob.kind] if ob is not None else None),
+                                round(math.remainder(getattr(o, "h", 0) - b.h, math.tau), 1))
+                    stuck_at.append((cls, round(b.x), round(b.y), in_box(b.x, b.y), info))
+                    if a.why:
+                        print("STUCK", cls, round(b.x, 1), round(b.y, 1), "info", info, "why", WHY.get(id(b)),
+                              "red", WHY.get((round(b.x, 1), round(b.y, 1)), {}).get("red"), flush=True)
+                        if ahead is not None and isinstance(ahead[3], actors.Car):
+                            o = ahead[3]                         # the car in front: why does it not move or ghost?
+                            print("  CAR", {k: (round(v, 2) if isinstance(v, float) else v) for k in ("e", "d", "s", "v", "stuck", "ghost", "rev", "turn", "nxt", "turnaround",
+                                                                                         "stn", "man", "shift", "avoid", "yld", "cool", "lidx", "claim")
+                                            if (v := getattr(o, k, "-")) != "-"},
+                                  "blk", type(o.blk).__name__, "queued", T._queued(o), "soft", o in T.soft,
+                                  "waitfor", type(T.waitfor.get(o)).__name__, "GHOST_TURN", T.GHOST_TURN, flush=True)
+                            seen_ = {o}
+                            while isinstance(getattr(o, "blk", None), actors.Car) and o.blk not in seen_:      # and down the chain it waits on
+                                o = o.blk
+                                seen_.add(o)
+                                print("   ->", vehicles.IDS[o.kind], round(o.x, 1), round(o.y, 1), "h", round(o.h, 2), "v", round(o.v, 2), "stuck", round(o.stuck, 1),
+                                      "ghost", round(o.ghost, 2), "soft", o in T.soft, "queued", T._queued(o), "turn", round(o.turn, 2), "blk", type(o.blk).__name__,
+                                      "e", o.e, "s", round(o.s, 1), "claim", getattr(o, "claim", None), flush=True)
                 stuck20[cls].add(key)
             if in_box(b.x, b.y):
                 s["box"] += DT

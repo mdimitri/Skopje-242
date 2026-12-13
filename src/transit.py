@@ -755,6 +755,10 @@ class Transit:
             off -= min(0.65, abs(turn) * 0.5)
             off = max(left + vehicles.HALF_W[b.kind] + 0.15, min(hw - vehicles.HALF_W[b.kind], off))
         err = _wrap(h_road - b.h) + math.atan2(1.2 * (off - lat), abs(vf) + 3.0)
+        if getattr(b, "backoff", 0.0) > 0:                         # nose to nose with someone: back off a bus length's bit
+            b.backoff -= dt
+            b.ctl = (0.5, 0.0, False)
+            return
         if bus.wait > 0:                                            # at a stop: doors open
             b.signal_turn(0, dt)
             bus.wait -= dt
@@ -811,6 +815,8 @@ class Transit:
             v = min(v, brake_speed(stop_at, 2.2))
         if crawl:
             v = min(v, 1.5)                                         # a post on each side: inch through
+        if v < 0.5 and junctiongate.standoff(self.sim, b, 2, dt):
+            b.bus_reverse, b.backoff = 2.0, 2.0                     # drive_body backs it up while both are set
         stopped = v < 0.5 and abs(vf) < 0.8
         thr = 0.0 if stopped else max(-1.0, min(1.0, (v - vf) * 0.5))
         b.ctl = (thr, max(-1.0, min(1.0, err * 1.6)), stopped)
