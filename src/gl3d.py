@@ -4825,7 +4825,8 @@ void main(){
   float grit = texture(texture1, q / 2.1).r - 0.5;
   float stain = texture(texture1, wall > 0.5 ? vec2((wp.x + wp.z) / 11.0, wp.y / 38.0) : wpos / 17.0).b;
   float fade = 1.0 - smoothstep(60.0, 160.0, gl_FragCoord.z / gl_FragCoord.w);   // detail only up close (far away it would shimmer)
-  float k = 1.0 + fade * (grit * 0.16 - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14));
+  float bk = colSpecular.b > 0.5 ? 1.0 : 0.5;                              // bump strength: brick full, every other finish half
+  float k = 1.0 + fade * (grit * 0.16 * bk - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14));
   vec3 c = base.rgb * k;
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
@@ -4837,15 +4838,15 @@ void main(){
     float mask = wall > 0.5 ? smoothstep(0.27, 0.53, l0) : 1.0;
     material = surfaceSample(uv / 4.0, wpos, family, mask * fade);
     materialBump = surfaceAmplitude(family);
-    c *= material.rgb * 2.0;
+    c *= mix(vec3(1.0), material.rgb * 2.0, bk);
   }
   {
     // normal map from the facade texture: dark mortar / frames / sills sit low, glazing is smooth and glossy, plaster and brick chalky
     float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
     float glass = (1.0 - smoothstep(0.16, 0.30, l0)) * wall;                              // dark glazing
     float hb = l0 + 0.5 * grit * 0.16;
-    vec3 nb = bumpN(wp, nrm, hb, 0.45 * (1.0 - glass));
-    if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump);
+    vec3 nb = bumpN(wp, nrm, hb, 0.45 * bk * (1.0 - glass));
+    if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump * bk);
     float rough = mix(0.88, 0.22, glass);
     rough = mix(rough, 0.75, (1.0 - wall) * 0.6);                                          // roofs: tile / metal sheet, a little sheen
     if (wetInfo.x > 0.005) {
@@ -4856,7 +4857,7 @@ void main(){
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     if (glass > 0.05) {
-      c = wetSheen(c, wp, nb, 0.35 + 0.4 * wetInfo.x, glass * (0.35 + 0.45 * wetInfo.x), fade);
+      c = wetSheen(c, wp, nb, 0.8 + 0.2 * wetInfo.x, glass * (0.85 + 0.15 * wetInfo.x), fade);   // glazing: sky + clouds mirrored like car glass, more at grazing angles
     } else if (wetInfo.x > 0.005 && wall < 0.5) {
       c = wetSheen(c, wp, nb, 0.15, wetInfo.x * 0.45, fade);
     }
@@ -4905,13 +4906,16 @@ _BUILD_SURFACE_FAMILIES = (4, 7, 6, 255, 1, 4, 255, 5, 1, 1, 4, 5, 4, 1, 1, 5, 7
 _EXPANDED_BUILD_FAMILIES = (4, 7, 6, 255, 23, 4, 255, 5, 23, 23, 4, 5, 4, 23, 12, 5, 7, 7, 7, 22)
 
 
+BRICK_MATS = (7, 15)                 # tools/build_world.py MAT_BRICK and the photo facades' "brkw": they keep the full bump
+
+
 def apply_building_detail(model, material):
     d = building_detail()
     if d is not None and model is not None:
         model.materials[0].shader = d[0]
         model.materials[0].maps[1].texture = d[1]
         model.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(
-            _BUILD_SURFACE_FAMILIES[material], _EXPANDED_BUILD_FAMILIES[material], 0, 255)
+            _BUILD_SURFACE_FAMILIES[material], _EXPANDED_BUILD_FAMILIES[material], 255 if material in BRICK_MATS else 0, 255)
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
         bind_lamp_maps(model.materials[0])

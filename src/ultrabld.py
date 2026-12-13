@@ -6,7 +6,7 @@ height and, per facade, colour bands and boxes (windows, glass, trim, balconies,
 its height.  Matching needs no world rebuild: the asset footprint, projected with geo.project, is laid over the world's
 per-building mesh records (chunk["lod"]: bbox + spans).  The matched spans are collapsed (degenerate triangles) and the Ultra
 mesh is appended to the same chunk/material arrays, which World.mesh_arrays then serves from memory (virtual offsets).
-Geometry is built in bulk with numpy; windows go to "glaz" and the rest of the facade pieces to MAT_KIT2, so the detail
+Geometry is built in bulk with numpy; windows, panes and doors go to "glaz" (always drawn) and the rest of the facade pieces to MAT_KIT2, so the detail
 setting and the far ring leave them out as they do for the procedural kit."""
 import glob
 import json
@@ -20,10 +20,12 @@ from geo import project
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(ROOT, "assets", "buildings")
 MAT_ROOF, MAT_SOLID, MAT_GLAZ, MAT_KIT2 = 2, 3, 17, 18      # tools/build_world.py material ids
+MAT_PLAS, MAT_CONCW, MAT_BRKW = 12, 13, 15                  # its photo-facade finishes (gl3d.surface_textures)
 PAINT_BASE = 0.88                                           # tools/build_world.py: kit colours are divided by it
 SUN = np.array([-0.45, 0.80, -0.40])
 SUN = SUN / np.linalg.norm(SUN)
-KIT_UV = (0.6, 0.2)                                         # plain cell of the "glaz" atlas, as build_world's kit uses
+KIT_UV = (0.6, 0.2)                                         # paint half of the "glaz" atlas (gl3d.surface_textures), as build_world's kit
+GLASS_UV = (0.25, 0.5)                                      # its glazing half: glossy by day, lit at night
 VIRTUAL = 1 << 44                                           # mesh offsets at and above this live in World._ultra_blobs
 
 
@@ -36,8 +38,8 @@ def _shade(nx, ny, nz):
 
 
 def load_assets(folder=DIR):
-    out = []
-    for fn in sorted(glob.glob(os.path.join(folder, "*.json"))):
+    out = {}
+    for fn in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
         try:
             with open(fn, encoding="utf-8") as f:
                 d = json.load(f)
@@ -46,8 +48,9 @@ def load_assets(folder=DIR):
             continue
         if not str(d.get("schema", "")).startswith("SkopjeTexturizer/buildings/"):
             continue
-        out += d.get("buildings") or []
-    return out
+        for b in d.get("buildings") or []:
+            out[b.get("id") or len(out)] = b                # the same building in several files: the later file wins
+    return list(out.values())
 
 
 def _frame(b):
@@ -109,10 +112,22 @@ class _Acc:
         return {m: tuple(np.concatenate(x) for x in v) for m, v in self.d.items()}
 
 
+def _finish(col):
+    """Wall colour -> (facade material, its texture's mean): red-brown = brick, dark grey = bare concrete, else plaster.
+    The building shader then gives them bump and roughness like the photo-fitted facades (gl3d.BUILD_FS)."""
+    r, g, b = (float(c) for c in col[:3])
+    if r > g + 25 and r > b + 30 and r < 215:
+        return MAT_BRKW, 0.80
+    if max(r, g, b) - min(r, g, b) < 18 and r < 120:
+        return MAT_CONCW, 0.80
+    return MAT_PLAS, 0.84
+
+
 def _walls(acc, ring, facs, h, base, bottom):
     """The fitted footprint extruded; each wall segment takes the colour bands (pieces) of the facade it lies on."""
     n = len(ring)
     a, b = ring, np.roll(ring, -1, 0)
+    run = 0.0
     for i in range(n):
         (ax, az), (bx, bz) = a[i], b[i]
         ln = math.hypot(bx - ax, bz - az)
@@ -145,13 +160,17 @@ def _walls(acc, ring, facs, h, base, bottom):
             bands = [(0.0, 1.0, (176, 170, 160))]
         lo_y = bottom
         sh = float(_shade(nx, 0.0, nz))
+        ua, ub = run, run + ln
+        run += ln
         for k, (v0, v1, col) in enumerate(bands):
             y0 = lo_y if k == 0 else base + v0 * h
             y1 = base + v1 * h if k < len(bands) - 1 else base + h
             if y1 <= y0:
                 continue
-            acc.quads(MAT_SOLID, np.array([[ax, y0, az]]), np.array([[bx, y0, bz]]), np.array([[bx, y1, bz]]), np.array([[ax, y1, az]]),
-                      np.array([col], np.float64) * sh)
+            mat, tb = _finish(col)
+            uv = np.array([[ua, y0], [ub, y0], [ub, y1], [ua, y0], [ub, y1], [ua, y1]], np.float32) / 4.0   # 4 m texture repeat
+            acc.quads(mat, np.array([[ax, y0, az]]), np.array([[bx, y0, bz]]), np.array([[bx, y1, bz]]), np.array([[ax, y1, az]]),
+                      np.array([col], np.float64) / tb * sh, uv)
 
 
 def _roof(acc, ring, h, base):
@@ -175,46 +194,83 @@ def _roof(acc, ring, h, base):
     Y0, Y1 = np.full(len(a), top), np.full(len(a), top + ph)
     c3 = lambda p, y: np.column_stack([p[:, 0], y, p[:, 1]])      # noqa: E731
     col = np.array([[150, 146, 140]], np.float64)
-    acc.quads(MAT_SOLID, c3(a, Y0), c3(b, Y0), c3(b, Y1), c3(a, Y1), col * _shade(nx, 0, nz)[:, None])
-    acc.quads(MAT_SOLID, c3(bi, Y0), c3(ai, Y0), c3(ai, Y1), c3(bi, Y1), col * _shade(-nx, 0, -nz)[:, None] * 0.9)
-    acc.quads(MAT_SOLID, c3(a, Y1), c3(b, Y1), c3(bi, Y1), c3(ai, Y1), np.repeat(col * float(_shade(0, 1, 0)), len(a), 0))
+    acc.quads(MAT_PLAS, c3(a, Y0), c3(b, Y0), c3(b, Y1), c3(a, Y1), col * _shade(nx, 0, nz)[:, None])
+    acc.quads(MAT_PLAS, c3(bi, Y0), c3(ai, Y0), c3(ai, Y1), c3(bi, Y1), col * _shade(-nx, 0, -nz)[:, None] * 0.9)
+    acc.quads(MAT_PLAS, c3(a, Y1), c3(b, Y1), c3(bi, Y1), c3(ai, Y1), np.repeat(col * float(_shade(0, 1, 0)), len(a), 0))
 
 
-def _elements(acc, b, facs, h, base):
-    """Every facade element as a box standing out of the wall: front, sides, top and underside (the back is in the wall)."""
+def _wall_hit(px, pz, nx, nz, ring, fallback):
+    """Distance along each element's facade normal from its point on the facade line to the fitted wall (the relief steps),
+    so the element sits on the wall the walls() pass actually drew: (N,) metres; fallback where no wall faces that way."""
+    A = ring
+    D = np.roll(ring, -1, 0) - A
+    L = np.maximum(np.hypot(D[:, 0], D[:, 1]), 1e-9)
+    snx, snz = D[:, 1] / L, -D[:, 0] / L                     # outward normals of the wall segments
+    den = nx[:, None] * D[None, :, 1] - nz[:, None] * D[None, :, 0]
+    ax, az = A[None, :, 0] - px[:, None], A[None, :, 1] - pz[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (ax * D[None, :, 1] - az * D[None, :, 0]) / den
+        sg = (ax * nz[:, None] - az * nx[:, None]) / den
+    ok = (np.abs(den) > 1e-9) & (sg >= -0.02) & (sg <= 1.02) & (np.abs(t) < 4.0) & \
+         (nx[:, None] * snx[None, :] + nz[:, None] * snz[None, :] > 0.5)
+    t = np.where(ok, t, np.inf)
+    k = np.argmin(np.abs(t), 1)
+    best = t[np.arange(len(t)), k]
+    return np.where(np.isfinite(best), best, fallback)
+
+
+def _elements(acc, b, facs, h, base, ring):
+    """Every facade element as a box on the wall: front, sides, top and underside (the back is in the wall).  The box stands on
+    the drawn wall (ray to the fitted footprint): recessed elements (negative surface offset) come forward to it, projecting
+    ones (balconies) reach out to their offset.  Glass (window panes = the darker trim inside a window, doors) samples the
+    glazing half of the "glaz" atlas: glossy in the building shader and lit at night; frames and the rest its paint half."""
     els = b.get("facade_elements") or []
     if not els:
         return
     by_i = {f["src"].get("index", k): f for k, f in enumerate(facs)}
+    wins = {}
+    for e in els:
+        if e.get("category") == "Window":
+            wins.setdefault((e.get("facade_index"), round(float(e.get("u", 0)), 4), round(float(e.get("v", 0)), 3)), e)
     rows = []
     for e in els:
         f = by_i.get(e.get("facade_index"))
         if f is None:
             continue
-        u = float(e.get("u", 0.5))
+        u, v = float(e.get("u", 0.5)), float(e.get("v", 0.5))
         rel = 0.0
         for s in f["src"].get("relief_sections") or ():
             if s.get("u0", 0) <= u <= s.get("u1", 1):
                 rel = float(s.get("offset_m", 0.0))
                 break
-        glass = e.get("category") == "Window"
-        rows.append((f["k"], u, float(e.get("v", 0.5)), float(e.get("width", 1)), float(e.get("height", 1)),
-                     max(0.03, float(e.get("depth", 0.05))), rel + float(e.get("surface_offset_m") or 0.0), *(e.get("color_rgb") or (150, 150, 150)), glass))
+        cat = e.get("category")
+        w, hh, dp = float(e.get("width", 1)), float(e.get("height", 1)), max(0.03, float(e.get("depth", 0.05)))
+        so = float(e.get("surface_offset_m") or 0.0)
+        win = wins.get((e.get("facade_index"), round(u, 4), round(v, 3)))
+        pane = cat == "Trim" and win is not None and w < float(win.get("width", 0)) and hh < float(win.get("height", 0))
+        glass = cat == "Door" or pane
+        if pane:
+            dp = max(dp, float(win.get("depth", 0.05)) + 0.015)  # just proud of its frame
+        out = max(dp, so + dp) if e.get("family") == "projection" else dp
+        rows.append((f["k"], u, v, w, hh, out, rel, *(e.get("color_rgb") or (150, 150, 150)), glass, cat == "Window"))
     if not rows:
         return
     R = np.array(rows, np.float64)
     G = np.array([facs[int(k)]["g"][0] + facs[int(k)]["g"][1] + (facs[int(k)]["g"][2], facs[int(k)]["g"][3]) for k in R[:, 0]])   # p0x p0z p1x p1z nx nz
-    u, v, w, hh, dp, off = R[:, 1], R[:, 2], R[:, 3], R[:, 4], R[:, 5], R[:, 6]
+    u, v, w, hh, dp, rel = R[:, 1], R[:, 2], R[:, 3], R[:, 4], R[:, 5], R[:, 6]
     col = R[:, 7:10] / PAINT_BASE
     glass = R[:, 10] > 0.5
+    frame = (R[:, 11] > 0.5) & ~glass
+    rest = ~glass & ~frame
     dx, dz = G[:, 2] - G[:, 0], G[:, 3] - G[:, 1]
     L = np.maximum(np.hypot(dx, dz), 1e-6)
     tx, tz = dx / L, dz / L
     nx, nz = G[:, 4], G[:, 5]
-    cx = G[:, 0] + dx * u + nx * off
-    cz = G[:, 1] + dz * u + nz * off
+    px, pz = G[:, 0] + dx * u, G[:, 1] + dz * u
+    off = _wall_hit(px, pz, nx, nz, ring, rel) + 0.01           # 1 cm off the wall: no z-fight with it
+    cx, cz = px + nx * off, pz + nz * off
     cy = base + v * h
-    y0, y1 = cy - hh / 2, cy + hh / 2
+    y0, y1 = np.maximum(cy - hh / 2, base + 0.02), cy + hh / 2
     hw = w / 2
 
     def P(s, o, y):                                          # along tangent s, out along the normal o, height y
@@ -227,14 +283,14 @@ def _elements(acc, b, facs, h, base):
              ((L0, R0, Rf, Lf), 0 * nx, -1, 0 * nz),         # underside
              ((L0, Lf, Lf1, L1), -tx, 0, -tz),               # left side
              ((Rf, R0, R1, Rf1), tx, 0, tz))                 # right side
-    for mat, m in ((MAT_GLAZ, glass), (MAT_KIT2, ~glass)):
+    for mat, m, uv in ((MAT_GLAZ, glass, GLASS_UV), (MAT_GLAZ, frame, KIT_UV), (MAT_KIT2, rest, KIT_UV)):   # trim/balconies: detail setting
         if not m.any():
             continue
         for (qa, qb, qc, qd), fx, fy, fz in faces:
             sh = _shade(np.broadcast_to(fx, m.shape)[m], fy, np.broadcast_to(fz, m.shape)[m])
             if fy < 0:
                 sh = np.full(int(m.sum()), 0.55)
-            acc.quads(mat, qa[m], qb[m], qc[m], qd[m], col[m] * np.reshape(sh, (-1, 1)), KIT_UV)
+            acc.quads(mat, qa[m], qb[m], qc[m], qd[m], col[m] * np.reshape(sh, (-1, 1)), uv)
 
 
 def mesh(b, world):
@@ -262,7 +318,7 @@ def mesh(b, world):
     acc = _Acc()
     _walls(acc, ring, facs, h, base, bottom)
     _roof(acc, ring, h, base)
-    _elements(acc, b, facs, h, base)
+    _elements(acc, b, facs, h, base, ring)
     return acc.out(), ring, h
 
 
