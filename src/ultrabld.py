@@ -1,13 +1,14 @@
-"""Ultra building models: photo-fitted buildings from assets/buildings/*.json (SkopjeTexturizer/buildings/v1) replace the
+"""Ultra building models: photo-fitted buildings from assets/buildings/**/*.json (SkopjeTexturizer/buildings/v1) replace the
 matching buildings of the world when it loads (Поставки > Графика > Модели на згради = Ултра, applied after a restart).
 
-Each asset building gives a lat/lon footprint, a "fitted" footprint with the wall steps (local metres, x east, z north), a
-height and, per facade, colour bands and boxes (windows, glass, trim, balconies, doors) placed by u along the facade and v up
-its height.  Matching needs no world rebuild: the asset footprint, projected with geo.project, is laid over the world's
-per-building mesh records (chunk["lod"]: bbox + spans).  The matched spans are collapsed (degenerate triangles) and the Ultra
-mesh is appended to the same chunk/material arrays, which World.mesh_arrays then serves from memory (virtual offsets).
-Geometry is built in bulk with numpy; windows, panes and doors go to "glaz" (always drawn) and the rest of the facade pieces to MAT_KIT2, so the detail
-setting and the far ring leave them out as they do for the procedural kit."""
+The geometry is a port of SkopjeTexturizer's own viewer (github.com/mdimitri/SkopjeTexturizer, frontend/js/viewer3d.js,
+"fitted" view): facade pieces at their depth with closing strips (wings, recesses, terraces), roof spans as eave blocks with
+canopies and overhangs swept along cross_roof, a flat cap at the deck height, and every facade element as a box at its surface
+offset.  Checked vertex for vertex against that viewer run in node (2026-12-13).  Matching needs no world rebuild: the asset
+footprint, projected with geo.project, is laid over the world's per-building mesh records (chunk["lod"]: bbox + spans); the
+matched spans are collapsed and the Ultra mesh is appended to the same chunk/material arrays, which World.mesh_arrays then
+serves from memory (virtual offsets).  Walls use the photo-facade finishes (plaster / brick / concrete by colour); glass
+(panes, doors) the glazing half of "glaz"; trim and balconies MAT_KIT2 (left out by the detail setting)."""
 import glob
 import json
 import math
@@ -123,167 +124,259 @@ def _finish(col):
     return MAT_PLAS, 0.84
 
 
-def _walls(acc, ring, facs, h, base, bottom):
-    """The fitted footprint extruded; each wall segment takes the colour bands (pieces) of the facade it lies on."""
-    n = len(ring)
-    a, b = ring, np.roll(ring, -1, 0)
-    run = 0.0
-    for i in range(n):
-        (ax, az), (bx, bz) = a[i], b[i]
-        ln = math.hypot(bx - ax, bz - az)
-        if ln < 1e-3:
-            continue
-        nx, nz = (bz - az) / ln, -(bx - ax) / ln
-        mx, mz = (ax + bx) / 2, (az + bz) / 2
-        best, bu = None, 0.5
-        for f in facs:                                      # nearest facade with the same facing
-            (p0x, p0z), (p1x, p1z), fnx, fnz = f["g"]
-            if fnx * nx + fnz * nz < 0.7:
-                continue
-            dx, dz = p1x - p0x, p1z - p0z
-            L2 = dx * dx + dz * dz or 1.0
-            u = ((mx - p0x) * dx + (mz - p0z) * dz) / L2
-            uc = min(1.0, max(0.0, u))
-            dist = math.hypot(p0x + dx * uc - mx, p0z + dz * uc - mz)
-            if best is None or dist < best[0]:
-                best, bu = (dist, f), uc
-        f = best[1] if best and best[0] < 4.0 else None
-        bands = []
-        if f is not None:
-            for p in f["src"].get("pieces") or ():
-                if p.get("u0", 0) - 1e-6 <= bu <= p.get("u1", 1) + 1e-6:
-                    bands.append((p.get("v0", 0.0), p.get("v1", 1.0), p.get("color_rgb") or f["col"]))
-            bands = sorted(bands)
-            if not bands:
-                bands = [(0.0, 1.0, f["col"])]
+class _Geo:
+    """A port of SkopjeTexturizer's own viewer (frontend/js/viewer3d.js, _createBuildingMesh / _createFacadeWall /
+    _createRoofWings): the same quads in its Three.js frame (x east, y up, z = -north), moved into the game by (ox, base, oz)
+    because the game's z is south.  Each quad keeps its colour; the sun shade comes from its normal turned away from the
+    building centre (the viewer draws both sides unlit)."""
+
+    def __init__(self, acc, ox, oz, base, cx, cz):
+        self.acc, self.ox, self.oz, self.base, self.cx, self.cz = acc, ox, oz, base, cx, cz
+
+    def quad(self, a, b, c, d, rgb, mat=None, k=1.0):
+        P = np.array([a, b, c, d], np.float64)
+        P[:, 0] += self.ox
+        P[:, 1] += self.base
+        P[:, 2] += self.oz
+        n = np.cross(P[1] - P[0], P[2] - P[0])
+        if np.linalg.norm(n) < 1e-9:
+            n = np.cross(P[2] - P[0], P[3] - P[0])
+        ln = np.linalg.norm(n)
+        if ln < 1e-9:
+            return
+        n /= ln
+        m = P.mean(0)
+        if abs(n[1]) > 0.7:
+            n = n if n[1] > 0 else -n
+        elif n[0] * (m[0] - self.cx) + n[2] * (m[2] - self.cz) < 0:
+            n = -n
+        if mat is None:
+            mat, tb = _finish(rgb)
         else:
-            bands = [(0.0, 1.0, (176, 170, 160))]
-        lo_y = bottom
-        sh = float(_shade(nx, 0.0, nz))
-        ua, ub = run, run + ln
-        run += ln
-        for k, (v0, v1, col) in enumerate(bands):
-            y0 = lo_y if k == 0 else base + v0 * h
-            y1 = base + v1 * h if k < len(bands) - 1 else base + h
-            if y1 <= y0:
-                continue
-            mat, tb = _finish(col)
-            uv = np.array([[ua, y0], [ub, y0], [ub, y1], [ua, y0], [ub, y1], [ua, y1]], np.float32) / 4.0   # 4 m texture repeat
-            acc.quads(mat, np.array([[ax, y0, az]]), np.array([[bx, y0, bz]]), np.array([[bx, y1, bz]]), np.array([[ax, y1, az]]),
-                      np.array([col], np.float64) / tb * sh, uv)
+            tb = 0.84 if mat == MAT_PLAS else 1.0
+        along = (P[:, 0] * abs(n[2]) + P[:, 2] * abs(n[0])) if abs(n[1]) <= 0.7 else P[:, 0]
+        vv = P[:, 1] if abs(n[1]) <= 0.7 else P[:, 2]
+        uv4 = np.column_stack([along, vv]) / 4.0
+        uv = uv4[[0, 1, 2, 0, 2, 3]].astype(np.float32)
+        col = np.asarray(rgb[:3], np.float64) / tb * float(_shade(*n)) * k
+        self.acc.quads(mat, P[None, 0], P[None, 1], P[None, 2], P[None, 3], col[None], uv)
 
 
-def _roof(acc, ring, h, base):
-    """Flat roof (earcut) + a low parapet; other roof shapes are drawn flat too (none in the assets so far)."""
+def _facade_wall(g, f, height):
+    """viewer3d._createFacadeWall: one quad per piece at its depth, plus the strips that close depth steps."""
+    p0, p1, nr = f["p0"], f["p1"], f["normal"]
+    dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+    pieces = f.get("pieces") or [{"u0": 0, "u1": 1, "v0": 0, "v1": 1, "offset_m": 0, "color_rgb": f.get("main_color_rgb")}]
+    grid = {(pc["u0"], pc["v0"]): pc for pc in pieces}
+    joined = bool(f.get("joined_corners"))
+
+    def V(u, v, o):
+        return (p0[0] + dx * u + nr[0] * o, v * height, -(p0[1] + dz * u + nr[1] * o))
+
+    for pc in pieces:
+        u0, v0, u1, v1 = pc["u0"], pc["v0"], pc["u1"], pc["v1"]
+        d = pc.get("offset_m") or 0.0
+        rgb = pc.get("color_rgb") or f.get("main_color_rgb") or (176, 170, 160)
+        g.quad(V(u0, v0, d), V(u1, v0, d), V(u1, v1, d), V(u0, v1, d), rgb)
+
+        def close(u, v, eu, ev, nd):
+            if d != nd:
+                g.quad(V(u, v, d), V(eu, ev, d), V(eu, ev, nd), V(u, v, nd), rgb, k=0.79 if u == eu else 0.88)
+        nxt = grid.get((u1, v0))
+        if nxt is not None or not joined:
+            close(u1, v0, u1, v1, (nxt or {}).get("offset_m") or 0.0)
+        if v1 != 1 or not joined:
+            close(u0, v1, u1, v1, (grid.get((u0, v1)) or {}).get("offset_m") or 0.0)
+        if u0 == 0 and not joined:
+            close(u0, v0, u0, v1, 0.0)
+        if v0 == 0 and not joined:
+            close(u0, v0, u1, v0, 0.0)
+
+
+def _roof_wings(g, facade, deck, rear, faces):
+    """viewer3d._createRoofWings: per roof span a block from the deck up to the span's eave (left_m/right_m), its canopy,
+    an optional overhang; paired eaves (rear = the face that borrows this one's depth) are swept across the building along
+    the measured cross_roof profile."""
+    def point(u, y, d, opposite=False):
+        f = rear if opposite else facade
+        p0, p1, n = f["p0"], f["p1"], f["normal"]
+        t = 1 - u if opposite else u
+        return [p0[0] + (p1[0] - p0[0]) * t + n[0] * d, y, -(p0[1] + (p1[1] - p0[1]) * t + n[1] * d)]
+
+    section = facade.get("cross_roof") or []
+    corner = facade.get("cross_roof_corner")
+    ends = [f for f in faces if f is not facade and f.get("cross_roof_camera")]
+    st = {"tint": (89, 96, 106)}
+
+    def quad(a, b, c, d, shade):
+        g.quad(a, b, c, d, st["tint"], MAT_PLAS, shade)
+
+    def roof_top(a, b, c, d, slab):
+        saved = st["tint"]
+        if slab:
+            st["tint"] = (89, 96, 106)
+        g.quad(a, b, c, d, st["tint"], MAT_ROOF, 1.12)
+        st["tint"] = saved
+
+    for s in facade["roof_spans"]:
+        u0, u1, l, r = s["u0"], s["u1"], s["left_m"], s["right_m"]
+        depth = s.get("offset_m") or 0.0
+
+        def block(front, back, y0, y1, top0, top1, far=False):
+            join = rear is not None and back is None
+            if join and section:
+                slab = y0 != deck
+
+                def sample(u, y, t):
+                    a_, e_ = point(u, y, front), point(u, y, front, True)
+                    p = [x + (e_[i] - x) * t for i, x in enumerate(a_)]
+                    if corner:
+                        at_end, split, x, z = corner
+                        w = (u if at_end else 1 - u) * min(t / split, (1 - t) / (1 - split))
+                        first, last = point(at_end, y, 0), point(at_end, y, 0, True)
+                        p[0] += w * (x - first[0] - split * (last[0] - first[0]))
+                        p[2] += w * (-z - first[2] - split * (last[2] - first[2]))
+                    return p
+                prev = None
+                for t, rise in section:
+                    a = sample(u0, y0 + (rise if slab else 0), t)
+                    b = sample(u1, y1 + (rise if slab else 0), t)
+                    c = sample(u1, top1 + rise, t)
+                    d = sample(u0, top0 + rise, t)
+                    if t in (0, 1):
+                        quad(a, b, c, d, 1)
+                    if prev:
+                        e, f, gg, j = prev
+                        roof_top(d, c, gg, j, back is None and y0 != deck)
+                        quad(a, b, f, e, .56)
+
+                        def edge(u, p, q, r_, s_):
+                            if not slab and u in (0, 1):
+                                ref = facade["p0"] if u == 0 else facade["p1"]
+                                dist = lambda ff: min(math.hypot(v[0] - ref[0], v[1] - ref[1]) for v in (ff["p0"], ff["p1"]))  # noqa: E731
+                                side = next((ff for ff in ends if dist(ff) < facade["length"] * .35), None)
+                                if side is None:
+                                    return quad(p, q, r_, s_, .72)
+                                sdx, sdz = side["p1"][0] - side["p0"][0], side["p1"][1] - side["p0"][1]
+                                v = (((p[0] + q[0]) / 2 - side["p0"][0]) * sdx + (-(p[2] + q[2]) / 2 - side["p0"][1]) * sdz) / (sdx * sdx + sdz * sdz)
+                                rgb = next((k_["color_rgb"] for k_ in side.get("pieces") or () if k_["v1"] == 1 and k_["u0"] <= v <= k_["u1"]), None)
+                                if rgb:
+                                    g.quad(p, q, r_, s_, rgb)
+                                    return
+                            quad(p, q, r_, s_, .72)
+                        edge(u0, a, e, j, d)
+                        edge(u1, b, f, gg, c)
+                    prev = (a, b, c, d)
+                return
+            dab = back if back is not None else (front if join else -4.5)
+            a, b = point(u0, y0, front, far), point(u1, y1, front, far)
+            c, d = point(u1, top1, front, far), point(u0, top0, front, far)
+            o = far or join
+            e, f = point(u0, y0, dab, o), point(u1, y1, dab, o)
+            gg, j = point(u1, top1, dab, o), point(u0, top0, dab, o)
+            quad(a, b, c, d, 1)
+            quad(e, f, gg, j, 1 if join else .8)
+            quad(a, e, j, d, .72)
+            quad(b, f, gg, c, .72)
+            roof_top(d, c, gg, j, back is None and y0 != deck)
+            quad(a, b, f, e, .56)
+
+        st["tint"] = tuple(s.get("color_rgb") or (89, 96, 106))
+        if s.get("overhang_m"):
+            block(depth + s["overhang_m"], depth, s["soffit_m"], s["soffit_m"], l - .32, r - .32)
+            if rear is not None:
+                block(depth + s["overhang_m"], depth, s["soffit_m"], s["soffit_m"], l - .32, r - .32, True)
+            st["tint"] = tuple(facade.get("main_color_rgb") or (176, 170, 160))
+        block(depth, None, deck, deck, l - .32, r - .32)
+        st["tint"] = tuple(s.get("fascia_rgb") or (89, 96, 106))
+        block(s.get("canopy_m") or 0.0, None, l - .32, r - .32, l, r)
+
+
+def _roof_cap(acc, fp, h, ox, oz, base, rgb):
+    """viewer3d roof polygon cap at the deck height (+2 cm)."""
     import mapbox_earcut as earcut
-    top = base + h
-    idx = np.asarray(earcut.triangulate_float64(ring.astype(np.float64), np.array([len(ring)], np.uint32)), np.int64).reshape(-1, 3)
-    if len(idx):
-        p = ring[idx]                                        # (T, 3, 2)
-        cr = (p[:, 1, 1] - p[:, 0, 1]) * (p[:, 2, 0] - p[:, 0, 0]) - (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1])
-        p[cr < 0] = p[cr < 0][:, ::-1]                      # every triangle faces up
-        p = p.reshape(-1, 2)
-        pos = np.column_stack([p[:, 0], np.full(len(p), top), p[:, 1]])
-        acc.tris(MAT_ROOF, pos, p / 6.0, np.tile([[153, 151, 148]], (len(p), 1)) * float(_shade(0, 1, 0)))
-    ph = 0.95 if h > 8 else 0.35                             # parapet: outside face, inside face, top
-    a, b = ring, np.roll(ring, -1, 0)
-    d = b - a
-    ln = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-6)
-    nx, nz = d[:, 1] / ln, -d[:, 0] / ln
-    ai, bi = a - np.column_stack([nx, nz]) * 0.2, b - np.column_stack([nx, nz]) * 0.2
-    Y0, Y1 = np.full(len(a), top), np.full(len(a), top + ph)
-    c3 = lambda p, y: np.column_stack([p[:, 0], y, p[:, 1]])      # noqa: E731
-    col = np.array([[150, 146, 140]], np.float64)
-    acc.quads(MAT_PLAS, c3(a, Y0), c3(b, Y0), c3(b, Y1), c3(a, Y1), col * _shade(nx, 0, nz)[:, None])
-    acc.quads(MAT_PLAS, c3(bi, Y0), c3(ai, Y0), c3(ai, Y1), c3(bi, Y1), col * _shade(-nx, 0, -nz)[:, None] * 0.9)
-    acc.quads(MAT_PLAS, c3(a, Y1), c3(b, Y1), c3(bi, Y1), c3(ai, Y1), np.repeat(col * float(_shade(0, 1, 0)), len(a), 0))
-
-
-def _wall_hit(px, pz, nx, nz, ring, fallback):
-    """Distance along each element's facade normal from its point on the facade line to the fitted wall (the relief steps),
-    so the element sits on the wall the walls() pass actually drew: (N,) metres; fallback where no wall faces that way."""
-    A = ring
-    D = np.roll(ring, -1, 0) - A
-    L = np.maximum(np.hypot(D[:, 0], D[:, 1]), 1e-9)
-    snx, snz = D[:, 1] / L, -D[:, 0] / L                     # outward normals of the wall segments
-    den = nx[:, None] * D[None, :, 1] - nz[:, None] * D[None, :, 0]
-    ax, az = A[None, :, 0] - px[:, None], A[None, :, 1] - pz[:, None]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = (ax * D[None, :, 1] - az * D[None, :, 0]) / den
-        sg = (ax * nz[:, None] - az * nx[:, None]) / den
-    ok = (np.abs(den) > 1e-9) & (sg >= -0.02) & (sg <= 1.02) & (np.abs(t) < 4.0) & \
-         (nx[:, None] * snx[None, :] + nz[:, None] * snz[None, :] > 0.5)
-    t = np.where(ok, t, np.inf)
-    k = np.argmin(np.abs(t), 1)
-    best = t[np.arange(len(t)), k]
-    return np.where(np.isfinite(best), best, fallback)
-
-
-def _elements(acc, b, facs, h, base, ring):
-    """Every facade element as a box on the wall: front, sides, top and underside (the back is in the wall).  The box stands on
-    the drawn wall (ray to the fitted footprint): recessed elements (negative surface offset) come forward to it, projecting
-    ones (balconies) reach out to their offset.  Glass (window panes = the darker trim inside a window, doors) samples the
-    glazing half of the "glaz" atlas: glossy in the building shader and lit at night; frames and the rest its paint half."""
-    els = b.get("facade_elements") or []
-    if not els:
+    ring = np.array([(ox + p[0], oz - p[1]) for p in fp], np.float64)
+    if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
+        ring = ring[:-1]
+    idx = np.asarray(earcut.triangulate_float64(ring, np.array([len(ring)], np.uint32)), np.int64).reshape(-1, 3)
+    if not len(idx):
         return
-    by_i = {f["src"].get("index", k): f for k, f in enumerate(facs)}
+    p = ring[idx]
+    cr = (p[:, 1, 1] - p[:, 0, 1]) * (p[:, 2, 0] - p[:, 0, 0]) - (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1])
+    p[cr < 0] = p[cr < 0][:, ::-1]
+    p = p.reshape(-1, 2)
+    pos = np.column_stack([p[:, 0], np.full(len(p), base + h + 0.02), p[:, 1]])
+    acc.tris(MAT_ROOF, pos, p / 6.0, np.tile([rgb], (len(p), 1)) * float(_shade(0, 1, 0)))
+
+
+def _elements(acc, b, height, h, ox, oz, base, fp):
+    """viewer3d facade_elements: a box width x height x depth whose back is surface_offset_m (+8 mm) out from the facade line
+    (else its piece's offset + 3.5 cm), centred at u and v x (full height on faces with roof spans, else the deck).  Glass
+    (window panes = the darker trim inside a window, doors) samples the glazing half of the "glaz" atlas: glossy in the
+    building shader and lit at night; frames stay paint; the rest of the pieces go to MAT_KIT2 (the detail setting)."""
+    els = b.get("facade_elements") or []
+    facs = {f.get("index", k): f for k, f in enumerate(b.get("facades") or ())}
     wins = {}
     for e in els:
         if e.get("category") == "Window":
-            wins.setdefault((e.get("facade_index"), round(float(e.get("u", 0)), 4), round(float(e.get("v", 0)), 3)), e)
+            wins[(e.get("facade_index"), round(float(e.get("u", 0)), 4), round(float(e.get("v", 0)), 3))] = e
+    if fp is not None and len(fp) >= 3:
+        xs, zs = [q[0] for q in fp], [q[1] for q in fp]
+        rcx, rcz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
+    else:
+        rcx = rcz = 0.0
     rows = []
     for e in els:
-        f = by_i.get(e.get("facade_index"))
+        w, hh, dp = float(e.get("width", 1)), float(e.get("height", 1)), max(0.02, float(e.get("depth", 0.05)))
+        col = e.get("color_rgb") or (150, 150, 150)
+        cat = e.get("category")
+        if e.get("mount") == "roof":
+            rows.append((rcx, h + max(0.05, hh) * 0.5, rcz, 1.0, 0.0, 0.0, 0.0, w, hh, dp, -dp / 2, *col, 0, 0))
+            continue
+        f = facs.get(e.get("facade_index"))
         if f is None:
             continue
         u, v = float(e.get("u", 0.5)), float(e.get("v", 0.5))
-        rel = 0.0
-        for s in f["src"].get("relief_sections") or ():
-            if s.get("u0", 0) <= u <= s.get("u1", 1):
-                rel = float(s.get("offset_m", 0.0))
-                break
-        cat = e.get("category")
-        w, hh, dp = float(e.get("width", 1)), float(e.get("height", 1)), max(0.03, float(e.get("depth", 0.05)))
-        so = float(e.get("surface_offset_m") or 0.0)
+        p0, p1, nr = f["p0"], f["p1"], f["normal"]
+        dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+        L = max(0.01, math.hypot(dx, dz))
+        y = (height if (f.get("roof_spans") or f.get("cross_roof_camera")) else h) * v
+        so = e.get("surface_offset_m")
+        if so is None:
+            pc = next((q for q in f.get("pieces") or () if q["u0"] <= u <= q["u1"] and q["v0"] <= v <= q["v1"]), None)
+            off = ((pc or {}).get("offset_m") or 0.0) + 0.035
+        else:
+            off = float(so) + 0.008
         win = wins.get((e.get("facade_index"), round(u, 4), round(v, 3)))
         pane = cat == "Trim" and win is not None and w < float(win.get("width", 0)) and hh < float(win.get("height", 0))
-        glass = cat == "Door" or pane
-        if pane:
-            dp = max(dp, float(win.get("depth", 0.05)) + 0.015)  # just proud of its frame
-        out = max(dp, so + dp) if e.get("family") == "projection" else dp
-        rows.append((f["k"], u, v, w, hh, out, rel, *(e.get("color_rgb") or (150, 150, 150)), glass, cat == "Window"))
+        rows.append((p0[0] + dx * u, y, p0[1] + dz * u, dx / L, dz / L, nr[0], nr[1], w, hh, dp, off, *col,
+                     1 if (pane or cat == "Door") else 0, 1 if cat == "Window" else 0))
     if not rows:
         return
     R = np.array(rows, np.float64)
-    G = np.array([facs[int(k)]["g"][0] + facs[int(k)]["g"][1] + (facs[int(k)]["g"][2], facs[int(k)]["g"][3]) for k in R[:, 0]])   # p0x p0z p1x p1z nx nz
-    u, v, w, hh, dp, rel = R[:, 1], R[:, 2], R[:, 3], R[:, 4], R[:, 5], R[:, 6]
-    col = R[:, 7:10] / PAINT_BASE
-    glass = R[:, 10] > 0.5
-    frame = (R[:, 11] > 0.5) & ~glass
+    # asset local (x east, z north) -> game (x east, z south)
+    cx, cy, cz = ox + R[:, 0], base + R[:, 1], oz - R[:, 2]
+    tx, tz, nx, nz = R[:, 3], -R[:, 4], R[:, 5], -R[:, 6]
+    w, hh, dp, off = R[:, 7], R[:, 8], R[:, 9], R[:, 10]
+    col = R[:, 11:14] / PAINT_BASE
+    glass = R[:, 14] > 0.5
+    frame = (R[:, 15] > 0.5) & ~glass
     rest = ~glass & ~frame
-    dx, dz = G[:, 2] - G[:, 0], G[:, 3] - G[:, 1]
-    L = np.maximum(np.hypot(dx, dz), 1e-6)
-    tx, tz = dx / L, dz / L
-    nx, nz = G[:, 4], G[:, 5]
-    px, pz = G[:, 0] + dx * u, G[:, 1] + dz * u
-    off = _wall_hit(px, pz, nx, nz, ring, rel) + 0.01           # 1 cm off the wall: no z-fight with it
-    cx, cz = px + nx * off, pz + nz * off
-    cy = base + v * h
-    y0, y1 = np.maximum(cy - hh / 2, base + 0.02), cy + hh / 2
-    hw = w / 2
+    y0, y1, hw = cy - hh / 2, cy + hh / 2, w / 2
 
-    def P(s, o, y):                                          # along tangent s, out along the normal o, height y
+    def P(s, o, y):
         return np.column_stack([cx + tx * s + nx * o, y, cz + tz * s + nz * o])
 
-    L0, R0, Lf, Rf = P(-hw, 0, y0), P(hw, 0, y0), P(-hw, dp, y0), P(hw, dp, y0)
-    L1, R1, Lf1, Rf1 = P(-hw, 0, y1), P(hw, 0, y1), P(-hw, dp, y1), P(hw, dp, y1)
-    faces = (((Lf, Rf, Rf1, Lf1), nx, 0, nz),                # front
-             ((L1, Lf1, Rf1, R1), 0 * nx, 1, 0 * nz),        # top
-             ((L0, R0, Rf, Lf), 0 * nx, -1, 0 * nz),         # underside
-             ((L0, Lf, Lf1, L1), -tx, 0, -tz),               # left side
-             ((Rf, R0, R1, Rf1), tx, 0, tz))                 # right side
-    for mat, m, uv in ((MAT_GLAZ, glass, GLASS_UV), (MAT_GLAZ, frame, KIT_UV), (MAT_KIT2, rest, KIT_UV)):   # trim/balconies: detail setting
+    b0, f0 = off, off + dp
+    L0, R0, Lf, Rf = P(-hw, b0, y0), P(hw, b0, y0), P(-hw, f0, y0), P(hw, f0, y0)
+    L1, R1, Lf1, Rf1 = P(-hw, b0, y1), P(hw, b0, y1), P(-hw, f0, y1), P(hw, f0, y1)
+    faces = (((Lf, Rf, Rf1, Lf1), nx, 0, nz),
+             ((L1, Lf1, Rf1, R1), 0 * nx, 1, 0 * nz),
+             ((L0, R0, Rf, Lf), 0 * nx, -1, 0 * nz),
+             ((L0, Lf, Lf1, L1), -tx, 0, -tz),
+             ((Rf, R0, R1, Rf1), tx, 0, tz),
+             ((R0, L0, L1, R1), -nx, 0, -nz))               # back: recessed elements are seen through their wall opening
+    for mat, m, uv in ((MAT_GLAZ, glass, GLASS_UV), (MAT_GLAZ, frame, KIT_UV), (MAT_KIT2, rest, KIT_UV)):
         if not m.any():
             continue
         for (qa, qb, qc, qd), fx, fy, fz in faces:
@@ -294,7 +387,8 @@ def _elements(acc, b, facs, h, base, ring):
 
 
 def mesh(b, world):
-    """One asset building -> ({material: (pos, uv, col)}, ring, height) in game coordinates on the world's terrain."""
+    """One asset building -> ({material: (pos, uv, col)}, footprint ring in game coordinates, height), as SkopjeTexturizer's
+    viewer draws it in its "fitted" view, standing on the world's terrain."""
     fr = _frame(b)
     if fr is None:
         return None
@@ -302,24 +396,31 @@ def mesh(b, world):
     ring = _ring(b, ox, oz)
     if len(ring) < 3:
         return None
-    h = float(b.get("height") or b.get("estimated_height") or 10.0)
+    fp = b.get("fitted_footprint_local") or b.get("footprint_local")
+    height = max(2.0, float(b.get("height") or 12.0))
+    faces = b.get("facades") or []
+    spans = [s for f in faces for s in (f.get("roof_spans") or ())]
+    h = min([height] + [min(s["left_m"], s["right_m"]) - 0.4 for s in spans])
     tz = world.th_v(ring[:, 0], ring[:, 1])
     base = float(np.mean(tz))
-    bottom = float(min(tz.min(), base)) - 0.3
-    facs = []
-    for k, f in enumerate(b.get("facades") or ()):
-        p0, p1, nrm = f.get("p0"), f.get("p1"), f.get("normal")
-        if not (p0 and p1 and nrm):
-            continue
-        facs.append({"k": k, "src": f, "col": f.get("main_color_rgb") or (176, 170, 160),
-                     "g": ((ox + p0[0], oz - p0[1]), (ox + p1[0], oz - p1[1]), float(nrm[0]), -float(nrm[1]))})
-    for k, f in enumerate(facs):
-        f["k"] = k
     acc = _Acc()
-    _walls(acc, ring, facs, h, base, bottom)
-    _roof(acc, ring, h, base)
-    _elements(acc, b, facs, h, base, ring)
-    return acc.out(), ring, h
+    g = _Geo(acc, ox, oz, base, float(ring[:, 0].mean()), float(ring[:, 1].mean()))
+    for f in faces:
+        if not (f.get("p0") and f.get("p1") and f.get("normal")):
+            continue
+        _facade_wall(g, f, h)
+        if f.get("roof_spans") and f.get("depth_donor_face") is None:
+            rear = next((q for q in faces if q.get("depth_donor_face") == f.get("index") and q.get("roof_spans")), None)
+            _roof_wings(g, f, h, rear, faces)
+    _roof_cap(acc, fp, h, ox, oz, base, (71, 85, 105) if b.get("status") == "reconstructed" else (148, 150, 156))
+    skirt = float(min(tz.min(), base)) - 0.3                    # the walls start at v=0: a plinth down to the lowest ground
+    if skirt < base - 0.05:
+        a_, b_ = ring, np.roll(ring, -1, 0)
+        for (ax, az), (bx, bz) in zip(a_, b_):
+            g.quad((ax - ox, skirt - base, az - oz), (bx - ox, skirt - base, bz - oz), (bx - ox, 0.0, bz - oz), (ax - ox, 0.0, az - oz),
+                   (110, 108, 104), MAT_CONCW)
+    _elements(acc, b, height, h, ox, oz, base, fp)
+    return acc.out(), ring, max(height, max([max(s["left_m"], s["right_m"]) for s in spans] or [0]))
 
 
 def apply(world, folder=DIR):
