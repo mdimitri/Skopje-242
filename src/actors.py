@@ -5592,7 +5592,7 @@ class Traffic:
         return False
 
     LAST_RESORT_S = 30.0             # s: in view a gridlocked car may slip through others only after this long
-    GRIDLOCK_S = 8.0                 # a car standing this long with no red light and no car really in its way is gridlocked (see ghost)
+    GRIDLOCK_S = 5.0                 # a car standing this long with no red light and no car really in its way is gridlocked (see ghost)
     GHOST_TURN = 0.9                 # rad: sharper turns (left across traffic) are not forced through, they circle
     GHOST_S = 3.0                    # ... and drives on through the others for this long
     CLOG_MIN = 30.0                  # game minutes of standstill before a junction counts as clogged

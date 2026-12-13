@@ -10,7 +10,7 @@ player gets wanted stars (police).  For every AI-driven body within VIEW m of th
   blocking  traffic cars stuck > 5 s right behind / beside it (mean count)
   speed     mean speed while moving
 and for the AI traffic cars round the junction ("cars"): box_s (car-seconds standing in a junction box), stuck60 (cars that
-stood > 60 s in one go).
+stood > 60 s in one go), thru (cars that came within 20 m of the junction: its throughput).
 Usage: python3 tools/fleet_bench.py --root <checkout> --world <dir> --osm <dir> --at=X,Y [--secs 240] [--seed 1] [--police 2] [--out f]"""
 import argparse
 import collections
@@ -36,7 +36,9 @@ ap.add_argument("--fast", action="store_true", help="repeatable and leaner: coun
 ap.add_argument("--peds", type=int, default=110)
 ap.add_argument("--small", action="store_true", help="simulate a smaller area round the junction (cars appear 170-260 m out, dropped beyond 320 m, "
                 "the car count scaled to the same density): about half the work, same traffic near the junction")
+ap.add_argument("--boxwhy", action="store_true", help="print traffic cars standing > 5 s in a junction box (every 5 s)")
 ap.add_argument("--why", action="store_true", help="print what is round a vehicle standing 15 s in a junction box")
+ap.add_argument("--tune", action="append", default=[], help="override a game constant for this run, e.g. actors.Traffic.EXIT_ETA=0.8")
 a = ap.parse_args()
 os.environ["SK242_TRAFFIC_PROC"] = "0"
 os.environ["SK242_PED_PROC"] = "0"
@@ -48,8 +50,18 @@ import signals         # noqa: E402
 import transit         # noqa: E402
 import vehicles        # noqa: E402
 import world as W      # noqa: E402
+import ast, importlib  # noqa: E402,E401
+for t_ in a.tune:                                                # parameter sweeps: module.Class.NAME=value
+    path_, val_ = t_.split("=", 1)
+    *own_, name_ = path_.split(".")
+    obj_ = importlib.import_module(own_[0])
+    for o_ in own_[1:]:
+        obj_ = getattr(obj_, o_)
+    assert hasattr(obj_, name_), path_
+    setattr(obj_, name_, ast.literal_eval(val_))
 
 VIEW, DT = 140.0, 1.0 / 30.0
+BENCH_VERSION = 3                                                # tools/fleet_suite.py cache key: bump when scenario or metrics change
 
 WHY = {}                                                         # body id -> last limiting inputs of its controller (--why)
 if a.why:
@@ -110,12 +122,15 @@ if not wd.pedestrian_ground(hx, hy):
 inp = {"throttle": 0, "steer": 0, "handbrake": False, "horn": False, "move": (0.0, 0.0), "run": False, "attack": False,
        "buy": None, "jump": False}
 T = sim.traffic
+_t_update = T.update                                             # the observer is a camera, not a pedestrian in the way: it stands
+T.update = lambda dt, fx, fy, bodies, peds, walker=None: _t_update(dt, fx, fy, bodies, peds, None)   # on the corner kerb that turning trucks cut
 jpos = {}
 for e in wd.edges:
     if e["drive"]:
         for n, p in ((e["a"], e["pts"][0]), (e["b"], e["pts"][-1])):
             if n in T.junctions:
-                jpos[n] = (p[0], p[1], T.junctions[n])
+                jpos[n] = (p[0], p[1], max(jpos.get(n, (0, 0, 0.0))[2], e["w"] / 2))   # half the widest arm, not T.junctions: the
+                                                                        # measured box must not move when an AI change resizes boxes
 jcell = collections.defaultdict(list)
 for n, (x, y, r) in jpos.items():
     jcell[(int(x // 32), int(y // 32))].append((x, y, r))
@@ -162,6 +177,24 @@ def pen(A, B):
     return best
 
 
+def why_box(c):
+    """What a car standing in a junction box stands for: its own reason, or behind a car (cross = across its path,
+    oncoming, same = same direction) and that car's reason, down the chain."""
+    tag, seen = "", {c}
+    for _ in range(8):
+        bk = c.blk
+        if isinstance(bk, actors.Car) and bk not in seen:
+            dh = math.cos(bk.h - c.h)
+            tag += "same>" if dh > 0.7 else "onc>" if dh < -0.7 else "cross>"
+            seen.add(bk)
+            c = bk
+            continue
+        return tag + ("exit" if c in T._blocked_exits else "loop" if isinstance(bk, actors.Car) else "body" if isinstance(bk, actors.Body)
+                      else "ped" if bk is not None else "queued" if c in T.waitfor else "ghost" if c.ghost > 0 else
+                      "moving" if c.v >= 0.3 else "turn" if abs(c.turn) > 0.5 else "other")
+    return tag + "long"
+
+
 def classify():
     out = {}
     for bus in getattr(sim.transit, "buses", ()):
@@ -186,7 +219,8 @@ stuck_at = []
 rng = random.Random(a.seed)
 n = int((a.warm + a.secs) / DT)
 near_n = near_k = 0
-car_box, car_stuck60 = 0.0, set()
+car_box, car_stuck60, car_thru = 0.0, set(), set()
+box_why = collections.Counter()
 t0 = time.perf_counter()
 for k in range(n):
     t = k * DT
@@ -218,8 +252,21 @@ for k in range(n):
         for c in cars:
             if c.v < 0.3 and in_box(c.x, c.y):
                 car_box += 8 * DT
+                wb_ = why_box(c)
+                box_why[wb_] += 8 * DT
+                if a.boxwhy and k % 150 == 0 and c.stuck > 5.0:
+                    e_ = wd.edges[c.e]
+                    print("BOX", wb_, round(c.x), round(c.y), vehicles.IDS[c.kind], "stuck", round(c.stuck, 1), "turn", round(c.turn, 2),
+                          "rem", round(e_["len"] - c.s, 1), "claim", c in T.exit_claims, "creep", c.creep == c.e, "red", T._red_rem(c, e_["len"], T.signals),
+                          "internal", c.e in T.internal_links, "ghost", round(c.ghost, 1), "soft", c in T.soft, "rev", round(c.rev, 1), "cool", round(c.cool, 1),
+                          "blk", type(c.blk).__name__, "bstuck", round(getattr(c.blk, "stuck", -1), 1), "bturn", round(getattr(c.blk, "turn", 0), 2), flush=True)
+                    for o_ in (c, c.blk) if isinstance(c.blk, actors.Car) else (c,):
+                        print("   ", vehicles.IDS[o_.kind], {f_: (round(v_, 2) if isinstance(v_, float) else v_) for f_ in ("e", "d", "s", "lane", "lidx", "avoid", "shift", "yld", "man", "turn", "nxt", "h", "x", "y")
+                                                      if (v_ := getattr(o_, f_, None)) is not None}, "edge w", wd.edges[o_.e]["w"], "lanes", len(T.lanes_of(wd.edges[o_.e], o_.d)), flush=True)
             if c.stuck > 60.0:
                 car_stuck60.add(id(c))
+            if (c.x - cx) ** 2 + (c.y - cy) ** 2 < 20.0 ** 2:
+                car_thru.add(id(c))
     for key, (cls, b, excused) in bodies.items():
         if (b.x - hx) ** 2 + (b.y - hy) ** 2 > VIEW ** 2 or b.exploded:
             continue
@@ -298,7 +345,7 @@ for k in range(n):
             s["samples"] += 1
 res = dict(root=os.path.basename(os.path.abspath(a.root)), at=a.at, seed=a.seed, secs=a.secs, wall=round(time.perf_counter() - t0, 1),
            cars_near=round(near_n / max(1, near_k), 1), cars_total=len(T.cars), stuck_at=stuck_at,
-           cars=dict(box_s=round(car_box, 1), stuck60=len(car_stuck60)))
+           cars=dict(box_s=round(car_box, 1), stuck60=len(car_stuck60), thru=len(car_thru), box_why={k: round(v, 1) for k, v in box_why.most_common()}))
 for cls, s in st.items():
     tt = s["t"] or 1e-9
     res[cls] = dict(seen_s=round(s["t"], 1), stand=round(s["stand"] / tt, 3), box_s=round(s["box"], 1), stuck20=len(stuck20[cls]),
