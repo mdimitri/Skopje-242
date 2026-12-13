@@ -23,8 +23,10 @@ COLORS = [(0, 0, 0, 0), (44, 47, 55, 255), (58, 52, 50, 255), (52, 54, 66, 255),
 AREA = {"residential": 1, "industrial": 2, "commercial": 3, "parking": 4, "farmland": 5, "grass": 6, "scrub": 6, "park": 7, "cemetery": 7,
         "wood": 8, "pitch": 9, "playground": 9, "plaza": 10, "water": 11}
 WATER, RAIL, PATH, STREET, MAIN, HIGHWAY, HOUSE, TREE, CAR, PROP = range(11, 21)
-ROAD = {"motorway": (HIGHWAY, 5), "trunk": (HIGHWAY, 5), "primary": (HIGHWAY, 4), "secondary": (HIGHWAY, 4), "tertiary": (MAIN, 3),
+ROAD = {"motorway": (HIGHWAY, 7), "trunk": (HIGHWAY, 7), "primary": (HIGHWAY, 6), "secondary": (HIGHWAY, 6), "tertiary": (MAIN, 5),
         "residential": (STREET, 2), "unclassified": (STREET, 2), "living_street": (STREET, 1), "service": (PATH, 1), "pedestrian": (PATH, 1)}
+PALETTE = np.array([[c * a // 255 for c in (r, g, b)] + [a] for r, g, b, a in COLORS], np.uint8)
+# (colours multiplied by their alpha: a thin road keeps its brightness when the image is shrunk, instead of mixing with see-through black)
 
 
 class LoadMap:
@@ -48,7 +50,7 @@ class LoadMap:
             for layer in LAYERS.get(name, ()):
                 idx = self.saved[layer] if self.saved else self._paint(layer, d)
                 self.made[layer] = idx
-                self.todo.append((layer, np.array(COLORS, np.uint8)[idx]))
+                self.todo.append((layer, PALETTE[idx]))
             if name == "props" and not self.saved:
                 startcache.save_arrays("loadmap", self.key, self.made)
         except Exception as e:  # noqa: BLE001 - the picture must never stop the loading
@@ -112,14 +114,17 @@ class LoadMap:
             rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
             last = max((t for _, t in self.shown.values()), default=0.0)
             self.shown[layer] = tex, max(now, last + WIPE)
-        for tex, t in self.shown.values():
+        for layer in sorted(self.shown, key=lambda k: k == "roads"):       # the roads stay on top of the buildings and trees
+            tex, t = self.shown[layer]
             f = min(1.0, (now - t) / WIPE)
             if f <= 0.0:
-                break
+                continue
             kx, ky = tex.width / (2 * self.hx), tex.height / (2 * self.hy)
             sw = (view[2] - view[0]) * kx
+            rl.begin_blend_mode(rl.BLEND_ALPHA_PREMULTIPLY)
             rl.draw_texture_pro(tex, rl.Rectangle((view[0] + self.hx) * kx, (view[1] + self.hy) * ky, sw * f, (view[3] - view[1]) * ky),
                                 rl.Rectangle(x, y, w * f, h), rl.Vector2(0, 0), 0.0, rl.WHITE)
+            rl.end_blend_mode()
             if f < 1.0:
                 rl.draw_rectangle_gradient_h(int(x + w * f) - 18, y, 18, h, rl.Color(255, 255, 255, 0), rl.Color(255, 255, 255, 150))
 
