@@ -236,6 +236,10 @@ class Services:
     def _ctl(self, j, dt, v_cruise, stop_at_end):
         """Pure pursuit along j.path. Returns True when the end was reached."""
         b = j.body
+        if getattr(b, "backoff", 0.0) > 0:                         # nose to nose with someone: back off a few metres
+            b.backoff -= dt
+            b.ctl = (-0.6, 0.0, False)
+            return False
         fx, fy = math.cos(b.h), math.sin(b.h)
         vf = b.vx * fx + b.vy * fy
         while j.pi < len(j.path) - 1:
@@ -291,6 +295,8 @@ class Services:
             v = min(v, brake_speed(stop_at, 2.5))
         if stop_at_end:
             v = min(v, brake_speed(dend - 7.0, 2.5))
+        if v < 0.3 and not (stop_at_end and dend < 12.0) and junctiongate.standoff(self.sim, b, 3 if j.state == "drive" else 1, dt):
+            b.backoff = 1.5
         thr = max(-1.0, min(1.0, (v - vf) * 0.7))
         b.ctl = (thr, max(-1.0, min(1.0, err * 1.8)), v < 0.3 and abs(vf) < 0.8)
         return dend < 9.0 and abs(vf) < 1.0

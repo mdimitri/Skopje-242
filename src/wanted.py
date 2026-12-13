@@ -1365,6 +1365,14 @@ class Wanted:
         if direct and abs(err) > 2.3 and math.hypot(tx - b.x, ty - b.y) < 14.0 and abs(vf) < 5.0:      # the target is behind: back up and turn
             u.rev, u.rev_steer = 0.9, -steer
         u.thr = thr
+        if not direct and v < 0.3 and self.state != "pursuit" and junctiongate.standoff(self.sim, b, 2 if self.level > 0 else 1, dt):
+            u.rev, u.rev_steer = 1.2, 0.0                           # nose to nose off a chase: back off a little, then try again
+        if self.state == "pursuit" and not direct and abs(vf) < 0.5 and gap is not None and gap[0] < 3.0 and abs(gap[1]) < 0.3:
+            u.wall_t = getattr(u, "wall_t", 0.0) + dt            # chasing, but a standing car blocks the way: back out, plan round it
+            if u.wall_t > 4.0:
+                u.wall_t, u.rev, u.rev_steer, u.path = 0.0, 1.4, (-1.0 if steer >= 0 else 1.0), []
+        else:
+            u.wall_t = 0.0
         if abs(vf) < 0.8 and thr > 0.4 and v > 1.0 and (gap is None or direct):
             u.stuck += dt
             if u.stuck > (1.7 if direct or self.state == "pursuit" else 4.0):     # off a chase: no hasty three-point turns

@@ -36,6 +36,8 @@ class Birds:
         self.live = []
         self.bio = None
         self.spawn_t = 0.0
+        self.hosted = False                                  # a traffic worker runs them (critterproc.py): live holds its poses
+        self.flush_hook = None
         try:
             self.bio = soundlib.Biomes(sim.w)
         except Exception as e_:  # noqa: BLE001
@@ -83,6 +85,9 @@ class Birds:
 
     def flush(self, x, y, r):
         """Gunfire / blasts / anything big and fast: every bird within r takes off away from (x, y)."""
+        if self.hosted and self.flush_hook is not None:
+            self.flush_hook((x, y, r))                       # the worker that runs them takes off with them
+            return
         for b in self.live:
             if b.state != "fly" and (b.x - x) ** 2 + (b.y - y) ** 2 < r * r:
                 self._takeoff(b, x, y)
@@ -107,6 +112,8 @@ class Birds:
 
     # ------------------------------------------------------------------ update
     def update(self, dt):
+        if self.hosted:
+            return                                           # critterproc.py: the worker's replies place them
         sim = self.sim
         fx, fy, vx, vy = sim.focus()
         self.spawn_t -= dt

@@ -8,6 +8,10 @@ chase, any waypoint-driven body), so they behave like the AI traffic in actors.T
   patience              after YIELD_PATIENCE s of giving way it goes when the box is physically clear (last-resort release)
 
 gate() returns the distance in metres it may still drive before stopping (None: no reason to stop), for brake_speed().
+standoff()             two vehicles nose to nose that both wait for the other: the one with the lower rank backs off
+                        a few metres (an ambulance on a call outranks police off a chase, which outrank buses... a plain
+                        car never backs off, so a route-driven body facing one does)
+
 Vehicles on an emergency call skip the give-way rule (they push through), but still never enter a box they cannot
 leave, because nobody else can move out of their way inside it. Police on a chase skip the gate entirely."""
 import math
@@ -125,7 +129,7 @@ def gate(sim, b, points, emergency=False, dt=0.0, careful=False):
         if d > need:
             break
         for o, ox, oy, oh, ov, oz in near:
-            if o is b or ov > 1.0:
+            if o is b or ov > 1.0 or math.cos(oh - h) < -0.3:      # oncoming: it stands in the other lane, not in our exit
                 continue
             if az is not None and oz is not None and abs(az - oz) > 2.5:
                 continue
@@ -158,3 +162,66 @@ def gate(sim, b, points, emergency=False, dt=0.0, careful=False):
             return stop
     b.gate_t = 0.0
     return None
+
+
+STANDOFF_S = 3.0          # s nose to nose before the lower-ranked vehicle backs off
+RANK_WAIT = 4.0           # s more for every rank it has over the other one
+
+
+def _in_path(x, y, h, hl, hw, ox, oy, oh, ohl, ohw=0.0):
+    """True when the other vehicle (its middle or any corner) lies in the strip in front of this one (from its middle to
+    5 m beyond its nose, its width plus a hand): at any angle, not only nose to nose, also when they already touch."""
+    hx, hy = math.cos(h), math.sin(h)
+    ux, uy = math.cos(oh), math.sin(oh)
+    for t, w in ((0.0, 0.0), (ohl, ohw), (ohl, -ohw), (-ohl, ohw), (-ohl, -ohw)):
+        px, py = ox + ux * t - uy * w - x, oy + uy * t + ux * w - y
+        along, across = px * hx + py * hy, -px * hy + py * hx
+        if 0.0 < along < hl + 5.0 and abs(across) < hw + 0.3:
+            return True
+    return False
+
+
+def standoff(sim, b, rank, dt):
+    """True when body b (standing, on a route of its own) and a standing vehicle each stand in the other's path (nose to
+    nose, or met at an angle in a box) long enough that b should back off a few metres; rank: how much right of way it
+    has (0 = plain traffic car, which never backs off).  Equal ranks: the one with the lower id goes back first, so two
+    buses don't both back away and meet again."""
+    import vehicles
+    b.so_rank = rank
+    if abs(b.vx * math.cos(b.h) + b.vy * math.sin(b.h)) > 0.3:
+        b.so_t = 0.0
+        return False
+    hl, hw = vehicles.HALF_L[b.kind], vehicles.HALF_W[b.kind]
+    hx, hy = math.cos(b.h), math.sin(b.h)
+    az = getattr(b, "az", None)
+    face = None
+    for o, ox, oy, oh, ov, oz in _vehicles(sim, b.x, b.y, hl + 16.0):
+        if o is b or abs(ov) > 0.5 or math.cos(oh - b.h) > 0.7:     # moving, or the same way (a queue, not a standoff)
+            continue
+        if az is not None and oz is not None and abs(az - oz) > 2.5:
+            continue
+        ohl, ohw = vehicles.HALF_L[o.kind], vehicles.HALF_W[o.kind]
+        if _in_path(b.x, b.y, b.h, hl, hw, ox, oy, oh, ohl, ohw) and _in_path(ox, oy, oh, ohl, ohw, b.x, b.y, b.h, hl, hw):
+            d = (ox - b.x) ** 2 + (oy - b.y) ** 2
+            if face is None or d < face[1]:
+                face = (o, d)
+    if face is None:
+        b.so_t = 0.0
+        return False
+    o = face[0]
+    orank = getattr(o, "so_rank", 0)
+    wait = STANDOFF_S + RANK_WAIT * max(0, rank - orank)
+    if rank == orank and id(b) > id(o):
+        wait += RANK_WAIT                                     # the other one backs off first
+    b.so_t = getattr(b, "so_t", 0.0) + dt
+    if b.so_t < wait:
+        return False
+    for o2, ox, oy, oh, ov, oz in _vehicles(sim, b.x - hx * (hl + 3.0), b.y - hy * (hl + 3.0), 6.0):
+        if o2 is b or (az is not None and oz is not None and abs(az - oz) > 2.5):
+            continue
+        dx, dy = ox - b.x, oy - b.y
+        if -(hl + vehicles.HALF_L[o2.kind] + 4.0) < dx * hx + dy * hy < 0.0 and abs(-dx * hy + dy * hx) < hw + vehicles.HALF_W[o2.kind] + 0.2:
+            b.so_t = wait * 0.5                               # boxed in behind too: try again in a moment
+            return False
+    b.so_t = 0.0
+    return True

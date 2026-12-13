@@ -25,7 +25,8 @@ HUB_POIS = ("food", "market")
 
 class Dog:
     __slots__ = ("x", "y", "h", "gz", "state", "pose", "t", "spd", "anim", "coat", "voice", "pitch", "hub", "tgt", "bark_cd", "talk_cd", "cool",
-                 "chaser", "friend", "curious", "happy", "thr", "gx", "gy", "dx", "dy", "key")
+                 "chaser", "friend", "curious", "happy", "thr", "gx", "gy", "dx", "dy", "key", "did")
+    _n = 0
 
     def __init__(self, x, y, rng, hub, key):
         self.x, self.y, self.h, self.gz = x, y, rng.uniform(0, 6.28), None
@@ -37,6 +38,8 @@ class Dog:
         self.chaser, self.friend, self.curious = rng.random() < 0.45, rng.random() < 0.5, rng.random() < 0.3
         self.thr = None
         self.gx = self.gy = self.dx = self.dy = 0.0
+        Dog._n += 1
+        self.did = Dog._n                                      # names it to the worker that may run it (critterproc.py)
 
 
 class Dogs:
@@ -57,6 +60,8 @@ class Dogs:
         self.fighters = []
         self.cars = []
         self.player = None
+        self.hosted = False                                    # a traffic worker runs them (critterproc.py): live holds its poses
+        self.hook = None
         for k in getattr(sim, "kiosks", None) or []:
             self._add_hub(k[0], k[1], "kiosk")
 
@@ -219,6 +224,9 @@ class Dogs:
     # ------------------------------------------------------------------ events from the game
     def scare(self, x, y, r):
         """Gunfire / blasts: every dog nearby bolts away from the spot."""
+        if self.hosted and self.hook is not None:
+            self.hook(("scare", x, y, r))                      # the worker that runs them makes them bolt
+            return
         rng = self.rng
         for d in self.live:
             if (d.x - x) ** 2 + (d.y - y) ** 2 < r * r:
@@ -239,13 +247,18 @@ class Dogs:
                 best = (d, dist)
         return best
 
-    def pet(self, d):
+    def pet(self, d, quiet=False):
         d.state, d.pose, d.t, d.tgt, d.spd, d.happy = "pet", "sit", 4.0, None, 0.0, 6.0
         d.friend = True
-        self.sim.ev("dog_pet", x=d.x, y=d.y, pitch=d.pitch)
+        if self.hosted and self.hook is not None:
+            self.hook(("pet", d.did))                          # the worker's dog too
+        if not quiet:
+            self.sim.ev("dog_pet", x=d.x, y=d.y, pitch=d.pitch)
 
     # ------------------------------------------------------------------ per frame
     def update(self, dt):
+        if self.hosted:
+            return                                             # critterproc.py: the worker's replies place them
         self._acc = getattr(self, "_acc", 0.0) + dt
         self._skip = not getattr(self, "_skip", False)
         if self._skip:

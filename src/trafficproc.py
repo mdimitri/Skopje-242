@@ -35,6 +35,7 @@ import time
 import traceback
 
 import actors
+import critterproc
 import fleetproc
 import garbage
 import numpy as np
@@ -281,6 +282,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         pd.sim = sim
         pd_by, psent = {}, {}
         fl = fleetproc.WorkerFleet(sim)                        # buses handed over by the game (fleetproc.py)
+        crit = critterproc.WorkerCritters(w)                   # birds handed over by the game (critterproc.py)
         # Build the static turn restrictions before the frame reply deadline starts.
         from driving import _slip_bypasses
         w._slip_bypasses = _slip_bypasses(w)
@@ -356,6 +358,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 fl.lines(msg["flines"])
             if "fbrk" in msg:
                 fl.broken(msg["fbrk"])
+            if "crset" in msg:
+                crit.setup(msg["crset"])
             for fid in msg.get("fk", ()):
                 fl.kill(fid)
             for fid, kind, ref, rec, bod in msg.get("fa", ()):
@@ -425,6 +429,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 wk.x, wk.y, wk.vx, wk.vy, wk.health, wk.az = msg["walker"]
             fst, fev = fl.step(msg["dt"], msg["fx"], msg["fy"], obst, pl + pd.list if pd.list else pl, wk)
             tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl + pd.list if pd.list else pl, wk)
+            crr = crit.step(msg["dt"], msg.get("cr"))
             t_a = time.perf_counter()
             if pd.list:
                 pd.update(msg["dt"], msg["fx"], msg["fy"], bl, _no_ev)
@@ -501,7 +506,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             if os.environ.get("SK242_WTIME"):
                 print(f"[w{wi}] traffic {(t_a - t0) * 1000:.1f} peds {(t_b - t_a) * 1000:.1f} rest {(time.perf_counter() - t_b) * 1000:.1f} n={len(pd.list)} uniq={len({q.pid for q in pd.list})} by={len(pd_by)} pa={len(msg.get('pa', ()))} pk={len(msg.get('pk', ()))}", flush=True)
             conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, owned_queue,
-                       (time.perf_counter() - t0) * 1000.0, pst, pgone, fst, fev))
+                       (time.perf_counter() - t0) * 1000.0, pst, pgone, fst, fev, crr))
         except Exception:  # noqa: BLE001
             conn.send(("err", traceback.format_exc()))
             return
@@ -573,6 +578,7 @@ class TrafficProc:
         self.respawn_at = None              # when to start new workers after a failure (None: not planned / given up)
         self.starting = False               # new workers are loading their world; traffic runs in this process meanwhile
         self.fleet = fleetproc.GameFleet(self.n)    # buses driven in the workers
+        self.crit = critterproc.GameCritters()      # birds simulated in worker 0
         self.ws = []
         self._spawn()
 
@@ -669,6 +675,7 @@ class TrafficProc:
         self.psync.clear()
         self.shares = [1.0 / self.n] * self.n
         self.fleet.reset()
+        self.crit.reset(self.sim)
         self.starting = False
         self.ok = True
         self.report(f"[traffic] new AI traffic worker(s) running again ({len(self.fails)} failure(s) in the last {self.RESTART_WINDOW:.0f} s)")
@@ -741,6 +748,7 @@ class TrafficProc:
         for p in self.pproxy.values():
             p.remote = False
         self.fleet.reset()
+        self.crit.reset(self.sim)
         self.authoritative.clear()
         self.dr.clear()
         self.pown.clear()
@@ -878,6 +886,7 @@ class TrafficProc:
                 if coast > 0.0:
                     _glide(cur, self.dr, coast, dt)
                     self.fleet.coast(coast)
+                    self.crit.coast(sim, coast)
                     if PEDS_ON and self.pproxy:
                         psync = self.psync
                         for pid, p in self.pproxy.items():
@@ -943,8 +952,10 @@ class TrafficProc:
             keep, new_ids, queue, pre_all, shop_all, despawned = [], set(), {}, {}, [], 0
             self.fleet.coast(frame_dt)
             for wi, r in enumerate(replies):
-                _ok, states, pre, shop, desp, q, w_ms, pst, pgone, fst, fev = r
+                _ok, states, pre, shop, desp, q, w_ms, pst, pgone, fst, fev, crr = r
                 self.fleet.apply(sim, wi, fst, fev, min(prev_acc + frame_dt, 0.12), step_dt)
+                if wi == 0:
+                    self.crit.apply(sim, crr)
                 for pid, diff in pst:
                     p = self.pproxy.get(pid)
                     if p is not None and p.remote and self.pown.get(pid) == wi:
@@ -1107,6 +1118,8 @@ class TrafficProc:
                 msg = dict(b=blob, pk=self.pkills[wi], pa=self.padds[wi], kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
                            target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
                 msg.update(fmsg[wi])
+                if wi == 0:
+                    msg.update(self.crit.out(sim))
                 w.pokes = []
                 self.pkills[wi], self.padds[wi] = [], []
                 w.tx.put(msg)

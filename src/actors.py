@@ -14,6 +14,7 @@ from driving import (SIGNAL_STOP_BUFFER, TRAFFIC_SPEED_FACTOR, approach_lane, br
                      follow_speed, movement_lanes, turn_angle, turn_indicator, turn_lanes)
 import escride
 import garbage
+import junctiongate
 from hero_profiles import DEFAULT_STARTING_CASH
 from laneassist import LaneAssist
 import peds_lines
@@ -4283,6 +4284,20 @@ class Traffic:
         c.rev, c.rside, c.man = 2.2, side, 3.0
         return True
 
+    def _body_standoff(self, c):
+        """A standing body (a bus, police car, ambulance... on a route of its own, or a car someone left) that stands in
+        car c's path while c stands in its path: neither can go on, so one of them has to back off."""
+        hl, hw = vehicles.HALF_L[c.kind], vehicles.HALF_W[c.kind]
+        for b in getattr(self, "_stand_b", ()):
+            if (b.x - c.x) ** 2 + (b.y - c.y) ** 2 > 400.0 or (b.az is not None and abs(b.az - c.gz) > 2.5):
+                continue
+            bhl = vehicles.HALF_L[b.kind]
+            bhw = vehicles.HALF_W[b.kind]
+            if (junctiongate._in_path(c.x, c.y, c.h, hl, hw, b.x, b.y, b.h, bhl, bhw)
+                    and junctiongate._in_path(b.x, b.y, b.h, bhl, bhw, c.x, c.y, c.h, hl, hw)):
+                return b
+        return None
+
     def _retreat_in_box(self, c):
         """Back up a car with a blocked nose only if the swept rear path stays on the road."""
         vx, vy = math.cos(c.h), math.sin(c.h)
@@ -5629,6 +5644,7 @@ class Traffic:
                 continue
             h.setdefault((int(c.x // 16), int(c.y // 16)), []).append((c.x, c.y, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c, c.h, c.gz))
         ph, ems = {}, []                                      # kerb-parked cars (for swerving) and emergency vehicles
+        self._stand_b = [b for b in bodies if b.speed < 0.3 and not b.air and not b.exploded]    # for _body_standoff
         bus_cells = set()
         for b in bodies:
             if vehicles.STYLE[b.kind] == "bus":
@@ -5968,9 +5984,13 @@ class Traffic:
                     retreating.add(zone)
                 else:
                     c.cool = max(c.cool, 0.35)
+            if (c.stuck > 4.0 and c.v < 0.3 and c.rev <= 0 and c.cool <= 0.0 and not c.turnaround and c.stn is None and not at_red
+                    and self._body_standoff(c) is not None):    # nose to nose with a bus / police car / ambulance that waits on us: make room
+                if not (self._retreat_in_box(c) or self._request_reverse(c, c.lane)):
+                    c.cool = max(c.cool, 1.0)
             if (c.stuck > self.GRIDLOCK_S and c.v < 0.3 and c.ghost <= 0 and c.rev <= 0 and not c.turnaround and c.stn is None
                     and not (red_rem is not None and -2.5 < red_rem < 150.0) and rail_stop is None and hold_at is None
-                    and (c.nxt is None or abs(c.turn) < self.GHOST_TURN)
+                    and (c.nxt is None or abs(c.turn) < self.GHOST_TURN or c.stuck > 2.5 * self.GRIDLOCK_S)   # a sharp turn waits longer, not for ever
                     and not self._queued(c)
                     and (c.blk is None or (isinstance(c.blk, Car) and c.blk.blk is c)
                          or (isinstance(c.blk, Body) and c.stuck > 2.5 * self.GRIDLOCK_S and not getattr(c.blk, "player_car", False) and math.hypot(c.blk.vx, c.blk.vy) < 0.3
