@@ -35,7 +35,8 @@ BODYF = ("kind", "color", "_hp", "flat_tires", "exploded", "empty", "bus_line", 
 GAMEF = ("_hp", "flat_tires", "exploded", "empty", "siren")
 SVCF = ("pi", "lost", "arrived")                 # an ambulance / fire engine job: where it is on its route, done or not
 SUB_DT = 0.02                    # s: physics substep in the worker (its ticks are ~33 ms, longer when the game stalls)
-GLIDE_TAU = 0.09
+GLIDE_TAU = 0.16                 # s: a big vehicle's correction is blended in over this long (cars: 0.09)
+ACC_MAX = 6.0                    # m/s²: the acceleration seen between two replies is carried on, at most this
 SNAP_M = 3.0
 HYST = 12.0                      # m: a bus crosses to the next worker only this far past the border
 
@@ -224,6 +225,7 @@ class GameFleet:
         self.stats = dict(apply=0, err_cm=0.0, snap=0, new=0, handoff=0, pushed=0)
         self.pushed = {}                 # fid -> True: the player's car hit it in the game (Sim.update marks it)
         self.kind = {}                   # fid -> "bus" | "svc" | "pol"
+        self.auth = {}                   # fid -> heading of the last reply (turn rate from two of them)
         self.sent_path = {}              # fid -> the police route last sent (a new one goes with the next dispatch)
 
     def reset(self, n=None):
@@ -234,6 +236,7 @@ class GameFleet:
         self.kind.clear()
         self.owner.clear()
         self.glide.clear()
+        self.auth.clear()
         self.seen.clear()
         self.n = n or self.n
         self.lines_sent = [False] * self.n
@@ -273,13 +276,17 @@ class GameFleet:
             g = self.glide.get(fid)
             if g is None:
                 g = self.glide[fid] = self._fresh(b, 0.0)
-            a = b.w * (g[6] + dt * 0.5)                   # the heading turned since the reply, at the middle of this frame
+            wr = g[14]                                    # turn rate seen between the last two replies (steering turns the body too, not only b.w)
+            a = wr * (g[6] + dt * 0.5)                    # the heading turned since the reply, at the middle of this frame
             c, s_ = math.cos(a), math.sin(a)
-            g[12] += (b.vx - g[12]) * k                   # the drawn speed follows the worker's smoothly (no 30 Hz steps in
-            g[13] += (b.vy - g[13]) * k                   # acceleration); the position error blend keeps it on the worker's path
+            tvx, tvy = b.vx + g[15] * g[6], b.vy + g[16] * g[6]      # the worker's velocity now: the reply's, accelerating on
+            if tvx * b.vx + tvy * b.vy < 0.0:
+                tvx = tvy = 0.0                           # (braking to a stop, never through it into reverse)
+            g[12] += (tvx - g[12]) * k                    # the drawn speed follows it smoothly (no 30 Hz steps in
+            g[13] += (tvy - g[13]) * k                    # acceleration); the position error blend keeps it on the worker's path
             b.x += (g[12] * c - g[13] * s_) * dt
             b.y += (g[12] * s_ + g[13] * c) * dt
-            b.h += b.w * dt
+            b.h += wr * dt
             g[6] += dt
             b.x += g[0] * k
             b.y += g[1] * k
@@ -294,25 +301,26 @@ class GameFleet:
             g[5] += (g[9] - g[5]) * k
             b.pitch, b.roll = g[4], g[5]
             if g[10] is not None and g[11] is not None:
-                g[10] += _wrap(g[11] + b.w * g[6] - g[10]) * k
+                g[10] += _wrap(g[11] + wr * g[6] - g[10]) * k
                 b.trh = g[10]
 
     @staticmethod
     def _fresh(b, lag):
         """[x, y, h error; drawn az, pitch, roll; s since the reply; worker az, pitch, roll; drawn rear heading, worker's;
-        drawn velocity]"""
-        return [0.0, 0.0, 0.0, b.az, b.pitch, b.roll, lag, b.az, b.pitch, b.roll, b.trh, b.trh, b.vx, b.vy]
+        drawn velocity; turn rate; acceleration]"""
+        return [0.0, 0.0, 0.0, b.az, b.pitch, b.roll, lag, b.az, b.pitch, b.roll, b.trh, b.trh, b.vx, b.vy, b.w, 0.0, 0.0]
 
     @staticmethod
-    def _ahead(b, t):
-        """Where the worker's pose will be t s on, along its arc."""
-        if abs(b.w) < 1e-4:
-            return b.x + b.vx * t, b.y + b.vy * t, b.h
-        a = b.w * t
-        c, s_ = math.sin(a) / b.w, (1.0 - math.cos(a)) / b.w
-        return b.x + b.vx * c - b.vy * s_, b.y + b.vx * s_ + b.vy * c, b.h + a
+    def _ahead(b, t, wr, ax=0.0, ay=0.0):
+        """Where the worker's pose will be t s on, along its arc (turn rate wr), accelerating (ax, ay)."""
+        dx, dy = 0.5 * ax * t * t, 0.5 * ay * t * t
+        if abs(wr) < 1e-4:
+            return b.x + b.vx * t + dx, b.y + b.vy * t + dy, b.h
+        a = wr * t
+        c, s_ = math.sin(a) / wr, (1.0 - math.cos(a)) / wr
+        return b.x + b.vx * c - b.vy * s_ + dx, b.y + b.vx * s_ + b.vy * c + dy, b.h + a
 
-    def apply(self, sim, wi, states, events, lag):
+    def apply(self, sim, wi, states, events, lag, step_dt=0.033):
         """A worker's reply: place its buses (the drawn pose blends towards it), then replay its events."""
         for fid, kin, bst in states:
             bus = self.by.get(fid)
@@ -340,18 +348,30 @@ class GameFleet:
                 if bst[3] is not None:
                     bus.path = bst[3]                       # the worker planned a new route
             vx, vy = b.vx, b.vy                           # (the reply's velocity: the arc below starts from it)
-            tx, ty, th = self._ahead(b, lag)
+            prev = self.auth.get(fid)
+            self.auth[fid] = (b.h, vx, vy)
+            if prev is not None and step_dt > 1e-3:
+                wr = max(-1.6, min(1.6, _wrap(b.h - prev[0]) / step_dt))
+                ax, ay = (vx - prev[1]) / step_dt, (vy - prev[2]) / step_dt
+                am = math.hypot(ax, ay)
+                if am > ACC_MAX:
+                    ax, ay = ax * ACC_MAX / am, ay * ACC_MAX / am
+            else:
+                wr, ax, ay = b.w, 0.0, 0.0
+            tx, ty, th = self._ahead(b, lag, wr, ax, ay)
             ex, ey, eh = tx - ox, ty - oy, _wrap(th - oh)
             self.stats["apply"] += 1
             self.stats["err_cm"] += math.hypot(ex, ey) * 100
             if g is None or ex * ex + ey * ey > SNAP_M * SNAP_M or abs(eh) > 0.9:
                 self.stats["snap" if g is not None else "new"] += 1
                 b.x, b.y, b.h = tx, ty, th
-                self.glide[fid] = self._fresh(b, lag)
+                g = self.glide[fid] = self._fresh(b, lag)
+                g[14], g[15], g[16] = wr, ax, ay
             else:
                 b.x, b.y, b.h = ox, oy, oh
                 g[:3] = [ex, ey, eh]
                 g[6] = lag
+                g[14], g[15], g[16] = wr, ax, ay
                 g[7], g[8], g[9], g[11] = b.az, b.pitch, b.roll, b.trh      # targets; coast() eases the drawn values to them
                 if g[3] is None or b.az is None or abs(b.az - g[3]) > 1.5:
                     g[3] = b.az                                             # onto / off a deck: no slow climb through it
@@ -405,6 +425,7 @@ class GameFleet:
                 out[wi]["fk"].append(fid)
             self.kind.pop(fid, None)
             self.sent_path.pop(fid, None)
+            self.auth.pop(fid, None)
             self.by.pop(fid).body.hosted = False
             self.glide.pop(fid, None)
             self.seen.pop(fid, None)

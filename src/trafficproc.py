@@ -944,7 +944,7 @@ class TrafficProc:
             self.fleet.coast(frame_dt)
             for wi, r in enumerate(replies):
                 _ok, states, pre, shop, desp, q, w_ms, pst, pgone, fst, fev = r
-                self.fleet.apply(sim, wi, fst, fev, min(prev_acc + frame_dt, 0.12))
+                self.fleet.apply(sim, wi, fst, fev, min(prev_acc + frame_dt, 0.12), step_dt)
                 for pid, diff in pst:
                     p = self.pproxy.get(pid)
                     if p is not None and p.remote and self.pown.get(pid) == wi:
