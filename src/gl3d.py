@@ -98,7 +98,7 @@ def _grime(rng, S, amount=1.0, peel=True):
             x, y = nx_, ny_
 
 
-def build_textures(tick=None):
+def build_textures(tick=None, loading=None):
     """facade A (residential windows), facade B (office glass ribbon), roof, one white pixel. Greyscale-ish: tinted by vertex colour."""
     rng = random.Random(7)
     S = 128
@@ -323,7 +323,7 @@ def build_textures(tick=None):
         tick(7.8 / 10)
     try:
         import graffiti
-        tex["graf"] = graffiti.build_atlas()
+        tex["graf"] = graffiti.build_atlas(loading)
         if tick:
             tick(8 / 10)
     except Exception:  # noqa: BLE001 - no graffiti rather than no game

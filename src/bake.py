@@ -923,7 +923,9 @@ def bake_overview(world, size, path, progress=None, loading=None):
             try:
                 data = open(png, "rb").read()
                 if len(data) >= int(open(png + ".ok").read().strip()):
-                    img = rl.load_image_from_memory(".png", data, len(data))
+                    def decode():
+                        return rl.load_image_from_memory(".png", data, len(data))
+                    img = loading(decode) if loading is not None else decode()
                     if rl.is_image_valid(img) and img.width == size and img.height == sizeh:
                         tex = rl.load_texture_from_image(img)
                         rl.unload_image(img)

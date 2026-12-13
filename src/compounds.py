@@ -14,6 +14,8 @@ import math
 import os
 import random
 
+import numpy as np
+
 import vehicles
 
 WARN_S = {"police": 4.0, "army": 3.5, "public": 2.5}  # seconds of warning before the guards come for you
@@ -412,6 +414,8 @@ class Compounds:
             for cy in range(int(min(ay, by) // cg), int(max(ay, by) // cg) + 1):
                 w.cgrid.setdefault((cx, cy), []).append((ax, ay, bx, by))
 
+    _parked = None                                           # positions of world.parked (it does not change while this runs)
+
     def _clear(self, x, y, r):
         """Trees and props where a vehicle or bunker stands go (hidden, no collision)."""
         w = self.w
@@ -428,9 +432,9 @@ class Compounds:
                 hit = True
         if hit:
             w.broken_ver += 1
-        for i, q in enumerate(getattr(w, "parked", ()) or ()):
-            if (q[0] - x) ** 2 + (q[1] - y) ** 2 < (r + 4) ** 2:
-                self.sim.gone.add(i)
+        if self._parked is None:
+            self._parked = np.array([q[:2] for q in getattr(w, "parked", ()) or ()], np.float64).reshape(-1, 2)
+        self.sim.gone.update(np.flatnonzero((self._parked[:, 0] - x) ** 2 + (self._parked[:, 1] - y) ** 2 < (r + 4) ** 2).tolist())
 
     def _solid(self, c):
         """Bunker side walls and booths as wall segments."""

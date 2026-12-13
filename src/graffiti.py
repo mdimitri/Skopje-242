@@ -207,7 +207,7 @@ def _clean(img):
     return img
 
 
-def build_atlas():
+def build_atlas(loading=None):
     """-> the atlas Texture2D (transparent background, trilinear, clamped)."""
     cache = None
     try:                                              # painting + cleaning takes ~2 s: keep the finished atlas, keyed by the texts and this file
@@ -223,7 +223,7 @@ def build_atlas():
         if os.path.isdir(d):
             cache = os.path.join(d, "graffiti_" + h.hexdigest()[:16] + ".png")
             if os.path.exists(cache):
-                img = rl.load_image(cache)
+                img = loading(lambda: rl.load_image(cache)) if loading is not None else rl.load_image(cache)
                 if img.width == CELL_W * COLS and img.height == CELL_H * ROWS:
                     return _upload(img)
                 rl.unload_image(img)

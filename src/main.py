@@ -93,9 +93,8 @@ def keep_window_alive(on):
     sys.setprofile(hook)
 
 
-def loading_task(work, draw, meanwhile=None):
-    """Keep drawing and polling input while a CPU or I/O task runs off the window thread.
-    meanwhile(draw): GPU work for the window thread to do at the same time; it calls draw() every few milliseconds."""
+def loading_task(work, draw):
+    """Keep drawing and polling input while a CPU or I/O task runs off the window thread."""
     from concurrent.futures import Future
 
     result = Future()
@@ -112,8 +111,6 @@ def loading_task(work, draw, meanwhile=None):
             done.set()
 
     threading.Thread(target=run, daemon=True).start()
-    if meanwhile is not None:
-        meanwhile(draw)
     while not result.done():
         deadline = time.monotonic() + 1 / 60
         draw()
@@ -167,6 +164,8 @@ def _early_splash():
             return
         gpu_choice.verify()
         rl.set_exit_key(rl.KEY_NULL)          # Esc must not close the window (the update question uses it for "no")
+        import fastrl
+        fastrl.hold(True)
         sys.setswitchinterval(0.0005)         # while loading, the window thread gets the interpreter back from a worker thread at once
         keep_window_alive(True)
         import poster
@@ -226,6 +225,7 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", 
             keep_window_alive(True)
 
 if _EARLY_CFG is not None:
+    keep_window_alive(False)                        # the splash is drawn by the line below; the hook would only slow it down
     loading_task(_PRE.join, _draw_early_splash)
 
 import strings as T   # noqa: E402
@@ -503,7 +503,7 @@ class DownloadError(Exception):
     pass
 
 
-def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, use_pack=True, meanwhile=None):
+def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, use_pack=True):
     """Load the world; download what is missing; on corruption rebuild; if that fails fall back to the demo city."""
     import shutil
     need = need or {}
@@ -526,6 +526,11 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
         loader.begin("world")
         parts = queue.SimpleQueue()
         progress = None
+        city = loader.show_city(path)
+
+        def part(name, data):
+            city.part(name, data)
+            parts.put((name, data))
 
         def report(fraction, note=""):
             nonlocal progress
@@ -533,7 +538,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             time.sleep(0)                         # let the window handle queued input between decode and index batches
 
         def read():
-            return World(path, report, lambda name, data: parts.put((name, data)))
+            return World(path, report, part)
 
         def draw():
             latest = progress
@@ -544,7 +549,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             if not parts.empty():
                 loader.world_part(*parts.get())
 
-        return loading_task(read, draw, meanwhile)
+        return loading_task(read, draw)
 
     rebuild = bool(need.get("build"))
     if os.path.isdir(real) and (arg_world or not rebuild) and not demo_only:
@@ -708,7 +713,7 @@ def _auto_mp(a):
     return None
 
 
-def warm_startup_models(renderer, cfg, draw):
+def warm_startup_models(renderer, cfg, draw, loading):
     """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
     renderer.BUILD_BUDGET = 10 ** 9
     specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
@@ -727,7 +732,7 @@ def warm_startup_models(renderer, cfg, draw):
         specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))
         if renderer.ped_detail > 1:
             specs.append(("ped", arch_, 0, frame, 0, renderer.ped_detail))
-    renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: draw())
+    renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: draw(), loading)
     renderer.BUILD_BUDGET = type(renderer).BUILD_BUDGET
     renderer.pick_model("burek")
     renderer.pick_model("ajvar")
@@ -885,35 +890,32 @@ def main():
 
     if a.fetch_radio or os.environ.get("SK242_FETCH_RADIO"):          # the old downloader is off by default: the radio plays music/
         start_radio_fetch(loader)
-    gfx = {}
-
-    def graphics(draw):
-        """The GPU work that needs no world, done on the window thread while the world is read: textures, vehicles, people."""
-        if gfx:
-            return
-        try:
-            gfx["tex"] = gl3d.build_textures(lambda f: draw())
-        except Exception:  # noqa: BLE001
-            log("[game] textures failed:\n" + traceback.format_exc())
-            img = rl.gen_image_color(4, 4, rl.WHITE)
-            t = rl.load_texture_from_image(img)
-            gfx["tex"] = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
-        draw()
-        surfacepack.select(cfg["material_pack"])
-        draw()
-        gl3d.ground_detail()
-        draw()
-        gfx["sunshadow"] = SunShadow(None, None)
-        gfx["renderer"] = renderer = Renderer(None, None, None)
-        renderer.ped_detail = cfg["character_detail"] + 1
-        renderer.log = log
-        mesh_started = time.perf_counter()
-        warm_startup_models(renderer, cfg, draw)
-        log(f"[game] startup models in {time.perf_counter() - mesh_started:.2f}s")
+    # The GPU work that needs no world comes first and alone: next to the world reader both would take twice as long (one interpreter).
+    loader.begin("textures")
+    fastrl.hold(False)                              # thousands of small draw calls and nobody to share the interpreter with
+    try:
+        tex = gl3d.build_textures(lambda f: loader.tick(f * 0.1), load_while_drawing)
+    except Exception:  # noqa: BLE001
+        log("[game] textures failed:\n" + traceback.format_exc())
+        img = rl.gen_image_color(4, 4, rl.WHITE)
+        t = rl.load_texture_from_image(img)
+        tex = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
+    fastrl.hold(True)
+    loader.draw()
+    surfacepack.select(cfg["material_pack"])
+    loader.draw()
+    gl3d.ground_detail()
+    loader.draw()
+    sunshadow = SunShadow(None, None)
+    renderer = Renderer(None, None, None)
+    renderer.ped_detail = cfg["character_detail"] + 1
+    renderer.log = log
+    warm_startup_models(renderer, cfg, loader.draw, load_while_drawing)
+    lap("textures and startup models")
 
     while True:
         try:
-            world = ensure_world(a.world, loader, a.demo, a.refresh, need, use_pack=not a.rebuild, meanwhile=graphics)
+            world = ensure_world(a.world, loader, a.demo, a.refresh, need, use_pack=not a.rebuild)
             break
         except DownloadError as e:                     # never a fake city: say what is wrong and offer another try
             log(f"[world] {e}")
@@ -939,8 +941,6 @@ def main():
     log(f"[game] overview {ov_size}px in {time.time() - t0:.1f}s")
 
     loader.begin("textures")
-    graphics(loader.draw)                              # (done already unless the world came some other way)
-    tex, sunshadow, renderer = gfx["tex"], gfx["sunshadow"], gfx["renderer"]
     _t = time.perf_counter()
     if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
         import treegen
@@ -982,10 +982,17 @@ def main():
     lights = traffic_tuning.signals_for(world)
     sim.traffic.signals = sim.lights = lights
     import trafficproc
-    sim.tproc = load_while_drawing(lambda: trafficproc.start(sim, world, report=log))  # AI traffic on its own core: the worker loads the world meanwhile
+    sim.tproc = None
+
+    def start_workers():
+        """AI traffic and model building on other cores; their worlds load meanwhile."""
+        modelpool.set_gameplay_mode()
+        tproc = trafficproc.start(sim, world, report=log)
+        if tproc is not None:
+            tproc.ready_later()
+        sim.tproc = tproc
     loader.tick(0.97, "traffic lights")
     aud = load_while_drawing(aud_job.result)
-    lap("traffic worker start")
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     loader.tick(0.99, "sound")
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
@@ -1123,6 +1130,7 @@ def main():
     except (OSError, ValueError):
         hud.pois = []
     print(f"[game] map points of interest: {len(hud.pois)}")
+    loader.plot("pois", [p_[:2] for p_ in hud.pois])
     load_while_drawing(lambda: sim.dogs.add_pois(hud.pois))
     try:                                                   # police stations and army barracks: fences, guards, vehicles
         import compounds as compounds_mod
@@ -1147,7 +1155,7 @@ def main():
     hud.markers = [(p[0], p[1], p[2]) for p in places.list]
     gate_pl_ = sim.compounds.gate_pois() if getattr(sim, "compounds", None) is not None else []
     hud.pois = hud.pois + [p_ for p_, _m in gate_pl_]          # police / barracks gates: a walk-up place each
-    labels += [(p_[3], p_[0], world.ground_y(p_[0], p_[1]) + 3.2, p_[1], "poi:" + p_[2]) for p_, _m in gate_pl_]
+    labels += load_while_drawing(lambda: [(p_[3], p_[0], world.ground_y(p_[0], p_[1]) + 3.2, p_[1], "poi:" + p_[2]) for p_, _m in gate_pl_])
     pois = poi_mod.Pois(hud.pois)                           # walk-in places with a 1-4 tooltip
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
@@ -1253,6 +1261,7 @@ def main():
     loader.begin("chunks")
     first = want_list(sx, sy, 7.0, W, H, 30)[:40]
     loader.plan_tiles(T.STAGE["chunks"], S, first)
+    loader.zoom(sx, sy, 900.0)
     for key in first:
         loader.tile_state(key, "active")
     done_keys = set()
@@ -1271,19 +1280,21 @@ def main():
         else:
             loader.draw()
     keep_window_alive(False)
+    gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
     gc.enable()
-    gc.collect(0)
-    if sim.tproc is not None and (a.test or a.nomenu):
-        if not sim.tproc.wait_ready(draw=loader.draw):
-            sim.tproc = None                       # the worker failed: traffic runs in this process as before
-    elif sim.tproc is not None:
-        sim.tproc.ready_later()                    # they finish loading while the title menu is up
+    if a.test or a.nomenu:
+        load_while_drawing(start_workers)
+        if sim.tproc is not None:
+            sim.tproc.starting = False
+            if not sim.tproc.wait_ready(draw=loader.draw):
+                sim.tproc = None                   # the worker failed: traffic runs in this process as before
     loader.finish()
     if vsync:
         rl.set_window_state(rl.FLAG_VSYNC_HINT)
     rl.set_target_fps(0 if a.test else 144)
-    gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
+    gc.freeze()
     gc.set_threshold(50000, 10, 10)                # avoid gen0/gen1 micro-pauses on per-frame tuples/lists
+    fastrl.hold(False)
     sys.setswitchinterval(0.001)                   # a background thread keeps the interpreter lock from the frame 1 ms at a time, not 5
     res_ = ""
     if a.window_pos:
@@ -1292,10 +1303,9 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     mpg = None                                             # multiplayer sync (mpgame.Game) when a lobby game was started
-    pool = threading.Thread(target=modelpool.set_gameplay_mode, daemon=True)
-    pool.start()
-    if a.test or a.nomenu:
-        pool.join()
+    workers = threading.Thread(target=start_workers, daemon=True)
+    if not a.test and not a.nomenu:                # their worlds load while the title menu is up
+        workers.start()
     log("[game] ready")
     spk.go.set()
     if world._hedge is not None:                           # the fine ground tiles round the city, while the menu is up
@@ -1306,7 +1316,7 @@ def main():
         res_ = pre if pre not in ("", "rebuild") else menu_mod.run(cfg, apply_cfg, False, aud=aud, music=loader.music)
         if loader.music is not None:
             loader.music.close()
-        pool.join()                                        # leaving while the workers are being started would hang
+        workers.join()                                     # leaving while the workers are being started would hang
         if res_ == "quit":
             rl.close_window()
             return

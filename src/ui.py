@@ -166,6 +166,9 @@ class Loader:
         self.cv_dirty = False
         self.fresh = []                     # (rows, cols, colour) painted white by the last slices; they settle to their layer colour
         self.fresh_t = 0.0
+        self.city = None                    # loadmap.LoadMap: the layers of the world being read
+        self.view = None                    # the part of the box the map shows, gliding to view_to (zoom)
+        self.view_to = None
         self.last_note = ("", 0.0)
         self.rate_hist = collections.deque()
         self.b_label = None
@@ -208,6 +211,9 @@ class Loader:
             self.f[k] = 1.0
         self.say("✓ " + T.TITLE)
         self.draw(force=True)
+        if self.city is not None:
+            self.city.close(rl)
+            self.city = None
         if self.tile_tex is not None:
             rl.unload_texture(self.tile_tex)
             self.tile_tex = None
@@ -400,7 +406,7 @@ class Loader:
     def draw(self, force=False):
         now = time.time()
         frame_start = time.monotonic()
-        if not force and frame_start - self.last_draw < 1 / 60:
+        if not force and frame_start - self.last_draw < 0.012:      # (callers come back every 1/60 s, a timer tick early at times)
             return
         font.poll_latch()
         if rl.window_should_close():
@@ -476,15 +482,40 @@ class Loader:
         font.draw_text(font.fit(left, sz, w - rt - 40, "cond"), x + 12, y + 2, sz, rl.WHITE, bold="cond")
         font.draw_text(right, x + w - rt - 12, y + 2, sz, rl.WHITE, bold="cond")
 
+    def show_city(self, path):
+        """A world is about to be read: its own picture takes the place of what the download and build steps dotted in."""
+        import loadmap
+        if self.city is not None:
+            self.city.close(rl)
+        self.city = loadmap.LoadMap(path)
+        self.mq.clear()
+        self.cv = None
+        self.fresh = []
+        return self.city
+
+    def zoom(self, cx, cy, half):
+        """Glide the map to `half` metres either side of a point."""
+        bx = self.box
+        hy = half * (bx[3] - bx[1]) / (bx[2] - bx[0])
+        cx, cy = min(max(cx, bx[0] + half), bx[2] - half), min(max(cy, bx[1] + hy), bx[3] - hy)
+        self.view_to = [cx - half, cy - hy, cx + half, cy + hy]
+
     def _map(self, x, y, w, h_avail):
         bx = self.box
+        if self.view_to is not None:
+            f = min(1.0, rl.get_frame_time() * 4.0)
+            bx = self.view = [a + (b - a) * f for a, b in zip(self.view or bx, self.view_to)]
         aspect = (bx[3] - bx[1]) / (bx[2] - bx[0])
         mw = self.map_w
         mh = int(mw * aspect)
         sx, sy = mw / (bx[2] - bx[0]), mh / (bx[3] - bx[1])
         rl.draw_rectangle(x, y, mw, mh, rl.Color(26, 29, 36, 255))
-        if self.cv_tex is not None:                                     # everything that has arrived so far, one pixel each
-            rl.draw_texture_pro(self.cv_tex, rl.Rectangle(0, 0, self.cv_tex.width, self.cv_tex.height), rl.Rectangle(x, y, mw, mh),
+        if self.city is not None and self.city.hx:
+            self.city.draw(rl, x, y, mw, mh, bx)
+        if self.cv is not None and self.cv_tex is not None:             # everything that has arrived so far, one pixel each
+            full = self.box
+            kx, ky = self.cv_tex.width / (full[2] - full[0]), self.cv_tex.height / (full[3] - full[1])
+            rl.draw_texture_pro(self.cv_tex, rl.Rectangle((bx[0] - full[0]) * kx, (bx[1] - full[1]) * ky, (bx[2] - bx[0]) * kx, (bx[3] - bx[1]) * ky), rl.Rectangle(x, y, mw, mh),
                                 rl.Vector2(0, 0), 0.0, rl.WHITE)
         if self.tiles:
             self._draw_tiles(x, y, mw, mh)
@@ -506,7 +537,7 @@ class Loader:
             if bx[0] <= lx <= bx[2] and bx[1] <= ly <= bx[3]:
                 px, py = int(x + (lx - bx[0]) * sx), int(y + (ly - bx[1]) * sy)
                 rl.draw_circle(px, py, 2, WHITE)
-                if mw > 300 and all(abs(px - qx) > 70 or abs(py - qy) > 12 for qx, qy in taken):
+                if mw > 300 and px + 8 + font.measure_text(name, 11) < x + mw and all(abs(px - qx) > 70 or abs(py - qy) > 12 for qx, qy in taken):
                     taken.append((px, py))
                     font.draw_text(name, px + 5, py - 6, 11, rl.Color(255, 255, 255, 215))
         ly = y + mh + 4                                                 # legend: what each colour is
@@ -528,7 +559,7 @@ class Loader:
             if lx + wd > x + w:
                 lx, ly = x, ly + 16
             rl.draw_rectangle(lx, ly + 3, 9, 9, rl.Color(c[0], c[1], c[2], 255))
-            font.draw_text(MK_LEG[k], lx + 13, ly, 12, GREY)
+            font.draw_text(MK_LEG[k], lx + 13, ly, 12, WHITE if self.city is not None and self.city.arrived(k) else GREY)
             lx += wd
         return ly + 22
 
@@ -560,9 +591,10 @@ class Loader:
 
     def _draw_tiles(self, x, y, w, h):
         now = time.monotonic()
-        view = (w, h, *self.box, self.tile_size, *self.tile_origin)
+        box = self.view or self.box
+        view = (w, h, *box, self.tile_size, *self.tile_origin)
         if view != self.tile_view or (self.tile_dirty and now - self.tile_drawn >= 0.12):
-            x0, y0, x1, y1 = self.box
+            x0, y0, x1, y1 = box
             ox, oy = self.tile_origin
             columns = (x0 - ox + (np.arange(w) + 0.5) * (x1 - x0) / w) / self.tile_size
             rows = (y0 - oy + (np.arange(h) + 0.5) * (y1 - y0) / h) / self.tile_size
@@ -617,24 +649,10 @@ class Loader:
         self.cv_dirty = True
 
     def world_part(self, name, d):
-        """World.__init__ read one part of the baked world: put what it contains on the map."""
+        """World.__init__ read one part of the baked world (its picture: show_city)."""
         hx = d.get("hx", d.get("half"))
         if hx:
             self.set_box(float(hx), float(d.get("hy", hx)))
-        if "areas" in d:
-            self.plot_lines("areas", [a["v"] for a in d["areas"]])
-        if "wlines" in d:
-            self.plot_lines("water", [w["pts"] for w in d["wlines"]])
-        if "roads" in d:
-            self.plot_lines("roads", [r["pts"] for r in d["roads"]])
-        if "buildings" in d:
-            self.plot("buildings", [b["ring"][0] for b in d["buildings"]])
-        if len(d.get("trees", ())):
-            trees = d["trees"]
-            stride = max(2, (len(trees) + 8191) // 8192)
-            self.plot("trees", np.asarray(trees[::stride], np.float64).reshape(-1, 4)[:, :2])
-        if len(d.get("parked", ())):
-            self.plot("parked", [p[:2] for p in d["parked"]])
         self.say("✓ " + MK_PART.get(name, name).capitalize())
 
     def _canvas(self):

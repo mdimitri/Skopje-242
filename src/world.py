@@ -254,6 +254,14 @@ class _WallTiles:
         return page.get(cell)
 
 
+def _props(raw):
+    """props.pkl as the game uses it: half a million trees as one array instead of tuples, parked cars in their everyday mix."""
+    d = startcache.loads(raw)
+    d["trees"] = np.asarray(d["trees"], np.float64).reshape(-1, 4)
+    d["parked"] = vehicles.mix_parked(d["parked"])
+    return d
+
+
 class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
@@ -296,12 +304,14 @@ class World:
                 futs = [pool.submit(_read_bytes, os.path.join(path, name + ".pkl")) for name in names]
                 for i, (name, fut) in enumerate(zip(names, futs)):
                     raw = fut.result()
-                    d = startcache.loads(raw)
+                    if name == "props":
+                        d = startcache.cached(self, "props", (_props,), lambda: _props(raw), startcache.source_key("vehicles"))
+                    else:
+                        d = startcache.loads(raw)
                     self.__dict__.update(d)
                     if on_part:
                         on_part(name, d)
                     P((i + 1) / max(1, n) * 0.6, f"{name}: ok")
-                self.parked = vehicles.mix_parked(self.parked)
                 self.stamp = os.path.getmtime(os.path.join(path, "manifest.json"))
                 f_surf = pool.submit(zlib.decompress, self.surf)
                 f_hgt = pool.submit(zlib.decompress, self.hgt) if getattr(self, "hgt", None) else None
@@ -881,16 +891,22 @@ class World:
     def _hedge_mask(self):
         """Cells of the 2 m height-class mask (0 ground, 1 asphalt, 2 pavement) next to a cell of another class. There the
         rendered kerb edge can be anywhere inside the cell, so ground_y looks the class up at 0.5 m from the road geometry."""
+        self._hedge, recs, boxes = startcache.cached(self, "hedge", (World._hedge_parts, has_sidewalk), self._hedge_parts,
+                                                     (self.KERB_W, sorted(self.FOOT_CLS), self.ROAD_RANK))
+        self._hsub = {}
+        self._hgrid = _HedgeGrid([(self.edges[i], *rec) for i, *rec in recs], boxes)
+        import fastpath  # noqa: F401 - load the compiled kernels now, not in a frame
+        return self._hedge
+
+    def _hedge_parts(self):
         h = (np.frombuffer(self.hgt, np.uint8).reshape(self.ncy, self.ncx) & 3)
         e = np.zeros_like(h, dtype=bool)
         e[:, 1:] |= h[:, 1:] != h[:, :-1]
         e[:, :-1] |= h[:, :-1] != h[:, 1:]
         e[1:, :] |= h[1:, :] != h[:-1, :]
         e[:-1, :] |= h[:-1, :] != h[1:, :]
-        self._hedge = e.ravel().tobytes()
-        self._hsub = {}
         recs, boxes = [], []                                    # per edge: its data and bounding box; the 16 m cells fill in lazily (_HedgeGrid)
-        for ed in self.edges:                                   # the same edges / widths the build rasterised (tools/build_world.py)
+        for i, ed in enumerate(self.edges):                     # the same edges / widths the build rasterised (tools/build_world.py)
             if ed.get("bridge"):
                 continue
             base = ed["cls"].replace("_link", "")
@@ -907,11 +923,9 @@ class World:
             reach = width + sum(max(0.0, end[1] - width) for end in taper if end) + (sw if any(sides) else 0.0)
             pts = ed["pts"]
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            recs.append((ed, sides, sw, asp, fixed_width, reach))
+            recs.append((i, sides, sw, asp, fixed_width, reach))
             boxes.append((min(xs) - reach, max(xs) + reach, min(ys) - reach, max(ys) + reach))
-        self._hgrid = _HedgeGrid(recs, np.array(boxes, np.float64).reshape(-1, 4))
-        import fastpath  # noqa: F401 - load the compiled kernels now, not in a frame
-        return self._hedge
+        return e.ravel().tobytes(), recs, np.array(boxes, np.float64).reshape(-1, 4)
 
     FOOT_CLS = {"pedestrian", "footway", "path", "steps", "cycleway", "track"}           # = tools/roads3d.py FOOT / RANK
     ROAD_RANK = {"motorway": 6, "trunk": 5, "primary": 4, "secondary": 3, "tertiary": 2, "unclassified": 1, "residential": 1,

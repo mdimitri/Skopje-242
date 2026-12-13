@@ -135,6 +135,18 @@ def begin(self, key, note=""):
 
 
 ui.Loader.begin = begin
+draws = []                                # (stage, ms inside Loader.draw)
+_draw = ui.Loader.draw
+
+
+def draw(self, force=False):
+    t, n = time.perf_counter(), len(frames)
+    _draw(self, force)
+    if len(frames) > n:
+        draws.append((stage[0], (time.perf_counter() - t) * 1000))
+
+
+ui.Loader.draw = draw
 
 
 def at_menu(*_, **__):
@@ -142,8 +154,11 @@ def at_menu(*_, **__):
     late = sorted(gaps, reverse=True)
     iv = [b - c for b, c in zip(frames[1:], frames)]
     res = {"total_s": round(total, 2), "first_frame_s": round(frames[0] - T0, 2), "stages": [(k, round(t, 2)) for k, t in marks],
-           "frames": len(frames), "fps": round(len(iv) / sum(iv), 1), "frozen_s": round(sum(g[0] for g in gaps) / 1000, 2),
+           "frames": len(frames), "fps": round(len(iv) / sum(iv), 1), "frame_ms_p50_p90_p99": [round(1000 * sorted(iv)[int(len(iv) * q)], 1) for q in (0.5, 0.9, 0.99)],
+           "frozen_s": round(sum(g[0] for g in gaps) / 1000, 2),
            "worst_ms": round(late[0][0]) if late else 0,
+           "draw_ms": {s: [len(v), round(sum(v) / len(v), 1), round(max(v), 1)] for s in dict(marks)
+                       if (v := [m for k, m in draws if k == s])},
            "gaps": [(round(g), round(t, 2), s, st) for g, t, s, st in late[:40]],
            "inclusive": [(n, *k) for k, n in incl.copy().most_common(400)],
            "threads": [(n, *k) for k, n in prof.copy().most_common(60)]}
@@ -164,6 +179,7 @@ def at_menu(*_, **__):
             if time.perf_counter() > end:
                 print(f"[play] {n[0]} steps with traffic workers, still starting: {self.starting}, last game log lines:")
                 print("".join(open(os.path.join(ROOT, "logs", "game_loadbench.log"), encoding="utf-8").readlines()[-6:]), flush=True)
+                M.modelpool.stop()                          # (its processes outlive a hard exit)
                 os._exit(0)
             return step(self, *x, **kw)
         trafficproc.TrafficProc.step = played

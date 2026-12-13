@@ -77,3 +77,88 @@ if os.environ.get("SK242_FASTRL", "1") != "0":
     _install()
     pyray.set_shader_value = _uniform_setter(pyray.set_shader_value, lib.SetShaderValue)
     pyray.set_shader_value_v = _uniform_setter(pyray.set_shader_value_v, lib.SetShaderValueV)
+
+
+# ---------------------------------------------------------------------------- the loading screen: draw calls that keep the interpreter
+# Every cffi call gives the interpreter lock away.  While a loading thread computes, getting it back costs a thread switch or
+# more, and a frame of the loading screen makes ~500 calls: a 1 ms frame took 40 ms.  hold(True) points the small drawing and
+# input functions at the same C functions called with the lock kept, so a frame is one piece; EndDrawing still lets go.
+_HELD = ("Draw", "Is", "GetScreen", "GetMouse", "GetKey", "GetFrame", "GetRender", "BeginScissor", "EndScissor", "MeasureText", "CheckCollisionPoint")
+_held = None                       # [(module, name, normal function, lock-keeping function)]
+
+
+def _ctype(t, made={}):            # noqa: B006 - the cache
+    import ctypes as C
+    if t.kind == "pointer":
+        return C.c_void_p
+    if t.kind == "primitive":
+        size = ffi.sizeof(t)
+        if t.cname in ("float", "double"):
+            return C.c_float if size == 4 else C.c_double
+        if t.cname in ("_Bool", "bool"):
+            return C.c_bool
+        return getattr(C, ("c_uint" if int(ffi.cast(t, -1)) > 0 else "c_int") + str(size * 8))
+    if t.kind == "enum":
+        return C.c_int
+    if t.kind == "struct":
+        if t.cname not in made:
+            made[t.cname] = type(t.cname.split()[-1], (C.Structure,), {"_fields_": [(n, _ctype(f.type)) for n, f in t.fields]})
+        return made[t.cname]
+    raise TypeError(t.cname)
+
+
+def _keeping(name):
+    """The C function `name`, called without giving the interpreter lock away; None when its types are not simple enough."""
+    import ctypes as C
+    f = getattr(lib, name)
+    ft = ffi.typeof(f)
+    res = ft.result
+    if ft.ellipsis or res.kind not in ("void", "primitive", "struct"):
+        return None
+    if any(a.kind == "pointer" and a.item.cname != "char" for a in ft.args):
+        return None
+    try:
+        ret = None if res.kind == "void" else _ctype(res)
+        call = C.PYFUNCTYPE(ret, *(C.c_char_p if a.kind == "pointer" else _ctype(a) for a in ft.args))(
+            int(ffi.cast("uintptr_t", ffi.addressof(lib, name))))
+    except TypeError:
+        return None
+    conv = [(i, _ctype(a)) for i, a in enumerate(ft.args) if a.kind == "struct"]
+    whole = [i for i, a in enumerate(ft.args) if a.kind == "primitive" and a.cname not in ("float", "double")]
+    buf, out = ffi.buffer, res.cname + " *"
+
+    def held(*a):
+        a = list(a)
+        for i, S in conv:
+            v = a[i]
+            a[i] = S(*v) if type(v) is tuple else S.from_buffer_copy(buf(v if ffi.typeof(v).kind == "pointer" else ffi.addressof(v)))
+        for i in whole:
+            a[i] = int(a[i])
+        r = call(*a)
+        return _new(out, ffi.from_buffer(out, r)[0])[0] if res.kind == "struct" else r
+    return held
+
+
+def hold(on):
+    """Loading: True.  In the game no Python thread competes for long, and the normal calls are cheaper."""
+    global _held
+    if os.environ.get("SK242_FASTRL", "1") == "0" or os.environ.get("SK242_HOLD") == "0":
+        return
+    if _held is None:
+        _held = []
+        for name in dir(lib):
+            if not name.startswith(_HELD) or name.startswith(("DrawModel", "DrawMesh", "DrawBillboard", "IsAudio", "IsSound", "IsMusic", "IsWave")):
+                continue
+            u = pyray._underscore(name) if hasattr(pyray, "_underscore") else None
+            try:
+                new = _keeping(name)
+            except TypeError:
+                continue
+            if new is None:
+                continue
+            if u and getattr(pyray, u, None) is getattr(lib, name):
+                _held.append((pyray, u, getattr(pyray, u), new))
+            if hasattr(raylib, name):
+                _held.append((raylib, name, getattr(raylib, name), new))
+    for mod, name, normal, new in _held:
+        setattr(mod, name, new if on else normal)

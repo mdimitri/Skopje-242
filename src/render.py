@@ -713,14 +713,17 @@ class Renderer:
 
     BUILD_BUDGET = 1                      # new procedural models per frame (keeps the first sight of a new car/person smooth)
 
-    def warm_models(self, specs, progress):
+    def warm_models(self, specs, progress, loading):
         """Startup meshes: the arrays the last start saved, or made by all the model workers; uploaded here, on the window thread."""
         import time
 
         total = max(1, len(specs))
-        key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR),
-               carmesh.ultra(), gl3d.PROXY_ON)
-        made = startcache.load_arrays("models", key) or {}
+
+        def load():
+            key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR),
+                   carmesh.ultra(), gl3d.PROXY_ON)
+            return key, startcache.load_arrays("models", key) or {}
+        key, made = loading(load)
         asked, specs = specs, [s for s in specs if s not in made]
         for n, spec in enumerate(asked):
             if spec in made:
