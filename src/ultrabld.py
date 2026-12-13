@@ -479,12 +479,20 @@ def bake(folder=DIR, cache=CACHE, workers=None):
         if n > 1:
             import multiprocessing as mp
             from concurrent.futures import ProcessPoolExecutor
+            import sys
+            main = sys.modules.get("__main__")
+            mf = getattr(main, "__file__", None)
             try:
+                if mf is not None:
+                    del main.__file__                       # spawned workers must not re-run main.py (as modelpool.start)
                 with ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
                     res = list(ex.map(_bake_file, [t[0] for t in todo], [t[1] for t in todo]))
             except Exception as e:  # noqa: BLE001 - no worker processes here: bake on this one
                 print(f"[ultra] worker processes failed ({e}); baking in this process")
                 n, res = 1, [_bake_file(t[0], t[1]) for t in todo]
+            finally:
+                if mf is not None:
+                    main.__file__ = mf
         else:
             res = [_bake_file(t[0], t[1]) for t in todo]
         for (fn, _b, idx), r in zip(todo, res):
