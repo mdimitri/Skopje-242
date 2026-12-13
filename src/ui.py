@@ -531,15 +531,6 @@ class Loader:
             rl.draw_rectangle_lines_ex(rl.Rectangle(x + (x0 - bx[0]) * sx + 1, y + (y0 - bx[1]) * sy + 1,
                                                     (x1 - x0) * sx - 2, (y1 - y0) * sy - 2), 1 if c["st"] == "pending" else 2, col)
         rl.draw_rectangle_lines(x, y, mw, mh, rl.Color(90, 92, 98, 255))
-        taken = []
-        for name, lat, lon, _n in slang.LANDMARKS:                      # orientation: well-known places
-            lx, ly = geo.project(lat, lon)
-            if bx[0] <= lx <= bx[2] and bx[1] <= ly <= bx[3]:
-                px, py = int(x + (lx - bx[0]) * sx), int(y + (ly - bx[1]) * sy)
-                rl.draw_circle(px, py, 2, WHITE)
-                if mw > 300 and px + 8 + font.measure_text(name, 11) < x + mw and all(abs(px - qx) > 70 or abs(py - qy) > 12 for qx, qy in taken):
-                    taken.append((px, py))
-                    font.draw_text(name, px + 5, py - 6, 11, rl.Color(255, 255, 255, 215))
         ly = y + mh + 4                                                 # legend: what each colour is
         if self.tiles:
             font.draw_text(self._tr(self.tile_label), x, ly, 12, WHITE)
