@@ -479,6 +479,15 @@ class World:
         self.cgrid = g
         if walls_only:
             return
+        self._build_points(roof_posts, P)
+
+    def ensure_points(self):
+        """A lean world (a traffic worker) builds the tree / lamp / post colliders only when it first drives a body itself."""
+        if getattr(self, "pgrid", None) is None:
+            self._build_points([], lambda *_: None)
+
+    def _build_points(self, roof_posts, P):
+        cg = self.cg
         th = self.th
         P(0.8, "trees")
         ta = np.asarray(self.trees, np.float64).reshape(-1, 4)

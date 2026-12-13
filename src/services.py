@@ -9,6 +9,7 @@ import random
 import numpy as np
 
 import actors
+import junctiongate
 from driving import brake_speed, edge_seconds, fastest_route, follow_speed, road_control_speed, turn_indicator
 from roadwidth import half_width, lane_count
 import slang
@@ -275,6 +276,12 @@ class Services:
         if gap is not None:
             v = min(v, follow_speed(*gap))
         v = min(v, road_control_speed(self.sim, b.x, b.y, b.h, vehicles.HALF_L[b.kind], vf))
+        ahead = [(b.x, b.y)]                                # junction manners; on the way to a call it only keeps the box clear
+        for x, y, _ in j.path[j.pi:j.pi + 16]:
+            ahead.append((x, y))
+        stop_at = junctiongate.gate(self.sim, b, ahead, emergency=j.state == "drive", dt=dt)
+        if stop_at is not None and (not stop_at_end or stop_at < dend - 7.0):
+            v = min(v, brake_speed(stop_at, 2.5))
         if stop_at_end:
             v = min(v, brake_speed(dend - 7.0, 2.5))
         thr = max(-1.0, min(1.0, (v - vf) * 0.7))

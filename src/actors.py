@@ -189,6 +189,30 @@ def offsets(kind):
     return [-off + 2 * off * i / (n - 1) for i in range(n)]
 
 
+
+def body_physics(b, dt, w, ev, transit=None):
+    """One physics step of a body that is awake: its driver's controls, ground, kerbs and walls (not the yaw integration).
+    The game runs it for its own bodies; a traffic worker (trafficproc.py) runs the same for the buses it drives."""
+    if b.kind in vehicles.FLY:
+        fly(b, getattr(b, "ai_inp", None), dt, w)
+    else:
+        controls = b.ctl if b.ctl is not None and not b.player_car else (0.0, 0.0, True)
+        if b.ctl is not None and not b.player_car and getattr(b, "bus_line", None) and transit is not None:
+            transit.drive_body(b, controls, dt)
+            if not (controls[2] and b.vx * b.vx + b.vy * b.vy < 0.0025 and b.az is not None and not b.air):
+                settle(b, w, dt, ev)
+        else:
+            drive(b, *controls, dt, w)
+            settle(b, w, dt, ev)
+    if not (getattr(b, "bus_line", None) and b.vx * b.vx + b.vy * b.vy < 0.04):
+        for e in collide_static(b, w):
+            ev("crash", body=b, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
+            bump(b, e[1] * 0.6, e[2], e[3], e[4], e[5])
+    if w.wet(b.x, b.y, b.az if b.az is not None else 0.0) and w.surface(b.x, b.y) != 3:
+        b.vx *= 0.9
+        b.vy *= 0.9
+
+
 def parts(b):
     """Collision boxes (cx, cy, heading, half length, half width), one per rigid section."""
     L, W = vehicles.DIMS[b.kind][0] / 2, vehicles.DIMS[b.kind][1] / 2
@@ -6797,6 +6821,7 @@ class Sim:
                 and any(bus.body is b_ for bus in self.transit.buses)) or getattr(b_, "puppet", False)):
             self.weapon, self.guns = self.walker.weapon, self.walker.guns
             self.riding = b_                                       # hop on as a passenger: the driver keeps driving
+            b_.hosted = False                                      # (simulated here from now on, not in a traffic worker)
             self.car = b_
             self.mode = "car"
             self.walker = None
@@ -7443,6 +7468,8 @@ class Sim:
                 continue
             if getattr(b, "crew", None) is not None:                 # a road crew's truck: placed by crews.py, no physics
                 continue
+            if getattr(b, "hosted", False) and not b.player_car:     # driven in a traffic worker (trafficproc.py): placed from its replies
+                continue
             b.age += dt
             if b is self.car and self.mode == "car":
                 b.rest_n = 0
@@ -7462,25 +7489,7 @@ class Sim:
                 else:
                     b.rest_n = 0
                 if getattr(b, "rest_n", 0) < 60:                  # (anything that moves it - a push, a hit, a blast - wakes it)
-                    if b.kind in vehicles.FLY:
-                        fly(b, getattr(b, "ai_inp", None), dt, w)
-                    else:
-                        controls = b.ctl if b.ctl is not None and not b.player_car else (0.0, 0.0, True)
-                        if (b.ctl is not None and not b.player_car and getattr(b, "bus_line", None)
-                                and getattr(self, "transit", None) is not None):
-                            self.transit.drive_body(b, controls, dt)
-                            if not (controls[2] and b.vx * b.vx + b.vy * b.vy < 0.0025 and b.az is not None and not b.air):
-                                settle(b, w, dt, ev)
-                        else:
-                            drive(b, *controls, dt, w)
-                            settle(b, w, dt, ev)
-                    if not (getattr(b, "bus_line", None) and b.vx * b.vx + b.vy * b.vy < 0.04):
-                        for e in collide_static(b, w):
-                            ev("crash", body=b, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
-                            bump(b, e[1] * 0.6, e[2], e[3], e[4], e[5])
-                    if w.wet(b.x, b.y, b.az if b.az is not None else 0.0) and w.surface(b.x, b.y) != 3:
-                        b.vx *= 0.9
-                        b.vy *= 0.9
+                    body_physics(b, dt, w, ev, getattr(self, "transit", None))
             b.h += b.w * dt
             b.w *= math.exp(-2.0 * dt)
             if b.health <= 0 and not b.exploded:
@@ -7511,6 +7520,15 @@ class Sim:
             a, b = self.bodies[i], self.bodies[j]
             if _apart(a, a.az, b, b.az):
                 continue
+            hosted = getattr(a, "hosted", False) or getattr(b, "hosted", False)
+            if hosted:                                           # a bus a traffic worker drives: it meets parked cars there;
+                if not (a.player_car or b.player_car):           # here only the player's car pushes it (and that goes to the worker)
+                    continue
+                tp = getattr(self, "tproc", None)
+                if tp is not None:
+                    for o in (a, b):
+                        if getattr(o, "hosted", False):
+                            tp.fleet.pushed[o.hosted] = True
             ai_contact = (not a.player_car and not b.player_car and a.ctl is not None and b.ctl is not None)
             r = collide_bodies(a, b, vehicles.PERF[a.kind][4], vehicles.PERF[b.kind][4], gentle_ai=ai_contact)
             if r and r[0] > 1.5:

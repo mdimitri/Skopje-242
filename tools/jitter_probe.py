@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 ap = argparse.ArgumentParser()
 ap.add_argument("world"); ap.add_argument("--workers", type=int, default=2); ap.add_argument("--secs", type=float, default=40)
 ap.add_argument("--fps", type=float, default=60); ap.add_argument("--at", default="0,0"); ap.add_argument("--dmax", type=float, default=90)
-ap.add_argument("--cars", type=int, default=110); ap.add_argument("--jitter_dt", type=float, default=0.0, help="random +- frame time noise (s)")
+ap.add_argument("--cars", type=int, default=110); ap.add_argument("--buses", default="", help="osm dir: measure the city buses instead of the cars"); ap.add_argument("--jitter_dt", type=float, default=0.0, help="random +- frame time noise (s)")
 a = ap.parse_args()
 if a.workers:
     os.environ["SK242_WORKERS"] = str(a.workers)
@@ -22,6 +22,9 @@ w = W.World(a.world)
 sim = actors.Sim(w, random.Random(3), a.cars, 80)
 L = signals.Signals(w); sim.traffic.signals = sim.lights = L
 sim.clock.hour = 17.5
+if a.buses:
+    import transit
+    sim.transit = transit.Transit(sim, a.buses)
 cx, cy = (float(v) for v in a.at.split(","))
 sim.teleport(cx, cy)
 if sim.mode == "car":
@@ -47,13 +50,15 @@ for f in range(frames):
     if f < a.fps * 10:
         pass
     seen = set()
-    for c in sim.traffic.cars:
-        if (c.x - hx) ** 2 + (c.y - hy) ** 2 > a.dmax ** 2:
+    objs = [(id(bus.body), bus.body.x, bus.body.y, bus.body.h, bus.body.az or 0.0, math.hypot(bus.body.vx, bus.body.vy))
+            for bus in sim.transit.buses] if a.buses else \
+        [(c.uid if getattr(c, "uid", None) is not None else id(c), c.x, c.y, c.h, c.gz or 0.0, c.v) for c in sim.traffic.cars]
+    for k, ox, oy, oh, oz, ov in objs:
+        if (ox - hx) ** 2 + (oy - hy) ** 2 > a.dmax ** 2:
             continue
-        k = c.uid if getattr(c, "uid", None) is not None else id(c)
         seen.add(k)
         q = hist.setdefault(k, [])
-        q.append((c.x, c.y, c.h, c.gz or 0.0, dt, c.v))
+        q.append((ox, oy, oh, oz, dt, ov))
         if len(q) > 3:
             q.pop(0)
         if len(q) == 3 and f > a.fps * 10 and q[1][5] > 2.0 and q[2][5] > 2.0:
@@ -78,6 +83,7 @@ for f in range(frames):
     else:
         t_next = time.perf_counter()
 if sim.tproc is not None:
+    print("fleet", getattr(getattr(sim.tproc, "fleet", None), "stats", None))
     sim.tproc.stop()
 def row(name, v, thr):
     v = np.array(v)

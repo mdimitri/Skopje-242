@@ -28,11 +28,12 @@ import numpy as np
 
 import actors
 import clock
+import junctiongate
 import polpads
 import street_speech
 import vehicles
 from crosswalks import begin_frame, crosses_wall, walk_path
-from driving import brake_speed, follow_speed
+from driving import brake_speed, follow_speed, road_control_speed
 
 # ------------------------------------------------------------------------------------------------ numbers
 STAR_HEAT = (0.0, 10.0, 40.0, 100.0, 220.0, 420.0, 700.0)       # heat that earns star n
@@ -1302,7 +1303,10 @@ class Wanted:
             while k < len(u.path) - 1 and math.hypot(u.path[k][0] - b.x, u.path[k][1] - b.y) < look:
                 k += 1
             tx, ty = u.path[k][0], u.path[k][1]
-            v = min(vcruise, u.path[max(0, u.pi - 1)][2] * 2.6)
+            chase = self.state == "pursuit" and u.state != "leave"
+            urgent = self.level > 0 and u.state != "leave"        # searching: hurry, but through junctions with care
+            boost = 2.6 if chase else 1.6 if urgent else 1.0
+            v = min(vcruise, u.path[max(0, u.pi - 1)][2] * boost)
             dist, px, py = 0.0, b.x, b.y
             for i in range(u.pi, min(u.pi + 9, len(u.path))):
                 x, y, speed = u.path[i]
@@ -1312,13 +1316,23 @@ class Wanted:
                     nx_, ny_, _ = u.path[i + 1]
                     bend = abs(_wrap(math.atan2(ny_ - y, nx_ - x) - math.atan2(y - ay, x - ax)))
                     if bend > 0.35:
-                        speed = min(speed * 2.6, 10.5 if bend < 0.85 else 6.0)
+                        speed = min(speed * boost, (10.5 if bend < 0.85 else 6.0) if chase else (5.5 if bend < 0.85 else 3.8))
                     else:
-                        speed *= 2.6
+                        speed *= boost
                 else:
-                    speed *= 2.6
-                v = min(v, brake_speed(dist - 1.0, 6.0, speed))
+                    speed *= boost
+                v = min(v, brake_speed(dist - 1.0, 6.0 if chase else 3.0, speed))
                 px, py = x, y
+            if not chase:                                           # not on a chase: lights and junction manners like the
+                hl = vehicles.HALF_L[b.kind]                         # other traffic; searching, a red is only a stop sign
+                red = road_control_speed(self.sim, b.x, b.y, b.h, hl, vf)
+                u.red_t = getattr(u, "red_t", 0.0) + dt if red < 1.0 and abs(vf) < 0.5 else 0.0 if red == math.inf else getattr(u, "red_t", 0.0)
+                if not urgent or u.red_t < 1.5:
+                    v = min(v, red)
+                ahead = [(b.x, b.y)] + [(p[0], p[1]) for p in u.path[u.pi:u.pi + 16]]
+                stop_at = junctiongate.gate(self.sim, b, ahead, dt=dt, careful=urgent and u.red_t >= 1.5)
+                if stop_at is not None:
+                    v = min(v, brake_speed(stop_at, 3.0))
         gap = self._gap(b, 9.0 + max(vf, 0.0) * 2.4, skip=me.car if ram else None)
         if gap is not None:
             passed = None
@@ -1342,9 +1356,9 @@ class Wanted:
         if direct and abs(err) > 2.3 and math.hypot(tx - b.x, ty - b.y) < 14.0 and abs(vf) < 5.0:      # the target is behind: back up and turn
             u.rev, u.rev_steer = 0.9, -steer
         u.thr = thr
-        if abs(vf) < 0.8 and thr > 0.4 and v > 1.0:
+        if abs(vf) < 0.8 and thr > 0.4 and v > 1.0 and (gap is None or direct):
             u.stuck += dt
-            if u.stuck > 1.7:
+            if u.stuck > (1.7 if direct or self.state == "pursuit" else 4.0):     # off a chase: no hasty three-point turns
                 u.stuck, u.rev, u.rev_steer = 0.0, 1.1, (-1.0 if steer >= 0 else 1.0)
                 u.path = [] if not direct else u.path
         else:

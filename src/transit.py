@@ -16,6 +16,7 @@ import numpy as np
 from types import SimpleNamespace
 
 import actors
+import junctiongate
 import vehicles
 from geo import project
 
@@ -554,56 +555,21 @@ class Transit:
         sim = self.sim
         fx, fy = sim.focus()[:2]
         if phase == 0 or not hasattr(self, "_veh_grid"):
-            grid = self._veh_grid = {}                               # 32 m cells of traffic cars and bodies: buses query only their neighbourhood
-            bgrid = self._body_grid = {}
-            cgrid = self._car_grid = {}
-            pgrid = self._ped_grid = {}
-            if self.buses:
-                lim = DESPAWN + 40.0
-                for o in sim.bodies:
-                    if abs(o.x - fx) > lim or abs(o.y - fy) > lim:
-                        continue
-                    k_ = (int(o.x // 32), int(o.y // 32))
-                    grid.setdefault(k_, []).append(o)
-                    bgrid.setdefault(k_, []).append(o)
-                for c in getattr(getattr(sim, "traffic", None), "cars", ()):
-                    if abs(c.x - fx) > lim or abs(c.y - fy) > lim:
-                        continue
-                    k_ = (int(c.x // 32), int(c.y // 32))
-                    grid.setdefault(k_, []).append(c)
-                    cgrid.setdefault(k_, []).append(c)
-                for p in sim.peds.list:
-                    if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - fx) <= lim and abs(p.y - fy) <= lim:
-                        pgrid.setdefault((int(p.x // 32), int(p.y // 32)), []).append(p)
+            self.grids(fx, fy)
         for idx, bus in enumerate(list(self.buses)):
             if idx % 5 != phase:
                 continue
             bdt = getattr(bus, "_acc", dt)
             bus._acc = 0.0
             b = bus.body
-            far = math.hypot(b.x - fx, b.y - fy) > DESPAWN
             if b not in sim.bodies or b.player_car:               # destroyed / removed, or the player took it
                 self.buses.remove(bus)
                 continue
-            if bus.i >= len(bus.line.pts) - 2 and getattr(bus.line, "cyc", None):
-                pts = bus.line.pts
-                segment = pts[bus.i:bus.i + 2]
-                earlier = next((k for k in range(bus.i - 2, -1, -1) if pts[k:k + 2] == segment), None)
-                if earlier is not None:
-                    bus.s -= bus.line.cum[bus.i] - bus.line.cum[earlier]
-                    bus.i = earlier
-                    bus.next_stop, bus.stop_k = next(((s, k) for s, k in bus.line.stops if s > bus.s + 3.0),
-                                                     (math.inf, None))
-            if far or bus.i >= len(bus.line.pts) - 2 or getattr(bus, "off", 0) > 45:              # out of sight (or end of the line): leave quietly
-                if math.hypot(b.x - fx, b.y - fy) > 120:
-                    sim.bodies.remove(b)
-                    if b.model is not None:
-                        sim.ev("free_model", model=b.model)
-                    self.buses.remove(bus)
-                    continue
-                b.ctl = (0.0, 0.0, True)
-                continue
-            self._drive(bus, bdt)
+            if self.step_bus(bus, bdt, fx, fy) == "gone":
+                sim.bodies.remove(b)
+                if b.model is not None:
+                    sim.ev("free_model", model=b.model)
+                self.buses.remove(bus)
         if phase == 4:
             dt_all, self._acc = self._acc, 0.0
             self.t -= dt_all
@@ -611,6 +577,56 @@ class Transit:
             if self.t <= 0 and len(self.buses) < MAX_BUSES:
                 self.t = 2.0
                 self._spawn(fx, fy)
+
+    def grids(self, fx, fy):
+        """32 m cells of traffic cars, bodies and walkers round the player: buses query only their neighbourhood."""
+        sim = self.sim
+        grid = self._veh_grid = {}
+        bgrid = self._body_grid = {}
+        cgrid = self._car_grid = {}
+        pgrid = self._ped_grid = {}
+        if self.buses:
+            lim = DESPAWN + 40.0
+            for o in sim.bodies:
+                if abs(o.x - fx) > lim or abs(o.y - fy) > lim:
+                    continue
+                k_ = (int(o.x // 32), int(o.y // 32))
+                grid.setdefault(k_, []).append(o)
+                bgrid.setdefault(k_, []).append(o)
+            for c in getattr(getattr(sim, "traffic", None), "cars", ()):
+                if abs(c.x - fx) > lim or abs(c.y - fy) > lim:
+                    continue
+                k_ = (int(c.x // 32), int(c.y // 32))
+                grid.setdefault(k_, []).append(c)
+                cgrid.setdefault(k_, []).append(c)
+            for p in sim.peds.list:
+                if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - fx) <= lim and abs(p.y - fy) <= lim:
+                    pgrid.setdefault((int(p.x // 32), int(p.y // 32)), []).append(p)
+
+    def step_bus(self, bus, bdt, fx, fy):
+        """The driver's decision for one bus (the game's own, or a traffic worker's for a bus it hosts).
+        -> "gone" when the bus has left (far out of sight or at the end of its line)."""
+        b = bus.body
+        hosted = getattr(b, "hosted", False)                      # a worker drives it; its stops come back as events
+        far = math.hypot(b.x - fx, b.y - fy) > DESPAWN
+        if bus.i >= len(bus.line.pts) - 2 and getattr(bus.line, "cyc", None) and not hosted:
+            pts = bus.line.pts
+            segment = pts[bus.i:bus.i + 2]
+            earlier = next((k for k in range(bus.i - 2, -1, -1) if pts[k:k + 2] == segment), None)
+            if earlier is not None:
+                bus.s -= bus.line.cum[bus.i] - bus.line.cum[earlier]
+                bus.i = earlier
+                bus.next_stop, bus.stop_k = next(((s, k) for s, k in bus.line.stops if s > bus.s + 3.0),
+                                                 (math.inf, None))
+        if far or bus.i >= len(bus.line.pts) - 2 or getattr(bus, "off", 0) > 45:              # out of sight (or end of the line): leave quietly
+            if math.hypot(b.x - fx, b.y - fy) > 120:
+                return "gone"
+            if not hosted:
+                b.ctl = (0.0, 0.0, True)
+            return None
+        if not hosted:
+            self._drive(bus, bdt)
+        return None
 
     def _spawn(self, fx, fy):
         sim = self.sim
@@ -785,6 +801,14 @@ class Transit:
         if self._pedestrian_in_path(bus):
             v = 0.0
         v = min(v, road_control_speed(self.sim, b.x, b.y, b.h, vehicles.HALF_L[b.kind], vf))
+        ahead = [(b.x, b.y)]                                        # junction manners: don't block the box, give way
+        for k in range(seg + 1, len(ln.pts)):
+            ahead.append(ln.pts[k])
+            if ln.cum[k] - s_bus > 100.0:
+                break
+        stop_at = junctiongate.gate(self.sim, b, ahead, dt=dt)
+        if stop_at is not None and stop_at < to_stop:
+            v = min(v, brake_speed(stop_at, 2.2))
         if crawl:
             v = min(v, 1.5)                                         # a post on each side: inch through
         stopped = v < 0.5 and abs(vf) < 0.8

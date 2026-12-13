@@ -35,6 +35,7 @@ import time
 import traceback
 
 import actors
+import fleetproc
 import garbage
 import numpy as np
 import shards
@@ -279,12 +280,16 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         pd = actors.Peds(w, sim.rng, 0)                        # walkers handed over by the game (never spawns: target 0)
         pd.sim = sim
         pd_by, psent = {}, {}
+        fl = fleetproc.WorkerFleet(sim)                        # buses handed over by the game (fleetproc.py)
         # Build the static turn restrictions before the frame reply deadline starts.
         from driving import _slip_bypasses
         w._slip_bypasses = _slip_bypasses(w)
         if w.hgt is not None:
             w._hedge_mask()
         w._kerb_grid()
+        if fleetproc.ON:                                  # trees, lamps and posts for the buses it may drive (fleetproc.py)
+            w.ensure_points()
+            w.drop_signs_on_asphalt()
         gc.enable()
         gc.collect()
         gc.freeze()                                       # as the game does (main.py): a full collection of the world's objects stalled a tick for 0.2-1 s
@@ -347,6 +352,16 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 pd_by[pid] = q
                 psent[pid] = None
                 pd.list.append(q)
+            if "flines" in msg:
+                fl.lines(msg["flines"])
+            if "fbrk" in msg:
+                fl.broken(msg["fbrk"])
+            for fid in msg.get("fk", ()):
+                fl.kill(fid)
+            for fid, li, bst, bod in msg.get("fa", ()):
+                fl.add(fid, li, bst, bod)
+            for fid, game, kin in msg.get("fu", ()):
+                fl.update(fid, game, kin)
             tr.target = msg["target"]
             tr.travel = msg.get("travel")
             lo, hi = msg["own"]
@@ -381,8 +396,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             sim.fx, sim.fy = msg["fx"], msg["fy"]
             sim.view_rect = msg.get("view")
             tr.signals.t, tr.signals.pre = msg["sig_t"], msg["sig_pre"]
-            bl = []
-            for k, (x, y, h, vx, vy, kind, trh, air, service, out, az, wheel, tra, exploded, player, driven) in enumerate(msg["bodies"]):
+            bl, obst = [], []
+            for k, (x, y, h, vx, vy, kind, trh, air, service, out, az, wheel, tra, exploded, player, driven, fid) in enumerate(msg["bodies"]):
                 b = bodies.get(k)
                 if b is None:
                     b = bodies[k] = actors.Body(0.0, 0.0, 0.0)             # a whole Body (the walkers read many of its fields)
@@ -390,7 +405,9 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 b.az = az
                 b.wheel, b.tra, b.exploded, b.player_car = wheel, tra, exploded, player
                 b.ctl = True if driven else None
-                bl.append(b)
+                own = fl.by.get(fid) if fid is not None else None
+                bl.append(own.body if own is not None else b)      # a bus driven here: the cars see where it is now
+                obst.append((b, fid))
             pl = []
             for k, (pid, x, y, vx, vy, mode, gz, arch) in enumerate(msg["peds"]):
                 if pid in pd_by:
@@ -406,6 +423,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             if msg["walker"] is not None:
                 wk = actors.Walker.__new__(actors.Walker)
                 wk.x, wk.y, wk.vx, wk.vy, wk.health, wk.az = msg["walker"]
+            fst, fev = fl.step(msg["dt"], msg["fx"], msg["fy"], obst, pl + pd.list if pd.list else pl, wk)
             tr.update(msg["dt"], msg["fx"], msg["fy"], bl, pl + pd.list if pd.list else pl, wk)
             t_a = time.perf_counter()
             if pd.list:
@@ -483,7 +501,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             if os.environ.get("SK242_WTIME"):
                 print(f"[w{wi}] traffic {(t_a - t0) * 1000:.1f} peds {(t_b - t_a) * 1000:.1f} rest {(time.perf_counter() - t_b) * 1000:.1f} n={len(pd.list)} uniq={len({q.pid for q in pd.list})} by={len(pd_by)} pa={len(msg.get('pa', ()))} pk={len(msg.get('pk', ()))}", flush=True)
             conn.send(("ok", out, tr.signals.pre, shop, tr.despawned, owned_queue,
-                       (time.perf_counter() - t0) * 1000.0, pst, pgone))
+                       (time.perf_counter() - t0) * 1000.0, pst, pgone, fst, fev))
         except Exception:  # noqa: BLE001
             conn.send(("err", traceback.format_exc()))
             return
@@ -554,6 +572,7 @@ class TrafficProc:
         self.fails = []                     # when the workers died (monotonic seconds): restarts are rationed
         self.respawn_at = None              # when to start new workers after a failure (None: not planned / given up)
         self.starting = False               # new workers are loading their world; traffic runs in this process meanwhile
+        self.fleet = fleetproc.GameFleet(self.n)    # buses driven in the workers
         self.ws = []
         self._spawn()
 
@@ -649,6 +668,7 @@ class TrafficProc:
         self.pproxy.clear()
         self.psync.clear()
         self.shares = [1.0 / self.n] * self.n
+        self.fleet.reset()
         self.starting = False
         self.ok = True
         self.report(f"[traffic] new AI traffic worker(s) running again ({len(self.fails)} failure(s) in the last {self.RESTART_WINDOW:.0f} s)")
@@ -720,6 +740,7 @@ class TrafficProc:
             self.report(f"[traffic] falling back to in-process traffic for good: {why} ({len(self.fails)} failures in {self.RESTART_WINDOW:.0f} s)")
         for p in self.pproxy.values():
             p.remote = False
+        self.fleet.reset()
         self.authoritative.clear()
         self.dr.clear()
         self.pown.clear()
@@ -856,6 +877,7 @@ class TrafficProc:
                 self.wait_ms = 0.0
                 if coast > 0.0:
                     _glide(cur, self.dr, coast, dt)
+                    self.fleet.coast(coast)
                     if PEDS_ON and self.pproxy:
                         psync = self.psync
                         for pid, p in self.pproxy.items():
@@ -919,8 +941,10 @@ class TrafficProc:
                     self._fail(r[1])
                     return False
             keep, new_ids, queue, pre_all, shop_all, despawned = [], set(), {}, {}, [], 0
+            self.fleet.coast(frame_dt)
             for wi, r in enumerate(replies):
-                _ok, states, pre, shop, desp, q, w_ms, pst, pgone = r
+                _ok, states, pre, shop, desp, q, w_ms, pst, pgone, fst, fev = r
+                self.fleet.apply(sim, wi, fst, fev, min(prev_acc + frame_dt, 0.12))
                 for pid, diff in pst:
                     p = self.pproxy.get(pid)
                     if p is not None and p.remote and self.pown.get(pid) == wi:
@@ -1047,8 +1071,11 @@ class TrafficProc:
             for wi, idx in enumerate(self.sh.ghost_for(xs, new, extra=tr.APPR)):
                 ghosts[wi] = [(cars[i].uid, self._snapshot(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
+        edges_f = tuple(float(e) for e in self.sh.edges)
+        fmsg = self.fleet.dispatch(sim, (lambda x: _assign1(edges_f, x)) if n > 1 else (lambda x: 0))
+        fids = self.fleet.fid_of()
         bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
-               b.wheel, b.tra, b.exploded, b.player_car, b.ctl is not None) for b in bodies]
+               b.wheel, b.tra, b.exploded, b.player_car, b.ctl is not None, fids.get(id(b))) for b in bodies]
         # Workers already hold their own remote peds in pd.list; only send local peds + remote peds near a shard border!
         if PEDS_ON and n > 1 and edges_t:
             # Cover the full prediction radius even at a moving ownership boundary.
@@ -1079,6 +1106,7 @@ class TrafficProc:
             for wi, w in enumerate(ws):
                 msg = dict(b=blob, pk=self.pkills[wi], pa=self.padds[wi], kill=kills[wi], add=adds[wi], poke=w.pokes, ghosts=ghosts[wi], own=(edges[wi], edges[wi + 1]),
                            target=tr.target if n == 1 else counts[wi] + round(room * self.shares[wi]))
+                msg.update(fmsg[wi])
                 w.pokes = []
                 self.pkills[wi], self.padds[wi] = [], []
                 w.tx.put(msg)

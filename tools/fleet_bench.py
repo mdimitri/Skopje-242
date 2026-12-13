@@ -1,0 +1,230 @@
+"""Special-vehicle benchmark: buses (normal, double-decker, articulated), ambulances, fire engines and police units driven by
+their own controllers (transit.py, services.py, wanted.py), in the game's own Sim next to the AI traffic, at one junction.
+
+Calls are made the way the game makes them: a pedestrian lies dead (ambulance), a parked car burns (fire engine), the
+player gets wanted stars (police).  For every AI-driven body within VIEW m of the player it measures:
+  stand     share of its time standing (< 0.3 m/s) when it is not at a stop / working / held by a red light or rail gate
+  stuck20   bodies that stood > 20 s in one go (same exclusions)
+  box       seconds standing inside a junction box (same exclusions): it blocks the cross traffic
+  overlap   samples (4/s) of its box interpenetrating a traffic car or another body by > 0.1 m
+  blocking  traffic cars stuck > 5 s right behind / beside it (mean count)
+  speed     mean speed while moving
+Usage: python3 tools/fleet_bench.py --root <checkout> --world <dir> --osm <dir> --at=X,Y [--secs 240] [--seed 1] [--police 2] [--out f]"""
+import argparse
+import collections
+import json
+import math
+import os
+import random
+import sys
+import time
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--root", required=True)
+ap.add_argument("--world", required=True)
+ap.add_argument("--osm", required=True)
+ap.add_argument("--at", required=True)
+ap.add_argument("--secs", type=float, default=240)
+ap.add_argument("--warm", type=float, default=20)
+ap.add_argument("--seed", type=int, default=1)
+ap.add_argument("--police", type=int, default=2, help="wanted stars to keep (0 = no police)")
+ap.add_argument("--hour", type=float, default=17.5)
+ap.add_argument("--out", default=None)
+ap.add_argument("--why", action="store_true", help="print what is round a vehicle standing 15 s in a junction box")
+a = ap.parse_args()
+os.environ["SK242_TRAFFIC_PROC"] = "0"
+os.environ["SK242_PED_PROC"] = "0"
+sys.path.insert(0, os.path.join(os.path.abspath(a.root), "src"))
+random.seed(a.seed)
+import actors          # noqa: E402
+import driving         # noqa: E402
+import signals         # noqa: E402
+import transit         # noqa: E402
+import vehicles        # noqa: E402
+import world as W      # noqa: E402
+
+VIEW, DT = 140.0, 1.0 / 30.0
+cx, cy = (float(v) for v in a.at.split(","))
+wd = W.World(a.world)
+sim = actors.Sim(wd, random.Random(a.seed), 110, 110)
+lights = signals.Signals(wd)
+sim.traffic.signals = sim.lights = lights
+sim.transit = transit.Transit(sim, a.osm)
+sim.clock.hour, sim.aggro = a.hour, 1
+sim.teleport(cx, cy)
+if sim.mode == "car":
+    sim.exit_car()
+if sim.car in sim.bodies:
+    sim.bodies.remove(sim.car)
+sim.tproc = None
+if a.police:
+    import wanted as wanted_mod
+    sim.wanted = wanted_mod.Wanted(sim)
+wk = sim.walker
+hx, hy = wk.x, wk.y
+if not wd.pedestrian_ground(hx, hy):
+    for r in range(1, 40):
+        spot = next(((hx + r * 0.5 * math.cos(k * 0.3927), hy + r * 0.5 * math.sin(k * 0.3927)) for k in range(16)
+                     if wd.pedestrian_ground(hx + r * 0.5 * math.cos(k * 0.3927), hy + r * 0.5 * math.sin(k * 0.3927))), None)
+        if spot:
+            hx, hy = spot
+            break
+inp = {"throttle": 0, "steer": 0, "handbrake": False, "horn": False, "move": (0.0, 0.0), "run": False, "attack": False,
+       "buy": None, "jump": False}
+T = sim.traffic
+jpos = {}
+for e in wd.edges:
+    if e["drive"]:
+        for n, p in ((e["a"], e["pts"][0]), (e["b"], e["pts"][-1])):
+            if n in T.junctions:
+                jpos[n] = (p[0], p[1], T.junctions[n])
+jcell = collections.defaultdict(list)
+for n, (x, y, r) in jpos.items():
+    jcell[(int(x // 32), int(y // 32))].append((x, y, r))
+
+
+def in_box(x, y):
+    i, j = int(x // 32), int(y // 32)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            for jx, jy, r in jcell.get((i + di, j + dj), ()):
+                if (x - jx) ** 2 + (y - jy) ** 2 < (r * 0.8) ** 2:
+                    return True
+    return False
+
+
+def box(x, y, h, hw, hl):
+    c, s = math.cos(h), math.sin(h)
+    return [(x + c * p - s * q, y + s * p + c * q) for p, q in ((hl, hw), (hl, -hw), (-hl, -hw), (-hl, hw))]
+
+
+def secs(o):
+    """The game's own collision boxes, one per rigid section (bendy bus halves, tractor + trailer)."""
+    return [box(x, y, h, hw, hl) for x, y, h, hl, hw in actors.parts(o)] if hasattr(o, "trh") else \
+        [box(o.x, o.y, o.h, vehicles.HALF_W[o.kind], vehicles.HALF_L[o.kind])]
+
+
+def pens(As, Bs):
+    return max(pen(A, B) for A in As for B in Bs)
+
+
+def pen(A, B):
+    best = 1e9
+    for poly in (A, B):
+        for i in range(4):
+            nx, ny = poly[i][1] - poly[i - 1][1], poly[i - 1][0] - poly[i][0]
+            n = math.hypot(nx, ny) or 1.0
+            nx, ny = nx / n, ny / n
+            pa = [p[0] * nx + p[1] * ny for p in A]
+            pb = [p[0] * nx + p[1] * ny for p in B]
+            o = min(max(pa), max(pb)) - max(min(pa), min(pb))
+            if o <= 0:
+                return 0.0
+            best = min(best, o)
+    return best
+
+
+def classify():
+    out = {}
+    for bus in getattr(sim.transit, "buses", ()):
+        b = bus.body
+        k = "artic" if b.kind == vehicles.ARTIC_BUS else "dd" if vehicles.DIMS[b.kind][2] > 4.0 else "bus"
+        out[id(b)] = (k, b, bus.wait > 0)
+    for j in sim.services.jobs:
+        if j.body is not None:
+            out[id(j.body)] = ("amb" if j.kind == "amb" else "fire", j.body, j.state != "drive")
+    wn = getattr(sim, "wanted", None)
+    for u in getattr(wn, "units", ()) or ():
+        b = getattr(u, "body", None)
+        if b is not None and id(b) not in out:              # parked by the player or crew out: not driving
+            out[id(b)] = ("police", b, u.state != "drive" or (b.x - hx) ** 2 + (b.y - hy) ** 2 < 45.0 ** 2)
+    return out
+
+
+st = collections.defaultdict(lambda: collections.Counter())
+standing = {}
+stuck20 = collections.defaultdict(set)
+stuck_at = []
+rng = random.Random(a.seed)
+n = int((a.warm + a.secs) / DT)
+t0 = time.perf_counter()
+for k in range(n):
+    t = k * DT
+    wk.x, wk.y, wk.vx, wk.vy = hx, hy, 0.0, 0.0
+    wk.health = max(wk.health, 50)
+    if k % int(25 / DT) == int(5 / DT):                       # an ambulance call: someone lies dead 60-150 m away
+        cand = [p for p in sim.peds.list if p.mode == "walk" and 60 ** 2 < (p.x - hx) ** 2 + (p.y - hy) ** 2 < 150 ** 2]
+        if cand:
+            p = rng.choice(cand)
+            p.mode, p.t, p.hp = "dead", 80.0, 0
+    if k % int(40 / DT) == int(12 / DT):                      # a fire call: a parked car burns
+        cand = [b for b in sim.bodies if b.speed < 0.2 and not b.service and b.ctl is None and not b.exploded
+                and 50 ** 2 < (b.x - hx) ** 2 + (b.y - hy) ** 2 < 150 ** 2]
+        if cand:
+            b = rng.choice(cand)
+            b.health, b.burn = 0.0, 1.0
+    wn = getattr(sim, "wanted", None)
+    if a.police and wn is not None and t > 8 and getattr(wn, "level", 0) < a.police:
+        wn.set_level(a.police)
+    lights.update(DT)
+    sim.update(DT, inp, 1)
+    if t < a.warm:
+        continue
+    bodies = classify()
+    cars = [c for c in T.cars if (c.x - hx) ** 2 + (c.y - hy) ** 2 < (VIEW + 20) ** 2]
+    for key, (cls, b, excused) in bodies.items():
+        if (b.x - hx) ** 2 + (b.y - hy) ** 2 > VIEW ** 2 or b.exploded:
+            continue
+        s = st[cls]
+        s["t"] += DT
+        sp = math.hypot(b.vx, b.vy)
+        held = driving.road_control_speed(sim, b.x, b.y, b.h, vehicles.HALF_L[b.kind], sp) < 1.0
+        if sp < 0.3 and not excused and not held:
+            s["stand"] += DT
+            standing[key] = standing.get(key, 0.0) + DT
+            if standing[key] > 20.0:
+                if key not in stuck20[cls]:                      # where and why: the nearest vehicle ahead
+                    fx_, fy_ = math.cos(b.h), math.sin(b.h)
+                    ahead = min(((((o.x - b.x) * fx_ + (o.y - b.y) * fy_), abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_), vehicles.IDS[o.kind])
+                                 for o in (*T.cars, *sim.bodies) if o is not b and 0 < (o.x - b.x) * fx_ + (o.y - b.y) * fy_ < 25
+                                 and abs(-(o.x - b.x) * fy_ + (o.y - b.y) * fx_) < 4), default=None)
+                    stuck_at.append((cls, round(b.x), round(b.y), in_box(b.x, b.y), ahead and (round(ahead[0], 1), round(ahead[1], 1), ahead[2])))
+                stuck20[cls].add(key)
+            if in_box(b.x, b.y):
+                s["box"] += DT
+                if a.why and 15.0 <= standing[key] < 15.0 + DT * 1.5:     # why is it standing in a junction?
+                    near = sorted(((round(math.hypot(o.x - b.x, o.y - b.y), 1), vehicles.IDS[o.kind], round(getattr(o, "v", None) if hasattr(o, "v") else math.hypot(o.vx, o.vy), 1))
+                                   for o in (*T.cars, *sim.bodies) if o is not b and (o.x - b.x) ** 2 + (o.y - b.y) ** 2 < 15 ** 2))[:6]
+                    print("WHY", cls, round(b.x, 1), round(b.y, 1), "h", round(b.h, 2), "ctl", b.ctl, "gate_t", round(getattr(b, "gate_t", 0), 1),
+                          "near", near, flush=True)
+        else:
+            standing[key] = 0.0
+        if sp >= 0.3:
+            s["moving_t"] += DT
+            s["dist"] += sp * DT
+        if k % 8 == 0:
+            A = secs(b)
+            hl = vehicles.HALF_L[b.kind]
+            for c in cars:
+                if (c.x - b.x) ** 2 + (c.y - b.y) ** 2 < (hl + 4.0) ** 2:
+                    if pens(A, secs(c)) > 0.1:
+                        s["overlap"] += 1
+                if c.stuck > 5.0 and c.blk is b:
+                    s["blocking"] += 1
+            for o in sim.bodies:
+                if o is not b and not o.exploded and (o.x - b.x) ** 2 + (o.y - b.y) ** 2 < (hl + 6.0) ** 2:
+                    if pens(A, secs(o)) > 0.1:
+                        s["overlap_body"] += 1
+            s["samples"] += 1
+res = dict(root=os.path.basename(os.path.abspath(a.root)), at=a.at, seed=a.seed, secs=a.secs, wall=round(time.perf_counter() - t0, 1),
+           stuck_at=stuck_at)
+for cls, s in st.items():
+    tt = s["t"] or 1e-9
+    res[cls] = dict(seen_s=round(s["t"], 1), stand=round(s["stand"] / tt, 3), box_s=round(s["box"], 1), stuck20=len(stuck20[cls]),
+                    overlap=s["overlap"], overlap_body=s["overlap_body"], blocking=round(s["blocking"] / max(1, s["samples"]), 3),
+                    speed=round(s["dist"] / max(1e-9, s["moving_t"]), 2))
+print(json.dumps(res), flush=True)
+if a.out:
+    with open(a.out, "a") as f:
+        f.write(json.dumps(res) + "\n")
+os._exit(0)
