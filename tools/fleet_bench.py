@@ -9,6 +9,8 @@ player gets wanted stars (police).  For every AI-driven body within VIEW m of th
   overlap   samples (4/s) of its box interpenetrating a traffic car or another body by > 0.1 m
   blocking  traffic cars stuck > 5 s right behind / beside it (mean count)
   speed     mean speed while moving
+and for the AI traffic cars round the junction ("cars"): box_s (car-seconds standing in a junction box), stuck60 (cars that
+stood > 60 s in one go).
 Usage: python3 tools/fleet_bench.py --root <checkout> --world <dir> --osm <dir> --at=X,Y [--secs 240] [--seed 1] [--police 2] [--out f]"""
 import argparse
 import collections
@@ -30,6 +32,10 @@ ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--police", type=int, default=2, help="wanted stars to keep (0 = no police)")
 ap.add_argument("--hour", type=float, default=17.5)
 ap.add_argument("--out", default=None)
+ap.add_argument("--fast", action="store_true", help="repeatable and leaner: counted route-search budget, a camera rectangle over the junction (far actors step at a third of the rate, as in the game)")
+ap.add_argument("--peds", type=int, default=110)
+ap.add_argument("--small", action="store_true", help="simulate a smaller area round the junction (cars appear 170-260 m out, dropped beyond 320 m, "
+                "the car count scaled to the same density): about half the work, same traffic near the junction")
 ap.add_argument("--why", action="store_true", help="print what is round a vehicle standing 15 s in a junction box")
 a = ap.parse_args()
 os.environ["SK242_TRAFFIC_PROC"] = "0"
@@ -69,7 +75,16 @@ if a.why:
     wanted.Wanted._gap = _rec("gap", wanted.Wanted._gap, lambda a_: a_[1])
 cx, cy = (float(v) for v in a.at.split(","))
 wd = W.World(a.world)
-sim = actors.Sim(wd, random.Random(a.seed), 110, 110)
+if a.fast:
+    import crosswalks
+    crosswalks.COUNTED = 120                                     # ~2 ms of route search on the PC, counted: same result on any machine
+NCARS = 110
+if a.small:
+    actors.Traffic.SPAWN_R, actors.Traffic.KEEP_R = (170.0, 260.0), 320.0
+    NCARS = 75                                                   # (measured: as many cars near the junction as the full area gives)
+sim = actors.Sim(wd, random.Random(a.seed), NCARS, a.peds)
+if a.fast:
+    sim.view_rect = (cx - VIEW - 20, cy - VIEW - 20, cx + VIEW + 20, cy + VIEW + 20)
 lights = signals.Signals(wd)
 sim.traffic.signals = sim.lights = lights
 sim.transit = transit.Transit(sim, a.osm)
@@ -170,6 +185,8 @@ stuck20 = collections.defaultdict(set)
 stuck_at = []
 rng = random.Random(a.seed)
 n = int((a.warm + a.secs) / DT)
+near_n = near_k = 0
+car_box, car_stuck60 = 0.0, set()
 t0 = time.perf_counter()
 for k in range(n):
     t = k * DT
@@ -195,6 +212,14 @@ for k in range(n):
         continue
     bodies = classify()
     cars = [c for c in T.cars if (c.x - hx) ** 2 + (c.y - hy) ** 2 < (VIEW + 20) ** 2]
+    near_n += len(cars)
+    near_k += 1
+    if k % 8 == 0:                                               # the traffic cars round the junction (many more than special vehicles)
+        for c in cars:
+            if c.v < 0.3 and in_box(c.x, c.y):
+                car_box += 8 * DT
+            if c.stuck > 60.0:
+                car_stuck60.add(id(c))
     for key, (cls, b, excused) in bodies.items():
         if (b.x - hx) ** 2 + (b.y - hy) ** 2 > VIEW ** 2 or b.exploded:
             continue
@@ -272,7 +297,8 @@ for k in range(n):
                         s["overlap_body"] += 1
             s["samples"] += 1
 res = dict(root=os.path.basename(os.path.abspath(a.root)), at=a.at, seed=a.seed, secs=a.secs, wall=round(time.perf_counter() - t0, 1),
-           stuck_at=stuck_at)
+           cars_near=round(near_n / max(1, near_k), 1), cars_total=len(T.cars), stuck_at=stuck_at,
+           cars=dict(box_s=round(car_box, 1), stuck60=len(car_stuck60)))
 for cls, s in st.items():
     tt = s["t"] or 1e-9
     res[cls] = dict(seen_s=round(s["t"], 1), stand=round(s["stand"] / tt, 3), box_s=round(s["box"], 1), stuck20=len(stuck20[cls]),

@@ -7,6 +7,8 @@ _BUDGET_MS = 2.0            # a single route search may take at most this long
 _BUDGET_CELLS = 1600        # grid cells all route searches of one frame may expand together (counted, not timed: it does not
 _frame_end = 0.0            # depend on how slow the rest of the frame was, and a late pedestrian is not starved)
 _cells_left = 0
+COUNTED = 0                 # harnesses (tools/fleet_bench.py ...): cap a single search at this many cells instead of 2 ms of wall
+                            # clock, so a run does not depend on how busy the machine is (0: the game's timed budget)
 
 
 def begin_frame():
@@ -132,7 +134,7 @@ def walk_path(world, start, goal, max_cells=320):
     global _cells_left
     stop = time.perf_counter() + _BUDGET_MS / 1000.0
     while todo and len(best) < max_cells:
-        if time.perf_counter() > stop:                # out of time: give up like "no route" (the caller retries later)
+        if (len(best) > COUNTED) if COUNTED else (time.perf_counter() > stop):   # out of time: give up like "no route" (retried later)
             _cells_left -= len(best)
             return None
         _, cost, cell = heapq.heappop(todo)

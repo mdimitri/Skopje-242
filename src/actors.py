@@ -3674,9 +3674,14 @@ class Traffic:
                     aim = min(aim, max(0.0, progress + reach - max(0.0, ahead)))
         return self._ref(road, direction, aim, lane)
 
-    def spawn(self, px, py, rmin=170, rmax=380):
+    SPAWN_R = (170.0, 380.0)         # m round the player new cars appear in (harnesses shrink the whole area round a junction)
+    KEEP_R = 460.0                   # m: cars further away (and off screen) are dropped
+
+    def spawn(self, px, py, rmin=None, rmax=None):
         w, rng = self.w, self.rng
         found = []
+        rmin = self.SPAWN_R[0] if rmin is None else rmin
+        rmax = self.SPAWN_R[1] if rmax is None else rmax
         for _ in range(SPAWN_SAMPLES):
             a, r = spawn_angle(rng, self.travel), rng.uniform(rmin, rmax)
             lst = w.drive_cells.get((int((px + math.cos(a) * r) // w.sg), int((py + math.sin(a) * r) // w.sg)))
@@ -6145,7 +6150,7 @@ class Traffic:
                 c.goff = max(0.0, g_ - c.gz)
             c.gz += c.goff
             keep.append(c)
-        self.cars = [c for c in keep if self._d2(c.x, c.y, fx, fy) < 460 ** 2
+        self.cars = [c for c in keep if self._d2(c.x, c.y, fx, fy) < self.KEEP_R ** 2
                      or not _lod_far(self, c.x, c.y, self._d2(c.x, c.y, fx, fy))]
         dt = dt0
         self._jam_t += dt
