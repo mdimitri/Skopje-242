@@ -740,6 +740,7 @@ def main():
         pass
     cfg = settings_mod.Settings()
     os.environ.setdefault("SK242_CAR_ULTRA", "1" if cfg["car_quality"] else "0")   # read by carmesh, here and in the model workers
+    os.environ.setdefault("SK242_ULTRA_BLD", "1" if cfg["building_quality"] else "0")   # read by world.World (src/ultrabld.py)
     if liveinspect.ON:
         cfg["wanted_on"] = False                        # runDebug.bat: the wanted-level police stay off until switched on in Опции > Дебаг
     W, H = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]

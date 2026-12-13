@@ -323,6 +323,12 @@ class World:
                 self.buildings = pickle.load(f)["buildings"]
             self._build_collision(lambda *_: None, walls_only=True)
             del self.buildings
+        if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
+            try:
+                import ultrabld
+                ultrabld.apply(self)
+            except Exception as e:  # noqa: BLE001 - the standard buildings stay
+                print(f"[ultra] building models not applied: {e}")
         if not lean:
             self._build_collision(lambda f, note="": P(0.6 + 0.2 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
@@ -332,6 +338,8 @@ class World:
 
     # ---- GPU mesh blob -------------------------------------------------------------
     def mesh_arrays(self, off, n):
+        if off >= 1 << 44:                                  # Ultra building models (src/ultrabld.py): chunk arrays held in memory
+            return self._ultra_blobs[off]
         mm = self.mesh_file
         pos = np.frombuffer(mm[off: off + n * 12], dtype=np.float32).reshape(n, 3)
         if (boards := getattr(self, "billboards", None)) is not None:
