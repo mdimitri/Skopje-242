@@ -90,7 +90,7 @@ class FarView:
             return
         self._plan(pos[0], pos[1], NEAR_BAND, far)
         vis = np.flatnonzero(fr.spheres(self._sp)).tolist() if len(self._sp) else []
-        self._vis_cache = (fr.p, fr.f, vis)
+        self._vis_cache = (fr.p, fr.f, vis, self._items)
         # What is on screen first, then the rest of the ring (off screen), last the chunks still shown as full meshes: all before they are needed.
         seen = set(vis)
         rank = [2 if k in near else 0 if i in seen else 1 for i, k in enumerate(self._items)]
@@ -317,7 +317,7 @@ class FarView:
         if not items:
             return 0
         vc = getattr(self, "_vis_cache", None)
-        if vc is not None and vc[0] == fr.p and vc[1] == fr.f:
+        if vc is not None and vc[0] == fr.p and vc[1] == fr.f and vc[3] is items:      # the plan may have been rebuilt since: indices then point at other chunks
             vis = vc[2]
         else:
             vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
