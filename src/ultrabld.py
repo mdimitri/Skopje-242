@@ -1,5 +1,6 @@
 """Ultra building models: photo-fitted buildings from assets/buildings/**/*.json (SkopjeTexturizer/buildings/v1) replace the
-matching buildings of the world when it loads (Поставки > Графика > Модели на згради = Ултра, applied after a restart).
+matching buildings of the world when it loads.  Each asset file is meshed once into data/cache/ultra (bake(), worker
+processes, only new or changed files); loading reads the small indexes and the vertex data streams in per chunk (Поставки > Графика > Модели на згради = Ултра, applied after a restart).
 
 The geometry is a port of SkopjeTexturizer's own viewer (github.com/mdimitri/SkopjeTexturizer, frontend/js/viewer3d.js,
 "fitted" view): facade pieces at their depth with closing strips (wings, recesses, terraces), roof spans as eave blocks with
@@ -27,7 +28,7 @@ SUN = np.array([-0.45, 0.80, -0.40])
 SUN = SUN / np.linalg.norm(SUN)
 KIT_UV = (0.6, 0.2)                                         # paint half of the "glaz" atlas (gl3d.surface_textures), as build_world's kit
 GLASS_UV = (0.25, 0.5)                                      # its glazing half: glossy by day, lit at night
-VIRTUAL = 1 << 44                                           # mesh offsets at and above this live in World._ultra_blobs
+VIRTUAL = 1 << 44                                           # mesh offsets at and above this are World._ultra (_Virtual) entries
 
 
 def enabled():
@@ -36,22 +37,6 @@ def enabled():
 
 def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
-
-
-def load_assets(folder=DIR):
-    out = {}
-    for fn in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
-        try:
-            with open(fn, encoding="utf-8") as f:
-                d = json.load(f)
-        except Exception as e:  # noqa: BLE001 - a broken asset file must not stop the game
-            print(f"[ultra] skipped {os.path.basename(fn)}: {e}")
-            continue
-        if not str(d.get("schema", "")).startswith("SkopjeTexturizer/buildings/"):
-            continue
-        for b in d.get("buildings") or []:
-            out[b.get("id") or len(out)] = b                # the same building in several files: the later file wins
-    return list(out.values())
 
 
 def _frame(b):
@@ -386,7 +371,7 @@ def _elements(acc, b, height, h, ox, oz, base, fp):
             acc.quads(mat, qa[m], qb[m], qc[m], qd[m], col[m] * np.reshape(sh, (-1, 1)), uv)
 
 
-def mesh(b, world):
+def mesh(b, world=None):
     """One asset building -> ({material: (pos, uv, col)}, footprint ring in game coordinates, height), as SkopjeTexturizer's
     viewer draws it in its "fitted" view, standing on the world's terrain."""
     fr = _frame(b)
@@ -401,8 +386,8 @@ def mesh(b, world):
     faces = b.get("facades") or []
     spans = [s for f in faces for s in (f.get("roof_spans") or ())]
     h = min([height] + [min(s["left_m"], s["right_m"]) - 0.4 for s in spans])
-    tz = world.th_v(ring[:, 0], ring[:, 1])
-    base = float(np.mean(tz))
+    tz = world.th_v(ring[:, 0], ring[:, 1]) if world is not None else None
+    base = float(np.mean(tz)) if tz is not None else 0.0        # the cache bakes at 0: apply() lifts each building onto the terrain
     acc = _Acc()
     g = _Geo(acc, ox, oz, base, float(ring[:, 0].mean()), float(ring[:, 1].mean()))
     for f in faces:
@@ -413,7 +398,7 @@ def mesh(b, world):
             rear = next((q for q in faces if q.get("depth_donor_face") == f.get("index") and q.get("roof_spans")), None)
             _roof_wings(g, f, h, rear, faces)
     _roof_cap(acc, fp, h, ox, oz, base, (71, 85, 105) if b.get("status") == "reconstructed" else (148, 150, 156))
-    skirt = float(min(tz.min(), base)) - 0.3                    # the walls start at v=0: a plinth down to the lowest ground
+    skirt = float(min(tz.min(), base)) - 0.3 if tz is not None else base   # the walls start at v=0: a plinth down to the lowest ground
     if skirt < base - 0.05:
         a_, b_ = ring, np.roll(ring, -1, 0)
         for (ax, az), (bx, bz) in zip(a_, b_):
@@ -423,45 +408,199 @@ def mesh(b, world):
     return acc.out(), ring, max(height, max([max(s["left_m"], s["right_m"]) for s in spans] or [0]))
 
 
-def apply(world, folder=DIR):
-    """Replace the world's matching buildings with the Ultra models.  Returns the number replaced."""
+CODE_VERSION = 3                                            # bump when mesh() changes: every cached asset file is rebaked
+CACHE = os.path.join(ROOT, "data", "cache", "ultra")
+
+
+def _key(path):
+    import hashlib
+    st = os.stat(path)
+    return hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{CODE_VERSION}".encode()).hexdigest()[:20]
+
+
+def _bake_file(path, out_bin):
+    """Worker: mesh every building of one asset file (at base 0) into out_bin -> index records.  Layout per mesh as the
+    world's blob: pos float32 n*3, uv float32 n*2, col uint8 n*4."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e), "items": []}
+    if not str(d.get("schema", "")).startswith("SkopjeTexturizer/buildings/"):
+        return {"error": "not a SkopjeTexturizer buildings file", "items": []}
+    items, off = [], 0
+    tmp = out_bin + ".tmp"
+    with open(tmp, "wb") as f:
+        for b in d.get("buildings") or []:
+            try:
+                got = mesh(b)
+            except Exception as e:  # noqa: BLE001 - one broken building must not lose the file
+                print(f"[ultra] {b.get('id')}: {e}")
+                continue
+            if not got:
+                continue
+            meshes, ring, h = got
+            mats, lo, hi = {}, None, None
+            for mat, (pos, uv, col) in sorted(meshes.items()):
+                n = len(pos)
+                if not n:
+                    continue
+                f.write(np.ascontiguousarray(pos, np.float32).tobytes())
+                f.write(np.ascontiguousarray(uv, np.float32).tobytes())
+                f.write(np.ascontiguousarray(col, np.uint8).tobytes())
+                mats[int(mat)] = (off, n)
+                off += n * 24
+                l_, h_ = pos.min(0), pos.max(0)
+                lo = l_ if lo is None else np.minimum(lo, l_)
+                hi = h_ if hi is None else np.maximum(hi, h_)
+            if mats:
+                items.append({"id": b.get("id"), "ring": ring.round(3).tolist(), "h": h, "mats": mats,
+                              "lo": lo.tolist(), "hi": hi.tolist()})
+    os.replace(tmp, out_bin)
+    return {"items": items}
+
+
+def bake(folder=DIR, cache=CACHE, workers=None):
+    """Bring the binary cache up to date with the asset folder -> [(bin path, index)] in file order.  Only new or changed
+    files are meshed, in parallel worker processes; cache files of assets that are gone are deleted."""
+    files = sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True))
+    os.makedirs(cache, exist_ok=True)
+    want, todo = [], []
+    for fn in files:
+        k = _key(fn)
+        bin_, idx = os.path.join(cache, k + ".bin"), os.path.join(cache, k + ".json")
+        want.append((fn, bin_, idx))
+        if not (os.path.isfile(bin_) and os.path.isfile(idx)):
+            todo.append((fn, bin_, idx))
+    if todo:
+        import time
+        t0 = time.perf_counter()
+        n = workers or max(1, min(len(todo), (os.cpu_count() or 2) - 1))
+        if n > 1:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor
+            try:
+                with ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
+                    res = list(ex.map(_bake_file, [t[0] for t in todo], [t[1] for t in todo]))
+            except Exception as e:  # noqa: BLE001 - no worker processes here: bake on this one
+                print(f"[ultra] worker processes failed ({e}); baking in this process")
+                n, res = 1, [_bake_file(t[0], t[1]) for t in todo]
+        else:
+            res = [_bake_file(t[0], t[1]) for t in todo]
+        for (fn, _b, idx), r in zip(todo, res):
+            if r.get("error"):
+                print(f"[ultra] skipped {os.path.basename(fn)}: {r['error']}")
+            with open(idx, "w", encoding="utf-8") as f:
+                json.dump(r, f)
+        print(f"[ultra] baked {len(todo)} asset file(s) in {time.perf_counter() - t0:.1f}s on {n} process(es)")
+    keep = {os.path.basename(p) for _f, b_, i_ in want for p in (b_, i_)}
+    for old in os.listdir(cache):
+        if old not in keep and not old.endswith(".tmp"):
+            try:
+                os.remove(os.path.join(cache, old))
+            except OSError:
+                pass
+    out = []
+    for _fn, bin_, idx in want:
+        try:
+            with open(idx, encoding="utf-8") as f:
+                out.append((bin_, json.load(f).get("items") or []))
+        except Exception as e:  # noqa: BLE001
+            print(f"[ultra] cache index unreadable ({e}): {idx}")
+    return out
+
+
+class _Virtual:
+    """World.mesh_arrays for (chunk, material) arrays that hold Ultra buildings: the original arrays with the replaced
+    buildings collapsed, then the cached Ultra meshes, read from their memory-mapped cache file and lifted onto the terrain
+    only when something asks (the streamer bakes the chunk, LOD captures ...).  A few assembled chunks are kept."""
+
+    def __init__(self, world):
+        import threading
+        from collections import OrderedDict
+        self.w, self.entries, self.maps, self.lru, self.lock = world, {}, {}, OrderedDict(), threading.Lock()
+
+    def add(self, orig, hides, adds):
+        off = VIRTUAL + len(self.entries)
+        self.entries[off] = (orig, hides, adds)
+        return off
+
+    def _map(self, path):
+        m = self.maps.get(path)
+        if m is None:
+            m = self.maps[path] = np.memmap(path, dtype=np.uint8, mode="r")
+        return m
+
+    def get(self, off):
+        with self.lock:
+            hit = self.lru.get(off)
+            if hit is not None:
+                self.lru.move_to_end(off)
+                return hit
+        orig, hides, adds = self.entries[off]
+        parts = []
+        if orig is not None:
+            pos, uv, col = (np.array(a) for a in self.w.mesh_arrays(*orig))
+            for start, count in hides:
+                pos[start:start + count] = 0                # degenerate triangles, as billboards.filter_furniture_mesh does
+            parts.append((pos, uv, col))
+        for item in adds:
+            if item[0] == "mem":
+                parts.append(item[1])
+                continue
+            _k, path, o, n, base = item
+            mm = self._map(path)
+            pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.array([0.0, base, 0.0], np.float32)
+            uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
+            col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
+            parts.append((pos, uv, col))
+        out = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
+        with self.lock:
+            self.lru[off] = out
+            while len(self.lru) > 24:
+                self.lru.popitem(last=False)
+        return out
+
+
+def _skirt(ring, base, bottom):
+    """Plinth from the walls' foot (base) down to the lowest ground under the footprint."""
+    a, b = ring, np.roll(ring, -1, 0)
+    n = len(a)
+    A0 = np.column_stack([a[:, 0], np.full(n, bottom), a[:, 1]])
+    B0 = np.column_stack([b[:, 0], np.full(n, bottom), b[:, 1]])
+    B1 = np.column_stack([b[:, 0], np.full(n, base), b[:, 1]])
+    A1 = np.column_stack([a[:, 0], np.full(n, base), a[:, 1]])
+    pos = np.stack([A0, B0, B1, A0, B1, A1], 1).reshape(-1, 3).astype(np.float32)
+    col = np.empty((len(pos), 4), np.uint8)
+    col[:] = (88, 86, 83, 255)
+    return pos, np.zeros((len(pos), 2), np.float32), col
+
+
+def apply(world, folder=DIR, cache=CACHE):
+    """Replace the world's matching buildings with the cached Ultra models.  Only indexes are read here; vertex data
+    streams in per chunk through World.mesh_arrays.  Returns the number replaced."""
     if not os.path.isdir(folder) or not getattr(world, "chunks", None):
         return 0
-    import hashlib
-    import sys
-    import startcache
-    code = [v for _, v in sorted(vars(sys.modules[__name__]).items())
-            if getattr(v, "__module__", None) == __name__ and v is not apply and callable(v)]
-
-    def build():
-        out = []
-        for b in load_assets(folder):
-            key = hashlib.sha1(json.dumps(b, sort_keys=True).encode()).hexdigest()
-            try:                                             # each model has its own file too: adding one makes only that one
-                out.append((b.get("id"), startcache.cached(world, "ultra_" + key[:16], code, lambda: mesh(b, world), key)))
-            except Exception as e:  # noqa: BLE001
-                print(f"[ultra] {b.get('id')}: {e}")
-        return out
-    raw = hashlib.sha1()
-    for fn in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
-        with open(fn, "rb") as f:
-            raw.update(f.read())
-    made = startcache.cached(world, "ultra", code, build, raw.hexdigest())
-    if not made:
+    for old in glob.glob(os.path.join(getattr(world, "path", "") or "", "start_ultra*.pkl")):
+        try:                                                 # the earlier per-model meshes kept next to the world (eda36e5d)
+            os.remove(old)
+        except OSError:
+            pass
+    files = bake(folder, cache)
+    by_id = {}
+    for bin_, items in files:                                # the same building in several files: the later file wins
+        for it in items:
+            by_id[it.get("id") or (bin_, len(by_id))] = (bin_, it)
+    if not by_id:
         return 0
     S = world.chunk
-    hide = {}                                                # (chunk, mat) -> [(start, count)]
-    extra = {}                                               # (chunk, mat) -> [(pos, uv, col)]
-    new_lods = {}                                            # chunk -> [(lo, hi, spans)]
-    gone = {}                                                # chunk -> set(record index)
-    n_done = 0
     buildings = getattr(world, "buildings", ())
     mid = np.array([(sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r)) for r in (bd["ring"] for bd in buildings)],
                    np.float64).reshape(-1, 2)                # ring centres, once: only those inside an asset's box are tested
-    for ident, got in made:
-        if not got:
-            continue
-        meshes, ring, h = got
+    hide, extra, new_lods, gone = {}, {}, {}, {}
+    n_done = 0
+    for bin_, it in by_id.values():
+        ring = np.asarray(it["ring"], np.float64)
         x0, z0 = ring.min(0)
         x1, z1 = ring.max(0)
         key = (math.floor((x0 + x1) / 2 / S), math.floor((z0 + z1) / 2 / S))
@@ -476,63 +615,64 @@ def apply(world, folder=DIR):
                     if x0 <= mx <= x1 and z0 <= mz <= z1 and _pip(mx, mz, ring):
                         hit.append(((cx, cz), ri, spans))
         if not hit:
-            print(f"[ultra] {ident}: no matching building in the world")
             continue
+        tz = world.th_v(ring[:, 0], ring[:, 1])
+        base = float(np.mean(tz))
+        bottom = float(min(tz.min(), base)) - 0.3
         for ck, ri, spans in hit:
             gone.setdefault(ck, set()).add(ri)
             for mat, start, count in spans:
                 hide.setdefault((ck, mat), []).append((start, count))
-        for mat, arr in meshes.items():
-            extra.setdefault((key, mat), []).append(arr)
-        all_pos = np.concatenate([a[0] for a in meshes.values()])
-        new_lods.setdefault(key, []).append((all_pos.min(0).tolist(), all_pos.max(0).tolist(), meshes))
+        spans_ = {}
+        for mat, (o, n) in it["mats"].items():
+            mat = int(mat)
+            extra.setdefault((key, mat), []).append(("bin", bin_, o, n, base))
+            spans_[mat] = n
+        if bottom < base - 0.05:
+            sk = _skirt(ring, base, bottom)
+            extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
+            spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
+        lo = [it["lo"][0], it["lo"][1] + base, it["lo"][2]]
+        hi = [it["hi"][0], it["hi"][1] + base, it["hi"][2]]
+        new_lods.setdefault(key, []).append((lo, hi, spans_))
         for i in np.flatnonzero((mid[:, 0] >= x0) & (mid[:, 0] <= x1) & (mid[:, 1] >= z0) & (mid[:, 1] <= z1)).tolist():
             if _pip(mid[i, 0], mid[i, 1], ring):             # collision / roof landing: the Ultra height
-                buildings[i]["h"] = h
+                buildings[i]["h"] = it["h"]
         n_done += 1
     if not n_done:
         return 0
-    blobs = getattr(world, "_ultra_blobs", None)
-    if blobs is None:
-        blobs = world._ultra_blobs = {}
+    virt = getattr(world, "_ultra", None)
+    if virt is None:
+        virt = world._ultra = _Virtual(world)
     ends = {}
     for ck_mat in set(hide) | set(extra):
         ck, mat = ck_mat
         ch = world.chunks.get(ck)
         if ch is None:
             ch = world.chunks[ck] = {"b": [], "a": [], "r": [], "wl": [], "rail": [], "t": [], "x": [], "m": {}, "bb": None}
-        if mat in ch["m"]:
-            pos, uv, col = (np.array(a) for a in world.mesh_arrays(*ch["m"][mat]))
-        else:
-            pos, uv, col = np.zeros((0, 3), np.float32), np.zeros((0, 2), np.float32), np.zeros((0, 4), np.uint8)
-        for start, count in hide.get(ck_mat, ()):
-            pos[start:start + count] = 0                    # degenerate triangles, as billboards.filter_furniture_mesh does
-        ends[ck_mat] = len(pos)
-        adds = extra.get(ck_mat, ())
-        if adds:
-            pos = np.concatenate([pos] + [a[0] for a in adds])
-            uv = np.concatenate([uv] + [a[1] for a in adds])
-            col = np.concatenate([col] + [a[2] for a in adds])
-        off = VIRTUAL + len(blobs)
-        blobs[off] = (pos, uv, col)
-        ch["m"][mat] = (off, len(pos))
+        orig = ch["m"].get(mat)
+        n0 = orig[1] if orig else 0
+        adds = extra.get(ck_mat, [])
+        n_add = sum(a[3] if a[0] == "bin" else len(a[1][0]) for a in adds)
+        ends[ck_mat] = n0
+        ch["m"][mat] = (virt.add(orig, hide.get(ck_mat, []), adds), n0 + n_add)
     for ck, recs in gone.items():                            # the replaced buildings' LOD records go ...
         ch = world.chunks[ck]
         ch["lod"] = [r for i, r in enumerate(ch.get("lod", ())) if i not in recs]
     for ck, items in new_lods.items():                       # ... the Ultra ones come in, spans in the appended part
         ch = world.chunks[ck]
         cursor = {}
-        for lo, hi, meshes in items:
+        for lo, hi, counts in items:
             spans = []
-            for mat, arr in meshes.items():
+            for mat, n in counts.items():
                 st = ends[(ck, mat)] + cursor.get(mat, 0)
-                spans.append((mat, st, len(arr[0])))
-                cursor[mat] = cursor.get(mat, 0) + len(arr[0])
+                spans.append((mat, st, n))
+                cursor[mat] = cursor.get(mat, 0) + n
             ch.setdefault("lod", []).append((lo, hi, spans))
         bb = ch.get("bb")
         lo = np.min([r[0] for r in items], 0)
         hi = np.max([r[1] for r in items], 0)
         ch["bb"] = (float(lo[0]), float(lo[2]), float(hi[0]), float(hi[2]), float(hi[1])) if bb is None else (
             min(bb[0], float(lo[0])), min(bb[1], float(lo[2])), max(bb[2], float(hi[0])), max(bb[3], float(hi[2])), max(bb[4], float(hi[1])))
-    print(f"[ultra] {n_done} of {len(made)} asset buildings replaced")
+    print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done

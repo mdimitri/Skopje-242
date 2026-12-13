@@ -357,7 +357,7 @@ class World:
     # ---- GPU mesh blob -------------------------------------------------------------
     def mesh_arrays(self, off, n):
         if off >= 1 << 44:                                  # Ultra building models (src/ultrabld.py): chunk arrays held in memory
-            return self._ultra_blobs[off]
+            return self._ultra.get(off)
         mm = self.mesh_file
         pos = np.frombuffer(mm[off: off + n * 12], dtype=np.float32).reshape(n, 3)
         if (boards := getattr(self, "billboards", None)) is not None:
