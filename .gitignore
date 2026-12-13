@@ -28,3 +28,6 @@ debug/
 
 # high-poly car source meshes stay local (too big for git, and not shipped)
 assets/cars_highpoly/
+
+# Ultra building models: local-only assets (src/ultrabld.py)
+assets/buildings/
