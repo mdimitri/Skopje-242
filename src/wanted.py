@@ -1214,6 +1214,10 @@ class Wanted:
     def _drive(self, u, dt, me):
         b = u.body
         sim = self.sim
+        hosted = getattr(b, "hosted", False) if not b.player_car else False      # (the fid of its worker record, or False)
+        u.hostable = False
+        if hosted:
+            b.hosted = False                                    # the game drives it this frame unless it is on its road route (below)
         pursuing = self.state == "pursuit" and not me.hidden
         gx, gy = (me.x, me.y) if pursuing else self.last_seen
         d = math.hypot(gx - b.x, gy - b.y)
@@ -1254,7 +1258,12 @@ class Wanted:
             else:
                 u.replan = 1.0
         if u.path:
-            self._follow(u, dt, CRUISE[self.level] if pursuing else 13.0, me, direct=False)
+            u.vcruise = CRUISE[self.level] if pursuing else 13.0
+            u.hostable = not pursuing                           # off a chase on its road route: a traffic worker may drive it (fleetproc.py)
+            if hosted and u.hostable:
+                b.hosted = hosted
+                return
+            self._follow(u, dt, u.vcruise, me, direct=False)
         else:
             b.ctl = (0.0, 0.0, True)
 

@@ -226,6 +226,13 @@ class Services:
         if j in self.jobs:
             self.jobs.remove(j)
 
+    def _drive(self, j, dt, stop_at_end):
+        """Drive on along the route; True once at its end. A traffic worker may be driving it (fleetproc.py): then its
+        reply says whether it has arrived."""
+        if getattr(j.body, "hosted", False) and not j.body.player_car:
+            return getattr(j, "arrived", False)
+        return self._ctl(j, dt, 13.0, stop_at_end)
+
     def _ctl(self, j, dt, v_cruise, stop_at_end):
         """Pure pursuit along j.path. Returns True when the end was reached."""
         b = j.body
@@ -464,7 +471,7 @@ class Services:
             self._leave(j)
             return
         if j.state == "drive":
-            if self._ctl(j, dt, 13.0, True):
+            if self._drive(j, dt, True):
                 j.state = "work"
                 j.work_t = 0.0
                 b.ctl = (0.0, 0.0, True)
@@ -541,7 +548,7 @@ class Services:
                 if not self._next(j):
                     self._leave(j)
         elif j.state == "leave":
-            if self._ctl(j, dt, 13.0, False) or math.hypot(b.x - sim.focus()[0], b.y - sim.focus()[1]) > 330:
+            if self._drive(j, dt, False) or math.hypot(b.x - sim.focus()[0], b.y - sim.focus()[1]) > 330:
                 self._abort_light(j)
 
     def _abort_light(self, j):

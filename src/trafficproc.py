@@ -358,10 +358,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 fl.broken(msg["fbrk"])
             for fid in msg.get("fk", ()):
                 fl.kill(fid)
-            for fid, li, bst, bod in msg.get("fa", ()):
-                fl.add(fid, li, bst, bod)
-            for fid, game, kin in msg.get("fu", ()):
-                fl.update(fid, game, kin)
+            for fid, kind, ref, rec, bod in msg.get("fa", ()):
+                fl.add(fid, kind, ref, rec, bod)
+            for fid, game, kin, live in msg.get("fu", ()):
+                fl.update(fid, game, kin, live)
             tr.target = msg["target"]
             tr.travel = msg.get("travel")
             lo, hi = msg["own"]

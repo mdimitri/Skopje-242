@@ -128,6 +128,9 @@ n = int((a.warm + a.secs) / DT)
 nbod = []
 busst = []
 ctls = []
+svst = []
+polst = []
+arrived = set()
 whys = collections.Counter()
 t0 = None
 t_next = 0.0
@@ -161,6 +164,14 @@ for k in range(n):
     if measuring[0] and k % 60 == 0:
         nbod.append((len(sim.bodies), sum(1 for b in sim.bodies if b.ctl is not None), len(sim.peds.list)))
         bs = [bus.body for bus in sim.transit.buses]
+        for u in getattr(getattr(sim, "wanted", None), "units", ()) or ():
+            if u.body is not None and u.state == "drive":
+                polst.append((bool(getattr(u.body, "hosted", False)), math.hypot(u.body.vx, u.body.vy)))
+        for j in sim.services.jobs:
+            if j.state == "work":
+                arrived.add(id(j))
+            if j.body is not None and j.state in ("drive", "leave"):
+                svst.append((bool(getattr(j.body, "hosted", False)), math.hypot(j.body.vx, j.body.vy), j.state))
         for bus in sim.transit.buses:
             c_ = bus.body.ctl
             if c_ is not None and c_[2] and bus.wait <= 0:
@@ -179,6 +190,9 @@ print(f"{frames} frames, wall {wall:.1f} s, sim.update {total:.2f} ms/frame; bod
 nb = sum(r[0] for r in busst) or 1
 print("bus ctl: stopped by driver %.2f, at a stop %.2f, mean dist %.0f m" % (sum(c[0] for c in ctls) / max(1, len(ctls)), sum(c[2] for c in ctls) / max(1, len(ctls)), sum(c[3] for c in ctls) / max(1, len(ctls))))
 print("bus stopped because:", whys.most_common())
+print("service vehicles driving: samples %d, hosted %.0f %%, mean speed %.2f m/s, calls reached %s" % (len(svst), 100 * sum(r[0] for r in svst) / max(1, len(svst)),
+      sum(r[1] for r in svst) / max(1, len(svst)), len(arrived)))
+print("police driving: samples %d, hosted %.0f %%, mean speed %.2f m/s" % (len(polst), 100 * sum(r[0] for r in polst) / max(1, len(polst)), sum(r[1] for r in polst) / max(1, len(polst))))
 print("bus passengers on/off", sim.transit.served, "fleet", getattr(getattr(sim.tproc, "fleet", None), "stats", None))
 print(f"buses {sum(r[0] for r in busst) / len(busst):.1f} on average, hosted in workers {100 * sum(r[1] for r in busst) / nb:.0f} %, mean speed {sum(r[2] for r in busst) / nb:.2f} m/s")
 for k, ms, c in rows:

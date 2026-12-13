@@ -1,4 +1,4 @@
-"""Vehicles with a driver of their own (city buses first) driven in the traffic workers (trafficproc.py), not in the game loop.
+"""Vehicles with a driver of their own (city buses, ambulances and fire engines on a call, police off a chase) driven in the traffic workers (trafficproc.py), not in the game loop.
 
 The game hands a bus to the worker that owns its strip of the map (shards.py), the same way it hands over AI cars.
 The worker then runs the bus's driver (transit.Transit.step_bus / _drive, the very code the game used) and its physics
@@ -25,12 +25,15 @@ import actors
 import vehicles
 
 ON = os.environ.get("SK242_FLEET_PROC", "1") != "0"
+SVC_ON = os.environ.get("SK242_FLEET_SVC", "1") != "0"       # ambulances and fire engines too
+POL_ON = os.environ.get("SK242_FLEET_POL", "1") != "0"       # police cars off a chase too
 KIN = ("x", "y", "h", "vx", "vy", "w", "steer", "wheel", "indicator", "indicator_t", "trh", "tra", "az", "vz", "air",
        "pitch", "roll", "slip", "braking", "ctl", "lx", "ly")
 BUSF = ("i", "s", "lat", "off", "lane_off", "dodge", "wait", "next_stop", "stop_k")
 BODYF = ("kind", "color", "_hp", "flat_tires", "exploded", "empty", "bus_line", "service", "siren", "player_car", "name",
          "rest_n", "age")
 GAMEF = ("_hp", "flat_tires", "exploded", "empty", "siren")
+SVCF = ("pi", "lost", "arrived")                 # an ambulance / fire engine job: where it is on its route, done or not
 SUB_DT = 0.02                    # s: physics substep in the worker (its ticks are ~33 ms, longer when the game stalls)
 GLIDE_TAU = 0.09
 SNAP_M = 3.0
@@ -46,7 +49,9 @@ class WorkerFleet:
     def __init__(self, sim):
         self.sim = sim
         self.tr = None                                  # a transit.Transit holding the lines (sent once by the game)
-        self.by = {}                                    # fid -> Bus
+        self.svc = None                                 # a services.Services: its route planner and driver (_ctl)
+        self.pol = None                                 # a bare wanted.Wanted: its route follower (_follow)
+        self.by = {}                                    # fid -> Bus or service job
 
     def lines(self, blob):
         import transit
@@ -78,33 +83,55 @@ class WorkerFleet:
                 for e in [e for e in cell if e[0] == x and e[1] == y]:
                     cell.remove(e)
 
-    def add(self, fid, li, bst, bod):
-        import transit
-        if self.tr is None:
-            return
+    def add(self, fid, kind, ref, rec, bod):
         b = actors.Body(0.0, 0.0, 0.0, bod["kind"], bod["color"])
         b.__dict__.update(bod)
         b.hosted = False                               # here it is driven
-        bus = transit.Bus.__new__(transit.Bus)
-        bus.line, bus.li, bus.body, bus.fid = self.tr.lines[li], li, b, fid
-        bus.off = bus.lat = bus.lane_off = bus.dodge = bus.wait = 0.0
-        for k, v in bst.items():
+        if kind == "bus":
+            import transit
+            if self.tr is None:
+                return
+            r = transit.Bus.__new__(transit.Bus)
+            r.line, r.li = self.tr.lines[ref], ref
+            r.off = r.lat = r.lane_off = r.dodge = r.wait = 0.0
+        elif kind == "svc":
+            import types
+            if self.svc is None:
+                import services
+                self.svc = services.Services(self.sim)
+            r = types.SimpleNamespace(arrived=False, lost=0.0)
+        else:                                          # a police car off a chase: wanted.Wanted._follow on its road route
+            import types
+            if self.pol is None:
+                import wanted
+                self.pol = wanted.Wanted.__new__(wanted.Wanted)
+                self.pol.sim, self.pol.state, self.pol.level = self.sim, "search", 1
+            r = types.SimpleNamespace(rev=0.0, rev_steer=1.0, stuck=0.0, thr=0.0, pass_side=1, state="drive", vcruise=13.0,
+                                      wstate="search", level=1)
+        r.body, r.fid, r.kind_ = b, fid, kind
+        for k, v in rec.items():
             if v is not None or k == "stop_k":
-                setattr(bus, k, v)
+                setattr(r, k, v)
+        r.path_sent = getattr(r, "path", None)
         self.kill(fid)
-        self.by[fid] = bus
-        self.tr.buses.append(bus)
+        self.by[fid] = r
+        if kind == "bus":
+            self.tr.buses.append(r)
 
     def kill(self, fid):
-        bus = self.by.pop(fid, None)
-        if bus is not None and self.tr is not None:
-            self.tr.buses = [o for o in self.tr.buses if o is not bus]
+        r = self.by.pop(fid, None)
+        if r is not None and r.kind_ == "bus" and self.tr is not None:
+            self.tr.buses = [o for o in self.tr.buses if o is not r]
 
-    def update(self, fid, game, kin):
-        bus = self.by.get(fid)
-        if bus is None:
+    def update(self, fid, game, kin, live=None):
+        r = self.by.get(fid)
+        if r is None:
             return
-        b = bus.body
+        if live is not None:                           # a police car: speed, the hunt's state, a new route from the game
+            r.vcruise, r.wstate, r.level, path, pi = live
+            if path is not None:
+                r.path, r.pi = path, pi
+        b = r.body
         for k, v in zip(GAMEF, game):
             b.__dict__[k] = v
         if kin is not None:                            # the game pushed it (a collision there)
@@ -114,15 +141,17 @@ class WorkerFleet:
     def step(self, dt, fx, fy, obstacles, peds, walker):
         """Drive and move every hosted bus. obstacles: [(Body, fid or None)] as the game sent them."""
         t, sim = self.tr, self.sim
-        if t is None or not self.by:
+        if not self.by:
             return [], []
-        own = [bus.body for bus in t.buses]
+        own = [r.body for r in self.by.values()]
         sim.bodies = [o for o, fid in obstacles if fid is None or fid not in self.by] + own
         sim.walker = walker
         sim.mode = "foot" if walker is not None else "car"
         saved = sim.peds.list
         sim.peds.list = peds
-        events = t._events = []
+        events = []
+        if t is not None:
+            t._events = events
 
         def ev(name, **kw):
             if name == "shout":
@@ -134,17 +163,24 @@ class WorkerFleet:
         w = sim.w
         w.mp_out = []                                  # props knocked over here: the game breaks them too (as for multiplayer)
         try:
-            t.grids(fx, fy)
-            w = sim.w
+            if t is not None:
+                t.grids(fx, fy)
             n = max(1, int(math.ceil(dt / SUB_DT - 1e-6)))
             sdt = dt / n
-            for bus in list(t.buses):
-                b = bus.body
-                b._fid = bus.fid
+            for r in list(self.by.values()):
+                b = r.body
+                b._fid = r.fid
                 if b.exploded or b.health <= 0:
                     b.ctl = None
+                elif r.kind_ == "bus":
+                    t.step_bus(r, dt, fx, fy)
+                elif r.kind_ == "svc":                 # the service's own driver, as in the game loop (services.Services._ctl)
+                    r.arrived = bool(self.svc._ctl(r, dt, 13.0, r.state == "drive")) or r.arrived
+                elif r.path:
+                    self.pol.state, self.pol.level = r.wstate, r.level
+                    self.pol._follow(r, dt, r.vcruise, None, direct=False)
                 else:
-                    t.step_bus(bus, dt, fx, fy)
+                    b.ctl = (0.0, 0.0, True)
                 for _ in range(n):
                     actors.body_physics(b, sdt, w, ev, t)
                     b.h += b.w * sdt
@@ -158,8 +194,16 @@ class WorkerFleet:
             sim.peds.list = saved
             events.extend(("break", None, m) for m in w.mp_out)
             w.mp_out = None
-        out = [(bus.fid, tuple(getattr(bus.body, k, None) for k in KIN), tuple(getattr(bus, k, None) for k in BUSF))
-               for bus in t.buses]
+        out = []
+        for r in self.by.values():
+            if r.kind_ == "bus":
+                rec = tuple(getattr(r, k, None) for k in BUSF)
+            elif r.kind_ == "pol":
+                rec = (r.pi, r.rev, r.rev_steer, r.stuck, not r.path)
+            else:                                      # (a new route after it was pushed off its own: the game gets it too)
+                rec = (r.pi, r.lost, r.arrived, r.path if getattr(r, "path_sent", None) is not r.path else None)
+                r.path_sent = r.path
+            out.append((r.fid, tuple(getattr(r.body, k, None) for k in KIN), rec))
         return out, events
 
 
@@ -176,29 +220,47 @@ class GameFleet:
         self.line_idx = None
         self.lines_sent = [False] * n
         self.brk_sent = [0] * n
+        self.active = [False] * n
         self.stats = dict(apply=0, err_cm=0.0, snap=0, new=0, handoff=0, pushed=0)
         self.pushed = {}                 # fid -> True: the player's car hit it in the game (Sim.update marks it)
+        self.kind = {}                   # fid -> "bus" | "svc" | "pol"
+        self.sent_path = {}              # fid -> the police route last sent (a new one goes with the next dispatch)
 
     def reset(self, n=None):
         """Workers gone or new: the game drives every bus again (the next dispatch hands them over afresh)."""
         for bus in self.by.values():
             bus.body.hosted = False
         self.by.clear()
+        self.kind.clear()
         self.owner.clear()
         self.glide.clear()
         self.seen.clear()
         self.n = n or self.n
         self.lines_sent = [False] * self.n
         self.brk_sent = [0] * self.n
+        self.active = [False] * self.n
 
     def _wanted(self, sim):
-        t = getattr(sim, "transit", None)
-        if t is None or not ON or getattr(sim, "client", False):
+        """What the workers should drive: buses on their line, ambulances and fire engines on their way to or from a call."""
+        if not ON or getattr(sim, "client", False):
             return []
-        ids = {id(b) for b in sim.bodies}
+        ids = {id(b) for b in getattr(sim, "bodies", ())}
         riding = getattr(sim, "riding", None)              # the bus the player rides in: the game simulates it (the camera's car)
-        return [bus for bus in t.buses if id(bus.body) in ids and not bus.body.player_car and not bus.body.exploded
-                and bus.body.health > 0 and bus.body is not riding]
+
+        def ok(b):
+            return id(b) in ids and not b.player_car and not b.exploded and b.health > 0 and b is not riding
+        out = []
+        t = getattr(sim, "transit", None)
+        if t is not None:
+            out += [bus for bus in t.buses if ok(bus.body)]
+        wn = getattr(sim, "wanted", None)
+        if wn is not None and POL_ON:                      # police following a road route (not closing in, not on foot)
+            out += [u for u in getattr(wn, "units", ()) if u.body is not None and u.state == "drive" and getattr(u, "hostable", False)
+                    and u.path and ok(u.body)]
+        sv = getattr(sim, "services", None)
+        if sv is not None and SVC_ON:
+            out += [j for j in sv.jobs if j.body is not None and j.state in ("drive", "leave") and len(j.path) > 1 and ok(j.body)]
+        return out
 
     def coast(self, dt):
         """Every frame: move the proxies on along their arc (velocity turned at the turn rate) and blend in what is left of
@@ -263,8 +325,20 @@ class GameFleet:
             ox, oy, oh, otr = b.x, b.y, b.h, b.trh
             for k_, v in zip(KIN, kin):
                 setattr(b, k_, v)
-            for k_, v in zip(BUSF, bst):
-                setattr(bus, k_, v)
+            kd = self.kind.get(fid)
+            if kd == "bus":
+                for k_, v in zip(BUSF, bst):
+                    setattr(bus, k_, v)
+            elif kd == "pol":
+                if bus.path is self.sent_path.get(fid):          # (a route the game planned since is the newer one)
+                    bus.pi, bus.rev, bus.rev_steer, bus.stuck = bst[:4]
+                    if bst[4]:
+                        bus.path, bus.replan = [], 0.0       # the worker gave up on the route (pushed off / stuck): plan anew
+            else:
+                bus.pi, bus.lost = bst[0], bst[1]
+                bus.arrived = bst[2]
+                if bst[3] is not None:
+                    bus.path = bst[3]                       # the worker planned a new route
             vx, vy = b.vx, b.vy                           # (the reply's velocity: the arc below starts from it)
             tx, ty, th = self._ahead(b, lag)
             ex, ey, eh = tx - ox, ty - oy, _wrap(th - oh)
@@ -329,6 +403,8 @@ class GameFleet:
             wi = self.owner.pop(fid, None)
             if wi is not None:
                 out[wi]["fk"].append(fid)
+            self.kind.pop(fid, None)
+            self.sent_path.pop(fid, None)
             self.by.pop(fid).body.hosted = False
             self.glide.pop(fid, None)
             self.seen.pop(fid, None)
@@ -343,19 +419,32 @@ class GameFleet:
                 out[old]["fk"].append(fid)
                 self.stats["handoff"] += 1
             if old != wi:
-                if self.line_idx is None or self.line_idx[0] is not t.lines:
-                    self.line_idx = (t.lines, {id(ln): i for i, ln in enumerate(t.lines)})
-                    self.lines_blob = pickle.dumps((t.lines, t.stops), 5)
-                    self.lines_sent = [False] * self.n
-                li = self.line_idx[1].get(id(bus.line))
-                if li is None:
-                    continue
-                if not self.lines_sent[wi]:
-                    out[wi]["flines"] = self.lines_blob
-                    self.lines_sent[wi] = True
+                if hasattr(bus, "line"):
+                    kind = "bus"
+                    if self.line_idx is None or self.line_idx[0] is not t.lines:
+                        self.line_idx = (t.lines, {id(ln): i for i, ln in enumerate(t.lines)})
+                        self.lines_blob = pickle.dumps((t.lines, t.stops), 5)
+                        self.lines_sent = [False] * self.n
+                    ref = self.line_idx[1].get(id(bus.line))
+                    if ref is None:
+                        continue
+                    if not self.lines_sent[wi]:
+                        out[wi]["flines"] = self.lines_blob
+                        self.lines_sent[wi] = True
+                    rec = {k: getattr(bus, k, None) for k in BUSF}
+                elif hasattr(bus, "role"):                     # a police unit off a chase
+                    kind, ref = "pol", None
+                    rec = dict(path=list(bus.path), pi=bus.pi, rev=bus.rev, rev_steer=bus.rev_steer, stuck=bus.stuck)
+                    self.sent_path[fid] = bus.path
+                else:                                          # a service job: its route and where it is on it
+                    kind, ref = "svc", None
+                    bus.arrived = False
+                    rec = dict(path=list(bus.path), pi=bus.pi, lost=getattr(bus, "lost", 0.0), state=bus.state)
                 body = {k: b.__dict__.get(k) for k in BODYF}
                 body.update({k: getattr(b, k, None) for k in KIN})
-                out[wi]["fa"].append((fid, li, {k: getattr(bus, k, None) for k in BUSF}, body))
+                out[wi]["fa"].append((fid, kind, ref, rec, body))
+                self.active[wi] = True                         # (props broken in the game are sent to it from now on)
+                self.kind[fid] = kind
                 self.owner[fid] = wi
                 self.by[fid] = bus
                 b.hosted = fid                                 # (truthy: the game loop leaves its physics to the worker)
@@ -367,11 +456,17 @@ class GameFleet:
                 kin = (b.x, b.y, b.h, b.vx, b.vy, b.w)              # pushed in the game (a collision with the player, ...)
                 self.seen[fid] = (b.vx, b.vy, b.w)
                 self.glide.pop(fid, None)
-            out[wi]["fu"].append((fid, tuple(b.__dict__.get(k) for k in GAMEF), kin))
-        broken = getattr(sim.w, "broken", None)
+            live = None
+            if self.kind.get(fid) == "pol":
+                wn = sim.wanted
+                new = bus.path is not self.sent_path.get(fid)
+                live = (getattr(bus, "vcruise", 13.0), wn.state, wn.level, list(bus.path) if new else None, bus.pi)
+                self.sent_path[fid] = bus.path
+            out[wi]["fu"].append((fid, tuple(b.__dict__.get(k) for k in GAMEF), kin, live))
+        broken = getattr(getattr(sim, "w", None), "broken", None)
         if broken is not None:
             for wi in range(self.n):
-                if self.lines_sent[wi] and self.brk_sent[wi] < len(broken):
+                if self.active[wi] and self.brk_sent[wi] < len(broken):
                     out[wi]["fbrk"] = [(r[0], r[1]) for r in broken[self.brk_sent[wi]:]]
                     self.brk_sent[wi] = len(broken)
         return out
