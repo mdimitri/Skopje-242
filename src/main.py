@@ -13,6 +13,7 @@ import random
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import gc
 import time
 import zlib
@@ -92,8 +93,9 @@ def keep_window_alive(on):
     sys.setprofile(hook)
 
 
-def loading_task(work, draw):
-    """Keep drawing and polling input while a CPU or I/O task runs off the window thread."""
+def loading_task(work, draw, meanwhile=None):
+    """Keep drawing and polling input while a CPU or I/O task runs off the window thread.
+    meanwhile(draw): GPU work for the window thread to do at the same time; it calls draw() every few milliseconds."""
     from concurrent.futures import Future
 
     result = Future()
@@ -110,6 +112,8 @@ def loading_task(work, draw):
             done.set()
 
     threading.Thread(target=run, daemon=True).start()
+    if meanwhile is not None:
+        meanwhile(draw)
     while not result.done():
         deadline = time.monotonic() + 1 / 60
         draw()
@@ -163,6 +167,7 @@ def _early_splash():
             return
         gpu_choice.verify()
         rl.set_exit_key(rl.KEY_NULL)          # Esc must not close the window (the update question uses it for "no")
+        sys.setswitchinterval(0.0005)         # while loading, the window thread gets the interpreter back from a worker thread at once
         keep_window_alive(True)
         import poster
         poster.start_splash()
@@ -179,6 +184,15 @@ def _early_splash():
 
 _EARLY_CFG = _early_splash()
 
+
+
+def _import_game():
+    """Everything below that takes time to import, on a thread while the splash plays and the updater looks for a new version."""
+    import numpy  # noqa: F401
+    import fastrl  # noqa: F401
+    import menu, lobby, actors, bake, night, cockpit, render, hud, liveinspect  # noqa: F401,E401 - these import all the others
+
+
 import numpy as np   # noqa: E402 - defer heavier imports until the early splash is visible
 import fastrl   # noqa: E402,F401 - raw cffi functions behind the plain-argument pyray names (SK242_FASTRL=0 turns it off)
 
@@ -191,6 +205,8 @@ if _EARLY_CFG is not None:
         _EARLY_MUSIC = loadmusic.LoadMusic(volume=volume)
     _draw_early_splash()
     _SPLASH_LIVE[0] = True
+    _PRE = threading.Thread(target=_import_game, daemon=True)
+    _PRE.start()
 
 if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", "--mp-host", "--mp-join") for x in sys.argv[1:]):
     keep_window_alive(False)                        # the update screens poll and consume their own input
@@ -208,6 +224,9 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", 
     finally:
         if rl.is_window_ready():
             keep_window_alive(True)
+
+if _EARLY_CFG is not None:
+    loading_task(_PRE.join, _draw_early_splash)
 
 import strings as T   # noqa: E402
 import audio as audio_mod   # noqa: E402
@@ -229,12 +248,14 @@ import settings as settings_mod   # noqa: E402
 import geo as geo_mod   # noqa: E402
 import gl3d          # noqa: E402
 import carwear       # noqa: E402
+import startcache    # noqa: E402
 import surfacepack   # noqa: E402
 import present as present_mod   # noqa: E402
 import slang         # noqa: E402
 import bible_lines   # noqa: E402
 import vehicles      # noqa: E402
 import works as works_mod   # noqa: E402
+import modelpool   # noqa: E402
 from types import SimpleNamespace   # noqa: E402
 import crews as crews_mod   # noqa: E402
 _SHOT_FRAMES = tuple(int(v) for v in os.environ.get("SK242_SHOT_FRAMES", "").split(",") if v)      # test harness: which frames to save
@@ -482,7 +503,7 @@ class DownloadError(Exception):
     pass
 
 
-def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, use_pack=True):
+def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, use_pack=True, meanwhile=None):
     """Load the world; download what is missing; on corruption rebuild; if that fails fall back to the demo city."""
     import shutil
     need = need or {}
@@ -523,7 +544,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             if not parts.empty():
                 loader.world_part(*parts.get())
 
-        return loading_task(read, draw)
+        return loading_task(read, draw, meanwhile)
 
     rebuild = bool(need.get("build"))
     if os.path.isdir(real) and (arg_world or not rebuild) and not demo_only:
@@ -687,6 +708,41 @@ def _auto_mp(a):
     return None
 
 
+def warm_startup_models(renderer, cfg, draw):
+    """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
+    renderer.BUILD_BUDGET = 10 ** 9
+    specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
+    specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
+                 if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
+    for a_ in range(vehicles.PED_COUNT):
+        fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
+                   *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)
+        specs.extend(("ped", a_, 0, characterart.lod_frame(frame, 1), 0, 1) for frame in fr_list)
+    own_ = ((0, 2, 3, 4, 5, 12, 13, 16, 17, characterart.UMB_IDLE, characterart.UMB_JUMP)
+            + tuple(range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS))
+            + tuple(range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
+            + tuple(range(40, 48)) + tuple(range(60, 68)))
+    arch_ = characterart.hero_arch(100 + cfg["lik"] % len(characters.LIKOVI))
+    for frame in own_:
+        specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))
+        if renderer.ped_detail > 1:
+            specs.append(("ped", arch_, 0, frame, 0, renderer.ped_detail))
+    renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: draw())
+    renderer.BUILD_BUDGET = type(renderer).BUILD_BUDGET
+    renderer.pick_model("burek")
+    renderer.pick_model("ajvar")
+    renderer.pick_model("cash")
+    for _k in ("pistol", "uzi", "shotgun", "kalash", "bat", "knuckles", "chain", "zolja", "machete", "revolver", "smg", "cutters", "fuel"):
+        renderer.pick_model(_k)
+        draw()
+    renderer.trailer_m = {}
+    for _rk in vehicles.RIGS:
+        renderer.trailer_m[_rk] = gl3d.trailer_axles(_rk)
+        renderer.trailer_m[_rk, 0] = gl3d.trailer_model(_rk, 0)
+        draw()
+    renderer.car_models["bus_rear"] = gl3d.bus_rear_model()
+
+
 def main():
     gpu_choice.prepare()
     ap = argparse.ArgumentParser()
@@ -783,10 +839,7 @@ def main():
         import loadmusic
         music = _EARLY_MUSIC or loadmusic.LoadMusic(mute=a.mute or cfg["vol_master"] < 0.01, volume=cfg["vol_master"] * cfg["vol_radio"])
     need = loading_task(lambda: plan_needs(a), _draw_early_splash) if _EARLY_CFG is not None else plan_needs(a)
-    splash_frame = _draw_early_splash if _EARLY_CFG is not None else None
-    aud = audio_mod.Audio(mute=a.mute, root=ROOT, dry=a.sound_dry,
-                          loading=(lambda work: loading_task(work, splash_frame)) if splash_frame else None,
-                          draw=splash_frame)
+    aud_job = ThreadPoolExecutor(1, "audio-load").submit(audio_mod.Audio, mute=a.mute, root=ROOT, dry=a.sound_dry)      # alongside the world
     pre = ""                                                           # the title menu's answer, chosen before anything loads
     unbuilt = bool(need) and bool(need.get("osm") or need.get("dem") or not os.path.isdir(os.path.join(ROOT, "data", "cache", "world")))
     manifest = os.path.join(ROOT, "data", "cache", "world", "manifest.json")
@@ -799,7 +852,7 @@ def main():
         menu_mod.WORLD["built"] = not unbuilt
         keep_window_alive(False)
         font.clear_latch()
-        pre = menu_mod.run(cfg, lambda c: None, False, aud=aud, music=music)
+        pre = menu_mod.run(cfg, lambda c: None, False, aud=aud_job.result(), music=music)
         menu_mod.WORLD["built"] = True
         if pre == "quit":
             if music is not None:
@@ -809,8 +862,11 @@ def main():
         if pre == "rebuild":
             need["build"] = True
     present = present_mod.Present()
-    _SPLASH_LIVE[0] = False                         # the loading screen draws from here on
-    keep_window_alive(True)
+    _SPLASH_LIVE[0] = False                         # the loading screen draws from here on: every step below is on a thread or calls it often
+    keep_window_alive(False)
+    vsync = rl.is_window_state(rl.FLAG_VSYNC_HINT)
+    rl.clear_window_state(rl.FLAG_VSYNC_HINT)       # waiting for the display in every frame would leave no time for the GPU uploads in between
+    rl.set_target_fps(0)
     loader = Loader(([("osm", 40)] if need.get("osm") else []) + ([("dem", 8)] if need.get("dem") else []) +
                     ([("build", 30)] if need.get("build") else []) +
                     [("world", 12), ("overview", 8), ("textures", 6), ("site_meshes", 4), ("chunks", 14)])
@@ -829,11 +885,35 @@ def main():
 
     if a.fetch_radio or os.environ.get("SK242_FETCH_RADIO"):          # the old downloader is off by default: the radio plays music/
         start_radio_fetch(loader)
-    import modelpool
-    modelpool.start()                              # boot model workers in parallel with world loading
+    gfx = {}
+
+    def graphics(draw):
+        """The GPU work that needs no world, done on the window thread while the world is read: textures, vehicles, people."""
+        if gfx:
+            return
+        try:
+            gfx["tex"] = gl3d.build_textures(lambda f: draw())
+        except Exception:  # noqa: BLE001
+            log("[game] textures failed:\n" + traceback.format_exc())
+            img = rl.gen_image_color(4, 4, rl.WHITE)
+            t = rl.load_texture_from_image(img)
+            gfx["tex"] = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
+        draw()
+        surfacepack.select(cfg["material_pack"])
+        draw()
+        gl3d.ground_detail()
+        draw()
+        gfx["sunshadow"] = SunShadow(None, None)
+        gfx["renderer"] = renderer = Renderer(None, None, None)
+        renderer.ped_detail = cfg["character_detail"] + 1
+        renderer.log = log
+        mesh_started = time.perf_counter()
+        warm_startup_models(renderer, cfg, draw)
+        log(f"[game] startup models in {time.perf_counter() - mesh_started:.2f}s")
+
     while True:
         try:
-            world = ensure_world(a.world, loader, a.demo, a.refresh, need, use_pack=not a.rebuild)
+            world = ensure_world(a.world, loader, a.demo, a.refresh, need, use_pack=not a.rebuild, meanwhile=graphics)
             break
         except DownloadError as e:                     # never a fake city: say what is wrong and offer another try
             log(f"[world] {e}")
@@ -859,15 +939,8 @@ def main():
     log(f"[game] overview {ov_size}px in {time.time() - t0:.1f}s")
 
     loader.begin("textures")
-    tex = {}
-    loader.tick(0.01, "textures")
-    try:
-        tex = gl3d.build_textures(lambda f: loader.tick(0.01 + 0.13 * f, "textures"))
-    except Exception:  # noqa: BLE001
-        log("[game] textures failed:\n" + traceback.format_exc())
-        img = rl.gen_image_color(4, 4, rl.WHITE)
-        t = rl.load_texture_from_image(img)
-        tex = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
+    graphics(loader.draw)                              # (done already unless the world came some other way)
+    tex, sunshadow, renderer = gfx["tex"], gfx["sunshadow"], gfx["renderer"]
     _t = time.perf_counter()
     if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
         import treegen
@@ -878,50 +951,12 @@ def main():
     log(f"[load] Streamer {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     cfg["material_pack"] = streamer.set_texture_pack(cfg["material_pack"])
     log(f"[load] texture pack {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
-    renderer = Renderer(world, streamer, overview)
-    log(f"[load] Renderer {time.perf_counter() - _t:.2f}s")
-    renderer.ped_detail = cfg["character_detail"] + 1
-    sunshadow = SunShadow(world, streamer)
-    renderer.log = log
+    renderer.w, renderer.st, renderer.overview = world, streamer, overview
+    sunshadow.world, sunshadow.st = world, streamer
     loader.tick(0.15, "overview mesh")
     _t = time.perf_counter()
     renderer.build_overview()
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
-    loader.tick(0.25, "car & pedestrian models")
-    renderer.BUILD_BUDGET = 10 ** 9
-    mesh_started = time.perf_counter()
-    specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
-    specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
-                 if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
-    for a_ in range(vehicles.PED_COUNT):
-        fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
-                   *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)
-        specs.extend(("ped", a_, 0, characterart.lod_frame(frame, 1), 0, 1) for frame in fr_list)
-    own_ = ((0, 2, 3, 4, 5, 12, 13, 16, 17, characterart.UMB_IDLE, characterart.UMB_JUMP)
-            + tuple(range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS))
-            + tuple(range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
-            + tuple(range(40, 48)) + tuple(range(60, 68)))
-    arch_ = characterart.hero_arch(100 + cfg["lik"] % len(characters.LIKOVI))
-    for frame in own_:
-        specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))
-        if renderer.ped_detail > 1:
-            specs.append(("ped", arch_, 0, frame, 0, renderer.ped_detail))
-    renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: loader.tick(0.25 + 0.65 * n / total, "car & pedestrian models"))
-    modelpool.set_gameplay_mode()                  # splash burst done: move model workers back to E-cores / EcoQoS
-    log(f"[game] startup models in {time.perf_counter() - mesh_started:.2f}s")
-    renderer.BUILD_BUDGET = type(renderer).BUILD_BUDGET
-    renderer.pick_model("burek")
-    renderer.pick_model("ajvar")
-    renderer.pick_model("cash")
-    for _k in ("pistol", "uzi", "shotgun", "kalash", "bat", "knuckles", "chain", "zolja", "machete", "revolver", "smg", "cutters", "fuel"):
-        renderer.pick_model(_k)
-    renderer.trailer_m = {}
-    for _rk in vehicles.RIGS:
-        renderer.trailer_m[_rk] = gl3d.trailer_axles(_rk)
-        renderer.trailer_m[_rk, 0] = gl3d.trailer_model(_rk, 0)
-    renderer.car_models["bus_rear"] = gl3d.bus_rear_model()
-    loader.tick(0.9, "pickups & weapons")
-
     rng = random.Random(a.seed)
     loader.tick(0.92, "simulation")
     import traffic_tuning
@@ -947,8 +982,9 @@ def main():
     lights = traffic_tuning.signals_for(world)
     sim.traffic.signals = sim.lights = lights
     import trafficproc
-    sim.tproc = trafficproc.start(sim, world, report=log)  # AI traffic on its own core: the worker loads the world meanwhile
+    sim.tproc = load_while_drawing(lambda: trafficproc.start(sim, world, report=log))  # AI traffic on its own core: the worker loads the world meanwhile
     loader.tick(0.97, "traffic lights")
+    aud = load_while_drawing(aud_job.result)
     lap("traffic worker start")
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     loader.tick(0.99, "sound")
@@ -984,7 +1020,7 @@ def main():
     log(f"[game] city buses: {len(sim.transit.lines)} JSP lines, {len(sim.transit.stops)} stops")
     lap("transit")
     import kids as kids_mod
-    sim.kids = kids_mod.Kids(sim)
+    sim.kids = load_while_drawing(lambda: kids_mod.Kids(sim))
     log(f"[game] playgrounds / schools / pitches: {len(sim.kids.sites)}")
     lap("kids")
     import dogs as dogs_mod
@@ -1096,18 +1132,18 @@ def main():
         sim.compounds = None
     try:                                                   # six-star wanted level (wanted.py)
         import wanted as wanted_mod
-        sim.wanted = wanted_mod.Wanted(sim)
+        sim.wanted = load_while_drawing(lambda: wanted_mod.Wanted(sim))
         sim.wanted.log = log
     except Exception as e_:  # noqa: BLE001 - the game runs without it
         log(f"[game] wanted level failed: {e_!r}")
         sim.wanted = None
     try:                                                   # map: a few legend areas instead of the POI dots
         import maplegend
-        hud.sites = maplegend.build(sim, hud.pois, sim.compounds)
+        hud.sites = load_while_drawing(lambda: maplegend.build(sim, hud.pois, sim.compounds))
     except Exception as e_:  # noqa: BLE001
         log(f"[game] map legend failed: {e_!r}")
     log(f"[game] stray dog hubs (kiosks, food places): {sum(len(v) for v in sim.dogs.hubs.values())}")
-    labels += [(nm_, x_, world.ground_y(x_, y_) + 3.2, y_, "poi:" + c_) for x_, y_, c_, nm_ in hud.pois if nm_]
+    labels += [(nm_, x_, world.th(x_, y_) + 3.3, y_, "poi:" + c_) for x_, y_, c_, nm_ in hud.pois if nm_]      # (th: ground_y would work out the road surface at 3000 places)
     hud.markers = [(p[0], p[1], p[2]) for p in places.list]
     gate_pl_ = sim.compounds.gate_pois() if getattr(sim, "compounds", None) is not None else []
     hud.pois = hud.pois + [p_ for p_, _m in gate_pl_]          # police / barracks gates: a walk-up place each
@@ -1205,7 +1241,9 @@ def main():
                 renderer.cmp_art = compoundart.Art()
                 renderer.cmp_art.prepare(sim.compounds, world, lambda f: loader.tick(f * 0.9), load_while_drawing)
             if stairs:
-                renderer._stairs_m = gl3d.stairs_model(stairs)
+                steel = load_while_drawing(lambda: startcache.cached(world, "stairs", (gl3d.stairs_arrays, gl3d.box_faces, gl3d.grid_face, gl3d._shade),
+                                                                     lambda: gl3d.stairs_arrays(stairs), repr(stairs)))
+                renderer._stairs_m = gl3d.stairs_model(stairs, steel)
             loader.tick(1.0)
             log(f"[game] site meshes prepared during loading in {time.perf_counter() - started:.2f}s")
         except Exception:  # noqa: BLE001 - the renderer can build an individual model lazily if preparation failed
@@ -1221,7 +1259,7 @@ def main():
     total_chunks = max(1, len(first))
     while len(done_keys) < len(first):
         pending = [k for k in first if k not in done_keys]
-        streamer.update(pending, True, 32.0)
+        streamer.update(pending, True, 8.0)
         progressed = False
         for key in pending:
             if key in streamer.bad or (key in streamer.ground and (key not in world.chunks or key in streamer.meshes)):
@@ -1235,9 +1273,15 @@ def main():
     keep_window_alive(False)
     gc.enable()
     gc.collect(0)
-    if sim.tproc is not None and not sim.tproc.wait_ready(draw=loader.draw):
-        sim.tproc = None                           # the worker failed: traffic runs in this process as before
+    if sim.tproc is not None and (a.test or a.nomenu):
+        if not sim.tproc.wait_ready(draw=loader.draw):
+            sim.tproc = None                       # the worker failed: traffic runs in this process as before
+    elif sim.tproc is not None:
+        sim.tproc.ready_later()                    # they finish loading while the title menu is up
     loader.finish()
+    if vsync:
+        rl.set_window_state(rl.FLAG_VSYNC_HINT)
+    rl.set_target_fps(0 if a.test else 144)
     gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
     gc.set_threshold(50000, 10, 10)                # avoid gen0/gen1 micro-pauses on per-frame tuples/lists
     sys.setswitchinterval(0.001)                   # a background thread keeps the interpreter lock from the frame 1 ms at a time, not 5
@@ -1248,13 +1292,21 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     mpg = None                                             # multiplayer sync (mpgame.Game) when a lobby game was started
+    pool = threading.Thread(target=modelpool.set_gameplay_mode, daemon=True)
+    pool.start()
+    if a.test or a.nomenu:
+        pool.join()
     log("[game] ready")
+    spk.go.set()
+    if world._hedge is not None:                           # the fine ground tiles round the city, while the menu is up
+        threading.Thread(target=world._hgrid.warm, args=(*world.spawn[:2], threading.Event()), daemon=True).start()
     if a.nomenu and loader.music is not None:
         loader.music.close()
     if not a.test and not a.nomenu:
         res_ = pre if pre not in ("", "rebuild") else menu_mod.run(cfg, apply_cfg, False, aud=aud, music=loader.music)
         if loader.music is not None:
             loader.music.close()
+        pool.join()                                        # leaving while the workers are being started would hang
         if res_ == "quit":
             rl.close_window()
             return

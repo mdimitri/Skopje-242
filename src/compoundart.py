@@ -1,14 +1,15 @@
 """Looks of the police stations and army barracks (compounds.py): fences with barbed wire, gates, booths, flags, arch
 bunkers, and the МВР / ПОЛИЦИЈА and КАСАРНА / АРМ signs (textures drawn with PIL in the game's own Cyrillic font)."""
+import hashlib
 import math
 import os
-import threading
-import time
 
 import numpy as np
 import pyray as rl
 
+import compounds
 import gl3d
+import startcache
 
 FONT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts", "DejaVuSans-Bold.ttf")
 CELL = 160.0                                   # the static geometry of a compound is cut into cells this big (view culling)
@@ -484,28 +485,22 @@ class Art:
         return t
 
     def prepare(self, cmp, w, progress, loading):
-        """Synchronously prepare nearby compounds for instant spawn, and pre-build distant ones on a background thread."""
+        """Geometry of every compound (saved between starts); the ones nearest the centre go to the GPU now, the others when first seen."""
         ordered = sorted(cmp.list, key=lambda c: (c.bb[0] + c.bb[2]) ** 2 + (c.bb[1] + c.bb[3]) ** 2)
-        near = ordered[:20]
-        rest = ordered[20:]
-        total = max(1, len(near))
-        built = loading(lambda: [(c, _build_arrays(c, w)) for c in near])
-        last_tick = time.perf_counter()
-        for i, (c, pieces) in enumerate(built, 1):
-            self.cells[id(c)] = (c.ver, _upload(pieces))
-            now = time.perf_counter()
-            if now - last_tick >= 0.05 or i == total:
-                progress(i / total)
-                last_tick = now
+        near = min(20, len(ordered))
+
+        def build():
+            code = [v for _, v in sorted(globals().items()) if getattr(v, "__module__", None) == __name__ and v is not Art]
+            shape = [(c.kind, c.name, [getattr(c, f, None) for f in compounds._FIELDS]) for c in ordered]
+            return startcache.cached(w, "yards", code, lambda: [_build_arrays(c, w) for c in ordered],
+                                     hashlib.sha1(repr(shape).encode()).hexdigest())
         self._bg_ready = {}
-        if rest:
-            def _bg():
-                for c in sorted(rest, key=lambda q: (int(q.bb[0] // 300), int(q.bb[1] // 300))):
-                    try:
-                        self._bg_ready[id(c)] = (c.ver, _build_arrays(c, w))
-                    except Exception:  # noqa: BLE001
-                        pass
-            threading.Thread(target=_bg, daemon=True, name="compoundart-bg").start()
+        for i, (c, pieces) in enumerate(zip(ordered, loading(build)), 1):
+            if i <= near:
+                self.cells[id(c)] = (c.ver, _upload(pieces))
+                progress(i / near)
+            else:
+                self._bg_ready[id(c)] = (c.ver, pieces)
 
     def draw(self, cmp, sim, w, inr, fx, fy, rect=None):
         """inr(x, y, pad) -> on screen."""

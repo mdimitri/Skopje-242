@@ -297,6 +297,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         gc.freeze()                                       # as the game does (main.py): a full collection of the world's objects stalled a tick for 0.2-1 s
         gc.set_threshold(50000, 10, 10)
         conn.send(("ready", os.getpid()))
+        if w._hedge is not None:
+            threading.Thread(target=w._hgrid.warm, args=(*w.spawn[:2], threading.Event()), daemon=True).start()
     except Exception:  # noqa: BLE001
         conn.send(("err", traceback.format_exc()))
         return
@@ -630,6 +632,11 @@ class TrafficProc:
         self.ok = True
         self.report(f"[traffic] AI traffic runs in {self.n} worker process(es) (pid {', '.join(map(str, pids))})")
         return True
+
+    def ready_later(self):
+        """Do not wait for the workers: step() takes them over as soon as their worlds are loaded (as after a restart), and the traffic
+        runs in this process until then."""
+        self.starting, self.start_t = True, time.monotonic()
 
     def _recover(self):
         """After a failure: start new workers once their time has come, take their 'ready' without ever blocking a frame, then hand

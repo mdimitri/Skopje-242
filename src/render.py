@@ -1,5 +1,6 @@
 """3D drawing: ground chunk quads, streamed building/tree meshes, cars with dents, pedestrians, pickups, shadows."""
 import math
+import threading
 import time
 import os
 from collections import OrderedDict
@@ -19,6 +20,7 @@ import farview
 import modelpool
 import weaponart
 import projectiles
+import startcache
 import vehicles
 import slang
 
@@ -712,17 +714,28 @@ class Renderer:
     BUILD_BUDGET = 1                      # new procedural models per frame (keeps the first sight of a new car/person smooth)
 
     def warm_models(self, specs, progress):
-        """Generate startup meshes across all model workers using a continuous sliding window, then upload on the window thread."""
+        """Startup meshes: the arrays the last start saved, or made by all the model workers; uploaded here, on the window thread."""
         import time
 
         total = max(1, len(specs))
+        key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR),
+               carmesh.ultra(), gl3d.PROXY_ON)
+        made = startcache.load_arrays("models", key) or {}
+        asked, specs = specs, [s for s in specs if s not in made]
+        for n, spec in enumerate(asked):
+            if spec in made:
+                self._ready_q[spec] = made[spec]
+                while self._ready_q:
+                    self._collect_models(32)
+                    progress(n, total)
+        if specs:
+            modelpool.start()
         old_lim = self.mb.limit
         self.mb.limit = max(old_lim, 256)
         idx = 0
-        done = 0
-        last_tick = time.perf_counter()
+        done = total - len(specs)
         try:
-            while idx < len(specs) or self.mb.jobs:
+            while idx < len(specs) or self.mb.jobs or self._ready_q:
                 while idx < len(specs) and len(self.mb.jobs) < self.mb.limit:
                     spec = specs[idx]
                     idx += 1
@@ -736,16 +749,13 @@ class Renderer:
                             self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
                         done += 1
                 before = len(self.mb.jobs)
-                self._collect_models()
+                self._collect_models(32, made)                    # 2 ms of uploads at a time: the loading screen keeps its frame rate
                 done += before - len(self.mb.jobs)
-                now = time.perf_counter()
-                if now - last_tick >= 0.04:
-                    progress(min(done, total), total)
-                    last_tick = now
-                if self.mb.jobs and (idx >= len(specs) or len(self.mb.jobs) >= self.mb.limit):
+                progress(min(done, total), total)
+                if not self._ready_q and self.mb.jobs and (idx >= len(specs) or len(self.mb.jobs) >= self.mb.limit):
                     time.sleep(0.001)
             # Build wheels/axles and catch any failed worker jobs synchronously
-            for i, spec in enumerate(specs, 1):
+            for spec in asked:
                 if spec[0] == "car":
                     self.ai_model(*spec[1:])
                     self._wheels(spec[1])
@@ -753,10 +763,9 @@ class Renderer:
                     self.car_lod(*spec[1:])
                 elif self._cached_ped(spec[1:]) is None:
                     self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
-                now = time.perf_counter()
-                if now - last_tick >= 0.04 or i == len(specs):
-                    progress(total, total)
-                    last_tick = now
+                progress(total, total)
+            if specs:
+                threading.Thread(target=startcache.save_arrays, args=("models", key, made), daemon=True).start()
         finally:
             self.mb.limit = old_lim
 
@@ -965,17 +974,19 @@ class Renderer:
         return m
 
     # ---------------------------------------------------------------- scene
-    def _collect_models(self, limit=None):
+    def _collect_models(self, limit=None, keep=None):
         """Upload the models the workers finished (arrays -> VRAM). Cap per-frame uploads to prevent p95 stalls."""
         q = self._ready_q
         for key, arrs in self.mb.ready():
             q[key] = arrs
+            if keep is not None:
+                keep[key] = arrs
         db = getattr(self, "_dirty_bodies", None)
         if db and self.mb.failed:
             for bid in list(db):
                 if ("carbody", bid) in self.mb.failed:
                     db.pop(bid, None)
-        while len(q) > 192:
+        while len(q) > 192 and keep is None:
             q.popitem(last=False)
         if not q:
             return

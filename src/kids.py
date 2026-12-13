@@ -11,30 +11,34 @@ Kids with nobody to play with just wander and jump."""
 import math
 import random
 
+import numpy as np
+
 import peds_lines
 import vehicles
 
 HOURS = {"playground": (8.5, 20.5), "school": (7.5, 14.5), "pitch": (9.0, 21.5)}
 
 
-def _in_underpass(w, x, y, pad=2.5):
+def _in_underpass(w, pts, pad=2.5):
+    """For each (x, y) of `pts`: is it in an underpass cutting?"""
+    p = np.asarray(pts, np.float64).reshape(-1, 2)
+    hit = np.zeros(len(p), bool)
     for u in getattr(w, "underpass", None) or ():
-        upts = u.get("camera_pts") or u.get("pts") or ()
-        r2 = (float(u.get("hw", 6.0)) + pad) ** 2
-        for (ax, ay), (bx, by) in zip(upts, upts[1:]):
-            dx, dy = bx - ax, by - ay
-            l2 = dx * dx + dy * dy
-            t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
-            if (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2 < r2:
-                return True
-    return False
+        q = np.asarray(u.get("camera_pts") or u.get("pts") or (), np.float64)
+        if len(q) < 2:
+            continue
+        a, d = q[:-1, :2], np.diff(q[:, :2], axis=0)
+        v = p[:, None] - a
+        t = np.clip((v * d).sum(2) / np.maximum((d * d).sum(1), 1e-12), 0.0, 1.0)
+        hit |= (((v - d * t[..., None]) ** 2).sum(2) < (float(u.get("hw", 6.0)) + pad) ** 2).any(1)
+    return hit
 
 
 class Kids:
     def __init__(self, sim):
         self.sim = sim
-        self.sites = [tuple(s) for s in (getattr(sim.w, "sites", None) or [])
-                      if not _in_underpass(sim.w, s[1], s[2])]
+        sites = [tuple(s) for s in (getattr(sim.w, "sites", None) or [])]
+        self.sites = [s for s, under in zip(sites, _in_underpass(sim.w, [s[1:3] for s in sites])) if not under]
         self.live = {}            # site index -> [ped]
         self.balls = {}           # pitch site index -> [x, y, vx, vy, z, vz]
         self.rng = random.Random(77)

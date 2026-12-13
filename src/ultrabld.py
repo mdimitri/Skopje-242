@@ -427,8 +427,27 @@ def apply(world, folder=DIR):
     """Replace the world's matching buildings with the Ultra models.  Returns the number replaced."""
     if not os.path.isdir(folder) or not getattr(world, "chunks", None):
         return 0
-    assets = load_assets(folder)
-    if not assets:
+    import hashlib
+    import sys
+    import startcache
+    code = [v for _, v in sorted(vars(sys.modules[__name__]).items())
+            if getattr(v, "__module__", None) == __name__ and v is not apply and callable(v)]
+
+    def build():
+        out = []
+        for b in load_assets(folder):
+            key = hashlib.sha1(json.dumps(b, sort_keys=True).encode()).hexdigest()
+            try:                                             # each model has its own file too: adding one makes only that one
+                out.append((b.get("id"), startcache.cached(world, "ultra_" + key[:16], code, lambda: mesh(b, world), key)))
+            except Exception as e:  # noqa: BLE001
+                print(f"[ultra] {b.get('id')}: {e}")
+        return out
+    raw = hashlib.sha1()
+    for fn in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
+        with open(fn, "rb") as f:
+            raw.update(f.read())
+    made = startcache.cached(world, "ultra", code, build, raw.hexdigest())
+    if not made:
         return 0
     S = world.chunk
     hide = {}                                                # (chunk, mat) -> [(start, count)]
@@ -436,12 +455,10 @@ def apply(world, folder=DIR):
     new_lods = {}                                            # chunk -> [(lo, hi, spans)]
     gone = {}                                                # chunk -> set(record index)
     n_done = 0
-    for b in assets:
-        try:
-            got = mesh(b, world)
-        except Exception as e:  # noqa: BLE001
-            print(f"[ultra] {b.get('id')}: {e}")
-            continue
+    buildings = getattr(world, "buildings", ())
+    mid = np.array([(sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r)) for r in (bd["ring"] for bd in buildings)],
+                   np.float64).reshape(-1, 2)                # ring centres, once: only those inside an asset's box are tested
+    for ident, got in made:
         if not got:
             continue
         meshes, ring, h = got
@@ -455,10 +472,11 @@ def apply(world, folder=DIR):
                 for ri, (lo, hi, spans) in enumerate((ch or {}).get("lod", ())):
                     if ri in gone.get((cx, cz), ()):
                         continue
-                    if _pip((lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2, ring):
+                    mx, mz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+                    if x0 <= mx <= x1 and z0 <= mz <= z1 and _pip(mx, mz, ring):
                         hit.append(((cx, cz), ri, spans))
         if not hit:
-            print(f"[ultra] {b.get('id')}: no matching building in the world")
+            print(f"[ultra] {ident}: no matching building in the world")
             continue
         for ck, ri, spans in hit:
             gone.setdefault(ck, set()).add(ri)
@@ -468,11 +486,9 @@ def apply(world, folder=DIR):
             extra.setdefault((key, mat), []).append(arr)
         all_pos = np.concatenate([a[0] for a in meshes.values()])
         new_lods.setdefault(key, []).append((all_pos.min(0).tolist(), all_pos.max(0).tolist(), meshes))
-        for bd in getattr(world, "buildings", ()):           # collision / roof landing: the Ultra height
-            rx = [p[0] for p in bd["ring"]]
-            rz = [p[1] for p in bd["ring"]]
-            if _pip(sum(rx) / len(rx), sum(rz) / len(rz), ring):
-                bd["h"] = h
+        for i in np.flatnonzero((mid[:, 0] >= x0) & (mid[:, 0] <= x1) & (mid[:, 1] >= z0) & (mid[:, 1] <= z1)).tolist():
+            if _pip(mid[i, 0], mid[i, 1], ring):             # collision / roof landing: the Ultra height
+                buildings[i]["h"] = h
         n_done += 1
     if not n_done:
         return 0
@@ -518,5 +534,5 @@ def apply(world, folder=DIR):
         hi = np.max([r[1] for r in items], 0)
         ch["bb"] = (float(lo[0]), float(lo[2]), float(hi[0]), float(hi[2]), float(hi[1])) if bb is None else (
             min(bb[0], float(lo[0])), min(bb[1], float(lo[2])), max(bb[2], float(hi[0])), max(bb[3], float(hi[2])), max(bb[4], float(hi[1])))
-    print(f"[ultra] {n_done} of {len(assets)} asset buildings replaced")
+    print(f"[ultra] {n_done} of {len(made)} asset buildings replaced")
     return n_done

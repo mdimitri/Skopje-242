@@ -89,9 +89,11 @@ def start(startup_burst=True):
 
 
 def set_gameplay_mode():
-    """After splash loading finishes, shrink the startup burst pool to <=4 EcoQoS workers to save RAM and keep P-cores free."""
+    """After splash loading finishes, shrink the startup burst pool to <=4 EcoQoS workers to save RAM and keep P-cores free
+    (or start them: a start with all its models saved needs no burst)."""
     global _EX, _WORKERS
     if _EX is None or _WORKERS <= 0:
+        start(startup_burst=False)
         return
     target = max(1, min(4, (os.cpu_count() or 2) - 2))
     if _WORKERS > target:

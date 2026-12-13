@@ -12,6 +12,7 @@ import carwear
 import livery
 import characterart
 import surfacepack
+import startcache
 import weaponart
 import pyray as rl
 
@@ -1603,7 +1604,7 @@ def rotor_model(kind, tail=False):
     return object_detail(make_model(pos, np.zeros((len(pos), 2), np.float32), rgba), "metal", kind)
 
 
-def stairs_model(flights):
+def stairs_arrays(flights):
     """Steel stairs in world space from Sim.heli_stairs ramps (0, cx, cy, ux, uy, half_len, half_w, h0, h1): steps, stringers, rails."""
     parts = []
     steel, rail = np.array((88, 92, 100), np.float32), np.array((150, 40, 40), np.float32)
@@ -1641,7 +1642,12 @@ def stairs_model(flights):
     rgba = np.empty((len(pos), 4), np.uint8)
     rgba[:, :3] = np.clip(col, 0, 255)
     rgba[:, 3] = 255
-    return object_detail(make_model(pos, np.zeros((len(pos), 2), np.float32), rgba), "metal", 3)
+    return pos, np.zeros((len(pos), 2), np.float32), rgba
+
+
+def stairs_model(flights, arrays=None):
+    arrays = arrays or stairs_arrays(flights)
+    return object_detail(make_model(*arrays), "metal", 3) if arrays else None
 
 
 
@@ -5112,19 +5118,24 @@ def _crack_map(rng, n):
     return (np.stack([edge, patch, np.zeros_like(edge), np.ones_like(edge)], -1) * 255).astype(np.uint8)
 
 
+def _ground_pixels(n=256):
+    """-> (grain, crack) textures of the ground shader, as RGBA pixels."""
+    rng = np.random.default_rng(7)
+    h = 0.6 * _tileable_noise(n, rng, 6) + 0.4 * _tileable_noise(n, rng, 40)       # pebbles + fine grain
+    g = _tileable_noise(n, rng, 3)
+    b = _tileable_noise(n, rng, 2)
+    a = (_tileable_noise(n, rng, 60) > 0.62).astype(np.float64)                   # blade specks
+    return (np.stack([h, g, b, a], -1) * 255).astype(np.uint8), _crack_map(rng, n)
+
+
 def ground_detail():
     """(shader, texture) for the ground chunks, or None when the GPU / driver cannot compile it."""
     global _detail
     if _detail is not None:
         return _detail or None
     try:
-        rng = np.random.default_rng(7)
         n = 256
-        h = 0.6 * _tileable_noise(n, rng, 6) + 0.4 * _tileable_noise(n, rng, 40)       # pebbles + fine grain
-        g = _tileable_noise(n, rng, 3)
-        b = _tileable_noise(n, rng, 2)
-        a = (_tileable_noise(n, rng, 60) > 0.62).astype(np.float64)                   # blade specks
-        px = (np.stack([h, g, b, a], -1) * 255).astype(np.uint8)
+        px, cracks = startcache.cached_art("ground_detail", (_ground_pixels, _tileable_noise, _crack_map), _ground_pixels)
         img = rl.gen_image_color(n, n, rl.BLACK)
         rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
         tex = rl.load_texture_from_image(img)
@@ -5134,7 +5145,7 @@ def ground_detail():
         rl.gen_texture_mipmaps(tex)
         rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
         rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_REPEAT)
-        ctex = _upload(_crack_map(rng, 256), True)
+        ctex = _upload(cracks, True)
         sh = rl.load_shader_from_memory(DETAIL_VS, DETAIL_FS)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
             raise RuntimeError("shader did not compile")

@@ -23,6 +23,15 @@ import sfx_synth
 import soundproc
 
 SR = 22050
+_device_lock = threading.Lock()
+
+
+def open_device():
+    """Open the audio device once, whoever asks first (half a second in the driver: loading does it off the window thread)."""
+    with _device_lock:
+        if not rl.is_audio_device_ready():
+            rl.init_audio_device()
+        return bool(rl.is_audio_device_ready())
 
 
 CABIN = 0.55                      # loudness of the outside world heard from inside a car
@@ -480,7 +489,7 @@ class Audio:
 
     CACHE_MB = 300                                      # decoded library sounds kept in memory (least recently used go first)
 
-    def __init__(self, mute=False, root=None, dry=False, loading=None, draw=None):
+    def __init__(self, mute=False, root=None, dry=False):
         self.ok = False
         self.snd = {}
         self.mus, self._mplay = {}, set()              # engine layers as seamless looping streams; the ones playing now
@@ -521,9 +530,7 @@ class Audio:
             self.muted = True
             return
         try:
-            if not rl.is_audio_device_ready():          # the loading-screen music may have opened it already
-                rl.init_audio_device()
-            if not rl.is_audio_device_ready():
+            if not open_device():                       # the loading-screen music may have opened it already
                 return
             self._tmp = tempfile.mkdtemp(prefix="skopje_snd_")
             def prepare():
@@ -534,16 +541,12 @@ class Audio:
                     files.append((name, path))
                 return files
 
-            next_draw = 0.0
-            for name, p in (loading(prepare) if loading is not None else prepare()):
+            for name, p in prepare():
                 self.snd[name] = rl.load_sound(p)
                 if name in ENGINE_STREAMS:                                  # engine layers loop seamlessly as streams: a Sound restarted when it
                     m_ = rl.load_music_stream(p)                            # ends left a gap (a tick every loop); streams wrap without one
                     m_.looping = True
                     self.mus[name] = m_
-                if draw is not None and time.monotonic() >= next_draw:
-                    next_draw = time.monotonic() + 1 / 60
-                    draw()
             self.ok = True
         except Exception:  # noqa: BLE001
             self.ok = False

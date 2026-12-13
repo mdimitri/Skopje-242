@@ -432,6 +432,7 @@ class SpeechWorker:
         self._an = {}                  # text -> WORLD analysis of the plain Suze clip (shared by all speakers of that line)
         self.engine = 1                # 0 formant, 1 Suze (falls back to the formant voice when Suze is missing)
         self.neural = SuzeVoice()
+        self.go = threading.Event()    # set when the game is up: the voice engine's imports would only slow the loading down
         self.th = threading.Thread(target=self._run, daemon=True)
         self.th.start()
 
@@ -455,6 +456,7 @@ class SpeechWorker:
         eff = 1 if (self.engine == 1 and self.neural.state in ("ready", "idle")) else 0
         if eff and not clear and self.colour and (not _VL or _VL[0] is not None):     # (imported on the speech thread, never here)
             eff = 2
+        self.go.set()
         ck = (key, eff, bool(clear))
         if ck in self.cache:
             pcm, sr = self.cache[ck]
@@ -474,6 +476,7 @@ class SpeechWorker:
             pass
 
     def _run(self):
+        self.go.wait()
         self.neural.load()                          # COM objects live on this thread
         if self.colour:
             _voicelab()                             # import pyworld here, not on the game thread at the first line

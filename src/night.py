@@ -73,7 +73,9 @@ class Night:
         self.active = False                            # prepare() queued lights for this frame
         self.lamp_r = {}
         self.lamp_height = {}
-        self.doors = self._door_lights()
+        import startcache
+        self.doors = startcache.cached(world, "doors", (Night._door_lights, type(world)._ground_y_uncached, type(world)._hsub_cell),
+                                       self._door_lights, (CELL, os.environ.get("SK242_DOORS")))
 
     def _door_lights(self):
         """One entrance lamp per building (two on big ones), on the wall that faces the nearest street lamp, so side streets are not pitch dark:

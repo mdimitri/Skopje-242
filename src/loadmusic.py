@@ -39,9 +39,10 @@ def radio_fx(seg, sr):
     saturation, slow reception drift and vinyl crackle on top.  Almost no hiss."""
     n = len(seg)
     x = seg.mean(axis=1)
-    fq = np.fft.rfftfreq(n, 1.0 / sr)
+    nf = -(-n // 65536) * 65536                                          # zero-padded: the FFT of an arbitrary length takes seconds
+    fq = np.fft.rfftfreq(nf, 1.0 / sr)
     band = 1.0 / np.sqrt(1.0 + (450.0 / np.maximum(fq, 1.0)) ** 6) / np.sqrt(1.0 + (fq / 4500.0) ** 6)
-    x = np.fft.irfft(np.fft.rfft(x) * band, n)
+    x = np.fft.irfft(np.fft.rfft(x, nf) * band, nf)[:n]
     x = x / max(1e-6, np.abs(x).max())
     x = np.tanh(x * 1.3) / np.tanh(1.3)                                  # small speaker, gently pushed
     t = np.arange(n) / sr
@@ -75,22 +76,16 @@ class LoadMusic:
         self.cur = None
         if mute or volume < 0.01:
             return
-        try:
-            if not rl.is_audio_device_ready():
-                rl.init_audio_device()
-            if not rl.is_audio_device_ready():
-                return
-            self.ok = True
-            self.setup = {}
-            threading.Thread(target=self._scan, args=(self.setup,), daemon=True).start()
-        except Exception as e:  # noqa: BLE001 - music is decoration
-            print(f"[loadmusic] off: {e}", flush=True)
-            self.ok = False
+        self.ok = True
+        self.setup = {}
+        threading.Thread(target=self._scan, args=(self.setup,), daemon=True).start()
 
     @staticmethod
     def _scan(setup):
-        """Find stations and prepare the tuning sound while the opening cue plays."""
+        """Open the audio device, find the stations and prepare the tuning sound while the splash is already up."""
         try:
+            if not radio.audio_mod.open_device():
+                return
             stations, _ = radio.scan()
             if stations:
                 directory = tempfile.mkdtemp(prefix="skopje_load_")

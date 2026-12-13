@@ -12,6 +12,7 @@ import zlib
 import numpy as np
 from crosswalks import CrossingMap
 from roadwidth import half_width, has_sidewalk
+import startcache
 import vehicles
 
 
@@ -169,13 +170,32 @@ class _HedgeGrid:
             self._fill(*t)
         return self.cells.get(key, default)
 
+    def warm(self, x, y, stop):
+        """Fill the tiles outward from (x, y) on a background thread, a little at a time, until `stop` is set."""
+        if not len(self.boxes):
+            return
+        s = self.TILE * 16
+        tiles = [(tx, ty) for tx in range(int(self.boxes[:, 0].min() // s), int(self.boxes[:, 1].max() // s) + 1)
+                 for ty in range(int(self.boxes[:, 2].min() // s), int(self.boxes[:, 3].max() // s) + 1)]
+        for t in sorted(tiles, key=lambda t: ((t[0] + 0.5) * s - x) ** 2 + ((t[1] + 0.5) * s - y) ** 2):
+            if stop.is_set():
+                return
+            if t not in self.tiles:
+                t0 = time.perf_counter()
+                self._fill(*t)
+                time.sleep(0.002 + 3.0 * (time.perf_counter() - t0))
+
     def _fill(self, tx, ty):
+        g = {}
+        self._fill_cells(tx, ty, g)
+        self.cells.update(g)                                    # (another thread may be filling too: a tile counts only when it is complete)
         self.tiles.add((tx, ty))
+
+    def _fill_cells(self, tx, ty, g):
         n = self.TILE
         bx0, bx1, by0, by1 = tx * n * 16, (tx + 1) * n * 16, ty * n * 16, (ty + 1) * n * 16
         b = self.boxes
         hit = np.nonzero((b[:, 0] < bx1) & (b[:, 1] >= bx0) & (b[:, 2] < by1) & (b[:, 3] >= by0))[0]
-        g = self.cells
         for ei in hit.tolist():
             ed, sides, sw, asp, fixed_width, reach = self.recs[ei]
             for k, ((ax, ay), (bx, by)) in enumerate(zip(ed["pts"], ed["pts"][1:])):
@@ -196,13 +216,11 @@ class _KerbGrid(_HedgeGrid):
     """The same lazy tiles for World.kerb. Built for the whole map at once it took 6.5 s on the real city, and far longer on the
     traffic worker's slow cores: the game gave the worker up as lost and drove all the traffic itself."""
 
-    def _fill(self, tx, ty):
-        self.tiles.add((tx, ty))
+    def _fill_cells(self, tx, ty, g):
         n = self.TILE
         bx0, bx1, by0, by1 = tx * n * 16, (tx + 1) * n * 16, ty * n * 16, (ty + 1) * n * 16
         b = self.boxes
         hit = np.nonzero((b[:, 0] < bx1) & (b[:, 1] >= bx0) & (b[:, 2] < by1) & (b[:, 3] >= by0))[0]
-        g = self.cells
         for ei in hit.tolist():
             e, sides, sw, fixed_width, reach = self.recs[ei]
             for i, ((ax, ay), (bx, by)) in enumerate(zip(e["pts"], e["pts"][1:])):
@@ -278,7 +296,7 @@ class World:
                 futs = [pool.submit(_read_bytes, os.path.join(path, name + ".pkl")) for name in names]
                 for i, (name, fut) in enumerate(zip(names, futs)):
                     raw = fut.result()
-                    d = pickle.loads(raw)
+                    d = startcache.loads(raw)
                     self.__dict__.update(d)
                     if on_part:
                         on_part(name, d)
@@ -426,6 +444,12 @@ class World:
     # ---- static collision: building footprints (edges) + trees/lamps (circles) in hashed grids
     def _build_collision(self, P, walls_only=False):
         self.cg = 16.0
+        self.cgrid, self.median_cells, roof_posts = startcache.cached(self, "walls", (World._walls,), lambda: self._walls(P))
+        if not walls_only:
+            self._build_points(roof_posts, P)
+
+    def _walls(self, P):
+        """-> (building walls by cell, traffic medians by cell, posts on the roofs over underpasses)."""
         g = {}
         cg = self.cg
         nb = len(self.buildings)
@@ -484,10 +508,7 @@ class World:
                             g.setdefault((cx, cy), []).append(pa)
             if bi % 300 == 0:
                 P(0.8 * bi / max(nb, 1), f"building collision {bi}/{nb}")
-        self.cgrid = g
-        if walls_only:
-            return
-        self._build_points(roof_posts, P)
+        return g, self.median_cells, roof_posts
 
     def ensure_points(self):
         """A lean world (a traffic worker) builds the tree / lamp / post colliders only when it first drives a body itself."""
@@ -551,6 +572,11 @@ class World:
             self.tl = [0.0] * 4
             self.hilly = False
         self._load_quays(t)
+        self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if not hasattr(self, "buildings") else ""),
+                                                 (World._platforms, World._deck_tops, World.th_v, World._load_quays), self._platforms)
+
+    def _platforms(self):
+        """-> (bridge deck grid, grid of the stairs, landings and roofs to stand on)."""
         # bridge decks: 8 m hash of centreline segments (x1, y1, x2, y2, h1, h2, half width)
         self.dgrid = {}
         top = self._deck_tops()
@@ -591,6 +617,7 @@ class World:
             for cx in range(int(x0 // 8), int(x1 // 8) + 1):
                 for cy in range(int(y0 // 8), int(y1 // 8) + 1):
                     self.pg2.setdefault((cx, cy), []).append(pl)
+        return self.dgrid, self.pg2
 
     def plat_h(self, x, y, wy):
         """Highest escape stair / landing / ramp / roof surface at (x, y) that something with its feet at wy can step onto, or None."""
@@ -1313,8 +1340,37 @@ class World:
         (r > 1.3) and props on bridge decks stay.  Returns how many."""
         if getattr(self, "_signs_dropped", None) is not None:
             return self._signs_dropped
+        if self.broken or self.broken_ver:                       # (not a fresh world: work it out for this one)
+            self._signs_dropped = self._drop_signs()[0]
+            return self._signs_dropped
+        fresh = []
+
+        def build():
+            fresh.append(1)
+            return self._drop_signs()
+        n, trees, dropped, state = startcache.cached(
+            self, "asphalt", (World._drop_signs, World._asphalt, World.surface, World.kerb, World._kerb_grid, World.break_point,
+                              World._ground_y_uncached, World._hsub_cell, World._build_points, World._synth_signal_posts,
+                              World.on_zebra, World._road_surface_height, thin_park_trees, CrossingMap, _HedgeGrid, _KerbGrid), build)
+        if not fresh:
+            now = time.monotonic()
+            if len(trees):
+                self.tree_keep[trees] = False
+            for e in dropped:
+                cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
+                if cell and e in cell:
+                    cell.remove(e)
+            self.broken, self.broken_extra, self.broken_ver, fallen, stumps = state
+            self.fallen = [(*f[:8], now, *f[9:]) for f in fallen]
+            self.tree_state = {k: (v[0], now) for k, v in stumps.items()}
+        self._signs_dropped = n
+        return n
+
+    def _drop_signs(self):
+        """-> (how many, rows of the dropped trees, dropped colliders, what break_point left behind)."""
         mp, self.mp_out = getattr(self, "mp_out", None), None
         n = 0
+        rows, dropped = [], []
         tk = getattr(self, "tree_keep", None)
         gone = set()
         if tk is not None and len(self.trees) == len(tk):
@@ -1323,6 +1379,7 @@ class World:
                 x, y = float(ta[i, 0]), float(ta[i, 1])
                 if self._asphalt(x, y):
                     tk[i] = False
+                    rows.append(int(i))
                     gone.add((x, y))
         cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell)
                 if e[2] <= 1.3 and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 0.5]     # (props on bridge decks start above the ground)
@@ -1331,13 +1388,14 @@ class World:
                 cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
                 if cell and e in cell:
                     cell.remove(e)
+                dropped.append(e)
                 n += 1
             elif self._asphalt(e[0], e[1]):
                 self.break_point(e, silent=True)
+                dropped.append(e)
                 n += 1
         self.mp_out = mp
-        self._signs_dropped = n
-        return n
+        return n, np.array(rows, np.int64), dropped, (self.broken, self.broken_extra, self.broken_ver, self.fallen, self.tree_state)
 
     def hide_broken(self, pos, bb):
         """Collapse the triangles of broken props inside one chunk mesh (all 3 vertices near the prop)."""
@@ -1383,10 +1441,16 @@ class World:
 
     # ---- routing graph
     def _build_graph(self, P=lambda f, note='': None):
+        self.sg = 64.0
+        for i, e in enumerate(self.edges):
+            e["i"] = i
+        self.out, self.walk_out, self.main, self.drive_cells, self.walk_cells = startcache.cached(
+            self, "graph", (World._graph, World._main_net), lambda: self._graph(P))
+
+    def _graph(self, P):
         self.out = {}          # node -> [(edge, dir)] for driving
         self.walk_out = {}
         for i, e in enumerate(self.edges):
-            e["i"] = i
             if e["drive"]:
                 self.out.setdefault(e["a"], []).append((i, 1))
                 if not e["ow"]:
@@ -1396,8 +1460,7 @@ class World:
                 self.walk_out.setdefault(e["b"], []).append((i, -1))
         self.main = self._main_net()
         P(0.2, 'routing graph')
-        sg = 64.0
-        self.sg = sg
+        sg = self.sg
         self.drive_cells, self.walk_cells = {}, {}
         for i, e in enumerate(self.edges):
             cells = {(int(x // sg), int(y // sg)) for x, y in e["pts"]}
@@ -1409,6 +1472,7 @@ class World:
                     self.drive_cells.setdefault(c, []).append(i)
                 if e["walk"] and e["cls"] not in ("steps",):
                     self.walk_cells.setdefault(c, []).append(i)
+        return self.out, self.walk_out, self.main, self.drive_cells, self.walk_cells
 
     def _main_net(self):
         """Nodes of the largest strongly connected part of the driving graph: from each of them every other one can be
