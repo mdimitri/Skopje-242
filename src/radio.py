@@ -422,6 +422,7 @@ class Radio:
         want = DUCK if (self.duck_t > 0 or (self.gain < 0.99 and self.aud.speaking())) else 1.0
         self.gain += (want - self.gain) * min(1.0, dt * (6.0 if want < self.gain else 1.5))   # quick down, gentle back up
         volume *= self.gain
+        self.volume = volume
         on = active and not self.aud.muted and volume > 0.01 and not self.off
         if not on:
             if self.state != "off":
@@ -441,6 +442,8 @@ class Radio:
         self._collect()
         self._prepare()
         if self.state == "static":
+            self._base_vol = volume * self.aud.master
+            rl.set_sound_volume(self.static, (0.25 if self.t <= self._burst_len else 0.12) * self._base_vol * self.aud.duck)
             if self.t > self._burst_len and self._ready is not None and self._start_play():
                 return self.now
             if self.t > self._burst_len and not rl.is_sound_playing(self.static) and self.t < 30:

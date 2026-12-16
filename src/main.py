@@ -267,7 +267,7 @@ import bake as bake_mod   # noqa: E402
 import fx as fx_mod   # noqa: E402
 from fx import Particles, Popups   # noqa: E402
 from night import Night   # noqa: E402
-from sunshadow import SunShadow   # noqa: E402
+from sunshadow import SunShadow, sun_at   # noqa: E402
 from places import Places   # noqa: E402
 from speech import SpeechWorker   # noqa: E402
 import smog   # noqa: E402
@@ -1002,6 +1002,8 @@ def main():
         print("[sound] no biome map:", e_)
         bio = None
     car_radio = radio_mod.Radio(aud)
+    from chase_music import ChaseMusic
+    chase_music = ChaseMusic(ROOT, aud)
     radio_car_ = None
     import loadmusic as _lm
     radio_view = _lm.CarRadioView(car_radio)                    # the same radio button as in the menus, at the same top-left spot
@@ -1062,6 +1064,7 @@ def main():
             sim.clock.hour = c["hour"]
         hour_set[0] = c["hour"]
         sim.clock.speed = c.time_mult
+        sim.adrenaline = c["adrenaline"]
         sim.dens_traffic, sim.dens_peds = c.traffic_mult, c.ped_mult
         sim.services.amb_on, sim.services.fire_on = c["ambulance"], c["fire"]
         spk.set_engine(c["voice"])
@@ -2466,6 +2469,7 @@ def main():
             if latest_narration is not None:
                 _rkey, pcm, sr_ = latest_narration
                 aud.speak(pcm, 1.0, sr_, muffle=False, gain=1.0, clear=True)
+            guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=sim.adrenaline and not aud.muted)
             aud.update(paused=True)
             aud.reap()
             rl.begin_drawing()
@@ -2689,12 +2693,12 @@ def main():
                     rl.enable_cursor()
                     mouse_grab = False
                     res_ = menu_mod.run(cfg, apply_cfg, True, aud=aud, save_fn=lambda n_: savegame.save(sim, cfg, n_),
-                                        music=radio_view if sim.mode == "car" else None, game_ctx={"sim": sim})
+                                        music=radio_view if sim.mode == "car" and not chase_music.mix else None, game_ctx={"sim": sim})
                     dt_smooth = None
                     if res_ == "quit":
                         break
                     if res_ == "mainmenu":                 # title menu in-process: the loaded world stays
-                        res_ = menu_mod.run(cfg, apply_cfg, False, aud=aud, music=radio_view)
+                        res_ = menu_mod.run(cfg, apply_cfg, False, aud=aud, music=None if chase_music.mix else radio_view)
                         if res_ == "quit":
                             break
                         apply_cfg(cfg, True)
@@ -2971,7 +2975,10 @@ def main():
         guard.run("places", handle_places, fx, fy)
         if frame & 1 == 0:
             guard.run("audio", handle_audio, fx, fy)
-        radio_controls_ok = not a.test and not busy_ and encounter_menu is None and not pois.busy
+        guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=sim.adrenaline and not aud.muted)
+        radio_gain = max(0.0, 1.0 - 2.0 * chase_music.mix)
+        car_radio.volume = cfg["vol_radio"] * radio_gain
+        radio_controls_ok = radio_gain == 1.0 and not a.test and not busy_ and encounter_menu is None and not pois.busy
         if sim.mode == "car" and sim.car is not None:
             radio_station_key_ok = radio_controls_ok and not sim.stations.prompt
         else:
@@ -3001,15 +3008,15 @@ def main():
                     car_radio.step((pick_[0] - car_radio.sel) % (len(car_radio.stations) + 1))
             elif radio_car_.kind in vehicles.KAFANA_KINDS:
                 car_radio.tune("кафански")                  # taxis, minibuses, trucks, tractors, garbage and road-work trucks
-        in_radio_ = sim.mode == "car" and car_radio.aud.ok
+        in_radio_ = radio_gain == 1.0 and sim.mode == "car" and car_radio.aud.ok
         hud.radio_line = car_radio.label() if in_radio_ else ""
         hud.radio_keys = car_radio.keys_line() if in_radio_ else ""
         hud.radio_logo = car_radio.logo() if in_radio_ else None
-        song = guard.run("radio", car_radio.update, dt, sim.mode == "car", cfg["vol_radio"])
-        if song:
+        song = guard.run("radio", car_radio.update, dt, sim.mode == "car", car_radio.volume)
+        if song and in_radio_:
             hud.set_banner(TXT("main.0043") + song, 2.0)
         aud.cabin = sim.mode == "car"                            # inside a car: the world is muffled, your radio plays clearly
-        guard.run("cabin", cabin_music.update, dt, sim.traffic.cars, fx, fy, not aud.muted and sim.mode != "car", cfg["vol_radio"])
+        guard.run("cabin", cabin_music.update, dt, sim.traffic.cars, fx, fy, not aud.muted and sim.mode != "car", cfg["vol_radio"] * radio_gain)
         res = spk.poll()
         if res is not None:
             key, pcm, sr_ = res
@@ -3262,7 +3269,14 @@ def main():
                 guard.run("lightning", weather_mod.draw_lightning, cam, wx, fx, fy, world.ground_y, sw, sh, sim.clock.dark)
                 guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark, cam, world.ground_y)
                 weather_mod.draw_flash(sw, sh, wx.flash, sim.clock.dark)
-            if present.dof:                             # depth of field blurs only the world: the texts and markers from here on go to the sharp HUD layer
+            actor_ = sim.car if sim.mode == "car" else sim.walker
+            effects_ = False
+            if actor_ is not None and not selfie.active and not show_map:
+                # SKY_FS starts its violet twilight belt when (elevation + 0.02) * 1.6 falls below 0.30.
+                neon_ = sim.adrenaline_active and sun_at(sim.clock.hour)[1] < 0.30 / 1.6 - 0.02
+                effects_ = present.player_effects(actor_, sim.mode == "foot", not sf_on, sim.adrenaline_active,
+                                                  neon_, cfg["health_prism"], t_game)
+            if present.dof or effects_:                 # keep markers, cockpit and HUD sharp
                 present.ui_layer()
             if indoor_:
                 guard.run("mall_labels", gtc.labels, cam, sw, sh)
@@ -3330,7 +3344,7 @@ def main():
             if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)
-            if not selfie.active and sim.mode == "car" and sim.car is not None:
+            if not selfie.active and in_radio_ and sim.car is not None:
                 radio_view.widget(keys=False, station_keys=False)
             vs_ = spk.status()
             if vs_:
@@ -3477,6 +3491,7 @@ def main():
         for (nm_, src_), n_ in sorted(aud.stats.items()):
             print(f"[sound-dry] {nm_:28s} {src_:22s} x{n_}")
     if aud.ok:
+        chase_music.close()
         cabin_music.close()
         car_radio.close()
         for p_ in RADIO_PROC:

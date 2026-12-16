@@ -65,7 +65,7 @@ _CHAR_KEYS = frozenset({
 })
 _AUDIO_KEYS = frozenset({
     "vol_master", "vol_sfx", "vol_engine", "vol_traffic",
-    "vol_ambient", "vol_speech", "vol_radio", "voice", "speech_speed",
+    "vol_ambient", "vol_speech", "vol_radio", "vol_chase", "voice", "speech_speed",
     "voice_on", "voice_mic_i", "voice_mode", "voice_ptt",
     "voice_gain", "voice_vad", "voice_vol", "voice_quality",
 })
@@ -197,7 +197,7 @@ class Stage:
         self._last_my = 0.0
 
         self.bus_pulse = {k: 0.0 for k in ("vol_master", "vol_sfx", "vol_engine", "vol_traffic",
-                                           "vol_ambient", "vol_speech", "vol_radio")}
+                                           "vol_ambient", "vol_speech", "vol_radio", "vol_chase")}
         self.shake_trauma = 0.0
         self.sim_hour = float(cfg.get("hour", 17.0))
         self._last_cfg_hour = float(cfg.get("hour", 17.0))
@@ -1095,7 +1095,7 @@ class Stage:
         font.draw_text("ЗВУЧЕН МИКСЕР ВО ЖИВО", x + 12, y + 8, 17, th["a2"], bold=CD)
         buses = (
             ("vol_master", "ГЛАВЕН"), ("vol_sfx", "ЕФЕКТИ"), ("vol_engine", "МОТОР"),
-            ("vol_traffic", "СООБР."), ("vol_ambient", "АМБИЕНТ"), ("vol_speech", "ГОВОР"), ("vol_radio", "РАДИО"),
+            ("vol_traffic", "СООБР."), ("vol_ambient", "АМБИЕНТ"), ("vol_speech", "ГОВОР"), ("vol_radio", "РАДИО"), ("vol_chase", "ПОТЕРА"),
         )
         n = len(buses)
         gap = 8

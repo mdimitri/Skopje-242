@@ -66,6 +66,10 @@ def _prepare_file(path, info, row, far):
     return pcm, sr, len(pcm) * 2 / 1e6
 
 
+def _muffle_ambient(samples):
+    return {name: soundproc._fft_filter(x, SR, hi=soundproc.FAR_CUT) for name, x in samples.items()}
+
+
 def _save(path, x, sr=SR):
     x = np.clip(x, -1, 1)
     with wave.open(path, "wb") as w:
@@ -499,6 +503,10 @@ class Audio:
         self.bus = {"sfx": 1.0, "ambient": 1.0, "speech": 1.0, "engine": 1.0, "traffic": 0.5}
         self._snd_vol, self._mus_vol = {}, {}
         self.cabin = False                              # you sit in a car: the world outside is muffled (low-passed, quieter)
+        self.chase_ambience = 0.0
+        self._ambient_src, self._ambient_lp, self._ambient_snd, self._ambient_key = {}, None, {}, {}
+        self._ambient_keys = set()
+        self._ambient_worker = None
         self._cur_far = {}
         self.muted = False
         self._tmp = None
@@ -535,7 +543,11 @@ class Audio:
             self._tmp = tempfile.mkdtemp(prefix="skopje_snd_")
             def prepare():
                 files = []
-                for name, samples in build_cached().items():
+                samples_all = build_cached()
+                self._ambient_src = {name: samples for name, samples in samples_all.items()
+                                     if name in LOOP_KEYS and name not in ENGINE_STREAMS and name != "engine"}
+                self._ambient_keys = set(self._ambient_src)
+                for name, samples in samples_all.items():
                     path = os.path.join(self._tmp, name + ".wav")
                     _save(path, samples)
                     files.append((name, path))
@@ -543,11 +555,16 @@ class Audio:
 
             for name, p in prepare():
                 self.snd[name] = rl.load_sound(p)
+                if name in self._ambient_keys:
+                    self._ambient_key[id(self.snd[name])] = name
                 if name in ENGINE_STREAMS:                                  # engine layers loop seamlessly as streams: a Sound restarted when it
                     m_ = rl.load_music_stream(p)                            # ends left a gap (a tick every loop); streams wrap without one
                     m_.looping = True
                     self.mus[name] = m_
             self.ok = True
+            if self._ambient_src:
+                self._ambient_worker = threading.Thread(target=self._prepare_ambient_muffle, name="ambient-lowpass", daemon=True)
+                self._ambient_worker.start()
         except Exception:  # noqa: BLE001
             self.ok = False
 
@@ -612,7 +629,33 @@ class Audio:
         k = (name, path, far)
         return k in self._ls or k in self._done
 
-    def _pick(self, name, far=False, variant=None):
+    def _muffled_fallback(self, name):
+        if self._ambient_lp is None or name not in self._ambient_lp:
+            return None
+        if name in self._ambient_snd:
+            return self._ambient_snd[name]
+        if getattr(self, "_frame_loads", 0) >= 1:
+            return None
+        x = self._ambient_lp[name]
+        pcm = np.ascontiguousarray((np.clip(x, -1.0, 1.0) * 32000.0).astype(np.int16))
+        w = rl.Wave(len(pcm), SR, 16, 1, rl.ffi.from_buffer(pcm))
+        sound = rl.load_sound_from_wave(w)
+        self._frame_loads = getattr(self, "_frame_loads", 0) + 1
+        self._ambient_snd[name] = sound
+        return sound
+
+    def _prepare_ambient_muffle(self):
+        try:
+            self._ambient_lp = modelpool.call(_muffle_ambient, self._ambient_src)
+        except Exception:  # noqa: BLE001 - library far copies still provide low-passed ambience
+            self._ambient_lp = {}
+        finally:
+            self._ambient_src = {}
+
+    def set_chase_ambience(self, value):
+        self.chase_ambience = max(0.0, min(1.0, float(value)))
+
+    def _pick(self, name, far=False, variant=None, bus=None):
         """(sound, from_library, row): a random library version (never the one played last) or the procedural fallback."""
         key = soundcat.ALIAS.get(name, name)
         row = soundcat.BY_KEY.get(key)
@@ -649,7 +692,10 @@ class Audio:
                 if not paths:
                     break
         fb = name if name in self.snd else (row[7] if row and row[7] in self.snd else None)
-        return (self.snd[fb] if fb else None), False, row
+        s = self.snd[fb] if fb else None
+        if s is not None and far and bus == "ambient" and fb in self._ambient_keys:
+            s = self._muffled_fallback(fb) or s
+        return s, False, row
 
     def at(self, name, x, y, vol=1.0, pitch=1.0, bus="sfx", maxd=140.0, ref=8.0, delayed=True):
         """One-shot placed in the world: quieter with distance (silent beyond maxd), panned by where it is from the listener,

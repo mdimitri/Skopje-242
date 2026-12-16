@@ -401,7 +401,7 @@ class Wanted:
 
     def _ev_stolen(self, d, me):
         b = d["body"]
-        if getattr(b, "police", False):
+        if getattr(b, "police", False) or b.kind == vehicles.MARITSA:
             self.crime("theft_police", b.x, b.y, b)
         elif b.kind in clock.EMERGENCY:
             self.crime("theft_service", b.x, b.y, b)
@@ -410,7 +410,7 @@ class Wanted:
 
     def _ev_enter(self, d, me):
         b = d["body"]
-        if getattr(b, "police", False):
+        if getattr(b, "police", False) or b.kind == vehicles.MARITSA:
             self.crime("theft_police", b.x, b.y, b)
         elif b.kind in clock.EMERGENCY:
             self.crime("theft_service", b.x, b.y, b)
@@ -480,6 +480,8 @@ class Wanted:
         cop = self._cop_near(x, y, 95.0)
         if cop is not None:
             seen = True
+        elif kind == "theft_police":
+            seen = True                                           # stealing a police vehicle starts the chase at once
         elif kind in COP_SIDE:
             delay = 0.8                                             # the officer radios it in
         else:
@@ -785,7 +787,7 @@ class Wanted:
         if not sv._nodes:
             return False
         d2 = np.square(sv._node_xy[:, 0] - me.x) + np.square(sv._node_xy[:, 1] - me.y)
-        lo, hi = (150.0, 260.0) if role != "apc" else (200.0, 300.0)
+        lo, hi = (65.0, 155.0) if role != "apc" else (90.0, 185.0)
         idx = np.nonzero((d2 > lo * lo) & (d2 < hi * hi))[0]
         if not len(idx):
             return False
@@ -1314,7 +1316,7 @@ class Wanted:
             tx, ty = u.path[k][0], u.path[k][1]
             chase = self.state == "pursuit" and u.state != "leave"
             urgent = self.level > 0 and u.state != "leave"        # searching: hurry, but through junctions with care
-            boost = 2.6 if chase else 1.6 if urgent else 1.0
+            boost = 2.9 if chase else 1.6 if urgent else 1.0
             v = min(vcruise, u.path[max(0, u.pi - 1)][2] * boost)
             dist, px, py = 0.0, b.x, b.y
             for i in range(u.pi, min(u.pi + 9, len(u.path))):
@@ -1325,7 +1327,7 @@ class Wanted:
                     nx_, ny_, _ = u.path[i + 1]
                     bend = abs(_wrap(math.atan2(ny_ - y, nx_ - x) - math.atan2(y - ay, x - ax)))
                     if bend > 0.35:
-                        speed = min(speed * boost, (10.5 if bend < 0.85 else 6.0) if chase else (5.5 if bend < 0.85 else 3.8))
+                        speed = min(speed * boost, (11.5 if bend < 0.85 else 7.0) if chase else (5.5 if bend < 0.85 else 3.8))
                     else:
                         speed *= boost
                 else:
@@ -1572,15 +1574,15 @@ class Wanted:
             # At range they fire; inside half the weapon range they sprint in to arrest instead.
             if self._weapons_free(role):
                 if d <= chase_range and role != "block":
-                    self._walk(p, aim_x, aim_y, sp * 1.25, dt)
+                    self._walk(p, aim_x, aim_y, sp * 1.38, dt)
                 elif d > chase_range and role != "block":
-                    self._walk(p, aim_x, aim_y, sp * 0.7, dt)
+                    self._walk(p, aim_x, aim_y, sp * 0.8, dt)
                 else:
                     p.v = 0.0
             else:
-                self._walk(p, aim_x, aim_y, sp * (1.25 if d <= chase_range else 1.0), dt)
+                self._walk(p, aim_x, aim_y, sp * (1.38 if d <= chase_range else 1.0), dt)
         elif pursuing:
-            self._walk(p, aim_x, aim_y, sp * (1.25 if d <= chase_range else 1.0), dt)
+            self._walk(p, aim_x, aim_y, sp * (1.38 if d <= chase_range else 1.0), dt)
             if d > 14.0:
                 self._unstick(p, me, dt)
         else:

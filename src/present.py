@@ -2,6 +2,7 @@
 and scaled to the window (windowed, maximized or fullscreen) with the chosen filter, letterboxed, optionally through FXAA.
 While active, rl.get_screen_width/height and rl.get_world_to_screen report the buffer, not the window, so all drawing
 code keeps working in the chosen resolution; the mouse is mapped back through rl.set_mouse_scale/offset."""
+import math
 import os
 import pyray as rl
 
@@ -29,7 +30,63 @@ def _hdr_target(w, h):
     return rt
 
 
+def prism_strength(health, now):
+    damage = max(0.0, min(1.0, 1.0 - health / 50.0))
+    if damage <= 0.5:
+        return damage
+    # Double beat at 80 bpm, with an increasing baseline even between beats.
+    phase = now % 0.75
+    beat = math.exp(-((phase - 0.12) / 0.055) ** 2) + 0.65 * math.exp(-((phase - 0.30) / 0.07) ** 2)
+    return 0.5 + (damage - 0.5) * (0.55 + 0.45 * min(beat, 1.0))
+
+
 FILMIC_FN = """
+uniform vec4 rush;   // motion strength, twilight/night, prism strength, top view
+uniform vec2 travel; // screen-space direction in top view
+vec3 _effects(vec3 c, vec2 uv) {
+    if (rush.x <= 0.0 && rush.z <= 0.0) return c;
+    bool top = rush.w > 0.5;
+    vec2 p = uv - vec2(0.5, top ? 0.50 : 0.65);
+    vec2 d = p * vec2(px.y / px.x, 1.0);
+    float r = length(d);
+    float edge = smoothstep(0.15, 0.91, r);
+    float mask = smoothstep(0.10, 0.51, r);
+    if (!top) mask *= smoothstep(0.085, 0.245, abs(d.x) + max(d.y, 0.0));
+    vec2 v = top ? travel * vec2(px.x / px.y, 1.0) * 0.117 : p * 0.255;
+    vec3 neon = mix(vec3(1.0, 0.025, 0.51), vec3(0.06, 0.79, 1.0), smoothstep(-0.43, 0.34, d.x));
+    if (rush.x > 0.0 && edge + mask > 0.0) {
+        vec3 blur = vec3(0.0), light = vec3(0.0);
+        for (int i = 0; i < 12; i++) {
+            vec2 q = clamp(uv + v * rush.x * (float(i) / 11.0 - 0.25), 0.001, 0.999);
+            vec3 z = texture(texture0, q).rgb;
+            blur += z;
+            light += max(vec3(0.0), z - 0.58);
+        }
+        blur = pow(max(blur / 12.0, vec3(0.0)), vec3(0.89)) * 1.13;
+        light /= 12.0;
+        vec3 flow = mix(c, blur, mask * 0.83);
+        vec3 effect;
+        if (rush.y > 0.5) {
+            float u = top ? dot(d, vec2(-travel.y, travel.x)) * 340.0 : atan(d.y, d.x) * 78.0;
+            float t = top ? dot(d, travel) : r;
+            float j = fract(sin(floor(u) * 43.37) * 4381.81);
+            float line = pow(1.0 - abs(fract(u) - 0.5) * 2.0, 3.0) * step(0.74, j)
+                       * smoothstep(0.25, 0.5, fract(t * 2.0 + j * 23.0));
+            effect = flow * 0.77 + vec3(0.025, 0.025, 0.085) + neon * (edge * (0.36 + line * 0.88) + light * 2.0);
+        } else {
+            effect = flow * vec3(1.03, 1.01, 0.99) + edge * (vec3(1.0, 0.35, 0.04) * 0.24 + light * 1.35 - 0.095);
+        }
+        c = mix(c, effect, rush.x * smoothstep(0.0, 0.15, mask + edge));
+    }
+    if (rush.z > 0.0 && mask > 0.0) {
+        vec2 shift = v * 0.22 * rush.z;
+        vec3 split = vec3(texture(texture0, clamp(uv + shift, 0.001, 0.999)).r, c.g,
+                          texture(texture0, clamp(uv - shift, 0.001, 0.999)).b);
+        c = mix(c, split, mask * 0.8 * rush.z) + neon * edge * 0.12 * rush.z;
+    }
+    return clamp(c, 0.0, 1.0);
+}
+
 uniform float darkK;
 uniform sampler2D bloomTex;     // quarter-res blurred light above the threshold (Bloom), added before tone mapping
 uniform float bloomK;           // 0 = off
@@ -62,7 +119,7 @@ vec3 _filmic(vec3 c, vec2 uv) {
     vec3 outCol = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
     vec2 d = uv - 0.5;
     outCol *= 1.0 - dot(d, d) * mix(0.20, 0.12, darkK);
-    return outCol;
+    return _effects(outCol, uv);
 }
 """
 
@@ -378,7 +435,7 @@ class Present:
         self.depth = 0                   # id of the depth texture attached to rt (0 until depth of field is first used)
         self.bl = None                   # bloom buffers (half, quarter, quarter), float
         self.blsh = None                 # (bright pass shader, blur shader, their uniform locations)
-        self.bl_locs = {}                # final shader id -> (bloomTex, bloomK) locations
+        self.bl_locs = {}                # final shader id -> post-processing uniforms
         self.dest = (0.0, 0.0, 1.0, 1.0)
         self._u_v2 = rl.ffi.new("float[2]")
         self._u_v3 = rl.ffi.new("float[3]")
@@ -442,10 +499,23 @@ class Present:
     def begin(self, dof=False):
         """dof: the effect is on this frame, so the world's depth must be kept in a texture."""
         self.stage = 0
+        self.rush = (0.0, 0.0, 0.0, 0.0)
+        self.travel = (0.0, 0.0)
         self.dof = None
         if dof:
             self._depth_tex()
         rl.begin_texture_mode(self.rt)
+
+    def player_effects(self, actor, foot, top, chase, neon, prism, now):
+        speed = actor.speed
+        motion = min(1.0, speed / (12.0 if foot else 32.0)) if chase else 0.0
+        injury = prism_strength(actor.health, now) if prism else 0.0
+        if not (motion or injury):
+            return False
+        self.rush = (motion, float(neon), injury, float(top))
+        if top:
+            self.travel = (actor.vx / speed, -actor.vy / speed) if speed > 0.5 else (math.cos(actor.h), -math.sin(actor.h))
+        return True
 
     def set_shift(self, sx, sy):
         """The camera was snapped to whole buffer pixels; the world layer is shown moved by (sx, sy) buffer pixels (|s| <= 0.5) at window
@@ -508,7 +578,12 @@ class Present:
         """After begin_shader_mode(sh): the final pass adds `tex` (None: strength 0)."""
         locs = self.bl_locs.get(sh.id)
         if locs is None:
-            locs = self.bl_locs[sh.id] = (rl.get_shader_location(sh, "bloomTex"), rl.get_shader_location(sh, "bloomK"))
+            locs = self.bl_locs[sh.id] = tuple(rl.get_shader_location(sh, k) for k in ("bloomTex", "bloomK", "rush", "travel"))
+        self._u_v4[0:4] = self.rush
+        rl.set_shader_value(sh, locs[2], self._u_v4, rl.SHADER_UNIFORM_VEC4)
+        if self.rush[3]:
+            self._u_v2[0:2] = self.travel
+            rl.set_shader_value(sh, locs[3], self._u_v2, rl.SHADER_UNIFORM_VEC2)
         self._u_f[0] = BLOOM_K if tex is not None else 0.0
         rl.set_shader_value(sh, locs[1], self._u_f, rl.SHADER_UNIFORM_FLOAT)
         if tex is not None:

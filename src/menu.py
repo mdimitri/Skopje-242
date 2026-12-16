@@ -239,6 +239,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
     R = [
         # tabs: 0 Игра · 1 Изглед и UI · 2 Графика · 3 Свет и Град · 4 Контроли · 5 Звук и Глас · 6 Дебаг
         # ---- 1: Изглед и UI
+        (1, H("Ефекти во игра")),
+        (1, Row("toggle", "Адреналин при потера", "adrenaline", note="со ѕвезди одиш, трчаш и возиш 15% побрзо, со дневни или неонски ефекти и музика за потера наместо радио")),
+        (1, Row("toggle", "Призма при ниско здравје", "health_prism", note="под 50% здравје на ликот или возилото боите се раздвојуваат на рабовите, а под 25% пулсираат како срце")),
         (1, H("Интерфејс")),
         (1, Row("choice", "Изглед на HUD", "hud_style", hudkit.STYLE_NAMES, note="10 различни стилови за интерфејсот во игра (панели, копчиња, минимапа, барови); се менува веднаш")),
         (1, Row("choice", "Тема на менијата", "theme", THEME_NAMES, note="палета и стил на менијата, се менува веднаш")),
@@ -312,6 +315,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (5, Row("slider", TXT("menu.0022"), "vol_ambient", fmt=pct)),
         (5, Row("slider", TXT("menu.0023"), "vol_speech", fmt=pct)),
         (5, Row("slider", TXT("menu.0024"), "vol_radio", fmt=pct)),
+        (5, Row("slider", TXT("menu.0070"), "vol_chase", fmt=pct, note="посебна тивка музика кога полицијата те брка")),
         (5, H("Говор")),
         (5, Row("choice", TXT("menu.0025"), "voice", S.VOICES)),
         (5, Row("choice", TXT("menu.0026"), "speech_speed", [f"{v:g}x".replace(".", ",") for v in S.SPEECH_SPEEDS], bar=True)),

@@ -394,7 +394,7 @@ STEER_TWITCH_CUT = 0.35                                                    # pla
 CLUTCH_FLARE, CLUTCH_BITE, CLUTCH_SETTLE = 0.2, 0.24, 0.62               # clutch launch: revs flare (s), then the clutch bites (s); main.engine_pitch plays the same timing
 
 
-def drive(p, throttle, steer_in, handbrake, dt, world):
+def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
     VMAX, ACC, STEER, GRIP, _M = vehicles.PERF[p.kind]
     VMAX = min(VMAX, vehicles.MAX_ROAD_SPEED)
     if p.player_car:                                   # the chosen hero's driving skill: top speed and pull-away
@@ -402,9 +402,9 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
         ACC *= HERO["acc"]
     VMAX = min(VMAX, vehicles.MAX_ROAD_SPEED)
     flats = min(2, max(0, getattr(p, "flat_tires", 0)))
-    VMAX *= 1.0 - 0.18 * flats
+    VMAX *= (1.0 - 0.18 * flats) * boost
     ACC *= 1.0 - 0.24 * flats
-    accel = ACC * (0.7 if hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
+    accel = ACC * boost * (0.7 if hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
     if p.exploded or (p.health <= 0 and p.ctl is not None):   # a burnt-out wreck never drives again; a burning AI car stops
         throttle, steer_in, handbrake = 0.0, 0.0, True
     BRAKE, REV = (22.0 + ACC) * 1.3 * 0.7, 9.0            # 30% softer stopping power across all vehicles
@@ -501,12 +501,12 @@ def drive(p, throttle, steer_in, handbrake, dt, world):
     if handbrake:
         vf *= math.exp(-1.43 * 0.7 * dt)
         p.braking = True
-    vf = min(vf, vehicles.MAX_ROAD_SPEED)
+    vf = min(vf, vehicles.MAX_ROAD_SPEED * boost)
     grip = 1.8 if handbrake else (GRIP * (0.9 if offr else 0.75) if sf == 0 else GRIP)
     p.slip = abs(vl - vk)
     vl = vk if locked else vk + (vl - vk) * math.exp(-grip * dt)    # a joint on its stop leaves no room to slide
     direction = 1.0 if speed_reference >= 0.1 else -1.0 if speed_reference <= -0.1 else (1.0 if vf >= 0.0 else -1.0)
-    speed_budget = min(vehicles.MAX_ROAD_SPEED, max(0.0, speed_before + direction * (vf - speed_reference)))
+    speed_budget = min(vehicles.MAX_ROAD_SPEED * boost, max(0.0, speed_before + direction * (vf - speed_reference)))
     speed_now = math.hypot(vf, vl)
     if speed_now > speed_budget and speed_now > 0.0:
         scale = speed_budget / speed_now
@@ -1483,7 +1483,7 @@ class Walker:
                 self.x += ex / d * (R + tr - d)
                 self.y += ey / d * (R + tr - d)
 
-    def update(self, dt, turn, fwd, run, world, jump=False):
+    def update(self, dt, turn, fwd, run, world, jump=False, boost=1.0):
         """turn = A/D (-1..1) rotates, fwd = W/S (-1..1) walks forward/backward. SPACE jumps."""
         self.roll_t = max(0.0, self.roll_t - dt)
         self.atk_t = max(0.0, self.atk_t - dt)
@@ -1510,6 +1510,7 @@ class Walker:
         self.stair = bool(world.pg2) and self.z <= 0.001 and world.on_ramp(self.x, self.y, self.az)
         if self.stair:
             sp = max(sp, 8.0 * HERO["spd"])                      # stairs are taken at a run, up and down
+        sp *= boost
         tx, ty = math.cos(self.h) * fwd * (sp if fwd > 0 else sp * 0.6), math.sin(self.h) * fwd * (sp if fwd > 0 else sp * 0.6)
         self.vx += (tx - self.vx) * k
         self.vy += (ty - self.vy) * k
@@ -6169,6 +6170,7 @@ class Sim:
         self.w = world
         self.rng = rng
         self.events = []
+        self.adrenaline = True
         self.aggro, self.lang = 1, 1              # menu: how quarrelsome people are, how rude they talk
         self.client = False                       # multiplayer guest: traffic / pedestrians / services come from the host (mpgame.py)
         self.remote_foot = {}                     # multiplayer: other players on foot, drawn by render
@@ -6874,7 +6876,7 @@ class Sim:
                 b.parked_idx = None
             if getattr(b, "drop_pid", None) is not None:           # a car another player left standing: it is mine now (mpgame tells him)
                 b.remote = False
-            cop_car = getattr(b, "police", False) or b.kind == clock.EMERGENCY[0]
+            cop_car = getattr(b, "police", False) or b.kind in (clock.EMERGENCY[0], vehicles.MARITSA)
             if cop_car and b.kind not in vehicles.BIKES:             # a police car is never empty: the officer at the wheel is hauled out
                 self._start_jack(b, "driver", 1.65, True)
             else:
@@ -6966,7 +6968,7 @@ class Sim:
             if t >= 0.85 and j["held"] is None:                      # dragged out of the seat, still on their feet
                 sx, sy = self._seat_point(b, -0.25)
                 p = self.peds.eject(sx, sy, math.atan2(ly, lx), gz=b.az)
-                if getattr(b, "police", False) or b.kind == clock.EMERGENCY[0]:
+                if getattr(b, "police", False) or b.kind in (clock.EMERGENCY[0], vehicles.MARITSA):
                     p.arch = vehicles.COP                              # the officer from the driver's seat
                 p.mode, p.t, p.v = "svc", 999.0, 0.0
                 j["held"] = p
@@ -7193,6 +7195,10 @@ class Sim:
                         poke(c, "cool", 0.0)
 
     # ---------------------------------------------------------------- per-frame update
+    @property
+    def adrenaline_active(self):
+        return self.adrenaline and getattr(getattr(self, "wanted", None), "level", 0) > 0
+
     def update(self, dt, inp, steps):
         self.sim_t = getattr(self, "sim_t", 0.0) + dt
         w, rng = self.w, self.rng
@@ -7210,6 +7216,7 @@ class Sim:
             inp = dict(inp, move=(0, 0), attack=False, jump=False, throttle=0.0, steer=0.0, brake=True)
         inp = escride.tick(self, dt, inp)                        # F at a fire escape: automatic climb (and its prompt)
         # ---------------- player
+        boost = 1.15 if self.adrenaline_active else 1.0
         if self.mode == "car" and getattr(self, "riding", None) is not None:
             if self.riding not in self.bodies or not self.riding.alive:
                 self.riding = None
@@ -7247,7 +7254,7 @@ class Sim:
                     thr = inp["throttle"] if c.fuel > 0 or inp["throttle"] < 0 else 0.0     # empty tank: it only rolls
                     assist = self.lane_assist.steer(c, w, self.traffic, inp["steer"], inp["throttle"], inp["handbrake"],
                                                     self.lane_assist_on, sdt) if c.ctl is None else 0.0
-                    drive(c, thr, inp["steer"] + assist, inp["handbrake"], sdt, w)
+                    drive(c, thr, inp["steer"] + assist, inp["handbrake"], sdt, w, boost)
                 if thr > 0:
                     was = c.fuel
                     c.fuel = max(0.0, c.fuel - math.hypot(c.vx, c.vy) * sdt * (0.6 + 0.4 * thr) / (FUEL_KM * 1000.0 * vehicles.FUEL_MULT.get(c.kind, 1.0)))
@@ -7326,7 +7333,7 @@ class Sim:
                 else:
                     n_ = 2 if dt > 0.03 else 1                 # under ~33 fps a running step is longer than the body is wide:
                     for _ in range(n_):                        # two half steps, or the walker passes straight through walls
-                        wk.update(dt / n_, inp["move"][0], inp["move"][1], inp["run"], w, inp.get("jump", False))
+                        wk.update(dt / n_, inp["move"][0], inp["move"][1], inp["run"], w, inp.get("jump", False), boost)
                 if inp.get("attack"):
                     self.attack()
                 if inp.get("buy") is not None:
