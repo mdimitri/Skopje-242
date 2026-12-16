@@ -828,6 +828,11 @@ class Audio:
         if not self.ok or self.muted or vol <= 0.01:
             return
         try:
+            if bus == "ambient" and self.chase_ambience > 0.0:
+                vol *= 1.0 - 0.65 * self.chase_ambience
+                far = far or self.chase_ambience > 0.15
+                if vol <= 0.01:
+                    return
             now = time.perf_counter()
             if now - self._lastp.get(name, -9.0) < 0.04:            # the same sound twice within 40 ms is one hit, not two voices
                 return
