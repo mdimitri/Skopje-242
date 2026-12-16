@@ -1,8 +1,9 @@
-"""Quiet, independent chase-score playback from assets/music chase/."""
+"""Independent chase-score playback from assets/music chase/."""
 import math
 import os
 import queue
 import random
+import shutil
 import tempfile
 import threading
 import wave
@@ -13,14 +14,14 @@ import modelpool
 import radio
 
 EXTS = radio.EXTS
-LEVEL = 0.28
+LEVEL = 0.56
 FRAGMENT_S = (65.0, 95.0)
 FADE_IN_S = 1.6
 FADE_OUT_S = 2.8
 ENDING_FADE_S = 3.5
 CROSSFADE_S = 3.0
 CROSSFADE_LEAD_S = 3.6
-INTRO_CUT_S = 0.0                                  # each prepared fragment starts at a random point in its tune
+INTRO_SKIP_S = 12.0
 
 
 class ChaseMusic:
@@ -48,7 +49,9 @@ class ChaseMusic:
         self._transition_duration = CROSSFADE_S
         self.mix = 0.0
         self.ambient_mix = 0.0
+        self._audible = True
         self._target = False
+        self._had_pursuit = False
         self._fade_from = 0.0
         self._fade_elapsed = 0.0
         self._fade_duration = FADE_OUT_S
@@ -103,16 +106,20 @@ class ChaseMusic:
                 out = os.path.join(self._tmp, f"fragment_{self._seq}.wav")
                 try:
                     length = self._rng.uniform(*FRAGMENT_S)
-                    if not modelpool.call(radio.cut_fragment, path, out, length):
+                    skip_intro = INTRO_SKIP_S
+                    if not modelpool.call(radio.cut_fragment, path, out, length, False, None, skip_intro):
                         self._bad.add(path)
                         continue
                     with wave.open(out, "rb") as wav:
                         duration = wav.getnframes() / max(1, wav.getframerate())
-                    sound = rl.load_sound(out)
-                    if not rl.is_sound_valid(sound):
-                        rl.unload_sound(sound)
-                        self._bad.add(path)
-                        continue
+                    with self._load_lock:
+                        if self._closed.is_set():
+                            break
+                        sound = rl.load_sound(out)
+                        if not rl.is_sound_valid(sound):
+                            rl.unload_sound(sound)
+                            self._bad.add(path)
+                            continue
                     item = {"sound": sound, "path": path, "duration": duration, "elapsed": 0.0,
                             "playing": False, "paused": False}
                     self.available = True
@@ -128,12 +135,17 @@ class ChaseMusic:
                 self.available = False
             if item is not None and not self._closed.is_set():
                 while not self._closed.is_set():
-                    try:
-                        self._ready.put(item, timeout=0.1)
-                        item = None
+                    with self._load_lock:
+                        if self._closed.is_set():
+                            break
+                        try:
+                            self._ready.put_nowait(item)
+                            item = None
+                        except queue.Full:
+                            pass
+                    if item is None:
                         break
-                    except queue.Full:
-                        pass
+                    self._closed.wait(0.1)
             if item is not None:
                 self._free(item)
             with self._load_lock:
@@ -248,6 +260,8 @@ class ChaseMusic:
 
     def _apply_volumes(self, master, duck):
         base = LEVEL * self.volume * max(0.0, float(master)) * max(0.0, float(duck)) * max(0.0, 2.0 * self.mix - 1.0)
+        if not self._audible:
+            base = 0.0
         if self._transition and self.next is not None:
             p = min(1.0, self._transition_elapsed / self._transition_duration)
             current_gain, next_gain = math.cos(p * math.pi * 0.5), math.sin(p * math.pi * 0.5)
@@ -270,10 +284,17 @@ class ChaseMusic:
         master = self.aud.master if master is None else master
         duck = self.aud.duck if duck is None else duck
         self.wanted = wanted
-        active = enabled and getattr(wanted, "level", 0) > 0 and self.volume > 0 and self.current is not None
+        level = getattr(wanted, "level", 0)
+        state = getattr(wanted, "state", "none")
+        if not level:
+            self._had_pursuit = False
+        elif state == "pursuit":
+            self._had_pursuit = True
+        active = enabled and level > 0 and (state == "pursuit" or not self._had_pursuit) and self.volume > 0 and self.current is not None
+        self._audible = bool(enabled)
         if active != self._target:
             self._set_target(active, FADE_IN_S if active else FADE_OUT_S)
-            if not active and not getattr(wanted, "level", 0):
+            if not active and not level:
                 self._clear_after_fade = True
         if self._target:
             self._fade_elapsed += max(0.0, dt)
@@ -293,24 +314,25 @@ class ChaseMusic:
 
         if self._target and self.mix > 0.001 and self.current is not None:
             self._start(self.current)
-            if self.current["playing"]:
-                self.current["elapsed"] = min(self.current["duration"], self.current["elapsed"] + max(0.0, dt))
-            if self.next is not None and self.next["playing"]:
-                self.next["elapsed"] = min(self.next["duration"], self.next["elapsed"] + max(0.0, dt))
+        if self.current is not None and self.current["playing"]:
+            self.current["elapsed"] = min(self.current["duration"], self.current["elapsed"] + max(0.0, dt))
+        if self.next is not None and self.next["playing"]:
+            self.next["elapsed"] = min(self.next["duration"], self.next["elapsed"] + max(0.0, dt))
+        if self._target and self.current is not None:
             remaining = self.current["duration"] - self.current["elapsed"]
             if not self._transition and self.next is not None and remaining <= CROSSFADE_LEAD_S:
                 self._begin_transition(remaining)
-            if self._transition:
-                self._transition_elapsed += max(0.0, dt)
-                if self._transition_elapsed >= self._transition_duration:
-                    self._promote_next()
-            elif self.current["elapsed"] >= self.current["duration"]:
-                if self.next is not None:
-                    self._promote_next()
-                else:
-                    self._free(self.current)
-                    self.current = None
-                    self._request_track()
+        if self._transition:
+            self._transition_elapsed += max(0.0, dt)
+            if self._transition_elapsed >= self._transition_duration:
+                self._promote_next()
+        elif self._target and self.current is not None and self.current["elapsed"] >= self.current["duration"]:
+            if self.next is not None:
+                self._promote_next()
+            else:
+                self._free(self.current)
+                self.current = None
+                self._request_track()
         if self._target is False and self.mix <= 0.001 and self._fade_elapsed >= self._fade_duration:
             self.mix = 0.0
             self._quiet_tracks()
@@ -325,6 +347,8 @@ class ChaseMusic:
     def close(self):
         self._closed.set()
         self._request.set()
+        if self._worker is not None:
+            self._worker.join()
         for track in (self.current, self.next):
             if track is not None:
                 self._free(track)
@@ -334,3 +358,5 @@ class ChaseMusic:
                 self._free(self._ready.get_nowait())
             except queue.Empty:
                 break
+        if self._tmp is not None:
+            shutil.rmtree(self._tmp, ignore_errors=True)

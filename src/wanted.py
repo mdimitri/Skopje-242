@@ -11,8 +11,8 @@ sim.clear_wanted), being arrested (Compounds' bust screen, you are let out at th
 debug switch.
 
 RESPONSE per star (PLAN): 1: patrol cars, they arrest you and shoot only if you hurt an officer; 2: more cars, they shoot if you
-are armed or hostile; 3: cars shoot on sight, a helicopter, a roadblock ahead of you; 4: special-unit vans (Марица), gunship,
-two roadblocks; 5: army Хамер trucks with soldiers and a second gunship, army roadblocks; 6: the БТР-80 with its 30 mm gun.
+are armed or hostile; 3: cars shoot on sight, a helicopter, two roadblocks ahead of you; 4: special-unit vans (Марица), gunship,
+three roadblocks; 5: army Хамер trucks with soldiers and a second gunship, army roadblocks; 6: the БТР-80 with its 30 mm gun.
 
 Patrol cars, vans, army trucks and the БТР are ordinary Bodies steered by a pursuit controller (road route when far, straight
 pursuit when close, reverse when stuck); their crews are Peds in mode "guard" (the one Compounds uses, so nothing else in the game
@@ -44,7 +44,7 @@ HELI_SIGHT = 130.0
 LOSE_S = 2.4                                                     # seconds without a sighting before the stars start to flash
 CORNER_M = 32.0                                                  # an officer this close stops the evade clock
 # (patrol cars, special vans, army trucks, БТР, helicopters, roadblocks) wanted at once per star level
-PLAN = {1: (2, 0, 0, 0, 0, 0), 2: (4, 0, 0, 0, 0, 0), 3: (5, 0, 0, 0, 1, 1), 4: (5, 2, 0, 0, 1, 2), 5: (4, 2, 2, 0, 2, 2), 6: (4, 2, 3, 1, 2, 3)}
+PLAN = {1: (2, 0, 0, 0, 0, 0), 2: (4, 0, 0, 0, 0, 0), 3: (5, 0, 0, 0, 1, 2), 4: (5, 2, 0, 0, 1, 3), 5: (4, 2, 2, 0, 2, 4), 6: (4, 2, 3, 1, 2, 5)}
 ROLES = ("patrol", "van", "army", "apc")
 CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
 BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
@@ -758,7 +758,7 @@ class Wanted:
             self._heli_t = self.t + 6.0
             self._spawn_heli(me)
         if self.state == "pursuit" and me.car is not None and me.speed > 6.0 and self._count("block") < need[5] and self.t >= self._block_t:
-            self._block_t = self.t + 8.0
+            self._block_t = self.t + max(2.5, 8.0 - self.level)
             self._spawn_block(me)
 
     def _on_screen(self, x, y, margin=25.0):
@@ -974,11 +974,15 @@ class Wanted:
         dx, dy = mid[:, 0] - me.x, mid[:, 1] - me.y
         d = np.hypot(dx, dy)
         ahead = (dx * fx + dy * fy) / np.maximum(d, 1.0)
-        ok = np.nonzero((d > 170.0) & (d < 280.0) & (ahead > 0.55))[0]
-        for k in rng.sample(list(ok), min(5, len(ok))):
+        ok = np.nonzero((d > 170.0) & (d < 350.0) & (ahead > 0.55))[0]
+        # Prefer roads in the travel corridor, especially at higher levels.
+        sites = sorted(ok, key=lambda k: (1 - ahead[k]) * 500 + d[k] + rng.random() * (50 if self.level == 3 else 15))
+        for k in sites:
             e = w.edges[ids[k]]
             x, y, ex, ey = w.edge_point(e, e["len"] / 2)
-            if self._on_screen(x, y, 5.0):
+            if self._on_screen(x, y, 12.0) or abs(ex * fx + ey * fy) < 0.55:
+                continue
+            if any(u.role == "block" and math.dist(u.centre, (x, y)) < 45 for u in self.units):
                 continue
             self._build_block(e, x, y, ex, ey, me)
             return
@@ -993,8 +997,13 @@ class Wanted:
         u.inside, u.centre = 0, (x, y)
         away = 1.0 if (ex * me.vx + ey * me.vy) > 0 else -1.0            # which way along the road the player comes from is the other way
         u.spike = (x - ex * away * 8.0, y - ey * away * 8.0, ex, ey, width, away)
-        distances = (5.2, 7.8) if self.level >= 6 else ((5.2,) if self.level >= 4 else ())
-        u.barricades = [(x - ex * away * d, y - ey * away * d, ex, ey, width) for d in distances]
+        u.barricades = [(x - ex * away * 5.5, y - ey * away * 5.5, ex, ey, width)]
+        if self.level >= 4:
+            # Stagger the advance rails on alternate sides, inside the road width.
+            for side, distance in ((1, 9.5), (-1, 11.5))[:1 if self.level == 4 else 2]:
+                offset = side * width * 0.2
+                u.barricades.append((x - ex * away * distance + nx * offset,
+                                     y - ey * away * distance + ny * offset, ex, ey, width * 0.6))
         u.spike_hit = False
         for i in range(n):
             off = (i - (n - 1) / 2.0) * (width - 1.6) / max(1, n - 1)

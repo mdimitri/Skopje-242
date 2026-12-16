@@ -42,7 +42,7 @@ def prism_strength(health, now):
 
 FILMIC_FN = """
 uniform vec4 rush;   // motion strength, twilight/night, prism strength, top view
-uniform vec2 travel; // screen-space direction in top view
+uniform vec4 travel; // camera right/up offset, forward component, moving streak phase
 vec3 _effects(vec3 c, vec2 uv) {
     if (rush.x <= 0.0 && rush.z <= 0.0) return c;
     bool top = rush.w > 0.5;
@@ -52,7 +52,8 @@ vec3 _effects(vec3 c, vec2 uv) {
     float edge = smoothstep(0.15, 0.91, r);
     float mask = smoothstep(0.10, 0.51, r);
     if (!top) mask *= smoothstep(0.085, 0.245, abs(d.x) + max(d.y, 0.0));
-    vec2 v = top ? travel * vec2(px.x / px.y, 1.0) * 0.117 : p * 0.255;
+    vec2 flowDir = (uv - 0.5) * vec2(px.y / px.x, 1.0) * travel.z - travel.xy;
+    vec2 v = flowDir * vec2(px.x / px.y, 1.0) * (top ? 0.117 : 0.255);
     vec3 neon = mix(vec3(1.0, 0.025, 0.51), vec3(0.06, 0.79, 1.0), smoothstep(-0.43, 0.34, d.x));
     if (rush.x > 0.0 && edge + mask > 0.0) {
         vec3 blur = vec3(0.0), light = vec3(0.0);
@@ -67,8 +68,9 @@ vec3 _effects(vec3 c, vec2 uv) {
         vec3 flow = mix(c, blur, mask * 0.83);
         vec3 effect;
         if (rush.y > 0.5) {
-            float u = top ? dot(d, vec2(-travel.y, travel.x)) * 340.0 : atan(d.y, d.x) * 78.0;
-            float t = top ? dot(d, travel) : r;
+            float u = top ? dot(d, vec2(-travel.y, travel.x)) * 340.0 : atan(flowDir.y, flowDir.x + 0.00001) * 78.0;
+            float t = top ? -dot(d, travel.xy) : length(flowDir);
+            t -= travel.w * (top || travel.z >= 0.0 ? 1.0 : -1.0);
             float j = fract(sin(floor(u) * 43.37) * 4381.81);
             float line = pow(1.0 - abs(fract(u) - 0.5) * 2.0, 3.0) * step(0.74, j)
                        * smoothstep(0.25, 0.5, fract(t * 2.0 + j * 23.0));
@@ -79,7 +81,7 @@ vec3 _effects(vec3 c, vec2 uv) {
         c = mix(c, effect, rush.x * smoothstep(0.0, 0.15, mask + edge));
     }
     if (rush.z > 0.0 && mask > 0.0) {
-        vec2 shift = v * 0.22 * rush.z;
+        vec2 shift = (top ? v : p * 0.255) * 0.22 * rush.z;
         vec3 split = vec3(texture(texture0, clamp(uv + shift, 0.001, 0.999)).r, c.g,
                           texture(texture0, clamp(uv - shift, 0.001, 0.999)).b);
         c = mix(c, split, mask * 0.8 * rush.z) + neon * edge * 0.12 * rush.z;
@@ -426,6 +428,8 @@ class Present:
         self.loc = 0
         self.loc_aa = -1
         self.loc_dk = -1
+        self.fade = self.phase = 0.0
+        self.seen_pursuit = False
         self.dark = 0.0
         self.dsh = None                  # depth-of-field shader (built on first use)
         self.dhsh = None                 # half-resolution bokeh gather shader
@@ -500,21 +504,35 @@ class Present:
         """dof: the effect is on this frame, so the world's depth must be kept in a texture."""
         self.stage = 0
         self.rush = (0.0, 0.0, 0.0, 0.0)
-        self.travel = (0.0, 0.0)
+        self.travel = (0.0, 0.0, 0.0, 0.0)
         self.dof = None
         if dof:
             self._depth_tex()
         rl.begin_texture_mode(self.rt)
 
-    def player_effects(self, actor, foot, top, chase, neon, prism, now):
+    def player_effects(self, actor, foot, top, chase, neon, prism, now, cam, dt, searching=False):
         speed = actor.speed
-        motion = min(1.0, speed / (12.0 if foot else 32.0)) if chase else 0.0
+        pace = min(1.0, speed / (12.0 if foot else 32.0))
+        if not chase:
+            self.seen_pursuit = False
+        elif not searching:
+            self.seen_pursuit = True
+        active = chase and not (self.seen_pursuit and searching)
+        self.fade = min(1.0, self.fade + dt / 1.2) if active else max(0.0, self.fade - dt / 0.45)
+        motion = self.fade * (0.15 + 0.55 * pace)
         injury = prism_strength(actor.health, now) if prism else 0.0
         if not (motion or injury):
             return False
         self.rush = (motion, float(neon), injury, float(top))
-        if top:
-            self.travel = (actor.vx / speed, -actor.vy / speed) if speed > 0.5 else (math.cos(actor.h), -math.sin(actor.h))
+        self.phase = (self.phase + dt * (0.12 + pace * 0.85)) % 1.0
+        x, y = (actor.vx / speed, actor.vy / speed) if speed > 0.5 else (math.cos(actor.h), math.sin(actor.h))
+        # Perspective flow is radial around the projected velocity, parallel when looking sideways.
+        forward = rl.vector3_normalize(rl.vector3_subtract(cam.target, cam.position))
+        right = rl.vector3_normalize(rl.vector3_cross_product(forward, cam.up))
+        up = rl.vector3_cross_product(right, forward)
+        scale = 1.0 if top else 0.5 / math.tan(math.radians(cam.fovy) * 0.5)
+        self.travel = ((x * right.x + y * right.z) * scale, (x * up.x + y * up.z) * scale,
+                       0.0 if top else x * forward.x + y * forward.z, self.phase)
         return True
 
     def set_shift(self, sx, sy):
@@ -581,9 +599,9 @@ class Present:
             locs = self.bl_locs[sh.id] = tuple(rl.get_shader_location(sh, k) for k in ("bloomTex", "bloomK", "rush", "travel"))
         self._u_v4[0:4] = self.rush
         rl.set_shader_value(sh, locs[2], self._u_v4, rl.SHADER_UNIFORM_VEC4)
-        if self.rush[3]:
-            self._u_v2[0:2] = self.travel
-            rl.set_shader_value(sh, locs[3], self._u_v2, rl.SHADER_UNIFORM_VEC2)
+        if self.rush[0] or self.rush[2]:
+            self._u_v4[0:4] = self.travel
+            rl.set_shader_value(sh, locs[3], self._u_v4, rl.SHADER_UNIFORM_VEC4)
         self._u_f[0] = BLOOM_K if tex is not None else 0.0
         rl.set_shader_value(sh, locs[1], self._u_f, rl.SHADER_UNIFORM_FLOAT)
         if tex is not None:

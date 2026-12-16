@@ -504,7 +504,7 @@ class Audio:
         self._snd_vol, self._mus_vol = {}, {}
         self.cabin = False                              # you sit in a car: the world outside is muffled (low-passed, quieter)
         self.chase_ambience = 0.0
-        self._ambient_src, self._ambient_lp, self._ambient_snd, self._ambient_key = {}, None, {}, {}
+        self._ambient_src, self._ambient_snd = {}, {}
         self._ambient_keys = set()
         self._ambient_worker = None
         self._cur_far = {}
@@ -545,7 +545,7 @@ class Audio:
                 files = []
                 samples_all = build_cached()
                 self._ambient_src = {name: samples for name, samples in samples_all.items()
-                                     if name in LOOP_KEYS and name not in ENGINE_STREAMS and name != "engine"}
+                                     if name in LOOP_KEYS and not name.startswith("ai_engine")}
                 self._ambient_keys = set(self._ambient_src)
                 for name, samples in samples_all.items():
                     path = os.path.join(self._tmp, name + ".wav")
@@ -555,8 +555,6 @@ class Audio:
 
             for name, p in prepare():
                 self.snd[name] = rl.load_sound(p)
-                if name in self._ambient_keys:
-                    self._ambient_key[id(self.snd[name])] = name
                 if name in ENGINE_STREAMS:                                  # engine layers loop seamlessly as streams: a Sound restarted when it
                     m_ = rl.load_music_stream(p)                            # ends left a gap (a tick every loop); streams wrap without one
                     m_.looping = True
@@ -630,25 +628,24 @@ class Audio:
         return k in self._ls or k in self._done
 
     def _muffled_fallback(self, name):
-        if self._ambient_lp is None or name not in self._ambient_lp:
-            return None
-        if name in self._ambient_snd:
-            return self._ambient_snd[name]
-        if getattr(self, "_frame_loads", 0) >= 1:
-            return None
-        x = self._ambient_lp[name]
-        pcm = np.ascontiguousarray((np.clip(x, -1.0, 1.0) * 32000.0).astype(np.int16))
-        w = rl.Wave(len(pcm), SR, 16, 1, rl.ffi.from_buffer(pcm))
-        sound = rl.load_sound_from_wave(w)
-        self._frame_loads = getattr(self, "_frame_loads", 0) + 1
-        self._ambient_snd[name] = sound
-        return sound
+        return self._ambient_snd.get(name)
 
     def _prepare_ambient_muffle(self):
         try:
-            self._ambient_lp = modelpool.call(_muffle_ambient, self._ambient_src)
+            samples = modelpool.call(_muffle_ambient, self._ambient_src)
+            for name, x in samples.items():
+                try:
+                    pcm = np.ascontiguousarray((np.clip(x, -1.0, 1.0) * 32000.0).astype(np.int16))
+                    w = rl.Wave(len(pcm), SR, 16, 1, rl.ffi.from_buffer(pcm))
+                    sound = rl.load_sound_from_wave(w)
+                    if rl.is_sound_valid(sound):
+                        self._ambient_snd[name] = sound
+                    else:
+                        rl.unload_sound(sound)
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception:  # noqa: BLE001 - library far copies still provide low-passed ambience
-            self._ambient_lp = {}
+            pass
         finally:
             self._ambient_src = {}
 
@@ -693,8 +690,10 @@ class Audio:
                     break
         fb = name if name in self.snd else (row[7] if row and row[7] in self.snd else None)
         s = self.snd[fb] if fb else None
-        if s is not None and far and bus == "ambient" and fb in self._ambient_keys:
-            s = self._muffled_fallback(fb) or s
+        if s is not None and far and bus in ("ambient", "engine") and fb in self._ambient_keys:
+            muffled = self._muffled_fallback(fb)
+            if muffled is not None:
+                s = muffled
         return s, False, row
 
     def at(self, name, x, y, vol=1.0, pitch=1.0, bus="sfx", maxd=140.0, ref=8.0, delayed=True):
@@ -833,7 +832,7 @@ class Audio:
             if now - self._lastp.get(name, -9.0) < 0.04:            # the same sound twice within 40 ms is one hit, not two voices
                 return
             self._lastp[name] = now
-            s, lib, row = self._pick(name, far)
+            s, lib, row = self._pick(name, far, bus=bus)
             if s is None:
                 return
             if self.dry:
@@ -864,8 +863,20 @@ class Audio:
                         return
                 else:
                     return
+            ego = bus == "engine" and name.startswith("engine")
+            filtered = ego and self.chase_ambience > 0.15
+            if ego:
+                vol *= 1.0 - 0.65 * self.chase_ambience
             m_ = self.mus.get(name)
+            if filtered and name in self._ambient_snd and m_ is not None:
+                if name in self._mplay:
+                    rl.stop_music_stream(m_)
+                    self._mplay.discard(name)
+                m_ = None
             if m_ is not None and not self.lib.get(soundcat.ALIAS.get(name, name)):
+                if ego and name in playing:
+                    rl.stop_sound(self._cur.pop(name))
+                    playing.discard(name)
                 if self.cabin and not name.startswith("engine_"):
                     vol *= CABIN
                 if vol <= 0.01 or self.muted:
@@ -883,7 +894,10 @@ class Audio:
                     self._mplay.add(name)
                 return
             s = self._cur.get(name)
-            muff = self.cabin and not name.startswith("engine_")     # inside a car: everything but your own engine through the body
+            muff = filtered or self.cabin and not name.startswith("engine_")     # inside a car: everything but your own engine through the body
+            if bus == "ambient" and self.chase_ambience > 0.15:
+                muff = True
+                vol *= 1.0 - 0.65 * self.chase_ambience
             if muff:
                 vol *= CABIN
             if s is not None and self._cur_far.get(name, False) != muff:
@@ -906,7 +920,7 @@ class Audio:
                 s = None
                 playing.discard(name)
             if s is None or not rl.is_sound_playing(s):
-                s = self._pick(name, muff, variant)[0]
+                s = self._pick(name, muff, variant, bus)[0]
                 if s is None:
                     playing.discard(name)
                     return
@@ -997,6 +1011,10 @@ class Audio:
 
     def close(self):
         try:
+            if self._ambient_worker is not None:
+                self._ambient_worker.join()
+            for s in self._ambient_snd.values():
+                rl.unload_sound(s)
             for s in self.snd.values():
                 rl.unload_sound(s)
             for s, _mb in self._ls.values():

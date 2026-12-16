@@ -1065,6 +1065,7 @@ def main():
         hour_set[0] = c["hour"]
         sim.clock.speed = c.time_mult
         sim.adrenaline = c["adrenaline"]
+        chase_music.set_volume(c["vol_chase"])
         sim.dens_traffic, sim.dens_peds = c.traffic_mult, c.ped_mult
         sim.services.amb_on, sim.services.fire_on = c["ambulance"], c["fire"]
         spk.set_engine(c["voice"])
@@ -1148,6 +1149,7 @@ def main():
     except Exception as e_:  # noqa: BLE001 - the game runs without it
         log(f"[game] wanted level failed: {e_!r}")
         sim.wanted = None
+    chase_music.wanted = sim.wanted
     try:                                                   # map: a few legend areas instead of the POI dots
         import maplegend
         hud.sites = load_while_drawing(lambda: maplegend.build(sim, hud.pois, sim.compounds))
@@ -1316,7 +1318,7 @@ def main():
     if a.nomenu and loader.music is not None:
         loader.music.close()
     if not a.test and not a.nomenu:
-        res_ = pre if pre not in ("", "rebuild") else menu_mod.run(cfg, apply_cfg, False, aud=aud, music=loader.music)
+        res_ = pre if pre not in ("", "rebuild") else menu_mod.run(cfg, apply_cfg, False, aud=aud, music=loader.music, chase_music=chase_music)
         if loader.music is not None:
             loader.music.close()
         workers.join()                                     # leaving while the workers are being started would hang
@@ -1608,12 +1610,15 @@ def main():
             elif kind == "wanted_lost":
                 hud.set_banner(d["text"], 3.0)
             elif kind == "wanted_clear":
+                if d.get("reason") in ("busted", "wasted"):
+                    chase_music.fade_out(3.5)
                 if d["text"]:
                     hud.set_banner(d["text"], 3.0)
                 aud.play("weapon_pickup", 0.5, 1.4)
             elif kind == "cuffs":
                 aud.play("weapon_pickup", 0.7, 0.6)
             elif kind == "busted":
+                chase_music.fade_out(3.5)
                 aud.play("body_fall", 0.5, 1.2)
                 hud.banner = ("", 0.0)                                  # the "Стој!" warning would sit over УАПСЕН
                 if d["lost"] and sim.walker is not None:
@@ -2469,7 +2474,7 @@ def main():
             if latest_narration is not None:
                 _rkey, pcm, sr_ = latest_narration
                 aud.speak(pcm, 1.0, sr_, muffle=False, gain=1.0, clear=True)
-            guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=sim.adrenaline and not aud.muted)
+            guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=not aud.muted)
             aud.update(paused=True)
             aud.reap()
             rl.begin_drawing()
@@ -2693,12 +2698,13 @@ def main():
                     rl.enable_cursor()
                     mouse_grab = False
                     res_ = menu_mod.run(cfg, apply_cfg, True, aud=aud, save_fn=lambda n_: savegame.save(sim, cfg, n_),
-                                        music=radio_view if sim.mode == "car" and not chase_music.mix else None, game_ctx={"sim": sim})
+                                        music=radio_view if sim.mode == "car" and not chase_music.mix else None,
+                                        game_ctx={"sim": sim}, chase_music=chase_music)
                     dt_smooth = None
                     if res_ == "quit":
                         break
                     if res_ == "mainmenu":                 # title menu in-process: the loaded world stays
-                        res_ = menu_mod.run(cfg, apply_cfg, False, aud=aud, music=None if chase_music.mix else radio_view)
+                        res_ = menu_mod.run(cfg, apply_cfg, False, aud=aud, music=None if chase_music.mix else radio_view, chase_music=chase_music)
                         if res_ == "quit":
                             break
                         apply_cfg(cfg, True)
@@ -2975,7 +2981,7 @@ def main():
         guard.run("places", handle_places, fx, fy)
         if frame & 1 == 0:
             guard.run("audio", handle_audio, fx, fy)
-        guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=sim.adrenaline and not aud.muted)
+        guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=not aud.muted)
         radio_gain = max(0.0, 1.0 - 2.0 * chase_music.mix)
         car_radio.volume = cfg["vol_radio"] * radio_gain
         radio_controls_ok = radio_gain == 1.0 and not a.test and not busy_ and encounter_menu is None and not pois.busy
@@ -3273,9 +3279,10 @@ def main():
             effects_ = False
             if actor_ is not None and not selfie.active and not show_map:
                 # SKY_FS starts its violet twilight belt when (elevation + 0.02) * 1.6 falls below 0.30.
-                neon_ = sim.adrenaline_active and sun_at(sim.clock.hour)[1] < 0.30 / 1.6 - 0.02
+                neon_ = (sim.adrenaline_active or present.fade) and sun_at(sim.clock.hour)[1] < 0.30 / 1.6 - 0.02
                 effects_ = present.player_effects(actor_, sim.mode == "foot", not sf_on, sim.adrenaline_active,
-                                                  neon_, cfg["health_prism"], t_game)
+                                                  neon_, cfg["health_prism"], t_game, cam, dt,
+                                                  searching=getattr(sim.wanted, "state", None) == "search")
             if present.dof or effects_:                 # keep markers, cockpit and HUD sharp
                 present.ui_layer()
             if indoor_:

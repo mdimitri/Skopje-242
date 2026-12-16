@@ -49,7 +49,7 @@ def _static(sr=audio_mod.SR, dur=0.3):
     return x / max(np.abs(x).max(), 1e-6) * 0.5
 
 
-def cut_fragment(path, out_wav, frag, muffle=False, fx=None):
+def cut_fragment(path, out_wav, frag, muffle=False, fx=None, start_min=0.0):
     """Decode path completely (raylib's decoder, verified bit-exact against ffmpeg), cut `frag` s from a random point,
     fade the ends and write a 16-bit wav.  Runs in a worker thread.  Returns True on success."""
     rl = audio_mod.rl
@@ -69,7 +69,9 @@ def cut_fragment(path, out_wav, frag, muffle=False, fx=None):
         n = min(n_all, int(frag * sr))
         if n_all > 20 * sr:                            # at most 60 % of the song, so the cut can start anywhere in it
             n = min(n, int(n_all * 0.6))
-        st = random.randint(0, max(0, n_all - n - sr)) if n_all > n + sr else 0
+        max_start = max(0, n_all - n - sr)
+        min_start = min(max_start, max(0, int(start_min * sr)))
+        st = random.randint(min_start, max_start) if max_start > min_start else min_start
         seg = np.array(a[st * ch:(st + n) * ch], dtype=np.float32).reshape(n, ch)
         fi, fo = min(n // 2, int(0.25 * sr)), min(n // 2, int(0.9 * sr))
         seg[:fi] *= np.linspace(0, 1, fi, dtype=np.float32)[:, None]

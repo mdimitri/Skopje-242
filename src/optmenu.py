@@ -258,7 +258,7 @@ def _draw_row_control(M, th, r, v, vx, y, ctrl_w, rh, on, anim_f):
     font.draw_text(fit_v, vx + ctrl_w - vw_m, y + 11, 20, th["a1"] if on else th["fg"], bold=CD)
 
 
-def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, slots, game_ctx=None):
+def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, slots, game_ctx=None, chase_music=None):
     """Run the reworked settings/pause menu until the user resumes, loads, or quits."""
     orig_cfg = dict(cfg)
     M._cfg = cfg
@@ -378,6 +378,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                 return _finish("quit")
             if music is not None:
                 music.update()
+            if chase_music is not None:
+                chase_music.menu_update()
 
             dt = max(0.001, min(0.05, rl.get_frame_time()))
             frames += 1

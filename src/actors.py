@@ -1,6 +1,7 @@
 """Simulation: car physics with damage, traffic, pedestrians, on-foot play, hijacking, pickups."""
 from texts import TXT
 import math
+from itertools import chain
 import random
 import time
 from types import SimpleNamespace
@@ -191,7 +192,7 @@ def offsets(kind):
 
 
 
-def body_physics(b, dt, w, ev, transit=None):
+def body_physics(b, dt, w, ev, transit=None, rails=()):
     """One physics step of a body that is awake: its driver's controls, ground, kerbs and walls (not the yaw integration).
     The game runs it for its own bodies; a traffic worker (trafficproc.py) runs the same for the buses it drives."""
     if b.kind in vehicles.FLY:
@@ -206,7 +207,7 @@ def body_physics(b, dt, w, ev, transit=None):
             drive(b, *controls, dt, w)
             settle(b, w, dt, ev)
     if not (getattr(b, "bus_line", None) and b.vx * b.vx + b.vy * b.vy < 0.04):
-        for e in collide_static(b, w):
+        for e in collide_static(b, w, rails):
             ev("crash", body=b, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
             bump(b, e[1] * 0.6, e[2], e[3], e[4], e[5])
     if w.wet(b.x, b.y, b.az if b.az is not None else 0.0) and w.surface(b.x, b.y) != 3:
@@ -908,7 +909,18 @@ def settle(b, w, dt, ev=None):
     b.az = max(tgt, gz) + b.lift
 
 
-def collide_static(p, world):
+def nearby_rails(actor, world, rails, reach):
+    """Match the red and white boards drawn by polpads, including their deck height."""
+    for x, y, ex, ey, width in rails:
+        half = width * 0.5
+        if math.hypot(actor.x - x, actor.y - y) > half + reach:
+            continue
+        if actor.az is not None and not -1.5 < actor.az - world.level(x, y, math.inf) < 1.14:
+            continue
+        yield x + ey * half, y - ex * half, x - ey * half, y + ex * half
+
+
+def collide_static(p, world, rails=()):
     """Walls, trees, lamp posts. Returns [(kind, impact, wx, wy, nx, ny)]."""
     events = []
     chipped = set()
@@ -917,13 +929,15 @@ def collide_static(p, world):
     az = p.az if p.az is not None else 0.0
     high = p.az is not None and p.az - world.ground_y(p.x, p.y) > 4.0          # on a deck high above the buildings
     top = az + 1.5
+    boards = tuple(nearby_rails(p, world, rails, vehicles.DIMS[p.kind][0] + 1)) if rails else ()
     for _ in range(2):
         hit_any = False
         x0, y0 = p.x, p.y
         for cx, cy, o in static_pts(p):
             cx, cy = cx + p.x - x0, cy + p.y - y0                 # earlier circles may have pushed the car already
             o = o or 0.0
-            for ax, ay, bx, by in (() if high else world.edges_near(cx, cy, R + 0.1)):
+            walls = () if high else world.edges_near(cx, cy, R + 0.1)
+            for ax, ay, bx, by in (chain(walls, boards) if boards else walls):
                 dx, dy = bx - ax, by - ay
                 l2 = dx * dx + dy * dy
                 t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((cx - ax) * dx + (cy - ay) * dy) / l2))
@@ -1459,13 +1473,14 @@ class Walker:
                 self.vx -= vn * nx
                 self.vy -= vn * ny
 
-    def push_out(self, world):
+    def push_out(self, world, rails=()):
         """Keep the player out of walls, trees and posts (also after a car shoved it)."""
         R = 0.38
         high = self.az - world.ground_y(self.x, self.y) > 4.0
         if not high:
             self._sweep_walls(world, R)
-        for ax, ay, bx, by in (() if high else world.edges_near(self.x, self.y, R + 0.1)):
+        walls = () if high else world.edges_near(self.x, self.y, R + 0.1)
+        for ax, ay, bx, by in (chain(walls, nearby_rails(self, world, rails, R)) if rails else walls):
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy
             t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((self.x - ax) * dx + (self.y - ay) * dy) / l2))
@@ -1483,7 +1498,7 @@ class Walker:
                 self.x += ex / d * (R + tr - d)
                 self.y += ey / d * (R + tr - d)
 
-    def update(self, dt, turn, fwd, run, world, jump=False, boost=1.0):
+    def update(self, dt, turn, fwd, run, world, jump=False, boost=1.0, rails=()):
         """turn = A/D (-1..1) rotates, fwd = W/S (-1..1) walks forward/backward. SPACE jumps."""
         self.roll_t = max(0.0, self.roll_t - dt)
         self.atk_t = max(0.0, self.atk_t - dt)
@@ -1535,7 +1550,7 @@ class Walker:
                     else:
                         self.x, self.y = self.lx, self.ly
                     self.vx = self.vy = 0.0
-            self.push_out(world)
+            self.push_out(world, rails)
             # ---- vertical: stand on the terrain / deck under the feet, fall when it ends
             sup = world.level(self.x, self.y, self.az, True)
         if self.az > sup + 0.05 or self.vz != 0.0:
@@ -7217,6 +7232,7 @@ class Sim:
         inp = escride.tick(self, dt, inp)                        # F at a fire escape: automatic climb (and its prompt)
         # ---------------- player
         boost = 1.15 if self.adrenaline_active else 1.0
+        rails = [rail for unit in getattr(getattr(self, "wanted", None), "units", ()) for rail in unit.barricades]
         if self.mode == "car" and getattr(self, "riding", None) is not None:
             if self.riding not in self.bodies or not self.riding.alive:
                 self.riding = None
@@ -7232,6 +7248,9 @@ class Sim:
             if c.kind not in vehicles.FLY:
                 if c.susp is None or c.susp.kind != c.kind or c.susp.color != c.color:
                     c.susp = suspension.Suspension(c.kind, c.color, c.az)
+            if rails:
+                # A fast front collision circle must not step across a thin rail in one tick.
+                steps = max(steps, math.ceil(c.speed * dt / (0.8 * CIRC[c.kind][1])))
             for _ in range(steps):
                 sdt = dt / steps
                 h0 = c.h
@@ -7274,7 +7293,7 @@ class Sim:
                         c.susp.step(sdt, a_lon, a_lat, c.az, c.pitch, vf1, air=c.air,
                                     landing_imp=c._susp_land, curb_hits=c._susp_curb, speed=math.hypot(c.vx, c.vy),
                                     steer_rate=steer_rate)
-                for e in collide_static(c, w):
+                for e in collide_static(c, w, rails):
                     ev("crash", body=c, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
                     bump(c, e[1] * (0.6 if e[0] != "wall" else 1.0), e[2], e[3], e[4], e[5])
                 if abs(c.x) > HX - 8:
@@ -7328,12 +7347,12 @@ class Sim:
                     wk.duck_t = max(0.0, wk.duck_t - dt)
                     if wk.duck_t == 0.0:
                         wk.duck_b = None
-                    wk.update(dt, inp["move"][0], inp["move"][1] * 0.5, False, w, False)      # crawling: half speed, no running or jumping
+                    wk.update(dt, inp["move"][0], inp["move"][1] * 0.5, False, w, False, rails=rails)      # crawling: half speed, no running or jumping
                     wk.anim += abs(inp["move"][1]) * dt * 1.2
                 else:
                     n_ = 2 if dt > 0.03 else 1                 # under ~33 fps a running step is longer than the body is wide:
                     for _ in range(n_):                        # two half steps, or the walker passes straight through walls
-                        wk.update(dt / n_, inp["move"][0], inp["move"][1], inp["run"], w, inp.get("jump", False), boost)
+                        wk.update(dt / n_, inp["move"][0], inp["move"][1], inp["run"], w, inp.get("jump", False), boost, rails)
                 if inp.get("attack"):
                     self.attack()
                 if inp.get("buy") is not None:
@@ -7521,7 +7540,7 @@ class Sim:
                 else:
                     b.rest_n = 0
                 if getattr(b, "rest_n", 0) < 60:                  # (anything that moves it - a push, a hit, a blast - wakes it)
-                    body_physics(b, dt, w, ev, getattr(self, "transit", None))
+                    body_physics(b, dt, w, ev, getattr(self, "transit", None), rails)
             b.h += b.w * dt
             b.w *= math.exp(-2.0 * dt)
             if b.health <= 0 and not b.exploded:
