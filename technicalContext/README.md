@@ -366,7 +366,7 @@ Files in `drafts/` can contain experiments or migration patches and are not auto
 - `library/`: audio and reference library, including generated cache metadata.
 - `docs/`: asset source references, style rules, manuals, and visual records.
 - `drafts/`: experiments and work in progress.
-- `run.bat`, `requirements.txt`, `make_exe.bat`: setup, launch dependencies, and packaging.
+- `run.bat`, `requirements.txt`, `make_exe.bat`: setup, launch dependencies, and packaging. SciPy is required by `src/cockpit_art.py` even when optional voice colour is off.
 
 ## Agent workflow
 

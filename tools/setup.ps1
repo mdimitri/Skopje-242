@@ -127,7 +127,7 @@ Write-Host "[log] python: $py"
 
 # ---------------------------------------------------------------- libraries
 Step 'Libraries'
-$libTest = "import pyray, numpy, PIL, mapbox_earcut, shapely, sounddevice, pyogg"   # sounddevice + pyogg = multiplayer voice
+$libTest = "import pyray, numpy, PIL, mapbox_earcut, shapely, sounddevice, pyogg, scipy.ndimage"   # sounddevice + pyogg = multiplayer voice
 function Pip-Install($pipArgs) {
     # 1) normal  2) upgrade pip + prefer wheels  3) trust the PyPI hosts (TLS-inspecting proxies)  -> each only if the previous failed
     & $py -m pip install --disable-pip-version-check --no-warn-script-location @pipArgs 2>&1 | Out-Host
@@ -145,7 +145,7 @@ function Pip-Install($pipArgs) {
 $want = @()
 & $py -c $libTest 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { $want += @('-r', "$root\requirements.txt") }
-foreach ($m in @('osmium', 'comtypes', 'pyworld', 'scipy')) { & $py -c "import $m" 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { $want += $m } }
+foreach ($m in @('osmium', 'comtypes', 'pyworld')) { & $py -c "import $m" 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { $want += $m } }
 if ($want.Count) {
     Say "Installing libraries ..."
     & $py -m pip install --disable-pip-version-check --no-warn-script-location --prefer-binary uv 2>&1 | Out-Host
