@@ -53,7 +53,7 @@ def _key(path):
 
 
 def _geometry(raw, asset):
-    """The exporter writes one indexed primitive with tightly packed accessors."""
+    """Merge indexed triangle primitives, keeping shared vertex streams together."""
     if len(raw) != asset["bytes"] or hashlib.sha256(raw).hexdigest() != asset["sha256"]:
         raise ValueError("GLB size or hash differs from manifest")
     magic, version, size, length, kind = struct.unpack_from("<4sIII4s", raw)
@@ -66,8 +66,7 @@ def _geometry(raw, asset):
         raise ValueError("invalid binary chunk")
     node, = doc["nodes"]
     mesh, = doc["meshes"]
-    prim, = mesh["primitives"]
-    if prim.get("mode", 4) != 4 or any(k in node for k in ("matrix", "translation", "scale", "rotation")):
+    if any(k in node for k in ("matrix", "translation", "scale", "rotation")):
         raise ValueError("expected local triangles at grade")
 
     def read(i, width=1, types=(5126,)):
@@ -85,13 +84,32 @@ def _geometry(raw, asset):
             raise ValueError("nonfinite geometry")
         return arr.reshape(-1, width) if width > 1 else arr
 
-    attrs = prim["attributes"]
-    pos, normals, rgb = (read(attrs[k], 3) for k in ("POSITION", "NORMAL", "COLOR_0"))
-    idx = read(prim["indices"], 1, (5123, 5125))
     info = mesh["extras"]["nightLighting"]
-    lights = read(attrs[info["attribute"]])
-    if len(idx) != 3 * asset["triangles"] or idx.max() >= len(pos) or not len(pos) == len(normals) == len(rgb) == len(lights):
+    streams, indices = {}, []
+    total = 0
+    for prim in mesh["primitives"]:
+        if prim.get("mode", 4) != 4:
+            raise ValueError("expected triangle primitives")
+        key = tuple(prim["attributes"][k] for k in ("POSITION", "NORMAL", "COLOR_0", info["attribute"]))
+        if key not in streams:
+            arrays = tuple(read(i, width) for i, width in zip(key, (3, 3, 3, 1)))
+            if len(set(map(len, arrays))) != 1:
+                raise ValueError("inconsistent vertex counts")
+            streams[key] = (total, arrays)
+            total += len(arrays[0])
+        base, arrays = streams[key]
+        part = read(prim["indices"], 1, (5123, 5125))
+        if not len(part) or len(part) % 3 or part.max() >= len(arrays[0]):
+            raise ValueError("invalid primitive indices")
+        indices.append(part.astype(np.int64) + base if base else part)
+    if not indices or sum(map(len, indices)) != 3 * asset["triangles"]:
         raise ValueError("inconsistent mesh counts")
+    idx = indices[0] if len(indices) == 1 else np.concatenate(indices)
+    if len(streams) == 1:
+        pos, normals, rgb, lights = arrays
+    else:
+        groups = [a for _, a in streams.values()]
+        pos, normals, rgb, lights = map(np.concatenate, zip(*groups))
     if info["version"] != 1 or lights.min() < 0 or lights.max() > info["count"] or (lights != np.floor(lights)).any():
         raise ValueError("invalid lighting IDs")
     return pos, normals, rgb, idx, lights, info["attribute"]

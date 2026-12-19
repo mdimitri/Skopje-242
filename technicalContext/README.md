@@ -6,7 +6,7 @@ Purpose: a compact, source-grounded latent map of Skopje 242 for quick agent ori
 
 The building shader in `src/gl3d.py` uses the reserved V range to soften grain, relief and weathering on Ultra surfaces. The expanded pack uses paint for these meshes. Numbered openings and fixtures skip the added surface detail.
 
-With building quality enabled, `src/world.py` calls `src/ultrabld.py` to replace baked city shells. Local-only `assets/buildings/<address>/` contains a Novo Lisice GLB and its placement `manifest.json`. Geometry comes exclusively from the indexed GLB. The cache in `data/cache/ultra` depends on both files. Material 17 carries opening IDs in V below -4096 for the shared window shader in `src/lightmap.py`.
+With building quality enabled, `src/world.py` calls `src/ultrabld.py` to replace baked city shells. Local-only `assets/buildings/<address>/` contains a GLB and its placement `manifest.json`. The loader combines indexed triangle primitives in mesh order, reusing shared vertex streams and rebasing indices for separate streams. The cache in `data/cache/ultra` depends on both files. Material 17 carries opening IDs in V below -4096 for the shared window shader in `src/lightmap.py`.
 
 ## Identity and architecture
 
