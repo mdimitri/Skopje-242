@@ -1129,7 +1129,7 @@ def _corners(out, edges, plates, ribs, trims, cov, hulls):
 REFINE_TOL = 0.020                                      # a ground triangle edge whose terrain deviates this much from linear is split
 
 
-def _refine(pos, col, T, levels=5):
+def _refine(pos, col, T, levels=8):
     """Split the edges of ground triangles wherever the terrain under their midpoint or quarter-points deviates from
     linear interpolation. Every predicate depends strictly on the edge endpoints so adjacent triangles always agree
     and zero cracks open, while flat and planar-sloped roads remain lean."""
@@ -1142,7 +1142,7 @@ def _refine(pos, col, T, levels=5):
     for _ in range(levels):
         nxt = tri[:, [1, 2, 0]]
         edge_len = np.hypot(nxt[:, :, 0] - tri[:, :, 0], nxt[:, :, 2] - tri[:, :, 2])
-        long = edge_len > 1.5
+        long = edge_len > 0.25
         if not long.any():
             break
         q1 = tri * 0.75 + nxt * 0.25
@@ -1156,7 +1156,9 @@ def _refine(pos, col, T, levels=5):
         err = np.maximum(np.abs(hm - (h0 + h1) * 0.5),
                          np.maximum(np.abs(hq1 - (h0 * 0.75 + h1 * 0.25)),
                                     np.abs(hq3 - (h0 * 0.25 + h1 * 0.75))))
-        split = (err > REFINE_TOL) & long
+        # At steep banks even a metre-long chord can disappear into a
+        # one-metre quay cell. Keep flat roads coarse.
+        split = (err > np.where(edge_len > 1.5, REFINE_TOL, 0.04)) & long
         some = split.any(axis=1)
         done_t.append(tri[~some])
         done_c.append(rgb[~some])
@@ -1166,7 +1168,18 @@ def _refine(pos, col, T, levels=5):
         tri, rgb = subdivide.split_edges(tri[some], rgb[some], split[some])
     done_t.append(tri)
     done_c.append(rgb)
-    return (np.concatenate(done_t).reshape(-1, 3).astype(np.float32), np.concatenate(done_c).reshape(-1, 4))
+    faces = np.concatenate(done_t).astype(np.float32)
+    colors = np.concatenate(done_c)
+    # Rounding sub-metre splits at large world coordinates can reverse a
+    # sliver. Keep the candidate's asphalt front faces upward after storage.
+    asphalt = (colors[:, 0, :3] == (56, 60, 65)).all(axis=1)
+    if asphalt.any():
+        i = np.flatnonzero(asphalt)
+        a, b, c = faces[i].astype(np.float64).transpose(1, 0, 2)
+        flip = i[np.cross(b - a, c - a)[:, 1] < 0]
+        faces[flip] = faces[flip, ::-1]
+        colors[flip] = colors[flip, ::-1]
+    return faces.reshape(-1, 3), colors.reshape(-1, 4)
 
 
 def _junctions(out, edges, plates, ribs, hulls):

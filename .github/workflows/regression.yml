@@ -18,6 +18,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - run: python tools/test_sessions.py
+      - run: python tools/test_world_pack.py
+      - run: python tools/roadvault/test_road_inference.py
       - run: python tools/test_character_animation.py
       - run: python tools/test_side_quests.py --skip-art
       - run: python tools/test_navigation.py

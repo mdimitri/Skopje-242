@@ -93,6 +93,63 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertAlmostEqual(e["w"], 4.875)
         self.assertEqual(e["lanes"], 1)
 
+    def test_multi_way_taper_is_one_curve_in_both_directions(self):
+        from geo import LAT0, LON0, M_LON
+        for positions, counts in [([0, 40, 52, 112], [2, 3, 3]), ([0, 60, 72, 112], [3, 3, 2]),
+                                  ([0, 12, 47], [3, 2]), ([0, 35, 47], [2, 3])]:
+            edges, ways = [], []
+            for i, count in enumerate(counts):
+                a, b = positions[i:i+2]
+                edges.append(edge(i, i+1, (a, 0), (b, 0), road=i, ow=True, cls="tertiary"))
+                ways.append(dict(type="way", id=i+1, nodes=[i, i+1],
+                                 geometry=[dict(lat=LAT0, lon=LON0+x/M_LON) for x in (a, b)],
+                                 tags=dict(highway="tertiary", name="Main", oneway="yes", lanes=str(count))))
+            roads_candidate.sync_graph_sections(edges, ways, ways)
+            for left, right in zip(edges, edges[1:]):
+                self.assertAlmostEqual(half_width(left, left["len"]), half_width(right, 0), places=5)
+            for e in edges:
+                if "candidate_taper" in e:
+                    self.assertTrue(25 <= e["candidate_taper"][1] <= 50)
+            self.assertAlmostEqual(half_width(edges[0], 0), edges[0]["w"] / 2, places=5)
+            self.assertAlmostEqual(half_width(edges[-1], edges[-1]["len"]), edges[-1]["w"] / 2, places=5)
+            if len(edges) == 3:
+                wide = edges[1]
+                self.assertAlmostEqual(half_width(wide, 6), 4.875 - 1.625 * (1-6/50)**2 * (1+12/50), places=5)
+
+    def test_traffic_uses_at_most_seventy_percent_sidewalk_to_avoid_a_jam(self):
+        traffic = object.__new__(Traffic)
+        traffic.w = SimpleNamespace(_road_surface_height=lambda x, y: 6 if y <= 0 else 20)
+        car = SimpleNamespace(kind=0)
+        hw = vehicles.HALF_W[car.kind]
+        self.assertTrue(traffic._surface_room(car, 0, -hw, 0, False))
+        self.assertFalse(traffic._surface_room(car, 0, -hw / 2, 0, False))
+        self.assertTrue(traffic._surface_room(car, 0, 0.4 * hw, 0, True))
+        self.assertFalse(traffic._surface_room(car, 0, 0.41 * hw, 0, True))
+        traffic.w._road_surface_height = lambda x, y: 6 if y <= 0 else 35
+        self.assertFalse(traffic._surface_room(car, 0, -hw / 2, 0, True))
+
+    def test_short_asphalt_edge_follows_a_quay_ridge(self):
+        class Ridge:
+            def h(self, x, z):
+                return np.maximum(0, 0.24 - np.abs(x - 0.5) * 0.48)
+        pos = np.array([[0, .06, 0], [0, .06, 1], [1, .06, 0]], np.float32)
+        col = np.tile(np.array([56, 60, 65, 255], np.uint8), (3, 1))
+        p, c = roads3d._refine(pos, col, Ridge())
+        self.assertGreater(len(p), 3)
+        self.assertEqual(len(p), len(c))
+        a, b, d = p.reshape(-1, 3, 3).transpose(1, 0, 2)
+        self.assertTrue(np.all(np.cross(b-a, d-a)[:, 1] > 0))
+        self.assertAlmostEqual(np.cross(b-a, d-a)[:, 1].sum(), 1)
+
+    def test_building_clip_respects_both_roads_at_corner(self):
+        from build_world import seg_grid, near_seg
+        mover = object.__new__(building_move.BuildingMoves)
+        mover.road_grid = seg_grid([(-30, 0, 30, 0, 4), (0, -30, 0, 30, 5)])
+        ring, holes = mover.clip([(1, 1), (20, 1), (20, 20), (1, 20)],
+                                 [[(7, 7), (7, 9), (9, 9), (9, 7)]])
+        self.assertEqual(len(holes), 1)
+        self.assertTrue(ring and all(near_seg(mover.road_grid, x, y)[0] >= 0 for x, y in ring))
+
     def test_graph_taper_tracks_the_candidate_lane_centres(self):
         edges = [edge(0, 1, (0, 0), (40, 0), road=0, ow=True, cls="tertiary"),
                  edge(1, 2, (40, 0), (110, 0), road=1, ow=True, cls="tertiary")]
@@ -209,6 +266,19 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertLessEqual(math.hypot(dx, dy), 3.01)
         self.assertGreater(dy, 1)
 
+    def test_detached_minaret_moves_along_hall_with_its_collision_base(self):
+        import worship
+        spec = dict(k="mosque", c=(0, 0), A=(1, 0), W=12, L=12, th=10)
+        ring = worship.solids(spec)[0][0]
+        grid = {(x, y): [(-5, -30, -5, 30, 3)] for x in (-1, 0) for y in (-1, 0)}
+        mover = building_move.BuildingMoves([{"ring": ring}], grid, np.zeros((100, 100), bool), 50, 50, 1)
+        dx, dy = mover.move(0, (spec["A"], 8))
+        self.assertEqual(dy, 0)
+        spec["base_shift"] = {0: dx}
+        moved = worship.solids(spec)[0][0]
+        self.assertGreater(min(x for x, _ in moved), -2)
+        np.testing.assert_allclose(moved, np.array(ring) + (dx, dy))
+
     def test_building_move_respects_neighbours_and_water(self):
         ring = [(-5, 2), (5, 2), (5, 8), (-5, 8)]
         neighbour = [(-20, 8.1), (20, 8.1), (20, 30), (-20, 30)]
@@ -236,6 +306,22 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertAlmostEqual(device["supports"][0][0], -controls["signals"][0][9])
         self.assertAlmostEqual(device["supports"][0][0], device["supports"][1][0])
 
+    def test_gantry_moves_upstream_to_clear_finished_asphalt(self):
+        import zlib
+        edges = [edge(0, 1, (20, 20), (100, 20), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 2, (100, 20), (180, 20), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 3, (100, 20), (100, 80), w=6.5, lanes=2, ow=True, cls="tertiary")]
+        surface = np.zeros((600, 600), np.uint8)
+        surface[:, 176:202] = 6
+        controls = {"signals": [], "heads": [], "crossings": [], "surface_tiles": [((0, 0), zlib.compress(surface))]}
+        with patch.object(road_controls, "plan_lights", return_value=({1}, {1: 1})), patch.object(
+                road_controls, "draw_gantry") as draw, patch.object(road_controls, "_bake"):
+            road_controls.build(edges, [], controls, None, None, None, None, lambda x, y: True)
+        a, b = draw.call_args.args[1]["supports"]
+        self.assertAlmostEqual(a[0], b[0])
+        self.assertLess(a[0], 88)
+        self.assertAlmostEqual(a[0], 100 - controls["signals"][0][9])
+
     def test_signal_spacing_follows_the_same_direction_across_graph_edges(self):
         from collections import defaultdict
         edges = [edge(0, 1, (-40, 0), (0, 0), ow=True),
@@ -250,6 +336,20 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertFalse(road_controls.nearby_stop(edges, inc, {(1, -1): [20], (2, 1): [5]}, 0, 1, 20))
         self.assertFalse(road_controls.nearby_stop(edges, inc, {(1, 1): [30]}, 0, 1, 20))
 
+    def test_gantry_audit_checks_tile_and_city_heads_across_splits(self):
+        from network_audit import gantry_faults
+        edges = [edge(i, i + 1, (i * 40, 0), (i * 40 + 40, 0), ow=True, lanes=2) for i in range(2)]
+        signals = [(i, i, 1, 0, 0, 0, 0, 0, 0, 10) for i in range(2)]
+        heads = [(0, 0, 30, 0, 5.1, -1, 0), (1, (1, 1), 70, 0, 5.1, -1, 0)]
+        props = dict(signals=signals, signal_heads=heads)
+        self.assertIn("gantry spacing < 50 m", gantry_faults(edges, props))
+        heads.pop()
+        self.assertIn("gantry missing at multi-lane signal", gantry_faults(edges, props))
+        signals.pop()
+        self.assertFalse(gantry_faults(edges, props))
+        heads.append((0, 0, 31, 3, 5.1, -1, 0))
+        self.assertIn("gantry heads outside perpendicular span", gantry_faults(edges, props))
+
     def test_baked_kerb_uses_the_pavement_polygon_and_keeps_its_asphalt_hole(self):
         import zlib
         from PIL import Image
@@ -259,8 +359,11 @@ class RoadNetworkTests(unittest.TestCase):
         mesh.surface_origin = (0, 0)
         mesh.poly(box(2, 2, 8, 8), 0, (57, 61, 66))
         mesh.poly(box(0, 0, 10, 10).difference(box(2, 2, 8, 8)), 0.145, (181, 175, 161))
+        mesh.poly(box(15, 15, 17, 17), 0.290, (203, 197, 181))
         world = World.__new__(World)
         world.road_surface_tiles = {(0, 0): zlib.compress(mesh.surface.tobytes())}
+        self.assertEqual(world._road_surface_height(16, 16), 35)
+        self.assertTrue(world.kerb(16, 16))
         self.assertEqual(world._road_surface_height(5, 5), 6)
         self.assertFalse(world.kerb(5, 5))
         self.assertEqual(world._road_surface_height(1, 1), 20)

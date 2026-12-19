@@ -289,7 +289,8 @@ def minarets(spec):
     hm = spec.get("minaret") or min(45.0, max(16.0, 2.8 * E))
     rm = min(1.8, max(1.0, 0.06 * S + 0.7))
     sides = (1, -1) if spec.get("minarets", 1) > 1 else (1,)
-    return [(sg * (W / 2 + rm + 0.25), a_h + rm + 0.4, rm, hm) for sg in sides]
+    return [(sg * (W / 2 + rm + 0.25), a_h + rm + 0.4 + spec.get("base_shift", {}).get(i, 0), rm, hm)
+            for i, sg in enumerate(sides)]
 
 
 def solids(spec):

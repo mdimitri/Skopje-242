@@ -243,7 +243,7 @@ def slip_sidewalk_curves(edges, node_arms, road_edges):
 
 
 def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
-    """Taper a single-lane change on a straight continuation or at a bridge mouth."""
+    """Blend lane changes along a continuous 25–50 m road corridor."""
     profiles = {}
     for hits in node_arms.values():
         if not 2 <= len(hits) <= 3 or not bounds.covers(Point(hits[0][0])):
@@ -266,11 +266,12 @@ def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
         bridge_pair = bool(ta.get("_candidate_bridge")) != bool(tb.get("_candidate_bridge"))
         same_class = a.section["cls"].replace("_link", "") == b.section["cls"].replace("_link", "")
         oneway_pair = bool(a.section["ow"]) and bool(b.section["ow"])
-        if (not (same_name or (bridge_pair and (same_ref or same_class)))
+        unnamed_pair = same_class and len(hits) == 2 and not (ta.get("name") or tb.get("name"))
+        if (not (same_name or same_ref or unnamed_pair or (bridge_pair and same_class))
                 or bool(a.section["ow"]) != bool(b.section["ow"])
                 or (oneway_pair and narrow.at_end == wide.at_end) or narrow.outward @ wide.outward > -0.94
                 or b.section["lanes"] - a.section["lanes"] not in (1, 2) or b.id in profiles
-                or b.section.get("lane_taper")):
+                or b.section.get("lane_taper") or b.section.get("tapers")):
             continue
         extra = b.section["w"] - a.section["w"] - branch_lanes * b.section["w"] / b.section["lanes"]
         if not 2 <= extra <= 7:
@@ -290,7 +291,7 @@ def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
             if cur_far is None or nxt_arm is None or nxt_arm.edge.id in seen_ids:
                 break
             ne = nxt_arm.edge
-            if (ne.id in profiles or ne.section.get("lane_taper")
+            if (ne.id in profiles or ne.section.get("lane_taper") or ne.section.get("tapers")
                     or bool(ne.section["ow"]) != bool(b.section["ow"])
                     or ne.section["lanes"] != b.section["lanes"]
                     or abs(ne.section["w"] - b.section["w"]) > 0.15
@@ -301,17 +302,27 @@ def lane_transition_profiles(node_arms, tags_by_edge, bounds, layout):
             avail += ne.line.length
             seen_ids.add(ne.id)
             cur_edge, cur_at_end = ne, nxt_arm.at_end
-        if avail < 7.0:
-            continue
-        total_len = min(50.0, avail - 1.0)
+        # A short wide approach can share the same smoothstep with its
+        # receiving road. Do not extend through a fork or a second transition.
+        total_len = min(50.0, max(25.0, avail - 1.0))
+        borrowed = max(0.0, total_len - avail)
+        if borrowed:
+            if (len(hits) != 2 or bridge_pair or a.line.length < borrowed
+                    or a.section.get("tapers") or a.section.get("lane_taper")):
+                layout.setdefault("short_transitions", []).append([a.id, b.id, avail])
+                continue
+            end = "end" if narrow.at_end else "start"
+            entry = [end, total_len, -extra / 2, extra / 2, -avail]
+            a.section.setdefault("tapers", []).append(entry)
+            layout.setdefault("tapers", {}).setdefault(str(a.id), []).append(entry)
         turns = lane_turns(b.section)
         side = "right" if turns and any(t.endswith("right") for t in turns[-1]) and not (
             turns[0] and any(t.endswith("left") for t in turns[0])) else "left"
         if not oneway_pair or b.section["lanes"] - a.section["lanes"] - branch_lanes == 2:
             side = "both"
-        elapsed = 0.0
+        elapsed = borrowed
         for seg, seg_end in chain:
-            if elapsed >= total_len - 0.5:
+            if elapsed >= total_len:
                 break
             entry = [seg_end, total_len, extra / 2, -extra / 2] if elapsed == 0.0 else [seg_end, total_len, extra / 2, -extra / 2, -elapsed]
             seg.section.setdefault("tapers", []).append(entry)

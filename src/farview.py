@@ -74,6 +74,7 @@ class FarView:
             except Exception as e:  # noqa: BLE001 - untextured blocks rather than no far view
                 print(f"[farview] texture copy failed: {e}")
         self.models = OrderedDict()              # chunk key -> (blocks, trees), each a Model or None
+        self._partial = {}                       # models uploaded for unfinished chunks
         self._jobs = {}                          # chunk key -> future of _arrays
         self._ex = ThreadPoolExecutor(1, "far-prep")
         self.shader = None
@@ -100,6 +101,9 @@ class FarView:
         self._ex.shutdown(cancel_futures=True)
         if self.captures is not None:
             self.captures.close()
+        for pair in self._partial.values():
+            self._free(pair)
+        self._partial.clear()
         for pair in self.models.values():
             self._free(pair)
         self.models.clear()
@@ -163,15 +167,18 @@ class FarView:
         """Uploads what the thread finished and hands it the next missing keys, most wanted first."""
         t0 = time.perf_counter()
         for key in [k for k, j in self._jobs.items() if j.done()]:
-            pair = []
-            for arrays in self._jobs.pop(key).result():
+            pair = self._partial.setdefault(key, [])
+            for arrays in self._jobs[key].result()[len(pair):]:
                 m = gl3d.make_model(*arrays) if arrays is not None else None
                 if m is not None:
                     m.materials[0].shader = self.shader
                     if self.tex is not None:
                         gl3d.set_texture(m, self.tex)
                 pair.append(m)
-            self.models[key] = tuple(pair)
+                if len(pair) < 2 and (time.perf_counter() - t0) * 1000 >= budget_ms:
+                    return
+            self.models[key] = tuple(self._partial.pop(key))
+            del self._jobs[key]
             if (time.perf_counter() - t0) * 1000 > budget_ms:
                 break
         for key in order:

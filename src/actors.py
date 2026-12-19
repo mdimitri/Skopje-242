@@ -4029,6 +4029,24 @@ class Traffic:
         return all(self._path_clear(c, [(px, py, ph, 0.0)], escaping=True, section=old, track_blocker=True)
                    for old, (px, py, ph, _, _) in zip(parts(c), parts(probe)))
 
+    def _surface_room(self, c, x, y, h, avoiding):
+        """Keep the body on asphalt. During avoidance at least 30% of its
+        width must remain on the road, and the rest can only use pavement."""
+        surface = self.w._road_surface_height
+        centre = surface(x, y)
+        if centre is None:  # no tile here
+            return True
+        half = vehicles.HALF_W[c.kind]
+        dx, dy = -math.sin(h) * half, math.cos(h) * half
+        if not avoiding:
+            return centre == 6 and surface(x + dx, y + dy) == 6 and surface(x - dx, y - dy) == 6
+        if centre not in (6, 20, 22):
+            return False
+        for sign in (-1, 1):
+            if surface(x + sign * dx, y + sign * dy) not in (6, 20, 22):
+                return False
+        return centre == 6 or any(surface(x + f * dx, y + f * dy) == 6 for f in (-0.4, 0.4))
+
     def _road_clear(self, c, x, y, h):
         surface = getattr(self.w, "surface", None)
         kerb = getattr(self.w, "kerb", None)
@@ -5942,6 +5960,17 @@ class Traffic:
                 tx, ty, _th = self._corner_target(c, e, la)
             else:
                 tx, ty, _th = self._target(c, e, la)
+            check_surface = (getattr(self.w, "road_surface_tiles", None) and not e["bridge"]
+                             and not e.get("tunnel") and c.stn is None)
+            avoiding = tight or abs(c.avoid) > 0.3 or abs(c.yld) > 0.1
+            if check_surface:
+                # If the current course reaches a kerb, aim closer along the
+                # lane instead of cutting across the inside of a tight bend.
+                look = min(la, 1.0 + c.v * 0.45)
+                if not self._surface_room(c, c.x + look * math.cos(c.h), c.y + look * math.sin(c.h), c.h, avoiding):
+                    vlim = min(vlim, 3.0)
+                    if c.s + look < L and not avoiding:
+                        tx, ty, _th = self._ref(e, c.d, c.s + look, c.lane)
             err = (math.atan2(ty - c.y, tx - c.x) - c.h + math.pi) % (2 * math.pi) - math.pi
             vlim = min(vlim, max(2.0, math.sqrt(3.0 * la / max(2.0 * math.sin(min(abs(err), 1.5708)), 0.02))))
             if tight and abs(c.yld) < 0.1:
@@ -6096,6 +6125,13 @@ class Traffic:
                             if (zone is not None and zone not in retreating and not at_red and c.cool <= 0.0
                                     and c.stuck >= 2.2 and self._retreat_in_box(c)):
                                 retreating.add(zone)
+                if (check_surface and c.v > 0 and not self._surface_room(c, x, y, heading, avoiding)
+                        and self._surface_room(c, c.x, c.y, c.h, avoiding)):
+                    x, y, heading = c.x, c.y, c.h
+                    c.v, c.braking, blocked_step = 0.0, True, True
+                    c.stuck += dt
+                    if c.stuck > 2.2 and not at_red and c.cool <= 0 and c.kind not in vehicles.ARTICULATED:
+                        self._request_reverse(c, c.lane)
                 road_h = self._ref(e, c.d, c.s, 0.0)[2]
                 c.s += max(0.0, (x - c.x) * math.cos(road_h) + (y - c.y) * math.sin(road_h))
                 if L - c.s < 10.0:                                  # a car swinging round a tight corner is turned away from the road by the time it is

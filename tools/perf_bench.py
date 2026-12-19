@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.append(os.path.join(ROOT, "tools"))
 
 ap = argparse.ArgumentParser()
+ap.add_argument("--world", default=os.path.join(ROOT, "data", "cache", "world"))
 ap.add_argument("--res", default="1920x1080", help="internal render resolution (e.g. 1920x1080 or 3840x2160)")
 ap.add_argument("--view", default="chase", choices=("chase", "top", "inside"), help="3rd-person chase, top-down, or in-car cockpit view")
 ap.add_argument("--mode", default="car", choices=("car", "foot"))
@@ -49,7 +50,7 @@ a = ap.parse_args()
 
 rw, rh = (int(v) for v in a.res.lower().split("x"))
 
-game = ["main.py", "--test", "30000", "--world", os.path.join(ROOT, "data", "cache", "world"), "--hour", "17.5"]
+game = ["main.py", "--test", "30000", "--world", os.path.abspath(a.world), "--hour", "17.5"]
 os.environ["SK242_PERF_KEEP_MODE"] = "1"
 if a.view == "inside":
     os.environ["SK242_TEST_COCKPIT"] = "1"
@@ -648,6 +649,11 @@ except SystemExit as exc:
     exit_code = exc.code or 0
 finally:
     _hw_stop.set()
+    # The measured window exits from end_drawing before main's shutdown.
+    import modelpool
+    modelpool.stop()
+    if getattr(sim_ref[0], "tproc", None) is not None:
+        sim_ref[0].tproc.stop()
     if prof:
         prof.disable()
 

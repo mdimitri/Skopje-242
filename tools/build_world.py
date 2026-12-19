@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 99
+VERSION = 100
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2028,6 +2028,9 @@ def main():
     del lakes, ld
 
     stage("bmesh", data=("roads.json",))
+    roads = __import__("ramps").extend_to_banks(roads, T)         # bridge ends that stop down in the cut they span
+    roads = __import__("ramps").detach_low_joins(roads)           # a side road joining a bridge mid-span: stops short of it
+    connect_roads(roads)
     # ---- building meshes, now that the ground under them is known ------------------------------
     import roads3d as _r3
     candidate_roads = True
@@ -2036,17 +2039,35 @@ def main():
     if candidate_roads:
         import roads_candidate
         with open(os.path.join(a.src, "roads.json"), encoding="utf-8") as stream:
-            candidate_sections = roads_candidate.osm_sections(json.load(stream)["elements"])[0]
+            road_input = json.load(stream)["elements"]
+            candidate_sections = roads_candidate.osm_sections(road_input)[0]
     binfo = []
     building_lods = []
     building_counts = {mk: sum(len(p) for p in blocks[0]) for mk, blocks in mesh.d.items()}
     bgrid = seg_grid([(a_[0], a_[1], b_[0], b_[1], candidate_sections.get(rd["id"], rd)["w"] / 2 + roads3d_SW + 0.1) for rd in roads
                       if rd["drive"] and not rd["bridge"] and not rd.get("tunnel") and rd["cls"] not in ("footway", "path", "steps", "cycleway", "pedestrian")
                       for a_, b_ in zip(rd["pts"], rd["pts"][1:])])
+    for cell_, segments_ in seg_grid(roads_candidate.building_corridors(road_input, roads3d_SW + 0.1)).items():
+        bgrid.setdefault(cell_, []).extend(segments_)
+    del road_input
     bmap = {id(b_["ring"]): b_ for b_ in buildings}
     import building_move
     mover = building_move.BuildingMoves(buildings, bgrid, water_a, HX, HY, CELL)
     building_index = {id(b_): i for i, b_ in enumerate(buildings)}
+    for item_ in pending:
+        ws_ = (item_[-1] or {}).get("worship")
+        if not ws_ or ws_["k"] != "mosque":
+            continue
+        # The map stage stores each detached base immediately after its hall.
+        hall_ = building_index[id(bmap[id(item_[2])])]
+        for j_, (_, station_, radius_, _) in enumerate(worship.minarets(ws_)):
+            idx_ = hall_ + j_ + 1
+            shift_ = mover.move(idx_, (ws_["A"], ws_["L"] / 2 - station_ - radius_))
+            if shift_:
+                ws_.setdefault("base_shift", {})[j_] = math.hypot(*shift_)
+                base_ = worship.solids(ws_)[j_][0]
+                v_, tri_ = triangulate(base_, [])
+                buildings[idx_].update(ring=base_, v=v_, tri=tri_, bb=mover.bounds[idx_])
     n_clip = n_drop = n_moved = 0
     jobs_ = []
     for (key, mat, outer, holes, verts, tri, h, wallc, roofc, ar, small, rooftop, fit) in each(pending, "building meshes on terrain", feed=("bmesh", None, lambda it: list(it[2][0]))):
@@ -2067,13 +2088,14 @@ def main():
                 o2 = outer
                 n_moved += 1
         if o2 is not outer:
+            o2, holes = mover.clip(outer, holes)
             n_clip += 1
             tri2 = None
             if len(o2) >= 3 and abs(shoelace(o2)) >= 8:
                 if shoelace(o2) < 0:
                     o2 = o2[::-1]
                 try:
-                    v2, tri2 = triangulate(o2, [])
+                    v2, tri2 = triangulate(o2, holes)
                 except Exception:  # noqa: BLE001
                     tri2 = None
             if not tri2:
@@ -2081,7 +2103,7 @@ def main():
                 if bi_:
                     bi_["tri"], bi_["v"], bi_["area"] = [], [], 0.0
                 continue
-            outer, holes, verts, tri, ar = o2, [], v2, tri2, abs(shoelace(o2))
+            outer, verts, tri, ar = o2, v2, tri2, abs(shoelace(o2))
             if bi_:
                 xs_ = [p[0] for p in o2]
                 ys_ = [p[1] for p in o2]
@@ -2152,9 +2174,6 @@ def main():
     stage("graph", data=("map_pois.json", "bus_stops.json", "roads.json"))
     phase("graph")
 
-    roads = __import__("ramps").extend_to_banks(roads, T)         # bridge ends that stop down in the cut they span
-    roads = __import__("ramps").detach_low_joins(roads)           # a side road joining a bridge mid-span: stops short of it
-    connect_roads(roads)
     try:                                                        # round 29: trampled desire-line paths over open ground
         import footpaths
         worn = footpaths.generate(roads, buildings, bld, surf, rails, [q for q in _read_list(os.path.join(a.src, "map_pois.json")) if len(q) == 4],

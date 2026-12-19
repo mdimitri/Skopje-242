@@ -35,12 +35,36 @@ class BuildingMoves:
             draw.polygon(pixels(hole.coords), fill=0)
         return bool(np.any(np.asarray(mask) & water))
 
-    def move(self, index):
+    def clip(self, ring, holes):
+        """Cut the footprint against all adjacent corridors at once. Pushing
+        each vertex separately can pull an edge back across a second road."""
+        shape = Polygon(ring, holes)
+        if not shape.is_valid:
+            shape = shape.buffer(0)
+        x0, y0, x1, y1 = shape.bounds
+        segments = set()
+        for gx in range(math.floor(x0 / 30), math.floor(x1 / 30) + 1):
+            for gy in range(math.floor(y0 / 30), math.floor(y1 / 30) + 1):
+                segments.update(self.road_grid.get((gx, gy), ()))
+        cuts = [LineString([(a, b), (c, d)]).buffer(r + 0.05) for a, b, c, d, r in sorted(segments)
+                if LineString([(a, b), (c, d)]).distance(shape) <= r]
+        if not cuts:
+            return ring, holes
+        remaining = shape.difference(unary_union(cuts))
+        parts = [p for p in shapely.get_parts(remaining) if p.geom_type == "Polygon" and not p.is_empty]
+        if not parts:
+            return [], []
+        part = max(parts, key=lambda p: p.area)
+        return list(part.exterior.coords)[:-1], [list(h.coords)[:-1] for h in part.interiors]
+
+    def move(self, index, along=None):
         original = self.shapes[index]
         if not original.is_valid or original.is_empty:
             return None
         x0, y0, x1, y1 = original.bounds
         reach = max(x1 - x0, y1 - y0) * 0.5
+        if along:
+            reach = along[1]
         if reach < 0.5:
             return None
         segments = set()
@@ -58,6 +82,9 @@ class BuildingMoves:
         coords = list(original.exterior.coords)
         limits = [(max(x * dx + y * dy for x, y in coords) - min(x * dx + y * dy for x, y in coords)) / 2
                   for dx, dy in dirs]
+        if along:
+            # A generated minaret can slide along the side of its hall.
+            dirs, limits = [along[0]], [reach]
         for step in range(1, math.ceil(max(limits) * 2) + 1):
             distance = step * 0.5
             for (dx, dy), limit in zip(dirs, limits):

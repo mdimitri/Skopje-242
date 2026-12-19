@@ -386,6 +386,11 @@ def approach_paint(edge, begin, end):
                 fading = (index in (1, n - 1) if side == "both" else index == (1 if side == "left" else n - 1))
                 if fading:
                     distance = stations if end_name == "start" else edge.line.length - stations
+                    for end, span, _, _, *hold in section.get("tapers", ()):
+                        if end == end_name:
+                            length = span
+                            distance = distance - (hold[0] if hold else 0)
+                            break
                     paint_stations = stations[distance >= length * 0.33]
             if len(paint_stations) > 1:
                 shifted = edge.trace(0.5 + offset / section["w"], paint_stations, lane_aligned=True)
@@ -727,7 +732,7 @@ def place_traffic_furniture(edges, layout, asphalt, landings, report=None):
         except ValueError:
             supports = [None]
         else:
-            supports = [next((position for inset in (0.75, 1.05, 1.4, 1.85, 2.55, 3.05)
+            supports = [next((position for inset in (0.75, 1.05, 1.4, 1.85, 2.55, 3.05, 4.05, 5.05, 6.05)
                               if clear(position := p + right * (lateral + side * inset))), None)
                         for lateral, side in ((lo, -1), (hi, 1))]
         if all(point is not None for point in supports):
@@ -902,6 +907,18 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
     grass = median_landscape(by_id, layout, greens, asphalt, bounds, reserved)
     if inferred and not preview:
         grass = grass.intersection(divider.union(refuges))
+    # Keep pedestrian refuges at sidewalk height. Only the longitudinal
+    # divider rises twice as high. Never cover a crossing or its ramp.
+    median = divider if inferred else protected_median(by_id, layout, asphalt, bounds)
+    planted = Polygon()
+    if not median.is_empty:
+        # Tile edges can contribute isolated lines and points. Only area
+        # features cut a hole in the raised divider.
+        mask = polygonal(unary_union([asphalt, pavement, landings, cut_throughs, paths]))
+        median = polygonal(median.difference(mask))
+        grass = polygonal(grass)
+        planted = polygonal(median.intersection(grass))
+        grass = grass.difference(median)
     marks = []
     junction_zone = junction_mouth_zone(edges, layout, asphalt)
     clear = {}
@@ -944,7 +961,10 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
     mesh.poly(asphalt, 0, (57, 61, 66))
     mesh.prism(grass, -0.065, 0.125, (111, 137, 82), (155, 150, 129))
     mesh.prism(pavement, -0.065, 0.145, (181, 175, 161), (143, 139, 128))
-    mesh.prism(curb, -0.065, 0.155, (203, 197, 181), (154, 148, 136))
+    mesh.prism(curb.difference(median) if not median.is_empty else curb, -0.065, 0.155, (203, 197, 181), (154, 148, 136))
+    if not median.is_empty:
+        mesh.prism(median.difference(planted), -0.065, 0.290, (203, 197, 181), (154, 148, 136))
+        mesh.prism(planted, -0.065, 0.290, (111, 137, 82), (155, 150, 129))
     mesh.prism(paths, -0.065, 0.145, (164, 157, 143), (136, 131, 121))
     mesh.poly(landings, lambda x, y: 0.145 * np.minimum(1, shapely.distance(asphalt, shapely.points(x, y)) / 1.35),
               (181, 175, 161))
@@ -970,6 +990,6 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
             conflicts.append([a["id"], b["id"]])
     pedestrian = {"sidewalks": mapping(pavement), "footpath_links": mapping(paths),
                   "crossing_landings": mapping(landings.union(cut_throughs)), "crosswalks": mapping(crossings),
-                  "median_cut_throughs": mapping(cut_throughs),
+                  "medians": mapping(median), "median_cut_throughs": mapping(cut_throughs),
                   "non_walkable_curbs": mapping(curb)}
     return mesh, routes, conflicts, asphalt, furniture, pedestrian

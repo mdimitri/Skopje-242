@@ -53,6 +53,27 @@ def osm_sections(elements):
     return sections, raw_ways, node_uses
 
 
+def building_corridors(elements, clearance):
+    """Match the ground compiler's split points and rounded bends, including
+    ground ways omitted from the traffic graph. Leave grade separations alone."""
+    ways = [e for e in elements if e.get("type") == "way"
+            and e.get("tags", {}).get("highway", "").removesuffix("_link") in DRIVE
+            and at_grade(e["tags"]) and len(e.get("geometry", ())) >= 2
+            and len(e["geometry"]) == len(e.get("nodes", ()))]
+    uses = Counter(n for way in ways for n in set(way["nodes"]))
+    pieces, _ = normalize_ways(ways, {n for n, count in uses.items() if count > 1})
+    for way in pieces:
+        points = _points(way)
+        points = [p for i, p in enumerate(points) if not i or p != points[i-1]]
+        if len(points) < 2:
+            continue
+        item = road_edge(way, points)
+        line = list(item.line.simplify(0.05).coords)
+        radius = item.section["w"] / 2 + clearance + 0.05
+        for a, b in zip(line, line[1:]):
+            yield (*a, *b, radius)
+
+
 def sync_graph_sections(edges, roads, elements):
     """Use the same OSM cross-sections for ground traffic, candidate asphalt and bridge decks."""
     sections, raw_ways, node_uses = osm_sections(elements)
@@ -100,14 +121,19 @@ def sync_graph_sections(edges, roads, elements):
                 for a, b in zip(points, points[1:]):
                     cum.append(cum[-1] + math.dist(a, b))
                 edge["pts"], edge["cum"], edge["len"] = points, cum, cum[-1]
-            if item.id in profiles and error < 3 and finish > start and edge["len"] > 0:
-                end, length, side = profiles[item.id]
+            if item.section.get("tapers") and error < 3 and finish > start and edge["len"] > 0:
+                end, length, amount, _, *hold = item.section["tapers"][-1]
+                # Fold the elapsed part of a multi-way taper into the station
+                # origin so runtime half_width evaluates the very same curve.
+                elapsed = -hold[0] if hold else 0.0
                 distance = start if end == "start" else item.line.length - finish
-                if distance < length:
-                    amount = item.section["tapers"][-1][2]
-                    edge["candidate_taper"] = (end, length, start, (finish - start) / edge["len"], item.line.length, amount)
+                if distance + elapsed < length:
+                    origin = start + (elapsed if end == "start" else 0)
+                    total = item.line.length + (elapsed if end == "end" else 0)
+                    edge["candidate_taper"] = (end, length, origin, (finish - start) / edge["len"], total, amount)
                     edge["taper"] = (None, None)
-                    edge["lane_taper"] = (end, length, side)
+                    if item.id in profiles:
+                        edge["lane_taper"] = tuple(profiles[item.id])
         count += 1
     return count
 
@@ -131,7 +157,7 @@ class TileMesh(Mesh):
         for part in polys(shape):
             clipped = part.intersection(self.bounds)
             super().poly(clipped, y, col, lit)
-            if hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155)):
+            if hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155, 0.290)):
                 height = None if callable(y) else round((y + 0.06) * 100)
                 ox, oy = self.surface_origin
                 def pixels(ring):

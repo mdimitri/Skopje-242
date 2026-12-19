@@ -219,7 +219,7 @@ class Captures:
             out.append((mat, [np.array(a[start:start+count]) for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
         return out
 
-    def _capture(self, key, group):
+    def _capture(self, key, group, deadline):
         """One step of the group's next building: upload its triangles, or draw its pictures. False while they are still being read."""
         row = group["done"]
         lo, hi, _ = group["records"][row]
@@ -236,11 +236,16 @@ class Captures:
             if row + 1 < len(group["records"]):
                 group["job"] = self._ex.submit(self._arrays, key, group["records"][row + 1])
             models = group["cur"] = []
-            for mat, arrays in job.result():
+            group["uploads"] = iter(job.result())
+        if "uploads" in group:
+            for mat, arrays in group["uploads"]:
                 m = gl3d.make_model(*arrays)
                 if m is not None:
                     gl3d.set_texture(m, self.textures.get(NAMES[mat]) or self.textures["A"])
                     models.append((mat, m))
+                if time.perf_counter() >= deadline:
+                    return True
+            del group["uploads"]
             return True
         half, far = float(scale) * 0.5, max(100.0, float(scale) * 5.0)
         proj = rl.matrix_ortho(-half, half, -half, half, 0.1, far)
@@ -248,35 +253,40 @@ class Captures:
                             float(scale), rl.CAMERA_ORTHOGRAPHIC) for forward, _, up in VIEWS]
         self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
         rl.set_shader_value(self.windows, self.wloc_wc, self._c_vec3, rl.SHADER_UNIFORM_VEC3)
-        try:
-            for night, atlas in enumerate(group["atlases"]):
-                rl.begin_texture_mode(self.tile)
-                rl.clear_background(rl.BLANK)
-                for face, cam in enumerate(cams):
-                    rl.begin_mode_3d(cam)
-                    rl.rl_set_matrix_projection(proj)
-                    rl.rl_viewport(face*SIZE, 0, SIZE, SIZE)
-                    rl.rl_disable_backface_culling()
-                    for mat, m in models:
-                        material = m.materials[0]
-                        if night:
-                            # Non-window materials still write depth and occlude windows behind them.
-                            self._saved_sh[0] = material.shader
-                            material.shader = self.windows
-                            self._c_flt[0] = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
-                            rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
-                        RL.DrawMesh(m.meshes[0], material, self._ident)
-                        if night:
-                            material.shader = self._saved_sh[0]
-                    rl.end_mode_3d()
-                rl.end_texture_mode()
-                rl.begin_texture_mode(atlas)
-                rl.draw_texture_rec(self.tile.texture, rl.Rectangle(0,0,SIZE*len(VIEWS),-SIZE), rl.Vector2(0,row*SIZE), rl.WHITE)
-                rl.end_texture_mode()
-        finally:
-            for _, m in models:
-                gl3d.free_model(m)
-            group["cur"] = None
+        # Yield between daylight and emission passes without exposing a
+        # half-built group. Each pass owns the scratch tile until it is copied.
+        night = group.get("pass", 0)
+        atlas = group["atlases"][night]
+        rl.begin_texture_mode(self.tile)
+        rl.clear_background(rl.BLANK)
+        for face, cam in enumerate(cams):
+            rl.begin_mode_3d(cam)
+            rl.rl_set_matrix_projection(proj)
+            rl.rl_viewport(face*SIZE, 0, SIZE, SIZE)
+            rl.rl_disable_backface_culling()
+            for mat, m in models:
+                material = m.materials[0]
+                if night:
+                    # Non-window materials still write depth and occlude windows behind them.
+                    self._saved_sh[0] = material.shader
+                    material.shader = self.windows
+                    self._c_flt[0] = 0.0 if mat in SKIP_MATS else 1.0 / 1.1  # store emission without clipping its peak
+                    rl.set_shader_value(self.windows, self.wloc_wglow, self._c_flt, rl.SHADER_UNIFORM_FLOAT)
+                RL.DrawMesh(m.meshes[0], material, self._ident)
+                if night:
+                    material.shader = self._saved_sh[0]
+            rl.end_mode_3d()
+        rl.end_texture_mode()
+        rl.begin_texture_mode(atlas)
+        rl.draw_texture_rec(self.tile.texture, rl.Rectangle(0,0,SIZE*len(VIEWS),-SIZE), rl.Vector2(0,row*SIZE), rl.WHITE)
+        rl.end_texture_mode()
+        if not night:
+            group["pass"] = 1
+            return True
+        del group["pass"]
+        for _, m in models:
+            gl3d.free_model(m)
+        group["cur"] = None
         group["done"] += 1
         if group["done"] == len(group["records"]):
             for rt in group["atlases"]:
@@ -332,7 +342,7 @@ class Captures:
                     g = groups[(key, start)] = self._new(records[start:start + GROUP])
                 idle = False
                 while not g["models"] and time.perf_counter() < deadline:
-                    if not self._capture(key, g):
+                    if not self._capture(key, g, deadline):
                         waiting += 1                               # its triangles are being read: go on with the next group
                         break
                 now = time.perf_counter()

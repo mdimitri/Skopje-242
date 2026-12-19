@@ -297,7 +297,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         gc.freeze()                                       # as the game does (main.py): a full collection of the world's objects stalled a tick for 0.2-1 s
         gc.set_threshold(50000, 10, 10)
         conn.send(("ready", os.getpid()))
-        if w._hedge is not None:
+        if w._hedge is not None and not w.road_surface_tiles:
             threading.Thread(target=w._hgrid.warm, args=(*w.spawn[:2], threading.Event()), daemon=True).start()
     except Exception:  # noqa: BLE001
         conn.send(("err", traceback.format_exc()))
@@ -526,7 +526,7 @@ class _W:
         self.tx = queue.Queue()             # frame messages: written to the pipe by a thread, so a worker that is slow to wake never blocks the frame
         self.tx_err = None
         threading.Thread(target=self._pump, daemon=True, name="sk242-traffic-tx").start()
-        self.stash = None                   # a frame reply read early by inspect()
+        self.stash = None                   # complete frame reply, decoded by the pipe thread
         self.pokes = []
         self.ms = 0.0
 
@@ -537,6 +537,10 @@ class _W:
             try:
                 if self.tx_err is None:
                     self.conn.send(None if msg is _STOP else msg)
+                    if msg is not _STOP:
+                        # poll() can be true with only part of a large message
+                        # available. Receive and decode it away from the frame.
+                        self.stash = self.conn.recv()
             except Exception as e:  # noqa: BLE001
                 self.tx_err = e
             finally:
@@ -712,9 +716,9 @@ class TrafficProc:
         out = None
         try:
             for w in self.ws:
-                if self.pending and w.stash is None:
-                    w.stash = w.conn.recv()                   # the frame reply goes first; step() takes it from here later
-                w.tx.join()
+                w.tx.join()                                  # the pipe thread owns the pending frame reply
+                if w.tx_err is not None:
+                    raise OSError(str(w.tx_err))
                 w.conn.send({"inspect": req})
                 r = w.conn.recv()
                 if r[0] != "insp":
@@ -761,6 +765,7 @@ class TrafficProc:
         self.pown.clear()
         self.pproxy.clear()
         for w in self.ws:
+            w.tx.put(_STOP)
             try:
                 w.conn.close()
             except OSError:
@@ -876,11 +881,11 @@ class TrafficProc:
             if now_ - self.sent_at < DISPATCH_MIN_S and self.dt_acc + dt < MAX_CATCHUP:
                 ready = False
             else:
-                try:
-                    ready = all(w.stash is not None or w.conn.poll() for w in ws)
-                except (EOFError, OSError) as e:
-                    self._fail(f"poll failed: {e!r}")
-                    return False
+                for w in ws:
+                    if w.tx_err is not None:
+                        self._fail(f"frame transfer failed: {w.tx_err!r}")
+                        return False
+                ready = all(w.stash is not None for w in ws)
             if not ready:
                 self.wait_g += min(dt, 0.1)                      # game time that passed while waiting: a stall of the whole game (pause, loading, a sleeping PC) is not the worker's fault
                 if now_ - self.sent_at >= REPLY_TIMEOUT and self.wait_g >= REPLY_TIMEOUT:
@@ -957,13 +962,9 @@ class TrafficProc:
         if self.pending:                                          # the workers' answers to the last frame
             t0 = time.perf_counter()
             replies = []
-            try:
-                for w in ws:
-                    replies.append(w.stash if w.stash is not None else w.conn.recv())
-                    w.stash = None
-            except (EOFError, OSError) as e:
-                self._fail(f"receive failed: {e!r}")
-                return False
+            for w in ws:
+                replies.append(w.stash)
+                w.stash = None
             self.wait_ms = (time.perf_counter() - t0) * 1000.0
             self.pending = False
             for r in replies:

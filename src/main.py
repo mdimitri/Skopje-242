@@ -1322,7 +1322,7 @@ def main():
         workers.start()
     log("[game] ready")
     spk.go.set()
-    if world._hedge is not None:                           # the fine ground tiles round the city, while the menu is up
+    if world._hedge is not None and not world.road_surface_tiles:  # baked cities only need sparse fallback cells
         threading.Thread(target=world._hgrid.warm, args=(*world.spawn[:2], threading.Event()), daemon=True).start()
     if a.nomenu and loader.music is not None:
         loader.music.close()

@@ -29,6 +29,34 @@ def restriction(osm_id, from_way, via, to_way, kind, via_type="node"):
 
 
 class OsmInferenceTests(unittest.TestCase):
+    def test_asphalt_faces_up_and_preserves_a_hole_across_a_tile_seam(self):
+        from roads_candidate import TileMesh
+        from roads_designer import _split
+        import shapely
+        road = box(-145, -4, 145, 4).difference(box(-8, -1, 8, 1))
+        faces = []
+        for bounds in (box(-150, -150, 0, 150), box(0, -150, 150, 150)):
+            tile = TileMesh(bounds)
+            tile.poly(road, 0, (57, 61, 66))
+            xyz = np.asarray(tile.P, np.float32).reshape(-1, 3, 3)
+            xyz, _ = _split(xyz, np.zeros(len(xyz)), maxlen=14, rounds=4)
+            normals = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
+            self.assertTrue(np.all(normals[:, 1] > 0))
+            faces.extend(Polygon(t[:, ::2]) for t in xyz)
+        self.assertAlmostEqual(sum(t.area for t in faces), road.area, places=4)
+        self.assertLess(unary_union(faces).symmetric_difference(road).area, 1e-5)
+        if hasattr(shapely, "constrained_delaunay_triangles"):
+            self.assertLess(len(faces), 120)
+            self.assertLess(max(t.length ** 2 / t.area for t in faces), 100)
+
+    def test_paint_faces_up_above_asphalt(self):
+        from mesh import Mesh
+        mesh = Mesh()
+        mesh.poly(box(0, 0, 5, 0.1), 0.011, (255, 255, 255), lit=False)
+        xyz = np.asarray(mesh.P).reshape(-1, 3, 3)
+        self.assertTrue(np.all(xyz[:, :, 1] > 0))
+        self.assertTrue(np.all(np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])[:, 1] > 0))
+
     def infer(self, elements):
         self.layout = dict(version=1, name="Test", origin=(LAT0, LON0), radius=75)
         self.bounds = box(-75, -75, 75, 75)
@@ -57,9 +85,11 @@ class OsmInferenceTests(unittest.TestCase):
             way(102, [2, 3], [(0, 0), (35, 0)], name="Boulevard", lanes="2", oneway="yes"),
         ])
         wide, narrow = (next(edge for edge in self.edges if edge.id == way) for way in (101, 102))
-        self.assertAlmostEqual(np.diff(wide.cross_section(wide.line.length)).item(), narrow.section["w"])
+        self.assertAlmostEqual(np.diff(wide.cross_section(wide.line.length)).item(), np.diff(narrow.cross_section(0)).item())
         self.assertAlmostEqual(np.diff(wide.cross_section(0)).item(), wide.section["w"])
-        self.assertGreaterEqual(wide.section["tapers"][0][1], 10)
+        self.assertEqual(wide.section["tapers"][0][1], 25)
+        self.assertAlmostEqual(np.diff(narrow.cross_section(13.01)).item(), narrow.section["w"])
+        self.assertGreater(np.diff(narrow.cross_section(0)).item(), narrow.section["w"])
 
     def test_slip_merge_does_not_hide_additional_widening(self):
         self.infer([
@@ -192,8 +222,13 @@ class OsmInferenceTests(unittest.TestCase):
         self.assertEqual(self.layout["road_edges"], {"101": ["curb", "sidewalk"], "102": ["curb", "sidewalk"]})
         self.assertEqual(len(self.layout["median_corridors"]), 1)
         self.assertEqual([way for way, _ in self.layout["crossings"][0]], [101, 102])
-        *_, pedestrian = compile_scene(self.edges, self.layout, self.walks, self.greens, self.bounds)
-        self.assertGreater(shape(pedestrian["median_cut_throughs"]).area, 12)
+        mesh, *_, pedestrian = compile_scene(self.edges, self.layout, self.walks, self.greens, self.bounds)
+        cut = shape(pedestrian["median_cut_throughs"])
+        median = shape(pedestrian["medians"])
+        self.assertGreater(cut.area, 12)
+        self.assertGreater(median.area, 50)
+        self.assertAlmostEqual(median.intersection(cut).area, 0)
+        self.assertTrue(np.any(np.isclose(np.asarray(mesh.P)[:, 1], 2 * 0.145)))
 
 
 @unittest.skipUnless((ROOT / "data/osm/roads.json").exists(), "Requires the local Skopje OSM extract")
@@ -240,7 +275,10 @@ class SkopjeInferenceTests(unittest.TestCase):
                 finish = length if end == "start" else wide.line.length - length
                 self.assertGreater(length, 20)
                 self.assertLessEqual(length, 50)
-                self.assertAlmostEqual(np.diff(wide.cross_section(start)).item(), narrow.section["w"])
+                junction = wide.nodes[0 if end == "start" else -1]
+                station = 0 if narrow.nodes[0] == junction else narrow.line.length
+                self.assertGreaterEqual(wide.section["tapers"][0][1], 25)
+                self.assertAlmostEqual(np.diff(wide.cross_section(start)).item(), np.diff(narrow.cross_section(station)).item())
                 self.assertAlmostEqual(np.diff(wide.cross_section(finish)).item(), wide.section["w"])
                 self.assertEqual(wide.section["lanes"] - narrow.section["lanes"], 1)
                 _, _, _, asphalt, _, pedestrian = compile_scene(edges, layout, walks, greens, bounds, report)

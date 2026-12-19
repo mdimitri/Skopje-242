@@ -1,5 +1,6 @@
 """Apply the road candidate's signal hardware and controls across the city."""
 import math
+import zlib
 from collections import defaultdict
 
 import numpy as np
@@ -53,6 +54,27 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
     """Fill the gaps in the candidate plan using mapped lights and junction topology."""
     if not controls:
         return
+    # Check the final asphalt underneath candidate supports, including swept
+    # junctions and tapers outside the nominal lane mask.
+    tiles = dict(controls.get("surface_tiles", ()))
+    if tiles:
+        clear_nominal = clear
+        from functools import lru_cache
+
+        @lru_cache(maxsize=32)
+        def surface(key):
+            return zlib.decompress(tiles[key])
+
+        def clear(x, y):
+            if not clear_nominal(x, y):
+                return False
+            for dx, dy in ((0, 0), (0.2, 0), (-0.2, 0), (0, 0.2), (0, -0.2)):
+                tx, ix = divmod(math.floor((x + dx) * 2), 600)
+                ty, iy = divmod(math.floor((y + dy) * 2), 600)
+                if (tx, ty) in tiles and surface((tx, ty))[iy * 600 + ix] == 6:
+                    return False
+            return True
+
     inc = defaultdict(list)
     original_lines = {}
     for way in ways:
@@ -163,19 +185,29 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
             stop = max(0.35, zebra - 3.4)
             if nearby_stop(edges, inc, stops, ei, end, stop):
                 continue
+            count = lane_count(edge, direction)
+            gantry = None
+            if count >= 2:
+                # Move the stop line and gantry together, always upstream of
+                # the zebra. Recheck spacing along the directed through lane.
+                for back in (0, 1.5, 3, 4.5, 6, 9):
+                    at = stop - back
+                    if at < 0.35:
+                        break
+                    if back and nearby_stop(edges, inc, stops, ei, end, at):
+                        continue
+                    anchor, axis, normal = placement(line, at, original)
+                    supports = [next((pad for inset in (0.75, 1.05, 1.55, 2.05, 2.55, 3.05, 4.05, 5.05, 6.05, 7.05, 8.05, 9.05, 10.05, 11.05)
+                                      if clear(*(pad := anchor + normal * (side * (width / 2 + inset))))), None)
+                                for side in (-1, 1)]
+                    if all(p is not None for p in supports):
+                        stop, gantry = at, (anchor, axis, normal, supports)
+                        break
             point, heading, right = placement(line, stop, original)
             mesh = Mesh()
             stop_line = stroke(LineString([point + right * (lo + 0.2), point + right * (hi - 0.2)]), 0.34)
             if not len(zebra_index.query(stop_line, predicate="intersects")):
                 mesh.poly(stop_line, 0.011, PAINT, lit=False)
-            count = lane_count(edge, direction)
-            gantry = None
-            if count >= 2:
-                supports = [next((pad for inset in (0.75, 1.05, 1.55, 2.05, 2.55, 3.05)
-                                  if clear(*(pad := point + right * (side * (width / 2 + inset))))), None)
-                            for side in (-1, 1)]
-                if all(p is not None for p in supports):
-                    gantry = (point, heading, right, supports)
             if gantry:
                 anchor, heading, normal, supports = gantry
                 heads = [anchor + normal * (lo + (hi - lo) * (lane + 0.5) / count) for lane in range(count)]
@@ -191,7 +223,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                                 min(line.length - 0.35, stop + 3)):
                     anchor, signal_heading, normal = placement(line, station, original)
                     shoulders = (anchor + normal * (sign * (width / 2 + offset))
-                                 for sign in (1, -1) for offset in (1.05, 1.55, 2.05))
+                                 for sign in (1, -1) for offset in (1.05, 1.55, 2.05, 2.55, 3.05, 4.05))
                     side = next((p for p in shoulders if clear(*p)), None)
                     if side is not None:
                         break

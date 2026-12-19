@@ -70,6 +70,19 @@ class Mesh:
         for p in polys(merged(g)):
             if p.area < 1e-4:
                 continue
+            if y == 0 and col == (57, 61, 66) and hasattr(shapely, "constrained_delaunay_triangles"):
+                # Give long road edges regular stations before choosing diagonals.
+                # This avoids repeatedly bisecting thin triangle fans across a tile.
+                try:
+                    faces = shapely.constrained_delaunay_triangles(shapely.segmentize(p, 8.0))
+                    if abs(faces.area - p.area) <= 1e-7 * p.area:
+                        xz = shapely.get_coordinates(faces).reshape(-1, 4, 2)[:, :3]
+                        t = np.zeros((*xz.shape[:2], 3))
+                        t[:, :, ::2] = xz
+                        self.tris(t, col, lit)
+                        continue
+                except shapely.errors.GEOSException:
+                    pass  # fall back to earcut for numerically difficult outlines
             rings = [np.asarray(p.exterior.coords)[:-1]] + [np.asarray(r.coords)[:-1] for r in p.interiors]
             v = np.concatenate(rings).astype(np.float64)
             ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
@@ -77,7 +90,8 @@ class Mesh:
             if not len(idx):
                 continue
             height = np.broadcast_to(y(v[:, 0], v[:, 1]) if callable(y) else y, len(v))
-            self.tris(np.stack([v[idx, 0], height[idx], v[idx, 1]], axis=2), col, lit)
+            # Earcut returns CCW in XZ, which faces down in 3D.
+            self.tris(np.stack([v[idx, 0], height[idx], v[idx, 1]], axis=2)[:, ::-1], col, lit)
 
     def wall_ring(self, coords, y0, y1, col):
         c = np.asarray(coords, float)

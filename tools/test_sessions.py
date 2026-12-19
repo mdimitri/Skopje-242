@@ -138,11 +138,38 @@ class Sessions(unittest.TestCase):
             self.assertTrue(b.dirty)
             self.assertFalse(r._dirty_bodies)
 
+    def test_traffic_pipe_decodes_before_publication(self):
+        import trafficproc
+        import threading
+        conn = MagicMock()
+        waiting, release = threading.Event(), threading.Event()
+
+        def receive():
+            waiting.set()
+            release.wait(5)
+            return ("ok", 1)
+
+        conn.recv.side_effect = receive
+        w = trafficproc._W(conn, None)
+        w.tx.put({"dt": .03})
+        try:
+            self.assertTrue(waiting.wait(5))
+            self.assertIsNone(w.stash)
+            release.set()
+            w.tx.join()
+            self.assertEqual(w.stash, ("ok", 1))
+            self.assertIsNone(w.tx_err)
+        finally:
+            release.set()
+            w.tx.put(trafficproc._STOP)
+            w.tx.join()
+        conn.recv.assert_called_once()
+
     def test_late_traffic_reply(self):
         import trafficproc
         car = NS(uid=1, x=0., y=0., h=0., v=10., rev=0)
         stopped = NS(uid=2, x=0., y=0., h=0., v=0., rev=0)
-        w = NS(stash=None, conn=MagicMock())
+        w = NS(stash=None, tx_err=None, conn=MagicMock())
         w.conn.poll.return_value = False
         p = NS(ok=True, pending=True, sent_at=0., wait_g=0., dt_acc=0., predicted=0.,
                reply_interval=0.2, reserve=0.05, tr=NS(cars=[car, stopped]), sim=NS(),
@@ -150,6 +177,7 @@ class Sessions(unittest.TestCase):
         with patch.object(trafficproc.time, "perf_counter", return_value=0.4):
             for _ in range(20):
                 self.assertTrue(trafficproc.TrafficProc.step(p, .02, 0, 0, [], [], None))
+        w.conn.recv.assert_not_called()
         self.assertAlmostEqual(car.x, 1.5)
         self.assertEqual(stopped.x, 0.)
         self.assertAlmostEqual(p.dt_acc, 0.1)

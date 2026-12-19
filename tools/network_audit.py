@@ -110,6 +110,9 @@ def faults(edges, props):
             elif abs(wa - wb) > 3.6:
                 out["width step > 3.6 m with equal lanes"].append(f"{wa:.1f}->{wb:.1f} m at ({p[0]:.0f},{p[1]:.0f})")
     for e in drive:
+        taper = e.get("candidate_taper")
+        if taper and not 25 <= taper[1] <= 50:
+            out["taper outside 25-50 m"].append(f"{taper[1]:.2f} m at {e['pts'][0]}")
         total = lanefix.per_way(e) + (0 if e["ow"] else lanefix.per_way(e, -1))
         if total > 2 and total * 2.6 > e["w"] + 0.01:
             out["lanes narrower than 2.6 m"].append(f"{e['cls']} w={e['w']:.1f} lanes/way={lanefix.per_way(e)}")
@@ -137,7 +140,7 @@ def geometry_faults(d, edges, props, rail_file=None):
     """Buildings over asphalt / pavement and trees under overpasses or rails -> {name: [descriptions]}."""
     from build_world import seg_grid, near_seg
     out = collections.defaultdict(list)
-    g = seg_grid([(a[0], a[1], b[0], b[1], e["w"] / 2 + 2.0 - 0.2) for e in edges if e["drive"] and not e["bridge"]
+    g = seg_grid([(a[0], a[1], b[0], b[1], e["w"] / 2 + 2.0 - 0.2) for e in edges if e["drive"] and not e["bridge"] and not e.get("tunnel")
                   and e["cls"] not in ("footway", "path", "steps", "cycleway", "pedestrian") for a, b in zip(e["pts"], e["pts"][1:])])
     try:
         for b in load(d, "buildings")["buildings"]:
@@ -163,12 +166,48 @@ def geometry_faults(d, edges, props, rail_file=None):
     return out
 
 
+def gantry_faults(edges, props):
+    """Check controlled multi-lane approaches and directed spacing across edge splits."""
+    from road_controls import nearby_stop
+    from roadwidth import lane_count
+    from furniture import RANK
+    inc, stops, heads = (collections.defaultdict(list) for _ in range(3))
+    for i, e in enumerate(edges):
+        if e["drive"] and not e["bridge"] and e["cls"] in RANK:
+            inc[e["a"]].append((i, 0))
+            inc[e["b"]].append((i, 1))
+    for node, key, x, y, height, dx, dy in props["signal_heads"]:
+        if key is not None and height >= 4.5:
+            heads[node, (key, 1) if isinstance(key, int) else key].append((x, y, dx, dy))
+    out = collections.defaultdict(list)
+    for record in props["signals"]:
+        node, i, end = record[:3]
+        direction = 1 if end else -1
+        arm = heads.get((node, (i, end)))
+        if not arm:
+            if lane_count(edges[i], direction) >= 2:
+                out["gantry missing at multi-lane signal"].append(f"edge {i} end {end}")
+            continue
+        x, y, dx, dy = arm[0]
+        if any(abs((u-x)*dx + (v-y)*dy) > 0.05 for u, v, _, _ in arm[1:]):
+            out["gantry heads outside perpendicular span"].append(f"edge {i} end {end}")
+        at = edges[i]["len"] - record[9]
+        if nearby_stop(edges, inc, stops, i, end, at):
+            out["gantry spacing < 50 m"].append(f"edge {i} end {end}")
+        stops[i, direction].append(at)
+    print(f"gantry approaches {sum(map(len, stops.values()))}")
+    return out
+
+
 def main():
     d = sys.argv[1]
     edges = load(d, "edges")["edges"]
     props = load(d, "props")
     drive = [e for e in edges if e["drive"]]
     print(f"drivable edges {len(drive)}, {sum(e['len'] for e in drive) / 1000:.1f} km")
+    spans = [e["candidate_taper"][1] for e in drive if e.get("candidate_taper")]
+    if spans:
+        print(f"tapered edges {len(spans)}, profile lengths {min(spans):.2f} to {max(spans):.2f} m")
     comp, main_c = scc(edges)
     bad = [e for e in drive if comp[e["a"]] != main_c or comp[e["b"]] != main_c]
     print(f"edges outside the main strongly connected network: {len(bad)} ({sum(e['len'] for e in bad) / 1000:.1f} km)")
@@ -206,13 +245,16 @@ def main():
             print(f"live {label} colliders on asphalt: {len(live)}, separate protected supports/barriers: {protected}, examples {live[:5]}")
         intrusions = [(round(x, 1), round(y, 1)) for b in w.buildings for x, y in b["ring"]
                       if asphalt(x, y) and all(asphalt(x+dx, y+dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+        blocked |= bool(intrusions)
         print(f"building corners at least one sample metre into asphalt: {len(intrusions)}, examples {intrusions[:5]}")
     fl = faults(edges, props)
+    if props.get("signal_heads"):
+        fl.update(gantry_faults(edges, props))
     rf = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else None
     fl.update(geometry_faults(d, edges, props, rf))
     for k, v in sorted(fl.items()):
         print(f"FAULT {k}: {len(v)}  e.g. {'; '.join(v[:4])}")
-    if "--strict" in sys.argv and (blocked or any(k.startswith(("lane dip", "lanes narrower", "building outline", "tree under", "audit error")) for k in fl)):
+    if "--strict" in sys.argv and (blocked or any(k.startswith(("gantry", "taper outside", "lane dip", "lanes narrower", "building outline", "tree under", "audit error")) for k in fl)):
         sys.exit(1)
     if len(sys.argv) > 2 and not sys.argv[2].startswith("--"):
         rl = json.load(open(sys.argv[2], encoding="utf-8"))

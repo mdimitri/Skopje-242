@@ -56,7 +56,7 @@ def run(path, n, frames, target, npeds, drive=0.0):
         if tp is not None and f % 300 == 299:
             print(f"   f{f}: cars per worker {[sum(1 for c in tr.cars if tp.owner.get(c.uid) == i) for i in range(n)]}, borders {[round(float(e)) for e in tp.sh.edges]}, focus {fx:.0f}")
         if tp is not None:
-            while tp.pending and not all(x.stash is not None or x.conn.poll() for x in tp.ws):
+            while tp.pending and not all(x.stash is not None or x.tx_err is not None for x in tp.ws):
                 time.sleep(0.0005)
             before = dict(tp.owner)
             sent = tp.sent_at
