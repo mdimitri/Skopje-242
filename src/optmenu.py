@@ -364,6 +364,42 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
         cfg.save()
         return ret
 
+    def action(key):
+        nonlocal slots, rows_all, flash, flash_t
+        import savegame
+        if key == "play":
+            return key
+        if key == "quit":
+            return key if font.confirm_quit() else None
+        if key.startswith("load"):
+            if savegame.read(int(key[4:])) is not None:
+                return key
+            flash, flash_t = "Нема исправна игра во овој слот", time.time()
+            return
+        leaving = key == "mainmenu"
+        if leaving:
+            answer = font.confirm_leave()
+            if answer == "lose":
+                return key
+            if answer != "save":
+                return
+            slot = M._slot_picker(aud, music, getattr(game_ctx["sim"], "save_slot", 0), saving=True)
+        else:
+            slot = int(key[4:])
+        if not slot or save_fn is None:
+            return
+        if savegame.occupied(slot) and font.confirm_leave(slot, savegame.summary(slot)) != "save":
+            return
+        if not save_fn(slot):
+            flash, flash_t = "Неуспешно зачувување. Обиди се повторно.", time.time()
+            return
+        if leaving:
+            return key
+        slots = [savegame.summary(k) for k in range(1, savegame.SLOTS + 1)]
+        rows_all = M._rows(in_game, slots, settings_only, cfg)
+        rebuild(keep_key=key)
+        flash, flash_t = f"Зачувано во слот {slot}", time.time()
+
     def _cancel():
         cfg.clear()
         cfg.update(orig_cfg)
@@ -613,6 +649,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                         if aud is not None:
                             aud.play("tick", 0.4, 0.96)
 
+                clicked_action = False
                 # Mouse hover & click on settings rows
                 if list_x <= m.x < list_x + left_w and list_y <= m.y < list_y + list_h:
                     for i, (r, _t) in enumerate(items):
@@ -625,28 +662,10 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                             if click:
                                 sel = i
                                 if r.kind == "action":
-                                    if r.key == "play":
-                                        return _finish("play")
-                                    if r.key == "quit":
-                                        if font.confirm_quit():
-                                            return _finish("quit")
-                                    elif r.key == "mainmenu":
-                                        ch_m = font.confirm_leave()
-                                        if ch_m == "save" and save_fn is not None:
-                                            save_fn(1)
-                                            return _finish("mainmenu")
-                                        if ch_m == "lose":
-                                            return _finish("mainmenu")
-                                    elif r.key.startswith("save") and save_fn is not None:
-                                        n_sl = int(r.key[4:])
-                                        save_fn(n_sl)
-                                        import savegame
-                                        slots = [savegame.summary(k) for k in range(1, savegame.SLOTS + 1)]
-                                        rows_all = M._rows(in_game, slots, settings_only, cfg)
-                                        rebuild(keep_key=r.key)
-                                        flash, flash_t = f"Зачувано во слот {n_sl}", time.time()
-                                    elif r.key.startswith("load"):
-                                        return _finish(r.key)
+                                    clicked_action = True
+                                    result = action(r.key)
+                                    if result:
+                                        return _finish(result)
                                     click = False
                                     break
                                 # Per-row reset 'R' click on far right
@@ -714,7 +733,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                             step = (cur.hi - cur.lo) / 20.0
                             cfg[cur.key] = max(cur.lo, min(cur.hi, float(cfg[cur.key]) + lr * step))
                         changed, changed_key = True, cur.key
-                    if rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_SPACE):
+                    if not clicked_action and (rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_SPACE)):
                         if cur.kind == "toggle":
                             cfg[cur.key] = not cfg[cur.key]
                             changed, changed_key = True, cur.key
@@ -722,20 +741,9 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                             cfg[cur.key] = (int(cfg[cur.key]) + 1) % len(cur.options)
                             changed, changed_key = True, cur.key
                         elif cur.kind == "action":
-                            if cur.key == "play":
-                                return _finish("play")
-                            if cur.key == "quit" and font.confirm_quit():
-                                return _finish("quit")
-                            if cur.key.startswith("load"):
-                                return _finish(cur.key)
-                            if cur.key.startswith("save") and save_fn is not None:
-                                n_sl = int(cur.key[4:])
-                                save_fn(n_sl)
-                                import savegame
-                                slots = [savegame.summary(k) for k in range(1, savegame.SLOTS + 1)]
-                                rows_all = M._rows(in_game, slots, settings_only, cfg)
-                                rebuild(keep_key=cur.key)
-                                flash, flash_t = f"Зачувано во слот {n_sl}", time.time()
+                            result = action(cur.key)
+                            if result:
+                                return _finish(result)
                     if rl.is_key_pressed(rl.KEY_R) and _is_opt(cur) and cur.key in cfg:
                         cfg[cur.key] = _default(cur)
                         changed, changed_key = True, cur.key

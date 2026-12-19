@@ -143,22 +143,22 @@ def main():
     import soundlib
     lib = os.path.join(TMP, "e2e", "library", "birds")
     os.makedirs(lib)
-    good_mp3 = to_mp3("e2e_good", burst(int(4 * SR), 0.5) * 0.4)
-    bad_mp3 = to_mp3("e2e_bad", noise(4 * SR) * 0.3)
+    good_mp3, wind_seconds = next((path, secs) for key, path, secs in good if key == "wind")
+    bad_mp3 = to_mp3("e2e_bad", np.zeros(int(soundcat.BY_KEY["amb_forest_day"][3] * SR)))
     for i in range(4):
-        for src, dst in ((good_mp3, f"bird_crow_aaaaaa_v0{i + 1}_seed{i}.mp3"), (bad_mp3, f"bird_dove_bbbbbb_v0{i + 1}_seed{i}.mp3")):
+        for src, dst in ((good_mp3, f"wind_aaaaaa_v0{i + 1}_seed{i}.mp3"), (bad_mp3, f"amb_forest_day_bbbbbb_v0{i + 1}_seed{i}.mp3")):
             open(os.path.join(lib, dst), "wb").write(open(src, "rb").read())
-    for key, rid in (("bird_crow", "bird_crow_aaaaaa"), ("bird_dove", "bird_dove_bbbbbb")):
-        json.dump({"id": rid, "meta": {"key": key}, "files": [{"version": i + 1, "seed": i, "file": f"{rid}_v0{i + 1}_seed{i}.mp3"} for i in range(4)] +
+    for key, rid in (("wind", "wind_aaaaaa"), ("amb_forest_day", "amb_forest_day_bbbbbb")):
+        json.dump({"id": rid, "seconds": wind_seconds if key == "wind" else 30, "meta": {"key": key}, "files": [{"version": i + 1, "seed": i, "file": f"{rid}_v0{i + 1}_seed{i}.mp3"} for i in range(4)] +
                    [{"file": "../../../../etc/passwd.mp3"}, {"file": 5}, "junk"]}, open(os.path.join(lib, rid + ".json"), "w"))
     open(os.path.join(lib, "broken.json"), "w").write("{not json")
     open(os.path.join(lib, "list.json"), "w").write("[1, 2, 3]")
     json.dump({"id": 7, "files": None}, open(os.path.join(lib, "weird.json"), "w"))
     au = audio.Audio(mute=True, root=os.path.join(TMP, "e2e"), dry=True)
-    e2e_ok = "bird_crow" in au.lib and "bird_dove" not in au.lib and all(os.path.dirname(p).startswith(lib) for v in au.lib.values() for p in v)
-    au._pick("bird_dove")
-    fell_back = au.stats.get(("bird_dove", "fallback:None")) is None and not any(k[0] == "bird_dove" and k[1] == "lib" for k in au.stats)
-    print(f"END TO END: good sound published={'bird_crow' in au.lib}, all-bad sound withheld={'bird_dove' not in au.lib}, corrupt sidecars survived, path trick ignored: {e2e_ok and fell_back}")
+    e2e_ok = "wind" in au.lib and "amb_forest_day" not in au.lib and all(os.path.dirname(p).startswith(lib) for v in au.lib.values() for p in v)
+    au._pick("amb_forest_day")
+    fell_back = au.stats.get(("amb_forest_day", "fallback:None")) is None and not any(k[0] == "amb_forest_day" and k[1] == "lib" for k in au.stats)
+    print(f"END TO END: good sound published={'wind' in au.lib}, all-bad sound withheld={'amb_forest_day' not in au.lib}, corrupt sidecars survived, path trick ignored: {e2e_ok and fell_back}")
     accepted = [(l, k, v) for l, k, v in results if v["ok"] and l not in ("stereo file",)]
     wrong = [(l, k, v) for l, k, v in results if v.get("wrong_reason")]
     n_bad = len([1 for l, k, v in results if l != "stereo file"])
@@ -174,8 +174,8 @@ def main():
     if verbose:
         for l, k, v in results:
             print(f"   {l:28s} {k:18s} {'OK  ' if v['ok'] else 'REJ '} {v.get('reason', '')}")
-    return len(false_rej), len(accepted)
+    return false_rej or accepted or wrong or not (e2e_ok and fell_back)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(int(bool(main())))

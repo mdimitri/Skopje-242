@@ -71,6 +71,11 @@ class Settings(dict):
                     self["material_pack"] = 1
         except Exception:  # noqa: BLE001 - first run or unreadable file: defaults
             pass
+        for key, choices in (("resolution", RESOLUTIONS), ("time_speed", TIME_SPEEDS), ("traffic", DENSITY),
+                             ("peds", DENSITY), ("detail", DETAIL), ("aa", AA), ("scale", SCALE),
+                             ("voice", VOICES), ("aggro", AGGRO), ("lang", LANGUAGE), ("osm_source", MAP_SOURCES)):
+            if not 0 <= self[key] < len(choices):
+                self[key] = DEFAULTS[key]
         self["character_detail"] = max(0, min(len(CHARACTER_DETAIL) - 1, self["character_detail"]))
         self["material_pack"] = max(0, min(len(MATERIAL_PACKS) - 1, self["material_pack"]))
         self["weather"] = max(0, min(len(WEATHER) - 1, self["weather"]))

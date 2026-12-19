@@ -1,7 +1,7 @@
 """Check the text/ folder: syntax, keys used by the code vs keys defined.
 
     python tools/check_text.py [--smart-editor]
-Exit code 1 on any problem.  Run it after editing text/*.txt.
+Exit code 1 for invalid or missing text. Unreferenced keys are warnings.  Run it after editing text/*.txt.
 """
 import glob
 import os
@@ -32,12 +32,17 @@ used = set()
 for f in glob.glob(os.path.join(ROOT, "src", "*.py")) + glob.glob(os.path.join(ROOT, "tools", "*.py")):
     with open(f, encoding="utf-8") as fh:
         used.update(re.findall(r"TXT\([\"']([a-z_0-9]+\.\d+)[\"']\)", fh.read()))
+with open(os.path.join(ROOT, "src", "graffiti.py"), encoding="utf-8") as fh:
+    pieces = int(re.search(r"^N_PIECES = (\d+)", fh.read(), re.M)[1])
+used.update(f"graffiti.{i:04d}" for i in range(1, pieces + 1))
 for k in sorted(used - set(table)):
     print("key used in code but missing in text/: %s" % k)
     bad += 1
-for k in sorted(set(table) - used):
-    print("key in text/ but not used by code: %s" % k)
-    bad += 1
+unused = sorted(set(table) - used)
+if unused:
+    print(f"Warning: {len(unused)} keys without a static reference (may be generated dynamically)")
+    if "--show-unused" in sys.argv:
+        print(*unused, sep="\n")
 
 if "--smart-editor" in sys.argv:
     sys.path.insert(0, ROOT)

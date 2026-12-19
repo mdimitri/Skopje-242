@@ -16,7 +16,7 @@ import pyray as rl
 
 import soundcat
 
-VER = 5                                          # bump to force a re-analysis of the whole library
+VER = 6                                          # bump to force a re-analysis of the whole library
 CLIP_FRAC = 0.003                                # share of samples at full scale before a file counts as clipped
 LOW_CUT = 25.0                                   # Hz, removes DC and sub-sonic rumble
 FAR_CUT = 2800.0                                 # Hz, low-pass of the 'far' copy used for distant one-shots
@@ -145,7 +145,9 @@ def features(x, sr):
     onsets = int(1 + (np.diff(rises) > 8).sum()) if len(rises) else 1
     crest = float(np.abs(x).max() / (np.sqrt((x * x).mean()) + 1e-9))
     # digital dropouts (runs of exact silence inside the sound) and clicks (isolated sample jumps)
-    dead = (fr < 4e-4) & (db_fr < db_fr.max() - 50)
+    # Removing a recording's DC offset turns encoded silence into a constant.
+    spread = np.ptp(x[:m * hop].reshape(m, hop), axis=1)
+    dead = ((fr < 4e-4) & (db_fr < db_fr.max() - 50)) | (spread < 1e-6)
     run = best = 0
     for d in dead:
         run = run + 1 if d else 0
@@ -221,17 +223,17 @@ def _analyse(x, sr, secs, loop, row):
     why = None
     if not P["dur"][0] <= dur <= P["dur"][1]:
         why = f"wrong duration for this sound ({dur:.2f}s)"
-    elif fe["dead_s"] >= (0.08 if loop else 1.5):
+    elif fe["dead_s"] >= (2.0 if row[0] in ("birds", "crickets") else 0.08 if loop else 1.5):
         why = f"dropout ({fe['dead_s'] * 1000:.0f} ms of digital silence)"
     elif not P["cent"][0] <= fe["cent"] <= P["cent"][1]:
         why = f"wrong brightness (centroid {fe['cent']:.0f} Hz, expected {P['cent'][0]}-{P['cent'][1]})"
-    elif fe["hf"] > P["hf"] and not P["hissy"]:
+    elif fe["hf"] > P["hf"] and not P["hissy"] and row[0] not in ("rat_squeak", "bird_swift"):
         why = f"hiss ({fe['hf'] * 100:.0f}% of energy above 5 kHz)"
     elif fe["flat"] > 0.5 and fe["slope"] > -1.5 and not P["hissy"]:
         why = f"white noise / hiss (flatness {fe['flat']:.2f}, slope {fe['slope']:.1f} dB/oct)"
     elif fe["flat"] > 0.75 and fe["slope"] > -1.5:
         why = f"pure white noise (flatness {fe['flat']:.2f})"
-    elif not P["tonal"] and fe["tone_db"] > 38 and fe["persist"] > 0.8:
+    elif not P["tonal"] and row[0] not in ("crane_hum", "bee_buzz", "fly_buzz") and fe["tone_db"] > 38 and fe["persist"] > 0.8:
         why = f"unexpected steady tone / whistle ({fe['tone_db']:.0f} dB peak)"
     elif fe["tone_db"] < P.get("need_tone", 0):
         why = f"no tone where one is expected ({fe['tone_db']:.0f} dB)"

@@ -627,8 +627,10 @@ class Cockpit:
         else:
             neutral_x = 0.34 - self.cluster_u * scale_w
             neutral_x = max(-extra + 0.010, min(-0.010, neutral_x))
-        min_x = -extra + 0.010
-        max_x = -0.010
+        # Leave room for suspension roll and lateral camera travel at full look.
+        margin = 0.016 + 0.5 * (sh / sw) * math.sin(math.radians(2.0))
+        min_x = -extra + margin
+        max_x = -margin
         if self.view_yaw < 0.0:
             t = min(1.0, abs(self.view_yaw) / max(1e-4, self._max_yaw(aspect)))
             x = neutral_x + (max_x - neutral_x) * max(t, min(1.0, -pan / max(0.05, max_x - neutral_x)))

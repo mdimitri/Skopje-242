@@ -261,8 +261,8 @@ def _inspect(tr, by_uid, req):
 
 def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     try:
-        import cpusched
-        cpusched.worker()
+        # Traffic has a frame deadline. Keep normal OS scheduling instead of
+        # pinning these workers to efficiency cores with background asset jobs.
         import world as world_mod
         import stations
         gc.disable()                                      # none while the world loads
@@ -563,7 +563,7 @@ class TrafficProc:
         self.wait_ms = 0.0                  # how long the game waited for them in the last frame
         self.dt_acc = 0.0                   # frame time the workers have not heard of yet (they were still busy)
         self.sent_at = 0.0
-        self.wait_g = 0.0
+        self.reply_interval = self.wait_g = 0.0
         self.frame_i = 0
         self.report_t = 0.0
         self.handoffs = 0
@@ -887,11 +887,18 @@ class TrafficProc:
                     self._fail(f"no response for {REPLY_TIMEOUT:g} seconds")
                     return False
                 # Coast smoothly at full display framerate while workers compute the next ~30 Hz step.
-                coast = min(dt, MAX_CATCHUP - self.dt_acc)
-                self.dt_acc += coast
+                # Spread the same prediction distance over slow replies. Keep the
+                # normal cadence at full speed. For cars, spend part of the
+                # reply's lag compensation here instead of on the reply frame.
+                pace = max(0.6, min(1.0, MAX_CATCHUP / max(self.reply_interval, self.wait_g, 0.001)))
+                glide = min(dt * pace, max(0.0, MAX_CATCHUP + self.reserve - self.predicted))
+                coast = min(glide, max(0.0, MAX_CATCHUP - self.predicted))
+                self.predicted += glide
+                self.dt_acc = min(MAX_CATCHUP, self.dt_acc + dt)
                 self.wait_ms = 0.0
+                # Even at the cap, finish easing corrections already received.
+                _glide(cur, self.dr, glide, dt)
                 if coast > 0.0:
-                    _glide(cur, self.dr, coast, dt)
                     self.fleet.coast(coast)
                     self.crit.coast(sim, coast)
                     if PEDS_ON and self.pproxy:
@@ -905,7 +912,14 @@ class TrafficProc:
                                     p.anim += math.hypot(pvx, pvy) * coast
                                     psync[pid] = (p.mode, p.hp, p.x, p.y)
                 return True
+        # Include scheduling and IPC delays. React quickly to overload, then
+        # return gradually to normal speed as replies get faster.
+        self.reply_interval = min(0.3, max(self.wait_g + dt, self.reply_interval * 0.9))
         prev_acc = self.dt_acc
+        # The total horizon remains <= 120 ms of lag + 100 ms of coasting.
+        # Reserve only time already included in this reply, never borrow
+        # against a future message. This buffer grows only under overload.
+        self.reserve = min(prev_acc, max(0.0, self.reply_interval - MAX_CATCHUP) * 0.5)
         frame_dt = dt
         dt, self.dt_acc = dt + self.dt_acc, 0.0
         step_dt, self.sent_dt = self.sent_dt, dt                 # the reply below answers the step sent last time
@@ -1008,7 +1022,7 @@ class TrafficProc:
                     prev_auth = self.authoritative.get(u)
                     self.authoritative[u] = c.x, c.y, c.h
                     if existed:
-                        _reckon(self.dr, u, c, prev_auth, step_dt, min(prev_acc + frame_dt, 0.12) + c.pending_dt,
+                        _reckon(self.dr, u, c, prev_auth, step_dt, min(prev_acc + frame_dt, 0.12) - self.reserve + c.pending_dt,
                                 old_x, old_y, old_h, frame_dt)
                         _settle(self.dr[u], c, old_z, frame_dt)
                     else:
@@ -1139,7 +1153,7 @@ class TrafficProc:
                 return True
         self.pending = True
         self.sent_at = time.perf_counter()
-        self.wait_g = 0.0
+        self.predicted = self.wait_g = 0.0
         return True
 
 

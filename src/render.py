@@ -447,7 +447,10 @@ class Renderer:
                 key = ("carbody", id(b))
                 spec = ("carbody", b.kind, b.color, tuple(b.dents),
                         1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5, b.color < 0, None)
-                if self._want_model(key, spec):
+                if key in self.mb.jobs or key in self._ready_q:
+                    # An earlier damage snapshot is pending. Keep any later dirty flag.
+                    pass
+                elif self._want_model(key, spec):
                     db = getattr(self, "_dirty_bodies", None)
                     if db is None:
                         db = self._dirty_bodies = {}
@@ -988,9 +991,11 @@ class Renderer:
         if db and self.mb.failed:
             for bid in list(db):
                 if ("carbody", bid) in self.mb.failed:
-                    db.pop(bid, None)
+                    db.pop(bid).dirty = True
         while len(q) > 192 and keep is None:
-            q.popitem(last=False)
+            dropped, _ = q.popitem(last=False)
+            if dropped[0] == "carbody" and db and dropped[1] in db:
+                db.pop(dropped[1]).dirty = True
         if not q:
             return
         uploaded, t0 = 0, time.perf_counter()
@@ -1011,7 +1016,7 @@ class Renderer:
                 continue
             if kind == "carbody":
                 b = db.pop(k[0], None) if db else None
-                if b is not None:
+                if b is not None and not b.dirty:
                     if b.model is not None:
                         gl3d.free_model(b.model)
                         b.model = None

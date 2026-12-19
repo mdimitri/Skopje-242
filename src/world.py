@@ -1396,7 +1396,8 @@ class World:
                     rows.append(int(i))
                     gone.add((x, y))
         cand = [e for cell in list(dict.values(self.pgrid)) for e in list(cell)
-                if e[2] <= 1.3 and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 0.5]     # (props on bridge decks start above the ground)
+                if (e[2] <= 1.3 or (e[2] == 1.5 and abs(e[4] - e[3] - 3.4) < 0.01))  # includes fill.py garden sheds
+                and (e[0], e[1]) not in self.solid_posts and e[3] < self.th(e[0], e[1]) + 0.5]     # (props on bridge decks start above the ground)
         for e in sorted(cand, key=lambda e: (e[0] // 300, e[1] // 300)):     # tile by tile: surface and height caches do not thrash
             if (e[0], e[1]) in gone:
                 cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
@@ -1404,7 +1405,9 @@ class World:
                     cell.remove(e)
                 dropped.append(e)
                 n += 1
-            elif self._asphalt(e[0], e[1]):
+            elif ((e[2] <= 1.3 and self._asphalt(e[0], e[1])) or
+                  (self.road_surface_tiles and self._road_surface_height(e[0], e[1]) == 6)):
+                # Finished half-metre asphalt also covers pockets missed by the coarse land-use mask.
                 self.break_point(e, silent=True)
                 dropped.append(e)
                 n += 1

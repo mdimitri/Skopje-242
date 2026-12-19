@@ -48,8 +48,11 @@ class Night:
         self.cells = {}
         self.w = world
         self.detail = 2
+        hidden = {(p[0], p[1]) for p in getattr(world, "broken", ()) if p[4] == "hidden"}
         for lamp in getattr(world, "lamps", ()):
             x, y = lamp[:2]
+            if (x, y) in hidden:
+                continue
             base = lamp[2] if len(lamp) > 2 else None
             self.cells.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y, base))
         self.og = {}                                   # building walls with their roof height, for hiding glows behind buildings
@@ -74,8 +77,11 @@ class Night:
         self.lamp_r = {}
         self.lamp_height = {}
         import startcache
-        self.doors = startcache.cached(world, "doors", (Night._door_lights, type(world)._ground_y_uncached, type(world)._hsub_cell),
+        self.doors = startcache.cached(world, "doors", (Night._door_lights, type(world)._drop_signs, type(world)._ground_y_uncached, type(world)._hsub_cell),
                                        self._door_lights, (CELL, os.environ.get("SK242_DOORS")))
+
+        if gl3d.LAMPGRID_ON:
+            self._prepare_lamps()
 
     def _door_lights(self):
         """One entrance lamp per building (two on big ones), on the wall that faces the nearest street lamp, so side streets are not pitch dark:
@@ -524,36 +530,40 @@ class Night:
         if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
             return
         if self.__dict__.get("_lg_arr") is None:
-            pos, rr, wt = [], [], []
-            for cell in self.cells.values():
-                for x, y, base in cell:
-                    hgt = self.lamp_height.get((x, y))
-                    if hgt is None:
-                        hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
-                    r_ = self._lamp_r(x, y)
-                    if base is not None:
-                        r_ += max(0.0, base - self.w.th(x, y))
-                    pos.append((x, hgt, y))
-                    rr.append(r_)
-                    wt.append(1.0)
-            for x, hgt, y, r_ in self.doors:
-                pos.append((x, hgt, y))
-                rr.append(r_)
-                wt.append(0.45)
-            if boards is not None:                               # billboards and shop windows throw light on the pavement in front of them
-                for b in boards.items:
-                    if b.mount == "shop":
-                        pos.append((b.x + b.nx * 0.8, b.ground + b.base + b.height * 0.5, b.z + b.nz * 0.8))
-                        rr.append(4.0 + 0.5 * b.width)
-                        wt.append(0.5)
-                    else:
-                        pos.append((b.x + b.nx * 1.0, b.ground + b.base + b.height + 0.4, b.z + b.nz * 1.0))
-                        rr.append(min(16.0, 8.0 + 0.4 * b.width))
-                        wt.append(0.5)
-            self._lg_nb = nb
-            self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32), np.asarray(wt, np.float32))
+            self._prepare_lamps()
         # 10-15 ms: built by a model worker while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
         self._lg_job = _GRID_THREAD.submit(modelpool.call, lampgrid.build, self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2]), (fx, fz)
+
+    def _prepare_lamps(self):
+        boards = getattr(self.w, "billboards", None)
+        pos, rr, wt = [], [], []
+        for cell in self.cells.values():
+            for x, y, base in cell:
+                hgt = self.lamp_height.get((x, y))
+                if hgt is None:
+                    hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
+                r_ = self._lamp_r(x, y)
+                if base is not None:
+                    r_ += max(0.0, base - self.w.th(x, y))
+                pos.append((x, hgt, y))
+                rr.append(r_)
+                wt.append(1.0)
+        for x, hgt, y, r_ in self.doors:
+            pos.append((x, hgt, y))
+            rr.append(r_)
+            wt.append(0.45)
+        if boards is not None:                               # billboards and shop windows throw light on the pavement in front of them
+            for b in boards.items:
+                if b.mount == "shop":
+                    pos.append((b.x + b.nx * 0.8, b.ground + b.base + b.height * 0.5, b.z + b.nz * 0.8))
+                    rr.append(4.0 + 0.5 * b.width)
+                    wt.append(0.5)
+                else:
+                    pos.append((b.x + b.nx * 1.0, b.ground + b.base + b.height + 0.4, b.z + b.nz * 1.0))
+                    rr.append(min(16.0, 8.0 + 0.4 * b.width))
+                    wt.append(0.5)
+        self._lg_nb = len(boards.items) if boards is not None else 0
+        self._lg_arr = (np.asarray(pos, np.float32).reshape(-1, 3), np.asarray(rr, np.float32), np.asarray(wt, np.float32))
 
     def _lamp_r(self, x, y):
         """Reach of a street lamp: 31 m, up to 48 m beside boulevards (wide roads), looked up once per lamp."""

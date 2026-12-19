@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import lanefix
+from roadwidth import half_width
 
 
 def load(d, name):
@@ -87,20 +88,27 @@ def lanes_blockers(edges, props, th):
 
 
 def faults(edges, props):
-    """Road-logic faults: {name: [descriptions]}.  Any entry is a build bug (main() exits 1 under --strict)."""
+    """Road-logic faults: {name: [descriptions]}.  Review candidates separately from strict build failures."""
     out = collections.defaultdict(list)
     drive = [e for e in edges if e["drive"]]
     ch = lanefix.chains(edges, lanefix.through_pairs(edges))
     for ids, lvl in lanefix.dips(edges, ch):
         e = edges[ids[0]]
         out["lane dip (n, then fewer, then n again)"].append(f"{e['cls']} {e.get('name', '')} at ({e['pts'][0][0]:.0f},{e['pts'][0][1]:.0f}) {len(ids)} edge(s) < {lvl} lanes")
-    for a, b, la, lb in lanefix.steps(edges, ch):
-        p = edges[a]["pts"][0]
-        out["lane step between through edges"].append(f"{edges[a]['cls']} {la}->{lb} lanes at ({p[0]:.0f},{p[1]:.0f})")
-    for a, b, la, lb in lanefix.steps(edges, ch):
-        wa, wb = edges[a]["w"], edges[b]["w"]
-        if abs(wa - wb) > 3.6 and la == lb:
-            out["width step > 3.6 m with equal lanes"].append(f"{wa:.1f}->{wb:.1f} m at ({edges[a]['pts'][0][0]:.0f},{edges[a]['pts'][0][1]:.0f})")
+    for chain in ch:
+        for a, b in zip(chain, chain[1:]):
+            ea, eb = edges[a], edges[b]
+            la, lb = lanefix.per_way(ea), lanefix.per_way(eb)
+            node = ea["a"] if ea["a"] in (eb["a"], eb["b"]) else ea["b"]
+            wa = 2 * half_width(ea, 0 if node == ea["a"] else ea["len"])
+            wb = 2 * half_width(eb, 0 if node == eb["a"] else eb["len"])
+            p = ea["pts"][0 if node == ea["a"] else -1]
+            if la != lb:
+                if abs(wa - wb) <= 0.1 and (ea.get("candidate_taper") or eb.get("candidate_taper")):
+                    continue
+                out["lane step between through edges"].append(f"{ea['cls']} {la}->{lb} lanes at ({p[0]:.0f},{p[1]:.0f})")
+            elif abs(wa - wb) > 3.6:
+                out["width step > 3.6 m with equal lanes"].append(f"{wa:.1f}->{wb:.1f} m at ({p[0]:.0f},{p[1]:.0f})")
     for e in drive:
         total = lanefix.per_way(e) + (0 if e["ow"] else lanefix.per_way(e, -1))
         if total > 2 and total * 2.6 > e["w"] + 0.01:
@@ -173,13 +181,38 @@ def main():
     print(f"signalised nodes {len(sig)}, signal heads {len(props['signals'])}")
     from world import World
     w = World(d, lambda f, note="": None)
-    print("objects standing in a drivable lane:", lanes_blockers(edges, props, w.th))
+    print("nominal lane overlaps before cleanup:", lanes_blockers(edges, props, w.th))
+    blocked = False
+    if w.road_surface_tiles:
+        w.drop_signs_on_asphalt()
+        # The candidate records asphalt at 6 cm. Exclude raised ramps and overhead structures.
+        def asphalt(x, y):
+            return w._road_surface_height(x, y) == 6
+
+        for label, rows in (("lamp", w.lamps), ("post", w.posts)):
+            live, protected = [], 0
+            for row in rows:
+                x, y = row[:2]
+                if not asphalt(x, y):
+                    continue
+                floor = w.th(x, y)
+                if any(c[:2] == (x, y) and c[3] <= floor + 0.1 < c[4]
+                       for c in w.pgrid.get((int(x // w.cg), int(y // w.cg)), ())):
+                    if (x, y) in w.solid_posts:
+                        protected += 1
+                    else:
+                        live.append((round(x, 1), round(y, 1)))
+            blocked |= bool(live)
+            print(f"live {label} colliders on asphalt: {len(live)}, separate protected supports/barriers: {protected}, examples {live[:5]}")
+        intrusions = [(round(x, 1), round(y, 1)) for b in w.buildings for x, y in b["ring"]
+                      if asphalt(x, y) and all(asphalt(x+dx, y+dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+        print(f"building corners at least one sample metre into asphalt: {len(intrusions)}, examples {intrusions[:5]}")
     fl = faults(edges, props)
     rf = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else None
     fl.update(geometry_faults(d, edges, props, rf))
     for k, v in sorted(fl.items()):
         print(f"FAULT {k}: {len(v)}  e.g. {'; '.join(v[:4])}")
-    if "--strict" in sys.argv and any(k.startswith(("lane dip", "lanes narrower", "building outline", "tree under")) for k in fl):
+    if "--strict" in sys.argv and (blocked or any(k.startswith(("lane dip", "lanes narrower", "building outline", "tree under", "audit error")) for k in fl)):
         sys.exit(1)
     if len(sys.argv) > 2 and not sys.argv[2].startswith("--"):
         rl = json.load(open(sys.argv[2], encoding="utf-8"))

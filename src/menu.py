@@ -193,7 +193,7 @@ def _voice_peer_rows(cfg):
     v = getattr(ses, "voice", None)
     if v is None or cfg is None or getattr(ses, "state", "") != "playing":
         return []
-    out = [(5, H("Гласови на играчите"))]
+    out = [(5, Row("head", "Гласови на играчите"))]
     for pid, p in sorted(ses.players.items()):
         if pid != ses.pid:
             cfg["_vp%d" % pid] = float(v.peer_vol.get(pid, 1.0))
@@ -666,11 +666,11 @@ def _latest_save():
     return best[1]
 
 
-def _slot_picker(aud=None, music=None, latest=0):
+def _slot_picker(aud=None, music=None, latest=0, saving=False):
     """Продолжи: which saved game?  The slots over the splash art in the title-menu style.  -> slot number, or 0 (back)."""
     import savegame
     slots = [(n, savegame.read(n)) for n in range(1, savegame.SLOTS + 1)]
-    rows = [(n, savegame.summary(n), d is not None) for n, d in slots] + [(0, BACK.upper(), True)]
+    rows = [(n, savegame.summary(n), saving or d is not None) for n, d in slots] + [(0, BACK.upper(), True)]
     sel = next((i for i, r in enumerate(rows) if r[0] == latest), len(rows) - 1)
     t_open = time.time()
     last_m = None
@@ -703,6 +703,8 @@ def _slot_picker(aud=None, music=None, latest=0):
             return 0
         go = armed and (rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_SPACE) or
                         (hover is not None and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)))
+        if go and hover is not None and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
+            sel = hover
         if go and rows[sel][2]:
             if aud is not None:
                 aud.play("ui_confirm", 0.6)
@@ -710,7 +712,7 @@ def _slot_picker(aud=None, music=None, latest=0):
         rl.begin_drawing()
         poster.draw_splash(W, H)
         rl.draw_rectangle(x0 - 20, y0 - rh - 14, bw + 40, (len(rows) + 1) * rh + 28, rl.Color(10, 8, 16, 190))
-        t = "КОЈА ИГРА?"
+        t = "КАДЕ ДА СЕ ЗАЧУВА?" if saving else "КОЈА ИГРА?"
         font.draw_text(t, (W - font.measure_text(t, sz, "cond")) // 2, y0 - rh, sz, rl.Color(255, 150, 190, 255), bold="cond")
         for i, (n, label, ok) in enumerate(rows):
             y = y0 + i * rh
@@ -818,6 +820,14 @@ def title_menu(aud=None, music=None, cfg=None):
         over_b = bbx <= m.x < bbx + bbw and bby <= m.y < bby + bbh
         if armed and ((over_b and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)) or rl.is_key_pressed(rl.KEY_B)):
             go = False
+            if not WORLD["built"] and WORLD.get("local_build"):
+                if not _confirm_rebuild([("Прва изградба на градот", 44, None),
+                                         ("Нема готова мапа за оваа верзија.", 30, None),
+                                         ("Играта ќе го изгради градот на твојот компјутер.", 30, None),
+                                         ("Ова може да потрае неколку минути или подолго.", 26, None)], "Изгради"):
+                    t_open = time.time()
+                    continue
+                return "rebuild"
             if not WORLD["built"] or _confirm_rebuild():
                 return "rebuild"
             t_open = time.time()

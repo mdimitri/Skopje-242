@@ -402,6 +402,25 @@ def run(self, nm, fn, *x, **kw):
 M.Guard.run = run
 
 
+# Measure individual uploads, since the renderer checks its budget between models.
+import gl3d
+_make_model = gl3d.make_model
+
+
+def _timed_model(*args, **kwargs):
+    if not state["measuring"]:
+        return _make_model(*args, **kwargs)
+    start = time.perf_counter()
+    try:
+        with span("model_upload"):
+            return _make_model(*args, **kwargs)
+    finally:
+        cur.setdefault("model_upload_ms", []).append((time.perf_counter() - start) * 1000)
+
+
+gl3d.make_model = _timed_model
+
+
 def _sub(modname, cls, meth):
     try:
         C = getattr(__import__(modname), cls)
@@ -750,7 +769,13 @@ out = {
     "warm_s": round(state["warm_s"], 2),
     "wall_s": round(wall, 3),
     "frames": n,
+    "model_uploads": {
+        "count": sum(len(f.get("model_upload_ms", ())) for f in frames),
+        "worst_ms": round(max((v for f in frames for v in f.get("model_upload_ms", ())), default=0), 3),
+    },
     "frame_ms": {
+        "over_50": sum(v > 50 for v in ft),
+        "over_100": sum(v > 100 for v in ft),
         "mean": round(statistics.mean(ft), 2),
         "median": round(statistics.median(ft), 2),
         "p90": round(q[min(n - 1, int(n * 0.90))], 2),

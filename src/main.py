@@ -3,6 +3,12 @@ import os, sys
 import platform
 import re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # embedded Python (._pth) does not add the script folder
+import update_files
+if update_files.rollback(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):
+    # This file itself may have been replaced. Start from the restored code.
+    import subprocess
+    subprocess.Popen([sys.executable, *sys.argv])
+    os._exit(0)
 from texts import TXT  # noqa: E402
 import argparse
 import json
@@ -769,6 +775,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="offline synthetic demo city")
     ap.add_argument("--refresh", action="store_true", help="re-download the OSM data and rebuild the world")
     ap.add_argument("--rebuild", action="store_true", help="rebuild the world from the downloaded data (the menu's ИЗГРАДИ ГО СВЕТОТ)")
+    ap.add_argument("--load-slot", type=int, choices=range(1, savegame.SLOTS + 1))
     ap.add_argument("--nomenu", action="store_true", help="skip the start menu")
     # developer flags for scripted multiplayer tests (all off by default): two windows over loopback, screenshots, quit
     ap.add_argument("--mp-host", action="store_true", help="dev: host a multiplayer room without menus (LAN/loopback only)")
@@ -855,6 +862,8 @@ def main():
         need["build"] = True
     elif not a.test and not a.nomenu and unbuilt:                      # no world yet: the title menu first, the build only on request (a built world loads first, then the menu)
         menu_mod.WORLD["built"] = not unbuilt
+        menu_mod.WORLD["local_build"] = os.path.isdir(os.path.dirname(manifest)) or not _current_world_version(
+            os.path.join(ROOT, "tools", "world_pack.json"), "world_version")
         keep_window_alive(False)
         font.clear_latch()
         pre = menu_mod.run(cfg, lambda c: None, False, aud=aud_job.result(), music=music)
@@ -1019,7 +1028,6 @@ def main():
     _osm = os.environ.get("SK242_OSM_DIR") or os.path.join(ROOT, "data", "osm")
     if not (transit.current(_osm) and os.path.exists(os.path.join(_osm, "map_pois.json"))):
         try:                                               # bus lines + map POIs from the cached country file (once)
-            import subprocess
             r_ = load_while_drawing(lambda: subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fetch_extras.py")],
                                                            capture_output=True, text=True, timeout=300))
             print((r_.stdout + r_.stderr).strip()[-600:])
@@ -1302,6 +1310,7 @@ def main():
     fastrl.hold(False)
     sys.setswitchinterval(0.001)                   # a background thread keeps the interpreter lock from the frame 1 ms at a time, not 5
     res_ = ""
+    restart_menu = None
     if a.window_pos:
         try:
             rl.set_window_position(*(int(v) for v in a.window_pos.split(",")))
@@ -1318,6 +1327,8 @@ def main():
     if a.nomenu and loader.music is not None:
         loader.music.close()
     if not a.test and not a.nomenu:
+        if a.load_slot and savegame.read(a.load_slot):
+            pre = f"load{a.load_slot}"
         res_ = pre if pre not in ("", "rebuild") else menu_mod.run(cfg, apply_cfg, False, aud=aud, music=loader.music, chase_music=chase_music)
         if loader.music is not None:
             loader.music.close()
@@ -1348,7 +1359,7 @@ def main():
         if res_.startswith("load"):
             d_ = savegame.read(int(res_[4:]))
             if d_:
-                sx, sy = savegame.restore(sim, cfg, d_)
+                sx, sy = savegame.restore(sim, cfg, d_, int(res_[4:]))
                 apply_cfg(cfg, True)
     elif a.mp_host or a.mp_join:                           # developer: no menus, straight into a multiplayer room
         _ms = _auto_mp(a)
@@ -1408,6 +1419,7 @@ def main():
     elif cfg.get("weather", 1) == 2:
         wx.reset(2)
     ft_hist = []
+    frame_ms = []
     fps_acc = {"t": time.perf_counter(), "n": 0, "ms": {}, "cm": time.thread_time(), "cp": time.process_time(), "cpus": set()}
     hitch_t0, hitch_n = time.perf_counter(), 0          # frames over 100 ms are written to logs/game.log with what took the time
     gc_t = [0.0, 0.0]
@@ -2423,6 +2435,7 @@ def main():
     snap = False
     last_phase = None
     hitch_t0 = time.perf_counter()
+    fps_acc.update(t=hitch_t0, cm=time.thread_time(), cp=time.process_time())
     last_stream = hitch_t0
     win_focus = True
     insp = liveinspect.Inspector(ROOT, log, hud.set_banner)
@@ -2504,6 +2517,9 @@ def main():
                     spk.flush()
                     aud.stop_speech()
                     spk.request(nkey, ntext, "", clear=True)
+            hitch_t0 = time.perf_counter()
+            frame_ms.clear()
+            fps_acc.update(t=hitch_t0, n=0, ms={}, cm=time.thread_time(), cp=time.process_time(), cpus=set())
             continue
         elif mission_audio_ducked:
             mission_say_key = None
@@ -2701,31 +2717,15 @@ def main():
                                         music=radio_view if sim.mode == "car" and not chase_music.mix else None,
                                         game_ctx={"sim": sim}, chase_music=chase_music)
                     dt_smooth = None
+                    hitch_t0 = time.perf_counter()
+                    frame_ms.clear()
+                    fps_acc.update(t=hitch_t0, n=0, ms={}, cm=time.thread_time(), cp=time.process_time(), cpus=set())
                     if res_ == "quit":
                         break
-                    if res_ == "mainmenu":                 # title menu in-process: the loaded world stays
-                        res_ = menu_mod.run(cfg, apply_cfg, False, aud=aud, music=None if chase_music.mix else radio_view, chase_music=chase_music)
-                        if res_ == "quit":
-                            break
-                        apply_cfg(cfg, True)
-                        if res_.startswith("load"):
-                            d_ = savegame.read(int(res_[4:]))
-                            if d_:
-                                savegame.restore(sim, cfg, d_)
-                                apply_cfg(cfg, True)
-                        else:                              # new game: the chosen character, fresh stats
-                            savegame.new_character(sim, cfg["lik"])
-                            sim.clock.hour = cfg["hour"] % 24.0
-                        snap = True
-                        hud.set_banner(TXT("main.0039"), 3.0)
-                        res_ = ""
-                    if res_.startswith("load"):
-                        d_ = savegame.read(int(res_[4:]))
-                        if d_:
-                            savegame.restore(sim, cfg, d_)
-                            apply_cfg(cfg, True)
-                            snap = True
-                            hud.set_banner(TXT("main.0039"), 3.0)
+                    if res_ == "mainmenu" or res_.startswith("load"):
+                        # Start every session through the same world, lobby and character setup.
+                        restart_menu = ["--load-slot", res_[4:]] if res_.startswith("load") else []
+                        break
             if rl.is_key_pressed(rl.KEY_R) and sim.mode == "car":
                 p = world.nearest_drive_point(sim.car.x, sim.car.y)
                 if p:
@@ -3439,6 +3439,8 @@ def main():
             hitch_n += 1
             parts = sorted(guard.ms.items(), key=lambda kv: -kv[1])[:6] + [("gc", gc_t[1] * 1000), ("swap", swap_ms)]
             log(f"[hitch] {(t_now - hitch_t0) * 1000:.0f} ms ({sim.mode}): " + ", ".join(f"{k} {v:.0f}" for k, v in parts if v >= 1.0))
+        if not a.test:
+            frame_ms.append((t_now - hitch_t0) * 1000)
         hitch_t0 = t_now
         if not a.test:                                     # every 5 s one [fps] line: where a slow frame really goes
             for k_, v_ in guard.ms.items():
@@ -3450,6 +3452,10 @@ def main():
                 cpu_m, cpu_p = time.thread_time(), time.process_time()
                 tp_ = getattr(sim, "tproc", None)
                 top_ = sorted(fps_acc["ms"].items(), key=lambda kv: -kv[1])[:8]
+                frame_ms.sort()
+                log(f"[pacing] p95 {frame_ms[int(0.95 * n_)]:.1f} ms, p99 {frame_ms[int(0.99 * n_)]:.1f} ms, "
+                    f"over 50 ms {sum(v > 50 for v in frame_ms)}, over 100 ms {sum(v > 100 for v in frame_ms)}")
+                frame_ms.clear()
                 log(f"[fps] {n_ / wall_:.1f} fps, {wall_ * 1000 / n_:.1f} ms/frame; main thread CPU {(cpu_m - fps_acc['cm']) * 1000 / n_:.1f} ms/frame, "
                     f"whole process {(cpu_p - fps_acc['cp']) / wall_:.2f} cores, {threading.active_count()} threads; "
                     f"timed parts {sum(fps_acc['ms'].values()) / n_:.1f} ms: " + ", ".join(f"{k} {v / n_:.1f}" for k, v in top_)
@@ -3529,6 +3535,14 @@ def main():
     cockpit.close()
     surfacepack.close()
     rl.close_window()
+    if restart_menu is not None:
+        if a.world:
+            restart_menu.extend(["--world", a.world])
+        elif a.demo:
+            restart_menu.append("--demo")
+        if a.mute:
+            restart_menu.append("--mute")
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), *restart_menu], cwd=ROOT)
     # normal exit: hard-exit so no lingering non-daemon thread or child process keeps python (and the console window) alive
     try:
         sys.stdout.flush()

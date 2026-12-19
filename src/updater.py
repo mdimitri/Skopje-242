@@ -21,6 +21,7 @@ import zipfile
 import pyray as rl
 
 import font
+import update_files
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_FILE = os.path.join(ROOT, ".version")       # commit sha of the installed copy (what the update check compares)
@@ -168,10 +169,14 @@ def install_git(sha, prog):
             if tracked:
                 _git("stash", "push", "-m", "updater: local changes before " + sha[:7], "--", *tracked, timeout=60)
             for f in set(blocked) - set(tracked):
-                try:
-                    os.replace(os.path.join(ROOT, f), os.path.join(ROOT, f) + ".local")
-                except OSError:
-                    pass
+                src = os.path.join(ROOT, f)
+                backup = src + ".local"
+                number = 1
+                while os.path.lexists(backup):
+                    backup = f"{src}.local.{number}"
+                    number += 1
+                os.rename(src, backup)
+                print(f"[update] {f} -> {backup}")
             code, out = _git("merge", "--ff-only", "--quiet", sha, timeout=120)
         if code != 0:
             raise RuntimeError(out.splitlines()[0] if out else "git merge failed")
@@ -190,7 +195,7 @@ def _keep(rel):
     return parts[0] in KEEP_DIRS or rel in KEEP_FILES or (len(parts) == 1 and rel.lower().endswith(".bat"))
 
 
-def install_delta(base, sha, prog):
+def install_delta(base, sha, prog, stage):
     """Fetch only the files that changed between commits `base` and `sha` (GitHub compare API + raw files).
     Raises when that is not possible (unknown base, >= 300 changed files, network error) so the caller falls back to the zip."""
     req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/compare/{base}...{sha}", headers={"User-Agent": "skopje-242"})
@@ -200,10 +205,10 @@ def install_delta(base, sha, prog):
     if cmp_.get("status") not in ("ahead",) or not files or len(files) >= 300:
         raise ValueError("delta not usable")
     todo = [f["filename"] for f in files if f.get("status") != "removed" and not _keep(f["filename"])]   # deletions are never applied (see module doc)
-    _download(todo, sha, prog)
+    _download(todo, sha, prog, stage)
 
 
-def install_music(sha, prog):
+def install_music(sha, prog, stage):
     """Fetch the shipped station files of `sha` that are missing or differ in size (older updaters never wrote into music/)."""
     req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/git/trees/{sha}?recursive=1", headers={"User-Agent": "skopje-242"})
     with urllib.request.urlopen(req, timeout=15) as r:
@@ -217,17 +222,17 @@ def install_music(sha, prog):
             dest = os.path.join(ROOT, *f["path"].split("/"))
             if not os.path.isfile(dest) or os.path.getsize(dest) != f["size"]:
                 todo.append(f["path"])
-    _download(todo, sha, prog)
+    _download(todo, sha, prog, stage)
 
 
-def _download(todo, sha, prog):
-    """Write the files `todo` (repo paths) of commit `sha` into the game folder."""
+def _download(todo, sha, prog, stage):
+    """Download into a private directory before replacing any installed file."""
     prog["phase"], prog["n"], prog["nn"] = "extract", 0, len(todo)
     for rel in todo:
         if ".." in rel.split("/"):
             raise ValueError("unexpected path: " + rel)
         url = f"https://raw.githubusercontent.com/{REPO}/{sha}/{urllib.parse.quote(rel)}"
-        dest = os.path.join(ROOT, *rel.split("/"))
+        dest = os.path.join(stage, *rel.split("/"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "skopje-242"}), timeout=30) as r, open(dest + ".new", "wb") as out:
             shutil.copyfileobj(r, out)
@@ -235,25 +240,30 @@ def _download(todo, sha, prog):
         prog["n"] += 1
 
 
-def _installed(sha):
-    for path, text in ((MUSIC_MARK, ""), (VERSION_FILE, sha)):
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-
-
 def install(sha, prog):
-    """Download the zip of `sha` and overwrite game files. prog = dict(done, total, err)."""
+    try:
+        update_files.rollback(ROOT)
+        with tempfile.TemporaryDirectory(dir=ROOT) as stage:
+            _stage(sha, prog, stage)
+            update_files.apply(ROOT, stage, sha, MUSIC_MARK, VERSION_FILE)
+    except Exception as e:
+        prog["err"] = str(e) or e.__class__.__name__
+    finally:
+        prog["finished"] = True
+
+
+def _stage(sha, prog, stage):
     base = local_version()
     if len(base) == 40:
         try:
             if base != sha:
-                install_delta(base, sha, prog)
+                install_delta(base, sha, prog, stage)
             if not os.path.exists(MUSIC_MARK):
-                install_music(sha, prog)
-            _installed(sha)
-            prog["finished"] = True
+                install_music(sha, prog, stage)
             return
         except Exception:  # noqa: BLE001 - fall back to the full zip below
+            shutil.rmtree(stage)
+            os.mkdir(stage)
             prog["phase"], prog["n"], prog["done"] = "", 0, 0
     tmp = tempfile.mkdtemp(prefix="sk242_upd_")
     try:
@@ -280,17 +290,13 @@ def install(sha, prog):
                 rel = n[len(top):]
                 if _keep(rel):
                     continue
-                dest = os.path.join(ROOT, *rel.split("/"))
+                dest = os.path.join(stage, *rel.split("/"))
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 with z.open(n) as src, open(dest + ".new", "wb") as out:
                     shutil.copyfileobj(src, out)
                 os.replace(dest + ".new", dest)
-        _installed(sha)                                       # last: a failed update is offered again next launch
-    except Exception as e:  # noqa: BLE001
-        prog["err"] = str(e) or e.__class__.__name__
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-        prog["finished"] = True
 
 
 def _screen(lines, bar=None, music=None):

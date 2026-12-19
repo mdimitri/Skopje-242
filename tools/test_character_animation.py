@@ -23,7 +23,10 @@ class FlatWorld:
 
 def test():
     assert set(charactermotion.MOTION) == {row[0] for row in characterart._CAST}
-    assert len(set(charactermotion.MOTION.values())) == len(charactermotion.MOTION)
+    # Security uses the police gait by design.
+    motion = dict(charactermotion.MOTION)
+    assert motion.pop("Obezbeduvanje") == motion["Pandur"]
+    assert len(set(motion.values())) == len(motion)
     for arch in (*range(vehicles.PED_COUNT), *range(100, 100 + len(characters.LIKOVI))):
         frames = (0, 1) if arch < 100 and vehicles.PED_IDS[arch] in vehicles.RIDERS else (30, 32)
         poses = [gl3d.ped_visual(arch, 0, frame, 0, 2)[0][0] for frame in frames]

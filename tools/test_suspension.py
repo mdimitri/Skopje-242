@@ -151,17 +151,17 @@ def test_cockpit_motion_and_coverage():
 
     # At rest
     dx, dy, rot, zoom = cp._motion(sw, sh)
-    assert dx == 0.0 and dy == 0.0 and rot == 0.0 and abs(zoom - 1.035) < 1e-6
+    assert dx == 0.0 and dy == 0.0 and rot == 0.0 and abs(zoom - 1.04) < 1e-6
 
     # Acceleration: zooms out slightly and shifts up
     car.susp.p, car.susp.r, car.susp.z = 0.08, 0.0, 0.0
     dx, dy, rot, zoom_acc = cp._motion(sw, sh)
-    assert zoom_acc < 1.035 and dy < 0.0
+    assert zoom_acc < 1.04 and dy < 0.0
 
     # Braking: zooms in slightly and shifts down
     car.susp.p, car.susp.r, car.susp.z = -0.09, 0.0, 0.0
     dx, dy, rot, zoom_brk = cp._motion(sw, sh)
-    assert zoom_brk > 1.035 and dy > 0.0
+    assert zoom_brk > 1.04 and dy > 0.0
 
     # Right turn (susp.r < 0): cabin tilts CCW (rot < 0) and shifts right (dx > 0)
     car.susp.p, car.susp.r, car.susp.z = 0.0, -0.09, 0.0
@@ -179,14 +179,10 @@ def test_cockpit_motion_and_coverage():
                 for r_val in (-0.15, 0.15):
                     for z_val in (-0.15, 0.15):
                         car.susp.p, car.susp.r, car.susp.z = p_val, r_val, z_val
-                        dx, dy, rot, zoom = cp._motion(sw, sh)
-                        a = math.radians(-rot)
-                        ca, sa = math.cos(a), math.sin(a)
+                        camera = cp._cam2d(sw, sh)
                         for sx, sy in ((0.0, 0.0), (sw, 0.0), (0.0, sh), (sw, sh)):
-                            vx = (sx - (sw * 0.5 + dx)) / zoom
-                            vy = (sy - (sh * 0.5 + dy)) / zoom
-                            wx = sw * 0.5 + vx * ca - vy * sa
-                            wy = sh * 0.5 + vx * sa + vy * ca
+                            point = cockpit.rl.get_screen_to_world_2d(cockpit.rl.Vector2(sx, sy), camera)
+                            wx, wy = point.x, point.y
                             assert plate.x <= wx <= plate.x + plate.width, (
                                 f"horizontal edge exposed (zoom={z_slider}): wx={wx} not in [{plate.x}, {plate.x + plate.width}]"
                             )
@@ -194,10 +190,11 @@ def test_cockpit_motion_and_coverage():
                                 f"vertical edge exposed (zoom={z_slider}): wy={wy} not in [{plate.y}, {plate.y + plate.height}]"
                             )
 
-    # FOV 0.7x unzoom at 1.0x and 1:1 perspective pan match
-    fov1 = cp.fov_for_zoom(1.0)
-    assert abs(math.tan(math.radians(fov1) * 0.5) / math.tan(math.radians(48.0) * 0.5) - (1.0 / 0.7)) < 1e-6
-    assert abs(cp.fov_for_zoom(1.0 / 0.7) - 48.0) < 1e-6
+    # Zoom scales the tangent of the half field of view.
+    assert abs(cp.fov_for_zoom(1.0) - 68.0) < 1e-6
+    for z in (0.5, 1.5, 2.0):
+        ratio = math.tan(math.radians(cp.fov_for_zoom(z)) * 0.5) / math.tan(math.radians(68.0) * 0.5)
+        assert abs(ratio - 1.0 / z) < 1e-6
     assert settings.DEFAULTS["cockpit_zoom"] == 1.0
 
     # GPS rect stays finite and inside screen

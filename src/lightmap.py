@@ -31,20 +31,38 @@ uniform sampler2D texture0; uniform float wglow; uniform vec3 wc;
 out vec4 finalColor;
 void main(){
   vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
-  if (abs(n.y) > 0.6) discard;                                            // walls only
+  // GLB openings have a constant ID on each triangle, including horizontal canopy lamps.
+  bool ultra = fragTexCoord.y < -4096.0;
+  if (!ultra && abs(n.y) > 0.6) discard;
   vec2 uvDx = dFdx(fragTexCoord), uvDy = dFdy(fragTexCoord);
   float dist = length(wp.xz - wc.xy);
   float fade = 1.0 - smoothstep(0.75 * wc.z, wc.z, dist);
   if (fade <= 0.0) discard;
-  vec3 tx = textureGrad(texture0, fragTexCoord, uvDx, uvDy).rgb;
+  // The GLB uses the paint half of material 17 by day. For emission sample
+  // its standard glass swatch, since the mesh UVs carry IDs instead.
+  vec2 uv = ultra ? vec2(0.25, 0.5) : fragTexCoord;
+  if (ultra) {
+    if (fragTexCoord.y > -4097.0) discard;  // ID zero is opaque
+    uvDx = uvDy = vec2(0.0);
+  }
+  vec3 tx = textureGrad(texture0, uv, uvDx, uvDy).rgb;
   float lum = dot(tx, vec3(0.333));
-  float avg = dot(textureLod(texture0, fragTexCoord, 3.0).rgb, vec3(0.333));         // the facade's local average: glazing is darker than its surroundings
+  float avg = dot(textureLod(texture0, uv, 3.0).rgb, vec3(0.333));         // the facade's local average: glazing is darker than its surroundings
   float glass = max(1.0 - smoothstep(0.18, 0.36, lum), clamp((avg - lum) * 7.0 - 0.1, 0.0, 1.0));
   if (glass <= 0.01) discard;
-  vec2 cell = floor(vec2((wp.x + wp.z) / 3.4, wp.y / 3.0));                // one random flag per ~3 m cell
-  float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-  float on = step(0.5, h) * (0.75 + 0.25 * fract(h * 7.0));
-  vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.88, 1.0), step(0.93, h));     // warm, a few TV-blue
+  float h;
+  bool fixture = false;
+  if (ultra) {
+    float id = floor(-fragTexCoord.y) - 4096.0;
+    float seed = round(fragTexCoord.x * 10000.0);
+    fixture = seed >= 8000.0;
+    h = fract(sin(dot(vec2(seed, id), vec2(12.9898, 78.233))) * 43758.5453);
+  } else {
+    vec2 cell = floor(vec2((wp.x + wp.z) / 3.4, wp.y / 3.0));
+    h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float on = (fixture ? 1.0 : step(0.5, h)) * (0.75 + 0.25 * fract(h * 7.0));
+  vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.88, 1.0), fixture ? 0.0 : step(0.93, h));     // warm, a few TV-blue
   finalColor = vec4(col * glass * on * wglow * fade * 1.1, 1.0);
 }"""
 
