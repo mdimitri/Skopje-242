@@ -3531,6 +3531,7 @@ def main():
         renderer.farview.close()
     if night.lm is not None:
         night.lm.close()
+    gl3d.close_lens_textures()
     carwear.close()
     cockpit.close()
     surfacepack.close()

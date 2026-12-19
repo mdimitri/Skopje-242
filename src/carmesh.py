@@ -62,7 +62,7 @@ def load(name):
 
 @lru_cache(maxsize=None)
 def _load(name, detailed):
-    """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 (N,3))], wheels = [(hub (3,), positions,
+    """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 or (u,v,-1) for lenses)], wheels = [(hub (3,), positions,
     colours)], normals = one (N,3) array or None per body entry."""
     if index()[name].get("built"):                   # the tanker's cab is made from primitives; it borrows the semi's wheels
         donor = load("Tir Rinfuz")[1]
@@ -75,14 +75,22 @@ def _load(name, detailed):
     size = struct.unpack_from("<I", data, 12)[0]
     gltf, blob = json.loads(data[20:20 + size]), data[28 + size:]
 
-    def read(i):
+    def read(i, width=3):
         a = gltf["accessors"][i]
         v = gltf["bufferViews"][a["bufferView"]]
-        return np.frombuffer(blob, np.float32, a["count"] * 3, v["byteOffset"]).reshape(-1, 3)
+        return np.frombuffer(blob, np.float32, a["count"] * width, v["byteOffset"]).reshape(-1, width)
 
     def prims(node):
-        return [(gltf["materials"][p["material"]]["name"], read(p["attributes"]["POSITION"]), read(p["attributes"]["COLOR_0"]))
-                for p in gltf["meshes"][node["mesh"]]["primitives"]]
+        parts = []
+        for p in gltf["meshes"][node["mesh"]]["primitives"]:
+            attrs = p["attributes"]
+            material = gltf["materials"][p["material"]]
+            col = read(attrs["COLOR_0"])
+            if index()[name].get("lamp_texture") and "baseColorTexture" in material["pbrMetallicRoughness"]:
+                # Route UVs through the same linear cuts as colours (stripes and moving doors).
+                col = np.column_stack((read(attrs["TEXCOORD_0"], 2), np.full(len(col), -1, np.float32)))
+            parts.append((material["name"], read(attrs["POSITION"]), col))
+        return parts
 
     scale = np.array(index()[name].get("scale", (1, 1, 1)), np.float32)       # a model shared by vehicles of other sizes
     body, wheels, normals = [], [], []
@@ -96,6 +104,18 @@ def _load(name, detailed):
             wheels.append((np.array(node["translation"], np.float32) * scale,
                            np.concatenate([p[1] for p in parts]) * scale[1], np.concatenate([p[2] for p in parts])))
     return body, wheels, normals
+
+
+def lamp_png(key):
+    """Both levels embed the same lamp sheet. Decode it once per car type on the graphics thread."""
+    with open(os.path.join(DIR, key + ".glb"), "rb") as f:
+        f.seek(12)
+        size = struct.unpack("<I", f.read(4))[0]
+        f.seek(20)
+        doc = json.loads(f.read(size))
+        view = doc["bufferViews"][doc["images"][0]["bufferView"]]
+        f.seek(28 + size + view["byteOffset"])
+        return f.read(view["byteLength"])
 
 
 def plate_mounts(name):
@@ -290,6 +310,10 @@ def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
         elif door == "leaf":
             continue
         if not len(pos):
+            continue
+        if col[0, 2] < 0:
+            tags.append(col[:, :2] + np.array([3, 0], np.float32))
+            parts.append((pos.copy(), np.full_like(col, 255), True))
             continue
         if material == "paint":
             rgb = col * np.asarray(paint, np.float32) * SHADE_MAX

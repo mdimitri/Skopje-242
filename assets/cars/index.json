@@ -77,7 +77,7 @@
   "key": "opel_astra_caravan"
  },
  "Audi 80 Bachok": {
-  "key": "audi_80"
+  "key": "audi_80", "lamp_texture": true, "cabin": true
  },
  "BMW E36 Bavarka": {
   "key": "bmw_e36"

@@ -1020,14 +1020,14 @@ class Renderer:
                     if b.model is not None:
                         gl3d.free_model(b.model)
                         b.model = None
-                    b.model = gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs[:3]), gl3d.car_material_variant(b.kind, b.color)),
+                    b.model = gl3d.attach_proxy(gl3d.upload_car(b.kind, b.color, arrs),
                                                 (b.kind, "body"), arrs[0], *arrs[3:])
                     self._own[id(b)] = b
                     uploaded += 1
                 continue
             store = self.car_models if kind == "car" else self.car_lods
             if store.get(k) is None:
-                self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.gloss_apply(gl3d.make_model(*arrs[:3]), gl3d.car_material_variant(*k)),
+                self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.upload_car(*k, arrs),
                                                                 (k[0], kind), arrs[0], *arrs[3:]))
                 uploaded += 1
 

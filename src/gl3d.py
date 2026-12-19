@@ -1874,6 +1874,16 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
         pos = np.concatenate((pos, plate))
         uv = np.concatenate((uv, np.zeros((len(plate), 2), np.float32)))
         col = np.concatenate((col, rgba))
+    entry = carmesh.index().get(V.IDS[kind], {})
+    if entry.get("lamp_texture") or entry.get("cabin"):
+        # Keep explicit material tags. Tinted windows must follow opaque cabin geometry.
+        glass = uv[:, 0] == 2
+        if entry.get("cabin"):
+            col[glass, 3] = 128
+        if V.is_pearlescent(kind, color):
+            uv[uv[:, 0] == 1, 0] = 1.25
+        order = np.concatenate((np.flatnonzero(~glass), np.flatnonzero(glass)))
+        return pos[order], uv[order], col[order]
     body_, roof_, _stripe = paint_scheme(kind, color, player)
     two = roof_ is not None
     body = np.array(body_, np.float32)
@@ -2039,13 +2049,13 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
     if ex in ("police", "marica"):
         roof_y = max(float(p[0][:, 1].max()) for p in parts if len(p[0]))
         _police_light_parts(kind, parts, roof_y)
-    if door == "open":
+    if door == "open" and not carmesh.index()[name].get("cabin"):
         pocket = _door_pocket(name)
         if stripe is not None:
             pocket = [(p - np.array((0.0, V.STRIPED_DROP, 0.0), np.float32), c, d) for p, c, d in pocket]
         parts += pocket
         tags = np.concatenate((tags, np.zeros((sum(len(p[0]) for p in pocket), 2), np.float32)))
-    elif door == "leaf":                              # the inside of the door: trim, a little further in
+    elif door == "leaf" and not carmesh.index()[name].get("cabin"):  # the inside of the door: trim, a little further in
         inner = [((p + np.array((0.0, 0.0, 0.045), np.float32)).reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3),
                   np.tile(np.array((44, 42, 46), np.float32), (len(p), 1)), True) for p, _c, _d in parts]
         parts += inner
@@ -2059,7 +2069,7 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
         uv[:len(tags)] = tags
         if dents:                                     # pushed-in panels are lit by their own facets again
             flat = np.concatenate([p[0] for p in parts])[:len(tags)]
-            uv[:len(tags), 1][np.abs(pos[:len(tags)] - flat).max(1) > 0.004] = 0
+            uv[:len(tags), 1][(tags[:, 0] < 3) & (np.abs(pos[:len(tags)] - flat).max(1) > 0.004)] = 0
     return pos, uv, col
 
 
@@ -2672,7 +2682,7 @@ def door_model(kind, color):
         pos, uv, col = car_arrays(kind, color, player=color < 0, steer_wheels=True, door="leaf")
         x, z = door_pivot(kind)
         pos = pos - np.array((x, 0.0, z), np.float32)
-        return gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color))
+        return upload_car(kind, color, (pos, uv, col))
     L, W, y0, belt, roof = visual_dims(kind)
     _hx, dl = door_geom(kind)
     fixed = V.FIXED[kind]
@@ -2760,7 +2770,7 @@ def car_scene_arrays(kind, color, dents=(), burnt=0.0, player=False, door=None):
 
 def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, scene=False, door=None):
     pos, uv, col = car_scene_arrays(kind, color, dents, burnt, player, door) if scene else car_arrays(kind, color, dents, burnt, player, steer_wheels)
-    return attach_proxy(gloss_apply(make_model(pos, uv, col), car_material_variant(kind, color)), (kind, player, scene, door), pos)
+    return attach_proxy(upload_car(kind, color, (pos, uv, col)), (kind, player, scene, door), pos)
 
 
 def attach_proxy(m, key, pos, proxy=None):
@@ -2955,7 +2965,7 @@ def object_detail(model, role, variant=0):
 CAR_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp; uniform mat4 matModel;
-out vec4 fragColor; out vec3 wp; out vec3 localPos; out float mat; out vec3 smoothN;
+out vec4 fragColor; out vec3 wp; out vec3 localPos; out float mat; out vec3 smoothN; out vec2 lampUV;
 vec3 unpackNormal(float v){      // carmesh.pack_normals
   float y = floor((v - 1.0) / 2048.0);
   vec2 p = vec2(v - 1.0 - y * 2048.0, y) / 2047.0 * 2.0 - 1.0;
@@ -2964,10 +2974,12 @@ vec3 unpackNormal(float v){      // carmesh.pack_normals
   return normalize(n);
 }
 void main(){ fragColor = vertexColor; mat = vertexTexCoord.x; localPos = vertexPosition; wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
-             smoothN = vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
+             lampUV = vertexTexCoord - vec2(3.0, 0.0);
+             smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
 CAR_FS = """#version 330
-in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN;
+in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN; in vec2 lampUV;
+uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
@@ -3044,6 +3056,7 @@ void main(){
               * clamp(1.0 + 0.48 * (dot(bumped, lightD) - dot(N, lightD)), 0.73, 1.27);
     N = bumped;
   }
+  if (mat > 2.5) base.rgb *= texture(texture0, lampUV).rgb;
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
   vec3 V = normalize(viewPos - wp);
@@ -3056,7 +3069,9 @@ void main(){
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
   vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit;
   vec3 c;
-  if (mat > 1.5) {                                                // glass: a mirror at grazing angles, see-through-dark head on
+  if (mat > 2.5) {                                                // clear lens above the photographed reflector
+    c = mix(base.rgb, env, clamp(k * (0.04 + 0.56 * fr), 0.0, 0.85)) + spec * k;
+  } else if (mat > 1.5) {                                         // glass: a mirror at grazing angles, see-through-dark head on
     float r = clamp(k * (0.38 + 0.62 * fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
@@ -3069,7 +3084,7 @@ void main(){
     vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);
     c += base.rgb * (tint - vec3(1.0)) * (0.16 + 0.10 * fr) * pearl;
   }
-  finalColor = vec4(c, 1.0);
+  finalColor = vec4(c, base.a);
 }"""
 _gloss = {"on": False, "sh": None, "loc": None}
 
@@ -3082,7 +3097,7 @@ def _car_fs():
     for old, new in (("  if (k <= 0.0) { finalColor = base; return; }",
                       "  vec3 sl_ = spotInfo.x > 0.5 ? spotLight(wp, N) : vec3(0.0);\n"
                       "  if (k <= 0.0) { finalColor = vec4(" + lit + ", base.a); return; }"),
-                     ("  finalColor = vec4(c, 1.0);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, 1.0);")):
+                     ("  finalColor = vec4(c, base.a);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, base.a);")):
         assert old in fs
         fs = fs.replace(old, new)
     return fs
@@ -3100,9 +3115,36 @@ def _gloss_shader():
     return _gloss["sh"]
 
 
-def gloss_apply(model, variant=0):
+_lens_textures = {}
+
+
+def close_lens_textures():
+    for tex in _lens_textures.values():
+        rl.unload_texture(tex)
+    _lens_textures.clear()
+
+
+def upload_car(kind, color, arrays):
+    model = make_model(*arrays[:3])
+    entry = carmesh.index().get(V.IDS[kind], {})
+    if model is None or not entry.get("lamp_texture"):
+        return gloss_apply(model, car_material_variant(kind, color))
+    key = entry["key"]
+    if key not in _lens_textures:
+        data = carmesh.lamp_png(key)
+        image = rl.load_image_from_memory(".png", data, len(data))
+        tex = rl.load_texture_from_image(image)
+        rl.unload_image(image)
+        rl.gen_texture_mipmaps(tex)
+        rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
+        _lens_textures[key] = tex
+    set_texture(model, _lens_textures[key])
+    return gloss_apply(model, car_material_variant(kind, color), textured=True)
+
+
+def gloss_apply(model, variant=0, textured=False):
     """Give a car its paint and glass shader when gloss is enabled."""
-    if model is None or not _gloss["on"]:
+    if model is None or not (_gloss["on"] or textured):
         return object_detail(model, "vehicle", variant)
     material = model.materials[0]
     material.shader = _gloss_shader()
