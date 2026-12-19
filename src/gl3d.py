@@ -4831,14 +4831,18 @@ void main(){
   float grit = texture(texture1, q / 2.1).r - 0.5;
   float stain = texture(texture1, wall > 0.5 ? vec2((wp.x + wp.z) / 11.0, wp.y / 38.0) : wpos / 17.0).b;
   float fade = 1.0 - smoothstep(60.0, 160.0, gl_FragCoord.z / gl_FragCoord.w);   // detail only up close (far away it would shimmer)
-  float bk = colSpecular.b > 0.5 ? 1.0 : 0.5;                              // bump strength: brick full, every other finish half
-  float k = 1.0 + fade * (grit * 0.16 * bk - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14));
+  // Ultra meshes share the trim atlas. Their V encodes opaque paint or a numbered opening/fixture.
+  bool ultra = fragTexCoord.y < -4096.0;
+  float wear = ultra ? (fragTexCoord.y < -4097.0 ? 0.0 : 0.25) : 1.0;
+  float bk = (colSpecular.b > 0.5 ? 1.0 : 0.5) * wear;
+  float k = 1.0 + fade * (grit * 0.16 * bk - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14) * wear);
   vec3 c = base.rgb * k;
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
   if ((generatedSurfaces == 1 && colSpecular.r < 0.5) || (generatedSurfaces == 2 && colSpecular.g < 0.5)) {
     // The red component carries the atlas row. Dark window glass uses the original atlas.
     float family = round((generatedSurfaces == 2 ? colSpecular.g : colSpecular.r) * 255.0);
+    if (ultra && generatedSurfaces == 2) family = 20.0;  // expanded paint instead of trim metal
     vec2 uv = wp.xz;
     if (wall > 0.5) uv = vec2(dot(wp.xz, normalize(vec2(nrm.z, -nrm.x))), -wp.y);
     float mask = wall > 0.5 ? smoothstep(0.27, 0.53, l0) : 1.0;
@@ -4875,7 +4879,7 @@ void main(){
     float rain = smoothstep(0.52, 0.85, texture(texture1, vec2(u / 1.1, wp.y / 26.0)).r) * smoothstep(0.35, 0.7, stain);
     float blot = smoothstep(0.55, 0.9, texture(texture1, vec2(u / 9.0, wp.y / 7.0) + a).b);
     float peel = smoothstep(0.80, 0.86, texture(texture1, vec2(u / 6.0, wp.y / 5.0) + b * 9.0).b) * step(0.45, a);
-    float g = 1.0 - smoothstep(90.0, 230.0, gl_FragCoord.z / gl_FragCoord.w);
+    float g = wear * (1.0 - smoothstep(90.0, 230.0, gl_FragCoord.z / gl_FragCoord.w));
     c *= 1.0 - g * (rain * 0.2 + blot * 0.16);
     c = mix(c, vec3(0.50, 0.44, 0.38) * (0.8 + lum * 0.3), peel * g * 0.55);
   }
