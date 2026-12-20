@@ -165,7 +165,9 @@
   "lamp_texture": true
  },
  "Golf Trojka Gastarbajter": {
-  "key": "vw_golf_mk3"
+  "key": "vw_golf_mk3",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Caddy Dostava": {
   "key": "vw_caddy",
@@ -173,40 +175,64 @@
   "lamp_texture": true
  },
  "Transporter Kombe": {
-  "key": "vw_transporter_t4"
+  "key": "vw_transporter_t4",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Renault Clio": {
-  "key": "renault_clio"
+  "key": "renault_clio",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Toyota Corolla": {
-  "key": "toyota_corolla"
+  "key": "toyota_corolla",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Land Cruiser Lovec": {
-  "key": "land_cruiser"
+  "key": "land_cruiser",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Nissan Qashqai": {
-  "key": "nissan_qashqai"
+  "key": "nissan_qashqai",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Dacia Duster": {
-  "key": "dacia_duster"
+  "key": "dacia_duster",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Dacia Logan": {
-  "key": "dacia_logan"
+  "key": "dacia_logan",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Kia Picanto": {
-  "key": "kia_picanto"
+  "key": "kia_picanto",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Tesla Elon": {
-  "key": "tesla_model_s"
+  "key": "tesla_model_s",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Hummer Patriot": {
-  "key": "hummer_h2"
+  "key": "hummer_h2",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Smart Sitnichka": {
-  "key": "smart_fortwo"
+  "key": "smart_fortwo",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Cayenne od Germanija": {
-  "key": "porsche_cayenne"
+  "key": "porsche_cayenne",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Range Rover Ortak": {
   "key": "range_rover"
@@ -217,10 +243,14 @@
    1.0066,
    1.0066,
    1.0066
-  ]
+  ],
+  "cabin": true,
+  "lamp_texture": true
  },
  "Brza Pomosh": {
-  "key": "ambulance"
+  "key": "ambulance",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Pozharna": {
   "key": "fire_truck"
@@ -313,7 +343,9 @@
   "key": "skoda_fabia"
  },
  "Skoda Octavia Taksi": {
-  "key": "skoda_octavia_taxi"
+  "key": "skoda_octavia_taxi",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Seat Leon Kupra": {
   "key": "seat_leon"
