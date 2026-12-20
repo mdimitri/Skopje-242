@@ -1,11 +1,12 @@
 """Finding games without a server of ours: LAN broadcast + public STUN (own address) + a public MQTT broker as a notice board.
 
-Everything is stdlib and runs inside the game. The brokers/STUN servers are free public infrastructure; only game
-name, host name and a public ip:port are published (no chat, no gameplay data).
+Everything is stdlib and runs inside the game. The brokers/STUN servers are free public infrastructure; listings include host and
+address details. When direct UDP fails, the brokers also carry game, chat and voice packets.
 Topics:  skopje242/v1/games/<hostid>  host advertises (every 4 s)      skopje242/v1/join/<hostid>  client announces its address
 """
 import json
 import os
+import queue
 import socket
 import struct
 import threading
@@ -28,7 +29,9 @@ def stun_addr(sock, timeout=1.5, servers=None):
         for host in (servers or STUN) * 3:              # a lost request (WiFi, busy router) is simply asked again
             try:
                 sock.sendto(req, socket.getaddrinfo(host[0], host[1], socket.AF_INET, socket.SOCK_DGRAM)[0][4])
-                while True:
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    sock.settimeout(max(.001, deadline - time.monotonic()))
                     data, _ = sock.recvfrom(2048)
                     if len(data) >= 20 and data[8:20] == tid and data[:2] == b"\x01\x01":
                         i = 20
@@ -62,7 +65,7 @@ def nat_kind(sock, first):
             ip = socket.getaddrinfo(host[0], host[1], socket.AF_INET, socket.SOCK_DGRAM)[0][4][0]
         except OSError:
             continue
-        b = stun_addr(sock, 1.0, [host])
+        b = stun_addr(sock, 0.4, [host])
         if b and b != first:
             return "symmetric" if b[0] == first[0] else "multi-ip"
         if b:
@@ -85,18 +88,38 @@ class Mqtt:
 
     def __init__(self, subs, on_msg, brokers=None):
         self.subs, self.on_msg, self.brokers = subs, on_msg, brokers or BROKERS
-        self.sock, self.run, self.lock = None, True, threading.Lock()
+        self.outbox, self.run, self.lock = None, True, threading.RLock()
         self.connected = ""
         self.on_raw = None            # callback(topic, bytes) for binary relay topics ("r/...")
         threading.Thread(target=self._loop, daemon=True).start()
 
     def _send(self, b):
+        # Never wait for a slow broker on the game thread. A congested link
+        # reconnects with fresh subscriptions and discards stale audio/positions.
         with self.lock:
-            if self.sock:
+            if self.outbox is not None:
                 try:
-                    self.sock.sendall(b)
-                except OSError:
-                    pass
+                    self.outbox.put_nowait(b)
+                except queue.Full:
+                    self.outbox = None
+
+    def _write(self, s, outbox):
+        try:
+            while self.outbox is outbox:
+                try:
+                    packet = outbox.get(timeout=.25)
+                except queue.Empty:
+                    continue
+                if packet is None:
+                    break
+                s.sendall(packet)
+        except OSError:
+            pass
+        finally:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def publish(self, topic, obj):
         t = (TOPIC + topic).encode()
@@ -110,16 +133,18 @@ class Mqtt:
 
     def subscribe(self, sub):
         """Add a subscription now (if connected) and after every reconnect."""
-        if sub not in self.subs:
-            self.subs = self.subs + [sub]
-        t = (TOPIC + sub).encode()
-        self._send(b"\x82" + _vlen(5 + len(t)) + struct.pack("!HH", len(self.subs), len(t)) + t + b"\x00")
+        with self.lock:
+            if sub not in self.subs:
+                self.subs = self.subs + [sub]
+            t = (TOPIC + sub).encode()
+            self._send(b"\x82" + _vlen(5 + len(t)) + struct.pack("!HH", len(self.subs), len(t)) + t + b"\x00")
 
     def _loop(self):
         while self.run:
             for host, port in self.brokers:
                 if not self.run:
                     return
+                s = None
                 try:
                     s = socket.create_connection((host, port), timeout=5)
                     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)      # relayed game packets: no 40 ms Nagle wait
@@ -127,35 +152,50 @@ class Mqtt:
                     vh = b"\x00\x04MQTT\x04\x02" + struct.pack("!H", 30)
                     pl = struct.pack("!H", len(cid)) + cid
                     s.sendall(b"\x10" + _vlen(len(vh) + len(pl)) + vh + pl)
-                    if s.recv(4)[:2] != b"\x20\x02":
+                    ack = b""
+                    while len(ack) < 4:
+                        chunk = s.recv(4 - len(ack))
+                        if not chunk:
+                            raise OSError("closed")
+                        ack += chunk
+                    if ack != b"\x20\x02\x00\x00":
                         raise OSError("refused")
-                    for i, sub in enumerate(self.subs):
-                        t = (TOPIC + sub).encode()
-                        body = struct.pack("!HH", i + 1, len(t)) + t + b"\x00"
-                        s.sendall(b"\x82" + _vlen(len(body)) + body)
                     s.settimeout(1.0)
                     with self.lock:
-                        self.sock = s
-                    self.connected = host
+                        if not self.run:
+                            return
+                        self.outbox = queue.Queue(64 + len(self.subs))
+                        for i, sub in enumerate(self.subs):
+                            t = (TOPIC + sub).encode()
+                            body = struct.pack("!HH", i + 1, len(t)) + t + b"\x00"
+                            self._send(b"\x82" + _vlen(len(body)) + body)
+                        threading.Thread(target=self._write, args=(s, self.outbox), daemon=True).start()
+                        self.connected = host
                     self._read(s)
                 except OSError:
                     pass
                 finally:
                     with self.lock:
-                        self.sock = None
-                    self.connected = ""
+                        self.outbox = None
+                        self.connected = ""
+                    if s is not None:
+                        s.close()
             time.sleep(3)
 
     def _read(self, s):
         buf, ping = b"", time.monotonic()
-        while self.run:
-            if time.monotonic() - ping > 20:
+        last_rx = ping
+        while self.outbox is not None:
+            if time.monotonic() - last_rx > 12:
+                return
+            if time.monotonic() - ping > 5:
                 self._send(b"\xc0\x00")
                 ping = time.monotonic()
             try:
                 d = s.recv(4096)
                 if not d:
                     return
+                last_rx = time.monotonic()
                 buf += d
             except socket.timeout:
                 continue
@@ -185,13 +225,9 @@ class Mqtt:
                         pass
 
     def close(self):
-        self.run = False
         with self.lock:
-            if self.sock:
-                try:
-                    self.sock.close()
-                except OSError:
-                    pass
+            self.run = False
+            self._send(None)  # drain the final leave message before shutdown
 
 
 # ---------------------------------------------------------------------------- LAN

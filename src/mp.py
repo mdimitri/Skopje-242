@@ -78,19 +78,18 @@ class Session:
         self.lan = discovery.Lan()
         if internet:
             self._busy = True
-            threading.Thread(target=self._host_net, daemon=True).start()
             self.mqtt = discovery.Board(["join/" + self.gid, "join/r%d" % self.net.rid], self._on_mqtt)
             self.net.use_relay(self.mqtt)                # guests whose UDP cannot get through come in over the notice board
             self._new_word()
+            threading.Thread(target=self._host_net, args=(self.net,), daemon=True).start()
         self.ready = True
 
-    def _host_net(self):
-        for _ in range(4):
-            self.pub = discovery.stun_addr(self.net.sock)
-            if self.pub or self.state != "lobby":
-                break
-            net.log("host: STUN gave no public address, asking again")
-        self.nat = discovery.nat_kind(self.net.sock, self.pub)
+    def _host_net(self, link):
+        pub = discovery.stun_addr(link.sock, timeout=0.4)
+        nat = discovery.nat_kind(link.sock, pub)
+        if self.net is not link:
+            return
+        self.pub, self.nat = pub, nat
         net.log("host: NAT type %s" % self.nat)
         net.log("host: UDP port %d, public address %s, ver %d" % (self.net.port, self.pub, VER))
         self._busy = False
@@ -258,11 +257,15 @@ class Session:
             self.net.add_peer(addr)
         else:
             self._busy = True
-            threading.Thread(target=self._guest_net, args=(game["id"], addr), daemon=True).start()
+            threading.Thread(target=self._guest_net, args=(self.net, game["id"], addr), daemon=True).start()
 
-    def _guest_net(self, hid, addr):
-        mine = discovery.stun_addr(self.net.sock)
-        self.nat = discovery.nat_kind(self.net.sock, mine)
+    def _guest_net(self, link, hid, addr):
+        mine = discovery.stun_addr(link.sock, timeout=0.4)
+        nat = discovery.nat_kind(link.sock, mine)
+        if self.net is not link:
+            return
+        self.nat = nat
+        self._t0 = time.monotonic()  # probes must not consume the connection window
         self._mine, self._hid = mine, hid
         net.log("guest: NAT type %s" % self.nat)
         net.log("guest: my public address %s%s" % (mine, "" if mine else " (STUN failed: the host cannot be told where to punch)"))
@@ -488,9 +491,9 @@ class Session:
                 self.net.hello(self._target, b"")
             if getattr(self, "_also", None) in self.net.peers:
                 self.net.hello(self._also, b"")
-                if self._mine and self.mqtt and self._notice and now - self._notice > 2:      # a single notice can be lost: repeat it
-                    self._notice = now
-                    self.mqtt.publish("join/" + self._hid, {"addr": list(self._mine)})
+            if not self.relayed and self._mine and self.mqtt and self._notice and now - self._notice > 2:
+                self._notice = now
+                self.mqtt.publish("join/" + self._hid, {"addr": list(self._mine)})
         evs = self.net.poll()
         for old, new in list(self.net.moved.items()):
             del self.net.moved[old]
@@ -711,7 +714,7 @@ class Session:
                 ways.append((g["laddr"], int(g.get("port") or net.PORT)))
         if g.get("rid") and self.net.relay is None and self.mqtt is not None:
             self.net.use_relay(self.mqtt)
-        if g.get("rid") and self.mqtt is not None and self.mqtt.connected:
+        if g.get("rid") and self.mqtt is not None and (stage == "rejoin" or self.mqtt.connected):
             ways.append(("mqtt", int(g["rid"])))
         ways = [w for w in dict.fromkeys(ways) if w and w != (self._target if stage == "relay" else None)]
         if not ways:

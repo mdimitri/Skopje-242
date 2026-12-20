@@ -997,6 +997,8 @@ def spawn(sim, world, ses):
     pl = places.FALLBACK[int(info.get("spawn", 0)) % len(places.FALLBACK)]
     x, y = project(pl[1], pl[2])
     q = world.nearest_drive_point(x, y, 2000)
+    if not q:  # small maps can omit outer neighbourhoods
+        q = world.nearest_drive_point(*project(*places.FALLBACK[0][1:3]), 2000)
     if not q:
         return None
     x, y, h = q[0] + math.cos(q[2]) * 7.0 * ses.pid, q[1] + math.sin(q[2]) * 7.0 * ses.pid, q[2]

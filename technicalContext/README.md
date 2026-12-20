@@ -264,6 +264,8 @@ Follow the documented asset provenance and mix standards in `docs/SOUND_LIBRARY.
 
 ### Multiplayer
 
+Internet sessions probe STUN before advertising or joining. Direct UDP and the MQTT fallback both carry gameplay and voice. Each broker has its own bounded write queue and reconnects with fresh subscriptions. Run `tools/test_mp_relay.py` for blocked STUN, relay-only start and two-way synthetic voice across a broker disconnect. On small maps `mpgame.spawn` retries near the first central location if the requested neighbourhood has no nearby road.
+
 `src/mpnet.py` handles low-level networking primitives. `src/discovery.py` and `src/joinwords.py` support discovery and human-readable join codes. `src/mp.py` owns session states, players, transport lifecycle, and host/join connection behavior. `src/mpgame.py` owns replicated gameplay state and interpolation. `src/mpprofile.py` holds profile-related multiplayer data. Changes to packet fields or entity replication should be traced end-to-end across encoder, decoder, tick ordering, late/stale packet handling, and tests such as `tools/test_mp*.py`.
 
 `Game._late_sync` splits late-join parked-car removals and broken-prop state by both item count and `mpnet.MAX_PAYLOAD`; its byte sizing uses the same compact JSON encoding as `send_rel`. `_apply_late` retains per-message count caps.

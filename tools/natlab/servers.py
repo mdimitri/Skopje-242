@@ -58,10 +58,15 @@ def buf_len(n):
         out += bytes([b | (0x80 if n else 0)])
         if not n: return out
 
-for ip in sys.argv[1:] or ["0.0.0.0"]:
-    threading.Thread(target=stun, args=(ip,), daemon=True).start()
-ls = socket.socket(); ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); ls.bind(("0.0.0.0", 1883)); ls.listen()
-print("servers up", flush=True)
-while True:
-    c, _ = ls.accept()
-    threading.Thread(target=client, args=(c,), daemon=True).start()
+def serve(ls):
+    while True:
+        c, _ = ls.accept()
+        threading.Thread(target=client, args=(c,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    for ip in sys.argv[1:] or ["0.0.0.0"]:
+        threading.Thread(target=stun, args=(ip,), daemon=True).start()
+    ls = socket.socket(); ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); ls.bind(("0.0.0.0", 1883)); ls.listen()
+    print("servers up", flush=True)
+    serve(ls)

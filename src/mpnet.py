@@ -110,7 +110,7 @@ class Peer:
 class Net:
     def __init__(self, port=0, accept=False):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # A second host must get its own port or replies can reach the wrong session.
         self.sock.bind(("0.0.0.0", port))
         self.sock.setblocking(False)
         self.port = self.sock.getsockname()[1]
