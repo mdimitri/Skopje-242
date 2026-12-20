@@ -50,7 +50,7 @@ def check(name, entry):
                 assert driver.any() and np.array_equal(driver.any(1), driver.all(1)), name
                 glass = uv[:, 0] == 2
                 assert glass.any() and glass[np.argmax(glass):].all()
-                assert np.all(rgba[glass, 3] == 128)
+                assert np.all(rgba[glass, 3] == 224)
     print(key, "OK")
 
 

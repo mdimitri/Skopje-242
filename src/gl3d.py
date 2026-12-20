@@ -1878,9 +1878,9 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if entry.get("lamp_texture") or entry.get("cabin"):
         # Keep explicit material tags. Tinted windows must follow opaque cabin geometry.
         glass = uv[:, 0] == 2
-        col[glass, :3] //= 2
+        col[glass, :3] //= 8 if entry.get("cabin") else 2
         if entry.get("cabin"):
-            col[glass, 3] = 128
+            col[glass, 3] = 224  # Transmit about 12% of the cabin light.
         if V.is_pearlescent(kind, color):
             uv[uv[:, 0] == 1, 0] = 1.25
         order = np.concatenate((np.flatnonzero(~glass), np.flatnonzero(glass)))
@@ -3125,7 +3125,9 @@ void main(){
   if (mat > 2.5) {                                                // clear lens above the photographed reflector
     c = mix(base.rgb, env, clamp(k * (0.04 + 0.56 * fr), 0.0, 0.85)) + spec * k;
   } else if (mat > 1.5) {                                         // glass: a mirror at grazing angles, see-through-dark head on
-    float r = clamp(1.30 * k * (0.38 + 0.62 * fr), 0.0, 0.95);
+    // Keep tinted glass dark face-on while retaining sky reflections at grazing angles.
+    float facing = base.a < 0.99 ? 0.065 : 0.38;
+    float r = clamp(1.30 * k * mix(facing, 1.0, fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
     float clearcoat = 1.0 - wearRough * 0.78;
