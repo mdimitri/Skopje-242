@@ -267,6 +267,8 @@ def mix_parked(parked):
 # a car's colour number: below TWO_TONE one paint, then paint with a white or black roof, then paint with racing stripes
 # (the colours themselves: gl3d.paint_scheme); -1 is the player's own car
 N_COLORS = 56
+MP_COLORS = [(230, 60, 60), (60, 140, 235), (80, 200, 90), (240, 200, 60)]      # red blue green yellow
+MP_PAINT = N_COLORS             # reserved codes 56–59 fit the six-bit vehicle palette
 TWO_TONE, STRIPED = 40, 49
 PEARL_RATE = 0.30
 PEARL_COLORS = frozenset((0, 2, 4, 9, 13, 14, 15, 18, 20, 25, 27, 37, 40, 43, 47, 51, 54))
@@ -319,7 +321,7 @@ def has_stripes(kind, color):
     color = base_color(color)
     if FIXED[kind] is not None and (IDS[kind] not in FAVOURITE or color % 5 < 2):
         return False
-    return color >= STRIPED and STYLE[kind] in STRIPE_STYLES
+    return STRIPED <= color < MP_PAINT and STYLE[kind] in STRIPE_STYLES
 
 
 def underglow(kind, color, t=0.0):

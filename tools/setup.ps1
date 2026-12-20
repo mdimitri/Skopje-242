@@ -127,7 +127,7 @@ Write-Host "[log] python: $py"
 
 # ---------------------------------------------------------------- libraries
 Step 'Libraries'
-$libTest = "import pyray, numpy, PIL, mapbox_earcut, shapely, sounddevice, pyogg, scipy.ndimage"   # sounddevice + pyogg = multiplayer voice
+$libTest = "import pyray, numpy, PIL, mapbox_earcut, shapely, sounddevice, pyogg, scipy.ndimage, nacl.bindings; from nacl.secret import Aead"   # sounddevice + pyogg = multiplayer voice
 function Pip-Install($pipArgs) {
     # 1) normal  2) upgrade pip + prefer wheels  3) trust the PyPI hosts (TLS-inspecting proxies)  -> each only if the previous failed
     & $py -m pip install --disable-pip-version-check --no-warn-script-location @pipArgs 2>&1 | Out-Host

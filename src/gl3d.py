@@ -1832,6 +1832,8 @@ def paint_scheme(kind, color, player=False):
         return (206, 36, 36), None, (244, 244, 246)
     kind %= V.N
     color = V.base_color(color)
+    if V.MP_PAINT <= color < V.MP_PAINT + len(V.MP_COLORS):
+        return V.MP_COLORS[color - V.MP_PAINT], None, None
     fixed, name = V.FIXED[kind], V.IDS[kind]
     if fixed is not None and (name not in V.FAVOURITE or color % 5 < 2):
         return fixed, None, None
@@ -1949,7 +1951,7 @@ def big_paint(kind, color):
     """(cab back x, low y, roof y, box colour, low colour, roof colour) for carmesh.body_parts, or None (one colour, or the
     player's own car)."""
     spec = BIG_PAINT.get(V.IDS[kind])
-    if spec is None or color < 0:
+    if spec is None or color < 0 or color >= V.MP_PAINT:
         return None
     color = V.base_color(color)
     cuts, *choices = spec

@@ -7,7 +7,7 @@ mp.net.ensure_firewall = lambda: None
 from world import World
 from actors import Sim
 from types import SimpleNamespace
-import places
+import places, gl3d
 
 world = World(sys.argv[1], lambda f, note="": None)
 spawn_probe = Sim(world, random.Random(99), 60, 40)
@@ -41,6 +41,7 @@ for _ in range(200):
 assert g.state == "playing"
 hg, gg = mpgame.Game(hs, host), mpgame.Game(gs, g)
 for s, ses in ((hs, host), (gs, g)):
+    assert gl3d.paint_scheme(s.car.kind, s.car.color)[0] == mp.COLORS[ses.players[ses.pid]["color"]]
     mpgame.spawn(s, world, ses); s.exit_car()
 dt = 1 / 30
 IDLE = {"throttle": 0, "steer": 0, "handbrake": False, "horn": False, "move": (0, 0), "run": False, "attack": False, "buy": None, "jump": False}
@@ -83,6 +84,9 @@ frames(240, (1.0, 0.0))
 print("1 near : auth", hg.auth, "guest client", gs.client, "| puppet cars %d peds %d" % (len(gs.traffic.cars), len(gs.peds.list)))
 assert hg.auth == {0: 0, 1: 0} and gs.client and not hs.client
 assert len(gs.traffic.cars) > 0 and len(gs.peds.list) > 0
+guest = hs.mp_view["players"][0]
+assert guest["foot"] and guest["color"] == mp.COLORS[g.players[g.pid]["color"]]
+assert guest["z"] == hs.remote_foot[g.pid]["z"]
 print("  puppet error: cars %.2f m, peds %.2f m" % (err(gs.traffic.cars, hs.traffic.cars), err(gs.peds.list, hs.peds.list)))
 assert err(gs.traffic.cars, hs.traffic.cars) < 6 and err(gs.peds.list, hs.peds.list) < 4
 paired_stats("cars", gg.cars, hs.traffic.cars)
@@ -196,6 +200,8 @@ assert gs.try_enter() is True
 frames(80)
 print("6c guest took it: guest mode %s, host still has its car: %s, host drop_body %s" % (gs.mode, hs.car in hs.bodies, hg.drop_body))
 assert gs.mode == "car" and hg.drop_body is None and hs.car not in hs.bodies
+assert hg.remote[g.pid]["body"].color == gs.car.color
+assert gl3d.paint_scheme(gs.car.kind, gs.car.color)[0] == mp.COLORS[g.players[g.pid]["color"]]
 gs.exit_car(); frames(20)
 # stealing a traffic car as a follower
 gw = gs.walker

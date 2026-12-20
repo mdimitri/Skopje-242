@@ -40,6 +40,20 @@ print("OK: 200 reliable msgs in order under 30%% loss, %.1fs" % (time.time() - t
 for endpoint in (host, cli):
     endpoint.sock = endpoint.sock.sock
 
+# The same sealed packet may arrive on both routes. Decode it once, even
+# when a damaged copy arrives first, and keep the voice bytes off the wire.
+voice = b"private-voice-frame" * 8
+packet = cli._raw(ha, net.VOICE, 0, voice)
+assert packet[4] & net.SEALED and voice not in packet
+ca = ("127.0.0.1", cli.port)
+bad = host.forged
+host._rin.append((packet[:-1] + bytes([packet[-1] ^ 1]), ca))
+host._rin.append((packet, ca))
+host._rin.append((packet, ca))
+assert [d for k, _, d in host.poll() if k == "voice"] == [voice]
+assert host.forged == bad + 1
+print("OK authenticated voice, damaged packet rejected and duplicates suppressed")
+
 def datagrams(seqs, expected):
     for seq in seqs:
         cli._raw(ha, net.UNREL, seq, bytes([seq]))

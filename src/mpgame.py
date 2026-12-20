@@ -103,6 +103,7 @@ class Game:
         self.pid = session.pid
         sim.client = False
         sim.remote_foot = {}
+        self._paint_car()
         self.tick = 0
         self.t_state = self.t_snap = 0.0
         self.ids, self.next_id = {}, 1                 # host: object id() -> wire id
@@ -125,6 +126,14 @@ class Game:
         sim.w.mp_out = []                                 # props broken here (world.break_point) go to the others
 
     # ------------------------------------------------------------------ own state
+    def _paint_car(self):
+        s = self.sim
+        if s.mode == "car" and s.car is not None and s.car.player_car and self.pid in self.ses.players:
+            color = vehicles.MP_PAINT + self.ses.players[self.pid]["color"] % len(mp.COLORS)
+            if s.car.color != color:
+                s.car.color = color
+                s.car.dirty = True
+
     def _my_state(self):
         s = self.sim
         if s.mode == "car" and s.car is not None:
@@ -217,7 +226,7 @@ class Game:
         """Call once per frame right after sim.update (before drawing)."""
         s, ses = self.sim, self.ses
         self.now += dt
-        for kind, addr, body in ses.update():
+        for kind, addr, body in ses.update(defer_relay=True):
             if kind == "unrel":
                 self._rx(addr, body)
             elif kind == "rel" and isinstance(body, dict):
@@ -255,12 +264,13 @@ class Game:
             return
         if not self.auth:
             self.auth = {pid: pid for pid in ses.players}          # everybody starts on his own
+        self._paint_car()
         self._pvp(s)
         self._shared(s)
         self._props(s)
         self.tick = (self.tick + 1) & 0xFFFFFFFF
         if self.now - self.t_state >= 1.0 / STATE_HZ:
-            self.t_state = self.now
+            self.t_state = max(self.t_state + 1.0 / STATE_HZ, self.now - dt)
             if self.host:
                 states = [self._my_state()] + [r["raw"] for r in self.remote.values()]
                 ses.net.broadcast_unrel(HDR.pack(K_PLAYER, self.tick, len(states), 0, ALL) + b"".join(states))
@@ -280,6 +290,7 @@ class Game:
                     self._send_to(f, pk)
             if self.host:
                 ses.net.broadcast_unrel(HDR.pack(K_WORLD, self.tick, 1, 0, ALL) + WORLD.pack(s.clock.hour))
+        ses.net.flush_relay()
         if self.now - self.t_ids >= 1.0:
             self.t_ids = self.now
             self._prune_ids()
@@ -297,7 +308,7 @@ class Game:
             p = self.ses.players.get(pid)
             if p is not None:
                 pl.append({"pid": pid, "name": p["name"], "color": mp.COLORS[p["color"] % 4], "x": r["x"], "y": r["y"], "h": r["h"],
-                           "hp": r["hp"], "foot": bool(r["flags"] & 1),
+                           "z": r["z"], "hp": r["hp"], "foot": bool(r["flags"] & 1),
                            "talk": self.ses.voice is not None and self.ses.voice.speaking(pid),
                            "lik": r.get("lik", 0), "vx": r.get("vx", 0.0), "vy": r.get("vy", 0.0), "atk": r.get("atk", 0), "money": r.get("money", 0),
                            "dead": bool(r["flags"] & 2), "wi": r.get("wi", 0), "lvl": self.ses.voice.level_of(pid) if self.ses.voice is not None else 0.0})
@@ -901,6 +912,8 @@ class Game:
                 elif b not in s.bodies:
                     s.bodies.append(b)
                 b.x, b.y, b.h, b.vx, b.vy, b.wheel = r["x"], r["y"], r["h"], r["vx"], r["vy"], r["aux"]
+                if b.color != r["color"]:
+                    b.color, b.dirty = r["color"], True
                 b.indicator = _signal_side(fl)
                 b.siren = bool(fl & 2)
                 if fl & 4 and not r.get("honk_prev"):                  # he just pressed the horn: this PC hears it

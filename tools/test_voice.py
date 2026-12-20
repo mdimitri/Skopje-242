@@ -68,6 +68,12 @@ for loss in (0.0, 0.1, 0.3):
 j = voice.Jitter(); j.push(0xFFFE, [np.ones(voice.FRAME, np.float32)] * 2, False, 0); j.push(0, [np.ones(voice.FRAME, np.float32)] * 2, True, .04)
 assert sum(j.pop(.1 + k * .02) is not None for k in range(4)) == 4
 print("OK jitter: sequence wrap")
+j = voice.Jitter()
+pair = [np.ones(voice.FRAME, np.float32)] * 2
+j.push(0, pair, True, 0)
+j.push(2, pair, False, 1.2)
+assert j.jit == 0 and j.target() == 2
+print("OK pauses between sentences do not increase playout delay")
 # a frame stuck behind the play head (old FEC copy) must not keep the buffer "busy" and push the play head ahead of new speech
 j = voice.Jitter(); one = [np.ones(voice.FRAME, np.float32)] * 2
 j.push(10, one, False, 0); j.frames[5] = one[0]

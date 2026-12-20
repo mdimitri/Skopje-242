@@ -52,6 +52,18 @@ game.pop("laddr")
 g.join(game)
 pump(4, lambda: g.state == "lobby")
 assert g.relayed
+assert h.link_info()[1][g.pid][1] == g.link_info()[1][0][1] != ""
+published = []
+publish = g.mqtt.publish_raw
+def capture(topic, data):
+    published.append(data)
+    publish(topic, data)
+
+g.mqtt.publish_raw = capture
+g.send_chat("private-chat-marker")
+pump(3, lambda: h.chat and h.chat[-1][1] == "private-chat-marker")
+assert published and all(b"private-chat-marker" not in data for data in published)
+g.mqtt.publish_raw = publish
 h.set_ready(True)
 g.set_ready(True)
 pump(3, h.all_ready)

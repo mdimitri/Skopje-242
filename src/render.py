@@ -673,12 +673,13 @@ class Renderer:
         elif facing:
             glows.append((center, max(0.17, width * 2.5)))
 
-    def _indicator_glows(self, cam, glows):
+    def _draw_glows(self, cam, glows, player_color=None):
         if not glows:
             return
+        rgb, alpha = (player_color, 140) if player_color else ((255, 169, 66), 255)
         texture = getattr(self, "_indicator_texture", None)
         if texture is None:
-            image = rl.gen_image_gradient_radial(32, 32, 0.0, rl.Color(255, 169, 66, 128), rl.BLANK)
+            image = rl.gen_image_gradient_radial(32, 32, 0.0, rl.Color(255, 255, 255, 128), rl.BLANK)
             texture = self._indicator_texture = rl.load_texture_from_image(image)
             rl.unload_image(image)
             rl.set_texture_filter(texture, rl.TEXTURE_FILTER_BILINEAR)
@@ -688,17 +689,17 @@ class Renderer:
         for center, size in glows:
             # Keep the glow readable from the top / far camera: grow with distance (about 0.05 m per metre, capped).
             dist = math.sqrt((eye.x - center.x) ** 2 + (eye.y - center.y) ** 2 + (eye.z - center.z) ** 2)
-            size *= min(6.0, max(1.0, dist * 0.05))
+            size *= min(2.0, max(1.0, dist * 0.025)) if player_color else min(6.0, max(1.0, dist * 0.05))
             flat = max(0.0, min(1.0, ((eye.y - center.y) / max(dist, 0.01) - 0.55) / 0.35))     # 0 level view .. 1 from straight above
             if flat < 1.0:
                 rl.draw_billboard_pro(cam, texture, rl.Rectangle(0, 0, texture.width, texture.height), center,
                                       cam.up, rl.Vector2(size, size), rl.Vector2(size * 0.5, size * 0.5), 0.0,
-                                      rl.Color(255, 255, 255, int(255 * (1.0 - flat))))
+                                      rl.Color(*rgb, int(alpha * (1.0 - flat))))
             if flat > 0.0:                                         # seen from above the glow lies flat on the road, not standing up
                 h = size * 0.5
                 rl.rl_set_texture(texture.id)
                 rl.rl_begin(rl.RL_QUADS)
-                rl.rl_color4ub(255, 255, 255, int(255 * flat))
+                rl.rl_color4ub(*rgb, int(alpha * flat))
                 for u, v, dx, dz in ((0, 0, -h, -h), (0, 1, -h, h), (1, 1, h, h), (1, 0, h, -h)):
                     rl.rl_tex_coord2f(u, v)
                     rl.rl_vertex3f(center.x + dx, center.y + 0.03, center.z + dz)
@@ -1552,7 +1553,7 @@ class Renderer:
                         pk_glows.append((V3(x, gy0 + 1.0, z), 4.0))        # one soft additive sprite, grows with distance
                     else:
                         rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
-            self._indicator_glows(cam, pk_glows)
+            self._draw_glows(cam, pk_glows)
             # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
             for bx, bz, _r, _hi, bk, seed, dx, dy in getattr(w, "broken_vis", w.broken):
                 if bk not in ("billboard", "hidden") and self._in(bx, bz, rect):
@@ -1996,6 +1997,12 @@ class Renderer:
             self._shadow_batch(sh, dark)
         self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
         self._draw_ped_models(peds, hero_shadow)
+        for player in (sim.mp_view or {}).get("players", ()):
+            x, y = player["x"], player["y"]
+            if self._in(x, y, rect):
+                z = player["z"] or w.ground_y(x, y)
+                size = 3.2 if player["foot"] else 6.5
+                self._draw_glows(cam, [(V3(x, z + 0.9, y), size)], player["color"])
         if not is_mirror:
             # Bus-stop benches at visible stops so seated waiters sit on a real bench (spatial-gridded & precomputed once)
             tr_ = getattr(sim, "transit", None)
@@ -2325,7 +2332,7 @@ class Renderer:
                     wheels.add(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
         wheels.flush()
         self._indicator_blinks = this_blink
-        self._indicator_glows(cam, indicator_glows)
+        self._draw_glows(cam, indicator_glows)
         for b, gy in doors:                                  # carjack: the driver's door swung out on its hinge
             key = ("door", b.kind, b.color)
             m = self.car_models.get(key)

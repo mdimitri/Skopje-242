@@ -13,10 +13,10 @@ import zlib
 import discovery
 import joinwords
 import mpnet as net
+from vehicles import MP_COLORS as COLORS
 
-VER = 1
+VER = discovery.VER
 MAX_PLAYERS = 4
-COLORS = [(230, 60, 60), (60, 140, 235), (80, 200, 90), (240, 200, 60)]      # red blue green yellow
 COLOR_NAMES = ["црвена", "сина", "зелена", "жолта"]
 
 
@@ -436,7 +436,7 @@ class Session:
             self.mqtt.close()
         self.net, self.mqtt, self.state = None, None, "closed"
 
-    def update(self):
+    def update(self, defer_relay=False):
         """Call every frame (also while the lobby is on screen). Returns the list of net events handled."""
         if not self.net or self._busy:
             return []
@@ -494,7 +494,7 @@ class Session:
             if not self.relayed and self._mine and self.mqtt and self._notice and now - self._notice > 2:
                 self._notice = now
                 self.mqtt.publish("join/" + self._hid, {"addr": list(self._mine)})
-        evs = self.net.poll()
+        evs = self.net.poll(defer_relay=True)
         for old, new in list(self.net.moved.items()):
             del self.net.moved[old]
             if old == getattr(self, "_target", None):
@@ -527,6 +527,8 @@ class Session:
         if self.state == "playing":
             self.net.protect_game(now)
         self._voice_out(now)
+        if not defer_relay:
+            self.net.flush_relay()
         return keep
 
     def _mirroring(self, now):
@@ -889,7 +891,7 @@ class Session:
         return {g[0] for g in self._ghosts.values() if now - g[2] <= 90}
 
     def link_info(self):
-        """Technical details of the link for the room screen: (lines, {pid: (ping ms or None, "ip:port" or "")})."""
+        """Technical details of the link for the room screen: (lines, {pid: (ping ms or None, verification code)})."""
         n = self.net
         if not n:
             return [], {}
@@ -906,7 +908,7 @@ class Session:
         for pid, p in self.players.items():
             addr = self._target if self.role == "guest" and pid == 0 else p.get("addr")
             if addr and addr in n.peers:
-                per[pid] = (n.ping_ms(now, [addr]), "%s:%d" % addr)
+                per[pid] = (n.ping_ms(now, [addr]), n.peers[addr].check)
         return lines, per
 
     def _pid_of(self, addr):

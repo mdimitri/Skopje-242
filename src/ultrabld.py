@@ -156,25 +156,36 @@ def _bake_file(path, out_bin):
         return {"error": str(exc), "items": []}
 
 
-def bake(folder=DIR, cache=CACHE, workers=None):
+def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
     """Bring the binary cache up to date with the asset folder -> [(bin path, index)] in file order.  Only new or changed
     files are meshed, in parallel worker processes; cache files of assets that are gone are deleted."""
     files = sorted(glob.glob(os.path.join(folder, "**", "*.glb"), recursive=True))
     os.makedirs(cache, exist_ok=True)
     want, todo = [], []
-    for fn in files:
+    for i, fn in enumerate(files):
+        if progress and i % 8 == 0:
+            progress(.1 * i / len(files), f"Проверка на згради „Ултра“ {i}/{len(files)}")
         k = _key(fn)
         bin_, idx = os.path.join(cache, k + ".bin"), os.path.join(cache, k + ".json")
         want.append((fn, bin_, idx))
         if not (os.path.isfile(bin_) and os.path.isfile(idx)):
             todo.append((fn, bin_, idx))
+    read_start = .1
     if todo:
         import time
         t0 = time.perf_counter()
+        read_start = .45
+        results = {}
+
+        def finished(job, result):
+            results[job] = result
+            if progress:
+                progress(.1 + .35 * len(results) / len(todo), f"Подготовка на згради „Ултра“ {len(results)}/{len(todo)}")
+
         n = workers or max(1, min(6, len(todo), (os.cpu_count() or 2) - 1))
         if n > 1:
             import multiprocessing as mp
-            from concurrent.futures import ProcessPoolExecutor
+            from concurrent.futures import ProcessPoolExecutor, as_completed
             import sys
             main = sys.modules.get("__main__")
             mf = getattr(main, "__file__", None)
@@ -182,16 +193,20 @@ def bake(folder=DIR, cache=CACHE, workers=None):
                 if mf is not None:
                     del main.__file__                       # spawned workers must not re-run main.py (as modelpool.start)
                 with ProcessPoolExecutor(n, mp_context=mp.get_context("spawn")) as ex:
-                    res = list(ex.map(_bake_file, [t[0] for t in todo], [t[1] for t in todo]))
+                    jobs = {ex.submit(_bake_file, t[0], t[1]): t for t in todo}
+                    for future in as_completed(jobs):
+                        finished(jobs[future], future.result())
             except Exception as e:  # noqa: BLE001 - no worker processes here: bake on this one
                 print(f"[ultra] worker processes failed ({e}); baking in this process")
-                n, res = 1, [_bake_file(t[0], t[1]) for t in todo]
+                n = 1
             finally:
                 if mf is not None:
                     main.__file__ = mf
-        else:
-            res = [_bake_file(t[0], t[1]) for t in todo]
-        for (fn, _b, idx), r in zip(todo, res):
+        for job in todo:
+            fn, bin_, idx = job
+            if job not in results:
+                finished(job, _bake_file(fn, bin_))
+            r = results[job]
             if r.get("error"):
                 print(f"[ultra] skipped {os.path.basename(fn)}: {r['error']}")
                 continue
@@ -206,7 +221,9 @@ def bake(folder=DIR, cache=CACHE, workers=None):
             except OSError:
                 pass
     out = []
-    for _fn, bin_, idx in want:
+    for i, (_fn, bin_, idx) in enumerate(want):
+        if progress and i % 8 == 0:
+            progress(read_start + (.6 - read_start) * i / len(want), f"Вчитување на згради „Ултра“ {i}/{len(want)}")
         if not os.path.isfile(bin_):
             continue
         try:
@@ -283,7 +300,7 @@ def _skirt(ring, base, bottom):
     return pos, np.zeros((len(pos), 2), np.float32), col
 
 
-def _matches(world, assets):
+def _matches(world, assets, progress=None):
     """Match the map footprint first, then require mutual best overlap with a single baked shell."""
     import shapely as sh
 
@@ -307,7 +324,9 @@ def _matches(world, assets):
         if top >= 0.35 and np.count_nonzero(scores >= top - 0.05) == 1:
             return int(ids[scores.argmax()])
 
-    for path, item in assets:
+    for k, (path, item) in enumerate(assets):
+        if progress and k % 4 == 0:
+            progress(.7 + .3 * k / len(assets), f"Поставување згради „Ултра“ {k}/{len(assets)}")
         source = sh.Polygon(item["ring"])
         box = np.array(source.bounds)
         candidates = []
@@ -336,7 +355,7 @@ def _matches(world, assets):
             yield path, item, i, dx, dz, shells[j][:3]
 
 
-def apply(world, folder=DIR, cache=CACHE):
+def apply(world, folder=DIR, cache=CACHE, progress=None):
     """Replace the world's matching buildings with the cached Ultra models.  Only indexes are read here; vertex data
     streams in per chunk through World.mesh_arrays.  Returns the number replaced."""
     if not os.path.isdir(folder) or not getattr(world, "chunks", None):
@@ -346,7 +365,7 @@ def apply(world, folder=DIR, cache=CACHE):
             os.remove(old)
         except OSError:
             pass
-    files = bake(folder, cache)
+    files = bake(folder, cache, progress=progress)
     by_id = {}
     for bin_, items in files:                                # the same building in several files: the later file wins
         for it in items:
@@ -357,7 +376,9 @@ def apply(world, folder=DIR, cache=CACHE):
     hide, extra, new_lods, gone = {}, {}, {}, {}
     roofs = {}
     n_done = 0
-    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values()):
+    if progress:
+        progress(.6, "Споредба на зградите „Ултра“ со мапата")
+    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values(), progress):
         if i in roofs:
             continue
         ring = np.asarray(it["ring"], np.float64) + (dx, dz)
@@ -384,6 +405,8 @@ def apply(world, folder=DIR, cache=CACHE):
         world.buildings[i]["h"] = it["h"]
         roofs[i] = (bin_, it["mats"][str(MAT_GLAZ)], base, hi[1], dx, dz)
         n_done += 1
+    if progress:
+        progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
     if not n_done:
         return 0
     virt = getattr(world, "_ultra", None)

@@ -1379,7 +1379,12 @@ def main():
             mpgame.spawn(sim, world, _ms)
             atexit.register(_ms.leave)
     if (a.walker or (not a.test and not a.car)) and not a.foot and sim.mode == "car" and not res_.startswith("load"):
-        sim.exit_car()                                     # new game: you start as a walker standing next to the car
+        sim.exit_car()
+        if mpg is None and not a.start and world.walk_spawn:
+            wk_ = sim.walker
+            wk_.x, wk_.y, wk_.h = sim.safe = world.walk_spawn
+            wk_.lx, wk_.ly = sx, sy = wk_.x, wk_.y
+            wk_.az = sim.safe_z = world.ground_y(sx, sy)
     hud.set_banner(rng.choice(slang.START), 4.0)
     popups.add(rng.choice(slang.TIPS), sx, sy, 6.0, 7.0, (200, 230, 255), 20)
 

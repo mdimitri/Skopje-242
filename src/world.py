@@ -354,7 +354,7 @@ class World:
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld
-                ultrabld.apply(self)
+                ultrabld.apply(self, progress=lambda f, note: P(.6 + .1 * f, note))
             except Exception as e:  # noqa: BLE001 - the standard buildings stay
                 print(f"[ultra] building models not applied: {e}")
         import firestairs
@@ -364,11 +364,18 @@ class World:
                                                  (World._platforms, World._deck_tops, World.th_v, World._load_quays,
                                                   firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights))
         if not lean:
-            self._build_collision(lambda f, note="": P(0.6 + 0.2 * f, note))
+            self._build_collision(lambda f, note="": P(0.7 + 0.1 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
         _t = time.perf_counter()
         self._build_graph(lambda f, note="": P(0.8 + 0.2 * f, note))
         self.load_times["graph"] = time.perf_counter() - _t
+        # Biser–Capitol crossing. Keep the baked start on maps without this median path.
+        self.walk_spawn = None
+        x, y = 3165.645, 1309.406
+        near = self.nearest_walk_point(x, y, 1)
+        if near and math.dist(self.edge_point(self.edges[near[0]], near[1])[:2], (x, y)) < 1:
+            self.walk_spawn = (x, y, 2.23)              # facing Biser
+            self.spawn = (3166.0, 1325.4, 0.65)        # right lane beyond the crossing
 
     # ---- GPU mesh blob -------------------------------------------------------------
     def mesh_arrays(self, off, n):

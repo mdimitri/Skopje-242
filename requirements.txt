@@ -6,3 +6,4 @@ sounddevice
 PyOgg; sys_platform == "win32"
 shapely>=2.0
 scipy
+PyNaCl>=1.5

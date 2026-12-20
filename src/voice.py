@@ -27,7 +27,7 @@ F_FEC = 4                        # the previous packet's frames ride along again
 NARROW_BYTES = FRAME // 2 // BLOCK + FRAME // 4
 # adaptive quality: (label, narrow, frames per packet, fec)
 TIERS = [("16 kHz, 68 kbit/s", False, 2, False), ("8 kHz, 36 kbit/s", True, 2, False), ("8 kHz + FEC, 60 kbit/s", True, 3, True),
-         ("8 kHz преку реле, 34 kbit/s", True, 4, False)]       # relay (TCP): no loss to protect from, fewer messages
+         ("8 kHz преку реле, 34 kbit/s", True, 2, False)]       # relay (TCP): 40 ms of speech per packet
 QUALITY = ["Автоматски (според врската)", "Висок (16 kHz)", "Низок (8 kHz)", "Низок со заштита од загуба на пакети"]
 CODEC = 1
 _MU = 4.0
@@ -202,7 +202,7 @@ class Jitter:
         self.hi = None                    # newest frame seq seen; gaps below it that never arrive = network loss
         self.seen = 0
         self.fixed = 0
-        self.floor = 2                    # minimum playout delay in frames (6 = 120 ms over the TCP relay)
+        self.floor = 2                    # minimum playout delay in frames (adaptive above this floor)
         self.last_rx = 0.0
         self.level = 0.0
         self.wait_from = 0.0
@@ -219,7 +219,8 @@ class Jitter:
             d = (now - self._ref[0]) * 1000 - _d16(seq, self._ref[1]) * 20
             if abs(d) < 2000:
                 self.jit += (abs(d) - self.jit) / 16
-        self._ref = (now, seq)
+        # Voice activation stops the sequence clock during pauses.
+        self._ref = None if end else (now, seq)
         top = (seq + len(frames) - 1) & 0xFFFF
         if self.hi is None:
             self.hi, self.seen = top, len(frames)
@@ -590,7 +591,7 @@ class Voice:
             j = self.jit.get(pid)
             if j is None:
                 j = self.jit[pid] = Jitter()
-            j.floor = 6 if self.relayed else 2
+            j.floor = 3 if self.relayed else 2
             j.push(seq, frames, bool(flags & F_END), now)
             if prev:
                 j.fill((seq - k) & 0xFFFF, prev)

@@ -413,11 +413,11 @@ def _room(prof, ses, music, cfg=None, aud=None):
             nx_ = int(cx_ + sz * .8)
             font.draw_text(p["name"] + ("  (домаќин)" if pid == 0 else ""), nx_, y - sz * .12, sz, GREEN if rdy else rl.WHITE, bold=(pid == ses.pid))
             font.draw_text(L["ready"] if rdy else L["notready"], nx_, y + sz * .82, max(11, sz * 2 // 5), GREEN if rdy else RED)
-            if pid in per:                                           # link ping (and the peer address, host only)
-                ms, ad = per[pid]
+            if pid in per:
+                ms, check = per[pid]
                 tag = ("%d ms" % round(ms)) if ms is not None else "… ms"
                 isz_ = max(11, sz * 2 // 5)
-                font.draw_text(tag + ("  " + ad if host else ""), nx_ + sz * 5.2, y + sz * .82, isz_,
+                font.draw_text(tag + ("  Проверка " + check if check else ""), nx_ + sz * 5.2, y + sz * .82, isz_,
                                DIM if ms is None else (GOOD if ms < 80 else GOLD if ms < 160 else PINK))
             if v is None:
                 continue

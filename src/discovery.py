@@ -2,7 +2,7 @@
 
 Everything is stdlib and runs inside the game. The brokers/STUN servers are free public infrastructure; listings include host and
 address details. When direct UDP fails, the brokers also carry game, chat and voice packets.
-Topics:  skopje242/v1/games/<hostid>  host advertises (every 4 s)      skopje242/v1/join/<hostid>  client announces its address
+Topics:  skopje242/v2/games/<hostid>  host advertises (every 4 s)      skopje242/v2/join/<hostid>  client announces its address
 """
 import json
 import os
@@ -15,8 +15,8 @@ import time
 LAN_PORT = 24243
 STUN = [("stun.l.google.com", 19302), ("stun1.l.google.com", 19302), ("stun.cloudflare.com", 3478)]
 BROKERS = [("broker.hivemq.com", 1883), ("broker.emqx.io", 1883), ("test.mosquitto.org", 1883)]
-TOPIC = "skopje242/v1/"
-VER = 1
+TOPIC = "skopje242/v2/"
+VER = 2
 
 
 def stun_addr(sock, timeout=1.5, servers=None):

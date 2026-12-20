@@ -1,6 +1,6 @@
-"""Multiplayer transport: UDP with a tiny reliable-ordered channel (stdlib only, nothing extra to install).
+"""Multiplayer transport: UDP with a tiny reliable-ordered channel.
 
-Packet = MAGIC(4) kind(1) seq(4) payload.
+Packet = MAGIC(4) kind(1) seq(4) payload. Only key exchange and empty probes are clear.
   UNREL  snapshots / inputs (newest wins, dropped if late)    REL  ordered, acked, resent (JSON objects)
   ACK    acknowledges a REL seq                               HELLO  hole-punch / keep-alive / join request
   PING/PONG measure the gameplay round trip without entering the reliable queue.
@@ -8,7 +8,7 @@ Poll returns events: ("rel", addr, obj) | ("unrel", addr, bytes) | ("voice", add
 """
 import collections
 import hashlib
-import hmac
+import itertools
 import json
 import os
 import zlib
@@ -17,13 +17,16 @@ import struct
 import threading
 import time
 
+from nacl import bindings, exceptions
+from nacl.secret import Aead
+
 PORT = 24242
-MAGIC = b"S242"
+MAGIC = b"S24B"
 HDR = struct.Struct("!4sBI")
 UNREL, REL, ACK, HELLO = 0, 1, 2, 3
 PING, PONG = 4, 5
 VOICE = 6                   # voice chat frames (voice.py): unreliable, never reordered here, the jitter buffer sorts them
-MIRROR = 7                  # signed request for return traffic over the second path
+MIRROR = 7                  # encrypted request for return traffic over the second path
 MAX_PAYLOAD = 1100          # stays under typical MTU so no IP fragmentation
 RESEND = 0.12               # s before an unacked REL packet is sent again
 TIMEOUT = 8.0               # s of silence before a peer is dropped
@@ -31,20 +34,9 @@ KEEPALIVE = 1.0
 PING_PERIOD, PING_FRESH = 1.0, 3.0
 
 
-# Packet signing: Diffie-Hellman (RFC 3526 group 14) in the first HELLOs, then every packet carries a 6-byte HMAC tag.
-# Strangers on the public relay topics or spoofing UDP cannot inject packets once a link is signed.
-_P = int("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD"
-         "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
-         "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
-         "83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
-         "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
-         "15728E5A8AACAA68FFFFFFFFFFFFFFFF", 16)
-SIGNED = 0x80                 # kind bit: packet ends with a tag
-TAG = 6
-
-
-def _tag(key, data):
-    return hmac.new(key, data, hashlib.sha256).digest()[:TAG]
+PACKED = 0x40
+SEALED = 0x80
+REPLAY_WINDOW = 1024
 
 
 _LOGF = None
@@ -95,8 +87,9 @@ def ensure_firewall():
 
 class Peer:
     __slots__ = ("addr", "out", "q", "expect", "ooo", "last_rx", "last_tx", "up", "rtt", "unrel_seq", "rx_unrel", "rx_unrel_mask")
-    __slots__ += ("backup", "udp_rx", "mirror_until", "requested", "recent", "heard")
-    __slots__ += ("ping_sent", "ping_seq", "ping_at", "ping_ms", "key", "their_ok", "signed_rx")
+    __slots__ += ("backup", "udp_rx", "mirror_until", "requested", "recent")
+    __slots__ += ("ping_sent", "ping_seq", "ping_at", "ping_ms", "public", "private", "tx", "rx", "check")
+    __slots__ += ("counter", "highest", "received", "udp_highest")
 
     def __init__(self, addr, now):
         self.addr, self.out, self.q = addr, 1, {}      # q: seq -> [packet, first_sent, last_sent]
@@ -105,12 +98,52 @@ class Peer:
         self.backup = None
         self.udp_rx, self.mirror_until, self.requested = now, 0., 0.
         self.recent = collections.deque(maxlen=32)
-        self.heard = collections.deque(maxlen=32)
         self.up, self.rtt, self.unrel_seq, self.rx_unrel = False, 0.1, 0, 0
         self.rx_unrel_mask = 1
         self.ping_sent, self.ping_seq = now - PING_PERIOD, None
         self.ping_at, self.ping_ms = -float("inf"), 0.0
-        self.key, self.their_ok, self.signed_rx = None, False, False     # signing state (see _tag)
+        self.public, self.private = bindings.crypto_kx_keypair()
+        self.tx = self.rx = None
+        self.check = ""
+        self.counter, self.highest, self.received = itertools.count(1), 0, 0
+        self.udp_highest = 0
+
+    def exchange(self, remote):
+        # Both endpoints can initiate a punch. Public-key ordering assigns the
+        # two libsodium roles consistently, including guest-to-guest links.
+        if remote == self.public:
+            return False
+        kx = bindings.crypto_kx_client_session_keys if self.public < remote else bindings.crypto_kx_server_session_keys
+        try:
+            rx, tx = kx(self.public, self.private, remote)
+        except exceptions.CryptoError:
+            return False
+        self.rx, self.tx = Aead(rx), Aead(tx)
+        self.private = None
+        digest = hashlib.sha256(b"".join(sorted((self.public, remote)))).hexdigest().upper()
+        self.check = "-".join(digest[i:i + 4] for i in range(0, 12, 4))
+        return True
+
+    def open_packet(self, packet, udp, now):
+        header, data = packet[:HDR.size], packet[HDR.size:]
+        if self.rx is None or len(data) < Aead.NONCE_SIZE + Aead.MACBYTES:
+            raise exceptions.CryptoError()
+        body = self.rx.decrypt(data, header)
+        # One counter per directional key, shared across UDP and relay copies.
+        n = int.from_bytes(data[:Aead.NONCE_SIZE], "big")
+        if n > self.highest:
+            delta = n - self.highest
+            self.received = (self.received << delta) & ((1 << REPLAY_WINDOW) - 1) if delta < REPLAY_WINDOW else 0
+            self.highest = n
+        age = self.highest - n
+        # A relay copy can win the race on the frame UDP recovers. Count
+        # forward progress on UDP independently, but deliver each packet once.
+        if udp and n > self.udp_highest and age < REPLAY_WINDOW:
+            self.udp_highest, self.udp_rx = n, now
+        if age >= REPLAY_WINDOW or self.received & (1 << age):
+            return None
+        self.received |= 1 << age
+        return body
 
 
 class Net:
@@ -138,8 +171,6 @@ class Net:
         self._rout = {}                          # relay batches: addr -> [packets], one MQTT message per frame and peer
         self.relay_msgs = self.relay_bytes = self.relay_bad = 0
         self._rflush = 0.0
-        self._dh = int.from_bytes(os.urandom(32), "big")
-        self._dhpub = pow(2, self._dh, _P).to_bytes(256, "big")
         self.forged = 0                          # packets dropped for a missing / wrong tag
         self.alt = {}                            # addr -> own socket for that peer (host behind symmetric NAT, reverse punch)
 
@@ -158,17 +189,15 @@ class Net:
             if len(self._rseen) > 4000:
                 self._rseen = {k: t for k, t in self._rseen.items() if now - t < 0.5}
             src = ("backup" if body[4] & 2 else "mqtt", int.from_bytes(body[:4], "big"))
-            data = body[5:]
-            try:
-                if body[4] & 1:
-                    data = zlib.decompress(data)
-                i = 0
-                while i + 2 <= len(data):                # a batch: [len u16][packet] ...
-                    n = int.from_bytes(data[i:i + 2], "big")
-                    self._rin.append((data[i + 2:i + 2 + n], src))
-                    i += 2 + n
-            except (zlib.error, IndexError):
-                self.relay_bad += 1
+            i = 5
+            while i + 2 <= len(body):
+                n = int.from_bytes(body[i:i + 2], "big")
+                i += 2
+                if not n or i + n > len(body):
+                    self.relay_bad += 1
+                    return
+                self._rin.append((body[i:i + n], src))
+                i += n
 
     def start_heartbeat(self):
         """Keep established game connections alive while the window thread is blocked."""
@@ -226,27 +255,34 @@ class Net:
         p.mirror_until = now + .6
 
     def protect_game(self, now):
-        """Bridge a UDP outage on the existing signed peer, including one-way loss.
+        """Bridge a UDP outage on the existing encrypted peer, including one-way loss.
         Keep UDP alive so a recovered direct path stops the mirror automatically."""
         if self.relay is None or not self.relay.connected:
             return
         for p in list(self.peers.values()):
-            if (p.backup and p.signed_rx and p.their_ok and p.rx_unrel
+            if (p.backup and p.up and p.rx_unrel
                     and now - p.udp_rx > .14 and now - p.requested > .25):
                 p.requested = now
                 self._mirror(p, now)
                 self._raw(p.addr, MIRROR, int(now * 1000) & 0xFFFFFFFF)
-        self.flush_relay()
 
     def _raw(self, addr, kind, seq, payload=b""):
         p = self.peers.get(addr)
-        if p is not None and kind == HELLO and not (p.their_ok and p.signed_rx):
-            payload = b"DH" + bytes((p.key is not None,)) + self._dhpub      # until both sides proved the key
-        pkt = HDR.pack(MAGIC, kind, seq) + payload
-        if p is not None and p.key is not None and p.their_ok:
-            pkt = HDR.pack(MAGIC, kind | SIGNED, seq) + payload
-            pkt += _tag(p.key, pkt)
-        if p is not None and p.backup and p.signed_rx and p.their_ok:
+        if p is None or p.tx is None:
+            if kind != HELLO:
+                return
+            pkt = HDR.pack(MAGIC, HELLO, 0) + (p.public if p else b"")
+        else:
+            # Compress only gameplay snapshots, before sealing each packet.
+            flags = SEALED
+            if kind == UNREL and len(payload) >= 256 and (addr[0] == "mqtt" or p.mirror_until > time.monotonic()):
+                packed = zlib.compress(payload, 1)
+                if len(packed) < len(payload):
+                    payload, flags = packed, flags | PACKED
+            header = HDR.pack(MAGIC, kind | flags, seq)
+            nonce = next(p.counter).to_bytes(Aead.NONCE_SIZE, "big")
+            pkt = header + p.tx.encrypt(payload, header, nonce)
+        if p is not None and p.backup and p.up:
             now = time.monotonic()
             if kind in (VOICE, UNREL):
                 p.recent.append((now, pkt))
@@ -270,20 +306,16 @@ class Net:
             self.bytes_tx += sent
 
     def flush_relay(self, force=False):
-        """Send the queued relay packets: one message per peer, zlib-compressed when that is smaller (cuts the message
-        rate the free brokers see from ~60/s to the frame rate, and the bytes by about a half on game snapshots)."""
+        """Batch this frame's packets without holding them for a second frame."""
         now = time.monotonic()
-        if not self._rout or (not force and now - self._rflush < 0.03 and sum(map(len, self._rout.values())) < 12):
-            return                                   # at most ~33 messages/s per peer: the free brokers stay happy
+        if not self._rout or (not force and now - self._rflush < .015):
+            return
         self._rflush = now
         with self._tx_lock:
             out, self._rout = self._rout, {}
         for addr, pkts in out.items():
-            raw = b"".join(len(p).to_bytes(2, "big") + p for p in pkts)
-            z = zlib.compress(raw, 1)
-            flag, data = (1, z) if len(z) < len(raw) else (0, raw)
-            if addr[0] == "backup":
-                flag |= 2
+            data = b"".join(len(p).to_bytes(2, "big") + p for p in pkts)
+            flag = 2 if addr[0] == "backup" else 0
             if self.relay is not None:
                 self.relay.publish_raw("r/%d" % addr[1], self.rid.to_bytes(4, "big") + bytes((flag,)) + data)
             with self._tx_lock:
@@ -334,8 +366,7 @@ class Net:
                 self.send_unrel(a, data)
 
     # ---- receiving / timers
-    def poll(self):
-        self.flush_relay()
+    def poll(self, defer_relay=False):
         ev, now = [], time.monotonic()
         for _ in range(512):
             if self._rin:
@@ -355,7 +386,7 @@ class Net:
                 continue
             backup = addr[0] == "backup"
             if backup:
-                if not kind & SIGNED:
+                if not kind & SEALED:
                     continue
                 addr = next((a for a, peer in list(self.peers.items()) if peer.backup == addr), None)
                 if addr is None:
@@ -377,34 +408,47 @@ class Net:
                 else:
                     p = self.add_peer(addr)
                     log("host: HELLO from new address %s:%d" % addr)
-            if kind & SIGNED:
-                if p.key is None or len(pkt) < HDR.size + TAG or not hmac.compare_digest(_tag(p.key, pkt[:-TAG]), pkt[-TAG:]):
+            if not kind & SEALED:
+                if kind != HELLO or p.up:
                     self.forged += 1
                     continue
-                pkt, kind, p.signed_rx = pkt[:-TAG], kind & 0x7F, True
-            elif p.signed_rx:                      # this link is signed: an unsigned packet is somebody else's
+                remote = pkt[HDR.size:]
+                if not remote:
+                    self.hello(addr)
+                    continue
+                if len(remote) != bindings.crypto_kx_PUBLIC_KEY_BYTES:
+                    continue
+                if p.rx is None and not p.exchange(remote):
+                    continue
+                if seq == 0:
+                    self._send_packet(addr, HDR.pack(MAGIC, HELLO, 1) + p.public)
+                self.hello(addr)
+                continue
+            try:
+                body = p.open_packet(pkt, not backup, now)
+            except exceptions.CryptoError:
                 self.forged += 1
                 continue
-            if kind == HELLO and pkt[HDR.size:HDR.size + 2] == b"DH" and len(pkt) == HDR.size + 3 + 256:
-                if p.key is None:
-                    their = int.from_bytes(pkt[HDR.size + 3:], "big")
-                    if 1 < their < _P - 1:
-                        p.key = hashlib.sha256(pow(their, self._dh, _P).to_bytes(256, "big")).digest()
-                        self._raw(addr, HELLO, 0)          # tell them at once that we have their key
-                if pkt[HDR.size + 2] and p.key is not None:
-                    p.their_ok = True
-                pkt = pkt[:HDR.size]
-            if not backup:
-                p.udp_rx = now
-            elif kind == MIRROR:
+            if body is None:
+                continue
+            kind &= 0x7F
+            if kind == (UNREL | PACKED):
+                inflater = zlib.decompressobj()
+                try:
+                    body = inflater.decompress(body, MAX_PAYLOAD + 1)
+                except zlib.error:
+                    continue
+                if not inflater.eof or len(body) > MAX_PAYLOAD:
+                    continue
+                kind = UNREL
+            if backup and kind == MIRROR:
                 self._mirror(p, now)
             p.last_rx = now
             if not p.up:
                 p.up = True
                 log("peer %s:%d up (first packet kind %d)" % (addr + (kind,)))
-                ev.append(("up", addr, pkt[HDR.size:] if kind == HELLO else None))
+                ev.append(("up", addr, body if kind == HELLO else None))
                 self._raw(addr, HELLO, 0)      # answer so the other side comes up too
-            body = pkt[HDR.size:]
             if kind == REL:
                 self._raw(addr, ACK, seq)
                 if seq >= p.expect:
@@ -426,10 +470,6 @@ class Net:
                 p.ping_ms = p.ping_ms * .6 + sample * .4 if now - p.ping_at < PING_FRESH else sample
                 p.ping_at, p.ping_seq = now, None
             elif kind == VOICE:
-                if p.backup:
-                    if body in p.heard:
-                        continue
-                    p.heard.append(body)
                 ev.append(("voice", addr, body))
             elif kind == UNREL:
                 ahead = (seq - p.rx_unrel) & 0xFFFFFFFF
@@ -459,7 +499,8 @@ class Net:
             if now - p.last_tx > KEEPALIVE and (not p.up or self._heartbeat is None):
                 self._raw(a, HELLO, 0)
                 p.last_tx = now
-        self.flush_relay()
+        if not defer_relay:
+            self.flush_relay()
         return ev
 
     def close(self):
