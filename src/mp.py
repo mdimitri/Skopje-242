@@ -298,8 +298,8 @@ class Session:
                ("Локална адреса", "%s:%d" % (_lan_ip() or "?", n.port))]
         if host:
             out.append(("Јавна адреса", fmt(self.pub) if self.pub else "се бара…"))
-            out.append(("NAT", {"cone": "обичен (може директно)", "symmetric": "СИМЕТРИЧЕН: гостите од интернет нема да влезат", "multi-ip": "СИМЕТРИЧЕН (повеќе IP)"}.get(self.nat, "не е измерен")))
-            out.append(("Интернет-објава", "поврзано (" + self.mqtt.connected + ")" if self.mqtt and self.mqtt.connected else "нема"))
+            out.append(("NAT", {"cone": "обичен (можна е директна врска)", "symmetric": "симетричен (можна врска преку реле)", "multi-ip": "симетричен (повеќе IP-адреси)"}.get(self.nat, "не е утврден")))
+            out.append(("Сервер за игри", "поврзан (" + self.mqtt.connected + ")" if self.mqtt and self.mqtt.connected else "нема"))
             for pid, p in sorted(self.players.items()):
                 if pid:
                     pm = n.ping_ms(now, [p["addr"]])
@@ -307,8 +307,8 @@ class Session:
         else:
             out.append(("Јавна адреса", fmt(self._mine) if getattr(self, "_mine", None) else "?"))
             out.append(("Домаќин", fmt(self._target)))
-            out.append(("Врска", self.route or "?"))
-            out.append(("NAT", {"cone": "обичен (може директно)", "symmetric": "СИМЕТРИЧЕН", "multi-ip": "СИМЕТРИЧЕН (повеќе IP)"}.get(self.nat, "не е измерен")))
+            out.append(("Врска", "резервна врска преку реле" if self._mirroring(now) else self.route or "?"))
+            out.append(("NAT", {"cone": "обичен (можна е директна врска)", "symmetric": "симетричен", "multi-ip": "симетричен (повеќе IP-адреси)"}.get(self.nat, "не е утврден")))
             pm = n.ping_ms(now, [self._target])
             out.append(("Пинг", ("%d ms" % pm) if pm is not None else "се мери…"))
         out.append(("Сообраќај", "↓ %.1f  ↑ %.1f kB/s" % self._rate))
@@ -320,10 +320,10 @@ class Session:
                 self._rl = ((n.relay_msgs - self._rl_m) / dt, (n.relay_bytes - self._rl_b) / 1000 / dt)
                 self._rl_at, self._rl_m, self._rl_b = now, n.relay_msgs, n.relay_bytes
             rm, rb = getattr(self, "_rl", (0, 0))
-            relayed = [a for a in n.peers if a[0] == "mqtt" and n.peers[a].up]
+            relayed = [a for a, p in list(n.peers.items()) if p.up and (a[0] == "mqtt" or now < p.mirror_until)]
             pm = n.ping_ms(now, relayed) if relayed else None
-            warn = " · ТАБЛАТА ДОЦНИ (%d ms): можно ограничување, играјте директно ако може" % pm if pm and pm > 600 else ""
-            out.append(("Реле", "%.0f пораки/s · %.1f kB/s%s" % (rm, rb, warn)))
+            warn = " · Доцнење од %d ms. Ако е можно, поврзете се директно." % pm if pm and pm > 600 else ""
+            out.append(("Реле", "пораки во секунда: %.0f · %.1f kB/s%s" % (rm, rb, warn)))
         return out
 
     def _me(self, pid):
@@ -375,7 +375,7 @@ class Session:
             self._roster()
 
     def waiting(self):
-        """Names of the players who have not pressed Спремен yet."""
+        """Names of the players who have not pressed Подготвен yet."""
         return [p["name"] for _, p in sorted(self.players.items()) if not p.get("ready")]
 
     def all_ready(self):
@@ -514,7 +514,8 @@ class Session:
                 self.net.drop_peer(self._target)
                 self._target, self._also, self.route = addr, None, "LAN (код)"
             if kind == "up" and self.role == "guest" and addr == self._target:
-                self.net.send_rel(addr, {"t": "join", "name": self.prof.name, "uid": self.prof.uid, "ver": VER})
+                self.net.send_rel(addr, {"t": "join", "name": self.prof.name, "uid": self.prof.uid, "ver": VER,
+                                         "backup": self.net.rid if self.net.relay else None})
             elif kind == "gone":
                 self._gone(addr)
             elif kind == "rel":
@@ -523,8 +524,13 @@ class Session:
                 self._voice_in(addr, obj)
         if self.role == "guest" and self.net is not None:
             self._recover_tick(now)
+        if self.state == "playing":
+            self.net.protect_game(now)
         self._voice_out(now)
         return keep
+
+    def _mirroring(self, now):
+        return any(now < p.mirror_until for p in list(self.net.peers.values()))
 
     # ------------------------------------------------------------------ voice chat (star: guests -> host -> other guests)
     def _voice_in(self, addr, data):
@@ -596,7 +602,7 @@ class Session:
                 r = (st.get("rx") or {}).get(str(self.pid)) if k != self.pid and now - st.get("at", 0) < 7 else None
                 if isinstance(r, list) and len(r) >= 4 and r[0] > 10:
                     loss, jit = max(loss or 0, int(r[1])), max(jit or 0, int(r[3]))
-            v.relayed = getattr(self, "relayed", False) or any(
+            v.relayed = self._mirroring(now) or getattr(self, "relayed", False) or any(
                 isinstance(p["addr"], tuple) and p["addr"][0] == "mqtt" for p in self.players.values())
             v.adapt(loss, jit, self.net.ping_ms(now), now)
             v.watchdog(now)
@@ -624,16 +630,16 @@ class Session:
             return "", ""
         st = self.vstats.get(pid)
         if st is None:
-            return v.peer_line(pid), "нема извештај (стара верзија на играта или гласот не е вклучен)"
+            return v.peer_line(pid), "нема податоци за гласовниот разговор"
         import voice as vmod
         theirs = vmod.MIC_CODES.get(st.get("mic"), str(st.get("mic")))
         rx = (st.get("rx") or {}).get(str(self.pid))
         if v.tx_packets == 0:
-            theirs += " · ти уште не си зборувал"
+            theirs += " · сѐ уште не испраќаш звук"
         elif rx is None:
-            theirs += " · НЕ ПРИМА твој глас (UDP пакетите за глас се губат: фајервол/NAT/рутер)"
+            theirs += " · НЕ ПРИМА звук од твојот микрофон"
         else:
-            theirs += " · те слуша, загуба %d%%, џитер %d ms" % (rx[1], rx[3])
+            theirs += " · те слуша, загуба на пакети: %d%%, џитер %d ms" % (rx[1], rx[3])
         return v.peer_line(pid), theirs
 
     def _birthday(self, now):
@@ -691,7 +697,7 @@ class Session:
                 self._target = a
                 self.net.add_peer(a)
                 self.net.hello(a)
-                self.route = "интернет (P2P, пробивање со многу порти)"
+                self.route = "интернет (P2P преку повеќе порти)"
                 self._bd_close()
                 return
 
@@ -757,7 +763,8 @@ class Session:
         self._target = addr
         self.route = "реле преку MQTT (%s)" % self.mqtt.connected if addr[0] == "mqtt" else "%s:%s" % addr
         self.relayed = addr[0] == "mqtt"
-        self.net.send_rel(addr, {"t": "rebind", "uid": self.prof.uid, "name": self.prof.name, "ver": VER})
+        self.net.send_rel(addr, {"t": "rebind", "uid": self.prof.uid, "name": self.prof.name, "ver": VER,
+                                 "backup": self.net.rid if self.net.relay else None})
 
     def _migrate(self, now):
         """The host is gone in a running game: the guest with the lowest player number takes over as host (player 0),
@@ -809,7 +816,7 @@ class Session:
         self._mesh = {}
         self.players.pop(0, None)
         self.blips.append("leave")
-        self.route_note = "домаќинот замина: преминува кај %s…" % name
+        self.route_note = "домаќинот ја напушти играта. Нов домаќин ќе биде %s…" % name
         self.migrated += 1
         return True
 
@@ -830,24 +837,24 @@ class Session:
                 self._rebind(w)
         if now - r["at"] > 30:
             self._rec = None
-            self.state, self.error = "closed", "Врската се прекина: 30 секунди нема одговор од домаќинот, ни директно ни преку реле"
+            self.state, self.error = "closed", "Врската се прекина. Домаќинот не одговара веќе 30 секунди."
             net.log("guest: recovery failed after 30 s")
 
     def _why_failed(self):
         """Technical reason for a join that got no answer."""
         if self._game.get("lan"):
-            return "Нема врска: домаќинот не одговара на LAN (фајервол на Windows блокира UDP %d?)" % self._target[1]
+            return "Домаќинот не одговара преку LAN. Провери ја UDP-портата %d во Windows." % self._target[1]
         if self.mqtt is None or not self.mqtt.connected:
-            return "Нема врска: интернет-таблата (MQTT) не е достапна, барањето за поврзување не стигна до домаќинот"
+            return "Серверот за пребарување игри (MQTT) е недостапен."
         if not self._mine:
-            return "Нема врска: STUN не одговори (UDP кон интернет блокиран?), јавната IP-адреса е непозната"
+            return "Нема одговор од STUN. Јавната IP-адреса е непозната."
         if self.relayed:
-            return "Нема врска: ни директно ни преку релето (MQTT %s): домаќинот не одговара" % (self.mqtt.connected or "прекинат")
-        sym = [w for w, n in (("ти", self.nat), ("домаќинот", self._game.get("nat"))) if n in ("symmetric", "multi-ip")]
+            return "Домаќинот не одговара ни директно ни преку релето (MQTT %s)." % (self.mqtt.connected or "прекинат")
+        sym = [w for w, n in (("тебе", self.nat), ("домаќинот", self._game.get("nat"))) if n in ("symmetric", "multi-ip")]
         if sym:
-            return "Нема врска: симетричен NAT кај %s, директна врска не е можна (port forward UDP %d кај домаќинот, или VPN/ZeroTier)" % (
+            return "Симетричен NAT кај %s. Домаќинот може да ја пренасочи UDP-портата %d." % (
                 " и ".join(sym), net.PORT)
-        return "Нема врска: домаќинот не одговори во рок од 15 секунди (NAT/фајервол на рутерот го блокира UDP)"
+        return "Домаќинот не одговори во рок од 15 секунди. Провери ја мрежната врска."
 
     def _comeback(self, addr, m):
         """Host: a known player (same uid) arrives from a new address - switched to the relay, changed Wi-Fi, or rejoined
@@ -871,7 +878,7 @@ class Session:
             self.players[pid] = dict(g[1], addr=addr)
             self.blips.append("join")
         net.log("host: player %d (%s) is back from %s:%s (%s)" % (pid, self.players[pid]["name"], addr[0], addr[1], m.get("t")))
-        self.net.send_rel(addr, {"t": "welcome", "pid": pid, "back": 1})
+        self.net.send_rel(addr, {"t": "welcome", "pid": pid, "back": 1, "backup": self._backup(addr, m)})
         if self.state == "playing" and self.start_info:
             self.net.send_rel(addr, dict(self.start_info, t="start"))
         self._roster()
@@ -888,12 +895,12 @@ class Session:
             return [], {}
         mine = self.pub if self.role == "host" else self._mine
         loc = _lan_ip()
-        lines = ["%s · UDP порта %d · локална %s" % ("домаќин" if self.role == "host" else "гостин", n.port, loc or "?"),
+        lines = ["%s · UDP-порта %d · локална адреса %s" % ("домаќин" if self.role == "host" else "гостин", n.port, loc or "?"),
                  "јавна адреса %s" % ("%s:%d" % mine if mine else "непозната (STUN не одговара)"),
-                 "испратено %.1f KB · примено %.1f KB · интернет-табла %s" % (
+                 "испратено %.1f KB · примено %.1f KB · врска со серверот: %s" % (
                      n.bytes_tx / 1024, n.bytes_rx / 1024, "да" if self.mqtt and self.mqtt.connected else "не")]
         if mine and mine[1] != n.port:
-            lines[1] += " (NAT ја менува портата %d -> %d)" % (n.port, mine[1])
+            lines[1] += " (NAT ја менува портата од %d во %d)" % (n.port, mine[1])
         now = time.monotonic()
         per = {}
         for pid, p in self.players.items():
@@ -932,6 +939,12 @@ class Session:
                     self.voice.forget(pid)
                 self._roster()                           # also in game: the others drop the name, voice and arrow
 
+    def _backup(self, addr, m):
+        rid = m.get("backup")
+        if self.net.relay and addr[0] != "mqtt" and isinstance(rid, int) and 0 < rid < 2**31:
+            self.net.peers[addr].backup = ("backup", rid)
+            return self.net.rid
+
     def _msg(self, addr, m):
         t = m.get("t") if isinstance(m, dict) else None
         if self.role == "host":
@@ -953,7 +966,7 @@ class Session:
                     self.blips.append("join")
                     self._unready()                             # somebody new: everybody confirms again
                     self.players[new] = dict(self._me(new), name=_name(m.get("name"), self.players), uid=str(m.get("uid", ""))[:12], addr=addr)
-                    self.net.send_rel(addr, {"t": "welcome", "pid": new})
+                    self.net.send_rel(addr, {"t": "welcome", "pid": new, "backup": self._backup(addr, m)})
                     if self.state == "playing":                 # joined a running game: same start data, then mpgame sends the world state
                         self.net.send_rel(addr, dict(self.start_info, t="start"))
                         self.late.append(new)
@@ -975,11 +988,13 @@ class Session:
                     self._gone(addr)
         else:
             if t == "welcome" and m.get("back") and self._rec is not None:
+                self._backup(addr, m)
                 net.log("guest: the host took me back as player %s over %s" % (m.get("pid"), self.route))
                 self.pid, self._rec = int(m["pid"]), None
                 if self.state == "connecting":
                     self.state = "lobby"
             elif t == "welcome":
+                self._backup(addr, m)
                 self.pid, self.state = int(m["pid"]), "lobby"
                 g = self._game
                 try:                                      # remember it for one-click quick join next time
@@ -991,7 +1006,7 @@ class Session:
                 net.log("guest: welcome, I am player %d" % self.pid)
             elif t == "deny":
                 net.log("guest: host denied the join: %s" % m.get("why"))
-                self.state, self.error = "closed", {"full": "Собата е полна", "ver": "Друга верзија на играта", "lock": "Собата е заклучена"}.get(m.get("why"), "Одбиено")
+                self.state, self.error = "closed", {"full": "Собата е полна", "ver": "Верзиите на играта се разликуваат", "lock": "Собата е заклучена"}.get(m.get("why"), "Барањето за приклучување е одбиено")
             elif t == "roster":
                 self._roster_seen({int(k) for k in m["pl"]})
                 self.players = {int(k): {"name": v[0], "color": v[1], "uid": v[2], "addr": None} for k, v in m["pl"].items()}
@@ -1053,26 +1068,26 @@ def parse_code(text):
             socket.inet_aton(ip)
             return {"addr": [ip, int(port)], "port": int(port), "name": ip, "code": True}
         except (OSError, ValueError):
-            raise ValueError("адресата не е IP:порта")
+            raise ValueError("Внеси ја адресата во облик IP:порта.")
     t = "".join(_LOOK.get(c, c) for c in t.upper())
     if t.startswith("S242"):
         t = t[4:]
     t = "".join(c for c in t if c not in " -_.,\t\n")
     bad = [c for c in t if c not in _B32]
     if bad:
-        raise ValueError("кодот има непознат знак „%s“" % bad[0])
+        raise ValueError("Кодот содржи непознат знак „%s“." % bad[0])
     need = ((_CODE.size + 2) * 8 + 4) // 5
     if len(t) != need:
-        raise ValueError("кодот има %d знаци наместо %d (копирај го целиот)" % (len(t), need))
+        raise ValueError("Внесени знаци: %d од %d. Копирај го целиот код." % (len(t), need))
     n = 0
     for c in t:
         n = n * 32 + _B32.index(c)
     raw = n.to_bytes(_CODE.size + 2, "big") if n < 1 << ((_CODE.size + 2) * 8) else b""
     if len(raw) != _CODE.size + 2 or struct.unpack("!H", raw[-2:])[0] != zlib.crc32(raw[:-2]) & 0xFFFF:
-        raise ValueError("кодот не е точен (некој знак е погрешен)")
+        raise ValueError("Кодот е погрешен. Провери ги знаците.")
     ver, pip, pport, lip, lport, rid, nat = _CODE.unpack(raw[:-2])
     if ver != VER:
-        raise ValueError("кодот е од друга верзија на играта (v%d, ти имаш v%d)" % (ver, VER))
+        raise ValueError("Кодот е за верзијата v%d. Твојата верзија е v%d." % (ver, VER))
     pub, lan = socket.inet_ntoa(pip), socket.inet_ntoa(lip)
     g = {"id": "r%d" % rid, "rid": rid or None, "nat": _NATS[nat] if nat < len(_NATS) else None, "ver": ver,
          "laddr": lan if lan != "0.0.0.0" else None, "port": lport, "name": "код", "code": True}
@@ -1083,7 +1098,7 @@ def parse_code(text):
     elif g["laddr"]:
         g["addr"], g["lan"] = [lan, lport], True                 # host had no internet address: LAN only
     else:
-        raise ValueError("кодот нема адреса (домаќинот нема ни интернет ни LAN)")
+        raise ValueError("Кодот не содржи адреса на домаќинот.")
     return g
 
 

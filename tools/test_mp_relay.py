@@ -90,3 +90,66 @@ h.voice.ins = g.voice.ins = None
 g.leave()
 h.leave()
 print("OK blocked UDP, relay discovery, join, ready, start and two-way audio before and after reconnect")
+
+# A direct Internet game loses UDP first one way, then both ways, then recovers.
+discovery.stun_addr = lambda sock, timeout: ("127.0.0.1", sock.getsockname()[1])
+h, g = session("direct-host"), session("direct-guest")
+pair = (h, g)
+h.host()
+h._adv = float("inf")
+g.mqtt = discovery.Board([], g._on_game)
+pump(3, lambda: not h._busy and g.mqtt.connected and h.mqtt.connected, players=pair)
+game = h._info()
+game.pop("laddr")
+g.join(game)
+pump(3, lambda: g.state == "lobby", players=pair)
+h.set_ready(True)
+g.set_ready(True)
+pump(3, h.all_ready, players=pair)
+h.start()
+pump(3, lambda: g.state == "playing", players=pair)
+addresses = (h.players[g.pid]["addr"], g._target)
+assert all(a[0] != "mqtt" for a in addresses)
+
+class Gate:
+    blocked = False
+
+    def __init__(self, sock):
+        self.sock = sock
+
+    def sendto(self, data, addr):
+        return len(data) if self.blocked else self.sock.sendto(data, addr)
+
+    def recvfrom(self, size):
+        return self.sock.recvfrom(size)
+
+for s in pair:
+    s.net.sock = Gate(s.net.sock)
+last = {}
+seen = set()
+start = time.monotonic()
+frame = 0
+while time.monotonic() - start < 3:
+    elapsed = time.monotonic() - start
+    h.net.sock.blocked = .5 <= elapsed < 2
+    g.net.sock.blocked = 1 <= elapsed < 2
+    for i, s in enumerate(pair):
+        s.voice.mic_frame(tone, time.monotonic())
+        s.net.send_unrel(addresses[i], str(frame).encode())
+        for kind, addr, body in s.update():
+            if kind in ("voice", "unrel"):
+                assert addr == addresses[i] and (i, kind, body) not in seen
+                seen.add((i, kind, body))
+                last[i, kind] = elapsed
+        if elapsed > .45:
+            for kind in ("voice", "unrel"):
+                assert elapsed - last[i, kind] < .45, (elapsed, i, kind, last)
+    frame += 1
+    time.sleep(.02)
+for s in pair:
+    assert s.state == "playing" and s.net.relay_msgs and not s._mirroring(time.monotonic())
+    s.net.sock = s.net.sock.sock
+    s.voice.ins = None
+g.leave()
+h.leave()
+print("OK one-way and two-way UDP outages, no duplicate gameplay or voice, direct path restored")

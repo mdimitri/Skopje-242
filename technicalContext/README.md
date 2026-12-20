@@ -264,7 +264,9 @@ Follow the documented asset provenance and mix standards in `docs/SOUND_LIBRARY.
 
 ### Multiplayer
 
-Internet sessions probe STUN before advertising or joining. Direct UDP and the MQTT fallback both carry gameplay and voice. Each broker has its own bounded write queue and reconnects with fresh subscriptions. Run `tools/test_mp_relay.py` for blocked STUN, relay-only start and two-way synthetic voice across a broker disconnect. On small maps `mpgame.spawn` retries near the first central location if the requested neighbourhood has no nearby road.
+Check multiplayer menu wording in `src/lobby.py`, connection messages in `src/mp.py` and `src/discovery.py`, and microphone diagnostics in `src/voice.py`.
+
+Internet sessions probe STUN before advertising or joining. Direct UDP and the MQTT fallback both carry gameplay and voice. Each broker has its own bounded write queue and reconnects with fresh subscriptions. On join or rebind, capable peers exchange backup relay IDs. During play `mpnet.Net.protect_game` mirrors signed traffic on the same peer after 140 ms of UDP silence, resends recent updates and voice, and requests return traffic for one-way outages. The mirror expires after UDP resumes. The slower session rebind remains for older peers or failed recovery. Run `tools/test_mp_relay.py` for blocked STUN, relay-only start, broker reconnect, one-way and two-way UDP outages and duplicate suppression. On small maps `mpgame.spawn` retries near the first central location if the requested neighbourhood has no nearby road.
 
 `src/mpnet.py` handles low-level networking primitives. `src/discovery.py` and `src/joinwords.py` support discovery and human-readable join codes. `src/mp.py` owns session states, players, transport lifecycle, and host/join connection behavior. `src/mpgame.py` owns replicated gameplay state and interpolation. `src/mpprofile.py` holds profile-related multiplayer data. Changes to packet fields or entity replication should be traced end-to-end across encoder, decoder, tick ordering, late/stale packet handling, and tests such as `tools/test_mp*.py`.
 

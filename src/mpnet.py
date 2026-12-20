@@ -23,6 +23,7 @@ HDR = struct.Struct("!4sBI")
 UNREL, REL, ACK, HELLO = 0, 1, 2, 3
 PING, PONG = 4, 5
 VOICE = 6                   # voice chat frames (voice.py): unreliable, never reordered here, the jitter buffer sorts them
+MIRROR = 7                  # signed request for return traffic over the second path
 MAX_PAYLOAD = 1100          # stays under typical MTU so no IP fragmentation
 RESEND = 0.12               # s before an unacked REL packet is sent again
 TIMEOUT = 8.0               # s of silence before a peer is dropped
@@ -94,12 +95,17 @@ def ensure_firewall():
 
 class Peer:
     __slots__ = ("addr", "out", "q", "expect", "ooo", "last_rx", "last_tx", "up", "rtt", "unrel_seq", "rx_unrel", "rx_unrel_mask")
+    __slots__ += ("backup", "udp_rx", "mirror_until", "requested", "recent", "heard")
     __slots__ += ("ping_sent", "ping_seq", "ping_at", "ping_ms", "key", "their_ok", "signed_rx")
 
     def __init__(self, addr, now):
         self.addr, self.out, self.q = addr, 1, {}      # q: seq -> [packet, first_sent, last_sent]
         self.expect, self.ooo = 1, {}
         self.last_rx = self.last_tx = now
+        self.backup = None
+        self.udp_rx, self.mirror_until, self.requested = now, 0., 0.
+        self.recent = collections.deque(maxlen=32)
+        self.heard = collections.deque(maxlen=32)
         self.up, self.rtt, self.unrel_seq, self.rx_unrel = False, 0.1, 0, 0
         self.rx_unrel_mask = 1
         self.ping_sent, self.ping_seq = now - PING_PERIOD, None
@@ -151,7 +157,7 @@ class Net:
             self._rseen[h] = now
             if len(self._rseen) > 4000:
                 self._rseen = {k: t for k, t in self._rseen.items() if now - t < 0.5}
-            src = ("mqtt", int.from_bytes(body[:4], "big"))
+            src = ("backup" if body[4] & 2 else "mqtt", int.from_bytes(body[:4], "big"))
             data = body[5:]
             try:
                 if body[4] & 1:
@@ -212,6 +218,26 @@ class Net:
         self._raw(addr, HELLO, 0, body)
 
     # ---- sending
+    def _mirror(self, p, now):
+        if now >= p.mirror_until:
+            for when, packet in p.recent:
+                if now - when < .22:
+                    self._send_packet(p.backup, packet)
+        p.mirror_until = now + .6
+
+    def protect_game(self, now):
+        """Bridge a UDP outage on the existing signed peer, including one-way loss.
+        Keep UDP alive so a recovered direct path stops the mirror automatically."""
+        if self.relay is None or not self.relay.connected:
+            return
+        for p in list(self.peers.values()):
+            if (p.backup and p.signed_rx and p.their_ok and p.rx_unrel
+                    and now - p.udp_rx > .14 and now - p.requested > .25):
+                p.requested = now
+                self._mirror(p, now)
+                self._raw(p.addr, MIRROR, int(now * 1000) & 0xFFFFFFFF)
+        self.flush_relay()
+
     def _raw(self, addr, kind, seq, payload=b""):
         p = self.peers.get(addr)
         if p is not None and kind == HELLO and not (p.their_ok and p.signed_rx):
@@ -220,11 +246,18 @@ class Net:
         if p is not None and p.key is not None and p.their_ok:
             pkt = HDR.pack(MAGIC, kind | SIGNED, seq) + payload
             pkt += _tag(p.key, pkt)
-        self._send_packet(addr, pkt)
+        if p is not None and p.backup and p.signed_rx and p.their_ok:
+            now = time.monotonic()
+            if kind in (VOICE, UNREL):
+                p.recent.append((now, pkt))
+            if now < p.mirror_until:
+                self._send_packet(p.backup, pkt)
+        if kind != MIRROR:
+            self._send_packet(addr, pkt)
         return pkt
 
     def _send_packet(self, addr, pkt):
-        if addr[0] == "mqtt":
+        if addr[0] in ("mqtt", "backup"):
             if self.relay is not None:
                 with self._tx_lock:
                     self._rout.setdefault(addr, []).append(pkt)
@@ -249,6 +282,8 @@ class Net:
             raw = b"".join(len(p).to_bytes(2, "big") + p for p in pkts)
             z = zlib.compress(raw, 1)
             flag, data = (1, z) if len(z) < len(raw) else (0, raw)
+            if addr[0] == "backup":
+                flag |= 2
             if self.relay is not None:
                 self.relay.publish_raw("r/%d" % addr[1], self.rid.to_bytes(4, "big") + bytes((flag,)) + data)
             with self._tx_lock:
@@ -318,6 +353,13 @@ class Net:
             magic, kind, seq = HDR.unpack_from(pkt)
             if magic != MAGIC:
                 continue
+            backup = addr[0] == "backup"
+            if backup:
+                if not kind & SIGNED:
+                    continue
+                addr = next((a for a, peer in list(self.peers.items()) if peer.backup == addr), None)
+                if addr is None:
+                    continue
             p = self.peers.get(addr)
             if p is None:
                 old = self.follow.get(addr[0])
@@ -352,6 +394,10 @@ class Net:
                 if pkt[HDR.size + 2] and p.key is not None:
                     p.their_ok = True
                 pkt = pkt[:HDR.size]
+            if not backup:
+                p.udp_rx = now
+            elif kind == MIRROR:
+                self._mirror(p, now)
             p.last_rx = now
             if not p.up:
                 p.up = True
@@ -380,6 +426,10 @@ class Net:
                 p.ping_ms = p.ping_ms * .6 + sample * .4 if now - p.ping_at < PING_FRESH else sample
                 p.ping_at, p.ping_seq = now, None
             elif kind == VOICE:
+                if p.backup:
+                    if body in p.heard:
+                        continue
+                    p.heard.append(body)
                 ev.append(("voice", addr, body))
             elif kind == UNREL:
                 ahead = (seq - p.rx_unrel) & 0xFFFFFFFF

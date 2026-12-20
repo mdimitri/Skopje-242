@@ -281,12 +281,12 @@ def selftest(out):
         s.connect(("10.255.255.255", 9))
         lan = s.getsockname()[0]
         s.close()
-        row("Мрежа (LAN)", True, "адреса " + lan)
+        row("Локална мрежа", True, "адреса " + lan)
     except OSError as e:
-        row("Мрежа (LAN)", False, "нема мрежа: %s" % e)
+        row("Локална мрежа", False, "нема мрежа: %s" % e)
     try:
         socket.getaddrinfo(STUN[0][0], STUN[0][1])
-        row("DNS", True, "имињата се преведуваат")
+        row("DNS", True, "DNS работи")
     except OSError as e:
         row("DNS", False, "нема интернет или DNS (%s)" % e)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -297,11 +297,11 @@ def selftest(out):
             row("UDP кон интернет", True, "јавна адреса %s:%d" % pub)
             kind = nat_kind(sock, pub)
             row("Тип на NAT", kind == "cone" if kind else None,
-                {"cone": "обичен: директна врска (P2P) работи",
-                 "symmetric": "симетричен (јавен Wi-Fi / мобилен): гостите влегуваат преку пробивање или реле; подобро некој од дома да биде домаќин",
-                 "multi-ip": "симетричен со повеќе IP (мобилен оператор): најчесто реле"}.get(kind, "не може да се измери"))
+                {"cone": "обичен (можна е директна врска)",
+                 "symmetric": "симетричен (можеби ќе биде потребна врска преку реле)",
+                 "multi-ip": "симетричен со повеќе IP-адреси (најчесто преку реле)"}.get(kind, "не може да се утврди"))
         else:
-            row("UDP кон интернет", False, "блокиран (строг Wi-Fi/фајервол): играта ќе оди само преку реле, побавно")
+            row("UDP кон интернет", False, "нема одговор од STUN. Врската преку реле може да биде побавна.")
     finally:
         sock.close()
     for host, port in BROKERS:
@@ -309,18 +309,18 @@ def selftest(out):
         try:
             c = socket.create_connection((host, port), timeout=4)
             c.close()
-            row("Табла " + host, True, "достапна, %d ms" % ((time.monotonic() - t0) * 1000))
+            row("Сервер " + host, True, "достапен, %d ms" % ((time.monotonic() - t0) * 1000))
         except OSError as e:
-            row("Табла " + host, False, "недостапна (%s)" % (str(e) or type(e).__name__))
+            row("Сервер " + host, False, "недостапен (%s)" % (str(e) or type(e).__name__))
     if os.name == "nt":
-        row("Windows фајервол", None, "при првата игра Windows прашува: дозволи (јавни и приватни мрежи)")
+        row("Заштитен ѕид", None, "Провери дали Windows ѝ дозволува на играта пристап до мрежата.")
     try:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         probe.bind(("0.0.0.0", mpnet.PORT))
         probe.close()
-        row("Порта UDP %d" % mpnet.PORT, True, "слободна (за домаќин)")
+        row("UDP-порта %d" % mpnet.PORT, True, "слободна (за домаќин)")
     except OSError:
-        row("Порта UDP %d" % mpnet.PORT, None, "зафатена (друга игра отворена?): домаќинот ќе земе друга порта, сѐ уште работи")
+        row("UDP-порта %d" % mpnet.PORT, None, "зафатена. Домаќинот ќе користи друга порта.")
     out.append(None)        # done
 
 

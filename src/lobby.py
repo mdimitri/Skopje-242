@@ -19,16 +19,16 @@ PINK = rl.Color(226, 32, 104, 255)
 DIM = rl.Color(150, 150, 165, 255)
 GOOD = rl.Color(90, 210, 110, 255)
 PLACES = [p[0] for p in places.FALLBACK]
-L = {"title": "МУЛТИПЛЕЈЕР", "name": "Твоето корисничко име", "name_hint": "Внеси име и притисни Enter", "host": "Направи игра",
-     "back": "Назад", "none": "Се бараат игри на локалната мрежа и на интернет…", "players": "Играчи", "chat": "Разговор",
-     "say": "Напиши порака, па притисни Enter", "spawn": "Почетна локација", "ff": "Пријателски оган", "on": "ВКЛ", "off": "ИСКЛ",
-     "start": "ПОЧНИ", "wait": "Домаќинот ќе ја почне играта", "connecting": "Се поврзува…", "rename": "Смени име",
-     "stats": "Игри %d · Убиства %d · Смрти %d", "color": "Боја", "join": "Приклучи се", "full": "полна", "offline": "интернет: нема врска",
-     "code": "Внеси код", "code_t": "Код за поврзување", "copy": "Копирај код", "copy_long": "Копирај долг код", "copied": "Копирано! Испрати го (WhatsApp, Viber...)",
-     "code_hint": "Залепи го кодот од домаќинот (Ctrl+V) или внеси IP:порта, па Enter", "paste": "Залепи", "code_wait": "Се бара јавната IP-адреса за кодот…",
-     "ready": "Спремен", "notready": "Не е спремен", "unready": "Откажи", "readybtn": "СПРЕМЕН", "waitfor": "Чека: %s",
-     "lock": "Заклучи собата", "unlock": "Отклучи собата", "locked": "заклучена", "running": "игра во тек", "ingame": "во игра",
-     "mute": "Тивко", "unmute": "Звук", "mic": "Микрофон", "gain": "Засил.", "vmode": "Глас", "talk": "Држи за зборување"}
+L = {"title": "ИГРА СО ПОВЕЌЕ ИГРАЧИ", "name": "Име на играчот", "name_hint": "Внеси име и притисни Enter", "host": "Создај игра",
+     "back": "Назад", "none": "Се бараат игри во локалната мрежа и на интернет…", "players": "Играчи", "chat": "Разговор",
+     "say": "Напиши порака, па притисни Enter", "spawn": "Почетна локација", "ff": "Пријателски оган", "on": "вклучен", "off": "исклучен",
+     "start": "ПОЧНИ", "wait": "Домаќинот ќе ја почне играта", "connecting": "Се поврзува…", "rename": "Смени го името",
+     "stats": "Одиграни игри: %d · Убиства: %d · Загинувања: %d", "color": "Боја", "join": "Приклучи се", "full": "полна", "offline": "Нема интернет-врска",
+     "code": "Внеси код", "code_t": "Код за поврзување", "copy": "Копирај го кодот", "copy_long": "Копирај го долгиот код", "copied": "Копирано!",
+     "code_hint": "Залепи го кодот (Ctrl+V) или внеси IP:порта, па притисни Enter.", "paste": "Залепи", "code_wait": "Се бара јавната IP-адреса за кодот…",
+     "ready": "Подготвен", "notready": "Не е подготвен", "unready": "Откажи", "readybtn": "ПОДГОТВЕН", "waitfor": "Се чека потврда од: %s",
+     "lock": "Заклучи ја собата", "unlock": "Отклучи ја собата", "locked": "заклучена", "running": "игра во тек", "ingame": "во игра",
+     "mute": "Исклучи", "unmute": "Вклучи", "mic": "Микрофон", "gain": "Јачина", "vmode": "Режим", "talk": "Држи го копчето додека зборуваш"}
 GREEN = rl.Color(90, 220, 110, 255)
 RED = rl.Color(255, 120, 140, 255)
 
@@ -103,7 +103,7 @@ def _ask_name(prof, music):
         _panel(W // 2 - 260, H // 3 + sz * 2, 520, sz * 2)
         font.draw_text(buf + ("_" if int(time.time() * 2) % 2 else ""), W // 2 - 245, H // 3 + sz * 2 + sz // 2, sz, rl.WHITE)
         font.draw_text(L["name_hint"], W // 2 - 260, H // 3 + sz * 4.4, sz * 3 // 4, DIM)
-        ok = font.button("OK", W // 2 - 260, H // 3 + sz * 6, 250, sz * 2, sz)
+        ok = font.button("Потврди", W // 2 - 260, H // 3 + sz * 6, 250, sz * 2, sz)
         bk = font.button(L["back"], W // 2 + 10, H // 3 + sz * 6, 250, sz * 2, sz)
         rl.end_drawing()
         if bk or rl.is_key_pressed(rl.KEY_ESCAPE):
@@ -138,9 +138,9 @@ def _browser(prof, ses, music):
         elif not games:
             font.draw_text(L["none"], x0 + 20, y0 + 20, sz, DIM)
         if ses.error:
-            font.draw_text(ses.error, x0 + 20, y0 + H * 0.5 - sz * 2, sz, rl.Color(255, 120, 140, 255), bold=True)
+            font.draw_text(ses.error, x0 + 20, y0 + H * 0.5 - sz * 2, sz * 4 // 5, rl.Color(255, 120, 140, 255), bold=True)
         if ses.state != "connecting":
-            if ses.mqtt and not ses.mqtt.connected:
+            if not ses.error and ses.mqtt and not ses.mqtt.connected:
                 font.draw_text(L["offline"], x0 + pw - font.measure_text(L["offline"], sz * 4 // 5) - 10, y0 + H * 0.5 - sz * 1.6, sz * 4 // 5, DIM)
             for i, g in enumerate(games[:8]):
                 ry = y0 + 12 + i * sz * 2.1
@@ -160,7 +160,7 @@ def _browser(prof, ses, music):
             lab = "Последна игра: %s %s" % (last.get("name", ""), ("· " + last["word"].upper()) if last.get("word") else "")
             ly = y0 + H * 0.5 + 10
             font.draw_text(lab, x0 + 4, ly + sz * .35, sz * 4 // 5, DIM)
-            if font.button("Брзо приклучување", x0 + pw - 330, ly, 330, sz * 1.8, sz * 4 // 5):
+            if font.button("Приклучи се повторно", x0 + pw - 330, ly, 330, sz * 1.8, sz * 4 // 5):
                 out = "quick"
         bw5 = (W - 80 - 4 * 14) / 5
         bx5 = [40 + i * (bw5 + 14) for i in range(5)]
@@ -188,7 +188,7 @@ def _browser(prof, ses, music):
                 ses.error = ""
                 ses.join(g)
             else:
-                ses.error = "Последната игра не е отворена сега (домаќинот мора да е во собата)"
+                ses.error = "Последната игра е недостапна. Домаќинот мора да биде во собата."
             continue
         if out == "test":
             _selftest(ses, music)
@@ -234,7 +234,7 @@ def _enter_code(ses, music):
         word = joinwords.slug(buf)
         if word:
             err = ""
-            font.draw_text("✓ краток код: Enter за да се најде домаќинот", W // 2 - 420, H // 3 + sz * 3.6, sz * 4 // 5, GREEN, bold=True)
+            font.draw_text("✓ Притисни Enter за да го побараш домаќинот.", W // 2 - 420, H // 3 + sz * 3.6, sz * 4 // 5, GREEN, bold=True)
         elif buf.strip():
             try:
                 ok_code = mp.parse_code(buf)
@@ -281,16 +281,16 @@ def _find_word(ses, word, shown, music):
         g = ses.code_hits.get(word)
         if g:
             if g.get("ver") != mp.VER:
-                return None, "Домаќинот со „%s“ има друга верзија на играта (v%s, ти v%d): ажурирајте ја" % (shown, g.get("ver"), mp.VER)
+                return None, "За играта со код „%s“ е потребна верзијата v%s. Твојата верзија е v%d. Провери дали има ажурирања." % (shown, g.get("ver"), mp.VER)
             return g, ""
         el = time.time() - t0
         if el > 3 and not (ses.mqtt and ses.mqtt.connected):
-            return None, "Интернет-таблата (MQTT) не е достапна: краткиот код не може да се најде. Побарај го долгиот код S242-… од домаќинот"
+            return None, "Серверот за пребарување игри (MQTT) е недостапен. Побарај го долгиот код (S242-…) од домаќинот."
         if el > 12:
-            return None, "Нема игра со кодот „%s“: провери го зборот и бројот; домаќинот мора да е во собата (не во игра)" % shown
+            return None, "Нема игра со код „%s“. Провери ги зборот и бројот. Домаќинот мора да биде во собата." % shown
         W, H = _frame(L["title"])
         sz = max(22, H // 32)
-        font.draw_text("Се бара „%s“ ... %d s" % (shown, el), W // 2 - 420, H // 3, sz, GOLD, bold=True)
+        font.draw_text("Се бара „%s“… %d s" % (shown, el), W // 2 - 420, H // 3, sz, GOLD, bold=True)
         bk = font.button(L["back"], W // 2 - 420, H // 3 + sz * 3, 260, sz * 2, sz)
         rl.end_drawing()
         if bk or rl.is_key_pressed(rl.KEY_ESCAPE):
@@ -312,7 +312,7 @@ def _show_error(why, music):
             else:
                 line = (line + " " + w).strip()
         font.draw_text(line, 80, y, sz, RED, bold=True)
-        ok = font.button("OK", 80, y + sz * 2.5, 260, sz * 2, sz)
+        ok = font.button("Во ред", 80, y + sz * 2.5, 260, sz * 2, sz)
         rl.end_drawing()
         if ok or rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_ESCAPE):
             return
@@ -329,7 +329,7 @@ def _selftest(ses, music):
             return
         if music:
             music.update()
-        W, H = _frame(L["title"] + " · тест на врската")
+        W, H = _frame(L["title"] + " · ТЕСТ НА ВРСКАТА")
         sz = max(18, H // 42)
         y = H // 7
         done = rows and rows[-1] is None
@@ -346,7 +346,7 @@ def _selftest(ses, music):
             font.draw_text(font.fit(detail, sz * 4 // 5, W - 480), 420, y + sz * .1, sz * 4 // 5, col)
             y += sz * 1.6
         if not done:
-            font.draw_text("се проверува" + "." * (int(time.time() * 3) % 4), 80, y, sz, DIM)
+            font.draw_text("Проверката е во тек" + "." * (int(time.time() * 3) % 4), 80, y, sz, DIM)
         bk = font.button(L["back"], W - 290, H - H // 7, 250, sz * 2.4, sz)
         rl.end_drawing()
         if bk or rl.is_key_pressed(rl.KEY_ESCAPE):
@@ -417,7 +417,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
                 ms, ad = per[pid]
                 tag = ("%d ms" % round(ms)) if ms is not None else "… ms"
                 isz_ = max(11, sz * 2 // 5)
-                font.draw_text(tag + ("  " + ad if host else ""), nx_ + sz * 4.5, y + sz * .82, isz_,
+                font.draw_text(tag + ("  " + ad if host else ""), nx_ + sz * 5.2, y + sz * .82, isz_,
                                DIM if ms is None else (GOOD if ms < 80 else GOLD if ms < 160 else PINK))
             if v is None:
                 continue
@@ -429,13 +429,13 @@ def _room(prof, ses, music, cfg=None, aud=None):
                 if cfg is not None and cfg.get("voice_mode", 0) == 0:       # voice activation threshold (rms ~ peak / 3)
                     tx_ = bx + sz * 9 * min(1.0, cfg.get("voice_vad", .02) * 3 * 3)
                     rl.draw_line(int(tx_), int(y), int(tx_), int(y + sz), GOLD)
-                if font.button("Слушни се" if not v.monitor else "Стоп тест", bx - sz * 5.2, y - sz * .1, sz * 4.8, sz * 1.25, sz * 3 // 5):
+                if font.button("Слушни се" if not v.monitor else "Прекини", bx - sz * 5.2, y - sz * .1, sz * 4.8, sz * 1.25, sz * 3 // 5):
                     v.monitor = not v.monitor
                 continue
             if v.speaking(pid):
-                rl.draw_circle(int(bx - sz * .6), int(y + sz / 2), sz // 3, GREEN)
+                rl.draw_circle(int(bx - sz), int(y + sz / 2), sz // 3, GREEN)
             vol = v.peer_vol.get(pid, 1.0)
-            if font.button(L["unmute"] if vol == 0 else L["mute"], bx, y - sz * .1, sz * 3.4, sz * 1.25, sz * 3 // 5):
+            if font.button(L["unmute"] if vol == 0 else L["mute"], bx - sz * .4, y - sz * .1, sz * 3.8, sz * 1.25, sz * 3 // 5):
                 v.peer_vol[pid] = 1.0 if vol == 0 else 0.0
             if font.button("-", bx + sz * 3.6, y - sz * .1, sz * 1.25, sz * 1.25, sz * 3 // 5):
                 v.peer_vol[pid] = max(0.0, round(vol - .1, 2))
@@ -443,7 +443,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
             if font.button("+", bx + sz * 7.6, y - sz * .1, sz * 1.25, sz * 1.25, sz * 3 // 5):
                 v.peer_vol[pid] = min(2.0, round(vol + .1, 2))
         if v is not None:                                        # voice diagnostics: my mic, quality, and both directions per player
-            vl = [("Мој микрофон", v.mic_line()), ("Квалитет", v.quality_line())]
+            vl = [("Мојот микрофон", v.mic_line()), ("Квалитет", v.quality_line())]
             if v.out_err:
                 vl.append(("Звучници", v.out_err))
             for pid, p in sorted(ses.players.items()):
@@ -455,7 +455,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
             for k, val in vl:
                 if vy > top + ph - sz * 2.6:
                     break
-                bad = val.startswith(("нема", "НЕ", "микрофонот", "пристап", "изб", "излез", "PortAudio", "грешка")) or "НЕ ПРИМА" in val
+                bad = val.startswith(("нема", "недостига", "НЕ", "микрофонот", "пристап", "изб", "излез", "PortAudio", "грешка")) or "НЕ ПРИМА" in val
                 font.draw_text(k, 55, vy, isz, DIM)
                 font.draw_text(font.fit(val, isz, pw - 150), 55 + isz * 8, vy, isz, RED if bad else rl.WHITE)
                 vy += isz * 1.3
@@ -558,7 +558,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
             if word:
                 font.draw_text(word.upper(), 360, by + sz * .4, sz * 6 // 5, GOLD, bold=True)
                 wx = 380 + font.measure_text(word.upper(), sz * 6 // 5, True)
-                font.draw_text(font.fit("или долг код: " + code, sz // 2, max(40, W - 360 - wx)), wx, by + sz * .7, sz // 2, DIM)
+                font.draw_text(font.fit("Долг код: " + code, sz // 2, max(40, W - 360 - wx)), wx, by + sz * .7, sz // 2, DIM)
             else:
                 font.draw_text(code or L["code_wait"], 360, by + sz * .6, sz * 4 // 5 if code else sz * 3 // 5, GOLD if code else DIM, bold=True)
             bw2 = (W - 740) // 3
@@ -569,8 +569,8 @@ def _room(prof, ses, music, cfg=None, aud=None):
                 rl.set_clipboard_text(code)
                 copied = time.time()
             link = invite_link(word, code)
-            if link and font.button("Копирај линк", 380 + 2 * bw2, by + sz * 1.8, bw2, sz * 1.3, sz * 3 // 5):
-                rl.set_clipboard_text(link + "  (ако линкот не се отвора: код " + (word.upper() if word else code) + ")")
+            if link and font.button("Копирај ја поканата", 380 + 2 * bw2, by + sz * 1.8, bw2, sz * 1.3, sz * 3 // 5):
+                rl.set_clipboard_text(link + "  (Ако врската не се отвора, внеси го кодот " + (word.upper() if word else code) + ")")
                 copied = time.time()
         leave = font.button(L["back"], W - 290, by, 250, sz * 2.4, sz) or rl.is_key_pressed(rl.KEY_ESCAPE)
         rl.end_drawing()
@@ -591,7 +591,7 @@ def parse_invite(url):
     t = urllib.parse.unquote(str(url or "")).strip().strip("\"'")
     low = t.lower()
     if not low.startswith("skopje242:"):
-        return None, "не е линк за Skopje 242"
+        return None, "ова не е покана за Skopje 242"
     rest = t.split(":", 1)[1].lstrip("/")
     kind, _, val = rest.partition("/")
     val = val.strip("/ ")
@@ -599,7 +599,7 @@ def parse_invite(url):
         return "word", joinwords.slug(val)
     if kind.lower() == "code" and val:
         return "code", val
-    return None, "линкот е оштетен (%s)" % rest[:40]
+    return None, "врската е неважечка (%s)" % rest[:40]
 
 
 def register_invite_links():
@@ -641,7 +641,7 @@ def run(prof, aud=None, music=None, cfg=None, invite=None):
         if g:
             ses.join(g)
         elif why and why != "back":
-            _show_error("Линк за покана: " + why, music)
+            _show_error("Невалидна покана: " + why, music)
     try:
         while True:
             go = _browser(prof, ses, music)

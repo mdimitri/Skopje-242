@@ -28,12 +28,12 @@ NARROW_BYTES = FRAME // 2 // BLOCK + FRAME // 4
 # adaptive quality: (label, narrow, frames per packet, fec)
 TIERS = [("16 kHz, 68 kbit/s", False, 2, False), ("8 kHz, 36 kbit/s", True, 2, False), ("8 kHz + FEC, 60 kbit/s", True, 3, True),
          ("8 kHz преку реле, 34 kbit/s", True, 4, False)]       # relay (TCP): no loss to protect from, fewer messages
-QUALITY = ["Автоматски (според врската)", "Високо (16 kHz)", "Ниско (8 kHz)", "Ниско + заштита од загуби"]
+QUALITY = ["Автоматски (според врската)", "Висок (16 kHz)", "Низок (8 kHz)", "Низок со заштита од загуба на пакети"]
 CODEC = 1
 _MU = 4.0
 _LV = 7
-PTT_KEYS = ["V", "Лев Alt", "Caps Lock", "Средно копче (глувче)"]
-MODES = ["Глас вклучува (автоматски)", "Држи копче за зборување", "Секогаш вклучен"]
+PTT_KEYS = ["V", "Лев Alt", "Caps Lock", "Средно копче на глувчето"]
+MODES = ["При говор", "Со копче", "Секогаш вклучен"]
 
 
 # ---------------------------------------------------------------- codec
@@ -373,12 +373,12 @@ class Voice:
         self.started = True
         self.mic_err = self.out_err = ""
         if not self.cfg.get("voice_on", True):
-            self.mic_err = self.out_err = "исклучено во Поставки → Звук"
+            self.mic_err = self.out_err = "исклучено во „Поставки“ → „Звук и Глас“"
             return
         try:
             sd = _sd()
         except ImportError:
-            self.mic_err = self.out_err = "нема модул sounddevice: пушти run.bat setup"
+            self.mic_err = self.out_err = "недостига модулот sounddevice. Стартувај run.bat setup"
             return
         except Exception as e:      # noqa: BLE001 - sounddevice present but PortAudio cannot load
             self.mic_err = self.out_err = "PortAudio не се вчитува (sounddevice): %s" % _short(e)
@@ -414,7 +414,7 @@ class Voice:
         if want:
             idx = next((i for i, n in devs if n == want), None)
             if idx is None:
-                self.mic_err = "избраниот микрофон „%s“ го нема (исклучен?): се користи стандардниот" % want
+                self.mic_err = "избраниот микрофон „%s“ е недостапен. Се користи стандардниот." % want
         try:
             dev = sd.query_devices(idx, kind="input") if idx is not None else sd.query_devices(kind="input")
         except Exception as e:      # noqa: BLE001
@@ -439,9 +439,9 @@ class Voice:
         if "unanticipated host error" in low or "access" in low or "denied" in low or "-9999" in low:
             self.mic_err = "пристапот до микрофонот е одбиен (Windows → Приватност → Микрофон): %s" % err
         elif "busy" in low or "in use" in low or "-9985" in low:
-            self.mic_err = "микрофонот го користи друга програма: %s" % err
+            self.mic_err = "микрофонот веќе го користи друга програма: %s" % err
         else:
-            self.mic_err = "микрофонот не се отвора: %s" % err
+            self.mic_err = "микрофонот е недостапен: %s" % err
 
     def close(self):
         for s in (self.ins, self.outs):
@@ -657,7 +657,7 @@ class Voice:
             self.start()
             self._last_in = now if self.ins is not None else 0.0
             if dead_in and self.ins is None:
-                self.mic_err = "микрофонот престана да праќа звук (исклучен?): " + self.mic_err
+                self.mic_err = "микрофонот престана да пренесува звук: " + self.mic_err
 
     def quality_line(self):
         if self.use_opus:
@@ -683,29 +683,29 @@ class Voice:
 
     def mic_line(self):
         if self.ins is None:
-            return self.mic_err or "не е стартуван"
+            return self.mic_err or "не е вклучен"
         if self._zero > 150:
-            return "микрофонот праќа чиста тишина 3 s: Windows ја блокира (Приватност → Микрофон) или е исклучен на уредот"
+            return "микрофонот пренесува само тишина веќе 3 секунди. Провери ги микрофонот и дозволите во Windows."
         if self._frames_in == 0 and self.started:
-            return "микрофонот е отворен но не праќа звук (драјвер?)"
+            return "микрофонот е вклучен, но не пренесува звук"
         if self.level < 0.003:
-            return "%s: многу тивко, зголеми го засилувањето" % self.mic_name
+            return "%s: звукот е многу тивок. Зголеми го засилувањето." % self.mic_name
         if self.cb_err:
             return "грешка во звучниот тек: " + self.cb_err
         s = "%s · %d Hz" % (self.mic_name, self.mic_rate) + (" · повторно отворен %d×" % self.restarts if self.restarts else "")
-        return s + (" · препреполнет бафер %d" % self.overflow if self.overflow else "")
+        return s + (" · преполнувања на баферот: %d" % self.overflow if self.overflow else "")
 
     def peer_line(self, pid, now=None):
         """How this player's voice reaches me (loss, late, jitter, buffer, last packet)."""
         now = time.monotonic() if now is None else now
         j = self.jit.get(pid)
         if j is None:
-            return "уште нема глас"
-        s = "загуба %d%% · доцнат %d · џитер %d ms · бафер %d ms" % (j.loss_pct(), j.late, j.jit, j.target() * 20)
+            return "сѐ уште нема звук"
+        s = "загуба %d%% · задоцнети пакети: %d · џитер %d ms · бафер %d ms" % (j.loss_pct(), j.late, j.jit, j.target() * 20)
         if now - j.last_rx > 2 and j.recv:
             s += " · тишина %.0f s" % (now - j.last_rx)
         if j.bad:
-            s += " · оштетени %d" % j.bad
+            s += " · оштетени пакети: %d" % j.bad
         return s
 
     def rx_stats(self):
@@ -734,5 +734,5 @@ def _short(e):
     return (str(e) or type(e).__name__).replace("\n", " ")[:120]
 
 
-MIC_CODES = {"ok": "микрофон во ред", "off": "гласот му е исклучен", "nomod": "нема sounddevice модул", "nodev": "нема микрофон",
-             "err": "микрофонот не се отвора", "silent": "микрофонот му е блокиран (тишина)"}
+MIC_CODES = {"ok": "исправен микрофон", "off": "гласовниот разговор е исклучен", "nomod": "недостига модулот sounddevice", "nodev": "нема микрофон",
+             "err": "микрофонот е недостапен", "silent": "нема звук од микрофонот"}
