@@ -7,6 +7,7 @@ and the .bat files (cmd may be reading run.bat right now) are never touched; fil
 """
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -328,11 +329,11 @@ def _screen(lines, bar=None, music=None):
     rl.end_drawing()
 
 
-def _prompt(local, remote, music=None, info=("", [], [])):
+def _prompt(local, remote, music=None, info=("", [], []), ultra=None):
     """Themed update question with current notes and a scrollable grouped release history."""
     import menu
     t0 = rl.get_time()
-    sel = 0
+    sel = 1 if ultra else 0
     last = None
     scroll = 0
     history = info[2] if len(info) > 2 else []
@@ -341,13 +342,25 @@ def _prompt(local, remote, music=None, info=("", [], [])):
         notes = ["Белешките за промените не се достапни."]
     elif not notes:
         notes = ["Нема нови ставки во дневникот за ова ажурирање."]
+    title = "Достапна е нова верзија на Скопје 242"
+    subtitle = f"Тековна верзија: {GAME_VERSION}   Нова верзија: {info[0] or remote[:7]}"
+    buttons = ("Преземи и ажурирај", "Продолжи со тековната")
     content = [("Што е ново во ова ажурирање:", "heading")]
+    if ultra:
+        count, size = ultra
+        title = "Детални модели на згради „Ултра“"
+        subtitle = f"Нови или ажурирани модели: {count}     За преземање: {size / 1e6:.2f} МБ"
+        buttons = ("Преземи", "Прескокни")
+        content = [("Дали сакаш да ги преземеш моделите?", "heading")]
+        notes = ["Ќе се преземат само моделите што недостигаат или се разликуваат од објавените.",
+                 "Новите модели ќе ги заменат локалните копии. Архивите не се чуваат.",
+                 "Ако прескокнеш, можеш да продолжиш да играш и повторно да одбереш при следното ажурирање."]
     content.extend(("• " + ln, "current") for ln in notes)
-    for depth, title, entries in history:
+    for depth, heading, entries in history:
         if depth == 2:
-            content.extend((("", "blank"), (title + ":", "heading")))
+            content.extend((("", "blank"), (heading + ":", "heading")))
         else:
-            content.append((title, "subheading"))
+            content.append((heading, "subheading"))
         content.extend(("• " + ln, "history") for ln in entries)
     while not rl.window_should_close():
         if music is not None:
@@ -399,8 +412,7 @@ def _prompt(local, remote, music=None, info=("", [], [])):
         rl.begin_drawing()
         rl.clear_background(th["paper"])
         menu._panel(px, py, pw, ph)
-        for txt, sz, y, col in (("Достапна е нова верзија на Скопје 242", 36, py + 34, th["fg"]),
-                                (f"Тековна верзија: {GAME_VERSION}   Нова верзија: {info[0] or remote[:7]}", 24, py + 100, th["mu"])):
+        for txt, sz, y, col in ((title, 36, py + 34, th["fg"]), (subtitle, 24, py + 100, th["mu"])):
             txt = font.fit(txt, sz, pw - 50, "cond")
             font.draw_text(txt, px + (pw - font.measure_text(txt, sz, "cond")) // 2, y, sz, col, bold="cond")
         rl.begin_scissor_mode(px + 24, content_y, pw - 48, view_h)
@@ -416,12 +428,47 @@ def _prompt(local, remote, music=None, info=("", [], [])):
             thumb_y = content_y + int((view_h - thumb_h) * scroll / max_scroll)
             rl.draw_rectangle(track_x, content_y, track_w, view_h, th["p2"])
             rl.draw_rectangle(track_x, thumb_y, track_w, thumb_h, th["a1"])
-        for i, (lab, (bx, byy)) in enumerate(zip(("Преземи и ажурирај", "Продолжи со тековната"), rects)):
+        for i, (lab, (bx, byy)) in enumerate(zip(buttons, rects)):
             menu._btn(bx, byy, bw, bh, lab, sel == i, 26)
         if music is not None:
             music.widget(keys=False)
         rl.end_drawing()
     return False
+
+
+def check_ultra(wait, music=None):
+    import ultra_update
+    root = Path(ROOT).resolve()
+    skipped = root / "data/cache/ultra-skipped.txt"
+    if not rl.is_window_ready() or rl.window_should_close():
+        return
+    commit, todo = wait(lambda: ultra_update.pending(root))
+    marker = GAME_VERSION + " " + commit
+    if not todo or (skipped.exists() and skipped.read_text() == marker):
+        return
+    total = sum(e["size"] for _, e in todo)
+    if not _prompt("", "", music, ultra=(len(todo), total)):
+        skipped.write_text(marker)
+        return
+    progress = {"done": 0, "count": 0}
+    def run():
+        try:
+            ultra_update.download(root, REPO, commit, todo, progress)
+        except Exception as exc:
+            print(f"[ultra] download failed: {exc}")
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    while worker.is_alive():
+        status = f'{progress["count"]} / {len(todo)}     {progress["done"] / 1e6:.2f} / {total / 1e6:.2f} МБ'
+        _screen([("Се преземаат моделите „Ултра“…", 30, rl.WHITE), (status, 20, rl.WHITE)],
+                progress["done"] / total, music)
+    if progress["count"] < len(todo):
+        until = rl.get_time() + 4
+        while rl.get_time() < until and not rl.window_should_close():
+            _screen([("Преземањето е прекинато.", 28, rl.WHITE),
+                     ("Инсталираните модели се зачувани. Обиди се повторно при следното вклучување.", 18, rl.WHITE)],
+                    music=music)
 
 
 def check(wait, music=None):

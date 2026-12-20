@@ -31,8 +31,6 @@ def rollback(root):
 
 
 def apply(root, stage, sha, music_mark, version_file):
-    work = os.path.join(root, ".update-rollback")
-    journal = os.path.join(work, "files.json")
     files = [os.path.relpath(os.path.join(dp, name), stage) for dp, _, names in os.walk(stage) for name in names]
     for path, text in ((music_mark, ""), (version_file, sha)):
         rel = os.path.relpath(path, root)
@@ -40,6 +38,12 @@ def apply(root, stage, sha, music_mark, version_file):
             f.write(text)
         if rel not in files:
             files.append(rel)
+    apply_staged(root, stage, files)
+
+
+def apply_staged(root, stage, files):
+    work = os.path.join(root, ".update-rollback")
+    journal = os.path.join(work, "files.json")
     os.mkdir(work)
     with open(journal + ".tmp", "w", encoding="utf-8") as f:
         json.dump([(rel, os.path.exists(os.path.join(root, rel))) for rel in files], f)

@@ -222,6 +222,7 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", 
         if updater.check(lambda work: loading_task(work, _draw_early_splash), _EARLY_MUSIC):
             updater.restart()
             sys.exit(0)
+        updater.check_ultra(lambda work: loading_task(work, _draw_early_splash), _EARLY_MUSIC)
     except SystemExit:
         raise
     except Exception:  # noqa: BLE001 - the update check must never stop the game from starting

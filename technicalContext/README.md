@@ -4,6 +4,10 @@ Purpose: a compact, source-grounded latent map of Skopje 242 for quick agent ori
 
 ## Ultra buildings
 
+Run `python tools/pack_ultra.py [batch-folder]` on a synced main checkout to publish new or updated buildings. The default source is `assets/buildings`. Keep each `osm_…` folder name stable with a matching GLB basename and one `manifest.json`. Partial batches preserve omitted buildings. The tool pushes a separate Git snapshot tagged `ultra-<commit>` containing only per-building ZIPs, then writes `assets/ultra.json`. Commit that catalog on main with the release notes. Never merge the ZIP snapshot into main. Test with `python tools/test_ultra_update.py`.
+
+On normal menu startup after the game update check, `src/updater.py` offers missing or changed buildings and remembers a skip for the game version and catalog commit. `src/ultra_update.py` caches verified file stamps under `data/cache`, downloads ZIPs into memory from the pinned commit, verifies hashes and installs each pair through the existing rollback journal before world loading. A failed transfer leaves earlier buildings installed.
+
 The building shader in `src/gl3d.py` uses the reserved V range to soften grain, relief and weathering on Ultra surfaces. The expanded pack defaults to paint. Because many Ultra GLBs lack specific brick tags, upright clay-coloured walls use masonry family 5 and a staggered brick bond keyed by vertex hue, also drawn without optional packs. Numbered openings and fixtures skip the added surface detail.
 
 With building quality enabled, `src/world.py` calls `src/ultrabld.py` to replace baked city shells. Local-only `assets/buildings/<address>/` contains a GLB and its placement `manifest.json`. The loader combines indexed triangle primitives in mesh order, reusing shared vertex streams and rebasing indices for separate streams. The cache in `data/cache/ultra` depends on both files. Material 17 carries opening IDs in V below -4096 for the shared window shader in `src/lightmap.py`.
