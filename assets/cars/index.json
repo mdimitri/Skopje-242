@@ -55,7 +55,9 @@
   "lamp_texture": true
  },
  "Zastava Koral": {
-  "key": "zastava_koral"
+  "key": "zastava_koral",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Lada Samara": {
   "key": "lada_samara",
@@ -63,16 +65,24 @@
   "lamp_texture": true
  },
  "Lada 1500": {
-  "key": "lada_1500"
+  "key": "lada_1500",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Moskvich 412": {
-  "key": "moskvich_412"
+  "key": "moskvich_412",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Trabant 601": {
-  "key": "trabant_601"
+  "key": "trabant_601",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Wartburg 353": {
-  "key": "wartburg_353"
+  "key": "wartburg_353",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Skoda Octavia Karavan": {
   "key": "skoda_octavia_karavan"
