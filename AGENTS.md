@@ -79,6 +79,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ## Repo sync workflow (Claude and Codex)
 
 - Every code or asset change ends on remote `main`: `git pull --rebase`, then `git push origin main` (no PRs).
+- Before every push to `main`, after rebasing, check `assets/buildings/` for `*/*.glb` or `*/manifest.json`. If either exists, run `python tools/pack_ultra.py` without waiting for a reminder. Skip only when there are no local building inputs. Resolve any packaging or upload failure and rerun before pushing.
+- The packager publishes new or changed Ultra ZIPs under a separate Git tag. If `assets/ultra.json` changes, review and commit it with the Macedonian release notes before pushing `main`. Keep raw building files and ZIPs off `main`. Repeat the check after any further rebase.
 - Never leave work uncommitted at the end of a task.
 - Run `git status` before bumping the build number; "Build N" commits must not leave untracked source or assets behind.
 - Start each task with `git fetch` and rebase onto `origin/main`.
