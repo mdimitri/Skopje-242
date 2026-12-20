@@ -30,9 +30,11 @@ class Projectiles:
         self.list = []                       # [x, y, vx, vy, travelled, reach, dmg, kind, z, src]  src: who fired (None = the player on foot)
         self.marks = []                      # (x, y, z, nx, ny, size, dark) wall damage drawn by the renderer
 
-    def fire(self, x, y, ang, kind, dmg, reach, z=1.15, src=None, speed=None):
+    def fire(self, x, y, ang, kind, dmg, reach, z=1.15, src=None, speed=None, visual=False):
+        if not visual and src is not None and hasattr(self.sim, "mp_send") and src is self.sim.car:
+            self.sim.mp_send(dict(t="tracer", kind=kind, weapon=self.sim.weapon, shot=[x, y, ang, reach, z]))
         sp = speed or KINDS[kind][0]
-        self.list.append([x, y, math.cos(ang) * sp, math.sin(ang) * sp, 0.0, reach, dmg, kind, z, src])
+        self.list.append([x, y, math.cos(ang) * sp, math.sin(ang) * sp, 0.0, reach, dmg, kind, z, src, visual])
 
     def update(self, dt):
         for q in self.sim.peds.list:                            # knocked-down police / soldiers: the 10 s on the ground, bleeding
@@ -55,11 +57,12 @@ class Projectiles:
                 p[0] += p[2] * dt / n
                 p[1] += p[3] * dt / n
                 p[4] += dist / n
-                if self._collide(p, ox, oy):
+                if not p[10] and self._collide(p, ox, oy):
                     hit = True
                     break
                 if p[4] >= p[5]:
-                    self._impact(p, "ground", None, p[0], p[1])
+                    if not p[10]:
+                        self._impact(p, "ground", None, p[0], p[1])
                     hit = True
                     break
             if not hit:

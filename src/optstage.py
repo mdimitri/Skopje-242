@@ -66,7 +66,7 @@ _CHAR_KEYS = frozenset({
 _AUDIO_KEYS = frozenset({
     "vol_master", "vol_sfx", "vol_engine", "vol_traffic",
     "vol_ambient", "vol_speech", "vol_radio", "vol_chase", "voice", "speech_speed",
-    "voice_on", "voice_mic_i", "voice_mode", "voice_ptt",
+    "voice_on", "voice_mic_i", "voice_output_i", "voice_mode", "voice_ptt",
     "voice_gain", "voice_vad", "voice_vol", "voice_quality",
 })
 _CLOCK_KEYS = frozenset({"hour", "time_speed", "traffic", "smog", "smog_level", "weather", "pollution"})

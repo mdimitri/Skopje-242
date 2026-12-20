@@ -48,6 +48,11 @@ MAX_PKT = 1000
 PED_HIT_MODES = ("ko", "dead", "air", "flee", "fight")
 
 
+def _body(x, y, h, kind, color):
+    cls = actors.Apc if kind == vehicles.BTR else actors.Heli if kind in vehicles.FLY else actors.Body
+    return cls(x, y, h, kind, color)
+
+
 def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
@@ -107,6 +112,9 @@ class Game:
         self.bus_riders = {}
         self.pending_bus = None
         sim.mp_bus_control = True
+        sim.mp_send = self._bcast
+        self.gaps = []
+        sim.mp_gaps = self.gaps
         self._paint_car()
         self.tick = 0
         self.t_state = self.t_snap = 0.0
@@ -124,6 +132,7 @@ class Game:
         self.byid = {}                                    # authority: wire id -> object (to drop a car a follower stole)
         self.drop_body = None                             # the car I left standing (shared as a dropped car)
         self._gone_seen = set(sim.gone)
+        self.parking_by_xy = None
         self.over = False                                 # the session closed under us (handled once in update)
         self.t_ids = 0.0
         self._mig = session.migrated
@@ -146,6 +155,10 @@ class Game:
                      | (2 if getattr(b, "siren", False) else 0) | (4 if b.honk_t > 1.0 else 0))
             # Reuse the two foot-only weapon/attack bytes for the door or transit bus ID.
             wi, atk = _clampb(b.door * 255), 0
+            if b.kind == vehicles.BTR:
+                atk = round(b.turret * 256 / math.tau) % 256
+            elif b.kind in vehicles.RIGS and b.trh is not None:
+                atk = round((b.trh - b.h) * 256 / math.tau) % 256
             if flags & PASSENGER and getattr(b, "pid", None) is None:
                 flags |= TRANSIT
                 if self._wants_bus(b):
@@ -264,6 +277,7 @@ class Game:
         if ses.state == "closed" and not self.over:                 # the host left / the line dropped: carry on alone, nothing frozen
             self.over = True
             s.mp_bus_control = False
+            del s.mp_send, s.mp_gaps
             if ses.net is not None:
                 ses.net.stop_heartbeat()
             for pid in list(self.remote):
@@ -432,7 +446,7 @@ class Game:
     def _shared(self, s):
         new = set(s.gone) - self._gone_seen
         for i in new:
-            self._bcast({"t": "gone", "i": i})
+            self._bcast({"t": "gone", "i": self._space(i)})
         self._gone_seen |= new
         for c in s.mp_taken:
             wid = next((i for i, e in self.cars.items() if e["obj"] is c), None)
@@ -447,13 +461,44 @@ class Game:
             if self.drop_body is not None:
                 self._bcast({"t": "undrop", "p": self.pid})
             if want is not None:
-                self._bcast({"t": "drop", "p": self.pid, "k": want.kind, "c": want.color, "x": round(want.x, 2), "y": round(want.y, 2),
-                             "h": round(want.h, 3), "hp": round(want.health)})
+                self._bcast(self._drop_message(want, self.pid))
             self.drop_body = want
         for b in s.bodies:                                           # somebody else's dropped car that I took: tell its owner
             if getattr(b, "drop_pid", None) is not None and not b.remote:
                 self._route(b.drop_pid, {"t": "claim", "to": b.drop_pid})
                 b.drop_pid = None
+
+    @staticmethod
+    def _drop_message(b, owner):
+        msg = dict(t="drop", p=owner, k=b.kind, c=b.color, x=round(b.x, 2), y=round(b.y, 2),
+                   h=round(b.h, 3), hp=round(b.health))
+        if b.kind == vehicles.BTR:
+            msg.update(ammo=b.ammo, turret=b.turret)
+        if b.kind in vehicles.RIGS:
+            msg["trh"] = b.trh if b.trh is not None else b.h
+        return msg
+
+    def _space(self, i):
+        spaces = self.sim.w.parked
+        if not 0 <= i < len(spaces):
+            return i
+        x, y = spaces[i][:2]
+        return [i, round(x * 10), round(y * 10)]
+
+    def _remove_parked(self, key):
+        s = self.sim
+        if isinstance(key, list) and len(key) == 3 and all(isinstance(v, int) for v in key):
+            i, x, y = key
+            if self._space(i) != key:
+                if self.parking_by_xy is None:
+                    self.parking_by_xy = {(round(q[0]*10), round(q[1]*10)): j for j, q in enumerate(s.w.parked)}
+                i = self.parking_by_xy.get((x, y))
+        else:
+            i = key
+        if isinstance(i, int) and i not in self._gone_seen:
+            s.gone.add(i)
+            self._gone_seen.add(i)
+            s.bodies = [b for b in s.bodies if not (b.parked_idx == i and b.empty and b is not s.car)]
 
     def _late_sync(self, pid):
         """Host: a player joined after the start. He gets the stolen parked cars (gone) and the broken props so far, in chunks."""
@@ -461,7 +506,13 @@ class Game:
         if a is None:
             return
         s = self.sim
-        gone = sorted(i for i in s.gone if isinstance(i, int))
+        for b in s.bodies:
+            owner = self.pid if b is self.drop_body else getattr(b, "drop_pid", None)
+            if owner is not None and b.empty:
+                self.ses.net.send_rel(a, self._drop_message(b, owner))
+        for gap in self.gaps:
+            self.ses.net.send_rel(a, dict(t="gap", gap=gap))
+        gone = [self._space(i) for i in sorted(i for i in s.gone if isinstance(i, int))]
         brk = [[b[0], b[1], b[6], b[7]] if b[4] in ("post", "billboard") else [b[0], b[1]] for b in s.w.broken]
         for key, values, limit in (("g", gone, 150), ("b", brk, 80)):
             chunk = []
@@ -478,11 +529,8 @@ class Game:
 
     def _apply_late(self, m):
         s = self.sim
-        for i in m.get("g", ())[:150]:
-            if isinstance(i, int):
-                s.gone.add(i)
-                self._gone_seen.add(i)
-                s.bodies = [b for b in s.bodies if not (b.parked_idx == i and b.empty and b is not s.car)]
+        for key in m.get("g", ())[:150]:
+            self._remove_parked(key)
         for xy in m.get("b", ())[:80]:
             if isinstance(xy, list) and len(xy) in (2, 4):
                 msg = {"x": xy[0], "y": xy[1]}
@@ -496,7 +544,7 @@ class Game:
         if out:
             for x, y, dx, dy in out[:20]:
                 self._bcast({"t": "brk", "x": x, "y": y, "dx": dx, "dy": dy})
-            del out[:]
+            del out[:20]
 
     def _apply_brk(self, m, late=False):
         w = self.sim.w
@@ -574,22 +622,26 @@ class Game:
         if t == "bus_driver":
             self._bus_driver(m)
         elif t == "gone":
-            i = m.get("i")
-            if isinstance(i, int):
-                s.gone.add(i)
-                self._gone_seen.add(i)
-                s.bodies = [b for b in s.bodies if not (b.parked_idx == i and b.empty and b is not s.car)]
+            self._remove_parked(m.get("i"))
         elif t == "drop":
             p = m.get("p")
             if p != self.pid and p in self.ses.players:
                 self._drop_of(p)
                 try:
-                    b = actors.Body(float(m["x"]), float(m["y"]), float(m["h"]), int(m["k"]) % len(vehicles.HALF_L), int(m["c"]))
-                except (KeyError, TypeError, ValueError):
+                    b = _body(float(m["x"]), float(m["y"]), float(m["h"]), int(m["k"]) % len(vehicles.HALF_L), int(m["c"]))
+                    if b.kind in vehicles.RIGS:
+                        b.trh = float(m.get("trh", b.h))
+                        if not math.isfinite(b.trh):
+                            return
+                    if b.kind == vehicles.BTR:
+                        b.ammo = max(0, min(300, int(m.get("ammo", 300))))
+                        b.turret = float(m.get("turret", 0))
+                        if not math.isfinite(b.turret):
+                            return
+                except (KeyError, TypeError, ValueError, OverflowError):
                     return
                 b.remote, b.drop_pid, b.empty = True, p, True
                 b.set_health(float(m.get("hp", 100)))
-                b.name = self.ses.players[p]["name"] + "'s " + b.name
                 s.bodies.append(b)
         elif t == "undrop":
             self._drop_of(m.get("p"))
@@ -598,6 +650,23 @@ class Game:
                 s.bodies.remove(self.drop_body)
             self.drop_body = None
             self._bcast({"t": "undrop", "p": self.pid})
+        elif t == "gap":
+            gap = m.get("gap")
+            if (s.compounds and isinstance(gap, list) and len(gap) == 5
+                    and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in gap)
+                    and abs(math.hypot(*gap[2:4]) - 1) < 1e-5 and gap[4] in (0.8, 2.6) and gap not in self.gaps):
+                self.gaps.append(gap)
+                s.compounds.apply_gap(*gap)
+        elif t == "gunfire":
+            if m.get("weapon") in WLIST and all(isinstance(m.get(k), (int, float)) and abs(m[k]) < 1e6 for k in ("x", "y")):
+                s.ev("gunfire", x=m["x"], y=m["y"], kind=m["weapon"])
+        elif t == "tracer":
+            shot = m.get("shot")
+            if (isinstance(shot, list) and len(shot) == 5 and m.get("kind") in ("shell30", "bullet", "pellet")
+                    and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in shot)):
+                x, y, angle, reach, z = shot
+                s.shots.fire(x, y, angle, m["kind"], 0, min(220, reach), z, visual=True)
+                s.ev("gunfire", x=x, y=y, kind="btr" if m["kind"] == "shell30" else m["weapon"] if m.get("weapon") in WLIST else "kalash")
         elif t == "brk":
             self._apply_brk(m)
         elif t == "late" and not self.host:
@@ -996,8 +1065,6 @@ class Game:
                 a = r["atk"]
                 frame = 2 if fl & 2 else ((48 + a - 80 if 80 <= a <= 87 else 60 + (a - 64) % 8 if a >= 64 else a - 1) if a else (None if fl & 8 else 12))
                 wn = WLIST[r["wi"] % len(WLIST)]
-                if a and a < 80 and not r.get("atk_prev") and not fl & 2 and wn in actors.WEAPONS:           # a shot: the muzzle noise
-                    s.ev("gunfire", x=r["x"], y=r["y"], kind=wn)
                 if a and not r.get("atk_prev") and not fl & 2 and (wn == "fist" or wn in actors.MELEE):   # a swing just started: this PC hears it too
                     s.ev("kick" if a == 6 else "punch" if wn == "fist" else "swing", x=r["x"], y=r["y"], hit=False, weapon=wn)
                 r["atk_prev"] = a
@@ -1010,8 +1077,8 @@ class Game:
                     if b is not None and b in s.bodies:
                         s.bodies.remove(b)
                     kind = r["kind"] % len(vehicles.HALF_L)
-                    b = r["body"] = actors.Body(r["x"], r["y"], r["h"], kind, r["color"])
-                    b.remote, b.empty, b.pid, b.name = True, False, pid, self.ses.players.get(pid, {}).get("name", "?")
+                    b = r["body"] = _body(r["x"], r["y"], r["h"], kind, r["color"])
+                    b.remote, b.empty, b.pid = True, False, pid
                     s.bodies.append(b)
                 elif b not in s.bodies:
                     s.bodies.append(b)
@@ -1024,7 +1091,11 @@ class Game:
                 if fl & 4 and not r.get("honk_prev"):                  # he just pressed the horn: this PC hears it
                     s.ev("horn", body=b)
                 r["honk_prev"] = bool(fl & 4)
-                if b.kind == vehicles.ARTIC_BUS:
+                if b.kind == vehicles.BTR:
+                    b.turret = _wrap(r["atk"] * math.tau / 256)
+                elif b.kind in vehicles.RIGS:
+                    b.trh = b.h + _wrap(r["atk"] * math.tau / 256)
+                elif b.kind == vehicles.ARTIC_BUS:
                     actors.tow(b)
                 b.az = r["z"] or None
                 b.set_health(float(r["hp"]))
@@ -1099,7 +1170,7 @@ class Game:
             t = e["t"]
             b = e["obj"]
             if b is None:
-                b = e["obj"] = actors.Body(t[3], t[4], t[5], t[1] % len(vehicles.HALF_L), t[2])
+                b = e["obj"] = _body(t[3], t[4], t[5], t[1] % len(vehicles.HALF_L), t[2])
                 b.bus_wid = t[0]
                 b.remote = b.puppet = True
                 b.empty = False
@@ -1113,7 +1184,7 @@ class Game:
             b.bus_line = "mp" if t[12] & 32 else None
             b.set_health(t[13] / 2.55)
             b.vx, b.vy = math.cos(b.h) * t[7], math.sin(b.h) * t[7]
-            if b.kind == vehicles.ARTIC_BUS:
+            if b.kind in vehicles.ARTICULATED:
                 actors.tow(b)
             if b is not s.car:
                 keep.append(b)

@@ -209,6 +209,16 @@ def _voice_peer_apply(cfg):
             v.peer_vol[int(k[3:])] = 0.0 if cfg[k] < 0.01 else round(cfg[k], 2)
 
 
+_OUTPUT = []
+
+
+def _output_names(cfg):
+    _OUTPUT[:] = ["Излезот на играта"] + [name for _, name in voice_mod.input_devices(output=True)]
+    if cfg is not None:
+        cfg["voice_output_i"] = _OUTPUT.index(cfg["voice_output"]) if cfg.get("voice_output") in _OUTPUT else 0
+    return list(_OUTPUT)
+
+
 _MIC = []
 _MIC_NOTE = [""]
 
@@ -322,6 +332,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (5, Row("toggle", "Посебен глас за секој лик и пешак", "voice_colour", note="боја, висина и тембар на гласот се различни за секого (бара pyworld; инаку зборува чистиот Сузе)")),
         (5, H("Гласовен разговор (мултиплејер)")),
         (5, Row("toggle", "Гласовен разговор", "voice_on", note="зборување со другите играчи во собата и во игра")),
+        (5, Row("choice", "Игра и гласови", "voice_output_i", _output_names(cfg_now), note="заеднички звучен излез во мултиплејер")),
         (5, Row("choice", "Микрофон", "voice_mic_i", _mic_names(cfg_now), note=_MIC_NOTE[0])),
         (5, Row("choice", "Кога се праќа гласот", "voice_mode", voice_mod.MODES)),
         (5, Row("choice", "Копче за зборување", "voice_ptt", voice_mod.PTT_KEYS, note="држи го додека зборуваш (во собата, со V почнуваш да пишуваш порака)")),

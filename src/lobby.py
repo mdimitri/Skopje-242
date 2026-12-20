@@ -337,7 +337,7 @@ def _selftest(ses, music):
         extra = []
         if v is not None:
             extra = [("Микрофон", v.ins is not None and v.mic_state() == "ok", v.mic_line()),
-                     ("Звучници", v.outs is not None, v.out_err or "во ред, %d Hz" % v.out_rate)]
+                     ("Звучници", v.processor is not None, v.out_err or "во ред, %d Hz" % v.out_rate)]
         for r in [r for r in rows if r] + extra:
             label, ok, detail = r
             col = GREEN if ok else (RED if ok is False else GOLD)
@@ -504,7 +504,13 @@ def _room(prof, ses, music, cfg=None, aud=None):
             vy, bh, fs = top + 12 + sz * 7.4, sz * 1.5, sz * 3 // 4
             names = voice.input_names()
             cur = names.index(cfg["voice_mic"]) if cfg.get("voice_mic") in names else 0
-            if font.button("%s: %s" % (L["mic"], font.fit(names[cur], fs, W - sx - 120)), sx + 15, vy, W - sx - 70, bh, fs):
+            half = (W - sx - 76) / 2
+            outputs = ["Игра"] + [name for _, name in voice.input_devices(output=True)]
+            idx = outputs.index(cfg["voice_output"]) if cfg.get("voice_output") in outputs else 0
+            if font.button(font.fit("Излез: " + outputs[idx], fs, half - 12), sx + 21 + half, vy, half, bh, fs):
+                cfg["voice_output"] = outputs[idx + 1] if idx + 1 < len(outputs) else ""
+                _voice_cfg(cfg, v)
+            if font.button(font.fit(L["mic"] + ": " + names[cur], fs, half - 12), sx + 15, vy, half, bh, fs):
                 cfg["voice_mic"] = "" if (cur + 1) % len(names) == 0 else names[(cur + 1) % len(names)]
                 _voice_cfg(cfg, v)
             vy += bh + 6

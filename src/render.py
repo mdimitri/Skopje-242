@@ -1472,6 +1472,11 @@ class Renderer:
         if sh is None:
             return
         w = self.w
+        ride = getattr(sim, "riding", None)
+        if getattr(ride, "pid", None) is not None and sim.guns.get(sim.weapon):
+            a = ride.h + sim.aim_offset
+            z = (ride.az or w.ground_y(ride.x, ride.y)) + 1.15
+            rl.draw_line_3d(V3(ride.x, z, ride.y), V3(ride.x + 12 * math.cos(a), z, ride.y + 12 * math.sin(a)), rl.YELLOW)
         for x, y, vx, vy, _tr, _re, _d, kind, z, *_src in sh.list:
             if self._in(x, y, rect):
                 gy = w.ground_y(x, y) + z
@@ -1506,7 +1511,8 @@ class Renderer:
         if g is None:
             return
         w = self.w
-        g.draw(rl, V3, w.ground_y, rect, t, self._sh_c, self.frustum)
+        g.draw(rl, V3, w.ground_y, rect, t, self._sh_c, self.frustum,
+               self.sun if self.sun is not None else gl3d.SUN, sim.clock.dark)
         g.draw_beacons(rl, V3, sim.traffic.cars, w.ground_y, rect, t, fx.soft_id())
 
     def _fall_model(self, sp, v, lvl):

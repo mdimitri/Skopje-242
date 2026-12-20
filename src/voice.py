@@ -1,12 +1,13 @@
 """Multiplayer voice chat: microphone capture, a small loss-tolerant codec, per-player jitter buffers and playback.
 
-Audio runs in PortAudio callbacks (the optional `sounddevice` module); the network side (mp.Session) calls
+Capture uses PortAudio and playback shares the game mixer; the network side (mp.Session) calls
 take_packets() / receive() from the game thread. Every failure is kept as a technical reason for the UI
 (no module, no device, device refused, silent mic = privacy block, packet loss, malformed packets, timeouts).
 
 Codec "BC4": 16 kHz mono, 20 ms frames, blocks of 32 samples = a log scale byte + 4-bit mu-law samples.
 170 bytes per frame (68 kbit/s), every frame decodes on its own, so a lost packet never damages the next one.
 """
+from collections import deque
 import math
 import struct
 import threading
@@ -189,7 +190,7 @@ def _d16(a, b):
 
 # ---------------------------------------------------------------- jitter buffer
 class Jitter:
-    """Frames of one speaker in, one frame every 20 ms out. Playout delay follows the measured jitter (40..240 ms)."""
+    """Frames of one speaker in, one frame every 20 ms out. Playout delay follows the measured jitter (40..120 ms)."""
 
     def __init__(self):
         self.frames, self.next, self.playing = {}, None, False
@@ -211,9 +212,13 @@ class Jitter:
         return max(0, 100 * (self.seen - self.recv) // max(1, self.seen))
 
     def target(self):
-        return max(self.floor, min(12, int(math.ceil((2.5 * self.jit + 20) / 20))))
+        return max(self.floor, min(6, int(math.ceil((2.5 * self.jit + 20) / 20))))
 
     def push(self, seq, frames, end, now):
+        if now - self.last_rx > 0.6:
+            self.frames.clear()
+            self.hi = self.next = self.last = self._ref = None
+            self.playing, self.jit = False, 0.0
         self.last_rx = now
         if self._ref is not None:
             d = (now - self._ref[0]) * 1000 - _d16(seq, self._ref[1]) * 20
@@ -255,8 +260,13 @@ class Jitter:
     def pop(self, now):
         if self.next is None:
             return None
+        target = self.target()
+        if _d16(self.hi, self.next) >= target + 4:
+            self.next = (self.hi - target + 1) & 0xffff
+            self.frames = {k: v for k, v in self.frames.items() if _d16(k, self.next) >= 0}
+            self.last, self.miss = None, 0
         if not self.playing:
-            if len(self.frames) >= self.target() or self.ended or now - self.wait_from > self.target() * 0.02 + 0.06:
+            if len(self.frames) >= target or self.ended or now - self.wait_from > target * 0.02 + 0.06:
                 self.playing, self.miss = True, 0
             else:
                 return None
@@ -291,13 +301,13 @@ def _sd():
     return sd
 
 
-def input_devices():
-    """[(index, name)] of capture devices, default first; [] when nothing can be listed."""
+def input_devices(output=False):
+    """[(index, name)] of capture or stereo playback devices, default first; [] when nothing can be listed."""
     try:
         sd = _sd()
         out, seen = [], set()
         for i, d in enumerate(sd.query_devices()):
-            if d.get("max_input_channels", 0) > 0:
+            if d.get("max_output_channels" if output else "max_input_channels", 0) >= (2 if output else 1):
                 n = d["name"]
                 api = sd.query_hostapis(d["hostapi"])["name"]
                 if (n, api) not in seen:
@@ -358,22 +368,23 @@ class Voice:
         self.bad_rx = 0
         self.bad_why = ""
         self._acc = np.zeros(0, np.float32)
-        self.ins = self.outs = None
+        self.ins = self.outs = self.processor = None
+        self.audio_queue = deque(maxlen=6)
         self.started = False
 
     # ---- settings
     def apply(self, cfg):
-        old = (self.cfg.get("voice_on"), self.cfg.get("voice_mic"))
-        self.cfg = {k: cfg[k] for k in ("voice_on", "voice_mic", "voice_mode", "voice_ptt", "voice_gain", "voice_vol", "voice_vad", "voice_quality")
+        old = (self.cfg.get("voice_on"), self.cfg.get("voice_mic"), self.cfg.get("voice_output"))
+        self.cfg = {k: cfg[k] for k in ("voice_on", "voice_mic", "voice_output", "voice_mode", "voice_ptt", "voice_gain", "voice_vol", "voice_vad", "voice_quality")
                     if k in cfg}
-        if self.started and old != (self.cfg.get("voice_on"), self.cfg.get("voice_mic")):
+        if self.started and old != (self.cfg.get("voice_on"), self.cfg.get("voice_mic"), self.cfg.get("voice_output")):
             self.close()
             self.start()
 
     def start(self):
         self.started = True
         self.mic_err = self.out_err = ""
-        if not self.cfg.get("voice_on", True):
+        if not self.cfg.get("voice_on", True) and not self.cfg.get("voice_output"):
             self.mic_err = self.out_err = "исклучено во „Поставки“ → „Звук и Глас“"
             return
         try:
@@ -385,25 +396,47 @@ class Voice:
             self.mic_err = self.out_err = "PortAudio не се вчитува (sounddevice): %s" % _short(e)
             return
         self._open_out(sd)
-        self._open_in(sd)
+        if self.cfg.get("voice_on", True):
+            self._open_in(sd)
 
     def _open_out(self, sd):
-        try:
-            dev = sd.query_devices(kind="output")
-        except Exception as e:      # noqa: BLE001
-            self.out_err = "нема уред за звук (звучници/слушалки): %s" % _short(e)
+        import pyray as rl
+        if not rl.is_audio_device_ready():
+            self.out_err = "играта нема активен звучен излез"
             return
-        for rate in (RATE, int(dev["default_samplerate"])):
+        self.out_rate = 48000
+        self.remaining = np.empty(0, np.float32)
+        want = self.cfg.get("voice_output")
+        if want:
             try:
-                self.out_rate = rate
-                self.outs = sd.OutputStream(samplerate=rate, channels=1, dtype="float32", blocksize=int(rate * 0.02),
-                                            latency="low", callback=self._out_cb)
+                device = next(i for i, name in input_devices(output=True) if name == want)
+                self.outs = sd.OutputStream(device=device, samplerate=self.out_rate, channels=2, dtype="float32",
+                                            blocksize=480, latency="low", callback=self._out_cb)
                 self.outs.start()
-                self.out_rate = rate
-                return
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:
+                if self.outs is not None:
+                    self.outs.close()
                 self.outs = None
-                self.out_err = "излезот не се отвора (%d Hz): %s" % (rate, _short(e))
+                self.out_err = "се користи излезот на играта: " + (_short(e) or want)
+
+        # Raylib's final stereo mix. Keep default playback in place, or forward both buses together.
+        @rl.ffi.callback("void(void *, unsigned int)")
+        def process(buffer, frames):
+            audio = np.frombuffer(rl.ffi.buffer(buffer, frames * 8), np.float32).reshape(-1, 2)
+            offset = 0
+            while offset < frames and self.cfg.get("voice_on", True):
+                if not len(self.remaining):
+                    self.remaining = _resample(self.mix(time.monotonic()), self.out_rate // 50)
+                n = min(len(self.remaining), frames - offset)
+                audio[offset:offset+n] += self.remaining[:n, None]
+                self.remaining = self.remaining[n:]
+                offset += n
+            if self.outs is not None and self.outs.active:
+                self.audio_queue.append(audio.copy())
+                audio.fill(0)
+
+        self.processor = process
+        rl.rl.AttachAudioMixedProcessor(process)
 
     def _open_in(self, sd):
         want = self.cfg.get("voice_mic", "")
@@ -445,6 +478,11 @@ class Voice:
             self.mic_err = "микрофонот е недостапен: %s" % err
 
     def close(self):
+        if self.processor is not None:
+            import pyray as rl
+            if rl.is_audio_device_ready():
+                rl.rl.DetachAudioMixedProcessor(self.processor)
+            self.processor = None
         for s in (self.ins, self.outs):
             if s is not None:
                 try:
@@ -453,6 +491,12 @@ class Voice:
                 except Exception:      # noqa: BLE001
                     pass
         self.ins = self.outs = None
+        self.audio_queue.clear()
+        self.jit.clear()
+        self.out_q.clear()
+        self._pending.clear()
+        self._prev, self._was_tx = None, False
+        self._acc = np.zeros(0, np.float32)
         self.started = False
 
     # ---- capture (PortAudio thread)
@@ -540,10 +584,15 @@ class Voice:
     def _out(self, outdata, frames, status):
         if status and status.output_underflow:
             self.underflow += 1
-        mix = self.mix(time.monotonic())
-        if self.out_rate != RATE:
-            mix = _resample(mix, frames)
-        outdata[:, 0] = mix[:frames] if len(mix) >= frames else np.pad(mix, (0, frames - len(mix)))
+        outdata.fill(0)
+        offset = 0
+        while self.audio_queue and offset < frames:
+            block = self.audio_queue.popleft()
+            n = min(frames - offset, len(block))
+            outdata[offset:offset+n] = block[:n]
+            if n < len(block):
+                self.audio_queue.appendleft(block[n:])
+            offset += n
 
     def mix(self, now):
         out = np.zeros(FRAME, np.float32)
@@ -559,6 +608,8 @@ class Voice:
     def take_packets(self):
         with self.lock:
             q, self.out_q = self.out_q, []
+        if self.started:
+            q = q[-3:]  # Resume near live speech after a game-thread stall.
         self.tx_packets += len(q)
         return q
 

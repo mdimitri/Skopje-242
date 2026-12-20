@@ -90,7 +90,6 @@ class Body:
         self.empty = True
         self.burn = 0.0              # seconds on fire
         self.exploded = False
-        self.drown = 0.0
         self.parked_idx = None
         self.rental = False          # rental e-scooter still standing at its spot (rentals.py)
         self.skid = None             # previous rear wheel positions
@@ -1422,7 +1421,6 @@ class Walker:
         self.esc_on = False          # climbing a fire escape (escride.py): legs and arms play the walk cycle
         self.run = False
         self.stair = False           # on a stair flight: runs (faster, running cycle)
-        self.dead_t = 0.0
         self.z = 0.0                 # height above the surface under the feet (jumping / falling)
         self.duck_t = 0.0            # > 0: crawling under a big vehicle (slow, crouched)
         self.duck_b = None
@@ -6288,9 +6286,11 @@ class Sim:
         self.jack = None                     # carjack in progress (see _start_jack)
         self.esc = None                      # fire-escape ride in progress (escride.py)
         self.esc_prompt = ""
+        self.aim_offset, self.driveby_cd = 0.0, 0.0
         self.riding = None                   # city bus or another player's vehicle
         self.train_ride = None               # the trains.Train you ride on foot (F at a station boards / gets off)
         self.shots = projectiles.Projectiles(self)
+        self.breath = 1.0
         import chaos
         self.chaos = chaos.Chaos(self)       # breakable props, blast waves, chain fires
         self.traffic.sim = self
@@ -6649,6 +6649,8 @@ class Sim:
             kind = "rocket" if wk.weapon == "zolja" else ("pellet" if pellets > 1 else "bullet")
             for _ in range(pellets):
                 self.shots.fire(wk.x + fx * 0.7, wk.y + fy * 0.7, wk.h + self.rng.uniform(-spread, spread), kind, dmg, rng_m)
+            if hasattr(self, "mp_send"):
+                self.mp_send(dict(t="gunfire", x=wk.x, y=wk.y, weapon=wk.weapon))
             self.ev("gunfire", x=wk.x, y=wk.y, kind=wk.weapon)
             self.scare(wk.x, wk.y, 45.0 if kind != "rocket" else 70.0)
         if empty:
@@ -6918,6 +6920,7 @@ class Sim:
         if kind == "passenger":
             self.weapon, self.guns = wk.weapon, wk.guns
             self.riding = self.car = best
+            self.aim_offset, self.driveby_cd = 0.0, 0.0
             self.mode, self.walker = "car", None
             self.ev("door_shut", body=best)
             return True
@@ -6960,15 +6963,15 @@ class Sim:
                 self.money -= fare
                 b.rental = False
                 self.ev("rent", item=name, price=fare)
-            if b.kind in vehicles.FLY:                             # no door scene: climb straight into the cockpit
-                self._board(b)
-                self.ev("heli_board")
-                return True
             if b.parked_idx is not None:
                 self.gone.add(b.parked_idx)
                 b.parked_idx = None
             if getattr(b, "drop_pid", None) is not None:           # a car another player left standing: it is mine now (mpgame tells him)
                 b.remote = False
+            if b.kind in vehicles.FLY:                             # no door scene: climb straight into the cockpit
+                self._board(b)
+                self.ev("heli_board")
+                return True
             cop_car = getattr(b, "police", False) or b.kind in (clock.EMERGENCY[0], vehicles.MARITSA)
             if cop_car and b.kind not in vehicles.BIKES:             # a police car is never empty: the officer at the wheel is hauled out
                 self._start_jack(b, "driver", 1.65, True)
@@ -7137,16 +7140,38 @@ class Sim:
         self.stats["stolen"] += 1
         self.ev("stolen", body=b)
 
-    def _shore(self, x, y, fallback):
-        """The nearest dry bank point to (x, y): rings of growing radius, first land that is not water or a bare bridge gap."""
+    def _driveby(self, inp, dt):
+        b = self.riding
+        self.aim_offset = math.remainder(self.aim_offset + inp.get("aim_dx", 0.0), math.tau)
+        self.driveby_cd = max(0.0, self.driveby_cd - dt)
+        gun = self.weapon
+        if not inp.get("attack") or self.driveby_cd or gun in MELEE or gun == "zolja" or not self.guns.get(gun):
+            return
+        _, self.driveby_cd, damage, pellets, spread, reach, _ = WEAPONS[gun]
+        self.guns[gun] -= 1
+        a = b.h + self.aim_offset
+        for _ in range(pellets):
+            self.shots.fire(b.x + math.cos(a), b.y + math.sin(a), a + self.rng.uniform(-spread, spread),
+                            "pellet" if pellets > 1 else "bullet", damage, reach, src=b)
+        self.ev("gunfire", x=b.x, y=b.y, kind=gun)
+        self.scare(b.x, b.y, 45.0)
+        if not self.guns[gun]:
+            self.weapon = "fist"
+
+    def _breathing(self, dt):
+        p = self.car if self.mode == "car" else self.walker
         w = self.w
-        for r in range(2, 90, 2):
-            for k in range(max(8, r)):
-                a = k * 2 * math.pi / max(8, r)
-                px, py = x + math.cos(a) * r, y + math.sin(a) * r
-                if w.surface(px, py) in (2, 3) and not w.wet(px, py, w.ground_y(px, py)):
-                    return px, py
-        return fallback[0], fallback[1]
+        if (p is None or p.health <= 0 or not w.wet(p.x, p.y, p.az or 0.0)
+                or any(not w.wet(p.x + dx, p.y + dy, -1e6) for dx, dy in ((4, 0), (-4, 0), (0, 4), (0, -4)))):
+            self.breath = 1.0
+            return
+        self.breath = max(0.0, self.breath - dt / 15)
+        if self.breath <= 1e-8:
+            if self.mode == "car":
+                self.exit_car(force=True)
+            self.walker.health, self.walker.cause = 0, "drown"
+            self.ev("walker_dead", cause="drown")
+            self.breath = 1.0
 
     def _btr(self, c, inp, dt):
         """БТР-80: Shift + A/D turns the turret, Ctrl fires the 30 mm cannon (2x a Калаш round's speed, 6x its damage, splash)."""
@@ -7323,6 +7348,8 @@ class Sim:
         if self.mode == "car" and getattr(self, "riding", None) is not None:
             if self.riding not in self.bodies or not self.riding.alive:
                 self.exit_car()
+            elif getattr(self.riding, "pid", None) is not None:
+                self._driveby(inp, dt)
             elif inp.get("attack"):
                 self.take_bus()
         if self.mode == "car" and getattr(self.riding, "pid", None) is not None:
@@ -7403,25 +7430,8 @@ class Sim:
                 self.safe = (c.x, c.y, c.h)
                 self.safe_z = c.az
             if wet:
-                c.drown += dt
-                c.vx *= math.exp(-2.5 * dt)
-                c.vy *= math.exp(-2.5 * dt)
-                if c.drown > 1.3 and c is self.car and self.mode == "car":
-                    ev("splash", x=c.x, y=c.y, big=True)             # the car sinks with you in it
-                    ev("walker_dead", cause="drown")
-                    self.exit_car(force=True)
-                    self.walker.health = 0
-                    self.walker.cause = "drown"
-                    c.drown = 0.0
-                elif c.drown > 1.3:
-                    ev("splash", x=c.x, y=c.y)
-                    c.x, c.y, c.h = self.safe
-                    c.az, c.vz = self.safe_z, 0.0
-                    c.vx = c.vy = 0.0
-                    c.drown = 0.0
-                    c.health = max(c.health, 40)
-            else:
-                c.drown = 0.0
+                c.vx *= math.exp(-0.65 * dt)
+                c.vy *= math.exp(-0.65 * dt)
         else:
             wk = self.walker
             if self.train_ride is not None:                        # a passenger: the controls wait, the carriage carries you
@@ -7463,15 +7473,7 @@ class Sim:
                             ev("walker_dead", cause="fall")
                         else:
                             ev("hurt_fall", dmg=dmg)
-                if w.wet(wk.x, wk.y, wk.az) and sf != 3:
-                    wk.dead_t += dt
-                    if wk.dead_t > 1.0:
-                        ev("splash", x=wk.x, y=wk.y)
-                        wk.x, wk.y = self._shore(wk.x, wk.y, self.safe)      # you swim to the nearest bank
-                        wk.az, wk.vz = w.ground_y(wk.x, wk.y), 0.0
-                        wk.dead_t = 0
-                elif sf in (2, 3) and wk.z < 0.3:
-                    wk.dead_t = 0
+                if sf in (2, 3) and wk.z < 0.3 and not w.wet(wk.x, wk.y, wk.az):
                     self.safe = (wk.x, wk.y, wk.h)
                     self.safe_z = wk.az
                 near_tc = []
@@ -7599,6 +7601,7 @@ class Sim:
             if not self._cr_skip:
                 self.crews.update(self._cr_acc)
                 self._cr_acc = 0.0
+        self._breathing(dt)
         self.shots.update(dt)
         for b in list(self.bodies):
             if b.rest_n >= 60 and b.health > 0 and b.vx == 0.0 and b.vy == 0.0 and b.w == 0.0 and b.ctl is None and not b.player_car:

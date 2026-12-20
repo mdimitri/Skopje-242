@@ -433,7 +433,7 @@ class Garbage:
                    b.y + math.sin(b.h) * rig.hitch - math.sin(th) * rig.box_mid)
 
     # ------------------------------------------------------------------ drawing (renderer calls these)
-    def draw(self, rl, V3, gy_of, rect, t, cam_xy, frustum=None):
+    def draw(self, rl, V3, gy_of, rect, t, cam_xy, frustum=None, sun=(0.5, 0.8, 0.3), darkness=0.0):
         """Containers inside the rectangle, with their litter and flies (and the flies over any manure trailer)."""
         for k, (x, y) in enumerate(self.manure(cam_xy[0], cam_xy[1], 55.0)):
             self._flies(rl, V3, x, y, gy_of(x, y) + 2.2, t, 17 + k, 1.4)
@@ -465,16 +465,22 @@ class Garbage:
             else:
                 x, y, yaw, lift, tilt, fill = sx_, sy_, st["yaw"], 0.0, 0.0, self.fill(i)
             near = (x - cx0) ** 2 + (y - cy0) ** 2 < 3025.0
-            self._draw_one(rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dents.get(i))
+            self._draw_one(rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dents.get(i), sun, darkness)
             if job is not None and job.pose is not None:
                 self._draw_rails(rl, V3, job, gy_of)
             if near and fill > 0.7:
                 self._flies(rl, V3, x, y, gy + 1.7 + lift * 1.4, t, st["seed"], fill)
 
-    def _draw_one(self, rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dn=None):
+    def _draw_one(self, rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dn=None, sun=(0.5, 0.8, 0.3), darkness=0.0):
         col = st["col"]
         C = rl.Color
-        body, dark = C(col[0], col[1], col[2], 255), C(int(col[0] * 0.6), int(col[1] * 0.6), int(col[2] * 0.6), 255)
+        def paint(light):
+            k = (0.62 + 0.38 * max(0.0, light)) * (1 - 0.55 * darkness)
+            return C(int(col[0] * k), int(col[1] * k), int(col[2] * k), 255)
+
+        dark = C(*(int(v * (0.48 - 0.26 * darkness)) for v in col[:3]), 255)
+        co, si = math.cos(yaw), math.sin(yaw)
+        lx, lz = sun[0] * co + sun[2] * si, sun[2] * co - sun[0] * si
         rl.rl_push_matrix()
         rl.rl_translatef(x, gy + lift * 1.7, y)
         rl.rl_rotatef(-math.degrees(yaw), 0.0, 1.0, 0.0)
@@ -487,7 +493,15 @@ class Garbage:
             rl.rl_translatef(0.0, BODY_H, BODY_D / 2)
             rl.rl_rotatef(math.degrees(tilt) * 128.0 / 57.2958, 1.0, 0.0, 0.0)
             rl.rl_translatef(0.0, -BODY_H, -BODY_D / 2)
-        rl.draw_cube(V3(0, 0.18 + (BODY_H - 0.18) / 2, 0), BODY_W, BODY_H - 0.18, BODY_D, body)
+        # Face normals in bin space, including the underside visible during collection.
+        xh, zh = BODY_W / 2, BODY_D / 2
+        corners = [V3(px, py, pz) for py in (0.18, BODY_H)
+                   for px, pz in ((-xh, -zh), (xh, -zh), (xh, zh), (-xh, zh))]
+        for a, b, c, d, light in ((0, 4, 5, 1, -lz), (1, 5, 6, 2, lx), (2, 6, 7, 3, lz), (3, 7, 4, 0, -lx),
+                                  (4, 7, 6, 5, sun[1]), (0, 1, 2, 3, -sun[1])):
+            color = paint(light)
+            rl.draw_triangle_3d(corners[a], corners[b], corners[c], color)
+            rl.draw_triangle_3d(corners[a], corners[c], corners[d], color)
         if not near and not tilt and not lift:                             # far away: body and lid only
             rl.draw_cube(V3(0, BODY_H + 0.02, 0), BODY_W * 1.04, 0.06, BODY_D * 1.04, dark)
             rl.rl_pop_matrix()

@@ -568,6 +568,13 @@ class Hud:
         c = sim.car
         on_dash = gps is not None and not show_map
         notice_x = int(sw * 0.77) if on_dash else sw // 2
+        if getattr(sim, "breath", 1.0) < 1:
+            x, y = sw // 2 - 100, int(sh * 0.72)
+            hk.panel(x - 6, y - 26, 212, 44)
+            font.draw_text("Воздух", x, y - 23, 18, rl.WHITE)
+            rl.draw_rectangle(x, y, int(200 * sim.breath), 10, rl.SKYBLUE if sim.breath > 0.25 else rl.RED)
+        if getattr(getattr(sim, "riding", None), "pid", None) is not None:
+            font.draw_text(f"{c.name}   •   {sim.guns.get(sim.weapon, 0)}", 24, sh // 2, 18, rl.WHITE)
         top = self._top_right(sim, sw, mpv)
         wantedhud.draw_stars(sim, sw, top, sh)                           # wanted level: stars under the stats card (animates on change)
         if gps is None:
@@ -605,7 +612,7 @@ class Hud:
                     self._menu(sim, sw, sh)
         if sim.mode == "car" and sim.car is not None and sim.car.kind in vehicles.FLY:
             self._heli_tips(sim, sw, sh)
-        if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.BTR:
+        if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.BTR and sim.riding is None:
             self._btr_tips(sim, sw, sh)
         if prompt:
             size = 30 if prompt_big else 22

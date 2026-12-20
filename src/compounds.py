@@ -1122,7 +1122,13 @@ class Compounds:
                     continue
             if i in c.taken or math.hypot(x - fx, y - fy) > NEAR or math.hypot(x - fx, y - fy) < 8.0:
                 continue
+            # Multiplayer reserves negative parking IDs for compound spaces outside world.parked.
+            slot = -1 - ((round(x * 10) & 0xffffffff) << 32 | (round(y * 10) & 0xffffffff))
+            if slot in sim.gone:
+                continue
             nb = (actors.Apc if kind == vehicles.BTR else actors.Body)(x, y, h, kind, 0)
+            if hasattr(sim, "mp_send"):
+                nb.parked_idx = slot
             nb.locked = bool(locked)
             nb.fuel = 1.0 if kind == vehicles.BTR else self.rng.uniform(0.5, 1.0)
             nb.az = self.w.ground_y(x, y)
@@ -1551,11 +1557,26 @@ class Compounds:
                     return True
         return False
 
-    def _break(self, c, f, x, y, half=2.6, event="fence_down"):
+    def apply_gap(self, x, y, ux, uy, half):
+        # Intersect the original gap with any pieces left by earlier cuts.
+        for c in self.list:
+            for f in list(c.fence):
+                ax, ay, bx, by = f[:4]
+                if max(abs((px-x)*uy - (py-y)*ux) for px, py in ((ax, ay), (bx, by))) > 0.01:
+                    continue
+                ends = [(px-x)*ux + (py-y)*uy for px, py in ((ax, ay), (bx, by))]
+                if min(ends) < half and max(ends) > -half:
+                    self._break(c, f, x, y, half, "fence_cut" if half == 0.8 else "fence_down", remote=True)
+
+    def _break(self, c, f, x, y, half=2.6, event="fence_down", remote=False):
         ax, ay, bx, by, h, barbed = f
         L = math.hypot(bx - ax, by - ay) or 1.0
         t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (L * L)
         g = half / L                                                   # a 5 m gap round a ram, 1.6 m for the cutters
+        if not remote and hasattr(self.sim, "mp_send"):
+            gap = [ax + t*(bx-ax), ay + t*(by-ay), (bx-ax)/L, (by-ay)/L, half]
+            self.sim.mp_gaps.append(gap)
+            self.sim.mp_send(dict(t="gap", gap=gap))
         c.fence.remove(f)
         self._del_wall(ax, ay, bx, by)
         for t0, t1 in ((0.0, t - g), (t + g, 1.0)):

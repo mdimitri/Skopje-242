@@ -2786,7 +2786,8 @@ def main():
             cockpit_mod.cockpit_art.prefetch(interior_car_.kind)
         cockpit.select(interior_car_ if view_mode == cockpit_mod.INSIDE else None)
         night.own = interior_car_ if view_mode == cockpit_mod.INSIDE else None
-        grab_ = controls_view and (cockpit.car is not None or (
+        passenger_ = getattr(sim.riding, "pid", None) is not None
+        grab_ = controls_view and (passenger_ or cockpit.car is not None or (
             (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0
             and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car")))
         dont_jump_mouse = grab_ and not mouse_grab
@@ -2795,7 +2796,10 @@ def main():
             mouse_grab = grab_
         if cfg["mouse_mode"] != 2 or not grab_ or cockpit.car is not None:
             selfie.look_yaw = selfie.look_pitch = 0.0
-        if grab_ and cockpit.car is not None:
+        if grab_ and passenger_:
+            inp["aim_dx"] = 0.0 if dont_jump_mouse else rl.get_mouse_delta().x * 0.004 * cfg["mouse_sens"]
+            inp["attack"] = inp.get("attack") or rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT)
+        elif grab_ and cockpit.car is not None:
             dx_ = 0.0 if dont_jump_mouse else rl.get_mouse_delta().x
             cockpit.look(dx_ * 0.0035 * cfg["mouse_sens"], dt, rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_MIDDLE))
         elif cockpit.car is not None and test_cockpit == "left":

@@ -256,9 +256,10 @@ def mix_parked(parked):
     whichever process loads it."""
     everyday = set(CAR_KINDS)
     out = []
-    for i, q in enumerate(parked):
+    for q in parked:
         if q[4] in everyday:
-            k = (i + 1) * 2654435761 & 0xffffffff
+            # A local map rebuild can insert or reorder spaces before this one.
+            k = (round(q[0] * 10) * 2654435761 ^ round(q[1] * 10) * 2246822519) & 0xffffffff
             rng = random.Random(k)
             kind = random_car_kind(rng, PARKED_KINDS)
             q = (q[0], q[1], q[2], random_color(kind, rng), kind)

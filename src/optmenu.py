@@ -780,6 +780,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             # ---- Live Apply & Feedback
             if changed:
                 M._voice_peer_apply(cfg)
+                if M._OUTPUT:
+                    cfg["voice_output"] = M._OUTPUT[cfg["voice_output_i"]] if cfg["voice_output_i"] else ""
                 if M._MIC:
                     cfg["voice_mic"] = M._MIC[cfg["voice_mic_i"] % len(M._MIC)] if cfg["voice_mic_i"] % len(M._MIC) else ""
                 M.set_theme(cfg["theme"])
