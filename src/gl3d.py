@@ -3107,7 +3107,16 @@ void main(){
   if (!smoothed && dot(N, V) < 0.0) N = -N;
   float nv = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
-  vec3 env = reflectedSky(R);
+  // The paint finish softens the horizon and clouds across curved panels.
+  vec3 env;
+  if (mat > 0.5 && mat < 1.5) {
+    vec3 ground = mix(skyH * 0.72, grnd, smoothstep(0.0, 0.55, -R.y));
+    vec3 sky = mix(skyH, skyZ, smoothstep(-0.15, 1.15, R.y));
+    env = mix(ground, sky, smoothstep(-0.22, 0.26, R.y));
+    env = mix(env, reflectedSky(R), 0.20);
+  } else {
+    env = reflectedSky(R);
+  }
   if (gloss.z > 0.02) env = env + cityMirror(R, wp) * gloss.z;
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
@@ -3120,9 +3129,10 @@ void main(){
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
     float clearcoat = 1.0 - wearRough * 0.78;
-    float r = clamp(k * (0.26 + 0.65 * fr) * clearcoat * (1.0 + 0.45 * gloss.z), 0.0, 0.9);
-    vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 24.0) * 0.55 * lit * clearcoat;
-    c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + spec * 0.8 * clearcoat) * k;
+    float r = clamp(k * (0.21 + 0.55 * fr) * clearcoat * (1.0 + 0.45 * gloss.z), 0.0, 0.9);
+    vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 16.0) * 0.34 * lit * clearcoat;
+    vec3 highlight = spec / (1.0 + 2.5 * spec);
+    c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + highlight * 0.8 * clearcoat) * k;
     float pearl = smoothstep(1.05, 1.20, mat);
     float angle = pow(1.0 - nv, 1.6);
     vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);

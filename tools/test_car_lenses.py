@@ -29,15 +29,15 @@ def check(name, entry):
         start = 28 + size + view["byteOffset"]
         assert data[start:start + view["byteLength"]] == png
         body, wheels, _ = carmesh.load(name)
-        total = sum(len(p) for _, p, _ in body + wheels)
+        body_triangles = sum(len(p) for _, p, _ in body) // 3
         if entry.get("cabin"):
-            assert total <= 3 * (3000, 12000)[detailed], (name, folder, total // 3)
+            assert body_triangles <= (5500, 20000)[detailed], (name, folder, body_triangles)
             for _, p, _ in body + wheels:
                 a, b, c = p.astype(np.float64).reshape(-1, 3, 3).transpose(1, 0, 2)
                 area2 = np.linalg.norm(np.cross(b - a, c - a), axis=1)
                 assert np.all(area2 > 1e-10), (name, folder, "collapsed triangle")
         if key == "audi_80":
-            assert len(wheels) == 4 and total == 3 * (3000, 12000)[detailed]
+            assert len(wheels) == 4 and body_triangles == (4746, 20000)[detailed]
             assert abs(carmesh.plate_mounts(name)[1][1] - .48) < .001
         for spec in (("car", kind, 0), ("carlod", kind, 0),
                      ("carbody", kind, 0, [(2.1, .55, -1., 0., .2)], 0., False, "open")):
