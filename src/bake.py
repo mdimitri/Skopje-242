@@ -379,7 +379,7 @@ def _median_grass(world, pos, col, beds=None):
         median = ids[(np.abs(lift - .35) < .005).all(axis=1)]
         if len(median):
             if beds is not None:
-                beds.append(pos.reshape(-1, 3, 3)[median])
+                beds.append(median)
             col = col.copy()
             col.reshape(-1, 3, 4)[median, :, :3] = (94, 146, 72)
     return col
@@ -539,7 +539,10 @@ class Streamer:
             beds = []
             col = _median_grass(self.world, pos, col, beds)
             if beds and not lite:
-                edging, flowers = medians.detail(self.world, key, beds[0])
+                tops = pos.reshape(-1, 3, 3)
+                edging, flowers = medians.detail(self.world, key, tops[beds[0]])
+                pos = pos.copy()
+                pos.reshape(-1, 3, 3)[beds[0], :, 1] -= medians.RECESS
                 if edging is not None:
                     pos, uv, col = (np.concatenate(pair) for pair in zip((pos, uv, col), edging))
             # Candidate paint and asphalt use different triangulations on the terrain.

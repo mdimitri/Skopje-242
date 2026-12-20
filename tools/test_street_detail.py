@@ -64,16 +64,35 @@ class StreetDetail(unittest.TestCase):
     def test_median_planting(self):
         quad = np.array([[0,.35,0],[40,.35,0],[40,.35,3],[0,.35,3]], np.float32)
         tri = quad[medians.QUAD].reshape(-1, 3, 3)
-        edge, (p, uv, _) = medians.detail(self, (2, -4), tri)
-        self.assertEqual(len(edge[0]), 24)
+        edge, (p, uv, col) = medians.detail(self, (2, -4), tri)
+        self.assertEqual(len(edge[0]), 48)
+        np.testing.assert_allclose(np.unique(edge[0][:, 1]), [.30, .35])
         np.testing.assert_allclose(np.unique(edge[0][:, 2]), [0, .19, 2.81, 3], atol=1e-5)
         self.assertTrue(((p[:, 2] > .19) & (p[:, 2] < 2.81)).all())
-        self.assertGreater(p[:, 1].max(), .6)
         np.testing.assert_array_equal(p, medians.detail(self, (2, -4), tri)[1][0])
-        beds, front, side = np.split((uv * [16,8]).astype(int), 3)
-        np.testing.assert_array_equal(beds, front + [8,0])
-        np.testing.assert_array_equal(front, side)
-        self.assertGreater(len(np.unique(front, axis=0)), 8)
+        slots = col[::6, 3]
+        turf = slots >= 112
+        self.assertTrue(turf.any() and turf[np.argmax(turf):].all())
+        self.assertLessEqual(uv[2::6, 1][turf].max(), .43)
+        self.assertGreater(turf.sum(), 500)
+        roots = p[::6, ::2]
+        distances = grass.cKDTree(roots[~turf]).query(roots[turf])[0]
+        self.assertLess(uv[2::6, 1][turf][distances < .23].max(), .23)
+        self.assertTrue((slots[~turf] % 16 < 8).all())
+        self.assertGreater(len(np.unique(slots[~turf])), 8)
+        xz = p[::6, ::2][~turf]
+        neighbor = grass.cKDTree(xz).query(xz, k=2)[1][:,1]
+        self.assertGreater(np.mean(slots[~turf] == slots[~turf][neighbor]), .4)
+
+    def test_median_respects_wheel_tile(self):
+        import zlib
+        tile = np.zeros((600, 600), np.uint8)
+        tile[:, -20:] = 35
+        world = SimpleNamespace(road_surface_tiles={(-1, 0): zlib.compress(tile)}, th_v=self.th_v)
+        quad = np.array([[-20,.35,0],[0,.35,0],[0,.35,3],[-20,.35,3]], np.float32)
+        _, (p, _, col) = medians.detail(world, (-1, 0), quad[medians.QUAD].reshape(-1, 3, 3))
+        self.assertTrue((col[:, 3] < 112).any() and (col[:, 3] >= 128).any())
+        self.assertTrue((p[:, 0] >= -10).all())
 
     def test_grass_budget_and_garden(self):
         world = SimpleNamespace(chunk=120, margin=0, hilly=False, chunks={(0, 0): {"b": [0]}},
@@ -83,13 +102,37 @@ class StreetDetail(unittest.TestCase):
         with patch.object(grass, "_ensure", return_value=True), patch.object(
                 grass.rl, "load_image_from_texture", return_value=img), patch.object(
                 grass.rl, "unload_image"), patch.object(grass, "flower_model", side_effect=lambda a: a):
-            p, uv, _ = grass.build_chunk(world, (0,0), SimpleNamespace(texture=None))
-        blades = uv[:, 1] >= .875
-        self.assertLessEqual(blades.sum(), 4800 * 12)
-        self.assertGreater(blades.sum(), 4800 * 8)
-        self.assertEqual(len(np.unique((uv[blades, 0] * 16).astype(int))), 16)
-        self.assertTrue((~blades).any())
+            p, uv, col = grass.build_chunk(world, (0,0), SimpleNamespace(texture=None))
+        slots = col[::6, 3]
+        blades = slots >= 112
+        self.assertEqual(blades.sum(), 7200)
+        self.assertEqual(len(np.unique(slots[blades])), 16)
+        self.assertTrue((~blades).any() and blades[np.argmax(blades):].all())
+        roots, heights = p[::6, ::2], uv[2::6, 1]
+        at_bloom = grass.cKDTree(roots[blades]).query(roots[~blades])[1]
+        self.assertTrue((heights[blades][at_bloom] < heights[~blades]).all())
+        self.assertGreater(heights[blades].max(), .6)
         self.assertFalse(((p[:, ::2] > 30) & (p[:, ::2] < 90)).all(axis=1).any())
+
+    def test_overhead_draw_only_submits_flowers(self):
+        rl = grass.rl
+        cam = rl.Camera3D(rl.Vector3(5, 65, 12), rl.Vector3(5, 0, 5), rl.Vector3(0, 1, 0), 55, 0)
+        model = rl.Model()
+        meshes = rl.ffi.new("Mesh[]", 1)
+        materials = rl.ffi.new("Material[]", 1)
+        model.meshes, model.materials = meshes, materials
+        meshes[0].vertexCount = 600
+        materials[0].params[0] = 18
+        st = SimpleNamespace(grass={(0,0): model}, meshes={}, gsph={})
+        state = (None, None, 0, 0, 0, 0, [0]*3, [0]*3, [0], [0]*2)
+        with patch.object(grass, "_ensure", return_value=state), patch.object(
+                gl3d, "SHADOW_TEX", None), patch.object(rl, "set_shader_value"), patch.object(
+                grass.RL, "DrawMesh") as draw, patch.object(grass.RL, "DrawMeshInstanced") as extra:
+            grass.draw(cam, st, SimpleNamespace(chunk=120), 0, overhead=True)
+            extra.assert_not_called()
+            self.assertEqual(draw.call_count, 1)
+            self.assertEqual(draw.call_args.args[0].vertexCount, 18)
+            self.assertEqual(meshes[0].vertexCount, 600)
 
     def test_median_wheels(self):
         car = actors.Body(0, 0, 0, 1)

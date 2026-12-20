@@ -5062,7 +5062,8 @@ def apply_building_detail(model, material):
 # the fragment shader cuts the sprite texture's alpha out and lights it like every other prop (sun + shadow map).
 TREE_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp; uniform float time; uniform vec3 wind;
+uniform mat4 mvp; uniform mat4 matModel; uniform float time; uniform vec3 wind;
+out float localHeight;
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 flat out float leafCard;
 void main(){
@@ -5076,10 +5077,13 @@ void main(){
   p.xz += wind.xy * (sway * w * wind.z * gust);
   float f1 = sin(time * 5.1 + p.x * 3.7 + p.z * 2.9 + p.y * 3.3), f2 = sin(time * 4.3 + p.x * 2.3 - p.z * 3.1);
   p += vec3(f1, 0.4 * f1, f2) * (leaf * w * 0.035 * wind.z);                   // leaf shimmer
-  wpos = vertexPosition.xz; wp = vertexPosition;
+  localHeight = vertexPosition.y;
+  wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
+  wpos = wp.xz;
   gl_Position = mvp * vec4(p, 1.0); }"""
 TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + """uniform float cut;       // leaves higher than this (model space) are gone: a tree shedding from the top down
 flat in float leafCard;
+in float localHeight;
 void main(){
   vec4 base = texture(texture0, fragTexCoord);
   vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
@@ -5099,7 +5103,7 @@ void main(){
     c *= 1.0 + lampLight(wp, bumped);
     { vec3 sl_ = spotLight(wp, bumped); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
   }
-  if (base.a < 0.45 || wp.y > cut) discard;
+  if (base.a < 0.45 || localHeight > cut) discard;
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));

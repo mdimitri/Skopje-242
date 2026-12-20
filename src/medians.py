@@ -1,5 +1,6 @@
 """Boulevard planting. Work in the chunk-prep thread, never per visible plant per frame."""
 from pathlib import Path
+import zlib
 
 import numpy as np
 import shapely
@@ -7,6 +8,7 @@ from PIL import Image
 from scipy.spatial import cKDTree
 
 # Seven 4x4 sheets. Each clump has a side view and a matching bed two rows below.
+RECESS = .05
 SHEETS = 7
 TILE = 192
 QUAD = [0, 1, 2, 0, 2, 3]
@@ -76,30 +78,35 @@ def _edging(world, tri, a, b, normal, length):
     if not len(strip):
         return None
     strip[:, 2:, 1] = world.th_v(strip[:, 2:, 0].ravel(), strip[:, 2:, 2].ravel()).reshape(-1, 2) + .35
-    strip[:, :, 1] += .005
-    p = strip[:, QUAD].reshape(-1, 3)
+    # The outer edge stays at RoadNet height. The inward face retains the lowered bed.
+    inside = strip[:, [3, 2, 2, 3]].copy()
+    inside[:, 2:, 1] -= RECESS
+    p = np.concatenate((strip, inside))[:, QUAD].reshape(-1, 3)
     # Continuous plank joints along straight runs, irrespective of how the mesh was split.
     axis = np.column_stack((n[:, 2], -n[:, 0]))
     u = (a[:, ::2] * axis).sum(1)
     length = ((strip[:, 1, ::2] - a[:, ::2]) * axis).sum(1)
     uv = np.stack((np.stack((u, u + length, u + length, u), 1),
                    np.broadcast_to([42., 42., 43., 43.], (len(a), 4))), 2)
+    uv = np.concatenate((uv, uv))
     col = np.tile(np.array([191, 184, 168, 255], np.uint8), (len(p), 1))
+    col[len(p)//2:, :3] = (139, 133, 119)
     return p, uv[:, QUAD].reshape(-1, 2).astype(np.float32), col
 
 
-def _plants(key, tri, a, b, length):
+def _plants(world, key, tri, a, b, length):
     # Uniform samples by triangle area, then irregular drifts of related cultivars.
     area = np.abs(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 1]) * .5
     total = area.sum()
     if total < 1:
         return None
     rng = np.random.default_rng((key[0] * 73856093 ^ key[1] * 19349663) & 0xffffffff)
-    count = min(3200, int(total * 2.6))
+    count = min(12000, int(total * 10))
     t = tri[rng.choice(len(tri), count, p=area / total)]
     u, v = rng.random((2, count, 1))
     p = t[:, 0] + np.sqrt(u) * ((1 - v) * (t[:, 1] - t[:, 0]) + v * (t[:, 2] - t[:, 0]))
-    x, z = p[:, 0], p[:, 2]
+    candidates = min(3200, int(total * 2.6))
+    x, z = p[:candidates, 0], p[:candidates, 2]
     drift = np.sin(.63*x + np.sin(.49*z)) + np.cos(.82*z - .32*x) + np.sin(.31*z + .2*x)
     size = rng.uniform(.38, .77, count)
     # Sample the boundary at 16 cm intervals. Allow room for the entire rotated bed and coping.
@@ -108,44 +115,75 @@ def _plants(key, tri, a, b, length):
     f = (np.arange(len(ix)) - (np.cumsum(steps)-steps)[ix]) / steps[ix]
     border = a[ix] + (b[ix] - a[ix]) * f[:, None]
     clear = cKDTree(border[:, ::2]).query(p[:, ::2])[0]
-    keep = np.flatnonzero((clear > .22 + .71 * size) & (drift > rng.uniform(-2.6, 1.4, count)))
+    # At tapered ends the half-metre wheel map can disagree with the triangle boundary.
+    # Read each compressed tile once here, keeping the driving thread's cache untouched.
+    tiles = getattr(world, "road_surface_tiles", None)
+    if tiles:
+        ix, iz = np.floor(p[:, ::2] * 2).astype(np.int32).T
+        for tx in np.unique(ix // 600):
+            for tz in np.unique(iz // 600):
+                sel = (ix // 600 == tx) & (iz // 600 == tz)
+                raw = tiles.get((tx, tz))
+                if raw is not None:
+                    tile = np.frombuffer(zlib.decompress(raw), np.uint8).reshape(600, 600)
+                    clear[sel] *= tile[iz[sel] % 600, ix[sel] % 600] == 35
+                else:
+                    clear[sel] = 0
+    keep = np.flatnonzero((clear[:candidates] > .22 + .71 * size[:candidates]) &
+                          (drift > rng.uniform(-2.6, 1.4, count)[:candidates]))
     if not len(keep):
         return None
     # Thin close pairs to avoid stacked cards. Cap even the biggest intersections.
     pairs = cKDTree(p[keep, ::2]).query_pairs(.35, output_type="ndarray")
     keep = np.delete(keep, np.unique(pairs[:, 1]))[:520]
-    return cards(rng, p[keep], size[keep, None])
+    flowers = cards(rng, p[keep], size[keep, None])
+    # Low, upright grass on the raised bed cannot use the ground-level grass mask.
+    ids = np.flatnonzero(clear > .48)[:6000]
+    turf = p[ids]
+    n = len(ids)
+    dist = cKDTree(p[keep, ::2]).query(turf[:, ::2], distance_upper_bound=.8)[0]
+    height = rng.uniform(.28, .425, n) * (.53 + .47 * np.clip((dist - .23) / .55, 0, 1))
+    width = np.minimum.reduce((rng.uniform(.28, .43, n), height * .97, clear[ids] - .32))
+    # Slots 128–143 reuse the grass row without widening onto the curb at distance.
+    blades = sprites(turf, width, height, rng.integers(128, 136, n), rng.integers(176, 230, (n, 1)))
+    return tuple(np.concatenate(pair) for pair in zip(flowers, blades))
+
+
+def sprites(roots, half_width, height, tile, tint):
+    """One GPU billboard per root. UV signs are corners, magnitudes are metres, alpha is the atlas slot."""
+    n = len(roots)
+    uv = np.empty((n, 4, 2), np.float32)
+    uv[:, :, 0] = half_width[:, None] * [-1, 1, 1, -1]
+    uv[:, :, 1] = height[:, None] * [-1, -1, 1, 1]
+    col = np.empty((n, 4, 4), np.uint8)
+    col[:, :, :3] = tint[:, None]
+    col[:, :, 3] = tile[:, None]
+    return (np.repeat(roots.astype(np.float32), 6, axis=0),
+            uv[:, QUAD].reshape(-1, 2), col[:, QUAD].reshape(-1, 4))
 
 
 def cards(rng, p, size):
-    """Two crossed upright clumps and a matching low rosette for overhead views."""
+    """Matched side and overhead views are eight atlas slots apart."""
     x, z = p[:, 0], p[:, 2]
-    patch = np.floor((x + 3*np.sin(.4*z)) / 9) * 13 + np.floor((z + 2*np.sin(.37*x)) / 8) * 17
-    sheet = (patch.astype(int) + rng.choice([0, 1, 3], len(p), p=[.76, .16, .08])) % SHEETS
-    variety = rng.integers(0, 8, len(p))
-    theta = rng.uniform(0, np.pi, len(p))
-    right = np.column_stack((np.cos(theta), np.zeros_like(theta), np.sin(theta))) * size / 2
-    across = np.column_stack((-right[:, 2], right[:, 1], right[:, 0]))
-    up = np.zeros_like(right)
-    up[:, 1] = size[:, 0] * rng.uniform(.51, .84, len(p))
-    base = p - np.array([0, .035, 0])
-    bed = p + np.array([0, .018, 0])
-    batches = []
-    for center, dx, dy, tile in ((bed, right, across, variety + 8),
-                                 (base + up/2, right, up/2, variety),
-                                 (base + up/2, across, up/2, variety)):
-        verts = np.stack((center-dx-dy, center+dx-dy, center+dx+dy, center-dx+dy), 1)
-        uv = (np.stack((tile, sheet), 1)[:, None] + np.array([[.02,.98],[.98,.98],[.98,.02],[.02,.02]])) / (16, SHEETS + 1)
-        rgba = np.empty((len(p), 4, 4), np.uint8)
-        rgba[:, :, :3] = rng.integers(212, 256, (len(p), 1, 1))
-        rgba[:, :, 3] = 45 if center is bed else [0, 0, 112, 112]
-        batches.append((verts, uv, rgba))
-    return tuple(np.concatenate(group)[:, QUAD].reshape(-1, width).astype(dtype)
-                 for group, width, dtype in zip(zip(*batches), (3, 2, 4), (np.float32, np.float32, np.uint8)))
+    # Warped 3 m planting groups share a cultivar, with occasional companion blooms.
+    # Hash world cells so a bed keeps its palette across chunk boundaries.
+    i = np.floor((x + 1.4*np.sin(.6*z)) / 3.4).astype(np.int64)
+    j = np.floor((z + 1.2*np.sin(.51*x)) / 3.1).astype(np.int64)
+    patch = (i * 73856093 ^ j * 19349663) & 0xffffffff
+    patch ^= patch >> 13
+    sheet = (patch // 8) % SHEETS
+    variety = (patch + (rng.random(len(p)) < .14)) % 8
+    size = np.minimum(size, size * .5 + size.mean() * (.4 + .2 * ((patch >> 9) % 17)[:, None] / 16))
+    width = size[:, 0]
+    return sprites(p, width * .5, width * rng.uniform(.59, .82, len(p)),
+                   sheet * 16 + variety, rng.integers(212, 256, (len(p), 1)))
 
 
 def detail(world, key, tri):
     a, b, normal, length = _outline(tri)
     if not len(a):
         return None, None
-    return _edging(world, tri, a, b, normal, length), _plants(key, tri, a, b, length)
+    edging = _edging(world, tri, a, b, normal, length)
+    bed = tri.copy()
+    bed[:, :, 1] -= RECESS
+    return edging, _plants(world, key, bed, a, b, length)

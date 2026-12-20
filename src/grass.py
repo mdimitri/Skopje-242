@@ -1,8 +1,9 @@
-"""Per-chunk static-VBO sprited 3D grass tufts (crossed cards, 16 varied tuft archetypes,
+"""Per-chunk static-VBO sprited 3D grass tufts (camera-facing cards, 16 varied tuft archetypes,
 distance-adaptive expansion + stochastic thinning, GPU wind sway, sun shadow & aerial perspective).
 Flower beds share the tuft atlas, wind, distance culling and lighting."""
 import math
 import numpy as np
+from scipy.spatial import cKDTree
 import pyray as rl
 import raylib as RL
 
@@ -11,64 +12,21 @@ import medians
 
 _state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade)
 _ident = None
-_VARIANTS = 16
+_scatter = None
 
 GRASS_VS = """#version 330
 in vec3 vertexPosition;
+in mat4 instanceTransform;
 in vec2 vertexTexCoord;
-in vec4 vertexColor; // rgb = terrain-matched tuft tint, a = blade tip factor (0=root, 1=tip)
+in vec4 vertexColor; // rgb = terrain-matched tint, a = atlas slot
 uniform mat4 mvp;
 uniform vec3 camPos;
-uniform vec3 camRight;
+uniform vec3 camRight; // y = 1 for the top-down gameplay camera
 uniform float time;
 uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
 out vec2 fragTexCoord;
-out vec4 fragColor;
-out vec3 wp;
-out float tipK;
-
-float tuftHash(vec2 p){
-  vec2 c = floor(p * 1.25);
-  return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-void main(){
-  vec3 p = vertexPosition;
-  float d = length(p.xz - camPos.xz);
-  // Stochastic distance thinning: ~60% of tufts thin out smoothly past 28 m while survivors expand
-  float h = tuftHash(vertexColor.rg * 255.0);
-  bool flower = vertexTexCoord.y < 0.875;
-  float maxDist = flower ? fadeRange.y : mix(fadeRange.x * 0.70, fadeRange.y, h);
-  float tip = vertexColor.a;
-  float fadeStart = maxDist * 0.70;
-  float scale = 1.0 - smoothstep(fadeStart, maxDist, d);
-
-  // Distance-adaptive expansion: surviving tufts widen & lift slightly at 18-72 m to cover distant meadows
-  float farK = flower ? 0.0 : smoothstep(18.0, 62.0, d) * scale;
-  float localU = fract(vertexTexCoord.x * 16.0) - 0.5;
-  p += camRight * (localU * 0.82 * farK);
-  p.y += flower ? -(1.0 - scale) * 0.72 : (0.24 * farK - (1.0 - scale) * 0.65) * tip;
-
-  // Multi-frequency GPU wind wave sway on blade tips only
-  float phase = time * 2.3 + p.x * 0.19 + p.z * 0.15 + h * 1.4;
-  float gust = sin(phase) * 0.10 + sin(phase * 2.4 + p.x * 0.48) * 0.04;
-  p.x += gust * tip * scale;
-  p.z += gust * 0.65 * tip * scale;
-
-  fragTexCoord = vertexTexCoord;
-  fragColor = vec4(vertexColor.rgb, scale);
-  wp = p;
-  tipK = flower ? 0.55 + tip : tip;
-  gl_Position = mvp * vec4(p, 1.0);
-}
-"""
-
-GRASS_FS = """#version 330
-in vec2 fragTexCoord;
-in vec4 fragColor;
-in vec3 wp;
-in float tipK;
-uniform sampler2D texture0;
+out vec3 mulColor;
+out vec3 addColor;
 uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec3 SUNL;
@@ -77,44 +35,95 @@ uniform vec3 wetView;
 uniform vec3 wetSkyH;
 uniform vec4 hazeInfo;
 uniform vec4 shd;
-out vec4 finalColor;
-
 float sunShadowGrass(vec3 p){
   if (shd.x <= 0.0) return 0.0;
   vec3 s = (lightVP * vec4(p + vec3(0.0, 0.25, 0.0), 1.0)).xyz * 0.5 + 0.5;
   float edge = smoothstep(0.0, 0.05, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
   if (edge <= 0.0) return 0.0;
-  vec2 d = texture(texture3, s.xy).rg;
+  vec2 d = textureLod(texture3, s.xy, 0.0).rg;
   float occ = (d.x + d.y / 255.0) < (s.z - shd.z) ? 1.0 : 0.0;
   return shd.x * edge * occ;
 }
 
 void main(){
+  vec3 p = vertexPosition;
+  float slot = round(vertexColor.a * 255.0);
+  bool flower = slot < 112.0;
+  bool median = slot >= 128.0;
+  if (median) slot -= 16.0;
+  bool overhead = camRight.y > .5;
+  float d = length(p.xz - camPos.xz);
+  bool extra = gl_InstanceID > 0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if ((overhead && !flower) || (extra && (flower || d > 19.0)) || d > fadeRange.y) return;
+
+  float h = fract(dot(p.xz, vec2(.75487766, .56984029)));
+  float end = flower ? fadeRange.y : mix(fadeRange.x * .7, fadeRange.y, h);
+  if (median) end = mix(10.0, 40.0, h*h);
+  float halfW = abs(vertexTexCoord.x), height = abs(vertexTexCoord.y);
+  if (extra) {
+    end = 8.0 + 11.0 * fract(h + float(gl_InstanceID) * .618);
+    if (d >= end) return;
+    vec2 shift = instanceTransform[3].xz;
+    float a = h * 6.283185;
+    p.xz += mat2(cos(a), sin(a), -sin(a), cos(a)) * shift;
+    slot = floor(slot / 4.0) * 4.0 + mod(slot + float(gl_InstanceID), 4.0);
+    h = fract(h*17.53 + float(gl_InstanceID)*.413);
+    height *= .77 + .23 * h;
+    halfW *= .72 + .24 * fract(7.3*h);
+  }
+  if (d >= end) return;
+  float scale = 1.0 - smoothstep(.7 * end, end, d);
+  vec2 corner = sign(vertexTexCoord);
+  float tip = .5 + .5 * corner.y;
+  float tipK;
+  if (overhead) {
+    float a = h * 6.283185;
+    p.xz += mat2(cos(a), sin(a), -sin(a), cos(a)) * corner * halfW * scale;
+    p.y += .035;
+    slot += 8.0;
+    tipK = .8;
+  } else {
+    // Cylindrical billboards keep the roots fixed and the flowers upright.
+    vec2 eye = camPos.xz - p.xz;
+    vec2 right = dot(eye,eye) > .001 ? normalize(vec2(eye.y,-eye.x)) : camRight.xz;
+    float spread = flower || median || height < .20 || extra ? 0.0 : smoothstep(18.0, 62.0, d);
+    p.xz += right * corner.x * (halfW + .35 * spread);
+    float sink = flower ? .035 : .01 + height * (slot < 116.0 ? .16 : .06);
+    p.y += mix(-sink, (height + .18 * spread) * scale, tip);
+    float phase = time * 2.3 + p.x * .19 + p.z * .15 + h * 1.4;
+    float gust = sin(phase) * .10 + sin(phase * 2.4 + p.x * .48) * .04;
+    p.xz += vec2(1.0,.65) * gust * tip * scale * min(height * 1.7, flower ? .42 : 1.0);
+    tipK = flower ? .55 + .44 * tip : tip;
+  }
+  vec2 tile = vec2(mod(slot,16.0), floor(slot/16.0));
+  if (h < .5) corner.x = -corner.x;
+  fragTexCoord = (tile + .5 + corner * vec2(.47,-.47)) / vec2(16.0,8.0);
+  // Evaluate light at the root in the vertex shader. Only cutout and colour remain per pixel.
+  float dark = hazeInfo.z;
+  float sun = clamp(shd.x / .92, 0.0, 1.0);
+  float back = pow(max(dot(normalize(vertexPosition - wetView), SUNL), 0.0), 2.5);
+  vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82);
+  light *= 1.0 - sunShadowGrass(vertexPosition) * vec3(.46,.39,.25);
+  float air = max(0.0, length(vertexPosition - wetView) - 22.0);
+  float fog = clamp((1.0 - exp(-air * .00185)) * (1.0 - .68*dark), 0.0, .72);
+  mulColor = vertexColor.rgb * mix(.66, 1.12, tipK) * light * (1.0 - fog);
+  vec3 glow = vec3(.22,.26,.10) * SUNCOL * tipK * (.24 + .50*back) * sun * (1.0 - .85*dark);
+  addColor = mix(glow * light, wetSkyH * mix(.96,.65,dark), fog);
+  gl_Position = mvp * vec4(p, 1.0);
+}
+"""
+
+GRASS_FS = """#version 330
+in vec2 fragTexCoord;
+in vec3 mulColor;
+in vec3 addColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main(){
   vec4 tex = texture(texture0, fragTexCoord);
-  if (tex.a < 0.42 || fragColor.a <= 0.02) discard;
-
-  vec3 c = tex.rgb * fragColor.rgb;
-  float darkK = hazeInfo.z;
-  float sk = clamp(shd.x / 0.92, 0.0, 1.0);
-  // Root ambient occlusion + sunlit golden-olive tip translucency
-  c *= mix(0.66, 1.12, tipK);
-  vec3 V = normalize(wetView - wp);
-  float backLit = pow(max(dot(-V, SUNL), 0.0), 2.5);
-  c += vec3(0.22, 0.26, 0.10) * SUNCOL * tipK * (0.24 + 0.50 * backLit) * sk * (1.0 - 0.85 * darkK);
-  // Adapt smoothly to night darkness
-  c *= mix(vec3(1.0), vec3(0.32, 0.38, 0.52), darkK * 0.82);
-
-  // Real-time sun shadow (single tap)
-  float sh = sunShadowGrass(wp);
-  c *= 1.0 - sh * vec3(0.46, 0.39, 0.25);
-
-  // Matching 3D aerial perspective
-  float dist = length(wp - wetView);
-  float dAir = max(0.0, dist - 22.0);
-  float fog = clamp((1.0 - exp(-dAir * 0.00185)) * (1.0 - 0.68 * darkK), 0.0, 0.72);
-  c = mix(c, wetSkyH * mix(0.96, 0.65, darkK), fog);
-
-  finalColor = vec4(c, 1.0);
+  if (tex.a < .42) discard;
+  finalColor = vec4(tex.rgb * mulColor + addColor, 1.0);
 }
 """
 
@@ -131,7 +140,7 @@ def _make_atlas():
 
 
 def _ensure():
-    global _state, _ident
+    global _state, _ident, _scatter
     if _state is False:
         return None
     if _state is None:
@@ -151,6 +160,12 @@ def _ensure():
                 rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"),
             )
             _ident = rl.matrix_identity()
+            # A sunflower spiral spreads the extra high-detail tufts without a visible grid.
+            _scatter = RL.ffi.new("Matrix[]", 12)
+            _scatter[0] = _ident
+            for i in range(1, len(_scatter)):
+                radius = .94 * math.sqrt(i / (len(_scatter) - 1))
+                _scatter[i] = rl.matrix_translate(radius * math.cos(2.4*i), 0, radius * math.sin(2.4*i))
         except Exception as exc:  # noqa: BLE001
             print(f"[grass] disabled: {exc}")
             return None
@@ -158,7 +173,7 @@ def _ensure():
 
 
 def build_chunk(world, key, rt, detail=2):
-    """Build ONE static crossed-card VBO for grass pixels in chunk `key` using its baked ground texture `rt`."""
+    """Build one static billboard VBO for grass pixels in chunk `key` using its baked ground texture `rt`."""
     if detail <= 0 or rt is None:
         return None
     st = _ensure()
@@ -260,7 +275,7 @@ def build_chunk(world, key, rt, detail=2):
         wx, wy, px, py = wx[keep_r], wy[keep_r], px[keep_r], py[keep_r]
 
     near_wall = np.zeros(len(wx), dtype=bool)
-    # 3. Exclude building footprints in this chunk (+0.8 m margin)
+    # 3. Exclude building bounds in this chunk (+0.8 m margin).
     ch = world.chunks.get(key)
     if ch and ch.get("b"):
         B = world.buildings
@@ -315,44 +330,31 @@ def build_chunk(world, key, rt, detail=2):
     g8 = np.clip((pg * 0.98 + 0.03) * warm_g * jit * 255.0, 0, 255).astype(np.uint8)
     b8 = np.clip((pb * 0.86) * warm_b * jit * 255.0, 0, 255).astype(np.uint8)
 
-    yaw = rng.uniform(0.0, math.pi, n).astype(np.float32)
     # Wide natural size distribution: short trimmed lawn to wild tall clumps
-    tw = (rng.uniform(0.72, 1.38, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
-    th = (rng.uniform(0.26, 0.70, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
+    tw = (rng.uniform(0.86, 1.42, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
+    th = (rng.uniform(0.38, 0.78, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
     # Mix meadow, seed stalks and broad leaves, with straw concentrated in drier patches.
     row = rng.choice([0, 1, 3], n, p=[.52, .28, .20])
     row[rng.random(n) < .35 * patch_dry**3] = 2
-    var = (row * 4 + rng.integers(0, 4, n)).astype(np.float32)
-    card_ang = rng.uniform(0.36 * math.pi, 0.64 * math.pi, n).astype(np.float32)  # non-orthogonal crossing for organic look
+    var = row * 4 + rng.integers(0, 4, n)
 
-    # Cross one tuft in three. The other two use independent single planes at random angles.
-    # This gives 50% more roots for the same maximum triangle budget.
-    idx = np.r_[np.arange(n), np.arange(0, n, 3)]
-    a = yaw[idx]
-    a[n:] += card_ang[::3]
-    dx, dz = np.cos(a) * tw[idx], np.sin(a) * tw[idx]
-    lean = th[idx] * rng.uniform(-.22, .22, len(idx)).astype(np.float32)
-    sx, sz = -np.sin(a) * lean, np.cos(a) * lean
-    x, z = wx[idx], wy[idx]
-    root = (wh - .03 - th * np.where(row == 0, .15, .06))[idx]
-    top = (wh + th)[idx]
-    pos = np.stack(((x-dx, root, z-dz), (x+dx, root, z+dz),
-                    (x+dx+sx, top, z+dz+sz), (x-dx+sx, top, z-dz+sz)), 0).transpose(2, 0, 1)
-    uv = np.empty((len(idx), 4, 2), np.float32)
-    uv[:, :, 0] = (var[idx, None] + [.03, .97, .97, .03]) / _VARIANTS
-    uv[:, :, 1] = (medians.SHEETS + np.array([.99, .99, .01, .01])) / (medians.SHEETS + 1)
-    col = np.empty((len(idx), 4, 4), np.uint8)
-    tint = (np.column_stack((r8, g8, b8)).astype(np.uint16) + 230) // 2
-    col[:, :, :3] = tint[idx, None]
-    col[:, :, 3] = [0, 0, 255, 255]
-    arrays = tuple(a[:, medians.QUAD].reshape(-1, a.shape[-1]) for a in (pos.astype(np.float32), uv, col))
     # Sample only approved grass positions. Prefer groups along garden walls and in enclosed lawns.
     drift = np.sin(wx * .74 + np.cos(wy * .55)) + np.cos(wy * .89 - wx * .24)
     chosen = np.flatnonzero(drift > np.where(near_wall, 1.05, 1.73))[:80 * detail]
     if len(chosen):
+        # Keep a short cut around each flower group, blending back into the lawn.
+        xz = np.column_stack((wx, wy))
+        dist = cKDTree(xz[chosen]).query(xz, distance_upper_bound=1.2)[0]
+        blend = np.clip((dist - .72) / .48, 0, 1)
+        th = np.minimum(th, .17 + .09 * patch_h + .75 * blend)
+        tw = np.minimum(tw, th * (.78 + .21 * patch_dry))
+
+    tint = (np.column_stack((r8, g8, b8)).astype(np.uint16) + 230) // 2
+    arrays = medians.sprites(np.column_stack((wx, wh, wy)), tw, th, 112 + var, tint)
+    if len(chosen):
         roots = np.column_stack((wx[chosen], wh[chosen], wy[chosen]))
         blooms = medians.cards(rng, roots, rng.uniform(.56, .94, (len(roots), 1)))
-        arrays = tuple(np.concatenate(pair) for pair in zip(arrays, blooms))
+        arrays = tuple(np.concatenate(pair) for pair in zip(blooms, arrays))
     return flower_model(arrays)
 
 
@@ -362,6 +364,8 @@ def flower_model(arrays):
         return None
     m = gl3d.make_model(*arrays)
     if m is not None:
+        # Flower vertices precede grass in both batches. Top view submits only this prefix.
+        m.materials[0].params[0] = np.count_nonzero(arrays[2][:, 3] < 112)
         m.materials[0].shader = st[0]
         m.materials[0].maps[0].texture = st[1]
         if gl3d.SHADOW_TEX is not None:
@@ -369,7 +373,7 @@ def flower_model(arrays):
     return m
 
 
-def draw(cam, streamer, world, t, detail=2, frustum=None):
+def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     """Draw static grass VBOs for frustum-visible chunks within distance-adaptive range of the camera."""
     if detail <= 0:
         return
@@ -378,9 +382,11 @@ def draw(cam, streamer, world, t, detail=2, frustum=None):
         return
     sh, _tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade = st
     cx_w, cy_w = cam.position.x, cam.position.z
-    if cam.position.y - world.ground_y(cx_w, cy_w) > 32.0:
+    if overhead:
+        cx_w, cy_w = cam.target.x, cam.target.z
+    elif cam.position.y - world.ground_y(cx_w, cy_w) > 32.0:
         return
-    # Compute horizontal camera-right unit vector for distance-adaptive tuft widening
+    # Fallback orientation for a sprite immediately under the eye.
     fx = cam.target.x - cx_w
     fz = cam.target.z - cy_w
     fl = math.hypot(fx, fz) or 1.0
@@ -389,7 +395,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None):
     fade_end = 76.0 if detail >= 2 else 52.0
     fade_start = 40.0 if detail >= 2 else 28.0
     u_cam[0], u_cam[1], u_cam[2] = cx_w, cam.position.y, cy_w
-    u_right[0], u_right[1], u_right[2] = rx, 0.0, rz
+    u_right[0], u_right[1], u_right[2] = rx, float(overhead), rz
     u_time[0] = float(t % 10000.0)
     u_fade[0], u_fade[1] = fade_start, fade_end
     rl.set_shader_value(sh, loc_cam, u_cam, rl.SHADER_UNIFORM_VEC3)
@@ -420,7 +426,17 @@ def draw(cam, streamer, world, t, detail=2, frustum=None):
                         continue
                 if gl3d.SHADOW_TEX is not None and m.materials[0].maps[3].texture.id != gl3d.SHADOW_TEX.id:
                     m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
-                draw_mesh(m.meshes[0], m.materials[0], ident)
+                if overhead:
+                    count = int(m.materials[0].params[0])
+                    if count:
+                        mesh = RL.ffi.new("Mesh *", m.meshes[0])
+                        mesh.vertexCount, mesh.triangleCount = count, count // 3
+                        draw_mesh(mesh[0], m.materials[0], ident)
+                elif (detail >= 2 and m is gmap.get(k_) and
+                        abs((gx + .5)*S - cx_w) < S*.5 + 22 and abs((gy + .5)*S - cy_w) < S*.5 + 22):
+                    RL.DrawMeshInstanced(m.meshes[0], m.materials[0], _scatter, len(_scatter))
+                else:
+                    draw_mesh(m.meshes[0], m.materials[0], ident)
 
 
 def close():
