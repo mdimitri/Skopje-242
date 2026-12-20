@@ -31,14 +31,17 @@ s, r = a.sim, b.sim
 s.mp_send, r.mp_send = b._rel, a._rel
 for tick, kind in enumerate((vehicles.SEMI, vehicles.BTR)):
     car = s.car = mpgame._body(0, 0, 0.3, kind, 2)
-    car.trh, car.turret = -0.5, 1.4
-    b._rx(None, mpgame.HDR.pack(mpgame.K_PLAYER, tick, 1, 0, mpgame.ALL) + a._my_state())
+    car.trh, car.turret, car.fuel = -0.5, 1.4, 0.42
+    if kind == vehicles.BTR:
+        car.ammo = 290
+    b._rx(None, mpgame.HDR.pack(mpgame.K_PLAYER, tick, 1, 0, mpgame.ALL) + a._my_state() + a._gauges())
     b._apply_remote(0.1)
     other = b.remote[0]["body"]
-    assert other.name == car.name
+    assert other.name == car.name and other.fuel == car.fuel
     if kind == vehicles.SEMI:
         assert abs(other.trh - car.trh) < 0.015 and len(actors.parts(other)) == 2
     else:
+        assert other.ammo == car.ammo
         assert abs(other.turret - car.turret) < 0.015
 
 s._btr(car, {"attack": True}, 0.1)
@@ -49,7 +52,9 @@ r.riding = r.car = other
 r.driveby_cd = r.aim_offset = 0
 r._driveby({"aim_dx": math.pi/2, "attack": True}, 0.1)
 assert r.guns["pistol"] == 2 and r.shots.list[0][3] > 30 and s.shots.list[-1][7] == "bullet"
-b._rel(dict(t="drop", p=0, x=2, y=3, h=0, k=vehicles.BTR, c=0, ammo=12, turret=1))
+car.ammo, car.turret = 12, 1
+b._rel(a._drop_message(car, 0))
+assert r.bodies[-1].fuel == car.fuel
 r.car, r.riding = r.bodies[-1], None
 r._btr(r.car, {"attack": True}, 0.1)
 assert r.car.ammo == 11 and r.car.turret == 1

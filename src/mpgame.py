@@ -32,6 +32,7 @@ K_PLAYER, K_CARS, K_PEDS, K_BODIES, K_WORLD, K_REGION = 1, 2, 3, 4, 5, 6
 REGION_KINDS = (K_CARS, K_PEDS, K_BODIES)
 HDR = struct.Struct("!BIBBB")
 PLAYER = struct.Struct("!BBBBfffffffBBBBI")    # pid flags kind color x y h vx vy z aux hp weapon atk lik money
+GAUGES = struct.Struct("!BH")                 # fuel percent, BTR ammo, one per PLAYER after all GPS records
 GPS = struct.Struct("!BB5dII3f")               # pid map origin/heading/destination remaining points/turns current head
 CAR = struct.Struct("!HBBfffffhhh")            # id kind color x y h z v str*1000 pitch*1000 roll*1000
 PED = struct.Struct("!HBBBBBBBBfffff")         # id mode arch shirt skin pose flags atk v*20 x y h(+spin) anim hy
@@ -116,6 +117,7 @@ class Game:
         self.gaps = []
         sim.mp_gaps = self.gaps
         self._paint_car()
+        self.driver = None
         self.tick = 0
         self.t_state = self.t_snap = 0.0
         self.ids, self.next_id = {}, 1                 # host: object id() -> wire id
@@ -146,6 +148,12 @@ class Game:
             if s.car.color != color:
                 s.car.color = color
                 s.car.dirty = True
+
+    def _gauges(self):
+        b = self.sim.car if self.sim.mode == "car" else None
+        if b is None:
+            return bytes(GAUGES.size)
+        return GAUGES.pack(_clampb(round(b.fuel * 100), 0, 100), b.ammo if b.kind == vehicles.BTR else 0)
 
     def _my_state(self):
         s = self.sim
@@ -297,9 +305,13 @@ class Game:
         self._shared(s)
         self._props(s)
         self.tick = (self.tick + 1) & 0xFFFFFFFF
-        if self.now - self.t_state >= 1.0 / STATE_HZ:
-            self.t_state = max(self.t_state + 1.0 / STATE_HZ, self.now - dt)
+        driver = s.car if s.mode == "car" and s.riding is None else None
+        changed = driver is not self.driver
+        if changed or self.now - self.t_state >= 1.0 / STATE_HZ:
+            self.driver = driver
+            self.t_state = self.now if changed else max(self.t_state + 1.0 / STATE_HZ, self.now - dt)
             states = [self._my_state()]
+            gauges = [self._gauges()]
             routes = []
             gps = getattr(s, "mission_gps", None)
             if gps and gps.active and len(gps.path) >= 2:
@@ -307,10 +319,11 @@ class Game:
             if self.host:
                 for r in self.remote.values():
                     states.append(r["raw"])
+                    gauges.append(r["gauges"])
                     routes.append(r.get("gps_raw", b""))
             # Optional trailer keeps the original fixed-size player array intact.
             header = HDR.pack(K_PLAYER, self.tick, len(states), self.pid, ALL if self.host else 0)
-            ses.net.broadcast_unrel(header + b"".join(states + routes))
+            ses.net.broadcast_unrel(header + b"".join(states + routes + gauges))
         if self.host and self.now - self.t_grp >= 0.5:
             self.t_grp = self.now
             self._regroup()
@@ -346,7 +359,7 @@ class Game:
                            "gps": r.get("gps"), "z": r["z"], "hp": r["hp"], "foot": bool(r["flags"] & 1),
                            "talk": self.ses.voice is not None and self.ses.voice.speaking(pid),
                            "lik": r.get("lik", 0), "vx": r.get("vx", 0.0), "vy": r.get("vy", 0.0), "atk": r.get("atk", 0), "money": r.get("money", 0),
-                           "dead": bool(r["flags"] & 2), "wi": r.get("wi", 0), "lvl": self.ses.voice.level_of(pid) if self.ses.voice is not None else 0.0})
+                           "dead": (r["flags"] & 3) == 3, "wi": r.get("wi", 0), "lvl": self.ses.voice.level_of(pid) if self.ses.voice is not None else 0.0})
         me = self.ses.players.get(self.pid, {"color": 0})
         near = [q for q in pl if q["hp"] > 0]
         if near:
@@ -471,7 +484,7 @@ class Game:
     @staticmethod
     def _drop_message(b, owner):
         msg = dict(t="drop", p=owner, k=b.kind, c=b.color, x=round(b.x, 2), y=round(b.y, 2),
-                   h=round(b.h, 3), hp=round(b.health))
+                   h=round(b.h, 3), hp=round(b.health), fuel=round(b.fuel, 4))
         if b.kind == vehicles.BTR:
             msg.update(ammo=b.ammo, turret=b.turret)
         if b.kind in vehicles.RIGS:
@@ -629,6 +642,7 @@ class Game:
                 self._drop_of(p)
                 try:
                     b = _body(float(m["x"]), float(m["y"]), float(m["h"]), int(m["k"]) % len(vehicles.HALF_L), int(m["c"]))
+                    b.fuel = min(1.0, max(0.0, float(m.get("fuel", 1.0))))
                     if b.kind in vehicles.RIGS:
                         b.trh = float(m.get("trh", b.h))
                         if not math.isfinite(b.trh):
@@ -943,7 +957,9 @@ class Game:
                 routes = {}
                 for pos in range(off + n * PLAYER.size, len(data) - GPS.size + 1, GPS.size):
                     routes[data[pos]] = data[pos:pos + GPS.size]
-                for _ in range(n):
+                # Four gauge records fit below one GPS record, so old packets have no remainder.
+                extra = (len(data) - off - n * PLAYER.size) % GPS.size
+                for index in range(n):
                     raw = data[off:off + PLAYER.size]
                     off += PLAYER.size
                     t = PLAYER.unpack(raw)
@@ -958,6 +974,8 @@ class Game:
                     r = self.remote.setdefault(pid, {"body": None})
                     if self.host and not _newer(tick, r.get("tick")):
                         continue
+                    pos = len(data) - extra + index * GAUGES.size
+                    r["gauges"] = data[pos:pos + GAUGES.size] if extra == n * GAUGES.size else GAUGES.pack(100, 300)
                     self._remote_gps(r, routes.get(pid))
                     r.update(raw=raw, flags=t[1], kind=t[2], color=t[3], tx=t[4], ty=t[5], th=t[6], vx=t[7], vy=t[8], z=t[9], aux=t[10],
                              hp=t[11], wi=t[12], atk=t[13], lik=t[14], money=t[15], seen=self.now, tick=tick)
@@ -1091,7 +1109,10 @@ class Game:
                 if fl & 4 and not r.get("honk_prev"):                  # he just pressed the horn: this PC hears it
                     s.ev("horn", body=b)
                 r["honk_prev"] = bool(fl & 4)
+                fuel, ammo = GAUGES.unpack(r["gauges"])
+                b.fuel = min(fuel, 100) / 100
                 if b.kind == vehicles.BTR:
+                    b.ammo = min(300, ammo)
                     b.turret = _wrap(r["atk"] * math.tau / 256)
                 elif b.kind in vehicles.RIGS:
                     b.trh = b.h + _wrap(r["atk"] * math.tau / 256)

@@ -6922,6 +6922,7 @@ class Sim:
             self.riding = self.car = best
             self.aim_offset, self.driveby_cd = 0.0, 0.0
             self.mode, self.walker = "car", None
+            self.ev("passenger_board")
             self.ev("door_shut", body=best)
             return True
         if kind == "rider":
@@ -6966,8 +6967,6 @@ class Sim:
             if b.parked_idx is not None:
                 self.gone.add(b.parked_idx)
                 b.parked_idx = None
-            if getattr(b, "drop_pid", None) is not None:           # a car another player left standing: it is mine now (mpgame tells him)
-                b.remote = False
             if b.kind in vehicles.FLY:                             # no door scene: climb straight into the cockpit
                 self._board(b)
                 self.ev("heli_board")
@@ -7102,6 +7101,9 @@ class Sim:
             self._board(b)
 
     def _board(self, b):
+        # Keep the previous owner's car visible until the entry animation actually seats us.
+        if getattr(b, "drop_pid", None) is not None:
+            b.remote = False
         if self.walker is not None:
             self.weapon, self.guns = self.walker.weapon, self.walker.guns
         if self.car is not None and self.car is not b:

@@ -187,4 +187,12 @@ if voice.OPUS is not None:
     print("OK Opus round trip", len(pk), "packets")
 else:
     print("SKIP Opus (libopus not found)")
+# A stalled game thread must not play an old packet or starve a quieter speaker.
+a = ("voice", "host", bytes([1, 0]))
+b = ("voice", "host", bytes([2, 0]))
+move = ("unrel", "host", b"pose")
+batch = [a, b, move, a, a]
+assert mp._live_voice(batch, "host", .04) == [b, move, a, a]
+assert mp._live_voice(batch, "host", .65) == [move]
+assert mp._live_voice([a, move], "host", .4) == [move]
 print("ALL VOICE TESTS PASSED")

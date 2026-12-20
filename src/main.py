@@ -1652,6 +1652,9 @@ def main():
                 aud.play("hurt_thud", 0.6, 1.3)
                 particles.emit("b", d["x"], d["y"], 1.0, 0, 0, 1.2, 3, 0.12, 0.4, (190, 20, 24), 1.5, 0.8, -6.0) if not d.get("car") else particles.sparks(d["x"], d["y"], 4, 0.8)
                 hud.set_banner("Бодликава жица!", 1.2)
+            elif kind == "passenger_board":
+                armed = sim.weapon in actors.WEAPONS and sim.weapon not in actors.MELEE and sim.weapon != "zolja"
+                hud.set_banner("Сопатник: нишани со глувчето и пукај со лев клик" if armed else "Сопатник: за пукање влези со огнено оружје", 3.0)
             elif kind == "btr_board":
                 hud.set_banner("БТР-80: Ctrl пука (30 мм), Shift + A/D ја врти купола", 6.0)
             elif kind == "btr_empty":

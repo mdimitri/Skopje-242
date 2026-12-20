@@ -23,6 +23,24 @@ RECONNECTING = ("Повторно поврзување…", (255, 108, 108))
 COLOR_NAMES = ["црвена", "сина", "зелена", "жолта"]
 
 
+def _live_voice(events, host, elapsed):
+    """Drop stale audio before decoding or forwarding. A host link can carry several speakers."""
+    if elapsed > 0.25:
+        # Even a single queued packet may predate a long render stall.
+        return [e for e in events if e[0] != "voice"]
+    recent, keep = {}, []
+    for event in reversed(events):
+        kind, addr, obj = event
+        if kind == "voice":
+            key = (addr, obj[:1] if addr == host else None)
+            recent[key] = recent.get(key, 0) + 1
+            if recent[key] > 2:
+                continue
+        keep.append(event)
+    keep.reverse()
+    return keep
+
+
 class Session:
     def __init__(self, prof):
         self.prof = prof
@@ -59,6 +77,7 @@ class Session:
         self._bd = []                         # guest: birthday-punch sockets
         self.nat = None                       # cone | symmetric | multi-ip | None (not measured)
         self.host_nat = None                  # guest: the host's NAT type from its notice-board entry
+        self._voice_poll = time.monotonic()
         self.voice = None                     # voice.Voice, set by the lobby; packets go through this session
         self.vstats = {}                      # pid -> {"mic": code, "rx": {pid: [recv, lost, late, jitter ms, bad]}, "at": time}
         self._vst_at = 0.0
@@ -502,6 +521,8 @@ class Session:
             del self.net.moved[old]
             if old == getattr(self, "_target", None):
                 self._target = new
+        evs = _live_voice(evs, self._target if self.role == "guest" else None, now - self._voice_poll)
+        self._voice_poll = now
         keep = []
         for kind, addr, obj in evs:
             if self.role == "guest" and kind in ("rel", "unrel") and addr != self._target:

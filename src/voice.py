@@ -609,7 +609,7 @@ class Voice:
         with self.lock:
             q, self.out_q = self.out_q, []
         if self.started:
-            q = q[-3:]  # Resume near live speech after a game-thread stall.
+            q = q[-2:]  # Resume near live speech after a game-thread stall.
         self.tx_packets += len(q)
         return q
 

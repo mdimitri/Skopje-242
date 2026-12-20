@@ -1061,7 +1061,7 @@ class Compounds:
         self._barbs(dt)
         self._rams()
         car = sim.car
-        if sim.mode == "car" and car is not None and car.kind == vehicles.BTR and self.btr_tip is not car:
+        if sim.mode == "car" and car is not None and car.kind == vehicles.BTR and sim.riding is None and self.btr_tip is not car:
             self.btr_tip = car
             sim.ev("btr_board")
 
