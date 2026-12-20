@@ -1660,7 +1660,7 @@ class Renderer:
                 cm_ = self.ai_model(c.kind, c.color)
             elif len(car_models) > 900:
                 car_models.move_to_end((c.kind, c.color))
-            cars.append((cx_, cy_, c.h, cm_, WHITE, cgz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v))
+            cars.append((cx_, cy_, c.h, cm_, WHITE, cgz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v, False))
             if c.indicator:
                 indicators[id(c)] = (c.indicator, c.trh)
             if c.kind in vehicles.RIGS:
@@ -1702,7 +1702,7 @@ class Renderer:
                          f"kind {b.kind} colour {b.color} y {gy}")
             cars.append((bx_, by_, b.h, m, tint, gy, b.pitch, b.roll, b.kind, b.wheel,
                          b.color if b.model is None and b.color >= 0 and not b.exploded and b.door <= 0.01 else None,
-                         id(b), b.vx * math.cos(b.h) + b.vy * math.sin(b.h)))
+                         id(b), b.vx * math.cos(b.h) + b.vy * math.sin(b.h), b.empty or b.exploded))
             if b.indicator and b.alive and not b.exploded:
                 indicators[id(b)] = (b.indicator, b.trh)
             if b.door > 0.01:
@@ -2191,7 +2191,7 @@ class Renderer:
         susp_key = id(susp_car) if susp_car is not None else 0
         susp_obj = susp_car.susp if susp_car is not None else None
         bikes_set = vehicles.BIKES
-        for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd in cars:
+        for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd, empty in cars:
             if m is None:
                 continue
             if ckey == susp_key:
@@ -2231,6 +2231,7 @@ class Renderer:
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
+            distant = False
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 lh = dims[kind][0] * lod_fpx
                 if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
@@ -2240,14 +2241,11 @@ class Renderer:
                     elif len(self.car_lods) > 900:
                         self.car_lods.move_to_end((kind, col))
                     if ml is not None:                       # small on screen: one model, front wheels straight
-                        if ml.meshCount == 1 and tint == WHITE:
-                            draw_mesh(ml.meshes[0], ml.materials[0], M)
-                        else:
-                            old = _keep(ml.transform)
-                            ml.transform = M
-                            rl.draw_model(ml, ZERO, 1.0, tint)
-                            ml.transform = old[0]
-                        continue
+                        m, distant = ml, True
+            if empty:
+                specular = m.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
+                alpha = specular.a
+                specular.a = 0
             if m.meshCount == 1 and tint == WHITE:
                 draw_mesh(m.meshes[0], m.materials[0], M)
             else:
@@ -2255,6 +2253,10 @@ class Renderer:
                 m.transform = M                                  # tilt with the slope: roll, pitch, heading, then move
                 rl.draw_model(m, ZERO, 1.0, tint)
                 m.transform = old[0]
+            if empty:
+                specular.a = alpha
+            if distant:
+                continue
             if kind in vehicles.FLY:                         # helicopter: spinning main and tail rotor
                 rot = next((b_.rotor for b_ in sim.bodies if id(b_) == ckey), 0.0)
                 hr_ = gl3d.HELI_ROT.get(vehicles.EXTRA[kind], gl3d.HELI_ROT["medheli"])

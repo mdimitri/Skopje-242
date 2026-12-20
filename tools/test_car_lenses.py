@@ -29,8 +29,10 @@ def check(name, entry):
         start = 28 + size + view["byteOffset"]
         assert data[start:start + view["byteLength"]] == png
         body, wheels, _ = carmesh.load(name)
+        total = sum(len(p) for _, p, _ in body + wheels)
+        if entry.get("cabin"):
+            assert total <= 3 * (3000, 12000)[detailed], (name, folder, total // 3)
         if key == "audi_80":
-            total = sum(len(p) for _, p, _ in body + wheels)
             assert len(wheels) == 4 and total == 3 * (3000, 12000)[detailed]
             assert abs(carmesh.plate_mounts(name)[1][1] - .48) < .001
         for spec in (("car", kind, 0), ("carlod", kind, 0),
@@ -40,6 +42,8 @@ def check(name, entry):
             lens = uv[uv[:, 0] >= 3] - (3, 0)
             assert len(lens) and np.all((lens >= 0) & (lens <= 1))
             if entry.get("cabin"):
+                driver = (uv[:, 0] == -1).reshape(-1, 3)
+                assert driver.any() and np.array_equal(driver.any(1), driver.all(1)), name
                 glass = uv[:, 0] == 2
                 assert glass.any() and glass[np.argmax(glass):].all()
                 assert np.all(rgba[glass, 3] == 128)

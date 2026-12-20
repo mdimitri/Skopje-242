@@ -335,6 +335,10 @@ def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
             rgb = col * 255
         parts.append((pos.copy(), rgb.astype(np.float32), True))
         tag = np.full(len(pos), TAG.get(material, 0.0), np.float32)
+        if material == "trim" and index()[name].get("cabin"):
+            # Cabin meshes reserve solid black trim triangles for the driver.
+            driver = (col.reshape(-1, 3, 3) == 0).all(axis=(1, 2))
+            tag.reshape(-1, 3)[driver] = -1.0
         tags.append(np.column_stack((tag, np.zeros_like(tag) if normal is None else pack_normals(normal))))
     return parts, np.concatenate(tags) if tags else np.zeros((0, 2), np.float32)
 

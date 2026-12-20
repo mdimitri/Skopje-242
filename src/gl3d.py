@@ -2729,14 +2729,17 @@ def _bus_section(arrays, rear=False):
         return pos[keep], uv[keep], col[keep]
     cut_vertices = np.asarray(clipped, dtype=np.float32)
     cut_vertices[:, 4] = 0                              # a packed normal cannot be interpolated: facets along the cut
-    return (np.concatenate((pos[keep], cut_vertices[:, :3])),
-            np.concatenate((uv[keep], cut_vertices[:, 3:5])),
-            np.concatenate((col[keep], np.rint(cut_vertices[:, 5:]).astype(np.uint8))))
+    # Clipping appends opaque triangles after windows. Restore glass-last order.
+    pos = np.concatenate((pos[keep], cut_vertices[:, :3]))
+    uv = np.concatenate((uv[keep], cut_vertices[:, 3:5]))
+    col = np.concatenate((col[keep], np.rint(cut_vertices[:, 5:]).astype(np.uint8)))
+    order = np.argsort(uv[:, 0] == 2, kind="stable")
+    return pos[order], uv[order], col[order]
 
 
 def bus_rear_model():
     arrays = car_arrays(V.ARTIC_BUS, 0, steer_wheels=True)
-    return gloss_apply(make_model(*_bus_section(arrays, rear=True)), V.ARTIC_BUS)
+    return upload_car(V.ARTIC_BUS, 0, _bus_section(arrays, rear=True))
 
 
 def bus_bellows_arrays(bend):
@@ -2965,6 +2968,7 @@ def object_detail(model, role, variant=0):
 CAR_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp; uniform mat4 matModel;
+uniform vec4 colSpecular;
 out vec4 fragColor; out vec3 wp; out vec3 localPos; out float mat; out vec3 smoothN; out vec2 lampUV;
 vec3 unpackNormal(float v){      // carmesh.pack_normals
   float y = floor((v - 1.0) / 2048.0);
@@ -2976,7 +2980,8 @@ vec3 unpackNormal(float v){      // carmesh.pack_normals
 void main(){ fragColor = vertexColor; mat = vertexTexCoord.x; localPos = vertexPosition; wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
              lampUV = vertexTexCoord - vec2(3.0, 0.0);
              smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
-             gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
+             // Clip only the driver when drawing an empty instance of a shared mesh.
+             gl_Position = mat < -0.5 && colSpecular.a < 0.5 ? vec4(2.0, 0.0, 0.0, 1.0) : mvp * vec4(vertexPosition, 1.0); }"""
 CAR_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN; in vec2 lampUV;
 uniform sampler2D texture0;

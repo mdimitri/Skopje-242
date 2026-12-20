@@ -1,18 +1,28 @@
 {
  "Zastava Yugo": {
-  "key": "zastava_yugo"
+  "key": "zastava_yugo",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Golf Dvojka": {
-  "key": "vw_golf_mk2"
+  "key": "vw_golf_mk2",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Kombi": {
-  "key": "vw_kombi_t2"
+  "key": "vw_kombi_t2",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Lada Niva": {
-  "key": "lada_niva"
+  "key": "lada_niva",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes 190": {
-  "key": "mercedes_w201"
+  "key": "mercedes_w201",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Taxi Zlatna Zolta": {
   "key": "mercedes_w201",
@@ -20,25 +30,37 @@
    0.9955,
    0.9933,
    0.9967
-  ]
+  ],
+  "cabin": true,
+  "lamp_texture": true
  },
  "Gradski Avtobus": {
-  "key": "city_bus"
+  "key": "city_bus",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fico": {
-  "key": "fico"
+  "key": "fico",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Pikap Tovarnik": {
-  "key": "pickup_truck"
+  "key": "pickup_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Zastava 101 Skala": {
-  "key": "zastava_101_skala"
+  "key": "zastava_101_skala",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Zastava Koral": {
   "key": "zastava_koral"
  },
  "Lada Samara": {
-  "key": "lada_samara"
+  "key": "lada_samara",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Lada 1500": {
   "key": "lada_1500"
@@ -77,7 +99,9 @@
   "key": "opel_astra_caravan"
  },
  "Audi 80 Bachok": {
-  "key": "audi_80", "lamp_texture": true, "cabin": true
+  "key": "audi_80",
+  "lamp_texture": true,
+  "cabin": true
  },
  "BMW E36 Bavarka": {
   "key": "bmw_e36"
@@ -293,7 +317,9 @@
   "key": "army_humvee"
  },
  "Voena Niva": {
-  "key": "lada_niva"
+  "key": "lada_niva",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Voen Kamion": {
   "key": "army_truck"
