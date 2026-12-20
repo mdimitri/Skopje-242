@@ -125,7 +125,7 @@ def loading_task(work, draw):
     return result.result()
 
 
-def _draw_early_splash():
+def _draw_early_splash(status="Се вчитува…"):
     import poster
 
     font.poll_latch()
@@ -136,7 +136,7 @@ def _draw_early_splash():
     poster.draw_splash(W, H)
     if poster.splash() is None:
         font.draw_text("Скопје 242", W // 2 - 150, H // 2 - 40, 56, rl.WHITE)
-    font.draw_text("Се вчитува ...", W // 2 - 80, H - 60, 24, rl.Color(230, 226, 232, 255), bold="cond")
+    font.draw_text(status, (W - font.measure_text(status, 24, "cond")) // 2, H - 60, 24, rl.Color(230, 226, 232, 255), bold="cond")
     if _EARLY_MUSIC is not None:
         _EARLY_MUSIC.widget()
     font.exit_button()
@@ -180,7 +180,7 @@ def _early_splash():
         rl.begin_drawing()
         poster.draw_splash(W, H)
         font.draw_text("Скопје 242", W // 2 - 100, H // 2 - 20, 40, rl.WHITE)
-        font.draw_text("Се вчитува...", W // 2 - 65, H - 50, 20, rl.WHITE)
+        font.draw_text("Се вчитува…", W // 2 - 65, H - 50, 20, rl.WHITE)
         rl.end_drawing()
         return cfg
     except Exception:  # noqa: BLE001 - the normal path in main() opens the window if this failed
@@ -222,7 +222,7 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", 
         if updater.check(lambda work: loading_task(work, _draw_early_splash), _EARLY_MUSIC):
             updater.restart()
             sys.exit(0)
-        updater.check_ultra(lambda work: loading_task(work, _draw_early_splash), _EARLY_MUSIC)
+        updater.check_ultra(loading_task, _EARLY_MUSIC, _draw_early_splash)
     except SystemExit:
         raise
     except Exception:  # noqa: BLE001 - the update check must never stop the game from starting
@@ -563,7 +563,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
         try:
             return attempt(real)
         except WorldError as e:
-            loader.warn = f"{e}"
+            loader.warn = "Не можам да ја вчитам зачуваната мапа. Ќе ја подготвам одново."
             log(f"[world] {e}")
             loader.ensure_stage("build", 30)
     if demo_only:

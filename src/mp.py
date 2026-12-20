@@ -17,6 +17,9 @@ from vehicles import MP_COLORS as COLORS
 
 VER = discovery.VER
 MAX_PLAYERS = 4
+DIRECT = ("Директно", (98, 222, 146))
+RELAY = ("Преку реле", (255, 195, 79))
+RECONNECTING = ("Повторно поврзување…", (255, 108, 108))
 COLOR_NAMES = ["црвена", "сина", "зелена", "жолта"]
 
 
@@ -890,8 +893,30 @@ class Session:
         now = time.monotonic()
         return {g[0] for g in self._ghosts.values() if now - g[2] <= 90}
 
+    def player_links(self, now):
+        """Only gameplay links, excluding probes and guest-to-guest voice peers."""
+        addresses = ({pid: p["addr"] for pid, p in self.players.items() if pid}
+                     if self.role == "host" else {0: self._target})
+        links = {}
+        for pid, addr in addresses.items():
+            peer = self.net.peers.get(addr)
+            check = peer.check if peer else ""
+            if self._rec is not None or not peer or not peer.up or now - peer.last_rx > 3:
+                links[pid] = (None, check, RECONNECTING)
+            else:
+                route = RELAY if addr[0] == "mqtt" or now < peer.mirror_until else DIRECT
+                links[pid] = (self.net.ping_ms(now, [addr]), check, route)
+        return links
+
+    def hud_link(self):
+        # Pair the highest ping with its own route. Recovery takes priority.
+        links = self.player_links(time.monotonic()).values()
+        ping, _, route = max(links, key=lambda link: (link[2] == RECONNECTING, link[0] or 0),
+                             default=(None, "", None))
+        return ping, route
+
     def link_info(self):
-        """Technical details of the link for the room screen: (lines, {pid: (ping ms or None, verification code)})."""
+        """Technical details and live per-player links for the room screen."""
         n = self.net
         if not n:
             return [], {}
@@ -903,13 +928,7 @@ class Session:
                      n.bytes_tx / 1024, n.bytes_rx / 1024, "да" if self.mqtt and self.mqtt.connected else "не")]
         if mine and mine[1] != n.port:
             lines[1] += " (NAT ја менува портата од %d во %d)" % (n.port, mine[1])
-        now = time.monotonic()
-        per = {}
-        for pid, p in self.players.items():
-            addr = self._target if self.role == "guest" and pid == 0 else p.get("addr")
-            if addr and addr in n.peers:
-                per[pid] = (n.ping_ms(now, [addr]), n.peers[addr].check)
-        return lines, per
+        return lines, self.player_links(time.monotonic())
 
     def _pid_of(self, addr):
         for k, p in self.players.items():

@@ -98,7 +98,6 @@ class Game:
         self.net_at = time.monotonic()
         self.net_bytes = session.net.bytes_rx, session.net.bytes_tx
         self.net_rates = deque([(self.net_at, 0.0, 0.0)])
-        self.net_ping = None
         self.host = session.role == "host"
         self.pid = session.pid
         sim.client = False
@@ -326,7 +325,7 @@ class Game:
                 "talk": bool(v is not None and v.talking), "lvl": float(v.level) if v is not None else 0.0}
         s.mp_view = {"players": pl, "me": mine, "me_color": mp.COLORS[me["color"] % 4],
                      "team": int(s.money) + sum(r.get("money", 0) for r in self.remote.values()),
-                     "network": None if self.over else (self.net_rates, NET_RATE_WINDOW, self.net_ping)}
+                     "network": None if self.over else (self.net_rates, NET_RATE_WINDOW, self.ses.hud_link())}
 
     def _sample_network(self, net):
         now = time.monotonic()
@@ -336,8 +335,6 @@ class Game:
             self.net_rates.append((now, (rx - self.net_bytes[0]) / (1000 * elapsed),
                                    (tx - self.net_bytes[1]) / (1000 * elapsed)))
             self.net_at, self.net_bytes = now, (rx, tx)
-            addresses = (p["addr"] for p in self.ses.players.values()) if self.host else (self.ses._target,)
-            self.net_ping = net.ping_ms(now, addresses)
             cutoff = now - NET_RATE_WINDOW
             while len(self.net_rates) > 1 and self.net_rates[1][0] <= cutoff:
                 self.net_rates.popleft()

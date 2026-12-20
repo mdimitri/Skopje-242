@@ -45,38 +45,46 @@ MK_LOG = "Тек на работата"
 MK_LEG = {"roads": "Патишта", "buildings": "Згради", "areas": "Зеленило", "water": "Води", "pois": "Знаменитости", "places": "Населби",
           "trees": "Дрвја", "parked": "Паркирани коли", "chunk": "Делови на градот", "props": "Опрема"}
 MK_PART = {"meta": "основни податоци", "areas": "површини и води", "roads": "патишта", "edges": "сообраќајни врски",
-           "buildings": "згради", "props": "дрвја, лампи и коли", "chunks": "делови на градот", "surf": "површини на земјата",
+           "buildings": "згради", "props": "дрвја, светилки и коли", "chunks": "делови на градот", "surf": "површини на земјата",
            "terrain": "релјеф"}
-MK_NOTE = {"textures": "Текстури", "tree meshes": "Модели на дрвјата", "overview mesh": "Мрежа за прегледната мапа", "car & pedestrian models": "Модели на возила и пешаци",
-           "your character": "Те облекувам тебе, јунаку", "pickups & weapons": "Предмети и оружје", "simulation": "Го палам градот",
-           "pavement grid": "Мрежа на тротоарите", "traffic lights": "Ги палам семафорите", "sound": "Го вклучувам озвучувањето", "collision ready": "Судирите се подготвени",
-           "routing graph": "Сообраќајна мрежа", "emergency routing": "Маршрути за итни служби", "cached": "од кешот", "land use & parks": "Паркови и површини", "rivers": "Реки",
+MK_NOTE = {"textures": "Текстури", "tree meshes": "Модели на дрвјата", "overview mesh": "Модел на градот за мапата", "car & pedestrian models": "Модели на возила и пешаци",
+           "your character": "Те облекувам тебе, јунаку", "pickups & weapons": "Предмети и оружје", "simulation": "Го оживувам градот",
+           "pavement grid": "Мрежа на тротоарите", "traffic lights": "Ги палам семафорите", "sound": "Го вклучувам озвучувањето", "collision ready": "Проверката за судири е подготвена",
+           "routing graph": "Сообраќајна мрежа", "emergency routing": "Маршрути за итни служби", "cached": "од зачуваните податоци", "land use & parks": "Паркови и површини", "rivers": "Реки",
            "roads": "Улици", "bridges": "Мостови", "buildings": "Згради", "trees": "Дрвја", "saving the map": "Ја зачувувам мапата"}
-MK_RE = [(re.compile(r"^(\w+): reading (\d+)/(\d+) MB$"), lambda m: f"Читам {MK_PART.get(m[1], m[1])}: {m[2]}/{m[3]} {T.MB}"),
-         (re.compile(r"^(\w+): unpacking$"), lambda m: f"Распакувам {MK_PART.get(m[1], m[1])}"),
+MK_RE = [(re.compile(r"^chunk (\d+)/(\d+)$"), lambda m: f"Вчитани делови {m[1]}/{m[2]}"),
+         (re.compile(r"^(\d+) / (\d+) MB$"), lambda m: f"{m[1]} од {m[2]} {T.MB}"),
+         (re.compile(r"^(\w+): reading (\d+)/(\d+) MB$"), lambda m: f"Читам {MK_PART.get(m[1], 'податоци')}: {m[2]}/{m[3]} {T.MB}"),
+         (re.compile(r"^(\w+): unpacking$"), lambda m: f"Распакувам {MK_PART.get(m[1], 'податоци')}"),
          (re.compile(r"^(\w+): ok$"), lambda m: ""),
-         (re.compile(r"^building collision (\d+)/(\d+)$"), lambda m: f"Судири со згради {m[1]}/{m[2]}"),
+         (re.compile(r"^building collision (\d+)/(\d+)$"), lambda m: f"Проверка за судири со згради {m[1]}/{m[2]}"),
          (re.compile(r"^car models (\d+)/(\d+)$"), lambda m: f"Модели на возила {m[1]}/{m[2]}"),
          (re.compile(r"^pedestrian models (\d+)/(\d+)$"), lambda m: f"Модели на пешаци {m[1]}/{m[2]}"),
          (re.compile(r"^chunk (\d+)/(\d+)\s+\((-?\d+),(-?\d+)\)$"), lambda m: f"Дел од градот {m[1]}/{m[2]} ({m[3]}, {m[4]})")]
 # what the running build step is making now (progress.span / Bar notes of the build tools)
-MK_SUB = {"geometry": "геометрија", "checking what changed": "проверувам што е сменето", "saving": "запишувам на диск", "cables": "кабли меѓу згради", "road paint": "боење на патиштата", "reading the map": "ја читам мапата", "monument": "споменик", "statues": "статуи", "meshes into the map": "ги ставам моделите во градот", "car parks": "паркинзи", "parked cars": "паркирани коли", "worn paths": "утрвени пешачки патеки", "tree meshes": "модели на дрвја", "lamp meshes": "модели на улични светилки", "rivers": "реки", "fire escapes": "пожарни скали",
-          "roof jumps": "скокови меѓу покриви", "bridges over tunnels": "мостови над тунели", "quays": "кеј покрај реките", "roads joined": "спојувам улици", "junctions": "крстосници", "edges": "сообраќајни врски", "rounded corners": "заоблени агли",
+MK_SUB = {"world is current": "градот е веќе ажуриран",
+          "reused unchanged compound layout": "го користам зачуваниот распоред на комплексите",
+          "building compound collision grid": "подготовка на мрежата за судири во комплексите",
+          "placing compounds": "поставување на комплексите", "saving compound layout": "го зачувувам распоредот на комплексите",
+          "compound layout saved": "распоредот на комплексите е зачуван", "police compounds": "полициски станици",
+          "military compounds": "воени објекти", "public compounds": "јавни установи",
+          "geometry": "геометрија", "checking what changed": "проверувам што е сменето", "saving": "запишувам на диск", "cables": "кабли меѓу згради", "road paint": "боење на патиштата", "reading the map": "ја читам мапата", "monument": "споменик", "statues": "статуи", "meshes into the map": "ги ставам моделите во градот", "car parks": "паркинзи", "parked cars": "паркирани коли", "worn paths": "утрвени пешачки патеки", "tree meshes": "модели на дрвја", "lamp meshes": "модели на улични светилки", "rivers": "реки", "fire escapes": "противпожарни скали",
+          "roof jumps": "скокови меѓу покриви", "bridges over tunnels": "мостови над тунели", "quays": "речни кејови", "roads joined": "спојувам улици", "junctions": "крстосници", "edges": "сообраќајни врски", "rounded corners": "заоблени агли",
           "road candidate": "изработка на коловозите", "junction designer": "изработка на крстосниците", "lane arrows": "стрелки за насока", "files": "датотеки",
           "map": "мапа", "bmesh": "3Д модели на зградите", "graph": "сообраќајна мрежа", "roads3d": "патишта во 3Д", "road_controls": "семафори и пешачки премини",
           "ways under bridges": "патишта под мостовите", "decks": "коловози на мостовите", "neighbourhoods": "населби",
           "trees and lamps from the map": "дрвја и светилки од мапата", "lane grid": "мрежа на лентите", "lamps": "светилки",
-          "trees": "дрвја", "posts": "столбчиња", "pavements": "тротоари", "asphalt": "асфалт", "collision posts": "судири со столбчиња",
+          "trees": "дрвја", "posts": "столпчиња", "pavements": "тротоари", "asphalt": "асфалт", "collision posts": "судири со столпчиња",
           "areas": "површини", "rivers and rails": "реки и пруги", "road grid": "мрежа на улиците",
           "traffic lights plan": "план на семафорите", "traffic lights, signs, crossings": "семафори, знаци, пешачки премини",
           "benches, bins, signs along streets": "клупи, корпи и знаци по улиците", "bridge parapets": "огради на мостовите",
           "junk and garbage": "отпадоци и ѓубре", "kept off the roadway": "тргам опрема од коловозот", "bus stops": "автобуски постојки",
           "empty lots": "празни плацеви", "building sites": "градилишта", "playgrounds, pitches, bushes": "игралишта, терени, грмушки",
-          "school yards": "школски дворови", "hedges along streets": "живи огради", "cover grid": "мрежа на покриеност",
+          "school yards": "училишни дворови", "hedges along streets": "живи огради", "cover grid": "мрежа на покриеност",
           "joints": "споеви", "junction plates": "плочи на крстосниците", "streets": "улици", "corners": "агли",
           "crossings": "пешачки премини", "mesh": "мрежа", "parks and squares": "паркови и плоштади", "trees on the lots": "дрвја на плацевите",
           "replacing the old world": "го заменувам стариот свет", "done": "готово", "checking": "проверувам",
-          "meta": "основни податоци", "props": "дрвја, лампи и коли",
+          "meta": "основни податоци", "props": "дрвја, светилки и коли",
           "buildings": "згради", "chunks": "делови на градот", "surf": "површини на земјата", "terrain": "релјеф", "roads": "улици"}
 # map pixel colours per kind of thing
 MAP_COL = {"roads": (225, 225, 230), "buildings": (240, 200, 60), "areas": (70, 160, 90), "water": (86, 146, 198), "pois": (235, 90, 80),
@@ -110,7 +118,7 @@ def _fmt(sec):
 
 
 def _size(n):
-    return f"{n / 1e6:.1f} {T.MB}" if n >= 1e6 else f"{n / 1e3:.0f} {T.KB}"
+    return f"{n / 1e6:.1f} {T.MB}".replace(".", ",") if n >= 1e6 else f"{n / 1e3:.0f} {T.KB}"
 
 
 def _col(c, a):
@@ -191,7 +199,7 @@ class Loader:
         self.cur = key
         self.note = note
         if key not in self.stage_t0:
-            self.say(f"▶ {T.STAGE.get(key, key)}")
+            self.say(f"▶ {T.STAGE.get(key, 'Вчитување')}")
         self.stage_t0.setdefault(key, time.time())
         self.draw(force=True)
 
@@ -242,7 +250,7 @@ class Loader:
             m = rx_.match(note)
             if m:
                 return fn(m)
-        return mk(note)
+        return "Обработка на податоците" if re.search(r"[A-Za-z]", note) else note
 
     def overall(self):
         tot = sum(self.w.values()) or 1.0
@@ -278,7 +286,7 @@ class Loader:
             c["t"] = now
             if "n" in ev:
                 c["n"] = ev["n"]
-            nm = f"{T.LAYER.get(c['layer'], c['layer'])} {cid.split(':', 1)[-1]}"
+            nm = f"{T.LAYER.get(c['layer'], 'Мапа')} {cid.split(':', 1)[-1]}"
             where = self._where(c["r"])
             if st == "active":
                 self.active_id = cid
@@ -366,7 +374,7 @@ class Loader:
                 self.b_done.add(self.b_label)
                 self.measured[self.b_label] = now - self.b_t0
             self.b_label, self.b_t0 = lab, now
-            self.say(f"▶ {T.BUILD.get(lab, lab)}")
+            self.say(f"▶ {T.BUILD.get(lab, 'Подготовка на градот')}")
             self.build_times.setdefault(lab, 3.0)
         total, n = ev.get("total", 0), ev.get("n", 0)
         part = (n / total) if total else 0.0
@@ -379,9 +387,9 @@ class Loader:
         self.b_frac = max(self.b_frac, min(0.99, num / den))
         self.f["build"] = max(self.f["build"], self.b_frac)
         sub = ev.get("sub", "")
-        sub = mk(MK_SUB.get(sub, sub))
+        sub = MK_SUB.get(sub) or self._tr(sub)
         cnt = (f"{n * 100 // total}%" if total == 1000 else f"{n}/{total}  ({n * 100 // total}%)") if total else ""
-        self.note = mk(T.BUILD.get(lab, lab)) + (f"  ·  {sub}" if sub else "") + (f"   {cnt}" if cnt else "")
+        self.note = mk(T.BUILD.get(lab, 'Подготовка на градот')) + (f"  ·  {sub}" if sub else "") + (f"   {cnt}" if cnt else "")
 
     def build_finished(self, record=True):
         """Tool exited fine: remember how long each phase really took (next run's weights; not for the small demo city)."""
@@ -452,7 +460,7 @@ class Loader:
         # ---- the two bars
         if self.cur:
             fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]      # build: each step fills the bar by itself
-            what = mk(T.STAGE.get(self.cur, self.cur)) + (f"  ·  {mk(self.note)}" if self.note else "")
+            what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(self.note)}" if self.note else "")
             self._tbar(m, cy, W - 2 * m, ch, fr, CUR_BAR, what, f"{fr * 100:3.0f}%")
         ov = self.overall()
         el = now - self.t0
@@ -535,7 +543,7 @@ class Loader:
         if self.tiles:
             font.draw_text(self._tr(self.tile_label), x, ly, 12, WHITE)
             lx = x
-            for i, label in enumerate(("Чекаат", "Се градат", "Готови", "Грешка")):
+            for i, label in enumerate(("Чекаат", "Во тек", "Готови", "Грешки")):
                 if i == 3 and not self.tile_counts[i]:
                     continue
                 text = f"{label} {self.tile_counts[i]}"
@@ -644,7 +652,7 @@ class Loader:
         hx = d.get("hx", d.get("half"))
         if hx:
             self.set_box(float(hx), float(d.get("hy", hx)))
-        self.say("✓ " + MK_PART.get(name, name).capitalize())
+        self.say("✓ " + MK_PART.get(name, 'податоци').capitalize())
 
     def _canvas(self):
         if self.cv is None:
@@ -730,7 +738,7 @@ class Loader:
             t0_, b0_ = self.rate_hist[0]
             bps = (total - b0_) / (now - t0_) if now - t0_ > 0.5 else self.bps
             col = GREEN if bps > 20e3 else (ORANGE if bps > 0 else RED)
-            sp = f"{bps / 1e6:.2f} {T.MB}{T.PER_S}" if bps >= 1e6 else f"{bps / 1e3:.0f} {T.KB}{T.PER_S}"
+            sp = f"{bps / 1e6:.2f} {T.MB}{T.PER_S}".replace(".", ",") if bps >= 1e6 else f"{bps / 1e3:.0f} {T.KB}{T.PER_S}"
             if self.waiting or (getattr(self, "cut", None) and self.cut.get("pass", 3) < 3):
                 col, sp = GREY, "–"
             font.draw_text(f"{T.L_SPEED}  {sp}", x, y, 17, col, bold=True)

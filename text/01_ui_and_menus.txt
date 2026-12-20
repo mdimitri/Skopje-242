@@ -699,7 +699,7 @@ strings.0019 = готово
 # --- module level · data `LEG_CACHED` (1 texts) ---
 # used in: ui.py > Loader._map, ui.py > Loader.event
 
-strings.0020 = веќе го имам
+strings.0020 = веќе е зачувано
 
 # --- module level · data `LEG_FAIL` (1 texts) ---
 # used in: ui.py > Loader._map
@@ -767,22 +767,22 @@ strings.0039 = Висини (релјеф)
 # used in: ui.py > Loader.draw
 
 # [osm]
-strings.0040 = Преземање на мапата (OpenStreetMap)
+strings.0040 = Преземање на мапата од Опенстритмап
 
 # [dem]
-strings.0041 = Преземање на висините (релјеф)
+strings.0041 = Преземање на податоците за релјефот
 
 # [build]
-strings.0042 = Градење на светот
+strings.0042 = Изградба на градот
 
 # [world]
-strings.0043 = Читање на светот
+strings.0043 = Вчитување на градот
 
 # [overview]
-strings.0044 = Отвори мапа
+strings.0044 = Подготовка на градската мапа
 
 # [textures]
-strings.0045 = Текстури и 3D модели
+strings.0045 = Текстури и тридимензионални модели
 
 # [chunks]
 strings.0046 = Првите делови од градот
@@ -795,7 +795,7 @@ strings.0046 = Првите делови од градот
 strings.0047 = Читање на податоците
 
 # [buildings -> 3D meshes]
-strings.0048 = Згради во 3D
+strings.0048 = Модели на зградите
 
 # [areas / water / rails]
 strings.0049 = Површини, води и пруга
@@ -804,7 +804,7 @@ strings.0049 = Површини, води и пруга
 strings.0050 = Патишта
 
 # [building meshes on terrain]
-strings.0051 = Згради на релјефот
+strings.0051 = Поставување на зградите на теренот
 
 # [graph]
 strings.0052 = Сообраќајна мрежа
@@ -822,22 +822,22 @@ strings.0055 = Урбана опрема
 strings.0056 = Дрвја во паркови
 
 # [street trees, lamps, parked cars]
-strings.0057 = Улични дрвја, лампи и паркирани коли
+strings.0057 = Дрвореди, улични светилки и паркирани коли
 
 # [3D roads]
-strings.0058 = Патишта во 3D
+strings.0058 = Модели на патиштата
 
 # [ground rasters]
-strings.0059 = Растери на земјата
+strings.0059 = Подготовка на подлогата
 
 # [tree meshes]
 strings.0060 = Модели на дрвја
 
 # [lamp meshes]
-strings.0061 = Модели на лампи
+strings.0061 = Модели на уличните светилки
 
 # [chunk index: areas]
-strings.0062 = Индекс на делови
+strings.0062 = Поделба на градот на делови
 
 # [spawn point]
 strings.0063 = Почетна точка
@@ -846,10 +846,10 @@ strings.0063 = Почетна точка
 strings.0064 = Запишување
 
 # [write mesh blob]
-strings.0065 = Запишување на мрежите
+strings.0065 = Зачувување на моделите
 
 # [write world parts]
-strings.0066 = Запишување на деловите
+strings.0066 = Зачувување на деловите од градот
 
 # --- module level · data `WARN` (9 texts) ---
 # used in: ui.py > Loader._net_lines, ui.py > Loader.event
@@ -868,7 +868,7 @@ strings.0069 = Преземањето запре – менувам сервер
 strings.0070 = Серверот не одговара – пробувам друг.
 
 # [offline]
-strings.0071 = Нема интернет врска.
+strings.0071 = Нема интернет-врска.
 
 # [bad]
 strings.0072 = Добиен е неисправен одговор – повторувам.
@@ -895,7 +895,7 @@ strings.0077 = пауза
 # --- module level · data `NO_DATA` (1 texts) ---
 # used in: ui.py > Loader._net_lines
 
-strings.0078 = Нема повеќе нови податоци
+strings.0078 = Нема нови податоци веќе
 
 # --- module level · data `NOTE` (7 texts) ---
 # used in: ui.py > Loader.event
@@ -910,13 +910,13 @@ strings.0080 = Втор обид за деловите што не се през
 strings.0081 = Истече вкупното време – продолжувам со тоа што го имам.
 
 # [offline]
-strings.0082 = Нема интернет врска – продолжувам со податоците што ги имам.
+strings.0082 = Нема интернет-врска – продолжувам со податоците што ги имам.
 
 # [busy_other]
 strings.0083 = Веќе тече друго преземање. Се користат зачуваните податоци.
 
 # [pbf_cut]
-strings.0084 = Преземам цела држава – го издвојувам Скопје од мапата на државата...
+strings.0084 = Ја преземам мапата на целата држава за да го издвојам Скопје…
 
 # [unreachable]
 strings.0085 = Серверите не се достапни – продолжувам со тоа што го имам.
@@ -929,7 +929,7 @@ strings.0086 = Мапата е нецелосна. Играта ќе го кор
 # --- module level · data `FALLBACK_DEMO` (1 texts) ---
 # used in: main.py > ensure_world
 
-strings.0087 = Нема податоци за градот – се користи демо-град.
+strings.0087 = Се вчитува пробната мапа.
 
 # --- module level · data `CLOSE_TO_EXIT` (1 texts) ---
 # used in: ui.py > fatal_screen

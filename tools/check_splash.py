@@ -14,7 +14,7 @@ import strings as T, slang, ui   # noqa: E402
 
 bad = []
 def chk(where, s):
-    s = ui.mk(s)                          # the loader shows every string through ui.mk
+    s = re.sub(r"\{\w+\}", "", s)         # format placeholders are filled before drawing
     if isinstance(s, str) and LAT.search(s):
         bad.append((where, s))
 
@@ -36,7 +36,8 @@ import ast, glob   # noqa: E402
 all_labels = set(T.BUILD) | set(ui.MK_NOTE) | set(ui.MK_SUB)
 for f in glob.glob(os.path.join(ROOT, "tools", "*.py")):
     tree = ast.parse(open(f, encoding="utf-8-sig").read())
-    uses_progress = any(isinstance(n, ast.ImportFrom) and n.module == "progress" for n in ast.walk(tree))
+    uses_progress = any((isinstance(n, ast.ImportFrom) and n.module == "progress") or
+                        (isinstance(n, ast.Import) and any(a.name == "progress" for a in n.names)) for n in ast.walk(tree))
     name = os.path.basename(f)
 
     def label_arg(call, pos, keyword=None):
@@ -57,8 +58,8 @@ for f in glob.glob(os.path.join(ROOT, "tools", "*.py")):
         if not isinstance(n, ast.Call):
             continue
         nm = getattr(n.func, "id", getattr(n.func, "attr", ""))
-        if uses_progress and nm in ("phase", "Bar"):
-            value = label_arg(n, 0, "label")
+        if uses_progress and nm in ("phase", "Bar", "each"):
+            value = label_arg(n, 1 if nm == "each" else 0, "label")
             if value and value not in T.BUILD:
                 bad.append((name, f"no translation in strings.BUILD: {value!r}"))
         elif uses_progress and nm in ("span", "frac"):
@@ -91,7 +92,13 @@ for f in os.listdir(os.path.join(ROOT, "tools")):
 for m in re.finditer(r'loader\.(?:tick\([^,]+,\s*|say\()f?"([^"{]+)', srcs):
     if LAT.search(m[1]) and m[1] not in all_labels and not any(r.pattern.startswith('^' + m[1]) or r.match(m[1]) for r, _ in ui.MK_RE):
         bad.append(("main.py", f"note has no translation in ui.MK_NOTE: {m[1]!r}"))
-chk("mk() sample", "overpass-api.de refresh")
+for note, expected in (("chunk 3/40", "Вчитани делови 3/40"), ("12 / 90 MB", "12 од 90 МБ"),
+                       ("unknown step", "Обработка на податоците")):
+    if ui.Loader._tr(note) != expected:
+        bad.append((note, ui.Loader._tr(note)))
+for label in re.findall(r'progress\([^\n]*?, "([^"]+)"\)', open(os.path.join(ROOT, "src", "compounds.py"), encoding="utf-8").read()):
+    if label not in ui.MK_SUB:
+        bad.append(("compounds.py", label))
 if bad:
     for w, s in bad:
         print("LATIN:", w, "->", s)

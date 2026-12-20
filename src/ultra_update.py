@@ -29,7 +29,7 @@ def _matches(path, size, digest, stamps):
         return False
 
 
-def pending(root):
+def pending(root, progress=None):
     catalog = json.loads((root / "assets/ultra.json").read_bytes())
     cache = root / "data/cache/ultra-files.json"
     try:
@@ -39,13 +39,16 @@ def pending(root):
     except (OSError, ValueError):
         stamps = {}
     todo = []
-    for name, entry in catalog["buildings"].items():
+    buildings = catalog["buildings"]
+    for i, (name, entry) in enumerate(buildings.items(), 1):
         if not re.fullmatch(r"osm_[\w-]+", name):
             raise ValueError("Invalid Ultra folder")
         folder = root / "assets/buildings" / name
         if not (_matches(folder / "manifest.json", entry["metadata"], entry["manifest"], stamps)
                 and _matches(folder / (name + ".glb"), entry["bytes"], entry["glb"], stamps)):
             todo.append((name, entry))
+        if progress:
+            progress(i, len(buildings))
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(stamps))
     return catalog["commit"], todo

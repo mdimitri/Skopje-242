@@ -399,7 +399,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
         _panel(40, top, pw, ph)
         font.draw_text(L["players"], 55, top + 8, sz, GOLD, bold=True)
         for i, (pid, p) in enumerate(sorted(ses.players.items())):
-            y = top + 12 + sz * 1.6 * (i + 1)
+            y = top + 12 + sz * (1.6 + i * 1.9)
             rdy = bool(p.get("ready"))
             bxs = int(sz * 1.0)
             rl.draw_rectangle(52, int(y + sz * .05), bxs, bxs, rl.Color(30, 90, 45, 255) if rdy else rl.Color(40, 42, 56, 255))
@@ -412,13 +412,21 @@ def _room(prof, ses, music, cfg=None, aud=None):
             rl.draw_circle(int(cx_), int(y + sz / 2), sz // 2, rl.Color(*mp.COLORS[p["color"] % 4], 255))
             nx_ = int(cx_ + sz * .8)
             font.draw_text(p["name"] + ("  (домаќин)" if pid == 0 else ""), nx_, y - sz * .12, sz, GREEN if rdy else rl.WHITE, bold=(pid == ses.pid))
-            font.draw_text(L["ready"] if rdy else L["notready"], nx_, y + sz * .82, max(11, sz * 2 // 5), GREEN if rdy else RED)
+            isz_ = max(11, sz * 2 // 5)
+            line_y = y + sz * 1.18
+            ready_text = L["ready"] if rdy else L["notready"]
+            font.draw_text(ready_text, nx_, line_y, isz_, GREEN if rdy else RED)
             if pid in per:
-                ms, check = per[pid]
-                tag = ("%d ms" % round(ms)) if ms is not None else "… ms"
-                isz_ = max(11, sz * 2 // 5)
-                font.draw_text(tag + ("  Проверка " + check if check else ""), nx_ + sz * 5.2, y + sz * .82, isz_,
+                ms, check, (label, rgb) = per[pid]
+                tag = f"{round(ms)} мс" if ms is not None else "—"
+                x = nx_ + font.measure_text(ready_text, isz_) + 12
+                font.draw_text(label, x, line_y, isz_, rl.Color(*rgb, 255))
+                x += font.measure_text(label, isz_) + 7
+                font.draw_text(tag, x, line_y, isz_,
                                DIM if ms is None else (GOOD if ms < 80 else GOLD if ms < 160 else PINK))
+                if check:
+                    x += font.measure_text(tag, isz_) + 12
+                    font.draw_text("Проверка " + check, x, line_y, isz_, DIM)
             if v is None:
                 continue
             bx = 40 + pw - sz * 9.5
@@ -451,7 +459,7 @@ def _room(prof, ses, music, cfg=None, aud=None):
                     hear, them = ses.voice_report(pid)
                     vl += [("← " + p["name"], hear), ("→ " + p["name"], them)]
             isz = max(13, sz * 3 // 5)
-            vy = top + 12 + sz * 1.6 * (len(ses.players) + 1) + sz * .4
+            vy = top + 12 + sz * (2 + 1.9 * len(ses.players))
             for k, val in vl:
                 if vy > top + ph - sz * 2.6:
                     break

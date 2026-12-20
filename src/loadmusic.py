@@ -4,6 +4,7 @@ quiet so it never overpowers.  Fragments are decoded in a worker thread and play
 loading steps that block the main thread cannot make it stutter."""
 import os
 import random
+import re
 import tempfile
 import threading
 
@@ -16,6 +17,15 @@ import radio
 FRAG = (50.0, 110.0)          # seconds of one song before the "dial" moves to another
 LEVEL = 0.38                  # relative to the radio volume setting
 PINK = rl.Color(226, 32, 104, 255)
+
+
+def _track_title(path):
+    name = os.path.splitext(os.path.basename(path))[0].replace("_", " ")
+    # Bundled songs have genre tags, an export ID and sometimes a copy number.
+    name = re.sub(r"\s*(?:\([^()]*\)\s*)?\[[0-9a-f-]{36}\](?: \(\d+\))?$", "", name)
+    return {"Prazna stolica": "Празна столица", "Solzite vo čašata": "Солзите во чашата",
+            "Trni ja masata": "Тргни ја масата", "Seen во два и седумнаесет": "Видено во два и седумнаесет",
+            "Изгубени во Wi-Fi": "Изгубени во вајфај"}.get(name, name)
 
 
 def _crackle(n, sr, rng):
@@ -167,7 +177,7 @@ class LoadMusic:
             rl.set_sound_volume(snd, LEVEL * self.volume)
             rl.play_sound(snd)
             self.cur, self.pos = path, idx
-            self.title = os.path.splitext(os.path.basename(path))[0].replace("_", " ")
+            self.title = _track_title(path)
             self.want, self.paused = None, False
             self._prepare(self.files[(idx + 1) % len(self.files)])
         except Exception as e:  # noqa: BLE001
@@ -251,7 +261,7 @@ class LoadMusic:
     @property
     def display_title(self):
         if self.want is not None and self.files:
-            pending = os.path.splitext(os.path.basename(self.files[self.want]))[0].replace("_", " ")
+            pending = _track_title(self.files[self.want])
             return "… " + pending
         return self.title
 

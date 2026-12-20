@@ -110,7 +110,7 @@ def draw_players(sim, cam, sw, sh):
 
 
 def _draw_network(network, x, y, width):
-    history, window, ping = network
+    history, window, (ping, route) = network
     now = time.monotonic()
     start = now - window
     points = list(history)
@@ -144,10 +144,20 @@ def _draw_network(network, x, y, width):
         label = f"{arrow} {points[-1][i]:.1f}"
         font.draw_text(label, left if i == 1 else x + 63, y + 3, 12, rl.Color(*col, 255))
     dim = rl.Color(198, 214, 231, 224)
-    ping_text = "Ping —" if ping is None else f"Ping {round(ping)} ms"
-    for label, yy, size in (("KB/s", y + 3, 11), (f"{scale:g}", top - 4, 10), (ping_text, y + 49, 11)):
+    for label, yy, size in (("KB/s", y + 3, 11), (f"{scale:g}", top - 4, 10)):
         font.draw_text(label, right - font.measure_text(label, size), yy, size, dim)
-    font.draw_text(f"{window:g} s", left, y + 49, 11, dim)
+    limit = right
+    if route:
+        label, rgb = route
+        ping_text = f"{round(ping)} мс" if ping is not None else "—"
+        size = 11 if font.measure_text(label + "  " + ping_text, 11) <= right - left else 9
+        ping_x = right - font.measure_text(ping_text, size)
+        limit = ping_x - 6 - font.measure_text(label, size)
+        font.draw_text(label, limit, y + 49, size, rl.Color(*rgb, 255))
+        font.draw_text(ping_text, ping_x, y + 49, size, dim)
+    span = f"{window:g} с"
+    if left + font.measure_text(span, 11) + 6 <= limit:
+        font.draw_text(span, left, y + 49, 11, dim)
 
 
 def waypoint_screen_dir(cam, gx, gz):

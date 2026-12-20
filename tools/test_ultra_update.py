@@ -47,7 +47,9 @@ class Ultra(unittest.TestCase):
         self.model("first", "osm_a")
         self.model("first", "osm_b")
         pack_ultra.publish(self.root / "first")
-        first, todo = ultra_update.pending(self.root)
+        counts = []
+        first, todo = ultra_update.pending(self.root, lambda i, n: counts.append((i, n)))
+        self.assertEqual(counts, [(1, 2), (2, 2)])
         self.assertEqual(len(todo), 2)
         for name, entry in todo:
             data = self.git("show", first + ":" + name + ".zip")
@@ -77,11 +79,17 @@ class Ultra(unittest.TestCase):
         with patch.object(updater, "ROOT", str(self.root)), patch.object(updater, "rl") as rl, \
                 patch.object(updater, "_prompt", return_value=False) as prompt, patch.object(ultra_update, "_fetch") as fetch:
             rl.window_should_close.return_value = False
+            def wait(job, draw):
+                result = job()
+                draw()
+                return result
+            screen = []
             for _ in range(2):
-                updater.check_ultra(lambda job: job())
+                updater.check_ultra(wait, None, screen.append)
+            self.assertEqual(screen, ["Проверка на моделите „Ултра“ 1/1"] * 2)
             prompt.assert_called_once_with("", "", None, ultra=(1, size))
             with patch.object(updater, "GAME_VERSION", "next"):
-                updater.check_ultra(lambda job: job())
+                updater.check_ultra(wait, None, screen.append)
             self.assertEqual(prompt.call_count, 2)
             fetch.assert_not_called()
 

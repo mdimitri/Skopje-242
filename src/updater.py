@@ -436,13 +436,19 @@ def _prompt(local, remote, music=None, info=("", [], []), ultra=None):
     return False
 
 
-def check_ultra(wait, music=None):
+def check_ultra(wait, music, draw):
     import ultra_update
     root = Path(ROOT).resolve()
     skipped = root / "data/cache/ultra-skipped.txt"
     if not rl.is_window_ready() or rl.window_should_close():
         return
-    commit, todo = wait(lambda: ultra_update.pending(root))
+    status = "Ги проверувам моделите „Ултра“…"
+
+    def report(done, total):
+        nonlocal status
+        status = f"Проверка на моделите „Ултра“ {done}/{total}"
+
+    commit, todo = wait(lambda: ultra_update.pending(root, report), lambda: draw(status))
     marker = GAME_VERSION + " " + commit
     if not todo or (skipped.exists() and skipped.read_text() == marker):
         return
@@ -457,12 +463,16 @@ def check_ultra(wait, music=None):
         except Exception as exc:
             print(f"[ultra] download failed: {exc}")
 
-    worker = threading.Thread(target=run)
-    worker.start()
-    while worker.is_alive():
-        status = f'{progress["count"]} / {len(todo)}     {progress["done"] / 1e6:.2f} / {total / 1e6:.2f} МБ'
+    def draw_download():
+        font.poll_latch()
+        if rl.window_should_close():
+            raise SystemExit(0)
+        status = f'{progress["count"]} / {len(todo)}     {progress["done"] / 1e6:.2f} / {total / 1e6:.2f} МБ'.replace(".", ",")
         _screen([("Се преземаат моделите „Ултра“…", 30, rl.WHITE), (status, 20, rl.WHITE)],
                 progress["done"] / total, music)
+        font.clear_latch()
+
+    wait(run, draw_download)
     if progress["count"] < len(todo):
         until = rl.get_time() + 4
         while rl.get_time() < until and not rl.window_should_close():

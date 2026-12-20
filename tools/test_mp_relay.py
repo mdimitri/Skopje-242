@@ -52,6 +52,8 @@ game.pop("laddr")
 g.join(game)
 pump(4, lambda: g.state == "lobby")
 assert g.relayed
+assert all(s.hud_link()[1] == mp.RELAY for s in (h, g))
+assert h.link_info()[1][g.pid][2] == g.link_info()[1][0][2] == mp.RELAY
 assert h.link_info()[1][g.pid][1] == g.link_info()[1][0][1] != ""
 published = []
 publish = g.mqtt.publish_raw
@@ -122,6 +124,14 @@ h.start()
 pump(3, lambda: g.state == "playing", players=pair)
 addresses = (h.players[g.pid]["addr"], g._target)
 assert all(a[0] != "mqtt" for a in addresses)
+for s, addr in zip(pair, addresses):
+    peer = s.net.peers[addr]
+    assert s.hud_link()[1] == mp.DIRECT
+    assert next(iter(s.link_info()[1].values()))[2] == mp.DIRECT
+    saved = peer.last_rx
+    peer.last_rx -= 4
+    assert s.hud_link() == (None, mp.RECONNECTING)
+    peer.last_rx = saved
 
 class Gate:
     blocked = False
@@ -139,6 +149,7 @@ for s in pair:
     s.net.sock = Gate(s.net.sock)
 last = {}
 seen = set()
+mirrored = set()
 start = time.monotonic()
 frame = 0
 while time.monotonic() - start < 3:
@@ -148,6 +159,8 @@ while time.monotonic() - start < 3:
     for i, s in enumerate(pair):
         s.voice.mic_frame(tone, time.monotonic())
         s.net.send_unrel(addresses[i], str(frame).encode())
+        if s.hud_link()[1] == mp.RELAY:
+            mirrored.add(i)
         for kind, addr, body in s.update():
             if kind in ("voice", "unrel"):
                 assert addr == addresses[i] and (i, kind, body) not in seen
@@ -158,8 +171,10 @@ while time.monotonic() - start < 3:
                 assert elapsed - last[i, kind] < .45, (elapsed, i, kind, last)
     frame += 1
     time.sleep(.02)
+assert mirrored == {0, 1}
 for s in pair:
     assert s.state == "playing" and s.net.relay_msgs and not s._mirroring(time.monotonic())
+    assert s.hud_link()[1] == mp.DIRECT
     s.net.sock = s.net.sock.sock
     s.voice.ins = None
 g.leave()

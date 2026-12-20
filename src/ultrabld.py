@@ -176,6 +176,8 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
         t0 = time.perf_counter()
         read_start = .45
         results = {}
+        if progress:
+            progress(.1, f"Подготовка на згради „Ултра“ 0/{len(todo)}")
 
         def finished(job, result):
             results[job] = result
