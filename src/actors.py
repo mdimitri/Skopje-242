@@ -395,6 +395,28 @@ STEER_TWITCH_CUT = 0.35                                                    # pla
 CLUTCH_FLARE, CLUTCH_BITE, CLUTCH_SETTLE = 0.2, 0.24, 0.62               # clutch launch: revs flare (s), then the clutch bites (s); main.engine_pitch plays the same timing
 
 
+def _median_step(p, world, old_h, dx, dy):
+    """Stop a slow wheel entering a high divider. Existing ride/settle handles the climb at speed."""
+    if p.air or (dx == dy == 0 and p.h == old_h) or not getattr(world, "road_surface_tiles", None):
+        return False
+    # Minimum kinetic energy to climb the 29 cm step above asphalt.
+    if p.vx*p.vx + p.vy*p.vy >= 2 * world.G * .29:
+        return False
+    xf, xr, track = axles(p.kind)
+    c, s = math.cos(p.h), math.sin(p.h)
+    surface = world._road_surface_height
+    for u, v in ((xf, track), (xf, -track), (xr, track), (xr, -track)):
+        x, y = p.x + dx + c*u - s*v, p.y + dy + s*u + c*v
+        if surface(x, y) != 35:
+            continue
+        oc, os_ = math.cos(old_h), math.sin(old_h)
+        if surface(p.x + oc*u - os_*v, p.y + os_*u + oc*v) == 35:
+            continue
+        if p.az is None or abs(p.az - world.ground_y(x, y)) < .55:
+            return True
+    return False
+
+
 def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
     VMAX, ACC, STEER, GRIP, _M = vehicles.PERF[p.kind]
     VMAX = min(VMAX, vehicles.MAX_ROAD_SPEED)
@@ -418,6 +440,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
     elif artic:
         wb = vehicles.ARTIC_WB
     dmg = 1.0 if p.health > 35 else 0.7           # a wrecked engine is slower
+    old_h = p.h
     speed_before = math.hypot(p.vx, p.vy)
     fx, fy = math.cos(p.h), math.sin(p.h)
     old_vf = p.vx * fx + p.vy * fy
@@ -513,6 +536,9 @@ def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
         scale = speed_budget / speed_now
         vf, vl = vf * scale, vl * scale
     p.vx, p.vy = fx * vf + rx * vl, fy * vf + ry * vl
+    if _median_step(p, world, old_h, p.vx * dt, p.vy * dt):
+        p.h = old_h
+        p.vx = p.vy = 0.0
     p.x += p.vx * dt
     p.y += p.vy * dt
     if rig or artic:

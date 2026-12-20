@@ -15,6 +15,7 @@ import pyray as rl
 from gfx import disc, fill_tris, quad, rect_rot, seg
 import gl3d
 import grass
+import medians
 import surfacepack
 import treegen
 
@@ -365,7 +366,7 @@ PARTS = 4                        # chunks loading side by side (one waits for th
 TREES_FROM = 78                      # world format version from which tree meshes are made at runtime (tools/build_world.py VERSION)
 
 
-def _median_grass(world, pos, col):
+def _median_grass(world, pos, col, beds=None):
     """Only raised median tops: the same colours also occur on lower curbs and verges."""
     rgb = col[::3, :3]
     curb = (rgb[:, 0] == 200) & (rgb[:, 1] == 194) & (rgb[:, 2] == 178)
@@ -377,6 +378,8 @@ def _median_grass(world, pos, col):
         # RoadNet uses 6 cm for asphalt plus twice the 14.5 cm sidewalk rise.
         median = ids[(np.abs(lift - .35) < .005).all(axis=1)]
         if len(median):
+            if beds is not None:
+                beds.append(pos.reshape(-1, 3, 3)[median])
             col = col.copy()
             col.reshape(-1, 3, 4)[median, :, :3] = (94, 146, 72)
     return col
@@ -517,7 +520,7 @@ class Streamer:
         return True
 
     def _mesh_data(self, key, mat, off, n, lite):
-        """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy or None), or None when it is not drawn.
+        """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy, flowers), or None when it is not drawn.
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
         pos, uv, col = self.world.mesh_arrays(off, n)
@@ -531,8 +534,14 @@ class Streamer:
             return None, y0, y1                          # facade relief / clutter (src/archkit.py TIER): detail setting, far ring
         if self.world.broken or getattr(self.world, "broken_extra", None):
             pos = self.world.hide_broken(pos, ch.get("bb"))
+        flowers = None
         if mat == 3 and getattr(self.world, "roads3d", False):
-            col = _median_grass(self.world, pos, col)
+            beds = []
+            col = _median_grass(self.world, pos, col, beds)
+            if beds and not lite:
+                edging, flowers = medians.detail(self.world, key, beds[0])
+                if edging is not None:
+                    pos, uv, col = (np.concatenate(pair) for pair in zip((pos, uv, col), edging))
             # Candidate paint and asphalt use different triangulations on the terrain.
             # Keep the paint above local asphalt humps in already baked worlds too.
             paint = (col[:, 0] == 236) & (col[:, 1] == 233) & (col[:, 2] == 216)
@@ -551,7 +560,7 @@ class Streamer:
             if elev.any():
                 sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
                 shadow = (sp, np.zeros((len(sp), 2), dtype=np.float32), np.full((len(sp), 4), 255, dtype=np.uint8))
-        return (np.array(pos), np.array(uv), np.array(col), shadow), y0, y1       # copies: the disk pages are read here, not in the upload
+        return (np.array(pos), np.array(uv), np.array(col), shadow, flowers), y0, y1       # copies: the disk pages are read here, not in the upload
 
     def _load_meshes(self, key, lite=False, deadline=None):
         """Uploads a chunk's meshes one material at a time; past `deadline` (perf_counter) it stops and the next call
@@ -589,7 +598,11 @@ class Streamer:
             part[2], part[3] = min(part[2], y0), max(part[3], y1)
             if data is None:
                 continue
-            pos, uv, col, shadow = data
+            pos, uv, col, shadow, flowers = data
+            if flowers is not None and self.detail > 0:
+                fm = grass.flower_model(flowers)
+                if fm is not None:
+                    out[24] = fm
             m = gl3d.make_model(pos, uv, col)
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")

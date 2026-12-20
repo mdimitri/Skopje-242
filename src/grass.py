@@ -1,17 +1,17 @@
-"""Per-chunk static-VBO sprited 3D grass tufts (crossed cards, 8 varied tuft archetypes,
+"""Per-chunk static-VBO sprited 3D grass tufts (crossed cards, 16 varied tuft archetypes,
 distance-adaptive expansion + stochastic thinning, GPU wind sway, sun shadow & aerial perspective).
-Zero disk assets, 1-9 DrawMesh calls/frame."""
+Flower beds share the tuft atlas, wind, distance culling and lighting."""
 import math
 import numpy as np
-from PIL import Image, ImageDraw
 import pyray as rl
 import raylib as RL
 
 import gl3d
+import medians
 
 _state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade)
 _ident = None
-_VARIANTS = 8
+_VARIANTS = 16
 
 GRASS_VS = """#version 330
 in vec3 vertexPosition;
@@ -36,25 +36,18 @@ void main(){
   vec3 p = vertexPosition;
   float d = length(p.xz - camPos.xz);
   // Stochastic distance thinning: ~60% of tufts thin out smoothly past 28 m while survivors expand
-  float h = tuftHash(p.xz);
-  float maxDist = mix(fadeRange.x * 0.70, fadeRange.y, h);
-  if (d > maxDist) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    fragTexCoord = vec2(0.0);
-    fragColor = vec4(0.0);
-    wp = p;
-    tipK = 0.0;
-    return;
-  }
+  float h = tuftHash(vertexColor.rg * 255.0);
+  bool flower = vertexTexCoord.y < 0.875;
+  float maxDist = flower ? fadeRange.y : mix(fadeRange.x * 0.70, fadeRange.y, h);
   float tip = vertexColor.a;
   float fadeStart = maxDist * 0.70;
   float scale = 1.0 - smoothstep(fadeStart, maxDist, d);
 
   // Distance-adaptive expansion: surviving tufts widen & lift slightly at 18-72 m to cover distant meadows
-  float farK = smoothstep(18.0, 62.0, d) * scale;
-  float localU = fract(vertexTexCoord.x * 8.0) - 0.5;
+  float farK = flower ? 0.0 : smoothstep(18.0, 62.0, d) * scale;
+  float localU = fract(vertexTexCoord.x * 16.0) - 0.5;
   p += camRight * (localU * 0.82 * farK);
-  p.y += (0.24 * farK - (1.0 - scale) * 0.65) * tip;
+  p.y += flower ? -(1.0 - scale) * 0.72 : (0.24 * farK - (1.0 - scale) * 0.65) * tip;
 
   // Multi-frequency GPU wind wave sway on blade tips only
   float phase = time * 2.3 + p.x * 0.19 + p.z * 0.15 + h * 1.4;
@@ -65,7 +58,7 @@ void main(){
   fragTexCoord = vertexTexCoord;
   fragColor = vec4(vertexColor.rgb, scale);
   wp = p;
-  tipK = tip;
+  tipK = flower ? 0.55 + tip : tip;
   gl_Position = mvp * vec4(p, 1.0);
 }
 """
@@ -127,58 +120,8 @@ void main(){
 
 
 def _make_atlas():
-    """Generate a 1024x128 RGBA procedural atlas of 8 varied Balkan grass & meadow tuft archetypes."""
-    w_a, h_a = 128 * _VARIANTS, 128
-    img = Image.new("RGBA", (w_a, h_a), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(img)
-    rng = np.random.default_rng(77)
-
-    # (root_rgb, mid_rgb, tip_rgb, n_blades, h_range, w_range, lean_range, flowers)
-    archetypes = (
-        ((96, 118, 72), (144, 170, 102), (196, 212, 134), 24, (58, 114), (4.4, 7.6), (-28, 28), None),   # 0: lush meadow
-        ((104, 116, 74), (156, 172, 106), (212, 216, 140), 19, (76, 124), (3.8, 6.4), (-38, 38), None),  # 1: tall wild arched
-        ((118, 112, 76), (170, 160, 104), (222, 204, 136), 22, (52, 108), (4.2, 7.2), (-32, 32), None),  # 2: sun-baked dry olive
-        ((82, 112, 72), (126, 160, 98), (178, 202, 128), 26, (50, 102), (4.6, 8.2), (-24, 24), None),    # 3: deep shaded park clump
-        ((92, 122, 76), (138, 172, 106), (186, 208, 136), 28, (36, 74), (5.5, 9.5), (-22, 22), None),    # 4: low broad clover/herb
-        ((94, 116, 72), (144, 168, 102), (196, 210, 134), 22, (54, 110), (4.2, 7.0), (-30, 30), (242, 238, 190)),  # 5: meadow + white/cream buds
-        ((108, 114, 72), (158, 162, 102), (210, 198, 132), 16, (64, 120), (3.2, 5.4), (-44, 44), None),  # 6: wispy wind-bent grass
-        ((102, 114, 74), (152, 164, 104), (206, 204, 132), 23, (48, 108), (4.4, 7.4), (-30, 30), (236, 206, 112)),  # 7: mixed lush/dry + yellow buds
-    )
-    for v, (c_root, c_mid, c_tip, n_blades, h_rng, w_rng, l_rng, flower_col) in enumerate(archetypes):
-        x_off = v * 128
-        tip_pts = []
-        for _ in range(n_blades):
-            bx = x_off + float(rng.uniform(12, 116))
-            lean = float(rng.uniform(*l_rng))
-            h = float(rng.uniform(*h_rng))
-            w_base = float(rng.uniform(*w_rng))
-            segs = 6
-            pts_l, pts_r = [], []
-            for s in range(segs + 1):
-                t = s / segs
-                cx = bx + lean * (t * t)
-                cy = (h_a - 1) - h * t
-                hw = w_base * (1.0 - t * 0.90)
-                pts_l.append((cx - hw, cy))
-                pts_r.append((cx + hw, cy))
-            tip_pts.append(((pts_l[-1][0] + pts_r[-1][0]) * 0.5, pts_l[-1][1]))
-            for s in range(segs):
-                t = (s + 0.5) / segs
-                if t < 0.5:
-                    u = t * 2.0
-                    col = tuple(int(c_root[k] * (1.0 - u) + c_mid[k] * u) for k in range(3))
-                else:
-                    u = (t - 0.5) * 2.0
-                    col = tuple(int(c_mid[k] * (1.0 - u) + c_tip[k] * u) for k in range(3))
-                j = float(rng.uniform(0.84, 1.16))
-                col = tuple(max(0, min(255, int(c * j))) for c in col) + (255,)
-                dr.polygon([pts_l[s], pts_r[s], pts_r[s + 1], pts_l[s + 1]], fill=col)
-        if flower_col is not None:
-            for fx, fy in tip_pts[:4]:
-                r_f = float(rng.uniform(2.2, 3.6))
-                dr.ellipse([fx - r_f, fy - r_f, fx + r_f, fy + r_f], fill=flower_col + (255,))
-
-    arr = np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+    arr = medians.atlas()
+    h_a, w_a = arr.shape[:2]
     rimg = rl.Image(rl.ffi.from_buffer(arr), w_a, h_a, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     tex = rl.load_texture_from_image(rimg)
     rl.gen_texture_mipmaps(tex)
@@ -253,7 +196,7 @@ def build_chunk(world, key, rt, detail=2):
 
     inner_px = max(1, (iw - 2 * m_px) * (ih - 2 * m_px))
     cov = total_grass_px / float(inner_px)
-    max_tufts = 4800 if detail >= 2 else 2400
+    max_tufts = 7200 if detail >= 2 else 3600
     n_target = max(24, int(round(max_tufts * cov)))
     # Oversample slightly before road/asphalt/building filtering so grass areas keep full density
     n_pick = min(int(n_target * 1.45), total_grass_px)
@@ -316,6 +259,7 @@ def build_chunk(world, key, rt, detail=2):
             return None
         wx, wy, px, py = wx[keep_r], wy[keep_r], px[keep_r], py[keep_r]
 
+    near_wall = np.zeros(len(wx), dtype=bool)
     # 3. Exclude building footprints in this chunk (+0.8 m margin)
     ch = world.chunks.get(key)
     if ch and ch.get("b"):
@@ -323,15 +267,18 @@ def build_chunk(world, key, rt, detail=2):
         keep_b = np.ones(len(wx), dtype=bool)
         for bi in ch["b"]:
             x0b, y0b, x1b, y1b = B[bi]["bb"]
+            near_wall |= (wx >= x0b - 8) & (wx <= x1b + 8) & (wy >= y0b - 8) & (wy <= y1b + 8)
             keep_b &= ~((wx >= x0b - 0.8) & (wx <= x1b + 0.8) & (wy >= y0b - 0.8) & (wy <= y1b + 0.8))
         if not keep_b.any():
             return None
+        near_wall = near_wall[keep_b]
         wx, wy, px, py = wx[keep_b], wy[keep_b], px[keep_b], py[keep_b]
 
     # Trim to target count after filtering
     if len(wx) > n_target:
         wx, wy, px, py = wx[:n_target], wy[:n_target], px[:n_target], py[:n_target]
 
+    near_wall = near_wall[:len(wx)]
     if world.hilly:
         wh = world.th_v(wx, wy).astype(np.float32)
         wh_x = world.th_v(wx + 0.75, wy).astype(np.float32)
@@ -341,6 +288,7 @@ def build_chunk(world, key, rt, detail=2):
         if not ok_s.any():
             return None
         wx, wy, wh = wx[ok_s].astype(np.float32), wy[ok_s].astype(np.float32), wh[ok_s]
+        near_wall = near_wall[ok_s]
         px, py = px[ok_s], py[ok_s]
     else:
         wx = wx.astype(np.float32)
@@ -371,48 +319,48 @@ def build_chunk(world, key, rt, detail=2):
     # Wide natural size distribution: short trimmed lawn to wild tall clumps
     tw = (rng.uniform(0.72, 1.38, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
     th = (rng.uniform(0.26, 0.70, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
-    var = rng.integers(0, _VARIANTS, n).astype(np.float32)
+    # Mix meadow, seed stalks and broad leaves, with straw concentrated in drier patches.
+    row = rng.choice([0, 1, 3], n, p=[.52, .28, .20])
+    row[rng.random(n) < .35 * patch_dry**3] = 2
+    var = (row * 4 + rng.integers(0, 4, n)).astype(np.float32)
     card_ang = rng.uniform(0.36 * math.pi, 0.64 * math.pi, n).astype(np.float32)  # non-orthogonal crossing for organic look
 
-    pos = np.empty((n, 12, 3), dtype=np.float32)
-    uv = np.empty((n, 12, 2), dtype=np.float32)
-    col = np.empty((n, 12, 4), dtype=np.uint8)
+    # Cross one tuft in three. The other two use independent single planes at random angles.
+    # This gives 50% more roots for the same maximum triangle budget.
+    idx = np.r_[np.arange(n), np.arange(0, n, 3)]
+    a = yaw[idx]
+    a[n:] += card_ang[::3]
+    dx, dz = np.cos(a) * tw[idx], np.sin(a) * tw[idx]
+    lean = th[idx] * rng.uniform(-.22, .22, len(idx)).astype(np.float32)
+    sx, sz = -np.sin(a) * lean, np.cos(a) * lean
+    x, z = wx[idx], wy[idx]
+    root = (wh - .03 - th * np.where(row == 0, .15, .06))[idx]
+    top = (wh + th)[idx]
+    pos = np.stack(((x-dx, root, z-dz), (x+dx, root, z+dz),
+                    (x+dx+sx, top, z+dz+sz), (x-dx+sx, top, z-dz+sz)), 0).transpose(2, 0, 1)
+    uv = np.empty((len(idx), 4, 2), np.float32)
+    uv[:, :, 0] = (var[idx, None] + [.03, .97, .97, .03]) / _VARIANTS
+    uv[:, :, 1] = (medians.SHEETS + np.array([.99, .99, .01, .01])) / (medians.SHEETS + 1)
+    col = np.empty((len(idx), 4, 4), np.uint8)
+    tint = (np.column_stack((r8, g8, b8)).astype(np.uint16) + 230) // 2
+    col[:, :, :3] = tint[idx, None]
+    col[:, :, 3] = [0, 0, 255, 255]
+    arrays = tuple(a[:, medians.QUAD].reshape(-1, a.shape[-1]) for a in (pos.astype(np.float32), uv, col))
+    # Sample only approved grass positions. Prefer groups along garden walls and in enclosed lawns.
+    drift = np.sin(wx * .74 + np.cos(wy * .55)) + np.cos(wy * .89 - wx * .24)
+    chosen = np.flatnonzero(drift > np.where(near_wall, 1.05, 1.73))[:80 * detail]
+    if len(chosen):
+        roots = np.column_stack((wx[chosen], wh[chosen], wy[chosen]))
+        blooms = medians.cards(rng, roots, rng.uniform(.56, .94, (len(roots), 1)))
+        arrays = tuple(np.concatenate(pair) for pair in zip(arrays, blooms))
+    return flower_model(arrays)
 
-    step_u = 1.0 / _VARIANTS
-    u0 = var * step_u + 0.002
-    u1 = (var + 1.0) * step_u - 0.002
 
-    for card in range(2):
-        a = yaw + (card_ang if card == 1 else 0.0)
-        dx = np.cos(a) * tw
-        dz = np.sin(a) * tw
-        splay_k = rng.uniform(0.08, 0.24, n).astype(np.float32) * (1.0 if card == 0 else -1.0)
-        splay_x = -np.sin(a) * (th * splay_k)
-        splay_z = np.cos(a) * (th * splay_k)
-
-        b0 = card * 6
-        bl = np.stack([wx - dx, wh - 0.03, wy - dz], -1)
-        br = np.stack([wx + dx, wh - 0.03, wy + dz], -1)
-        tr = np.stack([wx + dx + splay_x, wh + th, wy + dz + splay_z], -1)
-        tl = np.stack([wx - dx + splay_x, wh + th, wy - dz + splay_z], -1)
-
-        pos[:, b0 + 0] = bl; pos[:, b0 + 1] = br; pos[:, b0 + 2] = tr
-        pos[:, b0 + 3] = bl; pos[:, b0 + 4] = tr; pos[:, b0 + 5] = tl
-
-        uv[:, b0 + 0, 0] = u0; uv[:, b0 + 0, 1] = 0.99
-        uv[:, b0 + 1, 0] = u1; uv[:, b0 + 1, 1] = 0.99
-        uv[:, b0 + 2, 0] = u1; uv[:, b0 + 2, 1] = 0.01
-        uv[:, b0 + 3, 0] = u0; uv[:, b0 + 3, 1] = 0.99
-        uv[:, b0 + 4, 0] = u1; uv[:, b0 + 4, 1] = 0.01
-        uv[:, b0 + 5, 0] = u0; uv[:, b0 + 5, 1] = 0.01
-
-        for vi, is_tip in ((0, 0), (1, 0), (2, 255), (3, 0), (4, 255), (5, 255)):
-            col[:, b0 + vi, 0] = r8
-            col[:, b0 + vi, 1] = g8
-            col[:, b0 + vi, 2] = b8
-            col[:, b0 + vi, 3] = is_tip
-
-    m = gl3d.make_model(pos.reshape(-1, 3), uv.reshape(-1, 2), col.reshape(-1, 4))
+def flower_model(arrays):
+    st = _ensure()
+    if not st:
+        return None
+    m = gl3d.make_model(*arrays)
     if m is not None:
         m.materials[0].shader = st[0]
         m.materials[0].maps[0].texture = st[1]
@@ -462,8 +410,10 @@ def draw(cam, streamer, world, t, detail=2, frustum=None):
     for gx in range(x0, x1 + 1):
         for gy in range(y0, y1 + 1):
             k_ = (gx, gy)
-            m = gmap.get(k_)
-            if m is not None:
+            chunk = streamer.meshes.get(k_)
+            for m in (gmap.get(k_), chunk[0].get(24) if chunk else None):
+                if m is None:
+                    continue
                 if fr_sphere is not None:
                     sp = gsph.get(k_)
                     if sp is not None and not fr_sphere(*sp):

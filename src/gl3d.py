@@ -4861,17 +4861,14 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
   }
   {
     float fadeb = 1.0 - smoothstep(35.0, 110.0, gl_FragCoord.z / gl_FragCoord.w);
-    // Small wildflower clusters anchored in world space, fading before they alias.
-    if (grass > 0.9 && distance(base.rgb, vec3(94,146,72)/255.0) < 0.002 && gl_FragCoord.w > 0.025) {
-      vec2 cell = wpos * 3.2;
-      vec3 seed = fract(vec3(floor(cell).xyx) * vec3(0.1031, 0.1030, 0.0973));
-      seed += dot(seed, seed.yzx + 33.33);
-      seed = fract((seed.xxy + seed.yzz) * seed.zyx);
-      vec2 p = fract(cell) - 0.27 - 0.46 * seed.xy;
-      float petals = min(length(p * vec2(0.55, 1.0)), length(p * vec2(1.0, 0.55)));
-      float bloom = (1.0 - smoothstep(0.07, 0.12, petals)) * smoothstep(0.025, 0.07, gl_FragCoord.w);
-      vec3 flower = mix(vec3(1.0,0.35,0.39), vec3(1.0,0.91,0.64), step(0.5, seed.z));
-      c = mix(c, flower, bloom * smoothstep(0.35, 0.55, grain.r));
+    // Median coping: shallow longitudinal grooves, a worn lip and joints between cast blocks.
+    if (fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01 && sw > .1) {
+      float u = fragTexCoord.x, v = fragTexCoord.y - 42.0;
+      float joint = smoothstep(.474, .496, abs(fract(u / 1.15) - .5));
+      float rib = smoothstep(.31, .48, abs(fract(v * 5.0) - .5));
+      float lip = smoothstep(.36, .50, abs(v - .5));
+      float close = 1.0 - smoothstep(.09, .42, fwidth(v));
+      c *= 1.0 + fadeb * (.19 * (grain.r - .5) - .42 * joint + close * (.16 * lip - .19 * rib));
     }
     float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     float flat_ = step(0.92, abs(nrm.y));
@@ -4941,16 +4938,23 @@ void main(){
   float fade = 1.0 - smoothstep(60.0, 160.0, gl_FragCoord.z / gl_FragCoord.w);   // detail only up close (far away it would shimmer)
   // Ultra meshes share the trim atlas. Their V encodes opaque paint or a numbered opening/fixture.
   bool ultra = fragTexCoord.y < -4096.0;
+  // Many GLBs supply only vertex colours for masonry. Match clay hues by ratio so
+  // the baked directional shade does not change the finish from one wall to the next.
+  vec3 paint = fragColor.rgb;
+  bool clay = wall > .5 && (!ultra || fragTexCoord.y > -4097.0) &&
+              paint.r > .25 && paint.g > .35 * paint.r && paint.g < .76 * paint.r &&
+              paint.b > .59 * paint.g && paint.b < 1.03 * paint.g;
   float wear = ultra ? (fragTexCoord.y < -4097.0 ? 0.0 : 0.25) : 1.0;
-  float bk = (colSpecular.b > 0.5 ? 1.0 : 0.5) * wear;
+  float bk = clay ? 1.0 : (colSpecular.b > 0.5 ? 1.0 : 0.5) * wear;
   float k = 1.0 + fade * (grit * 0.16 * bk - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14) * wear);
   vec3 c = base.rgb * k;
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
-  if ((generatedSurfaces == 1 && colSpecular.r < 0.5) || (generatedSurfaces == 2 && colSpecular.g < 0.5)) {
+  if ((clay && generatedSurfaces != 0) || (generatedSurfaces == 1 && colSpecular.r < 0.5) || (generatedSurfaces == 2 && colSpecular.g < 0.5)) {
     // The red component carries the atlas row. Dark window glass uses the original atlas.
     float family = round((generatedSurfaces == 2 ? colSpecular.g : colSpecular.r) * 255.0);
-    if (ultra && generatedSurfaces == 2) family = 20.0;  // expanded paint instead of trim metal
+    if (clay) family = 5.0;
+    else if (ultra && generatedSurfaces == 2) family = 20.0;
     vec2 uv = wp.xz;
     if (wall > 0.5) uv = vec2(dot(wp.xz, normalize(vec2(nrm.z, -nrm.x))), -wp.y);
     float mask = wall > 0.5 ? smoothstep(0.27, 0.53, l0) : 1.0;
@@ -4959,10 +4963,22 @@ void main(){
     c *= mix(vec3(1.0), material.rgb * 2.0, bk);
   }
   {
+    // Running bond at architectural scale, also visible with the optional packs disabled.
+    float mortar = 0.0;
+    if (clay && fade > 0.0) {
+      vec2 brick = vec2(dot(wp.xz, normalize(vec2(nrm.z, -nrm.x))), wp.y) / vec2(.255, .082);
+      vec2 aa = max(fwidth(brick), vec2(.001));
+      brick.x += .5 * mod(floor(brick.y), 2.0);
+      vec2 d = .5 - abs(fract(brick) - .5);
+      vec2 joint = 1.0 - smoothstep(vec2(.019,.062) - aa * .5, vec2(.019,.062) + aa * .5, d);
+      mortar = max(joint.x, joint.y) * fade * (1.0 - smoothstep(.35, 1.2, aa.y));
+      c *= 1.0 + (hh(floor(brick)) - .5) * .19 * fade * (1.0 - smoothstep(.4, 1.2, aa.y));
+      c = mix(c, vec3(.96,.88,.76) * paint.r, mortar * .72);
+    }
     // normal map from the facade texture: dark mortar / frames / sills sit low, glazing is smooth and glossy, plaster and brick chalky
     float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
     float glass = (1.0 - smoothstep(0.16, 0.30, l0)) * wall;                              // dark glazing
-    float hb = l0 + 0.5 * grit * 0.16;
+    float hb = l0 + 0.5 * grit * 0.16 - .07 * mortar;
     vec3 nb = bumpN(wp, nrm, hb, 0.45 * bk * (1.0 - glass));
     if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump * bk);
     float rough = mix(0.88, 0.22, glass);

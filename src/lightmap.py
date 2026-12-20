@@ -17,7 +17,7 @@ LIFT = 0.18                      # metres above the ground: just above the 0.16 
 WIN_R = 150.0                    # windows glow within this distance of the view centre (top-down); STREET_WIN_R in street view
 STREET_WIN_R = 300.0             # the street view sees far down the street: all those facades get lit windows too
 BUILDING_WIN_R = 2600.0          # full meshes and captured building LODs share one night-light fade
-SKIP_MATS = (3, 6, 20, 21, 22, 23)              # trees (leaf sprites are dark green: they glowed as windows), road surface meshes, shadow proxies and graffiti decals have no windows (the decal's transparent texels would glow as a lit pane)
+SKIP_MATS = (3, 6, 20, 21, 22, 23, 24)              # trees (leaf sprites are dark green: they glowed as windows), road surface meshes, shadow proxies and graffiti decals have no windows (the decal's transparent texels would glow as a lit pane)
 
 def window_fraction(hour):
     """Evening peak, quiet hours after midnight and a smaller pre-dawn rise."""
