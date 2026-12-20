@@ -223,7 +223,13 @@ gs.exit_car() if gs.mode == "car" else None
 gw = gs.walker; gw.x, gw.y = actors.door_point(pb[0], 0.4); gw.lx, gw.ly = gw.x, gw.y
 gs.money = 100
 gs.bodies[:] = [b for b in gs.bodies if b is pb[0] or getattr(b, "puppet", False) or math.hypot(b.x - pb[0].x, b.y - pb[0].y) > 8]   # the car I stole earlier stands about: not what this step boards
-frames(3)   # let the authority refresh its interest region after this test teleport
+# A teleport beyond REGION_EDGE rebuilds the guest's replicas on the next snapshots.
+for _ in range(20):
+    frames(1)
+    pb = [b for b in gs.bodies if getattr(b, "puppet", False) and getattr(b, "bus_line", None)]
+    if pb and gs.client:
+        break
+assert pb and gs.client
 assert gs.try_enter() is True
 frames(40)
 print("6f riding: guest riding puppet bus %s, mode %s; host sees guest drawn: body %s foot %s" % (gs.riding is not None, gs.mode, hg.remote[1].get("body"), 1 in hs.remote_foot))

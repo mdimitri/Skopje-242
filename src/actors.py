@@ -6288,7 +6288,7 @@ class Sim:
         self.jack = None                     # carjack in progress (see _start_jack)
         self.esc = None                      # fire-escape ride in progress (escride.py)
         self.esc_prompt = ""
-        self.riding = None                   # the city bus you ride as a passenger (Ctrl takes it over)
+        self.riding = None                   # city bus or another player's vehicle
         self.train_ride = None               # the trains.Train you ride on foot (F at a station boards / gets off)
         self.shots = projectiles.Projectiles(self)
         import chaos
@@ -6887,8 +6887,18 @@ class Sim:
         for b in self.bodies:
             if not b.alive or b.burn > 0.5 or getattr(b, "locked", False):
                 continue
+            if getattr(b, "pid", None) is not None:
+                if b.kind in vehicles.BIKES or b.kind in vehicles.FLY:
+                    continue
+                dx, dy = wk.x - b.x, wk.y - b.y
+                along = dx * math.cos(b.h) + dy * math.sin(b.h)
+                across = abs(dy * math.cos(b.h) - dx * math.sin(b.h))
+                d = math.hypot(max(0, -along - vehicles.HALF_L[b.kind]), max(0, across - CIRC[b.kind][1]))
+                if along < vehicles.HALF_L[b.kind] and d < 1.65 and d < bd and (b.az is None or wk.az is None or abs(wk.az - b.az) < 2):
+                    best, bd, kind = b, d, "passenger"
+                continue
             if getattr(b, "remote", False) and getattr(b, "drop_pid", None) is None and not (getattr(b, "puppet", False) and getattr(b, "bus_line", None)):
-                continue                                           # another player's occupied car, or a host puppet: not for the taking
+                continue                                           # host puppet
             d = reach(b, wk.x, wk.y)
             if d < 2.5 and d < bd:
                 best, bd, kind = b, d, "body"
@@ -6905,6 +6915,12 @@ class Sim:
             return False
         if getattr(self, "jack", None) is not None:
             return False
+        if kind == "passenger":
+            self.weapon, self.guns = wk.weapon, wk.guns
+            self.riding = self.car = best
+            self.mode, self.walker = "car", None
+            self.ev("door_shut", body=best)
+            return True
         if kind == "rider":
             p = best
             p.mode, p.t, p.v, p.vx, p.vy = "svc", 999.0, 0.0, 0.0, 0.0      # brakes: the hero walks up and drags them off
@@ -7101,9 +7117,17 @@ class Sim:
     def take_bus(self):
         """Ctrl while riding: throw the driver out and drive the bus yourself."""
         b = self.riding
-        self.riding = None
-        if b is None:
+        if b is None or getattr(b, "pid", None) is not None:
             return
+        if getattr(self, "mp_bus_control", False):
+            b.take_until = self.sim_t + 0.25
+            return
+        self._drive_bus(b)
+
+    def _drive_bus(self, b):
+        self.riding = None
+        b.remote = b.puppet = False
+        b.bus_line = None
         if getattr(self, "transit", None) is not None:
             self.transit.buses = [bus for bus in self.transit.buses if bus.body is not b]
         dx_, dy_ = door_point(b, 1.4)
@@ -7152,6 +7176,7 @@ class Sim:
         b = self.car
         if getattr(self, "riding", None) is not None:              # get off the bus; it carries on along its line
             self.riding = None
+            b.take_until = 0.0
             b.susp = None
             x, y = door_point(b, 1.0, -1)
             self.walker = Walker(x, y, b.h)
@@ -7297,10 +7322,12 @@ class Sim:
         rails = [rail for unit in getattr(getattr(self, "wanted", None), "units", ()) for rail in unit.barricades]
         if self.mode == "car" and getattr(self, "riding", None) is not None:
             if self.riding not in self.bodies or not self.riding.alive:
-                self.riding = None
+                self.exit_car()
             elif inp.get("attack"):
                 self.take_bus()
-        if self.mode == "car":
+        if self.mode == "car" and getattr(self.riding, "pid", None) is not None:
+            pass  # Only the driver simulates this car.
+        elif self.mode == "car":
             c = self.car
             ride = getattr(self, "riding", None) is not None
             if c.kind == vehicles.BTR and not ride:

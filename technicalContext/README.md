@@ -270,6 +270,8 @@ Follow the documented asset provenance and mix standards in `docs/SOUND_LIBRARY.
 
 Multiplayer uses `vehicles.MP_COLORS` for lobby colours and paint codes 56–59. `mpgame.Game` paints the starter car and vehicles the player drives. The existing colour byte replicates the paint. `render.Renderer._actors` draws a soft glow from the remote roster in `sim.mp_view` for walkers and vehicles.
 
+In multiplayer, `Sim.try_enter` lets passengers share a remote driver's body from either side or behind. Only the driver simulates it. In car mode the PLAYER weapon byte carries the driver's door opening. City bus riders instead send the bus wire ID in the weapon and attack bytes. The traffic authority orders riders by first observed boarding and grants takeover to the earliest remaining rider via reliable `bus_driver`. Run `tools/test_mpgame3.py <world_dir>` for four-player rides and takeover.
+
 Check multiplayer menu wording in `src/lobby.py`, connection messages in `src/mp.py` and `src/discovery.py`, and microphone diagnostics in `src/voice.py`.
 
 Protocol v2 uses PyNaCl (installed by `tools/setup.ps1`). Each `mpnet.Peer` exchanges fresh public keys with libsodium crypto_kx and uses directional XChaCha20-Poly1305 keys with a shared replay window across UDP and relay copies for each direction. Only probes and public keys are clear on the game transport. Discovery metadata remains public and the host can read data it forwards. For peer authentication compare the lobby verification codes over a separate trusted channel. Older clients must update and regenerate invitations.

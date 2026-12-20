@@ -5,7 +5,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import mp, mpgame, mpprofile
 mp.net.ensure_firewall = lambda: None
 from world import World
-from actors import Sim
+from actors import Sim, Body, door_point
+import vehicles
 
 world = World(sys.argv[1], lambda f, note="": None)
 names = ["Домаќин", "Гостин1", "Гостин2", "Гостин3"]
@@ -76,4 +77,49 @@ other = games[2].peds.get(wid, {}).get("obj")
 print("ped: host hp %.0f mode %s, guest2 sees mode %s" % (real.hp, real.mode, other.mode if other else None))
 assert real.hp < 40 or real.mode != "walk"
 assert other is not None and other.mode == real.mode
+# One guest drives, the other three enter from both sides and behind.
+car = Body(hx + 14, hy, 0)
+g1s.bodies.append(car)
+g1s._board(car)
+car.door = 0.6
+frames(15)
+for i, (along, side) in zip((0, 2, 3), ((0, -1.6), (0, 1.6), (-vehicles.HALF_L[car.kind] - 0.8, 0))):
+    s = sims[i]
+    b = games[i].remote[1]["body"]
+    assert abs(b.door - 0.6) < 0.01
+    s.walker.x, s.walker.y, s.walker.az = b.x + along, b.y + side, b.az
+    assert s.try_enter() and s.riding is b
+    s.take_bus()
+    assert s.riding is b and not b.player_car
+car.door = 0
+car.x += 8
+frames(30)
+for i in (0, 2, 3):
+    b = sims[i].riding
+    assert b is games[i].remote[1]["body"] and not b.door and abs(b.x - car.x) < 1
+    assert sum(r["body"] is not None for r in games[i].remote.values()) == 1
+hs.exit_car()
+frames(8)
+assert g1s.car is car and g2s.riding is not None
+g1s.exit_car()
+frames(12)
+assert all(s.mode == "foot" for s in sims)
+
+bus = Body(hx + 32, hy, 0, vehicles.BUS)
+bus.bus_line, bus.ctl, bus.empty = "T1", (0, 0, True), False
+hs.bodies.append(bus)
+frames(20)
+for i in (2, 1):
+    s = sims[i]
+    b = games[i].bods[games[0]._wid(bus)]["obj"]
+    s.walker.x, s.walker.y = door_point(b, 0.4)
+    assert s.try_enter() and s.riding is b
+    frames(12)
+g1s.take_bus()
+frames(12)
+assert g1s.riding is not None and bus in hs.bodies
+g2s.take_bus()
+frames(30)
+assert g2s.riding is None and g2s.car.player_car and not g2s.car.remote
+assert bus not in hs.bodies and g1s.riding is games[1].remote[2]["body"] and g1s.riding is not None
 print("OK 4 players")

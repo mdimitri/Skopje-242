@@ -27,6 +27,7 @@ REGION_TIMEOUT = 0.9                            # resume local simulation before
 REGION_EDGE = R_PEDS / 2                         # stay local if the authority's coverage is too far behind our position
 PUPPET_TIMEOUT = 2.0                            # one lost chunk must not erase all its entities
 ALL = 255
+PASSENGER, TRANSIT, TAKE_BUS = 32, 8, 16  # car-mode PLAYER flags
 K_PLAYER, K_CARS, K_PEDS, K_BODIES, K_WORLD, K_REGION = 1, 2, 3, 4, 5, 6
 REGION_KINDS = (K_CARS, K_PEDS, K_BODIES)
 HDR = struct.Struct("!BIBBB")
@@ -102,6 +103,9 @@ class Game:
         self.pid = session.pid
         sim.client = False
         sim.remote_foot = {}
+        self.bus_riders = {}
+        self.pending_bus = None
+        sim.mp_bus_control = True
         self._paint_car()
         self.tick = 0
         self.t_state = self.t_snap = 0.0
@@ -137,10 +141,18 @@ class Game:
         s = self.sim
         if s.mode == "car" and s.car is not None:
             b = s.car
-            flags = ((32 if getattr(s, "riding", None) is not None else 0) | _signal_bits(b.indicator)
+            flags = ((PASSENGER if getattr(s, "riding", None) is not None else 0) | _signal_bits(b.indicator)
                      | (2 if getattr(b, "siren", False) else 0) | (4 if b.honk_t > 1.0 else 0))
+            # Reuse the two foot-only weapon/attack bytes for the door or transit bus ID.
+            wi, atk = _clampb(b.door * 255), 0
+            if flags & PASSENGER and getattr(b, "pid", None) is None:
+                flags |= TRANSIT
+                if self._wants_bus(b):
+                    flags |= TAKE_BUS
+                wid = b.bus_wid if getattr(b, "puppet", False) else self._wid(b)
+                wi, atk = divmod(wid, 256)
             return PLAYER.pack(self.pid, flags, _clampb(b.kind), _clampb(b.color), b.x, b.y, b.h, b.vx, b.vy,
-                               b.az if b.az is not None else 0.0, b.wheel, _clampb(b.health), 0, 0, _clampb(getattr(s, "lik", 0)), max(0, int(s.money)))
+                               b.az if b.az is not None else 0.0, b.wheel, _clampb(b.health), wi, atk, _clampb(getattr(s, "lik", 0)), max(0, int(s.money)))
         wk = s.walker
         wi = WLIST.index(wk.weapon) if wk.weapon in WLIST else 0
         fl = 1 | (2 if wk.health <= 0 else 0) | (4 if wk.speed > 6.0 else 0) | (8 if wk.moving else 0)
@@ -250,6 +262,7 @@ class Game:
             self._view()
         if ses.state == "closed" and not self.over:                 # the host left / the line dropped: carry on alone, nothing frozen
             self.over = True
+            s.mp_bus_control = False
             if ses.net is not None:
                 ses.net.stop_heartbeat()
             for pid in list(self.remote):
@@ -265,6 +278,7 @@ class Game:
             self.auth = {pid: pid for pid in ses.players}          # everybody starts on his own
         self._paint_car()
         self._pvp(s)
+        self._bus_update()
         self._shared(s)
         self._props(s)
         self.tick = (self.tick + 1) & 0xFFFFFFFF
@@ -348,6 +362,64 @@ class Game:
             net.broadcast_rel(obj, skip=skip)
         else:
             net.send_rel(self.ses._target, obj)
+
+    def _wants_bus(self, b):
+        return self.sim.sim_t < getattr(b, "take_until", 0.0)
+
+    def _bus_update(self):
+        s = self.sim
+        if s.client:
+            return
+        # The traffic authority orders riders by first observed boarding, per bus.
+        aboard, requests = {}, set()
+        b = s.riding
+        if b is not None and getattr(b, "bus_line", None):
+            aboard[self.pid] = self._wid(b)
+            if self._wants_bus(b):
+                requests.add(self.pid)
+        for pid in self._followers():
+            r = self.remote[pid]
+            if r["flags"] & PASSENGER and r["flags"] & TRANSIT:
+                aboard[pid] = r["wi"] * 256 + r["atk"]
+                if r["flags"] & TAKE_BUS:
+                    requests.add(pid)
+        for pid, wid in list(self.bus_riders.items()):
+            if aboard.get(pid) != wid:
+                del self.bus_riders[pid]
+        self.bus_riders.update(aboard)
+        seen = set()
+        for pid, wid in self.bus_riders.items():
+            if wid in seen:
+                continue
+            seen.add(wid)
+            b = self.byid.get(wid)
+            if pid in requests and b in s.bodies and getattr(b, "bus_line", None):
+                msg = {"t": "bus_driver", "authority": self.pid, "i": wid, "p": pid}
+                self._bcast(msg)
+                self._bus_driver(msg)
+
+    def _bus_driver(self, m):
+        s, wid, pid = self.sim, m["i"], m["p"]
+        if m["authority"] != self.auth.get(self.pid, self.pid):
+            return
+        if s.client:
+            b = self.bods.pop(wid, {}).get("obj")
+            if getattr(s.riding, "bus_wid", None) == wid:
+                b = s.riding
+        else:
+            b = self.byid.get(wid)
+        if b is None or not getattr(b, "bus_line", None):
+            return
+        if pid == self.pid and s.riding is b:
+            s._drive_bus(b)
+        else:
+            if b in s.bodies:
+                s.bodies.remove(b)
+            if s.riding is b:
+                # The driver's first movement snapshot may arrive after the grant.
+                b.remote, b.puppet, b.bus_line, b.pid = True, False, None, pid
+                s.bodies.append(b)
+                self.pending_bus = (b, self.now)
 
     def _shared(self, s):
         new = set(s.gone) - self._gone_seen
@@ -476,6 +548,13 @@ class Game:
 
     def _rel(self, m, addr=None):
         t = m.get("t")
+        if t == "bus_driver":
+            if not all(isinstance(m.get(k), int) for k in ("authority", "p", "i")):
+                return
+            if self.host and self.ses.players.get(m["authority"], {}).get("addr") != addr:
+                return
+            if self.auth.get(m["p"]) != m["authority"]:
+                return
         if m.get("all") and self.host and addr is not None:
             self.ses.net.broadcast_rel(m, skip=addr)                 # for everybody: pass it on
         to = m.get("to")
@@ -484,7 +563,9 @@ class Game:
                 self._route(to, m)
             return
         s = self.sim
-        if t == "gone":
+        if t == "bus_driver":
+            self._bus_driver(m)
+        elif t == "gone":
             i = m.get("i")
             if isinstance(i, int):
                 s.gone.add(i)
@@ -862,6 +943,8 @@ class Game:
     def _drop_remote(self, pid):
         r = self.remote.pop(pid, None)
         self.addr.pop(pid, None)
+        if getattr(self.sim.riding, "pid", None) == pid:
+            self.sim.exit_car()
         if r and r.get("body") is not None and r["body"] in self.sim.bodies:
             self.sim.bodies.remove(r["body"])
         self.sim.remote_foot.pop(pid, None)
@@ -875,7 +958,7 @@ class Game:
                 continue
             _motion(r, r["tx"], r["ty"], r["th"], r["vx"], r["vy"], self.now, k)
             fl = r["flags"]
-            if fl & 32:                                                 # riding a bus: nothing to draw (the bus is drawn anyway)
+            if fl & PASSENGER:                                          # the vehicle is already drawn
                 if r.get("body") is not None:
                     if r["body"] in s.bodies:
                         s.bodies.remove(r["body"])
@@ -911,6 +994,7 @@ class Game:
                 b.x, b.y, b.h, b.vx, b.vy, b.wheel = r["x"], r["y"], r["h"], r["vx"], r["vy"], r["aux"]
                 if b.color != r["color"]:
                     b.color, b.dirty = r["color"], True
+                b.door = r["wi"] / 255.0
                 b.indicator = _signal_side(fl)
                 b.siren = bool(fl & 2)
                 if fl & 4 and not r.get("honk_prev"):                  # he just pressed the horn: this PC hears it
@@ -921,6 +1005,18 @@ class Game:
                 b.az = r["z"] or None
                 b.set_health(float(r["hp"]))
                 b.w = 0.0
+
+        if self.pending_bus:
+            old, start = self.pending_bus
+            driver = self.remote.get(old.pid, {}).get("body")
+            if driver is not None or self.now - start > 2 or s.riding is not old:
+                self.pending_bus = None
+                if old in s.bodies:
+                    s.bodies.remove(old)
+                if s.riding is old and driver is not None:
+                    s.riding = s.car = driver
+        if s.riding is not None and s.riding not in s.bodies:
+            s.exit_car()
 
     # ------------------------------------------------------------------ guest: puppets for NPCs
     def _apply_puppets(self, dt):
@@ -980,6 +1076,7 @@ class Game:
             b = e["obj"]
             if b is None:
                 b = e["obj"] = actors.Body(t[3], t[4], t[5], t[1] % len(vehicles.HALF_L), t[2])
+                b.bus_wid = t[0]
                 b.remote = b.puppet = True
                 b.empty = False
             _motion(e, t[3], t[4], t[5], math.cos(t[5]) * t[7], math.sin(t[5]) * t[7], self.now, k)

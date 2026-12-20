@@ -73,10 +73,14 @@ def draw_players(sim, cam, sw, sh):
         return
     fx, fy = sim.focus()[:2]
     for q in mpv["players"]:
-        sp = rl.get_world_to_screen(rl.Vector3(q["x"], sim.w.ground_y(q["x"], q["y"]) + 2.6, q["y"]), cam)
+        height = (q.get("z") or sim.w.ground_y(q["x"], q["y"])) + 2.6
+        eye, target = cam.position, cam.target
+        front = ((q["x"] - eye.x) * (target.x - eye.x) + (height - eye.y) * (target.y - eye.y)
+                 + (q["y"] - eye.z) * (target.z - eye.z)) > 0
+        sp = rl.get_world_to_screen(rl.Vector3(q["x"], height, q["y"]), cam) if front else None
         col = rl.Color(*q["color"], 255)
         d = math.hypot(q["x"] - fx, q["y"] - fy)
-        if 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30:
+        if front and 30 < sp.x < sw - 30 and 30 < sp.y < sh - 30:
             wpx = font.measure_text(q["name"], 20, True)
             rl.draw_rectangle_rounded(rl.Rectangle(sp.x - wpx / 2 - 8, sp.y - 24, wpx + 16, 26), 0.35, 5, rl.Color(10, 10, 14, 170))
             font.draw_text(q["name"], int(sp.x - wpx / 2), int(sp.y - 22), 20, col, bold=True)
@@ -89,9 +93,12 @@ def draw_players(sim, cam, sw, sh):
                     rl.draw_circle_lines(int(bx), int(by), rr, rl.Color(90, 220, 110, int(180 * (1 - (k + ph) / 2))))
             continue
         cx, cy = sw / 2, sh / 2
-        dx, dy = sp.x - cx, sp.y - cy
-        if not (math.isfinite(dx) and math.isfinite(dy)) or (dx == 0 and dy == 0):
-            dx, dy = q["x"] - fx, q["y"] - fy
+        dx, dy = waypoint_screen_dir(cam, q["x"] - fx, q["y"] - fy)
+        if eye.y <= target.y and (eye.x != target.x or eye.z != target.z):
+            # A level or upward camera collapses or reverses the ground projection.
+            vx, vz = target.x - eye.x, target.z - eye.z
+            gx, gz = q["x"] - fx, q["y"] - fy
+            dx, dy = vx * gz - vz * gx, -vx * gx - vz * gz
         a = math.atan2(dy, dx)
         k = min((sw / 2 - 50) / (abs(math.cos(a)) + 1e-6), (sh / 2 - 50) / (abs(math.sin(a)) + 1e-6))
         ax, ay = cx + math.cos(a) * k, cy + math.sin(a) * k
@@ -870,8 +877,11 @@ class Hud:
                 if not inside(qx, qy):                                                  # off the minimap: pinned to its rim
                     d = math.hypot(qx - mcx, qy - mcy) or 1.0
                     qx, qy = mcx + (qx - mcx) / d * (mr - 6), mcy + (qy - mcy) / d * (mr - 6)
-                rl.draw_circle_v(rl.Vector2(qx, qy), 6, rl.WHITE)
-                rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(*q["color"], 255))
+                pulse = (time.monotonic() % 1.2) / 1.2
+                center = rl.Vector2(qx, qy)
+                rl.draw_ring(center, 6 + 7 * pulse, 8 + 7 * pulse, 0, 360, 32, rl.Color(*q["color"], int(210 * (1 - pulse))))
+                rl.draw_circle_v(center, 6, rl.WHITE)
+                rl.draw_circle_v(center, 4.5, rl.Color(*q["color"], 255))
             if self.wp:                                                                 # waypoint, pinned to the rim when off the minimap
                 qx, qy = to_mm(*self.wp)
                 if not inside(qx, qy):
