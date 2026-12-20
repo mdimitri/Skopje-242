@@ -2,6 +2,8 @@
 
 Each `<key>.jpg` shows the Wikimedia Commons photo its model was made from (some were cropped).
 
+Some embedded headlamp textures in `cars` and `cars_ultra` use reflector details from these photos. The crops have been resized, recolored or combined with lens patterns. Each adapted photo detail retains the source photo's license listed below.
+
 | model | photo | author | licence |
 |---|---|---|---|
 | ambulance | [File:XE33550 (Falck) (12.05.20) Balancer (38244430821).jpg](https://commons.wikimedia.org/wiki/File:XE33550_(Falck)_(12.05.20)_Balancer_(38244430821).jpg) | Lav Ulv from Viby J, Denmark | CC BY 2.0 |

@@ -235,7 +235,9 @@
   "lamp_texture": true
  },
  "Range Rover Ortak": {
-  "key": "range_rover"
+  "key": "range_rover",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Policiska Skoda": {
   "key": "skoda_octavia_taxi",
@@ -253,49 +255,75 @@
   "lamp_texture": true
  },
  "Pozharna": {
-  "key": "fire_truck"
+  "key": "fire_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Smetar Kamion": {
-  "key": "garbage_truck"
+  "key": "garbage_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Betonjerka": {
-  "key": "concrete_mixer"
+  "key": "concrete_mixer",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Pajak Vlechna Sluzhba": {
-  "key": "tow_truck"
+  "key": "tow_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Burek Dostava": {
-  "key": "delivery_van_burek"
+  "key": "delivery_van_burek",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Makedonska Posta": {
-  "key": "post_van"
+  "key": "post_van",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Traktor IMT": {
-  "key": "tractor_imt"
+  "key": "tractor_imt",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Svadbarska Limuzina": {
-  "key": "limousine"
+  "key": "limousine",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Avtobus Skopje-Ohrid": {
-  "key": "coach_bus"
+  "key": "coach_bus",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Sladoled Kombe": {
   "key": "ice_cream_van"
  },
  "Golf Petka TDI": {
-  "key": "vw_golf_mk5"
+  "key": "vw_golf_mk5",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Golf Shestka Uvezen": {
-  "key": "vw_golf_mk6"
+  "key": "vw_golf_mk6",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Passat B5 Karavan": {
   "key": "vw_passat_b5_wagon"
  },
  "Passat B6 TDI": {
-  "key": "vw_passat_b6"
+  "key": "vw_passat_b6",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Audi A4 Avant Shvajcarska": {
-  "key": "audi_a4_avant"
+  "key": "audi_a4_avant",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Audi A6 Nemachka": {
   "key": "audi_a6"
