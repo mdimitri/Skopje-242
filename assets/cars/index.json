@@ -300,7 +300,9 @@
   "lamp_texture": true
  },
  "Sladoled Kombe": {
-  "key": "ice_cream_van"
+  "key": "ice_cream_van",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Golf Petka TDI": {
   "key": "vw_golf_mk5",
@@ -313,7 +315,9 @@
   "lamp_texture": true
  },
  "Passat B5 Karavan": {
-  "key": "vw_passat_b5_wagon"
+  "key": "vw_passat_b5_wagon",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Passat B6 TDI": {
   "key": "vw_passat_b6",
@@ -326,49 +330,75 @@
   "lamp_texture": true
  },
  "Audi A6 Nemachka": {
-  "key": "audi_a6"
+  "key": "audi_a6",
+  "cabin": true,
+  "lamp_texture": true
  },
  "BMW E46 Tjunirana": {
-  "key": "bmw_e46"
+  "key": "bmw_e46",
+  "cabin": true,
+  "lamp_texture": true
  },
  "BMW E39 520d": {
-  "key": "bmw_e39"
+  "key": "bmw_e39",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes C Klasa W203": {
-  "key": "mercedes_w203"
+  "key": "mercedes_w203",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes E Klasa W211": {
-  "key": "mercedes_w211"
+  "key": "mercedes_w211",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Opel Astra G": {
-  "key": "opel_astra_g"
+  "key": "opel_astra_g",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Opel Corsa C": {
-  "key": "opel_corsa_c"
+  "key": "opel_corsa_c",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Opel Zafira Familijarna": {
-  "key": "opel_zafira"
+  "key": "opel_zafira",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Renault Megane Scenic": {
-  "key": "renault_scenic"
+  "key": "renault_scenic",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Peugeot 206": {
   "key": "peugeot_206"
  },
  "Peugeot 307 SW": {
-  "key": "peugeot_307_sw"
+  "key": "peugeot_307_sw",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Citroen Berlingo": {
-  "key": "citroen_berlingo"
+  "key": "citroen_berlingo",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fiat Stilo": {
   "key": "fiat_stilo"
  },
  "Fiat Multipla": {
-  "key": "fiat_multipla"
+  "key": "fiat_multipla",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Skoda Fabia": {
-  "key": "skoda_fabia"
+  "key": "skoda_fabia",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Skoda Octavia Taksi": {
   "key": "skoda_octavia_taxi",
