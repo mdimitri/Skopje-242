@@ -28,17 +28,6 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-def _pip(x, z, ring):
-    inside = False
-    n = len(ring)
-    for i in range(n):
-        x0, z0 = ring[i]
-        x1, z1 = ring[(i + 1) % n]
-        if (z0 > z) != (z1 > z) and x < x0 + (z - z0) * (x1 - x0) / (z1 - z0):
-            inside = not inside
-    return inside
-
-
 CODE_VERSION = 4
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
@@ -84,15 +73,20 @@ def _geometry(raw, asset):
             raise ValueError("nonfinite geometry")
         return arr.reshape(-1, width) if width > 1 else arr
 
-    info = mesh["extras"]["nightLighting"]
+    info = mesh.get("extras", {}).get("nightLighting")
+    channel = info["attribute"] if info is not None else None
     streams, indices = {}, []
     total = 0
     for prim in mesh["primitives"]:
         if prim.get("mode", 4) != 4:
             raise ValueError("expected triangle primitives")
-        key = tuple(prim["attributes"][k] for k in ("POSITION", "NORMAL", "COLOR_0", info["attribute"]))
+        key = tuple(prim["attributes"][k] for k in ("POSITION", "NORMAL", "COLOR_0"))
+        if channel is not None:
+            key += (prim["attributes"][channel],)
         if key not in streams:
             arrays = tuple(read(i, width) for i, width in zip(key, (3, 3, 3, 1)))
+            if channel is None:
+                arrays += (np.zeros(len(arrays[0]), np.float32),)
             if len(set(map(len, arrays))) != 1:
                 raise ValueError("inconsistent vertex counts")
             streams[key] = (total, arrays)
@@ -110,9 +104,9 @@ def _geometry(raw, asset):
     else:
         groups = [a for _, a in streams.values()]
         pos, normals, rgb, lights = map(np.concatenate, zip(*groups))
-    if info["version"] != 1 or lights.min() < 0 or lights.max() > info["count"] or (lights != np.floor(lights)).any():
+    if info is not None and (info["version"] != 1 or lights.min() < 0 or lights.max() > info["count"] or (lights != np.floor(lights)).any()):
         raise ValueError("invalid lighting IDs")
-    return pos, normals, rgb, idx, lights, info["attribute"]
+    return pos, normals, rgb, idx, lights, channel
 
 
 def _place(asset, pos, normals):
@@ -261,9 +255,9 @@ class _Virtual:
             if item[0] == "mem":
                 parts.append(item[1])
                 continue
-            _k, path, o, n, base = item
+            _k, path, o, n, offset = item
             mm = self._map(path)
-            pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.array([0.0, base, 0.0], np.float32)
+            pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.asarray(offset, np.float32)
             uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
             col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
             parts.append((pos, uv, col))
@@ -289,6 +283,59 @@ def _skirt(ring, base, bottom):
     return pos, np.zeros((len(pos), 2), np.float32), col
 
 
+def _matches(world, assets):
+    """Match the map footprint first, then require mutual best overlap with a single baked shell."""
+    import shapely as sh
+
+    buildings = world.buildings
+    bounds = np.asarray([b["bb"] for b in buildings])
+    shells = [(ck, ri, spans, (lo[0], lo[2], hi[0], hi[2]))
+              for ck, ch in world.chunks.items() for ri, (lo, hi, spans) in enumerate(ch.get("lod", ()))]
+    if not buildings or not shells:
+        return
+    footprints = sh.STRtree(sh.box(*bounds.T))
+    meshes = sh.STRtree(sh.box(*np.asarray([s[3] for s in shells]).T))
+
+    def best(box, tree):
+        ids = tree.query(box)
+        if not len(ids):
+            return None
+        boxes = tree.geometries[ids]
+        overlap = sh.area(sh.intersection(box, boxes))
+        scores = overlap / (box.area + sh.area(boxes) - overlap)
+        top = scores.max()
+        if top >= 0.35 and np.count_nonzero(scores >= top - 0.05) == 1:
+            return int(ids[scores.argmax()])
+
+    for path, item in assets:
+        source = sh.Polygon(item["ring"])
+        box = np.array(source.bounds)
+        candidates = []
+        for i in footprints.query(sh.box(*box)):
+            # building_move translates the whole ring by at most half its projected
+            # length, or clips the original polygon when no move fits.
+            target = sh.Polygon(buildings[i]["ring"])
+            delta = bounds[i] - box
+            dx, dz = delta[:2]
+            distance = math.hypot(dx, dz)
+            if np.max(abs(delta[:2] - delta[2:])) < 0.01 and distance <= math.hypot(*(box[2:] - box[:2])) / 2:
+                shifted = sh.Polygon(np.asarray(item["ring"]) + (dx, dz))
+                if shifted.hausdorff_distance(target) < 0.01:
+                    candidates.append((distance, int(i), dx, dz))
+                    continue
+            if target.area >= source.area / 10 and source.buffer(0.01).covers(target) and (
+                    target.area >= source.area / 2 or
+                    target.boundary.intersection(source.boundary.buffer(0.01)).length > target.length / 3):
+                candidates.append((math.inf, int(i), 0., 0.))
+        candidates.sort()
+        if not candidates or (len(candidates) > 1 and candidates[0][0] == candidates[1][0]):
+            continue
+        _, i, dx, dz = candidates[0]
+        j = best(footprints.geometries[i], meshes)
+        if j is not None and best(meshes.geometries[j], footprints) == i:
+            yield path, item, i, dx, dz, shells[j][:3]
+
+
 def apply(world, folder=DIR, cache=CACHE):
     """Replace the world's matching buildings with the cached Ultra models.  Only indexes are read here; vertex data
     streams in per chunk through World.mesh_arrays.  Returns the number replaced."""
@@ -307,58 +354,35 @@ def apply(world, folder=DIR, cache=CACHE):
     if not by_id:
         return 0
     S = world.chunk
-    buildings = getattr(world, "buildings", ())
-    mid = np.array([(sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r)) for r in (bd["ring"] for bd in buildings)],
-                   np.float64).reshape(-1, 2)                # ring centres, once: only those inside an asset's box are tested
     hide, extra, new_lods, gone = {}, {}, {}, {}
     roofs = {}
     n_done = 0
-    for bin_, it in by_id.values():
-        ring = np.asarray(it["ring"], np.float64)
+    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values()):
+        if i in roofs:
+            continue
+        ring = np.asarray(it["ring"], np.float64) + (dx, dz)
         x0, z0 = ring.min(0)
         x1, z1 = ring.max(0)
         key = (math.floor((x0 + x1) / 2 / S), math.floor((z0 + z1) / 2 / S))
-        hit = []
-        for cx in range(int(x0 // S) - 1, int(x1 // S) + 2):
-            for cz in range(int(z0 // S) - 1, int(z1 // S) + 2):
-                ch = world.chunks.get((cx, cz))
-                for ri, (lo, hi, spans) in enumerate((ch or {}).get("lod", ())):
-                    if ri in gone.get((cx, cz), ()):
-                        continue
-                    mx, mz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
-                    # A concave shell's centre can fall in its courtyard. Allow one
-                    # metre on all four bounds for the baked facade and eaves.
-                    same_box = max(abs(lo[0]-x0), abs(lo[2]-z0), abs(hi[0]-x1), abs(hi[2]-z1)) < 1.0
-                    if same_box or (x0 <= mx <= x1 and z0 <= mz <= z1 and _pip(mx, mz, ring)):
-                        hit.append(((cx, cz), ri, spans))
-        if not hit:
-            continue
         tz = world.th_v(ring[:, 0], ring[:, 1])
         base = float(np.mean(tz))
         bottom = float(min(tz.min(), base)) - 0.3
-        for ck, ri, spans in hit:
-            gone.setdefault(ck, set()).add(ri)
-            for mat, start, count in spans:
-                hide.setdefault((ck, mat), []).append((start, count))
+        gone.setdefault(ck, set()).add(ri)
+        for mat, start, count in spans:
+            hide.setdefault((ck, mat), []).append((start, count))
         spans_ = {}
         for mat, (o, n) in it["mats"].items():
             mat = int(mat)
-            extra.setdefault((key, mat), []).append(("bin", bin_, o, n, base))
+            extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
             spans_[mat] = n
         if bottom < base - 0.05:
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
-        lo = [it["lo"][0], it["lo"][1] + base, it["lo"][2]]
-        hi = [it["hi"][0], it["hi"][1] + base, it["hi"][2]]
+        lo, hi = [(np.asarray(it[k]) + (dx, base, dz)).tolist() for k in ("lo", "hi")]
         new_lods.setdefault(key, []).append((lo, hi, spans_))
-        for i in np.flatnonzero((mid[:, 0] >= x0) & (mid[:, 0] <= x1) & (mid[:, 1] >= z0) & (mid[:, 1] <= z1)).tolist():
-            footprint = np.asarray(buildings[i]["ring"])
-            same_box = (np.allclose(footprint.min(0), (x0, z0), atol=0.1, rtol=0) and
-                        np.allclose(footprint.max(0), (x1, z1), atol=0.1, rtol=0))
-            if same_box or _pip(mid[i, 0], mid[i, 1], ring):             # collision / roof landing: the Ultra height
-                buildings[i]["h"] = it["h"]
-                roofs[i] = (bin_, it["mats"][str(MAT_GLAZ)], base, hi[1])
+        world.buildings[i]["h"] = it["h"]
+        roofs[i] = (bin_, it["mats"][str(MAT_GLAZ)], base, hi[1], dx, dz)
         n_done += 1
     if not n_done:
         return 0

@@ -12,7 +12,8 @@ SCALE = .80
 
 def _roof(asset, x, z):
     """Highest surface at the ride exit, excluding antennae and penthouses elsewhere."""
-    path, (offset, count), base, peak = asset
+    path, (offset, count), base, peak, shift_x, shift_z = asset
+    x, z = x - shift_x, z - shift_z
     tri = np.memmap(path, 'f', 'r', offset=offset, shape=(count // 3, 3, 3))
     a, b, c = tri.transpose(1, 0, 2)
     u, v = b - a, c - a
