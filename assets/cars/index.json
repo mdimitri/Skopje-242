@@ -85,28 +85,44 @@
   "lamp_texture": true
  },
  "Skoda Octavia Karavan": {
-  "key": "skoda_octavia_karavan"
+  "key": "skoda_octavia_karavan",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Pachuvka 2CV": {
-  "key": "citroen_2cv"
+  "key": "citroen_2cv",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Renault 4 Katrca": {
-  "key": "renault_4"
+  "key": "renault_4",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fiat 126 Peglica": {
-  "key": "fiat_126"
+  "key": "fiat_126",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fiat Punto": {
-  "key": "fiat_punto"
+  "key": "fiat_punto",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fiat Uno": {
-  "key": "fiat_uno"
+  "key": "fiat_uno",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Opel Kadett": {
-  "key": "opel_kadett"
+  "key": "opel_kadett",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Opel Astra Karavan": {
-  "key": "opel_astra_caravan"
+  "key": "opel_astra_caravan",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Audi 80 Bachok": {
   "key": "audi_80",
@@ -114,31 +130,47 @@
   "cabin": true
  },
  "BMW E36 Bavarka": {
-  "key": "bmw_e36"
+  "key": "bmw_e36",
+  "cabin": true,
+  "lamp_texture": true
  },
  "BMW X5 Chorbadzija": {
-  "key": "bmw_x5"
+  "key": "bmw_x5",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes 124 Taksist": {
-  "key": "mercedes_w124"
+  "key": "mercedes_w124",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes S Mafijash": {
-  "key": "mercedes_s"
+  "key": "mercedes_s",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Mercedes G Politichar": {
-  "key": "mercedes_g"
+  "key": "mercedes_g",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Sprinter Gastarbajter": {
-  "key": "mercedes_sprinter"
+  "key": "mercedes_sprinter",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Passat Dijaspora": {
-  "key": "vw_passat_b4"
+  "key": "vw_passat_b4",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Golf Trojka Gastarbajter": {
   "key": "vw_golf_mk3"
  },
  "Caddy Dostava": {
-  "key": "vw_caddy"
+  "key": "vw_caddy",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Transporter Kombe": {
   "key": "vw_transporter_t4"
