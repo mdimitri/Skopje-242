@@ -732,6 +732,8 @@ class Billboards:
                         for u, v in QUAD_UV)
         wear_alpha = 115 + panel.seed * 37 % 61
         rad = math.hypot(width * 0.5, height * 0.5) + 0.5
+        if pole is not None:
+            rad = max(rad, center_h + radius)
         g = (cy, rad, ad_quads, tuple(frame_quads), wear_quads, wear_uv, wear_alpha, pole)
         self._geom[panel.seed] = g
         return g
@@ -876,6 +878,10 @@ class Billboards:
                         continue
                     if abs(dx * fux + dy * fuy + dz * fuz) - zc * ftv > fkv * rad:
                         continue
+                # The support is solid even while the first ad is waiting for upload.
+                static_frames.append(g[3])
+                if g[7] is not None:
+                    static_poles.append(g[7])
                 index = self._ad_index(panel)
                 texture = self._request_tex(index)
                 if texture is None:
@@ -893,11 +899,8 @@ class Billboards:
                     ad_batches[tid] = [g[2]]
                 else:
                     batch.append(g[2])
-                static_frames.append(g[3])
                 if distance_sq < wear2:
                     static_wear.append((g[4], g[5], g[6]))
-                if g[7] is not None:
-                    static_poles.append(g[7])
 
         rlSetTexture = RL.rlSetTexture
         rlBegin = RL.rlBegin

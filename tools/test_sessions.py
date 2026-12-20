@@ -183,6 +183,32 @@ class Sessions(unittest.TestCase):
         self.assertAlmostEqual(p.dt_acc, 0.1)
         self.assertAlmostEqual(sum(c.args[0] for c in p.fleet.coast.call_args_list), .1)
 
+    def test_billboard_pole_visible_before_ad_loads(self):
+        import billboards
+        w = NS(cg=16, pgrid={})
+        with patch.object(billboards.Billboards, "_load_cache", return_value=True):
+            boards = billboards.Billboards(w)
+        boards._ad_files = ["pending.png"]
+        boards._catalogs = {"default": (0, 1)}
+        boards._add(w, 1, 1, 0, 1, 0, 3.6, 1.8, 2.2, "road", False)
+        with patch.object(boards, "_request_tex", return_value=None), patch.object(billboards, "RL"), \
+                patch.object(billboards.rl, "draw_cylinder_ex") as draw:
+            boards.draw((0, 0, 10, 10), 0, 0, 0)
+            draw.assert_called_once()
+        cy, radius = boards._static_geom(boards.items[0])[:2]
+        self.assertLessEqual(cy - radius, 0)
+
+    def test_felled_tree_does_not_hide_standing_lamp(self):
+        import numpy as np
+        from world import World
+        w = object.__new__(World)
+        w.broken = [(0, 0, 4.2, 15, "tree", 0, 1, 0)]
+        w.broken_extra = []
+        shaft = np.array([[1.91, 0, 0], [2.09, 0, 0], [2.09, 6.4, 0]])
+        np.testing.assert_array_equal(w.hide_broken(shaft, None), shaft)
+        w.broken.append((2, 0, .72, 7, "post", 0, 1, 0))
+        self.assertFalse(w.hide_broken(shaft, None).any())
+
     def test_asphalt_cleanup(self):
         from world import World
         w = object.__new__(World)

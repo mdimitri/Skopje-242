@@ -1420,7 +1420,8 @@ class World:
 
     def hide_broken(self, pos, bb):
         """Collapse the triangles of broken props inside one chunk mesh (all 3 vertices near the prop)."""
-        near = [b for b in self.broken if b[4] != "billboard" and
+        # Trees are removed by tree_state in Streamer. Their canopy must not erase nearby street furniture.
+        near = [b for b in self.broken if b[4] not in ("billboard", "tree") and
                 (bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5))]
         extra = [b for b in self.broken_extra if bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5)]
         if not near and not extra:
