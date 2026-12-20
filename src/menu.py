@@ -158,7 +158,7 @@ def _logo(x, y, sz):
 
 
 # title menu (v3); new labels live here until they can be added to text/ (human-edited)
-TITLE_ITEMS = [("new", "НОВА ИГРА"), ("cont", "ПРОДОЛЖИ"), ("multi", "ИГРА СО ПОВЕЌЕ ИГРАЧИ"), ("settings", "ПОСТАВКИ"), ("quit", "ИЗЛЕЗ")]
+TITLE_ITEMS = [("new", "НОВА ИГРА"), ("cont", "ПРОДОЛЖИ"), ("multi", "МУЛТИПЛЕЈЕР"), ("settings", "ПОСТАВКИ"), ("quit", "ИЗЛЕЗ")]
 NO_SAVE = "Нема зачувана игра"
 NO_WORLD = "Прво изгради го светот (копчето горе десно)"
 WORLD = {"built": True}     # main sets False when there is no built world yet: play / continue / multiplayer wait for a build
