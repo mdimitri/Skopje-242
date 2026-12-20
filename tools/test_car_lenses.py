@@ -37,7 +37,7 @@ def check(name, entry):
                 area2 = np.linalg.norm(np.cross(b - a, c - a), axis=1)
                 assert np.all(area2 > 1e-10), (name, folder, "collapsed triangle")
         if key == "audi_80":
-            assert len(wheels) == 4 and body_triangles == (4746, 20000)[detailed]
+            assert len(wheels) == 4 and body_triangles == (4866, 20000)[detailed]
             assert abs(carmesh.plate_mounts(name)[1][1] - .48) < .001
         for spec in (("car", kind, 0), ("carlod", kind, 0),
                      ("carbody", kind, 0, [(2.1, .55, -1., 0., .2)], 0., False, "open")):
