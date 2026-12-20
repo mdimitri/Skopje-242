@@ -1186,7 +1186,11 @@ class Renderer:
                     if getattr(sim, "crews", None) is not None:
                         sim.crews.draw3d(rect, w.ground_y, rl)
                 if not mirror and getattr(sim, "mission_gps", None) is not None:
-                    sim.mission_gps.draw3d(rect, t, rl)
+                    view = sim.mp_view or {}
+                    for player in view.get("players", ()):
+                        if player.get("gps"):
+                            player["gps"].draw3d(rect, t, rl, player["color"])
+                    sim.mission_gps.draw3d(rect, t, rl, view["me_color"] if view.get("online") else None)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:

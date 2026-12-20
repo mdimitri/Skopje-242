@@ -53,6 +53,36 @@ for s in (g1s, g2s, g3s):
 frames(150)
 print("auth:", games[0].auth)
 assert len(games[0].auth) == 4 and len(set(games[0].auth.values())) == 1 and all(s.client for s in sims[1:])
+# All four routes, guest-to-guest rerouting and cancellation.
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from missions.gps import MissionGPS
+for s in sims:
+    s.mission_gps = MissionGPS(world)
+    s.map_wp = world.nearest_drive_point(hx + 250, hy + 150, 500)[:2]
+    assert s.mission_gps.toggle(s) and len(s.mission_gps.path) > 1
+
+def check_routes():
+    frames(12)
+    for s in sims:
+        for player in s.mp_view["players"]:
+            owner = next(g.sim for g in games if g.pid == player["pid"])
+            route = player["gps"]
+            if owner.mission_gps.active:
+                assert route.path[1:] == owner.mission_gps.path[1:] and route.turns == owner.mission_gps.turns
+                assert player["color"] == owner.mp_view["me_color"]
+            else:
+                assert route is None
+
+check_routes()
+g1s.map_wp = world.nearest_drive_point(hx - 250, hy - 150, 500)[:2]
+g1s.mission_gps.update(g1s, dt)
+for s in (hs, g2s, g3s):
+    s.mission_gps.toggle(s)
+check_routes()
+g1s.map_wp = None
+g1s.mission_gps.update(g1s, dt)
+check_routes()
+print("shared GPS routes, rerouting and cancellation OK")
 # guest 1 punches guest 2: guest 2 loses health and sees guest 1's punch frame
 w1, w2 = g1s.walker, g2s.walker
 w1.x, w1.y = w2.x - 1.0, w2.y; w1.lx, w1.ly = w1.x, w1.y; w1.h = 0.0

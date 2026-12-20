@@ -235,6 +235,7 @@ class MissionGPS:
         self.path = []
         self.turns = []
         self._dest = None
+        self.seed = None
         self._recalc_cd = 0.0
 
     @staticmethod
@@ -301,10 +302,21 @@ class MissionGPS:
         self.mode = mode
         self._dest = dest
         ox, oy, oh = self._origin(sim)
-        self.path, self.turns = _build_polyline(
-            self.world, ox, oy, oh, dest[0], dest[1]
-        )
+        self.seed = (ox, oy, oh, *dest)
+        self.path, self.turns = _build_polyline(self.world, *self.seed)
         self._recalc_cd = 1.0
+
+    def sync_remote(self, mode, seed, points, turns, head):
+        # Rebuild only on reroutes. Remaining counts also catch up after missed packets.
+        if self.seed != seed:
+            self.seed = seed
+            self.path, self.turns = _build_polyline(self.world, *seed)
+        self.mode = mode
+        self.active = 2 <= points <= len(self.path)
+        if self.active:
+            del self.path[:len(self.path) - points]
+            self.path[0] = head
+            del self.turns[:max(0, len(self.turns) - turns)]
 
     def update(self, sim, dt):
         self._recalc_cd = max(0.0, self._recalc_cd - dt)
@@ -371,7 +383,7 @@ class MissionGPS:
                     return max(min_dist, cum + 65.0)
         return max(min_dist, 1200.0)
 
-    def draw3d(self, rect, t, rl):
+    def draw3d(self, rect, t, rl, color=None):
         """Draw the 3D hovering GPS navigation line (map cyan / mission magenta), chevrons, and turn markers."""
         if not self.active or len(self.path) < 2:
             return
@@ -379,7 +391,14 @@ class MissionGPS:
         fade_len = 40.0
         is_map = self.mode == "map"
 
-        if is_map:
+        lift = 0.0
+        if color is not None:
+            col_aura = col_core = col_turn_h = color
+            col_chev = col_turn_i = tuple((c + 255) // 2 for c in color)
+            # Separate coincident ribbons in the same order on every client.
+            lift = vehicles.MP_COLORS.index(color) * 0.32
+            hover_h = 1.15 if is_map else 0.0
+        elif is_map:
             col_aura = (36, 184, 255)
             col_core = (175, 242, 255)
             col_chev = (238, 252, 255)
@@ -438,6 +457,8 @@ class MissionGPS:
                     break
                 ax, ay, az = self.path[i]
                 bx, by, bz = self.path[i + 1]
+                az += lift
+                bz += lift
                 seg = math.hypot(bx - ax, by - ay)
                 if seg < 0.1:
                     continue
@@ -513,7 +534,7 @@ class MissionGPS:
                     # Beyond the guaranteed 3 turns ahead, skip very distant off-screen turns
                     if (tx - self.path[0][0]) ** 2 + (ty - self.path[0][1]) ** 2 > max_dist * max_dist:
                         continue
-                tz_h = tz + (hover_h + 0.14 if is_map else 0.0)
+                tz_h = tz + lift + (hover_h + 0.14 if is_map else 0.0)
                 if is_map:
                     # Subtle vertical light pillar tying the hovering turn arrow to the road surface
                     pw = 0.12

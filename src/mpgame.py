@@ -32,6 +32,7 @@ K_PLAYER, K_CARS, K_PEDS, K_BODIES, K_WORLD, K_REGION = 1, 2, 3, 4, 5, 6
 REGION_KINDS = (K_CARS, K_PEDS, K_BODIES)
 HDR = struct.Struct("!BIBBB")
 PLAYER = struct.Struct("!BBBBfffffffBBBBI")    # pid flags kind color x y h vx vy z aux hp weapon atk lik money
+GPS = struct.Struct("!BB5dII3f")               # pid map origin/heading/destination remaining points/turns current head
 CAR = struct.Struct("!HBBfffffhhh")            # id kind color x y h z v str*1000 pitch*1000 roll*1000
 PED = struct.Struct("!HBBBBBBBBfffff")         # id mode arch shirt skin pose flags atk v*20 x y h(+spin) anim hy
 BODY = struct.Struct("!HBBfffffhhhfBB")        # id kind color x y h z speed wheel*1000 pitch*1000 roll*1000 door flags health*2.55
@@ -284,11 +285,18 @@ class Game:
         self.tick = (self.tick + 1) & 0xFFFFFFFF
         if self.now - self.t_state >= 1.0 / STATE_HZ:
             self.t_state = max(self.t_state + 1.0 / STATE_HZ, self.now - dt)
+            states = [self._my_state()]
+            routes = []
+            gps = getattr(s, "mission_gps", None)
+            if gps and gps.active and len(gps.path) >= 2:
+                routes.append(GPS.pack(self.pid, gps.mode == "map", *gps.seed, len(gps.path), len(gps.turns), *gps.path[0]))
             if self.host:
-                states = [self._my_state()] + [r["raw"] for r in self.remote.values()]
-                ses.net.broadcast_unrel(HDR.pack(K_PLAYER, self.tick, len(states), 0, ALL) + b"".join(states))
-            else:
-                ses.net.broadcast_unrel(HDR.pack(K_PLAYER, self.tick, 1, self.pid, 0) + self._my_state())
+                for r in self.remote.values():
+                    states.append(r["raw"])
+                    routes.append(r.get("gps_raw", b""))
+            # Optional trailer keeps the original fixed-size player array intact.
+            header = HDR.pack(K_PLAYER, self.tick, len(states), self.pid, ALL if self.host else 0)
+            ses.net.broadcast_unrel(header + b"".join(states + routes))
         if self.host and self.now - self.t_grp >= 0.5:
             self.t_grp = self.now
             self._regroup()
@@ -321,7 +329,7 @@ class Game:
             p = self.ses.players.get(pid)
             if p is not None:
                 pl.append({"pid": pid, "name": p["name"], "color": mp.COLORS[p["color"] % 4], "x": r["x"], "y": r["y"], "h": r["h"],
-                           "z": r["z"], "hp": r["hp"], "foot": bool(r["flags"] & 1),
+                           "gps": r.get("gps"), "z": r["z"], "hp": r["hp"], "foot": bool(r["flags"] & 1),
                            "talk": self.ses.voice is not None and self.ses.voice.speaking(pid),
                            "lik": r.get("lik", 0), "vx": r.get("vx", 0.0), "vy": r.get("vy", 0.0), "atk": r.get("atk", 0), "money": r.get("money", 0),
                            "dead": bool(r["flags"] & 2), "wi": r.get("wi", 0), "lvl": self.ses.voice.level_of(pid) if self.ses.voice is not None else 0.0})
@@ -337,7 +345,7 @@ class Game:
                 "hp": _myhp(s), "foot": s.mode != "car", "h": _myh(s), "vx": s.focus()[2], "vy": s.focus()[3], "x": s.focus()[0], "y": s.focus()[1],
                 "atk": 1 if (s.mode != "car" and s.walker.atk_t > 0) else 0, "money": int(s.money), "dead": s.mode != "car" and s.walker.health <= 0,
                 "talk": bool(v is not None and v.talking), "lvl": float(v.level) if v is not None else 0.0}
-        s.mp_view = {"players": pl, "me": mine, "me_color": mp.COLORS[me["color"] % 4],
+        s.mp_view = {"players": pl, "me": mine, "me_color": mp.COLORS[me["color"] % 4], "online": not self.over,
                      "team": int(s.money) + sum(r.get("money", 0) for r in self.remote.values()),
                      "network": None if self.over else (self.net_rates, NET_RATE_WINDOW, self.ses.hud_link())}
 
@@ -863,6 +871,9 @@ class Game:
                     if not _newer(tick, self.player_tick):
                         return
                     self.player_tick = tick
+                routes = {}
+                for pos in range(off + n * PLAYER.size, len(data) - GPS.size + 1, GPS.size):
+                    routes[data[pos]] = data[pos:pos + GPS.size]
                 for _ in range(n):
                     raw = data[off:off + PLAYER.size]
                     off += PLAYER.size
@@ -878,6 +889,7 @@ class Game:
                     r = self.remote.setdefault(pid, {"body": None})
                     if self.host and not _newer(tick, r.get("tick")):
                         continue
+                    self._remote_gps(r, routes.get(pid))
                     r.update(raw=raw, flags=t[1], kind=t[2], color=t[3], tx=t[4], ty=t[5], th=t[6], vx=t[7], vy=t[8], z=t[9], aux=t[10],
                              hp=t[11], wi=t[12], atk=t[13], lik=t[14], money=t[15], seen=self.now, tick=tick)
                     if "x" not in r or (r["x"] - t[4]) ** 2 + (r["y"] - t[5]) ** 2 > REGION_EDGE ** 2:
@@ -887,6 +899,18 @@ class Game:
                 self.world_tick = tick
         except struct.error:
             pass
+
+    def _remote_gps(self, r, raw):
+        local = getattr(self.sim, "mission_gps", None)
+        if raw and local:
+            fields = GPS.unpack(raw)
+            if all(math.isfinite(v) and abs(v) < 1e6 for v in fields[2:]):
+                route = r.get("gps") or type(local)(local.world)
+                route.sync_remote("map" if fields[1] else "mission", fields[2:7], fields[7], fields[8], fields[9:])
+                r.update(gps=route, gps_raw=raw)
+                return
+        r.pop("gps", None)
+        r.pop("gps_raw", None)
 
     def _region_packet(self, kind, tick, n, data):
         stores = (self.cars, self.peds, self.bods)
