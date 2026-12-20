@@ -19,6 +19,17 @@ STREET_WIN_R = 300.0             # the street view sees far down the street: all
 BUILDING_WIN_R = 2600.0          # full meshes and captured building LODs share one night-light fade
 SKIP_MATS = (3, 6, 20, 21, 22, 23)              # trees (leaf sprites are dark green: they glowed as windows), road surface meshes, shadow proxies and graffiti decals have no windows (the decal's transparent texels would glow as a lit pane)
 
+def window_fraction(hour):
+    """Evening peak, quiet hours after midnight and a smaller pre-dawn rise."""
+    t = hour % 24
+    if t < 12:
+        t += 24
+    for a, b, low, high in ((12, 21, .35, .68), (21, 27, .68, .09), (27, 31, .09, .40), (31, 36, .40, .35)):
+        if t <= b:
+            u = (t - a) / (b - a)
+            return low + (high - low) * u * u * (3 - 2 * u)
+
+
 WIN_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp;
@@ -27,7 +38,7 @@ void main(){ fragTexCoord = vertexTexCoord; wp = vertexPosition;
              gl_Position = mvp * vec4(vertexPosition, 1.0); gl_Position.z -= 0.0003 * gl_Position.w; }"""
 WIN_FS = """#version 330
 in vec2 fragTexCoord; in vec3 wp;
-uniform sampler2D texture0; uniform float wglow; uniform vec3 wc;
+uniform sampler2D texture0; uniform float wglow; uniform float occupied = 0.68; uniform vec3 wc;
 out vec4 finalColor;
 void main(){
   vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
@@ -61,7 +72,7 @@ void main(){
     vec2 cell = floor(vec2((wp.x + wp.z) / 3.4, wp.y / 3.0));
     h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
   }
-  float on = (fixture ? 1.0 : step(0.5, h)) * (0.75 + 0.25 * fract(h * 7.0));
+  float on = (fixture ? 1.0 : smoothstep(0.99 - occupied, 1.01 - occupied, h)) * (0.75 + 0.25 * fract(h * 7.0));
   vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.88, 1.0), fixture ? 0.0 : step(0.93, h));     // warm, a few TV-blue
   finalColor = vec4(col * glass * on * wglow * fade * 1.1, 1.0);
 }"""
@@ -282,20 +293,21 @@ class LightMap:
             rl.rl_enable_depth_mask()
             rl.end_mode_3d()
 
-    def windows(self, cam, dark, frustum=None):
+    def windows(self, cam, dark, frustum=None, hour=22.0):
         """Some facade windows glow: the chunk meshes near the view centre are drawn again, additively, with a tiny shader."""
         if self.win is None:
             try:
                 sh = rl.load_shader_from_memory(WIN_VS, WIN_FS)
                 if not sh.id or sh.id == rl.rl_get_shader_id_default():
                     raise RuntimeError("window shader did not compile")
-                self.win = (sh, rl.get_shader_location(sh, "wglow"), rl.get_shader_location(sh, "wc"))
+                self.win = (sh, rl.get_shader_location(sh, "wglow"), rl.get_shader_location(sh, "wc"),
+                            rl.get_shader_location(sh, "occupied"))
             except Exception as e:  # noqa: BLE001
                 print(f"[gfx] window glow off: {e}")
                 self.win = False
         if not self.win:
             return
-        sh, loc, wcl = self.win
+        sh, loc, wcl, occ = self.win
         R = STREET_WIN_R if self.street else WIN_R
         if self.street and getattr(self.w, "version", 0) >= 87:
             R = BUILDING_WIN_R
@@ -303,6 +315,8 @@ class LightMap:
         self._win_wg[0] = min(1.0, dark * 1.4) * 0.95
         rl.set_shader_value(sh, wcl, self._win_wc, rl.SHADER_UNIFORM_VEC3)
         rl.set_shader_value(sh, loc, self._win_wg, rl.SHADER_UNIFORM_FLOAT)
+        self._win_wg[0] = window_fraction(hour)
+        rl.set_shader_value(sh, occ, self._win_wg, rl.SHADER_UNIFORM_FLOAT)
         S, st = self.w.chunk, self.st
         ident = rl.matrix_identity()
         saved = self._saved_sh

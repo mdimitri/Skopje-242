@@ -186,6 +186,9 @@ def _wheel_mat(M, spin, steer, tx, ty, tz):
         l00, l01, l02 = ca * cs, -ca * ss, sa
         l10, l11, l12 = ss, cs, 0.0
         l20, l21, l22 = -sa * cs, sa * ss, ca
+    if tz < 0:  # Turn the right rim outwards on the left, preserving winding and roll direction.
+        l00, l10, l20 = -l00, -l10, -l20
+        l02, l12, l22 = -l02, -l12, -l22
     m0, m4, m8, m12 = M.m0, M.m4, M.m8, M.m12
     m1, m5, m9, m13 = M.m1, M.m5, M.m9, M.m13
     m2, m6, m10, m14 = M.m2, M.m6, M.m10, M.m14
@@ -1108,9 +1111,12 @@ class Renderer:
             fk = getattr(self, "far_keys", None)
             if fk and show_meshes and getattr(self, "farview", None) is not None:
                 import sunshadow
+                from lightmap import window_fraction
                 city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
+                # Distant sprites capture peak occupancy. Scale their combined glow without recapturing.
+                far_dark = min(sim.clock.dark, 1 / 1.4) * window_fraction(sim.clock.hour) / .68
                 self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
-                                                 cam=cam, dark=sim.clock.dark,
+                                                 cam=cam, dark=far_dark,
                                                  sprite_distance=self.far_sprite, city_tint=city_tint)
             self.drawn_chunks = drawn
             nm = 0

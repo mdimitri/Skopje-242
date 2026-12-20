@@ -365,6 +365,23 @@ PARTS = 4                        # chunks loading side by side (one waits for th
 TREES_FROM = 78                      # world format version from which tree meshes are made at runtime (tools/build_world.py VERSION)
 
 
+def _median_grass(world, pos, col):
+    """Only raised median tops: the same colours also occur on lower curbs and verges."""
+    rgb = col[::3, :3]
+    curb = (rgb[:, 0] == 200) & (rgb[:, 1] == 194) & (rgb[:, 2] == 178)
+    lawn = (rgb[:, 0] == 109) & (rgb[:, 1] == 135) & (rgb[:, 2] == 80)
+    ids = np.flatnonzero(curb | lawn)
+    if len(ids):
+        tri = pos.reshape(-1, 3, 3)[ids]
+        lift = tri[:, :, 1] - world.th_v(tri[:, :, 0], tri[:, :, 2])
+        # RoadNet uses 6 cm for asphalt plus twice the 14.5 cm sidewalk rise.
+        median = ids[(np.abs(lift - .35) < .005).all(axis=1)]
+        if len(median):
+            col = col.copy()
+            col.reshape(-1, 3, 4)[median, :, :3] = (94, 146, 72)
+    return col
+
+
 class Streamer:
     """LRU caches of baked ground textures and uploaded 3D chunk meshes, with a per-frame time budget."""
 
@@ -504,6 +521,9 @@ class Streamer:
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
         pos, uv, col = self.world.mesh_arrays(off, n)
+        if mat == 3 and key in getattr(self.world, "stair_spans", {}):
+            import firestairs
+            pos, uv, col = firestairs.mesh(self.world.stair_spans[key], pos, uv, col)
         y0, y1 = (float(pos[:, 1].min()), float(pos[:, 1].max())) if n else (1e9, -1e9)
         if mat == 6 and ("graf" not in self.tex or lite):
             return None, y0, y1                          # atlas failed: no decals rather than facade-textured ones
@@ -512,6 +532,7 @@ class Streamer:
         if self.world.broken or getattr(self.world, "broken_extra", None):
             pos = self.world.hide_broken(pos, ch.get("bb"))
         if mat == 3 and getattr(self.world, "roads3d", False):
+            col = _median_grass(self.world, pos, col)
             # Candidate paint and asphalt use different triangulations on the terrain.
             # Keep the paint above local asphalt humps in already baked worlds too.
             paint = (col[:, 0] == 236) & (col[:, 1] == 233) & (col[:, 2] == 216)

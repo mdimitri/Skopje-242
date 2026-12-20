@@ -1761,7 +1761,7 @@ def front_wheel(kind):
             return 0.0, 0.0, 0.0, None
         x, r, track, wheels = carmesh.axles(name)[0]
         shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
-        return x + shift, r, track, _mesh_wheel(kind, [(0.0,) + wheels[-1][1:]])
+        return x + shift, r, track, _mesh_wheel(kind, [(0.0,) + max(wheels, key=lambda wheel: wheel[0])[1:]])
     if style == "bike":
         x, r, m = _bike_wheel_model(kind)
         return x, r, 0.0, m
@@ -1878,6 +1878,7 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if entry.get("lamp_texture") or entry.get("cabin"):
         # Keep explicit material tags. Tinted windows must follow opaque cabin geometry.
         glass = uv[:, 0] == 2
+        col[glass, :3] //= 2
         if entry.get("cabin"):
             col[glass, 3] = 128
         if V.is_pearlescent(kind, color):
@@ -1899,6 +1900,7 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
     if two:
         paint |= near((236, 236, 240) if color % 2 == 0 else (30, 30, 34), 0.002) & (n > 25)
     uv[:, 0] = np.where(near(GLASS, 0.003) & (n < 200), 2.0, np.where(paint, 1.0, 0.0))
+    col[uv[:, 0] == 2, :3] //= 2
     if V.is_pearlescent(kind, color):
         uv[uv[:, 0] == 1.0, 0] = 1.25
     return pos, uv, col
@@ -1991,6 +1993,41 @@ def _door_pocket(name):
     return parts
 
 
+@lru_cache(maxsize=None)
+def _passenger_seats(kind, detailed):
+    """Opaque upholstery for nearby vehicles, behind the model's driver and dashboard."""
+    name = V.IDS[kind]
+    bus = V.STYLE[kind] == "bus"
+    body = carmesh.load(name)[0]
+    driver = np.concatenate([p[(rgb == 0).all(1)] for mat, p, rgb in body if mat == "trim"])
+    x, y, z = (driver.min(0) + driver.max(0)) / 2
+    length = V.DIMS[kind][0]
+    parts = []
+
+    def seat(cx, base, cz):
+        for dx, dy, depth, height, colour in ((0, 0, .43, .12, (48, 77, 102)),
+                                               (-.19, .12, .10, .50, (65, 103, 137)),
+                                               (-.19, .62, .11, .10, (196, 159, 83))):
+            for v, n in box_faces(cx + dx, base + dy, cz, depth, height, .43).values():
+                parts.append((v, np.tile(np.array(colour, np.float32) * _shade(n), (len(v), 1)), False))
+
+    if bus:
+        for base in ((1.10, 3.04) if name == "JSP Dvokatnik" else (y - .42,)):
+            for cx in np.arange(x - 1., -length / 2 + .75, -.90):
+                if kind == V.ARTIC_BUS and abs(cx - V.ARTIC_HINGE) < .85:
+                    continue
+                for cz in (-.77, .77):
+                    seat(cx, base, cz)
+    else:
+        seat(x, y - .42, -z)
+        # Keep cargo bays clear. Only passenger vans get a second row.
+        if name in ("Kombi", "Transporter Kombe", "Opel Zafira Familijarna", "Renault Megane Scenic",
+                    "Citroen Berlingo", "Fiat Multipla"):
+            for cz in (-.39, .39):
+                seat(x - .84, y - .42, cz)
+    return np.concatenate([p for p, _, _ in parts]), np.concatenate([c for _, c, _ in parts]), False
+
+
 def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
     """car_arrays of a vehicle that has a mesh (carmesh): its body in the car's colour, wheels unless the renderer draws
     them, and the load bed of the crew trucks that share the cargo truck's model.  door = "open" leaves the driver's
@@ -2060,6 +2097,8 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
                   np.tile(np.array((44, 42, 46), np.float32), (len(p), 1)), True) for p, _c, _d in parts]
         parts += inner
         tags = np.concatenate((tags, np.zeros((sum(len(p[0]) for p in inner), 2), np.float32)))
+    if steer_wheels and door != "leaf" and V.STYLE[kind] in ("bus", "van"):
+        parts.append(_passenger_seats(kind, carmesh.ultra()))
     if not steer_wheels and door != "leaf":
         parts += carmesh.wheel_parts(name)
     if kind in V.RIGS:
@@ -3077,7 +3116,7 @@ void main(){
   if (mat > 2.5) {                                                // clear lens above the photographed reflector
     c = mix(base.rgb, env, clamp(k * (0.04 + 0.56 * fr), 0.0, 0.85)) + spec * k;
   } else if (mat > 1.5) {                                         // glass: a mirror at grazing angles, see-through-dark head on
-    float r = clamp(k * (0.38 + 0.62 * fr), 0.0, 0.95);
+    float r = clamp(1.30 * k * (0.38 + 0.62 * fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
     float clearcoat = 1.0 - wearRough * 0.78;
@@ -4812,6 +4851,18 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
   }
   {
     float fadeb = 1.0 - smoothstep(35.0, 110.0, gl_FragCoord.z / gl_FragCoord.w);
+    // Small wildflower clusters anchored in world space, fading before they alias.
+    if (grass > 0.9 && distance(base.rgb, vec3(94,146,72)/255.0) < 0.002 && gl_FragCoord.w > 0.025) {
+      vec2 cell = wpos * 3.2;
+      vec3 seed = fract(vec3(floor(cell).xyx) * vec3(0.1031, 0.1030, 0.0973));
+      seed += dot(seed, seed.yzx + 33.33);
+      seed = fract((seed.xxy + seed.yzz) * seed.zyx);
+      vec2 p = fract(cell) - 0.27 - 0.46 * seed.xy;
+      float petals = min(length(p * vec2(0.55, 1.0)), length(p * vec2(1.0, 0.55)));
+      float bloom = (1.0 - smoothstep(0.07, 0.12, petals)) * smoothstep(0.025, 0.07, gl_FragCoord.w);
+      vec3 flower = mix(vec3(1.0,0.35,0.39), vec3(1.0,0.91,0.64), step(0.5, seed.z));
+      c = mix(c, flower, bloom * smoothstep(0.35, 0.55, grain.r));
+    }
     float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     float flat_ = step(0.92, abs(nrm.y));
     float hb = texture(texture1, (flat_ > 0.5 ? wpos : vec2(wp.x + wp.z, wp.y)) / 1.3).r + 0.6 * texture(texture2, wpos / 7.0).r * road;   // grain, cracks sunk in

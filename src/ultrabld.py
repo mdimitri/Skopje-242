@@ -311,6 +311,7 @@ def apply(world, folder=DIR, cache=CACHE):
     mid = np.array([(sum(p[0] for p in r) / len(r), sum(p[1] for p in r) / len(r)) for r in (bd["ring"] for bd in buildings)],
                    np.float64).reshape(-1, 2)                # ring centres, once: only those inside an asset's box are tested
     hide, extra, new_lods, gone = {}, {}, {}, {}
+    roofs = {}
     n_done = 0
     for bin_, it in by_id.values():
         ring = np.asarray(it["ring"], np.float64)
@@ -357,6 +358,7 @@ def apply(world, folder=DIR, cache=CACHE):
                         np.allclose(footprint.max(0), (x1, z1), atol=0.1, rtol=0))
             if same_box or _pip(mid[i, 0], mid[i, 1], ring):             # collision / roof landing: the Ultra height
                 buildings[i]["h"] = it["h"]
+                roofs[i] = (bin_, it["mats"][str(MAT_GLAZ)], base, hi[1])
         n_done += 1
     if not n_done:
         return 0
@@ -393,5 +395,6 @@ def apply(world, folder=DIR, cache=CACHE):
         hi = np.max([r[1] for r in items], 0)
         ch["bb"] = (float(lo[0]), float(lo[2]), float(hi[0]), float(hi[2]), float(hi[1])) if bb is None else (
             min(bb[0], float(lo[0])), min(bb[1], float(lo[2])), max(bb[2], float(hi[0])), max(bb[3], float(hi[2])), max(bb[4], float(hi[1])))
+    world.ultra_roofs = roofs
     print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done

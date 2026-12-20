@@ -357,6 +357,12 @@ class World:
                 ultrabld.apply(self)
             except Exception as e:  # noqa: BLE001 - the standard buildings stay
                 print(f"[ultra] building models not applied: {e}")
+        import firestairs
+        roofs = getattr(self, "ultra_roofs", {})
+        firestairs.fit(self, roofs)
+        self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),
+                                                 (World._platforms, World._deck_tops, World.th_v, World._load_quays,
+                                                  firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights))
         if not lean:
             self._build_collision(lambda f, note="": P(0.6 + 0.2 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
@@ -582,8 +588,6 @@ class World:
             self.tl = [0.0] * 4
             self.hilly = False
         self._load_quays(t)
-        self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if not hasattr(self, "buildings") else ""),
-                                                 (World._platforms, World._deck_tops, World.th_v, World._load_quays), self._platforms)
 
     def _platforms(self):
         """-> (bridge deck grid, grid of the stairs, landings and roofs to stand on)."""
