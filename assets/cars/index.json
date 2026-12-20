@@ -375,7 +375,9 @@
   "lamp_texture": true
  },
  "Peugeot 206": {
-  "key": "peugeot_206"
+  "key": "peugeot_206",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Peugeot 307 SW": {
   "key": "peugeot_307_sw",
@@ -388,7 +390,9 @@
   "lamp_texture": true
  },
  "Fiat Stilo": {
-  "key": "fiat_stilo"
+  "key": "fiat_stilo",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Fiat Multipla": {
   "key": "fiat_multipla",
@@ -406,47 +410,74 @@
   "lamp_texture": true
  },
  "Seat Leon Kupra": {
-  "key": "seat_leon"
+  "key": "seat_leon",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Hyundai Getz": {
-  "key": "hyundai_getz"
+  "key": "hyundai_getz",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Toyota Yaris": {
-  "key": "toyota_yaris"
+  "key": "toyota_yaris",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Ford Focus Karavan": {
-  "key": "ford_focus_wagon"
+  "key": "ford_focus_wagon",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Ford Transit Shverc": {
-  "key": "ford_transit"
+  "key": "ford_transit",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Volvo V70 Dedov": {
-  "key": "volvo_v70"
+  "key": "volvo_v70",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Golf Chetvorka Bez Registracija": {
-  "key": "vw_golf_mk4"
+  "key": "vw_golf_mk4",
+  "cabin": true,
+  "lamp_texture": true
  },
  "JSP Dvokatnik": {
-  "key": "double_decker"
+  "key": "double_decker",
+  "cabin": true,
+  "lamp_texture": true
  },
  "JSP Zglobni": {
-  "key": "articulated_bus"
+  "key": "articulated_bus",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Maritsa": {
-  "key": "police_van"
+  "key": "police_van",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Kamion Tovarnik": {
-  "key": "cargo_truck"
+  "key": "cargo_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Tir Rinfuz": {
-  "key": "semi_truck"
+  "key": "semi_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Cisterna Gorivo": {
   "key": "tanker_truck",
-  "built": true
+  "cabin": true,
+  "lamp_texture": true
  },
  "Voen Hamer": {
-  "key": "army_humvee"
+  "key": "army_humvee",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Voena Niva": {
   "key": "lada_niva",
@@ -454,10 +485,14 @@
   "lamp_texture": true
  },
  "Voen Kamion": {
-  "key": "army_truck"
+  "key": "army_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Kamion za Linii": {
-  "key": "line_paint_truck"
+  "key": "line_paint_truck",
+  "cabin": true,
+  "lamp_texture": true
  },
  "Signalen Kamion": {
   "key": "cargo_truck",
@@ -470,7 +505,9 @@
    -3.45,
    0.722,
    1.24
-  ]
+  ],
+  "cabin": true,
+  "lamp_texture": true
  },
  "Kamion za Konusi": {
   "key": "cargo_truck",
@@ -483,7 +520,9 @@
    -3.5,
    0.733,
    1.202
-  ]
+  ],
+  "cabin": true,
+  "lamp_texture": true
  },
  "Soobrakaen Konus": {
   "key": "traffic_cone"
