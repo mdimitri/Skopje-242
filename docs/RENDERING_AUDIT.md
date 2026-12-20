@@ -2,21 +2,208 @@
 
 Investigated on 20 December 2026 against main `29acaf37`, game 7.55. This is a design proposal. No runtime change or world rebuild was made.
 
-**Target** — AAA visual quality at 4K60 on a 35 W RTX 4070 Laptop across overhead, third-person, cockpit and helicopter views. The current build misses the frame pacing goal in all four tests. Start with the [4K measurements](#four-camera-4k-baseline), [clean-sheet v2 design](#clean-sheet-v2-design), [camera budgets](#target-hardware-and-camera-specific-quality-plan) or [implementation sequence](#ordered-implementation-backlog).
+**Target** — AAA visual quality at 4K60 on a 35 W RTX 4070 Laptop across overhead, third-person, cockpit and helicopter views. The tested build misses the frame pacing goal in all four tests. Start with the [visual comparisons](#visual-investigation), [Ultra mesh tiers](#ultra-as-the-city-master), [4K measurements](#four-camera-4k-baseline), [clean-sheet v2 design](#clean-sheet-v2-design), [camera budgets](#target-hardware-and-camera-specific-quality-plan) or [implementation sequence](#ordered-implementation-backlog).
 
 ## Decision
 
 **Rebuild the way surfaces, light and image composition interact. Keep the game, city compiler, assets, simulation, cameras and streaming machinery running throughout.** Start on the existing OpenGL 3.3 shader path. A replacement engine would still have to solve how this game's particular data turns into pixels.
 
-The strongest evidence is the journey of a wall. Its authored normal helps color it under a fixed sun before upload. Its color can then decide whether it is brick. The runtime reconstructs another normal from triangle positions, applies relief and dynamic lighting, and later multiplies the image for time of day. Far windows compensate for that multiply in advance. A better wall model alone cannot make these operations agree.
+The strongest evidence is the journey of a wall. Its authored normal helps color it under a fixed sun before upload. Its color can then decide whether it is brick. The runtime reconstructs a normal from triangle positions, partly compensates for that original sun, adds relief and dynamic lighting, and later multiplies the image for time of day. Far windows compensate for that multiply in advance. A better wall model alone cannot make these operations agree.
 
 The quickest visible wins are to verify edge coverage, diagnose broken-looking road paint, reduce competing light halos and give vehicles and people convincing contact with the street. The durable fix is to let geometry describe shape, materials describe surfaces and one lighting calculation describe the time of day.
 
 **Proposed art direction** — a clear, slightly stylized Skopje. Keep recognizable silhouettes, local ads, vehicles, warm masonry, flower beds and colorful signs. At driving speed the eye should find the next crossing, the signal state and the vehicle ahead first. Cracks, mortar, leaves and flake should reward getting closer. At night preserve separation between unlit asphalt, the underside of a car and its shadow. Keep the colored lens visible inside its glow. Review this direction with actual gameplay before committing to it.
 
+## Visual investigation
+
+**Start with the same building in both city systems.** Both frames look down on Vangel Todorovski 5 from the same world pose. Look at the central roof, the wall facing the car and the whole group behind it. Click any image for the full frame. All photographs below are game framebuffer captures. Tests marked **probe** change rendering temporarily in the test process. None is a shipped fix. Diagrams describe proposals.
+
+| Generated city · current fallback | Ultra · current GLB replacement |
+|---|---|
+| [![Generated city · current fallback](rendering/generated.png)](rendering/generated.png) | [![Ultra · current GLB replacement](rendering/ultra.png)](rendering/ultra.png) |
+
+The fallback is a different building. The dark green roof, yellow bands, projecting gray slabs and surrounding towers become a cream roof, red and cream bays, balconies and a different skyline. The matching LOD record's upper Y goes from 23.59 to 30.82 metres in world coordinates. Swapping those representations at a distance would visibly change the neighborhood. **Build all four tiers from the Ultra source. Keep the existing generator for uncovered addresses and for comparisons.**
+
+### What was tested
+
+Additional runtime instrumentation used the normal game renderer at 1280×720. I held the camera pose, hid the UI for inspection, cycled the clock between 13 and 23 and forced weather to clear or to cloud 1, rain 0.85 and wetness 1. The city still streamed, vehicles moved and rotor and rain animation continued. Comparisons isolate major visual changes, not identical-pixel replays. The street survey re-aimed the chase camera across the junction. The flight run held the real helicopter view. The block cameras are inspection views with the target above street level. A separate pair uses the original chase direction. Do not infer a normal camera collision or rain distribution from a manually placed camera.
+
+### 1. Recover Ultra glass and separate it from paint
+
+| Current · panes read as flat gray panels | Probe · force response from window IDs |
+|---|---|
+| [![Current · panes read as flat gray panels](rendering/pane.png)](rendering/pane.png) | [![Probe · force response from window IDs](rendering/glass.png)](rendering/glass.png) |
+
+**Confirmed path.** `ultrabld._bake_file` places ordinary Ultra U in 0.65–0.7496 and fixture U in 0.85–0.9496. Both are on the paint half of `gl3d`'s glaz texture, near 0.88. `BUILD_FS` computes glass from the sampled atlas brightness, fading it out completely above 0.30. An ordinary numbered pane on that paint swatch therefore gets no glazing response even if its vertex color is dark. The night shader deliberately samples the other half. This explains why adding a high-quality model can leave dull opaque-looking windows by day while the same windows light at night.
+
+**Probe.** I forced a glass weight of 0.88 on upright numbered non-fixture openings in the shader. The panes immediately reflected the sky. Some became nearly white, especially storefronts. This is a useful failure. A constant high glass weight loses angle and room variation. The test branch also reduced glow, rain streaks and night window depth offset. Those changes do not account for the daytime facade-wide glass selection.
+
+**Change → effect → check.** Import explicit surface class per primitive plus independent pane identity. Use the existing ID as a legacy hint and distinguish doors, painted panels and fixtures. Blend sky, local reflection and a darker interior with view angle and roughness. The red exterior should stay matte while reflected brightness changes smoothly as the car passes. Check a ground-floor storefront, an overhung balcony, a shaded side wall and a roof fixture in all four tiers.
+
+### 2. Fix night windows at the surface
+
+| Ultra night · very bright solid openings | Rejected probe · much smaller depth pull |
+|---|---|
+| [![Ultra night · very bright solid openings](rendering/lit.png)](rendering/lit.png) | [![Rejected probe · much smaller depth pull](rendering/bias.png)](rendering/bias.png) |
+
+`lightmap.WIN_VS` moves emission forward by 0.0003 in normalized device depth. `render.py` separately pulls detail materials 17–19 with polygon offset. The two layers can disagree. For a perspective view with near 0.5 m and far 1,000 m, the window offset alone moves apparent depth at 50 m to about 49.26 m, at 100 m to 97.09 m and at 200 m to 188.68 m. These are calculated equivalents, not measured physical movement. That is enough to compete with sills and balconies. Both standard and sampleable depth attachments queried as 24 bits on this machine.
+
+I reduced the window shift to 0.000002 in the combined probe. In the fixed facade rectangle x 410–769, y 160–469, pixels with mean RGB above 200 fell from 16,417 to zero. The room lights effectively disappeared. Do not ship that smaller constant. The precise split between overlapping mesh layers and depth state still needs a depth/owner trace. Draw the pane once with emission in its owning material, retain geometric occlusion, vary interior luminance and apply the same atmosphere to emission at every distance. Check that a balcony railing remains dark across a lit room and that the room survives a camera move.
+
+| Generated geometry at the same fixed low pose | Generated night · glowing cracks and horizontal bands |
+|---|---|
+| [![Generated geometry at the same fixed low pose](rendering/inside.png)](rendering/inside.png) | [![Generated night · glowing cracks and horizontal bands](rendering/leak.png)](rendering/leak.png) |
+
+The equivalent low camera is enclosed by another generated structure. These two frames are a useful material close-up, not a matched exterior comparison. Follow the glowing zigzag beside the center windows and the horizontal ledge. `gl3d.py` draws cracks and weathering into diffuse textures. `lightmap.WIN_FS` identifies non-Ultra glass by darkness and local contrast against mip 3. It cannot reliably distinguish a pane from wear. The occupancy cell also uses x+z, constant along some diagonal walls. Generate a second mask while drawing the actual window rectangles. Store facade-local bay and floor IDs before adding weathering. Cracks, mortar, roof trim and blank walls must never produce window emission. Compare the mask directly with the texture under every texture pack.
+
+### 3. Fix the distant city before extending draw distance
+
+| Helicopter · normal daylight and focus | Same pose · depth of field disabled |
+|---|---|
+| [![Helicopter · normal daylight and focus](rendering/flight.png)](rendering/flight.png) | [![Same pose · depth of field disabled](rendering/sharp.png)](rendering/sharp.png) |
+
+**Look beyond the rotor.** The second image exposes roof edges, yet pale silhouettes and plain building masses remain. In the horizontal band x 150–1069, y 205–309 the standard deviation of per-pixel mean RGB was 21.2 with focus and 22.1 without. That small change rules out focus as a complete explanation for this frame. It is not a perceptual quality score.
+
+| Clear night · dense near lights and dark outer blocks | Rainy night · bright streaks cover the city |
+|---|---|
+| [![Clear night · dense near lights and dark outer blocks](rendering/skyline.png)](rendering/skyline.png) | [![Rainy night · bright streaks cover the city](rendering/downpour.png)](rendering/downpour.png) |
+
+**Why the skyline changes.** `farview._mesh` can extrude the original footprint, assign wall and roof colors by coordinate hash and repeat a generic bay every three metres. `ultrabld.apply` updates heights and near spans, but this fallback has no way to recover the authored wall from height alone. `buildinglod.Captures` instead uses five 64×64 faces, with border space leaving about 48 samples across the longest dimension. For the measured 63 m block that is roughly 1.31 m per texel at best along that dimension. Oblique balconies, setbacks, narrow panes and corner occlusion cannot be represented faithfully by one bounding box. The sprite threshold changes the carrier. Both carriers still intersect that box.
+
+| Instrumented call site | At frame 145 | At frame 265 | How to interpret |
+|---|---:|---:|---|
+| Locked street survey | 7 of 54 returned true | 14 of 77 | Far items change with time and camera demand. |
+| Locked flight | 5 of 212 returned true | 14 of 212 | Most requests did not draw a building capture in these early frames. |
+
+These are `Captures.draw` return counts, **not** building counts, missing buildings or pixel coverage. False includes keys without records and groups still waiting. `farview.draw` can use the fallback if available. The capture scheduler deliberately spreads work over frames. Record false reasons, per-screen coverage and time-to-ready before changing its budget. Prebuild the distant parent from the same Ultra source, including actual roof outline, facade color and window coverage. Guarantee a ready parent before a child can disappear. Loading should add detail without changing the address.
+
+### 4. Separate weather from visibility
+
+| Clear day · circular clouds and dark facade | Rain · bright pools and conspicuous cloud bases |
+|---|---|
+| [![Clear day · circular clouds and dark facade](rendering/day.png)](rendering/day.png) | [![Rain · bright pools and conspicuous cloud bases](rendering/rain.png)](rendering/rain.png) |
+
+| Flight in rain · distant contrast collapses | Night probe · lighter streaks still mask roofs |
+|---|---|
+| [![Flight in rain · distant contrast collapses](rendering/mist.png)](rendering/mist.png) | [![Night probe · lighter streaks still mask roofs](rendering/lightRain.png)](rendering/lightRain.png) |
+
+The second pair illustrates different conditions. Compare the right image to the rainy night immediately above for the test. The daytime skyline band fell to 11.3 standard deviation in rain. `rainHaze` mixes ordinary air, optional smog and rain sequentially. At 500 m, height at or below 10 m, midday, rain 0.85, smog off, the air term retains about 41% of scene contrast and the capped rain mix retains 28% of that, roughly **12% combined** before display grading. Far windows are added after `farLight`, so they bypass part of that attenuation. The helicopter and other special shaders also need the same atmospheric contract.
+
+`weather.draw_rain3d` selects a volume using eye-to-target distance and uses target Y minus one for its floor. Length increases with that distance, with a branch at 60 m. A long look vector can select overhead behavior even in a perspective inspection shot. `selfie.sky` draws cloud discs and connecting bases. Their outlines become conspicuous in overcast conditions.
+
+**Change → effect → check.** Integrate air, rain and smog into one bounded transmittance model. Feed one cloud field to sky, ambient light, wet surfaces and shadows. Drive rain coverage by physical view type, eye position, movement and shelter, with a cap on projected streak length. Separate droplet opacity from wetness. Check the same road, river bend and roofline in every condition. In flight, rain should impart depth without creating a foreground curtain. At a covered entrance the rain outside should remain visible.
+
+### 5. Separate halos, illumination and wet reflections
+
+| Dry night · the red halo already covers the pavement | Rainy night · signal color overwhelms nearby surfaces |
+|---|---|
+| [![Dry night · the red halo already covers the pavement](rendering/night.png)](rendering/night.png) | [![Rainy night · signal color overwhelms nearby surfaces](rendering/storm.png)](rendering/storm.png) |
+
+| Probe · empty glow queue, wet surfaces retained | Probe · wetness zero, glow queue restored |
+|---|---|
+| [![Probe · empty glow queue, wet surfaces retained](rendering/noglow.png)](rendering/noglow.png) | [![Probe · wetness zero, glow queue restored](rendering/dryroad.png)](rendering/dryroad.png) |
+
+| Separate chase view · bloom, focus and FXAA off | Survey probe · reduced glow radius, gain and streaks |
+|---|---|
+| [![Separate chase view · bloom, focus and FXAA off](rendering/raw.png)](rendering/raw.png) | [![Survey probe · reduced glow radius, gain and streaks](rendering/small.png)](rendering/small.png) |
+
+These controls answer different questions. In the fixed rainy street view, count pixels with red above 150 and red minus green above 75 in x 50–469, y 375–709. There were **88,447** in the normal frame, **zero** with the glow queue emptied, and **85,172** with wetness forced to zero and glows restored. A temporary variant with glow radius ×0.32 and input alpha ×0.55 produced **3,040**. The variant also reduced rain drawing input to 18%, changed window bias and enabled the pane test. The glow-only intervention is the stronger evidence. The separate chase image shows bright halos surviving without bloom. Disabling glows entirely also loses useful signal cues.
+
+Use one emissive lens, localized lighting on actual receivers and limited lens scatter based on projected emitter size. Test from both directions behind a pole. A red light should stay red with a visible housing and separate unlit lenses. It should not create a circular wash through unrelated geometry. Inspect billboards, emergency lights and brake lights separately before sharing parameters.
+
+| Ultra in rain · bright panes, blue pavement and streaks | Street in rain · inspect the center of the asphalt |
+|---|---|
+| [![Ultra in rain · bright panes, blue pavement and streaks](rendering/wetblock.png)](rendering/wetblock.png) | [![Street in rain · inspect the center of the asphalt](rendering/storm.png)](rendering/storm.png) |
+
+`gl3d.wetSheen` combines real lamp glints with procedural sky and a spatial noise term that picks orange, blue or red even without a corresponding emitter. `puddleField` uses multiscale noise and bias, not actual drainage. The straight boundary on the dark blue patch remains a candidate for a receiver, light or geometry discontinuity. Identify it with separate wetness, receiver and light buffers before assigning blame. `rainRippleN` calls smoothstep with descending boundaries, an undefined case under [GLSL smoothstep semantics](https://docs.gl/sl4/smoothstep). Use one minus an ascending smoothstep and compare across two drivers.
+
+Derive puddle tendency from local slope, curbs, drainage and shelter. Modulate that field with restrained noise. Use actual light positions and local environment probes with screen-space hits for prominent reflections. Turn a signal off in the replay. Its colored reflection must disappear while the sky reflection remains. Rotate the camera under an overpass and check that open sky is not mirrored under the deck.
+
+### 6. Untangle shadows and road edges
+
+| Chase · normal sun state | Probe · shared shadow parameters zeroed |
+|---|---|
+| [![Chase · normal sun state](rendering/sun.png)](rendering/sun.png) | [![Probe · shared shadow parameters zeroed](rendering/uniform.png)](rendering/uniform.png) |
+
+The crossing and road change brightness while the building brightens in places. This test disables several effects at once. `gl3d.relight` uses shadow strength as a sun-light factor, and `BUILD_FS` scales its attempted correction for the original baked sun by that same strength. `sunshadow.update` reduces strength by 92% at full cloud. Consequently a weather or quality change can alter relief, specular highlights and the compensation for baked shading, even away from any occluder. Treat baked source color, sun irradiance and local shadow visibility as three independent inputs. Test the same unoccluded wall with shadow resolution changed. It should retain its hue and brightness. Retain the actor's small contact shadow when the sun disappears.
+
+| Vertex color replay · blank solid shapes persist | Material IDs · green identifies shared solid material 3 |
+|---|---|
+| [![Vertex color replay · blank solid shapes persist](rendering/colors.png)](rendering/colors.png) | [![Material IDs · green identifies shared solid material 3](rendering/ids.png)](rendering/ids.png) |
+
+| Paint fragments only · occluders removed | Normal gameplay · inspect the far crossing |
+|---|---|
+| [![Paint fragments only · occluders removed](rendering/paint.png)](rendering/paint.png) | [![Normal gameplay · inspect the far crossing](rendering/chase.png)](rendering/chase.png) |
+
+The broad gray panel and projecting rectangle exist in the solid mesh. Replacing a facade diffuse texture alone cannot remove them. Material 3 covers unrelated things, so this still does not identify which producer made the rectangle. Add an object-ID view and inspect the solid generator, backing and orientation before deleting anything. The paint-only replay shows the crossing geometry is present and the local stripes are substantially continuous. The one-pixel edges and farther thin lines still break up. This pass discards non-paint fragments and omits terrain and actors. It does not exclude occlusion in the original scene. Compare an owner/depth capture to true multisampling and a supersampled reference before changing road heights. Check white paint on both decks, the stop line and the curb.
+
+
+## Ultra as the city master
+
+
+### Asset intake findings
+
+I passed every local building through `ultrabld._geometry` using its manifest. Of 576 GLBs, **561 supplied a window channel, three supplied a fixture channel and 12 failed at the missing mesh extras field**. The Ultra-enabled launch log independently recorded 12 skips. Across the accepted geometry, 1,598,904 triangles had positive window IDs and 312 had positive fixture IDs. No tested triangle mixed IDs between its vertices. Successful parsing does not prove a baked shell matched or that every model was rendered.
+
+The 12 skipped OSM suffixes are `1112336213, 1115010647, 1115010659, 1451078841, 1451081683, 1451081684, 1545139497, 284742322, 284742327, 647029284, 660789862, 670943012`. Examples include an unfinished church, garages, a construction frame and two addressed buildings. Distinguish intentional unlit geometry from a damaged export. Give approved unlit surfaces explicit zero emission. Report ambiguous files for repair. Never infer windows for a garage from dark paint. Keep an acceptance ledger per address from discovery through parse, match, upload, first visible tier and fallback reason.
+
+```mermaid
+flowchart LR
+    A["Ultra GLB and placement"] --> B["Validate shape, materials and light IDs"]
+    G["Generated city where Ultra is absent"] --> B
+    B --> C["Canonical building and feature IDs"]
+    C --> P["Fixed physical shell, roof and portals"]
+    C --> U["Ultra · authored mesh"]
+    C --> H["High · simplified geometry"]
+    C --> M["Medium · baked relief"]
+    C --> L["Low · silhouette and surface masks"]
+    U --> D["Shared light and weather model"]
+    H --> D
+    M --> D
+    L --> D
+    C --> F["Distant block proxy with roof and occupancy"]
+    F --> D
+```
+
+### How to build four meshes that read as one address
+
+`tools/build_world.py:_bld_job` starts from terrain, footprint, height, style and repeatable choices. It adds fitted or procedural walls, kit geometry from `src/archkit.py`, roof structures, boxes, graffiti and rooftop clutter. The current Ultra overlay finds spatial matches and replaces spans. V2 should resolve ownership once at cook time. Store a validated many-to-one mapping for buildings assembled from several OSM parts. Keep the generator for uncovered sites and let it emit the same surface classes, lighting masks and roof data. When an Ultra model arrives, regenerate that address and its dependent block and probe pages. Avoid mixing a generated near shell with an unrelated distant replacement.
+
+**Production rule** — world mesh quality chooses the best permitted representation. Distance chooses the cheapest representation that passes that camera's error test within the chosen ceiling. They are separate decisions. A nearby building on Low still needs coherent windows, shadows and identity. The diagrams below are simplification instructions, not screenshots of nonexistent lower tiers. Existing reference frames are linked in every row.
+
+| Master reference | Tier and proposed geometry | Effect and rejection condition |
+|---|---|---|
+| [![Ultra facade](rendering/pane.png)](rendering/pane.png) | **Ultra** keeps indexed panels, recesses, setbacks, continuous railings, shopfronts and roof outline. Split paint, frame, glass, opaque opening and light fixture. | At street level the balcony actually occludes its pane. Reject hidden duplicate shells and shimmer between coincident trim. |
+| [![Balcony detail](rendering/glass.png)](rendering/glass.png) | **High** keeps recess depth, floor slabs, corner returns, large rails, entrances and parapets. Replace tiny screw, frame bevel and non-silhouette detail with baked normals. Instance repeated modules. | A passing car sees the same repeating rhythm and shadow pattern. Reject flattened corner balconies or a shifted opening. |
+| [![Oblique roof reference](rendering/ultra.png)](rendering/ultra.png) | **Medium** retains the stepped envelope, major balconies, canopy and roof breaks. Bake secondary trim, rails and AC detail to facade-local sheets with separate roughness, normal, coverage and opening data. | Recesses still read in oblique flight. Reject baked directional sun, painted-over glass and changes to floor count. |
+| [![Distant roof reference](rendering/sharp.png)](rendering/sharp.png) | **Low** preserves footprint, courtyard holes, roof planes, wings, dominant balconies and actual facade palette. Use low-cost wall and roof materials with filtered pane coverage. | The building remains identifiable from above and at street distance. Reject a generic box, fake extra storey or disappearance of an entrance. |
+| [![Night skyline](rendering/skyline.png)](rendering/skyline.png) | **Beyond individual detail** combine compatible roofs and walls into block pages. Preserve silhouette landmarks and an aggregate map of occupied window area. | The city stays lit while streaming. Reject an empty skyline, black ring or switch to unrelated wall colors. |
+
+**Worked example.** The Vangel Todorovski GLB has 61,198 triangles, 122,418 source position entries and 183,594 indices. 6,408 triangles have positive IDs spanning 534 distinct nonzero window identities. The world-aligned extents are about 63 × 36 × 35 m. Use it as the first reduction fixture. A first experiment could try 30k, 10k and 2k triangles for High, Medium and Low. These are comparison candidates, not mandated ratios. Reject a cheaper mesh when it changes the silhouette, normalized window coverage or roofline. A smaller asset may need no reduction at all.
+
+1. **Mark protected boundaries** on the [master facade](rendering/pane.png). Weld only identical position and attribute tuples. Split at hard normals, dissimilar materials, mirrored UVs, opening edges, articulated parts and roof seams. Preserve integer IDs without interpolation. Do not feed a room number into a continuous simplification cost.
+2. **Reduce from the master** using an attribute-aware simplifier such as [meshoptimizer](https://github.com/zeux/meshoptimizer). Its seam constraints matter on disconnected architectural panels. Where collapse stalls, rebuild planar strips and bake detail from the original. Compare [oblique silhouettes](rendering/ultra.png). Do not repeatedly simplify the previous tier and accumulate errors.
+3. **Bake unlit appearance and lighting separately**. Store exact IDs in an unfiltered integer layer or feature table near the viewer. Use area-weighted coverage and luminance for distant mips. Never average raw IDs. Preserve the same seeded occupancy schedule for the [night facade](rendering/lit.png). Aggregate distant windows by projected energy so individual lamps do not turn into bright continuous bands.
+4. **Build independent shadow proxies** from the same envelope. Keep openings large enough to project a visible shadow, simplify small rails and exclude hidden interiors. Sample the [street](rendering/sun.png) at low and high sun. Compare projected silhouette and receiver coverage across tiers. Shadow LOD follows light-space error, independent of the camera's mesh choice.
+5. **Keep one physical world**. Persist ground contacts, stairs, landings, bridge elevations, drive and walk surfaces, doors and roof access from the canonical representation. The [generated versus Ultra comparison](rendering/generated.png) demonstrates why a menu change must never select different collision data. Verify the same player path, landing and line of sight on every setting.
+6. **Stream atomically**. Load a low parent before any fine page. Switch only after its textures, IDs and shadow representation are usable. Use a short overlap with complementary coverage only where shapes align. For dissimilar silhouettes retain the parent until a better switch distance. In [flight](rendering/flight.png), measure exposed holes and time spent on generic fallbacks, including a fast 180° turn.
+
+### Quality gates for an Ultra city
+
+| Visual fixture | What to compare | Proposed acceptance test |
+|---|---|---|
+| [Street windows](rendering/pane.png) | Eight view angles, three elevations, daylight, sunset and rain. Compare against the master projected into the same camera. | Begin with 1 px projected boundary error for High, 2 px Medium and 4 px Low at intended transition distance. Inspect landmarks separately. |
+| [Night openings](rendering/lit.png) | Exact IDs at close range, integrated emission per wall farther out. | Zero lost or invented IDs for individually represented panes. Target less than 5% change in integrated wall emission through a transition at locked exposure. |
+| [Aerial roof](rendering/ultra.png) | Compare depth, courtyard voids, ridge lines and roof color before and after each switch. | No sealed courtyard or missing wing. Reject a visible silhouette jump even if average image error is small. |
+| [Road junction](rendering/paint.png) | Hold road shape, marking coverage and light pole position constant through all settings. | Identical collision queries and controls. Retest the complete RoadNet rulebook before adapting road algorithms. |
+| [Block streaming](rendering/skyline.png) | Replay a turn, teleport and landing with cold and warm caches. Record bytes per tier, ready time and actual proxy reason by key. | No uncovered key and no interval in which the same building is brightly lit twice. Keep all four camera budgets. |
+
+The migration is complete when a quality change removes small geometry while preserving the address. It fails if the building becomes another design, the glass becomes paint, the lights choose different rooms or the roof moves.
+
+
 ## Evidence and limits
 
-I traced the production path from geometry producers through upload, draw submission, shaders, auxiliary cameras and presentation. I inspected the local building pack, queried an actual render target and ran five 720p and four 4K-scene hidden game sessions. The table reports frame times in milliseconds, lower is better.
+I traced the production path from geometry producers through upload, draw submission, shaders, auxiliary cameras and presentation. I inspected the local building pack, queried an actual render target and for timing ran five 720p and four 4K-scene hidden game sessions. The table reports frame times in milliseconds, lower is better.
 
 | Camera and hour | Median | p95 | Worst | Active cars | What stands out in the frame |
 |---|---:|---:|---:|---:|---|
@@ -35,8 +222,8 @@ I traced the production path from geometry producers through upload, draw submis
 & (Get-Content .runtime/python.txt) tools/perf.py --mode car --view chase --hour 13 --size 1280x720 --frames 300 --warm 120 --windowed --background --tag review13
 ~~~
 
-- For this audit a temporary copy of the profiler also called `rl.take_screenshot` immediately before swap at ready + 100. Local evidence is in `tmp/auditgraphicsAudit{13,23,foot,top,heli}.png` and `logs/perf_graphicsAudit*.json`. These generated files are outside version control. The ordinary command reproduces the scenario and timings workflow without the readback. The screenshots include startup UI and some still show map loading. Recapture after queues settle before treating a blank surface as a missing asset.
-- These are short exploratory runs. Different populations, streaming, cache warmth and routes prevent attributing elapsed differences to a single feature. Single images cannot establish flicker, ghosting or popping. Camera-specific risks below for mall, multiplayer, rain and captures come from source inspection. No cross-GPU certification or claim of exhaustive asset review.
+- For this audit a temporary copy of the profiler also called `rl.take_screenshot` immediately before swap at ready + 100. Local evidence is in `tmp/auditgraphicsAudit{13,23,foot,top,heli}.png` and `logs/perf_graphicsAudit*.json`. These generated files are outside version control. Selected visual evidence is preserved under docs/rendering. The ordinary command reproduces the scenario and timings workflow without the readback. The initial profiler screenshots include startup UI and some still show map loading. Recapture after queues settle before treating a blank surface as a missing asset.
+- These are short exploratory runs. Different populations, streaming, cache warmth and routes prevent attributing elapsed differences to a single feature. Single images cannot establish flicker, ghosting or popping. Mall and multiplayer risks come from source inspection. The weather tests above used separate instrumented runs. No cross-GPU certification or claim of exhaustive asset review.
 - The helicopter averaged about 682 profiler-counted draws versus 347 in day chase. One 99.2 ms helicopter frame included 73.8 ms in generation-one garbage collection. A night hitch included 51.8 ms in Night.draw. Timings nest and driver stalls can surface at a later call. Neither example isolates GPU cost. Use `--trace` and a separate `--gpu` run because timestamp instrumentation adds flushes.
 
 ### Four-camera 4K baseline
@@ -80,9 +267,9 @@ Source references are relative to the repository root. Line numbers describe the
 | Surface or effect | Current behavior and consequence | First discriminating test |
 |---|---|---|
 | Asphalt, pavement, grass, shared solid props | `gl3d.SOLID_FS` uses grayness, brightness, green dominance and slope to choose treatments. A color adjustment can trigger a different shader treatment. `bake._mesh_data` selects paint by RGB 236/233/216 and lifts it 7.5 cm to cope with differing triangulations. | Output class colors and surface IDs. Inspect paint alone, depth difference to its own deck, then a supersampled reference. Separate missing triangles, intersections and sampling loss. |
-| Buildings | `BUILD_FS` derives a face normal with screen derivatives. Clay ratios can trigger bricks. Some wall detail uses x+z, which collapses along a wall running in direction (1,0,−1). Other sampling already uses a wall tangent. | Rotate identical panels through 45° increments. Compare unlit, fixed shade, generated surface and final images. Identify blank rectangles by owning mesh and texture before changing the loader. |
+| Buildings<br>[![Buildings](rendering/pane.png)](rendering/pane.png) | `BUILD_FS` derives a face normal with screen derivatives. Clay ratios can trigger bricks. Some wall detail uses x+z, which collapses along a wall running in direction (1,0,−1). Other sampling already uses a wall tangent. | Rotate identical panels through 45° increments. Compare unlit, fixed shade, generated surface and final images. Identify blank rectangles by owning mesh and texture before changing the loader. |
 | Surface packs | `surfacepack.py` builds trilinear atlases and uses padded cells and explicit gradients. Shader family values can arrive through specular color fields. | Display mip and family IDs with packs off and on. Check coarse mip bleed and oblique filtering before increasing texture sizes. |
-| Vehicles | `CAR_FS` supports smooth normals with a facet fallback, procedural cloud and ground reflections, Fresnel, flakes and highlights. These reflections have no knowledge of the actual neighboring facade. | Park the same car in open sky and beside a tall wall. Visualize smooth-normal coverage and isolate coat, glass, reflection and shadow terms. |
+| Vehicles<br>[![Vehicles](rendering/chase.png)](rendering/chase.png) | `CAR_FS` supports smooth normals with a facet fallback, procedural cloud and ground reflections, Fresnel, flakes and highlights. These reflections have no knowledge of the actual neighboring facade. | Park the same car in open sky and beside a tall wall. Visualize smooth-normal coverage and isolate coat, glass, reflection and shadow terms. |
 | People, animals, pickups, furniture | Different detail, proxy, batch and pose paths can produce a different light response from the ground. `billboards.py:draw` batches faces and can retain the previous artwork while loading. | Freeze mid-stride with an item, compare tiers and mirror, then break a sign. Check skin, feet, grip, text orientation and removal of the old shadow. |
 | Trees and planting | `treegen.place`, `bake._tree_models`, `gl3d.TREE_FS` and `grass.py` mix solid crowns, cutout cards, animated blades and flowers. Leaf and grass cutoffs are 0.45 and 0.42. | Move slowly across each tier at fixed wind. Measure coverage against the sky. Inspect top-down flower beds independently of upright grass. |
 | Sun and contact | `sunshadow.py` packs depth into color, 3,072 samples across 300 m, about 9.8 cm per texel, 0.35 m bias constant, staged updates over eight frames. Trees and furniture use proxies. `render._proj_shadow/_shadow_batch` add projected actor shadows and simpler shapes. | Show raw map, receiver factor and actor coverage separately. Scrub sun and cross a ramp. Look for detached tires, double darkness, stale casters and abrupt swaps. |
@@ -141,6 +328,10 @@ Release references checked for [Unreal Engine 5.9](https://www.unrealengine.com/
 
 ### Blender as the reference and asset workshop
 
+[![Match the roof edges, street junction and balcony rows before comparing light in Blender.](rendering/ultra.png)](rendering/ultra.png)
+
+*Match the roof edges, street junction and balcony rows before comparing light in Blender.*
+
 1. Build a repeatable comparison scene from the exact game triangles for a street corner. Import a verified Ultra address, standard building, detailed car with wheels, sidewalk, crossing, tree and character. Store the game-to-Blender basis once. For game (east, up, south) use (east, −south, up) in Blender after accounting for the importer's own conversion. Use metres, a local origin, camera transform, vertical field of view and aspect from the captured game. Verify three landmarks and a wheelbase before making lighting comparisons.
 2. First render unlit IDs and flat base color. Inspect UV distortion, overlapping islands, split normals, flipped faces, missing backs, coincident panes, wheel pivots and vertex shade. Then use Cycles for neutral daylight, low sun, overcast, streetlamp and wet-night references. Save linear EXR plus the same display transform as the game. Compare shadow penumbra, bounce under balconies, reflection direction and highlight width. A different Blender display transform can make identical lighting look different.
 3. Use [Cycles baking](https://docs.blender.org/manual/en/latest/render/cycles/baking.html) for selected high-to-low details, tangent-space normals and local cavity. Bake bevels into trim sheets for repetitive edges. Keep silhouette geometry for balconies, tires and curbs. Keep sun, wetness, headlight color and global shadow out of albedo. Author a small calibrated library of tileable materials with physical scale and weather masks before commissioning unique maps per building.
@@ -149,6 +340,22 @@ Release references checked for [Unreal Engine 5.9](https://www.unrealengine.com/
 ## Proposed high-end raylib renderer
 
 ### Frame architecture
+
+```mermaid
+flowchart LR
+   S["One scene snapshot"] --> L["Shadow and probe updates"]
+   L --> A["Mirrors and faces"]
+   L --> B["Depth, normals and motion"]
+   B --> O["Surface light and contact"]
+   O --> C["Scene copy for reflections"]
+   C --> T["Glass, air and weather"]
+   T --> P["Resolve, focus, bloom and grade"]
+   P --> I["Clean photo"]
+   P --> U["4K UI and cockpit"]
+   A --> U
+```
+
+Follow a window through this diagram. Its glass and light share one depth test. Its reflection reads a completed scene. Fog attenuates both, then the lens sees a single result. A mirror owns a separate camera and the UI stays sharp.
 
 Use forward lighting with a compact auxiliary buffer for high quality. It accommodates cutouts, car paint, glass, mirrors and a modest fallback path. Evaluate a deferred opaque pass only if dense lights dominate measured cost. Avoid a dependency on compute shaders in the default build.
 
@@ -168,6 +375,16 @@ At 1080p an RGBA16F buffer is 15.8 MiB. RGBA8, RG16F and four-byte depth add abo
 
 ### Lighting and material implementation
 
+| Reference | Proposed operation | Effect visible in the reference scene |
+|---|---|---|
+| [Paint and facade](rendering/pane.png) | Separate normal, albedo, masks, glazing and feature ID. Calibrate GGX and exposure in linear light. | Plaster stays diffuse beside reflective glass even when paint hue changes. |
+| [Signal cluster](rendering/storm.png) | Tile local lights by receiver, prioritize relevant lights, separate emitter size from bloom. | The nearest signal retains its lens and does not bleach a whole median. |
+| [Curb and pole](rendering/sun.png) | Stabilize cascades, isolate caster coverage, filter contact only in indirect light. | A pole stays anchored as shadow texels change and wheels keep contact in shade. |
+| [Street canyon](rendering/day.png) | Bake sky visibility and interpolate only compatible probe regions. | Recesses get soft reflected color while covered passages remain dim. |
+| [Wet intersection](rendering/rain.png) | Use local cubemaps plus confidence-weighted screen rays and physical surface roughness. | Road highlights follow actual sources without a hard screen-edge cutoff. |
+| [Roofs and sky](rendering/mist.png) | Share atmosphere and reduce frequency of costly distant updates. | The skyline retains depth without visible switches between unrelated palettes. |
+
+
 - **Surface data.** Introduce a versioned optional sidecar keyed by chunk, source digest, span and vertex count. Leave collision offsets unchanged. Supply normals, true UVs, linear base color, surface class, mask data and integer feature identity. Keep hard edges, flat planes and UV splits. Decode legacy flags once. Invalidate Ultra, LOD and material caches by importer and schema revision. On mismatch use the old representation for that chunk and record it.
 - **Direct light.** Implement shared GLSL functions for diffuse, GGX specular, Fresnel, visibility and roughness following [Filament's rendering reference](https://google.github.io/filament/main/filament.html). Use a neutral reference sphere and ramp. Decode color textures at input, keep masks and normals linear, shade and blend in linear units, apply display transfer once. Remove both late 2.2 input conversions together with the old scene convention. Hold exposure fixed per hour while calibrating. Restore restrained grading last.
 - **Local lights.** Project bounded light volumes into a coarse screen tile grid. Build compact offsets and indices in vectorized CPU code or native code and upload via integer textures. Cull by view, range and cone. Prioritize player lights and visible signals, stabilize ties by ID, log overflows. Keep emission separate from illumination. Start with one shadowed player beam pair and budget nearby lights. Never run one Python loop per pixel or per light per mesh.
@@ -181,13 +398,13 @@ At 1080p an RGBA16F buffer is 15.8 MiB. RGBA8, RG16F and four-byte depth add abo
 
 | Area | Art and implementation changes | Visual acceptance shot |
 |---|---|---|
-| Roads | Use exact deck identity, longitudinal coordinates, fine aggregate, broad resurfacing patches, restrained wheel paths and roughness variation. Paint retains a slight surface response and independent wear. Wetness collects in plausible low areas. | Low grazing view at noon and in headlights. Paint stays attached on hills. Rain reflects bright shapes selectively without turning every road into a mirror. |
-| Buildings | Distinguish plaster, brick, glazing, metal and roof membranes. Use facade-local UVs and calibrated trim. Add recessed shading, subtle glass variation, interior cards with stable per-window lighting and selective parallax. | Pan from a ground-floor shop to a distant apartment block. Brick scale survives orientation changes, glass reflects the street, and lit rooms retain identity. |
-| Vehicles | Separate clear coat, base paint, textured rubber, brushed metal, tinted glass and lens emission. Preserve wheel movement, damage, doors and shadows. Add local dirt and wetness by panel height. | Drive from sky into shade and park by a bright facade. Reflections follow the environment, tire contact persists and brake lights keep their shape. |
-| People and props | Separate skin, hair, cloth, leather, reflective safety trim and metal. Add restrained wrap lighting for skin, cloth roughness and pose-aware contact. Keep billboards and signs legible and color-managed. | Walk past a lamp and shopfront holding an item. Check face tone, grip, foot placement, text clarity and transitions between tiers. |
-| Vegetation | Preserve cutout coverage across mip levels, vary leaf orientation and color by plant, add backlighting and coherent wind. Break up repeated ground clumps with lower-contrast soil, height variation and gaps. | Slow drive past the median then overhead view. No noisy edges, white flashes on breakage or repeated bright rows. |
-| Sky, river and weather | Share sky, sun and cloud parameters across air, water and reflections. Begin with layered noise and height fog. For Ultra evaluate low-resolution ray-marched clouds with early termination and history, following [real-time cloud research](https://advances.realtimerendering.com/s2015/The%20Real-time%20Volumetric%20Cloudscapes%20of%20Horizon%20-%20Zero%20Dawn%20-%20ARTR.pdf). Add cloud shadows, depth-aware river absorption, shore transition and rain ripples. | Roll the helicopter over the river at sunset. No string of cloud discs, horizon discontinuity or fog applied twice. Test rain entering a tunnel. |
-| Night and image | Local pools, controlled penumbra, emissive lenses, restrained bloom, smoothly limited exposure and optional subtle shafts only in humid or dusty air. | Cross a dark intersection with emergency traffic. Read the red and green lenses individually, see pedestrians in shade and retain detail outside headlights. |
+| Roads<br>[![Roads](rendering/rain.png)](rendering/rain.png) | Use exact deck identity, longitudinal coordinates, fine aggregate, broad resurfacing patches, restrained wheel paths and roughness variation. Paint retains a slight surface response and independent wear. Wetness collects in plausible low areas. | Low grazing view at noon and in headlights. Paint stays attached on hills. Rain reflects bright shapes selectively without turning every road into a mirror. |
+| Buildings<br>[![Buildings](rendering/pane.png)](rendering/pane.png) | Distinguish plaster, brick, glazing, metal and roof membranes. Use facade-local UVs and calibrated trim. Add recessed shading, subtle glass variation, interior cards with stable per-window lighting and selective parallax. | Pan from a ground-floor shop to a distant apartment block. Brick scale survives orientation changes, glass reflects the street, and lit rooms retain identity. |
+| Vehicles<br>[![Vehicles](rendering/chase.png)](rendering/chase.png) | Separate clear coat, base paint, textured rubber, brushed metal, tinted glass and lens emission. Preserve wheel movement, damage, doors and shadows. Add local dirt and wetness by panel height. | Drive from sky into shade and park by a bright facade. Reflections follow the environment, tire contact persists and brake lights keep their shape. |
+| People and props<br>[![People and props](rendering/foot.png)](rendering/foot.png) | Separate skin, hair, cloth, leather, reflective safety trim and metal. Add restrained wrap lighting for skin, cloth roughness and pose-aware contact. Keep billboards and signs legible and color-managed. | Walk past a lamp and shopfront holding an item. Check face tone, grip, foot placement, text clarity and transitions between tiers. |
+| Vegetation<br>[![Vegetation](rendering/top.png)](rendering/top.png) | Preserve cutout coverage across mip levels, vary leaf orientation and color by plant, add backlighting and coherent wind. Break up repeated ground clumps with lower-contrast soil, height variation and gaps. | Slow drive past the median then overhead view. No noisy edges, white flashes on breakage or repeated bright rows. |
+| Sky, river and weather<br>[![Sky, river and weather](rendering/mist.png)](rendering/mist.png) | Share sky, sun and cloud parameters across air, water and reflections. Begin with layered noise and height fog. For Ultra evaluate low-resolution ray-marched clouds with early termination and history, following [real-time cloud research](https://advances.realtimerendering.com/s2015/The%20Real-time%20Volumetric%20Cloudscapes%20of%20Horizon%20-%20Zero%20Dawn%20-%20ARTR.pdf). Add cloud shadows, depth-aware river absorption, shore transition and rain ripples. | Roll the helicopter over the river at sunset. No string of cloud discs, horizon discontinuity or fog applied twice. Test rain entering a tunnel. |
+| Night and image<br>[![Night and image](rendering/small.png)](rendering/small.png) | Local pools, controlled penumbra, emissive lenses, restrained bloom, smoothly limited exposure and optional subtle shafts only in humid or dusty air. | Cross a dark intersection with emergency traffic. Read the red and green lenses individually, see pedestrians in shade and retain detail outside headlights. |
 
 ## Ordered implementation backlog
 
@@ -195,11 +412,19 @@ Each milestone should be independently reversible. A coherent whole-view switch 
 
 ### M0 — Establish a trustworthy comparison
 
+[![Start with an owner view. The solid green pass shows why a material number alone cannot identify an object.](rendering/ids.png)](rendering/ids.png)
+
+*Start with an owner view. The solid green pass shows why a material number alone cannot identify an object.*
+
 Extend `tools/perf.py` with recorded poses and a separate capture run. Freeze clock, weather, seeds, traffic snapshot, wind, quality and exposure. Record world revision, asset hashes, GPU, driver, target formats and sample counts. Save raw world, graded world and UI separately. Include cold streaming and settled runs. Start debug views with owner ID, material, depth and unlit color. Add normal, mip, shadow visibility, light components, velocity and overdraw as needed.
 
 **Exit** — repeat the same pose twice and explain pixel differences. Capture a slow pan and a fast turn with unchanged populations and zero subsystem errors.
 
 ### M1 — Correct visible defects
+
+[![Preserve the visible paint mask while improving edge coverage and depth ordering.](rendering/paint.png)](rendering/paint.png)
+
+*Preserve the visible paint mask while improving edge coverage and depth ordering.*
 
 1. Query samples on the bound game targets under all menu choices. Render a slanted edge and leaf cutout. Build an explicit multisample resolve or accurately label unsupported options. Compare FXAA alone, true 4× and a 2×-per-axis offline reference.
 2. Trace the crossing from producer to triangle IDs. Compare wireframe, paint-only, depth and final coverage on flat ground, slopes and bridges. If source coverage is missing, fix the producer. If triangles intersect, conform to the corresponding asphalt triangles or use a deck-constrained mask. If it vanishes only at distance, filter coverage. Avoid another global height increase.
@@ -210,17 +435,29 @@ Extend `tools/perf.py` with recorded poses and a separate capture run. Freeze cl
 
 ### M2 — Deliver the first dramatic comparison
 
+[![Compare this temporary pane test with the calibrated street. Retain the reflected color while controlling storefront brightness.](rendering/glass.png)](rendering/glass.png)
+
+*Compare this temporary pane test with the calibrated street. Retain the reflected color while controlling storefront brightness.*
+
 Use the photographed Partizanski intersection plus a verified Ultra address. Include both building types, one curved car, one walker, ad, tree, median and glazing. Use the same geometry in both paths. Make a Blender reference. Implement the view boundary in `main.py` and `render.py`, alternate uploads in `gl3d.py` and `ultrabld.py`, and a linear scene path in `present.py`. Start with a moving sun, soft contact, sky fill, local reflections, clear coat and road materials. Compare at noon, sunset and wet night.
 
 **Exit** — paint hue cannot change material class. Walls follow the rotating sun. Panels retain smooth highlights. The calibration ramp sees one output transfer. UI colors match. Review blind stills and driving clips before city-wide conversion. If the street still looks poor, inspect the identified mesh, texture scale and composition directly.
 
 ### M3 — Complete lighting and atmosphere
 
+[![Reference for constraining halos and rain. Check that unlit surfaces retain texture.](rendering/small.png)](rendering/small.png)
+
+*Reference for constraining halos and rain. Check that unlit surfaces retain texture.*
+
 Convert lamp, signal, headlight and window families one by one in `night.py` and `lightmap.py`. Retire corresponding overlay contributions for converted views. Remove inverse-tint compensation together with the city multiply. Add cascades, probe streaming, weather and sky. Test light-list overflow, lamp breakage, shadows at low sun, covered roads, overpasses, river and wet night.
 
 **Exit** — no opposing baked sun, duplicate lamp pool, floating tires, moving shadow seam or washed-out core in the fixture sequence. Compare the same light from road, sidewalk, mirror and above.
 
 ### M4 — Scale to the city and restore every view
+
+[![Hold this roof and river composition through streaming, rotation and a descent.](rendering/sharp.png)](rendering/sharp.png)
+
+*Hold this roof and river composition through streaming, rotation and a descent.*
 
 Convert remaining materials and distant captures. Give lite meshes the same base light model with lower detail. Keep stable transitions, hysteresis and ready fallback. Test 420/680 m handoffs, high terrain, time jumps, teleport, breakage and texture-pack changes. Add anisotropic filtering for receding surfaces where supported. Fade micro-normal variance into roughness. Test crowd tiers, wheel movement and held items.
 
@@ -229,6 +466,10 @@ Verify mirror orientation, tunnel sun suppression, mall entry/exit, overhead pix
 **Exit** — no empty transition frames, stale windows, persistent memory growth on a repeated route or loss of camera features. Run the existing street-detail tests when geometry changes.
 
 ### M5 — Maximum quality and optimization
+
+[![Stress temporal rejection with rain, moving blades and high-contrast windows.](rendering/downpour.png)](rendering/downpour.png)
+
+*Stress temporal rejection with rain, moving blades and high-contrast windows.*
 
 Pair delayed GPU queries with CPU spans. Separate chunk preparation, model waits, uploads, visibility, submission, shadow refresh, captures, weather, post and UI. Investigate the observed collection spike with allocation traces. Reuse arrays only where measured. Avoid reducing pedestrians to claim a rendering win.
 
@@ -257,6 +498,17 @@ If motion still shimmers, prototype previous transforms, camera jitter, velociti
 **I would build a new visual runtime alongside v1 inside the same raylib game.** Start with a replay viewer that consumes recorded game state. Once it draws one block convincingly and cheaply, plug it into the live frame loop. Keep the simulation, authored art, GIS projection, deterministic generation, input, audio, saves and networking. Replace the render-facing data model, asset compiler output, visibility scheduling, shading and presentation. Use the incremental milestones above to compare and ship the new path. Avoid maintaining two complete sets of gameplay logic.
 
 ### Decisions I would make on day one
+
+```mermaid
+flowchart LR
+   A["Find an incorrect pixel"] --> B["Object and source ID"]
+   B --> C["Mesh tier and resident page"]
+   C --> D["Material, depth and light list"]
+   D --> E["Probe, shadow and post passes"]
+   E --> F["Reproduce the same frame and compare"]
+```
+
+The [gray rectangle in this shot](rendering/colors.png) is the example. With this trace the developer could distinguish a sign backing from a wall panel and inspect its exact producer without guessing from its color.
 
 | Lesson from v1 | Clean-sheet decision | What that buys us |
 |---|---|---|
@@ -335,17 +587,29 @@ Aim for a CPU critical path under 12 ms including simulation and traffic synchro
 
 #### Top — an animated architectural view
 
+[![Inspect island shapes, roof shadows, the car outline and label overlap.](rendering/top.png)](rendering/top.png)
+
+*Inspect island shapes, roof shadows, the car outline and label overlap.*
+
 Keep native 4K as the first choice. Use orthographic pixel footprint to choose texture mips, roof details and shadow width. Spend detail on legible roofs, terrace furniture, planted beds, crisp arrowheads, medians, traffic and silhouettes. Collapse dense grass to overhead coverage and replace side-only relief, distant reflections and invisible vertical geometry with cheaper variants. Preserve real wall coverage where visible. Use a stabilized sun footprint and retain the existing subpixel camera correction. UI remains independent of scene filtering.
 
 **Test** — pan diagonally at minimum speed, zoom through every ground transition, rotate a vehicle under a gantry and cross a bridge. Road stripes stay coherent. Roof edges and markers do not crawl. Flowers remain visible and moving shadows anchor actors without obscuring arrows.
 
 #### Third person — the vehicle and its surroundings
 
+[![At walking height, inspect the character outline, median face, road grain and repetitive planting.](rendering/foot.png)](rendering/foot.png)
+
+*At walking height, inspect the character outline, median face, road grain and repetitive planting.*
+
 Allocate the best contact, car clear coat, wheel normals, wet reflections and shadow resolution to the player and immediate street. Use wall-aware local probes and an anisotropic road texture. Keep brake lights, lane direction and the next crossing clear in motion. Choose traffic detail by screen coverage with priority for imminent overtakes. On foot transfer the near budget to faces, hands, shoes, cloth and pedestrian shadows. Use mild focus only when it does not erase driving cues.
 
 **Test** — drive toward sunset, turn 180°, accelerate past a bus in rain, brake at a crowded crossing and exit on foot. Inspect disocclusion around the roofline, tire contact over slopes, hair edges, doors, held items, headlights and sign legibility.
 
 #### In car — a stable road through a detailed cockpit
+
+[![Compare dashboard detail against the hands, soft mirror, windshield edges and housing of the distant signals.](rendering/cockpit.png)](rendering/cockpit.png)
+
+*Compare dashboard detail against the hands, soft mirror, windshield edges and housing of the distant signals.*
 
 Keep the authored dashboard and instruments at output resolution. The captured Yugo has detailed interior art beside very dark simple hands, visibly separate circular smoke puffs, strong facade texture and a softer rear image. Match arm lighting to cabin light, add subtle contact at hands and wheel, and use soft depth-faded smoke. Separate glass and wiper masks from dashboard artwork. Keep eye adaptation driven by the road and sky. Avoid scene DoF on the driving view and avoid temporal history on moving dials.
 
@@ -355,12 +619,29 @@ The current rear target is 416×110 and `cockpit.py:mirror_pass` contains 1/8-se
 
 #### Helicopter — city form and atmospheric depth
 
+[![Track the river into the horizon and compare the closest roofs with distant blocks.](rendering/flight.png)](rendering/flight.png)
+
+*Track the river into the horizon and compare the closest roofs with distant blocks.*
+
 Spend the budget on skyline, roof variety, river continuity, distant landmark silhouette, aerial perspective and moving traffic ribbons. Precompute block clusters with separate roof, facade and emissive channels. Use simplified solid roofs and directional facade captures before sprites. Preserve recognizable bridges and tallest landmarks beyond ordinary street-detail range. Select by projected size and oblique angle. Use coarser shadow footprints, reduced contact work, broad cloud shadows and depth-aware reduced-resolution haze. Reserve near detail for low flight and landing. A longer draw radius by itself cannot improve an overexposed skyline.
 
 **Test** — take off behind a tall block, climb, yaw quickly across the river and dive toward a busy interchange. Check for empty blocks, incorrect sprite depth, white horizon bands, missing bridge traffic, roof swaps and a late burst of street uploads. Evaluate both panorama and near landing at 60 FPS.
 
 
 ### Native first, reconstructed 4K as a separate fallback
+
+```mermaid
+flowchart LR
+   R["Replay identical route"] --> N["Native 3840 × 2160"]
+   R --> D["3200 × 1800 or 2560 × 1440"]
+   D --> V["Motion, depth and reactive masks"]
+   V --> T["Reconstruct to 4K"]
+   N --> H["Native UI and instruments"]
+   T --> H
+   H --> F["Compare 16.67 ms pacing, wires, text and rain"]
+```
+
+Compare [fine controls](rendering/cockpit.png), [wet-night edges](rendering/storm.png) and [roof edges](rendering/sharp.png). A sharper still that leaves trails in motion fails.
 
 1. Measure the same replay at 3840×2160, 3200×1800, 2560×1440 and 1920×1080 with the output fixed at 4K. Record actual framebuffer and viewport sizes, CPU and GPU timelines and visible object counts. If GPU time barely changes, prioritize submission, simulation, streaming and shadow caches. If it scales with pixels, target overdraw, texture bandwidth and expensive full-screen shaders.
 2. Keep the **native** profile at 3840×2160. First lower the resolution of fog, bloom, reflections and AO independently, cache far lighting, then reduce their refresh cost. Keep edge-aware upsampling. Preserve the visibility of signals, pedestrians, lanes and landmark silhouettes. If native still misses the target, record the miss.
