@@ -196,8 +196,12 @@ void main(){
     actors = [(model.meshes[0],rl.matrix_translate(x,0,0)) for x in (14,92)]
     renderer = SimpleNamespace(shadow_actors=lambda *_: actors)
     pair = actors.copy()
-    for expected in (True,True,False,True,False):
-        actors[:] = pair if expected else []
+    # Exercise mixed VAOs and an MVP upload spanning two 64-draw batches.
+    other = gl3d.make_model(p, np.zeros((len(p),2)), np.full((len(p),4),255))
+    padding = [(other.meshes[0], rl.matrix_identity())]*64
+    for visible in (pair, padding + pair, [], pair, []):
+        expected = bool(visible)
+        actors[:] = visible
         shadow.update(13,0,0,renderer=renderer)
         rl.begin_texture_mode(rt)
         rl.begin_shader_mode(sh)
@@ -218,6 +222,7 @@ void main(){
         actors.clear()
     rl.unload_render_texture(rt)
     shadow.atlas.close()
+    gl3d.free_model(other)
     gl3d.free_model(model)
     rl.unload_render_texture(shadow.rt)
 

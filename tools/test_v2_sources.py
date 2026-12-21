@@ -19,6 +19,24 @@ from render import _rigid_mat
 from world import World
 
 
+def check_hidden_props():
+    w = World.__new__(World)
+    w.broken = [(-1.,2.,.5,4.,"pole"), (1.,2.,.5,4.,"pole")]
+    w._hidden_cells = {(-1,0): w.broken[:1], (0,0): w.broken[1:]}, 2
+    w.broken.extend([(4.,2.,.5,4.,"pole"), (6.,2.,.5,4.,"tree")])
+    w.broken_extra = [(8.,2.,.5,0.,4.,10.,2.)]
+    triangles = np.full((4097,3,3), 30., np.float32)
+    for i,x in zip((0,255,256,512,4096),(-1,1,4,6,9)):
+        triangles[i] = (x,1,2)
+    triangles[257] = (4,1,2)
+    triangles[257,2,1] = 5
+    expected = triangles.copy()
+    expected[[0,255,256,4096]] = 0
+    out = w.hide_broken(triangles.reshape(-1,3), (0,0,120,120))
+    np.testing.assert_array_equal(out.reshape(triangles.shape), expected)
+    assert triangles[0,0,0] == -1
+
+
 def check_lights():
     lights = night.Night.__new__(night.Night)
     lights.lamp_height = {}
@@ -77,6 +95,7 @@ def check_sun():
 
 
 if __name__=="__main__":
+    check_hidden_props()
     check_lights()
     check_sun()
     print("PASS street, bridge, suspension, thin-wall occlusion and solar transitions")

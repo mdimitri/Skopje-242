@@ -236,6 +236,22 @@ class _KerbGrid(_HedgeGrid):
                         g.setdefault((cx, cy), []).append(segment)
 
 
+def _nearby(grid, size, x, y, r):
+    # Most individual collision circles touch only one cell. Always return
+    # a snapshot because the caller may break a prop during iteration.
+    left, right = int((x-r)//size), int((x+r)//size)
+    bottom, top = int((y-r)//size), int((y+r)//size)
+    if left == right and bottom == top:
+        return list(grid.get((left, bottom)) or ())
+    out = []
+    for cx in range(left, right+1):
+        for cy in range(bottom, top+1):
+            items = grid.get((cx, cy))
+            if items:
+                out.extend(items)
+    return out
+
+
 class _WallTiles:
     """Lazy 256 m pages of the same clipped wall segments used by the main process."""
     def __init__(self, tiles):
@@ -1133,15 +1149,7 @@ class World:
     def edges_near(self, x, y, r):
         if not hasattr(self, "cgrid"):
             return ()
-        cg = self.cg
-        g = self.cgrid
-        out = []
-        for cx in range(int((x - r) // cg), int((x + r) // cg) + 1):
-            for cy in range(int((y - r) // cg), int((y + r) // cg) + 1):
-                e = g.get((cx, cy))
-                if e:
-                    out.extend(e)
-        return out
+        return _nearby(self.cgrid, self.cg, x, y, r)
 
     def tree_info(self, x, y):
         """(radius, kind) of the tree row at (x, y) in self.trees (its look is picked from them, see treegen.pick)."""
@@ -1388,6 +1396,13 @@ class World:
             self.broken, self.broken_extra, self.broken_ver, fallen, stumps = state
             self.fallen = [(*f[:8], now, *f[9:]) for f in fallen]
             self.tree_state = {k: (v[0], now) for k, v in stumps.items()}
+        # Index the startup prefix once, before the streamer workers begin.
+        # Damage during play is appended and must be considered immediately.
+        cells = {}
+        for record in self.broken:
+            if record[4] not in ("billboard", "tree"):
+                cells.setdefault((int(record[0]//120), int(record[1]//120)), []).append(record)
+        self._hidden_cells = cells, len(self.broken)
         self._signs_dropped = n
         return n
 
@@ -1428,16 +1443,43 @@ class World:
     def hide_broken(self, pos, bb):
         """Collapse the triangles of broken props inside one chunk mesh (all 3 vertices near the prop)."""
         # Trees are removed by tree_state in Streamer. Their canopy must not erase nearby street furniture.
-        near = [b for b in self.broken if b[4] not in ("billboard", "tree") and
+        records = self.broken
+        if bb is not None and hasattr(self, "_hidden_cells"):
+            cells, count = self._hidden_cells
+            records = records[count:]
+            for x in range(int((bb[0]-5)//120), int((bb[2]+5)//120)+1):
+                for z in range(int((bb[1]-5)//120), int((bb[3]+5)//120)+1):
+                    records.extend(cells.get((x,z), ()))
+        near = [b for b in records if b[4] not in ("billboard", "tree") and
                 (bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5))]
         extra = [b for b in self.broken_extra if bb is None or (bb[0] - 5 < b[0] < bb[2] + 5 and bb[1] - 5 < b[1] < bb[3] + 5)]
         if not near and not extra:
             return pos
-        pos = pos.copy()
         t = pos[: len(pos) - len(pos) % 3].reshape(-1, 3, 3)
         kill = np.zeros(len(t), bool)
+        # Large meshes are ordered by building. Reject entire runs of triangles
+        # before applying the original first-corner test to the remaining ones.
+        first = t[:, 0, ::2]
+        if len(t) >= 4096 and len(near)+len(extra) >= 3:
+            starts = np.arange(0, len(t), 256)
+            lo_x, lo_z = np.minimum.reduceat(first, starts, axis=0).T
+            hi_x, hi_z = np.maximum.reduceat(first, starts, axis=0).T
+        else:
+            starts = None
+
+        def candidates(x, z, radius):
+            begin, end = 0, len(t)
+            if starts is not None:
+                blocks = starts[((lo_x-x) < radius) & ((hi_x-x) > -radius) &
+                                ((lo_z-z) < radius) & ((hi_z-z) > -radius)]
+                if not len(blocks):
+                    return blocks
+                begin, end = blocks[0], blocks[-1]+256
+            points = first[begin:end]
+            return begin + np.flatnonzero((np.abs(points[:,0]-x) < radius) & (np.abs(points[:,1]-z) < radius))
+
         for bx, by, r, hi, *_k in near:
-            cand = np.nonzero((np.abs(t[:, 0, 0] - bx) < r) & (np.abs(t[:, 0, 2] - by) < r))[0]       # first vertex near it: the only triangles worth the full test
+            cand = candidates(bx, by, r)
             if not len(cand):
                 continue
             tc = t[cand]
@@ -1446,7 +1488,7 @@ class World:
         for bx, by, r, lo, hi, *arm in extra:                             # the part high above the ground: a signal arm (a segment), a billboard panel (a disc)
             ex, ey = arm if arm else (bx, by)
             rr = r + math.hypot(ex - bx, ey - by)
-            cand = np.nonzero((np.abs(t[:, 0, 0] - bx) < rr) & (np.abs(t[:, 0, 2] - by) < rr))[0]
+            cand = candidates(bx, by, rr)
             if len(cand):
                 tc = t[cand]
                 sx, sy = ex - bx, ey - by
@@ -1454,19 +1496,13 @@ class World:
                 u = np.clip(((tc[:, :, 0] - bx) * sx + (tc[:, :, 2] - by) * sy) / l2, 0.0, 1.0) if arm else 0.0
                 d2 = (tc[:, :, 0] - bx - sx * u) ** 2 + (tc[:, :, 2] - by - sy * u) ** 2
                 kill[cand[np.all((d2 < r * r) & (tc[:, :, 1] > lo) & (tc[:, :, 1] < hi), axis=1)]] = True
-        t[kill] = 0.0
+        if kill.any():
+            pos = pos.copy()
+            pos[:3*len(t)].reshape(-1,3,3)[kill] = 0.
         return pos
 
     def points_near(self, x, y, r):
-        cg = self.cg
-        g = self.pgrid
-        out = []
-        for cx in range(int((x - r) // cg), int((x + r) // cg) + 1):
-            for cy in range(int((y - r) // cg), int((y + r) // cg) + 1):
-                e = g.get((cx, cy))
-                if e:
-                    out.extend(e)
-        return out
+        return _nearby(self.pgrid, self.cg, x, y, r)
 
     # ---- routing graph
     def _build_graph(self, P=lambda f, note='': None):

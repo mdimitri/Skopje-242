@@ -73,12 +73,18 @@ def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
     rl.rl_scissor(x, y, size, size)
     if clear:
         rl.clear_background(rl.Color(255, 0, 0, 255))
-    rl.begin_mode_3d(owner.cam)
+    # Only material callbacks read raylib's camera matrices. Direct draws
+    # supply their own MVP and need just the depth test in this 2D pass.
+    material = callable(meshes)
+    if material:
+        rl.begin_mode_3d(owner.cam)
+    else:
+        RL.rlEnableDepthTest()
     try:
-        rl.rl_set_matrix_projection(_mat(proj))
-        rl.rl_set_matrix_modelview(_mat(view))
         rl.rl_disable_backface_culling()
-        if callable(meshes):
+        if material:
+            rl.rl_set_matrix_projection(_mat(proj))
+            rl.rl_set_matrix_modelview(_mat(view))
             meshes(owner.mat)
             meshes = ()
         # The depth shader only needs position and MVP. Keep the shader bound
@@ -91,7 +97,9 @@ def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
             RL.rlSetUniformMatrix(loc, vp)
             for mesh in meshes:
                 draw_depth(mesh)
-            if moving:
+            if moving and owner.atlas.use_packed:
+                owner.atlas.packed.draw(moving, loc, vp)
+            elif moving:
                 groups = {}
                 for mesh, transform in moving:
                     groups.setdefault(mesh.vaoId, []).append((mesh, transform))
@@ -115,9 +123,96 @@ def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
             RL.rlDisableShader()
         rl.rl_draw_render_batch_active()
     finally:
-        rl.end_mode_3d()
+        if material:
+            rl.end_mode_3d()
+        else:
+            RL.rlDisableDepthTest()
         rl.rl_disable_scissor_test()
         rl.end_texture_mode()
+
+
+class ActorRanges:
+    """Pack resident actor positions on the GPU so one depth draw can mix poses and models."""
+    CAPACITY = 4 * 1024 * 1024  # vertices, 48 MiB
+
+    @staticmethod
+    def supported():
+        import ctypes as c
+        import os
+        if os.name != "nt":
+            return False
+        from .native import I, U, P, gl
+        count = I()
+        gl("glGetIntegerv", None, U, P)(0x821D, c.byref(count))
+        extension = gl("glGetStringi", c.c_char_p, U, U)
+        return any(extension(0x1F03, i) == b"GL_ARB_shader_draw_parameters" for i in range(count.value))
+
+    def __init__(self):
+        from .native import I, U, P, Z, gl, buffer
+        from .motion import LIVE
+        self.live = LIVE
+        self.bind = gl("glBindBuffer", None, U, U)
+        self.copy = gl("glCopyBufferSubData", None, U, U, Z, Z, Z)
+        self.multi = gl("glMultiDrawArrays", None, U, P, P, I)
+        self.first = (I*64)()
+        self.count = (I*64)()
+        self.matrices = rl.ffi.new("Matrix[64]")
+        self.ranges = {}
+        self.end = 0
+        self.vbo = buffer(0x8892, self.CAPACITY*12, usage=0x88E6)
+        self.vao = RL.rlLoadVertexArray()
+        RL.rlEnableVertexArray(self.vao)
+        RL.rlEnableVertexBuffer(self.vbo)
+        RL.rlSetVertexAttribute(0, 3, RL.RL_FLOAT, False, 12, 0)
+        RL.rlEnableVertexAttribute(0)
+        RL.rlDisableVertexBuffer()
+        RL.rlDisableVertexArray()
+
+    def close(self):
+        from .native import delete
+        RL.rlUnloadVertexArray(self.vao)
+        delete(self.vbo)
+
+    def prepare(self, actors):
+        # Wrap only between frames. The generation changes when a VAO is recycled.
+        if self.end > self.CAPACITY * .9:
+            self.ranges.clear()
+            self.end = 0
+        copying = False
+        ready = True
+        for mesh, _ in actors:
+            vao = mesh.vaoId
+            entry = self.ranges.get(vao)
+            if entry and self.live.get(vao) is entry[0]:
+                continue
+            n = mesh.vertexCount
+            if mesh.indices or self.end+n > self.CAPACITY:
+                ready = False
+                break
+            if not copying:
+                self.bind(0x8F37, self.vbo)
+                copying = True
+            self.bind(0x8F36, mesh.vboId[0])
+            self.copy(0x8F36, 0x8F37, 0, self.end*12, n*12)
+            self.ranges[vao] = (self.live.setdefault(vao, object()), self.end, n)
+            self.end += n
+        if copying:
+            self.bind(0x8F36, 0)
+            self.bind(0x8F37, 0)
+        return ready
+
+    def draw(self, moving, loc, vp):
+        RL.rlEnableVertexArray(self.vao)
+        for start in range(0, len(moving), 64):
+            batch = moving[start:start+64]
+            for i, (mesh, transform) in enumerate(batch):
+                _, self.first[i], self.count[i] = self.ranges[mesh.vaoId]
+                self.matrices[i] = RL.MatrixMultiply(transform, vp)
+            RL.rlSetUniformMatrices(loc, self.matrices, len(batch))
+            self.submit(len(batch))
+
+    def submit(self, n):
+        self.multi(4, self.first, self.count, n)
 
 
 class Atlas:
@@ -131,8 +226,13 @@ class Atlas:
         self.blocks = None
         self.region = None
         self.frame = 0
+        self.packed = None
+        self.use_packed = False
 
     def close(self):
+        if self.packed:
+            self.packed.close()
+            self.packed = None
         if self.static:
             rl.unload_render_texture(self.static)
             self.static = None
@@ -245,6 +345,7 @@ class Atlas:
         self.light_limit = 4 if driving else 16
         self.local(owner, renderer, x, z, version)
         actors = list(renderer.shadow_actors(sim,x,z)) if renderer else []
+        self.use_packed = self.packed is not None and self.packed.prepare(actors)
         self.actors(owner,actors)
         self.headlights(owner,renderer,actors)
         owner.L, owner.strength, owner.center = light, strength, (x, z)

@@ -237,7 +237,13 @@ class SunShadow:
             rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
             vs, fs = DEPTH_VS, DEPTH_FS
             if renderer_v2.ENABLED:
-                vs = vs.replace("mat4 mvp;", "mat4 mvp[64];").replace("mvp *", "mvp[gl_InstanceID] *")
+                from renderer_v2.shadows import ActorRanges
+                index = "gl_InstanceID"
+                if ActorRanges.supported():
+                    vs = vs.replace("#version 330", "#version 330\n#extension GL_ARB_shader_draw_parameters : require")
+                    index += " + gl_DrawIDARB"
+                    self.atlas.packed = ActorRanges()
+                vs = vs.replace("mat4 mvp;", "mat4 mvp[64];").replace("mvp *", f"mvp[{index}] *")
                 fs = fs.replace("clamp(dz,", "clamp(gl_FragCoord.z,")
             sh = rl.load_shader_from_memory(vs, fs)
             if not sh.id or sh.id == rl.rl_get_shader_id_default():

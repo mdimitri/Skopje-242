@@ -237,7 +237,8 @@ def span(name):
 
 calls = {"draw": 0}
 import raylib  # noqa: E402  (hot loops call the raw cffi functions directly)
-for mod, names in ((rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayInstanced", "rlDrawVertexArrayElements"))):
+from renderer_v2.shadows import ActorRanges
+for mod, names in ((ActorRanges, ("submit",)), (rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayInstanced", "rlDrawVertexArrayElements"))):
     for nm in names:
         f0 = getattr(mod, nm)
         def wrap(*x, _f=f0):

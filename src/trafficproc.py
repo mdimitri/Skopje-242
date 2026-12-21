@@ -1104,7 +1104,7 @@ class TrafficProc:
             for wi, idx in enumerate(self.sh.ghost_for(xs, new, extra=tr.APPR)):
                 ghosts[wi] = [(cars[i].uid, self._snapshot(cars[i])) for i in idx]
         lights, trn = getattr(sim, "lights", None), getattr(sim, "trains", None)
-        edges_f = tuple(float(e) for e in self.sh.edges)
+        edges_f = edges_t if n > 1 else ()
         fmsg = self.fleet.dispatch(sim, (lambda x: _assign1(edges_f, x)) if n > 1 else (lambda x: 0))
         fids = self.fleet.fid_of()
         bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
@@ -1126,9 +1126,9 @@ class TrafficProc:
             if wi is not None:
                 ws[wi].pokes.append((u, field, value))
         self.pokes = []
-        counts = np.bincount([self.owner.get(c.uid, 0) for c in cars], minlength=n).tolist() if n > 1 else None
+        counts = np.bincount(new, minlength=n).tolist() if n > 1 else None
         room = max(0, tr.target - len(cars)) if n > 1 else 0               # free places in the whole target, spawned by the ring's shares
-        edges = [-math.inf] + [float(e) for e in self.sh.edges] + [math.inf]
+        edges = (-math.inf, *edges_f, math.inf)
         base = {"travel": getattr(tr, "travel", None), "dt": dt, "fx": fx, "fy": fy, "aggro": getattr(sim, "aggro", 1),
                 "hour": sim.clock.hour, "cspeed": sim.clock.speed,
                 "closed": trn.closed if trn is not None else set(),

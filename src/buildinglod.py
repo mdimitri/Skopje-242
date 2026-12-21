@@ -172,11 +172,16 @@ void main(){
 
 def oriented_box(parts, lo, hi):
     """World center with local half-extents, and yaw from the horizontal mesh hull."""
-    from shapely import MultiPoint
+    from shapely import LineString
     points = [arrays[0][:, ::2] for _, arrays in parts if len(arrays[0])]
     if not points:
         return lo, hi, 0.
-    hull = MultiPoint(np.concatenate(points)).convex_hull
+    # A line has the same convex hull as its vertices. Avoid constructing a
+    # separate GEOS point for every repeated corner of the triangle soup.
+    vertices = np.concatenate(points)
+    if len(vertices) < 3:
+        return lo, hi, 0.
+    hull = LineString(vertices).convex_hull
     if hull.geom_type != "Polygon":
         return lo, hi, 0.
     rect = np.asarray(hull.minimum_rotated_rectangle.exterior.coords)

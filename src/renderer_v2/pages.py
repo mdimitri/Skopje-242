@@ -1,5 +1,6 @@
 """Indexed visual pages. Keep source geometry separate from game collision."""
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import os
 import struct
@@ -42,6 +43,21 @@ def closest_budget(root, stamp, level, source=None):
     return min(choices,key=lambda p:p.stat().st_size)
 
 
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@lru_cache(maxsize=128)
+def _corners(stamp, level, source, count):
+    # The stamp identifies immutable source geometry, shared by successive
+    # distance selections of all the buildings in the chunk.
+    lookup = closest_budget(ROOT, stamp, level, source)
+    ids = np.load(lookup, allow_pickle=False)
+    if (ids.ndim != 1 or ids.dtype != np.uint32 or not ids.size or ids.size % 3 or
+            ids.size > count or ids.max() >= count):
+        raise ValueError("invalid corner references")
+    return ids
+
+
 def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
     """Reindex only the streamed visual copy. Collision, stair and capture spans stay intact."""
     if isinstance(tier, str) and tier not in ("high", "medium", "low"):
@@ -58,29 +74,25 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
             chunks.append(np.arange(cursor, cursor+count, dtype=np.uint32))
             cursor += count
             continue
-        root,stamp = Path(__file__).resolve().parents[2],Path(path).stem
+        stamp = Path(path).stem
         try:
             source = getattr(virtual, "sources", {}).get(path)
-            if source and not allow_cook and not corner_file(root,stamp,level).exists():
+            if source and not allow_cook and not corner_file(ROOT,stamp,level).exists():
                 # Publish the full mesh and let the separate reduction worker
                 # replace it later without blocking the main chunk queue.
                 tier[index] = "ultra"
                 chunks.append(np.arange(cursor,cursor+count,dtype=np.uint32))
                 cursor += count
                 continue
-            lookup = closest_budget(root,stamp,level,source if allow_cook else None)
-            ids = np.load(lookup, allow_pickle=False)
-            if (ids.ndim != 1 or ids.dtype != np.uint32 or not ids.size or ids.size % 3 or
-                    ids.size > count or ids.max() >= count):
-                raise ValueError("invalid corner references")
+            ids = _corners(stamp, level, source if allow_cook else None, count)
         except (OSError, EOFError, ValueError, KeyError, IndexError):
             ids = np.arange(count, dtype=np.uint32)
         chunks.append(ids + cursor)
         cursor += count
     if cursor != len(arrays[0]):
         return arrays
-    indices = np.concatenate(chunks)
-    return tuple(a[indices] for a in arrays)
+    indices = np.concatenate(chunks, dtype=np.intp)
+    return tuple(np.take(a, indices, axis=0, mode="clip") for a in arrays)
 
 
 @dataclass(frozen=True)
