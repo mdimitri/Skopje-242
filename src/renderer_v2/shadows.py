@@ -43,7 +43,7 @@ def casters(owner, renderer, x, z, pad):
         bb = owner.world.chunks.get(key, {}).get("bb")
         if bb is not None and bb[2] >= x-pad and bb[0] <= x+pad and bb[3] >= z-pad and bb[1] <= z+pad:
             for mat, model in models.items():
-                if mat not in SKIP_MATS:
+                if mat not in SKIP_MATS and mat not in (18, 19):  # omit facade relief and clutter
                     yield model.meshes[0]
     art = getattr(renderer, "cmp_art", None)
     if getattr(art, "cells", None):
@@ -201,9 +201,14 @@ class Atlas:
             old = self.rings[i]
             if old is not None:
                 cx, cz, last, r, rev, frame, vp = old
-                if (r == radius and math.hypot(cx-x, cz-z) < step and np.max(np.abs(light-last)) < drift
-                        and (i == 2 or (rev == version and self.frame-frame < 180) or self.frame-frame < 8)):
-                    continue
+                age = self.frame - frame
+                if r == radius and math.hypot(cx-x, cz-z) < step and np.max(np.abs(light-last)) < drift:
+                    if i == 2 or age < 8:
+                        continue
+                    pad = radius + 125.
+                    if age < 180 and (rev == version or owner.st.loaded_near(
+                            rev, cx-pad, cz-pad, cx+pad, cz+pad) is False):
+                        continue
             center = np.array([x, ground + (8 if i == 0 else 28), z])
             view, proj = fit(light, center, radius)
             if i == 2:
@@ -219,6 +224,9 @@ class Atlas:
             if i < 2:
                 self.save(owner,(i*TILE,0,TILE),view,proj,x,z,radius+24.)
             self.rings[i] = (x, z, light, radius, version, self.frame, proj @ view)
+        # The first four slots hold the high-resolution maps, player beams first.
+        driving = sim is not None and sim.mode == "car" and not flight and getattr(renderer, "far_keys", None) is not None
+        self.light_limit = 4 if driving else 16
         self.local(owner, renderer, x, z, version)
         actors = list(renderer.shadow_actors(sim,x,z)) if renderer else []
         self.actors(owner,actors)
@@ -226,14 +234,14 @@ class Atlas:
         owner.L, owner.strength, owner.center = light, strength, (x, z)
         owner.vp = self.rings[1][-1]
         gl3d._sun_state.update(nearVP=self.rings[0][-1], farVP=self.rings[2][-1],
-                               farRadius=self.rings[2][3], shadowLamps=[l[0] if l and l[1] >= 0 else (0.,)*4 for l in self.lamps])
+                               lightLimit=self.light_limit, farRadius=self.rings[2][3], shadowLamps=[l[0] if l and l[1] >= 0 else (0.,)*4 for l in self.lamps])
         gl3d.set_sun(light, strength, owner.vp, 1./TILE, .17/1109., color)
 
     def headlights(self, owner, renderer, actors):
         # Reserve the bottom row for the four closest cones.
         # Player lamps are first in Night's list, followed by nearby traffic.
         st = gl3d._lamp_state
-        count = min(16,st["ns"])
+        count = min(self.light_limit,st["ns"])
         for i in tuple(self.beams):
             if i>=count:
                 del self.beams[i]
@@ -282,7 +290,7 @@ class Atlas:
         retained = {l[0] for l in self.lamps[:4] if l}
         def score(l):
             return math.hypot(l[0]-x, l[2]-z) - (6 if l in retained else 0)
-        wanted = sorted(set(candidates), key=lambda l: (score(l),l))[:16]
+        wanted = sorted(set(candidates), key=lambda l: (score(l),l))[:self.light_limit]
         for start,end in ((0,4),(4,16)):
             group = wanted[start:end]
             for i in range(start,end):

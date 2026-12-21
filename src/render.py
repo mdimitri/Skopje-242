@@ -659,7 +659,9 @@ class Renderer:
             old = retained.get(key)
             model = getattr(c,"model",None) or self.car_models.get((c.kind,c.color))
             if not old and model is None:
-                continue
+                model = self.car_lods.get((c.kind, c.color)) or self.car_models.get((c.kind, 0))
+                if model is None:
+                    continue
             y = getattr(c,"az",getattr(c,"gz",None))
             if y is None or not math.isfinite(y):
                 y = self.w.ground_y(c.x,c.y)
@@ -669,7 +671,9 @@ class Renderer:
             M = _rigid_mat(c.x,y+getattr(susp,"z",0.),c.y,c.h,c.pitch+getattr(susp,"p",0.),c.roll+getattr(susp,"r",0.))
             if old:
                 roots[id(c)] = (old[1],M)
-            yield (old[0] if old else model.meshes[0]),M
+            mesh = old[0] if old else model.meshes[0]
+            proxy = gl3d.SHADOW_PROXY.get(mesh.vaoId)
+            yield (proxy.meshes[0] if proxy is not None else mesh), M
         for p in sim.peds.list:
             if (p.x-x)**2+(p.y-z)**2 > 110**2:
                 continue
@@ -1785,9 +1789,7 @@ class Renderer:
                 if abs(dx_ * fux + dy_ * fuy + dz_ * fuz) - zc_ * ftv > fkv:
                     continue
             cm_ = car_models.get((c.kind, c.color))
-            if cm_ is None:
-                cm_ = self.ai_model(c.kind, c.color)
-            elif len(car_models) > 900:
+            if cm_ is not None and len(car_models) > 900:
                 car_models.move_to_end((c.kind, c.color))
             cars.append((cx_, cy_, c.h, cm_, WHITE, cgz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v, False))
             if c.indicator:
@@ -2334,6 +2336,22 @@ class Renderer:
         susp_obj = susp_car.susp if susp_car is not None else None
         bikes_set = vehicles.BIKES
         for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd, empty in cars:
+            # Select the distance tier before queuing a paint variant for traffic.
+            distant = False
+            if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
+                lh = dims[kind][0] * lod_fpx
+                if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
+                    ml = car_lods_get((kind, col))
+                    if ml is None:
+                        ml = self.car_lod(kind, col)
+                    elif len(self.car_lods) > 900:
+                        self.car_lods.move_to_end((kind, col))
+                    if ml is None and (m is None or m is self.car_models.get((kind, 0))):
+                        ml = car_lods_get((kind, 0))
+                    if ml is not None:                       # small on screen: one model, front wheels straight
+                        m, distant = ml, True
+            if m is None and col is not None:
+                m = self.ai_model(kind, col)
             if m is None:
                 continue
             if ckey == susp_key:
@@ -2373,17 +2391,6 @@ class Renderer:
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
-            distant = False
-            if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
-                lh = dims[kind][0] * lod_fpx
-                if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
-                    ml = car_lods_get((kind, col))
-                    if ml is None:
-                        ml = self.car_lod(kind, col)
-                    elif len(self.car_lods) > 900:
-                        self.car_lods.move_to_end((kind, col))
-                    if ml is not None:                       # small on screen: one model, front wheels straight
-                        m, distant = ml, True
             if empty:
                 specular = m.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
                 alpha = specular.a

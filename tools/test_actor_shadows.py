@@ -85,6 +85,29 @@ class ActorShadows(unittest.TestCase):
         n.footprints, n.w = [own], SimpleNamespace()
         self.assertEqual(n._beam_reach(-0.3, 0, 0.7, 1, 0, length, spread, half, 0), [1.0] * 32)
 
+    def test_legacy_helicopter_call(self):
+        import polpads
+        self.assertIsNone(polpads.draw_beams(None, None, None))
+
+    def test_proxy_keeps_animated_ped_and_attached_parts(self):
+        from renderer_v2.motion import LIVE
+        car = SimpleNamespace(x=1, y=2, az=0, h=0, pitch=0, roll=0,
+                              model=SimpleNamespace(meshes=[SimpleNamespace(vaoId=1)]))
+        ped = SimpleNamespace(x=3, y=4, gz=0, h=0, spin=0, arch=1, pose="", mode="walk", vault=0)
+        sim = SimpleNamespace(traffic=SimpleNamespace(cars=[car]), bodies=[], mode="car",
+                              peds=SimpleNamespace(list=[ped]))
+        generation = object()
+        matrix = render._rigid_mat(2, 0, 4, 0)
+        self.r.ped_models = {}
+        self.r.motion = SimpleNamespace(parts={
+            ("ped", id(ped)): (2, generation, "pose", matrix),
+            ("held", id(ped), 1): (3, generation, "held", matrix)})
+        with patch.dict(LIVE, {2: generation, 3: generation}), patch.dict(
+                render.gl3d.SHADOW_PROXY, {1: SimpleNamespace(meshes=["proxy"])}):
+            parts = list(self.r.shadow_actors(sim, 0, 0))
+        self.assertEqual([mesh for mesh, _ in parts], ["proxy", "pose", "held"])
+        self.assertEqual(parts[-1][1].m12, ped.x)
+
     def test_helicopters_keep_tail_glow_without_beams(self):
         for kind in (night.vehicles.HELI, night.vehicles.POLHELI):
             lights = night.Night.__new__(night.Night)
@@ -102,7 +125,10 @@ class ActorShadows(unittest.TestCase):
         for alpha in (100, 240):
             for vehicle in (False, True):
                 n._glow(None, 1, 0, 0, 2, (255, 255, 255), alpha, 0, vehicle)
-        self.assertEqual([q[-1] for q in n._glow_q], [135, 67, 255, 127])
+        expected = [135, 67, 255, 127]
+        if night.renderer_v2.ENABLED:
+            expected = [int(alpha * 0.48) for alpha in expected]
+        self.assertEqual([q[-1] for q in n._glow_q], expected)
 
 
 if __name__ == "__main__":

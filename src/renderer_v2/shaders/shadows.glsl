@@ -1,6 +1,7 @@
 uniform mat4 nearVP, farVP;
 uniform vec4 skyLayer;
 uniform vec3 ambientTint;
+uniform int shadowLightLimit;
 uniform vec4 shadowLamps[16];
 
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
@@ -45,7 +46,7 @@ float sunShadow(vec3 p, vec3 n) {
     return shd.x*contrast*smoothstep(.015,.10,nl)*sum;
 }
 float headVisibility(int i,float side,float height,float along){
-    if(i>=16 || shd.w<=0. || along<.56) return 1.;
+    if(i>=shadowLightLimit || shd.w<=0. || along<.56) return 1.;
     vec2 off=.5*vec2(side,height)/along;
     if(max(abs(off.x),abs(off.y))>.493) return 1.;
     vec2 uv=i<4 ? vec2(.5625+.125*float(i),.9375)+.125*off :
@@ -60,7 +61,7 @@ float lampVisibility(vec3 p,vec3 bulb) {
     vec2 offset=-d.xz*(0.2/d.y);
     float edge=max(abs(offset.x),abs(offset.y));
     if(edge>=0.495) return 1.0;
-    for(int i=0;i<16;i++){
+    for(int i=0;i<shadowLightLimit;i++){
         vec4 light=shadowLamps[i];
         vec3 diff=light.xyz-bulb;
         if(light.w<=0.0 || dot(diff,diff)>0.01) continue;

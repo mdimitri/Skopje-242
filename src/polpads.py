@@ -150,6 +150,11 @@ def draw(sim, in_rect):
         rl.draw_cube(V3(hx_ - 0.6 * k, g_ + 0.1, hy_), 1.9 * k, 0.04, 0.7, rl.Color(236, 236, 240, 255))
 
 
+def draw_beams(sim, in_rect, cam):
+    """Older running main.py versions can import this module after an update."""
+    pass
+
+
 def draw_roadblocks(sim, in_rect):
     """Raised tire spikes and wanted-level barricades, fitted to the road surface."""
     wd = getattr(sim, "wanted", None)

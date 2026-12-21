@@ -4365,6 +4365,8 @@ def _sun_push(sh, loc):
         for name in ("nearVP", "farVP"):
             if loc.get(name, -1) >= 0 and name in _sun_state:
                 rl.set_shader_value_matrix(sh, loc[name], rl.Matrix(*_sun_state[name].ravel().tolist()))
+        if loc.get("shadowLightLimit", -1) >= 0:
+            rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [_sun_state.get("lightLimit", 16)]), rl.SHADER_UNIFORM_INT)
         if "shadowLamps" in _sun_state:
             _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4,
                  [v for lamp in _sun_state["shadowLamps"] for v in lamp], 16)
@@ -4373,7 +4375,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):

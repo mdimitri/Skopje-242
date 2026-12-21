@@ -324,19 +324,6 @@ class Night:
             self._emerg_cache = emerg
         else:
             emerg = self._emerg_cache
-        occ = []
-        if dark > 0.02 or emerg:
-            dims = vehicles.DIMS
-            for c in sim.traffic.cars:
-                if (c.x - px) ** 2 + (c.y - pz) ** 2 < 3600.0:
-                    orad = dims[c.kind][1] * 0.5
-                    occ.append((c.x, c.y, orad, orad * orad, (orad * 2.6) ** 2, c.gz + dims[c.kind][4]))
-            for b in sim.bodies:
-                if b.alive and not b.exploded and (b.x - px) ** 2 + (b.y - pz) ** 2 < 3600.0:
-                    orad = dims[b.kind][1] * 0.5
-                    bg = b.az if b.az is not None else self.w.ground_y(b.x, b.y)
-                    occ.append((b.x, b.y, orad, orad * orad, (orad * 2.6) ** 2, bg + dims[b.kind][4]))
-        self.occ = occ
         import sunshadow
         hour_ = getattr(getattr(sim, "clock", None), "hour", 13.0)
         self._hour = hour_
@@ -352,13 +339,14 @@ class Night:
                 if p_.mode == "walk" and p_.arch in vehicles.JACK_KIND and self._vis(cam, rect, p_.x, p_.y):
                     self._vel = (0.0, 0.0)
                     self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz)
-            seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)]
+            tx_, tz_ = q.x, q.z
+            seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)
+                     and (not street or frustum is None or (c.x-tx_)**2 + (c.y-tz_)**2 <= BEAM_MAX2
+                          or frustum.sphere(c.x, c.gz+1., c.y, 22.))]
             car_limit = LIGHT_CARS_STREET if street else LIGHT_CARS
             if len(seen_) > car_limit:                          # a crowd: lamps and beams only for the nearest ones (the rest are specks)
-                tx_, tz_ = q.x, q.z
                 seen_.sort(key=lambda c: (c.x - tx_) ** 2 + (c.y - tz_) ** 2)
                 del seen_[car_limit:]
-            tx_, tz_ = q.x, q.z
             now_ = time.monotonic()
             brk = self.__dict__.setdefault("_brk", {})              # traffic brake lights: lit after 0.15 s of braking, out after 0.6 s of not braking
             for key in [k for k, v in brk.items() if now_ - v[2] > 2.0]:
