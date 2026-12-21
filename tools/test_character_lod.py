@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import characters
 import vehicles
+import renderer_v2
 from modelpool import _job
 
 
@@ -21,7 +22,10 @@ def check_roster():
         for frame in poses:
             counts = []
             for tier in (1, 2, 3):
-                (positions, uv, colors), grip = _job(("ped", arch, 2, frame, 3, tier))
+                (positions, uv, colors, *normals), grip = _job(("ped", arch, 2, frame, 3, tier))
+                assert len(normals) == int(renderer_v2.ENABLED), (arch, frame, tier)
+                if normals:
+                    assert normals[0].shape == positions.shape and np.isfinite(normals[0]).all()
                 assert len(positions) % 3 == 0, (arch, frame, tier)
                 assert positions.shape == (len(uv), 3) and uv.shape == (len(colors), 2), (arch, frame, tier)
                 assert np.isfinite(positions).all() and np.isfinite(uv).all(), (arch, frame, tier)

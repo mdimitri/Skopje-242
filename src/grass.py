@@ -14,6 +14,9 @@ _state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, u_c
 _ident = None
 _scatter = None
 
+_GRASS_LIGHTING = (gl3d.BUMP_FN.split("// Mirror streaks", 1)[0] + gl3d.renderer_v2.shader("shadows.glsl")
+                   if gl3d.renderer_v2.ENABLED else "")
+
 GRASS_VS = """#version 330
 in vec3 vertexPosition;
 in mat4 instanceTransform;
@@ -27,6 +30,8 @@ uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
 out vec2 fragTexCoord;
 out vec3 mulColor;
 out vec3 addColor;
+""" + _GRASS_LIGHTING + """
+#ifndef SK242_V2
 uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec3 SUNL;
@@ -45,6 +50,7 @@ float sunShadowGrass(vec3 p){
   return shd.x * edge * occ;
 }
 
+#endif
 void main(){
   vec3 p = vertexPosition;
   float slot = round(vertexColor.a * 255.0);
@@ -103,13 +109,27 @@ void main(){
   float dark = hazeInfo.z;
   float sun = clamp(shd.x / .92, 0.0, 1.0);
   float back = pow(max(dot(normalize(vertexPosition - wetView), SUNL), 0.0), 2.5);
+#ifdef SK242_V2
+  vec3 up=vec3(0,1,0);
+  vec3 root=vertexPosition+vec3(0,.15,0);
+  vec3 light=vec3(mix(sqrt(skyFill()),1.,sun*(1.-dark)));
+  vec3 lamps=lampInfo.y>.0 ? lampLight(root,up) : vec3(0.);
+  vec3 beams=spotInfo.x>.0 ? spotLight(root,up) : vec3(0.);
+  light *= 1.0 - sunShadow(root,up) * vec3(.46,.39,.25);
+#else
   vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82);
   light *= 1.0 - sunShadowGrass(vertexPosition) * vec3(.46,.39,.25);
+#endif
   float air = max(0.0, length(vertexPosition - wetView) - 22.0);
   float fog = clamp((1.0 - exp(-air * .00185)) * (1.0 - .68*dark), 0.0, .72);
   mulColor = vertexColor.rgb * mix(.66, 1.12, tipK) * light * (1.0 - fog);
   vec3 glow = vec3(.22,.26,.10) * SUNCOL * tipK * (.24 + .50*back) * sun * (1.0 - .85*dark);
   addColor = mix(glow * light, wetSkyH * mix(.96,.65,dark), fog);
+#ifdef SK242_V2
+  mulColor += vertexColor.rgb*(lamps+beams)*(.45+.5*tipK)*(1.-fog);
+  addColor += (.065*lamps+.16*beams)*(1.-fog);
+  addColor += wetInfo.x*tipK*(.035*wetSkyH+.03*lamps);
+#endif
   gl_Position = mvp * vec4(p, 1.0);
 }
 """
@@ -374,6 +394,8 @@ def flower_model(arrays):
         m.materials[0].params[0] = np.count_nonzero(arrays[2][:, 3] < 112)
         m.materials[0].shader = st[0]
         m.materials[0].maps[0].texture = st[1]
+        if gl3d.renderer_v2.ENABLED:
+            gl3d.bind_lamp_maps(m.materials[0])
         if gl3d.SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
     return m

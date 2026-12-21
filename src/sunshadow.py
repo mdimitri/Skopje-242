@@ -85,6 +85,21 @@ def sun_color(hour, cloud=0.0):
     )
 
 
+def sky_fill(elevation, cover):
+    """Exposure-compressed diffuse scale, before the city's separate dusk/night tint."""
+    degrees = math.degrees(elevation)
+    # Separate clear and fully diffuse skies. Cloud reduces direct light in update().
+    stops = ((-90., .25, .23), (-6., .25, .23), (-.25, .31, .33),
+             (6., .36, .51), (20., .40, .68), (55., .43, .76), (90., .43, .76))
+    for (a, lo, gray), (b, hi, overcast) in zip(stops, stops[1:]):
+        if degrees <= b:
+            u = max(0., (degrees-a)/(b-a))
+            u = u*u*(3.-2.*u)
+            clear = lo + u*(hi-lo)
+            return clear + min(1.,max(0.,cover))*(gray+u*(overcast-gray)-clear)
+    return .43
+
+
 def sun_city_tint(hour, dark=0.0, cloud=0.0):
     """Multiply-blend RGB tint (0..1) for the entire city matching sun color temperature and night transition."""
     sr, sg, sb = sun_color(hour, cloud)

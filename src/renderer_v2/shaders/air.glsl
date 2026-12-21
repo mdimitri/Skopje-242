@@ -33,7 +33,7 @@ vec3 groundLight(vec3 c,vec3 geo,vec3 normal,float rough) {
     vec3 view=normalize(wetView-wp);
     float sun=clamp(shd.x/.92,0.,1.)*(1.-sunShadow(wp,geo));
     vec3 ambient=mix(vec3(.32,.27,.22),vec3(.51,.58,.72),normal.y*.5+.5);
-    ambient*=ambientField(wp,normal);
+    ambient*=ambientField(wp,normal)*skyFill();
     vec3 direct=directBRDF(base,normal,view,SUNL,max(.32,rough),0.)*SUNCOL*2.35*sun;
     // Keep headlamps, emissive lighting and reflected sky out of the sun occlusion.
     return pow(max(base*ambient+direct/(1.+direct*.32),vec3(0.)),vec3(1./2.2));
@@ -46,9 +46,12 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
     vec3 env=mix(wetSkyH,wetSkyZ,sqrt(max(R.y,0.0)));
     env *= mix(0.16,1.0,smoothstep(-0.15,0.12,R.y));
     float wet=clamp(specK*fade,0.0,1.0);
-    float strength=mix(0.24,0.91,puddle)*wet;
-    if(strength>.08 && lampInfo.z>.5) env=reflectedScene(env,p+n*.045,R,.38-.27*puddle);
+    float night=wetInfo.z;
+    float strength=mix(.38,1.,puddle)*wet;
+    float reflection=min(.96,(sqrt(F)+puddle*(.055+.23*night))*strength);
+    if(puddle>.12 && strength>.08 && lampInfo.z>.5) env=reflectedScene(env,p+n*.045,R,.38-.27*puddle);
     vec3 light=vec3(0.0);
     if(wetInfo.z>0.02) light=lampGlint(p,R,1.0-0.74*puddle);
-    return mix(c,env,sqrt(F)*strength)+light*strength*(0.14+0.38*F);
+    vec3 coat=rainFilm(c,n,wetView-p,wetSkyH,wet*(1.-puddle));
+    return mix(coat,env,reflection)+light*strength*(.18+.42*F+.38*puddle*night);
 }

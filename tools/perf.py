@@ -209,7 +209,7 @@ def span(name):
 
 calls = {"draw": 0}
 import raylib  # noqa: E402  (hot loops call the raw cffi functions directly)
-for mod, names in ((rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced"))):
+for mod, names in ((rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayElements"))):
     for nm in names:
         f0 = getattr(mod, nm)
         def wrap(*x, _f=f0):
@@ -277,7 +277,9 @@ if a.trace:
         ("present", "Present", "activate begin ui_layer end"),
         ("selfie", "Selfie", "sky haze overlay"),
         ("poi", "Pois", "draw"), ("fx", "Particles", "draw update"),
-        ("bake", "Streamer", "_evict _flush_decals"),
+        ("bake", "Streamer", "_evict _flush_decals _retree _tree_models _ground_model"),
+        ("renderer_v2.upload", "Upload", "advance"),
+        ("renderer_v2.grass_stream", "GrassStream", "poll request"),
         ("actors", "Sim", "_dispatch _parked _traffic_crashes _swing_tick"),
         ("actors", "Walker", "update"), ("clock", "GameClock", "update"),
         ("stations", "Stations", "update"), ("services", "Services", "update"),
@@ -290,7 +292,7 @@ if a.trace:
         ("renderer_v2.submission", "City", "draw"),
         ("renderer_v2.shadows", "Atlas", "actors"),
         ("buildinglod", "Captures", "_capture"),
-        ("chaos", "Chaos", "update"), ("transit", "Transit", "update"),
+        ("chaos", "Chaos", "update"), ("transit", "Transit", "update _people _spawn _lane step_bus grids _drive _candidates"),
         ("compounds", "Compounds", "update"), ("kids", "Kids", "update"),
         ("dogs", "Dogs", "update"), ("birds", "Birds", "update"),
         ("rentals", "Rentals", "update"), ("works", "Works", "update"),

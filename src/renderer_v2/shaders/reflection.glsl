@@ -4,19 +4,32 @@ uniform mat4 reflectionVP;
 uniform vec4 reflectionEye; // w = valid
 uniform vec4 probeCenter;
 uniform float skyPitch;
+uniform vec4 bounceSun;
+vec4 fieldAt(vec2 uv,vec2 scale,float h,vec4 low){
+    if(h<=2.) return low;
+    vec4 mid=textureLod(texture5,(uv+vec2(0,800))*scale,0.);
+    if(h<=12.) return mix(low,mid,smoothstep(2.,12.,h));
+    return mix(mid,textureLod(texture5,(uv+vec2(0,1600))*scale,0.),smoothstep(12.,36.,h));
+}
 vec3 ambientField(vec3 p,vec3 n) {
     if(skyPitch<=0.) return vec3(1.);
     vec2 scale=1./vec2(textureSize(texture5,0));
-    vec2 uv=clamp((p.xz+n.xz*skyPitch*.62)/skyPitch+480.,vec2(.5),vec2(959.5));
+    vec2 uv=clamp((p.xz+n.xz*skyPitch*.62)/skyPitch+400.,vec2(.5),vec2(799.5));
     uv.y+=700.;
     vec4 ground=textureLod(texture5,uv*scale,0.);
     float h=max(0.,p.y-ground.w);
-    vec3 sky=ground.xyz;
-    if(h>2.) sky=mix(sky,textureLod(texture5,(uv+vec2(0,960))*scale,0.).xyz,smoothstep(2.,12.,h));
-    if(h>12.) sky=mix(sky,textureLod(texture5,(uv+vec2(0,1920))*scale,0.).xyz,smoothstep(12.,36.,h));
-    float exposure=clamp(sky.x+.65*dot(n.xz,sky.yz),0.,1.);
+    if(h>=80.) return vec3(1.);
+    vec3 a=fieldAt(uv,scale,h,ground).xyz;
+    vec2 bUV=uv+vec2(0,2400), cUV=uv+vec2(0,4800);
+    vec4 b=fieldAt(bUV,scale,h,textureLod(texture5,bUV*scale,0.));
+    vec3 c=fieldAt(cUV,scale,h,textureLod(texture5,cUV*scale,0.)).xyz;
+    float sky=a.x+dot(a.yz,n.xz)+b.x*(n.y-1.)+dot(b.yzw,vec3(n.x*n.x,n.z*n.z,n.x*n.z))+dot(c.xy,n.xz)*n.y;
+    float exposure=clamp(sky/max(.2,.5+.5*n.y),0.,1.);
+    exposure=mix(exposure,a.x,smoothstep(.35,1.,-n.y));
     float blocked=(1.-exposure)*(1.-smoothstep(36.,80.,h));
-    return vec3(1.)-blocked*vec3(.46,.43,.38);
+    float sunWall=max(0.,dot(a.yz,bounceSun.xz))*bounceSun.y;
+    vec3 bounce=vec3(.32,.23,.15)*sunWall*blocked+vec3(.29,.19,.085)*bounceSun.w*c.z;
+    return vec3(1.)-blocked*vec3(.76,.72,.64)+bounce;
 }
 vec4 screenRay(vec2 st) {
     return texelFetch(texture5,clamp(ivec2(st*vec2(960.,540.)),ivec2(0),ivec2(959,539)),0);

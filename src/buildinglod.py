@@ -4,6 +4,7 @@ Captures run outside the main 3D pass, one building at a time. Atlas groups are
 bounded and contain only geometry identified by the world's per-building spans.
 """
 import math
+import os
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -72,7 +73,7 @@ FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
   vec3 base=pow(clamp(c/baked,0.0,1.0),vec3(2.2));
   vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5);
   vec3 direct=SUNCOL*0.74*max(dot(n,SUNL),0.0)*clamp(shd.x/0.92,0.0,1.0)*(1.0-shadow);
-  return rainHaze(pow(base*(hemi+direct),vec3(1.0/2.2)),length(wp-wetView));
+  return rainHaze(pow(base*(hemi*skyFill()+direct),vec3(1.0/2.2)),length(wp-wetView));
 #else
   c = relight(c, n, n, 0.88, 0.0);
   c *= mix(1.0, (0.52 + 0.55 * max(dot(n, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(n, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));
@@ -206,9 +207,9 @@ class Captures:
         # depth here so roofs and frames occlude windows on the opposite wall.
         win_fs = WIN_FS.replace("discard;", "{ finalColor=vec4(0.0,0.0,0.0,1.0); return; }")
         if renderer_v2.ENABLED:
-            win_fs = "#version 330\n" + renderer_v2.shader("surface.glsl") + renderer_v2.shader("opening.glsl") + """
+            win_fs = "#version 330\n" + renderer_v2.shader("surface.glsl") + "uniform sampler2D texture0;\n" + renderer_v2.shader("opening.glsl") + """
 in vec2 fragTexCoord; in vec3 wp;
-uniform sampler2D texture0; uniform float wglow;
+uniform float wglow;
 out vec4 finalColor;
 void main(){
     vec3 n=normalize(cross(dFdx(wp),dFdy(wp)));
@@ -262,7 +263,7 @@ void main(){
         for mat, start, count in material_spans(record[2]):
             if mat == 6 and "graf" not in self.textures:
                 continue
-            out.append((mat, [np.array(a[start:start+count]) for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
+            out.append((mat, [np.array(a[start:start+count], order='C') for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
         return out
 
     def _capture(self, key, group, deadline):
@@ -282,10 +283,21 @@ void main(){
             if row + 1 < len(group["records"]):
                 group["job"] = self._ex.submit(self._arrays, key, group["records"][row + 1])
             models = group["cur"] = []
-            group["uploads"] = iter(job.result())
+            group["uploads"] = job.result()[::-1]
         if "uploads" in group:
-            for mat, arrays in group["uploads"]:
-                m = gl3d.make_model(*arrays)
+            while group["uploads"]:
+                mat, arrays = group["uploads"][-1]
+                if renderer_v2.ENABLED and os.name == "nt" and len(arrays[0]) >= 65536:
+                    from renderer_v2.upload import Upload
+                    if "upload" not in group:
+                        group["upload"] = Upload(arrays)
+                    m = group["upload"].advance(deadline)
+                    if m is None:
+                        return True
+                    del group["upload"]
+                else:
+                    m = gl3d.make_model(*arrays)
+                group["uploads"].pop()
                 if m is not None:
                     gl3d.set_texture(m, self.textures.get(NAMES[mat]) or self.textures["A"])
                     models.append((mat, m))
@@ -505,6 +517,8 @@ void main(){
         return True
 
     def _free(self, group):
+        if 'upload' in group:
+            group['upload'].cancel()
         if group.get("job") is not None:
             group["job"].cancel()
         for _, m in group.get("cur") or ():

@@ -63,14 +63,14 @@ passes. The same 2600 m window-light fade is retained across both views.
 
 V2 adjusts the capture switch using the projected group size, hysteresis and
 a conservative group bounding sphere. Near and captured windows share
-`renderer_v2/shaders/opening.glsl`. Captures encode the opening seed and
+`renderer_v2/shaders/opening.glsl`. Preserve the 0.18–0.36 pane mask and local contrast check for material 17, including the lite shader path. Captures encode the opening seed and
 fixture together with coverage for filtered emission. `FarView` keeps footprint
 meshes resident, including merged 3×3 tiles. It selects a parent or its
 children to avoid double drawing. These roots also supply probe and shadow geometry.
 On supported Windows contexts, `renderer_v2/submission.py` culls those ranges
 in compute and submits indirect draws. `forest.py` shares a single instance
 stream across forest tiles. Set `SK242_INDIRECT=0` to exercise the CPU fallback.
-V2 can pause a capture between faces. Publish only after all faces complete.
+V2 can pause a capture between faces and stage large material buffers in 512 KiB writes on Windows. Eviction cancels unfinished uploads. Publish only after all faces complete.
 
 `renderer_v2/streaming.py` selects each installed Ultra addition in material
 17 by 3D distance to its box. Scale the 42, 96 and 168 m thresholds by

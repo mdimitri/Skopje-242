@@ -814,11 +814,12 @@ class Renderer:
         import time
 
         total = max(1, len(specs))
+        cache_name = "models_" + renderer_v2.ACTIVE
 
         def load():
             key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR),
-                   carmesh.ultra(), gl3d.PROXY_ON)
-            return key, startcache.load_arrays("models", key) or {}
+                   carmesh.ultra(), gl3d.PROXY_ON, renderer_v2.ACTIVE)
+            return key, startcache.load_arrays(cache_name, key) or {}
         key, made = loading(load)
         asked, specs = specs, [s for s in specs if s not in made]
         for n, spec in enumerate(asked):
@@ -845,7 +846,7 @@ class Renderer:
                         elif spec[0] == "carlod":
                             self.car_lod(*spec[1:])
                         elif self._cached_ped(spec[1:]) is None:
-                            self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
+                            self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                         done += 1
                 before = len(self.mb.jobs)
                 self._collect_models(32, made)                    # 2 ms of uploads at a time: the loading screen keeps its frame rate
@@ -861,10 +862,10 @@ class Renderer:
                 elif spec[0] == "carlod":
                     self.car_lod(*spec[1:])
                 elif self._cached_ped(spec[1:]) is None:
-                    self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:]))
+                    self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                 progress(total, total)
             if specs:
-                threading.Thread(target=startcache.save_arrays, args=("models", key, made), daemon=True).start()
+                threading.Thread(target=startcache.save_arrays, args=(cache_name, key, made), daemon=True).start()
         finally:
             self.mb.limit = old_lim
 
@@ -977,7 +978,7 @@ class Renderer:
                                      or (renderer_v2.ENABLED and modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
-        return self._upload_ped(key, gl3d.ped_visual(*key))
+        return self._upload_ped(key, gl3d.ped_visual(*key, with_normals=renderer_v2.ENABLED))
 
     def close_ped_models(self):
         for model, _, _ in (*self.ped_models.values(), *self.ped_variants.values()):

@@ -10,6 +10,7 @@ import charactermotion
 import vehicles
 import weaponart
 import herobody
+import renderer_v2
 import npcart
 
 ATLAS_SIZES = (0, 128, 256)
@@ -218,7 +219,7 @@ def surface(profile, center, detail, tile, angles):
                                           center_mesh.reshape(-1,3)[faces[:, 2]] - center_mesh.reshape(-1,3)[faces[:, 0]]), axis=1) > 1e-8]
     xyz = center_mesh.reshape(-1, 3)[faces]
     normals = smooth.reshape(-1, 3)[faces]
-    if detail < 2:
+    if detail < 2 and not renderer_v2.ENABLED:
         face_normals = unit(np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0]))
         normals = np.broadcast_to(face_normals[:, None], xyz.shape)
     uv = np.stack(np.meshgrid((tile%4 + .045 + u*.91)/4, (tile//4 + .045 + (1-v)*.91)/2), axis=-1)
@@ -975,13 +976,14 @@ _FILL_LIGHT = unit(np.array((.62,.32,-.62), np.float32))
 _SKIN = np.array(((236,190,160), (200,150,110), (150,105,80), (240,205,180)))
 
 
-def mesh(arch, tone, frame, skin, tier):
+def mesh(arch, tone, frame, skin, tier, with_normals=False):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
     crawl = 40 <= frame <= 47
     dive = frame == 17
     bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
     points, uvs, colors, soles = [], [], [], []
+    directions = []
     top = np.array(rgb(_PALETTES[index][0]))
     complexion = np.array(rgb(_PALETTES[index][-1]))
     for name, part in sculpt(index, tier - 1, False).items():
@@ -994,6 +996,8 @@ def mesh(arch, tone, frame, skin, tier):
             p = vertices @ turn.T + shift
             ns = normals @ turn.T
         points.append(p)
+        if with_normals:
+            directions.append(ns)
         if name.startswith('foot'):
             soles.append(p[:, 1].min())
         shade = .65 + .36*np.maximum(0., ns @ _KEY_LIGHT) + .13*np.maximum(0., ns @ _FILL_LIGHT)
@@ -1048,6 +1052,13 @@ def mesh(arch, tone, frame, skin, tier):
     pos = game_space(np.concatenate(points)).astype(np.float32, copy=False)
     rgba = np.full((len(pos), 4), 255, np.uint8)
     rgba[:, :3] = np.concatenate(colors)
-    return (pos, np.concatenate(uvs).astype(np.float32, copy=False), rgba), grip
+    arrays = (pos, np.concatenate(uvs).astype(np.float32, copy=False), rgba)
+    if with_normals:
+        normal = np.concatenate(directions)[:, (2,1,0)].copy()
+        normal[:,2] *= -1
+        if frame == 2:
+            normal[:,0], normal[:,1] = -normal[:,1].copy(), normal[:,0].copy()
+        arrays += (normal.astype(np.float32),)
+    return arrays, grip
 
 

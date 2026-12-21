@@ -101,7 +101,9 @@ def main():
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(320, 180, "V2 shader tests")
     try:
+        import grass
         for name, vs, fs in (
+                ("grass", grass.GRASS_VS, grass.GRASS_FS),
                 ("building", gl3d.DETAIL_VS, gl3d.BUILD_FS),
                 ("road", gl3d.DETAIL_VS, gl3d.SOLID_FS),
                 ("terrain", gl3d.DETAIL_VS, gl3d.DETAIL_FS),

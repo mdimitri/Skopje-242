@@ -23,7 +23,7 @@ SUN = SUN / np.linalg.norm(SUN)
 
 
 # ------------------------------------------------------------------ mesh upload
-def make_model(pos, uv, col):
+def make_model(pos, uv, col, normals=None):
     """numpy arrays -> raylib Model living in VRAM (CPU copies are dropped)."""
     pos = np.ascontiguousarray(pos, dtype=np.float32)
     uv = np.ascontiguousarray(uv, dtype=np.float32)
@@ -34,10 +34,14 @@ def make_model(pos, uv, col):
     m = rl.Mesh()
     m.vertexCount = n
     m.triangleCount = n // 3
+    if normals is not None:
+        normals = np.ascontiguousarray(normals, dtype=np.float32)
+        m.normals = ffi.cast("float *", ffi.from_buffer(normals))
     m.vertices = ffi.cast("float *", ffi.from_buffer(pos))
     m.texcoords = ffi.cast("float *", ffi.from_buffer(uv))
     m.colors = ffi.cast("unsigned char *", ffi.from_buffer(col))
     rl.upload_mesh(ffi.addressof(m), False)
+    m.normals = ffi.NULL
     m.vertices = ffi.NULL
     m.texcoords = ffi.NULL
     m.colors = ffi.NULL
@@ -2878,7 +2882,12 @@ void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosi
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
 if renderer_v2.ENABLED:
     from renderer_v2.motion import vertex as motion_vertex
-    OBJECT_VS = motion_vertex(OBJECT_VS)
+    OBJECT_VS = motion_vertex(OBJECT_VS.replace("void main(){", """
+in vec3 vertexNormal;
+out vec3 smoothDirection;
+void main(){
+    smoothDirection = mat3(matModel)*vertexNormal;
+"""))
 
 VEHICLE_WEAR = """
 uniform sampler2D texture1;
@@ -2934,7 +2943,8 @@ uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec4 shd;
 uniform vec4 lampP[16], lampInfo;
-uniform vec3 SUNCOL;
+uniform vec3 SUNCOL, wetView, wetSkyH;
+uniform vec4 wetInfo;
 """ + renderer_v2.shader("shadows.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("actor.glsl")) if renderer_v2.ENABLED else ""
 
 OBJECT_FS = """#version 330
@@ -2995,17 +3005,24 @@ def _object_fs():
     fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + "void main(){", 1)
     if renderer_v2.ENABLED:
         from renderer_v2.motion import outputs
-        fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2", 1)
+        fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2\nin vec3 smoothDirection;", 1)
+        fs = fs.replace("vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));", "vec3 n = surfaceDir;")
+        fs = fs.replace("  float role =", """  vec3 surfaceDir=normalize(cross(dFdx(wp),dFdy(wp)));
+  if(colSpecular.a<.5 && dot(smoothDirection,smoothDirection)>.0001)
+      surfaceDir=normalize(smoothDirection);
+  float role =""", 1)
     tail = "  finalColor = base;\n}"
     k = fs.rindex(tail)
     if renderer_v2.ENABLED:
         fs = fs[:k] + """  if(role!=27.) {
-    vec3 normal=normalize(cross(dFdx(wp),dFdy(wp)));
+    vec3 normal=surfaceDir;
     base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,1.-sunShadow(wp,normal));
+    if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.33:.65));
   }
 """ + fs[k:]
         k = fs.rindex(tail)
-    return fs[:k] + "  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, normalize(cross(dFdx(wp), dFdy(wp)))); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }\n" + fs[k:]
+    direction = "surfaceDir" if renderer_v2.ENABLED else "normalize(cross(dFdx(wp), dFdy(wp)))"
+    return fs[:k] + "  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, " + direction + "); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }\n" + fs[k:]
 
 
 def object_detail(model, role, variant=0):
@@ -3030,7 +3047,8 @@ def object_detail(model, role, variant=0):
             material.maps[3].texture = SHADOW_TEX
         if renderer_v2.ENABLED and REFLECTION_TEX is not None:
             material.maps[5].texture = REFLECTION_TEX
-        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100, 255)
+        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100,
+            0 if renderer_v2.ENABLED and model.meshes[0].vboId[2] else 255)
         surfacepack.track(model)
         if role == "vehicle":
             carwear.bind(model)
@@ -3140,6 +3158,7 @@ void main(){
 #ifdef SK242_V2
   float visibility = 1.0-sunShadow(wp,N);
   base.rgb=actorLight(base.rgb,wp,N,SUNL,lampTint,visibility);
+  if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,N,wetView-wp,wetSkyH,wetInfo.x*.65);
 #endif
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
@@ -3996,20 +4015,35 @@ def ped_model(arch, tone, frame, skin=0):
     return make_model(*ped_arrays(arch, tone, frame, skin))
 
 
-def ped_visual(arch, tone, frame, skin, tier):
+def smooth_directions(pos):
+    """Weld coincident corners for procedural parts without sculpt normals."""
+    tri = pos.reshape(-1,3,3)
+    face = np.cross(tri[:,1]-tri[:,0], tri[:,2]-tri[:,0])
+    _, ids = np.unique(np.round(pos,5), axis=0, return_inverse=True)
+    ids = ids.ravel()
+    sums = np.stack([np.bincount(ids, np.repeat(axis,3)) for axis in face.T],axis=1)
+    return characterart.unit(sums)[ids].astype(np.float32)
+
+
+def ped_visual(arch, tone, frame, skin, tier, with_normals=False):
     if arch >= 100:
         arch = characterart.hero_arch(arch)
     frame = characterart.lod_frame(frame, tier)
     if arch in characterart.DESIGNS:
         if arch < 100 and V.PED_IDS[arch] in V.RIDERS and frame in (0, 1, 12):
             ride_frame = frame if frame in (0, 1) else 0
-            body, grip = characterart.mesh(arch, tone, 70 + ride_frame, skin, tier)
+            body, grip = characterart.mesh(arch, tone, 70 + ride_frame, skin, tier, with_normals)
             vehicle = _ped_special(arch, tone, ride_frame, skin, tier, vehicle_only=True)
             if vehicle is not None:
+                if with_normals:
+                    vehicle = (*vehicle, smooth_directions(vehicle[0]))
                 body = tuple(np.concatenate((a, b)) for a, b in zip(body, vehicle))
             return body, grip
-        return characterart.mesh(arch, tone, frame, skin, tier)
-    return _street_arrays(arch, tone, frame, skin, tier), None
+        return characterart.mesh(arch, tone, frame, skin, tier, with_normals)
+    arrays = _street_arrays(arch, tone, frame, skin, tier)
+    if with_normals:
+        arrays = (*arrays, smooth_directions(arrays[0]))
+    return arrays, None
 
 
 def ped_arrays(arch, tone, frame, skin=0):
@@ -4113,6 +4147,10 @@ _wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "haze": (0.0, 0.0, 0.0, 0.0), "view"
 
 
 def _wet_push(sh, loc):
+    if loc.get("bounceSun",-1)>=0:
+        sun = _sun_state["L"]
+        _put(sh,loc,"bounceSun",rl.SHADER_UNIFORM_VEC4,
+             [float(sun[0]),float(_sun_state["shd"][0]),float(sun[2]),_wet_state["info"][2]])
     if loc.get("skyLayer",-1)>=0:
         _put(sh,loc,"skyLayer",rl.SHADER_UNIFORM_VEC4,list(_wet_state.get("layer",(0.,)*4)))
     if loc["wetInfo"] >= 0:
@@ -4261,7 +4299,9 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
     if renderer_v2.ENABLED:
         from lightmap import window_fraction
-        _wet_state["layer"] = (float(t),float(max(cloud,rain)),float(1.-dark),0.)
+        from sunshadow import sky_fill, sun_at
+        cover = float(max(cloud,rain))
+        _wet_state["layer"] = (float(t),cover,float(1.-dark),sky_fill(sun_at(hour)[1],cover))
         _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
@@ -4286,13 +4326,13 @@ def _sun_push(sh, loc):
                 rl.set_shader_value_matrix(sh, loc[name], rl.Matrix(*_sun_state[name].ravel().tolist()))
         if "shadowLamps" in _sun_state:
             _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4,
-                 [v for lamp in _sun_state["shadowLamps"] for v in lamp], 4)
+                 [v for lamp in _sun_state["shadowLamps"] for v in lamp], 16)
     if loc["lightVP"] >= 0:
         rl.set_shader_value_matrix(sh, loc["lightVP"], rl.Matrix(*[float(x) for x in _sun_state["vp"].ravel()]))
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "bounceSun", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4922,6 +4962,9 @@ void main(){
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
 #endif
     c = nightGreen(c, grass * (1.0 - wet));
+#ifdef SK242_V2
+    sheenMask=max(sheenMask,.42-.22*grass);
+#endif
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
@@ -5046,6 +5089,9 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
+#ifdef SK242_V2
+    sheenMask=max(sheenMask,.5);
+#endif
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
@@ -5239,18 +5285,28 @@ void main(){
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
     c = nightGreen(c, foliage ? 1.0 : 0.0);
+#ifndef SK242_V2
     c *= 1.0 + lampLight(wp, bumped);
     { vec3 sl_ = spotLight(wp, bumped); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
+#endif
   }
   if (base.a < 0.45 || localHeight > cut) discard;
 #ifdef SK242_V2
   if (leafCard > 0.5 || fragColor.g > fragColor.r) {
     float back = max(0.0, dot(normalize(wp-wetView),SUNL));
-    c *= vec3(0.98,0.93,0.97)*(1.0-0.39*wetInfo.z);
+    c *= vec3(0.98,0.93,0.97);
     c += vec3(0.07,0.105,0.018)*back*back*(1.0-wetInfo.z);
   }
-#endif
+  float occ = sunShadow(wp,nrm);
+  c *= mix(sqrt(skyFill()),1.,max(0.,dot(nrm,SUNL))*(1.-occ)*skyLayer.z);
+  vec3 rootN = leafCard>.5 ? vec3(0,1,0) : nrm;
+  vec3 lamps = lampLight(wp,rootN);
+  vec3 beam = spotLight(wp,rootN);
+  c += (c+.07)*lamps + (c+.24)*beam;
+  if(wetInfo.x>.01) c=rainFilm(c,nrm,wetView-wp,wetSkyH,wetInfo.x*.42);
+#else
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
+#endif
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
@@ -5560,6 +5616,16 @@ def _make_umbrella(rad, dh, design, ca, cb):
     col = np.full((len(pos), 4), 255, np.uint8)
     col[:, :3] = rgb_
     uv = np.zeros((len(pos), 2), np.float32)
+    if renderer_v2.ENABLED:
+        # Interpolate radial darkening across both triangles of each panel.
+        for i in range(segs):
+            start = i*18
+            color = col[start,:3].astype(float)
+            ids = slice(start,start+9)
+            radius = np.linalg.norm(pos[ids][:,(0,2)],axis=1)/rad
+            if design != "rim":
+                col[ids,:3] = color*(1.-.16*radius[:,None])
+        return object_detail(make_model(pos, uv, col, smooth_directions(pos)), "cloth")
     return make_model(pos, uv, col)
 
 

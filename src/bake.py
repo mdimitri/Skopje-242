@@ -440,6 +440,7 @@ class Streamer:
         self.baked = 0
         self.bake_ms = 0.0
         self.mesh_loaded = 0
+        self.shadow_revision = 0
         self.recent = []      # (load number, bb) of the latest mesh loads
         self.sph = {}         # key -> bounding sphere (x, y, z, r) of its meshes / of its ground mesh: view-frustum culling
         self.gsph = {}
@@ -692,7 +693,7 @@ class Streamer:
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
                 gl3d.set_texture(m, self.tex.get(names[mat]) or self.tex["A"])
-                if lite:
+                if lite and not (renderer_v2.ENABLED and mat in (0,1,4,5,7,8,9,10,11,12,13,14,15,16,17)):
                     pass
                 elif mat == 3 and getattr(self.world, "roads3d", False):
                     gl3d.apply_road_detail(m)                        # manholes, cracks, patches, oil on the asphalt
@@ -862,6 +863,7 @@ class Streamer:
             if old is not None:
                 gl3d.free_model(old)
         e[0].update(new)
+        self.shadow_revision += 1
         self.tree_lvl[key] = lvl
         return True
 

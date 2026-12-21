@@ -15,6 +15,18 @@ BOX = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1],
 FACES = [4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]
 
 
+def lamp_tile(i):
+    if i < 4:
+        return TILE+(i%2)*640, TILE+(i//2)*640, 640
+    return 3328+(i%2)*192, TILE+((i-4)//2)*192, 192
+
+
+def beam_tile(i):
+    if i < 4:
+        return TILE+i*512, 3584, 512
+    return 3712+(i%2)*192, TILE+((i-4)//2)*192, 192
+
+
 def fit(light, center, radius):
     from sunshadow import _look_at, _ortho
     view = _look_at(center + light * (radius + 360), center)
@@ -44,27 +56,47 @@ def casters(owner, renderer, x, z, pad):
         yield board
 
 
-def draw_tile(owner, tile, view, proj, meshes, moving=()):
+def draw_depth(mesh):
+    RL.rlEnableVertexArray(mesh.vaoId)
+    if mesh.indices:
+        RL.rlDrawVertexArrayElements(0, mesh.triangleCount*3, rl.ffi.NULL)
+    else:
+        RL.rlDrawVertexArray(0, mesh.vertexCount)
+
+
+def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
     from sunshadow import _mat
     x, y, size = tile
     rl.begin_texture_mode(owner.rt)
     rl.rl_viewport(x, y, size, size)
     rl.rl_enable_scissor_test()
     rl.rl_scissor(x, y, size, size)
-    rl.clear_background(rl.Color(255, 0, 0, 255))
+    if clear:
+        rl.clear_background(rl.Color(255, 0, 0, 255))
     rl.begin_mode_3d(owner.cam)
     try:
         rl.rl_set_matrix_projection(_mat(proj))
         rl.rl_set_matrix_modelview(_mat(view))
         rl.rl_disable_backface_culling()
-        ident = rl.matrix_identity()
         if callable(meshes):
             meshes(owner.mat)
-        else:
+            meshes = ()
+        # The depth shader only needs position and MVP. Keep the shader bound
+        # across casters instead of rebinding a full material for every part.
+        vp = _mat(proj @ view)
+        shader = owner.mat.shader
+        loc = shader.locs[RL.SHADER_LOC_MATRIX_MVP]
+        RL.rlEnableShader(shader.id)
+        try:
+            RL.rlSetUniformMatrix(loc, vp)
             for mesh in meshes:
-                RL.DrawMesh(mesh, owner.mat, ident)
-        for mesh,transform in moving:
-            RL.DrawMesh(mesh,owner.mat,transform)
+                draw_depth(mesh)
+            for mesh,transform in moving:
+                RL.rlSetUniformMatrix(loc, RL.MatrixMultiply(transform, vp))
+                draw_depth(mesh)
+        finally:
+            RL.rlDisableVertexArray()
+            RL.rlDisableShader()
         rl.rl_draw_render_batch_active()
     finally:
         rl.end_mode_3d()
@@ -78,7 +110,8 @@ class Atlas:
         self.tiles = {}
         self.dirty = set()
         self.rings = [None] * 3
-        self.lamps = [None] * 4
+        self.lamps = [None] * 16
+        self.beams = {}
         self.blocks = None
         self.region = None
         self.frame = 0
@@ -109,16 +142,21 @@ class Atlas:
             self.region = region
         return [self.blocks.meshes[0]] if self.blocks is not None else []
 
-    def copy(self, owner, tile, save):
+    def copy(self, owner, tile, save, beam=None):
         # Preserve both hardware Z and packed depth. Restoring just colour
         # would let a pedestrian behind a wall overwrite its shadow.
         from .native import I, U, gl
         x,y,s = tile
         a = (x,y,x+s,y+s)
-        # The distant cascade is static. Pack the four lamp backups beneath
-        # the two directional tiles so the cache needs no headlight row.
-        bx = x if y == 0 else x - TILE
-        b = (bx,y,bx+s,y+s)
+        # Store lamps on the left and stationary beams on the right,
+        # below the two directional backups.
+        bx, by = (x if y == 0 else x - TILE), y
+        if beam is not None:
+            if beam < 4:
+                bx, by = TILE + beam*s, TILE
+            else:
+                bx, by = TILE + ((beam-4)%6)*s, TILE+512+((beam-4)//6)*s
+        b = (bx,by,bx+s,by+s)
         src,dst = owner.rt.id,self.static.id
         if not save:
             a,b,src,dst = b,a,dst,src
@@ -135,7 +173,6 @@ class Atlas:
             self.dirty.discard(tile)
 
     def actors(self, owner, actors):
-        from sunshadow import _mat
         for tile,(view,proj,x,z,reach) in self.tiles.items():
             if tile in self.dirty:
                 self.copy(owner,tile,False)
@@ -144,22 +181,7 @@ class Atlas:
             if not visible:
                 continue
             self.dirty.add(tile)
-            u,v,s = tile
-            rl.begin_texture_mode(owner.rt)
-            rl.rl_viewport(u,v,s,s)
-            rl.rl_enable_scissor_test()
-            rl.rl_scissor(u,v,s,s)
-            rl.begin_mode_3d(owner.cam)
-            try:
-                rl.rl_set_matrix_projection(_mat(proj))
-                rl.rl_set_matrix_modelview(_mat(view))
-                rl.rl_disable_backface_culling()
-                for mesh,M in visible:
-                    RL.DrawMesh(mesh,owner.mat,M)
-            finally:
-                rl.end_mode_3d()
-                rl.rl_disable_scissor_test()
-                rl.end_texture_mode()
+            draw_tile(owner, tile, view, proj, (), visible, clear=False)
 
     def update(self, owner, renderer, light, strength, color, x, z, sim=None):
         import os
@@ -208,10 +230,14 @@ class Atlas:
         gl3d.set_sun(light, strength, owner.vp, 1./TILE, .17/1109., color)
 
     def headlights(self, owner, renderer, actors):
-        # Four 512 px forward-facing cones occupy the last row of the atlas.
+        # Reserve the bottom row for the four closest cones.
         # Player lamps are first in Night's list, followed by nearby traffic.
         st = gl3d._lamp_state
-        for i in range(min(4,st["ns"])):
+        count = min(16,st["ns"])
+        for i in tuple(self.beams):
+            if i>=count:
+                del self.beams[i]
+        for i in range(count):
             start = 4*i
             x,y,z,r = st["sa"][start:start+4]
             dx,dz,spread,intensity = st["sb"][start:start+4]
@@ -226,28 +252,50 @@ class Atlas:
                 if -4.<along<r+6. and abs(u*dz-v*dx)<max(0.,along)*spread+6.:
                     moving.append((mesh,M))
             center = r*.5
-            meshes = casters(owner,renderer,x+dx*center,z+dz*center,center+5.)
-            draw_tile(owner,(2048+i*512,3584,512),view,proj,meshes,moving)
+            tile = beam_tile(i)
+            # Do not pay a blit for moving vehicles. A stopped car can retain
+            # its static depth while people cross the beam in either direction.
+            signature = (x,y,z,r,dx,dz,owner.st.mesh_loaded,getattr(owner.st,"_mesh_ver",0),
+                         getattr(owner.st,"shadow_revision",0))
+            previous, cached, dirty, frame = self.beams.get(i,(None,False,False,0))
+            refresh = not self.static or previous != signature or self.frame-frame>=90
+            if refresh or (not cached and dirty):
+                meshes = casters(owner,renderer,x+dx*center,z+dz*center,center+5.)
+            if refresh:
+                draw_tile(owner,tile,view,proj,meshes,moving)
+                self.beams[i] = (signature,False,bool(moving),self.frame)
+                continue
+            if not cached:
+                if dirty:
+                    draw_tile(owner,tile,view,proj,meshes)
+                self.copy(owner,tile,True,beam=i)
+            elif dirty:
+                self.copy(owner,tile,False,beam=i)
+            if moving:
+                draw_tile(owner,tile,view,proj,(),moving,clear=False)
+            self.beams[i] = (signature,True,bool(moving),frame)
 
     def local(self, owner, renderer, x, z, version):
-        # Four stable downward spot projections. Match by lamp position even when grid order changes.
+        # Retain physical slots within each resolution band as the list reorders.
         pos = gl3d._lamp_state["pos"]
         candidates = [tuple(pos[i:i+4]) for i in range(0, len(pos), 4)]
-        retained = {l[0] for l in self.lamps if l}
+        retained = {l[0] for l in self.lamps[:4] if l}
         def score(l):
             return math.hypot(l[0]-x, l[2]-z) - (6 if l in retained else 0)
-        wanted = sorted(set(candidates), key=lambda l: (score(l),l))[:4]
-        self.lamps = [l if l and l[0] in wanted else None for l in self.lamps]
-        for i, item in enumerate(self.lamps):
-            if item is None:
-                size = 768
-                tile = (TILE+(i%2)*size,TILE+(i//2)*size,size)
-                self.tiles.pop(tile,None)
-                self.dirty.discard(tile)
-        for lamp in wanted:
-            if lamp in retained:
-                continue
-            self.lamps[self.lamps.index(None)] = (lamp, -1, -999)
+        wanted = sorted(set(candidates), key=lambda l: (score(l),l))[:16]
+        for start,end in ((0,4),(4,16)):
+            group = wanted[start:end]
+            for i in range(start,end):
+                if self.lamps[i] and self.lamps[i][0] not in group:
+                    self.lamps[i] = None
+                    tile = lamp_tile(i)
+                    self.tiles.pop(tile,None)
+                    self.dirty.discard(tile)
+            kept = {l[0] for l in self.lamps[start:end] if l}
+            for lamp in group:
+                if lamp not in kept:
+                    self.lamps[self.lamps.index(None,start,end)] = (lamp, -1, -999)
+        refreshed = 0
         for i, item in enumerate(self.lamps):
             if item is None:
                 continue
@@ -260,9 +308,10 @@ class Atlas:
             # Camera looking down -Y with +Z up. Shader uses the same 2.5 tangent.
             view = np.array([[1,0,0,-lx], [0,0,1,-lz], [0,1,0,-ly], [0,0,0,1]], float)
             proj = np.array([[.4,0,0,0], [0,.4,0,0], [0,0,-1.02,-1.01], [0,0,-1,0]], float)
-            size = 768
-            tile = (TILE + (i%2)*size, TILE + (i//2)*size, size)
+            tile = lamp_tile(i)
             draw_tile(owner, tile, view, proj, casters(owner, renderer, lx, lz, reach+2))
             self.save(owner,tile,view,proj,lx,lz,reach+5)
             self.lamps[i] = (lamp, version, self.frame)
-            break  # admit one local refresh per frame
+            refreshed += 1
+            if refreshed >= 2:
+                break

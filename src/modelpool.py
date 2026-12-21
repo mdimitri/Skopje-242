@@ -31,7 +31,7 @@ def _job(spec):
     import gl3d                                            # the worker imports it once
     kind = spec[0]
     if kind == "ped":
-        return gl3d.ped_visual(*spec[1:])
+        return gl3d.ped_visual(*spec[1:], with_normals=gl3d.renderer_v2.ENABLED)
     if kind == "car":
         return _with_proxy((spec[1], kind), gl3d.car_scene_arrays(spec[1], spec[2]))
     if kind == "carlod":                                   # front wheels in the body (straight): one draw call for a distant car

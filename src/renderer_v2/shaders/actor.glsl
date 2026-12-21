@@ -4,7 +4,7 @@ vec3 actorLight(vec3 base, vec3 p, vec3 n, vec3 sun, vec3 tint, float visibility
     float daylight=clamp(shd.x/.92,0.,1.);
     float direct=max(dot(n,sun),0.)*visibility;
     float baked=max(dot(n,vec3(-.4494,.799,-.3995)),0.);
-    vec3 ambient=ambientField(p,n);
+    vec3 ambient=ambientField(p,n)*sqrt(skyFill());
     vec3 directColor=vec3(.61,.57,.55)*SUNCOL*direct;
     vec3 gain=mix(ambient,(vec3(.54,.59,.67)*ambient+directColor)/(.58+.48*baked),daylight);
     vec3 local=vec3(0.);

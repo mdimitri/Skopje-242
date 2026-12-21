@@ -508,10 +508,12 @@ class Transit:
                     k_, lines_ = pickle.load(f)
                 if k_ == key:
                     self.lines = lines_
+                    self._index_starts()
                     return
             except Exception:  # noqa: BLE001 - no / stale / broken cache: match the routes again
                 pass
         self._match(sim)
+        self._index_starts()
         if cache:
             try:
                 import pickle
@@ -628,14 +630,29 @@ class Transit:
             self._drive(bus, bdt)
         return None
 
+    def _index_starts(self):
+        # Build once in the loading worker. A spawn only reads the nine cells
+        # intersecting the search square, preserving the original RNG order.
+        self._starts_of = self.lines
+        self._starts = [(ln, k) for ln in self.lines for k in range(0, len(ln.pts) - 3, 6)]
+        self._starts_xy = np.array([ln.pts[k][:2] for ln, k in self._starts], np.float64).reshape(-1, 2)
+        self._start_cells = {}
+        for i, cell in enumerate(np.floor(self._starts_xy/SPAWN_MAX).astype(int).tolist()):
+            self._start_cells.setdefault(tuple(cell), []).append(i)
+
+    def _candidates(self, fx, fy):
+        if getattr(self, "_starts_of", None) is not self.lines:
+            self._index_starts()
+        x, y = math.floor(fx/SPAWN_MAX), math.floor(fy/SPAWN_MAX)
+        ids = np.asarray([i for a in range(x-1,x+2) for b in range(y-1,y+2)
+                          for i in self._start_cells.get((a,b), ())], dtype=np.intp)
+        points = self._starts_xy[ids]
+        d = np.hypot(points[:,0]-fx, points[:,1]-fy)
+        return np.sort(ids[(d > SPAWN_MIN) & (d < SPAWN_MAX)])
+
     def _spawn(self, fx, fy):
         sim = self.sim
-        if getattr(self, "_starts_of", None) is not self.lines:              # every 6th point of every line, in one array
-            self._starts_of = self.lines
-            self._starts = [(ln, k) for ln in self.lines for k in range(0, len(ln.pts) - 3, 6)]
-            self._starts_xy = np.array([ln.pts[k][:2] for ln, k in self._starts], np.float64).reshape(-1, 2)
-        d = np.hypot(self._starts_xy[:, 0] - fx, self._starts_xy[:, 1] - fy)
-        cand = np.flatnonzero((d > SPAWN_MIN) & (d < SPAWN_MAX))
+        cand = self._candidates(fx, fy)
         if not len(cand):
             return
         ln, k = self._starts[self.rng.choice(cand)]

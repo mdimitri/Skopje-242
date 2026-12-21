@@ -693,3 +693,44 @@ The new tiers retain more geometry than `fb0dd174` to protect long, thin feature
 The worst measured frame spent 362.72 ms in `Transit.update`. Earlier development runs reached 30 ms in streaming under load. Timing varies with worker contention, cache state and the driver. This run establishes neither a frame-time guarantee nor a V1 speedup. Short 8-bit, CPU-submission night walks completed on both paths without game or streaming errors.
 
 **Open acceptance work.** Section 13 remains the release checklist. The shared scene still includes CPU submissions and mutable simulation reads. Whole-scene replay and parity, zone-labelled directional indirect transport, complete velocity and shadow coverage, calibrated display output, cold-cache pacing, visual review and the 35 W gate remain open.
+
+### 14.4 Daylight, weather and scene replay
+
+**Light reference.** Horizontal outdoor illuminance spans roughly 50,000–100,000 lux in clear daylight and 10,000–20,000 lux under overcast skies ([Light and chronobiology, table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC3553574/)). Sunrise and sunset are around 600 lux and the civil twilight boundary around 3.4 lux ([IALA G1038, p. 7](https://www.iala.int/product/g1038/?download=true#page=7)). These are scene references. A shadow’s brightness also depends on how much sky it sees, nearby surfaces, weather and camera exposure. There is no single correct ambient multiplier for a clock hour.
+
+`sunshadow.sky_fill` interpolates the following exposure-compressed gains using actual solar elevation on both sides of noon, before separate night tinting. The overcast branch lifts the diffuse fraction as direct light weakens. These are artistic game values pending gray-card and display calibration.
+
+| Solar elevation | Clear | Full cover |
+| --- | ---: | ---: |
+| −6° and below | .25 | .23 |
+| −.25° near sunrise and sunset | .31 | .33 |
+| 6° | .36 | .51 |
+| 20° | .40 | .68 |
+| 55° and above | .43 | .76 |
+
+`irradiance.py` samples eight horizon directions over terrain and building footprints at 2, 12 and 36 m. The 800² grid stores second-order sky coefficients, ground and filtered static lamp influence. Receivers reconstruct directional sky and approximate warm bounce alongside the existing screen-space pass. Static lamp influence can outlive a broken lamp. Interior portals and transport through coloured surfaces remain open.
+
+**Local light.** The 4096² atlas reserves the fourth quadrant for 16 lamps and 16 beams, with larger tiles for the first four of each. Static packed and hardware depth are restored before redrawing moving casters. Stopped beams can reuse their background. The outer sun ring remains static. Near and middle rings include resident people and vehicles within their caster limits (110 and 150 m respectively). The previous resident animated pose can trail the current root by a frame. Unselected lights, transparent effects and unavailable meshes have incomplete coverage.
+
+**Materials.** The procedural pane luminances (.24–.28) were at the old mask’s upper cutoff. The shared near and capture shader now includes that range and uses local contrast. The lite path uses building shading. The 128-bay fixture lit 83 evening and 16 overnight windows at each tested pane value, with no bright trim lit. Grass receives light at the roots. A card read back 40, 87 and 180 red under night ambient, lamp and beam respectively. The sky uses wind-driven 2D layers again. Fog and beam scattering remain volumetric. Wet film uses a view-angle term and a sun highlight. Puddles have a stronger reflection floor at night and a smaller daytime increase.
+
+**Character normals.** Tier changes previously substituted face normals and the object lighting path relied on triangle derivatives. V2 keeps skinned normals through the model worker, adds welded normals for legacy meshes and umbrella panels and interpolates them in the shader. V1 and V2 use distinct startup model caches. `tools/test_character_lod.py` checked 44 pedestrian types and 24 heroes at all three tiers on each renderer. `tools/test_v2_materials.py` interleaves flat and smooth draws of eight actors at 800×450. One run measured 0.016384/0.016384, 0.021504/0.021504 and 0.029184/0.029696 ms median GPU time by ascending tier. This isolates draw cost. Extra vertex storage and upload time remain.
+
+**Replay.** Use the managed Python interpreter and a local [apitrace 14.0](https://github.com/apitrace/apitrace/releases/tag/14.0) extraction on Windows. The trace contains resources and UI. Keep it private in `output/v2/scenes`. Use a fresh name per recording.
+
+```powershell
+$py = Get-Content .runtime/python.txt
+& $py tools/v2/scene.py record evening2 --bin tmp/apitrace-14.0-win64/bin
+& $py tools/v2/scene.py verify evening2 --bin tmp/apitrace-14.0-win64/bin
+```
+
+This records all OpenGL commands including UI and compares the final 15 gameplay swaps between two headless replays. All 15 matched in the local 960×540 rainy 22:00 foot chase recording. A separate 115-frame V1 night smoke test and both V2 runs reported zero game and streaming errors. The trace is fixed-camera. It cannot change the weather, compare two shaders on the same simulation snapshot or replace the city submission oracle. Use separate live runs for timings.
+
+**Pacing.** Transit indexes every sixth eligible route sample at load and checks nine cells per search. `tools/test_transit_index.py` verifies the original strict radii and ordered candidate IDs across 606 queries including empty routes and negative coordinates. Large building capture materials yield between 512 KiB writes. Figures below are CPU spans in ms from 1600×900 windowed rain with 55 warm-up frames excluded. Each cell gives p95 / max.
+
+| Run | Measured frames | Streaming | Transit | Whole frame |
+| --- | ---: | ---: | ---: | ---: |
+| 14:00 helicopter out and back | 505 | 3.77 / 9.40 | .28 / 1.83 | 39.29 / 74.28 |
+| 22:00 chase | 185 | .77 / 2.79 | .27 / 1.63 | 35.97 / 57.14 |
+
+The worst flight frame included 32.2 ms in actor rendering. Shadow work reached 24.86 ms on another frame. Including warm-up, worst frames reached 757.1 ms in flight and 1,198.8 ms in chase. Startup, cache misses and frame tails still need work. These runs miss the section 13 frame-time target even at reduced resolution. Mutable scene inputs, remaining CPU submissions, complete deformation and material coverage, display calibration, visual acceptance and sustained 35 W validation remain open.

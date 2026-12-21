@@ -104,6 +104,7 @@ class BuildingStream:
                     old = st.meshes[key][0][17]
                     st.meshes[key][0][17] = model
                     self.current[key] = levels
+                    st.shadow_revision += 1
                     gl3d.free_model(old)
             elif self.upload:
                 self.upload.cancel()

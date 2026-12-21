@@ -1,7 +1,17 @@
 uniform mat4 nearVP, farVP;
 uniform vec4 skyLayer;
-uniform vec4 shadowLamps[4];
+uniform vec4 shadowLamps[16];
 
+float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
+// Thin wet film for rough surfaces. No additional texture or screen-ray taps.
+vec3 rainFilm(vec3 c,vec3 n,vec3 eye,vec3 horizon,float wet){
+    vec3 v=normalize(eye+vec3(1.e-6));
+    float edge=1.-clamp(abs(dot(n,v)),0.,1.);
+    vec3 r=reflect(-v,n);
+    float sky=smoothstep(-.32,.52,r.y);
+    float glint=pow(max(0.,dot(r,SUNL)),32.)*shd.x;
+    return c*(1.-.055*wet)+wet*(horizon*(.04+.26*edge*edge*edge)*sky+.2*glint);
+}
 float atlasTest(vec2 uv, float z) {
     vec2 d=textureLod(texture3,uv,0.0).rg;
     return step(d.x+d.y/255.0,z);
@@ -41,12 +51,13 @@ float sunShadow(vec3 p, vec3 n) {
     return shd.x*smoothstep(0.015,0.15,nl)*sum;
 }
 float headVisibility(int i,float side,float height,float along){
-    if(i>=4 || shd.w<=0. || along<.56) return 1.;
+    if(i>=16 || shd.w<=0. || along<.56) return 1.;
     vec2 off=.5*vec2(side,height)/along;
     if(max(abs(off.x),abs(off.y))>.493) return 1.;
-    vec2 uv=vec2(.5625+.125*float(i),.9375)+.125*off;
+    vec2 uv=i<4 ? vec2(.5625+.125*float(i),.9375)+.125*off :
+        (vec2(3712.,2048.)+192.*(vec2(i%2,(i-4)/2)+.5+off))/4096.;
     float depth=(128.-64./(along-.045-.0018*along))/127.5;
-    return 1.-.94*filterShadow(uv,depth,true);
+    return 1.-.94*filterShadow(uv,depth,i<4);
 }
 float lampVisibility(vec3 p,vec3 bulb) {
     if(shd.w<=0.0) return 1.0;
@@ -55,11 +66,12 @@ float lampVisibility(vec3 p,vec3 bulb) {
     vec2 offset=-d.xz*(0.2/d.y);
     float edge=max(abs(offset.x),abs(offset.y));
     if(edge>=0.495) return 1.0;
-    for(int i=0;i<4;i++){
+    for(int i=0;i<16;i++){
         vec4 light=shadowLamps[i];
         vec3 diff=light.xyz-bulb;
         if(light.w<=0.0 || dot(diff,diff)>0.01) continue;
-        vec2 uv=vec2(.59375)+.1875*(offset+vec2(i%2,i/2));
+        vec2 uv=i<4 ? vec2(.578125)+.15625*(offset+vec2(i%2,i/2)) :
+            (vec2(3328.,2048.)+192.*(vec2(i%2,(i-4)/2)+.5+offset))/4096.;
         float z=1.01-0.505/(d.y-0.055);
         return 1.0-0.88*(1.0-smoothstep(0.41,0.495,edge))*filterShadow(uv,z,false);
     }

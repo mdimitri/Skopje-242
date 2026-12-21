@@ -4,7 +4,7 @@ import pyray as rl
 import gl3d
 
 from . import shader
-from .irradiance import SIZE, HEIGHTS
+from .irradiance import SIZE, HEIGHTS, PLANES
 
 # Direction and up, in the same order used by probeRay.
 FACES = (((1,0,0),(0,1,0)),((-1,0,0),(0,1,0)),((0,1,0),(0,0,1)),
@@ -14,7 +14,7 @@ FACES = (((1,0,0),(0,1,0)),((-1,0,0),(0,1,0)),((0,1,0),(0,0,1)),
 class Reflections:
     def __init__(self, make_target):
         from farview import VS
-        self.target = make_target(960, 700+SIZE*len(HEIGHTS))
+        self.target = make_target(960, 700+SIZE*len(HEIGHTS)*PLANES)
         self.pitch = 0.
         self.stage = make_target(960, 160)
         self.program = rl.load_shader_from_memory(VS,shader("probe.frag"))
@@ -32,7 +32,7 @@ class Reflections:
 
     def install_sky(self, field, pitch):
         if self.target.texture.format == rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16:
-            rect = rl.Rectangle(0,700,SIZE,SIZE*len(HEIGHTS))
+            rect = rl.Rectangle(0,700,SIZE,SIZE*len(HEIGHTS)*PLANES)
             rl.update_texture_rec(self.target.texture,rect,rl.ffi.cast("void *",field.ctypes.data))
             self.pitch = pitch
 

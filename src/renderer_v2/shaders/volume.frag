@@ -58,7 +58,7 @@ void main(){
             vec2 off=-d.xz*(.2/d.y);
             float light=1.;
             if(max(abs(off.x),abs(off.y))<.495)
-                light=visibility(vec2(.59375)+.1875*(off+vec2(j%2,j/2)),1.01-.505/d.y);
+                light=visibility(vec2(.578125)+.15625*(off+vec2(j%2,j/2)),1.01-.505/d.y);
             source+=vec3(1.,.67,.31)*light*(18./(d2+1.))*(1.-d2/(bulbs[j].w*bulbs[j].w));
         }
         for(int j=0;j<4;++j){

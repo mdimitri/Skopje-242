@@ -21,6 +21,12 @@ from renderer_v2.streaming import select
 
 
 def check_tiles():
+    from renderer_v2.shadows import lamp_tile, beam_tile
+    tiles = [tile(i) for tile in (lamp_tile, beam_tile) for i in range(16)]
+    for i, (x, y, size) in enumerate(tiles):
+        assert min(x,y) >= 2048 and max(x,y)+size <= 4096
+        for a,b,s in tiles[:i]:
+            assert x+size <= a or a+s <= x or y+size <= b or b+s <= y
     far = farview.FarView(SimpleNamespace())
     try:
         children, parent = [(0,0), (0,1)], ("T",0,0)
@@ -47,8 +53,8 @@ def check_reflection():
     world = SimpleNamespace(hx=1600,hy=1600,th_v=lambda x,z:np.zeros_like(x),
                             buildings=[dict(h=20,ring=[(4,-18),(14,-18),(14,18),(4,18)])])
     sky,pitch = bake(world)
-    assert sky[480,480,0]<.95 and sky[480,480,1]<0
-    assert sky[480+2*SIZE,480,0]==1 and sky[0,0,0]==1
+    assert sky[SIZE//2,SIZE//2,0]<.95 and sky[SIZE//2,SIZE//2,1]<0
+    assert sky[SIZE//2+2*SIZE,SIZE//2,0]==1 and sky[0,0,0]==1
     cache.install_sky(sky,pitch)
     source = present._hdr_target(32,32)
     rt = rl.load_render_texture(4,4)
@@ -157,7 +163,9 @@ void main(){
     rl.unload_image(img)
     actors = [(model.meshes[0],rl.matrix_translate(x,0,0)) for x in (14,92)]
     renderer = SimpleNamespace(shadow_actors=lambda *_: actors)
-    for expected in (True,False):
+    pair = actors.copy()
+    for expected in (True,True,False,True,False):
+        actors[:] = pair if expected else []
         shadow.update(13,0,0,renderer=renderer)
         rl.begin_texture_mode(rt)
         rl.begin_shader_mode(sh)

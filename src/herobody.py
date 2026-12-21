@@ -4,6 +4,7 @@ blobs. The rest-pose data is built once per (design, detail); characterart.mesh 
 import math
 
 import numpy as np
+import renderer_v2
 
 SIDES = (6, 8, 12)
 WEAR = [.045]      # fabric mottling amplitude of the body being built
@@ -67,7 +68,7 @@ def loft(rings, sections, detail, rest):
                         ba.append(A[r]); bb.append(B[r]); ww.append(W[r])
     pos = np.array(pos, np.float32).reshape(-1, 3)
     nrm = np.array(nrm, np.float32).reshape(-1, 3)
-    if detail < 2 and len(pos):         # the low tiers keep flat faces like the rest of the street models
+    if detail < 2 and len(pos) and not renderer_v2.ENABLED:
         t = pos.reshape(-1, 3, 3)
         fn = _unit(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]))
         fn = np.where((fn * nrm.reshape(-1, 3, 3).mean(axis=1)).sum(-1, keepdims=True) < 0, -fn, fn)

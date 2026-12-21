@@ -31,7 +31,7 @@ void main(){
     float shadow=sunShadow(wp,N);
     float daylight=clamp(shd.x/0.92,0.0,1.0)*(1.0-wetInfo.z);
     vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),nb.y*0.5+0.5);
-    vec3 lit=base*hemi*ambientField(wp,N)*(1.0-0.12*rain);
+    vec3 lit=base*hemi*skyFill()*ambientField(wp,N)*(1.0-0.12*rain);
     lit+=directBRDF(base,nb,V,SUNL,rough,0.0)*SUNCOL*2.4*daylight*(1.0-shadow);
     vec3 glass=windowSurface(V,N,wetSkyH*wetSkyH,wetSkyZ*wetSkyZ,seed);
     if(pane>.12 && dist<100.){
@@ -42,6 +42,7 @@ void main(){
     vec3 spots=spotLight(wp,nb);
     c*=1.0+lampLight(wp,nb)+spots*0.8;
     c+=spots*0.24;
+    if(rain>.005 && detail>0.) c=rainFilm(c,nb,wetView-wp,wetSkyH,rain*detail*(1.-pane)*(wall?.56:.85));
     if(opening>0.0 || pane>0.0){
         float mask=authored ? 1.0 : pane;
         c+=roomLight(seed,hazeInfo.w,fixture)*mask*min(1.0,wetInfo.z*1.4)/max(lampTint,vec3(0.08));

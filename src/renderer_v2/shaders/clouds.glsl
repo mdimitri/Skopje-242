@@ -1,30 +1,18 @@
-    // Clip the view ray to a 270 m cloud layer and integrate front to back.
-    if(abs(d.y)>.008){
-        vec2 interval=(vec2(490.,760.)-skyEye.y)/d.y;
-        float start=max(0.,min(interval.x,interval.y));
-        float finish=min(8500.,max(interval.x,interval.y));
-        float stride=(finish-start)/10.;
-        if(stride>0.){
-            vec3 sumCloud=vec3(0.);
-            float transmission=1.;
-            for(int j=0;j<10;j++){
-                vec3 samplePos=skyEye.xyz+d*(start+(float(j)+.5)*stride);
-                float layer=(samplePos.y-490.)/270.;
-                vec2 st=cloudUV(samplePos,proj.z);
-                float envelope=smoothstep(.0,.18,layer)*(1.-smoothstep(.48,1.,layer));
-                float amount=.82*cloudBase(st)+.18*cloudNoise2(st*5.+layer*1.8);
-                float density=smoothstep(.51-.34*cover,.77-.29*cover,amount)*envelope;
-                if(density<.003) continue;
-                float alpha=1.-exp(-density*stride*.021);
-                float toward=cloudBase(cloudUV(samplePos+s*98.,proj.z));
-                float light=exp(-3.2*max(0.,toward-.39+.2*cover)*(1.-layer));
-                light+=.38*pow(max(mu,0.),12.)*light;
-                vec3 skyLight=mix(vec3(.028,.04,.075),mix(vec3(.38,.47,.61),vec3(1.24,1.21,1.15),light),day);
-                skyLight=mix(skyLight,burn,twi*(.18+.45*sunSide));
-                sumCloud+=transmission*alpha*skyLight*(1.-.54*cover);
-                transmission*=1.-alpha;
-                if(transmission<.015) break;
-            }
-            col=mix(col,sumCloud+transmission*col,1.-smoothstep(5300.,8500.,start));
-        }
+// Two wind-advected layers on a sky dome. The same ray maps to the same cloud in a mirror.
+    vec2 p=d.xz/(max(d.y,0.)+.16)*1.25+cloudUV(vec3(skyEye.x,625.,skyEye.z),proj.z);
+    float large=cloudNoise2(p);
+    float density=0.53*large+0.26*cloudNoise2(p*2.14+7.0)+0.14*vnoise(p*4.31+proj.z*vec2(.007,.002))+0.07*vnoise(p*9.0);
+    float opacity=smoothstep(.55-.35*cover,.74-.23*cover,density)*smoothstep(-.02,.16,d.y);
+    // March through the cloud layer toward the light for a soft directional rim.
+    vec2 stepSun=s.xz*.078/(.35+max(s.y,0.));
+    float optical=0.;
+    for(int k=1;k<=4;k++){
+        vec2 q=p+stepSun*float(k);
+        float dSun=.7*vnoise(q)+.3*vnoise(q*2.14+7.);
+        optical+=max(0.,dSun-.44+cover*.19);
     }
+    float rim=exp(-2.6*optical);
+    rim+=.32*pow(max(mu,0.),12.)*(1.-opacity)*rim;
+    vec3 cloudColor=mix(vec3(.028,.04,.075),mix(vec3(.48,.57,.70),vec3(1.24,1.21,1.15),rim),day);
+    cloudColor=mix(cloudColor,burn,twi*(.18+.45*sunSide));
+    col=mix(col,cloudColor*(1.0-.54*cover),opacity);

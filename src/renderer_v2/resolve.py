@@ -87,7 +87,7 @@ class Resolve:
             rl.set_shader_value(sh, loc["pixel"], pixel, rl.SHADER_UNIFORM_VEC2)
             sun = rl.ffi.new("float[4]", [*state["L"], state["shd"][0]])
             rl.set_shader_value(sh, loc["primary"], sun, rl.SHADER_UNIFORM_VEC4)
-            bulbs = [x for bulb in state.get("shadowLamps", ()) for x in bulb] if state.get("farRadius") else []
+            bulbs = [x for bulb in state.get("shadowLamps", ())[:4] for x in bulb] if state.get("farRadius") else []
             rl.set_shader_value_v(sh, loc["bulbs[0]"], rl.ffi.new("float[16]", bulbs), rl.SHADER_UNIFORM_VEC4, 4)
             rl.set_shader_value_texture(sh, loc["depthTex"], depth_tex)
             fw,fh = self.field.texture.width,self.field.texture.height//3
