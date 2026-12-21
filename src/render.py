@@ -2409,22 +2409,32 @@ class Renderer:
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
+            # Until the colour-specific mesh is uploaded, the resident body
+            # still needs the assigned paint, including on indicator frames.
+            pending = None
+            if (renderer_v2.ENABLED and col is not None and col > 0
+                    and (m is self.car_models.get((kind, 0)) or m is car_lods_get((kind, 0)))):
+                pending = gl3d.pending_paint(m, kind, col)
             if empty:
                 specular = m.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
                 alpha = specular.a
                 specular.a = 0
-            if m.meshCount == 1 and tint == WHITE:
-                if not is_mirror and getattr(self, "motion", None) is not None:
-                    self.motion.draw(m.meshes[0], m.materials[0], M, ("car", ckey), (kind, distant, empty))
+            try:
+                if m.meshCount == 1 and tint == WHITE:
+                    if not is_mirror and getattr(self, "motion", None) is not None:
+                        self.motion.draw(m.meshes[0], m.materials[0], M, ("car", ckey), (kind, distant, empty))
+                    else:
+                        draw_mesh(m.meshes[0], m.materials[0], M)
                 else:
-                    draw_mesh(m.meshes[0], m.materials[0], M)
-            else:
-                old = _keep(m.transform)
-                m.transform = M                                  # tilt with the slope: roll, pitch, heading, then move
-                rl.draw_model(m, ZERO, 1.0, tint)
-                m.transform = old[0]
-            if empty:
-                specular.a = alpha
+                    old = _keep(m.transform)
+                    m.transform = M                                  # tilt with the slope: roll, pitch, heading, then move
+                    rl.draw_model(m, ZERO, 1.0, tint)
+                    m.transform = old[0]
+            finally:
+                if empty:
+                    specular.a = alpha
+                if pending is not None:
+                    gl3d.clear_pending_paint(pending)
             if distant:
                 continue
             if kind in vehicles.FLY:                         # helicopter: spinning main and tail rotor

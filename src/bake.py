@@ -19,6 +19,7 @@ import medians
 import renderer_v2
 import surfacepack
 import treegen
+from frame_native import kernels
 
 PPM = 4.0                       # chunk texture resolution, pixels per metre
 SKEW = 0.22                     # apparent roof lift per metre of building height
@@ -736,9 +737,35 @@ class Streamer:
         return True
 
     @staticmethod
+    def _placed_trees(rows, lvl):
+        # Share one deterministic placement between solids, leaves and shadows.
+        groups = [[], [], []]
+        for row in rows:
+            x, z, radius, kind, ground = row[:5]
+            species, variant, yaw, scale, tint = treegen.pick(x, z, radius, kind)
+            bare = len(row) > 5 and row[5]
+            solid, cards = treegen.tree_mesh(species, max(lvl, 3) if bare else lvl, variant)
+            shadow = treegen.tree_mesh(species, 1, variant)[0] if lvl > TREE_FAR and not bare else None
+            pose = x, z, ground, scale, math.cos(yaw), math.sin(yaw), tint
+            for group, mesh in zip(groups, (solid, None if bare else cards, shadow)):
+                if mesh is not None and len(mesh[0]):
+                    group.append((mesh, *pose))
+        for group in groups:
+            if not group:
+                yield None
+                continue
+            n = sum(len(piece[0][0]) for piece in group)
+            arrays = np.empty((n,3), np.float32), np.empty((n,2), np.float32), np.empty((n,4), np.uint8)
+            kernels.place_trees(group, *arrays)
+            yield arrays
+
+    @staticmethod
     def _tree_arrays(rows, lvl):
-        solid, cards = treegen.place(rows, lvl)
-        shadow = treegen.place([r for r in rows if len(r) < 6 or not r[5]], 1)[0] if lvl > TREE_FAR else None
+        if kernels and hasattr(kernels, "place_trees"):
+            solid, cards, shadow = Streamer._placed_trees(rows, lvl)
+        else:
+            solid, cards = treegen.place(rows, lvl)
+            shadow = treegen.place([r for r in rows if len(r) < 6 or not r[5]], 1)[0] if lvl > TREE_FAR else None
         result = {}
         for mat, arrays in ((20, solid), (21, cards), (22, shadow)):
             if arrays is not None:

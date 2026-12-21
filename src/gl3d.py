@@ -3094,6 +3094,7 @@ vec3 unpackNormal(float v){      // carmesh.pack_normals
 flat out vec2 paintStyle;
 #ifdef CAR_INSTANCES
 uniform int carBatch;
+uniform vec4 pendingPaint;
 uniform vec4 carRows[128];  // 16 x (three affine rows, paint, four previous clip rows)
 out vec4 carPrevious;
 #endif
@@ -3108,19 +3109,22 @@ void main(){
     vec4 clip = mvp * local;
 #ifdef CAR_INSTANCES
     carPrevious = vec4(0.);
+    vec4 paint = pendingPaint;
     if (carBatch != 0) {
         int i = 8 * gl_InstanceID;
         model = transpose(mat4(carRows[i],carRows[i+1],carRows[i+2],vec4(0.,0.,0.,1.)));
-        vec4 paint = carRows[i+3];
+        paint = carRows[i+3];
         emptyCabin = paint.r < 0.;
+        clip = mvp * (model * local);
+        carPrevious = local * mat4(carRows[i+4],carRows[i+5],carRows[i+6],carRows[i+7]);
+    }
+    if (paint.w != 0.) {
         float variant = abs(paint.w)-1.;
         paintStyle = mod(vec2(variant),vec2(20.,100.));
         if (mat > .5 && mat < 1.5) {
             fragColor.rgb = min(vec3(1.), vertexColor.rgb * abs(paint.rgb));
             mat = paint.w < 0. ? 1.25 : 1.;
         }
-        clip = mvp * (model * local);
-        carPrevious = local * mat4(carRows[i+4],carRows[i+5],carRows[i+6],carRows[i+7]);
     }
 #endif
     wp = (model * local).xyz;
@@ -3303,12 +3307,32 @@ def _gloss_shader():
         if renderer_v2.ENABLED:
             _gloss["batch"] = rl.get_shader_location(sh, "carBatch")
             _gloss["rows"] = rl.get_shader_location(sh, "carRows[0]")
+            _gloss["pending"] = rl.get_shader_location(sh, "pendingPaint")
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)
         surfacepack.register(sh)
         carwear.register(sh)
         sh.locs[rl.SHADER_LOC_COLOR_SPECULAR] = rl.get_shader_location(sh, "colSpecular")
     return _gloss["sh"]
+
+
+_no_paint = ffi.new("float[4]")
+
+
+def pending_paint(model, kind, color):
+    """Tint just the tagged paint of a resident placeholder, leaving the cabin and lamps alone."""
+    from renderer_v2.traffic_batch import paint
+    shader = _gloss.get("sh")
+    if shader is None or model.materials[0].shader.id != shader.id:
+        return None
+    style = paint(kind, color, pending=True)
+    if style:
+        rl.set_shader_value(shader, _gloss["pending"], ffi.new("float[4]", style), rl.SHADER_UNIFORM_VEC4)
+        return shader
+
+
+def clear_pending_paint(shader):
+    rl.set_shader_value(shader, _gloss["pending"], _no_paint, rl.SHADER_UNIFORM_VEC4)
 
 
 _lens_textures = {}

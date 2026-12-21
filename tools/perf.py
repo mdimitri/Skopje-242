@@ -405,6 +405,14 @@ def end_drawing():
     with span("swap"):
         r = _ed()
     t1 = time.perf_counter()
+    if a.trace:
+        # Windows thread CPU time advances in coarse ticks. Compare frame
+        # groups, keeping these counters out of the exclusive span rankings.
+        thread, process = time.thread_time(), time.process_time()
+        if "thread" in state:
+            cur["cpu_ms"] = dict(window=(thread - state["thread"]) * 1000,
+                                 process=(process - state["process"]) * 1000)
+        state["thread"], state["process"] = thread, process
     cur["swap"] = (t1 - t0) * 1000
     if state["t"] is not None:
         cur["frame"] = (t1 - state["t"]) * 1000
@@ -437,11 +445,24 @@ os._exit = _no_hard_exit
 
 t_start = time.perf_counter()
 exit_code = 0
+previous_power = None
+if sys.platform == "win32":
+    # Scripted drives produce no input. Display idle can send a laptop into
+    # Modern Standby during the capture, even with the GL context active.
+    import ctypes
+    execution_state = ctypes.windll.kernel32.SetThreadExecutionState
+    execution_state.restype = ctypes.c_uint
+    execution_state.argtypes = [ctypes.c_uint]
+    previous_power = execution_state(0x80000003)  # continuous, system and display required
+    if not previous_power:
+        print("[perf] Could not request an awake display during capture")
 try:
     M.main()
 except SystemExit as exc:
     exit_code = exc.code or 0                # still print what was measured on an early exit
 finally:
+    if previous_power:
+        execution_state(previous_power | 0x80000000)
     if prof:
         prof.disable()
 F = frames[state["f0"]:] if state["w0"] is not None else []
@@ -464,7 +485,9 @@ out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", rendere
            settings=effective_settings, world=a.world, frames=len(F), hour=a.hour, audio=a.audio,
            startup_s=round(state["startup_s"], 2), complete=len(F) >= a.frames - a.warm and not exit_code,
            frame_ms=dict(mean=round(statistics.mean(ft), 2), median=round(statistics.median(ft), 2),
-                         p95=round(q[int(len(q) * 0.95) - 1], 2), worst=round(q[-1], 2)),
+                         p95=round(q[int(len(q) * 0.95) - 1], 2),
+                         p99=round(q[int(len(q) * 0.99) - 1], 2), worst=round(q[-1], 2)),
+           over_60hz_budget=sum(t > 1000. / 60 for t in ft),
            fps=round(1000.0 / statistics.mean(ft), 1), cores_busy=round(cpu / wall, 2) if wall > 0 else None,
            cpu_count=os.cpu_count(), errors=errors, per_frame=sub)
 if a.boulevard:

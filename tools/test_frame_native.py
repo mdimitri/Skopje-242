@@ -122,10 +122,30 @@ def actor_lights():
             np.testing.assert_array_equal(wheel(ref,*args),render._wheel_mat(model,*args))
 
 
+def trees():
+    import bake, treegen
+    rows = [(17.25,-43.1,3.,0,4.), (-300.,14.,1.,treegen.BUSH_KIND,-2.), (12.,27.,4.,1,2.,True)]
+    old = bake.kernels
+    try:
+        for level in range(1,5):
+            bake.kernels = None
+            expected = bake.Streamer._tree_arrays(rows, level)
+            bake.kernels = _frame
+            actual = bake.Streamer._tree_arrays(rows, level)
+            assert actual.keys() == expected.keys()
+            for mat, (arrays, low, high) in expected.items():
+                assert actual[mat][1:] == (low, high)
+                for a, b in zip(actual[mat][0], arrays):
+                    np.testing.assert_array_equal(a, b)
+    finally:
+        bake.kernels = old
+
+
 if __name__ == "__main__":
     motion()
     shadows()
     geometry()
     beams()
+    trees()
     actor_lights()
-    print("PASS native motion, collisions, shadows, geometry and headlight rays")
+    print("PASS native motion, collisions, shadows, geometry, tree placement and headlight rays")

@@ -32,12 +32,21 @@ def check():
     rl.clear_background(rl.BLACK)
     rl.begin_mode_3d(camera)
     batch.flush()
-    rl.draw_mesh(model.meshes[0], model.materials[0], rl.matrix_translate(0, -.5, 0))
+    # Missing near model and indicator fallback keep the same blue as the
+    # distant instance. Restoring the uniform must leave the next car red.
+    assert paint(0, 40, pending=True)
+    pending = gl3d.pending_paint(model, 0, 1)
+    assert pending is not None
+    rl.draw_mesh(model.meshes[0], model.materials[0], rl.matrix_translate(-.5, -.5, 0))
+    gl3d.clear_pending_paint(pending)
+    rl.draw_mesh(model.meshes[0], model.materials[0], rl.matrix_translate(.5, -.5, 0))
     rl.end_mode_3d()
     rl.end_texture_mode()
     image = rl.load_image_from_texture(target.texture)
-    red, blue, single = [rl.get_image_color(image, x, y) for x, y in ((32,88), (96,88), (64,30))]
+    red, blue, single = [rl.get_image_color(image, x, y) for x, y in ((32,88), (96,88), (96,30))]
     print([(p.r,p.g,p.b) for p in (red,blue,single)])
+    fallback = rl.get_image_color(image, 32, 30)
+    assert fallback.b > 2*fallback.r and abs(fallback.b-blue.b) <= 8
     assert red.r > 2*red.b and blue.b > 2*blue.r and single.r > 2*single.b
     assert rl.get_image_color(image, 32, 118).r > 100
     assert rl.get_image_color(image, 96, 118).r == 0

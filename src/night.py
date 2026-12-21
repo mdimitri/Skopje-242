@@ -17,7 +17,6 @@ import gl3d
 import renderer_v2
 import carbody
 import fastpath
-import modelpool
 from concurrent.futures import ThreadPoolExecutor
 from lightmap import LightMap
 
@@ -25,7 +24,7 @@ driver = bind_graphics(RL)
 V3 = rl.Vector3
 CELL = 60.0
 LAMP_HEIGHT = 6.5  # tools/build_world.py lamp_geo lens, relative to terrain or deck
-_GRID_THREAD = ThreadPoolExecutor(1, "lamp-grid")          # waits for the worker that builds the lamp grid
+_GRID_THREAD = ThreadPoolExecutor(1, "lamp-grid")          # keep lamp updates independent of the model queue
 OG = 16.0
 _NO_F, _NO_6, _NO_3 = np.empty(0), np.empty((0, 6)), np.empty((0, 3))
 
@@ -539,8 +538,8 @@ class Night:
             return
         if self.__dict__.get("_lg_arr") is None:
             self._prepare_lamps()
-        # 10-15 ms: built by a model worker while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
-        self._lg_job = _GRID_THREAD.submit(modelpool.call, lampgrid.build, self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2]), (fx, fz)
+        # 10-15 ms: built on the grid thread while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
+        self._lg_job = _GRID_THREAD.submit(lampgrid.build, self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2]), (fx, fz)
 
     def _prepare_lamps(self):
         boards = getattr(self.w, "billboards", None)

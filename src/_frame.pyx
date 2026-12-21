@@ -283,7 +283,8 @@ cdef class Draw:
     def actor_depth(self, Shadows source, unsigned int vao, list moving, int loc,
                     const float[::1] vp, uintptr_t multi):
         cdef Matrix transforms[64]
-        cdef int first[64], count[64]
+        cdef int first[64]
+        cdef int count[64]
         cdef int start, n
         self.vao(vao)
         for start in range(0,len(moving),64):
@@ -293,3 +294,28 @@ cdef class Draw:
             self.matrices(loc,transforms,n)
             (<void (*)(unsigned int,int*,int*,int) noexcept>multi)(4,first,count,n)
             self.calls += 1
+
+
+def place_trees(list pieces, float[:,::1] positions, float[:,::1] texcoords, unsigned char[:,::1] colors):
+    # Write straight into the final chunk buffers. Match treegen.place's
+    # float32 position arithmetic and float64 tint, including wind alpha.
+    cdef const float[:,::1] pos, uv
+    cdef const unsigned char[:,::1] rgba
+    cdef float x, z, ground, scale, ca, sa, px, pz
+    cdef double tint
+    cdef Py_ssize_t i, k, n, start = 0
+    for (pos,uv,rgba), x,z,ground,scale,ca,sa,tint in pieces:
+        n = pos.shape[0]
+        with nogil:
+            for i in range(n):
+                px = pos[i,0]*scale
+                pz = pos[i,2]*scale
+                positions[start+i,0] = px*ca - pz*sa + x
+                positions[start+i,1] = pos[i,1]*scale + ground
+                positions[start+i,2] = px*sa + pz*ca + z
+                texcoords[start+i,0] = uv[i,0]
+                texcoords[start+i,1] = uv[i,1]
+                for k in range(3):
+                    colors[start+i,k] = <unsigned char>min(255., rgba[i,k]*tint)
+                colors[start+i,3] = rgba[i,3]
+        start += n
