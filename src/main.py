@@ -881,6 +881,8 @@ def main():
     if renderer_v2.ENABLED:
         from renderer_v2.reflections import Reflections
         present.reflections = Reflections(present_mod._hdr_target)
+        from renderer_v2.resolve import Resolve
+        present.resolve = Resolve()
     _SPLASH_LIVE[0] = False                         # the loading screen draws from here on: every step below is on a thread or calls it often
     keep_window_alive(False)
     vsync = rl.is_window_state(rl.FLAG_VSYNC_HINT)
@@ -925,6 +927,8 @@ def main():
     renderer.ped_detail = cfg["character_detail"] + 1
     renderer.log = log
     warm_startup_models(renderer, cfg, loader.draw, load_while_drawing)
+    if renderer_v2.ENABLED:
+        gl3d.umbrella_models()
     lap("textures and startup models")
 
     while True:
@@ -1208,6 +1212,7 @@ def main():
         return ks
 
     _rw_cache = [None]
+    last_stream_eye = None
 
     def ring_want(x_, z_, far, near, mid=1e18, cam_=None):
         """Chunks round (x_, z_): first the visible ones nearer than far (gap to the chunk's nearest point), then, so that nothing has to load
@@ -1287,6 +1292,14 @@ def main():
         loader.skip("site_meshes")
     loader.begin("chunks")
     first = want_list(sx, sy, 7.0, W, H, 30)[:40]
+    if renderer_v2.ENABLED:
+        # Warm the street ring, including the behind-camera prefetch that was
+        # previously first requested during the opening frames.
+        streamer.focus = (sx,sy)
+        if streamer.building_stream:
+            streamer.building_stream.eye = (sx,world.ground_y(sx,sy)+3.,sy)
+        street = ring_want(sx,sy,selfie_mod.VIEW*1.35,selfie_mod.VIEW)[0]
+        first = list(dict.fromkeys(first+street))
     loader.plan_tiles(T.STAGE["chunks"], S, first)
     loader.zoom(sx, sy, 900.0)
     for key in first:
@@ -2485,6 +2498,8 @@ def main():
         present.activate(sw, sh, reconstruct)
         renderer.jitter = present.jitter
         renderer.motion = present.motion
+        if present.resolve is not None:
+            present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
         if sim.missions.modal is not None:
             if mouse_grab:
@@ -3173,12 +3188,30 @@ def main():
         lite_ = ()
         av_ = sim.car if sim.mode == "car" else sim.walker
         if streamer.building_stream:
-            streamer.building_stream.eye = (cam.position.x, cam.position.y, cam.position.z)
+            streamer.building_stream.camera(cam, sh)
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = selfie_mod.VIEW * 1.35, selfie_mod.VIEW
             wanted = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)[0]      # all in full quality at once: no second load when they come close
+            if renderer_v2.ENABLED:
+                if last_stream_eye:
+                    x0,z0,t0 = last_stream_eye
+                    elapsed = t_game-t0
+                    moved = math.hypot(o_.x-x0,o_.y-z0)
+                    if 0.001 < elapsed < .25 and 6*elapsed < moved < 140*elapsed:
+                        lead = min(2.,S/moved*elapsed)/elapsed
+                        dx,dz = (o_.x-x0)*lead,(o_.y-z0)*lead
+                        # Preserve the visible prefix. Rank only the outer prefetch ring
+                        # by distance to the predicted eye, including driving backwards.
+                        def priority(k):
+                            gap = math.hypot(max(0,abs((k[0]+.5)*S-o_.x)-S*.5),
+                                             max(0,abs((k[1]+.5)*S-o_.y)-S*.5))
+                            if gap <= far_+8:
+                                return -1
+                            return ((k[0]+.5)*S-o_.x-dx)**2+((k[1]+.5)*S-o_.y-dz)**2
+                        wanted = sorted(wanted,key=priority)
+                last_stream_eye = (o_.x,o_.y,t_game)
             lod = True
             flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
             renderer.view_far = 1750.0 if flying_ else (1000.0 if sim.clock.dark > 0.15 else 850.0)
@@ -3189,17 +3222,23 @@ def main():
             wanted = want_list(cam_x, cam_y, ppm, sw, sh, S) if lod else []
         if a.test:
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
+        if renderer_v2.ENABLED:
+            wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
+            if lod:
+                guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         if lod:
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
-            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer)
+            guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92
-            guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
+            if not renderer_v2.ENABLED:
+                guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         gl3d.set_wet_glints(cfg.get("wet_glints", True))
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
         carwear.set_strength(cfg.get("car_wear_k", 0.2))
-        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
+        if not renderer_v2.ENABLED:
+            wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if getattr(sim, "peds", None) is not None:
             sim.peds.raining = (not indoor_) and (wx.rain > 0.15)
         wx.advance_thunder(dt)
@@ -3211,7 +3250,7 @@ def main():
                 shake = max(shake, 0.25 * (1.0 - tdist_ / 95.0))
         _smog_3d = (smog.density(sim.clock.hour, min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))))
                     * cfg.get("smog_level", 1.0)) if (cfg.get("smog", 1) and not indoor_) else 0.0
-        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour)
+        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour, wx.cloud)
         if not indoor_ and wx.wetness > 0.05:
             # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
@@ -3260,7 +3299,7 @@ def main():
                 rl.rl_set_clip_planes(*renderer._clip)
             cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered)
         if renderer_v2.ENABLED:
-            key = (cam.projection, cp_on, sf_on, indoor_, sim.mode)
+            key = (cam.projection, cp_on, sf_on, indoor_, sim.mode, bool(cp_covered) if cp_on else False)
             city = None if indoor_ or cp_covered or not street_on else renderer.farview
             present.reflections.prepare(cam, key, city, sim.clock.dark)
         present.begin(dof_on or renderer_v2.ENABLED)
@@ -3571,8 +3610,19 @@ def main():
         renderer.farview.close()
     if night.lm is not None:
         night.lm.close()
+    for key in list(streamer._tj):
+        streamer._cancel_tree(key)
+    for upload in streamer.uploads.values():
+        upload.cancel()
     if streamer.building_stream:
+        if streamer.building_stream.upload:
+            streamer.building_stream.upload.cancel()
         streamer.building_stream.worker.shutdown(cancel_futures=True)
+    streamer._prep_ex.shutdown(cancel_futures=True)
+    if streamer.terrain:
+        streamer.terrain.shutdown(cancel_futures=True)
+    if streamer.grass_stream:
+        streamer.grass_stream.close()
     if getattr(sunshadow, "atlas", None) is not None:
         sunshadow.atlas.close()
     gl3d.close_lens_textures()

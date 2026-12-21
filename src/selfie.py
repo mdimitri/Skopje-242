@@ -37,6 +37,8 @@ uniform vec4 proj;                                         // x = tan(fovy/2), y
 uniform vec4 sunD;                                         // xyz = unit vector to the sun, w = elevation (rad)
 uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
 uniform vec3 moonD;                                        // unit vector to the moon
+uniform vec4 skyEye;
+""" + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
 
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -282,7 +284,7 @@ class Selfie:
         sh_ = getattr(self, "_sky_sh", None)
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
         sv, el = sunshadow.sun_at(hour)
@@ -294,6 +296,8 @@ class Selfie:
         vals = {"camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
                 "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
+        if renderer_v2.ENABLED:
+            vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,1.)
         for n, v in vals.items():
             self._sky_buf[n][0:4] = v
             rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU", "moonD") else rl.SHADER_UNIFORM_VEC4)

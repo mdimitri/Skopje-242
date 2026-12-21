@@ -65,12 +65,16 @@ class Reflections:
             if city.tex is not None:
                 self.material.maps[0].texture=city.tex
             s = city.w.chunk
-            ident = rl.matrix_identity()
+            keys = []
             for i in range(math.floor((x-250)/s),math.floor((x+250)/s)+1):
                 for j in range(math.floor((z-250)/s),math.floor((z+250)/s)+1):
-                    model=city.roots.get((i,j))
-                    if model is not None:
-                        rl.draw_mesh(model.meshes[0],self.material,ident)
+                    if (i,j) in city.roots:
+                        keys.append((i,j))
+            if hasattr(city, "draw_roots"):
+                city.draw_roots(keys, self.material)
+            else:
+                for key in keys:
+                    rl.draw_mesh(city.roots[key].meshes[0], self.material, rl.matrix_identity())
         finally:
             rl.rl_enable_color_blend()
             rl.end_mode_3d()

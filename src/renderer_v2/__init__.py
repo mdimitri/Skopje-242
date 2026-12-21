@@ -11,4 +11,8 @@ ENABLED = ACTIVE == "V2"
 
 
 def shader(name):
-    return (Path(__file__).parent / "shaders" / name).read_text(encoding="utf-8")
+    root = Path(__file__).parent / "shaders"
+    code = (root/name).read_text(encoding="utf-8")
+    if name == "shadows.glsl":
+        code = (root/"cloud_density.glsl").read_text(encoding="utf-8") + "\n" + code
+    return code

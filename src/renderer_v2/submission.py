@@ -1,0 +1,139 @@
+"""Compute culling and multi-draw submission for resident, non-indexed city ranges."""
+import ctypes as c
+import os
+from pathlib import Path
+import numpy as np
+import pyray as rl
+import gl3d
+from . import shader
+from .native import I, U, P, Z, gl, buffer, delete
+
+SSBO, INDIRECT = 0x90D2, 0x8F3F
+
+
+def compile_kernel(forest=False):
+    code = shader("submit.comp")
+    if forest:
+        code = code.replace("layout(local_size", "#define FOREST\nlayout(local_size")
+    src = c.c_char_p(code.encode())
+    kernel = gl("glCreateShader", U, U)(0x91B9)
+    gl("glShaderSource", None, U, I, P, P)(kernel, 1, c.byref(src), None)
+    gl("glCompileShader", None, U)(kernel)
+    prog = gl("glCreateProgram", U)()
+    gl("glAttachShader", None, U, U)(prog, kernel)
+    gl("glLinkProgram", None, U)(prog)
+    gl("glDeleteShader", None, U)(kernel)
+    ok = I()
+    gl("glGetProgramiv", None, U, U, P)(prog, 0x8B82, c.byref(ok))
+    if not ok.value:
+        log = c.create_string_buffer(1024)
+        gl("glGetShaderInfoLog", None, U, I, P, P)(kernel, 1024, None, log)
+        gl("glDeleteProgram", None, U)(prog)
+        raise RuntimeError(log.value.decode())
+    return prog
+
+
+class City:
+    def _init_kernel(self,forest=False):
+        count = I()
+        gl("glGetIntegerv", None, U, P)(0x821D, c.byref(count))
+        extension = gl("glGetStringi", c.c_char_p, U, U)
+        supported = {extension(0x1F03, i) for i in range(count.value)}
+        required = {b"GL_ARB_compute_shader", b"GL_ARB_shader_storage_buffer_object",
+                    b"GL_ARB_shading_language_420pack", b"GL_ARB_multi_draw_indirect"}
+        if forest:
+            required.add(b"GL_ARB_base_instance")
+        if not required <= supported:
+            raise RuntimeError("missing extensions: " + str(sorted(required - supported)))
+        self.multi = gl("glMultiDrawArraysIndirect", None, U, P, I, I)
+        self.dispatch = gl("glDispatchCompute", None, U, U, U)
+        self.barrier = gl("glMemoryBarrier", None, U)
+        self.bind = gl("glBindBuffer", None, U, U)
+        self.base = gl("glBindBufferBase", None, U, U, U)
+        self.program = compile_kernel(forest)
+        self.vp = rl.rl_get_location_uniform(self.program, "vp")
+        self.count = rl.rl_get_location_uniform(self.program, "count")
+        self.index = {}
+
+    def __init__(self,arrays):
+        self._init_kernel()
+        self.bounds = np.empty((len(arrays),8),np.float32)
+        offset = 0
+        for i,(key,(pos,_,_)) in enumerate(arrays.items()):
+            self.index[key] = i
+            self.bounds[i] = (*pos.min(0),offset,*pos.max(0),len(pos))
+            offset += len(pos)
+        if offset >= 1 << 24:
+            gl("glDeleteProgram", None, U)(self.program)
+            raise RuntimeError("city range exceeds exact float indexing")
+        streams = tuple(np.concatenate(group) for group in zip(*arrays.values()))
+        self.model = gl3d.make_model(*streams)
+        self.bounds.flags.writeable = False
+        self.record = os.getenv("SK242_RECORD_CITY") == "1"
+        if self.record:
+            import hashlib
+            content = hashlib.sha256(self.bounds)
+            for a in streams:
+                content.update(a)
+            self.digest = content.hexdigest()
+            self.views = []
+            self.directory = Path(__file__).resolve().parents[2]/"output/v2/replay"
+            self.directory.mkdir(parents=True,exist_ok=True)
+            np.savez(self.directory/"arena.npz",schema=1,bounds=self.bounds,position=streams[0],
+                     uv=streams[1],color=streams[2],digest=self.digest)
+        self.input = buffer(SSBO,self.bounds.nbytes)
+        self.output = buffer(INDIRECT,len(arrays)*16)
+
+    def draw(self, keys, material):
+        if not keys:
+            return
+        indices = np.fromiter((self.index[k] for k in keys),np.int32,len(keys))
+        vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
+        if self.record and len(self.views)<512:
+            self.views.append((indices,tuple(getattr(vp,"m"+str(i)) for i in range(16))))
+        self.submit(indices,vp,material)
+
+    def submit(self, indices, vp, material):
+        batch = self.bounds[indices]
+        if len(batch)>len(self.index):
+            raise ValueError("indirect batch exceeds arena capacity")
+        rl.rl_draw_render_batch_active()
+        self.bind(SSBO,self.input)
+        gl("glBufferData",None,U,Z,P,U)(SSBO,batch.nbytes,batch.ctypes.data,0x88E0)
+        self.base(SSBO,0,self.input)
+        self.base(SSBO,1,self.output)
+        rl.rl_enable_shader(self.program)
+        rl.rl_set_uniform_matrix(self.vp,vp)
+        rl.rl_set_uniform(self.count,rl.ffi.new("int *",len(indices)),rl.SHADER_UNIFORM_INT,1)
+        self.dispatch((len(indices)+63)//64,1,1)
+        self.barrier(0x2040)
+        self.base(SSBO,0,0)
+        self.base(SSBO,1,0)
+        sh = material.shader
+        rl.rl_enable_shader(sh.id)
+        rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_MVP],vp)
+        loc = sh.locs[rl.SHADER_LOC_COLOR_DIFFUSE]
+        if loc>=0:
+            rl.rl_set_uniform(loc,rl.ffi.new("float[4]",[1.]*4),rl.SHADER_UNIFORM_VEC4,1)
+        for unit in (0,3):
+            rl.rl_active_texture_slot(unit)
+            rl.rl_enable_texture(material.maps[unit].texture.id or rl.rl_get_texture_id_default())
+        rl.rl_enable_vertex_array(self.model.meshes[0].vaoId)
+        self.bind(INDIRECT,self.output)
+        self.multi(4,None,len(indices),16)
+        self.bind(INDIRECT,0)
+        rl.rl_disable_vertex_array()
+        for unit in (3,0):
+            rl.rl_active_texture_slot(unit)
+            rl.rl_disable_texture()
+        rl.rl_disable_shader()
+
+    def close(self):
+        if self.record and self.views:
+            ids, matrices = zip(*self.views)
+            ends = np.cumsum([len(x) for x in ids])
+            np.savez(self.directory/"views.npz",schema=1,digest=self.digest,ends=ends,
+                     indices=np.concatenate(ids),matrices=np.asarray(matrices,np.float32))
+        delete(self.input,self.output)
+        gl("glDeleteProgram",None,U)(self.program)
+        gl3d.free_model(self.model)

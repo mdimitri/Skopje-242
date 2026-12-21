@@ -305,7 +305,9 @@ void main(){
         atlas = group["atlases"][night]
         rl.begin_texture_mode(self.tile)
         rl.clear_background(rl.BLANK)
-        for face, cam in enumerate(cams):
+        start_face = group.get("face",0)
+        for face in range(start_face,len(cams)):
+            cam = cams[face]
             rl.begin_mode_3d(cam)
             rl.rl_set_matrix_projection(proj)
             rl.rl_viewport(face*SIZE, 0, SIZE, SIZE)
@@ -322,10 +324,19 @@ void main(){
                 if night:
                     material.shader = self._saved_sh[0]
             rl.end_mode_3d()
+            if renderer_v2.ENABLED and time.perf_counter() >= deadline:
+                break
         rl.end_texture_mode()
+        # Copy only completed faces before another group reuses the scratch target.
         rl.begin_texture_mode(atlas)
-        rl.draw_texture_rec(self.tile.texture, rl.Rectangle(0,0,SIZE*len(VIEWS),-SIZE), rl.Vector2(0,row*SIZE), rl.WHITE)
+        offset = start_face*SIZE
+        rect = rl.Rectangle(offset,0,SIZE*(face+1-start_face),-SIZE)
+        rl.draw_texture_rec(self.tile.texture, rect, rl.Vector2(offset,row*SIZE), rl.WHITE)
         rl.end_texture_mode()
+        if face+1 < len(cams):
+            group["face"] = face+1
+            return True
+        group.pop("face",None)
         if not night:
             group["pass"] = 1
             return True

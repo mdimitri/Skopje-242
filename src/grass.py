@@ -190,6 +190,12 @@ def build_chunk(world, key, rt, detail=2):
     finally:
         rl.unload_image(img)
 
+    arrays = grass_arrays(world, key, rgb, detail)
+    return flower_model(arrays) if arrays is not None else None
+
+
+def grass_arrays(world, key, rgb, detail):
+    ih, iw = rgb.shape[:2]
     r = rgb[:, :, 0].astype(np.int16)
     g = rgb[:, :, 1].astype(np.int16)
     b = rgb[:, :, 2].astype(np.int16)
@@ -355,7 +361,7 @@ def build_chunk(world, key, rt, detail=2):
         roots = np.column_stack((wx[chosen], wh[chosen], wy[chosen]))
         blooms = medians.cards(rng, roots, rng.uniform(.56, .94, (len(roots), 1)))
         arrays = tuple(np.concatenate(pair) for pair in zip(blooms, arrays))
-    return flower_model(arrays)
+    return arrays
 
 
 def flower_model(arrays):

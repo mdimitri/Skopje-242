@@ -7,7 +7,13 @@ from . import shader
 class Resolve:
     def __init__(self):
         self.targets = []
+        self.debug = 0
         self.field = None
+        self.volume = rl.load_shader_from_memory(rl.ffi.NULL, shader("volume.frag"))
+        if self.volume.id in (0,rl.rl_get_shader_id_default()):
+            raise RuntimeError("V2 volume shader failed")
+        self.vol_loc = {k:rl.get_shader_location(self.volume,k) for k in
+                        ("eye","lightVP","primary","inverseVP","weather","bulbs[0]","atlas","depthTex","hasAtlas","showAtlas","apex[0]","beam[0]","tint[0]")}
         self.indirect = rl.load_shader_from_memory(rl.ffi.NULL, shader("indirect.frag"))
         if self.indirect.id in (0, rl.rl_get_shader_id_default()):
             raise RuntimeError("V2 indirect shader failed")
@@ -18,7 +24,7 @@ class Resolve:
         if self.program.id in (0, rl.rl_get_shader_id_default()):
             raise RuntimeError("V2 resolve shader failed")
         self.loc = {key: rl.get_shader_location(self.program, key) for key in
-                    ("previousFromCurrent", "clipInfo", "pixel", "depthTex", "historyTex", "indirectTex", "jitter", "motionTex", "useMotion")}
+                    ("previousFromCurrent", "clipInfo", "pixel", "depthTex", "historyTex", "indirectTex", "jitter", "motionTex", "useMotion", "useVolume", "diagnostic", "inverseVP")}
 
     def release_targets(self):
         for target in self.targets:
@@ -33,6 +39,7 @@ class Resolve:
         self.release_targets()
         rl.unload_shader(self.program)
         rl.unload_shader(self.indirect)
+        rl.unload_shader(self.volume)
 
     def run(self, source, depth, camera, make_target, output=None, jitter=(0.,0.), motion=None):
         w, h = source.texture.width, source.texture.height
@@ -49,7 +56,9 @@ class Resolve:
                     raise RuntimeError("V2 requires a floating-point history target")
                 rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_BILINEAR)
                 rl.set_texture_wrap(rt.texture, rl.TEXTURE_WRAP_CLAMP)
-            self.field = make_target(max(1,w//2), max(1,h//2))
+            # Pack the volume above AO to stay within rlgl's four auxiliary samplers.
+            self.field = make_target(max(2,w//4*2), max(1,h//4)*3)
+            rl.set_texture_filter(self.field.texture, rl.TEXTURE_FILTER_BILINEAR)
             rl.set_texture_wrap(self.field.texture, rl.TEXTURE_WRAP_CLAMP)
         current, previous = self.targets
         vp, planes, ortho, eye, direction, key, dark, rain = camera
@@ -57,7 +66,7 @@ class Resolve:
         transform = rl.matrix_identity()
         if self.last is not None:
             old_vp, old_planes, _, old_eye, old_direction, old_key, old_dark, old_rain = self.last
-            valid = (key == old_key and planes == old_planes and abs(dark-old_dark) < .08
+            valid = (self.debug == self.last_debug and key == old_key and planes == old_planes and abs(dark-old_dark) < .08
                      and abs(rain-old_rain) < .12 and rl.vector3_distance(eye, old_eye) < 6
                      and rl.vector3_dot_product(direction, old_direction) > .94)
             if valid:
@@ -81,8 +90,38 @@ class Resolve:
             bulbs = [x for bulb in state.get("shadowLamps", ()) for x in bulb] if state.get("farRadius") else []
             rl.set_shader_value_v(sh, loc["bulbs[0]"], rl.ffi.new("float[16]", bulbs), rl.SHADER_UNIFORM_VEC4, 4)
             rl.set_shader_value_texture(sh, loc["depthTex"], depth_tex)
-            dst = rl.Rectangle(0, 0, self.field.texture.width, self.field.texture.height)
+            fw,fh = self.field.texture.width,self.field.texture.height//3
+            dst = rl.Rectangle(0, fh, fw, 2*fh)
             rl.draw_texture_pro(source.texture, src, dst, rl.Vector2(0, 0), 0., rl.WHITE)
+        finally:
+            rl.end_shader_mode()
+            rl.rl_enable_color_blend()
+            rl.end_texture_mode()
+        sh, loc = self.volume, self.vol_loc
+        rl.begin_texture_mode(self.field)
+        rl.rl_disable_color_blend()
+        rl.begin_shader_mode(sh)
+        try:
+            sheltered = isinstance(key,tuple) and len(key)==6 and (key[3] or key[5])
+            if (not ortho and not sheltered) or self.debug==7:
+                wet = gl3d._wet_state
+                has = bool(state.get("farRadius") and gl3d.SHADOW_TEX is not None)
+                rl.set_shader_value(sh,loc["showAtlas"],rl.ffi.new("int *",int(self.debug==7)),rl.SHADER_UNIFORM_INT)
+                rl.set_shader_value(sh,loc["hasAtlas"],rl.ffi.new("int *",int(has)),rl.SHADER_UNIFORM_INT)
+                if has:
+                    rl.set_shader_value_texture(sh,loc["atlas"],gl3d.SHADOW_TEX)
+                    rl.set_shader_value_matrix(sh,loc["lightVP"],rl.Matrix(*state["vp"].ravel().tolist()))
+                for name,field in (("apex[0]","sa"),("beam[0]","sb"),("tint[0]","sc")):
+                    beam = gl3d._lamp_state[field][:16] if has else []
+                    rl.set_shader_value_v(sh,loc[name],rl.ffi.new("float[16]",beam),rl.SHADER_UNIFORM_VEC4,4)
+                rl.set_shader_value_texture(sh,loc["depthTex"],depth_tex)
+                rl.set_shader_value_matrix(sh,loc["inverseVP"],rl.matrix_invert(vp))
+                rl.set_shader_value(sh,loc["primary"],sun,rl.SHADER_UNIFORM_VEC4)
+                rl.set_shader_value(sh,loc["eye"],rl.ffi.new("float[3]",[eye.x,eye.y,eye.z]),rl.SHADER_UNIFORM_VEC3)
+                params = [wet["haze"][0],rain,dark,wet["info"][3]]
+                rl.set_shader_value(sh,loc["weather"],rl.ffi.new("float[4]",params),rl.SHADER_UNIFORM_VEC4)
+                rl.set_shader_value_v(sh,loc["bulbs[0]"],rl.ffi.new("float[16]",bulbs),rl.SHADER_UNIFORM_VEC4,4)
+                rl.draw_texture_pro(source.texture,src,rl.Rectangle(0,0,fw//2,fh),rl.Vector2(0,0),0.,rl.WHITE)
         finally:
             rl.end_shader_mode()
             rl.rl_enable_color_blend()
@@ -92,6 +131,10 @@ class Resolve:
         rl.rl_disable_color_blend()
         rl.begin_shader_mode(sh)
         try:
+            rl.set_shader_value(sh,loc["diagnostic"],rl.ffi.new("int *",self.debug),rl.SHADER_UNIFORM_INT)
+            if self.debug == 2:
+                rl.set_shader_value_matrix(sh,loc["inverseVP"],rl.matrix_invert(vp))
+            rl.set_shader_value(sh,loc["useVolume"],rl.ffi.new("int *",int((not ortho and not sheltered) or self.debug==7)),rl.SHADER_UNIFORM_INT)
             rl.set_shader_value_matrix(sh, loc["previousFromCurrent"], transform)
             rl.set_shader_value(sh, loc["jitter"], rl.ffi.new("float[2]", list(jitter)), rl.SHADER_UNIFORM_VEC2)
             rl.set_shader_value(sh, loc["pixel"], pixel, rl.SHADER_UNIFORM_VEC2)
@@ -108,6 +151,9 @@ class Resolve:
             rl.end_shader_mode()
             rl.rl_enable_color_blend()
             rl.end_texture_mode()
-        self.last = camera
+        # History diagnostics read only the prior alpha depth. Never reuse
+        # diagnostic colour on returning to the scene.
+        self.last = camera if self.debug in (0,6) else None
+        self.last_debug = self.debug
         self.targets.reverse()
         return current

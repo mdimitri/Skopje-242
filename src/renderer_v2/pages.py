@@ -11,12 +11,38 @@ TIERS = {"ultra": 0, "high": .06, "medium": .18, "low": .54}
 
 
 def corner_file(root, stamp, level):
-    # The low grid now nests exactly three medium cells. Ignore earlier .45 m tables.
-    label = "low54" if level == "low" else level
+    label = level + "-bounded1"
     return root / "data/cache/v2/corners" / f"{stamp}-{label}.npy"
 
 
-def visual_tier(virtual, off, arrays, tier):
+def candidates(level):
+    # A finer surface always meets the coarser error bound. Occasionally
+    # more long thin faces need protecting at a coarser spacing.
+    return [k for k,s in TIERS.items() if 0 < s <= TIERS[level]]
+
+
+def closest_budget(root, stamp, level, source=None):
+    """The uint32 NPY streams have identical headers. Compare sizes before reading."""
+    page = None
+    choices = []
+    for option in candidates(level):
+        lookup = corner_file(root,stamp,option)
+        if not lookup.exists() and source:
+            page = page or read_source(source)
+            _, corners = reduce_page(page,TIERS[option],with_corners=True)
+            lookup.parent.mkdir(parents=True,exist_ok=True)
+            tmp = lookup.with_suffix(f".{os.getpid()}.partial")
+            with tmp.open("wb") as stream:
+                np.save(stream,corners,allow_pickle=False)
+            tmp.replace(lookup)
+        if lookup.exists():
+            choices.append(lookup)
+    if not choices:
+        raise FileNotFoundError(stamp)
+    return min(choices,key=lambda p:p.stat().st_size)
+
+
+def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
     """Reindex only the streamed visual copy. Collision, stair and capture spans stay intact."""
     if isinstance(tier, str) and tier not in ("high", "medium", "low"):
         return arrays
@@ -32,16 +58,17 @@ def visual_tier(virtual, off, arrays, tier):
             chunks.append(np.arange(cursor, cursor+count, dtype=np.uint32))
             cursor += count
             continue
-        lookup = corner_file(Path(__file__).resolve().parents[2], Path(path).stem, level)
+        root,stamp = Path(__file__).resolve().parents[2],Path(path).stem
         try:
             source = getattr(virtual, "sources", {}).get(path)
-            if source and not lookup.exists():
-                _, corners = reduce_page(read_source(source), TIERS[level], with_corners=True)
-                lookup.parent.mkdir(parents=True, exist_ok=True)
-                tmp = lookup.with_suffix(f".{os.getpid()}.partial")
-                with tmp.open("wb") as stream:
-                    np.save(stream, corners, allow_pickle=False)
-                tmp.replace(lookup)
+            if source and not allow_cook and not corner_file(root,stamp,level).exists():
+                # Publish the full mesh and let the separate reduction worker
+                # replace it later without blocking the main chunk queue.
+                tier[index] = "ultra"
+                chunks.append(np.arange(cursor,cursor+count,dtype=np.uint32))
+                cursor += count
+                continue
+            lookup = closest_budget(root,stamp,level,source if allow_cook else None)
             ids = np.load(lookup, allow_pickle=False)
             if (ids.ndim != 1 or ids.dtype != np.uint32 or not ids.size or ids.size % 3 or
                     ids.size > count or ids.max() >= count):
@@ -141,9 +168,38 @@ def read_source(path):
                 np.array(surfaces, np.float32)).validate()
 
 
-def reduce_page(page, spacing, *, with_corners=False):
+def covered_faces(points, faces, tolerance):
+    """Prove coverage by balls about retained vertices, subdividing uncertain faces."""
+    from scipy.spatial import cKDTree
+    resolved = np.ones(len(faces),bool)
+    ids = np.arange(len(faces))
+    tree = cKDTree(points)
+    for depth in range(5):
+        distance, nearest = tree.query(faces.mean(axis=1))
+        radii = np.linalg.norm(faces-tree.data[nearest,None],axis=2).max(axis=1)
+        # A convex ball containing all corners covers the complete subtriangle.
+        uncertain = radii > tolerance
+        fail = uncertain & ((distance > tolerance) | (depth == 4))
+        resolved[ids[fail]] = False
+        split = uncertain & resolved[ids]
+        if not split.any():
+            break
+        faces = faces[split]
+        edges = np.roll(faces,-1,axis=1)-faces
+        longest = (edges**2).sum(axis=2).argmax(axis=1)
+        i = np.arange(len(faces))
+        a,b,c = [faces[i,(longest+j)%3] for j in range(3)]
+        mid = (a+b)*.5
+        faces = np.concatenate((np.stack((a,mid,c),1),np.stack((mid,b,c),1)))
+        ids = np.tile(ids[split],2)
+    return resolved
+
+
+def reduce_page(page, spacing, *, with_corners=False, metrics=None):
     """Conservative grid clustering. Keep all openings, extreme planes and surface seams."""
     if spacing == 0:
+        if metrics is not None:
+            metrics["surface_bound_m"] = 0.
         return (page, np.arange(page.indices.size, dtype=np.uint32)) if with_corners else page
     p = page.position
     fixed = (page.feature > 0) | np.any((p == p.min(0)) | (p == p.max(0)), axis=1)
@@ -152,9 +208,24 @@ def reduce_page(page, spacing, *, with_corners=False):
     _, first, remap = np.unique(keys.astype(np.int32), axis=0, return_index=True, return_inverse=True)
     tri = remap.ravel()[page.indices]
     a, b, c = tri.T
-    tri = tri[(a != b) & (b != c) & (a != c)]
-    used, idx = np.unique(tri.ravel(), return_inverse=True)
-    keep = first[used]
+    kept = (a != b) & (b != c) & (a != c)
+    mapped = first[tri]
+    positions = p.astype(np.float64)
+    # Barycentric correspondence bounds both directions on surviving faces.
+    # A thin triangle can collapse along its entire length. Keep its original
+    # indices unless every part of it is near a retained surface.
+    limit = 2.*spacing
+    removed = page.indices[~kept]
+    if len(removed) and kept.any():
+        points = positions[np.unique(mapped[kept])]
+        drop = covered_faces(points,positions[removed],limit)
+        removed = removed[~drop]
+    if metrics is not None:
+        delta = positions[page.indices[kept]] - positions[mapped[kept]]
+        moved = float(np.linalg.norm(delta,axis=2).max(initial=0.))
+        metrics["surface_bound_m"] = max(moved,limit if len(removed)<np.count_nonzero(~kept) else 0.)
+    tri = np.concatenate((mapped[kept],removed))
+    keep, idx = np.unique(tri.ravel(), return_inverse=True)
     reduced = Page(*(x[keep] for x in (p, page.normal, page.uv, page.color, page.feature, page.material)),
                    idx.reshape(-1, 3).astype(np.uint32), page.surfaces).validate()
     if not with_corners:

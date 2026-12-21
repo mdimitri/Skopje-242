@@ -229,7 +229,7 @@ class SunShadow:
         mesh.triangleCount = n // 3
         return mesh
 
-    def update(self, hour, cx, cz, dark=0.0, cloud=0.0, renderer=None):
+    def update(self, hour, cx, cz, dark=0.0, cloud=0.0, renderer=None, sim=None):
         """Call once per frame before drawing (outside any texture mode): moves the sun and redraws the map when needed."""
         if not renderer_v2.ENABLED and not (self.ok and self.enabled):
             if self.strength:
@@ -251,7 +251,7 @@ class SunShadow:
                 return
             if getattr(renderer, "far_keys", None) is not None:
                 cx, cz = renderer.far_keys
-            self.atlas.update(self, renderer, L, k, sc, cx, cz)
+            self.atlas.update(self, renderer, L, k, sc, cx, cz, sim)
             return
         if k <= 0.005:
             km = moon_strength_at(dark, cloud)

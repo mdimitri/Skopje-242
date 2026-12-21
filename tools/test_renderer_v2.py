@@ -49,6 +49,29 @@ def check_history():
                         np.testing.assert_allclose((pixel.r, pixel.g, pixel.b), rgb, atol=2)
                     finally:
                         rl.unload_image(image)
+                transmission = []
+                for rain in (0.,1.):
+                    resolve.run(scene,depth,state[:-1]+(rain,),present._hdr_target)
+                    image = rl.load_image_from_texture(resolve.field.texture)
+                    try:
+                        data = np.frombuffer(rl.ffi.buffer(image.data,image.width*image.height*8),np.float16)
+                        field = data.reshape(image.height,image.width,4)
+                        volume = field[-image.height//3:,:image.width//2]
+                        assert np.isfinite(volume).all()
+                        transmission.append(float(volume[:,:,3].mean()))
+                    finally:
+                        rl.unload_image(image)
+                for mode in range(1,8):
+                    resolve.debug = mode
+                    image = rl.load_image_from_texture(resolve.run(scene,depth,state,present._hdr_target).texture)
+                    try:
+                        data = np.frombuffer(rl.ffi.buffer(image.data,image.width*image.height*8),np.float16)
+                        assert np.isfinite(data).all(),mode
+                    finally:
+                        rl.unload_image(image)
+                resolve.debug = 0
+                print("clear and wet transmission",transmission)
+                assert 0<transmission[1]<transmission[0]<=1.
             finally:
                 rl.rl_unload_texture(depth)
                 rl.unload_render_texture(scene)
@@ -56,7 +79,25 @@ def check_history():
         resolve.close()
 
 
+def check_bounds():
+    from tempfile import TemporaryDirectory
+    from renderer_v2.pages import covered_faces, corner_file, closest_budget
+    tips = np.array([[0.,0.,0.], [10.,0.,0.]])
+    faces = np.array([[[0.,0.,0.], [10.,0.,0.], [0.,.01,0.]],
+                      [[0.,0.,0.], [.05,0.,0.], [0.,.01,0.]]])
+    np.testing.assert_array_equal(covered_faces(tips, faces, .12), [False, True])
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        for level, count in (("high", 12), ("medium", 6), ("low", 9)):
+            file = corner_file(root, "thin", level)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            np.save(file, np.arange(count, dtype=np.uint32))
+        assert closest_budget(root, "thin", "low") == corner_file(root, "thin", "medium")
+        assert closest_budget(root, "thin", "high") == corner_file(root, "thin", "high")
+
+
 def main():
+    check_bounds()
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(320, 180, "V2 shader tests")
     try:
@@ -113,8 +154,22 @@ def main():
             world = SimpleNamespace(_ultra=virtual, chunks={1: {"lod": records[::-1]}})
             stream = BuildingStream()
             stream.eye = (50, 0, 0)
-            assert stream.prepare(SimpleNamespace(world=world), 1, off) == ("ultra", "low")
-            assert stream.preparing[1] == (0, 3)
+            request = stream.prepare(SimpleNamespace(world=world), 1, off)
+            assert request == ["ultra", "low"]
+            from unittest.mock import patch
+            virtual.sources = {entry[1]:path}
+            with patch("renderer_v2.pages.corner_file",return_value=ROOT/"tmp/missing_visual_corner.npy"):
+                full = visual_tier(virtual,off,both,request,allow_cook=False)
+            stream.published(1)
+            assert stream.current[1] == (0,0)
+            for actual, expected in zip(full,both):
+                np.testing.assert_array_equal(actual,expected)
+            camera = rl.Camera3D(rl.Vector3(160,0,0),rl.Vector3(),rl.Vector3(0,1,0),30.,0)
+            stream.camera(camera,2160)
+            assert stream.levels(SimpleNamespace(world=world),1,off)[0] == 0
+            camera.fovy = 90.
+            stream.camera(camera,1080)
+            assert stream.levels(SimpleNamespace(world=world),1,off)[0] == 1
             stream.worker.shutdown()
         else:
             print("SKIP optional local Ultra fixture")

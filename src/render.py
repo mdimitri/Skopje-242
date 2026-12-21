@@ -445,6 +445,14 @@ class Renderer:
             gl3d.free_model(old)
         return m
 
+    def _replace_body(self, b):
+        motion = getattr(self, "motion", None)
+        if motion and motion.vectors and not getattr(self, "_mirror", False):
+            motion.retired.append(b.model)
+        else:
+            gl3d.free_model(b.model)
+        b.model = None
+
     def car_model(self, b):
         if b.door > 0.01 and not b.exploded:
             return self._door_open_model(b)
@@ -464,8 +472,7 @@ class Renderer:
                     b.dirty = False
             else:
                 if b.model is not None:
-                    gl3d.free_model(b.model)
-                    b.model = None                             # never keep a freed model if the rebuild below fails
+                    self._replace_body(b)
                 b.model = gl3d.car_model(b.kind, b.color, b.dents, 1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5,
                                          b.color < 0, scene=True)
                 b.dirty = False
@@ -628,7 +635,86 @@ class Renderer:
         sh.append((x + math.cos(h) * r.body, y + math.sin(h) * r.body, h, r.body_half + 0.2, vehicles.DIMS[kind][1] / 2, 70, gy, vehicles.DIMS[kind][4], x, y))
         sh.append((hx - math.cos(th) * r.box_mid, hy - math.sin(th) * r.box_mid, th, r.box_half + 0.2, r.box_w / 2, 70, gy, r.shadow_h, x, y))
 
-    def _bus_rear(self, M, bend, gy, tint, project):
+    def _animal(self, model, key, x, y, z, h, scale):
+        if getattr(self,"motion",None) and model.meshCount==1:
+            M = rl.matrix_multiply(rl.matrix_scale(scale,scale,scale),_rigid_mat(x,y,z,h))
+            self.motion.draw(model.meshes[0],model.materials[0],M,key,model.meshes[0].vaoId)
+        else:
+            rl.draw_model_ex(model,V3(x,y,z),UP,-math.degrees(h),V3(scale,scale,scale),WHITE)
+
+    def shadow_actors(self, sim, x, z):
+        """Use resident models only. Include casters outside the colour frustum."""
+        if sim is None:
+            return
+        from renderer_v2.motion import LIVE
+        from itertools import chain
+        motion = getattr(self,"motion",None)
+        retained = {key:(mesh,M) for key,(vao,g,mesh,M) in getattr(motion,"parts",{}).items()
+                    if LIVE.get(vao) is g}
+        roots = {}
+        for c in chain(sim.traffic.cars,sim.bodies):
+            if (c.x-x)**2+(c.y-z)**2 > 150**2:
+                continue
+            key = ("car",id(c))
+            old = retained.get(key)
+            model = getattr(c,"model",None) or self.car_models.get((c.kind,c.color))
+            if not old and model is None:
+                continue
+            y = getattr(c,"az",getattr(c,"gz",None))
+            if y is None or not math.isfinite(y):
+                y = self.w.ground_y(c.x,c.y)
+            susp = getattr(c,"susp",None)
+            if not (math.isfinite(c.pitch) and math.isfinite(c.roll)):
+                continue
+            M = _rigid_mat(c.x,y+getattr(susp,"z",0.),c.y,c.h,c.pitch+getattr(susp,"p",0.),c.roll+getattr(susp,"r",0.))
+            if old:
+                roots[id(c)] = (old[1],M)
+            yield (old[0] if old else model.meshes[0]),M
+        for p in sim.peds.list:
+            if (p.x-x)**2+(p.y-z)**2 > 110**2:
+                continue
+            old = retained.get(("ped",id(p)))
+            cached = self.ped_models.get((p.arch,0,12,0,1))
+            if not old and not cached:
+                continue
+            y = p.gz if p.gz is not None else self.w.ground_y(p.x,p.y)
+            if p.pose in ("sit", "sit_cross"):
+                y -= .42
+            elif p.mode in ("air","dead","play") or p.vault > 0.:
+                y += p.hy
+            M = _rigid_mat(p.x,y,p.y,p.h+p.spin)
+            if old:
+                roots[id(p)] = (old[1], M)
+            yield (old[0] if old else cached[0].meshes[0]), M
+        if sim.mode == "foot" and sim.walker and not getattr(sim.walker,"hidden",False):
+            p = sim.walker
+            old = retained.get(("ped",id(p)))
+            arch = characterart.hero_arch(100 + getattr(sim, "lik", 0))
+            idle = self.ped_models.get((arch,0,12,0,1))
+            if old or idle:
+                y = p.az if p.az is not None else self.w.ground_y(p.x,p.y)
+                M = _rigid_mat(p.x,y,p.y,p.h)
+                if old:
+                    roots[id(p)] = (old[1], M)
+                yield (old[0] if old else idle[0].meshes[0]), M
+        for key,(mesh,M) in retained.items():
+            if key[0] == "car" or (key[0] == "ped" and not isinstance(key[1],tuple)):
+                continue
+            if key[1] in roots:
+                old,new = roots[key[1]]
+                M = rl.matrix_multiply(rl.matrix_multiply(M,rl.matrix_invert(old)),new)
+            yield mesh,M
+
+    def _moving_part(self, model, transform, tint, key):
+        motion = getattr(self, "motion", None)
+        if motion and not getattr(self, "_mirror", False) and model.meshCount == 1 and tint == WHITE:
+            if model.materials[0].shader.id == rl.rl_get_shader_id_default():
+                gl3d.object_detail(model, "vehicle")
+            motion.draw(model.meshes[0],model.materials[0],transform,key,model.meshes[0].vaoId)
+        else:
+            rl.draw_model(model, ZERO, 1.0, tint)
+
+    def _bus_rear(self, M, bend, gy, tint, project, ckey):
         hinge = vehicles.ARTIC_HINGE
         joint = rl.matrix_multiply(rl.matrix_translate(-hinge, 0, 0), rl.matrix_rotate_y(-bend))
         joint = rl.matrix_multiply(joint, rl.matrix_translate(hinge, 0, 0))
@@ -646,7 +732,7 @@ class Renderer:
             if model is not None:
                 old = _keep(model.transform)
                 model.transform = transform
-                rl.draw_model(model, ZERO, 1.0, tint)
+                self._moving_part(model,transform,tint,("rear",ckey,model is rear))
                 if project:
                     self._proj_shadow(model, transform, gy, 70)
                 model.transform = old[0]
@@ -850,6 +936,11 @@ class Renderer:
         arrays, grip = data
         model = gl3d.make_model(*arrays)
         tier = key[-1]
+        if renderer_v2.ENABLED:
+            from renderer_v2.motion import TOPOLOGY
+            import zlib
+            TOPOLOGY[model.meshes[0].vaoId] = (key[:2], key[3:], len(arrays[0]),
+                                              zlib.crc32(np.ascontiguousarray(arrays[1])))
         gl3d.object_detail(model, "character" if tier > 1 else "cloth", key[0] + key[1] * 3)
         visual = model, grip, key[2]
         if tier == 1 and key[1] == key[3] == 0:
@@ -882,7 +973,8 @@ class Renderer:
                     or self.ped_models.get((arch, 0, 12, 0, 1))
                     or self.ped_models.get((arch, 0, 0, 0, 1)))
         job = ("ped",) + key
-        if fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET):
+        if fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
+                                     or (renderer_v2.ENABLED and modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
         return self._upload_ped(key, gl3d.ped_visual(*key))
@@ -913,7 +1005,7 @@ class Renderer:
             m = self.dog_models[key] = gl3d.dog_model(coat, frame)
         return m
 
-    def _held(self, weapon, x, gy, z, h, frame, grip):
+    def _held(self, weapon, x, gy, z, h, frame, grip, owner=None):
         """Attach the weapon to the right hand of the displayed pose."""
         wm = self.pick_model(weapon)
         if wm is None:
@@ -953,7 +1045,7 @@ class Renderer:
         Mh = rl.matrix_multiply(Mh, rl.matrix_translate(x, gy, z))
         old_t = _keep(wm.transform)
         wm.transform = Mh
-        rl.draw_model(wm, V3(0, 0, 0), 1.0, WHITE)
+        self._moving_part(wm,Mh,WHITE,("held",owner,weapon))
         wm.transform = old_t[0]
 
     def _carried(self, item_id, x, gy, z, h, grip, has_weapon=False, has_umb=False):
@@ -1025,8 +1117,7 @@ class Renderer:
                 b = db.pop(k[0], None) if db else None
                 if b is not None and not b.dirty:
                     if b.model is not None:
-                        gl3d.free_model(b.model)
-                        b.model = None
+                        self._replace_body(b)
                     b.model = gl3d.attach_proxy(gl3d.upload_car(b.kind, b.color, arrs),
                                                 (b.kind, "body"), arrs[0], *arrs[3:])
                     self._own[id(b)] = b
@@ -1225,6 +1316,8 @@ class Renderer:
                     sim.trains.draw(rect, w.ground_y)
         finally:
             rl.end_mode_3d()
+            if not mirror and getattr(self, "motion", None):
+                self.motion.release_retired()
 
     def _visible_meshes(self, st, fr, rect):
         """(key, streamer entry) of the uploaded chunk meshes inside the rectangle and the view frustum (one numpy test)."""
@@ -1863,7 +1956,7 @@ class Renderer:
                     dm = self.dog_model(d.coat, dogs.frame(d, t))
                     if dm is not None:
                         dg = d.gz if d.gz is not None else w.ground_y(d.x, d.y)
-                        rl.draw_model_ex(dm, V3(d.x, dg, d.y), UP, -math.degrees(d.h), V3(1.3, 1.3, 1.3), WHITE)           # a bit bigger than life: cute and readable from above
+                        self._animal(dm,('dog',id(d)),d.x,dg,d.y,d.h,1.3)           # a bit bigger than life: cute and readable from above
                         sh.append((d.x, d.y, d.h, 0.4 if d.pose != "sleep" else 0.32, 0.22, 55, dg, 0.55 if d.pose != "sleep" else 0.25))
         birds = None if (is_mirror or high_alt) else getattr(sim, "birds", None)
         if birds is not None:                                          # ducks, pigeons, crows: tiny, culled early
@@ -1872,7 +1965,7 @@ class Renderer:
                     bm = self.bird_model(b.art, birds.frame(b))
                     if bm is not None:
                         sc = 1.9 * birdart.SIZE[b.art]
-                        rl.draw_model_ex(bm, V3(b.x, b.z, b.y), UP, -math.degrees(b.h), V3(sc, sc, sc), WHITE)
+                        self._animal(bm,('bird',id(b)),b.x,b.z,b.y,b.h,sc)
                         if b.state not in ("fly", "land"):
                             sh.append((b.x, b.y, b.h, 0.25 * sc, 0.15 * sc, 50, b.z, 0.2 * sc))
         cb = sim.car
@@ -1881,8 +1974,8 @@ class Renderer:
             sz = cb.susp.z if getattr(cb, "susp", None) is not None else 0.0
             seat = vehicles.EXTRA[cb.kind] != "kick"
             peds.append((cb.x - math.cos(cb.h) * (0.3 if seat else 0.0), gy + sz + (0.0 if seat else 0.2), cb.y - math.sin(cb.h) * (0.3 if seat else 0.0),
-                         cb.h, 100 + getattr(sim, "lik", 0), 0, 13 if seat else 12, 3, 0.0, gy))
-        for rp in getattr(sim, "remote_foot", {}).values():            # other players on foot (multiplayer)
+                         cb.h, 100 + getattr(sim, "lik", 0), 0, 13 if seat else 12, 3, 0.0, gy, None, None, -1, None, ("rider",id(cb))))
+        for peer, rp in getattr(sim, "remote_foot", {}).items():            # other players on foot (multiplayer)
             if self._in(rp["x"], rp["y"], rect):
                 rp_arch = 100 + rp["lik"]
                 fr = rp["frame"] if rp["frame"] is not None else self._gait(rp_arch, rp["anim"], rp["run"])
@@ -1911,7 +2004,7 @@ class Renderer:
                         fr = characterart.UMB_IDLE
                     elif fr in (16, 17):
                         fr = characterart.UMB_JUMP
-                peds.append((rp["x"], gy, rp["y"], rp["h"], rp_arch, 0, fr, 3, 0.0, gy, w_held, None, rp_umb))
+                peds.append((rp["x"], gy, rp["y"], rp["h"], rp_arch, 0, fr, 3, 0.0, gy, w_held, None, rp_umb, None, ("remote",peer)))
                 sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
         if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):   # hidden: inside a POI
@@ -2203,16 +2296,23 @@ class Renderer:
                 old = _keep(tm.transform)
                 tm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_x(roll), rl.matrix_rotate_z(pitch)),
                                                                      rl.matrix_rotate_y(-h)), rl.matrix_translate(x, gy, z))
-                rl.draw_model(tm, V3(0, 0, 0), 1.0, WHITE)
+                self._moving_part(tm,tm.transform,WHITE,("trailer",tkey))
                 if tkey == self._shadow_car:
                     self._proj_shadow(tm, tm.transform, gy, 70)
                 Mt, old_w = tm.transform, _keep(twm.transform)
                 for axx in tax:                              # trailer wheels roll with the tractor's
                     twm.transform = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_rotate_z(-spin_.get(tkey, 0.0)), rl.matrix_translate(axx, trr, 0.0)), Mt)
-                    rl.draw_model(twm, V3(0, 0, 0), 1.0, WHITE)
+                    self._moving_part(twm,twm.transform,WHITE,("axle",tkey,axx))
                 twm.transform = old_w[0]
                 tm.transform = old[0]
         wheels = Batch()
+
+        def wheel(model, transform, tint):
+            # Keep the instanced path for sub-pixel wheel motion in the distance.
+            if track_wheels and tint == WHITE and model.meshCount == 1:
+                self._moving_part(model,transform,tint,("wheel",ckey,axle,sd))
+            else:
+                wheels.add(model,transform,tint)
         blink_start, this_blink, indicator_glows = getattr(self, "_indicator_blinks", {}), {}, []
         draw_mesh = RL.DrawMesh
         dims = vehicles.DIMS
@@ -2250,7 +2350,7 @@ class Renderer:
                 self._proj_shadow(m, M, hf_ if hf_ is not None else gy, int(75 * tint.a / 255))
             rear_basis = M
             if kind == artic_bus:
-                rear_basis = self._bus_rear(M, bus_bends[ckey], gy, tint, ckey == self._shadow_car)
+                rear_basis = self._bus_rear(M, bus_bends[ckey], gy, tint, ckey == self._shadow_car, ckey)
             if (not is_mirror) and ckey in indicators:
                 side, rear_heading = indicators[ckey]
                 old_side, start = blink_start.get(ckey, (side, now_))
@@ -2316,7 +2416,7 @@ class Renderer:
                         L_ = rl.matrix_multiply(rl.matrix_rotate_y(rot), rl.matrix_translate(hr_[0][0], hr_[0][1], 0.0))
                     oldr = _keep(rm.transform)
                     rm.transform = rl.matrix_multiply(L_, M)
-                    rl.draw_model(rm, V3(0, 0, 0), 1.0, tint)
+                    self._moving_part(rm,rm.transform,tint,("rotor",ckey,tail))
                     if hf_ is not None and ckey == self._shadow_car:
                         self._proj_shadow(rm, rm.transform, hf_, 55)
                     rm.transform = oldr[0]
@@ -2329,7 +2429,7 @@ class Renderer:
                     Lt_ = rl.matrix_multiply(rl.matrix_rotate_y(-getattr(tb_, "turret", 0.0)), rl.matrix_translate(gl3d.APC_TURRET[0], gl3d.APC_TURRET[1], 0.0))
                     oldt_ = _keep(tm_.transform)
                     tm_.transform = rl.matrix_multiply(Lt_, M)
-                    rl.draw_model(tm_, V3(0, 0, 0), 1.0, tint)
+                    self._moving_part(tm_,tm_.transform,tint,("turret",ckey))
                     tm_.transform = oldt_[0]
             wa = self._wheels(kind, budget=True)
             if wa is None:                                   # over this frame's build budget: wheels follow next frame
@@ -2339,15 +2439,19 @@ class Renderer:
             if wm is None:
                 continue
             sp_ = spin_[ckey] = (spin_.get(ckey, 0.0) + cspd * sdt_ / max(0.1, wr)) % 6.2831853       # rolled distance / radius: the rim turns
+            track_wheels = (not is_mirror and getattr(self,"motion",None) is not None
+                            and (not has_fr or (x-fpx)**2+(z-fpz)**2+(gy-fpy)**2 < 24**2))
+            axle = -1
             for sd in ((-hz, hz) if hz else (0.0,)):                             # front wheels turned about their own centres by the steering angle
-                wheels.add(wm, _wheel_mat(M_w, sp_, ang, wx, wr, sd), tint)       # all wheels of a kind: one draw call
+                wheel(wm, _wheel_mat(M_w, sp_, ang, wx, wr, sd), tint)       # all wheels of a kind: one draw call
             if True:                                         # the other axles: one model per axle, spun about its own centre
                 for i_, (ax_, rr_, _z, am_) in enumerate(ra):
+                    axle, sd = i_, 0.
                     if am_ is None:
                         continue
                     if i_ == 0 and kind == vehicles.BTR:           # БТР-80: the second axle steers too, less than the first (turn centre between axles 3 and 4)
                         for sd in (-hz, hz):
-                            wheels.add(wm, _wheel_mat(M_w, sp_, ang * 0.6, ax_, rr_, sd), tint)
+                            wheel(wm, _wheel_mat(M_w, sp_, ang * 0.6, ax_, rr_, sd), tint)
                         continue
                     if kind == vehicles.ARTIC_BUS and i_ == 1:
                         if ckey == susp_key:
@@ -2359,7 +2463,7 @@ class Renderer:
                             base = rear_basis
                     else:
                         base = M_w
-                    wheels.add(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
+                    wheel(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
         wheels.flush()
         self._indicator_blinks = this_blink
         self._draw_glows(cam, indicator_glows)
@@ -2377,7 +2481,7 @@ class Renderer:
                                                                           rl.matrix_rotate_y(-b.h)), rl.matrix_translate(b.x, gy, b.y)))
             old = _keep(m.transform)
             m.transform = M
-            rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
+            self._moving_part(m,M,WHITE,("door",id(b)))
             m.transform = old[0]
 
     def _draw_ped_models(self, peds, hero_shadow=None):
@@ -2415,7 +2519,7 @@ class Renderer:
                     rl.draw_model(pm, ZERO, 1.0, WHITE)
                     pm.transform = old[0]
                 if len(ex) > 2 and ex[2] is not None and grip is not None:
-                    self._held(ex[2], x, y, z, h, shown_frame, grip)
+                    self._held(ex[2], x, y, z, h, shown_frame, grip, ex[6] if len(ex)>6 else id(ped))
                 if len(ex) > 3 and ex[3] is not None and grip is not None:
                     hand = grip[0]
                     c, s = math.cos(h), math.sin(h)
@@ -2443,6 +2547,9 @@ class Renderer:
                             uy = y + 1.18 * sc
                             uz = z + s_ * (0.28 * sc) - c_ * (0.22 * sc)
                         uM = rigid_mat(ux, uy, uz, h, -0.06, 0.0)
-                        draw_mesh(um.meshes[0], um.materials[0], uM)
+                        if not is_mirror and len(ex)>6 and getattr(self,"motion",None):
+                            self.motion.draw(um.meshes[0],um.materials[0],uM,("umbrella",ex[6]),ex[4])
+                        else:
+                            draw_mesh(um.meshes[0], um.materials[0], uM)
                 if len(ex) > 5 and ex[5] is not None and grip is not None:
                     self._carried(ex[5], x, y, z, h, grip, ex[2] is not None, len(ex) > 4 and ex[4] >= 0)

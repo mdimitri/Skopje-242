@@ -581,7 +581,7 @@ Each milestone ends in a runnable fixture, paired images, a timing ledger and a 
 
 ## 14. Build record
 
-**Initial integration through a55113f1.** See §14.2 for subsequent changes. The default V2 game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
+**Initial integration through a55113f1.** See §§14.2–14.3 for subsequent changes. The default V2 game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
 
 | V1 night rain | V2 game night rain |
 |---|---|
@@ -640,7 +640,7 @@ Reproduce with `tools/v2/compare.py --frames 180 --warm 120` and repeat with `--
 
 ### 14.2 City lighting and streaming
 
-This revision supersedes the integration table above. V2 remains the startup default. Дебаг → Рендерер changes the next launch. Native resolution remains the default. Временска реконструкција (V2) under Графика renders each world dimension at two thirds of output resolution. The HUD stays at output resolution. On an 8-bit fallback target the game skips temporal processing and jitter.
+This section records the integration at `fb0dd174`. See §14.3 for later changes. V2 remains the startup default. Дебаг → Рендерер changes the next launch. Native resolution remains the default. Временска реконструкција (V2) under Графика renders each world dimension at two thirds of output resolution. The HUD stays at output resolution. On an 8-bit fallback target the game skips temporal processing and jitter.
 
 **Frame order.** During loading, `irradiance.py` traces eight horizon directions through terrain and footprints at 2, 12 and 36 m. `farview.py` builds permanent footprint batches and merged distant tiles. At runtime, `shadows.py` fits three light-space projections to 48, 195 and 660 m radii, extending the last to 1,750 m in flight. Three 2048² tiles and four 1024² lamp tiles share a 4096² depth atlas. Lamp projections refresh one at a time. Disabling maps retains direct illumination. The fine maps use streamed static casters. Contact rays and actor footprints supplement these maps.
 
@@ -650,4 +650,46 @@ This revision supersedes the integration table above. V2 remains the startup def
 
 **Verification.** Run `tools/test_renderer_choice.py`, `tools/test_renderer_v2.py`, `tools/test_v2_lighting.py` and `tools/test_v2_motion.py` with the managed Python interpreter. They exercise restart selection, mixed tiers, shader compilation, projected shadows, screen and probe reflections, cuts, pose changes and resize. Short gameplay runs covered both renderers, 8-bit fallback and reconstruction. Hitches remain during initial streaming.
 
-**Remaining plan work.** Gameplay still uses the shared simulation and draw modules. Immutable replay, GPU-driven city submission, measured simplification error, full directional indirect transport, volumetric weather, deforming geometry velocities, complete dynamic shadow coverage and display calibration remain open. The section 13 acceptance gates, including the 35 W target, remain unverified.
+**Open at `fb0dd174`.** Gameplay still uses the shared simulation and draw modules. Immutable replay, GPU-driven city submission, measured simplification error, full directional indirect transport, volumetric weather, deforming geometry velocities, complete dynamic shadow coverage and display calibration remain open. The section 13 acceptance gates, including the 35 W target, remain unverified.
+
+### 14.3 GPU submission and weather
+
+V2 remains the default. Дебаг → Рендерер saves V1 or V2 for restart. Дебаг → Приказ на V2 selects a session-only view of depth, reconstructed normals, motion, indirect lighting, atmosphere, depth rejection or shadow maps. Diagnostics isolate temporal history and suppress reflection capture. Use the floating-point path for these views.
+
+**City.** On supported Windows GL drivers, `farview.py` selects distance rings and excludes streamed owners. `renderer_v2/submission.py` sends resident ranges to `submit.comp`. It tests expanded boxes against six planes, writes zero counts for rejected ranges, then issues a barrier and a multi-draw indirect call. The same arena supplies probe and outer sun views. `forest.py` keeps one instance per site. Child and parent ranges share offsets and draw 24 or 8 triangles per crown. This world supplied 3,421 footprint ranges and 447,914 tree instances. The CPU still schedules captures, streamed near materials and actor draws. `SK242_INDIRECT=0` forces fallback.
+
+Set `SK242_RECORD_CITY=1` for a short run. After normal exit, `python tools/v2/replay.py` reads the geometry digest, immutable ranges and up to 512 batches in `output/v2/replay` and compares GPU commands to a CPU visibility oracle. This records city submissions only. Keep recording off for timing.
+
+**Light and motion.** The 4096² atlas contains three 2048² directional tiles, four 768² lamps and four 512² forward beams. A Windows GL cache restores packed depth and hardware Z before redrawing moving meshes on the two inner directional maps and active lamps. Beams redraw directly. The third directional tile covers static city silhouettes. The cache costs about 112 MiB assuming four bytes each for color and depth. Actor materials sample the sky visibility field, sun temperature, local lamps and beam visibility. Attachments follow the current root using the last resident pose. The silhouette can lag a pose change by a frame. Actors without a resident model can miss a shadow. Unshadowed lights beyond the tile budget still contribute direct light.
+
+`motion.py` borrows the previous position buffer for compatible poses. Characters compare identity, tier, vertex count and UV layout. Vehicles retain the replaced body until its last draw and check kind, color, count and UV layout. Birds and dogs compare species or coat and ordered box colors. Mesh destruction revokes that generation. Invalid pairs reject history. Near wheels, articulated parts, held weapons and umbrellas carry their own transforms. The 8-bit path keeps caster transforms without writing motion. Distant instanced wheels, some tinted parts and effects lack independent velocity.
+
+**Atmosphere.** `clouds.glsl` integrates ten strata through the 490–760 m cloud deck. Surface shadows share the advected density field. `volume.frag` integrates sixteen nonuniform steps over the first 195 m or to scene depth. It samples the middle sun map, lamp and beam maps, then packs scattering and transmission beside the contact field at quarter resolution per axis. The resolve combines them with the analytic air term. Sheltered and orthographic cameras skip this volume.
+
+**Streaming.** The near ring leads motion by up to one chunk. Workers build terrain arrays, quay pixels and tree geometry. Grass reads use a pixel pack buffer and a polled fence on Windows. The streamer rejects results for replaced entries. Long captures yield between faces. For large prepared materials, tree parts and tier replacements on Windows the render thread checks its deadline between 512 KiB writes. It publishes only complete models. Buffer allocation, small uploads, texture mip generation and individual GL calls can still exceed the budget.
+
+**Geometry.** `tools/v2/cook.py --bounds` checks displacement and protects collapsed faces. [Tier policy and cache](../technicalContext/building-lod.md) describe the selection rules. All 620 installed GLBs were checked again through runtime corner lookup. Every effective sequence was nonincreasing.
+
+| Tier | Grid spacing | Conservative surface bound | Catalog triangles |
+| --- | ---: | ---: | ---: |
+| Ultra | Original | 0 m | 17,695,137 |
+| High | 6 cm | 0.12 m | 16,958,352 |
+| Medium | 18 cm | 0.36 m | 14,260,654 |
+| Low | 54 cm | 1.08 m | 7,958,821 |
+
+The new tiers retain more geometry than `fb0dd174` to protect long, thin features. These bounds describe surface positions. They do not bound silhouette, color or UV error in pixels.
+
+**Reproduction and results.** Run the `14.2 GPU tests plus `tools/test_v2_submission.py`. The latter checks indirect command bytes and pixels, instance offsets, cancelled and resumed uploads and fenced grass readback. The flight replay checked 82,151 ranges across 512 recorded batches. All GPU commands matched the CPU oracle, with 24,893 visible. The lighting fixture detected a moving caster in both inner directional tiles (including 92 m), a lamp and a beam, and observed all four signals clear on removal.
+
+`python tools/perf.py --mode car --view heli --hour 14 --stream-flight --size 1600x900 --frames 560 --warm 55 --windowed --background --tag flight -- --weather rain` exercises a 600 m outbound leg and return. The final local run on the RTX 4070 Laptop had 505 measured frames, no game or stream errors, and these elapsed times. The worst frame in the opening warmup reached 733 ms.
+
+| Span | Median | p95 | Worst |
+| --- | ---: | ---: | ---: |
+| Stream update | 0.51 ms | 4.32 ms | 13.22 ms |
+| Far preparation | 1.27 ms | 4.08 ms | 20.35 ms |
+| Shadow update | 1.85 ms | 9.19 ms | 31.58 ms |
+| Entire frame | 21.76 ms | 42.63 ms | 391.62 ms |
+
+The worst measured frame spent 362.72 ms in `Transit.update`. Earlier development runs reached 30 ms in streaming under load. Timing varies with worker contention, cache state and the driver. This run establishes neither a frame-time guarantee nor a V1 speedup. Short 8-bit, CPU-submission night walks completed on both paths without game or streaming errors.
+
+**Open acceptance work.** Section 13 remains the release checklist. The shared scene still includes CPU submissions and mutable simulation reads. Whole-scene replay and parity, zone-labelled directional indirect transport, complete velocity and shadow coverage, calibrated display output, cold-cache pacing, visual review and the 35 W gate remain open.

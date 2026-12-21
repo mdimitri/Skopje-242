@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 import pyray as rl
+import raylib as RL
 
 import gl3d
 
@@ -43,7 +44,7 @@ def casters(owner, renderer, x, z, pad):
         yield board
 
 
-def draw_tile(owner, tile, view, proj, meshes):
+def draw_tile(owner, tile, view, proj, meshes, moving=()):
     from sunshadow import _mat
     x, y, size = tile
     rl.begin_texture_mode(owner.rt)
@@ -57,8 +58,13 @@ def draw_tile(owner, tile, view, proj, meshes):
         rl.rl_set_matrix_modelview(_mat(view))
         rl.rl_disable_backface_culling()
         ident = rl.matrix_identity()
-        for mesh in meshes:
-            rl.draw_mesh(mesh, owner.mat, ident)
+        if callable(meshes):
+            meshes(owner.mat)
+        else:
+            for mesh in meshes:
+                RL.DrawMesh(mesh, owner.mat, ident)
+        for mesh,transform in moving:
+            RL.DrawMesh(mesh,owner.mat,transform)
         rl.rl_draw_render_batch_active()
     finally:
         rl.end_mode_3d()
@@ -68,6 +74,9 @@ def draw_tile(owner, tile, view, proj, meshes):
 
 class Atlas:
     def __init__(self):
+        self.static = None
+        self.tiles = {}
+        self.dirty = set()
         self.rings = [None] * 3
         self.lamps = [None] * 4
         self.blocks = None
@@ -75,6 +84,9 @@ class Atlas:
         self.frame = 0
 
     def close(self):
+        if self.static:
+            rl.unload_render_texture(self.static)
+            self.static = None
         gl3d.free_model(self.blocks)
         self.blocks = None
 
@@ -87,7 +99,8 @@ class Atlas:
             bounds = [record[:2] for i in range(region[0]-reach, region[0]+reach+1)
                       for j in range(region[1]-reach, region[1]+reach+1)
                       for record in world.chunks.get((i, j), {}).get("lod", ())]
-            self.close()
+            gl3d.free_model(self.blocks)
+            self.blocks = None
             if bounds:
                 lo, hi = np.asarray(bounds, np.float32).transpose(1, 0, 2)
                 pos = (lo[:, None] + BOX[FACES] * (hi-lo)[:, None]).reshape(-1, 3)
@@ -96,7 +109,64 @@ class Atlas:
             self.region = region
         return [self.blocks.meshes[0]] if self.blocks is not None else []
 
-    def update(self, owner, renderer, light, strength, color, x, z):
+    def copy(self, owner, tile, save):
+        # Preserve both hardware Z and packed depth. Restoring just colour
+        # would let a pedestrian behind a wall overwrite its shadow.
+        from .native import I, U, gl
+        x,y,s = tile
+        a = (x,y,x+s,y+s)
+        # The distant cascade is static. Pack the four lamp backups beneath
+        # the two directional tiles so the cache needs no headlight row.
+        bx = x if y == 0 else x - TILE
+        b = (bx,y,bx+s,y+s)
+        src,dst = owner.rt.id,self.static.id
+        if not save:
+            a,b,src,dst = b,a,dst,src
+        bind = gl("glBindFramebuffer",None,U,U)
+        bind(0x8CA8,src)
+        bind(0x8CA9,dst)
+        gl("glBlitFramebuffer",None,*([I]*8),U,U)(*a,*b,0x4100,0x2600)
+        bind(0x8D40,0)
+
+    def save(self, owner, tile, view, proj, x, z, reach):
+        if self.static:
+            self.copy(owner,tile,True)
+            self.tiles[tile] = (view,proj,x,z,reach)
+            self.dirty.discard(tile)
+
+    def actors(self, owner, actors):
+        from sunshadow import _mat
+        for tile,(view,proj,x,z,reach) in self.tiles.items():
+            if tile in self.dirty:
+                self.copy(owner,tile,False)
+                self.dirty.remove(tile)
+            visible = [(mesh,M) for mesh,M in actors if (M.m12-x)**2+(M.m14-z)**2 < reach*reach]
+            if not visible:
+                continue
+            self.dirty.add(tile)
+            u,v,s = tile
+            rl.begin_texture_mode(owner.rt)
+            rl.rl_viewport(u,v,s,s)
+            rl.rl_enable_scissor_test()
+            rl.rl_scissor(u,v,s,s)
+            rl.begin_mode_3d(owner.cam)
+            try:
+                rl.rl_set_matrix_projection(_mat(proj))
+                rl.rl_set_matrix_modelview(_mat(view))
+                rl.rl_disable_backface_culling()
+                for mesh,M in visible:
+                    RL.DrawMesh(mesh,owner.mat,M)
+            finally:
+                rl.end_mode_3d()
+                rl.rl_disable_scissor_test()
+                rl.end_texture_mode()
+
+    def update(self, owner, renderer, light, strength, color, x, z, sim=None):
+        import os
+        if self.static is None and os.name == "nt":
+            self.static = rl.load_render_texture(2*TILE,TILE+1536)
+            if not rl.is_render_texture_valid(self.static):
+                self.static = None
         self.frame += 1
         world = owner.world
         ground = world.ground_y(x, z)
@@ -116,17 +186,48 @@ class Atlas:
             view, proj = fit(light, center, radius)
             if i == 2:
                 city = getattr(renderer, "farview", None)
-                meshes = city.shadow_meshes(x,z,radius+320.) if city and city.roots else self.skyline(world,x,z,radius)
+                if city and city.roots:
+                    keys = list(city.shadow_keys(x,z,radius+320.))
+                    meshes = lambda material: city.draw_roots(keys, material)
+                else:
+                    meshes = self.skyline(world,x,z,radius)
             else:
                 meshes = casters(owner, renderer, x, z, radius + 125.)
             draw_tile(owner, ((i % 2)*TILE, (i // 2)*TILE, TILE), view, proj, meshes)
+            if i < 2:
+                self.save(owner,(i*TILE,0,TILE),view,proj,x,z,radius+24.)
             self.rings[i] = (x, z, light, radius, version, self.frame, proj @ view)
         self.local(owner, renderer, x, z, version)
+        actors = list(renderer.shadow_actors(sim,x,z)) if renderer else []
+        self.actors(owner,actors)
+        self.headlights(owner,renderer,actors)
         owner.L, owner.strength, owner.center = light, strength, (x, z)
         owner.vp = self.rings[1][-1]
         gl3d._sun_state.update(nearVP=self.rings[0][-1], farVP=self.rings[2][-1],
                                farRadius=self.rings[2][3], shadowLamps=[l[0] if l and l[1] >= 0 else (0.,)*4 for l in self.lamps])
         gl3d.set_sun(light, strength, owner.vp, 1./TILE, .17/1109., color)
+
+    def headlights(self, owner, renderer, actors):
+        # Four 512 px forward-facing cones occupy the last row of the atlas.
+        # Player lamps are first in Night's list, followed by nearby traffic.
+        st = gl3d._lamp_state
+        for i in range(min(4,st["ns"])):
+            start = 4*i
+            x,y,z,r = st["sa"][start:start+4]
+            dx,dz,spread,intensity = st["sb"][start:start+4]
+            view = np.array([[dz,0,-dx,dx*z-dz*x],[0,1,0,-y],
+                             [-dx,0,-dz,dx*x+dz*z],[0,0,0,1]],float)
+            # Fixed 0.5 m near plane, 128 m far. The beam shader uses the same depth mapping.
+            proj = np.array([[1.,0,0,0],[0,1.,0,0],[0,0,-128.5/127.5,-128./127.5],[0,0,-1.,0]],float)
+            moving = []
+            for mesh,M in actors:
+                u,v = M.m12-x,M.m14-z
+                along = u*dx+v*dz
+                if -4.<along<r+6. and abs(u*dz-v*dx)<max(0.,along)*spread+6.:
+                    moving.append((mesh,M))
+            center = r*.5
+            meshes = casters(owner,renderer,x+dx*center,z+dz*center,center+5.)
+            draw_tile(owner,(2048+i*512,3584,512),view,proj,meshes,moving)
 
     def local(self, owner, renderer, x, z, version):
         # Four stable downward spot projections. Match by lamp position even when grid order changes.
@@ -137,6 +238,12 @@ class Atlas:
             return math.hypot(l[0]-x, l[2]-z) - (6 if l in retained else 0)
         wanted = sorted(set(candidates), key=lambda l: (score(l),l))[:4]
         self.lamps = [l if l and l[0] in wanted else None for l in self.lamps]
+        for i, item in enumerate(self.lamps):
+            if item is None:
+                size = 768
+                tile = (TILE+(i%2)*size,TILE+(i//2)*size,size)
+                self.tiles.pop(tile,None)
+                self.dirty.discard(tile)
         for lamp in wanted:
             if lamp in retained:
                 continue
@@ -153,8 +260,9 @@ class Atlas:
             # Camera looking down -Y with +Z up. Shader uses the same 2.5 tangent.
             view = np.array([[1,0,0,-lx], [0,0,1,-lz], [0,1,0,-ly], [0,0,0,1]], float)
             proj = np.array([[.4,0,0,0], [0,.4,0,0], [0,0,-1.02,-1.01], [0,0,-1,0]], float)
-            size = TILE//2
+            size = 768
             tile = (TILE + (i%2)*size, TILE + (i//2)*size, size)
             draw_tile(owner, tile, view, proj, casters(owner, renderer, lx, lz, reach+2))
+            self.save(owner,tile,view,proj,lx,lz,reach+5)
             self.lamps[i] = (lamp, version, self.frame)
             break  # admit one local refresh per frame

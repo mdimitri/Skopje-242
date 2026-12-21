@@ -168,7 +168,7 @@ def _quay_cells(w, x0, z0, side, n, sub=4, tol=0.025):
 QUAY_STONE, QUAY_GRASS = (150, 144, 134), (118, 146, 86)
 
 
-def _paint_quays(world, ox, oy, span, res=0.5):
+def _quay_pixels(world, ox, oy, span, res=0.5):
     """Stone revetments / walls and grass embankments along the river quays: wherever the quay cut slopes, coloured by
     the class of the 1 m posts around (tools/quays.py: 1 water, 2 stone, 3 promenade, 4 grass, 5 wall)."""
     w = world
@@ -224,8 +224,11 @@ def _paint_quays(world, ox, oy, span, res=0.5):
     rgba[..., 3] = (alpha * 255).astype(np.uint8)
     if not rgba[..., 3].any():
         return
-    yield
-    rgba = np.ascontiguousarray(rgba)
+    yield np.ascontiguousarray(rgba)
+
+
+def _draw_quays(rgba, ox, oy, span):
+    N = len(rgba)
     img = rl.Image(gl3d.ffi.from_buffer(rgba), N, N, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     tex = rl.load_texture_from_image(img)
     rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
@@ -234,7 +237,14 @@ def _paint_quays(world, ox, oy, span, res=0.5):
     rl.unload_texture(tex)
 
 
-def bake_steps(world, cx, cy, rt, decals=()):
+def _paint_quays(world, ox, oy, span, res=0.5):
+    for pixels in _quay_pixels(world,ox,oy,span,res):
+        yield
+        if pixels is not None:
+            _draw_quays(pixels,ox,oy,span)
+
+
+def bake_steps(world, cx, cy, rt, decals=(), terrain=None):
     """Ground only: land use, water, roads, markings, building footprints, decals.
     Buildings / trees / lamps are real 3D meshes (see Streamer).
     A generator: each next() paints one stage into rt, so the Streamer can spread one bake over several frames."""
@@ -259,8 +269,8 @@ def bake_steps(world, cx, cy, rt, decals=()):
                     fill_tris(a["v"], a["tri"], world.area_style[a["kind"]][1], 0, 0, ks)
             yield areas
 
-            def tufts():
-                for ai, _ks in ch["a"]:        # grass tufts
+            def tufts(rows):
+                for ai, _ks in rows:        # grass tufts
                     a = A[ai]
                     if a["kind"] in ("park", "grass", "wood", "scrub", "cemetery"):
                         x0, y0, x1, y1 = a["bb"]
@@ -269,7 +279,11 @@ def bake_steps(world, cx, cy, rt, decals=()):
                             for _ in range(14):
                                 disc(rng.uniform(max(x0, ox), min(x1, ox + span)), rng.uniform(max(y0, oy), min(y1, oy + span)),
                                      rng.uniform(.8, 2.2), (col[0] - 14, col[1] - 10, col[2] - 14, 70), 6)
-            yield tufts
+            if terrain is None:
+                yield lambda: tufts(ch["a"])
+            else:
+                for start in range(0, len(ch["a"]), 8):
+                    yield lambda start=start: tufts(ch["a"][start:start+8])
 
             def water_rail():
                 for wi, k in ch["wl"]:
@@ -278,9 +292,16 @@ def bake_steps(world, cx, cy, rt, decals=()):
                     seg(x1, y1, x2, y2, w["w"] / 2, (86, 146, 198))
                     disc(x1, y1, w["w"] / 2, (86, 146, 198), 8)
             yield water_rail
-            quay = _paint_quays(world, ox, oy, span)
-            for _ in range(5):                               # up to 5 phases, one per stage (an exhausted generator does nothing)
-                yield lambda: next(quay, None)
+            if terrain is None:
+                quay = _paint_quays(world, ox, oy, span)
+                for _ in range(5):
+                    yield lambda: next(quay, None)
+            else:
+                while not terrain.done():
+                    yield None
+                pixels = terrain.result()[1]
+                if pixels is not None:
+                    yield lambda: _draw_quays(pixels,ox,oy,span)
 
             def rails():
                 for ri, k in ch["rail"]:
@@ -310,11 +331,16 @@ def bake_steps(world, cx, cy, rt, decals=()):
                 yield zebras
             B = world.buildings
 
-            def footprints():
-                for i in ch["b"]:                 # ground contact (shadows are real-time, see sunshadow.py)
+            def footprints(ids):
+                for i in ids:                 # ground contact (shadows are real-time, see sunshadow.py)
                     b = B[i]
                     fill_tris(b["v"], b["tri"], (120, 116, 112, 255))
-            yield footprints
+            buildings = ch["b"]
+            if terrain is None:
+                yield lambda: footprints(buildings)
+            else:
+                for start in range(0, len(buildings), 32):
+                    yield lambda start=start: footprints(buildings[start:start+32])
         if not getattr(world, "roads3d", False):
             def decal_pass():
                 for d in decals:
@@ -326,6 +352,9 @@ def bake_steps(world, cx, cy, rt, decals=()):
     rl.end_texture_mode()
     yield
     for stage in stages():
+        if stage is None:
+            yield False
+            continue
         rl.begin_texture_mode(rt)
         rl.rl_disable_backface_culling()
         rl.begin_mode_2d(rl.Camera2D(rl.Vector2(0, 0), rl.Vector2(ox, oy), 0.0, PPM))
@@ -425,7 +454,10 @@ class Streamer:
         self._purge_t = 0
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
+        self.uploads = {}
         self._prep_ex = ThreadPoolExecutor(1, "chunk-prep")
+        self.terrain = ThreadPoolExecutor(1, "terrain-prep") if renderer_v2.ENABLED else None
+        self.grass_stream = None
         self.building_stream = None
         if renderer_v2.ENABLED and hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
             from renderer_v2.streaming import BuildingStream
@@ -442,7 +474,7 @@ class Streamer:
         return surfacepack.current_mode()
 
     # ---- ground mesh: the terrain under one chunk, textured with its baked ground texture
-    def _ground_model(self, key, rt):
+    def _ground_arrays(self, key):
         w = self.world
         S, M = w.chunk, w.margin
         side = S + 2 * M
@@ -468,8 +500,19 @@ class Streamer:
             Y = np.concatenate([Y.ravel(), fp[:, 1]])
             idx = np.arange(len(pos))
         col = np.full((len(idx), 4), 255, np.uint8)
-        self.gsph[key] = _sphere(x0, z0, x0 + side, z0 + side, float(Y.min()), float(Y.max()))
-        m = gl3d.make_model(pos, uv, col)
+        sphere = _sphere(x0, z0, x0 + side, z0 + side, float(Y.min()), float(Y.max()))
+        return (pos,uv,col), sphere
+
+    def _terrain(self, key):
+        w = self.world
+        x,z = key
+        S,M = w.chunk,w.margin
+        pixels = next((p for p in _quay_pixels(w,x*S-M,z*S-M,S+2*M) if p is not None),None)
+        return self._ground_arrays(key), pixels
+
+    def _ground_model(self, key, rt, data=None):
+        arrays, self.gsph[key] = data if data is not None else self._ground_arrays(key)
+        m = gl3d.make_model(*arrays)
         if m is not None:
             gl3d.set_texture(m, rt.texture)
             gl3d.apply_ground_detail(m)
@@ -479,6 +522,8 @@ class Streamer:
     # ---- ground textures
     def _abandon_bake(self):
         if self._baking is not None:
+            if self._baking[4]:
+                self._baking[4].cancel()
             self.pool.append(self._baking[1])                  # half-painted: the next bake clears it again
             self._baking = None
 
@@ -488,31 +533,33 @@ class Streamer:
             self._abandon_bake()
         if self._baking is None:
             rt = self.pool.pop() if self.pool else rl.load_render_texture(self.size, self.size)
-            self._baking = [key, rt, bake_steps(self.world, key[0], key[1], rt, self.decals.setdefault(key, [])), 0.0]
+            terrain = self.terrain.submit(self._terrain,key) if self.terrain else None
+            self._baking = [key,rt,bake_steps(self.world,*key,rt,self.decals.setdefault(key,[]),terrain),0.,terrain]
         bk = self._baking
         t0 = time.perf_counter()
         try:
             while True:
-                next(bk[2])
-                if time.perf_counter() >= deadline:
+                if next(bk[2]) is False or time.perf_counter() >= deadline:
                     bk[3] += (time.perf_counter() - t0) * 1000
                     return False
         except StopIteration:
             pass
+        if bk[4] and not bk[4].done():
+            return False
         rt = bk[1]
         self._baking = None
         rl.gen_texture_mipmaps(rt.texture)
         rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_TRILINEAR)
         rl.set_texture_wrap(rt.texture, rl.TEXTURE_WRAP_CLAMP)
         old = self.ground.get(key)
-        self.ground[key] = [rt, self.frame, self._ground_model(key, rt)]
+        self.ground[key] = [rt, self.frame, self._ground_model(key, rt, bk[4].result()[0] if bk[4] else None)]
         old_g = self.grass.pop(key, None)
         if old_g is not None:
             gl3d.free_model(old_g)
         # Defer expensive glGetTexImage grass builds for chunks beyond 95 m (grass only draws within 76 m)
         foc = self.focus
         S = self.world.chunk
-        if foc is not None and math.hypot((key[0] + 0.5) * S - foc[0], (key[1] + 0.5) * S - foc[1]) > 95.0 + S * 0.72:
+        if renderer_v2.ENABLED or foc is not None and math.hypot((key[0] + 0.5) * S - foc[0], (key[1] + 0.5) * S - foc[1]) > 95.0 + S * 0.72:
             self.grass[key] = None
             gp = getattr(self, "_grass_pending", None)
             if gp is None:
@@ -524,7 +571,7 @@ class Streamer:
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
 
-    def _mesh_data(self, key, mat, off, n, lite, tiers=None):
+    def _mesh_data(self, key, mat, off, n, lite, tiers=None, cook_tiers=False):
         """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy, flowers), or None when it is not drawn.
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
@@ -532,7 +579,8 @@ class Streamer:
         if renderer_v2.ENABLED and mat == 17 and off >= 1 << 44:
             from renderer_v2.pages import visual_tier
             tier = tiers or os.environ.get("SK242_BUILDING_TIER", "ultra")
-            pos, uv, col = visual_tier(self.world._ultra, off, (pos, uv, col), tier)
+            pos, uv, col = visual_tier(self.world._ultra, off, (pos, uv, col), tier,
+                                       allow_cook=cook_tiers or tiers is None)
         if mat == 3 and key in getattr(self.world, "stair_spans", {}):
             import firestairs
             pos, uv, col = firestairs.mesh(self.world.stair_spans[key], pos, uv, col)
@@ -572,7 +620,8 @@ class Streamer:
             if elev.any():
                 sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
                 shadow = (sp, np.zeros((len(sp), 2), dtype=np.float32), np.full((len(sp), 4), 255, dtype=np.uint8))
-        return (np.array(pos), np.array(uv), np.array(col), shadow, flowers), y0, y1       # copies: the disk pages are read here, not in the upload
+        return (np.array(pos, dtype=np.float32, order="C"), np.array(uv, dtype=np.float32, order="C"),
+                np.array(col, dtype=np.uint8, order="C"), shadow, flowers), y0, y1       # copies: the disk pages are read here, not in the upload
 
     def _load_meshes(self, key, lite=False, deadline=None):
         """Uploads a chunk's meshes one material at a time; past `deadline` (perf_counter) it stops and the next call
@@ -603,6 +652,21 @@ class Streamer:
                         prep[m_] = self._prep_ex.submit(self._mesh_data, key, m_, *span, lite, tiers)
                 if not prep[todo[0][0]].done():
                     return False
+            staged = None
+            if (self.terrain and os.name == "nt" and todo[0][0] != "trees" and self._prep.get(key)):
+                material = todo[0][0]
+                future = self._prep[key][material]
+                if not future.done():
+                    return False
+                arrays = future.result()[0]
+                if arrays and len(arrays[0]) >= 65536:
+                    from renderer_v2.upload import Upload
+                    if key not in self.uploads:
+                        self.uploads[key] = Upload(arrays[:3])
+                    staged = self.uploads[key].advance(deadline)
+                    if staged is None:
+                        return False
+                    del self.uploads[key]
             mat, (off, n) = todo.pop(0) if todo[0][0] != "trees" else (todo.pop(0)[0], (0, 0))
             processed = True
             if mat == "trees":
@@ -624,7 +688,7 @@ class Streamer:
                 fm = grass.flower_model(flowers)
                 if fm is not None:
                     out[24] = fm
-            m = gl3d.make_model(pos, uv, col)
+            m = staged if staged is not None else gl3d.make_model(pos, uv, col)
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
                 gl3d.set_texture(m, self.tex.get(names[mat]) or self.tex["A"])
@@ -651,10 +715,7 @@ class Streamer:
                 gl3d.free_model(m)
         y0, y1 = part[2], part[3]
         if self.building_stream:
-            self.building_stream.forget(key)
-            levels = self.building_stream.preparing.pop(key, ())
-            if levels:
-                self.building_stream.current[key] = levels
+            self.building_stream.published(key)
         self.meshes[key] = [out, self.frame]
         self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
         (self.lite_keys.add if lite else self.lite_keys.discard)(key)      # only now: a half-done upgrade must stay pending
@@ -668,12 +729,36 @@ class Streamer:
         self.mesh_loaded += 1
         return True
 
+    @staticmethod
+    def _tree_arrays(rows, lvl):
+        solid, cards = treegen.place(rows, lvl)
+        shadow = treegen.place([r for r in rows if len(r) < 6 or not r[5]], 1)[0] if lvl > TREE_FAR else None
+        result = {}
+        for mat, arrays in ((20, solid), (21, cards), (22, shadow)):
+            if arrays is not None:
+                heights = arrays[0][:, 1]
+                result[mat] = (arrays, float(heights.min()), float(heights.max()))
+        return result
+
+    def _cancel_tree(self, key):
+        job = self._tj.pop(key, None)
+        if not job:
+            return
+        if "future" in job:
+            job["future"].cancel()
+        if "upload" in job:
+            job["upload"].cancel()
+        for model in job.get("ready", {}).values():
+            gl3d.free_model(model)
+
     def _tree_models(self, key, ch, lvl, out, part, deadline=None):
         """Runtime trees of one chunk: mat 20 = trunks / limbs / crown lumps, 21 = alpha-cut leaf sprites, 22 = a plain crown blob that
         only the sun-shadow pass draws (sprites would cast square shadows).  The trees are made TREE_SLICE at a time and the job stops once
         `deadline` has passed (a dense chunk at the finest level takes ~90 ms in one go); returns True when the meshes are in `out`."""
         job = self._tj.get(key)
         if job is None or job["lvl"] != lvl:
+            if job:
+                self._cancel_tree(key)
             w = self.world
             ti = np.asarray(ch["t"], np.int64)
             tk = getattr(w, "tree_keep", None)
@@ -691,7 +776,39 @@ class Streamer:
                 rows = [r + [ts.get((r[0], r[1]), (0,))[0] == 1] for r in rows if ts.get((r[0], r[1]), (0,))[0] != 2 and (r[0], r[1]) not in sd]
             job = self._tj[key] = {"lvl": lvl, "rows": rows, "i": 0, "p": {20: [], 21: [], 22: []}}
         rows, acc = job["rows"], job["p"]
-        while True:                                              # at least one slice per call, so a starved chunk still gets there
+        if renderer_v2.ENABLED and deadline is not None:
+            if "future" not in job:
+                job["future"] = self._prep_ex.submit(self._tree_arrays,rows,lvl)
+                return False
+        if "future" in job:
+            if not job["future"].done():
+                return False
+            ready = job.setdefault("ready", {})
+            batches = job["future"].result()
+            for mat, (arrays, lo, hi) in batches.items():
+                if mat in ready:
+                    continue
+                if os.name == "nt" and len(arrays[0]) >= 65536:
+                    from renderer_v2.upload import Upload
+                    if "upload" not in job:
+                        job["upload"] = Upload(arrays)
+                    model = job["upload"].advance(deadline)
+                    if model is None:
+                        return False
+                    del job["upload"]
+                    ready[mat] = gl3d.bind_tree_model(model)
+                else:
+                    ready[mat] = gl3d.tree_model(*arrays)
+                if deadline is not None and time.perf_counter() >= deadline:
+                    return False
+            # _retree supplies a new temporary output on every call. Publish
+            # trunks, leaves and their shadow together after the last upload.
+            for mat, (_, lo, hi) in batches.items():
+                part[2], part[3] = min(part[2], lo), max(part[3], hi)
+                if ready[mat] is not None:
+                    out[mat] = ready[mat]
+            acc = {}
+        while "future" not in job:                              # synchronous fallback
             i0 = job["i"]
             sl = rows[i0:i0 + TREE_SLICE]
             job["i"] = i0 + len(sl)
@@ -749,9 +866,11 @@ class Streamer:
         return True
 
     def _drop_part(self, key):
+        if key in self.uploads:
+            self.uploads.pop(key).cancel()
         if self.building_stream:
             self.building_stream.preparing.pop(key, None)
-        self._tj.pop(key, None)
+        self._cancel_tree(key)
         for f in self._prep.pop(key, {}).values():
             f.cancel()
         part = self._part.pop(key, None)
@@ -799,7 +918,7 @@ class Streamer:
             return self.reload_near(x, y)
         S = self.world.chunk
         key = (int(x // S), int(y // S))
-        self._tj.pop(key, None)
+        self._cancel_tree(key)
         self._tree_dirty.add(key)
 
     def get_meshes(self, key):
@@ -827,13 +946,17 @@ class Streamer:
                 self.meshes[key][1] = self.frame
             if key in self.meshes and key not in self._part and self.tree_lvl.get(key) is not None:
                 want = self._tree_want(key, key in lite)
+                if key in self._tj and want == self.tree_lvl[key] and key not in self._tree_dirty:
+                    self._cancel_tree(key)
                 run = self._lite_run[key] = self._lite_run.get(key, 0) + 1 if want < self.tree_lvl[key] else 0
                 dirty = key in self._tree_dirty
                 if (dirty or (self.tree_lvl[key] != want and (want > self.tree_lvl[key] or run >= TREE_DOWN_AFTER))) and not need_m:
                     if n and (time.perf_counter() - t0) * 1000 > budget_ms:
                         break
                     if not self._retree(key, self.tree_lvl[key] if dirty else want, t0 + budget_ms / 1000.0):      # approaching: sprites at once; receding: blobs after a while
-                        break                                    # unfinished: carries on next frame
+                        if renderer_v2.ENABLED and len(self._tj) < PARTS and time.perf_counter()-t0 < budget_ms*.001:
+                            continue
+                        break
                     self._tree_dirty.discard(key)
                     n += 1
             if not (need_g or need_m):
@@ -841,6 +964,10 @@ class Streamer:
             if n and (time.perf_counter() - t0) * 1000 > budget_ms:
                 break
             try:
+                # A pending worker may yield before the deadline. Keep its texture
+                # even if a camera turn has reordered the requested chunks.
+                if need_g and self.terrain and self._baking and self._baking[0] in wanted:
+                    continue
                 if need_g and not self._bake(key, t0 + budget_ms / 1000.0):
                     break                                        # unfinished: carries on next frame
                 if need_m:
@@ -859,13 +986,18 @@ class Streamer:
                     self._abandon_bake()
                 print(f"[stream] chunk {key} failed: {e}")
             n += 1
+        if renderer_v2.ENABLED:
+            for k in list(self._tj):
+                if k not in wanted and k not in self._part:
+                    self._cancel_tree(k)
         if self._baking is not None and self._baking[0] not in wanted:
             self._abandon_bake()                                 # walked away from a half-painted chunk
         for key in [k for k in self._part if k not in wanted]:
             self._drop_part(key)                                 # walked away from a half-loaded chunk
         # Build at most 1 deferred nearby grass chunk when within 90 m and frame budget remains
         gp = getattr(self, "_grass_pending", None)
-        if gp and self.focus is not None and (time.perf_counter() - t0) * 1000 < budget_ms:
+        available = self.grass_stream is None or self.grass_stream.poll(self)
+        if available and gp and self.focus is not None and (time.perf_counter() - t0) * 1000 < budget_ms:
             fx_, fy_ = self.focus
             S = self.world.chunk
             lim_ = 90.0 + S * 0.72
@@ -876,11 +1008,17 @@ class Streamer:
                     continue
                 if math.hypot((gk[0] + 0.5) * S - fx_, (gk[1] + 0.5) * S - fy_) <= lim_:
                     gp.discard(gk)
-                    self.grass[gk] = grass.build_chunk(self.world, gk, ge[0], self.detail)
+                    if renderer_v2.ENABLED and self.detail and os.name == "nt":
+                        if self.grass_stream is None:
+                            from renderer_v2.grass_stream import GrassStream
+                            self.grass_stream = GrassStream(self.size)
+                        self.grass_stream.request(gk, ge, self.detail)
+                    else:
+                        self.grass[gk] = grass.build_chunk(self.world, gk, ge[0], self.detail)
                     break
         self._evict()
         if self.building_stream and want_meshes and (time.perf_counter()-t0)*1000 < budget_ms:
-            self.building_stream.update(self, wanted)
+            self.building_stream.update(self, wanted, t0 + budget_ms / 1000.)
         self._purge_decals()
         self._flush_decals()
 
@@ -905,7 +1043,7 @@ class Streamer:
                     self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
                     self.tree_lvl.pop(key, None)
                     self._lite_run.pop(key, None)
-                    self._tj.pop(key, None)
+                    self._cancel_tree(key)
 
     # ---- decals: skid marks, blood, scorch burn into the ground textures and persist
     def add_decal(self, d):

@@ -533,6 +533,9 @@ class Present:
                         self.motion = Motion()
                     else:
                         rl.rl_unload_texture(tex)
+            if renderer_v2.ENABLED and self.motion is None:
+                from renderer_v2.motion import Motion
+                self.motion = Motion(vectors=False)
             if reconstruct:
                 rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
                 rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
@@ -565,7 +568,7 @@ class Present:
             self._depth_tex()
         self.resolved = None
         rl.begin_texture_mode(self.rt)
-        if self.motion is not None:
+        if self.motion_tex is not None:
             rl.rl_active_draw_buffers(2)
             rl.clear_background(rl.BLANK)
             rl.rl_active_draw_buffers(1)
@@ -690,7 +693,10 @@ class Present:
             self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target, (vw,vh), self.jitter, self.motion_tex)
             self.resolved = self.rt.texture
             if self.reflections is not None:
-                self.reflections.capture(self.rt.texture, self.camera)
+                if self.resolve.debug:
+                    self.reflections.previous = None
+                else:
+                    self.reflections.capture(self.rt.texture, self.camera)
             self._display(nearest, fxaa)
         finally:
             self.rt = source

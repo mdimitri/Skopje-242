@@ -38,7 +38,8 @@ LANGUAGE = [TXT("settings.0011"), TXT("settings.0012"), TXT("settings.0013")]
 VOICES = [TXT("settings.0014"), TXT("settings.0015")]
 
 RENDERERS = ["V1", "V2"]
-SESSION_ONLY = ("debug_chase", "debug_nolaw", "voice_mic_i", "voice_output_i", "wanted_on", "debug_stars")
+RENDER_VIEWS = ["Сцена", "Длабочина", "Нормали", "Движење", "Индиректна светлина", "Атмосфера", "Претходна длабочина", "Атлас на сенки"]
+SESSION_ONLY = ("render_view", "debug_chase", "debug_nolaw", "voice_mic_i", "voice_output_i", "wanted_on", "debug_stars")
 
 WANTED_PICK = ["Нема", "1 ѕвезда", "2 ѕвезди", "3 ѕвезди", "4 ѕвезди", "5 ѕвезди", "6 ѕвезди"]
 
@@ -50,7 +51,7 @@ BUILDING_QUALITY = ["Стандардни", "Ултра"]
 DEFAULTS = {
     "adrenaline": True, "health_prism": True,
     "resolution": RESOLUTIONS.index((1600, 900)), "aa": 1, "scale": 1, "fullscreen": False, "detail": 2, "character_detail": 2,
-    "material_pack": 0, "show_fps": True, "gpu_mode": 0, "renderer": 1, "reconstruct": False,
+    "material_pack": 0, "show_fps": True, "gpu_mode": 0, "renderer": 1, "reconstruct": False, "render_view": 0,
     "vol_master": 0.8, "vol_sfx": 1.0, "vol_engine": 0.8, "vol_traffic": 0.5, "vol_ambient": 0.8, "vol_speech": 1.0, "vol_radio": 0.7, "vol_chase": 0.55,
     "lik": 0, "hour": 17.0, "time_speed": 3, "traffic": 3, "peds": 3,
     "ambulance": True, "fire": True, "voice": 1, "speech_speed": 2, "speech_freq": 3, "voice_colour": True, "aggro": 1, "lang": 1, "osm_source": 0, "smog": True, "smog_level": 1.0, "pollution": 1.0, "weather": 1, "car_quality": 1, "building_quality": 1, "car_gloss": True, "wet_glints": True, "car_gloss_k": 1.0, "car_wear_k": 0.2, "dof": False, "dof_k": 1.0, "dof_g": 0.4,

@@ -67,14 +67,26 @@ a conservative group bounding sphere. Near and captured windows share
 fixture together with coverage for filtered emission. `FarView` keeps footprint
 meshes resident, including merged 3×3 tiles. It selects a parent or its
 children to avoid double drawing. These roots also supply probe and shadow geometry.
+On supported Windows contexts, `renderer_v2/submission.py` culls those ranges
+in compute and submits indirect draws. `forest.py` shares a single instance
+stream across forest tiles. Set `SK242_INDIRECT=0` to exercise the CPU fallback.
+V2 can pause a capture between faces. Publish only after all faces complete.
 
 `renderer_v2/streaming.py` selects each installed Ultra addition in material
-17 by 3D distance to its box. At 42, 96 and 168 m, cross 8 m beyond each
+17 by 3D distance to its box. Scale the 42, 96 and 168 m thresholds by
+perspective focal length relative to 935 pixels (1080 height ceiling,
+factor clamped to 0.65–1.7). Cross 8 m beyond each
 threshold to reduce detail and 4 m inside to restore it. Selection starts
 before upload when the camera is available. One worker prepares replacements
 while the old model stays visible. `SK242_BUILDING_TIER` pins a diagnostic tier.
 `tools/v2/cook.py` can prebuild corner lookups. `renderer_v2/pages.py` also
-builds missing lookups from installed sources. Only `bake.Streamer._mesh_data`
+builds missing lookups from installed sources. With an uncooked source the
+first upload can retain full detail while the reduction runs separately.
+The `bounded1` cache preserves collapsed triangles unless the retained
+surface provably covers them within twice the grid spacing. Choose the
+smallest eligible corner stream from that tier and finer reduced tiers.
+`renderer_v2/upload.py` slices large Windows transfers into 512 KiB writes
+and keeps unfinished buffers private. Only `bake.Streamer._mesh_data`
 uses those reduced copies. Captures, stairs and physics use original spans.
 
 `python tools/test_building_lod.py` runs a hidden real-OpenGL regression. It checks

@@ -52,6 +52,10 @@ def free_model(model):
     if model is not None:
         if model.meshCount:
             SHADOW_PROXY.pop(model.meshes[0].vaoId, None)
+            if renderer_v2.ENABLED:
+                from renderer_v2.motion import LIVE, TOPOLOGY
+                LIVE.pop(model.meshes[0].vaoId, None)
+                TOPOLOGY.pop(model.meshes[0].vaoId, None)
         surfacepack.forget(model)
         rl.unload_model(model)
 
@@ -2872,6 +2876,10 @@ out vec4 fragColor; out vec3 wp; out vec3 localPos; out vec2 uv;
 void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosition;
              wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
+if renderer_v2.ENABLED:
+    from renderer_v2.motion import vertex as motion_vertex
+    OBJECT_VS = motion_vertex(OBJECT_VS)
+
 VEHICLE_WEAR = """
 uniform sampler2D texture1;
 uniform int carWearReady;
@@ -2925,7 +2933,9 @@ _DYNAMIC_LIGHT = ("""
 uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec4 shd;
-""" + renderer_v2.shader("shadows.glsl")) if renderer_v2.ENABLED else ""
+uniform vec4 lampP[16], lampInfo;
+uniform vec3 SUNCOL;
+""" + renderer_v2.shader("shadows.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("actor.glsl")) if renderer_v2.ENABLED else ""
 
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
@@ -2985,13 +2995,13 @@ def _object_fs():
     fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + "void main(){", 1)
     if renderer_v2.ENABLED:
         from renderer_v2.motion import outputs
-        fs = outputs(fs)
+        fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2", 1)
     tail = "  finalColor = base;\n}"
     k = fs.rindex(tail)
     if renderer_v2.ENABLED:
         fs = fs[:k] + """  if(role!=27.) {
     vec3 normal=normalize(cross(dFdx(wp),dFdy(wp)));
-    base.rgb*=1.0-vec3(.45,.40,.30)*sunShadow(wp,normal);
+    base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,1.-sunShadow(wp,normal));
   }
 """ + fs[k:]
         k = fs.rindex(tail)
@@ -3018,6 +3028,8 @@ def object_detail(model, role, variant=0):
         material.shader = _object_shader
         if renderer_v2.ENABLED and SHADOW_TEX is not None:
             material.maps[3].texture = SHADOW_TEX
+        if renderer_v2.ENABLED and REFLECTION_TEX is not None:
+            material.maps[5].texture = REFLECTION_TEX
         material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100, 255)
         surfacepack.track(model)
         if role == "vehicle":
@@ -3042,6 +3054,9 @@ void main(){ fragColor = vertexColor; mat = vertexTexCoord.x; localPos = vertexP
              smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
              // Clip only the driver when drawing an empty instance of a shared mesh.
              gl_Position = mat < -0.5 && colSpecular.a < 0.5 ? vec4(2.0, 0.0, 0.0, 1.0) : mvp * vec4(vertexPosition, 1.0); }"""
+if renderer_v2.ENABLED:
+    CAR_VS = motion_vertex(CAR_VS)
+
 CAR_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN; in vec2 lampUV;
 uniform sampler2D texture0;
@@ -3050,7 +3065,7 @@ uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + renderer_v2.shader("reflection.glsl") if renderer_v2.ENABLED else "") + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT if renderer_v2.ENABLED else "") + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -3124,7 +3139,7 @@ void main(){
   if (mat > 2.5) base.rgb *= texture(texture0, lampUV).rgb;
 #ifdef SK242_V2
   float visibility = 1.0-sunShadow(wp,N);
-  base.rgb*=mix(vec3(.57,.63,.74),vec3(1.),visibility);
+  base.rgb=actorLight(base.rgb,wp,N,SUNL,lampTint,visibility);
 #endif
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
@@ -3228,6 +3243,11 @@ def close_lens_textures():
 
 def upload_car(kind, color, arrays):
     model = make_model(*arrays[:3])
+    if model is not None and renderer_v2.ENABLED:
+        from renderer_v2.motion import TOPOLOGY
+        import zlib
+        TOPOLOGY[model.meshes[0].vaoId] = ("car", kind, color, len(arrays[0]),
+                                          zlib.crc32(np.ascontiguousarray(arrays[1])))
     entry = carmesh.index().get(V.IDS[kind], {})
     if model is None or not entry.get("lamp_texture"):
         return gloss_apply(model, car_material_variant(kind, color))
@@ -4024,7 +4044,7 @@ def prism_arrays(radius, height, sides, top_col, side_col):
     return np.array(pos, np.float32), np.zeros((len(pos), 2), np.float32), np.clip(np.array(col), 0, 255).astype(np.uint8)
 
 
-def _boxes_model(boxes):
+def _boxes_model(boxes, actor=None):
     """boxes (cx, base y, cz, sx, sy, sz, colour) -> one model."""
     parts = []
     for cx, y, cz, sx, sy, sz, col in boxes:
@@ -4033,7 +4053,11 @@ def _boxes_model(boxes):
     pos = np.concatenate([p[0] for p in parts]).astype(np.float32)
     col = np.clip(np.concatenate([p[1] for p in parts]), 0, 255).astype(np.uint8)
     col = np.concatenate([col, np.full((len(col), 1), 255, np.uint8)], 1) if col.shape[1] == 3 else col
-    return make_model(pos, np.zeros((len(pos), 2), np.float32), col)
+    model = make_model(pos, np.zeros((len(pos), 2), np.float32), col)
+    if actor is not None and renderer_v2.ENABLED:
+        from renderer_v2.motion import TOPOLOGY
+        TOPOLOGY[model.meshes[0].vaoId] = (actor, len(pos), tuple(tuple(b[-1]) for b in boxes))
+    return model
 
 
 def weapon_model(kind):
@@ -4044,12 +4068,12 @@ def weapon_model(kind):
 
 def dog_model(coat, frame):
     import dogart
-    return object_detail(_boxes_model(dogart.boxes(coat, frame)), "fur", coat)
+    return object_detail(_boxes_model(dogart.boxes(coat, frame), ("dog", coat)), "fur", coat)
 
 
 def bird_model(art, frame):
     import birdart
-    return object_detail(_boxes_model(birdart.boxes(art, frame)), "feather", sum(map(ord, str(art))))
+    return object_detail(_boxes_model(birdart.boxes(art, frame), ("bird", art)), "feather", sum(map(ord, str(art))))
 
 
 def wreck_model(kind, seed):
@@ -4089,6 +4113,8 @@ _wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "haze": (0.0, 0.0, 0.0, 0.0), "view"
 
 
 def _wet_push(sh, loc):
+    if loc.get("skyLayer",-1)>=0:
+        _put(sh,loc,"skyLayer",rl.SHADER_UNIFORM_VEC4,list(_wet_state.get("layer",(0.,)*4)))
     if loc["wetInfo"] >= 0:
         rl.set_shader_value(sh, loc["wetInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["info"]]), rl.SHADER_UNIFORM_VEC4)
     if loc["hazeInfo"] >= 0:
@@ -4217,7 +4243,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_push(sh, loc)
 
 
-def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0):
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
@@ -4235,6 +4261,7 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
     if renderer_v2.ENABLED:
         from lightmap import window_fraction
+        _wet_state["layer"] = (float(t),float(max(cloud,rain)),float(1.-dark),0.)
         _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
@@ -4265,7 +4292,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4319,6 +4346,9 @@ uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam
 uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
 uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = half the gap between two lamps sharing this spot (0 = one lamp)
 uniform float spotR[64]; // up to two player headlights, 32 samples each: how far the light gets past walls, cars, people and posts
+#ifdef SK242_V2
+float headVisibility(int i,float side,float height,float along);
+#endif
 // Only the player's beams use them. Traffic cones fade over their full length.
 vec3 spotLight(vec3 p, vec3 n){
   vec3 acc = vec3(0.0);
@@ -4346,6 +4376,9 @@ vec3 spotLight(vec3 p, vec3 n){
     vec3 L = normalize(vec3(A.x - p.x, A.y - p.y, A.z - p.z));
     float ndl = 0.55 + 0.45 * clamp(dot(n, L) * 3.0, 0.0, 1.0);
     float edge = 1.0 - smoothstep(lim - 0.4, lim + 0.15, al);
+#ifdef SK242_V2
+    edge *= headVisibility(i,side,p.y-A.y,al);
+#endif
     acc += spotC[i].rgb * (B.w * 2.6 * bell * fall * vf * ndl * edge * (1.0 + 1.2 * (1.0 - abs(n.y))));      // upright surfaces (facades, car sides, people) catch more of the beam
   }
   return acc / max(lampTint, vec3(0.06));
@@ -5259,8 +5292,12 @@ def tree_model(pos, uv, col):
     d = tree_pack()
     if d is None:
         return None
-    m = make_model(pos, uv, col)
+    return bind_tree_model(make_model(pos, uv, col))
+
+
+def bind_tree_model(m):
     if m is not None:
+        d = tree_pack()
         m.materials[0].shader = d[0]
         m.materials[0].maps[0].texture = d[1]
         if SHADOW_TEX is not None:

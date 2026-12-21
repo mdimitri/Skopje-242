@@ -1,4 +1,5 @@
 uniform mat4 nearVP, farVP;
+uniform vec4 skyLayer;
 uniform vec4 shadowLamps[4];
 
 float atlasTest(vec2 uv, float z) {
@@ -31,7 +32,21 @@ float sunShadow(vec3 p, vec3 n) {
         remaining-=weight;
         if(remaining<0.001) break;
     }
+    if(skyLayer.z>.0 && SUNL.y>.07 && p.y<625.){
+        vec3 hit=p+SUNL*((625.-p.y)/SUNL.y);
+        float cloud=cloudBase(cloudUV(hit,skyLayer.x));
+        float mask=smoothstep(.51-.34*skyLayer.y,.77-.29*skyLayer.y,cloud);
+        sum+=.42*mask*skyLayer.z*(1.-sum);
+    }
     return shd.x*smoothstep(0.015,0.15,nl)*sum;
+}
+float headVisibility(int i,float side,float height,float along){
+    if(i>=4 || shd.w<=0. || along<.56) return 1.;
+    vec2 off=.5*vec2(side,height)/along;
+    if(max(abs(off.x),abs(off.y))>.493) return 1.;
+    vec2 uv=vec2(.5625+.125*float(i),.9375)+.125*off;
+    float depth=(128.-64./(along-.045-.0018*along))/127.5;
+    return 1.-.94*filterShadow(uv,depth,true);
 }
 float lampVisibility(vec3 p,vec3 bulb) {
     if(shd.w<=0.0) return 1.0;
@@ -44,7 +59,7 @@ float lampVisibility(vec3 p,vec3 bulb) {
         vec4 light=shadowLamps[i];
         vec3 diff=light.xyz-bulb;
         if(light.w<=0.0 || dot(diff,diff)>0.01) continue;
-        vec2 uv=vec2(0.625)+0.25*(offset+vec2(i%2,i/2));
+        vec2 uv=vec2(.59375)+.1875*(offset+vec2(i%2,i/2));
         float z=1.01-0.505/(d.y-0.055);
         return 1.0-0.88*(1.0-smoothstep(0.41,0.495,edge))*filterShadow(uv,z,false);
     }

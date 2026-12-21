@@ -27,7 +27,10 @@ def check():
     cam=rl.Camera3D(v(0,0,5),v(0,0,0),v(0,1,0),60,0)
     model=gl3d.make_model([(-4,-3,0),(4,-3,0),(0,4,0)],np.zeros((3,2)),np.full((3,4),255))
     gl3d.object_detail(model,"character")
-    for frame in range(4):
+    from renderer_v2.motion import TOPOLOGY
+    bent=gl3d.make_model([(-4,-3,0),(4,-3,0),(1,4,0)],np.zeros((3,2)),np.full((3,4),255))
+    gl3d.object_detail(bent,"character")
+    for frame in range(5):
         p.activate(240,150,frame<3)
         rl.begin_drawing()
         p.begin(True)
@@ -38,7 +41,10 @@ def check():
         vp=rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
         p.motion.begin(vp)
         transform=rl.matrix_translate(-1 if frame==0 else 0,0,0)
-        p.motion.draw(model.meshes[0],model.materials[0],transform,"car",frame>=2)
+        active = bent if frame==4 else model
+        if frame>=3:
+            TOPOLOGY[active.meshes[0].vaoId] = (1,3)
+        p.motion.draw(active.meshes[0],active.materials[0],transform,"car",max(1,frame))
         rl.end_mode_3d()
         p.camera=(vp,(.2,100.),False,cam.position,v(0,0,-1),0,0.,0.)
         p.ui_layer()
@@ -48,11 +54,25 @@ def check():
         print(frame,motion)
         if frame==1:
             np.testing.assert_allclose(motion,[.392,.5,5.,1.],atol=.01)
+        elif frame==4:
+            assert .44<motion[0]<.47 and motion[2]==5
         else:
             assert motion[2]<0
         assert p.resolved.width==240 and p.resolved.height==150
         assert abs(float(sample(p.resolved)[3])-5.)<.1
-    gl3d.free_model(model)
+    gl3d.free_model(bent)
+    from renderer_v2.motion import LIVE
+    vao = model.meshes[0].vaoId
+    p.motion.retired.append(model)
+    assert vao in LIVE
+    p.motion.release_retired()
+    assert vao not in LIVE and vao not in TOPOLOGY
+    for factory, frames in ((gl3d.bird_model, (4,5)),(gl3d.dog_model, (0,1))):
+        pair = [factory(0,i) for i in frames]
+        a,b = (TOPOLOGY[m.meshes[0].vaoId] for m in pair)
+        assert a == b
+        for m in pair:
+            gl3d.free_model(m)
     p.resolve.close()
     rl.rl_unload_texture(p.motion_tex.id)
     rl.rl_unload_texture(p.depth)

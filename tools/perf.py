@@ -33,6 +33,7 @@ ap.add_argument("--world", default="")
 ap.add_argument("--reconstruct", action="store_true", help="enable V2 temporal reconstruction in memory")
 ap.add_argument("--size", default="", help="window size; default: the resolution in settings.json")
 ap.add_argument("--view", default="top", choices=("top", "chase", "heli"), help="top-down, chase, or airborne helicopter")
+ap.add_argument("--stream-flight",action="store_true",help="sweep the helicopter across 600 m of streamed chunks and return")
 ap.add_argument("--stress", action="store_true", help="1080p by default, maximum traffic and pedestrians, widest zoom, explosion during capture")
 ap.add_argument("--hour", default="")
 ap.add_argument("--dof", type=float, default=0.0, help="depth of field strength (1 = 100%%) in the chase view; 0 = off")
@@ -49,7 +50,9 @@ ap.add_argument("extra", nargs="*", help="more arguments for main.py (after --)"
 a = ap.parse_args()
 if a.survey and a.frames < 395:
     ap.error("--survey requires at least 395 frames")
-a.trace = a.trace or a.gpu
+if a.stream_flight and a.view != "heli":
+    ap.error("--stream-flight requires --view heli")
+a.trace = a.trace or a.gpu or a.stream_flight
 if not 1 <= a.warm < a.frames:
     ap.error("--warm must be at least 1 and smaller than --frames")
 tag = a.tag or (a.mode + ("_" + a.view if a.view != "top" else ""))
@@ -151,6 +154,20 @@ def _scenario_update(self, dt, inp, steps):
     if a.survey and a.view == "chase" and a.mode == "car":
         inp = dict(inp, throttle=0., steer=0., handbrake=True)
     result = _sim_update(self, dt, inp, steps)
+    if a.stream_flight and self.mode=="car":
+        car = self.car
+        if not hasattr(_scenario_update,"start"):
+            _scenario_update.start = (car.x,car.y)
+            _scenario_update.frame = 0
+        x,z = _scenario_update.start
+        phase = min(1.,_scenario_update.frame/max(1,a.frames-1))
+        _scenario_update.frame += 1
+        car.x = x + (1.-abs(2.*phase-1.))*(-600. if x>0 else 600.)
+        car.y = z
+        car.h = 3.14159265 if (phase<.5)==(x>0) else 0.
+        car.az = self.w.ground_y(car.x,z)+105.
+        car.vz = car.vx = car.vy = 0.
+        cur["flight_position"] = [car.x,car.az,z]
     if a.survey:
         self.clock.hour = (13., 20., 23., 13., 23.)[_survey_phase()]
     population.update(cars=len(self.traffic.cars), car_target=self.traffic.target,
@@ -227,7 +244,7 @@ M.Guard.run = run
 def _sub(modname, cls, meth):
     """Time one method as its own row ('render._actors' ...), draw calls included."""
     try:
-        C = getattr(__import__(modname), cls)
+        C = getattr(__import__(modname, fromlist=[cls]), cls)
         f0 = getattr(C, meth)
     except (ImportError, AttributeError):
         if a.trace:
@@ -268,7 +285,11 @@ if a.trace:
         ("night", "Night", "_beam _glow _seen"),
         ("lightmap", "LightMap", "render overlay windows"),
         ("render", "Batch", "flush"),
-        ("render", "Renderer", "_draw_vehicle_models _draw_ped_models"),
+        ("render", "Renderer", "_draw_vehicle_models _draw_ped_models _wheels _moving_part"),
+        ("renderer_v2.motion", "Motion", "draw"),
+        ("renderer_v2.submission", "City", "draw"),
+        ("renderer_v2.shadows", "Atlas", "actors"),
+        ("buildinglod", "Captures", "_capture"),
         ("chaos", "Chaos", "update"), ("transit", "Transit", "update"),
         ("compounds", "Compounds", "update"), ("kids", "Kids", "update"),
         ("dogs", "Dogs", "update"), ("birds", "Birds", "update"),

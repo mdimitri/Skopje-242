@@ -24,8 +24,14 @@ def check(path, expected, choice):
         row, = [r for t, r in rows if t == 6 and r.key == "renderer"]
         assert row.key in optmenu._RESTART_KEYS and expected in row.note
         assert row.kind == "choice" and row.options == ["V1", "V2"]
+        diagnostics = [r for t,r in rows if t==6 and r.key=="render_view"]
+        assert bool(diagnostics)==(expected=="V2")
+        if diagnostics:
+            assert diagnostics[0].options==settings.RENDER_VIEWS
+            cfg["render_view"]=7
     cfg[row.key] = row.options.index(choice)
     cfg.save()
+    assert settings.Settings()["render_view"]==0
     assert optmenu._text(row, settings.Settings()[row.key]) == choice
     assert renderer_v2.ACTIVE == expected
 

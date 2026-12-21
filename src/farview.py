@@ -88,6 +88,7 @@ class FarView:
         self.captures = None
         self._retain = set()
         self.roots = {}
+        self.gpu = self.forest = self.instances = None
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
             from buildinglod import Captures
             self.captures = Captures(world, textures)
@@ -114,6 +115,12 @@ class FarView:
         for pair in self.models.values():
             self._free(pair)
         self.models.clear()
+        if self.forest:
+            self.forest.close()
+            self.forest = None
+        if self.gpu:
+            self.gpu.close()
+            self.gpu = None
         for model in self.roots.values():
             gl3d.free_model(model)
         self.roots.clear()
@@ -181,6 +188,9 @@ class FarView:
                 tiles.setdefault(("T",key[0]//TILE,key[1]//TILE), []).append(data)
         for key, parts in tiles.items():
             arrays[key] = tuple(np.concatenate(group) for group in zip(*parts))
+        if self.idx[1] and hasattr(self.w,"th_v"):
+            from renderer_v2.forest import pack
+            self.instances = pack(self.w,self.ta,self.idx[1],TILE)
         return arrays
 
     def _upload(self, arrays):
@@ -197,16 +207,55 @@ class FarView:
 
     def install_roots(self, arrays, tick):
         self.shader, self._fade_loc = load_shader()
+        import os
+        if arrays and os.getenv("SK242_INDIRECT") != "0":
+            from renderer_v2.submission import City
+            try:
+                self.gpu = City(arrays)
+            except RuntimeError as err:
+                print("[city] CPU fallback", err)
+            if self.gpu:
+                model = self.gpu.model
+                model.materials[0].shader = self.shader
+                if self.tex is not None:
+                    gl3d.set_texture(model, self.tex)
+                if gl3d.SHADOW_TEX is not None:
+                    model.materials[0].maps[3].texture = gl3d.SHADOW_TEX
+                self.roots = dict.fromkeys(arrays)
+                if self.instances is not None:
+                    from renderer_v2.forest import Forest
+                    crown = self._crowns(np.array([[0.,0.,2.,0.]])).reshape(-1,3)
+                    crown[:,1] -= self.w.ground_y(0.,0.)+1.2
+                    try:
+                        self.forest = Forest(self.instances,crown*.5,FS,self.tex)
+                        print("[city] resident trees",len(self.instances[0]))
+                    except RuntimeError as err:
+                        print("[city] tree fallback",err)
+                    self.instances = None
+                print("[city] indirect ranges", len(arrays))
+                tick()
+                return
+        self.instances = None
         for i, (key, data) in enumerate(arrays.items()):
             self.roots[key] = self._upload(data)
             if i%128 == 0:
                 tick()
 
-    def shadow_meshes(self, x, z, radius):
+    def draw_roots(self, keys, material):
+        if self.gpu:
+            self.gpu.draw(keys, material)
+            return
+        import raylib as RL
+        import pyray as rl
+        ident = rl.matrix_identity()
+        for key in keys:
+            RL.DrawMesh(self.roots[key].meshes[0], material, ident)
+
+    def shadow_keys(self, x, z, radius):
         size = TILE*self.w.chunk
         for key, m in self.roots.items():
             if len(key) == 3 and abs((key[1]+.5)*size-x) <= radius+size and abs((key[2]+.5)*size-z) <= radius+size:
-                yield m.meshes[0]
+                yield key
 
     def _arrays(self, key):
         """(blocks, trees) of one key as mesh arrays. Takes up to 600 ms for a big wood, so it runs on the far-prep thread."""
@@ -376,19 +425,19 @@ class FarView:
         for k in skip:
             blocked.add(("T", k[0]//TILE, k[1]//TILE))
         for k in visible:
-            if len(k)==2 and k not in self.models:
+            if not self.forest and len(k)==2 and k not in self.models:
                 missing.add(("T", k[0]//TILE, k[1]//TILE))
         parents = (missing - blocked).intersection(self.models)
         result = []
         for k in visible:
             if len(k)==3:
-                if k in self.models and k not in blocked:
+                if (self.forest or k in self.models) and k not in blocked:
                     result.append(k)
                 else:
                     for i in range(TILE):
                         for j in range(TILE):
                             child = (k[1]*TILE+i,k[2]*TILE+j)
-                            if (child in self.models or child in self.roots) and child not in skip:
+                            if (self.forest or child in self.models or child in self.roots) and child not in skip:
                                 self._retain.add(child)
                                 result.append(child)
             elif ("T", k[0]//TILE, k[1]//TILE) not in parents:
@@ -418,30 +467,53 @@ class FarView:
         else:
             vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
         visible = [items[i] for i in vis if items[i] not in skip]
-        self._load(visible + items, budget_ms)
+        if not self.forest:
+            self._load(visible + items, budget_ms)
         n = 0
         import raylib as RL
         ident = rl.matrix_identity()
         caps = self.captures
         cull_on = False
         fallback = []
-        for k in self._resident(visible, skip):
+        ranges = []
+        # Captured prisms still use the CPU visibility list. Resident buffers
+        # can test their exact bounds directly, including trees above the sphere.
+        captures = None
+        if self.forest and self.gpu:
+            captures = set(visible)
+            resident = self._resident([k for k in items if k not in skip], skip)
+        else:
+            resident = self._resident(visible,skip)
+        if self.forest:
+            keys = [k for k in resident if k in self.forest.index]
+            if keys:
+                rl.set_shader_value(self.forest.shader,self.forest.fade,rl.ffi.new("float[4]",fade),rl.SHADER_UNIFORM_VEC4)
+                self.forest.draw(keys,self.forest.model.materials[0])
+                n += 1
+        for k in resident:
             blocks, trees = self.models.get(k, (None, None))
+            submit = self.gpu and k in self.roots
             if self.roots:
                 blocks = self.roots.get(k)
-            if caps is not None and len(k) == 2:
+            if caps is not None and len(k) == 2 and (captures is None or k in captures or k in self._retain):
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
                 if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint, fr=fr):
                     blocks = None
+                    submit = False
                     n += 1
+            if submit:
+                ranges.append(k)
             for m in (blocks, trees):
                 if m is not None:
                     fallback.append(m)
                     n += 1
         if cull_on:
             RL.rlDisableBackfaceCulling()
+        if ranges:
+            self.gpu.draw(ranges, self.gpu.model.materials[0])
+            n += 1
         for m in fallback:
             RL.DrawMesh(m.meshes[0], m.materials[0], ident)
         return n

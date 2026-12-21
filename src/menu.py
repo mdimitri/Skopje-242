@@ -353,6 +353,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (6, H("Алатки")),
         (6, Row("choice", "Рендерер", "renderer", S.RENDERERS,
                 note=f"Активен е {renderer_v2.ACTIVE}. Изборот се применува при следното стартување преку run.bat.")),
+        *([(6, Row("choice", "Приказ на V2", "render_view", S.RENDER_VIEWS,
+                  note="Приказ за проверка на осветлувањето и движењето. Важи само за оваа сесија."))]
+          if renderer_v2.ENABLED else []),
         (6, Row("slider", "Зум на кабина", "cockpit_zoom", lo=0.5, hi=2.0, fmt=lambda v: f"{v:.2f}x", note="приближување на погледот од возачкото седиште (1.00x = основен широк агол)")),
         (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
     ]

@@ -125,6 +125,7 @@ def check():
     shadow.update(13,0,0)
     assert gl3d._sun_state["farRadius"] == 0 and gl3d._sun_state["shd"][0] > .8
     shadow.enabled = True
+    gl3d.set_spots([(14,2,-10,25,0,1,.4,1,(1,1,1),(),0)])
     gl3d.set_lamps([(0,10,0,20)],1,(1,1,1))
     shadow.update(13,0,0)
     assert shadow.strength > .8
@@ -136,8 +137,8 @@ uniform vec4 shd;
 out vec4 finalColor;
 """ + shader("shadows.glsl") + """
 void main(){
-    vec3 wp=vec3(gl_FragCoord.x<2.0 ? 0.0 : 14.0,0,0);
-    finalColor=vec4(sunShadow(wp,vec3(0,1,0)),lampVisibility(wp,vec3(0,10,0)),0,1);
+    vec3 wp=vec3(gl_FragCoord.x<2.0 ? 0.0 : gl_FragCoord.x<3.0 ? 92.0 : 14.0,0,0);
+    finalColor=vec4(sunShadow(wp,vec3(0,1,0)),lampVisibility(wp,vec3(0,10,0)),headVisibility(0,0.,0.,15.),1);
 }"""
     sh = rl.load_shader_from_memory(rl.ffi.NULL, test)
     assert sh.id not in (0,rl.rl_get_shader_id_default())
@@ -154,6 +155,25 @@ void main(){
     print("sun occlusion, lamp visibility", (a.r,a.g), (b.r,b.g))
     assert a.r > 150 and a.g < 70 and b.r < 10 and b.g > 245
     rl.unload_image(img)
+    actors = [(model.meshes[0],rl.matrix_translate(x,0,0)) for x in (14,92)]
+    renderer = SimpleNamespace(shadow_actors=lambda *_: actors)
+    for expected in (True,False):
+        shadow.update(13,0,0,renderer=renderer)
+        rl.begin_texture_mode(rt)
+        rl.begin_shader_mode(sh)
+        rl.set_shader_value_texture(sh,rl.get_shader_location(sh,"texture3"),shadow.rt.texture)
+        rl.draw_rectangle(0,0,4,4,rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+        img = rl.load_image_from_texture(rt.texture)
+        pixel = rl.get_image_color(img,3,1)
+        mid = rl.get_image_color(img,2,1).r
+        print("actor",expected,pixel.r,pixel.g,pixel.b,"middle",mid)
+        assert mid > 150 if expected else mid < 10
+        assert (pixel.b<100)==expected
+        assert (pixel.r>120)==expected and (pixel.g<100)==expected
+        rl.unload_image(img)
+        actors.clear()
     rl.unload_render_texture(rt)
     shadow.atlas.close()
     gl3d.free_model(model)
