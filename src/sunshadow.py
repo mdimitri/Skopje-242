@@ -8,6 +8,7 @@ import numpy as np
 import pyray as rl
 
 import gl3d
+import renderer_v2
 
 ffi = rl.ffi
 LAT = math.radians(41.9973)         # Skopje
@@ -159,13 +160,20 @@ class SunShadow:
         self._bb_model = None
         self._bb_cap = 0
         try:
-            self.rt = rl.load_render_texture(SIZE, SIZE)
-            self.rt2 = rl.load_render_texture(SIZE, SIZE)          # the map being painted over several frames
-            rl.set_texture_filter(self.rt2.texture, rl.TEXTURE_FILTER_POINT)
-            rl.set_texture_wrap(self.rt2.texture, rl.TEXTURE_WRAP_CLAMP)
+            if renderer_v2.ENABLED:
+                from renderer_v2.shadows import Atlas, TILE
+                self.atlas = Atlas()
+                self.rt = rl.load_render_texture(2*TILE, 2*TILE)
+                if not rl.is_render_texture_valid(self.rt):
+                    raise RuntimeError("shadow atlas allocation failed")
+            else:
+                self.rt = rl.load_render_texture(SIZE, SIZE)
+                self.rt2 = rl.load_render_texture(SIZE, SIZE)
+                rl.set_texture_filter(self.rt2.texture, rl.TEXTURE_FILTER_POINT)
+                rl.set_texture_wrap(self.rt2.texture, rl.TEXTURE_WRAP_CLAMP)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_POINT)
             rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
-            sh = rl.load_shader_from_memory(DEPTH_VS, DEPTH_FS)
+            sh = rl.load_shader_from_memory(DEPTH_VS, DEPTH_FS.replace("clamp(dz,", "clamp(gl_FragCoord.z,") if renderer_v2.ENABLED else DEPTH_FS)
             if not sh.id or sh.id == rl.rl_get_shader_id_default():
                 raise RuntimeError("depth shader did not compile")
             self.mat = rl.load_material_default()
@@ -223,14 +231,28 @@ class SunShadow:
 
     def update(self, hour, cx, cz, dark=0.0, cloud=0.0, renderer=None):
         """Call once per frame before drawing (outside any texture mode): moves the sun and redraws the map when needed."""
-        if not (self.ok and self.enabled):
+        if not renderer_v2.ENABLED and not (self.ok and self.enabled):
             if self.strength:
+                self.center = None
                 self.strength = 0.0
                 gl3d.set_sun(self.L if self.L is not None else gl3d.SUN, 0.0, np.eye(4), 1.0 / SIZE, 0.0)
             return
         L, e = sun_at(hour)
         sc = sun_color(hour, cloud)
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
+        if renderer_v2.ENABLED:
+            if k <= 0.005 and moon_strength_at(dark, cloud) > 0.005:
+                L, k, sc = MOON_L, moon_strength_at(dark, cloud), MOON_COL
+            if not (self.ok and self.enabled):
+                # Detail zero still needs the moving key light for the material BRDF.
+                self.L, self.strength, self.center = L, k, None
+                gl3d._sun_state["farRadius"] = 0.
+                gl3d.set_sun(L, k, np.eye(4), 1.0 / SIZE, 0.0, sc)
+                return
+            if getattr(renderer, "far_keys", None) is not None:
+                cx, cz = renderer.far_keys
+            self.atlas.update(self, renderer, L, k, sc, cx, cz)
+            return
         if k <= 0.005:
             km = moon_strength_at(dark, cloud)
             if km > 0.005:                                  # night: subtle moonlight directional shadows along the sky moon vector

@@ -230,7 +230,10 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
             continue
         try:
             with open(idx, encoding="utf-8") as f:
-                out.append((bin_, json.load(f).get("items") or []))
+                items = json.load(f).get("items") or []
+                for item in items:
+                    item["source"] = _fn
+                out.append((bin_, items))
         except Exception as e:  # noqa: BLE001
             print(f"[ultra] cache index unreadable ({e}): {idx}")
     return out
@@ -414,6 +417,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None):
     virt = getattr(world, "_ultra", None)
     if virt is None:
         virt = world._ultra = _Virtual(world)
+    virt.sources = {bin_: Path(it["source"]) for bin_, it in by_id.values() if "source" in it}
     ends = {}
     for ck_mat in set(hide) | set(extra):
         ck, mat = ck_mat

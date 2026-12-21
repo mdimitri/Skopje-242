@@ -1,29 +1,52 @@
 """Indexed visual pages. Keep source geometry separate from game collision."""
 from dataclasses import dataclass
 import json
+import os
 import struct
 from pathlib import Path
 import numpy as np
 
 
+TIERS = {"ultra": 0, "high": .06, "medium": .18, "low": .54}
+
+
+def corner_file(root, stamp, level):
+    # The low grid now nests exactly three medium cells. Ignore earlier .45 m tables.
+    label = "low54" if level == "low" else level
+    return root / "data/cache/v2/corners" / f"{stamp}-{label}.npy"
+
+
 def visual_tier(virtual, off, arrays, tier):
     """Reindex only the streamed visual copy. Collision, stair and capture spans stay intact."""
-    if tier not in ("high", "medium", "low"):
+    if isinstance(tier, str) and tier not in ("high", "medium", "low"):
         return arrays
     original, _, additions = virtual.entries[off]
     cursor = original[1] if original else 0
     chunks = [np.arange(cursor, dtype=np.uint32)]
-    for item in additions:
+    for index, item in enumerate(additions):
         if item[0] != "bin":
             return arrays
         _, path, _, count, _ = item
-        lookup = Path(__file__).resolve().parents[2] / "data/cache/v2/corners" / f"{Path(path).stem}-{tier}.npy"
+        level = tier if isinstance(tier, str) else tier[index]
+        if level == "ultra":
+            chunks.append(np.arange(cursor, cursor+count, dtype=np.uint32))
+            cursor += count
+            continue
+        lookup = corner_file(Path(__file__).resolve().parents[2], Path(path).stem, level)
         try:
+            source = getattr(virtual, "sources", {}).get(path)
+            if source and not lookup.exists():
+                _, corners = reduce_page(read_source(source), TIERS[level], with_corners=True)
+                lookup.parent.mkdir(parents=True, exist_ok=True)
+                tmp = lookup.with_suffix(f".{os.getpid()}.partial")
+                with tmp.open("wb") as stream:
+                    np.save(stream, corners, allow_pickle=False)
+                tmp.replace(lookup)
             ids = np.load(lookup, allow_pickle=False)
             if (ids.ndim != 1 or ids.dtype != np.uint32 or not ids.size or ids.size % 3 or
                     ids.size > count or ids.max() >= count):
                 raise ValueError("invalid corner references")
-        except (OSError, EOFError, ValueError):
+        except (OSError, EOFError, ValueError, KeyError, IndexError):
             ids = np.arange(count, dtype=np.uint32)
         chunks.append(ids + cursor)
         cursor += count

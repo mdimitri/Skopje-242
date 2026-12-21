@@ -10,11 +10,9 @@ void main(){
     float lum=dot(tx,vec3(0.333333));
     vec2 axis=normalize(vec2(N.z,-N.x)+vec2(0.000001));
     vec2 uv=wall ? vec2(dot(wp.xz,axis),wp.y) : wp.xz;
-    vec2 bay=floor(uv/vec2(3.4,3.0));
-    float seed=authored ? roomSeed(fragTexCoord.x*10000.0,opening)
-                        : roomSeed(bay.x+10000.0,bay.y+10000.0);
-    float pane=authored ? float(opening>0.0 && !fixture)
-                        : float(wall)*(1.0-smoothstep(0.135,0.26,lum));
+    vec3 data=openingData(wp,N,fragTexCoord,lum);
+    float seed=data.g/max(data.r,.0001);
+    float pane=fixture ? 0. : data.r;
     float dist=length(wp-wetView);
     float detail=1.0-smoothstep(45.0,165.0,dist);
     float baked=0.52+0.55*max(dot(N,vec3(-0.4494,0.799,-0.3995)),0.0);
@@ -33,9 +31,13 @@ void main(){
     float shadow=sunShadow(wp,N);
     float daylight=clamp(shd.x/0.92,0.0,1.0)*(1.0-wetInfo.z);
     vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),nb.y*0.5+0.5);
-    vec3 lit=base*hemi*(1.0-0.12*rain);
+    vec3 lit=base*hemi*ambientField(wp,N)*(1.0-0.12*rain);
     lit+=directBRDF(base,nb,V,SUNL,rough,0.0)*SUNCOL*2.4*daylight*(1.0-shadow);
     vec3 glass=windowSurface(V,N,wetSkyH*wetSkyH,wetSkyZ*wetSkyZ,seed);
+    if(pane>.12 && dist<100.){
+        vec3 hit=reflectedScene(sqrt(glass),wp+N*.08,reflect(-V,N),.11);
+        glass=mix(glass,hit*hit,.18+.57*pow(1.-clamp(dot(N,V),0.,1.),3.));
+    }
     vec3 c=pow(max(mix(lit,glass,pane),vec3(0.0)),vec3(1.0/2.2));
     vec3 spots=spotLight(wp,nb);
     c*=1.0+lampLight(wp,nb)+spots*0.8;

@@ -10,6 +10,7 @@ import time
 import numpy as np
 
 import gl3d
+import renderer_v2
 from buildinglod import FAR_FN
 
 WALLS = np.array([(214, 204, 186), (226, 220, 206), (196, 186, 170), (232, 214, 190), (186, 184, 180), (210, 196, 172)], np.float32)
@@ -38,7 +39,11 @@ out vec4 finalColor;
   if(dot(n, wetView - wp) < 0.0) n = -n;
   vec3 c = (texture(texture0,uv)*colDiffuse*col).rgb;
   if(fade.w < 0.0){                                     // the city's ground model: lit like gl3d.DETAIL_FS, no dissolve
-    finalColor = vec4(rainHaze(golden(relight(c, n, n, 0.9, 0.0), n, 0.0), length(wp - wetView)), 1.0);
+    float visibilityLoss = 0.0;
+#ifdef SK242_V2
+    visibilityLoss = sunShadow(wp,n);
+#endif
+    finalColor = vec4(rainHaze(golden(shade(relight(c,n,n,0.9,0.0),visibilityLoss),n,visibilityLoss),length(wp-wetView)),1.0);
     return;
   }
   if(farFade(wp.xz, fade)) discard;
@@ -81,6 +86,8 @@ class FarView:
         self.idx = None
         self.sph = {}
         self.captures = None
+        self._retain = set()
+        self.roots = {}
         if textures is not None and any(c.get("lod") for c in world.chunks.values()):
             from buildinglod import Captures
             self.captures = Captures(world, textures)
@@ -107,6 +114,9 @@ class FarView:
         for pair in self.models.values():
             self._free(pair)
         self.models.clear()
+        for model in self.roots.values():
+            gl3d.free_model(model)
+        self.roots.clear()
         if self.tex is not None:
             import pyray as rl
             rl.unload_texture(self.tex)
@@ -159,9 +169,48 @@ class FarView:
             if m is not None:
                 gl3d.free_model(m)
 
+    def root_arrays(self):
+        """Build footprint-level geometry once on a loading worker, before any camera can see a hole."""
+        self._index()
+        arrays = {}
+        tiles = {}
+        for key in self.idx[0]:
+            data = self._mesh(key, False)
+            if data is not None:
+                arrays[key] = data
+                tiles.setdefault(("T",key[0]//TILE,key[1]//TILE), []).append(data)
+        for key, parts in tiles.items():
+            arrays[key] = tuple(np.concatenate(group) for group in zip(*parts))
+        return arrays
+
+    def _upload(self, arrays):
+        if arrays is None:
+            return None
+        m = gl3d.make_model(*arrays)
+        if m is not None:
+            m.materials[0].shader = self.shader
+            if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+                m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
+            if self.tex is not None:
+                gl3d.set_texture(m, self.tex)
+        return m
+
+    def install_roots(self, arrays, tick):
+        self.shader, self._fade_loc = load_shader()
+        for i, (key, data) in enumerate(arrays.items()):
+            self.roots[key] = self._upload(data)
+            if i%128 == 0:
+                tick()
+
+    def shadow_meshes(self, x, z, radius):
+        size = TILE*self.w.chunk
+        for key, m in self.roots.items():
+            if len(key) == 3 and abs((key[1]+.5)*size-x) <= radius+size and abs((key[2]+.5)*size-z) <= radius+size:
+                yield m.meshes[0]
+
     def _arrays(self, key):
         """(blocks, trees) of one key as mesh arrays. Takes up to 600 ms for a big wood, so it runs on the far-prep thread."""
-        return self._mesh(key, False), self._mesh(key, True)
+        return (None if self.roots else self._mesh(key, False)), self._mesh(key, True)
 
     def _load(self, order, budget_ms):
         """Uploads what the thread finished and hands it the next missing keys, most wanted first."""
@@ -169,12 +218,7 @@ class FarView:
         for key in [k for k, j in self._jobs.items() if j.done()]:
             pair = self._partial.setdefault(key, [])
             for arrays in self._jobs[key].result()[len(pair):]:
-                m = gl3d.make_model(*arrays) if arrays is not None else None
-                if m is not None:
-                    m.materials[0].shader = self.shader
-                    if self.tex is not None:
-                        gl3d.set_texture(m, self.tex)
-                pair.append(m)
+                pair.append(self._upload(arrays))
                 if len(pair) < 2 and (time.perf_counter() - t0) * 1000 >= budget_ms:
                     return
             self.models[key] = tuple(self._partial.pop(key))
@@ -187,7 +231,7 @@ class FarView:
             if key not in self.models and key not in self._jobs:
                 self._jobs[key] = self._ex.submit(self._arrays, key)
         if len(self.models) > max(256, len(self._items) + 64):
-            keep = set(self._items)
+            keep = set(self._items) | self._retain
             for key in [k for k in self.models if k not in keep][:8]:
                 self._free(self.models.pop(key))
 
@@ -202,7 +246,8 @@ class FarView:
         if coarse:
             ks = [(key[1] * TILE + i, key[2] * TILE + j) for i in range(TILE) for j in range(TILE)]
             ids = [i for k in ks for i in bi.get(k, ())]
-            ids = [i for i in ids if w.buildings[i]["h"] >= 9.0 or (w.buildings[i]["bb"][2] - w.buildings[i]["bb"][0]) * (w.buildings[i]["bb"][3] - w.buildings[i]["bb"][1]) >= 600]
+            if not renderer_v2.ENABLED:
+                ids = [i for i in ids if w.buildings[i]["h"] >= 9.0 or (w.buildings[i]["bb"][2] - w.buildings[i]["bb"][0]) * (w.buildings[i]["bb"][3] - w.buildings[i]["bb"][1]) >= 600]
         else:
             ids = bi.get(key, ())
         for i in (() if trees_only else ids):
@@ -219,7 +264,7 @@ class FarView:
                 p0, p1, p2, p3 = (ax, g - 0.5, ay), (bx, g - 0.5, by), (bx, top, by), (ax, top, ay)
                 tris += [(p0, p1, p2), (p0, p2, p3)]
                 cols += [wc, wc]
-                if coarse:
+                if coarse and not renderer_v2.ENABLED:
                     uvs += [(PL, PL, PL), (PL, PL, PL)]
                     continue
                 L = math.hypot(bx - ax, by - ay) / 3.0           # one window bay every 3 m, one storey every 3 m (as the near facades)
@@ -234,6 +279,16 @@ class FarView:
                     uvs.append((PL, PL, PL))
         tk = ti.get(key) if trees_only and not coarse else None
         crowns = None
+        if coarse and trees_only and renderer_v2.ENABLED:
+            parts = [ti[k] for k in ks if k in ti]
+            if parts:
+                # A single eight-triangle canopy per tree in the outer tile.
+                t = self.ta[np.concatenate(parts)]
+                xyz = np.array([(a, w.ground_y(a,b)+1.2, b) for a,b in t[:,:2]])
+                r = np.maximum(1.6, t[:,2])[:,None,None]
+                points = np.array([[0,0,0],[1,1,0],[0,1,1],[-1,1,0],[0,1,-1],[0,2.4,0]])
+                faces = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]]
+                crowns = (xyz[:,None]+r*points[np.ravel(faces)]).reshape(-1,3,3).astype(np.float32)
         if tk is not None:
             T = self.ta[tk]
             crowns = np.concatenate([self._crowns(T[i:i + 200]) for i in range(0, len(T), 200)])      # in slices: one big numpy step would hold up the frame
@@ -249,7 +304,7 @@ class FarView:
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
         n *= np.where(n[:, 1:2] < -0.2, -1.0, 1.0)            # roofs / tree faces lit from above whichever way they wind
         c = cols * np.clip(0.62 + 0.45 * np.abs(n @ gl3d.SUN), 0, 1.15)[:, None]
-        if coarse:
+        if coarse and not renderer_v2.ENABLED:
             c = c * 0.7 + HAZE * 0.3                          # aerial perspective: the far skyline fades towards the sky
 
         rgba = np.full((len(t) * 3, 4), 255, np.uint8)
@@ -265,6 +320,10 @@ class FarView:
         if getattr(self, "_pk", None) == (ck, near, far):
             return
         self._pk = (ck, near, far)
+        if renderer_v2.ENABLED:
+            # Cache by camera cell. Plan out to the cell's farthest corner so crossing
+            # the cell cannot reveal an omitted strip before the next plan.
+            far += S*1.415
         lx, ly = int(self.w.hx // T) + 1, int(self.w.hy // T) + 1
         TX, TY = np.meshgrid(np.arange(max(math.floor((x - far) / T), -lx), min(math.floor((x + far) / T), lx) + 1),
                              np.arange(max(math.floor((y - far) / T), -ly), min(math.floor((y + far) / T), ly) + 1), indexing="ij")
@@ -275,19 +334,19 @@ class FarView:
         for tx, ty, g in zip(TX.tolist(), TY.tolist(), tg.tolist()):
             if g >= far:
                 continue
-            if g >= NEAR_BAND and self.captures is None:
+            if g >= near and (self.captures is None or renderer_v2.ENABLED):
                 k = ("T", tx, ty)
                 v = self.sph.get(k)
                 if v is None:
                     cx, cz = tx * T + T / 2, ty * T + T / 2
-                    v = self.sph[k] = (cx, self.w.ground_y(cx, cz) + 20, cz, T * 0.75 + 40)
+                    v = self.sph[k] = (cx, self.w.ground_y(cx, cz) + 20, cz, T * 0.75 + (150 if renderer_v2.ENABLED else 40))
                 items.append(k)
                 sp.append(v)
                 continue
             for i in range(TILE):
                 for j in range(TILE):
                     k = (tx * TILE + i, ty * TILE + j)
-                    if gap(np.array(k[0]), np.array(k[1]), S) >= far:
+                    if math.hypot(max(k[0]*S-x, 0, x-(k[0]+1)*S), max(k[1]*S-y, 0, y-(k[1]+1)*S)) >= far:
                         continue
                     v = self.sph.get(k)
                     if v is None:
@@ -307,6 +366,36 @@ class FarView:
         o = sorted(range(len(items)), key=d2.__getitem__)                 # nearest first: they get built first
         self._items = [items[i] for i in o]
         self._sp = np.asarray([sp[i] for i in o], np.float64).reshape(-1, 4)
+
+    def _resident(self, visible, skip):
+        """One owner per tile while the next representation is still uploading."""
+        self._retain.clear()
+        if not renderer_v2.ENABLED:
+            return visible
+        missing, blocked = set(), set()
+        for k in skip:
+            blocked.add(("T", k[0]//TILE, k[1]//TILE))
+        for k in visible:
+            if len(k)==2 and k not in self.models:
+                missing.add(("T", k[0]//TILE, k[1]//TILE))
+        parents = (missing - blocked).intersection(self.models)
+        result = []
+        for k in visible:
+            if len(k)==3:
+                if k in self.models and k not in blocked:
+                    result.append(k)
+                else:
+                    for i in range(TILE):
+                        for j in range(TILE):
+                            child = (k[1]*TILE+i,k[2]*TILE+j)
+                            if (child in self.models or child in self.roots) and child not in skip:
+                                self._retain.add(child)
+                                result.append(child)
+            elif ("T", k[0]//TILE, k[1]//TILE) not in parents:
+                result.append(k)
+        self._retain.update(parents)
+        result.extend(sorted(parents))
+        return result
 
     def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0, city_tint=(1.0, 1.0, 1.0)):
         """Draws the far blocks round pos = (x, y) out to `far` m, leaving out chunks in `skip` (streamed meshes) and what is
@@ -328,23 +417,23 @@ class FarView:
             vis = vc[2]
         else:
             vis = np.flatnonzero(fr.spheres(self._sp)).tolist()
-        self._load([items[i] for i in vis if items[i] not in skip] + items, budget_ms)
+        visible = [items[i] for i in vis if items[i] not in skip]
+        self._load(visible + items, budget_ms)
         n = 0
         import raylib as RL
         ident = rl.matrix_identity()
         caps = self.captures
         cull_on = False
         fallback = []
-        for i in vis:
-            k = items[i]
-            if k in skip:
-                continue
+        for k in self._resident(visible, skip):
             blocks, trees = self.models.get(k, (None, None))
-            if caps is not None:
+            if self.roots:
+                blocks = self.roots.get(k)
+            if caps is not None and len(k) == 2:
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
-                if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint):
+                if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint, fr=fr):
                     blocks = None
                     n += 1
             for m in (blocks, trees):

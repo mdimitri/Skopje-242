@@ -40,7 +40,7 @@ float sunShadowGrass(vec3 p){
   vec3 s = (lightVP * vec4(p + vec3(0.0, 0.25, 0.0), 1.0)).xyz * 0.5 + 0.5;
   float edge = smoothstep(0.0, 0.05, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
   if (edge <= 0.0) return 0.0;
-  vec2 d = textureLod(texture3, s.xy, 0.0).rg;
+  vec2 d = textureLod(texture3, shd.w>0.0 ? s.xy*0.5+vec2(0.5,0.0) : s.xy, 0.0).rg;
   float occ = (d.x + d.y / 255.0) < (s.z - shd.z) ? 1.0 : 0.0;
   return shd.x * edge * occ;
 }

@@ -432,6 +432,12 @@ class Present:
     def __init__(self):
         self.rt = None
         self.resolve = None
+        self.reflections = None
+        self.motion = None
+        self.motion_tex = None
+        self.resolved = None
+        self.sample = 0
+        self.jitter = (0., 0.)
         self.camera = None
         self.ui = None                   # HUD layer (transparent), drawn after the world is shifted by the camera's sub-pixel remainder
         self.stage = 0                   # 0: drawing the world, 1: drawing the HUD layer
@@ -483,10 +489,19 @@ class Present:
             rl.rl_framebuffer_attach(self.rt.id, self.depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_TEXTURE2D, 0)
         return self.depth
 
-    def activate(self, w, h):
+    def activate(self, w, h, reconstruct=False):
         """Loop start: choose the buffer size, map the mouse (call once per frame, before reading input)."""
         global vw, vh
-        if self.rt is None or (vw, vh) != (w, h) and (self.rt.texture.width, self.rt.texture.height) != (w, h):
+        reconstruct = reconstruct and not getattr(self, "_ldr", False)
+        rw, rh = (round(w*2/3), round(h*2/3)) if reconstruct else (w,h)
+        if (self.rt is None or (self.ui.texture.width, self.ui.texture.height) != (w,h)
+                or (self.rt.texture.width,self.rt.texture.height) != (rw,rh)):
+            if self.reflections is not None:
+                self.reflections.previous = None
+            self.sample = 0
+            if self.motion_tex is not None:
+                rl.rl_unload_texture(self.motion_tex.id)
+                self.motion_tex = None
             if self.depth:
                 rl.rl_unload_texture(self.depth)
                 self.depth = 0
@@ -500,8 +515,35 @@ class Present:
                 for t_ in self.bl:
                     rl.unload_render_texture(t_)
                 self.bl = None
-            self.rt = _hdr_target(w, h)
+            self.rt = _hdr_target(rw, rh)
+            self._ldr = self.rt.texture.format != rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+            self.motion = None
+            if reconstruct and self._ldr:
+                rl.unload_render_texture(self.rt)
+                self.rt = _hdr_target(w, h)
+                reconstruct = False
+            if renderer_v2.ENABLED and not self._ldr:
+                from renderer_v2.motion import Motion
+                fmt = rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+                tex = rl.rl_load_texture(rl.ffi.NULL,rw,rh,fmt,1)
+                if tex:
+                    rl.rl_framebuffer_attach(self.rt.id,tex,rl.RL_ATTACHMENT_COLOR_CHANNEL1,rl.RL_ATTACHMENT_TEXTURE2D,0)
+                    if rl.rl_framebuffer_complete(self.rt.id):
+                        self.motion_tex = rl.Texture(tex,rw,rh,1,fmt)
+                        self.motion = Motion()
+                    else:
+                        rl.rl_unload_texture(tex)
+            if reconstruct:
+                rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
+                rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
             self.ui = rl.load_render_texture(w, h)
+        self.jitter = (0., 0.)
+        if reconstruct:
+            # Eight centred Halton samples, measured in source texels.
+            dx, dy = ((0.,-1/6),(-.25,1/6),(.25,-7/18),(-.375,-1/18),
+                      (.125,5/18),(-.125,-5/18),(.375,1/18),(-.4375,7/18))[self.sample]
+            self.jitter = ((dx+.0546875)/rw,dy/rh)
+            self.sample = (self.sample+1)%8
         self.shift = None
         vw, vh = w, h
         ww, wh = _orig_w(), _orig_h()
@@ -521,7 +563,14 @@ class Present:
         self.dof = None
         if dof:
             self._depth_tex()
+        self.resolved = None
         rl.begin_texture_mode(self.rt)
+        if self.motion is not None:
+            rl.rl_active_draw_buffers(2)
+            rl.clear_background(rl.BLANK)
+            rl.rl_active_draw_buffers(1)
+        if (self.rt.texture.width,self.rt.texture.height) != (vw,vh):
+            rl.rl_set_matrix_projection(rl.matrix_ortho(0.,vw,vh,0.,0.,1.))
 
     def player_effects(self, actor, foot, top, chase, neon, prism, now, cam, dt, searching=False):
         speed = actor.speed
@@ -627,16 +676,21 @@ class Present:
         rl.end_texture_mode()
         if vw <= 0 or vh <= 0:   # window minimised: nothing to draw
             return
-        if self.camera is None:
+        if self.camera is None or self._ldr or not self.depth:
             if self.resolve is not None:
                 self.resolve.last = None
+            if self.reflections is not None:
+                self.reflections.previous = None
             return self._display(nearest, fxaa)
         if self.resolve is None:
             from renderer_v2.resolve import Resolve
             self.resolve = Resolve()
         source = self.rt
         try:
-            self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target)
+            self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target, (vw,vh), self.jitter, self.motion_tex)
+            self.resolved = self.rt.texture
+            if self.reflections is not None:
+                self.reflections.capture(self.rt.texture, self.camera)
             self._display(nearest, fxaa)
         finally:
             self.rt = source
@@ -650,7 +704,7 @@ class Present:
             sx, sy = self.shift
             src = rl.Rectangle(MARGIN - sx, MARGIN + sy, vw - 2 * MARGIN, -(vh - 2 * MARGIN))
         else:
-            src = rl.Rectangle(0, 0, vw, -vh)
+            src = rl.Rectangle(0, 0, self.rt.texture.width, -self.rt.texture.height)
         dst = rl.Rectangle(*self.dest)
         dof = self.dof if self.depth else None
         if dof:

@@ -426,6 +426,10 @@ class Streamer:
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
         self._prep_ex = ThreadPoolExecutor(1, "chunk-prep")
+        self.building_stream = None
+        if renderer_v2.ENABLED and hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
+            from renderer_v2.streaming import BuildingStream
+            self.building_stream = BuildingStream()
 
     def set_texture_pack(self, mode):
         if surfacepack.select(mode):
@@ -520,14 +524,14 @@ class Streamer:
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
 
-    def _mesh_data(self, key, mat, off, n, lite):
+    def _mesh_data(self, key, mat, off, n, lite, tiers=None):
         """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy, flowers), or None when it is not drawn.
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
         pos, uv, col = self.world.mesh_arrays(off, n)
         if renderer_v2.ENABLED and mat == 17 and off >= 1 << 44:
             from renderer_v2.pages import visual_tier
-            tier = os.environ.get("SK242_BUILDING_TIER", "ultra")
+            tier = tiers or os.environ.get("SK242_BUILDING_TIER", "ultra")
             pos, uv, col = visual_tier(self.world._ultra, off, (pos, uv, col), tier)
         if mat == 3 and key in getattr(self.world, "stair_spans", {}):
             import firestairs
@@ -591,7 +595,12 @@ class Streamer:
             if todo[0][0] != "trees" and deadline is not None and deadline - time.perf_counter() < 0.02:       # in play: the thread prepares, the frame uploads
                 prep = self._prep.get(key)
                 if prep is None:
-                    prep = self._prep[key] = {m_: self._prep_ex.submit(self._mesh_data, key, m_, o_[0], o_[1], lite) for m_, o_ in todo if m_ != "trees"}
+                    prep = self._prep[key] = {}
+                    for m_, span in todo:
+                        if m_ == "trees":
+                            continue
+                        tiers = self.building_stream.prepare(self, key, span[0]) if m_ == 17 and self.building_stream else None
+                        prep[m_] = self._prep_ex.submit(self._mesh_data, key, m_, *span, lite, tiers)
                 if not prep[todo[0][0]].done():
                     return False
             mat, (off, n) = todo.pop(0) if todo[0][0] != "trees" else (todo.pop(0)[0], (0, 0))
@@ -602,7 +611,11 @@ class Streamer:
                     return False
                 continue
             prep = self._prep.get(key)
-            data, y0, y1 = prep.pop(mat).result() if prep else self._mesh_data(key, mat, off, n, lite)
+            if prep:
+                data, y0, y1 = prep.pop(mat).result()
+            else:
+                tiers = self.building_stream.prepare(self, key, off) if mat == 17 and self.building_stream else None
+                data, y0, y1 = self._mesh_data(key, mat, off, n, lite, tiers)
             part[2], part[3] = min(part[2], y0), max(part[3], y1)
             if data is None:
                 continue
@@ -637,6 +650,11 @@ class Streamer:
             for m in old[0].values():
                 gl3d.free_model(m)
         y0, y1 = part[2], part[3]
+        if self.building_stream:
+            self.building_stream.forget(key)
+            levels = self.building_stream.preparing.pop(key, ())
+            if levels:
+                self.building_stream.current[key] = levels
         self.meshes[key] = [out, self.frame]
         self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
         (self.lite_keys.add if lite else self.lite_keys.discard)(key)      # only now: a half-done upgrade must stay pending
@@ -731,6 +749,8 @@ class Streamer:
         return True
 
     def _drop_part(self, key):
+        if self.building_stream:
+            self.building_stream.preparing.pop(key, None)
         self._tj.pop(key, None)
         for f in self._prep.pop(key, {}).values():
             f.cancel()
@@ -859,6 +879,8 @@ class Streamer:
                     self.grass[gk] = grass.build_chunk(self.world, gk, ge[0], self.detail)
                     break
         self._evict()
+        if self.building_stream and want_meshes and (time.perf_counter()-t0)*1000 < budget_ms:
+            self.building_stream.update(self, wanted)
         self._purge_decals()
         self._flush_decals()
 
@@ -877,6 +899,8 @@ class Streamer:
                 if e[1] < self.frame - 2:
                     for m in e[0].values():
                         gl3d.free_model(m)
+                    if self.building_stream:
+                        self.building_stream.forget(key)
                     del self.meshes[key]
                     self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
                     self.tree_lvl.pop(key, None)

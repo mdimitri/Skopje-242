@@ -1,0 +1,52 @@
+uniform mat4 nearVP, farVP;
+uniform vec4 shadowLamps[4];
+
+float atlasTest(vec2 uv, float z) {
+    vec2 d=textureLod(texture3,uv,0.0).rg;
+    return step(d.x+d.y/255.0,z);
+}
+float filterShadow(vec2 uv, float depth, bool fine) {
+    vec2 a=vec2(0.39,0.93)/4096.0;
+    vec2 b=vec2(-a.y,a.x);
+    float s=atlasTest(uv+a,depth)+atlasTest(uv-a,depth)+atlasTest(uv+b,depth)+atlasTest(uv-b,depth);
+    if(!fine || s==0.0 || s==4.0) return s*0.25;
+    return (s+atlasTest(uv,depth)*2.0+atlasTest(uv+a+b,depth)+atlasTest(uv+a-b,depth)
+             +atlasTest(uv-a+b,depth)+atlasTest(uv-a-b,depth))*0.1;
+}
+float sunShadow(vec3 p, vec3 n) {
+    float nl=clamp(dot(n,SUNL),0.0,1.0);
+    if(shd.x<=0.0 || nl<0.015 || shd.w<=0.0) return 0.0;
+    float remaining=1.0, sum=0.0;
+    for(int i=0;i<3;i++){
+        float r=i==0 ? 48.0 : i==1 ? 195.0 : shd.w;
+        float texel=r/1024.0;
+        vec4 v=vec4(p+n*texel*(0.62+1.4*(1.0-nl)),1.0);
+        vec3 q=(i==0 ? nearVP*v : i==1 ? lightVP*v : farVP*v).xyz*0.5+0.5;
+        float edge=min(min(q.x,1.0-q.x),min(q.y,1.0-q.y));
+        if(edge<0.002 || q.z<=0.0 || q.z>=1.0) continue;
+        float weight=remaining*smoothstep(0.002,0.065,edge);
+        vec2 uv=0.5*q.xy+vec2(i==1 ? 0.5 : 0.0,i==2 ? 0.5 : 0.0);
+        float bias=(0.018+texel*(0.54+0.72*(1.0-nl)))/(2.0*r+719.0);
+        sum+=weight*filterShadow(uv,q.z-bias,i==0)*(i==2 ? 0.66 : 1.0);
+        remaining-=weight;
+        if(remaining<0.001) break;
+    }
+    return shd.x*smoothstep(0.015,0.15,nl)*sum;
+}
+float lampVisibility(vec3 p,vec3 bulb) {
+    if(shd.w<=0.0) return 1.0;
+    vec3 d=bulb-p;
+    if(d.y<=0.65 || d.y>49.0) return 1.0;
+    vec2 offset=-d.xz*(0.2/d.y);
+    float edge=max(abs(offset.x),abs(offset.y));
+    if(edge>=0.495) return 1.0;
+    for(int i=0;i<4;i++){
+        vec4 light=shadowLamps[i];
+        vec3 diff=light.xyz-bulb;
+        if(light.w<=0.0 || dot(diff,diff)>0.01) continue;
+        vec2 uv=vec2(0.625)+0.25*(offset+vec2(i%2,i/2));
+        float z=1.01-0.505/(d.y-0.055);
+        return 1.0-0.88*(1.0-smoothstep(0.41,0.495,edge))*filterShadow(uv,z,false);
+    }
+    return 1.0;
+}

@@ -30,6 +30,7 @@ ap.add_argument("--mode", default="car", choices=("car", "foot"))
 ap.add_argument("--frames", type=int, default=600)
 ap.add_argument("--warm", type=int, default=120, help="first frames left out of the statistics (loading, first streaming)")
 ap.add_argument("--world", default="")
+ap.add_argument("--reconstruct", action="store_true", help="enable V2 temporal reconstruction in memory")
 ap.add_argument("--size", default="", help="window size; default: the resolution in settings.json")
 ap.add_argument("--view", default="top", choices=("top", "chase", "heli"), help="top-down, chase, or airborne helicopter")
 ap.add_argument("--stress", action="store_true", help="1080p by default, maximum traffic and pedestrians, widest zoom, explosion during capture")
@@ -98,6 +99,8 @@ effective_settings = {}
 def _settings(self, *x, **kw):
     _sinit(self, *x, **kw)
     self["debug_chase"] = a.view in ("chase", "heli")  # in memory only, settings.json is not written
+    if a.reconstruct:
+        self["reconstruct"] = True
     if a.stress:
         self["traffic"] = self["peds"] = len(settings_mod.DENSITY) - 1
     if a.windowed or a.background:
@@ -107,7 +110,7 @@ def _settings(self, *x, **kw):
     elif a.dof > 0:
         self["dof"], self["dof_k"] = True, a.dof
     if not effective_settings:
-        effective_settings.update({k: self[k] for k in ("resolution", "scale", "aa", "detail", "fullscreen",
+        effective_settings.update({k: self[k] for k in ("resolution", "reconstruct", "scale", "aa", "detail", "fullscreen",
                                                         "smog", "traffic", "peds", "dof", "dof_k", "time_speed")})
 settings_mod.Settings.__init__ = _settings
 
@@ -396,7 +399,7 @@ valid_scene = len(scene_frames) == len(F) and all(
     scene["mode"] == expected_mode and (a.view != "heli" or scene["airborne"]) for scene in scene_frames)
 if not valid_scene:
     errors["scenario"] = "The requested player mode or airborne helicopter did not persist for the capture"
-out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", renderer=gpu_choice.active,
+out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", renderer=gpu_choice.active, render_path=M.renderer_v2.ACTIVE,
            settings=effective_settings, world=a.world, frames=len(F), hour=a.hour, audio=a.audio,
            startup_s=round(state["startup_s"], 2), complete=len(F) >= a.frames - a.warm and not exit_code,
            frame_ms=dict(mean=round(statistics.mean(ft), 2), median=round(statistics.median(ft), 2),

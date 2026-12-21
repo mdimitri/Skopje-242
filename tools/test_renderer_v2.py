@@ -94,6 +94,28 @@ def main():
                 for op in (np.min, np.max):
                     np.testing.assert_array_equal(op(page.position, axis=0), op(source.position, axis=0))
                 print(name, len(page.indices))
+            virtual.entries[2] = ((0, 3), [], [entry, entry])
+            both = tuple(np.concatenate((a[:3], a, a)) for a in original)
+            mixed = visual_tier(virtual, 2, both, ("low", "ultra"))
+            low = visual_tier(virtual, 1, original, "low")
+            for actual, reduced, full in zip(mixed, low, original):
+                np.testing.assert_array_equal(actual, np.concatenate((full[:3], reduced, full)))
+            from renderer_v2.streaming import BuildingStream, select
+            bounds = [((0, 0, 0), (100, 25, 100)), ((400, 0, 0), (410, 10, 10))]
+            assert select(bounds, (145, 0, 0), ()) == (0, 3)
+            assert select(bounds, (150, 0, 0), ()) == (1, 3)
+            assert select(bounds, (145, 0, 0), (1, 3)) == (1, 3)
+            assert select(bounds, (137, 0, 0), (1, 3)) == (0, 3)
+            assert select(bounds, (50, 210, 50), ()) == (3, 3)
+            off = 1 << 44
+            virtual.entries[off] = virtual.entries[2]
+            records = [(lo, hi, [(17, 3+i*entry[3], entry[3])]) for i, (lo, hi) in enumerate(bounds)]
+            world = SimpleNamespace(_ultra=virtual, chunks={1: {"lod": records[::-1]}})
+            stream = BuildingStream()
+            stream.eye = (50, 0, 0)
+            assert stream.prepare(SimpleNamespace(world=world), 1, off) == ("ultra", "low")
+            assert stream.preparing[1] == (0, 3)
+            stream.worker.shutdown()
         else:
             print("SKIP optional local Ultra fixture")
         print("PASS renderer V2")

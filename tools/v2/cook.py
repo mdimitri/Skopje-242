@@ -6,11 +6,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from renderer_v2.pages import Page, read_source, reduce_page
+from renderer_v2.pages import Page, read_source, reduce_page, TIERS, corner_file
 import ultrabld
 import numpy as np
-
-TIERS = {"ultra": 0, "high": .06, "medium": .18, "low": .45}
 
 
 def cook(path, tiers):
@@ -19,7 +17,9 @@ def cook(path, tiers):
     for tier in tiers:
         target = ROOT / "data/cache/v2" / path.stem / (tier + ".npz")
         # Use the same placement-independent stamp as the installed Ultra cache.
-        lookup = ROOT / "data/cache/v2/corners" / (ultrabld._key(path) + "-" + tier + ".npy")
+        lookup = corner_file(ROOT, ultrabld._key(path), tier)
+        if tier == "low":
+            target = target.with_name("low54.npz")
         if not target.exists() or (tier != "ultra" and not lookup.exists()):
             page = None
         else:
@@ -42,6 +42,7 @@ def cook(path, tiers):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", default="osm_1001530936*", help="directory glob, * for all")
     args = parser.parse_args()

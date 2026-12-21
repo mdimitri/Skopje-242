@@ -374,6 +374,8 @@ class Renderer:
         if self._ov_model is not None:
             if getattr(self, "_ov_shaders", None) is None:
                 self._ov_shaders = self._ov_model.materials[0].shader, farview.load_shader(ground=True)[0]
+            if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+                self._ov_model.materials[0].maps[3].texture = gl3d.SHADOW_TEX
             self._ov_model.materials[0].shader = self._ov_shaders[1 if street else 0]      # street views: the light and haze of the ground next to it
             rl.draw_model(self._ov_model, V3(0, 0, 0), 1.0, WHITE)
 
@@ -1071,7 +1073,19 @@ class Renderer:
         rl.begin_mode_3d(cam)
         try:
             if renderer_v2.ENABLED and not mirror:
-                self.view_projection = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
+                projection = rl.rl_get_matrix_projection()
+                self.view_projection = rl.matrix_multiply(rl.rl_get_matrix_modelview(), projection)
+                if getattr(self, "motion", None) is not None:
+                    self.motion.begin(self.view_projection)
+                jx, jy = getattr(self, "jitter", (0., 0.))
+                if jx or jy:
+                    if cam.projection == rl.CAMERA_ORTHOGRAPHIC:
+                        projection.m12 += 2*jx
+                        projection.m13 += 2*jy
+                    else:
+                        projection.m8 -= 2*jx
+                        projection.m9 -= 2*jy
+                    rl.rl_set_matrix_projection(projection)
             rl.rl_disable_backface_culling()
             lod = ppm >= LOD_PPM
             drawn = 0
@@ -1118,7 +1132,7 @@ class Renderer:
                 from lightmap import window_fraction
                 city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
                 # Distant sprites capture peak occupancy. Scale their combined glow without recapturing.
-                far_dark = min(sim.clock.dark, 1 / 1.4) * window_fraction(sim.clock.hour) / .68
+                far_dark = sim.clock.dark if renderer_v2.ENABLED else min(sim.clock.dark, 1 / 1.4) * window_fraction(sim.clock.hour) / .68
                 self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
                                                  cam=cam, dark=far_dark,
                                                  sprite_distance=self.far_sprite, city_tint=city_tint)
@@ -1838,7 +1852,7 @@ class Renderer:
                     elif frame in (16, 17):
                         frame = characterart.UMB_JUMP
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
-                             None, id(p) if id(p) in hose_crew else None, umb_id))
+                             None, id(p) if id(p) in hose_crew else None, umb_id, None, id(p)))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         high_alt = getattr(self, "_high_alt", False)
@@ -1984,7 +1998,7 @@ class Renderer:
                            and wk.duck_t <= 0.0 and wk.roll_t <= 0.0 and not bp_ else None)
                 ground = feet - wk.z if wk.az is not None else feet
                 peds.append((wk.x, feet, wk.y, wk.h, hero_id, 0, frame, 3, 0.0,
-                             ground, weapon, None, hero_umb, carried))
+                             ground, weapon, None, hero_umb, carried, id(wk)))
                 if self._near(wk.x, wk.y):
                     hero_shadow = peds[-1]
                 elif frame != 2:
@@ -2273,7 +2287,10 @@ class Renderer:
                 alpha = specular.a
                 specular.a = 0
             if m.meshCount == 1 and tint == WHITE:
-                draw_mesh(m.meshes[0], m.materials[0], M)
+                if not is_mirror and getattr(self, "motion", None) is not None:
+                    self.motion.draw(m.meshes[0], m.materials[0], M, ("car", ckey), (kind, distant, empty))
+                else:
+                    draw_mesh(m.meshes[0], m.materials[0], M)
             else:
                 old = _keep(m.transform)
                 m.transform = M                                  # tilt with the slope: roll, pitch, heading, then move
@@ -2388,7 +2405,10 @@ class Renderer:
                 if ped is hero_shadow and frame != 2:
                     self._proj_shadow(pm, M, ex[1], 120)
                 if pm.meshCount == 1:
-                    draw_mesh(pm.meshes[0], pm.materials[0], M)
+                    if not is_mirror and len(ex)>6 and getattr(self, "motion", None) is not None:
+                        self.motion.draw(pm.meshes[0], pm.materials[0], M, ("ped", ex[6]), (arch, tier, shown_frame))
+                    else:
+                        draw_mesh(pm.meshes[0], pm.materials[0], M)
                 else:
                     old = _keep(pm.transform)
                     pm.transform = M

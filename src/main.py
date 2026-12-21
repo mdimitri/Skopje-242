@@ -878,6 +878,9 @@ def main():
         if pre == "rebuild":
             need["build"] = True
     present = present_mod.Present()
+    if renderer_v2.ENABLED:
+        from renderer_v2.reflections import Reflections
+        present.reflections = Reflections(present_mod._hdr_target)
     _SPLASH_LIVE[0] = False                         # the loading screen draws from here on: every step below is on a thread or calls it often
     keep_window_alive(False)
     vsync = rl.is_window_state(rl.FLAG_VSYNC_HINT)
@@ -968,6 +971,15 @@ def main():
     _t = time.perf_counter()
     renderer.build_overview()
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
+    if renderer_v2.ENABLED:
+        import farview
+        renderer.farview = farview.FarView(world, tex.get("A"), tex)
+        roots = load_while_drawing(renderer.farview.root_arrays)
+        renderer.farview.install_roots(roots, loader.draw)
+        log(f"[load] {len(roots)} resident building batches")
+        del roots
+        from renderer_v2.irradiance import bake as bake_sky
+        present.reflections.install_sky(*load_while_drawing(lambda: bake_sky(world)))
     rng = random.Random(a.seed)
     loader.tick(0.92, "simulation")
     import traffic_tuning
@@ -2469,7 +2481,10 @@ def main():
             if font.confirm_quit(True):
                 break
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
-        present.activate(sw, sh)                        # the frame is drawn at the menu resolution and scaled to the window
+        reconstruct = renderer_v2.ENABLED and cfg["reconstruct"] and sim.missions.modal is None
+        present.activate(sw, sh, reconstruct)
+        renderer.jitter = present.jitter
+        renderer.motion = present.motion
         sim.missions.enabled = mpg is None and not a.demo
         if sim.missions.modal is not None:
             if mouse_grab:
@@ -3157,6 +3172,8 @@ def main():
         lod = ppm >= LOD_PPM
         lite_ = ()
         av_ = sim.car if sim.mode == "car" else sim.walker
+        if streamer.building_stream:
+            streamer.building_stream.eye = (cam.position.x, cam.position.y, cam.position.z)
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
@@ -3242,6 +3259,10 @@ def main():
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
             cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered)
+        if renderer_v2.ENABLED:
+            key = (cam.projection, cp_on, sf_on, indoor_, sim.mode)
+            city = None if indoor_ or cp_covered or not street_on else renderer.farview
+            present.reflections.prepare(cam, key, city, sim.clock.dark)
         present.begin(dof_on or renderer_v2.ENABLED)
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
@@ -3299,7 +3320,6 @@ def main():
                                                   searching=getattr(sim.wanted, "state", None) == "search")
             if renderer_v2.ENABLED and hasattr(renderer, "view_projection"):
                 direction = rl.vector3_normalize(rl.vector3_subtract(cam.target, cam.position))
-                key = (cam.projection, cp_on, sf_on, indoor_, sim.mode)
                 present.camera = (renderer.view_projection, renderer._clip, cam.projection == rl.CAMERA_ORTHOGRAPHIC,
                                   rl.Vector3(cam.position.x, cam.position.y, cam.position.z), direction, key,
                                   sim.clock.dark, wx.rain)
@@ -3427,7 +3447,7 @@ def main():
             present.set_dark(sim.clock.dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:
-                guard.run("faces check", faces.verify, present.dest, present.rt.texture.width, present.rt.texture.height)
+                guard.run("faces check", faces.verify, present.dest, sw, sh)
             if _shot_at and _shot_path and time.monotonic() - _t_run0 > _shot_at:     # developer: the composed window frame, once
                 _shot_at = 0.0
                 try:
@@ -3439,7 +3459,7 @@ def main():
                     log("[mp-dev] screenshot failed:\n" + traceback.format_exc())
             insp.end_of_frame_shot()
             if sf_due_:
-                selfie.take(present.rt.texture)         # the world is in the offscreen buffer; the window framebuffer reads black
+                selfie.take(present.resolved or present.rt.texture)         # the world is in the offscreen buffer; the window framebuffer reads black
             t_sw = time.perf_counter()
             rl.end_drawing()
         ft_hist.append(dt_real)
@@ -3551,11 +3571,19 @@ def main():
         renderer.farview.close()
     if night.lm is not None:
         night.lm.close()
+    if streamer.building_stream:
+        streamer.building_stream.worker.shutdown(cancel_futures=True)
+    if getattr(sunshadow, "atlas", None) is not None:
+        sunshadow.atlas.close()
     gl3d.close_lens_textures()
     carwear.close()
     cockpit.close()
+    if present.motion_tex is not None:
+        rl.rl_unload_texture(present.motion_tex.id)
     if present.resolve is not None:
         present.resolve.close()
+    if present.reflections is not None:
+        present.reflections.close()
     surfacepack.close()
     rl.close_window()
     if restart_menu is not None:

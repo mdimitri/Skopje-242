@@ -13,6 +13,7 @@ import pyray as rl
 import raylib as RL
 
 import gl3d
+import renderer_v2
 from lightmap import WIN_VS, WIN_FS, SKIP_MATS, BUILDING_WIN_R
 
 _ORIG_DRAW_MODEL = rl.draw_model
@@ -65,11 +66,20 @@ FADE_FN = """bool farFade(vec2 p, vec4 fade){
 # The same sun, sky light and air as the full meshes (gl3d.BUILD_FS without the close-up detail): the swap keeps its colour,
 # and the far edge sinks into the haze like everything else. Reads the global wp, the world position.
 FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
+#ifdef SK242_V2
+  float shadow=sunShadow(wp,n);
+  float baked=0.52+0.55*max(dot(n,vec3(-0.4494,0.799,-0.3995)),0.0);
+  vec3 base=pow(clamp(c/baked,0.0,1.0),vec3(2.2));
+  vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5);
+  vec3 direct=SUNCOL*0.74*max(dot(n,SUNL),0.0)*clamp(shd.x/0.92,0.0,1.0)*(1.0-shadow);
+  return rainHaze(pow(base*(hemi+direct),vec3(1.0/2.2)),length(wp-wetView));
+#else
   c = relight(c, n, n, 0.88, 0.0);
   c *= mix(1.0, (0.52 + 0.55 * max(dot(n, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(n, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));
   c = rainHaze(golden(c, n, 0.0), length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   return vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
+#endif
 }
 """
 FS = """#version 330
@@ -83,7 +93,21 @@ uniform int glowPass;
 uniform vec3 lightCenter;
 uniform vec4 fade;
 out vec4 finalColor;
-""" + FAR_FN + """void main(){
+""" + FAR_FN + """
+vec3 windowEmission(vec2 uv,float level){
+#ifdef SK242_V2
+    vec3 data=textureLod(texture1,uv,level).rgb;
+    float seed=clamp(data.g/max(data.r,.001),0.,1.);
+    float schedule=hazeInfo.w>0. ? hazeInfo.w : .68;
+    vec3 resolved=roomLight(seed,schedule,data.b>.5)*data.r;
+    // Once several panes share a texel, preserve expected radiant energy.
+    vec3 filtered=vec3(.55,.45,.31)*mix(data.b,data.r,schedule);
+    return mix(resolved,filtered,smoothstep(.15,1.8,level))*min(1.,darkness*1.4);
+#else
+    return textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
+#endif
+}
+void main(){
   vec3 lo = low[building], hi = high[building];
   vec3 ray = normalize(card-eye);
   vec3 inv = 1.0 / mix(vec3(0.000001), ray, greaterThan(abs(ray),vec3(0.000001)));
@@ -115,18 +139,18 @@ out vec4 finalColor;
   vec4 day=textureLod(texture0,uv,level);
   if(day.a < 0.15) discard;
   if(glowPass == 1){
-    vec3 glow=textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
+    vec3 glow=windowEmission(uv,level);
     glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
     finalColor=vec4(glow,1.0);
   }else{
     vec3 n = face == 4 ? vec3(0,1,0) : face < 2 ? vec3(face == 1 ? 1 : -1, 0, 0) : vec3(0, 0, face == 3 ? 1 : -1);
     vec3 surface=farLight(day.rgb/day.a, n);     // divided: the empty texels around the building are black, mips mixed them in as a dark outline
     if(darkness>0.02){
-      vec3 glow=textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
+      vec3 glow=windowEmission(uv,level);
       glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
       // Night.draw applies cityTint after this pass; preserve the former untinted window emission.
 #ifdef SK242_V2
-      glow *= 0.54*transmission(wp);
+      glow *= transmission(wp);
 #endif
       surface += glow/max(cityTint,vec3(0.06));
     }
@@ -181,6 +205,17 @@ class Captures:
         # Unlike the additive runtime pass, black non-window fragments must write
         # depth here so roofs and frames occlude windows on the opposite wall.
         win_fs = WIN_FS.replace("discard;", "{ finalColor=vec4(0.0,0.0,0.0,1.0); return; }")
+        if renderer_v2.ENABLED:
+            win_fs = "#version 330\n" + renderer_v2.shader("surface.glsl") + renderer_v2.shader("opening.glsl") + """
+in vec2 fragTexCoord; in vec3 wp;
+uniform sampler2D texture0; uniform float wglow;
+out vec4 finalColor;
+void main(){
+    vec3 n=normalize(cross(dFdx(wp),dFdy(wp)));
+    float lum=dot(texture(texture0,fragTexCoord).rgb,vec3(.333333));
+    vec3 data=openingData(wp,n,fragTexCoord,lum);
+    finalColor=vec4(wglow>0. ? data : vec3(0.),1.);
+}"""
         self.windows = rl.load_shader_from_memory(WIN_VS, win_fs)
         if not rl.is_shader_valid(self.shader) or not rl.is_shader_valid(self.windows):
             raise RuntimeError("building LOD shaders did not compile")
@@ -210,7 +245,15 @@ class Captures:
         bounds = tuple(rl.ffi.new("float[]", [value for record in records for value in record[index]])
                        for index in (0, 1))
         center = tuple((a + b) * 0.5 for a, b in zip(records[0][0], records[0][1]))
-        return {"records": records, "atlases": atlases, "done": 0, "models": [],
+        if renderer_v2.ENABLED:
+            low = np.min([r[0] for r in records], axis=0)
+            high = np.max([r[1] for r in records], axis=0)
+            center = tuple(((low+high)*.5).tolist())
+            radius = float(np.linalg.norm(high-low)*.5)
+            extent = max(math.dist(r[0], r[1]) for r in records)
+        else:
+            radius = extent = 0.
+        return {"radius": radius, "extent": extent, "records": records, "atlases": atlases, "done": 0, "models": [],
                 "bounds": bounds, "center": center}
 
     def _arrays(self, key, record):
@@ -304,6 +347,8 @@ class Captures:
                 m = gl3d.make_model(pos, uv, np.full((len(pos),4),255,np.uint8))
                 m.materials[0].shader = self.shader
                 gl3d.set_texture(m, group["atlases"][0].texture)
+                if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+                    m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
                 m.materials[0].maps[1].texture = group["atlases"][1].texture
                 group["models"].append(m)
             # Populate fast chunk lookup once every group for this chunk has models
@@ -384,7 +429,7 @@ class Captures:
         v3[0], v3[1], v3[2] = city_tint
         rl.set_shader_value(self.shader, self.loc["cityTint"], v3, rl.SHADER_UNIFORM_VEC3)
 
-    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE, manage_cull=True, city_tint=(1.0, 1.0, 1.0)):
+    def draw(self, key, cam, dark, glow=False, sprite_distance=SPRITE_DISTANCE, manage_cull=True, city_tint=(1.0, 1.0, 1.0), fr=None):
         groups = self._chunk_groups.get(key)
         if groups is None:
             records = self._lod_map.get(key)
@@ -415,7 +460,16 @@ class Captures:
             nrec = len(g["records"])
             lo_b, hi_b = g["bounds"]
             cx, cy, cz = g["center"]
-            sprite = 1 if (cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 >= sd2 else 0
+            d2 = (cx-ex)**2 + (cy-ey)**2 + (cz-ez)**2
+            if fr is not None and renderer_v2.ENABLED:
+                if not fr.sphere(cx, cy, cz, g["radius"]):
+                    continue
+                # A large building's bounding card can waste more fragments than its prism.
+                switch = max(sprite_distance*.62, min(sprite_distance*1.6, g["extent"]*fr.lod_fpx/96.))
+                threshold = switch*(.91 if g.get("sprite") else 1.09) + g["radius"]
+                sprite = g["sprite"] = int(d2 >= threshold*threshold)
+            else:
+                sprite = int(d2 >= sd2)
             m = g["models"][sprite]
             if direct:
                 set_v(sh, loc_lo, lo_b, u_vec3, nrec)

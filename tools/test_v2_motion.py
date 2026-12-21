@@ -1,0 +1,70 @@
+"""Numerical GPU check of second attachment, pose reset, upsampling and resize."""
+import os
+from pathlib import Path
+import sys
+import numpy as np
+import pyray as rl
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
+os.environ["SK242_RENDERER"]="v2"
+import gl3d
+import present
+
+
+def sample(texture):
+    img=rl.load_image_from_texture(texture)
+    try:
+        assert img.format==rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+        buf=rl.ffi.buffer(img.data,img.width*img.height*8)
+        return np.frombuffer(buf,np.float16).reshape(img.height,img.width,4)[img.height//2,img.width//2].copy()
+    finally:
+        rl.unload_image(img)
+
+
+def check():
+    p=present.Present()
+    v=rl.Vector3
+    cam=rl.Camera3D(v(0,0,5),v(0,0,0),v(0,1,0),60,0)
+    model=gl3d.make_model([(-4,-3,0),(4,-3,0),(0,4,0)],np.zeros((3,2)),np.full((3,4),255))
+    gl3d.object_detail(model,"character")
+    for frame in range(4):
+        p.activate(240,150,frame<3)
+        rl.begin_drawing()
+        p.begin(True)
+        assert p.ui.texture.width==240
+        assert p.rt.texture.width==(160 if frame<3 else 240)
+        rl.rl_set_clip_planes(.2,100.)
+        rl.begin_mode_3d(cam)
+        vp=rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
+        p.motion.begin(vp)
+        transform=rl.matrix_translate(-1 if frame==0 else 0,0,0)
+        p.motion.draw(model.meshes[0],model.materials[0],transform,"car",frame>=2)
+        rl.end_mode_3d()
+        p.camera=(vp,(.2,100.),False,cam.position,v(0,0,-1),0,0.,0.)
+        p.ui_layer()
+        p.end(False,False)
+        rl.end_drawing()
+        motion=sample(p.motion_tex)
+        print(frame,motion)
+        if frame==1:
+            np.testing.assert_allclose(motion,[.392,.5,5.,1.],atol=.01)
+        else:
+            assert motion[2]<0
+        assert p.resolved.width==240 and p.resolved.height==150
+        assert abs(float(sample(p.resolved)[3])-5.)<.1
+    gl3d.free_model(model)
+    p.resolve.close()
+    rl.rl_unload_texture(p.motion_tex.id)
+    rl.rl_unload_texture(p.depth)
+    rl.unload_render_texture(p.ui)
+    rl.unload_render_texture(p.rt)
+    print("PASS motion and reconstruction")
+
+
+if __name__=="__main__":
+    rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+    rl.init_window(320,180,"V2 motion")
+    try:
+        check()
+    finally:
+        rl.close_window()

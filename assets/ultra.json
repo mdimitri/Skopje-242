@@ -8,6 +8,14 @@
       "sha256": "1c27684e60990ed7e2d463aa5a8dd5b27d9276de99edd72b238c8ed1d2c48d4e",
       "size": 516460
     },
+    "osm_1038376031_Goce_Stojcevski_Ambarce_11": {
+      "bytes": 1508552,
+      "glb": "a82c8390895a936c40a5620e42084a08cebe1650537fc3802da08d1b42294e8e",
+      "manifest": "eb0c404ed7dc1731241289fcb9447a513ddda6a2360f7e823f109511c94af4e9",
+      "metadata": 2162,
+      "sha256": "fa7da1dfdee580913afd26cc534b5f4e8a58652d84855f3373e79b903b5377e2",
+      "size": 123115
+    },
     "osm_1112331820_Three_Holy_Hierarchs": {
       "bytes": 2362476,
       "glb": "7c404b30dfd8b11d0609666a0a8ab9a132b0c4d4478ba7e64c2c9e77ddaf309e",
@@ -199,6 +207,118 @@
       "metadata": 2333,
       "sha256": "405d4ca11d808050e358c7ebc93a9417ce4af5912b637af8afe468d55d7cd445",
       "size": 152937
+    },
+    "osm_120635003_Vidoe_Smilevski_Bato_10": {
+      "bytes": 4209624,
+      "glb": "51171907a0c350b03e3c7c78056001e03a88b45c0d5e056d530afd0a9c2454f2",
+      "manifest": "c3f0cad183883d71706f96c5e0df825bc6a37e79f63bffcd2568d17815d0b7b8",
+      "metadata": 2148,
+      "sha256": "18d3866f88aa4bf56514342a34a584c0f681de11889ea1ca6565eb5c21bb5b29",
+      "size": 321957
+    },
+    "osm_120635005_Vidoe_Smilevski_Bato_16": {
+      "bytes": 4178488,
+      "glb": "2dcd7190b64d2b8f2164549a85fa7b90033fb42d52097dcf5048a81e2410f4ed",
+      "manifest": "7c9a3e631fb2d5f5d8391a38bf4329d3863e725dd5fc7156dfc9f44b4fee7091",
+      "metadata": 2153,
+      "sha256": "bcc346fe3544f7a0023d2b1c59aad663a7cfa9addfa63c6f4f9bd2e58a74b46d",
+      "size": 318749
+    },
+    "osm_120635006_Vidoe_Smilevski_Bato_30": {
+      "bytes": 1897968,
+      "glb": "bfbda44e47fc2996f9e2384c02a14ed50310b7ea8711b6546f57b900e240ed1b",
+      "manifest": "14cc69ec42844edeeecae719b8242f733f17c0e2ab2dfb7f66494854bcc0502d",
+      "metadata": 2143,
+      "sha256": "aa60da06416b2b10f9b3f45375509deda926c8d14e8614b8c8f689ae240c7d1a",
+      "size": 163021
+    },
+    "osm_120635008_Vidoe_Smilevski_Bato_14": {
+      "bytes": 1140320,
+      "glb": "a22533e43cf1cd0d10bd3bfcfcbac8481d3124f68998d157d47505d6d76f9c48",
+      "manifest": "86697148fd79b634aaf66160c809be70c1240e5dcb95b3cedfc6417fe19330d4",
+      "metadata": 3496,
+      "sha256": "9865a7ed2564fc37f2305858010d82fb30a921ad10a30249f89d964d9eefc751",
+      "size": 99457
+    },
+    "osm_120635010_Vidoe_Smilevski_Bato_8B": {
+      "bytes": 1175980,
+      "glb": "64292c6a711ac8682e9d618b78ae8ec8a621afa1336326648d1820933937de24",
+      "manifest": "3860f8594f4779d4177e058c5dfddcf1deff3e6c6c498ee13e3ba5b2eed1659a",
+      "metadata": 2153,
+      "sha256": "8cccef05b99e51e8ad525a9e661764afac6afc43ba776e6b7277980f9d59d5fb",
+      "size": 96248
+    },
+    "osm_120635012_Vidoe_Smilevski_Bato_12": {
+      "bytes": 4189060,
+      "glb": "b596e49413f4de615248c5d738a689d53f0a4b0c85e18bc97abd376547d5e258",
+      "manifest": "331a3ef02d9e0268a2295e2d48fd6d17c47d7ec3f137357be58c18152a62768f",
+      "metadata": 2150,
+      "sha256": "089de6d123a3db70c0d808f4eaf64392a819e20a55346ecb6651081a428c9558",
+      "size": 319361
+    },
+    "osm_120635013_Vidoe_Smilevski_Bato_14A": {
+      "bytes": 4188876,
+      "glb": "efe28b05f53ecf365db9599fa080265778cd5c5d4d3af6bc29765cafaffefe59",
+      "manifest": "e120402cf8cdc2eece37c96852c1e2ac02270b2fef6dae2fa9a3879ac1dd9628",
+      "metadata": 2153,
+      "sha256": "7c4d06eba1623cec6661b6e399470dcc7cbe92de6d4c2586f35eb9f40a5cfa8f",
+      "size": 319252
+    },
+    "osm_120636364_Bulevar_Vidoe_Smilevski_Bato_2B": {
+      "bytes": 2199364,
+      "glb": "13bec20495c3bde28983772b5f6f51cb97df1369be29a290692e9e57219c4b4a",
+      "manifest": "0f46a5eb67428d31d060a94082566b2c8e72b53afba09bc1b6a3c9942d2e004e",
+      "metadata": 2181,
+      "sha256": "3de261c6d7b700f0dfd0c1fbf84484934919fb1f74c5379539096006354f6507",
+      "size": 175387
+    },
+    "osm_120636366_Vidoe_Smilevski_Bato_42": {
+      "bytes": 1054236,
+      "glb": "9ea0a2b3dc221b72fc37a21249c39f3ec57e5c2f23684f9efb2533ffdd58630c",
+      "manifest": "e7643b434d2ec0c325e1759a817bc94b8f9b0895ec709e57432ca8d7d433bdf7",
+      "metadata": 2143,
+      "sha256": "2d701070ba7cb6f1755c1847b3e877d0a9b3f8a4d6ece2320ced3ca2f5c616a1",
+      "size": 89348
+    },
+    "osm_120636369_Bulevar_Vidoe_Smilevski_Bato_6_Retail": {
+      "bytes": 1299356,
+      "glb": "801d1da057fad79e03ae6fdb133af88ce295315da3c85e921c6ef6cd85ba197a",
+      "manifest": "1d2580dfb6ccdbfee6080cdbeb93d0f2bd93b6d18f421cc178e8842ecf4b607f",
+      "metadata": 2374,
+      "sha256": "b7a67cee945420527825a5a6aacbe2a758be7a9b8438c4914dd0bea0373d3ba8",
+      "size": 104142
+    },
+    "osm_120636370_Vidoe_Smilevski_Bato_40": {
+      "bytes": 2282248,
+      "glb": "bb1e990dbb7fefa2dd914da0a883eb45ba034ca588149f049e05b7fc47f36dec",
+      "manifest": "4aa10714120f3de6298521643f7c084312c0ab045a80bc103fc3a39435e56209",
+      "metadata": 2147,
+      "sha256": "507351e64647c625638f89b5dd96bfb862f5dd424f56c673dee9e7f19c84315a",
+      "size": 179781
+    },
+    "osm_120636374_Vidoe_Smilevski_Bato_34": {
+      "bytes": 943248,
+      "glb": "c409581889950c4ba8c41665aa5f7e92c0f3f1d96bb38261d2a5ad1b9fd6108d",
+      "manifest": "ba8462a181b41c32f417ba59733a72aed4be9631ec04f86463934eb46c3fc308",
+      "metadata": 2147,
+      "sha256": "4337a0ee1d6d38c77fabd2b44cd4d0707178ed20b3d4c623f20c88c25952df96",
+      "size": 80168
+    },
+    "osm_120636376_Bulevar_Vidoe_Smilevski_Bato_32": {
+      "bytes": 945884,
+      "glb": "cb1fabbc7845beba7fde613dcd904c8482dea85ba5d63d1b75dfe3f38c7a5f81",
+      "manifest": "0641dc793dcab2ee562ea15fb72983b3932b668c30d546d2fc8a562a4feabfa1",
+      "metadata": 2175,
+      "sha256": "773d8d3dd3934383e9475dcd2a77564db2cc09289800b43b9ee3c7a7a1daabe4",
+      "size": 80386
+    },
+    "osm_120636377_Vidoe_Smilevski_Bato_44": {
+      "bytes": 1096876,
+      "glb": "d282960b1e66458281cc7905470a438757463883a3605dd5dbb60ba4b4fe89fb",
+      "manifest": "70bec36ca8b797fb38036c5fc150de638a45bec3883c6561887547103fe117ae",
+      "metadata": 2151,
+      "sha256": "9aeb0298f133058f2e18663a471282951ac875e7736e16f59ed5d40c8de7ce39",
+      "size": 91386
     },
     "osm_1239177963_Franjo_Kluz_3": {
       "bytes": 3438064,
@@ -1112,6 +1232,54 @@
       "sha256": "8cec0dac0692c76b7d83376b8905c71b2796b15f524690635899075a186bbebf",
       "size": 55690
     },
+    "osm_1388732916_Bato_6_8_Retail_Connector_1388732916": {
+      "bytes": 134820,
+      "glb": "955170b41530468aaf1d6d26d6db4f413440874703d0294c2974cbbdb6326072",
+      "manifest": "7135701a2a91456027f7c297d44d15af50fb280eb9f64ad971c3a77e676dcd4b",
+      "metadata": 2202,
+      "sha256": "5aa48769d4040b8563a00e88ea591633dc7d433e62205bec2a8adcf80a33312a",
+      "size": 14734
+    },
+    "osm_1388737730_Reonski_Centar_Juzen_1388737730": {
+      "bytes": 1364724,
+      "glb": "c03cd4b6423f22015654eb3b1b0a09ecdacb1731e6a308703ed1d1c222169ec0",
+      "manifest": "2de467e2285f5b42f0fa3d4a3083cfd90ae93428e4878bbb2b034a9cfadccd20",
+      "metadata": 2184,
+      "sha256": "885be9a2804c38a61d356e9b23bdd5c333552fb06c568f77c1b9984f67710e10",
+      "size": 112321
+    },
+    "osm_1388756834_Industrial_Shed_1388756834": {
+      "bytes": 74300,
+      "glb": "0301aadc09ef6402cd76087f0ade6a3e030616a6a10a7bde817026dd1bc6f6d1",
+      "manifest": "a6c9ea9e218703608fdddfd08c85756f36e2b84606ffd561823d623989f38e62",
+      "metadata": 2158,
+      "sha256": "fef9afa07126fcb4611da4c1c1fc7f098c430f86af22dd58476afbeb41a7d025",
+      "size": 9357
+    },
+    "osm_1388756835_Industrial_Shed_1388756835": {
+      "bytes": 126504,
+      "glb": "dadebd56e702e7b26279a19ce022c598ae9c0e1a0eee0132ca186ea32a739adf",
+      "manifest": "610e8bfaaf8f4687d5950c91fb36afa05f1153e58e1ca53a0cc746037f9e39bf",
+      "metadata": 2322,
+      "sha256": "53be991c5445315af6732909266ca327f037f28d20cf7ca2dc6a26ecdcbc3988",
+      "size": 14743
+    },
+    "osm_1388763301_Utility_Kiosk_1388763301": {
+      "bytes": 72412,
+      "glb": "5ff0da0295bb060651b137ff34f26b63545fc1fb35fc17d3ece4597c0b6ffeec",
+      "manifest": "b6a658c3847ae25432b09639fd8b6f504bc247ba76e534b7f339c3dbddebdab9",
+      "metadata": 2149,
+      "sha256": "8a623ae4622cdff43357285a35f9e76054ba8b2eec9bf14e39e204520d4a8fef",
+      "size": 9216
+    },
+    "osm_1390219181_Football_Pitch_Pavilion_1390219181": {
+      "bytes": 82756,
+      "glb": "b039161523ebd1ac7d62c43abd48b6ad3699e4b72e6e19ef8a1cf9ed96347bda",
+      "manifest": "dc826b22ee176f8bb58395a9d114b4f69956d99eeac1ca2d074e739250cb4d29",
+      "metadata": 2185,
+      "sha256": "80fc37b8199b94ef7db651fb7e863172f7468ff337d595ef066a0774b9e38211",
+      "size": 10285
+    },
     "osm_1414503893_Neighbourhood_annex": {
       "bytes": 85040,
       "glb": "a72c4cebc6c981dbaa60888f445820306e35d54049a605d46df1a0de5027d4b1",
@@ -1376,6 +1544,14 @@
       "sha256": "55b6ed7f1646895999f8a05854fdea66ca8beaa43e8a04ebfffe14a6539ba1ca",
       "size": 174924
     },
+    "osm_189887860_Bulevar_Vidoe_Smilevski_Bato_10A": {
+      "bytes": 1461388,
+      "glb": "6b05a066df4c3d4ef4614b258cd13d028ecece3ddb541f5ba7cb63edc0de1d2d",
+      "manifest": "dfc3d69c895ec9e6ff7a8fabfc7765ae99a181ca220b2bbd2f482f687e12bee6",
+      "metadata": 2520,
+      "sha256": "240bd8946abded1bed5313577b2bd58c60b8edd723c6d6c6d75081262411292f",
+      "size": 128318
+    },
     "osm_189887862_Retail_centre_189887862": {
       "bytes": 9646104,
       "glb": "6ec9b28634799a691d8f7f307ec11cfc4f266d5513dfed48ced2b9a7548c3afa",
@@ -1544,6 +1720,46 @@
       "sha256": "7a03baa928c168816bcc11e44ccda916be559382e3282d35c70514873850d475",
       "size": 269943
     },
+    "osm_284468240_ATOM_Industrial_Complex_284468240": {
+      "bytes": 575668,
+      "glb": "c47d3b6f2a3ed2801eac0e0484564c802c5c7b6ac08b676f860beb2aafe6f402",
+      "manifest": "ed7ec8c63641b50b63ad91c0cab047684e7cb6b38a849b9645cc268a9c607a7b",
+      "metadata": 2182,
+      "sha256": "8ca6ad6f0d70b062270b8f5058f24db7630bc5a492d548ce5e3152968bc2b9fb",
+      "size": 51113
+    },
+    "osm_284468241_Vidoe_Smilevski_Bato_38": {
+      "bytes": 1054200,
+      "glb": "dab249a8a914c79270ec68f289dc8aba57df397628351351763469f4d42b1f9c",
+      "manifest": "97a51265e89b66a72a6ca2809b4c82043ebac90d85e5b260850bda91dc38cda7",
+      "metadata": 2147,
+      "sha256": "db9f39698604e1ecdea03490c741e81948c5921d5c77e7fc6b02edf0b41edca8",
+      "size": 89321
+    },
+    "osm_284468242_Bulevar_Vidoe_Smilevski_Bato_46": {
+      "bytes": 1054084,
+      "glb": "26d9492cb5dcef95c7e3ae4cdd7e9334b94051e4c34bdd2cd97b7ccd53524786",
+      "manifest": "7f8ef780b7d764f35775c984d8350069ff61467a74bb5077b793ec67edca57d2",
+      "metadata": 2175,
+      "sha256": "a4ce4c89015a2162a5ebee7662d3c18d54619330d5f221ad7ea6f675590fa775",
+      "size": 89261
+    },
+    "osm_284468243_Vidoe_Smilevski_Bato_50": {
+      "bytes": 1054180,
+      "glb": "4103ec571de5deb9d1e902036e4c7eab583c917e1ddabb3ef0227c8a741b9668",
+      "manifest": "a36fb974cb81f279833a1778417d7649ed55997a3580ba9c29f9b8a2f2c451e8",
+      "metadata": 2148,
+      "sha256": "98d1ec10e0746e0447dcbdfb52376a3ab37fb39cdbe0e032777b9d57fb23723f",
+      "size": 89289
+    },
+    "osm_284468244_Bulevar_Vidoe_Smilevski_Bato_8A": {
+      "bytes": 1208932,
+      "glb": "20eb72a3c0d8d695b5c7364e58378eb572ecbd3c9882768dcb3c8135da2b9c18",
+      "manifest": "6389fc74fa4117fecb81ad07de4ca40985809f1cb440af405dcd782e9900bd4e",
+      "metadata": 2186,
+      "sha256": "9ed88ef6b60d4d59da83072f1482b35e4cb75ad48354c74cf35c108ba51bd30e",
+      "size": 97918
+    },
     "osm_284468247_Police_station": {
       "bytes": 849408,
       "glb": "e31887e829f7eadb5321880cf9727079b84bd983bfbd9add77f8cda9502844cc",
@@ -1559,6 +1775,14 @@
       "metadata": 2558,
       "sha256": "7df3a85462ad543f9a15cd0aca348cb7951b120ce69a4e1f8b58d80ebd6fc993",
       "size": 93564
+    },
+    "osm_284497911_Reonski_Centar_Commercial_Hall_284497911": {
+      "bytes": 911324,
+      "glb": "65495d32295b0010694e792948a3e7b539d61c017d081a218b58013d5d63ff54",
+      "manifest": "66ec1d250119c1317fe5f140b793068f00b8d2e2f5aa5530abc51a382a8e7267",
+      "metadata": 2550,
+      "sha256": "378f2cfac59c83e620ae54314dadbc38e03d44d1e90890246553a6c203b3919b",
+      "size": 79811
     },
     "osm_284497916_Jane_Sandanski_32a_partial": {
       "bytes": 1212024,
@@ -1607,6 +1831,78 @@
       "metadata": 2124,
       "sha256": "9c3065c8671918d1b6a1ee0d3cddd09d09fe79aed97ddfd8ed45849da5314a2c",
       "size": 153909
+    },
+    "osm_284497937_Goce_Stojcevski_Ambarce_7": {
+      "bytes": 843680,
+      "glb": "3deebde01991eaf01a0739833aba8ebaa7b8461bf0ba7c71c4d7072d55e8cdf6",
+      "manifest": "8f0b10d0b854c12e37cbd20a36ef25795bb4799a70f7a9d94cce71ca6c79a182",
+      "metadata": 2158,
+      "sha256": "0ad76d645caa57d8641a99812ba2eb9f2d82bbd3d40dffe4dd7fd38501a9488b",
+      "size": 71282
+    },
+    "osm_284497938_Novo_Planirana_5b_Kindergarten": {
+      "bytes": 1142944,
+      "glb": "3220da46ec2eb582d416d395642b3056ccffb09ca2f1541cf96ae95e353702b5",
+      "manifest": "409f33ef040c3b0c4047264a6743908f950d2234a4907851aaf78b680a6e68fd",
+      "metadata": 3188,
+      "sha256": "5068db3a6412cf08f968ac7e50945ae5f433b5d8edc393098b6132d8e1777687",
+      "size": 95364
+    },
+    "osm_284497940_Bulevar_Vidoe_Smilevski_Bato_7": {
+      "bytes": 1684844,
+      "glb": "9db41d143fda9b06927ccd0ebed3ea1f425cab83f4b0206a62dc0e1d9427e01c",
+      "manifest": "993064b59fc783fb770f2a1baf7b82af51b482840e0b23b249e1081a597dc3f9",
+      "metadata": 2174,
+      "sha256": "e2f37b34f3b999803f97afb16cc2f2660ee6f81d967d039f573e2e0f2708567d",
+      "size": 138491
+    },
+    "osm_284497941_Ulica_1613_6": {
+      "bytes": 1425800,
+      "glb": "65e9ce221d59cc6664984b24bc61b337eac06e6ebf035e01da063a2806ed1428",
+      "manifest": "e4ffebeb452cb4679783a75e8da81e37749b6c1f8aff8eeed324edc5353e0f9c",
+      "metadata": 2098,
+      "sha256": "69ab1a83a5b480edd57fae3bafd5b1e6f26802214a9dd6f9caced9ffb96e1fe7",
+      "size": 117032
+    },
+    "osm_284497942_Ulica_1612_5": {
+      "bytes": 1429904,
+      "glb": "d32c46972f99e4fedb698216f8dbf9151d5d85a37ec46990acfe4232eb8597af",
+      "manifest": "124a8bc4aa347f2e6ec2c6261826137295152feefbc48ab76cfdee8c0714f8c3",
+      "metadata": 2107,
+      "sha256": "89cc495752447cec933ba1062d6e21283bfd972e658f7ac5949db5707ec335ad",
+      "size": 117500
+    },
+    "osm_284497943_Ulica_1612_3": {
+      "bytes": 1697636,
+      "glb": "320a3f72627bd686ad9824ad5491a8e250c56086c8b66fefaa163e058d0a831e",
+      "manifest": "03a1d411a7e58e2bca68e9adadc6c4151dec3e33a7be3cc4736dde2076522c19",
+      "metadata": 2273,
+      "sha256": "7710f6f3a3fac21eb11e995a3a7d9bbcc304ea93b09bf7e1e6143d5986cb2835",
+      "size": 138881
+    },
+    "osm_284497944_Ulica_1613_4": {
+      "bytes": 1425700,
+      "glb": "490527be82ca555ee35575d6491c4d57625ba30764927b7450ed0c8eedae9f5f",
+      "manifest": "bb1b825fa0cc9821c3a40b48fd17aab033ec5eafb347226740d1523f5d1d451d",
+      "metadata": 2106,
+      "sha256": "0e2659886500660d87d582d6f1df7337783bc276ec0e2541f514367842add936",
+      "size": 116962
+    },
+    "osm_284497945_Ulica_1613_2": {
+      "bytes": 1694972,
+      "glb": "7c02bbc4f444514cb03263b74d0a6da95c8d4f947fdced2224fcd450d6d52587",
+      "manifest": "f9fdb88aa59b182d7dc6e839804b592fc475aaad02276ebc632aebec950b4b67",
+      "metadata": 2109,
+      "sha256": "9258ab575430bf6cb04f0a265c004e2417a299e52438fb5a5ba7b7d66e0a4151",
+      "size": 138925
+    },
+    "osm_284497946_Ulica_1612_1": {
+      "bytes": 1428464,
+      "glb": "daaff1fe62fa2906d17047cd29d94c60eb44fa7eb42de8a4fd1cb7dc21e7cd4f",
+      "manifest": "899dea100cbc19bfeaf832db6539e2f71251f9669e2e6572bf6f495063cb523c",
+      "metadata": 2106,
+      "sha256": "76f3b2b72bebebcbf1ccd2c5a0bc34c1c586ba1eec400f92999011a41e22dce9",
+      "size": 117264
     },
     "osm_284663562_Venijamin_Macukovski_28": {
       "bytes": 3727640,
@@ -3664,6 +3960,14 @@
       "sha256": "1fef1126d1d1e145395fff94fac4d0dae3e51fda9cc8f89edfecfbf1059efab0",
       "size": 42078
     },
+    "osm_488242717_Crkva_Sveta_Sofija_Aerodrom": {
+      "bytes": 178200,
+      "glb": "c1aa89123bafdfed2ff30c6098bd41e52221daaaa19a081e0ccc139d9bc99e90",
+      "manifest": "fdc81379c79071f45d4fa3f3375e2f113a7cd42fe0d99a14165bcb875f208ac9",
+      "metadata": 2164,
+      "sha256": "ab9ec2ae43faefb4c04fbe46d70c832e234e792bc154e8940c75f20e4fd0bc5b",
+      "size": 19604
+    },
     "osm_488866604_Jane_Sandanski_109": {
       "bytes": 13479064,
       "glb": "45d266687f6f6f519d63275899f3a5e1df60adfba11a96db38201036e7dba2f6",
@@ -4040,6 +4344,46 @@
       "sha256": "689172f3244242f63c6c302fcff4b5d9a309b65191e31a1cbe8f3ecda013632b",
       "size": 355374
     },
+    "osm_664637423_Vidoe_Smilevski_Bato_28": {
+      "bytes": 1891272,
+      "glb": "b58601eb7635102e6442c4e0ae2ff339b139ad68c7c7f45438206c24f9d66e1d",
+      "manifest": "9e746c4e2c13aad4a8a5f8c147a01bc49befcc2fe055a645b3d636da3637b10c",
+      "metadata": 2145,
+      "sha256": "03ebf4498e6e68571d76e5f7f900f4b22f24ebdf464efde2f181715032922d32",
+      "size": 162540
+    },
+    "osm_664637424_Vidoe_Smilevski_Bato_26": {
+      "bytes": 1887176,
+      "glb": "cd513f6d1702443737222ec12d40a2c8cd23c98d84aad3363c7c9ea8083d8923",
+      "manifest": "509e2dd9f29dd5c6e570a3b5736b793d7a12b0bd3283931905eab030c8b625c7",
+      "metadata": 2146,
+      "sha256": "c669fdbe4441e6fe47a717bb1bd24a324f236466b773f57b8a99109f741c4084",
+      "size": 162106
+    },
+    "osm_664637425_Vidoe_Smilevski_Bato_24": {
+      "bytes": 1317612,
+      "glb": "fe031e27a4f4d2dc5b2de8ba8a2da0ef708906421b3390c7f0347d3c11cc8784",
+      "manifest": "b2b5fcd9ada39c1e887092fe2c336fc044f630fbee09e68ab3fac9ed133df9b0",
+      "metadata": 2142,
+      "sha256": "1758d3dd4c967b2deb60f85b27a10dce04eafb3bc14c2910d2083d0ab2cadc6c",
+      "size": 110304
+    },
+    "osm_664637427_Bulevar_Vidoe_Smilevski_Bato_2A": {
+      "bytes": 2199104,
+      "glb": "d943cea10becffcf18a7b449872e1e3db17b823711a9eab39edd5682a88eacf0",
+      "manifest": "0d06ac1040082b6c4c9a6212383194acbdea27aa572a8e54cbb341568efb50fd",
+      "metadata": 2680,
+      "sha256": "05313a15ec2cd03b7df3d93a15c884df1029080e0552a2e8117c700ebaf36293",
+      "size": 175904
+    },
+    "osm_664637428_Blagoj_Popov_4_School": {
+      "bytes": 741212,
+      "glb": "294f012283b034c24ce7fdcc254da5b90f8929cadc89b6b54bab493912cb8855",
+      "manifest": "b9dbc59a8f6d18496503725333cb96804403d3879fb7d62001b2311b5ccb901f",
+      "metadata": 2135,
+      "sha256": "8ebe46100a5bde5e3b9b27a6b7d67e7dbec26b090431dc6ae06693139b6dab61",
+      "size": 64722
+    },
     "osm_669008855_Metodija_Satorov_Sarlo_8": {
       "bytes": 3899956,
       "glb": "24543945091dd811e11f676fc8e5d79b7681afe310511b80abbcf544b70ca19e",
@@ -4328,6 +4672,14 @@
       "sha256": "6db4612e4e5cef3d25810c418c861d06ad6dcf16e7c42328711ad35685d1dbad",
       "size": 34401
     },
+    "osm_956410580_Bulevar_Vidoe_Smilevski_Bato_8_Retail": {
+      "bytes": 1031456,
+      "glb": "afe469cc5aa995704d9ba35532d10acc4a3eb8b6b32eb003d785b3128ca98682",
+      "manifest": "92fa7d6265a0878f18c948e6749c790dcf241cf029d6890a3ffe38e941e8f3b9",
+      "metadata": 2452,
+      "sha256": "453f8d32138861cddd30aea89417b9e0b3b9eb7c62c6ec72eff30ac512c216fa",
+      "size": 84807
+    },
     "osm_958603636_Metodija_Satorov_Sarlo_5A": {
       "bytes": 5766440,
       "glb": "f06ed51fe332b3e7a543c458b309e6c920977117b01c7b38e366e910742418d5",
@@ -4609,5 +4961,5 @@
       "size": 420213
     }
   },
-  "commit": "1cee7ece921e355f442dd524794b212298b70b31"
+  "commit": "6b13174d52198342ee5fcae418e49d929eb5d6fa"
 }

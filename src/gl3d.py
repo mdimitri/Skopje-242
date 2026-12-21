@@ -2921,6 +2921,12 @@ vec4 vehicleWear(vec3 color, vec3 localPos, vec3 localN, float wearSeed){
   return vec4(color, clamp(rough, 0.0, 1.0));
 }
 """
+_DYNAMIC_LIGHT = ("""
+uniform sampler2D texture3;
+uniform mat4 lightVP;
+uniform vec4 shd;
+""" + renderer_v2.shader("shadows.glsl")) if renderer_v2.ENABLED else ""
+
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
 uniform sampler2D texture0;
@@ -2976,9 +2982,19 @@ _OBJECT_ROLES = {name: i for i, name in enumerate(surfacepack.EXPANDED_FAMILIES 
 def _object_fs():
     """OBJECT_FS plus the headlight spots (cars and people catch the beams of other vehicles: gl3d.spotLight)."""
     chunk = BUMP_FN[BUMP_FN.index("uniform vec3 lampTint;"):BUMP_FN.index("// Real street-lamp light")]
-    fs = OBJECT_FS.replace("void main(){", chunk + "void main(){", 1)
+    fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + "void main(){", 1)
+    if renderer_v2.ENABLED:
+        from renderer_v2.motion import outputs
+        fs = outputs(fs)
     tail = "  finalColor = base;\n}"
     k = fs.rindex(tail)
+    if renderer_v2.ENABLED:
+        fs = fs[:k] + """  if(role!=27.) {
+    vec3 normal=normalize(cross(dFdx(wp),dFdy(wp)));
+    base.rgb*=1.0-vec3(.45,.40,.30)*sunShadow(wp,normal);
+  }
+""" + fs[k:]
+        k = fs.rindex(tail)
     return fs[:k] + "  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, normalize(cross(dFdx(wp), dFdy(wp)))); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }\n" + fs[k:]
 
 
@@ -3000,6 +3016,8 @@ def object_detail(model, role, variant=0):
     if _object_shader:
         material = model.materials[0]
         material.shader = _object_shader
+        if renderer_v2.ENABLED and SHADOW_TEX is not None:
+            material.maps[3].texture = SHADOW_TEX
         material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100, 255)
         surfacepack.track(model)
         if role == "vehicle":
@@ -3032,7 +3050,7 @@ uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") if renderer_v2.ENABLED else "") + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + renderer_v2.shader("reflection.glsl") if renderer_v2.ENABLED else "") + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -3104,6 +3122,10 @@ void main(){
     N = bumped;
   }
   if (mat > 2.5) base.rgb *= texture(texture0, lampUV).rgb;
+#ifdef SK242_V2
+  float visibility = 1.0-sunShadow(wp,N);
+  base.rgb*=mix(vec3(.57,.63,.74),vec3(1.),visibility);
+#endif
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
   vec3 V = normalize(viewPos - wp);
@@ -3120,12 +3142,17 @@ void main(){
   } else {
     env = reflectedSky(R);
   }
-#ifndef SK242_V2
+#ifdef SK242_V2
+  env=reflectedScene(env,wp+N*.04,R,mat>1.5 ? .08 : .26+.4*wearRough);
+#else
   if (gloss.z > 0.02) env = env + cityMirror(R, wp) * gloss.z;
 #endif
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
   vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit;
+#ifdef SK242_V2
+  spec *= visibility;
+#endif
   vec3 c;
   if (mat > 2.5) {                                                // clear lens above the photographed reflector
     c = mix(base.rgb, env, clamp(k * (0.04 + 0.56 * fr), 0.0, 0.85)) + spec * k;
@@ -3140,7 +3167,7 @@ void main(){
     float coat = clamp(k*(1.0-wearRough*0.8),0.0,1.0);
     float fresnel = coat*(0.04+0.96*fr);
     float rough = mix(0.23,0.65,wearRough);
-    vec3 glint = directBRDF(vec3(0.0),N,V,lightD,rough,0.0)*lightC*gloss.y;
+    vec3 glint = directBRDF(vec3(0.0),N,V,lightD,rough,0.0)*lightC*gloss.y*visibility;
     vec3 paint = pigment*(1.0-fresnel)*(1.0-0.04*coat);
     vec3 reflection = env*env*fresnel + glint*coat/(1.0+glint*0.65);
     c = pow(max(paint+reflection,vec3(0.0)),vec3(1.0/2.2));
@@ -3172,6 +3199,9 @@ def _car_fs():
                      ("  finalColor = vec4(c, base.a);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, base.a);")):
         assert old in fs
         fs = fs.replace(old, new)
+    if renderer_v2.ENABLED:
+        from renderer_v2.motion import outputs
+        fs = outputs(fs)
     return fs
 
 
@@ -3220,6 +3250,10 @@ def gloss_apply(model, variant=0, textured=False):
         return object_detail(model, "vehicle", variant)
     material = model.materials[0]
     material.shader = _gloss_shader()
+    if renderer_v2.ENABLED and SHADOW_TEX is not None:
+        material.maps[3].texture = SHADOW_TEX
+    if REFLECTION_TEX is not None:
+        material.maps[5].texture = REFLECTION_TEX
     material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(int(variant) % 20, 0, int(variant) % 100, 255)
     surfacepack.track(model)
     carwear.bind(model)
@@ -4047,6 +4081,7 @@ def pickup_model(kind):
 
 
 # ------------------------------------------------------------------ sun state shared by the ground, road and building shaders
+REFLECTION_TEX = None
 SHADOW_TEX = None               # packed-depth texture of the sun's view (set by sunshadow.py); models made later bind it to map 3
 _sun_shaders = []               # (shader, {uniform: location})
 _sun_state = {"L": SUN.copy(), "vp": np.eye(4), "shd": (0.0, 1.0 / 2048, 0.0)}
@@ -4158,6 +4193,8 @@ def _lamp_textures():
 
 def bind_lamp_maps(material):
     """World shaders read the lamp grid from material maps 6 and 10 (call next to the shadow-map binding)."""
+    if REFLECTION_TEX is not None:
+        material.maps[5].texture = REFLECTION_TEX
     if LAMPGRID_ON:
         g, d = _lamp_textures()
         material.maps[6].texture = g
@@ -4215,16 +4252,23 @@ def _sun_push(sh, loc):
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in v]), rl.SHADER_UNIFORM_VEC3)
     if loc["shd"] >= 0:
         k, texel, bias = _sun_state["shd"]
-        rl.set_shader_value(sh, loc["shd"], ffi.new("float[4]", [k, texel, bias, 0.0]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, loc["shd"], ffi.new("float[4]", [k, texel, bias, _sun_state.get("farRadius", 0.)]), rl.SHADER_UNIFORM_VEC4)
+    if renderer_v2.ENABLED:
+        for name in ("nearVP", "farVP"):
+            if loc.get(name, -1) >= 0 and name in _sun_state:
+                rl.set_shader_value_matrix(sh, loc[name], rl.Matrix(*_sun_state[name].ravel().tolist()))
+        if "shadowLamps" in _sun_state:
+            _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4,
+                 [v for lamp in _sun_state["shadowLamps"] for v in lamp], 4)
     if loc["lightVP"] >= 0:
         rl.set_shader_value_matrix(sh, loc["lightVP"], rl.Matrix(*[float(x) for x in _sun_state["vp"].ravel()]))
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
-    for nm, unit in (("texture6", 6), ("texture7", 10)):
+    for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
         if loc[nm] >= 0:
             rl.set_shader_value(sh, loc[nm], ffi.new("int *", unit), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
@@ -4307,6 +4351,9 @@ vec3 spotLight(vec3 p, vec3 n){
   return acc / max(lampTint, vec3(0.06));
 }
 float lampKnee(float a){ return a / (1.0 + 0.4 * a); }          // soft shoulder: the middle under a lamp no longer blasts, the wide tail stays
+#ifdef SK242_V2
+float lampVisibility(vec3 p,vec3 bulb);
+#endif
 // Real street-lamp light: smooth distance falloff and Lambert per pixel, summed over the nearest lamps. Returns a multiplier-1 for the lit colour.
 vec3 lampLight(vec3 p, vec3 n){
   float acc = 0.0;
@@ -4324,6 +4371,9 @@ vec3 lampLight(vec3 p, vec3 n){
         float d2 = dot(d, d), r = L4.w;
         if (d2 >= r * r) continue;
         float f = 1.0 - d2 / (r * r);
+#ifdef SK242_V2
+        f *= sqrt(lampVisibility(p+n*0.04,L4.xyz));
+#endif
         acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
       }
       return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
@@ -4336,6 +4386,9 @@ vec3 lampLight(vec3 p, vec3 n){
     float d2 = dot(d, d), r = lampP[i].w;
     if (d2 >= r * r) continue;
     float f = 1.0 - d2 / (r * r);
+#ifdef SK242_V2
+    f *= sqrt(lampVisibility(p+n*0.04,lampP[i].xyz));
+#endif
     acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
   }
   return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
@@ -4355,6 +4408,9 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
     float L2 = dot(d, d); if (L2 > 2500.0) continue;
     vec3 e = d * inversesqrt(L2) - R;
     float g = exp(-(dot(e, lat) * dot(e, lat)) / (sl * sl) - (e.y * e.y) / (sv * sv));
+#ifdef SK242_V2
+    if(g>0.005) g*=lampVisibility(p,lampP[i].xyz);
+#endif
     acc += vec3(1.0, 0.72, 0.4) * g * (1.0 - L2 / 2500.0) * 0.9;
   }
   int cc = int(lampInfo.w);
@@ -4386,6 +4442,9 @@ vec3 lampPool(vec3 p, vec3 n, float rough){
     float d2 = dot(d, d), r = lampP[i].w;
     if (d2 >= r * r) continue;
     float f = 1.0 - d2 / (r * r);
+#ifdef SK242_V2
+    f *= sqrt(lampVisibility(p+n*0.04,lampP[i].xyz));
+#endif
     vec3 L = d * inversesqrt(d2 + 0.01);
     acc += f * f * f * f * (0.35 + 0.65 * max(dot(n, L), 0.0));
     // glint of the lamp on the bumped surface (relief and wetness make it sharper): Blinn-Phong with the lamp's own falloff
@@ -4403,6 +4462,9 @@ vec3 bumpN(vec3 p, vec3 n, float h, float strength){
   return normalize(abs(det) * n - strength * g);
 }
 // real-time sun shadow: 0 = lit ... shd.x = fully shadowed. Surfaces turned away from the sun keep their baked shading.
+#ifdef SK242_V2
+""" + (renderer_v2.shader("shadows.glsl") if renderer_v2.ENABLED else "") + """
+#else
 float sunShadow(vec3 p, vec3 n){
   float nl = dot(n, SUNL);
   float k = smoothstep(0.02, 0.15, nl);
@@ -4418,6 +4480,7 @@ float sunShadow(vec3 p, vec3 n){
   float occ = dot(vec4(lessThan(d, vec4(z))), vec4(0.25));
   return shd.x * edge * k * occ;
 }
+#endif
 // How much of the sky's ambient light is left: half of it while the sun is low (long, dark shadows), three quarters at midday, all of it at night
 // (where the night pass and the lamps take over).
 float ambK(){
@@ -4571,7 +4634,7 @@ vec3 rainHaze(vec3 c, float dist) {
 #endif
 """
 if renderer_v2.ENABLED:
-    BUMP_FN += renderer_v2.shader("air.glsl")
+    BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("air.glsl")
 DETAIL_FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform sampler2D texture2; uniform vec4 colDiffuse; uniform float time;
@@ -4745,7 +4808,10 @@ void main(){
     }
     vec3 deepCol = mix(vec3(0.11, 0.21, 0.24), vec3(0.03, 0.05, 0.09), dkW);
     vec3 shallowCol = mix(vec3(0.22, 0.30, 0.26), vec3(0.06, 0.09, 0.13), dkW);
-    float bankEdge = smoothstep(0.96, 0.25, wet);
+#ifdef SK242_V2
+    skyRefl = reflectedScene(skyRefl,wp+Nw*.06,Rw,.24);
+#endif
+    float bankEdge = 1.0-smoothstep(0.25, 0.96, wet);
     vec3 waterCol = mix(deepCol, shallowCol, bankEdge);
     float sunRefl = max(dot(Rw, SUNL), 0.0);                                           // the sun's glow and aureole mirror in the water like in the new sky
     skyRefl += SUNCOL * (pow(sunRefl, 10.0) * 0.30 + pow(sunRefl, 90.0) * 0.9) * (1.0 - dkW);
@@ -4817,7 +4883,11 @@ void main(){
       rough = mix(rough, 0.02, rainPuddle);
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
+#ifdef SK242_V2
+    c = mix(groundLight(c,n0,nb,rough),c,wet);
+#else
     c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
+#endif
     c = nightGreen(c, grass * (1.0 - wet));
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
@@ -4827,7 +4897,9 @@ void main(){
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
+#ifndef SK242_V2
   { float _s = sunShadow(wp, geoN(wp)); c = golden(shade(c, _s), geoN(wp), _s); }
+#endif
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
@@ -4933,7 +5005,11 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       float paint = flat_ * (1.0 - road) * (1.0 - sw) * (1.0 - grass);
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
     }
+#ifdef SK242_V2
+    c = groundLight(c,nrm,nb,rough);
+#else
     c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
+#endif
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
@@ -4942,7 +5018,9 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
+#ifndef SK242_V2
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
+#endif
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
@@ -5043,7 +5121,7 @@ void main(){
   finalColor = vec4(c, 1.0);
 }"""
 if renderer_v2.ENABLED:
-    BUILD_FS = _BUILD_HEADER + renderer_v2.shader("surface.glsl") + renderer_v2.shader("facade.glsl")
+    BUILD_FS = _BUILD_HEADER + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
 _bld = None
 
 

@@ -61,11 +61,21 @@ between a ground vehicle and helicopter updates the ranges without rebuilding
 captures. `FarView` forwards the same sprite threshold to the day and window
 passes. The same 2600 m window-light fade is retained across both views.
 
-In the default V2 path, near window emission is part of the facade shader.
-Far captures still use the legacy window atlas, attenuated with V2 air.
-`tools/v2/cook.py` writes optional reduced corner indices keyed by the Ultra
-cache stamp. Only `bake.Streamer._mesh_data` selects those visual copies.
-The original spans and world geometry still feed captures, stairs and physics.
+V2 adjusts the capture switch using the projected group size, hysteresis and
+a conservative group bounding sphere. Near and captured windows share
+`renderer_v2/shaders/opening.glsl`. Captures encode the opening seed and
+fixture together with coverage for filtered emission. `FarView` keeps footprint
+meshes resident, including merged 3×3 tiles. It selects a parent or its
+children to avoid double drawing. These roots also supply probe and shadow geometry.
+
+`renderer_v2/streaming.py` selects each installed Ultra addition in material
+17 by 3D distance to its box. At 42, 96 and 168 m, cross 8 m beyond each
+threshold to reduce detail and 4 m inside to restore it. Selection starts
+before upload when the camera is available. One worker prepares replacements
+while the old model stays visible. `SK242_BUILDING_TIER` pins a diagnostic tier.
+`tools/v2/cook.py` can prebuild corner lookups. `renderer_v2/pages.py` also
+builds missing lookups from installed sources. Only `bake.Streamer._mesh_data`
+uses those reduced copies. Captures, stairs and physics use original spans.
 
 `python tools/test_building_lod.py` runs a hidden real-OpenGL regression. It checks
 multiple building spans/atlas rows, emission versus roof occlusion, prism/sprite

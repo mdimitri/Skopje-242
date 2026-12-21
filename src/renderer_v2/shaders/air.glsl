@@ -1,18 +1,42 @@
+// Average exponential density over the entire sight line. The horizontal limit
+// is continuous and the result is symmetric when the camera and point swap.
+vec3 opticalDepth(vec3 p) {
+    float path=max(0.,length(p-wetView)-5.);
+    vec2 h=max(vec2(0.),vec2(wetView.y,p.y)-8.)*.008;
+    float delta=abs(h.y-h.x);
+    float density=exp(-min(h.x,h.y))*(delta<.002 ? 1.-.5*delta : (1.-exp(-delta))/delta);
+    vec3 clear=vec3(.00022,.00036,.00060)+vec3(.00046*density);
+    vec3 aerosol=vec3(.00255,.00263,.00276)*hazeInfo.x*density;
+    return path*(clear*(1.-.58*hazeInfo.z)+aerosol+vec3(.00115*hazeInfo.y));
+}
+
 float transmission(vec3 p) {
-    float path = max(0.0, length(p-wetView)-12.0);
-    float height = max(0.0, (wetView.y+p.y)*0.5-8.0);
-    float basin = exp(-height*0.008);
-    float extinction = (0.0004+0.00046*basin)*(1.0-0.58*hazeInfo.z)
-                     + 0.0026*hazeInfo.x*basin + 0.00115*hazeInfo.y;
-    return exp(-path*extinction);
+    return exp(-opticalDepth(p).g);
 }
 
 vec3 rainHaze(vec3 c, float dist) {
-    vec3 dir = (wp-wetView)/max(0.001,dist);
-    float sun = pow(max(dot(dir,SUNL),0.0),8.0)*(1.0-hazeInfo.z)*(1.0-hazeInfo.y);
-    vec3 air = mix(wetSkyH, SUNCOL, 0.36*sun);
-    air = mix(air,vec3(0.53,0.48,0.43),min(0.55,hazeInfo.x*0.24)*(1.0-hazeInfo.z));
-    return mix(air,c,transmission(wp));
+    vec3 dir=(wp-wetView)/max(.001,dist);
+    float mu=clamp(dot(dir,SUNL),-1.,1.);
+    float g=mix(.72,.58,hazeInfo.y);
+    float mie=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
+    float rayleigh=.75*(1.+mu*mu);
+    float daylight=(1.-hazeInfo.z)*(1.-hazeInfo.y);
+    vec3 air=mix(wetSkyH,wetSkyZ,sqrt(max(dir.y,0.))*.44);
+    air*=.91+.09*rayleigh;
+    air=mix(air,vec3(.53,.48,.43),min(.55,hazeInfo.x*.24)*(1.-hazeInfo.z));
+    air+=SUNCOL*(mie/(10.+mie))*.45*daylight;
+    return mix(air,c,exp(-opticalDepth(wp)));
+}
+
+vec3 groundLight(vec3 c,vec3 geo,vec3 normal,float rough) {
+    vec3 base=pow(max(c,vec3(0.)),vec3(2.2));
+    vec3 view=normalize(wetView-wp);
+    float sun=clamp(shd.x/.92,0.,1.)*(1.-sunShadow(wp,geo));
+    vec3 ambient=mix(vec3(.32,.27,.22),vec3(.51,.58,.72),normal.y*.5+.5);
+    ambient*=ambientField(wp,normal);
+    vec3 direct=directBRDF(base,normal,view,SUNL,max(.32,rough),0.)*SUNCOL*2.35*sun;
+    // Keep headlamps, emissive lighting and reflected sky out of the sun occlusion.
+    return pow(max(base*ambient+direct/(1.+direct*.32),vec3(0.)),vec3(1./2.2));
 }
 
 vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
@@ -23,6 +47,7 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
     env *= mix(0.16,1.0,smoothstep(-0.15,0.12,R.y));
     float wet=clamp(specK*fade,0.0,1.0);
     float strength=mix(0.24,0.91,puddle)*wet;
+    if(strength>.08 && lampInfo.z>.5) env=reflectedScene(env,p+n*.045,R,.38-.27*puddle);
     vec3 light=vec3(0.0);
     if(wetInfo.z>0.02) light=lampGlint(p,R,1.0-0.74*puddle);
     return mix(c,env,sqrt(F)*strength)+light*strength*(0.14+0.38*F);

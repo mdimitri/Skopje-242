@@ -581,7 +581,7 @@ Each milestone ends in a runnable fixture, paired images, a timing ledger and a 
 
 ## 14. Build record
 
-**What runs today.** The default V2 game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
+**Initial integration through a55113f1.** See §14.2 for subsequent changes. The default V2 game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
 
 | V1 night rain | V2 game night rain |
 |---|---|
@@ -637,3 +637,17 @@ Each cell gives mean / 95th percentile in milliseconds per frame. Lower is bette
 Only clear overhead met 16.67 ms at p95 in either build. A 398.4 ms V2 overhead hitch included 386.9 ms in transit simulation. Keep that event in the end-to-end measurement. Use GPU timestamps before attributing the difference to shading. The desktop had other activity during testing, including report preparation. Small differences require repeated matched trials. Neither sustained 35 W nor physical 4K output has been verified. The V2 default is a subsequent rollout decision. The performance gate remains open.
 
 Reproduce with `tools/v2/compare.py --frames 180 --warm 120` and repeat with `--weather rain --hour 23`. Save each run directory before reusing a tag. Use `--repeat 3` for a new comparison with alternating order.
+
+### 14.2 City lighting and streaming
+
+This revision supersedes the integration table above. V2 remains the startup default. Дебаг → Рендерер changes the next launch. Native resolution remains the default. Временска реконструкција (V2) under Графика renders each world dimension at two thirds of output resolution. The HUD stays at output resolution. On an 8-bit fallback target the game skips temporal processing and jitter.
+
+**Frame order.** During loading, `irradiance.py` traces eight horizon directions through terrain and footprints at 2, 12 and 36 m. `farview.py` builds permanent footprint batches and merged distant tiles. At runtime, `shadows.py` fits three light-space projections to 48, 195 and 660 m radii, extending the last to 1,750 m in flight. Three 2048² tiles and four 1024² lamp tiles share a 4096² depth atlas. Lamp projections refresh one at a time. Disabling maps retains direct illumination. The fine maps use streamed static casters. Contact rays and actor footprints supplement these maps.
+
+`reflections.py` stages six world-space faces before publishing a probe. Surface rays sample the preceding completed RGB and depth image, then fall back to footprint geometry and sky. Camera cuts invalidate screen history. Offscreen moving actors are absent from the probe. `air.glsl` integrates height-dependent extinction with weather and sun angle. `indirect.frag` computes short-range occlusion, bounce and contact at half resolution. `motion.py` tracks rigid car and pedestrian transforms. Changed poses invalidate history. `resolve.py` combines the field with depth and clamped history before the interface is drawn.
+
+**Building cost.** The first upload selects a separate tier for each installed addition with available bounds. The old model stays visible during later replacements. See [building LOD](../technicalContext/building-lod.md) for thresholds. The 620 local GLBs cooked with nested grids of 0, 6, 18 and 54 cm produced 17,695,137 / 15,903,861 / 9,657,907 / 5,552,211 triangles respectively. No building gained triangles when reducing detail. These are aggregate offline counts. They do not measure visible work, frame time or geometric error.
+
+**Verification.** Run `tools/test_renderer_choice.py`, `tools/test_renderer_v2.py`, `tools/test_v2_lighting.py` and `tools/test_v2_motion.py` with the managed Python interpreter. They exercise restart selection, mixed tiers, shader compilation, projected shadows, screen and probe reflections, cuts, pose changes and resize. Short gameplay runs covered both renderers, 8-bit fallback and reconstruction. Hitches remain during initial streaming.
+
+**Remaining plan work.** Gameplay still uses the shared simulation and draw modules. Immutable replay, GPU-driven city submission, measured simplification error, full directional indirect transport, volumetric weather, deforming geometry velocities, complete dynamic shadow coverage and display calibration remain open. The section 13 acceptance gates, including the 35 W target, remain unverified.
