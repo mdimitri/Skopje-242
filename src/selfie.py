@@ -110,6 +110,8 @@ void main(){
   col = 1.0 - exp(-col * 1.7);
   col = pow(col, vec3(0.92));
 """ + ("""
+  // Offset part of Night.draw's multiply on moonlit clouds only.
+  col*=1.+vec3(1.05,.82,.16)*opacity*(1.-day)*(.5+.5*rim);
   // Retain a bright core for metering and wet reflections before the final
   // display curve. Geometry drawn over the sky also occludes this energy.
   float glare=(2.6*sd+.86*pow(max(mu,0.),420.)*smoothstep(-.04,.04,el));

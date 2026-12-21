@@ -220,7 +220,7 @@ The single-player side quests live in [missions](../missions/README.md). `missio
 
 ### Rendering, presentation, and world art
 
-The V2 graphics toggle `hdr_adapt` enables scene metering before HUD and tone mapping. `Resolve.exposure` ping-pongs two single-pixel targets. `sunshadow.sky_palette` supplies sky, haze and vehicle reflections. `tools/test_v2_motion.py` checks the exposure response.
+The V2 graphics toggle `hdr_adapt` enables scene metering before HUD and tone mapping. `Resolve.exposure` ping-pongs two single-pixel targets. `sunshadow.sky_palette` supplies sky, haze and vehicle reflections. `tools/test_v2_motion.py` checks the exposure response. The solar palette, haze and cloud lighting are independent of `hdr_adapt`. `tools/test_v2_sky.py` checks moonlit cloud visibility after the city tint and filmic pass.
 
 V2 is the default. Дебаг → Рендерер saves the choice for the next launch. `renderer_v2.ACTIVE` resolves `SK242_RENDERER=v1` or `v2` before the saved setting at import time because shader sources are built during import. `runV2.bat` forces V2 for that launch. See [the implementation status and recipe](../docs/RENDERER_V2.md) for what is live, especially [§14.4](../docs/RENDERER_V2.md#144-daylight-weather-and-scene-replay). Дебаг → Приказ на V2 shows session diagnostics. GPU tests include `tools/test_v2_submission.py`, `tools/test_v2_lighting.py` and `tools/test_v2_motion.py`. `tools/v2/viewer.py` is a separate indexed Ultra inspection renderer. `tools/test_renderer_v2.py` checks shaders and the optional fixture, `tools/v2/compare.py` times both game paths. Keep the independent viewer results separate from gameplay.
 
