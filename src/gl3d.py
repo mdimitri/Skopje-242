@@ -4784,21 +4784,49 @@ void main(){
   float lit = clamp((0.8 + 7.0 * hl) * 1.25, 0.6, 1.25);
   float ground = 1.0 - smoothstep(0.05, 0.16, distance(base.rgb, GROUND));
   float grass = clamp((base.g - max(base.r, base.b)) * 8.0, 0.0, 1.0);
+  // Probe both sides of the baked 4 px/m boundary. Only blend confirmed
+  // meadow/soil pairs. Asphalt, paving and water keep the painted edge.
+  float meadow = -1.0;
+  vec3 meadowPaint = base.rgb;
+#ifdef SK242_V2
+  if (grass > 0.0 || ground > 0.0 || (base.g >= base.r && base.g > base.b + .045)) {
+    vec2 stepUV = 4.0 / vec2(textureSize(texture0,0));
+    float greens = 0., dirt = 0., best = 0.;
+    for(int i=0;i<4;i++){
+      vec2 offset = vec2((i&1)==0 ? -1. : 1., i<2 ? -1. : 1.);
+      vec3 p = textureLod(texture0,fragTexCoord + stepUV*offset,1.5).rgb;
+      float green = max(0.,p.g-max(p.r,p.b));
+      greens += green;
+      dirt += 1.-smoothstep(.035,.145,distance(p,GROUND));
+      if(green>best){ best=green; meadowPaint=p; }
+    }
+    if(greens>.035 && dirt>.001){
+      // A low mip measures area coverage continuously between the probes.
+      vec3 delta = meadowPaint - GROUND;
+      vec3 blurred = textureLod(texture0,fragTexCoord,2.7).rgb;
+      float fraction = clamp(dot(blurred-GROUND,delta)/max(.001,dot(delta,delta)),0.,1.);
+      float noise=.55*_pnVal(wpos*.91)+.30*_pnVal(wpos*3.1+7.3)+.15*_pnVal(wpos*9.7);
+      meadow=smoothstep(.045,.955,fraction+(noise-.5)*1.15*fraction*(1.-fraction)*4.);
+      grass=meadow;
+      ground=1.-meadow;
+    }
+  }
+#endif
   float k = max(max(ground, grass), 0.3);                          // roads keep a light asphalt grain
   if (generatedSurfaces != 0) k *= 0.45;
-  vec3 baseAdj = base.rgb;
+  vec3 baseAdj = meadow>=0. ? meadowPaint : base.rgb;
   // Natural Balkan meadow grass (replace neon cartoon lime with rich olive/meadow greens)
   if (grass > 0.01) {
     vec3 natGrass = vec3(baseAdj.r * 0.76 + 0.02, baseAdj.g * 0.74, baseAdj.b * 0.64);
     float dry = _pnVal(wpos * 0.018 + vec2(3.1, -4.7)) * 0.65 + _pnVal(wpos * 0.055) * 0.35;
     natGrass = mix(natGrass * vec3(0.86, 0.94, 0.80), natGrass * vec3(1.12, 1.00, 0.76), smoothstep(0.35, 0.78, dry));
-    baseAdj = mix(baseAdj, natGrass, grass);
+    baseAdj = meadow>=0. ? natGrass : mix(baseAdj, natGrass, grass);
   }
   // Natural compacted Balkan soil/dirt (replace chalky peach beige with earthy warm loam/gravel)
   if (ground > 0.01) {
     float loam = _pnVal(wpos * 0.022 + vec2(-5.4, 8.2)) * 0.6 + _pnVal(wpos * 0.09) * 0.4;
     vec3 natDirt = mix(vec3(0.46, 0.41, 0.34), vec3(0.60, 0.54, 0.44), loam);
-    baseAdj = mix(baseAdj, natDirt, ground * 0.88);
+    baseAdj = meadow>=0. ? mix(baseAdj,mix(GROUND,natDirt,.88),ground) : mix(baseAdj, natDirt, ground * 0.88);
   }
   vec3 c = baseAdj * mix(1.0, lit * (0.88 + 0.24 * d.g), k);
   if (ground > 0.0) {                                              // dirt / ochre-green patches: only on bare ground (texture fetches skipped elsewhere)
@@ -4846,7 +4874,7 @@ void main(){
                      smoothstep(0.04, 0.17, base.r - base.b) *
                      smoothstep(0.005, 0.09, base.r - base.g) *
                      smoothstep(0.025, 0.09, base.g - base.b));
-    float transBand = plants * (1.0 - plants) * 4.0;
+    float transBand = meadow>=0. ? 0. : plants * (1.0 - plants) * 4.0;
     c = mix(c, c * mix(vec3(0.82, 0.77, 0.68), vec3(0.86, 0.94, 0.78), smoothstep(-0.15, 0.18, edgeN)), transBand * 0.65 * (1.0 - wet));
     float family = asphalt >= paving ? 0.0 : 1.0;
     float coverage = max(asphalt, paving);
@@ -4859,8 +4887,17 @@ void main(){
       coverage = wet;
       uvMaterial = wpos / 4.0 + vec2(time * 0.017, time * 0.009);
     }
-    material = surfaceSample(uvMaterial, wpos, family, coverage);
+    vec2 dx=dFdx(uvMaterial), dy=dFdy(uvMaterial);
+    if(meadow>=0.){ family=meadow>=.5 ? 2. : 3.; coverage=1.; }
+    material = surfaceSampleGrad(uvMaterial,wpos,family,coverage,dx,dy);
     materialBump = surfaceAmplitude(family);
+    if(meadow>0. && meadow<1.){
+      // Use the same weight for colour, relief, AO and the rain response.
+      float other = 5.-family;
+      float weight = min(meadow,1.-meadow);
+      material = mix(material,surfaceSampleGrad(uvMaterial,wpos,other,1.,dx,dy),weight);
+      materialBump = mix(materialBump,surfaceAmplitude(other),weight);
+    }
     if (generatedSurfaces == 1) c *= material.rgb * 2.0;
   }
   {                                                                          // paving: real slabs with joints, plaza stone instead of noise

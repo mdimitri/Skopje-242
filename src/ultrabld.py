@@ -28,7 +28,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 4
+CODE_VERSION = 5
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -41,7 +41,7 @@ def _key(path):
     return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
 
 
-def _geometry(raw, asset):
+def _geometry(raw, asset, finishes=None):
     """Merge indexed triangle primitives, keeping shared vertex streams together."""
     if len(raw) != asset["bytes"] or hashlib.sha256(raw).hexdigest() != asset["sha256"]:
         raise ValueError("GLB size or hash differs from manifest")
@@ -95,6 +95,11 @@ def _geometry(raw, asset):
         part = read(prim["indices"], 1, (5123, 5125))
         if not len(part) or len(part) % 3 or part.max() >= len(arrays[0]):
             raise ValueError("invalid primitive indices")
+        if finishes is not None:
+            # Keep per-corner finishes even where two primitives share vertices.
+            name = doc["materials"][prim["material"]].get("name", "").lower() if "material" in prim else ""
+            finish = .25 if "glass" in name or "glazing" in name else .75 if "aluminium" in name else .5
+            finishes.append((len(part), finish))
         indices.append(part.astype(np.int64) + base if base else part)
     if not indices or sum(map(len, indices)) != 3 * asset["triangles"]:
         raise ValueError("inconsistent mesh counts")
@@ -135,21 +140,28 @@ def _bake_file(path, out_bin):
         asset, = json.loads(path.with_name("manifest.json").read_text(encoding="utf-8"))
         if asset["name"] != path.name:
             raise ValueError("manifest names a different GLB")
-        pos, normals, rgb, idx, lights, channel = _geometry(path.read_bytes(), asset)
+        finishes = []
+        pos, normals, rgb, idx, lights, channel = _geometry(path.read_bytes(), asset, finishes)
         pos, ring, shade = _place(asset, pos, normals)
         # Convert linear colours once for the game's display-space paint atlas.
         rgb = np.where(rgb <= 0.0031308, 12.92*rgb, 1.055*np.maximum(rgb, 0)**(1/2.4) - 0.055)
         col = np.full((len(pos), 4), 255, np.uint8)
         col[:, :3] = np.clip(rgb * shade[:, None] * (255 / PAINT_BASE), 0, 255)
         # No texture maps. Keep U on paint and encode light ID in a reserved V range.
-        uv = np.empty((len(pos), 2), np.float32)
+        uv = np.empty((len(idx), 2), np.float32)
         uv[:, 0] = (0.85 if channel == "_FIXTURE_ID" else 0.65) + (int(asset["site"]["id"]) % 997) / 10000
-        uv[:, 1] = -lights - 4096.5
+        # The integer part still identifies the opening for night lights and distant captures.
+        uv[:, 1] = -lights[idx] - 4096.
+        offset = 0
+        for count, finish in finishes:
+            uv[offset:offset+count, 1] -= finish
+            offset += count
         item = {"id": asset["osm"], "ring": ring.tolist(), "h": float(pos[:, 1].max()),
                 "mats": {MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
         with open(out_bin + ".tmp", "wb") as f:
-            for stream in (pos, uv, col):
-                stream[idx].tofile(f)
+            pos[idx].tofile(f)
+            uv.tofile(f)
+            col[idx].tofile(f)
         os.replace(out_bin + ".tmp", out_bin)
         return {"items": [item]}
     except Exception as exc:

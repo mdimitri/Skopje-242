@@ -749,7 +749,7 @@ Local HDR smoke runs at 1600×900 reported zero game and streaming errors. After
 
 ### Facade detail, twilight and 1080p chase timing
 
-Ultra opening coordinates supply a site seed and a window ID. The nearby shader samples one masonry or roof tile from the active pack with explicit gradients and a 32–92 m fade. Distant captures keep their original paint and window data. `tools/test_v2_materials.py` compares an opaque Ultra wall with the Expanded pack enabled and disabled at 6 m and 110 m.
+Ultra opening coordinates supply a site seed and a window ID. The nearby shader separates glazing and aluminium from painted surfaces. Clay-colored walls use brick and other walls use plaster, with detail fading over 12–74 m. The V2 ground shader mixes earth and vegetation using the same edge weight for tint and relief. Run `tools/review_v2_surfaces.py` with the local Ultra assets to inspect four buildings at three distances and eight terrain fixtures in `output/surfaces/HD`. Distant captures keep their original paint and window data. `tools/test_v2_materials.py` compares an opaque Ultra wall with the Expanded pack enabled and disabled at 6 m and 110 m.
 
 The sky and cloud shadows share a moving 625 m layer with differential noise drift. The solar palette spans 1.4 times the previous angular range with up to 1.5 times the chroma. The sky, ambient tint and directional flare run independently of optional adaptive exposure. Clear air without local light sources uses eight integration samples. Fog, rain and local light shafts retain sixteen.
 

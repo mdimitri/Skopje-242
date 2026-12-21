@@ -181,8 +181,7 @@ vec4 surfaceCell(vec2 uv, vec2 dx, vec2 dy, float family, vec2 cell){
   vec2 offset = vec2(surfaceHash(cell + 71.4), surfaceHash(cell + 13.7));
   return surfaceTile(uv * scale + offset, dx * scale, dy * scale, family, variant);
 }
-vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
+vec4 surfaceSampleGrad(vec2 uv, vec2 world, float family, float strength, vec2 dx, vec2 dy){
   float footprint = max(length(dx), length(dy)) * 480.0;
   float nearFade = 1.0 - smoothstep(5.0, 16.0, footprint);
   strength *= max(nearFade, 0.42);
@@ -200,6 +199,9 @@ vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
   vec4 s_ = mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
   s_.rgb = clamp(0.5 + (s_.rgb - 0.5) * 1.72, 0.06, 0.96);
   return mix(vec4(0.5), s_, strength);
+}
+vec4 surfaceSample(vec2 uv, vec2 world, float family, float strength){
+  return surfaceSampleGrad(uv, world, family, strength, dFdx(uv), dFdy(uv));
 }
 vec4 objectSample(vec2 uv, float family, float variant){
   vec2 dx = dFdx(uv), dy = dFdy(uv);

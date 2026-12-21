@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import ultrabld
 
 
-def geometry(last=(2, 1, 0), lighting=True):
+def geometry(last=(2, 1, 0), lighting=True, finishes=None):
     data = bytearray()
     views, accessors = [], []
 
@@ -35,11 +35,14 @@ def geometry(last=(2, 1, 0), lighting=True):
         del mesh["extras"]
         for attrs in (first, second):
             del attrs["_WINDOW_ID"]
-    doc = json.dumps(dict(nodes=[{}], meshes=[mesh], bufferViews=views, accessors=accessors)).encode()
+    materials = [{"name": name} for name in ("Masonry", "Blue solar glass", "Painted aluminium")]
+    for index, prim in enumerate(prims):
+        prim["material"] = index
+    doc = json.dumps(dict(nodes=[{}], meshes=[mesh], materials=materials, bufferViews=views, accessors=accessors)).encode()
     doc += b" " * (-len(doc) % 4)
     raw = struct.pack("<4sIII4s", b"glTF", 2, 28+len(doc)+len(data), len(doc), b"JSON")
     raw += doc + struct.pack("<I4s", len(data), b"BIN\0") + data
-    return ultrabld._geometry(raw, dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), triangles=3))
+    return ultrabld._geometry(raw, dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), triangles=3), finishes)
 
 
 class UltraPrimitives(unittest.TestCase):
@@ -49,6 +52,12 @@ class UltraPrimitives(unittest.TestCase):
         np.testing.assert_array_equal(idx, [0, 1, 2, 1, 2, 0, 5, 4, 3])
         np.testing.assert_array_equal(lights[idx], [0, 1, 2, 1, 2, 0, 5, 4, 3])
         np.testing.assert_array_equal(rgb[idx[-3:]], np.ones((3, 3)))
+
+    def test_shared_vertices_keep_distinct_finishes(self):
+        finishes = []
+        _, _, _, idx, lights, _ = geometry(finishes=finishes)
+        self.assertEqual(finishes, [(3, .5), (3, .25), (3, .75)])
+        np.testing.assert_array_equal(lights[idx], [0, 1, 2, 1, 2, 0, 5, 4, 3])
 
     def test_no_lighting(self):
         _, _, _, idx, lights, channel = geometry(lighting=False)

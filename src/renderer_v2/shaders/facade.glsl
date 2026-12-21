@@ -13,9 +13,12 @@ void main(){
     vec2 uv=surfaceProjection(wp,N);
     vec3 data=openingData(wp,N,fragTexCoord,lum);
     float seed=data.g/max(data.r,.0001);
-    float pane=fixture ? 0. : data.r;
+    float finish=authored ? fract(-fragTexCoord.y) : .5;
+    bool glazing=finish<.375;
+    bool metal=finish>.625;
+    float pane=glazing ? 1. : (fixture || metal ? 0. : data.r);
     float dist=length(wp-wetView);
-    float detail=1.0-smoothstep(32.,92.,dist);
+    float detail=1.0-smoothstep(12.,74.,dist);
     float baked=0.52+0.55*max(dot(N,vec3(-0.4494,0.799,-0.3995)),0.0);
     vec3 color=tx*fragColor.rgb*colDiffuse.rgb/max(baked,0.5);
     float family=round((generatedSurfaces==2 ? colSpecular.g : colSpecular.r)*255.0);
@@ -23,23 +26,34 @@ void main(){
     // reserved opening coordinate for derivatives or as a wall UV.
     float site=round(fragTexCoord.x*10000.);
     if(authored){
-        family=wall ? 5. : 6.;
+        // GLB masonry includes painted panels, render and trim. Only clay
+        // tones on vertical faces warrant a running bond. Keep slabs neutral.
+        bool clay=color.r>.32 && color.g>.35*color.r && color.g<.72*color.r
+                  && color.b>.56*color.g && color.b<1.02*color.g;
+        bool pitched=N.y>.6 && N.y<.98;
+        family=metal ? 7. : wall ? (clay ? 5. : 4.) :
+               (pitched || (clay && N.y>.98)) ? 6. : (generatedSurfaces==2 ? 23. : 4.);
     }else if(colSpecular.r>.999 && round(colSpecular.g*255.)==7.){
         family=wall ? 4. : 6.;
     }
-    float repeatM=family==5. ? 3.2 : family==6. ? 4.8 : 2.8;
+    float repeatM=family==5. ? 1.16 : family==6. ? 2.8 : 2.1;
     vec2 tile=uv/repeatM;
     vec2 dx=dFdx(tile),dy=dFdy(tile);
     float amount=detail*(1.-pane);
+    if(authored && (metal || max(color.r,max(color.g,color.b))<.32)) amount*=.15;
     vec3 nb=N;
     if(generatedSurfaces!=0 && family<255. && opening==0. && amount>0.){
         float variant=authored ? site : family;
         variant=mod(variant,generatedSurfaces==2 ? 20. : 8.);
+        if(generatedSurfaces==2 && family==5.) variant=0.; // masonry_01, five bricks across
         vec4 pack=surfaceTile(tile,dx,dy,family,variant);
-        vec3 relief=clamp(1.+(pack.rgb-.5)*3.1,.24,1.85);
-        color*=mix(vec3(1.),relief,amount*(authored ? .94 : .68));
+        vec3 grain=pack.rgb-.5;
+        float value=dot(grain,vec3(.2126,.7152,.0722));
+        // Preserve the GLB paint as the average colour at every distance.
+        vec3 relief=clamp(mix(vec3(value),grain,.14)*(family==4. ? 1.95 : .82),-.23,.22);
+        color*=1.+relief*amount;
         float height=generatedSurfaces==2 ? pack.a : dot(pack.rgb,vec3(.33333));
-        nb=surfaceNormal(wp,N,height,surfaceAmplitude(family)*amount);
+        nb=surfaceNormal(wp,N,height,min(.006,surfaceAmplitude(family))*amount);
     }else if(generatedSurfaces==0 && amount>0.){
         float grain=textureGrad(texture1,tile,dx,dy).r;
         nb=bumpN(wp,N,grain,.05*amount);
@@ -53,7 +67,13 @@ void main(){
     vec3 lit=base*hemi*skyFill()*ambientTint*ambientField(wp,N)*(1.0-0.12*rain);
     lit+=directBRDF(base,nb,V,SUNL,rough,0.0)*SUNCOL*2.4*daylight*(1.0-shadow);
     vec3 glass=windowSurface(V,N,wetSkyH*wetSkyH,wetSkyZ*wetSkyZ,seed);
-    if(authored) glass=mix(glass,lit,.44);
+    if(authored && pane>.12){
+        vec3 ray=reflect(-V,N);
+        vec3 sky=mix(wetSkyH,wetSkyZ,sqrt(max(ray.y,0.)));
+        float facing=smoothstep(-.12,.34,ray.y);
+        glass=mix(glass,lit,.36);
+        glass=mix(glass,sky*sky,(.035+.15*facing)*(.68+.5*seed));
+    }
     if(pane>.12 && dist<100.){
         vec3 hit=reflectedScene(sqrt(glass),wp+N*.08,reflect(-V,N),.11);
         glass=mix(glass,hit*hit,.18+.57*pow(1.-clamp(dot(N,V),0.,1.),3.));
@@ -63,7 +83,7 @@ void main(){
     c*=1.0+lampLight(wp,nb)+spots*0.8;
     c+=spots*0.24;
     if(rain>.005 && detail>0.) c=rainFilm(c,nb,wp,wetView-wp,wetSkyH,rain*detail*(1.-pane)*(wall?.82:1.));
-    if(opening>0.0 || pane>0.0){
+    if(authored ? opening>0.0 : pane>0.0){
         float mask=authored ? 1.0 : pane;
         c+=roomLight(seed,hazeInfo.w,fixture)*mask*min(1.0,wetInfo.z*1.4)/max(lampTint,vec3(0.08));
     }
