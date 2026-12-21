@@ -11,6 +11,7 @@ import raylib as RL
 import carmesh
 import clock
 import vehicles
+from frame_native import kernels
 import gl3d
 import renderer_v2
 import carbody
@@ -930,7 +931,9 @@ class Night:
         k = np.hypot(dx, dz)
         hit = self._hero_hits(ax, az, dx / k, dz / k, far * k, gy0, None) / k
         occ = self._beam_occluders(ax, az, y, ca, sa, back, far, spread)
-        if len(occ):
+        if len(occ) and kernels:
+            kernels.beam_boxes(ax, az, back, dx, dz, occ, hit)
+        elif len(occ):
             rx, rz, c, s, hl, hw = ax - occ[:, 0], az - occ[:, 1], occ[:, 2], occ[:, 3], occ[:, 4], occ[:, 5]
             ux, uz = dx[:, None] * c + dz[:, None] * s, dz[:, None] * c - dx[:, None] * s       # rays x boxes, in each box's own frame
             ux, uz = np.where(np.abs(ux) < 1e-9, 1e-9, ux), np.where(np.abs(uz) < 1e-9, 1e-9, uz)

@@ -35,6 +35,7 @@ import time
 import traceback
 
 import actors
+from frame_native import kernels
 import critterproc
 import fleetproc
 import garbage
@@ -124,6 +125,12 @@ def _reckon(dr, u, c, prev_auth, step_dt, lag, old_x, old_y, old_h, frame_dt):
     k = 1.0 - math.exp(-frame_dt / GLIDE_TAU)
     c.x, c.y, c.h = px + ex * k, py + ey * k, ph + eh * k
     dr[u] = [w, ex * (1.0 - k), ey * (1.0 - k), eh * (1.0 - k)]
+
+
+if kernels:
+    _glide = kernels._glide
+    _reckon = kernels._reckon
+    _settle = kernels._settle
 
 
 def worker_count():

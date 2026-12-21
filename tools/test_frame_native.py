@@ -1,0 +1,101 @@
+"""Compare the compiled paths with their reference implementations on the same inputs."""
+import ctypes
+import os
+from pathlib import Path
+import random
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import raylib as rl
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+if sys.platform != "win32" or sys.version_info[:2] != (3,12) or sys.maxsize < 2**32:
+    if __name__ == "__main__":
+        sys.exit(0)
+    import unittest
+    raise unittest.SkipTest("Windows x64 CPython 3.12 only")
+import _frame
+os.environ["SK242_NATIVE"] = "0"
+import actors
+import trafficproc
+import night
+
+
+def motion():
+    rng = random.Random(42)
+    cars = []
+    for i in range(250):
+        car = SimpleNamespace(uid=i, x=rng.uniform(-50,50), y=rng.uniform(-50,50),
+                              h=rng.uniform(-4,4), rev=i%7==0, v=i%23, gz=2., pitch=.03, roll=.1,
+                              kind=i%len(actors._RAD), rest_n=i%80, player_car=False, ctl=None, vx=0., vy=0., w=0.)
+        cars.append(car)
+        poses = []
+        for mod in (trafficproc, _frame):
+            c = SimpleNamespace(**vars(car))
+            dr = {}
+            mod._reckon(dr,i,c,(c.x,c.y,c.h-.02),.033,.05,c.x-i%5,c.y,c.h,.016)
+            mod._settle(dr[i],c,(2.3,.01,.05),.016)
+            mod._glide([c],dr,.016,.016)
+            poses.append([c.x,c.y,c.h,c.gz,c.pitch,c.roll,*dr[i]])
+        np.testing.assert_allclose(*poses, rtol=0, atol=1e-12)
+    for subset in ([], cars[:1], cars[:80], cars):
+        assert actors.body_pairs(subset) == _frame.body_pairs(subset, actors._RAD)
+    for car in cars:
+        car.rest_n = 60
+    assert _frame.body_pairs(cars, actors._RAD) == []
+    cars[-1].player_car = True
+    assert actors.body_pairs(cars) == _frame.body_pairs(cars, actors._RAD)
+
+
+def floats(buf):
+    return memoryview(rl.ffi.buffer(buf)).cast("f")
+
+
+def shadows():
+    matrices = rl.ffi.new("Matrix[]", [rl.MatrixTranslate(i,0,i*.5) for i in range(64)])
+    s = _frame.Shadows(floats(matrices), [(None,i,3) for i in range(64)])
+    assert s.visible(0,0,10) == list(range(9))
+    assert s.visible(0,0,12,(1,0,.5)) == list(range(18))
+    vp = rl.ffi.new("Matrix *", rl.MatrixRotateY(.41))
+    out = rl.ffi.new("Matrix[64]")
+    first, count = (ctypes.c_int*64)(), (ctypes.c_int*64)()
+    order = list(reversed(range(64)))
+    s.fill(order,floats(vp),floats(out),first,count)
+    expected = rl.ffi.new("Matrix[]", [rl.MatrixMultiply(matrices[i],vp[0]) for i in order])
+    np.testing.assert_array_equal(floats(expected), floats(out))
+    assert list(first)==order and list(count)==[3]*64
+
+
+def beams():
+    lights = night.Night.__new__(night.Night)
+    lights._hero_hits = lambda x,z,dx,dz,el,*args: el
+    rng = np.random.default_rng(44)
+    boxes = rng.uniform(-1,1,(50,6))
+    boxes[:,0] *= 30
+    boxes[:,4:] = 1.
+    lights._beam_occluders = lambda *args: boxes
+    for ca,sa in ((1.,0.),(.8,.6)):
+        night.kernels = None
+        ref = lights._beam_reach(0.,0.,1.,ca,sa,40.,.45,.8,0.)
+        night.kernels = _frame
+        np.testing.assert_array_equal(ref, lights._beam_reach(0.,0.,1.,ca,sa,40.,.45,.8,0.))
+
+
+def geometry():
+    rng = np.random.default_rng(42)
+    ids = rng.integers(0,1000,1024,dtype=np.uint32)
+    arrays = [rng.random((1000,5),dtype=np.float32)[:,:n] for n in (3,2)]
+    arrays.append(rng.integers(0,256,(1000,4),dtype=np.uint8))
+    result = [np.empty((len(ids),a.shape[1]),a.dtype) for a in arrays]
+    _frame.gather(ids,*arrays,*result)
+    for a,b in zip(arrays,result):
+        np.testing.assert_array_equal(a[ids],b)
+
+
+if __name__ == "__main__":
+    motion()
+    shadows()
+    geometry()
+    beams()
+    print("PASS native motion, collisions, shadows, geometry and headlight rays")

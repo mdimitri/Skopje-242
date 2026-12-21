@@ -27,6 +27,7 @@ from roadwidth import center_shift, half_width, has_sidewalk, lane_bounds, lane_
 import slang
 import suspension
 import vehicles
+from frame_native import kernels
 
 _LINES = {}
 
@@ -7654,7 +7655,8 @@ class Sim:
                         self.walker.health = 0
                     b.dirty = True
         # body <-> body
-        for i, j in body_pairs(self.bodies):
+        pairs = kernels.body_pairs(self.bodies, _RAD) if kernels and len(self.bodies) <= 256 else body_pairs(self.bodies)
+        for i, j in pairs:
             a, b = self.bodies[i], self.bodies[j]
             if _apart(a, a.az, b, b.az):
                 continue

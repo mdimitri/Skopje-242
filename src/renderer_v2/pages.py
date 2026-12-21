@@ -7,6 +7,8 @@ import struct
 from pathlib import Path
 import numpy as np
 
+from frame_native import kernels
+
 
 TIERS = {"ultra": 0, "high": .06, "medium": .18, "low": .54}
 
@@ -91,6 +93,12 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
         cursor += count
     if cursor != len(arrays[0]):
         return arrays
+    if (kernels and tuple(a.dtype for a in arrays) == (np.float32, np.float32, np.uint8)
+            and tuple(a.shape[1:] for a in arrays) == ((3,), (2,), (4,))):
+        indices = np.concatenate(chunks)
+        result = tuple(np.empty((len(indices), a.shape[1]), a.dtype) for a in arrays)
+        kernels.gather(indices, *arrays, *result)
+        return result
     indices = np.concatenate(chunks, dtype=np.intp)
     return tuple(np.take(a, indices, axis=0, mode="clip") for a in arrays)
 

@@ -6,6 +6,7 @@ import pyray as rl
 import raylib as RL
 
 import gl3d
+from frame_native import kernels
 
 TILE = 2048
 # World radii, movement before refresh, maximum light direction drift.
@@ -157,6 +158,8 @@ class ActorRanges:
         self.first = (I*64)()
         self.count = (I*64)()
         self.matrices = rl.ffi.new("Matrix[64]")
+        self.output = memoryview(rl.ffi.buffer(self.matrices)).cast("f")
+        self.native = None
         self.ranges = {}
         self.end = 0
         self.vbo = buffer(0x8892, self.CAPACITY*12, usage=0x88E6)
@@ -199,15 +202,24 @@ class ActorRanges:
         if copying:
             self.bind(0x8F36, 0)
             self.bind(0x8F37, 0)
+        self.native = None
+        if ready and kernels and actors:
+            matrices = rl.ffi.new("Matrix[]", [m for _, m in actors])
+            self.native = kernels.Shadows(memoryview(rl.ffi.buffer(matrices)).cast("f"),
+                                          [self.ranges[mesh.vaoId] for mesh, _ in actors])
         return ready
 
     def draw(self, moving, loc, vp):
         RL.rlEnableVertexArray(self.vao)
         for start in range(0, len(moving), 64):
             batch = moving[start:start+64]
-            for i, (mesh, transform) in enumerate(batch):
-                _, self.first[i], self.count[i] = self.ranges[mesh.vaoId]
-                self.matrices[i] = RL.MatrixMultiply(transform, vp)
+            if self.native is not None:
+                view = memoryview(rl.ffi.buffer(rl.ffi.addressof(vp))).cast("f")
+                self.native.fill(batch, view, self.output, self.first, self.count)
+            else:
+                for i, (mesh, transform) in enumerate(batch):
+                    _, self.first[i], self.count[i] = self.ranges[mesh.vaoId]
+                    self.matrices[i] = RL.MatrixMultiply(transform, vp)
             RL.rlSetUniformMatrices(loc, self.matrices, len(batch))
             self.submit(len(batch))
 
@@ -293,7 +305,10 @@ class Atlas:
             if tile in self.dirty:
                 self.copy(owner,tile,False)
                 self.dirty.remove(tile)
-            visible = [(mesh,M) for mesh,M in actors if (M.m12-x)**2+(M.m14-z)**2 < reach*reach]
+            if self.use_packed and self.packed.native is not None:
+                visible = self.packed.native.visible(x,z,reach)
+            else:
+                visible = [(mesh,M) for mesh,M in actors if (M.m12-x)**2+(M.m14-z)**2 < reach*reach]
             if not visible:
                 continue
             self.dirty.add(tile)
@@ -370,12 +385,15 @@ class Atlas:
                              [-dx,0,-dz,dx*x+dz*z],[0,0,0,1]],float)
             # Fixed 0.5 m near plane, 128 m far. The beam shader uses the same depth mapping.
             proj = np.array([[1.,0,0,0],[0,1.,0,0],[0,0,-128.5/127.5,-128./127.5],[0,0,-1.,0]],float)
-            moving = []
-            for mesh,M in actors:
-                u,v = M.m12-x,M.m14-z
-                along = u*dx+v*dz
-                if -4.<along<r+6. and abs(u*dz-v*dx)<max(0.,along)*spread+6.:
-                    moving.append((mesh,M))
+            if self.use_packed and self.packed.native is not None:
+                moving = self.packed.native.visible(x,z,r,(dx,dz,spread))
+            else:
+                moving = []
+                for mesh,M in actors:
+                    u,v = M.m12-x,M.m14-z
+                    along = u*dx+v*dz
+                    if -4.<along<r+6. and abs(u*dz-v*dx)<max(0.,along)*spread+6.:
+                        moving.append((mesh,M))
             center = r*.5
             tile = beam_tile(i)
             # Do not pay a blit for moving vehicles. A stopped car can retain
