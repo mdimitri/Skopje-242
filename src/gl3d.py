@@ -1014,7 +1014,7 @@ _HELI_ST = [   # fuselage stations (x, half width, bottom y, top y), nose to the
 
 
 def _tri_parts(tris, colfn, parts, centre=None, quads=False):
-    """Triangles (N,3,3) -> parts with flat sun shading; normals turned away from `centre(p)` (a point inside the hull).
+    """Triangles (N,3,3) -> parts with smooth sun shading; normals turned away from `centre(p)` (a point inside the hull).
     quads: the triangles come in pairs (a loft): both halves of a quad take the colour of the quad's centre (clean edges)."""
     t = np.asarray(tris, np.float32)
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
@@ -1027,8 +1027,19 @@ def _tri_parts(tris, colfn, parts, centre=None, quads=False):
         flip = np.einsum("ij,ij->i", n, c - inside) < 0
         n[flip] *= -1
         t[flip] = t[flip][:, [0, 2, 1]]                  # winding too: back-face culling keeps the outer side
-    col = np.array([colfn(q) for q in c], np.float32) * _shade(n)[:, None]
-    parts.append((t.reshape(-1, 3), np.repeat(col, 3, 0), True))
+    # Weld within this part only. Keep sharp folds and separate paint colours.
+    pos = t.reshape(-1, 3)
+    _, group = np.unique(pos.round(5), axis=0, return_inverse=True)
+    group = group.ravel()
+    face = np.repeat(n, 3, 0)
+    sums = np.zeros_like(face)
+    np.add.at(sums, group, face)
+    smooth = sums[group]
+    smooth /= np.maximum(np.linalg.norm(smooth, axis=1, keepdims=True), 1e-9)
+    crease = np.sum(smooth * face, axis=1) < 0.82
+    smooth[crease] = face[crease]
+    col = np.repeat(np.array([colfn(q) for q in c], np.float32), 3, 0)
+    parts.append((pos, col * _shade(smooth)[:, None], True, carmesh.pack_normals(smooth)))
 
 
 def _ring(hw, yb, yt, x, k=24, e=2.6):
@@ -2710,7 +2721,14 @@ def _finish_arrays(parts, dents, burnt, belt):
     rgba = np.empty((len(pos), 4), np.uint8)
     rgba[:, :3] = col
     rgba[:, 3] = 255
-    return pos.astype(np.float32), np.zeros((len(pos), 2), np.float32), rgba
+    uv = np.zeros((len(pos), 2), np.float32)
+    offset = 0
+    for part in parts:
+        end = offset + len(part[0])
+        if len(part) == 4:
+            uv[offset:end, 1] = part[3]
+        offset = end
+    return pos.astype(np.float32), uv, rgba
 
 
 def door_geom(kind):

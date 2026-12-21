@@ -40,13 +40,16 @@ uniform vec3 eye, right, up;
 uniform vec3 low[16], high[16];
 uniform int sprite;
 out vec3 card;
-flat out int building;
+flat out int building; flat out mat2 basis;
 void main(){
   vec3 wp;
   building = int(vertexTexCoord.x + 0.5);
+  float a = vertexTexCoord.y;
+  basis = mat2(cos(a),sin(a),-sin(a),cos(a));
+  vec3 c = (low[building] + high[building]) * 0.5;
   wp = vertexPosition;
+  wp.xz = c.xz + basis*(wp.xz-c.xz);
   if(sprite == 1){
-    vec3 c = (low[building] + high[building]) * 0.5;
     float r = length(high[building] - low[building]) * 0.5;
     // A sphere's tangent plane needs a slightly larger card in perspective.
     float d = length(c - eye);
@@ -84,7 +87,7 @@ FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
 }
 """
 FS = """#version 330
-in vec3 card; flat in int building;
+in vec3 card; flat in int building; flat in mat2 basis;
 vec3 wp;
 uniform mat4 mvp;
 uniform sampler2D texture0, texture1;
@@ -110,26 +113,30 @@ vec3 windowEmission(vec2 uv,float level){
 }
 void main(){
   vec3 lo = low[building], hi = high[building];
-  vec3 ray = normalize(card-eye);
+  vec3 c = (lo+hi)*0.5;
+  vec3 origin = eye-c, worldRay = normalize(card-eye);
+  vec3 ray = worldRay;
+  origin.xz = origin.xz*basis;
+  ray.xz = ray.xz*basis;
   vec3 inv = 1.0 / mix(vec3(0.000001), ray, greaterThan(abs(ray),vec3(0.000001)));
-  vec3 a = (lo-eye)*inv, b = (hi-eye)*inv;
+  vec3 a = (lo-c-origin)*inv, b = (hi-c-origin)*inv;
   vec3 entry = min(a,b), leave = max(a,b);
   float t = max(max(entry.x, entry.y), entry.z);
   if(t < 0.0 || t > min(min(leave.x, leave.y), leave.z)) discard;
-  vec3 p = eye + ray*t, c = (lo+hi)*0.5;
+  vec3 p = eye + worldRay*t, local = origin + ray*t;
   if(farFade(p.xz, fade)) discard;
   wp = p;
   float scale = max(max(hi.x-lo.x, hi.y-lo.y), hi.z-lo.z) * (4.0/3.0);
   vec2 uv; int face;
   if(entry.y >= entry.x && entry.y >= entry.z){
     if(ray.y > 0.0) discard;
-    face=4; uv=vec2(p.x-c.x, c.z-p.z);
+    face=4; uv=vec2(local.x, -local.z);
   }else if(entry.x >= entry.z){
     face=ray.x < 0.0 ? 1 : 0;
-    uv=vec2(ray.x < 0.0 ? p.z-c.z : c.z-p.z, p.y-c.y);
+    uv=vec2(ray.x < 0.0 ? local.z : -local.z, local.y);
   }else{
     face=ray.z < 0.0 ? 3 : 2;
-    uv=vec2(ray.z < 0.0 ? c.x-p.x : p.x-c.x, p.y-c.y);
+    uv=vec2(ray.z < 0.0 ? -local.x : local.x, local.y);
   }
   uv=clamp(uv/scale+0.5, vec2(0.5/64.0), vec2(63.5/64.0));
   vec2 atlasSize=vec2(textureSize(texture0,0));
@@ -145,6 +152,7 @@ void main(){
     finalColor=vec4(glow,1.0);
   }else{
     vec3 n = face == 4 ? vec3(0,1,0) : face < 2 ? vec3(face == 1 ? 1 : -1, 0, 0) : vec3(0, 0, face == 3 ? 1 : -1);
+    n.xz = basis*n.xz;
     vec3 surface=farLight(day.rgb/day.a, n);     // divided: the empty texels around the building are black, mips mixed them in as a dark outline
     if(darkness>0.02){
       vec3 glow=windowEmission(uv,level);
@@ -160,6 +168,27 @@ void main(){
   vec4 clip=mvp*vec4(p,1.0);
   gl_FragDepth=clip.z/clip.w*0.5+0.5;
 }"""
+
+
+def oriented_box(parts, lo, hi):
+    """World center with local half-extents, and yaw from the horizontal mesh hull."""
+    from shapely import MultiPoint
+    points = [arrays[0][:, ::2] for _, arrays in parts if len(arrays[0])]
+    if not points:
+        return lo, hi, 0.
+    hull = MultiPoint(np.concatenate(points)).convex_hull
+    if hull.geom_type != "Polygon":
+        return lo, hi, 0.
+    rect = np.asarray(hull.minimum_rotated_rectangle.exterior.coords)
+    dx, dz = rect[1] - rect[0]
+    angle = math.remainder(math.atan2(dz, dx), math.pi/2)
+    u, v = math.cos(angle), math.sin(angle)
+    basis = np.array([[u, -v], [v, u]])
+    center = (rect[0]+rect[2])*.5
+    half = np.abs((rect[0]-center) @ basis)
+    x, z = center-half
+    X, Z = center+half
+    return (x, lo[1], z), (X, hi[1], Z), angle
 
 
 def prism_vertices(lo, hi):
@@ -255,7 +284,7 @@ void main(){
         else:
             radius = extent = 0.
         return {"radius": radius, "extent": extent, "records": records, "atlases": atlases, "done": 0, "models": [],
-                "bounds": bounds, "center": center}
+                "bounds": bounds, "boxes": [], "center": center}
 
     def _arrays(self, key, record):
         """One building's triangles by material. Reads and slices the chunk's meshes, so it runs on the lod-prep thread."""
@@ -264,14 +293,11 @@ void main(){
             if mat == 6 and "graf" not in self.textures:
                 continue
             out.append((mat, [np.array(a[start:start+count], order='C') for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
-        return out
+        return out, oriented_box(out, *record[:2])
 
     def _capture(self, key, group, deadline):
         """One step of the group's next building: upload its triangles, or draw its pictures. False while they are still being read."""
         row = group["done"]
-        lo, hi, _ = group["records"][row]
-        center = (np.asarray(lo)+hi)*0.5
-        scale = max(np.asarray(hi)-lo)*CAPTURE_SCALE
         models = group.get("cur")
         if models is None:
             job = group.get("job")
@@ -283,7 +309,12 @@ void main(){
             if row + 1 < len(group["records"]):
                 group["job"] = self._ex.submit(self._arrays, key, group["records"][row + 1])
             models = group["cur"] = []
-            group["uploads"] = job.result()[::-1]
+            parts, box = job.result()
+            group["boxes"].append(box)
+            for buf, values in zip(group["bounds"], box):
+                for i, value in enumerate(values):
+                    buf[row*3+i] = value
+            group["uploads"] = parts[::-1]
         if "uploads" in group:
             while group["uploads"]:
                 mat, arrays = group["uploads"][-1]
@@ -305,9 +336,14 @@ void main(){
                     return True
             del group["uploads"]
             return True
+        lo, hi, angle = group["boxes"][row]
+        center = (np.asarray(lo)+hi)*0.5
+        scale = max(np.asarray(hi)-lo)*CAPTURE_SCALE
+        u, v = math.cos(angle), math.sin(angle)
+        rotation = np.array([[u,0,-v],[0,1,0],[v,0,u]])
         half, far = float(scale) * 0.5, max(100.0, float(scale) * 5.0)
         proj = rl.matrix_ortho(-half, half, -half, half, 0.1, far)
-        cams = [rl.Camera3D(rl.Vector3(*(center-np.asarray(forward)*scale*2)), rl.Vector3(*center), rl.Vector3(*up),
+        cams = [rl.Camera3D(rl.Vector3(*(center-(rotation @ forward)*scale*2)), rl.Vector3(*center), rl.Vector3(*(rotation @ up)),
                             float(scale), rl.CAMERA_ORTHOGRAPHIC) for forward, _, up in VIEWS]
         self._c_vec3[0], self._c_vec3[1], self._c_vec3[2] = float(center[0]), float(center[2]), 1e7
         rl.set_shader_value(self.windows, self.wloc_wc, self._c_vec3, rl.SHADER_UNIFORM_VEC3)
@@ -363,10 +399,10 @@ void main(){
                 rl.set_texture_filter(rt.texture,rl.TEXTURE_FILTER_TRILINEAR)
             for sprite in (False, True):
                 pos, uv = [], []
-                for i, (low, high, _) in enumerate(group["records"]):
+                for i, (low, high, angle) in enumerate(group["boxes"]):
                     p = [(x,y,0) for x,y in ((-1,-1),(1,-1),(1,1),(-1,-1),(1,1),(-1,1))] if sprite else prism_vertices(low,high)
                     pos.extend(p)
-                    uv.extend([(i,0)]*len(p))
+                    uv.extend([(i,angle)]*len(p))
                 m = gl3d.make_model(pos, uv, np.full((len(pos),4),255,np.uint8))
                 m.materials[0].shader = self.shader
                 gl3d.set_texture(m, group["atlases"][0].texture)

@@ -40,7 +40,9 @@ float sunShadow(vec3 p, vec3 n) {
         float mask=smoothstep(.51-.34*skyLayer.y,.77-.29*skyLayer.y,cloud);
         sum+=.42*mask*skyLayer.z*(1.-sum);
     }
-    return shd.x*smoothstep(0.015,0.15,nl)*sum;
+    // Soften high-sun occlusion without dimming the unoccluded key light.
+    float contrast=1.-.30*smoothstep(.32,.90,SUNL.y);
+    return shd.x*contrast*smoothstep(.015,.10,nl)*sum;
 }
 float headVisibility(int i,float side,float height,float along){
     if(i>=16 || shd.w<=0. || along<.56) return 1.;

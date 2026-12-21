@@ -31,6 +31,7 @@ def main():
     rl.init_window(512,512,"Building LOD regression")
     lo, hi = [-12,0,-8], [12,36,8]
     pos = np.asarray(lod.prism_vertices(lo,hi),np.float32)
+    pos[:, ::2] = pos[:, ::2] @ [[.8,.6],[-.6,.8]]
     uv = np.asarray([q for _ in range(5) for q in ((0,1),(1,1),(1,0),(0,1),(1,0),(0,0))],np.float32)
     col = np.full((len(pos),4),255,np.uint8)
     # Different face colors expose mirrored, misplaced or missing captures.
@@ -52,6 +53,9 @@ def main():
         time.sleep(0.01)                                 # the triangles are read on a thread
         captures.next_capture = 0.0
         captures.prepare([(0,0)],1000)
+    low, high, yaw = captures.groups[((0,0),0)]["boxes"][1]
+    np.testing.assert_allclose([low, high], [lo+offset, hi+offset], atol=1e-5)
+    np.testing.assert_allclose([np.cos(yaw), np.sin(yaw)], [.8,.6], atol=1e-6)
     assert captures.groups[((0,0),0)]["models"], "capture never completed"
     emission = pixels(captures.groups[((0,0),0)]["atlases"][1])
     assert emission[:lod.SIZE,:lod.SIZE*4,:3].sum() > 1000, "captured windows have no emission"

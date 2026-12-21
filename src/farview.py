@@ -30,7 +30,7 @@ void main(){ wp = vertexPosition; uv = vertexTexCoord; col = vertexColor; gl_Pos
 FS = """#version 330
 in vec3 wp; in vec2 uv; in vec4 col;
 uniform sampler2D texture0;
-uniform vec4 colDiffuse, fade;
+uniform vec4 colDiffuse, fade, windowLight;
 out vec4 finalColor;
 """ + FAR_FN + """void main(){
   vec3 n = cross(dFdx(wp), dFdy(wp));
@@ -47,7 +47,29 @@ out vec4 finalColor;
     return;
   }
   if(farFade(wp.xz, fade)) discard;
-  finalColor = vec4(farLight(c, n), 1.0);
+  vec3 surface = farLight(c, n);
+  vec2 span = fwidth(uv);
+  if(windowLight.w > 0.02 && abs(n.y) < .6 && max(span.x,span.y) > 0.0){
+    // Facade A has a 58 x 64 pane in each 128 px bay. Constant UVs mark roofs and foliage.
+    vec2 d = abs(fract(uv)-vec2(.5,.52));
+    vec2 pane = 1.0-smoothstep(vec2(.226,.25)-.5*span,vec2(.226,.25)+.5*span,d);
+    vec2 cell = floor(uv);
+    float seed = fract(sin(dot(cell,vec2(127.1,311.7))+col.r*97.0)*43758.5453);
+    float occupied = .68;
+#ifdef SK242_V2
+    if(hazeInfo.w > 0.) occupied = hazeInfo.w;
+    vec3 bulb = roomLight(seed,occupied,false);
+#else
+    vec3 bulb = vec3(.55,.41,.25)*step(1.-occupied,seed);
+#endif
+    float filtered = smoothstep(.3,1.,max(span.x,span.y));
+    vec3 glow = mix(bulb*pane.x*pane.y,vec3(.55,.41,.25)*occupied*.21,filtered);
+#ifdef SK242_V2
+    glow *= transmission(wp);
+#endif
+    surface += glow*min(1.,windowLight.w*1.4)/max(windowLight.rgb,vec3(.06));
+  }
+  finalColor = vec4(surface, 1.0);
 }"""
 
 
@@ -453,6 +475,8 @@ class FarView:
             self._index()
         if self.shader is None:
             self.shader, self._fade_loc = load_shader()
+        rl.set_shader_value(self.shader, rl.get_shader_location(self.shader, "windowLight"),
+                            rl.ffi.new("float[4]", [*city_tint, dark]), rl.SHADER_UNIFORM_VEC4)
         fade = [pos[0], pos[1], far - FADE, far]
         rl.set_shader_value(self.shader, self._fade_loc, rl.ffi.new("float[4]", fade), rl.SHADER_UNIFORM_VEC4)
         if self.captures is not None:

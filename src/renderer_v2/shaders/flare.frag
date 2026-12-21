@@ -22,7 +22,7 @@ void main(){
     float r=length(q);
     float low=flareCol.w;
     vec3 warm=flareCol.rgb;
-    vec3 hot=mix(vec3(1.,.99,.96),warm,.32);
+    vec3 hot=mix(vec3(1.,.99,.96),warm,.32+.33*low);
     float axis=length(source);
     float exposure=flareSun.z*(.66+.22*low);
 
@@ -50,7 +50,7 @@ void main(){
             ghosts+=ghost(iris-vec2(.18*axis,0),.016,vec3(.62,.92,1.));
             ghosts+=ghost(iris+vec2(.32*axis,0),.064*spread,vec3(.34,.79,.64));
             ghosts+=ghost(iris+vec2(.82*axis,0),.145*spread,vec3(.80,.34,.15));
-            rgb+=ghosts*(.12+.05*low)*smoothstep(.025,.36,axis);
+            rgb+=ghosts*mix(vec3(1.),warm,.38*low)*(.12+.05*low)*smoothstep(.025,.36,axis);
         }
     }
     // Both cockpit and third person use additive blending into the HDR scene.

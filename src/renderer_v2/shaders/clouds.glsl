@@ -2,7 +2,7 @@
     vec3 palette=mix(skyBand.rgb,skyTop.rgb,pow(y,.52));
     float veil=exp(-y*4.)*skyBand.w;
     // Keep stars and the discs above the graded background.
-    float tint=(.36*day+1.5*(.62*veil+.22*twi))*(1.-.78*cover);
+    float tint=(.52*day+1.5*(.62*veil+.22*twi))*(1.-.78*cover);
     col=mix(col,palette,min(.90,tint)*(1.-max(sd,moonDisc)));
     // Project the same world layer as the ground shadow. Bound the horizon
     // footprint before the ray becomes parallel to the cloud sheet.
@@ -27,14 +27,17 @@
     float rim=exp(-2.6*optical);
     float forward=pow(max(mu,0.),12.);
     rim+=.46*forward*(1.-opacity)*rim;
-    float toward=pow(max(mm,0.),4.);
+    float toward=lunar*pow(max(mm,0.),4.);
     float silver=toward*(.3+.7*rim)*(1.-.78*opacity);
     // Warm up the lit side before the city-wide blue multiply. The optical
     // depth taps above already follow the moon, so no extra taps are needed.
     vec3 moonlight=vec3(.042,.056,.092)+vec3(.19,.225,.21)*rim
                   +vec3(.84,.88,.72)*silver;
-    vec3 cloudColor=mix(moonlight,mix(vec3(.48,.57,.70),vec3(1.24,1.21,1.15),rim),day);
+    float warmth=(1.-smoothstep(.04,.48,skyTop.w))*smoothstep(-.21,-.04,el)*(1.-.75*cover);
+    vec3 litCloud=vec3(1.24,1.21,1.15)*mix(vec3(1.),sunC.rgb,.72*warmth);
+    vec3 shade=mix(vec3(.48,.57,.70),skyTop.rgb,.54*warmth);
+    vec3 cloudColor=mix(moonlight,mix(shade,litCloud,rim),day);
     float facing=clamp(sunSide*.6+.4*forward,0.,1.);
-    cloudColor=mix(cloudColor,skyBand.rgb,twi*(.22+.53*facing));
+    cloudColor=mix(cloudColor,skyBand.rgb,twi*(.22+.53*facing)*(1.-.65*cover));
     cloudColor+=sunC.rgb*rim*(.12+.55*twi)*facing*smoothstep(-.16,.02,el);
     col=mix(col,cloudColor*(1.0-.54*cover),opacity);

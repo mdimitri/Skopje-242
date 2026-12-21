@@ -806,7 +806,7 @@ class Cockpit:
                     if not blocked:
                         target_vis = 1.0
                 horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
-                low_k = max(0.0, min(1.0, (math.radians(26.0) - elevation) / math.radians(24.0)))
+                low_k = max(0.0, min(1.0, (math.radians(26.0) - sunshadow.color_elevation(elevation)) / math.radians(24.0)))
                 glow = horizon_fade * (0.42 + 0.88 * (low_k ** 1.35)) * max(0.0, 1.0 - wx.cloud * 0.88) ** 2
 
         # Retina burn-in smoothing: smooth bloom-in when emerging, slower afterimage fade-out behind objects.

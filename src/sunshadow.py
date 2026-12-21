@@ -110,7 +110,8 @@ def sky_palette(elevation):
              (0., (.21,.23,.49), (1.,.43,.34), .60),
              (6., (.23,.37,.67), (1.,.66,.31), .46),
              (16., (.21,.46,.79), (.99,.81,.62), .23),
-             (35., (.15,.45,.86), (.68,.83,1.), .09))
+             (35., (.15,.45,.86), (.71,.83,.98), .09),
+             (48., (.115,.415,.84), (.63,.80,1.), .065))
     # Stretch the twilight palette by 40% on either side of the horizon.
     d = math.degrees(color_elevation(elevation))/1.4
     for a,b in zip(stops,stops[1:]):
@@ -174,7 +175,7 @@ def strength_at(hour, dark=0.0):
     e = sun_at(hour)[1]
     if renderer_v2.ENABLED:
         t = min(1., max(0., e / math.radians(8.)))
-        return .92 * t*t*(3.-2.*t)
+        return .92 * (1.-(1.-t*t*(3.-2.*t))**1.6)
     return _strength(e) * max(0.0, 1.0 - 2.0 * dark)
 
 

@@ -90,13 +90,14 @@ void main(){
   float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.80, -0.48))) * 5.0, 2.0));
   night += vec3(0.055, 0.060, 0.085) * band * (0.5 + vnoise(sp * 0.35)) * 0.8 * smoothstep(0.0, 0.2, d.y);
   float mm = dot(d, moonD);
-  float moonDisc = smoothstep(0.99955, 0.99975, mm);             // ~2 degrees: a little larger than the real half degree
+  float lunar = 1.0 - smoothstep(-0.15, 0.0, el);
+  float moonDisc = lunar * smoothstep(0.99955, 0.99975, mm);             // ~2 degrees: a little larger than the real half degree
   vec3 mt = normalize(cross(moonD, vec3(0.0, 1.0, 0.0))); vec3 mu2 = cross(mt, moonD);
   vec2 mp = vec2(dot(d, mt), dot(d, mu2)) / 0.0300;
   float lit = smoothstep(-0.25, 0.35, mp.x * 0.8 + 0.25);        // gibbous phase
   float crater = 0.78 + 0.22 * vnoise(mp * 3.0 + 4.0) * vnoise(mp * 7.0);
   night += vec3(0.95, 0.93, 0.85) * moonDisc * mix(0.12, 1.0, lit) * crater * 1.7;
-  night += vec3(0.45, 0.55, 0.80) * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
+  night += vec3(0.45, 0.55, 0.80) * lunar * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
   night *= 1.0 - 0.0 * y;
   float below = smoothstep(0.0, -0.04, d.y);
   vec3 col = mix(night, sky, day);
