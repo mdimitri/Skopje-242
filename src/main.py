@@ -2496,6 +2496,8 @@ def main():
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
         reconstruct = renderer_v2.ENABLED and cfg["reconstruct"] and sim.missions.modal is None
         present.activate(sw, sh, reconstruct)
+        present.hdr_adapt = renderer_v2.ENABLED and cfg["hdr_adapt"]
+        selfie.hdr_adapt = present.hdr_adapt
         renderer.jitter = present.jitter
         renderer.motion = present.motion
         if present.resolve is not None:
@@ -3318,7 +3320,9 @@ def main():
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
                 if cp_sun is None and not cp_on:
-                    guard.run("sun_flare", lambda: cockpit.outside_flare(sw, sh, cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh)))
+                    walker = sim.walker if sim.mode == "foot" else None
+                    guard.run("sun_flare", lambda: cockpit.outside_flare(sw, sh, cockpit.sun(
+                        cam, world, sim.clock.hour, wx, sw, sh, walker=walker)))
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
             if dof_on:

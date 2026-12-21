@@ -21,6 +21,7 @@ from lightmap import LightMap
 
 V3 = rl.Vector3
 CELL = 60.0
+LAMP_HEIGHT = 6.5  # tools/build_world.py lamp_geo lens, relative to terrain or deck
 _GRID_THREAD = ThreadPoolExecutor(1, "lamp-grid")          # waits for the worker that builds the lamp grid
 OG = 16.0
 _NO_F, _NO_6, _NO_3 = np.empty(0), np.empty((0, 6)), np.empty((0, 3))
@@ -474,6 +475,14 @@ class Night:
             return dx * dx + dz * dz < 48400.0 and dx * fx_ + dz * fz_ > -12.0
         return rect[0] < x < rect[2] and rect[1] < y < rect[3]
 
+    def _bulb_height(self, x, y, base):
+        # Match add_c in build_world: street props stand on terrain, not the
+        # raised walkable surface. Bridges already supply an absolute base.
+        key = (x, y, base)
+        if key not in self.lamp_height:
+            self.lamp_height[key] = (base if base is not None else self.w.th(x,y)) + LAMP_HEIGHT
+        return self.lamp_height[key]
+
     def _shader_lamps(self, cam, dark, street):
         """The ~12 street lamps nearest the view focus become real per-pixel lights in the world shaders (gl3d.lampLight)."""
         if dark <= 0.02:
@@ -499,9 +508,7 @@ class Night:
         cand.sort()
         out = []
         for d2, x, y, base in cand[:16]:
-            hgt = self.lamp_height.get((x, y))
-            if hgt is None:
-                hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
+            hgt = self._bulb_height(x, y, base)
             r_ = self._lamp_r(x, y)
             if base is not None:                           # a bridge lamp hangs high above the river and the ground below: reach down to them
                 r_ += max(0.0, base - self.w.th(x, y))
@@ -543,9 +550,7 @@ class Night:
         pos, rr, wt = [], [], []
         for cell in self.cells.values():
             for x, y, base in cell:
-                hgt = self.lamp_height.get((x, y))
-                if hgt is None:
-                    hgt = self.lamp_height[(x, y)] = (base if base is not None else self.w.ground_y(x, y)) + 4.6
+                hgt = self._bulb_height(x, y, base)
                 r_ = self._lamp_r(x, y)
                 if base is not None:
                     r_ += max(0.0, base - self.w.th(x, y))
@@ -580,10 +585,41 @@ class Night:
             r = self.lamp_r[k] = min(48.0, 31.0 + 2.1 * max(0.0, wmax - 8.0))
         return r
 
+    def _head_pose(self, body, base):
+        from render import _rigid_mat
+        susp = getattr(body, "susp", None)
+        pitch = body.pitch + getattr(susp, "p", 0.)
+        pose = _rigid_mat(body.x, base + getattr(susp, "z", 0.), body.y, body.h, pitch,
+                          body.roll + getattr(susp, "r", 0.))
+        x,h,z = self._LAMP_GEOM[body.kind][:3]
+        lenses = {}
+        for side in (-1, 1):
+            lens = rl.vector3_transform(V3(x, h, side*z), pose)
+            lenses[side] = (lens.x, lens.y, lens.z)
+        return lenses, math.tan(pitch)
+
+    def _align_beams(self, sim):
+        # Night.draw collected reach samples at the preceding pose. Reattach
+        # the two apexes before the current frame builds its shadow atlas.
+        body, spots = self._pending_beams
+        self._pending_beams = None
+        if sim.mode != "car" or sim.car is not body:
+            gl3d.set_spots(spots[2:])
+            return
+        base = body.az if body.az is not None else self.w.ground_y(body.x,body.y)
+        lenses, slope = self._head_pose(body, base)
+        ca, sa = math.cos(body.h), math.sin(body.h)
+        for i,side in enumerate((-1,1)):
+            sp = spots[i]
+            spots[i] = (*lenses[side],sp[3],ca,sa,*sp[6:11],slope)
+        gl3d.set_spots(spots)
+
     def prepare(self, cam, rect, ppm, sim, dark, sh, street=False):
         """Before the frame is drawn (it renders a texture, which is not allowed inside the scene target): queue the lamps and
         vehicle lights and paint the light map."""
         self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0
+        if getattr(self,"_pending_beams",None):
+            self._align_beams(sim)
         self._shader_lamps(cam, dark, street)
         if dark <= 0.02 or self.st is None:
             self.active = False
@@ -609,11 +645,7 @@ class Night:
                     if in_lm:
                         pass                                           # the lamp's light is per-pixel in the world shaders now (gl3d.lampLight)
                     if in_lm or (x - bx0) ** 2 + (y - bz0) ** 2 <= bulb_r2:
-                        key = x, y
-                        height = self.lamp_height.get(key)
-                        if height is None:
-                            ground = base if base is not None else self.w.ground_y(x, y)
-                            height = self.lamp_height[key] = ground + 4.6
+                        height = self._bulb_height(x, y, base)
                         lm.bulb(x, height, y, (255, 215, 140))
         if self.detail >= 1 and dark > vehicles.NIGHT:
             for c in sim.traffic.cars:
@@ -863,7 +895,7 @@ class Night:
             return
         sp = self._spot_new
         vx, vy = self._vel
-        if sp:
+        if sp and (npc or not renderer_v2.ENABLED):
             q = sp[-1]
             if q["npc"] == npc and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
                 q["half"] = 0.5 * math.hypot(q["x"] - x0, q["z"] - z0)             # the car's second lamp: one spot entry, the shader draws both cones
@@ -892,7 +924,10 @@ class Night:
                 reach = self._beam_reach(x0, z0, q["y"], ca, sa, length, spread, q["half"], q["gy0"])
             c = q["col"]
             out.append((x0, q["y"], z0, length, ca, sa, spread, q["inten"] * 1.0, (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0), reach, q["half"]))
-        gl3d.set_spots(out)
+        if len(hero)==2 and "body" in hero[0]:
+            self._pending_beams = hero[0]["body"], out
+        else:
+            gl3d.set_spots(out)
 
     def _beam_reach(self, x0, z0, y, ca, sa, length, spread, half, gy0):
         """How far (0..1 of its length) the player's beam gets in gl3d.BEAM_RAYS directions, each the mean of four rays so shadow edges
@@ -1050,6 +1085,11 @@ class Night:
                                             kind in vehicles.BIKES, kind == vehicles.HELI, is_artic)
         head_x, head_y, head_z, tail_x, tail_y, tail_z, is_bike, is_heli, is_artic = geom
         bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
+        # Use the same body pose as Renderer._draw_vehicle_models. Keep the
+        # two sources separate so body roll raises only the outside lens.
+        lenses = {}
+        if renderer_v2.ENABLED and hero_body is not None and not is_bike and not is_heli:
+            lenses, _ = self._head_pose(hero_body, bgy)
         a = 150 * dark
         hc = self._head_col(kind)
         hcg = tuple(min(255, int(c * 0.4 + 153)) for c in hc)          # glow: the same temperature, a little whiter
@@ -1063,7 +1103,8 @@ class Night:
             else:
                 for s_ in (-1, 1):
                     if headlights:
-                        hl.append((x + ca * head_x - sa * s_ * head_z, bgy + head_y, y + sa * head_x + ca * s_ * head_z, ca, sa, 1.0))
+                        lens = lenses.get(s_, (x + ca * head_x - sa * s_ * head_z, bgy + head_y, y + sa * head_x + ca * s_ * head_z))
+                        hl.append((*lens, ca, sa, 1.0))
                     hl.append((x + ca * tail_x - sa * s_ * tail_z, bgy + tail_y, y + sa * tail_x + ca * s_ * tail_z, -ca, -sa, 0.0))
         if is_bike:                                                 # two-wheelers: a single lamp and tail light on the centre line
             lamp_y = 0.95 if vehicles.EXTRA[kind] != "kick" else 0.9
@@ -1106,9 +1147,17 @@ class Night:
             circs = self._hero_occluders(hero_body, x, y, ca, sa, 36.0)
         for s in (-1, 1):
             hx, hy = x + ca * head_x - sa * s * head_z, y + sa * head_x + ca * s * head_z
+            if lenses:
+                hx, height, hy = lenses[s]
+                head_y = height - bgy
             if headlights:
                 bx_, by_ = hx - ca * 0.10, hy - sa * 0.10                  # the beam leaves from inside the lamp housing, not from the bumper's edge
-                if hero_sim is not None:
+                if lenses and GPU_BEAMS:
+                    count = len(self._spot_new)
+                    self._spot_add(hx, hy, head_y, ca, sa, a, 13.35, .36, bgy, hc, False)
+                    if len(self._spot_new) > count:
+                        self._spot_new[-1]["body"] = hero_body
+                elif hero_sim is not None:
                     self._hero_beam_r(bx_, by_, ca, sa, a, 36.0, 0.54, bgy, head_y, circs, hc)
                 elif draw_beam:
                     self._beam_r(cam, bx_, by_, ca, sa, a, base_gy=bgy, lamp_y=head_y, col=hc)

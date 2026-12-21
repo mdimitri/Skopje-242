@@ -2,7 +2,9 @@
 // before adding independently shadowed local irradiance.
 vec3 actorLight(vec3 base, vec3 p, vec3 n, vec3 sun, vec3 tint, float visibility) {
     float daylight=clamp(shd.x/.92,0.,1.);
-    float direct=max(dot(n,sun),0.)*visibility;
+    // Remove the residual key-light highlight inside an opaque shadow.
+    float clear=clamp(1.-(1.-visibility)/max(shd.x,.001),0.,1.);
+    float direct=max(dot(n,sun),0.)*clear;
     float baked=max(dot(n,vec3(-.4494,.799,-.3995)),0.);
     vec3 ambient=ambientField(p,n)*sqrt(skyFill());
     vec3 directColor=vec3(.61,.57,.55)*SUNCOL*direct;

@@ -1,4 +1,4 @@
-"""Shared material texture. Rows 0–539 hold RGBD, 540–699 hold the probe, 700+ hold sky moments."""
+"""Shared material texture. Rows 0–539 hold RGBD, 540–699 hold the probe, 700+ hold sky moments followed by the old probe."""
 import math
 import pyray as rl
 import gl3d
@@ -14,7 +14,7 @@ FACES = (((1,0,0),(0,1,0)),((-1,0,0),(0,1,0)),((0,1,0),(0,0,1)),
 class Reflections:
     def __init__(self, make_target):
         from farview import VS
-        self.target = make_target(960, 700+SIZE*len(HEIGHTS)*PLANES)
+        self.target = make_target(960, 860+SIZE*len(HEIGHTS)*PLANES)
         self.pitch = 0.
         self.stage = make_target(960, 160)
         self.program = rl.load_shader_from_memory(VS,shader("probe.frag"))
@@ -24,7 +24,8 @@ class Reflections:
         self.material = rl.load_material_default()
         self.material.shader = self.program
         self.face = 0
-        self.active = None
+        self.active = self.old = None
+        self.blend = 1.
         self.previous = None
         gl3d.REFLECTION_TEX = self.target.texture
         rl.set_texture_filter(self.target.texture, rl.TEXTURE_FILTER_BILINEAR)
@@ -40,9 +41,12 @@ class Reflections:
         # A turn never invalidates a world-space probe. Keep the old six faces
         # while drawing the new one at a fixed origin over six frames.
         pos = (eye.x, eye.y, eye.z)
+        self.blend = min(1., self.blend + 1./6.)
         if self.face == 0:
-            if self.active and math.dist(pos,self.active[:3])<10 and abs(dark-self.active[3])<.08:
+            if self.active and math.dist(pos,self.active[:3])<1.6 and abs(dark-self.active[3])<.025:
                 return
+            if self.active:
+                self._publish(0)  # preserve previous complete cube in the top strip
             self.anchor = (*pos,dark)
             self.light = [*gl3d._sun_state["L"],gl3d._sun_state["shd"][0]]
         x,y,z,d = self.anchor
@@ -82,13 +86,17 @@ class Reflections:
             rl.end_texture_mode()
         self.face = (self.face+1)%6
         if not self.face:
-            rl.begin_texture_mode(self.target)
-            rl.rl_disable_color_blend()
-            rl.draw_texture_rec(self.stage.texture,rl.Rectangle(0,0,960,-160),rl.Vector2(0,self.target.texture.height-700),rl.WHITE)
-            rl.rl_draw_render_batch_active()
-            rl.rl_enable_color_blend()
-            rl.end_texture_mode()
-            self.active = self.anchor
+            self._publish(self.target.texture.height-700)
+            self.old, self.active = self.active, self.anchor
+            self.blend = 0. if self.old and math.dist(self.old[:3],self.active[:3])<16. else 1.
+
+    def _publish(self, y):
+        rl.begin_texture_mode(self.target)
+        rl.rl_disable_color_blend()
+        rl.draw_texture_rec(self.stage.texture,rl.Rectangle(0,0,960,-160),rl.Vector2(0,y),rl.WHITE)
+        rl.rl_draw_render_batch_active()
+        rl.rl_enable_color_blend()
+        rl.end_texture_mode()
 
     def prepare(self, camera, key, city=None, dark=0.):
         previous = self.previous
@@ -96,7 +104,7 @@ class Reflections:
         if city is not None:
             self._probe(city,eye,dark)
         else:
-            self.active = None
+            self.active = self.old = None
             self.face = 0
         probe = [*self.active[:3],1.] if self.active and math.dist((eye.x,eye.y,eye.z),self.active[:3])<32 else [0.]*4
         direction = rl.vector3_normalize(rl.vector3_subtract(camera.target, eye))
@@ -104,10 +112,12 @@ class Reflections:
                  and rl.vector3_distance(eye, previous[3]) < 4.
                  and rl.vector3_dot_product(direction, previous[4]) > .96)
         values = [previous[3].x, previous[3].y, previous[3].z, 1.] if valid else [0.]*4
+        old = [*self.old[:3],1.-self.blend] if self.old else [0.]*4
         for sh, loc in gl3d._sun_shaders:
             gl3d._put(sh,loc,"skyPitch",rl.SHADER_UNIFORM_FLOAT,[self.pitch])
+            gl3d._put(sh, loc, "oldProbe", rl.SHADER_UNIFORM_VEC4, old)
+            gl3d._put(sh, loc, "probeCenter", rl.SHADER_UNIFORM_VEC4, probe)
             if loc.get("reflectionEye", -1) >= 0:
-                gl3d._put(sh, loc, "probeCenter", rl.SHADER_UNIFORM_VEC4, probe)
                 gl3d._put(sh, loc, "reflectionEye", rl.SHADER_UNIFORM_VEC4, values)
                 if valid:
                     rl.set_shader_value_matrix(sh, loc["reflectionVP"], previous[0])

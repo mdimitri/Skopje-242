@@ -2991,6 +2991,9 @@ out vec4 finalColor;
                              objectSample(materialUV, family, variant);
     vec3 bumped = surfaceNormal(wp, n, detail.a, surfaceAmplitude(family));
     float light = clamp(1.0 + 0.55 * (dot(bumped, SUNL) - dot(n, SUNL)), 0.64, 1.36);
+#ifdef SK242_V2
+    light=mix(1.,light,clamp(shd.x-sunShadow(wp,n),0.,1.));
+#endif
     base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, family == 16.0 ? 0.28 : 0.70) * light;
   }
   finalColor = base;
@@ -3016,8 +3019,9 @@ def _object_fs():
     if renderer_v2.ENABLED:
         fs = fs[:k] + """  if(role!=27.) {
     vec3 normal=surfaceDir;
-    base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,1.-sunShadow(wp,normal));
-    if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.33:.65));
+    float visibility=1.-sunShadow(wp,normal);
+    base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,visibility);
+    if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wp,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.55:.85));
   }
 """ + fs[k:]
         k = fs.rindex(tail)
@@ -3158,7 +3162,7 @@ void main(){
 #ifdef SK242_V2
   float visibility = 1.0-sunShadow(wp,N);
   base.rgb=actorLight(base.rgb,wp,N,SUNL,lampTint,visibility);
-  if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,N,wetView-wp,wetSkyH,wetInfo.x*.65);
+  if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,N,wp,wetView-wp,wetSkyH,wetInfo.x*.65);
 #endif
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
@@ -3319,6 +3323,9 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength):
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
     moon = np.array([0.35, 0.75, -0.55]) / np.linalg.norm([0.35, 0.75, -0.55])
+    if renderer_v2.ENABLED:
+        zen, hor, _ = sunshadow.sky_palette(sunshadow.sun_at(hour)[1])
+        moon = sunshadow.MOON_L
     ld = sun if dark < 0.5 else moon
     lc = _mix(sunc, (0.55, 0.62, 0.8), dark)
     li = (1.0 - dark) if dark < 0.5 else 0.35 * dark
@@ -4190,7 +4197,7 @@ def _lamp_push(sh, loc):
     _put(sh, loc, "lampTint", rl.SHADER_UNIFORM_VEC3, list(st["tint"]))
     if loc.get("spotInfo", -1) >= 0:
         ns, samples = st["ns"], len(st["sr"])
-        _put(sh, loc, "spotInfo", V4, [float(ns), samples / float(BEAM_RAYS), 0.0, 0.0])
+        _put(sh, loc, "spotInfo", V4, [float(ns), samples / float(BEAM_RAYS), *st.get("slopes", (0.,0.))])
         if ns:
             for key, name in (("sa", "spotA[0]"), ("sb", "spotB[0]"), ("sc", "spotC[0]")):
                 _put(sh, loc, name, V4, st[key], ns)
@@ -4212,6 +4219,7 @@ def set_spots(spots):
     spots = list(spots or ())[:16]
     st = _lamp_state
     st["ns"] = len(spots)
+    st["slopes"] = tuple(float(spots[i][11]) if i < len(spots) and len(spots[i]) > 11 else 0. for i in range(2))
     st["sa"] = [float(v) for sp in spots for v in (sp[0], sp[1], sp[2], sp[3])]
     st["sb"] = [float(v) for sp in spots for v in (sp[4], sp[5], sp[6], sp[7])]
     st["sc"] = [float(v) for sp in spots for v in (sp[8][0], sp[8][1], sp[8][2], sp[10])]
@@ -4290,6 +4298,12 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     hor = _mix((0.76, 0.84, 0.92), (0.98, 0.62, 0.38), low)
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
+    if renderer_v2.ENABLED:
+        from sunshadow import sky_palette, sun_at
+        elevation = sun_at(hour)[1]
+        zen, hor, mist = sky_palette(elevation)
+        smog = min(1., smog + mist*(1.-rain))
+        wetness = max(wetness, .72*rain)
     if wetness > 0.0:
         # Overcast/rainy sky is cooler and more desaturated
         ov = min(1.0, wetness * 0.75 + rain * 0.25)
@@ -4299,9 +4313,9 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
     if renderer_v2.ENABLED:
         from lightmap import window_fraction
-        from sunshadow import sky_fill, sun_at
+        from sunshadow import sky_fill
         cover = float(max(cloud,rain))
-        _wet_state["layer"] = (float(t),cover,float(1.-dark),sky_fill(sun_at(hour)[1],cover))
+        _wet_state["layer"] = (float(t),cover,float(1.-dark),sky_fill(elevation,cover))
         _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
@@ -4332,7 +4346,7 @@ def _sun_push(sh, loc):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "bounceSun", "reflectionEye", "skyPitch", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLamps[0]", "skyLayer", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4408,7 +4422,7 @@ vec3 spotLight(vec3 p, vec3 n){
       lim *= mix(spotR[i * 32 + k], spotR[i * 32 + min(k + 1, 31)], fract(u));
       if (al > lim + 0.15) continue;
     }
-    float pitch = (p.y - A.y) / al;
+    float pitch = (p.y - A.y) / al - (i==0 ? spotInfo.z : i==1 ? spotInfo.w : 0.);
     float vf = (1.0 - smoothstep(0.12, 0.30, pitch)) * smoothstep(-0.9, -0.5, pitch);
     float c1 = cos(min(abs(side - gap) / wid, 1.0) * 1.5707963), c2 = cos(min(abs(side + gap) / wid, 1.0) * 1.5707963);
     float bell = gap > 0.0 ? c1 * c1 + c2 * c2 : 0.02 + 0.98 * c1 * c1;     // one cone per lamp
@@ -4963,7 +4977,7 @@ void main(){
 #endif
     c = nightGreen(c, grass * (1.0 - wet));
 #ifdef SK242_V2
-    sheenMask=max(sheenMask,.42-.22*grass);
+    sheenMask=max(sheenMask,.83-.39*grass);
 #endif
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
@@ -5090,7 +5104,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
 #ifdef SK242_V2
-    sheenMask=max(sheenMask,.5);
+    sheenMask=max(sheenMask,.86-.38*grass);
 #endif
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
@@ -5303,7 +5317,7 @@ void main(){
   vec3 lamps = lampLight(wp,rootN);
   vec3 beam = spotLight(wp,rootN);
   c += (c+.07)*lamps + (c+.24)*beam;
-  if(wetInfo.x>.01) c=rainFilm(c,nrm,wetView-wp,wetSkyH,wetInfo.x*.42);
+  if(wetInfo.x>.01) c=rainFilm(c,nrm,wp,wetView-wp,wetSkyH,wetInfo.x*.42);
 #else
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
 #endif

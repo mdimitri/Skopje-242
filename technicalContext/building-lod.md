@@ -72,6 +72,8 @@ in compute and submits indirect draws. `forest.py` shares a single instance
 stream across forest tiles. Set `SK242_INDIRECT=0` to exercise the CPU fallback.
 V2 can pause a capture between faces and stage large material buffers in 512 KiB writes on Windows. Eviction cancels unfinished uploads. Publish only after all faces complete.
 
+Ultra GLBs use painted vertex RGB and reserved V coordinates for opening IDs. `facade.glsl` restores the 0.88 paint scale directly and projects plaster or roof detail in metres. Keep the metadata out of the texture lookup and retain the authored pane tint.
+
 `renderer_v2/streaming.py` selects each installed Ultra addition in material
 17 by 3D distance to its box. Scale the 42, 96 and 168 m thresholds by
 perspective focal length relative to 935 pixels (1080 height ceiling,

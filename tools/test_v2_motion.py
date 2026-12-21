@@ -32,6 +32,7 @@ def check():
     gl3d.object_detail(bent,"character")
     for frame in range(5):
         p.activate(240,150,frame<3)
+        p.hdr_adapt = 1 <= frame <= 3
         rl.begin_drawing()
         p.begin(True)
         assert p.ui.texture.width==240
@@ -50,6 +51,7 @@ def check():
         p.ui_layer()
         p.end(False,False)
         rl.end_drawing()
+        assert (p.meter is not None) == p.hdr_adapt
         motion=sample(p.motion_tex)
         print(frame,motion)
         if frame==1:
@@ -73,6 +75,19 @@ def check():
         assert a == b
         for m in pair:
             gl3d.free_model(m)
+    # Synthetic bright and dark scenes. Advance the clock without sleeping.
+    tex = present._hdr_target(32,18)
+    values = []
+    for value in (2.,2.,2.,2.,.035,.035,.035):
+        data = np.full((18,32,4),value,np.float16)
+        rl.update_texture(tex.texture,rl.ffi.cast("void *",data.ctypes.data))
+        if p.resolve.meter_time is not None:
+            p.resolve.meter_time -= .10
+        values.append(float(sample(p.resolve.exposure(tex.texture,present._hdr_target))[0]))
+    print("Adaptation", values)
+    assert values[0] == 1 and .6<values[3]<.95
+    assert np.all(np.diff(values[:4])<0) and np.all(np.diff(values[3:])>0)
+    rl.unload_render_texture(tex)
     p.resolve.close()
     rl.rl_unload_texture(p.motion_tex.id)
     rl.rl_unload_texture(p.depth)

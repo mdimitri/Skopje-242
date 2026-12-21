@@ -30,6 +30,7 @@ ap.add_argument("--mode", default="car", choices=("car", "foot"))
 ap.add_argument("--frames", type=int, default=600)
 ap.add_argument("--warm", type=int, default=120, help="first frames left out of the statistics (loading, first streaming)")
 ap.add_argument("--world", default="")
+ap.add_argument("--hdr-adapt", action="store_true", help="enable simulated HDR adaptation in memory")
 ap.add_argument("--reconstruct", action="store_true", help="enable V2 temporal reconstruction in memory")
 ap.add_argument("--size", default="", help="window size; default: the resolution in settings.json")
 ap.add_argument("--view", default="top", choices=("top", "chase", "heli"), help="top-down, chase, or airborne helicopter")
@@ -102,6 +103,8 @@ effective_settings = {}
 def _settings(self, *x, **kw):
     _sinit(self, *x, **kw)
     self["debug_chase"] = a.view in ("chase", "heli")  # in memory only, settings.json is not written
+    if a.hdr_adapt:
+        self['hdr_adapt'] = True
     if a.reconstruct:
         self["reconstruct"] = True
     if a.stress:
@@ -113,7 +116,7 @@ def _settings(self, *x, **kw):
     elif a.dof > 0:
         self["dof"], self["dof_k"] = True, a.dof
     if not effective_settings:
-        effective_settings.update({k: self[k] for k in ("resolution", "reconstruct", "scale", "aa", "detail", "fullscreen",
+        effective_settings.update({k: self[k] for k in ("resolution", "reconstruct", "hdr_adapt", "scale", "aa", "detail", "fullscreen",
                                                         "smog", "traffic", "peds", "dof", "dof_k", "time_speed")})
 settings_mod.Settings.__init__ = _settings
 

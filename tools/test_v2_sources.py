@@ -1,0 +1,67 @@
+"""Check source positions, camera occlusion, and solar transitions."""
+import math
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pyray as rl
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
+os.environ["SK242_RENDERER"] = "v2"
+import cockpit
+import gl3d
+import night
+import sunshadow
+from render import _rigid_mat
+from world import World
+
+
+def check_lights():
+    lights = night.Night.__new__(night.Night)
+    lights.lamp_height = {}
+    lights.w = SimpleNamespace(th=lambda *_: 3.)
+    assert lights._bulb_height(2,7,None)==9.5
+    assert lights._bulb_height(2,7,10.)==16.5
+    lights._spot_new = []
+    lights._vel = (0.,0.)
+    lights._LAMP_GEOM = {0:(2.,.7,.8,-2.,.6,.8,False,False,False)}
+    lights._beam_reach = lambda *_: (1.,)*32
+    body = SimpleNamespace(x=10.,y=3.,az=2.,kind=0,pitch=.02,roll=.01,h=.7,
+                           susp=SimpleNamespace(z=.03,p=.06,r=.09))
+    sim = SimpleNamespace(mode="car",car=body)
+    lights._lights(None,10.,3.,.7,0,1.,1.,False,base_gy=2.,hero_body=body,
+                   hero_sim=sim,skip_glows=True)
+    lights._spot_flush((10.,3.),.016)
+    body.susp.z = -.02
+    body.h = .8
+    lights._align_beams(sim)
+    st = gl3d._lamp_state
+    assert st["ns"]==2 and len(st["sr"])==64
+    pose = _rigid_mat(10.,1.98,3.,.8,.08,.10)
+    for i,side in enumerate((-1,1)):
+        p = rl.vector3_transform(rl.Vector3(2.,.7,side*.8),pose)
+        np.testing.assert_allclose(st["sa"][4*i:4*i+3],(p.x,p.y,p.z),atol=1.e-5)
+        np.testing.assert_allclose(st["slopes"][i],math.tan(.08))
+    assert st["sa"][1]>st["sa"][5]
+
+
+def check_sun():
+    # A thin building between the old 42 and 56 metre visibility samples.
+    ring = [(48.,-1.),(48.5,-1.),(48.5,1.),(48.,1.)]
+    world = SimpleNamespace(pg2={(6,0):[(1,ring,12.)]},_in_ring=World._in_ring)
+    eye = rl.Vector3(0.,2.,0.)
+    assert cockpit._sun_wall(world,eye,1.,.1,0.)
+    assert not cockpit._sun_wall(world,eye,1.,.4,0.)
+    assert not cockpit._sun_wall(world,eye,-1.,.1,0.)
+    assert not cockpit._sun_wall(world,eye,0.,.1,1.)
+    for degrees in (-14,-8,-4,0,6,16,35):
+        a,b = [sunshadow.sky_palette(math.radians(degrees+d)) for d in (-.001,.001)]
+        np.testing.assert_allclose(np.hstack(a),np.hstack(b),atol=1.e-5)
+
+
+if __name__=="__main__":
+    check_lights()
+    check_sun()
+    print("PASS street, bridge, suspension, thin-wall occlusion and solar transitions")

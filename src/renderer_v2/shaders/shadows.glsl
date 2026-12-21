@@ -3,15 +3,6 @@ uniform vec4 skyLayer;
 uniform vec4 shadowLamps[16];
 
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
-// Thin wet film for rough surfaces. No additional texture or screen-ray taps.
-vec3 rainFilm(vec3 c,vec3 n,vec3 eye,vec3 horizon,float wet){
-    vec3 v=normalize(eye+vec3(1.e-6));
-    float edge=1.-clamp(abs(dot(n,v)),0.,1.);
-    vec3 r=reflect(-v,n);
-    float sky=smoothstep(-.32,.52,r.y);
-    float glint=pow(max(0.,dot(r,SUNL)),32.)*shd.x;
-    return c*(1.-.055*wet)+wet*(horizon*(.04+.26*edge*edge*edge)*sky+.2*glint);
-}
 float atlasTest(vec2 uv, float z) {
     vec2 d=textureLod(texture3,uv,0.0).rg;
     return step(d.x+d.y/255.0,z);

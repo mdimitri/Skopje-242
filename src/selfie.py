@@ -38,6 +38,7 @@ uniform vec4 sunD;                                         // xyz = unit vector 
 uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
 uniform vec3 moonD;                                        // unit vector to the moon
 uniform vec4 skyEye;
+uniform vec4 skyTop, skyBand;
 """ + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
 
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -108,6 +109,12 @@ void main(){
   // filmic tone map + gamma
   col = 1.0 - exp(-col * 1.7);
   col = pow(col, vec3(0.92));
+""" + ("""
+  // Retain a bright core for metering and wet reflections before the final
+  // display curve. Geometry drawn over the sky also occludes this energy.
+  float glare=(2.6*sd+.86*pow(max(mu,0.),420.)*smoothstep(-.04,.04,el));
+  col+=skyEye.w*sunC.rgb*glare*(1.-opacity)*(1.-cover);
+""" if renderer_v2.ENABLED else "") + """
   finalColor = vec4(col, 1.0);
 }
 """
@@ -284,7 +291,7 @@ class Selfie:
         sh_ = getattr(self, "_sky_sh", None)
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye", "skyTop", "skyBand")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
         sv, el = sunshadow.sun_at(hour)
@@ -297,7 +304,10 @@ class Selfie:
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
                 "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
         if renderer_v2.ENABLED:
-            vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,1.)
+            top, band, haze = sunshadow.sky_palette(el)
+            vals["skyTop"] = (*top, haze)
+            vals["skyBand"] = (*band, haze)
+            vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,float(getattr(self,'hdr_adapt',False)))
         for n, v in vals.items():
             self._sky_buf[n][0:4] = v
             rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU", "moonD") else rl.SHADER_UNIFORM_VEC4)

@@ -107,6 +107,38 @@ void main(){
     print("offscreen reflection",px.r,px.b)
     assert px.r>100 and px.b<100
     rl.unload_image(img)
+    # A rough wall only samples the cube, so its program has no reflectionEye.
+    wet = rl.load_shader_from_memory(rl.ffi.NULL,"#version 330\n"+shader("reflection.glsl")+"""
+out vec4 finalColor;
+void main(){
+    finalColor=vec4(rainFilm(vec3(.1),vec3(0,0,-1),vec3(0),vec3(0,0,-1),vec3(0,0,1),1.),1.);
+}""")
+    assert wet.id not in (0,rl.rl_get_shader_id_default())
+    assert rl.get_shader_location(wet,"reflectionEye")==-1
+    gl3d._sun_register(wet)
+    cache.prepare(cam,43,city)
+    rl.begin_texture_mode(rt)
+    rl.begin_shader_mode(wet)
+    rl.set_shader_value_texture(wet,rl.get_shader_location(wet,"texture5"),cache.target.texture)
+    rl.draw_rectangle(0,0,4,4,rl.WHITE)
+    rl.end_shader_mode()
+    rl.end_texture_mode()
+    img=rl.load_image_from_texture(rt.texture)
+    px=rl.get_image_color(img,2,2)
+    print("Rough wall",px.r,px.b)
+    assert px.r>px.b
+    rl.unload_image(img)
+    gl3d._sun_shaders.pop()
+    rl.unload_shader(wet)
+    # A two metre move should refresh the six faces and crossfade, while
+    # retaining the preceding probe at its own world-space origin.
+    cam.position = rl.Vector3(2,0,0)
+    for i in range(6):
+        cache.prepare(cam,43,city)
+    assert cache.active[0]==2 and cache.old[0]==0 and cache.blend==0.
+    for i in range(3):
+        cache.prepare(cam,43,city)
+    assert abs(cache.blend-.5)<.001
     gl3d.free_model(model)
     cache.close()
     rl.unload_render_texture(source)
@@ -143,7 +175,7 @@ uniform vec4 shd;
 out vec4 finalColor;
 """ + shader("shadows.glsl") + """
 void main(){
-    vec3 wp=vec3(gl_FragCoord.x<2.0 ? 0.0 : gl_FragCoord.x<3.0 ? 92.0 : 14.0,0,0);
+    vec3 wp=vec3(gl_FragCoord.x<2.0 ? 0.0 : gl_FragCoord.x<3.0 ? 92.0 : 14.0,gl_FragCoord.y>2. ? .18 : 0.,0);
     finalColor=vec4(sunShadow(wp,vec3(0,1,0)),lampVisibility(wp,vec3(0,10,0)),headVisibility(0,0.,0.,15.),1);
 }"""
     sh = rl.load_shader_from_memory(rl.ffi.NULL, test)
@@ -177,6 +209,8 @@ void main(){
         pixel = rl.get_image_color(img,3,1)
         mid = rl.get_image_color(img,2,1).r
         print("actor",expected,pixel.r,pixel.g,pixel.b,"middle",mid)
+        walkway = rl.get_image_color(img,3,3).r
+        assert (walkway>120)==expected
         assert mid > 150 if expected else mid < 10
         assert (pixel.b<100)==expected
         assert (pixel.r>120)==expected and (pixel.g<100)==expected

@@ -343,6 +343,44 @@ def _camera(car, height, fore, right, yaw, pitch, roll, fov):
                        up, fov, rl.CAMERA_PERSPECTIVE)
 
 
+def _sun_wall(world, pos, dx, dy, dz):
+    """Intersect the view ray with building sides, including narrow walls
+    between the terrain samples. Visit each 8 m platform cell along the ray."""
+    x,z = math.floor(pos.x/8),math.floor(pos.z/8)
+    sx,sz = (1 if dx>0 else -1),(1 if dz>0 else -1)
+    tx = ((x+(dx>0))*8-pos.x)/dx if dx else math.inf
+    tz = ((z+(dz>0))*8-pos.z)/dz if dz else math.inf
+    seen = set()
+    t = 0.
+    while t<768.:
+        for item in world.pg2.get((x,z),()):
+            if item[0]!=1 or id(item[1]) in seen:
+                continue
+            ring,roof = item[1:3]
+            seen.add(id(ring))
+            if dy>=0 and roof<=pos.y+dy*t:
+                continue
+            if t==0. and roof>pos.y and world._in_ring(pos.x,pos.z,ring):
+                return True
+            ax,az = ring[-1]
+            for bx,bz in ring:
+                u,v = bx-ax,bz-az
+                det = dx*v-dz*u
+                if abs(det)>1.e-9:
+                    rx,rz = ax-pos.x,az-pos.z
+                    distance = (rx*v-rz*u)/det
+                    if 0.<distance<768. and 0.<=(rx*dz-rz*dx)/det<=1. and pos.y+dy*distance<roof:
+                        return True
+                ax,az = bx,bz
+        if tx<tz:
+            x,t,tx = x+sx,tx,tx+8./abs(dx)
+        elif dz:
+            z,t,tz = z+sz,tz,tz+8./abs(dz)
+        else:
+            break
+    return False
+
+
 class Cockpit:
     def __init__(self, root):
         self.root = os.path.join(root, "assets", "interiors")
@@ -724,7 +762,7 @@ class Cockpit:
         w, h = box.width * zoom, box.height * zoom
         return rl.Rectangle(nx - w * 0.5, ny - h * 0.5, w, h)
 
-    def sun(self, cam, world, hour, wx, sw, sh, occluded=False):
+    def sun(self, cam, world, hour, wx, sw, sh, occluded=False, walker=None):
         now_t = time.perf_counter()
         prev_t = getattr(self, "_flare_t", None)
         dt = 1.0 / 60.0 if prev_t is None else max(0.0, min(0.15, now_t - prev_t))
@@ -759,6 +797,12 @@ class Cockpit:
                         if deck is not None and y <= deck and pos.y < deck:
                             blocked = True
                             break
+                    if not blocked and renderer_v2.ENABLED and hasattr(world,"pg2"):
+                        blocked = _sun_wall(world,pos,dx,dy,dz)
+                        if not blocked and walker is not None:
+                            feet = walker.az if walker.az is not None else world.ground_y(walker.x,walker.y)
+                            head = rl.Vector3(walker.x,feet+1.6,walker.y)
+                            blocked = _sun_wall(world,head,dx,dy,dz)
                     if not blocked:
                         target_vis = 1.0
                 horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
@@ -768,7 +812,7 @@ class Cockpit:
         # Retina burn-in smoothing: smooth bloom-in when emerging, slower afterimage fade-out behind objects.
         rate = 2.6 if target_vis > vis else (1.35 if point is not None else 3.5)
         vis += (target_vis - vis) * -math.expm1(-rate * dt)
-        if vis < 0.002 and target_vis == 0.0:
+        if target_vis == 0.0 and (renderer_v2.ENABLED or vis < 0.002):
             vis = 0.0
         self._flare_vis = vis
 

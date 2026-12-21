@@ -2507,7 +2507,7 @@ class Renderer:
             if pm is not None:
                 lean = ex[0] if ex else 0.0
                 M = rigid_mat(x, y, z, h, lean, 0.0)
-                if ped is hero_shadow and frame != 2:
+                if ped is hero_shadow and frame != 2 and not (renderer_v2.ENABLED and gl3d._sun_state.get('farRadius', 0.) > 0.):
                     self._proj_shadow(pm, M, ex[1], 120)
                 if pm.meshCount == 1:
                     if not is_mirror and len(ex)>6 and getattr(self, "motion", None) is not None:

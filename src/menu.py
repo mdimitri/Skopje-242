@@ -270,7 +270,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (2, Row("choice", TXT("menu.0008"), "resolution", [S.res_label(w, h) for w, h in S.RESOLUTIONS])),
         (2, Row("toggle", TXT("menu.0009"), "fullscreen")),
         (2, Row("choice", "Скалирање на сликата", "scale", S.SCALE, note="кога прозорецот е поголем од избраната резолуција")),
-        *([(2, Row("toggle", "Временска реконструкција (V2)", "reconstruct",
+        *([(2, Row("toggle", "HDR осветлување (V2)", "hdr_adapt",
+                   note="Симулација на постепено приспособување на очите кон сонцето, одразите и сенката.")),
+           (2, Row("toggle", "Временска реконструкција (V2)", "reconstruct",
                    note="Сцената се исцртува на 2/3 од ширината и висината. Интерфејсот ја задржува избраната резолуција."))]
           if renderer_v2.ENABLED else []),
         (2, Row("choice", "Измазнување на рабови", "aa", S.AA, note="се применува по рестарт на играта")),

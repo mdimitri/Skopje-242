@@ -85,6 +85,25 @@ def sun_color(hour, cloud=0.0):
     )
 
 
+def sky_palette(elevation):
+    """Zenith, horizon and low-altitude haze for both halves of the solar day."""
+    stops = ((-14., (.018,.027,.077), (.065,.087,.17), .08),
+             (-8., (.074,.063,.20), (.32,.17,.48), .29),
+             (-4., (.16,.13,.37), (.74,.28,.51), .48),
+             (0., (.21,.23,.49), (1.,.43,.34), .60),
+             (6., (.23,.37,.67), (1.,.66,.31), .46),
+             (16., (.21,.46,.79), (.99,.81,.62), .23),
+             (35., (.15,.45,.86), (.68,.83,1.), .09))
+    d = math.degrees(elevation)
+    for a,b in zip(stops,stops[1:]):
+        if d <= b[0]:
+            t = max(0.,(d-a[0])/(b[0]-a[0]))
+            t = t*t*(3.-2.*t)
+            return (*[tuple(x+(y-x)*t for x,y in zip(a[i],b[i])) for i in (1,2)],
+                    a[3]+(b[3]-a[3])*t)
+    return stops[-1][1:]
+
+
 def sky_fill(elevation, cover):
     """Exposure-compressed diffuse scale, before the city's separate dusk/night tint."""
     degrees = math.degrees(elevation)

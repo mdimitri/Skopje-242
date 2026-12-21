@@ -92,6 +92,8 @@ vec3 _effects(vec3 c, vec2 uv) {
 
 uniform float darkK;
 uniform sampler2D bloomTex;     // quarter-res blurred light above the threshold (Bloom), added before tone mapping
+uniform sampler2D meterTex;
+uniform float adaptive;
 uniform float bloomK;           // 0 = off
 vec3 _aces(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -113,6 +115,11 @@ vec3 _filmic(vec3 c, vec2 uv) {
     if (bloomK > 0.0) lin += texture(bloomTex, uv).rgb * bloomK;
 #ifdef SK242_V2
     vec3 exposed = lin * mix(1.02, 1.08, darkK);
+    if(adaptive>.5){
+        float gain=texelFetch(meterTex,ivec2(0),0).r;
+        float bright=smoothstep(.46,1.55,max(lin.r,max(lin.g,lin.b)));
+        exposed*=gain*(1.+.85*bright);
+    }
     vec3 mapped = _aces(exposed);
     float peak = max(exposed.r, max(exposed.g, exposed.b));
     vec3 hue = exposed * (_aces(vec3(peak)).x / max(peak, 0.00001));
@@ -439,6 +446,8 @@ class Present:
         self.sample = 0
         self.jitter = (0., 0.)
         self.camera = None
+        self.hdr_adapt = False
+        self.meter = None
         self.ui = None                   # HUD layer (transparent), drawn after the world is shifted by the camera's sub-pixel remainder
         self.stage = 0                   # 0: drawing the world, 1: drawing the HUD layer
         self.shift = None                # (sx, sy) buffer pixels, or None: plain full-frame blit
@@ -661,13 +670,18 @@ class Present:
         """After begin_shader_mode(sh): the final pass adds `tex` (None: strength 0)."""
         locs = self.bl_locs.get(sh.id)
         if locs is None:
-            locs = self.bl_locs[sh.id] = tuple(rl.get_shader_location(sh, k) for k in ("bloomTex", "bloomK", "rush", "travel"))
+            locs = self.bl_locs[sh.id] = tuple(rl.get_shader_location(sh, k) for k in ("bloomTex", "bloomK", "rush", "travel", "adaptive", "meterTex"))
         self._u_v4[0:4] = self.rush
         rl.set_shader_value(sh, locs[2], self._u_v4, rl.SHADER_UNIFORM_VEC4)
         if self.rush[0] or self.rush[2]:
             self._u_v4[0:4] = self.travel
             rl.set_shader_value(sh, locs[3], self._u_v4, rl.SHADER_UNIFORM_VEC4)
-        self._u_f[0] = BLOOM_K if tex is not None else 0.0
+        if locs[4] >= 0:
+            self._u_f[0] = float(self.meter is not None)
+            rl.set_shader_value(sh, locs[4], self._u_f, rl.SHADER_UNIFORM_FLOAT)
+            if self.meter is not None:
+                rl.set_shader_value_texture(sh, locs[5], self.meter)
+        self._u_f[0] = BLOOM_K * (1.55 if self.meter is not None else 1.) if tex is not None else 0.0
         rl.set_shader_value(sh, locs[1], self._u_f, rl.SHADER_UNIFORM_FLOAT)
         if tex is not None:
             rl.set_shader_value_texture(sh, locs[0], tex)
@@ -679,6 +693,7 @@ class Present:
         rl.end_texture_mode()
         if vw <= 0 or vh <= 0:   # window minimised: nothing to draw
             return
+        self.meter = None
         if self.camera is None or self._ldr or not self.depth:
             if self.resolve is not None:
                 self.resolve.last = None
@@ -692,6 +707,10 @@ class Present:
         try:
             self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target, (vw,vh), self.jitter, self.motion_tex)
             self.resolved = self.rt.texture
+            if self.hdr_adapt and not self.resolve.debug:
+                self.meter = self.resolve.exposure(self.resolved, _hdr_target)
+            else:
+                self.resolve.meter_time = None
             if self.reflections is not None:
                 if self.resolve.debug:
                     self.reflections.previous = None

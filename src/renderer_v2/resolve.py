@@ -1,4 +1,5 @@
 """Reproject world history using the actual GL matrices, before optics and UI."""
+import time
 import pyray as rl
 import gl3d
 from . import shader
@@ -8,12 +9,14 @@ class Resolve:
     def __init__(self):
         self.targets = []
         self.debug = 0
+        self.meters = []
+        self.meter_time = None
         self.field = None
         self.volume = rl.load_shader_from_memory(rl.ffi.NULL, shader("volume.frag"))
         if self.volume.id in (0,rl.rl_get_shader_id_default()):
             raise RuntimeError("V2 volume shader failed")
         self.vol_loc = {k:rl.get_shader_location(self.volume,k) for k in
-                        ("eye","lightVP","primary","inverseVP","weather","bulbs[0]","atlas","depthTex","hasAtlas","showAtlas","apex[0]","beam[0]","tint[0]")}
+                        ("eye","lightVP","primary","inverseVP","weather","bulbs[0]","atlas","depthTex","hasAtlas","showAtlas","slopes","apex[0]","beam[0]","tint[0]")}
         self.indirect = rl.load_shader_from_memory(rl.ffi.NULL, shader("indirect.frag"))
         if self.indirect.id in (0, rl.rl_get_shader_id_default()):
             raise RuntimeError("V2 indirect shader failed")
@@ -35,7 +38,37 @@ class Resolve:
             self.field = None
         self.last = None
 
+    def exposure(self, source, make_target):
+        if not self.meters:
+            self.meter_shader = rl.load_shader_from_memory(rl.ffi.NULL, shader("exposure.frag"))
+            if self.meter_shader.id in (0,rl.rl_get_shader_id_default()):
+                raise RuntimeError("V2 exposure shader failed")
+            self.meter_loc = {n:rl.get_shader_location(self.meter_shader,n) for n in ("previous","elapsed")}
+            self.meters = [make_target(1,1) for _ in range(2)]
+        now = time.perf_counter()
+        if self.meter_time is None:
+            rl.begin_texture_mode(self.meters[0])
+            rl.clear_background(rl.WHITE)
+            rl.end_texture_mode()
+            self.meter_time = now
+        dt = min(.1, now-self.meter_time)
+        self.meter_time = now
+        sh = self.meter_shader
+        rl.begin_texture_mode(self.meters[1])
+        rl.begin_shader_mode(sh)
+        gl3d._put(sh,self.meter_loc,"elapsed",rl.SHADER_UNIFORM_FLOAT,[dt])
+        rl.set_shader_value_texture(sh,self.meter_loc["previous"],self.meters[0].texture)
+        rl.draw_texture_rec(source,rl.Rectangle(0,0,1,1),rl.Vector2(0,0),rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+        self.meters.reverse()
+        return self.meters[0].texture
+
     def close(self):
+        if self.meters:
+            for target in self.meters:
+                rl.unload_render_texture(target)
+            rl.unload_shader(self.meter_shader)
         self.release_targets()
         rl.unload_shader(self.program)
         rl.unload_shader(self.indirect)
@@ -111,6 +144,7 @@ class Resolve:
                 if has:
                     rl.set_shader_value_texture(sh,loc["atlas"],gl3d.SHADOW_TEX)
                     rl.set_shader_value_matrix(sh,loc["lightVP"],rl.Matrix(*state["vp"].ravel().tolist()))
+                gl3d._put(sh,loc,"slopes",rl.SHADER_UNIFORM_VEC2,list(gl3d._lamp_state.get("slopes",(0.,0.))))
                 for name,field in (("apex[0]","sa"),("beam[0]","sb"),("tint[0]","sc")):
                     beam = gl3d._lamp_state[field][:16] if has else []
                     rl.set_shader_value_v(sh,loc[name],rl.ffi.new("float[16]",beam),rl.SHADER_UNIFORM_VEC4,4)

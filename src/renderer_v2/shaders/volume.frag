@@ -6,6 +6,7 @@ out vec4 finalColor;
 uniform mat4 inverseVP, lightVP;
 uniform vec4 primary, weather, bulbs[4];
 uniform vec3 eye;
+uniform vec2 slopes;
 uniform vec4 apex[4], beam[4], tint[4];
 uniform sampler2D depthTex, atlas;
 uniform int hasAtlas, showAtlas;
@@ -70,7 +71,7 @@ void main(){
             vec2 off=.5*vec2(side,d.y)/along;
             if(max(abs(off.x),abs(off.y))>.493) continue;
             float radial=abs(abs(side)-tint[j].w)/max(.01,along*beam[j].z);
-            float fall=(1.-smoothstep(.05,1.,radial))*(1.-smoothstep(.02,.24,abs(d.y)/along));
+            float fall=(1.-smoothstep(.05,1.,radial))*(1.-smoothstep(.02,.24,abs(d.y/along-(j==0 ? slopes.x : j==1 ? slopes.y : 0.))));
             if(fall<=0.) continue;
             vec2 st=vec2(.5625+.125*float(j),.9375)+.125*off;
             float litBeam=visibility(st,(128.-64./(along-.05))/127.5);
