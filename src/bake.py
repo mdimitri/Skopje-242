@@ -456,7 +456,7 @@ class Streamer:
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
         self.uploads = {}
-        self._prep_ex = ThreadPoolExecutor(1, "chunk-prep")
+        self._prep_ex = ThreadPoolExecutor(2 if renderer_v2.ENABLED else 1, "chunk-prep")
         self.terrain = ThreadPoolExecutor(1, "terrain-prep") if renderer_v2.ENABLED else None
         self.grass_stream = None
         self.building_stream = None

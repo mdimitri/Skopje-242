@@ -91,9 +91,25 @@ def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
             RL.rlSetUniformMatrix(loc, vp)
             for mesh in meshes:
                 draw_depth(mesh)
-            for mesh,transform in moving:
-                RL.rlSetUniformMatrix(loc, RL.MatrixMultiply(transform, vp))
-                draw_depth(mesh)
+            if moving:
+                groups = {}
+                for mesh, transform in moving:
+                    groups.setdefault(mesh.vaoId, []).append((mesh, transform))
+                matrices = rl.ffi.new("Matrix[64]")
+                for vao, parts in groups.items():
+                    mesh = parts[0][0]
+                    if len(parts) == 1 or mesh.indices:
+                        for _, transform in parts:
+                            RL.rlSetUniformMatrix(loc, RL.MatrixMultiply(transform, vp))
+                            draw_depth(mesh)
+                        continue
+                    RL.rlEnableVertexArray(vao)
+                    for start in range(0, len(parts), 64):
+                        batch = parts[start:start+64]
+                        for i, (_, transform) in enumerate(batch):
+                            matrices[i] = RL.MatrixMultiply(transform, vp)
+                        RL.rlSetUniformMatrices(loc, matrices, len(batch))
+                        RL.rlDrawVertexArrayInstanced(0, mesh.vertexCount, len(batch))
         finally:
             RL.rlDisableVertexArray()
             RL.rlDisableShader()

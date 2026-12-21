@@ -235,7 +235,11 @@ class SunShadow:
                 rl.set_texture_wrap(self.rt2.texture, rl.TEXTURE_WRAP_CLAMP)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_POINT)
             rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
-            sh = rl.load_shader_from_memory(DEPTH_VS, DEPTH_FS.replace("clamp(dz,", "clamp(gl_FragCoord.z,") if renderer_v2.ENABLED else DEPTH_FS)
+            vs, fs = DEPTH_VS, DEPTH_FS
+            if renderer_v2.ENABLED:
+                vs = vs.replace("mat4 mvp;", "mat4 mvp[64];").replace("mvp *", "mvp[gl_InstanceID] *")
+                fs = fs.replace("clamp(dz,", "clamp(gl_FragCoord.z,")
+            sh = rl.load_shader_from_memory(vs, fs)
             if not sh.id or sh.id == rl.rl_get_shader_id_default():
                 raise RuntimeError("depth shader did not compile")
             self.mat = rl.load_material_default()

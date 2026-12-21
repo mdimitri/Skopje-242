@@ -18,16 +18,20 @@ void main(){
 """, 1)
 
 
-def outputs(source):
+def outputs(source, cars=False):
     # Both the vehicle and actor shaders expose the original local vertex position.
+    extra = "uniform int carBatch; in vec4 carPrevious;" if cars else ""
+    old = "previousObject*vec4(previousLocal,1.)"
+    if cars:
+        old = "carBatch!=0 ? carPrevious : " + old
     source = source.replace("out vec4 finalColor;", """
 layout(location=0) out vec4 finalColor;
 layout(location=1) out vec4 motion;
 uniform mat4 previousObject;
 in vec3 previousLocal;
-""", 1)
+""" + extra, 1)
     return source.replace("void main(){", """void main(){
-    vec4 old=previousObject*vec4(previousLocal,1.);
+    vec4 old=""" + old + """;
     motion=old.w>.01 ? vec4(old.xy/old.w*.5+.5,old.w,1.) : vec4(0.,0.,-1.,1.);
 """, 1)
 

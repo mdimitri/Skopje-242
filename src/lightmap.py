@@ -97,6 +97,30 @@ def _soft_tex():
     return tex
 
 
+# Static lamp centres. Expand to a camera-facing quad in view space.
+BULB_VS = """#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+uniform mat4 matView, matProjection;
+uniform vec2 focus;
+out vec2 uv;
+void main(){
+    uv = vertexTexCoord;
+    vec2 delta = vertexPosition.xz - focus;
+    vec4 p = matView * vec4(vertexPosition,1.);
+    float radius = max(.5, length(p.xyz)*.012);
+    p.xy += radius * (2.*uv-1.);
+    gl_Position = dot(delta,delta) > 360.*360. ? vec4(2.,0.,0.,1.) : matProjection * p;
+}"""
+BULB_FS = """#version 330
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+in vec2 uv;
+out vec4 finalColor;
+void main(){ finalColor = texture(texture0,uv)*colDiffuse; }
+"""
+
+
 class LightMap:
     def __init__(self, world, streamer):
         self.w, self.st = world, streamer
@@ -124,6 +148,7 @@ class LightMap:
         self._uv = np.empty(((GRID + 1) ** 2, 2), dtype=np.float32)
         self._colors = np.full(((GRID + 1) ** 2, 4), 255, dtype=np.uint8)
         self.street = False
+        self.bulb_model = None
 
     # ------------------------------------------------------------ region + queue (before the frame's drawing starts)
     def begin(self, cam, rect, street):
@@ -159,6 +184,17 @@ class LightMap:
         """A headlight beam on the ground: an ellipse starting at (x, z) and reaching length metres along heading h."""
         ca, sa = math.cos(h), math.sin(h)
         self.sprites.append((x + ca * length / 2, z + sa * length / 2, length, width, math.degrees(h), col, k))
+
+    def street_bulbs(self, positions):
+        if self.bulb_model is None:
+            import gl3d
+            count = len(positions)
+            uv = np.tile(np.array([[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]], np.float32), (count,1))
+            self.bulb_model = gl3d.make_model(np.repeat(positions,6,axis=0), uv, np.full((6*count,4),255,np.uint8))
+            gl3d.set_texture(self.bulb_model, self.soft)
+            shader = rl.load_shader_from_memory(BULB_VS, BULB_FS)
+            self.bulb_model.materials[0].shader = shader
+            self.bulb_focus = rl.get_shader_location(shader, "focus")
 
     def bulb(self, x, y, z, col):
         self.bulbs.append((x, y, z, col))
@@ -231,6 +267,9 @@ class LightMap:
             self._overlay_model.materials[0].maps[0].texture = self.rt.texture
 
     def close(self):
+        if self.bulb_model is not None:
+            rl.unload_shader(self.bulb_model.materials[0].shader)
+            rl.unload_model(self.bulb_model)
         if self._overlay_model is not None:
             rl.unload_model(self._overlay_model)
         if self.win:
@@ -254,6 +293,12 @@ class LightMap:
             rl.end_blend_mode()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
             rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.Color(255, 255, 255, 40))   # faint tint only: colour cast, no veil
+            if self.street and self.bulb_model is not None:
+                focus = rl.ffi.new("float[2]", [cam.target.x,cam.target.z])
+                rl.set_shader_value(self.bulb_model.materials[0].shader, self.bulb_focus, focus, rl.SHADER_UNIFORM_VEC2)
+                rl.draw_model(self.bulb_model, V3(0,0,0), 1., rl.Color(255,215,140,int(255*min(1.,dark*1.5))))
+                rl.end_blend_mode()
+                return
             RL.rlSetTexture(self.soft.id)
             RL.rlBegin(RL.RL_QUADS)
             p, q = cam.position, cam.target

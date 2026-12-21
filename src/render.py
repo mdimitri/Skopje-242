@@ -1824,7 +1824,11 @@ class Renderer:
             fd_ = getattr(b, "fade", 1.0)
             if fd_ < 1.0:                                  # a wreck / finished crew truck fading away
                 tint = rl.Color(tint.r, tint.g, tint.b, max(0, int(255 * fd_)))
-            m = self.car_model(b)
+            if (renderer_v2.ENABLED and b.empty and b.model is None and not b.dirty and not b.dents
+                    and not b.exploded and b.door <= .01 and b.color >= 0 and not b.player_car):
+                m = car_models.get((b.kind, b.color))
+            else:
+                m = self.car_model(b)
             if not (math.isfinite(b.pitch) and math.isfinite(b.roll)):     # a broken tilt would draw the car nowhere (only its shadow)
                 b.pitch = b.roll = 0.0
             if b.player_car and (m is None or not math.isfinite(gy)) and t - self._vanish_t > 5.0:
@@ -2330,6 +2334,10 @@ class Renderer:
             fpx, fpy, fpz = fr.p
             lod_fpx = fr.lod_fpx
             lod_px2 = self.LOD_PX * self.LOD_PX
+        batch = None
+        if renderer_v2.ENABLED and has_fr and not is_mirror and getattr(self, "motion", None) and gl3d._gloss.get("batch", -1) >= 0:
+            from renderer_v2.traffic_batch import TrafficBatch, paint
+            batch = TrafficBatch(self.motion)
         car_lods_get = self.car_lods.get
         susp_car = sim.car if sim.mode == "car" and sim.car is not None and getattr(sim.car, "susp", None) is not None else None
         susp_key = id(susp_car) if susp_car is not None else 0
@@ -2341,6 +2349,14 @@ class Renderer:
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 lh = dims[kind][0] * lod_fpx
                 if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
+                    # Beyond plate-reading range use the resident default shape.
+                    if (batch and col >= 0 and tint == WHITE and ckey not in indicators
+                            and (x-fpx)**2 + (z-fpz)**2 > 30**2):
+                        shared = car_lods_get((kind, 0))
+                        style = paint(kind, col, empty)
+                        if shared is not None and style and shared.materials[0].shader.id == gl3d._gloss["sh"].id:
+                            batch.add(shared, rigid_mat(x, gy, z, h, pitch, roll), ("car", ckey), style)
+                            continue
                     ml = car_lods_get((kind, col))
                     if ml is None:
                         ml = self.car_lod(kind, col)
@@ -2473,6 +2489,8 @@ class Renderer:
                     else:
                         base = M_w
                     wheel(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
+        if batch:
+            batch.flush()
         wheels.flush()
         self._indicator_blinks = this_blink
         self._draw_glows(cam, indicator_glows)

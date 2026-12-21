@@ -3091,15 +3091,48 @@ vec3 unpackNormal(float v){      // carmesh.pack_normals
   if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return normalize(n);
 }
-void main(){ fragColor = vertexColor; mat = vertexTexCoord.x; localPos = vertexPosition; wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
-             lampUV = vertexTexCoord - vec2(3.0, 0.0);
-             smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(matModel) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
-             // Clip only the driver when drawing an empty instance of a shared mesh.
-             gl_Position = mat < -0.5 && colSpecular.a < 0.5 ? vec4(2.0, 0.0, 0.0, 1.0) : mvp * vec4(vertexPosition, 1.0); }"""
+flat out vec2 paintStyle;
+#ifdef CAR_INSTANCES
+uniform int carBatch;
+uniform vec4 carRows[128];  // 16 x (three affine rows, paint, four previous clip rows)
+out vec4 carPrevious;
+#endif
+void main(){
+    fragColor = vertexColor;
+    mat = vertexTexCoord.x;
+    localPos = vertexPosition;
+    mat4 model = matModel;
+    paintStyle = round(colSpecular.rb * 255.0);
+    bool emptyCabin = colSpecular.a < .5;
+    vec4 local = vec4(vertexPosition, 1.0);
+    vec4 clip = mvp * local;
+#ifdef CAR_INSTANCES
+    carPrevious = vec4(0.);
+    if (carBatch != 0) {
+        int i = 8 * gl_InstanceID;
+        model = transpose(mat4(carRows[i],carRows[i+1],carRows[i+2],vec4(0.,0.,0.,1.)));
+        vec4 paint = carRows[i+3];
+        emptyCabin = paint.r < 0.;
+        float variant = abs(paint.w)-1.;
+        paintStyle = mod(vec2(variant),vec2(20.,100.));
+        if (mat > .5 && mat < 1.5) {
+            fragColor.rgb = min(vec3(1.), vertexColor.rgb * abs(paint.rgb));
+            mat = paint.w < 0. ? 1.25 : 1.;
+        }
+        clip = mvp * (model * local);
+        carPrevious = local * mat4(carRows[i+4],carRows[i+5],carRows[i+6],carRows[i+7]);
+    }
+#endif
+    wp = (model * local).xyz;
+    lampUV = vertexTexCoord - vec2(3.0, 0.0);
+    smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(model) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
+    gl_Position = mat < -0.5 && emptyCabin ? vec4(2.0, 0.0, 0.0, 1.0) : clip;
+}"""
 if renderer_v2.ENABLED:
-    CAR_VS = motion_vertex(CAR_VS)
+    CAR_VS = motion_vertex(CAR_VS.replace("#version 330", "#version 330\n#define CAR_INSTANCES"))
 
 CAR_FS = """#version 330
+flat in vec2 paintStyle;
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN; in vec2 lampUV;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
@@ -3162,7 +3195,7 @@ void main(){
   vec3 localN = normalize(cross(dFdx(localPos), dFdy(localPos)));
   float wearRough = 0.0;
   if (mat > 0.5 && mat < 1.5){
-    vec4 w = vehicleWear(base.rgb, localPos, localN, round(colSpecular.b * 255.0));
+    vec4 w = vehicleWear(base.rgb, localPos, localN, paintStyle.y);
     base.rgb = w.rgb;
     wearRough = w.a;
   }
@@ -3172,7 +3205,7 @@ void main(){
   if (generatedSurfaces == 2 && mat < 1.5){
     float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
     float family = mat > 0.5 ? 20.0 : (lum < 0.13 ? 21.0 : 22.0);
-    vec4 detail = objectSample(surfaceProjection(localPos, localN) / 0.65, family, round(colSpecular.r * 255.0));
+    vec4 detail = objectSample(surfaceProjection(localPos, localN) / 0.65, family, paintStyle.x);
     vec3 bumped = surfaceNormal(wp, N, detail.a, surfaceAmplitude(family));
     base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, 0.45)
               * clamp(1.0 + 0.48 * (dot(bumped, lightD) - dot(N, lightD)), 0.73, 1.27);
@@ -3259,7 +3292,7 @@ def _car_fs():
         fs = fs.replace(old, new)
     if renderer_v2.ENABLED:
         from renderer_v2.motion import outputs
-        fs = outputs(fs)
+        fs = outputs(fs, cars=True)
     return fs
 
 
@@ -3267,6 +3300,9 @@ def _gloss_shader():
     if _gloss["sh"] is None:
         sh = rl.load_shader_from_memory(CAR_VS, _car_fs())
         _gloss["sh"] = sh
+        if renderer_v2.ENABLED:
+            _gloss["batch"] = rl.get_shader_location(sh, "carBatch")
+            _gloss["rows"] = rl.get_shader_location(sh, "carRows[0]")
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)
         surfacepack.register(sh)
@@ -4351,27 +4387,34 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
         _wet_push(sh, loc)
 
 
-def _sun_push(sh, loc):
+def _sun_values():
+    # Build these once for all materials receiving the same light.
     L = _sun_state["L"]
     H = L + np.array([0.0, 0.894, 0.447])
-    H = H / np.linalg.norm(H)
-    for name, v in (("SUNL", L), ("SUNH", H), ("SUNCOL", _sun_state.get("col", (1.0, 0.96, 0.88)))):
-        if loc[name] >= 0:
-            rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in v]), rl.SHADER_UNIFORM_VEC3)
-    if loc["shd"] >= 0:
-        k, texel, bias = _sun_state["shd"]
-        rl.set_shader_value(sh, loc["shd"], ffi.new("float[4]", [k, texel, bias, _sun_state.get("farRadius", 0.)]), rl.SHADER_UNIFORM_VEC4)
+    k, texel, bias = _sun_state["shd"]
+    return (L.tolist(), (H / np.linalg.norm(H)).tolist(), _sun_state.get("col", (1.0, .96, .88)),
+            (k, texel, bias, _sun_state.get("farRadius", 0.)),
+            [v for lamp in _sun_state.get("shadowLamps", ()) for v in lamp])
+
+
+def _sun_push(sh, loc, values):
+    L, H, color, shadow, lamps = values
+    for name, v in (("SUNL", L), ("SUNH", H), ("SUNCOL", color)):
+        _put(sh, loc, name, rl.SHADER_UNIFORM_VEC3, v)
+    _put(sh, loc, "shd", rl.SHADER_UNIFORM_VEC4, shadow)
     if renderer_v2.ENABLED:
-        for name in ("nearVP", "farVP"):
-            if loc.get(name, -1) >= 0 and name in _sun_state:
-                rl.set_shader_value_matrix(sh, loc[name], rl.Matrix(*_sun_state[name].ravel().tolist()))
-        if loc.get("shadowLightLimit", -1) >= 0:
-            rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [_sun_state.get("lightLimit", 16)]), rl.SHADER_UNIFORM_INT)
-        if "shadowLamps" in _sun_state:
-            _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4,
-                 [v for lamp in _sun_state["shadowLamps"] for v in lamp], 16)
-    if loc["lightVP"] >= 0:
-        rl.set_shader_value_matrix(sh, loc["lightVP"], rl.Matrix(*[float(x) for x in _sun_state["vp"].ravel()]))
+        limit = _sun_state.get("lightLimit", 16)
+        if loc.get("shadowLightLimit", -1) >= 0 and loc.get("_limit") != limit:
+            rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [limit]), rl.SHADER_UNIFORM_INT)
+            loc["_limit"] = limit
+        if lamps:
+            _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4, lamps, 16)
+    # Atlas updates replace their matrices only when the corresponding tile changes.
+    for name, key in (("nearVP", "nearVP"), ("farVP", "farVP"), ("lightVP", "vp")):
+        matrix = _sun_state.get(key)
+        if loc.get(name, -1) >= 0 and matrix is not None and loc.get("_"+name) is not matrix:
+            rl.set_shader_value_matrix(sh, loc[name], rl.Matrix(*matrix.ravel().tolist()))
+            loc["_"+name] = matrix
 
 
 def _sun_register(sh):
@@ -4382,7 +4425,7 @@ def _sun_register(sh):
         if loc[nm] >= 0:
             rl.set_shader_value(sh, loc[nm], ffi.new("int *", unit), rl.SHADER_UNIFORM_INT)
     _sun_shaders.append((sh, loc))
-    _sun_push(sh, loc)
+    _sun_push(sh, loc, _sun_values())
     _wet_push(sh, loc)
     _lamp_push(sh, loc)
 
@@ -4394,8 +4437,9 @@ def set_sun(toward_sun, strength, light_vp, texel, bias, sun_col=None):
     _sun_state["shd"] = (float(strength), float(texel), float(bias))
     if sun_col is not None:
         _sun_state["col"] = tuple(float(x) for x in sun_col)
+    values = _sun_values()
     for sh, loc in _sun_shaders:
-        _sun_push(sh, loc)
+        _sun_push(sh, loc, values)
 
 
 # ------------------------------------------------------------------ ground detail (cheap: one shader, one 256² texture)

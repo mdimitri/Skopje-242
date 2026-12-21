@@ -545,6 +545,7 @@ class Night:
                 pos.append((x, hgt, y))
                 rr.append(r_)
                 wt.append(1.0)
+        self._bulb_count = len(pos)
         for x, hgt, y, r_ in self.doors:
             pos.append((x, hgt, y))
             rr.append(r_)
@@ -623,18 +624,19 @@ class Night:
         self._lm_pos = (cam.target.x, cam.target.z)
         self.active = False
         lm.begin(cam, rect, street)
-        bulb_r = 360.0 if street else lm.span * 0.5 + 30.0
-        bulb_r2 = bulb_r * bulb_r
-        bx0, bz0 = cam.target.x, cam.target.z
-        for cx in range(int((bx0 - bulb_r) // CELL) - 1, int((bx0 + bulb_r) // CELL) + 2):
-            for cy in range(int((bz0 - bulb_r) // CELL) - 1, int((bz0 + bulb_r) // CELL) + 2):
-                for x, y, base in self.cells.get((cx, cy), ()):
-                    in_lm = lm.inside(x, y, 30.0)
-                    if in_lm:
-                        pass                                           # the lamp's light is per-pixel in the world shaders now (gl3d.lampLight)
-                    if in_lm or (x - bx0) ** 2 + (y - bz0) ** 2 <= bulb_r2:
-                        height = self._bulb_height(x, y, base)
-                        lm.bulb(x, height, y, (255, 215, 140))
+        if street and renderer_v2.ENABLED and getattr(self, "_bulb_count", 0):
+            lm.street_bulbs(self._lg_arr[0][:self._bulb_count])
+        else:
+            bulb_r = 360.0 if street else lm.span * 0.5 + 30.0
+            bulb_r2 = bulb_r * bulb_r
+            bx0, bz0 = cam.target.x, cam.target.z
+            for cx in range(int((bx0 - bulb_r) // CELL) - 1, int((bx0 + bulb_r) // CELL) + 2):
+                for cy in range(int((bz0 - bulb_r) // CELL) - 1, int((bz0 + bulb_r) // CELL) + 2):
+                    for x, y, base in self.cells.get((cx, cy), ()):
+                        in_lm = lm.inside(x, y, 30.0)
+                        if in_lm or (x - bx0) ** 2 + (y - bz0) ** 2 <= bulb_r2:
+                            height = self._bulb_height(x, y, base)
+                            lm.bulb(x, height, y, (255, 215, 140))
         if self.detail >= 1 and dark > vehicles.NIGHT:
             for c in sim.traffic.cars:
                 if lm.inside(c.x, c.y, 10.0):

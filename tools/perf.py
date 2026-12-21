@@ -15,6 +15,7 @@ import argparse
 from contextlib import contextmanager
 import cProfile
 import json
+import math
 import os
 import pstats
 import statistics
@@ -34,6 +35,7 @@ ap.add_argument("--hdr-adapt", action="store_true", help="enable simulated HDR a
 ap.add_argument("--reconstruct", action="store_true", help="enable V2 temporal reconstruction in memory")
 ap.add_argument("--size", default="", help="window size; default: the resolution in settings.json")
 ap.add_argument("--view", default="top", choices=("top", "chase", "heli"), help="top-down, chase, or airborne helicopter")
+ap.add_argument("--boulevard", action="store_true", help="script the Aerodrom to Novo Lisice chase camera drive")
 ap.add_argument("--stream-flight",action="store_true",help="sweep the helicopter across 600 m of streamed chunks and return")
 ap.add_argument("--stress", action="store_true", help="1080p by default, maximum traffic and pedestrians, widest zoom, explosion during capture")
 ap.add_argument("--hour", default="")
@@ -49,6 +51,8 @@ ap.add_argument("--tag", default="")
 ap.add_argument("--survey", action="store_true", help="capture five lighting states, invalidates timing")
 ap.add_argument("extra", nargs="*", help="more arguments for main.py (after --)")
 a = ap.parse_args()
+if a.boulevard and (a.view != "chase" or a.mode != "car" or a.survey):
+    ap.error("--boulevard requires --mode car --view chase without --survey")
 if a.survey and a.frames < 395:
     ap.error("--survey requires at least 395 frames")
 if a.stream_flight and a.view != "heli":
@@ -157,6 +161,27 @@ def _scenario_update(self, dt, inp, steps):
     if a.survey and a.view == "chase" and a.mode == "car":
         inp = dict(inp, throttle=0., steer=0., handbrake=True)
     result = _sim_update(self, dt, inp, steps)
+    if a.boulevard:
+        # Keep the camera path independent of frame time and collisions.
+        if not hasattr(_scenario_update, "road"):
+            names = ("Булевар Јане Сандански", "Булевар Видое Смилевски Бато")
+            points = {(x,y) for road in self.w.roads if road["name"] in names and road["w"] > 8
+                      and road["pts"][0][0] < road["pts"][-1][0] for x,y in road["pts"]
+                      if 3000 < x < 4130 and abs(y - (1317 + (x-3160)*.757 if x < 3574 else 1365 + (x-3160)*.63)) < 14}
+            _scenario_update.road = sorted(points)
+            _scenario_update.frame = 0
+        points = _scenario_update.road
+        x = 3070 + 909 * max(0, _scenario_update.frame-a.warm) / max(1, a.frames-a.warm-1)
+        _scenario_update.frame += 1
+        i = next(i for i, point in enumerate(points) if point[0] > x)
+        u, v = points[i-1]
+        dx, dy = points[i][0]-u, points[i][1]-v
+        car = self.car
+        car.x, car.y = x, v+(x-u)*dy/dx
+        car.h = math.atan2(dy, dx)
+        car.az = self.w.ground_y(x, car.y)
+        car.vx = car.vy = car.vz = 0.
+        cur["boulevard_position"] = [car.x,car.y]
     if a.stream_flight and self.mode=="car":
         car = self.car
         if not hasattr(_scenario_update,"start"):
@@ -212,7 +237,7 @@ def span(name):
 
 calls = {"draw": 0}
 import raylib  # noqa: E402  (hot loops call the raw cffi functions directly)
-for mod, names in ((rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayElements"))):
+for mod, names in ((rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayInstanced", "rlDrawVertexArrayElements"))):
     for nm in names:
         f0 = getattr(mod, nm)
         def wrap(*x, _f=f0):
@@ -292,6 +317,7 @@ if a.trace:
         ("render", "Batch", "flush"),
         ("render", "Renderer", "_draw_vehicle_models _draw_ped_models _wheels _moving_part"),
         ("renderer_v2.motion", "Motion", "draw"),
+        ("renderer_v2.traffic_batch", "TrafficBatch", "add flush"),
         ("renderer_v2.submission", "City", "draw"),
         ("renderer_v2.shadows", "Atlas", "actors"),
         ("buildinglod", "Captures", "_capture"),
@@ -432,6 +458,8 @@ out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", rendere
                          p95=round(q[int(len(q) * 0.95) - 1], 2), worst=round(q[-1], 2)),
            fps=round(1000.0 / statistics.mean(ft), 1), cores_busy=round(cpu / wall, 2) if wall > 0 else None,
            cpu_count=os.cpu_count(), errors=errors, per_frame=sub)
+if a.boulevard:
+    out["route"] = "Aerodrom to Novo Lisice"
 if scene_frames:
     out["population"] = {key: [min(s[key] for s in scene_frames), max(s[key] for s in scene_frames)]
                          for key in population}
