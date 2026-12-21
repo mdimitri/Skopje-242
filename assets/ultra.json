@@ -1521,12 +1521,12 @@
       "size": 393512
     },
     "osm_174471987_Kuzman_Josifovski_Pitu_30": {
-      "bytes": 3563236,
-      "glb": "3bd88e9139348d5d0e965c4e1638d7c4510a01321c63b58d04eb492f166ab594",
-      "manifest": "c916c01ccd3f409998e007e82deb47bfb6b2f4505835bfbd7ea848345b736283",
-      "metadata": 2830,
-      "sha256": "0c82ad4ded40c21a624614f2e1dba430cedc9b5b9db71eb4a8e59b1950e22fec",
-      "size": 315622
+      "bytes": 13404064,
+      "glb": "4cf6eb69ea03eb837ca064d21a4dd83289ae3771596d780aba2947e0bc1d4adc",
+      "manifest": "e946cbf865ab5287d3ef7f2267c235ba5038b3e09566bb9a2f481e3f18713e5f",
+      "metadata": 2833,
+      "sha256": "754648a4de8e137a06b28d1e9c03c4cbff73251be4637a69cb181fc6e732ebf1",
+      "size": 1139246
     },
     "osm_179484771_Sports_hall": {
       "bytes": 403708,
@@ -1673,20 +1673,20 @@
       "size": 31710
     },
     "osm_236542248_Kuzman_Josifovski_Pitu_28": {
-      "bytes": 5954252,
-      "glb": "85f9940082eec93ca4f3aeddff80a9619e0942da3b5fe7b545c53d26b655f534",
-      "manifest": "d01b7b73c2ba0cb0633b8008a1c0dee13f896e0bcaac243e517c244417b10c4c",
-      "metadata": 2155,
-      "sha256": "909739072a4373c42a3f4dcc8c709bf7f96f2816ec6ff0354a69327e700205a9",
-      "size": 509509
+      "bytes": 19831208,
+      "glb": "709fb2805945ba7ff280110f6b50b9f2368ce40cd34745f4150dd5e334105453",
+      "manifest": "62e37cae1ad4ac111cc8525ed79c6d25341f01bfebcd4f47582d20eb5aac3c19",
+      "metadata": 2158,
+      "sha256": "49236605d98c2b126388cf06bb06c04e1646fa61ad2c0529dbe0ef3025ecb102",
+      "size": 1656655
     },
     "osm_236542249_Kuzman_Josifoski_Pitu_26": {
-      "bytes": 4374008,
-      "glb": "08e00aced69ff8ffd8cee23f298bd307798a400523fc7a7b024a3469a74ca026",
-      "manifest": "7a4f3e635dd589a4bfed52c79e532c80213a1b9034cab7830efc36bdda0690dc",
+      "bytes": 9660504,
+      "glb": "7b7e08d470ec2ef6dceee5e0be012f13f85cd313e31bdd4258738c7c1fec2ca4",
+      "manifest": "7fa07b0d7a513ba219a1c16e2c1055205a4ddd613ebe056a1119ca804362fddd",
       "metadata": 2994,
-      "sha256": "9a20e2ea6dd340d97075c101ac89b347cd9a675d557c37f2016ac61b58bd3e41",
-      "size": 345802
+      "sha256": "791b129810a627b83286b2c720a1a2681db6ec5d1d8fe953752d2b2238dfd4bb",
+      "size": 777632
     },
     "osm_242205055_Vladimir_Komarov_18V": {
       "bytes": 3275072,
@@ -5169,5 +5169,5 @@
       "size": 420213
     }
   },
-  "commit": "4a00503f7a32ed24dc1a5480b0431cc2ce7ffe1e"
+  "commit": "8c0d6e3947efbaa4149bc446ea61b0b76395867a"
 }
