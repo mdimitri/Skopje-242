@@ -81,6 +81,41 @@ def check_grass():
     gl3d.set_spots([])
 
 
+def check_facade():
+    import surfacepack
+    v = rl.Vector3
+    rt = rl.load_render_texture(256,256)
+    wall = gl3d.make_model([(-3,0,0),(3,0,0),(3,5,0),(-3,0,0),(3,5,0),(-3,5,0)],
+                           np.tile([.67,-4096.5],(6,1)),np.tile([150,140,130,255],(6,1)))
+    gl3d.apply_building_detail(wall,17)
+    gl3d.set_sun((.1,.5,.86),.92,np.eye(4),.001,.0001)
+    def sample(mode,distance):
+        surfacepack.select(mode)
+        surfacepack.bind(wall)
+        assert bool(wall.materials[0].maps[surfacepack.ATLAS_MAP].texture.id)==bool(mode)
+        camera = rl.Camera3D(v(0,2.5,distance),v(0,2.5,0),v(0,1,0),math.degrees(2*math.atan(2./distance)),0)
+        gl3d.weather_frame(camera.position,0.,0.,0.,1.,hour=13.)
+        rl.begin_texture_mode(rt)
+        rl.clear_background(rl.BLACK)
+        rl.begin_mode_3d(camera)
+        RL.DrawMesh(wall.meshes[0],wall.materials[0],rl.matrix_identity())
+        rl.end_mode_3d()
+        rl.end_texture_mode()
+        img = rl.load_image_from_texture(rt.texture)
+        pixels = np.frombuffer(rl.ffi.buffer(img.data,256*256*4),np.uint8).reshape(256,256,4)[16:-16,16:-16,:3].astype(float)
+        rl.unload_image(img)
+        assert pixels.mean()>5
+        return pixels
+    near,far = sample(0,6),sample(0,110)
+    change = np.abs(sample(2,6)-near).mean(),np.abs(sample(2,110)-far).mean()
+    print("Expanded facade near/far mean RGB change",change)
+    assert change[0]>2 and change[1]<.1
+    surfacepack.select(0)
+    surfacepack.bind(wall)
+    gl3d.free_model(wall)
+    rl.unload_render_texture(rt)
+
+
 def timing():
     rt = rl.load_render_texture(800,450)
     v = rl.Vector3
@@ -133,5 +168,6 @@ if __name__=="__main__":
         check_panes()
         check_grass()
         timing()
+        check_facade()
     finally:
         rl.close_window()

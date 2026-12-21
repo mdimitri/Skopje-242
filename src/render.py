@@ -702,7 +702,7 @@ class Renderer:
                 continue
             if key[1] in roots:
                 old,new = roots[key[1]]
-                M = rl.matrix_multiply(rl.matrix_multiply(M,rl.matrix_invert(old)),new)
+                M = RL.MatrixMultiply(RL.MatrixMultiply(M,RL.MatrixInvert(old)),new)
             yield mesh,M
 
     def _moving_part(self, model, transform, tint, key):
@@ -899,8 +899,8 @@ class Renderer:
         self._put_car_cache(self.car_models, key, m)
         return m
 
-    LOD_PX = 245.0 / (3.0 if carmesh.ultra() else 1.0)  # a plain car shorter than this on screen is drawn as one model (front wheels
-    #                                                     straight, standard mesh); the detailed one is kept three times further out
+    # Below this projected length, ordinary cars use a single mesh with straight wheels.
+    LOD_PX = (196. if renderer_v2.ENABLED else 245. / 3.) if carmesh.ultra() else 245.
 
     def car_lod(self, kind, color):
         key = (kind, color)
@@ -1099,7 +1099,8 @@ class Renderer:
         if not q:
             return
         uploaded, t0 = 0, time.perf_counter()
-        while q and (limit is None or uploaded < limit and time.perf_counter() - t0 < 0.002):
+        budget = .0008 if renderer_v2.ENABLED and limit == 4 else .002
+        while q and (limit is None or uploaded < limit and time.perf_counter() - t0 < budget):
             key, arrs = q.popitem(last=False)
             kind, k = key[0], key[1:]
             if kind == "ped":

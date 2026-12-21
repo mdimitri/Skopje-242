@@ -87,6 +87,30 @@ def check():
     print("Adaptation", values)
     assert values[0] == 1 and .6<values[3]<.95
     assert np.all(np.diff(values[:4])<0) and np.all(np.diff(values[3:])>0)
+    # Compare final display pixels, including sampler binding and the filmic pass.
+    meter = p.resolve.exposure(tex.texture,present._hdr_target)
+    data[:,:,:3] = .4
+    data[:,16:,:3] = .91
+    data[:,:,3] = 1.
+    rl.update_texture(tex.texture,rl.ffi.cast("void *",data.ctypes.data))
+    display = rl.load_render_texture(32,18)
+    sh = rl.load_shader_from_memory(present.Present._VS,present.FS)
+    levels = []
+    for p.meter in (None,meter):
+        rl.begin_texture_mode(display)
+        rl.clear_background(rl.BLACK)
+        rl.begin_shader_mode(sh)
+        p._bind_bloom(sh,None)
+        rl.draw_texture(tex.texture,0,0,rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+        image = rl.load_image_from_texture(display.texture)
+        levels.append([rl.get_image_color(image,x,9).r for x in (8,24)])
+        rl.unload_image(image)
+    print("Midtone and source, fixed/adaptive",levels)
+    assert levels[1][0]<levels[0][0]-5 and levels[1][1]>levels[0][1]+5
+    rl.unload_shader(sh)
+    rl.unload_render_texture(display)
     rl.unload_render_texture(tex)
     p.resolve.close()
     rl.rl_unload_texture(p.motion_tex.id)

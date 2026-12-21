@@ -71,7 +71,7 @@ class Motion:
             return
         old = self.previous.get(key)
         topology = TOPOLOGY.get(vao)
-        self.current[key] = (pose, rl.matrix_multiply(transform, self.vp), vao, generation, topology, mesh.vboId[0])
+        self.current[key] = (pose, RL.MatrixMultiply(transform, self.vp), vao, generation, topology, mesh.vboId[0])
         same = old and old[0] == pose and old[2] == vao and old[3] is generation
         morph = (old and not same and topology is not None and topology == old[4]
                  and LIVE.get(old[2]) is old[3] and deform >= 0)

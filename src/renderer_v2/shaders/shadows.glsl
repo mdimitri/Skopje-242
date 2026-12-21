@@ -1,5 +1,6 @@
 uniform mat4 nearVP, farVP;
 uniform vec4 skyLayer;
+uniform vec3 ambientTint;
 uniform vec4 shadowLamps[16];
 
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
@@ -35,7 +36,7 @@ float sunShadow(vec3 p, vec3 n) {
     }
     if(skyLayer.z>.0 && SUNL.y>.07 && p.y<625.){
         vec3 hit=p+SUNL*((625.-p.y)/SUNL.y);
-        float cloud=cloudBase(cloudUV(hit,skyLayer.x));
+        float cloud=cloudBase(cloudUV(hit,skyLayer.x),skyLayer.x);
         float mask=smoothstep(.51-.34*skyLayer.y,.77-.29*skyLayer.y,cloud);
         sum+=.42*mask*skyLayer.z*(1.-sum);
     }

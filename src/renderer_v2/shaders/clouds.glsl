@@ -2,26 +2,31 @@
     vec3 palette=mix(skyBand.rgb,skyTop.rgb,pow(y,.52));
     float veil=exp(-y*4.)*skyBand.w;
     // Keep stars and the discs above the graded background.
-    float tint=(.36*day+.62*veil+.22*twi)*(1.-.78*cover);
-    col=mix(col,palette,min(.78,tint)*(1.-max(sd,moonDisc)));
-    vec2 p=d.xz/(max(d.y,0.)+.16)*1.25+cloudUV(vec3(skyEye.x,625.,skyEye.z),proj.z);
-    float large=cloudNoise2(p);
-    float density=0.53*large+0.26*cloudNoise2(p*2.14+7.0)+0.14*vnoise(p*4.31+proj.z*vec2(.007,.002))+0.07*vnoise(p*9.0);
+    float tint=(.36*day+1.5*(.62*veil+.22*twi))*(1.-.78*cover);
+    col=mix(col,palette,min(.90,tint)*(1.-max(sd,moonDisc)));
+    // Project the same world layer as the ground shadow. Bound the horizon
+    // footprint before the ray becomes parallel to the cloud sheet.
+    float travel=max(35.,625.-skyEye.y)/max(d.y,.065);
+    vec2 p=cloudUV(skyEye.xyz+d*travel,proj.z);
+    float density=.79*cloudBase(p,proj.z)
+                 +.14*vnoise(p*4.31+proj.z*vec2(.013,-.009))
+                 +.07*vnoise(p*9.+proj.z*vec2(-.019,.015));
     // Thin, broken wisps stay visible on clear nights without hiding the stars.
     float nightMist=(1.-day)*(1.-cover);
     float opacity=smoothstep(.55-.35*cover-.065*nightMist,.74-.23*cover-.035*nightMist,density)
                   *smoothstep(-.02,.16,d.y);
     // March through the cloud layer toward the light for a soft directional rim.
-    vec3 key=mix(moonD,s,day);
+    vec3 key=mix(moonD,s,smoothstep(-.20,-.035,el));
     vec2 stepSun=key.xz*.078/(.35+max(key.y,0.));
     float optical=0.;
     for(int k=1;k<=4;k++){
         vec2 q=p+stepSun*float(k);
-        float dSun=.7*vnoise(q)+.3*vnoise(q*2.14+7.);
+        float dSun=cloudBase(q,proj.z);
         optical+=max(0.,dSun-.44+cover*.19);
     }
     float rim=exp(-2.6*optical);
-    rim+=.32*pow(max(mu,0.),12.)*(1.-opacity)*rim;
+    float forward=pow(max(mu,0.),12.);
+    rim+=.46*forward*(1.-opacity)*rim;
     float toward=pow(max(mm,0.),4.);
     float silver=toward*(.3+.7*rim)*(1.-.78*opacity);
     // Warm up the lit side before the city-wide blue multiply. The optical
@@ -29,5 +34,7 @@
     vec3 moonlight=vec3(.042,.056,.092)+vec3(.19,.225,.21)*rim
                   +vec3(.84,.88,.72)*silver;
     vec3 cloudColor=mix(moonlight,mix(vec3(.48,.57,.70),vec3(1.24,1.21,1.15),rim),day);
-    cloudColor=mix(cloudColor,skyBand.rgb,twi*(.18+.45*sunSide));
+    float facing=clamp(sunSide*.6+.4*forward,0.,1.);
+    cloudColor=mix(cloudColor,skyBand.rgb,twi*(.22+.53*facing));
+    cloudColor+=sunC.rgb*rim*(.12+.55*twi)*facing*smoothstep(-.16,.02,el);
     col=mix(col,cloudColor*(1.0-.54*cover),opacity);

@@ -116,9 +116,13 @@ vec3 _filmic(vec3 c, vec2 uv) {
 #ifdef SK242_V2
     vec3 exposed = lin * mix(1.02, 1.08, darkK);
     if(adaptive>.5){
-        float gain=texelFetch(meterTex,ivec2(0),0).r;
-        float bright=smoothstep(.46,1.55,max(lin.r,max(lin.g,lin.b)));
-        exposed*=gain*(1.+.85*bright);
+        vec3 meter=texelFetch(meterTex,ivec2(0),0).rgb;
+        float bright=smoothstep(.28,1.15,max(lin.r,max(lin.g,lin.b)));
+        // Darken the surroundings as the eye adapts, keeping the source
+        // itself luminous. Roll off highlights through the filmic shoulder.
+        exposed*=mix(meter.r,2.65,bright);
+        float luma=dot(exposed,vec3(.2126,.7152,.0722));
+        exposed*=mix(.82,1.16,smoothstep(.02,.38,luma));
     }
     vec3 mapped = _aces(exposed);
     float peak = max(exposed.r, max(exposed.g, exposed.b));
@@ -681,7 +685,7 @@ class Present:
             rl.set_shader_value(sh, locs[4], self._u_f, rl.SHADER_UNIFORM_FLOAT)
             if self.meter is not None:
                 rl.set_shader_value_texture(sh, locs[5], self.meter)
-        self._u_f[0] = BLOOM_K * (1.55 if self.meter is not None else 1.) if tex is not None else 0.0
+        self._u_f[0] = BLOOM_K * (2.1 if self.meter is not None else 1.) if tex is not None else 0.0
         rl.set_shader_value(sh, locs[1], self._u_f, rl.SHADER_UNIFORM_FLOAT)
         if tex is not None:
             rl.set_shader_value_texture(sh, locs[0], tex)

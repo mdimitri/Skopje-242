@@ -38,9 +38,11 @@ void main(){
     float trans=1.;
     vec3 L=vec3(0.);
     float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-    for(int i=0;i<16;++i){
-        float t=(float(i)+jitter)/16.;
-        float ds=dist*float(2*i+1)/256.;
+    bool lamps=max(max(bulbs[0].w,bulbs[1].w),max(bulbs[2].w,bulbs[3].w))>0.;
+    int steps=max(weather.x,weather.y)<.05 && !lamps && apex[0].w<=0. ? 8 : 16;
+    for(int i=0;i<steps;++i){
+        float t=(float(i)+jitter)/float(steps);
+        float ds=dist*float(2*i+1)/float(steps*steps);
         vec3 p=eye+ray*(dist*t*t);
         float cloud=noise3(p*vec3(.034,.064,.034)+weather.w*vec3(.073,0.,.031));
         float rho=(.00014+weather.x*.0012+weather.y*.0018)*(.22+1.56*cloud*cloud);
@@ -52,7 +54,7 @@ void main(){
             lit=visibility(q.xy*.5+vec2(.5,0.),q.z-.00012);
         vec3 source=mix(vec3(.18,.22,.28),vec3(.009,.013,.024),weather.z)
                    +vec3(1.,.89,.72)*phase*lit*primary.w;
-        for(int j=0;j<4;++j){
+        if(lamps) for(int j=0;j<4;++j){
             vec3 d=bulbs[j].xyz-p;
             float d2=dot(d,d);
             if(bulbs[j].w<=0. || d2>=bulbs[j].w*bulbs[j].w || d.y<.1) continue;

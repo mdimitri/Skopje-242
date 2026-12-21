@@ -11,8 +11,9 @@ float cloudNoise2(vec2 p){
                mix(cloudHash(i+vec2(0,1)),cloudHash(i+vec2(1,1)),f.x),f.y);
 }
 vec2 cloudUV(vec3 p,float t){
-    return (p.xz+vec2(5.2,1.8)*t)/710.+vec2(.17,-.12)*((p.y-625.)/270.);
+    return (p.xz+vec2(7.28,2.52)*t)/710.+vec2(.17,-.12)*((p.y-625.)/270.);
 }
-float cloudBase(vec2 uv){
-    return .68*cloudNoise2(uv)+.32*cloudNoise2(uv*2.14+7.);
+// Differential flow changes the outline even in a wind-following frame.
+float cloudBase(vec2 uv,float t){
+    return .68*cloudNoise2(uv)+.32*cloudNoise2(uv*2.14+7.+t*vec2(-.004,.006));
 }

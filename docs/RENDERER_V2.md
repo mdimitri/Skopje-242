@@ -746,3 +746,11 @@ All 620 installed GLBs inspected had vertex colours and UVs with no embedded ima
 The GPU fixture checks a wet wall, both reflection paths, the probe transition and shadow reception 18 cm above ground. A bright-to-dark test measured exposure gain falling from 1.00 to 0.81 and recovering through 0.84, 0.87 and 0.90. `tools/test_v2_sources.py` checks bridge and street bulbs, both sprung lenses, solar interpolation and occlusion by a thin wall.
 
 Local HDR smoke runs at 1600×900 reported zero game and streaming errors. After 55 warm-up frames, the 07:00 clear walk measured 19.63 ms median and 26.78 ms p95 over 77 frames. The 22:00 rainy chase measured 26.61 ms median and 36.65 ms p95 over 115 frames. The latter peaked at 110.08 ms. An earlier traced night run reached 640.16 ms with 593.1 ms in bus simulation. Warm-up still had multi-second stalls. These are short, different scenarios without a controlled HDR cost comparison.
+
+### Facade detail, twilight and 1080p chase timing
+
+Ultra opening coordinates supply a site seed and a window ID. The nearby shader samples one masonry or roof tile from the active pack with explicit gradients and a 32–92 m fade. Distant captures keep their original paint and window data. `tools/test_v2_materials.py` compares an opaque Ultra wall with the Expanded pack enabled and disabled at 6 m and 110 m.
+
+The sky and cloud shadows share a moving 625 m layer with differential noise drift. The solar palette spans 1.4 times the previous angular range with up to 1.5 times the chroma. The sky, ambient tint and directional flare run independently of optional adaptive exposure. Clear air without local light sources uses eight integration samples. Fog, rain and local light shafts retain sixteen.
+
+Short 16:00 clear chase runs on an RTX 4070 Laptop with adaptive HDR, DOF, AA 2, traffic 2 and pedestrians 3 measured 215 frames each after 55 warm-up frames. Native 1920×1080 averaged 47.8 FPS with 19.11 ms median and 31.36 ms p95. Reconstructed 1920×1080 averaged 44.5 FPS with 20.16 ms median and 37.60 ms p95. Both reported zero game and streaming errors. The 16.67 ms target remains open. Simulation spikes and actor submission time persist, and warm-up still includes stalls over one second. These short sequential runs cannot isolate the cost of reconstruction.

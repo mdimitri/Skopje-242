@@ -76,6 +76,12 @@ def sun_color(hour, cloud=0.0):
                 g = c0[1] + (c1[1] - c0[1]) * t
                 b = c0[2] + (c1[2] - c0[2]) * t
                 break
+    if renderer_v2.ENABLED:
+        # Keep the solar position astronomical. Extend and saturate the warm
+        # light only while the sun is low, returning to neutral by 38 degrees.
+        gold = min(1.,max(0.,(38.-deg)/24.))
+        g = max(.22, g - .24*(r-g)*gold)
+        b = max(.075, b - .32*(r-b)*gold)
     # Overcast clouds cool and desaturate direct sunlight toward neutral overcast sky.
     c = max(0.0, min(1.0, float(cloud))) * 0.62
     return (
@@ -94,13 +100,19 @@ def sky_palette(elevation):
              (6., (.23,.37,.67), (1.,.66,.31), .46),
              (16., (.21,.46,.79), (.99,.81,.62), .23),
              (35., (.15,.45,.86), (.68,.83,1.), .09))
-    d = math.degrees(elevation)
+    # Stretch the twilight palette by 40% on either side of the horizon.
+    d = math.degrees(elevation)/1.4
     for a,b in zip(stops,stops[1:]):
         if d <= b[0]:
             t = max(0.,(d-a[0])/(b[0]-a[0]))
             t = t*t*(3.-2.*t)
-            return (*[tuple(x+(y-x)*t for x,y in zip(a[i],b[i])) for i in (1,2)],
-                    a[3]+(b[3]-a[3])*t)
+            weight = min(1., max(0., (d+14.)/6.), max(0., (35.-d)/19.))
+            weight = weight*weight*(3.-2.*weight)
+            def grade(x,y):
+                rgb = tuple(u+(v-u)*t for u,v in zip(x,y))
+                grey = sum(rgb)/3.
+                return tuple(max(.012,c+.5*weight*(c-grey)) for c in rgb)
+            return grade(a[1],b[1]), grade(a[2],b[2]), (a[3]+(b[3]-a[3])*t)*(1.+.4*weight)
     return stops[-1][1:]
 
 

@@ -51,7 +51,7 @@ void main(){
   vec3 s = sunD.xyz;
   float el = sunD.w;                               // sun elevation, radians
   float day = smoothstep(-0.10, 0.12, el);         // 0 = night sky, 1 = full daylight
-  float twi = 1.0 - smoothstep(0.0, 0.30, abs(el + 0.02) * 1.6);   // strongest right around sunrise / sunset
+  float twi = 1.0 - smoothstep(0.0, """ + ("0.31" if renderer_v2.ENABLED else "0.1875") + """, abs(el + 0.02));   // strongest right around sunrise / sunset
   float mu = dot(d, s);
   float y = max(d.y, 0.0);
   // Rayleigh-ish clear sky: deep blue overhead, pale at the horizon (long air path), brighter and whiter nearer the sun

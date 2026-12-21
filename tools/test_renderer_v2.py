@@ -19,6 +19,7 @@ import gl3d
 import buildinglod
 import present
 import selfie
+import cockpit
 import weather
 
 
@@ -112,6 +113,7 @@ def main():
                 ("object", gl3d.OBJECT_VS, gl3d._object_fs()),
                 ("far", buildinglod.VS, buildinglod.FS),
                 ("sky", rl.ffi.NULL, selfie.SKY_FS),
+                ("flare", rl.ffi.NULL, cockpit.FLARE_FS),
                 ("rain", weather._RAIN_VS, weather._RAIN_FS),
                 ("grade", present.Present._VS, present.FS),
                 ("focus", present.Present._VS, present.DOF_FS),

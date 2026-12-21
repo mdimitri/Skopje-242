@@ -57,7 +57,7 @@ def check_sun():
     assert not cockpit._sun_wall(world,eye,-1.,.1,0.)
     assert not cockpit._sun_wall(world,eye,0.,.1,1.)
     for degrees in (-14,-8,-4,0,6,16,35):
-        a,b = [sunshadow.sky_palette(math.radians(degrees+d)) for d in (-.001,.001)]
+        a,b = [sunshadow.sky_palette(math.radians(1.4*degrees+d)) for d in (-.001,.001)]
         np.testing.assert_allclose(np.hstack(a),np.hstack(b),atol=1.e-5)
 
 

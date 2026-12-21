@@ -177,7 +177,7 @@ void main() {
 
 # Screen-space additive optical lens flare pass (drawn AFTER the cabin, wheel, and arms so blinding
 # sun bloom, starburst rays, anamorphic streaks, and chromatic hexagonal ghosts pierce inside the car).
-FLARE_FS = """#version 330
+FLARE_FS = renderer_v2.shader("flare.frag") if renderer_v2.ENABLED else """#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform vec4 flareSun;  // xy = sun screen UV (0..1), z = intensity, w = screen aspect
