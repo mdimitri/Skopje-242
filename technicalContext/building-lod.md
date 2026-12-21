@@ -61,7 +61,7 @@ between a ground vehicle and helicopter updates the ranges without rebuilding
 captures. `FarView` forwards the same sprite threshold to the day and window
 passes. The same 2600 m window-light fade is retained across both views.
 
-In the opt-in V2 path, near window emission is part of the facade shader.
+In the default V2 path, near window emission is part of the facade shader.
 Far captures still use the legacy window atlas, attenuated with V2 air.
 `tools/v2/cook.py` writes optional reduced corner indices keyed by the Ultra
 cache stamp. Only `bake.Streamer._mesh_data` selects those visual copies.

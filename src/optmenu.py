@@ -37,7 +37,7 @@ HINTS_PAD = "D-Pad: избор и промена   LB/RB: категорија  
 NOTES = {key: lines for key, *lines in
          (row.split("|") for row in (TXT("optmenu.0001") + "\n" + TXT("optmenu.0002")).splitlines())}
 
-_RESTART_KEYS = frozenset({"aa", "gpu_mode"})
+_RESTART_KEYS = frozenset({"aa", "gpu_mode", "renderer"})
 _SESSION_KEYS = frozenset(S.SESSION_ONLY)
 
 _AUDIO_PREVIEW = {

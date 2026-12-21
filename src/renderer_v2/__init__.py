@@ -2,7 +2,12 @@
 import os
 from pathlib import Path
 
-ENABLED = os.environ.get("SK242_RENDERER") == "v2"
+import settings
+
+ACTIVE = os.environ.get("SK242_RENDERER", "").upper()
+if ACTIVE not in settings.RENDERERS:
+    ACTIVE = settings.RENDERERS[settings.Settings()["renderer"]]
+ENABLED = ACTIVE == "V2"
 
 
 def shader(name):

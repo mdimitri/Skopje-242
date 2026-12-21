@@ -235,6 +235,7 @@ def _mic_names(cfg):
 def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
     """-> list of (tab, Row)."""
     import gpu_choice
+    import renderer_v2
     pct = lambda v: f"{int(v * 100)}%"
     xz = lambda v: f"{v:.2f}x".replace(".", ",")
     spd = [TXT("menu.0007"), "0,25x", "0,5x", "1x", "2x", "4x", "8x", "16x"]
@@ -347,6 +348,8 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (6, Row("choice", "Скокни на ниво на потера", "debug_stars", S.WANTED_PICK, note="веднаш ги поставува ѕвездите (го вклучува системот) за тестирање; 'Нема' ги брише (не се зачувува)")),
         (6, Row("toggle", "Без апсење", "debug_nolaw", note="полиција и војска не те бркаат и не те апсат (за дебагирање, не се зачувува)")),
         (6, H("Алатки")),
+        (6, Row("choice", "Рендерер", "renderer", S.RENDERERS,
+                note=f"Активен е {renderer_v2.ACTIVE}. Изборот се применува при следното стартување преку run.bat.")),
         (6, Row("slider", "Зум на кабина", "cockpit_zoom", lo=0.5, hi=2.0, fmt=lambda v: f"{v:.2f}x", note="приближување на погледот од возачкото седиште (1.00x = основен широк агол)")),
         (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
     ]

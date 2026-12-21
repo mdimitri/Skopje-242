@@ -1,6 +1,6 @@
 # Renderer v2 · build recipe
 
-**Implementation status • experimental.** [Launch the opt-in game build](../runV2.bat) or use [the default V1 launcher](../run.bat). The two paths share gameplay, scene submission, the shadow map, far capture machinery and much of the art pipeline. The independent viewer is a separate executable. Neither path passes the complete release gate. Sections 1–13 specify the end state. The [build record](#14-build-record) distinguishes code from proposals.
+**Implementation status • experimental.** [Launch the game](../run.bat) with V2 by default. Choose V1 or V2 in Дебаг → Рендерер and restart. [Force V2](../runV2.bat) for a single launch. The two paths share gameplay, scene submission, the shadow map, far capture machinery and much of the art pipeline. The independent viewer is a separate executable. Neither path passes the complete release gate. Sections 1–13 specify the end state. The [build record](#14-build-record) distinguishes code from proposals.
 
 [Viewer and compiler](#1-draw-the-boundary-before-drawing-the-city) · [City tiers](#3-compile-a-city-that-keeps-its-identity) · [Survey and research](#4-field-evidence-and-modern-implementation-references) · [Graph](#5-frame-ownership-and-executable-contracts) · [Streaming](#6-visibility-submission-and-streaming) · [Lighting](#7-light-transport-from-facade-to-tire) · [Weather](#8-world-and-weather-production-recipes) · [Actors](#9-actors-props-and-action) · [Cameras](#10-cameras-and-display) · [Resolve](#11-reconstruction-and-color) · [Budgets](#12-performance-contract-for-the-35-w-laptop) · [Checklist](#13-implementation-checklist-and-release-proof)
 
@@ -577,11 +577,11 @@ Each milestone ends in a runnable fixture, paired images, a timing ledger and a 
 
 **Inspector views.** Freeze tick and jitter, scrub one frame, lock sun and exposure, select owner, solo material, draw UV and mip heat, cluster/parent, wire, overdraw, depth by deck, shadow cascade age, light overflow, diffuse/specular split, reflection path, air transmission, history age and disocclusion. Annotate first differing pixel and save both camera records. For static masks measure intersection over union, boundary distance and integrated emission. For motion warp previous owner with ground-truth flow, exclude true disocclusions, plot residual versus camera speed. Use false-color differences and human review at output size. Require ≥.99 silhouette IoU on large approved building masks, ≤1 px p95 boundary error at switches, <5% emission change, no missing owner frames, no wrong signal colors and ≤2-frame visible trails after disocclusion. Review thin rails separately. These are proposed limits.
 
-**Release gate.** At confirmed 35 W and physical 3840×2160 require each supported camera and weather combination ≥60 rendered FPS, p95 ≤16.67 ms, p99 ≤20 ms. Investigate every >33.3 ms interval, publish cold and transition failures separately. Reject memory growth after revisits, corrupted saves, simulation divergence, stale multiplayer visuals, broken UI or lost accessibility controls. State every unsupported path. Keep V1 as default on failure.
+**Release gate.** At confirmed 35 W and physical 3840×2160 require each supported camera and weather combination ≥60 rendered FPS, p95 ≤16.67 ms, p99 ≤20 ms. Investigate every >33.3 ms interval, publish cold and transition failures separately. Reject memory growth after revisits, corrupted saves, simulation divergence, stale multiplayer visuals, broken UI or lost accessibility controls. State every unsupported path. Keep V1 available as a fallback.
 
 ## 14. Build record
 
-**What runs today.** The opt-in game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
+**What runs today.** The default V2 game path is a partial integration. To make the changes visible with real actors, traffic and weather before the standalone city renderer is complete, the game path uses V1 scene inputs and submission. It cannot yet replace all V1 drawing modules. No production parity or 35 W claim follows from these images.
 
 | V1 night rain | V2 game night rain |
 |---|---|
@@ -634,6 +634,6 @@ Each cell gives mean / 95th percentile in milliseconds per frame. Lower is bette
 | Cockpit | 14.11 / 21.93 | 16.57 / 24.69 | 27.65 / 43.87 | 27.90 / 44.78 |
 | Flight | 16.51 / 26.95 | 17.74 / 30.65 | 37.96 / 74.48 | 38.18 / 72.83 |
 
-Only clear overhead met 16.67 ms at p95 in either build. A 398.4 ms V2 overhead hitch included 386.9 ms in transit simulation. Keep that event in the end-to-end measurement. Use GPU timestamps before attributing the difference to shading. The desktop had other activity during testing, including report preparation. Small differences require repeated matched trials. Neither sustained 35 W nor physical 4K output has been verified. Keep V1 as the normal launcher until the release gates pass.
+Only clear overhead met 16.67 ms at p95 in either build. A 398.4 ms V2 overhead hitch included 386.9 ms in transit simulation. Keep that event in the end-to-end measurement. Use GPU timestamps before attributing the difference to shading. The desktop had other activity during testing, including report preparation. Small differences require repeated matched trials. Neither sustained 35 W nor physical 4K output has been verified. The V2 default is a subsequent rollout decision. The performance gate remains open.
 
 Reproduce with `tools/v2/compare.py --frames 180 --warm 120` and repeat with `--weather rain --hour 23`. Save each run directory before reusing a tag. Use `--repeat 3` for a new comparison with alternating order.
