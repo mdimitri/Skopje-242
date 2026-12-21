@@ -11,6 +11,7 @@ import pyray as rl
 
 import actors
 import cockpit
+import vehicles
 
 
 def main():
@@ -29,7 +30,8 @@ def main():
         for kind in sorted(cockpit.INTERIORS):
             car = actors.Body(0, 0, 0, kind)
             car.wheel, car.braking, car.honk_t = 0.15, True, 1.0
-            assert cockpit.available_car(SimpleNamespace(car=car, mode="car")) is car
+            expected = None if kind in vehicles.BIKES else car
+            assert cockpit.available_car(SimpleNamespace(car=car, mode="car")) is expected, kind
             cab.select(car)
             cam = cab.camera(world, 1, 1 / 60)
             assert cam.target.y < cam.position.y, f"Camera must look slightly down at road for vehicle {kind}"

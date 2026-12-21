@@ -8,6 +8,7 @@ import pyray as rl
 import carmesh
 import cockpit_arms
 import cockpit_art
+import renderer_v2
 import font
 import sunshadow
 import vehicles
@@ -540,8 +541,8 @@ class Cockpit:
         img1 = rl.gen_image_color(2, 2, rl.WHITE)
         self._white_tex = rl.load_texture_from_image(img1)
         rl.unload_image(img1)
-        self.rear = rl.load_render_texture(416, 110)
-        self.left = rl.load_render_texture(216, 144)
+        self.rear = rl.load_render_texture(640, 170) if renderer_v2.ENABLED else rl.load_render_texture(416, 110)
+        self.left = rl.load_render_texture(384, 256) if renderer_v2.ENABLED else rl.load_render_texture(216, 144)
         for tex in (self.dash, self.wheel, self.mirror_housing, self.mirror_mask, self.rear.texture, self.left.texture):
             rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
 
@@ -582,13 +583,14 @@ class Cockpit:
             self._load()
         self._ensure_art()
         side = -1 if self.view_yaw < -0.035 else 1 if self.view_yaw > 0.035 else 0
+        interval = 1 / 20 if renderer_v2.ENABLED else 1 / 8
         length, width, _, _, _ = vehicles.DIMS[self.car.kind]
         if side and (side != self.side_sign or
-                     self.left_at < self.rear_at and frame_time >= self.left_at + 1 / 8):
+                     self.left_at < self.rear_at and frame_time >= self.left_at + interval):
             rt, fore, right, yaw, fov = self.left, length * 0.13, side * (width * 0.5 + 0.10), -side * 0.35, 38.0
             self.side_sign = side
             self.left_at = frame_time
-        elif frame_time >= self.rear_at + 1 / 8:
+        elif frame_time >= self.rear_at + interval:
             rt, fore, right, yaw, fov = self.rear, -length * 0.39, 0.0, 0.0, 24.0
             self.rear_at = frame_time
         else:

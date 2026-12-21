@@ -125,6 +125,9 @@ out vec4 finalColor;
       vec3 glow=textureLod(texture1,uv,level).rgb*1.1*min(1.0,darkness*1.4)*0.95;
       glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));
       // Night.draw applies cityTint after this pass; preserve the former untinted window emission.
+#ifdef SK242_V2
+      glow *= 0.54*transmission(wp);
+#endif
       surface += glow/max(cityTint,vec3(0.06));
     }
     finalColor=vec4(surface,1.0);

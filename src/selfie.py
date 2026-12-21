@@ -11,6 +11,7 @@ import pyray as rl
 
 import font
 import vehicles
+import renderer_v2
 import poi
 
 V3 = rl.Vector3
@@ -101,6 +102,7 @@ void main(){
   col = mix(col, gray, cover * 0.85);
   col = mix(col, mix(night, sky, day) * 0.0 + col, 0.0);
   col = mix(col, hor * mix(0.04, 1.0, day) * 0.9, below);
+""" + (renderer_v2.shader("clouds.glsl") if renderer_v2.ENABLED else "") + """
   // filmic tone map + gamma
   col = 1.0 - exp(-col * 1.7);
   col = pow(col, vec3(0.92));
@@ -323,7 +325,7 @@ class Selfie:
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
         ov = min(1.0, max(cloud, rain))
         self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov)
-        if simple:
+        if simple or renderer_v2.ENABLED:
             return hy
         hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
         ppr = sw / (2 * math.tan(hfov / 2))                           # pixels per radian near the centre

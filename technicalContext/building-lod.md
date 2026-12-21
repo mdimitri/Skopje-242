@@ -21,8 +21,8 @@ nested inside the scene target: `end_texture_mode` returns to the default target
 
 Each atlas group contains at most 16 buildings, with 64-pixel face tiles and an
 eight-pixel transparent border for mip filtering. Preparation uploads/captures
-one building at a time under a 3 ms budget (one building can exceed that budget).
-The cache admits at most 192 groups; atlas heights fit the actual record count
+one building at a time under a default 0.8 ms budget (one call can exceed that budget).
+The cache admits at most 256 groups; atlas heights fit the actual record count
 rather than reserving 16 rows. Nearest visible groups take priority, including
 streamed chunks so their captures can warm before they leave the full-mesh ring. Pending
 or unadmitted chunks retain the legacy footprint mesh. Trees retain their existing
@@ -51,15 +51,21 @@ headlight effects remain dynamic. New worlds' street-view full meshes and
 captures share `lightmap.BUILDING_WIN_R`
 (2600 m) and the same fade, strength and deterministic window selection. The far
 ring is enabled for walking and driving in third-person chase view, as well as
-helicopters. Regular third person retains full meshes to 150 m and lite meshes
-to 337.5 m, then uses captured prisms to 600 m and sprites out to the active
+helicopters. Street views request full meshes for a 1.35 × 150 m radius
+with a prefetch ring, then use captured prisms to 420 m and sprites out to the active
 view range (1000 m at night and 850 m by day). Helicopters retain
-the 1200 m sprite threshold and approximately 2500 m far ring (2600 m clip range).
+the 680 m sprite threshold and 1750 m far ring.
 These are distance bands; chunk bounds and cached streamed meshes can overlap
 them. `main.py` sets `renderer.far_sprite` and `view_far` each frame, so switching
 between a ground vehicle and helicopter updates the ranges without rebuilding
 captures. `FarView` forwards the same sprite threshold to the day and window
 passes. The same 2600 m window-light fade is retained across both views.
+
+In the opt-in V2 path, near window emission is part of the facade shader.
+Far captures still use the legacy window atlas, attenuated with V2 air.
+`tools/v2/cook.py` writes optional reduced corner indices keyed by the Ultra
+cache stamp. Only `bake.Streamer._mesh_data` selects those visual copies.
+The original spans and world geometry still feed captures, stairs and physics.
 
 `python tools/test_building_lod.py` runs a hidden real-OpenGL regression. It checks
 multiple building spans/atlas rows, emission versus roof occlusion, prism/sprite

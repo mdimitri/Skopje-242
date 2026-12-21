@@ -216,6 +216,8 @@ The single-player side quests live in [missions](../missions/README.md). `missio
 
 ### Rendering, presentation, and world art
 
+The default is V1. Set `SK242_RENDERER=v2` before startup for the experimental shared game path. See [the implementation status and recipe](../docs/RENDERER_V2.md) for what is live. `tools/v2/viewer.py` is a separate indexed Ultra inspection renderer. `tools/test_renderer_v2.py` checks shaders and the optional fixture, `tools/v2/compare.py` times both game paths. Keep the independent viewer results separate from gameplay.
+
 `weather.draw_rain3d` anchors the rain volume at the camera target elevation so it follows the player's height on roofs and in overhead view; overhead rain columns remain world-fixed as the player moves. `weather.draw_rainbow` adds a depth-tested daytime arc only after rain clears while the ground is still wet. In `gl3d.SOLID_FS`, sidewalk UVs use three times the road texture density. Runtime tree hit/fall meshes carry the same per-instance tint as streamed trees; broadleaf LOD1 uses a subdivided crown, and kind-255 bushes use upright randomly oriented cards.
 
 In street views `main.ring_want` returns the visible chunks first, then the rest of the 202 m circle and one more ring of chunks, so `bake.Streamer` loads them before they are needed. `Renderer._visible_meshes` decides which loaded chunks are drawn; `farview.FarView` draws every other chunk out to the far ring. Its block and tree arrays (`FarView._arrays`) and the triangles for `buildinglod.Captures` are prepared on threads; captures are paced by `buildinglod.PACE`. Far chunks use `buildinglod.FAR_FN`: the light and haze of the near shaders, and a dithered dissolve over the last `farview.FADE` metres.

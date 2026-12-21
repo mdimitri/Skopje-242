@@ -254,6 +254,7 @@ import convo   # noqa: E402
 import settings as settings_mod   # noqa: E402
 import geo as geo_mod   # noqa: E402
 import gl3d          # noqa: E402
+import renderer_v2
 import carwear       # noqa: E402
 import startcache    # noqa: E402
 import surfacepack   # noqa: E402
@@ -3193,7 +3194,7 @@ def main():
                 shake = max(shake, 0.25 * (1.0 - tdist_ / 95.0))
         _smog_3d = (smog.density(sim.clock.hour, min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))))
                     * cfg.get("smog_level", 1.0)) if (cfg.get("smog", 1) and not indoor_) else 0.0
-        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d)
+        guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour)
         if not indoor_ and wx.wetness > 0.05:
             # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
             _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
@@ -3241,7 +3242,7 @@ def main():
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
             cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered)
-        present.begin(dof_on)
+        present.begin(dof_on or renderer_v2.ENABLED)
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
             renderer.indoor = gtc if indoor_ else None           # in the mall: its hall instead of the city around
@@ -3296,7 +3297,13 @@ def main():
                 effects_ = present.player_effects(actor_, sim.mode == "foot", not sf_on, sim.adrenaline_active,
                                                   neon_, cfg["health_prism"], t_game, cam, dt,
                                                   searching=getattr(sim.wanted, "state", None) == "search")
-            if present.dof or effects_:                 # keep markers, cockpit and HUD sharp
+            if renderer_v2.ENABLED and hasattr(renderer, "view_projection"):
+                direction = rl.vector3_normalize(rl.vector3_subtract(cam.target, cam.position))
+                key = (cam.projection, cp_on, sf_on, indoor_, sim.mode)
+                present.camera = (renderer.view_projection, renderer._clip, cam.projection == rl.CAMERA_ORTHOGRAPHIC,
+                                  rl.Vector3(cam.position.x, cam.position.y, cam.position.z), direction, key,
+                                  sim.clock.dark, wx.rain)
+            if renderer_v2.ENABLED or present.dof or effects_:    # keep markers, cockpit and HUD sharp
                 present.ui_layer()
             if indoor_:
                 guard.run("mall_labels", gtc.labels, cam, sw, sh)
@@ -3547,6 +3554,8 @@ def main():
     gl3d.close_lens_textures()
     carwear.close()
     cockpit.close()
+    if present.resolve is not None:
+        present.resolve.close()
     surfacepack.close()
     rl.close_window()
     if restart_menu is not None:

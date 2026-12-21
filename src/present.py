@@ -5,6 +5,7 @@ code keeps working in the chosen resolution; the mouse is mapped back through rl
 import math
 import os
 import pyray as rl
+import renderer_v2
 
 def _hdr_target(w, h):
     """The world's render target with a half-float colour buffer: lamp and headlight light can go above 1.0 (and past the blue night
@@ -40,7 +41,7 @@ def prism_strength(health, now):
     return 0.5 + (damage - 0.5) * (0.55 + 0.45 * min(beat, 1.0))
 
 
-FILMIC_FN = """
+FILMIC_FN = ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
 uniform vec4 rush;   // motion strength, twilight/night, prism strength, top view
 uniform vec4 travel; // camera right/up offset, forward component, moving streak phase
 vec3 _effects(vec3 c, vec2 uv) {
@@ -110,6 +111,14 @@ vec3 _cas(sampler2D tex, vec2 uv, vec2 px, vec3 c) {
 vec3 _filmic(vec3 c, vec2 uv) {
     vec3 lin = pow(max(c, vec3(0.0)), vec3(2.2));
     if (bloomK > 0.0) lin += texture(bloomTex, uv).rgb * bloomK;
+#ifdef SK242_V2
+    vec3 exposed = lin * mix(1.02, 1.08, darkK);
+    vec3 mapped = _aces(exposed);
+    float peak = max(exposed.r, max(exposed.g, exposed.b));
+    vec3 hue = exposed * (_aces(vec3(peak)).x / max(peak, 0.00001));
+    mapped = mix(mapped, hue, 0.42*smoothstep(0.45, 2.0, peak));
+    return _effects(pow(mapped, vec3(1.0/2.2)), uv);
+#else
     float ge = max(0.0, lin.g - max(lin.r, lin.b));
     lin.g -= ge * 0.14 * (1.0 - 0.6 * darkK);
     lin.r += ge * 0.05 * (1.0 - 0.6 * darkK);
@@ -122,6 +131,7 @@ vec3 _filmic(vec3 c, vec2 uv) {
     vec2 d = uv - 0.5;
     outCol *= 1.0 - dot(d, d) * mix(0.20, 0.12, darkK);
     return _effects(outCol, uv);
+#endif
 }
 """
 
@@ -349,7 +359,7 @@ void main() {
 }
 """
 try:
-    BLOOM_K = float(os.environ.get("SK242_BLOOM", "0.35"))
+    BLOOM_K = float(os.environ.get("SK242_BLOOM", "0.16" if renderer_v2.ENABLED else "0.35"))
 except ValueError:
     BLOOM_K = 0.35
 BLOOM_THR = 1.0
@@ -421,6 +431,8 @@ class Present:
 
     def __init__(self):
         self.rt = None
+        self.resolve = None
+        self.camera = None
         self.ui = None                   # HUD layer (transparent), drawn after the world is shifted by the camera's sub-pixel remainder
         self.stage = 0                   # 0: drawing the world, 1: drawing the HUD layer
         self.shift = None                # (sx, sy) buffer pixels, or None: plain full-frame blit
@@ -502,6 +514,7 @@ class Present:
 
     def begin(self, dof=False):
         """dof: the effect is on this frame, so the world's depth must be kept in a texture."""
+        self.camera = None
         self.stage = 0
         self.rush = (0.0, 0.0, 0.0, 0.0)
         self.travel = (0.0, 0.0, 0.0, 0.0)
@@ -614,6 +627,21 @@ class Present:
         rl.end_texture_mode()
         if vw <= 0 or vh <= 0:   # window minimised: nothing to draw
             return
+        if self.camera is None:
+            if self.resolve is not None:
+                self.resolve.last = None
+            return self._display(nearest, fxaa)
+        if self.resolve is None:
+            from renderer_v2.resolve import Resolve
+            self.resolve = Resolve()
+        source = self.rt
+        try:
+            self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target)
+            self._display(nearest, fxaa)
+        finally:
+            self.rt = source
+
+    def _display(self, nearest, fxaa):
         bloom = self._bloom()
         flt = rl.TEXTURE_FILTER_POINT if nearest else rl.TEXTURE_FILTER_BILINEAR
         rl.set_texture_filter(self.rt.texture, flt)

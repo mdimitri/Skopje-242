@@ -15,6 +15,7 @@ _LABEL_GRID_CACHE = {"key": None, "grid": None, "lands": None}
 
 import slang
 import maplegend
+import renderer_v2
 import hudkit as hk
 import wantedhud
 import weaponart
@@ -674,12 +675,17 @@ class Hud:
             a = min(1.0, s / 0.5)
             bs = max(12, min(22, int(sh * 0.025))) if on_dash else 30
             limit = int(sw * 0.44) - 56 if on_dash else sw - 120
+            if renderer_v2.ENABLED and not on_dash:
+                bs = max(16, min(30, round(sh * 0.03)))
+                limit = int(sw * 0.50) - 56
             wpx = font.measure_text(t, bs, True)
             if wpx > limit:                                       # long (radio track) titles: shrink, then cut
-                bs = max(11 if on_dash else 20, int(bs * limit / wpx))
+                bs = max(11 if on_dash else (15 if renderer_v2.ENABLED else 20), int(bs * limit / wpx))
                 t = font.fit(t, bs, limit, True)
                 wpx = font.measure_text(t, bs, True)
             by = sh - bs - 17 if on_dash else int(sh * 0.18)
+            if renderer_v2.ENABLED and not on_dash:
+                by = max(46, int(sh * 0.075))
             bx = notice_x - wpx // 2
             hk.panel(bx - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
             ac = hk.GOLD
@@ -772,8 +778,9 @@ class Hud:
                     ux0, uy0 = ring[i]
                     ux1, uy1 = ring[i + 1]
                     tc(u_c, v_c); v2(mcx, mcy)
-                    tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
+                    # Screen Y points down. Emit front-facing triangles even after rain restores culling.
                     tc(u_c + ux1 * u_h, v_c + uy1 * v_h); v2(mcx + ux1 * mr, mcy + uy1 * mr)
+                    tc(u_c + ux0 * u_h, v_c + uy0 * v_h); v2(mcx + ux0 * mr, mcy + uy0 * mr)
                 RL.rlEnd()
                 RL.rlSetTexture(0)
                 hk.minimap_frame(mcx, mcy, mr)

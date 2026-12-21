@@ -1,0 +1,105 @@
+"""Hidden real GL regression for game and viewer shader permutations."""
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tools/v2"))
+os.environ["SK242_RENDERER"] = "v2"
+import numpy as np
+import pyray as rl
+from cook import cook, TIERS
+from renderer_v2.device import Device
+from renderer_v2.resolve import Resolve
+from renderer_v2.pages import visual_tier
+import ultrabld
+import gl3d
+import buildinglod
+import present
+import selfie
+import weather
+
+
+def check_history():
+    """Red/blue hard cuts and resize must not leak the previous render target."""
+    resolve = Resolve()
+    try:
+        for w, h in ((160, 90), (320, 180)):
+            scene = present._hdr_target(w, h)
+            depth = rl.rl_load_texture_depth(w, h, False)
+            rl.rl_framebuffer_attach(scene.id, depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+            try:
+                for key, rgb in ((0, (200, 30, 20)), (0, (200, 30, 20)), (1, (20, 30, 200))):
+                    rl.begin_texture_mode(scene)
+                    rl.clear_background(rl.BLACK)
+                    cam = rl.Camera3D(rl.Vector3(0, 0, 5), rl.Vector3(0, 0, 0), rl.Vector3(0, 1, 0), 55, 0)
+                    rl.rl_set_clip_planes(0.5, 100)
+                    rl.begin_mode_3d(cam)
+                    vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
+                    rl.draw_cube(rl.Vector3(0, 0, 0), 3, 3, 1, rl.Color(*rgb, 255))
+                    rl.end_mode_3d()
+                    rl.end_texture_mode()
+                    state = (vp, (.5, 100), False, cam.position, rl.Vector3(0, 0, -1), key, 0., 0.)
+                    result = resolve.run(scene, depth, state, present._hdr_target)
+                    image = rl.load_image_from_texture(result.texture)
+                    try:
+                        pixel = rl.get_image_color(image, w//2, h//2)
+                        np.testing.assert_allclose((pixel.r, pixel.g, pixel.b), rgb, atol=2)
+                    finally:
+                        rl.unload_image(image)
+            finally:
+                rl.rl_unload_texture(depth)
+                rl.unload_render_texture(scene)
+    finally:
+        resolve.close()
+
+
+def main():
+    rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
+    rl.init_window(320, 180, "V2 shader tests")
+    try:
+        for name, vs, fs in (
+                ("building", gl3d.DETAIL_VS, gl3d.BUILD_FS),
+                ("road", gl3d.DETAIL_VS, gl3d.SOLID_FS),
+                ("terrain", gl3d.DETAIL_VS, gl3d.DETAIL_FS),
+                ("tree", gl3d.TREE_VS, gl3d.TREE_FS),
+                ("car", gl3d.CAR_VS, gl3d._car_fs()),
+                ("object", gl3d.OBJECT_VS, gl3d._object_fs()),
+                ("far", buildinglod.VS, buildinglod.FS),
+                ("sky", rl.ffi.NULL, selfie.SKY_FS),
+                ("rain", weather._RAIN_VS, weather._RAIN_FS),
+                ("grade", present.Present._VS, present.FS),
+                ("focus", present.Present._VS, present.DOF_FS),
+                ("composite", present.Present._VS, present.DOF_COMP_FS)):
+            sh = rl.load_shader_from_memory(vs, fs)
+            assert sh.id not in (0, rl.rl_get_shader_id_default()), name
+            rl.unload_shader(sh)
+        check_history()
+        Device().close()
+        path = next((ROOT / "assets/buildings").glob("osm_1001530936*/*.glb"), None)
+        if path is not None:
+            pages = dict(cook(path, TIERS))
+            source = pages["ultra"]
+            original = tuple(a[source.indices.ravel()] for a in (source.position, source.uv, source.color))
+            entry = ("bin", ultrabld._key(path) + ".bin", 0, len(original[0]), (0, 0, 0))
+            virtual = SimpleNamespace(entries={1: (None, [], [entry])})
+            for name, page in pages.items():
+                assert len(page.indices) <= len(source.indices)
+                np.testing.assert_array_equal(np.unique(page.feature), np.unique(source.feature))
+                drawn = visual_tier(virtual, 1, original, name)
+                for actual, expected in zip(drawn, (page.position, page.uv, page.color)):
+                    np.testing.assert_array_equal(actual, expected[page.indices.ravel()])
+                for op in (np.min, np.max):
+                    np.testing.assert_array_equal(op(page.position, axis=0), op(source.position, axis=0))
+                print(name, len(page.indices))
+        else:
+            print("SKIP optional local Ultra fixture")
+        print("PASS renderer V2")
+    finally:
+        rl.close_window()
+
+
+if __name__ == "__main__":
+    main()

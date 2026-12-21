@@ -15,6 +15,7 @@ import carmesh
 import characterart
 import fx
 import gl3d
+import renderer_v2
 import grass
 import farview
 import modelpool
@@ -1069,6 +1070,8 @@ class Renderer:
         self._sh_r2 = r * r
         rl.begin_mode_3d(cam)
         try:
+            if renderer_v2.ENABLED and not mirror:
+                self.view_projection = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
             rl.rl_disable_backface_culling()
             lod = ppm >= LOD_PPM
             drawn = 0

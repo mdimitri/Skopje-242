@@ -43,8 +43,11 @@ ap.add_argument("--windowed", action="store_true", help="force windowed mode for
 ap.add_argument("--background", action="store_true", help="run in a hidden window without taking focus")
 ap.add_argument("--audio", action="store_true", help="include audio device and mixer work")
 ap.add_argument("--tag", default="")
+ap.add_argument("--survey", action="store_true", help="capture five lighting states, invalidates timing")
 ap.add_argument("extra", nargs="*", help="more arguments for main.py (after --)")
 a = ap.parse_args()
+if a.survey and a.frames < 395:
+    ap.error("--survey requires at least 395 frames")
 a.trace = a.trace or a.gpu
 if not 1 <= a.warm < a.frames:
     ap.error("--warm must be at least 1 and smaller than --frames")
@@ -116,6 +119,20 @@ _sim_update = M.Sim.update
 population = {}
 
 
+def _survey_phase():
+    return min(4, max(0, (state["n"] - (state["ready"] or 0) - 121) // 55))
+
+
+if a.survey:
+    import weather
+
+    def _survey_weather(self, *args, **kwargs):
+        self.cloud, self.rain, self.wetness = (1., .85, 1.) if _survey_phase() >= 3 else (0., 0., 0.)
+
+    weather.Weather.update = _survey_weather
+    os.makedirs("output/v2", exist_ok=True)
+
+
 def _scenario_update(self, dt, inp, steps):
     if a.view == "heli":
         if self.mode == "car" and self.car.kind != HELI:
@@ -128,7 +145,11 @@ def _scenario_update(self, dt, inp, steps):
         inp = dict(inp, throttle=0.0, steer=0.0, run=False, handbrake=False)
     elif a.mode == "foot" and a.view == "chase":
         inp = dict(inp, run=True)
+    if a.survey and a.view == "chase" and a.mode == "car":
+        inp = dict(inp, throttle=0., steer=0., handbrake=True)
     result = _sim_update(self, dt, inp, steps)
+    if a.survey:
+        self.clock.hour = (13., 20., 23., 13., 23.)[_survey_phase()]
     population.update(cars=len(self.traffic.cars), car_target=self.traffic.target,
                       pedestrians=len(self.peds.list), pedestrian_target=self.peds.target)
     cur["scenario"] = dict(population, mode=self.mode,
@@ -317,6 +338,8 @@ def end_drawing():
     t0 = time.perf_counter()
     if gpu is not None:
         gpu.finish(cur)
+    if a.survey and state["ready"] is not None and state["n"]-state["ready"] in (173, 228, 283, 338, 393):
+        rl.take_screenshot(f"output/v2/{os.path.basename(tag)}-{_survey_phase()}.png")
     with span("swap"):
         r = _ed()
     t1 = time.perf_counter()
@@ -383,6 +406,8 @@ out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", rendere
 if scene_frames:
     out["population"] = {key: [min(s[key] for s in scene_frames), max(s[key] for s in scene_frames)]
                          for key in population}
+if a.survey:
+    out["timing_invalid"] = "Screenshot readback and forced weather transitions"
 if a.trace or a.gpu:
     out.update(warm=a.warm, arguments=game[1:], gpu_error=gpu_error, samples=F)
 med = statistics.median(ft)

@@ -16,6 +16,7 @@ from gfx import disc, fill_tris, quad, rect_rot, seg
 import gl3d
 import grass
 import medians
+import renderer_v2
 import surfacepack
 import treegen
 
@@ -524,6 +525,10 @@ class Streamer:
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
         pos, uv, col = self.world.mesh_arrays(off, n)
+        if renderer_v2.ENABLED and mat == 17 and off >= 1 << 44:
+            from renderer_v2.pages import visual_tier
+            tier = os.environ.get("SK242_BUILDING_TIER", "ultra")
+            pos, uv, col = visual_tier(self.world._ultra, off, (pos, uv, col), tier)
         if mat == 3 and key in getattr(self.world, "stair_spans", {}):
             import firestairs
             pos, uv, col = firestairs.mesh(self.world.stair_spans[key], pos, uv, col)

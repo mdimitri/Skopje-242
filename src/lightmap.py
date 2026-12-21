@@ -9,6 +9,7 @@ import math
 import numpy as np
 import pyray as rl
 import raylib as RL
+import renderer_v2
 
 V3 = rl.Vector3
 SIZE = 512
@@ -295,6 +296,8 @@ class LightMap:
 
     def windows(self, cam, dark, frustum=None, hour=22.0):
         """Some facade windows glow: the chunk meshes near the view centre are drawn again, additively, with a tiny shader."""
+        if renderer_v2.ENABLED:
+            return  # Emission belongs to the visible surface in facade.glsl.
         if self.win is None:
             try:
                 sh = rl.load_shader_from_memory(WIN_VS, WIN_FS)

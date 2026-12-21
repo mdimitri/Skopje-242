@@ -4,6 +4,7 @@ import random
 
 import numpy as np
 import pyray as rl
+import renderer_v2
 
 # (name, duration_s, target_cloud, target_rain)
 _PHASES = (
@@ -158,6 +159,7 @@ _RAIN_DROPS = tuple((
 
 _RAIN_N = 6000                                                  # drops in the static GPU mesh; rain intensity picks how many are alive
 _RAIN_VS = """#version 330
+""" + ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
 in vec3 vertexPosition;      // per-drop random seed (h1, h2, h3)
 in vec2 vertexTexCoord;      // x: 0 head / 1 tail, y: -1 / +1 side of the streak
 in vec4 vertexColor;         // r: speed factor, g: variation, b: alive threshold
@@ -186,6 +188,11 @@ void main() {
     // a hair-thin quad in screen space
     vec2 a = ph.xy / max(ph.w, 0.01), b = pt.xy / max(pt.w, 0.01);
     vec2 d = (b - a) * view;
+#ifdef SK242_V2
+    // d is twice the projected displacement in pixels. Shorten in clip space.
+    float k = min(1.0, view.y * 0.03 / max(length(d),0.001));
+    if (vertexTexCoord.x > 0.5) p = mix(ph,pt,k*ph.w/max(mix(pt.w,ph.w,k),0.001));
+#endif
     vec2 n = normalize(vec2(-d.y, d.x) + vec2(1e-5)) * (wind.w) / view * 2.0;
     p.xy += n * vertexTexCoord.y * p.w;
     bool alive = vertexColor.b < wind.z;
@@ -256,6 +263,9 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     ln = (1.0 + 0.05 * dist + 0.6 * rain) * (0.55 if dist > 60.0 else 1.0)
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
     a = min(0.8, (0.3 + 0.4 * rain) * (1.0 - 0.15 * dark))
+    if renderer_v2.ENABLED:
+        ln = 0.36 + 0.18 * rain
+        a *= 0.45
     # alive fraction: the same density law as before, scaled to the box area so the top view is not a blizzard or a desert
     frac = (0.12 + 0.12 * rain) if not top_view else (0.16 + 0.2 * rain) * (half / 128.0) ** 0.5
     sh = g["shader"]

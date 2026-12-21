@@ -12,6 +12,7 @@ import carmesh
 import clock
 import vehicles
 import gl3d
+import renderer_v2
 import carbody
 import fastpath
 import modelpool
@@ -221,6 +222,9 @@ class Night:
         ai = min(255, int(a * 1.35))
         if vehicle_glow:
             ai //= 2
+        if renderer_v2.ENABLED:
+            ai = int(ai * 0.48)
+            rad_px *= 0.72
         if ai <= 0:
             return
         fpx = self._cam_basis[12]

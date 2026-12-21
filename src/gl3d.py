@@ -12,6 +12,7 @@ import carwear
 import livery
 import characterart
 import surfacepack
+import renderer_v2
 import startcache
 import weaponart
 import pyray as rl
@@ -3031,7 +3032,7 @@ uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") if renderer_v2.ENABLED else "") + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -3119,7 +3120,9 @@ void main(){
   } else {
     env = reflectedSky(R);
   }
+#ifndef SK242_V2
   if (gloss.z > 0.02) env = env + cityMirror(R, wp) * gloss.z;
+#endif
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
   vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit;
@@ -3132,6 +3135,16 @@ void main(){
     float r = clamp(1.30 * k * mix(facing, 1.0, fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
+#ifdef SK242_V2
+    vec3 pigment = pow(max(base.rgb,vec3(0.0)),vec3(2.2));
+    float coat = clamp(k*(1.0-wearRough*0.8),0.0,1.0);
+    float fresnel = coat*(0.04+0.96*fr);
+    float rough = mix(0.23,0.65,wearRough);
+    vec3 glint = directBRDF(vec3(0.0),N,V,lightD,rough,0.0)*lightC*gloss.y;
+    vec3 paint = pigment*(1.0-fresnel)*(1.0-0.04*coat);
+    vec3 reflection = env*env*fresnel + glint*coat/(1.0+glint*0.65);
+    c = pow(max(paint+reflection,vec3(0.0)),vec3(1.0/2.2));
+#else
     float clearcoat = 1.0 - wearRough * 0.78;
     float r = clamp(k * (0.21 + 0.55 * fr) * clearcoat * (1.0 + 0.45 * gloss.z), 0.0, 0.9);
     vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 16.0) * 0.34 * lit * clearcoat;
@@ -3141,6 +3154,7 @@ void main(){
     float angle = pow(1.0 - nv, 1.6);
     vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);
     c += base.rgb * (tint - vec3(1.0)) * (0.16 + 0.10 * fr) * pearl;
+#endif
   }
   finalColor = vec4(c, base.a);
 }"""
@@ -4166,7 +4180,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_push(sh, loc)
 
 
-def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0):
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
@@ -4182,6 +4196,9 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0):
         hor = _mix(hor, _mix((0.58, 0.63, 0.68), (0.11, 0.14, 0.20), dark), ov * 0.65)
     _wet_state["info"] = (float(wetness), float(rain), float(dark), float(t))
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
+    if renderer_v2.ENABLED:
+        from lightmap import window_fraction
+        _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
     _wet_state["skyH"] = hor
@@ -4234,7 +4251,7 @@ uniform mat4 mvp;
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 void main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; wpos = vertexPosition.xz; wp = vertexPosition;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
-BUMP_FN = """
+BUMP_FN = ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
 uniform vec3 SUNL;      // unit vector towards the sun (moves with the game clock, see set_sun)
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
 uniform vec3 SUNCOL;    // sun colour temperature (deep orange-red at sunset to crisp white at midday)
@@ -4476,6 +4493,7 @@ vec3 nightGreen(vec3 c, float k) {
   return c * mix(vec3(1.0), vec3(1.55, 1.38, 0.82), 0.62 * n);
 }
 // Cheap sky/cloud/neon Fresnel sheen for wet roads, puddles, roofs and building glass (car-style sky+cloud reflection).
+#ifndef SK242_V2
 vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   vec3 V = normalize(wetView - p);
   float nv = max(dot(n, V), 0.0);
@@ -4503,6 +4521,7 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
   if (wetInfo.z > 0.02) outc += lampGlint(p, R, 0.25 + 0.75 * (1.0 - puddle) + rip * 2.0) * specK * fade * (0.35 + 0.65 * fr + 0.4 * puddle);
   return outc;
 }
+#endif
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
   vec2 acc = vec2(0.0);
@@ -4518,12 +4537,13 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
     float ph = fract(wetInfo.w * (0.95 + 0.85 * h3) + h1 * 6.283 + h2 * 3.141);
     float maxR = 0.28 + 0.22 * h2;
     float r = length(f);
-    float mask = smoothstep(maxR, maxR * 0.4, r) * (1.0 - ph);
+    float mask = (1.0 - smoothstep(maxR * 0.4, maxR, r)) * (1.0 - ph);
     float ring = sin((r - ph * maxR) * (34.0 + 18.0 * h3)) * exp(-abs(r - ph * maxR) * 15.0) * mask;
     acc += (f / (r + 0.001)) * ring;
   }
   return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.95 * wetInfo.y * puddle);
 }
+#ifndef SK242_V2
 // Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
 vec3 rainHaze(vec3 c, float dist) {
   // True 3D aerial perspective driven by live sky horizon colour, SUNCOL temperature, and dark factor
@@ -4548,7 +4568,10 @@ vec3 rainHaze(vec3 c, float dist) {
   }
   return c;
 }
+#endif
 """
+if renderer_v2.ENABLED:
+    BUMP_FN += renderer_v2.shader("air.glsl")
 DETAIL_FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform sampler2D texture2; uniform vec4 colDiffuse; uniform float time;
@@ -4924,11 +4947,12 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
   finalColor = vec4(c, base.a);
 }"""
 # facades and roofs: texture emboss towards the fixed sun (window frames, bricks, tiles get relief), fine grit and weathering streaks
-BUILD_FS = """#version 330
+_BUILD_HEADER = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform vec4 colDiffuse; uniform vec4 colSpecular;
 out vec4 finalColor;
-""" + BUMP_FN + surfacepack.SHADER + """float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+""" + BUMP_FN + surfacepack.SHADER
+BUILD_FS = _BUILD_HEADER + """float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main(){
   vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
@@ -5018,6 +5042,8 @@ void main(){
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
   finalColor = vec4(c, 1.0);
 }"""
+if renderer_v2.ENABLED:
+    BUILD_FS = _BUILD_HEADER + renderer_v2.shader("surface.glsl") + renderer_v2.shader("facade.glsl")
 _bld = None
 
 
@@ -5106,6 +5132,13 @@ void main(){
     { vec3 sl_ = spotLight(wp, bumped); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
   }
   if (base.a < 0.45 || localHeight > cut) discard;
+#ifdef SK242_V2
+  if (leafCard > 0.5 || fragColor.g > fragColor.r) {
+    float back = max(0.0, dot(normalize(wp-wetView),SUNL));
+    c *= vec3(0.98,0.93,0.97)*(1.0-0.39*wetInfo.z);
+    c += vec3(0.07,0.105,0.018)*back*back*(1.0-wetInfo.z);
+  }
+#endif
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
