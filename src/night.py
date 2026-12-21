@@ -1,6 +1,7 @@
 """Night look: a blue multiply tint over the 3D scene plus additive light pools (street lamps, headlights,
 tail lights, emergency light bars, burning wrecks).  Screen-space, drawn after the 3D pass and before the HUD."""
 import math
+import sys
 import os
 import time
 
@@ -11,7 +12,7 @@ import raylib as RL
 import carmesh
 import clock
 import vehicles
-from frame_native import kernels
+from frame_native import kernels, bind_graphics
 import gl3d
 import renderer_v2
 import carbody
@@ -20,6 +21,7 @@ import modelpool
 from concurrent.futures import ThreadPoolExecutor
 from lightmap import LightMap
 
+driver = bind_graphics(RL)
 V3 = rl.Vector3
 CELL = 60.0
 LAMP_HEIGHT = 6.5  # tools/build_world.py lamp_geo lens, relative to terrain or deck
@@ -260,17 +262,20 @@ class Night:
         _, _, _, _, _, _, rx, ry, rz, ux, uy, uz = self._cam_basis[:12]
         RL.rlSetTexture(self._glow_tex_id())
         RL.rlBegin(RL.RL_QUADS)
-        c4 = RL.rlColor4ub
-        tc = RL.rlTexCoord2f
-        v3 = RL.rlVertex3f
-        for bx, by, bz, r, cr, cg, cb, ca in self._glow_q:
-            rxr, ryr, rzr = rx * r, ry * r, rz * r
-            uxr, uyr, uzr = ux * r, uy * r, uz * r
-            c4(cr, cg, cb, ca)
-            tc(0.0, 0.0); v3(bx - rxr - uxr, by - ryr - uyr, bz - rzr - uzr)
-            tc(0.0, 1.0); v3(bx - rxr + uxr, by - ryr + uyr, bz - rzr + uzr)
-            tc(1.0, 1.0); v3(bx + rxr + uxr, by + ryr + uyr, bz + rzr + uzr)
-            tc(1.0, 0.0); v3(bx + rxr - uxr, by + ryr - uyr, bz + rzr - uzr)
+        if driver:
+            driver.glows(self._cam_basis, self._glow_q)
+        else:
+            c4 = RL.rlColor4ub
+            tc = RL.rlTexCoord2f
+            v3 = RL.rlVertex3f
+            for bx, by, bz, r, cr, cg, cb, ca in self._glow_q:
+                rxr, ryr, rzr = rx * r, ry * r, rz * r
+                uxr, uyr, uzr = ux * r, uy * r, uz * r
+                c4(cr, cg, cb, ca)
+                tc(0.0, 0.0); v3(bx - rxr - uxr, by - ryr - uyr, bz - rzr - uzr)
+                tc(0.0, 1.0); v3(bx - rxr + uxr, by - ryr + uyr, bz - rzr + uzr)
+                tc(1.0, 1.0); v3(bx + rxr + uxr, by + ryr + uyr, bz + rzr + uzr)
+                tc(1.0, 0.0); v3(bx + rxr - uxr, by + ryr - uyr, bz + rzr - uzr)
         RL.rlEnd()
         RL.rlSetTexture(0)
         self._glow_q.clear()
@@ -280,12 +285,15 @@ class Night:
             return
         RL.rlSetTexture(0)
         RL.rlBegin(RL.RL_TRIANGLES)
-        c4 = RL.rlColor4ub
-        v3 = RL.rlVertex3f
-        for x0, y0, z0, a0, x1, y1, z1, a1, x2, y2, z2, a2, cr, cg, cb in self._beam_q:
-            c4(cr, cg, cb, a0); v3(x0, y0, z0)
-            c4(cr, cg, cb, a1); v3(x1, y1, z1)
-            c4(cr, cg, cb, a2); v3(x2, y2, z2)
+        if driver:
+            driver.beams(self._beam_q)
+        else:
+            c4 = RL.rlColor4ub
+            v3 = RL.rlVertex3f
+            for x0, y0, z0, a0, x1, y1, z1, a1, x2, y2, z2, a2, cr, cg, cb in self._beam_q:
+                c4(cr, cg, cb, a0); v3(x0, y0, z0)
+                c4(cr, cg, cb, a1); v3(x1, y1, z1)
+                c4(cr, cg, cb, a2); v3(x2, y2, z2)
         RL.rlEnd()
         self._beam_q.clear()
 
@@ -1164,3 +1172,7 @@ class Night:
                 if reversing:
                     self._glow(cam, rtx, rty, tail_y,
                                0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)
+
+
+if driver:
+    kernels.install_night(sys.modules[__name__])

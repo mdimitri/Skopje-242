@@ -52,7 +52,7 @@ cdef class Shadows:
                     result.append(i)
         return result
 
-    def fill(self, list batch, const float[::1] vp, float[::1] matrices,
+    cpdef fill(self, list batch, const float[::1] vp, float[::1] matrices,
              int[::1] first, int[::1] count):
         # Raylib stores each row contiguously, with translation at 3, 7, 11.
         cdef Py_ssize_t i, j, row, col, a, b
@@ -137,3 +137,159 @@ def body_pairs(bodies, radii):
         for _, _, j in hits:
             out.append((i,j) if i < j else (j,i))
     return out
+
+
+# Win64 passes these aggregates by value. Opaque raylib structures are
+# borrowed only for the duration of a call. frame_native checks their ABI.
+from libc.stdint cimport uintptr_t, uint64_t
+
+cdef extern from "stdbool.h":
+    ctypedef bint cbool "bool"
+
+ctypedef struct Mesh:
+    uint64_t data[15]
+ctypedef struct Shader:
+    uint64_t data[2]
+ctypedef struct Material:
+    Shader shader
+    uint64_t data[3]
+ctypedef struct Matrix:
+    float m[16]
+
+
+cdef class Draw:
+    cdef object ffi
+    cdef public long calls
+    cdef void (*draw_mesh)(Mesh, Material, Matrix) noexcept
+    cdef void (*previous)(Shader, int, Matrix) noexcept
+    cdef void (*targets)(int) noexcept
+    cdef void (*texture_slot)(int) noexcept
+    cdef void (*texture)(unsigned int) noexcept
+    cdef void (*untexture)() noexcept
+    cdef cbool (*vao)(unsigned int) noexcept
+    cdef void (*uniform)(int, void*, int, int) noexcept
+    cdef void (*instances)(int, int, int) noexcept
+    cdef void (*color)(unsigned char,unsigned char,unsigned char,unsigned char) noexcept
+    cdef void (*uv)(float,float) noexcept
+    cdef void (*vertex)(float,float,float) noexcept
+    cdef void (*arrays)(int,int) noexcept
+    cdef void (*indexed)(int,int,void*) noexcept
+    cdef void (*matrices)(int,Matrix*,int) noexcept
+    cdef int vec4
+
+    def __init__(self, rl):
+        self.ffi = rl.ffi
+        self.vec4 = rl.RL_SHADER_UNIFORM_VEC4
+        def entry(name):
+            return int(rl.ffi.cast("uintptr_t", rl.ffi.addressof(rl.rl, name)))
+        self.arrays = <void (*)(int,int) noexcept><uintptr_t>entry("rlDrawVertexArray")
+        self.indexed = <void (*)(int,int,void*) noexcept><uintptr_t>entry("rlDrawVertexArrayElements")
+        self.matrices = <void (*)(int,Matrix*,int) noexcept><uintptr_t>entry("rlSetUniformMatrices")
+        self.draw_mesh = <void (*)(Mesh,Material,Matrix) noexcept><uintptr_t>entry("DrawMesh")
+        self.previous = <void (*)(Shader,int,Matrix) noexcept><uintptr_t>entry("SetShaderValueMatrix")
+        self.targets = <void (*)(int) noexcept><uintptr_t>entry("rlActiveDrawBuffers")
+        self.texture_slot = <void (*)(int) noexcept><uintptr_t>entry("rlActiveTextureSlot")
+        self.texture = <void (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableTexture")
+        self.untexture = <void (*)() noexcept><uintptr_t>entry("rlDisableTexture")
+        self.vao = <cbool (*)(unsigned int) noexcept><uintptr_t>entry("rlEnableVertexArray")
+        self.uniform = <void (*)(int,void*,int,int) noexcept><uintptr_t>entry("rlSetUniform")
+        self.instances = <void (*)(int,int,int) noexcept><uintptr_t>entry("rlDrawVertexArrayInstanced")
+        self.color = <void (*)(unsigned char,unsigned char,unsigned char,unsigned char) noexcept><uintptr_t>entry("rlColor4ub")
+        self.uv = <void (*)(float,float) noexcept><uintptr_t>entry("rlTexCoord2f")
+        self.vertex = <void (*)(float,float,float) noexcept><uintptr_t>entry("rlVertex3f")
+
+    cdef uintptr_t ptr(self, obj) except 0:
+        return <uintptr_t>self.ffi.cast("uintptr_t", self.ffi.addressof(obj))
+
+    def actor(self, mesh, material, transform, int loc=-1, old=None):
+        cdef Mesh *m = <Mesh*>self.ptr(mesh)
+        cdef Material *mat = <Material*>self.ptr(material)
+        cdef Matrix *pose = <Matrix*>self.ptr(transform)
+        if loc >= 0:
+            self.previous(mat.shader, loc, (<Matrix*>self.ptr(old))[0])
+            self.targets(2)
+        self.draw_mesh(m[0], mat[0], pose[0])
+        if loc >= 0:
+            self.targets(1)
+        self.calls += 1
+
+    def traffic(self, dict groups, int location):
+        cdef Matrix rows[32]
+        cdef unsigned int tex, vao
+        cdef int unit, i, start, n
+        cdef int bound[6]
+        for unit in range(6):
+            bound[unit] = -1
+        try:
+            for vao, (model, items) in groups.items():
+                maps = model.materials[0].maps
+                for unit in (0,1,3,4,5):
+                    tex = maps[unit].texture.id
+                    if bound[unit] != <int>tex:
+                        self.texture_slot(unit)
+                        self.texture(tex)
+                        bound[unit] = tex
+                self.vao(vao)
+                for start in range(0,len(items),16):
+                    n = min(16,len(items)-start)
+                    for i in range(n):
+                        matrix, style, previous = items[start+i]
+                        rows[2*i] = (<Matrix*>self.ptr(matrix))[0]
+                        rows[2*i].m[12], rows[2*i].m[13], rows[2*i].m[14], rows[2*i].m[15] = style
+                        rows[2*i+1] = (<Matrix*>self.ptr(previous))[0]
+                    self.uniform(location, rows, self.vec4, 8*n)
+                    self.instances(0, model.meshes[0].vertexCount, n)
+                    self.calls += 1
+        finally:
+            for unit in range(6):
+                if bound[unit] != -1:
+                    self.texture_slot(unit)
+                    self.untexture()
+
+    def glows(self, basis, list queue):
+        cdef double bx, by, bz, r, rx, ry, rz, ux, uy, uz, a, b, c, d, e, f
+        rx,ry,rz,ux,uy,uz = basis[6:12]
+        for bx, by, bz, r, cr, cg, cb, ca in queue:
+            a,b,c = rx*r, ry*r, rz*r
+            d,e,f = ux*r, uy*r, uz*r
+            self.color(cr,cg,cb,ca)
+            self.uv(0,0)
+            self.vertex(bx-a-d,by-b-e,bz-c-f)
+            self.uv(0,1)
+            self.vertex(bx-a+d,by-b+e,bz-c+f)
+            self.uv(1,1)
+            self.vertex(bx+a+d,by+b+e,bz+c+f)
+            self.uv(1,0)
+            self.vertex(bx+a-d,by+b-e,bz+c-f)
+
+    def beams(self, list queue):
+        for x,y,z,a,u,v,w,b,p,q,r,c,red,green,blue in queue:
+            self.color(red,green,blue,a)
+            self.vertex(x,y,z)
+            self.color(red,green,blue,b)
+            self.vertex(u,v,w)
+            self.color(red,green,blue,c)
+            self.vertex(p,q,r)
+
+    def depth(self, meshes):
+        for mesh in meshes:
+            self.vao(mesh.vaoId)
+            if mesh.indices:
+                self.indexed(0,mesh.triangleCount*3,NULL)
+            else:
+                self.arrays(0,mesh.vertexCount)
+            self.calls += 1
+
+    def actor_depth(self, Shadows source, unsigned int vao, list moving, int loc,
+                    const float[::1] vp, uintptr_t multi):
+        cdef Matrix transforms[64]
+        cdef int first[64], count[64]
+        cdef int start, n
+        self.vao(vao)
+        for start in range(0,len(moving),64):
+            batch = moving[start:start+64]
+            n = len(batch)
+            source.fill(batch,vp,<float[:1024]> &transforms[0].m[0],<int[:64]>first,<int[:64]>count)
+            self.matrices(loc,transforms,n)
+            (<void (*)(unsigned int,int*,int*,int) noexcept>multi)(4,first,count,n)
+            self.calls += 1

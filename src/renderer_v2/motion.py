@@ -1,6 +1,9 @@
 """Rigid motion and matching pose-vertex reprojection in the main view."""
 import pyray as rl
 import raylib as RL
+from frame_native import bind_graphics
+
+driver = bind_graphics(RL)
 
 
 # Invalidate borrowed VBOs before raylib frees their owning model.
@@ -63,7 +66,10 @@ class Motion:
         matrix = rl.ffi.new("Matrix *", transform)[0]
         self.parts[key] = (vao, generation, mesh, matrix)
         if not self.vectors:
-            RL.DrawMesh(mesh,material,transform)
+            if driver:
+                driver.actor(mesh,material,matrix)
+            else:
+                RL.DrawMesh(mesh,material,transform)
             return
         shader = material.shader
         if shader.id not in self.locations:
@@ -71,7 +77,10 @@ class Motion:
                                          rl.get_shader_location(shader,"deform"))
         loc, deform = self.locations[shader.id]
         if loc < 0:
-            RL.DrawMesh(mesh,material,transform)
+            if driver:
+                driver.actor(mesh,material,matrix)
+            else:
+                RL.DrawMesh(mesh,material,transform)
             return
         old = self.previous.get(key)
         topology = TOPOLOGY.get(vao)
@@ -88,12 +97,17 @@ class Motion:
             rl.rl_disable_vertex_array()
             rl.set_shader_value(shader,deform,rl.ffi.new("int *",1),rl.SHADER_UNIFORM_INT)
         previous = old[1] if same or morph else self.zero
-        RL.SetShaderValueMatrix(shader, loc, previous)
-        RL.rlActiveDrawBuffers(2)
         try:
-            RL.DrawMesh(mesh,material,transform)
+            if driver:
+                driver.actor(mesh,material,matrix,loc,previous)
+            else:
+                RL.SetShaderValueMatrix(shader, loc, previous)
+                RL.rlActiveDrawBuffers(2)
+                try:
+                    RL.DrawMesh(mesh,material,transform)
+                finally:
+                    RL.rlActiveDrawBuffers(1)
         finally:
-            RL.rlActiveDrawBuffers(1)
             if morph:
                 rl.set_shader_value(shader,deform,rl.ffi.new("int *",0),rl.SHADER_UNIFORM_INT)
                 rl.rl_enable_vertex_array(vao)

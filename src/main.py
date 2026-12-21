@@ -1008,6 +1008,8 @@ def main():
     sim.auto_respawn = bool(a.test)
     lights = traffic_tuning.signals_for(world)
     sim.traffic.signals = sim.lights = lights
+    import junctiongate
+    junctiongate._index(sim)  # before the first bus or emergency vehicle needs it
     import trafficproc
     sim.tproc = None
 

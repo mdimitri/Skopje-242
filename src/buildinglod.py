@@ -297,7 +297,12 @@ void main(){
         for mat, start, count in material_spans(record[2]):
             if mat == 6 and "graf" not in self.textures:
                 continue
-            out.append((mat, [np.array(a[start:start+count], order='C') for a in self.w.mesh_arrays(*self.w.chunks[key]["m"][mat])]))
+            off, n = self.w.chunks[key]["m"][mat]
+            if off >= 1 << 44:
+                arrays = self.w._ultra.capture(off, start, count)
+            else:
+                arrays = tuple(a[start:start+count].copy() for a in self.w.mesh_arrays(off, n))
+            out.append((mat, arrays))
         return out, oriented_box(out, *record[:2])
 
     def _capture(self, key, group, deadline):

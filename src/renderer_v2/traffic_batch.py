@@ -6,7 +6,7 @@ import raylib as RL
 import carmesh
 import gl3d
 import vehicles as V
-from .motion import LIVE
+from .motion import LIVE, driver
 
 
 @lru_cache(None)
@@ -56,7 +56,6 @@ class TrafficBatch:
         gloss = gl3d._gloss
         shader = gloss["sh"]
         vp = RL.MatrixMultiply(RL.rlGetMatrixModelview(), RL.rlGetMatrixProjection())
-        rows = RL.ffi.new("Matrix[32]")
         flag = RL.ffi.new("int *", 1)
         white = RL.ffi.new("float[4]", [1.]*4)
         RL.rlEnableShader(shader.id)
@@ -68,6 +67,10 @@ class TrafficBatch:
             RL.rlActiveDrawBuffers(2)
         bound = {}
         try:
+            if driver:
+                driver.traffic(self.groups, gloss["rows"])
+                return
+            rows = RL.ffi.new("Matrix[32]")
             for vao, (model, items) in self.groups.items():
                 maps = model.materials[0].maps
                 for unit in (0, 1, 3, 4, 5):

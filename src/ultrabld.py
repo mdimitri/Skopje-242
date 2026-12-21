@@ -272,6 +272,36 @@ class _Virtual:
             m = self.maps[path] = np.memmap(path, dtype=np.uint8, mode="r")
         return m
 
+    def _binary(self, item):
+        _k, path, o, n, offset = item
+        mm = self._map(path)
+        pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.asarray(offset, np.float32)
+        uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
+        col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
+        return pos, uv, col
+
+    def capture(self, off, start, count):
+        """Read one LOD span without assembling or evicting whole streamed chunks."""
+        orig, hides, adds = self.entries[off]
+        cursor = orig[1] if orig else 0
+        if start+count <= cursor:
+            arrays = self.w.mesh_arrays(*orig)
+            pos, uv, col = (a[start:start+count].copy() for a in arrays)
+            for i, n in hides:
+                if i < start+count and i+n > start:
+                    pos[max(0,i-start):i+n-start] = 0
+            return pos, uv, col
+        for item in adds:
+            n = item[3] if item[0] == "bin" else len(item[1][0])
+            if cursor == start and count == n:
+                if item[0] == "bin":
+                    pos, uv, col = self._binary(item)
+                    return pos, uv.copy(), col.copy()
+                return item[1]
+            cursor += n
+        # A combined span (e.g. facade and skirt) can cross source boundaries.
+        return tuple(a[start:start+count].copy() for a in self.get(off))
+
     def get(self, off):
         with self.lock:
             hit = self.lru.get(off)
@@ -289,12 +319,7 @@ class _Virtual:
             if item[0] == "mem":
                 parts.append(item[1])
                 continue
-            _k, path, o, n, offset = item
-            mm = self._map(path)
-            pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.asarray(offset, np.float32)
-            uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
-            col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
-            parts.append((pos, uv, col))
+            parts.append(self._binary(item))
         out = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
         with self.lock:
             self.lru[off] = out

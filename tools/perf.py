@@ -235,7 +235,13 @@ def span(name):
             scopes[-1][1] += elapsed
 
 
+import frame_native
 calls = {"draw": 0}
+
+
+def draw_count():
+    return calls["draw"] + (frame_native.driver.calls if frame_native.driver else 0)
+
 import raylib  # noqa: E402  (hot loops call the raw cffi functions directly)
 from renderer_v2.shadows import ActorRanges
 for mod, names in ((ActorRanges, ("submit",)), (rl, ("draw_model", "draw_mesh", "draw_model_ex", "draw_mesh_instanced")), (raylib, ("DrawModel", "DrawMesh", "DrawModelEx", "DrawMeshInstanced", "rlDrawVertexArray", "rlDrawVertexArrayInstanced", "rlDrawVertexArrayElements"))):
@@ -251,7 +257,7 @@ errors = {}
 def run(self, nm, fn, *x, **kw):
     t0 = time.perf_counter()
     e0 = self.errors.get(nm, 0)
-    c0 = calls["draw"]
+    c0 = draw_count()
     try:
         if a.gpu and nm in ("stream", "sun", "nightprep"):
             timeline = gpu_timeline()
@@ -264,8 +270,8 @@ def run(self, nm, fn, *x, **kw):
         return result
     finally:
         cur[nm] = cur.get(nm, 0.0) + (time.perf_counter() - t0) * 1000
-        if calls["draw"] != c0:
-            cur["calls_" + nm] = cur.get("calls_" + nm, 0) + calls["draw"] - c0
+        if draw_count() != c0:
+            cur["calls_" + nm] = cur.get("calls_" + nm, 0) + draw_count() - c0
         if self.errors.get(nm, 0) != e0:
             errors[nm] = errors.get(nm, 0) + 1          # a subsystem raised: the numbers are not valid (see logs/game.log)
 M.Guard.run = run
@@ -281,7 +287,7 @@ def _sub(modname, cls, meth):
         return
     tagn = f"{modname}.{cls}.{meth}" if meth == "update" else f"{modname}.{meth}"
     def w(*x, **kw):
-        t0, c0 = time.perf_counter(), calls["draw"]
+        t0, c0 = time.perf_counter(), draw_count()
         try:
             if gpu is not None and modname == "present" and meth == "end":
                 gpu.mark("overlays")
@@ -292,7 +298,7 @@ def _sub(modname, cls, meth):
             return result
         finally:
             cur[tagn] = cur.get(tagn, 0.0) + (time.perf_counter() - t0) * 1000
-            cur["calls_" + tagn] = cur.get("calls_" + tagn, 0) + calls["draw"] - c0
+            cur["calls_" + tagn] = cur.get("calls_" + tagn, 0) + draw_count() - c0
     setattr(C, meth, w)
 for spec in (("render", "Renderer", "_actors"), ("render", "Renderer", "_decals"), ("render", "Renderer", "_overview"),
              ("bake", "Streamer", "_load_meshes"), ("bake", "Streamer", "_bake"),
@@ -402,7 +408,7 @@ def end_drawing():
     cur["swap"] = (t1 - t0) * 1000
     if state["t"] is not None:
         cur["frame"] = (t1 - state["t"]) * 1000
-        cur["calls"] = calls["draw"]
+        cur["calls"] = draw_count()
         if a.trace:
             cur["exclusive_ms"] = {k: v / 1e6 for k, v in exclusive.items()}
             cur["worker_ms"] = dict(worker)
@@ -412,6 +418,8 @@ def end_drawing():
     exclusive.clear()
     worker.clear()
     calls["draw"] = 0
+    if frame_native.driver:
+        frame_native.driver.calls = 0
     state["n"] += 1
     if state["ready"] is not None and state["n"] == state["ready"] + a.warm:
         state["f0"] = len(frames)

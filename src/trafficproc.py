@@ -268,8 +268,10 @@ def _inspect(tr, by_uid, req):
 
 def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     try:
-        # Traffic has a frame deadline. Keep normal OS scheduling instead of
-        # pinning these workers to efficiency cores with background asset jobs.
+        # Traffic has a 33 ms reply deadline. Use the game's performance
+        # cores and QoS. Only the window thread gets the extra priority boost.
+        import cpusched
+        cpusched.game()
         import world as world_mod
         import stations
         gc.disable()                                      # none while the world loads
@@ -285,6 +287,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         tr.signals = traffic_tuning.signals_for(w)
         tr.stn = stations.Stations(sim, extra=gsites)
         sim.lights = tr.signals
+        import junctiongate
+        junctiongate._index(sim)  # before the first bus or emergency vehicle needs it
         pd = actors.Peds(w, sim.rng, 0)                        # walkers handed over by the game (never spawns: target 0)
         pd.sim = sim
         pd_by, psent = {}, {}

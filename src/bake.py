@@ -621,6 +621,11 @@ class Streamer:
             if elev.any():
                 sp = np.ascontiguousarray(tris[elev].reshape(-1, 3), dtype=np.float32)
                 shadow = (sp, np.zeros((len(sp), 2), dtype=np.float32), np.full((len(sp), 4), 255, dtype=np.uint8))
+        # Tier gathers and assembled Ultra pages already own resident CPU
+        # storage. The upload only reads them and holds a reference until done.
+        if off >= 1 << 44:
+            return (np.ascontiguousarray(pos, np.float32), np.ascontiguousarray(uv, np.float32),
+                    np.ascontiguousarray(col, np.uint8), shadow, flowers), y0, y1
         return (np.array(pos, dtype=np.float32, order="C"), np.array(uv, dtype=np.float32, order="C"),
                 np.array(col, dtype=np.uint8, order="C"), shadow, flowers), y0, y1       # copies: the disk pages are read here, not in the upload
 
@@ -651,14 +656,14 @@ class Streamer:
                             continue
                         tiers = self.building_stream.prepare(self, key, span[0]) if m_ == 17 and self.building_stream else None
                         prep[m_] = self._prep_ex.submit(self._mesh_data, key, m_, *span, lite, tiers)
-                if not prep[todo[0][0]].done():
-                    return False
+            # A job can outlive the budget that scheduled it. Never block on
+            # result() when the next frame has a different deadline.
+            if todo[0][0] != "trees" and self._prep.get(key) and not self._prep[key][todo[0][0]].done():
+                return False
             staged = None
             if (self.terrain and os.name == "nt" and todo[0][0] != "trees" and self._prep.get(key)):
                 material = todo[0][0]
                 future = self._prep[key][material]
-                if not future.done():
-                    return False
                 arrays = future.result()[0]
                 if arrays and len(arrays[0]) >= 65536:
                     from renderer_v2.upload import Upload

@@ -20,6 +20,7 @@ os.environ["SK242_NATIVE"] = "0"
 import actors
 import trafficproc
 import night
+import render
 
 
 def motion():
@@ -93,9 +94,38 @@ def geometry():
         np.testing.assert_array_equal(a[ids],b)
 
 
+def actor_lights():
+    # Keep a reference to the original functions before installing the
+    # compiled methods, as the game does on supported Windows systems.
+    rigid, wheel = render._rigid_mat, render._wheel_mat
+    def glows():
+        lights = night.Night.__new__(night.Night)
+        lights.street = 24.
+        lights._cp = (0.,0.,0.)
+        lights._cam_basis = (*lights._cp,0.,0.,1.,1.,0.,0.,0.,1.,0.,500.,960.,540.)
+        lights._sw, lights._sh = 1920,1080
+        lights._glow_q = []
+        for z in (-1.,.05,1.,2.,40.,200.,500.):
+            for x in (-50.,0.,1.,20.):
+                lights._glow(None,x,z,.5,6.,(250,220,180),200.,0.,x==1.)
+        assert lights._glow_q
+        return lights._glow_q
+    expected = glows()
+    _frame.install_night(night)
+    _frame.install_render(render)
+    np.testing.assert_allclose(glows(), expected, rtol=0, atol=1e-12)
+    for h in (0.,.2,-2.):
+        ref = rigid(12.,3.,5.,h,.16,-.21)
+        model = render._rigid_mat(12.,3.,5.,h,.16,-.21)
+        for side in (-1.,1.):
+            args = (h,.2,1.3,.33,side)
+            np.testing.assert_array_equal(wheel(ref,*args),render._wheel_mat(model,*args))
+
+
 if __name__ == "__main__":
     motion()
     shadows()
     geometry()
     beams()
+    actor_lights()
     print("PASS native motion, collisions, shadows, geometry and headlight rays")

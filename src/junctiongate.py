@@ -28,10 +28,11 @@ def _index(sim):
     if idx is not None:
         return idx
     tr = sim.traffic
-    lit = []
+    lit = {}
     lights = getattr(sim, "lights", None)
     if lights is not None and getattr(lights, "nodes", None):
-        lit = [p for p, _ in lights.nodes.values()]
+        for point, _ in lights.nodes.values():
+            lit.setdefault((int(point[0]//32), int(point[1]//32)), []).append(point)
     idx = {}
     seen = set()
     for e in sim.w.edges:
@@ -42,7 +43,7 @@ def _index(sim):
                 continue
             seen.add(n)
             r = max(4.0, tr.junctions[n] * BOX_SCALE)
-            signal = any((p[0] - lx) ** 2 + (p[1] - ly) ** 2 < 400.0 for lx, ly in lit)
+            signal = any((p[0] - lx) ** 2 + (p[1] - ly) ** 2 < 400.0 for lx, ly in _near_junctions(lit, *p))
             idx.setdefault((int(p[0] // 32), int(p[1] // 32)), []).append((p[0], p[1], r, signal, n))
     sim._jgate_idx = idx
     return idx

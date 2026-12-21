@@ -1,6 +1,7 @@
 """3D drawing: ground chunk quads, streamed building/tree meshes, cars with dents, pedestrians, pickups, shadows."""
 import math
 import threading
+import sys
 import time
 import os
 from collections import OrderedDict
@@ -16,6 +17,7 @@ import characterart
 import fx
 import gl3d
 import renderer_v2
+from frame_native import bind_graphics, kernels
 import grass
 import farview
 import modelpool
@@ -2580,3 +2582,7 @@ class Renderer:
                             draw_mesh(um.meshes[0], um.materials[0], uM)
                 if len(ex) > 5 and ex[5] is not None and grip is not None:
                     self._carried(ex[5], x, y, z, h, grip, ex[2] is not None, len(ex) > 4 and ex[4] >= 0)
+
+
+if renderer_v2.ENABLED and bind_graphics(RL):
+    kernels.install_render(sys.modules[__name__])

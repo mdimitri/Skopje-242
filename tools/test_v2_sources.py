@@ -19,6 +19,51 @@ from render import _rigid_mat
 from world import World
 
 
+def check_stream_wait():
+    from bake import Streamer
+    key = (1,2)
+    st = Streamer.__new__(Streamer)
+    st.world = SimpleNamespace(chunks={key: {"m": {17:(0,3)}}})
+    st._part = {}
+    st.terrain = None
+    # A previous frame started a read. No deadline on this call must
+    # not allow it to consume the material before the worker is done.
+    st._prep = {key: {17: SimpleNamespace(done=lambda: False)}}
+    assert not st._load_meshes(key, deadline=None)
+    assert st._part[key][1] == [(17,(0,3))]
+
+
+def check_junction_lights():
+    import junctiongate
+    edge = dict(drive=True,a=1,b=2,pts=[(-.5,0.),(64.,0.)])
+    sim = SimpleNamespace(w=SimpleNamespace(edges=[edge]),
+                          traffic=SimpleNamespace(junctions={1:5.,2:5.}),
+                          lights=SimpleNamespace(nodes={1:((1.,0.),()),2:((84.,0.),())}))
+    grid = junctiongate._index(sim)
+    assert grid[-1,0][0][3] and not grid[2,0][0][3]
+    assert junctiongate._index(sim) is grid
+
+
+def check_capture_spans():
+    from ultrabld import _Virtual
+    rng = np.random.default_rng(42)
+    pos = rng.random((12,3), dtype=np.float32)
+    uv = rng.random((12,2), dtype=np.float32)
+    col = rng.integers(0,256,(12,4),dtype=np.uint8)
+    source = (pos,uv,col)
+    pages = _Virtual(SimpleNamespace(mesh_arrays=lambda *_: source))
+    pages.maps["tower"] = np.frombuffer(b"".join(a.tobytes() for a in source),np.uint8)
+    off = pages.add((0,12), [(3,6)], [("bin","tower",0,12,(1.,2.,3.)), ("mem",source)])
+    spans = [(0,6), (6,6), (12,12), (24,12)]
+    got = [pages.capture(off,start,n) for start,n in spans]
+    assert not pages.lru
+    spans.append((12,24))
+    got.append(pages.capture(off,12,24))
+    for (start,n), result in zip(spans,got):
+        for a,b in zip(result,pages.get(off)):
+            np.testing.assert_array_equal(a,b[start:start+n])
+
+
 def check_hidden_props():
     w = World.__new__(World)
     w.broken = [(-1.,2.,.5,4.,"pole"), (1.,2.,.5,4.,"pole")]
@@ -95,6 +140,9 @@ def check_sun():
 
 
 if __name__=="__main__":
+    check_stream_wait()
+    check_junction_lights()
+    check_capture_spans()
     check_hidden_props()
     check_lights()
     check_sun()

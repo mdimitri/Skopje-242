@@ -6,7 +6,9 @@ import pyray as rl
 import raylib as RL
 
 import gl3d
-from frame_native import kernels
+from frame_native import kernels, bind_graphics
+
+driver = bind_graphics(RL)
 
 TILE = 2048
 # World radii, movement before refresh, maximum light direction drift.
@@ -96,8 +98,11 @@ def draw_tile(owner, tile, view, proj, meshes, moving=(), clear=True):
         RL.rlEnableShader(shader.id)
         try:
             RL.rlSetUniformMatrix(loc, vp)
-            for mesh in meshes:
-                draw_depth(mesh)
+            if driver:
+                driver.depth(meshes)
+            else:
+                for mesh in meshes:
+                    draw_depth(mesh)
             if moving and owner.atlas.use_packed:
                 owner.atlas.packed.draw(moving, loc, vp)
             elif moving:
@@ -158,7 +163,8 @@ class ActorRanges:
         self.first = (I*64)()
         self.count = (I*64)()
         self.matrices = rl.ffi.new("Matrix[64]")
-        self.output = memoryview(rl.ffi.buffer(self.matrices)).cast("f")
+        import ctypes
+        self.multi_address = ctypes.cast(self.multi, ctypes.c_void_p).value
         self.native = None
         self.ranges = {}
         self.end = 0
@@ -203,23 +209,23 @@ class ActorRanges:
             self.bind(0x8F36, 0)
             self.bind(0x8F37, 0)
         self.native = None
-        if ready and kernels and actors:
+        if ready and driver and actors:
             matrices = rl.ffi.new("Matrix[]", [m for _, m in actors])
             self.native = kernels.Shadows(memoryview(rl.ffi.buffer(matrices)).cast("f"),
                                           [self.ranges[mesh.vaoId] for mesh, _ in actors])
         return ready
 
     def draw(self, moving, loc, vp):
+        if self.native is not None and driver:
+            view = memoryview(rl.ffi.buffer(rl.ffi.addressof(vp))).cast("f")
+            driver.actor_depth(self.native, self.vao, moving, loc, view, self.multi_address)
+            return
         RL.rlEnableVertexArray(self.vao)
         for start in range(0, len(moving), 64):
             batch = moving[start:start+64]
-            if self.native is not None:
-                view = memoryview(rl.ffi.buffer(rl.ffi.addressof(vp))).cast("f")
-                self.native.fill(batch, view, self.output, self.first, self.count)
-            else:
-                for i, (mesh, transform) in enumerate(batch):
-                    _, self.first[i], self.count[i] = self.ranges[mesh.vaoId]
-                    self.matrices[i] = RL.MatrixMultiply(transform, vp)
+            for i, (mesh, transform) in enumerate(batch):
+                _, self.first[i], self.count[i] = self.ranges[mesh.vaoId]
+                self.matrices[i] = RL.MatrixMultiply(transform, vp)
             RL.rlSetUniformMatrices(loc, self.matrices, len(batch))
             self.submit(len(batch))
 
