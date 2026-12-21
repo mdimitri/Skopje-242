@@ -85,6 +85,15 @@ class ActorShadows(unittest.TestCase):
         n.footprints, n.w = [own], SimpleNamespace()
         self.assertEqual(n._beam_reach(-0.3, 0, 0.7, 1, 0, length, spread, half, 0), [1.0] * 32)
 
+    def test_helicopters_keep_tail_glow_without_beams(self):
+        for kind in (night.vehicles.HELI, night.vehicles.POLHELI):
+            lights = night.Night.__new__(night.Night)
+            with patch.object(lights, "_glow") as glow, patch.object(lights, "_beam_r") as beam:
+                lights._lights(None, 0, 0, 0, kind, 1, 1, False, base_gy=30)
+                beam.assert_not_called()
+                glow.assert_called_once()
+                self.assertEqual(lights._hl, [])
+
     def test_vehicle_glow_halves_after_clamping(self):
         n = night.Night.__new__(night.Night)
         n._proj = lambda *args: (10, 10, 1)

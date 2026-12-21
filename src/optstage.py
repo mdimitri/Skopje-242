@@ -11,7 +11,7 @@ every category and demonstrates real visual effects for every setting:
 - Live Traffic density (cruising 3D cars in adjacent lanes) & Road Crews.
 - Live Pedestrian density, Aggro stance, Character Detail, Language & Speech bubbles.
 - Live 3D World Labels projected onto Skopje buildings.
-- Live Emergency / Wanted lightbars & sweeping helicopter searchlight cone.
+- Live Emergency / Wanted lightbars.
 - Live 10-style Gameplay HUD preview overlaid directly on the 3D boulevard.
 - Translucent Audio 7-band VU mixer, Display/AA loupe, and Hero Dossier overlays.
 """
@@ -798,7 +798,7 @@ class Stage:
                 pa = int(min(185, (1.0 - age) * 95 * min(2.2, poll)))
                 rl.draw_sphere(rl.Vector3(px_e, py_e, pz_e), rad, rl.Color(126, 122, 116, pa))
 
-        # Emergency sirens + helicopter searchlight cone at 3+ stars
+        # Emergency sirens
         stars = int(cfg.get("debug_stars", 0))
         siren_on = (cur_key in ("debug_stars", "wanted_on") and (stars > 0 or cfg.get("wanted_on"))) or \
                    (cur_key == "ambulance" and cfg.get("ambulance")) or \
@@ -811,12 +811,6 @@ class Stage:
             rl.draw_sphere(rl.Vector3(car_x + 0.42, 1.82, 0.12), 0.22, c_r)
             glow_c = rl.Color(255, 42, 60, 72) if phase == 0 else rl.Color(40, 120, 255, 72)
             rl.draw_cube(rl.Vector3(car_x, 0.014, 0.0), 4.8, 0.008, 6.4, glow_c)
-            if cur_key in ("debug_stars", "wanted_on") and stars >= 3:
-                # Sweeping police helicopter searchlight pool on the boulevard
-                sx_h = math.sin(self.t * 1.7) * 3.2
-                sz_h = math.cos(self.t * 1.2) * 3.4
-                rl.draw_cylinder(rl.Vector3(sx_h, 0.016, sz_h), 2.2, 2.2, 0.01, 20, rl.Color(220, 236, 255, 90))
-                rl.draw_cylinder(rl.Vector3(sx_h, 0.02, sz_h), 0.35, 2.2, 7.5, 16, rl.Color(210, 232, 255, 34))
 
         # ---- 3D HERO + EXTRA PEDESTRIANS (scaled by peds density)
         if self.ped_mods:

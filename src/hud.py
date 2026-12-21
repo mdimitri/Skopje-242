@@ -436,7 +436,7 @@ class Hud:
         """Flight controls, always on the left while you fly; rotor and altitude under them."""
         c = sim.car
         x, y, rh = 14, int(sh * 0.36), 30
-        tips = self.HELI_TIPS + (("Ctrl + arrows", "рефлектор"),) if c.kind == vehicles.HELI else self.HELI_TIPS
+        tips = self.HELI_TIPS
         n = len(tips)
         y = min(y, sh - 170 - 8 - (n * rh + 62))  # leave room for the vehicle panel below
         rl.draw_rectangle_rounded(rl.Rectangle(x - 6, y - 40, 300, 40 + n * rh + 62), 0.08, 6, rl.Color(10, 10, 14, 170))

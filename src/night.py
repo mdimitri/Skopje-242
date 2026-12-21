@@ -1082,7 +1082,7 @@ class Night:
                 tail_x = rig.hitch - rig.length                  # the tail lamps are on the trailer's rear
             is_artic = (kind in vehicles.RIGS) or (kind == vehicles.ARTIC_BUS)
             geom = self._LAMP_GEOM[kind] = (head_x, head_y, head_z, tail_x, tail_y, tail_z,
-                                            kind in vehicles.BIKES, kind == vehicles.HELI, is_artic)
+                                            kind in vehicles.BIKES, kind in vehicles.FLY, is_artic)
         head_x, head_y, head_z, tail_x, tail_y, tail_z, is_bike, is_heli, is_artic = geom
         bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
         # Use the same body pose as Renderer._draw_vehicle_models. Keep the

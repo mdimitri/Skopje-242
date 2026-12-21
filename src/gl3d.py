@@ -1174,13 +1174,12 @@ def _heli_parts(body_c, A, box, quad, parts):
         quad((-0.62, 0.91, sd*0.983), (0.91, 0, 0), (0, 0.081, 0), (0, 0, sd), red)
     _tri_parts(_tube((1.2, 0.42, -0.7), (1.2, 0.42, 0.7), 0.055), lambda q: dark, parts, lambda q: (1.2, 0.42, q[2]))
     _tri_parts(_tube((-0.9, 0.42, -0.7), (-0.9, 0.42, 0.7), 0.055), lambda q: dark, parts, lambda q: (-0.9, 0.42, q[2]))
-    # lights: landing light under the nose, beacons, nav lights, searchlight
+    # lights: landing light under the nose, beacons, nav lights
     box(2.7, 0.44, 0, 0.18, 0.1, 0.24, (255, 244, 180))
     box(-1.6, 2.6, 0.0, 0.14, 0.12, 0.14, (240, 40, 40))
     box(-7.5, 3.12, 0, 0.12, 0.08, 0.12, (240, 40, 40))
     box(-5.45, 2.4, 1.1, 0.08, 0.06, 0.08, (40, 220, 60))
     box(-5.45, 2.4, -1.1, 0.08, 0.06, 0.08, (240, 40, 40))
-    box(2.3, 0.34, 0.55, 0.3, 0.2, 0.22, dark)
 
 
 # main rotor mast (x, y), radius, tail rotor (x, y, z) and radius per helicopter kind (render.py places the spinning rotors from this)

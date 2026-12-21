@@ -115,8 +115,6 @@ class Body:
         self.fire_lvl = 1.0          # flames left (the fire brigade brings it down to 0)
         self.rotor = 0.0             # helicopter: main rotor angle (rad)
         self.rpm = 0.0               # helicopter: rotor speed 0..1 (spins up while someone sits in it)
-        self.spot_yaw = 0.0
-        self.spot_pitch = 0.28
         self.door = 0.0              # driver's door: 0 shut .. 1 wide open (carjack animation, drawn by the renderer)
         self.rest_n = 0
         self.rest_pose = None
@@ -161,8 +159,6 @@ class Heli(Body):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.wobble_t = 0.0
-        self.spot_yaw = 0.0
-        self.spot_pitch = 0.28
 
 
 class Apc(Body):
@@ -671,9 +667,6 @@ def fly(p, inp, dt, w):
     pilot = (p.player_car or getattr(p, "ai_pilot", False)) and inp is not None and p.alive
     p.rpm += ((1.0 if pilot else 0.0) - p.rpm) * min(1.0, 0.7 * dt)
     p.rotor = (p.rotor + p.rpm * 38.0 * dt) % 6.2831853
-    if p.kind == vehicles.HELI and pilot:
-        p.spot_yaw = math.remainder(p.spot_yaw + inp.get("spot_yaw", 0) * dt * 0.8, math.tau)
-        p.spot_pitch = max(0.10, min(1.05, p.spot_pitch - inp.get("spot_pitch", 0) * dt * 0.55))
     alt = p.az - ground
     lift = pilot and p.rpm > 0.85
     want = 0.0

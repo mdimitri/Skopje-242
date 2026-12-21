@@ -2705,11 +2705,6 @@ def main():
                 "jump": rl.is_key_pressed(rl.KEY_SPACE),
                 "buy": next((i for i, k in enumerate((rl.KEY_ONE, rl.KEY_TWO, rl.KEY_THREE, rl.KEY_FOUR, rl.KEY_FIVE)) if rl.is_key_pressed(k)), None),
             }
-            if sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI and inp["attack"]:
-                inp["spot_yaw"] = int(down(rl.KEY_LEFT)) - int(down(rl.KEY_RIGHT))
-                inp["spot_pitch"] = int(down(rl.KEY_UP)) - int(down(rl.KEY_DOWN))
-                inp["throttle"] = int(down(rl.KEY_W)) - int(down(rl.KEY_S))
-                inp["steer"] = int(down(rl.KEY_D)) - int(down(rl.KEY_A))
             if rl.is_key_pressed(rl.KEY_LEFT_BRACKET):
                 sim.clock.shift(-1.0)
             if rl.is_key_pressed(rl.KEY_RIGHT_BRACKET):
@@ -3334,11 +3329,6 @@ def main():
             if lod and not indoor_:
                 night.footprints = getattr(renderer, "footprints", ())
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)
-            medical_heli = sim.mode == "car" and sim.car is not None and sim.car.kind == vehicles.HELI
-            if not indoor_ and ((sim.wanted is not None and sim.wanted.units) or medical_heli):
-                import polpads
-                in_rect = lambda x_, y_: renderer._in(x_, y_, rect)
-                guard.run("helicopter_beams", polpads.draw_beams, sim, in_rect, cam)
             if particles.p:
                 guard.run("particles", particles.draw, cam)
             if not indoor_:

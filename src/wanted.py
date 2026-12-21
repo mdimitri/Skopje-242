@@ -141,10 +141,6 @@ class Unit:
         self.phase = random.random() * math.tau          # helicopters: where on its circle
         self.gun_cd = 0.0
         self.burst = 0
-        self.beam = None                       # helicopters: (target x, y, z, brightness) of the searchlight, None when it is off
-        self.beam_xy = None
-        self.beam_goal = None
-        self.beam_pick_t = 0.0
         self.shout_cd = 2.0
         self.los_t, self.los = 0.0, False       # БТР: line of sight to you, refreshed every 0.3 s
         self.pass_side = 1 if random.random() < 0.5 else -1
@@ -609,30 +605,6 @@ class Wanted:
     def _heli_los(self, b, me):
         return self._heli_los_to(b, me.x, me.y)
 
-    def _beam_spot_free(self, u, point):
-        for other in self.units:
-            if other is u or other.role != "heli" or other.state == "leave":
-                continue
-            spot = other.beam_goal if other.beam_goal is not None else other.beam_xy
-            if spot is not None and math.hypot(point[0] - spot[0], point[1] - spot[1]) < 13.0:
-                return False
-        return True
-
-    def _searchlight_goal(self, u, b, me, sees):
-        cx, cy = (me.x, me.y) if sees else self.last_seen
-        r0, r1 = (4.0, 20.0) if sees else (12.0, 52.0)
-        for _ in range(14):
-            a = self.rng.random() * math.tau
-            r = self.rng.uniform(r0, r1)
-            point = (cx + math.cos(a) * r, cy + math.sin(a) * r)
-            if not self._heli_los_to(b, *point) or not self._beam_spot_free(u, point):
-                continue
-            return point
-        point = (me.x, me.y)
-        if sees and self._heli_los_to(b, *point) and self._beam_spot_free(u, point):
-            return point
-        return None
-
     def _sight(self, dt, me):
         self._sight_cd -= dt
         if self._sight_cd > 0:
@@ -931,29 +903,9 @@ class Wanted:
         elif b.az < taz - 8.0:
             thr *= 0.45
         b.ai_inp = {"throttle": thr, "steer": max(-1.0, min(1.0, err * 1.6)), "handbrake": b.az < taz - 2.0, "run": b.az > taz + 3.0}
-        # no gun: it circles close, shouts orders and lights you up with the searchlight (only while it can see you: buildings between hide you)
         u.shout_cd = max(0.0, u.shout_cd - dt)
-        u.beam = None
-        if u.state != "leave" and self.state in ("pursuit", "search") and not me.hidden:
-            sees = self._heli_los(b, me)
-            u.beam_pick_t = max(0.0, u.beam_pick_t - dt)
-            if u.beam_pick_t <= 0.0:
-                u.beam_goal = self._searchlight_goal(u, b, me, sees)
-                u.beam_pick_t = self.rng.uniform(1.7, 3.8)
-            u.beam_xy = u.beam_goal
-            if u.beam_goal is not None:
-                bc = getattr(u, "beam_cur", u.beam_goal)
-                ox, oy = u.beam_goal[0] - bc[0], u.beam_goal[1] - bc[1]
-                dd_ = math.hypot(ox, oy)
-                st_ = min(dd_, 9.0 * dt)
-                u.beam_cur = (bc[0] + (ox / dd_ * st_ if dd_ > 1e-6 else 0.0),
-                              bc[1] + (oy / dd_ * st_ if dd_ > 1e-6 else 0.0))
-                if self._heli_los_to(b, *u.beam_cur):
-                    u.beam = (u.beam_cur[0], u.beam_cur[1], w.ground_y(*u.beam_cur), 1.0 if sees else 0.65)
-                else:
-                    u.beam_goal, u.beam_xy, u.beam_pick_t = None, None, 0.0
-            dm = math.hypot(me.x - b.x, me.y - b.y)
-            if sees and self.state == "pursuit" and dm < 110.0 and u.shout_cd <= 0.0:
+        if u.state != "leave" and self.state == "pursuit" and not me.hidden and u.shout_cd <= 0.0:
+            if math.hypot(me.x - b.x, me.y - b.y) < 110.0 and self._heli_los(b, me):
                 u.shout_cd = self.rng.uniform(4.0, 6.5)
                 lines = HELI_SHOUT + street_speech.ORDERS["helicopter"][getattr(self.sim, "lang", 1)]
                 self.sim.ev("shout", text=self.rng.choice(lines), x=b.x, y=b.y, who=TXT_HELI, cop=True, heli=True)
