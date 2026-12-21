@@ -49,10 +49,21 @@ def sun_at(hour):
     return np.array([math.cos(ee) * math.sin(az), math.sin(ee), -math.cos(ee) * math.cos(az)]), e
 
 
+def color_elevation(elevation):
+    """Delay V2's transition from gold to white without moving the sun or changing twilight below the horizon."""
+    if not renderer_v2.ENABLED:
+        return elevation
+    deg = math.degrees(elevation)
+    rise = min(1., max(0., (deg-6.)/18.))
+    fall = min(1., max(0., (49.-deg)/14.))
+    delay = 8.5 * rise*rise*(3.-2.*rise) * fall*fall*(3.-2.*fall)
+    return elevation - math.radians(delay)
+
+
 def sun_color(hour, cloud=0.0):
     """Physically motivated sun RGB (0..1) from solar elevation: deep orange-red at sunset/sunrise to crisp white at noon."""
     _, e = sun_at(hour)
-    deg = math.degrees(e)
+    deg = math.degrees(color_elevation(e))
     # Control points in degrees of elevation: horizon -> golden hour -> afternoon/morning -> high noon
     stops = (
         (-2.0, (1.00, 0.34, 0.12)),
@@ -78,7 +89,7 @@ def sun_color(hour, cloud=0.0):
                 break
     if renderer_v2.ENABLED:
         # Keep the solar position astronomical. Extend and saturate the warm
-        # light only while the sun is low, returning to neutral by 38 degrees.
+        # light only while the sun is low.
         gold = min(1.,max(0.,(38.-deg)/24.))
         g = max(.22, g - .24*(r-g)*gold)
         b = max(.075, b - .32*(r-b)*gold)
@@ -101,7 +112,7 @@ def sky_palette(elevation):
              (16., (.21,.46,.79), (.99,.81,.62), .23),
              (35., (.15,.45,.86), (.68,.83,1.), .09))
     # Stretch the twilight palette by 40% on either side of the horizon.
-    d = math.degrees(elevation)/1.4
+    d = math.degrees(color_elevation(elevation))/1.4
     for a,b in zip(stops,stops[1:]):
         if d <= b[0]:
             t = max(0.,(d-a[0])/(b[0]-a[0]))
@@ -136,7 +147,7 @@ def sun_city_tint(hour, dark=0.0, cloud=0.0):
     sr, sg, sb = sun_color(hour, cloud)
     _, e = sun_at(hour)
     # Warm daylight wash scales with how low the sun is; at midday it stays neutral (1, 1, 1).
-    low = max(0.0, min(1.0, (math.radians(26.0) - e) / math.radians(24.0)))
+    low = max(0.0, min(1.0, (math.radians(26.0) - color_elevation(e)) / math.radians(24.0)))
     warm_k = low * 0.44 * max(0.0, 1.0 - dark * 0.9) * max(0.25, 1.0 - float(cloud) * 0.65)
     dr = 1.0 + (sr - 1.0) * warm_k
     dg = 1.0 + (sg - 1.0) * warm_k
@@ -159,8 +170,12 @@ def _strength(e):
 
 
 def strength_at(hour, dark=0.0):
-    """Shadow strength 0..0.92 at a game hour: follows the sun's height and is 0 whenever the clock says it is dark."""
-    return _strength(sun_at(hour)[1]) * max(0.0, 1.0 - 2.0 * dark)
+    """Clear-sky directional strength. The V2 sun is independent of the street-light schedule."""
+    e = sun_at(hour)[1]
+    if renderer_v2.ENABLED:
+        t = min(1., max(0., e / math.radians(8.)))
+        return .92 * t*t*(3.-2.*t)
+    return _strength(e) * max(0.0, 1.0 - 2.0 * dark)
 
 
 def moon_strength_at(dark, cloud=0.0):
@@ -287,8 +302,10 @@ class SunShadow:
         sc = sun_color(hour, cloud)
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
         if renderer_v2.ENABLED:
-            if k <= 0.005 and moon_strength_at(dark, cloud) > 0.005:
-                L, k, sc = MOON_L, moon_strength_at(dark, cloud), MOON_COL
+            if e < 0.:
+                # Fade the moon out before switching the atlas to the opposite direction.
+                t = min(1., -e/math.radians(4.))
+                L, k, sc = MOON_L, moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
             if not (self.ok and self.enabled):
                 # Detail zero still needs the moving key light for the material BRDF.
                 self.L, self.strength, self.center = L, k, None

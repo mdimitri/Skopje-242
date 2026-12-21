@@ -72,7 +72,7 @@ FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
   float baked=0.52+0.55*max(dot(n,vec3(-0.4494,0.799,-0.3995)),0.0);
   vec3 base=pow(clamp(c/baked,0.0,1.0),vec3(2.2));
   vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5);
-  vec3 direct=SUNCOL*0.74*max(dot(n,SUNL),0.0)*clamp(shd.x/0.92,0.0,1.0)*(1.0-shadow);
+  vec3 direct=SUNCOL*0.74*max(dot(n,SUNL),0.0)*clamp((shd.x-shadow)/0.92,0.0,1.0);
   return rainHaze(pow(base*(hemi*skyFill()*ambientTint+direct),vec3(1.0/2.2)),length(wp-wetView));
 #else
   c = relight(c, n, n, 0.88, 0.0);

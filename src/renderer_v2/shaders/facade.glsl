@@ -62,10 +62,10 @@ void main(){
     float rain=wetInfo.x;
     float rough=mix(0.82,0.38,rain*(wall?0.25:1.0));
     float shadow=sunShadow(wp,N);
-    float daylight=clamp(shd.x/0.92,0.0,1.0)*(1.0-wetInfo.z);
+    float daylight=clamp((shd.x-shadow)/0.92,0.0,1.0);
     vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),nb.y*0.5+0.5);
     vec3 lit=base*hemi*skyFill()*ambientTint*ambientField(wp,N)*(1.0-0.12*rain);
-    lit+=directBRDF(base,nb,V,SUNL,rough,0.0)*SUNCOL*2.4*daylight*(1.0-shadow);
+    lit+=directBRDF(base,nb,V,SUNL,rough,0.0)*SUNCOL*2.4*daylight;
     vec3 glass=windowSurface(V,N,wetSkyH*wetSkyH,wetSkyZ*wetSkyZ,seed);
     if(authored && pane>.12){
         vec3 ray=reflect(-V,N);

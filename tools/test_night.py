@@ -1,6 +1,6 @@
 """Night / sun lighting harness.  Runs the real game headless (software GL is fine) at several hours in the top-down
 and the street (third-person) view and asserts:
-  * no sun shadow at all while it is dark: the shadow strength, the sun_k of the contact shadows and the shader's shd.x are 0
+  * no solar shadows below the horizon, allowing for the separate moonlight source
   * the sun strength function is sane over the whole day (finite, 0 at night, >0 at noon)
   * every frame is neither black (ambient floor) nor blown out (overexposed pixels)
   * no exceptions / [guard] failures in the log, also while the clock runs fast through dusk and dawn
@@ -35,17 +35,17 @@ def child(a):
     state = {"hour": 0.0, "dark": 0.0}
     upd = sunshadow.SunShadow.update
 
-    def update(self, hour, cx, cz, dark=0.0):
-        r = upd(self, hour, cx, cz, dark)
+    def update(self, hour, cx, cz, dark=0.0, *args, **kwargs):
+        r = upd(self, hour, cx, cz, dark, *args, **kwargs)
         state["hour"], state["dark"] = hour, dark
-        rec.append({"hour": hour, "dark": dark, "strength": self.strength, "shd": gl3d._sun_state["shd"][0]})
+        rec.append({"hour": hour, "dark": dark, "moon": self.L is sunshadow.MOON_L, "strength": self.strength, "shd": gl3d._sun_state["shd"][0]})
         return r
     sunshadow.SunShadow.update = update
     sb = render.Renderer._shadow_batch
 
-    def shadow_batch(self, items):
-        rec.append({"hour": state["hour"], "dark": state["dark"], "sun_k": self.sun_k})
-        return sb(self, items)
+    def shadow_batch(self, items, dark):
+        rec.append({"hour": state["hour"], "dark": state["dark"], "sun_k": self._sh_k[2]})
+        return sb(self, items, dark)
     render.Renderer._shadow_batch = shadow_batch
     import lightmap
     lr = lightmap.LightMap.render
@@ -143,10 +143,20 @@ def main():
         v, e = sunshadow.sun_at(h)
         if not (math.isfinite(s) and 0.0 <= s <= 0.93 and all(math.isfinite(x) for x in v) and abs(sum(x * x for x in v) - 1) < 1e-6):
             check(False, f"strength/vector sane at {h}")
-        if gc.dark >= 0.5 and s != 0.0:
+        if sunshadow.renderer_v2.ENABLED:
+            check((s > 0.) == (e > 0.), f"sun shadow follows solar elevation at {h:.2f} h")
+        elif gc.dark >= 0.5 and s != 0.0:
             check(False, f"sun shadow strength {s:.2f} at {h:.2f} h with dark {gc.dark:.2f}")
     check(sunshadow.strength_at(13.0, 0.0) > 0.8, "sun shadow at noon")
     check(all(sunshadow.strength_at(h, clock.GameClock(h).dark) == 0.0 for h in (21, 22, 23, 0, 1, 2, 3, 4)), "no sun shadow 21:00-04:00")
+
+    def unexpected_sun(rec):
+        if sunshadow.renderer_v2.ENABLED:
+            if sunshadow.sun_at(rec["hour"])[1] > 0. or rec.get("moon"):
+                return False
+        elif rec["dark"] < .5:
+            return False
+        return any(rec.get(k, 0) for k in ("strength","shd","sun_k"))
 
     hours = (12.0, 21.0, 23.0) if a.quick else (12.0, 19.5, 21.0, 23.0, 3.0, 6.5)
     ms = {}
@@ -160,10 +170,9 @@ def main():
             if r["ms"] is not None:
                 print(f"       avg frame {r['ms']:.0f} ms")
             for rec in r["rec"]:
-                if rec["dark"] >= 0.5:
-                    if rec.get("strength", 0) != 0 or rec.get("shd", 0) != 0 or rec.get("sun_k", 0) != 0:
-                        check(False, f"{view} {h}: sun shadow active in the dark {rec}")
-                        break
+                if unexpected_sun(rec):
+                    check(False, f"{view} {h}: sun shadow active in the dark {rec}")
+                    break
             else:
                 check(True, "no sun shadow state while dark")
             night = h >= 20.5 or h < 5.5
@@ -203,7 +212,7 @@ def main():
         check("Traceback" not in r["log"] and "[guard]" not in r["log"], f"{view}: no exceptions")
         lums = [image_stats(f)[0] for f in r["shots"]]
         check(bool(lums) and min(lums) >= 20, f"{view}: never black while time runs (min mean {min(lums) if lums else 0:.0f})")
-        bad = [x for x in r["rec"] if x["dark"] >= 0.5 and (x.get("strength", 0) or x.get("sun_k", 0))]
+        bad = [x for x in r["rec"] if unexpected_sun(x)]
         check(not bad, f"{view}: no sun shadow in the dark while time runs")
     print("FAILED: %d" % len(fails) if fails else "ALL OK")
     for f in fails:

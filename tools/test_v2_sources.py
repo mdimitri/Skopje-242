@@ -14,6 +14,7 @@ import cockpit
 import gl3d
 import night
 import sunshadow
+from clock import GameClock
 from render import _rigid_mat
 from world import World
 
@@ -56,8 +57,22 @@ def check_sun():
     assert not cockpit._sun_wall(world,eye,1.,.4,0.)
     assert not cockpit._sun_wall(world,eye,-1.,.1,0.)
     assert not cockpit._sun_wall(world,eye,0.,.1,1.)
+    def strength(hour):
+        return sunshadow.strength_at(hour,GameClock(hour).dark)
+    assert strength(5.75)==strength(20.25)==0.
+    assert 0.<strength(6.)<strength(6.25)<strength(6.5)<strength(7.)==.92
+    assert strength(6.5)>.8
+    for hour in (6.,6.25,6.5,7.,8.,9.):
+        np.testing.assert_allclose(strength(hour),strength(26.-hour))
+        np.testing.assert_allclose(sunshadow.sun_color(hour),sunshadow.sun_color(26.-hour))
+    assert sunshadow.sun_color(8.)[2]<.35
+    assert sunshadow.sun_color(13.)==(1.,.99,.96)
+    elevations = np.linspace(-20.,66.,1000)
+    palette = [sunshadow.color_elevation(math.radians(d)) for d in elevations]
+    assert np.all(np.diff(palette)>0)
     for degrees in (-14,-8,-4,0,6,16,35):
-        a,b = [sunshadow.sky_palette(math.radians(1.4*degrees+d)) for d in (-.001,.001)]
+        stop = np.interp(math.radians(1.4*degrees),palette,elevations)
+        a,b = [sunshadow.sky_palette(math.radians(stop+d)) for d in (-.001,.001)]
         np.testing.assert_allclose(np.hstack(a),np.hstack(b),atol=1.e-5)
 
 

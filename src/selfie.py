@@ -51,7 +51,11 @@ void main(){
   vec3 s = sunD.xyz;
   float el = sunD.w;                               // sun elevation, radians
   float day = smoothstep(-0.10, 0.12, el);         // 0 = night sky, 1 = full daylight
-  float twi = 1.0 - smoothstep(0.0, """ + ("0.31" if renderer_v2.ENABLED else "0.1875") + """, abs(el + 0.02));   // strongest right around sunrise / sunset
+""" + ("""
+  float twi = 1.0 - smoothstep(0.0, 0.31, abs(skyTop.w + 0.02)); // V2 palette elevation
+""" if renderer_v2.ENABLED else """
+  float twi = 1.0 - smoothstep(0.0, 0.1875, abs(el + 0.02));
+""") + """
   float mu = dot(d, s);
   float y = max(d.y, 0.0);
   // Rayleigh-ish clear sky: deep blue overhead, pale at the horizon (long air path), brighter and whiter nearer the sun
@@ -307,7 +311,7 @@ class Selfie:
                 "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
         if renderer_v2.ENABLED:
             top, band, haze = sunshadow.sky_palette(el)
-            vals["skyTop"] = (*top, haze)
+            vals["skyTop"] = (*top, sunshadow.color_elevation(el))
             vals["skyBand"] = (*band, haze)
             vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,float(getattr(self,'hdr_adapt',False)))
         for n, v in vals.items():
