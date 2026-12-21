@@ -25,6 +25,33 @@ def pixels(rt):
     return data[::-1]
 
 
+def check_blocks(rt, pos, uv, col):
+    import farview
+    shader, fade = farview.load_shader()
+    loc = rl.get_shader_location(shader, "windowLight")
+    assert loc >= 0
+    rl.set_shader_value(shader, fade, rl.ffi.new("float[4]", [0,0,1600,1750]), rl.SHADER_UNIFORM_VEC4)
+    bays = uv.copy()*[8,12]
+    bays[-6:] = (.08,.06)
+    model = lod.gl3d.make_model(pos, bays.astype(np.float32), col)
+    model.materials[0].shader = shader
+    for eye, up in [((0,18,140),(0,1,0)), ((0,150,0),(0,0,-1))]:
+        cam = rl.Camera3D(rl.Vector3(*eye),rl.Vector3(0,18,0),rl.Vector3(*up),38,rl.CAMERA_PERSPECTIVE)
+        images = []
+        for dark in (0.,1.):
+            rl.set_shader_value(shader, loc, rl.ffi.new("float[4]", [1,1,1,dark]), rl.SHADER_UNIFORM_VEC4)
+            rl.begin_texture_mode(rt)
+            rl.clear_background(rl.BLACK)
+            rl.begin_mode_3d(cam)
+            rl.draw_model(model,rl.Vector3(0,0,0),1.,rl.WHITE)
+            rl.end_mode_3d()
+            rl.end_texture_mode()
+            images.append(pixels(rt)[:,:,:3].astype(int))
+        lit = np.count_nonzero(images[1]-images[0] > 8)
+        assert lit > 100 if eye[2] else lit == 0, (eye,lit)
+    lod.gl3d.free_model(model)
+
+
 def main():
     rl.set_trace_log_level(rl.LOG_WARNING)
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
@@ -63,6 +90,7 @@ def main():
     rt = rl.load_render_texture(512,512)
     frames = []
     try:
+        check_blocks(rt, pos, uv, col)
         group = captures.groups[((0,0),0)]
         for distance, limit, sprite in ((550,600,0),(650,600,1),(1100,1200,0),(1300,1200,1)):
             cam = rl.Camera3D(rl.Vector3(distance,18,0),rl.Vector3(0,18,0),rl.Vector3(0,1,0),38,rl.CAMERA_PERSPECTIVE)

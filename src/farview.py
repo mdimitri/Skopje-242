@@ -51,6 +51,7 @@ out vec4 finalColor;
   vec2 span = fwidth(uv);
   if(windowLight.w > 0.02 && abs(n.y) < .6 && max(span.x,span.y) > 0.0){
     // Facade A has a 58 x 64 pane in each 128 px bay. Constant UVs mark roofs and foliage.
+    span = max(span,vec2(.0001));
     vec2 d = abs(fract(uv)-vec2(.5,.52));
     vec2 pane = 1.0-smoothstep(vec2(.226,.25)-.5*span,vec2(.226,.25)+.5*span,d);
     vec2 cell = floor(uv);

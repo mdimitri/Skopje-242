@@ -989,8 +989,11 @@ def _bike_parts(ex, body_c, A, box, quad, parts, bake=True):
             box(-0.40, 0.35, 0, 0.31, 0.245, 0.28, bc)              # under-seat fairing
             points = [(0.68 + (r + 0.04) * math.cos(a), r + (r + 0.04) * math.sin(a))
                       for a in np.linspace(0.49, 2.62, 5)]
-            for (x, y), (xx, yy) in zip(points, points[1:]):
-                quad((x, y, -0.069), (xx-x, yy-y, 0), (0, 0, 0.138), (0, 1, 0), bc)
+            fender = [((x, y, -.069), (x, y, .069)) for x, y in points]
+            tris = []
+            for (a, b), (c, d) in zip(fender, fender[1:]):
+                tris.extend(((a, c, d), (a, d, b)))
+            _tri_parts(tris, lambda q: bc, parts, lambda q: (.68, r, q[2]))
         box(-0.28, 0.743 if mo else 0.688, 0, 0.51, 0.076, 0.21 if mo else 0.27, dark)   # seat
         if mo:
             _tri_parts(_tube((0.46, 0.77, 0), (0.55, 1.01, 0), 0.035, 5), lambda q: steel, parts)
@@ -3340,13 +3343,16 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength):
     hor = _mix((0.76, 0.84, 0.92), (sunc[0], sunc[1] * 0.92, sunc[2] * 0.85), low)
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
-    moon = np.array([0.35, 0.75, -0.55]) / np.linalg.norm([0.35, 0.75, -0.55])
     if renderer_v2.ENABLED:
         zen, hor, _ = sunshadow.sky_palette(sunshadow.sun_at(hour)[1])
-        moon = sunshadow.MOON_L
-    ld = sun if dark < 0.5 else moon
-    lc = _mix(sunc, (0.55, 0.62, 0.8), dark)
-    li = (1.0 - dark) if dark < 0.5 else 0.35 * dark
+    if renderer_v2.ENABLED and "col" in _sun_state:
+        ld, lc = _sun_state["L"], _sun_state["col"]
+        li = _sun_state["shd"][0] / .92
+    else:
+        moon = np.array([0.35, 0.75, -0.55]) / np.linalg.norm([0.35, 0.75, -0.55])
+        ld = sun if dark < 0.5 else moon
+        lc = _mix(sunc, (0.55, 0.62, 0.8), dark)
+        li = (1.0 - dark) if dark < 0.5 else 0.35 * dark
     vals = {"viewPos": (cam_pos.x, cam_pos.y, cam_pos.z), "skyZ": zen, "skyH": hor, "grnd": _mix((0.33, 0.32, 0.3), (0.05, 0.05, 0.06), dark),
             "lightC": lc, "lightD": ld}
     for n, v in vals.items():

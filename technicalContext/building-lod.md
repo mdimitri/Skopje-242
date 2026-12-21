@@ -29,7 +29,12 @@ or unadmitted chunks retain the legacy footprint mesh. Trees retain their existi
 cheap pyramids when a captured building group replaces a legacy chunk. Resources
 are released on eviction and normal shutdown. There is no disk capture cache.
 
-Buildings use rectangular textured prisms beyond the full/lite streaming range.
+The preparation worker fits a minimum-area rectangle to each mesh in XZ.
+Its yaw rotates the capture cameras and travels in the second UV component
+of both stand-ins. The shader intersects rays in local space and restores
+world normals and depth. Chunk culling keeps the original world bounds.
+Uncaptured footprint blocks use facade A's pane layout and filtered window
+emission in farview.FS. Constant UVs exclude roofs and trees.
 Beyond the view's sprite threshold, each group uses one camera-facing quad per building. Both forms use
 the same shader: intersect the camera ray with the building bounds, sample the
 same captured face, discard transparent texels and write the intersection depth.

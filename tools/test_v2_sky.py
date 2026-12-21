@@ -26,10 +26,10 @@ def check():
     cam = rl.Camera3D(eye,rl.vector3_add(eye,v(*sunshadow.MOON_L)),v(0,1,0),58.,0)
     tint = rl.Color(*(int(x*255) for x in sunshadow.sun_city_tint(23.,1.)),255)
 
-    def draw(t, cover, hdr=False):
+    def draw(t, cover, hdr=False, hour=23.):
         sky.hdr_adapt = hdr
         rl.begin_texture_mode(scene)
-        sky.sky(cam,1.,23.,t,w,h,cover)
+        sky.sky(cam,float(hour==23.),hour,t,w,h,cover)
         assert sky._sky_sh.id not in (0,rl.rl_get_shader_id_default())
         rl.begin_blend_mode(rl.BLEND_MULTIPLIED)
         rl.draw_rectangle(0,0,w,h,tint)
@@ -52,6 +52,15 @@ def check():
         levels = np.percentile(delta,[90,99])
         print("cover, moving sky luminance p90/p99",cover,levels)
         assert levels[0]>5 and levels[1]>12
+    # Moving the moon must leave every daylight pixel unchanged.
+    for hour in (6.,13.,20.):
+        original = sunshadow.MOON_L
+        a = draw(12.,0.,hour=hour)
+        try:
+            sunshadow.MOON_L = -original
+            np.testing.assert_array_equal(a,draw(12.,0.,hour=hour))
+        finally:
+            sunshadow.MOON_L = original
     rl.unload_texture(sky._sky_tex)
     rl.unload_shader(sky._sky_sh)
     rl.unload_shader(film)

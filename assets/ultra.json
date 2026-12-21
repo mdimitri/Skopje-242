@@ -1424,6 +1424,46 @@
       "sha256": "d0c18a6985993ac489fdbc02ee127495d6c0a08a4557a3e815aad8340a5c0769",
       "size": 16984
     },
+    "osm_1563928774_Fevruarski_Pohod_10": {
+      "bytes": 4024268,
+      "glb": "6aab1dbf741733697fc979b30db601ba3c7efb454b4f8e0d052a2951ed051b1f",
+      "manifest": "997be5a2b066973c586b3874a4f54ea7c89265755129c21e6c281c9c3f79b094",
+      "metadata": 2125,
+      "sha256": "18e0304716b771f8ba20c2a825782ead894d8913b96101721f088b0d4c76ee4c",
+      "size": 307694
+    },
+    "osm_1563928775_Fevruarski_Pohod_20": {
+      "bytes": 6159008,
+      "glb": "649487716236c1af158768ed3ee924b9afab5d78868153b13db1730321acdfdf",
+      "manifest": "8001a346516fa1d9cd5977de5ae2f55426c67f0f546821fe843bb50b91153241",
+      "metadata": 2128,
+      "sha256": "f3ac6e09f8bb390696948c743b9a02329e0d057c9878636234f95d11f61ebf77",
+      "size": 458643
+    },
+    "osm_1563928776_Fevruarski_Pohod_14": {
+      "bytes": 1876024,
+      "glb": "bb42cb5fe736e31d64f7dd40994c0bf7d64efebe5eb621a7cfbff1923e1c75c5",
+      "manifest": "398bd9d5b62a40bb12d0df8dc2f3229a40879b1a2f050d56a6bf906795dccef8",
+      "metadata": 2125,
+      "sha256": "699f643e4b166aa67e5cf804c06efe9c1cc253ecfabaae0270ba25e60bce3558",
+      "size": 149645
+    },
+    "osm_1563928777_Fevruarski_Pohod_16": {
+      "bytes": 3551636,
+      "glb": "99cab4cd8310ff2ebc977915b52569bf3ffa2795fb86847273da0b966b9f9df7",
+      "manifest": "dccf92f0965cd900446e802bd406703462c12879f42fcac0033aabf791e226fa",
+      "metadata": 2131,
+      "sha256": "eba44637332c1a1ded2372a2629475a1d5582286fd6ce3ad472bb214a321376d",
+      "size": 271456
+    },
+    "osm_1563928778_Fevruarski_Pohod_18": {
+      "bytes": 3962236,
+      "glb": "c0ce7f1017559408f05be725684f58800f6741c72634ffecfb5610019dc5b479",
+      "manifest": "0c70cb21e50c71ce16611957b28a39977317798116c92c3c7be99fade1a603d9",
+      "metadata": 2126,
+      "sha256": "20b941c43e0f1af91552f2bec7e168a4cc09fdf56caa4c61691854c9a23c5ea0",
+      "size": 302715
+    },
     "osm_1576221216_Retail_pavilion": {
       "bytes": 386416,
       "glb": "04e9253969e026c794623e902f317b1c5a3f0aa259fac52bed35b3e46b94ecd3",
@@ -1776,6 +1816,14 @@
       "sha256": "7df3a85462ad543f9a15cd0aca348cb7951b120ce69a4e1f8b58d80ebd6fc993",
       "size": 93564
     },
+    "osm_284497908_Bulevar_Fevruarski_Pohod_46": {
+      "bytes": 397664,
+      "glb": "affc19ca6679134bb20855ef7629a0c67da88a8af383b1caab8f9d938da44693",
+      "manifest": "c683ab5837bfdfad671b7d1d645defb94acc02db43a5183118207ed367e4f1b7",
+      "metadata": 2150,
+      "sha256": "b84b9c1834d073af460e73720941413ae983efa6374efdcac23455230def4437",
+      "size": 35220
+    },
     "osm_284497911_Reonski_Centar_Commercial_Hall_284497911": {
       "bytes": 911324,
       "glb": "65495d32295b0010694e792948a3e7b539d61c017d081a218b58013d5d63ff54",
@@ -1903,6 +1951,150 @@
       "metadata": 2106,
       "sha256": "76f3b2b72bebebcbf1ccd2c5a0bc34c1c586ba1eec400f92999011a41e22dce9",
       "size": 117264
+    },
+    "osm_284497948_Fevruarski_Pohod_60": {
+      "bytes": 2381592,
+      "glb": "b5e54baa543860fc9869a4adefbebf544ab213b03c809ff9ca5255f7983fbab1",
+      "manifest": "23ac53349c4a56fbc82ef66d410d7acdf16912d83010dda7d6cbd09a08412d1f",
+      "metadata": 2119,
+      "sha256": "07eee93ca2e4fc2b652ba22744d0752f7fb5405aa53dfeda3a62468444696d30",
+      "size": 184489
+    },
+    "osm_284497949_Bulevar_ASNOM_7": {
+      "bytes": 3595036,
+      "glb": "1ff66cc54ad69198268242be7a7777f4b2ccd1707492fb5b52b414cb18b2d99c",
+      "manifest": "d1af2e9698aa376eb0f3e71503be7e7c06930a12cb6b8e62a43a782bb94f5b36",
+      "metadata": 2106,
+      "sha256": "7516e21c88cf3a6f29a6bf808ef76c3017e2a1f5564d16b10b4773577316de6e",
+      "size": 269624
+    },
+    "osm_284497950_Bulevar_ASNOM_9": {
+      "bytes": 2923664,
+      "glb": "a20d1a63c9d08d409688328fdb4aa6f97358ad1eb72de5d0fc25f5bf320eb9d7",
+      "manifest": "25ad7e8060b57041a63a14f12eb26a5f81a6cdb7f6494eca18f48521905a028f",
+      "metadata": 2106,
+      "sha256": "8a062a9ab08d053106b29a0ddede7e8b249743475d6bf1e83066f97e684e84ba",
+      "size": 222707
+    },
+    "osm_284497951_Fevruarski_Pohod_48": {
+      "bytes": 3407172,
+      "glb": "9c58639893969c6634b6ad2e6c60223153ba4c82c5ce4067aab272e5a5140c5e",
+      "manifest": "e7252f180a0e3cd0ddcc43a3685820fbdfe62178341e6d9aeb6413dbfc0d14ba",
+      "metadata": 2119,
+      "sha256": "96c8821abc63990a8bc39e35338faf5373912029754658c3a26fee91ce8a04e0",
+      "size": 261518
+    },
+    "osm_284497952_Bulevar_ASNOM_15": {
+      "bytes": 4884216,
+      "glb": "1498b20e57fd084fea72cdef7bf34979e8e5062461ca3654b954dfb1872d5157",
+      "manifest": "6a1903f2e68e06cdbdde20452dfad5a3f7f1639462c0bc73662eb1620a3514ca",
+      "metadata": 2112,
+      "sha256": "2c69a06ca852cbd9eda7c8ae0050f90996cd5ef45b6c15c8ec3d96758d61b00f",
+      "size": 363433
+    },
+    "osm_284497953_Bulevar_ASNOM_13": {
+      "bytes": 4822080,
+      "glb": "6977709200a4f672e8ea1c58ba0d0ff71b6f7cd3ae9f997c463080eb40e6f81d",
+      "manifest": "1aa87ba10fa57841499d1949cbd629929819af3b90208d892d64e17895e5b8e6",
+      "metadata": 2110,
+      "sha256": "419226430e4d7b9544cf537b47ea1c99902a3665a5b4649667e13837604bdd47",
+      "size": 358774
+    },
+    "osm_284497954_Fevruarski_Pohod_42": {
+      "bytes": 4564984,
+      "glb": "af01dfbfc12b563eacfc03f4a8e3fca636530597be108b970973ed0d3b09c7d0",
+      "manifest": "6853ba1683277f5a6a177660baf5f288bcee410f4cf5667b2a8147c0df34251f",
+      "metadata": 2124,
+      "sha256": "9b1ea21473afeba10b3dac356bd4d9189285601bfbcbf3377666eabaaca2cdaf",
+      "size": 347457
+    },
+    "osm_284497955_Bulevar_Fevruarski_Pohod_21": {
+      "bytes": 3544348,
+      "glb": "659dd5778faeb47cbbf7355ecef7f7a45a6d643e1daed0a1be814d35e235d334",
+      "manifest": "f13919b8227e5a4a4330389d18f07a7d81a88d8d41aa1d74d533df7f2b336a81",
+      "metadata": 2156,
+      "sha256": "603a7f94c4d7cd1a9fd12f1cf4b23264fed2de1829a5534068c80429f776717b",
+      "size": 271673
+    },
+    "osm_284497956_Fevruarski_Pohod_23": {
+      "bytes": 2611028,
+      "glb": "8dfa2c9e3189b0cfc45f323409bb11d2c6cc987a91e69b33bbc7a8d5a412f549",
+      "manifest": "21af468a8fb0bee788d75a96eb4c361b2671daef7c75bb8998199038cfc55fd8",
+      "metadata": 2122,
+      "sha256": "3a72898e814e2eb203137d4ec77dbcf33457a2c945fdcaed3cfab2c17a546725",
+      "size": 199067
+    },
+    "osm_284497957_Fevruarski_Pohod_36": {
+      "bytes": 2797840,
+      "glb": "e7062633976c9600e24fe9802d7b836ca36f93bbb0c690df749ad72117161e91",
+      "manifest": "d6aa96a9c3085231d2dfaf5e381422ff8bbe5fb70b89dd4164690f4562048449",
+      "metadata": 2123,
+      "sha256": "3a2ee366040aed303a7ccf7dcaeea5d98945f49daba6e87028b6b604ad4609ac",
+      "size": 215654
+    },
+    "osm_284497958_Bulevar_ASNOM_33": {
+      "bytes": 4282920,
+      "glb": "83a80c32222c0c13e8592285c48ec60fcec270a5b74f9967a61db4dd6e290ee4",
+      "manifest": "8f131f3e71dc8b33cb5924c91830a5c00c4c4e43a34d2a58862170b4c0f4d5b4",
+      "metadata": 2107,
+      "sha256": "e2377dfb78040c0d6a794c10c6ecc48a3d58f81864e3c08abfc9affbe323ab00",
+      "size": 323351
+    },
+    "osm_284497959_Bulevar_Fevruarski_Pohod_31": {
+      "bytes": 4101096,
+      "glb": "4576b2c4ac469e470a1e3ee665e413e3a28bcd19f5f0d79304eae0928bdf54c8",
+      "manifest": "9fd42a267df95588865fdb4e4b9ce7bf701fa0d3f6b4bc9ba10d56f39926a5e5",
+      "metadata": 2157,
+      "sha256": "bd9bf03ecdcc75bfe730979d14df06d71b14bded70d6b5a12e4dd2267311ec3a",
+      "size": 311968
+    },
+    "osm_284497960_Fevruarski_Pohod_32": {
+      "bytes": 2981580,
+      "glb": "88da187cf6e2664f44ac071e010d8c849e93c36a013ef192ab6c1a0e3e95b038",
+      "manifest": "89fb5556df421cc9b5bde56e51ee2f90d73447716d21661b66e7433126fa633d",
+      "metadata": 2123,
+      "sha256": "9800e8635b10550e5040c12834f526b5b27c04198fc4556677b6715621bad0d0",
+      "size": 227398
+    },
+    "osm_284497961_Fevruarski_Pohod_34": {
+      "bytes": 3153100,
+      "glb": "2df51d39ab454d525324fa46e26803069223e260df26a351f160ef13c9484965",
+      "manifest": "6d3b04ec201fd4a5287b6e66ec756be2be9168f009db0f774c78e4d6812bf110",
+      "metadata": 2122,
+      "sha256": "9d762d87b3a7d9252b64921b0313703589928e437cb688bffcdc1b1de4ff3b9c",
+      "size": 242341
+    },
+    "osm_284497962_Fevruarski_Pohod_26A": {
+      "bytes": 1836488,
+      "glb": "c26c0a8fd1e502cf0fca49fc2ca8cfb5c2ab24662fee82d30e9e8945ca3b3b83",
+      "manifest": "f8ea43348513a1c5fa1eafc226ad4e3bcc4b0ae69efc153bcd47e6293e272628",
+      "metadata": 2123,
+      "sha256": "7db9ea552266b430a5ac2c1f6d9463beb367eed8709f565e7b1e6f2c7f768775",
+      "size": 143436
+    },
+    "osm_284497964_Fevruarski_Pohod_8": {
+      "bytes": 3841784,
+      "glb": "232a3875fd3d1516f73e25a96ee755de0124112e7da0269414ffb4f1f98bb9c0",
+      "manifest": "6f514b527a6b95be487fb0de29b01508fdde682967958b8fd46b02fd4565742a",
+      "metadata": 2116,
+      "sha256": "666ef25cf92774fb5918c899b05d7e94b261ef5257230459feae21317e6d3cbb",
+      "size": 295244
+    },
+    "osm_284497966_Fevruarski_Pohod_12": {
+      "bytes": 2839796,
+      "glb": "7ea4d92c38728a42665b83683cbde8d3d9b2bfde3ed413cfbb57a5c1e2b105e4",
+      "manifest": "f2b08e17fd3405e31b217a6814cfe5c5af81a20c442260d02d3e1dc3accd9867",
+      "metadata": 2122,
+      "sha256": "58f177a8b9618321c015bfe81a39422252cc9d9895451baff0efdb092b56f1e4",
+      "size": 219003
+    },
+    "osm_284497971_Fevruarski_Pohod_6": {
+      "bytes": 3325056,
+      "glb": "b42a1a948b455100b2aad66e010f155665eccd3a3395173d32b22aca095b6542",
+      "manifest": "00effff454f0c35d900dc29e43a3020e614e5db212ccd4911a96bc21e2c213f6",
+      "metadata": 2115,
+      "sha256": "a596ef42b3c8c9ebfe70bf3796e64435fa5b64353673da5267bc2867383bb276",
+      "size": 259932
     },
     "osm_284663562_Venijamin_Macukovski_28": {
       "bytes": 3727640,
@@ -4144,6 +4336,14 @@
       "sha256": "390d66ab02e3991bf1b69d8db7e25b4ef23de531b28096078f35ad849957c2d9",
       "size": 203310
     },
+    "osm_519407228_Filling_station_Bulevar_Fevruarski_Pohod": {
+      "bytes": 127688,
+      "glb": "845b58e3a40cfd741d94910bf65e4adee60eda39caa9c3d26656cf6c562c5ed8",
+      "manifest": "c506fcaa6366ef2a9bdcd64789c102d8e38db24f74bde0395c5d7d689cf4b133",
+      "metadata": 2779,
+      "sha256": "940fe5411c35e6fbba298d9d87c7dfe8709afd706b63bb11ac32a9feb05464f5",
+      "size": 14621
+    },
     "osm_53724725_ASNOM_78": {
       "bytes": 2101552,
       "glb": "15cac170703d9f50f854ef83ef360b3c9049e0d4272ef603eaa323120443cbb8",
@@ -4175,6 +4375,14 @@
       "metadata": 2415,
       "sha256": "12fc7cde284bd4d6e7d80073f2d5e83817b3df6b89ebae200d98d16c46669a81",
       "size": 284146
+    },
+    "osm_565112381_Fevruarski_Pohod_26B": {
+      "bytes": 2827644,
+      "glb": "127789682288c05e0c6d9e53605c5c4b4933ae798a038fdbcdbca5fb11a0ba11",
+      "manifest": "6dc43af702df116bbcb12ba06431231ac49a096458b568e42442c451ce8d62e7",
+      "metadata": 2126,
+      "sha256": "16e8256322a7a7615910a1af12bcb8350769c616097bb47bfec349afae92ed58",
+      "size": 212563
     },
     "osm_604418670_Jane_Sandanski_106": {
       "bytes": 3051236,
@@ -4961,5 +5169,5 @@
       "size": 420213
     }
   },
-  "commit": "6b13174d52198342ee5fcae418e49d929eb5d6fa"
+  "commit": "4a00503f7a32ed24dc1a5480b0431cc2ce7ffe1e"
 }
