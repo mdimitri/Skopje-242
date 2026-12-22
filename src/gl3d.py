@@ -11,6 +11,7 @@ import carsketch
 import wheels
 import carwear
 import livery
+import actions
 import characterart
 import surfacepack
 import renderer_v2
@@ -4134,9 +4135,11 @@ def ped_visual(arch, tone, frame, skin, tier, with_normals=False):
         arch = characterart.hero_arch(arch)
     frame = characterart.lod_frame(frame, tier)
     if arch in characterart.DESIGNS:
-        if arch < 100 and V.PED_IDS[arch] in V.RIDERS and frame in (0, 1, 12):
-            ride_frame = frame if frame in (0, 1) else 0
-            body, grip = characterart.mesh(arch, tone, 70 + ride_frame, skin, tier, with_normals)
+        riding = actions.decode(frame)
+        riding = riding if riding is not None and riding[0] == actions.RIDE else None
+        if arch < 100 and V.PED_IDS[arch] in V.RIDERS and (frame in (0, 1, 12) or riding):
+            ride_frame = riding[2] & 1 if riding else frame if frame in (0, 1) else 0
+            body, grip = characterart.mesh(arch, tone, frame if riding else 70 + ride_frame, skin, tier, with_normals)
             vehicle = _ped_special(arch, tone, ride_frame, skin, tier, vehicle_only=True)
             if vehicle is not None:
                 if with_normals:

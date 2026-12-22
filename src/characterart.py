@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 
+import actions
 import characters
 import charactermotion
 import vehicles
@@ -127,12 +128,15 @@ CPR_BASE = 440           # 440..443: kneeling medic: compression up / down, padd
 
 def is_umbrella_frame(frame):
     return (100 <= frame <= 119
+            or actions.UMB_FIGHT <= frame < actions.UMB_FIGHT + 4
             or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
             or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
             or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS)
 
 
 def lod_frame(frame, tier):
+    if tier == 1 and actions.decode(frame) is not None:
+        return frame
     if tier == 1 and (20 <= frame <= 27 or 30 <= frame <= 37 or 40 <= frame <= 47
                       or 100 <= frame <= 107 or 110 <= frame <= 117
                       or WALK_BASE <= frame < WALK_BASE + GAIT_STEPS
@@ -638,6 +642,7 @@ _TOP_SHIFT = ((0,0,0), (-8,9,12), (13,-5,-10))
 def mesh(arch, tone, frame, skin, tier, with_normals=False):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
+    wanted, frame = frame, actions.base_frame(frame)
     crawl = 40 <= frame <= 47
     dive = frame == 17
     bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
@@ -657,5 +662,6 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
     key, tint = _CAST[index][0], None
     if arch < 100:                                         # tone = shade of the clothes, not what the hands hold
         tint = {'Top': _TOP_SHIFT[tone % 3], **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), (_SKIN[skin % 4] - _SKIN[0]) // 2)}
+    frame = wanted
     arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint)
     return arrays, grip if arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None

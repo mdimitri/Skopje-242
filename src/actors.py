@@ -40,6 +40,7 @@ WEAPONS = {"pistol": (TXT("actors.0001"), 0.28, 45, 1, 0.0, 40, 90), "uzi": (TXT
            "smg": ("Ингрем", 0.07, 16, 1, 0.09, 26, 400), "cutters": ("Макази", 0.9, 6, 1, 0.0, 1.4, 9999)}
 MELEE = ("bat", "knuckles", "chain", "machete", "cutters")                # swung, not fired: no tracer, no ammo used
 from weaponart import swing_az   # noqa: E402
+import actions                   # noqa: E402
 SWINGERS = ("bat", "chain")                          # two-handed swings: swept arc hits, arms follow (render swing frames 60..67)
 SWING_T = 0.36                  # seconds of one bat swing (the renderer sweeps the bat across the body)
 WEAPON_ORDER = ["fist", "cutters", "knuckles", "chain", "bat", "machete", "pistol", "revolver", "uzi", "smg", "shotgun", "kalash", "zolja"]
@@ -2962,6 +2963,10 @@ class Peds:
                         continue
             else:
                 p.encounter = 0.0
+            if getattr(p, "act_hold", False):                    # stopped to do something (actions.py)
+                p.vx = p.vy = 0.0
+                out.append(p)
+                continue
             # ------------- walking (waypoint + 2D steering + grass/dirt roaming)
             e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
             self._step_walk(p, dt, crowd_grid, has_pg, crossings, lights, near_a2 or ())
@@ -6241,6 +6246,7 @@ class Sim:
         self.w = world
         self.rng = rng
         self.events = []
+        self.act_rng = random.Random()           # idle actions are decoration: they leave the game's own dice alone
         self.adrenaline = True
         self.aggro, self.lang = 1, 1              # menu: how quarrelsome people are, how rude they talk
         self.client = False                       # multiplayer guest: traffic / pedestrians / services come from the host (mpgame.py)
@@ -7764,6 +7770,7 @@ class Sim:
             keep.append(b)
         self.bodies = keep
         self._swing_tick()
+        actions.tick(self, dt, self.ev, self.act_rng)
         if self.mode == "foot" and self.walker is not None and 0 < self.walker.health < 100:
             self.walker.health = min(100.0, self.walker.health + dt * 10.0 / 60.0)      # slow healing: 10 % a minute
         # ---------------- pickups (weapons reshuffle every morning at 6)

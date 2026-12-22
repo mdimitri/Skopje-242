@@ -10,6 +10,7 @@ from functools import lru_cache
 
 import numpy as np
 
+import actions
 import characterart as C
 import vehicles
 import weaponart
@@ -167,6 +168,7 @@ class Model:
         self.body = ~used
         held = self.weight[used].sum(axis=0)
         self.held = {s for s in ('1', '-1') if held[BONE_ID['hand'+s]] or held[BONE_ID['torso']] or held[BONE_ID['pelvis']]}
+        self.held_hands = {s for s in ('1', '-1') if held[BONE_ID['hand'+s]] + held[BONE_ID['fore'+s]] > 1}
 
     @lru_cache(maxsize=None)
     def of(self, material):
@@ -289,8 +291,25 @@ def leg_ratio(key, scalar):
 
 def is_free(frame):
     """Standing, walking or running with nothing else to do: the hero carries the things from the avatar picture."""
+    act = actions.decode(frame)
+    if act is not None:
+        return act[0] != actions.RIDE
     return (frame == 12 or C.WALK_BASE <= frame < C.WALK_BASE + C.GAIT_STEPS or C.RUN_BASE <= frame < C.RUN_BASE + C.GAIT_STEPS
             or C.STROLL_BASE <= frame < C.STROLL_BASE + C.GAIT_STEPS or 20 <= frame <= 27 or 30 <= frame <= 37 or frame in (0, 1) or 6 <= frame <= 11)
+
+
+def prop_hands(key):
+    """Hands that carry something from the avatar picture: '1' left, '-1' right."""
+    return model(key, 3).held_hands
+
+
+def is_fight(frame):
+    return C.PUNCH_BASE <= frame < C.KICK_BASE + 4 or actions.UMB_FIGHT <= frame < actions.UMB_FIGHT + 4
+
+
+def keeps_props(key, frame):
+    """The model is drawn with its own things: at ease, or swinging one of them in a fight."""
+    return is_free(frame) or is_fight(frame) and bool(prop_hands(key))
 
 
 def stride(key, scalar):
@@ -327,7 +346,9 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     g = rig(key)
     local = {b: bones[p][0].T @ bones[b][0] if p else bones[b][0] for b, p in PARENT.items()}
     ratio = leg_ratio(key, scalar)
-    free = is_free(frame) and not busy
+    act_frame, frame = frame, actions.base_frame(frame)
+    free = keeps_props(key, act_frame) and not busy
+    swinging = free and is_fight(act_frame)
     root = np.zeros(3)
     if walk or run:
         for s in ('1', '-1'):
@@ -336,6 +357,9 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     if free:
         if frame == 12:
             local = dict(g.avatar)
+        elif swinging:                                     # the other arm keeps the avatar's hold while one swings
+            for s in model(key, 3).held:
+                local |= {b+s: g.avatar[b+s] for b in ('arm', 'fore', 'hand')}
         else:                                              # carrying arms keep the avatar's hold and sway a little with the step
             for s in model(key, 3).held:
                 lift = math.degrees(math.atan2(-local['arm'+s][1, 2], local['arm'+s][2, 2]))
@@ -369,6 +393,12 @@ def pose(key, bones, frame, scalar, busy, walk, run):
                 break
         else:
             root[2] += min(.32, gap * 1.15)
+    act = actions.decode(act_frame)
+    if act is not None:
+        (_, _, _, _, ta, tb, ha, hb), strength, u = actions.motion(act_frame)
+        k = .5 - .5 * math.cos(math.tau * u)
+        for bone, a, b in (('torso', ta, tb), ('head', ha, hb)):
+            local[bone] = _rot(*(strength * (np.array(a) + k * (np.array(b) - a)))) @ local[bone]
     W = g.fk(local, root)
     grip = None
     shoulder = (W['arm1'][1] + W['arm-1'][1]) / 2
@@ -436,17 +466,59 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     elif frame == 12 and busy == SCOOTER:
         for s in ('1', '-1'):
             g.arm(W, s, (.19 * int(s), SCOOTER_BAR[1], SCOOTER_BAR[0]))
-    if C.is_umbrella_frame(frame):                         # shaft beside the head, canopy above it
+    if act is not None:
+        _gesture(g, W, key, act_frame)
+    elif swinging and act_frame < actions.UMB_FIGHT:       # wind up over the head, strike forward, follow through
+        s = '1' if prop_hands(key) == {'1'} else '-1'
+        up, ahead, out = ((.34, -.05, .2), (.3, .35, .14), (-.06, .8, .02), (-.34, .55, -.05))[(act_frame - C.PUNCH_BASE) % 4]
+        shoulder = W['arm'+s][1]
+        g.arm(W, s, shoulder + (out * int(s), up, ahead * g.reach), (int(s), -.4, -.5))
+    if C.is_umbrella_frame(frame) or actions.UMB_FIGHT <= act_frame < actions.UMB_FIGHT + 4:
         top = W['head'][1][1] + g.top - g.J['head'][1]
-        g.arm(W, '1', (W['head'][1][0] + g.head_half + .06, max(W['arm1'][1][1] - .06, top - .72), W['arm1'][1][2] + .16))
+        at = np.array((W['head'][1][0] + g.head_half + .06, max(W['arm1'][1][1] - .06, top - .72), W['arm1'][1][2] + .16))
+        if actions.UMB_FIGHT <= act_frame < actions.UMB_FIGHT + 4:       # raised high, then jabbed out and down
+            at = W['arm1'][1] + np.array(((.2, .3, .02), (.12, .26, .3), (.0, -.02, g.reach), (-.05, -.18, g.reach * .85))[act_frame - actions.UMB_FIGHT])
+        g.arm(W, '1', at)
     return W, grip, not (seated or riding or bench) and frame not in (16, 17)
+
+
+def _gesture(g, W, key, frame):
+    """Bring the hands to the places of an action's clip; the hand with the prop (else the right one) leads."""
+    (pa, pb, fa, fb, *_), strength, u = actions.motion(frame)
+    k = .5 - .5 * math.cos(math.tau * u)
+    held = prop_hands(key)
+    main = '1' if held == {'1'} else '-1'
+    head_at, head_turn = W['head'][1], W['head'][0] @ g.rest['head'].T
+    top, hw = g.top - g.J['head'][1], g.head_half
+    hips = W['pelvis'][1]
+    for side, a, b in ((main, pa, pb), ('1' if main == '-1' else '-1', fa, fb)):
+        if a is None:
+            continue
+        sx = int(side)
+        shoulder = W['arm'+side][1]
+        mid = (W['arm1'][1] + W['arm-1'][1]) / 2
+        head = {'mouth': (sx * .02, .2 * top, hw + .04), 'ear': (sx * (hw + .03), .4 * top, .02), 'eyes': (sx * .04, .45 * top, hw + .05),
+                'crown': (sx * hw * .7, top * .92, .02), 'chin': (sx * .02, .05 * top, hw + .05)}
+        body = {'chest': mid + (sx * .08, -.16, .19), 'belly': hips + (sx * .09, .14, .2), 'hip': hips + (sx * .13, .02, .02),
+                'front': mid + (sx * .14, -.08, g.reach * .85), 'up': shoulder + (sx * .1, g.reach * .93, .08),
+                'side': shoulder + (sx * g.reach * .9, 0, .04), 'down': shoulder + (sx * .09, -g.reach * .93, .03)}
+
+        def point(spec):
+            name, out, up, ahead = spec
+            at = head_at + head_turn @ head[name] if name in head else body[name]
+            return at + np.array((out * sx, up, ahead))
+        goal = point(a) * (1 - k) + point(b) * k
+        rest = g.fist(W, side)
+        at = rest + (goal - rest) * strength
+        at[2] += math.sin(math.pi * strength) * .12 * (goal[1] > rest[1])     # lift in front of the body, not through it
+        g.arm(W, side, at, (.8 * sx, -1., -.25))
 
 
 def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None):
     """Same result as characterart.mesh. tint: {material: colour shift} of a street role's variant."""
     m, g = model(key, tier), rig(key)
     pushing = key == 'Majka so Kolichka' and C.is_umbrella_frame(frame)        # the pram stays in the rain
-    busy = busy or (0 if is_free(frame) or pushing else BUSY)
+    busy = busy or (0 if keeps_props(key, frame) or pushing else BUSY)
     W, held, planted = pose(key, bones, frame, scalar, busy, walk, run)
     turn = np.stack([W[b][0] @ g.rest[b].T for b in BONES])
     move = np.stack([W[b][1] - turn[i] @ g.J[b] for i, b in enumerate(BONES)])
@@ -456,6 +528,7 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
     n = np.einsum('nij,nj->ni', R, m.nrm)
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
     faces = m.faces[busy > 0]
+    frame = actions.base_frame(frame) if actions.decode(frame) is not None else frame
     if 40 <= frame <= 55 or C.CPR_BASE <= frame < C.CPR_BASE + 4:
         ground = float(p[faces, 1].min())
     elif planted:
@@ -500,7 +573,7 @@ class LiveFace:
     def __init__(self, key, tone, frame, tier, corners):
         m = self.m = model(key, tier)
         self.frame, self.shown = frame, (0., 0., 0., 0.)
-        self.ids = m.faces[bool(tone) or not is_free(frame)][-m.live:]
+        self.ids = m.faces[bool(tone) or not keeps_props(key, frame)][-m.live:]
         self.start = len(corners) - m.live - len(INSIDE_N)
         self.built = corners[self.start:].astype(np.float32)
         # where the head went when the mesh was posed: corners that belong to the head alone move with it rigidly

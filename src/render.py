@@ -14,6 +14,7 @@ import actors
 import birdart
 import carmesh
 import carsketch
+import actions
 import characterart
 import heromesh
 import fx
@@ -2768,3 +2769,38 @@ class Renderer:
 
 if renderer_v2.ENABLED and bind_graphics(RL):
     kernels.install_render(sys.modules[__name__])
+
+
+def _with_actions(draw):
+    """Around the person pass (also the compiled one): swap in the frames of the idle actions and umbrella fighting."""
+    def draw_ped_models(self, peds, hero_shadow=None):
+        def ready(ped, act):
+            if modelpool._EX is None:
+                return True
+            x, y, z, _, arch, tone, _, skin, *_ = ped
+            tier = 1
+            if self.ped_detail > 1:
+                px, py, pz = self.frustum.p
+                height = 1.75 * gl3d.ped_scale(arch) * self.frustum.lod_fpx / max(.25, math.dist((x, y + .8, z), (px, py, pz)))
+                tier = character_tier(height, self.ped_detail, self.ped_quality)
+            if arch >= 100:
+                arch, skin, tone = characterart.hero_arch(arch), 0, 0
+            missing = 0
+            for frame in actions.frames_of(act):
+                if self._cached_ped((arch, tone, frame, skin, tier)) is None:
+                    job = ("ped", arch, tone, frame, skin, tier)
+                    self._want_model(job, job)
+                    missing += 1
+            return not missing
+
+        if not getattr(self, "_mirror", False):
+            swapped = actions.play(peds, ready)
+            if swapped:
+                hero = next((i for i, p in enumerate(peds) if p is hero_shadow), None)
+                peds = [swapped.get(i, p) for i, p in enumerate(peds)]
+                hero_shadow = peds[hero] if hero is not None else hero_shadow
+        draw(self, peds, hero_shadow)
+    return draw_ped_models
+
+
+Renderer._draw_ped_models = _with_actions(Renderer._draw_ped_models)

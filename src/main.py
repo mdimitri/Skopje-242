@@ -1821,7 +1821,7 @@ def main():
             elif kind == "shout":
                 if d.get("muted"):
                     continue
-                spk_ = next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
+                spk_ = sim.walker if d.get("me") else next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
                 if d.get("mission"):
                     popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 5.2, (255, 196, 240), 26, None, True)
                 elif d.get("encounter") or d.get("convo"):
