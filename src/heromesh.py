@@ -1,4 +1,4 @@
-"""Heroes with their own skinned model: assets/heroes3d/<id>.glb (near), <id>_lod2.glb and <id>_lod1.glb (middle, far),
+"""The skinned models of the heroes and street roles: assets/heroes3d/<name>.glb (near), <name>_lod2.glb and <name>_lod1.glb (middle, far),
 built by tools/heroes3d. characterart.mesh hands over the pose of the requested frame; here its rotations drive the model's own
 skeleton, whose limbs are shorter than the shared one, and the hands and feet that must touch something (weapon, umbrella,
 handlebars, pedals) are solved for this body. Pure numpy; metres, y up, facing +Z, left = +X until the last step."""
@@ -16,7 +16,19 @@ import weaponart
 from herobody import BONES, BONE_ID
 
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'heroes3d')
-HAND = {'maca': .1376, 'stojan': .1814, 'burek': .1792, 'bilder': .2200, 'nastavnica': .1490}      # hand length in metres
+# hand length in metres
+HAND = {'maca': .1376, 'stojan': .1814, 'burek': .1792, 'bilder': .2200, 'nastavnica': .1490,
+        'kumplung': 0.1799, 'mile': 0.1781, 'influenser': 0.1816, 'influenserka': 0.1482, 'tetkica': 0.1621, 'baba': 0.1478,
+        'dedo': 0.1638, 'pandur': 0.1852, 'doktor': 0.1816, 'mali': 0.112, 'radnik': 0.1852, 'boza': 0.171, 'fitka': 0.1497,
+        'shmizla': 0.1482, 'palavko': 0.1169, 'srednoskolec': 0.1621, 'vojnik': 0.1816, 'navivac': 0.1781, 'administratorka': 0.1406,
+        'Baba': 0.1549, 'Biznismen': 0.1816, 'Navivach': 0.1781, 'Buregdzija': 0.1727, 'Dostavuvach': 0.1781, 'Chichko': 0.1781,
+        'Student': 0.1727, 'Dete': 0.112, 'Rabotnik': 0.1781, 'Devojka': 0.1452, 'Ti': 0.1781, 'Pandur': 0.1852, 'Parkingar': 0.1781,
+        'Pop': 0.1781, 'Hipster': 0.1781, 'Influenser': 0.1781, 'Telefonash': 0.1781, 'Penzioner': 0.1656, 'Kafana Chicko': 0.1781,
+        'Turist': 0.1781, 'Gastarbajter': 0.1816, 'Majka so Kolichka': 0.1452, 'Partiski Aktivist': 0.1781, 'Advokat': 0.1816,
+        'Teretana Brat': 0.1852, 'Kiosk Chika': 0.1452, 'Ribar': 0.1781, 'Golabar': 0.1692, 'Komunalec': 0.1781, 'Nevesta': 0.1452,
+        'Jogger': 0.1781, 'Paramedik': 0.1781, 'Vojnik': 0.1816, 'Patar': 0.1781, 'Obezbeduvanje': 0.187, 'Velosipedist': 0.1781,
+        'Dedo na Kolo': 0.1692, 'Moped Tomos': 0.1781, 'Glovo Skuter': 0.1781, 'Trotinet Dete': 0.1054, 'E-Trotinet Hipster': 0.1781,
+        'Skejter': 0.1781, 'Rolerash': 0.1781, 'Kocija': 0.1692}
 PARENT = {'pelvis': None, 'torso': 'pelvis', 'head': 'torso'}
 for _s in ('1', '-1'):
     PARENT |= {'thigh'+_s: 'pelvis', 'calf'+_s: 'thigh'+_s, 'foot'+_s: 'calf'+_s,
@@ -35,9 +47,14 @@ SWATCH_GAIN = {5: 1.05, 6: 1.08}         # these swatches are darker than plain:
 FACE_MOUTH = np.array((0., .076, .150))
 JAW_DROP = .05                       # how far a wide open mouth pulls the chin down
 EYES = ('EyeWhite', 'Iris', 'Pupil')
-JAW_STILL = ('Nose', 'Hair', 'Frame', 'Gold', 'Pearl', 'Metal') + EYES      # never pulled down with the chin
+JAW_STILL = ('Nose', 'Hair', 'Frame', 'Gold', 'Pearl', 'Metal', 'Lens', 'Hat', 'Hood', 'Kerchief', 'White', 'Veil') + EYES      # never pulled down with the chin
 CAVITY, TONGUE, TEETH = (92, 16, 28), (205, 84, 96), (240, 236, 224)
 EYE_YAW, EYE_PITCH = math.radians(27), math.radians(16)      # how far the eyes turn in the head
+
+
+def file_name(key):
+    """Street roles have a prefix: some differ from a hero only by a capital letter."""
+    return key if key.islower() else 'npc-' + key.lower().replace(' ', '-')
 
 
 def _unit(v):
@@ -74,13 +91,14 @@ def ellipsoid(rings, segs):
 
 def jaw_weight(p, material):
     """How much of the jaw's drop each point p (face units) follows: the chin and lower lip slide down from the mouth line, the
-    corners stretch. -> weights, half width of the mouth"""
+    corners stretch. -> weights, half width of the mouth's inside"""
     ax, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     wide = float(ax[material == 'Lips'].max())
+    covered = ((material == 'Mask') & (y > FACE_MOUTH[1])).any()          # a scarf over the mouth: nothing shows inside
     soft = .010 + .05 * np.clip(ax / wide, 0, 1) ** 2
     t = np.clip((FACE_MOUTH[1] + soft * .5 - y) / soft, 0, 1)
     f = np.clip((z + .02) / .08, 0, 1)
-    return t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(material, JAW_STILL), wide
+    return t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(material, JAW_STILL), 0. if covered else wide
 
 
 def mouth_inside(wide, jaw, tongue=0.):
@@ -102,7 +120,7 @@ class Model:
     """One detail level: vertices with 15 bone weights, and per triangle corner the vertex, atlas uv and colour."""
 
     def __init__(self, key, tier):
-        doc, read = _glb(os.path.join(DIR, key + ('.glb' if tier == 3 else f'_lod{tier}.glb')))
+        doc, read = _glb(os.path.join(DIR, file_name(key) + ('.glb' if tier == 3 else f'_lod{tier}.glb')))
         names = [doc['nodes'][j]['name'] for j in doc['skins'][0]['joints']]
         slot = np.array([BONE_ID[n] for n in names])
         bind = np.linalg.inv(read(doc['skins'][0]['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float))
@@ -126,7 +144,7 @@ class Model:
                 index = read(p['indices']).ravel()
                 pos.append(v); nrm.append(read(a['NORMAL'])); weight.append(full); faces.append(index.astype(np.int64) + base)
                 rgb.append(np.tile(color, (len(v), 1)))
-                part.append(np.full(len(index), node['name'] != key + '_body'))
+                part.append(np.full(len(index), node['name'] != file_name(key) + '_body'))
                 self.materials += [name] * len(v)
                 base += len(v)
         self.pos, self.nrm, self.weight = map(np.concatenate, (pos, nrm, weight))
@@ -148,7 +166,11 @@ class Model:
         used = np.zeros(len(self.pos), bool); used[faces[prop]] = True
         self.body = ~used
         held = self.weight[used].sum(axis=0)
-        self.held = {s for s in ('1', '-1') if held[BONE_ID['hand'+s]] or held[BONE_ID['torso']]}
+        self.held = {s for s in ('1', '-1') if held[BONE_ID['hand'+s]] or held[BONE_ID['torso']] or held[BONE_ID['pelvis']]}
+
+    @lru_cache(maxsize=None)
+    def of(self, material):
+        return np.array(self.materials) == material
 
 
 @lru_cache(maxsize=None)
@@ -181,7 +203,7 @@ class Rig:
         head = p[w[:, BONE_ID['head']] > .5]
         self.head_half, self.top = float(np.abs(head[:, 0]).max()), float(head[:, 1].max())
         # The first key of the avatar_pose animation, as rotations relative to the parent with the arms hanging down.
-        doc, read = _glb(os.path.join(DIR, key + '.glb'))
+        doc, read = _glb(os.path.join(DIR, file_name(key) + '.glb'))
         clip = next(a for a in doc['animations'] if a['name'].endswith('avatar_pose'))
         nodes = doc['nodes']
         up = {c: i for i, n in enumerate(nodes) for c in n.get('children', ())}
@@ -282,9 +304,9 @@ def hands(sim):
     walker, car, missions = sim.walker, sim.car, getattr(sim, "missions", None)
     if sim.mode == "foot" and walker is not None:
         if walker.weapon in weaponart.BOXES or missions is not None and missions.carried_item():
-            out[100 + sim.lik] = BUSY
+            out[100 + getattr(sim, "lik", 0)] = BUSY
     elif car is not None and vehicles.EXTRA[car.kind] == "kick":
-        out[100 + sim.lik] = SCOOTER
+        out[100 + getattr(sim, "lik", 0)] = SCOOTER
     return out
 
 
@@ -319,11 +341,24 @@ def pose(key, bones, frame, scalar, busy, walk, run):
                 lift = math.degrees(math.atan2(-local['arm'+s][1, 2], local['arm'+s][2, 2]))
                 local |= {b+s: g.avatar[b+s] for b in ('arm', 'fore', 'hand')}
                 local['arm'+s] = _rot(.12 * lift if len(model(key, 3).held) == 1 else 0.) @ local['arm'+s]
-    if frame == 17 or 40 <= frame <= 47 or C.CPR_BASE <= frame < C.CPR_BASE + 4 or frame in (13, 14):
+    riding, bench = frame in (70, 71), key[0].isupper() and frame in (13, 14)
+    if riding or bench:                                    # on the game's own vehicle or a bench: hips where the shared body has them
+        for s in ('1', '-1'):
+            root += (bones['thigh'+s][1] * scalar - g.J['thigh'+s]) * (0, .5, .5)
+    if bench:
+        local |= {'torso': _rot(-4), 'head': _rot(4)}
+        for s in ('1', '-1'):
+            local |= {'thigh'+s: _rot(-74, 0, 5 * int(s)), 'calf'+s: _rot(74), 'foot'+s: _rot()}
+    if riding:                                             # standing on it: the shorter legs come down to the deck
+        ankle, hip = bones['foot1'][1] * scalar, bones['thigh1'][1] * scalar
+        if np.linalg.norm(hip - ankle) > .9 * .827 * scalar:
+            root[1] -= max(0., np.linalg.norm(hip - ankle) - .97 * (g.thigh + g.shin))
+    if frame == 17 or 40 <= frame <= 47 or C.CPR_BASE <= frame < C.CPR_BASE + 4:
         root = bones['pelvis'][1] * scalar * ratio - g.off['pelvis']
-    seated = frame in (13, 14)
-    if seated:                                             # same saddle height as the shared body; lean until the hands reach the bars
-        root = np.array((0., bones['thigh1'][1][1] * scalar - g.J['thigh1'][1], 0.))
+    seated = frame in (13, 14) and not bench
+    if seated:                                             # on the saddle, short people too; lean until the hands reach the bars
+        size = max(scalar, .88)
+        root = np.array((0., bones['thigh1'][1][1] * size - g.J['thigh1'][1], 0.))
         bars = {s: np.array((.26 * int(s), .97, .76)) for s in ('1', '-1')}
         torso, head = local['torso'], local['head']
         for lean in range(0, 31, 5):
@@ -333,7 +368,7 @@ def pose(key, bones, frame, scalar, busy, walk, run):
             if gap <= 0:
                 break
         else:
-            root[2] += min(.2, gap * 1.15)
+            root[2] += min(.32, gap * 1.15)
     W = g.fk(local, root)
     grip = None
     shoulder = (W['arm1'][1] + W['arm-1'][1]) / 2
@@ -341,10 +376,18 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     for base in (C.GUN2_FIRE_BASE, C.RPG_FIRE_BASE):
         if base <= frame < base + 4:
             recoil = RECOIL[frame - base]
-    if seated:
+    if riding:
+        for s in ('1', '-1'):
+            g.leg(W, s, bones['foot'+s][1] * scalar)
+            turn, wrist = bones['hand'+s]
+            g.arm(W, s, (wrist + turn @ (0, -.04, .017)) * scalar)
+    elif bench:                                            # hands on the knees
+        for s in ('1', '-1'):
+            g.arm(W, s, W['calf'+s][1] + (0., .07, -.04))
+    elif seated:
         for s in ('1', '-1'):
             g.arm(W, s, bars[s])
-            g.leg(W, s, bones['foot'+s][1] * scalar)
+            g.leg(W, s, bones['foot'+s][1] * size)
     elif C.GUN2_IDLE <= frame < C.GUN2_FIRE_BASE + 4:      # rifle along the body axis at chest height, left hand on the fore-end
         sling = C.GUN2_RUN_BASE <= frame < C.GUN2_RUN_BASE + 8
         right = np.array((shoulder[0] - .10, shoulder[1] - (.17 if sling else .09) + .03 * recoil, shoulder[2] + .62 * g.reach - .05 * recoil))
@@ -396,13 +439,14 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     if C.is_umbrella_frame(frame):                         # shaft beside the head, canopy above it
         top = W['head'][1][1] + g.top - g.J['head'][1]
         g.arm(W, '1', (W['head'][1][0] + g.head_half + .06, max(W['arm1'][1][1] - .06, top - .72), W['arm1'][1][2] + .16))
-    return W, grip, not seated and frame not in (16, 17)
+    return W, grip, not (seated or riding or bench) and frame not in (16, 17)
 
 
-def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals):
-    """Same result as characterart.mesh."""
+def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None):
+    """Same result as characterart.mesh. tint: {material: colour shift} of a street role's variant."""
     m, g = model(key, tier), rig(key)
-    busy = busy or (0 if is_free(frame) else BUSY)
+    pushing = key == 'Majka so Kolichka' and C.is_umbrella_frame(frame)        # the pram stays in the rain
+    busy = busy or (0 if is_free(frame) or pushing else BUSY)
     W, held, planted = pose(key, bones, frame, scalar, busy, walk, run)
     turn = np.stack([W[b][0] @ g.rest[b].T for b in BONES])
     move = np.stack([W[b][1] - turn[i] @ g.J[b] for i, b in enumerate(BONES)])
@@ -429,8 +473,12 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals):
         return q
 
     shade = .65 + .36*np.maximum(0., n @ KEY_LIGHT) + .13*np.maximum(0., n @ FILL_LIGHT)
-    rgba = np.full((len(p), 4), 255, np.uint8)
-    rgba[:, :3] = np.clip(m.rgb * shade[:, None] + 8, 0, 255)
+    rgba, rgb = np.full((len(p), 4), 255, np.uint8), m.rgb
+    if tint:
+        rgb = rgb.copy()
+        for name, shift in tint.items():
+            rgb[m.of(name)] += shift
+    rgba[:, :3] = np.clip(rgb * shade[:, None] + 8, 0, 255)
     right, elbow, left = game_space(np.stack((g.fist(W, '-1') if held is None else held, W['fore-1'][1], g.fist(W, '1'))))
     grip = (tuple(map(float, right)), math.atan2(right[0] - elbow[0], elbow[1] - right[1]), tuple(map(float, left)))
     arrays = (game_space(p).astype(np.float32)[faces], m.uv[busy > 0], rgba[faces])
@@ -500,6 +548,11 @@ class LiveFace:
         return out
 
 
+def _mouthing(loud, t):
+    """Loudness of a voice -> how far the mouth is open while the syllables go by."""
+    return min(1., loud * 3.6) * (.45 + .55 * abs(math.sin(t * 9.) * math.sin(t * 5.3 + 1.)) ** .5)
+
+
 class Looks:
     """What the heroes on the street do with their faces: {hero arch: (follow, camera in the hero's own space, jaw)}."""
 
@@ -516,7 +569,7 @@ class Looks:
         o = sim.car if sim.mode == "car" else sim.walker
         if o is not None:                                  # last: the player's own hero wins when somebody else plays the same one
             me = view.get("me") or {}
-            rows.append((100 + sim.lik, o.x, o.az if o.az is not None else sim.w.ground_y(o.x, o.y), o.y, o.h,
+            rows.append((100 + getattr(sim, "lik", 0), o.x, o.az if o.az is not None else sim.w.ground_y(o.x, o.y), o.y, o.h,
                          max(getattr(sim, "hero_voice", 0.), me["lvl"] if me.get("talk") else 0.)))
         out = {}
         for arch, x, y, z, h, loud in rows:
@@ -526,8 +579,11 @@ class Looks:
             # in front or beside, not behind the head or high above it
             seen = abs(math.atan2(side, ahead)) < math.radians(105) and dy - 1.5 < 1.7 * math.hypot(dx, dz)
             follow = min(1., follow + dt * 5) if seen else max(0., follow - dt * 5)
-            goal = min(1., loud * 3.6) * (.45 + .55 * abs(math.sin(t * 9.) * math.sin(t * 5.3 + 1.)) ** .5)
+            goal = _mouthing(loud, t)
             jaw += (goal - jaw) * min(1., dt * 24)
             self.state[arch] = follow, jaw
             out[arch] = follow, np.array((ahead, dy, side)), jaw if jaw > .02 else 0.
+        speaker = getattr(sim, "ped_voice", None)          # (kind, loudness) of a passer-by saying something
+        if speaker is not None:
+            out[speaker[0]] = 0., None, _mouthing(speaker[1], t)
         return out

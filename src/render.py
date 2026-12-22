@@ -45,9 +45,8 @@ def gait_cycle(arch, run, slow=False):
     stroll (~1.45 m), walk (~1.95 m NPC / ~2.15 m player), run (~2.85 m NPC / ~3.3 m player)."""
     if arch >= 100:
         return characterart.stride(characterart.hero_arch(arch)) * (3.3 if run else 1.45 if slow else 2.15)
-    if slow and not run:
-        return gl3d.ped_scale(arch) * 1.45
-    return gl3d.ped_scale(arch) * (2.85 if run else 1.95)
+    size = characterart.stride(arch) if arch in characterart.DESIGNS else gl3d.ped_scale(arch)
+    return size * (2.85 if run else 1.45 if slow else 1.95)
 
 
 def character_tier(height_px, maximum, quality=1.0):
@@ -1013,7 +1012,7 @@ class Renderer:
                                               zlib.crc32(np.ascontiguousarray(arrays[1])))
         gl3d.object_detail(model, "character" if tier > 1 else "cloth", key[0] + key[1] * 3)
         visual = model, grip, key[2]
-        if tier > 1 and characterart.own_model(key[0]):
+        if tier > 1 and key[0] >= 100 and characterart.own_model(key[0]):
             self._faces[model.meshes[0].vaoId] = heromesh.LiveFace(characterart.own_model(key[0]), key[1], key[2], tier, arrays[0])
         if tier == 1 and key[1] == key[3] == 0:
             self.ped_models[key] = visual
@@ -1033,10 +1032,15 @@ class Renderer:
 
     def ped_model(self, arch, tone, frame, skin, tier=1):
         visual = self._ped_visual(arch, tone, frame, skin, tier)
-        if arch >= 100:                                      # the hero's eyes and mouth, moved in the mesh that is drawn next
-            mesh, look = visual[0].meshes[0], self._look.get(characterart.hero_arch(arch))
-            face = self._faces.get(mesh.vaoId)
-            pos = face.corners(look) if face is not None and look is not None else None
+        mesh = visual[0].meshes[0]
+        look = self._look.get(characterart.hero_arch(arch) if arch >= 100 else arch)
+        if arch < 100 and look is not None and tier > 1 and mesh.vaoId not in self._faces:      # somebody on the street starts talking
+            corners = characterart.mesh(arch, tone, visual[2], skin, tier)[0][0]
+            if len(corners) == mesh.vertexCount:             # not on a vehicle, not a stand-in of another detail level
+                self._faces[mesh.vaoId] = heromesh.LiveFace(characterart.own_model(arch), 0, visual[2], tier, corners)
+        if mesh.vaoId in self._faces:                        # eyes and mouth, moved in the mesh that is drawn next
+            face, look = self._faces[mesh.vaoId], look or (None if arch >= 100 else (0., None, 0.))
+            pos = face.corners(look) if look is not None else None
             if pos is not None:
                 rl.update_mesh_buffer(mesh, 0, rl.ffi.cast("void *", rl.ffi.from_buffer(pos)), pos.nbytes, face.start * 12)
         return visual

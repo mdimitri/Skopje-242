@@ -1,11 +1,12 @@
 """Parts -> one skinned Blender mesh + armature + props, UVs, poses, renders and export."""
-import importlib, math
+import importlib, math, os
 import numpy as np
 import bpy, bmesh
 from mathutils import Matrix, Vector
 from sdf import rot
 from body import BONES, PARENT, rigid, clean
 from common import coronal
+import people
 
 C = np.array([[1,0,0],[0,0,-1],[0,1,0]], float)     # y-up/+z-facing -> Blender z-up/-y-facing
 
@@ -165,5 +166,7 @@ def shot(path, yaw, center, height, w, h, pitch=4, spp=24, lens=85, bg='d9c3a0')
 def tri_count(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 def make(h):
-    m = importlib.import_module('h_' + h); reset(); parts, props = m.make(); rig = armature(h, m.sk, m.S)
-    o = mesh_object(h, 'body', parts, m.MATS, m.S, rig); return m, rig, o, [mesh_object(h, n, q, m.MATS, m.S, rig) for n, q in props.items()]
+    """h: a hero with a sculpt of its own (h_<hero>.py) or anybody from cast_people.py"""
+    reset(); own = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), f'h_{h}.py')); m = importlib.import_module('h_' + h) if own else people.module(h); n = people.file_name(h)
+    parts, props = m.make(); rig = armature(n, m.sk, m.S)
+    o = mesh_object(n, 'body', parts, m.MATS, m.S, rig); return m, rig, o, [mesh_object(n, k, q, m.MATS, m.S, rig) for k, q in props.items()]

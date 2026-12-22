@@ -1,4 +1,5 @@
-"""python export.py <hero> <out dir>: writes <hero>.glb, <hero>.blend, a UV guide, <hero>.json and preview renders"""
+"""python export.py <who> <out dir> [--mesh]: writes <who>.glb, <who>.blend, a UV guide, <who>.json and preview renders;
+--mesh: no renders, and only the avatar pose as animation"""
 import json, os, sys
 import poses
 from build import *
@@ -17,19 +18,20 @@ def action(rig, name, frames, m, h):
     t = ad.nla_tracks.new(); t.name = name; t.strips.new(name, 1, a); t.mute = True; ad.action = None
 
 if __name__ == '__main__':
-    h, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); m, rig, o, ps = make(h); S = m.S; G = poses.CA
+    h, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); m, rig, o, ps = make(h); S = m.S; G = poses.CA; mesh_only = '--mesh' in sys.argv; who = people.file_name(h)
     bpy.context.scene.render.fps = 30
     action(rig, 'avatar_pose', [fk(m.sk, m.POSE)], m, h)
-    action(rig, 'idle', [poses.world(h, 12, m.sk)], m, h)
-    for n, base in (('walk', G.WALK_BASE), ('run', G.RUN_BASE)): action(rig, n, [poses.world(h, base + k % 16, m.sk) for k in range(17)], m, h)
+    if not mesh_only: action(rig, 'idle', [poses.world(h, 12, m.sk)], m, h)
+    for n, base in (('walk', G.WALK_BASE), ('run', G.RUN_BASE)) if not mesh_only else (): action(rig, n, [poses.world(h, base + k % 16, m.sk) for k in range(17)], m, h)
     for pb in rig.pose.bones: pb.matrix_basis = Matrix()
     for x in bpy.context.selected_objects: x.select_set(False)
     for x in [rig, o] + ps: x.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=f'{out}/{h}.glb', export_format='GLB', use_selection=True, export_animation_mode='NLA_TRACKS', export_skins=True, export_yup=True, export_apply=False, export_materials='EXPORT', export_tangents=False)
-    bpy.ops.wm.save_as_mainfile(filepath=f'{out}/{h}.blend', compress=True)
-    uv_guide(o, f'{out}/{h}_uv.png')
+    bpy.ops.export_scene.gltf(filepath=f'{out}/{who}.glb', export_format='GLB', use_selection=True, export_animation_mode='NLA_TRACKS', export_skins=True, export_yup=True, export_apply=False, export_materials='EXPORT', export_tangents=False)
+    bpy.ops.wm.save_as_mainfile(filepath=f'{out}/{who}.blend', compress=True)
+    uv_guide(o, f'{out}/{who}_uv.png')
     info = dict(hero=h, triangles={x.name: tri_count(x) for x in [o] + ps}, vertices=len(o.data.vertices), height_m=round(max(v.co.z for v in o.data.vertices), 3), materials=[x.name for x in o.data.materials], prop_materials={x.name: [y.name for y in x.data.materials] for x in ps})
-    json.dump(info, open(f'{out}/{h}.json', 'w'))
+    json.dump(info, open(f'{out}/{who}.json', 'w'))
+    if mesh_only: sys.exit()
     v = m.VIEW; c = (0, 0, v['cy'] * S); H = v['h'] * S; pt = v.get('pitch', 4); T = {b: rest_rot(m.sk, b) if b.startswith('arm') else np.eye(3) for b in BONES}
     apply_pose(rig, m.sk, fk(m.sk, m.POSE), S); shot(f'{out}/{h}_avatar.png', v['yaw'], c, H, 700, 1000, pitch=pt, spp=20)
     for x in ps: x.hide_render = True

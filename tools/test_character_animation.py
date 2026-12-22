@@ -81,14 +81,15 @@ def test():
     for frame in weapon_frames:
         (pos, _, _), grip = characterart.mesh(100, 0, frame, 0, 3)
         assert len(pos) and np.isfinite(pos).all() and grip is not None and np.isfinite(grip[0]).all(), frame
-    # Heroes with their own skinned model: hands reach what they hold, feet stand on the ground, the free hands' things go away
-    assert heromesh.HAND.keys() <= {hero[0] for hero in characters.LIKOVI}
-    for key in heromesh.HAND:
+    # Heroes: hands reach what they hold, feet stand on the ground, the free hands' things go away
+    heroes = [hero[0] for hero in characters.LIKOVI]
+    assert heromesh.HAND.keys() == {*heroes, *vehicles.PED_IDS}
+    for key in heroes:
         arch = characterart._HERO_IDS[key]
         for tier in (1, 2, 3):
             carrying = characterart.mesh(arch, 0, 12, 0, tier)[0][0]
             busy = characterart.mesh(arch, heromesh.BUSY, 12, 0, tier)[0][0]
-            assert len(busy) < len(carrying), (key, tier)
+            assert len(busy) < len(carrying) or key in ('kumplung', 'mile', 'mali'), (key, tier)        # these three carry nothing
             assert abs(float(busy[:, 1].min())) < .03, (key, tier)
         for frame in (*weapon_frames, *range(40, 56), 2, 3, 13, 16, 17, 80, 88):
             arrays, grip = characterart.mesh(arch, 0, frame, 0, 3, True)

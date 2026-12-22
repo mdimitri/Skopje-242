@@ -9,7 +9,6 @@ import characters
 import charactermotion
 import vehicles
 import weaponart
-import herobody
 import heromesh
 import renderer_v2
 import npcart
@@ -85,7 +84,7 @@ def scale(arch):
 def stride(arch):
     """Step length against a person of scale 1."""
     key = _CAST[DESIGNS[arch]][0] if arch in DESIGNS else None
-    return scale(arch) * (heromesh.stride(key, .88 * scale(arch)) if arch >= 100 and key in heromesh.HAND else 1.)
+    return scale(arch) * (heromesh.stride(key, .88 * scale(arch)) if key else 1.)
 
 
 def hero_arch(arch):
@@ -93,8 +92,8 @@ def hero_arch(arch):
 
 
 def own_model(arch):
-    """Id of a hero that has its own model (heromesh), else None."""
-    key = _CAST[DESIGNS[arch]][0] if arch >= 100 else None
+    """Name of a person that has its own model (heromesh), else None."""
+    key = _CAST[DESIGNS[arch]][0] if arch in DESIGNS else None
     return key if key in heromesh.HAND else None
 
 
@@ -255,353 +254,6 @@ def street_part(form, tier, material):
     return surface(rings, (0,0,0), tier - 1, material, (0,0,0))
 
 
-@lru_cache(maxsize=3 * len(_CAST))
-def sculpt(index, tier, rigid_body=True):
-    """rigid_body=False leaves out the torso, neck, arm and leg shells that herobody.body() skins as one welded mesh."""
-    key, _, scale_, shoulder, waist, hips, _ = _CAST[index]
-    top, trim, leg, shoe, hair, skin = _PALETTES[index]
-    look = _ALL_LOOKS.get(key)
-    outfit = look.outfit if look else ''
-    extras = look.props.split() if look else ()
-    parts = []
-
-    def add(bone, center, radii, color, texture=0, minimum=0, angle=(0,0,0), profile=None, small=False):
-        if tier < minimum:
-            return
-        x, y, z = radii
-        if profile is None:
-            a = np.linspace(-math.pi/2, math.pi/2, 17)
-            profile = [(y*math.sin(i), x*math.cos(i), z*math.cos(i)) for i in a]
-        resolution = max(0, tier - (2 if small else 0))
-        p, n, uv = surface(profile, center, resolution, texture if tier > 1 else int(texture > 0), angle)
-        parts.append((bone, p, n, uv, rgb(color)))
-
-    def garment(bottom, top_y, widths, depths, color, tile, bone='torso', center=(0,0,0), minimum=0):
-        levels = np.linspace(bottom, top_y, len(widths))
-        outline = [(bottom-.005, 0, 0), *zip(levels, widths, depths), (top_y+.005, 0, 0)]
-        add(bone, center, (0,0,0), color, tile, minimum, profile=outline)
-
-    skirt = index in (0, 6, 7) or outfit in ('skirt', 'coat_skirt')
-    midriff = index == 9 or outfit == 'crop'
-    long_coat = index == 0 or outfit == 'coat_skirt'
-    if skirt:
-        garment(-.38 if long_coat else -.23, .085, (hips*1.22, hips*1.09, hips, waist),
-                (.145, .155, .153, .132), top if index == 6 else leg, 5 if index == 6 else 2, 'pelvis')
-    elif rigid_body:
-        add('pelvis', (0,.013,0), (hips,.117,.127), leg, 4)
-    tile_top = (2,1,1,1,1,2,5,3,1,5)[index] if not look else (2 if outfit in ('cardigan', 'coat_skirt') else 1)
-    if rigid_body:
-        garment(.23 if midriff else .01, .535, (waist, waist*.95, shoulder, shoulder*.77),
-                (.136, .147, .163 if index in (0, 3, 5, 7) else .133, .111), top, tile_top)
-        if midriff:
-            add('torso', (0,.166,.008), (waist*.97,.13,.123), skin, 7)
-        add('torso', (0,.548,.011), (.073,.086,.071), skin, 7)
-    if midriff:
-        add('torso', (0,.255,.097), (.139,.022,.051), trim, 5, 1, small=True)
-    sleeve = skin if index in (6, 9) or midriff else trim if index in (7, 8) or outfit == 'vest' else top
-    bare_fore = index in (3, 6, 7, 8, 9) or outfit in ('shirt', 'crop', 'tee', 'shorts', 'apron') or key == 'pandur'
-    wide = 1.42 if key == 'bilder' else 1.21 if index in (3, 5, 7, 8) or key == 'pandur' else .94
-    bare_leg = index == 6
-    width = .104 if not skirt else .09
-    pants = skin if bare_leg else leg
-    fabric = 7 if bare_leg else 4
-    if not rigid_body:
-        skinned = herobody.body(dict(
-            hips=hips, waist=waist, shoulder=shoulder, skin=rgb(skin), top=rgb(top), leg=rgb(leg), midriff=midriff,
-            broad_chest=index in (0, 3, 5, 7), top_tile=tile_top, skirt=skirt, bare_leg=bare_leg, shorts=outfit == 'shorts',
-            wear=.14 if key in ('baba', 'dedo') or index == 0 else .1 if key in ('radnik', 'burek', 'boza') or index == 5 else .045, wide=wide, sleeve=rgb(sleeve), bare_fore=bare_fore, short_sleeve=bool(look and bare_fore and sleeve != skin),
-            hand=rgb('2e2926' if index == 5 else skin)), tier, _rest(index))
-
-    for side in (-1, 1):
-        arm = 'arm'+str(side)
-        fore = 'fore'+str(side)
-        hand = 'hand'+str(side)
-        thigh = 'thigh'+str(side)
-        calf = 'calf'+str(side)
-        foot = 'foot'+str(side)
-        if rigid_body:
-            add(arm, (0,-.137,0), (.077*wide,.188,.082*wide), sleeve, 7 if sleeve == skin else 1)
-            if look and bare_fore and sleeve != skin:
-                add(arm, (0,-.21,0), (.068*wide,.09,.073*wide), skin, 7)
-            add(fore, (0,-.11,0), (.059*wide,.15,.066*wide), skin if bare_fore else sleeve, 7 if bare_fore else 1)
-            if not bare_fore:
-                add(fore, (0,-.205,0), (.061*wide,.039,.067*wide), trim if index in (1,4,5) else sleeve, 2, 1, small=True)
-            add(hand, (0,-.04,.017), (.051,.077,.054), '2e2926' if index == 5 else skin, 7)
-            garment(-.443,.055,(width*.62,width*.84,width,width*.94),(.069,.088,.104,.09),pants,fabric,thigh)
-            garment(-.41,.043,(.055,.064,.078,.067),(.06,.068,.08,.073),skin if outfit == 'shorts' else pants,
-                    7 if outfit == 'shorts' else fabric,calf)
-        add(foot, (0,-.012,.064), (.086,.082,.15), shoe, 1)
-        add(foot, (0,-.07,.074), (.066,.02,.118), 'd4c3aa' if index in (4, 9) else '29232c' if index != 6 else trim, 0, 1, small=True)
-        if index in (2,4,9):
-            for row in range(2):
-                add(foot, (0,.049-row*.007,.064+row*.022), (.055,.009,.01), 'efdfcc', 0, 2, small=True)
-        if index == 8:
-            add(foot, (0,.067,.008), (.088,.106,.094), shoe, 1, 1)
-        if index == 6:
-            add(foot, (0,-.047,-.039), (.043,.067,.055), shoe, 5, 1, small=True)
-
-    # Every face uses a different shape rather than a palette swap.
-    if look:
-        head_w, head_h, nose = look.face
-    else:
-        head_w = (.148,.139,.15,.161,.143,.185,.155,.164,.153,.147)[index]
-        head_h = (.194,.205,.198,.206,.194,.225,.209,.201,.228,.202)[index]
-        nose = (.055,.044,.047,.055,.044,.079,.034,.056,.06,.038)[index]
-    add('head', (0,.143,0), (head_w,head_h,.138), skin, 7)
-    add('head', (0,.061,.069), (head_w*.76,.104,.094), skin, 7, 1)
-    add('head', (0,.146,.146), (nose,.054,.063 if index != 5 else .094), skin, 7)
-    older = index in (0,3,5,7,8) or key in ('baba', 'dedo', 'boza')
-    lip = 'ad2756' if index in (6, 9) or 'lips' in extras else '9a514a'
-    add('head', (0,.076,.145), (.060 if index != 5 else .077,.021,.027), lip, 0, 1, small=True)
-    for side in (-1,1):
-        x = side * head_w*.45
-        eye_y = .197 + (.008 if index == 6 else 0)
-        add('head', (side*head_w*.94,.131,0), (.036,.061,.04), skin, 7, 1, small=True)
-        add('head', (x,eye_y,.125), (.038,.019,.022), 'efe4ce', 0, 1, small=True)
-        add('head', (x+side*.004,eye_y,.145), (.014,.017,.01), '553c32' if index != 6 else '476976', 0, 1, small=True)
-        add('head', (x+side*.006,eye_y+.005,.154), (.005,.006,.003), 'fff3dd', 0, 2, small=True)
-        add('head', (x,.224,.129), (.047,.013 if index in (6,9) else .018,.016), hair, 6, 1, angle=(0,0,side*(15 if older else 6)), small=True)
-        add('head', (side*.084,.12,.115), (.065,.049,.04), skin, 7, 2)
-        if index in (6,7,9):
-            add('head', (side*head_w*.98,.086,.016), (.021,.029,.019), 'dca752', 0, 1, small=True)
-
-    if not look and index not in (0,3,5,7,8):
-        add('head', (0,.28,-.029), (head_w*1.07,.098,.135), hair, 6)
-        if index in (1,6,9):
-            add('head', (-.05,.28,.063), (head_w*.72,.058,.093), hair, 6, angle=(0,0,-26))
-
-    if index in (0, 7):
-        kerchief = '6e5064' if index == 0 else '4f607c'
-        add('head', (0,.255,-.046), (head_w*1.14,.126,.147), kerchief, 3)
-        for side in (-1,1):
-            add('head', (side*.128,.135,-.028), (.069,.137,.119), kerchief, 3, angle=(0,0,-side*14))
-        add('head', (0,-.041,.082), (.107,.044,.078), kerchief, 3, 1)
-        add('head', (-.054,.269,.081), (.075,.042,.068), hair, 6, 1)
-    if index == 0:
-        for side in (-1,1):
-            add('head', (side*.061,.193,.143), (.056,.03,.013), '593d46', 0, 1, small=True)
-            add('head', (side*.061,.193,.155), (.043,.021,.009), 'dab490', 0, 1, small=True)
-        add('hand1', (.065,-.19,.021), (.102,.159,.078), 'caae83', 1)
-        add('hand1', (.065,-.313,.035), (.106,.051,.081), 'b78b63', 1, 2)
-        add('hand1', (.06,-.079,.032), (.071,.042,.03), 'a27b60', 1, 2)
-    elif index == 1:
-        add('torso', (0,.333,.131), (.108,.172,.019), trim, 1)
-        add('torso', (0,.31,.154), (.029,.148,.013), 'a63850', 5)
-        for side in (-1,1):
-            add('torso', (side*.104,.393,.143), (.044,.147,.027), '314961', 1, 1, angle=(0,0,side*21))
-        add('hand1', (.042,-.185,.01), (.06,.153,.185), '794b3b', 2)
-        add('hand1', (.102,-.119,.012), (.011,.04,.043), 'cf9856', 0, 2, small=True)
-    elif index == 2:
-        add('torso', (0,.501,.032), (.205,.055,.136), trim, 2)
-        add('scarf', (.084,-.118,.019), (.071,.19,.042), trim, 2, angle=(0,0,-10))
-        for j in range(2):
-            add('scarf', (.07,-.226-j*.044,.049), (.062,.014,.021), '25242b', 0, 1, small=True)
-        add('head', (0,.283,0), (.164,.085,.151), '242731', 2)
-        add('head', (0,.257,.092), (.137,.018,.135), '272933', 0)
-    elif index == 3:
-        add('head', (0,.295,-.013), (.178,.081,.155), trim, 1)
-        for j in (-1,0,1):
-            add('head', (j*.066,.348,-.021), (.083,.073,.133), trim, 1, 1)
-        add('torso', (0,.248,.132), (.184,.195,.03), trim, 1)
-        add('pelvis', (0,-.117,.123), (.197,.196,.048), trim, 1)
-        add('torso', (0,.20,.163), (.107,.054,.015), 'd4be9e', 1, 2)
-        add('carry', (0,0,.091), (.224,.028,.211), '544751', 0)
-        add('carry', (0,.021,.091), (.201,.035,.184), 'c68744', 5)
-        for j in range(4):
-            a = math.tau * j/4
-            add('carry', (.113*math.cos(a),.047,.091+.105*math.sin(a)), (.065,.018,.055), 'e5a451', 5, 1, small=True)
-    elif index == 4:
-        add('torso', (0,.292,-.195), (.226,.221,.162), trim, 1)
-        add('torso', (0,.325,-.301), (.202,.159,.051), 'd67a3c', 1, 1)
-        for side in (-1,1):
-            add('torso', (side*.132,.331,.126), (.027,.167,.029), '344e53', 1, angle=(0,0,side*9))
-        add('head', (0,.282,.001), (.149,.079,.144), top, 1)
-        add('head', (0,.257,.098), (.131,.017,.104), trim, 1)
-    elif index == 5:
-        for side in (-1,1):
-            add('head', (side*.159,.211,-.047), (.066,.123,.094), hair, 6)
-            add('head', (side*.061,.111,.172), (.094,.047,.043), hair, 6, angle=(0,0,-side*20))
-        add('torso', (0,.489,.056), (.139,.048,.107), trim, 2, 1)
-    elif index == 6:
-        for side in (-1,1):
-            add('hair'+str(side), (side*.139,-.064,-.036), (.103,.224,.126), hair, 6, angle=(6,0,side*13))
-            add('hair'+str(side), (side*.18,-.101,.035), (.046,.167,.049), 'f4cc64', 6, 2, angle=(0,0,side*19))
-            add('torso', (side*.099,.393,.119), (.023,.124,.019), trim, 5, 1, angle=(0,0,side*9), small=True)
-        add('hand1', (.017,-.097,.046), (.025,.097,.027), '252330', 0, angle=(12,0,0), small=True)
-        add('hand1', (.017,-.186,.07), (.053,.049,.049), '878394', 1, small=True)
-        add('pelvis', (.124,-.083,.075), (.122,.035,.072), trim, 5, 2, angle=(0,0,20))
-    elif index == 7:
-        for side in (-1,1):
-            add('torso', (side*.114,.274,.127), (.074,.198,.042), '76618a', 2, angle=(0,0,side*15))
-        add('torso', (0,.409,.149), (.036,.032,.015), 'd1a055', 0, 1, small=True)
-        add('hand1', (.054,-.168,.008), (.103,.132,.082), '714955', 2)
-        add('hand1', (.054,-.112,.073), (.098,.053,.019), '95656d', 1, 1)
-        add('hand1', (.056,-.143,.087), (.025,.02,.013), 'cc9a55', 0, 2, small=True)
-    elif index == 8:
-        add('head', (0,.279,-.016), (.193,.118,.169), 'd9a231', 0)
-        add('head', (0,.251,.038), (.203,.024,.194), 'f2bd43', 0)
-        add('head', (0,.348,-.01), (.036,.069,.13), 'ecc14c', 0, 1)
-        add('head', (0,.044,.075), (.122,.077,.075), '8e6754', 6, 1)
-        add('torso', (0,.215,.138), (.166,.171,.043), trim, 4)
-        add('torso', (0,.24,.174), (.085,.053,.019), '486d87', 4, 1)
-        for side in (-1,1):
-            add('torso', (side*.131,.414,.123), (.045,.127,.025), trim, 4, angle=(0,0,side*11))
-            add('torso', (side*.118,.317,.168), (.018,.02,.011), 'b38f55', 0, 1, small=True)
-    elif index == 9:
-        add('head', (0,.351,-.079), (.091,.071,.092), hair, 6)
-        add('hair1', (.044,-.098,-.103), (.102,.191,.091), hair, 6, angle=(13,0,18))
-        add('hair1', (.073,-.139,-.14), (.058,.13,.055), '563929', 6, 2, angle=(16,0,22))
-        add('hand1', (.049,-.099,.014), (.043,.104,.042), '36303f', 1, small=True)
-        add('hand1', (.049,-.015,.01), (.043,.026,.04), '5e5364', 0, 1, small=True)
-        add('fore-1', (0,-.2,0), (.064,.025,.068), '272331', 0, 1, small=True)
-
-    if look:
-        _hero_details(add, garment, key, look.hair, outfit, extras, top, trim, hair, head_w)
-        _npc_extras(add, look, head_w, scale_)
-
-    grouped = {}
-    for bone in dict.fromkeys(part[0] for part in parts):
-        chunks = [part for part in parts if part[0] == bone]
-        grouped[bone] = tuple(np.concatenate(rows) for rows in zip(*[
-            (p, n, uv, np.tile(color, (len(p),1))) for _, p, n, uv, color in chunks]))
-    if not rigid_body:
-        grouped['_skin'] = skinned
-    return grouped
-
-
-def _npc_extras(add, look, hw, scale_):
-    """Hats and carried / worn props of the street NPC roles (npcart): old metre boxes become rounded columns."""
-    f = .88 * scale_
-
-    def crate(bone, center, half, color):
-        hx, hy, hz = half
-        add(bone, center, (0, 0, 0), color, 1, profile=[(-hy, 0, 0), (-hy*.96, hx, hz), (hy*.96, hx, hz), (hy, 0, 0)])
-
-    if look.hat:
-        kind, col = look.hat
-        if kind == 'cap':
-            add('head', (0,.289,-.02), (hw*1.08,.069,.141), col, 1)
-            add('head', (0,.262,.09), (.121,.017,.128), col, 1)
-        elif kind == 'helmet':
-            add('head', (0,.285,-.01), (hw*1.14,.095,.152), col, 1)
-        elif kind == 'brim':
-            add('head', (0,.268,0), (.27,.012,.27), col, 1)
-            add('head', (0,.29,0), (hw,.06,.14), col, 1)
-        elif kind == 'beanie':
-            add('head', (0,.285,-.02), (hw*1.1,.088,.142), col, 1)
-        elif kind == 'tall':
-            add('head', (0,.40,0), (.1,.13,.1), col, 1)
-        elif kind == 'band':
-            add('head', (0,.268,0), (hw*1.1,.016,.146), col, 1)
-        elif kind == 'flat':
-            add('head', (0,.285,-.02), (hw*1.12,.04,.15), col, 1)
-            add('head', (0,.272,.09), (.12,.014,.1), col, 1)
-    for x, y, z, sx, sy, sz, c in look.boxes:
-        crate('torso', (z/f, (y + sy/2)/f - .961, x/f), (sz/2/f, sy/2/f, sx/2/f), c)
-    for bone, items in (('hand1', look.held), ('hand-1', look.held_l)):
-        for sx, sy, sz, c in items:
-            crate(bone, (0, -.13, .04), (sz/2/f, sy/2/f, sx/2/f), c)
-
-
-def _hero_details(add, garment, key, style, outfit, extras, top, trim, hair, head_w):
-    if style in ('baker', 'beret', 'flatcap', 'police', 'reversecap'):
-        hat = {'baker': 'e6dbca', 'police': top, 'flatcap': '514638', 'beret': '535237', 'reversecap': trim}[style]
-        add('head', (0,.289,-.028), (head_w*1.08,.09 if style == 'baker' else .069,.141), hat, 1)
-        if style != 'baker':
-            add('head', (0,.262,-.098 if style == 'reversecap' else .076), (.121,.017,.128), hat, 1)
-    elif style in ('scarf', 'hood'):
-        material = 3 if style == 'scarf' else 2
-        add('head', (0,.254,-.049), (head_w*1.14,.135,.144), trim if style == 'scarf' else top, material)
-        for side in (-1,1):
-            add('head', (side*.128,.135,-.03), (.065,.129,.102), trim if style == 'scarf' else top, material)
-    else:
-        add('head', (0,.28,-.034), (head_w*1.06,.093,.136), hair, 6)
-        if style in ('quiff', 'messy', 'bunlong'):
-            add('head', (-.039,.31,.064), (head_w*.85,.063,.092), hair, 6, angle=(0,0,-26))
-        if style in ('bun', 'bunlong'):
-            add('head', (-.031,.363,-.058), (.10,.077,.093), hair, 6)
-        if style in ('long', 'bunlong'):
-            for side in (-1,1):
-                add('hair'+str(side), (side*.134,-.096,-.036), (.077,.226,.115), hair, 6, angle=(4,0,side*13))
-
-    if outfit in ('coat', 'apron'):
-        color = top if outfit == 'coat' else trim
-        garment(-.38,.03,(.205,.185,.172),(.133,.146,.125),color,1,'pelvis',minimum=0)
-        add('torso', (0,.23,.141), (.137,.183,.025), trim, 1)
-    elif outfit in ('cardigan', 'vest', 'jacket'):
-        add('torso', (0,.297,.124), (.105,.185,.031), trim, 2)
-        for side in (-1,1):
-            add('torso', (side*.102,.365,.142), (.046,.119,.023), top, 1, 1, angle=(0,0,side*16))
-    elif outfit == 'puffer':
-        for y in (.15,.27,.39):
-            add('torso', (0,y,.006), (.176,.092,.145), top, 2)
-    elif outfit == 'uniform':
-        add('pelvis', (0,.048,.03), (.224,.032,.132), '2f2d2b', 1)
-        if key.lower() == 'pandur':
-            add('torso', (0,.307,.136), (.212,.205,.048), '202b3d', 2)
-            add('torso', (0,.357,.166), (.142,.096,.018), '354b66', 1)
-            add('torso', (0,.318,.177), (.009,.155,.008), '718096', 1)
-            for side in (-1,1):
-                add('torso', (side*.073,.270,.168), (.052,.068,.018), '405772', 1)
-                add('torso', (side*.142,.423,.012), (.048,.075,.132), '26384f', 1)
-                add('torso', (side*.145,.102,.127), (.062,.070,.040), '202b3d', 1)
-        else:
-            for side in (-1,1):
-                add('torso', (side*.099,.320,.137), (.059,.052,.022), trim, 1)
-
-    if 'backpack' in extras:
-        add('torso', (0,.274,-.175), (.166,.212,.136), '4e4b3d' if key == 'vojnik' else '302d32', 1)
-        for side in (-1,1):
-            add('torso', (side*.113,.331,.126), (.022,.158,.024), '434139', 1)
-    if 'scarf' in extras:
-        add('torso', (0,.509,.048), (.190,.056,.134), trim, 2)
-        add('scarf', (.065,-.115,.012), (.069,.160,.030), trim, 2)
-        add('scarf', (.055,-.218,.030), (.065,.019,.026), 'e5cebb', 1)
-    if 'partyhat' in extras:
-        garment(.305,.515,(.068,.049,.015),(.067,.048,.015),'b8473b',5,'head',(-.037,0,-.04))
-    if 'chain' in extras or 'pearls' in extras or 'stethoscope' in extras:
-        for side in (-1,1):
-            add('torso', (side*.055,.41,.148), (.018,.09,.015), 'd5ae58' if 'chain' in extras else 'ddd5c6' if 'pearls' in extras else '353439', 0,
-                angle=(0,0,side*-24), small=True)
-    if 'tie' in extras:
-        add('torso', (0,.336,.169), (.021,.119,.011), '3d3936', 1)
-    if 'badge' in extras:
-        add('torso', (-.100,.392,.157), (.032,.036,.013), 'd7b35f', 0, small=True)
-        add('head', (0,.304,.100), (.025,.027,.013), 'd7b35f', 0, small=True)
-    if 'moustache' in extras or 'stubble' in extras:
-        for side in (-1,1):
-            add('head', (side*.041,.110 if 'moustache' in extras else .057,.150), (.064,.027,.027), hair, 6,
-                angle=(0,0,side*-16), small=True)
-    if 'glasses' in extras or 'shades' in extras or 'headphones' in extras:
-        for side in (-1,1):
-            if 'headphones' in extras:
-                add('head', (side*.166,.156,-.016), (.036,.065,.065), '29272c', 0)
-            else:
-                add('head', (side*.065,.195,.144), (.059,.033,.022), '332936' if 'shades' in extras else '805b46', 0, small=True)
-                if 'glasses' in extras:
-                    add('head', (side*.065,.195,.159), (.046,.024,.012), 'cba181', 0, small=True)
-
-    props = {
-        'snack': ((.064,.064,.044), 'd29b57'), 'phone': ((.045,.079,.020), '5b4c59'),
-        'paper': ((.096,.135,.028), 'd9c9aa'), 'notebook': ((.095,.110,.035), '4b4d61'),
-        'marketbag': ((.086,.157,.071), 'd9d0bb'), 'jug': ((.078,.116,.077), 'a7653d'),
-        'shaker': ((.049,.105,.051), '393842'), 'handbag': ((.105,.115,.067), '806046'),
-        'cherries': ((.048,.041,.045), 'a33141'), 'flowers': ((.060,.066,.050), 'cbbb75'),
-    }
-    for prop in extras:
-        if prop in props:
-            radii, color = props[prop]
-            add('hand1', (.029,-.139,.031), radii, color, 1)
-    if 'cane' in extras:
-        add('hand1', (.052,-.349,.067), (.021,.30,.022), '96673d', 1)
-    if 'selfie' in extras:
-        add('hand1', (.035,-.207,.043), (.016,.180,.016), '31333a', 0, small=True)
-        add('hand1', (.035,-.370,.043), (.070,.042,.023), '353741', 0, small=True)
-    if 'tray' in extras:
-        add('carry', (0,.007,.088), (.205,.023,.187), '57505a')
-        add('carry', (0,.029,.088), (.186,.027,.169), 'c68a4c', 5)
-
-
 def _arm_basis(down):
     side = unit(np.cross((0., 0., 1.), down))
     if np.linalg.norm(side) < .01:
@@ -654,11 +306,6 @@ def _crawl_pose(index, step, dive=False):
         bone('hair'+tag, 'head', (0, .224, -.04))
     bone('carry', 'torso', (0, .22, -.28), 0)
     return transforms
-
-
-@lru_cache(maxsize=64)
-def _rest(index):
-    return _pose(index, 3, 12)
 
 
 def _pose(index, tier, frame):
@@ -984,9 +631,8 @@ def _pose(index, tier, frame):
     return transforms
 
 
-_KEY_LIGHT = unit(np.array((-.54,.72,.62), np.float32))
-_FILL_LIGHT = unit(np.array((.62,.32,-.62), np.float32))
 _SKIN = np.array(((236,190,160), (200,150,110), (150,105,80), (240,205,180)))
+_TOP_SHIFT = ((0,0,0), (-8,9,12), (13,-5,-10))
 
 
 def mesh(arch, tone, frame, skin, tier, with_normals=False):
@@ -1008,73 +654,8 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
                   or GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8
                   or GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8
                   or RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8)
-    key = _CAST[index][0]
-    if arch >= 100 and key in heromesh.HAND:
-        return heromesh.mesh(key, bones, frame, tier, scalar, tone, is_walk_fr, is_run_fr, with_normals)
-    points, uvs, colors, soles = [], [], [], []
-    directions = []
-    top = np.array(rgb(_PALETTES[index][0]))
-    complexion = np.array(rgb(_PALETTES[index][-1]))
-    for name, part in sculpt(index, tier - 1, False).items():
-        if name == '_skin':
-            p, ns = herobody.pose(part, bones, _rest(index))
-            vertices, normals, uv, base = p, ns, part[2], part[3]
-        else:
-            vertices, normals, uv, base = part
-            turn, shift = bones[name]
-            p = vertices @ turn.T + shift
-            ns = normals @ turn.T
-        points.append(p)
-        if with_normals:
-            directions.append(ns)
-        if name.startswith('foot'):
-            soles.append(p[:, 1].min())
-        shade = .65 + .36*np.maximum(0., ns @ _KEY_LIGHT) + .13*np.maximum(0., ns @ _FILL_LIGHT)
-        if arch < 100 and (tone or skin):
-            base = base.copy()
-            base[(base == complexion).all(axis=1)] += (_SKIN[skin % 4] - _SKIN[0]) // 2
-            base[(base == top).all(axis=1)] += ((0,0,0), (-8,9,12), (13,-5,-10))[tone % 3]
-        colors.append(np.clip(base * shade[:, None] + 8, 0, 255))
-        uvs.append(uv)
-
-    ground = min(soles) if frame not in (13, 14, 16, 17, 70, 71, 440, 441, 442, 443) and not 60 <= frame <= 67 else 0.
-    # Cap upward sole-grounding during run/walk so peak-stride flight keeps the torso steady instead of bobbing down
-    if is_run_fr:
-        ground = min(ground, 0.08)
-    elif is_walk_fr:
-        ground = min(ground, 0.10)
-    if crawl or 48 <= frame <= 55:
-        ground = min(float(p[:, 1].min()) for p in points)
-
-    def game_space(p):
-        p = p[:, (2, 1, 0)].copy()
-        p[:, 2] *= -1
-        p[:, 1] -= ground
-        p *= scalar
-        if frame == 2:
-            p[:, 0], p[:, 1] = -p[:, 1].copy(), p[:, 0].copy() + .18
-        return p
-
-    grip = None
-    need_umb_grip = is_umbrella_frame(frame)
-    if arch >= 100 or vehicles.PED_IDS[arch] == 'Rabotnik' or need_umb_grip:
-        r, wrist = bones['hand-1']
-        _, elbow = bones['fore-1']
-        rl_, wrist_l = bones['hand1']
-        hand, start, hand_l = game_space(np.array((wrist + r @ (0, -.04, .017), elbow, wrist_l + rl_ @ (0, -.04, .017))))
-        grip = (tuple(float(v) for v in hand),
-                math.atan2(hand[0] - start[0], start[1] - hand[1]),
-                tuple(float(v) for v in hand_l))
-    pos = game_space(np.concatenate(points)).astype(np.float32, copy=False)
-    rgba = np.full((len(pos), 4), 255, np.uint8)
-    rgba[:, :3] = np.concatenate(colors)
-    arrays = (pos, np.concatenate(uvs).astype(np.float32, copy=False), rgba)
-    if with_normals:
-        normal = np.concatenate(directions)[:, (2,1,0)].copy()
-        normal[:,2] *= -1
-        if frame == 2:
-            normal[:,0], normal[:,1] = -normal[:,1].copy(), normal[:,0].copy()
-        arrays += (normal.astype(np.float32),)
-    return arrays, grip
-
-
+    key, tint = _CAST[index][0], None
+    if arch < 100:                                         # tone = shade of the clothes, not what the hands hold
+        tint = {'Top': _TOP_SHIFT[tone % 3], **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), (_SKIN[skin % 4] - _SKIN[0]) // 2)}
+    arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint)
+    return arrays, grip if arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None

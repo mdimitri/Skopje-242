@@ -1,6 +1,6 @@
-"""Contact sheets of the heroes that have their own skinned model, in the game's poses with the game's weapons, umbrella and two-wheelers.
+"""Contact sheets of the heroes and street roles (their skinned models), in the game's poses with the game's weapons, umbrella and two-wheelers.
 
-Usage: xvfb-run -a python3 tools/shot_hero_models.py <output directory> [hero ...] [--sheet name] [--tier 1|2|3]
+Usage: xvfb-run -a python3 tools/shot_hero_models.py <output directory> [name ...] [--sheet name] [--tier 1|2|3]
 """
 import argparse
 import math
@@ -31,6 +31,7 @@ SHEETS = {
     'melee': [(12, 'bat'), *[(k, 'bat') for k in (60, 62, 64, 66, 67)], (12, 'machete'), *[(C.SLASH_BASE + k, 'machete') for k in (0, 3, 6)], (C.SNIP_BASE, 'cutters'), (C.SNIP_BASE + 2, 'cutters')],
     'fists': [*[(C.PUNCH_BASE + k, 'knuckles') for k in range(4)], *[(C.KICK_BASE + k, None) for k in range(4)], (C.WALK_BASE + 4, 'chain'), (C.RUN_BASE + 4, 'machete'), (4, None), (5, None)],
     'umbrella': [(C.UMB_IDLE, 'umbrella'), *[(C.UMB_WALK_BASE + k, 'umbrella') for k in (0, 4, 8, 12)], *[(C.UMB_RUN_BASE + k, 'umbrella') for k in (0, 4, 8, 12)], (C.UMB_JUMP, 'umbrella')],
+    'street': [(12, None), (0, None), (C.WALK_BASE + 4, None), (C.RUN_BASE + 4, None), (13, None), (3, None), (4, None), (C.CPR_BASE, None), (88, None), (2, None), (C.UMB_WALK_BASE + 4, 'umbrella')],
     'ride': [(13 if name != 'kick' else 12, k) for name, k in bikes.items()],
 }
 rl.set_trace_log_level(rl.LOG_WARNING)
@@ -53,14 +54,14 @@ class Stage:                                        # what Renderer._held needs
 
 target = rl.load_render_texture(W, H)
 for hero in a.heroes or heromesh.HAND:
-    arch = C._HERO_IDS[hero]
+    arch = C._HERO_IDS[hero] if hero in C._HERO_IDS else vehicles.PED_IDS.index(hero)
     for name, shots in SHEETS.items():
-        if a.sheet and a.sheet != name:
+        if (a.sheet and a.sheet != name) or (name == 'street') != (arch < 100):
             continue
         sheet = Image.new('RGB', (W * len(shots), H * 2))
         for col, (frame, thing) in enumerate(shots):
             ride = name == 'ride'
-            arrays, grip = gl3d.ped_visual(arch, (2 * (frame == 12) if ride else int(thing is not None)), frame, 0, a.tier)
+            arrays, grip = gl3d.ped_visual(arch, (2 * (frame == 12) if ride else int(thing is not None and arch >= 100)), frame, 0, a.tier)
             person = gl3d.make_model(*arrays)
             if a.tier > 1:
                 gl3d.set_texture(person, texture)
