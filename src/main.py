@@ -2125,7 +2125,7 @@ def main():
         Smoothed so shifts glide; every car has its own base pitch; an electric motor just whines up."""
         base = 1.0 + ((car_seed(b) // 7) % 13 - 6) * 0.012
         if nm == "engine_ev":
-            tgt = 0.6 + 1.5 * fr
+            return base
         else:
             heavy = nm in HEAVY_ENGINES
             vmax = vehicles.PERF[b.kind][0] * 3.6
@@ -2234,7 +2234,7 @@ def main():
         wt = {ENG_LAYERS[j_][0]: math.cos(w * 1.5708), ENG_LAYERS[j_ + 1][0]: math.sin(w * 1.5708)}
         vol = min(1.0, vol * (0.95 + 0.4 * min(1.6, max(0.0, st - 0.75) / 2.55) ** 0.8)) * size     # idle +50%, top revs a bit louder, smooth in between, never past full scale                        # louder as the revs climb
         loud = vehicles.ENGINE_VOLUME
-        if car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)):
+        if prof != "engine_ev" and car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)):
             night = sim.clock.dark > vehicles.NIGHT                  # the night runs with an open exhaust
             loud *= vehicles.STRIPED_NIGHT_VOLUME if night else vehicles.STRIPED_VOLUME
             if night:
@@ -2244,9 +2244,18 @@ def main():
         targets = ((prof, vol * (1.0 - mix), st),) + (((alt, vol * mix, st * 0.85),) if alt and mix > 0.01 and alt != prof else ())
         for nm, v_, p_ in targets:
             if nm == "engine_ev":
-                key_ = pre + nm
-                now_on.add(key_)
-                aud.loop(key_, v_, p_, bus_, pan, seed, loud)
+                kmh_ = (getattr(car, "speed", getattr(car, "v", 0.0)) * 3.6) if car is not None else 0.0
+                rev_ = car is not None and hasattr(car, "vx") and (car.vx * math.cos(car.h) + car.vy * math.sin(car.h)) < -0.25
+                is_car_ = car is None or car.kind not in vehicles.BIKES
+                av_, ap_, mv_, mp_ = engine_synth.ev_mix(kmh_, rev_, is_car_)
+                if av_ > 0.005:
+                    akey_ = pre + ("engine_ev_avas_rev" if rev_ else "engine_ev_avas")
+                    now_on.add(akey_)
+                    aud.loop(akey_, v_ * av_ * 0.78, ap_ * p_, bus_, pan, seed, loud)
+                if mv_ > 0.005:
+                    mkey_ = pre + "engine_ev"
+                    now_on.add(mkey_)
+                    aud.loop(mkey_, v_ * mv_ * 0.85, mp_ * p_, bus_, pan, seed, loud)
             else:
                 for sfx_, m_ in ENG_LAYERS:
                     lv = v_ * wt.get(sfx_, 0.0)

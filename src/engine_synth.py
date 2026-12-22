@@ -169,3 +169,130 @@ def stall(kind="i4", dur=2.4, seed=11):
     drop = 0.15 + 0.5 * np.clip(t / 1.6, 0, 1)
     x = render(kind, np.maximum(rate, 2.0), n, seed, False, False, drop) * np.clip(1 - t / 1.9, 0, 1)
     return (x / (np.abs(x).max() + 1e-9) * 0.6).astype(np.float32)
+
+
+def _triangle(phase):
+    """Band-softened periodic triangle wave from phase in radians."""
+    return (2.0 / np.pi) * np.arcsin(np.sin(phase))
+
+
+def _fft_biquad_mag(freqs, fc, q, mode):
+    """Smooth magnitude response for circular FFT filtering ('lp' or 'bp')."""
+    f = np.maximum(freqs, 1e-3)
+    w = f / max(fc, 1.0)
+    if mode == "lp":
+        return 1.0 / np.sqrt((1.0 - w * w) ** 2 + (w / q) ** 2)
+    return (w / q) / np.sqrt((1.0 - w * w) ** 2 + (w / q) ** 2)
+
+
+def ev_avas_loop(reverse=False, dur=2.0, seed=41):
+    """EU AVAS (UN R138) seamless circular loop using the VW ID-style Euro Hum profile.
+    All partials and LFOs complete exact integer cycles over `dur` so it wraps without a click."""
+    n = int(SR * dur)
+    t = np.arange(n, dtype=np.float64) / SR
+    rng = np.random.default_rng(seed + (1 if reverse else 0))
+    step = 1.0 / dur
+    rev = 0.92 if reverse else 1.0
+
+    # VW ID-style warm detuned fifth/octave Euro Hum partials
+    partials = (
+        (185.0, "tri", 0.34),
+        (187.0, "sin", 0.24),
+        (277.5, "sin", 0.22),
+        (370.0, "sin", 0.14),
+        (555.0, "sin", 0.09),
+        (740.0, "sin", 0.045),
+    )
+    lfo_rate = round(0.5 / step) * step          # 0.5 Hz -> exact 1 cycle per 2 s
+    lfo_phase_mod = -(2.2 / lfo_rate) * np.cos(2.0 * np.pi * lfo_rate * t)
+
+    x = np.zeros(n, dtype=np.float64)
+    for i, (freq, shape, gain) in enumerate(partials):
+        f = round((freq * rev) / step) * step
+        ph = 2.0 * np.pi * f * t + (lfo_phase_mod if i > 0 else 0.0)
+        x += (_triangle(ph) if shape == "tri" else np.sin(ph)) * gain
+
+    if reverse:
+        f_rev = round(640.0 / step) * step
+        rev_lfo = round(1.5 / step) * step
+        x += np.sin(2.0 * np.pi * f_rev * t) * (0.5 + 0.45 * np.sin(2.0 * np.pi * rev_lfo * t)) * 0.14
+
+    # Bandpass-filtered pink noise bed (680 Hz, Q=2.0), circular in frequency domain
+    freqs = np.fft.rfftfreq(n, 1.0 / SR)
+    pink = np.fft.rfft(rng.standard_normal(n)) / np.sqrt(np.maximum(freqs, 20.0))
+    pink[0] = 0.0
+    bp = _fft_biquad_mag(freqs, 680.0, 2.0, "bp")
+    nz = np.fft.irfft(pink * bp, n)
+    nz = nz / (np.abs(nz).max() + 1e-9) * 0.09
+    x = x + nz
+
+    # Lowpass tone filter at 2600 Hz (circular)
+    lp = _fft_biquad_mag(freqs, 2600.0, 0.7, "lp")
+    y = np.fft.irfft(np.fft.rfft(x) * lp, n)
+    return (y / (np.abs(y).max() + 1e-9) * 0.55).astype(np.float32)
+
+
+def ev_motor_loop(dur=2.0, seed=43):
+    """Realistic electric car motor loop (helical reduction gear + inverter whine, no wind noise).
+    Synthesised at a 60 km/h reference so pitch 0.65..2.2 spans 30..160 km/h cleanly."""
+    n = int(SR * dur)
+    t = np.arange(n, dtype=np.float64) / SR
+    step = 1.0 / dur
+    freqs = np.fft.rfftfreq(n, 1.0 / SR)
+
+    # Single-speed helical reduction gear / stator whir (reference 60 km/h: ~370 Hz)
+    f_stator = round(370.0 / step) * step
+    f_stator2 = round(741.0 / step) * step
+    whir = _triangle(2.0 * np.pi * f_stator * t) * 0.24 + np.sin(2.0 * np.pi * f_stator2 * t) * 0.14
+    whir = np.fft.irfft(np.fft.rfft(whir) * _fft_biquad_mag(freqs, 540.0, 1.6, "bp"), n)
+
+    # Permanent-magnet motor / inverter whine (reference 60 km/h: ~1840 Hz + 2760 Hz)
+    f_inv = round(1840.0 / step) * step
+    f_inv2 = round(2760.0 / step) * step
+    inv = np.sin(2.0 * np.pi * f_inv * t) * 0.11 + _triangle(2.0 * np.pi * f_inv2 * t) * 0.045
+    inv = np.fft.irfft(np.fft.rfft(inv) * _fft_biquad_mag(freqs, 3000.0, 0.8, "lp"), n)
+
+    y = whir + inv
+    return (y / (np.abs(y).max() + 1e-9) * 0.50).astype(np.float32)
+
+
+def ev_mix(kmh, reversing=False, is_car=True):
+    """Return (avas_vol, avas_pitch, motor_vol, motor_pitch) for an electric vehicle at `kmh`.
+    Cars use EU AVAS (0-20 km/h with +30% low-speed fade-in, fading out by 30 km/h) handing off
+    to the electric motor after 30 km/h; electric bikes/scooters use the motor layer only."""
+    if not is_car:
+        if kmh <= 0.5:
+            return 0.0, 1.0, 0.0, 0.55
+        u = min(1.0, kmh / 40.0)
+        return 0.0, 1.0, 0.25 + 0.75 * u, 0.55 + 1.15 * u
+
+    if reversing:
+        clamped = min(kmh, 20.0)
+        avas_vol = min(1.0, (0.55 + 0.35 * (clamped / 20.0)) * 1.30)
+        avas_pitch = 1.025 ** clamped
+        motor_vol = min(0.20, (clamped / 20.0) * 0.20)
+        motor_pitch = 0.45 + 0.011 * clamped
+        return avas_vol, avas_pitch, motor_vol, motor_pitch
+
+    # Forward Drive (D): AVAS 0-20 km/h (+30% low-speed fade-in), fade-out 20-30 km/h
+    if kmh <= 0.2:
+        avas_vol = 0.14 * 1.30
+    elif kmh <= 20.0:
+        avas_vol = min(1.0, (0.32 + 0.68 * (kmh / 20.0)) * 1.30)
+    elif kmh < 30.0:
+        avas_vol = 1.0 - (kmh - 20.0) / 10.0
+    else:
+        avas_vol = 0.0
+    avas_pitch = 1.025 ** min(kmh, 30.0)
+
+    # Electric motor fades in gently 18-30 km/h and overpowers AVAS after 30 km/h
+    if kmh <= 18.0:
+        motor_vol = 0.0
+    elif kmh < 30.0:
+        t = (kmh - 18.0) / 12.0
+        motor_vol = t * t * 0.42
+    else:
+        t = min(1.0, (kmh - 30.0) / 70.0)
+        motor_vol = 0.42 + 0.58 * (t ** 0.78)
+    motor_pitch = min(2.4, 0.30 + 0.0117 * kmh)
+    return avas_vol, avas_pitch, motor_vol, motor_pitch

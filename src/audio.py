@@ -122,8 +122,9 @@ def build():
     for i_, k_ in enumerate(engine_synth.PROFILES):                          # one low-rev and one high-rev layer per engine character (see engine_synth.py)
         for j_, (sfx_, mult_) in enumerate(engine_synth.LAYERS):
             S["engine_" + k_ + sfx_] = engine_synth.loop(k_, mult_, 1.6, i_ + 10 * j_)
-    ev = np.sin(2 * np.pi * 400 * t) * 0.6 + np.sin(2 * np.pi * 800 * t) * 0.25 + np.sin(2 * np.pi * 1200 * t) * 0.1
-    S["engine_ev"] = ev / np.abs(ev).max() * 0.35                           # electric whine: Tesla
+    S["engine_ev"] = engine_synth.ev_motor_loop()                           # electric motor (reduction gear + inverter whine)
+    S["engine_ev_avas"] = engine_synth.ev_avas_loop(reverse=False)          # EU AVAS (VW ID profile) for electric cars
+    S["engine_ev_avas_rev"] = engine_synth.ev_avas_loop(reverse=True)       # EU AVAS reverse pulse for electric cars
     S["engine"] = S["engine_i4"]
     t2 = _t(2.0)                                                            # helicopter: 18 Hz blade slap over turbine whine (2 s, loops clean)
     ph = (t2 * 18.0) % 1.0
@@ -482,13 +483,14 @@ def _loopify(x, fade=0.25):
 LOOP_KEYS = frozenset(k_ for k_ in ("siren_police", "siren_amb", "siren_fire", "siren", "screech", "spray", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind",
                                     "tyre_roll_asphalt", "tyre_gravel", "fire_crackle", "jackhammer", "concrete_mixer", "street_lamp_buzz", "power_transformer_hum", "neon_buzz",
                                     "car_alarm", "engine_misfire", "engine_knock", "ai_engine_misfire", "ai_engine_knock", "rotor")) | frozenset(
-    p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) | {"engine"}
+    p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) | {
+    "engine", "engine_ev_avas", "engine_ev_avas_rev", "ai_engine_ev_avas", "ai_engine_ev_avas_rev"}
 
 ENGINE_STREAMS = frozenset(n_ for n_ in LOOP_KEYS if "engine_" in n_ and "misfire" not in n_ and "knock" not in n_)
 
 
 class Audio:
-    LOOPS = tuple(p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) + ("engine_misfire", "engine_knock", "ai_engine_misfire", "siren_police", "siren_amb",
+    LOOPS = tuple(p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) + ("engine_ev_avas", "engine_ev_avas_rev", "ai_engine_ev_avas", "ai_engine_ev_avas_rev", "engine_misfire", "engine_knock", "ai_engine_misfire", "siren_police", "siren_amb",
              "siren_fire", "screech", "spray", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind", "rotor")
 
     CACHE_MB = 300                                      # decoded library sounds kept in memory (least recently used go first)
