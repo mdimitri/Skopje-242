@@ -360,6 +360,10 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
           if renderer_v2.ENABLED else []),
         (6, Row("slider", "Зум на кабина", "cockpit_zoom", lo=0.5, hi=2.0, fmt=lambda v: f"{v:.2f}x", note="приближување на погледот од возачкото седиште (1.00x = основен широк агол)")),
         (6, Row("toggle", "Телепортирање на мапата", "debug", note="исклучено: на мапата се користи навигација (стрелка до целта)")),
+        (6, H("Осветлување и магла")),
+        (6, Row("slider", "Јачина на маглата", "haze_k", lo=0.0, hi=3.0, fmt=pct, note="0% = без магла, 100% = стандардно")),
+        (6, Row("slider", "Гама на маглата (растојание)", "haze_g", lo=0.2, hi=3.0, fmt=lambda v: f"{v:.2f}".replace(".", ","), note="1,00 = стандардно; под 1 се замаглува поблиску, над 1 само далеку")),
+        (6, Row("slider", "Амбиентална светлина", "ambient_k", lo=0.0, hi=3.0, fmt=xz, note="1,00x = стандардна јачина на амбиенталната светлина")),
     ]
     if settings_only:                    # opened from the title menu: only the options, and a way back
         return R + [(0, Row("action", BACK, "play"))]

@@ -39,6 +39,7 @@ uniform vec3 SUNCOL;
 uniform vec3 wetView;
 uniform vec3 wetSkyH;
 uniform vec4 hazeInfo;
+uniform vec3 hazeTune;
 uniform vec4 shd;
 float sunShadowGrass(vec3 p){
   if (shd.x <= 0.0) return 0.0;
@@ -117,11 +118,14 @@ void main(){
   vec3 beams=spotInfo.x>.0 ? spotLight(root,up) : vec3(0.);
   light *= 1.0 - sunShadow(root,up) * vec3(.46,.39,.25);
 #else
-  vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82);
+  float ak = hazeTune.y > 0.0 ? hazeTune.z : 1.0;
+  vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82) * ak;
   light *= 1.0 - sunShadowGrass(vertexPosition) * vec3(.46,.39,.25);
 #endif
+  float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
+  float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
   float air = max(0.0, length(vertexPosition - wetView) - 22.0);
-  float fog = clamp((1.0 - exp(-air * .00185)) * (1.0 - .68*dark), 0.0, .72);
+  float fog = clamp(pow(clamp(1.0 - exp(-air * .00185 * hk), 0.0, 1.0), hg) * (1.0 - .68*dark), 0.0, .72);
   mulColor = vertexColor.rgb * mix(.66, 1.12, tipK) * light * (1.0 - fog);
   vec3 glow = vec3(.22,.26,.10) * SUNCOL * tipK * (.24 + .50*back) * sun * (1.0 - .85*dark);
   addColor = mix(glow * light, wetSkyH * mix(.96,.65,dark), fog);

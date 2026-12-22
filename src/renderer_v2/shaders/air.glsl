@@ -1,17 +1,19 @@
 // Average exponential density over the entire sight line. The horizontal limit
 // is continuous and the result is symmetric when the camera and point swap.
 vec3 opticalDepth(vec3 p) {
+    float hk=hazeTune.y>0. ? hazeTune.x : 1.;
     float path=max(0.,length(p-wetView)-5.);
     vec2 h=max(vec2(0.),vec2(wetView.y,p.y)-8.)*.008;
     float delta=abs(h.y-h.x);
     float density=exp(-min(h.x,h.y))*(delta<.002 ? 1.-.5*delta : (1.-exp(-delta))/delta);
     vec3 clear=vec3(.00022,.00036,.00060)+vec3(.00046*density);
     vec3 aerosol=vec3(.00255,.00263,.00276)*hazeInfo.x*density;
-    return path*(clear*(1.-.58*hazeInfo.z)+aerosol+vec3(.00115*hazeInfo.y));
+    return path*(clear*(1.-.58*hazeInfo.z)+aerosol+vec3(.00115*hazeInfo.y))*hk;
 }
 
 float transmission(vec3 p) {
-    return exp(-opticalDepth(p).g);
+    float hg=hazeTune.y>0. ? hazeTune.y : 1.;
+    return 1.-pow(clamp(1.-exp(-opticalDepth(p).g),0.,1.),hg);
 }
 
 vec3 rainHaze(vec3 c, float dist) {
@@ -25,7 +27,9 @@ vec3 rainHaze(vec3 c, float dist) {
     air*=.91+.09*rayleigh;
     air=mix(air,wetSkyH,min(.65,hazeInfo.x*.54)*(1.-hazeInfo.z));
     air+=SUNCOL*(mie/(10.+mie))*.63*daylight;
-    return mix(air,c,exp(-opticalDepth(wp)));
+    float hg=hazeTune.y>0. ? hazeTune.y : 1.;
+    vec3 haze=pow(clamp(1.-exp(-opticalDepth(wp)),0.,1.),vec3(hg));
+    return mix(c,air,haze);
 }
 
 vec3 groundLight(vec3 c,vec3 geo,vec3 normal,float rough) {

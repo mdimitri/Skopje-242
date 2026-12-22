@@ -4233,7 +4233,7 @@ REFLECTION_TEX = None
 SHADOW_TEX = None               # packed-depth texture of the sun's view (set by sunshadow.py); models made later bind it to map 3
 _sun_shaders = []               # (shader, {uniform: location})
 _sun_state = {"L": SUN.copy(), "vp": np.eye(4), "shd": (0.0, 1.0 / 2048, 0.0)}
-_wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "haze": (0.0, 0.0, 0.0, 0.0), "view": (0.0, 30.0, 0.0), "skyZ": (0.36, 0.55, 0.82), "skyH": (0.76, 0.84, 0.92)}
+_wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "haze": (0.0, 0.0, 0.0, 0.0), "tune": (1.0, 1.0, 1.0), "view": (0.0, 30.0, 0.0), "skyZ": (0.36, 0.55, 0.82), "skyH": (0.76, 0.84, 0.92)}
 
 
 def _wet_push(sh, loc):
@@ -4249,6 +4249,8 @@ def _wet_push(sh, loc):
         rl.set_shader_value(sh, loc["wetInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["info"]]), rl.SHADER_UNIFORM_VEC4)
     if loc["hazeInfo"] >= 0:
         rl.set_shader_value(sh, loc["hazeInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["haze"]]), rl.SHADER_UNIFORM_VEC4)
+    if loc.get("hazeTune", -1) >= 0:
+        _put(sh, loc, "hazeTune", rl.SHADER_UNIFORM_VEC3, list(_wet_state.get("tune", (1.0, 1.0, 1.0))))
     for name, key in (("wetView", "view"), ("wetSkyZ", "skyZ"), ("wetSkyH", "skyH")):
         if loc[name] >= 0:
             rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
@@ -4374,7 +4376,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_push(sh, loc)
 
 
-def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0):
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0, haze_k=1.0, haze_g=1.0, ambient_k=1.0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
@@ -4394,15 +4396,19 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
         ov = min(1.0, wetness * 0.75 + rain * 0.25)
         zen = _mix(zen, _mix((0.38, 0.43, 0.50), (0.04, 0.06, 0.10), dark), ov * 0.65)
         hor = _mix(hor, _mix((0.58, 0.63, 0.68), (0.11, 0.14, 0.20), dark), ov * 0.65)
+    haze_k = max(0.0, float(haze_k))
+    haze_g = max(0.05, float(haze_g))
+    ambient_k = max(0.0, float(ambient_k))
     _wet_state["info"] = (float(wetness), float(rain), float(dark), float(t))
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
+    _wet_state["tune"] = (haze_k, haze_g, ambient_k)
     if renderer_v2.ENABLED:
         from lightmap import window_fraction
         from sunshadow import sky_fill
         cover = float(max(cloud,rain))
         mean = sum(hor)/3.
         _wet_state["ambient"] = tuple(1.+(c-mean)*mist*(1.-.65*cover) for c in hor)
-        _wet_state["layer"] = (float(t),cover,float(1.-dark),sky_fill(elevation,cover))
+        _wet_state["layer"] = (float(t),cover,float(1.-dark),max(1e-4,sky_fill(elevation,cover)*ambient_k))
         _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
@@ -4442,7 +4448,7 @@ def _sun_push(sh, loc, values):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4485,6 +4491,7 @@ uniform mat4 lightVP;
 uniform vec4 shd;       // x = shadow strength (0 = off), y = texel size, z = depth bias, w = unused
 uniform vec4 wetInfo;   // x = wetness (0..1), y = rain (0..1), z = dark (0..1), w = time
 uniform vec4 hazeInfo;  // x = smog (0..3), y = rain haze (0..1), z = dark (0..1), w = unused
+uniform vec3 hazeTune;  // x = haze strength (1), y = haze distance gamma (1), z = ambient multiplier (1)
 uniform vec3 wetView;   // camera world position
 uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
@@ -4671,7 +4678,8 @@ float ambK(){
   float e = SUNL.y;
   float f = mix(1.0, 0.5, smoothstep(-0.12, 0.02, e));
   f = mix(f, 0.75, smoothstep(0.08, 0.8, e));
-  return mix(f, 1.0, clamp(hazeInfo.z, 0.0, 1.0));              // at night SUNL is the moon: the night pass decides, nothing changes
+  float ak = hazeTune.y > 0.0 ? hazeTune.z : 1.0;
+  return mix(f, 1.0, clamp(hazeInfo.z, 0.0, 1.0)) * ak;          // at night SUNL is the moon: the night pass decides, nothing changes
 }
 vec3 shade(vec3 c, float s){                                  // shadow = lit by sky only: cool blue, deepening to violet and darker as the sun sinks
   float low = clamp(1.0 - SUNL.y * 2.2, 0.0, 1.0) * (1.0 - 0.8 * hazeInfo.z);
@@ -4793,24 +4801,27 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
 #ifndef SK242_V2
 // Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
 vec3 rainHaze(vec3 c, float dist) {
+  float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
+  float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
+  if (hk <= 0.0001) return c;
   // True 3D aerial perspective driven by live sky horizon colour, SUNCOL temperature, and dark factor
   {
     vec3 vd = normalize(wp - wetView);
     float dAir = max(0.0, dist - 22.0);
     float hFall = exp(-max(0.0, wp.y - 10.0) * 0.0040);
-    float fog = clamp((1.0 - exp(-dAir * 0.00185 * (0.45 + 0.55 * hFall))) * (1.0 - 0.68 * hazeInfo.z), 0.0, 0.76);
+    float fog = clamp(pow(clamp(1.0 - exp(-dAir * 0.00185 * hk * (0.45 + 0.55 * hFall)), 0.0, 1.0), hg) * (1.0 - 0.68 * hazeInfo.z), 0.0, 0.76);
     float sunAmt = pow(max(dot(vd, SUNL), 0.0), 4.0) * (1.0 - 0.85 * hazeInfo.z);
     vec3 airCol = mix(wetSkyH * mix(0.96, 0.65, hazeInfo.z), mix(wetSkyH, SUNCOL, 0.65), sunAmt * 0.75);
     c = mix(c, airCol, fog);
   }
   float d = max(0.0, dist - 22.0);
   if (hazeInfo.x > 0.01) {
-    float sf = clamp(1.0 - exp(-d * 0.0042 * hazeInfo.x), 0.0, 0.78);
+    float sf = clamp(pow(clamp(1.0 - exp(-d * 0.0042 * hk * hazeInfo.x), 0.0, 1.0), hg), 0.0, 0.78);
     vec3 scol = mix(vec3(0.59, 0.54, 0.44), vec3(0.14, 0.13, 0.16), hazeInfo.z);
     c = mix(c, scol, sf);
   }
   if (hazeInfo.y > 0.01) {
-    float rf = clamp(1.0 - exp(-max(0.0, dist - 28.0) * 0.0052 * hazeInfo.y), 0.0, 0.72);
+    float rf = clamp(pow(clamp(1.0 - exp(-max(0.0, dist - 28.0) * 0.0052 * hk * hazeInfo.y), 0.0, 1.0), hg), 0.0, 0.72);
     c = mix(c, wetSkyH * mix(0.92, 0.78, hazeInfo.z), rf);
   }
   return c;
