@@ -24,13 +24,15 @@ def anchor_cards(m, base, d, size, col, rnd, kind, n=2, shade=1.0, variant=None)
 def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, low=False):
     """Imperfect crown: limbs of uneven length and angle, a heavy side, gaps and bare limbs; sprites sit on tips AND along the limbs,
     so leaves reach down into the middle of the crown instead of only capping it."""
-    ns = 4; depth = lvl-2; top = np.array(top, float)
+    ns = 4; depth = 2; top = np.array(top, float)
     bias = unit([rnd.uniform(-1, 1), 0, rnd.uniform(-1, 1)]); bias_k = rnd.uniform(.05, .2)          # one side grows heavier
     def cl(p, f, d, size, shade, n=2):
         q = p+d*0                                           # (kept for readability)
         anchor_cards(m, q, d, size*rnd.uniform(.6, 1.3), col, rnd, kind, n, shade*rnd.uniform(.8, 1.0))
     def limb(p, d, ln, r, dp, bare):
-        ln *= rnd.uniform(.75, 1.25); e = p+d*ln; cyl(m, p, e, r, r*.6, ns, bark)
+        ln *= rnd.uniform(.75, 1.25); e = p+d*ln
+        if dp >= 4-lvl:
+            cyl(m, p, e, r, r*.6, ns, bark)
         fo = np.linalg.norm((e-top)*[1, 1.4, 1])/(cr*1.1+1e-9)
         if not bare:
             for f in ((.35, .72) if dp >= 1 else (.55,)):    # sprites along the limb, pointing outward-up at random angles, so the mid crown is leafy too
@@ -39,7 +41,7 @@ def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, lo
                     cl(p+(e-p)*f, f, side, cr*rnd.uniform(.26, .44), .62+.3*min(1, fo), 2)
         if dp == 0:
             if not bare and rnd.random() > .04:             # a few tips are left bare / broken
-                cl(e, 1, d+np.array([0, droop, 0]), cr*(.95 if lvl == 2 else .56), .75+.3*min(1, fo), 2)
+                cl(e, 1, d+np.array([0, droop, 0]), cr*.56, .75+.3*min(1, fo), 2)
             return
         for k in range(2 if dp <= 1 else 3):
             a = rnd.uniform(0, 6.28); t = rnd.uniform(.35, 1.1)
@@ -190,7 +192,6 @@ def upright_crown(m, species, p, lvl, rnd):
     variant = {"spruce": 0, "blackpine": 1, "cedar": 2, "cypress": 3}.get(species)
     kind = "round" if species == "poplar" else "bough"
     count = 54 if column else p["ntier"]*6
-    foliage = random.Random(p["seed"]+1)
     for i in range(count):
         f = (i+rnd.random())/count
         base = leader*(start+(1-start)*f)
@@ -201,6 +202,7 @@ def upright_crown(m, species, p, lvl, rnd):
         limb = np.array((math.cos(angle)*reach, min(h-base[1], rise*reach), math.sin(angle)*reach))
         if lvl == 2 and i%3 == 1:
             continue
+        foliage = random.Random(p["seed"]*64+i)
         if lvl >= 3:
             cyl(m, base, base+limb*.62, .045*(1-f)+.012, .012, 4, p["bark"])
         size = np.linalg.norm(limb)*(1.12 if lvl == 2 else 1.0)
@@ -214,6 +216,7 @@ def upright_crown(m, species, p, lvl, rnd):
 FAR_TYPES = ("broad", "pine", "column", "willow")
 BUSH_TYPES = ("privet", "sage", "spirea", "juniper")
 FAR_VARIANTS = 5
+VARIANTS = 6  # model seeds per live species
 
 
 @lru_cache(None)
@@ -222,9 +225,10 @@ def silhouette(species, seed):
         kind, variant = divmod(seed, FAR_VARIANTS)
         height = (.98, .83, 1.06, .63)[kind]*(.90+.05*variant)
         return .76+.04*((variant*3)%FAR_VARIANTS), height, kind, FAR_VARIANTS+variant
-    p = params(species, seed)
-    column = {"conifer": 1, "column": 2, "weep": 3}.get(p["kind"], 0)
-    return p["R"]*1.12, p["H"], column, seed % FAR_VARIANTS
+    height, width = extent(species, seed % VARIANTS, 2)
+    index = CAPTURE_SPECIES.index(species)*VARIANTS + seed%VARIANTS
+    row, col = divmod(index, CAPTURE_COLS//2)
+    return width*1.04, height*1.04, col*2, row
 
 
 def tree(species, lvl, seed=7, season=0, cards=True):
@@ -240,8 +244,8 @@ def tree(species, lvl, seed=7, season=0, cards=True):
     ns = (4, 6, 8, 8)[lvl-1]
     if lvl == 1 and cards and k != "dead":
         width, height, column, row = silhouette(species, seed)
-        for right in ((width, 0, 0), (0, 0, width)):
-            card(m, (0, 0, 0), right, (0, height*.5, 0), ("far", column, row), (255, 255, 255))
+        for side, right in enumerate(((width, 0, 0), (0, 0, width))):
+            card(m, (0, 0, 0), right, (0, height*.5, 0), ("capture", column+side, row), (255, 255, 255))
     elif cards and lvl >= 2 and k in ("conifer", "column"):
         upright_crown(m, species, p, lvl, rnd)
     elif k == "conifer":
@@ -267,11 +271,12 @@ def tree(species, lvl, seed=7, season=0, cards=True):
         if lvl == 1: blob(m, (lx, th+R*.45, lz), R, R*.9, R, 0, col, rnd)
         elif cards and lvl >= 2:
             top = np.array((lx, th, lz)); cyl(m, (0,0,0), top, .3, .16, ns, bark)
-            for i in range((6, 8, 10)[lvl-2]):            # limbs arch up and out, then curtains of narrow-leaf sprites hang from them
-                a = 6.28*i/((6, 8, 10)[lvl-2])+rnd.uniform(-.2, .2); d = unit([math.cos(a)*.9, 1.0, math.sin(a)*.9]); e = top+d*R*.8; e2 = e+unit([math.cos(a), .15, math.sin(a)])*R*.55
+            for i in range(10):            # limbs arch up and out, then curtains of narrow-leaf sprites hang from them
+                a = 6.28*i/10+rnd.uniform(-.2, .2); d = unit([math.cos(a)*.9, 1.0, math.sin(a)*.9]); e = top+d*R*.8; e2 = e+unit([math.cos(a), .15, math.sin(a)])*R*.55
                 cyl(m, top, e, .14, .09, ns, bark); cyl(m, e, e2, .09, .05, ns, bark)
+                sprays = random.Random(p["seed"]*10+i)
                 for q in range(2 if lvl <= 3 else 3):
-                    f = (q+1)/(2 if lvl <= 3 else 3); pt = e+(e2-e)*f; anchor_cards(m, pt, (math.cos(a)*.15, -1, math.sin(a)*.15), R*1.1, col, rnd, "narrow", 2, .7+.3*f)
+                    f = (q+1)/(2 if lvl <= 3 else 3); pt = e+(e2-e)*f; anchor_cards(m, pt, (math.cos(a)*.15, -1, math.sin(a)*.15), R*1.1, col, sprays, "narrow", 2, .7+.3*f)
         elif lvl == 2:
             blob(m, (lx, th+R*.85, lz), R*.85, R*.5, R*.85, 1, col, rnd, .15)
         else:
@@ -297,6 +302,15 @@ def tree(species, lvl, seed=7, season=0, cards=True):
         if cards and lvl >= 2:
             top = (lx, th*.85+.3, lz); cyl(m, (0,0,0), top, .25, .13, ns, bark)
             crown_tree(m, top, cr, ch, p["nl"], p["spr"], lvl, rnd, bark, col, p.get('leaf', 'ovate'), low=(species == "oldpine"))
+            # Thin the same shoots without changing the branch skeleton or tip positions.
+            if lvl < 4:
+                stride = 4 if lvl == 2 else 2
+                m.card = m.card[::stride]
+                m.ncard = 2*len(m.card)
+                for quad, _, _ in m.card:
+                    center = sum(quad)*.25
+                    for j, point in enumerate(quad):
+                        quad[j] = center+(point-center)*(1.55 if lvl == 2 else 1.2)
         elif lvl == 1:
             cyl(m, (0,0,0), (lx, th, lz), .17, .12, ns, bark); blob(m, (cx, cy, cz), cr*.88, ch*.88, cr*.88, 1, col, rnd)
         elif lvl == 2:
@@ -317,24 +331,25 @@ def tree(species, lvl, seed=7, season=0, cards=True):
 
 # ------------------------------------------------------------------ game interface
 LEAF_KINDS = ["palmate", "palmcomp", "ovate", "round", "lobed", "pinnate", "serrate", "narrow", "needles", "bough"]
-ATLAS_ROWS = len(LEAF_KINDS) + 2*FAR_VARIANTS + 2
+CAPTURE_SPECIES = tuple(sp for sp in SPECIES if sp not in ("dead", "bush"))
+CAPTURE_N, CAPTURE_COLS = 96, 10
+CAPTURE_START = len(LEAF_KINDS) + 2*FAR_VARIANTS + 1
 ATLAS_N = 256
+CAPTURE_ROWS = math.ceil(len(CAPTURE_SPECIES)*VARIANTS*2/CAPTURE_COLS)
+ATLAS_ROWS = CAPTURE_START + math.ceil(CAPTURE_ROWS*CAPTURE_N/ATLAS_N) + 1
 BRANCH_DIR = Path(__file__).resolve().parents[1] / "assets" / "trees"
 _ATLAS = {}
 
 
-def atlas():
+def atlas(baking=False):
     """Branch luminance is tinted by the tree palette. Alpha preserves gaps between leaves."""
-    if "img" not in _ATLAS:
+    if baking or "img" not in _ATLAS:
         n = ATLAS_N
         img = np.zeros((n*ATLAS_ROWS, n*4, 4), np.uint8)
         img[-n:] = 255  # opaque white for trunks, limbs and solid crowns
         for r, kind in enumerate(LEAF_KINDS):
             row = img[r*n:(r+1)*n]
             for v in range(4):
-                if v == 3 and kind not in ("palmate", "ovate", "round", "bough"):
-                    row[:, 3*n:] = row[:, :n][:, ::-1]
-                    continue
                 with Image.open(BRANCH_DIR / f"{kind}_{v+1}.png") as branch:
                     sprite = branch.resize((n, n), Image.LANCZOS)
                 tile = row[:, v*n:(v+1)*n]
@@ -349,7 +364,11 @@ def atlas():
                         img[r*n:(r+1)*n, i*n:(i+1)*n] = sprite.resize((n, n), Image.LANCZOS)
         for i, name in enumerate(BUSH_TYPES):
             with Image.open(BRANCH_DIR / f"bush_{name}_top.png") as sprite:
-                img[-2*n:-n, i*n:(i+1)*n] = sprite.resize((n, n), Image.LANCZOS)
+                img[(CAPTURE_START-1)*n:CAPTURE_START*n, i*n:(i+1)*n] = sprite.resize((n, n), Image.LANCZOS)
+        if baking:
+            return img
+        with Image.open(BRANCH_DIR / "lod.png") as sheet:
+            img[CAPTURE_START*n:CAPTURE_START*n+sheet.height, :sheet.width] = sheet
         _ATLAS["img"] = img
     return _ATLAS["img"]
 
@@ -359,7 +378,16 @@ def far_uv(column, variant):
     return column/4, (len(LEAF_KINDS)+variant)/ATLAS_ROWS
 
 
+def capture_uv(column, row):
+    return column*CAPTURE_N/(4*ATLAS_N), (CAPTURE_START+row*CAPTURE_N/ATLAS_N)/ATLAS_ROWS
+
+
 def _uv(key):
+    if key[0] == "capture":
+        _, column, row = key
+        u0, v0 = capture_uv(column, row)
+        u1, v1 = capture_uv(column+1, row+1)
+        return (u0, v1), (u1, v1), (u1, v0), (u0, v0)
     if key[0] == "far":
         u0, v0 = far_uv(*key[1:])
     else:
@@ -420,8 +448,6 @@ def tree_mesh(species, lvl, seed, shadow=False):
         _MESH[key] = (sol, crd)
     return _MESH[key]
 
-
-VARIANTS = 6                                               # distinct seeds per species and level; yaw / size / tint vary on top
 
 URBAN = [("plane", 5), ("linden", 5), ("chestnut", 3), ("locust", 4), ("ailanthus", 3), ("maple", 3), ("mulberry", 2), ("judas", 2),
          ("birch", 2), ("walnut", 1), ("oak", 1), ("willow", 1), ("poplar", 2), ("cypress", 1), ("blackpine", 2), ("spruce", 1), ("cedar", 1), ("oldpine", 1)]

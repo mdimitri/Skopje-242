@@ -22,7 +22,7 @@ void main(){
            center.w-center[k]+dot(abs(w-a),extent)<0.) visible=false;
     }
 #ifdef FOREST
-    draws[i]=uvec4(visible ? 6u : 0u,uint(abs(b.hi.w)),0u,uint(b.lo.w));
+    draws[i]=uvec4(visible ? 12u : 0u,uint(abs(b.hi.w)),0u,uint(b.lo.w));
 #else
     draws[i]=uvec4(visible ? uint(b.hi.w) : 0u,1u,uint(b.lo.w),0u);
 #endif

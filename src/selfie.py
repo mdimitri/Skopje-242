@@ -38,6 +38,8 @@ uniform vec4 sunD;                                         // xyz = unit vector 
 uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
 uniform vec3 moonD;                                        // unit vector to the moon
 uniform vec4 skyEye;
+uniform sampler2D texture0;
+uniform vec4 ridgeState; // x: distant-only blend, y: atlas available
 uniform vec4 skyTop, skyBand;
 """ + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
 
@@ -122,12 +124,34 @@ void main(){
   float glare=(2.6*sd+.86*pow(max(mu,0.),420.)*smoothstep(-.04,.04,el));
   col+=skyEye.w*sunC.rgb*glare*(1.-opacity)*(1.-cover);
 """ if renderer_v2.ENABLED else "") + """
+  // North at the seam, clockwise. Four padded quarters per 16K panorama.
+  if (ridgeState.y > .5 && d.y > -.086 && d.y < .22) {
+    float quarter = fract(atan(d.x,-d.z) / 6.28318530718) * 4.;
+    float row = 576. - asin(d.y) * (16384. / 6.28318530718);
+    vec2 uv = vec2((1. + fract(quarter)*4096.)/4098.,
+                   (floor(quarter)*800. + clamp(row,.5,799.5))/6400.);
+    vec4 ridge = mix(texture(texture0,uv), texture(texture0,uv+vec2(0.,.5)),ridgeState.x);
+    vec3 tint = mix(vec3(.095,.13,.20),vec3(1.),day);
+    tint *= mix(vec3(1.),vec3(1.,.72,.60),twi*.55);
+    vec3 hills = mix(ridge.rgb*tint,gray*ridge.a,cover*.55);
+    col = col*(1.-ridge.a) + hills;
+  }
   finalColor = vec4(col, 1.0);
 }
 """
 
 
 MOON_AZ = 2.2                                             # fixed moon azimuth (rad)
+
+def _vodno_blend(pos):
+    """Fade out the painted summit on the southern slopes, before reaching the crest."""
+    def ramp(v):
+        t = min(1., max(0., v))
+        return t*t*(3.-2.*t)
+    south = ramp((pos.z-1000.)/1100.)
+    west = ramp((2000.-pos.x)/2000.)
+    return south * west * max(ramp((pos.y-45.)/155.), ramp((pos.z-2100.)/1100.))
+
 
 class Selfie:
     def __init__(self, root):
@@ -298,16 +322,23 @@ class Selfie:
         sh_ = getattr(self, "_sky_sh", None)
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye", "skyTop", "skyBand")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
-            self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
+            atlas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sky", "skopje.png")
+            self._sky_tex = rl.load_texture(atlas) if os.path.isfile(atlas) else None
+            self._ridges = bool(self._sky_tex and self._sky_tex.id)
+            if self._ridges:
+                rl.set_texture_filter(self._sky_tex, rl.TEXTURE_FILTER_BILINEAR)
+            else:
+                self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
         sv, el = sunshadow.sun_at(hour)
         hl = math.hypot(sv[0], sv[2]) or 1.0
         ce = math.cos(el)
         sd = (sv[0] / hl * ce, math.sin(el), sv[2] / hl * ce)                         # true direction, also below the horizon
         sc = sunshadow.sun_color(hour, cover)
         ml = sunshadow.MOON_L
-        vals = {"camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
+        vals = {"ridgeState": (_vodno_blend(cam.position), float(self._ridges), 0., 0.),
+                "camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
                 "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
         if renderer_v2.ENABLED:
@@ -319,7 +350,7 @@ class Selfie:
             self._sky_buf[n][0:4] = v
             rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU", "moonD") else rl.SHADER_UNIFORM_VEC4)
         rl.begin_shader_mode(sh_)
-        rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, 2, 2), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
+        rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, self._sky_tex.width, self._sky_tex.height), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
         rl.end_shader_mode()
 
     def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False):

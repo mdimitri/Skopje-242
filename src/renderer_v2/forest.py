@@ -10,6 +10,7 @@ VS = """#version 330
 in vec3 vertexPosition;
 layout(location=7) in vec4 site;
 layout(location=8) in vec4 shape;
+layout(location=9) in float yaw;
 uniform mat4 mvp;
 uniform vec3 wetView;
 out vec3 wp; out vec2 uv; out vec4 col;
@@ -18,11 +19,26 @@ void main(){
     vec3 view=normalize(wetView-center+vec3(.0001,0.,0.));
     vec3 right=normalize(vec3(view.z,0.,-view.x)+vec3(.00001,0.,0.));
     vec3 up=cross(view,right);
+    vec2 tile = TILE_UV;
+    float side = vertexPosition.z;
+    if(yaw >= 0.){
+        // Reproduce the streamed crossed cards, including their world-space rotation.
+        float a = yaw+side*1.57079633;
+        right = vec3(cos(a),0,sin(a));
+        up = vec3(0,1,0);
+        tile = CAPTURE_UV;
+    }else if(side > .5){
+        gl_Position = vec4(2.,2.,2.,1.);
+        return;
+    }
     wp=center+right*vertexPosition.x*site.w+up*vertexPosition.y*shape.x;
-    uv=shape.yz+vec2(vertexPosition.x*.5+.5,.5-vertexPosition.y)*TILE_UV;
+    uv=shape.yz+vec2(vertexPosition.x*.5+.5+side,.5-vertexPosition.y)*tile;
     col=vec4(vec3(shape.w),0.);
     gl_Position=mvp*vec4(wp,1.);
 }""".replace("TILE_UV", f"vec2(.25,{1/treegen.ATLAS_ROWS})")
+
+
+VS = VS.replace("CAPTURE_UV", f"vec2({treegen.CAPTURE_N/(4*treegen.ATLAS_N)},{treegen.CAPTURE_N/(treegen.ATLAS_N*treegen.ATLAS_ROWS)})")
 
 
 def pack(world, trees, cells, tile):
@@ -31,12 +47,16 @@ def pack(world, trees, cells, tile):
     sites = trees[np.concatenate([cells[k] for k in keys])]
     x,z = sites[:,:2].T
     h = world.th_v(x,z)
-    instances = np.empty((len(sites),8),np.float32)
+    instances = np.empty((len(sites),9),np.float32)
     for i,(a,b,radius,kind) in enumerate(sites.tolist()):
-        sp,v,_,scale,tint = treegen.pick(a,b,radius,kind)
+        sp,v,yaw,scale,tint = treegen.pick(a,b,radius,kind)
         width,height,column,row = treegen.silhouette(sp,v)
-        u,v0 = treegen.far_uv(column,row)
-        instances[i] = a,h[i],b,width*scale,height*scale,u,v0,tint
+        if sp == "bush":
+            u,v0 = treegen.far_uv(column,row)
+            yaw = -1.
+        else:
+            u,v0 = treegen.capture_uv(column,row)
+        instances[i] = a,h[i],b,width*scale,height*scale,u,v0,tint,yaw
     ranges = {}
     offset = 0
     for k in keys:
@@ -63,7 +83,8 @@ class Forest(City):
         self.record = False
         instances,self.index,self.bounds = data
         pos = np.array([[-1,-.5,0],[1,-.5,0],[1,.5,0],[-1,.5,0]])[[0,1,2,0,2,3]]
-        self.model = gl3d.make_model(pos,np.zeros((6,2)),np.full((6,4),255))
+        pos = np.concatenate((pos, pos+[0,0,1]))
+        self.model = gl3d.make_model(pos,np.zeros((12,2)),np.full((12,4),255))
         self.shader = rl.load_shader_from_memory(VS,fs)
         if self.shader.id in (0,rl.rl_get_shader_id_default()):
             raise RuntimeError("forest shader failed")
@@ -77,8 +98,8 @@ class Forest(City):
         self.sites = buffer(0x8892,instances.nbytes,instances.ctypes.data,0x88E4)
         rl.rl_enable_vertex_array(self.model.meshes[0].vaoId)
         rl.rl_enable_vertex_buffer(self.sites)
-        for location, offset in ((7,0),(8,16)):
-            rl.rl_set_vertex_attribute(location,4,rl.RL_FLOAT,False,32,offset)
+        for location, offset, size in ((7,0,4),(8,16,4),(9,32,1)):
+            rl.rl_set_vertex_attribute(location,size,rl.RL_FLOAT,False,36,offset)
             rl.rl_enable_vertex_attribute(location)
             gl("glVertexAttribDivisor",None,U,U)(location,1)
         rl.rl_disable_vertex_buffer()

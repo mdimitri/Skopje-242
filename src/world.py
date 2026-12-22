@@ -422,7 +422,7 @@ class World:
         return self.surface(x, y) == 3 and not self.kerb(x, y) and not self.on_zebra(x, y)
 
     def on_island(self, x, y):
-        """A traffic island or median: kerb with roadway on opposite sides of it (a slip-lane triangle, the strip between carriageways).
+        """A traffic island or median: raised or grassy strip with roadway on opposite sides of it (a slip-lane triangle, the strip between carriageways).
         Pedestrians do not choose to stand there (only to cross over it)."""
         cache = getattr(self, "_island_cache", None)
         if cache is not None:
@@ -433,7 +433,7 @@ class World:
         else:
             key = None
         res = False
-        if self.kerb(x, y):
+        if self.kerb(x, y) or self.surface(x, y) == 0:
             for k in range(4):
                 dx, dy = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
                 for r in (3.5, 5.5, 8.0):
@@ -474,7 +474,7 @@ class World:
                 if res:
                     zebra = self.on_zebra(x, y)
                     kerb = self.kerb(x, y)
-                    res = (surface != 3 or zebra or kerb) and (zebra or not (kerb and self.on_island(x, y)))
+                    res = (surface != 3 or zebra or kerb) and (zebra or not self.on_island(x, y))
         if cache is not None:
             if len(cache) >= 131072:
                 cache.clear()

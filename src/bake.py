@@ -392,6 +392,7 @@ def _sphere(x0, z0, x1, z1, y0, y1):
 TREE_NEAR, TREE_FAR = 3, 1                # tree detail level inside / beyond the full-detail ring (src/treegen.py)
 TREE_RINGS = ((60.0, 4), (150.0, 3), (300.0, 2))   # metres from the avatar to the chunk -> tree level (4 = most detailed); beyond the last ring: TREE_FAR. Same in every view
 TREE_SLICE = 40                          # trees made per step of a chunk's tree job (spreads a dense chunk's ~90 ms over frames)
+TREE_BLEND = .35  # seconds of complementary screen-door blending between mesh levels
 TREE_DOWN_AFTER = 120                    # updates a chunk must stay in the far ring before its trees drop to TREE_FAR (no flip-flop at the border)
 PARTS = 4                        # chunks loading side by side (one waits for the prep thread while another uploads)
 TREES_FROM = 78                      # world format version from which tree meshes are made at runtime (tools/build_world.py VERSION)
@@ -424,6 +425,7 @@ class Streamer:
         self.tex = tex
         self.max_ground, self.max_mesh = max_ground, max_mesh
         self.lite_keys = set()
+        self.tree_fades = {}  # key -> start time and outgoing visible tree models
         self.tree_lvl = {}                       # key -> detail level of the tree meshes now loaded for the chunk (src/treegen.py)
         self.focus = None                        # (x, y) the avatar: chunks pick their tree level by distance from it (main.py sets it every frame)
         self._tree_dirty = set()                 # chunks whose trees changed (shed / felled): their tree meshes are redone in place
@@ -718,6 +720,8 @@ class Streamer:
         self.stale.discard(key)
         old = self.meshes.get(key)
         if old:                                                  # low-quality set swapped for the full one only now
+            if len(part) > 5:
+                self._begin_tree_fade(key, old[0], out, part[5])
             for m in old[0].values():
                 gl3d.free_model(m)
         y0, y1 = part[2], part[3]
@@ -881,6 +885,18 @@ class Streamer:
                 return lv
         return TREE_FAR
 
+    def _end_tree_fade(self, key):
+        previous = self.tree_fades.pop(key, None)
+        if previous:
+            for model in previous[1]:
+                gl3d.free_model(model)
+
+    def _begin_tree_fade(self, key, old, new, lvl):
+        self._end_tree_fade(key)
+        if self.tree_lvl.get(key) != lvl and 21 in old and 21 in new:
+            models = [old.pop(mat) for mat in (20, 21) if mat in old]
+            self.tree_fades[key] = time.perf_counter(), models
+
     def _retree(self, key, lvl, deadline=None):
         """Swap only the tree meshes of a loaded chunk for another level of detail (the rest of the chunk stays)."""
         ch = self.world.chunks.get(key)
@@ -890,6 +906,7 @@ class Streamer:
         new, tmp = {}, [None, None, 1e9, -1e9]
         if not self._tree_models(key, ch, lvl, new, tmp, deadline):
             return False
+        self._begin_tree_fade(key, e[0], new, lvl)
         for mat in (20, 21, 22):
             old = e[0].pop(mat, None)
             if old is not None:
@@ -953,6 +970,7 @@ class Streamer:
         S = self.world.chunk
         key = (int(x // S), int(y // S))
         self._cancel_tree(key)
+        self._end_tree_fade(key)
         self._tree_dirty.add(key)
 
     def get_meshes(self, key):
@@ -966,6 +984,9 @@ class Streamer:
         """lite: keys loaded at low quality (no facade/road detail, no graffiti) until they leave the set, then reloaded in full."""
         self.frame += 1
         t0 = time.perf_counter()
+        for key, (start, _) in list(self.tree_fades.items()):
+            if t0-start >= TREE_BLEND:
+                self._end_tree_fade(key)
         n = 0
         if self._baking is not None and self._baking[0] in wanted:       # finish the half-painted chunk first: a turn of the camera must not throw it away
             self._bake(self._baking[0], t0 + budget_ms / 1000.0)
@@ -1075,6 +1096,7 @@ class Streamer:
                         self.building_stream.forget(key)
                     del self.meshes[key]
                     self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
+                    self._end_tree_fade(key)
                     self.tree_lvl.pop(key, None)
                     self._lite_run.pop(key, None)
                     self._cancel_tree(key)

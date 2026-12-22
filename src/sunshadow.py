@@ -49,6 +49,11 @@ def sun_at(hour):
     return np.array([math.cos(ee) * math.sin(az), math.sin(ee), -math.cos(ee) * math.cos(az)]), e
 
 
+def automatic_headlights(hour):
+    # Pink twilight begins as the horizon shifts from orange toward the -4 degree palette stop.
+    return sun_at(hour)[1] <= math.radians(-4.0)
+
+
 def color_elevation(elevation):
     """Delay V2's transition from gold to white without moving the sun or changing twilight below the horizon."""
     if not renderer_v2.ENABLED:

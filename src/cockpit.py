@@ -1087,7 +1087,7 @@ class Cockpit:
         blink = int(now * 3.2) % 2 == 0
         lights = " ".join(label for label, on in (
             ("<", car.indicator < 0 and blink), (">", car.indicator > 0 and blink),
-            ("L", vehicles.headlights(car, clock.dark)), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
+            ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour))), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
         ) if on)
         font.draw_text(f"F {car.fuel:.0%}  +{car.health:.0f}%  {lights}", int(bar_x), int(box.y + box.height * 0.69),
                        sub, rl.Color(138, 220, 245, 255), True)
@@ -1240,7 +1240,7 @@ class Cockpit:
         blink = int(now * 3.2) % 2 == 0
         states = (("<", car.indicator < 0 and blink, (131, 238, 120)),
                   (">", car.indicator > 0 and blink, (131, 238, 120)),
-                  ("L", vehicles.headlights(car, clock.dark), (120, 209, 250)),
+                  ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour)), (120, 209, 250)),
                   ("P", handbrake or car.braking, (253, 103, 70)),
                   ("H", car.honk_t > 0.88, (255, 215, 120)))
         l_size = max(6, int(g_size * 0.68))

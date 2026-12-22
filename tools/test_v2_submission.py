@@ -57,14 +57,20 @@ def check():
         assert red == (255 if 0 in keys else 0)
         assert list(commands[:,0]) == [3 if k==0 else 0 for k in keys]
     from renderer_v2.forest import Forest,pack
-    import farview, gl3d
+    import farview, gl3d, treegen
     world = SimpleNamespace(th_v=lambda x,z:np.zeros_like(x),ground_y=lambda x,z:0.)
     sites = np.array([[0,0,2,0],[1,1,2,0],[4,2,2,0]])
     data = pack(world,sites,{(0,0):[0,1],(1,0):[2]},3)
+    for site, instance in zip(sites, data[0]):
+        sp, v, yaw, scale, _ = treegen.pick(*site)
+        pos, uv, _ = treegen.tree_mesh(sp, 1, v)[1]
+        np.testing.assert_allclose(instance[3:5], pos.max(axis=0)[:2]*scale)
+        np.testing.assert_allclose(instance[5:7], uv[5])
+        np.testing.assert_allclose(instance[8], yaw)
     far = farview.FarView(world)
     trees = Forest(data,farview.FS,gl3d.tree_pack()[1])
     rl.rl_set_matrix_projection(rl.matrix_ortho(-10,10,-10,10,-10,10))
-    for k,expected in [((1,0),[6,1,0,2]),(("T",0,0),[6,3,0,0])]:
+    for k,expected in [((1,0),[12,1,0,2]),(("T",0,0),[12,3,0,0])]:
         trees.draw([k],trees.model.materials[0])
         trees.bind(INDIRECT,trees.output)
         gl("glGetBufferSubData",None,U,Z,Z,P)(INDIRECT,0,16,commands.ctypes.data)

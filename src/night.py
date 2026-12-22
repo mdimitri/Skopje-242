@@ -335,6 +335,7 @@ class Night:
         import sunshadow
         hour_ = getattr(getattr(sim, "clock", None), "hour", 13.0)
         self._hour = hour_
+        automatic = sunshadow.automatic_headlights(hour_)
         tr, tg, tb = sunshadow.sun_city_tint(hour_, dark)
         if dark > 0.02 or min(tr, tg, tb) < 0.992:
             tint = _col(tr * 255.0, tg * 255.0, tb * 255.0, 255)
@@ -371,7 +372,7 @@ class Night:
                     st[0] = st[1]
                 self._vel = (c.v * math.cos(c.h), c.v * math.sin(c.h))
                 self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, st[0], c.trh, d2_ > FAR_LIGHT2,
-                             c.v < -0.2, base_gy=c.gz, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
+                             c.v < -0.2, base_gy=c.gz, headlights=automatic, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
             for b in sim.bodies:
                 is_own = b is self.own
                 if (is_own or self._vis(cam, rect, b.x, b.y)) and b.alive and not b.empty and not b.exploded:
@@ -381,7 +382,7 @@ class Night:
                     d2_ = (b.x - tx_) ** 2 + (b.y - tz_) ** 2
                     self._vel = (b.vx, b.vy)
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
-                                 base_gy=b.az, headlights=vehicles.headlights(b, dark),
+                                 base_gy=b.az, headlights=vehicles.headlights(b, automatic),
                                  hero_sim=sim if (b is hero_car and not mirror) else None,
                                  hero_body=b if (b is hero_car and not mirror) else None,
                                  skip_glows=is_own, draw_beam=(not mirror and (b is hero_car or d2_ <= BEAM_MAX2)))

@@ -5442,16 +5442,30 @@ void main(){
   wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
   wpos = wp.xz;
   gl_Position = mvp * vec4(p, 1.0); }"""
-TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + """uniform float cut;       // leaves higher than this (model space) are gone: a tree shedding from the top down
+def tree_view_glsl():
+    import treegen
+    return """
+bool edgeOnTree(vec2 uv, vec3 normal, vec3 eye){
+    if(uv.y < CAPTURE_V) return false;
+    float facing = abs(dot(normal.xz, normalize(eye.xz+vec2(.00001))));
+    float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.yx),vec2(.06711056,.00583715))));
+    return grain >= smoothstep(.30,.70,facing);
+}
+""".replace("CAPTURE_V", str(treegen.capture_uv(0, 0)[1]))
+
+
+TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + tree_view_glsl() + """uniform float cut;       // leaves higher than this (model space) are gone: a tree shedding from the top down
 flat in float leafCard;
+uniform float treeFade;
 in float localHeight;
 void main(){
   vec4 base = texture(texture0, fragTexCoord);
   vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
   if (nrm.y < 0.0) nrm = -nrm;
+  if (leafCard > .5 && edgeOnTree(fragTexCoord,nrm,wetView-wp)) discard;
   // Fade edge-on shrub sprays into the overhead foliage as the camera rises.
-  if (leafCard > 0.5 && fragTexCoord.y >= SHRUB_V){
+  if (leafCard > 0.5 && fragTexCoord.y >= SHRUB_V && fragTexCoord.y < CAPTURE_V){
     vec3 eye = normalize(wetView-wp);
     float elevation = abs(eye.y);
     float cover = fragTexCoord.y >= OVERHEAD_V ? smoothstep(.18,.50,elevation)
@@ -5478,6 +5492,10 @@ void main(){
 #endif
   }
   if (base.a < 0.45 || localHeight > cut) discard;
+  if (treeFade != 0.0){
+    float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+    if ((treeFade > 0.) == (grain >= abs(treeFade))) discard;
+  }
 #ifdef SK242_V2
   if (leafCard > 0.5 || fragColor.g > fragColor.r) {
     float back = max(0.0, dot(normalize(wp-wetView),SUNL));
@@ -5519,7 +5537,7 @@ def tree_pack():
         rl.gen_texture_mipmaps(tex)
         rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
         rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
-        fs = TREE_FS
+        fs = TREE_FS.replace("CAPTURE_V", str(treegen.capture_uv(0, 0)[1]))
         for i, marker in enumerate(("WHOLE_PLANT_V", "SHRUB_V", "OVERHEAD_V")):
             fs = fs.replace(marker, str(treegen.far_uv(0, i*treegen.FAR_VARIANTS)[1]))
         sh = rl.load_shader_from_memory(TREE_VS, fs)
@@ -5527,7 +5545,7 @@ def tree_pack():
             raise RuntimeError("shader did not compile")
         _sun_register(sh)
         surfacepack.register(sh)
-        _tree = (sh, tex, rl.get_shader_location(sh, "wind"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"))
+        _tree = (sh, tex, rl.get_shader_location(sh, "wind"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"), rl.get_shader_location(sh, "treeFade"))
     except Exception as e:  # noqa: BLE001 - no runtime trees then (the world is built without baked ones)
         print(f"[gfx] runtime trees off: {e}")
     return _tree or None
@@ -5551,6 +5569,12 @@ def bind_tree_model(m):
         bind_lamp_maps(m.materials[0])
         surfacepack.track(m)
     return m
+
+
+def tree_fade(value):
+    """Positive for incoming meshes, negative for outgoing, zero for full coverage."""
+    d = tree_pack()
+    rl.set_shader_value(d[0], d[5], rl.ffi.new("float *", value), rl.SHADER_UNIFORM_FLOAT)
 
 
 def tree_cut(y):

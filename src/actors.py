@@ -1681,7 +1681,7 @@ class Peds:
             return
         if (sx - px) ** 2 + (sy - py) ** 2 < rmin * rmin * 0.7:
             return
-        if rng.random() < 0.22:
+        if rng.random() < 0.06:
             p = self._spawn_open_ground(px, py, sx, sy)
             if p is not None:
                 self.list.append(p)
@@ -2276,16 +2276,55 @@ class Peds:
                 return False
         return True
 
+    def _boulevard_dash(self, p):
+        # Trace across two carriageways. Never make the divider a waypoint.
+        w = self.w
+        if not w.kerb(p.x, p.y) or w.on_island(p.x, p.y):
+            return False
+        for sign in (-1, 1):
+            ux, uy = -sign * math.sin(p.h), sign * math.cos(p.h)
+            carriageways = width = 0
+            for i in range(1, 49):
+                x, y = p.x + ux * i, p.y + uy * i
+                if w.surface(x, y) == 1 or w.on_zebra(x, y) or w.crossings.core(x, y):
+                    break
+                if w._asphalt(x, y):
+                    if not width:
+                        carriageways += 1
+                    width += 1
+                    continue
+                if not carriageways:
+                    if i >= 5:
+                        break
+                    continue
+                if width and width < 5:
+                    break
+                width = 0
+                if carriageways == 1:
+                    if not w.on_island(x, y):
+                        break
+                    continue
+                if w.kerb(x, y) and w.pedestrian_ground(x, y) and not crosses_wall(w, p.x, p.y, x, y):
+                    p.dash_goal = (x, y)
+                    p.walk_route = [p.dash_goal]
+                    p.roam_t = 0.0
+                    return True
+                break
+        return False
+
     def _plan_next_leg(self, p):
         """Choose the next destination: grass/dirt roaming, desire-line shortcut, or next graph edge."""
         w, rng = self.w, self.rng
         e = w.edges[p.e]
+        if (not e["bridge"] and hasattr(w, "_asphalt") and p.arch not in vehicles.JACK_KIND
+                and rng.random() < 0.015 and self._boulevard_dash(p)):
+            return
         if getattr(p, "roam_t", 0.0) > 0.0 and hasattr(w, "edges_near") and w.surface(p.x, p.y) == 0 and not w.kerb(p.x, p.y):
             if self._pick_grass_target(p):
                 return
             p.roam_t = 0.0
         if (hasattr(w, "edges_near") and hasattr(w, "pedestrian_ground") and not e["bridge"]
-                and w.surface(p.x, p.y) == 0 and rng.random() < 0.16):
+                and w.surface(p.x, p.y) == 0 and rng.random() < 0.04):
             if self._pick_grass_target(p):
                 p.roam_t = rng.uniform(6.0, 14.0)
                 return
@@ -2490,9 +2529,11 @@ class Peds:
             vv *= p.gr_k
         if getattr(p, "roam_t", 0.0) > 0.0:
             vv *= 0.92
-        move = min(distance, vv * dt)
+        dash = getattr(p, "dash_goal", None) == (wx, wy)
+        move = min(distance, (4.8 if dash else vv) * dt)
         ux, uy = dx / distance, dy / distance
-        ux, uy = self._crowd_steer(p, ux, uy, crowd_grid)
+        if not dash:
+            ux, uy = self._crowd_steer(p, ux, uy, crowd_grid)
         e = w.edges[p.e] if 0 <= p.e < len(w.edges) else None
         on_bridge = bool(e and e["bridge"])
         nx, ny = p.x + ux * move, p.y + uy * move
@@ -2507,7 +2548,7 @@ class Peds:
                 p.vx = p.vy = 0.0
                 return
         slid = False
-        if has_pg and not on_bridge:
+        if has_pg and not on_bridge and not dash:
             if not w.pedestrian_ground(nx, ny) or crosses_wall(w, p.x, p.y, nx, ny):
                 for ang in (0.61, -0.61, 1.22, -1.22, 1.75, -1.75):
                     ca, sa = math.cos(ang), math.sin(ang)
@@ -2550,6 +2591,10 @@ class Peds:
             p.s = min(e["len"], p.s + move)
         if distance <= move + 0.15:
             p.walk_route.pop(0)
+            if dash:
+                p.x, p.y = wx, wy
+                p.dash_goal = None
+                self.adopt(p, keep_heading=True)
 
     def _recover_walk_route(self, p, e):
         """Reconnect to a reachable point rather than flipping direction at the same spot."""

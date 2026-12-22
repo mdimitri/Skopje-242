@@ -11,6 +11,7 @@ import pyray as rl
 import raylib as RL            # the raw cffi functions: no per-call argument conversion (hot loops only)
 
 import actors
+import bake
 import birdart
 import carmesh
 import carsketch
@@ -1388,6 +1389,7 @@ class Renderer:
                 gl3d.tree_wind(t, WIND_SWAY)
                 decals, detail = [], []
                 by_mat = {}
+                transitions = []
                 gl_ = _gl()
                 has_po = "polyoffset" in gl_
                 ident = getattr(self, "_ident", None)
@@ -1397,7 +1399,12 @@ class Renderer:
                 draw_model = RL.DrawModel
                 st_frame = st.frame
                 for key, e in visible:
+                    fade = st.tree_fades.get(key)
+                    if fade:
+                        transitions.append((fade, e[0]))
                     for mat, m in e[0].items():
+                        if fade and mat in (20, 21):
+                            continue
                         if mat in (22, 23, 24):
                             continue
                         if mat == 6:
@@ -1419,6 +1426,19 @@ class Renderer:
                             draw_mesh(m.meshes[0], m.materials[0], ident)
                         else:
                             draw_model(m, ZERO, 1.0, WHITE)
+                if transitions:
+                    now = time.perf_counter()
+                    for (start, previous), current in transitions:
+                        blend = min(1., max(.0001, (now-start)/bake.TREE_BLEND))
+                        gl3d.tree_fade(-blend)
+                        for m in previous:
+                            draw_mesh(m.meshes[0], m.materials[0], ident)
+                        gl3d.tree_fade(blend)
+                        for mat in (20, 21):
+                            if mat in current:
+                                m = current[mat]
+                                draw_mesh(m.meshes[0], m.materials[0], ident)
+                    gl3d.tree_fade(0.)
                 if detail and not mirror:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL

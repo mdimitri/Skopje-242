@@ -31,7 +31,7 @@ in vec3 wp; in vec2 uv; in vec4 col;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse, fade, windowLight;
 out vec4 finalColor;
-""" + FAR_FN + """void main(){
+""" + FAR_FN + gl3d.tree_view_glsl() + """void main(){
   vec3 n = cross(dFdx(wp), dFdy(wp));
   float l = length(n);
   n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
@@ -39,7 +39,7 @@ out vec4 finalColor;
   vec4 texel = texture(texture0,uv);
   vec3 c = texel.rgb*colDiffuse.rgb*col.rgb;
   if(col.a < .5){
-    if(texel.a < .45 || farFade(wp.xz,fade)) discard;
+    if(texel.a < .45 || farFade(wp.xz,fade) || edgeOnTree(uv,n,wetView-wp)) discard;
     // A canopy faces the sky even when its sprite turns with the camera.
     finalColor = vec4(farLight(c,vec3(0,1,0)),1.);
     return;
