@@ -1,5 +1,5 @@
-"""Optional download of the detailed car models (carsketch.py) from a GitHub Release.  assets/cars_sketch.json, made by
-tools/publish_cars.py, lists the zips, the release that holds each and the models in it.
+"""Optional download of the detailed car models (carsketch.py) from GitHub.  assets/cars_sketch.json, made by
+tools/publish_cars.py, lists the zips, the commit (or the first GitHub Release) that holds each and the models in it.
 
 Only files that are missing, or that came from an earlier download, are written: models put in the folder by hand stay."""
 import hashlib
@@ -85,5 +85,7 @@ def _install(root, entry, data):
 
 def download(root, repo, release, todo, progress):
     for name, entry in todo:
-        _install(root, entry, _fetch(f"https://github.com/{repo}/releases/download/{entry['release']}/{name}", entry, progress))
+        url = (f"https://raw.githubusercontent.com/{repo}/{entry['commit']}/{name}" if "commit" in entry else
+               f"https://github.com/{repo}/releases/download/{entry['release']}/{name}")
+        _install(root, entry, _fetch(url, entry, progress))
         progress["count"] += 1

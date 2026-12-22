@@ -1,14 +1,13 @@
 """Publish changed car models ("assets/cars from sketches") to the players, by itself.
 
-The game starts this in the background at launch on a PC where it is turned on.  Zips whose models changed go to a new GitHub
-Release, then main gets the new assets/cars_sketch.json (src/car_update.py offers players the download) and a changelog line.
-Nothing in the game folder's git checkout is touched.  Needs the GitHub CLI, signed in.
+The game starts this in the background at launch on a PC where it is turned on.  Zips whose models changed are pushed
+as a git tag of their own, then main gets the new assets/cars_sketch.json (src/car_update.py offers players the download) and a
+changelog line.  It uses git's own sign-in; the game folder's checkout is not touched.
 
     python tools/publish_cars.py              publish what changed
     python tools/publish_cars.py --check      only say what changed
     python tools/publish_cars.py --on | --off turn it on or off for this PC
 """
-import base64
 import hashlib
 import json
 import os
@@ -24,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 import car_update  # noqa: E402
 import carsketch  # noqa: E402
-from updater import PUBLISH_CARS, REPO  # noqa: E402
+from updater import GIT, PUBLISH_CARS  # noqa: E402
 
 CATALOG, CHANGELOG = "assets/cars_sketch.json", "src/changelog_mk.txt"
 CACHE = os.path.join(ROOT, "data", "cache")
@@ -32,7 +31,7 @@ STAMPS, LOCK = os.path.join(CACHE, "car-publish.json"), os.path.join(CACHE, "car
 OUT = os.path.join(ROOT, "dist", "car-publish")
 PER_ZIP = 14
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
+MAIN = "refs/cars/main"                 # the fetched main, apart from the checkout's own refs
 
 
 def log(text):
@@ -125,44 +124,37 @@ def pack(name, models, sha):
     return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "models": {stem: digest(stem, sha) for stem in models}}
 
 
-def gh(*args, body=None):
-    r = subprocess.run([GH, *args, *(["--input", "-"] if body is not None else [])], capture_output=True, encoding="utf-8",
-                       input=None if body is None else json.dumps(body), creationflags=NO_WINDOW,
-                       env={**os.environ, "GH_PROMPT_DISABLED": "1"})
+def git(*args, data=None, index=None):
+    """Run git in the game folder; an `index` file of its own keeps the checkout and its staged changes as they are."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if index:
+        env["GIT_INDEX_FILE"] = index
+    r = subprocess.run([GIT, *args], cwd=ROOT, input=data, capture_output=True, creationflags=NO_WINDOW, env=env)
     if r.returncode:
-        raise RuntimeError(f"gh {' '.join(args[:3])}: {r.stderr.strip()[:400]}")
+        raise RuntimeError(f"git {' '.join(args[:3])}: {r.stderr.decode('utf-8', 'replace').strip()[-400:]}")
     return r.stdout
 
 
-def api(path, body=None, method=None):
-    return json.loads(gh("api", f"repos/{REPO}/{path}".rstrip("/"), *(["-X", method] if method else []), body=body))
+def git_id(*args, **kw):
+    return git(*args, **kw).decode().strip()
 
 
-def signed_in():
-    try:
-        return bool(api("")["permissions"]["push"])
-    except (RuntimeError, OSError, KeyError, ValueError) as e:
-        log(f"GitHub: {e}")
-        return False
+def commit_files(blobs, message, parent=None):
+    """A commit with {path: blob id} on top of `parent` (or on its own); returns its id."""
+    index = os.path.join(OUT, "index")
+    if os.path.exists(index):
+        os.remove(index)
+    if parent:
+        git("read-tree", parent, index=index)
+    for path, blob in blobs.items():
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", index=index)
+    return git_id("commit-tree", git_id("write-tree", index=index), *(["-p", parent] if parent else []), "-m", message)
 
 
-def sign_in():
-    """Ask on the screen; the GitHub CLI then opens its own window and the browser."""
-    if os.name != "nt" or not os.path.exists(GH):
-        return False
-    import ctypes
-    if ctypes.windll.user32.MessageBoxW(0, "Има изменети модели на возила за објавување, но не си најавен на GitHub.\n\nДа ја отворам најавата?",
-                                        "Скопје 242", 0x4 | 0x40) != 6:                # yes / no, information
-        return False
-    subprocess.run([GH, "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"],
-                   creationflags=subprocess.CREATE_NEW_CONSOLE)
-    return signed_in()
-
-
-def published(ref="main"):
-    """(catalog, changelog text) of a commit or branch on GitHub."""
-    return [base64.b64decode(api(f"git/blobs/{api(f'contents/{p}?ref={ref}')['sha']}")["content"]).decode("utf-8")
-            for p in (CATALOG, CHANGELOG)]
+def fetch_main():
+    """The newest commit of main on GitHub."""
+    git("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", "+refs/heads/main:" + MAIN)
+    return git_id("rev-parse", MAIN)
 
 
 def note(text, line):
@@ -173,55 +165,33 @@ def note(text, line):
     return text[:end] + "\n" + line + text[end:]
 
 
-def commit(entries, release, count):
+def push_zips(entries, count):
+    """Push the zips as a tag of their own, like the Ultra buildings (tools/pack_ultra.py); returns its commit."""
+    blobs = {name: git_id("hash-object", "-w", "--no-filters", os.path.join(OUT, name)) for name in entries}
+    commit = commit_files(blobs, f"Package {count} car models")
+    git("push", "origin", f"{commit}:refs/tags/cars-{commit}")
+    return commit
+
+
+def push_catalog(entries, commit, count):
     """Put the new entries in the catalog on main, whatever else was pushed meanwhile."""
     line = f"Обновени модели на возила: {count}. Играта сама ги нуди за преземање при вклучување."
     for attempt in range(6):
-        head = api("git/ref/heads/main")["object"]["sha"]
-        catalog, changelog = published(head)
-        catalog = json.loads(catalog)
-        catalog["release"] = release
+        head = fetch_main()
+        catalog = json.loads(git("show", f"{head}:{CATALOG}"))
+        catalog["release"] = commit
         catalog["zips"].update(entries)
-        files = {CATALOG: json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", CHANGELOG: note(changelog, line)}
-        tree = api("git/trees", {"base_tree": api(f"git/commits/{head}")["tree"]["sha"],
-                                 "tree": [{"path": p, "mode": "100644", "type": "blob", "content": t} for p, t in files.items()]})
-        new = api("git/commits", {"message": f"Car models: {count} updated ({release})", "tree": tree["sha"], "parents": [head]})
+        files = {CATALOG: json.dumps(catalog, ensure_ascii=False, indent=1) + "\n",
+                 CHANGELOG: note(git("show", f"{head}:{CHANGELOG}").decode("utf-8"), line)}
+        blobs = {path: git_id("hash-object", "-w", "--stdin", data=text.encode("utf-8")) for path, text in files.items()}
+        new = commit_files(blobs, f"Car models: {count} updated", head)
         try:
-            return api("git/refs/heads/main", {"sha": new["sha"], "force": False}, "PATCH")["object"]["sha"]
+            git("push", "origin", new + ":refs/heads/main")
+            return new
         except RuntimeError as e:                             # somebody pushed in between
-            log(f"main moved, trying again: {e}")
+            log(f"push to main failed, trying again: {e}")
             time.sleep(2 + attempt)
     raise RuntimeError("main could not be updated")
-
-
-def release_zips(tag, entries, count):
-    """A GitHub Release with the zips; public only once all of them arrived whole."""
-    paths = [os.path.join(OUT, name) for name in entries]
-    gh("release", "create", tag, "--repo", REPO, "--target", "main", "--draft", "--latest=false", "--title", "Car models",
-       "--notes", f"{count} updated car models for Skopje 242. The game offers this download by itself when it starts.")
-    for path in paths:
-        for attempt in range(3):
-            try:
-                gh("release", "upload", tag, path, "--repo", REPO, "--clobber")
-                break
-            except RuntimeError:
-                if attempt == 2:
-                    raise
-                time.sleep(5)
-    assets = {a["name"]: a["size"] for a in json.loads(gh("release", "view", tag, "--repo", REPO, "--json", "assets"))["assets"]}
-    if assets != {name: e["size"] for name, e in entries.items()}:
-        raise RuntimeError(f"the release is incomplete: {assets}")
-    gh("release", "edit", tag, "--repo", REPO, "--draft=false", "--latest=false")
-
-
-def next_tag():
-    """The next free car-models-N; an unfinished draft of that name from an interrupted run is removed."""
-    found = api("releases?per_page=100")
-    numbers = {int(m[1]): r for r in found if (m := re.fullmatch(r"car-models-(\d+)", r["tag_name"]))}
-    tag = f"car-models-{max([n for n, r in numbers.items() if not r['draft']], default=0) + 1}"
-    if any(r["draft"] and r["tag_name"] == tag for r in found):
-        gh("release", "delete", tag, "--repo", REPO, "--yes")
-    return tag
 
 
 def main():
@@ -234,10 +204,7 @@ def main():
     if "--check" in sys.argv:
         log(f"changed: {[stem for _all, differ in changed(local, sha).values() for stem in differ]}")
         return
-    if not signed_in() and not sign_in():
-        log("not signed in to GitHub: nothing published")
-        return
-    catalog = json.loads(published()[0])                       # the checkout can be behind what is already published
+    catalog = json.loads(git("show", f"{fetch_main()}:{CATALOG}"))                       # the checkout can be behind what is already published
     todo = changed(catalog, sha)
     for name, (_models, differ) in list(todo.items()):
         bad = [why for why in map(broken, differ) if why]
@@ -250,13 +217,12 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)
     entries = {name: pack(name, models, sha) for name, (models, _differ) in todo.items()}
-    tag = next_tag()
-    for e in entries.values():
-        e["release"] = tag
     count = sum(len(differ) for _models, differ in todo.values())
-    log(f"publishing {tag}: {len(entries)} zips, {sum(e['size'] for e in entries.values()) / 1e6:.0f} MB")
-    release_zips(tag, entries, count)
-    log(f"done: {tag}, main {commit(entries, tag, count)[:10]}")
+    log(f"publishing {count} models: {len(entries)} zips, {sum(e['size'] for e in entries.values()) / 1e6:.0f} MB")
+    commit = push_zips(entries, count)
+    for e in entries.values():
+        e["commit"] = commit
+    log(f"done: main {push_catalog(entries, commit, count)[:10]}")
     shutil.rmtree(OUT)
 
 
