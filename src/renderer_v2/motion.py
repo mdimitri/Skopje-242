@@ -9,6 +9,7 @@ driver = bind_graphics(RL)
 # Invalidate borrowed VBOs before raylib frees their owning model.
 LIVE = {}
 TOPOLOGY = {}
+CHANGED = set()                 # VAOs whose vertices were rewritten in place since shadows.py copied them
 
 
 def vertex(source):

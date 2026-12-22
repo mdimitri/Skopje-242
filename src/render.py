@@ -18,6 +18,7 @@ import carsketch
 import actions
 import characterart
 import umbfx
+import herolive
 import heromesh
 import fx
 import gl3d
@@ -2852,11 +2853,35 @@ def _with_actions(draw):
                 hero = next((i for i, p in enumerate(peds) if p is hero_shadow), None)
                 peds = [swapped.get(i, p) for i, p in enumerate(peds)]
                 hero_shadow = peds[hero] if hero is not None else hero_shadow
+        mine = None if getattr(self, "_mirror", False) else next((p for p in peds if p[-1] == actions.PLAYER[0]), None)
+        self._live = mine and (characterart.hero_arch(mine[4]), mine[6])
+        self._live_grip = None
         draw(self, peds, hero_shadow)
+        self._live = None
         for old, new, act in shaking:
-            grip = self._ped_visual(new[4], new[5], new[6], new[7], tier_of(new))[1]
+            if new[-1] == actions.PLAYER[0] and self._live_grip is not None:
+                grip = self._live_grip
+            else:
+                grip = self._ped_visual(new[4], new[5], new[6], new[7], tier_of(new))[1]
             umbfx.draw(self, old, act, grip, _rigid_mat)
     return draw_ped_models
 
 
 Renderer._draw_ped_models = _with_actions(Renderer._draw_ped_models)
+
+
+def _with_live_hero(ped_model):
+    """Your own hero is posed every frame (idle motion, blends); the person pass gets that mesh instead of a cached one."""
+    def live_ped_model(self, arch, tone, frame, skin, tier=1):
+        live = getattr(self, "_live", None)
+        if live and arch >= 100 and live == (characterart.hero_arch(arch), frame):
+            if getattr(self, "_hero_live", None) is None:
+                self._hero_live = herolive.HeroLive()
+            visual = self._hero_live.visual(self, arch, frame, tier)
+            self._live_grip = visual[1]
+            return visual
+        return ped_model(self, arch, tone, frame, skin, tier)
+    return live_ped_model
+
+
+Renderer.ped_model = _with_live_hero(Renderer.ped_model)

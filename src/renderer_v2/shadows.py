@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 import pyray as rl
+from renderer_v2.motion import CHANGED
 import raylib as RL
 
 import gl3d
@@ -193,7 +194,15 @@ class ActorRanges:
             vao = mesh.vaoId
             entry = self.ranges.get(vao)
             if entry and self.live.get(vao) is entry[0]:
+                if vao in CHANGED:
+                    CHANGED.discard(vao)
+                    if not copying:
+                        self.bind(0x8F37, self.vbo)
+                        copying = True
+                    self.bind(0x8F36, mesh.vboId[0])
+                    self.copy(0x8F36, 0x8F37, 0, entry[1]*12, entry[2]*12)
                 continue
+            CHANGED.discard(vao)
             n = mesh.vertexCount
             if mesh.indices or self.end+n > self.CAPACITY:
                 ready = False

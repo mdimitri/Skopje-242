@@ -217,6 +217,7 @@ def motion(frame):
 # ------------------------------------------------------------------------------------------------------ who does what, when
 LIVE = {}                        # id(person) -> Act
 RAIN = [False]
+PLAYER = [None]                  # id of your own walker, whom the renderer poses live (herolive.py)
 STEP_T = .08                     # seconds per loop step of a standing action
 MAX_NPC = 3                      # acting at once: each action is a dozen meshes
 ARM = .8                         # seconds the renderer gets to build the frames before the action starts
@@ -295,6 +296,7 @@ def tick(sim, dt, ev, rng=random):
     peds = sim.peds
     RAIN[0] = bool(getattr(peds, 'raining', False))
     keep = {}
+    PLAYER[0] = id(sim.walker) if sim.mode == 'foot' and sim.walker is not None else None
     if RAIN[0]:
         _umbrellas(sim, dt, keep, rng)
     wk = sim.walker if sim.mode == 'foot' else None
