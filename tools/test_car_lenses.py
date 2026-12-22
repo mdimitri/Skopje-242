@@ -40,7 +40,7 @@ def check(name, entry):
             assert len(wheels) == 4 and body_triangles == (4866, 20000)[detailed]
             assert abs(carmesh.plate_mounts(name)[1][1] - .48) < .001
         for spec in (("car", kind, 0), ("carlod", kind, 0),
-                     ("carbody", kind, 0, [(2.1, .55, -1., 0., .2)], 0., False, "open")):
+                     ("carbody", kind, 0, [(2.1, .55, -1., 0., .2)], 0., False, "open", "ultra")):
             pos, uv, rgba = modelpool._job(spec)[:3]
             assert np.isfinite(pos).all()
             lens = uv[uv[:, 0] >= 3] - (3, 0)

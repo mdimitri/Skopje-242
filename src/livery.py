@@ -8,6 +8,8 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import carsketch
+
 FONT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts", "Oswald-SemiBold.ttf")
 BLUE, WHITE, RED = (28, 58, 160), (246, 246, 250), (196, 24, 30)
 
@@ -18,6 +20,11 @@ SIGNS = {
     "Helikopter Policija": ("ПОЛИЦИЈА", -0.30, 0.87, 0.22, 1.50, WHITE),
     "Brza Pomosh": ("БРЗА ПОМОШ", -0.85, 1.55, 0.27, 2.30, RED),
     "Pozharna": ("ПОЖАРНА", -1.15, 2.815, 0.26, 2.60, WHITE),
+}
+# the same on the bodies of assets/cars from sketches (carsketch.py)
+SKETCH_SIGNS = {
+    "Policiska Skoda": ("ПОЛИЦИЈА", -0.22, 0.79, 0.17, 1.50, BLUE),
+    "Pozharna": ("ПОЖАРНА", -1.66, 1.95, 0.42, 3.20, WHITE),
 }
 ROWS = 36                     # raster rows over the height of a capital letter
 PIECE = 0.05                  # longest unbroken stretch of a row (m): short enough to follow a curved panel
@@ -127,7 +134,7 @@ def _surface(body, x, y, side):
 
 def sign(name, body):
     """(triangles (N,3,3), colour) of the lettering on both sides of a vehicle whose body is the triangle soup (M,3)."""
-    word, cx, cy, height, widest, colour = SIGNS[name]
+    word, cx, cy, height, widest, colour = (carsketch.path(name) and SKETCH_SIGNS.get(name)) or SIGNS[name]
     runs, columns = _runs(word)
     cell_y = height / ROWS
     cell_x = min(cell_y, widest / columns)

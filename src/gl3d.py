@@ -7,6 +7,7 @@ import os
 import numpy as np
 
 import carmesh
+import carsketch
 import wheels
 import carwear
 import livery
@@ -1779,11 +1780,9 @@ def front_wheel(kind):
     kind %= V.N
     name, style = V.IDS[kind], V.STYLE[kind]
     if carmesh.has(name):
-        if not carmesh.axles(name):                     # a model without wheels (the traffic cone)
-            return 0.0, 0.0, 0.0, None
-        x, r, track, wheels = carmesh.axles(name)[0]
-        shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
-        return x + shift, r, track, _mesh_wheel(kind, [(0.0,) + max(wheels, key=lambda wheel: wheel[0])[1:]])
+        for x, r, track, pos, rgba in axle_arrays(kind)[:1]:
+            return x, r, track, _mesh_wheel(kind, pos, rgba)
+        return 0.0, 0.0, 0.0, None
     if style == "bike":
         x, r, m = _bike_wheel_model(kind)
         return x, r, 0.0, m
@@ -1807,10 +1806,25 @@ def front_wheel(kind):
     return wx, wr, track, model
 
 
-def _mesh_wheel(kind, wheels):
-    """One model of the given wheels [(offset along z, positions, rgba)] of a vehicle's mesh."""
+def _wheel_arrays(wheels):
+    """The given wheels [(offset along z, positions, rgba)] of a vehicle's mesh in one: (positions, rgba)."""
     pos = np.concatenate([p + np.array((0.0, 0.0, z), np.float32) for z, p, _ in wheels]).astype(np.float32)
-    rgba = np.concatenate([c for _, _, c in wheels])
+    return pos, np.concatenate([c for _, _, c in wheels])
+
+
+def axle_arrays(kind):
+    """The wheels of a mesh vehicle: [(axle x, radius, track half-width, positions, rgba)], one front wheel first, then a pair
+    for every other axle."""
+    shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
+    axles = carmesh.axles(V.IDS[kind])
+    if not axles:                                       # a model without wheels (the traffic cone)
+        return []
+    x, r, track, wheels = axles[0]
+    return ([(x + shift, r, track, *_wheel_arrays([(0.0,) + max(wheels, key=lambda wheel: wheel[0])[1:]]))]
+            + [(x + shift, r, 0.0, *_wheel_arrays(wheels)) for x, r, _track, wheels in axles[1:]])
+
+
+def _mesh_wheel(kind, pos, rgba):
     return object_detail(make_model(pos, np.zeros((len(pos), 2), np.float32), rgba), "vehicle", kind)
 
 
@@ -1819,8 +1833,7 @@ def rear_axles(kind):
     front one; the renderer spins them (steer_wheels=True models leave all wheels out of the body)."""
     kind %= V.N
     if carmesh.has(V.IDS[kind]):
-        shift = V.RIGS[kind].shift if kind in V.RIGS else 0.0
-        return [(x + shift, r, 0.0, _mesh_wheel(kind, wheels)) for x, r, _track, wheels in carmesh.axles(V.IDS[kind])[1:]]
+        return [(x, r, 0.0, _mesh_wheel(kind, pos, rgba)) for x, r, _track, pos, rgba in axle_arrays(kind)[1:]]
     if V.STYLE[kind] == "bike":
         x, r, m = _bike_wheel_model(kind)
         return [(-x, r, 0.0, m)]
@@ -1899,7 +1912,7 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
         uv = np.concatenate((uv, np.zeros((len(plate), 2), np.float32)))
         col = np.concatenate((col, rgba))
     entry = carmesh.index().get(V.IDS[kind], {})
-    if entry.get("lamp_texture") or entry.get("cabin"):
+    if entry.get("lamp_texture") or entry.get("cabin") or entry.get("sketch"):
         # Keep explicit material tags. Tinted windows must follow opaque cabin geometry.
         glass = uv[:, 0] == 2
         col[glass, :3] //= 8 if entry.get("cabin") else 2
@@ -2058,11 +2071,12 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
     doorway open, "leaf" gives only the door itself."""
     name, ex = V.IDS[kind], V.EXTRA[kind]
     fixed = V.FIXED[kind]
+    sketch = carmesh.index()[name].get("sketch")
     body, roof_colour, stripe = paint_scheme(kind, color, player)
     if door and carmesh.door_skin(name) is None:
         door = None
     parts, tags = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1],
-                                     None if player else big_paint(kind, color), door)
+                                     None if player or sketch else big_paint(kind, color), door)
     painted = np.concatenate([p[0] for p in parts])[tags[:, 0] == 1.0]
     if len(painted) and V.STYLE[kind] in carbody.LOFT_STYLES:
         top = float(painted[:, 1].max())
@@ -2107,7 +2121,7 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
             extra = (extra[0][keep], extra[1][keep], True)
         parts.append(extra)
         tags = np.concatenate((tags, np.zeros((len(extra[0]), 2), np.float32)))
-    if ex in ("police", "marica"):
+    if ex in ("police", "marica") and not carsketch.beacon(name):
         roof_y = max(float(p[0][:, 1].max()) for p in parts if len(p[0]))
         _police_light_parts(kind, parts, roof_y)
     if door == "open" and not carmesh.index()[name].get("cabin"):
@@ -2121,7 +2135,7 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
                   np.tile(np.array((44, 42, 46), np.float32), (len(p), 1)), True) for p, _c, _d in parts]
         parts += inner
         tags = np.concatenate((tags, np.zeros((sum(len(p[0]) for p in inner), 2), np.float32)))
-    if steer_wheels and door != "leaf" and V.STYLE[kind] in ("bus", "van"):
+    if steer_wheels and door != "leaf" and V.STYLE[kind] in ("bus", "van") and not sketch:      # its windows are opaque
         parts.append(_passenger_seats(kind, carmesh.ultra()))
     if not steer_wheels and door != "leaf":
         parts += carmesh.wheel_parts(name)
@@ -3353,7 +3367,7 @@ def upload_car(kind, color, arrays):
                                           zlib.crc32(np.ascontiguousarray(arrays[1])))
     entry = carmesh.index().get(V.IDS[kind], {})
     if model is None or not entry.get("lamp_texture"):
-        return gloss_apply(model, car_material_variant(kind, color))
+        return gloss_apply(model, car_material_variant(kind, color), textured=bool(entry.get("sketch")))
     key = entry["key"]
     if key not in _lens_textures:
         data = carmesh.lamp_png(key)

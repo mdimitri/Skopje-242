@@ -34,13 +34,18 @@ def _job(spec):
         return gl3d.ped_visual(*spec[1:], with_normals=gl3d.renderer_v2.ENABLED)
     if kind == "car":
         return _with_proxy((spec[1], kind), gl3d.car_scene_arrays(spec[1], spec[2]))
-    if kind == "carlod":                                   # front wheels in the body (straight): one draw call for a distant car
-        with gl3d.carmesh.standard():                      # too small on screen to show the detailed mesh
+    if kind == "carmax":                                   # the car the player drives, and its wheels
+        with gl3d.carmesh.detail("max"):
+            return (*_with_proxy((spec[1], "car"), gl3d.car_scene_arrays(spec[1], spec[2], player=spec[2] < 0)),
+                    gl3d.axle_arrays(spec[1]))
+    if kind in ("carhigh", "carlod"):                      # front wheels in the body (straight): one draw call for a car farther off
+        with gl3d.carmesh.detail("high" if kind == "carhigh" else "medium"):      # too small on screen to show the detailed mesh
             return _with_proxy((spec[1], kind), gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False))
     if kind == "trailer":
         return gl3d.trailer_arrays(False, spec[1], spec[2])
     if kind == "carbody":
-        return _with_proxy((spec[1], "body"), gl3d.car_scene_arrays(spec[1], spec[2], spec[3], spec[4], spec[5], spec[6]))
+        with gl3d.carmesh.detail(spec[7]):
+            return _with_proxy((spec[1], "body"), gl3d.car_scene_arrays(spec[1], spec[2], spec[3], spec[4], spec[5], spec[6]))
     raise ValueError(spec)
 
 

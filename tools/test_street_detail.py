@@ -12,6 +12,7 @@ import actors
 import medians
 import bake
 import carmesh
+import carsketch
 import escapes
 import firestairs
 import gl3d
@@ -24,8 +25,8 @@ import vehicles
 class StreetDetail(unittest.TestCase):
     def test_rims_face_outward(self):
         for kind in (0, vehicles.IDS.index("Zastava Koral"), vehicles.BUS):
-            with patch.object(gl3d, "_mesh_wheel", side_effect=lambda _, wheels: wheels[0]):
-                x, y, track, (_, p, c) = gl3d.front_wheel(kind)
+            with patch.object(gl3d, "_mesh_wheel", side_effect=lambda _, p, c: (p, c)):
+                x, y, track, (p, c) = gl3d.front_wheel(kind)
             self.assertGreater(c[p[:, 2] > 0, :3].max(), 100)
             for z in (-track, track):
                 m = np.reshape(render._wheel_mat(render.rl.matrix_identity(), 1.2, .4, x, y, z), (4, 4))
@@ -34,6 +35,8 @@ class StreetDetail(unittest.TestCase):
 
     def test_cabin(self):
         for kind in (2, vehicles.BUS, vehicles.ARTIC_BUS, vehicles.IDS.index("JSP Dvokatnik")):
+            if carsketch.path(vehicles.IDS[kind]):           # opaque windows, no cabin
+                continue
             seats, _, _ = gl3d._passenger_seats(kind, carmesh.ultra())
             self.assertGreater(len(seats), 0)
             self.assertLess(np.abs(seats[:, 2]).max(), vehicles.DIMS[kind][1] / 2)

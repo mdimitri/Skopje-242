@@ -1,5 +1,6 @@
 """The driver's door of every mesh vehicle, as seen from its left side, in the model's own metres: (front x = hinge, rear x,
-sill y, window sill y, top y, front x at the top: the line of the windscreen pillar).  Pure data."""
+sill y, window sill y, top y, front x at the top: the line of the windscreen pillar).  Pure data; a sketch model (carsketch.py) brings its own door."""
+import carsketch
 
 DOORS = {
     "Zastava Yugo": (0.68, -0.47, 0.49, 1.03, 1.5, 0.52),
@@ -104,9 +105,14 @@ DOORS = {
 }
 
 
+def get(name):
+    """The door's row, or None."""
+    return carsketch.door(name) if carsketch.path(name) else DOORS.get(name)
+
+
 def outline(name):
     """The door's outline [(x, y)] (convex), or None."""
-    d = DOORS.get(name)
+    d = get(name)
     if d is None:
         return None
     front, rear, low, belt, top, front_top = d

@@ -16,40 +16,69 @@ from functools import lru_cache
 import numpy as np
 
 import cardoors
+import carsketch
 import tankercab
 
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "cars")
 ULTRA_DIR = DIR + "_ultra"             # detailed meshes of the "ultra" car quality, same file names and node names
-_standard = 0
+_level = None                           # the detail level inside `detail()`
 SHADE_MAX = 1.07                       # a paint vertex colour of 1.0 stands for this much of the body colour
 TAG = {"paint": 1.0, "glass": 2.0}     # uv.x for the gloss shader; everything else is matte (0)
 
 
+def level():
+    """The detail level in use: "max" (the car the player drives), "ultra", "high" or "medium".  Without the "ultra" car quality
+    setting (main.py puts it in the environment, so the model workers see it too) nothing goes above "high"."""
+    if os.environ.get("SK242_CAR_ULTRA") != "1":
+        return "medium" if _level == "medium" else "high"
+    return _level or "ultra"
+
+
 def ultra():
-    """Whether the detailed meshes are in use: the car quality setting (main.py puts it in the environment, so the model
-    workers see it too), except inside `standard()`."""
-    return not _standard and os.environ.get("SK242_CAR_ULTRA") == "1"
+    """Whether the detailed meshes are in use."""
+    return level() in ("max", "ultra")
 
 
 @contextmanager
-def standard():
-    """Build with the plain meshes: cars too small on screen to show the detail."""
-    global _standard
-    _standard += 1
+def detail(name):
+    """Build with the meshes of one detail level."""
+    global _level
+    before, _level = _level, name
     try:
         yield
     finally:
-        _standard -= 1
+        _level = before
+
+
+def mesh_file(name):
+    """The model file of a vehicle at the detail level in use."""
+    sketch = carsketch.path(name, level())
+    if sketch:
+        return sketch
+    path = os.path.join(ULTRA_DIR, index()[name]["key"] + ".glb")
+    return path if ultra() and os.path.exists(path) else os.path.join(DIR, index()[name]["key"] + ".glb")
+
+
+@lru_cache(maxsize=None)
+def differs(name, a, b):
+    """Whether two detail levels of a vehicle are different models."""
+    files = []
+    for wanted in (a, b):
+        with detail(wanted):
+            files.append(mesh_file(name) if has(name) and not index()[name].get("built") else None)
+    return files[0] != files[1]
 
 
 @lru_cache(maxsize=None)
 def index():
-    """{vehicle name: {"key": file name, optional "scale", "rotor", "turret", "bed"}}"""
+    """{vehicle name: {"key": file name, optional "scale", "rotor", "turret", "bed"}}; "sketch" marks a carsketch model"""
     try:
         with open(os.path.join(DIR, "index.json"), encoding="utf-8") as f:
-            return json.load(f)
+            found = json.load(f)
     except FileNotFoundError:
-        return {}
+        found = {}
+    found.update((name, {"key": stem, "sketch": True}) for name, stem in carsketch.FILES.items() if carsketch.path(name))
+    return found
 
 
 def has(name):
@@ -57,19 +86,18 @@ def has(name):
 
 
 def load(name):
-    return _load(name, ultra())
+    return _load(name, None if index()[name].get("built") else mesh_file(name))
 
 
 @lru_cache(maxsize=None)
-def _load(name, detailed):
+def _load(name, path):
     """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 or (u,v,-1) for lenses)], wheels = [(hub (3,), positions,
     colours)], normals = one (N,3) array or None per body entry."""
     if index()[name].get("built"):                   # the tanker's cab is made from primitives; it borrows the semi's wheels
         donor = load("Tir Rinfuz")[1]
         return tankercab.build([next((p, c) for hub, p, c in donor if hub[2] * s > 0) for s in (-1, 1)])
-    path = os.path.join(ULTRA_DIR, index()[name]["key"] + ".glb")
-    if not (detailed and os.path.exists(path)):
-        path = os.path.join(DIR, index()[name]["key"] + ".glb")
+    if index()[name].get("sketch"):
+        return carsketch.load(name, path)[:3]
     with open(path, "rb") as f:
         data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -125,6 +153,8 @@ def plate_mounts(name):
 @lru_cache(maxsize=None)
 def _plate_mounts(name, detailed):
     """Light-gray trim plates at each body end: {front/rear x sign: (x, y, z, width, height)}."""
+    if index().get(name, {}).get("sketch"):
+        return carsketch.plates(name)
     if index().get(name, {}).get("built"):
         return {1: (3.006, 0.85, 0.0, 0.55, 0.14)}          # the tanker cab's bumper plate (tankercab.py)
     body = load(name)[0]
@@ -215,7 +245,7 @@ STRIPE_GAP, STRIPE_EDGE = 0.042, 0.150        # racing stripes: from and to, as 
 
 
 def cut(name, planes):
-    return _cut(name, planes, ultra())
+    return _cut(name, planes, level())
 
 
 @lru_cache(maxsize=256)
@@ -292,18 +322,23 @@ def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
     zones = (cab back x, low y, roof y, box colour, low colour, roof colour): a big vehicle's paint in several colours.
     door = "open": the body without its driver's door; "leaf": only that door."""
     planes = []
+    sketch = index()[name].get("sketch")
     if stripe is not None:
         planes += [(0.0, 0.0, 1.0, round(s * e * width, 4)) for e in (STRIPE_GAP, STRIPE_EDGE) for s in (-1, 1)]
     if zones is not None:
         planes += [(1.0, 0.0, 0.0, zones[0]), (0.0, 1.0, 0.0, zones[1]), (0.0, 1.0, 0.0, zones[2])]
     skin = door_skin(name) if door else None
-    if skin is not None:
+    if skin is not None and not sketch:
         outline = skin[0]
         for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
             planes.append((by - ay, ax - bx, 0.0, (by - ay) * ax + (ax - bx) * ay))
     parts, tags = [], []
-    for material, pos, col, normal in cut(name, tuple(planes)):
-        if skin is not None:
+    leaves = carsketch.load(name, mesh_file(name))[3] if skin is not None and sketch else None
+    for i, (material, pos, col, normal) in enumerate(cut(name, tuple(planes))):
+        if leaves is not None:                           # a sketch model's door is a part of its own
+            if leaves[i] != (door == "leaf"):
+                continue
+        elif skin is not None:
             inside = door_mask(pos, skin)
             keep = np.repeat(inside if door == "leaf" else ~inside, 3)
             pos, col, normal = pos[keep], col[keep], None if normal is None else normal[keep]
@@ -348,8 +383,12 @@ def wheel_parts(name):
     return [(pos + hub, col * 255, False) for hub, pos, col in load(name)[1]]
 
 
-@lru_cache(maxsize=None)
 def axles(name):
+    return _axles(name, level())
+
+
+@lru_cache(maxsize=None)
+def _axles(name, detailed):
     """Front axle first: [(x, radius, track half-width, [(side z, positions about the hub, rgba)])]."""
     found = {}
     for hub, pos, col in load(name)[1]:

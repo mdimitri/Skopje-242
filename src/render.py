@@ -13,6 +13,7 @@ import raylib as RL            # the raw cffi functions: no per-call argument co
 import actors
 import birdart
 import carmesh
+import carsketch
 import characterart
 import heromesh
 import fx
@@ -361,6 +362,11 @@ class Renderer:
         self._hero_hands = {}                    # what the heroes with their own model hold (heromesh.hands)
         self.mb = modelpool.Builder()             # new car / person models made on other cores
         self.car_lods = OrderedDict()             # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
+        self.car_highs = OrderedDict()            # the same with the "high" mesh: between the full cars and car_lods
+        self.max_cars = OrderedDict()             # (kind, colour) -> (body, front wheel, rear axles) of the car the player drives
+        self._driven = self._boarding = None      # id of that car, and the one the player is getting into
+        self._body_level = {}                     # id(body) -> detail level its own (dented) model was asked for
+        self._car_tier = {}                       # id(car) -> 0 full car, 1 car_highs, 2 car_lods: last frame's choice
 
     # ---------------------------------------------------------------- camera
     def camera(self, cx, cz, ppm, sw, sh, cy=0.0):
@@ -457,14 +463,46 @@ class Renderer:
             gl3d.free_model(b.model)
         b.model = None
 
+    def _max_car(self, b):
+        """The MAX model of the car the player drives, or None while a worker builds it."""
+        key = (b.kind, b.color)
+        m = self.max_cars.get(key)
+        if m is None:
+            job = ("carmax",) + key
+            if modelpool._EX is not None:
+                self._want_model(job, job)
+                return None
+            self._put_max_car(*key, modelpool._job(job))
+            m = self.max_cars[key]
+        self.max_cars.move_to_end(key)
+        return m[0]
+
+    def _put_max_car(self, kind, color, arrs):
+        body = gl3d.attach_proxy(gl3d.upload_car(kind, color, arrs[:3]), (kind, "car"), arrs[0], *arrs[3:-1])
+        front, *rear = [(x, r, track, gl3d._mesh_wheel(kind, pos, rgba)) for x, r, track, pos, rgba in arrs[-1]]
+        self.max_cars[kind, color] = body, front, rear
+        while len(self.max_cars) > 2:                      # this car and the one before it
+            _, (old, front, rear) = self.max_cars.popitem(last=False)
+            motion = getattr(self, "motion", None)
+            for m in (old, front[3], *(axle[3] for axle in rear)):
+                if motion and motion.vectors:
+                    motion.retired.append(m)
+                else:
+                    gl3d.free_model(m)
+
     def car_model(self, b):
+        top = (id(b) == self._driven or b is self._boarding) and carmesh.differs(vehicles.IDS[b.kind], "max", "ultra")
+        full = self._max_car(b) if top and not b.exploded else None
         if b.door > 0.01 and not b.exploded:
             return self._door_open_model(b)
+        level = "max" if top else "ultra"
+        if b.model is not None and not b.exploded and self._body_level.get(id(b), "ultra") != level:
+            b.dirty = True                                 # a dented car the player gets into or leaves
         if b.dirty or (b.model is None and (b.dents or b.exploded)):
             if modelpool._EX is not None:
                 key = ("carbody", id(b))
                 spec = ("carbody", b.kind, b.color, tuple(b.dents),
-                        1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5, b.color < 0, None)
+                        1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5, b.color < 0, None, level)
                 if key in self.mb.jobs or key in self._ready_q:
                     # An earlier damage snapshot is pending. Keep any later dirty flag.
                     pass
@@ -473,6 +511,7 @@ class Renderer:
                     if db is None:
                         db = self._dirty_bodies = {}
                     db[id(b)] = b
+                    self._body_level[id(b)] = level
                     b.dirty = False
             else:
                 if b.model is not None:
@@ -480,9 +519,12 @@ class Renderer:
                 b.model = gl3d.car_model(b.kind, b.color, b.dents, 1.0 if b.exploded else min(1.0, b.burn / 6.0) * 0.5,
                                          b.color < 0, scene=True)
                 b.dirty = False
+                self._body_level[id(b)] = level            # no workers: the dented car stays at the level in use
                 self._own[id(b)] = b
         if b.model is not None:
             return b.model
+        if full is not None:
+            return full
         if b.color >= 0:                                   # plain car: shared model, built within the per-frame budget
             return self.ai_model(b.kind, b.color)
         key = (b.kind, b.color)
@@ -810,6 +852,7 @@ class Renderer:
         live = {id(b) for b in bodies}
         for k in [k for k in self._own if k not in live]:
             b = self._own.pop(k)
+            self._body_level.pop(k, None)
             if b.model is not None:
                 gl3d.free_model(b.model)
                 b.model = None
@@ -825,7 +868,7 @@ class Renderer:
         cache_name = "models_" + renderer_v2.ACTIVE
 
         def load():
-            key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR),
+            key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR, carsketch.DIR),
                    carmesh.ultra(), gl3d.PROXY_ON, renderer_v2.ACTIVE)
             return key, startcache.load_arrays(cache_name, key) or {}
         key, made = loading(load)
@@ -851,8 +894,8 @@ class Renderer:
                         # Pool disabled or failed: build synchronously
                         if spec[0] == "car":
                             self.ai_model(*spec[1:])
-                        elif spec[0] == "carlod":
-                            self.car_lod(*spec[1:])
+                        elif spec[0] in ("carhigh", "carlod"):
+                            self.car_lod(*spec[1:], spec[0] == "carhigh")
                         elif self._cached_ped(spec[1:]) is None:
                             self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                         done += 1
@@ -867,8 +910,8 @@ class Renderer:
                 if spec[0] == "car":
                     self.ai_model(*spec[1:])
                     self._wheels(spec[1])
-                elif spec[0] == "carlod":
-                    self.car_lod(*spec[1:])
+                elif spec[0] in ("carhigh", "carlod"):
+                    self.car_lod(*spec[1:], spec[0] == "carhigh")
                 elif self._cached_ped(spec[1:]) is None:
                     self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                 progress(total, total)
@@ -908,20 +951,22 @@ class Renderer:
         return m
 
     # Below this projected length, ordinary cars use a single mesh with straight wheels.
-    LOD_PX = (196. if renderer_v2.ENABLED else 245. / 3.) if carmesh.ultra() else 245.
+    LOD_PX = ((130. if os.path.isdir(carsketch.DIR) else 196.) if renderer_v2.ENABLED else 245. / 3.) if carmesh.ultra() else 245.
+    HIGH_PX = LOD_PX * 0.45               # and below this one the "medium" mesh takes over from the "high" one
 
-    def car_lod(self, kind, color):
+    def car_lod(self, kind, color, high=False):
         key = (kind, color)
-        m = self.car_lods.get(key)
+        store, job = (self.car_highs, "carhigh") if high else (self.car_lods, "carlod")
+        m = store.get(key)
         if m is not None:
-            self.car_lods.move_to_end(key)
+            store.move_to_end(key)
             return m
-        self._want_model(("carlod",) + key, ("carlod",) + key)
+        self._want_model((job,) + key, (job,) + key)
         if modelpool._EX is None and self._built < self.BUILD_BUDGET:
             self._built += 1
-            with carmesh.standard():
+            with carmesh.detail("high" if high else "medium"):
                 m = gl3d.car_model(kind, color, (), 0.0, False, False)
-            self._put_car_cache(self.car_lods, key, m)
+            self._put_car_cache(store, key, m)
         return m
 
     @staticmethod
@@ -1134,7 +1179,12 @@ class Renderer:
                     self._own[id(b)] = b
                     uploaded += 1
                 continue
-            store = self.car_models if kind == "car" else self.car_lods
+            if kind == "carmax":
+                if k not in self.max_cars:
+                    self._put_max_car(*k, arrs)
+                    uploaded += 1
+                continue
+            store = self.car_models if kind == "car" else self.car_highs if kind == "carhigh" else self.car_lods
             if store.get(k) is None:
                 self._put_car_cache(store, k, gl3d.attach_proxy(gl3d.upload_car(*k, arrs),
                                                                 (k[0], kind), arrs[0], *arrs[3:]))
@@ -1778,6 +1828,10 @@ class Renderer:
         # cars
         cars, doors, trailers, bus_bends, indicators = [], [], [], {}, {}
         player = sim.car if sim.mode == "car" else None
+        self._driven = id(player) if player is not None else None
+        self._driven_key = (player.kind, player.color) if player is not None else None
+        jack = getattr(sim, "jack", None)
+        self._boarding = jack["b"] if jack else None       # its MAX model is made while the door is still open
         self._shadow_car = id(player) if player is not None and self._near(player.x, player.y) else None
         dims = vehicles.DIMS
         car_models = self.car_models
@@ -2340,12 +2394,15 @@ class Renderer:
         if has_fr:
             fpx, fpy, fpz = fr.p
             lod_fpx = fr.lod_fpx
-            lod_px2 = self.LOD_PX * self.LOD_PX
+            lod_px2, high_px2 = self.LOD_PX * self.LOD_PX, self.HIGH_PX * self.HIGH_PX
         batch = None
         if renderer_v2.ENABLED and has_fr and not is_mirror and getattr(self, "motion", None) and gl3d._gloss.get("batch", -1) >= 0:
             from renderer_v2.traffic_batch import TrafficBatch, paint
             batch = TrafficBatch(self.motion)
-        car_lods_get = self.car_lods.get
+        car_lods_get, car_highs_get = self.car_lods.get, self.car_highs.get
+        last_tier, this_tier = self._car_tier, {}
+        if not is_mirror:
+            self._car_tier = this_tier
         susp_car = sim.car if sim.mode == "car" and sim.car is not None and getattr(sim.car, "susp", None) is not None else None
         susp_key = id(susp_car) if susp_car is not None else 0
         susp_obj = susp_car.susp if susp_car is not None else None
@@ -2355,22 +2412,36 @@ class Renderer:
             distant = False
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
                 lh = dims[kind][0] * lod_fpx
-                if is_mirror or lh * lh < lod_px2 * ((x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2):
+                d2 = (x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2
+                lh *= lh
+                # A car changes down a tenth past the size where it changes up: no flicker while it stays at the boundary.
+                last = last_tier.get(ckey, 0)
+                near = 1.0 if last > 0 else 0.81
+                far = 1.0 if last > 1 else 0.81
+                tier = 2 if is_mirror else 0 if lh >= near * lod_px2 * d2 else 1 if lh >= far * high_px2 * d2 else 2
+                this_tier[ckey] = tier
+                if tier:
+                    high = tier == 1 and carmesh.differs(vehicles.IDS[kind], "high", "medium")
+                    lods_get = car_highs_get if high else car_lods_get
                     # Beyond plate-reading range use the resident default shape.
                     if (batch and col >= 0 and tint == WHITE and ckey not in indicators
                             and (x-fpx)**2 + (z-fpz)**2 > 30**2):
-                        shared = car_lods_get((kind, 0))
+                        shared = lods_get((kind, 0)) or car_lods_get((kind, 0))
                         style = paint(kind, col, empty)
                         if shared is not None and style and shared.materials[0].shader.id == gl3d._gloss["sh"].id:
                             batch.add(shared, rigid_mat(x, gy, z, h, pitch, roll), ("car", ckey), style)
                             continue
-                    ml = car_lods_get((kind, col))
+                    ml = lods_get((kind, col))
                     if ml is None:
-                        ml = self.car_lod(kind, col)
-                    elif len(self.car_lods) > 900:
+                        ml = self.car_lod(kind, col, high)
+                    elif high and len(self.car_highs) > 400:
+                        self.car_highs.move_to_end((kind, col))
+                    elif not high and len(self.car_lods) > 900:
                         self.car_lods.move_to_end((kind, col))
+                    if ml is None:                       # the neighbouring level until this one is made, else the shared body
+                        ml = (car_lods_get if high else car_highs_get)((kind, col))
                     if ml is None and (m is None or m is self.car_models.get((kind, 0))):
-                        ml = car_lods_get((kind, 0))
+                        ml = lods_get((kind, 0)) or car_lods_get((kind, 0))
                     if ml is not None:                       # small on screen: one model, front wheels straight
                         m, distant = ml, True
             if m is None and col is not None:
@@ -2418,7 +2489,7 @@ class Renderer:
             # still needs the assigned paint, including on indicator frames.
             pending = None
             if (renderer_v2.ENABLED and col is not None and col > 0
-                    and (m is self.car_models.get((kind, 0)) or m is car_lods_get((kind, 0)))):
+                    and any(m is shared for shared in (self.car_models.get((kind, 0)), car_lods_get((kind, 0)), car_highs_get((kind, 0))))):
                 pending = gl3d.pending_paint(m, kind, col)
             if empty:
                 specular = m.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
@@ -2474,6 +2545,8 @@ class Renderer:
                     self._moving_part(tm_,tm_.transform,tint,("turret",ckey))
                     tm_.transform = oldt_[0]
             wa = self._wheels(kind, budget=True)
+            if ckey == self._driven and self._driven_key in self.max_cars:
+                wa = self.max_cars[self._driven_key][1:]
             if wa is None:                                   # over this frame's build budget: wheels follow next frame
                 continue
             fw, ra = wa

@@ -13,7 +13,8 @@ from .motion import LIVE, driver
 def paint(kind, color, empty=False, *, pending=False):
     name = V.IDS[kind]
     # Only authored meshes with explicit paint tags can share the default body.
-    if name in gl3d.BIG_PAINT or not carmesh.index().get(name, {}).get("lamp_texture"):
+    entry = carmesh.index().get(name, {})
+    if not entry.get("sketch") and (name in gl3d.BIG_PAINT or not entry.get("lamp_texture")):
         return None
     rgb, roof, stripe = gl3d.paint_scheme(kind, color)
     # A two-tone roof or stripe needs the finished mesh. While that builds,

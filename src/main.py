@@ -255,6 +255,7 @@ import settings as settings_mod   # noqa: E402
 import geo as geo_mod   # noqa: E402
 import gl3d          # noqa: E402
 import renderer_v2
+import carmesh       # noqa: E402
 import carwear       # noqa: E402
 import startcache    # noqa: E402
 import surfacepack   # noqa: E402
@@ -727,6 +728,7 @@ def warm_startup_models(renderer, cfg, draw, loading):
     specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
     specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
                  if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
+    specs.extend(("carhigh", kind, 0) for kind in range(vehicles.N) if carmesh.differs(vehicles.IDS[kind], "high", "medium"))
     for a_ in range(vehicles.PED_COUNT):
         fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
                    *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)

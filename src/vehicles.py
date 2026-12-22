@@ -207,7 +207,7 @@ def door_geom(kind):
     """(hinge x, door length) of the driver's door along the body (m, front +): where the door is drawn, where people get in and out."""
     import carbody
     L = DIMS[kind][0]
-    own = cardoors.DOORS.get(IDS[kind])
+    own = cardoors.get(IDS[kind])
     if own:                                                  # a mesh vehicle: where its model carries the door
         return own[0] + (RIGS[kind].shift if kind in RIGS else 0.0), own[0] - own[1]
     if STYLE[kind] in carbody.LOFT_STYLES and carbody.has(IDS[kind]):
