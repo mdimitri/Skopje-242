@@ -442,6 +442,20 @@ def check_ultra(wait, music, draw):
                    "Новите модели ќе ги заменат локалните копии. Архивите не се чуваат.", SKIP_NOTE])
 
 
+PUBLISH_CARS = ".publish_cars"         # this file in the game folder: the PC whose car models are the ones all players get
+
+
+def publish_cars():
+    """On that PC: a background run that publishes car models changed since the last time (tools/publish_cars.py)."""
+    if not os.path.exists(os.path.join(ROOT, PUBLISH_CARS)):
+        return
+    os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+    with open(os.path.join(ROOT, "logs", "publish_cars.log"), "a", encoding="utf-8") as out:
+        subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "publish_cars.py")], cwd=ROOT, stdout=out, stderr=out,
+                         env={**os.environ, "PYTHONUTF8": "1"},
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+
+
 def check_cars(wait, music, draw):
     """Returns True when models were downloaded: the game must restart, its vehicle list is made while this runs."""
     import car_update

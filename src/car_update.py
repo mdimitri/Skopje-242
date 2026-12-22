@@ -1,5 +1,5 @@
 """Optional download of the detailed car models (carsketch.py) from a GitHub Release.  assets/cars_sketch.json, made by
-tools/pack_cars.py, lists the zips of that release and the models in each.
+tools/publish_cars.py, lists the zips, the release that holds each and the models in it.
 
 Only files that are missing, or that came from an earlier download, are written: models put in the folder by hand stay."""
 import hashlib
@@ -24,7 +24,7 @@ def _record(root):
 
 
 def pending(root, progress=None):
-    """(name of the release, [(zip name, its entry)] to download)"""
+    """(name of the newest release, [(zip name, its entry)] to download)"""
     path = root / "assets/cars_sketch.json"
     if not path.exists():
         return "", []
@@ -85,5 +85,5 @@ def _install(root, entry, data):
 
 def download(root, repo, release, todo, progress):
     for name, entry in todo:
-        _install(root, entry, _fetch(f"https://github.com/{repo}/releases/download/{release}/{name}", entry, progress))
+        _install(root, entry, _fetch(f"https://github.com/{repo}/releases/download/{entry['release']}/{name}", entry, progress))
         progress["count"] += 1

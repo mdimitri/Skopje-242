@@ -35,7 +35,7 @@ class Cars(unittest.TestCase):
                     for level in car_update.LEVELS:
                         z.writestr(stem + level + ".glb", text + level)
             data = self.server[f"https://github.com/me/game/releases/download/r1/{name}"] = buffer.getvalue()
-            catalog[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "models": list(models)}
+            catalog[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "models": list(models), "release": "r1"}
         (self.root / "assets/cars_sketch.json").write_text(json.dumps({"release": "r1", "zips": catalog}))
 
     def update(self):
