@@ -526,7 +526,7 @@ class Renderer:
         if full is not None:
             return full
         if b.color >= 0:                                   # plain car: shared model, built within the per-frame budget
-            return self.ai_model(b.kind, b.color)
+            return self.ai_model(b.kind, b.color, now=True)
         key = (b.kind, b.color)
         m = self.car_models.get(key)
         if m is None:
@@ -860,15 +860,15 @@ class Renderer:
 
     BUILD_BUDGET = 1                      # new procedural models per frame (keeps the first sight of a new car/person smooth)
 
-    def warm_models(self, specs, progress, loading):
+    def warm_models(self, specs, progress, loading, cache="models"):
         """Startup meshes: the arrays the last start saved, or made by all the model workers; uploaded here, on the window thread."""
         import time
 
         total = max(1, len(specs))
-        cache_name = "models_" + renderer_v2.ACTIVE
+        cache_name = f"{cache}_{renderer_v2.ACTIVE}"
 
         def load():
-            key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR, carsketch.DIR),
+            key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR, carsketch.DIR, carsketch.PACKS),
                    carmesh.ultra(), gl3d.PROXY_ON, renderer_v2.ACTIVE)
             return key, startcache.load_arrays(cache_name, key) or {}
         key, made = loading(load)
@@ -896,6 +896,8 @@ class Renderer:
                             self.ai_model(*spec[1:])
                         elif spec[0] in ("carhigh", "carlod"):
                             self.car_lod(*spec[1:], spec[0] == "carhigh")
+                        elif spec[0] == "wheels":
+                            self._wheels(spec[1])
                         elif self._cached_ped(spec[1:]) is None:
                             self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                         done += 1
@@ -909,6 +911,7 @@ class Renderer:
             for spec in asked:
                 if spec[0] == "car":
                     self.ai_model(*spec[1:])
+                elif spec[0] == "wheels":
                     self._wheels(spec[1])
                 elif spec[0] in ("carhigh", "carlod"):
                     self.car_lod(*spec[1:], spec[0] == "carhigh")
@@ -916,7 +919,8 @@ class Renderer:
                     self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
                 progress(total, total)
             if specs:
-                threading.Thread(target=startcache.save_arrays, args=(cache_name, key, made), daemon=True).start()
+                wanted = {spec: made[spec] for spec in asked if spec in made}
+                threading.Thread(target=startcache.save_arrays, args=(cache_name, key, wanted), daemon=True).start()
         finally:
             self.mb.limit = old_lim
 
@@ -925,6 +929,9 @@ class Renderer:
         fw, ra = self.front_wheels.get(kind), self.rear_axle_models.get(kind)
         if fw is not None and ra is not None:
             return fw, ra
+        if budget and (modelpool._EX is not None and carmesh.has(vehicles.IDS[kind]) and ("wheels", kind) not in self.mb.failed):
+            self._want_model(("wheels", kind), ("wheels", kind))
+            return None
         if budget and self._built >= self.BUILD_BUDGET:
             return None
         self._built += 1
@@ -934,7 +941,8 @@ class Renderer:
             ra = self.rear_axle_models[kind] = gl3d.rear_axles(kind)
         return fw, ra
 
-    def ai_model(self, kind, color):
+    def ai_model(self, kind, color, now=False):
+        """The body of a car, or a stand-in while the workers make it: its plain paint, a lighter level or (never with `now`) None."""
         key = (kind, color)
         m = self.car_models.get(key)
         if m is not None:
@@ -945,6 +953,11 @@ class Renderer:
             self._want_model(("car", kind, color), ("car", kind, color))
             if modelpool._EX is not None or self._built >= self.BUILD_BUDGET:
                 return fb                                     # built on a worker; never stall the frame thread
+        elif modelpool._EX is not None and not now and ("car", kind, 0) not in self.mb.failed:
+            lighter = self.car_highs.get((kind, 0)) or self.car_lods.get((kind, 0))
+            if not any((job, kind, 0) in self.mb.jobs or (job, kind, 0) in self._ready_q for job in ("carhigh", "carlod")):
+                self._want_model(("car", kind, 0), ("car", kind, 0))      # (a car far off waits for its lighter level only)
+            return lighter
         self._built += 1
         m = gl3d.car_model(kind, color, scene=True)
         self._put_car_cache(self.car_models, key, m)
@@ -961,7 +974,9 @@ class Renderer:
         if m is not None:
             store.move_to_end(key)
             return m
-        self._want_model((job,) + key, (job,) + key)
+        plain = (kind, 0)
+        want = (job,) + (plain if color > 0 and store.get(plain) is None else key)       # the plain paint first: it stands in for the rest
+        self._want_model(want, want)
         if modelpool._EX is None and self._built < self.BUILD_BUDGET:
             self._built += 1
             with carmesh.detail("high" if high else "medium"):
@@ -1134,6 +1149,50 @@ class Renderer:
         return m
 
     # ---------------------------------------------------------------- scene
+    CARS_AHEAD = 350.0                    # m: the everyday cars of the city squares this close get their models in advance
+    CARS_KEPT = 220                       # everyday kinds with models in memory before those of other squares are dropped
+
+    @staticmethod
+    def car_specs(kinds):
+        """The jobs that make every shared model of these vehicles."""
+        return [(job, kind, *color) for kind in kinds if kind not in vehicles.NO_MODEL for job, *color in
+                (("carlod", 0), ("carhigh", 0), ("car", 0), ("wheels",))
+                if (job in ("car", "wheels") or kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
+                and (job != "carhigh" or carmesh.differs(vehicles.IDS[kind], "high", "medium"))
+                and (job != "wheels" or carmesh.has(vehicles.IDS[kind]))]
+
+    def stream_cars(self, sim, x, y):
+        """Once a frame: a few models at a time for the cars of the part of the city the player is coming to."""
+        square = int(x // 100), int(y // 100)
+        if square != getattr(self, "_cars_square", None):
+            self._cars_square = square
+            near = vehicles.cars_near(x, y, self.CARS_AHEAD)
+            self._cars_ahead = self.car_specs(near)[::-1]
+            here = {k[0] for k in self.car_models if isinstance(k[0], int)} & vehicles.PEARL_KINDS
+            if len(here) > self.CARS_KEPT:
+                used = set(near) | {c.kind for c in (*sim.traffic.cars, *sim.bodies)}
+                for kind in here - used:
+                    self._drop_kind(kind)
+        while self._cars_ahead and len(self.mb.jobs) < 3:
+            spec = self._cars_ahead.pop()
+            store = {"car": self.car_models, "carhigh": self.car_highs, "carlod": self.car_lods, "wheels": self.front_wheels}[spec[0]]
+            if store.get(spec[1] if spec[0] == "wheels" else spec[1:]) is None and not self._want_model(spec, spec):
+                break
+
+    def _drop_kind(self, kind):
+        """Free the shared models of a vehicle that is nowhere near."""
+        models = [store.pop(k) for store in (self.car_models, self.car_highs, self.car_lods)
+                  for k in [k for k in store if k[0] == kind]]
+        front = self.front_wheels.pop(kind, None)
+        models += [axle[3] for axle in ([front] if front else []) + self.rear_axle_models.pop(kind, [])]
+        motion = getattr(self, "motion", None)
+        for m in models:
+            if m is not None:
+                if motion and motion.vectors:
+                    motion.retired.append(m)
+                else:
+                    gl3d.free_model(m)
+
     def _collect_models(self, limit=None, keep=None):
         """Upload the models the workers finished (arrays -> VRAM). Cap per-frame uploads to prevent p95 stalls."""
         q = self._ready_q
@@ -1179,6 +1238,14 @@ class Renderer:
                     self._own[id(b)] = b
                     uploaded += 1
                 continue
+            if kind == "wheels":
+                axles, facts = arrs
+                carsketch.FACTS.update(facts)
+                if k[0] not in self.front_wheels:
+                    front, *rear = [(x, r, track, gl3d._mesh_wheel(k[0], pos, rgba)) for x, r, track, pos, rgba in axles] or [(0.0, 0.0, 0.0, None)]
+                    self.front_wheels[k[0]], self.rear_axle_models[k[0]] = front, rear
+                    uploaded += 1
+                continue
             if kind == "carmax":
                 if k not in self.max_cars:
                     self._put_max_car(*k, arrs)
@@ -1207,6 +1274,7 @@ class Renderer:
         self._mirror = mirror
         if not mirror:
             self._collect_models(4)
+            self.stream_cars(sim, cam.target.x, cam.target.z)
         self._ppm = ppm
         self._far_overview = far_overview
         w, st = self.w, self.st

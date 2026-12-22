@@ -321,7 +321,8 @@ class World:
                 for i, (name, fut) in enumerate(zip(names, futs)):
                     raw = fut.result()
                     if name == "props":
-                        d = startcache.cached(self, "props", (_props,), lambda: _props(raw), startcache.source_key("vehicles"))
+                        d = startcache.cached(self, "props", (_props,), lambda: _props(raw),
+                                              (startcache.source_key("vehicles"), vehicles.SKETCHED))
                     else:
                         d = startcache.loads(raw)
                     self.__dict__.update(d)

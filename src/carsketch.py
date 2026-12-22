@@ -1,6 +1,7 @@
 """Vehicle meshes built from blueprint sketches: "assets/cars from sketches/<file>[.ultra|.high|.medium].glb" (no suffix = MAX,
-the full mesh).  A vehicle listed here uses them while its MAX file is there; without it, it keeps its assets/cars model.
-A level whose own file is missing uses the MAX file.
+the full mesh), loose or inside a zip in its "packs" folder; the newest copy of a file is used.  A vehicle listed here uses
+them while it has any; without them it keeps its assets/cars model.  A missing level uses the next lighter one there is,
+or else the lightest.
 
 In the files x is left, y up and z forward, in real metres; load() returns the game's frame (x forward, y up, z right), fitted to
 the vehicle's own length.  Colours are linear.  Pure numpy.
@@ -8,11 +9,16 @@ the vehicle's own length.  Colours are linear.  Pure numpy.
 import json
 import os
 import struct
-from functools import lru_cache
+import time
+import zipfile
+from functools import lru_cache, wraps
 
 import numpy as np
 
+from sketchcars import ROWS
+
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "cars from sketches")
+PACKS = os.path.join(DIR, "packs")
 LEVELS = ("max", "ultra", "high", "medium")
 FILES = {
     "Zastava Yugo": "Zastava Yugo 45 Hatchback 1983",
@@ -99,26 +105,85 @@ FILES = {
     "Voen Hamer": "098_mil_hummer__hummer-humvee-open-pick-up-1984",
     "Voena Niva": "099_mil_niva__lada-niva-2121-suv-1977",
     "Voen Kamion": "100_mil_truck__ural-375-d-truck-1961",
+    **{row[0]: row[0] for row in ROWS},
 }
 SUN = np.array([-0.45, 0.80, -0.40]) / np.linalg.norm([-0.45, 0.80, -0.40])        # gl3d's baked daylight
 STRETCH = (0.94, 1.08)          # width and height follow the length this far; past it only the length is stretched
 MATERIAL = {"paint": "paint", "glass": "glass", "headlight_lens": "headlight", "taillight_lens": "taillight", "indicator_lens": "indicator"}
 
 
+FACTS = {}                      # {(function, vehicle): what a `fact` function measured on the model}
+_MEASURES = []
+
+
+def fact(measure):
+    """A small measurement of a vehicle's model, made once.  The model workers send theirs along (measured), so that a vehicle new
+    to the streets does not have its model read in the middle of a frame."""
+    key = measure.__name__
+    _MEASURES.append(measure)
+
+    @wraps(measure)
+    def known(name):
+        if (key, name) not in FACTS:
+            FACTS[key, name] = measure(name)
+        return FACTS[key, name]
+    return known
+
+
+def measured(name):
+    """{key of FACTS: value} of every measurement of one vehicle."""
+    return {(m.__name__, name): m(name) for m in _MEASURES}
+
+
+@lru_cache(maxsize=None)
+def _files():
+    """{(stem, level): (zip or folder, file name)} of the newest copy of every model file."""
+    found = {}
+
+    def add(place, file, when):
+        stem, level = file[:-4], "max"
+        if stem.rpartition(".")[2] in LEVELS[1:]:
+            stem, _, level = stem.rpartition(".")
+        if when >= found.get((stem, level), ((),))[0]:
+            found[stem, level] = when, (place, file)
+    if os.path.isdir(PACKS):
+        for pack in sorted(os.listdir(PACKS)):
+            if not pack.endswith(".zip"):
+                continue
+            try:
+                with zipfile.ZipFile(os.path.join(PACKS, pack)) as z:
+                    for i in z.infolist():
+                        if i.filename.endswith(".glb"):
+                            add(os.path.join(PACKS, pack), i.filename, i.date_time)
+            except (OSError, zipfile.BadZipFile) as e:        # a pack that is still being copied in
+                print(f"[carsketch] {pack}: {e}")
+    if os.path.isdir(DIR):
+        for e in os.scandir(DIR):
+            if e.name.endswith(".glb"):
+                add(DIR, e.name, time.localtime(e.stat().st_mtime)[:6])
+    return {k: file for k, (_when, file) in found.items()}
+
+
 @lru_cache(maxsize=None)
 def path(name, level="max"):
-    """The file a vehicle uses at a detail level, or None if it has no sketch model."""
-    stem = FILES.get(name)
-    if stem is None or not os.path.exists(os.path.join(DIR, stem + ".glb")):
-        return None
-    own = os.path.join(DIR, f"{stem}.{level}.glb")
-    return own if level != "max" and os.path.exists(own) else os.path.join(DIR, stem + ".glb")
+    """The file (as _files gives it) a vehicle uses at a detail level, or None if it has no sketch model."""
+    i = LEVELS.index(level)
+    for other in LEVELS[i:] + LEVELS[:i][::-1]:
+        file = _files().get((FILES.get(name), other))
+        if file:
+            return file
+    return None
 
 
 def _read(file):
     """(gltf, binary chunk, [(node, x/y/z of its origin, name of the wheel or front-left door it belongs to, or "")])"""
-    with open(file, "rb") as f:
-        data = f.read()
+    place, name = file
+    if place.endswith(".zip"):
+        with zipfile.ZipFile(place) as z:
+            data = z.read(name)
+    else:
+        with open(os.path.join(place, name), "rb") as f:
+            data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
     gltf = json.loads(data[20:20 + size])
     nodes = gltf["nodes"]
@@ -140,7 +205,7 @@ def _fit(name):
     """(scale, offset) from the file's metres, axes already turned, to the vehicle's: the same for every level."""
     import vehicles as V
     kind = V.IDS.index(name)
-    gltf, _blob, nodes = _read(path(name))
+    gltf, _blob, nodes = _read(path(name, "medium"))
     lo, hi = np.inf, -np.inf
     for node, at, group in nodes:
         if "mesh" in node and not group.startswith("wheel"):
@@ -156,7 +221,7 @@ def _turn(v):
     return np.column_stack((v[:, 2], v[:, 1], -v[:, 0]))
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=16)
 def load(name, file):
     """(body, wheels, normals, door): the first three as carmesh.load gives them; door = whether each body entry is part of the
     driver's door."""
@@ -207,7 +272,7 @@ def plates(name):
     """{front/rear x sign: (x, y, z, width, height)} of the number plates, as carmesh.plate_mounts."""
     scale, offset = _fit(name)
     out = {}
-    for node, at, _group in _read(path(name))[2]:
+    for node, at, _group in _read(path(name, "medium"))[2]:
         e = node.get("extras", {})
         if e.get("kind") == "plate":
             x, y, z = _turn(at[None])[0] * scale + offset
@@ -215,7 +280,7 @@ def plates(name):
     return out
 
 
-@lru_cache(maxsize=None)
+@fact
 def door(name):
     """The driver's door as a row of cardoors.DOORS, or None."""
     if path(name) is None:
@@ -233,6 +298,7 @@ def door(name):
     return front, rear, low, belt, top + 0.05, float(upper[:, 0].max())
 
 
+@lru_cache(maxsize=None)
 def beacon(name):
     """Whether the model carries its own roof lights."""
-    return path(name) is not None and any(m["name"] == "beacon" for m in _read(path(name))[0]["materials"])
+    return path(name) is not None and any(m["name"] == "beacon" for m in _read(path(name, "medium"))[0]["materials"])

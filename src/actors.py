@@ -560,12 +560,12 @@ def axles(kind):
         try:
             import carmesh
             name = vehicles.IDS[kind]
-            mounts = carmesh.axles(name) if carmesh.has(name) else ()
+            mounts = carmesh.axle_spots(name) if carmesh.has(name) else ()
             if len(mounts) >= 2:
                 shift = vehicles.RIGS[kind].shift if kind in vehicles.RIGS else 0.0
                 xs = [q[0] + shift for q in mounts]
                 a = (xs[0], sum(xs[1:]) / (len(xs) - 1), max(0.3, max(q[2] for q in mounts)))
-                _WHEEL_POINTS[kind] = (tuple((x + shift, side * track) for x, _r, track, _wheels in mounts[1:] for side in (-1, 1))
+                _WHEEL_POINTS[kind] = (tuple((x + shift, side * track) for x, _r, track in mounts[1:] for side in (-1, 1))
                                        if len(mounts) > 2 else ())
             else:
                 import gl3d                                  # procedural wheels and their axle layout
@@ -3742,12 +3742,14 @@ class Traffic:
         c.lidx = rng.randrange(lane_count(e, c.d))
         self._set_lane(c, e)
         c.kind = rng.choices(range(vehicles.N), vehicles.TRAFFIC_W)[0]
+        if c.kind in vehicles.PEARL_KINDS:                              # an everyday car: one of the models of this part of the city
+            c.kind = vehicles.random_car_kind(rng, vehicles.cars_at(px, py))
         if _rank(e["cls"]) >= 2 and e["w"] >= 7 and rng.random() < 0.12:
             c.kind = rng.choices(vehicles.HEAVY, vehicles.HEAVY_W)[0]       # lorries drive only the big roads (tertiary and up)
         if e["w"] >= 5.5 and e["cls"] in ("residential", "living_street", "unclassified", "tertiary", "secondary") and rng.random() < 0.03:
             c.kind = garbage.truck_kind()                                   # garbage trucks go round the streets that have containers
         if vehicles.LARGE[c.kind] and e["w"] < (7 if c.kind in vehicles.HEAVY else 5.5 if c.kind == garbage.truck_kind() else 8):
-            c.kind = vehicles.random_car_kind(rng)
+            c.kind = vehicles.random_car_kind(rng, vehicles.cars_at(px, py))
         if e.get("lane_taper"):
             fits = self._lanes_fit(e, c.d, c.s if c.d == 1 else e["len"] - c.s, vehicles.HALF_W[c.kind] + 0.1)
             if not fits:

@@ -1,4 +1,5 @@
 import colorsys
+import functools
 import math
 import random
 from collections import namedtuple
@@ -7,6 +8,8 @@ from collections import namedtuple
 # per style: (y0 body bottom, belt, roof) defaults
 from texts import TXT
 import cardoors
+import carsketch
+import sketchcars
 _STYLE = {"hatch": (0.40, 0.95, 1.44), "sedan": (0.40, 0.98, 1.45), "taxi": (0.40, 0.98, 1.45), "mini": (0.38, 0.92, 1.36),
           "suv": (0.58, 1.10, 1.68), "van": (0.45, 1.00, 1.95), "pickup": (0.55, 1.10, 1.78), "bus": (0.50, 1.00, 3.10),
           "bike": (0.0, 0.55, 1.05), "heli": (0.55, 1.3, 3.4), "apc": (0.62, 1.55, 2.35), "wagon": (0.40, 0.97, 1.48), "limo": (0.40, 0.98, 1.40), "truck": (0.55, 1.15, 3.0), "tractor": (0.55, 1.00, 2.5)}
@@ -133,6 +136,8 @@ _V = [
     # ---- wanted level (wanted.py): the police helicopter that circles you from 3 stars up, never in traffic
     ("Helikopter Policija", "heli", 7.6, 2.0, 2.5, 0, (236, 238, 244), "polheli"),
 ]
+FIRST_SKETCH = len(_V)                                       # from here on: vehicles that exist only as sketch models (sketchcars.py)
+_V += [(name, style, length, width / 0.93, roof, 0, colour, role) for name, _mk, style, length, width, roof, colour, role in sketchcars.ROWS]
 N = len(_V)
 IDS = [v[0] for v in _V]
 STYLE = [v[1] for v in _V]
@@ -150,7 +155,8 @@ ARTIC_REAR_AXLE = ARTIC_HINGE - 4.15
 ARTIC_WB = ARTIC_FRONT_AXLE - ARTIC_MIDDLE_AXLE
 ARTIC_JACK = 0.82
 MARITSA = IDS.index("Maritsa")
-HEAVY = [IDS.index(n) for n in ("Kamion Tovarnik", "Tir Rinfuz", "Cisterna Gorivo")]      # lorries: big roads only, no tight turns
+SKETCHED = [i for i in range(FIRST_SKETCH, N) if carsketch.path(IDS[i])]                   # the ones whose model files are here
+HEAVY = [*(IDS.index(n) for n in ("Kamion Tovarnik", "Tir Rinfuz", "Cisterna Gorivo")), *(i for i in SKETCHED if EXTRA[i] == "lorry")]      # lorries: big roads only, no tight turns
 SEMI = IDS.index("Tir Rinfuz")
 SEMI_TRACTOR_L = 6.4                                          # the tractor unit's own length; the rest of the 15.8 m rig is the hinged trailer
 SEMI_SHIFT = DIMS[SEMI][0] / 2 - SEMI_TRACTOR_L / 2           # tractor model centre ahead of the rig centre
@@ -188,7 +194,7 @@ RIGS = {
                  TRACTOR_SHIFT - 1.1, 1.8, (_TH - TRACTOR_TRAILER_L - 0.02, 0.86, 0.78, 0.09, 0.07)),
 }
 ARTICULATED = frozenset(RIGS) | {ARTIC_BUS}                    # every vehicle with a joint in it
-HEAVY_W = [5, 3, 2]                                                                       # share of the heavy traffic
+HEAVY_W = [5, 3, 2] + [1] * (len(HEAVY) - 3)                                                                       # share of the heavy traffic
 LARGE = [d[0] >= 6.4 and v[1] != "tractor" for d, v in zip(DIMS, _V)]     # need a wide road (a tractor and trailer do not)
 _SPEED = {"truck": 0.75, "tractor": 0.45, "bus": 0.8, "limo": 0.7}
 SPEED = [_SPEED.get(s, 1.0) for s in STYLE]
@@ -236,14 +242,36 @@ def rear_axle_x(kind):
 HALF_L = [d[0] / 2 for d in DIMS]                              # the body itself, no padding: what fits physically may pass
 HALF_W = [d[1] / 2 for d in DIMS]
 # everyday cars (no service, work or novelty vehicles); spoiler-equipped sporty kinds have half the relative weight
-CAR_KINDS = [i for i in range(N) if _V[i][5] and STYLE[i] in ("hatch", "sedan", "mini", "suv", "wagon", "van", "pickup", "taxi")
+CAR_KINDS = [i for i in range(N) if (_V[i][5] or i in SKETCHED) and STYLE[i] in ("hatch", "sedan", "mini", "suv", "wagon", "van", "pickup", "taxi")
              and EXTRA[i] in ("", "spoiler", "roofload", "logo")]
 SPORTY_KINDS = frozenset(i for i in CAR_KINDS if EXTRA[i] == "spoiler")
 _CAR_WEIGHT = sum(_V[i][5] for i in CAR_KINDS) / len(CAR_KINDS)      # so cars as a whole stay as common as before
 _CAR_SPAWN_SCALE = len(CAR_KINDS) / (len(CAR_KINDS) - 0.5 * len(SPORTY_KINDS))
-TRAFFIC_W = [_CAR_WEIGHT * _CAR_SPAWN_SCALE * (0.5 if i in SPORTY_KINDS else 1.0) if i in CAR_KINDS else v[5]
-             for i, v in enumerate(_V)]
+TRAFFIC_W = [_CAR_WEIGHT * _CAR_SPAWN_SCALE * (0.5 if i in SPORTY_KINDS else 1.0) if i in CAR_KINDS
+             else 0.4 if i in SKETCHED and v[7] == "service" else v[5] for i, v in enumerate(_V)]
 PARKED_KINDS = [i for i in CAR_KINDS if DIMS[i][0] <= 5.2]            # parking bays are laid out for cars up to this length
+
+
+AREA, AREA_CARS = 600.0, 36       # each square of the city (m) has this many of the everyday cars; another square has others
+
+
+@functools.lru_cache(maxsize=4096)
+def _square_cars(i, j):
+    if len(CAR_KINDS) <= AREA_CARS * 3:                      # few models: all of them everywhere
+        return tuple(CAR_KINDS)
+    return tuple(random.Random((i * 73856093 ^ j * 19349663) & 0xffffffff).sample(CAR_KINDS, AREA_CARS))
+
+
+def cars_at(x, y):
+    """The everyday cars seen around a place, on the road and parked: hundreds of models in the city, few to draw at a time."""
+    return _square_cars(int(x // AREA), int(y // AREA))
+
+
+def cars_near(x, y, reach):
+    """cars_at every place up to `reach` (m) away, the square of the place itself first."""
+    squares = {(int((x + dx) // AREA), int((y + dy) // AREA)): 0 for dx, dy in
+               ((0, 0), (reach, 0), (-reach, 0), (0, reach), (0, -reach), (reach, reach), (reach, -reach), (-reach, reach), (-reach, -reach))}
+    return list(dict.fromkeys(kind for square in squares for kind in _square_cars(*square)))
 
 
 def random_car_kind(rng, kinds=CAR_KINDS):
@@ -251,17 +279,17 @@ def random_car_kind(rng, kinds=CAR_KINDS):
 
 
 def mix_parked(parked):
-    """The built world's parked cars [(x, y, heading, colour, kind)] with everyday cars drawn from the weighted PARKED_KINDS
-    mix (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the same cars,
+    """The built world's parked cars [(x, y, heading, colour, kind)] with everyday cars drawn from the weighted mix
+    of their part of the city (a world is built with only a few); lorries and other work vehicles stay.  The same world always parks the same cars,
     whichever process loads it."""
-    everyday = set(CAR_KINDS)
+    everyday, short = set(CAR_KINDS), set(PARKED_KINDS)
     out = []
     for q in parked:
         if q[4] in everyday:
             # A local map rebuild can insert or reorder spaces before this one.
             k = (round(q[0] * 10) * 2654435761 ^ round(q[1] * 10) * 2246822519) & 0xffffffff
             rng = random.Random(k)
-            kind = random_car_kind(rng, PARKED_KINDS)
+            kind = random_car_kind(rng, [i for i in cars_at(q[0], q[1]) if i in short])
             q = (q[0], q[1], q[2], random_color(kind, rng), kind)
         out.append(q)
     return out
@@ -380,6 +408,7 @@ MK_CAR = {
     "Kamion za Linii": "Камион за означување линии", "Signalen Kamion": "Камион со сигнална табла",
     "Kamion za Konusi": "Камион за конуси", "Soobrakaen Konus": "Сообраќаен конус",
     "Helikopter Policija": "Полициски хеликоптер",
+    **{row[0]: row[1] for row in sketchcars.ROWS},
 }
 MK_PED = {
     "Chichko": TXT("vehicles.0090"), "Baba": TXT("vehicles.0091"), "Biznismen": TXT("vehicles.0092"), "Student": TXT("vehicles.0093"), "Navivach": TXT("vehicles.0094"), "Dete": TXT("vehicles.0095"), "Rabotnik": TXT("vehicles.0096"),
@@ -514,10 +543,10 @@ NO_MODEL = {CONE}                                               # an obstacle fo
 KAFANA_STYLES = ("taxi", "truck", "tractor")                 # work vehicles whose radio starts on the Кафански-лом station
 KAFANA_IDS = ("Mercedes 124 Taksist", "Kombi", "Transporter Kombe", "Sprinter Gastarbajter", "Soobrakaen Konus")
 KAFANA_NOT = ("Pozharna", "Voen Kamion")                      # fire engine and army truck keep the normal default
-KAFANA_KINDS = frozenset(i for i, n in enumerate(IDS) if (STYLE[i] in KAFANA_STYLES or n in KAFANA_IDS) and n not in KAFANA_NOT)
+KAFANA_KINDS = frozenset(i for i, n in enumerate(IDS) if EXTRA[i] != "army" and (STYLE[i] in KAFANA_STYLES or n in KAFANA_IDS) and n not in KAFANA_NOT)
 
 
-ARMY_CARS = [IDS.index(n) for n in ("Voen Hamer", "Voena Niva", "Voen Kamion")]
+ARMY_CARS = [IDS.index(n) for n in ("Voen Hamer", "Voena Niva", "Voen Kamion")] + [i for i in SKETCHED if EXTRA[i] == "army"]
 FUEL_MULT = {BTR: 6.0}                                          # the APC's tanks last this many times longer
 PED_ARCH_N = PED_COUNT                                          # kept for compatibility
 WALKERS = [i for i in range(PED_COUNT) if i != PLAYER and PED_IDS[i] not in RIDERS and PED_IDS[i] not in ("Vojnik", "Paramedik", "Patar", "Obezbeduvanje")]
@@ -591,6 +620,9 @@ for _i in (25, 26, 28, 29, 43, 45, 46):
 for _i in (0, 7, 9, 10, 14, 15, 17, 18, 19, 41, 44):
     _ENGINE[_i] = "engine_small"
 _ENGINE[42] = "engine_ev"
+for _i in range(FIRST_SKETCH, N):
+    _ENGINE[_i] = ("engine_truck" if STYLE[_i] == "truck" else "engine_diesel" if STYLE[_i] in ("van", "suv", "pickup")
+                   else "engine_small" if DIMS[_i][0] < 3.65 else "engine_i4")
 ENGINE_SOUND = ["engine_tractor" if STYLE[i] == "tractor" else _ENGINE.get(i, "engine_i4") for i in range(N)]
 _HORN = {56: "horn_jingle", 58: "horn_jingle"}
 for _i in (6, 49, 50, 51, 55, 57, 30, 34, *HEAVY):
@@ -601,6 +633,8 @@ for _i in (11, 12, 13, 15, 18, 20, 21, 22):
     _HORN[_i] = "horn_vintage"
 for _i in range(59, 87):
     _HORN.setdefault(_i, "horn_dual")
+for _i in range(FIRST_SKETCH, N):
+    _HORN[_i] = "horn_truck" if STYLE[_i] == "truck" else "horn_small" if DIMS[_i][0] < 3.65 else "horn_dual"
 HORN_SOUND = [_HORN.get(i, "horn") for i in range(N)]
 # Bigger vehicle, louder and deeper engine and horn.  Tweak these numbers; the vehicle length (DIMS) drives everything.
 SND_REF_LEN = 4.4          # m: a normal car plays at its old level

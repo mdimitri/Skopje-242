@@ -725,10 +725,8 @@ def _auto_mp(a):
 def warm_startup_models(renderer, cfg, draw, loading):
     """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
     renderer.BUILD_BUDGET = 10 ** 9
-    specs = [("car", kind, 0) for kind in range(vehicles.N) if kind not in vehicles.NO_MODEL]
-    specs.extend(("carlod", kind, 0) for kind in range(vehicles.N)
-                 if kind not in vehicles.NO_MODEL and kind != vehicles.ARTIC_BUS and kind not in vehicles.BIKES and kind not in vehicles.FLY)
-    specs.extend(("carhigh", kind, 0) for kind in range(vehicles.N) if carmesh.differs(vehicles.IDS[kind], "high", "medium"))
+    specs = renderer.car_specs(kind for kind in range(vehicles.N) if kind not in vehicles.PEARL_KINDS
+                               and (kind < vehicles.FIRST_SKETCH or kind in vehicles.SKETCHED))    # the everyday cars follow once the place is known
     for a_ in range(vehicles.PED_COUNT):
         fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
                    *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)
@@ -1005,6 +1003,9 @@ def main():
     load_while_drawing(sim.services._graph)
     sim.car.color = -1                                   # the player's own car gets racing stripes
     lap("Sim + pavement grid + emergency routing")
+    renderer.warm_models(renderer.car_specs(vehicles.cars_near(sim.car.x, sim.car.y, renderer.CARS_AHEAD)),
+                         lambda n, total: loader.draw(), load_while_drawing, "streetcars")
+    lap("models of the cars around")
     sim.clock.hour = (a.hour if a.test or "--hour" in sys.argv else cfg["hour"]) % 24.0
     streamer.clock = sim.clock
     sim.auto_respawn = bool(a.test)

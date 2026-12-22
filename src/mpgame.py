@@ -31,12 +31,12 @@ PASSENGER, TRANSIT, TAKE_BUS = 32, 8, 16  # car-mode PLAYER flags
 K_PLAYER, K_CARS, K_PEDS, K_BODIES, K_WORLD, K_REGION = 1, 2, 3, 4, 5, 6
 REGION_KINDS = (K_CARS, K_PEDS, K_BODIES)
 HDR = struct.Struct("!BIBBB")
-PLAYER = struct.Struct("!BBBBfffffffBBBBI")    # pid flags kind color x y h vx vy z aux hp weapon atk lik money
+PLAYER = struct.Struct("!BBHBfffffffBBBBI")    # pid flags kind color x y h vx vy z aux hp weapon atk lik money
 GAUGES = struct.Struct("!BH")                 # fuel percent, BTR ammo, one per PLAYER after all GPS records
 GPS = struct.Struct("!BB5dII3f")               # pid map origin/heading/destination remaining points/turns current head
-CAR = struct.Struct("!HBBfffffhhh")            # id kind color x y h z v str*1000 pitch*1000 roll*1000
+CAR = struct.Struct("!HHBfffffhhh")            # id kind color x y h z v str*1000 pitch*1000 roll*1000
 PED = struct.Struct("!HBBBBBBBBfffff")         # id mode arch shirt skin pose flags atk v*20 x y h(+spin) anim hy
-BODY = struct.Struct("!HBBfffffhhhfBB")        # id kind color x y h z speed wheel*1000 pitch*1000 roll*1000 door flags health*2.55
+BODY = struct.Struct("!HHBfffffhhhfBB")        # id kind color x y h z speed wheel*1000 pitch*1000 roll*1000 door flags health*2.55
 WORLD = struct.Struct("!f")
 REGION = struct.Struct("!ffHHH")               # interest center and entity counts by kind, including empty sets
 ENTITY_LAYOUT = {K_CARS: CAR, K_PEDS: PED, K_BODIES: BODY}
@@ -173,7 +173,7 @@ class Game:
                     flags |= TAKE_BUS
                 wid = b.bus_wid if getattr(b, "puppet", False) else self._wid(b)
                 wi, atk = divmod(wid, 256)
-            return PLAYER.pack(self.pid, flags, _clampb(b.kind), _clampb(b.color), b.x, b.y, b.h, b.vx, b.vy,
+            return PLAYER.pack(self.pid, flags, b.kind, _clampb(b.color), b.x, b.y, b.h, b.vx, b.vy,
                                b.az if b.az is not None else 0.0, b.wheel, _clampb(b.health), wi, atk, _clampb(getattr(s, "lik", 0)), max(0, int(s.money)))
         wk = s.walker
         wi = WLIST.index(wk.weapon) if wk.weapon in WLIST else 0
@@ -224,7 +224,7 @@ class Game:
         ents = []
         for c in s.traffic.cars:
             if (c.x - gx) ** 2 + (c.y - gy) ** 2 < r2:
-                ents.append(CAR.pack(self._wid(c), _clampb(c.kind), _clampb(c.color, 0, 63) | _signal_bits(c.indicator), c.x, c.y, c.h, c.gz, c.v,
+                ents.append(CAR.pack(self._wid(c), c.kind, _clampb(c.color, 0, 63) | _signal_bits(c.indicator), c.x, c.y, c.h, c.gz, c.v,
                                      _s16(c.str), _s16(c.pitch), _s16(c.roll)))
         out += self._chunks(K_CARS, ents, CAR.size, dst)
         nc = len(ents)
@@ -247,7 +247,7 @@ class Game:
             if (moving or b.ctl is not None or b.service or b.burn > 0 or b.exploded) and (b.x - gx) ** 2 + (b.y - gy) ** 2 < r2:
                 fl = (1 if b.exploded else 0) | (2 if b.siren else 0) | (4 if b.burn > 0 else 0) | (8 if b.braking else 0) | (16 if (b.ctl is not None or b.service) else 0) | (32 if getattr(b, "bus_line", None) else 0)
                 fl |= _signal_bits(b.indicator)
-                ents.append(BODY.pack(self._wid(b), _clampb(b.kind), _clampb(b.color), b.x, b.y, b.h,
+                ents.append(BODY.pack(self._wid(b), b.kind, _clampb(b.color), b.x, b.y, b.h,
                                       b.az if b.az is not None else 0.0, math.hypot(b.vx, b.vy), _s16(b.wheel), _s16(b.pitch),
                                       _s16(b.roll), b.door, fl, _clampb(b.health * 2.55)))
         out += self._chunks(K_BODIES, ents, BODY.size, dst)

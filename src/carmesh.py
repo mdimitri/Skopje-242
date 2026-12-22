@@ -86,18 +86,18 @@ def has(name):
 
 
 def load(name):
+    if index()[name].get("sketch"):
+        return carsketch.load(name, mesh_file(name))[:3]
     return _load(name, None if index()[name].get("built") else mesh_file(name))
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=128)
 def _load(name, path):
     """(body, wheels, normals): body = [(material, positions (N,3), colours 0..1 or (u,v,-1) for lenses)], wheels = [(hub (3,), positions,
     colours)], normals = one (N,3) array or None per body entry."""
     if index()[name].get("built"):                   # the tanker's cab is made from primitives; it borrows the semi's wheels
         donor = load("Tir Rinfuz")[1]
         return tankercab.build([next((p, c) for hub, p, c in donor if hub[2] * s > 0) for s in (-1, 1)])
-    if index()[name].get("sketch"):
-        return carsketch.load(name, path)[:3]
     with open(path, "rb") as f:
         data = f.read()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -248,7 +248,7 @@ def cut(name, planes):
     return _cut(name, planes, level())
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=64)
 def _cut(name, planes, detailed):
     """The body with its triangles split along `planes` [(nx, ny, nz, c)], so that paint zones, stripes and door openings
     have straight edges: [(material, positions, colours, normals or None)]."""
@@ -290,7 +290,7 @@ def in_outline(points, outline):
     return (side >= 0).all(1) | (side <= 0).all(1)
 
 
-@lru_cache(maxsize=None)
+@carsketch.fact
 def door_skin(name):
     """(outline, z of the body side there, cut depth) of the driver's door of a model, or None."""
     outline = cardoors.outline(name)
@@ -387,7 +387,7 @@ def axles(name):
     return _axles(name, level())
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=16)
 def _axles(name, detailed):
     """Front axle first: [(x, radius, track half-width, [(side z, positions about the hub, rgba)])]."""
     found = {}
@@ -404,7 +404,13 @@ def _lamp(name, material, end):
     return (pts.min(0), pts.max(0)) if len(pts) else None
 
 
-@lru_cache(maxsize=None)
+@carsketch.fact
+def axle_spots(name):
+    """Front axle first: [(x, radius, track half-width)]."""
+    return [axle[:3] for axle in axles(name)]
+
+
+@carsketch.fact
 def indicator_mounts(name):
     """((x, y, z, width, height) front, the same rear): the amber lens if the model has one, else the outer part of the
     head or tail lamp."""
@@ -464,7 +470,7 @@ def lamps(name):
     return tuple(out)
 
 
-@lru_cache(maxsize=None)
+@carsketch.fact
 def lamp_positions(name):
     """(head_x, head_y, head_z, tail_x, tail_y, tail_z) from the actual rendered headlight/taillight geometry."""
     out = []

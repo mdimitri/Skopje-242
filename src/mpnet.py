@@ -21,7 +21,7 @@ from nacl import bindings, exceptions
 from nacl.secret import Aead
 
 PORT = 24242
-MAGIC = b"S24B"
+MAGIC = b"S24C"
 HDR = struct.Struct("!4sBI")
 UNREL, REL, ACK, HELLO = 0, 1, 2, 3
 PING, PONG = 4, 5

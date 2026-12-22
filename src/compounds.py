@@ -1003,8 +1003,7 @@ class Compounds:
         for i, (x, y, h) in enumerate(c.bunkers):
             c.spots.append([x, y, h, vehicles.BTR, i != lucky])
             c.posts.append((x + math.cos(h) * 9.5 + math.sin(h) * 3.5, y + math.sin(h) * 9.5 - math.cos(h) * 3.5, h))
-        H, N, T = vehicles.ARMY_CARS
-        kinds = [H, N, T] * (5 if area > 150000 else 4 if area > 45000 else 2)      # Martin: a much fuller motor pool
+        kinds = vehicles.ARMY_CARS * (5 if area > 150000 else 4 if area > 45000 else 2)      # Martin: a much fuller motor pool
         av = [(x, y, 10.0) for x, y, _h in c.bunkers]
         c.spots += self._park(c, deep, None, kinds, (g0[0], g0[1]), av, math.atan2(g0[5], g0[4]) + math.pi / 2)
         # a wall sign on the biggest building near the main gate

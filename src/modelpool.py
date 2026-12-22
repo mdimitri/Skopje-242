@@ -38,6 +38,9 @@ def _job(spec):
         with gl3d.carmesh.detail("max"):
             return (*_with_proxy((spec[1], "car"), gl3d.car_scene_arrays(spec[1], spec[2], player=spec[2] < 0)),
                     gl3d.axle_arrays(spec[1]))
+    if kind == "wheels":                                   # ... of a car near the camera, and what the game measures on its model
+        name = gl3d.V.IDS[spec[1]]
+        return gl3d.axle_arrays(spec[1]), gl3d.carmesh.carsketch.measured(name)
     if kind in ("carhigh", "carlod"):                      # front wheels in the body (straight): one draw call for a car farther off
         with gl3d.carmesh.detail("high" if kind == "carhigh" else "medium"):      # too small on screen to show the detailed mesh
             return _with_proxy((spec[1], kind), gl3d.car_arrays(spec[1], spec[2], (), 0.0, False, False))
