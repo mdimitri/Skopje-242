@@ -16,8 +16,8 @@ float transmission(vec3 p) {
     return 1.-pow(clamp(1.-exp(-opticalDepth(p).g),0.,1.),hg);
 }
 
-vec3 rainHaze(vec3 c, float dist) {
-    vec3 dir=(wp-wetView)/max(.001,dist);
+vec3 airAt(vec3 c, float dist, vec3 point) {
+    vec3 dir=(point-wetView)/max(.001,dist);
     float mu=clamp(dot(dir,SUNL),-1.,1.);
     float g=mix(.72,.58,hazeInfo.y);
     float mie=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
@@ -28,10 +28,11 @@ vec3 rainHaze(vec3 c, float dist) {
     air=mix(air,wetSkyH,min(.65,hazeInfo.x*.54)*(1.-hazeInfo.z));
     air+=SUNCOL*(mie/(10.+mie))*.63*daylight;
     float hg=hazeTune.y>0. ? hazeTune.y : 1.;
-    vec3 haze=pow(clamp(1.-exp(-opticalDepth(wp)),0.,1.),vec3(hg));
+    vec3 haze=pow(clamp(1.-exp(-opticalDepth(point)),0.,1.),vec3(hg));
     return mix(c,air,haze);
 }
 
+#ifndef SKY_AIR_ONLY
 vec3 groundLight(vec3 c,vec3 geo,vec3 normal,float rough) {
     vec3 base=pow(max(c,vec3(0.)),vec3(2.2));
     vec3 view=normalize(wetView-wp);
@@ -59,3 +60,5 @@ vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
     vec3 coat=rainFilm(c,n,p,wetView-p,wetSkyH,wet*(1.-puddle));
     return mix(coat,env,reflection)+light*strength*(.39+.60*F+.42*puddle*night);
 }
+
+#endif

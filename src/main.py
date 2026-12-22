@@ -1200,6 +1200,7 @@ def main():
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
     selfie = selfie_mod.Selfie(ROOT)
+    selfie.terrain_horizon = renderer.foothills is not None
     cockpit = cockpit_mod.Cockpit(ROOT)
     gtc = mall_mod.Mall(world)
     sim.peds.hall = gtc.in_hall if gtc.enabled else None
@@ -3148,6 +3149,8 @@ def main():
         cp_on = cockpit.car is not None and not sf_on
         ch_on = (view_mode == cockpit_mod.CHASE or indoor_) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
         street_on = ch_on or cp_on
+        renderer.heli_view = bool(street_on and sim.mode == "car" and sim.car.kind in vehicles.FLY)
+        detail_radius = 225.0 if renderer.heli_view else selfie_mod.VIEW
         cx_, cz_ = cam_x + jx, cam_y + jy
         snapped = cfg["scale"] == 0 and not sf_on and not street_on and not indoor_
         if snapped:                                # pixelated view: the camera moves in whole buffer pixels (the image never gets resampled),
@@ -3174,7 +3177,7 @@ def main():
             Hc = 0.0
         elif cp_on:
             cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0), dt)
-            r_ = selfie_mod.VIEW * 1.35
+            r_ = detail_radius * 1.35
             rect = fx - r_, fy - r_, fx + r_, fy + r_
             Hc = 0.0
         sf_on = sf_on or street_on or tun_
@@ -3210,7 +3213,7 @@ def main():
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
-            far_, near_ = selfie_mod.VIEW * 1.35, selfie_mod.VIEW
+            far_, near_ = detail_radius * 1.35, detail_radius
             wanted = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)[0]      # all in full quality at once: no second load when they come close
             if renderer_v2.ENABLED:
                 if last_stream_eye:
@@ -3231,9 +3234,8 @@ def main():
                         wanted = sorted(wanted,key=priority)
                 last_stream_eye = (o_.x,o_.y,t_game)
             lod = True
-            flying_ = sim.mode == "car" and o_.kind in vehicles.FLY
-            renderer.view_far = 1750.0 if flying_ else (1000.0 if sim.clock.dark > 0.15 else 850.0)
-            renderer.far_sprite = 680.0 if flying_ else 420.0
+            renderer.view_far = 4650.0 if renderer.heli_view else (1000.0 if sim.clock.dark > 0.15 else 850.0)
+            renderer.far_sprite = 900.0 if renderer.heli_view else 420.0
             renderer.far_keys = (o_.x, o_.y)
         else:
             renderer.view_far, renderer.far_keys = 0.0, None

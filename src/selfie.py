@@ -10,6 +10,7 @@ import time
 import pyray as rl
 
 import font
+import gl3d
 import vehicles
 import renderer_v2
 import poi
@@ -41,6 +42,10 @@ uniform vec4 skyEye;
 uniform sampler2D texture0;
 uniform vec4 ridgeState; // x: distant-only blend, y: atlas available
 uniform vec4 skyTop, skyBand;
+uniform vec3 wetView, wetSkyH, wetSkyZ, SUNL, SUNCOL, hazeTune;
+uniform vec4 hazeInfo;
+#define SKY_AIR_ONLY
+""" + gl3d.AIR_FN + gl3d.HORIZON_FN + """
 """ + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
 
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -125,16 +130,22 @@ void main(){
   col+=skyEye.w*sunC.rgb*glare*(1.-opacity)*(1.-cover);
 """ if renderer_v2.ENABLED else "") + """
   // North at the seam, clockwise. Four padded quarters per 16K panorama.
-  if (ridgeState.y > .5 && d.y > -.086 && d.y < .22) {
+  if (ridgeState.y > .5 && d.y > -.35 && d.y < .28) {
     float quarter = fract(atan(d.x,-d.z) / 6.28318530718) * 4.;
-    float row = 576. - asin(d.y) * (16384. / 6.28318530718);
+    // Project the distant band at an effective 23 km, relative to city elevation.
+    float slope = d.y / length(d.xz) + ridgeState.z / 23000.;
+    float row = 576. - atan(slope / 1.25) * (16384. / 6.28318530718);
     vec2 uv = vec2((1. + fract(quarter)*4096.)/4098.,
                    (floor(quarter)*800. + clamp(row,.5,799.5))/6400.);
     vec4 ridge = mix(texture(texture0,uv), texture(texture0,uv+vec2(0.,.5)),ridgeState.x);
+    ridge.rgb = clamp((ridge.rgb - .5*ridge.a)*1.5 + .5*ridge.a,vec3(0.),vec3(ridge.a));
     vec3 tint = mix(vec3(.095,.13,.20),vec3(1.),day);
     tint *= mix(vec3(1.),vec3(1.,.72,.60),twi*.55);
-    vec3 hills = mix(ridge.rgb*tint,gray*ridge.a,cover*.55);
-    col = col*(1.-ridge.a) + hills;
+    // Apply air to straight colour, then restore coverage at the antialiased edge.
+    if(ridge.a>0.) {
+      vec3 hills = horizonAir(ridge.rgb*tint/ridge.a,d,23000.);
+      col = mix(col,hills,ridge.a);
+    }
   }
   finalColor = vec4(col, 1.0);
 }
@@ -322,6 +333,7 @@ class Selfie:
         sh_ = getattr(self, "_sky_sh", None)
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
+            gl3d._sun_register(sh_)
             self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             atlas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sky", "skopje.png")
@@ -337,7 +349,7 @@ class Selfie:
         sd = (sv[0] / hl * ce, math.sin(el), sv[2] / hl * ce)                         # true direction, also below the horizon
         sc = sunshadow.sun_color(hour, cover)
         ml = sunshadow.MOON_L
-        vals = {"ridgeState": (_vodno_blend(cam.position), float(self._ridges), 0., 0.),
+        vals = {"ridgeState": (1. if getattr(self,"terrain_horizon",False) else _vodno_blend(cam.position), float(self._ridges), cam.position.y, 0.),
                 "camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
                 "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}

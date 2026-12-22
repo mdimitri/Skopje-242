@@ -4815,17 +4815,18 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   }
   return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.95 * wetInfo.y * puddle);
 }
-#ifndef SK242_V2
+"""
+AIR_FN = renderer_v2.shader("air.glsl") if renderer_v2.ENABLED else """
 // Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
-vec3 rainHaze(vec3 c, float dist) {
+vec3 airAt(vec3 c, float dist, vec3 point) {
   float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
   float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
   if (hk <= 0.0001) return c;
   // True 3D aerial perspective driven by live sky horizon colour, SUNCOL temperature, and dark factor
   {
-    vec3 vd = normalize(wp - wetView);
+    vec3 vd = normalize(point - wetView);
     float dAir = max(0.0, dist - 22.0);
-    float hFall = exp(-max(0.0, wp.y - 10.0) * 0.0040);
+    float hFall = exp(-max(0.0, point.y - 10.0) * 0.0040);
     float fog = clamp(pow(clamp(1.0 - exp(-dAir * 0.00185 * hk * (0.45 + 0.55 * hFall)), 0.0, 1.0), hg) * (1.0 - 0.68 * hazeInfo.z), 0.0, 0.76);
     float sunAmt = pow(max(dot(vd, SUNL), 0.0), 4.0) * (1.0 - 0.85 * hazeInfo.z);
     vec3 airCol = mix(wetSkyH * mix(0.96, 0.65, hazeInfo.z), mix(wetSkyH, SUNCOL, 0.65), sunAmt * 0.75);
@@ -4843,10 +4844,23 @@ vec3 rainHaze(vec3 c, float dist) {
   }
   return c;
 }
-#endif
+"""
+# The horizon spans tens of kilometres. Continue city fog with a soft distance
+# limit so clear weather retains relief, even at the edge of the panorama.
+HORIZON_FN = """
+vec3 horizonAir(vec3 c, vec3 dir, float distanceM) {
+    float path = min(distanceM,900.) + 1200.*(1.-exp(-max(0.,distanceM-900.)/1200.));
+    vec3 hazed = airAt(c,path,wetView+dir*path);
+    float weather = clamp(hazeInfo.y + hazeInfo.x,0.,1.);
+    float preserve = .28*smoothstep(900.,2600.,distanceM)*(1.-weather);
+    return mix(hazed,c,preserve);
+}
 """
 if renderer_v2.ENABLED:
-    BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("air.glsl")
+    BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl")
+BUMP_FN += AIR_FN + """
+vec3 rainHaze(vec3 c, float dist) { return airAt(c,dist,wp); }
+"""
 DETAIL_FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform sampler2D texture2; uniform vec4 colDiffuse; uniform float time;

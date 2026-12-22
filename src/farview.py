@@ -26,12 +26,37 @@ in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp;
 out vec3 wp; out vec2 uv; out vec4 col;
 void main(){ wp = vertexPosition; uv = vertexTexCoord; col = vertexColor; gl_Position = mvp*vec4(vertexPosition,1.0); }"""
+GROUND_VS = """#version 330
+uniform vec4 fade; // ground pass: x selects helicopter ranges
+in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
+uniform mat4 mvp;
+uniform vec3 wetView;
+out vec3 wp; out vec2 uv; out vec4 col;
+void main(){
+    wp=vertexPosition; uv=vertexTexCoord; col=vertexColor;
+    // Keep relief unchanged throughout the detailed city and aircraft LOD ring.
+    vec2 relief=mix(vec2(1800.,4200.),vec2(4700.,7300.),fade.x);
+    float boost=.25*smoothstep(relief.x,relief.y,distance(wp.xz,wetView.xz));
+    wp.y+=boost*(col.a<.9 ? 795. : wp.y);
+    gl_Position=mvp*vec4(wp,1.);
+}"""
 FS = """#version 330
 in vec3 wp; in vec2 uv; in vec4 col;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse, fade, windowLight;
+float forestHash(vec2 p){
+    vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
+    a+=dot(a,a.yzx+33.33);
+    return fract((a.x+a.y)*a.z);
+}
+float forestNoise(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(forestHash(i),forestHash(i+vec2(1,0)),f.x),
+               mix(forestHash(i+vec2(0,1)),forestHash(i+vec2(1)),f.x),f.y)-.5;
+}
 out vec4 finalColor;
-""" + FAR_FN + gl3d.tree_view_glsl() + """void main(){
+""" + FAR_FN + gl3d.HORIZON_FN + gl3d.tree_view_glsl() + """void main(){
   vec3 n = cross(dFdx(wp), dFdy(wp));
   float l = length(n);
   n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
@@ -45,11 +70,46 @@ out vec4 finalColor;
     return;
   }
   if(fade.w < 0.0){                                     // the city's ground model: lit like gl3d.DETAIL_FS, no dissolve
+    if(fade.w < -1.5) c=texel.rgb*colDiffuse.rgb;
+    float rangeXZ = distance(wp.xz,wetView.xz);
+    float edge = max(abs(wp.x),abs(wp.z));
+    float opacity = 1.-smoothstep(12700.,15900.,edge);
+    vec2 band=mix(vec2(900.,2900.),vec2(1800.,12000.),fade.x);
+    float ridge = max(smoothstep(band.x,band.y,rangeXZ),
+                      smoothstep(mix(.47,.41,fade.x),.50,max(abs(uv.x-.5),abs(uv.y-.5))));
+    if(fade.w > -1.5){ ridge=0.; opacity=1.; }
+    bool landmark = col.a < .9;
+    if(landmark) {
+        opacity *= smoothstep(450.,850.,rangeXZ);
+        if(opacity<=0.) discard;
+        ridge=1.;
+    }
+    vec3 hill = vec3(0.);
+    if(ridge>0.){
+        vec3 normal = normalize(col.rgb*2.-1.);
+        float light = clamp(dot(normal,normalize(vec3(-.76,.46,-.46))),0.,1.);
+        vec3 forest = mix(vec3(.23,.32,.27),vec3(.44,.42,.40),smoothstep(1150.,2100.,wp.y));
+        vec3 base = landmark ? col.rgb : forest*(.49+1.17*light)+vec3(.027,.039,.067);
+        if(!landmark){
+            vec2 p=wp.xz+wp.y*vec2(.31,-.42);
+            float trees=.08*forestNoise(p/85.)+.075*forestNoise(p/23.)+.06*forestNoise(p/7.);
+            base+=trees;
+            // Keep the valley's street grid visible from aircraft beyond building LOD.
+            float city=(1.-smoothstep(.42,.50,max(abs(uv.x-.5),abs(uv.y-.5))))*
+                       (1.-smoothstep(45.,200.,wp.y));
+            base=mix(base,texel.rgb*.69+vec3(.02,.04,.055),city*.87);
+        }
+        hill = clamp((base-.5)*mix(1.,1.5,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
+        hill *= mix(vec3(1.),vec3(.095,.13,.20),hazeInfo.z);
+        hill = horizonAir(hill,normalize(wp-wetView),length(wp-wetView));
+        if(ridge>=1.) { finalColor=vec4(hill,opacity); return; }
+    }
     float visibilityLoss = 0.0;
 #ifdef SK242_V2
     visibilityLoss = sunShadow(wp,n);
 #endif
-    finalColor = vec4(rainHaze(golden(shade(relight(c,n,n,0.9,0.0),visibilityLoss),n,visibilityLoss),length(wp-wetView)),1.0);
+    vec3 ground = rainHaze(golden(shade(relight(c,n,n,0.9,0.0),visibilityLoss),n,visibilityLoss),length(wp-wetView));
+    finalColor = vec4(mix(ground,hill,ridge),opacity);
     return;
   }
   if(farFade(wp.xz, fade)) discard;
@@ -81,14 +141,14 @@ out vec4 finalColor;
 
 
 
-def load_shader(ground=False):
+def load_shader(ground=False, extended=False):
     """-> (shader, location of fade); ground: for the coarse city model under the far ring."""
     import pyray as rl
-    sh = rl.load_shader_from_memory(VS, FS)
+    sh = rl.load_shader_from_memory(GROUND_VS if extended else VS, FS)
     gl3d._sun_register(sh)
     loc = rl.get_shader_location(sh, "fade")
     if ground:
-        rl.set_shader_value(sh, loc, rl.ffi.new("float[4]", [0.0, 0.0, 0.0, -1.0]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, loc, rl.ffi.new("float[4]", [0.0, 0.0, 0.0, -2.0 if extended else -1.0]), rl.SHADER_UNIFORM_VEC4)
     return sh, loc
 
 
@@ -443,7 +503,7 @@ class FarView:
         result.extend(sorted(parents))
         return result
 
-    def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0, city_tint=(1.0, 1.0, 1.0)):
+    def draw(self, rl, pos, skip, fr, far, budget_ms=1.0, cam=None, dark=0.0, sprite_distance=1200.0, city_tint=(1.0, 1.0, 1.0), fade_width=FADE):
         """Draws the far blocks round pos = (x, y) out to `far` m, leaving out chunks in `skip` (streamed meshes) and what is
         outside the frustum; uploads new ones within the time budget. Returns the number of draw calls."""
         if self.idx is None:
@@ -452,7 +512,7 @@ class FarView:
             self.shader, self._fade_loc = load_shader()
         rl.set_shader_value(self.shader, rl.get_shader_location(self.shader, "windowLight"),
                             rl.ffi.new("float[4]", [*city_tint, dark]), rl.SHADER_UNIFORM_VEC4)
-        fade = [pos[0], pos[1], far - FADE, far]
+        fade = [pos[0], pos[1], far - fade_width, far]
         rl.set_shader_value(self.shader, self._fade_loc, rl.ffi.new("float[4]", fade), rl.SHADER_UNIFORM_VEC4)
         if self.captures is not None:
             self.captures.set_fade(fade)

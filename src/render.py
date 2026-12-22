@@ -25,6 +25,7 @@ import renderer_v2
 from frame_native import bind_graphics, kernels
 import grass
 import farview
+import foothills
 import modelpool
 import weaponart
 import projectiles
@@ -330,6 +331,8 @@ def quad_tex(tex_id, x0, z0, x1, z1, y, flip):
 
 
 class Renderer:
+    heli_view = False
+
     def __init__(self, world, streamer, overview):
         self.w = world
         self.st = streamer
@@ -386,9 +389,20 @@ class Renderer:
         self.build_overview()
         if self._ov_model is not None:
             if getattr(self, "_ov_shaders", None) is None:
-                self._ov_shaders = self._ov_model.materials[0].shader, farview.load_shader(ground=True)[0]
+                self._ov_shaders = self._ov_model.materials[0].shader, farview.load_shader(ground=True, extended=self.foothills is not None)[0]
             if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
                 self._ov_model.materials[0].maps[3].texture = gl3d.SHADOW_TEX
+            if street and self.foothills is not None:
+                mat = self.foothills.materials[0]
+                mat.shader = self._ov_shaders[1]
+                if getattr(self, "_ground_heli", None) != self.heli_view:
+                    params = rl.ffi.new("float[4]", [float(self.heli_view), 0., 0., -2.])
+                    rl.set_shader_value(mat.shader, rl.get_shader_location(mat.shader, "fade"), params, rl.SHADER_UNIFORM_VEC4)
+                    self._ground_heli = self.heli_view
+                if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+                    mat.maps[3].texture = gl3d.SHADOW_TEX
+                rl.draw_model(self.foothills, V3(0,0,0), 1., WHITE)
+                return
             self._ov_model.materials[0].shader = self._ov_shaders[1 if street else 0]      # street views: the light and haze of the ground next to it
             rl.draw_model(self._ov_model, V3(0, 0, 0), 1.0, WHITE)
 
@@ -421,6 +435,9 @@ class Renderer:
             if m is not None:
                 gl3d.set_texture(m, self.overview)
             self._ov_model = m
+            self.foothills = foothills.build(w, X, Z, H)
+            if self.foothills is not None:
+                gl3d.set_texture(self.foothills, self.overview)
 
     # ---------------------------------------------------------------- models
     _CAR_CACHE_MAX = 500 if carmesh.ultra() else 1200       # a detailed car is about 1 MB of video memory
@@ -1282,6 +1299,12 @@ class Renderer:
                                                                 (k[0], kind), arrs[0], *arrs[3:]))
                 uploaded += 1
 
+    def _view_depth(self, cam, H):
+        far = max(H * 4 + 400, getattr(self, "view_far", 0.0))
+        # FarView dissolves by horizontal distance. Keep that whole ring in the
+        # frustum even when looking down from high above the valley.
+        return math.hypot(far, cam.position.y) if self.heli_view else far
+
     def prepare_far(self, cam, H):
         """Before present.begin(): capture targets must not unbind the scene target."""
         fk = getattr(self, "far_keys", None)
@@ -1289,7 +1312,7 @@ class Renderer:
             return
         if getattr(self, "farview", None) is None:
             self.farview = farview.FarView(self.w, self.st.tex.get("A"), self.st.tex)
-        far_ = max(H * 4 + 400, self.view_far)
+        far_ = self._view_depth(cam, H)
         fr = Frustum(cam, rl.get_render_width() / max(1, rl.get_render_height()), far_)
         self.farview.prepare(fk, fr, self.view_far - 20, self.st.meshes)
 
@@ -1306,9 +1329,11 @@ class Renderer:
         S = w.chunk
         self.t = t
         gl3d.ground_time(t)
-        far_ = max(H * 4 + 400, getattr(self, "view_far", 0.0))     # third-person street views: out to the far ring
-        rl.rl_set_clip_planes(near, far_)
-        self._cam, self._clip = cam, (near, far_)
+        far_ = self._view_depth(cam, H)     # third-person street views: out to the far ring
+        # Extend only projection depth. Streaming and object culling keep the normal budget.
+        clip_far = 32000. if far_overview and getattr(self,"foothills",None) is not None else far_
+        rl.rl_set_clip_planes(near, clip_far)
+        self._cam, self._clip = cam, (near, clip_far)
         # Only the nearby player uses a projected mesh in sunlight.
         r = 0.0 if (far_overview and H > 22.0) else (150.0 if far_overview else 0.5 * math.hypot(rl.get_render_width(), rl.get_render_height()) / max(ppm, 0.1) + 8.0)
         r = min(r, 20.0)                                       # mesh-accurate shadows near the hero; beyond 20 m the cheap VBO rectangle batch takes over
@@ -1383,7 +1408,8 @@ class Renderer:
                 far_dark = sim.clock.dark if renderer_v2.ENABLED else min(sim.clock.dark, 1 / 1.4) * window_fraction(sim.clock.hour) / .68
                 self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
                                                  cam=cam, dark=far_dark,
-                                                 sprite_distance=self.far_sprite, city_tint=city_tint)
+                                                 sprite_distance=self.far_sprite, city_tint=city_tint,
+                                                 fade_width=2700. if self.heli_view else farview.FADE)
             self.drawn_chunks = drawn
             nm = 0
             if lod and show_meshes:
