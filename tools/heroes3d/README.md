@@ -12,4 +12,6 @@ One file per hero (`h_<id>.py`): measurements, colours, head sculpt, clothes, pr
   positions follow each avatar's proportions, so game poses transfer as rotations (`poses.py`).
 - One body mesh per hero plus a separate mesh per hand prop, each bound to the same skeleton; one UV layout per mesh.
 - Material slots are named `<id>_<part>` and hold flat placeholder colours.
-- The models are not used by the game yet.
+- In the game: `src/heromesh.py` loads the GLB, poses it with the game's frames and solves the hands and feet for the
+  hero's own proportions. After exporting a model into `assets/heroes3d/`, run `python lod.py <id>` for the middle and
+  far versions; a new hero also needs its hand length in `heromesh.HAND`. Check with `tools/shot_hero_models.py`.

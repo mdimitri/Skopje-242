@@ -14,6 +14,7 @@ import actors
 import birdart
 import carmesh
 import characterart
+import heromesh
 import fx
 import gl3d
 import renderer_v2
@@ -41,10 +42,10 @@ ZERO = V3(0, 0, 0)
 def gait_cycle(arch, run, slow=False):
     """Ground covered by one stride cycle (two steps) of a person model, matched to how far its legs reach:
     stroll (~1.45 m), walk (~1.95 m NPC / ~2.15 m player), run (~2.85 m NPC / ~3.3 m player)."""
+    if arch >= 100:
+        return characterart.stride(characterart.hero_arch(arch)) * (3.3 if run else 1.45 if slow else 2.15)
     if slow and not run:
         return gl3d.ped_scale(arch) * 1.45
-    if arch >= 100:
-        return gl3d.ped_scale(arch) * (3.3 if run else 2.15)
     return gl3d.ped_scale(arch) * (2.85 if run else 1.95)
 
 
@@ -357,6 +358,7 @@ class Renderer:
         self.drawn_meshes = 0
         self.frustum = None
         self._hidden_car = None
+        self._hero_hands = {}                    # what the heroes with their own model hold (heromesh.hands)
         self.mb = modelpool.Builder()             # new car / person models made on other cores
         self.car_lods = OrderedDict()             # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
 
@@ -967,7 +969,8 @@ class Renderer:
 
     def ped_model(self, arch, tone, frame, skin, tier=1):
         if arch >= 100:
-            arch, tone, skin = characterart.hero_arch(arch), 0, 0
+            arch, skin = characterart.hero_arch(arch), 0
+            tone = self._hero_hands.get(arch, 0) if heromesh.is_free(frame) else 0
         low = characterart.lod_frame(frame, 1)
         key = (arch, tone, low if tier == 1 else frame, skin, tier)
         visual = self._cached_ped(key)
@@ -1195,6 +1198,7 @@ class Renderer:
             if ind is not None:                            # inside the GTC mall: only its hall and the actors are drawn
                 ind.draw(cam)
                 self.drawn_chunks = self.drawn_meshes = 0
+                self._hero_hands = heromesh.hands(sim)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 return
@@ -1307,6 +1311,7 @@ class Renderer:
                         if player.get("gps"):
                             player["gps"].draw3d(rect, t, rl, player["color"])
                     sim.mission_gps.draw3d(rect, t, rl, view["me_color"] if view.get("online") else None)
+                self._hero_hands = heromesh.hands(sim)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:

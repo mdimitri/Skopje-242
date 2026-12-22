@@ -7,6 +7,7 @@ import numpy as np
 import actors
 import characterart
 import charactermotion
+import heromesh
 import characters
 import gl3d
 import vehicles
@@ -80,6 +81,24 @@ def test():
     for frame in weapon_frames:
         (pos, _, _), grip = characterart.mesh(100, 0, frame, 0, 3)
         assert len(pos) and np.isfinite(pos).all() and grip is not None and np.isfinite(grip[0]).all(), frame
+    # Heroes with their own skinned model: hands reach what they hold, feet stand on the ground, the free hands' things go away
+    assert heromesh.HAND.keys() <= {hero[0] for hero in characters.LIKOVI}
+    for key in heromesh.HAND:
+        arch = characterart._HERO_IDS[key]
+        for tier in (1, 2, 3):
+            carrying = characterart.mesh(arch, 0, 12, 0, tier)[0][0]
+            busy = characterart.mesh(arch, heromesh.BUSY, 12, 0, tier)[0][0]
+            assert len(busy) < len(carrying), (key, tier)
+            assert abs(float(busy[:, 1].min())) < .03, (key, tier)
+        for frame in (*weapon_frames, *range(40, 56), 2, 3, 13, 16, 17, 80, 88):
+            arrays, grip = characterart.mesh(arch, 0, frame, 0, 3, True)
+            assert all(np.isfinite(a).all() for a in arrays) and np.isfinite(grip[0]).all(), (key, frame)
+        (pos, _, _), grip = characterart.mesh(arch, 0, characterart.UMB_IDLE, 0, 3)
+        assert grip[2][1] + .76 > pos[:, 1].max() - .02, key                       # canopy rim above the head
+        bars = characterart.mesh(arch, 0, 13, 0, 3)[1]
+        assert np.allclose((bars[0], bars[2]), ((.76, .97, .26), (.76, .97, -.26)), atol=.06), (key, bars)
+        swing = characterart.mesh(arch, 0, 64, 0, 3)[1]
+        assert np.linalg.norm(np.subtract(swing[0], swing[2])) < .09, (key, swing)      # both fists on the bat
     # Verify umbrella pose differs from non-umbrella pose (left arm raised)
     p_no_umb = characterart.mesh(100, 0, characterart.WALK_BASE, 0, 3)[0][0]
     p_umb = characterart.mesh(100, 0, characterart.UMB_WALK_BASE, 0, 3)[0][0]

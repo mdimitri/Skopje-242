@@ -10,6 +10,7 @@ import charactermotion
 import vehicles
 import weaponart
 import herobody
+import heromesh
 import renderer_v2
 import npcart
 
@@ -32,7 +33,7 @@ class HeroLook:
 
 _HERO_LOOKS = {
     'mile': HeroLook((1.00,.238,.213,.206,.82), (.157,.213,.071), '292529 d8ad4d 42434a 352925 322823 db946b', 'short', 'shirt', 'chain moustache'),
-    'stojan': HeroLook((.99,.189,.162,.172,.96), (.144,.196,.060), '343f58 aa4149 375675 c5b194 3e2a20 dfa074', 'messy', 'vest', 'partyhat backpack snack'),
+    'stojan': HeroLook((.99,.189,.162,.172,.96), (.144,.196,.060), '2f4164 b3283a 2f5a86 4a2f22 35241b e0a070', 'messy', 'vest', 'partyhat backpack snack'),
     'influenser': HeroLook((1.02,.198,.157,.167,1.04), (.141,.214,.043), '898381 555158 484244 d3d7db 874823 e4a172', 'quiff', 'jacket', 'shades backpack selfie'),
     'influenserka': HeroLook((.98,.178,.137,.217,.91), (.151,.208,.042), '9ea697 61524f 353039 dcc3b0 8e5633 dd9266', 'long', 'crop', 'shades phone lips'),
     'baba': HeroLook((.83,.175,.205,.214,.58), (.142,.193,.059), '494042 8a785f 5c4936 332c29 a19b8d c28865', 'scarf', 'coat_skirt', 'glasses cane marketbag'),
@@ -40,16 +41,16 @@ _HERO_LOOKS = {
     'pandur': HeroLook((1.04,.274,.237,.220,.82), (.172,.210,.062), '25446c 2b3449 263e61 28272b 342923 d58b5c', 'police', 'uniform', 'headphones badge notebook'),
     'doktor': HeroLook((1.02,.209,.173,.180,.92), (.143,.216,.044), 'e6e3e8 53776a 4b4442 312c2c 302723 e1a074', 'quiff', 'coat', 'shades tie stethoscope'),
     'mali': HeroLook((.68,.190,.163,.166,1.13), (.162,.211,.038), '306869 526896 3e4e6d c9c4bd 74452a e7a67a', 'messy', 'puffer'),
-    'burek': HeroLook((1.00,.243,.207,.213,.77), (.161,.220,.066), '373339 e6d5bb 49453d 655443 423229 ca8963', 'baker', 'apron', 'stubble tray'),
+    'burek': HeroLook((1.00,.243,.207,.213,.77), (.161,.220,.066), '2f2e33 e6dfd0 38383d c0ae90 2e211a dc9468', 'baker', 'apron', 'stubble tray'),
     'boza': HeroLook((.96,.230,.217,.218,.73), (.153,.199,.064), '5c4c3e e5d0ae 524b44 533c2c a29381 d39163', 'baker', 'apron', 'moustache jug'),
-    'bilder': HeroLook((1.11,.305,.199,.206,.82), (.150,.207,.050), 'e3dbd6 d4c5bc 38587d d6c5b5 392922 d8946c', 'short', 'tee', 'stubble shaker'),
+    'bilder': HeroLook((1.11,.305,.199,.206,.82), (.150,.207,.050), 'e4e0d8 e4e0d8 2547a0 e6dfd0 38261b d98a5c', 'short', 'tee', 'stubble shaker'),
     'shmizla': HeroLook((.98,.169,.132,.218,.93), (.145,.209,.035), 'd65b84 f38caa 476e8d c07461 e4bd76 e9a379', 'bunlong', 'crop', 'lips handbag'),
     'palavko': HeroLook((.71,.163,.143,.159,1.14), (.155,.209,.040), '3b669c 4875ab 8f7350 b8c0bc 81512d e5a87a', 'reversecap', 'shorts', 'cherries'),
     'srednoskolec': HeroLook((.91,.183,.153,.169,1.00), (.140,.197,.041), '858088 c0b9b5 333b4a c3bdb1 593a29 dda077', 'hood', 'jacket', 'backpack phone'),
     'vojnik': HeroLook((1.02,.236,.193,.201,.93), (.148,.208,.056), '6d7150 999063 686747 45362a 493b2c d4976a', 'beret', 'uniform', 'backpack flowers'),
     'navivac': HeroLook((1.00,.232,.198,.201,1.05), (.154,.199,.057), '343139 bc3b46 41404a bbb2aa 352824 dc9370', 'reversecap', 'jacket', 'scarf chain'),
     'administratorka': HeroLook((.93,.189,.170,.203,.82), (.145,.198,.044), '4f4143 e4cabc 534653 493738 52382c dda179', 'bun', 'cardigan', 'glasses pearls phone'),
-    'nastavnica': HeroLook((.93,.191,.173,.206,.79), (.143,.205,.049), '544741 c0ab92 605148 4b382e 514032 ce956b', 'bun', 'skirt', 'glasses notebook'),
+    'nastavnica': HeroLook((.93,.191,.173,.206,.79), (.143,.205,.049), '4a3d42 ebe4d6 605148 231c1c 3f2a1f d9946c', 'bun', 'skirt', 'glasses notebook'),
 }
 
 _NPC_LOOKS = {name: HeroLook(spec['build'][:1] + spec['build'][1:], (.145, .205, .05), spec['palette'], spec['hair'], spec['outfit'],
@@ -79,6 +80,12 @@ DESIGNS = {(_HERO_IDS[key] if hero else vehicles.PED_IDS.index(key)): i
 
 def scale(arch):
     return _CAST[DESIGNS[arch]][2]
+
+
+def stride(arch):
+    """Step length against a person of scale 1."""
+    key = _CAST[DESIGNS[arch]][0] if arch in DESIGNS else None
+    return scale(arch) * (heromesh.stride(key, .88 * scale(arch)) if arch >= 100 and key in heromesh.HAND else 1.)
 
 
 def hero_arch(arch):
@@ -140,7 +147,7 @@ _PALETTES = (
     ('e3d7c4','fcf0d6','524340','342a29','3a2b27','dca27a'),
     ('228582','f6af52','233b46','d3e0d9','282a30','a66d53'),
     ('715134','9a6c3d','333847','392b28','33251d','d99065'),
-    ('cf3579','eb649c','cf3579','ac285f','e6ad49','edaa7a'),
+    ('c23372','eb649c','c23372','d23a80','ecc558','e59a68'),
     ('59476a','64758b','4d3e58','3e2e30','573529','dd9a68'),
     ('6e5034','376083','365572','42322a','5b4639','cb8764'),
     ('d94a82','ec769c','383245','e8d9d7','382a28','d8926b'),
@@ -828,7 +835,7 @@ def _pose(index, tier, frame):
         if side == 1 and index in (0,1,6,7,9) and not umb and wstance is None:
             upper *= .64
             elbow -= 10 if index in (6,9) else 0
-        if (index == 3 or key == 'burek') and (walk or run or frame == 12) and not umb and wstance is None:
+        if index == 3 and (walk or run or frame == 12) and not umb and wstance is None:
             upper, elbow = -29 + 4*wave*side, -63
 
         if cpr_k >= 0:                                            # kneeling: thighs upright, shins folded back; arms straight down onto the chest
@@ -982,6 +989,22 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
     crawl = 40 <= frame <= 47
     dive = frame == 17
     bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
+    # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
+    scalar = .88 * scale(arch)
+    is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
+                 or 30 <= frame <= 37 or 110 <= frame <= 117 or 8 <= frame <= 11
+                 or GUN1_RUN_BASE <= frame < GUN1_RUN_BASE + 8
+                 or GUN2_RUN_BASE <= frame < GUN2_RUN_BASE + 8
+                 or RPG_RUN_BASE <= frame < RPG_RUN_BASE + 8)
+    is_walk_fr = (WALK_BASE <= frame < WALK_BASE + GAIT_STEPS or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
+                  or STROLL_BASE <= frame < STROLL_BASE + GAIT_STEPS or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS
+                  or 20 <= frame <= 27 or 100 <= frame <= 107 or frame in (0, 1, 6, 7)
+                  or GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8
+                  or GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8
+                  or RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8)
+    key = _CAST[index][0]
+    if arch >= 100 and key in heromesh.HAND:
+        return heromesh.mesh(key, bones, frame, tier, scalar, tone, is_walk_fr, is_run_fr, with_normals)
     points, uvs, colors, soles = [], [], [], []
     directions = []
     top = np.array(rgb(_PALETTES[index][0]))
@@ -1008,21 +1031,8 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
         colors.append(np.clip(base * shade[:, None] + 8, 0, 255))
         uvs.append(uv)
 
-    # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
-    scalar = .88 * scale(arch)
     ground = min(soles) if frame not in (13, 14, 16, 17, 70, 71, 440, 441, 442, 443) and not 60 <= frame <= 67 else 0.
     # Cap upward sole-grounding during run/walk so peak-stride flight keeps the torso steady instead of bobbing down
-    is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
-                 or 30 <= frame <= 37 or 110 <= frame <= 117 or 8 <= frame <= 11
-                 or GUN1_RUN_BASE <= frame < GUN1_RUN_BASE + 8
-                 or GUN2_RUN_BASE <= frame < GUN2_RUN_BASE + 8
-                 or RPG_RUN_BASE <= frame < RPG_RUN_BASE + 8)
-    is_walk_fr = (WALK_BASE <= frame < WALK_BASE + GAIT_STEPS or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
-                  or STROLL_BASE <= frame < STROLL_BASE + GAIT_STEPS or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS
-                  or 20 <= frame <= 27 or 100 <= frame <= 107 or frame in (0, 1, 6, 7)
-                  or GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8
-                  or GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8
-                  or RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8)
     if is_run_fr:
         ground = min(ground, 0.08)
     elif is_walk_fr:

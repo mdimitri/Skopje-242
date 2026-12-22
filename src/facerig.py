@@ -9,6 +9,7 @@ import pyray as rl
 from raylib import ffi
 
 import characterart as ca
+import heromesh
 
 NECK = (0.0, .599, .035)                 # head bone origin in torso space
 HAIR_OFF = (0.0, .224, -.04)
@@ -70,21 +71,28 @@ class Head:
 
     def __init__(self, hero_i, size):
         index = ca.DESIGNS[100 + hero_i]
-        parts = ca.sculpt(index, 2)
+        own = ca._CAST[index][0] if ca._CAST[index][0] in heromesh.HAND else None      # a hero with its own model
         self.skin = np.array(ca.rgb(ca._PALETTES[index][-1]), np.float32)
-        hp, hn, _, hc = parts["head"]
-        P, N, C = [hp.astype(np.float32)], [hn.astype(np.float32)], [hc.astype(np.float32)]
-        self.n_head = len(hp)
-        for nm in ("hair-1", "hair1"):
-            if nm in parts:
-                p, n, _, c = parts[nm]
-                P.append(p.astype(np.float32) + np.array(HAIR_OFF, np.float32)); N.append(n.astype(np.float32)); C.append(c.astype(np.float32))
-        self.n_hh = sum(len(p) for p in P)                    # head + hair rows (they turn with the head)
-        tp, tn, _, tc = parts["torso"]
-        tri = tp.reshape(-1, 3, 3)
-        keep = (tri[:, :, 1].mean(axis=1) > .45)
-        keep = np.repeat(keep, 3)
-        P.append(tp[keep].astype(np.float32) - np.array(NECK, np.float32)); N.append(tn[keep].astype(np.float32)); C.append(tc[keep].astype(np.float32))
+        if own:
+            p, n, c, material, self.n_hh = heromesh.head(own)
+            self.n_head = self.n_hh
+            self.skin = c[material == "Skin"][0]
+            P, N, C = [p], [n], [c]
+        else:
+            parts = ca.sculpt(index, 2)
+            hp, hn, _, hc = parts["head"]
+            P, N, C = [hp.astype(np.float32)], [hn.astype(np.float32)], [hc.astype(np.float32)]
+            self.n_head = len(hp)
+            for nm in ("hair-1", "hair1"):
+                if nm in parts:
+                    p, n, _, c = parts[nm]
+                    P.append(p.astype(np.float32) + np.array(HAIR_OFF, np.float32)); N.append(n.astype(np.float32)); C.append(c.astype(np.float32))
+            self.n_hh = sum(len(p) for p in P)                    # head + hair rows (they turn with the head)
+            tp, tn, _, tc = parts["torso"]
+            tri = tp.reshape(-1, 3, 3)
+            keep = (tri[:, :, 1].mean(axis=1) > .45)
+            keep = np.repeat(keep, 3)
+            P.append(tp[keep].astype(np.float32) - np.array(NECK, np.float32)); N.append(tn[keep].astype(np.float32)); C.append(tc[keep].astype(np.float32))
         cp, cn, cc = _ellipsoid((0, 0, 0), (1, 1, 1), _CAVITY)           # unit spheres, placed every pose
         tpn, tnn, tcc = _ellipsoid((0, 0, 0), (1, 1, 1), _TONGUE, 4, 8)
         mp_, mn_, mc_ = _ellipsoid((0, 0, 0), (1, 1, 1), (240, 236, 224), 3, 8)
@@ -99,11 +107,16 @@ class Head:
         for col in EYE_COLS:
             eye |= _match(c, col)
         eye &= (z > .10) & (y > .09) & (y < .22)
+        if own:
+            mat = material[:n_hh]
+            eye = np.isin(mat, ("EyeWhite", "Iris", "Pupil"))
         self.eye = np.nonzero(eye)[0]
-        pup = (_match(c, EYE_COLS[1]) | _match(c, EYE_COLS[2]) | _match(c, EYE_COLS[3])) & eye
+        pup = np.isin(mat, ("Iris", "Pupil")) if own else (_match(c, EYE_COLS[1]) | _match(c, EYE_COLS[2]) | _match(c, EYE_COLS[3])) & eye
         self.pupil = np.nonzero(pup)[0]
         hair = np.array(ca.rgb(ca._PALETTES[index][4]), np.float32)
         brow = _match(c, hair) & (z > .112) & (y > .195) & (y < .248) & (np.abs(x) > .012)
+        if own:
+            brow = mat == "Brows"
         self.brow = np.nonzero(brow)[0]
         # jaw weight: the chin and lower lip follow the hinge, the upper lip / nose / moustache stay, and everything in between (cheeks, mouth corners,
         # moustache ends) is blended smoothly so nothing shears along a line
@@ -119,6 +132,15 @@ class Head:
         for col in EYE_COLS:
             stache &= ~_match(c, col)
         self.jawk[stache] = 0
+        self.own_mouth = None
+        if own:                                                  # a real mouth: the chin and lower lip slide down from the mouth line, the corners stretch
+            lips = mat == "Lips"
+            wide = float(ax[lips].max())
+            soft = .010 + .05 * np.clip(ax / wide, 0, 1) ** 2
+            t = np.clip((.076 + soft * .5 - y) / soft, 0, 1)
+            f = np.clip((z + .02) / .08, 0, 1)
+            self.jawk = t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(mat, ("Nose", "Hair", "Frame", "Gold", "Pearl", "Metal", "EyeWhite", "Iris", "Pupil"))
+            self.own_mouth = 0. if "Mouth" in mat else wide      # 0: sculpted open, nothing to paint
         band = np.clip(1 - np.abs(y - .075) / .035, 0, 1) * np.clip((z - .07) / .05, 0, 1)
         self.band = band
         self.eye_y = float(y[self.eye].mean()) if len(self.eye) else .17
@@ -127,7 +149,7 @@ class Head:
         # glasses: opaque lenses (dark sunglasses, tinted or skin-coloured glass) would hide the eyes, so the eyes sit in front of the lens
         # surface and a dark lens is lightened: they are always clearly visible
         lens = (_match(c, (51, 41, 54)) | _match(c, (203, 161, 129))) & (z > .09) & (y > .09) & (y < .24) & (ax > .015) & (ax < .09)
-        if lens.any() and len(self.eye):
+        if lens.any() and len(self.eye) and not own:
             dz = max(0.0, float(z[lens].max()) - float(z[self.eye].max())) + .008
             p[self.eye, 2] += dz
             dark = lens & _match(c, (51, 41, 54))
@@ -157,7 +179,9 @@ class Head:
         n = N0[:n_hh].copy()
         c = C0[:n_hh].copy()
         jaw, smile = g("jaw", 0.0), g("smile", 0.0)
-        if jaw > .002:                                           # lower face swings down around the jaw hinge
+        if self.own_mouth is not None:
+            p[:, 1] -= self.jawk * jaw * .05
+        elif jaw > .002:                                         # lower face swings down around the jaw hinge
             a = self.jawk * (jaw * .40)
             ca_, sa_ = np.cos(a), np.sin(a)
             dy, dz = p[:, 1] - JAW_PIVOT_Y, p[:, 2] - JAW_PIVOT_Z
@@ -174,6 +198,8 @@ class Head:
             k = np.array((1.0, max(.05, o), 1.0), np.float32) * g("bulge", 1.0)
             if g("bulge", 1.0) != 1.0:
                 k = k * np.array((1, 1, 1), np.float32)
+            if self.own_mouth is not None:                       # these eyes sit under sculpted lids: they close, but cannot grow through them
+                k = np.minimum(k, 1)
             q = cen + (q - cen) * k
             p[e_i] = q
             if o < .4:                                           # a closed lid is skin coloured
@@ -214,6 +240,11 @@ class Head:
         parts = ((self.U[0], (0, .088 - jaw * .026, .150), (.020 + .018 * jaw, .004 + .030 * jaw, .026 if jaw > .03 else .001), 0, self.n_cav),
                  (self.U[1], (0, .064 - jaw * .030 - tg_(g) * .012, .152 + tg_(g) * .05), (.014, .006 + .004 * tg_(g), .020 + .05 * tg_(g)), 0, self.n_tongue),
                  (self.U[2], (0, .088 + .003, .160), (.017 * wide, .004, .014 if jaw > .12 else .001), 0, self.n_teeth))
+        if self.own_mouth is not None:
+            w, o = self.own_mouth, jaw > .06 and self.own_mouth > 0
+            parts = ((self.U[0], (0, .076 - jaw * .025, .148), (w * (.5 + .2 * jaw), .026 * jaw, .018) if o else (0, 0, 0), 0, self.n_cav),
+                     (self.U[1], (0, .076 - jaw * .042 - tg_(g) * .012, .152 + tg_(g) * .02), (w * .32, .006 + .004 * tg_(g), .016 + .02 * tg_(g)) if o else (0, 0, 0), 0, self.n_tongue),
+                     (self.U[2], (0, .073, .158), (w * .42, .005, .010) if jaw > .2 and o else (0, 0, 0), 0, self.n_teeth))
         off = b
         for unit, ctr, rad, _, cnt in parts:
             q = unit * np.array(rad, np.float32) + np.array(ctr, np.float32)
