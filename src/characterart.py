@@ -129,6 +129,7 @@ CPR_BASE = 440           # 440..443: kneeling medic: compression up / down, padd
 def is_umbrella_frame(frame):
     return (100 <= frame <= 119
             or actions.UMB_FIGHT <= frame < actions.UMB_FIGHT + 4
+            or actions.is_shake(frame)
             or UMB_WALK_BASE <= frame < UMB_WALK_BASE + GAIT_STEPS
             or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS
             or UMB_STROLL_BASE <= frame < UMB_STROLL_BASE + GAIT_STEPS)

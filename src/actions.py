@@ -12,6 +12,24 @@ import random
 ACT_BASE, SPAN = 1000, 4000
 STAND, WALK, RIDE = 0, 1, 2
 UMB_FIGHT = 20000                # 20000..20003: swinging the open umbrella
+UMB_SHAKE = 20100                # + pose*16 + legs (0..7 a stride's steps, 8 standing): shaking the rain off it
+UMB_POSES = 9
+UMBRELLA = 3                     # Act.mode
+
+# name: ((until second, arm pose), ...).  Poses (heromesh): 0 as carried, 1 / 2 wrist to either side, 3 lowered in front,
+# 4 / 5 shaking it up / down there, 6 lifted high, 7 other hand out feeling for rain, 8 flicking that hand
+UMB_ANIMS = {
+    'jiggle': ((.2, 0), *((.2 + .12 * (i + 1), 1 + i % 2) for i in range(10)), (1.6, 0)),
+    'spin': ((.35, 0), (1.5, 6), (1.9, 0)),
+    'tip': ((.3, 0), (1.0, 1), (1.6, 2), (2.0, 0)),
+    'close': ((.35, 3), *((.35 + .16 * (i + 1), 4 + i % 2) for i in range(10)), (2.0, 3), (2.6, 6), (3.0, 0)),
+    'check': ((.9, 7), (1.3, 7), (1.45, 8), (1.6, 7), (1.75, 8), (2.2, 7)),
+}
+UMB_SECONDS = {name: steps[-1][0] for name, steps in UMB_ANIMS.items()}
+
+
+def umb_pose(name, t):
+    return next((pose for until, pose in UMB_ANIMS[name] if t < until), 0)
 
 # A hand is (anchor, out, up, forward): metres from a point on the body; "out" grows away from the middle on either side.
 # A clip is (main hand A, B, other hand A, B, torso A, B, head A, B), None = leave as it is.  The motion goes A -> B -> A once
@@ -170,6 +188,9 @@ def base_frame(frame):
     import characterart
     if UMB_FIGHT <= frame < UMB_FIGHT + 4:
         return characterart.PUNCH_BASE + frame - UMB_FIGHT
+    if is_shake(frame):
+        legs = (frame - UMB_SHAKE) % 16
+        return 12 if legs == 8 else characterart.WALK_BASE + 2 * legs
     act = decode(frame)
     if act is None:
         return frame
@@ -177,6 +198,10 @@ def base_frame(frame):
     if mode == WALK:
         return characterart.WALK_BASE + 2 * (step % 8)
     return 70 + (step & 1) if mode == RIDE else 12
+
+
+def is_shake(frame):
+    return UMB_SHAKE <= frame < UMB_SHAKE + UMB_POSES * 16
 
 
 def motion(frame):
@@ -206,7 +231,9 @@ class Act:
         self.cycle = None        # walking: strides done
 
     def step(self, walk_step=0):
-        """The frame's step number now, or None before the start."""
+        """The frame's step number now (umbrella: the arm pose), or None before the start."""
+        if self.mode == UMBRELLA:
+            return umb_pose(self.name, self.age) if self.age >= 0 else None
         if self.age < 0:
             return None
         if self.mode != WALK:
@@ -268,13 +295,15 @@ def tick(sim, dt, ev, rng=random):
     peds = sim.peds
     RAIN[0] = bool(getattr(peds, 'raining', False))
     keep = {}
+    if RAIN[0]:
+        _umbrellas(sim, dt, keep, rng)
     wk = sim.walker if sim.mode == 'foot' else None
     if wk is not None:
         missions = getattr(sim, 'missions', None)
         calm = (wk.health > 0 and wk.weapon not in weaponart.BOXES and not (missions is not None and missions.carried_item()) and wk.atk_t <= 0 and wk.duck_t <= 0 and wk.roll_t <= 0
                 and wk.z < .3 and not (wk.moving and wk.speed > 6.5) and not RAIN[0])
         act = LIVE.get(id(wk))
-        if act is not None:
+        if act is not None and act.mode != UMBRELLA:
             if calm and (act.mode == WALK) == bool(wk.moving) and _advance(act, dt, ev, wk.x, wk.y, act.who, me=True):
                 keep[id(wk)] = act
             else:
@@ -297,9 +326,10 @@ def tick(sim, dt, ev, rng=random):
                 if new is not None:
                     new.who, keep[id(wk)] = hero[1], new
     fx, fy = sim.focus()[:2]
-    busy = sum(1 for k in LIVE if wk is None or k != id(wk))
+    busy = sum(1 for k, a in LIVE.items() if a.mode != UMBRELLA and (wk is None or k != id(wk)))
     for p in peds.list:
         act = LIVE.get(id(p))
+        act = None if act is not None and act.mode == UMBRELLA else act
         free = (p.mode == 'walk' and p.pose is None and not p.encounter and p.down_t <= 0 and p.vault <= 0 and not p.remote)
         if act is not None:
             if free and _advance(act, dt, ev, p.x, p.y, act.who):
@@ -327,8 +357,47 @@ def tick(sim, dt, ev, rng=random):
     LIVE.update(keep)
 
 
+def _umbrellas(sim, dt, keep, rng):
+    """In the rain: now and then somebody under an umbrella shakes it off, without stopping."""
+    owners = []
+    wk = sim.walker if sim.mode == 'foot' else None
+    if (wk is not None and wk.health > 0 and wk.weapon not in _boxes() and wk.atk_t <= 0 and wk.duck_t <= 0 and wk.roll_t <= 0
+            and wk.z < .3 and not (wk.moving and wk.speed > 6.5)):
+        owners.append((wk, 3, 8))
+    fx, fy = sim.focus()[:2]
+    owners += [(p, 5, 18) for p in sim.peds.list if p.pid % 10 < 8 and p.mode == 'walk' and p.pose is None and not p.encounter
+               and p.down_t <= 0 and p.vault <= 0 and not p.remote and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 30 ** 2]
+    busy = 0
+    for o, low, high in owners:
+        act = LIVE.get(id(o))
+        if act is not None and act.mode == UMBRELLA:
+            act.age += dt
+            if act.age < act.seconds:
+                keep[id(o)] = act
+                busy += 1
+            continue
+        o.umb_wait = getattr(o, 'umb_wait', None) or rng.uniform(1, high)
+        o.umb_wait -= dt
+        if o.umb_wait <= 0:
+            o.umb_wait = rng.uniform(low, high)
+            if busy <= MAX_NPC:
+                name = rng.choice([n for n in UMB_ANIMS if n != getattr(o, 'umb_last', None)])
+                o.umb_last = name
+                keep[id(o)] = Act(name, UMBRELLA, UMB_SECONDS[name], None)
+                busy += 1
+
+
+def _boxes():
+    import weaponart
+    return weaponart.BOXES
+
+
 # ------------------------------------------------------------------------------------------------------ the drawn frame
-def frames_of(act):
+def frames_of(act, legs=8):
+    """Every frame an action needs; legs (umbrella only): 8 standing, else any stride."""
+    if act.mode == UMBRELLA:
+        return [UMB_SHAKE + pose * 16 + k for pose in sorted({p for _, p in UMB_ANIMS[act.name]})
+                for k in ((8,) if legs == 8 else range(8))]
     return [code(act.mode, act.name, s) for s in range(24 if act.mode == WALK else 12)]
 
 
@@ -344,6 +413,20 @@ def play(peds, ready):
             continue
         act = LIVE.get(key)
         if act is None:
+            continue
+        if act.mode == UMBRELLA:
+            stride = next((b for b in (C.UMB_WALK_BASE, C.UMB_STROLL_BASE) if b <= frame < b + C.GAIT_STEPS), None)
+            if len(ped) <= 12 or ped[12] < 0 or stride is None and frame != C.UMB_IDLE:
+                continue
+            legs = 8 if stride is None else (frame - stride) // 2
+            if not act.ready:
+                act.ready = ready(ped, act, legs)
+                if not act.ready:
+                    act.age = min(act.age, -.05)
+                    continue
+            pose = act.step()
+            if pose is not None:                           # the umbrella itself is drawn by umbfx, not by the person pass
+                out[i] = ped[:6] + (UMB_SHAKE + pose * 16 + legs,) + ped[7:12] + (-1,) + ped[13:]
             continue
         walk = next((b for b in (C.WALK_BASE, C.STROLL_BASE) if b <= frame < b + C.GAIT_STEPS), None)
         fits = (walk is not None if act.mode == WALK else frame in (0, 1, 12) if act.mode == RIDE else frame == 12 or walk is not None)

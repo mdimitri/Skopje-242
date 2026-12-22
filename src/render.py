@@ -17,6 +17,7 @@ import carmesh
 import carsketch
 import actions
 import characterart
+import umbfx
 import heromesh
 import fx
 import gl3d
@@ -2794,32 +2795,41 @@ if renderer_v2.ENABLED and bind_graphics(RL):
 def _with_actions(draw):
     """Around the person pass (also the compiled one): swap in the frames of the idle actions and umbrella fighting."""
     def draw_ped_models(self, peds, hero_shadow=None):
-        def ready(ped, act):
+        def tier_of(ped):
+            x, y, z, _, arch, *_ = ped
+            if self.ped_detail <= 1:
+                return 1
+            px, py, pz = self.frustum.p
+            height = 1.75 * gl3d.ped_scale(arch) * self.frustum.lod_fpx / max(.25, math.dist((x, y + .8, z), (px, py, pz)))
+            return character_tier(height, self.ped_detail, self.ped_quality)
+
+        def ready(ped, act, legs=8):
             if modelpool._EX is None:
                 return True
-            x, y, z, _, arch, tone, _, skin, *_ = ped
-            tier = 1
-            if self.ped_detail > 1:
-                px, py, pz = self.frustum.p
-                height = 1.75 * gl3d.ped_scale(arch) * self.frustum.lod_fpx / max(.25, math.dist((x, y + .8, z), (px, py, pz)))
-                tier = character_tier(height, self.ped_detail, self.ped_quality)
+            _, _, _, _, arch, tone, _, skin, *_ = ped
+            tier = tier_of(ped)
             if arch >= 100:
                 arch, skin, tone = characterart.hero_arch(arch), 0, 0
             missing = 0
-            for frame in actions.frames_of(act):
+            for frame in actions.frames_of(act, legs):
                 if self._cached_ped((arch, tone, frame, skin, tier)) is None:
                     job = ("ped", arch, tone, frame, skin, tier)
                     self._want_model(job, job)
                     missing += 1
             return not missing
 
+        shaking = []
         if not getattr(self, "_mirror", False):
             swapped = actions.play(peds, ready)
             if swapped:
+                shaking = [(peds[i], new, actions.LIVE[peds[i][-1]]) for i, new in swapped.items() if actions.is_shake(new[6])]
                 hero = next((i for i, p in enumerate(peds) if p is hero_shadow), None)
                 peds = [swapped.get(i, p) for i, p in enumerate(peds)]
                 hero_shadow = peds[hero] if hero is not None else hero_shadow
         draw(self, peds, hero_shadow)
+        for old, new, act in shaking:
+            grip = self._ped_visual(new[4], new[5], new[6], new[7], tier_of(new))[1]
+            umbfx.draw(self, old, act, grip, _rigid_mat)
     return draw_ped_models
 
 

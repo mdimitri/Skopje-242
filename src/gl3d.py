@@ -5748,13 +5748,12 @@ _RAINBOW = ((215, 52, 48), (232, 138, 36), (232, 204, 44), (56, 168, 76),
             (46, 148, 212), (76, 86, 196), (156, 68, 186), (216, 82, 148))
 
 
-def _make_umbrella(rad, dh, design, ca, cb):
+def _make_umbrella(rad, dh, design, ca, cb, rim_y=0.76):
     tris, cols = [], []
     segs = 8
     rad *= 1.32                                          # larger, realistic full-size umbrella canopy
     dh *= 1.25
     # Origin (0, 0, 0) is the hand grip; canopy sits above the head (+0.76 m)
-    rim_y = 0.76
     top_y = rim_y + dh
     # 8-panel double-sided domed canopy (outer + 4 mm inset inner shell: opaque from every angle, zero z-fighting)
     for i in range(segs):

@@ -399,6 +399,10 @@ def pose(key, bones, frame, scalar, busy, walk, run):
         k = .5 - .5 * math.cos(math.tau * u)
         for bone, a, b in (('torso', ta, tb), ('head', ha, hb)):
             local[bone] = _rot(*(strength * (np.array(a) + k * (np.array(b) - a)))) @ local[bone]
+    if actions.is_shake(act_frame):                        # head up to look, shaken along with the water, tucked away while folding
+        pose_ = (act_frame - actions.UMB_SHAKE) // 16
+        tilt = {1: (0, 0, 9), 2: (0, 0, -9), 3: (6, 0, 0), 4: (10, 14, 0), 5: (10, -14, 0), 6: (-18, 0, 0), 7: (-22, -12, 0), 8: (8, -20, 6)}
+        local['head'] = _rot(*tilt.get(pose_, (0, 0, 0))) @ local['head']
     W = g.fk(local, root)
     grip = None
     shoulder = (W['arm1'][1] + W['arm-1'][1]) / 2
@@ -478,6 +482,17 @@ def pose(key, bones, frame, scalar, busy, walk, run):
         at = np.array((W['head'][1][0] + g.head_half + .06, max(W['arm1'][1][1] - .06, top - .72), W['arm1'][1][2] + .16))
         if actions.UMB_FIGHT <= act_frame < actions.UMB_FIGHT + 4:       # raised high, then jabbed out and down
             at = W['arm1'][1] + np.array(((.2, .3, .02), (.12, .26, .3), (.0, -.02, g.reach), (-.05, -.18, g.reach * .85))[act_frame - actions.UMB_FIGHT])
+        if actions.is_shake(act_frame):
+            pose_ = (act_frame - actions.UMB_SHAKE) // 16
+            shoulder = W['arm1'][1]
+            if pose_ in (1, 2):                            # wrist to either side
+                at = at + ((.09 if pose_ == 1 else -.05), .02, .03)
+            elif pose_ in (3, 4, 5):                       # held out low in front, pumped up and down
+                at = shoulder + np.array((.02, {3: -.3, 4: -.17, 5: -.42}[pose_], g.reach * .8))
+            elif pose_ == 6:
+                at = at + (-.03, .15, .04)
+            elif pose_ in (7, 8):                          # the other hand out, palm up to the sky
+                g.arm(W, '-1', W['arm-1'][1] + np.array((-.12, -.12 if pose_ == 7 else -.02, g.reach * .85)), (-1, -1., -.2))
         g.arm(W, '1', at)
     return W, grip, not (seated or riding or bench) and frame not in (16, 17)
 
