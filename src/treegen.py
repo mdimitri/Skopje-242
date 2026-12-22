@@ -6,7 +6,8 @@ Dev sheets / the draft this came from: drafts/tree_lod/.
 """
 import math, random, sys
 import numpy as np
-from PIL import Image, ImageDraw
+from pathlib import Path
+from PIL import Image
 
 def unit(v): v = np.array(v, float); return v/(np.linalg.norm(v)+1e-9)
 
@@ -51,95 +52,7 @@ def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, lo
         cl(top+np.array([rnd.uniform(-.4, .4), rnd.uniform(-.6, .9), rnd.uniform(-.4, .4)]), 0, unit([rnd.uniform(-1, 1), rnd.uniform(.2, .9), rnd.uniform(-1, 1)]), cr*.5, .6, 3)
 
 LEAFKIND = {"willow": "narrow"}
-LEAF_RETAIN = {"palmate": .50, "palmcomp": .55, "ovate": .55, "round": .60, "lobed": .50,
-               "pinnate": .90, "serrate": .80, "narrow": .90, "needles": .90}
-def _leaf_pts(kind, ln, wd, r):
-    """Outline of one leaf, base at (0,0) pointing +x, as polygon points."""
-    n = 28; up, dn = [], []
-    for i in range(n+1):
-        x = i/n
-        if kind == "ovate":   w = math.sin(math.pi*x**.75)**.9*(1.0 if x > .1 else .6+x*4)         # heart-ish base, pointed tip
-        elif kind == "lobed": w = math.sin(math.pi*x)**.7*(.62+.38*math.cos(x*5.2*math.pi+.6))
-        elif kind == "serrate": w = math.sin(math.pi*x**.8)*(.85+.15*(1 if (i % 2) else -1))      # saw-tooth edge
-        elif kind == "narrow": w = math.sin(math.pi*x**.9)*.3
-        elif kind == "round": w = math.sin(math.pi*x**.9)**.55*(1.0 if x > .12 else .5+x*4)       # near-circular, heart base (Judas tree, mulberry)
-        else: w = math.sin(math.pi*x)
-        up.append((x*ln, w*wd)); dn.append((x*ln, -w*wd))
-    return up+dn[::-1]
 
-def leaf_tex(kind, variant, n=192):
-    """Procedural alpha foliage sprite, drawn at 2x and filtered down: (lightness 0..255, alpha 0..255). Tinted at draw time."""
-    r = random.Random(hash((kind, variant)) & 0xffff); S = n*2
-    L = Image.new("L", (S, S), 0); A = Image.new("L", (S, S), 0); dl, da = ImageDraw.Draw(L), ImageDraw.Draw(A)
-    def rot(pts, ox, oy, a): ca, sa = math.cos(a), math.sin(a); return [(ox+ca*x-sa*y, oy+sa*x+ca*y) for x, y in pts]
-    def twig(x0, y0, ang, ln, lvl):                        # recursive twig; leaves sit on the tips and along it
-        x1, y1 = x0+math.cos(ang)*ln, y0+math.sin(ang)*ln
-        dl.line([(x0, y0), (x1, y1)], fill=60, width=max(3, int(8-lvl*2.6))); da.line([(x0, y0), (x1, y1)], fill=255, width=max(3, int(8-lvl*2.6)))
-        return x1, y1
-    sz = {"palmate": (.2, .2), "palmcomp": (.22, .2), "round": (.14, .13), "ovate": (.17, .15), "lobed": (.2, .13), "serrate": (.11, .09), "narrow": (.26, .05), "pinnate": (.07, .05), "needles": (.2, .012)}[kind]
-    base_dens = r.randint(26, 42) if kind not in ("pinnate", "needles", "palmate", "palmcomp") else r.randint(7, 12)
-    dens = max(3, round(base_dens * LEAF_RETAIN[kind]))
-    curve = r.uniform(-.35, .35); ang = -math.pi/2+r.uniform(-.2, .2); x, y = S*.5, S*.97; pts = [(x, y)]
-    seg = S*.82/4
-    for _ in range(4):                                     # main twig, slightly bowed
-        ang += curve*.3; x, y = twig(x, y, ang, seg, 0); pts.append((x, y))
-    leaves = []
-    for i in range(dens):
-        t = r.random(); k = min(3, int(t*4)); bx, by = pts[k]; ex, ey = pts[k+1]; f = t*4-k
-        px, py = bx+(ex-bx)*f, by+(ey-by)*f; side = r.choice((-1, 1)) if kind != "needles" else r.choice((-1, 1))
-        la = math.atan2(ey-by, ex-bx)+side*r.uniform(.5, 1.3); ln_ = S*sz[0]*r.uniform(.75, 1.3)*(1.15-.5*t*.0)
-        leaves.append((t, px, py, la, ln_))
-    if kind not in ("pinnate", "needles"):
-        for _ in range(r.randint(1, 2)):                    # side twigs for body
-            k = r.randint(1, 3); bx, by = pts[k]; a2 = ang+r.choice((-1, 1))*r.uniform(.6, 1.1); ex, ey = twig(bx, by, a2, seg*r.uniform(.8, 1.4), 1)
-            for _ in range(dens//3): leaves.append((r.random(), ex+r.uniform(-.06, .06)*S, ey+r.uniform(-.06, .06)*S, a2+r.uniform(-1, 1), S*sz[0]*r.uniform(.7, 1.2)))
-    leaves.append((1, pts[-1][0], pts[-1][1], ang, S*sz[0]*1.2))                # terminal leaf
-    crowding = base_dens * sz[0] * sz[1] * 3.0
-    if kind in ("palmate", "palmcomp"):
-        crowding *= 2.5
-    elif kind == "pinnate":
-        crowding *= 0.2
-    elif kind == "needles":
-        crowding *= 0.35
-    cut = 0.1 + 0.4 * min(1.0, crowding)
-    for t, px, py, la, ln_ in sorted(leaves, key=lambda q: q[0]):
-        if r.random() < cut:
-            continue
-        shade = int(r.uniform(.45, 1.0)*255*(.7+.3*t))                           # lower / inner leaves darker, tips brighter
-        if kind == "pinnate":                               # compound leaf: rachis with paired leaflets
-            ex, ey = px+math.cos(la)*ln_*1.7, py+math.sin(la)*ln_*1.7; dl.line([(px, py), (ex, ey)], fill=70, width=3); da.line([(px, py), (ex, ey)], fill=255, width=3)
-            for q in range(7):
-                f = (q+1)/8
-                for sd in (-1, 1):
-                    c = (px+(ex-px)*f, py+(ey-py)*f); poly = rot([(0, 0), (S*.03, S*.012), (S*.06, 0), (S*.03, -S*.012)], c[0], c[1], la+sd*1.1)
-                    dl.polygon(poly, fill=int(shade*r.uniform(.8, 1.0))); da.polygon(poly, fill=255)
-            continue
-        if kind == "needles":                               # a spray of needles fanning out of the twig
-            for q in range(10):
-                a3 = la+r.uniform(-.8, .8); l3 = ln_*r.uniform(.5, 1.0); ex, ey = px+math.cos(a3)*l3, py+math.sin(a3)*l3
-                dl.line([(px, py), (ex, ey)], fill=int(shade*r.uniform(.7, 1)), width=3); da.line([(px, py), (ex, ey)], fill=255, width=3)
-            continue
-        if kind in ("palmate", "palmcomp"):                  # plane / maple: 5 pointed lobes from one base; chestnut: 7 long leaflets
-            nl = 5 if kind == "palmate" else 7
-            for q in range(nl):
-                a4 = la+(q-(nl-1)/2)*(.62 if kind == "palmate" else .42); l4 = ln_*(1.0-.22*abs(q-(nl-1)/2)/((nl-1)/2)*(1 if kind == "palmate" else .5))
-                poly = rot(_leaf_pts("serrate" if kind == "palmate" else "ovate", l4, l4*(.26 if kind == "palmate" else .3), r), px, py, a4)
-                dl.polygon(poly, fill=int(shade*r.uniform(.85, 1.0))); da.polygon(poly, fill=255); dl.line(rot([(0, 0), (l4*.9, 0)], px, py, a4), fill=min(255, shade+55), width=2)
-            continue
-        poly = rot(_leaf_pts(kind, ln_, ln_*sz[1]/sz[0]*r.uniform(.85, 1.15), r), px, py, la)
-        dl.polygon(poly, fill=shade); da.polygon(poly, fill=255)
-        mid = rot([(0, 0), (ln_*.92, 0)], px, py, la)                             # midrib and side veins, lighter than the blade
-        dl.line(mid, fill=min(255, shade+60), width=2)
-        for q in range(1, 5):
-            vx = ln_*q*.2
-            for for_ in (-1, 1):
-                dl.line(rot([(vx, 0), (vx+ln_*.14, for_*ln_*sz[1]/sz[0]*.55)], px, py, la), fill=min(255, shade+35), width=1)
-    Li, Ai = L.resize((n, n), Image.LANCZOS), A.resize((n, n), Image.LANCZOS)
-    return np.array(Li, np.uint8), np.array(Ai, np.uint8)
-_TEX = {}
-def tex(key):
-    if key not in _TEX: _TEX[key] = leaf_tex(*key)
-    return _TEX[key]
 
 def card(m, c, right, up, t, col):
     """One alpha-tested leaf-cluster quad = 2 triangles"""
@@ -357,24 +270,29 @@ def tree(species, lvl, seed=7, season=0, cards=True):
 
 # ------------------------------------------------------------------ game interface
 LEAF_KINDS = ["palmate", "palmcomp", "ovate", "round", "lobed", "pinnate", "serrate", "narrow", "needles"]
-ATLAS_N = 128                                              # px per sprite (the draft's 192 px, filtered down): 4 variants per leaf kind
+ATLAS_N = 256
+BRANCH_DIR = Path(__file__).resolve().parents[1] / "assets" / "trees"
 _ATLAS = {}
 
 
 def atlas():
-    """RGBA atlas of all leaf sprites (rows = leaf kind, 4 variants across): grey lightness in RGB, coverage in A; the tree's vertex
-    colour tints it.  Built once (about a second)."""
+    """Branch luminance is tinted by the tree palette. Alpha preserves gaps between leaves."""
     if "img" not in _ATLAS:
         n = ATLAS_N
         img = np.zeros((n*(len(LEAF_KINDS)+1), n*4, 4), np.uint8)
-        img[n*len(LEAF_KINDS):, :] = 255                    # last row: opaque white, for trunks / limbs / crown lumps (their uv points here)
-        for r, k in enumerate(LEAF_KINDS):
+        img[-n:] = 255  # opaque white for trunks, limbs and solid crowns
+        for r, kind in enumerate(LEAF_KINDS):
+            row = img[r*n:(r+1)*n]
             for v in range(4):
-                L, A = tex((k, v))
-                L = np.asarray(Image.fromarray(L).resize((n, n), Image.LANCZOS)); A = np.asarray(Image.fromarray(A).resize((n, n), Image.LANCZOS))
-                lt = np.clip(L.astype(np.float32)/255*.9+.25, 0, 1)*255
-                img[r*n:(r+1)*n, v*n:(v+1)*n, :3] = lt.astype(np.uint8)[..., None]
-                img[r*n:(r+1)*n, v*n:(v+1)*n, 3] = A
+                if v == 3 and kind not in ("palmate", "ovate", "round"):
+                    row[:, 3*n:] = row[:, :n][:, ::-1]
+                    continue
+                with Image.open(BRANCH_DIR / f"{kind}_{v+1}.png") as branch:
+                    sprite = branch.resize((n, n), Image.LANCZOS)
+                tile = row[:, v*n:(v+1)*n]
+                light = np.asarray(sprite.convert("L"), np.float32)
+                tile[:, :, :3] = np.minimum(255, 88 + light[:, :, None] * 1.15)
+                tile[:, :, 3] = sprite.getchannel("A")
         _ATLAS["img"] = img
     return _ATLAS["img"]
 
@@ -495,9 +413,13 @@ def place(trees, lvl):
 
 
 def _disk_cache_path(levels):
-    """data/cache/treegen-<hash of this file + levels>.pkl: the meshes are deterministic, so a changed treegen.py is the only invalidation."""
+    """Invalidate cached meshes and atlas when code, levels or branch textures change."""
     import hashlib, os
-    h = hashlib.sha1(open(__file__, "rb").read() + repr(levels).encode()).hexdigest()[:12]
+    digest = hashlib.sha1(Path(__file__).read_bytes() + repr(levels).encode())
+    for path in sorted(BRANCH_DIR.glob("*.png")):
+        stat = path.stat()
+        digest.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}".encode())
+    h = digest.hexdigest()[:12]
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "cache", f"treegen-{h}.pkl")
 
 
