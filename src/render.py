@@ -19,6 +19,7 @@ import actions
 import characterart
 import umbfx
 import herolive
+import pedsmooth
 import heromesh
 import fx
 import gl3d
@@ -2847,6 +2848,9 @@ def _with_actions(draw):
 
         shaking = []
         if not getattr(self, "_mirror", False):
+            me = next((i for i, p in enumerate(peds) if p is hero_shadow), None)
+            peds = pedsmooth.smooth(peds, actions.PLAYER[0])
+            hero_shadow = peds[me] if me is not None else hero_shadow
             swapped = actions.play(peds, ready)
             if swapped:
                 shaking = [(peds[i], new, actions.LIVE[peds[i][-1]]) for i, new in swapped.items() if actions.is_shake(new[6])]
