@@ -4,15 +4,15 @@ Three parts: the motion library (CLIPS, applied to a model's arms by heromesh), 
 game's side; each character's list is in action_sets.py, the spoken lines in action_lines.py) and the swapping of the drawn frame
 (play, wrapped around the renderer's person pass, so the compiled Windows frame loops need no rebuild).
 
-Frame numbers: ACT_BASE + mode*4000 + clip*32 + step.  Standing and riding: steps 0..3 lift the arms from rest, 4..11 loop.
-Walking: 0..7 start, 8..15 loop, 16..23 end, the legs always in the step of the stride (step % 8)."""
+Frame numbers: ACT_BASE + mode*SPAN + clip*64 + step.  Standing and riding: steps 0..7 lift the arms from rest, 8..23 loop.
+Walking: 0..15 start, 16..31 loop, 32..47 end, the legs always in the step of the stride (step % 16)."""
 import math
 import random
 
-ACT_BASE, SPAN = 1000, 4000
+ACT_BASE, SPAN = 1000, 8000
 STAND, WALK, RIDE = 0, 1, 2
-UMB_FIGHT = 20000                # 20000..20003: swinging the open umbrella
-UMB_SHAKE = 20100                # + pose*16 + legs (0..7 a stride's steps, 8 standing): shaking the rain off it
+UMB_FIGHT = 40000                # 40000..40003: swinging the open umbrella
+UMB_SHAKE = 40100                # + pose*16 + legs (0..7 a stride's steps, 8 standing): shaking the rain off it
 UMB_POSES = 9
 UMBRELLA = 3                     # Act.mode
 
@@ -175,12 +175,12 @@ def decode(frame):
     if not ACT_BASE <= frame < UMB_FIGHT:
         return None
     mode, rest = divmod(frame - ACT_BASE, SPAN)
-    index, step = divmod(rest, 32)
+    index, step = divmod(rest, 64)
     return mode, NAMES[index], step
 
 
 def code(mode, name, step):
-    return ACT_BASE + mode * SPAN + NAMES.index(name) * 32 + step
+    return ACT_BASE + mode * SPAN + NAMES.index(name) * 64 + step
 
 
 def base_frame(frame):
@@ -196,7 +196,7 @@ def base_frame(frame):
         return frame
     mode, _, step = act
     if mode == WALK:
-        return characterart.WALK_BASE + 2 * (step % 8)
+        return characterart.WALK_BASE + step % 16
     return 70 + (step & 1) if mode == RIDE else 12
 
 
@@ -208,16 +208,16 @@ def motion(frame):
     """-> (clip, strength 0..1, cycle position 0..1) of an action frame."""
     mode, name, step = decode(frame)
     if mode == WALK:
-        k = step % 8
-        e = (k + 1) / 8 if step < 8 else 1. if step < 16 else (7 - k) / 8
-        return CLIPS[name], e, k / 8
-    return CLIPS[name], (step + 1) / 4 if step < 4 else 1., 0. if step < 4 else (step - 4) / 8
+        k = step % 16
+        e = (k + 1) / 16 if step < 16 else 1. if step < 32 else (15 - k) / 16
+        return CLIPS[name], e, k / 16
+    return CLIPS[name], (step + 1) / 8 if step < 8 else 1., 0. if step < 8 else (step - 8) / 16
 
 
 # ------------------------------------------------------------------------------------------------------ who does what, when
 LIVE = {}                        # id(person) -> Act
 RAIN = [False]
-STEP_T = .16                     # seconds per loop step of a standing action
+STEP_T = .08                     # seconds per loop step of a standing action
 MAX_NPC = 3                      # acting at once: each action is a dozen meshes
 ARM = .8                         # seconds the renderer gets to build the frames before the action starts
 
@@ -237,8 +237,8 @@ class Act:
         if self.age < 0:
             return None
         if self.mode != WALK:
-            edge = min(self.age, self.seconds - self.age) / .08
-            return max(0, int(edge)) if edge < 4 else 4 + int(self.age / STEP_T) % 8
+            edge = min(self.age, self.seconds - self.age) / .04
+            return max(0, int(edge)) if edge < 8 else 8 + int(self.age / STEP_T) % 16
         if self.cycle is None:
             if walk_step != 0:   # begin at the start of a stride
                 self.age = 0.
@@ -249,7 +249,7 @@ class Act:
         self.last = walk_step
         if self.cycle >= self.cycles():
             return None
-        return walk_step + (0 if self.cycle == 0 else 16 if self.cycle == self.cycles() - 1 else 8)
+        return walk_step + (0 if self.cycle == 0 else 32 if self.cycle == self.cycles() - 1 else 16)
 
     def cycles(self):
         return max(3, int(self.seconds / 1.2))
@@ -308,12 +308,12 @@ def tick(sim, dt, ev, rng=random):
                 keep[id(wk)] = act
             else:
                 act = None
-                wk.act_wait = rng.uniform(.2, 1.2) if not wk.moving else rng.uniform(12, 25)
+                wk.act_wait = rng.uniform(3.7, 5.7) if not wk.moving else rng.uniform(12, 25)
         if not calm:
             wk.act_moving = None
         if act is None and calm:
             if getattr(wk, 'act_moving', None) != bool(wk.moving):
-                wk.act_moving, wk.act_wait = bool(wk.moving), rng.uniform(.2, 1.2) if not wk.moving else rng.uniform(8, 20)
+                wk.act_moving, wk.act_wait = bool(wk.moving), rng.uniform(2.2, 3.2) if not wk.moving else rng.uniform(8, 20)
             wk.act_wait -= dt
             if wk.act_wait <= 0:
                 hero = characters.LIKOVI[getattr(sim, 'lik', 0) % len(characters.LIKOVI)]
@@ -398,7 +398,7 @@ def frames_of(act, legs=8):
     if act.mode == UMBRELLA:
         return [UMB_SHAKE + pose * 16 + k for pose in sorted({p for _, p in UMB_ANIMS[act.name]})
                 for k in ((8,) if legs == 8 else range(8))]
-    return [code(act.mode, act.name, s) for s in range(24 if act.mode == WALK else 12)]
+    return [code(act.mode, act.name, s) for s in range(48 if act.mode == WALK else 24)]
 
 
 def play(peds, ready):
@@ -437,7 +437,7 @@ def play(peds, ready):
             if not act.ready:
                 act.age = min(act.age, -.05)
                 continue
-        step = act.step((frame - walk) // 2 if walk is not None else 0)
+        step = act.step(frame - walk if walk is not None else 0)
         if step is not None:
             out[i] = ped[:6] + (code(act.mode, act.name, step),) + ped[7:]
     return out
