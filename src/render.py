@@ -1049,6 +1049,9 @@ class Renderer:
         if arch >= 100:
             arch, skin = characterart.hero_arch(arch), 0
             tone = self._hero_hands.get(arch, 0) if heromesh.is_free(frame) else 0
+            own = characterart.own_model(arch)
+            for level in (1, 2, 3):                        # files are read when the hero first shows, not when a move starts
+                heromesh.model(own, level)
         low = characterart.lod_frame(frame, 1)
         key = (arch, tone, low if tier == 1 else frame, skin, tier)
         visual = self._cached_ped(key)
@@ -1061,7 +1064,8 @@ class Renderer:
                     or self.ped_models.get((arch, 0, 12, 0, 1))
                     or self.ped_models.get((arch, 0, 0, 0, 1)))
         job = ("ped",) + key
-        if fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
+        # a hero takes 1-2 ms, so its exact pose is built at once: in a worker it came late and the hero slid along standing
+        if arch < 100 and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
                                      or (renderer_v2.ENABLED and modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
