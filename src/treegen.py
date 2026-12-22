@@ -5,6 +5,7 @@ tree_mesh(species, lvl, seed) -> (solid, cards): two (pos, uv, col) triangle arr
 Dev sheets / the draft this came from: drafts/tree_lod/.
 """
 import math, random, sys
+from functools import lru_cache
 import numpy as np
 from pathlib import Path
 from PIL import Image
@@ -59,13 +60,6 @@ def card(m, c, right, up, t, col):
     c, right, up = np.array(c, float), np.array(right, float), np.array(up, float)
     q = [c-right, c+right, c+right+up*2, c-right+up*2]
     m.card.append((q, t, col)); m.ncard += 2
-
-def cards_at(m, c, size, n, col, rnd, kind, flat=False):
-    for i in range(n):
-        a = math.pi*i/n+rnd.uniform(-.3, .3); tilt = rnd.uniform(-.5, .5)
-        right = np.array([math.cos(a), 0, math.sin(a)])*size*.5; up = np.array([math.sin(a)*tilt*.5, 1, -math.cos(a)*tilt*.5]); up = up/np.linalg.norm(up)*size*.5
-        if flat: up = np.array([0, 0, 0.]) + np.array([-math.sin(a), 0, math.cos(a)])*size*.5
-        card(m, np.array(c)-up*(0 if flat else 1)*1.0, right*rnd.uniform(.8, 1.2), up*rnd.uniform(.8, 1.2), (kind, rnd.randint(0, 3)), jit(col, rnd, .12))
 
 class M:
     def __init__(s): s.t = []; s.card = []; s.ncard = 0          # (p0,p1,p2,rgb) lit later
@@ -217,6 +211,22 @@ def upright_crown(m, species, p, lvl, rnd):
                 anchor_cards(m, base+limb*.46, shoot, size*.54, p["col"], foliage, kind, 1, .95, variant)
 
 
+FAR_TYPES = ("broad", "pine", "column", "willow")
+BUSH_TYPES = ("privet", "sage", "spirea", "juniper")
+FAR_VARIANTS = 5
+
+
+@lru_cache(None)
+def silhouette(species, seed):
+    if species == "bush":
+        kind, variant = divmod(seed, FAR_VARIANTS)
+        height = (.98, .83, 1.06, .63)[kind]*(.90+.05*variant)
+        return .76+.04*((variant*3)%FAR_VARIANTS), height, kind, FAR_VARIANTS+variant
+    p = params(species, seed)
+    column = {"conifer": 1, "column": 2, "weep": 3}.get(p["kind"], 0)
+    return p["R"]*1.12, p["H"], column, seed % FAR_VARIANTS
+
+
 def tree(species, lvl, seed=7, season=0, cards=True):
     p = params(species, seed)
     ever = p["kind"] in ("conifer", "column") and species not in ("poplar",)
@@ -228,7 +238,11 @@ def tree(species, lvl, seed=7, season=0, cards=True):
     rnd = random.Random(p["seed"]); m = M(); k = p["kind"]
     H, R, col, bark = p["H"], p["R"], p["col"], p["bark"]; lx, lz = p["lean"]; ax, az = p["asym"]
     ns = (4, 6, 8, 8)[lvl-1]
-    if cards and lvl >= 2 and k in ("conifer", "column"):
+    if lvl == 1 and cards and k != "dead":
+        width, height, column, row = silhouette(species, seed)
+        for right in ((width, 0, 0), (0, 0, width)):
+            card(m, (0, 0, 0), right, (0, height*.5, 0), ("far", column, row), (255, 255, 255))
+    elif cards and lvl >= 2 and k in ("conifer", "column"):
         upright_crown(m, species, p, lvl, rnd)
     elif k == "conifer":
         th = H*.18; cyl(m, (0,0,0), (lx*.3, th+1, lz*.3), .22, .1, ns, bark)
@@ -303,6 +317,7 @@ def tree(species, lvl, seed=7, season=0, cards=True):
 
 # ------------------------------------------------------------------ game interface
 LEAF_KINDS = ["palmate", "palmcomp", "ovate", "round", "lobed", "pinnate", "serrate", "narrow", "needles", "bough"]
+ATLAS_ROWS = len(LEAF_KINDS) + 2*FAR_VARIANTS + 2
 ATLAS_N = 256
 BRANCH_DIR = Path(__file__).resolve().parents[1] / "assets" / "trees"
 _ATLAS = {}
@@ -312,7 +327,7 @@ def atlas():
     """Branch luminance is tinted by the tree palette. Alpha preserves gaps between leaves."""
     if "img" not in _ATLAS:
         n = ATLAS_N
-        img = np.zeros((n*(len(LEAF_KINDS)+1), n*4, 4), np.uint8)
+        img = np.zeros((n*ATLAS_ROWS, n*4, 4), np.uint8)
         img[-n:] = 255  # opaque white for trunks, limbs and solid crowns
         for r, kind in enumerate(LEAF_KINDS):
             row = img[r*n:(r+1)*n]
@@ -326,46 +341,69 @@ def atlas():
                 light = np.asarray(sprite.convert("L"), np.float32)
                 tile[:, :, :3] = np.minimum(255, 88 + light[:, :, None] * 1.15)
                 tile[:, :, 3] = sprite.getchannel("A")
+        for block, (prefix, names) in enumerate((("far", FAR_TYPES), ("bush", BUSH_TYPES))):
+            for v in range(FAR_VARIANTS):
+                r = len(LEAF_KINDS) + block*FAR_VARIANTS + v
+                for i, name in enumerate(names):
+                    with Image.open(BRANCH_DIR / f"{prefix}_{name}_{v+1}.png") as sprite:
+                        img[r*n:(r+1)*n, i*n:(i+1)*n] = sprite.resize((n, n), Image.LANCZOS)
+        for i, name in enumerate(BUSH_TYPES):
+            with Image.open(BRANCH_DIR / f"bush_{name}_top.png") as sprite:
+                img[-2*n:-n, i*n:(i+1)*n] = sprite.resize((n, n), Image.LANCZOS)
         _ATLAS["img"] = img
     return _ATLAS["img"]
 
 
+def far_uv(column, variant):
+    """Top left of a whole-tree sprite in the shared atlas."""
+    return column/4, (len(LEAF_KINDS)+variant)/ATLAS_ROWS
+
+
 def _uv(key):
-    kind, v = key; r = LEAF_KINDS.index(kind); nr = len(LEAF_KINDS)+1
-    u0, u1, v0, v1 = v/4, (v+1)/4, r/nr, (r+1)/nr
+    if key[0] == "far":
+        u0, v0 = far_uv(*key[1:])
+    else:
+        kind, v = key
+        u0, v0 = v/4, LEAF_KINDS.index(kind)/ATLAS_ROWS
+    u1, v1 = u0+.25, v0+1/ATLAS_ROWS
     return (u0, v1), (u1, v1), (u1, v0), (u0, v0)          # bottom-left, bottom-right, top-right, top-left of the sprite
 
 
 _MESH = {}
 BUSH_KIND = 255
-BUSH_VARIANTS = 8
+BUSH_VARIANTS = len(BUSH_TYPES)*FAR_VARIANTS
 
 
-def tree_mesh(species, lvl, seed):
+def shrub(seed, lvl):
+    """Overlapping side sprays around a low centre, plus a leafy overhead view."""
+    m = M()
+    width, height, kind, row = silhouette("bush", seed)
+    count = (2, 3, 4, 5)[lvl-1]
+    for i in range(count):
+        a = i*math.pi/2 if lvl == 1 else i*math.tau/count
+        side = np.array((math.cos(a), 0, math.sin(a)))
+        outward = np.array((-side[2], 0, side[0]))
+        base = outward*(.08 if lvl == 1 else .43) + (0, -.035, 0)
+        up = -base + (0, height*(1-.09*(i%2)), 0)
+        variant = FAR_VARIANTS + (row+i)%FAR_VARIANTS
+        card(m, base, side*width, up*.5, ("far", kind, variant), (255, 255, 255))
+    card(m, (0, height*.68, width), (width, 0, 0), (0, 0, -width),
+         ("far", kind, 2*FAR_VARIANTS), (255, 255, 255))
+    return m
+
+
+def tree_mesh(species, lvl, seed, shadow=False):
     """Cached (solid, cards) arrays for one tree; each is (pos float32 Nx3, uv float32 Nx2, col uint8 Nx4), triangle lists."""
-    key = (species, lvl, seed)
+    key = (species, lvl, seed, shadow)
     if key not in _MESH:
         if species == "bush":
-            m = M()
-            rnd = random.Random(seed * 7919 + 13)
-            pal = SPECIES[species]["pal"]
-            for i in range(2 if lvl <= 2 else 4):
-                a = 2 * math.pi * i / (2 if lvl <= 2 else 4) + rnd.uniform(-.25, .25)
-                cx, cz = math.cos(a) * rnd.uniform(0.0, .18), math.sin(a) * rnd.uniform(0.0, .18)
-                width, h = rnd.uniform(.62, .92), rnd.uniform(.58, .92)
-                col = jit(rnd.choice(pal), rnd, .12)
-                cards_at(m, (cx, .12, cz), width, 3 if lvl <= 2 else 5, col, rnd, "round")
-                right = np.array([math.cos(a), 0.0, math.sin(a)]) * width * .42
-                card(m, (cx, .06, cz), right, (0.0, h * .43, 0.0), ("round", seed % 4), col)
-                a += math.pi / 2
-                right = np.array([math.cos(a), 0.0, math.sin(a)]) * width * .42
-                card(m, (cx, .06, cz), right, (0.0, h * .43, 0.0), ("round", (seed + i) % 4), jit(col, rnd, .08))
+            m = M() if shadow else shrub(seed, lvl)
         else:
-            m = tree(species, lvl, seed)
+            m = tree(species, lvl, seed, cards=not shadow)
         if m.t:
             pos = np.array([[t[0], t[1], t[2]] for t in m.t], np.float32).reshape(-1, 3)
             col = np.array([[*t[3][:3], 255] for t in m.t for _ in range(3)], np.uint8)
-            sol = (pos, np.full((len(pos), 2), (.5, 1 - .5/(len(LEAF_KINDS)+1)), np.float32), col)
+            sol = (pos, np.full((len(pos), 2), (.5, 1 - .5/ATLAS_ROWS), np.float32), col)
         else:
             sol = (np.zeros((0, 3), np.float32), np.zeros((0, 2), np.float32), np.zeros((0, 4), np.uint8))
         P, U, C = [], [], []
@@ -395,7 +433,13 @@ def pick(x, y, r, kind):
     h = (int(x * 73856093) ^ int(y * 19349663) ^ (int(r * 1000) * 83492791)) & 0x7fffffff
     rr = random.Random(h)
     if int(kind) == BUSH_KIND:
-        return "bush", rr.randrange(BUSH_VARIANTS), rr.uniform(0, 6.2832), min(1.6, max(.75, r / .8)), rr.uniform(.9, 1.1)
+        # Small stands share a cultivar, with occasional neighbours from another family.
+        patch = (math.floor(x/12)*73856093) ^ (math.floor(y/12)*19349663)
+        family = (patch ^ (patch >> 8)) % len(BUSH_TYPES)
+        if rr.random() < .18:
+            family = rr.randrange(len(BUSH_TYPES))
+        variant = family*FAR_VARIANTS + rr.randrange(FAR_VARIANTS)
+        return "bush", variant, rr.uniform(0, 6.2832), min(1.6, max(.75, r / .8)), rr.uniform(.9, 1.1)
     pool = FOREST if r >= 5.0 else URBAN
     sp = rr.choices([p[0] for p in pool], [p[1] for p in pool])[0]
     return sp, rr.randrange(VARIANTS), rr.uniform(0, 6.2832), rr.uniform(.85, 1.15) * min(1.6, max(.7, r / 2.8)), rr.uniform(.9, 1.1)
@@ -419,7 +463,7 @@ def leaf_col(x, y, r, kind):
     return random.choice(pal)
 
 
-def place(trees, lvl):
+def place(trees, lvl, shadow=False):
     """Mesh of all `trees` ((x, y, r, kind) rows, y = ground height from the caller as the 5th item) at detail `lvl`:
     (solid arrays, card arrays), concatenated in world coordinates."""
     S, C = [[], [], []], [[], [], []]
@@ -429,7 +473,7 @@ def place(trees, lvl):
         if len(t) > 5 and t[5]:                              # stripped by a crash: the bare limbs of the detailed mesh, no leaves
             sol, crd = tree_mesh(sp, max(lvl, 3), v)[0], None
         else:
-            sol, crd = tree_mesh(sp, lvl, v)
+            sol, crd = tree_mesh(sp, lvl, v, shadow)
         ca, sa = math.cos(yaw), math.sin(yaw)
         for arrs, out in ((sol, S), (crd, C)):
             if arrs is None or not len(arrs[0]):
@@ -472,6 +516,7 @@ def warm(levels=(1, 2, 3, 4)):
     atlas()
     for sp in SPECIES:
         for v in range(BUSH_VARIANTS if sp == "bush" else VARIANTS):
+            tree_mesh(sp, 1, v, shadow=True)
             for lv in levels:
                 tree_mesh(sp, lv, v)
     if path:

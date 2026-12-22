@@ -5447,6 +5447,17 @@ void main(){
   vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
   if (nrm.y < 0.0) nrm = -nrm;
+  // Fade edge-on shrub sprays into the overhead foliage as the camera rises.
+  if (leafCard > 0.5 && fragTexCoord.y >= SHRUB_V){
+    vec3 eye = normalize(wetView-wp);
+    float elevation = abs(eye.y);
+    float cover = fragTexCoord.y >= OVERHEAD_V ? smoothstep(.18,.50,elevation)
+        : (1.-smoothstep(.52,.81,elevation))*smoothstep(.08,.38,abs(dot(eye,nrm)));
+    float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+    if (grain >= cover) discard;
+  }
+  // Light whole plants independently of the orientation of their card planes.
+  if (leafCard > 0.5 && fragTexCoord.y >= WHOLE_PLANT_V) nrm = vec3(0,1,0);
   if (generatedSurfaces == 2){
     // Leaf cards carry an explicit flag. Solid crown LODs use green vertex colors.
     bool foliage = leafCard > 0.5 || fragColor.g > fragColor.r;
@@ -5505,7 +5516,10 @@ def tree_pack():
         rl.gen_texture_mipmaps(tex)
         rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
         rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
-        sh = rl.load_shader_from_memory(TREE_VS, TREE_FS)
+        fs = TREE_FS
+        for i, marker in enumerate(("WHOLE_PLANT_V", "SHRUB_V", "OVERHEAD_V")):
+            fs = fs.replace(marker, str(treegen.far_uv(0, i*treegen.FAR_VARIANTS)[1]))
+        sh = rl.load_shader_from_memory(TREE_VS, fs)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
             raise RuntimeError("shader did not compile")
         _sun_register(sh)

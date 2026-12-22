@@ -57,16 +57,14 @@ def check():
         assert red == (255 if 0 in keys else 0)
         assert list(commands[:,0]) == [3 if k==0 else 0 for k in keys]
     from renderer_v2.forest import Forest,pack
-    import farview
+    import farview, gl3d
     world = SimpleNamespace(th_v=lambda x,z:np.zeros_like(x),ground_y=lambda x,z:0.)
     sites = np.array([[0,0,2,0],[1,1,2,0],[4,2,2,0]])
     data = pack(world,sites,{(0,0):[0,1],(1,0):[2]},3)
     far = farview.FarView(world)
-    crown = far._crowns(sites[:1]).reshape(-1,3)
-    crown[:,1] -= 1.2
-    trees = Forest(data,crown*.5,farview.FS,None)
+    trees = Forest(data,farview.FS,gl3d.tree_pack()[1])
     rl.rl_set_matrix_projection(rl.matrix_ortho(-10,10,-10,10,-10,10))
-    for k,expected in [((1,0),[72,1,0,2]),(("T",0,0),[24,3,72,0])]:
+    for k,expected in [((1,0),[6,1,0,2]),(("T",0,0),[6,3,0,0])]:
         trees.draw([k],trees.model.materials[0])
         trees.bind(INDIRECT,trees.output)
         gl("glGetBufferSubData",None,U,Z,Z,P)(INDIRECT,0,16,commands.ctypes.data)

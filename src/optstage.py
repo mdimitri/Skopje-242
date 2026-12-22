@@ -532,18 +532,21 @@ class Stage:
                 # Wet-asphalt elongated specular reflection streak
                 rl.draw_cube(rl.Vector3(bulb_x, 0.015, lz), 0.75, 0.008, 3.6, rl.Color(255, 214, 144, int(92 * wet * k)))
 
-    def _draw_tree(self, tx, tz, dark, seed, detail_lvl):
-        sway = math.sin(self.t * 1.1 + seed) * 0.05
-        trunk_c = _mix_col((88, 66, 48), (28, 22, 18), dark)
-        rl.draw_cylinder(rl.Vector3(tx, 0.12, tz), 0.13, 0.19, 2.2, 8, trunk_c)
-        c1 = _mix_col((62, 108, 56), (16, 30, 18), dark)
-        c2 = _mix_col((78, 124, 64), (22, 38, 22), dark)
-        rl.draw_sphere(rl.Vector3(tx + sway, 2.85, tz), 1.12, c1)
-        if detail_lvl >= 1:
-            rl.draw_sphere(rl.Vector3(tx + 0.55 + sway, 2.55, tz + 0.4), 0.78, c2)
-            rl.draw_sphere(rl.Vector3(tx - 0.50 + sway, 2.60, tz - 0.35), 0.82, c1)
-        if detail_lvl >= 2:
-            rl.draw_sphere(rl.Vector3(tx + sway * 1.3, 3.45, tz + 0.1), 0.72, c2)
+    def _draw_trees(self, cam, dark, detail_lvl):
+        import treegen
+        pack = gl3d.tree_pack()
+        if not pack:
+            return
+        trees = ((-6.9, -8.5, 0), (-6.9, 3.2, 1), (6.9, -9.5, 2), (6.9, 6.8, 3))
+        tint = _mix_col((255, 255, 255), (66, 78, 105), dark)
+        def distance(tree):
+            x, z, _ = tree
+            return (cam.position.x-x)**2 + (cam.position.z-z)**2
+        for x, z, kind in sorted(trees[:2+detail_lvl], key=distance, reverse=True):
+            src = treegen.far_uv(kind, kind)
+            rect = rl.Rectangle(src[0]*pack[1].width, src[1]*pack[1].height, treegen.ATLAS_N, treegen.ATLAS_N)
+            pos = rl.Vector3(x, 2.22, z)
+            rl.draw_billboard_rec(cam, pack[1], rect, pos, rl.Vector2((3.5, 2.7, 1.4, 3.8)[kind], 4.2), tint)
 
     def _render_3d(self, cfg, cur_key, cat):
         self._ensure_car(cfg, cur_key)
@@ -724,10 +727,6 @@ class Stage:
         for lz in ((-11.5, 10.5) if detail_lvl >= 1 else (10.5,)):
             self._draw_lamp(4.8, lz, dark, rain)
 
-        trees = ((-6.9, -8.5), (-6.9, 3.2), (6.9, -9.5), (6.9, 6.8))
-        for ti, (tx, tz) in enumerate(trees[: (2, 3, 4)[detail_lvl]]):
-            self._draw_tree(tx, tz, dark, ti + 1, detail_lvl)
-
         # Road-crew cones + animated fresh white paint strip when enabled
         if cfg.get("road_crews", True) and (cur_key == "road_crews" or cat == 3):
             for ci in range(5):
@@ -860,6 +859,7 @@ class Stage:
                         rl.draw_model_ex(umbs[(self.hero_idx + pi) % len(umbs)], rl.Vector3(ux, uy, uz),
                                          rl.Vector3(0.0, 1.0, 0.0), yaw_p, rl.Vector3(1.0, 1.0, 1.0), rl.WHITE)
 
+        self._draw_trees(cam, dark, detail_lvl)
         rl.rl_enable_backface_culling()
         rl.end_mode_3d()
 

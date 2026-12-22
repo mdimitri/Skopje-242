@@ -1,6 +1,5 @@
 """Far city ring: real-building facade captures on prisms and depth-correct sprites.
-Legacy worlds and pending captures use footprint blocks. Trees retain their cheap
-pyramids. GPU captures are prepared before the main 3D pass, within a frame budget.
+Legacy worlds and pending captures use footprint blocks. Trees use the shared foliage atlas. GPU captures are prepared before the main 3D pass, within a frame budget.
 """
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -10,12 +9,12 @@ import time
 import numpy as np
 
 import gl3d
+import treegen
 import renderer_v2
 from buildinglod import FAR_FN
 
 WALLS = np.array([(214, 204, 186), (226, 220, 206), (196, 186, 170), (232, 214, 190), (186, 184, 180), (210, 196, 172)], np.float32)
 ROOFS = np.array([(150, 148, 146), (168, 92, 70), (128, 128, 130), (176, 170, 160)], np.float32)
-TREE = np.array((70, 112, 58), np.float32)
 HAZE = np.array((196, 210, 226), np.float32)
 TILE = 3                                     # chunks per side of a last-band tile (360 m)
 NEAR_BAND = 900.0                            # textured per-chunk blocks out to here, coarse merged tiles beyond
@@ -37,7 +36,14 @@ out vec4 finalColor;
   float l = length(n);
   n = l > 1e-9 ? n / l : vec3(0,1,0);                  // a triangle seen edge-on has none
   if(dot(n, wetView - wp) < 0.0) n = -n;
-  vec3 c = (texture(texture0,uv)*colDiffuse*col).rgb;
+  vec4 texel = texture(texture0,uv);
+  vec3 c = texel.rgb*colDiffuse.rgb*col.rgb;
+  if(col.a < .5){
+    if(texel.a < .45 || farFade(wp.xz,fade)) discard;
+    // A canopy faces the sky even when its sprite turns with the camera.
+    finalColor = vec4(farLight(c,vec3(0,1,0)),1.);
+    return;
+  }
   if(fade.w < 0.0){                                     // the city's ground model: lit like gl3d.DETAIL_FS, no dissolve
     float visibilityLoss = 0.0;
 #ifdef SK242_V2
@@ -171,28 +177,6 @@ class FarView:
                 ti[(int(ks[a, 0]), int(ks[a, 1]))] = o[a:b]
         self.idx, self.ta = (bi, ti), ta
 
-    def _crowns(self, T):
-        """Rounded far tree crowns (a 4-sided spike read as a box from above): (24 x trees, 3, 3) triangles, wound outwards.
-        Built for the whole chunk at once: one face at a time took 30-100 ms per wooded chunk, inside a frame."""
-        x, y, r = T[:, 0], T[:, 1], np.maximum(1.6, T[:, 2])
-        g = np.array([self.w.ground_y(a, b) for a, b in T[:, :2].tolist()])
-        h0, h1 = g + 1.2, g + 1.2 + 2.4 * r
-        turn = (x * 7.3 + y * 3.1) % 6.2832
-        j = np.arange(6) * math.pi / 3
-        rings = []
-        for f, k, o in ((0.28, 0.95, 0.0), (0.72, 0.78, 0.52)):
-            a = turn[:, None] + j + o
-            rings.append(np.stack([x[:, None] + (r * k)[:, None] * np.cos(a), np.repeat((h0 + (h1 - h0) * f)[:, None], 6, 1),
-                                   y[:, None] + (r * k)[:, None] * np.sin(a)], 2))
-        lo, hi = rings
-        lo2, hi2 = np.roll(lo, -1, 1), np.roll(hi, -1, 1)
-        bot, top = (np.repeat(np.stack([x, h, y], 1)[:, None], 6, 1) for h in (h0, h1))
-        t = np.stack([np.stack(q, 2) for q in ((bot, lo, lo2), (lo, hi, lo2), (lo2, hi, hi2), (hi, top, hi2))], 2)      # tree, side, face, corner, xyz
-        mid = np.stack([x, (h0 + h1) / 2, y], 1)[:, None, None]
-        inward = (np.cross(t[..., 1, :] - t[..., 0, :], t[..., 2, :] - t[..., 0, :]) * (t.mean(3) - mid)).sum(-1) < 0
-        t[inward] = t[inward][:, [0, 2, 1]]
-        return t.reshape(-1, 3, 3).astype(np.float32)
-
     @staticmethod
     def _free(pair):
         for m in pair:
@@ -216,7 +200,7 @@ class FarView:
             self.instances = pack(self.w,self.ta,self.idx[1],TILE)
         return arrays
 
-    def _upload(self, arrays):
+    def _upload(self, arrays, trees=False):
         if arrays is None:
             return None
         m = gl3d.make_model(*arrays)
@@ -224,7 +208,9 @@ class FarView:
             m.materials[0].shader = self.shader
             if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
                 m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
-            if self.tex is not None:
+            if trees:
+                gl3d.set_texture(m, gl3d.tree_pack()[1])
+            elif self.tex is not None:
                 gl3d.set_texture(m, self.tex)
         return m
 
@@ -247,10 +233,8 @@ class FarView:
                 self.roots = dict.fromkeys(arrays)
                 if self.instances is not None:
                     from renderer_v2.forest import Forest
-                    crown = self._crowns(np.array([[0.,0.,2.,0.]])).reshape(-1,3)
-                    crown[:,1] -= self.w.ground_y(0.,0.)+1.2
                     try:
-                        self.forest = Forest(self.instances,crown*.5,FS,self.tex)
+                        self.forest = Forest(self.instances,FS,gl3d.tree_pack()[1])
                         print("[city] resident trees",len(self.instances[0]))
                     except RuntimeError as err:
                         print("[city] tree fallback",err)
@@ -290,7 +274,7 @@ class FarView:
         for key in [k for k, j in self._jobs.items() if j.done()]:
             pair = self._partial.setdefault(key, [])
             for arrays in self._jobs[key].result()[len(pair):]:
-                pair.append(self._upload(arrays))
+                pair.append(self._upload(arrays, trees=bool(pair)))
                 if len(pair) < 2 and (time.perf_counter() - t0) * 1000 >= budget_ms:
                     return
             self.models[key] = tuple(self._partial.pop(key))
@@ -322,7 +306,16 @@ class FarView:
                 ids = [i for i in ids if w.buildings[i]["h"] >= 9.0 or (w.buildings[i]["bb"][2] - w.buildings[i]["bb"][0]) * (w.buildings[i]["bb"][3] - w.buildings[i]["bb"][1]) >= 600]
         else:
             ids = bi.get(key, ())
-        for i in (() if trees_only else ids):
+        if trees_only:
+            keys = ks if coarse and renderer_v2.ENABLED else (key,)
+            rows = [(x,z,r,kind,w.ground_y(x,z)) for k in keys if k in ti
+                    for x,z,r,kind in self.ta[ti[k]].tolist()]
+            if not rows:
+                return None
+            pos, uv, rgba = treegen.place(rows, 1)[1]
+            rgba[:,3] = 0  # foliage flag for FS, independent of material tint
+            return pos, uv, rgba
+        for i in ids:
             b = w.buildings[i]
             ring = b["ring"]
             x0, y0, x1, y1 = b["bb"]
@@ -349,29 +342,10 @@ class FarView:
                     tris.append(tuple((float(V[k, 0]), top, float(V[k, 1])) for k in t))
                     cols.append(rc)
                     uvs.append((PL, PL, PL))
-        tk = ti.get(key) if trees_only and not coarse else None
-        crowns = None
-        if coarse and trees_only and renderer_v2.ENABLED:
-            parts = [ti[k] for k in ks if k in ti]
-            if parts:
-                # A single eight-triangle canopy per tree in the outer tile.
-                t = self.ta[np.concatenate(parts)]
-                xyz = np.array([(a, w.ground_y(a,b)+1.2, b) for a,b in t[:,:2]])
-                r = np.maximum(1.6, t[:,2])[:,None,None]
-                points = np.array([[0,0,0],[1,1,0],[0,1,1],[-1,1,0],[0,1,-1],[0,2.4,0]])
-                faces = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]]
-                crowns = (xyz[:,None]+r*points[np.ravel(faces)]).reshape(-1,3,3).astype(np.float32)
-        if tk is not None:
-            T = self.ta[tk]
-            crowns = np.concatenate([self._crowns(T[i:i + 200]) for i in range(0, len(T), 200)])      # in slices: one big numpy step would hold up the frame
-        if not tris and crowns is None:
+        if not tris:
             return None
         t = np.asarray(tris, np.float32).reshape(-1, 3, 3)
         cols, uvs = np.asarray(cols, np.float32).reshape(-1, 3), np.asarray(uvs, np.float32).reshape(-1, 3, 2)
-        if crowns is not None:
-            t = np.concatenate([t, crowns])
-            cols = np.concatenate([cols, np.broadcast_to(TREE, (len(crowns), 3))])
-            uvs = np.concatenate([uvs, np.broadcast_to(np.float32(PL), (len(crowns), 3, 2))])
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
         n *= np.where(n[:, 1:2] < -0.2, -1.0, 1.0)            # roofs / tree faces lit from above whichever way they wind

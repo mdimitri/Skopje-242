@@ -124,6 +124,24 @@ def actor_lights():
 
 def trees():
     import bake, treegen
+    from unittest.mock import patch
+    # Solid crowns are reserved for the shadow pass, even in the outer ring.
+    with patch.object(treegen, "blob", side_effect=AssertionError("solid crown")), \
+         patch.object(treegen, "tiers", side_effect=AssertionError("solid conifer")):
+        for species in treegen.SPECIES:
+            if species in ("dead", "bush"):
+                continue
+            for level in range(1,5):
+                m = treegen.tree(species, level)
+                assert m.card, (species, level)
+                if level == 1:
+                    assert not m.t
+    for v in range(treegen.BUSH_VARIANTS):
+        for level in range(1,5):
+            solid, cards = treegen.tree_mesh("bush", level, v)
+            assert not len(solid[0])
+            assert len(cards[0]) == (level+2)*6
+            assert np.allclose(cards[1][5], treegen.far_uv(*treegen.silhouette("bush", v)[2:]))
     rows = [(17.25,-43.1,3.,0,4.), (-300.,14.,1.,treegen.BUSH_KIND,-2.), (12.,27.,4.,1,2.,True)]
     old = bake.kernels
     try:

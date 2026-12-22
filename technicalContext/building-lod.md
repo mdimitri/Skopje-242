@@ -34,7 +34,7 @@ Its yaw rotates the capture cameras and travels in the second UV component
 of both stand-ins. The shader intersects rays in local space and restores
 world normals and depth. Chunk culling keeps the original world bounds.
 Uncaptured footprint blocks use facade A's pane layout and filtered window
-emission in farview.FS. Constant UVs exclude roofs and trees.
+emission in farview.FS. Constant UVs exclude roofs. A zero vertex alpha marks foliage for a separate alpha cutoff and sky-facing `farLight` shading before the window code.
 Beyond the view's sprite threshold, each group uses one camera-facing quad per building. Both forms use
 the same shader: intersect the camera ray with the building bounds, sample the
 same captured face, discard transparent texels and write the intersection depth.
@@ -74,7 +74,7 @@ meshes resident, including merged 3×3 tiles. It selects a parent or its
 children to avoid double drawing. These roots also supply probe and shadow geometry.
 On supported Windows contexts, `renderer_v2/submission.py` culls those ranges
 in compute and submits indirect draws. `forest.py` shares a single instance
-stream across forest tiles. Set `SK242_INDIRECT=0` to exercise the CPU fallback.
+stream across forest tiles. Each site stores position, half-width, height, atlas origin and tint. The indirect draw submits six vertices per camera-facing sprite for both tile sizes. The CPU fallback uses crossed level-1 cards from the same atlas. Both paths use `treegen.pick` for stable variants. Set `SK242_INDIRECT=0` to exercise the CPU fallback.
 V2 can pause a capture between faces and stage large material buffers in 512 KiB writes on Windows. Eviction cancels unfinished uploads. Publish only after all faces complete.
 
 Ultra GLBs use painted vertex RGB and reserved V coordinates for opening IDs. `facade.glsl` restores the 0.88 paint scale directly and uses the fractional part of −V from `ultrabld._bake_file` (cache version 5) to distinguish glazing (0.25), ordinary surfaces (0.5) and painted aluminium (0.75). The integer part retains the light ID plus 4096. Clay-colored walls use brick, other painted walls use plaster, and slabs and sloping roofs have separate finishes. Near detail fades between 12 and 74 m and the far captures omit the detail atlas. V2 spaces capture batches by at least 28 ms. Keep the metadata out of the texture lookup and retain the authored pane tint.

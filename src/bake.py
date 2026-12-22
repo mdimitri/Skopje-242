@@ -745,7 +745,7 @@ class Streamer:
             species, variant, yaw, scale, tint = treegen.pick(x, z, radius, kind)
             bare = len(row) > 5 and row[5]
             solid, cards = treegen.tree_mesh(species, max(lvl, 3) if bare else lvl, variant)
-            shadow = treegen.tree_mesh(species, 1, variant)[0] if lvl > TREE_FAR and not bare else None
+            shadow = treegen.tree_mesh(species, 1, variant, shadow=True)[0] if lvl > TREE_FAR and not bare else None
             pose = x, z, ground, scale, math.cos(yaw), math.sin(yaw), tint
             for group, mesh in zip(groups, (solid, None if bare else cards, shadow)):
                 if mesh is not None and len(mesh[0]):
@@ -765,7 +765,7 @@ class Streamer:
             solid, cards, shadow = Streamer._placed_trees(rows, lvl)
         else:
             solid, cards = treegen.place(rows, lvl)
-            shadow = treegen.place([r for r in rows if len(r) < 6 or not r[5]], 1)[0] if lvl > TREE_FAR else None
+            shadow = treegen.place([r for r in rows if len(r) < 6 or not r[5]], 1, shadow=True)[0] if lvl > TREE_FAR else None
         result = {}
         for mat, arrays in ((20, solid), (21, cards), (22, shadow)):
             if arrays is not None:
@@ -785,7 +785,7 @@ class Streamer:
             gl3d.free_model(model)
 
     def _tree_models(self, key, ch, lvl, out, part, deadline=None):
-        """Runtime trees of one chunk: mat 20 = trunks / limbs / crown lumps, 21 = alpha-cut leaf sprites, 22 = a plain crown blob that
+        """Runtime trees of one chunk: mat 20 = trunks / limbs, 21 = alpha-cut leaf sprites, 22 = a plain crown blob that
         only the sun-shadow pass draws (sprites would cast square shadows).  The trees are made TREE_SLICE at a time and the job stops once
         `deadline` has passed (a dense chunk at the finest level takes ~90 ms in one go); returns True when the meshes are in `out`."""
         job = self._tj.get(key)
@@ -846,7 +846,7 @@ class Streamer:
             sl = rows[i0:i0 + TREE_SLICE]
             job["i"] = i0 + len(sl)
             sol, crd = treegen.place(sl, lvl)
-            got = {20: sol, 21: crd, 22: treegen.place([r for r in sl if len(r) < 6 or not r[5]], 1)[0] if lvl > TREE_FAR else None}
+            got = {20: sol, 21: crd, 22: treegen.place([r for r in sl if len(r) < 6 or not r[5]], 1, shadow=True)[0] if lvl > TREE_FAR else None}
             for mat, arr in got.items():
                 if arr is not None:
                     acc[mat].append(arr)
@@ -987,7 +987,7 @@ class Streamer:
                 if (dirty or (self.tree_lvl[key] != want and (want > self.tree_lvl[key] or run >= TREE_DOWN_AFTER))) and not need_m:
                     if n and (time.perf_counter() - t0) * 1000 > budget_ms:
                         break
-                    if not self._retree(key, self.tree_lvl[key] if dirty else want, t0 + budget_ms / 1000.0):      # approaching: sprites at once; receding: blobs after a while
+                    if not self._retree(key, self.tree_lvl[key] if dirty else want, t0 + budget_ms / 1000.0):      # approaching: sprites at once; receding: silhouettes after a while
                         if renderer_v2.ENABLED and len(self._tj) < PARTS and time.perf_counter()-t0 < budget_ms*.001:
                             continue
                         break
