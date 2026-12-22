@@ -9,6 +9,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import actors
 import convo
+import peds_lines
 import talk
 import vehicles
 
@@ -30,6 +31,16 @@ class Encounters(unittest.TestCase):
 
     def event(self, kind, **data):
         self.events.append((kind, data))
+
+    def test_reaction_topics_are_phrases(self):
+        rng = SimpleNamespace(choice=lambda lines: lines[0])
+        for arch in vehicles.PED_IDS:
+            topic = peds_lines.REACTION_TOPICS[arch]
+            self.assertNotRegex(topic, r"[.!?]")
+            for line in (peds_lines.wanted_panic(arch, 1, rng),
+                         peds_lines.fight_extra(arch, 0, rng),
+                         peds_lines.gun_reaction(arch, rng)):
+                self.assertIn(topic, line)
 
     def test_approaches_faces_and_speaks(self):
         for _ in range(3):

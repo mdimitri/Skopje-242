@@ -5,7 +5,7 @@ corner, speedometer/vitals instrument design, and palette:
   0: Класичен (Стакло)        — Dark glass cards, circular BR radar, digital speed BL
   1: Спортски тахометар       — Analog 240° radial needle dial BR, circular radar BL, top telemetry bar
   2: Кибер-дигитален          — 45°-chamfered visor pods, square TL radar, bottom-center cockpit bar
-  3: Стрип-роман (Поп-Арт)    — Skewed parallelogram cards, thick ink & shadow, square comic BR map
+  3: Стрип (поп-арт)    — Skewed parallelogram cards, thick ink & shadow, square comic BR map
   4: Југо 80-ти (Табла)       — Full-width lower dashboard binnacle, amber LED bars, recessed CRT map
   5: Тактички МВР             — Corner brackets, live rotating top compass tape, vertical bars, TL grid map
   6: Минимал (Кино)           — Frameless floating typography, hairline gauges, ultra-clean BR circle map
@@ -74,7 +74,7 @@ STYLES = (
         "light": False,
     },
     {
-        "name": "Стрип-роман (Поп-Арт)",
+        "name": "Стрип (поп-арт)",
         "desc": "Закосени стрип-панели со дебел црн раб, сенка и квадратна стрип-мапа",
         "mode": "comic",
         "map_pos": "br",
@@ -91,7 +91,7 @@ STYLES = (
     },
     {
         "name": "Југо 80-ти (Табла)",
-        "desc": "Комплетна долна инструмент-табла со портокалови LED барови и вграден CRT радар",
+        "desc": "Цела инструмент-табла долу со портокалови светлосни ленти и вграден радар",
         "mode": "retro",
         "map_pos": "br",
         "map_shape": "square",
@@ -107,7 +107,7 @@ STYLES = (
     },
     {
         "name": "Тактички МВР",
-        "desc": "Без кутии — нишански загради, жив компас горе, вертикални барови и радар горе лево",
+        "desc": "Нишански загради, подвижен компас горе, вертикални ленти и радар горе лево",
         "mode": "tactical",
         "map_pos": "tl",
         "map_shape": "square",
@@ -123,7 +123,7 @@ STYLES = (
     },
     {
         "name": "Минимал (Кино)",
-        "desc": "Чисти лебдечки бројки без тешки кутии, тенки линии и тивка кружна минимапа",
+        "desc": "Бројки без рамки, тенки линии и ненаметлива кружна минимапа",
         "mode": "minimal",
         "map_pos": "br",
         "map_shape": "circle",
@@ -139,7 +139,7 @@ STYLES = (
     },
     {
         "name": "Класик 2000-ти (GTA)",
-        "desc": "Квадратна минимапа долу лево со барови за здравје и гориво под неа, големи пари горе десно",
+        "desc": "Квадратна минимапа долу лево со ленти за здравје и гориво под неа, износот на парите горе десно",
         "mode": "classic_gta",
         "map_pos": "bl",
         "map_shape": "square",
@@ -155,7 +155,7 @@ STYLES = (
     },
     {
         "name": "Аркаден тркач (Дрифт)",
-        "desc": "Закосен неонски RPM и шеврон барови долу десно, кружен радар горе лево",
+        "desc": "Закосен неонски вртежомер и стрелести ленти долу десно, кружен радар горе лево",
         "mode": "arcade",
         "map_pos": "tl",
         "map_shape": "circle",
@@ -171,7 +171,7 @@ STYLES = (
     },
     {
         "name": "Скопје ОС (Телефон)",
-        "desc": "Светли заоблени картички, горен статус-остров и GPS навигација како на телефон",
+        "desc": "Светли заоблени картички, статусна лента горе и GPS навигација како на телефон",
         "mode": "phone",
         "map_pos": "br",
         "map_shape": "rounded_sq",

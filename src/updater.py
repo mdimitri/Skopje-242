@@ -461,7 +461,7 @@ def check_cars(wait, music, draw):
     import car_update
     return _check_models(wait, music, draw, car_update, "car-models-skipped.txt", "на возилата", "Детални модели на возила",
                          ["Повеќе од 400 модели на возила: во градот ќе возат уште 331 возило, а постојните ќе бидат подетални.",
-                          "Моделите што самиот си ги ставил во папката остануваат како што се. Архивите не се чуваат.", SKIP_NOTE])
+                          "Моделите што ги додаде во папката остануваат непроменети. Архивите не се чуваат.", SKIP_NOTE])
 
 
 def _check_models(wait, music, draw, source, skip_file, what, title, notes):
@@ -538,7 +538,7 @@ def check(wait, music=None):
         else:
             mb = prog["done"] / 1048576
             # codeload sends no Content-Length (chunked zip): fall back to a typical zip size so the bar still moves
-            frac, what = 0.7 * min(0.99, prog["done"] / (prog["total"] or 60 * 1048576)), f"Се презема: {mb:.1f} MB"
+            frac, what = 0.7 * min(0.99, prog["done"] / (prog["total"] or 60 * 1048576)), f"Се презема: {mb:.1f} МБ"
         _screen([("Се презема и се ажурира…", 30, white), (what, 20, grey)], frac, music)
     if prog["err"]:
         t0 = rl.get_time()

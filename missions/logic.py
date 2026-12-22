@@ -18,14 +18,14 @@ _CALLOUT_CACHE = {}
 
 _HOMING_CUES = {
     "radio": (
-        "♪ ...далечно крчење на радио...",
-        "♪ ...се слуша коментатор, блиску си!",
-        "♪ ...чист пренос — радиото е баш тука!",
+        "♪ …далечно крчење на радио...",
+        "♪ …се слуша коментатор, блиску си!",
+        "♪ …чист пренос — радиото е баш тука!",
     ),
     "audio": (
-        "♪ ...придушен ритам од подрум...",
-        "♪ ...рефренот се слуша посилно!",
-        "♪ ...касетата крчи точно под овој прозорец!",
+        "♪ …придушен ритам од подрум...",
+        "♪ …рефренот се слуша посилно!",
+        "♪ …касетата крчи точно под овој прозорец!",
     ),
     "scent": (
         "Трага: лаеж во далечина...",
@@ -35,13 +35,13 @@ _HOMING_CUES = {
 }
 
 _TAXI_SHOUTS_BAD = (
-    "Полека бе мајсторе, ми се истурија пиперките!",
-    "Леле дупка! Колку години имаш возачка?!",
+    "Полека, бе, мајсторе, ми се истурија пиперките!",
+    "Леле, дупка! Колку години имаш возачка?!",
     "Не возиш рели, возиш комшика до Бисер!",
 )
 _TAXI_SHOUTS_GOOD = (
     "Е вака се вози! Меко ко по свила.",
-    "Браво мајсторе, ни една торба не мрдна.",
+    "Браво, мајсторе, ниедна торба не мрдна.",
 )
 
 
@@ -78,13 +78,15 @@ def _callout_line(path, mode, task_index=0, kind="talk"):
             pref = f"Еј! {first}"
             line = pref if len(pref) <= 86 else _trim_speech(first)
         else:
-            line = _trim_speech(f"Еј, дојди ваму! Имам работа — {title}!")
+            line = _trim_speech(f"Еј, дојди ваму! Имам работа — {title}" + ("" if title.endswith("?") else "!"))
     else:
         head = headings[task_index] if 0 <= task_index < len(headings) else title
+        if not head.endswith("?"):
+            head += "!"
         if kind == "choice":
-            line = _trim_speech(f"Еј, дојди ваму! Време е да одлучиш — {head}!")
+            line = _trim_speech(f"Еј, дојди ваму! Време е да одлучиш — {head}")
         else:
-            line = _trim_speech(f"Еј, тука сум! Пријди да се договориме — {head}!")
+            line = _trim_speech(f"Еј, тука сум! Пријди да се договориме — {head}")
     _CALLOUT_CACHE[ck] = line
     return line
 
@@ -424,7 +426,7 @@ class Missions:
             at = self.real_destination()
             if at is not None:
                 return (float(at[0]), float(at[1]), float(spec.get("tight_r", 6.0)),
-                        spec.get("label", "Паркинг зона"))
+                        spec.get("label", "Зона за паркирање"))
         return None
 
     def brief(self, key):
@@ -866,7 +868,7 @@ class Missions:
         if option_idx not in puz["tried"]:
             puz["tried"].append(option_idx)
         self.active["mistakes"] = self.active.get("mistakes", 0) + 1
-        puz["feedback"] = puz.get("wrong", "Не се поклопува — провери ги трагите!")
+        puz["feedback"] = puz.get("wrong", "Не се совпаѓа — провери ги трагите!")
         self.notify(puz["feedback"])
         return False
 
@@ -991,7 +993,7 @@ class Missions:
         # Honest route: press [E] to pass/fake for an open look (wider scoring band!)
         if not warmup and run.get("route") and pass_key and not run.get("passed"):
             run["passed"] = True
-            self.notify("Добро додавање! Отворен шут — поширока зона!")
+            self.notify("Добро додавање! Чист шут — поширока зона!")
         if not shoot:
             return
         position, middle, score, shots = self.meter()
@@ -1012,14 +1014,14 @@ class Missions:
                 susp = max(0.0, susp - 8.0)
             elif diff <= 0.42:
                 susp = min(100.0, susp + 8.0)
-                self.notify("Убедливо промашување од обрач — никој не се сомнева.")
+                self.notify("Тесно промаши. Сомнежот малку порасна.")
             else:
                 susp = min(100.0, susp + 42.0)
                 run["mistakes"] = run.get("mistakes", 0) + 1
                 self.notify("Комшијата од осми: „Еј, ова намерно го утна!“")
             run["suspicion"] = susp
             if susp >= 100.0:
-                self.fail(sim, "Те провалија дека местиш! Понудата е повлечена.")
+                self.fail(sim, "Те фатија како ја местиш партијата! Понудата е повлечена.")
                 return
 
         achieved = score >= 11 if run.get("route") else score == 9
@@ -1065,7 +1067,7 @@ class Missions:
                 cur = mg["passers"][mg["idx"]]
                 if cur == mg["target"]:
                     run.pop("mg", None)
-                    self.notify("Точно уловен момент!")
+                    self.notify("Го погоди моментот!")
                     self._complete_pickup_or_advance(sim, task, task["kind"])
                 else:
                     run["mistakes"] = run.get("mistakes", 0) + 1
@@ -1107,7 +1109,7 @@ class Missions:
                 mg["caught"] = False
             if mg["prog"] >= mg["duration"]:
                 run.pop("mg", None)
-                self.notify("Ослободено чисто!")
+                self.notify("Готово, без грешка!")
                 self._complete_pickup_or_advance(sim, task, task["kind"])
 
     def _update_driving_dynamics(self, sim, dt):
@@ -1298,7 +1300,7 @@ class Missions:
                     diag = run.get("diag", {})
                     if not all(diag.values()):
                         if self.notice_time <= 0.0:
-                            self.notify("Доврши ги 3-те теста пред да се вратиш: брзина, кочење, кривина!")
+                            self.notify("Заврши ги трите теста пред да се вратиш: брзина, кочење, кривина!")
                         return
                 if spec and spec["kind"] in ("precision", "fragile_park"):
                     tight = float(spec.get("tight_r", 6.0))

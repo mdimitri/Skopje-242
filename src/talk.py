@@ -257,7 +257,7 @@ def _encounter_topics(text):
 
 
 _HERO_TOPICS = _encounter_topics(TXT("encounter.0018"))
-_PED_TOPICS = _encounter_topics(TXT("encounter.0019"))
+_PED_TOPICS = peds_lines.REACTION_TOPICS
 _FRIENDLY_STEPS = tuple(tuple(row.split("|")) for row in TXT("encounter.0020").splitlines())
 _TENSE_STEPS = tuple(tuple(row.split("|")) for row in TXT("encounter.0021").splitlines())
 _HERO_TENSE = tuple(tuple(row.split("|")) for row in TXT("encounter.0022").splitlines())

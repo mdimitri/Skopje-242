@@ -9,6 +9,9 @@ import street_speech
 from texts import TXT
 OPENERS = [TXT("peds_lines.0001"), TXT("peds_lines.0002"), TXT("peds_lines.0003"), TXT("peds_lines.0004"), TXT("peds_lines.0005"), TXT("peds_lines.0006"), TXT("peds_lines.0007"), TXT("peds_lines.0008"), TXT("peds_lines.0009"), TXT("peds_lines.0010")]
 
+# Use noun phrases for {topic}. TOPICS below contains complete idle sentences.
+REACTION_TOPICS = dict(row.split("|", 1) for row in TXT("encounter.0019").splitlines())
+
 TOPICS = {
     "Chichko": [TXT("peds_lines.0011"), TXT("peds_lines.0012"), TXT("peds_lines.0013"),
                 TXT("peds_lines.0014"), TXT("peds_lines.0015"), TXT("peds_lines.0016"),
@@ -230,7 +233,7 @@ def panic(arch):
 def wanted_panic(arch, level, rng):
     """A level-specific flight shout combined with a topic from this pedestrian's own style."""
     lines = WANTED_PANIC[max(0, min(5, int(level) - 1))]
-    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    topic = REACTION_TOPICS.get(arch, "маалото")
     return rng.choice(lines).format(topic=topic)
 
 
@@ -242,13 +245,13 @@ def fight_extra(arch, lang, rng):
     """Thirty topic-specific lines per language level for each pedestrian archetype."""
     import bible_lines
     tier = 0 if bible_lines.style_of(arch) == "kid" else max(0, min(2, int(lang)))
-    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    topic = REACTION_TOPICS.get(arch, "маалото")
     return rng.choice(street_speech.FIGHT_QUOTES[tier]).format(topic=topic)
 
 
 def gun_reaction(arch, rng):
     """Ten gunfire reactions, personalized with the pedestrian archetype's own topics."""
-    topic = rng.choice(TOPICS.get(arch) or ("маалото",))
+    topic = REACTION_TOPICS.get(arch, "маалото")
     return rng.choice(street_speech.GUN_QUOTES).format(topic=topic)
 
 

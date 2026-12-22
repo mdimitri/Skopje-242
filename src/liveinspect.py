@@ -416,7 +416,7 @@ class Inspector:
             self.notes.append({"id": sel["rid"], "text": text, "selected": snap["selected"], "kind": sel["kind"], "obj": sel["obj"],
                                "snapshot": f"debug/snapshots/{sel['rid']}.json", "screenshot": f"debug/shots/{sel['rid']}.png",
                                "cars": len(snap["cars"]), "peds": len(snap["peds"])})
-            self.banner(f"Додадена белешка {len(self.notes)} (F6: испрати сè на анализа)", 3.0)
+            self.banner(f"Додадена белешка {len(self.notes)} (F6: испрати сѐ на анализа)", 3.0)
             self.log(f"[inspect] note {len(self.notes)} added: {sel['id']} \"{text[:80]}\"")
         except Exception:  # noqa: BLE001
             self.log("[inspect] submit failed:\n" + traceback.format_exc())
@@ -573,7 +573,7 @@ class Inspector:
         if not (self.active or self.popups):
             return
         if self.active:
-            font.draw_text("ДЕБАГ ИНСПЕКТОР  |  клик: избери  |  стрелки: движи  |  Enter: додај белешка  |  F6: испрати сè  |  Esc: назад  |  F7: рестарт на сообраќај", 10, sh - 26, 16, GOLD)
+            font.draw_text("ДЕБАГ ИНСПЕКТОР  |  клик: избери  |  стрелки: движи  |  Enter: додај белешка  |  F6: испрати сѐ  |  Esc: назад  |  F7: рестарт на сообраќај", 10, sh - 26, 16, GOLD)
             mx, my = rl.get_mouse_x(), rl.get_mouse_y()
             hover = None
             for kind, obj, x, y, ident in self.cands:

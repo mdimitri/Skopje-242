@@ -611,7 +611,7 @@ def hud(missions, sw, sh, button_x, show_map, gps_avail=False, gps_on=False, sim
                 rl.draw_rectangle(x, y + 46, width, 8, DARK)
                 rl.draw_rectangle(x, y + 46, int(width * min(1.0, susp / 100.0)), 8, RED if susp >= 70 else AMBER)
             else:
-                hint = "Отворен шут — ШУТИРАЈ!" if run.get("passed") else "[E] Додај на соиграч за поширока зона"
+                hint = "Чист шут — ШУТИРАЈ!" if run.get("passed") else "[E] Додај му на соиграч за поширока зона"
                 font.draw_text(hint, x, y + 28, 14, GREEN if run.get("passed") else GOLD, True)
 
     gps_hit = False
