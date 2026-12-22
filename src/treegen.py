@@ -11,19 +11,19 @@ from PIL import Image
 
 def unit(v): v = np.array(v, float); return v/(np.linalg.norm(v)+1e-9)
 
-def anchor_cards(m, base, d, size, col, rnd, kind, n=2, shade=1.0):
+def anchor_cards(m, base, d, size, col, rnd, kind, n=2, shade=1.0, variant=None):
     """Sprites rooted at a branch tip: the twig at the card's bottom edge starts exactly on the branch, the cluster grows along d."""
     d = unit(d); ref = np.array([0, 1., 0]) if abs(d[1]) < .9 else np.array([1., 0, 0]); r1 = unit(np.cross(d, ref)); r2 = unit(np.cross(d, r1))
     a0 = rnd.uniform(0, 3.14)
     for i in range(n):
         a = a0+math.pi*i/n; right = (r1*math.cos(a)+r2*math.sin(a))*size*.55*rnd.uniform(.85, 1.15)
         dd = unit(d+rnd.uniform(-.25, .25)*r1+rnd.uniform(-.25, .25)*r2)
-        card(m, base, right, dd*size*.5*rnd.uniform(.9, 1.15), (kind, rnd.randint(0, 3)), tuple(int(c*shade) for c in jit(col, rnd, .1)))
+        card(m, base, right, dd*size*.5*rnd.uniform(.9, 1.15), (kind, rnd.randint(0, 3) if variant is None else variant), tuple(int(c*shade) for c in jit(col, rnd, .1)))
 
 def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, low=False):
     """Imperfect crown: limbs of uneven length and angle, a heavy side, gaps and bare limbs; sprites sit on tips AND along the limbs,
     so leaves reach down into the middle of the crown instead of only capping it."""
-    ns = 4; depth = 1 if lvl == 3 else 2; top = np.array(top, float)
+    ns = 4; depth = lvl-2; top = np.array(top, float)
     bias = unit([rnd.uniform(-1, 1), 0, rnd.uniform(-1, 1)]); bias_k = rnd.uniform(.05, .2)          # one side grows heavier
     def cl(p, f, d, size, shade, n=2):
         q = p+d*0                                           # (kept for readability)
@@ -32,13 +32,13 @@ def crown_tree(m, top, cr, ch, nl, spr, lvl, rnd, bark, col, kind, droop=0.0, lo
         ln *= rnd.uniform(.75, 1.25); e = p+d*ln; cyl(m, p, e, r, r*.6, ns, bark)
         fo = np.linalg.norm((e-top)*[1, 1.4, 1])/(cr*1.1+1e-9)
         if not bare:
-            for f in ((.25, .5, .75) if dp >= 1 else (.4, .7)):    # sprites along the limb, pointing outward-up at random angles, so the mid crown is leafy too
+            for f in ((.35, .72) if dp >= 1 else (.55,)):    # sprites along the limb, pointing outward-up at random angles, so the mid crown is leafy too
                 if rnd.random() < .92:
                     side = unit(d+np.array([rnd.uniform(-.8, .8), rnd.uniform(-.3, .5), rnd.uniform(-.8, .8)]))
-                    cl(p+(e-p)*f, f, side, cr*rnd.uniform(.26, .44), .62+.3*min(1, fo), 2 if lvl == 3 else 3)
+                    cl(p+(e-p)*f, f, side, cr*rnd.uniform(.26, .44), .62+.3*min(1, fo), 2)
         if dp == 0:
             if not bare and rnd.random() > .04:             # a few tips are left bare / broken
-                cl(e, 1, d+np.array([0, droop, 0]), cr*.56, .75+.3*min(1, fo), 3 if lvl == 3 else 4)
+                cl(e, 1, d+np.array([0, droop, 0]), cr*(.95 if lvl == 2 else .56), .75+.3*min(1, fo), 2)
             return
         for k in range(2 if dp <= 1 else 3):
             a = rnd.uniform(0, 6.28); t = rnd.uniform(.35, 1.1)
@@ -186,6 +186,37 @@ def params(species, seed):
 
 FALL = {0: None, 1: dict(t=.45, drop=0.0), 2: dict(t=.95, drop=0.0), 3: dict(t=1.0, drop=.3)}   # summer, early, full, late fall
 FALLCOLS = [(196,120,40),(210,170,50),(170,70,40),(184,140,44),(150,60,36)]
+def upright_crown(m, species, p, lvl, rnd):
+    """Stagger limbs around a continuous leader. Keep limb positions stable across detail levels."""
+    h, radius = p["H"], p["R"]
+    column = p["kind"] == "column"
+    start = p.get("tf", .32 if species == "blackpine" else .18)
+    leader = np.array((p["lean"][0], h, p["lean"][1]))
+    cyl(m, (0, 0, 0), leader, .16 if column else .23, .015, 5 if lvl == 2 else 8, p["bark"])
+    variant = {"spruce": 0, "blackpine": 1, "cedar": 2, "cypress": 3}.get(species)
+    kind = "round" if species == "poplar" else "bough"
+    count = 54 if column else p["ntier"]*6
+    foliage = random.Random(p["seed"]+1)
+    for i in range(count):
+        f = (i+rnd.random())/count
+        base = leader*(start+(1-start)*f)
+        angle = i*2.4+rnd.uniform(-.32, .32)
+        width = (1-.7*f**3) if column else (1-f)**(.48 if species == "blackpine" else .72)
+        reach = radius*width*rnd.uniform(.72, 1.16)
+        rise = (1.45 if column else .52*f-p["dr"])+rnd.uniform(-.2, .2)
+        limb = np.array((math.cos(angle)*reach, min(h-base[1], rise*reach), math.sin(angle)*reach))
+        if lvl == 2 and i%3 == 1:
+            continue
+        if lvl >= 3:
+            cyl(m, base, base+limb*.62, .045*(1-f)+.012, .012, 4, p["bark"])
+        size = np.linalg.norm(limb)*(1.12 if lvl == 2 else 1.0)
+        anchor_cards(m, base, limb, size, p["col"], foliage, kind, 2, .82+.22*f, variant)
+        if lvl == 4 and i%2 == 0:
+            for side in (-1, 1):
+                shoot = limb + np.array((-limb[2]*side, .16*size, limb[0]*side))
+                anchor_cards(m, base+limb*.46, shoot, size*.54, p["col"], foliage, kind, 1, .95, variant)
+
+
 def tree(species, lvl, seed=7, season=0, cards=True):
     p = params(species, seed)
     ever = p["kind"] in ("conifer", "column") and species not in ("poplar",)
@@ -197,7 +228,9 @@ def tree(species, lvl, seed=7, season=0, cards=True):
     rnd = random.Random(p["seed"]); m = M(); k = p["kind"]
     H, R, col, bark = p["H"], p["R"], p["col"], p["bark"]; lx, lz = p["lean"]; ax, az = p["asym"]
     ns = (4, 6, 8, 8)[lvl-1]
-    if k == "conifer":
+    if cards and lvl >= 2 and k in ("conifer", "column"):
+        upright_crown(m, species, p, lvl, rnd)
+    elif k == "conifer":
         th = H*.18; cyl(m, (0,0,0), (lx*.3, th+1, lz*.3), .22, .1, ns, bark)
         n = (2, max(3, p["ntier"]//2), p["ntier"], p["ntier"]+2)[lvl-1]
         tiers(m, lx, lz, th-.4, H, R, n, (7, 8, 10, 12)[lvl-1], col, rnd, p["dr"]*(lvl>2), .1*(lvl>2)+.06*(lvl>3), lvl == 4)
@@ -218,13 +251,13 @@ def tree(species, lvl, seed=7, season=0, cards=True):
     elif k == "weep":
         th = H*p["tf"]; cyl(m, (0,0,0), (lx, th, lz), .3, .16, ns, bark)
         if lvl == 1: blob(m, (lx, th+R*.45, lz), R, R*.9, R, 0, col, rnd)
-        elif cards and lvl >= 3:
+        elif cards and lvl >= 2:
             top = np.array((lx, th, lz)); cyl(m, (0,0,0), top, .3, .16, ns, bark)
-            for i in range(8 if lvl == 3 else 10):            # limbs arch up and out, then curtains of narrow-leaf sprites hang from them
-                a = 6.28*i/(8 if lvl == 3 else 10)+rnd.uniform(-.2, .2); d = unit([math.cos(a)*.9, 1.0, math.sin(a)*.9]); e = top+d*R*.8; e2 = e+unit([math.cos(a), .15, math.sin(a)])*R*.55
+            for i in range((6, 8, 10)[lvl-2]):            # limbs arch up and out, then curtains of narrow-leaf sprites hang from them
+                a = 6.28*i/((6, 8, 10)[lvl-2])+rnd.uniform(-.2, .2); d = unit([math.cos(a)*.9, 1.0, math.sin(a)*.9]); e = top+d*R*.8; e2 = e+unit([math.cos(a), .15, math.sin(a)])*R*.55
                 cyl(m, top, e, .14, .09, ns, bark); cyl(m, e, e2, .09, .05, ns, bark)
-                for q in range(2 if lvl == 3 else 3):
-                    f = (q+1)/(2 if lvl == 3 else 3); pt = e+(e2-e)*f; anchor_cards(m, pt, (math.cos(a)*.15, -1, math.sin(a)*.15), R*1.1, col, rnd, "narrow", 2, .7+.3*f)
+                for q in range(2 if lvl <= 3 else 3):
+                    f = (q+1)/(2 if lvl <= 3 else 3); pt = e+(e2-e)*f; anchor_cards(m, pt, (math.cos(a)*.15, -1, math.sin(a)*.15), R*1.1, col, rnd, "narrow", 2, .7+.3*f)
         elif lvl == 2:
             blob(m, (lx, th+R*.85, lz), R*.85, R*.5, R*.85, 1, col, rnd, .15)
         else:
@@ -247,7 +280,7 @@ def tree(species, lvl, seed=7, season=0, cards=True):
     else:                                                    # broadleaf: lime, oak, birch, acacia, stone pine
         th = H*p["tf"]; cr = R; ch = cr*p["ry"]*p["aspect"]
         cx, cz = lx+ax*.3, lz+az*.3; cy = th+ch*.85
-        if cards and lvl >= 3:
+        if cards and lvl >= 2:
             top = (lx, th*.85+.3, lz); cyl(m, (0,0,0), top, .25, .13, ns, bark)
             crown_tree(m, top, cr, ch, p["nl"], p["spr"], lvl, rnd, bark, col, p.get('leaf', 'ovate'), low=(species == "oldpine"))
         elif lvl == 1:
@@ -269,7 +302,7 @@ def tree(species, lvl, seed=7, season=0, cards=True):
 
 
 # ------------------------------------------------------------------ game interface
-LEAF_KINDS = ["palmate", "palmcomp", "ovate", "round", "lobed", "pinnate", "serrate", "narrow", "needles"]
+LEAF_KINDS = ["palmate", "palmcomp", "ovate", "round", "lobed", "pinnate", "serrate", "narrow", "needles", "bough"]
 ATLAS_N = 256
 BRANCH_DIR = Path(__file__).resolve().parents[1] / "assets" / "trees"
 _ATLAS = {}
@@ -284,7 +317,7 @@ def atlas():
         for r, kind in enumerate(LEAF_KINDS):
             row = img[r*n:(r+1)*n]
             for v in range(4):
-                if v == 3 and kind not in ("palmate", "ovate", "round"):
+                if v == 3 and kind not in ("palmate", "ovate", "round", "bough"):
                     row[:, 3*n:] = row[:, :n][:, ::-1]
                     continue
                 with Image.open(BRANCH_DIR / f"{kind}_{v+1}.png") as branch:

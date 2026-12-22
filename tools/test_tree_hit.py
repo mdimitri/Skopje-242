@@ -25,6 +25,7 @@ x0, y0 = key[0] * S + S / 2, key[1] * S + S / 2
 for _ in range(400):
     st.focus = (x0, y0)
     st.update([key], True, 50.0)
+    time.sleep(.005)  # let the chunk and tree workers run between frames
     if key in st.meshes and key not in st._part:
         break
 assert key in st.meshes, "chunk never loaded"
@@ -44,24 +45,27 @@ e = (tx, ty, tr, lo, hi)
 assert w.tree_hit(e, 1.0, 0, 1) is None
 assert w.tree_hit(e, 4.0, 0, 1) == "shed"
 assert len(w.shedding) == 1
+assert w.tree_hit(e, 12.0, 0, 1) is None, "second hit inside the cooldown must not fell"
 st.tree_changed(tx, ty)
 for _ in range(60):
     st.update([key], True, 50.0)
+    time.sleep(.005)  # let the chunk and tree workers run between frames
 v1 = tree_verts()
 print("after shed", v1)
 assert v1 < v0, "tree not taken out of the chunk mesh while it sheds"
 w.shedding.clear(); st.tree_changed(tx, ty)
 for _ in range(60):
     st.update([key], True, 50.0)
+    time.sleep(.005)  # let the chunk and tree workers run between frames
 v1 = tree_verts()
 print("bare in chunk", v1)
-assert w.tree_hit(e, 12.0, 0, 1) is None, "second hit inside the cooldown must not fell"
 time.sleep(0.9)
 assert w.tree_hit(e, 12.0, 0, 1) == "fall"
 w.break_point(e, (0.0, -1.0))
 st.tree_changed(tx, ty)
 for _ in range(60):
     st.update([key], True, 50.0)
+    time.sleep(.005)  # let the chunk and tree workers run between frames
 v2 = tree_verts()
 print("after fall", v2, "fallen", len(w.fallen))
 assert v2 <= v1 and len(w.fallen) == 1 and w.fallen[0][9] is True
