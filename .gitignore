@@ -31,3 +31,6 @@ assets/cars_highpoly/
 
 # Ultra building models: local-only assets (src/ultrabld.py)
 assets/buildings/
+
+# detailed car models: players download them from a GitHub Release (src/car_update.py)
+assets/cars from sketches/

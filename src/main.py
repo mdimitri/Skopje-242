@@ -223,6 +223,9 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", 
             updater.restart()
             sys.exit(0)
         updater.check_ultra(loading_task, _EARLY_MUSIC, _draw_early_splash)
+        if updater.check_cars(loading_task, _EARLY_MUSIC, _draw_early_splash):
+            updater.restart()
+            sys.exit(0)
     except SystemExit:
         raise
     except Exception:  # noqa: BLE001 - the update check must never stop the game from starting

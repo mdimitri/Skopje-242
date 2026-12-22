@@ -347,14 +347,10 @@ def _prompt(local, remote, music=None, info=("", [], []), ultra=None):
     buttons = ("Преземи и ажурирај", "Продолжи со тековната")
     content = [("Што е ново во ова ажурирање:", "heading")]
     if ultra:
-        count, size = ultra
-        title = "Детални модели на згради „Ултра“"
+        count, size, title, notes = ultra
         subtitle = f"Нови или ажурирани модели: {count}     За преземање: {size / 1e6:.2f} МБ"
         buttons = ("Преземи", "Прескокни")
         content = [("Дали сакаш да ги преземеш моделите?", "heading")]
-        notes = ["Ќе се преземат само моделите што недостигаат или се разликуваат од објавените.",
-                 "Новите модели ќе ги заменат локалните копии. Архивите не се чуваат.",
-                 "Ако прескокнеш, можеш да продолжиш да играш и повторно да одбереш при следното ажурирање."]
     content.extend(("• " + ln, "current") for ln in notes)
     for depth, heading, entries in history:
         if depth == 2:
@@ -436,39 +432,58 @@ def _prompt(local, remote, music=None, info=("", [], []), ultra=None):
     return False
 
 
+SKIP_NOTE = "Ако прескокнеш, можеш да продолжиш да играш и повторно да одбереш при следното ажурирање."
+
+
 def check_ultra(wait, music, draw):
     import ultra_update
+    _check_models(wait, music, draw, ultra_update, "ultra-skipped.txt", "„Ултра“", "Детални модели на згради „Ултра“",
+                  ["Ќе се преземат само моделите што недостигаат или се разликуваат од објавените.",
+                   "Новите модели ќе ги заменат локалните копии. Архивите не се чуваат.", SKIP_NOTE])
+
+
+def check_cars(wait, music, draw):
+    """Returns True when models were downloaded: the game must restart, its vehicle list is made while this runs."""
+    import car_update
+    return _check_models(wait, music, draw, car_update, "car-models-skipped.txt", "на возилата", "Детални модели на возила",
+                         ["Повеќе од 400 модели на возила: во градот ќе возат уште 331 возило, а постојните ќе бидат подетални.",
+                          "Моделите што самиот си ги ставил во папката остануваат како што се. Архивите не се чуваат.", SKIP_NOTE])
+
+
+def _check_models(wait, music, draw, source, skip_file, what, title, notes):
     root = Path(ROOT).resolve()
-    skipped = root / "data/cache/ultra-skipped.txt"
+    skipped = root / "data/cache" / skip_file
     if not rl.is_window_ready() or rl.window_should_close():
-        return
-    status = "Ги проверувам моделите „Ултра“…"
+        return False
+    status = f"Ги проверувам моделите {what}…"
 
     def report(done, total):
         nonlocal status
-        status = f"Проверка на моделите „Ултра“ {done}/{total}"
+        status = f"Проверка на моделите {what} {done}/{total}"
 
-    commit, todo = wait(lambda: ultra_update.pending(root, report), lambda: draw(status))
+    commit, todo = wait(lambda: source.pending(root, report), lambda: draw(status))
     marker = GAME_VERSION + " " + commit
     if not todo or (skipped.exists() and skipped.read_text() == marker):
-        return
+        return False
     total = sum(e["size"] for _, e in todo)
-    if not _prompt("", "", music, ultra=(len(todo), total)):
+    models = sum(len(e.get("models", "1")) for _, e in todo)                 # a zip holds one building or several cars
+    if not _prompt("", "", music, ultra=(models, total, title, notes)):
+        skipped.parent.mkdir(parents=True, exist_ok=True)
         skipped.write_text(marker)
-        return
+        return False
     progress = {"done": 0, "count": 0}
     def run():
         try:
-            ultra_update.download(root, REPO, commit, todo, progress)
+            source.download(root, REPO, commit, todo, progress)
         except Exception as exc:
-            print(f"[ultra] download failed: {exc}")
+            print(f"[{source.__name__}] download failed: {exc}")
 
     def draw_download():
         font.poll_latch()
         if rl.window_should_close():
             raise SystemExit(0)
         status = f'{progress["count"]} / {len(todo)}     {progress["done"] / 1e6:.2f} / {total / 1e6:.2f} МБ'.replace(".", ",")
-        _screen([("Се преземаат моделите „Ултра“…", 30, rl.WHITE), (status, 20, rl.WHITE)],
+        _screen([(f"Се преземаат моделите {what}…", 30, rl.WHITE), (status, 20, rl.WHITE)],
                 progress["done"] / total, music)
         font.clear_latch()
 
@@ -479,6 +494,8 @@ def check_ultra(wait, music, draw):
             _screen([("Преземањето е прекинато.", 28, rl.WHITE),
                      ("Инсталираните модели се зачувани. Обиди се повторно при следното вклучување.", 18, rl.WHITE)],
                     music=music)
+        return False
+    return True
 
 
 def check(wait, music=None):

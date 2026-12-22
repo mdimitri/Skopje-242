@@ -19,6 +19,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python tools/test_sessions.py
       - run: python tools/test_ultra_update.py
+      - run: python tools/test_car_update.py
       - run: python tools/test_world_pack.py
       - run: python tools/roadvault/test_road_inference.py
       - run: python tools/test_character_animation.py

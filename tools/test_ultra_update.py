@@ -87,7 +87,8 @@ class Ultra(unittest.TestCase):
             for _ in range(2):
                 updater.check_ultra(wait, None, screen.append)
             self.assertEqual(screen, ["Проверка на моделите „Ултра“ 1/1"] * 2)
-            prompt.assert_called_once_with("", "", None, ultra=(1, size))
+            prompt.assert_called_once()
+            self.assertEqual(prompt.call_args.kwargs["ultra"][:2], (1, size))
             with patch.object(updater, "GAME_VERSION", "next"):
                 updater.check_ultra(wait, None, screen.append)
             self.assertEqual(prompt.call_count, 2)
