@@ -18,7 +18,7 @@ def _path(n):
 def capture(sim, cfg):
     c, wk = sim.car, sim.walker
     d = {"v": VERSION, "t": time.time(), "mode": sim.mode, "lik": getattr(sim, "lik", 0), "money": sim.money,
-         "hour": sim.clock.hour, "stats": dict(sim.stats), "gone": sorted(sim.gone),
+         "hour": sim.clock.hour, "day": sim.clock.day, "stats": dict(sim.stats), "gone": sorted(sim.gone),
          "weapon": wk.weapon if wk is not None else sim.weapon, "guns": dict(wk.guns if wk is not None else sim.guns),
          "pickups": [list(p) for p in sim.pickups],
          "car": None if c is None else {"x": c.x, "y": c.y, "h": c.h, "kind": c.kind, "color": c.color, "health": c.health,
@@ -61,6 +61,8 @@ def valid(d):
         return isinstance(row.get("weapon", "fist"), str) and isinstance(guns, dict) and numbers(guns, *guns)
 
     if not numbers(d, "t", "money", "hour") or d.get("v") != VERSION or not 0 <= d["hour"] < 24:
+        return False
+    if type(d.get("day", 0)) is not int:
         return False
     if type(d.get("lik")) is not int or not 0 <= d["lik"] < len(characters.LIKOVI):
         return False
@@ -120,6 +122,7 @@ def restore(sim, cfg, d, slot=0):
     sim.lik = d["lik"]
     characters.set_hero(sim.lik)
     sim.money = d["money"]
+    sim.clock.day = int(d.get("day", 0))
     sim.clock.hour = cfg["hour"] = float(d["hour"])
     sim.stats.update(d.get("stats", {}))
     sim.gone = set(d.get("gone", []))

@@ -37,7 +37,9 @@ uniform vec3 camF; uniform vec3 camR; uniform vec3 camU;   // camera basis (worl
 uniform vec4 proj;                                         // x = tan(fovy/2), y = aspect, z = time, w = night (0..1)
 uniform vec4 sunD;                                         // xyz = unit vector to the sun, w = elevation (rad)
 uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
-uniform vec3 moonD;                                        // unit vector to the moon
+uniform sampler2D starMap;
+uniform vec4 rotation, moonState;
+#define moonD moonState.xyz
 uniform vec4 skyEye;
 uniform sampler2D texture0;
 uniform vec4 ridgeState; // x: distant-only blend, y: atlas available
@@ -87,24 +89,31 @@ void main(){
   // Night: deep navy gradient, faint horizon sky-glow, stars and the milky band, a real moon
   vec3 nz = vec3(0.012, 0.020, 0.060), nh = vec3(0.060, 0.075, 0.140);
   vec3 night = mix(nh, nz, pow(y, 0.5));
-  vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 70.0;
-  vec2 cell = floor(sp); vec2 fc = fract(sp) - 0.5;
-  float r = h21(cell);
-  float starMask = step(0.985, r) * smoothstep(0.5, 0.0, length(fc + (vec2(h21(cell + 7.3), h21(cell + 3.1)) - 0.5) * 0.5));
+  // Inverse local rotation to catalogue right ascension and declination.
+  float meridian = dot(d.yz,rotation.wz);
+  float ra = atan(rotation.x,rotation.y) + atan(d.x,meridian);
+  float dec = asin(clamp(rotation.z*d.y-rotation.w*d.z,-1.,1.));
+  vec2 sp = vec2(ra,dec)*70.;
+  vec3 star = texture(starMap,vec2(fract(ra/6.2831853),.5-dec/3.14159265)).rgb;
+  vec2 seed = star.gb/max(star.r,.001);
+  float r = .985+.015*seed.x;
   float tw = 0.65 + 0.35 * sin(proj.z * (1.5 + 3.0 * r) + r * 40.0);
-  vec3 starC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.70), h21(cell + 11.0));
-  night += starC * starMask * tw * (0.5 + 1.5 * r) * smoothstep(0.0, 0.12, d.y);
+  vec3 starC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.70), seed.y);
+  night += starC * star.r * tw * (0.5 + 1.5 * r) * smoothstep(0.0, 0.12, d.y);
   float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.80, -0.48))) * 5.0, 2.0));
   night += vec3(0.055, 0.060, 0.085) * band * (0.5 + vnoise(sp * 0.35)) * 0.8 * smoothstep(0.0, 0.2, d.y);
   float mm = dot(d, moonD);
-  float lunar = 1.0 - smoothstep(-0.15, 0.0, el);
+  float lunar = (1.0 - smoothstep(-0.15, 0.0, el))*smoothstep(-.03,.03,moonD.y);
   float moonDisc = lunar * smoothstep(0.99955, 0.99975, mm);             // ~2 degrees: a little larger than the real half degree
   vec3 mt = normalize(cross(moonD, vec3(0.0, 1.0, 0.0))); vec3 mu2 = cross(mt, moonD);
   vec2 mp = vec2(dot(d, mt), dot(d, mu2)) / 0.0300;
-  float lit = smoothstep(-0.25, 0.35, mp.x * 0.8 + 0.25);        // gibbous phase
+  vec3 normal = mt*mp.x + mu2*mp.y - moonD*sqrt(max(0.,1.-dot(mp,mp)));
+  float lit = smoothstep(-.045,.045,dot(normal,s));
+  night *= 1.-moonDisc;
+  lunar *= 1.+moonState.w;
   float crater = 0.78 + 0.22 * vnoise(mp * 3.0 + 4.0) * vnoise(mp * 7.0);
-  night += vec3(0.95, 0.93, 0.85) * moonDisc * mix(0.12, 1.0, lit) * crater * 1.7;
-  night += vec3(0.45, 0.55, 0.80) * lunar * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
+  night += vec3(0.95, 0.93, 0.85) * moonDisc * (1.+moonState.w) * mix(0.025, 1.0, lit) * crater * 1.7;
+  night += vec3(0.45, 0.55, 0.80) * lunar * moonState.w * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
   night *= 1.0 - 0.0 * y;
   float below = smoothstep(0.0, -0.04, d.y);
   vec3 col = mix(night, sky, day);
@@ -152,7 +161,7 @@ void main(){
 """
 
 
-MOON_AZ = 2.2                                             # fixed moon azimuth (rad)
+
 
 def _vodno_blend(pos):
     """Fade out the painted summit on the southern slopes, before reaching the crest."""
@@ -334,9 +343,12 @@ class Selfie:
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
             gl3d._sun_register(sh_)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonD", "skyEye", "skyTop", "skyBand", "ridgeState")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             atlas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sky", "skopje.png")
+            self._stars = rl.load_texture(os.path.join(os.path.dirname(atlas), "stars.png"))
+            rl.set_texture_filter(self._stars, rl.TEXTURE_FILTER_BILINEAR)
+            self._star_loc = rl.get_shader_location(sh_, "starMap")
             self._sky_tex = rl.load_texture(atlas) if os.path.isfile(atlas) else None
             self._ridges = bool(self._sky_tex and self._sky_tex.id)
             if self._ridges:
@@ -348,11 +360,12 @@ class Selfie:
         ce = math.cos(el)
         sd = (sv[0] / hl * ce, math.sin(el), sv[2] / hl * ce)                         # true direction, also below the horizon
         sc = sunshadow.sun_color(hour, cover)
-        ml = sunshadow.MOON_L
+        ml, fraction = sunshadow.moon_at(hour, getattr(self, "day", 0)) if el < 0 else (-sv, 0.)
         vals = {"ridgeState": (1. if getattr(self,"terrain_horizon",False) else _vodno_blend(cam.position), float(self._ridges), cam.position.y, 0.),
                 "camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
-                "sunD": sd + (el,), "sunC": sc + (cover,), "moonD": (float(ml[0]), float(ml[1]), float(ml[2]), 0.0)}
+                "sunD": sd + (el,), "sunC": sc + (cover,), "moonState": (*ml, fraction),
+                "rotation": sunshadow.sky_rotation(hour)}
         if renderer_v2.ENABLED:
             top, band, haze = sunshadow.sky_palette(el)
             vals["skyTop"] = (*top, sunshadow.color_elevation(el))
@@ -360,8 +373,9 @@ class Selfie:
             vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,float(getattr(self,'hdr_adapt',False)))
         for n, v in vals.items():
             self._sky_buf[n][0:4] = v
-            rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU", "moonD") else rl.SHADER_UNIFORM_VEC4)
+            rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU") else rl.SHADER_UNIFORM_VEC4)
         rl.begin_shader_mode(sh_)
+        rl.set_shader_value_texture(sh_, self._star_loc, self._stars)
         rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, self._sky_tex.width, self._sky_tex.height), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
         rl.end_shader_mode()
 

@@ -37,7 +37,7 @@ GPS = struct.Struct("!BB5dII3f")               # pid map origin/heading/destinat
 CAR = struct.Struct("!HHBfffffhhh")            # id kind color x y h z v str*1000 pitch*1000 roll*1000
 PED = struct.Struct("!HBBBBBBBBfffff")         # id mode arch shirt skin pose flags atk v*20 x y h(+spin) anim hy
 BODY = struct.Struct("!HHBfffffhhhfBB")        # id kind color x y h z speed wheel*1000 pitch*1000 roll*1000 door flags health*2.55
-WORLD = struct.Struct("!f")
+WORLD = struct.Struct("!fi")
 REGION = struct.Struct("!ffHHH")               # interest center and entity counts by kind, including empty sets
 ENTITY_LAYOUT = {K_CARS: CAR, K_PEDS: PED, K_BODIES: BODY}
 MODES = ["walk", "dead", "flee", "rage", "air", "ko", "fight", "brawl", "queue", "board", "alight", "play", "sit"]
@@ -337,7 +337,7 @@ class Game:
                 for pk in self._snapshot_for(gx, gy, f):
                     self._send_to(f, pk)
             if self.host:
-                ses.net.broadcast_unrel(HDR.pack(K_WORLD, self.tick, 1, 0, ALL) + WORLD.pack(s.clock.hour))
+                ses.net.broadcast_unrel(HDR.pack(K_WORLD, self.tick, 1, 0, ALL) + WORLD.pack(s.clock.hour, s.clock.day))
         ses.net.flush_relay()
         if self.now - self.t_ids >= 1.0:
             self.t_ids = self.now
@@ -982,7 +982,11 @@ class Game:
                     if "x" not in r or (r["x"] - t[4]) ** 2 + (r["y"] - t[5]) ** 2 > REGION_EDGE ** 2:
                         r["x"], r["y"], r["h"] = t[4], t[5], t[6]
             elif kind == K_WORLD and not self.host and _newer(tick, self.world_tick):
-                self.sim.clock.hour = WORLD.unpack_from(data, off)[0] % 24.0
+                if len(data) == off + 4:  # Older hosts send just the hour.
+                    hour, = struct.unpack_from("!f", data, off)
+                else:
+                    hour, self.sim.clock.day = WORLD.unpack_from(data, off)
+                self.sim.clock.hour = hour % 24.0
                 self.world_tick = tick
         except struct.error:
             pass

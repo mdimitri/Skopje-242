@@ -3402,7 +3402,7 @@ def _mix(a, b, t):
     return [x + (y - x) * t for x, y in zip(a, b)]
 
 
-def gloss_frame(cam_pos, hour, dark, sun, on, strength):
+def gloss_frame(cam_pos, hour, dark, sun, on, strength, day=0):
     """Once a frame: camera position, sky colours and the light (sun by day, moon by night) for the car shader."""
     _gloss["on"] = bool(on)
     if _gloss["sh"] is None and not on:
@@ -3423,10 +3423,10 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength):
         ld, lc = _sun_state["L"], _sun_state["col"]
         li = _sun_state["shd"][0] / .92
     else:
-        moon = np.array([0.35, 0.75, -0.55]) / np.linalg.norm([0.35, 0.75, -0.55])
+        moon, gain = sunshadow.moon_key(hour, day)
         ld = sun if dark < 0.5 else moon
         lc = _mix(sunc, (0.55, 0.62, 0.8), dark)
-        li = (1.0 - dark) if dark < 0.5 else 0.35 * dark
+        li = (1.0 - dark) if dark < 0.5 else 0.35 * dark * gain
     vals = {"viewPos": (cam_pos.x, cam_pos.y, cam_pos.z), "skyZ": zen, "skyH": hor, "grnd": _mix((0.33, 0.32, 0.3), (0.05, 0.05, 0.06), dark),
             "lightC": lc, "lightD": ld}
     for n, v in vals.items():
@@ -4257,7 +4257,7 @@ def _wet_push(sh, loc):
     if loc.get("bounceSun",-1)>=0:
         sun = _sun_state["L"]
         _put(sh,loc,"bounceSun",rl.SHADER_UNIFORM_VEC4,
-             [float(sun[0]),float(_sun_state["shd"][0]),float(sun[2]),_wet_state["info"][2]])
+             [float(sun[0]),float(_sun_state["shd"][0]),float(sun[2]),_wet_state["info"][2] if _lamp_state["n"] else 0.])
     if loc.get("ambientTint",-1)>=0:
         _put(sh,loc,"ambientTint",rl.SHADER_UNIFORM_VEC3,list(_wet_state.get("ambient",(1.,1.,1.))))
     if loc.get("skyLayer",-1)>=0:

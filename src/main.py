@@ -3255,7 +3255,8 @@ def main():
             if not renderer_v2.ENABLED:
                 guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         gl3d.set_wet_glints(cfg.get("wet_glints", True))
-        guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0))
+        selfie.day = sim.clock.day
+        guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0), sim.clock.day)
         carwear.set_strength(cfg.get("car_wear_k", 0.2))
         if not renderer_v2.ENABLED:
             wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
@@ -3318,7 +3319,7 @@ def main():
             guard.run("cockpit_arms", cockpit.arms_pass, sim, t_game, dt, sh)
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
-            cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered)
+            cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered, flight=renderer.heli_view)
         if renderer_v2.ENABLED:
             key = (cam.projection, cp_on, sf_on, indoor_, sim.mode, bool(cp_covered) if cp_on else False)
             city = None if indoor_ or cp_covered or not street_on else renderer.farview
@@ -3331,17 +3332,12 @@ def main():
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
             elif sf_on:
                 sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain)
-                if cp_sun is not None:
-                    sp_, sk_, scol_, slow_ = cp_sun
-                    sr_, sg_, sb_ = int(scol_[0] * 255), int(scol_[1] * 255), int(scol_[2] * 255)
-                    rl.draw_circle_gradient(sp_, sh * (0.045 + 0.040 * slow_), rl.Color(sr_, sg_, sb_, int(min(230, (145 + 85 * slow_) * sk_))), rl.BLANK)
-                    rl.draw_circle_v(sp_, sh * (0.008 + 0.005 * slow_), rl.Color(min(255, sr_ + 25), min(255, sg_ + 28), min(255, sb_ + 28), 245))
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
                 if cp_sun is None and not cp_on:
                     walker = sim.walker if sim.mode == "foot" else None
                     guard.run("sun_flare", lambda: cockpit.outside_flare(sw, sh, cockpit.sun(
-                        cam, world, sim.clock.hour, wx, sw, sh, walker=walker)))
+                        cam, world, sim.clock.hour, wx, sw, sh, walker=walker, flight=renderer.heli_view)))
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
             if dof_on:

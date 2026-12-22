@@ -3,6 +3,7 @@ once into a small depth map seen from the sun (depth packed into two colour chan
 shaders (gl3d.sunShadow) look it up. The map only covers the area around the camera and is redrawn when the camera has
 moved a long way, when the sun has moved a little, or when new chunk meshes arrive, so most frames cost nothing extra."""
 import math
+from pathlib import Path
 
 import numpy as np
 import pyray as rl
@@ -22,9 +23,10 @@ RECENTER = 65.0                     # redraw when the camera has moved this far 
 SUN_STEP = 0.008                    # redraw when the sun direction changed by this much (about 0.45 degrees)
 BIAS_M = 0.35                       # depth bias in metres
 SKIP_MATS = (3, 6, 21, 24)              # road surface, graffiti decals and leaf sprites (square shadows: a crown blob, mat 22, stands in) cast none
-MOON_AZ = 2.2                       # matches selfie.py MOON_AZ so night shadows align with the sky moon
-MOON_EL = 0.6                       # matches selfie.py moon elevation (~34 deg)
-MOON_L = np.array([math.cos(MOON_EL) * math.cos(MOON_AZ), math.sin(MOON_EL), math.cos(MOON_EL) * math.sin(MOON_AZ)])
+# First/last limb at city elevation against skopje.png (see test_sky_cycle).
+SUNRISE = 5 + 57.5/60
+SUNSET = 19 + 52.6/60
+RIDGE = np.load(Path(__file__).resolve().parents[1]/"assets"/"sky"/"ridge.npy")
 MOON_COL = (0.64, 0.74, 0.96)       # cool silver-blue moonlight specular tint
 
 DEPTH_VS = """#version 330
@@ -49,9 +51,66 @@ def sun_at(hour):
     return np.array([math.cos(ee) * math.sin(az), math.sin(ee), -math.cos(ee) * math.cos(az)]), e
 
 
-def automatic_headlights(hour):
-    # Pink twilight begins as the horizon shifts from orange toward the -4 degree palette stop.
-    return sun_at(hour)[1] <= math.radians(-4.0)
+def ridge_clearance(direction, elevation, height):
+    """Angle above the same 23 km panorama sampled by Selfie."""
+    az = math.atan2(direction[0], -direction[2])
+    i = math.floor(az / math.tau * len(RIDGE))
+    slope = 1.25 * math.tan((576. - RIDGE[i]) * math.tau / len(RIDGE))
+    return elevation - math.atan(slope - height / 23000.)
+
+
+def night_minutes(hour):
+    return 60 * (SUNRISE - hour if hour < NOON else hour - SUNSET)
+
+
+def _delay(hour, day, key):
+    # Different reproducible switch times for each dawn and dusk.
+    seed = (2*day + int(hour >= NOON))*0.754877666 + key*0.618033989
+    return (math.sin(seed % 1 * math.tau)*43758.5453) % 1.
+
+
+def automatic_headlights(hour, car=None, day=0):
+    minutes = night_minutes(hour)
+    if minutes < 2 or minutes >= 20:
+        return minutes >= 20
+    key = getattr(car, "uid", None)
+    if key is None:
+        key = id(car) >> 4 if car is not None else 0
+    return minutes >= 2 + 18*_delay(hour, day, key)
+
+
+def street_lights(hour, day):
+    return night_minutes(hour) >= 5 + 10*_delay(hour, day, 0)
+
+
+TILT = math.radians(23.44)
+SOLAR_LONG = math.asin(math.sin(DECL)/math.sin(TILT))
+SOLAR_RA = math.atan2(math.cos(TILT)*math.sin(SOLAR_LONG), math.cos(SOLAR_LONG))
+
+
+def sky_rotation(hour):
+    """Local sidereal angle and latitude for the game's fixed summer date."""
+    a = SOLAR_RA + (hour-NOON)*math.pi/12
+    return math.sin(a), math.cos(a), math.sin(LAT), math.cos(LAT)
+
+
+def moon_at(hour, day=0):
+    """Inclined circular orbit relative to the fixed-season Sun. Full at midnight on day zero."""
+    age = day + hour/24
+    phase = math.pi + math.tau*age/29.53059
+    lon = SOLAR_LONG + phase
+    lat = math.radians(5.145)*math.sin(math.tau*age/27.21222)
+    x, y, z = math.cos(lat)*math.cos(lon), math.cos(lat)*math.sin(lon), math.sin(lat)
+    y, z = y*math.cos(TILT)-z*math.sin(TILT), y*math.sin(TILT)+z*math.cos(TILT)
+    sa, ca, sl, cl = sky_rotation(hour)
+    meridian = ca*x + sa*y
+    direction = np.array([ca*y-sa*x, cl*meridian+sl*z, sl*meridian-cl*z])
+    return direction, (1.-math.cos(lat)*math.cos(phase))*.5
+
+
+def moon_key(hour, day):
+    direction, fraction = moon_at(hour, day)
+    return direction, (1.+fraction)*min(1., max(0., direction[1]/.12))
 
 
 def color_elevation(elevation):
@@ -316,12 +375,16 @@ class SunShadow:
             return
         L, e = sun_at(hour)
         sc = sun_color(hour, cloud)
+        day = getattr(getattr(sim, "clock", None), "day", 0)
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
+        if 0. < e < .28:
+            k *= min(1., max(0., ridge_clearance(L, e, 0.)/.034 + .5))
         if renderer_v2.ENABLED:
             if e < 0.:
                 # Fade the moon out before switching the atlas to the opposite direction.
                 t = min(1., -e/math.radians(4.))
-                L, k, sc = MOON_L, moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
+                L, gain = moon_key(hour, day)
+                k, sc = gain*moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
             if not (self.ok and self.enabled):
                 # Detail zero still needs the moving key light for the material BRDF.
                 self.L, self.strength, self.center = L, k, None
@@ -333,9 +396,10 @@ class SunShadow:
             self.atlas.update(self, renderer, L, k, sc, cx, cz, sim)
             return
         if k <= 0.005:
-            km = moon_strength_at(dark, cloud)
+            moon, gain = moon_key(hour, day)
+            km = gain*moon_strength_at(dark, cloud) if e < 0 else 0.
             if km > 0.005:                                  # night: subtle moonlight directional shadows along the sky moon vector
-                L, k, sc = MOON_L, km, MOON_COL
+                L, k, sc = moon, km, MOON_COL
             else:                                           # twilight crossover: neither sun nor moon casts shadows
                 col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
                 self.job = None

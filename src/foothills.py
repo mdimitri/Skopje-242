@@ -40,6 +40,25 @@ def _summit(world):
     return np.array(points),np.array(colors)
 
 
+def blocks_sun(world, eye, dx, dy, dz, flight):
+    """Continue the cockpit visibility ray across the rendered foothill triangles."""
+    terrain = getattr(world, "sky_terrain", None)
+    if terrain is None or dy <= 0. or dy > .4:
+        return False
+    xs, zs, heights = terrain
+    distance = np.arange(768., min(28000., (2500.-eye.y)/dy), 20.)
+    x, z = eye.x+dx*distance, eye.z+dz*distance
+    inside = (abs(x)<16000.) & (abs(z)<16000.)
+    x, z, distance = x[inside], z[inside], distance[inside]
+    i, j = xs.searchsorted(x)-1, zs.searchsorted(z)-1
+    u, v = (x-xs[i])/(xs[i+1]-xs[i]), (z-zs[j])/(zs[j+1]-zs[j])
+    h = (heights[j,i]*(1-np.maximum(u,v)) + heights[j+1,i+1]*np.minimum(u,v)
+         + heights[j,i+1]*np.maximum(u-v,0) + heights[j+1,i]*np.maximum(v-u,0))
+    near, far = (4700.,7300.) if flight else (1800.,4200.)
+    t = np.clip((distance*np.hypot(dx,dz)-near)/(far-near),0.,1.)
+    return np.any(h*(1+.25*t*t*(3-2*t)) >= eye.y+dy*distance)
+
+
 def build(world, X, Z, low):
     if (world.hx,world.hy)!=(6000,4000) or not world.hilly or not os.path.isfile(HEIGHTS):
         return None
@@ -57,6 +76,7 @@ def build(world, X, Z, low):
              v*((1-u)*grid[j+1,i]+u*grid[j+1,i+1]))
     city = (abs(x)<=world.hx)&(abs(z)<=world.hy)
     h[city] = low.ravel()
+    world.sky_terrain = (x[0], z[:,0], h)
     # Smooth per-vertex normals in RGB keep low-resolution slopes from looking faceted.
     dz,dx = np.gradient(h,z[:,0],x[0])
     normals = np.stack((-dx,np.ones_like(h),-dz),-1).reshape(-1,3)

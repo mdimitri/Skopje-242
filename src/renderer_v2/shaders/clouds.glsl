@@ -31,7 +31,7 @@
     float silver=toward*(.3+.7*rim)*(1.-.78*opacity);
     // Warm up the lit side before the city-wide blue multiply. The optical
     // depth taps above already follow the moon, so no extra taps are needed.
-    vec3 moonlight=vec3(.042,.056,.092)+vec3(.19,.225,.21)*rim
+    vec3 moonlight=vec3(.042,.056,.092)+vec3(.19,.225,.21)*rim*lunar
                   +vec3(.84,.88,.72)*silver;
     float warmth=(1.-smoothstep(.04,.48,skyTop.w))*smoothstep(-.21,-.04,el)*(1.-.75*cover);
     vec3 litCloud=vec3(1.24,1.21,1.15)*mix(vec3(1.),sunC.rgb,.72*warmth);

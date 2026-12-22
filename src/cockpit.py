@@ -11,6 +11,7 @@ import cockpit_art
 import renderer_v2
 import font
 import sunshadow
+import foothills
 import vehicles
 
 YUGO = vehicles.IDS.index("Zastava Yugo")
@@ -762,7 +763,7 @@ class Cockpit:
         w, h = box.width * zoom, box.height * zoom
         return rl.Rectangle(nx - w * 0.5, ny - h * 0.5, w, h)
 
-    def sun(self, cam, world, hour, wx, sw, sh, occluded=False, walker=None):
+    def sun(self, cam, world, hour, wx, sw, sh, occluded=False, walker=None, flight=False):
         now_t = time.perf_counter()
         prev_t = getattr(self, "_flare_t", None)
         dt = 1.0 / 60.0 if prev_t is None else max(0.0, min(0.15, now_t - prev_t))
@@ -771,7 +772,12 @@ class Cockpit:
         last = getattr(self, "_flare_last", None)
 
         direction, elevation = sunshadow.sun_at(hour)
-        sun_up = elevation > -0.025 and wx.cloud <= 0.86
+        clearance = sunshadow.ridge_clearance(direction, elevation, cam.position.y)
+        if clearance <= 0.:
+            self._flare_vis = 0.
+            self._flare_last = None
+            return None
+        sun_up = wx.cloud <= 0.86
         point = None
         target_vis = 0.0
         glow = 0.0
@@ -797,6 +803,10 @@ class Cockpit:
                         if deck is not None and y <= deck and pos.y < deck:
                             blocked = True
                             break
+                    if not blocked and foothills.blocks_sun(world, pos, dx, dy, dz, flight):
+                        self._flare_vis = 0.
+                        self._flare_last = None
+                        return None
                     if not blocked and renderer_v2.ENABLED and hasattr(world,"pg2"):
                         blocked = _sun_wall(world,pos,dx,dy,dz)
                         if not blocked and walker is not None:
@@ -805,7 +815,7 @@ class Cockpit:
                             blocked = _sun_wall(world,head,dx,dy,dz)
                     if not blocked:
                         target_vis = 1.0
-                horizon_fade = min(1.0, max(0.0, (elevation + 0.022) / 0.055))
+                horizon_fade = min(1., clearance / .02)
                 low_k = max(0.0, min(1.0, (math.radians(26.0) - sunshadow.color_elevation(elevation)) / math.radians(24.0)))
                 glow = horizon_fade * (0.42 + 0.88 * (low_k ** 1.35)) * max(0.0, 1.0 - wx.cloud * 0.88) ** 2
 
@@ -1087,7 +1097,7 @@ class Cockpit:
         blink = int(now * 3.2) % 2 == 0
         lights = " ".join(label for label, on in (
             ("<", car.indicator < 0 and blink), (">", car.indicator > 0 and blink),
-            ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour))), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
+            ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour, car, clock.day))), ("P", handbrake or car.braking), ("H", car.honk_t > 0.88)
         ) if on)
         font.draw_text(f"F {car.fuel:.0%}  +{car.health:.0f}%  {lights}", int(bar_x), int(box.y + box.height * 0.69),
                        sub, rl.Color(138, 220, 245, 255), True)
@@ -1240,7 +1250,7 @@ class Cockpit:
         blink = int(now * 3.2) % 2 == 0
         states = (("<", car.indicator < 0 and blink, (131, 238, 120)),
                   (">", car.indicator > 0 and blink, (131, 238, 120)),
-                  ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour)), (120, 209, 250)),
+                  ("L", vehicles.headlights(car, sunshadow.automatic_headlights(clock.hour, car, clock.day)), (120, 209, 250)),
                   ("P", handbrake or car.braking, (253, 103, 70)),
                   ("H", car.honk_t > 0.88, (255, 215, 120)))
         l_size = max(6, int(g_size * 0.68))

@@ -38,7 +38,7 @@ def child(a):
     def update(self, hour, cx, cz, dark=0.0, *args, **kwargs):
         r = upd(self, hour, cx, cz, dark, *args, **kwargs)
         state["hour"], state["dark"] = hour, dark
-        rec.append({"hour": hour, "dark": dark, "moon": self.L is sunshadow.MOON_L, "strength": self.strength, "shd": gl3d._sun_state["shd"][0]})
+        rec.append({"hour": hour, "dark": dark, "moon": bool(self.L is not None and self.L @ sunshadow.moon_at(hour)[0] > .999), "strength": self.strength, "shd": gl3d._sun_state["shd"][0]})
         return r
     sunshadow.SunShadow.update = update
     sb = render.Renderer._shadow_batch

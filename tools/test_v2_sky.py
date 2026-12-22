@@ -23,7 +23,7 @@ def check():
     rl.set_shader_value(film,rl.get_shader_location(film,"darkK"),rl.ffi.new("float *",1.),rl.SHADER_UNIFORM_FLOAT)
     v = rl.Vector3
     eye = v(3159,12,1328)
-    cam = rl.Camera3D(eye,rl.vector3_add(eye,v(*sunshadow.MOON_L)),v(0,1,0),58.,0)
+    cam = rl.Camera3D(eye,rl.vector3_add(eye,v(*sunshadow.moon_at(23.)[0])),v(0,1,0),58.,0)
     tint = rl.Color(*(int(x*255) for x in sunshadow.sun_city_tint(23.,1.)),255)
 
     def draw(t, cover, hdr=False, hour=23.):
@@ -54,13 +54,11 @@ def check():
         assert levels[0]>5 and levels[1]>12
     # Moving the moon must leave every daylight pixel unchanged.
     for hour in (6.,13.,20.):
-        original = sunshadow.MOON_L
+        sky.day = 0
         a = draw(12.,0.,hour=hour)
-        try:
-            sunshadow.MOON_L = -original
-            np.testing.assert_array_equal(a,draw(12.,0.,hour=hour))
-        finally:
-            sunshadow.MOON_L = original
+        sky.day = 15
+        np.testing.assert_array_equal(a,draw(12.,0.,hour=hour))
+    rl.unload_texture(sky._stars)
     rl.unload_texture(sky._sky_tex)
     rl.unload_shader(sky._sky_sh)
     rl.unload_shader(film)

@@ -149,6 +149,7 @@ class LightMap:
         self._colors = np.full(((GRID + 1) ** 2, 4), 255, dtype=np.uint8)
         self.street = False
         self.bulb_model = None
+        self.street_on = False
 
     # ------------------------------------------------------------ region + queue (before the frame's drawing starts)
     def begin(self, cam, rect, street):
@@ -293,7 +294,7 @@ class LightMap:
             rl.end_blend_mode()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
             rl.draw_model(self._overlay_model, V3(0, 0, 0), 1.0, rl.Color(255, 255, 255, 40))   # faint tint only: colour cast, no veil
-            if self.street and self.bulb_model is not None:
+            if self.street_on and self.street and self.bulb_model is not None:
                 focus = rl.ffi.new("float[2]", [cam.target.x,cam.target.z])
                 rl.set_shader_value(self.bulb_model.materials[0].shader, self.bulb_focus, focus, rl.SHADER_UNIFORM_VEC2)
                 rl.draw_model(self.bulb_model, V3(0,0,0), 1., rl.Color(255,215,140,int(255*min(1.,dark*1.5))))

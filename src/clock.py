@@ -22,16 +22,17 @@ class GameClock:
     SECONDS_PER_HOUR = 55.0                      # a whole day is 22 real minutes
 
     def __init__(self, hour=17.0):
+        self.day = 0
         self.hour = hour % 24.0
         self.speed = 1.0
         self.minutes = 0.0                       # in-game minutes since the start (never wraps): ages decals
 
     def update(self, dt):
-        self.hour = (self.hour + dt * self.speed / self.SECONDS_PER_HOUR) % 24.0
-        self.minutes += dt * self.speed / self.SECONDS_PER_HOUR * 60.0
+        self.shift(dt * self.speed / self.SECONDS_PER_HOUR)
 
     def shift(self, hours):
-        self.hour = (self.hour + hours) % 24.0
+        days, self.hour = divmod(self.hour + hours, 24.0)
+        self.day += int(days)
         self.minutes += hours * 60.0
 
     @property

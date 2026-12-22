@@ -335,7 +335,9 @@ class Night:
         import sunshadow
         hour_ = getattr(getattr(sim, "clock", None), "hour", 13.0)
         self._hour = hour_
-        automatic = sunshadow.automatic_headlights(hour_)
+        day = getattr(sim.clock, "day", 0)
+        def automatic(car):
+            return sunshadow.automatic_headlights(hour_, car, day)
         tr, tg, tb = sunshadow.sun_city_tint(hour_, dark)
         if dark > 0.02 or min(tr, tg, tb) < 0.992:
             tint = _col(tr * 255.0, tg * 255.0, tb * 255.0, 255)
@@ -347,7 +349,7 @@ class Night:
             for p_ in (sim.peds.list if self.detail >= 1 else ()):         # NPC cyclists / mopeds / scooters: one lamp, one tail light
                 if p_.mode == "walk" and p_.arch in vehicles.JACK_KIND and self._vis(cam, rect, p_.x, p_.y):
                     self._vel = (0.0, 0.0)
-                    self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz)
+                    self._lights(cam, p_.x, p_.y, p_.h, vehicles.JACK_KIND[p_.arch], ppm, dark, False, base_gy=p_.gz, headlights=automatic(p_))
             tx_, tz_ = q.x, q.z
             seen_ = [c for c in (sim.traffic.cars if self.detail >= 1 else ()) if self._vis(cam, rect, c.x, c.y)
                      and (not street or frustum is None or (c.x-tx_)**2 + (c.y-tz_)**2 <= BEAM_MAX2
@@ -372,7 +374,7 @@ class Night:
                     st[0] = st[1]
                 self._vel = (c.v * math.cos(c.h), c.v * math.sin(c.h))
                 self._lights(cam, c.x, c.y, c.h, c.kind, ppm, dark, st[0], c.trh, d2_ > FAR_LIGHT2,
-                             c.v < -0.2, base_gy=c.gz, headlights=automatic, draw_beam=(not mirror and d2_ <= BEAM_MAX2))
+                             c.v < -0.2, base_gy=c.gz, headlights=automatic(c), draw_beam=(not mirror and d2_ <= BEAM_MAX2))
             for b in sim.bodies:
                 is_own = b is self.own
                 if (is_own or self._vis(cam, rect, b.x, b.y)) and b.alive and not b.empty and not b.exploded:
@@ -382,7 +384,7 @@ class Night:
                     d2_ = (b.x - tx_) ** 2 + (b.y - tz_) ** 2
                     self._vel = (b.vx, b.vy)
                     self._lights(cam, b.x, b.y, b.h, b.kind, ppm, dark, b.braking, b.trh, reversing=reversing,
-                                 base_gy=b.az, headlights=vehicles.headlights(b, automatic),
+                                 base_gy=b.az, headlights=vehicles.headlights(b, automatic(b)),
                                  hero_sim=sim if (b is hero_car and not mirror) else None,
                                  hero_body=b if (b is hero_car and not mirror) else None,
                                  skip_glows=is_own, draw_beam=(not mirror and (b is hero_car or d2_ <= BEAM_MAX2)))
@@ -498,7 +500,7 @@ class Night:
         cand = []
         for cx in range(int((fx_ - 90) // CELL), int((fx_ + 90) // CELL) + 1):
             for cy in range(int((fz_ - 90) // CELL), int((fz_ + 90) // CELL) + 1):
-                for x, y, base in self.cells.get((cx, cy), ()):
+                for x, y, base in self.cells.get((cx, cy), ()) if self._street_on else ():
                     d2 = (x - fx_) ** 2 + (y - fz_) ** 2
                     if d2 < 8100.0:
                         cand.append((d2, x, y, base))
@@ -540,7 +542,9 @@ class Night:
         if self.__dict__.get("_lg_arr") is None:
             self._prepare_lamps()
         # 10-15 ms: built on the grid thread while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
-        self._lg_job = _GRID_THREAD.submit(lampgrid.build, self._lg_arr[0], self._lg_arr[1], fx, fz, self._lg_arr[2]), (fx, fz)
+        start = 0 if self._street_on else self._bulb_count
+        pos, reach, weights = self._lg_arr
+        self._lg_job = _GRID_THREAD.submit(lampgrid.build, pos[start:], reach[start:], fx, fz, weights[start:]), (fx, fz)
 
     def _prepare_lamps(self):
         boards = getattr(self.w, "billboards", None)
@@ -618,6 +622,14 @@ class Night:
         self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0
         if getattr(self,"_pending_beams",None):
             self._align_beams(sim)
+        import sunshadow
+        self._hour = sim.clock.hour
+        lamps = sunshadow.street_lights(self._hour, sim.clock.day)
+        if lamps != getattr(self, "_street_on", None):
+            self._street_on = lamps
+            self.active = False
+            self._lg_c = self._lg_job = None
+            gl3d.set_lamp_grid(None, None, None, 1.)
         self._shader_lamps(cam, dark, street)
         if dark <= 0.02 or self.st is None:
             self.active = False
@@ -633,9 +645,10 @@ class Night:
         self._lm_pos = (cam.target.x, cam.target.z)
         self.active = False
         lm.begin(cam, rect, street)
-        if street and renderer_v2.ENABLED and getattr(self, "_bulb_count", 0):
+        lm.street_on = lamps
+        if lamps and street and renderer_v2.ENABLED and getattr(self, "_bulb_count", 0):
             lm.street_bulbs(self._lg_arr[0][:self._bulb_count])
-        else:
+        elif lamps:
             bulb_r = 360.0 if street else lm.span * 0.5 + 30.0
             bulb_r2 = bulb_r * bulb_r
             bx0, bz0 = cam.target.x, cam.target.z
