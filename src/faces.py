@@ -132,7 +132,7 @@ class _Face:
                 self.quirk = None
                 self.next_quirk = r.uniform(4.0, 9.0)
         elif self.next_quirk <= 0 and not busy:
-            self.quirk = (r.choice(("yawn", "wink", "grin", "tongue", "cross", "brows", "whistle", "sleepy", "sneeze", "stare", "chew", "bigeyes")), r.uniform(1.4, 2.6))
+            self.quirk = (r.choice(("wink", "grin", "cross", "brows", "sleepy", "sneeze", "stare", "bigeyes")), r.uniform(1.4, 2.6))
             self.qt = 0.0
         # ---- targets
         T = dict(PARAMS)
@@ -144,40 +144,32 @@ class _Face:
         self.mood = "idle"
         qn, qt = (self.quirk[0], self.qt / self.quirk[1]) if self.quirk else (None, 0.0)
         env = math.sin(math.pi * _clip(qt))
-        if qn == "yawn":
-            T["jaw"], T["eye"], T["pitch"], T["brow"], T["sy"] = env, 1 - .85 * env, -.25 * env, .8 * env, 1 + .05 * env
-        elif qn == "wink":
+        if qn == "wink":
             T["brow_r"], T["smile"] = .8 * env, .7 * env
             if env > .5:
                 T["eye"] = 1.0
             T["roll"] = .1 * env
         elif qn == "grin":
-            T["smile"], T["jaw"], T["brow"], T["sx"] = 1.0 * env, .18 * env, .5 * env, 1 + .06 * env
-        elif qn == "tongue":
-            T["tongue"], T["jaw"], T["cross"], T["roll"], T["smile"] = env, .3 * env, .9 * env, .18 * math.sin(self.t * 6) * env, .6 * env
+            T["smile"], T["brow"], T["sx"] = 1.0 * env, .5 * env, 1 + .06 * env
         elif qn == "cross":
             T["cross"], T["bulge"], T["dizzy_x"] = env, 1 + .15 * env, 0.0
             T["smile"], T["roll"] = .5 * env, -.12 * env
         elif qn == "brows":
             w = math.sin(self.t * 16)
             T["brow_l"], T["brow_r"], T["smile"] = .9 * env * (w > 0), .9 * env * (w <= 0), .8 * env
-        elif qn == "whistle":
-            T["jaw"], T["smile"], T["roll"], T["gy"] = .16 * env, -.7 * env, .1 * math.sin(self.t * 5) * env, .4 * env
         elif qn == "sleepy":
-            T["eye"], T["pitch"], T["roll"], T["jaw"] = .18 + .8 * (1 - env), .3 * env + .1 * math.sin(self.t * 3) * env, .12 * env, .08 * env
+            T["eye"], T["pitch"], T["roll"] = .18 + .8 * (1 - env), .3 * env + .1 * math.sin(self.t * 3) * env, .12 * env
             T["worry"] = .4 * env
         elif qn == "sneeze":
             a = _clip(qt * 1.25)
             if a < .6:
-                T["pitch"], T["jaw"], T["eye"], T["sy"] = -.35 * a / .6, .5 * a / .6, 1 - .3 * a, 1.04
+                T["pitch"], T["eye"], T["sy"] = -.35 * a / .6, 1 - .3 * a, 1.04
             else:
                 k = (a - .6) / .4
-                T["pitch"], T["eye"], T["jaw"], T["sy"], T["tx"] = .4 * (1 - k), .04, .9 * (1 - k * .5), .94, math.sin(self.t * 60) * .01
+                T["pitch"], T["eye"], T["sy"], T["tx"] = .4 * (1 - k), .04, .94, math.sin(self.t * 60) * .01
         elif qn == "stare":
             T["bulge"], T["eye"], T["gx"], T["gy"], T["yaw"], T["pitch"] = 1.12, 1.0, 0.0, 0.0, 0.0, 0.0
             T["worry"] = .35 * env
-        elif qn == "chew":
-            T["jaw"], T["smile"] = .2 + .2 * math.sin(self.t * 12), .2
         elif qn == "bigeyes":
             T["bulge"], T["brow"], T["sx"], T["sy"] = 1 + .3 * env, 1.0 * env, 1 + .05 * env, 1 + .05 * env
         if qn:
@@ -194,58 +186,55 @@ class _Face:
             T["brow"] = max(T["brow"], .3 * fast + .5 * crazy)
             T["tx"] += math.sin(self.t * 40) * .004 * fast
             T["smile"] = max(T["smile"], .25 + .75 * crazy)
-            T["jaw"] = max(T["jaw"], .1 * fast + .4 * crazy * (.5 + .5 * math.sin(self.t * 9)))
             T["sx"], T["sy"] = 1 + .05 * crazy, 1 - .03 * crazy
             if crazy > .35:
                 T["cross"] = 0.0
                 T["gx"] = math.sin(self.t * 9) * .6 * crazy
                 T["brow_l"] = max(T["brow_l"], .5 * crazy * (math.sin(self.t * 7) > 0))
-                T["tongue"] = .5 * crazy * (math.sin(self.t * 5) > .3)
                 self.mood = "crazy"
             elif fast > .4:
                 self.mood = "fast"
-            if self.dec > 22 and self.spd > 6:                      # hard braking: head thrown forward, eyes and mouth round
-                T["jaw"], T["bulge"], T["pitch"], T["brow"], T["smile"] = .7, 1.35, .45, 1.0, -.6
+            if self.dec > 22 and self.spd > 6:                      # hard braking: head thrown forward, eyes wide
+                T["bulge"], T["pitch"], T["brow"], T["smile"] = 1.35, .45, 1.0, -.6
                 self.mood = "brake"
         # ---- fighting
         if foot and ev["fight"] > 0 and not dead:
             f = _clip(ev["fight"] / 1.5)
-            T["angry"], T["brow"], T["smile"], T["jaw"], T["eye"] = 1.0 * f, -.3 * f, -.6 * f, max(T["jaw"], .22 * f), 1 - .25 * f
+            T["angry"], T["brow"], T["smile"], T["eye"] = 1.0 * f, -.3 * f, -.6 * f, 1 - .25 * f
             T["tx"] = math.sin(self.t * 45) * .005 * f
             T["gx"], T["gy"] = 0.0, 0.0
             T["yaw"] = T["pitch"] = 0.0
             self.mood = "fight"
-            if ev["punch"] > 0:                                          # punch: head lunges, mouth roars
+            if ev["punch"] > 0:                                          # punch: head lunges
                 k = _clip(ev["punch"] / .4)
-                T["pitch"], T["jaw"], T["sx"], T["sy"], T["ty"] = .3 * k, .9 * k, 1 + .1 * k, 1 - .06 * k, -.01 * k
+                T["pitch"], T["sx"], T["sy"], T["ty"] = .3 * k, 1 + .1 * k, 1 - .06 * k, -.01 * k
         if ev["hit"] > 0 and not dead:                                   # hit: recoil, squash, eyes squeezed, stars when it was hard
             k = _clip(ev["hit"] / .7)
-            T["pitch"], T["roll"], T["eye"], T["jaw"], T["sx"], T["sy"] = -.45 * k, .35 * k * (1 if int(self.t * 9) % 2 else -1), .08, .6 * k, 1 + .15 * k, 1 - .12 * k
+            T["pitch"], T["roll"], T["eye"], T["sx"], T["sy"] = -.45 * k, .35 * k * (1 if int(self.t * 9) % 2 else -1), .08, 1 + .15 * k, 1 - .12 * k
             T["brow"], T["smile"], T["worry"], T["angry"] = 0.0, -1.0, 1.0, 0.0
             T["tx"] = .03 * k * math.sin(self.t * 50)
             self.mood = "hit"
-        if ev["crash"] > 0 and not dead:                                 # crash: dazed, eyes spinning, head wobbles, tongue out
+        if ev["crash"] > 0 and not dead:                                 # crash: dazed, eyes spinning, head wobbles
             k = _clip(ev["crash"] / 2.2)
             ph = self.t * 8
             T["dizzy_x"], T["dizzy_y"], T["cross"] = math.cos(ph) * k, math.sin(ph) * k, .0
             T["eye"], T["bulge"] = 1.0, 1.2
             T["roll"], T["pitch"] = .3 * math.sin(self.t * 5) * k, .2 * math.sin(self.t * 3 + 1) * k
-            T["jaw"], T["tongue"], T["smile"], T["worry"] = .35 * k, k, -.4, .7 * k
+            T["smile"], T["worry"] = -.4, .7 * k
             T["sx"], T["sy"] = 1 + .12 * math.sin(self.t * 14) * k, 1 - .1 * math.sin(self.t * 14) * k
             self.mood = "crash"
         if ev["cash"] > 0 and not dead:
             k = _clip(ev["cash"] / 1.7)
-            T["smile"], T["jaw"], T["brow"], T["bulge"], T["sy"], T["roll"] = 1.0, .45 * (.5 + .5 * math.sin(self.t * 14)), 1.0, 1.15, 1 + .06 * math.sin(self.t * 14) * k, .1 * math.sin(self.t * 8)
+            T["smile"], T["brow"], T["bulge"], T["sy"], T["roll"] = 1.0, 1.0, 1.15, 1 + .06 * math.sin(self.t * 14) * k, .1 * math.sin(self.t * 8)
             self.mood = "cash"
         if hp < 30 and not dead and ev["crash"] <= 0 and ev["hit"] <= 0:                         # almost dead: scared, trembling
             T["worry"], T["brow"], T["smile"], T["bulge"], T["eye"] = 1.0, .6, -.8, 1.2, 1.0
             T["tx"] = math.sin(self.t * 33) * .004
-            T["jaw"] = max(T["jaw"], .15 + .1 * math.sin(self.t * 21))
             self.mood = "scared"
-        # ---- speaking overrides the mouth, and the head turns towards the speaker
+        # ---- only speaking opens the mouth, and the head turns towards the speaker
         if sp > .02:
             wide = self.vowel
-            T["jaw"] = max(T["jaw"] * (1 - sp), m * (.5 + .5 * (1 - abs(wide))) * 1.1) if sp > .5 else T["jaw"]
+            T["jaw"] = m * (.5 + .5 * (1 - abs(wide))) * 1.1
             T["smile"] = T["smile"] * (1 - sp) + sp * (wide * .5 + .1)
             T["brow"] = max(T["brow"], sp * m * .9)
             T["bulge"] = max(T["bulge"], 1 + .25 * sp * _clip(m - .5, 0, 1))
@@ -261,7 +250,7 @@ class _Face:
             if self.mood in ("idle",) or (self.quirk and qn):
                 self.mood = "talk"
         if dead:
-            T.update({"eye": .04, "jaw": .25, "tongue": 1.0, "smile": -.8, "roll": .22, "pitch": .25, "worry": .6, "bulge": 1.0, "cross": 0.0,
+            T.update({"eye": .04, "jaw": 0.0, "smile": -.8, "roll": .22, "pitch": .25, "worry": .6, "bulge": 1.0, "cross": 0.0,
                       "dizzy_x": 0.0, "dizzy_y": 0.0, "gx": 0.0, "gy": 0.0, "tx": 0.0, "yaw": 0.0, "brow": 0.0})
             self.mood = "dead"
         # blink overlay (not while the lid state is forced by a mood)
@@ -364,12 +353,6 @@ def _props(f, head, x, y, S, color):
         for k in range(3):
             ph = (t * .8 + k / 3) % 1
             font.draw_text("z", int(x + S * (.7 + ph * .18)), int(y + S * (.3 - ph * .3)), int(S * (.14 + .1 * ph)), rl.Color(210, 225, 255, int(255 * (1 - ph))), bold=True)
-    if m == "whistle":
-        for k in range(2):
-            ph = (t * 1.2 + k / 2) % 1
-            px, py = x + S * (.62 + ph * .3), y + S * (.62 - ph * .35)
-            rl.draw_circle(int(px), int(py), S * .035, rl.Color(240, 240, 255, int(255 * (1 - ph))))
-            rl.draw_line_ex(rl.Vector2(px + S * .03, py), rl.Vector2(px + S * .03, py - S * .12), 2, rl.Color(240, 240, 255, int(255 * (1 - ph))))
     if m in ("fast", "crazy"):                                               # speed lines
         for k in range(5):
             ph = (t * (3 + k * .4) + k * .37) % 1
@@ -540,6 +523,8 @@ def draw(sim, cam, sw, sh, cfg, dt, phase=None):
         f = _state.get(key)
         if f is None:
             f = _state[key] = _Face(key + 2)
+        if key == -1 and getattr(sim, "hero_voice", 0.0) > 0:  # the hero's own line, spoken by the game
+            q = dict(q, talk=True, lvl=max(sim.hero_voice, q.get("lvl", 0.0)))
         talk = bool(q.get("talk"))
         bearing = _bearing(sim, cam, q, sw, sh) if talk and key != -1 else None
         if phase != "blit":

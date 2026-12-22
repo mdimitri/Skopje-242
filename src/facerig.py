@@ -134,13 +134,7 @@ class Head:
         self.jawk[stache] = 0
         self.own_mouth = None
         if own:                                                  # a real mouth: the chin and lower lip slide down from the mouth line, the corners stretch
-            lips = mat == "Lips"
-            wide = float(ax[lips].max())
-            soft = .010 + .05 * np.clip(ax / wide, 0, 1) ** 2
-            t = np.clip((.076 + soft * .5 - y) / soft, 0, 1)
-            f = np.clip((z + .02) / .08, 0, 1)
-            self.jawk = t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(mat, ("Nose", "Hair", "Frame", "Gold", "Pearl", "Metal", "EyeWhite", "Iris", "Pupil"))
-            self.own_mouth = 0. if "Mouth" in mat else wide      # 0: sculpted open, nothing to paint
+            self.jawk, self.own_mouth = heromesh.jaw_weight(p, mat)
         band = np.clip(1 - np.abs(y - .075) / .035, 0, 1) * np.clip((z - .07) / .05, 0, 1)
         self.band = band
         self.eye_y = float(y[self.eye].mean()) if len(self.eye) else .17
@@ -180,7 +174,7 @@ class Head:
         c = C0[:n_hh].copy()
         jaw, smile = g("jaw", 0.0), g("smile", 0.0)
         if self.own_mouth is not None:
-            p[:, 1] -= self.jawk * jaw * .05
+            p[:, 1] -= self.jawk * jaw * heromesh.JAW_DROP
         elif jaw > .002:                                         # lower face swings down around the jaw hinge
             a = self.jawk * (jaw * .40)
             ca_, sa_ = np.cos(a), np.sin(a)
@@ -241,10 +235,7 @@ class Head:
                  (self.U[1], (0, .064 - jaw * .030 - tg_(g) * .012, .152 + tg_(g) * .05), (.014, .006 + .004 * tg_(g), .020 + .05 * tg_(g)), 0, self.n_tongue),
                  (self.U[2], (0, .088 + .003, .160), (.017 * wide, .004, .014 if jaw > .12 else .001), 0, self.n_teeth))
         if self.own_mouth is not None:
-            w, o = self.own_mouth, jaw > .06 and self.own_mouth > 0
-            parts = ((self.U[0], (0, .076 - jaw * .025, .148), (w * (.5 + .2 * jaw), .026 * jaw, .018) if o else (0, 0, 0), 0, self.n_cav),
-                     (self.U[1], (0, .076 - jaw * .042 - tg_(g) * .012, .152 + tg_(g) * .02), (w * .32, .006 + .004 * tg_(g), .016 + .02 * tg_(g)) if o else (0, 0, 0), 0, self.n_tongue),
-                     (self.U[2], (0, .073, .158), (w * .42, .005, .010) if jaw > .2 and o else (0, 0, 0), 0, self.n_teeth))
+            parts = [(u, ctr, rad, 0, len(u)) for u, (ctr, rad) in zip(self.U, heromesh.mouth_inside(self.own_mouth, jaw, tg_(g)))]
         off = b
         for unit, ctr, rad, _, cnt in parts:
             q = unit * np.array(rad, np.float32) + np.array(ctr, np.float32)

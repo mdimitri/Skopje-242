@@ -3083,8 +3083,9 @@ def main():
             key, pcm, sr_ = res
             vol_, prio_, _t, gain_ = pend_say.pop(key, (0.0, False, 0.0, 1.0))
             if vol_ > 0 and (prio_ or not aud.speaking()):      # stale or overlapping lines are dropped
-                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_)
+                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_, own=key[1] == hero_who())
         aud.reap()
+        sim.hero_voice = aud.own_level(time.perf_counter())      # moves the hero's mouth
         ph_ = sim.clock.phase()
         if ph_ != last_phase:
             if last_phase is not None:

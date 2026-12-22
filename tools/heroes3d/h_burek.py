@@ -16,8 +16,8 @@ def head():
     nose = U(.09, ell((0, -.04, 1.00), (.255, .22, .27)), ell((.21, -.09, .82), (.14, .12, .16)), cap((0, .28, .60), (0, .08, .84), .10, .16))
     out.append(solid(P(nose), (0, .72, .08), (.07, .86, .24), 56, 150, 'Nose', 'head', uv='head', boost=1.3))
     # one-sided smirk
-    for y, r in ((-.365, .036), (-.435, .046)):
-        half_ = on_face(base, [(0, y, r), (.15, y + .012, r * .95), (.35, -.29 if y > -.4 else -.32, r * .35)], .025); full = sym_path(half_)
+    for y, r in ((-.372, .036), (-.426, .046)):
+        half_ = on_face(base, [(0, y, r), (.15, y + .012, r * .95), (.35, -.29 if y > -.4 else -.315, r * .35)], .025); full = sym_path(half_)
         full = [(x, yy + (.055 * max(0, x) / .33 - .02 * max(0, -x) / .33), z, q) for x, yy, z, q in full]; out.append(H(tube(full, 5, 'Lips', 'head', flat=.8, up=(0, 1, 0), boost=1.3)))
     out += ears(hc, hs, (.70, -.02, -.10), .44, (0, -30, 8))
     z = lambda x, y: zsurf(base, x, y)

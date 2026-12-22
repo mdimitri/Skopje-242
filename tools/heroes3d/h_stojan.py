@@ -2,7 +2,7 @@ from common import *
 from body import *
 import body as B
 NAME = 'stojan'
-MATS = dict(Skin='e0a070', Nose=('e0906a', .55), Hair='35241b', Brows='2c1d16', EyeWhite=('f4efe6', .25), Iris=('5a3a22', .2), Pupil=('0c0a0a', .15), Lips='c96a55', Teeth=('f3ead6', .3), Mouth='4a1512',
+MATS = dict(Skin='e0a070', Nose=('e0906a', .55), Hair='35241b', Brows='2c1d16', EyeWhite=('f4efe6', .25), Iris=('5a3a22', .2), Pupil=('0c0a0a', .15), Lips='c96a55', Mouth='4a1512',
             Shirt='d8cdb8', Jacket='b3283a', Vest='2f4164', Jeans='2f5a86', Belt=('2c2420', .5), Metal=('c9a24a', .3, 1.), Pocket='efe8da', Shoe='4a2f22', Sole='e6dcc6', Sock='e3d3a8',
             Pack='5c4a2c', PackPad='262d40', Strap='3a2f20', Hat=('d2263a', .45), HatTrim=('f0b733', .4), Paper='e9dcb8', Snack=('dd8a26', .5))
 S = 1.62           # metres for one sculpt unit
@@ -22,9 +22,9 @@ def head():
     nose = U(.10, ell((0, -.17, 1.06), (.345, .315, .41)), ell((.23, -.20, .78), (.16, .14, .18)), cap((0, .22, .58), (0, -.02, .82), .10, .19))
     out.append(solid(P(nose), (0, .73, .08), (.10, .91, .32), 56, 170, 'Nose', 'head', uv='head', boost=1.3))
     def H(p): return p.moved(hc, hs)
-    up = sym_path(on_face(base, [(0, -.50, .040), (.13, -.485, .042), (.27, -.43, .036), (.40, -.33, .014)], .02)); lo = sym_path(on_face(base, [(0, -.64, .055), (.13, -.615, .052), (.27, -.52, .040), (.39, -.35, .014)], .03))
+    # a wide closed smile (the game opens it when he speaks)
+    up = sym_path(on_face(base, [(0, -.535, .042), (.13, -.515, .042), (.27, -.445, .034), (.40, -.335, .012)], .02)); lo = sym_path(on_face(base, [(0, -.618, .055), (.13, -.595, .050), (.27, -.505, .036), (.39, -.350, .012)], .025))
     out += [H(tube(q, 5, 'Lips', 'head', flat=.8, up=(0, 1, 0))) for q in (up, lo)]
-    out.append(H(sheet([[(x, y, z - .015) for x, y, z, _ in q[1:-1]] for q in (lo, up)], 'Teeth', thick=0, bone='head', flip=True)))
     out += ears(hc, hs, (.69, -.06, -.08), .38, (0, -30, 8))
     ex = (.255, .245, .58)
     for s in (1, -1):

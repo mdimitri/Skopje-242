@@ -92,6 +92,12 @@ def hero_arch(arch):
     return 100 + (arch - 100) % len(characters.LIKOVI)
 
 
+def own_model(arch):
+    """Id of a hero that has its own model (heromesh), else None."""
+    key = _CAST[DESIGNS[arch]][0] if arch >= 100 else None
+    return key if key in heromesh.HAND else None
+
+
 GAIT_STEPS = 16
 WALK_BASE = 200          # 200..215: 16-step walk (no umbrella)
 RUN_BASE = 220           # 220..235: 16-step run (no umbrella)

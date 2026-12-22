@@ -1,6 +1,6 @@
 from common import *
 NAME = 'maca'
-MATS = dict(Skin='e59a68', Lips=('cf3f66', .3), Hair='ecc558', HairRoots='2a1c18', Brows='3a241a', EyeWhite=('f4efe6', .25), Iris=('6f7d4a', .2), Pupil=('0c0a0a', .15), EyeShadow='a99bb0', Lashes='140f12', Teeth=('f7f0e4', .3), Mouth='4a1015', Tongue='c4525c',
+MATS = dict(Skin='e59a68', Lips=('cf3f66', .3), Hair='ecc558', HairRoots='2a1c18', Brows='3a241a', EyeWhite=('f4efe6', .25), Iris=('6f7d4a', .2), Pupil=('0c0a0a', .15), EyeShadow='a99bb0', Lashes='140f12',
             Dress=('c23372', .32), Shoe=('d23a80', .25), Gold=('d9a93a', .3, 1.), Gem=('e8e4e0', .2), Nails=('e08a9a', .3), MicMetal=('6a6c70', .4, .8), MicBody=('17171a', .4))
 S = 1.60
 sk = Skel((0, .455, 0), (0, .505, 0), (0, .705, 0), (.047, .425, 0), (.052, .300, .004), (.054, .140, -.010), (.076, .640, -.004), .135, .115, 48)
@@ -12,20 +12,11 @@ def head():
     base = U(.18, ell((0, .30, -.10), (.62, .66, .70)), ell((0, -.24, .10), (.66, .56, .56)), ell((0, -.74, .28), (.28, .22, .24)), ell((.40, -.18, .38), (.24, .24, .22)), cap((0, .45, .48), (.34, .42, .38), .12, .10))
     base = D(.10, base, ell((.27, .26, .74), (.18, .15, .16)))
     base = U(.06, base, cap((0, .28, .56), (0, .08, .70), .07, .09), ell((0, .05, .76), (.125, .10, .13)), ell((.10, .02, .68), (.07, .06, .08)))
-    face = base; base = D(.03, base, ell((0, -.36, .74), (.235, .275, .24)))
     out = [solid(P(base), (0, .65, -.14), (.14, 1.02, .20), 110, 480, 'Skin', 'head', uv='head', boost=1.35)]
-    base = face
-    cy, rx, ry = -.36, .285, .33
-    path = []
-    for k in range(12):
-        t = math.tau * k / 12; x, y = rx * math.cos(t), cy + ry * math.sin(t) - .05 * (abs(math.cos(t)) < .1 and math.sin(t) > 0)
-        path.append((x, y, zsurf(base, x, y) + .045, .108 if math.sin(t) < 0 else .092 if abs(math.cos(t)) < .9 else .07))
-    out.append(H(tube(path, 6, 'Lips', 'head', closed=True, up=(0, 0, 1), boost=1.3)))
-    zc = [zsurf(base, 0, cy)] ; m = [(0, cy, zc[0] - .10)] + [(p[0] * .95, (p[1] - cy) * .95 + cy, zsurf(base, p[0] * .95, (p[1] - cy) * .95 + cy) + .012) for p in path]
-    out.append(H(Part(m, [(0, 1 + k, 1 + (k + 1) % 12) for k in range(12)], 'Mouth', 'head')))
     z = lambda x, y: zsurf(base, x, y)
-    out.append(H(sheet([[(x, y, z(x, y) + .055) for x in np.linspace(-.17, .17, 5)] for y in (cy + ry - .17, cy + ry - .03)], 'Teeth', thick=0, bone='head', flip=True)))
-    out.append(H(sheet([[(x, cy - ry + .06 + a * (1 - 9 * x * x), z(x, cy - .2) + b) for x in (-.17, -.08, .08, .17)] for a, b in ((0, .07), (.17, .05))], 'Tongue', thick=0, bone='head', flip=True)))
+    # big glossy closed lips (the game opens them when she speaks)
+    for q in ([(0, -.335, .046), (.07, -.312, .052), (.17, -.335, .044), (.30, -.392, .012)], [(0, -.420, .060), (.10, -.415, .058), (.20, -.402, .042), (.30, -.393, .012)]):
+        out.append(H(tube(sym_path(on_face(base, q, .025)), 6, 'Lips', 'head', flat=.85, up=(0, 1, 0), boost=1.3)))
     for s in (1, -1):
         e = (s * .275, .26, .545)
         out.append(H(eye(e, .185, (4, s * 6), ir=.45, pr=.22))); out.append(H(lid(e, .185, 20, s * -8, 'EyeShadow', yaw=s * 8, lash='Lashes', th=1.14))); out.append(H(lid(e, .185, 34, s * 4, upper=False, yaw=s * 8)))

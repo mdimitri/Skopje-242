@@ -31,6 +31,13 @@ FILL_LIGHT = np.array((.62, .32, -.62)) / np.linalg.norm((.62, .32, -.62))
 # Atlas swatch per material (characterart.atlas); everything else is smooth.
 SWATCH = {'Skin': 7, 'Nose': 7, 'Hair': 6, 'HairSides': 6, 'HairRoots': 6, 'Dress': 5}
 SWATCH_GAIN = {5: 1.05, 6: 1.08}         # these swatches are darker than plain: keep the model's own colour
+# The live part of the face, in the units of the talking face window (facerig): the mouth line sits at FACE_MOUTH.
+FACE_MOUTH = np.array((0., .076, .150))
+JAW_DROP = .05                       # how far a wide open mouth pulls the chin down
+EYES = ('EyeWhite', 'Iris', 'Pupil')
+JAW_STILL = ('Nose', 'Hair', 'Frame', 'Gold', 'Pearl', 'Metal') + EYES      # never pulled down with the chin
+CAVITY, TONGUE, TEETH = (92, 16, 28), (205, 84, 96), (240, 236, 224)
+EYE_YAW, EYE_PITCH = math.radians(27), math.radians(16)      # how far the eyes turn in the head
 
 
 def _unit(v):
@@ -56,6 +63,39 @@ def _glb(path):
         width = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}[a['type']]
         return np.frombuffer(blob, kind, a['count'] * width, view.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, width)
     return doc, read
+
+
+def ellipsoid(rings, segs):
+    """Triangle corners of a unit sphere (also its normals)."""
+    a, b = np.meshgrid(np.linspace(-math.pi / 2, math.pi / 2, rings + 1), np.linspace(0, math.tau, segs + 1), indexing='ij')
+    q = np.stack((np.cos(a) * np.sin(b), np.sin(a), np.cos(a) * np.cos(b)), axis=-1)
+    return np.stack((q[:-1, :-1], q[1:, 1:], q[1:, :-1], q[:-1, :-1], q[:-1, 1:], q[1:, 1:]), axis=2).reshape(-1, 3).astype(np.float32)
+
+
+def jaw_weight(p, material):
+    """How much of the jaw's drop each point p (face units) follows: the chin and lower lip slide down from the mouth line, the
+    corners stretch. -> weights, half width of the mouth"""
+    ax, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
+    wide = float(ax[material == 'Lips'].max())
+    soft = .010 + .05 * np.clip(ax / wide, 0, 1) ** 2
+    t = np.clip((FACE_MOUTH[1] + soft * .5 - y) / soft, 0, 1)
+    f = np.clip((z + .02) / .08, 0, 1)
+    return t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(material, JAW_STILL), wide
+
+
+def mouth_inside(wide, jaw, tongue=0.):
+    """(centre, radii) of the cavity, tongue and teeth, which show between the lips of an open mouth; face units."""
+    none = (0., 0., 0.)
+    if jaw <= .06:
+        return ((FACE_MOUTH, none),) * 3
+    return (((0, .076 - jaw * .025, .144), (wide * (.5 + .2 * jaw), .026 * jaw, .014)),
+            ((0, .076 - jaw * .042 - tongue * .012, .147 + tongue * .02), (wide * .32, .006 + .004 * tongue, .014 + .02 * tongue)),
+            ((0, .073, .151), (wide * .42, .005, .010) if jaw > .2 else none))
+
+
+INSIDE = [ellipsoid(4, 8), ellipsoid(3, 6), ellipsoid(2, 6)]           # cavity, tongue, teeth of the models on the street
+INSIDE_N = np.concatenate(INSIDE)
+INSIDE_RGB = np.concatenate([np.tile(np.array(c) * .95, (len(q), 1)) for q, c in zip(INSIDE, (CAVITY, TONGUE, TEETH))]).astype(np.uint8)
 
 
 class Model:
@@ -93,6 +133,16 @@ class Model:
         faces, prop = np.concatenate(faces), np.concatenate(part)
         self.rgb = np.concatenate(rgb).astype(np.float32)
         uvs = np.concatenate(uvs).astype(np.float32)
+        # The live face: what the eyes and the jaw move, kept as the last triangles so that one upload changes it.
+        names, on_head = np.array(self.materials), self.weight[:, BONE_ID['head']]
+        self.eyes, lips = np.isin(names, EYES), self.pos[names == 'Lips']
+        self.mouth = np.array((0., lips[:, 1].mean(), lips[:, 2].max()))
+        self.face_scale = (.197 - FACE_MOUTH[1]) / float(self.pos[names == 'EyeWhite'][:, 1].mean() - self.mouth[1])
+        self.jaw, self.mouth_wide = jaw_weight((self.pos - self.mouth) * self.face_scale + FACE_MOUTH, names)
+        self.jaw *= on_head
+        order = np.argsort((self.eyes | (self.jaw > 0))[faces.reshape(-1, 3)].any(axis=1), kind='stable')
+        faces, prop = faces.reshape(-1, 3)[order].ravel(), prop.reshape(-1, 3)[order].ravel()
+        self.live = 3 * int((self.eyes | (self.jaw > 0))[faces.reshape(-1, 3)].any(axis=1).sum())
         self.faces = {True: faces[~prop], False: faces}                # hands busy: without what the hero carries
         self.uv = {busy: uvs[f] for busy, f in self.faces.items()}
         used = np.zeros(len(self.pos), bool); used[faces[prop]] = True
@@ -247,10 +297,7 @@ def head(key):
     on_head = (m.weight[tri, BONE_ID['head']] > .5).all(axis=1)
     near = ~on_head & (m.pos[tri, 1].mean(axis=1) > neck[1] - .10) & (m.weight[tri][:, :, [BONE_ID['arm1'], BONE_ID['arm-1']]].max(axis=(1, 2)) < .5)
     ids = np.concatenate((tri[on_head].ravel(), tri[near].ravel()))
-    lips = m.pos[names == 'Lips']
-    mouth = np.array((0., lips[:, 1].mean(), lips[:, 2].max()))
-    k = (.197 - .076) / float(m.pos[names == 'EyeWhite'][:, 1].mean() - mouth[1])
-    return ((m.pos[ids] - mouth) * k + (0., .076, .150)).astype(np.float32), m.nrm[ids].copy(), m.rgb[ids].copy(), names[ids], 3 * int(on_head.sum())
+    return ((m.pos[ids] - m.mouth) * m.face_scale + FACE_MOUTH).astype(np.float32), m.nrm[ids].copy(), m.rgb[ids].copy(), names[ids], 3 * int(on_head.sum())
 
 
 def pose(key, bones, frame, scalar, busy, walk, run):
@@ -389,4 +436,98 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals):
     arrays = (game_space(p).astype(np.float32)[faces], m.uv[busy > 0], rgba[faces])
     if with_normals:
         arrays += (game_space(n, False).astype(np.float32)[faces],)
+    if tier > 1:                                           # the inside of the mouth, folded into a point until LiveFace opens it
+        h, count = BONE_ID['head'], len(INSIDE_N)
+        point = game_space(turn[h] @ m.mouth + move[h])
+        inside = (np.tile(point, (count, 1)), np.tile((.125, .25), (count, 1)), np.column_stack((INSIDE_RGB, np.full(count, 255))))
+        if with_normals:
+            inside += (game_space(INSIDE_N @ turn[h].T, False),)
+        arrays = tuple(np.concatenate((a, b.astype(a.dtype))) for a, b in zip(arrays, inside))
     return arrays, grip
+
+
+class LiveFace:
+    """The eyes and mouth of one built mesh (the last corners of its arrays), moved after the mesh was uploaded."""
+
+    def __init__(self, key, tone, frame, tier, corners):
+        m = self.m = model(key, tier)
+        self.frame, self.shown = frame, (0., 0., 0., 0.)
+        self.ids = m.faces[bool(tone) or not is_free(frame)][-m.live:]
+        self.start = len(corners) - m.live - len(INSIDE_N)
+        self.built = corners[self.start:].astype(np.float32)
+        # where the head went when the mesh was posed: corners that belong to the head alone move with it rigidly
+        rigid = m.weight[self.ids, BONE_ID['head']] > .999
+        a, b = m.pos[self.ids[rigid]].astype(float), self.built[:m.live][rigid].astype(float)
+        self.turn = np.linalg.lstsq(a - a.mean(axis=0), b - b.mean(axis=0), rcond=None)[0].T
+        self.move = b.mean(axis=0) - self.turn @ a.mean(axis=0)
+        self.sides = []                                    # per eye: its corners, their place around the eyeball's centre, resting direction
+        full = model(key, 3)                               # the middle mesh may have lost its small pupils
+        pupils = full.pos[np.array(full.materials) == 'Pupil']
+        for side in (1, -1):
+            at = np.nonzero(m.eyes[self.ids] & (m.pos[self.ids, 0] * side > 0))[0]
+            q = m.pos[self.ids[at]].astype(float)
+            centre = np.linalg.lstsq(np.column_stack((2 * q, np.ones(len(q)))), (q * q).sum(axis=1), rcond=None)[0][:3]
+            self.sides.append((at, q - centre, _unit(pupils[pupils[:, 0] * side > 0].mean(axis=0) - centre)))
+        self.eyes = m.pos[self.ids[m.eyes[self.ids]]].mean(axis=0)
+
+    def corners(self, look):
+        """New corner positions for look = (follow 0..1, target in the mesh's space, jaw 0..1), or None when they already show it."""
+        follow, target, jaw = look
+        yaw = pitch = 0.
+        if self.frame == 2:                                # lying unconscious
+            follow = jaw = 0.
+        if follow > 0:
+            x, y, z = self.turn.T @ (target - self.move) - self.eyes
+            yaw = min(max(math.atan2(x, z), -EYE_YAW), EYE_YAW)
+            pitch = min(max(math.atan2(y, math.hypot(x, z)), -EYE_PITCH), EYE_PITCH)
+        want = (follow, yaw, pitch, jaw)
+        if max(abs(a - b) for a, b in zip(want, self.shown)) < .008 and (any(want) or not any(self.shown)):
+            return None
+        self.shown = want
+        m, move = self.m, np.zeros((self.m.live, 3))
+        move[:, 1] = m.jaw[self.ids] * (-jaw * JAW_DROP / m.face_scale)
+        if follow > 0:
+            for at, q, rest in self.sides:
+                side, up = math.atan2(rest[0], rest[2]), math.asin(rest[1])
+                a, b = side + (yaw - side) * follow, up + (pitch - up) * follow
+                turn = _rot(0, math.degrees(a)) @ _rot(-math.degrees(b)) @ (_rot(0, math.degrees(side)) @ _rot(-math.degrees(up))).T
+                move[at] = q @ turn.T - q
+        out = self.built.copy()
+        out[:m.live] += move @ self.turn.T
+        if jaw > .06:
+            inside = np.concatenate([q * r + np.asarray(c) for q, (c, r) in zip(INSIDE, mouth_inside(m.mouth_wide, jaw))])
+            out[m.live:] = ((inside - FACE_MOUTH) / m.face_scale + m.mouth) @ self.turn.T + self.move
+        return out
+
+
+class Looks:
+    """What the heroes on the street do with their faces: {hero arch: (follow, camera in the hero's own space, jaw)}."""
+
+    def __init__(self):
+        self.state, self.t = {}, None
+
+    def update(self, sim, cam, t):
+        dt = min(.1, max(0., t - self.t)) if self.t is not None else 0.
+        self.t = t
+        view = sim.mp_view or {}
+        level = {p["pid"]: p["lvl"] for p in view.get("players", ()) if p.get("talk")}
+        rows = [(100 + p["lik"], p["x"], p["z"] or sim.w.ground_y(p["x"], p["y"]), p["y"], p["h"], level.get(pid, 0.))
+                for pid, p in getattr(sim, "remote_foot", {}).items()]
+        o = sim.car if sim.mode == "car" else sim.walker
+        if o is not None:                                  # last: the player's own hero wins when somebody else plays the same one
+            me = view.get("me") or {}
+            rows.append((100 + sim.lik, o.x, o.az if o.az is not None else sim.w.ground_y(o.x, o.y), o.y, o.h,
+                         max(getattr(sim, "hero_voice", 0.), me["lvl"] if me.get("talk") else 0.)))
+        out = {}
+        for arch, x, y, z, h, loud in rows:
+            dx, dy, dz, c, s = cam.position.x - x, cam.position.y - y, cam.position.z - z, math.cos(h), math.sin(h)
+            ahead, side = c * dx + s * dz, c * dz - s * dx
+            follow, jaw = self.state.get(arch, (0., 0.))
+            # in front or beside, not behind the head or high above it
+            seen = abs(math.atan2(side, ahead)) < math.radians(105) and dy - 1.5 < 1.7 * math.hypot(dx, dz)
+            follow = min(1., follow + dt * 5) if seen else max(0., follow - dt * 5)
+            goal = min(1., loud * 3.6) * (.45 + .55 * abs(math.sin(t * 9.) * math.sin(t * 5.3 + 1.)) ** .5)
+            jaw += (goal - jaw) * min(1., dt * 24)
+            self.state[arch] = follow, jaw
+            out[arch] = follow, np.array((ahead, dy, side)), jaw if jaw > .02 else 0.
+        return out

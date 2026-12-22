@@ -99,6 +99,26 @@ def test():
         assert np.allclose((bars[0], bars[2]), ((.76, .97, .26), (.76, .97, -.26)), atol=.06), (key, bars)
         swing = characterart.mesh(arch, 0, 64, 0, 3)[1]
         assert np.linalg.norm(np.subtract(swing[0], swing[2])) < .09, (key, swing)      # both fists on the bat
+        # the live face: untouched while silent and unwatched, eyes on the target, the chin drops with the voice
+        for tier, frame in ((3, 12), (2, 12), (3, characterart.RUN_BASE + 3), (3, characterart.GUN2_IDLE)):
+            pos = characterart.mesh(arch, 0, frame, 0, tier)[0][0]
+            face = heromesh.LiveFace(key, 0, frame, tier, pos)
+            names = np.array(face.m.materials)[face.ids]
+            assert np.allclose(face.turn @ face.turn.T, np.eye(3), atol=1e-3), (key, frame)
+            assert face.corners((0., np.zeros(3), 0.)) is None
+            eyes = face.turn @ face.eyes + face.move
+            target = eyes + face.turn @ (.6, .3, 3.)
+            out = face.corners((1., target, 0.))
+            assert np.isfinite(out).all(), (key, tier)
+            for at, q, rest in face.sides if tier == 3 else ():
+                centre = face.turn @ (face.m.pos[face.ids[at[0]]] - q[0]) + face.move
+                gaze = out[at][names[at] == "Pupil"].mean(axis=0) - centre
+                assert heromesh._unit(gaze) @ heromesh._unit(target - eyes) > .999, (key, tier, frame)
+            assert np.allclose(np.delete(out, np.concatenate([e[0] for e in face.sides]), axis=0),
+                               np.delete(face.built, np.concatenate([e[0] for e in face.sides]), axis=0))
+            open_ = face.corners((0., target, 1.))
+            assert ((open_ - face.built)[:face.m.live] @ face.turn[:, 1]).min() < -.8 * heromesh.JAW_DROP / face.m.face_scale, key
+            assert np.allclose(face.corners((0., target, 0.)), face.built), key                       # and closes again
     # Verify umbrella pose differs from non-umbrella pose (left arm raised)
     p_no_umb = characterart.mesh(100, 0, characterart.WALK_BASE, 0, 3)[0][0]
     p_umb = characterart.mesh(100, 0, characterart.UMB_WALK_BASE, 0, 3)[0][0]

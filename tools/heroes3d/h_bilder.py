@@ -16,7 +16,7 @@ def head():
     out = [solid(P(base), (0, .72, -.12), (.125, 1.01, .16), 104, 460, 'Skin', 'head', uv='head', boost=1.4)]
     nose = U(.08, ell((0, -.03, .90), (.19, .165, .20)), ell((.17, -.06, .76), (.11, .10, .13)), cap((0, .26, .62), (0, .06, .80), .10, .13))
     out.append(solid(P(nose), (0, .83, .07), (.055, .93, .17), 50, 120, 'Nose', 'head', uv='head', boost=1.3))
-    for y, r in ((-.315, .052), (-.405, .060)): out.append(H(tube(sym_path(on_face(base, [(0, y, r), (.15, y + .012, r * .95), (.33, -.275, r * .4)], .03)), 5, 'Lips', 'head', flat=.8, up=(0, 1, 0), boost=1.3)))
+    for y, r in ((-.325, .052), (-.393, .060)): out.append(H(tube(sym_path(on_face(base, [(0, y, r), (.15, y + .012, r * .95), (.33, -.275, r * .4)], .03)), 5, 'Lips', 'head', flat=.8, up=(0, 1, 0), boost=1.3)))
     out += ears(hc, hs, (.80, -.06, -.06), .34, (0, -30, 8))
     z = lambda x, y: zsurf(base, x, y)
     for s in (1, -1):

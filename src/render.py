@@ -360,6 +360,7 @@ class Renderer:
         self.frustum = None
         self._hidden_car = None
         self._hero_hands = {}                    # what the heroes with their own model hold (heromesh.hands)
+        self._looks, self._look, self._faces = heromesh.Looks(), {}, {}      # their eyes and mouths: state, this frame's {arch: look}, {vao: LiveFace}
         self.mb = modelpool.Builder()             # new car / person models made on other cores
         self.car_lods = OrderedDict()             # (kind, colour) -> car with its front wheels built in (distant cars: 1 draw, not 3)
         self.car_highs = OrderedDict()            # the same with the "high" mesh: between the full cars and car_lods
@@ -1012,6 +1013,8 @@ class Renderer:
                                               zlib.crc32(np.ascontiguousarray(arrays[1])))
         gl3d.object_detail(model, "character" if tier > 1 else "cloth", key[0] + key[1] * 3)
         visual = model, grip, key[2]
+        if tier > 1 and characterart.own_model(key[0]):
+            self._faces[model.meshes[0].vaoId] = heromesh.LiveFace(characterart.own_model(key[0]), key[1], key[2], tier, arrays[0])
         if tier == 1 and key[1] == key[3] == 0:
             self.ped_models[key] = visual
         else:
@@ -1024,10 +1027,21 @@ class Renderer:
             while self.ped_variant_vertices > 2_000_000:         # limit extra VRAM as the street mixes stages, outfits and poses
                 _, (old, _, _) = self.ped_variants.popitem(last=False)
                 self.ped_variant_vertices -= old.meshes[0].vertexCount
+                self._faces.pop(old.meshes[0].vaoId, None)
                 gl3d.free_model(old)
         return visual
 
     def ped_model(self, arch, tone, frame, skin, tier=1):
+        visual = self._ped_visual(arch, tone, frame, skin, tier)
+        if arch >= 100:                                      # the hero's eyes and mouth, moved in the mesh that is drawn next
+            mesh, look = visual[0].meshes[0], self._look.get(characterart.hero_arch(arch))
+            face = self._faces.get(mesh.vaoId)
+            pos = face.corners(look) if face is not None and look is not None else None
+            if pos is not None:
+                rl.update_mesh_buffer(mesh, 0, rl.ffi.cast("void *", rl.ffi.from_buffer(pos)), pos.nbytes, face.start * 12)
+        return visual
+
+    def _ped_visual(self, arch, tone, frame, skin, tier):
         if arch >= 100:
             arch, skin = characterart.hero_arch(arch), 0
             tone = self._hero_hands.get(arch, 0) if heromesh.is_free(frame) else 0
@@ -1317,6 +1331,8 @@ class Renderer:
                 ind.draw(cam)
                 self.drawn_chunks = self.drawn_meshes = 0
                 self._hero_hands = heromesh.hands(sim)
+                if not mirror:
+                    self._look = self._looks.update(sim, cam, t)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 return
@@ -1430,6 +1446,8 @@ class Renderer:
                             player["gps"].draw3d(rect, t, rl, player["color"])
                     sim.mission_gps.draw3d(rect, t, rl, view["me_color"] if view.get("online") else None)
                 self._hero_hands = heromesh.hands(sim)
+                if not mirror:
+                    self._look = self._looks.update(sim, cam, t)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:

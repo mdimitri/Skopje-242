@@ -500,6 +500,7 @@ class Audio:
         self.snd = {}
         self.mus, self._mplay = {}, set()              # engine layers as seamless looping streams; the ones playing now
         self.dyn = []                                   # (sound, path) for speech clips, unloaded when finished
+        self._own = {}                                  # path -> [start time, loudness curve] of the hero's own lines
         self.master = 0.8
         self.duck = 1.0
         self.bus = {"sfx": 1.0, "ambient": 1.0, "speech": 1.0, "engine": 1.0, "traffic": 0.5}
@@ -943,7 +944,7 @@ class Audio:
     def _speak_loop(self):
         """Worker thread: level, filter and write speech clips off the main thread."""
         while True:
-            seq, pcm, vol, sr, muffle, gain, clear = self._speak_q.get()
+            seq, pcm, vol, sr, muffle, gain, clear, own = self._speak_q.get()
             if seq < self._speak_seq:
                 continue
             try:
@@ -963,13 +964,19 @@ class Audio:
                 if gain != 1.0:
                     x = np.tanh(x * gain)
                 _save(p, x, sr)
+                self._own.pop(p, None)
+                if own:                                      # loudness every 20 ms, the loudest = a wide open mouth
+                    n = sr // 50
+                    env = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(axis=1))
+                    self._own[p] = [None, env * .28 / max(1e-6, float(env.max(initial=0.0)))]
                 self._speak_done.put((seq, p, vol, gain, clear))
             except Exception:  # noqa: BLE001
                 pass
 
-    def speak(self, pcm, vol, sr=SR, muffle=False, gain=1.0, clear=False):
+    def speak(self, pcm, vol, sr=SR, muffle=False, gain=1.0, clear=False, own=False):
         """muffle: someone outside while you sit in a car - low-passed through the car body, quieter.
-        clear: louder, undistorted foreground narration (bypasses zoom/muffle)."""
+        clear: louder, undistorted foreground narration (bypasses zoom/muffle).
+        own: the player's hero is talking (own_level moves the mouth)."""
         if not self.ok or self.muted or self._tmp is None:
             return
         try:
@@ -977,12 +984,23 @@ class Audio:
             if self._speak_worker is None:
                 self._speak_worker = threading.Thread(target=self._speak_loop, daemon=True)
                 self._speak_worker.start()
-            self._speak_q.put((self._speak_seq, pcm, vol, sr, muffle, gain, clear))
+            self._speak_q.put((self._speak_seq, pcm, vol, sr, muffle, gain, clear, own))
         except Exception:  # noqa: BLE001
             pass
 
     def speaking(self):
         return bool(self._speak_worker and (not self._speak_q.empty() or not self._speak_done.empty())) or any(rl.is_sound_playing(s) for s, _p in self.dyn)
+
+    def own_level(self, now):
+        """How loud the hero's own line is right now (0 when the hero is silent), on the scale of voice.level_of."""
+        for s, p in self.dyn:
+            line = self._own.get(p)
+            if line is not None and rl.is_sound_playing(s):
+                if line[0] is None:
+                    line[0] = now
+                i = int((now - line[0]) * 50)
+                return float(line[1][i]) if i < len(line[1]) else 0.0
+        return 0.0
 
     def stop_speech(self):
         """Immediately silence any active or queued speech clip."""

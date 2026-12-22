@@ -15,3 +15,5 @@ One file per hero (`h_<id>.py`): measurements, colours, head sculpt, clothes, pr
 - In the game: `src/heromesh.py` loads the GLB, poses it with the game's frames and solves the hands and feet for the
   hero's own proportions. After exporting a model into `assets/heroes3d/`, run `python lod.py <id>` for the middle and
   far versions; a new hero also needs its hand length in `heromesh.HAND`. Check with `tools/shot_hero_models.py`.
+- Sculpt the mouth closed (`Lips` = an upper and a lower tube that touch). `heromesh.LiveFace` turns the `EyeWhite`, `Iris`
+  and `Pupil` corners toward the camera and opens the mouth while the hero speaks; it needs those four material names.
