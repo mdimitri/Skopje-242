@@ -1,26 +1,26 @@
 {
- "release": "car-models-1",
+ "release": "f7b8ab0119fe990d20a9d3958a176af5db772880",
  "zips": {
   "car-models-01.zip": {
-   "size": 22248970,
-   "sha256": "986725fd987b4a46fcc18dcae2c3397336f8baf5d38968dda3d23e32cad3d3a0",
+   "size": 23019894,
+   "sha256": "ebed6bb0d02c0472a1ce8cf625012747e583a4c25b4adcd4c7c7261a7699bdd4",
    "models": {
-    "001_golf2__volkswagen-golf-ii-hatchback-1983": "497cf87f8f5e43df",
-    "002_kombi__volkswagen-t1-samba-bus-1950": "67da93acf02d1d6e",
-    "003_niva__lada-niva-2121-suv-1977": "129890d0af0af6d8",
-    "004_mb190__mercedes-benz-w201-190-e-sedan-1982": "b236ecce3dd188c1",
-    "007_fico__fiat-600-d-hatchback-1960": "7ee2aaf485f33394",
-    "008_pickup__toyota-hilux-4x4-pick-up": "2e38ec4948c4171a",
-    "009_zastava101__fiat-128-familiare-wagon-1971": "4fa006ec2f428069",
-    "011_samara__lada-samara-2109-5-door-hatchback-1987": "e6c83c26d61a2ff6",
-    "012_lada1500__lada-riva-2106-sedan-1995": "1d7e8eacfade5488",
-    "013_moskvich__azlk-moskvich-412-sedan-1967": "84e29e6828cc017a",
-    "014_trabant__trabant-601-s-sedan-1960": "1dfb6be92f14d5d7",
-    "015_wartburg__wartburg-13-sedan-1985": "60a0cf85e8605a29",
-    "016_octavia_combi__skoda-octavia-i-1-u-combi-wagon-2000": "9f348e439cfac449",
+    "001_golf2__volkswagen-golf-ii-hatchback-1983": "f585394d47a5e5be",
+    "002_kombi__volkswagen-t1-samba-bus-1950": "caceec23a9b7dc48",
+    "003_niva__lada-niva-2121-suv-1977": "84dc3a8a9a84f025",
+    "004_mb190__mercedes-benz-w201-190-e-sedan-1982": "1c703ed0d45cfec0",
+    "007_fico__fiat-600-d-hatchback-1960": "e65059d7711b38d2",
+    "008_pickup__toyota-hilux-4x4-pick-up": "df4afb5d3989a877",
+    "009_zastava101__fiat-128-familiare-wagon-1971": "f2f1094183ccb79a",
+    "011_samara__lada-samara-2109-5-door-hatchback-1987": "aec7dc15f06d3d43",
+    "012_lada1500__lada-riva-2106-sedan-1995": "2b0f2b75f8e50562",
+    "013_moskvich__azlk-moskvich-412-sedan-1967": "365abf4185f5c9d6",
+    "014_trabant__trabant-601-s-sedan-1960": "391e9ad68ebf13a5",
+    "015_wartburg__wartburg-13-sedan-1985": "120379e92f518b46",
+    "016_octavia_combi__skoda-octavia-i-1-u-combi-wagon-2000": "a58ec94c017ea895",
     "017_2cv__citroen-2-cv-charleston-hatchback-1983": "3479b0dc14bb0005"
    },
-   "release": "car-models-1"
+   "commit": "f7b8ab0119fe990d20a9d3958a176af5db772880"
   },
   "car-models-02.zip": {
    "size": 22300009,
