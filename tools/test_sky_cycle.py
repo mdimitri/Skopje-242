@@ -36,7 +36,11 @@ def check():
             assert counts == sorted(counts) and counts[2] == 0 and counts[-1] == len(cars)
             assert len(set(counts)) > 10
             lamps = [sky.street_lights(t,day) for t in times]
-            assert lamps == sorted(lamps) and not lamps[5] and lamps[17]
+            offset = 10 if sign == 1 else 0
+            assert lamps == sorted(lamps) and lamps[17-offset]
+            start = hour + sign*(5 + 10*sky._delay(hour,day,0) - offset)/60
+            assert not sky.street_lights(start-sign/3600,day)
+            assert sky.street_lights(start+sign/3600,day)
         camera = SimpleNamespace(position=SimpleNamespace(y=0.))
         lens = cockpit.Cockpit.__new__(cockpit.Cockpit)
         lens._flare_vis = 1.

@@ -1049,6 +1049,7 @@ def main():
     lap("sound + night")
     night.st = streamer
     renderer.lamp_cells = night.cells
+    renderer.lamp_strength = night.shadow_strength
     places = Places(world)
     sim.places = places
     import transit

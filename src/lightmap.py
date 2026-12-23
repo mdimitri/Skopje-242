@@ -109,11 +109,14 @@ def _soft_tex():
 # Static lamp centres. Expand to a camera-facing quad in view space.
 BULB_VS = """#version 330
 in vec3 vertexPosition;
+in vec4 vertexColor;
 in vec2 vertexTexCoord;
 uniform mat4 matView, matProjection;
 uniform vec2 focus;
 out vec2 uv;
+out float brightness;
 void main(){
+    brightness = vertexColor.a;
     uv = vertexTexCoord;
     vec2 delta = vertexPosition.xz - focus;
     vec4 p = matView * vec4(vertexPosition,1.);
@@ -125,8 +128,9 @@ BULB_FS = """#version 330
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 in vec2 uv;
+in float brightness;
 out vec4 finalColor;
-void main(){ finalColor = texture(texture0,uv)*colDiffuse; }
+void main(){ finalColor = texture(texture0,uv)*colDiffuse*vec4(1.,1.,1.,brightness); }
 """
 
 
@@ -195,16 +199,27 @@ class LightMap:
         ca, sa = math.cos(h), math.sin(h)
         self.sprites.append((x + ca * length / 2, z + sa * length / 2, length, width, math.degrees(h), col, k))
 
-    def street_bulbs(self, positions):
+    def street_bulbs(self, positions, levels, key, fallen):
         if self.bulb_model is None:
             import gl3d
             count = len(positions)
             uv = np.tile(np.array([[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]], np.float32), (count,1))
-            self.bulb_model = gl3d.make_model(np.repeat(positions,6,axis=0), uv, np.full((6*count,4),255,np.uint8))
+            self.bulb_colors = np.full((count,6,4),255,np.uint8)
+            self.bulb_key, self.bulb_fallen = None, fallen
+            self.bulb_model = gl3d.make_model(np.repeat(positions,6,axis=0), uv, self.bulb_colors.reshape(-1,4))
             gl3d.set_texture(self.bulb_model, self.soft)
             shader = rl.load_shader_from_memory(BULB_VS, BULB_FS)
             self.bulb_model.materials[0].shader = shader
             self.bulb_focus = rl.get_shader_location(shader, "focus")
+        mesh = self.bulb_model.meshes[0]
+        if self.bulb_fallen != fallen:
+            vertices = np.repeat(positions,6,axis=0)
+            RL.UpdateMeshBuffer(mesh, 0, rl.ffi.from_buffer(vertices), vertices.nbytes, 0)
+            self.bulb_fallen, self.bulb_key = fallen, None
+        if self.bulb_key != key:
+            self.bulb_colors[:,:,3] = 255*levels[:,None]
+            RL.UpdateMeshBuffer(mesh, 3, rl.ffi.from_buffer(self.bulb_colors), self.bulb_colors.nbytes, 0)
+            self.bulb_key = key
 
     def bulb(self, x, y, z, col):
         self.bulbs.append((x, y, z, col))

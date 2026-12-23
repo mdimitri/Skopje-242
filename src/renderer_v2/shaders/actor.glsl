@@ -18,7 +18,7 @@ vec3 actorLight(vec3 base, vec3 p, vec3 n, vec3 sun, vec3 tint, float visibility
         if(d2>=l.w*l.w) continue;
         float fall=1.-d2/(l.w*l.w);
         float diffuse=.09+.91*max(0.,dot(n,delta*inversesqrt(d2+.001)));
-        local+=vec3(1.,.76,.42)*diffuse*fall*fall*lampVisibility(p+n*.04,l.xyz);
+        local+=vec3(1.,.76,.42)*lampGain[i]*diffuse*fall*fall*lampVisibility(p+n*.04,l.xyz);
     }
     local*=lampInfo.y;
     return base*gain+(base+.06)*local/(1.+.38*local)/max(tint,vec3(.06));

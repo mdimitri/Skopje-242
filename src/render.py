@@ -1685,6 +1685,7 @@ class Renderer:
     def _lamp_shadow(self, x, z):
         """One streetlamp per actor. Only visit 60 m cells intersecting the 20 m search box."""
         cells = self.lamp_cells
+        strength = getattr(self, 'lamp_strength', None)
         best2 = 400.0
         for ix in range(math.floor((x - 20) / 60), math.floor((x + 20) / 60) + 1):
             for iz in range(math.floor((z - 20) / 60), math.floor((z + 20) / 60) + 1):
@@ -1692,12 +1693,14 @@ class Renderer:
                     dx, dz = x - lx, z - lz
                     d2 = dx * dx + dz * dz
                     if d2 < best2:
-                        best2, bx, bz = d2, dx, dz
+                        level = strength(lx,lz) if strength else 1.
+                        if level > 0.:
+                            best2, bx, bz, gain = d2, dx, dz, level
         if best2 == 400.0:
             return None
         d = math.sqrt(best2)
         scale = 1.0 / max(4.6, d / 1.4)
-        return bx * scale, bz * scale, 1.0 - d / 20.0
+        return bx * scale, bz * scale, gain * (1.0 - d / 20.0)
 
     def _shadow_batch(self, items, dark):
         """Project oriented footprints into one dynamic VBO, two triangles per rigid section."""

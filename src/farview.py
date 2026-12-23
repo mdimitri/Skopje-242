@@ -102,7 +102,10 @@ out vec4 finalColor;
         }
         hill = clamp((base-.5)*mix(1.,1.5,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
         hill *= mix(vec3(1.),vec3(.095,.13,.20),hazeInfo.z);
-        hill = horizonAir(hill,normalize(wp-wetView),length(wp-wetView),normal);
+        // Preserve the forest colour on the near slopes of Vodno under high Sun.
+        float clear = 1.-clamp(hazeInfo.x+hazeInfo.y,0.,1.);
+        float relief = .32*clear*smoothstep(.35,.8,ridgeSun.y)*(1.-smoothstep(6000.,12000.,rangeXZ));
+        hill = mix(horizonAir(hill,normalize(wp-wetView),length(wp-wetView),normal),hill,relief);
         if(ridge>=1.) { finalColor=vec4(hill,opacity); return; }
     }
     float visibilityLoss = 0.0;

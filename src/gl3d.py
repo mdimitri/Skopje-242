@@ -2977,6 +2977,7 @@ _DYNAMIC_LIGHT = ("""
 uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec4 shd;
+uniform float lampGain[16];
 uniform vec4 lampP[16], lampInfo;
 uniform vec3 SUNCOL, wetView, wetSkyH;
 uniform vec4 wetInfo;
@@ -4217,6 +4218,9 @@ def bird_model(art, frame):
     return object_detail(_boxes_model(birdart.boxes(art, frame), ("bird", art)), "feather", sum(map(ord, str(art))))
 
 
+POST_HEAD = (3.8, 0.0, 0.1, 0.6, 0.16, 0.3, (80, 80, 84))
+
+
 def wreck_model(kind, seed):
     """What is left of a broken tree / post / prop: a charred stump, a bent pole lying down, a crumpled heap."""
     rg = random.Random(seed)
@@ -4224,7 +4228,7 @@ def wreck_model(kind, seed):
         return _boxes_model([(0, 0, 0, 0.5, 0.9, 0.5, (52, 40, 30)), (0.1, 0.9, 0.05, 0.3, 0.4, 0.25, (36, 30, 26))])   # the stump: the felled tree itself lies beside it (render, w.fallen)
     if kind == "post":
         return _boxes_model([(0, 0, 0, 0.3, 0.5, 0.3, (88, 88, 92)), (1.9, 0.0, 0.1, 3.6, 0.14, 0.14, (110, 110, 116)),
-                             (3.8, 0.0, 0.1, 0.6, 0.16, 0.3, (80, 80, 84))])
+                             POST_HEAD])
     boxes = []
     for i in range(5):
         c = rg.choice(((84, 90, 96), (110, 84, 60), (60, 70, 66), (130, 126, 120)))
@@ -4302,6 +4306,7 @@ def _lamp_push(sh, loc):
         _put(sh, loc, "lampGridInfo", V4, list(st["gi"]))
         if st["n"]:
             _put(sh, loc, "lampP[0]", V4, st["pos"], st["n"])
+            _put(sh, loc, "lampGain[0]", rl.SHADER_UNIFORM_FLOAT, st["gains"], st["n"])
     _put(sh, loc, "lampTint", rl.SHADER_UNIFORM_VEC3, list(st["tint"]))
     if loc.get("spotInfo", -1) >= 0:
         ns, samples = st["ns"], len(st["sr"])
@@ -4336,11 +4341,12 @@ def set_spots(spots):
         _lamp_push(sh, loc)
 
 
-def set_lamps(lamps, k, tint, cars=()):
+def set_lamps(lamps, k, tint, cars=(), gains=None):
     """Once a frame: up to 12 nearest street lamps [(x, y, z, reach)] for the per-pixel lamp light (none = day), intensity k, night tint rgb 0..1."""
     lamps = lamps[:16]
     _lamp_state["n"], _lamp_state["k"], _lamp_state["tint"] = len(lamps), float(k), tuple(float(t) for t in tint)
     _lamp_state["pos"] = [float(v) for l in lamps for v in l]
+    _lamp_state["gains"] = gains if gains is not None else [1.] * len(lamps)
     # cars: up to 16 vehicle lamps (x, y, z, dir_x, dir_z, kind 1 = head / 0 = tail): two vec4 each (position+kind, heading)
     _lamp_state["cars"] = [float(v) for c in cars[:16] for v in (c[0], c[1], c[2], c[5], c[3], 0.0, c[4], 0.0)]
     for sh, loc in _sun_shaders:
@@ -4381,6 +4387,10 @@ def bind_lamp_maps(material):
         material.maps[10].texture = d
 
 
+def update_lamp_data(data):
+    rl.update_texture_rec(LAMP_DATA_TEX, rl.Rectangle(0, 0, data.shape[1], data.shape[0]), ffi.cast("void *", ffi.from_buffer("float[]", data)))
+
+
 def set_lamp_grid(grid, data, origin, cell):
     """Upload the lamp grid built by lampgrid.build (None / empty = off: the shaders fall back to the nearest-16 uniform lamps)."""
     if grid is None or not LAMPGRID_ON:
@@ -4389,9 +4399,7 @@ def set_lamp_grid(grid, data, origin, cell):
         g, d = _lamp_textures()
         ga = np.ascontiguousarray(np.asarray(grid, np.float32).transpose(1, 0, 2))      # texture rows = z, two texels (8 lamp ids) per x column
         rl.update_texture(g, ffi.cast("void *", ffi.from_buffer("float[]", ga)))
-        full = np.zeros((8, data.shape[1], 4), np.float32)
-        full[:min(8, data.shape[0])] = data[:8]
-        rl.update_texture(d, ffi.cast("void *", ffi.from_buffer("float[]", full)))
+        update_lamp_data(data)
         _lamp_state["gi"] = (float(origin[0]), float(origin[1]), 1.0 / cell, float(grid.shape[0]))
     for sh, loc in _sun_shaders:
         _lamp_push(sh, loc)
@@ -4473,7 +4481,7 @@ def _sun_push(sh, loc, values):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "ridgeSun", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "ridgeSun", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampGain[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4521,6 +4529,7 @@ uniform vec3 hazeTune;  // x = haze strength (1), y = haze distance gamma (1), z
 uniform vec3 wetView;   // camera world position
 uniform vec3 wetSkyZ;   // sky zenith colour
 uniform vec3 wetSkyH;   // sky horizon colour
+uniform float lampGain[16];
 uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach in metres
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
@@ -4586,12 +4595,15 @@ vec3 lampLight(vec3 p, vec3 n){
         vec4 L4 = texelFetch(texture7, ivec2(ii & 1023, ii >> 10), 0);
         vec3 d = L4.xyz - p;
         float d2 = dot(d, d), r = L4.w;
+        // Negative radius packs sixteenth-metres and half the fade in its fraction.
+        float gain = r < 0. ? 2.*fract(-r) : 1.;
+        if(r < 0.) r = floor(-r)/16.;
         if (d2 >= r * r) continue;
         float f = 1.0 - d2 / (r * r);
 #ifdef SK242_V2
         f *= sqrt(lampVisibility(p+n*0.04,L4.xyz));
 #endif
-        acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
+        acc += gain * f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
       }
       return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
     }
@@ -4606,7 +4618,7 @@ vec3 lampLight(vec3 p, vec3 n){
 #ifdef SK242_V2
     f *= sqrt(lampVisibility(p+n*0.04,lampP[i].xyz));
 #endif
-    acc += f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
+    acc += lampGain[i] * f * f * (0.2 + 0.8 * max(dot(n, d * inversesqrt(d2 + 0.01)), 0.0));
   }
   return vec3(1.0, 0.76, 0.42) * lampKnee(acc * lampInfo.y) / max(lampTint, vec3(0.06));
 }
@@ -4628,7 +4640,7 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
 #ifdef SK242_V2
     if(g>0.005) g*=lampVisibility(p,lampP[i].xyz);
 #endif
-    acc += vec3(1.0, 0.72, 0.4) * g * (1.0 - L2 / 2500.0) * 0.9;
+    acc += vec3(1.0, 0.72, 0.4) * lampGain[i] * g * (1.0 - L2 / 2500.0) * 0.9;
   }
   int cc = int(lampInfo.w);
   for (int i = 0; i < 16; i++) {
@@ -4665,7 +4677,7 @@ vec3 lampPool(vec3 p, vec3 n, float rough){
     vec3 L = d * inversesqrt(d2 + 0.01);
     acc += f * f * f * f * (0.35 + 0.65 * max(dot(n, L), 0.0));
     // glint of the lamp on the bumped surface (relief and wetness make it sharper): Blinn-Phong with the lamp's own falloff
-    sp += f * f * pow(max(dot(n, normalize(L + V)), 0.0), mix(14.0, 110.0, gl * gl)) * gl;
+    sp += lampGain[i] * f * f * pow(max(dot(n, normalize(L + V)), 0.0), mix(14.0, 110.0, gl * gl)) * gl;
   }
   return (vec3(1.0, 0.80, 0.50) * acc * 0.0 + vec3(1.0, 0.86, 0.62) * sp * 0.2) * lampInfo.y / max(lampTint, vec3(0.06));
 }

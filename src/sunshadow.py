@@ -81,8 +81,13 @@ def automatic_headlights(hour, car=None, day=0):
     return minutes >= 2 + 18*_delay(hour, day, key)
 
 
+def street_minutes(hour, day):
+    # Shift the evening circuit ten minutes earlier. Keep the pre-dawn cutoff.
+    return night_minutes(hour) - (5 + 10*_delay(hour, day, 0)) + (10 if hour >= NOON else 0)
+
+
 def street_lights(hour, day):
-    return night_minutes(hour) >= 5 + 10*_delay(hour, day, 0)
+    return street_minutes(hour, day) >= 0
 
 
 TILT = math.radians(23.44)

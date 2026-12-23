@@ -9,7 +9,6 @@ import numpy as np
 import pyray as rl
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
-os.environ["SK242_RENDERER"] = "v2"
 import cockpit
 import gl3d
 import night
@@ -111,6 +110,42 @@ def check_lights():
     assert st["sa"][1]>st["sa"][5]
 
 
+def check_street_lamps():
+    import lampgrid
+    lights = night.Night.__new__(night.Night)
+    lights.cells = {(0,0): [(1.,2.,None),(10.,2.,None),(20.,2.,10.)]}
+    lights.w = SimpleNamespace(th=lambda *_: 3., ground_y=lambda *_: 3.2, broken=[])
+    lights.lamp_height, lights.doors = {}, []
+    lights._lamp_r = lambda *_: 31.
+    lights._prepare_lamps()
+    clock = GameClock(sunshadow.SUNSET)
+    clock.shift(-sunshadow.street_minutes(clock.hour,clock.day)/60 + 1/60)
+    assert lights._street_update(clock)
+    gains = lights._levels.copy()
+    assert np.all((gains>0)&(gains<1)) and len(set(gains))==3
+    clock.shift(1/60)
+    lights._street_update(clock)
+    assert np.all(lights._levels>gains)
+    clock.shift(6/60)
+    lights._street_update(clock)
+    assert np.all(lights._levels==1.)
+    lights.w.broken.append((1.,2.,.7,10.,"post",73,0.,1.))
+    flicker = []
+    for i in range(40):
+        clock.minutes = i*.11
+        lights._street_update(clock)
+        flicker.append(lights._levels[0])
+    assert min(flicker)==0. and max(flicker)>.5 and np.all(lights._levels[1:]==1.)
+    pos,reach,weights = lights._lg_arr
+    np.testing.assert_allclose(pos,[(.9,3.36,5.8),(10.,9.5,2.),(20.,16.5,2.)])
+    _,data,_,ids = lampgrid.build(pos,reach,0,0,weights,indices=True)
+    lights._lg_data = data,np.arange(3),ids
+    lights._grid_levels()
+    np.testing.assert_allclose(data[0,:3,:3],pos)
+    assert abs((-data[0,0,3]%1)*2-flicker[-1])<.001
+    assert list(data[0,1:3,3])==[31.,38.]
+
+
 def check_sun():
     # A thin building between the old 42 and 56 metre visibility samples.
     ring = [(48.,-1.),(48.5,-1.),(48.5,1.),(48.,1.)]
@@ -154,5 +189,6 @@ if __name__=="__main__":
     check_capture_spans()
     check_hidden_props()
     check_lights()
+    check_street_lamps()
     check_sun()
     print("PASS street, bridge, suspension, thin-wall occlusion and solar transitions")

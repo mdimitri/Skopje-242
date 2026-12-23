@@ -10,7 +10,7 @@ DATA_W = 1024                # lamp-data texture width (one texel per lamp: x, y
 MAX_LAMPS = DATA_W * 8
 
 
-def build(pos, reach, cx, cz, weight=None):
+def build(pos, reach, cx, cz, weight=None, indices=False):
     """pos: (M, 3) float lamp bulb positions (x, y up, z), reach: (M,) metres, weight: (M,) how much a light matters when a cell is full (street lamps 1, entrance lamps less). Returns (grid (N, N, SLOTS) float32 of lamp ids / -1,
     data (rows, DATA_W, 4) float32, origin (ox, oz)). The window is centred on (cx, cz) and snapped to whole cells."""
     half = N * CELL * 0.5
@@ -63,4 +63,5 @@ def build(pos, reach, cx, cz, weight=None):
             rank = np.arange(len(cid)) - start
             m = rank < SLOTS
             grid[ii[m], jj[m], rank[m]] = l[m]
-    return grid, data.reshape(rows, DATA_W, 4), (float(ox), float(oz))
+    result = grid, data.reshape(rows, DATA_W, 4), (float(ox), float(oz))
+    return (*result, keep) if indices else result

@@ -84,8 +84,7 @@ class Night:
         self.doors = startcache.cached(world, "doors", (Night._door_lights, type(world)._drop_signs, type(world)._ground_y_uncached, type(world)._hsub_cell),
                                        self._door_lights, (CELL, os.environ.get("SK242_DOORS")))
 
-        if gl3d.LAMPGRID_ON:
-            self._prepare_lamps()
+        self._prepare_lamps()
 
     def _door_lights(self):
         """One entrance lamp per building (two on big ones), on the wall that faces the nearest street lamp, so side streets are not pitch dark:
@@ -505,49 +504,109 @@ class Night:
                     if d2 < 8100.0:
                         cand.append((d2, x, y, base))
         cand.sort()
-        out = []
-        for d2, x, y, base in cand[:16]:
-            hgt = self._bulb_height(x, y, base)
-            r_ = self._lamp_r(x, y)
-            if base is not None:                           # a bridge lamp hangs high above the river and the ground below: reach down to them
-                r_ += max(0.0, base - self.w.th(x, y))
-            out.append((x, hgt, y, r_))
+        out, gains = [], []
+        pos, reach, _ = self._lg_arr
+        for _, x, y, base in cand[:16]:
+            i = self._indices[x,y]
+            out.append((*pos[i], reach[i]))
+            gains.append(float(self._levels[i]))
         import sunshadow
         tr, tg, tb = sunshadow.sun_city_tint(getattr(self, "_hour", 22.0), dark)
         cx_, cz_ = cam.position.x, cam.position.z
         cars = sorted(self.__dict__.get("_hl", ()), key=lambda c: (c[0] - cx_) ** 2 + (c[2] - cz_) ** 2)[:16]
         self.__dict__["_hl"] = []
-        gl3d.set_lamps(out, 1.5 * min(1.0, dark * 1.5), (tr, tg, tb), cars)
+        gl3d.set_lamps(out, 1.5 * min(1.0, dark * 1.5), (tr, tg, tb), cars, gains)
 
     def _lamp_grid(self, fx, fz):
         """Every lamp of the 1 km window around the view goes to the shaders through lampgrid's cell grid (rebuilt when the view moves 200 m)."""
         if not gl3d.LAMPGRID_ON:
             return
-        boards = getattr(self.w, "billboards", None)
-        nb = len(boards.items) if boards is not None else 0
-        if self.__dict__.get("_lg_arr") is not None and nb != self.__dict__.get("_lg_nb", 0):
-            self._lg_arr = self._lg_c = self._lg_job = None                     # the billboards were placed after the lamps were gathered
         import lampgrid
         job = self.__dict__.get("_lg_job")
         if job is not None:
             if not job[0].done():
                 return
             self._lg_job = None
-            grid, data, origin = job[0].result()
+            grid, data, origin, keep = job[0].result()
+            if self._street_on:
+                rows = np.flatnonzero(keep < self._bulb_count)
+                self._lg_data = data, rows, keep[rows]
+                self._grid_levels()
             gl3d.set_lamp_grid(grid, data, origin, lampgrid.CELL)
             self._lg_c = job[1]
         c = self.__dict__.get("_lg_c")
         if c is not None and (fx - c[0]) ** 2 + (fz - c[1]) ** 2 < 40000.0:
             return
-        if self.__dict__.get("_lg_arr") is None:
-            self._prepare_lamps()
         # 10-15 ms: built on the grid thread while the old window (it reaches 500 m) or the nearest-16 lamps still light the street
         start = 0 if self._street_on else self._bulb_count
         pos, reach, weights = self._lg_arr
-        self._lg_job = _GRID_THREAD.submit(lampgrid.build, pos[start:], reach[start:], fx, fz, weights[start:]), (fx, fz)
+        self._lg_job = _GRID_THREAD.submit(lampgrid.build, pos[start:], reach[start:], fx, fz, weights[start:], indices=True), (fx, fz)
+
+    def _grid_levels(self):
+        data, rows, ids = self._lg_data
+        radius = self._lg_arr[1][ids]
+        levels = self._levels[ids]
+        data.reshape(-1,4)[rows,3] = np.where(levels == 1., radius, -np.rint(radius*16.) - .5*levels)
+
+    def shadow_strength(self, x, z):
+        if not getattr(self, "_street_on", False):
+            return 0.
+        i = self._indices[x,z]
+        return 0. if i in self._fallen else float(self._levels[i])
+
+    def _street_update(self, clock):
+        import sunshadow
+        minutes = sunshadow.street_minutes(clock.hour, clock.day)
+        on = minutes >= 0
+        reset = on != getattr(self, "_street_on", None)
+        boards = getattr(self.w, "billboards", None)
+        if boards is not None and len(boards.items) != self._lg_nb:
+            self._prepare_lamps()
+            reset = True
+        broken = getattr(self.w, "broken", ())
+        if len(broken) != self._broken_count:
+            for x,z,_,_,kind,seed,dx,dz in broken[self._broken_count:]:
+                i = self._indices.get((x,z))
+                if i is None or kind not in ("post","hidden"):
+                    continue
+                # Rotate the same local box as Renderer draws around the foot.
+                along,_,side,_,height,_,_ = gl3d.POST_HEAD
+                self._lg_arr[0][i] = (x+dx*along-dz*side, self.w.ground_y(x,z)+height, z+dz*along+dx*side)
+                self._lg_arr[1][i] = 5. if kind=="post" else 0.
+                self._fallen[i] = seed if kind=="post" else None
+                reset = True
+            self._broken_count = len(broken)
+        if reset:
+            self._street_on = on
+            self.active = False
+            self._lg_c = self._lg_job = self._lg_data = self._levels_key = None
+            gl3d.set_lamp_grid(None, None, None, 1.)
+        if not on:
+            return False
+        # The normal night has no per-frame array updates. Flicker follows simulation time.
+        age = min(7.,minutes) if clock.hour >= sunshadow.NOON else 7.
+        tick = int(clock.minutes*10) if self._fallen else 0
+        if self._levels_key != (age,tick):
+            self._levels_key = age,tick
+            if age < 7.:
+                u = np.minimum(age/self._rates,1.)
+                self._levels[:] = u*u*(3.-2.*u)
+            else:
+                self._levels.fill(1.)
+            for i,seed in self._fallen.items():
+                pulse = 0. if seed is None else (math.sin(seed+tick*12.9898)*43758.5453)%1.
+                self._levels[i] *= .85*pulse if pulse>.48 else 0.
+            if self._lg_data is not None:
+                self._grid_levels()
+                gl3d.update_lamp_data(self._lg_data[0])
+        return True
 
     def _prepare_lamps(self):
         boards = getattr(self.w, "billboards", None)
+        self._indices = {}
+        self._fallen = {}
+        self._broken_count = 0
+        self._lg_data = self._levels_key = None
         pos, rr, wt = [], [], []
         for cell in self.cells.values():
             for x, y, base in cell:
@@ -555,10 +614,13 @@ class Night:
                 r_ = self._lamp_r(x, y)
                 if base is not None:
                     r_ += max(0.0, base - self.w.th(x, y))
+                self._indices[x,y] = len(pos)
                 pos.append((x, hgt, y))
                 rr.append(r_)
                 wt.append(1.0)
         self._bulb_count = len(pos)
+        self._levels = np.ones(len(pos), np.float32)
+        self._rates = np.random.default_rng(42).uniform(2., 7., len(pos)).astype(np.float32)
         for x, hgt, y, r_ in self.doors:
             pos.append((x, hgt, y))
             rr.append(r_)
@@ -622,14 +684,8 @@ class Night:
         self.street = (sh / 2) / math.tan(math.radians(cam.fovy) / 2) / ppm if street else 0.0
         if getattr(self,"_pending_beams",None):
             self._align_beams(sim)
-        import sunshadow
         self._hour = sim.clock.hour
-        lamps = sunshadow.street_lights(self._hour, sim.clock.day)
-        if lamps != getattr(self, "_street_on", None):
-            self._street_on = lamps
-            self.active = False
-            self._lg_c = self._lg_job = None
-            gl3d.set_lamp_grid(None, None, None, 1.)
+        lamps = self._street_update(sim.clock)
         self._shader_lamps(cam, dark, street)
         if dark <= 0.02 or self.st is None:
             self.active = False
@@ -647,7 +703,7 @@ class Night:
         lm.begin(cam, rect, street)
         lm.street_on = lamps
         if lamps and street and renderer_v2.ENABLED and getattr(self, "_bulb_count", 0):
-            lm.street_bulbs(self._lg_arr[0][:self._bulb_count])
+            lm.street_bulbs(self._lg_arr[0][:self._bulb_count], self._levels, self._levels_key, len(self._fallen))
         elif lamps:
             bulb_r = 360.0 if street else lm.span * 0.5 + 30.0
             bulb_r2 = bulb_r * bulb_r
@@ -657,8 +713,8 @@ class Night:
                     for x, y, base in self.cells.get((cx, cy), ()):
                         in_lm = lm.inside(x, y, 30.0)
                         if in_lm or (x - bx0) ** 2 + (y - bz0) ** 2 <= bulb_r2:
-                            height = self._bulb_height(x, y, base)
-                            lm.bulb(x, height, y, (255, 215, 140))
+                            i = self._indices[x,y]
+                            lm.bulb(*self._lg_arr[0][i], tuple(int(c*self._levels[i]) for c in (255,215,140)))
         if self.detail >= 1 and dark > vehicles.NIGHT:
             for c in sim.traffic.cars:
                 if lm.inside(c.x, c.y, 10.0):
