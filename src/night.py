@@ -574,6 +574,7 @@ class Night:
                 self._lg_arr[0][i] = (x+dx*along-dz*side, self.w.ground_y(x,z)+height, z+dz*along+dx*side)
                 self._lg_arr[1][i] = 5. if kind=="post" else 0.
                 self._fallen[i] = seed if kind=="post" else None
+                self._flicker |= kind=="post"
                 reset = True
             self._broken_count = len(broken)
         if reset:
@@ -585,7 +586,7 @@ class Night:
             return False
         # The normal night has no per-frame array updates. Flicker follows simulation time.
         age = min(7.,minutes) if clock.hour >= sunshadow.NOON else 7.
-        tick = int(clock.minutes*10) if self._fallen else 0
+        tick = int(clock.minutes*10) if self._flicker else 0
         if self._levels_key != (age,tick):
             self._levels_key = age,tick
             if age < 7.:
@@ -594,7 +595,11 @@ class Night:
             else:
                 self._levels.fill(1.)
             for i,seed in self._fallen.items():
-                pulse = 0. if seed is None else (math.sin(seed+tick*12.9898)*43758.5453)%1.
+                if seed is None:
+                    self._levels[i] = 0.
+                    continue
+                step = tick*(5+seed%6)//10
+                pulse = (math.sin(seed+step*12.9898)*43758.5453)%1.
                 self._levels[i] *= .85*pulse if pulse>.48 else 0.
             if self._lg_data is not None:
                 self._grid_levels()
@@ -605,6 +610,7 @@ class Night:
         boards = getattr(self.w, "billboards", None)
         self._indices = {}
         self._fallen = {}
+        self._flicker = False
         self._broken_count = 0
         self._lg_data = self._levels_key = None
         pos, rr, wt = [], [], []
