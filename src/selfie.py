@@ -177,11 +177,9 @@ void main(){
                    (floor(quarter)*800. + clamp(row,.5,799.5))/6400.);
     vec4 ridge = mix(texture(texture0,uv), texture(texture0,uv+vec2(0.,.5)),ridgeState.x);
     ridge.rgb = clamp((ridge.rgb - .5*ridge.a)*1.5 + .5*ridge.a,vec3(0.),vec3(ridge.a));
-    vec3 tint = mix(vec3(.095,.13,.20),vec3(1.),day);
-    tint *= mix(vec3(1.),vec3(1.,.72,.60),twi*.55);
-    // Apply air to straight colour, then restore coverage at the antialiased edge.
+    // Apply shared horizonTint + air to straight colour, then restore coverage at the antialiased edge.
     if(ridge.a>0.) {
-      vec3 hills = horizonAir(ridge.rgb*tint/ridge.a,d,23000.,-d);
+      vec3 hills = horizonAir(horizonTint(ridge.rgb/ridge.a),d,23000.,-d);
       col = mix(col,hills,ridge.a);
     }
   }

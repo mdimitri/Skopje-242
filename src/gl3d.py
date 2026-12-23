@@ -1867,7 +1867,20 @@ def rear_axles(kind):
 
 def paint_scheme(kind, color, player=False):
     """(body, roof or None, racing stripe or None) colours of a vehicle with colour number `color`."""
+    if color == carpaint.CUSTOM_PREVIEW_COLOR:
+        p = carpaint.get_preview_paint()
+        if p is not None:
+            body = p["rgb"]
+            roof_c = carpaint.roof_accent(kind, 60, body) if p["two_tone"] else None
+            stripe_c = ((244, 244, 246) if sum(body) < 380 else (24, 24, 28)) if p["stripes"] else None
+            return body, roof_c, stripe_c
     if player or color < 0:
+        p = carpaint.get_player_paint()
+        if p is not None:
+            body = p["rgb"]
+            roof_c = carpaint.roof_accent(kind, 60, body) if p["two_tone"] else None
+            stripe_c = ((244, 244, 246) if sum(body) < 380 else (24, 24, 28)) if p["stripes"] else None
+            return body, roof_c, stripe_c
         return (206, 36, 36), None, (244, 244, 246)
     kind %= V.N
     color = V.base_color(color)
@@ -3159,6 +3172,7 @@ uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
+uniform vec4 chamColor2;         // xyz = custom 2nd chameleon color (sRGB 0..1), w > 0.5 = active
 out vec4 finalColor;
 """ + surfacepack.SHADER + VEHICLE_WEAR + "#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + """
 float cloudNoise(vec3 p){
@@ -3182,49 +3196,61 @@ vec3 flakeHash3(vec3 p){
 void paintParams(int fid, out vec4 p0, out vec4 p1, out vec4 pearl, out int chamId){
   pearl = vec4(1.0, 1.0, 1.0, 0.0);
   chamId = 0;
-  // Default: 0 Factory Clearcoat Gloss
-  p0 = vec4(0.04, 0.24, 0.88, 0.12);
-  p1 = vec4(0.00, 95.0, 0.06, 0.00);
-  if (fid == 1) { p0 = vec4(0.08, 0.14, 1.00, 0.065); p1 = vec4(0.04, 130.0, 0.14, 0.12); }       // Deep Piano Lacquer
-  else if (fid == 2) { p0 = vec4(0.00, 0.34, 0.62, 0.22); p1 = vec4(0.00, 90.0, 0.02, 0.00); }    // Vintage Pastel Enamel
-  else if (fid == 3) { p0 = vec4(0.05, 0.18, 0.96, 0.085); p1 = vec4(0.04, 110.0, 0.08, 0.08); }  // Rally Track Gloss
-  else if (fid == 4) { p0 = vec4(0.10, 0.19, 0.95, 0.08); p1 = vec4(0.06, 125.0, 0.10, 0.00); }   // Tinted Ceramic Coat
-  else if (fid == 5) { p0 = vec4(0.68, 0.24, 0.94, 0.10);  p1 = vec4(0.28, 210.0, 0.38, 0.00); }  // Fine OEM Metallic
-  else if (fid == 6) { p0 = vec4(0.76, 0.26, 0.98, 0.08);  p1 = vec4(0.46, 125.0, 0.44, 0.10); }  // Coarse Flake Metallic
-  else if (fid == 7) { p0 = vec4(0.88, 0.18, 0.96, 0.075); p1 = vec4(0.32, 220.0, 0.46, 0.00); }  // Liquid Silver Metallic
-  else if (fid == 8) { p0 = vec4(0.70, 0.22, 1.00, 0.07);  p1 = vec4(0.36, 195.0, 0.52, 0.18); }  // Midnight Deep Metallic
-  else if (fid == 9) { p0 = vec4(0.78, 0.23, 0.94, 0.09);  p1 = vec4(0.32, 190.0, 0.44, 0.06); }  // Champagne Bronze Metallic
-  else if (fid == 10){ p0 = vec4(0.74, 0.22, 0.96, 0.085); p1 = vec4(0.34, 195.0, 0.48, 0.10); }  // Sapphire Cobalt Metallic
-  else if (fid == 11){ p0 = vec4(0.72, 0.21, 0.98, 0.075); p1 = vec4(0.36, 185.0, 0.46, 0.24); }  // Crimson Ruby Metallic
-  else if (fid == 12){ p0 = vec4(0.68, 0.23, 0.95, 0.09);  p1 = vec4(0.30, 198.0, 0.48, 0.12); }  // British Forest Metallic
-  else if (fid == 13){ p0 = vec4(0.80, 0.22, 0.92, 0.095); p1 = vec4(0.32, 205.0, 0.46, 0.00); }  // Gunmetal Graphite Metallic
-  else if (fid == 14){ p0 = vec4(0.80, 0.20, 1.00, 0.07);  p1 = vec4(0.44, 145.0, 0.50, 0.22); }  // Showroom Prism Metallic
-  else if (fid == 15){ p0 = vec4(0.36, 0.21, 0.98, 0.08);  p1 = vec4(0.22, 235.0, 0.24, 0.00); pearl = vec4(1.00, 0.78, 0.94, 0.48); } // Mother-of-Pearl
-  else if (fid == 16){ p0 = vec4(0.48, 0.21, 0.98, 0.08);  p1 = vec4(0.28, 210.0, 0.32, 0.12); pearl = vec4(1.00, 0.84, 0.38, 0.58); } // Sunset Gold Pearl
-  else if (fid == 17){ p0 = vec4(0.46, 0.20, 0.98, 0.075); p1 = vec4(0.26, 220.0, 0.30, 0.06); pearl = vec4(0.46, 0.90, 1.00, 0.54); } // Arctic Crystal Pearl
-  else if (fid == 18){ p0 = vec4(0.50, 0.20, 0.98, 0.075); p1 = vec4(0.28, 205.0, 0.36, 0.14); pearl = vec4(1.00, 0.58, 0.86, 0.58); } // Velvet Rose Pearl
-  else if (fid == 19){ p0 = vec4(0.52, 0.20, 0.98, 0.08);  p1 = vec4(0.28, 205.0, 0.36, 0.10); pearl = vec4(0.36, 1.00, 0.78, 0.56); } // Emerald Lagoon Pearl
-  else if (fid == 20){ p0 = vec4(0.68, 0.18, 1.00, 0.06);  p1 = vec4(0.36, 175.0, 0.44, 0.86); pearl = vec4(1.00, 0.42, 0.24, 0.28); } // Candy Apple Red
-  else if (fid == 21){ p0 = vec4(0.70, 0.18, 1.00, 0.06);  p1 = vec4(0.36, 175.0, 0.46, 0.86); pearl = vec4(0.45, 0.62, 1.00, 0.30); } // Candy Cobalt Violet
-  else if (fid == 22){ p0 = vec4(0.68, 0.19, 1.00, 0.062); p1 = vec4(0.38, 170.0, 0.42, 0.82); pearl = vec4(1.00, 0.92, 0.32, 0.32); } // Candy Citrus Gold
-  else if (fid == 23){ p0 = vec4(0.06, 0.68, 0.00, 0.48);  p1 = vec4(0.00, 180.0, 0.10, 0.00); }  // Stealth Dead Matte
-  else if (fid == 24){ p0 = vec4(0.66, 0.36, 0.18, 0.32);  p1 = vec4(0.14, 230.0, 0.38, 0.00); }  // Frozen Satin Silk
-  else if (fid == 25){ p0 = vec4(0.92, 0.26, 0.28, 0.20);  p1 = vec4(0.16, 240.0, 0.36, 0.00); }  // Brushed Titanium Metal
-  else if (fid == 26){ p0 = vec4(0.78, 0.19, 1.00, 0.065); p1 = vec4(0.36, 165.0, 0.44, 0.28); chamId = 1; } // RARE Chameleon Mystic
-  else if (fid == 27){ p0 = vec4(0.80, 0.19, 1.00, 0.065); p1 = vec4(0.38, 160.0, 0.46, 0.28); chamId = 2; } // RARE Chameleon Peacock
-  else if (fid == 28){ p0 = vec4(0.80, 0.18, 1.00, 0.062); p1 = vec4(0.36, 165.0, 0.46, 0.34); chamId = 3; } // RARE Chameleon Solar Flare
-  else if (fid == 29){ p0 = vec4(0.95, 0.11, 1.00, 0.052); p1 = vec4(0.32, 185.0, 0.40, 0.20); chamId = 4; } // RARE Chameleon Aurora Chrome
+  // Default: 0 Factory Clearcoat Gloss — wet, mirror-smooth dielectric clearcoat
+  p0 = vec4(0.03, 0.11, 0.96, 0.038);
+  p1 = vec4(0.00, 320.0, 0.05, 0.00);
+  if (fid == 1) { p0 = vec4(0.06, 0.08, 1.00, 0.025); p1 = vec4(0.00, 360.0, 0.12, 0.14); }       // Deep Piano Lacquer
+  else if (fid == 2) { p0 = vec4(0.00, 0.16, 0.84, 0.062); p1 = vec4(0.00, 300.0, 0.02, 0.00); }  // Vintage Pastel Enamel
+  else if (fid == 3) { p0 = vec4(0.04, 0.10, 0.98, 0.032); p1 = vec4(0.00, 340.0, 0.07, 0.08); }  // Rally Track Gloss
+  else if (fid == 4) { p0 = vec4(0.08, 0.09, 1.00, 0.028); p1 = vec4(0.00, 360.0, 0.10, 0.00); }  // Tinted Ceramic Coat
+  // 5..14: Silky fine-roughness OEM & luxury metallics with ultra-fine micro-flake
+  else if (fid == 5) { p0 = vec4(0.72, 0.14, 0.96, 0.045); p1 = vec4(0.20, 480.0, 0.36, 0.00); }  // Fine OEM Metallic
+  else if (fid == 6) { p0 = vec4(0.78, 0.16, 0.98, 0.042); p1 = vec4(0.32, 340.0, 0.42, 0.08); }  // Coarse Flake Metallic
+  else if (fid == 7) { p0 = vec4(0.90, 0.10, 0.98, 0.036); p1 = vec4(0.22, 520.0, 0.44, 0.00); }  // Liquid Silver Metallic
+  else if (fid == 8) { p0 = vec4(0.74, 0.12, 1.00, 0.034); p1 = vec4(0.24, 460.0, 0.50, 0.16); }  // Midnight Deep Metallic
+  else if (fid == 9) { p0 = vec4(0.80, 0.13, 0.96, 0.042); p1 = vec4(0.22, 460.0, 0.42, 0.06); }  // Champagne Bronze Metallic
+  else if (fid == 10){ p0 = vec4(0.76, 0.13, 0.98, 0.040); p1 = vec4(0.24, 470.0, 0.46, 0.10); }  // Sapphire Cobalt Metallic
+  else if (fid == 11){ p0 = vec4(0.74, 0.12, 0.98, 0.036); p1 = vec4(0.25, 450.0, 0.44, 0.22); }  // Crimson Ruby Metallic
+  else if (fid == 12){ p0 = vec4(0.72, 0.13, 0.96, 0.042); p1 = vec4(0.22, 470.0, 0.46, 0.12); }  // British Forest Metallic
+  else if (fid == 13){ p0 = vec4(0.82, 0.13, 0.95, 0.044); p1 = vec4(0.22, 490.0, 0.44, 0.00); }  // Gunmetal Graphite Metallic
+  else if (fid == 14){ p0 = vec4(0.82, 0.11, 1.00, 0.034); p1 = vec4(0.30, 390.0, 0.48, 0.20); }  // Showroom Prism Metallic
+  // 15..19: Rich opalescent tri-coat Pearlescents with strong dual-angle mica interference
+  else if (fid == 15){ p0 = vec4(0.38, 0.12, 1.00, 0.034); p1 = vec4(0.22, 520.0, 0.22, 0.00); pearl = vec4(1.00, 0.80, 0.96, 0.82); } // Mother-of-Pearl
+  else if (fid == 16){ p0 = vec4(0.46, 0.12, 1.00, 0.034); p1 = vec4(0.24, 490.0, 0.28, 0.10); pearl = vec4(1.00, 0.86, 0.34, 0.84); } // Sunset Gold Pearl
+  else if (fid == 17){ p0 = vec4(0.44, 0.11, 1.00, 0.032); p1 = vec4(0.24, 510.0, 0.26, 0.06); pearl = vec4(0.42, 0.92, 1.00, 0.82); } // Arctic Crystal Pearl
+  else if (fid == 18){ p0 = vec4(0.48, 0.12, 1.00, 0.032); p1 = vec4(0.24, 480.0, 0.30, 0.12); pearl = vec4(1.00, 0.52, 0.88, 0.84); } // Velvet Rose Pearl
+  else if (fid == 19){ p0 = vec4(0.48, 0.12, 1.00, 0.034); p1 = vec4(0.24, 480.0, 0.30, 0.10); pearl = vec4(0.28, 1.00, 0.78, 0.82); } // Emerald Lagoon Pearl
+  // 20..22: Translucent Candy lacquers over bright metallic base
+  else if (fid == 20){ p0 = vec4(0.72, 0.11, 1.00, 0.030); p1 = vec4(0.26, 440.0, 0.44, 0.88); pearl = vec4(1.00, 0.42, 0.24, 0.34); } // Candy Apple Red
+  else if (fid == 21){ p0 = vec4(0.74, 0.11, 1.00, 0.030); p1 = vec4(0.26, 440.0, 0.46, 0.88); pearl = vec4(0.45, 0.62, 1.00, 0.36); } // Candy Cobalt Violet
+  else if (fid == 22){ p0 = vec4(0.72, 0.12, 1.00, 0.032); p1 = vec4(0.28, 420.0, 0.42, 0.84); pearl = vec4(1.00, 0.92, 0.32, 0.38); } // Candy Citrus Gold
+  // 23..25: Dead-flat Matte, Frozen Satin & Brushed Metal
+  else if (fid == 23){ p0 = vec4(0.00, 0.95, 0.00, 0.95);  p1 = vec4(0.00, 180.0, 0.04, 0.00); }  // Stealth Dead Matte
+  else if (fid == 24){ p0 = vec4(0.56, 0.34, 0.14, 0.34);  p1 = vec4(0.10, 440.0, 0.34, 0.00); }  // Frozen Satin Silk
+  else if (fid == 25){ p0 = vec4(0.92, 0.20, 0.24, 0.18);  p1 = vec4(0.12, 460.0, 0.34, 0.00); }  // Brushed Titanium Metal
+  // 26..29: Rare Chameleon / Flip-Flop & Liquid Chrome
+  else if (fid == 26){ p0 = vec4(0.80, 0.12, 1.00, 0.032); p1 = vec4(0.26, 440.0, 0.42, 0.24); chamId = 1; } // RARE Chameleon Mystic
+  else if (fid == 27){ p0 = vec4(0.82, 0.12, 1.00, 0.032); p1 = vec4(0.28, 430.0, 0.44, 0.24); chamId = 2; } // RARE Chameleon Peacock
+  else if (fid == 28){ p0 = vec4(0.82, 0.11, 1.00, 0.030); p1 = vec4(0.26, 440.0, 0.44, 0.30); chamId = 3; } // RARE Chameleon Solar Flare
+  else if (fid == 29){ p0 = vec4(0.96, 0.07, 1.00, 0.024); p1 = vec4(0.22, 480.0, 0.38, 0.18); chamId = 4; } // RARE Chameleon Aurora Chrome
 }
 vec3 chameleonShift(int chamId, vec3 pigment, float phase){
-  vec3 cA, cB, cC;
-  if (chamId == 1)      { cA = vec3(0.44, 0.09, 0.76); cB = vec3(0.05, 0.66, 0.62); cC = vec3(0.90, 0.66, 0.10); }
-  else if (chamId == 2) { cA = vec3(0.05, 0.66, 0.36); cB = vec3(0.08, 0.28, 0.88); cC = vec3(0.78, 0.10, 0.66); }
-  else if (chamId == 3) { cA = vec3(0.76, 0.06, 0.20); cB = vec3(0.86, 0.34, 0.06); cC = vec3(0.96, 0.80, 0.14); }
-  else                  { cA = vec3(0.16, 0.84, 0.96); cB = vec3(0.28, 0.24, 0.96); cC = vec3(0.96, 0.24, 0.72); }
-  vec3 ramp = phase < 0.5 ? mix(cA, cB, phase * 2.0) : mix(cB, cC, (phase - 0.5) * 2.0);
-  // Keep each of the 20 variations visually distinct by anchoring luminance & blending with the car's base pigment.
-  float luma = clamp(dot(pigment, vec3(0.299, 0.587, 0.114)) * 1.45 + 0.22, 0.28, 1.15);
-  return mix(pigment, ramp * luma, 0.74);
+  if (chamColor2.w > 0.5) {
+    // User-selected 2-color chameleon: smooth luminous flip-flop from Color 1 (pigment) to Color 2 (chamColor2.rgb)
+    vec3 c1 = pigment;
+    vec3 c2 = pow(max(chamColor2.rgb, vec3(0.0)), vec3(2.2));
+    vec3 cMid = mix(c1, c2, 0.5) * 1.14;
+    float t = smoothstep(0.04, 0.96, phase);
+    return t < 0.5 ? mix(c1, cMid, t * 2.0) : mix(cMid, c2, (t - 0.5) * 2.0);
+  }
+  vec3 cB, cC;
+  if (chamId == 1)      { cB = vec3(0.05, 0.66, 0.62); cC = vec3(0.90, 0.66, 0.10); }
+  else if (chamId == 2) { cB = vec3(0.08, 0.28, 0.88); cC = vec3(0.78, 0.10, 0.66); }
+  else if (chamId == 3) { cB = vec3(0.86, 0.34, 0.06); cC = vec3(0.96, 0.80, 0.14); }
+  else                  { cB = vec3(0.28, 0.24, 0.96); cC = vec3(0.96, 0.24, 0.72); }
+  float luma = clamp(dot(pigment, vec3(0.299, 0.587, 0.114)) * 1.45 + 0.24, 0.30, 1.15);
+  vec3 ramp = phase < 0.55 ? mix(pigment, cB * luma, phase / 0.55) : mix(cB * luma, cC * luma, (phase - 0.55) / 0.45);
+  return mix(pigment, ramp, 0.86);
 }
 vec3 reflectedSky(vec3 R){
   if (R.y <= 0.0) return mix(skyH * 0.7, grnd, clamp(-R.y * 4.0, 0.0, 1.0));
@@ -3253,11 +3279,16 @@ void main(){
   if (generatedSurfaces == 2 && mat < 1.5){
     float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
     float family = mat > 0.5 ? 20.0 : (lum < 0.13 ? 21.0 : 22.0);
-    vec4 detail = objectSample(surfaceProjection(localPos, localN) / 0.65, family, paintStyle.x);
-    vec3 bumped = surfaceNormal(wp, N, detail.a, surfaceAmplitude(family));
-    base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, 0.45)
-              * clamp(1.0 + 0.48 * (dot(bumped, lightD) - dot(N, lightD)), 0.73, 1.27);
-    N = bumped;
+    // Clean car body clearcoat must remain glass-smooth; only apply macro surface-pack bump
+    // to tyres/trim (mat <= 0.5) or to heavily weathered/rusted paint patches (wearRough).
+    float bumpK = mat > 0.5 ? smoothstep(0.22, 0.88, wearRough) * 0.55 : 1.0;
+    if (bumpK > 0.005) {
+      vec4 detail = objectSample(surfaceProjection(localPos, localN) / 0.65, family, paintStyle.x);
+      vec3 bumped = surfaceNormal(wp, N, detail.a, surfaceAmplitude(family) * bumpK);
+      base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, 0.45 * bumpK)
+                * clamp(1.0 + 0.48 * bumpK * (dot(bumped, lightD) - dot(N, lightD)), 0.73, 1.27);
+      N = bumped;
+    }
   }
   if (mat > 2.5) base.rgb *= texture(texture0, lampUV).rgb;
   float visibility = 1.0-sunShadow(wp,N);
@@ -3271,16 +3302,17 @@ void main(){
   vec3 R = reflect(-V, N);
   // The paint finish softens the horizon and clouds across curved panels.
   vec3 env;
+  int fid = clamp(int(paintStyle.z + 0.5), 0, 29);
   if (mat > 0.5 && mat < 1.5) {
     vec3 ground = mix(skyH * 0.72, grnd, smoothstep(0.0, 0.55, -R.y));
     vec3 sky = mix(skyH, skyZ, smoothstep(-0.15, 1.15, R.y));
     env = mix(ground, sky, smoothstep(-0.22, 0.26, R.y));
-    env = mix(env, reflectedSky(R), 0.26);
+    float skyCrisp = fid <= 4 ? 0.64 : (fid == 29 ? 0.78 : (fid == 23 ? 0.05 : 0.42));
+    env = mix(env, reflectedSky(R), skyCrisp);
   } else {
     env = reflectedSky(R);
   }
-  int fid = clamp(int(paintStyle.z + 0.5), 0, 29);
-  float envBlur = mat > 1.5 ? 0.08 : (fid == 23 ? 0.72 : (fid == 24 ? 0.46 : (fid == 29 ? 0.10 : 0.22 + 0.4 * wearRough)));
+  float envBlur = mat > 1.5 ? 0.07 : (fid == 23 ? 0.94 : (fid == 24 ? 0.48 : (fid == 29 ? 0.06 : (fid <= 4 ? 0.08 : 0.12) + 0.4 * wearRough)));
   env = reflectedScene(env, wp + N * 0.04, R, envBlur);
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
@@ -3310,9 +3342,9 @@ void main(){
     vec3 H = normalize(V + lightD + vec3(1e-5));
     float nh = max(dot(N, H), 0.0);
 
-    // 1. Rare Chameleon 3-color viewing-angle shift
+    // 1. Rare Chameleon 2-color / 3-color viewing-angle flip-flop (balanced so BOTH Color 1 and Color 2 show clearly)
     if (chamId > 0) {
-      float phase = clamp((1.0 - nv) * 1.18 + (0.5 - 0.5 * N.y) * 0.24 + (0.5 - 0.5 * dot(V, lightD)) * 0.16, 0.0, 1.0);
+      float phase = clamp(pow(1.0 - nv, 1.45) * 1.15, 0.0, 1.0);
       pigment = chameleonShift(chamId, pigment, phase);
     }
 
@@ -3322,56 +3354,65 @@ void main(){
       pigment = mix(pigment, deepCandy, candy * (0.45 + 0.55 * (1.0 - nv)));
     }
 
-    // 3. Pearlescent tri-coat mica interference shift
+    // 3. Pearlescent tri-coat mica interference shift (luminous Fresnel rim + wrap-around highlight halo)
+    vec3 pearlGlow = vec3(0.0);
     if (pearl.a > 0.01) {
-      float pCurve = pow(1.0 - nv, 2.0) * 0.75 + pow(nh, 7.0) * 0.55 * gloss.y * visibility;
+      float pRim = pow(1.0 - nv, 1.65);
+      float pHalo = pow(nh, 4.5) * (0.35 + 0.65 * (1.0 - nv)) * gloss.y * visibility;
       vec3 pLin = pow(pearl.rgb, vec3(2.2));
-      pigment = mix(pigment, mix(pigment * 0.65 + pLin * 0.42, pLin, 0.35), clamp(pCurve * pearl.a, 0.0, 0.78));
+      float pMix = clamp((pRim * 0.82 + pHalo * 0.90) * pearl.a, 0.0, 0.88);
+      pigment = mix(pigment, mix(pigment * 0.45 + pLin * 0.65, pLin, 0.52), pMix);
+      pearlGlow = pLin * (pHalo * 0.36 + pRim * 0.16 * (0.35 + 0.65 * gloss.y)) * pearl.a * k;
     }
 
     // 4. Brushed machined metal micro-anisotropy (finish 25)
     if (fid == 25) {
       float brush = sin(localPos.y * 190.0 + localPos.z * 95.0 + localPos.x * 18.0) * 0.5 + 0.5;
-      bRough = clamp(bRough + (brush - 0.5) * 0.09, 0.14, 0.52);
+      bRough = clamp(bRough + (brush - 0.5) * 0.09, 0.12, 0.44);
       pigment *= 0.94 + 0.12 * brush;
     }
 
     // 5. Metallic view-angle flop (radiant face-on metallic glow, rich deep contour at grazing angles)
-    float flopK = mix(1.0 + 0.28 * flop, 1.0 - 0.48 * flop, pow(1.0 - nv, 1.45));
+    float flopK = mix(1.0 + 0.26 * flop, 1.0 - 0.46 * flop, pow(1.0 - nv, 1.45));
     vec3 baseCol = pigment * flopK;
 
-    // 6. Real 3D metallic micro-flake sparkle (distance-attenuated to avoid far aliasing)
+    // 6. Real 3D metallic micro-flake sparkle (ultra-fine automotive flake, distance-attenuated)
     vec3 flakeSpark = vec3(0.0);
     if (flakeAmp > 0.01) {
       float camDist = length(viewPos - wp);
-      float flakeFade = 1.0 - smoothstep(14.0, 44.0, camDist);
+      float flakeFade = 1.0 - smoothstep(10.0, 34.0, camDist);
       if (flakeFade > 0.01) {
         vec3 cell = floor(localPos * flakeScale);
         vec3 fh = flakeHash3(cell) - 0.5;
-        vec3 Nf = normalize(N + fh * 0.34);
-        float glintF = pow(max(dot(Nf, H), 0.0), 44.0) * (0.55 + 0.90 * max(fh.x + 0.5, 0.0));
-        float envF = pow(max(dot(Nf, R), 0.0), 10.0) * 0.16;
-        vec3 flakeTint = mix(vec3(0.95, 0.97, 1.0), normalize(baseCol + vec3(0.08)) * 1.15, 0.55);
-        flakeSpark = flakeTint * (glintF * lightC * gloss.y * visibility * 1.85 + env * env * envF) * flakeAmp * flakeFade;
+        vec3 Nf = normalize(N + fh * 0.16);
+        float glintF = pow(max(dot(Nf, H), 0.0), 68.0) * (0.55 + 0.90 * max(fh.x + 0.5, 0.0));
+        float envF = pow(max(dot(Nf, R), 0.0), 14.0) * 0.12;
+        vec3 flakeTint = mix(vec3(0.96, 0.98, 1.0), normalize(baseCol + vec3(0.08)) * 1.15, 0.50);
+        flakeSpark = flakeTint * (glintF * lightC * gloss.y * visibility * 1.45 + env * env * envF) * flakeAmp * flakeFade;
       }
     }
 
     // 7. Dual-lobe physically-based shading: metallic basecoat + dielectric clearcoat
     vec3 envLin = env * env;
     vec3 envSoft = mix(envLin, vec3(dot(envLin, vec3(0.299, 0.587, 0.114))) * 0.85 + envLin * 0.15, bRough * 0.7);
-    // Base metallic environment reflection is tinted by the metal pigment!
-    vec3 metalRefl = envSoft * mix(vec3(0.04), baseCol * 1.35 + vec3(0.06), metal) * (0.28 + 0.72 * (1.0 - bRough)) * (0.35 + 0.65 * fr);
-    vec3 baseDirect = directBRDF(baseCol, N, V, lightD, bRough, metal) * lightC * gloss.y * visibility;
-    // Dielectric clearcoat sits on top: sharp uncolored Fresnel mirror + crisp white highlight
-    float fCoat = coat * (0.045 + 0.955 * fr);
-    vec3 coatDirect = directBRDF(vec3(0.0), N, V, lightD, cRough, 0.0) * lightC * gloss.y * visibility;
-    vec3 coatRefl = envLin * fCoat * (fid == 29 ? 1.35 : 1.0) + coatDirect * coat / (1.0 + coatDirect * 0.55);
-
-    // Subtle velvety micro-sheen on Stealth Dead Matte (finish 23)
-    vec3 matteVelvet = (fid == 23) ? baseCol * pow(1.0 - nv, 2.8) * 0.12 : vec3(0.0);
-
-    vec3 diffBase = baseCol * (1.0 - metal * 0.58) * (1.0 - fCoat * 0.88) * (1.0 - 0.04 * coat);
-    vec3 total = diffBase + metalRefl * (1.0 - fCoat * 0.65) + baseDirect * (0.45 + 0.75 * metal) + flakeSpark + coatRefl + matteVelvet;
+    vec3 total;
+    if (fid == 23) {
+      // Stealth Dead Matte: truly zero mirror reflection, chalky Oren-Nayar-like soft diffuse + subtle velvet rim
+      float ndl = max(dot(N, lightD), 0.0);
+      vec3 matteDiff = baseCol * (0.86 + 0.28 * ndl * lightC * gloss.y * visibility);
+      vec3 matteVelvet = baseCol * pow(1.0 - nv, 3.2) * 0.07;
+      total = matteDiff + matteVelvet;
+    } else {
+      // Base metallic environment reflection is tinted by the metal pigment!
+      vec3 metalRefl = envSoft * mix(vec3(0.025), baseCol * 1.38 + vec3(0.05), metal) * (0.30 + 0.70 * (1.0 - bRough)) * (0.32 + 0.68 * fr);
+      vec3 baseDirect = directBRDF(baseCol, N, V, lightD, bRough, metal) * lightC * gloss.y * visibility;
+      // Dielectric clearcoat sits on top: sharp uncolored Fresnel mirror + crisp white highlight
+      float fCoat = coat * ((fid <= 4 ? 0.075 : 0.05) + (fid <= 4 ? 0.925 : 0.95) * fr);
+      vec3 coatDirect = directBRDF(vec3(0.0), N, V, lightD, cRough, 0.0) * lightC * gloss.y * visibility;
+      vec3 coatRefl = envLin * fCoat * (fid == 29 ? 1.35 : 1.0) + coatDirect * coat / (1.0 + coatDirect * 0.55);
+      vec3 diffBase = baseCol * (1.0 - metal * 0.58) * (1.0 - fCoat * 0.88) * (1.0 - 0.04 * coat);
+      total = diffBase + metalRefl * (1.0 - fCoat * 0.65) + baseDirect * (0.45 + 0.75 * metal) + flakeSpark + pearlGlow + coatRefl;
+    }
     c = pow(max(total, vec3(0.0)), vec3(1.0 / 2.2));
   }
   finalColor = vec4(c, base.a);
@@ -3401,12 +3442,32 @@ def _gloss_shader():
         _gloss["batch"] = rl.get_shader_location(sh, "carBatch")
         _gloss["rows"] = rl.get_shader_location(sh, "carRows[0]")
         _gloss["pending"] = rl.get_shader_location(sh, "pendingPaint")
+        _gloss["cham2"] = rl.get_shader_location(sh, "chamColor2")
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)
         surfacepack.register(sh)
         carwear.register(sh)
         sh.locs[rl.SHADER_LOC_COLOR_SPECULAR] = rl.get_shader_location(sh, "colSpecular")
     return _gloss["sh"]
+
+
+_cham2_buf = ffi.new("float[4]")
+
+
+def set_cham_color2(rgb2):
+    """Set custom secondary chameleon RGB (0..255 tuple) on the car gloss shader, or None to disable."""
+    sh = _gloss.get("sh")
+    loc = _gloss.get("cham2", -1)
+    if sh is None or loc < 0:
+        return
+    if rgb2 is None:
+        _cham2_buf[0] = _cham2_buf[1] = _cham2_buf[2] = _cham2_buf[3] = 0.0
+    else:
+        _cham2_buf[0] = float(rgb2[0]) / 255.0
+        _cham2_buf[1] = float(rgb2[1]) / 255.0
+        _cham2_buf[2] = float(rgb2[2]) / 255.0
+        _cham2_buf[3] = 1.0
+    rl.set_shader_value(sh, loc, _cham2_buf, rl.SHADER_UNIFORM_VEC4)
 
 
 _no_paint = ffi.new("float[4]")
@@ -4874,6 +4935,16 @@ AIR_FN = renderer_v2.shader("air.glsl")
 # limit so clear weather retains relief, even at the edge of the panorama.
 HORIZON_FN = """
 uniform vec4 ridgeSun; // true solar direction even when the shadow atlas follows the Moon
+// Shared time-of-day mountain/ridge tint so 3D foothills (farview) and the 23 km panorama (selfie)
+// respond identically to dawn, noon, golden hour, twilight, and night.
+vec3 horizonTint(vec3 c) {
+    float el = asin(clamp(ridgeSun.y, -1.0, 1.0));
+    float day = smoothstep(-0.10, 0.12, el);
+    float twi = 1.0 - smoothstep(0.0, 0.31, abs(el + 0.02));
+    vec3 tint = mix(vec3(.095,.13,.20), vec3(1.), day);
+    tint *= mix(vec3(1.), vec3(1.,.72,.60), twi*.55);
+    return c * tint;
+}
 vec3 horizonAir(vec3 c, vec3 dir, float distanceM, vec3 normal) {
     float path = min(distanceM,900.) + 1200.*(1.-exp(-max(0.,distanceM-900.)/1200.));
     vec3 hazed = airAt(c,path,wetView+dir*path);

@@ -513,6 +513,20 @@ class Renderer:
                     gl3d.free_model(m)
 
     def car_model(self, b):
+        if b.color < 0:
+            import carpaint
+            rev = carpaint.PLAYER_PAINT_REV
+            if getattr(self, "_player_paint_rev", -1) != rev:
+                self._player_paint_rev = rev
+                for k_ in [k_ for k_ in list(self.car_models) if isinstance(k_, tuple) and len(k_) == 2 and k_[1] < 0]:
+                    gl3d.free_model(self.car_models.pop(k_))
+                for k_ in [k_ for k_ in list(self.max_cars) if isinstance(k_, tuple) and len(k_) == 2 and k_[1] < 0]:
+                    old, front, rear = self.max_cars.pop(k_)
+                    for m_ in (old, front[3], *(axle[3] for axle in rear)):
+                        gl3d.free_model(m_)
+                if b.model is not None:
+                    self._replace_body(b)
+                    b.dirty = True
         top = (id(b) == self._driven or b is self._boarding) and carmesh.differs(vehicles.IDS[b.kind], "max", "ultra")
         full = self._max_car(b) if top and not b.exploded else None
         if b.door > 0.01 and not b.exploded:
@@ -2675,6 +2689,13 @@ class Renderer:
                 specular = m.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
                 alpha = specular.a
                 specular.a = 0
+            cham2_on = False
+            if col is not None and col < 0:
+                import carpaint
+                c2 = carpaint.player_cham_rgb2()
+                if c2 is not None:
+                    gl3d.set_cham_color2(c2)
+                    cham2_on = True
             try:
                 if m.meshCount == 1 and tint == WHITE:
                     if not is_mirror and getattr(self, "motion", None) is not None:
@@ -2691,6 +2712,8 @@ class Renderer:
                     if not is_mirror and getattr(self, "motion", None) is not None:
                         self.motion.begin_pass()
             finally:
+                if cham2_on:
+                    gl3d.set_cham_color2(None)
                 if empty:
                     specular.a = alpha
                 if pending is not None:

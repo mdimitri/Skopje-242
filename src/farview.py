@@ -73,7 +73,7 @@ out vec4 finalColor;
     if(fade.w < -1.5) c=texel.rgb*colDiffuse.rgb;
     float rangeXZ = distance(wp.xz,wetView.xz);
     float edge = max(abs(wp.x),abs(wp.z));
-    float opacity = 1.-smoothstep(12700.,15900.,edge);
+    float opacity = 1.-smoothstep(10400.,15600.,edge);
     vec2 band=mix(vec2(900.,2900.),vec2(1800.,12000.),fade.x);
     float ridge = max(smoothstep(band.x,band.y,rangeXZ),
                       smoothstep(mix(.47,.41,fade.x),.50,max(abs(uv.x-.5),abs(uv.y-.5))));
@@ -86,6 +86,8 @@ out vec4 finalColor;
     }
     vec3 hill = vec3(0.);
     if(ridge>0.){
+        vec3 viewDir = normalize(wp-wetView);
+        float viewDist = length(wp-wetView);
         vec3 normal = normalize(col.rgb*2.-1.);
         float light = clamp(dot(normal,normalize(vec3(-.76,.46,-.46))),0.,1.);
         light = mix(light,max(0.,dot(normal,SUNL)),moonFill);
@@ -100,12 +102,17 @@ out vec4 finalColor;
                        (1.-smoothstep(45.,200.,wp.y));
             base=mix(base,texel.rgb*.69+vec3(.02,.04,.055),city*.87);
         }
+        // Match the panoramic mountain shader (selfie.py) identically across the outer seam
+        // so the 3D terrain melts into the panoramic horizon seamlessly at every time of day.
+        float seam = smoothstep(8200., 14800., max(edge, rangeXZ));
         hill = clamp((base-.5)*mix(1.,1.5,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
-        hill *= mix(vec3(1.),vec3(.095,.13,.20),hazeInfo.z);
-        // Preserve the forest colour on the near slopes of Vodno under high Sun.
+        hill = horizonTint(hill);
+        vec3 seamNormal = normalize(mix(normal, -viewDir, seam));
+        float seamDist = mix(viewDist, 23000., seam);
+        // Preserve the forest colour on the near slopes of Vodno under high Sun, fading out before the seam.
         float clear = 1.-clamp(hazeInfo.x+hazeInfo.y,0.,1.);
-        float relief = .32*clear*smoothstep(.35,.8,ridgeSun.y)*(1.-smoothstep(6000.,12000.,rangeXZ));
-        hill = mix(horizonAir(hill,normalize(wp-wetView),length(wp-wetView),normal),hill,relief);
+        float relief = .32*clear*smoothstep(.35,.8,ridgeSun.y)*(1.-smoothstep(6000.,11500.,rangeXZ))*(1.-seam);
+        hill = mix(horizonAir(hill,viewDir,seamDist,seamNormal),hill,relief);
         if(ridge>=1.) { finalColor=vec4(hill,opacity); return; }
     }
     float visibilityLoss = 0.0;

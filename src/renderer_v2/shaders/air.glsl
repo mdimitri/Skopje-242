@@ -16,7 +16,7 @@ float transmission(vec3 p) {
     return 1.-pow(clamp(1.-exp(-opticalDepth(p).g),0.,1.),hg);
 }
 
-vec3 airAt(vec3 c, float dist, vec3 point) {
+vec3 airAtShadowed(vec3 c, float dist, vec3 point, float airShadow) {
     vec3 dir=(point-wetView)/max(.001,dist);
     float mu=clamp(dot(dir,SUNL),-1.,1.);
     float g=mix(.72,.58,hazeInfo.y);
@@ -26,10 +26,19 @@ vec3 airAt(vec3 c, float dist, vec3 point) {
     vec3 air=mix(wetSkyH,wetSkyZ,sqrt(max(dir.y,0.))*.44);
     air*=.91+.09*rayleigh;
     air=mix(air,wetSkyH,min(.65,hazeInfo.x*.54)*(1.-hazeInfo.z));
-    air+=SUNCOL*(mie/(10.+mie))*.63*daylight;
+    // A backlit building blocks direct sunlight from lighting the air column in front of it:
+    // suppress forward-scattered solar Mie glare and cool-darken the shadowed air veil.
+    float sh=clamp(airShadow,0.,1.)*daylight;
+    air+=SUNCOL*(mie/(10.+mie))*.63*daylight*(1.-.86*sh);
+    air*=mix(vec3(1.),vec3(.44,.50,.64),.58*sh);
     float hg=hazeTune.y>0. ? hazeTune.y : 1.;
     vec3 haze=pow(clamp(1.-exp(-opticalDepth(point)),0.,1.),vec3(hg));
+    haze*=1.-.16*sh;
     return mix(c,air,haze);
+}
+
+vec3 airAt(vec3 c, float dist, vec3 point) {
+    return airAtShadowed(c, dist, point, 0.);
 }
 
 #ifndef SKY_AIR_ONLY

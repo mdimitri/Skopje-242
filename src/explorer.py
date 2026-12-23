@@ -15,6 +15,7 @@ in real time with:
   - Day / Night Time-of-Day slider & presets, Wetness/Rain effects, and Studio/Asphalt/Plaza floors
   - Compact crisp technical telemetry overlay (triangles, vertices, mesh file, dimensions, specs)
 """
+import colorsys
 from contextlib import contextmanager
 import math
 import os
@@ -47,15 +48,22 @@ _CAR_LEVELS = (("max", "Макс"), ("ultra", "Ултра"), ("high", "Висо�
 _PED_TIERS = ((1, "Ниво 1"), (2, "Ниво 2"), (3, "Ниво 3"))
 
 _FAMILY_MK = {
-    "gloss": ("СЈАЈ", (110, 185, 255)),
-    "metallic": ("МЕТАЛИК", (168, 206, 240)),
-    "pearl": ("БИСЕРНА", (245, 178, 232)),
-    "candy": ("КЕНДИ", (255, 118, 128)),
-    "matte": ("МАТ", (162, 168, 178)),
-    "satin": ("САТЕН", (152, 198, 224)),
-    "brushed": ("БРУСЕН", (196, 202, 212)),
-    "chameleon": ("РЕТКА КАМЕЛЕОН", (96, 248, 224)),
+    "gloss": ("Сјај", (110, 185, 255)),
+    "metallic": ("Металик", (168, 206, 240)),
+    "pearl": ("Бисерна", (245, 178, 232)),
+    "candy": ("Кенди", (255, 118, 128)),
+    "matte": ("Мат", (162, 168, 178)),
+    "satin": ("Сатен", (152, 198, 224)),
+    "brushed": ("Брусен", (196, 202, 212)),
+    "chameleon": ("Камелеон", (96, 248, 224)),
 }
+
+_QUICK_COLORS = (
+    (242, 242, 246), (192, 198, 208), (92, 98, 108), (26, 28, 34),
+    (216, 32, 36),   (142, 20, 42),   (236, 114, 24), (242, 198, 28),
+    (118, 212, 38),  (22, 148, 72),   (20, 166, 158), (32, 186, 240),
+    (28, 92, 224),   (44, 42, 168),   (138, 36, 212), (226, 38, 152),
+)
 
 _STYLE_MK = {
     "hatch": "Хечбек", "sedan": "Лимузина", "mini": "Микро", "suv": "СУВ / Џип",
@@ -202,12 +210,24 @@ class AssetExplorer:
         self.selected_npc = 0
 
         # Vehicle controls
+        self.side_tab = "paint"    # "paint" | "models" | "details"
         self.car_level = 0         # 0=max, 1=ultra, 2=high, 3=medium
         self.use_fixed = False
-        self.mat_id = 6            # Start on Coarse Flake Metallic to immediately showcase new materials!
-        self.var_id = 1
-        self.two_tone = False
-        self.stripes = False
+        saved_p = carpaint.get_player_paint()
+        self.mat_id = saved_p["mat_id"] if saved_p else 5  # Fine OEM Metallic default
+        self.var_id = 0
+        self.custom_rgb = tuple(saved_p["rgb"]) if saved_p else (36, 118, 228)
+        self.custom_rgb2 = tuple(saved_p["rgb2"]) if (saved_p and saved_p.get("rgb2")) else (24, 214, 172)
+        self.cham_slot = 0         # 0 = primary Color 1, 1 = secondary Color 2 (Chameleon)
+        self._hsv1 = list(colorsys.rgb_to_hsv(*(c / 255.0 for c in self.custom_rgb)))
+        self._hsv2 = list(colorsys.rgb_to_hsv(*(c / 255.0 for c in self.custom_rgb2)))
+        self._picker_drag = None   # "sv" | "hue" | None
+        self._paint_rev = 0
+        self._last_rebuild_t = 0.0
+        self._pending_rebuild = False
+        self._applied_msg_t = 0.0
+        self.two_tone = bool(saved_p["two_tone"]) if saved_p else False
+        self.stripes = bool(saved_p["stripes"]) if saved_p else False
         self.door_open = False
         self.door_spring = optstage.Spring(0.0, omega=9.0)
         self.steer_deg = 16.0
@@ -324,11 +344,50 @@ class AssetExplorer:
         # Restore game wear strength from cfg
         carwear.set_strength(self.cfg.get("car_wear_k", 0.5))
 
+    def _set_slot_rgb(self, rgb, slot=None):
+        s = self.cham_slot if slot is None else slot
+        clamped = (max(18, min(248, int(rgb[0]))), max(18, min(248, int(rgb[1]))), max(18, min(248, int(rgb[2]))))
+        hsv = list(colorsys.rgb_to_hsv(*(c / 255.0 for c in clamped)))
+        if s == 0:
+            self.custom_rgb = clamped
+            self._hsv1 = hsv
+            self.use_fixed = False
+            self._paint_rev += 1
+            self._pending_rebuild = True
+        else:
+            self.custom_rgb2 = clamped
+            self._hsv2 = hsv
+            self.use_fixed = False
+
+    def _set_slot_hsv(self, h, s, v):
+        h = max(0.0, min(0.9999, float(h)))
+        s = max(0.0, min(1.0, float(s)))
+        v = max(0.08, min(1.0, float(v)))
+        r, g, b = colorsys.hsv_to_rgb(h, s, v)
+        clamped = (max(18, min(248, int(round(r * 255)))),
+                   max(18, min(248, int(round(g * 255)))),
+                   max(18, min(248, int(round(b * 255)))))
+        if self.cham_slot == 0:
+            self._hsv1 = [h, s, v]
+            if clamped != self.custom_rgb:
+                self.custom_rgb = clamped
+                self.use_fixed = False
+                self._paint_rev += 1
+                self._pending_rebuild = True
+        else:
+            self._hsv2 = [h, s, v]
+            self.custom_rgb2 = clamped
+            self.use_fixed = False
+
     def _car_color_code(self):
         if self.use_fixed:
             return 0
-        band = (1 if self.two_tone else 0) + (2 if self.stripes else 0)
-        return 60 + band * carpaint.TOTAL_FINISHES + self.mat_id * carpaint.N_VARIATIONS + self.var_id
+        carpaint.set_preview_paint(
+            self.mat_id, self.custom_rgb,
+            self.custom_rgb2 if carpaint.is_chameleon(self.mat_id) else None,
+            two_tone=self.two_tone, stripes=self.stripes,
+        )
+        return carpaint.CUSTOM_PREVIEW_COLOR
 
     def _rebuild_roster(self):
         q = self.search.strip()
@@ -403,9 +462,15 @@ class AssetExplorer:
             kind = self.selected_car
             lvl = _CAR_LEVELS[self.car_level][0]
             col = self._car_color_code()
-            key = ("car", kind, lvl, col, self.dents_on)
+            key = ("car", kind, lvl, col, self.mat_id, self.custom_rgb, self.two_tone, self.stripes, self.use_fixed, self.dents_on)
             if key == self._asset_key:
                 return
+            # While dragging the primary color picker, throttle mesh rebuilds to ~12 Hz so UI stays 60 FPS
+            now_m = time.monotonic()
+            if self._picker_drag is not None and self._car_body is not None and (now_m - self._last_rebuild_t) < 0.085:
+                return
+            self._last_rebuild_t = now_m
+            self._pending_rebuild = False
             self._free_current()
             self._asset_key = key
             name = V.IDS[kind]
@@ -464,11 +529,12 @@ class AssetExplorer:
             else:
                 cab_txt = f"Наследена: {_car_label(res_cab)}"
             ax_n = (1 if (self._car_fw and self._car_fw[3] is not None) else 0) + len(self._car_ra)
+            cham_txt = f" -> RGB({self.custom_rgb2[0]},{self.custom_rgb2[1]},{self.custom_rgb2[2]})" if (not self.use_fixed and carpaint.is_chameleon(mat_id)) else ""
             self._tech_lines = [
                 f"ID #{kind} · {name} · {_STYLE_MK.get(V.STYLE[kind], V.STYLE[kind])}" + (f" ({V.EXTRA[kind]})" if V.EXTRA[kind] else ""),
                 f"Мрежа: {mesh_src}  |  Ниво: {lvl.upper()}  |  {tris:,} триаг. / {verts:,} тем.".replace(",", " "),
                 f"Димензии: {L:.2f} × {W:.2f} × {H:.2f} м  |  Оски: {ax_n}  |  Врата: {'Да' if self._has_door else 'Не'}" + (f"  |  Пресек покрив: {roof_y:.2f} м" if roof_y else ""),
-                f"Боја: #{mat_id:02d} {spec.name} [вар. {var_id + 1}/20] · RGB({rgb[0]}, {rgb[1]}, {rgb[2]})",
+                f"Боја: #{mat_id + 1:02d} {spec.name} · RGB({rgb[0]},{rgb[1]},{rgb[2]}){cham_txt}",
                 f"Кабина: {cab_txt}",
             ]
         else:
@@ -651,14 +717,21 @@ class AssetExplorer:
     def _draw_car_3d(self, dark):
         kind = self.selected_car
         ident = rl.matrix_identity()
-        if self._car_body is not None:
-            rl.draw_mesh(self._car_body.meshes[0], self._car_body.materials[0], ident)
-        # Animated driver door hinge
-        if self._car_door is not None:
-            px, pz = gl3d.door_pivot(kind)
-            ang = self.door_spring.x * math.radians(66.0)
-            mat = rl.matrix_multiply(rl.matrix_rotate_y(-ang), rl.matrix_translate(px, 0.0, pz))
-            rl.draw_mesh(self._car_door.meshes[0], self._car_door.materials[0], mat)
+        use_cham2 = (not self.use_fixed) and carpaint.is_chameleon(self.mat_id)
+        if use_cham2:
+            gl3d.set_cham_color2(self.custom_rgb2)
+        try:
+            if self._car_body is not None:
+                rl.draw_mesh(self._car_body.meshes[0], self._car_body.materials[0], ident)
+            # Animated driver door hinge
+            if self._car_door is not None:
+                px, pz = gl3d.door_pivot(kind)
+                ang = self.door_spring.x * math.radians(66.0)
+                mat = rl.matrix_multiply(rl.matrix_rotate_y(-ang), rl.matrix_translate(px, 0.0, pz))
+                rl.draw_mesh(self._car_door.meshes[0], self._car_door.materials[0], mat)
+        finally:
+            if use_cham2:
+                gl3d.set_cham_color2(None)
         # Steerable front wheels + spinning rear axles
         if self._car_fw is not None and self._car_fw[3] is not None:
             wx, wr, track, wm = self._car_fw
@@ -828,17 +901,103 @@ class AssetExplorer:
         rl.draw_circle(kx, ty + th_bar // 2, 7.5 if active else 6.0, th["a2"] if active else rl.WHITE)
         rl.draw_circle_lines(kx, ty + th_bar // 2, 7.5 if active else 6.0, th["ink"])
 
+    def _draw_color_picker(self, th, x, y, w, m, click, down, clip_r):
+        """Interactive 2D Saturation/Value box + 360° Hue rainbow bar + 16-color quick strip. Returns bottom y."""
+        hsv = self._hsv1 if self.cham_slot == 0 else self._hsv2
+        hue, sat, val = hsv[0], hsv[1], hsv[2]
+        sv_h = 112
+        sv_r = (x, y, w, sv_h)
+        # Draw smooth 2D SV gradient using raylib's 4-corner gradient quad + black-to-transparent vertical overlay
+        hr, hg, hb = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
+        hue_col = rl.Color(int(hr * 255), int(hg * 255), int(hb * 255), 255)
+        rl.draw_rectangle_gradient_h(x, y, w, sv_h, rl.WHITE, hue_col)
+        rl.draw_rectangle_gradient_v(x, y, w, sv_h, rl.Color(0, 0, 0, 0), rl.Color(0, 0, 0, 255))
+        rl.draw_rectangle_lines_ex(rl.Rectangle(*sv_r), 1.5, th["ink"])
+        # Crosshair cursor
+        cx_p = x + int(sat * w)
+        cy_p = y + int((1.0 - val) * sv_h)
+        rl.draw_circle_lines(cx_p, cy_p, 7.0, rl.BLACK)
+        rl.draw_circle_lines(cx_p, cy_p, 6.0, rl.WHITE)
+        if click and self._hit(sv_r, m) and self._hit(clip_r, m):
+            self._picker_drag = "sv"
+            click = False
+        if self._picker_drag == "sv" and down:
+            ns = max(0.0, min(1.0, (m.x - x) / max(1.0, float(w))))
+            nv = max(0.08, min(1.0, 1.0 - (m.y - y) / max(1.0, float(sv_h))))
+            self._set_slot_hsv(hue, ns, nv)
+        y += sv_h + 7
+
+        # 360-degree Hue rainbow bar (6 linear segments)
+        hue_h = 18
+        hue_r = (x, y, w, hue_h)
+        stops = (
+            rl.Color(255, 0, 0, 255), rl.Color(255, 255, 0, 255), rl.Color(0, 255, 0, 255),
+            rl.Color(0, 255, 255, 255), rl.Color(0, 0, 255, 255), rl.Color(255, 0, 255, 255),
+            rl.Color(255, 0, 0, 255),
+        )
+        for i in range(6):
+            sx0 = x + int(i * w / 6)
+            sx1 = x + int((i + 1) * w / 6)
+            rl.draw_rectangle_gradient_h(sx0, y, max(1, sx1 - sx0), hue_h, stops[i], stops[i + 1])
+        rl.draw_rectangle_lines_ex(rl.Rectangle(*hue_r), 1.2, th["ink"])
+        hx_p = x + int(hue * w)
+        rl.draw_rectangle(hx_p - 3, y - 2, 6, hue_h + 4, rl.WHITE)
+        rl.draw_rectangle_lines(hx_p - 3, y - 2, 6, hue_h + 4, rl.BLACK)
+        if click and self._hit(hue_r, m) and self._hit(clip_r, m):
+            self._picker_drag = "hue"
+            click = False
+        if self._picker_drag == "hue" and down:
+            nh = max(0.0, min(0.9999, (m.x - x) / max(1.0, float(w))))
+            self._set_slot_hsv(nh, sat, val)
+        y += hue_h + 8
+
+        # 16 wide curated quick-pick swatches (2 rows x 8)
+        cols_q = 8
+        sw_w = (w - (cols_q - 1) * 4) // cols_q
+        sw_h = 18
+        cur_rgb = self.custom_rgb if self.cham_slot == 0 else self.custom_rgb2
+        for qi, qrgb in enumerate(_QUICK_COLORS):
+            qx = x + (qi % cols_q) * (sw_w + 4)
+            qy = y + (qi // cols_q) * (sw_h + 4)
+            qr = (qx, qy, sw_w, sw_h)
+            is_cur = (not self.use_fixed) and (abs(cur_rgb[0] - qrgb[0]) + abs(cur_rgb[1] - qrgb[1]) + abs(cur_rgb[2] - qrgb[2]) < 14)
+            rl.draw_rectangle_rounded(rl.Rectangle(*qr), 0.22, 4, rl.Color(qrgb[0], qrgb[1], qrgb[2], 255))
+            rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*qr), 0.22, 4, 2.2 if is_cur else 1.0, rl.WHITE if is_cur else th["ink"])
+            if click and self._hit(qr, m) and self._hit(clip_r, m):
+                self._set_slot_rgb(qrgb)
+                click = False
+        y += 2 * (sw_h + 4) + 4
+        return y, click
+
+    def _step_selection(self, delta, aud=None):
+        if not self._filtered:
+            return
+        cur = self.selected_car if self.mode == "car" else (self.selected_hero if self.mode == "hero" else self.selected_npc)
+        idx = self._filtered.index(cur) if cur in self._filtered else 0
+        nxt = self._filtered[(idx + delta) % len(self._filtered)]
+        if self.mode == "car":
+            self.selected_car = nxt
+            self.strobe_on = V.EXTRA[nxt] in ("police", "marica", "ambulance", "fire")
+        elif self.mode == "hero":
+            self.selected_hero = nxt
+        else:
+            self.selected_npc = nxt
+        self._frame_camera_for_selection()
+        if aud:
+            aud.play("tick", 0.42, 1.04)
+
     # ------------------------------------------------------------------ main update & draw
     def update_and_draw(self, M, th, rect, dt, m, click, down, wheel, aud=None):
-        """Render the complete 3-column Asset Explorer inside `rect = (x, y, w, h)`. Returns True if typing search."""
+        """Render the Asset Explorer with 1 Top Tab Bar + Huge 3D Viewport + 1 Side Panel. Returns True if typing search."""
         rx, ry, rw, rh = rect
-        gap = 12
-        left_w = max(230, min(315, int(rw * 0.25)))
-        right_w = max(275, min(370, int(rw * 0.29)))
-        mid_w = max(320, rw - left_w - right_w - gap * 2)
-        left_r = (rx, ry, left_w, rh)
-        mid_r = (rx + left_w + gap, ry, mid_w, rh)
-        right_r = (rx + left_w + gap + mid_w + gap, ry, right_w, rh)
+        gap = 10
+        top_h = 44
+        side_w = max(310, min(390, int(rw * 0.30)))
+        vp_w = max(380, rw - side_w - gap)
+        vp_h = max(300, rh - top_h - gap)
+        top_r = (rx, ry, rw, top_h)
+        mid_r = (rx, ry + top_h + gap, vp_w, vp_h)
+        side_r = (rx + vp_w + gap, ry + top_h + gap, side_w, vp_h)
 
         # ---- 1. Viewport Camera Input (Rotate, Pan, Zoom, Reset)
         in_mid = self._hit(mid_r, m)
@@ -847,6 +1006,9 @@ class AssetExplorer:
         if not down and not r_down:
             self._drag_mode = None
             self._active_slider = None
+            if self._picker_drag is not None:
+                self._picker_drag = None
+                self._last_rebuild_t = 0.0  # force immediate final mesh build on release
         if in_mid:
             if rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_RIGHT) or rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_MIDDLE) or (click and shift):
                 self._drag_mode = "pan"
@@ -871,10 +1033,12 @@ class AssetExplorer:
             self._drag_last = (m.x, m.y)
             scale = self.dist_t * 0.0018
             yaw = self.yaw_s.x
-            # Camera right vector in XZ plane: (-sin(yaw), 0, cos(yaw))
             self.pan_t[0] = max(-5.0, min(5.0, self.pan_t[0] + math.sin(yaw) * dx * scale))
             self.pan_t[2] = max(-5.0, min(5.0, self.pan_t[2] - math.cos(yaw) * dx * scale))
             self.pan_t[1] = max(0.05, min(4.2, self.pan_t[1] + dy * scale))
+
+        if self._applied_msg_t > 0.0:
+            self._applied_msg_t = max(0.0, self._applied_msg_t - dt)
 
         # ---- 2. Keyboard shortcuts when not typing search
         if not self.typing_search:
@@ -887,20 +1051,22 @@ class AssetExplorer:
                     self.anim_play = not self.anim_play
 
         # ---- 3. Render 3D Showroom into RenderTexture
-        self._ensure_rt(mid_w, rh)
+        self._ensure_rt(vp_w, vp_h)
         self._render_3d(dt)
 
-        # ================== DRAW LEFT ROSTER PANEL ==================
-        lx, ly, lw, lh = left_r
-        rl.draw_rectangle(lx, ly, lw, lh, th["p2"])
-        rl.draw_rectangle_lines_ex(rl.Rectangle(lx, ly, lw, lh), 2, th["ink"])
+        # ================== DRAW TOP TAB BAR ==================
+        tx, ty, tw, th_top = top_r
+        rl.draw_rectangle(tx, ty, tw, th_top, th["p2"])
+        rl.draw_rectangle_lines_ex(rl.Rectangle(tx, ty, tw, th_top), 2, th["ink"])
 
-        # Mode tabs: ВОЗИЛА | ЈУНАЦИ | МИНУВАЧИ
-        pad = 8
-        mw3 = (lw - pad * 2 - 8) // 3
+        px = tx + 8
+        py = ty + 7
+        bh = th_top - 14
+        # Mode pills: Возила | Јунаци | Луѓе
         modes = (("car", f"Возила ({len(self.car_ids)})"), ("hero", f"Јунаци ({len(self.hero_ids)})"), ("npc", f"Луѓе ({len(self.npc_ids)})"))
-        for idx, (mid_k, m_lbl) in enumerate(modes):
-            pr = (lx + pad + idx * (mw3 + 4), ly + pad, mw3, 30)
+        for mid_k, m_lbl in modes:
+            mw_p = font.measure_text(m_lbl, 14, CD) + 18
+            pr = (px, py, mw_p, bh)
             hov = self._hit(pr, m)
             self._draw_pill(th, pr, m_lbl, self.mode == mid_k, hov, sz=14)
             if click and hov:
@@ -909,51 +1075,67 @@ class AssetExplorer:
                     self.filter_id = "all"
                     self.list_scroll = 0.0
                     self.insp_scroll = 0.0
+                    if mid_k != "car" and self.side_tab == "paint":
+                        self.side_tab = "details"
                     self._rebuild_roster()
                     self._frame_camera_for_selection()
                     if aud:
                         aud.play("tick", 0.45, 1.08)
                 click = False
+            px += mw_p + 5
 
-        # Search input + Random button
-        sy = ly + pad + 36
-        rnd_w = 82
-        sr = (lx + pad, sy, lw - pad * 2 - rnd_w - 6, 28)
-        rr = (sr[0] + sr[2] + 6, sy, rnd_w, 28)
-        if click and self._hit(sr, m):
-            self.typing_search = True
+        # Right side of top bar: Detail Quality pills
+        qual_items = _CAR_LEVELS if self.mode == "car" else _PED_TIERS
+        q_widths = [font.measure_text(lbl, 14, CD) + 16 for _, lbl in qual_items]
+        q_total = sum(q_widths) + 4 * (len(q_widths) - 1)
+        qx = tx + tw - q_total - 8
+        for idx, (qv, qlbl) in enumerate(qual_items):
+            qw = q_widths[idx]
+            qr = (qx, py, qw, bh)
+            act = (self.car_level == idx) if self.mode == "car" else (self.ped_tier == qv)
+            hov = self._hit(qr, m)
+            self._draw_pill(th, qr, qlbl, act, hov, sz=14)
+            if click and hov:
+                if self.mode == "car":
+                    self.car_level = idx
+                else:
+                    self.ped_tier = qv
+                if aud:
+                    aud.play("tick", 0.45, 1.06)
+                click = False
+            qx += qw + 4
+
+        # Center of top bar: Quick model stepper (< | Model Name | > | Случаен)
+        px += 6
+        avail_c = max(120, (tx + tw - q_total - 18) - px)
+        rnd_w = 72
+        arw_w = 26
+        name_w = max(80, avail_c - rnd_w - arw_w * 2 - 14)
+        prev_m = (px, py, arw_w, bh)
+        name_r = (px + arw_w + 3, py, name_w, bh)
+        next_m = (name_r[0] + name_w + 3, py, arw_w, bh)
+        rnd_r = (next_m[0] + arw_w + 5, py, rnd_w, bh)
+        self._draw_pill(th, prev_m, "<", False, self._hit(prev_m, m), sz=15)
+        self._draw_pill(th, next_m, ">", False, self._hit(next_m, m), sz=15)
+        if click and self._hit(prev_m, m):
+            self._step_selection(-1, aud)
             click = False
-        elif click:
-            self.typing_search = False
-        if self.typing_search:
-            ch = rl.get_char_pressed()
-            while ch:
-                if ch >= 32 and len(self.search) < 28:
-                    self.search += chr(ch)
-                    self.list_scroll = 0.0
-                    self._rebuild_roster()
-                ch = rl.get_char_pressed()
-            if rl.is_key_pressed(rl.KEY_BACKSPACE) and self.search:
-                self.search = self.search[:-1]
-                self.list_scroll = 0.0
-                self._rebuild_roster()
-            if rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_ESCAPE):
-                self.typing_search = False
-        rl.draw_rectangle_rounded(rl.Rectangle(*sr), 0.2, 4, th["paper"])
-        rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*sr), 0.2, 4, 1.8 if self.typing_search else 1.0,
-                                           th["a1"] if self.typing_search else th["ink"])
-        sq = (self.search + ("|" if self.typing_search and int(time.time() * 2) % 2 == 0 else "")) if (self.search or self.typing_search) else "Барај модел…"
-        font.draw_text(font.fit(sq, 15, sr[2] - 12, CD), sr[0] + 7, sr[1] + 6, 15,
-                       th["fg"] if (self.search or self.typing_search) else th["mu"], bold=CD)
-        hov_rnd = self._hit(rr, m)
-        self._draw_pill(th, rr, "Случаен", False, hov_rnd, sz=14, accent=th["a2"])
-        if click and hov_rnd and self._filtered:
+        if click and self._hit(next_m, m):
+            self._step_selection(1, aud)
+            click = False
+        head_txt = _car_label(self.selected_car) if self.mode == "car" else _ped_label(self.selected_hero if self.mode == "hero" else self.selected_npc)
+        hov_nm = self._hit(name_r, m)
+        rl.draw_rectangle_rounded(rl.Rectangle(*name_r), 0.22, 4, th["hl"] if hov_nm else th["paper"])
+        rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*name_r), 0.22, 4, 1.2, th["a1"] if self.side_tab == "models" else th["ink"])
+        font.draw_text(font.fit(head_txt, 16, name_w - 14, CD), name_r[0] + 8, name_r[1] + 7, 16, th["fg"], bold=CD)
+        if click and hov_nm:
+            self.side_tab = "models"
+            click = False
+        self._draw_pill(th, rnd_r, "Случаен", False, self._hit(rnd_r, m), sz=13, accent=th["a2"])
+        if click and self._hit(rnd_r, m) and self._filtered:
             pick = random.choice(self._filtered)
             if self.mode == "car":
                 self.selected_car = pick
-                self.mat_id = random.randrange(carpaint.N_MATERIALS)
-                self.var_id = random.randrange(carpaint.N_VARIATIONS)
-                self.use_fixed = False
                 self.strobe_on = V.EXTRA[pick] in ("police", "marica", "ambulance", "fire")
             elif self.mode == "hero":
                 self.selected_hero = pick
@@ -964,77 +1146,7 @@ class AssetExplorer:
                 aud.play("tick", 0.5, 1.15)
             click = False
 
-        # Category filter chips
-        fy = sy + 34
-        filters = _CAR_FILTERS if self.mode == "car" else (_NPC_FILTERS if self.mode == "npc" else ())
-        if filters:
-            fx = lx + pad
-            for fk, flbl in filters:
-                fw = font.measure_text(flbl, 13, CD) + 14
-                if fx + fw > lx + lw - pad:
-                    fx = lx + pad
-                    fy += 24
-                fr = (fx, fy, fw, 21)
-                hov = self._hit(fr, m)
-                self._draw_pill(th, fr, flbl, self.filter_id == fk, hov, sz=13)
-                if click and hov:
-                    self.filter_id = fk
-                    self.list_scroll = 0.0
-                    self._rebuild_roster()
-                    click = False
-                fx += fw + 4
-            fy += 27
-        else:
-            fy += 4
-
-        # Scrollable asset list
-        list_top = fy
-        list_h = max(80, ly + lh - list_top - 6)
-        item_h = 34
-        max_sc = max(0.0, len(self._filtered) * item_h - list_h)
-        if self._hit((lx, list_top, lw, list_h), m) and wheel:
-            self.list_scroll = max(0.0, min(max_sc, self.list_scroll - wheel * 86.0))
-        self.list_scroll = max(0.0, min(max_sc, self.list_scroll))
-
-        rl.begin_scissor_mode(lx + 2, list_top, lw - 4, list_h)
-        cur_sel = self.selected_car if self.mode == "car" else (self.selected_hero if self.mode == "hero" else self.selected_npc)
-        first_i = max(0, int(self.list_scroll // item_h))
-        last_i = min(len(self._filtered), first_i + list_h // item_h + 2)
-        for i in range(first_i, last_i):
-            aid = self._filtered[i]
-            iy = int(list_top + i * item_h - self.list_scroll)
-            ir = (lx + 6, iy + 1, lw - 16, item_h - 2)
-            is_sel = (aid == cur_sel)
-            hov = self._hit(ir, m) and self._hit((lx, list_top, lw, list_h), m)
-            if is_sel or hov:
-                rl.draw_rectangle(ir[0], ir[1], ir[2], ir[3], th["hl"] if is_sel else th["paper"])
-                if is_sel:
-                    rl.draw_rectangle(ir[0], ir[1], 4, ir[3], th["a1"])
-            title = _car_label(aid) if self.mode == "car" else _ped_label(aid)
-            sub = _STYLE_MK.get(V.STYLE[aid], "") if self.mode == "car" else (f"#{aid - 99}" if self.mode == "hero" else V.PED_IDS[aid])
-            sub_w = font.measure_text(sub, 12, CD) + 8
-            font.draw_text(font.fit(title, 16, ir[2] - sub_w - 14, CD), ir[0] + 10, ir[1] + 7, 16,
-                           (th["hlt"] or th["fg"]) if is_sel else th["fg"], bold=CD)
-            font.draw_text(sub, ir[0] + ir[2] - sub_w, ir[1] + 9, 12, th["mu"], bold=CD)
-            if click and hov:
-                if self.mode == "car":
-                    self.selected_car = aid
-                    self.strobe_on = V.EXTRA[aid] in ("police", "marica", "ambulance", "fire")
-                elif self.mode == "hero":
-                    self.selected_hero = aid
-                else:
-                    self.selected_npc = aid
-                self._frame_camera_for_selection()
-                if aud:
-                    aud.play("tick", 0.42, 1.04)
-                click = False
-        rl.end_scissor_mode()
-        if max_sc > 0:
-            sbh = max(22, int(list_h * list_h / (len(self._filtered) * item_h)))
-            sby = list_top + int((list_h - sbh) * self.list_scroll / max_sc)
-            rl.draw_rectangle(lx + lw - 6, sby, 4, sbh, th["a1"])
-
-        # ================== DRAW CENTER 3D VIEWPORT ==================
+        # ================== DRAW HUGE 3D VIEWPORT ==================
         mx, my, mw, mh = mid_r
         rl.draw_rectangle(mx + 4, my + 4, mw, mh, th["shadow"])
         rl.draw_texture_pro(
@@ -1045,7 +1157,7 @@ class AssetExplorer:
         )
         rl.draw_rectangle_lines_ex(rl.Rectangle(mx, my, mw, mh), 2, th["ink"])
 
-        # Top floating bar: Camera presets + Auto-Spin + Hint
+        # Top floating bar inside viewport: Camera presets + Auto-Spin
         px_c = mx + 10
         py_c = my + 10
         for plbl, pyaw, ppitch, pdist_k in _CAM_PRESETS:
@@ -1057,14 +1169,11 @@ class AssetExplorer:
             font.draw_text(plbl, pr[0] + 8, pr[1] + 5, 14, rl.WHITE, bold=CD)
             if click and hov:
                 self.auto_spin = False
-                self.yaw_t = pyaw
-                self.pitch_t = ppitch
                 self._frame_camera_for_selection()
                 self.dist_t *= pdist_k
                 self.yaw_t, self.pitch_t = pyaw, ppitch
                 click = False
             px_c += pw + 5
-        # Auto-spin toggle pill top-right of viewport
         sp_lbl = "Вртење: ВКЛ" if self.auto_spin else "Вртење: ИСКЛ"
         sp_w = font.measure_text(sp_lbl, 14, CD) + 18
         sp_r = (mx + mw - sp_w - 10, py_c, sp_w, 25)
@@ -1076,20 +1185,22 @@ class AssetExplorer:
             self.auto_spin = not self.auto_spin
             click = False
 
-        # Active asset headline badge (top-left under presets)
-        head_txt = _car_label(self.selected_car) if self.mode == "car" else _ped_label(self.selected_hero if self.mode == "hero" else self.selected_npc)
-        hw_b = min(mw - 24, font.measure_text(head_txt, 22, CD) + 22)
-        rl.draw_rectangle_rounded(rl.Rectangle(mx + 10, my + 42, hw_b, 30), 0.22, 4, rl.Color(12, 10, 20, 175))
-        font.draw_text(font.fit(head_txt, 22, hw_b - 16, CD), mx + 18, my + 45, 22, rl.WHITE, bold=CD)
+        # Applied-to-game toast banner inside viewport
+        if self._applied_msg_t > 0.0:
+            toast = "Бојата е применета на твоето возило во игра!"
+            tw_t = font.measure_text(toast, 15, CD) + 28
+            tr_t = (mx + (mw - tw_t) // 2, my + 44, tw_t, 28)
+            rl.draw_rectangle_rounded(rl.Rectangle(*tr_t), 0.3, 4, rl.Color(24, 156, 86, 235))
+            font.draw_text(toast, tr_t[0] + 14, tr_t[1] + 6, 15, rl.WHITE, bold=CD)
 
-        # Bottom-left compact small-text Technical Telemetry Card + controls micro-hint
-        tl_h = 18 + len(self._tech_lines) * 16 + 18
+        # Bottom compact Technical Telemetry Card
+        tl_h = 18 + len(self._tech_lines) * 16 + 10
         ty_card = my + mh - tl_h - 10
         tw_card = mw - 20
         rl.draw_rectangle_rounded(rl.Rectangle(mx + 10, ty_card, tw_card, tl_h), 0.14, 4, rl.Color(10, 12, 20, 195))
         rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(mx + 10, ty_card, tw_card, tl_h), 0.14, 4, 1.0, rl.Color(255, 255, 255, 55))
         font.draw_text("ТЕХНИЧКИ ПОДАТОЦИ", mx + 18, ty_card + 5, 12, rl.Color(128, 226, 255, 240), bold=CD)
-        hint_cam = "Лев клик: ротација · Десен/Shift: помести · Тркалце: зум · Двоен клик/R: ресет"
+        hint_cam = "Лев клик: ротација · Десен/Shift: помести · Тркалце: зум · R: ресет"
         hw_c = font.measure_text(hint_cam, 12, CD)
         if hw_c < tw_card - 160:
             font.draw_text(hint_cam, mx + 10 + tw_card - hw_c - 10, ty_card + 5, 12, rl.Color(185, 190, 205, 210), bold=CD)
@@ -1098,33 +1209,150 @@ class AssetExplorer:
             font.draw_text(font.fit(line, 13, tw_card - 20, CD), mx + 18, cy_t, 13, rl.Color(228, 232, 240, 235), bold=CD)
             cy_t += 16
 
-        # ================== DRAW RIGHT INSPECTOR PANEL ==================
-        ix, iy, iw, ih = right_r
+        # ================== DRAW SINGLE SIDE PANEL ==================
+        ix, iy, iw, ih = side_r
         rl.draw_rectangle(ix, iy, iw, ih, th["p2"])
         rl.draw_rectangle_lines_ex(rl.Rectangle(ix, iy, iw, ih), 2, th["ink"])
 
-        # Scrollable inspector content
-        content_h = 690 if self.mode == "car" else 560
-        max_isc = max(0.0, content_h - (ih - 12))
-        if self._hit(right_r, m) and wheel and self._active_slider is None:
+        # Side panel sub-tabs: Боја | Модели | Детали (or Модели | Поза и амбиент for people)
+        pad = 10
+        sub_tabs = (("paint", "Боја"), ("models", "Модели"), ("details", "Детали")) if self.mode == "car" else (("models", "Модели"), ("details", "Поза и амбиент"))
+        st_w = (iw - pad * 2 - 4 * (len(sub_tabs) - 1)) // len(sub_tabs)
+        for s_idx, (sk, slbl) in enumerate(sub_tabs):
+            sr_t = (ix + pad + s_idx * (st_w + 4), iy + 8, st_w, 28)
+            hov = self._hit(sr_t, m)
+            self._draw_pill(th, sr_t, slbl, self.side_tab == sk, hov, sz=14)
+            if click and hov:
+                self.side_tab = sk
+                self.insp_scroll = 0.0
+                if sk != "models":
+                    self.typing_search = False
+                click = False
+
+        body_y = iy + 44
+        body_h = max(100, ih - 48)
+        body_r = (ix, body_y, iw, body_h)
+        cx0 = ix + pad
+        cw0 = iw - pad * 2 - 6
+
+        if self.side_tab == "models":
+            # ---- Search + Category filters + Scrollable Roster List
+            sr = (cx0, body_y, cw0 + 6, 28)
+            if click and self._hit(sr, m):
+                self.typing_search = True
+                click = False
+            elif click:
+                self.typing_search = False
+            if self.typing_search:
+                ch = rl.get_char_pressed()
+                while ch:
+                    if ch >= 32 and len(self.search) < 28:
+                        self.search += chr(ch)
+                        self.list_scroll = 0.0
+                        self._rebuild_roster()
+                    ch = rl.get_char_pressed()
+                if rl.is_key_pressed(rl.KEY_BACKSPACE) and self.search:
+                    self.search = self.search[:-1]
+                    self.list_scroll = 0.0
+                    self._rebuild_roster()
+                if rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_ESCAPE):
+                    self.typing_search = False
+            rl.draw_rectangle_rounded(rl.Rectangle(*sr), 0.2, 4, th["paper"])
+            rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*sr), 0.2, 4, 1.8 if self.typing_search else 1.0,
+                                               th["a1"] if self.typing_search else th["ink"])
+            sq = (self.search + ("|" if self.typing_search and int(time.time() * 2) % 2 == 0 else "")) if (self.search or self.typing_search) else "Барај модел…"
+            font.draw_text(font.fit(sq, 15, sr[2] - 12, CD), sr[0] + 7, sr[1] + 6, 15,
+                           th["fg"] if (self.search or self.typing_search) else th["mu"], bold=CD)
+
+            fy = body_y + 34
+            filters = _CAR_FILTERS if self.mode == "car" else (_NPC_FILTERS if self.mode == "npc" else ())
+            if filters:
+                fx = cx0
+                for fk, flbl in filters:
+                    fw = font.measure_text(flbl, 13, CD) + 14
+                    if fx + fw > ix + iw - pad:
+                        fx = cx0
+                        fy += 24
+                    fr = (fx, fy, fw, 21)
+                    hov = self._hit(fr, m)
+                    self._draw_pill(th, fr, flbl, self.filter_id == fk, hov, sz=13)
+                    if click and hov:
+                        self.filter_id = fk
+                        self.list_scroll = 0.0
+                        self._rebuild_roster()
+                        click = False
+                    fx += fw + 4
+                fy += 27
+            else:
+                fy += 4
+
+            list_top = fy
+            list_h = max(80, iy + ih - list_top - 6)
+            item_h = 34
+            max_sc = max(0.0, len(self._filtered) * item_h - list_h)
+            if self._hit((ix, list_top, iw, list_h), m) and wheel:
+                self.list_scroll = max(0.0, min(max_sc, self.list_scroll - wheel * 86.0))
+            self.list_scroll = max(0.0, min(max_sc, self.list_scroll))
+
+            rl.begin_scissor_mode(ix + 2, list_top, iw - 4, list_h)
+            cur_sel = self.selected_car if self.mode == "car" else (self.selected_hero if self.mode == "hero" else self.selected_npc)
+            first_i = max(0, int(self.list_scroll // item_h))
+            last_i = min(len(self._filtered), first_i + list_h // item_h + 2)
+            for i in range(first_i, last_i):
+                aid = self._filtered[i]
+                iy_i = int(list_top + i * item_h - self.list_scroll)
+                ir = (ix + 6, iy_i + 1, iw - 16, item_h - 2)
+                is_sel = (aid == cur_sel)
+                hov = self._hit(ir, m) and self._hit((ix, list_top, iw, list_h), m)
+                if is_sel or hov:
+                    rl.draw_rectangle(ir[0], ir[1], ir[2], ir[3], th["hl"] if is_sel else th["paper"])
+                    if is_sel:
+                        rl.draw_rectangle(ir[0], ir[1], 4, ir[3], th["a1"])
+                title = _car_label(aid) if self.mode == "car" else _ped_label(aid)
+                sub = _STYLE_MK.get(V.STYLE[aid], "") if self.mode == "car" else (f"#{aid - 99}" if self.mode == "hero" else V.PED_IDS[aid])
+                sub_w = font.measure_text(sub, 12, CD) + 8
+                font.draw_text(font.fit(title, 16, ir[2] - sub_w - 14, CD), ir[0] + 10, ir[1] + 7, 16,
+                               (th["hlt"] or th["fg"]) if is_sel else th["fg"], bold=CD)
+                font.draw_text(sub, ir[0] + ir[2] - sub_w, ir[1] + 9, 12, th["mu"], bold=CD)
+                if click and hov:
+                    if self.mode == "car":
+                        self.selected_car = aid
+                        self.strobe_on = V.EXTRA[aid] in ("police", "marica", "ambulance", "fire")
+                    elif self.mode == "hero":
+                        self.selected_hero = aid
+                    else:
+                        self.selected_npc = aid
+                    self._frame_camera_for_selection()
+                    if aud:
+                        aud.play("tick", 0.42, 1.04)
+                    click = False
+            rl.end_scissor_mode()
+            if max_sc > 0:
+                sbh = max(22, int(list_h * list_h / (len(self._filtered) * item_h)))
+                sby = list_top + int((list_h - sbh) * self.list_scroll / max_sc)
+                rl.draw_rectangle(ix + iw - 6, sby, 4, sbh, th["a1"])
+            return self.typing_search
+
+        # ---- Scrollable Paint Studio or Details Panel
+        content_h = 540 if self.side_tab == "paint" else (610 if self.mode == "car" else 560)
+        max_isc = max(0.0, content_h - (body_h - 8))
+        if self._hit(body_r, m) and wheel and self._active_slider is None and self._picker_drag is None:
             self.insp_scroll = max(0.0, min(max_isc, self.insp_scroll - wheel * 64.0))
         self.insp_scroll = max(0.0, min(max_isc, self.insp_scroll))
 
-        rl.begin_scissor_mode(ix + 2, iy + 2, iw - 4, ih - 4)
-        cx0 = ix + 12
-        cw0 = iw - 28
-        y = int(iy + 10 - self.insp_scroll)
+        rl.begin_scissor_mode(ix + 2, body_y, iw - 4, body_h)
+        y = int(body_y + 4 - self.insp_scroll)
 
         def section(title):
             nonlocal y
-            font.draw_text(title.upper(), cx0, y, 15, th["a1"], bold=CD)
-            rl.draw_line(cx0, y + 18, cx0 + cw0, y + 18, th["ink"])
-            y += 24
+            font.draw_text(title.upper(), cx0, y, 14, th["a1"], bold=CD)
+            rl.draw_line(cx0, y + 17, cx0 + cw0, y + 17, th["ink"])
+            y += 23
 
         def do_slider(sid, label, val_txt, frac, on_set):
             nonlocal y, click
             sr_ = (cx0, y, cw0, 34)
-            hov = self._hit(sr_, m) and self._hit(right_r, m)
+            hov = self._hit(sr_, m) and self._hit(body_r, m)
             if click and hov:
                 self._active_slider = sid
                 click = False
@@ -1132,72 +1360,97 @@ class AssetExplorer:
                 nf = max(0.0, min(1.0, (m.x - cx0) / max(1.0, float(cw0))))
                 on_set(nf)
             self._draw_slider(th, sr_, label, val_txt, frac, self._active_slider == sid)
-            y += 40
+            y += 39
 
-        if self.mode == "car":
-            # ---- Detail Quality: Max / Ultra / High / Medium
-            section("Квалитет на модел")
-            bw4 = (cw0 - 12) // 4
-            for idx, (_lv, lbl) in enumerate(_CAR_LEVELS):
-                br = (cx0 + idx * (bw4 + 4), y, bw4, 28)
-                hov = self._hit(br, m) and self._hit(right_r, m)
-                self._draw_pill(th, br, lbl, self.car_level == idx, hov, sz=15)
-                if click and hov:
-                    self.car_level = idx
-                    if aud:
-                        aud.play("tick", 0.45, 1.06)
-                    click = False
-            y += 38
-
-            # ---- Paint Studio (30 materials x 20 colors = 600!)
-            section("Боја и материјал (30 × 20)")
+        if self.side_tab == "paint" and self.mode == "car":
             spec = carpaint.MATERIALS[self.mat_id]
-            fam_lbl, fam_col = _FAMILY_MK.get(spec.family, (spec.family.upper(), (200, 200, 200)))
-            # Prev / Material Name / Next
-            arw = 28
-            prev_r = (cx0, y, arw, 28)
-            next_r = (cx0 + cw0 - arw, y, arw, 28)
-            self._draw_pill(th, prev_r, "<", False, self._hit(prev_r, m), sz=16)
-            self._draw_pill(th, next_r, ">", False, self._hit(next_r, m), sz=16)
-            if click and self._hit(prev_r, m):
-                self.mat_id = (self.mat_id - 1) % carpaint.N_MATERIALS
+            cur_fam = spec.family
+
+            # 1. Paint Family selector (8 families in 2 rows of 4)
+            section("Фамилија на боја")
+            bw4 = (cw0 - 12) // 4
+            for f_idx, fam in enumerate(carpaint.FAMILIES):
+                fx = cx0 + (f_idx % 4) * (bw4 + 4)
+                fy = y + (f_idx // 4) * 28
+                flbl, fcol = _FAMILY_MK[fam]
+                fr = (fx, fy, bw4, 24)
+                hov = self._hit(fr, m) and self._hit(body_r, m)
+                self._draw_pill(th, fr, flbl, (not self.use_fixed) and (cur_fam == fam), hov, sz=13,
+                                accent=rl.Color(fcol[0], fcol[1], fcol[2], 255) if fam == "chameleon" else None)
+                if click and hov:
+                    mats = carpaint.FAMILY_MATS[fam]
+                    if self.mat_id not in mats:
+                        self.mat_id = mats[0]
+                    if fam != "chameleon":
+                        self.cham_slot = 0
+                    self.use_fixed = False
+                    if aud:
+                        aud.play("tick", 0.45, 1.08)
+                    click = False
+            y += 60
+
+            # 2. Sub-finish stepper within the selected family
+            fam_mats = carpaint.FAMILY_MATS[cur_fam]
+            sub_idx = fam_mats.index(self.mat_id) if self.mat_id in fam_mats else 0
+            arw = 26
+            prev_f = (cx0, y, arw, 26)
+            next_f = (cx0 + cw0 - arw, y, arw, 26)
+            self._draw_pill(th, prev_f, "<", False, self._hit(prev_f, m) and self._hit(body_r, m), sz=15)
+            self._draw_pill(th, next_f, ">", False, self._hit(next_f, m) and self._hit(body_r, m), sz=15)
+            if click and self._hit(prev_f, m) and self._hit(body_r, m):
+                self.mat_id = fam_mats[(sub_idx - 1) % len(fam_mats)]
                 self.use_fixed = False
                 click = False
-            if click and self._hit(next_r, m):
-                self.mat_id = (self.mat_id + 1) % carpaint.N_MATERIALS
+            if click and self._hit(next_f, m) and self._hit(body_r, m):
+                self.mat_id = fam_mats[(sub_idx + 1) % len(fam_mats)]
                 self.use_fixed = False
                 click = False
-            mid_box = (cx0 + arw + 4, y, cw0 - arw * 2 - 8, 28)
+            mid_box = (cx0 + arw + 4, y, cw0 - arw * 2 - 8, 26)
             rl.draw_rectangle_rounded(rl.Rectangle(*mid_box), 0.2, 4, th["paper"])
             rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*mid_box), 0.2, 4, 1.0, th["ink"])
-            m_txt = f"#{self.mat_id + 1:02d} {spec.name}"
-            font.draw_text(font.fit(m_txt, 14, mid_box[2] - 10, CD), mid_box[0] + 6, mid_box[1] + 6, 14, th["fg"], bold=CD)
-            y += 32
-            # Family badge + 20-color swatch grid (10 columns x 2 rows)
-            fb_w = font.measure_text(fam_lbl, 12, CD) + 14
-            rl.draw_rectangle_rounded(rl.Rectangle(cx0, y, fb_w, 19), 0.3, 4, rl.Color(*fam_col, 255))
-            font.draw_text(fam_lbl, cx0 + 7, y + 3, 12, rl.Color(14, 16, 24, 255), bold=CD)
-            font.draw_text(f"Варијација {self.var_id + 1}/20", cx0 + fb_w + 10, y + 3, 13, th["mu"], bold=CD)
-            y += 24
-            pal = carpaint.PALETTES[self.mat_id]
-            cols_g = 10
-            sw_sz = max(18, (cw0 - (cols_g - 1) * 4) // cols_g)
-            for vi, rgb in enumerate(pal):
-                gx = cx0 + (vi % cols_g) * (sw_sz + 4)
-                gy = y + (vi // cols_g) * (sw_sz + 4)
-                sr_sw = (gx, gy, sw_sz, sw_sz)
-                on_sw = (not self.use_fixed) and (vi == self.var_id)
-                rl.draw_rectangle_rounded(rl.Rectangle(*sr_sw), 0.22, 4, rl.Color(rgb[0], rgb[1], rgb[2], 255))
-                rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*sr_sw), 0.22, 4, 2.5 if on_sw else 1.0,
-                                                   rl.WHITE if on_sw else th["ink"])
-                if click and self._hit(sr_sw, m) and self._hit(right_r, m):
-                    self.var_id = vi
-                    self.use_fixed = False
-                    click = False
-            y += 2 * (sw_sz + 4) + 6
+            m_txt = f"{spec.name} ({sub_idx + 1}/{len(fam_mats)})"
+            font.draw_text(font.fit(m_txt, 14, mid_box[2] - 10, CD), mid_box[0] + 6, mid_box[1] + 5, 14, th["fg"], bold=CD)
+            y += 34
 
-            # Paint style toggles: Двобоен | Ленти | Фабричка | Микс
-            bw4 = (cw0 - 12) // 4
+            # 3. Color Picker (with 2-color selector tabs for Chameleon!)
+            is_cham = carpaint.is_chameleon(self.mat_id)
+            section("Избор на боја (2 бои за Камелеон)" if is_cham else "Избор на боја")
+            if is_cham:
+                sw_btn_w = (cw0 - 44) // 2
+                for sl_i, (sl_lbl, sl_rgb) in enumerate((("Боја 1 (Основна)", self.custom_rgb), ("Боја 2 (Прелив)", self.custom_rgb2))):
+                    bx = cx0 + sl_i * (sw_btn_w + 40)
+                    br = (bx, y, sw_btn_w, 30)
+                    act = self.cham_slot == sl_i
+                    hov = self._hit(br, m) and self._hit(body_r, m)
+                    rl.draw_rectangle_rounded(rl.Rectangle(*br), 0.22, 4, th["hl"] if act else (th["paper"] if hov else th["p2"]))
+                    rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(*br), 0.22, 4, 2.2 if act else 1.0, th["a1"] if act else th["ink"])
+                    rl.draw_rectangle_rounded(rl.Rectangle(bx + 5, y + 5, 20, 20), 0.25, 4, rl.Color(sl_rgb[0], sl_rgb[1], sl_rgb[2], 255))
+                    rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(bx + 5, y + 5, 20, 20), 0.25, 4, 1.0, rl.WHITE)
+                    font.draw_text(font.fit(sl_lbl, 13, sw_btn_w - 32, CD), bx + 30, y + 8, 13, th["fg"], bold=CD)
+                    if click and hov:
+                        self.cham_slot = sl_i
+                        click = False
+                # Swap Color 1 <-> Color 2 button
+                swap_r = (cx0 + sw_btn_w + 5, y, 30, 30)
+                self._draw_pill(th, swap_r, "<>", False, self._hit(swap_r, m) and self._hit(body_r, m), sz=13)
+                if click and self._hit(swap_r, m) and self._hit(body_r, m):
+                    c1, c2 = self.custom_rgb, self.custom_rgb2
+                    self._set_slot_rgb(c2, 0)
+                    self._set_slot_rgb(c1, 1)
+                    click = False
+                y += 36
+            else:
+                self.cham_slot = 0
+                c1 = self.custom_rgb
+                rl.draw_rectangle_rounded(rl.Rectangle(cx0, y, 36, 22), 0.25, 4, rl.Color(c1[0], c1[1], c1[2], 255))
+                rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(cx0, y, 36, 22), 0.25, 4, 1.2, rl.WHITE)
+                font.draw_text(f"RGB ({c1[0]}, {c1[1]}, {c1[2]})  ·  #{c1[0]:02X}{c1[1]:02X}{c1[2]:02X}",
+                               cx0 + 44, y + 4, 14, th["fg"], bold=CD)
+                y += 28
+
+            y, click = self._draw_color_picker(th, cx0, y, cw0, m, click, down, body_r)
+
+            # 4. Style toggles: Двобоен | Ленти | Фабричка | Микс
             p_btns = (
                 ("Двобоен", self.two_tone, "two"),
                 ("Ленти", self.stripes, "str"),
@@ -1206,7 +1459,7 @@ class AssetExplorer:
             )
             for idx, (lbl, act, tag) in enumerate(p_btns):
                 br = (cx0 + idx * (bw4 + 4), y, bw4, 26)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, lbl, act, hov, sz=13)
                 if click and hov:
                     if tag == "two":
@@ -1219,19 +1472,51 @@ class AssetExplorer:
                         self.use_fixed = not self.use_fixed
                     elif tag == "rnd":
                         self.mat_id = random.randrange(carpaint.N_MATERIALS)
-                        self.var_id = random.randrange(carpaint.N_VARIATIONS)
-                        self.two_tone = random.random() < 0.25
-                        self.stripes = random.random() < 0.20
+                        self._set_slot_rgb((random.randint(24, 242), random.randint(24, 242), random.randint(24, 242)), 0)
+                        if carpaint.is_chameleon(self.mat_id):
+                            self._set_slot_rgb((random.randint(24, 242), random.randint(24, 242), random.randint(24, 242)), 1)
                         self.use_fixed = False
                     click = False
-            y += 36
+            y += 34
 
+            # 5. Apply to Game button + Reset
+            app_w = cw0 - 78
+            app_r = (cx0, y, app_w, 30)
+            rst_r = (cx0 + app_w + 6, y, 72, 30)
+            self._draw_pill(th, app_r, "Примени на моето возило", True, self._hit(app_r, m) and self._hit(body_r, m),
+                            sz=14, accent=rl.Color(34, 152, 86, 255))
+            self._draw_pill(th, rst_r, "Ресет", False, self._hit(rst_r, m) and self._hit(body_r, m), sz=13)
+            if click and self._hit(app_r, m) and self._hit(body_r, m):
+                spec_save = None if self.use_fixed else {
+                    "mat_id": self.mat_id,
+                    "rgb": list(self.custom_rgb),
+                    "rgb2": list(self.custom_rgb2) if carpaint.is_chameleon(self.mat_id) else None,
+                    "two_tone": self.two_tone,
+                    "stripes": self.stripes,
+                }
+                carpaint.set_player_paint(spec_save)
+                self.cfg["player_paint"] = spec_save or {}
+                self.cfg.save()
+                self._applied_msg_t = 2.6
+                if aud:
+                    aud.play("tick", 0.55, 1.22)
+                click = False
+            if click and self._hit(rst_r, m) and self._hit(body_r, m):
+                carpaint.set_player_paint(None)
+                self.cfg["player_paint"] = {}
+                self.cfg.save()
+                self._applied_msg_t = 2.0
+                if aud:
+                    aud.play("tick", 0.45, 0.92)
+                click = False
+
+        elif self.mode == "car":
             # ---- Lights Board
             section("Светла и сигнализација")
             bw3 = (cw0 - 8) // 3
             for idx, lbl in enumerate(_HEADLIGHT_NAMES):
                 br = (cx0 + idx * (bw3 + 4), y, bw3, 26)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, f"Фарови: {lbl}" if idx == 0 else lbl, self.headlights == idx, hov, sz=13)
                 if click and hov:
                     self.headlights = idx
@@ -1240,7 +1525,7 @@ class AssetExplorer:
             bw4 = (cw0 - 12) // 4
             for idx, lbl in enumerate(_BLINK_NAMES):
                 br = (cx0 + idx * (bw4 + 4), y, bw4, 25)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, lbl, self.blink_mode == idx, hov, sz=13, accent=rl.Color(235, 152, 24, 255))
                 if click and hov:
                     self.blink_mode = idx
@@ -1254,7 +1539,7 @@ class AssetExplorer:
             )
             for idx, (lbl, act, tag, acc) in enumerate(l_togs):
                 br = (cx0 + idx * (bw4 + 4), y, bw4, 26)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, lbl, act, hov, sz=13, accent=acc)
                 if click and hov:
                     if tag == "brk":
@@ -1270,7 +1555,6 @@ class AssetExplorer:
 
             # ---- Doors, Hatches & Movable Parts
             section("Врати и подвижни делови")
-            bw3 = (cw0 - 8) // 3
             door_lbl = ("Врата: Отв." if self.door_open else "Врата: Зат.") if self._has_door else "Нема врата"
             m_togs = (
                 (door_lbl, self.door_open and self._has_door, "door"),
@@ -1280,7 +1564,7 @@ class AssetExplorer:
             )
             for idx, (lbl, act, tag) in enumerate(m_togs):
                 br = (cx0 + idx * (bw3 + 4), y, bw3, 26)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, lbl, act, hov, sz=13)
                 if click and hov:
                     if tag == "door" and self._has_door:
@@ -1306,26 +1590,14 @@ class AssetExplorer:
                       lambda f: setattr(self, "wear_k", f))
 
         else:
-            # ---- Character Detail Tier: 1 / 2 / 3
-            section("Детал на ликот")
-            bw3 = (cw0 - 8) // 3
-            for idx, (tv, lbl) in enumerate(_PED_TIERS):
-                br = (cx0 + idx * (bw3 + 4), y, bw3, 28)
-                hov = self._hit(br, m) and self._hit(right_r, m)
-                self._draw_pill(th, br, lbl, self.ped_tier == tv, hov, sz=15)
-                if click and hov:
-                    self.ped_tier = tv
-                    click = False
-            y += 38
-
-            # ---- Poses & Animations
+            # ---- Character Poses & Animations
             section("Поза и анимација")
             bw2 = (cw0 - 6) // 2
             for idx, (_pid, plbl, _fr, _wp, _um) in enumerate(_PED_POSES):
                 px_ = cx0 + (idx % 2) * (bw2 + 6)
                 py_ = y + (idx // 2) * 28
                 br = (px_, py_, bw2, 24)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, plbl, self.pose_idx == idx, hov, sz=13)
                 if click and hov:
                     self.pose_idx = idx
@@ -1334,7 +1606,7 @@ class AssetExplorer:
             y += ((len(_PED_POSES) + 1) // 2) * 28 + 8
 
             play_r = (cx0, y, cw0, 26)
-            hov_pl = self._hit(play_r, m) and self._hit(right_r, m)
+            hov_pl = self._hit(play_r, m) and self._hit(body_r, m)
             self._draw_pill(th, play_r, "Анимација: ПУШТЕНА (Space)" if self.anim_play else "Анимација: ПАУЗА (Space)",
                             self.anim_play, hov_pl, sz=14)
             if click and hov_pl:
@@ -1344,12 +1616,11 @@ class AssetExplorer:
             do_slider("aspeed", "Брзина на анимација", f"{self.anim_speed:.1f}x", (self.anim_speed - 0.2) / 2.3,
                       lambda f: setattr(self, "anim_speed", 0.2 + f * 2.3))
 
-            # ---- Appearance (Tone & Skin)
             section("Изглед")
             bw3 = (cw0 - 8) // 3
             for ti in range(3):
                 br = (cx0 + ti * (bw3 + 4), y, bw3, 25)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, f"Облека {ti + 1}", self.ped_tone == ti, hov, sz=13)
                 if click and hov:
                     self.ped_tone = ti
@@ -1358,45 +1629,47 @@ class AssetExplorer:
             bw4 = (cw0 - 12) // 4
             for si in range(4):
                 br = (cx0 + si * (bw4 + 4), y, bw4, 25)
-                hov = self._hit(br, m) and self._hit(right_r, m)
+                hov = self._hit(br, m) and self._hit(body_r, m)
                 self._draw_pill(th, br, f"Тен {si + 1}", self.ped_skin == si, hov, sz=13)
                 if click and hov:
                     self.ped_skin = si
                     click = False
             y += 34
 
-        # ---- Shared Environment: Day/Night + Rain + Floor
-        section("Ден / Ноќ и амбиент")
-        bw4 = (cw0 - 12) // 4
-        for idx, (tlbl, thour) in enumerate(_TIME_PRESETS):
-            br = (cx0 + idx * (bw4 + 4), y, bw4, 25)
-            hov = self._hit(br, m) and self._hit(right_r, m)
-            self._draw_pill(th, br, tlbl, abs(self.hour - thour) < 0.7, hov, sz=13)
-            if click and hov:
-                self.hour = thour
-                if thour >= 20.0 or thour < 6.5:
-                    self.headlights = max(1, self.headlights)
-                click = False
-        y += 32
-        hh = int(self.hour) % 24
-        mm = int((self.hour - int(self.hour)) * 60)
-        do_slider("hour", "Час во денот", f"{hh:02d}:{mm:02d}", self.hour / 24.0,
-                  lambda f: setattr(self, "hour", f * 23.95))
-        do_slider("rain", "Дожд и мокро", f"{int(self.rain * 100)}%", self.rain,
-                  lambda f: setattr(self, "rain", f))
-        bw3 = (cw0 - 8) // 3
-        for idx, flbl in enumerate(_FLOOR_NAMES):
-            br = (cx0 + idx * (bw3 + 4), y, bw3, 25)
-            hov = self._hit(br, m) and self._hit(right_r, m)
-            self._draw_pill(th, br, flbl, self.floor_mode == idx, hov, sz=13)
-            if click and hov:
-                self.floor_mode = idx
-                click = False
+        # ---- Shared Environment (in Details tab)
+        if self.side_tab == "details":
+            section("Ден / Ноќ и амбиент")
+            bw4 = (cw0 - 12) // 4
+            for idx, (tlbl, thour) in enumerate(_TIME_PRESETS):
+                br = (cx0 + idx * (bw4 + 4), y, bw4, 25)
+                hov = self._hit(br, m) and self._hit(body_r, m)
+                self._draw_pill(th, br, tlbl, abs(self.hour - thour) < 0.7, hov, sz=13)
+                if click and hov:
+                    self.hour = thour
+                    if thour >= 20.0 or thour < 6.5:
+                        self.headlights = max(1, self.headlights)
+                    click = False
+            y += 32
+            hh = int(self.hour) % 24
+            mm = int((self.hour - int(self.hour)) * 60)
+            do_slider("hour", "Час во денот", f"{hh:02d}:{mm:02d}", self.hour / 24.0,
+                      lambda f: setattr(self, "hour", f * 23.95))
+            do_slider("rain", "Дожд и мокро", f"{int(self.rain * 100)}%", self.rain,
+                      lambda f: setattr(self, "rain", f))
+            bw3 = (cw0 - 8) // 3
+            for idx, flbl in enumerate(_FLOOR_NAMES):
+                br = (cx0 + idx * (bw3 + 4), y, bw3, 25)
+                hov = self._hit(br, m) and self._hit(body_r, m)
+                self._draw_pill(th, br, flbl, self.floor_mode == idx, hov, sz=13)
+                if click and hov:
+                    self.floor_mode = idx
+                    click = False
+
         rl.end_scissor_mode()
 
         if max_isc > 0:
-            sbh = max(24, int((ih - 12) * (ih - 12) / content_h))
-            sby = iy + 6 + int((ih - 12 - sbh) * self.insp_scroll / max_isc)
+            sbh = max(24, int((body_h - 8) * (body_h - 8) / content_h))
+            sby = body_y + 4 + int((body_h - 8 - sbh) * self.insp_scroll / max_isc)
             rl.draw_rectangle(ix + iw - 6, sby, 4, sbh, th["a1"])
 
         return self.typing_search

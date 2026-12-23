@@ -256,10 +256,78 @@ def _fixed_finish(kind):
     return 0
 
 
+FAMILIES = ("gloss", "metallic", "pearl", "candy", "matte", "satin", "brushed", "chameleon")
+FAMILY_MATS = {fam: tuple(m.id for m in MATERIALS if m.family == fam) for fam in FAMILIES}
+
+# Custom paint slots:
+#   color == -2 -> Explorer live preview (any family/finish + wide color picker + optional 2nd chameleon color)
+#   color == -1 / player=True -> Player's car in live game (falls back to default Crimson Ruby Metallic if None)
+CUSTOM_PREVIEW_COLOR = -2
+_preview_paint = None
+_player_paint = None
+PLAYER_PAINT_REV = 0
+
+
+def _norm_rgb(rgb, fallback=(206, 36, 36)):
+    if not rgb or len(rgb) < 3:
+        return fallback
+    return _clamp_rgb(rgb[0], rgb[1], rgb[2])
+
+
+def set_preview_paint(mat_id, rgb, rgb2=None, two_tone=False, stripes=False):
+    """Set the live custom paint used by the Asset Explorer (color == CUSTOM_PREVIEW_COLOR)."""
+    global _preview_paint
+    _preview_paint = {
+        "mat_id": int(mat_id) % N_MATERIALS,
+        "rgb": _norm_rgb(rgb),
+        "rgb2": _norm_rgb(rgb2) if rgb2 is not None else None,
+        "two_tone": bool(two_tone),
+        "stripes": bool(stripes),
+    }
+    resolve.cache_clear()
+
+
+def get_preview_paint():
+    return _preview_paint
+
+
+def set_player_paint(spec):
+    """Apply a custom paint dict {mat_id, rgb, rgb2, two_tone, stripes} (or None to reset) to the player's car."""
+    global _player_paint, PLAYER_PAINT_REV
+    if not spec:
+        _player_paint = None
+    else:
+        _player_paint = {
+            "mat_id": int(spec.get("mat_id", 11)) % N_MATERIALS,
+            "rgb": _norm_rgb(spec.get("rgb")),
+            "rgb2": _norm_rgb(spec.get("rgb2")) if spec.get("rgb2") is not None else None,
+            "two_tone": bool(spec.get("two_tone", False)),
+            "stripes": bool(spec.get("stripes", False)),
+        }
+    PLAYER_PAINT_REV += 1
+    resolve.cache_clear()
+
+
+def get_player_paint():
+    return _player_paint
+
+
+def player_cham_rgb2():
+    """Return custom secondary RGB tuple for the player's chameleon car, or None."""
+    p = _player_paint
+    if p and is_chameleon(p["mat_id"]) and p.get("rgb2") is not None:
+        return p["rgb2"]
+    return None
+
+
 @lru_cache(maxsize=4096)
 def resolve(kind, color, player=False):
     """Return (mat_id 0..29, var_id 0..19, (r, g, b)) for a vehicle."""
+    if color == CUSTOM_PREVIEW_COLOR and _preview_paint is not None:
+        return _preview_paint["mat_id"], 0, _preview_paint["rgb"]
     if player or color < 0:
+        if _player_paint is not None:
+            return _player_paint["mat_id"], 0, _player_paint["rgb"]
         return 11, 0, (206, 36, 36)  # Hero car: Crimson Ruby Metallic
     kind %= V.N
     color = V.base_color(color)
