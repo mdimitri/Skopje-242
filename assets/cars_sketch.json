@@ -1,5 +1,5 @@
 {
- "release": "1cb3c7691956d1957c27c695877c61ec0c7262b7",
+ "release": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae",
  "zips": {
   "car-models-01.zip": {
    "size": 23048596,
@@ -128,38 +128,38 @@
    "commit": "1cb3c7691956d1957c27c695877c61ec0c7262b7"
   },
   "car-models-07.zip": {
-   "size": 21432067,
-   "sha256": "4f533f9c1b0549c84b77b28dc15b16cf83b1a4a9779e3816a507b23ccc24c86e",
+   "size": 22238269,
+   "sha256": "7daeb875923ce4b729ea98ac84c1b97e083fc91eaab50ecfba033b96c6ced711",
    "models": {
     "098_mil_hummer__hummer-humvee-open-pick-up-1984": "35e414811be7e177",
     "099_mil_niva__lada-niva-2121-suv-1977": "2657198174f59af7",
-    "100_mil_truck__ural-375-d-truck-1961": "a504c183f7631eb1",
-    "100_military_truck__other-tam-110-military-vehicle-truck": "c382838fd06ae76a",
-    "101_armoured__gaz-2975-truck-2002": "b1138f808691290f",
-    "102_unimog__mercedes-benz-unimog-404-truck": "df571d0c06b37a8b",
-    "104_conetruck__iveco-daily-45-c14-cab-chassis-truck-2000": "9a58e76ea2f2e56d",
+    "100_mil_truck__ural-375-d-truck-1961": "6931673246556baf",
+    "100_military_truck__other-tam-110-military-vehicle-truck": "81f4ce973db8c467",
+    "101_armoured__gaz-2975-truck-2002": "45981bf8c993a0f4",
+    "102_unimog__mercedes-benz-unimog-404-truck": "11e7eaf4d390bab4",
+    "104_conetruck__iveco-daily-45-c14-cab-chassis-truck-2000": "ed552fd9f23addb8",
     "Audi 90 Quattro 20v Sedan 1989": "24d2a8654beb3e3f",
-    "Audi A4 B6 (Typ 8E) Avant Wagon 2004": "ebc8cee6b355de77",
-    "Zastava Yugo 1100 Sedan 1980": "dea2addfca54ef37",
-    "Zastava Yugo 45 Hatchback 1983": "9da1dbdcfbc8abe7",
-    "volvo-850-estate-turbo_01-01": "be2ae2e8bfd2adb2",
-    "volvo-xc90-2007": "5551570117f62dfc",
-    "x001__1994-alfa-romeo-145-hatchback": "a95724f5cacf4064"
+    "Audi A4 B6 (Typ 8E) Avant Wagon 2004": "1834dfb25da3b0fc",
+    "Zastava Yugo 1100 Sedan 1980": "28eaf3a65366eab4",
+    "Zastava Yugo 45 Hatchback 1983": "8ff80223e7af4a3a",
+    "volvo-850-estate-turbo_01-01": "f796bca2201da638",
+    "volvo-xc90-2007": "f63015c0c6af9f94",
+    "x001__1994-alfa-romeo-145-hatchback": "e57560961e519c6c"
    },
-   "commit": "1cb3c7691956d1957c27c695877c61ec0c7262b7"
+   "commit": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae"
   },
   "car-models-08.zip": {
-   "size": 22706610,
-   "sha256": "57181826907d33e28ebd38d0f75a76849f073314c2d734cc30d0b01ccfdd5c2b",
+   "size": 23575651,
+   "sha256": "f1d5d23a08fb2414920fb5b761a9477d23a3155e9ef9470842a18eba78b61a09",
    "models": {
-    "x002__1994-alfa-romeo-146-hatchback": "2e8d1259582dbb98",
-    "x003__2000-alfa-romeo-147-3-door-hatchback": "39409bd7f1652fa7",
-    "x004__2000-alfa-romeo-147-5door-hatchback": "66f975c05e1dbd94",
-    "x005__1993-alfa-romeo-155-qv-sedan": "060e4c7d45a8f7ca",
-    "x006__1997-alfa-romeo-156-series-1-sedan": "d2ebfae049437146",
-    "x007__2003-alfa-romeo-156-series-2-sedan": "ded03ddd2bc65c49",
-    "x008__1988-alfa-romeo-164-sedan": "cb19775d2065bb86",
-    "x009__1991-alfa-romeo-164-sedan": "34bedbd444469299",
+    "x002__1994-alfa-romeo-146-hatchback": "c0f9b134cf7d2fbb",
+    "x003__2000-alfa-romeo-147-3-door-hatchback": "4a4937a0202791f4",
+    "x004__2000-alfa-romeo-147-5door-hatchback": "0f893e012cb723dc",
+    "x005__1993-alfa-romeo-155-qv-sedan": "f88c2231ea89f02b",
+    "x006__1997-alfa-romeo-156-series-1-sedan": "0fa1ffcb624997b0",
+    "x007__2003-alfa-romeo-156-series-2-sedan": "00664a1e45719619",
+    "x008__1988-alfa-romeo-164-sedan": "7ff12e188ca3712c",
+    "x009__1991-alfa-romeo-164-sedan": "328edbc4e7e22ea0",
     "x010__audi-a3-typ-8-p-3-door-hatchback-2003": "200d63f11476faec",
     "x011__audi-a3-typ-8-p-sportback-hatchback-2008": "0e3ab17637e6d087",
     "x012__audi-a4-typ-8-e-avant-wagon-2008": "86477942aa0342e5",
@@ -167,7 +167,7 @@
     "x014__audi-a5-typ-8-t-coupe-2007": "4aeb53c633d01cd1",
     "x015__audi-a8-d3-typ-4-e-l-sedan-2008": "e6cd600b078fed17"
    },
-   "release": "car-models-1"
+   "commit": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae"
   },
   "car-models-09.zip": {
    "size": 22756120,
