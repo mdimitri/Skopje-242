@@ -1,0 +1,155 @@
+"""Run with python tools/test_wanted.py from the repository root."""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import actors
+import compounds
+import projectiles
+import wanted
+from world import World
+
+
+class WantedTests(unittest.TestCase):
+    def setUp(self):
+        world = NS(_in_ring=World._in_ring, ground_y=lambda *a: 0, level=lambda *a: 0, surface=lambda *a: 0, points_near=lambda *a: [])
+        sim = self.sim = NS(w=world, mode="foot", walker=actors.Walker(0, 0, 0), car=None, jack=None,
+                            peds=NS(list=[]), clock=NS(dark=0), events=[], bodies=[], client=False,
+                            shoot_rect=(-50, -50, 50, 50))
+        sim.ev = lambda event, **data: sim.events.append((event, data))
+        sim.shots = projectiles.Projectiles(sim)
+        sim.compounds = compounds.Compounds.__new__(compounds.Compounds)
+        sim.compounds.sim, sim.compounds.list, sim.compounds.bust = sim, [], None
+        with patch.object(wanted.polpads, "build", return_value=0):
+            self.w = wanted.Wanted(sim)
+        sim.compounds.rng = self.w.rng
+        self.w.active = True
+
+    def officer(self, x, role="patrol", y=0):
+        unit = wanted.Unit(role, None)
+        unit.state = "foot"
+        self.w.units.append(unit)
+        return self.w._make_cop(unit, role, x, y, 0)
+
+    def test_escape_behind_wall_all_levels(self):
+        self.sim.w.edges_near = lambda *a: [(0.5, -5, 0.5, 5)]
+        self.officer(1)
+        for level in range(1, 7):
+            self.w.set_level(level)
+            self.w.units[0].state = "foot"
+            for _ in range(10):
+                self.w._sight(0.25, self.w._me())
+            self.assertEqual(self.w.state, "search")
+            for _ in range(wanted.EVADE_S[level] * 4):
+                self.w._sight(0.25, self.w._me())
+            self.assertEqual(self.w.level, 0)
+
+    def test_heli_loses_contact_and_reacquires(self):
+        self.w.set_level(3)
+        b = NS(x=50, y=0, az=30, alive=True, h=0)
+        u = wanted.Unit("heli", b)
+        self.w.units.append(u)
+        me = self.w._me()
+        self.w._sight(0.25, me)
+        self.assertEqual(self.w.sight_t, 0)
+        self.sim.w.buildings = [dict(bb=(1,-2,6,2), ring=[(1,-2),(6,-2),(6,2),(1,2)], h=20)]
+        del self.sim.w._heli_bg
+        self.w._sight(0.25, me)
+        self.assertGreater(self.w.sight_t, 0)
+        self.sim.w._heli_bg = {}
+        for _ in range(12):
+            self.w._sight(0.25, me)
+        self.assertEqual(self.w.state, "search")
+        b.x = 20
+        self.w._sight(0.25, me)
+        self.assertEqual((self.w.state, self.w.evade_t), ("pursuit", 0))
+
+    def test_air_only_tracking_gap(self):
+        for level in range(3, 7):
+            self.w.set_level(level)
+            self.w.units = [wanted.Unit("heli", NS(x=12, y=0, az=30, alive=True, h=0))]
+            for _ in range(100):
+                self.w._sight(0.25, self.w._me())
+                if self.w.state == "search":
+                    break
+            self.assertEqual(self.w.state, "search")
+            self.sim.walker.x = 150
+            for _ in range(30):
+                self.w._sight(0.25, self.w._me())
+            self.assertEqual(self.w.last_seen, (0, 0))
+            self.w.clear("evaded")
+            self.sim.walker.x = 0
+
+    def test_arrest_checks_cover_and_height(self):
+        self.w.set_level(1)
+        p = self.officer(1)
+        self.sim.w.edges_near = lambda *a: [(0.5, -5, 0.5, 5)]
+        self.assertFalse(self.w._bust(p))
+        self.sim.w.edges_near = lambda *a: []
+        self.sim.walker.az = 6
+        self.assertFalse(self.w._bust(p))
+        self.sim.walker.az = 0
+        self.assertTrue(self.w._bust(p))
+        self.sim.wanted, self.sim.stats, self.sim.money = self.w, {}, 100
+        self.sim.compounds._bust_crime_counts = {}
+        self.sim.compounds.w = self.sim.w
+        self.sim.walker.push_out = lambda w: None
+        for _ in range(100):
+            self.sim.compounds._tick_bust(0.1)
+            if self.sim.compounds.bust is None:
+                break
+        self.assertEqual(self.sim.stats["busted"], 1)
+        self.assertEqual(self.w.level, 0)
+        self.w.crime("theft_police", 0, 0)
+        self.assertEqual(self.w.level, 0)
+
+    def test_army_stopped_driver_and_incoming_round(self):
+        self.w.set_level(6)
+        self.sim.mode = "car"
+        car = self.sim.car = actors.Body(0, 0, 0)
+        x, y = actors.door_point(car, 0.75)
+        p = self.officer(x, "army", y)
+        car.vx = 5
+        self.w._cop_tick(p.w_unit, p, 0.01, self.w._me())
+        self.assertIsNone(self.sim.compounds.bust)
+        car.vx = 0
+        self.sim.shots.fire(0, 0, 0, "bullet", 7, 30, src=p)
+        self.w._cop_tick(p.w_unit, p, 0.01, self.w._me())
+        self.assertIs(self.sim.compounds.bust["car"], car)
+        self.sim.shots.update(0.1)
+        self.assertFalse(self.sim.shots.list)
+
+    def test_fire_escalation(self):
+        p = self.officer(25)
+        for level in range(1, 7):
+            self.w.set_level(level)
+            p.w_cd = 0
+            self.w._cop_tick(p.w_unit, p, 0.01, self.w._me())
+            self.assertEqual(bool(self.sim.shots.list), level >= 3)
+            self.sim.shots.list.clear()
+
+    def test_surplus_crew_dismissal(self):
+        self.w.set_level(1)
+        for i in range(4):
+            self.officer(i)
+        self.w._manage(0.1, self.w._me())
+        self.assertEqual(self.w._count("patrol"), 2)
+
+    @patch.object(wanted.polpads, "update")
+    def test_new_batches_and_ownership(self, _):
+        self.sim.mode = "car"
+        cars = [actors.Body(0, 0, 0), actors.Body(1, 0, 0)]
+        with patch.object(self.w, "crime") as crime:
+            for car in cars + cars:
+                self.sim.car = car
+                self.sim.events.clear()
+                self.sim.ev("stolen", body=car)
+                self.w._update(0.01)
+            self.assertEqual(crime.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,7 +47,10 @@ class Projectiles:
         if not self.list:
             return
         keep = []
+        arresting = getattr(getattr(self.sim, "compounds", None), "bust", None) is not None
         for p in self.list:
+            if arresting and _npc(p[9]):
+                continue
             sp = math.hypot(p[2], p[3]) or 1.0
             dist = sp * dt
             n = max(1, int(dist / STEP) + 1)

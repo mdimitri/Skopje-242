@@ -1234,7 +1234,7 @@ class Compounds:
                         else:
                             lim = c.inside(pl[0], pl[1]) or d < 14.0
                             tx, ty, sp = (pl[0], pl[1], 5.2) if lim else (None, None, 0.0)
-                    elif c.kind == "army" and (in_car or running) and d < 55.0 and shooting < 3:
+                    elif c.kind == "army" and ((in_car and sim.car.speed >= 1.5) or running) and 2.0 < d < 55.0 and shooting < 3:
                         shooting += 1
                         sp, tx, ty = 0.0, None, None
                         p.h = face
@@ -1295,7 +1295,17 @@ class Compounds:
 
     # ------------------------------------------------------------------ arrest
     def _start_bust(self, c, g):
+        from crosswalks import crosses_wall
         sim = self.sim
+        target = sim.car if sim.mode == "car" else sim.walker
+        if target is None or getattr(g, "down_t", 0.0) > 0 or getattr(target, "indoor", None) is not None:
+            return
+        if sim.mode == "car" and (not target.alive or target.speed >= 2.0 or target.kind == vehicles.BTR):
+            return
+        if target.az is not None and g.gz is not None and abs(target.az - g.gz) > 1.8:
+            return
+        if crosses_wall(sim.w, g.x, g.y, target.x, target.y):
+            return
         sim.jack = None
         lines = ARMY_TXT if c.kind == "army" else PUBLIC_TXT if c.kind == "public" else POLICE_TXT
         if sim.mode == "car" and sim.car is not None:
