@@ -421,6 +421,8 @@ class World:
     def _asphalt(self, x, y):
         return self.surface(x, y) == 3 and not self.kerb(x, y) and not self.on_zebra(x, y)
 
+    MEDIAN_M = 14.0
+
     def on_island(self, x, y):
         """A traffic island or median: raised or grassy strip with roadway on opposite sides of it (a slip-lane triangle, the strip between carriageways).
         Pedestrians do not choose to stand there (only to cross over it)."""
@@ -442,11 +444,45 @@ class World:
                         break
                 if res:
                     break
+        if not res and not self._asphalt(x, y) and not self.on_zebra(x, y):
+            res = self._between_carriageways(x, y)
         if cache is not None:
             if len(cache) >= 131072:
                 cache.clear()
             cache[key] = res
         return res
+
+    def _between_carriageways(self, x, y):
+        """The middle of a boulevard: two one-way carriageways running opposite ways, one on each side, with at most MEDIAN_M
+        between their asphalt (the ray test above misses the wide ones).  Where a zebra crosses it stays open."""
+        grid = getattr(self, "_oneway_grid", None)
+        if grid is None:
+            grid = self._oneway_grid = {}
+            for e in self.edges:
+                if not e["ow"] or e["bridge"] or e["tunnel"]:
+                    continue
+                for (ax, ay), (bx, by) in zip(e["pts"], e["pts"][1:]):
+                    r = e["w"] / 2 + self.MEDIAN_M
+                    for cx in range(int((min(ax, bx) - r) // 32), int((max(ax, bx) + r) // 32) + 1):
+                        for cy in range(int((min(ay, by) - r) // 32), int((max(ay, by) + r) // 32) + 1):
+                            grid.setdefault((cx, cy), []).append((ax, ay, bx - ax, by - ay, e["w"] / 2))
+        near = []
+        for ax, ay, dx, dy, half in grid.get((int(x // 32), int(y // 32)), ()):
+            l2 = dx * dx + dy * dy
+            t = ((x - ax) * dx + (y - ay) * dy) / l2 if l2 > 1e-6 else -1.0
+            if not 0.0 <= t <= 1.0:
+                continue
+            px, py = ax + dx * t - x, ay + dy * t - y
+            d = math.hypot(px, py)
+            if half - 2.5 < d < half + self.MEDIAN_M:          # the drawn asphalt can be narrower than the mapped width
+                l = math.sqrt(l2)
+                near.append((max(0.0, d - half), px / d, py / d, dx / l, dy / l))
+        for i, (g, ux, uy, vx, vy) in enumerate(near):
+            for g2, ux2, uy2, vx2, vy2 in near[i + 1:]:
+                if vx * vx2 + vy * vy2 < -0.9 and ux * ux2 + uy * uy2 < -0.85 and g + g2 <= self.MEDIAN_M:
+                    z = self.crossings.nearest_zebra(x, y, 14.0)
+                    return z is None or abs((x - z[0]) * z[3] - (y - z[1]) * z[2]) > z[4] + 0.5
+        return False
 
     def pedestrian_ground(self, x, y):
         cache = getattr(self, "_ped_ground_cache", None)

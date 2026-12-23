@@ -41,6 +41,7 @@ WEAPONS = {"pistol": (TXT("actors.0001"), 0.28, 45, 1, 0.0, 40, 90), "uzi": (TXT
 MELEE = ("bat", "knuckles", "chain", "machete", "cutters")                # swung, not fired: no tracer, no ammo used
 from weaponart import swing_az   # noqa: E402
 import actions                   # noqa: E402
+import characterart              # noqa: E402
 SWINGERS = ("bat", "chain")                          # two-handed swings: swept arc hits, arms follow (render swing frames 60..67)
 SWING_T = 0.36                  # seconds of one bat swing (the renderer sweeps the bat across the body)
 WEAPON_ORDER = ["fist", "cutters", "knuckles", "chain", "bat", "machete", "pistol", "revolver", "uzi", "smg", "shotgun", "kalash", "zolja"]
@@ -1404,6 +1405,9 @@ class Ped:
 HERO = {"height": 1.0, "spd": 1.0, "str": 1.0, "end": 1.0, "drv": 1.0, "top": 1.0, "acc": 1.0}
 
 
+START_T = 0.2                      # s: setting off from standing (the same as herolive.BLEND)
+
+
 class Walker:
     """The player on foot."""
 
@@ -1413,6 +1417,8 @@ class Walker:
         self.anim = 0.0
         self.health = 100.0
         self.moving = False
+        self.go_t = START_T          # s since setting off; below START_T the pace is still building up
+        self.stride_m = 2.15         # ground covered by one walk cycle of this hero's legs (Sim sets it)
         self.esc_on = False          # climbing a fire escape (escride.py): legs and arms play the walk cycle
         self.run = False
         self.stair = False           # on a stair flight: runs (faster, running cycle)
@@ -1564,9 +1570,18 @@ class Walker:
         if immersion > 0.0:
             sp = min(sp, 4.5 - 2.0 * immersion)
         tx, ty = math.cos(self.h) * fwd * (sp if fwd > 0 else sp * 0.6), math.sin(self.h) * fwd * (sp if fwd > 0 else sp * 0.6)
-        self.vx += (tx - self.vx) * k
-        self.vy += (ty - self.vy) * k
+        was = self.moving
         self.moving = abs(fwd) > 0.01 or self.esc_on             # (a fire-escape climb is driven by escride, not by input)
+        if abs(fwd) > 0.01 and not was and self.speed < 1.0:
+            self.go_t, self.anim = 0.0, self.stride_m * 0.25     # setting off: the cycle starts with the legs together
+        self.go_t += dt
+        if self.go_t < START_T and self.moving:                  # pace follows the blend from standing into the walk
+            g = self.go_t / START_T
+            g = g * g * (3.0 - 2.0 * g)
+            self.vx, self.vy = tx * g, ty * g
+        else:
+            self.vx += (tx - self.vx) * k
+            self.vy += (ty - self.vy) * k
         if self.moving:
             self.anim += self.speed * dt
         self.x += self.vx * dt
@@ -7522,6 +7537,7 @@ class Sim:
                     wk.update(dt, inp["move"][0], inp["move"][1] * 0.5, False, w, False, rails=rails)      # crawling: half speed, no running or jumping
                     wk.anim += abs(inp["move"][1]) * dt * 1.2
                 else:
+                    wk.stride_m = characterart.stride(characterart.hero_arch(100 + getattr(self, "lik", 0))) * 2.15
                     n_ = 2 if dt > 0.03 else 1                 # under ~33 fps a running step is longer than the body is wide:
                     for _ in range(n_):                        # two half steps, or the walker passes straight through walls
                         wk.update(dt / n_, inp["move"][0], inp["move"][1], inp["run"], w, inp.get("jump", False), boost, rails)
