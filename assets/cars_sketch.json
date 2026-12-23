@@ -1,5 +1,5 @@
 {
- "release": "c4eaeb91f938c818ba4cb95d395dd0f0713371fa",
+ "release": "2549bf09881da31607b07ac2782dfbb4984d3c25",
  "zips": {
   "car-models-01.zip": {
    "size": 23048596,
@@ -149,8 +149,8 @@
    "commit": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae"
   },
   "car-models-08.zip": {
-   "size": 23786165,
-   "sha256": "d1fb128f2c7a8cef177ec7a885b8608147579a910e0166c626cdb0d5ee7fa1fd",
+   "size": 24308421,
+   "sha256": "342ea2f69f80dd315018beac31ae02fc355ea19fdc60b97ebe88076a9be3f41c",
    "models": {
     "x002__1994-alfa-romeo-146-hatchback": "c0f9b134cf7d2fbb",
     "x003__2000-alfa-romeo-147-3-door-hatchback": "4a4937a0202791f4",
@@ -162,42 +162,42 @@
     "x009__1991-alfa-romeo-164-sedan": "328edbc4e7e22ea0",
     "x010__audi-a3-typ-8-p-3-door-hatchback-2003": "674256d035aa0a1d",
     "x011__audi-a3-typ-8-p-sportback-hatchback-2008": "398c2f5ace5d2921",
-    "x012__audi-a4-typ-8-e-avant-wagon-2008": "86477942aa0342e5",
-    "x013__audi-a5-typ-8-t-convertible-cabriolet-2009": "bf04d367a2101614",
-    "x014__audi-a5-typ-8-t-coupe-2007": "4aeb53c633d01cd1",
-    "x015__audi-a8-d3-typ-4-e-l-sedan-2008": "e6cd600b078fed17"
+    "x012__audi-a4-typ-8-e-avant-wagon-2008": "f09f416a479f422d",
+    "x013__audi-a5-typ-8-t-convertible-cabriolet-2009": "500294a928c64f88",
+    "x014__audi-a5-typ-8-t-coupe-2007": "edceeb6bfdc0d93f",
+    "x015__audi-a8-d3-typ-4-e-l-sedan-2008": "5711a5b2ac7bc531"
    },
-   "commit": "c4eaeb91f938c818ba4cb95d395dd0f0713371fa"
+   "commit": "2549bf09881da31607b07ac2782dfbb4984d3c25"
   },
   "car-models-09.zip": {
-   "size": 22756120,
-   "sha256": "5d25b95ea7ba45b95b15b969a7c45a0fb813572df49958ffb0754405aa0bea57",
+   "size": 24025143,
+   "sha256": "e077ec77afaef633c76dc442fa019027676e8baf9295664832f5e371970f4c55",
    "models": {
-    "x016__audi-q5-suv-2009": "f63e8a1df738c721",
-    "x017__audi-q7-suv-2005": "d8f2eb3f15dc261d",
-    "x018__audi-tt-8-j-coupe-2006": "7c1e078eed759026",
-    "x019__audi-tt-typ-8-j-coupe-1999": "65161eb9e9bb3528",
-    "x020__bmw-1-series-e81-116i-hatchback-2008": "c5ecee3ee7925962",
-    "x021__bmw-1-series-e87-120i-hatchback-2004": "aee1068fc7400e61",
-    "x022__bmw-3-series-e30-320i-coupe-1982": "5a5c350578452519",
-    "x023__bmw-3-series-e30-325-cabriolet-1988": "5971101e4fb835c3",
-    "x024__bmw-5-series-e34-353i-hartge-h5-24-sedan-1988": "bb990659294799bb",
-    "x025__bmw-5-series-e34-535-alpina-b10-sedan-1989": "f34c0242d9463cf4",
-    "x026__bmw-z3-e36-7-cabriolet-1996": "fb27497250511853",
-    "x027__bmw-7-series-e38-sedan-1997": "a2dca9c731190dda",
-    "x028__bmw-5-series-e39-touring-wagon-1995": "e7c41d7f97824258",
-    "x029__bmw-3-series-e46-compact-hatchback-2004": "6e8e00bac5125105"
+    "x016__audi-q5-suv-2009": "a5eda4e4d481763b",
+    "x017__audi-q7-suv-2005": "22d8958223fdbfc9",
+    "x018__audi-tt-8-j-coupe-2006": "7b7dda342d51c078",
+    "x019__audi-tt-typ-8-j-coupe-1999": "b5d09239d20c1ba7",
+    "x020__bmw-1-series-e81-116i-hatchback-2008": "ac9ffc0bdb9ccf6b",
+    "x021__bmw-1-series-e87-120i-hatchback-2004": "e32149583bf986be",
+    "x022__bmw-3-series-e30-320i-coupe-1982": "2e85a2c67b3952f2",
+    "x023__bmw-3-series-e30-325-cabriolet-1988": "78ac3cb39029c5f3",
+    "x024__bmw-5-series-e34-353i-hartge-h5-24-sedan-1988": "c84e8f06ff7a9b98",
+    "x025__bmw-5-series-e34-535-alpina-b10-sedan-1989": "e06721f539541c6e",
+    "x026__bmw-z3-e36-7-cabriolet-1996": "60af6e6873ebe983",
+    "x027__bmw-7-series-e38-sedan-1997": "aec46ea11339fc51",
+    "x028__bmw-5-series-e39-touring-wagon-1995": "454ab39e572ea8f0",
+    "x029__bmw-3-series-e46-compact-hatchback-2004": "1dd67bb653e151a1"
    },
-   "release": "car-models-1"
+   "commit": "2549bf09881da31607b07ac2782dfbb4984d3c25"
   },
   "car-models-10.zip": {
-   "size": 22767792,
-   "sha256": "c3bcf2594d88198ebe8a8a1a71bd98bb72c0ff223b8b2193636a562321710156",
+   "size": 23141606,
+   "sha256": "122b65206376e0946697a4f7de7cf90314bf700e5cd097b61b387d60f1cdeddc",
    "models": {
-    "x030__bmw-5-series-e60-523li-sedan-2004": "8a5fd002317a9e07",
-    "x031__bmw-m5-e60-sedan-2005": "bb83dba42fe94320",
-    "x032__bmw-7-series-e65-745i-sedan-2002": "7ffb64047d6c2ff6",
-    "x033__bmw-7-series-e65-sedan-2001": "28984043995bcf5e",
+    "x030__bmw-5-series-e60-523li-sedan-2004": "062c83eb1f3259a0",
+    "x031__bmw-m5-e60-sedan-2005": "38deec555c2954da",
+    "x032__bmw-7-series-e65-745i-sedan-2002": "5e10e250d00efd50",
+    "x033__bmw-7-series-e65-sedan-2001": "c3626485706ec154",
     "x034__bmw-3-series-e90-sedan-2006": "48f455fce0e558f3",
     "x035__bmw-3-series-e90-sedan-2008": "5361dabce52a2cbf",
     "x036__bmw-x3-e83-20i-suv-2005": "cdfdc2f7cd2a328d",
@@ -209,7 +209,7 @@
     "x042__citroen-bx-break-wagon-1983": "cc8f76b64368aeeb",
     "x043__citroen-c1-3-door-hatchback-2005": "d57e0f3d9295a39b"
    },
-   "release": "car-models-1"
+   "commit": "2549bf09881da31607b07ac2782dfbb4984d3c25"
   },
   "car-models-11.zip": {
    "size": 22568347,
