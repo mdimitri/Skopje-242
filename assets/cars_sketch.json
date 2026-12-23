@@ -1,9 +1,9 @@
 {
- "release": "f7b8ab0119fe990d20a9d3958a176af5db772880",
+ "release": "779f294ae84136a8a4ca1febb61c5702ba487114",
  "zips": {
   "car-models-01.zip": {
-   "size": 23019894,
-   "sha256": "ebed6bb0d02c0472a1ce8cf625012747e583a4c25b4adcd4c7c7261a7699bdd4",
+   "size": 23060365,
+   "sha256": "19f033b470d0096531393c312e2afe7ed09b06ee83efaf0d93bf20cd1637f18b",
    "models": {
     "001_golf2__volkswagen-golf-ii-hatchback-1983": "f585394d47a5e5be",
     "002_kombi__volkswagen-t1-samba-bus-1950": "caceec23a9b7dc48",
@@ -11,37 +11,37 @@
     "004_mb190__mercedes-benz-w201-190-e-sedan-1982": "1c703ed0d45cfec0",
     "007_fico__fiat-600-d-hatchback-1960": "e65059d7711b38d2",
     "008_pickup__toyota-hilux-4x4-pick-up": "df4afb5d3989a877",
-    "009_zastava101__fiat-128-familiare-wagon-1971": "f2f1094183ccb79a",
+    "009_zastava101__fiat-128-familiare-wagon-1971": "c7269c6a4f1edd52",
     "011_samara__lada-samara-2109-5-door-hatchback-1987": "aec7dc15f06d3d43",
-    "012_lada1500__lada-riva-2106-sedan-1995": "2b0f2b75f8e50562",
-    "013_moskvich__azlk-moskvich-412-sedan-1967": "365abf4185f5c9d6",
-    "014_trabant__trabant-601-s-sedan-1960": "391e9ad68ebf13a5",
-    "015_wartburg__wartburg-13-sedan-1985": "120379e92f518b46",
+    "012_lada1500__lada-riva-2106-sedan-1995": "19b82b3e7aeb03ad",
+    "013_moskvich__azlk-moskvich-412-sedan-1967": "96bf376ee8450301",
+    "014_trabant__trabant-601-s-sedan-1960": "976d490c92522a7e",
+    "015_wartburg__wartburg-13-sedan-1985": "4d923ed7d71dc986",
     "016_octavia_combi__skoda-octavia-i-1-u-combi-wagon-2000": "a58ec94c017ea895",
-    "017_2cv__citroen-2-cv-charleston-hatchback-1983": "3479b0dc14bb0005"
+    "017_2cv__citroen-2-cv-charleston-hatchback-1983": "a9c6d208777fe98d"
    },
-   "commit": "f7b8ab0119fe990d20a9d3958a176af5db772880"
+   "commit": "779f294ae84136a8a4ca1febb61c5702ba487114"
   },
   "car-models-02.zip": {
-   "size": 22300009,
-   "sha256": "fa5e2a4575df2787ed917e0e52e04264cda9575f38c3da35ddd6643c36316954",
+   "size": 23329028,
+   "sha256": "3c8b588c999be528fec4158ae6d41193a4b57ec51ca8f71593a7ab3898162f0f",
    "models": {
-    "018_r4__renault-4-gtl-wagon-1979": "d3900bc365903857",
-    "019_fiat126__fiat-126-hatchback-1973": "412713819101a8e9",
-    "020_punto__fiat-punto-3-door-hatchback-1993": "ce0bb84c61faa28e",
-    "021_uno__fiat-uno-60-hatchback-1983": "ced137683d4661ed",
-    "022_kadett__opel-kadett-e-caravan-wagon-1984": "7d5a57020ba28c2c",
-    "023_astra_caravan__opel-astra-caravan-gl-wagon-1994": "c9b9bc791aa5aa91",
-    "025_bmw_e36__bmw-3-series-e36-sedan-1990": "dfb69cced82656ae",
-    "026_bmw_x5__bmw-x5-e53-suv-2000": "1c02f964f0318770",
-    "027_mb_w124__mercedes-benz-e-class-w124-sedan-1985": "b1241b62e3a59989",
-    "028_mb_sclass__mercedes-benz-w140-sedan-1994": "0c63293a38813b42",
-    "029_mb_gclass__mercedes-benz-g-wagen-lwd-suv-2005": "fef96405e6c5c882",
+    "018_r4__renault-4-gtl-wagon-1979": "59d3bad96e88113c",
+    "019_fiat126__fiat-126-hatchback-1973": "d334c83b260d5710",
+    "020_punto__fiat-punto-3-door-hatchback-1993": "e733386852d9e710",
+    "021_uno__fiat-uno-60-hatchback-1983": "2d9b9c8b0ad4a204",
+    "022_kadett__opel-kadett-e-caravan-wagon-1984": "cba2a01afb022500",
+    "023_astra_caravan__opel-astra-caravan-gl-wagon-1994": "1bd7e037b411c956",
+    "025_bmw_e36__bmw-3-series-e36-sedan-1990": "0e11c60a4ef14b34",
+    "026_bmw_x5__bmw-x5-e53-suv-2000": "149456f2f88470ad",
+    "027_mb_w124__mercedes-benz-e-class-w124-sedan-1985": "7ee34bd35300095c",
+    "028_mb_sclass__mercedes-benz-w140-sedan-1994": "2574203ebb592132",
+    "029_mb_gclass__mercedes-benz-g-wagen-lwd-suv-2005": "53a6ae5ae37ca3dc",
     "030_sprinter__dodge-sprinter-van-2006": "4acff2169d8cb301",
     "031_passat__volkswagen-passat-v-b5-sedan-1996": "fa1758a50ac1000c",
     "032_golf3__volkswagen-golf-iii-mk3-a3-1-h-gl-5-door-hatchback-1993": "242a4bedf7fba353"
    },
-   "release": "car-models-1"
+   "commit": "779f294ae84136a8a4ca1febb61c5702ba487114"
   },
   "car-models-03.zip": {
    "size": 22286937,
@@ -128,8 +128,8 @@
    "release": "car-models-1"
   },
   "car-models-07.zip": {
-   "size": 21083084,
-   "sha256": "c1d9687107ffe463ca822c999e901730d56aa6f85241960f398b94901e835b09",
+   "size": 21224548,
+   "sha256": "7976c170896f60d751cc03df096ff41be0dbaecb71705d6aec19a668c3877e01",
    "models": {
     "098_mil_hummer__hummer-humvee-open-pick-up-1984": "2f85ae6fb85faf30",
     "099_mil_niva__lada-niva-2121-suv-1977": "6c17cc7182928b80",
@@ -138,7 +138,7 @@
     "101_armoured__gaz-2975-truck-2002": "b1138f808691290f",
     "102_unimog__mercedes-benz-unimog-404-truck": "df571d0c06b37a8b",
     "104_conetruck__iveco-daily-45-c14-cab-chassis-truck-2000": "9a58e76ea2f2e56d",
-    "Audi 90 Quattro 20v Sedan 1989": "1d59ac63b1d065c8",
+    "Audi 90 Quattro 20v Sedan 1989": "8908a819e058f591",
     "Audi A4 B6 (Typ 8E) Avant Wagon 2004": "ebc8cee6b355de77",
     "Zastava Yugo 1100 Sedan 1980": "dea2addfca54ef37",
     "Zastava Yugo 45 Hatchback 1983": "9da1dbdcfbc8abe7",
@@ -146,7 +146,7 @@
     "volvo-xc90-2007": "5551570117f62dfc",
     "x001__1994-alfa-romeo-145-hatchback": "a95724f5cacf4064"
    },
-   "release": "car-models-1"
+   "commit": "779f294ae84136a8a4ca1febb61c5702ba487114"
   },
   "car-models-08.zip": {
    "size": 22706610,
