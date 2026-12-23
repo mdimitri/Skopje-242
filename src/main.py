@@ -1487,13 +1487,38 @@ def main():
     def hero_who():
         return characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][1]
 
-    def hero_line():
+    def _roll_hero_line():
         hero = characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0]
         lang = getattr(sim, "lang", 1)
         if rng.random() < 0.3:
             return rng.choice(street_speech.HERO[0 if hero in ("mali", "palavko", "srednoskolec") else lang])
         lines = hero_lines.LINES.get(hero)
         return rng.choice(talk.pool(lines, lang)) if lines else None
+
+    _hero_q = []
+
+    def _refill_hero_q():
+        if aud.muted or cfg["vol_master"] <= 0.0 or cfg["vol_speech"] <= 0.0:
+            return
+        hw_ = hero_who()
+        lang_ = getattr(sim, "lang", 1)
+        while len(_hero_q) < 2:
+            ln_ = _roll_hero_line() or rng.choice((TXT("main.0021"), TXT("main.0022"), TXT("main.0023")))
+            _hero_q.append((hw_, lang_, ln_))
+            spk.prefetch(ln_, hw_)
+
+    def hero_line():
+        hw_ = hero_who()
+        lang_ = getattr(sim, "lang", 1)
+        while _hero_q:
+            q_who, q_lang, q_ln = _hero_q.pop(0)
+            if q_who == hw_ and q_lang == lang_:
+                _refill_hero_q()
+                return q_ln
+        _refill_hero_q()
+        return _roll_hero_line()
+
+    _refill_hero_q()
     worst_bake = 0.0
 
     def npc_callouts_suppressed():
@@ -1531,7 +1556,7 @@ def main():
             spk.flush()
             aud.stop_speech()
         pend_say[key] = (vol, prio, t_game, gain_)
-        spk.request(key, text, who or "")
+        spk.request(key, text, who or "", prio=prio)
 
     def handle_events():
         nonlocal shake, last_crash_txt
@@ -1827,17 +1852,19 @@ def main():
                 if d.get("muted"):
                     continue
                 spk_ = sim.walker if d.get("me") else next((p_ for p_ in sim.peds.list if abs(p_.x - d["x"]) < 0.01 and abs(p_.y - d["y"]) < 0.01), None)   # the bubble follows the speaker
+                who_raw = d.get("who") or (hero_who() if d.get("me") else None)
                 if d.get("mission"):
-                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 5.2, (255, 196, 240), 26, None, True)
+                    popups.add(d["text"], d["x"], d["y"], 2.7, 5.2, (255, 196, 240), 22, None, True, who=who_raw, role="mission")
                 elif d.get("encounter") or d.get("convo"):
-                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.2, 5.0, (255, 232, 150), 28, spk_, True)
-                elif d.get("cop"):                       # police callouts: bigger, longer, yellow, drawn on top
-                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 3.0, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 34 if d.get("heli") else 28, spk_, True)
+                    popups.add(d["text"], d["x"], d["y"], 2.7, 5.0, (255, 232, 150), 22, spk_, True, who=who_raw, role="encounter")
+                elif d.get("cop"):                       # police callouts: pulsing siren card, visible off-screen too
+                    popups.add(d["text"], d["x"], d["y"], 2.8, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 24 if d.get("heli") else 22, spk_, True, who=who_raw, role="heli" if d.get("heli") else "cop")
                 else:
-                    popups.add((d["who"].split("#")[0] + ": " if d.get("who") else "") + d["text"], d["x"], d["y"], 2.6, 2.4, (255, 255, 255), 18, spk_)
+                    is_bus = bool(who_raw and who_raw.split("#")[0] == TXT("transit.0008"))
+                    popups.add(d["text"], d["x"], d["y"], 2.4, 2.6, (255, 255, 255), 18, spk_, False, who=who_raw, role="hero" if d.get("me") else ("bus" if is_bus else "ped"))
             elif kind == "shout_self":
                 if sim.walker and d.get("text"):
-                    popups.add(d["text"], sim.walker.x, sim.walker.y, 2.6, 3.0, (160, 255, 200), 20, sim.walker, True)
+                    popups.add(d["text"], sim.walker.x, sim.walker.y, 2.4, 3.0, (160, 255, 200), 20, sim.walker, True, who=hero_who(), role="hero")
             elif kind == "horn":
                 b = d["body"]
                 popups.add(rng.choice(slang.HORN), b.x, b.y, 3.2, 1.4, (255, 240, 120), 24, b)
@@ -2899,7 +2926,7 @@ def main():
                 if cv_.pending is None and choice is not None:
                     line = cv_.choose(choice, sim.money, lang_)
                     if line:
-                        popups.add(line, wk_talk.x, wk_talk.y, 2.5, 2.2, (200, 230, 255), 20)
+                        popups.add(line, wk_talk.x, wk_talk.y, 2.4, 2.8, (160, 255, 200), 20, wk_talk, True, who=hero_who(), role="hero")
                         say_state["sup_until"] = max(say_state["sup_until"], t_game + 4.0)
                         say(line, wk_talk.x, wk_talk.y, hero_who(), True)
                         convo_due = t_game + 1.6
@@ -3093,10 +3120,12 @@ def main():
             vol_, prio_, _t, gain_ = pend_say.pop(key, (0.0, False, 0.0, 1.0))
             if vol_ > 0 and (prio_ or not aud.speaking()):      # stale or overlapping lines are dropped
                 aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_, who=key[1])
+        aud.drain_speech()
         aud.reap()
         who_, loud_ = aud.voice_level(time.perf_counter())       # moves the speaker's mouth
         sim.hero_voice = loud_ if who_ == hero_who() else 0.0
         sim.ped_voice = (vehicles.PED_NAMES.index(who_.split("#")[0]), loud_) if who_ and "#" in who_ else None
+        cur_speaking = (who_, loud_)
         ph_ = sim.clock.phase()
         if ph_ != last_phase:
             if last_phase is not None:
@@ -3377,7 +3406,7 @@ def main():
             present.ui_layer()
             if indoor_:
                 guard.run("mall_labels", gtc.labels, cam, sw, sh)
-            guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if street_on and sim.mode == "car" else None)
+            guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if street_on and sim.mode == "car" else None, cur_speaking)
             guard.run("gains", gains.draw, cam, (sw - 230, 26))
             guard.run("players", draw_players, sim, cam, sw, sh)
             guard.run("copglow", wantedhud.draw_glow, cop_glows, cam, sw, sh, t_game)

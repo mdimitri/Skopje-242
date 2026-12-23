@@ -763,28 +763,22 @@ class Audio:
             except Exception:  # noqa: BLE001
                 self._snd_vol.pop(sid, None)
 
-    def update(self, paused=False):
-        """Play the sounds whose travel time has passed; feed the engine streams that are playing; drain prepared speech."""
-        self._frame_loads = 0
+    def drain_speech(self):
+        """Start any freshly levelled speech clip directly from memory (zero temp WAV disk I/O)."""
         latest = None
         try:
             while True:
-                item = self._speak_done.get_nowait()
-                if latest is not None:
-                    try:
-                        os.remove(latest[1])
-                    except OSError:
-                        pass
-                latest = item
+                latest = self._speak_done.get_nowait()
         except queue.Empty:
             pass
         if latest is not None:
-            _seq, p, vol, gain, clear = latest
+            seq, pcm_out, sr, vol, gain, clear = latest
             try:
-                if self.ok and not self.muted:
-                    for o, _p in self.dyn:
+                if self.ok and not self.muted and pcm_out is not None and len(pcm_out):
+                    for o, _k in self.dyn:
                         rl.stop_sound(o)
-                    s = rl.load_sound(p)
+                    w = rl.Wave(len(pcm_out), int(sr), 16, 1, rl.ffi.from_buffer(pcm_out))
+                    s = rl.load_sound_from_wave(w)
                     self._frame_loads += 1
                     sp_bus = self.bus.get("speech", 1.0)
                     if clear:
@@ -793,14 +787,14 @@ class Audio:
                         v = min(1.0, vol * (1.0 if gain > 1.0 else self.zk["speech"])) * self.master * sp_bus
                     rl.set_sound_volume(s, v)
                     rl.play_sound(s)
-                    self.dyn.append((s, p))
-                else:
-                    os.remove(p)
+                    self.dyn.append((s, seq))
             except Exception:  # noqa: BLE001
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+                pass
+
+    def update(self, paused=False):
+        """Play the sounds whose travel time has passed; feed the engine streams that are playing; drain prepared speech."""
+        self._frame_loads = 0
+        self.drain_speech()
         for n_ in self._mplay:
             rl.update_music_stream(self.mus[n_])
         if not paused and self.pend:
@@ -942,13 +936,12 @@ class Audio:
             pass
 
     def _speak_loop(self):
-        """Worker thread: level, filter and write speech clips off the main thread."""
+        """Worker thread: level & filter speech clips into in-memory int16 PCM (no temp WAV disk I/O)."""
         while True:
             seq, pcm, vol, sr, muffle, gain, clear, who = self._speak_q.get()
             if seq < self._speak_seq:
                 continue
             try:
-                p = os.path.join(self._tmp, f"sp_{seq % 16}_{id(pcm) & 0xffff}.wav")
                 x = pcm.astype(np.float32) / 32768.0
                 pv = float(np.abs(x).max())
                 target_lufs = (loudness.SPEECH_LUFS + 5.0) if clear else (loudness.SPEECH_LUFS + 20 * math.log10(max(pv, 0.3)))
@@ -963,13 +956,12 @@ class Audio:
                     vol *= CABIN
                 if gain != 1.0:
                     x = np.tanh(x * gain)
-                _save(p, x, sr)
-                self._own.pop(p, None)
+                pcm_out = np.ascontiguousarray((np.clip(x, -1.0, 1.0) * 32767.0).astype(np.int16))
                 if who:                                      # loudness every 20 ms, the loudest = a wide open mouth
-                    n = sr // 50
+                    n = max(1, int(sr) // 50)
                     env = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(axis=1))
-                    self._own[p] = [None, env * .28 / max(1e-6, float(env.max(initial=0.0))), who]
-                self._speak_done.put((seq, p, vol, gain, clear))
+                    self._own[seq] = [None, env * .28 / max(1e-6, float(env.max(initial=0.0))), who]
+                self._speak_done.put((seq, pcm_out, sr, vol, gain, clear))
             except Exception:  # noqa: BLE001
                 pass
 
@@ -977,12 +969,12 @@ class Audio:
         """muffle: someone outside while you sit in a car - low-passed through the car body, quieter.
         clear: louder, undistorted foreground narration (bypasses zoom/muffle).
         who: who is talking (voice_level moves the mouth)."""
-        if not self.ok or self.muted or self._tmp is None:
+        if not self.ok or self.muted:
             return
         try:
             self._speak_seq += 1
             if self._speak_worker is None:
-                self._speak_worker = threading.Thread(target=self._speak_loop, daemon=True)
+                self._speak_worker = threading.Thread(target=self._speak_loop, name="audio-speech", daemon=True)
                 self._speak_worker.start()
             self._speak_q.put((self._speak_seq, pcm, vol, sr, muffle, gain, clear, who))
         except Exception:  # noqa: BLE001
@@ -1007,14 +999,10 @@ class Audio:
         self._speak_seq += 1
         while not self._speak_done.empty():
             try:
-                _seq, p, _vol, _gain, _clear = self._speak_done.get_nowait()
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+                self._speak_done.get_nowait()
             except queue.Empty:
                 break
-        for s, _p in self.dyn:
+        for s, _k in self.dyn:
             try:
                 if rl.is_sound_playing(s):
                     rl.stop_sound(s)
@@ -1023,13 +1011,13 @@ class Audio:
 
     def reap(self):
         keep = []
-        for s, p in self.dyn:
+        for s, k in self.dyn:
             try:
                 if rl.is_sound_playing(s):
-                    keep.append((s, p))
+                    keep.append((s, k))
                 else:
                     rl.unload_sound(s)
-                    os.remove(p)
+                    self._own.pop(k, None)
             except Exception:  # noqa: BLE001
                 pass
         self.dyn = keep

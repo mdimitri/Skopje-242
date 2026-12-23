@@ -342,8 +342,15 @@ class SuzeVoice:
                 self.state, self.note = "missing", TXT("speech.0151")
                 return
             v.Voice = tok
-            self._v, self._cc = v, cc
+            fmt = cc.CreateObject("SAPI.SpAudioFormat")
+            fmt.Type = 22
+            self._v, self._cc, self._fmt = v, cc, fmt
             self.state, self.note = "ready", ""
+            # Warm RHVoice immediately in background so the first player shout does not pay the ~4 s cold init.
+            try:
+                self.synth_raw("а", 1.3)
+            except Exception:
+                pass
         except Exception as e:  # noqa: BLE001 - not Windows / no SAPI: formant voice
             self.state, self.note = "error", (TXT("speech.0153") + f'{str(e)[:80]}')
 
@@ -352,11 +359,8 @@ class SuzeVoice:
         if self.state != "ready" or not text.strip():
             return None
         self._v.Rate = max(-10, min(10, int(round((speed - 1.0) * 10))))
-        cc = self._cc
-        ms = cc.CreateObject("SAPI.SpMemoryStream")
-        fmt = cc.CreateObject("SAPI.SpAudioFormat")
-        fmt.Type = 22
-        ms.Format = fmt
+        ms = self._cc.CreateObject("SAPI.SpMemoryStream")
+        ms.Format = self._fmt
         self._v.AudioOutputStream = ms
         self._v.Speak(text.strip(), 0)
         wav = np.frombuffer(bytes(ms.GetData()), dtype=np.int16).astype(np.float32) / 32768.0
@@ -372,11 +376,8 @@ class SuzeVoice:
         text = text.strip()
         if not text:
             return None
-        cc = self._cc
-        ms = cc.CreateObject("SAPI.SpMemoryStream")
-        fmt = cc.CreateObject("SAPI.SpAudioFormat")
-        fmt.Type = 22                                     # SAFT22kHz16BitMono
-        ms.Format = fmt
+        ms = self._cc.CreateObject("SAPI.SpMemoryStream")
+        ms.Format = self._fmt
         self._v.AudioOutputStream = ms
         self._v.Speak(text, 0)
         wav = np.frombuffer(bytes(ms.GetData()), dtype=np.int16).astype(np.float32)
@@ -419,16 +420,12 @@ def _voicelab():
     return _VL[0]
 
 
-def _vl_analyse_job(x):
-    vl = _voicelab()
-    return vl.analyse(x, 22050) if vl is not None else None
-
-
-def _vl_transform_job(x, who, prof, an):
+def _colour_full_job(x, who, prof):
+    """Single-IPC fused WORLD analyse + transform for background NPC speech (avoids pickling 3 MB sp/ap matrices)."""
     vl = _voicelab()
     if vl is None:
         return None
-    y = vl.transform(x, vl.params_for(who, prof), 22050, an)
+    y = vl.transform(x, vl.params_for(who, prof), 22050)
     return (y * prof["vol"] * 32767).astype(np.int16)
 
 
@@ -436,11 +433,58 @@ def _synth_job(text, f0, sp, fm):
     return synth(text, f0, sp, fm)
 
 
+_CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "cache", "speech")
+_CACHE_MAX = 400
+
+
+def _disk_path(text, who, eff, speed, clear):
+    import hashlib
+    h = hashlib.sha1(f"v2|{eff}|{int(clear)}|{speed:.2f}|{who}|{text}".encode("utf-8")).hexdigest()[:20]
+    return os.path.join(_CACHE_DIR, h + ".pcm")
+
+
+def _disk_get(text, who, eff, speed, clear):
+    p = _disk_path(text, who, eff, speed, clear)
+    try:
+        raw = open(p, "rb").read()
+        if len(raw) < 8:
+            return None
+        sr = int.from_bytes(raw[:4], "little")
+        pcm = np.frombuffer(raw[4:], dtype=np.int16).copy()
+        return (pcm, sr) if pcm.size >= 100 else None
+    except OSError:
+        return None
+
+
+def _disk_put(text, who, eff, speed, clear, pcm, sr):
+    try:
+        os.makedirs(_CACHE_DIR, exist_ok=True)
+        p = _disk_path(text, who, eff, speed, clear)
+        tmp = p + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(int(sr).to_bytes(4, "little"))
+            f.write(np.ascontiguousarray(pcm, np.int16).tobytes())
+        os.replace(tmp, p)
+        # Cheap opportunistic trim when cache grows past _CACHE_MAX
+        if hash(p) & 31 == 0:
+            entries = [os.path.join(_CACHE_DIR, n) for n in os.listdir(_CACHE_DIR) if n.endswith(".pcm")]
+            if len(entries) > _CACHE_MAX:
+                entries.sort(key=os.path.getmtime)
+                for old in entries[:-_CACHE_MAX]:
+                    try:
+                        os.remove(old)
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+
+
 class SpeechWorker:
     """Synthesises on a background thread; the main thread polls for finished clips -> (key, pcm int16, sample rate)."""
 
     def __init__(self):
         self.q = queue.Queue(maxsize=6)
+        self._pre_q = queue.Queue(maxsize=4)
         self.done = queue.Queue()
         self.cache = {}
         self.dead = False
@@ -452,6 +496,12 @@ class SpeechWorker:
         self.go = threading.Event()    # set when the game is up: the voice engine's imports would only slow the loading down
         self.th = threading.Thread(target=self._run, name="speech-worker", daemon=True)
         self.th.start()
+
+    def _eff(self, clear=False):
+        eff = 1 if (self.engine == 1 and self.neural.state in ("ready", "idle")) else 0
+        if eff and not clear and self.colour and (not _VL or _VL[0] is not None):
+            eff = 2
+        return eff
 
     def set_engine(self, e):
         self.engine = e
@@ -469,18 +519,40 @@ class SpeechWorker:
     def status(self):
         return self.neural.note if self.engine == 1 else ""
 
-    def request(self, key, text, who, clear=False):
-        eff = 1 if (self.engine == 1 and self.neural.state in ("ready", "idle")) else 0
-        if eff and not clear and self.colour and (not _VL or _VL[0] is not None):     # (imported on the speech thread, never here)
-            eff = 2
+    def request(self, key, text, who, clear=False, prio=False):
+        eff = self._eff(clear)
         self.go.set()
         ck = (key, eff, bool(clear))
-        if ck in self.cache:
-            pcm, sr = self.cache[ck]
+        hit = self.cache.get(ck)
+        if hit is None:
+            hit = _disk_get(text, who, eff, self.speed, bool(clear))
+            if hit is not None:
+                self.cache[ck] = hit
+        if hit is not None:
+            pcm, sr = hit
             self.done.put((key, pcm, sr))
             return
         try:
-            self.q.put_nowait((key, text, who, eff, bool(clear)))
+            self.q.put_nowait((key, text, who, eff, bool(clear), bool(prio)))
+        except queue.Full:
+            pass
+
+    def prefetch(self, text, who, clear=False):
+        """Pre-synthesise a likely upcoming shout (e.g. next H-key hero line) silently when the worker is idle."""
+        if not text:
+            return
+        eff = self._eff(clear)
+        key = (text, who or "")
+        ck = (key, eff, bool(clear))
+        if ck in self.cache:
+            return
+        hit = _disk_get(text, who or "", eff, self.speed, bool(clear))
+        if hit is not None:
+            self.cache[ck] = hit
+            return
+        self.go.set()
+        try:
+            self._pre_q.put_nowait((key, text, who or "", eff, bool(clear)))
         except queue.Full:
             pass
 
@@ -492,74 +564,102 @@ class SpeechWorker:
         except queue.Empty:
             pass
 
+    def _synth_one(self, text, who, eff, clear, prio):
+        eff = (2 if eff == 2 and not clear else 1) if eff and self.neural.state == "ready" else 0
+        hit = _disk_get(text, who, eff, self.speed, clear)
+        if hit is not None:
+            return hit, eff
+        res = None
+        if clear and eff:
+            wav = self.neural.synth_raw(text, self.speed)
+            if wav is not None:
+                pk = float(np.max(np.abs(wav))) or 1.0
+                res = ((wav / pk * 0.95 * 32767).astype(np.int16), 22050)
+        else:
+            res = self._coloured(text, who, prio=prio) if eff == 2 else None
+            if res is None and eff:
+                res = self.neural.synth(text, who, self.speed)
+        if res is None:
+            f0_, sp_, fm_ = (155.0, 1.05 * self.speed, 1.0) if clear else (*voice_for(who)[:1], voice_for(who)[1] * self.speed, voice_for(who)[2])
+            if not prio:
+                try:
+                    import modelpool
+                    if modelpool._EX is not None:
+                        pcm = modelpool.call(_synth_job, text, f0_, sp_, fm_)
+                    else:
+                        pcm = synth(text, f0_, sp_, fm_)
+                except Exception:
+                    pcm = synth(text, f0_, sp_, fm_)
+            else:
+                pcm = synth(text, f0_, sp_, fm_)
+            res = (pcm, SR)
+        if res is not None:
+            _disk_put(text, who, eff, self.speed, clear, res[0], res[1])
+        return res, eff
+
     def _run(self):
         self.go.wait()
         self.neural.load()                          # COM objects live on this thread
         if self.colour:
             _voicelab()                             # import pyworld here, not on the game thread at the first line
         while not self.dead:
+            is_pre = False
             try:
-                key, text, who, eff, clear = self.q.get(timeout=0.3)
+                key, text, who, eff, clear, prio = self.q.get(timeout=0.08)
             except queue.Empty:
-                continue
-            eff = (2 if eff == 2 and not clear else 1) if eff and self.neural.state == "ready" else 0
+                try:
+                    key, text, who, eff, clear = self._pre_q.get_nowait()
+                    prio, is_pre = False, True
+                except queue.Empty:
+                    continue
             try:
-                if clear and eff:
-                    wav = self.neural.synth_raw(text, self.speed)
-                    if wav is not None:
-                        pk = float(np.max(np.abs(wav))) or 1.0
-                        res = ((wav / pk * 0.95 * 32767).astype(np.int16), 22050)
-                    else:
-                        res = None
-                else:
-                    res = self._coloured(text, who) if eff == 2 else None
-                    if res is None and eff:
-                        res = self.neural.synth(text, who, self.speed)
-                if res is None:
-                    f0_, sp_, fm_ = (155.0, 1.05 * self.speed, 1.0) if clear else (*voice_for(who)[:1], voice_for(who)[1] * self.speed, voice_for(who)[2])
-                    try:
-                        import modelpool
-                        if modelpool._EX is not None:
-                            pcm = modelpool.call(_synth_job, text, f0_, sp_, fm_)
-                        else:
-                            pcm = synth(text, f0_, sp_, fm_)
-                    except Exception:
-                        pcm = synth(text, f0_, sp_, fm_)
-                    res = (pcm, SR)
-                self.cache[(key, eff, clear)] = res
-                if len(self.cache) > 120:
-                    self.cache.pop(next(iter(self.cache)))
-                self.done.put((key, res[0], res[1]))
+                ck_in = (key, eff, clear)
+                if ck_in in self.cache:
+                    if not is_pre:
+                        pcm, sr = self.cache[ck_in]
+                        self.done.put((key, pcm, sr))
+                    continue
+                res, eff_out = self._synth_one(text, who, eff, clear, prio)
+                if res is not None:
+                    self.cache[(key, eff_out, clear)] = res
+                    if eff_out != eff:
+                        self.cache[ck_in] = res
+                    if len(self.cache) > 160:
+                        self.cache.pop(next(iter(self.cache)))
+                    if not is_pre:
+                        self.done.put((key, res[0], res[1]))
             except Exception:  # noqa: BLE001 - speech is decoration, never fatal
                 pass
 
-    def _coloured(self, text, who):
+    def _coloured(self, text, who, prio=False):
         """Suze -> voicelab (this speaker's own formants / pitch / texture).  None -> caller uses the plain path."""
         vl = _voicelab()
         if vl is None:
             return None
         try:
-            import modelpool
-            use_mp = modelpool._EX is not None
-        except Exception:
-            use_mp = False
-        try:
             ck = (text, self.speed)
-            if ck not in self._an:
+            an_entry = self._an.get(ck)
+            if an_entry is None:
                 x = self.neural.synth_raw(text, self.speed)
                 if x is None:
                     return None
-                an = modelpool.call(_vl_analyse_job, x) if use_mp else vl.analyse(x, 22050)
-                if an is None:
-                    return None
+                # Background non-priority NPC speech uses a single fused modelpool IPC call (no 3 MB matrix pickling).
+                # Priority speech (hero H-key / cop / encounter) runs locally in C++ pyworld (nogil, P-core, ~2x faster).
+                if not prio:
+                    try:
+                        import modelpool
+                        if modelpool._EX is not None:
+                            pcm = modelpool.call(_colour_full_job, x, who, profile(who))
+                            return (pcm, 22050) if pcm is not None else None
+                    except Exception:
+                        pass
+                an = vl.analyse(x, 22050)
                 self._an[ck] = (x, an)
                 if len(self._an) > 16:
                     self._an.pop(next(iter(self._an)))
-            x, an = self._an[ck]
+                an_entry = (x, an)
+            x, an = an_entry
             prof = profile(who)
-            if use_mp:
-                pcm = modelpool.call(_vl_transform_job, x, who, prof, an)
-                return (pcm, 22050) if pcm is not None else None
             y = vl.transform(x, vl.params_for(who, prof), 22050, an)
             return (y * prof["vol"] * 32767).astype(np.int16), 22050
         except Exception:  # noqa: BLE001 - never fatal: plain Suze takes over

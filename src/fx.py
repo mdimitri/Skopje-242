@@ -244,26 +244,100 @@ def read_time(text, secs):
     return max(secs * 1.3, 1.4 + len(text) * 0.075)
 
 
+_PED_ACCENTS = (
+    (232, 92, 88),   # warm coral
+    (52, 148, 228),  # bright sky
+    (144, 96, 224),  # soft lavender
+    (232, 136, 40),  # tangerine
+    (212, 78, 142),  # berry rose
+    (36, 168, 158),  # seafoam teal
+    (88, 114, 230),  # periwinkle
+    (204, 102, 110), # dusty rose
+)
+
+
+def _name_accent(name):
+    h = 2166136261
+    for ch in name:
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return _PED_ACCENTS[h % len(_PED_ACCENTS)]
+
+
+def _wrap_lines(text, size, max_w, bold=False):
+    """Wrap callout text into at most 2-3 compact comic lines."""
+    if font.measure_text(text, size, bold) <= max_w:
+        return [text]
+    words = text.split()
+    if len(words) <= 1:
+        return [text]
+    lines, cur = [], words[0]
+    for w in words[1:]:
+        cand = cur + " " + w
+        if font.measure_text(cand, size, bold) <= max_w:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    if len(lines) > 3:
+        lines = lines[:2] + [" ".join(lines[2:])]
+    return lines
+
+
+def _spring_pop(age):
+    """Cute elastic overshoot pop-in (0.28 -> 1.12 -> 0.98 -> 1.0) over 0.24 s."""
+    if age <= 0.0:
+        return 0.28
+    if age >= 0.26:
+        return 1.0
+    u = age / 0.26
+    return 1.0 - 0.72 * math.exp(-8.0 * u) * math.cos(u * math.pi * 2.15)
+
+
+def _tri_both(a, b, c, col):
+    rl.draw_triangle(a, b, c, col)
+    rl.draw_triangle(a, c, b, col)
+
+
 class Popups:
-    """Floating comic text at world positions (speech bubbles, +1 burek, KABOOM ...)."""
+    """Expressive comic speech bubbles, directional edge callouts, and arcade impact stamps."""
 
     def __init__(self):
-        self.items = []     # [text, x, y(height), z, ttl, ttl0, color, size, followed object, height above ground]
-        self.street = False # street-level camera: fewer bubbles
+        self.items = []     # [text, x, y(height), z, ttl, ttl0, color, size, followed object, height above ground, meta?]
+        self.street = False # street-level camera: fewer ambient bubbles
         self.t = 0.0
         self.last = -9.0
 
-    def add(self, text, x, z, y=3.0, ttl=2.4, color=(255, 255, 255), size=22, obj=None, prio=False):
-        ttl = read_time(text, ttl)
-        # avoid piling identical text on one spot
+    def add(self, text, x, z, y=3.0, ttl=2.4, color=(255, 255, 255), size=22, obj=None, prio=False, who=None, role=None):
+        raw_who = who
+        body = text
+        if raw_who is None and role in ("ped", "cop", "heli", "encounter", "mission", "bus") and ": " in text:
+            head, rest = text.split(": ", 1)
+            if len(head) <= 28:
+                raw_who, body = head, rest
+        disp_who = raw_who.split("#")[0].strip() if raw_who else ""
+        if role is None:
+            role = "ped" if disp_who else "sfx"
+        ttl = read_time(body, ttl)
+        # Avoid piling identical callouts on one spot
         for it in self.items:
-            if it[0] == text and abs(it[1] - x) < 3 and abs(it[3] - z) < 3:
+            if it[0] == body and abs(it[1] - x) < 3 and abs(it[3] - z) < 3:
                 return
         if self.street and not prio:              # seen from the street they fill the screen: one every 2.5 s, three at most
             if self.t - self.last < 2.5 or len(self.items) >= 3:
                 return
             self.last = self.t
-        self.items.append([text, x, y + _gy(x, z), z, ttl, ttl, color, size, obj, y])
+        meta = {
+            "who": disp_who,
+            "raw_who": raw_who or "",
+            "role": role,
+            "prio": bool(prio),
+            "seed": random.random() * 6.283,
+            "loud": ("!" in body) or role in ("cop", "heli", "hero"),
+            "sx": None,
+            "sy": None,
+        }
+        self.items.append([body, x, y + _gy(x, z), z, ttl, ttl, color, size, obj, y, meta])
         if len(self.items) > 24:
             self.items.pop(0)
 
@@ -271,37 +345,358 @@ class Popups:
         self.t += dt
         for it in self.items:
             it[4] -= dt
-            it[9] += dt * 0.6
+            meta = it[10] if len(it) > 10 else None
+            # Speech callouts stay tethered over the speaker instead of drifting away into the sky.
+            if meta is None or meta["role"] == "sfx":
+                it[9] += dt * 0.55
             if it[8] is not None:                 # stays over the head of whoever said it
                 it[1], it[3] = it[8].x, it[8].y
             it[2] = it[9] + _gy(it[1], it[3])
         self.items = [i for i in self.items if i[4] > 0]
 
-    def draw(self, cam, hide=None):
-        """hide: (x, z) of the player's car in the street view: no bubbles on or right round it."""
+    def _theme(self, role, disp_who, col, t_now):
+        """-> (bg_rgb, text_rgb, border_rgb, badge_bg_rgb, badge_txt_rgb, is_dark)"""
+        if role == "hero":
+            return (244, 255, 249), (18, 36, 28), (38, 192, 130), (30, 168, 114), (255, 255, 255), False
+        if role in ("cop", "heli"):
+            pulse = math.sin(t_now * (14.0 if role == "heli" else 10.0)) >= 0.0
+            siren = (242, 62, 74) if pulse else (54, 146, 255)
+            return (18, 24, 44), (255, 236, 126), siren, siren, (255, 255, 255), True
+        if role == "encounter":
+            return (255, 250, 234), (36, 26, 16), (228, 154, 28), (218, 140, 22), (255, 255, 255), False
+        if role == "mission":
+            return (255, 244, 252), (42, 18, 38), (214, 62, 150), (198, 48, 138), (255, 255, 255), False
+        if role == "bus":
+            return (255, 249, 244), (34, 22, 18), (220, 68, 46), (208, 56, 38), (255, 255, 255), False
+        if role == "ped":
+            acc = _name_accent(disp_who or "ped")
+            return (255, 252, 245), (26, 24, 32), acc, acc, (255, 255, 255), False
+        # World impact / SFX popup
+        return (22, 24, 34), col, col, col, (22, 24, 34), True
+
+    def _draw_wave_bars(self, x, cy, bar_col, phase, energy):
+        """Three tiny cute animated equalizer bars next to the speaker's name."""
+        for j in range(3):
+            v = 0.5 + 0.5 * math.sin(phase * 11.5 + j * 1.9)
+            bh = max(3.0, (3.0 + 7.5 * v) * max(0.35, min(1.25, energy)))
+            rl.draw_rectangle_rounded(rl.Rectangle(x + j * 4.5, cy - bh * 0.5, 2.8, bh), 0.8, 4, bar_col)
+
+    def _draw_tail(self, bx, by, bw, bh, ax, ay, bg_c, bd_c, stacked=False):
+        """Draw a comic speech tail from the bubble bottom edge pointing straight at the speaker's head (ax, ay)."""
+        base_x = max(bx + 18.0, min(bx + bw - 18.0, ax))
+        base_y = by + bh - 1.0
+        dx, dy = ax - base_x, ay - base_y
+        dist = math.hypot(dx, dy)
+        if dist < 4.0:
+            dx, dy, dist = 0.0, 14.0, 14.0
+        max_len = 13.0 if stacked else 22.0
+        if dist > max_len:
+            tip_x = base_x + dx * (max_len / dist)
+            tip_y = base_y + dy * (max_len / dist)
+            # Cute floating comic connector dot when speaker is below (only if not colliding with a stacked bubble)
+            if not stacked and dist > 38.0:
+                dot_x = base_x + dx * (min(dist - 8.0, max_len + 11.0) / dist)
+                dot_y = base_y + dy * (min(dist - 8.0, max_len + 11.0) / dist)
+                rl.draw_circle(int(dot_x), int(dot_y), 3.8, bd_c)
+                rl.draw_circle(int(dot_x), int(dot_y), 2.3, bg_c)
+        else:
+            tip_x, tip_y = ax, max(base_y + 7.0, ay)
+        hw = 7.2
+        nx, ny = dx / dist, dy / dist
+        _tri_both(
+            rl.Vector2(base_x - hw - 1.8, base_y - 1.0),
+            rl.Vector2(tip_x + nx * 2.2, tip_y + ny * 2.2),
+            rl.Vector2(base_x + hw + 1.8, base_y - 1.0),
+            bd_c,
+        )
+        _tri_both(
+            rl.Vector2(base_x - hw + 0.4, base_y - 2.5),
+            rl.Vector2(tip_x - nx * 0.5, tip_y - ny * 0.5),
+            rl.Vector2(base_x + hw - 0.4, base_y - 2.5),
+            bg_c,
+        )
+
+    def _draw_edge_callout(self, sw, sh, fx, fy, dist_m, disp_who, body, role, col, a_frac, age, t_now, used_edges):
+        """Compact directional edge pill when an important/nearby speaker is off-screen or behind the camera."""
+        bg_r, txt_r, bd_r, bdg_r, bdg_t, _dark = self._theme(role, disp_who, col, t_now)
+        ang = math.atan2(fy, fx)
+        ca, sa = math.cos(ang), math.sin(ang)
+        margin_x, margin_y = 26.0, 58.0
+        short = body if len(body) <= 26 else body[:24].rstrip() + "..."
+        label = f"{disp_who} ({int(dist_m)}m)" if disp_who else f"{int(dist_m)}m"
+        sz_b, sz_t = 12, 14
+        wb = font.measure_text(label, sz_b, True) + 14
+        wt = font.measure_text(short, sz_t, False)
+        pw = max(wb + 16, wt + 24)
+        ph = 42.0
+        # Intersect ray from screen center with padded screen rectangle
+        cx, cy = sw * 0.5, sh * 0.5
+        hx = max(40.0, cx - pw * 0.5 - margin_x)
+        hy = max(40.0, cy - ph * 0.5 - margin_y)
+        tx = hx / abs(ca) if abs(ca) > 1e-4 else 1e9
+        ty = hy / abs(sa) if abs(sa) > 1e-4 else 1e9
+        t_edge = min(tx, ty)
+        px = cx + ca * t_edge - pw * 0.5
+        py = cy + sa * t_edge - ph * 0.5
+        px = max(margin_x, min(sw - margin_x - pw, px))
+        py = max(margin_y, min(sh - margin_y - ph, py))
+        for _ in range(4):
+            hit = next((u for u in used_edges if px < u[0] + u[2] + 6 and u[0] < px + pw + 6 and py < u[1] + u[3] + 6 and u[1] < py + ph + 6), None)
+            if hit is None:
+                break
+            py = hit[1] - ph - 8 if py > sh * 0.5 else hit[1] + hit[3] + 8
+        py = max(margin_y, min(sh - margin_y - ph, py))
+        used_edges.append((px, py, pw, ph))
+
+        a_bg = int(232 * a_frac)
+        a_tx = int(255 * a_frac)
+        sh_c = rl.Color(0, 0, 0, int(95 * a_frac))
+        bg_c = rl.Color(bg_r[0], bg_r[1], bg_r[2], a_bg)
+        bd_c = rl.Color(bd_r[0], bd_r[1], bd_r[2], int(245 * a_frac))
+        # Directional pointer arrow outside the pill edge pointing straight toward the speaker
+        arrow_cx = px + pw * 0.5 + ca * (pw * 0.5 + 10.0)
+        arrow_cy = py + ph * 0.5 + sa * (ph * 0.5 + 10.0)
+        arrow_cx = max(10.0, min(sw - 10.0, arrow_cx))
+        arrow_cy = max(10.0, min(sh - 10.0, arrow_cy))
+        tip = rl.Vector2(arrow_cx + ca * 7.0, arrow_cy + sa * 7.0)
+        left = rl.Vector2(arrow_cx - ca * 4.0 - sa * 6.5, arrow_cy - sa * 4.0 + ca * 6.5)
+        right = rl.Vector2(arrow_cx - ca * 4.0 + sa * 6.5, arrow_cy - sa * 4.0 - ca * 6.5)
+        _tri_both(tip, left, right, bd_c)
+
+        rl.draw_rectangle_rounded(rl.Rectangle(px + 2, py + 3, pw, ph), 0.36, 8, sh_c)
+        rl.draw_rectangle_rounded(rl.Rectangle(px, py, pw, ph), 0.36, 8, bg_c)
+        rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(px, py, pw, ph), 0.36, 8, 2.0, bd_c)
+        # Mini speaker badge strip
+        rl.draw_rectangle_rounded(rl.Rectangle(px + 7, py - 9, wb, 18), 0.55, 6, rl.Color(bdg_r[0], bdg_r[1], bdg_r[2], int(248 * a_frac)))
+        font.draw_text(label, int(px + 14), int(py - 6), sz_b, rl.Color(bdg_t[0], bdg_t[1], bdg_t[2], a_tx), True)
+        font.draw_text(short, int(px + 11), int(py + 16), sz_t, rl.Color(txt_r[0], txt_r[1], txt_r[2], a_tx), False)
+
+    def draw(self, cam, hide=None, speaking=None):
+        """hide: (x, z) of the player's car in the street view: no bubbles on or right round it.
+        speaking: optional (who_str, loudness_float) from audio.voice_level to animate live sound waves."""
         p, q = cam.position, cam.target
-        used = []                                     # boxes drawn this frame: a bubble that would cover one moves up above it
-        for text, x, y, z, ttl, ttl0, col, size, _o, _h in self.items:
-            if (x - p.x) * (q.x - p.x) + (y - p.y) * (q.y - p.y) + (z - p.z) * (q.z - p.z) <= 0:
-                continue                          # behind the camera
-            if hide is not None and (x - hide[0]) ** 2 + (z - hide[1]) ** 2 < 36.0:
+        sw, sh = rl.get_screen_width(), rl.get_screen_height()
+        if sw <= 0 or sh <= 0:
+            sw, sh = 1920, 1080
+        # Camera basis for off-screen directional edge pointers
+        fx_c, fy_c, fz_c = q.x - p.x, q.y - p.y, q.z - p.z
+        fn = math.sqrt(fx_c * fx_c + fy_c * fy_c + fz_c * fz_c) or 1.0
+        fx_c, fy_c, fz_c = fx_c / fn, fy_c / fn, fz_c / fn
+        cup = getattr(cam, "up", None)
+        ux0, uy0, uz0 = (cup.x, cup.y, cup.z) if cup is not None else (0.0, 1.0, 0.0)
+        rx_c = fy_c * uz0 - fz_c * uy0
+        ry_c = fz_c * ux0 - fx_c * uz0
+        rz_c = fx_c * uy0 - fy_c * ux0
+        rn = math.sqrt(rx_c * rx_c + ry_c * ry_c + rz_c * rz_c) or 1.0
+        rx_c, ry_c, rz_c = rx_c / rn, ry_c / rn, rz_c / rn
+        ux_c = ry_c * fz_c - rz_c * fy_c
+        uy_c = rz_c * fx_c - rx_c * fz_c
+        uz_c = rx_c * fy_c - ry_c * fx_c
+
+        spk_who, spk_loud = speaking if speaking is not None else (None, 0.0)
+        used = []       # on-screen boxes so overlapping bubbles stack cleanly
+        used_edges = [] # off-screen edge boxes
+        t_now = self.t
+
+        for it in self.items:
+            text, x, y, z, ttl, ttl0, col, size, obj, _h = it[:10]
+            meta = it[10] if len(it) > 10 else None
+            if meta is None:
+                role = "ped" if ": " in text else "sfx"
+                disp_who = text.split(": ", 1)[0] if role == "ped" else ""
+                body = text.split(": ", 1)[1] if role == "ped" else text
+                raw_who, prio, seed, loud_tag = disp_who, False, 0.0, ("!" in body)
+            else:
+                role, disp_who, body = meta["role"], meta["who"], text
+                raw_who, prio, seed, loud_tag = meta["raw_who"], meta["prio"], meta["seed"], meta["loud"]
+
+            is_speech = role != "sfx"
+            if hide is not None and not prio and (x - hide[0]) ** 2 + (z - hide[1]) ** 2 < 36.0:
                 continue
-            sp = rl.get_world_to_screen(rl.Vector3(x, y, z), cam)
-            a = int(255 * min(1.0, ttl / 0.5, (ttl0 - ttl) / 0.12 + 0.2))
-            w = font.measure_text(text, size)
-            px, py = int(sp.x - w / 2), int(sp.y)
-            for _ in range(4):
-                hit = next((u for u in used if px < u[0] + u[2] and u[0] < px + w + 16 and py < u[1] + u[3] and u[1] < py + size + 10), None)
+
+            age = max(0.0, ttl0 - ttl)
+            fade_in = min(1.0, age / 0.14) if age < 0.14 else 1.0
+            fade_out = min(1.0, ttl / 0.32) if ttl < 0.32 else 1.0
+            a_frac = fade_in * fade_out
+            if a_frac <= 0.01:
+                continue
+
+            vx, vy, vz = x - p.x, y - p.y, z - p.z
+            fwd_d = vx * fx_c + vy * fy_c + vz * fz_c
+            dist_m = math.sqrt(vx * vx + vy * vy + vz * vz)
+
+            sp = rl.get_world_to_screen(rl.Vector3(x, y, z), cam) if fwd_d > 0.2 else None
+            on_screen = sp is not None and -40.0 <= sp.x <= sw + 40.0 and -20.0 <= sp.y <= sh + 40.0
+
+            if not on_screen:
+                # Show cute directional edge callout for important or nearby off-screen speakers!
+                if is_speech and (prio or role in ("cop", "heli", "encounter", "mission", "hero") or dist_m < 45.0):
+                    right_d = vx * rx_c + vy * ry_c + vz * rz_c
+                    up_d = vx * ux_c + vy * uy_c + vz * uz_c
+                    if fwd_d <= 0.2:
+                        # Behind the camera: project strongly toward left/right/bottom edge
+                        up_d = -abs(up_d) - 0.55 * max(1.0, abs(fwd_d))
+                    self._draw_edge_callout(sw, sh, right_d, -up_d, dist_m, disp_who, body, role, col, a_frac, age, t_now, used_edges)
+                continue
+
+            # Smooth screen anchor tracking so moving speakers glide instead of jittering
+            ax, ay = float(sp.x), float(sp.y)
+            if meta is not None:
+                if meta["sx"] is None or abs(ax - meta["sx"]) > 160.0 or abs(ay - meta["sy"]) > 160.0:
+                    meta["sx"], meta["sy"] = ax, ay
+                else:
+                    meta["sx"] += (ax - meta["sx"]) * 0.38
+                    meta["sy"] += (ay - meta["sy"]) * 0.38
+                ax, ay = meta["sx"], meta["sy"]
+
+            # Elastic spring pop-in + gentle exit shrink + distance scaling
+            pop_s = _spring_pop(age)
+            exit_s = 0.88 + 0.12 * fade_out
+            dist_s = 1.0 if not is_speech else max(0.84, min(1.06, 1.10 - dist_m * 0.0045))
+            scale = pop_s * exit_s * dist_s
+            eff_size = max(13, int(round(size * dist_s)))
+
+            bg_r, txt_r, bd_r, bdg_r, bdg_t, is_dark = self._theme(role, disp_who, col, t_now)
+            a_bg = int((236 if is_speech else 212) * a_frac)
+            a_tx = int(255 * a_frac)
+            a_bd = int(248 * a_frac)
+            bg_c = rl.Color(bg_r[0], bg_r[1], bg_r[2], a_bg)
+            txt_c = rl.Color(txt_r[0], txt_r[1], txt_r[2], a_tx)
+            bd_c = rl.Color(bd_r[0], bd_r[1], bd_r[2], a_bd)
+            sh_c = rl.Color(0, 0, 0, int(92 * a_frac))
+
+            # Expanding sound-origin ripple ring right at the speaker's head during the first 0.50 s!
+            if is_speech and age < 0.50:
+                ru = age / 0.50
+                r1 = 5.0 + 26.0 * (1.0 - (1.0 - ru) * (1.0 - ru))
+                ra1 = int(190 * (1.0 - ru) * a_frac)
+                rl.draw_ring(rl.Vector2(ax, ay + 4.0), max(1.0, r1 - 2.2), r1, 0, 360, 24, rl.Color(bd_r[0], bd_r[1], bd_r[2], ra1))
+                if age > 0.10:
+                    ru2 = (age - 0.10) / 0.40
+                    r2 = 4.0 + 18.0 * (1.0 - (1.0 - ru2) * (1.0 - ru2))
+                    ra2 = int(150 * (1.0 - ru2) * a_frac)
+                    rl.draw_ring(rl.Vector2(ax, ay + 4.0), max(1.0, r2 - 1.6), r2, 0, 360, 20, rl.Color(bd_r[0], bd_r[1], bd_r[2], ra2))
+                if loud_tag and age < 0.34:
+                    bu = age / 0.34
+                    ba = int(210 * (1.0 - bu) * a_frac)
+                    for k_ in (-0.85, 0.0, 0.85):
+                        a_ray = -math.pi * 0.5 + k_
+                        r0, r_end = 10.0 + 10.0 * bu, 18.0 + 18.0 * bu
+                        rl.draw_line_ex(
+                            rl.Vector2(ax + math.cos(a_ray) * r0, ay + math.sin(a_ray) * r0),
+                            rl.Vector2(ax + math.cos(a_ray) * r_end, ay + math.sin(a_ray) * r_end),
+                            2.2, rl.Color(bd_r[0], bd_r[1], bd_r[2], ba),
+                        )
+
+            # Word-wrap speech text into compact comic proportions
+            max_line_w = 340 if role in ("cop", "heli", "encounter", "mission") else 290
+            lines = _wrap_lines(body, eff_size, max_line_w, bold=(not is_speech or role in ("cop", "heli")))
+            line_ws = [font.measure_text(ln, eff_size, bold=(not is_speech or role in ("cop", "heli"))) for ln in lines]
+            text_w = max(line_ws) if line_ws else 40
+            line_h = int(eff_size * 1.18)
+            pad_x, pad_y = (14.0, 8.0) if is_speech else (12.0, 6.0)
+            top_extra = 8.0 if (is_speech and disp_who) else 0.0
+            bw = max(text_w + pad_x * 2.0, 76.0 if is_speech else 44.0)
+            bh = len(lines) * line_h + pad_y * 2.0 + top_extra - int(eff_size * 0.14)
+
+            # Badge sizing (perched neatly on top-left lip of bubble)
+            badge_h = 19.0
+            badge_sz = max(11, min(14, eff_size - 5))
+            has_badge = is_speech and bool(disp_who)
+            is_active_talker = bool(spk_who and raw_who and (spk_who == raw_who or spk_who.split("#")[0] == disp_who))
+            show_waves = has_badge and (is_active_talker or age < 1.15)
+            badge_w = (font.measure_text(disp_who, badge_sz, True) + 22.0 + (16.0 if show_waves else 0.0)) if has_badge else 0.0
+            if has_badge:
+                bw = max(bw, badge_w + 18.0)
+
+            # Cute gentle bob + shout impact wiggle + exit lift
+            bob = math.sin(age * 4.2 + seed) * 2.6 if is_speech else 0.0
+            shake_x = (math.sin(age * 52.0) * 3.4 * (1.0 - age / 0.26)) if (loud_tag and age < 0.26) else 0.0
+            exit_lift = (1.0 - fade_out) * 12.0
+
+            # Position bubble neatly above speaker head (ax, ay) and clamp cleanly on screen
+            tail_gap = 15.0 if is_speech else 6.0
+            bx = ax - bw * 0.5 + shake_x
+            by = ay - bh - tail_gap + bob - exit_lift
+            bx = max(12.0, min(sw - bw - 12.0, bx))
+            by = max(24.0 if has_badge else 10.0, min(sh - bh - 18.0, by))
+
+            # Stack cleanly without colliding: try pushing up, or sidestep left/right when near the top of the screen
+            top_pad = (badge_h * 0.65 + 4.0) if has_badge else 4.0
+            top_min = 24.0 if has_badge else 8.0
+            stacked = False
+            for _ in range(6):
+                hit = next((u for u in used if bx < u[0] + u[2] + 8 and u[0] < bx + bw + 8 and (by - top_pad) < u[1] + u[3] + 10 and u[1] < by + bh + 16), None)
                 if hit is None:
                     break
-                py = hit[1] - size - 14
-            used.append((px, py, w + 16, size + 10))
-            rl.draw_rectangle_rounded(rl.Rectangle(px - 8, py - 5, w + 16, size + 10), 0.4, 6, rl.Color(20, 20, 24, int(a * 0.72)))
-            tx_, ty_ = px + w / 2, py + size + 5                                  # little tail pointing down at the speaker
-            for tri in ((rl.Vector2(tx_ - 6, ty_ - 1), rl.Vector2(tx_, ty_ + 8), rl.Vector2(tx_ + 6, ty_ - 1)),):
-                rl.draw_triangle(tri[0], tri[1], tri[2], rl.Color(20, 20, 24, int(a * 0.72)))
-                rl.draw_triangle(tri[0], tri[2], tri[1], rl.Color(20, 20, 24, int(a * 0.72)))
-            font.draw_text(text, px, py, size, rl.Color(col[0], col[1], col[2], a))
+                up_y = hit[1] - bh - 18.0
+                if up_y >= top_min:
+                    by = up_y
+                    stacked = True
+                else:
+                    # Near top edge: slide horizontally to whichever side of the blocker fits better
+                    right_x = hit[0] + hit[2] + 12.0
+                    left_x = hit[0] - bw - 12.0
+                    if (ax >= hit[0] + hit[2] * 0.5 and right_x + bw <= sw - 12.0) or left_x < 12.0:
+                        bx = min(sw - bw - 12.0, right_x)
+                    else:
+                        bx = max(12.0, left_x)
+                    stacked = True
+            by = max(top_min, by)
+            used.append((bx, by - top_pad, bw, bh + top_pad))
+
+            # Apply spring pop-in scale anchored around the bottom-center (tail origin)
+            sw_b, sh_b = bw * scale, bh * scale
+            sbx = bx + (bw - sw_b) * 0.5
+            sby = by + (bh - sh_b)
+
+            if is_speech:
+                # 1. Soft drop shadow
+                rl.draw_rectangle_rounded(rl.Rectangle(sbx + 2.5, sby + 4.0, sw_b, sh_b), 0.36, 10, sh_c)
+                # 2. Directional comic tail pointing straight at speaker's head (ax, ay)
+                if scale > 0.45:
+                    self._draw_tail(sbx, sby, sw_b, sh_b, ax, ay, bg_c, bd_c, stacked=stacked)
+                # 3. Main rounded bubble card + subtle inner top gloss + crisp colored outline
+                rl.draw_rectangle_rounded(rl.Rectangle(sbx, sby, sw_b, sh_b), 0.36, 10, bg_c)
+                if not is_dark and sh_b > 16.0:
+                    rl.draw_rectangle_rounded(rl.Rectangle(sbx + 5.0, sby + 2.5, max(8.0, sw_b - 10.0), max(4.0, sh_b * 0.26)), 0.5, 6, rl.Color(255, 255, 255, int(115 * a_frac)))
+                rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(sbx, sby, sw_b, sh_b), 0.36, 10, 2.2 if role in ("cop", "heli", "hero") else 1.8, bd_c)
+                # 4. Re-stamp tiny seamless fill patch over the tail join so outline doesn't cut across tail base
+                if scale > 0.45:
+                    tbx = max(sbx + 18.0, min(sbx + sw_b - 18.0, ax))
+                    rl.draw_rectangle(int(tbx - 6.5), int(sby + sh_b - 3.5), 13, 4, bg_c)
+
+                # 5. Cute floating speaker badge pill perched on the top-left lip
+                if has_badge and scale > 0.55:
+                    bsx, bsy = sbx + 10.0, sby - badge_h * 0.56
+                    rl.draw_rectangle_rounded(rl.Rectangle(bsx + 1.0, bsy + 2.0, badge_w, badge_h), 0.55, 8, rl.Color(0, 0, 0, int(70 * a_frac)))
+                    rl.draw_rectangle_rounded(rl.Rectangle(bsx, bsy, badge_w, badge_h), 0.55, 8, rl.Color(bdg_r[0], bdg_r[1], bdg_r[2], int(252 * a_frac)))
+                    # Little indicator dot inside badge (pulses on cops/active talkers)
+                    dot_r = 3.2 if role in ("cop", "heli", "hero") else 2.6
+                    rl.draw_circle(int(bsx + 8.5), int(bsy + badge_h * 0.5), dot_r, rl.Color(bdg_t[0], bdg_t[1], bdg_t[2], int(235 * a_frac)))
+                    font.draw_text(disp_who, int(bsx + 15.0), int(bsy + (badge_h - badge_sz) * 0.5), badge_sz, rl.Color(bdg_t[0], bdg_t[1], bdg_t[2], a_tx), True)
+                    if show_waves:
+                        wx = bsx + badge_w - 16.0
+                        energy = (0.55 + spk_loud * 2.8) if is_active_talker else max(0.35, 1.0 - age / 1.3)
+                        self._draw_wave_bars(wx, bsy + badge_h * 0.5, rl.Color(bdg_t[0], bdg_t[1], bdg_t[2], int(235 * a_frac)), t_now + seed, energy)
+
+                # 6. Crisp wrapped dialogue text
+                if scale > 0.55:
+                    ty_txt = sby + pad_y * scale + top_extra * scale
+                    is_bold_body = role in ("cop", "heli")
+                    for li, ln in enumerate(lines):
+                        tx_txt = sbx + (sw_b - line_ws[li]) * 0.5
+                        font.draw_text(ln, int(tx_txt), int(ty_txt + li * line_h), eff_size, txt_c, is_bold_body)
+            else:
+                # Cute punchy arcade/comic impact pill for non-speech SFX (+1 бурек, БУМ!, БИП!, etc.)
+                rl.draw_rectangle_rounded(rl.Rectangle(sbx + 2.0, sby + 3.0, sw_b, sh_b), 0.45, 8, sh_c)
+                rl.draw_rectangle_rounded(rl.Rectangle(sbx, sby, sw_b, sh_b), 0.45, 8, bg_c)
+                rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(sbx, sby, sw_b, sh_b), 0.45, 8, 1.8, bd_c)
+                if scale > 0.55:
+                    ty_txt = sby + pad_y * scale
+                    for li, ln in enumerate(lines):
+                        tx_txt = sbx + (sw_b - line_ws[li]) * 0.5
+                        font.draw_text(ln, int(tx_txt), int(ty_txt + li * line_h), eff_size, txt_c, True)
 
 
 class Gains:

@@ -14,7 +14,8 @@ import numpy as np
 import pyworld as pw
 
 SR = 24000
-FP = 5.0  # ms frame period
+FP = 5.0       # ms frame period (reference quality)
+FP_FAST = 10.0 # ms frame period (real-time game speech: ~2.5x faster analysis + synthesis)
 
 
 def _fill(f0, gap=10):
@@ -27,25 +28,26 @@ def _fill(f0, gap=10):
 
 
 def analyse(x, sr=SR, fast=True):
-    """fast (the game): DIO + StoneMask pitch with gap filling, aperiodicity on every 2nd frame -> ~4x quicker than
-    HARVEST + full D4C (about 0.25 s instead of 1 s for a 4 s line) with near-identical pitch.  fast=False: the
-    slow reference analysis used for the sample renders."""
+    """fast (the game): DIO (speed=4, 10 ms hop) + StoneMask + 512-FFT CheapTrick + 3x-strided D4C -> ~2.5x faster
+    for real-time speech with clean formant separation.  fast=False: reference quality for offline renders."""
     x = np.ascontiguousarray(x, np.float64)
     if not fast:
         f0, t = pw.harvest(x, sr, f0_floor=70.0, f0_ceil=500.0, frame_period=FP)
         f0 = pw.stonemask(x, f0, t, sr)
-        return f0, pw.cheaptrick(x, f0, t, sr), pw.d4c(x, f0, t, sr)
-    f0, t = pw.dio(x, sr, f0_floor=70.0, f0_ceil=500.0, frame_period=FP, allowed_range=0.3, channels_in_octave=2, speed=2)
-    f0 = _fill(pw.stonemask(x, f0, t, sr))
-    sp = pw.cheaptrick(x, f0, t, sr)
+        return f0, pw.cheaptrick(x, f0, t, sr), pw.d4c(x, f0, t, sr), FP
+    fp = FP_FAST
+    f0, t = pw.dio(x, sr, f0_floor=70.0, f0_ceil=500.0, frame_period=fp, allowed_range=0.3, channels_in_octave=2, speed=4)
+    f0 = _fill(pw.stonemask(x, f0, t, sr), gap=6)
+    sp = pw.cheaptrick(x, f0, t, sr, fft_size=512)
     nb = sp.shape[1]
     fr = np.arange(nb) * (sr / 2) / (nb - 1)
     hiss = sp[:, fr > 3000].sum(1) > sp[:, (fr > 100) & (fr < 1000)].sum(1)       # fricatives (s, sh, f) are not voiced
     f0[hiss] = 0.0
-    i = np.arange(0, len(f0), 2)
-    ap = pw.d4c(x, np.ascontiguousarray(f0[i]), np.ascontiguousarray(t[i]), sr)
-    ap = np.ascontiguousarray(np.repeat(ap, 2, 0)[:len(f0)])
-    return f0, sp, ap
+    step = 3
+    i = np.arange(0, len(f0), step)
+    ap = pw.d4c(x, np.ascontiguousarray(f0[i]), np.ascontiguousarray(t[i]), sr, fft_size=512)
+    ap = np.ascontiguousarray(np.repeat(ap, step, 0)[:len(f0)])
+    return f0, sp, ap, fp
 
 
 def _warp(sp, alpha, spread=0.0):
@@ -79,7 +81,12 @@ def retime(a, idx):
 def transform(x, p, sr=SR, cache=None):
     """x float mono; p dict: f0 (Hz target mean), rng (contour range factor), alpha (formant), tilt (dB at Nyquist),
     breath 0..1, rough 0..1, vib 0..1, rate (>1 faster), gain."""
-    f0, sp, ap = cache or analyse(x, sr)
+    an = cache or analyse(x, sr)
+    if len(an) == 4:
+        f0, sp, ap, fp = an
+    else:
+        f0, sp, ap = an
+        fp = FP
     f0 = f0.copy()
     v = f0 > 0
     if v.any():
@@ -89,7 +96,7 @@ def transform(x, p, sr=SR, cache=None):
         out = np.log(p["f0"]) + p["rng"] * (lf - mu)
         f0[v] = np.exp(out)
         n = len(f0)
-        tt = np.arange(n) * FP / 1000.0
+        tt = np.arange(n) * fp / 1000.0
         mod = np.zeros(n)
         if p.get("vib", 0):
             mod += 0.025 * p["vib"] * np.sin(2 * np.pi * 5.3 * tt)
@@ -124,9 +131,9 @@ def transform(x, p, sr=SR, cache=None):
         f0 = retime(f0, idx) * 1.0
         f0[f0 < 20] = 0.0                                              # avoid interpolating across unvoiced gaps
         sp, ap = retime(sp, idx), retime(ap, idx)
-    y = pw.synthesize(np.ascontiguousarray(f0), np.ascontiguousarray(sp), np.ascontiguousarray(ap), sr, FP)
+    y = pw.synthesize(np.ascontiguousarray(f0), np.ascontiguousarray(sp), np.ascontiguousarray(ap), sr, fp)
     if p.get("fry", 0):                              # vocal fry / creak: every second glottal pulse weaker
-        ff = np.interp(np.arange(len(y)) / sr, np.arange(len(f0)) * FP / 1000.0, f0)
+        ff = np.interp(np.arange(len(y)) / sr, np.arange(len(f0)) * fp / 1000.0, f0)
         ph = np.cumsum(ff) / sr
         low = np.clip(1.0 - (ff - 90) / 110.0, 0.35, 1.0)    # creakier the lower the voice
         y = y * (1 - p["fry"] * low * 0.45 * (1 - np.cos(np.pi * ph)) * (ff > 20))
