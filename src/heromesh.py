@@ -48,7 +48,9 @@ SWATCH_GAIN = {5: 1.05, 6: 1.08}         # these swatches are darker than plain:
 FACE_MOUTH = np.array((0., .076, .150))
 JAW_DROP = .05                       # how far a wide open mouth pulls the chin down
 EYES = ('EyeWhite', 'Iris', 'Pupil')
+_EYES_SET = frozenset(EYES)
 JAW_STILL = ('Nose', 'Hair', 'Frame', 'Gold', 'Pearl', 'Metal', 'Lens', 'Hat', 'Hood', 'Kerchief', 'White', 'Veil') + EYES      # never pulled down with the chin
+_JAW_STILL_SET = frozenset(JAW_STILL)
 CAVITY, TONGUE, TEETH = (92, 16, 28), (205, 84, 96), (240, 236, 224)
 EYE_YAW, EYE_PITCH = math.radians(27), math.radians(16)      # how far the eyes turn in the head
 
@@ -99,7 +101,8 @@ def jaw_weight(p, material):
     soft = .010 + .05 * np.clip(ax / wide, 0, 1) ** 2
     t = np.clip((FACE_MOUTH[1] + soft * .5 - y) / soft, 0, 1)
     f = np.clip((z + .02) / .08, 0, 1)
-    return t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~np.isin(material, JAW_STILL), 0. if covered else wide
+    still = np.fromiter((m in _JAW_STILL_SET for m in material), np.bool_, len(material))
+    return t * t * (3 - 2 * t) * f * f * (3 - 2 * f) * ~still, 0. if covered else wide
 
 
 def mouth_inside(wide, jaw, tongue=0.):
@@ -154,7 +157,8 @@ class Model:
         uvs = np.concatenate(uvs).astype(np.float32)
         # The live face: what the eyes and the jaw move, kept as the last triangles so that one upload changes it.
         names, on_head = np.array(self.materials), self.weight[:, BONE_ID['head']]
-        self.eyes, lips = np.isin(names, EYES), self.pos[names == 'Lips']
+        self.eyes = np.fromiter((m in _EYES_SET for m in self.materials), np.bool_, len(self.materials))
+        lips = self.pos[names == 'Lips']
         self.mouth = np.array((0., lips[:, 1].mean(), lips[:, 2].max()))
         self.face_scale = (.197 - FACE_MOUTH[1]) / float(self.pos[names == 'EyeWhite'][:, 1].mean() - self.mouth[1])
         self.jaw, self.mouth_wide = jaw_weight((self.pos - self.mouth) * self.face_scale + FACE_MOUTH, names)
@@ -284,9 +288,19 @@ def rig(key):
     return Rig(key)
 
 
+@lru_cache(maxsize=None)
+def _leg_length(key):
+    """Total thigh + shin length read directly from the GLB bind matrices (~0.08 ms vs ~60 ms full Model parse)."""
+    doc, read = _glb(os.path.join(DIR, file_name(key) + '.glb'))
+    names = [doc['nodes'][j]['name'] for j in doc['skins'][0]['joints']]
+    bind = np.linalg.inv(read(doc['skins'][0]['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float))
+    J = {n: bind[i][:3, 3] for i, n in enumerate(names)}
+    return float(np.linalg.norm(J['calf1'] - J['thigh1']) + np.linalg.norm(J['foot1'] - J['calf1']))
+
+
 def leg_ratio(key, scalar):
     """Leg length against the shared skeleton at scalar metres per sculpt unit."""
-    return float((rig(key).thigh + rig(key).shin) / (.827 * scalar))
+    return float(_leg_length(key) / (.827 * scalar))
 
 
 def is_free(frame):

@@ -159,7 +159,7 @@ _RAIN_DROPS = tuple((
 
 _RAIN_N = 6000                                                  # drops in the static GPU mesh; rain intensity picks how many are alive
 _RAIN_VS = """#version 330
-""" + ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
+#define SK242_V2
 in vec3 vertexPosition;      // per-drop random seed (h1, h2, h3)
 in vec2 vertexTexCoord;      // x: 0 head / 1 tail, y: -1 / +1 side of the streak
 in vec4 vertexColor;         // r: speed factor, g: variation, b: alive threshold
@@ -260,12 +260,9 @@ def draw_rain3d(cam, ground_y, t, rain, dark):
     dt_ = 0.0 if st["t"] is None else max(0.0, min(0.1, t - st["t"]))
     st["t"] = t
     st["ph"] = (st["ph"] + dt_) % 3600.0
-    ln = (1.0 + 0.05 * dist + 0.6 * rain) * (0.55 if dist > 60.0 else 1.0)
     r_c, g_c, b_c = (205, 220, 238) if dark < 0.5 else (148, 174, 210)
-    a = min(0.8, (0.3 + 0.4 * rain) * (1.0 - 0.15 * dark))
-    if renderer_v2.ENABLED:
-        ln = 0.36 + 0.18 * rain
-        a *= 0.45
+    a = min(0.8, (0.3 + 0.4 * rain) * (1.0 - 0.15 * dark)) * 0.45
+    ln = 0.36 + 0.18 * rain
     # alive fraction: the same density law as before, scaled to the box area so the top view is not a blizzard or a desert
     frac = (0.12 + 0.12 * rain) if not top_view else (0.16 + 0.2 * rain) * (half / 128.0) ** 0.5
     sh = g["shader"]

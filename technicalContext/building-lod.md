@@ -21,15 +21,17 @@ nested inside the scene target: `end_texture_mode` returns to the default target
 
 Each atlas group contains at most 16 buildings, with 64-pixel face tiles and an
 eight-pixel transparent border for mip filtering. Preparation uploads/captures
-one building at a time under a default 0.8 ms budget (one call can exceed that budget).
-The cache admits at most 256 groups; atlas heights fit the actual record count
+one building at a time under a default 0.8 ms budget (one call can exceed that budget),
+staggering mipmap generation across steps when past the deadline.
+The cache admits at most 128 groups; atlas heights fit the actual record count
 rather than reserving 16 rows. Nearest visible groups take priority, including
 streamed chunks so their captures can warm before they leave the full-mesh ring. Pending
-or unadmitted chunks retain the legacy footprint mesh. Trees retain their existing
-cheap pyramids when a captured building group replaces a legacy chunk. Resources
+or unadmitted chunks retain the footprint mesh. Trees retain their existing
+cheap pyramids when a captured building group replaces a chunk. Resources
 are released on eviction and normal shutdown. There is no disk capture cache.
 
-The preparation worker fits a minimum-area rectangle to each mesh in XZ.
+The preparation worker deduplicates XZ vertices onto a 0.25 m grid before fitting
+a minimum-area rectangle to each mesh in XZ.
 Its yaw rotates the capture cameras and travels in the second UV component
 of both stand-ins. The shader intersects rays in local space and restores
 world normals and depth. Chunk culling keeps the original world bounds.
@@ -87,12 +89,13 @@ threshold to reduce detail and 4 m inside to restore it. Selection starts
 before upload when the camera is available. One worker prepares replacements
 while the old model stays visible. `SK242_BUILDING_TIER` pins a diagnostic tier.
 `tools/v2/cook.py` can prebuild corner lookups. `renderer_v2/pages.py` also
-builds missing lookups from installed sources. With an uncooked source the
+builds missing lookups from installed sources (`closest_budget` cooks only the requested
+level). With an uncooked source the
 first upload can retain full detail while the reduction runs separately.
 The `bounded1` cache preserves collapsed triangles unless the retained
 surface provably covers them within twice the grid spacing. Choose the
 smallest eligible corner stream from that tier and finer reduced tiers.
-`renderer_v2/upload.py` slices large Windows transfers into 512 KiB writes
+`renderer_v2/upload.py` slices large Windows transfers (>=16,384 vertices) into 512 KiB writes
 and keeps unfinished buffers private. Only `bake.Streamer._mesh_data`
 uses those reduced copies. Captures, stairs and physics use original spans.
 

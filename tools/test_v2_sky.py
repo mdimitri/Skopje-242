@@ -7,7 +7,6 @@ import numpy as np
 import pyray as rl
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
-os.environ["SK242_RENDERER"] = "v2"
 from clock import GameClock
 import gl3d
 import present

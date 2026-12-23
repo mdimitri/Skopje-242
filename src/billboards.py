@@ -911,41 +911,59 @@ class Billboards:
         RL_QUADS = RL.RL_QUADS
 
         # 1. Batched ad faces grouped by texture id
+        from frame_native import bind_graphics
+        drv = bind_graphics(RL) if getattr(RL, "__name__", "") == "raylib" else None
         if ad_batches:
             u0, v0 = QUAD_UV[0]
             u1, v1 = QUAD_UV[1]
             u2, v2 = QUAD_UV[2]
             u3, v3 = QUAD_UV[3]
-            for tid, quad_pairs in ad_batches.items():
-                rlSetTexture(tid)
-                rlBegin(RL_QUADS)
-                rlColor4ub(lit, lit, lit, 255)
-                for q0, q1 in quad_pairs:
-                    for q in (q0, q1):
-                        p0, p1, p2, p3 = q
-                        rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
-                        rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
-                        rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
-                        rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
-                rlEnd()
+            if drv and hasattr(drv, "billboard_ads"):
+                for tid, quad_pairs in ad_batches.items():
+                    rlSetTexture(tid)
+                    rlBegin(RL_QUADS)
+                    rlColor4ub(lit, lit, lit, 255)
+                    drv.billboard_ads(quad_pairs, u0, v0, u1, v1, u2, v2, u3, v3)
+                    rlEnd()
+            else:
+                for tid, quad_pairs in ad_batches.items():
+                    rlSetTexture(tid)
+                    rlBegin(RL_QUADS)
+                    rlColor4ub(lit, lit, lit, 255)
+                    for q0, q1 in quad_pairs:
+                        for q in (q0, q1):
+                            p0, p1, p2, p3 = q
+                            rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                            rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                            rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                            rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+                    rlEnd()
 
         # 1b. At night the ads glow: the same faces again, added on top (the night tint is multiplied over the frame afterwards, so a lit ad survives it)
         if ad_batches and dark > 0.12:
             RL.rlDrawRenderBatchActive()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE)
             glow_a = int(min(1.0, dark * 1.1) * GLOW_ALPHA)
-            for tid, quad_pairs in ad_batches.items():
-                rlSetTexture(tid)
-                rlBegin(RL_QUADS)
-                rlColor4ub(255, 255, 255, glow_a)
-                for q0, q1 in quad_pairs:
-                    for q in (q0, q1):
-                        p0, p1, p2, p3 = q
-                        rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
-                        rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
-                        rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
-                        rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
-                rlEnd()
+            if drv and hasattr(drv, "billboard_ads"):
+                for tid, quad_pairs in ad_batches.items():
+                    rlSetTexture(tid)
+                    rlBegin(RL_QUADS)
+                    rlColor4ub(255, 255, 255, glow_a)
+                    drv.billboard_ads(quad_pairs, u0, v0, u1, v1, u2, v2, u3, v3)
+                    rlEnd()
+            else:
+                for tid, quad_pairs in ad_batches.items():
+                    rlSetTexture(tid)
+                    rlBegin(RL_QUADS)
+                    rlColor4ub(255, 255, 255, glow_a)
+                    for q0, q1 in quad_pairs:
+                        for q in (q0, q1):
+                            p0, p1, p2, p3 = q
+                            rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                            rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                            rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                            rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+                    rlEnd()
             rlSetTexture(0)
             RL.rlDrawRenderBatchActive()
             rl.end_blend_mode()
@@ -955,31 +973,37 @@ class Billboards:
             rlSetTexture(RL.rlGetTextureIdDefault())
             rlBegin(RL_QUADS)
             rlTexCoord2f(0.5, 0.5)
-            for fquads in static_frames:
-                for r, g_, b, p0, p1, p2, p3 in fquads:
-                    if r < 0:
-                        rlColor4ub(43, 42, 43, 255)
-                    else:
-                        rlColor4ub(r * lit // 255, g_ * lit // 255, b * lit // 255, 255)
-                    rlVertex3f(p0[0], p0[1], p0[2])
-                    rlVertex3f(p1[0], p1[1], p1[2])
-                    rlVertex3f(p2[0], p2[1], p2[2])
-                    rlVertex3f(p3[0], p3[1], p3[2])
+            if drv and hasattr(drv, "billboard_frames"):
+                drv.billboard_frames(static_frames, lit)
+            else:
+                for fquads in static_frames:
+                    for r, g_, b, p0, p1, p2, p3 in fquads:
+                        if r < 0:
+                            rlColor4ub(43, 42, 43, 255)
+                        else:
+                            rlColor4ub(r * lit // 255, g_ * lit // 255, b * lit // 255, 255)
+                        rlVertex3f(p0[0], p0[1], p0[2])
+                        rlVertex3f(p1[0], p1[1], p1[2])
+                        rlVertex3f(p2[0], p2[1], p2[2])
+                        rlVertex3f(p3[0], p3[1], p3[2])
             rlEnd()
 
         # 3. Single batched draw for close wear overlays
         if static_wear and (wear := carwear.atlas()) is not None:
             rlSetTexture(wear.id)
             rlBegin(RL_QUADS)
-            for (q0, q1), uv, alpha in static_wear:
-                rlColor4ub(lit, lit, lit, alpha)
-                (u0, v0), (u1, v1), (u2, v2), (u3, v3) = uv
-                for q in (q0, q1):
-                    p0, p1, p2, p3 = q
-                    rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
-                    rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
-                    rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
-                    rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
+            if drv and hasattr(drv, "billboard_wear"):
+                drv.billboard_wear(static_wear, lit)
+            else:
+                for (q0, q1), uv, alpha in static_wear:
+                    rlColor4ub(lit, lit, lit, alpha)
+                    (u0, v0), (u1, v1), (u2, v2), (u3, v3) = uv
+                    for q in (q0, q1):
+                        p0, p1, p2, p3 = q
+                        rlTexCoord2f(u0, v0); rlVertex3f(p0[0], p0[1], p0[2])
+                        rlTexCoord2f(u1, v1); rlVertex3f(p1[0], p1[1], p1[2])
+                        rlTexCoord2f(u2, v2); rlVertex3f(p2[0], p2[1], p2[2])
+                        rlTexCoord2f(u3, v3); rlVertex3f(p3[0], p3[1], p3[2])
             rlEnd()
 
         rlSetTexture(0)

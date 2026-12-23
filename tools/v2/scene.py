@@ -41,7 +41,7 @@ def capture(args, folder):
     sys.path.insert(0,str(ROOT/"src"))
     import gpu_choice
     exe = gpu_choice.game_exe()
-    env = dict(os.environ, SK242_RENDERER=args.renderer)
+    env = dict(os.environ)
     libs = Path(sys.prefix)/"Lib/site-packages"
     env["PATH"] = os.pathsep.join([*(str(p) for p in libs.glob("*.libs")),env["PATH"]])
     trace = folder/"scene.trace"
@@ -61,7 +61,7 @@ def capture(args, folder):
     swaps = [int(x) for x in re.findall(rb"(?m)^(\d+) wglSwapBuffers",dump)]
     if len(swaps) < args.frames:
         raise RuntimeError("incomplete frame stream")
-    return dict(schema=1,sha256=digest(trace),renderer=args.renderer,scenario=scenario,
+    return dict(schema=1,sha256=digest(trace),scenario=scenario,
                 revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
                 swaps=swaps[-args.frames:])
 
@@ -71,7 +71,6 @@ def main():
     parser.add_argument("action",choices=("record","verify"))
     parser.add_argument("name")
     parser.add_argument("--bin",required=True,type=Path)
-    parser.add_argument("--renderer",choices=("v1","v2"),default="v2")
     parser.add_argument("--mode",choices=("car","foot"),default="foot")
     parser.add_argument("--view",choices=("chase","heli","top"),default="chase")
     parser.add_argument("--frames",type=int,default=15)

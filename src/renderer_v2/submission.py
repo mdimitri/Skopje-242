@@ -50,9 +50,12 @@ class City:
         self.barrier = gl("glMemoryBarrier", None, U)
         self.bind = gl("glBindBuffer", None, U, U)
         self.base = gl("glBindBufferBase", None, U, U, U)
+        self.subdata = gl("glBufferSubData", None, U, Z, Z, P)
         self.program = compile_kernel(forest)
         self.vp = rl.rl_get_location_uniform(self.program, "vp")
         self.count = rl.rl_get_location_uniform(self.program, "count")
+        self._cnt_buf = rl.ffi.new("int *")
+        self._white_buf = rl.ffi.new("float[4]", [1.]*4)
         self.index = {}
 
     def __init__(self,arrays):
@@ -99,12 +102,13 @@ class City:
             raise ValueError("indirect batch exceeds arena capacity")
         rl.rl_draw_render_batch_active()
         self.bind(SSBO,self.input)
-        gl("glBufferData",None,U,Z,P,U)(SSBO,batch.nbytes,batch.ctypes.data,0x88E0)
+        self.subdata(SSBO,0,batch.nbytes,batch.ctypes.data)
         self.base(SSBO,0,self.input)
         self.base(SSBO,1,self.output)
         rl.rl_enable_shader(self.program)
         rl.rl_set_uniform_matrix(self.vp,vp)
-        rl.rl_set_uniform(self.count,rl.ffi.new("int *",len(indices)),rl.SHADER_UNIFORM_INT,1)
+        self._cnt_buf[0] = len(indices)
+        rl.rl_set_uniform(self.count,self._cnt_buf,rl.SHADER_UNIFORM_INT,1)
         self.dispatch((len(indices)+63)//64,1,1)
         self.barrier(0x2040)
         self.base(SSBO,0,0)
@@ -114,7 +118,7 @@ class City:
         rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_MVP],vp)
         loc = sh.locs[rl.SHADER_LOC_COLOR_DIFFUSE]
         if loc>=0:
-            rl.rl_set_uniform(loc,rl.ffi.new("float[4]",[1.]*4),rl.SHADER_UNIFORM_VEC4,1)
+            rl.rl_set_uniform(loc,self._white_buf,rl.SHADER_UNIFORM_VEC4,1)
         for unit in (0,3):
             rl.rl_active_texture_slot(unit)
             rl.rl_enable_texture(material.maps[unit].texture.id or rl.rl_get_texture_id_default())

@@ -9,7 +9,6 @@ import pyray as rl
 import raylib as RL
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-os.environ["SK242_RENDERER"] = "v2"
 import gl3d
 from renderer_v2 import shader
 from renderer_v2.native import gl, U, P, I

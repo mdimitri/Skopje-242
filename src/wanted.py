@@ -786,7 +786,9 @@ class Wanted:
             x, y = (float(v) for v in sv._node_xy[k])
             if self._on_screen(x, y):
                 continue
-            path = sv.route(x, y, gx, gy)
+            path = self._route(x, y, gx, gy)
+            if path is None:
+                return False
             if len(path) < 3:
                 continue
             h = math.atan2(path[1][1] - path[0][1], path[1][0] - path[0][0])
@@ -1441,14 +1443,16 @@ class Wanted:
             if best is None or g < best[0]:
                 best = (g, max(0.0, speed), dx * rx + dy * ry, fwd, hw, hl)
 
-        for o in sim.bodies:
+        import junctiongate
+        cs, bs, ps = junctiongate.near_actors(sim, b.x, b.y, look + 8.0)
+        for o in bs:
             if o is not b and o is not skip and abs(o.x - b.x) < look + 8 and abs(o.y - b.y) < look + 8 and o.kind not in vehicles.FLY:
                 test(o.x, o.y, vehicles.HALF_W[o.kind], vehicles.HALF_L[o.kind], o.h, o.az, o.vx * hx + o.vy * hy)
-        for c in sim.traffic.cars:
+        for c in cs:
             if abs(c.x - b.x) < look + 8 and abs(c.y - b.y) < look + 8:
                 test(c.x, c.y, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.h, c.gz, c.v * math.cos(c.h - b.h))
-        for p in sim.peds.list:
-            if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - b.x) < look + 4 and abs(p.y - b.y) < look + 4:
+        for p in ps:
+            if abs(p.x - b.x) < look + 4 and abs(p.y - b.y) < look + 4:
                 test(p.x, p.y, 1.2, 0.4, None, p.gz)
         if skip is None:
             wk = sim.walker
@@ -1502,6 +1506,8 @@ class Wanted:
             return d
         st = min(d, sp * dt)
         ang = math.atan2(dy, dx)
+        import junctiongate
+        _, near_bs, _ = junctiongate.near_actors(sim, p.x, p.y, st + 6.0)
         for da in (0.0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9):
             a = ang + da * p.w_side
             nx, ny = p.x + math.cos(a) * st, p.y + math.sin(a) * st
@@ -1514,7 +1520,7 @@ class Wanted:
                     break
             if blocked:
                 continue
-            for b in sim.bodies:
+            for b in near_bs:
                 if abs(b.x - nx) < 4.0 and abs(b.y - ny) < 4.0 and b.kind not in vehicles.FLY and actors.push_from_box(b, nx, ny, 0.3) is not None:
                     blocked = True
                     break

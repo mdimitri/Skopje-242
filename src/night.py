@@ -14,7 +14,6 @@ import clock
 import vehicles
 from frame_native import kernels, bind_graphics
 import gl3d
-import renderer_v2
 import carbody
 import fastpath
 from concurrent.futures import ThreadPoolExecutor
@@ -224,9 +223,8 @@ class Night:
         ai = min(255, int(a * 1.35))
         if vehicle_glow:
             ai //= 2
-        if renderer_v2.ENABLED:
-            ai = int(ai * 0.48)
-            rad_px *= 0.72
+        ai = int(ai * 0.48)
+        rad_px *= 0.72
         if ai <= 0:
             return
         fpx = self._cam_basis[12]
@@ -661,7 +659,12 @@ class Night:
         pitch = body.pitch + getattr(susp, "p", 0.)
         pose = _rigid_mat(body.x, base + getattr(susp, "z", 0.), body.y, body.h, pitch,
                           body.roll + getattr(susp, "r", 0.))
-        x,h,z = self._LAMP_GEOM[body.kind][:3]
+        geom = self._LAMP_GEOM.get(body.kind)
+        if geom is not None:
+            x, h, z = geom[:3]
+        else:
+            d = vehicles.DIMS[body.kind]
+            x, h, z = d[0] * 0.5, max(0.45, d[3] - 0.3), d[1] * 0.35
         lenses = {}
         for side in (-1, 1):
             lens = rl.vector3_transform(V3(x, h, side*z), pose)
@@ -708,7 +711,7 @@ class Night:
         self.active = False
         lm.begin(cam, rect, street)
         lm.street_on = lamps
-        if lamps and street and renderer_v2.ENABLED and getattr(self, "_bulb_count", 0):
+        if lamps and street and getattr(self, "_bulb_count", 0):
             lm.street_bulbs(self._lg_arr[0][:self._bulb_count], self._levels, self._levels_key, len(self._fallen))
         elif lamps:
             bulb_r = 360.0 if street else lm.span * 0.5 + 30.0
@@ -969,7 +972,7 @@ class Night:
             return
         sp = self._spot_new
         vx, vy = self._vel
-        if sp and (npc or not renderer_v2.ENABLED):
+        if sp and npc:
             q = sp[-1]
             if q["npc"] == npc and abs(q["ca"] - ca) + abs(q["sa"] - sa) < 0.02 and (q["x"] - x0) ** 2 + (q["z"] - z0) ** 2 < 6.0:
                 q["half"] = 0.5 * math.hypot(q["x"] - x0, q["z"] - z0)             # the car's second lamp: one spot entry, the shader draws both cones
@@ -1157,14 +1160,16 @@ class Night:
                     head_x += rig.shift                         # the cab model's own frame: its front is `shift` ahead of the rig's middle, not on the tank
                 tail_x = rig.hitch - rig.length                  # the tail lamps are on the trailer's rear
             is_artic = (kind in vehicles.RIGS) or (kind == vehicles.ARTIC_BUS)
-            geom = self._LAMP_GEOM[kind] = (head_x, head_y, head_z, tail_x, tail_y, tail_z,
-                                            kind in vehicles.BIKES, kind in vehicles.FLY, is_artic)
+            geom = (head_x, head_y, head_z, tail_x, tail_y, tail_z,
+                    kind in vehicles.BIKES, kind in vehicles.FLY, is_artic)
+            if mesh_head or not carmesh.has(name):
+                self._LAMP_GEOM[kind] = geom
         head_x, head_y, head_z, tail_x, tail_y, tail_z, is_bike, is_heli, is_artic = geom
         bgy = base_gy if base_gy is not None else self.w.ground_y(x, y)
         # Use the same body pose as Renderer._draw_vehicle_models. Keep the
         # two sources separate so body roll raises only the outside lens.
         lenses = {}
-        if renderer_v2.ENABLED and hero_body is not None and not is_bike and not is_heli:
+        if hero_body is not None and not is_bike and not is_heli:
             lenses, _ = self._head_pose(hero_body, bgy)
         a = 150 * dark
         hc = self._head_col(kind)

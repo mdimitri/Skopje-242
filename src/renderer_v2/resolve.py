@@ -43,8 +43,11 @@ class Resolve:
             self.meter_shader = rl.load_shader_from_memory(rl.ffi.NULL, shader("exposure.frag"))
             if self.meter_shader.id in (0,rl.rl_get_shader_id_default()):
                 raise RuntimeError("V2 exposure shader failed")
-            self.meter_loc = {n:rl.get_shader_location(self.meter_shader,n) for n in ("previous","elapsed")}
+            self.meter_loc = {n:rl.get_shader_location(self.meter_shader,n) for n in ("previous","elapsed","stage")}
             self.meters = [make_target(1,1) for _ in range(2)]
+            self.meter_grid = make_target(8, 6)
+            self._stage0 = rl.ffi.new("int *", 0)
+            self._stage1 = rl.ffi.new("int *", 1)
         now = time.perf_counter()
         if self.meter_time is None:
             rl.begin_texture_mode(self.meters[0])
@@ -54,12 +57,26 @@ class Resolve:
         dt = min(.1, now-self.meter_time)
         self.meter_time = now
         sh = self.meter_shader
-        rl.begin_texture_mode(self.meters[1])
+        # Stage 0: parallel 8x6 tile reduction
+        rl.begin_texture_mode(self.meter_grid)
+        rl.rl_disable_color_blend()
         rl.begin_shader_mode(sh)
+        rl.set_shader_value(sh, self.meter_loc["stage"], self._stage0, rl.SHADER_UNIFORM_INT)
+        rl.draw_texture_pro(source, rl.Rectangle(0, 0, source.width, -source.height),
+                            rl.Rectangle(0, 0, 8, 6), rl.Vector2(0, 0), 0., rl.WHITE)
+        rl.end_shader_mode()
+        rl.rl_enable_color_blend()
+        rl.end_texture_mode()
+        # Stage 1: final 48-tap 1x1 adaptation
+        rl.begin_texture_mode(self.meters[1])
+        rl.rl_disable_color_blend()
+        rl.begin_shader_mode(sh)
+        rl.set_shader_value(sh, self.meter_loc["stage"], self._stage1, rl.SHADER_UNIFORM_INT)
         gl3d._put(sh,self.meter_loc,"elapsed",rl.SHADER_UNIFORM_FLOAT,[dt])
         rl.set_shader_value_texture(sh,self.meter_loc["previous"],self.meters[0].texture)
-        rl.draw_texture_rec(source,rl.Rectangle(0,0,1,1),rl.Vector2(0,0),rl.WHITE)
+        rl.draw_texture_rec(self.meter_grid.texture,rl.Rectangle(0,0,1,1),rl.Vector2(0,0),rl.WHITE)
         rl.end_shader_mode()
+        rl.rl_enable_color_blend()
         rl.end_texture_mode()
         self.meters.reverse()
         return self.meters[0].texture
@@ -68,6 +85,7 @@ class Resolve:
         if self.meters:
             for target in self.meters:
                 rl.unload_render_texture(target)
+            rl.unload_render_texture(self.meter_grid)
             rl.unload_shader(self.meter_shader)
         self.release_targets()
         rl.unload_shader(self.program)

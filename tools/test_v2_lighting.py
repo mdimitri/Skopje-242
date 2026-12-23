@@ -8,7 +8,6 @@ import numpy as np
 import pyray as rl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-os.environ["SK242_RENDERER"] = "v2"
 import farview
 import gl3d
 import present

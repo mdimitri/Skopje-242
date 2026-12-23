@@ -931,6 +931,73 @@ def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, window_k=
 class CockpitArms:
     """Manages per-hero high-LOD cockpit arm meshes, 10-15s random stance switching, and cigarette smoke."""
 
+    _SHADER = None
+
+    @classmethod
+    def _ensure_shader(cls):
+        if cls._SHADER is not None:
+            return cls._SHADER or None
+        n_rows = len(BONES) * 3
+        vs = f"""#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec3 vertexNormal;
+in vec4 vertexColor;
+in vec4 vertexTangent;
+uniform mat4 mvp;
+uniform vec4 uBoneRows[{n_rows}];
+uniform vec4 uArmLight;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main(){{
+    int ba = int(vertexTangent.x + 0.5) * 3;
+    int bb = int(vertexTangent.y + 0.5) * 3;
+    float wb = vertexTangent.z;
+    float wa = 1.0 - wb;
+    vec4 r0 = uBoneRows[ba] * wa + uBoneRows[bb] * wb;
+    vec4 r1 = uBoneRows[ba + 1] * wa + uBoneRows[bb + 1] * wb;
+    vec4 r2 = uBoneRows[ba + 2] * wa + uBoneRows[bb + 2] * wb;
+    vec4 p4 = vec4(vertexPosition, 1.0);
+    vec3 pos = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4));
+    vec3 nrm = vec3(dot(r0.xyz, vertexNormal), dot(r1.xyz, vertexNormal), dot(r2.xyz, vertexNormal));
+    float nl = length(nrm);
+    nrm = nl > 1e-6 ? nrm / nl : vec3(0.0, 1.0, 0.0);
+    float nd_k = max(0.0, dot(nrm, normalize(vec3(-0.35, 0.72, 0.60))));
+    float nd_f = max(0.0, dot(nrm, normalize(vec3(0.65, 0.25, 0.45))));
+    float nd_r = max(0.0, dot(nrm, normalize(vec3(-0.55, 0.50, -0.66))));
+    float shade = 0.58 + 0.36 * nd_k + 0.15 * nd_f + 0.06 * nd_r;
+    int fl = int(vertexTangent.w + 0.5);
+    if ((fl & 1) != 0 && uArmLight.z > 0.5) {{
+        float k2 = nd_k * nd_k;
+        shade += k2 * k2 * k2 * 0.28;
+    }}
+    float night_k = uArmLight.x;
+    shade = (fl & 2) != 0 ? uArmLight.y : shade * night_k;
+    fragColor = vec4(clamp(vertexColor.rgb * shade + vec3(6.0 / 255.0 * night_k), 0.0, 1.0), 1.0);
+    fragTexCoord = vertexTexCoord;
+    gl_Position = mvp * vec4(pos, 1.0);
+}}
+"""
+        fs = """#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main(){
+    finalColor = texture(texture0, fragTexCoord) * fragColor;
+}
+"""
+        sh = rl.load_shader_from_memory(vs, fs)
+        if sh.id and sh.id != rl.rl_get_shader_id_default():
+            cls._SHADER = (
+                sh,
+                rl.get_shader_location(sh, "uBoneRows[0]"),
+                rl.get_shader_location(sh, "uArmLight"),
+            )
+        else:
+            cls._SHADER = False
+        return cls._SHADER or None
+
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
         self.stance = TWO_HANDS
@@ -941,11 +1008,15 @@ class CockpitArms:
         self.rig = None
         self.model = None
         self.ped_tex = None
+        self._own_ped_tex = False
         self.rt = None
         self._pos = None
         self._col = None
         self._M = np.empty((len(BONES), 3, 3), np.float32)
         self._T = np.empty((len(BONES), 3), np.float32)
+        self._bone_rows = np.zeros((len(BONES) * 3, 4), np.float32)
+        self._light_buf = ffi.new("float[4]")
+        self._gpu_skin = False
         self.ember_uv = (0.15, 0.65)
         self.smoke = []          # list of [u, v, vx, vy, age, life, phase]
         self._smoke_acc = 0.0
@@ -1046,33 +1117,41 @@ class CockpitArms:
 
     def _ensure_gpu(self):
         if self.rt is None:
-            self.rt = rl.load_render_texture(1920, 1080)
+            self.rt = rl.load_render_texture(960, 540)
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
         if self.ped_tex is None:
-            size = 1024
-            pixels = characterart.atlas(size)
-            img = rl.Image()
-            img.data = ffi.from_buffer(pixels)
-            img.width = img.height = size
-            img.mipmaps = 1
-            img.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
-            self.ped_tex = rl.load_texture_from_image(img)
-            rl.gen_texture_mipmaps(ffi.addressof(self.ped_tex))
-            rl.set_texture_filter(self.ped_tex, rl.TEXTURE_FILTER_TRILINEAR)
+            try:
+                import gl3d
+                self.ped_tex = gl3d.ped_atlas(2)
+                self._own_ped_tex = False
+            except Exception:
+                size = 1024
+                pixels = characterart.atlas(size)
+                img = rl.Image()
+                img.data = ffi.from_buffer(pixels)
+                img.width = img.height = size
+                img.mipmaps = 1
+                img.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+                self.ped_tex = rl.load_texture_from_image(img)
+                rl.gen_texture_mipmaps(ffi.addressof(self.ped_tex))
+                rl.set_texture_filter(self.ped_tex, rl.TEXTURE_FILTER_TRILINEAR)
+                self._own_ped_tex = True
 
     def _free_model(self):
         if self.model is not None:
             rl.unload_model(self.model)
             self.model = None
+        self._gpu_skin = False
 
     def close(self):
         self._free_model()
         if self.rt is not None:
             rl.unload_render_texture(self.rt)
             self.rt = None
-        if self.ped_tex is not None:
+        if self.ped_tex is not None and self._own_ped_tex:
             rl.unload_texture(self.ped_tex)
-            self.ped_tex = None
+        self.ped_tex = None
+        self._own_ped_tex = False
 
     def step_stance(self, dt):
         """Advance the 10-15 second random stance switch timer and smooth transition."""
@@ -1189,7 +1268,7 @@ class CockpitArms:
         ember_3d = cig_a + cig_d * 0.074
         self.ember_uv = _project_to_plate_uv(ember_3d)
 
-        # Linear blend skinning on deduplicated unique vertices (~4x fewer verts than triangle soup)
+        # Bone affine matrices (39 bones)
         rest = rig["rest"]
         M, T = self._M, self._T
         for i, bname in enumerate(BONES):
@@ -1200,6 +1279,12 @@ class CockpitArms:
 
         night_k = 1.0 - 0.42 * float(dark)
         ember_pulse = 1.05 + 0.20 * math.sin(now * 2.6) + 0.35 * puff_k
+        self._last_light = (night_k, ember_pulse, 1.0 if rig["style"]["nail_gloss"] else 0.0, 0.0)
+        if self._gpu_skin:
+            rows = self._bone_rows.reshape(len(BONES), 3, 4)
+            rows[:, :, :3] = M
+            rows[:, :, 3] = T
+            return
         if fastpath.HAVE:
             fastpath.skin_arms(*self._skin_in, M, T, self._u_col_base, self._u_is_nail, self._u_is_ember, _LIGHTS,
                                bool(rig["style"]["nail_gloss"]), night_k, ember_pulse, self._inv, self._pos, self._col)
@@ -1271,12 +1356,49 @@ class CockpitArms:
             self.step_honk(car, dt)
         self._update_smoke(car, dt, now)
         self._render_acc += max(0.0, float(dt))
-        if self.model is not None and self.honk_kind == HONK_NONE and self.blend >= 1.0 and self._render_acc < (1.0 / 24.0):
+        if self.model is not None and not self._gpu_skin and self.honk_kind == HONK_NONE and self.blend >= 1.0 and self._render_acc < (1.0 / 24.0):
             return
         self._render_acc = 0.0
+        sh_info = self._ensure_shader()
+        if self.model is None:
+            if sh_info is not None:
+                self._gpu_skin = True
+                rig = self.rig
+                n = len(rig["pos"])
+                pos0 = np.ascontiguousarray(rig["pos"], np.float32)
+                nrm0 = np.ascontiguousarray(rig["nrm"], np.float32)
+                uv0 = np.ascontiguousarray(rig["uv"], np.float32)
+                col0 = np.full((n, 4), 255, np.uint8)
+                col0[:, :3] = np.clip(rig["col"], 0, 255).astype(np.uint8)
+                flags = rig["is_nail"].astype(np.float32) + 2.0 * rig["is_ember"].astype(np.float32)
+                skin4 = np.ascontiguousarray(
+                    np.column_stack((rig["ba"].astype(np.float32), rig["bb"].astype(np.float32),
+                                     rig["wb"].astype(np.float32), flags)),
+                    np.float32,
+                )
+                m = rl.Mesh()
+                m.vertexCount, m.triangleCount = n, n // 3
+                m.vertices = ffi.cast("float *", ffi.from_buffer(pos0))
+                m.normals = ffi.cast("float *", ffi.from_buffer(nrm0))
+                m.texcoords = ffi.cast("float *", ffi.from_buffer(uv0))
+                m.colors = ffi.cast("unsigned char *", ffi.from_buffer(col0))
+                m.tangents = ffi.cast("float *", ffi.from_buffer(skin4))
+                rl.upload_mesh(ffi.addressof(m), False)
+                m.vertices = m.normals = m.texcoords = m.colors = m.tangents = ffi.NULL
+                self.model = rl.load_model_from_mesh(m)
+                self.model.materials[0].shader = sh_info[0]
+                rl.set_material_texture(self.model.materials[0], rl.MATERIAL_MAP_DIFFUSE, self.ped_tex)
+            else:
+                self._gpu_skin = False
         self._pose_cpu(car, now, dt, dark)
 
-        if self.model is None:
+        if self._gpu_skin and sh_info is not None:
+            sh, loc_rows, loc_light = sh_info
+            rl.set_shader_value_v(sh, loc_rows, ffi.cast("void *", ffi.from_buffer(self._bone_rows)),
+                                  rl.SHADER_UNIFORM_VEC4, len(BONES) * 3)
+            self._light_buf[0:4] = self._last_light
+            rl.set_shader_value(sh, loc_light, self._light_buf, rl.SHADER_UNIFORM_VEC4)
+        elif self.model is None:
             m = rl.Mesh()
             n = len(self._pos)
             m.vertexCount, m.triangleCount = n, n // 3

@@ -175,6 +175,9 @@ class FarView:
         self._partial = {}                       # models uploaded for unfinished chunks
         self._jobs = {}                          # chunk key -> future of _arrays
         self._ex = ThreadPoolExecutor(1, "far-prep")
+        self._win_loc = -1
+        self._win_buf = None
+        self._fade_buf = None
         self.shader = None
         self.idx = None
         self.sph = {}
@@ -270,7 +273,7 @@ class FarView:
         m = gl3d.make_model(*arrays)
         if m is not None:
             m.materials[0].shader = self.shader
-            if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+            if gl3d.SHADOW_TEX is not None:
                 m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
             if trees:
                 gl3d.set_texture(m, gl3d.tree_pack()[1])
@@ -278,8 +281,15 @@ class FarView:
                 gl3d.set_texture(m, self.tex)
         return m
 
-    def install_roots(self, arrays, tick):
+    def _init_shader(self):
+        import pyray as rl
         self.shader, self._fade_loc = load_shader()
+        self._win_loc = rl.get_shader_location(self.shader, "windowLight")
+        self._win_buf = rl.ffi.new("float[4]")
+        self._fade_buf = rl.ffi.new("float[4]")
+
+    def install_roots(self, arrays, tick):
+        self._init_shader()
         import os
         if arrays and os.getenv("SK242_INDIRECT") != "0":
             from renderer_v2.submission import City
@@ -366,12 +376,10 @@ class FarView:
         if coarse:
             ks = [(key[1] * TILE + i, key[2] * TILE + j) for i in range(TILE) for j in range(TILE)]
             ids = [i for k in ks for i in bi.get(k, ())]
-            if not renderer_v2.ENABLED:
-                ids = [i for i in ids if w.buildings[i]["h"] >= 9.0 or (w.buildings[i]["bb"][2] - w.buildings[i]["bb"][0]) * (w.buildings[i]["bb"][3] - w.buildings[i]["bb"][1]) >= 600]
         else:
             ids = bi.get(key, ())
         if trees_only:
-            keys = ks if coarse and renderer_v2.ENABLED else (key,)
+            keys = ks if coarse else (key,)
             rows = [(x,z,r,kind,w.ground_y(x,z)) for k in keys if k in ti
                     for x,z,r,kind in self.ta[ti[k]].tolist()]
             if not rows:
@@ -393,9 +401,6 @@ class FarView:
                 p0, p1, p2, p3 = (ax, g - 0.5, ay), (bx, g - 0.5, by), (bx, top, by), (ax, top, ay)
                 tris += [(p0, p1, p2), (p0, p2, p3)]
                 cols += [wc, wc]
-                if coarse and not renderer_v2.ENABLED:
-                    uvs += [(PL, PL, PL), (PL, PL, PL)]
-                    continue
                 L = math.hypot(bx - ax, by - ay) / 3.0           # one window bay every 3 m, one storey every 3 m (as the near facades)
                 v0, v1 = (b["h"] + 0.5) / 3.0, 0.0
                 uvs += [((0, v0), (L, v0), (L, v1)), ((0, v0), (L, v1), (0, v1))]
@@ -414,8 +419,6 @@ class FarView:
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
         n *= np.where(n[:, 1:2] < -0.2, -1.0, 1.0)            # roofs / tree faces lit from above whichever way they wind
         c = cols * np.clip(0.62 + 0.45 * np.abs(n @ gl3d.SUN), 0, 1.15)[:, None]
-        if coarse and not renderer_v2.ENABLED:
-            c = c * 0.7 + HAZE * 0.3                          # aerial perspective: the far skyline fades towards the sky
 
         rgba = np.full((len(t) * 3, 4), 255, np.uint8)
         rgba[:, :3] = np.clip(np.repeat(c, 3, 0), 0, 255)
@@ -430,10 +433,9 @@ class FarView:
         if getattr(self, "_pk", None) == (ck, near, far):
             return
         self._pk = (ck, near, far)
-        if renderer_v2.ENABLED:
-            # Cache by camera cell. Plan out to the cell's farthest corner so crossing
-            # the cell cannot reveal an omitted strip before the next plan.
-            far += S*1.415
+        # Cache by camera cell. Plan out to the cell's farthest corner so crossing
+        # the cell cannot reveal an omitted strip before the next plan.
+        far += S * 1.415
         lx, ly = int(self.w.hx // T) + 1, int(self.w.hy // T) + 1
         TX, TY = np.meshgrid(np.arange(max(math.floor((x - far) / T), -lx), min(math.floor((x + far) / T), lx) + 1),
                              np.arange(max(math.floor((y - far) / T), -ly), min(math.floor((y + far) / T), ly) + 1), indexing="ij")
@@ -444,12 +446,12 @@ class FarView:
         for tx, ty, g in zip(TX.tolist(), TY.tolist(), tg.tolist()):
             if g >= far:
                 continue
-            if g >= near and (self.captures is None or renderer_v2.ENABLED):
+            if g >= near:
                 k = ("T", tx, ty)
                 v = self.sph.get(k)
                 if v is None:
                     cx, cz = tx * T + T / 2, ty * T + T / 2
-                    v = self.sph[k] = (cx, self.w.ground_y(cx, cz) + 20, cz, T * 0.75 + (150 if renderer_v2.ENABLED else 40))
+                    v = self.sph[k] = (cx, self.w.ground_y(cx, cz) + 20, cz, T * 0.75 + 150)
                 items.append(k)
                 sp.append(v)
                 continue
@@ -480,8 +482,6 @@ class FarView:
     def _resident(self, visible, skip):
         """One owner per tile while the next representation is still uploading."""
         self._retain.clear()
-        if not renderer_v2.ENABLED:
-            return visible
         missing, blocked = set(), set()
         for k in skip:
             blocked.add(("T", k[0]//TILE, k[1]//TILE))
@@ -513,11 +513,12 @@ class FarView:
         if self.idx is None:
             self._index()
         if self.shader is None:
-            self.shader, self._fade_loc = load_shader()
-        rl.set_shader_value(self.shader, rl.get_shader_location(self.shader, "windowLight"),
-                            rl.ffi.new("float[4]", [*city_tint, dark]), rl.SHADER_UNIFORM_VEC4)
+            self._init_shader()
+        self._win_buf[0], self._win_buf[1], self._win_buf[2], self._win_buf[3] = (*city_tint, dark)
+        rl.set_shader_value(self.shader, self._win_loc, self._win_buf, rl.SHADER_UNIFORM_VEC4)
         fade = [pos[0], pos[1], far - fade_width, far]
-        rl.set_shader_value(self.shader, self._fade_loc, rl.ffi.new("float[4]", fade), rl.SHADER_UNIFORM_VEC4)
+        self._fade_buf[0], self._fade_buf[1], self._fade_buf[2], self._fade_buf[3] = fade
+        rl.set_shader_value(self.shader, self._fade_loc, self._fade_buf, rl.SHADER_UNIFORM_VEC4)
         if self.captures is not None:
             self.captures.set_fade(fade)
         self._plan(pos[0], pos[1], NEAR_BAND, far)

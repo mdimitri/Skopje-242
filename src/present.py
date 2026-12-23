@@ -7,6 +7,26 @@ import os
 import pyray as rl
 import renderer_v2
 
+def _color_target(w, h, hdr=False):
+    """2D offscreen render texture WITHOUT a depth renderbuffer (saves 4 B/px on bloom, UI, reflections, resolve, ground)."""
+    fbo = rl.rl_load_framebuffer()
+    rl.rl_enable_framebuffer(fbo)
+    want_hdr = hdr and os.environ.get("SK242_HDR") != "0"
+    fmt = rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16 if want_hdr else rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    tid = rl.rl_load_texture(rl.ffi.NULL, w, h, fmt, 1)
+    if tid:
+        rl.rl_framebuffer_attach(fbo, tid, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+        if not rl.rl_framebuffer_complete(fbo):
+            rl.rl_unload_texture(tid)
+            tid = 0
+    if not tid:
+        fmt = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+        tid = rl.rl_load_texture(rl.ffi.NULL, w, h, fmt, 1)
+        rl.rl_framebuffer_attach(fbo, tid, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+    rl.rl_disable_framebuffer()
+    return rl.RenderTexture(fbo, rl.Texture(tid, w, h, 1, fmt), rl.Texture(0, w, h, 1, 19))
+
+
 def _hdr_target(w, h):
     """The world's render target with a half-float colour buffer: lamp and headlight light can go above 1.0 (and past the blue night
     multiply) and is compressed by the filmic curve in the final pass, instead of clipping at the tint colour. Falls back to 8 bit."""
@@ -41,7 +61,7 @@ def prism_strength(health, now):
     return 0.5 + (damage - 0.5) * (0.55 + 0.45 * min(beat, 1.0))
 
 
-FILMIC_FN = ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
+FILMIC_FN = "#define SK242_V2\n" + """
 uniform vec4 rush;   // motion strength, twilight/night, prism strength, top view
 uniform vec4 travel; // camera right/up offset, forward component, moving streak phase
 vec3 _effects(vec3 c, vec2 uv) {
@@ -370,9 +390,9 @@ void main() {
 }
 """
 try:
-    BLOOM_K = float(os.environ.get("SK242_BLOOM", "0.16" if renderer_v2.ENABLED else "0.35"))
+    BLOOM_K = float(os.environ.get("SK242_BLOOM", "0.16"))
 except ValueError:
-    BLOOM_K = 0.35
+    BLOOM_K = 0.16
 BLOOM_THR = 1.0
 
 MARGIN = 2
@@ -498,8 +518,18 @@ class Present:
     def _depth_tex(self):
         """A depth texture in place of the render texture's depth renderbuffer (sampled by the blur; same storage, no extra pass)."""
         if not self.depth:
+            old_rb = self.rt.depth.id
             self.depth = rl.rl_load_texture_depth(self.rt.texture.width, self.rt.texture.height, False)
             rl.rl_framebuffer_attach(self.rt.id, self.depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_TEXTURE2D, 0)
+            if old_rb:
+                try:
+                    import ctypes as c
+                    from renderer_v2.native import gl, I, U, P
+                    rb = (U * 1)(old_rb)
+                    gl("glDeleteRenderbuffers", None, I, P)(1, rb)
+                    self.rt.depth.id = 0
+                except Exception:
+                    pass
         return self.depth
 
     def activate(self, w, h, reconstruct=False):
@@ -535,24 +565,24 @@ class Present:
                 rl.unload_render_texture(self.rt)
                 self.rt = _hdr_target(w, h)
                 reconstruct = False
-            if renderer_v2.ENABLED and not self._ldr:
+            if not self._ldr:
                 from renderer_v2.motion import Motion
                 fmt = rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
-                tex = rl.rl_load_texture(rl.ffi.NULL,rw,rh,fmt,1)
+                tex = rl.rl_load_texture(rl.ffi.NULL, rw, rh, fmt, 1)
                 if tex:
-                    rl.rl_framebuffer_attach(self.rt.id,tex,rl.RL_ATTACHMENT_COLOR_CHANNEL1,rl.RL_ATTACHMENT_TEXTURE2D,0)
+                    rl.rl_framebuffer_attach(self.rt.id, tex, rl.RL_ATTACHMENT_COLOR_CHANNEL1, rl.RL_ATTACHMENT_TEXTURE2D, 0)
                     if rl.rl_framebuffer_complete(self.rt.id):
-                        self.motion_tex = rl.Texture(tex,rw,rh,1,fmt)
+                        self.motion_tex = rl.Texture(tex, rw, rh, 1, fmt)
                         self.motion = Motion()
                     else:
                         rl.rl_unload_texture(tex)
-            if renderer_v2.ENABLED and self.motion is None:
+            if self.motion is None:
                 from renderer_v2.motion import Motion
                 self.motion = Motion(vectors=False)
             if reconstruct:
                 rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
                 rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
-            self.ui = rl.load_render_texture(w, h)
+            self.ui = _color_target(w, h, hdr=False)
         self.jitter = (0., 0.)
         if reconstruct:
             # Eight centred Halton samples, measured in source texels.
@@ -652,7 +682,7 @@ class Present:
         if not self.blsh:
             return None
         if self.bl is None:
-            self.bl = (_hdr_target(vw // 2, vh // 2), _hdr_target(vw // 4, vh // 4), _hdr_target(vw // 4, vh // 4))
+            self.bl = (_color_target(vw // 2, vh // 2, hdr=True), _color_target(vw // 4, vh // 4, hdr=True), _color_target(vw // 4, vh // 4, hdr=True))
             for t_ in self.bl:
                 rl.set_texture_filter(t_.texture, rl.TEXTURE_FILTER_BILINEAR)
                 rl.set_texture_wrap(t_.texture, rl.TEXTURE_WRAP_CLAMP)
@@ -709,10 +739,10 @@ class Present:
             self.resolve = Resolve()
         source = self.rt
         try:
-            self.rt = self.resolve.run(source, self.depth, self.camera, _hdr_target, (vw,vh), self.jitter, self.motion_tex)
+            self.rt = self.resolve.run(source, self.depth, self.camera, lambda w, h: _color_target(w, h, hdr=True), (vw,vh), self.jitter, self.motion_tex)
             self.resolved = self.rt.texture
             if self.hdr_adapt and not self.resolve.debug:
-                self.meter = self.resolve.exposure(self.resolved, _hdr_target)
+                self.meter = self.resolve.exposure(self.resolved, lambda w, h: _color_target(w, h, hdr=True))
             else:
                 self.resolve.meter_time = None
             if self.reflections is not None:
@@ -746,7 +776,7 @@ class Present:
             depth_tex = rl.Texture(self.depth, self.rt.texture.width, self.rt.texture.height, 1, 19)
             if vw >= 1920 and vh >= 1080:
                 if self.dof_rt is None:
-                    self.dof_rt = rl.load_render_texture(vw // 2, vh // 2)
+                    self.dof_rt = _color_target(vw // 2, vh // 2, hdr=False)
                     rl.set_texture_filter(self.dof_rt.texture, rl.TEXTURE_FILTER_BILINEAR)
                     rl.set_texture_wrap(self.dof_rt.texture, rl.TEXTURE_WRAP_CLAMP)
                 if self.dhsh is None:

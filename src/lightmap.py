@@ -40,54 +40,6 @@ def window_phase(hour, day):
     return (night * .618033989) % 1., min(8., max(0., elapsed)) * .065
 
 
-WIN_VS = """#version 330
-in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp;
-out vec2 fragTexCoord; out vec3 wp;
-void main(){ fragTexCoord = vertexTexCoord; wp = vertexPosition;
-             gl_Position = mvp * vec4(vertexPosition, 1.0); gl_Position.z -= 0.0003 * gl_Position.w; }"""
-WIN_FS = """#version 330
-""" + renderer_v2.shader("surface.glsl") + """in vec2 fragTexCoord; in vec3 wp;
-uniform sampler2D texture0; uniform float wglow; uniform float occupied = 0.68; uniform vec3 wc;
-out vec4 finalColor;
-void main(){
-  vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
-  // GLB openings have a constant ID on each triangle, including horizontal canopy lamps.
-  bool ultra = fragTexCoord.y < -4096.0;
-  if (!ultra && abs(n.y) > 0.6) discard;
-  vec2 uvDx = dFdx(fragTexCoord), uvDy = dFdy(fragTexCoord);
-  float dist = length(wp.xz - wc.xy);
-  float fade = 1.0 - smoothstep(0.75 * wc.z, wc.z, dist);
-  if (fade <= 0.0) discard;
-  // The GLB uses the paint half of material 17 by day. For emission sample
-  // its standard glass swatch, since the mesh UVs carry IDs instead.
-  vec2 uv = ultra ? vec2(0.25, 0.5) : fragTexCoord;
-  if (ultra) {
-    if (fragTexCoord.y > -4097.0) discard;  // ID zero is opaque
-    uvDx = uvDy = vec2(0.0);
-  }
-  vec3 tx = textureGrad(texture0, uv, uvDx, uvDy).rgb;
-  float lum = dot(tx, vec3(0.333));
-  float avg = dot(textureLod(texture0, uv, 3.0).rgb, vec3(0.333));         // the facade's local average: glazing is darker than its surroundings
-  float glass = max(1.0 - smoothstep(0.18, 0.36, lum), clamp((avg - lum) * 7.0 - 0.1, 0.0, 1.0));
-  if (glass <= 0.01) discard;
-  float h;
-  bool fixture = false;
-  if (ultra) {
-    float id = floor(-fragTexCoord.y) - 4096.0;
-    float seed = round(fragTexCoord.x * 10000.0);
-    fixture = seed >= 8000.0;
-    h = fract(sin(dot(vec2(seed, id), vec2(12.9898, 78.233))) * 43758.5453);
-  } else {
-    vec2 cell = floor(vec2((wp.x + wp.z) / 3.4, wp.y / 3.0));
-    h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-  }
-  float on = (fixture ? 1.0 : roomOn(h, occupied)) * (0.75 + 0.25 * fract(h * 7.0));
-  vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.88, 1.0), fixture ? 0.0 : step(0.93, h));     // warm, a few TV-blue
-  finalColor = vec4(col * glass * on * wglow * fade * 1.1, 1.0);
-}"""
-
-
 def _soft_tex():
     n = 128
     y, x = np.mgrid[0:n, 0:n]
@@ -137,7 +89,8 @@ void main(){ finalColor = texture(texture0,uv)*colDiffuse*vec4(1.,1.,1.,brightne
 class LightMap:
     def __init__(self, world, streamer):
         self.w, self.st = world, streamer
-        self.rt = rl.load_render_texture(SIZE, SIZE)
+        from present import _color_target
+        self.rt = _color_target(SIZE, SIZE, hdr=False)
         rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
         rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
         self.soft = _soft_tex()
@@ -145,13 +98,9 @@ class LightMap:
         self.ox = self.oz = 0.0
         self.span = 100.0
         self.cx = self.cz = 0.0
-        self.win = None
         self._overlay_model = None
         self._overlay_bounds = None
         self._strength = -1.0
-        self._saved_sh = rl.ffi.new("Shader *")
-        self._win_wc = rl.ffi.new("float[3]")
-        self._win_wg = rl.ffi.new("float *")
         self._axis = np.arange(GRID + 1)
         i, j = np.meshgrid(self._axis[:-1], self._axis[:-1], indexing="ij")
         corner = (j * (GRID + 1) + i).ravel()
@@ -272,10 +221,14 @@ class LightMap:
             self._strength = strength
             if self._overlay_model is not None:
                 mesh = self._overlay_model.meshes[0]
+                from renderer_v2.native import orphan_mesh_vbo
                 if geometry_changed:
-                    RL.UpdateMeshBuffer(mesh, 0, rl.ffi.from_buffer(self._positions), self._positions.nbytes, 0)
-                    RL.UpdateMeshBuffer(mesh, 1, rl.ffi.from_buffer(self._uv), self._uv.nbytes, 0)
-                RL.UpdateMeshBuffer(mesh, 3, rl.ffi.from_buffer(self._colors), self._colors.nbytes, 0)
+                    if not orphan_mesh_vbo(mesh, 0, self._positions, self._positions.nbytes):
+                        RL.UpdateMeshBuffer(mesh, 0, rl.ffi.from_buffer(self._positions), self._positions.nbytes, 0)
+                    if not orphan_mesh_vbo(mesh, 1, self._uv, self._uv.nbytes):
+                        RL.UpdateMeshBuffer(mesh, 1, rl.ffi.from_buffer(self._uv), self._uv.nbytes, 0)
+                if not orphan_mesh_vbo(mesh, 3, self._colors, self._colors.nbytes):
+                    RL.UpdateMeshBuffer(mesh, 3, rl.ffi.from_buffer(self._colors), self._colors.nbytes, 0)
         if self._overlay_model is None:
             mesh = rl.Mesh()
             mesh.vertexCount = len(self._positions)
@@ -297,8 +250,6 @@ class LightMap:
             rl.unload_model(self.bulb_model)
         if self._overlay_model is not None:
             rl.unload_model(self._overlay_model)
-        if self.win:
-            rl.unload_shader(self.win[0])
         rl.unload_texture(self.soft)
         rl.unload_render_texture(self.rt)
 
@@ -365,63 +316,4 @@ class LightMap:
             rl.end_mode_3d()
 
     def windows(self, cam, dark, frustum=None, hour=22.0, day=0):
-        """Some facade windows glow: the chunk meshes near the view centre are drawn again, additively, with a tiny shader."""
-        if renderer_v2.ENABLED:
-            return  # Emission belongs to the visible surface in facade.glsl.
-        if self.win is None:
-            try:
-                sh = rl.load_shader_from_memory(WIN_VS, WIN_FS)
-                if not sh.id or sh.id == rl.rl_get_shader_id_default():
-                    raise RuntimeError("window shader did not compile")
-                self.win = (sh, rl.get_shader_location(sh, "wglow"), rl.get_shader_location(sh, "wc"),
-                            rl.get_shader_location(sh, "occupied"), rl.get_shader_location(sh, "windowPhase"))
-            except Exception as e:  # noqa: BLE001
-                print(f"[gfx] window glow off: {e}")
-                self.win = False
-        if not self.win:
-            return
-        sh, loc, wcl, occ, phase = self.win
-        rl.set_shader_value(sh, phase, rl.ffi.new("float[2]", window_phase(hour, day)), rl.SHADER_UNIFORM_VEC2)
-        R = STREET_WIN_R if self.street else WIN_R
-        if self.street and getattr(self.w, "version", 0) >= 87:
-            R = BUILDING_WIN_R
-        self._win_wc[0], self._win_wc[1], self._win_wc[2] = self.cx, self.cz, R
-        self._win_wg[0] = min(1.0, dark * 1.4) * 0.95
-        rl.set_shader_value(sh, wcl, self._win_wc, rl.SHADER_UNIFORM_VEC3)
-        rl.set_shader_value(sh, loc, self._win_wg, rl.SHADER_UNIFORM_FLOAT)
-        self._win_wg[0] = window_fraction(hour)
-        rl.set_shader_value(sh, occ, self._win_wg, rl.SHADER_UNIFORM_FLOAT)
-        S, st = self.w.chunk, self.st
-        ident = rl.matrix_identity()
-        saved = self._saved_sh
-        sph = st.sph
-        cx0, cz0 = self.cx, self.cz
-        rmax = R + S * 1.5
-        if self.street and rmax > 260.0:
-            rmax = 260.0                                           # farview.windows seamlessly handles distant night facades beyond ~260 m
-        rl.begin_mode_3d(cam)
-        try:
-            rl.rl_disable_backface_culling()
-            rl.rl_enable_depth_test()
-            rl.rl_disable_depth_mask()
-            rl.begin_blend_mode(rl.BLEND_ADDITIVE)
-            for key, me in st.meshes.items():
-                kx, kz = key[0] * S + S * 0.5, key[1] * S + S * 0.5
-                if abs(kx - cx0) > rmax or abs(kz - cz0) > rmax:
-                    continue
-                if frustum is not None:
-                    sp = sph.get(key)
-                    if sp is not None and not frustum.sphere(*sp):
-                        continue
-                for mat_id, m in me[0].items():
-                    if mat_id in SKIP_MATS:
-                        continue
-                    mat = m.materials[0]
-                    saved[0] = mat.shader
-                    mat.shader = sh
-                    RL.DrawMesh(m.meshes[0], mat, ident)
-                    mat.shader = saved[0]
-            rl.end_blend_mode()
-        finally:
-            rl.rl_enable_depth_mask()
-            rl.end_mode_3d()
+        return  # Emission belongs to the visible surface in facade.glsl.

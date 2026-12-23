@@ -26,12 +26,11 @@ def candidates(level):
 
 def closest_budget(root, stamp, level, source=None):
     """The uint32 NPY streams have identical headers. Compare sizes before reading."""
-    page = None
     choices = []
     for option in candidates(level):
         lookup = corner_file(root,stamp,option)
-        if not lookup.exists() and source:
-            page = page or read_source(source)
+        if not lookup.exists() and source and option == level:
+            page = read_source(source)
             _, corners = reduce_page(page,TIERS[option],with_corners=True)
             lookup.parent.mkdir(parents=True,exist_ok=True)
             tmp = lookup.with_suffix(f".{os.getpid()}.partial")

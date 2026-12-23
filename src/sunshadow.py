@@ -136,10 +136,8 @@ def daylight_elevation(elevation):
 
 
 def color_elevation(elevation):
-    """Apply the existing golden-hour grade to the shorter colour transition."""
+    """Apply the golden-hour grade to the shorter colour transition."""
     elevation = daylight_elevation(elevation)
-    if not renderer_v2.ENABLED:
-        return elevation
     deg = math.degrees(elevation)
     rise = min(1., max(0., (deg-6.)/18.))
     fall = min(1., max(0., (49.-deg)/14.))
@@ -174,12 +172,10 @@ def sun_color(hour, cloud=0.0):
                 g = c0[1] + (c1[1] - c0[1]) * t
                 b = c0[2] + (c1[2] - c0[2]) * t
                 break
-    if renderer_v2.ENABLED:
-        # Keep the solar position astronomical. Extend and saturate the warm
-        # light only while the sun is low.
-        gold = min(1.,max(0.,(38.-deg)/24.))
-        g = max(.22, g - .24*(r-g)*gold)
-        b = max(.075, b - .32*(r-b)*gold)
+    # Keep the solar position astronomical. Extend and saturate warm light while low.
+    gold = min(1., max(0., (38. - deg) / 24.))
+    g = max(.22, g - .24 * (r - g) * gold)
+    b = max(.075, b - .32 * (r - b) * gold)
     # Overcast clouds cool and desaturate direct sunlight toward neutral overcast sky.
     c = max(0.0, min(1.0, float(cloud))) * 0.62
     return (
@@ -252,18 +248,11 @@ def sun_city_tint(hour, dark=0.0, cloud=0.0):
     )
 
 
-def _strength(e):
-    t = min(1.0, max(0.0, (e - math.radians(2.0)) / math.radians(8.0)))
-    return 0.92 * t * t * (3.0 - 2.0 * t)
-
-
 def strength_at(hour, dark=0.0):
-    """Clear-sky directional strength. The V2 sun is independent of the street-light schedule."""
+    """Clear-sky directional strength, independent of the street-light schedule."""
     e = sun_at(hour)[1]
-    if renderer_v2.ENABLED:
-        t = min(1., max(0., e / math.radians(8.)))
-        return .92 * (1.-(1.-t*t*(3.-2.*t))**1.6)
-    return _strength(e) * max(0.0, 1.0 - 2.0 * dark)
+    t = min(1., max(0., e / math.radians(8.)))
+    return .92 * (1. - (1. - t * t * (3. - 2. * t)) ** 1.6)
 
 
 def moon_strength_at(dark, cloud=0.0):
@@ -309,29 +298,21 @@ class SunShadow:
         self._bb_model = None
         self._bb_cap = 0
         try:
-            if renderer_v2.ENABLED:
-                from renderer_v2.shadows import Atlas, TILE
-                self.atlas = Atlas()
-                self.rt = rl.load_render_texture(2*TILE, 2*TILE)
-                if not rl.is_render_texture_valid(self.rt):
-                    raise RuntimeError("shadow atlas allocation failed")
-            else:
-                self.rt = rl.load_render_texture(SIZE, SIZE)
-                self.rt2 = rl.load_render_texture(SIZE, SIZE)
-                rl.set_texture_filter(self.rt2.texture, rl.TEXTURE_FILTER_POINT)
-                rl.set_texture_wrap(self.rt2.texture, rl.TEXTURE_WRAP_CLAMP)
+            from renderer_v2.shadows import Atlas, TILE, ActorRanges
+            self.atlas = Atlas()
+            self.rt = rl.load_render_texture(2 * TILE, 2 * TILE)
+            if not rl.is_render_texture_valid(self.rt):
+                raise RuntimeError("shadow atlas allocation failed")
             rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_POINT)
             rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
             vs, fs = DEPTH_VS, DEPTH_FS
-            if renderer_v2.ENABLED:
-                from renderer_v2.shadows import ActorRanges
-                index = "gl_InstanceID"
-                if ActorRanges.supported():
-                    vs = vs.replace("#version 330", "#version 330\n#extension GL_ARB_shader_draw_parameters : require")
-                    index += " + gl_DrawIDARB"
-                    self.atlas.packed = ActorRanges()
-                vs = vs.replace("mat4 mvp;", "mat4 mvp[64];").replace("mvp *", f"mvp[{index}] *")
-                fs = fs.replace("clamp(dz,", "clamp(gl_FragCoord.z,")
+            index = "gl_InstanceID"
+            if ActorRanges.supported():
+                vs = vs.replace("#version 330", "#version 330\n#extension GL_ARB_shader_draw_parameters : require")
+                index += " + gl_DrawIDARB"
+                self.atlas.packed = ActorRanges()
+            vs = vs.replace("mat4 mvp;", "mat4 mvp[64];").replace("mvp *", f"mvp[{index}] *")
+            fs = fs.replace("clamp(dz,", "clamp(gl_FragCoord.z,")
             sh = rl.load_shader_from_memory(vs, fs)
             if not sh.id or sh.id == rl.rl_get_shader_id_default():
                 raise RuntimeError("depth shader did not compile")
@@ -382,7 +363,9 @@ class SunShadow:
             self._bb_model = rl.load_model_from_mesh(mesh)
         else:
             self._bb_pos[:n] = arr
-            rl.update_mesh_buffer(self._bb_model.meshes[0], 0, ffi.cast("void *", ffi.from_buffer(self._bb_pos)), n * 12, 0)
+            from renderer_v2.native import orphan_mesh_vbo
+            if not orphan_mesh_vbo(self._bb_model.meshes[0], 0, self._bb_pos, n * 12):
+                rl.update_mesh_buffer(self._bb_model.meshes[0], 0, ffi.cast("void *", ffi.from_buffer(self._bb_pos)), n * 12, 0)
         mesh = self._bb_model.meshes[0]
         mesh.vertexCount = n
         mesh.triangleCount = n // 3
@@ -403,117 +386,10 @@ class SunShadow:
             k, sc = gain*moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
             gl3d._sun_state["moon"] = k/FULL_MOON
         if not (self.ok and self.enabled):
-            # With no atlas, V2 still uses the key for its BRDF. V1 needs
-            # zero shadow strength but can still light surfaces from moonFill.
-            self.L, self.strength, self.center = L, k if renderer_v2.ENABLED else 0., None
+            self.L, self.strength, self.center = L, k, None
             gl3d._sun_state["farRadius"] = 0.
             gl3d.set_sun(L, self.strength, np.eye(4), 1.0 / SIZE, 0.0, sc)
             return
-        if renderer_v2.ENABLED:
-            if getattr(renderer, "far_keys", None) is not None:
-                cx, cz = renderer.far_keys
-            self.atlas.update(self, renderer, L, k, sc, cx, cz, sim)
-            return
-        if k <= 0.005:
-            col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
-            self.job = None
-            if self.strength > 0.0 or col_moved:
-                self.strength = 0.0
-                self.L = L
-                self._sun_col = sc
-                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
-            return
-        col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
-        redraw = (self.center is None or self.L is None or np.abs(L - self.L).max() > SUN_STEP
-                  or math.hypot(cx - self.center[0], cz - self.center[1]) > RECENTER)
-        if not redraw and self.st.mesh_loaded != self.loaded:              # new meshes: only those inside the map matter
-            pad = HALF + 170.0
-            near = self.st.loaded_near(self.loaded, self.center[0] - pad, self.center[1] - pad, self.center[0] + pad, self.center[1] + pad)
-            if near is False:
-                self.loaded = self.st.mesh_loaded
-            else:
-                redraw = True
-        job = self.job
-        if job is not None:                                # a map is being painted over several frames: it replaces the old one when finished
-            if np.abs(L - job["L"]).max() > 4 * SUN_STEP or math.hypot(cx - job["c"][0], cz - job["c"][1]) > HALF * 0.6:
-                self.job = job = None                      # the sun or the camera ran away from it: start again below
-            else:
-                self._step_job(k)
-                return
-        if not redraw:
-            if abs(k - self.strength) > 0.01 or col_moved:   # the strength and colour temperature shift smoothly at dawn and dusk
-                self.strength = k
-                self._sun_col = sc
-                gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias, sc)
-            return
-        w = self.world
-        gy = float(w.ground_y(cx, cz))
-        pts = np.array([(cx + sx * HALF, gy + dy, cz + sz * HALF) for sx in (-1, 1) for sz in (-1, 1) for dy in (-30.0, 120.0)])
-        V = _look_at(np.array([cx, gy, cz]) + L * 500.0, np.array([cx, gy, cz]))
-        q = (V[:3, :3] @ pts.T).T + V[:3, 3]
-        near, far = -q[:, 2].max() - 250.0, -q[:, 2].min() + 5.0         # 250 m more towards the sun: tall blocks outside the map still cast in
-        P = _ortho(q[:, 0].min(), q[:, 0].max(), q[:, 1].min(), q[:, 1].max(), near, far)
-        pad = HALF + 170.0
-        todo = []
-        for key, (models, _last) in list(self.st.meshes.items()):
-            ch = w.chunks.get(key)
-            bb = ch["bb"] if ch else None
-            if bb is None or bb[2] < cx - pad or bb[0] > cx + pad or bb[3] < cz - pad or bb[1] > cz + pad:
-                continue
-            todo.extend(m.meshes[0] for mat, m in models.items() if mat not in SKIP_MATS)
-        # Include runtime freestanding billboards and compound fences/booths in the sun shadow map.
-        bb_mesh = self._billboard_shadow_mesh(cx, cz, pad)
-        if bb_mesh is not None:
-            todo.append(bb_mesh)
-        cmp_art = getattr(renderer, "cmp_art", None) if renderer is not None else None
-        if cmp_art is not None and getattr(cmp_art, "cells", None):
-            for _ver, pieces in cmp_art.cells.values():
-                for x0, y0, x1, y1, m in pieces:
-                    if x1 >= cx - pad and x0 <= cx + pad and y1 >= cz - pad and y0 <= cz + pad:
-                        todo.append(m.meshes[0])
-        if self.center is None:                            # the first map: all at once, the screen has nothing to show before it
-            self.L, self.center, self.loaded, self.strength = L, (cx, cz), self.st.mesh_loaded, k
-            self.vp, self.bias = P @ V, BIAS_M / (far - near)
-            self._sun_col = sc
-            self._draw_depth(self.rt, _mat(V), _mat(P), todo, True)
-            gl3d.set_sun(L, k, self.vp, 1.0 / SIZE, self.bias, sc)
-            return
-        self.job = {"L": L, "c": (cx, cz), "loaded": self.st.mesh_loaded, "V": _mat(V), "P": _mat(P), "todo": todo, "i": 0,
-                    "vp": P @ V, "bias": BIAS_M / (far - near), "col": sc}
-        self._step_job(k)
-
-    def _step_job(self, k):
-        """Paints the next share of the pending map into the spare target (JOB_FRAMES frames in all); copies it over the live map when done."""
-        job = self.job
-        todo, i = job["todo"], job["i"]
-        j = min(len(todo), i + max(8, -(-len(todo) // JOB_FRAMES)))      # an even share per frame (issue time is tiny, the GPU work is what counts)
-        self._draw_depth(self.rt2, job["V"], job["P"], todo[i:j], i == 0)
-        job["i"] = j
-        if j < len(todo):
-            return
-        self.job = None
-        rl.begin_texture_mode(self.rt)                       # the models hold the live map's texture: copy the finished one into it
-        rl.draw_texture_rec(self.rt2.texture, rl.Rectangle(0, 0, SIZE, -SIZE), rl.Vector2(0, 0), rl.WHITE)
-        rl.end_texture_mode()
-        self.L, self.center, self.loaded, self.strength = job["L"], job["c"], job["loaded"], k
-        self.vp, self.bias = job["vp"], job["bias"]
-        self._sun_col = job.get("col", self._sun_col)
-        gl3d.set_sun(self.L, k, self.vp, 1.0 / SIZE, self.bias, self._sun_col)
-
-    def _draw_depth(self, rt, view, proj, meshes, clear):
-        ident = rl.matrix_identity()
-        rl.begin_texture_mode(rt)
-        if clear:
-            rl.clear_background(rl.Color(255, 0, 0, 255))          # far plane = depth 1
-        rl.begin_mode_3d(self.cam)
-        try:
-            rl.rl_set_matrix_projection(proj)
-            rl.rl_set_matrix_modelview(view)
-            rl.rl_disable_backface_culling()
-            rl.rl_enable_depth_test()
-            for m in meshes:
-                rl.draw_mesh(m, self.mat, ident)
-            rl.rl_draw_render_batch_active()
-        finally:
-            rl.end_mode_3d()
-            rl.end_texture_mode()
+        if getattr(renderer, "far_keys", None) is not None:
+            cx, cz = renderer.far_keys
+        self.atlas.update(self, renderer, L, k, sc, cx, cz, sim)

@@ -104,12 +104,12 @@ def body_pairs(bodies, radii):
     # The active street set is small. A contiguous pass over snapshots is
     # cheaper than 25 Python dictionary probes per awake body. Sort only
     # overlapping neighbours in the reference grid traversal order.
-    cdef Body data[256]
+    cdef Body data[1024]
     cdef Body *a
     cdef Body *b
     cdef int n=len(bodies), i, j
     cdef double dx, dy, r
-    if n > 256:
+    if n > 1024:
         raise ValueError("use the spatial grid for larger sets")
     for i in range(n):
         car = bodies[i]
@@ -176,10 +176,14 @@ cdef class Draw:
     cdef void (*indexed)(int,int,void*) noexcept
     cdef void (*matrices)(int,Matrix*,int) noexcept
     cdef int vec4
+    cdef int active_buffers
+    cdef bint batch_motion
 
     def __init__(self, rl):
         self.ffi = rl.ffi
         self.vec4 = rl.RL_SHADER_UNIFORM_VEC4
+        self.active_buffers = 1
+        self.batch_motion = False
         def entry(name):
             return int(rl.ffi.cast("uintptr_t", rl.ffi.addressof(rl.rl, name)))
         self.arrays = <void (*)(int,int) noexcept><uintptr_t>entry("rlDrawVertexArray")
@@ -201,17 +205,96 @@ cdef class Draw:
     cdef uintptr_t ptr(self, obj) except 0:
         return <uintptr_t>self.ffi.cast("uintptr_t", self.ffi.addressof(obj))
 
+    def begin_motion(self):
+        self.batch_motion = True
+
+    def end_motion(self):
+        self.batch_motion = False
+        if self.active_buffers != 1:
+            self.targets(1)
+            self.active_buffers = 1
+
     def actor(self, mesh, material, transform, int loc=-1, old=None):
         cdef Mesh *m = <Mesh*>self.ptr(mesh)
         cdef Material *mat = <Material*>self.ptr(material)
         cdef Matrix *pose = <Matrix*>self.ptr(transform)
         if loc >= 0:
             self.previous(mat.shader, loc, (<Matrix*>self.ptr(old))[0])
-            self.targets(2)
-        self.draw_mesh(m[0], mat[0], pose[0])
-        if loc >= 0:
-            self.targets(1)
+            if self.batch_motion:
+                if self.active_buffers != 2:
+                    self.targets(2)
+                    self.active_buffers = 2
+                self.draw_mesh(m[0], mat[0], pose[0])
+            else:
+                self.targets(2)
+                self.draw_mesh(m[0], mat[0], pose[0])
+                self.targets(1)
+        else:
+            if self.active_buffers != 1:
+                self.targets(1)
+                self.active_buffers = 1
+            self.draw_mesh(m[0], mat[0], pose[0])
         self.calls += 1
+
+    def meshes(self, list models, ident):
+        cdef Matrix pose = (<Matrix*>self.ptr(ident))[0]
+        cdef Mesh *m
+        cdef Material *mat
+        if self.active_buffers != 1:
+            self.targets(1)
+            self.active_buffers = 1
+        for model in models:
+            m = <Mesh*>self.ptr(model.meshes[0])
+            mat = <Material*>self.ptr(model.materials[0])
+            self.draw_mesh(m[0], mat[0], pose)
+            self.calls += 1
+
+    def billboard_ads(self, list quad_pairs, float u0, float v0, float u1, float v1,
+                      float u2, float v2, float u3, float v3):
+        cdef object q0, q1, p0, p1, p2, p3
+        for q0, q1 in quad_pairs:
+            p0, p1, p2, p3 = q0
+            self.uv(u0, v0); self.vertex(p0[0], p0[1], p0[2])
+            self.uv(u1, v1); self.vertex(p1[0], p1[1], p1[2])
+            self.uv(u2, v2); self.vertex(p2[0], p2[1], p2[2])
+            self.uv(u3, v3); self.vertex(p3[0], p3[1], p3[2])
+            p0, p1, p2, p3 = q1
+            self.uv(u0, v0); self.vertex(p0[0], p0[1], p0[2])
+            self.uv(u1, v1); self.vertex(p1[0], p1[1], p1[2])
+            self.uv(u2, v2); self.vertex(p2[0], p2[1], p2[2])
+            self.uv(u3, v3); self.vertex(p3[0], p3[1], p3[2])
+
+    def billboard_frames(self, list static_frames, int lit):
+        cdef int r, g_, b
+        cdef object fquads, p0, p1, p2, p3
+        for fquads in static_frames:
+            for r, g_, b, p0, p1, p2, p3 in fquads:
+                if r < 0:
+                    self.color(43, 42, 43, 255)
+                else:
+                    self.color((r * lit) // 255, (g_ * lit) // 255, (b * lit) // 255, 255)
+                self.vertex(p0[0], p0[1], p0[2])
+                self.vertex(p1[0], p1[1], p1[2])
+                self.vertex(p2[0], p2[1], p2[2])
+                self.vertex(p3[0], p3[1], p3[2])
+
+    def billboard_wear(self, list static_wear, int lit):
+        cdef int alpha
+        cdef float u0, v0, u1, v1, u2, v2, u3, v3
+        cdef object q0, q1, uv, p0, p1, p2, p3
+        for (q0, q1), uv, alpha in static_wear:
+            self.color(lit, lit, lit, alpha)
+            (u0, v0), (u1, v1), (u2, v2), (u3, v3) = uv
+            p0, p1, p2, p3 = q0
+            self.uv(u0, v0); self.vertex(p0[0], p0[1], p0[2])
+            self.uv(u1, v1); self.vertex(p1[0], p1[1], p1[2])
+            self.uv(u2, v2); self.vertex(p2[0], p2[1], p2[2])
+            self.uv(u3, v3); self.vertex(p3[0], p3[1], p3[2])
+            p0, p1, p2, p3 = q1
+            self.uv(u0, v0); self.vertex(p0[0], p0[1], p0[2])
+            self.uv(u1, v1); self.vertex(p1[0], p1[1], p1[2])
+            self.uv(u2, v2); self.vertex(p2[0], p2[1], p2[2])
+            self.uv(u3, v3); self.vertex(p3[0], p3[1], p3[2])
 
     def traffic(self, dict groups, int location):
         cdef Matrix rows[32]

@@ -10,16 +10,15 @@ import raylib as RL
 import gl3d
 import medians
 
-_state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade)
+_state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase, u_cam, u_right, u_time, u_fade, u_ibase)
 _ident = None
 _scatter = None
+_GRASS_CELLS = {}  # vaoId -> [(cx, cz, first_vert, vert_count), ...] for spatial near-field instancing
 
-_GRASS_LIGHTING = (gl3d.BUMP_FN.split("// Mirror streaks", 1)[0] + gl3d.renderer_v2.shader("shadows.glsl")
-                   if gl3d.renderer_v2.ENABLED else "")
+_GRASS_LIGHTING = gl3d.BUMP_FN.split("// Mirror streaks", 1)[0] + gl3d.renderer_v2.shader("shadows.glsl")
 
 GRASS_VS = """#version 330
 in vec3 vertexPosition;
-in mat4 instanceTransform;
 in vec2 vertexTexCoord;
 in vec4 vertexColor; // rgb = terrain-matched tint, a = atlas slot
 uniform mat4 mvp;
@@ -27,32 +26,25 @@ uniform vec3 camPos;
 uniform vec3 camRight; // y = 1 for the top-down gameplay camera
 uniform float time;
 uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
+uniform int instBase;
 out vec2 fragTexCoord;
 out vec3 mulColor;
 out vec3 addColor;
+const vec2 SCATTER[12] = vec2[12](
+  vec2(0.0, 0.0),
+  vec2(-0.20906, 0.19147),
+  vec2(0.03526, -0.39923),
+  vec2(0.32477, 0.37126),
+  vec2(-0.55670, -0.10557),
+  vec2(0.53398, -0.34353),
+  vec2(-0.22364, 0.65622),
+  vec2(-0.25285, -0.70698),
+  vec2(0.67761, 0.42725),
+  vec2(-0.83420, 0.16575),
+  vec2(0.61942, -0.65963),
+  vec2(-0.08826, 0.93585)
+);
 """ + _GRASS_LIGHTING + """
-#ifndef SK242_V2
-uniform float moonFill;
-uniform sampler2D texture3;
-uniform mat4 lightVP;
-uniform vec3 SUNL;
-uniform vec3 SUNCOL;
-uniform vec3 wetView;
-uniform vec3 wetSkyH;
-uniform vec4 hazeInfo;
-uniform vec3 hazeTune;
-uniform vec4 shd;
-float sunShadowGrass(vec3 p){
-  if (shd.x <= 0.0) return 0.0;
-  vec3 s = (lightVP * vec4(p + vec3(0.0, 0.25, 0.0), 1.0)).xyz * 0.5 + 0.5;
-  float edge = smoothstep(0.0, 0.05, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
-  if (edge <= 0.0) return 0.0;
-  vec2 d = textureLod(texture3, shd.w>0.0 ? s.xy*0.5+vec2(0.5,0.0) : s.xy, 0.0).rg;
-  float occ = (d.x + d.y / 255.0) < (s.z - shd.z) ? 1.0 : 0.0;
-  return shd.x * edge * occ;
-}
-
-#endif
 void main(){
   vec3 p = vertexPosition;
   float slot = round(vertexColor.a * 255.0);
@@ -61,7 +53,8 @@ void main(){
   if (median) slot -= 16.0;
   bool overhead = camRight.y > .5;
   float d = length(p.xz - camPos.xz);
-  bool extra = gl_InstanceID > 0;
+  int iid = gl_InstanceID + instBase;
+  bool extra = iid > 0;
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if ((overhead && !flower) || (extra && (flower || d > 19.0)) || d > fadeRange.y) return;
 
@@ -70,13 +63,13 @@ void main(){
   if (median) end = mix(10.0, 40.0, h*h);
   float halfW = abs(vertexTexCoord.x), height = abs(vertexTexCoord.y);
   if (extra) {
-    end = 8.0 + 11.0 * fract(h + float(gl_InstanceID) * .618);
+    end = 8.0 + 11.0 * fract(h + float(iid) * .618);
     if (d >= end) return;
-    vec2 shift = instanceTransform[3].xz;
+    vec2 shift = SCATTER[iid];
     float a = h * 6.283185;
     p.xz += mat2(cos(a), sin(a), -sin(a), cos(a)) * shift;
-    slot = floor(slot / 4.0) * 4.0 + mod(slot + float(gl_InstanceID), 4.0);
-    h = fract(h*17.53 + float(gl_InstanceID)*.413);
+    slot = floor(slot / 4.0) * 4.0 + mod(slot + float(iid), 4.0);
+    h = fract(h*17.53 + float(iid)*.413);
     height *= .77 + .23 * h;
     halfW *= .72 + .24 * fract(7.3*h);
   }
@@ -111,18 +104,12 @@ void main(){
   float dark = hazeInfo.z;
   float sun = clamp(shd.x / .92, 0.0, 1.0);
   float back = pow(max(dot(normalize(vertexPosition - wetView), SUNL), 0.0), 2.5);
-#ifdef SK242_V2
   vec3 up=vec3(0,1,0);
   vec3 root=vertexPosition+vec3(0,.15,0);
   vec3 light=vec3(mix(sqrt(skyFill()),1.,sun*(1.-dark)));
   vec3 lamps=lampInfo.y>.0 ? lampLight(root,up) : vec3(0.);
   vec3 beams=spotInfo.x>.0 ? spotLight(root,up) : vec3(0.);
   light *= 1.0 - sunShadow(root,up) * vec3(.46,.39,.25);
-#else
-  float ak = hazeTune.y > 0.0 ? hazeTune.z : 1.0;
-  vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82) * ak;
-  light *= 1.0 - sunShadowGrass(vertexPosition) * vec3(.46,.39,.25);
-#endif
   light *= 1.+.32*moonFill;
   float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
   float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
@@ -131,11 +118,9 @@ void main(){
   mulColor = vertexColor.rgb * mix(.66, 1.12, tipK) * light * (1.0 - fog);
   vec3 glow = vec3(.22,.26,.10) * SUNCOL * tipK * (.24 + .50*back) * sun * (1.0 - .85*dark);
   addColor = mix(glow * light, wetSkyH * mix(.96,.65,dark), fog);
-#ifdef SK242_V2
   mulColor += vertexColor.rgb*(lamps+beams)*(.45+.5*tipK)*(1.-fog);
   addColor += (.065*lamps+.16*beams)*(1.-fog);
   addColor += wetInfo.x*tipK*(.035*wetSkyH+.03*lamps);
-#endif
   gl_Position = mvp * vec4(p, 1.0);
 }
 """
@@ -181,12 +166,13 @@ def _ensure():
             loc_right = rl.get_shader_location(sh, "camRight")
             loc_time = rl.get_shader_location(sh, "time")
             loc_fade = rl.get_shader_location(sh, "fadeRange")
+            loc_ibase = rl.get_shader_location(sh, "instBase")
             _state = (
-                sh, tex, loc_cam, loc_right, loc_time, loc_fade,
+                sh, tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase,
                 rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"),
+                rl.ffi.new("int *", 0), rl.ffi.new("int *", 1),
             )
             _ident = rl.matrix_identity()
-            # A sunflower spiral spreads the extra high-detail tufts without a visible grid.
             _scatter = RL.ffi.new("Matrix[]", 12)
             _scatter[0] = _ident
             for i in range(1, len(_scatter)):
@@ -382,7 +368,10 @@ def grass_arrays(world, key, rgb, detail):
         tw = np.minimum(tw, th * (.78 + .21 * patch_dry))
 
     tint = (np.column_stack((r8, g8, b8)).astype(np.uint16) + 230) // 2
-    arrays = medians.sprites(np.column_stack((wx, wh, wy)), tw, th, 112 + var, tint)
+    # Sort grass tufts into 30 m spatial sub-cells so high-detail instancing runs only on sub-cells within 19 m of the camera.
+    gcell = np.floor(wx / 30.0).astype(np.int64) * 1000003 + np.floor(wy / 30.0).astype(np.int64)
+    gord = np.argsort(gcell, kind="stable")
+    arrays = medians.sprites(np.column_stack((wx[gord], wh[gord], wy[gord])), tw[gord], th[gord], 112 + var[gord], tint[gord])
     if len(chosen):
         roots = np.column_stack((wx[chosen], wh[chosen], wy[chosen]))
         blooms = medians.cards(rng, roots, rng.uniform(.56, .94, (len(roots), 1)))
@@ -397,14 +386,59 @@ def flower_model(arrays):
     m = gl3d.make_model(*arrays)
     if m is not None:
         # Flower vertices precede grass in both batches. Top view submits only this prefix.
-        m.materials[0].params[0] = np.count_nonzero(arrays[2][:, 3] < 112)
+        flower_n = int(np.count_nonzero(arrays[2][:, 3] < 112))
+        m.materials[0].params[0] = flower_n
         m.materials[0].shader = st[0]
         m.materials[0].maps[0].texture = st[1]
-        if gl3d.renderer_v2.ENABLED:
-            gl3d.bind_lamp_maps(m.materials[0])
+        gl3d.bind_lamp_maps(m.materials[0])
         if gl3d.SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
+        # Record 30 m sub-cell vertex ranges for near-field extra instancing (tufts are 6 verts each)
+        pos = arrays[0]
+        if len(pos) > flower_n and (len(pos) - flower_n) % 6 == 0:
+            roots = pos[flower_n::6]
+            cx = np.floor(roots[:, 0] / 30.0).astype(np.int32)
+            cz = np.floor(roots[:, 2] / 30.0).astype(np.int32)
+            keys = cx.astype(np.int64) * 1000003 + cz.astype(np.int64)
+            change = np.flatnonzero(np.concatenate(([True], keys[1:] != keys[:-1], [True])))
+            cells = []
+            for a, b in zip(change[:-1].tolist(), change[1:].tolist()):
+                cells.append((float(cx[a]) * 30.0 + 15.0, float(cz[a]) * 30.0 + 15.0, flower_n + a * 6, (b - a) * 6))
+            _GRASS_CELLS[m.meshes[0].vaoId] = cells
     return m
+
+
+def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp):
+    """Draw the 11 extra near-field instances ONLY for 30 m sub-cells within 35 m of the camera."""
+    near = [(first, count) for cell_x, cell_z, first, count in cells
+            if abs(cell_x - cx_w) < 35.0 and abs(cell_z - cy_w) < 35.0]
+    if not near:
+        return
+    try:
+        from renderer_v2.native import gl, U, I
+        draw_inst = gl("glDrawArraysInstanced", None, U, I, I, I)
+    except Exception:
+        RL.DrawMeshInstanced(m.meshes[0], m.materials[0], _scatter, len(_scatter))
+        return
+    mat = m.materials[0]
+    rl.rl_enable_shader(sh.id)
+    rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_MVP], vp)
+    rl.rl_set_uniform(loc_ibase, u_ibase1, rl.SHADER_UNIFORM_INT, 1)
+    for unit in (0, 3, 5, 6, 10):
+        tid = mat.maps[unit].texture.id
+        if tid:
+            rl.rl_active_texture_slot(unit)
+            rl.rl_enable_texture(tid)
+    rl.rl_enable_vertex_array(m.meshes[0].vaoId)
+    for first, count in near:
+        draw_inst(4, first, count, 11)
+    rl.rl_disable_vertex_array()
+    rl.rl_set_uniform(loc_ibase, u_ibase0, rl.SHADER_UNIFORM_INT, 1)
+    for unit in (10, 6, 5, 3, 0):
+        rl.rl_active_texture_slot(unit)
+        rl.rl_disable_texture()
+    rl.rl_active_texture_slot(0)
+    rl.rl_disable_shader()
 
 
 def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
@@ -414,7 +448,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     st = _ensure()
     if st is None:
         return
-    sh, _tex, loc_cam, loc_right, loc_time, loc_fade, u_cam, u_right, u_time, u_fade = st
+    sh, _tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase, u_cam, u_right, u_time, u_fade, u_ibase0, u_ibase1 = st
     cx_w, cy_w = cam.position.x, cam.position.z
     if overhead:
         cx_w, cy_w = cam.target.x, cam.target.z
@@ -436,6 +470,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     rl.set_shader_value(sh, loc_right, u_right, rl.SHADER_UNIFORM_VEC3)
     rl.set_shader_value(sh, loc_time, u_time, rl.SHADER_UNIFORM_FLOAT)
     rl.set_shader_value(sh, loc_fade, u_fade, rl.SHADER_UNIFORM_VEC2)
+    rl.set_shader_value(sh, loc_ibase, u_ibase0, rl.SHADER_UNIFORM_INT)
 
     S = world.chunk
     x0 = math.floor((cx_w - fade_end) / S)
@@ -447,6 +482,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     fr_sphere = frustum.sphere if frustum is not None else None
     draw_mesh = RL.DrawMesh
     ident = _ident
+    vp = None
     for gx in range(x0, x1 + 1):
         for gy in range(y0, y1 + 1):
             k_ = (gx, gy)
@@ -468,7 +504,12 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
                         draw_mesh(mesh[0], m.materials[0], ident)
                 elif (detail >= 2 and m is gmap.get(k_) and
                         abs((gx + .5)*S - cx_w) < S*.5 + 22 and abs((gy + .5)*S - cy_w) < S*.5 + 22):
-                    RL.DrawMeshInstanced(m.meshes[0], m.materials[0], _scatter, len(_scatter))
+                    draw_mesh(m.meshes[0], m.materials[0], ident)
+                    cells = _GRASS_CELLS.get(m.meshes[0].vaoId)
+                    if cells:
+                        if vp is None:
+                            vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
+                        _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, vp)
                 else:
                     draw_mesh(m.meshes[0], m.materials[0], ident)
 
@@ -479,3 +520,4 @@ def close():
         rl.unload_shader(_state[0])
         rl.unload_texture(_state[1])
     _state = None
+    _GRASS_CELLS.clear()

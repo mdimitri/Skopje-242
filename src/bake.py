@@ -16,7 +16,6 @@ from gfx import disc, fill_tris, quad, rect_rot, seg
 import gl3d
 import grass
 import medians
-import renderer_v2
 import surfacepack
 import treegen
 from frame_native import kernels
@@ -459,11 +458,11 @@ class Streamer:
         self._part = {}       # key -> unfinished mesh upload (see _load_meshes)
         self._prep = {}       # key -> {material: future of _mesh_data} for the chunks in _part
         self.uploads = {}
-        self._prep_ex = ThreadPoolExecutor(2 if renderer_v2.ENABLED else 1, "chunk-prep")
-        self.terrain = ThreadPoolExecutor(1, "terrain-prep") if renderer_v2.ENABLED else None
+        self._prep_ex = ThreadPoolExecutor(2, "chunk-prep")
+        self.terrain = ThreadPoolExecutor(1, "terrain-prep")
         self.grass_stream = None
         self.building_stream = None
-        if renderer_v2.ENABLED and hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
+        if hasattr(world, "_ultra") and not os.environ.get("SK242_BUILDING_TIER"):
             from renderer_v2.streaming import BuildingStream
             self.building_stream = BuildingStream()
 
@@ -523,12 +522,18 @@ class Streamer:
             surfacepack.bind(m)
         return m
 
+    def _recycle_ground_rt(self, rt):
+        if len(self.pool) < 16:
+            self.pool.append(rt)
+        else:
+            rl.unload_render_texture(rt)
+
     # ---- ground textures
     def _abandon_bake(self):
         if self._baking is not None:
             if self._baking[4]:
                 self._baking[4].cancel()
-            self.pool.append(self._baking[1])                  # half-painted: the next bake clears it again
+            self._recycle_ground_rt(self._baking[1])                  # half-painted: the next bake clears it again
             self._baking = None
 
     def _bake(self, key, deadline):
@@ -536,7 +541,11 @@ class Streamer:
         if self._baking is not None and self._baking[0] != key:
             self._abandon_bake()
         if self._baking is None:
-            rt = self.pool.pop() if self.pool else rl.load_render_texture(self.size, self.size)
+            if self.pool:
+                rt = self.pool.pop()
+            else:
+                from present import _color_target
+                rt = _color_target(self.size, self.size, hdr=False)
             terrain = self.terrain.submit(self._terrain,key) if self.terrain else None
             self._baking = [key,rt,bake_steps(self.world,*key,rt,self.decals.setdefault(key,[]),terrain),0.,terrain]
         bk = self._baking
@@ -560,17 +569,12 @@ class Streamer:
         old_g = self.grass.pop(key, None)
         if old_g is not None:
             gl3d.free_model(old_g)
-        # Defer expensive glGetTexImage grass builds for chunks beyond 95 m (grass only draws within 76 m)
-        foc = self.focus
-        S = self.world.chunk
-        if renderer_v2.ENABLED or foc is not None and math.hypot((key[0] + 0.5) * S - foc[0], (key[1] + 0.5) * S - foc[1]) > 95.0 + S * 0.72:
-            self.grass[key] = None
-            gp = getattr(self, "_grass_pending", None)
-            if gp is None:
-                gp = self._grass_pending = set()
-            gp.add(key)
-        else:
-            self.grass[key] = grass.build_chunk(self.world, key, rt, self.detail)
+        # Defer expensive grass builds until chunks are within 90 m (grass only draws within 76 m)
+        self.grass[key] = None
+        gp = getattr(self, "_grass_pending", None)
+        if gp is None:
+            gp = self._grass_pending = set()
+        gp.add(key)
         self.baked += 1
         self.bake_ms = bk[3] + (time.perf_counter() - t0) * 1000
         return True
@@ -580,7 +584,7 @@ class Streamer:
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
         pos, uv, col = self.world.mesh_arrays(off, n)
-        if renderer_v2.ENABLED and mat == 17 and off >= 1 << 44:
+        if mat == 17 and off >= 1 << 44:
             from renderer_v2.pages import visual_tier
             tier = tiers or os.environ.get("SK242_BUILDING_TIER", "ultra")
             pos, uv, col = visual_tier(self.world._ultra, off, (pos, uv, col), tier,
@@ -668,7 +672,7 @@ class Streamer:
                 material = todo[0][0]
                 future = self._prep[key][material]
                 arrays = future.result()[0]
-                if arrays and len(arrays[0]) >= 65536:
+                if arrays and len(arrays[0]) >= 16384:
                     from renderer_v2.upload import Upload
                     if key not in self.uploads:
                         self.uploads[key] = Upload(arrays[:3])
@@ -701,7 +705,7 @@ class Streamer:
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
                 gl3d.set_texture(m, self.tex.get(names[mat]) or self.tex["A"])
-                if lite and not (renderer_v2.ENABLED and mat in (0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17)):
+                if lite and mat not in (0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17):
                     pass
                 elif mat == 3 and getattr(self.world, "roads3d", False):
                     gl3d.apply_road_detail(m)                        # manholes, cracks, patches, oil on the asphalt
@@ -813,7 +817,7 @@ class Streamer:
                 rows = [r + [ts.get((r[0], r[1]), (0,))[0] == 1] for r in rows if ts.get((r[0], r[1]), (0,))[0] != 2 and (r[0], r[1]) not in sd]
             job = self._tj[key] = {"lvl": lvl, "rows": rows, "i": 0, "p": {20: [], 21: [], 22: []}}
         rows, acc = job["rows"], job["p"]
-        if renderer_v2.ENABLED and deadline is not None:
+        if deadline is not None:
             if "future" not in job:
                 job["future"] = self._prep_ex.submit(self._tree_arrays,rows,lvl)
                 return False
@@ -825,7 +829,7 @@ class Streamer:
             for mat, (arrays, lo, hi) in batches.items():
                 if mat in ready:
                     continue
-                if os.name == "nt" and len(arrays[0]) >= 65536:
+                if os.name == "nt" and len(arrays[0]) >= 16384:
                     from renderer_v2.upload import Upload
                     if "upload" not in job:
                         job["upload"] = Upload(arrays)
@@ -1009,7 +1013,7 @@ class Streamer:
                     if n and (time.perf_counter() - t0) * 1000 > budget_ms:
                         break
                     if not self._retree(key, self.tree_lvl[key] if dirty else want, t0 + budget_ms / 1000.0):      # approaching: sprites at once; receding: silhouettes after a while
-                        if renderer_v2.ENABLED and len(self._tj) < PARTS and time.perf_counter()-t0 < budget_ms*.001:
+                        if len(self._tj) < PARTS and time.perf_counter()-t0 < budget_ms*.001:
                             continue
                         break
                     self._tree_dirty.discard(key)
@@ -1041,10 +1045,9 @@ class Streamer:
                     self._abandon_bake()
                 print(f"[stream] chunk {key} failed: {e}")
             n += 1
-        if renderer_v2.ENABLED:
-            for k in list(self._tj):
-                if k not in wanted and k not in self._part:
-                    self._cancel_tree(k)
+        for k in list(self._tj):
+            if k not in wanted and k not in self._part:
+                self._cancel_tree(k)
         if self._baking is not None and self._baking[0] not in wanted:
             self._abandon_bake()                                 # walked away from a half-painted chunk
         for key in [k for k in self._part if k not in wanted]:
@@ -1063,7 +1066,7 @@ class Streamer:
                     continue
                 if math.hypot((gk[0] + 0.5) * S - fx_, (gk[1] + 0.5) * S - fy_) <= lim_:
                     gp.discard(gk)
-                    if renderer_v2.ENABLED and self.detail and os.name == "nt":
+                    if self.detail and os.name == "nt":
                         if self.grass_stream is None:
                             from renderer_v2.grass_stream import GrassStream
                             self.grass_stream = GrassStream(self.size)
@@ -1081,19 +1084,26 @@ class Streamer:
         if len(self.ground) > self.max_ground:
             for key, e in sorted(self.ground.items(), key=lambda kv: kv[1][1])[: len(self.ground) - self.max_ground]:
                 if e[1] < self.frame - 2:
-                    self.pool.append(e[0])
+                    self._recycle_ground_rt(e[0])
                     gl3d.free_model(e[2])
                     del self.ground[key]
                     gm = self.grass.pop(key, None)
                     if gm is not None:
                         gl3d.free_model(gm)
         if len(self.meshes) > self.max_mesh:
+            ultra = getattr(self.world, "_ultra", None)
             for key, e in sorted(self.meshes.items(), key=lambda kv: kv[1][1])[: len(self.meshes) - self.max_mesh]:
                 if e[1] < self.frame - 2:
                     for m in e[0].values():
                         gl3d.free_model(m)
                     if self.building_stream:
                         self.building_stream.forget(key)
+                    if ultra is not None:
+                        ch = self.world.chunks.get(key)
+                        if ch:
+                            offs = [off for off, _ in ch.get("m", {}).values() if off >= 1 << 44]
+                            if offs:
+                                ultra.evict(offs)
                     del self.meshes[key]
                     self._mesh_ver = getattr(self, "_mesh_ver", 0) + 1
                     self._end_tree_fade(key)
@@ -1138,7 +1148,7 @@ class Streamer:
                 self.born.pop(i, None)
             e = self.ground.get(key)
             if baked and e:                                   # the texture has them burnt in: rebake without
-                self.pool.append(e[0])
+                self._recycle_ground_rt(e[0])
                 gl3d.free_model(e[2])
                 del self.ground[key]
                 gm = self.grass.pop(key, None)

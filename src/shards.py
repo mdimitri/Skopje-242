@@ -15,7 +15,7 @@ import numpy as np
 MARGIN = 40.0
 HYST = 8.0
 EMA = 0.8                       # share of the way to the new quantiles taken at each rebalance ...
-MAX_STEP = 60.0                 # ... but never more than this many metres (a border sweeping through a crowd hands a lot of cars on)
+MAX_STEP = 180.0                # ... allows borders to track fast boulevard driving without collapsing a shard
 
 
 class Shards:
@@ -23,11 +23,22 @@ class Shards:
         self.n = max(1, int(n))
         self.edges = np.linspace(lo, hi, self.n + 1)[1:-1]          # n - 1 inner borders
 
-    def rebalance(self, xs):
+    def rebalance(self, xs, weights=None):
         if self.n == 1 or len(xs) < 4 * self.n:
             return self.edges
-        q = np.quantile(np.asarray(xs, float), np.arange(1, self.n) / self.n)
-        self.edges = self.edges + np.clip((q - self.edges) * EMA, -MAX_STEP, MAX_STEP)
+        arr = np.asarray(xs, float)
+        if weights is not None and len(weights) == self.n:
+            cum = np.cumsum(weights)[:-1] / float(sum(weights))
+        else:
+            cum = np.arange(1, self.n) / self.n
+        q = np.quantile(arr, cum)
+        # If any shard has collapsed (<15% of its target share) or border lagged >160 m behind, snap directly.
+        counts = np.bincount(np.searchsorted(self.edges, arr), minlength=self.n)
+        collapsed = any(c < 0.15 * len(arr) / self.n for c in counts)
+        if collapsed or float(np.max(np.abs(q - self.edges))) > 160.0:
+            self.edges = q
+        else:
+            self.edges = self.edges + np.clip((q - self.edges) * EMA, -MAX_STEP, MAX_STEP)
         return self.edges
 
     def assign(self, xs, owner=None):

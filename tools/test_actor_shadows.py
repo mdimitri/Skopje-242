@@ -125,9 +125,7 @@ class ActorShadows(unittest.TestCase):
         for alpha in (100, 240):
             for vehicle in (False, True):
                 n._glow(None, 1, 0, 0, 2, (255, 255, 255), alpha, 0, vehicle)
-        expected = [135, 67, 255, 127]
-        if night.renderer_v2.ENABLED:
-            expected = [int(alpha * 0.48) for alpha in expected]
+        expected = [int(alpha * 0.48) for alpha in (135, 67, 255, 127)]
         self.assertEqual([q[-1] for q in n._glow_q], expected)
 
 

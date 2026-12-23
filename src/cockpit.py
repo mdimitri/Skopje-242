@@ -178,88 +178,7 @@ void main() {
 
 # Screen-space additive optical lens flare pass (drawn AFTER the cabin, wheel, and arms so blinding
 # sun bloom, starburst rays, anamorphic streaks, and chromatic hexagonal ghosts pierce inside the car).
-FLARE_FS = renderer_v2.shader("flare.frag") if renderer_v2.ENABLED else """#version 330
-in vec2 fragTexCoord;
-in vec4 fragColor;
-uniform vec4 flareSun;  // xy = sun screen UV (0..1), z = intensity, w = screen aspect
-uniform vec4 flareCol;  // rgb = sun colour temperature, w = low-sun sunset boost (0..1)
-out vec4 finalColor;
-
-float hexDist(vec2 p) {
-    p = abs(p);
-    return max(dot(p, normalize(vec2(1.0, 1.7320508))), p.x);
-}
-float hexGhost(vec2 p, vec2 center, float rad, float softness) {
-    float d = hexDist(p - center);
-    float body = 1.0 - smoothstep(rad * (1.0 - softness), rad, d);
-    float rim = smoothstep(rad * 0.65, rad * 0.95, d) * (1.0 - smoothstep(rad * 0.95, rad * 1.05, d));
-    return body * 0.55 + rim * 0.65;
-}
-void main() {
-    float intensity = flareSun.z;
-    if (intensity <= 0.002) { finalColor = vec4(0.0); return; }
-    float asp = max(0.5, flareSun.w);
-    vec2 uv = fragTexCoord;
-    vec2 p = vec2((uv.x - 0.5) * asp, uv.y - 0.5);
-    vec2 src = vec2((flareSun.x - 0.5) * asp, flareSun.y - 0.5);
-    vec2 dp = p - src;
-    float d = length(dp);
-    float lowSun = flareCol.w;
-    float boost = min(1.15, intensity) * mix(0.45, 0.75, lowSun);
-    vec3 sCol = max(flareCol.rgb, vec3(0.05));
-    vec3 whiteHot = vec3(1.0, 0.99, 0.95);
-
-    // 1. Tight sun core + restrained optical bloom + subtle sunset veiling glare so the road stays visible
-    float core = exp(-d * 60.0) * 1.10 + exp(-d * 24.0) * 0.38;
-    float halo = 0.16 / (1.0 + d * d * 68.0);
-    float veil = (0.035 + 0.045 * lowSun) / (1.0 + d * d * 12.0);
-
-    // 2. Sharp 6-point + 12-point starburst diffraction spikes piercing across the cabin
-    float ang = atan(dp.y, dp.x);
-    float rays6 = pow(abs(cos(ang * 3.0 + 0.26)), 26.0) * exp(-d * 4.2) * 0.68;
-    float rays12 = pow(abs(cos(ang * 6.0 - 0.15)), 40.0) * exp(-d * 7.5) * 0.42;
-
-    // 3. Cinema anamorphic horizontal glare streaks (razor core + warm wide wash)
-    float anamTight = exp(-abs(dp.y) * 82.0) * exp(-abs(dp.x) * 2.2) * (0.48 + 0.42 * lowSun);
-    float anamWide  = exp(-abs(dp.y) * 19.0) * exp(-abs(dp.x) * 1.4) * (0.16 + 0.18 * lowSun);
-
-    // 4. Chromatic hexagonal aperture ghosts & prismatic halo ring piercing over dashboard & arms
-    vec2 axis = -src;
-    vec3 ghosts = vec3(0.0);
-    // Chromatic offsets along optical axis for authentic lens dispersion (R/G/B split)
-    float g1r = hexGhost(p, src + axis * 0.54, 0.052, 0.35);
-    float g1g = hexGhost(p, src + axis * 0.56, 0.054, 0.35);
-    float g1b = hexGhost(p, src + axis * 0.58, 0.056, 0.35);
-    ghosts += vec3(g1r, g1g, g1b) * mix(sCol, vec3(1.0, 0.78, 0.42), 0.35) * 0.24;
-
-    float g2r = hexGhost(p, src + axis * 1.12, 0.032, 0.25);
-    float g2g = hexGhost(p, src + axis * 1.15, 0.034, 0.25);
-    float g2b = hexGhost(p, src + axis * 1.18, 0.036, 0.25);
-    ghosts += vec3(g2r, g2g, g2b) * mix(sCol, vec3(0.45, 0.85, 1.0), 0.45) * 0.22;
-
-    float g3r = hexGhost(p, src + axis * 1.58, 0.085, 0.42);
-    float g3g = hexGhost(p, src + axis * 1.62, 0.088, 0.42);
-    float g3b = hexGhost(p, src + axis * 1.66, 0.091, 0.42);
-    ghosts += vec3(g3r, g3g, g3b) * mix(sCol, vec3(1.0, 0.52, 0.28), 0.40) * 0.17;
-
-    float g4 = hexGhost(p, src + axis * 2.15, 0.044, 0.30);
-    ghosts += sCol * g4 * 0.14;
-
-    // Subtle chromatic rainbow halo ring around the optical axis
-    float ringD = length(p - (src + axis * 0.86));
-    float rr = exp(-pow((ringD - 0.118) * 52.0, 2.0));
-    float rg = exp(-pow((ringD - 0.112) * 52.0, 2.0));
-    float rb = exp(-pow((ringD - 0.106) * 52.0, 2.0));
-    ghosts += vec3(rr, rg, rb) * mix(sCol, vec3(0.95, 0.85, 1.0), 0.35) * (0.14 + 0.10 * lowSun);
-
-    vec3 col = whiteHot * (core + anamTight * 0.55)
-             + sCol * (halo + veil + rays6 + rays12 + anamTight * 0.45 + anamWide)
-             + ghosts;
-    col = clamp(col * boost, 0.0, 1.0);
-    float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 0.88);
-    finalColor = vec4(col, a);
-}
-"""
+FLARE_FS = renderer_v2.shader("flare.frag")
 
 MIRROR_FS = """#version 330
 in vec2 fragTexCoord;
@@ -580,8 +499,8 @@ class Cockpit:
         img1 = rl.gen_image_color(2, 2, rl.WHITE)
         self._white_tex = rl.load_texture_from_image(img1)
         rl.unload_image(img1)
-        self.rear = rl.load_render_texture(640, 170) if renderer_v2.ENABLED else rl.load_render_texture(416, 110)
-        self.left = rl.load_render_texture(384, 256) if renderer_v2.ENABLED else rl.load_render_texture(216, 144)
+        self.rear = rl.load_render_texture(640, 170)
+        self.left = rl.load_render_texture(384, 256)
         for tex in (self.dash, self.wheel, self.mirror_housing, self.mirror_mask, self.rear.texture, self.left.texture):
             rl.set_texture_filter(tex, rl.TEXTURE_FILTER_BILINEAR)
 
@@ -622,7 +541,7 @@ class Cockpit:
             self._load()
         self._ensure_art()
         side = -1 if self.view_yaw < -0.035 else 1 if self.view_yaw > 0.035 else 0
-        interval = 1 / 20 if renderer_v2.ENABLED else 1 / 8
+        interval = 1 / 15  # smooth mirror cadence without 20Hz sawtooth spikes
         length, width, _, _, _ = vehicles.DIMS[self.car.kind]
         if side and (side != self.side_sign or
                      self.left_at < self.rear_at and frame_time >= self.left_at + interval):
@@ -807,12 +726,12 @@ class Cockpit:
                         self._flare_vis = 0.
                         self._flare_last = None
                         return None
-                    if not blocked and renderer_v2.ENABLED and hasattr(world,"pg2"):
-                        blocked = _sun_wall(world,pos,dx,dy,dz)
+                    if not blocked and hasattr(world, "pg2"):
+                        blocked = _sun_wall(world, pos, dx, dy, dz)
                         if not blocked and walker is not None:
-                            feet = walker.az if walker.az is not None else world.ground_y(walker.x,walker.y)
-                            head = rl.Vector3(walker.x,feet+1.6,walker.y)
-                            blocked = _sun_wall(world,head,dx,dy,dz)
+                            feet = walker.az if walker.az is not None else world.ground_y(walker.x, walker.y)
+                            head = rl.Vector3(walker.x, feet + 1.6, walker.y)
+                            blocked = _sun_wall(world, head, dx, dy, dz)
                     if not blocked:
                         target_vis = 1.0
                 horizon_fade = min(1., clearance / .02)
@@ -822,7 +741,7 @@ class Cockpit:
         # Retina burn-in smoothing: smooth bloom-in when emerging, slower afterimage fade-out behind objects.
         rate = 2.6 if target_vis > vis else (1.35 if point is not None else 3.5)
         vis += (target_vis - vis) * -math.expm1(-rate * dt)
-        if target_vis == 0.0 and (renderer_v2.ENABLED or vis < 0.002):
+        if target_vis == 0.0:
             vis = 0.0
         self._flare_vis = vis
 
@@ -873,8 +792,9 @@ class Cockpit:
         gb_buf = getattr(self, "_gb_info", None)
         if gb_buf is None:
             gb_buf = self._gb_info = rl.ffi.new("float[1]")
+            self._gb_loc = rl.get_shader_location(self.glass, "glassBot")
         gb_buf[0] = getattr(self, "glass_bottom", self.sill)
-        rl.set_shader_value(self.glass, rl.get_shader_location(self.glass, "glassBot"), gb_buf, rl.SHADER_UNIFORM_FLOAT)
+        rl.set_shader_value(self.glass, self._gb_loc, gb_buf, rl.SHADER_UNIFORM_FLOAT)
         controls = self._controls_plate(plate)
         if getattr(self, "_dials_rt", None) is None:
             self._ensure_dials_cache(plate.height)

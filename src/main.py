@@ -740,6 +740,10 @@ def warm_startup_models(renderer, cfg, draw, loading):
             + tuple(range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS))
             + tuple(range(40, 48)) + tuple(range(60, 68)))
     arch_ = characterart.hero_arch(100 + cfg["lik"] % len(characters.LIKOVI))
+    own_hero_ = characterart.own_model(arch_)
+    if own_hero_:
+        import heromesh as _hm
+        loading(lambda: [_hm.model(own_hero_, lv_) for lv_ in (1, 2, 3)])
     for frame in own_:
         specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))
         if renderer.ped_detail > 1:
@@ -820,7 +824,7 @@ def main():
     W, H = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
 
     rl.set_trace_log_level(rl.LOG_WARNING)
-    flags = (0 if os.environ.get("SK242_VSYNC") == "0" else rl.FLAG_VSYNC_HINT) | rl.FLAG_WINDOW_RESIZABLE | (rl.FLAG_MSAA_4X_HINT if cfg["aa"] in (1, 3) else 0)
+    flags = (0 if os.environ.get("SK242_VSYNC") == "0" else rl.FLAG_VSYNC_HINT) | rl.FLAG_WINDOW_RESIZABLE
     rl.set_config_flags(flags)
     if not rl.is_window_ready():                       # (the early splash may have opened it already)
         rl.init_window(W, H, TXT("main.0002"))
@@ -882,11 +886,10 @@ def main():
         if pre == "rebuild":
             need["build"] = True
     present = present_mod.Present()
-    if renderer_v2.ENABLED:
-        from renderer_v2.reflections import Reflections
-        present.reflections = Reflections(present_mod._hdr_target)
-        from renderer_v2.resolve import Resolve
-        present.resolve = Resolve()
+    from renderer_v2.reflections import Reflections
+    present.reflections = Reflections(present_mod._hdr_target, present_mod._color_target)
+    from renderer_v2.resolve import Resolve
+    present.resolve = Resolve()
     _SPLASH_LIVE[0] = False                         # the loading screen draws from here on: every step below is on a thread or calls it often
     keep_window_alive(False)
     vsync = rl.is_window_state(rl.FLAG_VSYNC_HINT)
@@ -931,8 +934,7 @@ def main():
     renderer.ped_detail = cfg["character_detail"] + 1
     renderer.log = log
     warm_startup_models(renderer, cfg, loader.draw, load_while_drawing)
-    if renderer_v2.ENABLED:
-        gl3d.umbrella_models()
+    gl3d.umbrella_models()
     lap("textures and startup models")
 
     while True:
@@ -979,15 +981,14 @@ def main():
     _t = time.perf_counter()
     renderer.build_overview()
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
-    if renderer_v2.ENABLED:
-        import farview
-        renderer.farview = farview.FarView(world, tex.get("A"), tex)
-        roots = load_while_drawing(renderer.farview.root_arrays)
-        renderer.farview.install_roots(roots, loader.draw)
-        log(f"[load] {len(roots)} resident building batches")
-        del roots
-        from renderer_v2.irradiance import bake as bake_sky
-        present.reflections.install_sky(*load_while_drawing(lambda: bake_sky(world)))
+    import farview
+    renderer.farview = farview.FarView(world, tex.get("A"), tex)
+    roots = load_while_drawing(renderer.farview.root_arrays)
+    renderer.farview.install_roots(roots, loader.draw)
+    log(f"[load] {len(roots)} resident building batches")
+    del roots
+    from renderer_v2.irradiance import bake as bake_sky
+    present.reflections.install_sky(*load_while_drawing(lambda: bake_sky(world)))
     rng = random.Random(a.seed)
     loader.tick(0.92, "simulation")
     import traffic_tuning
@@ -1002,7 +1003,7 @@ def main():
         rl.close_window()
         os.execv(sys.executable, [sys.executable] + sys.argv + ["--rebuild"])
     loader.tick(0.95, "pavement grid")
-    load_while_drawing(lambda: world.kerb(0.0, 0.0))
+    load_while_drawing(lambda: (world.kerb(0.0, 0.0), world.warm_near(sim.car.x, sim.car.y, 320.0)))
     loader.tick(0.96, "emergency routing")
     load_while_drawing(sim.services._graph)
     sim.car.color = -1                                   # the player's own car gets racing stripes
@@ -1303,14 +1304,13 @@ def main():
         loader.skip("site_meshes")
     loader.begin("chunks")
     first = want_list(sx, sy, 7.0, W, H, 30)[:40]
-    if renderer_v2.ENABLED:
-        # Warm the street ring, including the behind-camera prefetch that was
-        # previously first requested during the opening frames.
-        streamer.focus = (sx,sy)
-        if streamer.building_stream:
-            streamer.building_stream.eye = (sx,world.ground_y(sx,sy)+3.,sy)
-        street = ring_want(sx,sy,selfie_mod.VIEW*1.35,selfie_mod.VIEW)[0]
-        first = list(dict.fromkeys(first+street))
+    # Warm the street ring, including the behind-camera prefetch that was
+    # previously first requested during the opening frames.
+    streamer.focus = (sx,sy)
+    if streamer.building_stream:
+        streamer.building_stream.eye = (sx,world.ground_y(sx,sy)+3.,sy)
+    street = ring_want(sx,sy,selfie_mod.VIEW*1.35,selfie_mod.VIEW)[0]
+    first = list(dict.fromkeys(first+street))
     loader.plan_tiles(T.STAGE["chunks"], S, first)
     loader.zoom(sx, sy, 900.0)
     for key in first:
@@ -1359,7 +1359,8 @@ def main():
     if not a.test and not a.nomenu:                # their worlds load while the title menu is up
         workers.start()
     log("[game] ready")
-    spk.go.set()
+    if not aud.muted:
+        spk.go.set()
     if world._hedge is not None and not world.road_surface_tiles:  # baked cities only need sparse fallback cells
         threading.Thread(target=world._hgrid.warm, args=(*world.spawn[:2], threading.Event()), daemon=True).start()
     if a.nomenu and loader.music is not None:
@@ -1507,6 +1508,8 @@ def main():
     def say(text, x, y, who=None, prio=False, cop=False, heli=False):
         """Speak a line (Macedonian formant synth, background thread). Volume falls off with distance.
         cop: a police shout in a chase: carries twice as far, cuts in on whatever is being said and is not muffled in the car."""
+        if aud.muted or cfg["vol_master"] <= 0.0 or cfg["vol_speech"] <= 0.0:
+            return
         fx_, fy_, _, _ = sim.focus()
         vol = 1.0 if prio else max(0.0, 1.0 - math.hypot(x - fx_, y - fy_) / (120.0 if heli else 70.0 if cop else 32.0))
         gain_ = 4.4 if heli else 3.4 if cop else 1.0           # the police are loud: louder than everybody else, the helicopter's loudhailer most of all
@@ -2514,9 +2517,9 @@ def main():
             if font.confirm_quit(True):
                 break
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
-        reconstruct = renderer_v2.ENABLED and cfg["reconstruct"] and sim.missions.modal is None
+        reconstruct = cfg["reconstruct"] and sim.missions.modal is None
         present.activate(sw, sh, reconstruct)
-        present.hdr_adapt = renderer_v2.ENABLED and cfg["hdr_adapt"]
+        present.hdr_adapt = bool(cfg["hdr_adapt"])
         selfie.hdr_adapt = present.hdr_adapt
         renderer.jitter = present.jitter
         renderer.motion = present.motion
@@ -3216,24 +3219,23 @@ def main():
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = detail_radius * 1.35, detail_radius
             wanted = ring_want(o_.x, o_.y, far_, near_, cam_=None if cp_on else cam)[0]      # all in full quality at once: no second load when they come close
-            if renderer_v2.ENABLED:
-                if last_stream_eye:
-                    x0,z0,t0 = last_stream_eye
-                    elapsed = t_game-t0
-                    moved = math.hypot(o_.x-x0,o_.y-z0)
-                    if 0.001 < elapsed < .25 and 6*elapsed < moved < 140*elapsed:
-                        lead = min(2.,S/moved*elapsed)/elapsed
-                        dx,dz = (o_.x-x0)*lead,(o_.y-z0)*lead
-                        # Preserve the visible prefix. Rank only the outer prefetch ring
-                        # by distance to the predicted eye, including driving backwards.
-                        def priority(k):
-                            gap = math.hypot(max(0,abs((k[0]+.5)*S-o_.x)-S*.5),
-                                             max(0,abs((k[1]+.5)*S-o_.y)-S*.5))
-                            if gap <= far_+8:
-                                return -1
-                            return ((k[0]+.5)*S-o_.x-dx)**2+((k[1]+.5)*S-o_.y-dz)**2
-                        wanted = sorted(wanted,key=priority)
-                last_stream_eye = (o_.x,o_.y,t_game)
+            if last_stream_eye:
+                x0,z0,t0 = last_stream_eye
+                elapsed = t_game-t0
+                moved = math.hypot(o_.x-x0,o_.y-z0)
+                if 0.001 < elapsed < .25 and 6*elapsed < moved < 140*elapsed:
+                    lead = min(2.,S/moved*elapsed)/elapsed
+                    dx,dz = (o_.x-x0)*lead,(o_.y-z0)*lead
+                    # Preserve the visible prefix. Rank only the outer prefetch ring
+                    # by distance to the predicted eye, including driving backwards.
+                    def priority(k):
+                        gap = math.hypot(max(0,abs((k[0]+.5)*S-o_.x)-S*.5),
+                                         max(0,abs((k[1]+.5)*S-o_.y)-S*.5))
+                        if gap <= far_+8:
+                            return -1
+                        return ((k[0]+.5)*S-o_.x-dx)**2+((k[1]+.5)*S-o_.y-dz)**2
+                    wanted = sorted(wanted,key=priority)
+            last_stream_eye = (o_.x,o_.y,t_game)
             lod = True
             renderer.view_far = 4650.0 if renderer.heli_view else (1000.0 if sim.clock.dark > 0.15 else 850.0)
             renderer.far_sprite = 900.0 if renderer.heli_view else 420.0
@@ -3243,24 +3245,18 @@ def main():
             wanted = want_list(cam_x, cam_y, ppm, sw, sh, S) if lod else []
         if a.test:
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
-        if renderer_v2.ENABLED:
-            wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
-            if lod:
-                guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
+        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if lod:
+            guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
             guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)
             renderer.sun = sunshadow.L
             renderer.sun_k = sunshadow.strength / 0.92
-            if not renderer_v2.ENABLED:
-                guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
         gl3d.set_wet_glints(cfg.get("wet_glints", True))
         selfie.day = sim.clock.day
         guard.run("gloss", gl3d.gloss_frame, cam.position, sim.clock.hour, sim.clock.dark, renderer.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.0), sim.clock.day)
         carwear.set_strength(cfg.get("car_wear_k", 0.2))
-        if not renderer_v2.ENABLED:
-            wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if getattr(sim, "peds", None) is not None:
             sim.peds.raining = (not indoor_) and (wx.rain > 0.15)
         wx.advance_thunder(dt)
@@ -3321,20 +3317,21 @@ def main():
             if getattr(renderer, "_clip", None):
                 rl.rl_set_clip_planes(*renderer._clip)
             cp_sun = cockpit.sun(cam, world, sim.clock.hour, wx, sw, sh, occluded=cp_covered, flight=renderer.heli_view)
-        if renderer_v2.ENABLED:
-            key = (cam.projection, cp_on, sf_on, indoor_, sim.mode, bool(cp_covered) if cp_on else False)
-            city = None if indoor_ or cp_covered or not street_on else renderer.farview
-            present.reflections.prepare(cam, key, city, sim.clock.dark)
-        present.begin(dof_on or renderer_v2.ENABLED)
+        key = (cam.projection, cp_on, sf_on, indoor_, sim.mode, bool(cp_covered) if cp_on else False)
+        city = None if indoor_ or cp_covered or not street_on else renderer.farview
+        present.reflections.prepare(cam, key, city, sim.clock.dark)
+        present.begin(True)
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
             renderer.indoor = gtc if indoor_ else None           # in the mall: its hall instead of the city around
             if indoor_:
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True)
             elif sf_on:
-                sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain)
                 guard.run("render", renderer.draw, cam, Hc, rect, 26.0, sim, particles, t_game, True, near_sv, True,
                           sim.car if cp_on else None)
+                if (present.rt.texture.width, present.rt.texture.height) != (sw, sh):
+                    rl.rl_set_matrix_projection(rl.matrix_ortho(0., sw, sh, 0., 0., 1.))
+                sf_hy = selfie.sky(cam, sim.clock.dark, sim.clock.hour, t_game, sw, sh, wx.cloud, wx.rain, depth_test=True)
                 if cp_sun is None and not cp_on:
                     walker = sim.walker if sim.mode == "foot" else None
                     guard.run("sun_flare", lambda: cockpit.outside_flare(sw, sh, cockpit.sun(
@@ -3372,13 +3369,12 @@ def main():
                 effects_ = present.player_effects(actor_, sim.mode == "foot", not sf_on, sim.adrenaline_active,
                                                   neon_, cfg["health_prism"], t_game, cam, dt,
                                                   searching=getattr(sim.wanted, "state", None) == "search")
-            if renderer_v2.ENABLED and hasattr(renderer, "view_projection"):
+            if hasattr(renderer, "view_projection"):
                 direction = rl.vector3_normalize(rl.vector3_subtract(cam.target, cam.position))
                 present.camera = (renderer.view_projection, renderer._clip, cam.projection == rl.CAMERA_ORTHOGRAPHIC,
                                   rl.Vector3(cam.position.x, cam.position.y, cam.position.z), direction, key,
                                   sim.clock.dark, wx.rain)
-            if renderer_v2.ENABLED or present.dof or effects_:    # keep markers, cockpit and HUD sharp
-                present.ui_layer()
+            present.ui_layer()
             if indoor_:
                 guard.run("mall_labels", gtc.labels, cam, sw, sh)
             guard.run("popups", popups.draw, cam, (sim.car.x, sim.car.y) if street_on and sim.mode == "car" else None)

@@ -300,6 +300,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         if w.hgt is not None:
             w._hedge_mask()
         w._kerb_grid()
+        w.warm_near(*w.spawn[:2], 320.0)
         if fleetproc.ON:                                  # trees, lamps and posts for the buses it may drive (fleetproc.py)
             w.ensure_points()
             w.drop_signs_on_asphalt()
@@ -317,7 +318,7 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
     sent = {}                                                     # uid -> the state last sent: only changes go over
     uid_next = 1 + 2 * wi                                         # worker uids are odd, the game's even; worker wi: 2k+1 with k = wi mod nw
     ghost_objs, gset = {}, set()                                  # neighbour shards' cars (read-only copies)
-    bodies, peds = {}, {}
+    bodies, static_bodies, peds = {}, {}, {}
     while True:
         try:
             msg = conn.recv()
@@ -413,6 +414,18 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
             sim.fx, sim.fy = msg["fx"], msg["fy"]
             sim.view_rect = msg.get("view")
             tr.signals.t, tr.signals.pre = msg["sig_t"], msg["sig_pre"]
+            if "bs_del" in msg:
+                for bid in msg["bs_del"]:
+                    static_bodies.pop(bid, None)
+            if "bs_add" in msg:
+                for bid, (x, y, h, vx, vy, kind, trh, air, service, out, az, wheel, tra, exploded, player, driven, fid) in msg["bs_add"]:
+                    sb = static_bodies.get(bid)
+                    if sb is None:
+                        sb = static_bodies[bid] = actors.Body(0.0, 0.0, 0.0)
+                    sb.x, sb.y, sb.h, sb.vx, sb.vy, sb.kind, sb.trh, sb.air, sb.service, sb.out = x, y, h, vx, vy, kind, trh, air, service, out
+                    sb.az = az
+                    sb.wheel, sb.tra, sb.exploded, sb.player_car = wheel, tra, exploded, player
+                    sb.ctl = True if driven else None
             bl, obst = [], []
             for k, (x, y, h, vx, vy, kind, trh, air, service, out, az, wheel, tra, exploded, player, driven, fid) in enumerate(msg["bodies"]):
                 b = bodies.get(k)
@@ -425,6 +438,10 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
                 own = fl.by.get(fid) if fid is not None else None
                 bl.append(own.body if own is not None else b)      # a bus driven here: the cars see where it is now
                 obst.append((b, fid))
+            if static_bodies:
+                for sb in static_bodies.values():
+                    bl.append(sb)
+                    obst.append((sb, None))
             pl = []
             for k, (pid, x, y, vx, vy, mode, gz, arch) in enumerate(msg["peds"]):
                 if pid in pd_by:
@@ -596,6 +613,7 @@ class TrafficProc:
         self.starting = False               # new workers are loading their world; traffic runs in this process meanwhile
         self.fleet = fleetproc.GameFleet(self.n)    # buses driven in the workers
         self.crit = critterproc.GameCritters()      # birds simulated in worker 0
+        self._static_bodies = {}
         self.ws = []
         self._spawn()
 
@@ -698,6 +716,7 @@ class TrafficProc:
         self.shares = [1.0 / self.n] * self.n
         self.fleet.reset()
         self.crit.reset(self.sim)
+        self._static_bodies.clear()
         self.starting = False
         self.ok = True
         self.report(f"[traffic] new AI traffic worker(s) running again ({len(self.fails)} failure(s) in the last {self.RESTART_WINDOW:.0f} s)")
@@ -1084,8 +1103,14 @@ class TrafficProc:
             self.frame_i += 1
             xs = np.fromiter((c.x for c in cars), float, len(cars))
             own = np.fromiter((self.owner.get(c.uid, 0) for c in cars), np.int32, len(cars))
-            if self.frame_i % 15 == 1:
-                self.sh.rebalance(xs)
+            if self.frame_i % 5 == 1:
+                reb_xs = xs
+                if PEDS_ON and self.pproxy:
+                    pxs = np.fromiter((p.x for p in self.pproxy.values() if p.remote), float)
+                    if len(pxs):
+                        reb_xs = np.concatenate((xs, pxs))
+                weights = (0.45, 0.55) if n == 2 else None
+                self.sh.rebalance(reb_xs, weights=weights)
                 self._update_shares(fx, fy)
             edges_t = tuple(float(e) for e in self.sh.edges)
             new = self.sh.assign(xs, own)
@@ -1118,8 +1143,27 @@ class TrafficProc:
         edges_f = edges_t if n > 1 else ()
         fmsg = self.fleet.dispatch(sim, (lambda x: _assign1(edges_f, x)) if n > 1 else (lambda x: 0))
         fids = self.fleet.fid_of()
-        bl = [(b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
-               b.wheel, b.tra, b.exploded, b.player_car, b.ctl is not None, fids.get(id(b))) for b in bodies]
+        bl = []
+        bs_add = []
+        seen_static = set()
+        static_cache = self._static_bodies
+        for b in bodies:
+            bid = id(b)
+            fid = fids.get(bid)
+            if (fid is None and b.rest_n >= 60 and b.parked_idx is not None
+                    and not b.player_car and b.ctl is None and not b.exploded):
+                seen_static.add(bid)
+                if bid not in static_cache:
+                    rec = (b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
+                           b.wheel, b.tra, b.exploded, b.player_car, False, None)
+                    static_cache[bid] = rec
+                    bs_add.append((bid, rec))
+            else:
+                bl.append((b.x, b.y, b.h, b.vx, b.vy, b.kind, b.trh, b.air, b.service, b.out, b.az,
+                           b.wheel, b.tra, b.exploded, b.player_car, b.ctl is not None, fid))
+        bs_del = [bid for bid in static_cache if bid not in seen_static]
+        for bid in bs_del:
+            del static_cache[bid]
         # Workers already hold their own remote peds in pd.list; only send local peds + remote peds near a shard border!
         if PEDS_ON and n > 1 and edges_t:
             # Cover the full prediction radius even at a moving ownership boundary.
@@ -1145,6 +1189,10 @@ class TrafficProc:
                 "closed": trn.closed if trn is not None else set(),
                 "sig_t": lights.t if lights is not None else 0.0, "sig_pre": lights.pre if lights is not None else {},
                 "bodies": bl, "peds": pl, "walker": wk, "view": getattr(sim, "view_rect", None)}
+        if bs_add:
+            base["bs_add"] = bs_add
+        if bs_del:
+            base["bs_del"] = bs_del
         blob = pickle.dumps(base, 5)
         try:
             for wi, w in enumerate(ws):

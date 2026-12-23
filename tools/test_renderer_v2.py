@@ -7,7 +7,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools/v2"))
-os.environ["SK242_RENDERER"] = "v2"
 import numpy as np
 import pyray as rl
 from cook import cook, TIERS

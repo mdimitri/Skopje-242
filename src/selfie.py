@@ -42,6 +42,18 @@ def _cloud_sun(elevation, sun, cover):
     return (sun[0], .055 + (sun[1]-.055)*amber, .085 + (sun[2]-.085)*amber, strength)
 
 
+SKY_VS = """#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+uniform mat4 mvp;
+out vec2 fragTexCoord;
+void main(){
+  fragTexCoord = vertexTexCoord;
+  vec4 p = mvp * vec4(vertexPosition, 1.0);
+  gl_Position = vec4(p.xy, p.w, p.w);
+}
+"""
+
 SKY_FS = """#version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
@@ -62,7 +74,7 @@ uniform vec4 hazeInfo;
 uniform float moonFill;
 #define SKY_AIR_ONLY
 """ + gl3d.AIR_FN + gl3d.HORIZON_FN + """
-""" + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
+""" + renderer_v2.shader("cloud_density.glsl") + """
 
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -74,11 +86,7 @@ void main(){
   vec3 s = sunD.xyz;
   float el = sunD.w;                               // sky colour elevation, radians
   float day = smoothstep(-0.10, 0.12, el);         // 0 = night sky, 1 = full daylight
-""" + ("""
-  float twi = 1.0 - smoothstep(0.0, 0.31, abs(skyTop.w + 0.02)); // V2 palette elevation
-""" if renderer_v2.ENABLED else """
-  float twi = 1.0 - smoothstep(0.0, 0.1875, abs(el + 0.02));
-""") + """
+  float twi = 1.0 - smoothstep(0.0, 0.31, abs(skyTop.w + 0.02));
   float mu = dot(d, s);
   float y = max(d.y, 0.0);
   // Rayleigh-ish clear sky: deep blue overhead, pale at the horizon (long air path), brighter and whiter nearer the sun
@@ -139,7 +147,7 @@ void main(){
   col = mix(col, gray, cover * 0.85);
   moonLight *= (1.-day)*(1.-cover*.85)*(1.-below);
   col = mix(col, hor * mix(0.04, 1.0, day) * 0.9, below);
-""" + (renderer_v2.shader("clouds.glsl") if renderer_v2.ENABLED else "") + """
+""" + renderer_v2.shader("clouds.glsl") + """
   // Double only the visible Moon contribution after the sky curve, which
   // otherwise clips the bright disc before the scene receives it.
   vec3 mapped = pow(1. - exp(-col * 1.7), vec3(.92));
@@ -148,7 +156,6 @@ void main(){
     mapped += mapped - pow(1. - exp(-background * 1.7), vec3(.92));
   }
   col = mapped;
-""" + ("""
   // Offset part of Night.draw's multiply on moonlit clouds only.
   col*=1.+vec3(1.05,.82,.16)*opacity*(1.-day)*(.5+.5*rim);
   // Elevated clouds still see direct light above the city's blue twilight tint.
@@ -157,7 +164,6 @@ void main(){
   // display curve. Geometry drawn over the sky also occludes this energy.
   float glare=(2.6*sd+.86*pow(max(mu,0.),420.)*smoothstep(-.04,.04,el));
   col+=skyEye.w*sunC.rgb*glare*(1.-opacity)*(1.-cover);
-""" if renderer_v2.ENABLED else "") + """
   // The atlas fades out below its base. Keep the low Sun out of that fade.
   if(ridgeState.y>.5 && d.y<0.)
     col=mix(col,vec3(.11,.14,.21),smoothstep(.0,.06,-d.y)*ridgeSun.w);
@@ -359,12 +365,12 @@ class Selfie:
             cls._CLOUD_DISC = tex
         return cls._CLOUD_DISC.id
 
-    def _sky_shader_draw(self, cam, f, r, u, hour, dark, t, sw, sh, cover):
+    def _sky_shader_draw(self, cam, f, r, u, hour, dark, t, sw, sh, cover, depth_test=False):
         """Whole sky in one full-screen pass: scattering gradient, sun disc and glow, twilight belts, stars, moon."""
         import sunshadow
         sh_ = getattr(self, "_sky_sh", None)
         if sh_ is None:
-            sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
+            sh_ = self._sky_sh = rl.load_shader_from_memory(SKY_VS, SKY_FS)
             gl3d._sun_register(sh_)
             self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "cloudSun", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
@@ -387,22 +393,41 @@ class Selfie:
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
                 "sunD": (*sv, sunshadow.daylight_elevation(el)), "sunC": sc + (cover,), "moonState": (*ml, fraction),
                 "rotation": sunshadow.sky_rotation(hour)}
-        if renderer_v2.ENABLED:
-            top, band, haze = sunshadow.sky_palette(el)
-            vals["skyTop"] = (*top, sunshadow.color_elevation(el))
-            vals["skyBand"] = (*band, haze)
-            vals["cloudSun"] = cloud_sun
-            vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,float(getattr(self,'hdr_adapt',False)))
+        top, band, haze = sunshadow.sky_palette(el)
+        vals["skyTop"] = (*top, sunshadow.color_elevation(el))
+        vals["skyBand"] = (*band, haze)
+        vals["cloudSun"] = cloud_sun
+        vals["skyEye"] = (cam.position.x, cam.position.y, cam.position.z, float(getattr(self, 'hdr_adapt', False)))
         for n, v in vals.items():
             self._sky_buf[n][0:4] = v
             rl.set_shader_value(sh_, self._sky_loc[n], self._sky_buf[n], rl.SHADER_UNIFORM_VEC3 if n in ("camF", "camR", "camU") else rl.SHADER_UNIFORM_VEC4)
-        rl.begin_shader_mode(sh_)
-        rl.set_shader_value_texture(sh_, self._star_loc, self._stars)
-        rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, self._sky_tex.width, self._sky_tex.height), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
-        rl.end_shader_mode()
+        if depth_test:
+            rl.rl_draw_render_batch_active()
+            rl.rl_enable_depth_test()
+            rl.rl_disable_depth_mask()
+            try:
+                from renderer_v2.native import gl, U
+                gl("glDepthFunc", None, U)(0x0203)  # GL_LEQUAL: pass only uncovered far-plane sky pixels (depth == 1.0)
+            except Exception:
+                depth_test = False
+        try:
+            rl.begin_shader_mode(sh_)
+            rl.set_shader_value_texture(sh_, self._star_loc, self._stars)
+            rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, self._sky_tex.width, self._sky_tex.height), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
+            rl.end_shader_mode()
+        finally:
+            if depth_test:
+                rl.rl_draw_render_batch_active()
+                try:
+                    from renderer_v2.native import gl, U
+                    gl("glDepthFunc", None, U)(0x0201)  # GL_LESS
+                except Exception:
+                    pass
+                rl.rl_enable_depth_mask()
+                rl.rl_disable_depth_test()
         return cloud_sun
 
-    def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False):
+    def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False, depth_test=False):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
         import raylib as RL
         # Fast inline horizon projection (avoids rl.get_world_to_screen CFFI alloc)
@@ -425,95 +450,7 @@ class Selfie:
         hy = int(max(sh * 0.15, min(sh * 0.9, hz)))
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
         ov = min(1.0, max(cloud, rain))
-        cloud_sun = self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov)
-        if simple or renderer_v2.ENABLED:
-            return hy
-        hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
-        ppr = sw / (2 * math.tan(hfov / 2))                           # pixels per radian near the centre
-        def sx(az):
-            d = (az - yaw + math.pi) % math.tau - math.pi
-            return None if abs(d) > hfov * 0.7 else sw / 2 + math.tan(d) * ppr
-        def ey(el):                                               # screen y of an elevation (el*0.6 rad above the horizon)
-            return hz - math.tan(el * 0.6) * ppr
-        c4, v2, tc = RL.rlColor4ub, RL.rlVertex2f, RL.rlTexCoord2f
-        night = min(1.0, max(0.0, dark - 0.45) / 0.45)                              # cartoon clouds: outline, shaded body, bright top, flat bottom
-        top_rgb = _mix(_mix((255, 255, 255), (255, 226, 196), dusk), (92, 102, 140), night)
-        body_rgb = _mix(_mix((206, 218, 238), (236, 158, 150), dusk), (50, 58, 92), night)
-        line_rgb = _mix(_mix((118, 146, 192), (160, 92, 108), dusk), (26, 30, 56), night)
-        if ov > 0.01:
-            top_rgb = _mix(top_rgb, _mix((116, 124, 136), (34, 40, 54), night), ov * 0.90)
-            body_rgb = _mix(body_rgb, _mix((68, 76, 88), (20, 24, 36), night), ov * 0.92)
-            line_rgb = _mix(line_rgb, _mix((40, 46, 58), (12, 14, 24), night), ov * 0.92)
-        if cloud_sun[3] > 0.:
-            warm = tuple(255*math.sqrt(c) for c in cloud_sun[:3])
-            body_rgb = _mix(body_rgb, _mix(warm, (196, 120, 155), .45), cloud_sun[3])
-            top_rgb = _mix(top_rgb, _mix(warm, (255, 197, 149), .56), cloud_sun[3])
-            line_rgb = _mix(line_rgb, (145, 75, 96), cloud_sun[3])
-        vis_clouds = []
-        for az, el, sz, puffs in self.clouds:
-            # project the cloud's true direction through the real camera basis: it pitches, heaves and rolls exactly like the 3D world
-            a_, e_ = az + t * 0.004, el * 0.6
-            ce_ = math.cos(e_)
-            dxc, dyc, dzc = math.cos(a_) * ce_, math.sin(e_), math.sin(a_) * ce_
-            zc = dxc * fx_ + dyc * fy_ + dzc * fz_
-            if zc < 0.15:
-                continue
-            x = sw / 2 + (dxc * rx_ + dyc * ry_ + dzc * rz_) / zc * fpx_
-            if x < -0.6 * sw or x > 1.6 * sw:
-                continue
-            base = sh / 2 - (dxc * ux_ + dyc * uy_ + dzc * uz_) / zc * fpx_ + 20 * sz
-            if base - 80 * sz > hy + 40:
-                continue
-            pc = [(x + ox * 90 * sz, r * 40 * sz) for ox, _oy, r in puffs]
-            vis_clouds.append((pc, pc[0][0], pc[-1][0], base, min(r for _x, r in pc) * 1.2))
-        if vis_clouds:
-            # 1) Outline + body flat-bottom slabs (untextured quads)
-            # 2) Outline + body + lit-top puffs (4-vert textured disc quads = 10x fewer CFFI calls)
-            disc_id = self._cloud_disc_id()
-            for grow, rgb in ((3.0, line_rgb), (0.0, body_rgb)):
-                RL.rlSetTexture(0)
-                RL.rlBegin(RL.RL_QUADS)
-                c4(rgb[0], rgb[1], rgb[2], 255)
-                for _pc, x0, x1, base, hb in vis_clouds:
-                    rx0, ry0, rx1, ry1 = x0 - grow, base - hb - grow, x1 + grow, base + grow
-                    v2(rx0, ry0); v2(rx0, ry1); v2(rx1, ry1); v2(rx1, ry0)
-                RL.rlEnd()
-                RL.rlSetTexture(disc_id)
-                RL.rlBegin(RL.RL_QUADS)
-                c4(rgb[0], rgb[1], rgb[2], 255)
-                for pc, _x0, _x1, base, _hb in vis_clouds:
-                    for px, r in pc:
-                        rr = r + grow
-                        cy_ = base - r
-                        tc(0.0, 0.0); v2(px - rr, cy_ - rr)
-                        tc(0.0, 1.0); v2(px - rr, cy_ + rr)
-                        tc(1.0, 1.0); v2(px + rr, cy_ + rr)
-                        tc(1.0, 0.0); v2(px + rr, cy_ - rr)
-                RL.rlEnd()
-            RL.rlSetTexture(disc_id)
-            RL.rlBegin(RL.RL_QUADS)
-            c4(top_rgb[0], top_rgb[1], top_rgb[2], 255)
-            for pc, _x0, _x1, base, _hb in vis_clouds:
-                for px, r in pc:
-                    rr = r * 0.78
-                    cx_ = px - r * 0.08
-                    cy_ = base - r * 1.22
-                    tc(0.0, 0.0); v2(cx_ - rr, cy_ - rr)
-                    tc(0.0, 1.0); v2(cx_ - rr, cy_ + rr)
-                    tc(1.0, 1.0); v2(cx_ + rr, cy_ + rr)
-                    tc(1.0, 0.0); v2(cx_ + rr, cy_ - rr)
-            RL.rlEnd()
-            RL.rlSetTexture(0)
-            # Subtle dark rain curtains hanging beneath storm clouds when raining
-            if rain > 0.15:
-                RL.rlBegin(RL.RL_QUADS)
-                rc = _mix((96, 108, 124), (24, 30, 44), night)
-                ra = int(52 * rain)
-                for _pc, x0, x1, base, _hb in vis_clouds:
-                    drop_h = max(35.0, (hy - base) * 0.55)
-                    c4(rc[0], rc[1], rc[2], ra); v2(x0 + 8, base); v2(x1 - 8, base)
-                    c4(rc[0], rc[1], rc[2], 0);  v2(x1 - 24, base + drop_h); v2(x0 - 8, base + drop_h)
-                RL.rlEnd()
+        self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov, depth_test=depth_test)
         return hy
 
     def haze(self, hy, dark, sw, rain=0.0, cloud=0.0):

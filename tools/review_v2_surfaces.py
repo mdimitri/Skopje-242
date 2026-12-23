@@ -12,7 +12,6 @@ import raylib as RL
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
-os.environ["SK242_RENDERER"] = "v2"
 import gl3d
 import surfacepack
 import ultrabld

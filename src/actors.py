@@ -425,7 +425,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
     flats = min(2, max(0, getattr(p, "flat_tires", 0)))
     VMAX *= (1.0 - 0.18 * flats) * boost
     ACC *= 1.0 - 0.24 * flats
-    accel = ACC * boost * (0.7 if hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
+    accel = ACC * boost * (0.7 if throttle and hasattr(world, "kerb") and world.kerb(p.x, p.y) else 1.0)
     if p.exploded or (p.health <= 0 and p.ctl is not None):   # a burnt-out wreck never drives again; a burning AI car stops
         throttle, steer_in, handbrake = 0.0, 0.0, True
     BRAKE, REV = (22.0 + ACC) * 1.3 * 0.7, 9.0            # 30% softer stopping power across all vehicles
@@ -7748,7 +7748,7 @@ class Sim:
                         self.walker.health = 0
                     b.dirty = True
         # body <-> body
-        pairs = kernels.body_pairs(self.bodies, _RAD) if kernels and len(self.bodies) <= 256 else body_pairs(self.bodies)
+        pairs = kernels.body_pairs(self.bodies, _RAD) if kernels and len(self.bodies) <= 1024 else body_pairs(self.bodies)
         for i, j in pairs:
             a, b = self.bodies[i], self.bodies[j]
             if _apart(a, a.az, b, b.az):
@@ -7973,6 +7973,15 @@ class Sim:
                 if (x - fx) ** 2 + (y - fy) ** 2 < r2:
                     b = Body(x, y, ang, kind, col)
                     b.parked_idx = idx
+                    w = self.w
+                    b.az = w.ground_y(x, y)
+                    b.lx, b.ly = x, y
+                    if w.hilly:
+                        ca, sa = math.cos(ang), math.sin(ang)
+                        b.pitch = math.atan(w.slope_at(x, y, ca, sa, b.az, 1.4))
+                        b.roll = math.atan(w.slope_at(x, y, -sa, ca, b.az, 0.8))
+                    b.rest_pose = (x, y, ang)
+                    b.rest_n = 60
                     self.bodies.append(b)
                     self.parked[idx] = b
                     n_new += 1

@@ -298,7 +298,9 @@ class World:
         self._road_surface_cache = {}
         self._rs_last = (None, None)
         self._island_cache = {}
+        self._island_prev = {}
         self._ped_ground_cache = {}
+        self._ped_ground_prev = {}
         self.road_surface_tiles = None
         self.dgrid = None
         self.pg2 = None
@@ -432,6 +434,15 @@ class World:
             hit = cache.get(key)
             if hit is not None:
                 return hit
+            prev = getattr(self, "_island_prev", None)
+            if prev:
+                hit = prev.get(key)
+                if hit is not None:
+                    if len(cache) >= 65536:
+                        self._island_prev = cache
+                        cache = self._island_cache = {}
+                    cache[key] = hit
+                    return hit
         else:
             key = None
         res = False
@@ -447,8 +458,9 @@ class World:
         if not res and not self._asphalt(x, y) and not self.on_zebra(x, y):
             res = self._between_carriageways(x, y)
         if cache is not None:
-            if len(cache) >= 131072:
-                cache.clear()
+            if len(cache) >= 65536:
+                self._island_prev = cache
+                cache = self._island_cache = {}
             cache[key] = res
         return res
 
@@ -491,6 +503,15 @@ class World:
             hit = cache.get(key)
             if hit is not None:
                 return hit
+            prev = getattr(self, "_ped_ground_prev", None)
+            if prev:
+                hit = prev.get(key)
+                if hit is not None:
+                    if len(cache) >= 65536:
+                        self._ped_ground_prev = cache
+                        cache = self._ped_ground_cache = {}
+                    cache[key] = hit
+                    return hit
         else:
             key = None
         if self.crossings.core(x, y):
@@ -512,8 +533,9 @@ class World:
                     kerb = self.kerb(x, y)
                     res = (surface != 3 or zebra or kerb) and (zebra or not self.on_island(x, y))
         if cache is not None:
-            if len(cache) >= 131072:
-                cache.clear()
+            if len(cache) >= 65536:
+                self._ped_ground_prev = cache
+                cache = self._ped_ground_cache = {}
             cache[key] = res
         return res
 
@@ -1642,6 +1664,37 @@ class World:
                 tile = cache[key] = zlib.decompress(data)
             self._rs_last = (key, tile)
         return tile[(iy - ty * 600) * 600 + (ix - tx * 600)]
+
+    def warm_near(self, x, y, radius=320.0):
+        """Pre-warm lazy road-surface, kerb, and wall tiles around (x, y) so first-entry ticks never stall."""
+        if getattr(self, "road_surface_tiles", None):
+            ix0, ix1 = math.floor((x - radius) * 2.0) // 600, math.floor((x + radius) * 2.0) // 600
+            iy0, iy1 = math.floor((y - radius) * 2.0) // 600, math.floor((y + radius) * 2.0) // 600
+            cache = self._road_surface_cache
+            if cache is None:
+                cache = self._road_surface_cache = {}
+            for tx in range(ix0, ix1 + 1):
+                for ty in range(iy0, iy1 + 1):
+                    key = (tx, ty)
+                    if key not in cache:
+                        data = self.road_surface_tiles.get(key)
+                        if data is not None:
+                            cache[key] = zlib.decompress(data)
+        if getattr(self, "_kg", None) is not None:
+            s = self._kg.TILE * 16
+            tx0, tx1 = int((x - radius) // s), int((x + radius) // s)
+            ty0, ty1 = int((y - radius) // s), int((y + radius) // s)
+            for tx in range(tx0, tx1 + 1):
+                for ty in range(ty0, ty1 + 1):
+                    if (tx, ty) not in self._kg.tiles:
+                        self._kg._fill(tx, ty)
+        if isinstance(getattr(self, "cgrid", None), _WallTiles):
+            s = 256.0
+            tx0, tx1 = int((x - radius) // s), int((x + radius) // s)
+            ty0, ty1 = int((y - radius) // s), int((y + radius) // s)
+            for tx in range(tx0, tx1 + 1):
+                for ty in range(ty0, ty1 + 1):
+                    self.cgrid.get((tx * 16, ty * 16))
 
     def _kerb_grid(self):
         recs, boxes = [], []                                    # per edge: its data and bounding box; the 16 m cells fill in lazily (_KerbGrid)

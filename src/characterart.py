@@ -236,9 +236,6 @@ def surface(profile, center, detail, tile, angles):
                                           center_mesh.reshape(-1,3)[faces[:, 2]] - center_mesh.reshape(-1,3)[faces[:, 0]]), axis=1) > 1e-8]
     xyz = center_mesh.reshape(-1, 3)[faces]
     normals = smooth.reshape(-1, 3)[faces]
-    if detail < 2 and not renderer_v2.ENABLED:
-        face_normals = unit(np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0]))
-        normals = np.broadcast_to(face_normals[:, None], xyz.shape)
     uv = np.stack(np.meshgrid((tile%4 + .045 + u*.91)/4, (tile//4 + .045 + (1-v)*.91)/2), axis=-1)
     turn = rotation(*angles)
     return ((xyz.reshape(-1, 3) @ turn.T + center).astype(np.float32),

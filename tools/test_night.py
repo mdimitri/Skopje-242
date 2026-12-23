@@ -143,18 +143,12 @@ def main():
         v, e = sunshadow.sun_at(h)
         if not (math.isfinite(s) and 0.0 <= s <= 0.93 and all(math.isfinite(x) for x in v) and abs(sum(x * x for x in v) - 1) < 1e-6):
             check(False, f"strength/vector sane at {h}")
-        if sunshadow.renderer_v2.ENABLED:
-            check((s > 0.) == (e > 0.), f"sun shadow follows solar elevation at {h:.2f} h")
-        elif gc.dark >= 0.5 and s != 0.0:
-            check(False, f"sun shadow strength {s:.2f} at {h:.2f} h with dark {gc.dark:.2f}")
+        check((s > 0.) == (e > 0.), f"sun shadow follows solar elevation at {h:.2f} h")
     check(sunshadow.strength_at(13.0, 0.0) > 0.8, "sun shadow at noon")
     check(all(sunshadow.strength_at(h, clock.GameClock(h).dark) == 0.0 for h in (21, 22, 23, 0, 1, 2, 3, 4)), "no sun shadow 21:00-04:00")
 
     def unexpected_sun(rec):
-        if sunshadow.renderer_v2.ENABLED:
-            if sunshadow.sun_at(rec["hour"])[1] > 0. or rec.get("moon"):
-                return False
-        elif rec["dark"] < .5:
+        if sunshadow.sun_at(rec["hour"])[1] > 0. or rec.get("moon"):
             return False
         return any(rec.get(k, 0) for k in ("strength","shd","sun_k"))
 

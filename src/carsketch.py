@@ -9,6 +9,7 @@ the vehicle's own length.  Colours are linear.  Pure numpy.
 import json
 import os
 import struct
+import threading
 import time
 import zipfile
 from functools import lru_cache, wraps
@@ -114,6 +115,14 @@ MATERIAL = {"paint": "paint", "glass": "glass", "headlight_lens": "headlight", "
 
 FACTS = {}                      # {(function, vehicle): what a `fact` function measured on the model}
 _MEASURES = []
+_FACT_FALLBACKS = {
+    "axle_spots": (),
+    "indicator_mounts": None,
+    "lamp_positions": (None, None, None, None, None, None),
+    "door": None,
+}
+_ZIPS = {}
+_ZIP_LOCK = threading.Lock()
 
 
 def fact(measure):
@@ -125,6 +134,9 @@ def fact(measure):
     @wraps(measure)
     def known(name):
         if (key, name) not in FACTS:
+            import modelpool
+            if modelpool._EX is not None and key in _FACT_FALLBACKS:
+                return _FACT_FALLBACKS[key]
             FACTS[key, name] = measure(name)
         return FACTS[key, name]
     return known
@@ -175,11 +187,15 @@ def path(name, level="max"):
     return None
 
 
+@lru_cache(maxsize=64)
 def _read(file):
     """(gltf, binary chunk, [(node, x/y/z of its origin, name of the wheel or front-left door it belongs to, or "")])"""
     place, name = file
     if place.endswith(".zip"):
-        with zipfile.ZipFile(place) as z:
+        with _ZIP_LOCK:
+            z = _ZIPS.get(place)
+            if z is None:
+                z = _ZIPS[place] = zipfile.ZipFile(place)
             data = z.read(name)
     else:
         with open(os.path.join(place, name), "rb") as f:
@@ -221,7 +237,7 @@ def _turn(v):
     return np.column_stack((v[:, 2], v[:, 1], -v[:, 0]))
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=64)
 def load(name, file):
     """(body, wheels, normals, door): the first three as carmesh.load gives them; door = whether each body entry is part of the
     driver's door."""

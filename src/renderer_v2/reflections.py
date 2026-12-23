@@ -12,9 +12,10 @@ FACES = (((1,0,0),(0,1,0)),((-1,0,0),(0,1,0)),((0,1,0),(0,0,1)),
 
 
 class Reflections:
-    def __init__(self, make_target):
+    def __init__(self, make_target, make_color_target=None):
         from farview import VS
-        self.target = make_target(960, 860+SIZE*len(HEIGHTS)*PLANES)
+        color_fn = (lambda w, h: make_color_target(w, h, hdr=True)) if make_color_target is not None else make_target
+        self.target = color_fn(960, 860+SIZE*len(HEIGHTS)*PLANES)
         self.pitch = 0.
         self.stage = make_target(960, 160)
         self.program = rl.load_shader_from_memory(VS,shader("probe.frag"))

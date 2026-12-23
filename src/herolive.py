@@ -78,7 +78,7 @@ class HeroLive:
         if k in self.made:
             self.made.move_to_end(k)
         else:
-            self.made[k] = gl3d.ped_visual(arch, tone, frame, 0, tier, with_normals=renderer_v2.ENABLED)
+            self.made[k] = gl3d.ped_visual(arch, tone, frame, 0, tier, with_normals=True)
             while len(self.made) > 96:
                 self.made.popitem(last=False)
         return self.made[k]
@@ -106,7 +106,7 @@ class HeroLive:
         own = C.own_model(arch)
         arrays, grip = self.target(arch, tone, frame, tier)
         pos, uv, rgba = arrays[0].copy(), arrays[1], arrays[2]
-        nrm = arrays[3] if renderer_v2.ENABLED else None
+        nrm = arrays[3]
         busy = bool(tone) or not heromesh.keeps_props(own, frame)
         now = time.perf_counter()
         if standing(frame):
@@ -154,9 +154,8 @@ class HeroLive:
                 if tier not in renderer.ped_textures:
                     renderer.ped_textures[tier] = gl3d.ped_atlas(tier)
                 gl3d.set_texture(model, renderer.ped_textures[tier])
-            if renderer_v2.ENABLED:
-                from renderer_v2.motion import TOPOLOGY
-                TOPOLOGY[model.meshes[0].vaoId] = ('hero', key, len(pos))
+            from renderer_v2.motion import TOPOLOGY
+            TOPOLOGY[model.meshes[0].vaoId] = ('hero', key, len(pos))
             pair = self.meshes[key] = ((pair[0] if pair else []) + [model], 0)
             return model
         models, i = pair
@@ -167,7 +166,6 @@ class HeroLive:
             if data is not None:
                 data = np.ascontiguousarray(data)
                 rl.update_mesh_buffer(mesh, index, rl.ffi.cast("void *", rl.ffi.from_buffer(data)), data.nbytes, 0)
-        if renderer_v2.ENABLED:
-            from renderer_v2.motion import CHANGED
-            CHANGED.add(mesh.vaoId)            # its copy for the sun's shadow is stale
+        from renderer_v2.motion import CHANGED
+        CHANGED.add(mesh.vaoId)            # its copy for the sun's shadow is stale
         return models[i]

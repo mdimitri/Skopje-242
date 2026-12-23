@@ -31,3 +31,22 @@ def buffer(target, size, data=None, usage=0x88E0):
 
 def delete(*handles):
     gl("glDeleteBuffers", None, I, P)(len(handles), (U*len(handles))(*handles))
+
+
+def orphan_mesh_vbo(mesh, index, data, nbytes):
+    """Upload dynamic vertex data with buffer orphaning so the GL driver never stalls on an in-flight draw."""
+    try:
+        vbo = int(mesh.vboId[index])
+        if vbo:
+            bind = gl("glBindBuffer", None, U, U)
+            bufdata = gl("glBufferData", None, U, Z, P, U)
+            bufsub = gl("glBufferSubData", None, U, Z, Z, P)
+            ptr = data.ctypes.data if hasattr(data, "ctypes") else int(data)
+            bind(0x8892, vbo)
+            bufdata(0x8892, nbytes, None, 0x88E0)
+            bufsub(0x8892, 0, nbytes, ptr)
+            bind(0x8892, 0)
+            return True
+    except Exception:
+        pass
+    return False

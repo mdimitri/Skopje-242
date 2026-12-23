@@ -168,6 +168,11 @@ class WorkerFleet:
                 t.grids(fx, fy)
             n = max(1, int(math.ceil(dt / SUB_DT - 1e-6)))
             sdt = dt / n
+            ogrid = {}
+            for pair in obstacles:
+                o, fid = pair
+                if fid not in self.by and not o.exploded:
+                    ogrid.setdefault((int(o.x // 20.0), int(o.y // 20.0)), []).append(o)
             for r in list(self.by.values()):
                 b = r.body
                 b._fid = r.fid
@@ -187,10 +192,13 @@ class WorkerFleet:
                     b.h += b.w * sdt
                     b.w *= math.exp(-2.0 * sdt)
                 b.age += dt
-                for o, fid in obstacles:                    # parked cars, wrecks, other workers' buses: only this bus is moved
-                    if fid in self.by or o.exploded or (o.x - b.x) ** 2 + (o.y - b.y) ** 2 > 400.0 or actors._apart(b, b.az, o, o.az):
-                        continue
-                    actors.collide_bodies(b, o, vehicles.PERF[b.kind][4], vehicles.PERF[o.kind][4], gentle_ai=True)
+                gx, gy = int(b.x // 20.0), int(b.y // 20.0)
+                for ix in (gx - 1, gx, gx + 1):
+                    for iy in (gy - 1, gy, gy + 1):
+                        for o in ogrid.get((ix, iy), ()):      # parked cars, wrecks, other workers' buses: only this bus is moved
+                            if (o.x - b.x) ** 2 + (o.y - b.y) ** 2 > 400.0 or actors._apart(b, b.az, o, o.az):
+                                continue
+                            actors.collide_bodies(b, o, vehicles.PERF[b.kind][4], vehicles.PERF[o.kind][4], gentle_ai=True)
         finally:
             sim.peds.list = saved
             events.extend(("break", None, m) for m in w.mp_out)

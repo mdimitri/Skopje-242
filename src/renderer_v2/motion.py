@@ -61,6 +61,14 @@ class Motion:
         self.vp = vp
         self.parts = {}
 
+    def begin_pass(self):
+        if driver and self.vectors and hasattr(driver, "begin_motion"):
+            driver.begin_motion()
+
+    def end_pass(self):
+        if driver and hasattr(driver, "end_motion"):
+            driver.end_motion()
+
     def draw(self, mesh, material, transform, key, pose):
         vao = mesh.vaoId
         generation = LIVE.setdefault(vao, object())

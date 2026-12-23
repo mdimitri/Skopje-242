@@ -39,6 +39,7 @@ def check_blocks(rt, pos, uv, col):
         cam = rl.Camera3D(rl.Vector3(*eye),rl.Vector3(0,18,0),rl.Vector3(*up),38,rl.CAMERA_PERSPECTIVE)
         images = []
         for dark in (0.,1.):
+            lod.gl3d.weather_frame(rl.Vector3(*eye), 0., 0., dark, 0., hour=22.0 if dark else 12.0)
             rl.set_shader_value(shader, loc, rl.ffi.new("float[4]", [1,1,1,dark]), rl.SHADER_UNIFORM_VEC4)
             rl.begin_texture_mode(rt)
             rl.clear_background(rl.BLACK)
@@ -108,6 +109,7 @@ def main():
                               rl.Vector3(0,0,-1) if eye[2] == 0 else rl.Vector3(0,1,0),38,rl.CAMERA_PERSPECTIVE)
             pair = []
             for dark in (0.0,1.0):
+                lod.gl3d.weather_frame(rl.Vector3(*eye), 0.0, 0.0, dark, 0.0, hour=22.0 if dark else 12.0)
                 for sprite in (False,True):
                     threshold = 0 if sprite else 1e9
                     rl.rl_set_clip_planes(0.5,2600)

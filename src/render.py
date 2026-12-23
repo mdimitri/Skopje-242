@@ -392,7 +392,7 @@ class Renderer:
         if self._ov_model is not None:
             if getattr(self, "_ov_shaders", None) is None:
                 self._ov_shaders = self._ov_model.materials[0].shader, farview.load_shader(ground=True, extended=self.foothills is not None)[0]
-            if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+            if gl3d.SHADOW_TEX is not None:
                 self._ov_model.materials[0].maps[3].texture = gl3d.SHADOW_TEX
             if street and self.foothills is not None:
                 mat = self.foothills.materials[0]
@@ -401,7 +401,7 @@ class Renderer:
                     params = rl.ffi.new("float[4]", [float(self.heli_view), 0., 0., -2.])
                     rl.set_shader_value(mat.shader, rl.get_shader_location(mat.shader, "fade"), params, rl.SHADER_UNIFORM_VEC4)
                     self._ground_heli = self.heli_view
-                if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
+                if gl3d.SHADOW_TEX is not None:
                     mat.maps[3].texture = gl3d.SHADOW_TEX
                 rl.draw_model(self.foothills, V3(0,0,0), 1., WHITE)
                 return
@@ -892,8 +892,12 @@ class Renderer:
         def load():
             key = (startcache.source_key("gl3d"), startcache.source_key("modelpool"), startcache.folder_key(carmesh.DIR, carmesh.ULTRA_DIR, carsketch.DIR, carsketch.PACKS),
                    carmesh.ultra(), gl3d.PROXY_ON, renderer_v2.ACTIVE)
-            return key, startcache.load_arrays(cache_name, key) or {}
-        key, made = loading(load)
+            facts_key = startcache.folder_key(carsketch.DIR, carsketch.PACKS)
+            saved_facts = startcache.load_arrays("carsketch_facts", facts_key)
+            if isinstance(saved_facts, dict):
+                carsketch.FACTS.update(saved_facts)
+            return key, facts_key, startcache.load_arrays(cache_name, key) or {}
+        key, facts_key, made = loading(load)
         asked, specs = specs, [s for s in specs if s not in made]
         for n, spec in enumerate(asked):
             if spec in made:
@@ -921,7 +925,7 @@ class Renderer:
                         elif spec[0] == "wheels":
                             self._wheels(spec[1])
                         elif self._cached_ped(spec[1:]) is None:
-                            self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
+                            self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=True))
                         done += 1
                 before = len(self.mb.jobs)
                 self._collect_models(32, made)                    # 2 ms of uploads at a time: the loading screen keeps its frame rate
@@ -938,11 +942,13 @@ class Renderer:
                 elif spec[0] in ("carhigh", "carlod"):
                     self.car_lod(*spec[1:], spec[0] == "carhigh")
                 elif self._cached_ped(spec[1:]) is None:
-                    self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=renderer_v2.ENABLED))
+                    self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=True))
                 progress(total, total)
             if specs:
                 wanted = {spec: made[spec] for spec in asked if spec in made}
                 threading.Thread(target=startcache.save_arrays, args=(cache_name, key, wanted), daemon=True).start()
+            if carsketch.FACTS:
+                threading.Thread(target=startcache.save_arrays, args=("carsketch_facts", facts_key, dict(carsketch.FACTS)), daemon=True).start()
         finally:
             self.mb.limit = old_lim
 
@@ -986,7 +992,7 @@ class Renderer:
         return m
 
     # Below this projected length, ordinary cars use a single mesh with straight wheels.
-    LOD_PX = ((130. if os.path.isdir(carsketch.DIR) else 196.) if renderer_v2.ENABLED else 245. / 3.) if carmesh.ultra() else 245.
+    LOD_PX = (130. if os.path.isdir(carsketch.DIR) else 196.) if carmesh.ultra() else 245.
     HIGH_PX = LOD_PX * 0.45               # and below this one the "medium" mesh takes over from the "high" one
 
     def car_lod(self, kind, color, high=False):
@@ -1027,11 +1033,10 @@ class Renderer:
         arrays, grip = data
         model = gl3d.make_model(*arrays)
         tier = key[-1]
-        if renderer_v2.ENABLED:
-            from renderer_v2.motion import TOPOLOGY
-            import zlib
-            TOPOLOGY[model.meshes[0].vaoId] = (key[:2], key[3:], len(arrays[0]),
-                                              zlib.crc32(np.ascontiguousarray(arrays[1])))
+        from renderer_v2.motion import TOPOLOGY
+        import zlib
+        TOPOLOGY[model.meshes[0].vaoId] = (key[:2], key[3:], len(arrays[0]),
+                                          zlib.crc32(np.ascontiguousarray(arrays[1])))
         gl3d.object_detail(model, "character" if tier > 1 else "cloth", key[0] + key[1] * 3)
         visual = model, grip, key[2]
         if tier > 1 and key[0] >= 100 and characterart.own_model(key[0]):
@@ -1088,10 +1093,10 @@ class Renderer:
         job = ("ped",) + key
         # a hero takes 1-2 ms, so its exact pose is built at once: in a worker it came late and the hero slid along standing
         if arch < 100 and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
-                                     or (renderer_v2.ENABLED and modelpool._EX is not None and job not in self.mb.failed)):
+                                     or (modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
-        return self._upload_ped(key, gl3d.ped_visual(*key, with_normals=renderer_v2.ENABLED))
+        return self._upload_ped(key, gl3d.ped_visual(*key, with_normals=True))
 
     def close_ped_models(self):
         for model, _, _ in (*self.ped_models.values(), *self.ped_variants.values()):
@@ -1256,7 +1261,7 @@ class Renderer:
         if not q:
             return
         uploaded, t0 = 0, time.perf_counter()
-        budget = .0008 if renderer_v2.ENABLED and limit == 4 else .002
+        budget = .0008 if limit == 4 else .002
         while q and (limit is None or uploaded < limit and time.perf_counter() - t0 < budget):
             key, arrs = q.popitem(last=False)
             kind, k = key[0], key[1:]
@@ -1344,7 +1349,7 @@ class Renderer:
         self._sh_r2 = r * r
         rl.begin_mode_3d(cam)
         try:
-            if renderer_v2.ENABLED and not mirror:
+            if not mirror:
                 projection = rl.rl_get_matrix_projection()
                 self.view_projection = rl.matrix_multiply(rl.rl_get_matrix_modelview(), projection)
                 if getattr(self, "motion", None) is not None:
@@ -1407,7 +1412,7 @@ class Renderer:
                 from lightmap import window_fraction
                 city_tint = sunshadow.sun_city_tint(sim.clock.hour, sim.clock.dark)
                 # Distant sprites capture peak occupancy. Scale their combined glow without recapturing.
-                far_dark = sim.clock.dark if renderer_v2.ENABLED else min(sim.clock.dark, 1 / 1.4) * window_fraction(sim.clock.hour) / .68
+                far_dark = sim.clock.dark
                 self.drawn_far = self.farview.draw(rl, fk, {k for k, _e in visible}, fr, self.view_far - 20,
                                                  cam=cam, dark=far_dark,
                                                  sprite_distance=self.far_sprite, city_tint=city_tint,
@@ -1448,13 +1453,26 @@ class Renderer:
                                 lst.append(m)
                     nm += 1
                     e[1] = st_frame
-                # Material-sorted submission minimizes OpenGL shader & texture state switches
-                for lst in by_mat.values():
-                    for m in lst:
-                        if m.meshCount == 1:
-                            draw_mesh(m.meshes[0], m.materials[0], ident)
+                # Material-sorted front-to-back submission minimizes state switches and maximizes Early-Z
+                drv = bind_graphics(RL)
+                if drv and hasattr(drv, "meshes"):
+                    for lst in by_mat.values():
+                        single = [m for m in lst if m.meshCount == 1]
+                        if len(single) == len(lst):
+                            drv.meshes(lst, ident)
                         else:
-                            draw_model(m, ZERO, 1.0, WHITE)
+                            for m in lst:
+                                if m.meshCount == 1:
+                                    draw_mesh(m.meshes[0], m.materials[0], ident)
+                                else:
+                                    draw_model(m, ZERO, 1.0, WHITE)
+                else:
+                    for lst in by_mat.values():
+                        for m in lst:
+                            if m.meshCount == 1:
+                                draw_mesh(m.meshes[0], m.materials[0], ident)
+                            else:
+                                draw_model(m, ZERO, 1.0, WHITE)
                 if transitions:
                     now = time.perf_counter()
                     for (start, previous), current in transitions:
@@ -1548,8 +1566,13 @@ class Renderer:
             return []
         B = self._vm_bb
         ok = (B[:, 2] >= rect[0]) & (B[:, 0] <= rect[2]) & (B[:, 3] >= rect[1]) & (B[:, 1] <= rect[3]) & fr.spheres(self._vm_s)
+        idx = np.flatnonzero(ok)
+        if len(idx) > 1:
+            S = self._vm_s[idx]
+            d2 = (S[:, 0] - fr.p[0]) ** 2 + (S[:, 2] - fr.p[2]) ** 2
+            idx = idx[np.argsort(d2)]
         me = st.meshes
-        return [(keys[i], me[keys[i]]) for i in np.flatnonzero(ok)]
+        return [(keys[i], me[keys[i]]) for i in idx]
 
     def _decals(self, rect):
         """Skid marks, blood and scorch as flat quads just above the 3D road surface (cached VBO for skid lines)."""
@@ -1577,15 +1600,15 @@ class Renderer:
                 for d in dlst:
                     if d[0] == "l":
                         _, x1, z1, x2, z2, hw, col = d
-                        did = id(d)
-                        geom = dy_cache.get(did)
+                        dkey_l = (round(x1, 2), round(z1, 2), round(x2, 2), round(z2, 2), round(hw, 3))
+                        geom = dy_cache.get(dkey_l)
                         if geom is None:
                             dx, dz = x2 - x1, z2 - z1
                             l = math.hypot(dx, dz) or 1.0
                             nx, nz = -dz / l * hw, dx / l * hw
                             c8 = (x1 + nx, z1 + nz, x2 + nx, z2 + nz, x2 - nx, z2 - nz, x1 - nx, z1 - nz)
                             yc = [w.ground_y(c8[k], c8[k + 1]) for k in (0, 2, 4, 6)]       # each corner on its own ground height: one level quad cut through sloped asphalt
-                            geom = dy_cache[did] = c8 + tuple(v + 0.03 for v in yc)
+                            geom = dy_cache[dkey_l] = c8 + tuple(v + 0.03 for v in yc)
                         lines.append((geom, col))
                     else:
                         blobs.append(d)
@@ -1624,8 +1647,11 @@ class Renderer:
                 mesh = self._dec_model.meshes[0]
                 mesh.vertexCount = nl * 6
                 mesh.triangleCount = nl * 2
-                RL.UpdateMeshBuffer(mesh, 0, RL.ffi.from_buffer(self._dec_pos), nl * 6 * 12, 0)
-                RL.UpdateMeshBuffer(mesh, 3, RL.ffi.from_buffer(self._dec_col), nl * 6 * 4, 0)
+                from renderer_v2.native import orphan_mesh_vbo
+                if not orphan_mesh_vbo(mesh, 0, self._dec_pos, nl * 6 * 12):
+                    RL.UpdateMeshBuffer(mesh, 0, RL.ffi.from_buffer(self._dec_pos), nl * 6 * 12, 0)
+                if not orphan_mesh_vbo(mesh, 3, self._dec_col, nl * 6 * 4):
+                    RL.UpdateMeshBuffer(mesh, 3, RL.ffi.from_buffer(self._dec_col), nl * 6 * 4, 0)
         nl = getattr(self, "_dec_nl", 0)
         blobs = getattr(self, "_dec_blobs", ())
         if not nl and not blobs:
@@ -1640,10 +1666,10 @@ class Renderer:
             RL.rlBegin(RL.RL_QUADS)
             for d in blobs:
                 _, x, z, r, col = d
-                did = id(d)
-                y = dy_cache.get(did)
+                dkey_b = (round(x, 2), round(z, 2))
+                y = dy_cache.get(dkey_b)
                 if y is None:
-                    y = dy_cache[did] = w.ground_y(x, z) + 0.035
+                    y = dy_cache[dkey_b] = w.ground_y(x, z) + 0.035
                 hs = int(x * 31.7 + z * 17.3) & 0xFFFF
                 for k in range(3):                   # main pool plus two smaller lobes, offset and turned by the position
                     a = (hs * 0.37 + k * 2.1) % 6.283
@@ -1997,7 +2023,7 @@ class Renderer:
                 if abs(dx_ * fux + dy_ * fuy + dz_ * fuz) - zc_ * ftv > fkv:
                     continue
             cm_ = car_models.get((c.kind, c.color))
-            if cm_ is not None and len(car_models) > 900:
+            if cm_ is not None and len(car_models) > int(self._CAR_CACHE_MAX * 0.75):
                 car_models.move_to_end((c.kind, c.color))
             cars.append((cx_, cy_, c.h, cm_, WHITE, cgz, c.pitch, c.roll, c.kind, c.str, c.color, id(c), c.v, False))
             if c.indicator:
@@ -2032,7 +2058,7 @@ class Renderer:
             fd_ = getattr(b, "fade", 1.0)
             if fd_ < 1.0:                                  # a wreck / finished crew truck fading away
                 tint = rl.Color(tint.r, tint.g, tint.b, max(0, int(255 * fd_)))
-            if (renderer_v2.ENABLED and b.empty and b.model is None and not b.dirty and not b.dents
+            if (b.empty and b.model is None and not b.dirty and not b.dents
                     and not b.exploded and b.door <= .01 and b.color >= 0 and not b.player_car):
                 m = car_models.get((b.kind, b.color))
             else:
@@ -2329,10 +2355,17 @@ class Renderer:
             self._audit3d(cars, trailers, peds)
         if not is_mirror:
             self.footprints = sh                                     # what can stand in the player's headlights (Night._beam_occluders)
-        if self.shadows and not is_mirror:
+        if self.shadows and not is_mirror and gl3d._sun_state.get("farRadius", 0.0) <= 0.0:
             self._shadow_batch(sh, dark)
-        self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
-        self._draw_ped_models(peds, hero_shadow)
+        motion_obj = None if is_mirror else getattr(self, "motion", None)
+        if motion_obj is not None:
+            motion_obj.begin_pass()
+        try:
+            self._draw_vehicle_models(sim, cars, trailers, indicators, bus_bends, doors)
+            self._draw_ped_models(peds, hero_shadow)
+        finally:
+            if motion_obj is not None:
+                motion_obj.end_pass()
         for player in (sim.mp_view or {}).get("players", ()):
             x, y = player["x"], player["y"]
             if self._in(x, y, rect):
@@ -2543,7 +2576,7 @@ class Renderer:
             lod_fpx = fr.lod_fpx
             lod_px2, high_px2 = self.LOD_PX * self.LOD_PX, self.HIGH_PX * self.HIGH_PX
         batch = None
-        if renderer_v2.ENABLED and has_fr and not is_mirror and getattr(self, "motion", None) and gl3d._gloss.get("batch", -1) >= 0:
+        if has_fr and not is_mirror and getattr(self, "motion", None) and gl3d._gloss.get("batch", -1) >= 0:
             from renderer_v2.traffic_batch import TrafficBatch, paint
             batch = TrafficBatch(self.motion)
         car_lods_get, car_highs_get = self.car_lods.get, self.car_highs.get
@@ -2581,9 +2614,9 @@ class Renderer:
                     ml = lods_get((kind, col))
                     if ml is None:
                         ml = self.car_lod(kind, col, high)
-                    elif high and len(self.car_highs) > 400:
+                    elif high and len(self.car_highs) > int(self._CAR_CACHE_MAX * 0.75):
                         self.car_highs.move_to_end((kind, col))
-                    elif not high and len(self.car_lods) > 900:
+                    elif not high and len(self.car_lods) > int(self._CAR_CACHE_MAX * 0.75):
                         self.car_lods.move_to_end((kind, col))
                     if ml is None:                       # the neighbouring level until this one is made, else the shared body
                         ml = (car_lods_get if high else car_highs_get)((kind, col))
@@ -2607,7 +2640,7 @@ class Renderer:
                 rt_ = actors._bld_top(self.w, x, z)
                 if rt_ is not None and rt_ <= gy + 0.7:
                     hf_ = max(hf_, rt_)
-            if ckey == self._shadow_car:
+            if ckey == self._shadow_car and gl3d._sun_state.get("farRadius", 0.0) <= 0.0:
                 self._proj_shadow(m, M, hf_ if hf_ is not None else gy, int(75 * tint.a / 255))
             rear_basis = M
             if kind == artic_bus:
@@ -2635,7 +2668,7 @@ class Renderer:
             # Until the colour-specific mesh is uploaded, the resident body
             # still needs the assigned paint, including on indicator frames.
             pending = None
-            if (renderer_v2.ENABLED and col is not None and col > 0
+            if (col is not None and col > 0
                     and any(m is shared for shared in (self.car_models.get((kind, 0)), car_lods_get((kind, 0)), car_highs_get((kind, 0))))):
                 pending = gl3d.pending_paint(m, kind, col)
             if empty:
@@ -2649,10 +2682,14 @@ class Renderer:
                     else:
                         draw_mesh(m.meshes[0], m.materials[0], M)
                 else:
+                    if getattr(self, "motion", None) is not None:
+                        self.motion.end_pass()
                     old = _keep(m.transform)
                     m.transform = M                                  # tilt with the slope: roll, pitch, heading, then move
                     rl.draw_model(m, ZERO, 1.0, tint)
                     m.transform = old[0]
+                    if not is_mirror and getattr(self, "motion", None) is not None:
+                        self.motion.begin_pass()
             finally:
                 if empty:
                     specular.a = alpha
@@ -2726,9 +2763,13 @@ class Renderer:
                     else:
                         base = M_w
                     wheel(am_, _wheel_mat(base, sp_ * wr / max(0.1, rr_), 0.0, ax_, rr_, 0.0), tint)
+        if getattr(self, "motion", None) is not None:
+            self.motion.end_pass()
         if batch:
             batch.flush()
         wheels.flush()
+        if not is_mirror and getattr(self, "motion", None) is not None:
+            self.motion.begin_pass()
         self._indicator_blinks = this_blink
         self._draw_glows(cam, indicator_glows)
         for b, gy in doors:                                  # carjack: the driver's door swung out on its hinge
@@ -2770,7 +2811,7 @@ class Renderer:
             if pm is not None:
                 lean = ex[0] if ex else 0.0
                 M = rigid_mat(x, y, z, h, lean, 0.0)
-                if ped is hero_shadow and frame != 2 and not (renderer_v2.ENABLED and gl3d._sun_state.get('farRadius', 0.) > 0.):
+                if ped is hero_shadow and frame != 2 and gl3d._sun_state.get('farRadius', 0.) <= 0.:
                     self._proj_shadow(pm, M, ex[1], 120)
                 if pm.meshCount == 1:
                     if not is_mirror and len(ex)>6 and getattr(self, "motion", None) is not None:
@@ -2789,12 +2830,16 @@ class Renderer:
                     c, s = math.cos(h), math.sin(h)
                     hx, hy, hz = x + c * hand[0] - s * hand[2], y + hand[1], z + s * hand[0] + c * hand[2]
                     self._hose_hands[ex[3]] = (hx, hy, hz)
+                    if getattr(self, "motion", None) is not None:
+                        self.motion.end_pass()
                     rl.draw_cylinder_ex(V3(hx - c * 0.11, hy, hz - s * 0.11),
                                         V3(hx + c * 0.24, hy - 0.025, hz + s * 0.24),
                                         0.044, 0.029, 8, rl.Color(44, 49, 53, 255))
                     rl.draw_cylinder_ex(V3(hx + c * 0.10, hy - 0.018, hz + s * 0.10),
                                         V3(hx + c * 0.24, hy - 0.025, hz + s * 0.24),
                                         0.030, 0.020, 8, rl.Color(207, 165, 72, 255))
+                    if not is_mirror and getattr(self, "motion", None) is not None:
+                        self.motion.begin_pass()
                 if len(ex) > 4 and ex[4] >= 0:
                     umbs = gl3d.umbrella_models()
                     um = umbs[ex[4] % len(umbs)]
@@ -2819,7 +2864,7 @@ class Renderer:
                     self._carried(ex[5], x, y, z, h, grip, ex[2] is not None, len(ex) > 4 and ex[4] >= 0)
 
 
-if renderer_v2.ENABLED and bind_graphics(RL):
+if bind_graphics(RL):
     kernels.install_render(sys.modules[__name__])
 
 

@@ -419,6 +419,23 @@ def _voicelab():
     return _VL[0]
 
 
+def _vl_analyse_job(x):
+    vl = _voicelab()
+    return vl.analyse(x, 22050) if vl is not None else None
+
+
+def _vl_transform_job(x, who, prof, an):
+    vl = _voicelab()
+    if vl is None:
+        return None
+    y = vl.transform(x, vl.params_for(who, prof), 22050, an)
+    return (y * prof["vol"] * 32767).astype(np.int16)
+
+
+def _synth_job(text, f0, sp, fm):
+    return synth(text, f0, sp, fm)
+
+
 class SpeechWorker:
     """Synthesises on a background thread; the main thread polls for finished clips -> (key, pcm int16, sample rate)."""
 
@@ -433,7 +450,7 @@ class SpeechWorker:
         self.engine = 1                # 0 formant, 1 Suze (falls back to the formant voice when Suze is missing)
         self.neural = SuzeVoice()
         self.go = threading.Event()    # set when the game is up: the voice engine's imports would only slow the loading down
-        self.th = threading.Thread(target=self._run, daemon=True)
+        self.th = threading.Thread(target=self._run, name="speech-worker", daemon=True)
         self.th.start()
 
     def set_engine(self, e):
@@ -499,11 +516,16 @@ class SpeechWorker:
                     if res is None and eff:
                         res = self.neural.synth(text, who, self.speed)
                 if res is None:
-                    if clear:
-                        res = (synth(text, 155.0, 1.05 * self.speed, 1.0), SR)
-                    else:
-                        f0, sp, fm = voice_for(who)
-                        res = (synth(text, f0, sp * self.speed, fm), SR)
+                    f0_, sp_, fm_ = (155.0, 1.05 * self.speed, 1.0) if clear else (*voice_for(who)[:1], voice_for(who)[1] * self.speed, voice_for(who)[2])
+                    try:
+                        import modelpool
+                        if modelpool._EX is not None:
+                            pcm = modelpool.call(_synth_job, text, f0_, sp_, fm_)
+                        else:
+                            pcm = synth(text, f0_, sp_, fm_)
+                    except Exception:
+                        pcm = synth(text, f0_, sp_, fm_)
+                    res = (pcm, SR)
                 self.cache[(key, eff, clear)] = res
                 if len(self.cache) > 120:
                     self.cache.pop(next(iter(self.cache)))
@@ -514,18 +536,32 @@ class SpeechWorker:
     def _coloured(self, text, who):
         """Suze -> voicelab (this speaker's own formants / pitch / texture).  None -> caller uses the plain path."""
         vl = _voicelab()
+        if vl is None:
+            return None
+        try:
+            import modelpool
+            use_mp = modelpool._EX is not None
+        except Exception:
+            use_mp = False
         try:
             ck = (text, self.speed)
             if ck not in self._an:
                 x = self.neural.synth_raw(text, self.speed)
                 if x is None:
                     return None
-                self._an[ck] = (x, vl.analyse(x, 22050))
+                an = modelpool.call(_vl_analyse_job, x) if use_mp else vl.analyse(x, 22050)
+                if an is None:
+                    return None
+                self._an[ck] = (x, an)
                 if len(self._an) > 16:
                     self._an.pop(next(iter(self._an)))
             x, an = self._an[ck]
-            y = vl.transform(x, vl.params_for(who, profile(who)), 22050, an)
-            return (y * profile(who)["vol"] * 32767).astype(np.int16), 22050
+            prof = profile(who)
+            if use_mp:
+                pcm = modelpool.call(_vl_transform_job, x, who, prof, an)
+                return (pcm, 22050) if pcm is not None else None
+            y = vl.transform(x, vl.params_for(who, prof), 22050, an)
+            return (y * prof["vol"] * 32767).astype(np.int16), 22050
         except Exception:  # noqa: BLE001 - never fatal: plain Suze takes over
             return None
 

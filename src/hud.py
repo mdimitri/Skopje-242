@@ -15,7 +15,6 @@ _LABEL_GRID_CACHE = {"key": None, "grid": None, "lands": None}
 
 import slang
 import maplegend
-import renderer_v2
 import hudkit as hk
 import wantedhud
 import weaponart
@@ -673,19 +672,14 @@ class Hud:
         t, s = self.banner
         if s > 0:
             a = min(1.0, s / 0.5)
-            bs = max(12, min(22, int(sh * 0.025))) if on_dash else 30
-            limit = int(sw * 0.44) - 56 if on_dash else sw - 120
-            if renderer_v2.ENABLED and not on_dash:
-                bs = max(16, min(30, round(sh * 0.03)))
-                limit = int(sw * 0.50) - 56
+            bs = max(12, min(22, int(sh * 0.025))) if on_dash else max(16, min(30, round(sh * 0.03)))
+            limit = int(sw * 0.44) - 56 if on_dash else int(sw * 0.50) - 56
             wpx = font.measure_text(t, bs, True)
             if wpx > limit:                                       # long (radio track) titles: shrink, then cut
-                bs = max(11 if on_dash else (15 if renderer_v2.ENABLED else 20), int(bs * limit / wpx))
+                bs = max(11 if on_dash else 15, int(bs * limit / wpx))
                 t = font.fit(t, bs, limit, True)
                 wpx = font.measure_text(t, bs, True)
-            by = sh - bs - 17 if on_dash else int(sh * 0.18)
-            if renderer_v2.ENABLED and not on_dash:
-                by = max(46, int(sh * 0.075))
+            by = sh - bs - 17 if on_dash else max(46, int(sh * 0.075))
             bx = notice_x - wpx // 2
             hk.panel(bx - 28, by - 10, wpx + 56, bs + 22, a, 0.5)
             ac = hk.GOLD

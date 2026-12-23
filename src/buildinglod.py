@@ -15,13 +15,20 @@ import raylib as RL
 
 import gl3d
 import renderer_v2
-from lightmap import WIN_VS, WIN_FS, SKIP_MATS, BUILDING_WIN_R
+from lightmap import SKIP_MATS, BUILDING_WIN_R
+
+WIN_VS = """#version 330
+in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
+uniform mat4 mvp;
+out vec2 fragTexCoord; out vec3 wp;
+void main(){ fragTexCoord = vertexTexCoord; wp = vertexPosition;
+             gl_Position = mvp * vec4(vertexPosition, 1.0); gl_Position.z -= 0.0003 * gl_Position.w; }"""
 
 _ORIG_DRAW_MODEL = rl.draw_model
 
 SIZE = 64
 GROUP = 16
-MAX_GROUPS = 256
+MAX_GROUPS = 128            # LRU-evicts off-screen chunks; keeps distant atlas VRAM bounded
 PACE = 10                                    # rest this many times as long as the last pictures took: at most ~9 % of the time
 SPRITE_DISTANCE = 1200.0
 CAPTURE_SCALE = 4.0 / 3.0                    # eight transparent border pixels protect each face's mip levels
@@ -176,11 +183,18 @@ def oriented_box(parts, lo, hi):
     points = [arrays[0][:, ::2] for _, arrays in parts if len(arrays[0])]
     if not points:
         return lo, hi, 0.
-    # A line has the same convex hull as its vertices. Avoid constructing a
-    # separate GEOS point for every repeated corner of the triangle soup.
+    # Quantize and deduplicate XZ vertices on a 0.25 m grid before building the
+    # hull so dense Ultra triangle soups take <0.05 ms instead of 3-6 ms under the GIL.
     vertices = np.concatenate(points)
     if len(vertices) < 3:
         return lo, hi, 0.
+    if len(vertices) > 64:
+        q = np.rint(vertices * 4.0).astype(np.int32)
+        packed = (q[:, 0].astype(np.int64) << 32) | (q[:, 1].astype(np.int64) & 0xFFFFFFFF)
+        _, idx = np.unique(packed, return_index=True)
+        vertices = vertices[idx]
+        if len(vertices) < 3:
+            return lo, hi, 0.
     hull = LineString(vertices).convex_hull
     if hull.geom_type != "Polygon":
         return lo, hi, 0.
@@ -237,11 +251,7 @@ class Captures:
         self.tile = rl.load_render_texture(SIZE * len(VIEWS), SIZE)      # one building, its faces side by side
         self.shader = rl.load_shader_from_memory(VS, FS)
         gl3d._sun_register(self.shader)
-        # Unlike the additive runtime pass, black non-window fragments must write
-        # depth here so roofs and frames occlude windows on the opposite wall.
-        win_fs = WIN_FS.replace("discard;", "{ finalColor=vec4(0.0,0.0,0.0,1.0); return; }")
-        if renderer_v2.ENABLED:
-            win_fs = "#version 330\n" + renderer_v2.shader("surface.glsl") + "uniform sampler2D texture0;\n" + renderer_v2.shader("opening.glsl") + """
+        win_fs = "#version 330\n" + renderer_v2.shader("surface.glsl") + "uniform sampler2D texture0;\n" + renderer_v2.shader("opening.glsl") + """
 in vec2 fragTexCoord; in vec3 wp;
 uniform float wglow;
 out vec4 finalColor;
@@ -279,15 +289,11 @@ void main(){
             rl.set_texture_wrap(rt.texture, rl.TEXTURE_WRAP_CLAMP)
         bounds = tuple(rl.ffi.new("float[]", [value for record in records for value in record[index]])
                        for index in (0, 1))
-        center = tuple((a + b) * 0.5 for a, b in zip(records[0][0], records[0][1]))
-        if renderer_v2.ENABLED:
-            low = np.min([r[0] for r in records], axis=0)
-            high = np.max([r[1] for r in records], axis=0)
-            center = tuple(((low+high)*.5).tolist())
-            radius = float(np.linalg.norm(high-low)*.5)
-            extent = max(math.dist(r[0], r[1]) for r in records)
-        else:
-            radius = extent = 0.
+        low = np.min([r[0] for r in records], axis=0)
+        high = np.max([r[1] for r in records], axis=0)
+        center = tuple(((low + high) * .5).tolist())
+        radius = float(np.linalg.norm(high - low) * .5)
+        extent = max(math.dist(r[0], r[1]) for r in records)
         return {"radius": radius, "extent": extent, "records": records, "atlases": atlases, "done": 0, "models": [],
                 "bounds": bounds, "boxes": [], "center": center}
 
@@ -305,9 +311,43 @@ void main(){
             out.append((mat, arrays))
         return out, oriented_box(out, *record[:2])
 
+    def _finalize(self, key, group, deadline):
+        mip_idx = group.get("mip_done", 0)
+        while mip_idx < len(group["atlases"]):
+            rt = group["atlases"][mip_idx]
+            rl.gen_texture_mipmaps(rt.texture)
+            rl.set_texture_filter(rt.texture, rl.TEXTURE_FILTER_TRILINEAR)
+            mip_idx += 1
+            group["mip_done"] = mip_idx
+            if mip_idx < len(group["atlases"]) and time.perf_counter() >= deadline:
+                return True
+        group.pop("mip_done", None)
+        for sprite in (False, True):
+            pos, uv = [], []
+            for i, (low, high, angle) in enumerate(group["boxes"]):
+                p = [(x,y,0) for x,y in ((-1,-1),(1,-1),(1,1),(-1,-1),(1,1),(-1,1))] if sprite else prism_vertices(low,high)
+                pos.extend(p)
+                uv.extend([(i,angle)]*len(p))
+            m = gl3d.make_model(pos, uv, np.full((len(pos),4),255,np.uint8))
+            m.materials[0].shader = self.shader
+            gl3d.set_texture(m, group["atlases"][0].texture)
+            if gl3d.SHADOW_TEX is not None:
+                m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
+            m.materials[0].maps[1].texture = group["atlases"][1].texture
+            group["models"].append(m)
+        # Populate fast chunk lookup once every group for this chunk has models
+        records = self._lod_map.get(key)
+        if records:
+            gs = [self.groups.get((key, s)) for s in range(0, len(records), GROUP)]
+            if all(g is not None and g["models"] for g in gs):
+                self._chunk_groups[key] = tuple(gs)
+        return True
+
     def _capture(self, key, group, deadline):
         """One step of the group's next building: upload its triangles, or draw its pictures. False while they are still being read."""
         row = group["done"]
+        if row >= len(group["records"]):
+            return self._finalize(key, group, deadline)
         models = group.get("cur")
         if models is None:
             job = group.get("job")
@@ -328,7 +368,7 @@ void main(){
         if "uploads" in group:
             while group["uploads"]:
                 mat, arrays = group["uploads"][-1]
-                if renderer_v2.ENABLED and os.name == "nt" and len(arrays[0]) >= 65536:
+                if os.name == "nt" and len(arrays[0]) >= 16384:
                     from renderer_v2.upload import Upload
                     if "upload" not in group:
                         group["upload"] = Upload(arrays)
@@ -382,7 +422,7 @@ void main(){
                 if night:
                     material.shader = self._saved_sh[0]
             rl.end_mode_3d()
-            if renderer_v2.ENABLED and time.perf_counter() >= deadline:
+            if time.perf_counter() >= deadline:
                 break
         rl.end_texture_mode()
         # Copy only completed faces before another group reuses the scratch target.
@@ -404,28 +444,7 @@ void main(){
         group["cur"] = None
         group["done"] += 1
         if group["done"] == len(group["records"]):
-            for rt in group["atlases"]:
-                rl.gen_texture_mipmaps(rt.texture)
-                rl.set_texture_filter(rt.texture,rl.TEXTURE_FILTER_TRILINEAR)
-            for sprite in (False, True):
-                pos, uv = [], []
-                for i, (low, high, angle) in enumerate(group["boxes"]):
-                    p = [(x,y,0) for x,y in ((-1,-1),(1,-1),(1,1),(-1,-1),(1,1),(-1,1))] if sprite else prism_vertices(low,high)
-                    pos.extend(p)
-                    uv.extend([(i,angle)]*len(p))
-                m = gl3d.make_model(pos, uv, np.full((len(pos),4),255,np.uint8))
-                m.materials[0].shader = self.shader
-                gl3d.set_texture(m, group["atlases"][0].texture)
-                if renderer_v2.ENABLED and gl3d.SHADOW_TEX is not None:
-                    m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
-                m.materials[0].maps[1].texture = group["atlases"][1].texture
-                group["models"].append(m)
-            # Populate fast chunk lookup once every group for this chunk has models
-            records = self._lod_map.get(key)
-            if records:
-                gs = [self.groups.get((key, s)) for s in range(0, len(records), GROUP)]
-                if all(g is not None and g["models"] for g in gs):
-                    self._chunk_groups[key] = tuple(gs)
+            return self._finalize(key, group, deadline)
         return True
 
     def prepare(self, keys, budget_ms=0.8):
@@ -464,7 +483,7 @@ void main(){
                         break
                 now = time.perf_counter()
                 if waiting >= 3 or now >= deadline:
-                    self.next_capture = now + max(0.028 if renderer_v2.ENABLED else 0., PACE * (now - t0))
+                    self.next_capture = now + max(0.028, PACE * (now - t0))
                     return
         if idle:
             self.next_capture = t0 + 0.40
@@ -530,7 +549,7 @@ void main(){
             lo_b, hi_b = g["bounds"]
             cx, cy, cz = g["center"]
             d2 = (cx-ex)**2 + (cy-ey)**2 + (cz-ez)**2
-            if fr is not None and renderer_v2.ENABLED:
+            if fr is not None:
                 if not fr.sphere(cx, cy, cz, g["radius"]):
                     continue
                 # A large building's bounding card can waste more fragments than its prism.

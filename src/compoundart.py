@@ -411,13 +411,16 @@ def emblem_image(army, service=None):
     return im
 
 
-def to_texture(im):
+def to_texture(im, mipmaps=True):
     arr = np.asarray(im.convert("RGBA"), np.uint8)
     rgba = np.ascontiguousarray(arr)
     img = rl.Image(rl.ffi.from_buffer(rgba), arr.shape[1], arr.shape[0], 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     t = rl.load_texture_from_image(img)
-    rl.gen_texture_mipmaps(t)
-    rl.set_texture_filter(t, rl.TEXTURE_FILTER_TRILINEAR)
+    if mipmaps:
+        rl.gen_texture_mipmaps(t)
+        rl.set_texture_filter(t, rl.TEXTURE_FILTER_TRILINEAR)
+    else:
+        rl.set_texture_filter(t, rl.TEXTURE_FILTER_BILINEAR)
     rl.set_texture_wrap(t, rl.TEXTURE_WRAP_CLAMP)
     return t, rgba
 
@@ -465,13 +468,36 @@ class Art:
         self.tex = {}
         self.bunker = None
         self.keep = []
+        self._sign_jobs = {}
+        self._sign_ex = None
+        self._sign_frame = -1
 
     def _sign(self, c):
-        t = self.tex.get(id(c))
-        if t is None:
-            t, buf = to_texture(sign_image(c))
-            self.keep.append(buf)
-            self.tex[id(c)] = t
+        cid = id(c)
+        t = self.tex.get(cid)
+        if t is not None:
+            return t
+        job = self._sign_jobs.get(cid)
+        if job is None:
+            if self._sign_ex is None:
+                from concurrent.futures import ThreadPoolExecutor
+                self._sign_ex = ThreadPoolExecutor(1, "compound-sign")
+            self._sign_jobs[cid] = self._sign_ex.submit(lambda c_=c: np.ascontiguousarray(np.asarray(sign_image(c_).convert("RGBA"), np.uint8)))
+            return None
+        if not job.done():
+            return None
+        frame = getattr(self, "_draw_frame", 0)
+        if self._sign_frame == frame:
+            return None
+        self._sign_frame = frame
+        del self._sign_jobs[cid]
+        arr = job.result()
+        img = rl.Image(rl.ffi.from_buffer(arr), arr.shape[1], arr.shape[0], 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+        t = rl.load_texture_from_image(img)
+        rl.set_texture_filter(t, rl.TEXTURE_FILTER_BILINEAR)
+        rl.set_texture_wrap(t, rl.TEXTURE_WRAP_CLAMP)
+        self.keep.append(arr)
+        self.tex[cid] = t
         return t
 
     def _emb(self, c):
@@ -479,7 +505,7 @@ class Art:
         key = ("emb", c.kind, service)
         t = self.tex.get(key)
         if t is None:
-            t, buf = to_texture(emblem_image(c.kind == "army", service))
+            t, buf = to_texture(emblem_image(c.kind == "army", service), mipmaps=False)
             self.keep.append(buf)
             self.tex[key] = t
         return t
@@ -501,9 +527,20 @@ class Art:
                 progress(i / near)
             else:
                 self._bg_ready[id(c)] = (c.ver, pieces)
+        # Pre-upload the small static emblem set outside any 3D render pass so _emb never flushes an active FBO.
+        seen_emb = set()
+        for c in ordered:
+            service = c.service if c.kind == "public" else None
+            key = ("emb", c.kind, service)
+            if key not in seen_emb and key not in self.tex:
+                seen_emb.add(key)
+                t, buf = to_texture(emblem_image(c.kind == "army", service), mipmaps=True)
+                self.keep.append(buf)
+                self.tex[key] = t
 
     def draw(self, cmp, sim, w, inr, fx, fy, rect=None):
         """inr(x, y, pad) -> on screen."""
+        self._draw_frame = getattr(self, "_draw_frame", 0) + 1
         rx0 = ry0 = rx1 = ry1 = 0.0
         has_rect = rect is not None
         if has_rect:
@@ -545,13 +582,14 @@ class Art:
                                 continue
                         rl.draw_model_ex(m, rl.Vector3(bx, g, by), rl.Vector3(0, 1, 0), -math.degrees(h), rl.Vector3(1, 1, 1), rl.WHITE)
             tex = self._sign(c)
-            for i, (x, y, z, h, wd, ht) in enumerate(c.signs):
-                if inr(x, y, 8):
-                    if i < len(c.gates):                               # over the gate, on the board between the pillars
-                        gx, gy = c.gates[i][0], c.gates[i][1]
-                        board(tex, gx, gy, z, h, wd, ht, 0.09)
-                    else:
-                        board(tex, x, y, z, h, wd, wd / 4.0, 0.08)
+            if tex is not None:
+                for i, (x, y, z, h, wd, ht) in enumerate(c.signs):
+                    if inr(x, y, 8):
+                        if i < len(c.gates):                               # over the gate, on the board between the pillars
+                            gx, gy = c.gates[i][0], c.gates[i][1]
+                            board(tex, gx, gy, z, h, wd, ht, 0.09)
+                        else:
+                            board(tex, x, y, z, h, wd, wd / 4.0, 0.08)
             et = self._emb(c)
             for x, y, size, h in c.flat:
                 if inr(x, y, size):

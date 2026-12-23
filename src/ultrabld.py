@@ -267,10 +267,21 @@ class _Virtual:
         return off
 
     def _map(self, path):
-        m = self.maps.get(path)
-        if m is None:
-            m = self.maps[path] = np.memmap(path, dtype=np.uint8, mode="r")
+        with self.lock:
+            m = self.maps.get(path)
+            if m is not None:
+                return m
+        m = np.memmap(path, dtype=np.uint8, mode="r")
+        with self.lock:
+            if len(self.maps) >= 64:
+                self.maps.pop(next(iter(self.maps)))
+            self.maps[path] = m
         return m
+
+    def evict(self, offs):
+        with self.lock:
+            for off in offs:
+                self.lru.pop(off, None)
 
     def _binary(self, item):
         _k, path, o, n, offset = item
@@ -323,7 +334,7 @@ class _Virtual:
         out = tuple(np.concatenate([p[i] for p in parts]) for i in range(3))
         with self.lock:
             self.lru[off] = out
-            while len(self.lru) > 24:
+            while len(self.lru) > 8:
                 self.lru.popitem(last=False)
         return out
 

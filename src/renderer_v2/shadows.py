@@ -416,7 +416,16 @@ class Atlas:
             signature = (x,y,z,r,dx,dz,owner.st.mesh_loaded,getattr(owner.st,"_mesh_ver",0),
                          getattr(owner.st,"shadow_revision",0))
             previous, cached, dirty, frame = self.beams.get(i,(None,False,False,0))
-            refresh = not self.static or previous != signature or self.frame-frame>=90
+            if previous is not None and previous[6:] == signature[6:]:
+                moved_far = (x - previous[0])**2 + (z - previous[2])**2 > 0.25 or abs(y - previous[1]) > 0.25 or abs(r - previous[3]) > 0.5
+                turned_far = dx * previous[4] + dz * previous[5] < 0.9985
+                pose_changed = moved_far or turned_far
+                # Throttle static-caster redraws for moving headlights to ~20 Hz while actors update every frame.
+                if pose_changed and self.frame - frame < 3 and self.static:
+                    pose_changed = False
+            else:
+                pose_changed = previous != signature
+            refresh = not self.static or pose_changed or self.frame-frame>=90
             if refresh or (not cached and dirty):
                 meshes = casters(owner,renderer,x+dx*center,z+dz*center,center+5.)
             if refresh:

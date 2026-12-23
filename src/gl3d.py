@@ -57,11 +57,13 @@ def set_texture(model, tex):
 def free_model(model):
     if model is not None:
         if model.meshCount:
-            SHADOW_PROXY.pop(model.meshes[0].vaoId, None)
-            if renderer_v2.ENABLED:
-                from renderer_v2.motion import LIVE, TOPOLOGY
-                LIVE.pop(model.meshes[0].vaoId, None)
-                TOPOLOGY.pop(model.meshes[0].vaoId, None)
+            vao = model.meshes[0].vaoId
+            SHADOW_PROXY.pop(vao, None)
+            from renderer_v2.motion import LIVE, TOPOLOGY
+            LIVE.pop(vao, None)
+            TOPOLOGY.pop(vao, None)
+            import grass
+            grass._GRASS_CELLS.pop(vao, None)
         surfacepack.forget(model)
         rl.unload_model(model)
 
@@ -2908,21 +2910,18 @@ def car_material_variant(kind, color):
 
 # ------------------------------------------------------------------ glossy cars: clear-coat / metallic paint and reflective glass
 # One extra shader, no extra draw calls: procedural sky/cloud reflections and sun/moon highlight.
-OBJECT_VS = """#version 330
+from renderer_v2.motion import vertex as motion_vertex
+OBJECT_VS = motion_vertex("""#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
+in vec3 vertexNormal;
 uniform mat4 mvp; uniform mat4 matModel;
 out vec4 fragColor; out vec3 wp; out vec3 localPos; out vec2 uv;
-void main(){ fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosition;
-             wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
-             gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
-if renderer_v2.ENABLED:
-    from renderer_v2.motion import vertex as motion_vertex
-    OBJECT_VS = motion_vertex(OBJECT_VS.replace("void main(){", """
-in vec3 vertexNormal;
 out vec3 smoothDirection;
 void main(){
     smoothDirection = mat3(matModel)*vertexNormal;
-"""))
+    fragColor = vertexColor; uv = vertexTexCoord; localPos = vertexPosition;
+    wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
+    gl_Position = mvp * vec4(vertexPosition, 1.0); }""")
 
 VEHICLE_WEAR = """
 uniform sampler2D texture1;
@@ -2981,7 +2980,7 @@ uniform float lampGain[16];
 uniform vec4 lampP[16], lampInfo;
 uniform vec3 SUNCOL, wetView, wetSkyH;
 uniform vec4 wetInfo;
-""" + renderer_v2.shader("shadows.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("actor.glsl")) if renderer_v2.ENABLED else ""
+""" + renderer_v2.shader("shadows.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("actor.glsl"))
 
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
@@ -3001,6 +3000,7 @@ out vec4 finalColor;
     vec3 tint = mix(vec3(1.03, 0.98, 1.04), vec3(0.92, 1.02, 1.12), sunSheen);
     base.rgb = mix(base.rgb, base.rgb * tint, pearl * 0.20);
   }
+  float sunOcc = -1.0;
   if (generatedSurfaces == 2){
     float family = role;
     float variant = round(colSpecular.g * 255.0);
@@ -3011,7 +3011,7 @@ out vec4 finalColor;
     }
     float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
     vec3 localN = normalize(cross(dFdx(localPos), dFdy(localPos)));
-    vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+    vec3 n = surfaceDir;
     if (family == 25.0) {
       vec2 slot = floor(clamp(uv, vec2(0.0), vec2(0.99999)) * vec2(4.0, 2.0));
       float tile = slot.x + 4.0 * slot.y;
@@ -3027,9 +3027,8 @@ out vec4 finalColor;
                              objectSample(materialUV, family, variant);
     vec3 bumped = surfaceNormal(wp, n, detail.a, surfaceAmplitude(family));
     float light = clamp(1.0 + 0.55 * (dot(bumped, SUNL) - dot(n, SUNL)), 0.64, 1.36);
-#ifdef SK242_V2
-    light=mix(1.,light,clamp(shd.x-sunShadow(wp,n),0.,1.));
-#endif
+    sunOcc = sunShadow(wp, n);
+    light = mix(1., light, clamp(shd.x - sunOcc, 0., 1.));
     base.rgb *= mix(vec3(1.0), detail.rgb * 2.0, family == 16.0 ? 0.28 : 0.70) * light;
   }
   finalColor = base;
@@ -3040,29 +3039,26 @@ _OBJECT_ROLES = {name: i for i, name in enumerate(surfacepack.EXPANDED_FAMILIES 
 
 def _object_fs():
     """OBJECT_FS plus the headlight spots (cars and people catch the beams of other vehicles: gl3d.spotLight)."""
+    from renderer_v2.motion import outputs
     chunk = BUMP_FN[BUMP_FN.index("uniform vec3 lampTint;"):BUMP_FN.index("// Real street-lamp light")]
     fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + "void main(){", 1)
-    if renderer_v2.ENABLED:
-        from renderer_v2.motion import outputs
-        fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2\nin vec3 smoothDirection;", 1)
-        fs = fs.replace("vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));", "vec3 n = surfaceDir;")
-        fs = fs.replace("  float role =", """  vec3 surfaceDir=normalize(cross(dFdx(wp),dFdy(wp)));
+    fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2\nin vec3 smoothDirection;", 1)
+    fs = fs.replace("vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));", "vec3 n = surfaceDir;")
+    fs = fs.replace("  float role =", """  vec3 surfaceDir=normalize(cross(dFdx(wp),dFdy(wp)));
   if(colSpecular.a<.5 && dot(smoothDirection,smoothDirection)>.0001)
       surfaceDir=normalize(smoothDirection);
   float role =""", 1)
     tail = "  finalColor = base;\n}"
     k = fs.rindex(tail)
-    if renderer_v2.ENABLED:
-        fs = fs[:k] + """  if(role!=27.) {
+    fs = fs[:k] + """  if(role!=27.) {
     vec3 normal=surfaceDir;
-    float visibility=1.-sunShadow(wp,normal);
+    float visibility=1.-(sunOcc>=0.0 ? sunOcc : sunShadow(wp,normal));
     base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,visibility);
     if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wp,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.55:.85));
   }
+  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, surfaceDir); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
 """ + fs[k:]
-        k = fs.rindex(tail)
-    direction = "surfaceDir" if renderer_v2.ENABLED else "normalize(cross(dFdx(wp), dFdy(wp)))"
-    return fs[:k] + "  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, " + direction + "); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }\n" + fs[k:]
+    return fs
 
 
 def object_detail(model, role, variant=0):
@@ -3083,12 +3079,12 @@ def object_detail(model, role, variant=0):
     if _object_shader:
         material = model.materials[0]
         material.shader = _object_shader
-        if renderer_v2.ENABLED and SHADOW_TEX is not None:
+        if SHADOW_TEX is not None:
             material.maps[3].texture = SHADOW_TEX
-        if renderer_v2.ENABLED and REFLECTION_TEX is not None:
+        if REFLECTION_TEX is not None:
             material.maps[5].texture = REFLECTION_TEX
         material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100,
-            0 if renderer_v2.ENABLED and model.meshes[0].vboId[2] else 255)
+            0 if model.meshes[0].vboId[2] else 255)
         surfacepack.track(model)
         if role == "vehicle":
             carwear.bind(model)
@@ -3148,8 +3144,7 @@ void main(){
     smoothN = mat < 3.0 && vertexTexCoord.y > 0.5 ? mat3(model) * unpackNormal(vertexTexCoord.y) : vec3(0.0);
     gl_Position = mat < -0.5 && emptyCabin ? vec4(2.0, 0.0, 0.0, 1.0) : clip;
 }"""
-if renderer_v2.ENABLED:
-    CAR_VS = motion_vertex(CAR_VS.replace("#version 330", "#version 330\n#define CAR_INSTANCES"))
+CAR_VS = motion_vertex(CAR_VS.replace("#version 330", "#version 330\n#define CAR_INSTANCES"))
 
 CAR_FS = """#version 330
 flat in vec2 paintStyle;
@@ -3160,7 +3155,7 @@ uniform vec3 SUNL; uniform vec3 viewPos;
 uniform vec4 gloss;              // x = reflection strength, y = light-source strength
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + ("#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT if renderer_v2.ENABLED else "") + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + "#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -3170,33 +3165,6 @@ float cloudNoise(vec3 p){
   vec4 b = fract(sin(n + vec4(113.0, 130.0, 172.0, 189.0)) * 43758.5453);
   return mix(mix(mix(a.x, a.y, f.x), mix(a.z, a.w, f.x), f.y),
              mix(mix(b.x, b.y, f.x), mix(b.z, b.w, f.x), f.y), f.z);
-}
-float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-// Night city in the paint: cheap procedural mirror image (sodium horizon haze, lit windows and signs on the skyline, street-lamp pools on the road).
-vec3 cityMirror(vec3 R, vec3 P){
-  vec3 c = vec3(0.0);
-  float az = atan(R.z, R.x);
-  if (R.y > 0.0) {
-    float band = 1.0 - smoothstep(0.0, 0.42, R.y);
-    c += vec3(0.95, 0.52, 0.20) * band * band * 0.34;                         // the glow of the city over the roofs
-    vec2 g = vec2(az * 26.0, R.y * 14.0);
-    vec2 id = floor(g); vec2 f = fract(g) - 0.5;
-    float hcell = h21(vec2(id.x, 7.0));
-    float roof = 0.10 + 0.34 * hcell;                                          // building height of this column
-    float on = step(0.80, h21(id)) * step(id.y * 0.0714, roof * 1.7);
-    float spot = on * smoothstep(0.38, 0.05, max(abs(f.x), abs(f.y)));
-    float hue = h21(id + 3.7);
-    vec3 lc = hue < 0.55 ? vec3(1.0, 0.72, 0.38) : (hue < 0.82 ? vec3(0.62, 0.80, 1.0) : (hue < 0.93 ? vec3(1.0, 0.30, 0.22) : vec3(0.40, 1.0, 0.55)));
-    c += lc * spot * 1.5 * band;
-  } else {
-    float t = max(1.0, P.y) / max(0.12, -R.y);
-    vec2 q = (P.xz + R.xz * t) / 17.0;
-    vec2 cid = floor(q + 0.5);
-    float d = length(q - cid - (vec2(h21(cid), h21(cid + 5.1)) - 0.5) * 0.5);
-    float pool = exp(-d * d * 14.0) * step(0.35, h21(cid + 9.3));
-    c += vec3(1.0, 0.66, 0.30) * pool * 1.4 * clamp(-R.y * 3.0, 0.0, 1.0);    // lamp pools on the asphalt seen in the body
-  }
-  return c;
 }
 vec3 reflectedSky(vec3 R){
   if (R.y <= 0.0) return mix(skyH * 0.7, grnd, clamp(-R.y * 4.0, 0.0, 1.0));
@@ -3232,11 +3200,9 @@ void main(){
     N = bumped;
   }
   if (mat > 2.5) base.rgb *= texture(texture0, lampUV).rgb;
-#ifdef SK242_V2
   float visibility = 1.0-sunShadow(wp,N);
   base.rgb=actorLight(base.rgb,wp,N,SUNL,lampTint,visibility);
   if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,N,wp,wetView-wp,wetSkyH,wetInfo.x*.65);
-#endif
   float k = gloss.x * step(0.5, mat);
   if (k <= 0.0) { finalColor = base; return; }
   vec3 V = normalize(viewPos - wp);
@@ -3253,17 +3219,10 @@ void main(){
   } else {
     env = reflectedSky(R);
   }
-#ifdef SK242_V2
   env=reflectedScene(env,wp+N*.04,R,mat>1.5 ? .08 : .26+.4*wearRough);
-#else
-  if (gloss.z > 0.02) env = env + cityMirror(R, wp) * gloss.z;
-#endif
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
-  vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit;
-#ifdef SK242_V2
-  spec *= visibility;
-#endif
+  vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit * visibility;
   vec3 c;
   if (mat > 2.5) {                                                // clear lens above the photographed reflector
     c = mix(base.rgb, env, clamp(k * (0.04 + 0.56 * fr), 0.0, 0.85)) + spec * k;
@@ -3273,7 +3232,6 @@ void main(){
     float r = clamp(1.30 * k * mix(facing, 1.0, fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
   } else {                                                        // paint: metallic flake tinted by the paint + clear coat
-#ifdef SK242_V2
     vec3 pigment = pow(max(base.rgb,vec3(0.0)),vec3(2.2));
     float coat = clamp(k*(1.0-wearRough*0.8),0.0,1.0);
     float fresnel = coat*(0.04+0.96*fr);
@@ -3282,17 +3240,6 @@ void main(){
     vec3 paint = pigment*(1.0-fresnel)*(1.0-0.04*coat);
     vec3 reflection = env*env*fresnel + glint*coat/(1.0+glint*0.65);
     c = pow(max(paint+reflection,vec3(0.0)),vec3(1.0/2.2));
-#else
-    float clearcoat = 1.0 - wearRough * 0.78;
-    float r = clamp(k * (0.21 + 0.55 * fr) * clearcoat * (1.0 + 0.45 * gloss.z), 0.0, 0.9);
-    vec3 flake = base.rgb * lightC * pow(max(dot(N, normalize(lightD + V)), 0.0), 16.0) * 0.34 * lit * clearcoat;
-    vec3 highlight = spec / (1.0 + 2.5 * spec);
-    c = base.rgb * (1.0 - 0.35 * r) + env * r + (flake + highlight * 0.8 * clearcoat) * k;
-    float pearl = smoothstep(1.05, 1.20, mat);
-    float angle = pow(1.0 - nv, 1.6);
-    vec3 tint = mix(vec3(1.04, 0.98, 1.03), vec3(0.91, 1.02, 1.13), angle);
-    c += base.rgb * (tint - vec3(1.0)) * (0.16 + 0.10 * fr) * pearl;
-#endif
   }
   finalColor = vec4(c, base.a);
 }"""
@@ -3310,20 +3257,17 @@ def _car_fs():
                      ("  finalColor = vec4(c, base.a);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, base.a);")):
         assert old in fs
         fs = fs.replace(old, new)
-    if renderer_v2.ENABLED:
-        from renderer_v2.motion import outputs
-        fs = outputs(fs, cars=True)
-    return fs
+    from renderer_v2.motion import outputs
+    return outputs(fs, cars=True)
 
 
 def _gloss_shader():
     if _gloss["sh"] is None:
         sh = rl.load_shader_from_memory(CAR_VS, _car_fs())
         _gloss["sh"] = sh
-        if renderer_v2.ENABLED:
-            _gloss["batch"] = rl.get_shader_location(sh, "carBatch")
-            _gloss["rows"] = rl.get_shader_location(sh, "carRows[0]")
-            _gloss["pending"] = rl.get_shader_location(sh, "pendingPaint")
+        _gloss["batch"] = rl.get_shader_location(sh, "carBatch")
+        _gloss["rows"] = rl.get_shader_location(sh, "carRows[0]")
+        _gloss["pending"] = rl.get_shader_location(sh, "pendingPaint")
         _gloss["loc"] = {n: rl.get_shader_location(sh, n) for n in ("viewPos", "gloss", "skyZ", "skyH", "grnd", "lightC", "lightD")}
         _sun_register(sh)
         surfacepack.register(sh)
@@ -3362,11 +3306,9 @@ def close_lens_textures():
 
 def upload_car(kind, color, arrays):
     model = make_model(*arrays[:3])
-    if model is not None and renderer_v2.ENABLED:
+    if model is not None:
         from renderer_v2.motion import TOPOLOGY
-        import zlib
-        TOPOLOGY[model.meshes[0].vaoId] = ("car", kind, color, len(arrays[0]),
-                                          zlib.crc32(np.ascontiguousarray(arrays[1])))
+        TOPOLOGY[model.meshes[0].vaoId] = ("car", kind, color, len(arrays[0]), 0)
     entry = carmesh.index().get(V.IDS[kind], {})
     if model is None or not entry.get("lamp_texture"):
         return gloss_apply(model, car_material_variant(kind, color), textured=bool(entry.get("sketch")))
@@ -3389,7 +3331,7 @@ def gloss_apply(model, variant=0, textured=False):
         return object_detail(model, "vehicle", variant)
     material = model.materials[0]
     material.shader = _gloss_shader()
-    if renderer_v2.ENABLED and SHADOW_TEX is not None:
+    if SHADOW_TEX is not None:
         material.maps[3].texture = SHADOW_TEX
     if REFLECTION_TEX is not None:
         material.maps[5].texture = REFLECTION_TEX
@@ -3418,9 +3360,8 @@ def gloss_frame(cam_pos, hour, dark, sun, on, strength, day=0):
     hor = _mix((0.76, 0.84, 0.92), (sunc[0], sunc[1] * 0.92, sunc[2] * 0.85), low)
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
-    if renderer_v2.ENABLED:
-        zen, hor, _ = sunshadow.sky_palette(sunshadow.sun_at(hour)[1])
-    if renderer_v2.ENABLED and "col" in _sun_state:
+    zen, hor, _ = sunshadow.sky_palette(sunshadow.sun_at(hour)[1])
+    if "col" in _sun_state:
         ld, lc = _sun_state["L"], _sun_state["col"]
         li = _sun_state["shd"][0] / .92
     else:
@@ -4196,7 +4137,7 @@ def _boxes_model(boxes, actor=None):
     col = np.clip(np.concatenate([p[1] for p in parts]), 0, 255).astype(np.uint8)
     col = np.concatenate([col, np.full((len(col), 1), 255, np.uint8)], 1) if col.shape[1] == 3 else col
     model = make_model(pos, np.zeros((len(pos), 2), np.float32), col)
-    if actor is not None and renderer_v2.ENABLED:
+    if actor is not None:
         from renderer_v2.motion import TOPOLOGY
         TOPOLOGY[model.meshes[0].vaoId] = (actor, len(pos), tuple(tuple(b[-1]) for b in boxes))
     return model
@@ -4271,14 +4212,14 @@ def _wet_push(sh, loc):
     if loc.get("skyLayer",-1)>=0:
         _put(sh,loc,"skyLayer",rl.SHADER_UNIFORM_VEC4,list(_wet_state.get("layer",(0.,)*4)))
     if loc["wetInfo"] >= 0:
-        rl.set_shader_value(sh, loc["wetInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["info"]]), rl.SHADER_UNIFORM_VEC4)
+        _put(sh, loc, "wetInfo", rl.SHADER_UNIFORM_VEC4, [float(x) for x in _wet_state["info"]])
     if loc["hazeInfo"] >= 0:
-        rl.set_shader_value(sh, loc["hazeInfo"], ffi.new("float[4]", [float(x) for x in _wet_state["haze"]]), rl.SHADER_UNIFORM_VEC4)
+        _put(sh, loc, "hazeInfo", rl.SHADER_UNIFORM_VEC4, [float(x) for x in _wet_state["haze"]])
     if loc.get("hazeTune", -1) >= 0:
         _put(sh, loc, "hazeTune", rl.SHADER_UNIFORM_VEC3, list(_wet_state.get("tune", (1.0, 1.0, 1.0))))
     for name, key in (("wetView", "view"), ("wetSkyZ", "skyZ"), ("wetSkyH", "skyH")):
         if loc[name] >= 0:
-            rl.set_shader_value(sh, loc[name], ffi.new("float[3]", [float(x) for x in _wet_state[key]]), rl.SHADER_UNIFORM_VEC3)
+            _put(sh, loc, name, rl.SHADER_UNIFORM_VEC3, [float(x) for x in _wet_state[key]])
 
 
 _lamp_state = {"n": 0, "pos": [], "k": 1.0, "tint": (1.0, 1.0, 1.0), "cars": [], "glint": 1.0, "ns": 0, "sa": [], "sb": [], "sc": [], "sr": [], "gi": (0.0, 0.0, 1.0, 0.0)}
@@ -4418,10 +4359,9 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     solar, elevation = sun_at(hour, shadow=False)
     low_sun = max(0., min(1., (solar[1]+.23)/.175, (.35-solar[1])/.265))
     _wet_state["ridgeSun"] = (*solar, low_sun*low_sun*(3.-2.*low_sun)*(1.-.18*max(cloud,rain)))
-    if renderer_v2.ENABLED:
-        zen, hor, mist = sky_palette(elevation)
-        smog = min(1., smog + mist*(1.-rain))
-        wetness = max(wetness, .72*rain)
+    zen, hor, mist = sky_palette(elevation)
+    smog = min(1., smog + mist*(1.-rain))
+    wetness = max(wetness, .72*rain)
     if wetness > 0.0:
         # Overcast/rainy sky is cooler and more desaturated
         ov = min(1.0, wetness * 0.75 + rain * 0.25)
@@ -4431,17 +4371,15 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     haze_g = max(0.05, float(haze_g))
     ambient_k = max(0.0, float(ambient_k))
     _wet_state["info"] = (float(wetness), float(rain), float(dark), float(t))
-    _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
     _wet_state["tune"] = (haze_k, haze_g, ambient_k)
-    if renderer_v2.ENABLED:
-        from lightmap import window_fraction, window_phase
-        from sunshadow import sky_fill
-        _wet_state["windowPhase"] = window_phase(hour, day)
-        cover = float(max(cloud,rain))
-        mean = sum(hor)/3.
-        _wet_state["ambient"] = tuple(1.+(c-mean)*mist*(1.-.65*cover) for c in hor)
-        _wet_state["layer"] = (float(t),cover,float(1.-dark),max(1e-4,sky_fill(elevation,cover)*ambient_k))
-        _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
+    from lightmap import window_fraction, window_phase
+    from sunshadow import sky_fill
+    _wet_state["windowPhase"] = window_phase(hour, day)
+    cover = float(max(cloud,rain))
+    mean = sum(hor)/3.
+    _wet_state["ambient"] = tuple(1.+(c-mean)*mist*(1.-.65*cover) for c in hor)
+    _wet_state["layer"] = (float(t),cover,float(1.-dark),max(1e-4,sky_fill(elevation,cover)*ambient_k))
+    _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
     _wet_state["skyZ"] = zen
     _wet_state["skyH"] = hor
@@ -4465,13 +4403,12 @@ def _sun_push(sh, loc, values):
         _put(sh, loc, name, rl.SHADER_UNIFORM_VEC3, v)
     _put(sh, loc, "shd", rl.SHADER_UNIFORM_VEC4, shadow)
     _put(sh, loc, "moonFill", rl.SHADER_UNIFORM_FLOAT, [_sun_state.get("moon", 0.)])
-    if renderer_v2.ENABLED:
-        limit = _sun_state.get("lightLimit", 16)
-        if loc.get("shadowLightLimit", -1) >= 0 and loc.get("_limit") != limit:
-            rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [limit]), rl.SHADER_UNIFORM_INT)
-            loc["_limit"] = limit
-        if lamps:
-            _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4, lamps, 16)
+    limit = _sun_state.get("lightLimit", 16)
+    if loc.get("shadowLightLimit", -1) >= 0 and loc.get("_limit") != limit:
+        rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [limit]), rl.SHADER_UNIFORM_INT)
+        loc["_limit"] = limit
+    if lamps:
+        _put(sh, loc, "shadowLamps[0]", rl.SHADER_UNIFORM_VEC4, lamps, 16)
     # Atlas updates replace their matrices only when the corresponding tile changes.
     for name, key in (("nearVP", "nearVP"), ("farVP", "farVP"), ("lightVP", "vp")):
         matrix = _sun_state.get(key)
@@ -4512,7 +4449,7 @@ uniform mat4 mvp;
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 void main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; wpos = vertexPosition.xz; wp = vertexPosition;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
-BUMP_FN = ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
+BUMP_FN = "#define SK242_V2\n" + """
 uniform float moonFill;
 uniform vec3 SUNL;      // unit vector towards the sun (moves with the game clock, see set_sun)
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
@@ -4661,25 +4598,27 @@ vec3 lampGlint(vec3 p, vec3 R, float wide){
 // colour: a soft additive hot spot under each lamp that peaks warm-white at the centre and falls off fast (cubic), so the pool saturates
 // in the middle without a flat clipped plateau and without getting super bright.
 vec3 lampPool(vec3 p, vec3 n, float rough){
-  float acc = 0.0, sp = 0.0;
+  int cnt = int(lampInfo.x);
+  if (cnt <= 0 || lampInfo.y <= 0.001) return vec3(0.0);
+  float sp = 0.0;
   vec3 V = normalize(wetView - p);
   float gl = 0.25 + 0.75 * (1.0 - rough);
-  int cnt = int(lampInfo.x);
+  float shininess = mix(14.0, 110.0, gl * gl);
   for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;
+    float gain = lampGain[i];
+    if (gain <= 0.001) continue;
     vec3 d = lampP[i].xyz - p;
     float d2 = dot(d, d), r = lampP[i].w;
     if (d2 >= r * r) continue;
     float f = 1.0 - d2 / (r * r);
-#ifdef SK242_V2
-    f *= sqrt(lampVisibility(p+n*0.04,lampP[i].xyz));
-#endif
     vec3 L = d * inversesqrt(d2 + 0.01);
-    acc += f * f * f * f * (0.35 + 0.65 * max(dot(n, L), 0.0));
-    // glint of the lamp on the bumped surface (relief and wetness make it sharper): Blinn-Phong with the lamp's own falloff
-    sp += lampGain[i] * f * f * pow(max(dot(n, normalize(L + V)), 0.0), mix(14.0, 110.0, gl * gl)) * gl;
+    float nh = max(dot(n, normalize(L + V)), 0.0);
+    float s = gain * f * f * pow(nh, shininess) * gl;
+    if (s <= 0.002) continue;
+    sp += s * lampVisibility(p + n * 0.04, lampP[i].xyz);
   }
-  return (vec3(1.0, 0.80, 0.50) * acc * 0.0 + vec3(1.0, 0.86, 0.62) * sp * 0.2) * lampInfo.y / max(lampTint, vec3(0.06));
+  return vec3(1.0, 0.86, 0.62) * (sp * 0.2) * lampInfo.y / max(lampTint, vec3(0.06));
 }
 vec3 geoN(vec3 p){ return normalize(cross(dFdx(p), dFdy(p))); }                           // faces the viewer for any visible surface
 // bump from a height value that is already in a register: derivatives only, so it costs no texture fetches
@@ -4691,25 +4630,7 @@ vec3 bumpN(vec3 p, vec3 n, float h, float strength){
   return normalize(abs(det) * n - strength * g);
 }
 // real-time sun shadow: 0 = lit ... shd.x = fully shadowed. Surfaces turned away from the sun keep their baked shading.
-#ifdef SK242_V2
-""" + (renderer_v2.shader("shadows.glsl") if renderer_v2.ENABLED else "") + """
-#else
-float sunShadow(vec3 p, vec3 n){
-  float nl = dot(n, SUNL);
-  float k = smoothstep(0.02, 0.15, nl);
-  if (shd.x <= 0.0 || k <= 0.0) return 0.0;
-  vec3 s = (lightVP * vec4(p + n * (0.15 + 0.4 * (1.0 - nl)), 1.0)).xyz * 0.5 + 0.5;
-  float edge = smoothstep(0.0, 0.05, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
-  if (edge <= 0.0) return 0.0;
-  float z = s.z - shd.z;
-  vec2 o = vec2(0.75 * shd.y, 0.0);
-  vec4 a = vec4(texture(texture3, s.xy + o.xx + o.yy).rg, texture(texture3, s.xy - o.xx - o.yy).rg);
-  vec4 b = vec4(texture(texture3, s.xy + o.xy - o.yx).rg, texture(texture3, s.xy - o.xy + o.yx).rg);
-  vec4 d = vec4(a.x + a.y / 255.0, a.z + a.w / 255.0, b.x + b.y / 255.0, b.z + b.w / 255.0);
-  float occ = dot(vec4(lessThan(d, vec4(z))), vec4(0.25));
-  return shd.x * edge * k * occ;
-}
-#endif
+""" + renderer_v2.shader("shadows.glsl") + """
 // How much of the sky's ambient light is left: half of it while the sun is low (long, dark shadows), three quarters at midday, all of it at night
 // (where the night pass and the lamps take over).
 float ambK(){
@@ -4785,36 +4706,6 @@ vec3 nightGreen(vec3 c, float k) {
   c = mix(vec3(l), c, 1.0 + 0.9 * n);
   return c * mix(vec3(1.0), vec3(1.55, 1.38, 0.82), 0.62 * n);
 }
-// Cheap sky/cloud/neon Fresnel sheen for wet roads, puddles, roofs and building glass (car-style sky+cloud reflection).
-#ifndef SK242_V2
-vec3 wetSheen(vec3 c, vec3 p, vec3 n, float puddle, float specK, float fade) {
-  vec3 V = normalize(wetView - p);
-  float nv = max(dot(n, V), 0.0);
-  float fr = pow(1.0 - nv, 2.4);
-  vec3 R = reflect(-V, n);
-  float ry = clamp(R.y, 0.0, 1.0);
-  vec3 env = mix(wetSkyH * 1.22, wetSkyZ * 1.08, pow(ry, 0.55));
-  // Two-layer procedural sky/cloud reflection (matching CAR_FS generic reflections)
-  vec2 suv = R.xz / (ry + 0.25) + p.xz * 0.03;
-  float cl = _pnVal(suv * 0.9 + wetInfo.w * 0.02) * 0.6 + _pnVal(suv * 2.1 - wetInfo.w * 0.03) * 0.4;
-  env = mix(env * 0.72, env * 1.42 + vec3(0.07), smoothstep(0.40, 0.72, cl) * (1.0 - 0.65 * wetInfo.z));
-  // Subtle ripple-ring sky highlight on standing water
-  float rip = clamp((1.0 - n.y) * 9.0, 0.0, 0.8) * puddle * wetInfo.y;
-  env += vec3(0.42, 0.47, 0.54) * rip * (1.0 - 0.30 * wetInfo.z);
-  // Urban streetlight, shopfront and brake/signal reflections in wet puddles at dusk and night
-  if (wetInfo.z > 0.02) {
-    float lp = smoothstep(0.48, 0.84, _pnVal(p.xz * 0.13 + R.xz * 1.4));
-    float hue = _pnVal(p.xz * 0.09 + vec2(17.3, -9.1));
-    vec3 lcol = hue < 0.55 ? vec3(0.95, 0.58, 0.22) : (hue < 0.85 ? vec3(0.45, 0.72, 0.98) : vec3(0.88, 0.18, 0.14));
-    env += lcol * (0.25 + 0.95 * lp) * wetInfo.z * (0.30 + 0.85 * puddle) * (0.35 + 0.65 * fr);
-  }
-  // Physical shallow-water blend: bright glossy sky/cloud reflections even when viewed from straight above
-  float refl = mix(0.05 + 0.22 * fr, 0.44 + 0.44 * fr, puddle) * specK * fade;
-  vec3 outc = mix(c, env, clamp(refl, 0.0, 0.88));
-  if (wetInfo.z > 0.02) outc += lampGlint(p, R, 0.25 + 0.75 * (1.0 - puddle) + rip * 2.0) * specK * fade * (0.35 + 0.65 * fr + 0.4 * puddle);
-  return outc;
-}
-#endif
 vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   if (wetInfo.y <= 0.01 || puddle <= 0.02) return n;
   vec2 acc = vec2(0.0);
@@ -4837,35 +4728,7 @@ vec3 rainRippleN(vec3 n, vec2 p, float puddle) {
   return normalize(n + vec3(acc.x, 0.0, acc.y) * 0.95 * wetInfo.y * puddle);
 }
 """
-AIR_FN = renderer_v2.shader("air.glsl") if renderer_v2.ENABLED else """
-// Isotropic 3D radial distance fog: aerial perspective + sun Mie scattering + rain haze + Skopje smog.
-vec3 airAt(vec3 c, float dist, vec3 point) {
-  float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
-  float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
-  if (hk <= 0.0001) return c;
-  // True 3D aerial perspective driven by live sky horizon colour, SUNCOL temperature, and dark factor
-  {
-    vec3 vd = normalize(point - wetView);
-    float dAir = max(0.0, dist - 22.0);
-    float hFall = exp(-max(0.0, point.y - 10.0) * 0.0040);
-    float fog = clamp(pow(clamp(1.0 - exp(-dAir * 0.00185 * hk * (0.45 + 0.55 * hFall)), 0.0, 1.0), hg) * (1.0 - 0.68 * hazeInfo.z), 0.0, 0.76);
-    float sunAmt = pow(max(dot(vd, SUNL), 0.0), 4.0) * (1.0 - 0.85 * hazeInfo.z);
-    vec3 airCol = mix(wetSkyH * mix(0.96, 0.65, hazeInfo.z), mix(wetSkyH, SUNCOL, 0.65), sunAmt * 0.75);
-    c = mix(c, airCol, fog);
-  }
-  float d = max(0.0, dist - 22.0);
-  if (hazeInfo.x > 0.01) {
-    float sf = clamp(pow(clamp(1.0 - exp(-d * 0.0042 * hk * hazeInfo.x), 0.0, 1.0), hg), 0.0, 0.78);
-    vec3 scol = mix(vec3(0.59, 0.54, 0.44), vec3(0.14, 0.13, 0.16), hazeInfo.z);
-    c = mix(c, scol, sf);
-  }
-  if (hazeInfo.y > 0.01) {
-    float rf = clamp(pow(clamp(1.0 - exp(-max(0.0, dist - 28.0) * 0.0052 * hk * hazeInfo.y), 0.0, 1.0), hg), 0.0, 0.72);
-    c = mix(c, wetSkyH * mix(0.92, 0.78, hazeInfo.z), rf);
-  }
-  return c;
-}
-"""
+AIR_FN = renderer_v2.shader("air.glsl")
 # The horizon spans tens of kilometres. Continue city fog with a soft distance
 # limit so clear weather retains relief, even at the edge of the panorama.
 HORIZON_FN = """
@@ -4890,9 +4753,7 @@ vec3 horizonAir(vec3 c, vec3 dir, float distanceM, vec3 normal) {
     return mix(hazed,c,preserve) * (1. + .85*moonFill);
 }
 """
-if renderer_v2.ENABLED:
-    BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl")
-BUMP_FN += AIR_FN + """
+BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl") + AIR_FN + """
 vec3 rainHaze(vec3 c, float dist) { return airAt(c,dist,wp); }
 """
 DETAIL_FS = """#version 330
@@ -5180,15 +5041,9 @@ void main(){
       rough = mix(rough, 0.02, rainPuddle);
       sheenMask = max(max(paved, pfG.y * 0.75), pfGr.y * 0.58);
     }
-#ifdef SK242_V2
     c = mix(groundLight(c,n0,nb,rough),c,wet);
-#else
-    c = relight(c, n0, nb, rough, fadeb * mix(0.7, 1.4, max(wet, rainPuddle)));
-#endif
     c = nightGreen(c, grass * (1.0 - wet));
-#ifdef SK242_V2
     sheenMask=max(sheenMask,.83-.39*grass);
-#endif
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
@@ -5197,10 +5052,6 @@ void main(){
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
-#ifndef SK242_V2
-  c *= 1. + .25*moonFill;
-  { float _s = sunShadow(wp, geoN(wp)); c = golden(shade(c, _s), geoN(wp), _s); }
-#endif
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
@@ -5306,127 +5157,26 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       float paint = flat_ * (1.0 - road) * (1.0 - sw) * (1.0 - grass);
       sheenMask = max(max(max(road, sw * 0.75), paint * 0.30), pfGr.y * 0.58);
     }
-#ifdef SK242_V2
     c = groundLight(c,nrm,nb,rough);
-#else
-    c = relight(c, nrm, nb, rough, fadeb * (1.0 + 0.55 * rainPuddle));
-#endif
     c *= 1.0 + lampLight(wp, nb);
     { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
     c += lampPool(wp, nb, rough);
-#ifdef SK242_V2
     sheenMask=max(sheenMask,.86-.38*grass);
-#endif
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
       c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
-#ifndef SK242_V2
-  c *= 1. + .25*moonFill;
-  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
-#endif
   c = rainHaze(c, length(wp - wetView));
   finalColor = vec4(c, base.a);
 }"""
-# facades and roofs: texture emboss towards the fixed sun (window frames, bricks, tiles get relief), fine grit and weathering streaks
+# facades and roofs: physically-based opening + facade shader
 _BUILD_HEADER = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform vec4 colDiffuse; uniform vec4 colSpecular;
 out vec4 finalColor;
 """ + BUMP_FN + surfacepack.SHADER
-BUILD_FS = _BUILD_HEADER + """float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void main(){
-  vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
-  vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
-  float wall = 1.0 - step(0.6, abs(nrm.y));
-  float l0 = dot(texture(texture0, fragTexCoord).rgb, vec3(0.333));
-  float l1 = dot(texture(texture0, fragTexCoord + vec2(0.0035, 0.0035)).rgb, vec3(0.333));
-  float emb = clamp((l1 - l0) * 1.8, -0.22, 0.22);                        // lit edges towards the sun, dark ones away
-  vec2 q = wall > 0.5 ? vec2(wp.x + wp.z, wp.y) : wpos;
-  float grit = texture(texture1, q / 2.1).r - 0.5;
-  float stain = texture(texture1, wall > 0.5 ? vec2((wp.x + wp.z) / 11.0, wp.y / 38.0) : wpos / 17.0).b;
-  float fade = 1.0 - smoothstep(60.0, 160.0, gl_FragCoord.z / gl_FragCoord.w);   // detail only up close (far away it would shimmer)
-  // Ultra meshes share the trim atlas. Their V encodes opaque paint or a numbered opening/fixture.
-  bool ultra = fragTexCoord.y < -4096.0;
-  // Many GLBs supply only vertex colours for masonry. Match clay hues by ratio so
-  // the baked directional shade does not change the finish from one wall to the next.
-  vec3 paint = fragColor.rgb;
-  bool clay = wall > .5 && (!ultra || fragTexCoord.y > -4097.0) &&
-              paint.r > .25 && paint.g > .35 * paint.r && paint.g < .76 * paint.r &&
-              paint.b > .59 * paint.g && paint.b < 1.03 * paint.g;
-  float wear = ultra ? (fragTexCoord.y < -4097.0 ? 0.0 : 0.25) : 1.0;
-  float bk = clay ? 1.0 : (colSpecular.b > 0.5 ? 1.0 : 0.5) * wear;
-  float k = 1.0 + fade * (grit * 0.16 * bk - (stain - 0.5) * (wall > 0.5 ? 0.22 : 0.14) * wear);
-  vec3 c = base.rgb * k;
-  vec4 material = vec4(0.5);
-  float materialBump = 0.0;
-  if ((clay && generatedSurfaces != 0) || (generatedSurfaces == 1 && colSpecular.r < 0.5) || (generatedSurfaces == 2 && colSpecular.g < 0.5)) {
-    // The red component carries the atlas row. Dark window glass uses the original atlas.
-    float family = round((generatedSurfaces == 2 ? colSpecular.g : colSpecular.r) * 255.0);
-    if (clay) family = 5.0;
-    else if (ultra && generatedSurfaces == 2) family = 20.0;
-    vec2 uv = wp.xz;
-    if (wall > 0.5) uv = vec2(dot(wp.xz, normalize(vec2(nrm.z, -nrm.x))), -wp.y);
-    float mask = wall > 0.5 ? smoothstep(0.27, 0.53, l0) : 1.0;
-    material = surfaceSample(uv / 4.0, wpos, family, mask * fade);
-    materialBump = surfaceAmplitude(family);
-    c *= mix(vec3(1.0), material.rgb * 2.0, bk);
-  }
-  {
-    // Running bond at architectural scale, also visible with the optional packs disabled.
-    float mortar = 0.0;
-    if (clay && fade > 0.0) {
-      vec2 brick = vec2(dot(wp.xz, normalize(vec2(nrm.z, -nrm.x))), wp.y) / vec2(.255, .082);
-      vec2 aa = max(fwidth(brick), vec2(.001));
-      brick.x += .5 * mod(floor(brick.y), 2.0);
-      vec2 d = .5 - abs(fract(brick) - .5);
-      vec2 joint = 1.0 - smoothstep(vec2(.019,.062) - aa * .5, vec2(.019,.062) + aa * .5, d);
-      mortar = max(joint.x, joint.y) * fade * (1.0 - smoothstep(.35, 1.2, aa.y));
-      c *= 1.0 + (hh(floor(brick)) - .5) * .19 * fade * (1.0 - smoothstep(.4, 1.2, aa.y));
-      c = mix(c, vec3(.96,.88,.76) * paint.r, mortar * .72);
-    }
-    // normal map from the facade texture: dark mortar / frames / sills sit low, glazing is smooth and glossy, plaster and brick chalky
-    float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
-    float glass = (1.0 - smoothstep(0.16, 0.30, l0)) * wall;                              // dark glazing
-    float hb = l0 + 0.5 * grit * 0.16 - .07 * mortar;
-    vec3 nb = bumpN(wp, nrm, hb, 0.45 * bk * (1.0 - glass));
-    if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump * bk);
-    float rough = mix(0.88, 0.22, glass);
-    rough = mix(rough, 0.75, (1.0 - wall) * 0.6);                                          // roofs: tile / metal sheet, a little sheen
-    if (wetInfo.x > 0.005) {
-      c *= 1.0 - wetInfo.x * mix(0.14, 0.08, wall);
-      rough = mix(rough, 0.32, wetInfo.x * (1.0 - wall) * 0.75);
-    }
-    c = relight(c, nrm, nb, rough, fade * (0.9 + 1.4 * glass));
-    c *= 1.0 + lampLight(wp, nb);
-    { vec3 sl_ = spotLight(wp, nb); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
-    if (glass > 0.05) {
-      c = wetSheen(c, wp, nb, 0.8 + 0.2 * wetInfo.x, glass * (0.85 + 0.15 * wetInfo.x), fade);   // glazing: sky + clouds mirrored like car glass, more at grazing angles
-    } else if (wetInfo.x > 0.005 && wall < 0.5) {
-      c = wetSheen(c, wp, nb, 0.15, wetInfo.x * 0.45, fade);
-    }
-  }
-  if (wall > 0.5) {
-    float lum = dot(c, vec3(0.333));
-    float a = hh(floor(wp.xz / 17.0)), b = hh(floor(wp.xz / 17.0) + 7.3);   // only wear varies in the shader; tone is per building (vertex colour)
-    float u = wp.x + wp.z;
-    float rain = smoothstep(0.52, 0.85, texture(texture1, vec2(u / 1.1, wp.y / 26.0)).r) * smoothstep(0.35, 0.7, stain);
-    float blot = smoothstep(0.55, 0.9, texture(texture1, vec2(u / 9.0, wp.y / 7.0) + a).b);
-    float peel = smoothstep(0.80, 0.86, texture(texture1, vec2(u / 6.0, wp.y / 5.0) + b * 9.0).b) * step(0.45, a);
-    float g = wear * (1.0 - smoothstep(90.0, 230.0, gl_FragCoord.z / gl_FragCoord.w));
-    c *= 1.0 - g * (rain * 0.2 + blot * 0.16);
-    c = mix(c, vec3(0.50, 0.44, 0.38) * (0.8 + lum * 0.3), peel * g * 0.55);
-  }
-  c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
-  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
-  c = rainHaze(c*(1.-.2*moonFill), length(wp - wetView));
-  float ge = max(0.0, c.g - max(c.r, c.b));
-  c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
-  finalColor = vec4(c, 1.0);
-}"""
-if renderer_v2.ENABLED:
-    BUILD_FS = _BUILD_HEADER + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
+BUILD_FS = _BUILD_HEADER + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
 _bld = None
 
 
@@ -5536,17 +5286,12 @@ void main(){
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
     c = nightGreen(c, foliage ? 1.0 : 0.0);
-#ifndef SK242_V2
-    c *= 1.0 + lampLight(wp, bumped);
-    { vec3 sl_ = spotLight(wp, bumped); c = c * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
-#endif
   }
   if (base.a < 0.45 || localHeight > cut) discard;
   if (treeFade != 0.0){
     float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
     if ((treeFade > 0.) == (grain >= abs(treeFade))) discard;
   }
-#ifdef SK242_V2
   if (leafCard > 0.5 || fragColor.g > fragColor.r) {
     float back = max(0.0, dot(normalize(wp-wetView),SUNL));
     c *= vec3(0.98,0.93,0.97);
@@ -5562,15 +5307,16 @@ void main(){
   vec3 beam = spotLight(wp,rootN);
   c += (c+.07)*lamps + (c+.24)*beam;
   if(wetInfo.x>.01) c=rainFilm(c,nrm,wp,wetView-wp,wetSkyH,wetInfo.x*.42);
-#else
-  { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
-  c *= 1. + .55*moonFill;
-#endif
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
   finalColor = vec4(c, 1.0);
 }"""
+import treegen as _treegen
+TREE_FS = TREE_FS.replace("CAPTURE_V", str(_treegen.capture_uv(0, 0)[1]))
+for _ti, _tm in enumerate(("WHOLE_PLANT_V", "SHRUB_V", "OVERHEAD_V")):
+    TREE_FS = TREE_FS.replace(_tm, str(_treegen.far_uv(0, _ti * _treegen.FAR_VARIANTS)[1]))
+del _treegen, _ti, _tm
 _tree = None
 
 
@@ -5591,10 +5337,7 @@ def tree_pack():
         rl.gen_texture_mipmaps(tex)
         rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
         rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
-        fs = TREE_FS.replace("CAPTURE_V", str(treegen.capture_uv(0, 0)[1]))
-        for i, marker in enumerate(("WHOLE_PLANT_V", "SHRUB_V", "OVERHEAD_V")):
-            fs = fs.replace(marker, str(treegen.far_uv(0, i*treegen.FAR_VARIANTS)[1]))
-        sh = rl.load_shader_from_memory(TREE_VS, fs)
+        sh = rl.load_shader_from_memory(TREE_VS, TREE_FS)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
             raise RuntimeError("shader did not compile")
         _sun_register(sh)
@@ -5883,17 +5626,15 @@ def _make_umbrella(rad, dh, design, ca, cb, rim_y=0.76):
     col = np.full((len(pos), 4), 255, np.uint8)
     col[:, :3] = rgb_
     uv = np.zeros((len(pos), 2), np.float32)
-    if renderer_v2.ENABLED:
-        # Interpolate radial darkening across both triangles of each panel.
-        for i in range(segs):
-            start = i*18
-            color = col[start,:3].astype(float)
-            ids = slice(start,start+9)
-            radius = np.linalg.norm(pos[ids][:,(0,2)],axis=1)/rad
-            if design != "rim":
-                col[ids,:3] = color*(1.-.16*radius[:,None])
-        return object_detail(make_model(pos, uv, col, smooth_directions(pos)), "cloth")
-    return make_model(pos, uv, col)
+    # Interpolate radial darkening across both triangles of each panel.
+    for i in range(segs):
+        start = i*18
+        color = col[start,:3].astype(float)
+        ids = slice(start,start+9)
+        radius = np.linalg.norm(pos[ids][:,(0,2)],axis=1)/rad
+        if design != "rim":
+            col[ids,:3] = color*(1.-.16*radius[:,None])
+    return object_detail(make_model(pos, uv, col, smooth_directions(pos)), "cloth")
 
 
 def umbrella_models():

@@ -326,14 +326,16 @@ class Services:
             if best is None or g < best[0]:
                 best = (g, max(0.0, speed))
 
-        for o in sim.bodies:
+        import junctiongate
+        cs, bs, ps = junctiongate.near_actors(sim, b.x, b.y, look + 8.0)
+        for o in bs:
             if o is not b and abs(o.x - b.x) < look + 8 and abs(o.y - b.y) < look + 8:
                 test(o.x, o.y, vehicles.HALF_W[o.kind], vehicles.HALF_L[o.kind], o.h, o.az, o.vx * hx + o.vy * hy)
-        for c in sim.traffic.cars:
+        for c in cs:
             if abs(c.x - b.x) < look + 8 and abs(c.y - b.y) < look + 8:
                 test(c.x, c.y, vehicles.HALF_W[c.kind], vehicles.HALF_L[c.kind], c.h, c.gz, c.v * math.cos(c.h - b.h))
-        for p in sim.peds.list:
-            if p.mode in ("walk", "flee", "rage", "brawl") and abs(p.x - b.x) < look + 4 and abs(p.y - b.y) < look + 4:
+        for p in ps:
+            if abs(p.x - b.x) < look + 4 and abs(p.y - b.y) < look + 4:
                 test(p.x, p.y, 1.2, 0.4, None, p.gz)
         wk = sim.walker
         if wk is not None and sim.mode == "foot":

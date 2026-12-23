@@ -74,13 +74,59 @@ def _walk(points, step=2.0):
         yield d, bx, by, math.atan2(by - ay, bx - ax)
 
 
+_CELL = 24.0
+
+
+def _actor_grids(sim):
+    """Per-tick 24 m spatial grids of traffic cars, bodies, and active peds for O(1) neighbourhood lookups."""
+    cars = getattr(getattr(sim, "traffic", None), "cars", ())
+    bodies = getattr(sim, "bodies", ())
+    peds = getattr(getattr(sim, "peds", None), "list", ())
+    key = (getattr(sim, "t", None), len(cars), len(bodies), len(peds))
+    cached = getattr(sim, "_actor_grid_cache", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    inv = 1.0 / _CELL
+    cg, bg, pg = {}, {}, {}
+    for c in cars:
+        cg.setdefault((int(c.x * inv), int(c.y * inv)), []).append(c)
+    for b in bodies:
+        bg.setdefault((int(b.x * inv), int(b.y * inv)), []).append(b)
+    for p in peds:
+        if p.mode in ("walk", "flee", "rage", "brawl"):
+            pg.setdefault((int(p.x * inv), int(p.y * inv)), []).append(p)
+    grids = (cg, bg, pg)
+    sim._actor_grid_cache = (key, grids)
+    return grids
+
+
+def near_actors(sim, x, y, r):
+    """(cars, bodies, peds) in cells overlapping [x-r..x+r, y-r..y+r]."""
+    cg, bg, pg = _actor_grids(sim)
+    inv = 1.0 / _CELL
+    x0, x1 = math.floor((x - r) * inv), math.floor((x + r) * inv)
+    y0, y1 = math.floor((y - r) * inv), math.floor((y + r) * inv)
+    cs, bs, ps = [], [], []
+    for ix in range(x0, x1 + 1):
+        for iy in range(y0, y1 + 1):
+            k = (ix, iy)
+            if k in cg:
+                cs.extend(cg[k])
+            if k in bg:
+                bs.extend(bg[k])
+            if k in pg:
+                ps.extend(pg[k])
+    return cs, bs, ps
+
+
 def _vehicles(sim, x, y, r):
     out = []
     r2 = r * r
-    for c in getattr(sim.traffic, "cars", ()):
+    cs, bs, _ = near_actors(sim, x, y, r)
+    for c in cs:
         if (c.x - x) ** 2 + (c.y - y) ** 2 < r2:
             out.append((c, c.x, c.y, c.h, -2.2 if c.rev > 0 else c.v, c.gz))
-    for b in sim.bodies:
+    for b in bs:
         if not b.exploded and (b.x - x) ** 2 + (b.y - y) ** 2 < r2:
             out.append((b, b.x, b.y, b.h, b.vx * math.cos(b.h) + b.vy * math.sin(b.h), b.az))
     return out

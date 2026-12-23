@@ -68,11 +68,11 @@ def compile_methods(module, cls, methods, globals_, functions=None):
 
 code += compile_methods("night", "Night", lighting,
                         "clock _col rl vehicles LIGHT_CARS_STREET LIGHT_CARS time FAR_LIGHT2 BEAM_MAX2 "
-                        "gl3d carbody LightMap renderer_v2 CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
+                        "gl3d carbody LightMap CELL MAX_SPOTS BEAM_LONG BEAM_WIDE carmesh GPU_BEAMS")
 code += compile_methods("render", "Renderer",
                         {"_actors":"", "_draw_vehicle_models":"", "_draw_ped_models":"", "_moving_part":""},
                         "WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
-                        "carmesh gl3d modelpool renderer_v2 time vehicles weaponart character_tier",
+                        "carmesh gl3d modelpool time vehicles weaponart character_tier",
                         {"_rigid_mat":"x y z h pitch roll ch sh cp sp cr sr",
                          "_wheel_mat":"spin steer tx ty tz cs ss ca sa l00 l01 l02 l10 l11 l12 l20 l21 l22 "
                                       "m0 m4 m8 m12 m1 m5 m9 m13 m2 m6 m10 m14"})
