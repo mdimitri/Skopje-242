@@ -250,21 +250,72 @@ class FarView:
             if m is not None:
                 gl3d.free_model(m)
 
-    def root_arrays(self):
-        """Build footprint-level geometry once on a loading worker, before any camera can see a hole."""
+    def root_arrays(self, progress=None, on_points=None):
+        """Build footprint-level geometry once on a loading worker, cached across restarts."""
+        import hashlib
+        import threading
+        import startcache
+        from renderer_v2.forest import pack
+
         self._index()
+        cache_key = None
+        if hasattr(self.w, "manifest_sig"):
+            sig = self.w.manifest_sig()
+            if sig:
+                ultra_n = len(getattr(self.w, "ultra_roofs", ()))
+                cache_key = (
+                    hashlib.sha1(sig).hexdigest(),
+                    startcache.code_key(FarView._mesh, FarView.root_arrays, pack),
+                    TILE,
+                    ultra_n,
+                )
+                cached = startcache.load_arrays("farview_roots", cache_key)
+                if isinstance(cached, tuple) and len(cached) == 2:
+                    arrays, self.instances = cached
+                    if on_points and self.idx[0]:
+                        S = self.w.chunk
+                        on_points([((k[0] + 0.5) * S, (k[1] + 0.5) * S) for k in self.idx[0]])
+                    if progress:
+                        progress(1.0, "3Д хоризонт (кеширано)")
+                    return arrays
+
         arrays = {}
         tiles = {}
-        for key in self.idx[0]:
+        keys = list(self.idx[0])
+        total = max(1, len(keys))
+        S = self.w.chunk
+        pts_buf = []
+        for idx_i, key in enumerate(keys):
             data = self._mesh(key, False)
             if data is not None:
                 arrays[key] = data
-                tiles.setdefault(("T",key[0]//TILE,key[1]//TILE), []).append(data)
+                tiles.setdefault(("T", key[0] // TILE, key[1] // TILE), []).append(data)
+                if on_points:
+                    pts_buf.append(((key[0] + 0.5) * S, (key[1] + 0.5) * S))
+            if idx_i % 48 == 0:
+                if on_points and pts_buf:
+                    on_points(pts_buf)
+                    pts_buf = []
+                if progress:
+                    progress(0.55 * idx_i / total, f"3Д хоризонт {idx_i}/{total}")
+                time.sleep(0)
+        if on_points and pts_buf:
+            on_points(pts_buf)
         for key, parts in tiles.items():
             arrays[key] = tuple(np.concatenate(group) for group in zip(*parts))
-        if self.idx[1] and hasattr(self.w,"th_v"):
-            from renderer_v2.forest import pack
-            self.instances = pack(self.w,self.ta,self.idx[1],TILE)
+        if self.idx[1] and hasattr(self.w, "th_v"):
+            if progress:
+                progress(0.62, "Далечни дрвја и шуми")
+            time.sleep(0)
+            self.instances = pack(self.w, self.ta, self.idx[1], TILE)
+        if progress:
+            progress(1.0, "3Д хоризонт")
+        if cache_key is not None:
+            threading.Thread(
+                target=startcache.save_arrays,
+                args=("farview_roots", cache_key, (arrays, self.instances)),
+                daemon=True,
+            ).start()
         return arrays
 
     def _upload(self, arrays, trees=False):

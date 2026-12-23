@@ -294,6 +294,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
     val_springs = {}
 
     stage = optstage.Stage(cfg, game_ctx=game_ctx)
+    asset_exp = None
+    exp_typing = False
     items = []
     offs = []
     yy = 0
@@ -451,16 +453,23 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             mod_w = font.measure_text(mod_lbl, 17, CD) + 22
             mod_rect = (sb_x - mod_w - 10, 12, mod_w, 34)
 
-            # Category tabs row (y = 58..96)
+            # Category tabs row (y = 58..96) — auto-compact if window is narrow
             tab_y, tab_h = 58, 38
             tab_rects = []
+            tab_sz = 20
+            tab_pad = 28
+            tab_gap = 8
+            est_w = sum(font.measure_text(M.TABS[t].upper(), tab_sz, CD) + tab_pad + (22 if (t and changed_n(t)) else 0) + tab_gap for t in cats)
+            if est_w > W - pad_x * 2:
+                tab_sz, tab_pad, tab_gap = 18, 20, 6
             tx_cur = pad_x
             for t in cats:
                 name = M.TABS[t].upper()
                 n_mod = changed_n(t) if t else 0
-                tw = font.measure_text(name, 20, CD) + 28 + (22 if n_mod else 0)
+                tw = font.measure_text(name, tab_sz, CD) + tab_pad + (22 if n_mod else 0)
                 tab_rects.append((t, tx_cur, tab_y, tw, tab_h, name, n_mod))
-                tx_cur += tw + 8
+                tx_cur += tw + tab_gap
+            on_explorer = (cat == getattr(M, "EXPLORER_TAB", -1)) and not query.strip() and not only_changed
 
             # Two-column body: Left = Settings List, Right = Live 3D Stage + Spec Card
             gap_col = 18
@@ -528,10 +537,10 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             pad = rl.is_gamepad_available(0)
 
             # Ctrl+F or / opens search
-            if (rl.is_key_down(rl.KEY_LEFT_CONTROL) or rl.is_key_down(rl.KEY_RIGHT_CONTROL)) and rl.is_key_pressed(rl.KEY_F):
+            if not on_explorer and (rl.is_key_down(rl.KEY_LEFT_CONTROL) or rl.is_key_down(rl.KEY_RIGHT_CONTROL)) and rl.is_key_pressed(rl.KEY_F):
                 typing = True
                 dd = None
-            elif not typing and rl.is_key_pressed(rl.KEY_SLASH):
+            elif not on_explorer and not typing and rl.is_key_pressed(rl.KEY_SLASH):
                 typing = True
                 dd = None
 
@@ -566,7 +575,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                     dd = None
             else:
                 # 3D stage orbit / car-hero switcher click
-                if show_stage and stage.handle_input(stage_rect, m, dt, aud):
+                if not on_explorer and show_stage and stage.handle_input(stage_rect, m, dt, aud):
                     click = False
 
                 # Search box click
@@ -596,7 +605,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                             break
 
                 # Tab / Q / E category switching
-                if not typing:
+                if not typing and not (on_explorer and exp_typing):
                     cat_step = 0
                     if rl.is_key_pressed(rl.KEY_TAB):
                         cat_step = -1 if (rl.is_key_down(rl.KEY_LEFT_SHIFT) or rl.is_key_down(rl.KEY_RIGHT_SHIFT)) else 1
@@ -616,10 +625,12 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                         rebuild()
                         if aud is not None:
                             aud.play("tick", 0.5, 1.05)
+                on_explorer = (cat == getattr(M, "EXPLORER_TAB", -1)) and not query.strip() and not only_changed
+                exp_click = click if on_explorer else False
 
-                # Inertial scroll in settings list
+                # Inertial scroll in settings list (skipped when on Explorer tab)
                 max_scr = max(0.0, float(yy - list_h))
-                if list_x <= m.x < list_x + left_w and list_y <= m.y < list_y + list_h and wheel:
+                if not on_explorer and list_x <= m.x < list_x + left_w and list_y <= m.y < list_y + list_h and wheel:
                     scroll_vel -= wheel * 420.0
                 scroll_y += scroll_vel * dt
                 scroll_vel *= math.exp(-12.0 * dt)
@@ -630,7 +641,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                 scr = int(round(max(0.0, min(max_scr, scroll_y))))
 
                 # Keyboard / gamepad row navigation
-                pickable = [i for i, (r, _) in enumerate(items) if r.kind != "head"]
+                pickable = [] if on_explorer else [i for i, (r, _) in enumerate(items) if r.kind != "head"]
                 if not typing and pickable:
                     move = 0
                     if rl.is_key_pressed(rl.KEY_DOWN) or (pad and rl.is_gamepad_button_pressed(0, rl.GAMEPAD_BUTTON_LEFT_FACE_DOWN)):
@@ -651,7 +662,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
 
                 clicked_action = False
                 # Mouse hover & click on settings rows
-                if list_x <= m.x < list_x + left_w and list_y <= m.y < list_y + list_h:
+                if not on_explorer and list_x <= m.x < list_x + left_w and list_y <= m.y < list_y + list_h:
                     for i, (r, _t) in enumerate(items):
                         if r.kind == "head":
                             continue
@@ -717,7 +728,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                             changed, changed_key = True, dr.key
 
                 # Keyboard Left/Right/Enter/R on selected row
-                cur = items[sel][0] if (items and 0 <= sel < len(items)) else None
+                cur = None if on_explorer else (items[sel][0] if (items and 0 <= sel < len(items)) else None)
                 if not typing and cur is not None:
                     lr = 0
                     if rl.is_key_pressed(rl.KEY_RIGHT) or (pad and rl.is_gamepad_button_pressed(0, rl.GAMEPAD_BUTTON_LEFT_FACE_RIGHT)):
@@ -769,7 +780,9 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                         arm_t = time.time()
 
                 if rl.is_key_pressed(rl.KEY_ESCAPE):
-                    if typing or query or only_changed:
+                    if on_explorer and exp_typing:
+                        pass
+                    elif typing or query or only_changed:
                         typing, query, only_changed = False, "", False
                         rebuild()
                     elif (in_game or settings_only) and frames > 1:
@@ -812,7 +825,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                         sp.step(nv, dt)
 
             cur_key = cur.key if cur is not None else ""
-            if show_stage:
+            if show_stage and not on_explorer:
                 stage.update(cfg, cur_key, cat, dt)
 
             # ================= DRAW =================
@@ -866,7 +879,7 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                                                    th["a1"] if on_c else th["ink"])
                 if on_c:
                     rl.draw_rectangle(tx + 8, ty_s + th_t - 4, tw - 16, 4, th["a1"])
-                font.draw_text(name, tx + 14, ty_s + 8, 20, fg_c, bold=CD)
+                font.draw_text(name, tx + tab_pad // 2, ty_s + (tab_h - tab_sz) // 2, tab_sz, fg_c, bold=CD)
                 if n_mod:
                     rl.draw_circle(tx + tw - 15, ty_s + th_t // 2, 9, th["a1"])
                     ns = str(n_mod)
@@ -875,113 +888,123 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             # Thin horizontal divider below tabs
             rl.draw_line(pad_x, top_h - 8 + slide_y, W - pad_x, top_h - 8 + slide_y, th["ink"])
 
+            if on_explorer:
+                if asset_exp is None:
+                    import explorer as _exp_mod
+                    asset_exp = _exp_mod.AssetExplorer(cfg)
+                exp_typing = asset_exp.update_and_draw(
+                    M, th, (pad_x, body_y + slide_y, inner_w, body_h),
+                    dt, m, exp_click, down, wheel, aud=aud,
+                )
+
             # ---- LEFT COLUMN: Settings List
-            rl.draw_rectangle(list_x, list_y + slide_y, left_w, list_h, th["p2"])
-            rl.draw_rectangle_lines_ex(rl.Rectangle(list_x, list_y + slide_y, left_w, list_h), 2, th["ink"])
+            if not on_explorer:
+                rl.draw_rectangle(list_x, list_y + slide_y, left_w, list_h, th["p2"])
+                rl.draw_rectangle_lines_ex(rl.Rectangle(list_x, list_y + slide_y, left_w, list_h), 2, th["ink"])
 
-            rl.begin_scissor_mode(list_x + 2, list_y + 2 + slide_y, left_w - 4, list_h - 4)
-            if (query.strip() or only_changed) and not items:
-                font.draw_text(NOTHING, list_x + 18, list_y + 20 + slide_y, 24, th["mu"], bold=CD)
+                rl.begin_scissor_mode(list_x + 2, list_y + 2 + slide_y, left_w - 4, list_h - 4)
+                if (query.strip() or only_changed) and not items:
+                    font.draw_text(NOTHING, list_x + 18, list_y + 20 + slide_y, 24, th["mu"], bold=CD)
 
-            if cur is not None:
-                hy_g = int(list_y + slide_y - scr + hl_spring.x)
-                if hy_g + rh >= list_y + slide_y and hy_g <= list_y + slide_y + list_h:
-                    rl.draw_rectangle(list_x + 4, hy_g, left_w - 14, rh, th["hl"])
-                    rl.draw_rectangle(list_x + 4, hy_g, 5, rh, th["a1"])
+                if cur is not None:
+                    hy_g = int(list_y + slide_y - scr + hl_spring.x)
+                    if hy_g + rh >= list_y + slide_y and hy_g <= list_y + slide_y + list_h:
+                        rl.draw_rectangle(list_x + 4, hy_g, left_w - 14, rh, th["hl"])
+                        rl.draw_rectangle(list_x + 4, hy_g, 5, rh, th["a1"])
 
-            for i, (r, t_id) in enumerate(items):
-                y_r = list_y + slide_y - scr + offs[i]
-                if y_r + rh < list_y + slide_y or y_r > list_y + slide_y + list_h:
-                    continue
-                if r.kind == "head":
-                    if r.label:
-                        font.draw_text(r.label.upper(), list_x + 14, y_r + 8, 20, th["a1"], bold=CD)
-                        rl.draw_line(list_x + 14, y_r + 31, list_x + left_w - 18, y_r + 31, th["ink"])
-                    continue
+                for i, (r, t_id) in enumerate(items):
+                    y_r = list_y + slide_y - scr + offs[i]
+                    if y_r + rh < list_y + slide_y or y_r > list_y + slide_y + list_h:
+                        continue
+                    if r.kind == "head":
+                        if r.label:
+                            font.draw_text(r.label.upper(), list_x + 14, y_r + 8, 20, th["a1"], bold=CD)
+                            rl.draw_line(list_x + 14, y_r + 31, list_x + left_w - 18, y_r + 31, th["ink"])
+                        continue
 
-                on = (i == sel)
-                col = (th["hlt"] or th["fg"]) if on else th["fg"]
-                if r.kind == "action":
-                    big = r.key in ("play", "quit", "mainmenu")
-                    font.draw_text(r.label.upper() if big else r.label, list_x + 16, y_r + 9,
-                                   26 if big else 22, th["a1"] if (r.key == "play" and not on) else col, bold=CD)
-                    continue
+                    on = (i == sel)
+                    col = (th["hlt"] or th["fg"]) if on else th["fg"]
+                    if r.kind == "action":
+                        big = r.key in ("play", "quit", "mainmenu")
+                        font.draw_text(r.label.upper() if big else r.label, list_x + 16, y_r + 9,
+                                       26 if big else 22, th["a1"] if (r.key == "play" and not on) else col, bold=CD)
+                        continue
 
-                lab = r.label if not (query.strip() or only_changed) else f"{r.label} · {M.TABS[t_id]}"
-                dif = r.key in cfg and not _same(cfg[r.key], _default(r))
-                if dif:
-                    rl.draw_rectangle(list_x + 10, y_r + 10, 4, rh - 20, th["a1"])
-                max_lab_w = max(80, vx - (list_x + 20) - 10)
-                font.draw_text(font.fit(lab, 21, max_lab_w, CD), list_x + 18, y_r + 11, 21, col, bold=CD)
-                anim_f = val_springs[r.key].x if r.key in val_springs else _norm_val(r)
-                _draw_row_control(M, th, r, cfg[r.key], vx, y_r, ctrl_w, rh, on, anim_f)
-                if dif:
-                    font.draw_text("R", list_x + left_w - 26, y_r + 11, 20, th["a1"], bold=CD)
-            rl.end_scissor_mode()
+                    lab = r.label if not (query.strip() or only_changed) else f"{r.label} · {M.TABS[t_id]}"
+                    dif = r.key in cfg and not _same(cfg[r.key], _default(r))
+                    if dif:
+                        rl.draw_rectangle(list_x + 10, y_r + 10, 4, rh - 20, th["a1"])
+                    max_lab_w = max(80, vx - (list_x + 20) - 10)
+                    font.draw_text(font.fit(lab, 21, max_lab_w, CD), list_x + 18, y_r + 11, 21, col, bold=CD)
+                    anim_f = val_springs[r.key].x if r.key in val_springs else _norm_val(r)
+                    _draw_row_control(M, th, r, cfg[r.key], vx, y_r, ctrl_w, rh, on, anim_f)
+                    if dif:
+                        font.draw_text("R", list_x + left_w - 26, y_r + 11, 20, th["a1"], bold=CD)
+                rl.end_scissor_mode()
 
-            # Scrollbar
-            if yy > list_h:
-                sb_h = max(24, int(list_h * list_h / yy))
-                sb_y = list_y + slide_y + int((list_h - sb_h) * max(0.0, min(float(yy - list_h), scroll_y)) / max(1.0, float(yy - list_h)))
-                rl.draw_rectangle(list_x + left_w - 7, list_y + slide_y + 2, 5, list_h - 4, th["paper"])
-                rl.draw_rectangle(list_x + left_w - 7, sb_y, 5, sb_h, th["a1"])
+                # Scrollbar
+                if yy > list_h:
+                    sb_h = max(24, int(list_h * list_h / yy))
+                    sb_y = list_y + slide_y + int((list_h - sb_h) * max(0.0, min(float(yy - list_h), scroll_y)) / max(1.0, float(yy - list_h)))
+                    rl.draw_rectangle(list_x + left_w - 7, list_y + slide_y + 2, 5, list_h - 4, th["paper"])
+                    rl.draw_rectangle(list_x + left_w - 7, sb_y, 5, sb_h, th["a1"])
 
-            # ---- RIGHT COLUMN: Live 3D Stage + Spec Card
-            if show_stage:
-                sr_draw = (stage_rect[0], stage_rect[1] + slide_y, stage_rect[2], stage_rect[3])
-                stage.draw(M, th, sr_draw, cfg, cur_key, cat, in_game, slots)
+                # ---- RIGHT COLUMN: Live 3D Stage + Spec Card
+                if show_stage:
+                    sr_draw = (stage_rect[0], stage_rect[1] + slide_y, stage_rect[2], stage_rect[3])
+                    stage.draw(M, th, sr_draw, cfg, cur_key, cat, in_game, slots)
 
-            dx, dy, dw, dh = desc_rect[0], desc_rect[1] + slide_y, desc_rect[2], desc_rect[3]
-            rl.draw_rectangle(dx + 4, dy + 4, dw, dh, th["shadow"])
-            rl.draw_rectangle(dx, dy, dw, dh, th["p2"])
-            rl.draw_rectangle_lines_ex(rl.Rectangle(dx, dy, dw, dh), 2, th["ink"])
+                dx, dy, dw, dh = desc_rect[0], desc_rect[1] + slide_y, desc_rect[2], desc_rect[3]
+                rl.draw_rectangle(dx + 4, dy + 4, dw, dh, th["shadow"])
+                rl.draw_rectangle(dx, dy, dw, dh, th["p2"])
+                rl.draw_rectangle_lines_ex(rl.Rectangle(dx, dy, dw, dh), 2, th["ink"])
 
-            if cur is not None and cur.kind != "action":
-                if cur.key in _RESTART_KEYS:
-                    badge, bcol = "ПО РЕСТАРТ", rl.Color(246, 152, 46, 255)
-                elif cur.key in _SESSION_KEYS:
-                    badge, bcol = "ОВАА СЕСИЈА", rl.Color(92, 168, 246, 255)
-                else:
-                    badge, bcol = "ВЕДНАШ", rl.Color(66, 206, 122, 255)
-                bw_b = font.measure_text(badge, 14, CD) + 14
-                rl.draw_rectangle(dx + dw - bw_b - 10, dy + 9, bw_b, 20, bcol)
-                font.draw_text(badge, dx + dw - bw_b - 3, dy + 11, 14, rl.Color(14, 12, 20, 255), bold=CD)
+                if cur is not None and cur.kind != "action":
+                    if cur.key in _RESTART_KEYS:
+                        badge, bcol = "ПО РЕСТАРТ", rl.Color(246, 152, 46, 255)
+                    elif cur.key in _SESSION_KEYS:
+                        badge, bcol = "ОВАА СЕСИЈА", rl.Color(92, 168, 246, 255)
+                    else:
+                        badge, bcol = "ВЕДНАШ", rl.Color(66, 206, 122, 255)
+                    bw_b = font.measure_text(badge, 14, CD) + 14
+                    rl.draw_rectangle(dx + dw - bw_b - 10, dy + 9, bw_b, 20, bcol)
+                    font.draw_text(badge, dx + dw - bw_b - 3, dy + 11, 14, rl.Color(14, 12, 20, 255), bold=CD)
 
-                font.draw_text(font.fit(cur.label.upper(), 21, dw - bw_b - 26, CD), dx + 12, dy + 8, 21, th["a1"], bold=CD)
-                note = notes.get(cur.key, cur.note)
-                ny = dy + 35
-                if note:
-                    for ln in font.wrap(note, 17, dw - 24, CD)[:3]:
-                        font.draw_text(ln, dx + 12, ny, 17, th["fg"], bold=CD)
-                        ny += 20
+                    font.draw_text(font.fit(cur.label.upper(), 21, dw - bw_b - 26, CD), dx + 12, dy + 8, 21, th["a1"], bold=CD)
+                    note = notes.get(cur.key, cur.note)
+                    ny = dy + 35
+                    if note:
+                        for ln in font.wrap(note, 17, dw - 24, CD)[:3]:
+                            font.draw_text(ln, dx + 12, ny, 17, th["fg"], bold=CD)
+                            ny += 20
 
-                if cur.key == "gpu_mode":
-                    import gpu_choice
-                    gname = gpu_choice.targets[cfg[cur.key]]
-                    font.draw_text(font.fit(f"По рестарт: {gname}  (R = најбрза)", 16, dw - 24, CD),
-                                   dx + 12, dy + dh - 40, 16, th["mu"], bold=CD)
-                    font.draw_text("Задржи го глувчето тука за Windows упатство", dx + 12, dy + dh - 21, 15, th["a1"], bold=CD)
-                    if dx <= m.x < dx + dw and dy <= m.y < dy + dh:
-                        policy = "Power saving" if cfg[cur.key] else "High performance"
-                        glines = ["Windows -> Settings -> System -> Display -> Graphics -> Add desktop app",
-                                  *font.wrap(sys.executable, 18, dw - 24), f"Options -> {policy} -> Save"]
-                        top_g = max(12, dy - 22 * len(glines) - 16)
-                        rl.draw_rectangle(dx, top_g, dw, dy - top_g, th["paper"])
-                        rl.draw_rectangle_lines_ex(rl.Rectangle(dx, top_g, dw, dy - top_g), 2, th["a1"])
-                        for gi, gline in enumerate(glines):
-                            font.draw_text(gline, dx + 10, top_g + 8 + 22 * gi, 18, th["fg"])
-                elif _is_opt(cur) and cur.key in cfg:
-                    d_val = _default(cur)
-                    same = _same(cfg[cur.key], d_val)
-                    rl.draw_line(dx + 12, dy + dh - 36, dx + dw - 12, dy + dh - 36, th["ink"])
-                    info_s = f"Тековно: {_text(cur, cfg[cur.key])}   ·   Стандардно: {_text(cur, d_val)}" + ("" if same else "  (R)")
-                    font.draw_text(font.fit(info_s, 16, dw - 24, CD), dx + 12, dy + dh - 26, 16, th["mu"], bold=CD)
-            elif cur is not None and cur.kind == "action":
-                font.draw_text(cur.label.upper(), dx + 12, dy + 10, 22, th["a1"], bold=CD)
-                font.draw_text("Притисни Enter или кликни за да продолжиш.", dx + 12, dy + 40, 18, th["fg"], bold=CD)
+                    if cur.key == "gpu_mode":
+                        import gpu_choice
+                        gname = gpu_choice.targets[cfg[cur.key]]
+                        font.draw_text(font.fit(f"По рестарт: {gname}  (R = најбрза)", 16, dw - 24, CD),
+                                       dx + 12, dy + dh - 40, 16, th["mu"], bold=CD)
+                        font.draw_text("Задржи го глувчето тука за Windows упатство", dx + 12, dy + dh - 21, 15, th["a1"], bold=CD)
+                        if dx <= m.x < dx + dw and dy <= m.y < dy + dh:
+                            policy = "Power saving" if cfg[cur.key] else "High performance"
+                            glines = ["Windows -> Settings -> System -> Display -> Graphics -> Add desktop app",
+                                      *font.wrap(sys.executable, 18, dw - 24), f"Options -> {policy} -> Save"]
+                            top_g = max(12, dy - 22 * len(glines) - 16)
+                            rl.draw_rectangle(dx, top_g, dw, dy - top_g, th["paper"])
+                            rl.draw_rectangle_lines_ex(rl.Rectangle(dx, top_g, dw, dy - top_g), 2, th["a1"])
+                            for gi, gline in enumerate(glines):
+                                font.draw_text(gline, dx + 10, top_g + 8 + 22 * gi, 18, th["fg"])
+                    elif _is_opt(cur) and cur.key in cfg:
+                        d_val = _default(cur)
+                        same = _same(cfg[cur.key], d_val)
+                        rl.draw_line(dx + 12, dy + dh - 36, dx + dw - 12, dy + dh - 36, th["ink"])
+                        info_s = f"Тековно: {_text(cur, cfg[cur.key])}   ·   Стандардно: {_text(cur, d_val)}" + ("" if same else "  (R)")
+                        font.draw_text(font.fit(info_s, 16, dw - 24, CD), dx + 12, dy + dh - 26, 16, th["mu"], bold=CD)
+                elif cur is not None and cur.kind == "action":
+                    font.draw_text(cur.label.upper(), dx + 12, dy + 10, 22, th["a1"], bold=CD)
+                    font.draw_text("Притисни Enter или кликни за да продолжиш.", dx + 12, dy + 40, 18, th["fg"], bold=CD)
 
             # ---- Dropdown Popup
-            if dd_geo is not None:
+            if not on_explorer and dd_geo is not None:
                 lx_d, ly_d, lw, ih, vis, opts, dkey = dd_geo
                 rl.draw_rectangle(lx_d - 2, ly_d - 2, lw + 4, vis * ih + 4, th["a1"])
                 rl.draw_rectangle(lx_d, ly_d, lw, vis * ih, th["paper"])
@@ -1003,7 +1026,8 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
                 M._btn(bx_r, by_f, bw_r, bh_f, rl_t, over_r or time.time() - arm_t <= 3.0, 19)
             M._btn(bx_c, by_f, bw_c, bh_f, cl_t, over_c, 22)
             M._btn(bx_s, by_f, bw_s, bh_f, sl_t, over_s, 22)
-            hints_s = HINTS_PAD if using_pad else HINTS_KB
+            hints_s = ("Лев клик: ротација · Десен: помести · Тркалце: зум · Space: врата/анимација · Tab/Q/E: категорија · Esc: затвори"
+                       if on_explorer else (HINTS_PAD if using_pad else HINTS_KB))
             max_hint_w = max(120, (bx_r if can_reset else bx_c) - pad_x - 16)
             font.draw_text(font.fit(hints_s, 17, max_hint_w, CD), pad_x, H - 36, 17, th["mu"], bold=CD)
 
@@ -1018,4 +1042,6 @@ def loop(M, cfg, apply, in_game, settings_only, draw_bg, aud, save_fn, music, sl
             font.exit_button(exit_x, 12 + slide_y, exit_w)
             rl.end_drawing()
     finally:
+        if asset_exp is not None:
+            asset_exp.close()
         stage.close()

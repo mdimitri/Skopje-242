@@ -42,8 +42,9 @@ BUILD_DEFAULT = {
     "carriageway cleanup": 10, "railway": 3, "parked cars": 5, "cables and ground": 5, "saving the stage": 20, "loading saved stages": 20,
 }
 MK_LOG = "Тек на работата"
-MK_LEG = {"roads": "Патишта", "buildings": "Згради", "areas": "Зеленило", "water": "Води", "pois": "Знаменитости", "places": "Населби",
-          "trees": "Дрвја", "parked": "Паркирани коли", "chunk": "Делови на градот", "props": "Опрема"}
+MK_LEG = {"roads": "Патишта", "buildings": "Згради", "ultra": "Ултра", "areas": "Зеленило", "water": "Води", "pois": "Знаменитости", "places": "Населби",
+          "trees": "Дрвја", "parked": "Паркирани коли", "chunk": "Делови на градот", "props": "Опрема",
+          "lamps": "Светилки", "transit": "Автобуси", "compounds": "Објекти", "skyline": "Хоризонт"}
 MK_PART = {"meta": "основни податоци", "areas": "површини и води", "roads": "патишта", "edges": "сообраќајни врски",
            "buildings": "згради", "props": "дрвја, светилки и коли", "chunks": "делови на градот", "surf": "површини на земјата",
            "terrain": "релјеф"}
@@ -87,9 +88,10 @@ MK_SUB = {"world is current": "градот е веќе ажуриран",
           "meta": "основни податоци", "props": "дрвја, светилки и коли",
           "buildings": "згради", "chunks": "делови на градот", "surf": "површини на земјата", "terrain": "релјеф", "roads": "улици"}
 # map pixel colours per kind of thing
-MAP_COL = {"roads": (225, 225, 230), "buildings": (240, 200, 60), "areas": (70, 160, 90), "water": (86, 146, 198), "pois": (235, 90, 80),
+MAP_COL = {"roads": (225, 225, 230), "buildings": (240, 200, 60), "ultra": (76, 244, 255), "areas": (70, 160, 90), "water": (86, 146, 198), "pois": (235, 90, 80),
            "places": (255, 255, 255), "trees": (45, 110, 60), "parked": (255, 140, 50), "chunk": (120, 220, 255),
-           "bmesh": (255, 240, 170), "graph": (120, 190, 250), "bridge": (200, 160, 255), "road3d": (255, 255, 255), "props": (190, 120, 255)}
+           "bmesh": (255, 240, 170), "graph": (120, 190, 250), "bridge": (200, 160, 255), "road3d": (255, 255, 255), "props": (190, 120, 255),
+           "skyline": (176, 148, 255), "lamps": (255, 212, 92), "transit": (92, 232, 168), "compounds": (255, 96, 136)}
 # last line of defence: the loading screen never shows Latin letters; anything not translated above is written in Cyrillic
 _LAT = {"sh": "ш", "zh": "ж", "ch": "ч", "dj": "ѓ", "gj": "ѓ", "kj": "ќ", "dz": "ѕ", "lj": "љ", "nj": "њ", "dh": "д", "th": "т", "ph": "ф",
         "a": "а", "b": "б", "c": "ц", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "х", "i": "и", "j": "ј", "k": "к", "l": "л", "m": "м",
@@ -174,6 +176,8 @@ class Loader:
         self.cv_dirty = False
         self.fresh = []                     # (rows, cols, colour) painted white by the last slices; they settle to their layer colour
         self.fresh_t = 0.0
+        self.pulses = collections.deque(maxlen=72)  # (wx, wy, rgb, t0, max_r_px, dur) animated expanding sonar rings on the map
+        self.arrived_layers = set()         # extra live layers (ultra, lamps, transit, compounds, skyline) that have animated in
         self.city = None                    # loadmap.LoadMap: the layers of the world being read
         self.view = None                    # the part of the box the map shows, gliding to view_to (zoom)
         self.view_to = None
@@ -490,10 +494,49 @@ class Loader:
         font.draw_text(font.fit(left, sz, w - rt - 40, "cond"), x + 12, y + 2, sz, rl.WHITE, bold="cond")
         font.draw_text(right, x + w - rt - 12, y + 2, sz, rl.WHITE, bold="cond")
 
+    def preview_city(self, path):
+        """Preload cached LoadMap layers right when Loader starts so the map is alive during textures/models too."""
+        if not path or not os.path.isfile(os.path.join(path, "manifest.json")):
+            return
+        try:
+            import hashlib
+            import loadmap
+            import startcache
+            with open(os.path.join(path, "manifest.json"), "rb") as f:
+                key = hashlib.sha1(f.read()).hexdigest(), startcache.source_key("loadmap")
+            saved = startcache.load_arrays("loadmap", key)
+            if not isinstance(saved, dict):
+                return
+            lm = self.show_city(path)
+            lm.hx, lm.hy = float(geo.HX), float(geo.HY)
+            lm.key, lm.saved = key, saved
+            for layer in ("areas", "water", "roads", "buildings"):
+                if layer in saved:
+                    lm.todo.append((layer, loadmap.PALETTE[saved[layer]]))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def pulse(self, layer, pts, max_rings=14, radius=18.0, dur=0.95):
+        """Plot world (x, y) points onto the live map and launch staggered glowing sonar rings (non-blocking)."""
+        if pts is None or not len(pts):
+            return
+        arr = np.asarray(pts, np.float64).reshape(-1, 2)
+        self.arrived_layers.add(layer)
+        self.plot(layer, arr)
+        col = MAP_COL.get(layer, (255, 255, 255))
+        now = time.monotonic()
+        n = len(arr)
+        step = max(1, n // max(1, max_rings))
+        picked = arr[::step][:max_rings]
+        for idx, (wx, wy) in enumerate(picked):
+            self.pulses.append((float(wx), float(wy), col, now + idx * 0.045, float(radius), float(dur)))
+
     def show_city(self, path):
         """A world is about to be read: its own picture takes the place of what the download and build steps dotted in."""
         import loadmap
         if self.city is not None:
+            if self.city.path == path and (self.city.shown or self.city.todo):
+                return self.city
             self.city.close(rl)
         self.city = loadmap.LoadMap(path)
         self.mq.clear()
@@ -527,6 +570,40 @@ class Loader:
                                 rl.Vector2(0, 0), 0.0, rl.WHITE)
         if self.tiles:
             self._draw_tiles(x, y, mw, mh)
+        # Live animated sonar pulses for Ultra buildings, skyline, streetlamps, transit, compounds & chunks
+        mono = time.monotonic()
+        if self.pulses:
+            keep = collections.deque(maxlen=72)
+            for wx, wy, rgb, t0, max_r, dur in self.pulses:
+                age = mono - t0
+                if age < 0.0:
+                    keep.append((wx, wy, rgb, t0, max_r, dur))
+                    continue
+                if age >= dur:
+                    continue
+                keep.append((wx, wy, rgb, t0, max_r, dur))
+                if bx[0] <= wx <= bx[2] and bx[1] <= wy <= bx[3]:
+                    px_ = int(x + (wx - bx[0]) * sx)
+                    py_ = int(y + (wy - bx[1]) * sy)
+                    prog = age / dur
+                    ease = 1.0 - (1.0 - prog) ** 2
+                    rad = 2.0 + max_r * ease
+                    a_ring = int(215 * (1.0 - prog) ** 1.35)
+                    a_core = int(240 * max(0.0, 1.0 - prog * 1.6))
+                    rl.draw_circle_lines(px_, py_, rad, rl.Color(rgb[0], rgb[1], rgb[2], a_ring))
+                    if rad > 5.0:
+                        rl.draw_circle_lines(px_, py_, rad * 0.58, rl.Color(255, 255, 255, a_ring // 2))
+                    if a_core > 8:
+                        rl.draw_circle(px_, py_, 2.6, rl.Color(255, 255, 255, a_core))
+            self.pulses = keep
+        # Subtle live scanning sweep so the map visibly breathes during every async stage
+        sweep_p = (mono * 0.42) % 1.0
+        sweep_x = int(x + sweep_p * mw)
+        sw_w = max(14, mw // 10)
+        sx0 = max(x, sweep_x - sw_w)
+        if sweep_x > sx0:
+            rl.draw_rectangle_gradient_h(sx0, y, sweep_x - sx0, mh, rl.Color(80, 235, 255, 0), rl.Color(80, 235, 255, 34))
+            rl.draw_line(sweep_x, y, sweep_x, y + mh, rl.Color(150, 248, 255, 95))
         pulse = 0.5 + 0.5 * ((time.time() * 2.2) % 1.0)
         for c in self.cells.values():                                   # download tiles: only the ones in flight or in trouble are framed
             if c["st"] in ("done", "cached"):
@@ -552,13 +629,14 @@ class Loader:
                 lx += font.measure_text(text, 12) + 19
             return ly + 32
         lx = x
-        for k in ("roads", "buildings", "areas", "water", "trees", "parked", "props", "pois"):
+        for k in ("roads", "buildings", "ultra", "areas", "water", "trees", "lamps", "pois"):
             c = MAP_COL[k]
-            wd = font.measure_text(MK_LEG[k], 12) + 24
+            wd = font.measure_text(MK_LEG[k], 12) + 22
             if lx + wd > x + w:
                 lx, ly = x, ly + 16
-            rl.draw_rectangle(lx, ly + 3, 9, 9, rl.Color(c[0], c[1], c[2], 255))
-            font.draw_text(MK_LEG[k], lx + 13, ly, 12, WHITE if self.city is not None and self.city.arrived(k) else GREY)
+            lit = (self.city is not None and self.city.arrived(k)) or (k in self.arrived_layers)
+            rl.draw_rectangle(lx, ly + 3, 9, 9, rl.Color(c[0], c[1], c[2], 255 if lit else 120))
+            font.draw_text(MK_LEG[k], lx + 13, ly, 12, WHITE if lit else GREY)
             lx += wd
         return ly + 22
 
@@ -708,13 +786,19 @@ class Loader:
                     pts = np.concatenate(parts) if parts else np.zeros((0, 2))
                 else:
                     pts = data
-                    if len(pts) > 500:
-                        self.mq.appendleft((layer, "pts", pts[500:]))
-                        pts = pts[:500]
+                    batch_sz = 90 if layer in ("ultra", "compounds", "transit") else 500
+                    if len(pts) > batch_sz:
+                        self.mq.appendleft((layer, "pts", pts[batch_sz:]))
+                        pts = pts[:batch_sz]
                 cc = ((pts[:, 0] - bx[0]) * kx).astype(int)
                 rr = ((pts[:, 1] - bx[1]) * ky).astype(int)
                 ok = (cc >= 0) & (cc < w) & (rr >= 0) & (rr < h)
                 rr, cc = rr[ok], cc[ok]
+                if layer in ("ultra", "compounds", "transit") and len(rr):
+                    # Bold 2x2 glowing markers so Ultra buildings & key city nodes pop crisply on the map.
+                    rr2 = np.concatenate((rr, np.minimum(h - 1, rr + 1), rr, np.minimum(h - 1, rr + 1)))
+                    cc2 = np.concatenate((cc, cc, np.minimum(w - 1, cc + 1), np.minimum(w - 1, cc + 1)))
+                    rr, cc = rr2, cc2
                 done += max(1, len(rr) // 4)
                 self.cv[rr, cc] = (255, 255, 255, 255)
                 self.fresh.append((rr, cc, col))

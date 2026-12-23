@@ -1874,7 +1874,13 @@ def paint_scheme(kind, color, player=False):
     if V.MP_PAINT <= color < V.MP_PAINT + len(V.MP_COLORS):
         return V.MP_COLORS[color - V.MP_PAINT], None, None
     if color >= 60:
-        return carpaint.resolve(kind, color, player=False)[2], None, None
+        body = carpaint.resolve(kind, color, player=False)[2]
+        band = (color - 60) // carpaint.TOTAL_FINISHES
+        roof_c = carpaint.roof_accent(kind, color, body) if band in (1, 3) else None
+        stripe_c = None
+        if band in (2, 3):
+            stripe_c = (244, 244, 246) if sum(body) < 380 else (24, 24, 28)
+        return body, roof_c, stripe_c
     fixed, name = V.FIXED[kind], V.IDS[kind]
     if fixed is not None and (name not in V.FAVOURITE or color % 5 < 2):
         return fixed, None, None
@@ -5772,11 +5778,15 @@ def _make_umbrella(rad, dh, design, ca, cb, rim_y=0.76):
     return object_detail(make_model(pos, uv, col, smooth_directions(pos)), "cloth")
 
 
-def umbrella_models():
+def umbrella_models(tick=None):
     """Cached pool of 16 varied pedestrian umbrellas (built once on first rain)."""
     global _UMBRELLAS
     if _UMBRELLAS is None:
-        _UMBRELLAS = [_make_umbrella(*spec) for spec in _UMB_SPECS]
+        _UMBRELLAS = []
+        for spec in _UMB_SPECS:
+            _UMBRELLAS.append(_make_umbrella(*spec))
+            if tick is not None:
+                tick()
     return _UMBRELLAS
 
 

@@ -168,23 +168,67 @@ def _bake_file(path, out_bin):
         return {"error": str(exc), "items": []}
 
 
-def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
+def _folder_inventory(folder):
+    """Fast single-pass scan of assets/buildings/<dir>/<name>.glb + manifest.json (10x faster than recursive glob)."""
+    out = []
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: e.name)
+    except OSError:
+        return out
+    for e in entries:
+        if e.is_dir():
+            try:
+                sub = sorted(os.scandir(e.path), key=lambda s: s.name)
+            except OSError:
+                continue
+            man_st = None
+            glbs = []
+            for s in sub:
+                if s.name == "manifest.json" and s.is_file():
+                    man_st = s.stat()
+                elif s.name.endswith(".glb") and s.is_file():
+                    glbs.append((s.path, s.stat()))
+            for gp, gst in glbs:
+                out.append((gp, gst.st_size, gst.st_mtime_ns,
+                            man_st.st_size if man_st else 0, man_st.st_mtime_ns if man_st else 0))
+        elif e.name.endswith(".glb") and e.is_file():
+            gst = e.stat()
+            mp = os.path.join(folder, "manifest.json")
+            try:
+                mst = os.stat(mp)
+                ms, mm = mst.st_size, mst.st_mtime_ns
+            except OSError:
+                ms, mm = 0, 0
+            out.append((e.path, gst.st_size, gst.st_mtime_ns, ms, mm))
+    return out
+
+
+def _key_from_inv(fn, gs, gm, ms, mm):
+    stamps = [CODE_VERSION, os.path.abspath(fn), gs, gm]
+    if ms or mm:
+        stamps.extend((ms, mm))
+    return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
+
+
+def bake(folder=DIR, cache=CACHE, workers=None, progress=None, on_points=None):
     """Bring the binary cache up to date with the asset folder -> [(bin path, index)] in file order.  Only new or changed
     files are meshed, in parallel worker processes; cache files of assets that are gone are deleted."""
-    files = sorted(glob.glob(os.path.join(folder, "**", "*.glb"), recursive=True))
+    import time
+    inv = _folder_inventory(folder)
     os.makedirs(cache, exist_ok=True)
     want, todo = [], []
-    for i, fn in enumerate(files):
-        if progress and i % 8 == 0:
-            progress(.1 * i / len(files), f"Проверка на згради „Ултра“ {i}/{len(files)}")
-        k = _key(fn)
+    total_f = max(1, len(inv))
+    for i, (fn, gs, gm, ms, mm) in enumerate(inv):
+        if progress and i % 16 == 0:
+            progress(.1 * i / total_f, f"Проверка на згради „Ултра“ {i}/{len(inv)}")
+            time.sleep(0)
+        k = _key_from_inv(fn, gs, gm, ms, mm)
         bin_, idx = os.path.join(cache, k + ".bin"), os.path.join(cache, k + ".json")
         want.append((fn, bin_, idx))
         if not (os.path.isfile(bin_) and os.path.isfile(idx)):
             todo.append((fn, bin_, idx))
     read_start = .1
     if todo:
-        import time
         t0 = time.perf_counter()
         read_start = .45
         results = {}
@@ -193,10 +237,19 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
 
         def finished(job, result):
             results[job] = result
+            if on_points and result and not result.get("error"):
+                pts = []
+                for it in result.get("items") or ():
+                    lo, hi = it.get("lo"), it.get("hi")
+                    if lo and hi:
+                        pts.append(((lo[0] + hi[0]) * 0.5, (lo[2] + hi[2]) * 0.5))
+                if pts:
+                    on_points(pts)
             if progress:
                 progress(.1 + .35 * len(results) / len(todo), f"Подготовка на згради „Ултра“ {len(results)}/{len(todo)}")
+                time.sleep(0)
 
-        n = workers or max(1, min(6, len(todo), (os.cpu_count() or 2) - 1))
+        n = workers or max(1, min(10, len(todo), (os.cpu_count() or 2) - 1))
         if n > 1:
             import multiprocessing as mp
             from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -236,8 +289,9 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None):
                 pass
     out = []
     for i, (_fn, bin_, idx) in enumerate(want):
-        if progress and i % 8 == 0:
-            progress(read_start + (.6 - read_start) * i / len(want), f"Вчитување на згради „Ултра“ {i}/{len(want)}")
+        if progress and i % 16 == 0:
+            progress(read_start + (.6 - read_start) * i / total_f, f"Вчитување на згради „Ултра“ {i}/{len(want)}")
+            time.sleep(0)
         if not os.path.isfile(bin_):
             continue
         try:
@@ -408,35 +462,21 @@ def _matches(world, assets, progress=None):
             yield path, item, i, dx, dz, shells[j][:3]
 
 
-def apply(world, folder=DIR, cache=CACHE, progress=None):
-    """Replace the world's matching buildings with the cached Ultra models.  Only indexes are read here; vertex data
-    streams in per chunk through World.mesh_arrays.  Returns the number replaced."""
-    if not os.path.isdir(folder) or not getattr(world, "chunks", None):
-        return 0
-    for old in glob.glob(os.path.join(getattr(world, "path", "") or "", "start_ultra*.pkl")):
-        try:                                                 # the earlier per-model meshes kept next to the world (eda36e5d)
-            os.remove(old)
-        except OSError:
-            pass
-    files = bake(folder, cache, progress=progress)
-    by_id = {}
-    for bin_, items in files:                                # the same building in several files: the later file wins
-        for it in items:
-            by_id[it.get("id") or (bin_, len(by_id))] = (bin_, it)
-    if not by_id:
-        return 0
+def _apply_records(world, records, sources, on_points=None):
+    """Apply pre-matched Ultra building records into world chunks/LODs/roofs."""
     S = world.chunk
     hide, extra, new_lods, gone = {}, {}, {}, {}
     roofs = {}
+    pts = []
     n_done = 0
-    if progress:
-        progress(.6, "Споредба на зградите „Ултра“ со мапата")
-    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values(), progress):
+    for rec in records:
+        bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans = rec
         if i in roofs:
             continue
-        ring = np.asarray(it["ring"], np.float64) + (dx, dz)
+        ring = np.asarray(ring_list, np.float64) + (dx, dz)
         x0, z0 = ring.min(0)
         x1, z1 = ring.max(0)
+        pts.append(((x0 + x1) * 0.5, (z0 + z1) * 0.5))
         key = (math.floor((x0 + x1) / 2 / S), math.floor((z0 + z1) / 2 / S))
         tz = world.th_v(ring[:, 0], ring[:, 1])
         base = float(np.mean(tz))
@@ -445,7 +485,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None):
         for mat, start, count in spans:
             hide.setdefault((ck, mat), []).append((start, count))
         spans_ = {}
-        for mat, (o, n) in it["mats"].items():
+        for mat, (o, n) in mats.items():
             mat = int(mat)
             extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
             spans_[mat] = n
@@ -453,19 +493,20 @@ def apply(world, folder=DIR, cache=CACHE, progress=None):
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
-        lo, hi = [(np.asarray(it[k]) + (dx, base, dz)).tolist() for k in ("lo", "hi")]
+        lo = (np.asarray(lo_it) + (dx, base, dz)).tolist()
+        hi = (np.asarray(hi_it) + (dx, base, dz)).tolist()
         new_lods.setdefault(key, []).append((lo, hi, spans_))
-        world.buildings[i]["h"] = it["h"]
-        roofs[i] = (bin_, it["mats"][str(MAT_GLAZ)], base, hi[1], dx, dz)
+        world.buildings[i]["h"] = h_it
+        roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
         n_done += 1
-    if progress:
-        progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
+    if on_points and pts:
+        on_points(pts)
     if not n_done:
         return 0
     virt = getattr(world, "_ultra", None)
     if virt is None:
         virt = world._ultra = _Virtual(world)
-    virt.sources = {bin_: Path(it["source"]) for bin_, it in by_id.values() if "source" in it}
+    virt.sources = {b: Path(src) for b, src in sources.items()}
     ends = {}
     for ck_mat in set(hide) | set(extra):
         ck, mat = ck_mat
@@ -497,5 +538,71 @@ def apply(world, folder=DIR, cache=CACHE, progress=None):
         ch["bb"] = (float(lo[0]), float(lo[2]), float(hi[0]), float(hi[2]), float(hi[1])) if bb is None else (
             min(bb[0], float(lo[0])), min(bb[1], float(lo[2])), max(bb[2], float(hi[0])), max(bb[3], float(hi[2])), max(bb[4], float(hi[1])))
     world.ultra_roofs = roofs
+    return n_done
+
+
+def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
+    """Replace the world's matching buildings with the cached Ultra models.  Only indexes are read here; vertex data
+    streams in per chunk through World.mesh_arrays.  Returns the number replaced."""
+    if not os.path.isdir(folder) or not getattr(world, "chunks", None):
+        return 0
+    for old in glob.glob(os.path.join(getattr(world, "path", "") or "", "start_ultra*.pkl")):
+        try:                                                 # the earlier per-model meshes kept next to the world (eda36e5d)
+            os.remove(old)
+        except OSError:
+            pass
+    import startcache
+    import threading
+    inv = _folder_inventory(folder)
+    if not inv:
+        return 0
+    # Fast cache hit: skip 646 JSON reads + Shapely STRtree polygon matching when assets & world are unchanged.
+    cache_key = None
+    if hasattr(world, "manifest_sig") and os.path.abspath(folder) == os.path.abspath(DIR) and os.path.abspath(cache) == os.path.abspath(CACHE):
+        sig = world.manifest_sig()
+        if sig:
+            inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()
+            cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, _matches, _skirt, _apply_records))
+            cached = startcache.load_arrays("ultra_match", cache_key)
+            if isinstance(cached, tuple) and len(cached) == 3:
+                records, sources, total_assets = cached
+                if all(os.path.isfile(b) for b in sources):
+                    if progress:
+                        progress(.5, f"Вчитување згради „Ултра“ {len(records)}/{total_assets}")
+                    n_done = _apply_records(world, records, sources, on_points=on_points)
+                    if progress:
+                        progress(1., f"Обработени згради „Ултра“ {total_assets}/{total_assets}")
+                    print(f"[ultra] {n_done} of {total_assets} asset buildings replaced (cached)")
+                    return n_done
+
+    files = bake(folder, cache, progress=progress, on_points=on_points)
+    by_id = {}
+    for bin_, items in files:                                # the same building in several files: the later file wins
+        for it in items:
+            by_id[it.get("id") or (bin_, len(by_id))] = (bin_, it)
+    if not by_id:
+        return 0
+    if progress:
+        progress(.6, "Споредба на зградите „Ултра“ со мапата")
+    records = []
+    batch_pts = []
+    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values(), progress):
+        records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans))
+        if on_points:
+            r = it["ring"]
+            xs = [p[0] for p in r]
+            ys = [p[1] for p in r]
+            batch_pts.append(((min(xs) + max(xs)) * 0.5 + dx, (min(ys) + max(ys)) * 0.5 + dz))
+            if len(batch_pts) >= 12:
+                on_points(batch_pts)
+                batch_pts = []
+    if on_points and batch_pts:
+        on_points(batch_pts)
+    sources = {bin_: it["source"] for bin_, it in by_id.values() if "source" in it}
+    n_done = _apply_records(world, records, sources, on_points=None)
+    if progress:
+        progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
+    if cache_key is not None and n_done:
+        threading.Thread(target=startcache.save_arrays, args=("ultra_match", cache_key, (records, sources, len(by_id))), daemon=True).start()
     print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done

@@ -282,17 +282,17 @@ class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
 
-    def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True):
+    def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True, on_ultra=None):
         """lean: worker graph, terrain and lazy wall collision tiles."""
         gc_was = gc.isenabled()
         gc.disable()                                       # half a million long-lived objects: the collector only slows the read (3.3 s -> 1.6 s)
         try:
-            self._init(path, progress, on_part, lean, navigation)
+            self._init(path, progress, on_part, lean, navigation, on_ultra=on_ultra)
         finally:
             if gc_was:
                 gc.enable()
 
-    def _init(self, path, progress, on_part, lean, navigation):
+    def _init(self, path, progress, on_part, lean, navigation, on_ultra=None):
         self._ground_y_cache = {}
         self._ground_y_prev = {}
         self._road_surface_cache = {}
@@ -373,7 +373,7 @@ class World:
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld
-                ultrabld.apply(self, progress=lambda f, note: P(.6 + .1 * f, note))
+                ultrabld.apply(self, progress=lambda f, note: P(.6 + .1 * f, note), on_points=on_ultra)
             except Exception as e:  # noqa: BLE001 - the standard buildings stay
                 print(f"[ultra] building models not applied: {e}")
         import firestairs

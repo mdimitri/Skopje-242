@@ -181,7 +181,8 @@ class Row:
         self.lo, self.hi, self.fmt, self.note = lo, hi, fmt, note
 
 
-TABS = [TXT("menu.0006"), "Изглед и UI", "Графика", "Свет и град", "Контроли", "Звук и глас", "Дебаг"]
+TABS = [TXT("menu.0006"), "Изглед и UI", "Графика", "Свет и град", "Контроли", "Звук и глас", "Дебаг", "Галерија"]
+EXPLORER_TAB = 7
 
 
 _cfg = None

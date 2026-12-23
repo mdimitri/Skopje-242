@@ -48,6 +48,8 @@ class LoadMap:
                     self.key = hashlib.sha1(f.read()).hexdigest(), startcache.source_key("loadmap")
                 self.saved = startcache.load_arrays("loadmap", self.key)
             for layer in LAYERS.get(name, ()):
+                if layer in self.shown or any(l == layer for l, _ in self.todo):
+                    continue
                 idx = self.saved[layer] if self.saved else self._paint(layer, d)
                 self.made[layer] = idx
                 self.todo.append((layer, PALETTE[idx]))

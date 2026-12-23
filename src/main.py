@@ -538,6 +538,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
     def attempt(path):
         loader.begin("world")
         parts = queue.SimpleQueue()
+        ultra_pts = queue.SimpleQueue()
         progress = None
         city = loader.show_city(path)
 
@@ -551,7 +552,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             time.sleep(0)                         # let the window handle queued input between decode and index batches
 
         def read():
-            return World(path, report, part)
+            return World(path, report, part, on_ultra=ultra_pts.put)
 
         def draw():
             latest = progress
@@ -561,6 +562,8 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
                 loader.draw()
             if not parts.empty():
                 loader.world_part(*parts.get())
+            while not ultra_pts.empty():
+                loader.pulse("ultra", ultra_pts.get(), max_rings=18, radius=22.0, dur=1.15)
 
         return loading_task(read, draw)
 
@@ -899,6 +902,8 @@ def main():
                     ([("build", 30)] if need.get("build") else []) +
                     [("world", 12), ("overview", 8), ("textures", 6), ("site_meshes", 4), ("chunks", 14)])
     loader.music = music
+    if not need.get("build") and not a.demo:
+        loader.preview_city(a.world or os.path.join(ROOT, "data", "cache", "world"))
 
     def load_while_drawing(work):
         return loading_task(work, loader.draw)
@@ -934,7 +939,7 @@ def main():
     renderer.ped_detail = cfg["character_detail"] + 1
     renderer.log = log
     warm_startup_models(renderer, cfg, loader.draw, load_while_drawing)
-    gl3d.umbrella_models()
+    gl3d.umbrella_models(loader.draw)
     lap("textures and startup models")
 
     while True:
@@ -983,7 +988,24 @@ def main():
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
     import farview
     renderer.farview = farview.FarView(world, tex.get("A"), tex)
-    roots = load_while_drawing(renderer.farview.root_arrays)
+    sky_pts = queue.SimpleQueue()
+    sky_prog = [None]
+
+    def _fv_draw():
+        if sky_prog[0] is not None:
+            loader.tick(*sky_prog[0])
+        else:
+            loader.draw()
+        while not sky_pts.empty():
+            loader.pulse("skyline", sky_pts.get(), max_rings=10, radius=16.0, dur=0.85)
+
+    roots = loading_task(
+        lambda: renderer.farview.root_arrays(
+            progress=lambda f, note="": sky_prog.__setitem__(0, (0.18 + 0.66 * f, note)),
+            on_points=sky_pts.put,
+        ),
+        _fv_draw,
+    )
     renderer.farview.install_roots(roots, loader.draw)
     log(f"[load] {len(roots)} resident building batches")
     del roots
@@ -1047,6 +1069,9 @@ def main():
     cabin_music = radio_mod.CabinMusic(aud, car_radio)
     spk = SpeechWorker()
     night = load_while_drawing(lambda: Night(world))
+    if getattr(world, "lamps", None):
+        step_l = max(1, len(world.lamps) // 550)
+        loader.pulse("lamps", [l[:2] for l in world.lamps[::step_l]], max_rings=12, radius=14.0, dur=0.9)
     lap("sound + night")
     night.st = streamer
     renderer.lamp_cells = night.cells
@@ -1063,6 +1088,9 @@ def main():
         except Exception as e_:  # noqa: BLE001 - buses / markers are optional
             print(f"[game] extras skipped: {e_}")
     sim.transit = load_while_drawing(lambda: transit.Transit(sim, _osm))
+    if getattr(sim.transit, "stops", None):
+        s_pts = [(s[0], s[1]) if isinstance(s, (tuple, list)) else (s["x"], s["y"]) for s in sim.transit.stops]
+        loader.pulse("transit", s_pts, max_rings=10, radius=14.0, dur=0.85)
     log(f"[game] city buses: {len(sim.transit.lines)} JSP lines, {len(sim.transit.stops)} stops")
     lap("transit")
     import kids as kids_mod
@@ -1176,6 +1204,9 @@ def main():
     try:                                                   # police stations and army barracks: fences, guards, vehicles
         import compounds as compounds_mod
         sim.compounds = load_while_drawing(lambda: compounds_mod.Compounds(sim, hud.pois, _osm))
+        if sim.compounds and getattr(sim.compounds, "list", None):
+            c_pts = [((c.bb[0] + c.bb[2]) * 0.5, (c.bb[1] + c.bb[3]) * 0.5) for c in sim.compounds.list if getattr(c, "bb", None)]
+            loader.pulse("compounds", c_pts, max_rings=10, radius=20.0, dur=1.0)
     except Exception as e_:  # noqa: BLE001 - the game runs without them
         log(f"[game] compounds failed: {e_!r}")
         sim.compounds = None
@@ -1325,6 +1356,8 @@ def main():
             if key in streamer.bad or (key in streamer.ground and (key not in world.chunks or key in streamer.meshes)):
                 done_keys.add(key)
                 loader.tile_state(key, "fail" if key in streamer.bad else "done")
+                if key not in streamer.bad and len(done_keys) % 3 == 0:
+                    loader.pulses.append(((key[0] + 0.5) * S, (key[1] + 0.5) * S, (110, 235, 255), time.monotonic(), 14.0, 0.7))
                 progressed = True
         if progressed:
             loader.tick(len(done_keys) / total_chunks, f"chunk {len(done_keys)}/{len(first)}")

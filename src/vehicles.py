@@ -348,6 +348,8 @@ def has_stripes(kind, color):
     if color < 0:
         return True
     color = base_color(color)
+    if color >= 60:
+        return ((color - 60) // 600) in (2, 3) and STYLE[kind] in STRIPE_STYLES
     if FIXED[kind] is not None and (IDS[kind] not in FAVOURITE or color % 5 < 2):
         return False
     return STRIPED <= color < MP_PAINT and STYLE[kind] in STRIPE_STYLES
