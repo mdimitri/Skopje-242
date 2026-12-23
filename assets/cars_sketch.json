@@ -1,5 +1,5 @@
 {
- "release": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae",
+ "release": "c4eaeb91f938c818ba4cb95d395dd0f0713371fa",
  "zips": {
   "car-models-01.zip": {
    "size": 23048596,
@@ -149,8 +149,8 @@
    "commit": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae"
   },
   "car-models-08.zip": {
-   "size": 23575651,
-   "sha256": "f1d5d23a08fb2414920fb5b761a9477d23a3155e9ef9470842a18eba78b61a09",
+   "size": 23786165,
+   "sha256": "d1fb128f2c7a8cef177ec7a885b8608147579a910e0166c626cdb0d5ee7fa1fd",
    "models": {
     "x002__1994-alfa-romeo-146-hatchback": "c0f9b134cf7d2fbb",
     "x003__2000-alfa-romeo-147-3-door-hatchback": "4a4937a0202791f4",
@@ -160,14 +160,14 @@
     "x007__2003-alfa-romeo-156-series-2-sedan": "00664a1e45719619",
     "x008__1988-alfa-romeo-164-sedan": "7ff12e188ca3712c",
     "x009__1991-alfa-romeo-164-sedan": "328edbc4e7e22ea0",
-    "x010__audi-a3-typ-8-p-3-door-hatchback-2003": "200d63f11476faec",
-    "x011__audi-a3-typ-8-p-sportback-hatchback-2008": "0e3ab17637e6d087",
+    "x010__audi-a3-typ-8-p-3-door-hatchback-2003": "674256d035aa0a1d",
+    "x011__audi-a3-typ-8-p-sportback-hatchback-2008": "398c2f5ace5d2921",
     "x012__audi-a4-typ-8-e-avant-wagon-2008": "86477942aa0342e5",
     "x013__audi-a5-typ-8-t-convertible-cabriolet-2009": "bf04d367a2101614",
     "x014__audi-a5-typ-8-t-coupe-2007": "4aeb53c633d01cd1",
     "x015__audi-a8-d3-typ-4-e-l-sedan-2008": "e6cd600b078fed17"
    },
-   "commit": "7151e8c131e84d84ab9b9ce3c2d1b11aa79219ae"
+   "commit": "c4eaeb91f938c818ba4cb95d395dd0f0713371fa"
   },
   "car-models-09.zip": {
    "size": 22756120,
