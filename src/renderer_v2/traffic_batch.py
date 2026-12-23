@@ -4,6 +4,7 @@ from functools import lru_cache
 import raylib as RL
 
 import carmesh
+import carpaint
 import gl3d
 import vehicles as V
 from .motion import LIVE, driver
@@ -25,11 +26,12 @@ def paint(kind, color, empty=False, *, pending=False):
     base = gl3d.paint_scheme(kind, 0)[0]
     if min(base) == 0:
         return None
-    variant = 1 + gl3d.car_material_variant(kind, color)
-    # The signs encode an empty cabin and a pearlescent finish.
+    finish = carpaint.finish_of(kind, color)
+    packed = 1 + finish * 1000 + (gl3d.car_material_variant(kind, color) % 1000)
+    # The signs encode an empty cabin and an iridescent (pearl/chameleon) finish.
     r, g, b = (c / ref for c, ref in zip(rgb, base))
     return (-r if empty else r, g, b,
-            -variant if V.is_pearlescent(kind, color) else variant)
+            -packed if carpaint.is_iridescent(finish) else packed)
 
 
 class TrafficBatch:

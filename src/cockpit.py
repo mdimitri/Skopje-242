@@ -243,7 +243,7 @@ def available_car(sim):
     if (cmp_ is not None and cmp_.bust is not None) or getattr(sim, "riding", None) is not None:
         return None
     car = sim.car if sim.mode == "car" else None
-    return car if car is not None and car.kind in INTERIORS and car.kind not in vehicles.BIKES and car.alive else None
+    return car if car is not None and car.alive and cockpit_art.resolve(car.kind) is not None else None
 
 
 def _texture(tex, dest, tint=rl.WHITE, angle=0.0, pivot=None, flip=False, reverse=False):
@@ -405,7 +405,10 @@ class Cockpit:
 
     def _ensure_art(self):
         kind = self.car.kind if self.car is not None else YUGO
-        if self.art_kind != kind:
+        art_k = cockpit_art.resolve(kind)
+        if art_k is None:
+            art_k = YUGO
+        if self.art_kind != art_k:
             if self.dash is not None:
                 rl.unload_texture(self.dash)
                 rl.unload_texture(self.window_mask)
@@ -418,11 +421,11 @@ class Cockpit:
             self.glass_bottom = 0.42
             self.cluster_u, self.cluster_v = 0.334, 0.495
             self.side_wins = ((0.0, 0.12, 0.16, 0.42), (0.84, 0.12, 1.0, 0.42))
-            if kind in cockpit_art.SHEETS:
-                self.dash, self.parts, self.sill, self.window_mask, layout, self.glass_masks, self.glass_boxes = cockpit_art.load(kind)
+            if art_k in cockpit_art.SHEETS:
+                self.dash, self.parts, self.sill, self.window_mask, layout, self.glass_masks, self.glass_boxes = cockpit_art.load(art_k)
             else:
                 self.dash, self.sill, self.window_mask, layout = cockpit_art.load_cabin(
-                    os.path.join(self.root, f"vehicle{kind}", "wide-cabin.png")
+                    os.path.join(self.root, f"vehicle{art_k}", "wide-cabin.png")
                 )
             self.ws_top = layout["ws_top"]
             self.glass_bottom = layout.get("glass_bottom", self.sill)
@@ -434,7 +437,7 @@ class Cockpit:
             self.info_screen = layout.get("info_screen")
             self._dials_key = None
             rl.set_texture_filter(self.dash, rl.TEXTURE_FILTER_BILINEAR)
-            self.art_kind = kind
+            self.art_kind = art_k
 
     @staticmethod
     def _assign_dial_roles(dials):

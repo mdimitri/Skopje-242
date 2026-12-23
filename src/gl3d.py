@@ -7,6 +7,7 @@ import os
 import numpy as np
 
 import carmesh
+import carpaint
 import carsketch
 import wheels
 import carwear
@@ -1872,14 +1873,16 @@ def paint_scheme(kind, color, player=False):
     color = V.base_color(color)
     if V.MP_PAINT <= color < V.MP_PAINT + len(V.MP_COLORS):
         return V.MP_COLORS[color - V.MP_PAINT], None, None
+    if color >= 60:
+        return carpaint.resolve(kind, color, player=False)[2], None, None
     fixed, name = V.FIXED[kind], V.IDS[kind]
     if fixed is not None and (name not in V.FAVOURITE or color % 5 < 2):
         return fixed, None, None
-    if color < V.TWO_TONE:
-        return CAR_COLORS[color % len(CAR_COLORS)], None, None
-    body = CAR_COLORS[(color * 11 + 3) % len(CAR_COLORS)]
+    _mat, _var, body = carpaint.resolve(kind, color, player=False)
+    if color < V.TWO_TONE or color >= 60:
+        return body, None, None
     if color < V.STRIPED:
-        return body, (236, 236, 240) if color % 2 == 0 else (30, 30, 34), None
+        return body, carpaint.roof_accent(kind, color, body), None
     if not V.has_stripes(kind, color):
         return body, None, None
     stripe = ((244, 244, 246), (24, 24, 28), (214, 40, 36))[color % 3]
@@ -1938,7 +1941,7 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
 
     paint = near(body, 0.002) & (n > 0.35 * np.linalg.norm(body))
     if two:
-        paint |= near((236, 236, 240) if color % 2 == 0 else (30, 30, 34), 0.002) & (n > 25)
+        paint |= near(roof_, 0.002) & (n > 25)
     uv[:, 0] = np.where(near(GLASS, 0.003) & (n < 200), 2.0, np.where(paint, 1.0, 0.0))
     col[uv[:, 0] == 2, :3] //= 2
     if V.is_pearlescent(kind, color):
@@ -2078,19 +2081,13 @@ def _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door=None):
     body, roof_colour, stripe = paint_scheme(kind, color, player)
     if door and carmesh.door_skin(name) is None:
         door = None
+    roof_spec = None
+    if roof_colour is not None and V.STYLE[kind] in carbody.LOFT_STYLES:
+        cut_y = carmesh.roof_cut_y(name)
+        if cut_y is not None:
+            roof_spec = (cut_y, roof_colour)
     parts, tags = carmesh.body_parts(name, body, stripe, visual_dims(kind)[1],
-                                     None if player or sketch else big_paint(kind, color), door)
-    painted = np.concatenate([p[0] for p in parts])[tags[:, 0] == 1.0]
-    if len(painted) and V.STYLE[kind] in carbody.LOFT_STYLES:
-        top = float(painted[:, 1].max())
-        if roof_colour is not None:                                # two-tone: the roof in white or black
-            accent = np.array(roof_colour, np.float32) / np.maximum(np.array(body, np.float32), 1.0)
-            start = 0
-            for pos, col, _ in parts:
-                roof = np.repeat(pos.reshape(-1, 3, 3)[:, :, 1].mean(1) > top * 0.93, 3) & (tags[start:start + len(pos), 0] == 1.0)
-                col[roof] *= accent
-                col[roof] = np.minimum(col[roof], 255.0)
-                start += len(pos)
+                                     None if player or sketch else big_paint(kind, color), door, roof_spec)
     if stripe is not None:                            # lowered suspension: the body sits down over its wheels
         parts = [(p - np.array((0.0, V.STRIPED_DROP, 0.0), np.float32), c, d) for p, c, d in parts]
     bed = carmesh.index()[name].get("bed")
@@ -2860,7 +2857,7 @@ def car_scene_arrays(kind, color, dents=(), burnt=0.0, player=False, door=None):
 
 def car_model(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, scene=False, door=None):
     pos, uv, col = car_scene_arrays(kind, color, dents, burnt, player, door) if scene else car_arrays(kind, color, dents, burnt, player, steer_wheels)
-    return attach_proxy(upload_car(kind, color, (pos, uv, col)), (kind, player, scene, door), pos)
+    return attach_proxy(upload_car(kind, -1 if player else color, (pos, uv, col)), (kind, player, scene, door), pos)
 
 
 def attach_proxy(m, key, pos, proxy=None):
@@ -3103,7 +3100,7 @@ vec3 unpackNormal(float v){      // carmesh.pack_normals
   if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return normalize(n);
 }
-flat out vec2 paintStyle;
+flat out vec3 paintStyle;
 #ifdef CAR_INSTANCES
 uniform int carBatch;
 uniform vec4 pendingPaint;
@@ -3115,7 +3112,7 @@ void main(){
     mat = vertexTexCoord.x;
     localPos = vertexPosition;
     mat4 model = matModel;
-    paintStyle = round(colSpecular.rb * 255.0);
+    paintStyle = round(colSpecular.rbg * 255.0);
     bool emptyCabin = colSpecular.a < .5;
     vec4 local = vec4(vertexPosition, 1.0);
     vec4 clip = mvp * local;
@@ -3131,8 +3128,10 @@ void main(){
         carPrevious = local * mat4(carRows[i+4],carRows[i+5],carRows[i+6],carRows[i+7]);
     }
     if (paint.w != 0.) {
-        float variant = abs(paint.w)-1.;
-        paintStyle = mod(vec2(variant),vec2(20.,100.));
+        float code = abs(paint.w) - 1.;
+        float fin = floor(code / 1000.);
+        float variant = mod(code, 1000.);
+        paintStyle = vec3(mod(variant, 20.), mod(variant, 100.), fin);
         if (mat > .5 && mat < 1.5) {
             fragColor.rgb = min(vec3(1.), vertexColor.rgb * abs(paint.rgb));
             mat = paint.w < 0. ? 1.25 : 1.;
@@ -3147,7 +3146,7 @@ void main(){
 CAR_VS = motion_vertex(CAR_VS.replace("#version 330", "#version 330\n#define CAR_INSTANCES"))
 
 CAR_FS = """#version 330
-flat in vec2 paintStyle;
+flat in vec3 paintStyle;
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in float mat; in vec3 smoothN; in vec2 lampUV;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
@@ -3165,6 +3164,61 @@ float cloudNoise(vec3 p){
   vec4 b = fract(sin(n + vec4(113.0, 130.0, 172.0, 189.0)) * 43758.5453);
   return mix(mix(mix(a.x, a.y, f.x), mix(a.z, a.w, f.x), f.y),
              mix(mix(b.x, b.y, f.x), mix(b.z, b.w, f.x), f.y), f.z);
+}
+vec3 flakeHash3(vec3 p){
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+// 30-finish automotive paint lookup (matches src/carpaint.py indices 0..29).
+// Returns: p0=(metal, baseRough, coat, coatRough), p1=(flakeAmp, flakeScale, flop, candy),
+//          pearl=(tint.rgb, mixStrength), chamId (0=none, 1..4=rare chameleon families).
+void paintParams(int fid, out vec4 p0, out vec4 p1, out vec4 pearl, out int chamId){
+  pearl = vec4(1.0, 1.0, 1.0, 0.0);
+  chamId = 0;
+  // Default: 0 Factory Clearcoat Gloss
+  p0 = vec4(0.04, 0.24, 0.88, 0.12);
+  p1 = vec4(0.00, 95.0, 0.06, 0.00);
+  if (fid == 1) { p0 = vec4(0.08, 0.14, 1.00, 0.065); p1 = vec4(0.04, 130.0, 0.14, 0.12); }       // Deep Piano Lacquer
+  else if (fid == 2) { p0 = vec4(0.00, 0.34, 0.62, 0.22); p1 = vec4(0.00, 90.0, 0.02, 0.00); }    // Vintage Pastel Enamel
+  else if (fid == 3) { p0 = vec4(0.05, 0.18, 0.96, 0.085); p1 = vec4(0.04, 110.0, 0.08, 0.08); }  // Rally Track Gloss
+  else if (fid == 4) { p0 = vec4(0.10, 0.19, 0.95, 0.08); p1 = vec4(0.06, 125.0, 0.10, 0.00); }   // Tinted Ceramic Coat
+  else if (fid == 5) { p0 = vec4(0.68, 0.24, 0.94, 0.10);  p1 = vec4(0.28, 210.0, 0.38, 0.00); }  // Fine OEM Metallic
+  else if (fid == 6) { p0 = vec4(0.76, 0.26, 0.98, 0.08);  p1 = vec4(0.46, 125.0, 0.44, 0.10); }  // Coarse Flake Metallic
+  else if (fid == 7) { p0 = vec4(0.88, 0.18, 0.96, 0.075); p1 = vec4(0.32, 220.0, 0.46, 0.00); }  // Liquid Silver Metallic
+  else if (fid == 8) { p0 = vec4(0.70, 0.22, 1.00, 0.07);  p1 = vec4(0.36, 195.0, 0.52, 0.18); }  // Midnight Deep Metallic
+  else if (fid == 9) { p0 = vec4(0.78, 0.23, 0.94, 0.09);  p1 = vec4(0.32, 190.0, 0.44, 0.06); }  // Champagne Bronze Metallic
+  else if (fid == 10){ p0 = vec4(0.74, 0.22, 0.96, 0.085); p1 = vec4(0.34, 195.0, 0.48, 0.10); }  // Sapphire Cobalt Metallic
+  else if (fid == 11){ p0 = vec4(0.72, 0.21, 0.98, 0.075); p1 = vec4(0.36, 185.0, 0.46, 0.24); }  // Crimson Ruby Metallic
+  else if (fid == 12){ p0 = vec4(0.68, 0.23, 0.95, 0.09);  p1 = vec4(0.30, 198.0, 0.48, 0.12); }  // British Forest Metallic
+  else if (fid == 13){ p0 = vec4(0.80, 0.22, 0.92, 0.095); p1 = vec4(0.32, 205.0, 0.46, 0.00); }  // Gunmetal Graphite Metallic
+  else if (fid == 14){ p0 = vec4(0.80, 0.20, 1.00, 0.07);  p1 = vec4(0.44, 145.0, 0.50, 0.22); }  // Showroom Prism Metallic
+  else if (fid == 15){ p0 = vec4(0.36, 0.21, 0.98, 0.08);  p1 = vec4(0.22, 235.0, 0.24, 0.00); pearl = vec4(1.00, 0.78, 0.94, 0.48); } // Mother-of-Pearl
+  else if (fid == 16){ p0 = vec4(0.48, 0.21, 0.98, 0.08);  p1 = vec4(0.28, 210.0, 0.32, 0.12); pearl = vec4(1.00, 0.84, 0.38, 0.58); } // Sunset Gold Pearl
+  else if (fid == 17){ p0 = vec4(0.46, 0.20, 0.98, 0.075); p1 = vec4(0.26, 220.0, 0.30, 0.06); pearl = vec4(0.46, 0.90, 1.00, 0.54); } // Arctic Crystal Pearl
+  else if (fid == 18){ p0 = vec4(0.50, 0.20, 0.98, 0.075); p1 = vec4(0.28, 205.0, 0.36, 0.14); pearl = vec4(1.00, 0.58, 0.86, 0.58); } // Velvet Rose Pearl
+  else if (fid == 19){ p0 = vec4(0.52, 0.20, 0.98, 0.08);  p1 = vec4(0.28, 205.0, 0.36, 0.10); pearl = vec4(0.36, 1.00, 0.78, 0.56); } // Emerald Lagoon Pearl
+  else if (fid == 20){ p0 = vec4(0.68, 0.18, 1.00, 0.06);  p1 = vec4(0.36, 175.0, 0.44, 0.86); pearl = vec4(1.00, 0.42, 0.24, 0.28); } // Candy Apple Red
+  else if (fid == 21){ p0 = vec4(0.70, 0.18, 1.00, 0.06);  p1 = vec4(0.36, 175.0, 0.46, 0.86); pearl = vec4(0.45, 0.62, 1.00, 0.30); } // Candy Cobalt Violet
+  else if (fid == 22){ p0 = vec4(0.68, 0.19, 1.00, 0.062); p1 = vec4(0.38, 170.0, 0.42, 0.82); pearl = vec4(1.00, 0.92, 0.32, 0.32); } // Candy Citrus Gold
+  else if (fid == 23){ p0 = vec4(0.06, 0.68, 0.00, 0.48);  p1 = vec4(0.00, 180.0, 0.10, 0.00); }  // Stealth Dead Matte
+  else if (fid == 24){ p0 = vec4(0.66, 0.36, 0.18, 0.32);  p1 = vec4(0.14, 230.0, 0.38, 0.00); }  // Frozen Satin Silk
+  else if (fid == 25){ p0 = vec4(0.92, 0.26, 0.28, 0.20);  p1 = vec4(0.16, 240.0, 0.36, 0.00); }  // Brushed Titanium Metal
+  else if (fid == 26){ p0 = vec4(0.78, 0.19, 1.00, 0.065); p1 = vec4(0.36, 165.0, 0.44, 0.28); chamId = 1; } // RARE Chameleon Mystic
+  else if (fid == 27){ p0 = vec4(0.80, 0.19, 1.00, 0.065); p1 = vec4(0.38, 160.0, 0.46, 0.28); chamId = 2; } // RARE Chameleon Peacock
+  else if (fid == 28){ p0 = vec4(0.80, 0.18, 1.00, 0.062); p1 = vec4(0.36, 165.0, 0.46, 0.34); chamId = 3; } // RARE Chameleon Solar Flare
+  else if (fid == 29){ p0 = vec4(0.95, 0.11, 1.00, 0.052); p1 = vec4(0.32, 185.0, 0.40, 0.20); chamId = 4; } // RARE Chameleon Aurora Chrome
+}
+vec3 chameleonShift(int chamId, vec3 pigment, float phase){
+  vec3 cA, cB, cC;
+  if (chamId == 1)      { cA = vec3(0.44, 0.09, 0.76); cB = vec3(0.05, 0.66, 0.62); cC = vec3(0.90, 0.66, 0.10); }
+  else if (chamId == 2) { cA = vec3(0.05, 0.66, 0.36); cB = vec3(0.08, 0.28, 0.88); cC = vec3(0.78, 0.10, 0.66); }
+  else if (chamId == 3) { cA = vec3(0.76, 0.06, 0.20); cB = vec3(0.86, 0.34, 0.06); cC = vec3(0.96, 0.80, 0.14); }
+  else                  { cA = vec3(0.16, 0.84, 0.96); cB = vec3(0.28, 0.24, 0.96); cC = vec3(0.96, 0.24, 0.72); }
+  vec3 ramp = phase < 0.5 ? mix(cA, cB, phase * 2.0) : mix(cB, cC, (phase - 0.5) * 2.0);
+  // Keep each of the 20 variations visually distinct by anchoring luminance & blending with the car's base pigment.
+  float luma = clamp(dot(pigment, vec3(0.299, 0.587, 0.114)) * 1.45 + 0.22, 0.28, 1.15);
+  return mix(pigment, ramp * luma, 0.74);
 }
 vec3 reflectedSky(vec3 R){
   if (R.y <= 0.0) return mix(skyH * 0.7, grnd, clamp(-R.y * 4.0, 0.0, 1.0));
@@ -3215,11 +3269,13 @@ void main(){
     vec3 ground = mix(skyH * 0.72, grnd, smoothstep(0.0, 0.55, -R.y));
     vec3 sky = mix(skyH, skyZ, smoothstep(-0.15, 1.15, R.y));
     env = mix(ground, sky, smoothstep(-0.22, 0.26, R.y));
-    env = mix(env, reflectedSky(R), 0.20);
+    env = mix(env, reflectedSky(R), 0.26);
   } else {
     env = reflectedSky(R);
   }
-  env=reflectedScene(env,wp+N*.04,R,mat>1.5 ? .08 : .26+.4*wearRough);
+  int fid = clamp(int(paintStyle.z + 0.5), 0, 29);
+  float envBlur = mat > 1.5 ? 0.08 : (fid == 23 ? 0.72 : (fid == 24 ? 0.46 : (fid == 29 ? 0.10 : 0.22 + 0.4 * wearRough)));
+  env = reflectedScene(env, wp + N * 0.04, R, envBlur);
   float fr = pow(1.0 - nv, 5.0);
   float lit = clamp(dot(N, lightD) * 4.0, 0.0, 1.0) * gloss.y;
   vec3 spec = lightC * (pow(max(dot(R, lightD), 0.0), 220.0) * 3.0) * lit * visibility;
@@ -3231,15 +3287,86 @@ void main(){
     float facing = base.a < 0.99 ? 0.065 : 0.38;
     float r = clamp(1.30 * k * mix(facing, 1.0, fr), 0.0, 0.95);
     c = mix(base.rgb, env, r) + spec * k;
-  } else {                                                        // paint: metallic flake tinted by the paint + clear coat
-    vec3 pigment = pow(max(base.rgb,vec3(0.0)),vec3(2.2));
-    float coat = clamp(k*(1.0-wearRough*0.8),0.0,1.0);
-    float fresnel = coat*(0.04+0.96*fr);
-    float rough = mix(0.23,0.65,wearRough);
-    vec3 glint = directBRDF(vec3(0.0),N,V,lightD,rough,0.0)*lightC*gloss.y*visibility;
-    vec3 paint = pigment*(1.0-fresnel)*(1.0-0.04*coat);
-    vec3 reflection = env*env*fresnel + glint*coat/(1.0+glint*0.65);
-    c = pow(max(paint+reflection,vec3(0.0)),vec3(1.0/2.2));
+  } else {                                                        // 30-material automotive paint system
+    vec4 p0, p1, pearl;
+    int chamId;
+    paintParams(fid, p0, p1, pearl, chamId);
+    float metal = p0.x * (1.0 - wearRough * 0.55);
+    float bRough = mix(p0.y, 0.78, wearRough);
+    float coat = clamp(k * p0.z * (1.0 - wearRough * 0.78), 0.0, 1.0);
+    float cRough = mix(p0.w, 0.58, wearRough);
+    float flakeAmp = p1.x * (1.0 - wearRough * 0.85) * k;
+    float flakeScale = p1.y;
+    float flop = p1.z;
+    float candy = p1.w;
+
+    vec3 pigment = pow(max(base.rgb, vec3(0.0)), vec3(2.2));
+    vec3 H = normalize(V + lightD + vec3(1e-5));
+    float nh = max(dot(N, H), 0.0);
+
+    // 1. Rare Chameleon 3-color viewing-angle shift
+    if (chamId > 0) {
+      float phase = clamp((1.0 - nv) * 1.18 + (0.5 - 0.5 * N.y) * 0.24 + (0.5 - 0.5 * dot(V, lightD)) * 0.16, 0.0, 1.0);
+      pigment = chameleonShift(chamId, pigment, phase);
+    }
+
+    // 2. Translucent Candy clearcoat richness over bright metallic base
+    if (candy > 0.01) {
+      vec3 deepCandy = pow(max(pigment, vec3(1e-4)), vec3(1.36)) * 1.48;
+      pigment = mix(pigment, deepCandy, candy * (0.45 + 0.55 * (1.0 - nv)));
+    }
+
+    // 3. Pearlescent tri-coat mica interference shift
+    if (pearl.a > 0.01) {
+      float pCurve = pow(1.0 - nv, 2.0) * 0.75 + pow(nh, 7.0) * 0.55 * gloss.y * visibility;
+      vec3 pLin = pow(pearl.rgb, vec3(2.2));
+      pigment = mix(pigment, mix(pigment * 0.65 + pLin * 0.42, pLin, 0.35), clamp(pCurve * pearl.a, 0.0, 0.78));
+    }
+
+    // 4. Brushed machined metal micro-anisotropy (finish 25)
+    if (fid == 25) {
+      float brush = sin(localPos.y * 190.0 + localPos.z * 95.0 + localPos.x * 18.0) * 0.5 + 0.5;
+      bRough = clamp(bRough + (brush - 0.5) * 0.09, 0.14, 0.52);
+      pigment *= 0.94 + 0.12 * brush;
+    }
+
+    // 5. Metallic view-angle flop (radiant face-on metallic glow, rich deep contour at grazing angles)
+    float flopK = mix(1.0 + 0.28 * flop, 1.0 - 0.48 * flop, pow(1.0 - nv, 1.45));
+    vec3 baseCol = pigment * flopK;
+
+    // 6. Real 3D metallic micro-flake sparkle (distance-attenuated to avoid far aliasing)
+    vec3 flakeSpark = vec3(0.0);
+    if (flakeAmp > 0.01) {
+      float camDist = length(viewPos - wp);
+      float flakeFade = 1.0 - smoothstep(14.0, 44.0, camDist);
+      if (flakeFade > 0.01) {
+        vec3 cell = floor(localPos * flakeScale);
+        vec3 fh = flakeHash3(cell) - 0.5;
+        vec3 Nf = normalize(N + fh * 0.34);
+        float glintF = pow(max(dot(Nf, H), 0.0), 44.0) * (0.55 + 0.90 * max(fh.x + 0.5, 0.0));
+        float envF = pow(max(dot(Nf, R), 0.0), 10.0) * 0.16;
+        vec3 flakeTint = mix(vec3(0.95, 0.97, 1.0), normalize(baseCol + vec3(0.08)) * 1.15, 0.55);
+        flakeSpark = flakeTint * (glintF * lightC * gloss.y * visibility * 1.85 + env * env * envF) * flakeAmp * flakeFade;
+      }
+    }
+
+    // 7. Dual-lobe physically-based shading: metallic basecoat + dielectric clearcoat
+    vec3 envLin = env * env;
+    vec3 envSoft = mix(envLin, vec3(dot(envLin, vec3(0.299, 0.587, 0.114))) * 0.85 + envLin * 0.15, bRough * 0.7);
+    // Base metallic environment reflection is tinted by the metal pigment!
+    vec3 metalRefl = envSoft * mix(vec3(0.04), baseCol * 1.35 + vec3(0.06), metal) * (0.28 + 0.72 * (1.0 - bRough)) * (0.35 + 0.65 * fr);
+    vec3 baseDirect = directBRDF(baseCol, N, V, lightD, bRough, metal) * lightC * gloss.y * visibility;
+    // Dielectric clearcoat sits on top: sharp uncolored Fresnel mirror + crisp white highlight
+    float fCoat = coat * (0.045 + 0.955 * fr);
+    vec3 coatDirect = directBRDF(vec3(0.0), N, V, lightD, cRough, 0.0) * lightC * gloss.y * visibility;
+    vec3 coatRefl = envLin * fCoat * (fid == 29 ? 1.35 : 1.0) + coatDirect * coat / (1.0 + coatDirect * 0.55);
+
+    // Subtle velvety micro-sheen on Stealth Dead Matte (finish 23)
+    vec3 matteVelvet = (fid == 23) ? baseCol * pow(1.0 - nv, 2.8) * 0.12 : vec3(0.0);
+
+    vec3 diffBase = baseCol * (1.0 - metal * 0.58) * (1.0 - fCoat * 0.88) * (1.0 - 0.04 * coat);
+    vec3 total = diffBase + metalRefl * (1.0 - fCoat * 0.65) + baseDirect * (0.45 + 0.75 * metal) + flakeSpark + coatRefl + matteVelvet;
+    c = pow(max(total, vec3(0.0)), vec3(1.0 / 2.2));
   }
   finalColor = vec4(c, base.a);
 }"""
@@ -3310,8 +3437,9 @@ def upload_car(kind, color, arrays):
         from renderer_v2.motion import TOPOLOGY
         TOPOLOGY[model.meshes[0].vaoId] = ("car", kind, color, len(arrays[0]), 0)
     entry = carmesh.index().get(V.IDS[kind], {})
+    finish = carpaint.finish_of(kind, color)
     if model is None or not entry.get("lamp_texture"):
-        return gloss_apply(model, car_material_variant(kind, color), textured=bool(entry.get("sketch")))
+        return gloss_apply(model, car_material_variant(kind, color), textured=bool(entry.get("sketch")), finish=finish)
     key = entry["key"]
     if key not in _lens_textures:
         data = carmesh.lamp_png(key)
@@ -3322,10 +3450,10 @@ def upload_car(kind, color, arrays):
         rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
         _lens_textures[key] = tex
     set_texture(model, _lens_textures[key])
-    return gloss_apply(model, car_material_variant(kind, color), textured=True)
+    return gloss_apply(model, car_material_variant(kind, color), textured=True, finish=finish)
 
 
-def gloss_apply(model, variant=0, textured=False):
+def gloss_apply(model, variant=0, textured=False, finish=0):
     """Give a car its paint and glass shader when gloss is enabled."""
     if model is None or not (_gloss["on"] or textured):
         return object_detail(model, "vehicle", variant)
@@ -3335,7 +3463,7 @@ def gloss_apply(model, variant=0, textured=False):
         material.maps[3].texture = SHADOW_TEX
     if REFLECTION_TEX is not None:
         material.maps[5].texture = REFLECTION_TEX
-    material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(int(variant) % 20, 0, int(variant) % 100, 255)
+    material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(int(variant) % 20, int(finish) % 30, int(variant) % 100, 255)
     surfacepack.track(model)
     carwear.bind(model)
     return model
@@ -4477,6 +4605,7 @@ uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half
 uniform vec4 spotC[16];  // rgb = colour (the lamp's temperature), w = half the gap between two lamps sharing this spot (0 = one lamp)
 uniform float spotR[64]; // up to two player headlights, 32 samples each: how far the light gets past walls, cars, people and posts
 #ifdef SK242_V2
+bool headShadowed(int i);
 float headVisibility(int i,float side,float height,float along);
 #endif
 // Only the player's beams use them. Traffic cones fade over their full length.
@@ -4492,7 +4621,13 @@ vec3 spotLight(vec3 p, vec3 n){
     float side = d.x * B.y - d.y * B.x, gap = spotC[i].w, wid = al * B.z;
     if (abs(side) >= wid + gap) continue;
     float lim = A.w;
-    if (i < int(spotInfo.y)) {
+    // When the 3D shadow atlas covers this headlight, use its exact perspective depth map (headVisibility)
+    // instead of the 1-frame-lagged 2D spotR wedges which would otherwise rotate gantry/tree/pole shadows with the car.
+    bool atlasHead = false;
+#ifdef SK242_V2
+    atlasHead = headShadowed(i);
+#endif
+    if (!atlasHead && i < int(spotInfo.y)) {
       float u = (clamp(side / (wid + gap), -1.0, 1.0) * 0.5 + 0.5) * 31.0;
       int k = int(u);
       lim *= mix(spotR[i * 32 + k], spotR[i * 32 + min(k + 1, 31)], fract(u));

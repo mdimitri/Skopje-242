@@ -19,6 +19,146 @@ _CACHE_VER = 1
 _MEM_CACHE = {}      # kind -> decoded raw arrays + layout (CPU-only, thread-safe)
 _LOCK = threading.Lock()
 _PENDING = set()
+_RESOLVED = {}       # runtime kind -> closest authored kind (in SHEETS or YUGO/GOLF)
+
+_BRAND_GROUPS = (
+    ("bmw", ("bmw",)),
+    ("mercedes", ("mercedes", "benz", "sprinter", "maybach")),
+    ("audi", ("audi",)),
+    ("vw", ("volkswagen", "vw", "golf", "passat", "polo", "tiguan", "touareg", "caddy", "transporter", "jetta", "arteon", "scirocco", "beetle")),
+    ("opel", ("opel", "vauxhall", "astra", "corsa", "kadett", "zafira", "insignia", "vectra")),
+    ("renault", ("renault", "clio", "megane", "scenic", "laguna", "captur", "twingo", "kangoo")),
+    ("peugeot", ("peugeot",)),
+    ("citroen", ("citroen", "berlingo", "ds")),
+    ("fiat", ("fiat", "alfa", "lancia", "punto", "uno", "stilo", "panda", "multipla", "500")),
+    ("skoda", ("skoda", "octavia", "fabia", "superb", "kodiaq")),
+    ("seat", ("seat", "cupra", "leon", "ibiza")),
+    ("toyota", ("toyota", "lexus", "corolla", "yaris", "camry", "rav4", "hilux", "land cruiser", "prius")),
+    ("ford", ("ford", "focus", "fiesta", "mondeo", "transit", "mustang", "ranger")),
+    ("volvo", ("volvo",)),
+    ("hyundai", ("hyundai", "kia", "getz", "picanto", "tucson", "sportage", "i20", "i30", "ceed")),
+    ("nissan", ("nissan", "infiniti", "qashqai", "juke", "micra", "x-trail", "navara", "mazda", "honda", "suzuki", "mitsubishi", "subaru")),
+    ("dacia", ("dacia", "duster", "logan", "sandero")),
+    ("tesla", ("tesla", "rivian", "lucid", "byd", "polestar", "ioniq", "id.3", "id.4", "taycan")),
+    ("porsche", ("porsche", "cayenne", "macan", "panamera", "911", "ferrari", "lamborghini", "maserati", "aston", "mclaren", "corvette")),
+    ("landrover", ("range rover", "land rover", "defender", "discovery", "jeep", "hummer")),
+    ("zastava", ("zastava", "yugo", "fico", "lada", "moskvich", "trabant", "wartburg")),
+)
+
+_STYLE_NEIGHBORS = {
+    "wagon": ("sedan", "hatch"),
+    "sedan": ("wagon", "hatch", "taxi"),
+    "hatch": ("mini", "wagon", "sedan"),
+    "mini": ("hatch",),
+    "taxi": ("sedan", "wagon"),
+    "suv": ("pickup", "van", "wagon"),
+    "pickup": ("suv", "van", "truck"),
+    "van": ("suv", "pickup", "truck"),
+    "truck": ("van", "pickup"),
+    "limo": ("sedan",),
+}
+
+
+_ROLE_HINTS = (
+    ("police_van", "marica"),
+    ("police", "police"),
+    ("ambulance", "ambulance"),
+    ("fire", "fire"),
+    ("mixer", "mixer"),
+    ("tow_truck", "tow"),
+    ("garbage", "garbage"),
+    ("military_truck", "armytruck"),
+    ("military", "army"),
+    ("armoured", "army"),
+    ("tanker", "tanker"),
+    ("post_van", "post"),
+    ("conetruck", "conetruck"),
+)
+
+
+def _role_hint(name, ex):
+    if ex and ex not in ("service", "lorry"):
+        return ex
+    lo = name.lower()
+    for key, tag in _ROLE_HINTS:
+        if key in lo:
+            return tag
+    return ex
+
+
+def _brand_of(name):
+    lo = name.lower()
+    for tag, keys in _BRAND_GROUPS:
+        for k in keys:
+            if k in lo:
+                return tag
+    return ""
+
+
+def _wide_cabin_kinds():
+    import vehicles
+    out = set()
+    for nm in ("Zastava Yugo", "Golf Dvojka"):
+        if nm in vehicles.IDS:
+            k = vehicles.IDS.index(nm)
+            if (ROOT / f"vehicle{k}" / "wide-cabin.png").is_file():
+                out.add(k)
+    return out
+
+
+def resolve(kind):
+    """Return the authored cockpit kind for `kind`, inheriting the closest matching vehicle when `kind` lacks its own sprites."""
+    hit = _RESOLVED.get(kind)
+    if hit is not None:
+        return hit
+    import vehicles
+    if kind < 0 or kind >= vehicles.N or kind in vehicles.NO_MODEL or kind in vehicles.BIKES:
+        return None
+    authored = set(SHEETS.keys()) | _wide_cabin_kinds()
+    if kind in authored:
+        _RESOLVED[kind] = kind
+        return kind
+    if not authored:
+        return None
+    st = vehicles.STYLE[kind]
+    ex = _role_hint(vehicles.IDS[kind], vehicles.EXTRA[kind])
+    L, W, _y0, _belt, H = vehicles.DIMS[kind]
+    brand = _brand_of(vehicles.IDS[kind])
+    neighbors = _STYLE_NEIGHBORS.get(st, ())
+    # Never inherit a helicopter, APC, bike, tractor, or bus cockpit for a different vehicle class.
+    strict_classes = {"heli", "apc", "bike", "tractor", "bus"}
+    best_k, best_score = None, 1e9
+    for c in sorted(authored):
+        if c in vehicles.BIKES or c >= vehicles.N:
+            continue
+        cst = vehicles.STYLE[c]
+        if (st in strict_classes or cst in strict_classes) and cst != st:
+            continue
+        cL, cW, _cy0, _cbelt, cH = vehicles.DIMS[c]
+        # Base geometric distance (dimensions in metres)
+        score = abs(L - cL) * 0.9 + abs(W - cW) * 2.2 + abs(H - cH) * 2.5
+        if cst == st:
+            score -= 10.0
+        elif cst in neighbors:
+            score -= 5.2
+        else:
+            score += 8.0
+        cex = vehicles.EXTRA[c]
+        if ex and ex == cex:
+            score -= 9.0
+        elif not ex and cex in ("police", "ambulance", "fire", "marica", "army", "armytruck", "garbage", "mixer", "tow", "burek", "post", "icecream", "ribbons", "linepaint", "arrowboard", "conetruck"):
+            # Everyday cars should prefer civilian interiors over specialty service cabs
+            score += 4.5
+        if brand and _brand_of(vehicles.IDS[c]) == brand:
+            score -= 6.5
+        # Slight preference for full cockpit-atlas sheets over legacy wide-cabin plates when equally close
+        if c not in SHEETS:
+            score += 0.35
+        if score < best_score:
+            best_score, best_k = score, c
+    if best_k is not None:
+        _RESOLVED[kind] = best_k
+    return best_k
 
 
 def _texture(pixels):
@@ -578,28 +718,32 @@ def _decode_sheet(kind):
 
 
 def prefetch(kind):
-    """Warm cockpit sheet `kind` on a background thread so pressing C to enter cockpit view is instant."""
-    if kind not in SHEETS:
+    """Warm cockpit sheet for `kind` (or its closest inherited interior) on a background thread."""
+    art_k = resolve(kind)
+    if art_k is None or art_k not in SHEETS:
         return
     with _LOCK:
-        if kind in _MEM_CACHE or kind in _PENDING:
+        if art_k in _MEM_CACHE or art_k in _PENDING:
             return
-        _PENDING.add(kind)
+        _PENDING.add(art_k)
 
     def _run():
         try:
-            _decode_sheet(kind)
+            _decode_sheet(art_k)
         except Exception:  # noqa: BLE001
             pass
         finally:
             with _LOCK:
-                _PENDING.discard(kind)
+                _PENDING.discard(art_k)
 
-    threading.Thread(target=_run, daemon=True, name=f"cockpit-pre-{kind}").start()
+    threading.Thread(target=_run, daemon=True, name=f"cockpit-pre-{art_k}").start()
 
 
 def load(kind):
-    cabin_arr, sprites_arr, sill, mask_arr, layout, masks_arr, boxes = _decode_sheet(kind)
+    art_k = resolve(kind)
+    if art_k is None or art_k not in SHEETS:
+        raise KeyError(f"No cockpit sheet for vehicle kind {kind}")
+    cabin_arr, sprites_arr, sill, mask_arr, layout, masks_arr, boxes = _decode_sheet(art_k)
     cabin = _texture(cabin_arr)
     mask = _texture(mask_arr)
     sprites = {k: _texture(v) for k, v in sprites_arr.items()}

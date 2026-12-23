@@ -316,13 +316,41 @@ def door_mask(pos, skin):
     return in_outline(mid, outline) & (mid[:, 2] < cut_z) & ~(flat & (mid[:, 1] > belt + 0.12))
 
 
-def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
+def roof_cut_y(name):
+    """Clean horizontal plane height (m) for a two-tone roof cut on a car body, or None."""
+    return _roof_cut_y(name, level())
+
+
+@lru_cache(maxsize=256)
+def _roof_cut_y(name, detailed):
+    body = load(name)[0]
+    paint_y = [pos[:, 1] for m, pos, _ in body if m == "paint" and len(pos)]
+    if not paint_y:
+        return None
+    py = np.concatenate(paint_y)
+    top = float(py.max())
+    if top <= 0.6:
+        return None
+    cut_y = top * 0.93
+    glass_y = [pos[:, 1] for m, pos, _ in body if m == "glass" and len(pos)]
+    if glass_y:
+        g_top = float(np.concatenate(glass_y).max())
+        # Non-panoramic greenhouse: align the roof seam neatly just at the top window molding.
+        if top * 0.86 <= g_top <= top * 0.975:
+            cut_y = max(top * 0.915, min(top * 0.96, g_top - 0.008))
+    return round(cut_y, 4)
+
+
+def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None, roof=None):
     """(parts, tags): parts = [(positions, colours 0..255, True)] for gl3d._finish_arrays, tags = uv per vertex: material
     tag and packed normal (0 = none).
     zones = (cab back x, low y, roof y, box colour, low colour, roof colour): a big vehicle's paint in several colours.
-    door = "open": the body without its driver's door; "leaf": only that door."""
+    door = "open": the body without its driver's door; "leaf": only that door.
+    roof = (roof_y, roof_colour): cleanly plane-cut two-tone roof above roof_y."""
     planes = []
     sketch = index()[name].get("sketch")
+    if roof is not None:
+        planes.append((0.0, 1.0, 0.0, round(float(roof[0]), 4)))
     if stripe is not None:
         planes += [(0.0, 0.0, 1.0, round(s * e * width, 4)) for e in (STRIPE_GAP, STRIPE_EDGE) for s in (-1, 1)]
     if zones is not None:
@@ -353,9 +381,13 @@ def body_parts(name, paint, stripe=None, width=1.8, zones=None, door=None):
         if material == "paint":
             rgb = col * np.asarray(paint, np.float32) * SHADE_MAX
             mid = pos.reshape(-1, 3, 3).mean(1)
+            if roof is not None:
+                roof_y, roof_c = roof
+                at = np.repeat(mid[:, 1] > roof_y, 3)
+                rgb[at] = col[at] * np.asarray(roof_c, np.float32) * SHADE_MAX
             if zones is not None:
-                cab_x, low, roof, box_c, low_c, roof_c = zones
-                for where, colour in (((mid[:, 0] < cab_x), box_c), ((mid[:, 1] > roof) & (mid[:, 0] >= cab_x), roof_c),
+                cab_x, low, roof_z, box_c, low_c, roof_c = zones
+                for where, colour in (((mid[:, 0] < cab_x), box_c), ((mid[:, 1] > roof_z) & (mid[:, 0] >= cab_x), roof_c),
                                       ((mid[:, 1] < low), low_c)):
                     at = np.repeat(where, 3)
                     rgb[at] = col[at] * np.asarray(colour, np.float32) * SHADE_MAX

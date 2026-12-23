@@ -417,12 +417,18 @@ class Atlas:
                          getattr(owner.st,"shadow_revision",0))
             previous, cached, dirty, frame = self.beams.get(i,(None,False,False,0))
             if previous is not None and previous[6:] == signature[6:]:
-                moved_far = (x - previous[0])**2 + (z - previous[2])**2 > 0.25 or abs(y - previous[1]) > 0.25 or abs(r - previous[3]) > 0.5
-                turned_far = dx * previous[4] + dz * previous[5] < 0.9985
-                pose_changed = moved_far or turned_far
-                # Throttle static-caster redraws for moving headlights to ~20 Hz while actors update every frame.
-                if pose_changed and self.frame - frame < 3 and self.static:
-                    pose_changed = False
+                if i < 2:
+                    # Hero headlights: always refresh on any visible movement or turn so static shadows stick to occluders.
+                    moved_far = (x - previous[0])**2 + (z - previous[2])**2 > 0.0025 or abs(y - previous[1]) > 0.02 or abs(r - previous[3]) > 0.25
+                    turned_far = dx * previous[4] + dz * previous[5] < 0.99999
+                    pose_changed = moved_far or turned_far
+                else:
+                    moved_far = (x - previous[0])**2 + (z - previous[2])**2 > 0.25 or abs(y - previous[1]) > 0.25 or abs(r - previous[3]) > 0.5
+                    turned_far = dx * previous[4] + dz * previous[5] < 0.9985
+                    pose_changed = moved_far or turned_far
+                    # Throttle static-caster redraws for distant AI traffic headlights to ~20 Hz while actors update every frame.
+                    if pose_changed and self.frame - frame < 3 and self.static:
+                        pose_changed = False
             else:
                 pose_changed = previous != signature
             refresh = not self.static or pose_changed or self.frame-frame>=90

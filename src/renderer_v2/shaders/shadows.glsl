@@ -45,6 +45,7 @@ float sunShadow(vec3 p, vec3 n) {
     float contrast=1.-.30*smoothstep(.32,.90,SUNL.y);
     return shd.x*contrast*smoothstep(.015,.10,nl)*sum;
 }
+bool headShadowed(int i){ return shd.w>0. && i<shadowLightLimit; }
 float headVisibility(int i,float side,float height,float along){
     if(i>=shadowLightLimit || shd.w<=0. || along<.56) return 1.;
     vec2 off=.5*vec2(side,height)/along;

@@ -327,11 +327,19 @@ class Selfie:
         up -= 2.3 * smooth
         h += getattr(self, "look_yaw", 0.0)                # mouse free-look orbit (0 when the mouse steers)
         lp = getattr(self, "look_pitch", 0.0)
-        up += max(lp, 0.0) * back
-        lift = max(-lp, 0.0) * 30.0                     # mouse up: the camera tilts up towards the sky
+        if lp >= 0.0:
+            up += lp * back
+            lift = 0.0
+        else:
+            # Mouse up: drop camera down close to the car/hero first, then tilt smoothly up toward the sky
+            low_t = min(1.0, -lp / 0.45)
+            up_min = 3.2 if heli else (1.35 if sim.mode == "car" else 1.22)
+            up = up + (up_min - up) * low_t
+            back *= 1.0 - (0.24 if heli else 0.34) * low_t
+            lift = (-lp) ** 1.25 * 24.0
         ind = getattr(o, "indoor", None)
         px, pz = o.x - math.cos(h) * back, o.y - math.sin(h) * back
-        cy_ = az + up
+        cy_ = max(az + up, world.ground_y(px, pz) + 0.55)
         if ind is not None:                                # in the mall: its own walls and ceiling
             px, pz = ind.cam_fit(px, pz)
             cy_ = min(cy_, az + ind.cam_top(px, pz))        # under the mall's ceiling (lower in the corridors and doors)

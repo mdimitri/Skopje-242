@@ -332,13 +332,13 @@ def base_color(color):
 
 
 def is_pearlescent(kind, color):
-    return color >= 0 and kind % N in PEARL_KINDS and base_color(color) in PEARL_COLORS
+    if color < 0 or kind % N not in PEARL_KINDS:
+        return False
+    import carpaint
+    return carpaint.is_pearlescent(kind, color)
 
 
 def random_color(kind, rng):
-    kind %= N
-    if kind in PEARL_KINDS:
-        return rng.choice(PEARL_CHOICES if rng.random() < PEARL_RATE else NON_PEARL_CHOICES)
     return rng.randrange(N_COLORS)
 
 

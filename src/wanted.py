@@ -42,7 +42,7 @@ EVADE_S = (0, 16, 26, 38, 54, 72, 95)                            # seconds out o
 SIGHT_M = (0, 55, 65, 75, 85, 95, 105)                           # how far an officer sees you (less at night)
 HELI_SIGHT = (0, 0, 0, 68, 80, 92, 104)
 LOSE_S = 2.4                                                     # seconds without a sighting before the stars start to flash
-PLAN = {1: (2, 0, 0, 0, 0, 0), 2: (4, 0, 0, 0, 0, 0), 3: (5, 0, 0, 0, 1, 2), 4: (5, 2, 0, 0, 1, 3), 5: (4, 2, 2, 0, 2, 4), 6: (4, 2, 3, 1, 2, 5)}
+PLAN = {1: (3, 0, 0, 0, 0, 0), 2: (4, 1, 0, 0, 0, 0), 3: (5, 1, 0, 0, 1, 2), 4: (5, 2, 0, 0, 1, 3), 5: (5, 2, 2, 0, 2, 4), 6: (5, 2, 3, 1, 2, 5)}
 ROLES = ("patrol", "van", "army", "apc")
 CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
 BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
@@ -218,6 +218,8 @@ class Wanted:
         if me is not None:
             self.last_seen = (me.x, me.y)
         self.state, self.sight_t, self.evade_t = "pursuit", 0.0, 0.0
+        self._mgr_t = 0.0
+        self._spawn_t = 0.0
         self.sim.ev("wanted_up", level=n, first=False, text=TXT_UP % (n, self._star_word(n)))
 
     @staticmethod
@@ -730,9 +732,9 @@ class Wanted:
     def _manage(self, dt, me):
         if self.t < self._mgr_t:
             return
-        self._mgr_t = self.t + 0.5
+        self._mgr_t = self.t + 0.35
         plan = PLAN[self.level]
-        scale = 1.0 if self.state == "pursuit" else 0.6
+        scale = 1.0 if self.state == "pursuit" else 0.65
         need = [int(math.ceil(n * scale)) for n in plan]
         for i, role in enumerate(ROLES):
             while self._count(role) > need[i] + (0 if self.state == "pursuit" else 1):       # (surplus after a drop in stars)
@@ -740,23 +742,30 @@ class Wanted:
                 self._leave(extra)
             if self._count(role) < need[i] and self.t >= self._spawn_t:
                 if self._spawn_car(role, me):
-                    self._spawn_t = self.t + 0.7
+                    self._spawn_t = self.t + (0.45 if self._count(role) < 2 else 0.85)
                     break
         if self._count("heli") > need[4]:
             self._leave(next(u for u in reversed(self.units) if u.role == "heli" and u.state not in ("leave", "wreck")))
         elif self._count("heli") < need[4] and self.t >= self._heli_t:
-            self._heli_t = self.t + 6.0
+            self._heli_t = self.t + 5.0
             self._spawn_heli(me)
         if self.state == "pursuit" and not self.sight_t and not me.hidden and me.car is not None and me.speed > 6.0 and self._count("block") < need[5] and self.t >= self._block_t:
-            self._block_t = self.t + max(2.5, 8.0 - self.level)
+            self._block_t = self.t + max(2.5, 7.5 - self.level)
             self._spawn_block(me)
 
     def _on_screen(self, x, y, margin=25.0):
+        # Reject only the player's immediate visual area so patrols can spawn around nearby corners/side streets
+        # even in street/chase views where sim.view_rect spans the entire 200 m streaming ring.
+        fx, fy = self.sim.focus()[:2]
+        if (x - fx) ** 2 + (y - fy) ** 2 < 52.0 ** 2:
+            return True
         vr = getattr(self.sim, "view_rect", None)
         if vr is not None:
-            return vr[0] - margin <= x <= vr[2] + margin and vr[1] - margin <= y <= vr[3] + margin
-        fx, fy = self.sim.focus()[:2]
-        return (x - fx) ** 2 + (y - fy) ** 2 < 130.0 ** 2
+            half_w = (vr[2] - vr[0]) * 0.5
+            # Top-down view has a tight camera rect (<160 m half-width): respect it; chase/heli uses a huge streaming ring.
+            if half_w < 160.0:
+                return vr[0] - margin <= x <= vr[2] + margin and vr[1] - margin <= y <= vr[3] + margin
+        return False
 
     def _graph(self):
         sv = self.sim.services
@@ -764,8 +773,8 @@ class Wanted:
         return sv
 
     def _route(self, x0, y0, x1, y1):
-        """Lane waypoints (x, y, speed) from the road node nearest (x0, y0) to the one nearest (x1, y1); one search a frame."""
-        if self._routes >= 1:
+        """Lane waypoints (x, y, speed) from the road node nearest (x0, y0) to the one nearest (x1, y1); capped per frame."""
+        if self._routes >= 2:
             return None
         self._routes += 1
         path = self._graph().route(x0, y0, x1, y1)
@@ -778,28 +787,35 @@ class Wanted:
             return False
         gx, gy = self.last_seen
         d2 = np.square(sv._node_xy[:, 0] - gx) + np.square(sv._node_xy[:, 1] - gy)
-        lo, hi = (65.0, 155.0) if role != "apc" else (90.0, 185.0)
-        idx = np.nonzero((d2 > lo * lo) & (d2 < hi * hi))[0]
-        if not len(idx):
-            return False
-        for k in rng.sample(list(idx), min(6, len(idx))):
-            x, y = (float(v) for v in sv._node_xy[k])
-            if self._on_screen(x, y):
+        bands = ((55.0, 125.0), (125.0, 195.0)) if role != "apc" else ((85.0, 165.0), (165.0, 230.0))
+        spd = me.speed
+        vx, vy = (me.vx / spd, me.vy / spd) if spd > 3.0 else (0.0, 0.0)
+        for lo, hi in bands:
+            idx = np.nonzero((d2 > lo * lo) & (d2 < hi * hi))[0]
+            if not len(idx):
                 continue
-            path = self._route(x, y, gx, gy)
-            if path is None:
-                return False
-            if len(path) < 3:
-                continue
-            h = math.atan2(path[1][1] - path[0][1], path[1][0] - path[0][0])
-            b = self._new_body(role, path[0][0], path[0][1], h)
-            if b is None:
-                continue
-            u = Unit(role, b)
-            u.path, u.pi = path, 1
-            self.units.append(u)
-            sim.ev("siren_on", x=b.x, y=b.y, kind=b.kind)
-            return True
+            cand = rng.sample(list(idx), min(10, len(idx)))
+            if spd > 3.0:
+                # Slightly favour nodes ahead or flanking the player's travel direction for an active intercept feel
+                cand.sort(key=lambda k: -((float(sv._node_xy[k, 0]) - gx) * vx + (float(sv._node_xy[k, 1]) - gy) * vy) / max(1.0, math.sqrt(float(d2[k]))))
+            for k in cand:
+                x, y = (float(v) for v in sv._node_xy[k])
+                if self._on_screen(x, y):
+                    continue
+                path = self._route(x, y, gx, gy)
+                if path is None:
+                    return False
+                if len(path) < 2:
+                    continue
+                h = math.atan2(path[1][1] - path[0][1], path[1][0] - path[0][0])
+                b = self._new_body(role, path[0][0], path[0][1], h)
+                if b is None:
+                    continue
+                u = Unit(role, b)
+                u.path, u.pi = path, 1
+                self.units.append(u)
+                sim.ev("siren_on", x=b.x, y=b.y, kind=b.kind)
+                return True
         return False
 
     def _new_body(self, role, x, y, h, probe=True):
