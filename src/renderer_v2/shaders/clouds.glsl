@@ -17,7 +17,7 @@
     float opacity=smoothstep(.55-.35*cover-.065*nightMist,.74-.23*cover-.035*nightMist,density)
                   *smoothstep(-.02,.16,d.y);
     // March through the cloud layer toward the light for a soft directional rim.
-    vec3 key=mix(moonD,s,smoothstep(-.20,-.035,el));
+    vec3 key=mix(moonD,s,max(cloudSun.a,smoothstep(-.20,-.035,el)));
     vec2 stepSun=key.xz*.078/(.35+max(key.y,0.));
     float optical=0.;
     for(int k=1;k<=4;k++){
@@ -41,5 +41,17 @@
     float facing=clamp(sunSide*.6+.4*forward,0.,1.);
     cloudColor=mix(cloudColor,skyBand.rgb,twi*(.22+.53*facing)*(1.-.65*cover));
     cloudColor+=sunC.rgb*rim*(.12+.55*twi)*facing*smoothstep(-.16,.02,el);
+    // Thin edges catch light first and last. Dense cores stay in cool skylight.
+    float sunlit=0.;
+    if(cloudSun.a>0.){
+        float edge=clamp(.85*rim+.42*(1.-opacity)+.21*(.6-density),0.,1.);
+        float reach=smoothstep(-.028-.045*edge,.006-.024*edge,s.y);
+        float light=reach*(.36+.64*facing)*(.24+.76*edge);
+        sunlit=cloudSun.a*light;
+        vec3 base=mix(vec3(.085,.045,.115),vec3(.31,.24,.36),day);
+        vec3 glow=cloudSun.rgb*light*(1.4+.9*forward);
+        glow+=vec3(.55,.35,.08)*light*edge*edge;
+        cloudColor=mix(cloudColor,base*(1.-.86*light)+glow,.87*cloudSun.a);
+    }
     moonLight*=(1.-paletteMix)*(1.-opacity);
     col=mix(col,cloudColor*(1.0-.54*cover),opacity);

@@ -42,14 +42,14 @@ out vec4 finalColor;
 void main(){ float d = clamp(dz, 0.0, 1.0) * 255.0; finalColor = vec4(floor(d) / 255.0, fract(d), 0.0, 1.0); }"""
 
 
-def sun_at(hour):
+def sun_at(hour, *, shadow=True):
     """(unit vector towards the sun in world axes x = east, y = up, z = south; elevation in radians) at a game hour."""
     h = math.radians(15.0 * (hour - NOON))
     se = math.sin(LAT) * math.sin(DECL) + math.cos(LAT) * math.cos(DECL) * math.cos(h)
     e = math.asin(max(-1.0, min(1.0, se)))
     ce = math.cos(e)
     az = math.atan2(-math.cos(DECL) * math.sin(h) / ce, (math.sin(DECL) - se * math.sin(LAT)) / (ce * math.cos(LAT)))
-    ee = max(e, MIN_ELEV)                                   # keep the direction usable below the horizon (strength is 0 there)
+    ee = max(e, MIN_ELEV) if shadow else e  # Only the shadow projection needs a minimum angle.
     return np.array([math.cos(ee) * math.sin(az), math.sin(ee), -math.cos(ee) * math.cos(az)]), e
 
 

@@ -30,6 +30,18 @@ def _mix(a, b, k):
     return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
 
 
+def _cloud_sun(elevation, sun, cover):
+    """High wisps see the low Sun while the city is still behind the ridge."""
+    def ramp(x):
+        t = min(1., max(0., x))
+        return t*t*(3.-2.*t)
+
+    deg = math.degrees(elevation)
+    strength = ramp((deg+5.)/4.) * ramp((12.-deg)/7.) * ramp((.95-cover)/.55)
+    amber = ramp((deg+1.5)/9.)
+    return (sun[0], .055 + (sun[1]-.055)*amber, .085 + (sun[2]-.085)*amber, strength)
+
+
 SKY_FS = """#version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
@@ -40,6 +52,7 @@ uniform vec4 sunC;                                         // rgb = sun colour, 
 uniform sampler2D starMap;
 uniform vec4 rotation, moonState;
 #define moonD moonState.xyz
+uniform vec4 cloudSun; // transmitted sunlight and twilight strength
 uniform vec4 skyEye;
 uniform sampler2D texture0;
 uniform vec4 ridgeState; // x: distant-only blend, y: atlas available
@@ -138,11 +151,16 @@ void main(){
 """ + ("""
   // Offset part of Night.draw's multiply on moonlit clouds only.
   col*=1.+vec3(1.05,.82,.16)*opacity*(1.-day)*(.5+.5*rim);
+  // Elevated clouds still see direct light above the city's blue twilight tint.
+  col+=vec3(.78,.28,.085)*sunlit*opacity*(.54+proj.w);
   // Retain a bright core for metering and wet reflections before the final
   // display curve. Geometry drawn over the sky also occludes this energy.
   float glare=(2.6*sd+.86*pow(max(mu,0.),420.)*smoothstep(-.04,.04,el));
   col+=skyEye.w*sunC.rgb*glare*(1.-opacity)*(1.-cover);
 """ if renderer_v2.ENABLED else "") + """
+  // The atlas fades out below its base. Keep the low Sun out of that fade.
+  if(ridgeState.y>.5 && d.y<0.)
+    col=mix(col,vec3(.11,.14,.21),smoothstep(.0,.06,-d.y)*ridgeSun.w);
   // North at the seam, clockwise. Four padded quarters per 16K panorama.
   if (ridgeState.y > .5 && d.y > -.35 && d.y < .28) {
     float quarter = fract(atan(d.x,-d.z) / 6.28318530718) * 4.;
@@ -157,7 +175,7 @@ void main(){
     tint *= mix(vec3(1.),vec3(1.,.72,.60),twi*.55);
     // Apply air to straight colour, then restore coverage at the antialiased edge.
     if(ridge.a>0.) {
-      vec3 hills = horizonAir(ridge.rgb*tint/ridge.a,d,23000.);
+      vec3 hills = horizonAir(ridge.rgb*tint/ridge.a,d,23000.,-d);
       col = mix(col,hills,ridge.a);
     }
   }
@@ -348,7 +366,7 @@ class Selfie:
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(rl.ffi.NULL, SKY_FS)
             gl3d._sun_register(sh_)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "skyTop", "skyBand", "ridgeState")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "cloudSun", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             atlas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sky", "skopje.png")
             self._stars = rl.load_texture(os.path.join(os.path.dirname(atlas), "stars.png"))
@@ -360,21 +378,20 @@ class Selfie:
                 rl.set_texture_filter(self._sky_tex, rl.TEXTURE_FILTER_BILINEAR)
             else:
                 self._sky_tex = rl.load_texture_from_image(rl.gen_image_color(2, 2, rl.WHITE))
-        sv, el = sunshadow.sun_at(hour)
-        hl = math.hypot(sv[0], sv[2]) or 1.0
-        ce = math.cos(el)
-        sd = (sv[0] / hl * ce, math.sin(el), sv[2] / hl * ce)                         # true direction, also below the horizon
+        sv, el = sunshadow.sun_at(hour, shadow=False)
         sc = sunshadow.sun_color(hour, cover)
+        cloud_sun = _cloud_sun(el, sc, cover)
         ml, fraction = sunshadow.moon_at(hour, getattr(self, "day", 0)) if el < 0 else (-sv, 0.)
         vals = {"ridgeState": (1. if getattr(self,"terrain_horizon",False) else _vodno_blend(cam.position), float(self._ridges), cam.position.y, 0.),
                 "camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
-                "sunD": sd + (sunshadow.daylight_elevation(el),), "sunC": sc + (cover,), "moonState": (*ml, fraction),
+                "sunD": (*sv, sunshadow.daylight_elevation(el)), "sunC": sc + (cover,), "moonState": (*ml, fraction),
                 "rotation": sunshadow.sky_rotation(hour)}
         if renderer_v2.ENABLED:
             top, band, haze = sunshadow.sky_palette(el)
             vals["skyTop"] = (*top, sunshadow.color_elevation(el))
             vals["skyBand"] = (*band, haze)
+            vals["cloudSun"] = cloud_sun
             vals["skyEye"] = (cam.position.x,cam.position.y,cam.position.z,float(getattr(self,'hdr_adapt',False)))
         for n, v in vals.items():
             self._sky_buf[n][0:4] = v
@@ -383,6 +400,7 @@ class Selfie:
         rl.set_shader_value_texture(sh_, self._star_loc, self._stars)
         rl.draw_texture_pro(self._sky_tex, rl.Rectangle(0, 0, self._sky_tex.width, self._sky_tex.height), rl.Rectangle(0, 0, sw, sh), rl.Vector2(0, 0), 0.0, rl.WHITE)
         rl.end_shader_mode()
+        return cloud_sun
 
     def sky(self, cam, dark, hour, t, sw, sh, cloud=0.0, rain=0.0, simple=False):
         """Gradient + clouds / stars, drawn before the 3D pass; returns the horizon screen y."""
@@ -407,7 +425,7 @@ class Selfie:
         hy = int(max(sh * 0.15, min(sh * 0.9, hz)))
         dusk = 1.0 - abs(dark - 0.5) * 2.0 if 0.0 < dark < 1.0 else 0.0
         ov = min(1.0, max(cloud, rain))
-        self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov)
+        cloud_sun = self._sky_shader_draw(cam, (fx_, fy_, fz_), (rx_, ry_, rz_), (ux_, uy_, uz_), hour, dark, t, sw, sh, ov)
         if simple or renderer_v2.ENABLED:
             return hy
         hfov = 2 * math.atan(math.tan(math.radians(cam.fovy) / 2) * sw / sh)
@@ -426,6 +444,11 @@ class Selfie:
             top_rgb = _mix(top_rgb, _mix((116, 124, 136), (34, 40, 54), night), ov * 0.90)
             body_rgb = _mix(body_rgb, _mix((68, 76, 88), (20, 24, 36), night), ov * 0.92)
             line_rgb = _mix(line_rgb, _mix((40, 46, 58), (12, 14, 24), night), ov * 0.92)
+        if cloud_sun[3] > 0.:
+            warm = tuple(255*math.sqrt(c) for c in cloud_sun[:3])
+            body_rgb = _mix(body_rgb, _mix(warm, (196, 120, 155), .45), cloud_sun[3])
+            top_rgb = _mix(top_rgb, _mix(warm, (255, 197, 149), .56), cloud_sun[3])
+            line_rgb = _mix(line_rgb, (145, 75, 96), cloud_sun[3])
         vis_clouds = []
         for az, el, sz, puffs in self.clouds:
             # project the cloud's true direction through the real camera basis: it pitches, heaves and rolls exactly like the 3D world

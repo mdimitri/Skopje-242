@@ -102,7 +102,7 @@ out vec4 finalColor;
         }
         hill = clamp((base-.5)*mix(1.,1.5,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
         hill *= mix(vec3(1.),vec3(.095,.13,.20),hazeInfo.z);
-        hill = horizonAir(hill,normalize(wp-wetView),length(wp-wetView));
+        hill = horizonAir(hill,normalize(wp-wetView),length(wp-wetView),normal);
         if(ridge>=1.) { finalColor=vec4(hill,opacity); return; }
     }
     float visibilityLoss = 0.0;

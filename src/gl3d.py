@@ -4260,6 +4260,8 @@ def _wet_push(sh, loc):
              [float(sun[0]),float(_sun_state["shd"][0]),float(sun[2]),_wet_state["info"][2] if _lamp_state["n"] else 0.])
     if loc.get("ambientTint",-1)>=0:
         _put(sh,loc,"ambientTint",rl.SHADER_UNIFORM_VEC3,list(_wet_state.get("ambient",(1.,1.,1.))))
+    if loc.get("ridgeSun",-1)>=0:
+        _put(sh,loc,"ridgeSun",rl.SHADER_UNIFORM_VEC4,_wet_state.get("ridgeSun",(0.,)*4))
     if loc.get("windowPhase",-1)>=0:
         _put(sh,loc,"windowPhase",rl.SHADER_UNIFORM_VEC2,_wet_state.get("windowPhase",(0.,0.)))
     if loc.get("skyLayer",-1)>=0:
@@ -4404,9 +4406,11 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     hor = _mix((0.76, 0.84, 0.92), (0.98, 0.62, 0.38), low)
     zen = _mix(zen, (0.03, 0.05, 0.10), dark)
     hor = _mix(hor, (0.10, 0.12, 0.18), dark)
+    from sunshadow import sky_palette, sun_at
+    solar, elevation = sun_at(hour, shadow=False)
+    low_sun = max(0., min(1., (solar[1]+.23)/.175, (.35-solar[1])/.265))
+    _wet_state["ridgeSun"] = (*solar, low_sun*low_sun*(3.-2.*low_sun)*(1.-.18*max(cloud,rain)))
     if renderer_v2.ENABLED:
-        from sunshadow import sky_palette, sun_at
-        elevation = sun_at(hour)[1]
         zen, hor, mist = sky_palette(elevation)
         smog = min(1., smog + mist*(1.-rain))
         wetness = max(wetness, .72*rain)
@@ -4469,7 +4473,7 @@ def _sun_push(sh, loc, values):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "ridgeSun", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4853,11 +4857,21 @@ vec3 airAt(vec3 c, float dist, vec3 point) {
 # The horizon spans tens of kilometres. Continue city fog with a soft distance
 # limit so clear weather retains relief, even at the edge of the panorama.
 HORIZON_FN = """
-vec3 horizonAir(vec3 c, vec3 dir, float distanceM) {
+uniform vec4 ridgeSun; // true solar direction even when the shadow atlas follows the Moon
+vec3 horizonAir(vec3 c, vec3 dir, float distanceM, vec3 normal) {
     float path = min(distanceM,900.) + 1200.*(1.-exp(-max(0.,distanceM-900.)/1200.));
     vec3 hazed = airAt(c,path,wetView+dir*path);
     float weather = clamp(hazeInfo.y + hazeInfo.x,0.,1.);
     float preserve = .28*smoothstep(900.,2600.,distanceM)*(1.-weather);
+    // The panorama faces the valley. The 3D foothills supply actual slope normals.
+    if(ridgeSun.w>0.){
+        float lit = smoothstep(-.055,.035,ridgeSun.y)*smoothstep(.0,.45,dot(normal,ridgeSun.xyz));
+        float back = smoothstep(-.45,.75,dot(dir,ridgeSun.xyz));
+        vec3 skylight = mix(vec3(.08,.095,.16),vec3(.29,.34,.47),smoothstep(-.13,.14,ridgeSun.y));
+        vec3 shade = mix(c*vec3(.46,.57,.79),skylight,.55*clamp(hazeTune.x,0.,1.));
+        float shadow = mix(.86,1.,back)*(1.-.42*lit);
+        hazed = mix(hazed,shade,shadow*ridgeSun.w);
+    }
     return mix(hazed,c,preserve) * (1. + .85*moonFill);
 }
 """
