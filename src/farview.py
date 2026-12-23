@@ -66,7 +66,7 @@ out vec4 finalColor;
   if(col.a < .5){
     if(texel.a < .45 || farFade(wp.xz,fade) || edgeOnTree(uv,n,wetView-wp)) discard;
     // A canopy faces the sky even when its sprite turns with the camera.
-    finalColor = vec4(farLight(c,vec3(0,1,0)),1.);
+    finalColor = vec4(farLight(c,vec3(0,1,0),1.+.35*moonFill),1.);
     return;
   }
   if(fade.w < 0.0){                                     // the city's ground model: lit like gl3d.DETAIL_FS, no dissolve
@@ -88,6 +88,7 @@ out vec4 finalColor;
     if(ridge>0.){
         vec3 normal = normalize(col.rgb*2.-1.);
         float light = clamp(dot(normal,normalize(vec3(-.76,.46,-.46))),0.,1.);
+        light = mix(light,max(0.,dot(normal,SUNL)),moonFill);
         vec3 forest = mix(vec3(.23,.32,.27),vec3(.44,.42,.40),smoothstep(1150.,2100.,wp.y));
         vec3 base = landmark ? col.rgb : forest*(.49+1.17*light)+vec3(.027,.039,.067);
         if(!landmark){
@@ -109,11 +110,11 @@ out vec4 finalColor;
     visibilityLoss = sunShadow(wp,n);
 #endif
     vec3 ground = rainHaze(golden(shade(relight(c,n,n,0.9,0.0),visibilityLoss),n,visibilityLoss),length(wp-wetView));
-    finalColor = vec4(mix(ground,hill,ridge),opacity);
+    finalColor = vec4(mix(ground*(1.+.25*moonFill),hill,ridge),opacity);
     return;
   }
   if(farFade(wp.xz, fade)) discard;
-  vec3 surface = farLight(c, n);
+  vec3 surface = farLight(c, n, 1.-.2*moonFill);
   vec2 span = fwidth(uv);
   if(windowLight.w > 0.02 && abs(n.y) < .6 && max(span.x,span.y) > 0.0){
     // Facade A has a 58 x 64 pane in each 128 px bay. Constant UVs mark roofs and foliage.

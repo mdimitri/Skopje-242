@@ -63,6 +63,9 @@ def check():
     assert (clock.day,clock.hour) == (28,23.5)
     np.testing.assert_allclose(sky.moon_at(24,0)[0],sky.moon_at(0,1)[0])
     assert sky.moon_key(0,0)[1] == 2 and sky.moon_key(13,0)[1] == 0
+    assert sky.moon_key(0,15)[1] == 0
+    assert 0.9 < sky.moon_key(4,7)[1] < 1.1
+    assert sky.moon_strength_at(1.,1.) < sky.moon_strength_at(1.,0.)
     for day in range(31):
         for hour in range(24):
             moon, fraction = sky.moon_at(hour,day)

@@ -69,18 +69,18 @@ FADE_FN = """bool farFade(vec2 p, vec4 fade){
 """
 # The same sun, sky light and air as the full meshes (gl3d.BUILD_FS without the close-up detail): the swap keeps its colour,
 # and the far edge sinks into the haze like everything else. Reads the global wp, the world position.
-FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n){
+FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n, float gain){
 #ifdef SK242_V2
   float shadow=sunShadow(wp,n);
   float baked=0.52+0.55*max(dot(n,vec3(-0.4494,0.799,-0.3995)),0.0);
   vec3 base=pow(clamp(c/baked,0.0,1.0),vec3(2.2));
   vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5);
   vec3 direct=SUNCOL*0.74*max(dot(n,SUNL),0.0)*clamp((shd.x-shadow)/0.92,0.0,1.0);
-  return rainHaze(pow(base*(hemi*skyFill()*ambientTint+direct),vec3(1.0/2.2)),length(wp-wetView));
+  return rainHaze(gain*pow(base*(hemi*skyFill()*ambientTint+direct),vec3(1.0/2.2)),length(wp-wetView));
 #else
   c = relight(c, n, n, 0.88, 0.0);
   c *= mix(1.0, (0.52 + 0.55 * max(dot(n, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(n, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));
-  c = rainHaze(golden(c, n, 0.0), length(wp - wetView));
+  c = rainHaze(gain*golden(c, n, 0.0), length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   return vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
 #endif
@@ -153,7 +153,7 @@ void main(){
   }else{
     vec3 n = face == 4 ? vec3(0,1,0) : face < 2 ? vec3(face == 1 ? 1 : -1, 0, 0) : vec3(0, 0, face == 3 ? 1 : -1);
     n.xz = basis*n.xz;
-    vec3 surface=farLight(day.rgb/day.a, n);     // divided: the empty texels around the building are black, mips mixed them in as a dark outline
+    vec3 surface=farLight(day.rgb/day.a, n, 1.-.2*moonFill);     // divided: the empty texels around the building are black, mips mixed them in as a dark outline
     if(darkness>0.02){
       vec3 glow=windowEmission(uv,level);
       glow *= 1.0-smoothstep(lightCenter.z*0.75,lightCenter.z,length(p.xz-lightCenter.xy));

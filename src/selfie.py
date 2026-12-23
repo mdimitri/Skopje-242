@@ -46,6 +46,7 @@ uniform vec4 ridgeState; // x: distant-only blend, y: atlas available
 uniform vec4 skyTop, skyBand;
 uniform vec3 wetView, wetSkyH, wetSkyZ, SUNL, SUNCOL, hazeTune;
 uniform vec4 hazeInfo;
+uniform float moonFill;
 #define SKY_AIR_ONLY
 """ + gl3d.AIR_FN + gl3d.HORIZON_FN + """
 """ + (renderer_v2.shader("cloud_density.glsl") if renderer_v2.ENABLED else "") + """
@@ -96,9 +97,9 @@ void main(){
   vec2 sp = vec2(ra,dec)*70.;
   vec3 star = texture(starMap,vec2(fract(ra/6.2831853),.5-dec/3.14159265)).rgb;
   vec2 seed = star.gb;
-  float tw = 0.65 + 0.35 * sin(proj.z * (1.5 + 3.0 * seed.x) + seed.x * 40.0);
+  float tw = 0.84 + 0.16 * sin(proj.z * (1.5 + 3.0 * seed.x) + seed.x * 40.0);
   vec3 starC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.70), seed.y);
-  night += starC * star.r * tw * 2.0 * smoothstep(0.0, 0.12, d.y);
+  night += starC * star.r * star.r * tw * 6.0 * smoothstep(0.0, 0.12, d.y);
   float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.80, -0.48))) * 5.0, 2.0));
   night += vec3(0.055, 0.060, 0.085) * band * (0.5 + vnoise(sp * 0.35)) * 0.8 * smoothstep(0.0, 0.2, d.y);
   float mm = dot(d, moonD);

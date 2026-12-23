@@ -79,6 +79,7 @@ void main(){
         glass=mix(glass,hit*hit,.18+.57*pow(1.-clamp(dot(N,V),0.,1.),3.));
     }
     vec3 c=pow(max(mix(lit,glass,pane),vec3(0.0)),vec3(1.0/2.2));
+    c*=1.-.20*moonFill;
     vec3 spots=spotLight(wp,nb);
     c*=1.0+lampLight(wp,nb)+spots*0.8;
     c+=spots*0.24;

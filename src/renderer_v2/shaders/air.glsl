@@ -38,7 +38,7 @@ vec3 groundLight(vec3 c,vec3 geo,vec3 normal,float rough) {
     vec3 view=normalize(wetView-wp);
     float sun=clamp((shd.x-sunShadow(wp,geo))/.92,0.,1.);
     vec3 ambient=mix(vec3(.32,.27,.22),vec3(.51,.58,.72),normal.y*.5+.5);
-    ambient*=ambientField(wp,normal)*skyFill()*ambientTint;
+    ambient*=ambientField(wp,normal)*skyFill()*ambientTint*(1.+.55*moonFill);
     vec3 direct=directBRDF(base,normal,view,SUNL,max(.32,rough),0.)*SUNCOL*2.35*sun;
     // Keep headlamps, emissive lighting and reflected sky out of the sun occlusion.
     return pow(max(base*ambient+direct/(1.+direct*.32),vec3(0.)),vec3(1./2.2));

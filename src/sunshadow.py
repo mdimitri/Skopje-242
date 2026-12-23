@@ -27,6 +27,7 @@ SKIP_MATS = (3, 6, 21, 24)              # road surface, graffiti decals and leaf
 SUNRISE = 5 + 57.5/60
 SUNSET = 19 + 52.6/60
 RIDGE = np.load(Path(__file__).resolve().parents[1]/"assets"/"sky"/"ridge.npy")
+FULL_MOON = 0.48                   # clear night, above the horizon fade
 MOON_COL = (0.64, 0.74, 0.96)       # cool silver-blue moonlight specular tint
 
 DEPTH_VS = """#version 330
@@ -110,7 +111,7 @@ def moon_at(hour, day=0):
 
 def moon_key(hour, day):
     direction, fraction = moon_at(hour, day)
-    return direction, (1.+fraction)*min(1., max(0., direction[1]/.12))
+    return direction, 2.*fraction*min(1., max(0., direction[1]/.12))
 
 
 def color_elevation(elevation):
@@ -246,7 +247,7 @@ def strength_at(hour, dark=0.0):
 def moon_strength_at(dark, cloud=0.0):
     """Subtle moonlight directional shadow strength (0..0.24) at night, faded smoothly by dusk and cloud cover."""
     t = max(0.0, min(1.0, (float(dark) - 0.52) / 0.35))
-    return 0.24 * t * t * (3.0 - 2.0 * t) * max(0.0, 1.0 - 0.85 * float(cloud))
+    return .5 * FULL_MOON * t * t * (3.0 - 2.0 * t) * max(0.0, 1.0 - 0.85 * float(cloud))
 
 
 def _look_at(eye, target):
@@ -367,48 +368,39 @@ class SunShadow:
 
     def update(self, hour, cx, cz, dark=0.0, cloud=0.0, renderer=None, sim=None):
         """Call once per frame before drawing (outside any texture mode): moves the sun and redraws the map when needed."""
-        if not renderer_v2.ENABLED and not (self.ok and self.enabled):
-            if self.strength:
-                self.center = None
-                self.strength = 0.0
-                gl3d.set_sun(self.L if self.L is not None else gl3d.SUN, 0.0, np.eye(4), 1.0 / SIZE, 0.0)
-            return
+        gl3d._sun_state["moon"] = 0.
         L, e = sun_at(hour)
         sc = sun_color(hour, cloud)
         day = getattr(getattr(sim, "clock", None), "day", 0)
         k = strength_at(hour, dark) * max(0.0, 1.0 - 0.92 * float(cloud))     # overcast / rain fades out sharp sun shadows
         if 0. < e < .28:
             k *= min(1., max(0., ridge_clearance(L, e, 0.)/.034 + .5))
+        if e < 0.:
+            t = min(1., -e/math.radians(4.))
+            L, gain = moon_key(hour, day)
+            k, sc = gain*moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
+            gl3d._sun_state["moon"] = k/FULL_MOON
+        if not (self.ok and self.enabled):
+            # With no atlas, V2 still uses the key for its BRDF. V1 needs
+            # zero shadow strength but can still light surfaces from moonFill.
+            self.L, self.strength, self.center = L, k if renderer_v2.ENABLED else 0., None
+            gl3d._sun_state["farRadius"] = 0.
+            gl3d.set_sun(L, self.strength, np.eye(4), 1.0 / SIZE, 0.0, sc)
+            return
         if renderer_v2.ENABLED:
-            if e < 0.:
-                # Fade the moon out before switching the atlas to the opposite direction.
-                t = min(1., -e/math.radians(4.))
-                L, gain = moon_key(hour, day)
-                k, sc = gain*moon_strength_at(dark, cloud)*t*t*(3.-2.*t), MOON_COL
-            if not (self.ok and self.enabled):
-                # Detail zero still needs the moving key light for the material BRDF.
-                self.L, self.strength, self.center = L, k, None
-                gl3d._sun_state["farRadius"] = 0.
-                gl3d.set_sun(L, k, np.eye(4), 1.0 / SIZE, 0.0, sc)
-                return
             if getattr(renderer, "far_keys", None) is not None:
                 cx, cz = renderer.far_keys
             self.atlas.update(self, renderer, L, k, sc, cx, cz, sim)
             return
         if k <= 0.005:
-            moon, gain = moon_key(hour, day)
-            km = gain*moon_strength_at(dark, cloud) if e < 0 else 0.
-            if km > 0.005:                                  # night: subtle moonlight directional shadows along the sky moon vector
-                L, k, sc = moon, km, MOON_COL
-            else:                                           # twilight crossover: neither sun nor moon casts shadows
-                col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
-                self.job = None
-                if self.strength > 0.0 or col_moved:
-                    self.strength = 0.0
-                    self.L = L
-                    self._sun_col = sc
-                    gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
-                return
+            col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
+            self.job = None
+            if self.strength > 0.0 or col_moved:
+                self.strength = 0.0
+                self.L = L
+                self._sun_col = sc
+                gl3d.set_sun(L, 0.0, getattr(self, "vp", np.eye(4)), 1.0 / SIZE, getattr(self, "bias", 0.0), sc)
+            return
         col_moved = max(abs(a - b) for a, b in zip(sc, self._sun_col)) > 0.012
         redraw = (self.center is None or self.L is None or np.abs(L - self.L).max() > SUN_STEP
                   or math.hypot(cx - self.center[0], cz - self.center[1]) > RECENTER)

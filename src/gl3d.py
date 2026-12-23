@@ -4449,6 +4449,7 @@ def _sun_push(sh, loc, values):
     for name, v in (("SUNL", L), ("SUNH", H), ("SUNCOL", color)):
         _put(sh, loc, name, rl.SHADER_UNIFORM_VEC3, v)
     _put(sh, loc, "shd", rl.SHADER_UNIFORM_VEC4, shadow)
+    _put(sh, loc, "moonFill", rl.SHADER_UNIFORM_FLOAT, [_sun_state.get("moon", 0.)])
     if renderer_v2.ENABLED:
         limit = _sun_state.get("lightLimit", 16)
         if loc.get("shadowLightLimit", -1) >= 0 and loc.get("_limit") != limit:
@@ -4465,7 +4466,7 @@ def _sun_push(sh, loc, values):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4497,6 +4498,7 @@ out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 void main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; wpos = vertexPosition.xz; wp = vertexPosition;
              gl_Position = mvp * vec4(vertexPosition, 1.0); }"""
 BUMP_FN = ("#define SK242_V2\n" if renderer_v2.ENABLED else "") + """
+uniform float moonFill;
 uniform vec3 SUNL;      // unit vector towards the sun (moves with the game clock, see set_sun)
 uniform vec3 SUNH;      // half vector sun / camera (the camera looks down at ~63 deg)
 uniform vec3 SUNCOL;    // sun colour temperature (deep orange-red at sunset to crisp white at midday)
@@ -4853,7 +4855,7 @@ vec3 horizonAir(vec3 c, vec3 dir, float distanceM) {
     vec3 hazed = airAt(c,path,wetView+dir*path);
     float weather = clamp(hazeInfo.y + hazeInfo.x,0.,1.);
     float preserve = .28*smoothstep(900.,2600.,distanceM)*(1.-weather);
-    return mix(hazed,c,preserve);
+    return mix(hazed,c,preserve) * (1. + .85*moonFill);
 }
 """
 if renderer_v2.ENABLED:
@@ -5164,6 +5166,7 @@ void main(){
     }
   }
 #ifndef SK242_V2
+  c *= 1. + .25*moonFill;
   { float _s = sunShadow(wp, geoN(wp)); c = golden(shade(c, _s), geoN(wp), _s); }
 #endif
   c = rainHaze(c, length(wp - wetView));
@@ -5288,6 +5291,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     }
   }
 #ifndef SK242_V2
+  c *= 1. + .25*moonFill;
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
 #endif
   c = rainHaze(c, length(wp - wetView));
@@ -5384,7 +5388,7 @@ void main(){
   }
   c *= mix(1.0, (0.52 + 0.55 * max(dot(nrm, SUNL), 0.0)) / (0.52 + 0.55 * max(dot(nrm, vec3(-0.4494, 0.7990, -0.3995)), 0.0)), clamp(shd.x / 0.92, 0.0, 1.0));   // vertex colours were lit by the old fixed sun: relight for the real one
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
-  c = rainHaze(c, length(wp - wetView));
+  c = rainHaze(c*(1.-.2*moonFill), length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
   c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
   finalColor = vec4(c, 1.0);
@@ -5518,6 +5522,9 @@ void main(){
   }
   float occ = sunShadow(wp,nrm);
   c *= mix(sqrt(skyFill()),1.,max(0.,dot(nrm,SUNL))*(1.-occ)*skyLayer.z);
+  // Light the canopy from above even on upright, camera-facing leaf cards.
+  float facing = max(.45*leafCard, dot(nrm,SUNL));
+  c += (c+.045)*SUNCOL*(.32*moonFill + max(0.,moonFill-occ/.48)*facing);
   vec3 rootN = leafCard>.5 ? vec3(0,1,0) : nrm;
   vec3 lamps = lampLight(wp,rootN);
   vec3 beam = spotLight(wp,rootN);
@@ -5525,6 +5532,7 @@ void main(){
   if(wetInfo.x>.01) c=rainFilm(c,nrm,wp,wetView-wp,wetSkyH,wetInfo.x*.42);
 #else
   { float _s = sunShadow(wp, nrm); c = golden(shade(c, _s), nrm, _s); }
+  c *= 1. + .55*moonFill;
 #endif
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));

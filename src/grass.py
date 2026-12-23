@@ -32,6 +32,7 @@ out vec3 mulColor;
 out vec3 addColor;
 """ + _GRASS_LIGHTING + """
 #ifndef SK242_V2
+uniform float moonFill;
 uniform sampler2D texture3;
 uniform mat4 lightVP;
 uniform vec3 SUNL;
@@ -122,6 +123,7 @@ void main(){
   vec3 light = mix(vec3(1), vec3(.32,.38,.52), dark * .82) * ak;
   light *= 1.0 - sunShadowGrass(vertexPosition) * vec3(.46,.39,.25);
 #endif
+  light *= 1.+.32*moonFill;
   float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;
   float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
   float air = max(0.0, length(vertexPosition - wetView) - 22.0);

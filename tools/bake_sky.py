@@ -14,20 +14,23 @@ def bake(stars):
     # Old shader placed stars in 1.5% of 70 cells/radian in both directions.
     count = round(.015 * 70**2 * 2 * np.pi**2)
     width = 4096
-    radius = width / (2*np.pi*140)
+    base_radius = width / (2*np.pi*140)
     pixels = np.zeros((width//2, width, 3), np.uint8)
     for star in sorted(stars, key=lambda s: s["properties"]["mag"])[:count]:
         ra, dec = star["geometry"]["coordinates"]
         x, y = ra/360*width-.5, (90-dec)/360*width-.5
         # Compensate for converging meridians so Polaris stays round.
         scale = np.cos(np.radians(dec))
-        span = int(np.ceil(radius/scale))
-        j, i = np.mgrid[max(0,int(y)-5):min(width//2,int(y)+7), int(x)-span:int(x)+span+2]
-        t = np.clip(1-np.hypot((i-x)*scale,j-y)/radius, 0, 1)
-        # Compress the magnitude range to keep the faintest stars visible.
+        # Apparent flux is proportional to 10**(-0.4*m). Compress the range
+        # for the display, with a slightly wider point for the brightest stars.
         magnitude = star["properties"]["mag"]
-        brightness = .10 + .90*np.clip((5.-magnitude)/6.5, 0., 1.)
-        mask = brightness*t*t*(3-2*t)
+        flux = 10**(-.4*(magnitude+1.5))
+        radius = base_radius*(1. + .55*max(0., 3.-magnitude)/4.5)
+        span = int(np.ceil(radius/scale))
+        j, i = np.mgrid[max(0,int(y)-8):min(width//2,int(y)+10), int(x)-span:int(x)+span+2]
+        t = np.clip(1-np.hypot((i-x)*scale,j-y)/radius, 0, 1)
+        # Square-root encoding preserves faint star profiles in the 8-bit atlas.
+        mask = np.sqrt(flux**.67*t*t*(3-2*t))
         seed = int(star["id"])*2654435761
         # Keep twinkle and colour constant across the point, including its
         # bilinear sampling border. Premultiplication loses precision on dim stars.
