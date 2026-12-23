@@ -51,6 +51,8 @@ def image_path(i, variant=""):
 def set_hero(i):
     """Stats -> gameplay multipliers (actors.HERO): speed, fight damage dealt/taken, car steering response."""
     import actors
+    import characterart
+    actors.HERO["height"] = characterart.scale(100 + i % len(LIKOVI))
     hid = LIKOVI[i % len(LIKOVI)][0]
     st = lambda k: hero_profiles.stat(hid, k)
     actors.HERO["spd"] = 0.7 + 0.6 * st("brzina") / 100           # 10 -> 0.76, 50 -> 1.0, 100 -> 1.3

@@ -1,4 +1,5 @@
 """Run with python tools/test_wanted.py from the repository root."""
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -33,6 +34,89 @@ class WantedTests(unittest.TestCase):
         unit.state = "foot"
         self.w.units.append(unit)
         return self.w._make_cop(unit, role, x, y, 0)
+
+    def block(self, level):
+        self.w.set_level(level)
+        self.sim.walker.vx = 1
+        with patch.object(self.w, "_new_body", return_value=NS()):
+            self.w._build_block({"w": 13}, 15, 0, 1, 0, self.w._me())
+        u = self.w.units[-1]
+        for p in u.crew:
+            p.w_cd = 0
+        return u
+
+    def test_block_arrest_and_cover(self):
+        for level in range(3, 7):
+            with self.subTest(level=level):
+                u = self.block(level)
+                self.w._tick_block(u, 0.02, self.w._me())
+                runners = [p for p in u.crew if p.w_st == "run"]
+                self.assertEqual(len(runners), level - 2)
+                self.assertTrue(all(p.v > 0 for p in runners))
+                cover = [p for p in u.crew if p.w_st == "hold"]
+                self.assertTrue(all((p.x, p.y) == p.w_post for p in cover))
+                self.assertEqual([shot[9] for shot in self.sim.shots.list], cover)
+                for _ in range(100):
+                    self.w._tick_block(u, 0.02, self.w._me())
+                    if self.sim.compounds.bust:
+                        break
+                self.assertIn(self.sim.compounds.bust["g"], runners)
+                self.sim.compounds.bust = None
+                self.sim.shots.list.clear()
+                self.w.units.clear()
+
+    def test_block_stopped_driver_and_return(self):
+        for level in (3, 6):
+            u = self.block(level)
+            self.sim.mode = "car"
+            car = self.sim.car = actors.Body(0, 0, 0)
+            self.sim.bodies = [car]
+            for _ in range(12):
+                self.w._tick_block(u, 0.02, self.w._me())
+            self.assertTrue(any(p.w_st == "run" for p in u.crew))
+            car.vx = 8
+            for _ in range(40):
+                self.w._tick_block(u, 0.02, self.w._me())
+            self.assertTrue(all(p.w_st == "hold" and p.v == 0 for p in u.crew))
+            car.vx = 0
+            for _ in range(150):
+                self.w._tick_block(u, 0.02, self.w._me())
+                if self.sim.compounds.bust:
+                    break
+            self.assertIs(self.sim.compounds.bust["car"], car)
+            self.sim.compounds.bust = None
+            self.sim.mode = "foot"
+            self.w.units.clear()
+
+    def test_block_extracts_from_either_side(self):
+        for level in range(3, 7):
+            for heading in range(0, 360, 30):
+                with self.subTest(level=level, heading=heading):
+                    u = self.block(level)
+                    self.sim.mode = "car"
+                    car = self.sim.car = actors.Body(0, 0, math.radians(heading))
+                    self.sim.bodies = [car]
+                    for _ in range(180):
+                        self.w._tick_block(u, 0.02, self.w._me())
+                        if self.sim.compounds.bust:
+                            break
+                    self.sim.mode = "foot"
+                    self.w.units.clear()
+                    bust, self.sim.compounds.bust = self.sim.compounds.bust, None
+                    self.assertIsNotNone(bust)
+
+    def test_block_radius_and_last_guard(self):
+        u = self.block(3)
+        self.sim.walker.x = -9
+        self.w._tick_block(u, 0.02, self.w._me())
+        self.assertTrue(all(p.w_st == "hold" for p in u.crew))
+        self.w.set_level(5)
+        self.w._tick_block(u, 0.02, self.w._me())
+        self.assertTrue(any(p.w_st == "run" for p in u.crew))
+        for p in u.crew[:-1]:
+            p.down_t = 3
+        self.w._tick_block(u, 0.02, self.w._me())
+        self.assertEqual(u.crew[-1].w_st, "hold")
 
     def test_escape_behind_wall_all_levels(self):
         self.sim.w.edges_near = lambda *a: [(0.5, -5, 0.5, 5)]

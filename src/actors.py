@@ -1401,7 +1401,7 @@ class Ped:
 
 
 # multipliers of the chosen hero (set by characters.set_hero from hero_profiles stats); 1.0 = average
-HERO = {"spd": 1.0, "str": 1.0, "end": 1.0, "drv": 1.0, "top": 1.0, "acc": 1.0}
+HERO = {"height": 1.0, "spd": 1.0, "str": 1.0, "end": 1.0, "drv": 1.0, "top": 1.0, "acc": 1.0}
 
 
 class Walker:
@@ -1416,6 +1416,7 @@ class Walker:
         self.esc_on = False          # climbing a fire escape (escride.py): legs and arms play the walk cycle
         self.run = False
         self.stair = False           # on a stair flight: runs (faster, running cycle)
+        self.wade = 0.0              # metres from water surface to riverbed
         self.z = 0.0                 # height above the surface under the feet (jumping / falling)
         self.duck_t = 0.0            # > 0: crawling under a big vehicle (slow, crouched)
         self.duck_b = None
@@ -1517,6 +1518,17 @@ class Walker:
                 self.x += ex / d * (R + tr - d)
                 self.y += ey / d * (R + tr - d)
 
+    def _water_depth(self, world, surface):
+        # The map has a water mask, but no bathymetry. Use the same four
+        # metres from shore as the breath meter, including under bridges.
+        if self.indoor is not None or not hasattr(world, "wet") or not world.wet(self.x, self.y, surface):
+            return 0.0
+        for r in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0):
+            if any(not world.wet(self.x + dx, self.y + dy, -1e6)
+                   for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r))):
+                return 0.34 * r
+        return 1.43
+
     def update(self, dt, turn, fwd, run, world, jump=False, boost=1.0, rails=()):
         """turn = A/D (-1..1) rotates, fwd = W/S (-1..1) walks forward/backward. SPACE jumps."""
         self.roll_t = max(0.0, self.roll_t - dt)
@@ -1527,8 +1539,12 @@ class Walker:
         if self.az is not None and (self.x - self.lx) ** 2 + (self.y - self.ly) ** 2 > 400.0:      # teleported
             self.az, self.vz, self.jump_run = None, 0.0, False
         if self.az is None:
+            self.wade = 0.0
             self.az = world.ground_y(self.x, self.y)
-        if jump and self.z <= 0.001:
+        immersion = self.wade / HERO["height"]
+        if immersion > 0.0:
+            run = False
+        if jump and self.z <= 0.001 and immersion < 0.6:
             self.roll_t = 0.0
             self.jump_run = bool((run or self.stair) and (abs(fwd) > 0.01 or self.speed > 5.0))
             self.vz = 6.4
@@ -1545,6 +1561,8 @@ class Walker:
         if self.stair:
             sp = max(sp, 8.0 * HERO["spd"])                      # stairs are taken at a run, up and down
         sp *= boost
+        if immersion > 0.0:
+            sp = min(sp, 4.5 - 2.0 * immersion)
         tx, ty = math.cos(self.h) * fwd * (sp if fwd > 0 else sp * 0.6), math.sin(self.h) * fwd * (sp if fwd > 0 else sp * 0.6)
         self.vx += (tx - self.vx) * k
         self.vy += (ty - self.vy) * k
@@ -1572,6 +1590,12 @@ class Walker:
             self.push_out(world, rails)
             # ---- vertical: stand on the terrain / deck under the feet, fall when it ends
             sup = world.level(self.x, self.y, self.az, True)
+        depth = self._water_depth(world, sup) * HERO["height"]
+        change = max(-3.0 * dt, min(2.0 * dt, depth - self.wade)) if depth else -self.wade
+        self.wade += change
+        sup -= self.wade
+        if self.z == 0.0 and self.vz == 0.0:
+            self.az -= change  # follow the sloping bed without a fall or landing at each step
         if self.az > sup + 0.05 or self.vz != 0.0:
             self.vz -= 16.0 * dt
             self.az += self.vz * dt

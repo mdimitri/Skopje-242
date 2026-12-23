@@ -47,7 +47,7 @@ ROLES = ("patrol", "van", "army", "apc")
 CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
 BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
 HP = {"patrol": 150.0, "van": 240.0, "army": 260.0, "block": 170.0}
-FOOT_SPEED = {"patrol": 6.4, "van": 6.7, "army": 6.5, "block": 0.0}
+FOOT_SPEED = {"patrol": 6.4, "van": 6.7, "army": 6.5, "block": 6.4}
 # role -> (weapon name for the sound, damage per hit, seconds between shots, range m, spread rad, shots per burst, pause after a burst s)
 GUN = {"patrol": ("pistol", 7.0, 1.5, 34.0, 0.09, 1, 0.0), "van": ("pistol", 7.0, 1.0, 38.0, 0.10, 2, 2.0),
        "army": ("pistol", 8.0, 0.9, 45.0, 0.08, 2, 2.0), "block": ("pistol", 7.0, 1.5, 36.0, 0.09, 1, 0.0)}
@@ -993,7 +993,7 @@ class Wanted:
             off = (i - (max(2, n) - 1) / 2.0) * (width - 2.0) / max(1, max(2, n) - 1)
             cx, cy = x + nx * off - ex * away * 4.5, y + ny * off - ey * away * 4.5
             p = self._make_cop(u, "block" if not army else "army", cx, cy, math.atan2(me.y - cy, me.x - cx))
-            p.w_st = "hold"
+            p.w_st, p.w_post = "hold", (cx, cy)
         u.state = "foot"
         self.units.append(u)
 
@@ -1174,6 +1174,23 @@ class Wanted:
 
     def _tick_block(self, u, dt, me):
         if u.state != "leave":
+            # Keep one fit guard covering the road. Prefer committed runners so
+            # two equally close officers do not swap jobs every frame.
+            ready = [p for p in u.crew if p.down_t <= 0.0]
+            rushers = []
+            radius = 18.0 + 5.0 * (self.level - 3)
+            if (self.level >= 3 and self.state == "pursuit" and not self.sight_t and not me.hidden and len(ready) > 1
+                    and (me.wk is not None or self._stopped(me.car))
+                    and math.dist(u.centre, (me.x, me.y)) <= radius):
+                ready.sort(key=lambda p: (p.w_st != "run", math.hypot(p.x - me.x, p.y - me.y)))
+                limit = min(len(ready) - 1, self.level - 2)
+                for p in ready:
+                    if not crosses_wall(self.sim.w, p.x, p.y, me.x, me.y):
+                        rushers.append(p)
+                        if len(rushers) >= limit:
+                            break
+            for p in u.crew:
+                p.w_st = "run" if p in rushers else "hold"
             self._tick_foot(u, dt, me)
         car = me.car if u.state != "leave" else None
         if car is not None and not u.spike_hit and u.spike is not None:
@@ -1521,6 +1538,24 @@ class Wanted:
             return self.hostile_t > 0
         return self.cop_hurt_t > 0
 
+    @staticmethod
+    def _stopped(car):
+        return car is not None and car.alive and car.speed < 2.0 and car.kind != vehicles.BTR
+
+    @staticmethod
+    def _approach_door(p, car, door):
+        # From the passenger side, round the nearer end before turning in.
+        fx, fy = math.cos(car.h), math.sin(car.h)
+        dx, dy = p.x - car.x, p.y - car.y
+        along, side = dx * fx + dy * fy, dx * fy - dy * fx
+        width = vehicles.HALF_W[car.kind] + 0.4
+        if side >= width:
+            return door
+        end = vehicles.HALF_L[car.kind] + 0.6
+        corner = math.copysign(end, along)
+        offset = -width if abs(along) < end - 0.2 and side < 0 else width + 0.2
+        return car.x + fx * corner + fy * offset, car.y + fy * corner - fx * offset
+
     def _cop_tick(self, u, p, dt, me):
         sim, w = self.sim, self.sim.w
         cmp_ = getattr(sim, "compounds", None)
@@ -1544,19 +1579,20 @@ class Wanted:
         sp = FOOT_SPEED.get(role, 5.5)
         pursuing = self.state == "pursuit" and not self.sight_t and not me.hidden
         car = me.car
-        stopped = car is not None and car.alive and car.speed < 2.0 and car.kind != vehicles.BTR
+        stopped = self._stopped(car)
         door = actors.door_point(car, 0.75) if stopped and car.kind not in vehicles.BIKES and car.kind not in vehicles.FLY else None
         if pursuing and d < 14.0:
             close = math.hypot(door[0] - p.x, door[1] - p.y) < 1.6 if door else d < 1.6
             if close and (me.wk is not None or stopped) and self._bust(p):
                 self._say("arrest")
                 return
-        rush = d <= chase_range and (me.wk is not None or stopped) and role != "block"
+        rush = p.w_st == "run" and (u.role == "block" or d <= chase_range) and (me.wk is not None or stopped)
         armed = self._weapons_free(role)
         if p.w_st == "hold":
-            p.v = 0.0
+            p.w_path.clear()
+            self._walk(p, *p.w_post, sp, dt)
         elif pursuing:
-            tx, ty = door if door and d < 14.0 else (me.x, me.y)
+            tx, ty = self._approach_door(p, car, door) if door and d < 14.0 else (me.x, me.y)
             if p.w_path and math.dist(p.w_path[0], (p.x, p.y)) < 0.6:
                 p.w_path.pop(0)
             if p.w_path:
@@ -1565,7 +1601,7 @@ class Wanted:
             if rush:
                 pace = 1.36 + 0.10 * self.level
             self._walk(p, tx, ty, sp * pace, dt)
-            if d > 3.0:
+            if d > 3.0 and u.role != "block":
                 self._unstick(p, me, dt)
         else:
             p.w_path.clear()
