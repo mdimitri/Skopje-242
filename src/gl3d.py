@@ -4869,6 +4869,9 @@ vec3 horizonAir(vec3 c, vec3 dir, float distanceM, vec3 normal) {
         float back = smoothstep(-.45,.75,dot(dir,ridgeSun.xyz));
         vec3 skylight = mix(vec3(.08,.095,.16),vec3(.29,.34,.47),smoothstep(-.13,.14,ridgeSun.y));
         vec3 shade = mix(c*vec3(.46,.57,.79),skylight,.55*clamp(hazeTune.x,0.,1.));
+        // Keep some sunlit air in front of the silhouette, strongest toward the Sun.
+        vec3 mist = mix(hazed,hazed.r*vec3(.8,.72,1.),.45);
+        shade = mix(shade,mist,.19*back*clamp(hazeTune.x,0.,1.)*smoothstep(-.08,.0,dir.y));
         float shadow = mix(.86,1.,back)*(1.-.42*lit);
         hazed = mix(hazed,shade,shadow*ridgeSun.w);
     }

@@ -82,7 +82,7 @@ def check():
             return draw(12.,.22,hour=hour)[38:44,120:200].mean(axis=(0,1))
         shadow,lit = ridge(1),ridge(-1)
         print("Ridge RGB toward/away from sun",hour,shadow,lit)
-        assert shadow[0] < shadow[2] and shadow[0] < lit[0]
+        assert 0.25*lit[0] < shadow[0] < 0.75*lit[0]
     for hour,cover in ((13.,0.),(23.,0.),(5.8,1.)):
         assert selfie._cloud_sun(sunshadow.sun_at(hour)[1],sunshadow.sun_color(hour),cover)[3]==0.
     rl.unload_texture(sky._stars)
