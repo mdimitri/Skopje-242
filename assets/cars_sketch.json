@@ -1,5 +1,5 @@
 {
- "release": "2549bf09881da31607b07ac2782dfbb4984d3c25",
+ "release": "d042480064730da8c48b3332c4b9e1c64609721d",
  "zips": {
   "car-models-01.zip": {
    "size": 23048596,
@@ -191,33 +191,33 @@
    "commit": "2549bf09881da31607b07ac2782dfbb4984d3c25"
   },
   "car-models-10.zip": {
-   "size": 23141606,
-   "sha256": "122b65206376e0946697a4f7de7cf90314bf700e5cd097b61b387d60f1cdeddc",
+   "size": 24063241,
+   "sha256": "f34f1c5bc2d4dea25f99f6aafba77aaf8f08a34f9b89b1f96e77ef249678ded2",
    "models": {
     "x030__bmw-5-series-e60-523li-sedan-2004": "062c83eb1f3259a0",
     "x031__bmw-m5-e60-sedan-2005": "38deec555c2954da",
     "x032__bmw-7-series-e65-745i-sedan-2002": "5e10e250d00efd50",
     "x033__bmw-7-series-e65-sedan-2001": "c3626485706ec154",
-    "x034__bmw-3-series-e90-sedan-2006": "48f455fce0e558f3",
-    "x035__bmw-3-series-e90-sedan-2008": "5361dabce52a2cbf",
-    "x036__bmw-x3-e83-20i-suv-2005": "cdfdc2f7cd2a328d",
-    "x037__bmw-x3-suv-2010": "ae372d401664bda8",
-    "x038__bmw-x5-e53-suv-2004": "b76df6a262e4f4b3",
-    "x039__bmw-x6-sac-suv-2008": "b2161516139d1cae",
-    "x040__chevrolet-spark-hatchback-2004": "ebf3e730cfc20712",
-    "x041__citroen-ax-hatchback-1991": "9cb89710b5de80ac",
-    "x042__citroen-bx-break-wagon-1983": "cc8f76b64368aeeb",
-    "x043__citroen-c1-3-door-hatchback-2005": "d57e0f3d9295a39b"
+    "x034__bmw-3-series-e90-sedan-2006": "a805737dc993af4d",
+    "x035__bmw-3-series-e90-sedan-2008": "f088ec5bcf1d8745",
+    "x036__bmw-x3-e83-20i-suv-2005": "f4463d6be87a012d",
+    "x037__bmw-x3-suv-2010": "761a566ef8d70f38",
+    "x038__bmw-x5-e53-suv-2004": "6bdd8193de5791fd",
+    "x039__bmw-x6-sac-suv-2008": "84445bb953139ac2",
+    "x040__chevrolet-spark-hatchback-2004": "11073a89bd6c6029",
+    "x041__citroen-ax-hatchback-1991": "8bb6b71dd3dcd889",
+    "x042__citroen-bx-break-wagon-1983": "e151933ee936d5c0",
+    "x043__citroen-c1-3-door-hatchback-2005": "7c237af37a70d17f"
    },
-   "commit": "2549bf09881da31607b07ac2782dfbb4984d3c25"
+   "commit": "d042480064730da8c48b3332c4b9e1c64609721d"
   },
   "car-models-11.zip": {
-   "size": 22568347,
-   "sha256": "8315e75df5f6b74af02b5a95445e8118181d07a0f412772da326d9b68a958dba",
+   "size": 22940400,
+   "sha256": "25d75f903333a40a2dfc9f9c240fd465f2bae0debc633ae2473f2fc030fa0b90",
    "models": {
-    "x044__citroen-c2-hatchback-2004": "4fda63c9148b529a",
-    "x045__citroen-c2-vtr-hatchback-2004": "222cea8abba78e0d",
-    "x046__citroen-c3-hatchback-2003": "f8e2a7a9e1abba68",
+    "x044__citroen-c2-hatchback-2004": "dc20eaf0189eedde",
+    "x045__citroen-c2-vtr-hatchback-2004": "ae154b00b1c5a212",
+    "x046__citroen-c3-hatchback-2003": "ed63a0b4ac4fb27e",
     "x047__citroen-c3-hatchback-2005": "5dc64f3a9bd9ecab",
     "x048__citroen-c4-2-door-coupe-2004": "99429d703bbbef39",
     "x049__citroen-c4-2-door-coupe-2006": "056cba729c754498",
@@ -230,7 +230,7 @@
     "x056__citroen-zx-5-door-hatchback-1992": "75abe3c8c54ca227",
     "x057__citroen-saxo-hatchback-1999": "c5ee08b604833c0d"
    },
-   "release": "car-models-1"
+   "commit": "d042480064730da8c48b3332c4b9e1c64609721d"
   },
   "car-models-12.zip": {
    "size": 22572751,
