@@ -24,12 +24,19 @@ def bake(stars):
         span = int(np.ceil(radius/scale))
         j, i = np.mgrid[max(0,int(y)-5):min(width//2,int(y)+7), int(x)-span:int(x)+span+2]
         t = np.clip(1-np.hypot((i-x)*scale,j-y)/radius, 0, 1)
-        mask = t*t*(3-2*t)
+        # Compress the magnitude range to keep the faintest stars visible.
+        magnitude = star["properties"]["mag"]
+        brightness = .10 + .90*np.clip((5.-magnitude)/6.5, 0., 1.)
+        mask = brightness*t*t*(3-2*t)
         seed = int(star["id"])*2654435761
-        color = np.array([255, seed%256, (seed>>8)%256])
-        patch = (mask[:,:,None]*color).round().astype(np.uint8)
-        old = pixels[j,i%width]
-        pixels[j,i%width] = np.where(patch[:,:,:1]>old[:,:,:1],patch,old)
+        # Keep twinkle and colour constant across the point, including its
+        # bilinear sampling border. Premultiplication loses precision on dim stars.
+        patch = pixels[j,i%width]
+        intensity = (mask*255).round().astype(np.uint8)
+        replace = (intensity > patch[:,:,0]) | (patch[:,:,0] == 0)
+        patch[replace,0] = intensity[replace]
+        patch[replace,1:] = (seed%256, (seed>>8)%256)
+        pixels[j,i%width] = patch
     Image.fromarray(pixels).save(SKY/"stars.png")
     # Both panoramas have the same northern skyline along the solar path.
     alpha = np.asarray(Image.open(SKY/"skopje.png"))[:,:,3]

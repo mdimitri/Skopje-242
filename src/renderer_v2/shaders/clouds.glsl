@@ -3,7 +3,8 @@
     float veil=exp(-y*4.)*skyBand.w;
     // Keep stars and the discs above the graded background.
     float tint=(.52*day+1.5*(.62*veil+.22*twi))*(1.-.78*cover);
-    col=mix(col,palette,min(.90,tint)*(1.-max(sd,moonDisc)));
+    float paletteMix=min(.90,tint)*(1.-max(sd,moonDisc));
+    col=mix(col,palette,paletteMix);
     // Project the same world layer as the ground shadow. Bound the horizon
     // footprint before the ray becomes parallel to the cloud sheet.
     float travel=max(35.,625.-skyEye.y)/max(d.y,.065);
@@ -40,4 +41,5 @@
     float facing=clamp(sunSide*.6+.4*forward,0.,1.);
     cloudColor=mix(cloudColor,skyBand.rgb,twi*(.22+.53*facing)*(1.-.65*cover));
     cloudColor+=sunC.rgb*rim*(.12+.55*twi)*facing*smoothstep(-.16,.02,el);
+    moonLight*=(1.-paletteMix)*(1.-opacity);
     col=mix(col,cloudColor*(1.0-.54*cover),opacity);

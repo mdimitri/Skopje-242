@@ -95,11 +95,10 @@ void main(){
   float dec = asin(clamp(rotation.z*d.y-rotation.w*d.z,-1.,1.));
   vec2 sp = vec2(ra,dec)*70.;
   vec3 star = texture(starMap,vec2(fract(ra/6.2831853),.5-dec/3.14159265)).rgb;
-  vec2 seed = star.gb/max(star.r,.001);
-  float r = .985+.015*seed.x;
-  float tw = 0.65 + 0.35 * sin(proj.z * (1.5 + 3.0 * r) + r * 40.0);
+  vec2 seed = star.gb;
+  float tw = 0.65 + 0.35 * sin(proj.z * (1.5 + 3.0 * seed.x) + seed.x * 40.0);
   vec3 starC = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.70), seed.y);
-  night += starC * star.r * tw * (0.5 + 1.5 * r) * smoothstep(0.0, 0.12, d.y);
+  night += starC * star.r * tw * 2.0 * smoothstep(0.0, 0.12, d.y);
   float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.80, -0.48))) * 5.0, 2.0));
   night += vec3(0.055, 0.060, 0.085) * band * (0.5 + vnoise(sp * 0.35)) * 0.8 * smoothstep(0.0, 0.2, d.y);
   float mm = dot(d, moonD);
@@ -112,9 +111,9 @@ void main(){
   night *= 1.-moonDisc;
   lunar *= 1.+moonState.w;
   float crater = 0.78 + 0.22 * vnoise(mp * 3.0 + 4.0) * vnoise(mp * 7.0);
-  night += vec3(0.95, 0.93, 0.85) * moonDisc * (1.+moonState.w) * mix(0.025, 1.0, lit) * crater * 1.7;
-  night += vec3(0.45, 0.55, 0.80) * lunar * moonState.w * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
-  night *= 1.0 - 0.0 * y;
+  vec3 moonLight = vec3(0.95, 0.93, 0.85) * moonDisc * (1.+moonState.w) * mix(0.025, 1.0, lit) * crater * 1.7;
+  moonLight += vec3(0.45, 0.55, 0.80) * lunar * moonState.w * (pow(max(mm, 0.0), 120.0) * 0.30 + pow(max(mm, 0.0), 12.0) * 0.05);
+  night += moonLight;
   float below = smoothstep(0.0, -0.04, d.y);
   vec3 col = mix(night, sky, day);
   // Sun disc and bloom, only when it is up and not covered; clouds / rain grey the whole sky
@@ -124,12 +123,17 @@ void main(){
   vec3 gray = mix(vec3(0.60, 0.64, 0.70), vec3(0.03, 0.035, 0.05), 1.0 - day) * (0.55 + 0.45 * (1.0 - y * 0.6));
   gray += mix(vec3(0.0), burn * 0.35, twi * hb * sunSide);
   col = mix(col, gray, cover * 0.85);
-  col = mix(col, mix(night, sky, day) * 0.0 + col, 0.0);
+  moonLight *= (1.-day)*(1.-cover*.85)*(1.-below);
   col = mix(col, hor * mix(0.04, 1.0, day) * 0.9, below);
 """ + (renderer_v2.shader("clouds.glsl") if renderer_v2.ENABLED else "") + """
-  // filmic tone map + gamma
-  col = 1.0 - exp(-col * 1.7);
-  col = pow(col, vec3(0.92));
+  // Double only the visible Moon contribution after the sky curve, which
+  // otherwise clips the bright disc before the scene receives it.
+  vec3 mapped = pow(1. - exp(-col * 1.7), vec3(.92));
+  if (lunar > 0. && mm > 0.) {
+    vec3 background = max(vec3(0.), col - moonLight);
+    mapped += mapped - pow(1. - exp(-background * 1.7), vec3(.92));
+  }
+  col = mapped;
 """ + ("""
   // Offset part of Night.draw's multiply on moonlit clouds only.
   col*=1.+vec3(1.05,.82,.16)*opacity*(1.-day)*(.5+.5*rim);
