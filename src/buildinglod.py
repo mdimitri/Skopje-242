@@ -102,7 +102,7 @@ vec3 windowEmission(vec2 uv,float level){
 #ifdef SK242_V2
     vec3 data=textureLod(texture1,uv,level).rgb;
     float seed=clamp(data.g/max(data.r,.001),0.,1.);
-    float schedule=hazeInfo.w>0. ? hazeInfo.w : .68;
+    float schedule=hazeInfo.w;
     vec3 resolved=roomLight(seed,schedule,data.b>.5)*data.r;
     // Once several panes share a texel, preserve expected radiant energy.
     vec3 filtered=vec3(.55,.45,.31)*mix(data.b,data.r,schedule);

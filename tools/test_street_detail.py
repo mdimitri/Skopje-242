@@ -51,6 +51,13 @@ class StreetDetail(unittest.TestCase):
         self.assertGreater(lit(0), lit(3))
         self.assertGreater(lit(6), lit(3))
         self.assertAlmostEqual(lit(24), lit(0))
+        self.assertEqual(lit(18), 0.)
+        self.assertEqual(lit(7), 0.)
+        self.assertLess(lit(18.5), lit(19.5))
+        self.assertLess(lit(6.5), lit(6))
+        phase = lightmap.window_phase
+        np.testing.assert_allclose(phase(23.999999, 3), phase(0, 4), atol=1e-6)
+        self.assertNotEqual(phase(22, 3), phase(22, 4))
 
     def test_raised_medians_only(self):
         p = np.zeros((12, 3), np.float32)

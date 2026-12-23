@@ -125,7 +125,7 @@ out vec4 finalColor;
     float seed = fract(sin(dot(cell,vec2(127.1,311.7))+col.r*97.0)*43758.5453);
     float occupied = .68;
 #ifdef SK242_V2
-    if(hazeInfo.w > 0.) occupied = hazeInfo.w;
+    occupied = hazeInfo.w;
     vec3 bulb = roomLight(seed,occupied,false);
 #else
     vec3 bulb = vec3(.55,.41,.25)*step(1.-occupied,seed);

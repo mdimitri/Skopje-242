@@ -4260,6 +4260,8 @@ def _wet_push(sh, loc):
              [float(sun[0]),float(_sun_state["shd"][0]),float(sun[2]),_wet_state["info"][2] if _lamp_state["n"] else 0.])
     if loc.get("ambientTint",-1)>=0:
         _put(sh,loc,"ambientTint",rl.SHADER_UNIFORM_VEC3,list(_wet_state.get("ambient",(1.,1.,1.))))
+    if loc.get("windowPhase",-1)>=0:
+        _put(sh,loc,"windowPhase",rl.SHADER_UNIFORM_VEC2,_wet_state.get("windowPhase",(0.,0.)))
     if loc.get("skyLayer",-1)>=0:
         _put(sh,loc,"skyLayer",rl.SHADER_UNIFORM_VEC4,list(_wet_state.get("layer",(0.,)*4)))
     if loc["wetInfo"] >= 0:
@@ -4393,7 +4395,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_push(sh, loc)
 
 
-def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0, haze_k=1.0, haze_g=1.0, ambient_k=1.0):
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0, haze_k=1.0, haze_g=1.0, ambient_k=1.0, day=0):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
@@ -4420,8 +4422,9 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     _wet_state["haze"] = (float(smog), float(rain), float(dark), 0.0)
     _wet_state["tune"] = (haze_k, haze_g, ambient_k)
     if renderer_v2.ENABLED:
-        from lightmap import window_fraction
+        from lightmap import window_fraction, window_phase
         from sunshadow import sky_fill
+        _wet_state["windowPhase"] = window_phase(hour, day)
         cover = float(max(cloud,rain))
         mean = sum(hor)/3.
         _wet_state["ambient"] = tuple(1.+(c-mean)*mist*(1.-.65*cover) for c in hor)
@@ -4466,7 +4469,7 @@ def _sun_push(sh, loc, values):
 
 
 def _sun_register(sh):
-    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):

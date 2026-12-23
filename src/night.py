@@ -464,7 +464,7 @@ class Night:
         if self.active and dark > 0.02:
             self.lm.overlay(cam, dark)                             # the light map laid over the ground, then lamp bulbs
             if not mirror:
-                self.lm.windows(cam, dark, frustum, hour_)                # some windows glow
+                self.lm.windows(cam, dark, frustum, hour_, day)                # some windows glow
 
     def _vis(self, cam, rect, x, y):
         """Is (x, y) worth a glow: in the visible rect (top-down) or ahead and within 220 m of the camera (street view)."""

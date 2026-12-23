@@ -25,10 +25,19 @@ def window_fraction(hour):
     t = hour % 24
     if t < 12:
         t += 24
-    for a, b, low, high in ((12, 21, .35, .68), (21, 27, .68, .09), (27, 31, .09, .40), (31, 36, .40, .35)):
+    if t <= 18 or t >= 31:
+        return 0.
+    for a, b, low, high in ((18, 21, 0., .68), (21, 27, .68, .09), (27, 29.5, .09, .34), (29.5, 31, .34, 0.)):
         if t <= b:
             u = (t - a) / (b - a)
             return low + (high - low) * u * u * (3 - 2 * u)
+
+
+def window_phase(hour, day):
+    """Keep the same night's pattern across midnight, with gradual room turnover from 21 to 05."""
+    night = day - int(hour < 12)
+    elapsed = hour + (24 if hour < 12 else 0) - 21
+    return (night * .618033989) % 1., min(8., max(0., elapsed)) * .065
 
 
 WIN_VS = """#version 330
@@ -38,7 +47,7 @@ out vec2 fragTexCoord; out vec3 wp;
 void main(){ fragTexCoord = vertexTexCoord; wp = vertexPosition;
              gl_Position = mvp * vec4(vertexPosition, 1.0); gl_Position.z -= 0.0003 * gl_Position.w; }"""
 WIN_FS = """#version 330
-in vec2 fragTexCoord; in vec3 wp;
+""" + renderer_v2.shader("surface.glsl") + """in vec2 fragTexCoord; in vec3 wp;
 uniform sampler2D texture0; uniform float wglow; uniform float occupied = 0.68; uniform vec3 wc;
 out vec4 finalColor;
 void main(){
@@ -73,7 +82,7 @@ void main(){
     vec2 cell = floor(vec2((wp.x + wp.z) / 3.4, wp.y / 3.0));
     h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
   }
-  float on = (fixture ? 1.0 : smoothstep(0.99 - occupied, 1.01 - occupied, h)) * (0.75 + 0.25 * fract(h * 7.0));
+  float on = (fixture ? 1.0 : roomOn(h, occupied)) * (0.75 + 0.25 * fract(h * 7.0));
   vec3 col = mix(vec3(1.0, 0.78, 0.45), vec3(0.75, 0.88, 1.0), fixture ? 0.0 : step(0.93, h));     // warm, a few TV-blue
   finalColor = vec4(col * glass * on * wglow * fade * 1.1, 1.0);
 }"""
@@ -340,7 +349,7 @@ class LightMap:
             rl.rl_enable_depth_mask()
             rl.end_mode_3d()
 
-    def windows(self, cam, dark, frustum=None, hour=22.0):
+    def windows(self, cam, dark, frustum=None, hour=22.0, day=0):
         """Some facade windows glow: the chunk meshes near the view centre are drawn again, additively, with a tiny shader."""
         if renderer_v2.ENABLED:
             return  # Emission belongs to the visible surface in facade.glsl.
@@ -350,13 +359,14 @@ class LightMap:
                 if not sh.id or sh.id == rl.rl_get_shader_id_default():
                     raise RuntimeError("window shader did not compile")
                 self.win = (sh, rl.get_shader_location(sh, "wglow"), rl.get_shader_location(sh, "wc"),
-                            rl.get_shader_location(sh, "occupied"))
+                            rl.get_shader_location(sh, "occupied"), rl.get_shader_location(sh, "windowPhase"))
             except Exception as e:  # noqa: BLE001
                 print(f"[gfx] window glow off: {e}")
                 self.win = False
         if not self.win:
             return
-        sh, loc, wcl, occ = self.win
+        sh, loc, wcl, occ, phase = self.win
+        rl.set_shader_value(sh, phase, rl.ffi.new("float[2]", window_phase(hour, day)), rl.SHADER_UNIFORM_VEC2)
         R = STREET_WIN_R if self.street else WIN_R
         if self.street and getattr(self.w, "version", 0) >= 87:
             R = BUILDING_WIN_R

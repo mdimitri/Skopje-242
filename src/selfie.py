@@ -35,7 +35,7 @@ in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform vec3 camF; uniform vec3 camR; uniform vec3 camU;   // camera basis (world: x east, y up, z south)
 uniform vec4 proj;                                         // x = tan(fovy/2), y = aspect, z = time, w = night (0..1)
-uniform vec4 sunD;                                         // xyz = unit vector to the sun, w = elevation (rad)
+uniform vec4 sunD;                                         // xyz = unit vector to the sun, w = sky colour elevation (rad)
 uniform vec4 sunC;                                         // rgb = sun colour, a = cloud / rain cover
 uniform sampler2D starMap;
 uniform vec4 rotation, moonState;
@@ -59,7 +59,7 @@ void main(){
   vec2 q = vec2((fragTexCoord.x - 0.5) * 2.0 * proj.y, (0.5 - fragTexCoord.y) * 2.0) * proj.x;
   vec3 d = normalize(camF + camR * q.x + camU * q.y);
   vec3 s = sunD.xyz;
-  float el = sunD.w;                               // sun elevation, radians
+  float el = sunD.w;                               // sky colour elevation, radians
   float day = smoothstep(-0.10, 0.12, el);         // 0 = night sky, 1 = full daylight
 """ + ("""
   float twi = 1.0 - smoothstep(0.0, 0.31, abs(skyTop.w + 0.02)); // V2 palette elevation
@@ -369,7 +369,7 @@ class Selfie:
         vals = {"ridgeState": (1. if getattr(self,"terrain_horizon",False) else _vodno_blend(cam.position), float(self._ridges), cam.position.y, 0.),
                 "camF": f + (0.0,), "camR": r + (0.0,), "camU": u + (0.0,),
                 "proj": (math.tan(math.radians(cam.fovy) * 0.5), sw / max(1.0, sh), t, dark),
-                "sunD": sd + (el,), "sunC": sc + (cover,), "moonState": (*ml, fraction),
+                "sunD": sd + (sunshadow.daylight_elevation(el),), "sunC": sc + (cover,), "moonState": (*ml, fraction),
                 "rotation": sunshadow.sky_rotation(hour)}
         if renderer_v2.ENABLED:
             top, band, haze = sunshadow.sky_palette(el)

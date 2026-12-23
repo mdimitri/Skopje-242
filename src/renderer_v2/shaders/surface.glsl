@@ -19,8 +19,16 @@ float roomSeed(float site, float opening) {
     return float(n >> 8)/16777216.0;
 }
 
+uniform vec2 windowPhase;
+float roomOn(float seed, float occupied) {
+    // A continuous triangle wave avoids sudden changes when a room wraps.
+    float rate = fract(seed*37.)-.5;
+    float rank = .01 + .98*abs(2.*fract(seed+windowPhase.x+rate*windowPhase.y)-1.);
+    return smoothstep(rank-.01,rank+.01,occupied);
+}
+
 vec3 roomLight(float seed, float occupied, bool fixture) {
-    float on = fixture ? 1.0 : smoothstep(0.99-occupied,1.01-occupied,seed);
+    float on = fixture ? 1.0 : roomOn(seed,occupied);
     vec3 bulb = mix(vec3(1.0,0.72,0.41),vec3(0.69,0.83,1.0),step(0.91,seed));
     return bulb*on*(0.34+0.46*fract(seed*17.0));
 }

@@ -128,7 +128,16 @@ def check_sun():
     for hour in (6.,6.25,6.5,7.,8.,9.):
         np.testing.assert_allclose(strength(hour),strength(26.-hour))
         np.testing.assert_allclose(sunshadow.sun_color(hour),sunshadow.sun_color(26.-hour))
-    assert sunshadow.sun_color(8.)[2]<.35
+    # The old 08:00/18:00 golden tint now occurs 30 min closer to sunrise/sunset.
+    for hour, previous in ((7.5,8.), (8.,8.5), (18.,17.5), (18.5,18.)):
+        e = sunshadow.sun_at(hour)[1]
+        np.testing.assert_allclose(sunshadow.daylight_elevation(e),sunshadow.sun_at(previous)[1])
+    for h in (5.,6.,13.,20.,21.):
+        e = sunshadow.sun_at(h)[1]
+        assert sunshadow.daylight_elevation(e) == e
+    assert sunshadow.sun_color(7.5)[2]<.35<sunshadow.sun_color(8.)[2]
+    assert GameClock(7.).dark == GameClock(18.).dark == 0.
+    assert GameClock(6.75).dark > 0 and GameClock(18.25).dark > 0
     assert sunshadow.sun_color(13.)==(1.,.99,.96)
     elevations = np.linspace(-20.,66.,1000)
     palette = [sunshadow.color_elevation(math.radians(d)) for d in elevations]

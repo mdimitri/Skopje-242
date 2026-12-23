@@ -31,17 +31,25 @@ void main(){
     program = rl.load_shader_from_memory(rl.ffi.NULL,fs)
     assert program.id != rl.rl_get_shader_id_default()
     rt = rl.load_render_texture(128,3)
-    rl.begin_texture_mode(rt)
-    rl.begin_shader_mode(program)
-    rl.draw_rectangle(0,0,128,3,rl.Color(64,64,64,255))
-    rl.end_shader_mode()
-    rl.end_texture_mode()
-    img = rl.load_image_from_texture(rt.texture)
-    values = np.frombuffer(rl.ffi.buffer(img.data,128*3*4),np.uint8).reshape(3,128,4)
+    from lightmap import window_phase
+    loc = rl.get_shader_location(program,"windowPhase")
+    def sample(hour,day):
+        rl.set_shader_value(program,loc,rl.ffi.new("float[2]",window_phase(hour,day)),rl.SHADER_UNIFORM_VEC2)
+        rl.begin_texture_mode(rt)
+        rl.begin_shader_mode(program)
+        rl.draw_rectangle(0,0,128,3,rl.Color(64,64,64,255))
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+        img = rl.load_image_from_texture(rt.texture)
+        values = np.frombuffer(rl.ffi.buffer(img.data,128*3*4),np.uint8).reshape(3,128,4).copy()
+        rl.unload_image(img)
+        return values
+    values = sample(21,0)
+    assert np.count_nonzero((values[0,:,1]>3)!=(sample(21,1)[0,:,1]>3)) > 40
+    np.testing.assert_array_equal(values,sample(21,0))
     lit = (values[:,:,1:3]>3).sum(1)
     print("Occupied evening and overnight",lit.tolist())
     assert np.all(lit[:2,0]>60) and np.all(lit[:2,1]<28) and not lit[2].any()
-    rl.unload_image(img)
     rl.unload_render_texture(rt)
     rl.unload_shader(program)
 

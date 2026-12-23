@@ -3,6 +3,7 @@ once into a small depth map seen from the sun (depth packed into two colour chan
 shaders (gl3d.sunShadow) look it up. The map only covers the area around the camera and is redrawn when the camera has
 moved a long way, when the sun has moved a little, or when new chunk meshes arrive, so most frames cost nothing extra."""
 import math
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -114,8 +115,24 @@ def moon_key(hour, day):
     return direction, 2.*fraction*min(1., max(0., direction[1]/.12))
 
 
+@lru_cache(maxsize=16)
+def daylight_elevation(elevation):
+    """Sample daylight colours half an hour closer to noon, easing out at the ridge and high sun."""
+    deg = math.degrees(elevation)
+    if deg <= 3. or deg >= 65.:
+        return elevation
+    blend = min(1., (deg-3.)/11., (65.-deg)/14.)
+    offset = math.radians(7.5) * blend*blend*(3.-2.*blend)
+    # Invert the fixed solar path so both halves of the day share the same shift.
+    a = math.sin(LAT)*math.sin(DECL)
+    b = math.cos(LAT)*math.cos(DECL)
+    angle = math.acos((math.sin(elevation)-a)/b)
+    return math.asin(a + b*math.cos(angle-offset))
+
+
 def color_elevation(elevation):
-    """Delay V2's transition from gold to white without moving the sun or changing twilight below the horizon."""
+    """Apply the existing golden-hour grade to the shorter colour transition."""
+    elevation = daylight_elevation(elevation)
     if not renderer_v2.ENABLED:
         return elevation
     deg = math.degrees(elevation)
@@ -195,7 +212,7 @@ def sky_palette(elevation):
 
 def sky_fill(elevation, cover):
     """Exposure-compressed diffuse scale, before the city's separate dusk/night tint."""
-    degrees = math.degrees(elevation)
+    degrees = math.degrees(daylight_elevation(elevation))
     # Separate clear and fully diffuse skies. Cloud reduces direct light in update().
     stops = ((-90., .25, .23), (-6., .25, .23), (-.25, .31, .33),
              (6., .36, .51), (20., .40, .68), (55., .43, .76), (90., .43, .76))
