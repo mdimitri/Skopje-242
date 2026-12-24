@@ -57,6 +57,16 @@ def test_perimeter():
     assert len(lines) == 1 and not lines[0].is_ring and lines[0].distance(entry) > .21
 
 
+def test_finishes():
+    finishes = set()
+    for material in range(640):
+        uv = np.array(c.quad_uv(material))
+        assert np.all((uv > 0) & (uv < 1))
+        assert np.all((uv*8).astype(int) == (uv[0]*8).astype(int))
+        finishes.add((tuple(uv.flat), c.pigment(material, (255,)*3)))
+    assert len(finishes) == 640
+
+
 def test_common():
     for kind in ('bench', 'loft', 'transformer', 'green', 'play', 'steps', 'dogs', 'hoop',
                  'planters', 'sand', 'laundry', 'pergola'):
@@ -71,5 +81,6 @@ def test_common():
 if __name__ == '__main__':
     test_perimeter()
     test_common()
+    test_finishes()
     test_layout()
     print('Courtyard layout OK')

@@ -28,6 +28,8 @@ The commons pass samples free parcels near towers and between apartments. Its ex
 
 The continuous garden band is clipped before tracing parapets and hedges with shared corner joints. Stair flights and landings have reserved space. Mid-size 6 × 4.5 m spaces add pergolas, sandboxes, planters and laundry.
 
+Each atlas swatch has ten UV and colour finishes. Bay and Mesh generate matching shrub crowns, slats, gates and canopy profiles while preserving connected border joints.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

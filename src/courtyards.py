@@ -48,13 +48,34 @@ def parts(shape):
     return [p for p in sh.get_parts(shape) if p.geom_type == 'Polygon' and p.area > .01]
 
 
-@lru_cache(64)
-def quad_uv(tile):
-    # Four coordinated 4x4 sheets, packed into one draw call.
+# The sheet chooses the species/material. A second draw chooses its exposure,
+# sample window and pigmentation. Keep every face of a prop on the same finish.
+FINISHES = (
+    (1., 0., 0., (255, 255, 255)), (.95, .04, .01, (231, 220, 199)),
+    (.90, .02, .08, (205, 222, 232)), (.85, .13, .02, (248, 226, 218)),
+    (.80, .04, .11, (214, 209, 195)), (.97, .01, .02, (198, 208, 187)),
+    (.92, .08, .04, (252, 240, 190)), (.87, .04, .12, (229, 235, 244)),
+    (.82, .13, .14, (196, 184, 178)), (.77, .12, .02, (223, 236, 208)),
+)
+
+
+@lru_cache(640)
+def quad_uv(material):
+    finish, tile = divmod(material, 64)
     u = tile % 4 + 4*((tile//16) % 2)
     v = (tile//4) % 4 + 4*(tile//32)
-    return [((u+x)/8, (v+y)/8) for x, y in
+    scale, dx, dy, _ = FINISHES[finish]
+    if tile % 16 in (8, 9, 10, 14):  # preserve crate rims and complete doors
+        scale, dx, dy = 1., 0., 0.
+    return [((u+dx+x*scale)/8, (v+dy+y*scale)/8) for x, y in
             ((.04,.96), (.96,.96), (.96,.04), (.04,.96), (.96,.04), (.04,.04))]
+
+
+@lru_cache(4096)
+def pigment(material, color):
+    tint = FINISHES[material//64][3]
+    return (*(a*b//255 for a, b in zip(color, tint)), 255)
+
 
 
 class Mesh:
@@ -64,13 +85,14 @@ class Mesh:
 
     def sample(self, rng, slots):
         for slot in slots:
-            self.palette[slot] = slot + 16*rng.randrange(4)
+            self.palette[slot] = slot + 16*rng.randrange(4) + 64*rng.randrange(10)
 
     def face(self, corners, tile, color=(255, 255, 255)):
         a, b, c, d = corners
         self.pos.extend((a, b, c, a, c, d))
-        self.uv.extend(quad_uv(self.palette[tile] if tile < 16 else tile))
-        self.col.extend([(*color, 255)]*6)
+        material = self.palette[tile] if tile < 16 else tile
+        self.uv.extend(quad_uv(material))
+        self.col.extend([pigment(material, color)]*6)
 
     def border(self, line, rng, fence):
         """Share the same mitred cross section on both sides of each bend."""
@@ -88,6 +110,8 @@ class Mesh:
         joints /= np.maximum(.5, (joints*after).sum(axis=1))[:, None]
         height = rng.uniform(1.09, 1.25)
         paint = rng.choice(((68, 80, 72), (67, 68, 71), (113, 74, 54)))
+        style = rng.randrange(10)
+        bars = 2+style%4
         for k, length in enumerate(lengths):
             start = xy[k]
             direction = directions[k]
@@ -98,8 +122,7 @@ class Mesh:
             for j, (left, right) in enumerate(zip(cuts, cuts[1:])):
                 if gate and j == 1:
                     bay = Bay(self, start+left*direction, direction)
-                    bay.box(0, -.05, .98, .1, .05, 1.09, rng.choice((6, 7)))
-                    bay.box(.09, -.09, .16, .18, .8, .85, 15, paint)
+                    bay.gate(rng, paint)
                     continue
                 count = max(1, math.ceil((right-left)/2.4))
                 step = (right-left)/count
@@ -110,8 +133,11 @@ class Mesh:
                     nb = joints[k+1] if m == count-1 and j == len(cuts)-2 else normals[k]
                     self.beam(a, b, na, nb, .1, -.06, .7, 1)
                     if rail:
-                        for h in (.79, .98, 1.17):
-                            self.beam(a, b, na, nb, .034, h, h+.064, 15, paint)
+                        for bar in range(bars):
+                            h = .76+.42*bar/(bars-1)
+                            wood = style >= 5
+                            self.beam(a, b, na, nb, .034, h, h+.05+.013*(style%3),
+                                      6 if wood else 15, (245, 239, 218) if wood else paint)
                         Bay(self, a, direction).box(-.04, -.04, .08, .08, .69, 1.27, 15, paint)
                     else:
                         self.beam(a, b, na, nb, .21, .69, height, 2, (215, 231, 205))
@@ -133,11 +159,14 @@ class Mesh:
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
-            u, v = quad_uv(self.palette[tile])[4]
+            uv = quad_uv(self.palette[tile])
+            u, v = uv[4]
+            span = u-uv[0][0]
+            color = pigment(self.palette[tile], (242, 240, 233))
             for x, z in xy[ix.ravel()]:
                 self.pos.append((x, height, z))
-                self.uv.append((u - .11 * (x / 2 % 1), v + .11 * (z / 2 % 1)))
-                self.col.append((242, 240, 233, 255))
+                self.uv.append((u - span * (x / 2 % 1), v + span * (z / 2 % 1)))
+                self.col.append(color)
 
     def arrays(self, w):
         if self.pos:
@@ -168,8 +197,9 @@ class Bay:
 
     def bush(self, x, z, radius, height, tile):
         # Tapered crown with a darker skirt.
+        crown = self.mesh.palette[tile]//64
         rings = []
-        for h, r in ((.04, .68), (height*.58, 1), (height, .53)):
+        for h, r in ((.04, .54+.09*(crown%5)), (height*(.45+.06*(crown%4)), 1), (height, .23+.065*crown)):
             rings.append([self.point(x+radius*r*math.cos(a), h, z+radius*r*math.sin(a))
                           for a in (0, 1.05, 2.1, 3.14, 4.19, 5.24)])
         for a, b, tone in ((rings[0], rings[1], 166), (rings[1], rings[2], 227)):
@@ -179,22 +209,50 @@ class Bay:
         self.mesh.face(cap[:4], tile)
         self.mesh.face([cap[3], cap[4], cap[5], cap[0]], tile)
 
+    def gate(self, rng, paint):
+        style = rng.randrange(10)
+        height = rng.uniform(.98, 1.22)
+        panel = 6 if style % 2 else 7
+        for x in (0, .9):
+            self.box(x, -.065, .08, .13, 0, height+.07, 15, paint)
+        if style < 4:
+            self.box(.08, -.04, .82, .08, .06, height, panel)
+            if style >= 2:
+                for h in (.18, height-.16):
+                    self.box(.08, -.06, .82, .12, h, h+.06, 15, paint)
+        else:
+            count = 5+style%3
+            width = .82/count
+            for j in range(count):
+                crown = .13*math.sin(math.pi*(j+.5)/count) if style >= 7 else 0
+                self.box(.09+width*j, -.034, width*.72, .068, .08, height+crown, panel)
+            for h in (.2, .79):
+                self.box(.08, -.05, .82, .1, h, h+.07, 15, paint)
+        self.box(.12, -.09, .16, .18, .72, .77, 15, paint)
+
     def canopy(self, length, reach, color):
+        style = self.mesh.palette[11]//64
         a, b = .14, length-.14
-        panel = [self.point(a, 2.86, -1.08), self.point(b, 2.86, -1.08),
-                 self.point(b, 2.35, reach), self.point(a, 2.35, reach)]
-        self.mesh.face(panel, 11, color)
-        self.mesh.face(panel[::-1], 11, tuple(int(c*.65) for c in color))
-        self.box(a, reach, b-a, .04, 2.17, 2.36, 11, color)
+        height = 2.32+.045*(style%5)
+        if style >= 5:
+            self.slope(a, -1.08, b-a, .58, 2.91, 2.88, 11, color)
+            self.slope(a, -.5, b-a, reach+.5, 2.88, height, 11, color)
+        else:
+            self.slope(a, -1.08, b-a, reach+1.08, 2.86, height, 11, color)
+        self.box(a, reach, b-a, .04, height-.12-.03*(style%4), height+.01, 11, color)
+        for x in (a, b-.046):
+            self.box(x, -1.06, .046, reach+1.06, height-.04, height, 15, (77, 76, 73))
+
 
     def stall(self, length, depth, kind, rng):
         self.box(0, 0, length, depth, .046, .046, 12)
         self.canopy(length, min(1.35, depth-.1), rng.choice(((255,255,255), (188,222,204))))
-        width = (length-.28)/3
+        crates = rng.choice((2, 3, 3, 4))
+        width = (length-.28)/crates
         self.box(.1, .08, length-.2, .54, .04, .65, 6)
-        for j in range(3):
+        for j in range(crates):
             x = .12+j*width
-            self.box(x, .07, width-.02, .57, .65, .88, 6, lid=8+j if kind == 'market' else 6)
+            self.box(x, .07, width-.02, .57, .65, .88, 6, lid=8+j%3 if kind == 'market' else 6)
             if kind == 'shop':
                 self.box(x+.04, .11, width-.1, .46, .88, rng.uniform(1, 1.41), rng.choice((6, 7)))
             if kind == 'cafe':
@@ -205,18 +263,28 @@ class Bay:
 
     def bench(self, x, z, rng):
         length = rng.uniform(1.55, 2.15)
-        timber = rng.random() < .72
+        style = rng.randrange(10)
+        timber = style < 8
         for offset in (.16, length-.32):
             self.box(x+offset, z, .16, .48, 0, .39, 1)
         if timber:
-            for j in range(3):
-                self.box(x, z+.17*j, length, .15, .38, .46, 6)
+            boards = 2+style%4
+            for j in range(boards):
+                self.box(x, z+.51*j/boards, length, .51/boards-.02, .38, .46, 6)
+            if style < 2:
+                return
             for offset in (.18, length-.26):
                 self.box(x+offset, z-.04, .08, .08, .34, .94, 15, (62, 69, 66))
-            for h in (.59, .79):
-                self.box(x, z+.035, length, .07, h, h+.16, 6)
+            for j in range(1+style%3):
+                h = .55+j*.4/(1+style%3)
+                self.box(x, z+.035, length, .07, h, h+.34/(1+style%3), 6)
+            if style >= 5:
+                for offset in (.16, length-.23):
+                    self.box(x+offset, z, .07, .44, .68, .75, 6)
         else:
             self.box(x, z, length, .52, .35, .48, 0)
+            if style == 9:
+                self.box(x, z, length, .12, .48, .85, 1)
 
     def slope(self, x, z, width, run, start, end, tile, color):
         panel = [self.point(x, start, z), self.point(x+width, start, z),
