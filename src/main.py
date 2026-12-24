@@ -976,6 +976,22 @@ def main():
         loader.tick(0.14, "tree meshes")
         load_while_drawing(treegen.warm)                   # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
         log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
+    if "courtyard" in tex:
+        import courtyards
+        yard_progress = (0, 0)
+
+        def yard_count(done, total):
+            nonlocal yard_progress
+            yard_progress = done, total
+
+        def draw_yards():
+            done, total = yard_progress
+            note = f"Подготовка на дворови {done}/{total}" if total else "Проверка на дворовите"
+            loader.tick(.14 + .01 * done / max(total, 1), note)
+
+        made = loading_task(lambda: courtyards.prepare(world, yard_count), draw_yards)
+        log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
+        _t = time.perf_counter()
     streamer = Streamer(world, tex)
     log(f"[load] Streamer {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     cfg["material_pack"] = streamer.set_texture_pack(cfg["material_pack"])

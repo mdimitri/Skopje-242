@@ -1,7 +1,7 @@
 """Near-field apartment grounds. Coordinates in this module are (east, south)."""
 import hashlib
 import json
-import startcache
+import pickle
 import yardart
 import math
 import os
@@ -1063,13 +1063,145 @@ def build(w, key):
     return mesh.arrays(w)
 
 
+def _path(w, key):
+    return Path(w.path)/f'start_yards_{key[0]}_{key[1]}.bin'
+
+
+def _read(w, key, check=False):
+    """Validate the header without paging in distant meshes during startup."""
+    try:
+        with _path(w, key).open('rb') as f:
+            if f.read(32) != w._yard_signature:
+                return None
+            count = f.read(4)
+            n = int.from_bytes(count, 'little')
+            if len(count) != 4 or os.fstat(f.fileno()).st_size != 36+24*n:
+                return None
+            if check:
+                return True
+            if n:
+                data = f.read()
+                if len(data) == 24*n:
+                    return (np.frombuffer(data, 'f', 3*n).reshape(n, 3),
+                            np.frombuffer(data, 'f', 2*n, 12*n).reshape(n, 2),
+                            np.frombuffer(data, 'B', 4*n, 20*n).reshape(n, 4))
+    except OSError:
+        return None
+
+
 def cached(w, key):
-    if not hasattr(w, '_yard_signature'):
-        digest = hashlib.sha256(Path(__file__).read_bytes())
-        digest.update(Path(yardart.__file__).read_bytes())
-        digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
-        digest.update(repr(getattr(w, 'stair_heights', {})).encode())
-        if poi_path().exists():
-            digest.update(poi_path().read_bytes())
-        w._yard_signature = digest.digest()
-    return startcache.cached(w, f'yards_{key[0]}_{key[1]}', (), lambda: build(w, key), w._yard_signature)
+    """Streaming is read-only. Missing pages wait for repair at next launch."""
+    if key in getattr(w, '_yard_pages', ()):
+        return _read(w, key)
+
+
+def _save(w, key):
+    arrays = build(w, key)
+    n = len(arrays[0]) if arrays else 0
+    path = _path(w, key)
+    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
+    try:
+        with tmp.open('wb') as f:
+            f.write(w._yard_signature)
+            f.write(n.to_bytes(4, 'little'))
+            for array in arrays or ():
+                f.write(np.ascontiguousarray(array))
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return key
+
+
+def _worker(snapshot, keys, output):
+    with open(snapshot, 'rb') as f:
+        world = pickle.load(f)
+    with output:
+        for key in keys:
+            output.send(_save(world, key))
+
+
+def _generate(w, pending):
+    import multiprocessing as mp
+    from multiprocessing.connection import wait
+    import sys
+    import tempfile
+
+    workers = min(8, (os.cpu_count() or 2)-1, len(pending))
+    if workers <= 1 or getattr(sys, 'frozen', False):
+        for key in pending:
+            yield _save(w, key)
+        return
+
+    # Workers need terrain and placement inputs, not the live world's mesh
+    # mapping, routing graph, collision indices or other runtime services.
+    fields = ('path _yard_signature chunk chunks buildings roads rails areas trees parked lamps esc '
+              'road_surface_tiles ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
+    view = object.__new__(type(w))
+    vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
+    ctx = mp.get_context('spawn')
+    with tempfile.TemporaryDirectory(dir=w.path) as folder:
+        snapshot = Path(folder)/'inputs.pkl'
+        with snapshot.open('wb') as f:
+            pickle.dump(view, f, pickle.HIGHEST_PROTOCOL)
+        jobs = {}
+        main = sys.modules['__main__']
+        script = getattr(main, '__file__', None)
+        try:
+            if script is not None:
+                del main.__file__  # Avoid running the game entry point in child processes.
+            for i in range(workers):
+                reader, writer = ctx.Pipe(duplex=False)
+                proc = ctx.Process(target=_worker, args=(snapshot, pending[i::workers], writer))
+                try:
+                    proc.start()
+                except OSError as exc:
+                    reader.close()
+                    print(f'[yards] could not start worker: {exc}')
+                    break
+                finally:
+                    writer.close()
+                jobs[reader] = proc
+        finally:
+            if script is not None:
+                main.__file__ = script
+        remaining = set(pending)
+        while jobs:
+            for reader in wait(jobs):
+                try:
+                    key = reader.recv()
+                except (EOFError, OSError):
+                    reader.close()
+                    jobs.pop(reader).join()
+                else:
+                    remaining.remove(key)
+                    yield key
+        if remaining:
+            print(f'[yards] retrying {len(remaining)} unfinished pages locally')
+            for key in sorted(remaining):
+                yield _save(w, key)
+
+
+
+def prepare(w, progress):
+    """Build missing and stale pages while the loading screen is active."""
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    digest.update(Path(yardart.__file__).read_bytes())
+    digest.update(w.manifest_sig() or b'')
+    digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
+    digest.update(repr(getattr(w, 'stair_heights', {})).encode())
+    if poi_path().exists():
+        digest.update(poi_path().read_bytes())
+    w._yard_signature = digest.digest()
+    pages = {key for key, ch in w.chunks.items() if ch.get('b')}
+    w._yard_pages = pages
+    reuse = os.environ.get('SK242_STARTCACHE') != '0'
+    pending = sorted(key for key in pages if not reuse or not _read(w, key, check=True))
+    progress(0, len(pending))
+    done = 0
+    try:
+        for done, _ in enumerate(_generate(w, pending), 1):
+            progress(done, len(pending))
+    except OSError as exc:
+        # A read-only or full cache must not prevent the rest of the city loading.
+        print(f'[yards] unable to finish the courtyard cache: {exc}')
+    return done

@@ -13,6 +13,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import courtyards as c
 
 
+def test_startup_cache():
+    from unittest.mock import patch
+    key = (3, 5)
+    arrays = (np.arange(9, dtype='f').reshape(3,3), np.ones((3,2), 'f'), np.full((3,4), 194, 'B'))
+    with tempfile.TemporaryDirectory() as folder, patch.dict(c.os.environ, SK242_STARTCACHE='1'):
+        w = SimpleNamespace(path=folder, chunks={key: dict(b=[0])}, manifest_sig=lambda: b'world')
+        progress = []
+        def report(done, total):
+            progress.append((done, total))
+
+        with patch.object(c, 'build', return_value=arrays) as generate:
+            assert c.prepare(w, report) == 1
+            assert progress == [(0, 1), (1, 1)]
+            assert c.prepare(w, report) == 0
+            assert all(np.array_equal(a,b) for a,b in zip(c.cached(w,key), arrays))
+            page = c._path(w, key)
+            page.write_bytes(page.read_bytes()[:-1])
+            assert c.cached(w, key) is None
+            page.unlink()
+            assert c.cached(w, key) is None
+            generate.assert_called_once_with(w,key)
+            assert c.prepare(w, report) == 1
+            w.manifest_sig = lambda: b'changed'
+            generate.return_value = None
+            assert c.prepare(w, report) == 1
+            assert c.cached(w,key) is None and c.prepare(w, report) == 0
+            assert generate.call_count == 3
+
+
 def test_layout():
     b = dict(bb=(10, 10, 40, 30), area=600, h=18, ring=[(10,10),(40,10),(40,30),(10,30)])
     cells = np.zeros((600, 600), 'B')
@@ -215,6 +244,7 @@ def test_common():
 
 
 if __name__ == '__main__':
+    test_startup_cache()
     test_canopy_entries()
     test_perimeter()
     test_forecourts()
