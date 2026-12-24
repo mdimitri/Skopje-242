@@ -135,11 +135,18 @@ def test_approaches():
         p = np.asarray(mesh.pos)
         assert np.isclose(p[:,1], .052).any() == reachable
         assert np.isclose(p[:,0].max(), 20) == reachable
+        if reachable:
+            paved = p[np.isclose(p[:,1], .052) | np.isclose(p[:,1], .051)]
+            surface = sh.union_all(sh.polygons(paved[:,[0,2]].reshape(-1,3,2)))
+            assert any(a.covers(sh.Point(origin-normal)) and a.intersects(sh.box(20,0,22,300))
+                       for a in c.parts(surface))
     barrier = sh.STRtree([sh.box(12, 0, 15, 20)])
     assert c.route(*mesh.exits[0][:2], np.array([20., 10.]), 1.2, barrier) is None
 
 
 def test_models():
+    for profiles in (c.yardart.WALLS, c.yardart.HEDGES):
+        assert len({tuple(profile) for profile in profiles}) == 10
     for model, args in ((c.yardart.gate, ()), (c.yardart.seat, (0, 0)),
                         (c.yardart.plant, (0, 0, .35, .76, 4))):
         signatures = set()
@@ -156,7 +163,9 @@ def test_models():
 
 def test_fronts():
     colors = ((215, 54, 51), (75, 120, 157), (221, 175, 51))
-    for model, args in ((c.yardart.hoop_frame, ()), (c.yardart.sandbox, ()),
+    for model, args in ((c.yardart.loft, (47,)), (c.yardart.transformer, (47,)),
+                        (c.yardart.planters, ()), (c.yardart.pergola, ()),
+                        (c.yardart.hoop_frame, ()), (c.yardart.sandbox, ()),
                         (c.yardart.landscape, (False,)), (c.yardart.landscape, (True,)),
                         (c.yardart.laundry, ((60, 75, 64),)), (c.yardart.activity, (False, colors)), (c.yardart.activity, (True, colors)),
                         (c.yardart.railing, (2.1, (74, 79, 63))), (c.yardart.awning, (3, 1, (255,)*3)), (c.yardart.display, (3, 'market')),

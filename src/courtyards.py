@@ -439,20 +439,8 @@ class Bay:
 
     def hut(self, pigeons, rng):
         roof = 15+16*rng.randrange(2, AMENITIES//16)
-        if pigeons:
-            for x in (.45, 2.4):
-                self.box(x, .85, .12, .12, 0, 1.05, 6)
-            self.box(.3, .34, 2.4, 1.14, 1, 2.14, 6)
-            for h in (1.12, 1.63):
-                self.box(.23, 1.47, 2.54, .28, h, h+.05, 6)
-                for j in range(5):
-                    self.box(.38+.45*j, 1.48, .43, .025, h+.06, h+.48, self.mesh.amenity(5))
-            yardart.roof(self, rng.randrange(10), .12, .14, 2.76, 1.52, 2.14, roof)
-        else:
-            self.box(.1, .1, 3.2, 2.2, -.08, 2.34, 1)
-            yardart.roof(self, rng.randrange(10), 0, 0, 3.4, 2.44, 2.34, roof)
-            self.box(.39, 2.3, 2.62, .05, .09, 2.22, 14)
-            self.box(3.3, .64, .04, 1.2, .49, 1.69, self.mesh.amenity(7))
+        model = yardart.loft if pigeons else yardart.transformer
+        model(self, rng.randrange(10), roof)
 
     def pocket(self, kind, rng):
         # A six-metre pad with a clear strip across the front.
@@ -463,15 +451,7 @@ class Bay:
         if kind == 'laundry':
             yardart.laundry(self, rng.randrange(10), iron)
         elif kind == 'pergola':
-            for x in (1, 4.8):
-                for z in (.27, 2.87):
-                    self.box(x, z, .13, .13, 0, 2.4, 6)
-                self.box(x, .08, .14, 3.12, 2.38, 2.52, 6)
-            if rng.random() < .46:
-                for j in range(9):
-                    self.box(.73, .1+j*.36, 4.5, .15, 2.51, 2.62, 6)
-            else:
-                yardart.roof(self, rng.randrange(10), .72, .08, 4.5, 3.12, 2.52, 11)
+            yardart.pergola(self, rng.randrange(10))
             self.bench(1.95, .6, rng)
             self.box(2.21, 1.64, 1.45, .76, .71, .8, 6)
             self.box(2.81, 1.9, .26, .26, 0, .73, 1)
@@ -479,10 +459,12 @@ class Bay:
             yardart.sandbox(self, rng.randrange(10))
         else:
             self.bench(1.96, 1.38, rng)
+            style = rng.randrange(10)
+            yardart.planters(self, style)
+            centres = (.66, 1.52, 2.38) if style < 4 else (.62, 1.23, 1.84, 2.45)
             for x in (.9, 4.96):
-                self.box(x-.4, .3, .84, 2.52, 0, .27, rng.choice((self.mesh.amenity(6), 6)))
-                for j in range(4):
-                    self.bush(x, .62+j*.61, rng.uniform(.27, .39), rng.uniform(.65, 1.2), rng.choice((2, 4, 5)))
+                for z in centres:
+                    self.bush(x, z, rng.uniform(.27, .39), rng.uniform(.88, 1.35), rng.choice((2, 4, 5)))
         if kind in ('pergola', 'sand', 'laundry'):
             for x in (.42, 5.56):
                 self.bush(x, 2.68, .39, rng.uniform(.65, 1.4), rng.choice((2, 4, 5)))

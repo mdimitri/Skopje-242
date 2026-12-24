@@ -654,3 +654,138 @@ def laundry(b, style, iron):
         for j in range(5):
             w = (end-a)/5
             b.box(a+.06+w*j,z,w-.13,.018,h-(.62 if j%2 else .89),h,b.mesh.amenity(0) if j%2 else 11)
+
+
+# Each tuple gives the position, width, depth and height of a service bay.
+KIOSKS = (
+    ((0,0,3.2,2.2,2.34),),
+    ((0,0,2,2.2,2.45),(2,.4,1.2,1.4,1.6)),
+    ((0,0,1.5,2.2,2.18),(1.7,0,1.5,2.2,2.18)),
+    ((0,0,3.2,1.5,2.4),(.75,1.5,1.7,.7,2.1)),
+    ((0,0,.8,2.2,1.5),(.8,0,1.6,2.2,2.66),(2.4,0,.8,2.2,1.5)),
+    ((0,0,1.1,2.2,2.6),(1.1,0,2.1,2,2.05)),
+    ((0,0,3.2,1.2,2.38),(0,1.2,1.05,1,1.4),(2.15,1.2,1.05,1,1.4)),
+    ((0,0,.7,2.2,2.5),(.7,0,1.8,1.6,2.3),(2.5,0,.7,2.2,2.5)),
+    ((0,.45,1.6,1.75,2.24),(1.6,0,1.6,1.75,2.24)),
+    ((0,0,1,1.6,1.7),(1,0,1,1.9,2.1),(2,0,1.2,2.2,2.55)),
+)
+
+
+def transformer(b, style, sheet):
+    b.box(.02,.02,3.36,2.37,-.08,.14,1)
+    for x,z,w,d,h in KIOSKS[style]:
+        x, z = x+.1, z+.1
+        b.box(x,z,w,d,.14,h,1)
+        b.box(x+.08,z+d,w-.16,.045,.24,h-.13,14)
+        if w > 1.4:
+            b.box(x+w/2-.025,z+d,.05,.07,.22,h-.11,7)
+        b.box(x+w,z+d*.22,.032,d*.56,h*.31,h*.8,b.mesh.amenity(7))
+        roof(b,style,x-.045,z-.045,w+.09,d+.09,h,sheet,.24)
+
+
+# Nest banks use separate legs, landing boards and per-cell entrances.
+LOFTS = (
+    ((0,0,6,2),), ((0,0,2,3),(3,0,3,2)), ((0,0,6,1),(1,1,4,1),(2,2,2,1)),
+    ((0,0,2,3),(2,0,2,1),(4,0,2,3)), ((0,0,3,2),(3,1,3,2)),
+    ((0,0,1,2),(1,0,4,3),(5,0,1,2)), ((0,0,6,2),(0,2,2,1)),
+    ((0,0,2,1),(2,0,2,2),(4,0,2,3)), ((0,0,2,2),(4,0,2,2)),
+    ((1,0,4,1),(0,1,6,1),(1,2,4,1)),
+)
+
+
+def loft(b, style, sheet):
+    for col,row,n,levels in LOFTS[style]:
+        x, y, w = .21+col*.43, .87+row*.53, n*.43
+        if not row or style == 4:
+            for u in (x+.055,x+w-.15):
+                b.box(u,.85,.095,.15,0,y,6)
+        top = y+levels*.53
+        b.box(x,.33,w,1.12,y,top,6)
+        for k in range(levels):
+            h = y+k*.53
+            b.box(x,1.45,w,.28,h,h+.045,6)
+            for j in range(n):
+                b.box(x+.43*j+.01,1.45,.41,.026,h+.055,h+.51,b.mesh.amenity(5))
+        if not any(r == row+levels and c < col+n and c+m > col for c,r,m,_ in LOFTS[style]):
+            roof(b,style,x-.035,.17,w+.07,1.42,top,sheet,.3)
+        else:
+            b.box(x,.29,w,1.21,top-.05,top,sheet)
+
+
+def pergola(b, style):
+    for x in (1,4.8):
+        def beam(z,h,Z,H):
+            bar(b,(x,h,z),(x,H,Z),.13,6)
+        if style == 0:  # cantilever
+            beam(.45,0,.45,2.48)
+            beam(.45,1.56,1.8,2.46)
+        elif style == 1:  # forked column
+            beam(1.54,0,1.54,1.65)
+            for z in (.3,2.85):
+                beam(1.54,1.6,z,2.48)
+        elif style == 2:
+            for z in (.22,2.94):
+                beam(z,0,1.22 if z < 1 else 1.94,2.46)
+        elif style == 3:
+            for z in (.3,2.82):
+                lathe(b,x,z,[(.24,0),(.24,.32),(.12,.42),(.12,2.19),(.23,2.4)],1)
+        elif style == 4:
+            for z in (.28,2.84):
+                beam(z,0,3.12-z,2.46)
+        else:
+            for z in (.28,2.84):
+                beam(z,0,z,2.46)
+            if style == 5:
+                for j in range(6):
+                    beam(.3,.4+j*.34,2.82,.4+j*.34)
+            elif style == 6:
+                for j in range(6):
+                    beam(.6+j*.38,0,.6+j*.38,2.44)
+            elif style == 7:
+                for z in (.28,2.84):
+                    beam(z,1.79,1.56,2.45)
+        beam(.1,2.45,3.05,2.45)
+    if style == 8:
+        for j in range(5):
+            bar(b,(1+j*.76,0,.27),(1.76+j*.76,2.45,.27),.075,6)
+            bar(b,(1.76+j*.76,0,.27),(1+j*.76,2.45,.27),.075,6)
+    if style in (0,3,6,9):
+        roof(b,style,.72,.08,4.5,3.12,2.51,11)
+    else:
+        for j in range(9):
+            b.box(.73,.1+j*.36,4.5,.15,2.51,2.62,6)
+
+
+def planters(b, style):
+    tile = b.mesh.amenity(6)
+    for x in (.9,4.96):
+        if style < 4:
+            for j in range(3):
+                profile = (
+                    [(.22,0),(.38,.41),(.4,.45)],
+                    [(.32,0),(.26,.12),(.39,.28),(.31,.44),(.33,.51)],
+                    [(.36,0),(.36,.14),(.14,.21),(.14,.34),(.4,.54)],
+                    [(.38,0),(.38,.29),(.33,.32),(.33,.38),(.4,.4)],
+                )[style]
+                lathe(b,x,.66+j*.86,profile,tile,sides=(6,10,8,4)[style])
+        elif style == 4:
+            b.box(x-.4,.3,.8,2.52,0,.28,tile,lid=3)
+        elif style == 5:
+            for j in range(4):
+                b.box(x-.38,.3+.63*j,.76,.61,0,.22+j*.1,tile,lid=3)
+        elif style == 6:
+            for z in (.46,2.36):
+                b.box(x-.29,z,.58,.32,0,.22,1)
+            b.box(x-.41,.3,.82,2.52,.22,.53,tile,lid=3)
+        elif style == 7:
+            for z in (.3,1.6):
+                b.box(x-.37,z,.74,1.2,0,.34,tile,lid=3)
+                for side in (-.41,.34):
+                    b.box(x+side,z,.07,1.2,.3,.43,6)
+        elif style == 8:
+            for j in range(4):
+                b.box(x-.44+.2*(j%2),.3+.63*j,.67,.63,0,.35,tile,lid=3)
+        else:
+            b.box(x-.4,.3,.8,2.52,0,.22,tile,lid=3)
+            for z in (.3,2.13):
+                b.box(x-.4,z,.8,.69,.22,.52,tile,lid=3)
