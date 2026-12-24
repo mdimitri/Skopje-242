@@ -718,7 +718,7 @@ class Streamer:
                     pass
                 elif mat == 3 and getattr(self.world, "roads3d", False):
                     gl3d.apply_road_detail(m)                        # manholes, cracks, patches, oil on the asphalt
-                elif mat == 3:
+                elif mat in (3, 25):
                     gl3d.object_detail(m, "concrete", key[0] * 7 + key[1] * 11)
                 elif mat in (0, 1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
                     gl3d.apply_building_detail(m, mat)               # facade / roof relief towards the sun, grit, streaks

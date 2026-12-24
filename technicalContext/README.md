@@ -20,6 +20,8 @@ After Ultra replacement, `src/firestairs.py` samples the detailed roof at the ri
 
 Near chunks with detail enabled stream courtyard geometry as material 25 via src/bake.py and src/courtyards.py using assets/textures/courtyard.png. Ultra footprints come from the placed base slab or a wall section, with the baked polygon as fallback. The building centre owns each mesh. Street height tiles, walking routes including door spurs, parked cars, trees and adjacent buildings limit gardens. These are visual meshes with no new collision data.
 
+Courtyard frontage choices use optional map_pois.json shop, market and café locations. Canopies check both wall attachments. Run tools/test_courtyards.py for layout regressions.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.
