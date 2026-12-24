@@ -373,3 +373,131 @@ def railing(b, style, span, paint):
     else:
         for h in (.78,.97):
             b.box(0,-.04,span,.08,h,h+.085,6)
+
+
+def activity(b, style, dogs, colors):
+    """The second half of a play court, or the agility strip inside a dog run."""
+    a, c, d = colors
+    x = 6.26 if not dogs else 3.08
+    def tube(p, q, color=c, size=.08):
+        bar(b, (x+p[0],p[1],p[2]), (x+q[0],q[1],q[2]), size, 15, color)
+    def post(u, z, h, color=c):
+        tube((u,0,z), (u,h,z), color, .11)
+    if dogs:
+        if style == 0:  # weave poles
+            for i in range(6):
+                post(.31*(-1)**i,1.9+i*.79,.94,(a,c)[i%2])
+        elif style == 1:  # pause table
+            b.box(x-.68,3.3,1.36,1.36,.06,.55,6)
+            for z in (2.96,4.66):
+                b.box(x-.54,z,1.08,.34,.06,.27,6)
+        elif style == 2:  # triple hurdles
+            for z,h in ((2,.3),(3.8,.52),(5.6,.41)):
+                for u in (-.68,.68):
+                    post(u,z,.85)
+                tube((-.68,h,z),(.68,h,z),a)
+        elif style == 3:  # crawl tunnel
+            for i in range(10):
+                u,v = math.cos(i*math.tau/10),math.sin(i*math.tau/10)
+                U,V = math.cos((i+1)*math.tau/10),math.sin((i+1)*math.tau/10)
+                side = [b.point(x+.56*q,.60+.56*r,z) for q,r,z in
+                        ((u,v,2),(U,V,2),(U,V,5.7),(u,v,5.7))]
+                b.mesh.face(side,15,c)
+                b.mesh.face(side[::-1],15,a)
+        elif style == 4:  # elevated dog walk
+            for z in (3,5):
+                post(0,z,.71)
+            b.box(x-.25,3,.5,2,.7,.8,6)
+            for z,h,H in ((1.5,.1,.8),(5,.8,.1)):
+                b.slope(x-.25,z,.5,1.5,h,H,6,(255,)*3)
+        elif style == 5:  # tyre jump
+            for u in (-.65,.65):
+                post(u,4,1.55)
+            for j in range(12):
+                tube(*[(.6*math.cos(t),.86+.6*math.sin(t),4) for t in (j*math.pi/6,(j+1)*math.pi/6)],a,.13)
+        elif style == 6:  # long jump
+            for j in range(4):
+                b.box(x-.66,3+j*.52,1.32,.19,0,.2+.055*j,15,(a,c)[j%2])
+        elif style == 7:  # stepping stumps
+            for i in range(5):
+                lathe(b,x+.39*(-1)**i,2+i*.9,[(.34,0),(.34,.32+.1*(i%3))],6)
+        elif style == 8:  # wall with castellations
+            b.box(x-.8,3.7,1.6,.32,0,.62,1)
+            for u in (-.96,.68):
+                b.box(x+u,3.58,.28,.56,0,1.24,1)
+        else:
+            post(0,4,.51)
+            b.slope(x-.25,2,.5,4,.08,1.02,6,(255,)*3)
+        return
+    if style == 0:  # seesaw
+        post(0,3.4,.62)
+        tube((-1.58,.29,3.4),(1.58,.95,3.4),a,.16)
+        for u,h in ((-1.42,.34),(1.42,.96)):
+            b.box(x+u-.2,3.19,.4,.42,h,h+.09,15,d)
+            tube((u*.77,h,3.4),(u*.77,h+.33,3.4))
+    elif style == 1:  # carousel
+        lathe(b,x,3.6,[(.28,0),(.28,.2),(1.3,.24),(1.3,.34)],15,a,sides=12)
+        post(0,3.6,1.17)
+        for u in (-1,1):
+            for z in (3.08,4.12):
+                post(u,z,.91)
+                tube((u,.91,z),(0,1.17,3.6),d)
+    elif style == 2:  # climbing dome
+        for j in range(8):
+            t,T = j*math.pi/4,(j+1)*math.pi/4
+            knee = (math.cos(t),1.04,3.6+math.sin(t))
+            tube((1.5*math.cos(t),0,3.6+1.5*math.sin(t)),knee)
+            tube(knee,(0,1.65,3.6),a)
+            tube(knee,(math.cos(T),1.04,3.6+math.sin(T)),d)
+    elif style == 3:  # monkey bars
+        for u in (-1.48,1.48):
+            for z in (3,3.97):
+                post(u,z,2.1)
+                if u < 0:
+                    tube((u,2.1,z),(-u,2.1,z),a)
+            for j in range(5):
+                tube((u,.35+j*.34,3),(u,.35+j*.34,3.97),d)
+        for i in range(8):
+            u = -1.4+i*.4
+            tube((u,2.1,3),(u,2.1,3.97),d)
+    elif style == 4:  # timber playhouse
+        for u in (-1,1):
+            for z in (2.7,4.6):
+                post(u,z,1.63)
+            b.box(x+u-.05,2.7,.1,1.9,0,.85,6)
+        roof(b,0,x-1.21,2.49,2.42,2.32,1.63,7)
+        b.box(x-1,2.64,2,.13,0,1.61,6)
+    elif style == 5:  # climbing wall
+        for u in (-1.3,1.3):
+            post(u,3.46,2)
+            tube((u,0,4.45),(u,1.86,3.46))
+        b.box(x-1.25,3.4,2.5,.12,0,2,6)
+        for i in range(12):
+            b.box(x-1.08+i%4*.57,3.51,.19,.12,.28+i//4*.5+.14*(i%2),.4+i//4*.5+.14*(i%2),15,(a,c,d)[i%3])
+    elif style == 6:  # three balance beams
+        for i in range(3):
+            z = 2.48+i*.96
+            for u in (-1.15,1.15):
+                post(u,z,.24+i*.16)
+            tube((-1.39,.24+i*.16,z),(1.39,.24+i*.16,z),a,.16)
+    elif style == 7:  # sprung scooters
+        for u in (-.85,.85):
+            lathe(b,x+u,3.5,[(.21,0),(.12,.45)],15,c)
+            b.box(x+u-.43,3.33,.86,.34,.44,.62,15,a)
+            tube((u+.32,.53,3.5),(u+.4,.94,3.5),d,.12)
+            tube((u+.4,.94,3.28),(u+.4,.94,3.72))
+    elif style == 8:  # zip track
+        for u in (-1.5,1.5):
+            for z in (2.72,4.28):
+                tube((u,0,z),(u,2.27,3.5))
+        tube((-1.5,2.27,3.5),(1.5,2.27,3.5),a)
+        tube((.5,2.27,3.5),(.5,.53,3.5),c,.035)
+        lathe(b,x+.5,3.5,[(.28,.44),(.28,.54)],15,d)
+    else:  # crawl train
+        for i in range(3):
+            u = x-1.6+i*1.1
+            b.box(u,3,.96,.96,.22,.46,15,c)
+            for z in (3,3.86):
+                b.box(u,z,.96,.1,.46,.88,15,a)
+        b.box(x+.69,3.06,.7,.84,.88,1.45,15,d)
+        lathe(b,x+1.08,3.5,[(.13,1.45),(.19,1.83)],15,c)

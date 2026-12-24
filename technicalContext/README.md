@@ -42,6 +42,8 @@ WALLS and HEDGES are swept along the border mitres. Courtyard polygons with alph
 
 The five additional page pairs provide 640 newly generated source tiles. The source test hashes each sampled tile independently of tint and crop.
 
+The last atlas page provides eight dedicated amenity rows for laundry, courts, benches, play, dogs, lofts, planters and electrical huts. Test sources cover 768 individual tiles.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

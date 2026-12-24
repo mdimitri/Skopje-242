@@ -66,7 +66,8 @@ SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2')
           ('garden4', 'street4'))
 COLS = min(4, 1+2*len(SHEETS))
 ROWS = math.ceil((1+2*len(SHEETS))/COLS)
-SOURCES = 64+128*len(SHEETS)
+AMENITIES = 64+128*len(SHEETS)
+SOURCES = AMENITIES+64
 
 
 def atlas(folder):
@@ -75,6 +76,7 @@ def atlas(folder):
     rgb = np.zeros((page*ROWS, page*COLS, 3), 'B')
     files = [f'courtyard{s}' for s in ('', '1', '2', '3')]
     files.extend('yard_'+name for pair in SHEETS for name in pair)
+    files.append('yard_amenities')
     for i, name in enumerate(files):
         if i < 4:
             size = page//2
@@ -93,6 +95,9 @@ def quad_uv(material):
     if tile < 64:
         u = tile % 4 + 4*((tile//16) % 2)
         v = (tile//4) % 4 + 4*(tile//32)
+    elif tile >= AMENITIES:
+        row, col = divmod(AMENITIES//64, COLS)
+        u, v = col*8+tile%8, row*8+(tile-AMENITIES)//8
     else:
         pair, column = divmod(tile//16-4, 8)
         row, col = divmod(1+2*pair+(tile%16)//8, COLS)
@@ -120,7 +125,10 @@ class Mesh:
 
     def sample(self, rng, slots):
         for slot in slots:
-            self.palette[slot] = slot + 16*rng.randrange(SOURCES//16) + SOURCES*rng.randrange(10)
+            self.palette[slot] = slot + 16*rng.randrange(AMENITIES//16) + SOURCES*rng.randrange(10)
+
+    def amenity(self, row):
+        return AMENITIES+8*row+(self.palette[row]//16)%8
 
     def face(self, corners, tile, color=(255, 255, 255)):
         a, b, c, d = corners
@@ -289,7 +297,10 @@ class Bay:
 
     def bench(self, x, z, rng):
         if rng.random() < .77:
+            wood = self.mesh.palette[6]
+            self.mesh.palette[6] = self.mesh.amenity(2)
             yardart.seat(self, x, z, rng.randrange(10))
+            self.mesh.palette[6] = wood
             return
         length = rng.uniform(1.55, 2.15)
         style = rng.randrange(10)
@@ -335,7 +346,11 @@ class Bay:
         self.box(2, 5.17, .97, .37, .08, .14, 15, c)
         for j in range(2):
             self.slope(1.86, 1.55+j*.62, 1.25, .62, 2.3+j*.44, 2.74-j*.44, 15, b)
-        if rng.random() < .5:
+        self.box(2.89, 1.77, .065, .8, 1.38, 2.19, self.mesh.amenity(3))
+        toy = rng.randrange(12)
+        if toy < 10:
+            yardart.activity(self, toy, False, (a, b, c))
+        elif toy == 10:
             for x in (4.7, 7.7):
                 self.box(x, 3, .11, .11, 0, 2.42, 15, b)
             self.box(4.65, 3, 3.2, .12, 2.4, 2.55, 15, a)
@@ -350,7 +365,10 @@ class Bay:
 
     def basketball(self, rng):
         iron = (72, 81, 75)
-        self.box(.4, .4, 9.2, 7.2, .07, .07, 15, (83, 132, 112))
+        self.box(.4, .4, 9.2, 7.2, .07, .07, self.mesh.amenity(1))
+        for x in (3.18, 6.76):
+            self.box(x,.45,.06,4.6,.083,.083,15,(230,224,193))
+        self.box(3.18,5,3.64,.06,.083,.083,15,(230,224,193))
         self.box(4.91, .55, .18, .18, 0, 3.56, 15, iron)
         self.box(4.93, .66, .14, .75, 3.24, 3.39, 15, iron)
         self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, 15, rng.choice(((229, 222, 200), (185, 202, 205))))
@@ -366,7 +384,7 @@ class Bay:
             rim.box(-.07, -.02, .14, .04, 3, 3.05, 15, (209, 72, 32))
 
     def hut(self, pigeons, rng):
-        roof = 15+16*rng.randrange(2, SOURCES//16)
+        roof = 15+16*rng.randrange(2, AMENITIES//16)
         if pigeons:
             for x in (.45, 2.4):
                 self.box(x, .85, .12, .12, 0, 1.05, 6)
@@ -374,12 +392,13 @@ class Bay:
             for h in (1.12, 1.63):
                 self.box(.23, 1.47, 2.54, .28, h, h+.05, 6)
                 for j in range(5):
-                    self.box(.46+.44*j, 1.48, .22, .025, h+.06, h+.34, 15, (42, 39, 33))
+                    self.box(.38+.45*j, 1.48, .43, .025, h+.06, h+.48, self.mesh.amenity(5))
             yardart.roof(self, rng.randrange(10), .12, .14, 2.76, 1.52, 2.14, roof)
         else:
             self.box(.1, .1, 3.2, 2.2, -.08, 2.34, 1)
             yardart.roof(self, rng.randrange(10), 0, 0, 3.4, 2.44, 2.34, roof)
             self.box(.39, 2.3, 2.62, .05, .09, 2.22, 14)
+            self.box(3.3, .64, .04, 1.2, .49, 1.69, self.mesh.amenity(7))
 
     def pocket(self, kind, rng):
         # A six-metre pad with a clear strip across the front.
@@ -397,7 +416,7 @@ class Bay:
                     if rng.random() < .72:
                         tint = rng.choice(((221, 218, 198), (136, 166, 189), (190, 107, 86), (235, 203, 141)))
                         self.box(.84+.71*j, z, rng.uniform(.38, .68), .018, rng.uniform(.94, 1.7),
-                                 2.16, rng.choice((15, 15, 11)), tint)
+                                 2.16, rng.choice((15, self.mesh.amenity(0), 11)), tint)
         elif kind == 'pergola':
             for x in (1, 4.8):
                 for z in (.27, 2.87):
@@ -423,7 +442,7 @@ class Bay:
         else:
             self.bench(1.96, 1.38, rng)
             for x in (.9, 4.96):
-                self.box(x-.4, .3, .84, 2.52, 0, .27, rng.choice((1, 6)))
+                self.box(x-.4, .3, .84, 2.52, 0, .27, rng.choice((self.mesh.amenity(6), 6)))
                 for j in range(4):
                     self.bush(x, .62+j*.61, rng.uniform(.27, .39), rng.uniform(.65, 1.2), rng.choice((2, 4, 5)))
         if kind in ('pergola', 'sand', 'laundry'):
@@ -468,6 +487,8 @@ class Bay:
                     fence.box(j*length/4, 0, .08, .08, 0, 1.03, 6)
                 for h in (.23, .56, .89):
                     fence.box(0, 0, length, .06, h, h+.09, 6)
+            self.box(3.42, 6.94, .64, .12, .32, .91, self.mesh.amenity(4))
+            yardart.activity(self, rng.randrange(10), True, ((219,106,43), (46,119,128), (185,191,91)))
             for j in range(2):
                 self.slope(4.6, 2.25+j*1.6, .84, 1.6, .1+j, 1.1-j, 6, (255,)*3)
         else:
