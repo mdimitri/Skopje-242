@@ -1,0 +1,46 @@
+"""Run with the game Python. No world download or GL context needed."""
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import zlib
+
+import numpy as np
+import shapely as sh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import courtyards as c
+
+
+def test_layout():
+    b = dict(bb=(10, 10, 40, 30), area=600, h=18, ring=[(10,10),(40,10),(40,30),(10,30)])
+    cells = np.zeros((600, 600), 'B')
+    cells[:, 84:] = 6
+    world = SimpleNamespace(buildings=[b], chunk=120, chunks={(0, 0): dict(b=[0], r=[(0, 0)])},
+                            roads=[dict(pts=[(18, 30), (18, 39)], w=1.5, worn='door')],
+                            parked=[], road_surface_tiles={(0, 0): zlib.compress(cells)},
+                            th_v=lambda x, z: x*.01)
+    arrays = c.build(world, (0, 0))
+    p, uv, col = arrays
+    assert len(p) == len(col) == len(uv) and len(p) % 3 == 0
+    assert p[:, 0].max() <= 42 and uv.min() >= 0 and uv.max() <= 1
+    assert np.allclose(p, c.build(world, (0, 0))[0])
+    h = p[:, 1] - p[:, 0]*.01
+    assert np.isclose(h, .7).any() and np.isclose(h, .037).any()
+    assert not ((abs(p[:, 0]-18) < 1.65) & (p[:, 2] > 30) & (h > .1)).any()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / 'slab.bin')
+        slab = sh.Polygon([(0,0),(30,0),(30,20),(14,20),(14,12),(0,12)])
+        triangles = [t for t in sh.get_parts(sh.delaunay_triangles(slab)) if slab.covers(t)]
+        pos = [(x,0,z) for t in triangles for x,z in list(t.exterior.coords)[:3]]
+        np.array(pos, 'f').tofile(path)
+        world.ultra_roofs = {0: (path, [0, len(pos)], 0, 18, 10, 10)}
+        shape = c.footprint(world, 0)
+        assert abs(shape.area-slab.area) < .1 and not shape.contains(sh.Point(15, 26))
+        p = c.build(world, (0, 0))[0]
+        assert np.any((p[:, 0] < 23) & np.isclose(p[:, 2], 23))
+
+
+if __name__ == '__main__':
+    test_layout()
+    print('Courtyard layout OK')

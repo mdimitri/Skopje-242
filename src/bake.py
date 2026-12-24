@@ -583,6 +583,13 @@ class Streamer:
         """One material of a chunk, ready to upload: (pos, uv, col, lowest y, highest y, shadow proxy, flowers), or None when it is not drawn.
         Reads from the disk and filters up to 700,000 vertices, so in play it runs on the chunk-prep thread."""
         ch = self.world.chunks[key]
+        if mat == 25:
+            import courtyards
+            arrays = courtyards.build(self.world, key)
+            if arrays is None:
+                return None, 1e9, -1e9
+            y = arrays[0][:, 1]
+            return (*arrays, None, None), float(y.min()), float(y.max())
         pos, uv, col = self.world.mesh_arrays(off, n)
         if mat == 17 and off >= 1 << 44:
             from renderer_v2.pages import visual_tier
@@ -646,6 +653,8 @@ class Streamer:
             part = None
         if part is None:
             todo0 = list(ch["m"].items()) if ch else []
+            if ch and ch.get("b") and not lite and self.detail and "courtyard" in self.tex:
+                todo0.append((25, (0, 0)))
             if ch and ch.get("t") and getattr(self.world, "version", 0) >= TREES_FROM:
                 todo0.append(("trees", None))                    # the world stores only tree positions: their meshes are made here (src/treegen.py)
             part = self._part[key] = [{}, todo0, 1e9, -1e9, lite]
@@ -704,7 +713,7 @@ class Streamer:
             m = staged if staged is not None else gl3d.make_model(pos, uv, col)
             if m is not None:
                 names = ("A", "B", "roof", "white", "panel", "house", "graf", "brick", "conc", "concg", "cream", "mix") + gl3d.SURF_NAMES + ("glaz", "glaz")
-                gl3d.set_texture(m, self.tex.get(names[mat]) or self.tex["A"])
+                gl3d.set_texture(m, self.tex.get("courtyard" if mat == 25 else names[mat]) or self.tex["A"])
                 if lite and mat not in (0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17):
                     pass
                 elif mat == 3 and getattr(self.world, "roads3d", False):

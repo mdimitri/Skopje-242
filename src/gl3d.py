@@ -117,6 +117,11 @@ def build_textures(tick=None, loading=None):
     rng = random.Random(7)
     S = 128
     tex = {}
+    atlas = rl.load_texture(os.path.join(os.path.dirname(__file__), "..", "assets", "textures", "courtyard.png"))
+    if atlas.id:
+        rl.gen_texture_mipmaps(atlas)
+        rl.set_texture_filter(atlas, rl.TEXTURE_FILTER_TRILINEAR)
+        tex["courtyard"] = atlas
     # --- facade A
     rt = rl.load_render_texture(S, S)
     rl.begin_texture_mode(rt)
