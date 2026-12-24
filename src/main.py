@@ -1248,6 +1248,8 @@ def main():
     pois = poi_mod.Pois(hud.pois)                           # walk-in places with a 1-4 tooltip
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
+    import npclife
+    sim.npc_life = npclife.NpcLife(sim, hud.pois)
     selfie = selfie_mod.Selfie(ROOT)
     selfie.terrain_horizon = renderer.foothills is not None
     cockpit = cockpit_mod.Cockpit(ROOT)
@@ -2959,10 +2961,10 @@ def main():
                 encounter_menu = convo.Convo(p_, p_.convo_tree, rng)
             elif (frame - int(tc_)) % 90 == 40:
                 inp["buy"] = 0
-        if encounter_menu is not None:                       # a conversation (convo.py): the pedestrian stays until the player says goodbye
+        if encounter_menu is not None:                       # a conversation (convo.py / npclife.py): the pedestrian stays until the player says goodbye
             cv_ = encounter_menu
             p = cv_.ped
-            if (not cv_.allowed(sim.lang) or wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode != "walk"
+            if (not cv_.allowed(sim.lang) or wk_talk is None or wk_talk.health <= 0 or p not in sim.peds.list or p.mode not in ("walk", "queue")
                     or math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) > 6.0):
                 encounter_menu = None
             else:
@@ -2987,14 +2989,19 @@ def main():
                         sim.money += cash_
                     sim.ev("shout", text=line, x=p.x, y=p.y, who=vehicles.ped_who(p), convo=True)
                     if cv_.ended:
-                        encounter_menu = None
-                        p.encounter = 0.0
-                        p.encounter_cd = 30.0
-                        if cv_.fight:
-                            if vehicles.FIGHT[p.arch][0] > 16:
-                                p.mode, p.t, p.atk_cd, p.far_t = "fight", 14.0, 0.4, 0.0
-                            else:
-                                p.mode, p.t = "flee", 6.0
+                        if getattr(cv_, "handoff_to_convo", False):
+                            if not p.convo_tree or not convo.allowed(p.convo_tree, sim.lang):
+                                p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng, sim.lang)
+                            encounter_menu = convo.Convo(p, p.convo_tree, rng)
+                        else:
+                            encounter_menu = None
+                            p.encounter = 0.0
+                            p.encounter_cd = 30.0
+                            if cv_.fight:
+                                if vehicles.FIGHT[p.arch][0] > 16:
+                                    p.mode, p.t, p.atk_cd, p.far_t = "fight", 14.0, 0.4, 0.0
+                                else:
+                                    p.mode, p.t = "flee", 6.0
                 inp["buy"] = None
                 if enter_pressed:
                     enter_pressed = False
@@ -3021,11 +3028,24 @@ def main():
                       and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5]
             if nearby:
                 p_ = min(nearby, key=lambda p: (p.x - wk_talk.x) ** 2 + (p.y - wk_talk.y) ** 2)
-                if not p_.convo_tree or not convo.allowed(p_.convo_tree, sim.lang):
-                    p_.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p_.arch]), rng, sim.lang)
-                encounter_menu = convo.Convo(p_, p_.convo_tree, rng)
+                nl_ = getattr(sim, "npc_life", None)
+                if nl_ is not None and p_.pid in nl_.life_openers:
+                    nl_.life_openers.discard(p_.pid)
+                    encounter_menu = nl_.start_chat(p_)
+                else:
+                    if not p_.convo_tree or not convo.allowed(p_.convo_tree, sim.lang):
+                        p_.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p_.arch]), rng, sim.lang)
+                    encounter_menu = convo.Convo(p_, p_.convo_tree, rng)
             else:
                 guard.run("enter", sim.try_enter)
+                nl_ = getattr(sim, "npc_life", None)
+                if (nl_ is not None and sim.mode == "foot" and sim.train_ride is None and getattr(sim, "jack", None) is None):
+                    talkable = [p for p in sim.peds.list if p.mode in ("walk", "queue") and p.work_role is None
+                                and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5]
+                    if talkable:
+                        p_ = min(talkable, key=lambda p: (p.x - wk_talk.x) ** 2 + (p.y - wk_talk.y) ** 2)
+                        encounter_menu = nl_.start_chat(p_)
+                        sim.ev("shout", text=encounter_menu.text, x=p_.x, y=p_.y, who=vehicles.ped_who(p_), convo=True)
         elif enter_pressed:
             if sim.mode == "car":
                 sim.exit_car()
@@ -3499,6 +3519,10 @@ def main():
                             and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5 for p in sim.peds.list)):
                 prompt = TXT("encounter.0023")
                 prompt_big = True
+            elif (not prompt and encounter_menu is None and wk_talk is not None and not sim.client
+                    and any(p.mode in ("walk", "queue") and p.work_role is None
+                            and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5 for p in sim.peds.list)):
+                prompt = "[F] Разговарај"
             if sim.mode == "foot" and sim.walker and sim.walker.health <= 0 and sim.walker.cause != "fight":
                 prompt = TXT("main.0048")
             elif not busy_ and not show_map and sim.missions.enabled and (mission_prompt := sim.missions.prompt(sim)):

@@ -3037,9 +3037,17 @@ class Peds:
                         else:
                             p.vx = p.vy = 0.0
                         if not p.encounter_spoke and (distance <= 1.5 or p.encounter < 2.5):
-                            if not p.convo_tree or not convo.allowed(p.convo_tree, getattr(self.sim, "lang", 1)):
-                                p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng, getattr(self.sim, "lang", 1))
-                            ev("shout", text=convo.opener(p.convo_tree), x=p.x, y=p.y, who=vehicles.ped_who(p), encounter=True)
+                            nl = getattr(self.sim, "npc_life", None)
+                            if nl is not None and rng.random() < 0.65:
+                                opener_text = nl.opener_for(p)
+                                nl.life_openers.add(p.pid)
+                            else:
+                                if nl is not None:
+                                    nl.life_openers.discard(p.pid)
+                                if not p.convo_tree or not convo.allowed(p.convo_tree, getattr(self.sim, "lang", 1)):
+                                    p.convo_tree = convo.pick(bible_lines.style_of(vehicles.PED_IDS[p.arch]), rng, getattr(self.sim, "lang", 1))
+                                opener_text = convo.opener(p.convo_tree)
+                            ev("shout", text=opener_text, x=p.x, y=p.y, who=vehicles.ped_who(p), encounter=True)
                             p.encounter_spoke = True
                         if p.encounter <= 0 and p.encounter_spoke and rng.random() < 0.4:
                             ev("shout", text=talk.encounter_line("leave", rng), x=p.x, y=p.y, who=vehicles.ped_who(p))
@@ -3065,7 +3073,12 @@ class Peds:
             if p.say_t <= 0:
                 p.say_t = rng.uniform(10, 28) * max(0.45, getattr(self.sim, "speech_q", 1.0)) / max(0.05, getattr(self.sim, "speech_freq", 1.0))
                 if (p.x - fx) ** 2 + (p.y - fy) ** 2 < 22 ** 2:
-                    ev("shout", text=talk.say(p, self.sim, rng) if self.sim else rng.choice(lines("idle", p.arch)), x=p.x, y=p.y, who=vehicles.ped_who(p))
+                    nl = getattr(self.sim, "npc_life", None)
+                    if nl is not None and rng.random() < 0.35:
+                        say_txt = nl.ambient_line(p)
+                    else:
+                        say_txt = talk.say(p, self.sim, rng) if self.sim else rng.choice(lines("idle", p.arch))
+                    ev("shout", text=say_txt, x=p.x, y=p.y, who=vehicles.ped_who(p))
             if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
                 out.append(p)
         if self.hall is not None:                  # people who wander into the GTC hall leave: they would ignore its walls
@@ -7856,6 +7869,8 @@ class Sim:
         self.bodies = keep
         self._swing_tick()
         actions.tick(self, dt, self.ev, self.act_rng)
+        if getattr(self, "npc_life", None) is not None:
+            self.npc_life.update(dt, self.ev)
         if self.mode == "foot" and self.walker is not None and 0 < self.walker.health < 100:
             self.walker.health = min(100.0, self.walker.health + dt * 10.0 / 60.0)      # slow healing: 10 % a minute
         # ---------------- pickups (weapons reshuffle every morning at 6)
