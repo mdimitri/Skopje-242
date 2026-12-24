@@ -89,38 +89,48 @@ out vec4 finalColor;
         vec3 viewDir = normalize(wp-wetView);
         float viewDist = length(wp-wetView);
         vec3 normal = normalize(col.rgb*2.-1.);
-        float light = clamp(dot(normal,normalize(vec3(-.76,.46,-.46))),0.,1.);
-        light = mix(light,max(0.,dot(normal,SUNL)),moonFill);
-        vec3 forest = mix(vec3(.23,.32,.27),vec3(.44,.42,.40),smoothstep(1150.,2100.,wp.y));
-        vec3 base = landmark ? col.rgb : forest*(.49+1.17*light)+vec3(.027,.039,.067);
+        // Follow the live Sun across the day and the Moon at night, blended with subtle relief shading.
+        vec3 liveKey = normalize(mix(vec3(-.35,.75,-.45), ridgeSun.xyz, smoothstep(-.08,.08,ridgeSun.y)));
+        float light = clamp(dot(normal, liveKey), 0., 1.);
+        light = mix(light, max(0., dot(normal, SUNL)), moonFill);
+        vec3 forest = mix(vec3(.16,.24,.19), vec3(.34,.33,.31), smoothstep(1150.,2100.,wp.y));
+        vec3 base = landmark ? col.rgb : forest*(.44+.74*light)+vec3(.012,.020,.034);
         if(!landmark){
             vec2 p=wp.xz+wp.y*vec2(.31,-.42);
-            float trees=.08*forestNoise(p/85.)+.075*forestNoise(p/23.)+.06*forestNoise(p/7.);
+            float trees=.045*forestNoise(p/85.)+.040*forestNoise(p/23.)+.030*forestNoise(p/7.);
             base+=trees;
             // Keep the valley's street grid visible from aircraft beyond building LOD.
             float city=(1.-smoothstep(.42,.50,max(abs(uv.x-.5),abs(uv.y-.5))))*
                        (1.-smoothstep(45.,200.,wp.y));
-            base=mix(base,texel.rgb*.69+vec3(.02,.04,.055),city*.87);
+            base=mix(base,texel.rgb*.62+vec3(.015,.03,.045),city*.85);
         }
         // Match the panoramic mountain shader (selfie.py) identically across the outer seam
         // so the 3D terrain melts into the panoramic horizon seamlessly at every time of day.
         float seam = smoothstep(8200., 14800., max(edge, rangeXZ));
-        hill = clamp((base-.5)*mix(1.,1.5,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
+        hill = clamp((base-.5)*mix(1.,1.35,smoothstep(4800.,11000.,rangeXZ))+.5,0.,1.);
         hill = horizonTint(hill);
         vec3 seamNormal = normalize(mix(normal, -viewDir, seam));
         float seamDist = mix(viewDist, 23000., seam);
-        // Preserve the forest colour on the near slopes of Vodno under high Sun, fading out before the seam.
+        // Preserve gentle forest clarity on the near slopes of Vodno in clear high sun, fading smoothly before the seam.
         float clear = 1.-clamp(hazeInfo.x+hazeInfo.y,0.,1.);
-        float relief = .32*clear*smoothstep(.35,.8,ridgeSun.y)*(1.-smoothstep(6000.,11500.,rangeXZ))*(1.-seam);
+        float relief = .20*clear*smoothstep(.35,.8,ridgeSun.y)*(1.-smoothstep(5500.,11000.,rangeXZ))*(1.-seam);
         hill = mix(horizonAir(hill,viewDir,seamDist,seamNormal),hill,relief);
         if(ridge>=1.) { finalColor=vec4(hill,opacity); return; }
     }
-    float visibilityLoss = 0.0;
+    vec3 gCol = c;
+    // Match overview river water to the darker near-chunk Vardar water so distant water never glows bright blue.
+    float isWater = smoothstep(0.06, 0.16, c.b - max(c.r, c.g));
+    if(isWater > 0.01){
+        vec3 darkRiver = mix(vec3(0.14, 0.24, 0.30), vec3(0.04, 0.07, 0.12), hazeInfo.z);
+        gCol = mix(gCol, darkRiver, isWater * (0.55 + 0.35 * hazeInfo.z));
+    }
 #ifdef SK242_V2
-    visibilityLoss = sunShadow(wp,n);
-#endif
-    vec3 ground = rainHaze(golden(shade(relight(c,n,n,0.9,0.0),visibilityLoss),n,visibilityLoss),length(wp-wetView));
+    vec3 ground = airAt(groundLight(gCol, n, n, 0.9), length(wp - wetView), wp);
+    finalColor = vec4(mix(ground, hill, ridge), opacity);
+#else
+    vec3 ground = rainHaze(golden(shade(relight(gCol,n,n,0.9,0.0),0.0),n,0.0),length(wp-wetView));
     finalColor = vec4(mix(ground*(1.+.25*moonFill),hill,ridge),opacity);
+#endif
     return;
   }
   if(farFade(wp.xz, fade)) discard;

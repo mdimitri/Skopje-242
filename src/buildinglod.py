@@ -83,21 +83,22 @@ FAR_FN = gl3d.BUMP_FN + FADE_FN + """vec3 farLight(vec3 c, vec3 n, float gain){
   vec3 dir=(wp-wetView)/max(0.001,dist);
   float ndl=dot(n,SUNL);
   float daySun=clamp(shd.x/0.92,0.0,1.0)*(1.0-hazeInfo.z)*(1.0-0.75*hazeInfo.y);
-  // Contre-jour skyline darkening: when the sun is behind a distant building along the sightline,
-  // its unlit faces fall into deep cool silhouette and block sunlight from lighting the air in front.
-  float sunAlign=smoothstep(0.05,0.82,dot(dir,SUNL));
+  // Contre-jour skyline darkening: fade in smoothly beyond the near-chunk boundary so near and far
+  // buildings never jump in brightness, while distant backlit silhouettes still have crisp depth.
+  float farK=smoothstep(160.0,480.0,dist);
+  float sunAlign=smoothstep(0.08,0.84,dot(dir,SUNL));
   float lowSun=smoothstep(0.85,0.05,SUNL.y);
   float unlitFace=1.0-smoothstep(-0.08,0.28,ndl);
-  float backSil=sunAlign*unlitFace*daySun*(0.45+0.55*lowSun);
-  float urbanShadow=smoothstep(110.0,260.0,dist)*lowSun*(1.0-smoothstep(4.0,26.0,wp.y-wetView.y+12.0))*0.42;
+  float backSil=sunAlign*unlitFace*daySun*(0.40+0.60*lowSun)*farK;
+  float urbanShadow=smoothstep(150.0,320.0,dist)*lowSun*(1.0-smoothstep(4.0,26.0,wp.y-wetView.y+12.0))*0.28;
   float vis=clamp((shd.x-shadow)/0.92,0.0,1.0)*(1.0-urbanShadow);
   float baked=0.52+0.55*max(dot(n,vec3(-0.4494,0.799,-0.3995)),0.0);
   vec3 base=pow(clamp(c/baked,0.0,1.0),vec3(2.2));
-  vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5);
-  hemi*=mix(vec3(1.0),vec3(0.24,0.29,0.42),backSil*0.84);
-  vec3 direct=SUNCOL*0.74*max(ndl,0.0)*vis;
+  vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),n.y*0.5+0.5)*0.86;
+  hemi*=mix(vec3(1.0),vec3(0.36,0.42,0.56),backSil*0.62);
+  vec3 direct=SUNCOL*0.76*max(ndl,0.0)*vis;
   vec3 lit=gain*pow(base*(hemi*skyFill()*ambientTint+direct),vec3(1.0/2.2));
-  float airShadow=clamp(sunAlign*(0.35+0.65*unlitFace)*daySun*(0.55+0.45*lowSun),0.0,1.0);
+  float airShadow=clamp(sunAlign*(0.30+0.70*unlitFace)*daySun*(0.50+0.50*lowSun)*farK*0.65,0.0,1.0);
   return airAtShadowed(lit,dist,wp,airShadow);
 #else
   c = relight(c, n, n, 0.88, 0.0);

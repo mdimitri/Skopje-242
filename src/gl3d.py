@@ -4568,7 +4568,7 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     low_sun = max(0., min(1., (solar[1]+.23)/.175, (.35-solar[1])/.265))
     _wet_state["ridgeSun"] = (*solar, low_sun*low_sun*(3.-2.*low_sun)*(1.-.18*max(cloud,rain)))
     zen, hor, mist = sky_palette(elevation)
-    smog = min(1., smog + mist*(1.-rain))
+    smog = min(1., smog * 0.72 + mist * 0.36 * (1. - rain))
     wetness = max(wetness, .72*rain)
     if wetness > 0.0:
         # Overcast/rainy sky is cooler and more desaturated
@@ -4949,33 +4949,41 @@ AIR_FN = renderer_v2.shader("air.glsl")
 HORIZON_FN = """
 uniform vec4 ridgeSun; // true solar direction even when the shadow atlas follows the Moon
 // Shared time-of-day mountain/ridge tint so 3D foothills (farview) and the 23 km panorama (selfie)
-// respond identically to dawn, noon, golden hour, twilight, and night.
+// respond identically to dawn, noon, golden hour, twilight, and moonlit/new-moon night.
 vec3 horizonTint(vec3 c) {
     float el = asin(clamp(ridgeSun.y, -1.0, 1.0));
     float day = smoothstep(-0.10, 0.12, el);
     float twi = 1.0 - smoothstep(0.0, 0.31, abs(el + 0.02));
-    vec3 tint = mix(vec3(.095,.13,.20), vec3(1.), day);
-    tint *= mix(vec3(1.), vec3(1.,.72,.60), twi*.55);
+    vec3 nightCol = mix(vec3(.095,.13,.20), vec3(.22,.28,.42), moonFill);
+    vec3 tint = mix(nightCol, vec3(1.), day);
+    tint *= mix(vec3(1.), vec3(1.,.76,.62), twi*.48);
     return c * tint;
 }
 vec3 horizonAir(vec3 c, vec3 dir, float distanceM, vec3 normal) {
-    float path = min(distanceM,900.) + 1200.*(1.-exp(-max(0.,distanceM-900.)/1200.));
-    vec3 hazed = airAt(c,path,wetView+dir*path);
-    float weather = clamp(hazeInfo.y + hazeInfo.x,0.,1.);
-    float preserve = .28*smoothstep(900.,2600.,distanceM)*(1.-weather);
-    // The panorama faces the valley. The 3D foothills supply actual slope normals.
+    float path = min(distanceM,1400.) + 2200.*(1.-exp(-max(0.,distanceM-1400.)/2200.));
+    vec3 surf = c;
+    float airShadow = 0.;
+    // Shade mountain slopes BEFORE atmospheric scattering so the mountain base shares the exact
+    // same valley haze as the far city and rises seamlessly out of it.
     if(ridgeSun.w>0.){
-        float lit = smoothstep(-.055,.035,ridgeSun.y)*smoothstep(.0,.45,dot(normal,ridgeSun.xyz));
+        float sunUp = smoothstep(-.05,.08,ridgeSun.y);
+        float lit = sunUp*smoothstep(-.05,.50,dot(normal,ridgeSun.xyz));
         float back = smoothstep(-.45,.75,dot(dir,ridgeSun.xyz));
-        vec3 skylight = mix(vec3(.08,.095,.16),vec3(.29,.34,.47),smoothstep(-.13,.14,ridgeSun.y));
-        vec3 shade = mix(c*vec3(.46,.57,.79),skylight,.55*clamp(hazeTune.x,0.,1.));
-        // Keep some sunlit air in front of the silhouette, strongest toward the Sun.
-        vec3 mist = mix(hazed,hazed.r*vec3(.8,.72,1.),.45);
-        shade = mix(shade,mist,.19*back*clamp(hazeTune.x,0.,1.)*smoothstep(-.08,.0,dir.y));
-        float shadow = mix(.86,1.,back)*(1.-.42*lit);
-        hazed = mix(hazed,shade,shadow*ridgeSun.w);
+        vec3 coolShade = mix(vec3(.26,.30,.44),vec3(.46,.52,.66),smoothstep(-.12,.14,ridgeSun.y));
+        vec3 warmLit = mix(vec3(1.04,.88,.76),vec3(1.18,.74,.48),smoothstep(.18,-.03,ridgeSun.y));
+        vec3 lightMul = mix(coolShade,warmLit,lit);
+        lightMul *= mix(1.,.65,back*(1.-lit));
+        surf = mix(surf,surf*lightMul,ridgeSun.w);
+        airShadow = back*(1.-lit)*ridgeSun.w*smoothstep(-.18,.00,dir.y)*.86;
     }
-    return mix(hazed,c,preserve) * (1. + .85*moonFill);
+    if(moonFill>.001){
+        float mlit = smoothstep(-.10,.65,dot(normal,SUNL));
+        surf *= 1.+.52*moonFill*(.35+.65*mlit);
+    }
+    vec3 hazed = airAtShadowed(surf,path,wetView+dir*path,airShadow);
+    float weather = clamp(hazeInfo.y + hazeInfo.x,0.,1.);
+    float preserve = .16*smoothstep(1400.,4500.,distanceM)*(1.-weather);
+    return mix(hazed,surf,preserve);
 }
 """
 BUMP_FN += renderer_v2.shader("surface.glsl") + renderer_v2.shader("reflection.glsl") + AIR_FN + """
@@ -5176,31 +5184,32 @@ void main(){
     float wave2 = wave * 0.65 + (r3 - 0.5) * 0.45;
     float dkW = hazeInfo.z;
     vec3 Vw = normalize(wetView - wp);
-    vec3 Nw = normalize(vec3(dFdx(wave2) * 5.2, 1.0, dFdy(wave2) * 5.2));
+    vec3 Nw = normalize(vec3(dFdx(wave2) * 2.6, 1.0, dFdy(wave2) * 2.6));
     Nw = rainRippleN(Nw, wpos, 1.8);                                                  // raindrop rings on rivers and lakes (stronger than on puddles: open water shows them best)
     float nvW = max(dot(Nw, Vw), 0.0);
     float fresnelW = 0.04 + 0.96 * pow(1.0 - nvW, 4.2);
     vec3 Rw = reflect(-Vw, Nw);
-    vec3 skyRefl = mix(wetSkyH * 1.08, wetSkyZ * 1.05, pow(clamp(Rw.y, 0.0, 1.0), 0.55));
+    float waterSkyK = mix(0.88, 0.48, dkW);
+    vec3 skyRefl = mix(wetSkyH * waterSkyK, wetSkyZ * mix(0.95, 0.55, dkW), pow(clamp(Rw.y, 0.0, 1.0), 0.55));
     float clW = _pnVal(Rw.xz / (max(Rw.y, 0.05) + 0.22) * 0.65 + wp.xz * 0.008);
-    skyRefl = mix(skyRefl, mix(vec3(0.92, 0.93, 0.94), wetSkyH * 1.25, clamp(dkW * 1.5, 0.0, 1.0)), smoothstep(0.45, 0.78, clW) * 0.48 * (1.0 - 0.75 * dkW));
+    skyRefl = mix(skyRefl, mix(vec3(0.86, 0.88, 0.90), wetSkyH * 0.85, clamp(dkW * 1.4, 0.0, 1.0)), smoothstep(0.45, 0.78, clW) * 0.42 * (1.0 - 0.75 * dkW));
     if (dkW > 0.15) {
-      float citySpark = smoothstep(0.54, 0.88, _pnVal(wp.xz * 0.11 + Rw.xz * 1.8));
+      float citySpark = smoothstep(0.58, 0.90, _pnVal(wp.xz * 0.11 + Rw.xz * 1.8));
       vec3 cityCol = mix(vec3(1.0, 0.62, 0.24), vec3(0.50, 0.76, 1.0), _pnVal(wp.xz * 0.06));
-      skyRefl += cityCol * citySpark * dkW * 0.55;
+      skyRefl += cityCol * citySpark * dkW * 0.28;
     }
-    vec3 deepCol = mix(vec3(0.11, 0.21, 0.24), vec3(0.03, 0.05, 0.09), dkW);
-    vec3 shallowCol = mix(vec3(0.22, 0.30, 0.26), vec3(0.06, 0.09, 0.13), dkW);
+    vec3 deepCol = mix(vec3(0.11, 0.21, 0.24), vec3(0.025, 0.045, 0.08), dkW);
+    vec3 shallowCol = mix(vec3(0.20, 0.28, 0.25), vec3(0.045, 0.075, 0.11), dkW);
 #ifdef SK242_V2
     skyRefl = reflectedScene(skyRefl,wp+Nw*.06,Rw,.24);
 #endif
     float bankEdge = 1.0-smoothstep(0.25, 0.96, wet);
     vec3 waterCol = mix(deepCol, shallowCol, bankEdge);
     float sunRefl = max(dot(Rw, SUNL), 0.0);                                           // the sun's glow and aureole mirror in the water like in the new sky
-    skyRefl += SUNCOL * (pow(sunRefl, 10.0) * 0.30 + pow(sunRefl, 90.0) * 0.9) * (1.0 - dkW);
-    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.92 + 0.30, 0.0, 0.94));
+    skyRefl += SUNCOL * (pow(sunRefl, 14.0) * 0.22 + pow(sunRefl, 96.0) * 0.75) * clamp(shd.x / 0.92, 0.0, 1.0);
+    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.88 + 0.22, 0.0, 0.90));
     vec3 Hw = normalize(SUNL + Vw);
-    float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.45 + pow(max(dot(Nw, Hw), 0.0), 18.0) * 0.16;
+    float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.20 + pow(max(dot(Nw, Hw), 0.0), 24.0) * 0.12;
     waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);
     if (dkW > 0.15) waterCol += lampGlint(wp, Rw, 0.7) * dkW * (0.3 + 0.7 * fresnelW);
     c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet)) * (1.0 - 0.7 * shK * wet);

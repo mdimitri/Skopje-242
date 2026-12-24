@@ -3,12 +3,13 @@
 vec3 opticalDepth(vec3 p) {
     float hk=hazeTune.y>0. ? hazeTune.x : 1.;
     float path=max(0.,length(p-wetView)-5.);
-    vec2 h=max(vec2(0.),vec2(wetView.y,p.y)-8.)*.008;
+    // Scale height ~360 m so valley haze rises smoothly up Vodno's slopes instead of cutting off at the base.
+    vec2 h=max(vec2(0.),vec2(wetView.y,p.y)-8.)*.0028;
     float delta=abs(h.y-h.x);
     float density=exp(-min(h.x,h.y))*(delta<.002 ? 1.-.5*delta : (1.-exp(-delta))/delta);
-    vec3 clear=vec3(.00022,.00036,.00060)+vec3(.00046*density);
-    vec3 aerosol=vec3(.00255,.00263,.00276)*hazeInfo.x*density;
-    return path*(clear*(1.-.58*hazeInfo.z)+aerosol+vec3(.00115*hazeInfo.y))*hk;
+    vec3 clear=vec3(.00015,.00026,.00046)+vec3(.00025*density);
+    vec3 aerosol=vec3(.00165,.00172,.00182)*hazeInfo.x*density;
+    return path*(clear*(1.-.52*hazeInfo.z)+aerosol+vec3(.00115*hazeInfo.y))*hk;
 }
 
 float transmission(vec3 p) {
@@ -23,17 +24,26 @@ vec3 airAtShadowed(vec3 c, float dist, vec3 point, float airShadow) {
     float mie=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
     float rayleigh=.75*(1.+mu*mu);
     float daylight=(1.-hazeInfo.z)*(1.-hazeInfo.y);
-    vec3 air=mix(wetSkyH,wetSkyZ,sqrt(max(dir.y,0.))*.44);
-    air*=.91+.09*rayleigh;
-    air=mix(air,wetSkyH,min(.65,hazeInfo.x*.54)*(1.-hazeInfo.z));
-    // A backlit building blocks direct sunlight from lighting the air column in front of it:
-    // suppress forward-scattered solar Mie glare and cool-darken the shadowed air veil.
-    float sh=clamp(airShadow,0.,1.)*daylight;
-    air+=SUNCOL*(mie/(10.+mie))*.63*daylight*(1.-.86*sh);
-    air*=mix(vec3(1.),vec3(.44,.50,.64),.58*sh);
+    vec3 air=mix(wetSkyH,wetSkyZ,pow(max(dir.y,0.),.55)*.52);
+    // On the anti-solar side at twilight/low sun, cool the horizon haze toward the zenith earth-shadow belt.
+    float anti=smoothstep(.25,-.85,mu);
+    float warmH=clamp((wetSkyH.r-wetSkyH.b)*1.6,0.,1.);
+    air=mix(air,mix(wetSkyZ,air,.56),anti*warmH*.48*(1.-hazeInfo.y));
+    air*=.92+.08*rayleigh;
+    air=mix(air,wetSkyH,min(.50,hazeInfo.x*.42)*(1.-hazeInfo.z));
+    // A backlit building or ridge blocks direct sunlight from lighting the air column in front of it.
+    float sh=clamp(airShadow,0.,1.)*(1.-hazeInfo.y);
+    air+=SUNCOL*(mie/(10.+mie))*.52*daylight*(1.-.90*sh);
+    // Subtle silver-blue lunar atmospheric scatter around the Moon on clear nights.
+    if(moonFill>.001){
+        float nightClear=hazeInfo.z*(1.-hazeInfo.y)*moonFill;
+        air*=1.+.32*nightClear;
+        air+=vec3(.45,.56,.82)*(mie/(14.+mie))*.22*nightClear*(1.-.6*clamp(airShadow,0.,1.));
+    }
+    air=mix(air,mix(wetSkyZ,air*vec3(.36,.44,.64),.38),.78*sh);
     float hg=hazeTune.y>0. ? hazeTune.y : 1.;
     vec3 haze=pow(clamp(1.-exp(-opticalDepth(point)),0.,1.),vec3(hg));
-    haze*=1.-.16*sh;
+    haze*=1.-.14*sh;
     return mix(c,air,haze);
 }
 
