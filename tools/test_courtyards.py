@@ -101,6 +101,29 @@ def test_finishes():
     assert len({c.quad_uv(i)[0] for i in range(c.SOURCES)}) == c.SOURCES
 
 
+def test_forecourts():
+    cells = np.zeros((600, 600), 'B')
+    cells[:, 40:44] = 21
+    cells[:, 44:] = 6
+    world = SimpleNamespace(chunk=120, chunks={}, parked=[], road_surface_tiles={(0, 0): zlib.compress(cells)})
+    mesh = c.Mesh()
+    mesh.edges.append((np.array([16.,3.]), np.array([16.,15.]), np.array([1.,0.]), 0))
+    mesh.parcels = [sh.box(12,3,16.18,15), sh.box(17,7,18,8)]
+    c.approaches(world, mesh, [])
+    p = np.asarray(mesh.pos)
+    paved = sh.union_all(sh.polygons(p[:,[0,2]].reshape(-1,3,2)))
+    assert 20 < paved.bounds[2] <= 20.36
+    visible = paved.difference(sh.box(20,0,22,300))
+    assert visible.equals(sh.union_all([sh.box(16,3,20,6), sh.box(16,9,20,15)]))
+    # A short returning hedge should only trim the affected corner.
+    hedge = sh.box(16, 3, 17, 3.4)
+    walk = sh.STRtree([sh.box(20, 0, 22, 300)])
+    bays = list(c.forecourts(mesh.edges, walk, sh.STRtree([hedge]), 0))
+    assert len(bays) == 4 and not bays[0].contains(sh.Point(16.7, 3.2))
+    crossing = sh.STRtree([sh.box(17,7,24,8)])
+    assert not list(c.forecourts(mesh.edges, crossing, sh.STRtree([]), 0))
+
+
 def test_approaches():
     cells = np.zeros((600, 600), 'B')
     cells[:, 40:44] = 21
@@ -194,6 +217,7 @@ def test_common():
 if __name__ == '__main__':
     test_canopy_entries()
     test_perimeter()
+    test_forecourts()
     test_approaches()
     test_models()
     test_fronts()

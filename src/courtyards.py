@@ -154,6 +154,7 @@ class Mesh:
         self.palette = list(range(16))
         self.exits, self.parcels = [], []
         self.gates, self.aprons = {}, {}
+        self.edges = []
 
     def sample(self, rng, slots):
         for slot in slots:
@@ -192,6 +193,8 @@ class Mesh:
         for k, length in enumerate(lengths):
             start = xy[k]
             direction = directions[k]
+            if length >= 3:
+                self.edges.append((start, xy[k+1], normals[k], len(self.parcels)))
             gate = length > 7 and rng.random() < .32
             rail = fence or (length > 5 and rng.random() < .14)
             centre = rng.uniform(.32, .68)*length
@@ -864,13 +867,56 @@ def landing(start, normal, end, shapes, barriers):
                 return square
 
 
+def forecourts(edges, network, barriers, parcel_offset):
+    """Fill facade-aligned bays where a public walk follows the garden edge."""
+    for a, b, normal, owner in edges:
+        length = math.dist(a, b)
+        count = max(1, int(length/3))
+        points = np.linspace(a, b, count+1)
+        # Probe both ends and the centre so a crossing path doesn't pave a whole lawn.
+        probes = np.linspace(a, b, 2*count+1)
+        rays = sh.linestrings(np.stack((probes, probes+normal*5.5), axis=1))
+        samples, ids = network.query(rays, predicate='intersects')
+        if not len(ids):
+            continue
+        depths = np.full(len(probes), np.inf)
+        hits = sh.intersection(rays[samples], network.geometries[ids])
+        np.minimum.at(depths, samples, sh.distance(sh.points(probes[samples]), hits))
+        for k in range(count):
+            d = depths[2*k:2*k+3]
+            if not np.isfinite(d).all() or min(d) < .24 or np.ptp(d) > 1.65:
+                continue
+            left, right = points[k:k+2]
+            # Extend just into the walk. The final union is trimmed to the actual kerb.
+            reach = normal*(max(d)+.36)
+            bay = sh.Polygon([left, right, right+reach, left+reach])
+            blocked = barriers.query(bay, predicate='intersects')
+            own = parcel_offset+owner
+            if np.any(blocked != own):
+                continue
+            # Only overlap the narrow soil lip outside this parapet.
+            if len(blocked):
+                outer = sh.Polygon([left+normal*.32, right+normal*.32, right+reach, left+reach])
+                soil = barriers.geometries[own]
+                if outer.intersects(soil):
+                    # A returning hedge can nick the end of the bay. Trim the
+                    # corner but keep one continuous walk along the frontage.
+                    trimmed = bay.difference(outer.intersection(soil))
+                    if trimmed.geom_type != 'Polygon' or trimmed.area < .88*bay.area:
+                        continue
+                    bay = trimmed
+            yield bay
+
+
 def approaches(w, mesh, shapes):
     """Route to the finished pavement edge or a nearby path. Keep asphalt and median tops intact."""
-    if not mesh.exits:
+    if not mesh.exits and not mesh.edges:
         return
     starts = np.array([a for a, _, _ in mesh.exits])
-    bounds = sh.box(*sh.MultiPoint(starts).bounds).buffer(22)
+    extent = [*starts, *(p for edge in mesh.edges for p in edge[:2])]
+    bounds = sh.box(*sh.MultiPoint(extent).bounds).buffer(22)
     targets = list(street_cells(w, bounds.bounds, pavement=True))
+    sidewalk_count = len(targets)
     chunks = nearby(w, bounds.bounds)
     for j in sorted({i for c in chunks for i, _ in c.get('r', [])}):
         road = w.roads[j]
@@ -879,7 +925,10 @@ def approaches(w, mesh, shapes):
     network = sh.STRtree(targets)
     hard = obstacles(w, None, bounds, 0, paths=True)
     barriers = sh.STRtree([*hard.geometries, *shapes, *mesh.parcels])
-    paths, squares = [], []
+    parcel_offset = len(hard.geometries)+len(shapes)
+    widening = list(forecourts(mesh.edges, network, barriers, parcel_offset))
+    paths = widening.copy()
+    squares = []
     linked = set()
     invalid = mesh.gates.keys() - mesh.aprons.keys()
     for i, (start, normal, width) in enumerate(mesh.exits):
@@ -889,7 +938,7 @@ def approaches(w, mesh, shapes):
         ids = network.query(origin, predicate='dwithin', distance=20)
         if not len(ids):
             continue
-        if sh.covers(network.geometries[ids], origin).any():
+        if sh.covers(network.geometries[ids], origin).any() or any(p.covers(origin) for p in paths):
             linked.add(i)
             continue
         nearest = sh.shortest_line(origin, network.geometries[ids])
@@ -956,10 +1005,25 @@ def approaches(w, mesh, shapes):
     paving = sh.union_all(paths+squares)
     # Trim the joints exactly, including where a buffered bend grazes another walk.
     hits = network.query(paving, predicate='intersects')
-    paving = paving.difference(sh.union_all(network.geometries[hits]))
-    mesh.paving(paving, 0, .051)
-    for p in parts(sh.union_all(squares).intersection(paving)):
-        mesh.paving(p.buffer(-.32, join_style=2), 12, .06)
+    # Overlap raised sidewalks by up to one half-cell diagonal to hide raster seams.
+    # At-grade paths still need exact joints.
+    cuts = []
+    if widening:
+        pavement = sh.union_all(network.geometries[hits[hits < sidewalk_count]])
+        cuts.append(pavement.buffer(-.36, quad_segs=1))
+        hits = hits[hits >= sidewalk_count]
+    if len(hits):
+        cuts.append(sh.union_all(network.geometries[hits]))
+    # Apply the same cuts to insets independently to avoid coincident-edge overlays.
+    for shapes_to_pave, tile, height in ((paths+squares, 0, .051), (squares, 12, .06)):
+        if not shapes_to_pave:
+            continue
+        surface = paving if tile == 0 else sh.union_all(squares)
+        for cut in cuts:
+            surface = surface.difference(cut)
+        if tile:
+            surface = surface.buffer(-.32, join_style=2)
+        mesh.paving(surface, tile, height)
 
 
 def build(w, key):
