@@ -62,7 +62,7 @@ FINISHES = (
 
 # Page zero preserves the four original 4x4 sheets. Each following pair
 # contributes eight new images for each material family.
-SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'))
+SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'), ('garden3', 'street3'))
 COLS = min(4, 1+2*len(SHEETS))
 ROWS = math.ceil((1+2*len(SHEETS))/COLS)
 SOURCES = 64+128*len(SHEETS)
@@ -145,7 +145,8 @@ class Mesh:
         height = rng.uniform(1.09, 1.25)
         paint = rng.choice(((68, 80, 72), (67, 68, 71), (113, 74, 54)))
         style = rng.randrange(10)
-        bars = 2+style%4
+        wall = yardart.WALLS[self.palette[1]//SOURCES]
+        hedge = [(r, .69+h*(height-.69)) for r,h in yardart.HEDGES[self.palette[2]//SOURCES]]
         for k, length in enumerate(lengths):
             start = xy[k]
             direction = directions[k]
@@ -166,27 +167,27 @@ class Mesh:
                     a, b = start+s*direction, start+(s+step)*direction
                     na = joints[k] if m == 0 and j == 0 else normals[k]
                     nb = joints[k+1] if m == count-1 and j == len(cuts)-2 else normals[k]
-                    self.beam(a, b, na, nb, .1, -.06, .7, 1)
+                    caps = (m == 0, m == count-1)
+                    self.sweep(a, b, na, nb, wall, 1, caps)
                     if rail:
-                        for bar in range(bars):
-                            h = .76+.42*bar/(bars-1)
-                            wood = style >= 5
-                            self.beam(a, b, na, nb, .034, h, h+.05+.013*(style%3),
-                                      6 if wood else 15, (245, 239, 218) if wood else paint)
-                        Bay(self, a, direction).box(-.04, -.04, .08, .08, .69, 1.27, 15, paint)
+                        yardart.railing(Bay(self, a, direction), style, step, paint)
                     else:
-                        self.beam(a, b, na, nb, .21, .69, height, 2, (215, 231, 205))
+                        self.sweep(a, b, na, nb, hedge, 2, caps)
 
-    def beam(self, a, b, na, nb, radius, bottom, top, tile, color=(255, 255, 255)):
-        ring = (a-na*radius, b-nb*radius, b+nb*radius, a+na*radius)
-        lower = [(x, bottom, z) for x, z in ring]
-        upper = [(x, top, z) for x, z in ring]
-        self.face(upper, 0 if tile == 1 else tile, color)
-        for i in range(4):
-            j = (i+1) % 4
-            self.face((lower[i], lower[j], upper[j], upper[i]), tile,
-                      tuple(int(c*(.78 if i == 0 else .92)) for c in color))
-
+    def sweep(self, a, b, na, nb, profile, tile, caps):
+        # Trace up one side, across the coping, then down the other side.
+        section = [(-r,h) for r,h in profile] + list(reversed(profile))
+        left = [(a[0]+na[0]*r, h, a[1]+na[1]*r) for r,h in section]
+        right = [(b[0]+nb[0]*r, h, b[1]+nb[1]*r) for r,h in section]
+        for j in range(len(section)-1):
+            cap = j == len(profile)-1
+            color = (243,)*3 if cap else ((215,)*3 if tile == 1 else (187, 211, 176))
+            self.face((left[j], right[j], right[j+1], left[j+1]), 0 if cap and tile == 1 else tile, color)
+        for end, close in zip((left, right[::-1]), caps):
+            if not close:
+                continue
+            for j in range(len(profile)-1):
+                self.face((end[j], end[j+1], end[-j-2], end[-j-1]), tile, (174,)*3)
 
     def paving(self, shape, tile=0, height=.037):
         for p in parts(shape):
@@ -197,7 +198,7 @@ class Mesh:
             uv = quad_uv(self.palette[tile])
             u, v = uv[4]
             du, dv = u-uv[0][0], uv[0][1]-v
-            color = pigment(self.palette[tile], (242, 240, 233))
+            color = (*pigment(self.palette[tile], (242, 240, 233))[:3], 254)
             for x, z in xy[ix.ravel()]:
                 self.pos.append((x, height, z))
                 self.uv.append((u - du * (x / 2 % 1), v + dv * (z / 2 % 1)))

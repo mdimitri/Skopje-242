@@ -100,7 +100,7 @@ def test_models():
 
 
 def test_fronts():
-    for model, args in ((c.yardart.awning, (3, 1, (255,)*3)), (c.yardart.display, (3, 'market')),
+    for model, args in ((c.yardart.railing, (2.1, (74, 79, 63))), (c.yardart.awning, (3, 1, (255,)*3)), (c.yardart.display, (3, 'market')),
                         (c.yardart.roof, (0, 0, 3, 2, 2.4, 6))):
         signatures = set()
         for style in range(10):

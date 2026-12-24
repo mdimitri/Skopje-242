@@ -3008,7 +3008,17 @@ uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL;
 out vec4 finalColor;
 """ + surfacepack.SHADER + VEHICLE_WEAR + """void main(){
-  vec4 base = texture(texture0, uv) * colDiffuse * fragColor;
+  vec4 base;
+  if (colSpecular.b > .99 && fragColor.a < .999) {
+    // Perimeter polygons can span an entire facade. Repeat the selected
+    // 128-pixel atlas cell in metres, independent of triangulation.
+    vec2 grid = vec2(textureSize(texture0, 0)) / 128.;
+    vec2 p = localPos.xz / 2.2;
+    vec2 tc = (floor(uv*grid) + .06 + .88*abs(fract(.5*p)*2.-1.)) / grid;
+    base = textureGrad(texture0, tc, dFdx(p)*.88/grid, dFdy(p)*.88/grid) * colDiffuse * vec4(fragColor.rgb, 1.);
+  } else {
+    base = texture(texture0, uv) * colDiffuse * fragColor;
+  }
   float role = round(colSpecular.r * 255.0);
   if (role == 26.0 && uv.x > 0.5 && uv.x < 1.5){
     vec3 wearN = normalize(cross(dFdx(localPos), dFdy(localPos)));
@@ -3080,7 +3090,7 @@ def _object_fs():
     return fs
 
 
-def object_detail(model, role, variant=0):
+def object_detail(model, role, variant=0, courtyard=False):
     """Give a mesh a stable material family and variant in the expanded pack."""
     global _object_shader
     if model is None:
@@ -3102,7 +3112,7 @@ def object_detail(model, role, variant=0):
             material.maps[3].texture = SHADOW_TEX
         if REFLECTION_TEX is not None:
             material.maps[5].texture = REFLECTION_TEX
-        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, int(variant) % 100,
+        material.maps[rl.MATERIAL_MAP_SPECULAR].color = rl.Color(_OBJECT_ROLES[role], int(variant) % 20, 255 if courtyard else int(variant) % 100,
             0 if model.meshes[0].vboId[2] else 255)
         surfacepack.track(model)
         if role == "vehicle":
