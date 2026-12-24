@@ -635,6 +635,12 @@ def _pose(index, tier, frame):
 
 _SKIN = np.array(((236,190,160), (200,150,110), (150,105,80), (240,205,180)))
 _TOP_SHIFT = ((0,0,0), (-8,9,12), (13,-5,-10))
+FAT_COP_TONES = (16, 17, 18)
+_FAT_COP_SKINS = {
+    16: (1.00, {'Top': (22, 28, 32), 'Trim': (15, 18, 20)}),                                                  # classic chubby patrol cop (lighter blue shirt)
+    17: (1.28, {'Top': (-14, -18, -22), 'Hat': (-8, -10, -14), 'Hair': (75, 80, 82), 'Beard': (82, 86, 88)}), # heavy desk sergeant (dark navy, greying moustache)
+    18: (1.12, {'Top': (135, 135, -80), 'Trim': (145, 125, 95), 'Hat': (170, 155, 125)}),                     # plump traffic cop (hi-vis vest & light cap)
+}
 
 
 def mesh(arch, tone, frame, skin, tier, with_normals=False):
@@ -657,9 +663,14 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
                   or GUN1_WALK_BASE <= frame < GUN1_WALK_BASE + 8
                   or GUN2_WALK_BASE <= frame < GUN2_WALK_BASE + 8
                   or RPG_WALK_BASE <= frame < RPG_WALK_BASE + 8)
-    key, tint = _CAST[index][0], None
+    key, tint, fat = _CAST[index][0], None, 0.0
     if arch < 100:                                         # tone = shade of the clothes, not what the hands hold
-        tint = {'Top': _TOP_SHIFT[tone % 3], **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), (_SKIN[skin % 4] - _SKIN[0]) // 2)}
+        skin_shift = (_SKIN[skin % 4] - _SKIN[0]) // 2
+        if key == 'Pandur' and tone in _FAT_COP_SKINS:
+            fat, extra = _FAT_COP_SKINS[tone]
+            tint = {**extra, **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), skin_shift)}
+        else:
+            tint = {'Top': _TOP_SHIFT[tone % 3], **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), skin_shift)}
     frame = wanted
-    arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint)
+    arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint, fat)
     return arrays, grip if arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None

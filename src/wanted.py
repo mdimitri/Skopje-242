@@ -27,6 +27,7 @@ import types
 import numpy as np
 
 import actors
+import characterart
 import clock
 import junctiongate
 import polpads
@@ -48,6 +49,8 @@ CREW = {"patrol": 2, "van": 4, "army": 3, "apc": 0}
 BODY_KIND = {"patrol": 47, "van": vehicles.MARITSA, "army": vehicles.ARMY_CARS[0], "apc": vehicles.BTR}
 HP = {"patrol": 150.0, "van": 240.0, "army": 260.0, "block": 170.0}
 FOOT_SPEED = {"patrol": 6.4, "van": 6.7, "army": 6.5, "block": 6.4}
+SLOW_WALK_SPEED = 1.45                                           # 1-star fat cops do not run: they walk slowly shouting to surrender
+FAT_COP_CHANCE = (0.0, 1.0, 0.75, 0.50, 0.25, 0.0, 0.0)          # probability a dispatched police officer has a fat cop skin per star level
 # role -> (weapon name for the sound, damage per hit, seconds between shots, range m, spread rad, shots per burst, pause after a burst s)
 GUN = {"patrol": ("pistol", 7.0, 1.5, 34.0, 0.09, 1, 0.0), "van": ("pistol", 7.0, 1.0, 38.0, 0.10, 2, 2.0),
        "army": ("pistol", 8.0, 0.9, 45.0, 0.08, 2, 2.0), "block": ("pistol", 7.0, 1.5, 36.0, 0.09, 1, 0.0)}
@@ -83,6 +86,8 @@ TXT_LOST = "Те изгубија од вид – скриј се!"
 TXT_CLEAR = {"evaded": "Ѝ избега на полицијата!", "respray": "Ја префарба колата. Полицијата веќе не те бара.", "busted": "", "wasted": "",
              "debug": "Ѕвездите се избришани (дебаг).", "off": ""}
 SHOUT = {"stop": ("Полиција! Стој!", "Стој! Полиција!", "Застани веднаш!", "Не мрдај!", "Рацете горе, да ти ги видам!"),
+         "surrender": ("Предади се! Полиција!", "Ајде, предади се веднаш!", "Стој! Предади се, не бегај!",
+                       "Предади се, рацете горе!", "Полиција! Застани и предади се!", "Ајде бре, предади се, не ме терај да трчам!"),
          "arrest": ("Легни на земја!", "Доста беше, уапсен си!", "Рацете горе!"),
          "fire": ("Пукај!", "Отвори оган!", "Има оружје!", "Пукаат во полицајци!"),
          "seen": ("Таму е!", "Го гледам!", "Контакт! Контакт!", "Тој е! Тој е!"),
@@ -97,6 +102,15 @@ def level_of(heat):
         if heat >= STAR_HEAT[i]:
             n = i
     return n
+
+
+def foot_speed(level, role, rush=False, armed_aim=False):
+    """Officer foot speed: slow walk at 1 star (no running), linearly scaling to full speed at 6 stars."""
+    base = FOOT_SPEED.get(role, 5.5)
+    pace6 = 1.36 + 0.10 * 6 if rush else (0.8 if armed_aim else 1.0)
+    full = base * pace6
+    t = max(0.0, min(1.0, (level - 1) / 5.0))
+    return SLOW_WALK_SPEED + (full - SLOW_WALK_SPEED) * t
 
 
 def _wrap(a):
@@ -1021,7 +1035,9 @@ class Wanted:
         army = role == "army"
         p = actors.Ped()
         p.arch = vehicles.SOLDIER if army else vehicles.COP
-        p.shirt, p.skin = rng.randrange(3), rng.randrange(4)
+        fat_p = 0.0 if army else FAT_COP_CHANCE[max(0, min(6, self.level))]
+        p.shirt = rng.choice(characterart.FAT_COP_TONES) if (fat_p > 0.0 and rng.random() < fat_p) else rng.randrange(3)
+        p.skin = rng.randrange(4)
         p.hp = HP.get(role, 150.0)
         p.x, p.y, p.h = x, y, h
         p.mode, p.t, p.v = "guard", 0.0, 0.0
@@ -1499,7 +1515,7 @@ class Wanted:
             if getattr(p, "down_t", 0.0) > 0:
                 continue
             x, y = actors.door_point(b, 0.6, 1)
-            if self._walk(p, x, y, FOOT_SPEED.get(p.w_role, 5.5) * 1.15, dt) < 1.3:
+            if self._walk(p, x, y, foot_speed(max(1, self.level), p.w_role) * 1.05, dt) < 1.3:
                 done.append(p)
         for p in done:
             u.crew.remove(p)
@@ -1598,7 +1614,6 @@ class Wanted:
         screen = getattr(sim, "shoot_rect", None)
         half_screen = max(0.0, max(screen[2] - screen[0], screen[3] - screen[1]) * 0.5) if screen else 40.0
         chase_range = min(gun[3] * 0.55, half_screen)
-        sp = FOOT_SPEED.get(role, 5.5)
         pursuing = self.state == "pursuit" and not self.sight_t and not me.hidden
         car = me.car
         stopped = self._stopped(car)
@@ -1612,24 +1627,22 @@ class Wanted:
         armed = self._weapons_free(role)
         if p.w_st == "hold":
             p.w_path.clear()
-            self._walk(p, *p.w_post, sp, dt)
+            self._walk(p, *p.w_post, foot_speed(self.level, role), dt)
         elif pursuing:
             tx, ty = self._approach_door(p, car, door) if door and d < 14.0 else (me.x, me.y)
             if p.w_path and math.dist(p.w_path[0], (p.x, p.y)) < 0.6:
                 p.w_path.pop(0)
             if p.w_path:
                 tx, ty = p.w_path[0]
-            pace = 0.8 if armed and p.w_los and d < gun[3] else 1.0
-            if rush:
-                pace = 1.36 + 0.10 * self.level
-            self._walk(p, tx, ty, sp * pace, dt)
+            sp = foot_speed(self.level, role, rush=rush, armed_aim=armed and p.w_los and d < gun[3])
+            self._walk(p, tx, ty, sp, dt)
             if d > 3.0 and u.role != "block":
                 self._unstick(p, me, dt)
         else:
             p.w_path.clear()
             tx, ty = self.last_seen
             if math.hypot(tx - p.x, ty - p.y) > 6.0:
-                self._walk(p, tx, ty, sp * 0.8, dt)
+                self._walk(p, tx, ty, foot_speed(self.level, role, armed_aim=True), dt)
             else:
                 p.v = 0.0
                 p.h += dt * 0.7 * p.w_side
@@ -1638,9 +1651,11 @@ class Wanted:
             p.h = math.atan2(me.y - p.y, me.x - p.x)
             self._fire(p, me, gun, d)
         if pursuing and p.w_los and p.w_say <= 0 and d < 60.0:
-            p.w_say = self.rng.uniform(3.0, 6.0)
+            p.w_say = self.rng.uniform(3.0, 5.0 if self.level == 1 else 6.0)
             if role != "block" and self._weapons_free(role):
                 self._say("fire") if self.rng.random() < 0.5 else self._say("stop")
+            elif self.level == 1:
+                self._say("surrender")
             else:
                 self._say("stop")
         p.w_say -= dt

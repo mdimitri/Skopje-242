@@ -234,6 +234,58 @@ class WantedTests(unittest.TestCase):
                 self.w._update(0.01)
             self.assertEqual(crime.call_count, 2)
 
+    def test_level_speed_linear_and_level1_slow_walk(self):
+        for role in ("patrol", "van", "army", "block"):
+            for rush, armed in ((False, False), (True, False), (False, True)):
+                speeds = [wanted.foot_speed(lvl, role, rush=rush, armed_aim=armed) for lvl in range(1, 7)]
+                self.assertAlmostEqual(speeds[0], wanted.SLOW_WALK_SPEED, places=6)
+                expected6 = wanted.FOOT_SPEED[role] * (1.96 if rush else (0.8 if armed else 1.0))
+                self.assertAlmostEqual(speeds[-1], expected6, places=6)
+                diffs = [speeds[i + 1] - speeds[i] for i in range(5)]
+                for d in diffs:
+                    self.assertAlmostEqual(d, diffs[0], places=6)
+        self.w.set_level(1)
+        p = self.officer(8)
+        p.w_say = 0.0
+        self.sim.events.clear()
+        self.w._cop_tick(p.w_unit, p, 0.05, self.w._me())
+        self.assertAlmostEqual(p.v, wanted.SLOW_WALK_SPEED, places=5)
+        shouts = [d["text"] for k, d in self.sim.events if k == "shout"]
+        self.assertTrue(shouts and shouts[0] in wanted.SHOUT["surrender"])
+
+    def test_fat_cop_skins_by_level(self):
+        import characterart
+        self.w.set_level(1)
+        cops1 = [self.officer(10 + i) for i in range(12)]
+        self.assertTrue(all(p.shirt in characterart.FAT_COP_TONES for p in cops1))
+        self.w.set_level(6)
+        cops6 = [self.officer(10 + i) for i in range(12)]
+        self.assertTrue(all(p.shirt in (0, 1, 2) for p in cops6))
+        soldiers = [self.officer(10 + i, role="army") for i in range(6)]
+        self.assertTrue(all(p.shirt in (0, 1, 2) for p in soldiers))
+
+    def test_fat_cop_meshes_all_tiers(self):
+        import characterart
+        import heromesh
+        import numpy as np
+        import vehicles
+        base_arr, _ = characterart.mesh(vehicles.COP, 0, 12, 0, 3, with_normals=True)
+        base_verts = base_arr[0]
+        base_belly = base_verts[(base_verts[:, 1] > 0.65) & (base_verts[:, 1] < 1.05) & (np.abs(base_verts[:, 2]) < 0.15)]
+        for tone in characterart.FAT_COP_TONES:
+            for tier in (1, 2, 3):
+                arr, _ = characterart.mesh(vehicles.COP, tone, characterart.STROLL_BASE, 0, tier, with_normals=True)
+                v, uv, col, nrm = arr
+                self.assertTrue(np.isfinite(v).all() and np.isfinite(nrm).all())
+                self.assertEqual(len(v), len(uv))
+                self.assertEqual(len(v), len(col))
+                if tier == 3:
+                    idle_v = characterart.mesh(vehicles.COP, tone, 12, 0, 3, with_normals=True)[0][0]
+                    belly = idle_v[(idle_v[:, 1] > 0.65) & (idle_v[:, 1] < 1.05) & (np.abs(idle_v[:, 2]) < 0.15)]
+                    self.assertGreater(float(belly[:, 0].max()), float(base_belly[:, 0].max()) + 0.08)
+                    lf = heromesh.LiveFace("Pandur", 0, characterart.STROLL_BASE, 3, v)
+                    self.assertIsNotNone(lf)
+
 
 if __name__ == "__main__":
     unittest.main()

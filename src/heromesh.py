@@ -543,9 +543,66 @@ def _gesture(g, W, key, frame):
         g.arm(W, side, at, (.8 * sx, -1., -.25))
 
 
-def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None):
+@lru_cache(maxsize=None)
+def _fat_geom(key, tier, fat):
+    """Cached deformed (pos, nrm) for heavier/fat character skins (e.g. fat cop variants)."""
+    m = model(key, tier)
+    pos = m.pos.copy()
+    x, y, z = pos[:, 0], pos[:, 1], pos[:, 2]
+    w_torso = np.clip(m.weight[:, BONE_ID['torso']] + m.weight[:, BONE_ID['pelvis']], 0.0, 1.0)
+    w_legs = np.clip(
+        m.weight[:, BONE_ID['thigh1']] + m.weight[:, BONE_ID['thigh-1']]
+        + 0.45 * (m.weight[:, BONE_ID['calf1']] + m.weight[:, BONE_ID['calf-1']]),
+        0.0, 1.0,
+    )
+    w_core = np.clip(w_torso + w_legs, 0.0, 1.0)
+    w_arm_l = m.weight[:, BONE_ID['arm1']] + m.weight[:, BONE_ID['fore1']] + m.weight[:, BONE_ID['hand1']]
+    w_arm_r = m.weight[:, BONE_ID['arm-1']] + m.weight[:, BONE_ID['fore-1']] + m.weight[:, BONE_ID['hand-1']]
+
+    # Smooth continuous belly dome (centered at y=0.84), wider waist/hips/chest, no hip-seam pinch
+    belly_y = np.exp(-((y - 0.84) / 0.19) ** 2)
+    chest_y = np.exp(-((y - 1.05) / 0.14) ** 2)
+    hip_y = np.exp(-((y - 0.62) / 0.18) ** 2)
+    front = np.clip((z + 0.04) / 0.16, 0.0, 1.0)
+    back = np.clip((-z + 0.03) / 0.14, 0.0, 1.0)
+    dz_core = fat * (0.175 * belly_y * front + 0.042 * chest_y * front + 0.042 * hip_y * back) * w_core
+    dx_core = np.sign(x) * fat * (0.074 * belly_y + 0.038 * chest_y + 0.046 * hip_y) * np.clip(np.abs(x) / 0.10, 0.0, 1.0) * w_core
+    dy_belly = -fat * 0.012 * np.exp(-((y - 0.79) / 0.08) ** 2) * front * w_torso
+
+    # Smoothly thicken upper legs without creating a shelf at the hip crease
+    leg_y = np.exp(-((y - 0.44) / 0.18) ** 2) * w_legs
+    dz_leg = z * (0.14 * fat * leg_y)
+
+    # Shift arms slightly outward so hanging arms clear the wider waist cleanly
+    dx_arm = (w_arm_l - w_arm_r) * (0.052 * fat)
+
+    # Fuller neck / under-chin strictly below mouth line (keeps LiveFace exact)
+    neck_y = np.exp(-((y - 1.21) / 0.045) ** 2) * np.clip((1.27 - y) / 0.03, 0.0, 1.0)
+    w_neck = np.clip(m.weight[:, BONE_ID['head']] + m.weight[:, BONE_ID['torso']], 0.0, 1.0) * neck_y
+    dz_neck = fat * 0.028 * np.clip((z + 0.02) / 0.08, 0.0, 1.0) * w_neck
+    dx_neck = np.sign(x) * fat * 0.018 * np.clip(np.abs(x) / 0.05, 0.0, 1.0) * w_neck
+
+    pos[:, 0] += dx_core + dx_arm + dx_neck
+    pos[:, 1] += dy_belly
+    pos[:, 2] += dz_core + dz_leg + dz_neck
+
+    f = m.faces[False].reshape(-1, 3)
+    v0, v1, v2 = pos[f[:, 0]], pos[f[:, 1]], pos[f[:, 2]]
+    fn = np.cross(v1 - v0, v2 - v0)
+    nrm = np.zeros_like(pos)
+    for k in range(3):
+        np.add.at(nrm, f[:, k], fn)
+    lens = np.linalg.norm(nrm, axis=1, keepdims=True)
+    good = (lens[:, 0] > 1e-8) & ((w_core + w_neck) > 0.05)
+    out_nrm = m.nrm.copy()
+    out_nrm[good] = nrm[good] / lens[good]
+    return pos.astype(np.float32), out_nrm.astype(np.float32)
+
+
+def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None, fat=0.0):
     """Same result as characterart.mesh. tint: {material: colour shift} of a street role's variant."""
     m, g = model(key, tier), rig(key)
+    pos0, nrm0 = _fat_geom(key, tier, round(float(fat), 3)) if fat > 0.0 else (m.pos, m.nrm)
     pushing = key == 'Majka so Kolichka' and C.is_umbrella_frame(frame)        # the pram stays in the rain
     busy = busy or (0 if keeps_props(key, frame) or pushing else BUSY)
     W, held, planted = pose(key, bones, frame, scalar, busy, walk, run)
@@ -553,8 +610,8 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
     move = np.stack([W[b][1] - turn[i] @ g.J[b] for i, b in enumerate(BONES)])
     M = (m.weight @ np.concatenate((turn.reshape(-1, 9), move), axis=1).astype(np.float32))
     R = M[:, :9].reshape(-1, 3, 3)
-    p = np.einsum('nij,nj->ni', R, m.pos) + M[:, 9:]
-    n = np.einsum('nij,nj->ni', R, m.nrm)
+    p = np.einsum('nij,nj->ni', R, pos0) + M[:, 9:]
+    n = np.einsum('nij,nj->ni', R, nrm0)
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
     faces = m.faces[busy > 0]
     frame = actions.base_frame(frame) if actions.decode(frame) is not None else frame
@@ -580,6 +637,7 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
         rgb = rgb.copy()
         for name, shift in tint.items():
             rgb[m.of(name)] += shift
+        np.clip(rgb, 0, 255, out=rgb)
     rgba[:, :3] = np.clip(rgb * shade[:, None] + 8, 0, 255)
     right, elbow, left = game_space(np.stack((g.fist(W, '-1') if held is None else held, W['fore-1'][1], g.fist(W, '1'))))
     grip = (tuple(map(float, right)), math.atan2(right[0] - elbow[0], elbow[1] - right[1]), tuple(map(float, left)))

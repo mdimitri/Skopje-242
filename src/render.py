@@ -2164,12 +2164,14 @@ class Renderer:
                     frame, y = 12, 0.0                             # standing still: legs straight, arms down
                 else:
                     rain_run = bool(getattr(sim.peds, "raining", False)) and (p.pid % 10) >= 8 and p.mode == "walk"
-                    running = p.traffic_run or p.mode in ("flee", "brawl") or getattr(p, "vault_run", None) is not None or rain_run
+                    running = (p.traffic_run or p.mode in ("flee", "brawl")
+                               or getattr(p, "vault_run", None) is not None or rain_run
+                               or (p.mode == "guard" and p.v >= 4.8))
                     speed2 = p.vx * p.vx + p.vy * p.vy
                     slow = (not running) and (
                         (p.mode == "walk" and (speed2 < 2.9 or getattr(p, "roam_t", 0.0) > 0.0))
                         or (p.mode == "queue" and getattr(p, "bus_role", "stand") != "stand")
-                        or (p.mode in ("guard", "crew") and p.v < 1.5))
+                        or (p.mode in ("guard", "crew") and p.v < 2.0))
                     frame, y = self._gait(p.arch, p.anim, running, slow), 0.0
                 lean = 0.0
                 if p.pose == "spray":                              # fire fighter: arms out holding the nozzle
