@@ -34,6 +34,8 @@ Courtyard approaches start at gate aprons, building entrances, stalls and common
 
 The yard_garden and yard_street sheets add original tiles in pairs of 8×8 grids. Each row serves one family. The 16 families share one streamed material.
 
+src/yardart.py builds distinct prop meshes in local Bay coordinates. Its source is part of the courtyard cache signature.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

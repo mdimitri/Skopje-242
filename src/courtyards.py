@@ -2,6 +2,7 @@
 import hashlib
 import json
 import startcache
+import yardart
 import math
 import os
 from pathlib import Path
@@ -230,6 +231,10 @@ class Bay:
                 self.mesh.face((a[i], a[j], b[j], b[i]), tile, tuple(int(c*shade) for c in color))
 
     def bush(self, x, z, radius, height, tile):
+        style = self.mesh.palette[tile]//SOURCES
+        if tile in (4, 5) or style < 7:
+            yardart.plant(self, x, z, radius, height, tile, style)
+            return
         # Tapered crown with a darker skirt.
         crown = self.mesh.palette[tile]//SOURCES
         rings = []
@@ -244,7 +249,11 @@ class Bay:
         self.mesh.face([cap[3], cap[4], cap[5], cap[0]], tile)
 
     def gate(self, rng, paint):
-        style = rng.randrange(10)
+        style = rng.randrange(20)
+        if style < 10:
+            yardart.gate(self, style, paint)
+            return
+        style -= 10
         height = rng.uniform(.98, 1.22)
         panel = 6 if style % 2 else 7
         for x in (0, .9):
@@ -296,6 +305,9 @@ class Bay:
                 self.box(.15, .81, .61, .48, .04+j*.3, .34+j*.3, 6, lid=10 if kind == 'market' else 6)
 
     def bench(self, x, z, rng):
+        if rng.random() < .77:
+            yardart.seat(self, x, z, rng.randrange(10))
+            return
         length = rng.uniform(1.55, 2.15)
         style = rng.randrange(10)
         timber = style < 8
@@ -876,6 +888,7 @@ def build(w, key):
 def cached(w, key):
     if not hasattr(w, '_yard_signature'):
         digest = hashlib.sha256(Path(__file__).read_bytes())
+        digest.update(Path(yardart.__file__).read_bytes())
         digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
         digest.update(repr(getattr(w, 'stair_heights', {})).encode())
         if poi_path().exists():

@@ -84,6 +84,21 @@ def test_approaches():
     assert c.route(*mesh.exits[0][:2], np.array([20., 10.]), 1.2, barrier) is None
 
 
+def test_models():
+    for model, args in ((c.yardart.gate, ()), (c.yardart.seat, (0, 0)),
+                        (c.yardart.plant, (0, 0, .35, .76, 4))):
+        signatures = set()
+        for style in range(10):
+            mesh = c.Mesh()
+            bay = c.Bay(mesh, (0, 0), (1, 0))
+            extra = [(74, 79, 63)] if model == c.yardart.gate else []
+            model(bay, *args, style, *extra)
+            xyz = np.asarray(mesh.pos)
+            assert np.isfinite(xyz).all() and len(xyz) == len(mesh.uv) == len(mesh.col)
+            signatures.add(xyz.tobytes())
+        assert len(signatures) == 10
+
+
 def test_common():
     for kind in ('bench', 'loft', 'transformer', 'green', 'play', 'steps', 'dogs', 'hoop',
                  'planters', 'sand', 'laundry', 'pergola'):
@@ -98,6 +113,7 @@ def test_common():
 if __name__ == '__main__':
     test_perimeter()
     test_approaches()
+    test_models()
     test_common()
     test_finishes()
     test_layout()
