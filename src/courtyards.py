@@ -82,6 +82,7 @@ class Mesh:
     def __init__(self):
         self.pos, self.uv, self.col = [], [], []
         self.palette = list(range(16))
+        self.exits, self.parcels = [], []
 
     def sample(self, rng, slots):
         for slot in slots:
@@ -123,6 +124,7 @@ class Mesh:
                 if gate and j == 1:
                     bay = Bay(self, start+left*direction, direction)
                     bay.gate(rng, paint)
+                    self.exits.append((start+centre*direction, normals[k], .98))
                     continue
                 count = max(1, math.ceil((right-left)/2.4))
                 step = (right-left)/count
@@ -485,7 +487,7 @@ def tile_data(data):
     return np.frombuffer(zlib.decompress(data), 'B').reshape(600, 600)
 
 
-def street_cells(w, bounds):
+def street_cells(w, bounds, pavement=None):
     # Compress consecutive occupied half-metre cells into horizontal runs.
     x, z, X, Z = np.floor(np.array(bounds)*2).astype(int)
     for tx in range(x//600, X//600+1):
@@ -494,7 +496,10 @@ def street_cells(w, bounds):
             if not data:
                 continue
             a, b = max(x, tx*600), max(z, tz*600)
-            mask = tile_data(data)[b-tz*600:Z-tz*600+1, a-tx*600:X-tx*600+1] != 0
+            cells = tile_data(data)[b-tz*600:Z-tz*600+1, a-tx*600:X-tx*600+1]
+            mask = cells != 0
+            if pavement is not None:
+                mask &= ((cells > 10) & (cells < 30)) == pavement
             rows, edges = np.nonzero(np.diff(mask, axis=1, prepend=False, append=False))
             if len(rows):
                 yield from sh.box((edges[::2]+a)/2, (rows[::2]+b)/2,
@@ -506,10 +511,10 @@ def nearby(w, bounds):
     return [w.chunks.get((i, j), {}) for i in range(x, X+1) for j in range(z, Z+1)]
 
 
-def obstacles(w, i, shape, margin):
+def obstacles(w, i, shape, margin, paths=False):
     region = sh.box(*shape.bounds).buffer(margin)
     chunks = nearby(w, region.bounds)
-    blocked = list(street_cells(w, region.bounds))
+    blocked = list(street_cells(w, region.bounds, False if paths else None))
     if not hasattr(w, '_yard_stairs'):
         flights = [sh.LineString([p[:2] for p in stair['path'][:6]])
                    for stair in getattr(w, 'esc', {}).get('stairs', ())]
@@ -519,7 +524,7 @@ def obstacles(w, i, shape, margin):
     for j in sorted({j for c in chunks for j in c.get('b', [])} - {i}):
         if region.intersects(sh.box(*w.buildings[j]['bb'])):
             other = footprint(w, j)
-            blocked.append(other.buffer(4.2 if i is None else 1.1))
+            blocked.append(other.buffer(.1 if paths else (4.2 if i is None else 1.1)))
     if not hasattr(w, '_yard_parked'):
         w._yard_parked = sh.STRtree(sh.points(np.asarray([car[:2] for car in w.parked]).reshape(-1, 2)))
     if not hasattr(w, '_yard_lamps'):
@@ -532,7 +537,7 @@ def obstacles(w, i, shape, margin):
     x, z, X, Z = region.bounds
     for j in roads:
         r = w.roads[j]
-        if r.get('bridge') or r.get('tunnel'):
+        if r.get('bridge') or r.get('tunnel') or (paths and not r.get('drive')):
             continue
         pad = r['w']/2 + 1
         if not any(x-pad <= a <= X+pad and z-pad <= b <= Z+pad for a, b in r['pts']) and w.road_surface_tiles and not r.get('worn'):
@@ -577,7 +582,8 @@ def commons(w, key, mesh, homes):
         tower = homes[nearest][1]
         if distances[nearest] > (31 if tower else 22) or distances[nearest] < 5:
             continue
-        angle = rng.uniform(-.45, .45) + rng.randrange(4)*math.pi/2
+        axis = np.diff(np.asarray(shapes[nearest].minimum_rotated_rectangle.exterior.coords), axis=0)[0]
+        angle = math.atan2(axis[1], axis[0]) + rng.randrange(4)*math.pi/2
         u, v = math.cos(angle), math.sin(angle)
         for width, depth in ((10, 8), (6, 4.5), (4, 2.5)):
             large = width == 10
@@ -606,6 +612,9 @@ def commons(w, key, mesh, homes):
                     kind = rng.choice(('bench',)*9 + ('loft', 'transformer'))
                     small += 1
                 mesh.sample(rng, range(15))
+                mesh.parcels.append(parcel.buffer(-.04))
+                if kind not in ('loft', 'transformer'):
+                    mesh.exits.append((np.array(bay.point(width/2, 0, depth)[::2]), np.array([v, -u]), 1.35))
                 bay.common(kind, rng)
                 break
             else:
@@ -623,17 +632,29 @@ def perimeter(mesh, walk, blocked, depth, rng):
     core = outside.buffer(-.26, join_style=2).difference(blocked.buffer(.28, quad_segs=2))
     core = core.buffer(-.18, join_style=2).buffer(.18, join_style=2)
     inner = walk.buffer(.27, join_style=2)
+    first = len(mesh.exits)
     fence = rng.random() < .13
     for p in parts(core):
         if not p.intersects(walk):
             continue
-        line = sh.line_merge(p.exterior.difference(inner))
+        line = sh.line_merge(orient(p).exterior.difference(inner))
         for run in sh.get_parts(line):
             if run.length > .45:
                 mesh.border(run.simplify(.042), rng, fence)
     for p in parts(soil):
         if p.intersects(walk):
             mesh.paving(p, 3, .043)
+    aprons = []
+    for origin, normal, width in mesh.exits[first:]:
+        inward = sh.LineString([origin+normal*.38, origin-normal*(depth+1)])
+        for strip in parts(inward.buffer(width/2, cap_style=2).intersection(soil)):
+            if strip.distance(sh.Point(origin)) < .1:
+                aprons.append(strip)
+    if aprons:
+        steps = sh.union_all(aprons)
+        mesh.paving(steps, 0, .052)
+        soil = soil.difference(steps)
+    mesh.parcels.append(soil.buffer(-.08))
     return soil.buffer(-.49)
 
 
@@ -662,6 +683,7 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
                         path = entry.buffer(1.05, cap_style=2)
                         mesh.paving(path.difference(walk).difference(blocked))
                         reserved.append(path)
+                        mesh.exits.append((np.array(entry.coords[-1]), direction[::-1]*(1, -1), 2.1))
                     continue
                 awning = (shop or (not tower and step > 2 and rng.random() < .12))
                 if awning:
@@ -674,6 +696,7 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
                         if not blocked.intersects(lot) and not walk.intersects(lot):
                             mesh.sample(finishes, (6, 7, 8, 9, 10))
                             bay.stall(step, size, kind, rng)
+                            mesh.exits.append((np.array(bay.point(step/2, 0, size)[::2]), direction[::-1]*(1, -1), 1.65))
                             reserved.append(sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
                                                         ((0, -.2), (step, -.2), (step, 4), (0, 4))]))
                             break
@@ -699,9 +722,92 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
 
 
 
+def route(start, normal, end, width, blockers):
+    """Leave square to the facade and turn once, or take a short diagonal after the apron."""
+    delta = end-start
+    forward = delta @ normal
+    if forward < .15:
+        return
+    across = delta-forward*normal
+    corners = [start+forward*normal]
+    if across @ across < .36:
+        corners = []
+    else:
+        inset = min(1.6, forward*.5)
+        corners.extend((start+inset*normal, start+inset*normal+across))
+    for corner in [*corners, None]:
+        if corner is None and corners and forward < .65*np.linalg.norm(delta):
+            continue
+        coords = [start, end] if corner is None else [start, corner, end]
+        line = sh.LineString(coords)
+        strip = line.buffer(width/2, cap_style=2, join_style=3)
+        if not len(blockers.query(strip, predicate='intersects')):
+            return strip
+
+
+def approaches(w, mesh, shapes):
+    """Route to the finished pavement edge or a nearby path. Keep asphalt and median tops intact."""
+    if not mesh.exits:
+        return
+    starts = np.array([a for a, _, _ in mesh.exits])
+    bounds = sh.box(*sh.MultiPoint(starts).bounds).buffer(22)
+    targets = list(street_cells(w, bounds.bounds, pavement=True))
+    chunks = nearby(w, bounds.bounds)
+    for j in sorted({i for c in chunks for i, _ in c.get('r', [])}):
+        road = w.roads[j]
+        if road.get('walk') and not road.get('drive') and not road.get('bridge') and not road.get('tunnel'):
+            targets.append(sh.LineString(road['pts']).buffer(road['w']/2, quad_segs=2))
+    if not targets:
+        return
+    network = sh.STRtree(targets)
+    hard = obstacles(w, None, bounds, 0, paths=True)
+    barriers = sh.STRtree([*hard.geometries, *shapes, *mesh.parcels])
+    paths, squares = [], []
+    for start, normal, width in mesh.exits:
+        origin = sh.Point(start)
+        ids = network.query(origin, predicate='dwithin', distance=20)
+        if not len(ids):
+            continue
+        nearest = sh.shortest_line(origin, network.geometries[ids])
+        ends = sh.get_coordinates(nearest)[1::2]
+        delta = ends-start
+        side = np.abs(delta @ np.array([normal[1], -normal[0]]))
+        score = np.linalg.norm(delta, axis=1)+side*.45
+        score[delta @ normal < .15] = np.inf
+        for ix in np.argsort(score, kind='stable')[:12]:
+            if not np.isfinite(score[ix]):
+                break
+            strip = route(start, normal, ends[ix], width, barriers)
+            if strip is None:
+                continue
+            paths.append(strip)
+            # Paved landings flare toward the pedestrian network between facing blocks.
+            mid = (start+ends[ix])/2
+            if score[ix] > 4 and len(shapes) > 1 and (sh.distance(sh.Point(mid), shapes) < 20).sum() >= 2:
+                tangent = np.array([normal[1], -normal[0]])
+                for half in (4.5, 3.2, 2.1):
+                    centre = start+normal*min(half+.6, (ends[ix]-start) @ normal/2)
+                    square = sh.Polygon([centre+half*(a*tangent+.72*b*normal)
+                                         for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))])
+                    if not len(barriers.query(square, predicate='intersects')):
+                        squares.append(square)
+                        break
+            break
+    if not paths:
+        return
+    paving = sh.union_all(paths+squares)
+    # Trim the joints exactly, including where a buffered bend grazes another walk.
+    hits = network.query(paving, predicate='intersects')
+    paving = paving.difference(sh.union_all(network.geometries[hits]))
+    mesh.paving(paving, 0, .051)
+    for p in parts(sh.union_all(squares).intersection(paving)):
+        mesh.paving(p.buffer(-.32, join_style=2), 12, .06)
+
+
+
 def build(w, key):
     mesh = Mesh()
-    homes = []
+    homes, shapes = [], []
     for i in w.chunks[key]['b']:
         b = w.buildings[i]
         x, z, X, Z = b['bb']
@@ -727,8 +833,10 @@ def build(w, key):
         tower = b['h'] > 35
         if b['h'] >= 12 and b['area'] >= 220:
             homes.append((shape, tower))
+        shapes.append(shape)
         frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes)
     commons(w, key, mesh, homes)
+    approaches(w, mesh, shapes)
     return mesh.arrays(w)
 
 

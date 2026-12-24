@@ -30,6 +30,8 @@ The continuous garden band is clipped before tracing parapets and hedges with sh
 
 Each atlas swatch has ten UV and colour finishes. Bay and Mesh generate matching shrub crowns, slats, gates and canopy profiles while preserving connected border joints.
 
+Courtyard approaches start at gate aprons, building entrances, stalls and common spaces. They target pedestrian ribbons or raised sidewalk cells and widen into aligned paved landings where two blocks share clear ground. This visual layer leaves the road and traffic graph intact.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

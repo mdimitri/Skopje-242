@@ -67,6 +67,21 @@ def test_finishes():
     assert len(finishes) == 640
 
 
+def test_approaches():
+    cells = np.zeros((600, 600), 'B')
+    cells[:, 40:44] = 21
+    cells[:, 44:] = 6
+    world = SimpleNamespace(chunk=120, chunks={}, parked=[], road_surface_tiles={(0, 0): zlib.compress(cells)})
+    mesh = c.Mesh()
+    mesh.exits = [(np.array([8., 10.]), np.array([1., 0.]), 1.2)]
+    c.approaches(world, mesh, [sh.box(0, 5, 7, 15), sh.box(9, 17, 18, 19)])
+    p = np.array(mesh.pos)
+    assert np.isclose(p[:, 0].max(), 20) and np.ptp(p[:, 2]) > 4
+    assert np.isclose(p[:, 1], .06).any()
+    barrier = sh.STRtree([sh.box(12, 0, 15, 20)])
+    assert c.route(*mesh.exits[0][:2], np.array([20., 10.]), 1.2, barrier) is None
+
+
 def test_common():
     for kind in ('bench', 'loft', 'transformer', 'green', 'play', 'steps', 'dogs', 'hoop',
                  'planters', 'sand', 'laundry', 'pergola'):
@@ -80,6 +95,7 @@ def test_common():
 
 if __name__ == '__main__':
     test_perimeter()
+    test_approaches()
     test_common()
     test_finishes()
     test_layout()
