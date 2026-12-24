@@ -86,8 +86,19 @@ def _current_entries(text):
                  if depth == 2 and title == "Тековно ажурирање"), [])
 
 
+def _active_entries(text):
+    entries = []
+    in_active = False
+    for depth, title, items in _sections(text):
+        if depth == 2:
+            in_active = title != "Тековно ажурирање" and not title.startswith("Архива")
+        if in_active:
+            entries.extend(items)
+    return entries
+
+
 def release_info(sha, installed_sha=""):
-    """(newest version, added current-update notes or None if unavailable, grouped history)."""
+    """(newest version, added update notes or None if unavailable, grouped history)."""
     ver = (_raw(sha, "src/version.txt") or "").strip()
     remote_text = _raw(sha, "src/changelog_mk.txt")
     try:
@@ -97,9 +108,21 @@ def release_info(sha, installed_sha=""):
         local_text = ""
     base_text = _raw(installed_sha, "src/changelog_mk.txt") if len(installed_sha) == 40 else local_text
     display_text = remote_text if remote_text is not None else local_text
-    current = _current_entries(remote_text) if remote_text is not None else []
-    previous = set(_current_entries(base_text)) if base_text is not None else set()
-    notes = None if remote_text is None or base_text is None else [e for e in current if e not in previous]
+    if remote_text is None:
+        notes = None
+    else:
+        current = _current_entries(remote_text)
+        if base_text is None:
+            notes = list(current) or None
+        else:
+            seen = set(_current_entries(base_text)) | set(_active_entries(base_text))
+            notes = []
+            for entry in (*current, *_active_entries(remote_text)):
+                if entry not in seen:
+                    seen.add(entry)
+                    notes.append(entry)
+            if not notes:
+                notes = list(current)
     history = [(depth, title, entries) for depth, title, entries in _sections(display_text)
                if not (depth == 2 and title == "Тековно ажурирање")]
     return ver[:8], notes, history
