@@ -62,7 +62,8 @@ FINISHES = (
 
 # Page zero preserves the four original 4x4 sheets. Each following pair
 # contributes eight new images for each material family.
-SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'), ('garden3', 'street3'))
+SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'), ('garden3', 'street3'),
+          ('garden4', 'street4'))
 COLS = min(4, 1+2*len(SHEETS))
 ROWS = math.ceil((1+2*len(SHEETS))/COLS)
 SOURCES = 64+128*len(SHEETS)

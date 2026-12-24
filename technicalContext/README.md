@@ -40,6 +40,8 @@ yardart.awning, roof and display construct shopfronts and roof profiles. The sam
 
 WALLS and HEDGES are swept along the border mitres. Courtyard polygons with alpha 254 use metre-scale atlas tiling in the object shader. Mesh props retain authored UVs.
 
+The five additional page pairs provide 640 newly generated source tiles. The source test hashes each sampled tile independently of tint and crop.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

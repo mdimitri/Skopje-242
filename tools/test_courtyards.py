@@ -57,6 +57,18 @@ def test_perimeter():
     assert len(lines) == 1 and not lines[0].is_ring and lines[0].distance(entry) > .21
 
 
+def test_sources():
+    import hashlib
+    atlas = c.atlas(Path(__file__).resolve().parents[1]/'assets'/'textures')
+    seen = set()
+    for i in range(c.SOURCES):
+        u, v = np.mean(c.quad_uv(i), axis=0)
+        x, y = int(u*atlas.shape[1])//128*128, int(v*atlas.shape[0])//128*128
+        tile = atlas[y+8:y+120,x+8:x+120]
+        seen.add(hashlib.sha256(tile.tobytes()).digest())
+    assert len(seen) == c.SOURCES and c.SOURCES >= 704
+
+
 def test_finishes():
     finishes = set()
     for material in range(c.SOURCES*10):
@@ -129,6 +141,7 @@ if __name__ == '__main__':
     test_models()
     test_fronts()
     test_common()
+    test_sources()
     test_finishes()
     test_layout()
     print('Courtyard layout OK')
