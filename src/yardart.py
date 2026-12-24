@@ -501,3 +501,156 @@ def activity(b, style, dogs, colors):
                 b.box(u,z,.96,.1,.46,.88,15,a)
         b.box(x+.69,3.06,.7,.84,.88,1.45,15,d)
         lathe(b,x+1.08,3.5,[(.13,1.45),(.19,1.83)],15,c)
+
+
+def hoop_frame(b, style):
+    iron = (66, 75, 72)
+    def tube(a, end, size=.13):
+        bar(b,a,end,size,15,iron)
+    head = (5,3.35,1.39)
+    if style == 0:  # hockey stick
+        tube((5,0,.51),(5,2.38,.51),.18)
+        tube((5,2.38,.51),head,.18)
+    elif style == 1:  # twin cantilevers
+        for x in (4.39,5.61):
+            tube((x,0,.65),(x,3.5,.65))
+            tube((x,3.36,.65),(x,3.36,1.38))
+    elif style == 2:  # splayed tripod
+        for foot in ((4.31,0,1.1),(5.69,0,1.1),(5,0,.18)):
+            tube(foot,head)
+    elif style == 3:  # forked support
+        tube((5,0,.56),(5,2.72,.56),.21)
+        for x in (4.3,5.7):
+            tube((5,2.67,.56),(x,3.5,1.39))
+    elif style == 4:  # weighted portable frame
+        b.box(4.44,.15,1.12,.96,.04,.32,7)
+        tube((5,.25,.26),head)
+        tube((5,.28,1.03),(5,1.78,.82))
+    elif style == 5:  # attached to backstop wall
+        b.box(3.12,.25,3.76,.26,0,3.85,1)
+        for x in (4.44,5.56):
+            tube((x,3.44,.5),(x,3.44,1.37))
+    elif style == 6:  # goal frame
+        for x in (3.5,6.5):
+            tube((x,0,.9),(x,2.2,.9))
+            tube((x,2.2,.9),head)
+        tube((3.5,2.2,.9),(6.5,2.2,.9))
+    elif style == 7:  # overhead suspension
+        for x in (3.91,6.09):
+            tube((x,0,.75),(x,4.34,.75))
+        tube((3.91,4.34,.75),(6.09,4.34,.75))
+        for x in (4.59,5.41):
+            tube((x,4.34,.75),(x,3.84,1.4))
+    elif style == 8:  # stepped concrete pier
+        b.box(4.68,.22,.64,.76,0,.94,1)
+        b.box(4.79,.44,.42,.49,.94,3.65,0)
+        b.box(4.79,.9,.42,.5,3.12,3.61,1)
+    else:
+        for x in (4.6,5.4):
+            tube((x,0,.56),(x,3.51,.56))
+            tube((x,3.51,.56),(x,3.51,1.4))
+        for j in range(5):
+            tube((4.6,.68*j,.56),(5.4,.68*(j+1),.56),.06)
+            tube((5.4,.68*j,.56),(4.6,.68*(j+1),.56),.06)
+
+
+# Layouts use 5 x 5 cells. Digits are seat levels, or contiguous raised
+# beds when the plan is used for flowers and boxwood.
+PLANS = (
+    ('33333','22222','11111','00000','00000'),
+    ('33033','22022','11011','00000','00000'),
+    ('03330','32223','21112','10001','00000'),
+    ('30003','32023','21012','10001','00000'),
+    ('33300','22200','11100','00022','00011'),
+    ('03330','02120','01010','00000','00000'),
+    ('30000','32000','32100','32110','32221'),
+    ('00100','01210','12321','01210','00100'),
+    ('22200','11100','00000','00111','00222'),
+    ('03030','12121','01010','00000','10101'),
+)
+
+
+def landscape(b, style, garden):
+    for j,row in enumerate(PLANS[style]):
+        for i,cell in enumerate(row):
+            if cell == '0':
+                continue
+            x, z = 1.25+i*1.5, 1.38+j*.96
+            if garden:
+                b.box(x,z,1.48,.93,0,.27,b.mesh.amenity(6),lid=3)
+                plant(b,x+.73,z+.46,.43,.72+int(cell)*.21,4+int(cell)%2,(style+int(cell))%5)
+            else:
+                h = .07+.37*int(cell)
+                b.box(x,z,1.49,.95,0,h,1,lid=0)
+                b.box(x+.06,z+.29,1.37,.54,h,h+.044,6)
+
+
+def sandbox(b, style):
+    # Contiguous cells share a sand surface. Rim boards only on outside edges.
+    plan = (('1111','1111','1111'),('0110','1111','0110'),('1111','1100','1100'),
+            ('1001','1111','1001'),('1110','0111','0011'),('1100','1111','0011'),
+            ('1111','0110','0110'),('1101','1111','1101'),('1111','1001','1111'),
+            ('1010','1111','0101'))[style]
+    for j,row in enumerate(plan):
+        for i,cell in enumerate(row):
+            if cell == '0':
+                continue
+            x, z = 1+i, .43+j*.84
+            b.box(x,z,1,.84,.05,.18,45)
+            for u,v in ((0,-1),(0,1),(-1,0),(1,0)):
+                if 0 <= i+u < 4 and 0 <= j+v < 3 and plan[j+v][i+u] == '1':
+                    continue
+                b.box(x+.89*(u==1),z+.73*(v==1),.11 if u else 1,.11 if v else .84,0,.32,6)
+            if (i+j)%3 == 1:
+                lathe(b,x+.5,z+.45,[(.087,.18),(.126,.38)],15,(202, 92, 48),6)
+
+
+def laundry(b, style, iron):
+    # Freestanding clothes horses and anchored yard lines.
+    def rail(a, end, size=.048):
+        bar(b,a,end,size,15,iron)
+    if style < 3:
+        for x in (1.24,4.72):
+            for d in (.43,1.86):
+                rail((x,0,d),(x,1.38,2.29-d if style == 0 else d))
+            rail((x,1.38,.43),(x,1.38,1.86))
+            if style == 1:
+                rail((x,0,.43),(x,1.38,1.86))
+            if style == 2:
+                for z in (.43,1.86):
+                    rail((x,1.38,z),(x+(-.46 if x<3 else .46),1.69,z))
+        lines = [(1.24,4.72,d,1.38) for d in (.43,1.12,1.86)]
+    elif style in (3,4):
+        # Radial drying racks with four or six arms.
+        n = 4 if style == 3 else 6
+        rail((3,0,1.5),(3,2.21,1.5),.09)
+        points = [(3+1.36*math.cos(i*math.tau/n),1.85,1.5+1.36*math.sin(i*math.tau/n)) for i in range(n)]
+        for i,q in enumerate(points):
+            rail((3,1.35,1.5),q)
+            rail((3,2.21,1.5),q,.018)
+            rail(points[i-1],q,.02)
+            front = [b.point(*points[i-1]),b.point(*q),b.point(q[0],.95,q[2]),
+                     b.point(points[i-1][0],.95,points[i-1][2])]
+            b.mesh.face(front,b.mesh.amenity(0))
+            b.mesh.face(front[::-1],b.mesh.amenity(0))
+        return
+    else:
+        for x in (.7,5.3):
+            if style in (5,7):
+                rail((x,0,1.16),(x,2.1,1.16),.09)
+            else:
+                for z in (.42,1.9):
+                    rail((x,0,z),(x,2.1,1.16 if style == 6 else z),.074)
+            rail((x,2.1,.42),(x,2.1,1.9))
+            if style == 7:
+                for z in (.42,1.9):
+                    rail((x,1.41,1.16),(x,2.1,z))
+            if style == 9:
+                for h in (.53,1.02,1.51):
+                    rail((x,h,.42),(x,h,1.9))
+        lines = [(.7,5.3,d,2.1) for d in (.42,1.9)]
+    for a,end,z,h in lines:
+        rail((a,h,z),(end,h,z),.02)
+        for j in range(5):
+            w = (end-a)/5
+            b.box(a+.06+w*j,z,w-.13,.018,h-(.62 if j%2 else .89),h,b.mesh.amenity(0) if j%2 else 11)

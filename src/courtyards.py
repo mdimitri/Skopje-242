@@ -369,8 +369,7 @@ class Bay:
         for x in (3.18, 6.76):
             self.box(x,.45,.06,4.6,.083,.083,15,(230,224,193))
         self.box(3.18,5,3.64,.06,.083,.083,15,(230,224,193))
-        self.box(4.91, .55, .18, .18, 0, 3.56, 15, iron)
-        self.box(4.93, .66, .14, .75, 3.24, 3.39, 15, iron)
+        yardart.hoop_frame(self, rng.randrange(10))
         self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, 15, rng.choice(((229, 222, 200), (185, 202, 205))))
         for x in (4.68, 5.28):
             self.box(x, 1.46, .04, .02, 3.04, 3.54, 15, iron)
@@ -407,16 +406,7 @@ class Bay:
             self.box(j*2, 3.2, 2, 1.3, .043, .043, 0)
         iron = rng.choice(((48, 71, 61), (101, 57, 48), (62, 94, 117)))
         if kind == 'laundry':
-            for x in (.6, 5.3):
-                self.box(x, 1, .075, .075, 0, 2.22, 15, iron)
-                self.box(x, .57, .08, 1, 2.15, 2.22, 15, iron)
-            for z in (.64, 1.48):
-                self.box(.62, z, 4.72, .014, 2.15, 2.17, 15, iron)
-                for j in range(6):
-                    if rng.random() < .72:
-                        tint = rng.choice(((221, 218, 198), (136, 166, 189), (190, 107, 86), (235, 203, 141)))
-                        self.box(.84+.71*j, z, rng.uniform(.38, .68), .018, rng.uniform(.94, 1.7),
-                                 2.16, rng.choice((15, self.mesh.amenity(0), 11)), tint)
+            yardart.laundry(self, rng.randrange(10), iron)
         elif kind == 'pergola':
             for x in (1, 4.8):
                 for z in (.27, 2.87):
@@ -431,14 +421,7 @@ class Bay:
             self.box(2.21, 1.64, 1.45, .76, .71, .8, 6)
             self.box(2.81, 1.9, .26, .26, 0, .73, 1)
         elif kind == 'sand':
-            self.box(1.16, .6, 3.65, 2.2, .06, .16, 45)
-            for z in (.45, 2.8):
-                self.box(1, z, 4, .16, .02, .29, 6)
-            for x in (1, 4.8):
-                self.box(x, .6, .2, 2.2, .02, .29, 6)
-            for _ in range(4):
-                self.box(rng.uniform(1.3, 4.4), rng.uniform(.76, 2.4), .19, .19, .16, .33,
-                         15, rng.choice(((228, 172, 37), (182, 63, 53), (68, 128, 172))))
+            yardart.sandbox(self, rng.randrange(10))
         else:
             self.bench(1.96, 1.38, rng)
             for x in (.9, 4.96):
@@ -476,8 +459,7 @@ class Bay:
         elif kind == 'play':
             self.playground(rng)
         elif kind == 'steps':
-            for j in range(rng.randint(2, 4)):
-                self.box(1+j*.35, 1+j*.84, 8-j*.7, .85, 0, 1.42-.37*j, 1, lid=0)
+            yardart.landscape(self, rng.randrange(10), False)
         elif kind == 'dogs':
             for x, z, u, v, length in ((1,1,1,0,8), (9,1,0,-1,6), (1,1,0,-1,6),
                                        (1,7,1,0,3.3), (5.7,7,1,0,3.3)):
@@ -492,11 +474,7 @@ class Bay:
             for j in range(2):
                 self.slope(4.6, 2.25+j*1.6, .84, 1.6, .1+j, 1.1-j, 6, (255,)*3)
         else:
-            for x in (2.65, 7.27):
-                for j in range(5):
-                    self.bush(x+rng.uniform(-.18, .18), 2.45+j*.76, rng.uniform(.31, .49),
-                              rng.uniform(.36, 1.12), rng.choice((2, 2, 4, 5)))
-            self.bench(3.85, 2.45, rng)
+            yardart.landscape(self, rng.randrange(10), True)
         if kind != 'hoop':
             self.bench(rng.choice((1.65, 6.1)), .24, rng)
 

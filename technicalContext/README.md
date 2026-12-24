@@ -44,6 +44,8 @@ The five additional page pairs provide 640 newly generated source tiles. The sou
 
 The last atlas page provides eight dedicated amenity rows for laundry, courts, benches, play, dogs, lofts, planters and electrical huts. Test sources cover 768 individual tiles.
 
+Hoop supports, tiered seating, garden layouts, sandboxes and drying frames use ten constructed layouts per family.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

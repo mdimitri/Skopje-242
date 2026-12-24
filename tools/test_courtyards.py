@@ -113,7 +113,9 @@ def test_models():
 
 def test_fronts():
     colors = ((215, 54, 51), (75, 120, 157), (221, 175, 51))
-    for model, args in ((c.yardart.activity, (False, colors)), (c.yardart.activity, (True, colors)),
+    for model, args in ((c.yardart.hoop_frame, ()), (c.yardart.sandbox, ()),
+                        (c.yardart.landscape, (False,)), (c.yardart.landscape, (True,)),
+                        (c.yardart.laundry, ((60, 75, 64),)), (c.yardart.activity, (False, colors)), (c.yardart.activity, (True, colors)),
                         (c.yardart.railing, (2.1, (74, 79, 63))), (c.yardart.awning, (3, 1, (255,)*3)), (c.yardart.display, (3, 'market')),
                         (c.yardart.roof, (0, 0, 3, 2, 2.4, 6))):
         signatures = set()
