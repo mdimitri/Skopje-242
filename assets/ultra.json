@@ -4465,12 +4465,12 @@
       "size": 240350
     },
     "osm_618009929_Millennium_Cross": {
-      "bytes": 837792,
-      "glb": "97e34db91d35fb94f156eb873d75a77ade271b9811dd506743249d2a496f49a6",
-      "manifest": "5b8e179e943fba61e8b194a08af5ad80a1b0ac759f33a9c9d55ddb6ddffb8579",
-      "metadata": 4012,
-      "sha256": "4e1ed652f21c5cbef356ce0ab0379ad304094c2397bb0423d9697b4aa5ca2fc4",
-      "size": 105117
+      "bytes": 2239236,
+      "glb": "35895112284a2da2f369cf8474195c488225a02badda3650b857fc46d583dcbf",
+      "manifest": "281880259363083a1b9c89fbaab12cca47da70c8e79c4aab89c5865b4a442f71",
+      "metadata": 4017,
+      "sha256": "96d7a9837982031da892d4401fe95f5a743980662f7b283b26bdee1d04ef2db1",
+      "size": 228035
     },
     "osm_638016422_House_638016422": {
       "bytes": 208812,
@@ -5241,5 +5241,5 @@
       "size": 420213
     }
   },
-  "commit": "b926cd21151f7953c413ccd7cabeb7e5bdd8caed"
+  "commit": "a39c8246c0b57d07fedad583d297a1ddbafb8512"
 }

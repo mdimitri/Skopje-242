@@ -204,6 +204,67 @@ class Night:
         sy = hsh - (dx * ux + dy * uy + dz * uz) * inv_z
         return sx, sy, zc
 
+    def draw_aviation_beacons(self, cam, t, dark):
+        """Blinking ICAO red airspace obstruction hazard lights on AEK Tower and Millennium Cross at night."""
+        if dark <= 0.06 or not getattr(self.w, "hilly", False) or (self.w.hx, self.w.hy) != (6000, 4000):
+            return
+        if not hasattr(self, "_cam_basis"):
+            return
+        beacons = getattr(self, "_vodno_beacons", None)
+        if beacons is None:
+            gy_aek = self.w.ground_y(-2511.6, 3514.1)
+            gy_cross = self.w.ground_y(-2779.6, 3569.4)
+            # (x, y_world, z, phase_rad, size_scale)
+            beacons = self._vodno_beacons = (
+                # AEK Tower: top broadcast spire, upper equipment collar, and 360-deg observation ring
+                (-2511.6, gy_aek + 155.2, 3514.1, 0.0, 1.35),
+                (-2511.6 + 4.3, gy_aek + 111.5, 3514.1, 0.0, 0.85),
+                (-2511.6 - 4.3, gy_aek + 111.5, 3514.1, 0.0, 0.85),
+                (-2511.6 + 9.5, gy_aek + 87.4, 3514.1, 0.4, 0.78),
+                (-2511.6 - 9.5, gy_aek + 87.4, 3514.1, 0.4, 0.78),
+                # Millennium Cross: crown peak and both horizontal arm tips
+                (-2779.6, gy_cross + 70.3, 3569.4, 1.9, 1.25),
+                (-2779.6 + 20.6, gy_cross + 49.4, 3569.4, 1.9, 0.90),
+                (-2779.6 - 20.6, gy_cross + 49.4, 3569.4, 1.9, 0.90),
+            )
+        px, py, pz = self._cp
+        sw, sh = self._sw, self._sh
+        k_dark = min(1.0, (dark - 0.06) / 0.35)
+        self._glow_q = []
+        for bx, by, bz, phase, sc in beacons:
+            pr = self._proj(bx, by, bz)
+            if pr is None:
+                continue
+            sx, sy, zc = pr
+            if not (-48.0 < sx < sw + 48.0 and -48.0 < sy < sh + 48.0):
+                continue
+            pulse = max(0.0, math.sin(t * 4.1 + phase)) ** 4.0
+            intensity = (0.14 + 0.86 * pulse) * k_dark
+            dx, dy, dz = bx - px, by - py, bz - pz
+            d = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+            inv_d = min(2.2, d * 0.06) / d
+            ox, oy, oz = bx - dx * inv_d, by - dy * inv_d, bz - dz * inv_d
+            r_halo = max(1.8 * sc, zc * 0.0052 * sc) * (0.75 + 0.55 * pulse)
+            a_halo = int(min(255, 225 * intensity))
+            if a_halo > 2:
+                self._glow_q.append((ox, oy, oz, r_halo, 255, 22, 16, a_halo))
+            if pulse > 0.25:
+                r_core = r_halo * 0.38
+                a_core = int(min(255, 240 * pulse * k_dark))
+                self._glow_q.append((ox, oy, oz, r_core, 255, 210, 195, a_core))
+        if self._glow_q:
+            rl.begin_mode_3d(cam)
+            try:
+                rl.rl_disable_backface_culling()
+                rl.rl_enable_depth_test()
+                rl.rl_disable_depth_mask()
+                rl.begin_blend_mode(rl.BLEND_ADDITIVE)
+                self._flush_glows()
+                rl.end_blend_mode()
+            finally:
+                rl.rl_enable_depth_mask()
+                rl.end_mode_3d()
+
     def _glow(self, cam, x, z, y, rad_px, col, a, base_gy=None, vehicle_glow=False):
         gy = y + (base_gy if base_gy is not None else self.w.ground_y(x, z))
         pr = self._proj(x, gy, z)

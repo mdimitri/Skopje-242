@@ -3445,6 +3445,8 @@ def main():
             if lod and not indoor_:
                 night.footprints = getattr(renderer, "footprints", ())
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)
+                if sim.clock.dark > 0.06:
+                    guard.run("beacons", night.draw_aviation_beacons, cam, t_game, sim.clock.dark)
             if particles.p:
                 guard.run("particles", particles.draw, cam)
             if not indoor_:
