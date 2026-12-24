@@ -35,6 +35,39 @@ def section(asset):
     return shell.buffer(.12, join_style=2).buffer(-.12, join_style=2).simplify(.12)
 
 
+def canopy_entries(asset, shape):
+    """Project isolated door hoods, rejecting balcony stacks and narrow sills."""
+    path, (offset, count), _, _, dx, dz = asset
+    t = np.memmap(path, 'f', 'r', offset=offset, shape=(count//3, 3, 3))
+    y = t[:, :, 1]
+    ids = (y[:, 0] > 2.12) & (y[:, 0] < 8) & (np.ptp(y, axis=1) < .16)
+    xy = t[ids][:, :, [0, 2]]
+    u, v = xy[:, 1]-xy[:, 0], xy[:, 2]-xy[:, 0]
+    wide = np.abs(u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]) > 1.35
+    panels = sh.polygons(xy[wide]+(dx,dz))
+    levels = y[ids, 0][wide]
+    upper = sh.union_all(panels[levels > 4.1])
+    for hood in parts(sh.union_all(panels[levels < 3.18])):
+        if not 1.7 < hood.area < 15 or not hood.dwithin(shape.boundary, .25):
+            continue
+        if hood.intersection(upper).area > hood.area*.45:
+            continue
+        edges = np.asarray(hood.minimum_rotated_rectangle.exterior.coords)
+        axes = np.diff(edges, axis=0)[:2]
+        lengths = np.linalg.norm(axes, axis=1)
+        if lengths.min() < .72 or not 1.55 <= lengths.max() <= 5.4:
+            continue
+        normal = axes[lengths.argmin()]/lengths.min()
+        centre = np.asarray(hood.centroid.coords[0])
+        probe = normal*(lengths.min()/2+.36)
+        if shape.contains(sh.Point(centre+probe)):
+            normal = -normal
+        if shape.contains(sh.Point(centre+normal*(lengths.min()/2+.36))):
+            continue
+        yield centre, normal, min(2.6, lengths.max()-.12)
+
+
+
 def footprint(w, i):
     b = w.buildings[i]
     asset = getattr(w, 'ultra_roofs', {}).get(i)
@@ -64,8 +97,7 @@ FINISHES = (
 # contributes eight new images for each material family.
 SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'), ('garden3', 'street3'),
           ('garden4', 'street4'))
-COLS = min(4, 1+2*len(SHEETS))
-ROWS = math.ceil((1+2*len(SHEETS))/COLS)
+COLS, ROWS = 4, 3
 AMENITIES = 64+128*len(SHEETS)
 SOURCES = AMENITIES+64
 
@@ -109,12 +141,10 @@ def quad_uv(material):
             ((.06,.94), (.94,.94), (.94,.06), (.06,.94), (.94,.06), (.06,.06))]
 
 
-
 @lru_cache(4096)
 def pigment(material, color):
     tint = FINISHES[material//SOURCES][3]
     return (*(a*b//255 for a, b in zip(color, tint)), 255)
-
 
 
 class Mesh:
@@ -479,7 +509,6 @@ class Bay:
             self.bench(rng.choice((1.65, 6.1)), .24, rng)
 
 
-
 def poi_path():
     folder = Path(os.environ.get('SK242_OSM_DIR') or Path(__file__).resolve().parents[1]/'data'/'osm')
     return folder/'map_pois.json'
@@ -508,7 +537,6 @@ def frontage(shape):
         j = min(nearby, key=lambda ix: (shape.distance(points.geometries[ix]), ix))
         return points.geometries[j], kinds[j]
     return None, None
-
 
 
 @lru_cache(16)
@@ -687,9 +715,18 @@ def perimeter(mesh, walk, blocked, depth, rng):
     return soil.buffer(-.49)
 
 
-def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes):
+def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries):
     depth = rng.uniform(.98, 1.65) if tower else rng.uniform(2.15, 2.85)
     reserved = []
+    for centre, normal, width in entries:
+        end = centre+normal*(depth+2.35)
+        strip = sh.LineString([centre, end]).buffer(width/2, cap_style=2)
+        reserved.append(strip)
+        for part in parts(strip.difference(walk).difference(blocked)):
+            if part.dwithin(walk, .01):
+                mesh.paving(part, 0, .049)
+                if part.dwithin(sh.Point(end), .01):
+                    mesh.exits.append((end, normal, width))
     beds = []
     for p in parts(walk):
         ring = np.asarray(orient(p).exterior.coords)
@@ -704,8 +741,10 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
             for j in range(n):
                 bay = Bay(mesh, ring[k]+j*step*direction, direction)
                 middle = sh.Point(bay.point(step/2, 0, -1)[::2])
+                if any(middle.distance(sh.Point(centre)) < width/2+step/2 for centre, _, width in entries):
+                    continue
                 shop = kind and storefront.distance(middle) < 7 and step >= 1.8
-                if k == lengths.argmax() and j == n//2:
+                if not entries and k == lengths.argmax() and j == n//2:
                     # Fallback for blocks with no mapped entrance on their main frontage.
                     entry = sh.LineString([bay.point(step/2, 0, t)[::2] for t in (-.4, depth+1)])
                     if not blocked.intersects(entry):
@@ -750,7 +789,6 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
                 bay.bush(x, z, min(.43, width/(2*count)), rng.uniform(.39, .92), tile)
 
 
-
 def route(start, normal, end, width, blockers):
     """Leave square to the facade and turn once, or take a short diagonal after the apron."""
     delta = end-start
@@ -774,6 +812,46 @@ def route(start, normal, end, width, blockers):
             return strip
 
 
+# Outlines in facade-aligned coordinates. Each keeps its central crossing open.
+PLAZAS = (
+    ((-1,-.72),(1,-.72),(1,.72),(-1,.72)),
+    ((-.66,-.8),(.66,-.8),(1,-.46),(1,.46),(.66,.8),(-.66,.8),(-1,.46),(-1,-.46)),
+    ((-.48,-.83),(.48,-.83),(.48,-.39),(1,-.39),(1,.39),(.48,.39),(.48,.83),
+     (-.48,.83),(-.48,.39),(-1,.39),(-1,-.39),(-.48,-.39)),
+    ((-.48,-.68),(.48,-.68),(1,.76),(-1,.76)),
+    ((-.5,-.87),(.5,-.87),(1,0),(.5,.87),(-.5,.87),(-1,0)),
+    ((-1,-.58),(.4,-.58),(.4,-.85),(1,-.85),(1,.58),(-.4,.58),(-.4,.85),(-1,.85)),
+    ((-.48,-.8),(.48,-.8),(.48,-.12),(1,-.12),(1,.78),(-1,.78),(-1,-.12),(-.48,-.12)),
+    ((-1,-.8),(.55,-.8),(1,-.35),(1,.35),(.55,.8),(-1,.8)),
+    ((-.96,-.57),(-.47,-.57),(-.47,-.81),(.47,-.81),(.47,-.57),(.96,-.57),
+     (.96,.57),(.47,.57),(.47,.81),(-.47,.81),(-.47,.57),(-.96,.57)),
+    tuple((math.cos(a),.76*math.sin(a)) for a in np.arange(16)*math.pi/8),
+)
+
+
+def landing(start, normal, end, shapes, barriers):
+    delta = end-start
+    forward = delta @ normal
+    if forward < 4 or len(shapes) < 2:
+        return
+    tangent = np.array([normal[1], -normal[0]])
+    centre = start+normal*min(6., forward*.5)
+    if (sh.distance(sh.Point(centre), shapes) < 20).sum() < 2:
+        return
+    # Prefer broad undivided squares in long gaps and flare only where a
+    # narrow building exit reaches the sidewalk.
+    seed = int(centre[0]//12)*31+int(centre[1]//12)
+    types = (seed%10, 4, 3) if forward >= 6 else (3, 6, 4)
+    for half in (5.6, 4.2, 3.1, 2.1):
+        if .87*half+.12 > forward*.5:
+            continue
+        for style in types:
+            outline = np.asarray(PLAZAS[style]) @ np.array([tangent, normal])
+            square = sh.Polygon(centre+half*outline)
+            if not len(barriers.query(square, predicate='intersects')):
+                return square
+
+
 def approaches(w, mesh, shapes):
     """Route to the finished pavement edge or a nearby path. Keep asphalt and median tops intact."""
     if not mesh.exits:
@@ -786,13 +864,12 @@ def approaches(w, mesh, shapes):
         road = w.roads[j]
         if road.get('walk') and not road.get('drive') and not road.get('bridge') and not road.get('tunnel'):
             targets.append(sh.LineString(road['pts']).buffer(road['w']/2, quad_segs=2))
-    if not targets:
-        return
     network = sh.STRtree(targets)
     hard = obstacles(w, None, bounds, 0, paths=True)
     barriers = sh.STRtree([*hard.geometries, *shapes, *mesh.parcels])
     paths, squares = [], []
-    for start, normal, width in mesh.exits:
+    linked = set()
+    for i, (start, normal, width) in enumerate(mesh.exits):
         origin = sh.Point(start)
         ids = network.query(origin, predicate='dwithin', distance=20)
         if not len(ids):
@@ -810,20 +887,51 @@ def approaches(w, mesh, shapes):
             if strip is None:
                 continue
             paths.append(strip)
-            # Paved landings flare toward the pedestrian network between facing blocks.
-            mid = (start+ends[ix])/2
-            if score[ix] > 4 and len(shapes) > 1 and (sh.distance(sh.Point(mid), shapes) < 20).sum() >= 2:
-                tangent = np.array([normal[1], -normal[0]])
-                for half in (4.5, 3.2, 2.1):
-                    centre = start+normal*min(half+.6, (ends[ix]-start) @ normal/2)
-                    square = sh.Polygon([centre+half*(a*tangent+.72*b*normal)
-                                         for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))])
-                    if not len(barriers.query(square, predicate='intersects')):
-                        squares.append(square)
-                        break
+            linked.add(i)
+            square = landing(start, normal, ends[ix], shapes, barriers)
+            if square is not None and square.intersects(strip):
+                squares.append(square)
+            break
+
+    # Tie unserved gates into a neighbour's route. Opposing gates take a
+    # right-angle dogleg so both thresholds meet their path squarely.
+    for i, (start, normal, width) in enumerate(mesh.exits):
+        if i in linked:
+            continue
+        candidates = sorted(range(len(starts)), key=lambda j: (j not in linked, math.dist(start, starts[j])))
+        for j in candidates:
+            end, facing, other_width = mesh.exits[j]
+            delta = end-start
+            forward = delta @ normal
+            if forward < 2 or delta @ facing > -1 or math.dist(start,end) > 24 or normal @ facing > -.68:
+                continue
+            mid = forward*.5*normal
+            line = sh.LineString([start, start+mid, end-mid, end])
+            strip = line.buffer(min(width, other_width)/2, cap_style=2, join_style=3)
+            if len(barriers.query(strip, predicate='intersects')):
+                continue
+            linked.update((i,j))
+            paths.append(strip)
+            square = landing(start, normal, end, shapes, barriers)
+            if square is not None:
+                squares.append(square)
             break
     if not paths:
         return
+    # Previously connected walks can accept a perpendicular spur even when
+    # the nearest public sidewalk is beyond the search radius.
+    for i, (start, normal, width) in enumerate(mesh.exits):
+        if i in linked:
+            continue
+        origin = sh.Point(start)
+        for j in np.argsort(sh.distance(origin, paths))[:3]:
+            end = np.array(sh.ops.nearest_points(origin, paths[j])[1].coords[0])
+            if math.dist(start,end) > 12:
+                break
+            strip = route(start, normal, end, width, barriers)
+            if strip is not None:
+                paths.append(strip)
+                break
     paving = sh.union_all(paths+squares)
     # Trim the joints exactly, including where a buffered bend grazes another walk.
     hits = network.query(paving, predicate='intersects')
@@ -831,7 +939,6 @@ def approaches(w, mesh, shapes):
     mesh.paving(paving, 0, .051)
     for p in parts(sh.union_all(squares).intersection(paving)):
         mesh.paving(p.buffer(-.32, join_style=2), 12, .06)
-
 
 
 def build(w, key):
@@ -863,7 +970,9 @@ def build(w, key):
         if b['h'] >= 12 and b['area'] >= 220:
             homes.append((shape, tower))
         shapes.append(shape)
-        frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes)
+        asset = getattr(w, 'ultra_roofs', {}).get(i)
+        entries = list(canopy_entries(asset, shape)) if asset else []
+        frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries)
     commons(w, key, mesh, homes)
     approaches(w, mesh, shapes)
     return mesh.arrays(w)

@@ -42,6 +42,19 @@ def test_layout():
         assert np.any((p[:, 0] < 23) & np.isclose(p[:, 2], 23))
 
 
+def test_canopy_entries():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / 'hoods.bin')
+        pos = [(x, y, z) for start, y in [(4, 2.7), (10, 2.7), (10, 5.7)]
+               for t in sh.get_parts(sh.delaunay_triangles(sh.box(start, -1.5, start+3, 0)))
+               for x, z in list(t.exterior.coords)[:3]]
+        np.array(pos, 'f').tofile(path)
+        asset = (path, [0, len(pos)], 0, 18, 0, 0)
+        [(centre, normal, width)] = c.canopy_entries(asset, sh.box(0, 0, 20, 10))
+        assert np.allclose(centre, [5.5, -.75]) and np.allclose(normal, [0, -1])
+        assert width == 2.6
+
+
 def test_perimeter():
     shell = sh.Polygon([(0,0), (26,0), (26,18), (18,18), (18,12), (0,12)])
     walk = shell.buffer(1, join_style=2)
@@ -92,6 +105,15 @@ def test_approaches():
     p = np.array(mesh.pos)
     assert np.isclose(p[:, 0].max(), 20) and np.ptp(p[:, 2]) > 4
     assert np.isclose(p[:, 1], .06).any()
+    outlines = [sh.Polygon(points) for points in c.PLAZAS]
+    assert len({p.wkb for p in outlines}) == 10
+    assert all(p.is_valid and p.contains(sh.Point(0,0)) for p in outlines)
+    world.road_surface_tiles = {}
+    mesh = c.Mesh()
+    mesh.exits = [(np.array([8.,10.]), np.array([1.,0.]), 1.2),
+                  (np.array([20.,12.]), np.array([-1.,0.]), 1.2)]
+    c.approaches(world, mesh, [sh.box(0,5,7,15), sh.box(21,5,26,15)])
+    assert np.isclose(np.ptp(np.asarray(mesh.pos)[:, 0]), 12)
     barrier = sh.STRtree([sh.box(12, 0, 15, 20)])
     assert c.route(*mesh.exits[0][:2], np.array([20., 10.]), 1.2, barrier) is None
 
@@ -140,6 +162,7 @@ def test_common():
 
 
 if __name__ == '__main__':
+    test_canopy_entries()
     test_perimeter()
     test_approaches()
     test_models()

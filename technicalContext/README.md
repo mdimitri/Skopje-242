@@ -18,33 +18,13 @@ After Ultra replacement, `src/firestairs.py` samples the detailed roof at the ri
 
 `lightmap.window_fraction` ramps from zero at 18:00 to 68% at 21:00, drops to 9% at 03:00, peaks again at 34% at 05:30 and reaches zero at 07:00. `window_phase` keys each night to the evening's game day and varies occupancy gradually between 21:00 and 05:00. `surface.glsl:roomOn` uses each opening's stable seed, including resolved V2 captures. Filtered V2 windows and legacy distant captures scale aggregate emission. `bake._median_grass` identifies 35 cm median tops during chunk preparation. `src/medians.py` fits concrete edging with a 5 cm inner lip to those triangles. The rendered soil sits 5 cm lower. Flower patches share a cultivar across warped world-space cells, with occasional companion blooms. Material 24 draws in the grass pass only. The physical rise remains 29 cm over asphalt. `actors._median_step` checks slow wheel entries against tile value 35 before the usual suspension handles faster climbs.
 
-Near chunks with detail enabled stream courtyard geometry as material 25 via src/bake.py and src/courtyards.py using assets/textures/courtyard.png. Ultra footprints come from the placed base slab or a wall section, with the baked polygon as fallback. The building centre owns each mesh. Street height tiles, walking routes including door spurs, parked cars, trees and adjacent buildings limit gardens. These are visual meshes with no new collision data.
+## Courtyards
 
-Courtyard frontage choices use optional map_pois.json shop, market and café locations. Canopies check both wall attachments. Run tools/test_courtyards.py for layout regressions.
+With detail enabled, src/bake.py streams material 25 for near chunks. src/courtyards.py assigns meshes by building centre and uses placed Ultra base slabs or wall sections, falling back to baked polygons. The continuous garden band is clipped before sweeping walls and hedges around shared mitres. Street tiles, pedestrian routes, stairs, cars, trees and neighbouring buildings constrain placement. Isolated door canopies reserve openings while repeated balconies are ignored. Optional map_pois.json guides shopfronts.
 
-gl3d.build_textures loads courtyards.atlas with the original 8×8 page and additional garden and street pages. Building and bay palettes use stable seeds. Per-chunk start_yards caches depend on the world manifest, generator source, Ultra placements and POI data.
+Gate aprons, entrances, stalls and commons connect to nearby pedestrian ribbons, sidewalk cells or neighbouring approaches. Clear space between blocks can widen into aligned plazas. Commons around towers and apartments also avoid parking, railways, lamps and existing play areas. These visual meshes leave collision, road and traffic data unchanged.
 
-The commons pass samples free parcels near towers and between apartments. Its exclusion index also covers parking, railway lines, lamp posts and existing play areas.
-
-The continuous garden band is clipped before tracing parapets and hedges with shared corner joints. Stair flights and landings have reserved space. Mid-size 6 × 4.5 m spaces add pergolas, sandboxes, planters and laundry.
-
-Each atlas swatch has ten UV and colour finishes. Bay and Mesh generate matching shrub crowns, slats, gates and canopy profiles while preserving connected border joints.
-
-Courtyard approaches start at gate aprons, building entrances, stalls and common spaces. They target pedestrian ribbons or raised sidewalk cells and widen into aligned paved landings where two blocks share clear ground. This visual layer leaves the road and traffic graph intact.
-
-The yard_garden and yard_street sheets add original tiles in pairs of 8×8 grids. Each row serves one family. The 16 families share one streamed material.
-
-src/yardart.py builds distinct prop meshes in local Bay coordinates. Its source is part of the courtyard cache signature.
-
-yardart.awning, roof and display construct shopfronts and roof profiles. The same roofs cover pigeon lofts, pergolas and electrical kiosks.
-
-WALLS and HEDGES are swept along the border mitres. Courtyard polygons with alpha 254 use metre-scale atlas tiling in the object shader. Mesh props retain authored UVs.
-
-The five additional page pairs provide 640 newly generated source tiles. The source test hashes each sampled tile independently of tint and crop.
-
-The last atlas page provides eight dedicated amenity rows for laundry, courts, benches, play, dogs, lofts, planters and electrical huts. Test sources cover 768 individual tiles.
-
-Hoop supports, tiered seating, garden layouts, sandboxes and drying frames use ten constructed layouts per family.
+gl3d.build_textures loads courtyards.atlas from assets/textures/courtyard.png, five yard_garden and yard_street pairs and yard_amenities. The twelve 8×8 sheets supply 768 source tiles before seeded UV and colour finishes. Alpha 254 selects metre-scale tiling for courtyard polygons. src/yardart.py builds props in local Bay coordinates with authored UVs. Per-chunk start_yards caches depend on the world manifest, generator and art code, Ultra placements, stairs and POIs. Run tools/test_courtyards.py for layout, model and source tile checks.
 
 ## Identity and architecture
 
