@@ -585,7 +585,7 @@ class Streamer:
         ch = self.world.chunks[key]
         if mat == 25:
             import courtyards
-            arrays = courtyards.build(self.world, key)
+            arrays = courtyards.cached(self.world, key)
             if arrays is None:
                 return None, 1e9, -1e9
             y = arrays[0][:, 1]

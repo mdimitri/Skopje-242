@@ -1,5 +1,7 @@
 """Near-field apartment grounds. Coordinates in this module are (east, south)."""
+import hashlib
 import json
+import startcache
 import math
 import os
 from pathlib import Path
@@ -46,17 +48,29 @@ def parts(shape):
     return [p for p in sh.get_parts(shape) if p.geom_type == 'Polygon' and p.area > .01]
 
 
+@lru_cache(64)
+def quad_uv(tile):
+    # Four coordinated 4x4 sheets, packed into one draw call.
+    u = tile % 4 + 4*((tile//16) % 2)
+    v = (tile//4) % 4 + 4*(tile//32)
+    return [((u+x)/8, (v+y)/8) for x, y in
+            ((.04,.96), (.96,.96), (.96,.04), (.04,.96), (.96,.04), (.04,.04))]
+
+
 class Mesh:
     def __init__(self):
         self.pos, self.uv, self.col = [], [], []
+        self.palette = list(range(16))
+
+    def sample(self, rng, slots):
+        for slot in slots:
+            self.palette[slot] = slot + 16*rng.randrange(4)
 
     def face(self, corners, tile, color=(255, 255, 255)):
-        # Clockwise in plan gives an upward normal in the game's Y-up coordinates.
-        for i in (0, 1, 2, 0, 2, 3):
-            self.pos.append(corners[i])
-            self.uv.append(((tile % 4 + (.96 if i in (1, 2) else .04)) / 4,
-                            (tile // 4 + (.96 if i < 2 else .04)) / 4))
-            self.col.append((*color, 255))
+        a, b, c, d = corners
+        self.pos.extend((a, b, c, a, c, d))
+        self.uv.extend(quad_uv(self.palette[tile] if tile < 16 else tile))
+        self.col.extend([(*color, 255)]*6)
 
     def paving(self, shape):
         for p in parts(shape):
@@ -64,9 +78,10 @@ class Mesh:
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
+            u, v = quad_uv(self.palette[0])[4]
             for x, z in xy[ix.ravel()]:
                 self.pos.append((x, .037, z))
-                self.uv.append((.015 + .22 * (x / 2 % 1), .015 + .22 * (z / 2 % 1)))
+                self.uv.append((u - .11 * (x / 2 % 1), v + .11 * (z / 2 % 1)))
                 self.col.append((242, 240, 233, 255))
 
     def arrays(self, w):
@@ -155,15 +170,21 @@ class Bay:
                          (255,)*3 if style < .78 else metal)
         if depth > 1 and rng.random() < .73:
             tile = rng.choice((2, 4, 4, 5))
-            for j in range(3):
-                self.bush((j+.5)*width/3, .48, min(.42, width/6), rng.uniform(.38, .86), tile)
+            count = rng.randint(2, 4)
+            for j in range(count):
+                self.bush((j+rng.uniform(.42, .58))*width/count, rng.uniform(.48, depth-.76),
+                          min(rng.uniform(.28, .46), width/(2*count)), rng.uniform(.38, .93), tile)
+
+
+def poi_path():
+    folder = Path(os.environ.get('SK242_OSM_DIR') or Path(__file__).resolve().parents[1]/'data'/'osm')
+    return folder/'map_pois.json'
 
 
 @lru_cache(1)
 def businesses():
-    folder = Path(os.environ.get('SK242_OSM_DIR') or Path(__file__).resolve().parents[1]/'data'/'osm')
     try:
-        pois = json.loads((folder/'map_pois.json').read_text('utf8'))
+        pois = json.loads(poi_path().read_text('utf8'))
     except (OSError, ValueError):
         pois = []
     points, kinds = [], []
@@ -264,6 +285,8 @@ def build(w, key):
         storefront = sh.ops.nearest_points(shape.boundary, point)[0] if kind else None
         blocked = obstacles(w, i, shape, 6)
         walk = shape.buffer(1, join_style=2, mitre_limit=1.5)
+        finishes = random.Random(179*i+13)
+        mesh.sample(finishes, range(15))
         mesh.paving(walk.difference(shape).difference(blocked))
         rng = random.Random(i*242)
         tower = b['h'] > 35
@@ -292,6 +315,7 @@ def build(w, key):
                         lot = sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
                                           ((.01, 0), (step-.01, 0), (step-.01, depth+.15), (.01, depth+.15))])
                         if not occupied.intersects(lot) and not sh.intersects(lot, lots).any():
+                            mesh.sample(finishes, (2, 4, 5, 6, 7, 8, 9, 10, 11))
                             awning = shop or (not tower and rng.random() < .12)
                             if awning:
                                 # Both brackets must meet a real wall, including on inset facades.
@@ -306,3 +330,13 @@ def build(w, key):
                             lots.append(lot)
                             break
     return mesh.arrays(w)
+
+
+def cached(w, key):
+    if not hasattr(w, '_yard_signature'):
+        digest = hashlib.sha256(Path(__file__).read_bytes())
+        digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
+        if poi_path().exists():
+            digest.update(poi_path().read_bytes())
+        w._yard_signature = digest.digest()
+    return startcache.cached(w, f'yards_{key[0]}_{key[1]}', (), lambda: build(w, key), w._yard_signature)
