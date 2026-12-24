@@ -175,6 +175,133 @@ class Bay:
                 self.bush((j+rng.uniform(.42, .58))*width/count, rng.uniform(.48, depth-.76),
                           min(rng.uniform(.28, .46), width/(2*count)), rng.uniform(.38, .93), tile)
 
+    def bench(self, x, z, rng):
+        length = rng.uniform(1.55, 2.15)
+        timber = rng.random() < .72
+        for offset in (.16, length-.32):
+            self.box(x+offset, z, .16, .48, 0, .39, 1)
+        if timber:
+            for j in range(3):
+                self.box(x, z+.17*j, length, .15, .38, .46, 6)
+            for offset in (.18, length-.26):
+                self.box(x+offset, z-.04, .08, .08, .34, .94, 15, (62, 69, 66))
+            for h in (.59, .79):
+                self.box(x, z+.035, length, .07, h, h+.16, 6)
+        else:
+            self.box(x, z, length, .52, .35, .48, 0)
+
+    def slope(self, x, z, width, run, start, end, tile, color):
+        panel = [self.point(x, start, z), self.point(x+width, start, z),
+                 self.point(x+width, end, z+run), self.point(x, end, z+run)]
+        self.mesh.face(panel, tile, color)
+        self.mesh.face(panel[::-1], tile, color)
+
+    def playground(self, rng):
+        red, blue, gold = (213, 68, 46), (39, 118, 163), (238, 178, 51)
+        a, b, c = rng.sample((red, blue, gold, (76, 158, 95)), 3)
+        for x in (2, 2.88):
+            for z in (1.7, 2.58):
+                self.box(x, z, .09, .09, 0, 2.3, 15, a)
+            self.slope(x, 2.65, .09, 2.52, 1.53, .28, 15, b)
+        self.box(2, 1.7, .97, .97, 1.26, 1.38, 6)
+        for j in range(5):
+            self.box(2.07, 1.66, .82, .09, .23+j*.22, .29+j*.22, 15, c)
+        self.slope(2, 2.65, .97, 2.52, 1.38, .13, 15, c)
+        self.box(2, 5.17, .97, .37, .08, .14, 15, c)
+        for j in range(2):
+            self.slope(1.86, 1.55+j*.62, 1.25, .62, 2.3+j*.44, 2.74-j*.44, 15, b)
+        if rng.random() < .5:
+            for x in (4.7, 7.7):
+                self.box(x, 3, .11, .11, 0, 2.42, 15, b)
+            self.box(4.65, 3, 3.2, .12, 2.4, 2.55, 15, a)
+            for x in (5.16, 6.56):
+                for u in (x, x+.56):
+                    self.box(u, 3.04, .025, .025, .5, 2.4, 15, (66, 66, 60))
+                self.box(x-.04, 2.91, .66, .29, .45, .54, 15, c)
+        else:
+            for j in range(5):
+                self.box(4.6+.7*j, 3+rng.uniform(-.42, .42), .45, .45, 0,
+                         rng.uniform(.25, .56), 15, rng.choice((a, b, c)))
+
+    def basketball(self, rng):
+        iron = (72, 81, 75)
+        self.box(.4, .4, 9.2, 7.2, .07, .07, 13)
+        self.box(4.91, .55, .18, .18, 0, 3.56, 15, iron)
+        self.box(4.93, .66, .14, .75, 3.24, 3.39, 15, iron)
+        self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, 15, rng.choice(((229, 222, 200), (185, 202, 205))))
+        for x in (4.68, 5.28):
+            self.box(x, 1.46, .04, .02, 3.04, 3.54, 15, iron)
+        for h in (3.04, 3.5):
+            self.box(4.68, 1.46, .64, .02, h, h+.04, 15, iron)
+        self.box(4.94, 1.44, .12, .17, 3, 3.06, 15, (175, 55, 29))
+        for j in range(12):
+            u, v = math.cos(j*math.pi/6), math.sin(j*math.pi/6)
+            rim = Bay(self.mesh, self.point(5+.23*u, 0, 1.82+.23*v)[::2],
+                      (-self.u*v+self.v*u, -self.v*v-self.u*u))
+            rim.box(-.07, -.02, .14, .04, 3, 3.05, 15, (209, 72, 32))
+
+    def hut(self, pigeons, rng):
+        if pigeons:
+            for x in (.45, 2.4):
+                self.box(x, .85, .12, .12, 0, 1.05, 6)
+            self.box(.3, .34, 2.4, 1.14, 1, 2.14, 6)
+            for h in (1.12, 1.63):
+                self.box(.23, 1.47, 2.54, .28, h, h+.05, 6)
+                for j in range(5):
+                    self.box(.46+.44*j, 1.48, .22, .025, h+.06, h+.34, 15, (42, 39, 33))
+            for j in range(2):
+                self.slope(.12, .14+j*.76, 2.76, .76, 2.14+j*.44, 2.58-j*.44, 47, (255,)*3)
+        else:
+            self.box(.1, .1, 3.2, 2.2, -.08, 2.34, 1)
+            self.box(0, 0, 3.4, 2.44, 2.32, 2.48, rng.choice((0, 63)))
+            self.box(.39, 2.3, 2.62, .05, .09, 2.22, rng.choice((14, 46, 62)))
+
+    def common(self, kind, rng):
+        if kind in ('loft', 'transformer'):
+            self.hut(kind == 'loft', rng)
+            return
+        if kind == 'bench':
+            self.box(0, 0, 4, 2.5, .04, .04, 12)
+            self.bench(.82, .7, rng)
+            self.bush(3.43, .77, .44, rng.uniform(.6, 1.3), rng.choice((2, 4, 5)))
+            return
+        for x in range(5):
+            for z in range(4):
+                edge = x in (0, 4) or z in (0, 3)
+                tile = 12 if edge else 3
+                if kind == 'steps':
+                    tile = 0
+                elif kind == 'play' and not edge:
+                    tile = rng.choice((29, 45, 61))
+                self.box(2*x, 2*z, 2, 2, .045, .045, tile)
+        if kind == 'hoop':
+            self.basketball(rng)
+        elif kind == 'play':
+            self.playground(rng)
+        elif kind == 'steps':
+            for j in range(rng.randint(2, 4)):
+                self.box(1+j*.35, 1+j*.84, 8-j*.7, .85, 0, 1.42-.37*j, 1, lid=0)
+        elif kind == 'dogs':
+            for x, z, u, v, length in ((1,1,1,0,8), (9,1,0,-1,6), (1,1,0,-1,6),
+                                       (1,7,1,0,3.3), (5.7,7,1,0,3.3)):
+                fence = Bay(self.mesh, self.point(x, 0, z)[::2],
+                            (self.u*u+self.v*v, self.v*u-self.u*v))
+                for j in range(5):
+                    fence.box(j*length/4, 0, .08, .08, 0, 1.03, 6)
+                for h in (.23, .56, .89):
+                    fence.box(0, 0, length, .06, h, h+.09, 6)
+            for j in range(2):
+                self.slope(4.6, 2.25+j*1.6, .84, 1.6, .1+j, 1.1-j, 6, (255,)*3)
+        else:
+            for x in (2.65, 7.27):
+                for j in range(5):
+                    self.bush(x+rng.uniform(-.18, .18), 2.45+j*.76, rng.uniform(.31, .49),
+                              rng.uniform(.36, 1.12), rng.choice((2, 2, 4, 5)))
+            self.bench(3.85, 2.45, rng)
+        if kind != 'hoop':
+            self.bench(rng.choice((1.65, 6.1)), .24, rng)
+
+
 
 def poi_path():
     folder = Path(os.environ.get('SK242_OSM_DIR') or Path(__file__).resolve().parents[1]/'data'/'osm')
@@ -240,9 +367,13 @@ def obstacles(w, i, shape, margin):
     for j in sorted({j for c in chunks for j in c.get('b', [])} - {i}):
         if region.intersects(sh.box(*w.buildings[j]['bb'])):
             other = footprint(w, j)
-            blocked.append(other.buffer(1.1))
+            blocked.append(other.buffer(4.2 if i is None else 1.1))
     if not hasattr(w, '_yard_parked'):
         w._yard_parked = sh.STRtree(sh.points(np.asarray([car[:2] for car in w.parked]).reshape(-1, 2)))
+    if not hasattr(w, '_yard_lamps'):
+        w._yard_lamps = sh.STRtree(sh.points(np.asarray([lamp[:2] for lamp in getattr(w, 'lamps', [])]).reshape(-1, 2)))
+    lamps = w._yard_lamps
+    blocked.extend(sh.buffer(lamps.geometries[lamps.query(region)], .42, quad_segs=2))
     cars = w._yard_parked
     blocked.extend(sh.buffer(cars.geometries[cars.query(region)], 2.6, quad_segs=3))
     roads = sorted({j for c in chunks for j, _ in c.get('r', [])})
@@ -262,11 +393,77 @@ def obstacles(w, i, shape, margin):
     if ids:
         trees = sh.points(w.trees[ids, :2])
         blocked.extend(sh.buffer(trees[sh.intersects(region, trees)], .38, quad_segs=2))
+    for j in sorted({j for c in chunks for j, _ in c.get('a', [])}):
+        area = w.areas[j]
+        if area['kind'] in ('water', 'parking', 'pitch', 'playground', 'cemetery', 'industrial'):
+            if region.intersects(sh.box(*area['bb'])):
+                blocked.append(sh.Polygon(area['outer']).buffer(0))
+    for j in sorted({j for c in chunks for j, _ in c.get('rail', [])}):
+        line = sh.LineString(w.rails[j]['pts'])
+        if line.dwithin(region, 3):
+            blocked.append(line.buffer(3))
+    if i is None:
+        return sh.STRtree(blocked)
     return sh.union_all(blocked)
+
+
+def commons(w, key, mesh, homes):
+    """Claim disjoint cells near blocks, fitting the largest viable use first."""
+    if not homes:
+        return
+    x, z = (j*w.chunk for j in key)
+    bounds = sh.box(x, z, x+w.chunk, z+w.chunk)
+    free_test = obstacles(w, None, bounds, 1)
+    rng = random.Random(key[0]*100003 + key[1]*541)
+    sites = [(x+u, z+v) for u in np.arange(8, w.chunk-7, 16) for v in np.arange(8, w.chunk-7, 16)]
+    rng.shuffle(sites)
+    big = small = 0
+    shapes = [shape for shape, _ in homes]
+    for cx, cz in sites:
+        distances = sh.distance(sh.Point(cx, cz), shapes)
+        nearest = int(distances.argmin())
+        tower = homes[nearest][1]
+        if distances[nearest] > (31 if tower else 22) or distances[nearest] < 5:
+            continue
+        angle = rng.uniform(-.45, .45) + rng.randrange(4)*math.pi/2
+        u, v = math.cos(angle), math.sin(angle)
+        for width, depth in ((10, 8), (4, 2.5)):
+            large = width == 10
+            if (large and big >= 2) or (not large and small >= 4):
+                continue
+            if large and not tower and (distances < 36).sum() < 2:
+                continue
+            for _ in range(3):
+                a, b = cx+rng.uniform(-1, 1), cz+rng.uniform(-1, 1)
+                bay = Bay(mesh, (a-(width*u+depth*v)/2, b-(width*v-depth*u)/2), (u, v))
+                corners = np.array([bay.point(i, 0, j)[::2] for i, j in
+                                    ((0, 0), (width, 0), (width, depth), (0, depth))])
+                parcel = sh.Polygon(corners)
+                if len(free_test.query(parcel, predicate='intersects')):
+                    continue
+                levels = w.th_v(*corners.T)
+                if np.ptp(levels) > .27:
+                    continue
+                if large:
+                    kind = rng.choice(('green', 'green', 'green', 'play', 'play', 'hoop', 'steps', 'dogs'))
+                    big += 1
+                else:
+                    kind = rng.choice(('bench',)*9 + ('loft', 'transformer'))
+                    small += 1
+                mesh.sample(rng, range(15))
+                bay.common(kind, rng)
+                break
+            else:
+                continue
+            break
+        if big >= 2 and small >= 4:
+            break
+
 
 
 def build(w, key):
     mesh = Mesh()
+    homes = []
     for i in w.chunks[key]['b']:
         b = w.buildings[i]
         x, z, X, Z = b['bb']
@@ -290,6 +487,8 @@ def build(w, key):
         mesh.paving(walk.difference(shape).difference(blocked))
         rng = random.Random(i*242)
         tower = b['h'] > 35
+        if b['h'] >= 12 and b['area'] >= 220:
+            homes.append((shape, tower))
         occupied = blocked.union(walk.buffer(-.02))
         sh.prepare(occupied)
         lots = []
@@ -329,6 +528,7 @@ def build(w, key):
                                     bay.canopy(step, .24, (255, 246, 222))
                             lots.append(lot)
                             break
+    commons(w, key, mesh, homes)
     return mesh.arrays(w)
 
 

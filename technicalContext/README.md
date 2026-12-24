@@ -24,6 +24,8 @@ Courtyard frontage choices use optional map_pois.json shop, market and café loc
 
 gl3d.build_textures packs the four courtyard sheets into an 8×8 atlas. Building and bay palettes use stable seeds. Per-chunk start_yards caches depend on the world manifest, generator source, Ultra placements and POI data.
 
+The commons pass samples free parcels near towers and between apartments. Its exclusion index also covers parking, railway lines, lamp posts and existing play areas.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.
