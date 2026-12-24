@@ -11,7 +11,7 @@ import numpy as np
 
 from geo import project
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 DIR = os.path.join(ROOT, "assets", "buildings")
 MAT_CONCW, MAT_GLAZ = 13, 17
 PAINT_BASE = 0.88                                           # tools/build_world.py: kit colours are divided by it
@@ -33,7 +33,7 @@ CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
 def _key(path):
-    stamps = [CODE_VERSION, os.path.abspath(path)]
+    stamps = [CODE_VERSION, os.path.realpath(path)]
     for f in (Path(path), Path(path).with_name("manifest.json")):
         if f.exists():
             st = f.stat()
@@ -170,6 +170,7 @@ def _bake_file(path, out_bin):
 
 def _folder_inventory(folder):
     """Fast single-pass scan of assets/buildings/<dir>/<name>.glb + manifest.json (10x faster than recursive glob)."""
+    folder = os.path.realpath(folder)
     out = []
     try:
         entries = sorted(os.scandir(folder), key=lambda e: e.name)
@@ -204,7 +205,7 @@ def _folder_inventory(folder):
 
 
 def _key_from_inv(fn, gs, gm, ms, mm):
-    stamps = [CODE_VERSION, os.path.abspath(fn), gs, gm]
+    stamps = [CODE_VERSION, os.path.realpath(fn), gs, gm]
     if ms or mm:
         stamps.extend((ms, mm))
     return hashlib.sha256(repr(stamps).encode()).hexdigest()[:20]
@@ -216,6 +217,7 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None, on_points=None):
     import time
     inv = _folder_inventory(folder)
     os.makedirs(cache, exist_ok=True)
+    cache = os.path.realpath(cache)
     want, todo = [], []
     total_f = max(1, len(inv))
     for i, (fn, gs, gm, ms, mm) in enumerate(inv):
@@ -558,7 +560,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         return 0
     # Fast cache hit: skip 646 JSON reads + Shapely STRtree polygon matching when assets & world are unchanged.
     cache_key = None
-    if hasattr(world, "manifest_sig") and os.path.abspath(folder) == os.path.abspath(DIR) and os.path.abspath(cache) == os.path.abspath(CACHE):
+    if hasattr(world, "manifest_sig") and os.path.realpath(folder) == os.path.realpath(DIR) and os.path.realpath(cache) == os.path.realpath(CACHE):
         sig = world.manifest_sig()
         if sig:
             inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()

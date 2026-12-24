@@ -209,12 +209,12 @@
       "size": 152937
     },
     "osm_1178638147_AEK_Tower": {
-      "bytes": 359700,
-      "glb": "4fbc6a3e0bc80edaf3c7d1548883454fb0f162a5a2da5537ac5bbd690e50198a",
-      "manifest": "45459438e6df56201f775fa79946eeef6b916f1272115d41d13c92c04639baa0",
+      "bytes": 416256,
+      "glb": "a4d9ede84be387f964251d58c6a0da9141f5f9f39b8f438da06b8a4c97b30f13",
+      "manifest": "67e966ed3033ff97e0efa757e1146765c4f2d111073f3a79b94b0a37f40790eb",
       "metadata": 3143,
-      "sha256": "9d1960ed94c9db9b0753186f5908789d3e10ea8b02ae4f438cab50645419edb7",
-      "size": 78391
+      "sha256": "d27b188e8bb6523211366ecaeb66f7eac73c4a92f68d3eacd0eabcf7726063e5",
+      "size": 101686
     },
     "osm_120635003_Vidoe_Smilevski_Bato_10": {
       "bytes": 4209624,
@@ -1297,52 +1297,52 @@
       "size": 11105
     },
     "osm_1432792612_Vodno_Shed_Summit": {
-      "bytes": 15692,
-      "glb": "f25c687567a0f0cc519f4b5fbf3a94c3079d00f077eed5ffe746958ef547755c",
-      "manifest": "6c7aed0192b50e9826adde3584b507639c060ee0c86bd1cc1b53278828872190",
+      "bytes": 19476,
+      "glb": "fea1b5b0de240c4bdbe7b4cac4dc2b3cbf7f7700fa9682c4836e58ea696feed8",
+      "manifest": "234f485bc1cfb1c6d47421ea07f9ab29195727fbfb809084d5bb0e542152ae68",
       "metadata": 1896,
-      "sha256": "10e5f3afb77440a0a0f18f72bbbfa150debd5dcab7f1ab3c0771dae4c826b235",
-      "size": 3952
+      "sha256": "9a1e6504196e6f5d3f1c2ea41da5a9e9ea0797ce0ef5938c62263c7f6ece04e3",
+      "size": 4803
     },
     "osm_1432792614_Vodno_Shed_SE": {
-      "bytes": 15684,
-      "glb": "e8260dc7ac4986bcac3fa267d55df14c0e8d89e64329abcb430ea43f93998541",
-      "manifest": "e16c4e59c71e95f67c772f6428be97ef172b191191c1c5dacd44612dc43098dc",
+      "bytes": 19484,
+      "glb": "b695b618da960c2af0af946b45b1aef03c3ae67982a2b16795c1705cacd29403",
+      "manifest": "0c9583e6d9b75d2fe23c3cdd450916bfbaabdbc5051e6be1d97aeba4f862e6e1",
       "metadata": 1872,
-      "sha256": "caf43eb1f98b6acb4a7f2c6699149c1ce7b853dbef694a7cf44f5e896c82b607",
-      "size": 3842
+      "sha256": "97e006ffe0efb94bb7ca2dafe251bfe71cc4c57ead9c96e697afa5c6ffb3f37f",
+      "size": 4650
     },
     "osm_1441648088_Vodno_Gazebo": {
-      "bytes": 27348,
-      "glb": "8a5a4c504965d693879fe0f853fe5f2f61fa013ad368028fadca831f3afc3afc",
-      "manifest": "eb8822a042a19ec9cd5a42f373c979f59857517fe0e64a60d1ef42745ad47762",
+      "bytes": 32356,
+      "glb": "1ed42a66217f769d9a186502fe171f7c021156616fd007c72b65577ae718e183",
+      "manifest": "d61c998f0ce37c30028cdd57bb1a676eda1907c9391f0c7ec7c0d36af54672d9",
       "metadata": 2913,
-      "sha256": "6dde5590320e8fe0d3c162510db4d31a8ad78e90f2bcd5e2b598d87af14d1c09",
-      "size": 5750
+      "sha256": "2ef762ec2351020b6a1731b3b8b4f39b59cbf8cdbf9f5a35e0aa6bbb1555e933",
+      "size": 6999
     },
     "osm_1441648089_Vodno_Shed_East_1": {
-      "bytes": 15696,
-      "glb": "53d812b1f5a870f8a66da0454b3f7797661ac05a229fc1433c8fee10df74a5a3",
-      "manifest": "3a2ad8b01794a57fb4365600024c7f523dd1ddb71d3caff14b1ddb70462e91be",
+      "bytes": 19500,
+      "glb": "42ddae242713e458154f01d9391460f167f2c25c6018d41ae0ae2cd810c8539c",
+      "manifest": "43fbf56f1090212d6bf75d2354c4b1c2f71fefa19f8f54627e3a8dbee7a7a16b",
       "metadata": 1891,
-      "sha256": "dd0032066c696583d2ebc65fd69159f51c9c5ef14cf5c3e8c4db155f3e3f8212",
-      "size": 3859
+      "sha256": "136669f9edfb73adcdc159a15836ace23675698ec63298b167f657ffa051367b",
+      "size": 4680
     },
     "osm_1441648090_Vodno_Shed_East_2": {
-      "bytes": 15688,
-      "glb": "78c8fa8d6f3d458e9c78e64990045388341473271001d8718956c8648e124191",
-      "manifest": "e89913d0a38d130bc05de130dd2502bc0c98a9b4ddf99604b0cc65179e8d4da2",
+      "bytes": 19488,
+      "glb": "42551ab5127173830ba81da09df918f7cc4f7a035828db2b94748cc50a462554",
+      "manifest": "33b68b8653289d1fa6f1aae54e5ba1c4faee3fcd07200f596a102791210c6233",
       "metadata": 1972,
-      "sha256": "cb07bd24a14a6e6971c2accc0f86738cdb8c91a6db7cc984e88d1833df7199c5",
-      "size": 3968
+      "sha256": "69406dbff74928b98bf528cd2828b968e387ba6d7bbf09da590825612accbae8",
+      "size": 4775
     },
     "osm_1441648093_Vodno_Shed_SW": {
-      "bytes": 15672,
-      "glb": "26daa3b7f1bb51f9baa58ef746e94b2f1ef8df68533311183ada3db85feb9290",
-      "manifest": "ec3ffa12a4c0b78c42cea3d35d8e4b3ae2ab4bd0a9081a35a6b2853602ad9339",
+      "bytes": 19464,
+      "glb": "4581644d37b62b383e9e3bc1fe335baa751130ff7779a55c06edd1063f2b6420",
+      "manifest": "521fefb27d462adc1939b10586d3350e5c48b81941bd9f23f134aff60103caf6",
       "metadata": 1868,
-      "sha256": "74a351dd2ee4b3a06e0c0beebd2d4570d70b0880b340f20d99c3d12056a9f658",
-      "size": 3913
+      "sha256": "d01994ccc867a9b5c81f99d95ac326d1ced0072025f40985e162fd291127b3e2",
+      "size": 4696
     },
     "osm_144204243_Franjo_Kluz_2": {
       "bytes": 1674712,
@@ -1657,12 +1657,12 @@
       "size": 904733
     },
     "osm_229939243_Dom_Dare_Dzambaz": {
-      "bytes": 213220,
-      "glb": "8766bf2ab0e3c22d464176fdf68d923d3d449f57684543b142cc853b04664892",
-      "manifest": "80570424e14a7f869baec0553de68b9ae47d8922c281a2036d5f668349ca8c9f",
+      "bytes": 247500,
+      "glb": "c8b53a0880ccfa6aade54956afefd6c4eca0ad5ae17c6652f36045075d9c71b6",
+      "manifest": "4e0e3cefbb50794e48f819dfc1c962443a885c408b34580c070cd012724bae9d",
       "metadata": 4175,
-      "sha256": "2e0e1314ca213b48fee8339cad91cb7e65663ae8cebdf0605b3ba3a4c23abed5",
-      "size": 33078
+      "sha256": "2dcb04eda73b2cc6510311942e0f7550a6f3740e2d742a3ca452e5b54c01525f",
+      "size": 45205
     },
     "osm_231126038_Petar_Acev_11": {
       "bytes": 200796,
@@ -4465,12 +4465,12 @@
       "size": 240350
     },
     "osm_618009929_Millennium_Cross": {
-      "bytes": 715328,
-      "glb": "cc1beedf29870e9bddf0f427715eaa5be9962f3164d94f7873244da8a880a7e4",
-      "manifest": "a346119cef5087b75698d2a02ec909766239fb2dfb7f1a7ebf8737be58a84e1c",
+      "bytes": 837792,
+      "glb": "97e34db91d35fb94f156eb873d75a77ade271b9811dd506743249d2a496f49a6",
+      "manifest": "5b8e179e943fba61e8b194a08af5ad80a1b0ac759f33a9c9d55ddb6ddffb8579",
       "metadata": 4012,
-      "sha256": "dbf6cdb9d21fcf964f89490987f86f8077dbca2bc5d3892adde0f91e91c1581a",
-      "size": 82800
+      "sha256": "4e1ed652f21c5cbef356ce0ab0379ad304094c2397bb0423d9697b4aa5ca2fc4",
+      "size": 105117
     },
     "osm_638016422_House_638016422": {
       "bytes": 208812,
@@ -5241,5 +5241,5 @@
       "size": 420213
     }
   },
-  "commit": "b4f0b20a830405a7025bf4a0f924ef6660c28135"
+  "commit": "b926cd21151f7953c413ccd7cabeb7e5bdd8caed"
 }

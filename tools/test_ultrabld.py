@@ -95,6 +95,25 @@ class UltraMatches(unittest.TestCase):
         self.assertFalse(self.match([box], [box, box]))
         self.assertFalse(self.match([box], [(20, 10, 32, 25)]))
 
+    def test_cache_key_ignores_drive_letter_case(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / "osm_1"
+            sub.mkdir()
+            glb = sub / "osm_1.glb"
+            glb.write_bytes(b"glb")
+            (sub / "manifest.json").write_text("{}", encoding="utf-8")
+            p = os.path.realpath(str(glb))
+            alt = (p[0].lower() if p[0].isupper() else p[0].upper()) + p[1:]
+            self.assertEqual(ultrabld._key(p), ultrabld._key(alt))
+            inv_a = ultrabld._folder_inventory(os.path.realpath(tmp))
+            tmp_alt = (os.path.realpath(tmp)[0].lower() if os.path.realpath(tmp)[0].isupper()
+                       else os.path.realpath(tmp)[0].upper()) + os.path.realpath(tmp)[1:]
+            inv_b = ultrabld._folder_inventory(tmp_alt)
+            self.assertEqual(inv_a, inv_b)
+            self.assertEqual(ultrabld._key_from_inv(*inv_a[0]), ultrabld._key_from_inv(*inv_b[0]))
+
 
 if __name__ == "__main__":
     unittest.main()
