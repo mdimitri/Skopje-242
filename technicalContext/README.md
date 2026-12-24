@@ -24,7 +24,7 @@ With detail enabled, src/bake.py streams material 25 for near chunks. src/courty
 
 Gate aprons, entrances, stalls and commons connect to nearby pedestrian ribbons, sidewalk cells or neighbouring approaches. Gate placement waits for an inner apron and an external route anchored to a pedestrian ribbon or sidewalk. Unserved spans retain the continuous border. Clear space between blocks can widen into aligned plazas. Commons around towers and apartments also avoid parking, railways, lamps and existing play areas. These visual meshes leave collision, road and traffic data unchanged.
 
-gl3d.build_textures loads courtyards.atlas from assets/textures/courtyard.png, five yard_garden and yard_street pairs and yard_amenities. The twelve 8×8 sheets supply 768 source tiles before seeded UV and colour finishes. Alpha 254 selects metre-scale tiling for courtyard polygons. src/yardart.py builds props in local Bay coordinates with authored UVs. Per-chunk start_yards caches depend on the world manifest, generator and art code, Ultra placements, stairs and POIs. Run tools/test_courtyards.py for layout, model and source tile checks.
+gl3d.build_textures loads courtyards.atlas from assets/textures/courtyard.png, five yard_garden and yard_street pairs and five yard_amenities pages. The sixteen 8×8 sheets supply 1024 source tiles across 16 general and 8 amenity rows before seeded UV and colour finishes. Alpha 254 selects metre-scale tiling for courtyard polygons. src/yardart.py builds props in local Bay coordinates with authored UVs. Per-chunk start_yards caches depend on the world manifest, generator and art code, Ultra placements, stairs and POIs. Run tools/test_courtyards.py for layout, model and source tile checks.
 
 ## Identity and architecture
 

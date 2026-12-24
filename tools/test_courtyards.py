@@ -79,7 +79,14 @@ def test_sources():
         x, y = int(u*atlas.shape[1])//128*128, int(v*atlas.shape[0])//128*128
         tile = atlas[y+8:y+120,x+8:x+120]
         seen.add(hashlib.sha256(tile.tobytes()).digest())
-    assert len(seen) == c.SOURCES and c.SOURCES >= 704
+    assert len(seen) == c.SOURCES and c.SOURCES >= 1024
+    mesh = c.Mesh()
+    for row in range(8):
+        choices = set()
+        for i in range(c.AMENITIES//16):
+            mesh.palette[row] = row+16*i
+            choices.add(mesh.amenity(row))
+        assert len(choices) >= 40 and all(v%64//8 == row for v in choices)
 
 
 def test_finishes():

@@ -97,9 +97,10 @@ FINISHES = (
 # contributes eight new images for each material family.
 SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'), ('garden3', 'street3'),
           ('garden4', 'street4'))
-COLS, ROWS = 4, 3
+COLS, ROWS = 4, 4
 AMENITIES = 64+128*len(SHEETS)
-SOURCES = AMENITIES+64
+AMENITY_PAGES = 5
+SOURCES = AMENITIES+64*AMENITY_PAGES
 
 
 def atlas(folder):
@@ -108,7 +109,7 @@ def atlas(folder):
     rgb = np.zeros((page*ROWS, page*COLS, 3), 'B')
     files = [f'courtyard{s}' for s in ('', '1', '2', '3')]
     files.extend('yard_'+name for pair in SHEETS for name in pair)
-    files.append('yard_amenities')
+    files.extend('yard_amenities'+str(i or '') for i in range(AMENITY_PAGES))
     for i, name in enumerate(files):
         if i < 4:
             size = page//2
@@ -128,8 +129,8 @@ def quad_uv(material):
         u = tile % 4 + 4*((tile//16) % 2)
         v = (tile//4) % 4 + 4*(tile//32)
     elif tile >= AMENITIES:
-        row, col = divmod(AMENITIES//64, COLS)
-        u, v = col*8+tile%8, row*8+(tile-AMENITIES)//8
+        row, col = divmod(tile//64, COLS)
+        u, v = col*8+tile%8, row*8+tile%64//8
     else:
         pair, column = divmod(tile//16-4, 8)
         row, col = divmod(1+2*pair+(tile%16)//8, COLS)
@@ -159,7 +160,8 @@ class Mesh:
             self.palette[slot] = slot + 16*rng.randrange(AMENITIES//16) + SOURCES*rng.randrange(10)
 
     def amenity(self, row):
-        return AMENITIES+8*row+(self.palette[row]//16)%8
+        page, column = divmod((self.palette[row]%SOURCES//16) % (8*AMENITY_PAGES), 8)
+        return AMENITIES+64*page+8*row+column
 
     def face(self, corners, tile, color=(255, 255, 255)):
         a, b, c, d = corners
@@ -416,16 +418,18 @@ class Bay:
 
     def basketball(self, rng):
         iron = (72, 81, 75)
-        self.box(.4, .4, 9.2, 7.2, .07, .07, self.mesh.amenity(1))
+        board = self.mesh.amenity(1)
+        self.box(.4, .4, 9.2, 7.2, .07, .07, AMENITIES+8+board%8)
         for x in (3.18, 6.76):
             self.box(x,.45,.06,4.6,.083,.083,15,(230,224,193))
         self.box(3.18,5,3.64,.06,.083,.083,15,(230,224,193))
         yardart.hoop_frame(self, rng.randrange(10))
-        self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, 15, rng.choice(((229, 222, 200), (185, 202, 205))))
-        for x in (4.68, 5.28):
-            self.box(x, 1.46, .04, .02, 3.04, 3.54, 15, iron)
-        for h in (3.04, 3.5):
-            self.box(4.68, 1.46, .64, .02, h, h+.04, 15, iron)
+        self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, board if board >= AMENITIES+64 else 15)
+        if board < AMENITIES+64:
+            for x in (4.68, 5.28):
+                self.box(x, 1.46, .04, .02, 3.04, 3.54, 15, iron)
+            for h in (3.04, 3.5):
+                self.box(4.68, 1.46, .64, .02, h, h+.04, 15, iron)
         self.box(4.94, 1.44, .12, .17, 3, 3.06, 15, (175, 55, 29))
         for j in range(12):
             u, v = math.cos(j*math.pi/6), math.sin(j*math.pi/6)
