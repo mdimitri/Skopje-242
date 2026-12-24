@@ -152,6 +152,7 @@ class Mesh:
         self.pos, self.uv, self.col = [], [], []
         self.palette = list(range(16))
         self.exits, self.parcels = [], []
+        self.gates, self.aprons = {}, {}
 
     def sample(self, rng, slots):
         for slot in slots:
@@ -196,7 +197,9 @@ class Mesh:
             for j, (left, right) in enumerate(zip(cuts, cuts[1:])):
                 if gate and j == 1:
                     bay = Bay(self, start+left*direction, direction)
-                    bay.gate(rng, paint)
+                    # Hold the gap until both sides have a walkable connection.
+                    self.gates[len(self.exits)] = (bay, rng.getrandbits(32), paint, self.palette.copy(),
+                                                   wall, hedge, rail, style)
                     self.exits.append((start+centre*direction, normals[k], .98))
                     continue
                 count = max(1, math.ceil((right-left)/2.4))
@@ -212,6 +215,24 @@ class Mesh:
                         yardart.railing(Bay(self, a, direction), style, step, paint)
                     else:
                         self.sweep(a, b, na, nb, hedge, 2, caps)
+
+    def finish_gates(self, linked):
+        original = self.palette
+        for i, (bay, seed, paint, palette, wall, hedge, rail, style) in self.gates.items():
+            self.palette = palette
+            origin, normal, width = self.exits[i]
+            if i in linked and i in self.aprons:
+                bay.gate(random.Random(seed), paint)
+                self.paving(self.aprons[i], 0, .052)
+                continue
+            tangent = np.array([-normal[1], normal[0]]) * (width/2)
+            a, b = origin-tangent, origin+tangent
+            self.sweep(a, b, normal, normal, wall, 1, (False, False))
+            if rail:
+                yardart.railing(bay, style, width, paint)
+            else:
+                self.sweep(a, b, normal, normal, hedge, 2, (False, False))
+        self.palette = original
 
     def sweep(self, a, b, na, nb, profile, tile, caps):
         # Trace up one side, across the coping, then down the other side.
@@ -702,14 +723,14 @@ def perimeter(mesh, walk, blocked, depth, rng):
         if p.intersects(walk):
             mesh.paving(p, 3, .043)
     aprons = []
-    for origin, normal, width in mesh.exits[first:]:
+    for i, (origin, normal, width) in enumerate(mesh.exits[first:], first):
         inward = sh.LineString([origin+normal*.38, origin-normal*(depth+1)])
         for strip in parts(inward.buffer(width/2, cap_style=2).intersection(soil)):
-            if strip.distance(sh.Point(origin)) < .1:
+            if strip.covers(sh.Point(origin)) and strip.dwithin(walk, .001):
+                mesh.aprons[i] = strip
                 aprons.append(strip)
     if aprons:
         steps = sh.union_all(aprons)
-        mesh.paving(steps, 0, .052)
         soil = soil.difference(steps)
     mesh.parcels.append(soil.buffer(-.08))
     return soil.buffer(-.49)
@@ -789,7 +810,7 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
                 bay.bush(x, z, min(.43, width/(2*count)), rng.uniform(.39, .92), tile)
 
 
-def route(start, normal, end, width, blockers):
+def route(start, normal, end, width, blockers, target=None):
     """Leave square to the facade and turn once, or take a short diagonal after the apron."""
     delta = end-start
     forward = delta @ normal
@@ -808,6 +829,11 @@ def route(start, normal, end, width, blockers):
         coords = [start, end] if corner is None else [start, corner, end]
         line = sh.LineString(coords)
         strip = line.buffer(width/2, cap_style=2, join_style=3)
+        if target is not None and strip.intersection(target).length < .35:
+            # At an oblique kerb the nearest point may be just a corner.
+            strip = strip.union(sh.Point(end).buffer(width/2, quad_segs=3))
+            if strip.intersection(target).length < .35:
+                continue
         if not len(blockers.query(strip, predicate='intersects')):
             return strip
 
@@ -869,10 +895,16 @@ def approaches(w, mesh, shapes):
     barriers = sh.STRtree([*hard.geometries, *shapes, *mesh.parcels])
     paths, squares = [], []
     linked = set()
+    invalid = mesh.gates.keys() - mesh.aprons.keys()
     for i, (start, normal, width) in enumerate(mesh.exits):
+        if i in invalid:
+            continue
         origin = sh.Point(start)
         ids = network.query(origin, predicate='dwithin', distance=20)
         if not len(ids):
+            continue
+        if sh.covers(network.geometries[ids], origin).any():
+            linked.add(i)
             continue
         nearest = sh.shortest_line(origin, network.geometries[ids])
         ends = sh.get_coordinates(nearest)[1::2]
@@ -883,7 +915,7 @@ def approaches(w, mesh, shapes):
         for ix in np.argsort(score, kind='stable')[:12]:
             if not np.isfinite(score[ix]):
                 break
-            strip = route(start, normal, ends[ix], width, barriers)
+            strip = route(start, normal, ends[ix], width, barriers, targets[ids[ix]])
             if strip is None:
                 continue
             paths.append(strip)
@@ -896,9 +928,9 @@ def approaches(w, mesh, shapes):
     # Tie unserved gates into a neighbour's route. Opposing gates take a
     # right-angle dogleg so both thresholds meet their path squarely.
     for i, (start, normal, width) in enumerate(mesh.exits):
-        if i in linked:
+        if i in linked or i in invalid:
             continue
-        candidates = sorted(range(len(starts)), key=lambda j: (j not in linked, math.dist(start, starts[j])))
+        candidates = sorted(linked, key=lambda j: (math.dist(start, starts[j]), j))
         for j in candidates:
             end, facing, other_width = mesh.exits[j]
             delta = end-start
@@ -910,28 +942,31 @@ def approaches(w, mesh, shapes):
             strip = line.buffer(min(width, other_width)/2, cap_style=2, join_style=3)
             if len(barriers.query(strip, predicate='intersects')):
                 continue
-            linked.update((i,j))
+            linked.add(i)
             paths.append(strip)
             square = landing(start, normal, end, shapes, barriers)
             if square is not None:
                 squares.append(square)
             break
     if not paths:
+        mesh.finish_gates(linked)
         return
     # Previously connected walks can accept a perpendicular spur even when
     # the nearest public sidewalk is beyond the search radius.
     for i, (start, normal, width) in enumerate(mesh.exits):
-        if i in linked:
+        if i in linked or i in invalid:
             continue
         origin = sh.Point(start)
         for j in np.argsort(sh.distance(origin, paths))[:3]:
             end = np.array(sh.ops.nearest_points(origin, paths[j])[1].coords[0])
             if math.dist(start,end) > 12:
                 break
-            strip = route(start, normal, end, width, barriers)
+            strip = route(start, normal, end, width, barriers, paths[j])
             if strip is not None:
+                linked.add(i)
                 paths.append(strip)
                 break
+    mesh.finish_gates(linked)
     paving = sh.union_all(paths+squares)
     # Trim the joints exactly, including where a buffered bend grazes another walk.
     hits = network.query(paving, predicate='intersects')

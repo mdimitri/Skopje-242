@@ -113,7 +113,21 @@ def test_approaches():
     mesh.exits = [(np.array([8.,10.]), np.array([1.,0.]), 1.2),
                   (np.array([20.,12.]), np.array([-1.,0.]), 1.2)]
     c.approaches(world, mesh, [sh.box(0,5,7,15), sh.box(21,5,26,15)])
-    assert np.isclose(np.ptp(np.asarray(mesh.pos)[:, 0]), 12)
+    assert not mesh.pos  # Two unserved exits cannot anchor one another.
+    world.road_surface_tiles = {(0, 0): zlib.compress(cells)}
+    for reachable in (True, False):
+        mesh = c.Mesh()
+        # A proposed gate on the east edge, with a walk inside the garden.
+        mesh.border(sh.LineString([(8, 4), (8, 16)]), random.Random(1), False)
+        assert len(mesh.gates) == 1
+        origin, normal, width = mesh.exits[0]
+        mesh.aprons[0] = sh.LineString([origin, origin-normal*2]).buffer(width/2, cap_style=2)
+        if not reachable:
+            mesh.parcels.append(sh.box(10, -20, 15, 40))
+        c.approaches(world, mesh, [])
+        p = np.asarray(mesh.pos)
+        assert np.isclose(p[:,1], .052).any() == reachable
+        assert np.isclose(p[:,0].max(), 20) == reachable
     barrier = sh.STRtree([sh.box(12, 0, 15, 20)])
     assert c.route(*mesh.exits[0][:2], np.array([20., 10.]), 1.2, barrier) is None
 
