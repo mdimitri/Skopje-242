@@ -62,7 +62,7 @@ FINISHES = (
 
 # Page zero preserves the four original 4x4 sheets. Each following pair
 # contributes eight new images for each material family.
-SHEETS = (('garden0', 'street0'), ('garden1', 'street1'))
+SHEETS = (('garden0', 'street0'), ('garden1', 'street1'), ('garden2', 'street2'))
 COLS = min(4, 1+2*len(SHEETS))
 ROWS = math.ceil((1+2*len(SHEETS))/COLS)
 SOURCES = 64+128*len(SHEETS)
@@ -275,31 +275,12 @@ class Bay:
 
     def canopy(self, length, reach, color):
         style = self.mesh.palette[11]//SOURCES
-        a, b = .14, length-.14
-        height = 2.32+.045*(style%5)
-        if style >= 5:
-            self.slope(a, -1.08, b-a, .58, 2.91, 2.88, 11, color)
-            self.slope(a, -.5, b-a, reach+.5, 2.88, height, 11, color)
-        else:
-            self.slope(a, -1.08, b-a, reach+1.08, 2.86, height, 11, color)
-        self.box(a, reach, b-a, .04, height-.12-.03*(style%4), height+.01, 11, color)
-        for x in (a, b-.046):
-            self.box(x, -1.06, .046, reach+1.06, height-.04, height, 15, (77, 76, 73))
-
+        yardart.awning(self, style, length, reach, color)
 
     def stall(self, length, depth, kind, rng):
         self.box(0, 0, length, depth, .046, .046, 12)
         self.canopy(length, min(1.35, depth-.1), rng.choice(((255,255,255), (188,222,204))))
-        crates = rng.choice((2, 3, 3, 4))
-        width = (length-.28)/crates
-        self.box(.1, .08, length-.2, .54, .04, .65, 6)
-        for j in range(crates):
-            x = .12+j*width
-            self.box(x, .07, width-.02, .57, .65, .88, 6, lid=8+j%3 if kind == 'market' else 6)
-            if kind == 'shop':
-                self.box(x+.04, .11, width-.1, .46, .88, rng.uniform(1, 1.41), rng.choice((6, 7)))
-            if kind == 'cafe':
-                self.box(x+.08, .14, width-.18, .4, .88, 1.18, 5)
+        yardart.display(self, rng.randrange(10), length, kind)
         if depth > 1.6:
             for j in range(rng.randint(1, 3)):
                 self.box(.15, .81, .61, .48, .04+j*.3, .34+j*.3, 6, lid=10 if kind == 'market' else 6)
@@ -392,11 +373,10 @@ class Bay:
                 self.box(.23, 1.47, 2.54, .28, h, h+.05, 6)
                 for j in range(5):
                     self.box(.46+.44*j, 1.48, .22, .025, h+.06, h+.34, 15, (42, 39, 33))
-            for j in range(2):
-                self.slope(.12, .14+j*.76, 2.76, .76, 2.14+j*.44, 2.58-j*.44, roof, (255,)*3)
+            yardart.roof(self, rng.randrange(10), .12, .14, 2.76, 1.52, 2.14, roof)
         else:
             self.box(.1, .1, 3.2, 2.2, -.08, 2.34, 1)
-            self.box(0, 0, 3.4, 2.44, 2.32, 2.48, roof)
+            yardart.roof(self, rng.randrange(10), 0, 0, 3.4, 2.44, 2.34, roof)
             self.box(.39, 2.3, 2.62, .05, .09, 2.22, 14)
 
     def pocket(self, kind, rng):
@@ -421,8 +401,11 @@ class Bay:
                 for z in (.27, 2.87):
                     self.box(x, z, .13, .13, 0, 2.4, 6)
                 self.box(x, .08, .14, 3.12, 2.38, 2.52, 6)
-            for j in range(9):
-                self.box(.73, .1+j*.36, 4.5, .15, 2.51, 2.62, 6)
+            if rng.random() < .46:
+                for j in range(9):
+                    self.box(.73, .1+j*.36, 4.5, .15, 2.51, 2.62, 6)
+            else:
+                yardart.roof(self, rng.randrange(10), .72, .08, 4.5, 3.12, 2.52, 11)
             self.bench(1.95, .6, rng)
             self.box(2.21, 1.64, 1.45, .76, .71, .8, 6)
             self.box(2.81, 1.9, .26, .26, 0, .73, 1)

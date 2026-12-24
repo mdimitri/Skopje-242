@@ -36,6 +36,8 @@ The yard_garden and yard_street sheets add original tiles in pairs of 8×8 grids
 
 src/yardart.py builds distinct prop meshes in local Bay coordinates. Its source is part of the courtyard cache signature.
 
+yardart.awning, roof and display construct shopfronts and roof profiles. The same roofs cover pigeon lofts, pergolas and electrical kiosks.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

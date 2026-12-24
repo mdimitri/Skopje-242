@@ -99,6 +99,19 @@ def test_models():
         assert len(signatures) == 10
 
 
+def test_fronts():
+    for model, args in ((c.yardart.awning, (3, 1, (255,)*3)), (c.yardart.display, (3, 'market')),
+                        (c.yardart.roof, (0, 0, 3, 2, 2.4, 6))):
+        signatures = set()
+        for style in range(10):
+            mesh = c.Mesh()
+            model(c.Bay(mesh, (0, 0), (1, 0)), style, *args)
+            xyz = np.asarray(mesh.pos)
+            assert np.isfinite(xyz).all() and len(xyz) == len(mesh.uv) == len(mesh.col)
+            signatures.add(xyz.tobytes())
+        assert len(signatures) == 10
+
+
 def test_common():
     for kind in ('bench', 'loft', 'transformer', 'green', 'play', 'steps', 'dogs', 'hoop',
                  'planters', 'sand', 'laundry', 'pergola'):
@@ -114,6 +127,7 @@ if __name__ == '__main__':
     test_perimeter()
     test_approaches()
     test_models()
+    test_fronts()
     test_common()
     test_finishes()
     test_layout()
