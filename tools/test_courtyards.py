@@ -1,5 +1,6 @@
 """Run with the game Python. No world download or GL context needed."""
 from pathlib import Path
+import random
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -41,6 +42,34 @@ def test_layout():
         assert np.any((p[:, 0] < 23) & np.isclose(p[:, 2], 23))
 
 
+def test_perimeter():
+    shell = sh.Polygon([(0,0), (26,0), (26,18), (18,18), (18,12), (0,12)])
+    walk = shell.buffer(1, join_style=2)
+    mesh = c.Mesh()
+    lines = []
+    mesh.border = lambda line, rng, fence: lines.append(line)
+    c.perimeter(mesh, walk, sh.Polygon(), 2.5, random.Random(3))
+    assert len(lines) == 1 and lines[0].is_ring
+    assert sh.Polygon(lines[0]).contains(walk)
+    lines.clear()
+    entry = sh.box(6, 12, 9, 20)
+    c.perimeter(mesh, walk, entry, 2.5, random.Random(3))
+    assert len(lines) == 1 and not lines[0].is_ring and lines[0].distance(entry) > .21
+
+
+def test_common():
+    for kind in ('bench', 'loft', 'transformer', 'green', 'play', 'steps', 'dogs', 'hoop',
+                 'planters', 'sand', 'laundry', 'pergola'):
+        mesh = c.Mesh()
+        rng = random.Random(3)
+        mesh.sample(rng, range(15))
+        c.Bay(mesh, (0, 0), (1, 0)).common(kind, rng)
+        assert len(mesh.pos) and len(mesh.pos) == len(mesh.col) == len(mesh.uv)
+        assert np.isfinite(mesh.pos).all() and np.min(mesh.uv) >= 0 and np.max(mesh.uv) <= 1
+
+
 if __name__ == '__main__':
+    test_perimeter()
+    test_common()
     test_layout()
     print('Courtyard layout OK')

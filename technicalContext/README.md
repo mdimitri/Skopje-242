@@ -26,6 +26,8 @@ gl3d.build_textures packs the four courtyard sheets into an 8×8 atlas. Building
 
 The commons pass samples free parcels near towers and between apartments. Its exclusion index also covers parking, railway lines, lamp posts and existing play areas.
 
+The continuous garden band is clipped before tracing parapets and hedges with shared corner joints. Stair flights and landings have reserved space. Mid-size 6 × 4.5 m spaces add pergolas, sandboxes, planters and laundry.
+
 ## Identity and architecture
 
 Skopje 242 is a Windows-first Python 3D open-world driving and story sandbox, rendered with raylib and selected custom OpenGL paths. Its city geometry is generated from OSM and terrain inputs, with authored/procedural detail. The runtime consumes a baked world directory rather than parsing source map data every launch.

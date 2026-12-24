@@ -72,15 +72,70 @@ class Mesh:
         self.uv.extend(quad_uv(self.palette[tile] if tile < 16 else tile))
         self.col.extend([(*color, 255)]*6)
 
-    def paving(self, shape):
+    def border(self, line, rng, fence):
+        """Share the same mitred cross section on both sides of each bend."""
+        xy = np.asarray(line.coords)
+        closed = line.is_closed
+        edges = np.diff(xy, axis=0)
+        lengths = np.linalg.norm(edges, axis=1)
+        if not len(lengths) or lengths.min() < 1e-6:
+            return
+        directions = edges / lengths[:, None]
+        normals = directions[:, ::-1] * (1, -1)
+        before = np.vstack((normals[-1 if closed else 0], normals))
+        after = np.vstack((normals, normals[0 if closed else -1]))
+        joints = before + after
+        joints /= np.maximum(.5, (joints*after).sum(axis=1))[:, None]
+        height = rng.uniform(1.09, 1.25)
+        paint = rng.choice(((68, 80, 72), (67, 68, 71), (113, 74, 54)))
+        for k, length in enumerate(lengths):
+            start = xy[k]
+            direction = directions[k]
+            gate = length > 7 and rng.random() < .32
+            rail = fence or (length > 5 and rng.random() < .14)
+            centre = rng.uniform(.32, .68)*length
+            cuts = [0, centre-.49, centre+.49, length] if gate else [0, length]
+            for j, (left, right) in enumerate(zip(cuts, cuts[1:])):
+                if gate and j == 1:
+                    bay = Bay(self, start+left*direction, direction)
+                    bay.box(0, -.05, .98, .1, .05, 1.09, rng.choice((6, 7)))
+                    bay.box(.09, -.09, .16, .18, .8, .85, 15, paint)
+                    continue
+                count = max(1, math.ceil((right-left)/2.4))
+                step = (right-left)/count
+                for m in range(count):
+                    s = left+m*step
+                    a, b = start+s*direction, start+(s+step)*direction
+                    na = joints[k] if m == 0 and j == 0 else normals[k]
+                    nb = joints[k+1] if m == count-1 and j == len(cuts)-2 else normals[k]
+                    self.beam(a, b, na, nb, .1, -.06, .7, 1)
+                    if rail:
+                        for h in (.79, .98, 1.17):
+                            self.beam(a, b, na, nb, .034, h, h+.064, 15, paint)
+                        Bay(self, a, direction).box(-.04, -.04, .08, .08, .69, 1.27, 15, paint)
+                    else:
+                        self.beam(a, b, na, nb, .21, .69, height, 2, (215, 231, 205))
+
+    def beam(self, a, b, na, nb, radius, bottom, top, tile, color=(255, 255, 255)):
+        ring = (a-na*radius, b-nb*radius, b+nb*radius, a+na*radius)
+        lower = [(x, bottom, z) for x, z in ring]
+        upper = [(x, top, z) for x, z in ring]
+        self.face(upper, 0 if tile == 1 else tile, color)
+        for i in range(4):
+            j = (i+1) % 4
+            self.face((lower[i], lower[j], upper[j], upper[i]), tile,
+                      tuple(int(c*(.78 if i == 0 else .92)) for c in color))
+
+
+    def paving(self, shape, tile=0, height=.037):
         for p in parts(shape):
             rings = [np.asarray(r.coords)[:-1] for r in (p.exterior, *p.interiors)]
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
-            u, v = quad_uv(self.palette[0])[4]
+            u, v = quad_uv(self.palette[tile])[4]
             for x, z in xy[ix.ravel()]:
-                self.pos.append((x, .037, z))
+                self.pos.append((x, height, z))
                 self.uv.append((u - .11 * (x / 2 % 1), v + .11 * (z / 2 % 1)))
                 self.col.append((242, 240, 233, 255))
 
@@ -147,33 +202,6 @@ class Bay:
         if depth > 1.6:
             for j in range(rng.randint(1, 3)):
                 self.box(.15, .81, .61, .48, .04+j*.3, .34+j*.3, 6, lid=10 if kind == 'market' else 6)
-
-    def garden(self, length, depth, rng):
-        self.box(0, 0, length, depth, .043, .043, 3)
-        gate = length > 2.6 and rng.random() < .18
-        width = length-1 if gate else length
-        style = rng.random()
-        metal = rng.choice(((58, 76, 63), (61, 69, 73), (108, 70, 53)))
-        if gate:
-            self.box(width, 0, 1, depth, .055, .055, 0)
-            self.box(width+.04, depth-.13, .92, .07, .08, 1.04, rng.choice((6, 7)))
-            self.box(width+.12, depth-.07, .15, .06, .82, .86, 15, metal)
-        self.box(0, depth-.2, width, .2, -.08, .7, 1, lid=0)
-        if style < .64:
-            green = rng.randrange(184, 255)
-            self.box(0, depth-.31, width, .42, .69, rng.uniform(1.09, 1.28), 2, (green, 232, green))
-        elif style < .91:
-            for x in (.02, width-.09):
-                self.box(x, depth-.14, .07, .08, .69, 1.27, 15, metal)
-            for h in (.79, .98, 1.17):
-                self.box(0, depth-.12, width, .046, h, h+.062, 6 if style < .78 else 15,
-                         (255,)*3 if style < .78 else metal)
-        if depth > 1 and rng.random() < .73:
-            tile = rng.choice((2, 4, 4, 5))
-            count = rng.randint(2, 4)
-            for j in range(count):
-                self.bush((j+rng.uniform(.42, .58))*width/count, rng.uniform(.48, depth-.76),
-                          min(rng.uniform(.28, .46), width/(2*count)), rng.uniform(.38, .93), tile)
 
     def bench(self, x, z, rng):
         length = rng.uniform(1.55, 2.15)
@@ -256,7 +284,57 @@ class Bay:
             self.box(0, 0, 3.4, 2.44, 2.32, 2.48, rng.choice((0, 63)))
             self.box(.39, 2.3, 2.62, .05, .09, 2.22, rng.choice((14, 46, 62)))
 
+    def pocket(self, kind, rng):
+        # A six-metre pad with a clear strip across the front.
+        for j in range(3):
+            self.box(j*2, 0, 2, 3.2, .043, .043, 3 if kind == 'laundry' else 12)
+            self.box(j*2, 3.2, 2, 1.3, .043, .043, 0)
+        iron = rng.choice(((48, 71, 61), (101, 57, 48), (62, 94, 117)))
+        if kind == 'laundry':
+            for x in (.6, 5.3):
+                self.box(x, 1, .075, .075, 0, 2.22, 15, iron)
+                self.box(x, .57, .08, 1, 2.15, 2.22, 15, iron)
+            for z in (.64, 1.48):
+                self.box(.62, z, 4.72, .014, 2.15, 2.17, 15, iron)
+                for j in range(6):
+                    if rng.random() < .72:
+                        tint = rng.choice(((221, 218, 198), (136, 166, 189), (190, 107, 86), (235, 203, 141)))
+                        self.box(.84+.71*j, z, rng.uniform(.38, .68), .018, rng.uniform(.94, 1.7),
+                                 2.16, rng.choice((15, 15, 11)), tint)
+        elif kind == 'pergola':
+            for x in (1, 4.8):
+                for z in (.27, 2.87):
+                    self.box(x, z, .13, .13, 0, 2.4, 6)
+                self.box(x, .08, .14, 3.12, 2.38, 2.52, 6)
+            for j in range(9):
+                self.box(.73, .1+j*.36, 4.5, .15, 2.51, 2.62, 6)
+            self.bench(1.95, .6, rng)
+            self.box(2.21, 1.64, 1.45, .76, .71, .8, 6)
+            self.box(2.81, 1.9, .26, .26, 0, .73, 1)
+        elif kind == 'sand':
+            self.box(1.16, .6, 3.65, 2.2, .06, .16, 45)
+            for z in (.45, 2.8):
+                self.box(1, z, 4, .16, .02, .29, 6)
+            for x in (1, 4.8):
+                self.box(x, .6, .2, 2.2, .02, .29, 6)
+            for _ in range(4):
+                self.box(rng.uniform(1.3, 4.4), rng.uniform(.76, 2.4), .19, .19, .16, .33,
+                         15, rng.choice(((228, 172, 37), (182, 63, 53), (68, 128, 172))))
+        else:
+            self.bench(1.96, 1.38, rng)
+            for x in (.9, 4.96):
+                self.box(x-.4, .3, .84, 2.52, 0, .27, rng.choice((1, 6)))
+                for j in range(4):
+                    self.bush(x, .62+j*.61, rng.uniform(.27, .39), rng.uniform(.65, 1.2), rng.choice((2, 4, 5)))
+        if kind in ('pergola', 'sand', 'laundry'):
+            for x in (.42, 5.56):
+                self.bush(x, 2.68, .39, rng.uniform(.65, 1.4), rng.choice((2, 4, 5)))
+
+
     def common(self, kind, rng):
+        if kind in ('pergola', 'laundry', 'sand', 'planters'):
+            self.pocket(kind, rng)
+            return
         if kind in ('loft', 'transformer'):
             self.hut(kind == 'loft', rng)
             return
@@ -364,6 +442,12 @@ def obstacles(w, i, shape, margin):
     region = sh.box(*shape.bounds).buffer(margin)
     chunks = nearby(w, region.bounds)
     blocked = list(street_cells(w, region.bounds))
+    if not hasattr(w, '_yard_stairs'):
+        flights = [sh.LineString([p[:2] for p in stair['path'][:6]])
+                   for stair in getattr(w, 'esc', {}).get('stairs', ())]
+        w._yard_stairs = sh.STRtree(flights)
+    stairs = w._yard_stairs
+    blocked.extend(sh.buffer(stairs.geometries[stairs.query(region)], 1.35, quad_segs=3))
     for j in sorted({j for c in chunks for j in c.get('b', [])} - {i}):
         if region.intersects(sh.box(*w.buildings[j]['bb'])):
             other = footprint(w, j)
@@ -417,7 +501,7 @@ def commons(w, key, mesh, homes):
     rng = random.Random(key[0]*100003 + key[1]*541)
     sites = [(x+u, z+v) for u in np.arange(8, w.chunk-7, 16) for v in np.arange(8, w.chunk-7, 16)]
     rng.shuffle(sites)
-    big = small = 0
+    big = medium = small = 0
     shapes = [shape for shape, _ in homes]
     for cx, cz in sites:
         distances = sh.distance(sh.Point(cx, cz), shapes)
@@ -427,9 +511,9 @@ def commons(w, key, mesh, homes):
             continue
         angle = rng.uniform(-.45, .45) + rng.randrange(4)*math.pi/2
         u, v = math.cos(angle), math.sin(angle)
-        for width, depth in ((10, 8), (4, 2.5)):
+        for width, depth in ((10, 8), (6, 4.5), (4, 2.5)):
             large = width == 10
-            if (large and big >= 2) or (not large and small >= 4):
+            if (large and big >= 2) or (width == 6 and medium >= 2) or (width == 4 and small >= 3):
                 continue
             if large and not tower and (distances < 36).sum() < 2:
                 continue
@@ -447,6 +531,9 @@ def commons(w, key, mesh, homes):
                 if large:
                     kind = rng.choice(('green', 'green', 'green', 'play', 'play', 'hoop', 'steps', 'dogs'))
                     big += 1
+                elif width == 6:
+                    kind = rng.choice(('pergola', 'sand', 'planters', 'planters', 'laundry'))
+                    medium += 1
                 else:
                     kind = rng.choice(('bench',)*9 + ('loft', 'transformer'))
                     small += 1
@@ -456,8 +543,91 @@ def commons(w, key, mesh, homes):
             else:
                 continue
             break
-        if big >= 2 and small >= 4:
+        if big >= 2 and medium >= 2 and small >= 3:
             break
+
+
+def perimeter(mesh, walk, blocked, depth, rng):
+    """Grow one offset around the complete shell. Clip incursions before tracing the boundary."""
+    outside = walk.buffer(depth, join_style=2, mitre_limit=1.35)
+    soil = outside.difference(blocked).difference(walk)
+    # Reserve room for the clipped hedge. Keep the inner walk open at each access spur.
+    core = outside.buffer(-.26, join_style=2).difference(blocked.buffer(.28, quad_segs=2))
+    core = core.buffer(-.18, join_style=2).buffer(.18, join_style=2)
+    inner = walk.buffer(.27, join_style=2)
+    fence = rng.random() < .13
+    for p in parts(core):
+        if not p.intersects(walk):
+            continue
+        line = sh.line_merge(p.exterior.difference(inner))
+        for run in sh.get_parts(line):
+            if run.length > .45:
+                mesh.border(run.simplify(.042), rng, fence)
+    for p in parts(soil):
+        if p.intersects(walk):
+            mesh.paving(p, 3, .043)
+    return soil.buffer(-.49)
+
+
+def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes):
+    depth = rng.uniform(.98, 1.65) if tower else rng.uniform(2.15, 2.85)
+    reserved = []
+    beds = []
+    for p in parts(walk):
+        ring = np.asarray(orient(p).exterior.coords)
+        edges = np.diff(ring, axis=0)
+        lengths = np.linalg.norm(edges, axis=1)
+        for k, length in enumerate(lengths):
+            if length < 1:
+                continue
+            direction = edges[k]/length
+            n = math.ceil(length/3.6)
+            step = length/n
+            for j in range(n):
+                bay = Bay(mesh, ring[k]+j*step*direction, direction)
+                middle = sh.Point(bay.point(step/2, 0, -1)[::2])
+                shop = kind and storefront.distance(middle) < 7 and step >= 1.8
+                if k == lengths.argmax() and j == n//2:
+                    # Fallback for blocks with no mapped entrance on their main frontage.
+                    entry = sh.LineString([bay.point(step/2, 0, t)[::2] for t in (-.4, depth+1)])
+                    if not blocked.intersects(entry):
+                        path = entry.buffer(1.05, cap_style=2)
+                        mesh.paving(path.difference(walk).difference(blocked))
+                        reserved.append(path)
+                    continue
+                awning = (shop or (not tower and step > 2 and rng.random() < .12))
+                if awning:
+                    awning = all(shape.contains(sh.Point(bay.point(s, 0, -1.08)[::2]))
+                                 for s in (.14, step-.14))
+                if shop and awning:
+                    for size in (2.55, 1.65, .75):
+                        lot = sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
+                                          ((0, .01), (step, .01), (step, size+.12), (0, size+.12))])
+                        if not blocked.intersects(lot) and not walk.intersects(lot):
+                            mesh.sample(finishes, (6, 7, 8, 9, 10))
+                            bay.stall(step, size, kind, rng)
+                            reserved.append(sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
+                                                        ((0, -.2), (step, -.2), (step, 4), (0, 4))]))
+                            break
+                else:
+                    if awning:
+                        bay.canopy(step, .24, (255, 246, 222))
+                    beds.append((bay, step))
+    if reserved:
+        blocked = blocked.union(sh.union_all(reserved))
+    soil = perimeter(mesh, walk, blocked, depth, rng)
+    sh.prepare(soil)
+    for bay, width in beds:
+        if rng.random() < (.75 if tower else .19):
+            continue
+        mesh.sample(finishes, (2, 4, 5))
+        tile = rng.choice((2, 4, 4, 5))
+        count = max(1, round(width/rng.uniform(.64, 1.03)))
+        for j in range(count):
+            x = (j+rng.uniform(.41, .59))*width/count
+            z = rng.uniform(.53, max(.54, depth-.94))
+            if sh.contains_xy(soil, *bay.point(x, 0, z)[::2]):
+                bay.bush(x, z, min(.43, width/(2*count)), rng.uniform(.39, .92), tile)
 
 
 
@@ -489,45 +659,7 @@ def build(w, key):
         tower = b['h'] > 35
         if b['h'] >= 12 and b['area'] >= 220:
             homes.append((shape, tower))
-        occupied = blocked.union(walk.buffer(-.02))
-        sh.prepare(occupied)
-        lots = []
-        for p in parts(walk):
-            ring = np.asarray(orient(p).exterior.coords)
-            edges = np.diff(ring, axis=0)
-            lengths = np.linalg.norm(edges, axis=1)
-            for k, length in enumerate(lengths):
-                if length < 2.2:
-                    continue
-                u, v = edges[k]/length
-                n = math.ceil(length/3.6)
-                step = length/n
-                for j in range(n):
-                    if k == lengths.argmax() and j == n//2:
-                        continue
-                    a = ring[k] + j*step*np.array([u, v])
-                    bay = Bay(mesh, a, (u, v))
-                    shop = kind and storefront.distance(sh.Point(bay.point(step/2, 0, -1)[::2])) < 7
-                    if not shop and rng.random() < (.76 if tower else .13):
-                        continue
-                    for depth in (2.55, 1.65, .75):
-                        lot = sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
-                                          ((.01, 0), (step-.01, 0), (step-.01, depth+.15), (.01, depth+.15))])
-                        if not occupied.intersects(lot) and not sh.intersects(lot, lots).any():
-                            mesh.sample(finishes, (2, 4, 5, 6, 7, 8, 9, 10, 11))
-                            awning = shop or (not tower and rng.random() < .12)
-                            if awning:
-                                # Both brackets must meet a real wall, including on inset facades.
-                                awning = all(shape.contains(sh.Point(bay.point(s, 0, -1.08)[::2]))
-                                             for s in (.14, step-.14))
-                            if shop and awning:
-                                bay.stall(step, depth, kind, rng)
-                            elif not shop:
-                                bay.garden(step, depth, rng)
-                                if awning:
-                                    bay.canopy(step, .24, (255, 246, 222))
-                            lots.append(lot)
-                            break
+        frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes)
     commons(w, key, mesh, homes)
     return mesh.arrays(w)
 
@@ -536,6 +668,7 @@ def cached(w, key):
     if not hasattr(w, '_yard_signature'):
         digest = hashlib.sha256(Path(__file__).read_bytes())
         digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
+        digest.update(repr(getattr(w, 'stair_heights', {})).encode())
         if poi_path().exists():
             digest.update(poi_path().read_bytes())
         w._yard_signature = digest.digest()
