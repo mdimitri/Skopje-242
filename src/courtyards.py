@@ -59,21 +59,53 @@ FINISHES = (
 )
 
 
-@lru_cache(640)
+# Page zero preserves the four original 4x4 sheets. Each following pair
+# contributes eight new images for each material family.
+SHEETS = (('garden0', 'street0'), ('garden1', 'street1'))
+COLS = min(4, 1+2*len(SHEETS))
+ROWS = math.ceil((1+2*len(SHEETS))/COLS)
+SOURCES = 64+128*len(SHEETS)
+
+
+def atlas(folder):
+    from PIL import Image
+    page = 1024
+    rgb = np.zeros((page*ROWS, page*COLS, 3), 'B')
+    files = [f'courtyard{s}' for s in ('', '1', '2', '3')]
+    files.extend('yard_'+name for pair in SHEETS for name in pair)
+    for i, name in enumerate(files):
+        if i < 4:
+            size = page//2
+            y, x = divmod(i, 2)
+        else:
+            size = page
+            y, x = divmod(i-3, COLS)
+        with Image.open(Path(folder)/(name+'.png')) as im:
+            rgb[y*size:(y+1)*size, x*size:(x+1)*size] = im.convert('RGB').resize((size, size))
+    return rgb
+
+
+@lru_cache(SOURCES*10)
 def quad_uv(material):
-    finish, tile = divmod(material, 64)
-    u = tile % 4 + 4*((tile//16) % 2)
-    v = (tile//4) % 4 + 4*(tile//32)
+    finish, tile = divmod(material, SOURCES)
+    if tile < 64:
+        u = tile % 4 + 4*((tile//16) % 2)
+        v = (tile//4) % 4 + 4*(tile//32)
+    else:
+        pair, column = divmod(tile//16-4, 8)
+        row, col = divmod(1+2*pair+(tile%16)//8, COLS)
+        u, v = col*8+column, row*8+tile%8
     scale, dx, dy, _ = FINISHES[finish]
-    if tile % 16 in (8, 9, 10, 14):  # preserve crate rims and complete doors
+    if tile % 16 in (8, 9, 10, 14):
         scale, dx, dy = 1., 0., 0.
-    return [((u+dx+x*scale)/8, (v+dy+y*scale)/8) for x, y in
-            ((.04,.96), (.96,.96), (.96,.04), (.04,.96), (.96,.04), (.04,.04))]
+    return [((u+dx+x*scale)/(8*COLS), (v+dy+y*scale)/(8*ROWS)) for x, y in
+            ((.06,.94), (.94,.94), (.94,.06), (.06,.94), (.94,.06), (.06,.06))]
+
 
 
 @lru_cache(4096)
 def pigment(material, color):
-    tint = FINISHES[material//64][3]
+    tint = FINISHES[material//SOURCES][3]
     return (*(a*b//255 for a, b in zip(color, tint)), 255)
 
 
@@ -86,7 +118,7 @@ class Mesh:
 
     def sample(self, rng, slots):
         for slot in slots:
-            self.palette[slot] = slot + 16*rng.randrange(4) + 64*rng.randrange(10)
+            self.palette[slot] = slot + 16*rng.randrange(SOURCES//16) + SOURCES*rng.randrange(10)
 
     def face(self, corners, tile, color=(255, 255, 255)):
         a, b, c, d = corners
@@ -163,11 +195,11 @@ class Mesh:
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
             uv = quad_uv(self.palette[tile])
             u, v = uv[4]
-            span = u-uv[0][0]
+            du, dv = u-uv[0][0], uv[0][1]-v
             color = pigment(self.palette[tile], (242, 240, 233))
             for x, z in xy[ix.ravel()]:
                 self.pos.append((x, height, z))
-                self.uv.append((u - span * (x / 2 % 1), v + span * (z / 2 % 1)))
+                self.uv.append((u - du * (x / 2 % 1), v + dv * (z / 2 % 1)))
                 self.col.append(color)
 
     def arrays(self, w):
@@ -199,7 +231,7 @@ class Bay:
 
     def bush(self, x, z, radius, height, tile):
         # Tapered crown with a darker skirt.
-        crown = self.mesh.palette[tile]//64
+        crown = self.mesh.palette[tile]//SOURCES
         rings = []
         for h, r in ((.04, .54+.09*(crown%5)), (height*(.45+.06*(crown%4)), 1), (height, .23+.065*crown)):
             rings.append([self.point(x+radius*r*math.cos(a), h, z+radius*r*math.sin(a))
@@ -233,7 +265,7 @@ class Bay:
         self.box(.12, -.09, .16, .18, .72, .77, 15, paint)
 
     def canopy(self, length, reach, color):
-        style = self.mesh.palette[11]//64
+        style = self.mesh.palette[11]//SOURCES
         a, b = .14, length-.14
         height = 2.32+.045*(style%5)
         if style >= 5:
@@ -323,7 +355,7 @@ class Bay:
 
     def basketball(self, rng):
         iron = (72, 81, 75)
-        self.box(.4, .4, 9.2, 7.2, .07, .07, 13)
+        self.box(.4, .4, 9.2, 7.2, .07, .07, 15, (83, 132, 112))
         self.box(4.91, .55, .18, .18, 0, 3.56, 15, iron)
         self.box(4.93, .66, .14, .75, 3.24, 3.39, 15, iron)
         self.box(4.1, 1.36, 1.8, .09, 2.88, 3.96, 15, rng.choice(((229, 222, 200), (185, 202, 205))))
@@ -339,6 +371,7 @@ class Bay:
             rim.box(-.07, -.02, .14, .04, 3, 3.05, 15, (209, 72, 32))
 
     def hut(self, pigeons, rng):
+        roof = 15+16*rng.randrange(2, SOURCES//16)
         if pigeons:
             for x in (.45, 2.4):
                 self.box(x, .85, .12, .12, 0, 1.05, 6)
@@ -348,11 +381,11 @@ class Bay:
                 for j in range(5):
                     self.box(.46+.44*j, 1.48, .22, .025, h+.06, h+.34, 15, (42, 39, 33))
             for j in range(2):
-                self.slope(.12, .14+j*.76, 2.76, .76, 2.14+j*.44, 2.58-j*.44, 47, (255,)*3)
+                self.slope(.12, .14+j*.76, 2.76, .76, 2.14+j*.44, 2.58-j*.44, roof, (255,)*3)
         else:
             self.box(.1, .1, 3.2, 2.2, -.08, 2.34, 1)
-            self.box(0, 0, 3.4, 2.44, 2.32, 2.48, rng.choice((0, 63)))
-            self.box(.39, 2.3, 2.62, .05, .09, 2.22, rng.choice((14, 46, 62)))
+            self.box(0, 0, 3.4, 2.44, 2.32, 2.48, roof)
+            self.box(.39, 2.3, 2.62, .05, .09, 2.22, 14)
 
     def pocket(self, kind, rng):
         # A six-metre pad with a clear strip across the front.
@@ -420,7 +453,7 @@ class Bay:
                 if kind == 'steps':
                     tile = 0
                 elif kind == 'play' and not edge:
-                    tile = rng.choice((29, 45, 61))
+                    tile = 13
                 self.box(2*x, 2*z, 2, 2, .045, .045, tile)
         if kind == 'hoop':
             self.basketball(rng)

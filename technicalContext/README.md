@@ -22,7 +22,7 @@ Near chunks with detail enabled stream courtyard geometry as material 25 via src
 
 Courtyard frontage choices use optional map_pois.json shop, market and café locations. Canopies check both wall attachments. Run tools/test_courtyards.py for layout regressions.
 
-gl3d.build_textures packs the four courtyard sheets into an 8×8 atlas. Building and bay palettes use stable seeds. Per-chunk start_yards caches depend on the world manifest, generator source, Ultra placements and POI data.
+gl3d.build_textures loads courtyards.atlas with the original 8×8 page and additional garden and street pages. Building and bay palettes use stable seeds. Per-chunk start_yards caches depend on the world manifest, generator source, Ultra placements and POI data.
 
 The commons pass samples free parcels near towers and between apartments. Its exclusion index also covers parking, railway lines, lamp posts and existing play areas.
 
@@ -31,6 +31,8 @@ The continuous garden band is clipped before tracing parapets and hedges with sh
 Each atlas swatch has ten UV and colour finishes. Bay and Mesh generate matching shrub crowns, slats, gates and canopy profiles while preserving connected border joints.
 
 Courtyard approaches start at gate aprons, building entrances, stalls and common spaces. They target pedestrian ribbons or raised sidewalk cells and widen into aligned paved landings where two blocks share clear ground. This visual layer leaves the road and traffic graph intact.
+
+The yard_garden and yard_street sheets add original tiles in pairs of 8×8 grids. Each row serves one family. The 16 families share one streamed material.
 
 ## Identity and architecture
 

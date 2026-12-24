@@ -59,12 +59,14 @@ def test_perimeter():
 
 def test_finishes():
     finishes = set()
-    for material in range(640):
+    for material in range(c.SOURCES*10):
         uv = np.array(c.quad_uv(material))
         assert np.all((uv > 0) & (uv < 1))
-        assert np.all((uv*8).astype(int) == (uv[0]*8).astype(int))
+        cells = (uv * [c.COLS*8, c.ROWS*8]).astype(int)
+        assert np.all(cells == cells[0])
         finishes.add((tuple(uv.flat), c.pigment(material, (255,)*3)))
-    assert len(finishes) == 640
+    assert len(finishes) == c.SOURCES*10
+    assert len({c.quad_uv(i)[0] for i in range(c.SOURCES)}) == c.SOURCES
 
 
 def test_approaches():

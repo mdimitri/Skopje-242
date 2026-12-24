@@ -117,14 +117,9 @@ def build_textures(tick=None, loading=None):
     rng = random.Random(7)
     S = 128
     tex = {}
-    from PIL import Image
+    import courtyards
     folder = os.path.join(os.path.dirname(__file__), "..", "assets", "textures")
-    sheets = []
-    for suffix in ("", "1", "2", "3"):
-        with Image.open(os.path.join(folder, f"courtyard{suffix}.png")) as image:
-            sheets.append(np.asarray(image.convert("RGB")))
-    tex["courtyard"] = _np_texture(np.vstack((np.hstack(sheets[:2]), np.hstack(sheets[2:]))))
-    del sheets
+    tex["courtyard"] = _np_texture(courtyards.atlas(folder))
     # --- facade A
     rt = rl.load_render_texture(S, S)
     rl.begin_texture_mode(rt)
