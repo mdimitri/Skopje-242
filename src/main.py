@@ -974,7 +974,7 @@ def main():
     if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
         import treegen
         loader.tick(0.14, "tree meshes")
-        load_while_drawing(treegen.warm)                   # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
+        load_while_drawing(lambda: (treegen.warm(), fx.warm_leaf_atlas()))  # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
         log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     if "courtyard" in tex:
         import courtyards
@@ -3107,7 +3107,7 @@ def main():
                 prog = (now_s - t0_) / world.SHED_T
                 if prog < 1.0 and math.hypot(sx_ - sim.focus()[0], sy_ - sim.focus()[1]) < 120:
                     ncut = max(1, int(round(130 * dt / world.SHED_T)))
-                    particles.leaf_burst(sx_, sy_, col_, ncut, world.ground_y(sx_, sy_) + (1.05 - prog * 0.95) * hh_ * sc_, rr_ * sc_ * 0.78, (0.4, 2.6), (-0.9, 0.9), species=sp_)
+                    particles.leaf_burst(sx_, sy_, col_, ncut, (1.05 - prog * 0.95) * hh_ * sc_, rr_ * sc_ * 0.78, (0.4, 2.6), (-0.9, 0.9), species=sp_)
             for k_ in world.shed_done():
                 streamer.tree_changed(*k_)
         particles.update(dt)

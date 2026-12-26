@@ -859,7 +859,7 @@ def shrub(seed, lvl):
     bark = (78, 62, 48)
     curved = lvl >= 3
 
-    n_stems = (3, 4, 6, 8)[lvl - 1]
+    n_stems = (2, 3, 4, 6, 8)[min(4, max(0, lvl))]
     for i in range(n_stems):
         ang = math.tau * i / n_stems + rnd.uniform(-0.22, 0.22)
         elev = rnd.uniform(0.24, 0.52) if "juniper" in name else rnd.uniform(0.45, 0.92)

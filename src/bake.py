@@ -872,7 +872,7 @@ class Streamer:
                     on_sidewalk = False
                     if rs_tiles:
                         h_cm = w._road_surface_height(tx, tz)
-                        on_sidewalk = 14 <= h_cm <= 28
+                        on_sidewalk = h_cm is not None and 14 <= h_cm <= 28
                     else:
                         on_sidewalk = bool(w.kerb(tx, tz))
                     on_plaza = (not on_sidewalk) and bool(paved_areas) and _in_area(tx, tz, paved_areas)

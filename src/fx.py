@@ -328,6 +328,7 @@ _GLOW = frozenset("fbwk")     # kinds drawn additively
 _RING = None
 _SOFT = None
 _LEAF_TEX = None
+_LEAF_SHEET = None
 
 _SPECIES_LEAF_MAP = {
     "plane": 0, "maple": 0, "sycamore": 0, "norwaymaple": 0, "fieldmaple": 0,
@@ -343,8 +344,11 @@ def _species_leaf_slot(species):
     return _SPECIES_LEAF_MAP.get(species) if species else None
 
 
-def _leaf_texture():
-    """512x256 RGBA8 (4x2) botanical falling-leaf & snapping-twig particle atlas built from assets/trees/."""
+def warm_leaf_atlas():
+    """CPU-only build of the 512x256 RGBA8 falling-leaf & twig atlas (safe to call on a background loading thread)."""
+    global _LEAF_SHEET
+    if _LEAF_SHEET is not None:
+        return _LEAF_SHEET
     from pathlib import Path
     import numpy as np
     from PIL import Image, ImageDraw
@@ -380,6 +384,13 @@ def _leaf_texture():
             dr.line([(20, 98), (74, 54), (112, 34)], fill=(185, 155, 122, 255), width=6)
             dr.line([(66, 60), (92, 18)], fill=(168, 138, 108, 255), width=4)
         sheet[r * S:(r + 1) * S, c * S:(c + 1) * S] = np.asarray(tw, dtype=np.uint8)
+    _LEAF_SHEET = sheet
+    return sheet
+
+
+def _leaf_texture():
+    """Upload the cached 512x256 RGBA8 falling-leaf & snapping-twig atlas to the GPU."""
+    sheet = warm_leaf_atlas()
     img = rl.gen_image_color(sheet.shape[1], sheet.shape[0], rl.BLACK)
     rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     tex = rl.load_texture_from_image(img)
