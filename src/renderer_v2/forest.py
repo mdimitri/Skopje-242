@@ -41,22 +41,29 @@ void main(){
 VS = VS.replace("CAPTURE_UV", f"vec2({treegen.CAPTURE_N/(4*treegen.ATLAS_N)},{treegen.CAPTURE_N/(treegen.ATLAS_N*treegen.ATLAS_ROWS)})")
 
 
-def pack(world, trees, cells, tile):
+def pack(world, trees, cells, tile, pool=None, progress=None):
+    import cityjobs
+    import skyline
     # Adjacent children share one contiguous parent range. Keep a single copy.
     keys = sorted(cells,key=lambda k:(k[0]//tile,k[1]//tile,k))
     sites = trees[np.concatenate([cells[k] for k in keys])]
     x,z = sites[:,:2].T
     h = world.th_v(x,z)
+    # Resolve mesh extents once from the already-warm tree models.
+    shapes = {}
+    if pool is not None:
+        for sp in (*treegen.CAPTURE_SPECIES, "bush"):
+            for v in range(treegen.BUSH_VARIANTS if sp == "bush" else treegen.VARIANTS):
+                shapes[sp,v] = treegen.silhouette(sp,v)
     instances = np.empty((len(sites),9),np.float32)
-    for i,(a,b,radius,kind) in enumerate(sites.tolist()):
-        sp,v,yaw,scale,tint = treegen.pick(a,b,radius,kind)
-        width,height,column,row = treegen.silhouette(sp,v)
-        if sp == "bush":
-            u,v0 = treegen.far_uv(column,row)
-            yaw = -1.
-        else:
-            u,v0 = treegen.capture_uv(column,row)
-        instances[i] = a,h[i],b,width*scale,height*scale,u,v0,tint,yaw
+    batch = 4096
+    jobs = ((i, sites[i:i+batch], h[i:i+batch], shapes) for i in range(0,len(sites),batch))
+    done = 0
+    for first, rows in cityjobs.completed(pool, skyline.forest, jobs):
+        instances[first:first+len(rows)] = rows
+        done += len(rows)
+        if progress:
+            progress(done, len(sites))
     ranges = {}
     offset = 0
     for k in keys:

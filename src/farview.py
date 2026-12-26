@@ -9,12 +9,11 @@ import time
 import numpy as np
 
 import gl3d
+import skyline
 import treegen
 import renderer_v2
 from buildinglod import FAR_FN
 
-WALLS = np.array([(214, 204, 186), (226, 220, 206), (196, 186, 170), (232, 214, 190), (186, 184, 180), (210, 196, 172)], np.float32)
-ROOFS = np.array([(150, 148, 146), (168, 92, 70), (128, 128, 130), (176, 170, 160)], np.float32)
 HAZE = np.array((196, 210, 226), np.float32)
 TILE = 3                                     # chunks per side of a last-band tile (360 m)
 NEAR_BAND = 900.0                            # textured per-chunk blocks out to here, coarse merged tiles beyond
@@ -267,8 +266,9 @@ class FarView:
             if m is not None:
                 gl3d.free_model(m)
 
-    def root_arrays(self, progress=None, on_points=None):
+    def root_arrays(self, progress=None, on_points=None, on_counts=None):
         """Build footprint-level geometry once on a loading worker, cached across restarts."""
+        import cityjobs
         import hashlib
         import threading
         import zlib
@@ -283,7 +283,7 @@ class FarView:
                 ultra_n = len(getattr(self.w, "ultra_roofs", ()))
                 cache_key = (
                     hashlib.sha1(sig).hexdigest(),
-                    startcache.code_key(FarView._mesh, FarView.root_arrays, pack),
+                    startcache.code_key(FarView._mesh, FarView.root_arrays, FarView._buildings, skyline.mesh, skyline.forest, pack, tuple(skyline.WALLS.flat), tuple(skyline.ROOFS.flat)),
                     TILE,
                     ultra_n,
                     zlib.crc32(np.ascontiguousarray(self.ta)),
@@ -298,35 +298,46 @@ class FarView:
                         progress(1.0, "3Д хоризонт (кеширано)")
                     return arrays
 
-        arrays = {}
-        tiles = {}
         keys = list(self.idx[0])
-        total = max(1, len(keys))
-        S = self.w.chunk
-        pts_buf = []
-        for idx_i, key in enumerate(keys):
-            data = self._mesh(key, False)
-            if data is not None:
-                arrays[key] = data
-                tiles.setdefault(("T", key[0] // TILE, key[1] // TILE), []).append(data)
-                if on_points:
-                    pts_buf.append(((key[0] + 0.5) * S, (key[1] + 0.5) * S))
-            if idx_i % 48 == 0:
-                if on_points and pts_buf:
-                    on_points(pts_buf)
-                    pts_buf = []
-                if progress:
-                    progress(0.55 * idx_i / total, f"3Д хоризонт {idx_i}/{total}")
-                time.sleep(0)
-        if on_points and pts_buf:
-            on_points(pts_buf)
-        for key, parts in tiles.items():
-            arrays[key] = tuple(np.concatenate(group) for group in zip(*parts))
-        if self.idx[1] and hasattr(self.w, "th_v"):
-            if progress:
-                progress(0.62, "Далечни дрвја и шуми")
-            time.sleep(0)
-            self.instances = pack(self.w, self.ta, self.idx[1], TILE)
+        regions = {}
+        for key in keys:
+            regions.setdefault(("T", key[0] // TILE, key[1] // TILE), []).append(key)
+        has_trees = bool(self.idx[1]) and hasattr(self.w, "th_v")
+        total = len(self.ta) if has_trees else 0
+        if on_counts:
+            on_counts("skyline", 0, len(keys))
+            if total:
+                on_counts("trees", 0, total)
+
+        def trees_done(done, n):
+            if on_counts:
+                on_counts("trees", done, n)
+
+        found = {}
+        size = self.w.chunk
+        with cityjobs.workers(16 if len(keys) >= 128 or total >= 32768 else 1) as pool:
+            with ThreadPoolExecutor(1) as thread:
+                if has_trees:
+                    forest = thread.submit(pack, self.w, self.ta, self.idx[1], TILE, pool, trees_done)
+                jobs = (([(k, self._buildings(self.idx[0][k])) for k in group], gl3d.SUN)
+                        for group in regions.values())
+                for batch in cityjobs.completed(pool, skyline.region, jobs):
+                    found.update(batch)
+                    if on_points:
+                        on_points([((x + .5) * size, (y + .5) * size) for (x, y), data in batch if data is not None])
+                    if on_counts:
+                        on_counts("skyline", len(found), len(keys))
+                    if progress:
+                        progress(.55 * len(found) / len(keys), f"3Д хоризонт {len(found)}/{len(keys)}")
+                if has_trees:
+                    self.instances = forest.result()
+
+        # Restore source order before merging and uploading, regardless of completion order.
+        arrays = {k: found[k] for k in keys if found[k] is not None}
+        for key, group in regions.items():
+            parts = [arrays[k] for k in group if k in arrays]
+            if parts:
+                arrays[key] = tuple(np.concatenate(group) for group in zip(*parts))
         if progress:
             progress(1.0, "3Д хоризонт")
         if cache_key is not None:
@@ -440,8 +451,6 @@ class FarView:
         merged mesh for the last band: only buildings that make the skyline (tall or big), plain walls, no trees, hazed."""
         w = self.w
         bi, ti = self.idx
-        tris, cols, uvs = [], [], []
-        PL = (0.08, 0.06)                                    # a plain patch of facade texture A (above the windows): roofs, trees
         coarse = key[0] == "T"
         if coarse:
             ks = [(key[1] * TILE + i, key[2] * TILE + j) for i in range(TILE) for j in range(TILE)]
@@ -457,42 +466,15 @@ class FarView:
             pos, uv, rgba = treegen.place(rows, 1)[1]
             rgba[:,3] = 0  # foliage flag for FS, independent of material tint
             return pos, uv, rgba
-        for i in ids:
-            b = w.buildings[i]
-            ring = b["ring"]
-            x0, y0, x1, y1 = b["bb"]
-            g = w.ground_y((x0 + x1) / 2, (y0 + y1) / 2)
-            top = g + b["h"]
-            hsh = (int(x0 * 7.1) ^ int(y0 * 3.3)) & 1023
-            wc, rc = WALLS[hsh % len(WALLS)], ROOFS[(hsh // 7) % len(ROOFS)]
-            m = len(ring)
-            for j in range(m):
-                (ax, ay), (bx, by) = ring[j], ring[(j + 1) % m]
-                p0, p1, p2, p3 = (ax, g - 0.5, ay), (bx, g - 0.5, by), (bx, top, by), (ax, top, ay)
-                tris += [(p0, p1, p2), (p0, p2, p3)]
-                cols += [wc, wc]
-                L = math.hypot(bx - ax, by - ay) / 3.0           # one window bay every 3 m, one storey every 3 m (as the near facades)
-                v0, v1 = (b["h"] + 0.5) / 3.0, 0.0
-                uvs += [((0, v0), (L, v0), (L, v1)), ((0, v0), (L, v1), (0, v1))]
-            v, tr = b.get("v"), b.get("tri")
-            if v is not None and tr is not None and len(tr):
-                V = np.asarray(v, np.float32)[:, :2]
-                for t in np.asarray(tr, np.int64).reshape(-1, 3):
-                    tris.append(tuple((float(V[k, 0]), top, float(V[k, 1])) for k in t))
-                    cols.append(rc)
-                    uvs.append((PL, PL, PL))
-        if not tris:
-            return None
-        t = np.asarray(tris, np.float32).reshape(-1, 3, 3)
-        cols, uvs = np.asarray(cols, np.float32).reshape(-1, 3), np.asarray(uvs, np.float32).reshape(-1, 3, 2)
-        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
-        n *= np.where(n[:, 1:2] < -0.2, -1.0, 1.0)            # roofs / tree faces lit from above whichever way they wind
-        c = cols * np.clip(0.62 + 0.45 * np.abs(n @ gl3d.SUN), 0, 1.15)[:, None]
+        return skyline.mesh(self._buildings(ids), gl3d.SUN)
 
-        rgba = np.full((len(t) * 3, 4), 255, np.uint8)
-        rgba[:, :3] = np.clip(np.repeat(c, 3, 0), 0, 255)
-        return t.reshape(-1, 3), uvs.reshape(-1, 2), rgba
+    def _buildings(self, ids):
+        rows = []
+        for i in ids:
+            b = self.w.buildings[i]
+            x0, y0, x1, y1 = b["bb"]
+            rows.append((b, self.w.ground_y((x0 + x1) / 2, (y0 + y1) / 2)))
+        return rows
 
     def _plan(self, x, y, near, far):
         """Items for the view from (x, y): per-chunk blocks where any part of the tile is nearer than NEAR_BAND, one coarse

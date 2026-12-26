@@ -282,17 +282,17 @@ class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
 
-    def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True, on_ultra=None):
+    def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True, on_ultra=None, on_read=None):
         """lean: worker graph, terrain and lazy wall collision tiles."""
         gc_was = gc.isenabled()
         gc.disable()                                       # half a million long-lived objects: the collector only slows the read (3.3 s -> 1.6 s)
         try:
-            self._init(path, progress, on_part, lean, navigation, on_ultra=on_ultra)
+            self._init(path, progress, on_part, lean, navigation, on_ultra=on_ultra, on_read=on_read)
         finally:
             if gc_was:
                 gc.enable()
 
-    def _init(self, path, progress, on_part, lean, navigation, on_ultra=None):
+    def _init(self, path, progress, on_part, lean, navigation, on_ultra=None, on_read=None):
         self._ground_y_cache = {}
         self._ground_y_prev = {}
         self._road_surface_cache = {}
@@ -317,7 +317,10 @@ class World:
             from concurrent.futures import ThreadPoolExecutor
             def _read_bytes(p):
                 with open(p, "rb") as f:
-                    return f.read()
+                    raw = f.read()
+                if on_read:
+                    on_read(n)
+                return raw
             with ThreadPoolExecutor(max_workers=min(8, max(2, len(names)))) as pool:
                 futs = [pool.submit(_read_bytes, os.path.join(path, name + ".pkl")) for name in names]
                 for i, (name, fut) in enumerate(zip(names, futs)):

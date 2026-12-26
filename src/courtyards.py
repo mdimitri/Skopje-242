@@ -1194,23 +1194,22 @@ def _save(w, key):
     return key
 
 
-def _worker(snapshot, keys, output, layouts):
-    with open(snapshot, 'rb') as f:
-        world = pickle.load(f)
-    with output:
-        for key in keys:
-            output.send((key, yardground.layout(world, key) if layouts else _save(world, key)))
+@lru_cache(1)
+def _inputs(snapshot):
+    with snapshot.open('rb') as f:
+        return pickle.load(f)
 
 
-def _generate(w, pending, layouts=False):
-    """Yield (key, result) of every page saved, or of every ground layout."""
-    import multiprocessing as mp
-    from multiprocessing.connection import wait
-    import sys
+def _worker(snapshot, key, layouts):
+    view = _inputs(snapshot)
+    return key, yardground.layout(view, key) if layouts else _save(view, key)
+
+
+def _generate(w, pending, layouts=False, pool=None):
+    import cityjobs
     import tempfile
 
-    workers = min(8, (os.cpu_count() or 2)-1, len(pending))
-    if workers <= 1 or getattr(sys, 'frozen', False):
+    if pool is None or len(pending) <= 1:
         for key in pending:
             yield key, yardground.layout(w, key) if layouts else _save(w, key)
         return
@@ -1221,56 +1220,21 @@ def _generate(w, pending, layouts=False):
               'road_surface_tiles tree_keep _yard_slabs ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
     view = object.__new__(type(w))
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
-    # Neighbouring pages need the same building outlines: hand them out in 4x4 tiles.
-    tiles = {}
-    for key in pending:
-        tiles.setdefault((key[0]//4, key[1]//4), []).append(key)
-    tiles = list(tiles.values())
-    ctx = mp.get_context('spawn')
+    # Start dense pages first. Workers take the next free page as they finish.
+    keys = sorted(pending, key=lambda k: -len(w.chunks[k]['b']))
     with tempfile.TemporaryDirectory(dir=w.path) as folder:
         snapshot = Path(folder)/'inputs.pkl'
         with snapshot.open('wb') as f:
             pickle.dump(view, f, pickle.HIGHEST_PROTOCOL)
-        jobs = {}
-        main = sys.modules['__main__']
-        script = getattr(main, '__file__', None)
+        # Small repairs cannot amortize loading the whole world in every process.
+        limit = min(8 if len(keys) <= 640 else 24, max(2, len(keys) // 40))
         try:
-            if script is not None:
-                del main.__file__  # Avoid running the game entry point in child processes.
-            for i in range(workers):
-                reader, writer = ctx.Pipe(duplex=False)
-                proc = ctx.Process(target=_worker, args=(snapshot, sum(tiles[i::workers], []), writer, layouts))
-                try:
-                    proc.start()
-                except OSError as exc:
-                    reader.close()
-                    print(f'[yards] could not start worker: {exc}')
-                    break
-                finally:
-                    writer.close()
-                jobs[reader] = proc
+            yield from cityjobs.completed(pool, _worker, ((snapshot, key, layouts) for key in keys), limit)
         finally:
-            if script is not None:
-                main.__file__ = script
-        remaining = set(pending)
-        while jobs:
-            for reader in wait(jobs):
-                try:
-                    key, result = reader.recv()
-                except (EOFError, OSError):
-                    reader.close()
-                    jobs.pop(reader).join()
-                else:
-                    remaining.remove(key)
-                    yield key, result
-        if remaining:
-            print(f'[yards] retrying {len(remaining)} unfinished pages locally')
-            for key in sorted(remaining):
-                yield key, yardground.layout(w, key) if layouts else _save(w, key)
+            _inputs.cache_clear()  # release a local fallback snapshot
 
 
-
-def prepare(w, progress):
+def prepare(w, progress, pool=None, point=None, checking=None):
     """Build missing and stale pages while the loading screen is active."""
     digest = hashlib.sha256(Path(__file__).read_bytes())
     for module in (yardart, yardground):
@@ -1291,15 +1255,24 @@ def prepare(w, progress):
             if ground is None:
                 ground = {}
                 keys = sorted(pages)
-                for key, result in _generate(w, keys, True):
+                for key, result in _generate(w, keys, True, pool):
                     ground[key] = result
                     progress(len(ground), len(keys))
+                    if point:
+                        point(key)
                 yardground.save(w, w._yard_signature, ground)
             yardground.apply(w, ground)
-        pending = sorted(key for key in pages if not reuse or not _read(w, key, check=True))
+        pending = []
+        for i, key in enumerate(sorted(pages)):
+            if checking and i % 16 == 0:
+                checking(i, len(pages))
+            if not reuse or not _read(w, key, check=True):
+                pending.append(key)
         progress(0, len(pending))
-        for done, _ in enumerate(_generate(w, pending), 1):
+        for done, (key, _) in enumerate(_generate(w, pending, pool=pool), 1):
             progress(done, len(pending))
+            if point:
+                point(key)
     except OSError as exc:
         # A read-only or full cache must not prevent the rest of the city loading.
         print(f'[yards] unable to finish the courtyard cache: {exc}')

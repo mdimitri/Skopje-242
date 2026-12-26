@@ -8,13 +8,11 @@ gone and in the gutter below it, also on the courtyard slabs, whose own wear is 
 the picture changes: people and cars keep the baked surface, at most 6 cm higher."""
 import hashlib
 import mmap
-import multiprocessing as mp
 import os
 import pickle
 import sys
 import tempfile
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -257,35 +255,34 @@ def cook(w, key, pos, col):
         return gone, new.view(CORNER), order.ravel().astype(np.uint32), np.concatenate(spots or [np.empty((0, 4))]).astype("f")
 
 
+@lru_cache(1)
 def _open(snapshot):
-    global _world
     with open(snapshot, "rb") as f:
-        _world = pickle.load(f)
-    with open(Path(_world.path) / "meshes.bin", "rb") as f:
-        _world.mesh_file = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        world = pickle.load(f)
+    with open(Path(world.path) / "meshes.bin", "rb") as f:
+        world.mesh_file = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    return world
 
 
-def _job(key):
-    pos, _, col = _world.mesh_arrays(*_world.chunks[key]["m"][3])
-    return key, cook(_world, key, pos, col)
+def _job(snapshot, key):
+    world = _open(snapshot)
+    pos, _, col = world.mesh_arrays(*world.chunks[key]["m"][3])
+    return key, cook(world, key, pos, col)
 
 
-def _cook_all(view, keys):
-    main = sys.modules["__main__"]
-    script = main.__dict__.pop("__file__", None)               # keeps the children from running the game's entry point
-    try:
-        with tempfile.TemporaryDirectory(dir=view.path) as folder:
-            snapshot = Path(folder) / "inputs.pkl"
-            with snapshot.open("wb") as f:
-                pickle.dump(view, f, 5)
-            with ProcessPoolExecutor(min(12, max(1, (os.cpu_count() or 2) - 1)), mp.get_context("spawn"), _open, (snapshot,)) as pool:
-                yield from pool.map(_job, keys, chunksize=8)
-    finally:
-        if script is not None:
-            main.__file__ = script
+def _cook_all(view, keys, pool):
+    import cityjobs
+    with tempfile.TemporaryDirectory(dir=view.path) as folder:
+        snapshot = Path(folder) / "inputs.pkl"
+        with snapshot.open("wb") as f:
+            pickle.dump(view, f, 5)
+        try:
+            yield from cityjobs.completed(pool, _job, ((snapshot, key) for key in keys), limit=12)
+        finally:
+            _open.cache_clear()  # release a local fallback mapping
 
 
-def prepare(w, progress):
+def prepare(w, progress, pool=None, point=None):
     """Wear the paving of the whole city once and keep it in one file with the world -> number of chunks made."""
     file = Path(w.path) / "start_paving.bin"
     digest = hashlib.sha256(w.manifest_sig() or b"")
@@ -315,18 +312,21 @@ def prepare(w, progress):
     try:
         with tmp.open("wb") as f:
             f.write(signature + bytes(8))
-            for i, (key, worn) in enumerate(_cook_all(view, keys), 1):
+            progress(0, len(keys))
+            for i, (key, worn) in enumerate(_cook_all(view, keys, pool), 1):
                 if worn:
                     index[key] = f.tell()
                     pickle.dump(worn, f, 5)
                 progress(i, len(keys))
+                if point:
+                    point(key)
             end = f.tell()
             pickle.dump(index, f, 5)
             f.seek(32)
             f.write(end.to_bytes(8, "little"))
         os.replace(tmp, file)
         w._paving = file, index
-    except (OSError, BrokenProcessPool) as exc:                # a full disk, a killed worker: the paving stays new until the next start
+    except OSError as exc:                                    # a full disk: the paving stays new until the next start
         print(f"[paving] not saved: {exc}")
     finally:
         tmp.unlink(missing_ok=True)

@@ -505,9 +505,11 @@ def start_radio_fetch(loader):
                 except ValueError:
                     continue
                 if ev.get("t") == "radio":
+                    loader.radio_count = ev["n"], ev["target"]
                     loader.radio_line = T.RADIO_DL.format(n=ev["n"], target=ev["target"], title=ev.get("title", ""))
             elif line:
                 log("[radio] " + line)
+        loader.radio_count = None
         loader.radio_line = ""
 
     threading.Thread(target=reader, daemon=True).start()
@@ -541,6 +543,7 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
 
     def attempt(path):
         loader.begin("world")
+        reads = queue.SimpleQueue()
         parts = queue.SimpleQueue()
         ultra_pts = queue.SimpleQueue()
         progress = None
@@ -556,13 +559,25 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             time.sleep(0)                         # let the window handle queued input between decode and index batches
 
         def read():
-            return World(path, report, part, on_ultra=ultra_pts.put)
+            return World(path, report, part, on_ultra=ultra_pts.put, on_read=reads.put)
+
+        read_count = part_count = total = 0
 
         def draw():
+            nonlocal read_count, part_count, total
+            while not reads.empty():
+                total = reads.get()
+                read_count += 1
             while not parts.empty():
+                part_count += 1
                 loader.world_part(*parts.get())
             while not ultra_pts.empty():
                 loader.pulse("ultra", ultra_pts.get(), max_rings=18, radius=22.0, dur=1.15)
+            if total and part_count < total:
+                loader.rows = [loader.counted("Читање датотеки", read_count, total),
+                               loader.counted("Распакување на градот", part_count, total)]
+            else:
+                loader.rows = []
             latest = progress
             if latest is not None:
                 loader.tick(*latest)
@@ -920,6 +935,7 @@ def main():
                     [("textures", 6), ("world", 12), ("overview", 8), ("city", 8),
                      ("simulation", 5), ("site_meshes", 4), ("chunks", 14)])
     loader.music = music
+    loader.background["Звук"] = aud_job, time.time()
     if not need.get("build") and not a.demo:
         loader.preview_city(a.world or os.path.join(ROOT, "data", "cache", "world"))
 
@@ -990,40 +1006,75 @@ def main():
 
     loader.begin("city")
     _t = time.perf_counter()
-    if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
-        import treegen
-        loader.tick(0, "tree meshes")
-        load_while_drawing(lambda: (treegen.warm(), fx_mod.warm_leaf_atlas()))  # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
-        log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
-    if "courtyard" in tex:
-        import courtyards
-        # Courtyard layout reports completed cells first. The mesh pass starts at zero.
-        yard_progress = (.05, "Проверка на дворовите")
-        mesh_pass = False
+    import cityjobs
 
-        def yard_count(done, total):
-            nonlocal yard_progress, mesh_pass
-            if done == 0:
-                mesh_pass = True
-            base, span, label = (.15, .20, "Дворови") if mesh_pass else (.05, .10, "План на дворовите")
-            yard_progress = base + span * done / max(total, 1), f"{label} {done}/{total}" if total else label
+    tree_jobs = []
 
-        def draw_yards():
-            loader.tick(*yard_progress)
+    # Independent work can overlap the layout and paving workers.
+    with ThreadPoolExecutor(2, "tree-load") as trees:
+        if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
+            import treegen
+            for label, work in (("Модели на дрвјата", treegen.warm), ("Лисја", fx_mod.warm_leaf_atlas)):
+                job = trees.submit(work)
+                tree_jobs.append(job)
+                loader.background[label] = job, time.time()
+        if "courtyard" in tex:
+            import courtyards
+            import pathwear
+            points = queue.SimpleQueue()
+            yards = ("Проверка на дворовите", 0, None, .05, 0)
+            paving = ("Проверка на тротоарите", 0, None)
 
-        made = loading_task(lambda: courtyards.prepare(world, yard_count), draw_yards)
-        log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
-        _t = time.perf_counter()
-        import pathwear
-        yard_progress = (.35, "Проверка на тротоарите")
+            def yard_check(done, total):
+                nonlocal yards
+                yards = "Проверка на дворовите", done, total, .15, .02
 
-        def paving_count(done, total):
-            nonlocal yard_progress
-            yard_progress = .35 + .25 * done / total, f"Тротоари {done}/{total}"
+            mesh_pass = False
 
-        made = loading_task(lambda: pathwear.prepare(world, paving_count), draw_yards)
-        log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
-        _t = time.perf_counter()
+            def yard_count(done, total):
+                nonlocal yards, mesh_pass
+                if done == 0:
+                    mesh_pass = True
+                if mesh_pass:
+                    yards = "Дворови" if total else "Дворови од кеш", done, total, .17, .18
+                else:
+                    yards = "План на дворовите", done, total, .05, .10
+
+            def paving_count(done, total):
+                nonlocal paving
+                paving = "Тротоари", done, total
+
+            def prepare_pages():
+                with cityjobs.workers(cityjobs.page_limit()) as pool, ThreadPoolExecutor(1) as thread:
+                    def wear():
+                        nonlocal paving
+                        made = pathwear.prepare(world, paving_count, pool, lambda k: points.put(("paving", k)))
+                        if paving[2] is None:
+                            paving = "Тротоари од кеш" if world._paving[1] else "Тротоари", 0, 0
+                        log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
+
+                    task = thread.submit(wear)
+                    made = courtyards.prepare(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_check)
+                    log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
+                    task.result()
+
+            def draw_pages():
+                batches = {}
+                while not points.empty():
+                    layer, (x, y) = points.get()
+                    batches.setdefault(layer, []).append(((x + .5) * world.chunk, (y + .5) * world.chunk))
+                for layer, batch in batches.items():
+                    loader.pulse(layer, batch, max_rings=4, radius=9., dur=.55)
+                name, done, total, base, span = yards
+                loader.rows = [loader.counted(name, done, total), loader.counted(*paving)]
+                y, p = (row[1] or 0 for row in loader.rows)
+                loader.tick(base + span * y + .25 * p)
+
+            loading_task(prepare_pages, draw_pages)
+            loader.rows = []
+        for job in tree_jobs:
+            load_while_drawing(job.result)
+    _t = time.perf_counter()
     if not a.demo:
         world.lawns = {}
     streamer = Streamer(world, tex)
@@ -1040,29 +1091,46 @@ def main():
     renderer.farview = farview.FarView(world, tex.get("A"), tex)
     sky_pts = queue.SimpleQueue()
     sky_prog = [None]
+    sky_counts = queue.SimpleQueue()
+    sky_rows = {}
+
+    def counts(layer, done, total):
+        sky_counts.put((layer, done, total))
 
     def _fv_draw():
         while not sky_pts.empty():
             loader.pulse("skyline", sky_pts.get(), max_rings=10, radius=16.0, dur=0.85)
-        if sky_prog[0] is not None:
+        while not sky_counts.empty():
+            layer, done, total = sky_counts.get()
+            name = "Згради на хоризонтот" if layer == "skyline" else "Далечни дрвја"
+            sky_rows[layer] = name, done, total
+        if sky_rows:
+            loader.rows = [loader.counted(*row) for row in sky_rows.values()]
+            loader.tick(.65 + .25 * sum(row[1] for row in loader.rows) / len(loader.rows))
+        elif sky_prog[0] is not None:
             loader.tick(*sky_prog[0])
         else:
             loader.draw()
 
-    roots = loading_task(
-        lambda: renderer.farview.root_arrays(
-            progress=lambda f, note="": sky_prog.__setitem__(0, (.65 + .25 * f, note)),
-            on_points=sky_pts.put,
-        ),
-        _fv_draw,
-    )
-    loader.tick(.90, "Модели на хоризонтот")
-    renderer.farview.install_roots(roots, loader.draw)
-    log(f"[load] {len(roots)} resident building batches")
-    del roots
     from renderer_v2.irradiance import bake as bake_sky
-    loader.tick(.95, "Осветлување на небото")
-    present.reflections.install_sky(*load_while_drawing(lambda: bake_sky(world)))
+    with ThreadPoolExecutor(1, thread_name_prefix="sky-light") as lighting:
+        sky_light = lighting.submit(bake_sky, world)
+        loader.background["Осветлување на небото"] = sky_light, time.time()
+        roots = loading_task(
+            lambda: renderer.farview.root_arrays(
+                progress=lambda f, note="": sky_prog.__setitem__(0, (.65 + .25 * f, note)),
+                on_points=sky_pts.put, on_counts=counts,
+            ),
+            _fv_draw,
+        )
+        loader.rows = []
+        loader.tick(.90, "Модели на хоризонтот")
+        renderer.farview.install_roots(roots, loader.draw)
+        log(f"[load] {len(roots)} resident building batches")
+        del roots
+        loader.tick(.95, "Осветлување на небото")
+        loader.background.pop("Осветлување на небото", None)
+        present.reflections.install_sky(*load_while_drawing(sky_light.result))
     rng = random.Random(a.seed)
     loader.begin("simulation")
     import traffic_tuning
@@ -1107,11 +1175,16 @@ def main():
     aud = load_while_drawing(aud_job.result)
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
-    try:
-        bio = load_while_drawing(lambda: soundlib.Biomes(world))
-    except Exception as e_:  # noqa: BLE001
-        print("[sound] no biome map:", e_)
-        bio = None
+    with ThreadPoolExecutor(1, "sound-map") as sounds:
+        biomes = sounds.submit(soundlib.Biomes, world)
+        loader.background["Звучна мапа"] = biomes, time.time()
+        loader.tick(.70, "Улично осветлување")
+        night = load_while_drawing(lambda: Night(world))
+        try:
+            bio = load_while_drawing(biomes.result)
+        except Exception as e_:  # noqa: BLE001
+            print("[sound] no biome map:", e_)
+            bio = None
     car_radio = radio_mod.Radio(aud)
     from chase_music import ChaseMusic
     chase_music = ChaseMusic(ROOT, aud)
@@ -1120,8 +1193,6 @@ def main():
     radio_view = _lm.CarRadioView(car_radio)                    # the same radio button as in the menus, at the same top-left spot
     cabin_music = radio_mod.CabinMusic(aud, car_radio)
     spk = SpeechWorker()
-    loader.tick(.70, "Улично осветлување")
-    night = load_while_drawing(lambda: Night(world))
     if getattr(world, "lamps", None):
         step_l = max(1, len(world.lamps) // 550)
         loader.pulse("lamps", [l[:2] for l in world.lamps[::step_l]], max_rings=12, radius=14.0, dur=0.9)

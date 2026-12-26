@@ -91,7 +91,7 @@ MK_SUB = {"world is current": "градот е веќе ажуриран",
 MAP_COL = {"roads": (225, 225, 230), "buildings": (240, 200, 60), "ultra": (76, 244, 255), "areas": (70, 160, 90), "water": (86, 146, 198), "pois": (235, 90, 80),
            "places": (255, 255, 255), "trees": (45, 110, 60), "parked": (255, 140, 50), "chunk": (120, 220, 255),
            "bmesh": (255, 240, 170), "graph": (120, 190, 250), "bridge": (200, 160, 255), "road3d": (255, 255, 255), "props": (190, 120, 255),
-           "skyline": (176, 148, 255), "lamps": (255, 212, 92), "transit": (92, 232, 168), "compounds": (255, 96, 136)}
+           "yards": (255, 116, 186), "paving": (80, 207, 255), "skyline": (176, 148, 255), "lamps": (255, 212, 92), "transit": (92, 232, 168), "compounds": (255, 96, 136)}
 # last line of defence: the loading screen never shows Latin letters; anything not translated above is written in Cyrillic
 _LAT = {"sh": "ш", "zh": "ж", "ch": "ч", "dj": "ѓ", "gj": "ѓ", "kj": "ќ", "dz": "ѕ", "lj": "љ", "nj": "њ", "dh": "д", "th": "т", "ph": "ф",
         "a": "а", "b": "б", "c": "ц", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "х", "i": "и", "j": "ј", "k": "к", "l": "л", "m": "м",
@@ -143,6 +143,10 @@ class Loader:
         self.shown = 0.0
         self.last_draw = 0.0
         self.log = []
+        self.rows = []
+        self.row_history = {}
+        self.background = {}
+        self.radio_count = None
         self.radio_line = ""                # progress of the background radio download
         self.warn = ""                      # a fixed information line set by the caller
         self.cells = {}
@@ -200,6 +204,8 @@ class Loader:
     def begin(self, key, note=""):
         if self.cur and self.cur != key:
             self.f[self.cur] = 1.0
+        self.rows = []
+        self.row_history.clear()
         self.cur = key
         self.note = note
         if key not in self.stage_t0:
@@ -418,6 +424,25 @@ class Loader:
         self.f["build"] = 1.0
 
     # ---------------------------------------------------------------- drawing
+    def counted(self, label, done, total):
+        """Window-thread sample of one task, with a rolling rate even during a slow page."""
+        if total is None:
+            return label, None, ""
+        if not total:
+            return label, 1., "Готово"
+        history = self.row_history.setdefault(label, collections.deque())
+        now = time.monotonic()
+        if not history or now - history[-1][0] >= .25:
+            history.append((now, done))
+        while now - history[0][0] > 4:
+            history.popleft()
+        detail = f"{done}/{total}"
+        elapsed = history[-1][0] - history[0][0]
+        if elapsed >= 1 and done < total:
+            rate = (history[-1][1] - history[0][1]) / elapsed
+            detail = f"{rate:.1f}".replace(".", ",") + " / сек    ·    " + detail
+        return label, done / total, detail
+
     def draw(self, force=False):
         now = time.time()
         frame_start = time.monotonic()
@@ -432,9 +457,24 @@ class Loader:
             self.quip = random.choice(slang.LOADING_QUIPS)
         W, H = rl.get_screen_width(), rl.get_screen_height()
         m = max(12, W // 80)
-        th = max(22, H // 34)                                         # overall bar: the very bottom, full width
-        ch = max(18, th - 4)                                          # the running step, slightly above it
-        ty, cy = H - th, H - th - 6 - ch
+        th = 2 * max(13, H // 68)
+        ch = th // 2
+        label_h = max(20, th - 6)
+        rows = list(self.rows)
+        if not rows and self.cur:
+            fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]
+            what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(self.note)}" if self.note else "")
+            rows.append((what, fr, ""))
+        for label, (future, started) in list(self.background.items()):
+            if future.done():
+                del self.background[label]
+            else:
+                rows.append((label, None, _fmt(now - started)))
+        radio = self.radio_count
+        if radio and radio[1]:
+            rows.append(("Радио", radio[0] / radio[1], f"{radio[0]}/{radio[1]}"))
+        ty = H - th
+        cy = ty - 3 - max(1, len(rows)) * (label_h + ch + 3)
         asp = (self.box[3] - self.box[1]) / (self.box[2] - self.box[0])
         full_w = max(120, min(int(W * 0.30), int(H * 0.42 / asp)))
         self.map_w = int(full_w * 0.75)                               # 75% of the old size
@@ -464,11 +504,16 @@ class Loader:
                 c = GREEN if "✓" in ln else (RED if "✗" in ln else (rl.Color(255, 220, 90, 255) if "↓" in ln or "▶" in ln else rl.Color(205, 205, 212, 255)))
                 font.draw_text(font.fit(ln, 13, lw), m, y, 13, c)
                 y += 17
-        # ---- the two bars
-        if self.cur:
-            fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]      # build: each step fills the bar by itself
-            what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(self.note)}" if self.note else "")
-            self._tbar(m, cy, W - 2 * m, ch, fr, CUR_BAR, what, f"{int(fr * 100):3d}%")
+        # Each concurrent job has its own counter, independent of the total below.
+        colors = (CUR_BAR, rl.Color(26, 107, 136, 255), rl.Color(96, 74, 160, 255))
+        for i, (label, fraction, detail) in enumerate(rows):
+            col = colors[i % len(colors)]
+            if fraction is not None:
+                fraction = max(0., min(1., fraction))
+                if fraction == 1:
+                    col = rl.Color(24, 116, 87, 255)
+                detail = f"{detail}    {int(fraction * 100)}%"
+            self._tbar(m, cy + i * (label_h + ch + 3), W - 2 * m, ch, fraction, col, label, detail, label_h)
         ov = self.overall()
         el = now - self.t0
         eta = (el / ov - el) if ov > 0.05 else 0
@@ -485,11 +530,15 @@ class Loader:
             self.music.update()
 
     @staticmethod
-    def _tbar(x, y, w, h, f, col, left, right):
-        """A progress bar with its text inside (left: what, right: numbers)."""
-        rl.draw_rectangle(x, y, w, h, rl.Color(20, 16, 26, 230))
-        rl.draw_rectangle(x, y, int(w * max(0.0, min(1.0, f))), h, col)
-        sz = h - 6
+    def _tbar(x, y, w, h, f, col, left, right, label_h=0):
+        """Thin tasks carry their labels above the track. The total keeps them inside."""
+        rl.draw_rectangle(x, y, w, h + label_h, rl.Color(20, 16, 26, 230))
+        if f is None:  # no known total: moving segment, never a made-up percentage
+            offset = int((w - w // 5) * abs(time.monotonic() % 2 - 1))
+            rl.draw_rectangle(x + offset, y + label_h, w // 5, h, col)
+        else:
+            rl.draw_rectangle(x, y + label_h, int(w * f), h, col)
+        sz = label_h - 3 if label_h else h - 6
         rt = font.measure_text(right, sz, "cond")
         font.draw_text(font.fit(left, sz, w - rt - 40, "cond"), x + 12, y + 2, sz, rl.WHITE, bold="cond")
         font.draw_text(right, x + w - rt - 12, y + 2, sz, rl.WHITE, bold="cond")
