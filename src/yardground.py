@@ -270,8 +270,9 @@ def furnish(w, key, mesh):
         core = sh.segmentize(p.buffer(-.6, join_style="mitre"), 2.5)       # short edges follow the terrain
         for part in (core, p.difference(core)):
             mesh.paving(part, 0, top, math.atan2(b[1] - a[1], b[0] - a[0]), worn)
-    for p in slabs:
-        p = orient(sh.segmentize(p, 2.5))
+    # Segmentizing a narrow neck can split a valid slab into multiple islands.
+    for p in sh.get_parts(sh.segmentize(slabs, 2.5)):
+        p = orient(p)
         for ring in (p.exterior, *p.interiors):
             c = np.asarray(ring.coords)
             high = top - sink(*c.T, 1., wear(*c.T)) * inland(c)
