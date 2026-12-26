@@ -267,7 +267,7 @@ def furnish(w, key, mesh):
         def worn(xy):
             edge = sh.distance(sh.points(xy), rim) if not rim.is_empty else np.ones(len(xy))
             return edge, sink(*xy.T, 1., wear(*xy.T)) * inland(xy)
-        core = p.buffer(-.6, join_style="mitre")
+        core = sh.segmentize(p.buffer(-.6, join_style="mitre"), 2.5)       # short edges follow the terrain
         for part in (core, p.difference(core)):
             mesh.paving(part, 0, top, math.atan2(b[1] - a[1], b[0] - a[0]), worn)
     for p in slabs:

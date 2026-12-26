@@ -328,6 +328,10 @@ class Mesh:
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
+            if worn:                                      # compact triangles: long ones would cut through the slope
+                xy = np.concatenate([sh.get_coordinates(sh.orient_polygons(t))[2::-1]
+                                     for t in sh.get_parts(sh.constrained_delaunay_triangles(p))])
+                ix = np.arange(len(xy))
             # Alpha below 255: the shader repeats the picture from the position. Pack its size and bearing.
             angle = bearing
             if angle is None:
