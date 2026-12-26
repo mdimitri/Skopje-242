@@ -30,6 +30,8 @@ uniform int instBase;
 out vec2 fragTexCoord;
 out vec3 mulColor;
 out vec3 addColor;
+out float fragTip;
+out float fragSun;
 const vec2 SCATTER[12] = vec2[12](
   vec2(0.0, 0.0),
   vec2(-0.20906, 0.19147),
@@ -121,6 +123,8 @@ void main(){
   mulColor += vertexColor.rgb*(lamps+beams)*(.45+.5*tipK)*(1.-fog);
   addColor += (.065*lamps+.16*beams)*(1.-fog);
   addColor += wetInfo.x*tipK*(.035*wetSkyH+.03*lamps);
+  fragTip = tipK;
+  fragSun = sun * (1.0 - dark) * (1.0 - fog);
   gl_Position = mvp * vec4(p, 1.0);
 }
 """
@@ -129,18 +133,26 @@ GRASS_FS = """#version 330
 in vec2 fragTexCoord;
 in vec3 mulColor;
 in vec3 addColor;
+in float fragTip;
+in float fragSun;
 uniform sampler2D texture0;
+uniform sampler2D texture1;
 out vec4 finalColor;
 void main(){
   vec4 tex = texture(texture0, fragTexCoord);
-  if (tex.a < .42) discard;
-  finalColor = vec4(tex.rgb * mulColor + addColor, 1.0);
+  if (tex.a < .38) discard;
+  vec4 pbr = texture(texture1, fragTexCoord);
+  float microAO = mix(0.72, 1.06, pbr.a);
+  float trans = pbr.b;
+  // Micro-normal sheen + subtle waxy tip specular on sunlit grass blades & flower petals
+  float sheen = clamp((pbr.g - 0.45) * 1.4, 0.0, 1.0) * fragTip * fragSun * trans;
+  vec3 c = tex.rgb * mulColor * microAO + addColor * (0.75 + 0.55 * trans) + vec3(0.08, 0.10, 0.06) * sheen;
+  finalColor = vec4(c, 1.0);
 }
 """
 
 
-def _make_atlas():
-    arr = medians.atlas()
+def _upload_atlas(arr):
     h_a, w_a = arr.shape[:2]
     rimg = rl.Image(rl.ffi.from_buffer(arr), w_a, h_a, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
     tex = rl.load_texture_from_image(rimg)
@@ -148,6 +160,10 @@ def _make_atlas():
     rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
     rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
     return tex
+
+
+def _make_atlas():
+    return _upload_atlas(medians.atlas()), _upload_atlas(medians.pbr_atlas())
 
 
 def _ensure():
@@ -161,7 +177,10 @@ def _ensure():
             if not sh.id or sh.id == rl.rl_get_shader_id_default():
                 return None
             gl3d._sun_register(sh)
-            tex = _make_atlas()
+            tex, pbr_tex = _make_atlas()
+            loc_t1 = rl.get_shader_location(sh, "texture1")
+            if loc_t1 >= 0:
+                rl.set_shader_value(sh, loc_t1, rl.ffi.new("int *", 1), rl.SHADER_UNIFORM_INT)
             loc_cam = rl.get_shader_location(sh, "camPos")
             loc_right = rl.get_shader_location(sh, "camRight")
             loc_time = rl.get_shader_location(sh, "time")
@@ -170,7 +189,7 @@ def _ensure():
             _state = (
                 sh, tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase,
                 rl.ffi.new("float[3]"), rl.ffi.new("float[3]"), rl.ffi.new("float *"), rl.ffi.new("float[2]"),
-                rl.ffi.new("int *", 0), rl.ffi.new("int *", 1),
+                rl.ffi.new("int *", 0), rl.ffi.new("int *", 1), pbr_tex,
             )
             _ident = rl.matrix_identity()
             _scatter = RL.ffi.new("Matrix[]", 12)
@@ -390,6 +409,7 @@ def flower_model(arrays):
         m.materials[0].params[0] = flower_n
         m.materials[0].shader = st[0]
         m.materials[0].maps[0].texture = st[1]
+        m.materials[0].maps[1].texture = st[13]
         gl3d.bind_lamp_maps(m.materials[0])
         if gl3d.SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
@@ -424,7 +444,7 @@ def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, v
     rl.rl_enable_shader(sh.id)
     rl.rl_set_uniform_matrix(sh.locs[rl.SHADER_LOC_MATRIX_MVP], vp)
     rl.rl_set_uniform(loc_ibase, u_ibase1, rl.SHADER_UNIFORM_INT, 1)
-    for unit in (0, 3, 5, 6, 10):
+    for unit in (0, 1, 3, 5, 6, 10):
         tid = mat.maps[unit].texture.id
         if tid:
             rl.rl_active_texture_slot(unit)
@@ -434,7 +454,7 @@ def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, v
         draw_inst(4, first, count, 11)
     rl.rl_disable_vertex_array()
     rl.rl_set_uniform(loc_ibase, u_ibase0, rl.SHADER_UNIFORM_INT, 1)
-    for unit in (10, 6, 5, 3, 0):
+    for unit in (10, 6, 5, 3, 1, 0):
         rl.rl_active_texture_slot(unit)
         rl.rl_disable_texture()
     rl.rl_active_texture_slot(0)
@@ -448,7 +468,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     st = _ensure()
     if st is None:
         return
-    sh, _tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase, u_cam, u_right, u_time, u_fade, u_ibase0, u_ibase1 = st
+    sh, _tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase, u_cam, u_right, u_time, u_fade, u_ibase0, u_ibase1, _pbr = st
     cx_w, cy_w = cam.position.x, cam.position.z
     if overhead:
         cx_w, cy_w = cam.target.x, cam.target.z
@@ -519,5 +539,6 @@ def close():
     if _state and _state is not False:
         rl.unload_shader(_state[0])
         rl.unload_texture(_state[1])
+        rl.unload_texture(_state[13])
     _state = None
     _GRASS_CELLS.clear()

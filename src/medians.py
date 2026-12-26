@@ -10,22 +10,89 @@ from scipy.spatial import cKDTree
 # Seven 4x4 sheets. Each clump has a side view and a matching bed two rows below.
 RECESS = .05
 SHEETS = 7
-TILE = 192
+TILE = 256
 QUAD = [0, 1, 2, 0, 2, 3]
+_ATLAS_CACHE = {}
+
+
+def _clean_cell(rgba_u8):
+    """Un-premultiply white-matted edges and dilate pure interior RGB into transparent pixels (zero mipmap halo)."""
+    arr = rgba_u8.astype(np.float32)
+    rgb = arr[:, :, :3].copy()
+    alpha = arr[:, :, 3] / 255.0
+    h, w = alpha.shape
+    # Un-premultiply semi-transparent pixels matted against white in source sheets
+    semi = (alpha > 0.08) & (alpha < 0.96)
+    a_safe = np.maximum(alpha, 0.22)[..., None]
+    unpre = np.clip((rgb - 255.0 * (1.0 - alpha[..., None])) / a_safe, 0.0, 255.0)
+    rgb = np.where(semi[..., None], unpre, rgb)
+
+    min_c = rgb.min(axis=2)
+    chroma = rgb.max(axis=2) - min_c
+    core = (alpha > 0.84) & ~((min_c > 212.0) & (chroma < 24.0))
+    eroded = core.copy()
+    eroded[1:-1, 1:-1] = core[1:-1, 1:-1] & core[:-2, 1:-1] & core[2:, 1:-1] & core[1:-1, :-2] & core[1:-1, 2:]
+    valid = eroded | ((alpha > 0.70) & (min_c < 145.0))
+    for _ in range(10):
+        if valid.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros((h, w, 1), dtype=np.float32)
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            sy0, sy1 = max(0, -dy), min(h, h - dy)
+            sx0, sx1 = max(0, -dx), min(w, w - dx)
+            ty0, ty1 = max(0, dy), min(h, h + dy)
+            tx0, tx1 = max(0, dx), min(w, w + dx)
+            vs = valid[sy0:sy1, sx0:sx1][..., None]
+            acc[ty0:ty1, tx0:tx1] += rgb[sy0:sy1, sx0:sx1] * vs
+            cnt[ty0:ty1, tx0:tx1] += vs
+        newly = (~valid) & (cnt[..., 0] > 0)
+        rgb[newly] = acc[newly] / cnt[newly]
+        valid |= newly
+    out = np.zeros((h, w, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    out[:, :, 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+    return out
 
 
 def atlas():
-    root = Path(__file__).resolve().parents[1] / "assets" / "textures" / "flowers"
-    pixels = np.zeros(((SHEETS + 1) * TILE, 16 * TILE, 4), np.uint8)
-    paths = [root / f"{i}.png" for i in range(SHEETS)] + [root.parent / "grass_blades.png"]
-    for i, path in enumerate(paths):
-        with Image.open(path) as sheet:
-            for j in range(16):
-                x, y = j % 4, j // 4
-                cell = sheet.crop(tuple(round(a * sheet.width / 4) for a in (x, y, x + 1, y + 1)))
-                # Inset the cutouts to prevent the next plant bleeding into their mipmaps.
-                pixels[i*TILE+5:(i+1)*TILE-5, j*TILE+5:(j+1)*TILE-5] = cell.resize((TILE-10, TILE-10), Image.Resampling.LANCZOS)
-    return pixels
+    if "alb" not in _ATLAS_CACHE:
+        root = Path(__file__).resolve().parents[1] / "assets" / "textures" / "flowers"
+        pixels = np.zeros(((SHEETS + 1) * TILE, 16 * TILE, 4), np.uint8)
+        paths = [root / f"{i}.png" for i in range(SHEETS)] + [root.parent / "grass_blades.png"]
+        for i, path in enumerate(paths):
+            with Image.open(path) as sheet:
+                sheet = sheet.convert("RGBA")
+                for j in range(16):
+                    x, y = j % 4, j // 4
+                    cell = sheet.crop(tuple(round(a * sheet.width / 4) for a in (x, y, x + 1, y + 1)))
+                    resized = np.asarray(cell.resize((TILE - 10, TILE - 10), Image.Resampling.LANCZOS), np.uint8)
+                    pixels[i*TILE+5:(i+1)*TILE-5, j*TILE+5:(j+1)*TILE-5] = _clean_cell(resized)
+        _ATLAS_CACHE["alb"] = pixels
+    return _ATLAS_CACHE["alb"]
+
+
+def pbr_atlas():
+    """Companion PBR map (RG = micro-normals, B = blade/petal translucency, A = micro-AO) for grass & flowers."""
+    if "pbr" not in _ATLAS_CACHE:
+        alb = atlas()
+        rgb = alb[:, :, :3].astype(np.float32)
+        lum = (rgb[:, :, 0] * 0.2126 + rgb[:, :, 1] * 0.7152 + rgb[:, :, 2] * 0.0722) / 255.0
+        dx = np.zeros_like(lum)
+        dy = np.zeros_like(lum)
+        dx[:, 1:-1] = (lum[:, 2:] - lum[:, :-2]) * 2.6
+        dy[1:-1, :] = (lum[2:, :] - lum[:-2, :]) * 2.6
+        nlen = np.sqrt(dx * dx + dy * dy + 1.0) + 1e-6
+        chroma = rgb.max(axis=2) - rgb.min(axis=2)
+        trans = np.clip((chroma / 48.0) * (0.45 + 0.55 * lum), 0.0, 1.0)
+        ao = np.clip(0.54 + 0.52 * lum, 0.36, 1.0)
+        out = np.empty_like(alb)
+        out[:, :, 0] = np.clip(((-dx / nlen) * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        out[:, :, 1] = np.clip(((-dy / nlen) * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        out[:, :, 2] = np.clip(trans * 255.0, 0, 255).astype(np.uint8)
+        out[:, :, 3] = np.clip(ao * 255.0, 0, 255).astype(np.uint8)
+        _ATLAS_CACHE["pbr"] = out
+    return _ATLAS_CACHE["pbr"]
 
 
 def _outline(tri):

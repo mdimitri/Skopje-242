@@ -5492,58 +5492,91 @@ TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + tree_view_glsl() + """un
 flat in float leafCard;
 uniform float treeFade;
 in float localHeight;
+float _treeH21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float _treeVn(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(_treeH21(i), _treeH21(i + vec2(1.0, 0.0)), f.x),
+             mix(_treeH21(i + vec2(0.0, 1.0)), _treeH21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float _treeDapple(vec3 p, vec3 L){
+  vec3 u = normalize(cross(L, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
+  vec3 v = cross(L, u);
+  vec2 sp = vec2(dot(p, u), dot(p, v));
+  return smoothstep(0.28, 0.72, _treeVn(sp * 1.4) * 0.65 + _treeVn(sp * 3.6 + vec2(4.2, 1.7)) * 0.35);
+}
 void main(){
   vec4 base = texture(texture0, fragTexCoord);
-  vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
-  vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
+  if (base.a < 0.42 || localHeight > cut) discard;
+  vec3 dpdx = dFdx(wp), dpdy = dFdy(wp);
+  vec3 nrm = normalize(cross(dpdx, dpdy) + vec3(0.0, 1e-5, 0.0));
   if (nrm.y < 0.0) nrm = -nrm;
-  if (leafCard > .5 && edgeOnTree(fragTexCoord,nrm,wetView-wp)) discard;
-  // Fade edge-on shrub sprays into the overhead foliage as the camera rises.
-  if (leafCard > 0.5 && fragTexCoord.y >= SHRUB_V && fragTexCoord.y < CAPTURE_V){
-    vec3 eye = normalize(wetView-wp);
-    float elevation = abs(eye.y);
-    float cover = fragTexCoord.y >= OVERHEAD_V ? smoothstep(.18,.50,elevation)
-        : (1.-smoothstep(.52,.81,elevation))*smoothstep(.08,.38,abs(dot(eye,nrm)));
-    float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
-    if (grain >= cover) discard;
-  }
+  vec3 eyeVec = normalize(wetView - wp);
+  if (leafCard > .5 && edgeOnTree(fragTexCoord, nrm, wetView - wp)) discard;
+  // Cull extreme edge-on leaf frond slivers up close so cards never read as flat paper strips.
+  float grazing = abs(dot(nrm, eyeVec));
+  if (leafCard > 0.5 && fragTexCoord.y < WHOLE_PLANT_V && grazing < 0.20) discard;
   // Light whole plants independently of the orientation of their card planes.
-  if (leafCard > 0.5 && fragTexCoord.y >= WHOLE_PLANT_V) nrm = vec3(0,1,0);
+  if (leafCard > 0.5 && fragTexCoord.y >= WHOLE_PLANT_V) nrm = vec3(0, 1, 0);
+
+  vec3 c = base.rgb * colDiffuse.rgb * fragColor.rgb;
+  vec4 pbr = texture(texture1, fragTexCoord);
+  float leafTrans = leafCard > 0.5 ? pbr.b : 0.0;
+  float microAO = leafCard > 0.5 ? mix(0.66, 1.04, pbr.a) : 1.0;
+
+  if (leafCard > 0.5 && fragTexCoord.y < WHOLE_PLANT_V) {
+    vec2 mn = pbr.rg * 2.0 - 1.0;
+    vec2 duvdx = dFdx(fragTexCoord), duvdy = dFdy(fragTexCoord);
+    vec3 T = normalize(dpdx * duvdy.y - dpdy * duvdx.y + vec3(1e-5, 0.0, 0.0));
+    vec3 B = normalize(cross(nrm, T));
+    nrm = normalize(nrm + (T * mn.x + B * mn.y) * 0.48);
+    c *= microAO;
+  }
+
   if (generatedSurfaces == 2){
-    // Leaf cards carry an explicit flag. Solid crown LODs use green vertex colors.
     bool foliage = leafCard > 0.5 || fragColor.g > fragColor.r;
     float family = foliage ? 10.0 : 9.0;
-    vec2 uv = surfaceProjection(wp, nrm) / (foliage ? 0.8 : 1.4);
-    // Individual leaf sprites already depict a leaf; foliage tiles belong on crown lumps.
-    float strength = leafCard > 0.5 ? 0.0 : (foliage ? 0.38 : 0.72);
+    vec2 uv = surfaceProjection(wp, nrm) / (foliage ? 0.8 : 1.35);
+    float strength = leafCard > 0.5 ? 0.0 : (foliage ? 0.38 : 0.78);
     vec4 detail = surfaceSample(uv, wpos, family, strength);
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
-    c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.7);
+    c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.72);
+    if (!foliage) {
+      float moss = smoothstep(0.15, 0.72, nrm.y * 0.5 + 0.35 - dot(nrm, SUNL) * 0.35)
+                 * smoothstep(0.48, 0.78, _treeVn(wp.xz * 2.2 + wp.y * 1.1))
+                 * smoothstep(4.5, 0.3, localHeight);
+      c = mix(c, c * vec3(0.74, 0.96, 0.58), moss * 0.45);
+    }
     c = nightGreen(c, foliage ? 1.0 : 0.0);
   }
-  if (base.a < 0.45 || localHeight > cut) discard;
   if (treeFade != 0.0){
     float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
     if ((treeFade > 0.) == (grain >= abs(treeFade))) discard;
   }
+  float occ = sunShadow(wp, nrm);
+  float dap = mix(0.74, 1.06, _treeDapple(wp, SUNL));
+  float dayK = 1.0 - wetInfo.z;
   if (leafCard > 0.5 || fragColor.g > fragColor.r) {
-    float back = max(0.0, dot(normalize(wp-wetView),SUNL));
-    c *= vec3(0.98,0.93,0.97);
-    c += vec3(0.07,0.105,0.018)*back*back*(1.0-wetInfo.z);
+    float back = pow(max(0.0, dot(normalize(wp - wetView), SUNL)), 2.6);
+    float ndv = clamp(abs(dot(nrm, eyeVec)), 0.0, 1.0);
+    float fres = pow(1.0 - ndv, 4.0) * smoothstep(0.20, 0.44, grazing);
+    vec3 H = normalize(SUNL + eyeVec);
+    float spec = pow(max(dot(nrm, H), 0.0), 28.0) * max(0.0, dot(nrm, SUNL)) * (1.0 - occ);
+    float tMask = leafCard > 0.5 ? max(0.25, leafTrans) : 0.5;
+    c *= vec3(0.98, 0.96, 0.96);
+    c += (c * vec3(0.45, 0.58, 0.12) + vec3(0.05, 0.08, 0.01)) * back * tMask * dayK;
+    c += wetSkyH * (fres * 0.11 * tMask * dayK) + SUNCOL * (spec * 0.12 * tMask * dayK);
   }
-  float occ = sunShadow(wp,nrm);
-  c *= mix(sqrt(skyFill()),1.,max(0.,dot(nrm,SUNL))*(1.-occ)*skyLayer.z);
-  // Light the canopy from above even on upright, camera-facing leaf cards.
-  float facing = max(.45*leafCard, dot(nrm,SUNL));
-  c += (c+.045)*SUNCOL*(.32*moonFill + max(0.,moonFill-occ/.48)*facing);
-  vec3 rootN = leafCard>.5 ? vec3(0,1,0) : nrm;
-  vec3 lamps = lampLight(wp,rootN);
-  vec3 beam = spotLight(wp,rootN);
-  c += (c+.07)*lamps + (c+.24)*beam;
-  if(wetInfo.x>.01) c=rainFilm(c,nrm,wp,wetView-wp,wetSkyH,wetInfo.x*.42);
+  c *= mix(sqrt(skyFill()), 1.0, max(0.0, dot(nrm, SUNL)) * (1.0 - occ) * skyLayer.z);
+  float facing = max(0.42 * leafCard, dot(nrm, SUNL));
+  c += (c + 0.045) * SUNCOL * (0.30 * moonFill + max(0.0, moonFill - occ / 0.48) * facing * dap);
+  vec3 rootN = leafCard > 0.5 ? vec3(0, 1, 0) : nrm;
+  vec3 lamps = lampLight(wp, rootN);
+  vec3 beam = spotLight(wp, rootN);
+  c += (c + 0.07) * lamps + (c + 0.24) * beam;
+  if (wetInfo.x > 0.01) c = rainFilm(c, nrm, wp, wetView - wp, wetSkyH, wetInfo.x * 0.42);
   c = rainHaze(c, length(wp - wetView));
   float ge = max(0.0, c.g - max(c.r, c.b));
-  c = vec3(c.r + ge * 0.06, c.g - ge * 0.12, c.b * 0.90);
+  c = vec3(c.r + ge * 0.04, c.g - ge * 0.08, c.b * 0.94);
   finalColor = vec4(c, 1.0);
 }"""
 import treegen as _treegen
@@ -5563,20 +5596,28 @@ def tree_pack():
     try:
         import treegen
         px = treegen.atlas()
-        img = rl.gen_image_color(px.shape[1], px.shape[0], rl.BLACK)
-        rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
-        tex = rl.load_texture_from_image(img)
-        rl.unload_image(img)
-        rl.update_texture(tex, rl.ffi.new("unsigned char[]", px.tobytes()))
-        rl.gen_texture_mipmaps(tex)
-        rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
-        rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
+        pbr_px = treegen.pbr_atlas()
+        def _up(arr):
+            img = rl.gen_image_color(arr.shape[1], arr.shape[0], rl.BLACK)
+            rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+            t = rl.load_texture_from_image(img)
+            rl.unload_image(img)
+            rl.update_texture(t, rl.ffi.new("unsigned char[]", arr.tobytes()))
+            rl.gen_texture_mipmaps(t)
+            rl.set_texture_filter(t, rl.TEXTURE_FILTER_TRILINEAR)
+            rl.set_texture_wrap(t, rl.TEXTURE_WRAP_CLAMP)
+            return t
+        tex = _up(px)
+        pbr_tex = _up(pbr_px)
         sh = rl.load_shader_from_memory(TREE_VS, TREE_FS)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
             raise RuntimeError("shader did not compile")
+        loc_t1 = rl.get_shader_location(sh, "texture1")
+        if loc_t1 >= 0:
+            rl.set_shader_value(sh, loc_t1, ffi.new("int *", 1), rl.SHADER_UNIFORM_INT)
         _sun_register(sh)
         surfacepack.register(sh)
-        _tree = (sh, tex, rl.get_shader_location(sh, "wind"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"), rl.get_shader_location(sh, "treeFade"))
+        _tree = (sh, tex, rl.get_shader_location(sh, "wind"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"), rl.get_shader_location(sh, "treeFade"), pbr_tex)
     except Exception as e:  # noqa: BLE001 - no runtime trees then (the world is built without baked ones)
         print(f"[gfx] runtime trees off: {e}")
     return _tree or None
@@ -5595,6 +5636,7 @@ def bind_tree_model(m):
         d = tree_pack()
         m.materials[0].shader = d[0]
         m.materials[0].maps[0].texture = d[1]
+        m.materials[0].maps[1].texture = d[6]
         if SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = SHADOW_TEX
         bind_lamp_maps(m.materials[0])
