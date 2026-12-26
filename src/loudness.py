@@ -15,6 +15,7 @@ SPEECH_LUFS = -20.0
 BED = -24.0                                  # background ambience at volume 1.0 (the game mixes beds at 0.1-0.55)
 
 REF = (
+    ("lawn_motor", -20), ("trim_motor", -21), ("trim_swipe", -22),
     # explosions, weapons
     ("boom_distant", -23), ("boom_rocket", -13), ("boom", -13), ("thunder", -16), ("rocket_launch", -17), ("fire_crackle", -27), ("fire_ignite", -20), ("fire_out_hiss", -25),
     ("shot_distant", -18), ("shot", -10), ("bullet_", -21), ("weapon_pickup", -20), ("gun_jingle", -22),

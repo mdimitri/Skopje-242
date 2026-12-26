@@ -27,6 +27,9 @@ uniform vec3 camRight; // y = 1 for the top-down gameplay camera
 uniform float time;
 uniform vec2 fadeRange; // x = fadeStart, y = fadeEnd
 uniform int instBase;
+uniform vec4 lawn;
+uniform vec4 grounds[9];
+uniform vec4 growth[180];
 out vec2 fragTexCoord;
 out vec3 mulColor;
 out vec3 addColor;
@@ -76,6 +79,22 @@ void main(){
     halfW *= .72 + .24 * fract(7.3*h);
   }
   if (d >= end) return;
+  if (lawn.z == 0. && !flower && !median) {
+    for (int i=0; i<9; ++i) {
+      vec4 box = grounds[i];
+      if (box.z == 0.) break;
+      vec2 rel = p.xz - box.xy;
+      if (all(greaterThanEqual(rel,vec2(0))) && all(lessThan(rel,box.zw))) return;
+    }
+  }
+  vec2 localXZ = p.xz - lawn.xy;
+  if (!flower && !median && all(greaterThanEqual(localXZ, vec2(0))) && all(lessThan(localXZ, lawn.zw))) {
+    ivec2 cell = ivec2(localXZ * 2.);
+    int idx = cell.y * int(lawn.z * 2.) + cell.x;
+    float age = growth[idx/4][idx%4];
+    height = mix(.065, height, age);
+    halfW *= mix(.56, 1., age);
+  }
   float scale = 1.0 - smoothstep(.7 * end, end, d);
   vec2 corner = sign(vertexTexCoord);
   float tip = .5 + .5 * corner.y;
@@ -205,7 +224,7 @@ def _ensure():
 
 def build_chunk(world, key, rt, detail=2):
     """Build one static billboard VBO for grass pixels in chunk `key` using its baked ground texture `rt`."""
-    if detail <= 0 or rt is None:
+    if rt is None or (detail <= 0 and not hasattr(world, "lawns")):
         return None
     st = _ensure()
     if st is None:
@@ -246,6 +265,12 @@ def grass_arrays(world, key, rgb, detail):
     if total_grass_px < 16:
         return None
 
+    if hasattr(world, 'lawns') and key not in world.lawns:
+        import mowing
+        world.lawns[key] = mowing.assign(key, mowing.sites(world, key, mask))
+
+    if detail <= 0:
+        return None
     inner_px = max(1, (iw - 2 * m_px) * (ih - 2 * m_px))
     cov = total_grass_px / float(inner_px)
     max_tufts = 7200 if detail >= 2 else 3600
@@ -461,10 +486,8 @@ def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, v
     rl.rl_disable_shader()
 
 
-def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
+def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=None):
     """Draw static grass VBOs for frustum-visible chunks within distance-adaptive range of the camera."""
-    if detail <= 0:
-        return
     st = _ensure()
     if st is None:
         return
@@ -492,6 +515,23 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False):
     rl.set_shader_value(sh, loc_fade, u_fade, rl.SHADER_UNIFORM_VEC2)
     rl.set_shader_value(sh, loc_ibase, u_ibase0, rl.SHADER_UNIFORM_INT)
 
+    boxes = np.zeros((9, 4), np.float32)
+    loc = rl.get_shader_location(sh, "lawn")
+    if shift and not overhead:
+        for i, field in enumerate(shift.visible):
+            boxes[i] = field.x, field.z, field.w, field.h
+            rl.set_shader_value(sh, loc, rl.ffi.cast("void *", rl.ffi.from_buffer(boxes[i])), rl.SHADER_UNIFORM_VEC4)
+            age = shift.growth(field)
+            rl.set_shader_value_v(sh, rl.get_shader_location(sh, "growth[0]"), rl.ffi.cast("void *", rl.ffi.from_buffer(age)),
+                                  rl.SHADER_UNIFORM_VEC4, age.size//4)
+            extra = shift.tufts(world, field)
+            if extra:
+                RL.DrawMesh(extra.meshes[0], extra.materials[0], _ident)
+    rl.set_shader_value(sh, loc, rl.ffi.new("float[4]"), rl.SHADER_UNIFORM_VEC4)
+    rl.set_shader_value_v(sh, rl.get_shader_location(sh, "grounds[0]"), rl.ffi.cast("void *", rl.ffi.from_buffer(boxes)),
+                          rl.SHADER_UNIFORM_VEC4, 9)
+    if detail <= 0:
+        return
     S = world.chunk
     x0 = math.floor((cx_w - fade_end) / S)
     x1 = math.floor((cx_w + fade_end) / S)

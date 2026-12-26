@@ -1525,8 +1525,11 @@ class Renderer:
                     rl.rl_draw_render_batch_active()
                     rl.rl_enable_depth_mask()
             self.drawn_meshes = nm
-            if lod and show_meshes and not mirror and st.detail > 0:
-                grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0)
+            shift = getattr(sim, "mowing", None)
+            if lod and show_meshes and not mirror and (st.detail > 0 or (shift and shift.visible)):
+                grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift)
+                if shift:
+                    shift.draw(sim, overhead=H > 0)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)
@@ -2310,7 +2313,8 @@ class Renderer:
                 peds.append((rp["x"], gy, rp["y"], rp["h"], rp_arch, 0, fr, 3, 0.0, gy, w_held, None, rp_umb, None, ("remote",peer)))
                 sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
-        if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False):   # hidden: inside a POI
+        mowing = getattr(sim, "mowing", None)
+        if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False) and not (mowing and mowing.active):
             hero_id = 100 + getattr(sim, "lik", 0)
             running = getattr(wk, "run_anim", False)
             if wk.speed > 6.5 or wk.esc_on or wk.stair:

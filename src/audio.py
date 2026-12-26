@@ -419,6 +419,19 @@ def build():
         lan = (np.sin(2 * np.pi * 150 * t2) * np.exp(-t2 / 0.05) + 0.5 * np.sin(2 * np.pi * 410 * t2) * np.exp(-t2 / 0.08)) * (t >= 0.3) * 0.9
         x = slap + sc + lan
         S["vault_car" + suf] = (x / np.abs(x).max() * 0.8).astype(np.float32)
+    # Single-cylinder four-stroke deck and two-stroke brush cutter under load.
+    t = _t(3.)
+    grass_rng = np.random.default_rng(921)
+    for name, hz, blade in (("lawn_motor", 26, 96), ("trim_motor", 132, 216)):
+        phase = 2*np.pi*hz*t + .28*np.sin(2*np.pi*4*t)
+        exhaust = sum(np.sin(k*phase+.3*k*k)/k**.78 for k in range(1,17))
+        hiss = grass_rng.standard_normal(len(t)).astype(np.float32)
+        whir = np.sin(2*np.pi*blade*t) + .6*np.sin(4*np.pi*blade*t)
+        S[name] = _loopify((exhaust + .24*whir + .7*_lp(hiss,6)*(.6+.4*np.cos(phase))).astype(np.float32))
+    t = _t(.32)
+    hiss = grass_rng.standard_normal(len(t)).astype(np.float32)
+    S["trim_swipe"] = ((hiss-_lp(hiss,8)+.5*np.sin(2*np.pi*(880*t-770*t*t))) *
+                       np.sin(np.pi*t/.32)**2).astype(np.float32)
     # crickets
     t = _t(4.0)
     carr = np.sin(2 * np.pi * 4300 * t)
@@ -480,7 +493,7 @@ def _loopify(x, fade=0.25):
     return x[:-n]
 
 
-LOOP_KEYS = frozenset(k_ for k_ in ("siren_police", "siren_amb", "siren_fire", "siren", "screech", "spray", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind",
+LOOP_KEYS = frozenset(k_ for k_ in ("siren_police", "siren_amb", "siren_fire", "siren", "screech", "spray", "lawn_motor", "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind",
                                     "tyre_roll_asphalt", "tyre_gravel", "fire_crackle", "jackhammer", "concrete_mixer", "street_lamp_buzz", "power_transformer_hum", "neon_buzz",
                                     "car_alarm", "engine_misfire", "engine_knock", "ai_engine_misfire", "ai_engine_knock", "rotor")) | frozenset(
     p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) | {
@@ -491,7 +504,7 @@ ENGINE_STREAMS = frozenset(n_ for n_ in LOOP_KEYS if "engine_" in n_ and "misfir
 
 class Audio:
     LOOPS = tuple(p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) + ("engine_ev_avas", "engine_ev_avas_rev", "ai_engine_ev_avas", "ai_engine_ev_avas_rev", "engine_misfire", "engine_knock", "ai_engine_misfire", "siren_police", "siren_amb",
-             "siren_fire", "screech", "spray", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind", "rotor")
+             "siren_fire", "screech", "spray", "lawn_motor", "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind", "rotor")
 
     CACHE_MB = 300                                      # decoded library sounds kept in memory (least recently used go first)
 

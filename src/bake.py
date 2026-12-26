@@ -1142,7 +1142,7 @@ class Streamer:
                     continue
                 if math.hypot((gk[0] + 0.5) * S - fx_, (gk[1] + 0.5) * S - fy_) <= lim_:
                     gp.discard(gk)
-                    if self.detail and os.name == "nt":
+                    if (self.detail or hasattr(self.world, "lawns")) and os.name == "nt":
                         if self.grass_stream is None:
                             from renderer_v2.grass_stream import GrassStream
                             self.grass_stream = GrassStream(self.size)

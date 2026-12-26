@@ -992,6 +992,8 @@ def main():
         made = loading_task(lambda: courtyards.prepare(world, yard_count), draw_yards)
         log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
         _t = time.perf_counter()
+    if not a.demo:
+        world.lawns = {}
     streamer = Streamer(world, tex)
     log(f"[load] Streamer {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     cfg["material_pack"] = streamer.set_texture_pack(cfg["material_pack"])
@@ -2580,6 +2582,17 @@ def main():
     _t_run0 = time.monotonic()
     _shot_at, _, _shot_path = a.screenshot_after.partition(":")
     _shot_at = float(_shot_at) if _shot_at else 0.0
+
+    def poll_speech():
+        res = spk.poll()
+        if res is not None:
+            key, pcm, sr_ = res
+            vol_, prio_, _t, gain_ = pend_say.pop(key, (0.0, False, 0.0, 1.0))
+            if vol_ > 0 and (prio_ or not aud.speaking()):      # stale or overlapping lines are dropped
+                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_, who=key[1])
+
+    import mowing
+    sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
     import carwash
     wash = None
     sim.wash_enabled = mpg is None
@@ -2609,6 +2622,17 @@ def main():
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
+        if sim.mowing and sim.mowing.active:
+            if not mouse_grab:
+                rl.disable_cursor()
+                mouse_grab = True
+            poll_speech()
+            sim.mowing.frame(sim, renderer, particles, present, aud, say, sw, sh, dt_real, t_game)
+            if not sim.mowing.active:
+                rl.enable_cursor()
+                mouse_grab = False
+                dt_smooth = None
+            continue
         if sim.stations.manual:
             if mouse_grab:
                 rl.enable_cursor()
@@ -3124,6 +3148,11 @@ def main():
             pass                                                    # F8: the simulation stands still while we look at it
         elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
             hud.set_banner(TXT("main.0042"), 4)
+        if sim.mowing:
+            available = (not show_map and not busy_ and not insp.active and not selfie.active and not indoor_
+                         and not sim.missions.active and not encounter_menu and not a.test and sim.walker
+                         and not getattr(sim.walker, "hidden", False) and sim.walker.health > 0 and not sim.riding and not sim.train_ride)
+            sim.mowing.update(sim, dt, aud, say, available)
         guard.run("mall", gtc.update, sim)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
@@ -3226,12 +3255,7 @@ def main():
             hud.set_banner(TXT("main.0043") + song, 2.0)
         aud.cabin = sim.mode == "car"                            # inside a car: the world is muffled, your radio plays clearly
         guard.run("cabin", cabin_music.update, dt, sim.traffic.cars, fx, fy, not aud.muted and sim.mode != "car", cfg["vol_radio"] * radio_gain)
-        res = spk.poll()
-        if res is not None:
-            key, pcm, sr_ = res
-            vol_, prio_, _t, gain_ = pend_say.pop(key, (0.0, False, 0.0, 1.0))
-            if vol_ > 0 and (prio_ or not aud.speaking()):      # stale or overlapping lines are dropped
-                aud.speak(pcm, vol_, sr_, muffle=aud.cabin and not prio_, gain=gain_, who=key[1])
+        poll_speech()
         aud.drain_speech()
         aud.reap()
         who_, loud_ = aud.voice_level(time.perf_counter())       # moves the speaker's mouth
@@ -3536,6 +3560,8 @@ def main():
                 guard.run("mission markers", mission_view.world_icons, sim.missions, sim, cam, sw, sh, t_game)
             guard.run("escapes", draw_escape_markers, sim, cam, sw, sh)
             guard.run("wash markers", carwash.markers, sim, cam, sw, sh)
+            if sim.mowing:
+                sim.mowing.prompt(sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
             guard.run("mall_doors", gtc.markers, sim, cam, sw, sh)
             if lod and ppm > 4.0 and flags["labels"] and not sf_on:
@@ -3762,6 +3788,8 @@ def main():
         print(f"[test] ped modes {dict(_c.Counter(p.mode for p in sim.peds.list))} queues {sum(len(q) for q in sim.transit.queue.values())} "
               f"buses {len(sim.transit.buses)} on/off {sim.transit.served} riding {sim.riding is not None} broken {len(getattr(world, 'broken', []))}")
     modelpool.stop()
+    if sim.mowing:
+        sim.mowing.close()
     if wash is not None:
         wash.close()
     if sim.tproc is not None:

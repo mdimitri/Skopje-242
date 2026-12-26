@@ -599,13 +599,15 @@ def _fat_geom(key, tier, fat):
     return pos.astype(np.float32), out_nrm.astype(np.float32)
 
 
-def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None, fat=0.0):
+def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=None, fat=0.0, work_pose=None, skin_model=None):
     """Same result as characterart.mesh. tint: {material: colour shift} of a street role's variant."""
-    m, g = model(key, tier), rig(key)
+    m, g = skin_model or model(key, tier), rig(key)
     pos0, nrm0 = _fat_geom(key, tier, round(float(fat), 3)) if fat > 0.0 else (m.pos, m.nrm)
     pushing = key == 'Majka so Kolichka' and C.is_umbrella_frame(frame)        # the pram stays in the rain
     busy = busy or (0 if keeps_props(key, frame) or pushing else BUSY)
     W, held, planted = pose(key, bones, frame, scalar, busy, walk, run)
+    if work_pose:
+        work_pose(g, W)
     turn = np.stack([W[b][0] @ g.rest[b].T for b in BONES])
     move = np.stack([W[b][1] - turn[i] @ g.J[b] for i, b in enumerate(BONES)])
     M = (m.weight @ np.concatenate((turn.reshape(-1, 9), move), axis=1).astype(np.float32))
