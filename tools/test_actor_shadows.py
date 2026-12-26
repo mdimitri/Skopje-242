@@ -91,11 +91,14 @@ class ActorShadows(unittest.TestCase):
 
     def test_proxy_keeps_animated_ped_and_attached_parts(self):
         from renderer_v2.motion import LIVE
+        from street_cast import ROLES
+        from vehicles import PED_IDS
         car = SimpleNamespace(x=1, y=2, az=0, h=0, pitch=0, roll=0,
                               model=SimpleNamespace(meshes=[SimpleNamespace(vaoId=1)]))
         ped = SimpleNamespace(x=3, y=4, gz=0, h=0, spin=0, arch=1, pose="", mode="walk", vault=0)
         sim = SimpleNamespace(traffic=SimpleNamespace(cars=[car]), bodies=[], mode="car",
-                              peds=SimpleNamespace(list=[ped]))
+                              peds=SimpleNamespace(list=[ped]), litter=SimpleNamespace(near=lambda *_: ()),
+                              chaos=SimpleNamespace(bins=[]))
         generation = object()
         matrix = render._rigid_mat(2, 0, 4, 0)
         self.r.ped_models = {}
@@ -104,9 +107,12 @@ class ActorShadows(unittest.TestCase):
             ("held", id(ped), 1): (3, generation, "held", matrix)})
         with patch.dict(LIVE, {2: generation, 3: generation}), patch.dict(
                 render.gl3d.SHADOW_PROXY, {1: SimpleNamespace(meshes=["proxy"])}):
-            parts = list(self.r.shadow_actors(sim, 0, 0))
-        self.assertEqual([mesh for mesh, _ in parts], ["proxy", "pose", "held"])
-        self.assertEqual(parts[-1][1].m12, ped.x)
+            for arch in [1, *(PED_IDS.index(key) for key in ROLES)]:
+                with self.subTest(arch=arch):
+                    ped.arch = arch
+                    parts = list(self.r.shadow_actors(sim, 0, 0))
+                    self.assertEqual([mesh for mesh, _ in parts], ["proxy", "pose", "held"])
+                    self.assertEqual(parts[-1][1].m12, ped.x)
 
     def test_helicopters_keep_tail_glow_without_beams(self):
         for kind in (night.vehicles.HELI, night.vehicles.POLHELI):
