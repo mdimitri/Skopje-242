@@ -158,7 +158,7 @@ def _logo(x, y, sz):
 
 
 # title menu (v3); new labels live here until they can be added to text/ (human-edited)
-TITLE_ITEMS = [("new", "НОВА ИГРА"), ("cont", "ПРОДОЛЖИ"), ("multi", "МУЛТИПЛЕЈЕР"), ("settings", "ПОСТАВКИ"), ("quit", "ИЗЛЕЗ")]
+TITLE_ITEMS = [("new", "НОВА ИГРА"), ("cont", "ПРОДОЛЖИ"), ("sandbox", "САНДБОКС"), ("multi", "МУЛТИПЛЕЈЕР"), ("settings", "ПОСТАВКИ"), ("quit", "ИЗЛЕЗ")]
 NO_SAVE = "Нема зачувана игра"
 NO_WORLD = "Прво изгради го светот (копчето горе десно)"
 WORLD = {"built": True}     # main sets False when there is no built world yet: play / continue / multiplayer wait for a build
@@ -862,6 +862,13 @@ def title_menu(aud=None, music=None, cfg=None):
                 aud.play("ui_confirm", 0.6)
             if k in ("new", "cont", "multi") and not WORLD["built"]:
                 flash_t, flash_msg = time.time(), NO_WORLD
+            elif k == "sandbox":
+                from sandboxes.runtime import manager
+                volume = aud.master * aud.bus["sfx"] if aud and not aud.muted else 0.
+                if not manager.run(music=music, volume=volume):
+                    return "quit"
+                t_open = time.time()
+                continue
             elif k == "cont":
                 if latest:
                     n = _slot_picker(aud, music, latest)

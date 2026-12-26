@@ -61,6 +61,8 @@ Quick path map:
 
 ## Runtime lifecycle and ownership
 
+The title's САНДБОКС picker and `run.bat sandbox [ajvar]` use `sandboxes/runtime/manager.py`. QC has its own temporary shelf. For solo play `src/main.py` opens the same paused scene on U near a stove from 08:00 to 20:00. `tools/ajvar_sites.py` generates 49 candidate sites for `sandboxes/activities/ajvar/city.py`. The save slot owns `sandbox` outcomes, independent of PNG exports. See [01 Ajvar](../sandboxes/designs/001_ajvar.md) and run `tools/test_ajvar.py --render` plus `tools/test_sessions.py`.
+
 On foot, `src/main.py` opens `equipment.Wheel` on Tab and consumes gameplay inputs through confirmation or cancellation. Solo simulation receives 1/50 of normal dt while multiplayer keeps normal time. `present.Present.soft_focus` blurs the world before drawing the sharp UI. Wheel previews and `gl3d.weapon_model` use `weaponart.mesh`; `BOXES` also supplies the compact HUD icons. Weapons use Walker.guns. The mission slot uses missions.items.TASK_ITEM, Missions.carried_item and normal interaction or review. Q browses the eight groups in `gearbook.KITS`, numbered against the 108 activities in `sandboxes/Skopje 242 - Sandbox Ideas.docx`. This guide grants no inventory. Run `tools/test_equipment.py --render` for the hidden GL checks.
 
 Solo free roam uses `src/fieldgear.py` for ten portable tools. Walk over a turquoise pickup to own it or select a missing tool in the wheel to set a waypoint. Each save keeps the owned keys in `gear`. Paint marks and recorded NPC dialogue last for the session. `Kit.update` consumes the attack input on foot. `src/fieldart.py` builds the same meshes for previews, pickup sites and hands, and animates use through the Python renderer hooks. Check with `tools/test_fieldgear.py`.

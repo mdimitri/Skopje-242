@@ -33,6 +33,10 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(1, ROOT)                         # project-level packages such as the editable mission briefs
 
+# Installed copies keep their original run.bat across updates. It passes arguments through.
+if sys.argv[1:2] == ["sandbox"]:
+    sys.argv[1] = "--sandbox"
+
 import gpu_choice
 
 import faulthandler   # noqa: E402 - a native crash (GPU / raylib) leaves a Python stack in logs/crash.log
@@ -213,7 +217,7 @@ if _EARLY_CFG is not None:
     _PRE = threading.Thread(target=_import_game, daemon=True)
     _PRE.start()
 
-if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", "--mp-host", "--mp-join") for x in sys.argv[1:]):
+if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", "--mp-host", "--mp-join", "--sandbox") for x in sys.argv[1:]):
     keep_window_alive(False)                        # the update screens poll and consume their own input
     try:
         import menu as _menu
@@ -770,6 +774,7 @@ def warm_startup_models(renderer, cfg, draw, loading):
 def main():
     gpu_choice.prepare()
     ap = argparse.ArgumentParser()
+    ap.add_argument("--sandbox", nargs="?", const="", help="sandbox selector or direct activity key")
     ap.add_argument("--world", help="world directory (default data/cache/world)")
     ap.add_argument("--size", default="")
     ap.add_argument("--fullscreen", action="store_true")
@@ -851,6 +856,15 @@ def main():
     if a.fullscreen or cfg["fullscreen"]:
         set_borderless(True)
     rl.set_target_fps(0 if a.test else 144)
+    if a.sandbox is not None:
+        from sandboxes.runtime import manager
+        if _EARLY_MUSIC is not None:
+            _EARLY_MUSIC.close()
+        keep_window_alive(False)
+        volume = cfg["vol_master"] * cfg["vol_sfx"] if not a.mute and audio_mod.open_device() else 0.
+        manager.run(a.sandbox if a.sandbox in manager.GAMES else None, seed=a.seed, volume=volume)
+        rl.close_window()
+        return
     gc.set_threshold(50000, 20, 100)                  # world reads create many long-lived objects; avoid full collections during loading
     gc.disable()                                      # ... and none at all until the world is up (halves the world read); re-enabled before 'ready'
     import cpusched
@@ -2614,6 +2628,13 @@ def main():
 
     import mowing
     sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
+    sim.ajvar = None
+    if sim.mowing:
+        from sandboxes.activities.ajvar import city as ajvar_city
+        from sandboxes.runtime import manager as sandbox_manager
+        sim.sandbox_data = getattr(sim, "sandbox_data", {})
+        sim.ajvar = ajvar_city.Courtyards(ajvar_city.sites(world))
+        hud.sites.extend(("ajvar", x, z, "Ајвар сезона (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
     import carwash
     import equipment
     wheel = None
@@ -2648,6 +2669,25 @@ def main():
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
+        if sim.ajvar and sim.ajvar.request:
+            site, sim.ajvar.request = sim.ajvar.request, None
+            if not (sim.missions.active or sim.missions.modal or sim.mowing.active or sim.stations.manual):
+                aud.set_duck(.1)
+                try:
+                    seed = sim.clock.day*101 + sim.sandbox_data.get("made", 0) + 1
+                    if not sandbox_manager.run("ajvar", sim, site, seed=seed, aud=aud,
+                                               volume=0 if aud.muted else aud.master*aud.bus["sfx"]):
+                        break
+                except Exception:
+                    log("[ajvar] " + traceback.format_exc())
+                    hud.set_banner("Ајварот не можеше да се вчита.", 4.)
+                finally:
+                    aud.set_duck(1.)
+                    car_radio.apply_duck()
+                    cabin_music.apply_duck()
+                    wait_release = True
+                    dt_smooth = None
+                continue
         if sim.mowing and sim.mowing.active:
             if not mouse_grab:
                 rl.disable_cursor()
@@ -3248,6 +3288,8 @@ def main():
                          and not sim.missions.active and not encounter_menu and not a.test and sim.walker
                          and not getattr(sim.walker, "hidden", False) and sim.walker.health > 0 and not sim.riding and not sim.train_ride)
             sim.mowing.update(sim, dt, aud, say, available)
+            sim.ajvar.update(sim, dt, available and not (wheel_frame or sim.mowing.active or want_menu
+                             or sim.missions.modal or getattr(sim, "jack", None) or (sim.compounds and sim.compounds.bust)), say)
         guard.run("mall", gtc.update, sim)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
@@ -3668,6 +3710,7 @@ def main():
             guard.run("wash markers", carwash.markers, sim, cam, sw, sh)
             if sim.mowing:
                 sim.mowing.prompt(sw, sh)
+                sim.ajvar.prompt(world, cam, sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
             guard.run("mall_doors", gtc.markers, sim, cam, sw, sh)
             if lod and ppm > 4.0 and flags["labels"] and not sf_on:

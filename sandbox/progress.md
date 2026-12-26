@@ -2,7 +2,7 @@
 
 [Strategy](strategy.md) · [Word catalogue](../sandboxes/Skopje%20242%20-%20Sandbox%20Ideas.docx) · [Activity register](#activity-register) · [History](#change-history) · [Recovery](#recovery-procedure)
 
-**Next action** — Write the 01 ajvar brief and build a single turnable pepper alongside the smallest working entry and exit path. No new sandbox implementation or gameplay test is claimed by this planning baseline.
+**First playable** — Wave 0 hosts [01 Ajvar](../sandboxes/designs/001_ajvar.md) from both the title and solo city. Use **САНДБОКС → 01 Ајвар сезона** or `run.bat sandbox ajvar --seed 242` for isolated QA. See [the test record](#a01-test-record).
 
 ## Starting point
 
@@ -18,17 +18,17 @@ Current status means evidence recorded here, not a claim that no related game co
 
 | Key | Work | State | Passing evidence required |
 |---|---|---|---|
-| F01 | Session and launch | Planned | Enter from city and isolated launcher. Leave from every stage, including load failure. |
-| F02 | Camera, cursor, input and sound | Planned | Restore free roam without a leaked click, keypress, camera or muted audio. |
-| F03 | Equipment and missions | Planned | Check wheel ownership, Q guide, quest items, no accidental grants and multiplayer exclusion. |
-| F04 | Discovery and streaming | Planned | Map and minimap agree. Distant, nearby and active transitions preserve the same site. |
-| F05 | Outcome and saves | Planned | Award once. Cancel, load an older slot and switch slots without duplicating an item. |
-| F06 | Art and diagnostics | Planned | Preview a tool, inspect a contact point, replay a seeded mistake and exercise missing content. |
-| F07 | Regression baseline | Planned | Record hardware, route, timing and memory. Verify wash, mowing, wheel and side quests. |
-| A01a | Pepper | Planned | Compare two turning patterns with equal heat. A new player can explain the scorch. |
-| A01b | Batch | Planned | Check the 90% peel boundary, wood delay, oil response and permanent damage. |
-| A01c | Jar | Planned | Rotate a two-line Cyrillic label, export and reload. Test missing preview and one-time use. |
-| A01d | City | Planned | Discover by smoke, hear contextual dialogue, gift one jar and revisit the recipient. |
+| F01 | Session and launch | QA | Title → picker → stove → picker → title exercised with no world. Missing font returns to the picker. Direct seed 242 launched without the city. |
+| F02 | Camera, cursor, input and sound | Integration | Six cancellation paths and a city return exercised. Listening and physical mouse recapture need a human pass. |
+| F03 | Equipment and missions | Integration | Updated Q guide. Wheel GL and all 50 quest checks passed. Solo-only entry, no inventory grant. |
+| F04 | Discovery and streaming | Integration | 49 sites selected on the full map with 717 Ultra buildings. The first is 59 m from Biser. |
+| F05 | Outcome and saves | QA | All 13 session checks passed including old slots and a jar without its PNG. Single-use gift, sale and consumption checked. |
+| F06 | Art and diagnostics | Integration | F1–F6 stage fixtures, F7 batch change, F8 telemetry, F9 speed and F10 replay while telemetry is visible. |
+| F07 | Regression baseline | QA | Wash, mowing, equipment, field gear and quests passed. Sustained performance comparison remains open. |
+| A01a | Pepper | QA | Independent sides, lifting and removal checked at 30, 60 and 144 simulated Hz. |
+| A01b | Batch | QA | Two-sided area estimate, seeds, grinder travel, delayed heat, recoverable oil excess and permanent spoilage. |
+| A01c | Jar | QA | 200 distinct label renders and 2400 × 1500 export. Slot reload works without its PNG. |
+| A01d | City | Integration | Tested Biser entry and return on the city map. Revisit and review the other placements in person. |
 
 ## How to update this file
 
@@ -42,7 +42,7 @@ Current status means evidence recorded here, not a claim that no related game co
 
 | Key | Owner or chat | Start revision | Scope and dependencies | Next check or blocker |
 |---|---|---|---|---|
-| — | Unassigned | — | No implementation claimed in this ledger | Start F01 and A01a together |
+| A01 | Codex | b7d5e79e | F01–F07 and A01a–d | Review at normal speed with a new player. Tune difficulty, check audio and profile a longer run. |
 
 ## Activity register
 
@@ -52,7 +52,7 @@ Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a 
 
 | ID | Activity | Stage | First playable check | Evidence |
 |---|---|---|---|---|
-| 01 | Making ajvar — Ајвар сезона | Idea | Turn one pepper and compare both sides at equal heat | — |
+| 01 | Making ajvar — Ајвар сезона | Integration | Turn one pepper and compare both sides at equal heat | [A01](#a01-test-record) |
 | 24 | Graffiti sandbox | Idea | Save two pieces, reload and remove just one | — |
 | 19 | Magnet fishing in the Vardar | Idea | Distinguish a snag from a catch and free the line | — |
 | 06 | Вулканизер | Idea | Remove wobble with weights on both rim faces | — |
@@ -190,12 +190,22 @@ Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a 
 | D03 | 2026-12-26 | Keep 11 within 07 so a single customer, vehicle and invoice survive both repairs. | Workshop design review |
 | D04 | 2026-12-26 | Start solo and separate paused, live and hybrid sessions. Save durable outcomes independently. | Multiplayer ownership designed |
 | D05 | 2026-12-26 | Reuse existing inventory and mission ownership. Update the guide alongside each activity. | First portable-tool integration |
+| D06 | 2026-12-26 | Keep 01 in the catalogue and use the importable slug `ajvar`. One shared scene runs in a temporary QC session or a paused solo city. Extend D02 with a generated shortlist of 49 sites. | Review placements and performance before adding more sites. |
 
 ## Change history
 
 | Date and key | Change | Previous reference | New reference | Evidence and limitations |
 |---|---|---|---|---|
 | 2026-12-26 P01 | Established strategy, 108-ID register and proposed waves | Word revision 78fdbb57 | Initial strategy and ledger commit, retrievable below | Documentation only. Heading and link checks, no gameplay changes. |
+| 2026-12-26 A01 | Wave 0, title picker and playable ajvar | b7d5e79e at start, courtyard fix 9f0af141 | `git log -1 --diff-filter=A -- sandboxes/activities/ajvar/batch.py` | [Test record](#a01-test-record). No new world format or Ultra inputs. |
+
+### A01 test record
+
+- On 2026-12-26, the Windows game Python on an RTX 4070 Laptop ran `tools/test_ajvar.py --render`. Hidden 960 × 540 GL input took seed 4 from five peppers to a jar and gift. Verified Cyrillic input, a separate print, six abandon prompts, title navigation and a simulated asset failure. Rules tests exercise undercooking, the 90% gate, both failure modes, unique jar IDs and single-use actions.
+- `tools/test_sessions.py` covered old slots and durable jars. Also ran `tools/test_equipment.py --render`, `tools/test_fieldgear.py`, `tools/test_mowing.py`, `tools/test_carwash.py`, `tools/test_side_quests.py`, `tools/test_courtyards.py`, `tools/test_pathwear.py` and `tools/check_text.py`.
+- Cold startup exposed a split paving polygon in chunk (-6, 5). Fixed in 9f0af141. The targeted rerun applied the cached city layout, rebuilt this page and (26, 11), and skipped the separate paving precompute. The test harness enabled the on-foot offer in test mode and requested the stove at (3185.677, 1364.529) at 15:00. All 49 sites were eligible. The scene opened and returned on foot with zero simulation or stream errors. Eight startup frames are insufficient for a performance baseline.
+- Recovery uses the optional `sandbox` save field. Older slots start empty. Removing a PNG never consumes a jar. Back up slots before rolling back because an older writer can drop shelf state. QC never writes a slot. Exports live under ignored `ajvari/qc` or `ajvari/user`.
+- Open checks include the entire cold city rebuild, sustained frame and memory measurements, new-player feedback, in-person sound and placement checks, and the optional executable bundle. Market and storage actions use the pantry until physical stalls and player homes are connected. The workbench uses a fixed view with shader surfaces and drawn tools. Free-camera assets, seasonal scheduling and photoreal finish remain open.
 
 ### Copy for each change or incident
 

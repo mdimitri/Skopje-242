@@ -42,6 +42,20 @@ def test_startup_cache():
             assert generate.call_count == 3
 
 
+def test_split_slab():
+    from yardground import SLAB, apply, furnish
+    key = (0, 0)
+    w = SimpleNamespace(road_surface_tiles={}, chunk=120, chunks={key: dict(r=[(0, 0)])},
+                        roads=[dict(cls="footway", walk=True, drive=False, bridge=False, w=2, pts=[(11,10),(14,10)])])
+    pieces = sh.MultiPolygon([sh.box(10,10,12,12), sh.box(13,10,15,12)])
+    apply(w, {key: ([pieces.wkb], [], [])})
+    cells = np.frombuffer(zlib.decompress(w.road_surface_tiles[key]), 'B').reshape(600,600)
+    assert tuple(cells[21,[21,25,27]]) == (SLAB, 0, SLAB)
+    mesh = c.Mesh()
+    furnish(w, key, mesh)
+    assert len(mesh.pos) and np.isfinite(mesh.pos).all()
+
+
 def test_layout():
     b = dict(bb=(10, 10, 40, 30), area=600, h=18, ring=[(10,10),(40,10),(40,30),(10,30)])
     cells = np.zeros((600, 600), 'B')
@@ -245,6 +259,7 @@ def test_common():
 
 if __name__ == '__main__':
     test_startup_cache()
+    test_split_slab()
     test_canopy_entries()
     test_perimeter()
     test_forecourts()

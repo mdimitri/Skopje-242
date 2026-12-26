@@ -2222,6 +2222,8 @@ class Renderer:
         # peds
         peds = []
         hero_shadow = None
+        if getattr(sim, "ajvar", None) and not is_mirror and not getattr(self, "indoor", None):
+            sim.ajvar.draw(w, t, peds)
         if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
             from missions.view import contact_meshes
             peds.extend(contact_meshes(missions, rect, t))

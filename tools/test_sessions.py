@@ -9,7 +9,8 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 import actors
 import menu
 import savegame
@@ -23,7 +24,7 @@ import modelpool
 
 def session():
     car = actors.Body(0, 0, 0, 1, 0)
-    return NS(car=car, mode="car", walker=None, bodies=[car], clock=NS(hour=7), stats={}, money=100,
+    return NS(car=car, mode="car", walker=None, bodies=[car], clock=NS(hour=7, day=0), stats={}, money=100,
               gone=set(), pickups=[], weapon="fist", guns={}, ev=lambda *a, **kw: None)
 
 
@@ -33,6 +34,18 @@ class Sessions(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.object(savegame, "DIR", tmp.name))
+
+    def test_ajvar_slot(self):
+        from sandboxes.activities.ajvar import shelf
+        sim = session()
+        self.assertTrue(savegame.save(sim, {}, 1))
+        sim.sandbox_data = {}
+        jar = shelf.seal(sim.sandbox_data, ["Ајвар", "Ѓорѓи", 199, 2], 83, 242, 0, "Бисер")
+        self.assertTrue(savegame.save(sim, {}, 2))
+        savegame.restore(sim, {}, savegame.read(1), 1)
+        self.assertEqual(sim.sandbox_data, {})
+        savegame.restore(sim, {}, savegame.read(2), 2)
+        self.assertEqual(sim.sandbox_data["jars"], [jar])
 
     def test_bus_and_failed_write(self):
         sim = session()
@@ -116,6 +129,8 @@ class Sessions(unittest.TestCase):
 
     def test_pending_damage(self):
         r = object.__new__(render.Renderer)
+        r._driven = r._boarding = None
+        r._body_level = {}
         r._ready_q = OrderedDict()
         r.mb = modelpool.Builder()
         b = session().car

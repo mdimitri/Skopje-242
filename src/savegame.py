@@ -29,6 +29,9 @@ def capture(sim, cfg):
         d["walker"] = {"x": wk.x, "y": wk.y, "h": wk.h, "health": wk.health, "weapon": wk.weapon, "guns": dict(wk.guns)}
     if (missions := getattr(sim, "missions", None)) is not None:
         d["side_quests"] = missions.save(sim)
+    if getattr(sim, "sandbox_data", None):
+        from sandboxes.activities.ajvar import shelf
+        d["sandbox"] = shelf.snapshot(sim.sandbox_data)
     return d
 
 
@@ -121,6 +124,8 @@ def restore(sim, cfg, d, slot=0):
     if not valid(d):
         raise ValueError("Invalid save")
     sim.save_slot = slot
+    from sandboxes.activities.ajvar import shelf
+    sim.sandbox_data = shelf.snapshot(d.get("sandbox", {}))
     if (missions := getattr(sim, "missions", None)) is not None:
         missions.clear_entities(sim)
     sim.lik = d["lik"]

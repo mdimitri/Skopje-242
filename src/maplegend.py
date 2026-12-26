@@ -6,6 +6,7 @@ import pyray as rl
 HOSP_WORDS = ("болниц", "hospital", "клинич", "клиничл")
 # kind -> (legend label, fill colour, outline colour)
 KINDS = {"hospital": ("Болница", (230, 40, 40), (180, 20, 20)),
+         "ajvar": ("Ајвар", (206, 68, 23), (113, 44, 18)),
          "police": ("Полиција", (30, 60, 200), (20, 40, 140)),
          "army": ("Касарна", (90, 120, 40), (60, 85, 25)),
          "station": ("Станица", (150, 40, 40), (110, 30, 30)),
@@ -70,7 +71,9 @@ def _icon(kind, qx, qy, s):
     rl.draw_circle(int(qx), int(qy), s + 1.5, rl.WHITE)
     rl.draw_circle(int(qx), int(qy), s, _col(f, 255))
     w = max(2.0, s * 0.3)
-    if kind == "wash":
+    if kind == "ajvar":
+        rl.draw_ellipse(int(qx), int(qy), s*.37, s*.6, rl.WHITE)
+    elif kind == "wash":
         rl.draw_poly(rl.Vector2(qx, qy), 3, s * .78, 90, rl.WHITE)
     elif kind == "hospital":
         rl.draw_rectangle(int(qx - s * .6), int(qy - w / 2), int(s * 1.2), int(w), rl.WHITE)
