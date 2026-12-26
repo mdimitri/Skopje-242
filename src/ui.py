@@ -474,7 +474,7 @@ class Loader:
         W, H = rl.get_screen_width(), rl.get_screen_height()
         m = max(12, W // 80)
         total_size = 2 * max(13, H // 68) - 6
-        task_size = total_size - 3
+        task_size = round((total_size - 3) * .74)
         rows = list(self.rows)
         if not rows and self.cur:
             fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]
@@ -491,7 +491,8 @@ class Loader:
         th, total_offset = self._bar_metrics(T.L_TOTAL.upper() + T.L_ELAPSED + T.L_LEFT, total_size)
         metrics = [self._bar_metrics(label + detail, task_size) for label, _, detail in rows]
         ty = H - th
-        cy = ty - 3 - sum(height + 3 for height, _ in metrics)
+        # Reserve a fixed band for two city tasks, audio, trees, leaves and radio.
+        cy = ty - 2 - 6 * (task_size + 2)
         asp = (self.box[3] - self.box[1]) / (self.box[2] - self.box[0])
         full_w = max(120, min(int(W * 0.30), int(H * 0.42 / asp)))
         self.map_w = int(full_w * 0.75)                               # 75% of the old size
@@ -500,7 +501,7 @@ class Loader:
         rl.begin_drawing()
         poster_mod.draw_splash(W, H)
         panel_h = int(self.map_w * asp) + 50                          # map + legend
-        top = cy - m - panel_h                                        # sits right above the step bar
+        top = cy - m - panel_h
         old_h = int(full_w * asp) + 50
         ltop = cy - m - old_h // 2                             # left field: half its old height, down on the bars
         rl.draw_rectangle_gradient_v(0, top - 60, W, H - top + 60, rl.Color(8, 6, 14, 0), rl.Color(8, 6, 14, 225))
@@ -523,7 +524,7 @@ class Loader:
                 y += 17
         # Each concurrent job has its own counter, independent of the total below.
         colors = (CUR_BAR, rl.Color(26, 107, 136, 255), rl.Color(96, 74, 160, 255))
-        bar_y = cy
+        bar_y = ty - 2 - sum(height + 1 for height, _ in metrics)
         for i, (label, fraction, detail) in enumerate(rows):
             col = colors[i % len(colors)]
             if fraction is not None:
@@ -533,7 +534,7 @@ class Loader:
                 detail = f"{detail}    {int(fraction * 100)}%"
             ch, offset = metrics[i]
             self._tbar(m, bar_y, W - 2 * m, ch, fraction, col, label, detail, task_size, offset)
-            bar_y += ch + 3
+            bar_y += ch + 1
         ov = self.overall()
         el = now - self.t0
         eta = (el / ov - el) if ov > 0.05 else 0
