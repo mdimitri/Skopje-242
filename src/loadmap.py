@@ -38,21 +38,25 @@ class LoadMap:
         self.shown = {}                                      # layer -> [texture, time its wipe starts]
         self.path = path
 
+    def enqueue(self, layer, idx):
+        self.made[layer] = idx
+        self.todo.append((layer, PALETTE[idx]))
+
     # ---------------------------------------------------------------- on the thread that reads the world
     def part(self, name, d):
         try:
             if name == "meta":
-                self.hx = float(d.get("hx", d["half"]))
+                self.hx = float(d["hx"] if "hx" in d else d["half"])
                 self.hy = float(d.get("hy", self.hx))
                 with open(os.path.join(self.path, "manifest.json"), "rb") as f:
                     self.key = hashlib.sha1(f.read()).hexdigest(), startcache.source_key("loadmap")
-                self.saved = startcache.load_arrays("loadmap", self.key)
+                if self.saved is None:
+                    self.saved = startcache.load_arrays("loadmap", self.key)
             for layer in LAYERS.get(name, ()):
-                if layer in self.shown or any(l == layer for l, _ in self.todo):
+                if layer in self.made:
                     continue
-                idx = self.saved[layer] if self.saved else self._paint(layer, d)
-                self.made[layer] = idx
-                self.todo.append((layer, PALETTE[idx]))
+                idx = self.saved[layer] if self.saved and layer in self.saved else self._paint(layer, d)
+                self.enqueue(layer, idx)
             if name == "props" and not self.saved:
                 startcache.save_arrays("loadmap", self.key, self.made)
         except Exception as e:  # noqa: BLE001 - the picture must never stop the loading
@@ -115,7 +119,7 @@ class LoadMap:
             rl.gen_texture_mipmaps(tex)
             rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
             last = max((t for _, t in self.shown.values()), default=0.0)
-            self.shown[layer] = tex, max(now, last + WIPE)
+            self.shown[layer] = tex, max(now, last + .08)
         for layer in sorted(self.shown, key=lambda k: k == "roads"):       # the roads stay on top of the buildings and trees
             tex, t = self.shown[layer]
             f = min(1.0, (now - t) / WIPE)

@@ -45,6 +45,8 @@ STAGE = {
     "build": TXT("strings.0042"),
     "world": TXT("strings.0043"),
     "overview": TXT("strings.0044"),
+    "city": "Подготовка на градот",
+    "simulation": "Градски живот",
     "textures": TXT("strings.0045"),
     "site_meshes": "Ги подготвувам оградите, портите и скалите",
     "chunks": TXT("strings.0046"),

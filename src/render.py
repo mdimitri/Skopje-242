@@ -926,18 +926,19 @@ class Renderer:
             return key, facts_key, startcache.load_arrays(cache_name, key) or {}
         key, facts_key, made = loading(load)
         asked, specs = specs, [s for s in specs if s not in made]
-        for n, spec in enumerate(asked):
+        done = 0
+        for spec in asked:
             if spec in made:
                 self._ready_q[spec] = made[spec]
                 while self._ready_q:
                     self._collect_models(32)
-                    progress(n, total)
+                done += 1
+                progress(done, total)
         if specs:
             modelpool.start()
         old_lim = self.mb.limit
         self.mb.limit = max(old_lim, 256)
         idx = 0
-        done = total - len(specs)
         try:
             while idx < len(specs) or self.mb.jobs or self._ready_q:
                 while idx < len(specs) and len(self.mb.jobs) < self.mb.limit:
@@ -954,6 +955,7 @@ class Renderer:
                         elif self._cached_ped(spec[1:]) is None:
                             self._upload_ped(spec[1:], gl3d.ped_visual(*spec[1:], with_normals=True))
                         done += 1
+                        progress(done, total)
                 before = len(self.mb.jobs)
                 self._collect_models(32, made)                    # 2 ms of uploads at a time: the loading screen keeps its frame rate
                 done += before - len(self.mb.jobs)

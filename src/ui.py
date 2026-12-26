@@ -226,6 +226,9 @@ class Loader:
         if self.city is not None:
             self.city.close(rl)
             self.city = None
+        if self.cv_tex is not None:
+            rl.unload_texture(self.cv_tex)
+            self.cv_tex = None
         if self.tile_tex is not None:
             rl.unload_texture(self.tile_tex)
             self.tile_tex = None
@@ -424,7 +427,6 @@ class Loader:
         if rl.window_should_close():
             raise SystemExit(0)
         self.last_draw = frame_start
-        ui_input = font.clicked() or any(font.key_pressed(key) for key in (rl.KEY_Q, rl.KEY_E, rl.KEY_LEFT, rl.KEY_RIGHT))
         if now - self.quip_t > 9.0:
             self.quip_t = now
             self.quip = random.choice(slang.LOADING_QUIPS)
@@ -437,6 +439,7 @@ class Loader:
         full_w = max(120, min(int(W * 0.30), int(H * 0.42 / asp)))
         self.map_w = int(full_w * 0.75)                               # 75% of the old size
         self.GEO_W = 2 * self.map_w                                   # painted at twice the size, shown at half with bilinear filtering
+        self._paint(budget=.002)
         rl.begin_drawing()
         poster_mod.draw_splash(W, H)
         panel_h = int(self.map_w * asp) + 50                          # map + legend
@@ -465,12 +468,12 @@ class Loader:
         if self.cur:
             fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]      # build: each step fills the bar by itself
             what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(self.note)}" if self.note else "")
-            self._tbar(m, cy, W - 2 * m, ch, fr, CUR_BAR, what, f"{fr * 100:3.0f}%")
+            self._tbar(m, cy, W - 2 * m, ch, fr, CUR_BAR, what, f"{int(fr * 100):3d}%")
         ov = self.overall()
         el = now - self.t0
         eta = (el / ov - el) if ov > 0.05 else 0
         right = f"{T.L_ELAPSED} {_fmt(el)}" + (f"   {T.L_LEFT} {_fmt(eta)}" if eta else "")
-        self._tbar(0, ty, W, th, ov, PINK, f"{T.L_TOTAL.upper()}  {ov * 100:3.0f}%", right)
+        self._tbar(0, ty, W, th, ov, PINK, f"{T.L_TOTAL.upper()}  {int(ov * 100):3d}%", right)
         corner.avoid((0, ltop - 4, lw + 2 * m, H - ltop + 4), (mx - 8, top - 8, self.map_w + 16, H - top + 8), (W - 120, 10, 108, 34))
         if self.music is not None:
             self.music.widget()
@@ -480,9 +483,6 @@ class Loader:
         rl.end_drawing()
         if self.music is not None:
             self.music.update()
-        spare = 1 / 60 - (time.monotonic() - frame_start)
-        if not ui_input and not poster_mod.tearing() and spare > 0:
-            self._paint(budget=min(0.003, spare))
 
     @staticmethod
     def _tbar(x, y, w, h, f, col, left, right):
@@ -510,9 +510,9 @@ class Loader:
             lm = self.show_city(path)
             lm.hx, lm.hy = float(geo.HX), float(geo.HY)
             lm.key, lm.saved = key, saved
-            for layer in ("areas", "water", "roads", "buildings"):
+            for layer in ("areas", "water"):
                 if layer in saved:
-                    lm.todo.append((layer, loadmap.PALETTE[saved[layer]]))
+                    lm.enqueue(layer, saved[layer])
         except Exception:  # noqa: BLE001
             pass
 
@@ -521,7 +521,6 @@ class Loader:
         if pts is None or not len(pts):
             return
         arr = np.asarray(pts, np.float64).reshape(-1, 2)
-        self.arrived_layers.add(layer)
         self.plot(layer, arr)
         col = MAP_COL.get(layer, (255, 255, 255))
         now = time.monotonic()
@@ -705,6 +704,7 @@ class Loader:
     def plot(self, layer, pts):
         """Things placed at points (x, y in world metres): buildings, trees, parked cars, places."""
         if len(pts):
+            self.arrived_layers.add(layer)
             self.mq.append((layer, "pts", np.asarray(pts, np.float64).reshape(-1, 2)))
 
     def plot_lines(self, layer, polylines):

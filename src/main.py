@@ -559,15 +559,15 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
             return World(path, report, part, on_ultra=ultra_pts.put)
 
         def draw():
+            while not parts.empty():
+                loader.world_part(*parts.get())
+            while not ultra_pts.empty():
+                loader.pulse("ultra", ultra_pts.get(), max_rings=18, radius=22.0, dur=1.15)
             latest = progress
             if latest is not None:
                 loader.tick(*latest)
             else:
                 loader.draw()
-            if not parts.empty():
-                loader.world_part(*parts.get())
-            while not ultra_pts.empty():
-                loader.pulse("ultra", ultra_pts.get(), max_rings=18, radius=22.0, dur=1.15)
 
         return loading_task(read, draw)
 
@@ -733,7 +733,7 @@ def _auto_mp(a):
     return None
 
 
-def warm_startup_models(renderer, cfg, draw, loading):
+def warm_startup_models(renderer, cfg, loader, loading):
     """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
     renderer.BUILD_BUDGET = 10 ** 9
     specs = renderer.car_specs(kind for kind in range(vehicles.N) if kind not in vehicles.PEARL_KINDS
@@ -755,19 +755,22 @@ def warm_startup_models(renderer, cfg, draw, loading):
         specs.append(("ped", arch_, 0, characterart.lod_frame(frame, 1), 0, 1))
         if renderer.ped_detail > 1:
             specs.append(("ped", arch_, 0, frame, 0, renderer.ped_detail))
-    renderer.warm_models(list(dict.fromkeys(specs)), lambda n, total: draw(), loading)
+    renderer.warm_models(list(dict.fromkeys(specs)),
+                         lambda n, total: loader.tick(.45 + .5 * n / total, f"Модели {n}/{total}"), loading)
+    loader.tick(.95, "pickups & weapons")
     renderer.BUILD_BUDGET = type(renderer).BUILD_BUDGET
     renderer.pick_model("burek")
     renderer.pick_model("ajvar")
     renderer.pick_model("cash")
     for _k in ("pistol", "uzi", "shotgun", "kalash", "bat", "knuckles", "chain", "zolja", "machete", "revolver", "smg", "cutters", "fuel"):
         renderer.pick_model(_k)
-        draw()
+        loader.draw()
+    loader.tick(.98, "Приколки")
     renderer.trailer_m = {}
     for _rk in vehicles.RIGS:
         renderer.trailer_m[_rk] = gl3d.trailer_axles(_rk)
         renderer.trailer_m[_rk, 0] = gl3d.trailer_model(_rk, 0)
-        draw()
+        loader.draw()
     renderer.car_models["bus_rear"] = gl3d.bus_rear_model()
 
 
@@ -914,7 +917,8 @@ def main():
     rl.set_target_fps(0)
     loader = Loader(([("osm", 40)] if need.get("osm") else []) + ([("dem", 8)] if need.get("dem") else []) +
                     ([("build", 30)] if need.get("build") else []) +
-                    [("world", 12), ("overview", 8), ("textures", 6), ("site_meshes", 4), ("chunks", 14)])
+                    [("textures", 6), ("world", 12), ("overview", 8), ("city", 8),
+                     ("simulation", 5), ("site_meshes", 4), ("chunks", 14)])
     loader.music = music
     if not need.get("build") and not a.demo:
         loader.preview_city(a.world or os.path.join(ROOT, "data", "cache", "world"))
@@ -936,14 +940,14 @@ def main():
     loader.begin("textures")
     fastrl.hold(False)                              # thousands of small draw calls and nobody to share the interpreter with
     try:
-        tex = gl3d.build_textures(lambda f: loader.tick(f * 0.1), load_while_drawing)
+        tex = gl3d.build_textures(lambda f: loader.tick(f * .4, "textures"), load_while_drawing)
     except Exception:  # noqa: BLE001
         log("[game] textures failed:\n" + traceback.format_exc())
         img = rl.gen_image_color(4, 4, rl.WHITE)
         t = rl.load_texture_from_image(img)
         tex = {"A": t, "B": t, "roof": t, "white": t, "panel": t, "house": t, "graf": t, "brick": t, "conc": t, "concg": t, "cream": t, "mix": t}
     fastrl.hold(True)
-    loader.draw()
+    loader.tick(.4, "Површини")
     surfacepack.select(cfg["material_pack"])
     loader.draw()
     gl3d.ground_detail()
@@ -952,7 +956,8 @@ def main():
     renderer = Renderer(None, None, None)
     renderer.ped_detail = cfg["character_detail"] + 1
     renderer.log = log
-    warm_startup_models(renderer, cfg, loader.draw, load_while_drawing)
+    loader.tick(.45, "car & pedestrian models")
+    warm_startup_models(renderer, cfg, loader, load_while_drawing)
     gl3d.umbrella_models(loader.draw)
     lap("textures and startup models")
 
@@ -983,32 +988,40 @@ def main():
         rl.unload_image(img)
     log(f"[game] overview {ov_size}px in {time.time() - t0:.1f}s")
 
-    loader.begin("textures")
+    loader.begin("city")
     _t = time.perf_counter()
     if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
         import treegen
-        loader.tick(0.14, "tree meshes")
+        loader.tick(0, "tree meshes")
         load_while_drawing(lambda: (treegen.warm(), fx_mod.warm_leaf_atlas()))  # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
         log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     if "courtyard" in tex:
         import courtyards
-        yard_progress, what = (0, 0), "дворови"
+        # Courtyard layout reports completed cells first. The mesh pass starts at zero.
+        yard_progress = (.05, "Проверка на дворовите")
+        mesh_pass = False
 
         def yard_count(done, total):
-            nonlocal yard_progress
-            yard_progress = done, total
+            nonlocal yard_progress, mesh_pass
+            if done == 0:
+                mesh_pass = True
+            base, span, label = (.15, .20, "Дворови") if mesh_pass else (.05, .10, "План на дворовите")
+            yard_progress = base + span * done / max(total, 1), f"{label} {done}/{total}" if total else label
 
         def draw_yards():
-            done, total = yard_progress
-            note = f"Подготовка на {what} {done}/{total}" if total else "Проверка на дворовите"
-            loader.tick(.14 + .01 * done / max(total, 1), note)
+            loader.tick(*yard_progress)
 
         made = loading_task(lambda: courtyards.prepare(world, yard_count), draw_yards)
         log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
         _t = time.perf_counter()
         import pathwear
-        yard_progress, what = (0, 0), "тротоари"
-        made = loading_task(lambda: pathwear.prepare(world, yard_count), draw_yards)
+        yard_progress = (.35, "Проверка на тротоарите")
+
+        def paving_count(done, total):
+            nonlocal yard_progress
+            yard_progress = .35 + .25 * done / total, f"Тротоари {done}/{total}"
+
+        made = loading_task(lambda: pathwear.prepare(world, paving_count), draw_yards)
         log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
         _t = time.perf_counter()
     if not a.demo:
@@ -1019,7 +1032,7 @@ def main():
     log(f"[load] texture pack {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     renderer.w, renderer.st, renderer.overview = world, streamer, overview
     sunshadow.world, sunshadow.st = world, streamer
-    loader.tick(0.15, "overview mesh")
+    loader.tick(.60, "overview mesh")
     _t = time.perf_counter()
     renderer.build_overview()
     log(f"[load] overview mesh {time.perf_counter() - _t:.2f}s")
@@ -1029,27 +1042,29 @@ def main():
     sky_prog = [None]
 
     def _fv_draw():
+        while not sky_pts.empty():
+            loader.pulse("skyline", sky_pts.get(), max_rings=10, radius=16.0, dur=0.85)
         if sky_prog[0] is not None:
             loader.tick(*sky_prog[0])
         else:
             loader.draw()
-        while not sky_pts.empty():
-            loader.pulse("skyline", sky_pts.get(), max_rings=10, radius=16.0, dur=0.85)
 
     roots = loading_task(
         lambda: renderer.farview.root_arrays(
-            progress=lambda f, note="": sky_prog.__setitem__(0, (0.18 + 0.66 * f, note)),
+            progress=lambda f, note="": sky_prog.__setitem__(0, (.65 + .25 * f, note)),
             on_points=sky_pts.put,
         ),
         _fv_draw,
     )
+    loader.tick(.90, "Модели на хоризонтот")
     renderer.farview.install_roots(roots, loader.draw)
     log(f"[load] {len(roots)} resident building batches")
     del roots
     from renderer_v2.irradiance import bake as bake_sky
+    loader.tick(.95, "Осветлување на небото")
     present.reflections.install_sky(*load_while_drawing(lambda: bake_sky(world)))
     rng = random.Random(a.seed)
-    loader.tick(0.92, "simulation")
+    loader.begin("simulation")
     import traffic_tuning
     traffic_tuning.startup(world, log)                    # traffic_tuning.json from the traffic lab, if there is one
     try:
@@ -1061,18 +1076,19 @@ def main():
         log(f"[build] the saved world is out of date and unusable ({e!r}); restarting with a rebuild")
         rl.close_window()
         os.execv(sys.executable, [sys.executable] + sys.argv + ["--rebuild"])
-    loader.tick(0.95, "pavement grid")
+    loader.tick(.2, "pavement grid")
     load_while_drawing(lambda: (world.kerb(0.0, 0.0), world.warm_near(sim.car.x, sim.car.y, 320.0)))
-    loader.tick(0.96, "emergency routing")
+    loader.tick(.3, "emergency routing")
     load_while_drawing(sim.services._graph)
     sim.car.color = -1                                   # the player's own car gets racing stripes
     lap("Sim + pavement grid + emergency routing")
     renderer.warm_models(renderer.car_specs(vehicles.cars_near(sim.car.x, sim.car.y, renderer.CARS_AHEAD)),
-                         lambda n, total: loader.draw(), load_while_drawing, "streetcars")
+                         lambda n, total: loader.tick(.35 + .2 * n / total, f"car models {n}/{total}"), load_while_drawing, "streetcars")
     lap("models of the cars around")
     sim.clock.hour = (a.hour if a.test or "--hour" in sys.argv else cfg["hour"]) % 24.0
     streamer.clock = sim.clock
     sim.auto_respawn = bool(a.test)
+    loader.tick(.55, "traffic lights")
     lights = traffic_tuning.signals_for(world)
     sim.traffic.signals = sim.lights = lights
     import junctiongate
@@ -1087,10 +1103,9 @@ def main():
         if tproc is not None:
             tproc.ready_later()
         sim.tproc = tproc
-    loader.tick(0.97, "traffic lights")
+    loader.tick(.60, "sound")
     aud = load_while_drawing(aud_job.result)
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
-    loader.tick(0.99, "sound")
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
     try:
         bio = load_while_drawing(lambda: soundlib.Biomes(world))
@@ -1105,6 +1120,7 @@ def main():
     radio_view = _lm.CarRadioView(car_radio)                    # the same radio button as in the menus, at the same top-left spot
     cabin_music = radio_mod.CabinMusic(aud, car_radio)
     spk = SpeechWorker()
+    loader.tick(.70, "Улично осветлување")
     night = load_while_drawing(lambda: Night(world))
     if getattr(world, "lamps", None):
         step_l = max(1, len(world.lamps) // 550)
@@ -1113,6 +1129,7 @@ def main():
     night.st = streamer
     renderer.lamp_cells = night.cells
     renderer.lamp_strength = night.shadow_strength
+    loader.tick(.78, "Градски превоз")
     places = Places(world)
     sim.places = places
     import transit
@@ -1131,6 +1148,7 @@ def main():
     log(f"[game] city buses: {len(sim.transit.lines)} JSP lines, {len(sim.transit.stops)} stops")
     lap("transit")
     import kids as kids_mod
+    loader.tick(.85, "Жители")
     sim.kids = load_while_drawing(lambda: kids_mod.Kids(sim))
     log(f"[game] playgrounds / schools / pitches: {len(sim.kids.sites)}")
     lap("kids")
@@ -1219,6 +1237,7 @@ def main():
     if a.crew:
         cv_ = sim.crews.spawn_near(sim.car.x if sim.mode == "car" else sim.walker.x, sim.car.y if sim.mode == "car" else sim.walker.y)
         log(f"[game] road crew: {'started on edge %d' % cv_.ei if cv_ else 'no suitable street'}")
+    loader.tick(.92, "Ознаки на мапата")
     labels = load_while_drawing(lambda: build_labels(world))
     particles, popups = Particles(random.Random(5)), Popups()
     gains = fx_mod.Gains()
@@ -1388,7 +1407,7 @@ def main():
     for key in first:
         loader.tile_state(key, "active")
     done_keys = set()
-    total_chunks = max(1, len(first))
+    total_chunks = max(1, len(first) + int(bool(a.test or a.nomenu)))
     while len(done_keys) < len(first):
         pending = [k for k in first if k not in done_keys]
         streamer.update(pending, True, 8.0)
@@ -1408,6 +1427,7 @@ def main():
     gc.freeze()                                    # the world is ~half a million long-lived objects: a full collection of them froze the game for ~0.4 s
     gc.enable()
     if a.test or a.nomenu:
+        loader.tick(len(first) / total_chunks, "Подготовка на сообраќајот")
         load_while_drawing(start_workers)
         if sim.tproc is not None:
             sim.tproc.starting = False
