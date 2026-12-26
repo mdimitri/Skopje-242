@@ -5374,7 +5374,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     float grit = texture(texture1, wpos / 1.7).r - 0.5;
     float stain = smoothstep(0.55, 0.8, texture(texture1, wpos / 23.0).b);
     c *= 1.0 + sw * detailStrength * ((tone - 0.5) * 0.09 + grit * 0.1 - stain * 0.07 - seam * 0.16);
-    c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.7);          // moss in the joints
+    c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.4);          // moss in the joints
   }
   vec4 material = vec4(0.5);
   float materialBump = 0.0;

@@ -49,7 +49,8 @@ def _flat(w, pos, col):
     q = t[ids].astype(float)
     normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
     lift = q[:, :, 1] - w.th_v(q[:, :, 0].ravel(), q[:, :, 2].ravel()).reshape(-1, 3)
-    return ids[(np.abs(normal[:, 1]) > .8 * np.linalg.norm(normal, axis=1)) & (lift > .02).all(1) & (lift < .5).all(1)]
+    level = (np.abs(normal[:, 1]) > .8 * np.linalg.norm(normal, axis=1)) | (np.ptp(lift, axis=1) < .03)     # (slivers have no normal)
+    return ids[level & (lift > .02).all(1) & (lift < .5).all(1)]
 
 
 def _around(w, key, lo, hi):
@@ -174,7 +175,7 @@ def decay(w, key, pos, uv, col, detail):
             if not len(xz):
                 continue
             p = np.column_stack((xz[:, 0], _height(baked, xz), xz[:, 1]))
-            e, k = _distance(rim, xz) + (.15 if color == 2 else 0), wear(*xz.T)      # (an island's kerb is narrow)
+            e, k = _distance(rim, xz) + (.25 if color == 2 else 0), wear(*xz.T)      # (an island's kerb is narrow)
             p[:, 1] -= _low(w, p, e, k)
             at = at.ravel()
             parts.append((p[at], np.column_stack((k, MARK + e))[at], np.tile((*TOPS[color], 255), (len(at), 1))))
