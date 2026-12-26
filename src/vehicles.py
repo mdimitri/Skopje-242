@@ -576,6 +576,13 @@ WALKERS = [i for i in range(PED_COUNT) if i != PLAYER and PED_IDS[i] not in RIDE
 _WALK_WEIGHTS = _balanced_weights(WALKERS, [1] * len(WALKERS))
 
 
+# People emerging from parked cars can include off-duty staff. They have
+# ordinary personal routines and never replace dispatched crew members.
+PARKED_ADULTS = [i for i, key in enumerate(PED_IDS)
+                 if i != PLAYER and key not in RIDERS and key not in CHILDREN]
+_PARKED_WEIGHTS = _balanced_weights(PARKED_ADULTS, [1] * len(PARKED_ADULTS))
+
+
 def random_walker(rng):
     return rng.choices(WALKERS, _WALK_WEIGHTS)[0]
 

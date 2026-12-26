@@ -11,6 +11,7 @@ import bible_lines
 import peds_lines
 import problems
 import street_speech
+import street_tone
 
 # ---------------------------------------------------------------------------------------- words that mark a level
 RUDE = (TXT("talk.0001"), TXT("talk.0002"), TXT("talk.0003"), TXT("talk.0004"), TXT("talk.0005"), TXT("talk.0006"), TXT("talk.0007"), TXT("talk.0008"), TXT("talk.0009"), TXT("talk.0010"), TXT("talk.0011"),
@@ -124,9 +125,9 @@ def pool(lines, lang):
 # name | ped type it looks like | what they say (in character)
 _P = TXT("talk.0218")
 
-from street_details import DETAILS
-from street_wit import VOICES
-from street_dialogue import STORIES
+from street_profiles import DETAILS
+from street_profiles import VOICES
+from street_profiles import STORIES
 
 PERSONAS = []
 for row in _P.strip().split("\n"):
@@ -208,7 +209,7 @@ for key, d in DETAILS.items():
     voice = VOICES[key]
     PERSONAS.append((d.nickname, key, [story.quote, story.aside, story.problem, d.gripe,
                                        voice.embarrassment, *voice.jokes]))
-    STEREO[key] = list(voice.jokes)
+    STEREO[key] = list(voice.jokes) + list(STEREO.get(key, ()))
 
 JOKES = [
     TXT("talk.0382"),
@@ -300,6 +301,10 @@ def say(p, sim, rng=random):
     lang = getattr(sim, "lang", 1)
     aggro = getattr(sim, "aggro", 1)
     a = vehicles.PED_IDS[p.arch]
+    if a in VOICES and rng.random() < .18:
+        return rng.choice(street_tone.lines(a, lang, aggro))
+    if a in vehicles.CHILDREN:
+        lang = 0
     r = rng.random()
     if a in VOICES and rng.random() < .16:
         # Keep the more personal jokes audible even in a short encounter.
@@ -347,14 +352,18 @@ def react(kind, arch, sim, base, rng=random):
     """Hit / panic / fight / KO lines filtered by the language level, with more insults when aggressive."""
     lang = getattr(sim, "lang", 1)
     aggro = getattr(sim, "aggro", 1)
+    import vehicles
+    key = vehicles.PED_IDS[arch] if 0 <= arch < len(vehicles.PED_IDS) else None
+    if key in VOICES and kind in ("hit", "fight") and rng.random() < .35:
+        return rng.choice(street_tone.lines(key, lang, aggro, bump=True))
+    if key in vehicles.CHILDREN:
+        lang = 0
     if kind == "fight" and rng.random() < 0.65:
         try:
-            import vehicles
             return peds_lines.fight_extra(vehicles.PED_IDS[arch], lang, rng)
         except (IndexError, KeyError):
             pass
     try:
-        import vehicles
         b = bible_lines.react(kind, vehicles.PED_IDS[arch], lang, rng)
     except Exception:  # noqa: BLE001 - arch outside the table
         b = None

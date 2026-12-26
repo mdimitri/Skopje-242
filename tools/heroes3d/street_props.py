@@ -107,4 +107,71 @@ def pieces(person, key, box, lathe, tube):
                 tube([(x,-.055,-.042,.004),(x,.008,0,.004),(x,-.055,.042,.004)],5,'Gold',None,up=(1,0,0)) for x in (-.021,.021)]
     if key == 'Organizatorka':
         return sheet('Plum',0)+[b(.031,.057,.015,.061,.061,.007,'Gold',45),b(.032,.057,.02,.042,.042,.005,'Paper',45),b(.032,-.01,.016,.10,.014,.007,'Coral')]
+    if key == 'Chichko':  # rolled newspaper
+        return [p(-.086,.12,.021,'Label'),p(.07,.091,.022,'Accent'),p(.106,.123,.016,'Gear')]
+    if key == 'Student':
+        return [b(.02,.022,0,.089,.115,.011,'Accent'),b(.02,.022,.006,.078,.106,.005,'Label'),
+                b(.02,.048,.01,.055,.013,.003,'Gear'),b(.02,-.029,.01,.012,.042,.005,'Aqua')]
+    if key == 'Navivach':
+        return [p(-.076,.05,.011,'Gear'),lathe([(.045,.012),(.136,.03),(.22,.073)],10,'Accent',None),
+                p(.217,.23,.075,'Gear'),p(.231,.233,.061,'Black')]
+    if key == 'Dete':  # little windmill
+        return [p(-.062,.17,.006,'WoodKit')]+[b(.035*math.cos(t),.17+.035*math.sin(t),.012,.075,.033,.007,c,16+90*i)
+              for i,c in enumerate(('Accent','Signal','Aqua','White')) for t in (math.pi*i/2,)]
+    if key == 'Devojka':
+        return [b(.017,-.061,.012,.073,.085,.054,'Aqua'), b(.017,-.038,.041,.070,.027,.005,'Gear'),
+                b(.017,-.047,.045,.014,.013,.006,'Gold'),wire([(-.012,-.025,0),(0,.021,0),(.043,-.021,0)],.005,'Gear')]
+    if key == 'Buregdzija':
+        return [p(-.068,.068,.011,'WoodKit'),b(0,.122,.001,.097,.12,.006,'Metal'),
+                b(0,.185,.002,.111,.008,.01,'Gear')]
+    if key == 'Hipster':
+        return person.prop_cup('Aqua','Gear')+[p(-.028,.018,.026,'Label'),p(.064,.073,.012,'Accent')]
+    if key == 'Turist':
+        return [b(i*.067,.043,0,.068,.136,.006,c) for i,c in enumerate(('Aqua','Label','Aqua'))]+[
+            b(.067,.041,.006,.186,.011,.004,'Signal',19),b(.078,.06,.008,.021,.022,.005,'Accent',45)]
+    if key == 'Dostavuvach':
+        return [b(.011,.028,0,.051,.098,.021,'Gear'),b(.011,.04,.013,.042,.054,.007,'Aqua'),
+                b(.012,.002,.013,.03,.008,.004,'Signal'),b(.011,.081,0,.065,.016,.028,'Accent')]
+    if key == 'Jogger':
+        return person.prop_bottle('Aqua',.084)+[p(-.032,.015,.025,'Signal'),p(.105,.122,.012,'Gear')]
+    if key == 'Obezbeduvanje':
+        return [b(0,.025,0,.046,.109,.032,'Gear'),p(.073,.166,.005,'Black'),
+                b(0,.052,.018,.033,.016,.005,'Aqua'),b(0,.026,.018,.034,.01,.004,'Signal')]
+    raise KeyError(key)
+
+
+def kit(s, key, box):
+    # Belt attachments follow the torso while the existing ride/weapon rig drives both arms.
+    def part(x,y,z,w,h,d,m):
+        return box((x, s.y(.22)+y, s.be+z), (w/2,h/2,d/2), m, 'torso')
+    x = s.wa*.49
+    if key == 'Rabotnik':  # tape measure with belt clip
+        return [part(x,0,.01,.062,.054,.032,'Signal'), part(x,0,.028,.034,.028,.005,'Gear'),
+                part(x,-.033,.022,.011,.028,.008,'Metal')]
+    if key == 'Vojnik':
+        return [part(-x,.055,.037,.055,.097,.040,'Gear'),part(-x,.146,.039,.008,.10,.01,'Black'),
+                part(-x,.075,.059,.03,.012,.007,'Aqua')]
+    if key == 'Velosipedist':
+        return [part(-x,0,.014,.093,.05,.028,'Gear'),part(-x,.01,.031,.084,.012,.005,'Signal')]
+    if key == 'Dedo na Kolo':
+        return [part(x,.014,.012,.055,.08,.026,'WoodKit'),part(x,.032,.028,.052,.025,.009,'Label'),
+                part(x,.02,.034,.01,.014,.004,'Gold')]
+    if key == 'Moped Tomos':
+        return [part(-x,0,.018,.085,.059,.032,'Gear')]+[part(-x+i*.021,0,.036,.009,.05,.007,'Metal') for i in (-1,0,1)]
+    if key == 'Glovo Skuter':
+        return [part(x,.09,.019,.052,.083,.012,'Label'),part(x,.109,.028,.037,.02,.006,'Aqua'),
+                part(x,.078,.028,.035,.01,.005,'Gear')]
+    if key == 'Trotinet Dete':
+        return [part(0,.056,.016,.066,.074,.025,'Signal'),part(0,.05,.032,.047,.021,.009,'Accent')]+[
+            part(i*.017,.073,.033,.012,.012,.009,'Gear') for i in (-1,1)]
+    if key == 'E-Trotinet Hipster':
+        return [part(-x,.017,.021,.052,.095,.023,'Gear')]+[part(-x,y,.036,.032,.01,.005,'Aqua') for y in (.017,.035,.053)]
+    if key == 'Skejter':
+        return [part(x,0,.018,.083,.045,.031,'Accent'),part(x,0,.041,.064,.012,.012,'Metal'),
+                part(x,-.013,.041,.013,.037,.012,'Metal')]
+    if key == 'Rolerash':
+        return [part(0,.01,.015,.128,.045,.026,'Aqua')]+[part(i*.03,.01,.033,.018,.026,.009,'White') for i in (-1,0,1)]
+    if key == 'Kocija':
+        return [part(x,.02,.023,.056,.085,.031,'WoodKit'),part(x,.052,.04,.06,.015,.012,'Gold'),
+                part(x,.013,.043,.028,.026,.009,'Signal')]
     raise KeyError(key)

@@ -1896,15 +1896,15 @@ class Peds:
         p.bump_cd, p.bump_t = 1.4, 0.0
         lang = getattr(self.sim, "lang", 1) if self.sim else 1
         limit = 3
-        kid = vehicles.FIGHT[p.arch][0] <= 16
+        kid = vehicles.PED_IDS[p.arch] in vehicles.CHILDREN
         stage = min(2, p.bumps - 1) if p.bumps < limit else 3
         dx, dy = wk.x - p.x, wk.y - p.y
         d = math.hypot(dx, dy) or 1e-6
         p.h = math.atan2(dy, dx)                                  # turns on the player
         p.x -= dx / d * 0.12
         p.y -= dy / d * 0.12
-        text = bible_lines.bump(vehicles.PED_IDS[p.arch], stage, lang, rng) or bump_lines.line(vehicles.PED_IDS[p.arch], stage, rng)
-        if not talk.allowed(text, lang):
+        text = bible_lines.bump(vehicles.PED_IDS[p.arch], stage, lang, rng, getattr(self.sim, "aggro", 1))
+        if not text or not talk.allowed(text, lang):
             text = bump_lines.line(vehicles.PED_IDS[p.arch], stage, rng)
         if stage == 3 and not kid and rng.random() < 0.4:
             text = rng.choice(street_speech.THREATS[lang])
@@ -2844,7 +2844,7 @@ class Peds:
                             if p.mode == "walk" and speed < 0.3 and p.bump_cd <= 0 and (p.x - fx) ** 2 + (p.y - fy) ** 2 < 40 ** 2:
                                 p.bump_cd = 7.0                                   # squeezed past a parked car: a grumble (the first-stage line)
                                 lang_ = getattr(self.sim, "lang", 1) if self.sim else 1
-                                text_ = bible_lines.bump(vehicles.PED_IDS[p.arch], 0, lang_, rng) or bump_lines.line(vehicles.PED_IDS[p.arch], 0, rng)
+                                text_ = bible_lines.bump(vehicles.PED_IDS[p.arch], 0, lang_, rng, getattr(self.sim, "aggro", 1)) or bump_lines.line(vehicles.PED_IDS[p.arch], 0, rng)
                                 if talk.allowed(text_, lang_):
                                     ev("shout", text=text_, x=p.x, y=p.y, who=vehicles.ped_who(p))
                         elif blocked is None and p.mode in ("walk", "flee") and speed < 1.4:

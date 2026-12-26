@@ -12,11 +12,11 @@ import bible_lines
 import convo
 import convo_lines
 import vehicles
-from street_cast import ROLES
-from street_dialogue import STORIES
-from street_details import DETAILS
-from street_motion import MOTIONS
-from street_wit import VOICES
+from street_profiles import ROLES
+from street_profiles import STORIES
+from street_profiles import DETAILS
+from street_profiles import MOTIONS
+from street_profiles import VOICES
 
 # -------------------------------------------------------------------------------------- archetype -> life role
 _ROLE_KEYWORDS = (
@@ -838,7 +838,7 @@ class LifeConvo:
                     lead = self.voice.embarrassment
                 else:
                     lead = self._next_joke()
-                self.text = f"{lead} Сега треба {t.summary}. После планирам {nxt}."
+                self.text = f"{lead} Претходно требаше {prev}. Сега треба {t.summary}. После планирам {nxt}."
             else:
                 self.text = f"Претходно бев {prev}. Сега сум {t.summary}, а после планирам {nxt}.{car_note}"
         elif act == "listen":
@@ -967,7 +967,10 @@ class NpcLife:
             return
         if id(p) in actions.LIVE:
             return
-        act = actions.Act(clip_name, actions.STAND, duration, None)
+        riding = vehicles.PED_IDS[p.arch] in vehicles.RIDERS
+        if riding and clip_name not in actions.RIDE_OK:
+            return
+        act = actions.Act(clip_name, actions.RIDE if riding else actions.STAND, duration, None)
         act.who = vehicles.ped_who(p)
         actions.LIVE[id(p)] = act
         p.act_hold = True
@@ -1038,8 +1041,7 @@ class NpcLife:
         if hasattr(w, "pedestrian_ground") and not w.pedestrian_ground(dx, dy):
             return
         p = actors.Ped()
-        adult_arches = [i for i, k in enumerate(vehicles.PED_IDS) if role_of(k) != "kid" and k not in vehicles.RIDERS]
-        p.arch = self.rng.choice(adult_arches) if adult_arches else 0
+        p.arch = self.rng.choices(vehicles.PARKED_ADULTS, vehicles._PARKED_WEIGHTS)[0]
         p.skin = self.rng.randrange(4)
         p.shirt = self.rng.randrange(12)
         p.x, p.y, p.h = dx, dy, b.h + math.pi * 0.5
@@ -1287,7 +1289,7 @@ class NpcLife:
                     dur = self.rng.uniform(6.0, 11.0)
                     st.timer = dur
                     p.h = math.atan2(gy - p.y, gx - p.x)
-                    if not is_rider and not raining:
+                    if not raining:
                         self._trigger_clip(p, t.actions[0], dur)
                     if self.rng.random() < 0.35:
                         ev("shout", text=self.ambient_line(p), x=p.x, y=p.y, who=vehicles.ped_who(p))

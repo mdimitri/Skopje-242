@@ -30,6 +30,7 @@ HAND = {'maca': .1376, 'stojan': .1814, 'burek': .1792, 'bilder': .2200, 'nastav
         'Jogger': 0.1781, 'Paramedik': 0.1781, 'Vojnik': 0.1816, 'Patar': 0.1781, 'Obezbeduvanje': 0.187, 'Velosipedist': 0.1781,
         'Dedo na Kolo': 0.1692, 'Moped Tomos': 0.1781, 'Glovo Skuter': 0.1781, 'Trotinet Dete': 0.1054, 'E-Trotinet Hipster': 0.1781,
         'Skejter': 0.1781, 'Rolerash': 0.1781, 'Kocija': 0.1692}
+from original_motion import HANDHELD, GESTURES
 from street_cast import SCALES
 HAND.update({key: .090 * 1.68 * scale for key, scale in SCALES.items()})
 HAND.update({"Kiosk Chika": .106 * 1.68 * .96, "Golabar": .106 * 1.68 * .95})
@@ -328,9 +329,11 @@ def keeps_props(key, frame):
     """The model is drawn with its own things: at ease, or swinging one of them in a fight."""
     # Stow street tools during unrelated actions (e.g. answering a call
     # with a rolling pin). Leave them in the hand for both personal clips.
-    if key in SCALES:
+    if key in SCALES or key in HANDHELD:
         act = actions.decode(frame)
         if act is not None:
+            if key in HANDHELD:
+                return act[1] in (GESTURES[key].gesture, GESTURES[key].name)
             return act[1] in (actions.ROLES[key].gesture, actions.MOTIONS[key].name)
     return is_free(frame) or is_fight(frame) and bool(prop_hands(key))
 
@@ -551,7 +554,7 @@ def _gesture(g, W, key, frame):
         at[2] += math.sin(math.pi * strength) * .12 * (goal[1] > rest[1])     # lift in front of the body, not through it
         # A long tool must not inherit the full forearm swing. Keep the
         # avatar grip upright while reaching, with the wrist on the arm.
-        if key in SCALES and side == main and keeps_props(key, frame):
+        if (key in SCALES or key in HANDHELD) and side == main and keeps_props(key, frame):
             grip = W['hand'+side][0]
             if key == 'Muzicharka':
                 grip = _rot(0, 0, 58 * strength) @ grip

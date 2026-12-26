@@ -1,5 +1,5 @@
 """Twenty actions for every hero and street person.  One per line: clip (actions.CLIPS), when (s standing, w walking; * = says one
-of the ten lines in action_lines.py, in the order of the starred actions), and what it is for this character."""
+of the lines in action_lines.py, in the order of the starred actions), and what it is for this character."""
 from functools import lru_cache
 
 
@@ -1561,3 +1561,29 @@ watch sw* check the next errand
 point sw* explain the plan
 """ + "\n".join(f"{clip} {'s' if clip in _ON_SPOT else 'sw'} {clip}" for clip in move.moves.split())
     FIDGETS[key] = tuple(row[0] for row in actions_of(key))
+
+from original_motion import GESTURES
+
+ORIGINAL_SPEAKERS = {}
+for key, path in GESTURES.items():
+    # Keep authored stationary clips and fill gaps with upper-body gestures.
+    rows = SETS[key].strip().splitlines()
+    ORIGINAL_SPEAKERS[key] = tuple(row.split()[0] for row in rows if row.split()[1].endswith("*"))
+    # Reuse an existing phone, watch or pointing animation where possible.
+    for name in (path.gesture, path.name, "phone", "watch", "point"):
+        index = next((i for i, row in enumerate(rows) if row.startswith(name + " ")), None)
+        if index is None:
+            rows.append(f"{name} sw* {name}")
+        else:
+            rows[index] = f"{name} sw* {rows[index].split(' ', 2)[2]}"
+    present = {row.split()[0] for row in rows}
+    walking = sum('w' in row.split()[1] for row in rows)
+    for name in (path.moves + " peer nod look watch shrug wave behind scratch wipe sigh headshake thumbs").split():
+        if walking >= 15:
+            break
+        if name not in present and name not in _ON_SPOT:
+            rows.append(f"{name} sw {name}")
+            present.add(name)
+            walking += 1
+    SETS[key] = "\n".join(rows)
+    FIDGETS[key] = tuple(row[0] for row in actions_of(key) if 's' in row[1])

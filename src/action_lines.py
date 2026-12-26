@@ -1,4 +1,4 @@
-"""What is said with the starred actions of action_sets.py, in their order: ten variants each, separated by |.
+"""What is said with the starred actions of action_sets.py, in their order: variants separated by |.
 Kept outside text/ on purpose (a human editor works there)."""
 
 LINES = {
@@ -427,21 +427,21 @@ LINES.update({
 })
 
 
-from street_dialogue import STORIES
+from street_profiles import STORIES
 
-from street_details import DETAILS
+from street_profiles import DETAILS
 
 
 def _street_lines(s, d):
     # Ten alternatives for each of the five starred actions, in SETS order.
     return tuple("|".join(group) for group in (
         (s.quote, s.aside, d.joke, d.punchline, s.problem, d.gripe,
-         f"Чукни во дрво, успеав {s.prepare}.", f"Уште {s.task} и мирна сум.",
+         f"Чукни во дрво, успеав {s.prepare}.", f"Уште {s.task} и ќе ми олесни.",
          f"Шо има? Баш тргнав {d.extra}.", f"Сега можам на раат {s.finish}."),
         (d.reply, s.response, f"Опа, време е {d.follow_up}!", f"Ми текна {d.detour}.",
          f"За мерак! Уште {d.extra}.", f"Да видам дали можам {s.task}.",
          f"После ова ќе пробам {d.detour}.", f"Има ли некој да ми помогне {s.prepare}?",
-         f"Денес сама ќе морам {d.follow_up}.", f"Баш тука сакам {s.task}."),
+         f"Денес без помош морам {d.follow_up}.", f"Баш тука сакам {s.task}."),
         (f"Ало, треба {s.prepare}.", f"Ќе ти ѕвонам штом успеам {s.finish}.",
          f"Чекај ме, тргнав {d.extra}.", f"Кај си бе? Треба {s.task}.",
          f"Ај прашај дали може {d.detour}.", f"Важи, прво ќе одам {d.follow_up}.",
@@ -460,7 +460,7 @@ def _street_lines(s, d):
     ))
 
 
-from street_wit import VOICES
+from street_profiles import VOICES
 
 # Each action has its own delivery. Pair the six actual errands with short
 # situational lines instead of building a single citywide list of generic barks.
@@ -469,7 +469,7 @@ _DELIVERY = (
         "Вчера не ми одеше. Денес ќе пробам {}.",
         "Ќе се пофалам дома ако успеам {}.",
         "Знаеш што ме смирува? Да седнам малку, па {}.",
-        "Се правам важна, а првпат пробувам {}.",
+        "Се правам дека знам, а првпат пробувам {}.",
         "Ај види дали вака е добро. Сакам {}.",
         "Ми беше срам да прашам како {}.",
         "Најубаво ми е кога имам време {}.",
@@ -487,7 +487,7 @@ _DELIVERY = (
         "Шо има, баче? Се нафаќам {}.",
         "Пак ли јас {}? Да не сте ме клонирале?",
         "Извини што ти спуштив. Се брзав {}.",
-        "Не мора да доаѓаш. Се снајдов сама {}.",
+        "Не мора да доаѓаш. Се снајдов без помош {}.",
         "Договорено, ќе ти пишам штом завршам. Прво {}.",
     ), (
         "И да тргнам вчера, ќе задоцнам {}.",
@@ -521,4 +521,16 @@ def _repertoire(key):
     return tuple(lines)
 
 
-LINES.update({key: _repertoire(key) for key in STORIES})
+# Keep each original starred action aligned with its own dialogue.
+from action_sets import ORIGINAL_SPEAKERS, actions_of
+from original_motion import GESTURES
+
+for key in STORIES:
+    groups = _repertoire(key)
+    if key in GESTURES:
+        by_clip = dict(zip(ORIGINAL_SPEAKERS[key], LINES[key], strict=True))
+        path = GESTURES[key]
+        for name, group in zip((path.gesture, path.name, "phone", "watch", "point"), groups):
+            by_clip[name] = by_clip[name] + "|" + group if name in by_clip else group
+        groups = tuple(by_clip[name] for name, _, speaks, _ in actions_of(key) if speaks)
+    LINES[key] = groups

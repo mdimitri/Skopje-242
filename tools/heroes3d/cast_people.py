@@ -188,3 +188,16 @@ for i, (key, role) in enumerate(ROLES.items()):
     elif key in ('Influenserka', 'Vodichka', 'Navivachka'):
         grip = ((.183, .607, .218), 'up')
     CAST[key]['hold'] = dict(R=(*grip, 'street', key))
+
+# Keep both hands available on vehicles and for the worker's scripted tools.
+HAND_TOOLS = ('Chichko', 'Student', 'Navivach', 'Dete', 'Devojka', 'Buregdzija',
+              'Hipster', 'Turist', 'Dostavuvach', 'Jogger', 'Obezbeduvanje')
+WORN_TOOLS = ('Rabotnik', 'Vojnik', 'Velosipedist', 'Dedo na Kolo', 'Moped Tomos',
+              'Glovo Skuter', 'Trotinet Dete', 'E-Trotinet Hipster', 'Skejter', 'Rolerash', 'Kocija')
+for key in HAND_TOOLS + WORN_TOOLS:
+    spec = CAST[key]
+    spec['mats'].update(WoodKit='92573d', Gear='33404a', Signal='f8bf39', Label='fff1cc', Accent='ce4139', Aqua='43b7b0')
+    if key in HAND_TOOLS:
+        spec['hold'] = dict(R=((.165, .50 if key != 'Dete' else .43, .185), 'fwd', 'street', key))
+    else:
+        spec['wear'] = (*spec.get('wear', ()), ('kit', key))

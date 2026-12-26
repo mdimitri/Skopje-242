@@ -8,8 +8,7 @@ import actions
 import action_lines
 import heromesh
 import talk
-from street_details import DETAILS
-from street_motion import MOTIONS
+from street_profiles import DETAILS, MOTIONS, STORIES, VOICES, ROLES as ALL_ROLES
 import action_sets
 import actors
 import bible_lines
@@ -22,17 +21,71 @@ import speech
 import vehicles as v
 from modelpool import _job
 from street_cast import ROLES
-from street_dialogue import STORIES
 
 
 class CastTests(unittest.TestCase):
+    def test_delivery_settings(self):
+        import street_tone
+        rng = random.Random(12)
+        sim = _make_fake_sim()
+        cast = actors.Peds.__new__(actors.Peds)
+        cast.sim, cast.rng = sim, rng
+        for key in ALL_ROLES:
+            unique = set()
+            p = actors.Ped()
+            p.arch = v.PED_IDS.index(key)
+            for sim.lang in range(3):
+                for sim.aggro in range(4):
+                    with self.subTest(key=key, lang=sim.lang, aggro=sim.aggro):
+                        idle = street_tone.lines(key, sim.lang, sim.aggro)
+                        bump = street_tone.lines(key, sim.lang, sim.aggro, bump=True)
+                        self.assertEqual((len(idle), len(bump)), (4, 2))
+                        for text in idle + bump:
+                            self.assertLessEqual(len(text), 88)
+                            self.assertTrue(talk.allowed(text, 0 if key in v.CHILDREN else sim.lang))
+                            self.assertNotIn(text, unique)
+                            unique.add(text)
+                        p.bumps = 0
+                        heard = []
+                        cast._bumped(p, actors.Ped(), lambda event, **kw: heard.append(kw["text"]))
+                        self.assertIn(heard[0], bump)
+                        if key in v.CHILDREN:
+                            for _ in range(2):
+                                cast._bumped(p, actors.Ped(), lambda event, **kw: heard.append(kw["text"]))
+                            self.assertEqual(p.mode, "flee")
+                        act = actions.pick(key, True, rng, key in v.RIDERS, sim)
+                        self.assertIsNotNone(act)
+                        if key in v.RIDERS:
+                            self.assertEqual(act.mode, actions.RIDE)
+                        if act.line:
+                            self.assertTrue(talk.allowed(act.line, sim.lang))
+            self.assertEqual(len(unique), 72)
+
+    def test_clip_addresses(self):
+        used = set()
+        for mode, steps in ((actions.STAND, 24), (actions.WALK, 48), (actions.RIDE, 24)):
+            for name in actions.NAMES:
+                for step in range(steps):
+                    frame = actions.code(mode, name, step)
+                    self.assertLess(frame, actions.UMB_FIGHT)
+                    self.assertNotIn(frame, used)
+                    used.add(frame)
+                    self.assertEqual(actions.decode(frame), (mode, name, step))
+        personal = [name for key, role in ALL_ROLES.items()
+                    for name in (role.gesture, MOTIONS[key].name)]
+        self.assertEqual(len(set(personal)), 152)
+        self.assertEqual(len({actions.CLIPS[name] for name in personal}), 152)
+
     def test_population(self):
         self.assertEqual(len(v.PED_IDS), len(set(v.PED_IDS)))
         self.assertLessEqual(v.PED_COUNT, 100)
-        self.assertEqual(ROLES.keys(), STORIES.keys())
+        self.assertEqual(ALL_ROLES.keys(), STORIES.keys())
+        self.assertEqual(set(v.PED_IDS) - {"Ti"}, set(ALL_ROLES))
         self.assertEqual(len(v.WOMEN), 37)
         self.assertEqual(v.PED_COUNT - len(v.CHILDREN) - 1, 74)
-        for indices, weights in [(range(v.PED_COUNT), v.PED_W), (v.WALKERS, v._WALK_WEIGHTS)]:
+        self.assertEqual({v.PED_IDS[i] for i in v.PARKED_ADULTS}, set(ALL_ROLES) - v.RIDERS - v.CHILDREN)
+        for indices, weights in [(range(v.PED_COUNT), v.PED_W), (v.WALKERS, v._WALK_WEIGHTS),
+                                 (v.PARKED_ADULTS, v._PARKED_WEIGHTS)]:
             totals = dict(m=0, f=0, c=0)
             for i, weight in zip(indices, weights):
                 key = v.PED_IDS[i]
@@ -71,7 +124,7 @@ class CastTests(unittest.TestCase):
                 self.assertTrue(actions.pick(key, moving, rng))
 
     def test_personal_routines(self):
-        for key, role in ROLES.items():
+        for key, role in ALL_ROLES.items():
             with self.subTest(key=key):
                 actions.LIVE.clear()
                 self.addCleanup(actions.LIVE.clear)
@@ -89,9 +142,13 @@ class CastTests(unittest.TestCase):
                 sim.focus = lambda: (p.x, p.y, 0)
                 life.update(.1, lambda *a, **k: None)
                 self.assertEqual(actions.LIVE[id(p)].name, role.gesture)
+                self.assertEqual(actions.LIVE[id(p)].mode, actions.RIDE if key in v.RIDERS else actions.STAND)
                 chat = life.start_chat(p)
                 self.assertEqual(chat.choose(1, 0, 0), STORIES[key].offer)
-                self.assertIn(STORIES[key].response, chat.answer()[0])
+                reply, reward = chat.answer()
+                self.assertIn(STORIES[key].response, reply)
+                if key in v.CHILDREN:
+                    self.assertEqual(reward, 0)
                 self.assertNotIn(STORIES[key].offer, [r[0] for r in chat.rows(0, 0)])
                 p.encounter = 0
                 sim.clock.hour = (role.hour + 4) % 24
@@ -103,9 +160,8 @@ class CastTests(unittest.TestCase):
                 self.assertIn(STORIES[key].finish, st.current.summary)
 
     def test_speech_depth(self):
-        from street_wit import VOICES
         jokes = set()
-        for key in ROLES:
+        for key in ALL_ROLES:
             with self.subTest(key=key):
                 lines = action_lines.LINES[key]
                 spoken = sum(row[2] for row in action_sets.actions_of(key))
@@ -117,19 +173,18 @@ class CastTests(unittest.TestCase):
                 self.assertGreaterEqual(len(problems.TYPE[key]), 3)
                 self.assertGreaterEqual(len(peds_lines.TYPE_HIT[key]), 2)
                 self.assertGreaterEqual(sum("w" in row[1] for row in action_sets.actions_of(key)), 14)
-                self.assertEqual(len(set(talk.STEREO[key])), 10)
-                self.assertFalse(jokes.intersection(talk.STEREO[key]))
-                jokes.update(talk.STEREO[key])
-                self.assertEqual(set(VOICES[key].jokes), set(talk.STEREO[key]))
+                self.assertEqual(len(set(VOICES[key].jokes)), 10)
+                self.assertFalse(jokes.intersection(VOICES[key].jokes))
+                jokes.update(VOICES[key].jokes)
+                self.assertTrue(set(VOICES[key].jokes) <= set(talk.STEREO[key]))
                 self.assertEqual(bible_lines.bump(key, 0, 0), DETAILS[key].warning)
                 ped = actors.Ped()
                 ped.arch = v.PED_IDS.index(key)
                 self.assertEqual(talk.persona_of(ped, random.Random(8))[1], key)
-        self.assertEqual(len(jokes), 330)
+        self.assertEqual(len(jokes), 760)
 
     def test_alternative_and_emotional_context(self):
-        from street_wit import VOICES
-        for key, role in ROLES.items():
+        for key, role in ALL_ROLES.items():
             with self.subTest(key=key):
                 sim = _make_fake_sim()
                 sim.clock.hour = role.hour
@@ -171,7 +226,8 @@ class CastTests(unittest.TestCase):
 
     def test_rigged_tools(self):
         import characterart as ca
-        for key, role in ROLES.items():
+        from original_motion import HANDHELD
+        for key in set(ROLES) | HANDHELD:
             with self.subTest(key=key):
                 self.assertEqual(heromesh.prop_hands(key), {"-1"})
                 for tier in (1, 2, 3):
@@ -189,19 +245,21 @@ class CastTests(unittest.TestCase):
                         self.assertTrue(heromesh.keeps_props(key, frame))
 
     def test_every_clip_in_motion(self):
-        for key in ROLES:
+        for key in ALL_ROLES:
             arch = v.PED_IDS.index(key)
             for name, modes, _, _ in action_sets.actions_of(key):
-                for mode in modes:
-                    code = actions.WALK if mode == "w" else actions.STAND
+                codes = [actions.WALK if mode == "w" else actions.STAND for mode in modes]
+                if key in v.RIDERS and name in actions.RIDE_OK:
+                    codes.append(actions.RIDE)
+                for code in codes:
                     frame = actions.code(code, name, 20)
                     self.assertEqual(actions.decode(frame), (code, name, 20))
                     arrays, _ = _job(("ped", arch, 2, frame, 3, 2))
-                    self.assertTrue(all(np.isfinite(a).all() for a in arrays), (key, name, mode))
+                    self.assertTrue(all(np.isfinite(a).all() for a in arrays), (key, name, code))
 
     def test_animation(self):
-        self.assertLessEqual(len(actions.NAMES) * 64, actions.SPAN)
-        for key, role in ROLES.items():
+        self.assertLessEqual(len(actions.NAMES) * actions.STEPS, actions.SPAN)
+        for key, role in ALL_ROLES.items():
             arch = v.PED_IDS.index(key)
             for tier in (1, 2, 3):
                 poses = []

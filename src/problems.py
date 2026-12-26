@@ -74,9 +74,9 @@ TYPE = {
 }
 
 
-from street_dialogue import STORIES
-from street_details import DETAILS
-TYPE.update({key: [s.problem, DETAILS[key].gripe, f"Доцнам, а треба {s.task}."] for key, s in STORIES.items()})
+from street_profiles import STORIES
+from street_profiles import DETAILS
+TYPE.update({key: TYPE.get(key, []) + [s.problem, DETAILS[key].gripe, f"Доцнам, а треба {s.task}."] for key, s in STORIES.items()})
 
 
 def for_arch(arch):

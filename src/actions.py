@@ -4,12 +4,13 @@ Three parts: the motion library (CLIPS, applied to a model's arms by heromesh), 
 game's side; each character's list is in action_sets.py, the spoken lines in action_lines.py) and the swapping of the drawn frame
 (play, wrapped around the renderer's person pass, so the compiled Windows frame loops need no rebuild).
 
-Frame numbers: ACT_BASE + mode*SPAN + clip*64 + step.  Standing and riding: steps 0..7 lift the arms from rest, 8..23 loop.
+Frame numbers: ACT_BASE + mode*SPAN + clip*STEPS + step.  Standing and riding: steps 0..7 lift the arms from rest, 8..23 loop.
 Walking: 0..15 start, 16..31 loop, 32..47 end, the legs always in the step of the stride (step % 16)."""
 import math
 import random
 
-ACT_BASE, SPAN = 1000, 9600
+STEPS = 48  # longest cycle is walking
+ACT_BASE, SPAN = 1000, 256 * STEPS
 STAND, WALK, RIDE = 0, 1, 2
 UMB_FIGHT = 40000                # 40000..40003: swinging the open umbrella
 UMB_SHAKE = 40100                # + pose*16 + legs (0..7 a stride's steps, 8 standing): shaking the rain off it
@@ -180,10 +181,30 @@ for move in MOTIONS.values():
 CLIPS["strum"] = clip(F(-.06, -.06, -.17), F(-.07, -.04, -.17),
                       F(.01, -.09, -.04), F(.02, -.27, -.04),
                       h=(10, -5, 0), h2=(16, 5, 0), t2=(0, 3, 0))
+from original_motion import GESTURES
+
+
+def _reach(a, b):
+    # Aim the eyes and shoulders with the reaching hand, leaving a rider's
+    # other hand on the bars.
+    def hand(v):
+        return F(*(n / 100 for n in v))
+
+    return clip(hand(a), hand(b), h=(-a[1] / 2, -a[0] / 3, 0), h2=(-b[1] / 2, -b[0] / 3, 0),
+                t=(0, a[0] / 4, 0), t2=(0, b[0] / 4, 0))
+
+
+for path in GESTURES.values():
+    CLIPS[path.gesture] = _reach(path.start, path.peak)
+    CLIPS[path.name] = _reach(path.peak, path.end)
+
 NAMES = list(CLIPS)
-assert len(NAMES) * 64 <= SPAN and ACT_BASE + 3 * SPAN <= UMB_FIGHT
+assert len(NAMES) * STEPS <= SPAN and ACT_BASE + 3 * SPAN <= UMB_FIGHT
 RIDE_OK = {'wave', 'point', 'pointup', 'phone', 'screen', 'selfie', 'drink', 'eat', 'smoke', 'scratch', 'wipe', 'facepalm', 'fist',
            'thumbs', 'salute', 'kiss', 'call', 'cheer', 'look', 'shrug', 'watch', 'glasses', 'hair', 'peer', 'show', 'raise', 'heart'}
+
+
+RIDE_OK.update(name for path in GESTURES.values() for name in (path.gesture, path.name))
 
 
 def decode(frame):
@@ -191,12 +212,14 @@ def decode(frame):
     if not ACT_BASE <= frame < UMB_FIGHT:
         return None
     mode, rest = divmod(frame - ACT_BASE, SPAN)
-    index, step = divmod(rest, 64)
+    index, step = divmod(rest, STEPS)
+    if mode > RIDE or index >= len(NAMES):
+        return None
     return mode, NAMES[index], step
 
 
 def code(mode, name, step):
-    return ACT_BASE + mode * SPAN + NAMES.index(name) * 64 + step
+    return ACT_BASE + mode * SPAN + NAMES.index(name) * STEPS + step
 
 
 def base_frame(frame):
@@ -279,7 +302,7 @@ def fidget(key, rng, last=None):
     return Act(name, STAND, rng.uniform(1.8, 3.2), None)
 
 
-def pick(key, moving, rng, riding=False):
+def pick(key, moving, rng, riding=False, settings=None):
     """One of the character's actions that fits -> Act."""
     import action_sets
     import action_lines
@@ -294,6 +317,13 @@ def pick(key, moving, rng, riding=False):
         return None
     name, line = rng.choice(fits)
     text = rng.choice(line.split('|')) if line else None
+    if text and settings is not None:
+        import street_tone
+        import talk
+        import vehicles
+        lang = getattr(settings, 'lang', 1)
+        if key in street_tone.ROLES and (rng.random() < .2 or not talk.allowed(text, 0 if key in vehicles.CHILDREN else lang)):
+            text = rng.choice(street_tone.lines(key, lang, getattr(settings, 'aggro', 1)))
     return Act(name, RIDE if riding else WALK if moving else STAND, rng.uniform(2.8, 4.5), text)
 
 
@@ -367,7 +397,7 @@ def tick(sim, dt, ev, rng=random):
         if busy < MAX_NPC:
             key = vehicles.PED_IDS[p.arch]
             riding = key in vehicles.RIDERS
-            new = pick(key, rng.random() < .5, rng, riding)
+            new = pick(key, rng.random() < .5, rng, riding, sim)
             if new is not None:
                 new.who, keep[id(p)] = vehicles.ped_who(p), new
                 busy += 1

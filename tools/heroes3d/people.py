@@ -433,6 +433,10 @@ class Person:
             for q in Q: in_hand(q, s.sk, g, s.HL, out, None if how == 'hang' else R @ np.eye(3))
             s.props.setdefault(prop + k, Q)
     # props stand upright around the closed fist (hang: y down from a hand at the side, handle along z)
+    def wear_kit(s, key):
+        from street_props import kit
+        s.parts.extend(kit(s, key, cube))
+
     def prop_street(s, key):
         from street_props import pieces
         return pieces(s, key, cube, lathe, tube)
