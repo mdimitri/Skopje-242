@@ -1674,6 +1674,13 @@ def main():
             elif kind == "pay":
                 gains.add(d["amount"], d["x"], d["y"])
                 aud.play("cash", 0.35, 1.0 + min(0.5, d["amount"] / 80.0))
+            elif kind == "fine":                                     # you broke something (Sim.fine)
+                if d["amount"]:
+                    gains.add(-d["amount"], d["x"], d["y"])
+                if t_game > sx.get("fine", 0.0):
+                    sx["fine"] = t_game + 20.0
+                    aud.play("denied_buzz", 0.4)
+                    hud.set_banner(rng.choice(("Лош граѓанин! Скршеното се плаќа.", "Лоша карма: што ќе скршиш, ќе платиш.", "Градот не ти е играчка. Плаќај!")), 2.5)
             elif kind == "board":
                 aud.play("bus_air_brake", 0.5)
                 aud.play("bus_door", 0.6)
@@ -1804,9 +1811,7 @@ def main():
                 aud.at(d["name"], d["x"], d["y"], d["vol"], 1.0, maxd=60.0, ref=7.0)
             elif kind == "stink":
                 particles.stink(d["x"], d["y"], d["z"], d["n"])
-            elif kind == "litter_spill":                             # a litter bin was knocked over: paper, cans and a clang
-                for color in ((225, 222, 210), (190, 40, 36), (120, 110, 90)):
-                    particles.emit("d", d["x"], d["y"], 0.7, 0, 0, 3.0, 6, 0.09, 1.6, color, 3.0, 0.2, -9.0)
+            elif kind == "litter_spill":                             # a litter bin was knocked over (its rubbish: LitterBins.trash)
                 aud.at("crash_metal", d["x"], d["y"], 0.35, 1.5)
             elif kind == "garbage_dump":                             # the bin is emptied into the hopper: litter and a burst of stink
                 particles.debris(d["x"], d["y"], (120, 110, 90), 8, d["z"])

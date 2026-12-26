@@ -1,0 +1,41 @@
+"""Headless check of the worn footpaths: the area stays whole, nothing rises, side walls follow the sunken edge."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import shapely as sh
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import pathwear
+
+
+def area(p):
+    a, b = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]
+    return float((a[:, 0] * b[:, 2] - a[:, 2] * b[:, 0]).sum() / 2)
+
+
+def main():
+    top = np.array(((0, .2, 1), (100, .2, 4), (100, .2, 1), (0, .2, 1), (0, .2, 4), (100, .2, 4)), "f")
+    wall = np.array(((0, .2, 1), (0, 0, 1), (100, 0, 1), (0, .2, 1), (100, 0, 1), (100, .2, 1)), "f")
+    other = np.array(((0, 0, 9), (5, 0, 9), (5, 0, 12)), "f")
+    pos = np.concatenate((top, wall, other))
+    col = np.array([(*pathwear.TOPS[0], 255)] * 6 + [(73, 70, 65, 255)] * 6 + [(9, 9, 9, 255)] * 3, "B")
+    world = SimpleNamespace(chunk=120.0, chunks={}, _yard_slabs={(0, 0): [sh.box(10, 4, 60, 8)]}, th_v=lambda x, z: np.zeros(len(x)))
+    p, uv, c, tufts = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
+    again = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
+    assert all(np.array_equal(a, b) for a, b in zip((p, uv, c), again)), "the same chunk must wear the same way"
+    assert np.isfinite(p).all() and p.dtype == pos.dtype
+    assert np.array_equal(p[:3], other), "other road mesh stays as it was"
+    new = (uv[:, 1] >= pathwear.MARK) & (c[:, 0] == pathwear.TOPS[0][0])
+    assert abs(area(p[new].reshape(-1, 3, 3)) - area(top.reshape(-1, 3, 3))) < .1
+    low = .2 - p[new][:, 1]
+    assert low.min() >= 0 and .02 < low.max() < .1
+    side = p[~new & (c[:, 0] == 73)]
+    assert side[:, 1].min() == 0 and .1 < side[:, 1].max() < .2                    # the wall sinks along, its foot stays
+    assert tufts is not None and np.isfinite(tufts[0]).all()
+    print("Worn footpaths OK")
+
+
+if __name__ == "__main__":
+    main()

@@ -59,6 +59,16 @@ def noise(x, z, size, salt):
     return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v
 
 
+def wear(x, z):
+    """0 sound .. 1 neglected paving: some stretches are good, others are not.  gl3d.OBJECT_FS computes the same."""
+    return np.clip((.6 * noise(x, z, 17., 31) + .4 * noise(x, z, 5., 32) - .28) / .44, 0, 1)
+
+
+def sink(x, z, e, k):
+    """How far worn paving has sunk (m), `e` metres from its edge."""
+    return (.035 * noise(x, z, 2.6, 33) + .055 * np.clip(1 - e / .5, 0, 1) * noise(x, z, 1.4, 34)) * (.35 + .65 * k)
+
+
 def footpaths(w, key, bounds):
     ids = sorted({j for c in _near(w, bounds) for j, _ in c.get("r", [])})
     for j in ids:
@@ -243,19 +253,32 @@ def furnish(w, key, mesh):
     mesh.palette[0], mesh.palette[1] = 16 * area.choice((0, 0, 36)), 1 + 16
     top = SLAB / 100 - .01                                    # just under the pavements they overlap
     walks = [(sh.LineString(r["pts"]), r["w"]) for _, r in footpaths(w, key, sh.box(*sh.total_bounds(slabs)).buffer(4).bounds)]
+    x, z = (k * w.chunk for k in key)
+    seam = sh.box(x, z, x + w.chunk, z + w.chunk).boundary.buffer(.02)
+
+    def inland(xy):                                         # no step where the next chunk carries on
+        return np.clip(np.minimum(xy - (x, z), (x + w.chunk, z + w.chunk) - xy).min(1) / 2, 0, 1)
     for p in slabs:                                         # the slabs follow the longest walk beside them, across chunks too
         lengths = [line.buffer(width / 2 + 1).intersection(p).area for line, width in walks]
         a, b = max(zip(*(lambda c: (c, c[1:]))(np.asarray(walks[int(np.argmax(lengths))][0].coords))), key=lambda e: math.dist(*e))
-        mesh.paving(p, 0, top, math.atan2(b[1] - a[1], b[0] - a[0]))
-    x, z = (k * w.chunk for k in key)
+        p = sh.segmentize(p, 2.5)
+        rim = p.boundary.difference(seam)
+
+        def worn(xy):
+            edge = sh.distance(sh.points(xy), rim) if not rim.is_empty else np.ones(len(xy))
+            return edge, sink(*xy.T, 1., wear(*xy.T)) * inland(xy)
+        core = p.buffer(-.6, join_style="mitre")
+        for part in (core, p.difference(core)):
+            mesh.paving(part, 0, top, math.atan2(b[1] - a[1], b[0] - a[0]), worn)
     for p in slabs:
-        p = orient(p)
+        p = orient(sh.segmentize(p, 2.5))
         for ring in (p.exterior, *p.interiors):
             c = np.asarray(ring.coords)
-            for a, b in zip(c, c[1:]):
+            high = top - sink(*c.T, 1., wear(*c.T)) * inland(c)
+            for a, b, ha, hb in zip(c, c[1:], high, high[1:]):
                 m = (a + b) / 2 - np.multiply(key, w.chunk)
                 if .01 < m[0] < w.chunk - .01 and .01 < m[1] < w.chunk - .01:       # no kerb where the next chunk carries on
-                    mesh.face([(b[0], -.12, b[1]), (a[0], -.12, a[1]), (a[0], top, a[1]), (b[0], top, b[1])], 1)
+                    mesh.face([(b[0], -.12, b[1]), (a[0], -.12, a[1]), (a[0], ha, a[1]), (b[0], hb, b[1])], 1)
 
     for rng, kind, _, corner, along in stops(w, key, slabs):
         length, depth = SIZES[kind]

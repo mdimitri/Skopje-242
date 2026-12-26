@@ -4,6 +4,7 @@ They are ordinary light collision points (World.pgrid), so cars, kicks, blasts a
 World.break_point, which tells `LitterBins.knock`: the bin leaves its place and tumbles as one of Chaos.bins."""
 import math
 import random
+import time
 
 import numpy as np
 import shapely as sh
@@ -16,6 +17,7 @@ PATHS = ("footway", "pedestrian", "path", "cycleway")
 SPACING, APART = (32.0, 55.0), 20.0   # metres between two bins of a street, and between any two
 SEE, CELL = 90.0, 48.0
 STYLES = 3
+SPILLS = 40
 
 
 def make_sites(w):
@@ -127,6 +129,53 @@ def model_arrays(style):
     return np.array(pos, np.float32), np.array(col).astype(np.uint8), family
 
 
+def spill_arrays(w, x, y, dx, dy):
+    """(positions, colours) of the rubbish around (x, y): crumpled paper, cans, bottles, a banana peel and a torn bag."""
+    rng, pos, col = random.Random(int(x * 37 + y * 91)), [], []
+    g0 = w.ground_y(x, y)
+
+    def put(points, faces, color, px, py):
+        """Convex or flat piece: triangles seen from both sides, shaded by their slope."""
+        q = np.array(points, np.float32)
+        q = q @ np.array(((math.cos(a := rng.uniform(0, 6.28)), 0, math.sin(a)), (0, 1, 0), (-math.sin(a), 0, math.cos(a))), np.float32)
+        q += (px, w.ground_y(x + px, y + py) - g0 + 0.012, py)
+        for f in faces:
+            t = q[list(f)]
+            n = np.cross(t[1] - t[0], t[2] - t[0])
+            k = 0.72 + 0.28 * abs(n[1]) / (float(np.linalg.norm(n)) or 1.0)
+            pos.extend((*t, *t[::-1]))
+            col.extend([(*(min(255, c * k) for c in color), 255)] * 6)
+
+    def tube(profile, color, px, py, sides=7):
+        """A can or bottle lying on its side: (radius, distance along it) pairs."""
+        r = max(p[0] for p in profile)
+        ring = [(s, r + math.sin(t) * p, math.cos(t) * p) for p, s in profile for t in (2 * math.pi * i / sides for i in range(sides))]
+        put(ring, [f for k in range(len(profile) - 1) for i in range(sides) for j in ((i + 1) % sides,)
+                   for f in ((k * sides + i, k * sides + j, (k + 1) * sides + j), (k * sides + i, (k + 1) * sides + j, (k + 1) * sides + i))],
+            color, px, py)
+
+    def sheet(s, h, color, px, py):
+        p = [((i - 1) * s * rng.uniform(0.7, 1.2), rng.uniform(0, h), (j - 1) * s * rng.uniform(0.7, 1.2)) for i in range(3) for j in range(3)]
+        put(p, [f for i in (0, 1) for j in (0, 1) for f in ((3 * i + j, 3 * i + j + 1, 3 * i + j + 4), (3 * i + j, 3 * i + j + 4, 3 * i + j + 3))],
+            color, px, py)
+
+    for i in range(26):
+        d, side = 0.25 + 1.9 * rng.random() ** 1.4, rng.gauss(0, 0.45)
+        px, py = dx * d - dy * side, dy * d + dx * side
+        k = i % 13
+        if k < 6:
+            sheet(rng.uniform(0.05, 0.11), 0.05, rng.choice(((228, 224, 212), (214, 206, 186), (170, 140, 100), (196, 60, 48), (70, 120, 170))), px, py)
+        elif k < 9:
+            tube(((0, 0), (0.033, 0.004), (0.033, 0.112), (0, 0.116)), rng.choice(((190, 34, 32), (190, 194, 198), (36, 110, 60), (210, 160, 40))), px, py)
+        elif k < 11:
+            tube(((0, 0), (0.034, 0.005), (0.036, 0.15), (0.013, 0.2), (0.014, 0.225), (0, 0.23)), rng.choice(((130, 170, 190), (60, 96, 50), (110, 70, 36))), px, py)
+        elif k == 11:
+            sheet(0.07, 0.03, (206, 176, 50), px, py)
+        else:
+            sheet(0.2, 0.16, rng.choice(((34, 36, 42), (226, 228, 230))), px * 0.5, py * 0.5)
+    return np.array(pos, np.float32), np.array(col).astype(np.uint8)
+
+
 class LitterBins:
     def __init__(self, sim):
         self.sim, w = sim, sim.w
@@ -142,6 +191,7 @@ class LitterBins:
         self.cells = {}
         for s in self.style.values():
             self.cells.setdefault((int(s[0] // CELL), int(s[1] // CELL)), []).append(s)
+        self.trash = []
         w.litter = self
 
     def knock(self, x, y, vx, vy):
@@ -158,8 +208,13 @@ class LitterBins:
                      34.0, s[2], math.atan2(vy, vx)])
         if len(bins) > 40:
             bins.pop(0)
-        self.sim.ev("litter_spill", x=x, y=y)
         return True
+
+    def spill(self, x, y, dx, dy):
+        """The rubbish of a broken bin lies on the ground, strewn towards (dx, dy), until SPILLS newer ones replace it."""
+        self.trash.append((x, y, self.sim.w.ground_y(x, y), time.monotonic(), spill_arrays(self.sim.w, x, y, dx, dy)))
+        del self.trash[:-SPILLS]
+        self.sim.ev("litter_spill", x=x, y=y)
 
     def near(self, x, y, r=SEE):
         for i in range(int((x - r) // CELL), int((x + r) // CELL) + 1):

@@ -3007,7 +3007,18 @@ uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + """void main(){
+""" + surfacepack.SHADER + VEHICLE_WEAR + """// yardground.noise and yardground.wear, bit for bit: the tufts of pathwear.py stand on what is worn here.
+float yardHash(ivec2 i, uint salt){
+  uint h = uint(i.x)*73856093u ^ uint(i.y)*19349663u ^ salt*83492791u;
+  h = (h ^ (h >> 13u))*1274126177u;
+  return float((h ^ (h >> 16u)) & 65535u)/65535.;
+}
+float yardNoise(vec2 p, float size, uint salt){
+  p /= size; ivec2 i = ivec2(floor(p)); vec2 f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(yardHash(i,salt), yardHash(i+ivec2(1,0),salt), f.x),
+             mix(yardHash(i+ivec2(0,1),salt), yardHash(i+ivec2(1,1),salt), f.x), f.y);
+}
+void main(){
   vec4 base;
   if (colSpecular.b > .99) {
     // courtyards.face_uv: 64 x the 128-pixel atlas cell + mirrored repeats at the real size of the picture.
@@ -3023,7 +3034,25 @@ out vec4 finalColor;
     float px = max(max(length(dx), length(dy)) * 113., 1.), k = min(1., 128./px);
     float edge = min(.5, px/128.);
     vec2 tc = clamp(.06 + .88*abs(fract(.5*p)*2.-1.), edge, 1.-edge), grid = vec2(textureSize(texture0, 0)) / 128.;
-    base = textureGrad(texture0, (cell+tc)/grid, dx*k*.88/grid, dy*k*.88/grid) * colDiffuse * vec4(fragColor.rgb, 1.);
+    base = textureGrad(texture0, (cell+tc)/grid, dx*k*.88/grid, dy*k*.88/grid);
+    float joint = fragColor.a < .999 ? 1.-smoothstep(.2, .42, dot(base.rgb, vec3(.333))) : 0.;
+    base *= colDiffuse * vec4(fragColor.rgb, 1.);
+    if (fragColor.a < .999) {
+      // Worn slabs: alpha is the distance to the edge. Edges crumble, a few pieces are gone, moss sits in the joints.
+      vec2 g = localPos.xz;
+      float aged = clamp((.6*yardNoise(g,17.,31u)+.4*yardNoise(g,5.,32u)-.28)/.44, 0., 1.);
+      float n = .6*yardNoise(g,.4,35u)+.4*yardNoise(g,.13,36u);
+      float lost = smoothstep(0., .07, .3*aged+.02-(fragColor.a*255.-194.)/100.+(n-.5)*.45);
+      lost = max(lost, smoothstep(.0, .06, yardNoise(g,1.1,37u)+(n-.5)*.3-1.22+.32*aged));
+      float plants = smoothstep(.42, .62, .7*yardNoise(g,.75,38u)+.3*n);
+      base.rgb = mix(base.rgb, vec3(.20,.24,.11), .65*joint*smoothstep(.25,.9,aged));
+      if (lost > 0.) {
+        vec2 q = g/1.5, qx = dFdx(q), qy = dFdy(q);
+        vec3 soil = vec3(.33,.28,.21)*surfaceSampleGrad(q,g,3.,1.,qx,qy).rgb*2.;
+        vec3 green = vec3(.33,.43,.20)*surfaceSampleGrad(q,g,2.,1.,qx,qy).rgb*2.;
+        base.rgb = mix(base.rgb, mix(soil,green,plants), lost)*(1.-1.4*lost*(1.-lost));
+      }
+    }
   } else {
     base = texture(texture0, uv) * colDiffuse * fragColor;
   }
@@ -5303,6 +5332,21 @@ void main(){
 # the road / prop mesh (one material for both): only flat dark-grey surfaces get the road wear, walls and trees stay as baked
 SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
   vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+  float aged = 0.0, lost = 0.0;
+  bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
+  if (coping || fragTexCoord.y > 49.5) {                            // paving (pathwear.py): wear, 50 + metres to the edge
+    aged = coping ? smoothstep(0.35, 0.70, _pnVal(wpos * 0.09)) : fragTexCoord.x;
+    float n = _pnVal(wpos * 2.7) * 0.6 + _pnVal(wpos * 8.3) * 0.4;
+    float rimAt = coping ? 0.12 + (fragTexCoord.y - 42.0) * 0.19 : fragTexCoord.y - 50.0;
+    lost = smoothstep(0.0, 0.07, 0.30 * aged + 0.02 - rimAt + (n - 0.5) * 0.45);
+    vec2 slabAt = wpos / vec2(0.95, 0.62);                          // the slabs drawn below: some are gone
+    vec2 rim = 0.5 - abs(fract(slabAt) - 0.5);
+    float gone = coping ? 0.0 : step(h21(floor(slabAt) + 5.1), (aged - 0.6) * 0.2);
+    lost = max(lost, gone * smoothstep(0.02, 0.07, min(rim.x, rim.y) + (n - 0.5) * 0.12));
+    float plants = smoothstep(0.42, 0.62, _pnVal(wpos * 1.4 + 4.0) * 0.7 + n * 0.3);
+    base.rgb = mix(base.rgb, mix(vec3(0.42, 0.36, 0.27), vec3(0.48, 0.62, 0.36), plants), lost);
+    base.rgb *= 1.0 - 1.4 * lost * (1.0 - lost);
+  }
   vec3 c = base.rgb;
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
   float lum = dot(c, vec3(0.333));
@@ -5330,6 +5374,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     float grit = texture(texture1, wpos / 1.7).r - 0.5;
     float stain = smoothstep(0.55, 0.8, texture(texture1, wpos / 23.0).b);
     c *= 1.0 + sw * detailStrength * ((tone - 0.5) * 0.09 + grit * 0.1 - stain * 0.07 - seam * 0.16);
+    c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.7);          // moss in the joints
   }
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
@@ -5341,6 +5386,11 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
       family = 2.0;
       weight = grass;
       uv = wpos / 2.7;
+    }
+    if (lost > 0.5) {
+      family = grass > 0.5 ? 2.0 : 3.0;
+      weight = lost;
+      uv = wpos / 1.5;
     }
     if (generatedSurfaces == 2 && weight < 0.20){
       float leafy = smoothstep(0.045, 0.14, base.g - max(base.r, base.b));

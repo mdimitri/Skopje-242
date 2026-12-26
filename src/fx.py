@@ -900,7 +900,7 @@ class Gains:
 
     def add(self, amount, x, z):
         for it in self.items:                      # merge rapid gains at the same spot (machine-gun fire)
-            if it[3] < 0.35 and abs(it[1] - x) < 4 and abs(it[2] - z) < 4:
+            if it[3] < 0.35 and abs(it[1] - x) < 4 and abs(it[2] - z) < 4 and (it[0] < 0) == (amount < 0):
                 it[0] += amount
                 return
         self.items.append([amount, x, z, 0.0, None, random.random() * 6.28])
@@ -923,6 +923,13 @@ class Gains:
             if start is None:
                 sp = rl.get_world_to_screen(rl.Vector3(x, 2.0 + _gy(x, z), z), cam)
                 start = it[4] = (sp.x, sp.y)
+            if amt < 0:                                  # a fine: red, sinks and fades where the thing broke
+                txt, size = f"{amt}" + TXT("fx.0001"), int(26 + min(14.0, (-amt) ** 0.5 * 0.7))
+                a, w = int(255 * min(1.0, (1.6 - age) / 0.5)), font.measure_text(txt, size, True)
+                px, py = start[0] - w / 2 + math.sin(age * 45 + seed) * 5 * max(0.0, 1 - age * 3), start[1] - 40 + 45 * age
+                font.draw_text(txt, int(px) + 2, int(py) + 2, size, rl.Color(0, 0, 0, a // 2), bold=True)
+                font.draw_text(txt, int(px), int(py), size, rl.Color(255, 74, 60, a), bold=True)
+                continue
             if age < 0.55:                               # pop + wiggle on the spot
                 k = age / 0.55
                 px = start[0] + math.sin(age * 38 + seed) * 6 * (1 - k)

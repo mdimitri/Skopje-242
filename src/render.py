@@ -33,6 +33,7 @@ import modelpool
 import weaponart
 import projectiles
 import startcache
+import surfacepack
 import vehicles
 import slang
 
@@ -1909,6 +1910,19 @@ class Renderer:
             gy = self.w.ground_y(x, z)
             if self._in(x, z, rect, 1.0, gy):
                 rl.draw_model_ex(self._litter_model(style), V3(x, gy, z), UP, -math.degrees(yaw), ONE, WHITE)
+        if not hasattr(self, "spill_models"):
+            self.spill_models = {}
+        for x, z, gy, born, (pos, col) in sim.litter.trash:
+            m = self.spill_models.get((x, z, born))
+            if m is None:
+                m = self.spill_models[x, z, born] = gl3d.object_detail(gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), col), "paint", 0)
+            if self._in(x, z, rect, 3.0, gy) and (x - eye.x) ** 2 + (z - eye.z) ** 2 < litterbins.SEE ** 2:
+                k = min(1.0, 0.15 + (time.monotonic() - born) * 2.5)       # it shoots out of the falling bin
+                rl.draw_model_ex(m, V3(x, gy, z), UP, 0.0, V3(k, 1.0, k), WHITE)
+        for key in self.spill_models.keys() - {(s[0], s[1], s[3]) for s in sim.litter.trash}:
+            m = self.spill_models.pop(key)
+            surfacepack.forget(m)
+            rl.unload_model(m)
         for f in sim.chaos.bins:
             if self._in(f[0], f[1], rect):
                 m = self._litter_model(f[12])

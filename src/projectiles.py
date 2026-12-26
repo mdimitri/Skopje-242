@@ -14,7 +14,8 @@ KINDS = {"bullet": (38.0, 0.06, (255, 236, 150)), "pellet": (32.0, 0.05, (255, 2
 CONE = math.tan(math.radians(0.25))          # a 30 mm shell hits whatever is within 0.25 degrees of its line, not only on it
 AIM_CONE = math.tan(math.radians(2.5))       # the player's bullets and pellets hit whatever is within 2.5 degrees of their line
 SPLASH = 3.0                                 # m: shrapnel and sparks round a 30 mm hit
-PAY = {"ped": 5, "kill": 20, "car": 8, "wreck": 40, "wall": 1, "tree": 1}
+PAY = {"ped": 5, "kill": 20}
+FINE = {"car": 20, "wall": 5, "tree": 5}      # what a bullet damages (a wreck: Sim.FINES)
 MARKS_MAX = 600
 STEP = 1.2                                   # metres per collision sub-step
 
@@ -137,6 +138,8 @@ class Projectiles:
             return self._impact(p, "tree", None, end_x, end_y)
         if ad:
             sim.chaos.smash(ad[1], p[2], p[3], fly=False)
+            if not _npc(src):
+                sim.fine("prop", end_x, end_y)
             return self._impact(p, "tree", None, end_x, end_y)
         for tx, ty, tr, lo, hi in w.points_near(x, y, 1.0):     # trees, posts, lamps
             if lo <= p[8] <= hi and (tx - x) ** 2 + (ty - y) ** 2 < tr * tr:
@@ -150,13 +153,13 @@ class Projectiles:
         if kind == "rocket":
             if what == "car" and hasattr(obj, "wreck"):          # a direct Зоља hit is the one thing that stops a БТР
                 obj.wreck()
-            sim.blast(x, y)
+            sim.blast(x, y, mine=not npc)
             self._mark(x, y, p[8], obj if what == "wall" else None, 1.6, 1)
             return True
         fx, fy = p[2], p[3]
         sp = math.hypot(fx, fy) or 1.0
         fx, fy = fx / sp, fy / sp
-        pay = 0
+        pay = cost = 0
         if what == "walker":                                    # a guard's bullet found you
             wk = obj
             wk.health -= dmg
@@ -222,14 +225,14 @@ class Projectiles:
             else:
                 b.health -= dmg * 0.35
             b.dirty = True
-            pay = PAY["car"] + (PAY["wreck"] if was > 0 >= b.health else 0)
+            cost = sim.FINES["wreck"] if was > 0 >= b.health else FINE["car"]
             sim.ev("bullet_car", x=x, y=y, nx=-fx, ny=-fy)
         elif what == "wall":
-            pay = PAY["wall"]
+            cost = FINE["wall"]
             self._mark(x, y, p[8], obj, 0.18 if kind != "shell30" else 0.7, 0 if kind != "shell30" else 1)
             sim.ev("bullet_wall", x=x, y=y, nx=obj[0], ny=obj[1])
         elif what == "tree":
-            pay = PAY["tree"]
+            cost = FINE["tree"]
             sim.ev("bullet_tree", x=x, y=y)
         else:
             sim.ev("bullet_ground", x=x, y=y)
@@ -237,6 +240,8 @@ class Projectiles:
             self._splash(p, x, y, obj)
         if pay and not _npc(src):
             sim.award(pay, x, y, kind="shot")
+        if cost and not npc:
+            sim.fine(cost, x, y)
         return True
 
     def _splash(self, p, x, y, skip=None):
@@ -266,7 +271,7 @@ class Projectiles:
             wk.health -= 40.0 * (1.0 - math.hypot(wk.x - x, wk.y - y) / SPLASH)
             if wk.health <= 0:
                 wk.cause = "shot"
-        sim.chaos.blast(x, y, 2.5, peds=False)
+        sim.chaos.blast(x, y, 2.5, peds=False, mine=not _npc(src))
 
     def _mark(self, x, y, z, n, size, dark):
         if n is None:

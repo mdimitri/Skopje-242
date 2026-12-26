@@ -1365,7 +1365,8 @@ class World:
         self.broken.append(rec)
         litter = getattr(self, "litter", None)
         if litter is not None and not silent:
-            litter.knock(e[0], e[1], *(fall or direction))
+            if litter.knock(e[0], e[1], *(fall or direction)) or abs(e[2] - 0.25) < 0.005:   # (one of the baked bins)
+                litter.spill(e[0], e[1], *direction)
         if not silent and bk not in ("bush", "mid"):
             if not hasattr(self, "broken_vis"):
                 self.broken_vis = []

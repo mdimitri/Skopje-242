@@ -6531,8 +6531,16 @@ class Sim:
         self.ev("pay", x=x, y=y, amount=paid, mission=mission, kind=kind, combo=combo, streak=streak)
         return paid
 
+    FINES = {"prop": 100, "tree": 300, "wreck": 500}
+
+    def fine(self, amount, x, y):
+        """Whatever the player breaks he pays for, until the wallet is empty.  `amount`: денари or a key of FINES."""
+        lost = max(0, min(self.money, int(self.FINES.get(amount, amount))))
+        self.money -= lost
+        self.ev("fine", x=x, y=y, amount=lost)
+
     def _pay(self, amount, x, y, kind="action"):
-        """Денари for mayhem: destruction, car hits, run-over people, punches."""
+        """Денари for run-over people and punches."""
         if amount > 0:
             return self.award(int(amount * 3), x, y, kind=kind)
         return 0
@@ -6866,10 +6874,10 @@ class Sim:
             p.mode, p.t, p.foe = "flee", self.rng.uniform(2.2, 3.2), None
             p.vx, p.vy = dx / d * 4.2, dy / d * 4.2
 
-    def blast(self, x, y):
-        """Rocket impact: burning wrecks, people thrown, a crater."""
+    def blast(self, x, y, mine=True):
+        """Rocket impact: burning wrecks, people thrown, a crater.  `mine`: the player fired it and pays for the damage."""
         self.ev("rocket", x=x, y=y)
-        self.chaos.blast(x, y, 9.0, peds=False)
+        self.chaos.blast(x, y, 9.0, peds=False, mine=mine)
         pay = 0
         for c in list(self.traffic.cars):                 # traffic in the blast becomes burning wrecks
             if (c.x - x) ** 2 + (c.y - y) ** 2 < 7 ** 2:
@@ -6880,7 +6888,8 @@ class Sim:
         for b in self.bodies:
             d = math.hypot(b.x - x, b.y - y)
             if d < 7 and b is not self.car:
-                pay += 40 if b.health > 0 else 0
+                if mine and b.health > 0:
+                    self.fine("wreck", b.x, b.y)
                 b.wreck()
                 b.vx += (b.x - x) / (d or 1) * 6
                 b.vy += (b.y - y) / (d or 1) * 6
@@ -7395,7 +7404,7 @@ class Sim:
                 if impact > 2.0 and not light_bump:
                     ev("crash", body=b, kind="car", impact=impact, x=r[1], y=r[2], nx=r[3], ny=r[4])
                     if b.player_car and self.mode == "car" and b.health > 0:
-                        self._pay(min(80, int(impact * 4)) if tmp.health <= 50.0 else min(30, int(impact * 2)), r[1], r[2], "crash")
+                        self.fine(min(240, int(impact * 12)) if tmp.health <= 50.0 else min(90, int(impact * 6)), r[1], r[2])
                 if tmp.health <= 50.0 and not light_bump:
                     tmp.empty = True
                     self.bodies.append(tmp)
@@ -7515,6 +7524,8 @@ class Sim:
                 for e in collide_static(c, w, rails):
                     ev("crash", body=c, kind=e[0], impact=e[1], x=e[2], y=e[3], nx=e[4], ny=e[5])
                     bump(c, e[1] * (0.6 if e[0] != "wall" else 1.0), e[2], e[3], e[4], e[5])
+                    if e[0] in ("break", "break_tree") and not ride:
+                        self.fine("tree" if e[0] == "break_tree" else "prop", e[2], e[3])
                 if abs(c.x) > HX - 8:
                     c.x = math.copysign(HX - 8, c.x)
                     c.vx *= -0.2
@@ -7746,8 +7757,6 @@ class Sim:
                     self.stats["boom"] += 1
                     ev("explode", body=b)
                     self.chaos.blast(b.x, b.y, 9.0)
-                    if (b.x - fx) ** 2 + (b.y - fy) ** 2 < 120 ** 2:
-                        self._pay(60 if not b.service else 0, b.x, b.y, "crash")
                     for o in self.bodies:
                         if o is not b:
                             d = math.hypot(o.x - b.x, o.y - b.y)
@@ -7784,8 +7793,8 @@ class Sim:
                 if not light_bump:
                     ev("crash", body=a if a.player_car else b, kind="car", impact=r[0], x=r[1], y=r[2], nx=r[3], ny=r[4])
                 if (a.player_car or b.player_car) and r[0] > 3.0 and not (a.service or b.service) and self.mode == "car" \
-                        and a.health > 0 and b.health > 0:            # (ramming a wreck again pays nothing)
-                    self._pay(min(60, int(r[0] * 3)), r[1], r[2], "crash")             # smashing into things pays
+                        and a.health > 0 and b.health > 0:            # (ramming a wreck again costs nothing)
+                    self.fine(min(180, int(r[0] * 9)), r[1], r[2])
         self._tc_skip = not getattr(self, "_tc_skip", False)
         if not self._tc_skip:
             self._traffic_crashes()

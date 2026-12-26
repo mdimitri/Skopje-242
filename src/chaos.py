@@ -89,7 +89,7 @@ class Chaos:
                 continue
             sp = 10.0 if kick else 7.0
             self.smash(pt, fx * sp + self.rng.uniform(-1.5, 1.5), fy * sp + self.rng.uniform(-1.5, 1.5), 7.0 if kick else 5.5)
-            self._pay(self.rng.randint(10, 18) if k != "light" else self.rng.randint(5, 10), pt[0], pt[1])
+            sim.fine("prop", pt[0], pt[1])
             sim.stats["props"] = sim.stats.get("props", 0) + 1
             done += 1
             if done >= 2:
@@ -97,8 +97,9 @@ class Chaos:
         return done
 
     # ------------------------------------------------------------------ blasts
-    def blast(self, x, y, r=9.0, peds=True):
-        """Shock wave: props in range break or fly, flyers are pushed, people are thrown, the player is hurt."""
+    def blast(self, x, y, r=9.0, peds=True, mine=False):
+        """Shock wave: props in range break or fly, flyers are pushed, people are thrown, the player is hurt.
+        `mine`: the player caused it and pays for the props."""
         sim, w, rng = self.sim, self.sim.w, self.rng
         if getattr(sim, "dogs", None) is not None:
             sim.dogs.scare(x, y, r * 5.5)
@@ -112,7 +113,8 @@ class Chaos:
             n = d or 1.0
             sp = (1.0 - d / r) * 16.0 + 3.0
             self.smash(pt, (pt[0] - x) / n * sp, (pt[1] - y) / n * sp, 4.0 + (1.0 - d / r) * 8.0, fly=k in ("light", "mid"))
-            self._pay(4, pt[0], pt[1])
+            if mine:
+                sim.fine("tree" if k == "tree" else "prop", pt[0], pt[1])
         for f in self.fly + self.bins:
             d = math.hypot(f[0] - x, f[1] - y)
             if d < r * 1.3:

@@ -320,14 +320,15 @@ class Mesh:
             for j in range(len(profile)-1):
                 self.face((end[j], end[j+1], end[-j-2], end[-j-1]), tile, (174,)*3)
 
-    def paving(self, shape, tile=0, height=.037, bearing=None):
+    def paving(self, shape, tile=0, height=.037, bearing=None, worn=None):
+        """`worn`(xy) -> (metres to a crumbling edge, how far the surface sank) of the corners."""
         u, v, size, _ = cell(self.palette[tile])
         for p in parts(shape):
             rings = [np.asarray(r.coords)[:-1] for r in (p.exterior, *p.interiors)]
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
-            # Alpha 254: the shader repeats the picture from the position. Pack its size and bearing.
+            # Alpha below 255: the shader repeats the picture from the position. Pack its size and bearing.
             angle = bearing
             if angle is None:
                 a, b, c = np.asarray(p.minimum_rotated_rectangle.exterior.coords)[:3]
@@ -335,10 +336,12 @@ class Mesh:
                 angle = math.atan2(z, x)
             uv = 64*u+1+round(20*size), 64*v+1+round(128*(angle % math.pi))/16
             color = (*pigment(self.palette[tile], (242, 240, 233))[:3], 254)
-            for x, z in xy[ix.ravel()]:
-                self.pos.append((x, height, z))
+            edge, low = worn(xy) if worn else (np.ones(len(xy)), np.zeros(len(xy)))
+            for i in ix.ravel():
+                self.pos.append((xy[i, 0], height-low[i], xy[i, 1]))
                 self.uv.append(uv)
-                self.col.append(color)
+                # Alpha 194..254 is the distance to the edge, 0 to 60 cm.
+                self.col.append((*color[:3], 194+round(100*min(.6, edge[i]))))
 
     def arrays(self, w):
         if self.pos:

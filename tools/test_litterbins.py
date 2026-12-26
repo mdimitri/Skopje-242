@@ -5,6 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import numpy as np
+
 import actors
 import chaos
 import litterbins
@@ -42,6 +44,25 @@ class LitterBinTests(unittest.TestCase):
         sim, w = scene()
         sim.chaos.smash(w.points_near(5, 0, 1)[0], 10.0, 0.0, 7.0)
         self.check_down(sim, w)
+
+    def test_rubbish_lies_where_the_bin_was_hit(self):
+        sim, w = scene()
+        sim.chaos.smash(w.points_near(5, 0, 1)[0], 10.0, 0.0, 7.0)
+        (x, y, ground, _, (pos, col)), = sim.litter.trash
+        self.assertEqual((x, y, ground, len(pos)), (5.0, 0.0, 0.0, len(col)))
+        self.assertTrue(np.isfinite(pos).all())
+        self.assertGreater(pos[:, 0].mean(), 0.5)                       # strewn in the direction of the hit
+        self.assertTrue((pos[:, 1] > 0).all() and (pos[:, 1] < 0.3).all())
+
+    def test_breaking_things_costs_money(self):
+        sim, w = scene()
+        sim.money, sim.stats, sim.FINES = 150, {}, actors.Sim.FINES
+        sim.fine = lambda *a: actors.Sim.fine(sim, *a)
+        walker = SimpleNamespace(x=4.2, y=0.0, h=0.0, az=0.0)
+        self.assertEqual(sim.chaos.punch(walker, True), 1)
+        self.assertEqual(sim.money, 50)
+        sim.fine("tree", 0, 0)
+        self.assertEqual(sim.money, 0)                                  # never into debt
 
     def check_down(self, sim, w):
         self.assertEqual(len(sim.chaos.bins), 1)

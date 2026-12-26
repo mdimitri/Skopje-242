@@ -1,0 +1,256 @@
+"""Wear of everything paved and raised in the city: sidewalks, footpaths and islands, and the coping of the planted medians.
+
+`decay` rebuilds the paved tops in a chunk's road mesh (material 3) while it is prepared.  They and their side walls are split
+into short triangles that sink and sag at the edges.  Every top vertex carries its wear (u) and 50 + the distance to the edge in
+metres (v), from which gl3d.SOLID_FS crumbles the edges, loses slabs and lets soil and grass in.  Tufts stand where the edge is
+gone and in the gutter below it, also on the courtyard slabs, whose own wear is in yardground.furnish and gl3d.OBJECT_FS.  Only
+the picture changes: people and cars keep the baked surface, at most 6 cm higher."""
+import numpy as np
+import shapely as sh
+from scipy.spatial import cKDTree
+
+import medians
+import yardground
+from yardground import sink, wear
+
+TOPS = ((178, 172, 158), (161, 155, 141), (200, 194, 178))     # sidewalks, footpaths, islands
+SPLIT, MARK, REACH = 1.5, 50.0, 0.8
+
+
+def _split(t, limit=3.):
+    """Halve every edge longer than `limit`: neighbours halve a shared edge at the same point, so no cracks open."""
+    done = [t[:0]]
+    while len(t):
+        d = ((t - np.roll(t, -1, 1))[:, :, (0, 2)] ** 2).sum(2)
+        long = d.argmax(1)
+        go = d.max(1) > limit ** 2
+        done.append(t[~go])
+        t, i = t[go], long[go][:, None]
+        a, b, c = (np.take_along_axis(t, ((i + k) % 3)[:, :, None], 1)[:, 0] for k in range(3))
+        m = (a + b) / 2
+        t = np.concatenate((np.stack((a, m, c), 1), np.stack((m, b, c), 1)))
+    return np.concatenate(done)
+
+
+def _code(col):
+    c = col.astype(np.uint32)
+    return c[..., 0] << 16 | c[..., 1] << 8 | c[..., 2]
+
+
+CODES = _code(np.array(TOPS))
+
+
+def _flat(w, pos, col):
+    """Which triangles are paved tops: their colour, level, at most half a metre above the terrain (no bridges)."""
+    n = len(pos) // 3
+    t = pos[:3 * n].reshape(-1, 3, 3)
+    c = _code(col[:3 * n:3])
+    ids = np.flatnonzero(np.isin(c, CODES))
+    q = t[ids].astype(float)
+    normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+    lift = q[:, :, 1] - w.th_v(q[:, :, 0].ravel(), q[:, :, 2].ravel()).reshape(-1, 3)
+    return ids[(np.abs(normal[:, 1]) > .8 * np.linalg.norm(normal, axis=1)) & (lift > .02).all(1) & (lift < .5).all(1)]
+
+
+def _around(w, key, lo, hi):
+    """The paved tops of the neighbouring chunks next to this one, so that a chunk seam is not taken for an edge."""
+    out = [np.empty((0, 3, 3))]
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            m = w.chunks.get((key[0] + i, key[1] + j), {}).get("m", {}).get(3) if i or j else None
+            if m:
+                pos, _, col = w.mesh_arrays(*m)
+                t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3)[_flat(w, pos, col)].astype(float)
+                out.append(t[(t.max(1)[:, ::2] > lo - 2).all(1) & (t.min(1)[:, ::2] < hi + 2).all(1)])
+    return np.concatenate(out)
+
+
+def _area(t):
+    return sh.union_all(sh.polygons(t[:, :, ::2])).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre")      # closes hairlines
+
+
+def _rim(mine, near):
+    """The free edges of the paving as (start, end, normal pointing outwards)."""
+    a, b = [np.empty((0, 2))], [np.empty((0, 2))]
+    for area, other in ((mine, near), (near, mine)):
+        edge = sh.orient_polygons(area).boundary.difference(other.buffer(.03, join_style="mitre"))
+        for g in sh.get_parts(sh.segmentize(edge, SPLIT)):
+            c = sh.get_coordinates(g)
+            a.append(c[:-1])
+            b.append(c[1:])
+    a, b = np.concatenate(a), np.concatenate(b)
+    d = (b - a) / np.maximum(np.linalg.norm(b - a, axis=1), 1e-6)[:, None]
+    return a, b, np.column_stack((d[:, 1], -d[:, 0]))
+
+
+def _tiles(area):
+    """Triangles of an area in bands along its edge, so that the edge distance varies across them."""
+    out, area = [np.empty((0, 3, 2))], sh.segmentize(area, SPLIT)
+    for inset in (.25, .45, None):
+        core = sh.segmentize(area.buffer(-inset, join_style="mitre", mitre_limit=2), SPLIT) if inset else sh.Polygon()
+        t = sh.get_parts(sh.constrained_delaunay_triangles(sh.get_parts(area.difference(core))))
+        t = sh.get_coordinates(sh.get_parts(t)).reshape(-1, 4, 2)[:, :3]
+        out.append(t)
+        area = core
+    t = np.concatenate(out)
+    u, v = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    turn = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+    t[turn > 0] = t[turn > 0][:, ::-1]                            # seen from above
+    return t[abs(turn) > 1e-5]
+
+
+def _height(tris, xz):
+    """Level of the baked triangles at points on them."""
+    at, i = sh.STRtree(sh.polygons(tris[:, :, ::2])).query(sh.points(xz), predicate="dwithin", distance=.03)
+    a, u, v = tris[i, 0], tris[i, 1] - tris[i, 0], tris[i, 2] - tris[i, 0]
+    det = u[:, 0] * v[:, 2] - u[:, 2] * v[:, 0]
+    q = xz[at] - a[:, ::2]
+    s, t = (q[:, 0] * v[:, 2] - q[:, 1] * v[:, 0]) / det, (u[:, 0] * q[:, 1] - u[:, 2] * q[:, 0]) / det
+    s, t = np.clip(s, 0, 1), np.clip(t, 0, 1)
+    y = np.full(len(xz), -np.inf)
+    np.maximum.at(y, at, a[:, 1] + s * u[:, 1] + t * v[:, 1])
+    lost = np.isinf(y)
+    if lost.any():
+        c = tris.reshape(-1, 3)
+        y[lost] = c[cKDTree(c[:, ::2]).query(xz[lost])[1], 1]
+    return y
+
+
+def _distance(rim, xz):
+    """Metres to the free edge, 3 beyond REACH."""
+    a, b = rim[:2]
+    e = np.full(len(xz), 3.)
+    if len(a):
+        # The edge with the nearest of the points strewn along all edges, then the exact distance to it.
+        steps = np.ceil(np.linalg.norm(b - a, axis=1) / .15).astype(int) + 1
+        i = np.repeat(np.arange(len(a)), steps)
+        f = (np.arange(len(i)) - (np.cumsum(steps) - steps)[i]) / np.maximum(steps[i] - 1, 1)
+        d, at = cKDTree(a[i] + (b - a)[i] * f[:, None], balanced_tree=False).query(xz, distance_upper_bound=REACH)
+        near = np.flatnonzero(d < REACH)
+        i = i[at[near]]
+        p, v = xz[near] - a[i], (b - a)[i]
+        f = np.clip((p * v).sum(1) / np.maximum((v * v).sum(1), 1e-9), 0, 1)
+        e[near] = np.linalg.norm(p - v * f[:, None], axis=1)
+    return e
+
+
+def _low(w, p, e, k):
+    """How far the points (x, y, z) sank; a dropped kerb never goes below the road."""
+    lift = p[:, 1] - w.th_v(p[:, 0], p[:, 2])
+    return .6 * sink(p[:, 0], p[:, 2], e, k) * np.clip((lift - .07) / .13, 0, 1)
+
+
+def decay(w, key, pos, uv, col, detail):
+    """-> (pos, uv, col, tufts or None)."""
+    n = len(pos) // 3
+    t = pos[:3 * n].reshape(-1, 3, 3)
+    top = _flat(w, pos, col)
+    rng = np.random.default_rng(((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF)
+    spots, out = [], (pos, uv, col)
+    if len(top):
+        tris = t[top].astype(float)
+        near = _around(w, key, tris.min((0, 1))[::2], tris.max((0, 1))[::2])
+        near = _area(near) if len(near) else sh.Polygon()
+        kinds = [(color, tris[CODES[color] == _code(col[3 * top])]) for color in range(len(TOPS))]
+        kinds = [(color, t_, _area(t_)) for color, t_ in kinds if len(t_)]
+        rim = _rim(sh.union_all([a for *_, a in kinds]).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre"), near)
+
+        # Side walls: steep and low, along the free edges.  They sink with the top, their foot stays (_low).
+        side = np.setdiff1d(np.arange(n), top)
+        q = t[side].astype(float)
+        normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+        steep = np.flatnonzero((np.abs(normal[:, 1]) < .3 * np.linalg.norm(normal, axis=1)) & (np.ptp(q[:, :, 1], axis=1) < .6))
+        lift = q[steep, :, 1] - w.th_v(q[steep, :, 0].ravel(), q[steep, :, 2].ravel()).reshape(-1, 3)
+        steep = steep[(lift < .5).all(1) & (_distance(rim, q[steep][:, :, ::2].reshape(-1, 2)).reshape(-1, 3) < .04).all(1)]
+        side, q = side[steep], q[steep]
+
+        keep = np.ones(len(pos), bool)
+        keep[(np.concatenate((top, side))[:, None] * 3 + (0, 1, 2)).ravel()] = False
+        parts = [tuple(a[keep] for a in (pos, uv, col))]
+        walls = np.concatenate((q, np.broadcast_to(np.arange(len(side))[:, None, None], (len(side), 3, 1))), 2)
+        faces = []
+        for color, baked, area in kinds:
+            xz, at = np.unique(_tiles(area).reshape(-1, 2), axis=0, return_inverse=True)
+            if not len(xz):
+                continue
+            p = np.column_stack((xz[:, 0], _height(baked, xz), xz[:, 1]))
+            e, k = _distance(rim, xz) + (.15 if color == 2 else 0), wear(*xz.T)      # (an island's kerb is narrow)
+            p[:, 1] -= _low(w, p, e, k)
+            at = at.ravel()
+            parts.append((p[at], np.column_stack((k, MARK + e))[at], np.tile((*TOPS[color], 255), (len(at), 1))))
+            faces.append(np.column_stack((p, k))[at].reshape(-1, 3, 4))
+        v = _split(walls).reshape(-1, 4)
+        p, k = v[:, :3].copy(), wear(v[:, 0], v[:, 2])
+        p[:, 1] -= _low(w, p, _distance(rim, p[:, ::2]), k)
+        parts.append((p, np.column_stack((k, np.full(len(k), MARK + .3))), col[3 * side[np.round(v[:, 3]).astype(int)]]))
+        out = tuple(np.concatenate([p[j].astype(old.dtype) for p in parts]) for j, old in enumerate(out))
+
+        if detail > 0:
+            a, b, m = rim
+            mine = (np.floor((a + b) / 2 / w.chunk) == key).all(1)
+            a, b, m = a[mine], b[mine], m[mine]
+            a, b = (np.column_stack((q[:, 0], _height(tris, q), q[:, 1])) for q in (a, b))
+            spots += _verge(w, rng, a, b, np.column_stack((m[:, 0], np.zeros(len(m)), m[:, 1])), detail)
+            faces = np.concatenate(faces)
+            a, b = faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0]
+            area = abs(a[:, 0] * b[:, 2] - a[:, 2] * b[:, 0]) / 2
+            i = rng.choice(len(faces), int(area.sum() * detail), p=area / area.sum())
+            r, q = np.sqrt(rng.random((len(i), 1))), rng.random((len(i), 1))
+            p = faces[i, 0] + a[i] * r * (1 - q) + b[i] * r * q
+            p[:, 1] -= .01
+            p = p[rng.random(len(p)) < .1 * p[:, 3] ** 2]
+            p[:, 3] *= .3                                       # small ones between the slabs
+            spots.append(p)
+    if detail <= 0:
+        return (*out, None)
+
+    coping = pos[:3 * n].reshape(-1, 3, 3)[(uv[:3 * n].reshape(-1, 3, 2)[:, :, 1] == (42, 42, 43)).all(1)
+                                           & (_code(col[:3 * n:3]) == _code(np.array((191, 184, 168))))].astype(float)
+    if len(coping):                                             # medians._edging: its outer edge comes first
+        a, b, c = coping.transpose(1, 0, 2)
+        d = b - a
+        m = np.column_stack((d[:, 2], np.zeros(len(d)), -d[:, 0])) / np.maximum(np.hypot(d[:, 0], d[:, 2]), 1e-6)[:, None]
+        m[((c - a) * m).sum(1) > 0] *= -1
+        spots += _verge(w, rng, a, b, m, detail, .15)
+    slabs = getattr(w, "_yard_slabs", {}).get(key)
+    if slabs:
+        seam = sh.box(*np.multiply(key, w.chunk), *np.multiply(np.add(key, 1), w.chunk)).boundary.buffer(.02)
+        rim = sh.multipolygons([sh.orient_polygons(s) for s in slabs]).boundary.difference(seam)
+        lines = [np.asarray(s.coords) for s in sh.get_parts(rim)]
+        if lines:
+            a, b = (np.concatenate(q) for q in zip(*((g[:-1], g[1:]) for g in lines)))
+            d = (b - a) / np.maximum(np.linalg.norm(b - a, axis=1), 1e-6)[:, None]
+            y = w.th_v(*np.concatenate((a, b)).T) + yardground.SLAB / 100
+            a, b = (np.column_stack((q[:, 0], h, q[:, 1])) for q, h in zip((a, b), np.split(y, 2)))
+            spots += _verge(w, rng, a, b, np.column_stack((d[:, 1], np.zeros(len(d)), -d[:, 0])), detail)
+    return (*out, _tufts(rng, np.concatenate(spots)) if spots else None)
+
+
+def _verge(w, rng, a, b, out, detail, inwards=.35):
+    """Where grass comes through along the edges a-b, as (x, y, z, wear): on the broken rim and in the gutter below it."""
+    size = np.linalg.norm(b - a, axis=1)
+    m = int(size.sum() * 4 * detail)
+    if not m:
+        return []
+    i = rng.choice(len(a), m, p=size / size.sum())
+    p = a[i] + (b[i] - a[i]) * rng.random((m, 1))
+    k = wear(p[:, 0], p[:, 2])
+    e = rng.uniform(0, inwards, m)
+    gutter = rng.random(m) < .25
+    ok = (k > .15) & (rng.random(m) < np.where(gutter, .4 * k, np.clip((.3 * k + .06 - e) / .25, 0, 1)))
+    p, k, e, gutter, side = p[ok], k[ok], e[ok], gutter[ok], out[i[ok]]
+    p = p + side * np.where(gutter, .06, -e)[:, None]
+    p[:, 1] = np.where(gutter, w.th_v(p[:, 0], p[:, 2]) + .05, p[:, 1] - _low(w, p, e, k) - .01)
+    return [np.column_stack((p, k))]
+
+
+def _tufts(rng, p):
+    n = len(p)
+    if not n:
+        return None
+    p = p[np.lexsort((np.floor(p[:, 2] / 30), np.floor(p[:, 0] / 30)))]       # grass.flower_model reads 30 m runs
+    tall = (rng.uniform(.05, .26, n) * (.45 + .75 * p[:, 3])).astype(np.float32)
+    dry = rng.random((n, 1)) ** 2
+    tint = np.clip((np.array((176, 200, 146)) * (1 - dry) + np.array((226, 204, 140)) * dry) * rng.uniform(.78, 1.1, (n, 1)), 0, 255).astype(np.uint8)
+    kind = rng.choice((0, 1, 3), n, p=(.6, .2, .2)) * 4 + rng.integers(0, 4, n)
+    return medians.sprites(p[:, :3], tall * rng.uniform(1., 1.6, n).astype(np.float32), tall, 112 + kind, tint)
