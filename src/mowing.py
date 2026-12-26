@@ -1,12 +1,14 @@
 """Day shift on the actual streamed lawn. Coordinates are world metres."""
 
 import math
+import random
 import zlib
 import numpy as np
 import pyray as rl
 
 GROW = 360.0
 TARGET = 0.85
+MOUNT = 0.65
 
 
 def sites(w, key, mask):
@@ -68,7 +70,7 @@ def sites(w, key, mask):
 
 
 class Field:
-    def __init__(self, site):
+    def __init__(self, site, day=0):
         self.x, self.z, self.w, self.h, self.foot = site
         self.cx, self.cz = self.x + self.w / 2, self.z + self.h / 2
         self.cut = np.full((2 * self.h, 2 * self.w), -GROW, np.float64)
@@ -91,10 +93,106 @@ class Field:
         self.rest = 0.0
         self.spoken = -100.0
         self.paid = -GROW
-        self.working = False
+        self.day, self.passes = day, 0
+        self.state = "work"
+        # A slatted bench in the site's clear one-metre border, facing the cut.
+        self.bench = (self.cx, self.z - 0.55, math.pi / 2) if self.w >= self.h else (self.x - 0.55, self.cz, 0)
+        self.worker = self.p, self.q, self.yaw
+        self.stride = self.elapsed = self.motor = 0.0
+        self.watching = False
+        self.bounce = self.spring = self.pitch = self.roll = 0.0
+        self.rng = random.Random(self.x * 521 + self.z)
+        self.flying = []
+        self.scatter()
+
+    @property
+    def working(self):
+        return self.state == "work"
+
+    def scatter(self):
+        self.debris = [(self.rng.choice(self.cols), self.rng.choice(self.rows), i % 2 + 1)
+                       for i in range(max(3, self.cut.size // 60))]
+
+    def finish_pass(self, now):
+        self.passes += 1
+        self.rest = now + GROW
+        self.state, self.elapsed = "out", 0.0
+        self.speed = 0.0
+        if self.passes == 1:
+            self.route.reverse()
+            self.next = 0
+
+    def walk(self, dt, now):
+        """Walk across the cleared site, away from the parked tool or back to it."""
+        self.elapsed += dt
+        if self.state == "rest":
+            if self.passes == 2 and self.elapsed >= 12:
+                self.state = "leave"
+            elif self.passes == 1 and now >= self.rest:
+                self.scatter()
+                self.state = "back"
+            else:
+                return
+        if self.state == "back":
+            goal = self.p, self.q
+        elif self.state == "leave":
+            goal = self.x + self.w + 0.6, self.z + self.h + 0.6
+        elif self.state == "watch":
+            a, b, yaw = self.bench
+            goal = a + .6 * math.cos(yaw), b + .6 * math.sin(yaw)
+        else:
+            goal = self.bench[:2]
+        x, z, yaw = self.worker
+        dx, dz = goal[0] - x, goal[1] - z
+        dist = math.hypot(dx, dz)
+        step = min(1.48 * dt, dist)
+        self.stride += step
+        if dist > step:
+            self.worker = x + dx * step / dist, z + dz * step / dist, math.atan2(dz, dx)
+        elif self.state != "watch":
+            self.worker = self.bench if self.state == "out" else (*goal, self.yaw)
+            self.state = {"back": "work", "out": "rest", "leave": "gone"}[self.state]
+            self.elapsed = 0.0
+        else:
+            self.watching = True
+            self.worker = *goal, math.atan2(self.q - goal[1], self.p - goal[0])
+
+    def eject(self, x, z, kind):
+        a = self.yaw + self.rng.uniform(0.55, 2.45)
+        v = self.rng.uniform(1.2, 4.2)
+        self.flying.append((x, z, v * math.cos(a), v * math.sin(a), self.rng.uniform(1.3, 3.6), kind, 0.0))
+
+    def animate(self, w, dt, running):
+        self.flying = [(x, z, u, v, up, k, t + dt) for x, z, u, v, up, k, t in self.flying if t + dt < up / 4.905]
+        if not running:
+            return
+        self.motor += dt
+        if self.foot:
+            return
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        heights = [w.ground_y(self.p + a*c - b*s, self.q + a*s + b*c)
+                   for a in (-0.52, 0.58) for b in (-0.49, 0.49)]
+        l, r, fl, fr = heights
+        blend = min(1, dt * 10)
+        self.pitch += ((fl + fr - l - r) / 2.2 - self.pitch) * blend
+        self.roll += ((r + fr - l - fl) / 1.96 - self.roll) * blend
+        target = sum(heights) / 4 - w.ground_y(self.p, self.q) + 0.018 * math.sin(5 * self.phase)
+        dt = min(dt, 0.05)
+        self.spring += (145 * (target - self.bounce) - 12 * self.spring) * dt
+        self.bounce += self.spring * dt
 
     def stamp(self, x, z, radius, now):
         hit = (self.cols - x) ** 2 + (self.rows[:, None] - z) ** 2 <= radius**2
+        fresh = np.count_nonzero(hit & (now - self.cut >= GROW * 0.65))
+        outlet = .18 if self.foot else .83
+        for _ in range(min(12, fresh * 3)):
+            self.eject(x - outlet*math.sin(self.yaw), z + outlet*math.cos(self.yaw), 0)
+        for item in self.debris[:]:
+            a, b, kind = item
+            if (a - x)**2 + (b - z)**2 <= radius**2:
+                self.debris.remove(item)
+                self.eject(a, b, kind)
+                self.spring = 0.86
         self.cut[hit] = now
 
     def head(self):
@@ -116,10 +214,7 @@ class Field:
             if dist < 0.04:
                 self.next += 1
                 if self.next == len(self.route):
-                    self.route.reverse()
-                    self.next = 1
-                    self.rest = now + GROW * 0.8
-                    self.speed = 0.0
+                    self.finish_pass(now)
         else:
             throttle, self.steer, mouse = controls
             self.yaw += self.steer * dt * 2.35
@@ -130,6 +225,8 @@ class Field:
         self.p = min(self.x + self.w - pad, max(self.x + pad, self.p + self.speed * dt * math.cos(self.yaw)))
         self.q = min(self.z + self.h - pad, max(self.z + pad, self.q + self.speed * dt * math.sin(self.yaw)))
         self.phase += self.speed * dt
+        if controls is None:
+            self.worker = self.p, self.q, self.yaw
         if not self.foot:
             self.stamp(self.p, self.q, 0.99, now)
         elif abs(old - self.swing) > 0.001:
@@ -163,7 +260,7 @@ class Field:
         if self.progress():
             self.finished = True
             self.paid = self.started
-            self.rest = self.started + GROW * 0.7
+            self.finish_pass(self.started)
             self.speed = 0.0
             return swipe, self.reward
         self.finished = self.left <= 0
@@ -257,25 +354,41 @@ class Shift:
                 site = w.lawns.get(key)
                 if not site:
                     continue
-                if key not in self.fields:
-                    self.fields[key] = Field(site)
-                f = self.fields[key]
+                f = self.fields.get(key)
+                if f is None or f.day != sim.clock.day:
+                    f = self.fields[key] = Field(site, sim.clock.day)
+                    if not day:
+                        f.state = "off"
                 if math.hypot(f.cx - x, f.cz - z) > 88:
                     continue
                 self.visible.append(f)
-                f.working = day and self.now >= f.rest
+                if f.state == "off" and day:
+                    f.state = "work"
+                if f.state in ("off", "gone"):
+                    continue
+                if not day:
+                    f.state = "leave"
                 if not f.working:
+                    f.animate(w, dt, False)
+                    f.walk(dt, self.now)
+                    if f.state == "rest" and f.elapsed - dt < 0.65 <= f.elapsed:
+                        volume = 0.65 * max(0, 1 - math.dist((x, z), f.bench[:2]) / 18)
+                        if volume:
+                            aud.play("beer_open", volume)
                     continue
                 d = math.hypot(f.p - x, f.q - z)
                 vol = 0.49 * max(0, 1 - d / 42) ** 2
                 if dt > 0 and f.move(dt, self.now) and vol > 0.01:
                     aud.play("trim_swipe", vol, 1 + 0.12 * f.swing)
+                f.animate(w, dt, f.working)
+                if not f.working:
+                    continue
                 levels[f.foot] = max(
                     levels.get(f.foot, (0.0, 1.0)), (vol, 0.85 + 0.09 * abs(f.speed) + 0.12 * abs(f.swing))
                 )
                 if not available or sim.mode != "foot" or d > 12 or self.now - f.paid < GROW * 0.65:
                     continue
-                if np.count_nonzero(self.now - f.cut >= GROW * 0.65) < f.cut.size * 0.15:
+                if not np.any(self.now - f.cut >= GROW * 0.65):
                     continue
                 if self.now - f.spoken > 50:
                     say(
@@ -291,10 +404,46 @@ class Shift:
             if f not in self.visible:
                 gl3d.free_model(self.grass.pop(f))
         self.sound(aud, levels)
-        if self.offer and rl.is_key_pressed(rl.KEY_Y):
-            self.active = self.offer
-            self.active.start(self.now)
-            self.result = ""
+
+    def take_over(self, sim):
+        f = self.active = self.offer
+        self.offer = None
+        f.start(self.now)
+        self.result = ""
+        wk = sim.walker
+        self.origin = wk.x, wk.y, wk.h
+        self.side = 1 if (wk.y - f.q)*math.cos(f.yaw) >= (wk.x - f.p)*math.sin(f.yaw) else -1
+        self.duration = MOUNT + max(MOUNT, math.hypot(wk.x - f.p, wk.y - f.q) / 2.4)
+        self.entry = 0.0
+        self.exit = None
+        f.state = "watch"
+        f.watching = False
+        f.worker = f.p + self.side * math.sin(f.yaw), f.q - self.side * math.cos(f.yaw), f.yaw
+
+    def beside(self, f):
+        return f.p - self.side * math.sin(f.yaw), f.q + self.side * math.cos(f.yaw)
+
+    def release(self, sim):
+        f = self.active
+        wk = sim.walker
+        if self.entry < self.duration - MOUNT:
+            wk.x, wk.y, wk.h = self.origin
+        else:
+            wk.x, wk.y = self.beside(f)
+            wk.h = f.yaw
+        wk.lx, wk.ly = wk.x, wk.y
+        wk.vx = wk.vy = wk.vz = wk.z = 0.0
+        wk.az = sim.w.ground_y(wk.x, wk.y)
+        wk.moving = False
+        if f.state == "watch":
+            f.state = "work" if self.entry < MOUNT else "back"
+            if f.working:
+                f.worker = f.p, f.q, f.yaw
+            else:
+                f.next = max(0, f.next - 1)
+            f.watching = False
+        f.speed = 0
+        self.active = None
 
     def draw(self, sim, overhead=False):
         import mowart
@@ -311,10 +460,10 @@ class Shift:
                         rl.draw_plane(
                             rl.Vector3(x, sim.w.ground_y(x, z) + 0.045, z), rl.Vector2(float(b - a) * 0.5, 0.51), col
                         )
-            if 7 <= sim.clock.hour < 19 and sim.clock.dark < 0.45:
-                mowart.draw(f, sim.w, self.models, getattr(sim, "lik", 0) if self.active is f else None)
-        f = self.active
+            mowart.draw(f, sim.w, self.models, self, getattr(sim, "lik", 0))
+        f = self.active or self.offer
         if f:
+            mowart.border(f, sim.w, (self.entry if self.active else 0) + f.motor)
             for i, j in ((0, 0), (0, f.h), (f.w, 0), (f.w, f.h)):
                 x, z = f.x + i, f.z + j
                 y = sim.w.ground_y(x, z)
@@ -326,20 +475,27 @@ class Shift:
 
         if self.offer:
             label = "тримерот" if self.offer.foot else "косилката"
-            rl.draw_rectangle(w // 2 - 180, h // 5, 360, 40, rl.Color(12, 33, 29, 235))
-            font.draw_text("[Y]  Преземи " + label, w // 2 - 153, h // 5 + 7, 22, rl.WHITE)
+            rl.draw_rectangle(w // 2 - 212, h // 5, 424, 40, rl.Color(12, 33, 29, 235))
+            font.draw_text("[F / Enter]  Преземи " + label, w // 2 - 192, h // 5 + 7, 22, rl.WHITE)
 
     def frame(self, sim, renderer, particles, present, aud, say, w, h, dt, t):
         import font
 
         f = self.active
-        if rl.is_key_pressed(rl.KEY_ESCAPE) or (self.result and rl.is_key_pressed(rl.KEY_ENTER)):
-            self.active = None
+        if self.exit is None and (rl.is_key_pressed(rl.KEY_ESCAPE) or
+                                  (self.result and (rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_F)))):
+            self.exit = 0.0
             self.sound(aud, {})
-            font.clear_latch()
-            return
         mouse = rl.get_mouse_delta().x
-        if not self.result:
+        entering = self.entry < self.duration
+        if self.exit is not None:
+            self.exit += dt
+        elif entering:
+            self.entry = min(self.duration, self.entry + dt)
+        if self.entry >= MOUNT and f.state == "watch":
+            f.walk(dt, self.now)
+        running = not entering and not self.result and self.exit is None
+        if running:
             down = rl.is_key_down
             controls = down(rl.KEY_W) - down(rl.KEY_S), down(rl.KEY_D) - down(rl.KEY_A), mouse
             swipe, reward = f.play(dt, controls)
@@ -355,12 +511,13 @@ class Shift:
             if self.result:
                 self.sound(aud, {})
                 say("Браво, мајсторе!" if reward else "Ајде, ќе довршам јас.", f.p, f.q, "Rabotnik", True)
+        f.animate(sim.w, dt, running)
         aud.update(paused=True)
         aud.reap()
         x, z = f.p, f.q
         y = sim.w.ground_y(x, z)
         c, s = math.cos(f.yaw), math.sin(f.yaw)
-        r = 3.1 if f.foot else 4.7
+        r = (3.1 if f.foot else 4.7) + 2.8 * (1 - self.entry / self.duration)
         # Offset the foot camera so the operator does not hide the cutting head.
         side = 1.05 if f.foot else 0.0
         dx, dz = -r * c - side * s, -r * s + side * c
@@ -390,6 +547,10 @@ class Shift:
         finally:
             present.end(False, False)
             rl.end_drawing()
+        # EndDrawing polls raylib. Returning earlier replays Esc/Enter in the city.
+        if self.exit is not None and self.exit >= MOUNT:
+            self.release(sim)
+            font.clear_latch()
 
     def hud(self, w, h):
         import font
@@ -401,9 +562,7 @@ class Shift:
         label = self.result or f"{math.ceil(f.left)} сек.     {int(100 * f.score)}% / 85%     Награда  {f.reward} ден."
         font.draw_text(label, 20, 9, 24, lime)
         action = "Глушец лево / десно  замавни" if f.foot else "Коси со возење"
-        guide = (
-            "Enter  назад" if self.result else "W/S  напред / назад     A/D  сврти     " + action + "     Esc  излез"
-        )
+        guide = "F / Enter  назад" if self.result else "W/S  напред / назад     A/D  сврти     " + action + "     Esc  излез"
         font.draw_text(guide, 20, 43, 17, rl.WHITE)
         rl.draw_rectangle(0, 72, int(w * f.score), 4, lime)
         # North-up field plan. Only bright cells count towards this contract.

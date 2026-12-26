@@ -55,8 +55,8 @@ class LawnTests(unittest.TestCase):
             self.assertEqual(f.play(0.05, (1, 0, 0))[1], 0)
 
     def test_shift(self):
-        w = SimpleNamespace(chunk=120, lawns={(0, 0): (10, 20, 12, 8, False)})
-        sim = SimpleNamespace(w=w, clock=SimpleNamespace(hour=23, dark=1), focus=lambda: (11, 21), mode="foot")
+        w = SimpleNamespace(chunk=120, lawns={(0, 0): (10, 20, 12, 8, False)}, ground_y=lambda x, z: 0)
+        sim = SimpleNamespace(w=w, clock=SimpleNamespace(day=0, hour=23, dark=1), focus=lambda: (11, 21), mode="foot")
         shift = mowing.Shift()
         aud, say = Mock(), Mock()
         shift.update(sim, 0.04, aud, say, True)
@@ -64,10 +64,11 @@ class LawnTests(unittest.TestCase):
         self.assertFalse(f.working)
         self.assertIsNone(shift.offer)
         sim.clock.hour, sim.clock.dark = 11, 0
-        with patch.object(mowing.rl, "is_key_pressed", return_value=True):
-            shift.update(sim, 0.04, aud, say, True)
+        shift.update(sim, 0.04, aud, say, True)
+        sim.walker = SimpleNamespace(x=11, y=21, h=0)
+        shift.take_over(sim)
         self.assertIs(f, shift.active)
-        self.assertTrue(f.working)
+        self.assertEqual(f.state, "watch")
         self.assertLess(f.todo.sum(), f.cut.size)
         say.assert_called_once()
         shift.active = None
@@ -76,6 +77,82 @@ class LawnTests(unittest.TestCase):
         self.assertAlmostEqual(shift.growth(f).min(), 0.5)
         shift.now += mowing.GROW
         self.assertTrue((shift.growth(f) == 1).all())
+
+    def test_exit_presents_and_consumes_key(self):
+        for foot in (False, True):
+            for key, result in ((mowing.rl.KEY_ESCAPE, ""), (mowing.rl.KEY_ENTER, "done"), (mowing.rl.KEY_F, "done")):
+                w = SimpleNamespace(ground_y=lambda x, z: 0, edges_near=lambda *a: [])
+                sim = SimpleNamespace(w=w, walker=SimpleNamespace(x=10, y=21, h=0))
+                shift = mowing.Shift()
+                shift.offer = mowing.Field((10, 20, 9, 5, foot))
+                shift.take_over(sim)
+                shifted = shift.active
+                shift.entry = shift.duration
+                shift.result = result
+                present, aud = Mock(), Mock()
+                with patch.object(mowing, "rl") as rl, patch.object(shift, "hud"):
+                    rl.KEY_ESCAPE, rl.KEY_ENTER, rl.KEY_F = 256, 257, 70
+                    rl.CAMERA_PERSPECTIVE = 0
+                    rl.is_key_pressed.side_effect = lambda k: k == key and not rl.end_drawing.called
+                    rl.get_mouse_delta.return_value.x = 0
+                    for _ in range(25):
+                        shift.frame(sim, Mock(), None, present, aud, Mock(), 800, 600, .05, 0)
+                        if not shift.active:
+                            break
+                    self.assertIsNone(shift.active)
+                    self.assertGreater(rl.end_drawing.call_count, 0)
+                    self.assertEqual(present.end.call_count, rl.end_drawing.call_count)
+                    self.assertFalse(rl.is_key_pressed(key))
+                    self.assertIsNone(shift.offer)
+                    self.assertEqual(sim.walker.vx, 0)
+                    self.assertEqual((sim.walker.x, sim.walker.y), shift.beside(shifted))
+
+    def test_two_passes_and_next_day(self):
+        from clock import GameClock
+
+        for width, height in ((18, 10), (5, 9)):
+            w = SimpleNamespace(ground_y=lambda x, z: 0, chunk=120,
+                                lawns={(0, 0): (10, 20, width, height, width < 8)})
+            sim = SimpleNamespace(w=w, clock=GameClock(7), focus=lambda: (15, 23), mode="foot")
+            shift, aud = mowing.Shift(), Mock()
+            aud.loop = lambda *a, **k: None
+            states = []
+            for _ in range(6600):
+                sim.clock.update(.1)
+                shift.update(sim, .1, aud, None, False)
+                f = shift.visible[0]
+                if not states or states[-1] != f.state:
+                    states.append(f.state)
+                    if f.state == "rest":
+                        self.assertEqual(f.worker, f.bench)
+                    if f.state == "back":
+                        self.assertEqual(shift.growth(f).min(), 1)
+            self.assertEqual(states, ["work", "out", "rest", "back", "work", "out", "rest", "leave", "gone"])
+            self.assertEqual(sum(call.args[0] == "beer_open" for call in aud.play.call_args_list), 2)
+            self.assertEqual(f.passes, 2)
+            sim.clock.shift(13)
+            shift.update(sim, .1, aud, None, False)
+            self.assertTrue(shift.visible[0].working)
+            self.assertEqual(shift.visible[0].passes, 0)
+
+    def test_blade_contact_and_suspension(self):
+        w = SimpleNamespace(ground_y=lambda x, z: .06*x - .03*z)
+        for foot in (False, True):
+            f = mowing.Field((10, 20, 9, 5, foot))
+            x, z = f.head() if foot else (f.p, f.q)
+            f.debris = [(x, z, 1), (x, z, 2)]
+            f.move(.04, 1, (0, 0, 5))
+            self.assertFalse(f.debris)
+            self.assertEqual({k for *_, k, t in f.flying}, {0, 1, 2})
+            f.animate(w, .04, True)
+            self.assertGreater(f.motor, 0)
+            if not foot:
+                self.assertGreater(f.bounce, 0)
+                self.assertGreater(f.pitch, 0)
+                self.assertLess(f.roll, 0)
+            f.animate(w, 1, False)
+            f.stamp(x, z, .45, 1)
+            self.assertFalse(f.flying)
 
     def test_crew_skins(self):
         import mowart
@@ -116,7 +193,7 @@ class LawnTests(unittest.TestCase):
 
 def check_city():
     import pyray as rl
-    import bake, grass, gl3d, world, yardground
+    import bake, grass, gl3d, world, yardground, present, font
 
     rl.set_config_flags(rl.FLAG_WINDOW_HIDDEN)
     rl.init_window(512, 512, "Lawn check")
@@ -134,6 +211,41 @@ def check_city():
         assert w.lawns.get(key), key
         print(key, w.lawns[key])
     assert len(set(w.lawns.values())) == 6
+    font.load()
+    screen = present.Present()
+    shift = mowing.Shift()
+    sim = SimpleNamespace(w=w, lik=0, money=0)
+
+    def draw(cam, *args):
+        rl.begin_mode_3d(cam)
+        shift.draw(sim)
+        rl.end_mode_3d()
+
+    renderer = SimpleNamespace(draw=draw, prepare_far=lambda *args: None)
+    aud, say = Mock(), Mock()
+    for foot in (False, True):
+        for action in ("cancel", "win", "expire"):
+            f = mowing.Field(next(site for site in w.lawns.values() if site[4] == foot))
+            shift.visible, shift.offer = [f], f
+            sim.walker = SimpleNamespace(x=f.p, y=f.q+1, h=0)
+            shift.take_over(sim)
+            for frame in range(50):
+                if frame == 28 and action == "win":
+                    f.cut[:] = f.started
+                if frame == 28 and action == "expire":
+                    f.left = .01
+                key = rl.KEY_ESCAPE if action == "cancel" else rl.KEY_ENTER
+                with patch.object(rl, "is_key_pressed", side_effect=lambda k: k == key and frame == 30):
+                    screen.activate(512, 512)
+                    shift.frame(sim, renderer, None, screen, aud, say, 512, 512, .05, 0)
+                if not shift.active:
+                    break
+            assert not shift.active and f.state == ("out" if action == "win" else "back")
+            assert bool(shift.result) == (action != "cancel")
+            f.walk(30, shift.now)
+            assert f.state == ("rest" if action == "win" else "work")
+            print("trimmer" if foot else "mower", action, "released on frame", frame)
+    shift.close()
     rl.unload_render_texture(rt)
     grass.close()
     rl.close_window()

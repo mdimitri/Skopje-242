@@ -2810,6 +2810,7 @@ def main():
             if not sim.mowing.active:
                 rl.enable_cursor()
                 mouse_grab = False
+                wait_release = True
                 dt_smooth = None
             continue
         if sim.stations.manual:
@@ -3312,6 +3313,11 @@ def main():
             enter_pressed = False
         if selfie.active:
             sf_due_ = selfie.advance(dt)
+        if (enter_pressed and sim.mowing and sim.mowing.offer and sim.mode == "foot"
+                and not (show_map or insp.active or sim.missions.active or sim.missions.modal)):
+            sim.mowing.take_over(sim)
+            rl.poll_input_events()
+            continue
         if enter_pressed and gtc.door_key(sim):
             pass                                             # Enter / F at a GTC door: through it
         elif enter_pressed and escride.start(sim):

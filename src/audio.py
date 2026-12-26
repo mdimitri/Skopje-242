@@ -432,6 +432,11 @@ def build():
     hiss = grass_rng.standard_normal(len(t)).astype(np.float32)
     S["trim_swipe"] = ((hiss-_lp(hiss,8)+.5*np.sin(2*np.pi*(880*t-770*t*t))) *
                        np.sin(np.pi*t/.32)**2).astype(np.float32)
+    # Aluminium ring pull, then escaping carbonation.
+    t = _t(.63)
+    fizz = grass_rng.standard_normal(len(t)).astype(np.float32)
+    S["beer_open"] = ((np.sin(2*np.pi*2150*t) + .6*np.sin(2*np.pi*3520*t)) * np.exp(-75*t)
+                      + .42*(fizz-_lp(fizz, 6))*np.exp(-7*t)*np.minimum(1, t*90)).astype(np.float32)
     # crickets
     t = _t(4.0)
     carr = np.sin(2 * np.pi * 4300 * t)
