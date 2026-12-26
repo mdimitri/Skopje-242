@@ -1794,7 +1794,7 @@ class Peds:
         if flee is not None:
             p.mode, p.t, p.vx, p.vy = "flee", 8.0, flee[0], flee[1]
         p.gz = gz
-        p.arch = self.rng.choice(vehicles.WALKERS)
+        p.arch = vehicles.random_walker(self.rng)
         p.shirt = self.rng.randrange(3) if shirt is None else shirt
         p.skin = self.rng.randrange(4)
         self.list.append(p)

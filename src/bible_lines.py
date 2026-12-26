@@ -479,3 +479,6 @@ HERO["vojnik"] += [TXT("bible_lines.1108"), TXT("bible_lines.1109"), TXT("bible_
 HERO["navivac"] += [TXT("bible_lines.1111"), TXT("bible_lines.1112"), TXT("bible_lines.1113")]
 HERO["administratorka"] += [TXT("bible_lines.1114"), TXT("bible_lines.1115"), TXT("bible_lines.1116")]
 HERO["nastavnica"] += [TXT("bible_lines.1117"), TXT("bible_lines.1118"), TXT("bible_lines.1119")]
+
+from street_cast import ROLES
+ARCH_STYLE.update({key: role.style for key, role in ROLES.items()})

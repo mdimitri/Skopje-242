@@ -165,6 +165,11 @@ CLIPS = {
     'sigh': clip(t=(-7, 0, 0), t2=(7, 0, 0), h=(-12, 0, 0), h2=(14, 0, 0)),
     'fingers': clip(B(-.06, .06, .08), B(-.02, .06, .1), B(-.02, .06, .1), B(-.06, .06, .08), h=(14, 0, 0)),
 }
+from street_cast import ROLES
+for role in ROLES.values():
+    a, b = role.start, role.end
+    CLIPS[role.gesture] = clip(F(*a[:3]), F(*b[:3]), h=(*a[3:], 0), h2=(*b[3:], 0),
+                               t=(0, a[4] / 3, 0), t2=(0, b[4] / 3, 0))
 NAMES = list(CLIPS)
 RIDE_OK = {'wave', 'point', 'pointup', 'phone', 'screen', 'selfie', 'drink', 'eat', 'smoke', 'scratch', 'wipe', 'facepalm', 'fist',
            'thumbs', 'salute', 'kiss', 'call', 'cheer', 'look', 'shrug', 'watch', 'glasses', 'hair', 'peer', 'show', 'raise', 'heart'}

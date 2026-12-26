@@ -1,7 +1,7 @@
 # 3D people
 
-Builds the skinned models in `assets/heroes3d/`: the 24 heroes after their avatar pictures in `assets/likovi/`, and the 44
-street roles (`npc-<role>.glb`).
+Builds the skinned models in `assets/heroes3d/`: the 24 heroes after their avatar pictures in `assets/likovi/`, and the 77
+street models (including the player placeholder) (`npc-<role>.glb`).
 
     pip install bpy scikit-image pillow numpy
     cd tools/heroes3d && python export.py stojan ../../out

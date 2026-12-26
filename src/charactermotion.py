@@ -71,3 +71,7 @@ MOTION.update({
     'Skejter': (6, 1.12, 1.11, 1.19), 'Rolerash': (7, 1.17, 1.18, 1.09),
     'Kocija': (8, .59, .63, .56),
 })
+
+from street_cast import ROLES
+MOTION.update({key: (i % 10, .45 + .43 * role.speed, .48 + .42 * role.speed, .58 + .10 * role.temper)
+               for i, (key, role) in enumerate(ROLES.items())})

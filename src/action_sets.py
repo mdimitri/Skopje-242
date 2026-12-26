@@ -1544,3 +1544,62 @@ FIDGETS = {
     'administratorka': _F('shift glasses hair watch sigh yawn inspect fan screen neckroll shoulders headshake brush behind fingers crossed lookup lookdown nod stretch'),
     'nastavnica': _F('shift glasses crossed hair watch headshake nod sigh behindback read brush back neckroll lookdown behind shoulders hips think fingers lookup'),
 }
+
+
+from street_cast import ROLES
+
+# Role-specific gestures in addition to the animated personal errand.
+_ROUTINES = {
+    "Influenserka": "selfie hair kiss heart",
+    "Studentka": "read write text stretch",
+    "Lekarka": "write read crossed sigh",
+    "Pekarka": "wipe bend offer stretch",
+    "Planinarka": "stretch peer wipe lookup",
+    "Bibliotekarka": "read write glasses behindback",
+    "Mehanicharka": "hammer bend wipe flex",
+    "Cvekarka": "offer bow count fan",
+    "Fotografka": "peer bend lookup selfie",
+    "Volonterka": "wave bigwave offer thumbs",
+    "Trenerka": "clap flex stretch count",
+    "Novinarka": "write call text peer",
+    "Arhitektka": "write lookup pointup read",
+    "Muzicharka": "sing dance bow clap",
+    "Penzionerka": "back lookdown fan count",
+    "Programerka": "text glasses neckroll fingers",
+    "Krojacka": "fingers bend offer brush",
+    "Vodichka": "bigwave pointup call count",
+    "Maratonka": "stretch twist swingarms wipe",
+    "KafeGazdarica": "wipe offer count call",
+    "Ogovaracka": "call wave peer headshake",
+    "Redarka": "count crossed headshake sigh",
+    "Shminkerka": "hair selfie kiss brush",
+    "Preprodavachka": "count shrug show pockets",
+    "Direktorka": "crossed write sigh headshake",
+    "Sosedka": "call read fist headshake",
+    "Kockarka": "count facepalm pockets sigh",
+    "Navivachka": "cheer clap fist sing",
+    "Blogerka": "eat drink selfie write",
+    "Agentka": "show pointup text offer",
+    "TetkaVrski": "wave kiss call shrug",
+    "Trendseterka": "twirl hair selfie show",
+    "Organizatorka": "count write call facepalm",
+}
+for key, role in ROLES.items():
+    SETS[key] = f"""{role.gesture} s* {role.gesture}
+phone sw* discuss the problem
+watch sw* check the next errand
+point sw* explain the plan
+screen sw check messages
+nod sw agree
+look sw check surroundings
+think s consider options
+shift s change footing
+scratch sw scratch head
+yawn s yawn
+behind sw look back
+inspect s check hands
+hips s wait
+dust s dust off clothes
+shoulders s loosen shoulders
+""" + "\n".join(f"{clip} s {clip}" for clip in _ROUTINES[key].split())
+    FIDGETS[key] = tuple(row[0] for row in actions_of(key))

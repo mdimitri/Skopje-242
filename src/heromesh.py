@@ -30,6 +30,9 @@ HAND = {'maca': .1376, 'stojan': .1814, 'burek': .1792, 'bilder': .2200, 'nastav
         'Jogger': 0.1781, 'Paramedik': 0.1781, 'Vojnik': 0.1816, 'Patar': 0.1781, 'Obezbeduvanje': 0.187, 'Velosipedist': 0.1781,
         'Dedo na Kolo': 0.1692, 'Moped Tomos': 0.1781, 'Glovo Skuter': 0.1781, 'Trotinet Dete': 0.1054, 'E-Trotinet Hipster': 0.1781,
         'Skejter': 0.1781, 'Rolerash': 0.1781, 'Kocija': 0.1692}
+from street_cast import SCALES
+HAND.update({key: .090 * 1.68 * scale for key, scale in SCALES.items()})
+HAND.update({"Kiosk Chika": .106 * 1.68 * .96, "Golabar": .106 * 1.68 * .95})
 PARENT = {'pelvis': None, 'torso': 'pelvis', 'head': 'torso'}
 for _s in ('1', '-1'):
     PARENT |= {'thigh'+_s: 'pelvis', 'calf'+_s: 'thigh'+_s, 'foot'+_s: 'calf'+_s,

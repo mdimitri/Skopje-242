@@ -425,3 +425,14 @@ LINES.update({
 "Свиркачу, коњот ми го плашиш!|Полека со тој автомобил!|Еден коњ имам, сто твои не вредат!|Тргни се, не оди назад колава!|Тој не јаде бензин, почитувај!|Речиси ме закачи!|Камшикот не е за тебе, ама блиску е!|Паркираш пред коњ, а?!|Брза со лизинг кола!|Ќе те клоца, не стој позади!",
 ),
 })
+
+
+from street_dialogue import STORIES
+
+for key, story in STORIES.items():
+    LINES[key] = (
+        f"{story.quote}|{story.aside}|{story.response}",
+        f"{story.problem}|Ало, треба {story.prepare}.|Ќе се јавам штом успеам {story.finish}.",
+        f"Време е {story.task}.|Уф, доцнам! Морам {story.prepare}.|Ќе стигнам ли {story.finish}?",
+        f"Ене таму одам {story.task}.|Прво {story.prepare}, после {story.task}.|Останува {story.finish}.",
+    )

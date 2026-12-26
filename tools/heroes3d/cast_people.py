@@ -124,12 +124,12 @@ person('Advokat', .144, dict(hair='short', face=(('glasses', 'Frame', .19),), ch
        sh=.114, wa=.090, hi=.096, be=.074, leg=.380, neck=.735, wear=(('coat', .14, 'Top', 22, 1.05), ('open', 'Top', .032, .013, 'Trim'), ('collar', 'Under', 18), 'tie', ('watch', 1)), hold=dict(R=((.150, .345, .030), 'hang', 'case', 'Case', .026, .062, .092)))
 person('Teretana Brat', .128, dict(hair='crew', beard=('stubble',), jaw=.70, chin=.34, nose=(.19, .17, .20), lips=(.27, -.43, .03, .040), brow=(.7, .054, .38), lid=(14, 26)), dict(Hair='221a14', Top='e8e8ec', Legs='1e1e24', Shoe='e0e0e0', ShoeTrim='325ac8', Shaker='325ac8', Sock='f0f0f0'), 1.04,
        sh=.146, wa=.104, hi=.112, be=.084, ch=.098, pecs=.026, ar=.058, muscle=1.16, th=.072, nk=.070, leg=.345, neck=.755, top='tank', legs='shorts', shoes='sneaker', belt='Legs', wear=('hem', ('tankstraps', .016), ('chain', .16, .004)), hold=dict(R=((.190, .430, .120), 'low', 'shaker')))
-person('Kiosk Chika', .154, fem(hair='bun', lash=.5, jaw=.56, cheek=.25, lips=(.23, -.44, .05, .042), iris=BROWN), dict(Hair='3a2418', Top='b43c64', Under='ffd0d8', Legs='3c3c46', Shoe='1e1c1c', Trim='c85a7e', Red='d22828', White='f0f0f0', Tights='5a4848', Skirt='3c3c46'), .96,
-       **woman(sh=.096, wa=.098, hi=.116, be=.090, ch=.082, back=.074, bust=.030, ar=.038, nk=.040, leg=.375, neck=.700), legs='tights', shoes='slipper', wear=(('skirt', .5, 1.12, 'Skirt', 0), ('coat', .12, 'Top', 24, 1.06), ('open', 'Top', .036, .013), 'pearls', 'tray'), hold=dict(L=((.120, .490, .180), 'fwd', None), R=((.120, .490, .180), 'fwd', None)))
+person('Kiosk Chika', .154, dict(hair='short', beard=('stubble',), jaw=.56, cheek=.25, lips=(.23, -.44, .05, .042), iris=BROWN), dict(Hat='685644', Brim='413328', Legs='353341', Hair='3a2418', Top='b43c64', Under='ffd0d8', Shoe='1e1c1c', Trim='c85a7e', Red='d22828', White='f0f0f0', Tights='5a4848', Skirt='3c3c46'), .96,
+       sh=.115, wa=.107, hi=.105, be=.094, leg=.36, neck=.70, legs='jeans', wear=(('open', 'Top', .035, .012), 'tray'), hold=dict(L=((.120, .490, .180), 'fwd', None), R=((.120, .490, .180), 'fwd', None)))
 person('Ribar', .150, old(hair='brim', beard=('full',), nose=(.20, .20, .26), lid=(20, 28)), dict(Hair='8a8a8a', Hat='968c5a', Brim='6a6240', Top='8c8c5a', Vest='5e7048', Legs='6e6446', Shoe=('2e4a34', .4), Trim='7a8c5e', Bucket='325aa0', Wood='4a3626'), 1.0,
        sh=.116, wa=.114, hi=.108, be=.104, leg=.345, neck=.705, legs='boots', shoes='boot', wear=(('open', 'Vest', .034, .010), ('pockets', 'Trim', .42, .060, .014), ('collar', 'Top', 26)), hold=dict(L=((.180, .340, .040), 'hang', 'bucket'), R=((.150, .480, .150), 'fwd', 'rod')))
-person('Golabar', .152, old(hair='scarf', nose=(.17, .18, .22), lips=(.22, -.48, .04, .030), brow=(-.5, .036, .44), cheek=.22), dict(Hair='9a9a9a', Kerchief='964658', Flower='d8b070', Top='786e64', Trim='4c463c', Skirt='46423c', Shoe='1e1c1c', Bag='d8c48c', Basket='a8824e', Tights='46403c'), .95,
-       sh=.108, wa=.116, hi=.118, be=.106, bust=.018, leg=.340, neck=.680, hunch=.028, legs='tights', shoes='slipper', wear=(('coat', .42, 'Top', 12), ('skirt', .72, 1.1), 'buttons', 'basket'), hold=dict(R=((.140, .470, .165), 'fwd', 'beans')), pose=dict(torso=(8, 0, 0), head=(-6, 0, 0)))
+person('Golabar', .152, old(hair='flat', nose=(.17, .18, .22), lips=(.22, -.48, .04, .030), brow=(-.5, .036, .44), cheek=.22), dict(Hat='685644', Brim='413328', Legs='353341', Hair='9a9a9a', Kerchief='964658', Flower='d8b070', Top='786e64', Trim='4c463c', Skirt='46423c', Shoe='1e1c1c', Bag='d8c48c', Basket='a8824e', Tights='46403c'), .95,
+       sh=.115, wa=.107, hi=.105, be=.094, leg=.36, neck=.70, legs='jeans', wear=(('open', 'Top', .035, .012), 'basket'), hold=dict(R=((.140, .470, .165), 'fwd', 'beans')), pose=dict(torso=(8, 0, 0), head=(-6, 0, 0)))
 person('Komunalec', .146, dict(hair='cap', beard=('stache',), nose=(.18, .17, .22), brow=(.6, .046, .40), lips=(.23, -.46, -.05, .028)), dict(Hat='1e2c50', Top='96b4dc', Trim='2c3a60', Legs='282c3a', Shoe='1e1c1c', Tie='2c3a60', Wood='c82828'), 1.0,
        sh=.114, wa=.108, hi=.104, be=.096, leg=.355, neck=.714, wear=(('hem', .0), ('belt',), ('collar', 'Top', 22), 'tie', 'epaulettes', ('pockets', 'Top'), 'badge'), hold=dict(L=((.120, .500, .165), 'fwd', 'clip')))
 person('Nevesta', .154, fem(hair='veil', hl=.9, lips=(.21, -.42, .06, .048), iris=BLUE, face=('studs',)), dict(Hair='3a2418', Top='f8f8fa', Skirt='f4f4f8', Veil='fafafc', Shoe='e8e8e8', Lips=('c8485e', .35), Petal='f078a0', Petal2='f8d0dc', Leaf='5a8a4a', Trim='ffffff'), .96, **woman(bust=.028), top='tank', legs='heels', shoes='heel', belt='Top',
@@ -153,3 +153,28 @@ person('E-Trotinet Hipster', .150, dict(hair='beanie', beard=('full',), nose=(.1
 person('Skejter', .150, dict(hair='backcap', nose=(.16, .15, .19), lips=(.28, -.43, .10, .030), chin=.22), dict(Hair='8a5a30', Hat='1e1e22', Top='e6e628', Trim='d05050', Legs='505a6e', Shoe='d05050'), 1.0, sh=.106, wa=.090, hi=.096, be=.074, leg=.360, neck=.715, top='tee', legs='loose', shoes='sneaker', belt='Top', wear=(('hem', .06, 'Top', .014), ('stand', 'Trim', .012), ('patch', 'Trim', .04, .024, .56)))
 person('Rolerash', .146, dict(hair='bike', nose=(.16, .15, .19), lips=(.28, -.43, .09, .030)), dict(Hat='3c78dc', Brim='f0f0f0', Top='f07828', Trim='f0a040', Legs='1e1e24', Shoe='3a3a44', Laces='f07828'), 1.0, sh=.108, wa=.086, hi=.094, be=.070, leg=.375, neck=.725, top='tee', legs='shorts', shoes='skate', belt='Legs', wear=('hem', ('stand', 'Trim', .012), 'kneepads'))
 person('Kocija', .152, old(hair='brim', beard=('big',), nose=(.21, .20, .28)), dict(Hair='4a3c32', Hat='968250', Brim='5a4630', Top='c8bc9c', Vest='6a4c34', Legs='3c3832', Shoe='2e2622'), .95, sh=.114, wa=.114, hi=.108, be=.108, leg=.345, neck=.700, legs='boots', shoes='boot', sleeve='rolled', wear=(('open', 'Vest', .040, .010), ('collar', 'Top', 28)))
+
+
+from street_cast import ROLES, SCALES
+
+OUTFITS = {
+    'pack': ('hem', ('open', 'Top', .030, .010), 'backpack'),
+    'formal': (('open', 'Top', .032, .011), ('collar', 'Top', 26), 'buttons'),
+    'trend': ('hem', ('open', 'Top', .034, .012), 'pearls'),
+    'work': (('pockets', 'Trim', .42, .060, .014), ('stand', 'Trim', .012), 'hem'),
+    'sport': ('hem', ('stand', 'Trim', .012), ('patch', 'Trim', .03, .02, .60)),
+    'coat': (('coat', .17, 'Top', 24, 1.06), ('open', 'Top', .036, .013), 'buttons'),
+    'dress': (('skirt', .52, 1.12, 'Skirt', 0), 'pearls'),
+}
+for i, (key, role) in enumerate(ROLES.items()):
+    hair = 'a09891' if role.routine == 'elder' else ('332620','703923','c89156','241c21','5d4434')[i % 5]
+    legs = ('30344a','4c4149','22202b','335575')[i % 4]
+    face = (('glasses', 'Frame', .20),) if key in ('Programerka','Bibliotekarka','Arhitektka','Redarka') else ()
+    person(key, .146 + .002*(i%5), fem(hair=role.hair, face=face, jaw=.48+.02*(i%6),
+           iris=(BROWN, GREEN, HAZEL, BLUE)[i%4], lips=(.24,-.44,.02*(i%5),.034)),
+           dict(Skin=('db9977','bd805b','edb58e','d8976e','ae714e')[i%5], Hair=hair, Hat=role.top,
+                Brim=legs, HairBand=legs, Top=role.top, Trim='e4d59e', Under='f2eade', Legs=legs,
+                Skirt=legs, Pack='473b34', Shoe=legs, ShoeTrim=role.top, Frame='251b20', Hood=role.top),
+           SCALES[key], **woman(wa=.067+.004*(i%6), hi=.097+.004*(i%5), sh=.082+.003*(i%4)),
+           top='tee' if role.outfit=='sport' else 'shirt', legs='tights' if role.outfit=='dress' else 'jeans',
+           shoes='sneaker' if role.outfit in ('sport','pack','trend') else 'slipper', wear=OUTFITS[role.outfit])

@@ -69,7 +69,7 @@ STYLE = {
 
 ARCH_STYLE = {
     "Baba": "old", "Penzioner": "old", "Dedo na Kolo": "old",
-    "Devojka": "woman", "Majka so Kolichka": "woman", "Kiosk Chika": "woman", "Nevesta": "woman",
+    "Devojka": "woman", "Majka so Kolichka": "woman", "Kiosk Chika": "vendor", "Nevesta": "woman",
     "Dete": "kid", "Trotinet Dete": "kid",
     "Navivach": "tough", "Teretana Brat": "tough", "Kafana Chicko": "tough", "Gastarbajter": "tough", "Pandur": "tough",
     "Rabotnik": "tough", "Komunalec": "tough", "Ribar": "tough", "Golabar": "tough", "Kocija": "tough", "Chichko": "tough",
@@ -88,3 +88,6 @@ def line(arch_id, stage, rng=random):
     if own and rng.random() < 0.65:
         return rng.choice(own[stage])
     return rng.choice(GENERIC[stage])
+
+from street_cast import ROLES
+ARCH_STYLE.update({key: ("woman" if role.style == "youth" else role.style) for key, role in ROLES.items()})

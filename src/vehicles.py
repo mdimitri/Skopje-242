@@ -516,6 +516,11 @@ _P = [
     ("Patar", 1.0, 0, []),                                        # road-crew worker (crews.py), never a street walker
     ("Obezbeduvanje", 1.0, 0, []),                                # school / hospital bouncer (compounds.py), never a street walker
 ]
+from street_cast import ROLES
+from street_dialogue import STORIES
+_P.extend((key, role.speed, 2, []) for key, role in ROLES.items())
+MK_LINES.update({key: [s.quote, s.aside, s.problem] for key, s in STORIES.items()})
+MK_PED.update({key: role.name for key, role in ROLES.items()})
 PED_IDS = [p[0] for p in _P]                                      # internal keys (models, fight table)
 PED_NAMES = [MK_PED.get(p[0], p[0]) for p in _P]                    # what the player reads
 
@@ -524,7 +529,23 @@ def ped_who(p):
     """Speaker id of one pedestrian: its kind plus its own number, so each gets its own voice colour."""
     return PED_NAMES[p.arch] + "#" + str(getattr(p, "pid", 0))
 PED_SPEED = [p[1] for p in _P]
-PED_W = [p[2] for p in _P]
+WOMEN = {"Baba", "Devojka", "Majka so Kolichka", "Nevesta", *ROLES}
+CHILDREN = {"Dete", "Trotinet Dete"}
+
+
+def _balanced_weights(indices, weights):
+    # Preserve the original child share and total adult weight. Keep relative
+    # frequencies within each adult group, including zero-weight service roles.
+    totals = [0., 0.]
+    for i, w in zip(indices, weights):
+        if PED_IDS[i] not in CHILDREN:
+            totals[PED_IDS[i] in WOMEN] += w
+    half = sum(w for i, w in zip(indices, weights) if PED_IDS[i] not in CHILDREN and PED_IDS[i] not in ROLES) / 2
+    return [w if PED_IDS[i] in CHILDREN else w * half / totals[PED_IDS[i] in WOMEN]
+            for i, w in zip(indices, weights)]
+
+
+PED_W = _balanced_weights(range(len(_P)), [p[2] for p in _P])
 PED_LINES = {i: MK_LINES.get(p[0], []) for i, p in enumerate(_P)}
 PED_COUNT = len(_P)
 PLAYER = 9
@@ -552,6 +573,13 @@ ARMY_CARS = [IDS.index(n) for n in ("Voen Hamer", "Voena Niva", "Voen Kamion")] 
 FUEL_MULT = {BTR: 6.0}                                          # the APC's tanks last this many times longer
 PED_ARCH_N = PED_COUNT                                          # kept for compatibility
 WALKERS = [i for i in range(PED_COUNT) if i != PLAYER and PED_IDS[i] not in RIDERS and PED_IDS[i] not in ("Vojnik", "Paramedik", "Patar", "Obezbeduvanje")]
+_WALK_WEIGHTS = _balanced_weights(WALKERS, [1] * len(WALKERS))
+
+
+def random_walker(rng):
+    return rng.choices(WALKERS, _WALK_WEIGHTS)[0]
+
+
 PATAR = PED_IDS.index("Patar")
 PARAMEDIC = PED_IDS.index("Paramedik")
 SOLDIER = PED_IDS.index("Vojnik")
@@ -598,6 +626,8 @@ _FIGHT_NAME = {"Chichko": (45, 0.45, 7), "Baba": (28, 0.2, 5), "Biznismen": (40,
                "Teretana Brat": (100, 0.95, 14), "Kiosk Chika": (38, 0.5, 6), "Ribar": (42, 0.4, 6), "Golabar": (26, 0.1, 4),
                "Komunalec": (46, 0.35, 6), "Nevesta": (32, 0.3, 5), "Dostavuvach": (40, 0.2, 5), "Jogger": (40, 0.2, 5),
                "Vojnik": (260, 1.0, 16), "Paramedik": (45, 0.1, 4), "Patar": (55, 0.5, 8), "Obezbeduvanje": (140, 1.0, 12)}
+_FIGHT_NAME.update({key: (28 + role.temper * 6, role.temper * .16, 3 + role.temper)
+                    for key, role in ROLES.items()})
 FIGHT = [_FIGHT_NAME.get(n, (30, 0.0, 3)) for n in PED_IDS]       # riders and the player fall back to the default
 KIOSK_MENU = [(TXT("vehicles.0246"), 120, 30), (TXT("vehicles.0247"), 45, 15), (TXT("vehicles.0248"), 220, 50), (TXT("vehicles.0249"), 110, 35)]
 

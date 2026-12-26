@@ -45,11 +45,11 @@ SPECS = {
                     held=((.1, .28, .42, 'bec0c6'),)),
     'Teretana Brat': dict(build=(1.04, .28, .22, .2, .8), palette=_p('e8e8ec', 'b8b8c0', '1e1e24', 'e0e0e0', '221a14'), hair='short', outfit='shorts', props='stubble',
                           held=((.1, .26, .1, '325ac8'),)),
-    'Kiosk Chika': dict(build=(.96, .19, .15, .22, .8), palette=_p('b43c64', 'ffd0d8', '3c3c46', hair='3a2418'), hair='bun', outfit='cardigan',
+    'Kiosk Chika': dict(build=(.96, .19, .15, .22, .8), palette=_p('b43c64', 'ffd0d8', '3c3c46', hair='3a2418'), hair='short', outfit='jacket', props='stubble',
                         boxes=((.34, .92, 0, .5, .05, .56, 'f0f0f0'), (.4, .97, .15, .2, .06, .2, 'd22828'))),
     'Ribar': dict(build=_B, palette=_p('6e825a', '8c8c5a', '6e6446', '3a3226', '8a8a8a'), hair='short', outfit='vest', hat=('brim', '968c5a'),
                   held_l=((.25, .3, .25, '325aa0'),)),
-    'Golabar': dict(build=(.95, .2, .18, .19, .8), palette=_p('786e64', '4c463c', '46423c', hair='6a6a6a'), hair='scarf', outfit='coat', hat=('scarf', '964658'),
+    'Golabar': dict(build=(.95, .2, .18, .19, .8), palette=_p('786e64', '4c463c', '46423c', hair='6a6a6a'), hair='flatcap', outfit='coat',
                     boxes=((.12, .7, .4, .2, .22, .14, 'e6dcbe'),)),
     'Komunalec': dict(build=_B, palette=_p('96b4dc', '2c3a60', '282c3a'), hair='short', outfit='jacket', hat=('flat', '1e2c50'),
                       held=((.2, .03, .26, 'c82828'),)),
@@ -77,3 +77,10 @@ SPECS.update({
     'Rolerash': dict(build=_B, palette=_p('f07828', 'f0a040', '1e1e24'), hair='short', outfit='tee', hat=('helmet', '3c78dc')),
     'Kocija': dict(build=(.95, .20, .19, .19, .7), palette=_p('826446', '604830', '3c3832'), hair='short', outfit='jacket', hat=('brim', '968250')),
 })
+
+from street_cast import ROLES, SCALES
+for key, role in ROLES.items():
+    SPECS[key] = dict(build=(SCALES[key], .19, .16, .21, .68 + .23 * role.speed),
+                      palette=_p(role.top, 'e4d59e', '30344a'), hair=role.hair,
+                      outfit={'dress': 'skirt', 'sport': 'tee', 'coat': 'coat'}.get(role.outfit, 'jacket'),
+                      props='backpack' if role.outfit == 'pack' else '')

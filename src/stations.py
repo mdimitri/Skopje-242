@@ -186,7 +186,7 @@ class Stations:
         side = 1.0 if (st["ox"] - c.x) * nx + (st["oy"] - c.y) * ny > 0 else -1.0
         r = vehicles.HALF_W[c.kind] + 0.5
         p = actors.Ped()
-        p.arch = sim.rng.choice(vehicles.WALKERS)
+        p.arch = vehicles.random_walker(sim.rng)
         p.shirt, p.skin = sim.rng.randrange(3), sim.rng.randrange(4)
         p.x, p.y, p.h = c.x + nx * side * r, c.y + ny * side * r, c.h
         p.mode, p.v, p.t = "play", 1.4, 0.0

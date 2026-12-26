@@ -3894,7 +3894,7 @@ def _ped_special(arch, tone, frame, skin, tier, vehicle_only=False):
         D.update(torso=(232, 232, 236), legs=(30, 30, 36), wide=0.22, shorts=True); hat = None
         held = [(0.1, 0.26, 0.1, (50, 90, 200), 0.65, 0.0)]
     elif name == "Kiosk Chika":
-        D.update(torso=(180, 60, 100), legs=(60, 60, 70)); hat = ("bun", tuple(hair))
+        D.update(torso=(180, 60, 100), legs=(60, 60, 70)); hat = ("flat", (68, 51, 45))
         extra += [(0.34, 0.92, 0, 0.5, 0.05, 0.56, (240, 240, 240)), (0.4, 0.97, 0.15, 0.2, 0.06, 0.2, (210, 40, 40)),
                   (0.3, 0.97, -0.18, 0.22, 0.06, 0.16, (60, 120, 200))]
     elif name == "Ribar":
@@ -3902,7 +3902,7 @@ def _ped_special(arch, tone, frame, skin, tier, vehicle_only=False):
         extra += [(0.9, 1.5, 0.35, 1.9, 0.03, 0.03, (90, 66, 40))]
         held_l = [(0.25, 0.3, 0.25, (50, 90, 160), 0.44, 0.06)]               # the bucket, carried in the left hand
     elif name == "Golabar":
-        D.update(torso=(120, 110, 100), legs=(70, 66, 60)); hat = ("scarf", (150, 70, 90))
+        D.update(torso=(120, 110, 100), legs=(70, 66, 60)); hat = ("flat", (104, 86, 68))
         extra += [(0.3, 0.0, 0.2, 0.14, 0.12, 0.1, (130, 130, 138)), (0.5, 0.0, -0.2, 0.14, 0.12, 0.1, (110, 110, 120)),
                   (0.25, 0.0, -0.4, 0.14, 0.12, 0.1, (150, 150, 156)), (0.12, 0.7, 0.4, 0.2, 0.22, 0.14, (230, 220, 190))]
     elif name == "Komunalec":

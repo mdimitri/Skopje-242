@@ -12,6 +12,8 @@ import bible_lines
 import convo
 import convo_lines
 import vehicles
+from street_cast import ROLES
+from street_dialogue import STORIES
 
 # -------------------------------------------------------------------------------------- archetype -> life role
 _ROLE_KEYWORDS = (
@@ -61,6 +63,8 @@ _COMPASS = (
 
 
 def role_of(arch_id):
+    if arch_id in ROLES:
+        return ROLES[arch_id].routine
     low = (arch_id or "").lower()
     for role, keys in _ROLE_KEYWORDS:
         if any(k in low for k in keys):
@@ -545,7 +549,7 @@ def build_profile_and_tasks(pid, arch, x, y, index):
             if summary in used_summaries:
                 return None
         used_summaries.add(summary)
-        tid = f"{pid}:{dom}:{len(tasks)}"
+        tid = f"{pid}:{dom}:{len(used_summaries) - 1}"
         return Task(
             tid=tid,
             domain=dom,
@@ -577,7 +581,22 @@ def build_profile_and_tasks(pid, arch, x, y, index):
         pass_idx += 1
         guard += 1
 
+    # The first two entries seed earlier activities. Start today's agenda
+    # with a time-gated personal routine before regular neighbourhood errands.
+    if arch_id in ROLES:
+        spec, story = ROLES[arch_id], STORIES[arch_id]
+        h = spec.hour
+        routine = (
+            (story.prepare, ("inspect", "watch"), (max(0, h - 3), h - 1), "directions"),
+            (story.task, (spec.gesture, "nod"), (h, min(23, h + 3)), "help"),
+            (story.finish, ("phone", spec.gesture), ((h + 4) % 24, (h + 7) % 24), "explain"),
+        )
+        tasks[2:2] = [_make_task(spec.domain, (verb, story.aside.rstrip(".!"), clips, hours,
+                       spec.domain == "sight", help_kind, _ADULT), 0)
+                      for verb, clips, hours, help_kind in routine]
+
     profile = {
+        "arch_id": arch_id,
         "pid": pid,
         "role": role,
         "is_kid": role == "kid",
@@ -671,6 +690,8 @@ class LifeConvo:
         self.ended = False
         self.fight = False
         self.wrapped = None
+        key = state.profile.get("arch_id")
+        self.story = STORIES[key] if key in ROLES and state.current.actions[0] == ROLES[key].gesture else None
         self.list_cursor = 0
         self.handoff_to_convo = False
         self.leave_labels = tuple(convo_lines.LEAVE)
@@ -689,6 +710,8 @@ class LifeConvo:
         st = self.state
         t = st.current
         prof = st.profile
+        if self.story and not st.helped and t.help_kind == "help":
+            return f"{self.story.problem} Треба {t.summary}. Ќе ми помогнеш?"
         if st.phase == "bench_sit":
             return f"Еј здраво! Седнав малку на клупава {t.summary}. {prof['temp_line']}."
         if st.phase == "poi_act":
@@ -706,9 +729,9 @@ class LifeConvo:
         t = st.current
         out = [("Кажи ми како ти врви денот", "day")]
         if t.help_kind == "directions" and not st.helped:
-            out.append((f"Покажи му правец до {t.target_name[:28]}", "directions"))
+            out.append((f"Покажи правец до {t.target_name[:28]}", "directions"))
         elif t.help_kind == "help" and not st.helped:
-            out.append(("Помогни му со обврската", "help"))
+            out.append((self.story.offer if self.story else "Понуди помош со обврската", "help"))
         out.append(("Што друго имаш на листата денес?", "more_tasks"))
         out.append(("Ај да си помуабетиме за друго", "convo"))
         return out
@@ -727,7 +750,7 @@ class LifeConvo:
         self.pending = (act, None)
         if act == "directions":
             return self._player_direction_line()
-        if act == "help":
+        if act == "help" and not self.story:
             return "Нема проблем, еве како најлесно да го завршиш тоа."
         return lab
 
@@ -775,7 +798,12 @@ class LifeConvo:
             self.mood = min(6, self.mood + 2)
             cash = self.rng.choice((0, 60, 100, 150)) if not prof["is_kid"] else 0
             bonus = f" Повели {cash} денари од мене, ми спаси време!" if cash else " Фала ти од срце, баш ми олесна!"
-            self.text = f"Одличен совет за {t.target_name}!{bonus}"
+            if self.story:
+                self.text = self.story.response + bonus
+                if st.phase == "poi_act":
+                    st.timer = min(st.timer, 1.0)
+            else:
+                self.text = f"Одличен совет за {t.target_name}!{bonus}"
         elif act == "more_tasks":
             self.mood = min(6, self.mood + 1)
             n = len(st.tasks)
@@ -830,6 +858,9 @@ class NpcLife:
         if t.help_kind == "directions":
             return f"Извини, знаеш каде точно е {t.target_name}? Треба {t.summary}."
         if t.help_kind == "help":
+            key = st.profile.get("arch_id")
+            if key in ROLES and t.actions[0] == ROLES[key].gesture:
+                return f"{STORIES[key].problem} Ќе ми помогнеш?"
             return f"Извини, можеш да ми помогнеш на секунда? Одам {t.summary}."
         return f"Здраво! Баш брзам {t.summary}, па после имам уште куп обврски."
 

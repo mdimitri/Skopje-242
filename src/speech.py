@@ -214,13 +214,16 @@ _OLD = (TXT("speech.0102"), TXT("speech.0103"), TXT("speech.0104"), TXT("speech.
 # headscarf, child scale), so the voice matches what you see.  'f' female, 'm' male, 'c' child; True = old.
 PED_VOICE = {"Chichko": ("m", True), "Baba": ("f", True), "Biznismen": ("m", False), "Student": ("m", False), "Navivach": ("m", False),
              "Dete": ("c", False), "Rabotnik": ("m", False), "Devojka": ("f", False), "Buregdzija": ("m", False), "Ti": ("m", False),
-             "Pandur": ("m", False), "Parkingar": ("m", False), "Pop": ("m", False), "Hipster": ("m", False), "Influenser": ("f", False),
+             "Pandur": ("m", False), "Parkingar": ("m", False), "Pop": ("m", False), "Hipster": ("m", False), "Influenser": ("m", False),
              "Telefonash": ("m", False), "Penzioner": ("m", True), "Kafana Chicko": ("m", True), "Turist": ("m", False),
              "Gastarbajter": ("m", False), "Majka so Kolichka": ("f", False), "Partiski Aktivist": ("m", False), "Advokat": ("m", False),
-             "Teretana Brat": ("m", False), "Kiosk Chika": ("f", False), "Ribar": ("m", False), "Golabar": ("f", True), "Komunalec": ("m", False),
+             "Teretana Brat": ("m", False), "Kiosk Chika": ("m", False), "Ribar": ("m", False), "Golabar": ("m", True), "Komunalec": ("m", False),
              "Nevesta": ("f", False), "Dostavuvach": ("m", False), "Velosipedist": ("m", False), "Dedo na Kolo": ("m", True),
              "Moped Tomos": ("m", False), "Glovo Skuter": ("m", False), "Trotinet Dete": ("c", False), "E-Trotinet Hipster": ("m", False),
              "Skejter": ("m", False), "Rolerash": ("m", False), "Kocija": ("m", False), "Jogger": ("m", False), "Vojnik": ("m", False), "Paramedik": ("m", False), "Patar": ("m", False)}
+from street_cast import ROLES
+PED_VOICE.update({key: ("f", role.routine == "elder") for key, role in ROLES.items()})
+PED_VOICE["Obezbeduvanje"] = ("m", False)
 HERO_VOICE = {"kumplung": ("m", False), "maca": ("f", False), "mile": ("m", False), "stojan": ("m", False), "influenser": ("m", False),
               "influenserka": ("f", False), "tetkica": ("f", False), "baba": ("f", True), "dedo": ("m", True), "pandur": ("m", False),
               "doktor": ("m", False), "mali": ("c", False), "radnik": ("m", False), "burek": ("m", False), "boza": ("m", False),

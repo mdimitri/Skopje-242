@@ -1033,7 +1033,7 @@ class Transit:
         import actors as A
         p = A.Ped()
         rng = self.rng
-        p.arch = rng.choice(vehicles.WALKERS)
+        p.arch = vehicles.random_walker(rng)
         p.shirt, p.skin = rng.randrange(3), rng.randrange(4)
         p.hp = float(vehicles.FIGHT[p.arch][0])
         p.x, p.y, p.h, p.mode = x, y, h, mode
