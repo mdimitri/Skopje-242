@@ -1,5 +1,7 @@
 """Headless check of the worn footpaths: the area stays whole, nothing rises, side walls follow the sunken edge."""
+import pickle
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,8 +24,15 @@ def main():
     pos = np.concatenate((top, wall, other))
     col = np.array([(*pathwear.TOPS[0], 255)] * 6 + [(73, 70, 65, 255)] * 6 + [(9, 9, 9, 255)] * 3, "B")
     world = SimpleNamespace(chunk=120.0, chunks={}, _yard_slabs={(0, 0): [sh.box(10, 4, 60, 8)]}, th_v=lambda x, z: np.zeros(len(x)))
-    p, uv, c, tufts = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
-    again = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
+    plain = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
+    assert np.array_equal(plain[0], pos), "without the saved wear the paving is drawn new, not worked out in play"
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "paving"
+        file.write_bytes(pickle.dumps(pathwear.cook(world, (0, 0), pos, col), 5))
+        world._paving = file, {(0, 0): 0}
+        p, uv, c, tufts = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
+        file.write_bytes(pickle.dumps(pathwear.cook(world, (0, 0), pos, col), 5))
+        again = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
     assert all(np.array_equal(a, b) for a, b in zip((p, uv, c), again)), "the same chunk must wear the same way"
     assert np.isfinite(p).all() and p.dtype == pos.dtype
     assert np.array_equal(p[:3], other), "other road mesh stays as it was"

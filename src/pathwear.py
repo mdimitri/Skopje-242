@@ -1,12 +1,26 @@
 """Wear of everything paved and raised in the city: sidewalks, footpaths and islands, and the coping of the planted medians.
 
-`decay` rebuilds the paved tops in a chunk's road mesh (material 3) while it is prepared.  They and their side walls are split
+`cook` rebuilds the paved tops of a chunk's road mesh (material 3).  That takes a second or more, so `prepare` does it once for the
+whole city on the loading screen and `decay` only puts the saved result into the mesh.  The tops and their side walls are split
 into short triangles that sink and sag at the edges.  Every top vertex carries its wear (u) and 50 + the distance to the edge in
 metres (v), from which gl3d.SOLID_FS crumbles the edges, loses slabs and lets soil and grass in.  Tufts stand where the edge is
 gone and in the gutter below it, also on the courtyard slabs, whose own wear is in yardground.furnish and gl3d.OBJECT_FS.  Only
 the picture changes: people and cars keep the baked surface, at most 6 cm higher."""
+import hashlib
+import mmap
+import multiprocessing as mp
+import os
+import pickle
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
+
 import numpy as np
 import shapely as sh
+from scipy.sparse import coo_array
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 import medians
@@ -38,6 +52,7 @@ def _code(col):
 
 
 CODES = _code(np.array(TOPS))
+CORNER = np.dtype([("pos", "f4", 3), ("uv", "f4", 2), ("col", "u1", 4)])
 
 
 def _flat(w, pos, col):
@@ -50,7 +65,8 @@ def _flat(w, pos, col):
     normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
     lift = q[:, :, 1] - w.th_v(q[:, :, 0].ravel(), q[:, :, 2].ravel()).reshape(-1, 3)
     level = (np.abs(normal[:, 1]) > .8 * np.linalg.norm(normal, axis=1)) | (np.ptp(lift, axis=1) < .03)     # (slivers have no normal)
-    return ids[level & (lift > .02).all(1) & (lift < .5).all(1)]
+    planted = (c[ids] == CODES[2]) & (abs(lift - .35) < .005).all(1)                 # bake._median_grass makes these lawns
+    return ids[level & ~planted & (lift > .02).all(1) & (lift < .5).all(1)]
 
 
 def _around(w, key, lo, hi):
@@ -66,8 +82,36 @@ def _around(w, key, lo, hi):
     return np.concatenate(out)
 
 
+def _union(t):
+    """sh.union_all, several times faster: triangles that share edges without overlapping merge by dropping those edges."""
+    corner = np.unique(t.reshape(-1, 2), axis=0, return_inverse=True)[1].reshape(-1, 3)
+    edge = np.sort(np.stack((corner, np.roll(corner, -1, 1)), -1), -1).reshape(-1, 2)
+    edge = edge[:, 0] * (corner.max() + 1) + edge[:, 1]
+    order = np.argsort(edge, kind="stable")
+    twin = np.flatnonzero(np.diff(edge[order]) == 0)
+    a, b = order[twin] // 3, order[twin + 1] // 3
+    label = connected_components(coo_array((np.ones(len(a)), (a, b)), (len(t), len(t))), False)[1]
+    order = np.argsort(label, kind="stable")
+    todo, parts = np.split(sh.polygons(t)[order], np.flatnonzero(np.diff(label[order])) + 1), []
+    while todo:
+        g = todo.pop()
+        if len(g) < 3:
+            parts += list(g)
+            continue
+        try:
+            area = sh.coverage_union_all(g)
+            clean = area.is_valid and abs(area.area - sh.area(g).sum()) < 1e-3
+        except sh.GEOSException:
+            clean = False
+        if clean:
+            parts.append(area)
+        else:                                                  # something overlaps: narrow it down
+            todo += [g[:len(g) // 2], g[len(g) // 2:]]
+    return sh.union_all(parts)
+
+
 def _area(t):
-    return sh.union_all(sh.polygons(t[:, :, ::2])).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre")      # closes hairlines
+    return _union(t[:, :, ::2]).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre")      # closes hairlines
 
 
 def _rim(mine, near):
@@ -144,13 +188,16 @@ def _low(w, p, e, k):
     return .6 * sink(p[:, 0], p[:, 2], e, k) * np.clip((lift - .07) / .13, 0, 1)
 
 
-def decay(w, key, pos, uv, col, detail):
-    """-> (pos, uv, col, tufts or None)."""
+def _rng(key):
+    return np.random.default_rng(((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF)
+
+
+def cook(w, key, pos, col):
+    """-> (vertices to drop, corners, their order in the new triangles, spots for tufts) or None without paving."""
     n = len(pos) // 3
     t = pos[:3 * n].reshape(-1, 3, 3)
     top = _flat(w, pos, col)
-    rng = np.random.default_rng(((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF)
-    spots, out = [], (pos, uv, col)
+    rng, spots, detail = _rng(key), [], 2
     if len(top):
         tris = t[top].astype(float)
         near = _around(w, key, tris.min((0, 1))[::2], tris.max((0, 1))[::2])
@@ -168,9 +215,7 @@ def decay(w, key, pos, uv, col, detail):
         steep = steep[(lift < .5).all(1) & (_distance(rim, q[steep][:, :, ::2].reshape(-1, 2)).reshape(-1, 3) < .04).all(1)]
         side, q = side[steep], q[steep]
 
-        keep = np.ones(len(pos), bool)
-        keep[(np.concatenate((top, side))[:, None] * 3 + (0, 1, 2)).ravel()] = False
-        parts = [tuple(a[keep] for a in (pos, uv, col))]
+        parts = []
         walls = np.concatenate((q, np.broadcast_to(np.arange(len(side))[:, None, None], (len(side), 3, 1))), 2)
         faces = []
         for color, baked, area in kinds:
@@ -187,9 +232,11 @@ def decay(w, key, pos, uv, col, detail):
         p, k = v[:, :3].copy(), wear(v[:, 0], v[:, 2])
         p[:, 1] -= _low(w, p, _distance(rim, p[:, ::2]), k)
         parts.append((p, np.column_stack((k, np.full(len(k), MARK + .3))), col[3 * side[np.round(v[:, 3]).astype(int)]]))
-        out = tuple(np.concatenate([p[j].astype(old.dtype) for p in parts]) for j, old in enumerate(out))
+        new = np.zeros(sum(len(p) for p, *_ in parts), CORNER)
+        for name, *a in zip(("pos", "uv", "col"), *parts):
+            new[name] = np.concatenate(a)
 
-        if detail > 0:
+        if faces:
             a, b, m = rim
             mine = (np.floor((a + b) / 2 / w.chunk) == key).all(1)
             a, b, m = a[mine], b[mine], m[mine]
@@ -205,9 +252,104 @@ def decay(w, key, pos, uv, col, detail):
             p = p[rng.random(len(p)) < .1 * p[:, 3] ** 2]
             p[:, 3] *= .3                                       # small ones between the slabs
             spots.append(p)
+        new, order = np.unique(new.view(np.void), return_inverse=True)
+        gone = (np.sort(np.concatenate((top, side)))[:, None] * 3 + (0, 1, 2)).ravel().astype(np.uint32)
+        return gone, new.view(CORNER), order.ravel().astype(np.uint32), np.concatenate(spots or [np.empty((0, 4))]).astype("f")
+
+
+def _open(snapshot):
+    global _world
+    with open(snapshot, "rb") as f:
+        _world = pickle.load(f)
+    with open(Path(_world.path) / "meshes.bin", "rb") as f:
+        _world.mesh_file = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+
+
+def _job(key):
+    pos, _, col = _world.mesh_arrays(*_world.chunks[key]["m"][3])
+    return key, cook(_world, key, pos, col)
+
+
+def _cook_all(view, keys):
+    main = sys.modules["__main__"]
+    script = main.__dict__.pop("__file__", None)               # keeps the children from running the game's entry point
+    try:
+        with tempfile.TemporaryDirectory(dir=view.path) as folder:
+            snapshot = Path(folder) / "inputs.pkl"
+            with snapshot.open("wb") as f:
+                pickle.dump(view, f, 5)
+            with ProcessPoolExecutor(min(12, max(1, (os.cpu_count() or 2) - 1)), mp.get_context("spawn"), _open, (snapshot,)) as pool:
+                yield from pool.map(_job, keys, chunksize=8)
+    finally:
+        if script is not None:
+            main.__file__ = script
+
+
+def prepare(w, progress):
+    """Wear the paving of the whole city once and keep it in one file with the world -> number of chunks made."""
+    file = Path(w.path) / "start_paving.bin"
+    digest = hashlib.sha256(w.manifest_sig() or b"")
+    for module in (__file__, yardground.__file__):
+        digest.update(Path(module).read_bytes())
+    signature = digest.digest()
+    w._paving = file, {}
+    try:
+        with file.open("rb") as f:
+            if f.read(32) == signature:
+                f.seek(int.from_bytes(f.read(8), "little"))
+                w._paving = file, pickle.load(f)
+                return 0
+    except (OSError, ValueError, EOFError, pickle.UnpicklingError):
+        pass
+    if getattr(sys, "frozen", False):                          # one process would take an hour: leave the paving new
+        return 0
+    # The workers get the terrain and the baked road meshes: Ultra buildings only add triangles behind those.
+    spans = {key: ch["m"][3] for key, ch in w.chunks.items() if 3 in ch["m"]}
+    spans = {key: w._ultra.entries[off][0] if off >= 1 << 44 else (off, n) for key, (off, n) in spans.items()}
+    view = object.__new__(type(w))
+    fields = "path chunk hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd"
+    vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
+    view.chunks = {key: {"m": {3: span}} for key, span in spans.items() if span}
+    keys = sorted(view.chunks)
+    tmp, index = file.with_suffix(f".{os.getpid()}.tmp"), {}
+    try:
+        with tmp.open("wb") as f:
+            f.write(signature + bytes(8))
+            for i, (key, worn) in enumerate(_cook_all(view, keys), 1):
+                if worn:
+                    index[key] = f.tell()
+                    pickle.dump(worn, f, 5)
+                progress(i, len(keys))
+            end = f.tell()
+            pickle.dump(index, f, 5)
+            f.seek(32)
+            f.write(end.to_bytes(8, "little"))
+        os.replace(tmp, file)
+        w._paving = file, index
+    except (OSError, BrokenProcessPool) as exc:                # a full disk, a killed worker: the paving stays new until the next start
+        print(f"[paving] not saved: {exc}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    return len(keys)
+
+
+def decay(w, key, pos, uv, col, detail):
+    """Put the worn paving into a chunk's road mesh -> (pos, uv, col, tufts or None)."""
+    out, spots, rng = (pos, uv, col), [], _rng(key)
+    file, index = getattr(w, "_paving", (None, ()))
+    if key in index:
+        with file.open("rb") as f:
+            f.seek(index[key])
+            gone, new, order, grass = pickle.load(f)
+        keep = np.ones(len(pos), bool)
+        keep[gone] = False
+        new = new[order]
+        out = tuple(np.concatenate((a[keep], new[name])) for name, a in zip(("pos", "uv", "col"), out))
+        spots.append(grass[rng.random(len(grass)) < detail / 2])
     if detail <= 0:
         return (*out, None)
 
+    n = len(pos) // 3
     coping = pos[:3 * n].reshape(-1, 3, 3)[(uv[:3 * n].reshape(-1, 3, 2)[:, :, 1] == (42, 42, 43)).all(1)
                                            & (_code(col[:3 * n:3]) == _code(np.array((191, 184, 168))))].astype(float)
     if len(coping):                                             # medians._edging: its outer edge comes first

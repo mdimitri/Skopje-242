@@ -978,7 +978,7 @@ def main():
         log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     if "courtyard" in tex:
         import courtyards
-        yard_progress = (0, 0)
+        yard_progress, what = (0, 0), "дворови"
 
         def yard_count(done, total):
             nonlocal yard_progress
@@ -986,11 +986,16 @@ def main():
 
         def draw_yards():
             done, total = yard_progress
-            note = f"Подготовка на дворови {done}/{total}" if total else "Проверка на дворовите"
+            note = f"Подготовка на {what} {done}/{total}" if total else "Проверка на дворовите"
             loader.tick(.14 + .01 * done / max(total, 1), note)
 
         made = loading_task(lambda: courtyards.prepare(world, yard_count), draw_yards)
         log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
+        _t = time.perf_counter()
+        import pathwear
+        yard_progress, what = (0, 0), "тротоари"
+        made = loading_task(lambda: pathwear.prepare(world, yard_count), draw_yards)
+        log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
         _t = time.perf_counter()
     if not a.demo:
         world.lawns = {}
