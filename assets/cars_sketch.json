@@ -1,9 +1,9 @@
 {
- "release": "dffc4a183322c08a09507403025d12f1bb899c08",
+ "release": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1",
  "zips": {
   "car-models-01.zip": {
-   "size": 23048596,
-   "sha256": "bcaa237e271761156f5226383d5453c7fce5b3357f769c74cc35be0c8af9568b",
+   "size": 23112336,
+   "sha256": "b041744272950dacd7caaff8d1e959f85f68889c0854214f2f75a8c3cd6dc8cb",
    "models": {
     "001_golf2__volkswagen-golf-ii-hatchback-1983": "0004a70f67075ff6",
     "002_kombi__volkswagen-t1-samba-bus-1950": "caceec23a9b7dc48",
@@ -11,23 +11,23 @@
     "004_mb190__mercedes-benz-w201-190-e-sedan-1982": "e3be9172af7cdccf",
     "007_fico__fiat-600-d-hatchback-1960": "e9555b0243bc7a70",
     "008_pickup__toyota-hilux-4x4-pick-up": "77355c5101c8388d",
-    "009_zastava101__fiat-128-familiare-wagon-1971": "97b6d1dad97b7d11",
-    "011_samara__lada-samara-2109-5-door-hatchback-1987": "f7a8075c8bc8bcf2",
-    "012_lada1500__lada-riva-2106-sedan-1995": "13f93f16809020ee",
-    "013_moskvich__azlk-moskvich-412-sedan-1967": "96bf376ee8450301",
-    "014_trabant__trabant-601-s-sedan-1960": "8a747253fb7feb46",
+    "009_zastava101__fiat-128-familiare-wagon-1971": "4cc2072e316c3b23",
+    "011_samara__lada-samara-2109-5-door-hatchback-1987": "440487d8fbedf8e8",
+    "012_lada1500__lada-riva-2106-sedan-1995": "4fcbf4a4aa3dd011",
+    "013_moskvich__azlk-moskvich-412-sedan-1967": "98642ee70676dcd2",
+    "014_trabant__trabant-601-s-sedan-1960": "988a402174895876",
     "015_wartburg__wartburg-13-sedan-1985": "391cacce2407689b",
     "016_octavia_combi__skoda-octavia-i-1-u-combi-wagon-2000": "7f53678b591ca75c",
     "017_2cv__citroen-2-cv-charleston-hatchback-1983": "8a4c6a5cb84505bf"
    },
-   "commit": "1cb3c7691956d1957c27c695877c61ec0c7262b7"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-02.zip": {
-   "size": 23878626,
-   "sha256": "6693300b960ef0225efe62b442c44369448d891e0b4d40acda40c74e6a3dcc95",
+   "size": 23884719,
+   "sha256": "2dd8d85abf5c6780c6849e55b11b30b3a9566f334c4338563ad9debcbb44347b",
    "models": {
     "018_r4__renault-4-gtl-wagon-1979": "2fec2030835ce779",
-    "019_fiat126__fiat-126-hatchback-1973": "3c6b4ea850568605",
+    "019_fiat126__fiat-126-hatchback-1973": "43e4fd7c479569ae",
     "020_punto__fiat-punto-3-door-hatchback-1993": "86db61c0e91e01be",
     "021_uno__fiat-uno-60-hatchback-1983": "a172df3879a27456",
     "022_kadett__opel-kadett-e-caravan-wagon-1984": "1752a04289c3c306",
@@ -41,7 +41,7 @@
     "031_passat__volkswagen-passat-v-b5-sedan-1996": "34f92073752639de",
     "032_golf3__volkswagen-golf-iii-mk3-a3-1-h-gl-5-door-hatchback-1993": "181d87c8cb6560d4"
    },
-   "commit": "1cb3c7691956d1957c27c695877c61ec0c7262b7"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-03.zip": {
    "size": 24264408,
@@ -443,8 +443,8 @@
    "commit": "dffc4a183322c08a09507403025d12f1bb899c08"
   },
   "car-models-22.zip": {
-   "size": 23854024,
-   "sha256": "1bd916344b2ecc3032683464ceef765cfc910acdc1c6d3554bbc28690d1bebb7",
+   "size": 24726852,
+   "sha256": "093533eb3014b3863763cad906a73d7cc4730d99b45e97748db68f373489c1c7",
    "models": {
     "x198__opel-combo-van-1994": "24bef0a4fb974d2a",
     "x199__opel-kadett-e-caravan-sedan-1984": "7dc5190bfdaac513",
@@ -454,175 +454,175 @@
     "x203__peugeot-205-5-door-hatchback-1983": "6fcf1c776d2ffc2c",
     "x204__peugeot-205-g-ti-1-9-hatchback-1991": "b25ef5b3b64ce326",
     "x205__peugeot-207-3-door-hatchback-2007": "79ce9d2a5a1fe6b9",
-    "x206__peugeot-207-5-door-hatchback-2007": "1e7f6c222dba54aa",
-    "x207__peugeot-3008-mpv-wagon-2009": "1f3a43cef7d489ad",
-    "x208__peugeot-3008-wagon-2009": "0411c1710968bbf7",
-    "x209__peugeot-306-break-wagon-1993": "c3daefcbaac34212",
-    "x210__peugeot-308-sw-wagon-2008": "36a87f5dc07347c2",
-    "x211__peugeot-309-3-door-hatchback-1985": "e0c9cee315bb814c"
+    "x206__peugeot-207-5-door-hatchback-2007": "05af90143ad180d3",
+    "x207__peugeot-3008-mpv-wagon-2009": "779275211970ab97",
+    "x208__peugeot-3008-wagon-2009": "47798f65210347f0",
+    "x209__peugeot-306-break-wagon-1993": "e1d5007e5eb2069a",
+    "x210__peugeot-308-sw-wagon-2008": "46dd8dc070947dfe",
+    "x211__peugeot-309-3-door-hatchback-1985": "7bd94f5c861ff729"
    },
-   "commit": "dffc4a183322c08a09507403025d12f1bb899c08"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-23.zip": {
-   "size": 22251002,
-   "sha256": "189b47d51744e6c0a35ce1f490d6b4c8940b05f84819cf6f81dc96ae15b6641e",
+   "size": 24400367,
+   "sha256": "b0dfa658e19e912220ccfec6b67bf5cefff710ab52383ee8eb1ef8e2573c4a53",
    "models": {
-    "x212__peugeot-309-3-door-hatchback-1986": "b05bbd2fdf4be4d4",
-    "x213__peugeot-405-sedan-1987": "b3b734cc82ee8fcb",
-    "x214__peugeot-406-coupe-1997": "b6b7cc72a34d88ab",
-    "x215__peugeot-406-sedan-1995": "fb74179960c7a4e6",
-    "x216__peugeot-407-coupe-2004": "9ecc46849c9d6c97",
-    "x217__peugeot-407-sedan-2005": "87fa5608d86e2484",
-    "x218__peugeot-605-sedan-1988": "d6fa0140901b0fbb",
-    "x219__peugeot-607-sedan-1995": "b7c710a5b93255ca",
-    "x220__peugeot-607-sedan-2006": "be32f830598a40bc",
-    "x221__peugeot-partner-van-2004": "cf04a980a224bb13",
-    "x222__renault-clio-sport-v6-hatchback-2003": "85998cbe658bc306",
-    "x223__renault-espace-ii-f1-minivan-1991": "521af6b3d9a0b119",
-    "x224__renault-espace-minivan-1994": "df11f781df5168fa",
-    "x225__renault-kangoo-4x4-van-2004": "a027329b65721819"
+    "x212__peugeot-309-3-door-hatchback-1986": "b10f6ec682673b06",
+    "x213__peugeot-405-sedan-1987": "b7354577b181f074",
+    "x214__peugeot-406-coupe-1997": "4d0caa330e1ca30e",
+    "x215__peugeot-406-sedan-1995": "781730d4cf39ad66",
+    "x216__peugeot-407-coupe-2004": "a7a74fbc5bb3bd7c",
+    "x217__peugeot-407-sedan-2005": "413b89404798a104",
+    "x218__peugeot-605-sedan-1988": "9e256e3834aa345d",
+    "x219__peugeot-607-sedan-1995": "21cde478bfdda820",
+    "x220__peugeot-607-sedan-2006": "d6e53db6096f1a0d",
+    "x221__peugeot-partner-van-2004": "f4517a7f1e98f8bc",
+    "x222__renault-clio-sport-v6-hatchback-2003": "fb056f10e0395054",
+    "x223__renault-espace-ii-f1-minivan-1991": "29ee2a3dbed038d1",
+    "x224__renault-espace-minivan-1994": "448ba044144a0123",
+    "x225__renault-kangoo-4x4-van-2004": "f79ffe927fa44c74"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-24.zip": {
-   "size": 22280697,
-   "sha256": "4a83dad661f6b2e85f6ed8652e53e54e845017e676de099f13aa0fd0a6dc4eff",
+   "size": 23931244,
+   "sha256": "c887f6a8e1af0b18f1ccd9863fa0ba21ec82244751f99a77ca4df676250e9fda",
    "models": {
-    "x226__renault-kangoo-minivan-2004": "5d529bf1f7158722",
-    "x227__renault-laguna-ii-hatchback-2006": "dad5648459e40b9f",
-    "x228__renault-laguna-ii-sedan-1999": "243fe5605b94664e",
-    "x229__renault-megane-ii-3-door-hatchback-2003": "1d199ce975af55ee",
-    "x230__renault-megane-ii-cabriolet-2005": "5a2736bf68c167f8",
-    "x231__renault-19-cabriolet-1991": "3e45145f2a28271a",
-    "x232__renault-21-2-l-turbo-sedan-1995": "37a847d477459859",
-    "x233__renault-21-nevada-wagon-1998": "ddfdd392bc361246",
-    "x234__renault-5-ts-supercinq-hatchback-1988": "e821377890a40601",
-    "x235__renault-9-sedan-1988": "ee39121e04cd5282",
-    "x236__renault-safrane-phase-ii-hatchback-1996": "5c4b341549170b88",
-    "x237__renault-twingo-hatchback-1995": "b11bbfe3e1a991a7",
-    "x238__seat-altea-hatchback-1999": "07027b9a37ba42ee",
-    "x239__seat-arosa-microvan-2000": "6dd3a1dbe41b95b9"
+    "x226__renault-kangoo-minivan-2004": "bfdd53f84112b52f",
+    "x227__renault-laguna-ii-hatchback-2006": "071fd734fcfb5405",
+    "x228__renault-laguna-ii-sedan-1999": "6395bc58f1dcfba3",
+    "x229__renault-megane-ii-3-door-hatchback-2003": "16b089c5679e216d",
+    "x230__renault-megane-ii-cabriolet-2005": "de173d12c83fb612",
+    "x231__renault-19-cabriolet-1991": "da79d149537f1f09",
+    "x232__renault-21-2-l-turbo-sedan-1995": "2cc06b6835d8729f",
+    "x233__renault-21-nevada-wagon-1998": "0320f39a542345a3",
+    "x234__renault-5-ts-supercinq-hatchback-1988": "c4d9be780e964d13",
+    "x235__renault-9-sedan-1988": "48c721adf5b2f229",
+    "x236__renault-safrane-phase-ii-hatchback-1996": "4d75b61cb7c75a28",
+    "x237__renault-twingo-hatchback-1995": "fc4b8a1eef9e960f",
+    "x238__seat-altea-hatchback-1999": "1393c4d26591904d",
+    "x239__seat-arosa-microvan-2000": "3d8a039275f78f5d"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-25.zip": {
-   "size": 22224018,
-   "sha256": "89765a66ac23c5da505043b74dc771ba7ec7dab6c01e4607ba9360d7331cc518",
+   "size": 23409441,
+   "sha256": "695344b5c7439095d813130c8fea8d5505955902eff3b2a2e48342961d2d50da",
    "models": {
-    "x240__ford-fiesta-hatchback-1982": "8f378daf6458b15e",
-    "x241__ford-fiesta-hatchback-1990": "39cfaa8921a0ce86",
-    "x242__ford-fiesta-mk-ii-hatchback-1983": "31b26d182f0df569",
-    "x243__ford-fiesta-mk-iv-5-door-hatchback-2002": "7e446c7e9c36040d",
-    "x244__ford-fiesta-s3-3-door-hatchback-1989": "463dab70eeabba50",
-    "x245__renault-megane-break-wagon-1995": "1a63376e539434e3",
-    "x246__renault-megane-cabriolet-1998": "f145d8459c39a66f",
-    "x247__renault-megane-cc-coupe-2007": "2426caa5ec70b6f9",
-    "x248__renault-megane-classic-sedan-1995": "8a86f6fd776968c1",
-    "x249__renault-megane-grand-tour-wagon-2006": "5682f5a8a12af9fc",
-    "x250__renault-megane-hatchback-2005": "db1cc1d481362c1a",
-    "x251__renault-megane-ii-3-door-hatchback-2003": "b5952c31a355c2bf",
-    "x252__renault-megane-ii-3-door-hatchback-2005": "713e6e113b89323d",
-    "x253__renault-megane-ii-5-door-hatchback-2006": "6f287fa28dede5ca"
+    "x240__ford-fiesta-hatchback-1982": "6f5cf9a6d0e3eabe",
+    "x241__ford-fiesta-hatchback-1990": "7c77ac8c9a1feb6c",
+    "x242__ford-fiesta-mk-ii-hatchback-1983": "551486c6ce09b7dc",
+    "x243__ford-fiesta-mk-iv-5-door-hatchback-2002": "2487b4e73e2e7b2c",
+    "x244__ford-fiesta-s3-3-door-hatchback-1989": "1621b566c81c5060",
+    "x245__renault-megane-break-wagon-1995": "bd3ae25df37d496a",
+    "x246__renault-megane-cabriolet-1998": "7a5bca83ac6db705",
+    "x247__renault-megane-cc-coupe-2007": "fff8a7bd1aba4729",
+    "x248__renault-megane-classic-sedan-1995": "df9b39065cf96315",
+    "x249__renault-megane-grand-tour-wagon-2006": "92897a7a2a61fbfe",
+    "x250__renault-megane-hatchback-2005": "e146a2a050146a01",
+    "x251__renault-megane-ii-3-door-hatchback-2003": "e1aaaeb96cbb0409",
+    "x252__renault-megane-ii-3-door-hatchback-2005": "ea74f9c5acf01725",
+    "x253__renault-megane-ii-5-door-hatchback-2006": "1f3541bfded0f0b0"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-26.zip": {
-   "size": 22436634,
-   "sha256": "0171cafeaf109431fac8bca6ed768e57e7581b62319762bc0128200c59566db9",
+   "size": 23021446,
+   "sha256": "6250794ced11bf0acb20a3bd952c0d78d71f99e46b543978c8648f4ae9de6e66",
    "models": {
-    "x254__citroen-c3-pluriel-cabriolet-2005": "19fca909401cd5c5",
-    "x255__citroen-xsara-break-wagon-1997": "bcef38be9afaebce",
-    "x256__citroen-xsara-break-wagon-2005": "b065d0be200d4071",
-    "x257__citroen-xsara-coupe-2005": "88773c7b975f259c",
-    "x258__citroen-xsara-picasso-minivan-1999": "97a53cbeaa197b09",
+    "x254__citroen-c3-pluriel-cabriolet-2005": "34d857184ef266aa",
+    "x255__citroen-xsara-break-wagon-1997": "2eec411cc00b9193",
+    "x256__citroen-xsara-break-wagon-2005": "77ac84e0a021fb02",
+    "x257__citroen-xsara-coupe-2005": "ecd5291ceb51ec7e",
+    "x258__citroen-xsara-picasso-minivan-1999": "b7393b883b104320",
     "x259__citroen-xsara-picasso-minivan-2005": "8936dd01e8be9e71",
     "x260__fiat-131-mirafiori-sedan-1980": "98f0b7ed5cf96ee1",
-    "x261__mazda-6-sedan-2008": "43b9e467a5fc3af2",
+    "x261__mazda-6-sedan-2008": "9a1b890542f770e0",
     "x262__mazda-6-sedan-2003": "5a3a10c748f239dc",
     "x263__skoda-fabia-estate-wagon-2007": "781ee821fe86862c",
     "x264__skoda-fabia-hatchback-2007": "42e3810dae322617",
     "x265__skoda-favorit-forman-wagon-1993": "0bc39c2a4fc5b15a",
     "x266__skoda-favorit-hatchback-1993": "9cb85ae69c719855",
-    "x267__skoda-forman-hatchback-1993": "09fe19d962c50e9c"
+    "x267__skoda-forman-hatchback-1993": "469a59403ec5e05b"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-27.zip": {
-   "size": 22140788,
-   "sha256": "4168b208a0b61734275432b5aaaf93b9e2027490212607c9186da55dec5864d6",
+   "size": 22893661,
+   "sha256": "5197685825928ac8aeb5304b417421fa360e92a2fb81430d82b220d5ecaf0911",
    "models": {
-    "x268__skoda-octavia-tour-wagon-2000": "a7a45455f8cb8bcd",
-    "x269__skoda-130-g-rapid-sedan-1984": "57663e29d8dad3ef",
-    "x270__skoda-55-rapid-coupe-1984": "57a170738722fdde",
-    "x271__skoda-120-l-sedan-1976": "638de525fa06ddbc",
-    "x272__skoda-120-m-sedan-1976": "bd832bab4a3daebd",
-    "x273__skoda-superb-i-b5-sedan-2005": "04c37c05215d91ae",
-    "x274__skoda-superb-ii-b6-sedan-2008": "11b33368c3d3572c",
-    "x275__suzuki-a-star-alto-hatchback-2009": "c28764ee4627d94e",
-    "x276__suzuki-alto-hatchback-2009": "a4dd2ebd38b6a00f",
+    "x268__skoda-octavia-tour-wagon-2000": "9a9139e54fc77dc1",
+    "x269__skoda-130-g-rapid-sedan-1984": "37055ecb710c4f0a",
+    "x270__skoda-55-rapid-coupe-1984": "7087634923cdd0f0",
+    "x271__skoda-120-l-sedan-1976": "e446932e10c654f4",
+    "x272__skoda-120-m-sedan-1976": "3f643766f62f203e",
+    "x273__skoda-superb-i-b5-sedan-2005": "e7a7ab97513be50c",
+    "x274__skoda-superb-ii-b6-sedan-2008": "548866f74fcf6200",
+    "x275__suzuki-a-star-alto-hatchback-2009": "707f909b65eac10d",
+    "x276__suzuki-alto-hatchback-2009": "45691e7e116b2498",
     "x277__suzuki-jimny-hard-top-suv-2007": "3b3f8196622fd356",
     "x278__suzuki-jimny-mazda-az-suv-2005": "91915012539788d0",
     "x279__suzuki-liana-5-door-sedan-2005": "684998c0ad557e26",
     "x280__suzuki-liana-wagon-2003": "2e2eece5cd0dd94e",
     "x281__suzuki-s-j410-samurai-hardtop-suv-1982": "e8bf17557e4e8f59"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-28.zip": {
-   "size": 22255293,
-   "sha256": "e453e6bc8bba4f095a7978d5ac83299895cf7f7c9aac30f01b63e28ee751d58c",
+   "size": 23187438,
+   "sha256": "97d1b950ac188b622bf3dfdbe8b10d225bfece3db1833f178d138b1c60d3ac9e",
    "models": {
     "x282__suzuki-swift-5-door-microvan-2006": "7d6ecc0b8948bb15",
     "x283__suzuki-swift-gs-3-door-hatchback-1993": "ae6a41fbdd9b62c6",
-    "x284__suzuki-wagon-r-rr-microvan-1998": "1691b7b119d7649e",
-    "x285__suzuki-wagon-rt-microvan-2007": "7de560b495377d85",
-    "x286__toyota-avensis-4-door-sedan-2005": "1624e925f245aee4",
-    "x287__toyota-camry-sedan-2006": "3d9c62734f794614",
-    "x288__toyota-camry-vii-x-v40-sedan-2007": "c281f49cffa9efec",
-    "x289__toyota-celica-a60-xx-turbo-coupe-1983": "4e867bfb97adbeec",
-    "x290__toyota-celica-iii-a60-28-gt-coupe-1982": "2336cf6ec2bac882",
-    "x291__toyota-corolla-gt-s-a86-sprinter-coupe": "71f21242541efdea",
-    "x292__toyota-corolla-hatchback-2005": "a98c7bd2e7f2c604",
-    "x293__toyota-4-runner-hilux-surf-suv-2005": "e7df37daa073b576",
-    "x294__toyota-hilux-iv-pick-up-1984": "4615aa87d652d57b",
+    "x284__suzuki-wagon-r-rr-microvan-1998": "26d50bc30dd7a9ff",
+    "x285__suzuki-wagon-rt-microvan-2007": "c52d908df6ba7b68",
+    "x286__toyota-avensis-4-door-sedan-2005": "007eb101cb6197d3",
+    "x287__toyota-camry-sedan-2006": "76bd82854bc28361",
+    "x288__toyota-camry-vii-x-v40-sedan-2007": "fedfe413e2576f07",
+    "x289__toyota-celica-a60-xx-turbo-coupe-1983": "e1d594d3f4dd4ec5",
+    "x290__toyota-celica-iii-a60-28-gt-coupe-1982": "1df3b8d38325ab2c",
+    "x291__toyota-corolla-gt-s-a86-sprinter-coupe": "68d6d4b7766495e3",
+    "x292__toyota-corolla-hatchback-2005": "322b02bae1bbeb70",
+    "x293__toyota-4-runner-hilux-surf-suv-2005": "0cbeb9f514ea5ec4",
+    "x294__toyota-hilux-iv-pick-up-1984": "ad16f76c46c7fa00",
     "x295__toyota-land-cruiser-62-wagon-1986": "6eb8d7ec197ab9a8"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-29.zip": {
-   "size": 22169249,
-   "sha256": "bc2f5e544d3aa207513d89dcdc0597370d5f68a2241b2c9df04a4b0f924f2aba",
+   "size": 23025116,
+   "sha256": "d7734daf3ff3928ee731c5087b569117c2dca9b10301f839d93d59265176ed92",
    "models": {
     "x296__toyota-land-cruiser-f-j61-suv-1989": "37b9dea07b66c417",
     "x297__toyota-previa-minivan-2007": "4cf5d7d2e7f8d1da",
     "x298__toyota-prius-hatchback-2005": "d780a7f60be74bd2",
     "x299__toyota-prius-hatchback-2010": "396552edbc560e74",
-    "x300__toyota-vitz-yaris-5-door-hatchback-2006": "c65a34cc974df707",
-    "x301__toyota-yaris-ii-3-door-hatchback-2008": "d72e6fe81527d94a",
-    "x302__volkswagen-beetle-1300-coupe-1972": "f0405e519b081f1c",
-    "x303__volkswagen-beetle-1303-s-cabriolet-1973": "3107f0ddf439d45d",
-    "x304__volkswagen-bora-typ-1-j-sedan-1999": "1cbe83e84e8b979f",
-    "x305__volkswagen-caddy-van-2006": "1cfb378868db8e43",
-    "x306__volkswagen-fox-hatchback-2005": "11b1cd6cc3c05862",
-    "x307__volkswagen-golf-cabriolet-1999": "8a2b54d1534a1bc9",
-    "x308__volkswagen-golf-plus-minivan-2007": "d180fe11bf00196a",
-    "x309__volkswagen-golf-v-mk5-a5-1-k-5-door-hatchback-2005": "2188e29667d736e8"
+    "x300__toyota-vitz-yaris-5-door-hatchback-2006": "cac00202c23ad69b",
+    "x301__toyota-yaris-ii-3-door-hatchback-2008": "30718da81f7b8f06",
+    "x302__volkswagen-beetle-1300-coupe-1972": "8f7eb72c83092019",
+    "x303__volkswagen-beetle-1303-s-cabriolet-1973": "482216900979d117",
+    "x304__volkswagen-bora-typ-1-j-sedan-1999": "73b212b152887830",
+    "x305__volkswagen-caddy-van-2006": "f601a97b9b3dadaa",
+    "x306__volkswagen-fox-hatchback-2005": "f67ea74f809c4b55",
+    "x307__volkswagen-golf-cabriolet-1999": "35065319dc21e20e",
+    "x308__volkswagen-golf-plus-minivan-2007": "dbe3a45ababb8739",
+    "x309__volkswagen-golf-v-mk5-a5-1-k-5-door-hatchback-2005": "d9fdbf60b4652873"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   },
   "car-models-30.zip": {
-   "size": 11305466,
-   "sha256": "268aaa01f0831ea15ab99dce7cb798620dc5c3305030891c1c2fde8afd1fbe7c",
+   "size": 11489751,
+   "sha256": "cae6a13bb8f18f389b0391ac75e74eaa2506d9f18c71768545dd4382dc40d400",
    "models": {
-    "x310__volkswagen-golf-v-mk5-a5-1-k-gti-3-door-hatchback-2004": "4489c83f91607d05",
-    "x311__volkswagen-jetta-iii-1-h-sedan-1993": "b560333b830fd09b",
+    "x310__volkswagen-golf-v-mk5-a5-1-k-gti-3-door-hatchback-2004": "0fdb3b97e4162382",
+    "x311__volkswagen-jetta-iii-1-h-sedan-1993": "2dcf6563a2a26ba3",
     "x312__volkswagen-passat-b4-variant-wagon-1993": "d28dc523f77371b5",
     "x313__volkswagen-passat-b5-sedan-2001": "39815fc6340d66a0",
     "x314__volkswagen-polo-gti-5-door-hatchback-2008": "de095e710960fc22",
     "x315_kia_rio__kia-rio-hatchback-2005": "ad4ad93256fd8565",
     "x316_aveo_sedan__chevrolet-aveo-sedan-2005": "be58bb33a4cdfd49"
    },
-   "release": "car-models-1"
+   "commit": "1099f0d9bf30ec6b9498cf6515a6fee881265ac1"
   }
  }
 }
