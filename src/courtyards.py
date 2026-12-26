@@ -123,24 +123,80 @@ def atlas(folder):
     return rgb
 
 
+# Width in metres of what each picture shows, by slot and page. One number
+# covers the whole slot. Slots left out hold whole objects (doors, crates,
+# signs), and one picture fills the face.
+SIZES = {
+    0: (.5, 1.2, .9, 2.2, 1.2, .6, .9, .45, 1.5, 2., .35, .7, 1.2, .8, 1.2, .4, 1., 1., 1.2, .5, 1.2, .4,
+        .8, .6, 1., .45, .8, .8, .6, .5, .6, .8, .6, .8, .6, .6, 1., .8, .8, .8, .8, 1., .8, .8),
+    1: (.6, .5, .6, .6, .6, .75, .4, .75, .9, .45, .3, 1.2, .6, .6, .8, .8, .7, .9, .6, .9, .8, .9,
+        .5, .55, .9, .8, .9, 1., .9, 1., 1., .8, 1., 1., 1., .9, .7, .9, .9, .8, 1., .8, .9, .9),
+    2: .55,
+    3: (1.2, .6, .6, 1., .35, .7, 1., .6, .8, 1., .7, .8, .5, .5, .8, .4, .35, .6, .4, 1.2, 1.2, .35,
+        1., .9, .6, .6, .6, .6, .8, .6, .7, .8, 1., .7, .7, .6, .35, .35, .4, .35, .4, .4, .4, .5),
+    4: .5, 5: .5, 6: .55, 11: .9,
+    12: (.7, .6, .5, .6, .5, .5, .5, .4, .9, .6, .6, .7, .35, .6, .4, .6, .6, .8, .4, .3, .8, .8,
+         .8, 1., .6, .9, 1.2, .8, .8, 1.2, .9, .8, 1., .8, .6, 1., 1., .5, 1.1, .9, 1.2, .9, 1., .9),
+    13: (2., 1., .4, 1.5, .5, .6, 1., .5, 2., 2., .6, .3, 2., 2., 2., 2., 2., 2., 2., 2., 2., 2.,
+         2., 2., 2., 2., 2., 2., 1., .3, .3, .3, .4, .4, .4, .4, 2., 1.2, 2., 1., .6, 1., 1., .5),
+    15: (1., 1., 1.2, .7, 1.2, 1., .7, 1., 1., .8, 1., .8, 1., 1., 1., .9, 1., 1.2, 1.2, 1.2, 1.5, 1.5,
+         1.5, 1.5, 1.2, 1.2, 1.2, 1.2, .9, .9, 1., .9, .9, 1.1, .9, .9, .7, .7, 1., .7, 1., .7, 1., .7),
+}
+UPRIGHT = {3, 7, 9, 20, 24, 36, 37, 38, 40, 43}  # Pages of slot 6 with vertical boards.
+
+
 @lru_cache(SOURCES*10)
-def quad_uv(material):
-    finish, tile = divmod(material, SOURCES)
+def cell(material):
+    """(column, row, metres or None to fill the face, grain) of a picture in the atlas."""
+    tile = material % SOURCES
     if tile < 64:
         u = tile % 4 + 4*((tile//16) % 2)
         v = (tile//4) % 4 + 4*(tile//32)
     elif tile >= AMENITIES:
         row, col = divmod(tile//64, COLS)
         u, v = col*8+tile%8, row*8+tile%64//8
+        slats, court = tile%64//8 == 2, AMENITIES+8 <= tile < AMENITIES+16
+        return u, v, .5 if slats else 2. if court else None, 'along' if slats else None
     else:
         pair, column = divmod(tile//16-4, 8)
         row, col = divmod(1+2*pair+(tile%16)//8, COLS)
         u, v = col*8+column, row*8+tile%8
-    scale, dx, dy, _ = FINISHES[finish]
-    if tile % 16 in (8, 9, 10, 14):
-        scale, dx, dy = 1., 0., 0.
-    return [((u+dx+x*scale)/(8*COLS), (v+dy+y*scale)/(8*ROWS)) for x, y in
-            ((.06,.94), (.94,.94), (.94,.06), (.06,.94), (.94,.06), (.06,.06))]
+    page, slot = divmod(tile, 16)
+    size = SIZES.get(slot)
+    grain = None if slot != 6 else 'up' if page in UPRIGHT else 'along'
+    return u, v, size[page] if isinstance(size, tuple) else size, grain
+
+
+# UVs hold 64 x the atlas cell plus a mirrored repeat count (gl3d.OBJECT_FS).
+def face_uv(corners, material):
+    """Repeat the picture at its real size. Anchor it to the world so neighbouring faces join."""
+    u, v, size, grain = cell(material)
+    U, V = 64*u, 64*v
+    if size is None:
+        return (U+1, V+2), (U+2, V+2), (U+2, V+1), (U+1, V+1)
+    a, b, c, d = corners
+    x, y, z = b[0]-a[0], b[1]-a[1], b[2]-a[2]
+    n = math.sqrt(x*x+y*y+z*z)
+    X, Y, Z = c[0]-d[0], c[1]-d[1], c[2]-d[2]
+    N = math.sqrt(X*X+Y*Y+Z*Z)
+    if N > n:
+        x, y, z, n = X, Y, Z, N
+    n = n or 1.
+    x, y, z = x/n, y/n, z/n
+    X, Y, Z = d[0]-a[0], d[1]-a[1], d[2]-a[2]
+    k = X*x+Y*y+Z*z
+    X, Y, Z = X-k*x, Y-k*y, Z-k*z
+    N = math.sqrt(X*X+Y*Y+Z*Z) or 1.
+    X, Y, Z = X/N, Y/N, Z/N
+    _, dx, dy, _ = FINISHES[material//SOURCES]
+    s = [(p[0]*x+p[1]*y+p[2]*z)/size+8*dx for p in corners]
+    t = [(p[0]*X+p[1]*Y+p[2]*Z)/size+8*dy for p in corners]
+    if grain and (max(t)-min(t) > 1.3*(max(s)-min(s))) == (grain == 'along'):
+        s, t = t, s                             # Boards run along the length of the part.
+    if material % 16 == 11 and material % SOURCES < AMENITIES:
+        t = 2., 2., 1., 1.                      # The scalloped hem of an awning stays at its lower edge.
+    i, j = 2*math.floor(min(s)/2)-2, 2*math.floor(min(t)/2)-2
+    return [(U+min(p-i, 63), V+min(q-j, 63)) for p, q in zip(s, t)]
 
 
 @lru_cache(4096)
@@ -177,7 +233,8 @@ class Mesh:
         a, b, c, d = corners
         self.pos.extend((a, b, c, a, c, d))
         material = self.palette[tile] if tile < 16 else tile
-        self.uv.extend(quad_uv(material))
+        a, b, c, d = face_uv(corners, material)
+        self.uv.extend((a, b, c, a, c, d))
         self.col.extend([pigment(material, color)]*6)
 
     def border(self, line, rng, fence):
@@ -263,19 +320,24 @@ class Mesh:
             for j in range(len(profile)-1):
                 self.face((end[j], end[j+1], end[-j-2], end[-j-1]), tile, (174,)*3)
 
-    def paving(self, shape, tile=0, height=.037):
+    def paving(self, shape, tile=0, height=.037, bearing=None):
+        u, v, size, _ = cell(self.palette[tile])
         for p in parts(shape):
             rings = [np.asarray(r.coords)[:-1] for r in (p.exterior, *p.interiors)]
             xy = np.concatenate(rings)
             ends = np.cumsum(list(map(len, rings)), dtype=np.uint32)
             ix = mapbox_earcut.triangulate_float64(xy, ends).reshape(-1, 3)[:, ::-1]
-            uv = quad_uv(self.palette[tile])
-            u, v = uv[4]
-            du, dv = u-uv[0][0], uv[0][1]-v
+            # Alpha 254: the shader repeats the picture from the position. Pack its size and bearing.
+            angle = bearing
+            if angle is None:
+                a, b, c = np.asarray(p.minimum_rotated_rectangle.exterior.coords)[:3]
+                x, z = max(b-a, c-b, key=lambda e: e @ e)
+                angle = math.atan2(z, x)
+            uv = 64*u+1+round(20*size), 64*v+1+round(128*(angle % math.pi))/16
             color = (*pigment(self.palette[tile], (242, 240, 233))[:3], 254)
             for x, z in xy[ix.ravel()]:
                 self.pos.append((x, height, z))
-                self.uv.append((u - du * (x / 2 % 1), v + dv * (z / 2 % 1)))
+                self.uv.append(uv)
                 self.col.append(color)
 
     def arrays(self, w):

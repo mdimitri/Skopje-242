@@ -3009,13 +3009,21 @@ uniform vec3 SUNL;
 out vec4 finalColor;
 """ + surfacepack.SHADER + VEHICLE_WEAR + """void main(){
   vec4 base;
-  if (colSpecular.b > .99 && fragColor.a < .999) {
-    // Perimeter polygons can span an entire facade. Repeat the selected
-    // 128-pixel atlas cell in metres, independent of triangulation.
-    vec2 grid = vec2(textureSize(texture0, 0)) / 128.;
-    vec2 p = localPos.xz / 2.2;
-    vec2 tc = (floor(uv*grid) + .06 + .88*abs(fract(.5*p)*2.-1.)) / grid;
-    base = textureGrad(texture0, tc, dFdx(p)*.88/grid, dFdy(p)*.88/grid) * colDiffuse * vec4(fragColor.rgb, 1.);
+  if (colSpecular.b > .99) {
+    // courtyards.face_uv: 64 x the 128-pixel atlas cell + mirrored repeats at the real size of the picture.
+    vec2 cell = floor(uv / 64.), p = uv - 64.*cell, dx = dFdx(uv), dy = dFdy(uv);
+    if (fragColor.a < .999) {
+      // Paving polygons span whole streets: repeat from the position. p packs the size and the bearing.
+      // Undo the interpolation error first: kilometres from the origin it would shift the joints by centimetres.
+      float size = round(p.x-1.) / 20., a = round((p.y-1.)*16.) / 128.;
+      mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a)) / size;
+      p = turn*localPos.xz; dx = turn*dFdx(localPos.xz); dy = turn*dFdy(localPos.xz);
+    }
+    // Stop at the mip where a cell is one texel and keep the filter inside the cell, so its neighbours never bleed in.
+    float px = max(max(length(dx), length(dy)) * 113., 1.), k = min(1., 128./px);
+    float edge = min(.5, px/128.);
+    vec2 tc = clamp(.06 + .88*abs(fract(.5*p)*2.-1.), edge, 1.-edge), grid = vec2(textureSize(texture0, 0)) / 128.;
+    base = textureGrad(texture0, (cell+tc)/grid, dx*k*.88/grid, dy*k*.88/grid) * colDiffuse * vec4(fragColor.rgb, 1.);
   } else {
     base = texture(texture0, uv) * colDiffuse * fragColor;
   }
@@ -5152,6 +5160,8 @@ void main(){
     }
     vec2 dx=dFdx(uvMaterial), dy=dFdy(uvMaterial);
     if(meadow>=0.){ family=meadow>=.5 ? 2. : 3.; coverage=1.; }
+    float finer = family==2. || family==3. ? 2. : 1.;          // blades and pebbles at their real size: 1.5 m a picture
+    uvMaterial*=finer; dx*=finer; dy*=finer;
     material = surfaceSampleGrad(uvMaterial,wpos,family,coverage,dx,dy);
     materialBump = surfaceAmplitude(family);
     if(meadow>0. && meadow<1.){
@@ -5161,6 +5171,7 @@ void main(){
       material = mix(material,surfaceSampleGrad(uvMaterial,wpos,other,1.,dx,dy),weight);
       materialBump = mix(materialBump,surfaceAmplitude(other),weight);
     }
+    materialBump /= finer;
     if (generatedSurfaces == 1) c *= material.rgb * 2.0;
   }
   {                                                                          // paving: real slabs with joints, plaza stone instead of noise

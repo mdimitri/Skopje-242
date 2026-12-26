@@ -53,7 +53,7 @@ def test_layout():
     arrays = c.build(world, (0, 0))
     p, uv, col = arrays
     assert len(p) == len(col) == len(uv) and len(p) % 3 == 0
-    assert p[:, 0].max() <= 42 and uv.min() >= 0 and uv.max() <= 1
+    assert p[:, 0].max() <= 42 and uv.min() >= 0 and uv.max() < 64*32
     assert np.allclose(p, c.build(world, (0, 0))[0])
     h = p[:, 1] - p[:, 0]*.01
     assert np.isclose(h, .7).any() and np.isclose(h, .037).any()
@@ -104,8 +104,7 @@ def test_sources():
     atlas = c.atlas(Path(__file__).resolve().parents[1]/'assets'/'textures')
     seen = set()
     for i in range(c.SOURCES):
-        u, v = np.mean(c.quad_uv(i), axis=0)
-        x, y = int(u*atlas.shape[1])//128*128, int(v*atlas.shape[0])//128*128
+        x, y = (128*k for k in c.cell(i)[:2])
         tile = atlas[y+8:y+120,x+8:x+120]
         seen.add(hashlib.sha256(tile.tobytes()).digest())
     assert len(seen) == c.SOURCES and c.SOURCES >= 1024
@@ -121,13 +120,14 @@ def test_sources():
 def test_finishes():
     finishes = set()
     for material in range(c.SOURCES*10):
-        uv = np.array(c.quad_uv(material))
-        assert np.all((uv > 0) & (uv < 1))
-        cells = (uv * [c.COLS*8, c.ROWS*8]).astype(int)
-        assert np.all(cells == cells[0])
-        finishes.add((tuple(uv.flat), c.pigment(material, (255,)*3)))
+        uv = np.array(c.face_uv(((-2915.3, 0, 811.2), (-2912.9, 0, 811.2), (-2912.9, .7, 811.2), (-2915.3, .7, 811.2)), material))
+        u, v, size, grain = c.cell(material)
+        assert np.all(uv//64 == (u, v)) and np.all((uv%64 >= 1) & (uv%64 <= 63))
+        if size and not grain and material % 16 != 11:
+            assert np.allclose(np.ptp(uv, axis=0)*size, (2.4, .7), atol=1e-3)
+        finishes.add((u, v, c.pigment(material, (255,)*3)))
     assert len(finishes) == c.SOURCES*10
-    assert len({c.quad_uv(i)[0] for i in range(c.SOURCES)}) == c.SOURCES
+    assert len({c.cell(i)[:2] for i in range(c.SOURCES)}) == c.SOURCES
 
 
 def test_forecourts():
@@ -240,7 +240,7 @@ def test_common():
         mesh.sample(rng, range(15))
         c.Bay(mesh, (0, 0), (1, 0)).common(kind, rng)
         assert len(mesh.pos) and len(mesh.pos) == len(mesh.col) == len(mesh.uv)
-        assert np.isfinite(mesh.pos).all() and np.min(mesh.uv) >= 0 and np.max(mesh.uv) <= 1
+        assert np.isfinite(mesh.pos).all() and np.min(mesh.uv) >= 0 and np.max(mesh.uv) < 64*32
 
 
 if __name__ == '__main__':

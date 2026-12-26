@@ -240,7 +240,11 @@ def furnish(w, key, mesh):
     mesh.sample(area, range(15))
     mesh.palette[0], mesh.palette[1] = 16 * area.choice((0, 0, 36)), 1 + 16
     top = SLAB / 100 - .01                                    # just under the pavements they overlap
-    mesh.paving(slabs[0] if len(slabs) == 1 else sh.multipolygons(slabs), 0, top)
+    walks = [(sh.LineString(r["pts"]), r["w"]) for _, r in footpaths(w, key, sh.box(*sh.total_bounds(slabs)).buffer(4).bounds)]
+    for p in slabs:                                         # the slabs follow the longest walk beside them, across chunks too
+        lengths = [line.buffer(width / 2 + 1).intersection(p).area for line, width in walks]
+        a, b = max(zip(*(lambda c: (c, c[1:]))(np.asarray(walks[int(np.argmax(lengths))][0].coords))), key=lambda e: math.dist(*e))
+        mesh.paving(p, 0, top, math.atan2(b[1] - a[1], b[0] - a[0]))
     x, z = (k * w.chunk for k in key)
     for p in slabs:
         p = orient(p)
