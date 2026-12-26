@@ -74,13 +74,13 @@ def _near(w, bounds):
 
 
 def layout(w, key):
-    """(slabs as WKB, tree rows) of one chunk."""
+    """(slabs as WKB, tree rows, furniture as (kind, lot, corner, direction)) of one chunk."""
     import courtyards
     x, z = (k * w.chunk for k in key)
     box = sh.box(x, z, x + w.chunk, z + w.chunk)
     homes = near_blocks(w, box)
     if not len(homes):
-        return [], []
+        return [], [], []
     grounds = sh.union_all(sh.buffer(homes, REACH, quad_segs=4))
     hard = courtyards.obstacles(w, None, box, 6, paths=True)
     ids = sorted({j for c in _near(w, box.buffer(6).bounds) for j in c.get("b", [])})
@@ -114,7 +114,8 @@ def layout(w, key):
         area = area.difference(paths).difference(other)
         slabs = [p for p in courtyards.parts(area) if p.area > 4 and p.area / p.length > .3]
     paved = sh.union_all(slabs + ribbons)
-    return [sh.to_wkb(p) for p in slabs], _trees(w, key, homes, walls, hard, paved, old)
+    furniture = [(kind, sh.to_wkb(lot), corner, along) for _, kind, lot, corner, along in stops(w, key, slabs)]
+    return [sh.to_wkb(p) for p in slabs], _trees(w, key, homes, walls, hard, paved, old), furniture
 
 
 def _trees(w, key, homes, walls, hard, paved, old):
@@ -181,7 +182,7 @@ def save(w, signature, data):
 def pave(w, data):
     """Walkers, cars and grass see the slabs through the half-metre pavement map."""
     tiles = {}
-    for key, (slabs, _) in data.items():
+    for key, (slabs, *_) in data.items():
         for p in map(sh.from_wkb, slabs):
             x0, z0, x1, z1 = np.floor(np.array(p.bounds) * 2).astype(int)
             gx, gz = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1))
@@ -205,9 +206,10 @@ def pave(w, data):
 
 def apply(w, data):
     """Adds the slabs and the trees to a loaded world."""
-    w._yard_slabs = {key: [sh.from_wkb(p) for p in slabs] for key, (slabs, _) in data.items() if slabs}
+    w._yard_slabs = {key: [sh.from_wkb(p) for p in slabs] for key, (slabs, *_) in data.items() if slabs}
+    w._yard_stops = [stop for _, (*_, furniture) in sorted(data.items()) for stop in furniture]
     pave(w, data)
-    rows = [(key, r) for key, (_, trees) in sorted(data.items()) for r in trees]
+    rows = [(key, r) for key, (_, trees, _) in sorted(data.items()) for r in trees]
     if not rows:
         return
     first = len(w.trees)
@@ -255,6 +257,18 @@ def furnish(w, key, mesh):
                 if .01 < m[0] < w.chunk - .01 and .01 < m[1] < w.chunk - .01:       # no kerb where the next chunk carries on
                     mesh.face([(b[0], -.12, b[1]), (a[0], -.12, a[1]), (a[0], top, a[1]), (b[0], top, b[1])], 1)
 
+    for rng, kind, _, corner, along in stops(w, key, slabs):
+        length, depth = SIZES[kind]
+        mesh.sample(rng, (2, 4, 5))
+        mesh.palette[1] = 1 + 16 * rng.choice((1, 36, 37, 43))
+        yardart.promenade(Raised(mesh, corner, along), kind, length, depth, rng)
+
+
+def stops(w, key, slabs):
+    """Yield (rng, kind, lot, corner, direction) of the furniture on the slabs of one chunk; litterbins.py stands the bins."""
+    if not slabs:
+        return
+    x, z = (k * w.chunk for k in key)
     box = sh.box(x, z, x + w.chunk, z + w.chunk)
     paved = sh.union_all(slabs).buffer(.02)
     sh.prepare(paved)
@@ -279,9 +293,7 @@ def furnish(w, key, mesh):
                 lot = sh.Polygon([corner, corner + along * length, corner + along * length + front * depth, corner + front * depth])
                 if box.covers(lot) and paved.covers(lot) and not any(lot.dwithin(t, 1.1) for t in taken):
                     taken.append(lot)
-                    mesh.sample(rng, (2, 4, 5))
-                    mesh.palette[1] = 1 + 16 * rng.choice((1, 36, 37, 43))
-                    yardart.promenade(Raised(mesh, corner, along), kind, length, depth, rng)
+                    yield rng, kind, lot, corner, along
                     break
 
 

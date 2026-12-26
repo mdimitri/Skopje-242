@@ -1804,6 +1804,10 @@ def main():
                 aud.at(d["name"], d["x"], d["y"], d["vol"], 1.0, maxd=60.0, ref=7.0)
             elif kind == "stink":
                 particles.stink(d["x"], d["y"], d["z"], d["n"])
+            elif kind == "litter_spill":                             # a litter bin was knocked over: paper, cans and a clang
+                for color in ((225, 222, 210), (190, 40, 36), (120, 110, 90)):
+                    particles.emit("d", d["x"], d["y"], 0.7, 0, 0, 3.0, 6, 0.09, 1.6, color, 3.0, 0.2, -9.0)
+                aud.at("crash_metal", d["x"], d["y"], 0.35, 1.5)
             elif kind == "garbage_dump":                             # the bin is emptied into the hopper: litter and a burst of stink
                 particles.debris(d["x"], d["y"], (120, 110, 90), 8, d["z"])
                 particles.emit("g", d["x"], d["y"], d["z"], 0, 0, 0.9, 6, 0.9, 2.4, (160, 175, 40), 1.2, 3.0)

@@ -1014,7 +1014,7 @@ def collide_static(p, world, rails=()):
                 if stage == "shed":
                     events.append(("tree_shed", -vn, tx, ty, nx, ny))
                 if (stage == "fall" if tree and hasattr(world, "tree_hit") else -vn > (9.0 if tree else 1.2 if light or sign else 2.5)) and hasattr(world, "break_point") and (tx, ty) not in getattr(world, "solid_posts", ()):   # everything breaks, the car pays
-                    world.break_point((tx, ty, tr, lo, hi), (-nx, -ny))
+                    world.break_point((tx, ty, tr, lo, hi), (nx * vn, ny * vn))
                     p.x -= nx * pen
                     p.y -= ny * pen
                     k = 0.55 if tree else (0.95 if light else 0.8 if tr > 0.3 else 0.88)
@@ -6402,6 +6402,8 @@ class Sim:
         world.bins = self.garbage                                    # cars collide with the containers (actors.collide_static)
         if hasattr(world, "drop_signs_on_asphalt"):
             world.drop_signs_on_asphalt()                            # no traffic sign stands on a carriageway
+        import litterbins
+        self.litter = litterbins.LitterBins(self)
         self.clock = clock.GameClock(17.0)
         self.base_cars, self.base_peds = n_cars, n_peds
         self._cull_t = 0.0
@@ -7667,7 +7669,7 @@ class Sim:
                 self._dispatch()
             if self.services.jobs or (self._disp_t & 1 == 0):
                 self.services.update(dt if self.services.jobs else dt * 2.0)
-        if self.chaos.fly:
+        if self.chaos.fly or self.chaos.bins:
             self.chaos.update(dt)
         if not self.client:
             self._gb_acc = getattr(self, "_gb_acc", 0.0) + dt

@@ -844,8 +844,6 @@ def promenade(b, kind, length, depth, rng):
     elif kind == 'bench pair':
         for x in (0,2.35):
             park_bench(b,x,.06)
-        b.box(1.96,.12,.28,.28,.12,.62,15,GREEN)
-        b.box(2.07,.22,.06,.06,0,.12,15,GREEN)
     elif kind == 'hedge wall':
         b.box(0,0,length,.14,0,.46,1,RAW)
         b.box(0,depth-.14,length,.14,0,.46,1,RAW)
@@ -855,9 +853,7 @@ def promenade(b, kind, length, depth, rng):
     elif kind == 'planter':
         raised_planter(b,length/2,depth/2,.72,rng,rng.choice((4,6,8)))
     elif kind == 'bin':
-        for x in (.04,.4):
-            b.box(x,.22,.05,.05,0,.95,15,GREEN)
-        lathe(b,.25,.25,[(.13,.3),(.17,.82),(.14,.82)],15,GREEN)
+        pass                                    # litterbins.py stands it, and the one between two benches
     elif kind == 'cypresses':
         b.box(0,0,length,depth,0,.16,1,RAW,lid=3)
         for j in range(4):

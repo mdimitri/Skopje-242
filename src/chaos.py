@@ -5,6 +5,7 @@ import math
 import random
 
 import actors
+import litterbins
 
 FIRE_REACH = 5.5                  # a burning car sets another one alight within this distance (m)
 FIRE_TIME = 2.6                   # seconds of exposure at point-blank range before a neighbour ignites
@@ -36,6 +37,7 @@ class Chaos:
         self.sim = sim
         self.rng = random.Random(77)
         self.fly = []             # [x, y, z, vx, vy, vz, spin, spin_v, w, h, (r, g, b), ttl]
+        self.bins = []            # the same for litter bins, then their style and heading (LitterBins.knock)
         self.fires = 0            # cars set alight by other cars (stats)
 
     # ------------------------------------------------------------------ props
@@ -44,6 +46,8 @@ class Chaos:
         sim, w, rng = self.sim, self.sim.w, self.rng
         k = _kind(w, pt)
         w.break_point(pt, (vx, vy))
+        if pt[2] == litterbins.RADIUS:                            # a litter bin tumbles as itself (LitterBins.knock)
+            fly = False
         if fly is None:
             fly = k in ("light", "mid")
         if k in ("tree", "bush"):
@@ -109,7 +113,7 @@ class Chaos:
             sp = (1.0 - d / r) * 16.0 + 3.0
             self.smash(pt, (pt[0] - x) / n * sp, (pt[1] - y) / n * sp, 4.0 + (1.0 - d / r) * 8.0, fly=k in ("light", "mid"))
             self._pay(4, pt[0], pt[1])
-        for f in self.fly:
+        for f in self.fly + self.bins:
             d = math.hypot(f[0] - x, f[1] - y)
             if d < r * 1.3:
                 n = d or 1.0
@@ -152,9 +156,13 @@ class Chaos:
 
     # ------------------------------------------------------------------ per frame
     def update(self, dt):
+        self.fly, self.bins = self._tumble(self.fly, dt), self._tumble(self.bins, dt)
+        self._spread_fire(dt)
+
+    def _tumble(self, flying, dt):
         w = self.sim.w
         out = []
-        for f in self.fly:
+        for f in flying:
             f[11] -= dt
             if f[11] <= 0:
                 continue
@@ -176,9 +184,10 @@ class Chaos:
                     f[3] *= math.exp(-4.0 * dt)
                     f[4] *= math.exp(-4.0 * dt)
                     f[7] *= math.exp(-3.0 * dt)
+                    if len(f) > 12:                               # a litter bin comes to rest on its side
+                        f[6] += (90.0 + 180.0 * round((f[6] - 90.0) / 180.0) - f[6]) * min(1.0, 6.0 * dt)
             out.append(f)
-        self.fly = out
-        self._spread_fire(dt)
+        return out
 
     # ------------------------------------------------------------------ fire
     def _spread_fire(self, dt):

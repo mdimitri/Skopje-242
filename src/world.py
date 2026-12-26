@@ -1363,6 +1363,9 @@ class World:
         rec = (e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
                bk, seed, direction[0], direction[1])
         self.broken.append(rec)
+        litter = getattr(self, "litter", None)
+        if litter is not None and not silent:
+            litter.knock(e[0], e[1], *(fall or direction))
         if not silent and bk not in ("bush", "mid"):
             if not hasattr(self, "broken_vis"):
                 self.broken_vis = []

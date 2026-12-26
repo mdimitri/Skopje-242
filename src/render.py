@@ -27,6 +27,7 @@ import renderer_v2
 from frame_native import bind_graphics, kernels
 import grass
 import farview
+import litterbins
 import foothills
 import modelpool
 import weaponart
@@ -87,6 +88,12 @@ def _keep(M):
     """An owned copy of a Model's transform (reading model.transform gives a view of the model's memory, so 'old = m.transform'
     would change along with it and the restore would keep the new matrix). Restore with m.transform = old[0]."""
     return RL.ffi.new("Matrix *", M)
+
+
+def _tumble_mat(f):
+    """Pose of a litter bin that was knocked over (Chaos.bins), turning about its middle in the direction it was hit."""
+    M = rl.matrix_multiply(rl.matrix_translate(0, -litterbins.HEIGHT / 2, 0), rl.matrix_rotate_z(-math.radians(f[6])))
+    return rl.matrix_multiply(rl.matrix_multiply(M, rl.matrix_rotate_y(-f[13])), rl.matrix_translate(f[0], f[2], f[1]))
 
 
 AUDIT3D = bool(os.environ.get("SK242_AUDIT3D"))
@@ -783,6 +790,10 @@ class Renderer:
                 if old:
                     roots[id(p)] = (old[1], M)
                 yield (old[0] if old else idle[0].meshes[0]), M
+        for px, pz, style, yaw in sim.litter.near(x, z, 45.0):
+            yield self._litter_model(style).meshes[0], _rigid_mat(px, self.w.ground_y(px, pz), pz, yaw)
+        for f in sim.chaos.bins:
+            yield self._litter_model(f[12]).meshes[0], _tumble_mat(f)
         for key,(mesh,M) in retained.items():
             if key[0] == "car" or (key[0] == "ped" and not isinstance(key[1],tuple)):
                 continue
@@ -1549,6 +1560,7 @@ class Renderer:
                 if not mirror:
                     self._balls(rect, sim)
                     self._garbage(rect, sim, t)
+                    self._litter(rect, sim)
                     if getattr(sim, "lights", None) is not None:
                         if far_overview:
                             tx_, tz_ = cam.target.x, cam.target.z
@@ -1880,6 +1892,30 @@ class Renderer:
         g.draw(rl, V3, w.ground_y, rect, t, self._sh_c, self.frustum,
                self.sun if self.sun is not None else gl3d.SUN, sim.clock.dark)
         g.draw_beacons(rl, V3, sim.traffic.cars, w.ground_y, rect, t, fx.soft_id())
+
+    def _litter_model(self, style):
+        if not hasattr(self, "litter_models"):
+            self.litter_models = {}
+        m = self.litter_models.get(style)
+        if m is None:
+            pos, col, family = litterbins.model_arrays(style)
+            m = self.litter_models[style] = gl3d.object_detail(gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), col), family, style)
+        return m
+
+    def _litter(self, rect, sim):
+        """Litter bins: the standing ones, and those knocked over, turning in the direction they were hit."""
+        eye = self._cam.position
+        for x, z, style, yaw in sim.litter.near(eye.x, eye.z):
+            gy = self.w.ground_y(x, z)
+            if self._in(x, z, rect, 1.0, gy):
+                rl.draw_model_ex(self._litter_model(style), V3(x, gy, z), UP, -math.degrees(yaw), ONE, WHITE)
+        for f in sim.chaos.bins:
+            if self._in(f[0], f[1], rect):
+                m = self._litter_model(f[12])
+                old_t = _keep(m.transform)
+                m.transform = _tumble_mat(f)
+                rl.draw_model(m, V3(0, 0, 0), 1.0, rl.Color(255, 255, 255, max(1, min(255, int(255 * f[11] / 4.0)))))
+                m.transform = old_t[0]
 
     def _fall_model(self, sp, v, lvl):
         """[solid, leaves] models of one tree species / variant for the trees that lie or tip over (made once)."""
