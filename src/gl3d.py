@@ -5539,13 +5539,14 @@ void main(){
 
   if (generatedSurfaces == 2){
     bool foliage = leafCard > 0.5 || fragColor.g > fragColor.r;
-    float family = foliage ? 10.0 : 9.0;
-    vec2 uv = surfaceProjection(wp, nrm) / (foliage ? 0.8 : 1.35);
-    float strength = leafCard > 0.5 ? 0.0 : (foliage ? 0.38 : 0.78);
+    bool grate = !foliage && nrm.y > 0.72 && (abs(fragColor.r - fragColor.b) < 0.08);
+    float family = foliage ? 10.0 : (grate ? 1.0 : 9.0);
+    vec2 uv = surfaceProjection(wp, nrm) / (foliage ? 0.8 : (grate ? 1.8 : 1.35));
+    float strength = leafCard > 0.5 ? 0.0 : (foliage ? 0.38 : (grate ? 0.45 : 0.78));
     vec4 detail = surfaceSample(uv, wpos, family, strength);
     vec3 bumped = surfaceNormal(wp, nrm, detail.a, surfaceAmplitude(family));
     c = relight(c * detail.rgb * 2.0, nrm, bumped, 0.9, 0.72);
-    if (!foliage) {
+    if (!foliage && !grate) {
       float moss = smoothstep(0.15, 0.72, nrm.y * 0.5 + 0.35 - dot(nrm, SUNL) * 0.35)
                  * smoothstep(0.48, 0.78, _treeVn(wp.xz * 2.2 + wp.y * 1.1))
                  * smoothstep(4.5, 0.3, localHeight);

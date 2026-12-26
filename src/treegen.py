@@ -205,7 +205,7 @@ def add_root_buttresses(m, r_base, bark_col, rnd):
     for i in range(5):
         ang = a0 + math.tau * i / 5.0 + rnd.uniform(-0.22, 0.22)
         d = np.array([math.cos(ang), 0.0, math.sin(ang)])
-        r_len = r_base * rnd.uniform(2.5, 3.6)
+        r_len = r_base * rnd.uniform(1.55, 2.15)
         p0 = d * (r_base * 0.35) + np.array([0.0, r_base * 1.55, 0.0])
         p1 = d * r_len + np.array([0.0, -0.05, 0.0])
         t0 = unit(d * 0.55 + np.array([0.0, -1.0, 0.0])) * r_len * 0.8
@@ -1001,6 +1001,133 @@ def pick(x, y, r, kind):
 
 
 _EXT = {}
+_GRATES = {}
+GRATE_STYLES = ("iron_grate", "stone_pit", "round_grate")
+
+
+def _box_tris(m, x0, y0, z0, x1, y1, z1, col_top, col_side=None):
+    """Axis-aligned bevelled/crisp box into M (top + 4 sides, open bottom)."""
+    cs = col_top if col_side is None else col_side
+    # Top face
+    m.tri((x0, y1, z0), (x1, y1, z0), (x1, y1, z1), col_top)
+    m.tri((x0, y1, z0), (x1, y1, z1), (x0, y1, z1), col_top)
+    # 4 sides
+    for a, b, c, d in (
+        ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)),
+        ((x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0)),
+        ((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1)),
+        ((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)),
+    ):
+        m.tri(a, b, c, cs)
+        m.tri(a, c, d, cs)
+
+
+def _ring_tris(m, r0, r1, y0, y1, segs, col_top, col_side=None):
+    """Annular ring (stone curb or cast-iron collar) with top and outer/inner walls."""
+    cs = col_top if col_side is None else col_side
+    for i in range(segs):
+        a0, a1 = math.tau * i / segs, math.tau * (i + 1) / segs
+        c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+        i0, i1 = (c0 * r0, y1, s0 * r0), (c1 * r0, y1, s1 * r0)
+        o0, o1 = (c0 * r1, y1, s0 * r1), (c1 * r1, y1, s1 * r1)
+        m.tri(i0, o0, o1, col_top)
+        m.tri(i0, o1, i1, col_top)
+        # Outer wall
+        ob0, ob1 = (c0 * r1, y0, s0 * r1), (c1 * r1, y0, s1 * r1)
+        m.tri(ob0, ob1, o1, cs)
+        m.tri(ob0, o1, o0, cs)
+        # Inner wall
+        ib0, ib1 = (c0 * r0, y0, s0 * r0), (c1 * r0, y0, s1 * r0)
+        m.tri(ib1, ib0, i0, cs)
+        m.tri(ib1, i0, i1, cs)
+
+
+def grate_mesh(style="iron_grate"):
+    """Cached (pos, uv, col) triangle array for a Skopje sidewalk/plaza tree grate, surround, or cast-iron grille.
+    Origin at the finished pavement surface (y = 0); skirts extend down 6 cm to seat cleanly on slopes."""
+    if style not in _GRATES:
+        m = M()
+        soil = (64, 52, 40)
+        soil_dark = (48, 39, 30)
+        iron_hi = (52, 56, 62)
+        iron_lo = (36, 40, 46)
+        stone_hi = (168, 164, 156)
+        stone_lo = (128, 124, 118)
+
+        if style == "iron_grate":
+            # Skopje Center / Macedonia St cast-iron slotted boulevard grille in a granite curb frame
+            # Recessed dark soil bed
+            _box_tris(m, -0.72, -0.06, -0.72, 0.72, 0.008, 0.72, soil, soil_dark)
+            # Outer bevelled granite frame (4 strips forming a 1.62 m square surround)
+            for bx0, bz0, bx1, bz1 in (
+                (-0.81, -0.81, 0.81, -0.70), (-0.81, 0.70, 0.81, 0.81),
+                (-0.81, -0.70, -0.70, 0.70), (0.70, -0.70, 0.81, 0.70),
+            ):
+                _box_tris(m, bx0, -0.06, bz0, bx1, 0.036, bz1, stone_hi, stone_lo)
+            # Outer cast-iron square rim
+            for bx0, bz0, bx1, bz1 in (
+                (-0.70, -0.70, 0.70, -0.64), (-0.70, 0.64, 0.70, 0.70),
+                (-0.70, -0.64, -0.64, 0.64), (0.64, -0.64, 0.70, 0.64),
+            ):
+                _box_tris(m, bx0, 0.006, bz0, bx1, 0.026, bz1, iron_hi, iron_lo)
+            # Inner trunk collar + concentric cast-iron ring
+            _ring_tris(m, 0.36, 0.42, 0.006, 0.026, 12, iron_hi, iron_lo)
+            _ring_tris(m, 0.52, 0.56, 0.006, 0.024, 12, iron_hi, iron_lo)
+            # 8 radial iron ribs spanning from collar to outer frame
+            for i in range(8):
+                a = math.tau * i / 8.0
+                ca, sa = math.cos(a), math.sin(a)
+                reach = 0.66 / max(abs(ca), abs(sa), 0.72)
+                px, pz = -sa * 0.022, ca * 0.022
+                p0x, p0z = ca * 0.38, sa * 0.38
+                p1x, p1z = ca * min(reach, 0.86), sa * min(reach, 0.86)
+                y = 0.025
+                m.tri((p0x - px, y, p0z - pz), (p1x - px, y, p1z - pz), (p1x + px, y, p1z + pz), iron_hi)
+                m.tri((p0x - px, y, p0z - pz), (p1x + px, y, p1z + pz), (p0x + px, y, p0z + pz), iron_hi)
+        elif style == "stone_pit":
+            # Classic Skopje boulevard raised granite/concrete tree-pit curb surround with dark soil bed
+            _box_tris(m, -0.68, -0.06, -0.68, 0.68, 0.022, 0.68, soil, soil_dark)
+            # Raised 11 cm granite curb walls (1.56 m outer square)
+            for bx0, bz0, bx1, bz1 in (
+                (-0.78, -0.78, 0.78, -0.65), (-0.78, 0.65, 0.78, 0.78),
+                (-0.78, -0.65, -0.65, 0.65), (0.65, -0.65, 0.78, 0.65),
+            ):
+                _box_tris(m, bx0, -0.06, bz0, bx1, 0.105, bz1, stone_hi, stone_lo)
+                # Subtle bright bevel cap strip
+                _box_tris(m, bx0 + 0.015, 0.105, bz0 + 0.015, bx1 - 0.015, 0.115, bz1 - 0.015, (182, 178, 170), stone_hi)
+        else:  # "round_grate"
+            # Plaza / Vardar Promenade circular granite surround + 12-spoke cast-iron sunburst grille
+            _ring_tris(m, 0.02, 0.78, -0.06, 0.008, 16, soil, soil_dark)
+            _ring_tris(m, 0.76, 0.90, -0.06, 0.048, 18, stone_hi, stone_lo)
+            _ring_tris(m, 0.36, 0.42, 0.006, 0.028, 14, iron_hi, iron_lo)
+            _ring_tris(m, 0.56, 0.60, 0.006, 0.026, 16, iron_hi, iron_lo)
+            _ring_tris(m, 0.72, 0.76, 0.006, 0.028, 16, iron_hi, iron_lo)
+            for i in range(12):
+                a = math.tau * i / 12.0
+                ca, sa = math.cos(a), math.sin(a)
+                px, pz = -sa * 0.018, ca * 0.018
+                p0x, p0z = ca * 0.38, sa * 0.38
+                p1x, p1z = ca * 0.75, sa * 0.75
+                y = 0.027
+                m.tri((p0x - px, y, p0z - pz), (p1x - px, y, p1z - pz), (p1x + px, y, p1z + pz), iron_hi)
+                m.tri((p0x - px, y, p0z - pz), (p1x + px, y, p1z + pz), (p0x + px, y, p0z + pz), iron_hi)
+
+        pos = np.array([[t[0], t[1], t[2]] for t in m.t], np.float32).reshape(-1, 3)
+        pos[:, 0] *= 1.18
+        pos[:, 2] *= 1.18
+        uv = np.full((len(pos), 2), (0.5, 1.0 - 0.5 / ATLAS_ROWS), np.float32)
+        # Vertex alpha = 0 (zero wind sway, solid non-leaf)
+        col = np.array([[*t[3 + k][:3], 0] for t in m.t for k in range(3)], np.uint8)
+        _GRATES[style] = (pos, uv, col)
+    return _GRATES[style]
+
+
+def grate_style_at(x, z, is_plaza=False):
+    """Consistent Skopje tree-grate style per ~40 m street block (plazas favour circular stone/iron grilles)."""
+    if is_plaza:
+        return "round_grate" if ((int(x // 36) ^ int(z // 36)) & 3) != 0 else "iron_grate"
+    h = (math.floor(x / 40) * 73856093) ^ (math.floor(z / 40) * 19349663)
+    return GRATE_STYLES[(h ^ (h >> 7)) % len(GRATE_STYLES)]
 
 
 def extent(sp, v, lvl=4):
@@ -1048,6 +1175,17 @@ def place(trees, lvl, shadow=False):
             out[0].append(q)
             out[1].append(arrs[1])
             out[2].append(c)
+        if lvl >= 3 and len(t) > 6 and t[6] is not None and not shadow:
+            g_style, g_y = t[6]
+            g_pos, g_uv, g_col = grate_mesh(g_style)
+            g_sc = min(1.35, max(0.85, sc * 0.92))
+            gp = g_pos * g_sc
+            gp[:, 0] += x
+            gp[:, 1] += g_y
+            gp[:, 2] += z
+            S[0].append(gp)
+            S[1].append(g_uv)
+            S[2].append(g_col)
 
     def cat(o):
         return (np.concatenate(o[0]).astype(np.float32), np.concatenate(o[1]).astype(np.float32), np.concatenate(o[2]).astype(np.uint8)) if o[0] else None

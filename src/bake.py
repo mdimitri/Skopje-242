@@ -759,14 +759,20 @@ class Streamer:
         groups = [[], [], []]
         for row in rows:
             x, z, radius, kind, ground = row[:5]
-            species, variant, yaw, scale, tint = treegen.pick(x, z, radius, kind)
             bare = len(row) > 5 and row[5]
+            grate = row[6] if len(row) > 6 else None
+            species, variant, yaw, scale, tint = treegen.pick(x, z, radius, kind)
             solid, cards = treegen.tree_mesh(species, max(lvl, 3) if bare else lvl, variant)
             shadow = treegen.tree_mesh(species, 1, variant, shadow=True)[0] if lvl > TREE_FAR and not bare else None
             pose = x, z, ground, scale, math.cos(yaw), math.sin(yaw), tint
             for group, mesh in zip(groups, (solid, None if bare else cards, shadow)):
                 if mesh is not None and len(mesh[0]):
                     group.append((mesh, *pose))
+            if grate is not None and lvl >= 3:
+                g_style, g_y = grate
+                g_mesh = treegen.grate_mesh(g_style)
+                g_sc = min(1.35, max(0.85, scale * 0.92))
+                groups[0].append((g_mesh, x, z, g_y, g_sc, 1.0, 0.0, 1.0))
         for group in groups:
             if not group:
                 yield None
@@ -824,6 +830,49 @@ class Streamer:
             if ts:                                           # felled trees are gone (they lie as models of their own), shed ones are bare
                 sd = getattr(w, "shedding", {})
                 rows = [r + [ts.get((r[0], r[1]), (0,))[0] == 1] for r in rows if ts.get((r[0], r[1]), (0,))[0] != 2 and (r[0], r[1]) not in sd]
+            else:
+                rows = [r + [False] for r in rows]
+            # Attach tree grates / stone surrounds / cast-iron grilles for urban trees on paved sidewalks & plazas.
+            if lvl >= 3 and rows:
+                paved_areas = [w.areas[ai] for ai in ch.get("a", ()) if w.areas[ai].get("kind") in ("plaza", "square", "pedestrian", "promenade")]
+                green_areas = [w.areas[ai] for ai in ch.get("a", ()) if w.areas[ai].get("kind") in ("park", "grass", "wood", "scrub", "cemetery")]
+                rs_tiles = getattr(w, "road_surface_tiles", None)
+                def _in_area(ax, az, alist):
+                    for a in alist:
+                        bb = a.get("bb")
+                        if bb and bb[0] <= ax <= bb[2] and bb[1] <= az <= bb[3]:
+                            ring = a.get("ring")
+                            if ring:
+                                inside = False
+                                n_r = len(ring)
+                                j = n_r - 1
+                                for i in range(n_r):
+                                    xi, zi = ring[i]
+                                    xj, zj = ring[j]
+                                    if ((zi > az) != (zj > az)) and (ax < (xj - xi) * (az - zi) / (zj - zi + 1e-9) + xi):
+                                        inside = not inside
+                                    j = i
+                                if inside:
+                                    return True
+                    return False
+                for r in rows:
+                    tx, tz, rad, kind = r[0], r[1], r[2], r[3]
+                    if int(kind) == treegen.BUSH_KIND or rad >= 5.0:
+                        r.append(None)
+                        continue
+                    on_sidewalk = False
+                    if rs_tiles:
+                        h_cm = w._road_surface_height(tx, tz)
+                        on_sidewalk = 14 <= h_cm <= 28
+                    else:
+                        on_sidewalk = bool(w.kerb(tx, tz))
+                    on_plaza = (not on_sidewalk) and bool(paved_areas) and _in_area(tx, tz, paved_areas)
+                    if (on_sidewalk or on_plaza) and not (green_areas and _in_area(tx, tz, green_areas)):
+                        gy_surf = w.ground_y(tx, tz)
+                        r[4] = gy_surf
+                        r.append((treegen.grate_style_at(tx, tz, is_plaza=on_plaza), gy_surf + 0.004))
+                    else:
+                        r.append(None)
             job = self._tj[key] = {"lvl": lvl, "rows": rows, "i": 0, "p": {20: [], 21: [], 22: []}}
         rows, acc = job["rows"], job["p"]
         if deadline is not None:
