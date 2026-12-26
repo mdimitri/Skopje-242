@@ -3028,18 +3028,35 @@ def lod_band(model, band=None, side=1.):
     rl.set_shader_value_v(sh, _lod_locations[sh.id], values, rl.SHADER_UNIFORM_VEC4, 2)
 
 
+PAVER_GAPS = """float yardHash(ivec2 i, uint salt){
+  uint h = uint(i.x)*73856093u ^ uint(i.y)*19349663u ^ salt*83492791u;
+  h = (h ^ (h >> 13u))*1274126177u;
+  return float((h ^ (h >> 16u)) & 65535u)/65535.;
+}
+// Whole blocks of pavers are gone.  s counts slabs; returns how open the ground is and 1 where asphalt fills it, 0 for dirt.
+vec2 paverGap(vec2 s, float aged, float ragged){
+  vec2 span = vec2(4., 6.);
+  ivec2 block = ivec2(floor(s/span));
+  if (yardHash(block,41u) > .10+.30*aged) return vec2(0.);
+  vec2 size = 1.+floor(vec2(yardHash(block,42u)*2.99, 1.+yardHash(block,43u)*2.99));
+  vec2 at = s-vec2(block)*span-floor(vec2(yardHash(block,44u), yardHash(block,45u))*(span-size+.99));
+  vec2 d = min(at, size-at);
+  float asphalt = step(.55, yardHash(block,46u));
+  float open = smoothstep(0., .06, min(d.x,d.y)+ragged*(asphalt > .5 ? .06 : .2));
+  if (asphalt < .5 && yardHash(ivec2(floor(s)),47u) < .2) {       // a few pavers are still lying in the dirt
+    vec2 rim = .5-abs(fract(s)-.5);
+    open *= 1.-smoothstep(.03, .09, min(rim.x,rim.y)+ragged*.2);
+  }
+  return vec2(open, asphalt);
+}
+"""
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse; uniform vec4 colSpecular;
 uniform vec3 SUNL;
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + """// yardground.noise and yardground.wear, bit for bit: the tufts of pathwear.py stand on what is worn here.
-float yardHash(ivec2 i, uint salt){
-  uint h = uint(i.x)*73856093u ^ uint(i.y)*19349663u ^ salt*83492791u;
-  h = (h ^ (h >> 13u))*1274126177u;
-  return float((h ^ (h >> 16u)) & 65535u)/65535.;
-}
+""" + surfacepack.SHADER + VEHICLE_WEAR + PAVER_GAPS + """// yardground.noise and yardground.wear, bit for bit: the tufts of pathwear.py stand on what is worn here.
 float yardNoise(vec2 p, float size, uint salt){
   p /= size; ivec2 i = ivec2(floor(p)); vec2 f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(yardHash(i,salt), yardHash(i+ivec2(1,0),salt), f.x),
@@ -3050,10 +3067,12 @@ void main(){
   if (colSpecular.b > .99) {
     // courtyards.face_uv: 64 x the 128-pixel atlas cell + mirrored repeats at the real size of the picture.
     vec2 cell = floor(uv / 64.), p = uv - 64.*cell, dx = dFdx(uv), dy = dFdy(uv);
+    float size = 1.;
     if (fragColor.a < .999) {
       // Paving polygons span whole streets: repeat from the position. p packs the size and the bearing.
       // Undo the interpolation error first: kilometres from the origin it would shift the joints by centimetres.
-      float size = round(p.x-1.) / 20., a = round((p.y-1.)*16.) / 128.;
+      size = round(p.x-1.) / 20.;
+      float a = round((p.y-1.)*16.) / 128.;
       mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a)) / size;
       p = turn*localPos.xz; dx = turn*dFdx(localPos.xz); dy = turn*dFdy(localPos.xz);
     }
@@ -3071,6 +3090,8 @@ void main(){
       float n = .6*yardNoise(g,.4,35u)+.4*yardNoise(g,.13,36u);
       float lost = smoothstep(0., .07, .3*aged+.02-(fragColor.a*255.-194.)/100.+(n-.5)*.45);
       lost = max(lost, smoothstep(.0, .06, yardNoise(g,1.1,37u)+(n-.5)*.3-1.22+.32*aged));
+      vec2 gap = paverGap(p*size/vec2(.8,.4), aged, n-.5);
+      lost = max(lost, gap.x*(1.-gap.y));
       float plants = smoothstep(.42, .62, .7*yardNoise(g,.75,38u)+.3*n);
       base.rgb = mix(base.rgb, vec3(.20,.24,.11), .65*joint*smoothstep(.25,.9,aged));
       if (lost > 0.) {
@@ -3078,6 +3099,11 @@ void main(){
         vec3 soil = vec3(.33,.28,.21)*surfaceSampleGrad(q,g,3.,1.,qx,qy).rgb*2.;
         vec3 green = vec3(.33,.43,.20)*surfaceSampleGrad(q,g,2.,1.,qx,qy).rgb*2.;
         base.rgb = mix(base.rgb, mix(soil,green,plants), lost)*(1.-1.4*lost*(1.-lost));
+      }
+      if (gap.x*gap.y > 0.) {
+        vec2 q = g/3.;
+        vec3 tar = vec3(.27,.27,.275)*surfaceSampleGrad(q,g,0.,1.,dFdx(q),dFdy(q)).rgb*2.;
+        base.rgb = mix(base.rgb, tar, gap.x*gap.y)*(1.-1.6*gap.x*(1.-gap.x));
       }
     }
   } else {
@@ -5359,7 +5385,7 @@ void main(){
   finalColor = vec4(c, base.a);
 }"""
 # the road / prop mesh (one material for both): only flat dark-grey surfaces get the road wear, walls and trees stay as baked
-SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
+SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void main(){
   vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
   float aged = 0.0, lost = 0.0;
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
@@ -5372,9 +5398,13 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")]+ """void main(){
     vec2 rim = 0.5 - abs(fract(slabAt) - 0.5);
     float gone = coping ? 0.0 : step(h21(floor(slabAt) + 5.1), (aged - 0.6) * 0.2);
     lost = max(lost, gone * smoothstep(0.02, 0.07, min(rim.x, rim.y) + (n - 0.5) * 0.12));
+    vec2 gap = coping ? vec2(0.0) : paverGap(slabAt, aged, n - 0.5);
+    lost = max(lost, gap.x * (1.0 - gap.y));
     float plants = smoothstep(0.42, 0.62, _pnVal(wpos * 1.4 + 4.0) * 0.7 + n * 0.3);
     base.rgb = mix(base.rgb, mix(vec3(0.42, 0.36, 0.27), vec3(0.48, 0.62, 0.36), plants), lost);
     base.rgb *= 1.0 - 1.4 * lost * (1.0 - lost);
+    base.rgb = mix(base.rgb, vec3(0.27, 0.27, 0.275), gap.x * gap.y) * (1.0 - 1.6 * gap.y * gap.x * (1.0 - gap.x));
+    lost *= 1.0 - gap.x * gap.y;
   }
   vec3 c = base.rgb;
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));

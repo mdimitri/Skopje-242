@@ -108,9 +108,12 @@ def _height(tris, xz):
     q = xz[at] - a[:, ::2]
     s, t = (q[:, 0] * v[:, 2] - q[:, 1] * v[:, 0]) / det, (u[:, 0] * q[:, 1] - u[:, 2] * q[:, 0]) / det
     s, t = np.clip(s, 0, 1), np.clip(t, 0, 1)
-    y = np.full(len(xz), -np.inf)
-    np.maximum.at(y, at, a[:, 1] + s * u[:, 1] + t * v[:, 1])
-    lost = np.isinf(y)
+    s, t = s / np.maximum(s + t, 1), t / np.maximum(s + t, 1)
+    miss = np.linalg.norm(s[:, None] * u[:, ::2] + t[:, None] * v[:, ::2] - q, axis=1).round(2)     # a sliver may answer from its far end
+    y = np.full(len(xz), np.nan)
+    order = np.lexsort((a[:, 1] + s * u[:, 1] + t * v[:, 1], -miss))                                 # the closest one, then the highest, is written last
+    y[at[order]] = (a[:, 1] + s * u[:, 1] + t * v[:, 1])[order]
+    lost = np.isnan(y)
     if lost.any():
         c = tris.reshape(-1, 3)
         y[lost] = c[cKDTree(c[:, ::2]).query(xz[lost])[1], 1]

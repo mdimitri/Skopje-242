@@ -34,6 +34,10 @@ def main():
     side = p[~new & (c[:, 0] == 73)]
     assert side[:, 1].min() == 0 and .1 < side[:, 1].max() < .2                    # the wall sinks along, its foot stays
     assert tufts is not None and np.isfinite(tufts[0]).all()
+    slope = np.array((((0, 0, 0), (14, 1.4, .02), (14, 1.4, 0)), ((0, 0, 0), (0, 0, .02), (14, 1.4, .02)),
+                      ((0, 0, .02), (0, 0, 2), (14, 1.4, .02)), ((14, 1.4, .02), (0, 0, 2), (14, 1.4, 2))))
+    x, z = (v.ravel() for v in np.meshgrid(np.linspace(0, 14, 57), np.linspace(0, 2, 41)))
+    assert abs(pathwear._height(slope, np.column_stack((x, z))) - .1 * x).max() < .005     # slivers do not lift their neighbours
     print("Worn footpaths OK")
 
 
