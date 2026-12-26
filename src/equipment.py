@@ -224,7 +224,9 @@ class Wheel:
         rl.draw_rectangle(0, 0, sw, sh, rl.Color(4, 10, 20, 151))
 
         def label(s, cx, cy, scale, color, width, bold=True):
-            size = max(10, round(scale*r))
+            size = max(9, round(scale*r))
+            while size > 9 and font.measure_text(s, size, bold) > width*r:
+                size -= 1
             s = font.fit(s, size, width*r, bold)
             font.draw_text(s, int(cx-font.measure_text(s, size, bold)/2), int(cy-size/2), size, color, bold)
 
@@ -275,13 +277,7 @@ class Wheel:
             action = HELP.get(key, self.prompt or "Отвори ги упатствата за тековната задача.")
             controls = "← →  Категорија     ↑ ↓ / тркалце  Предмет     Клик / Tab  Избери     Q  Водич     Esc  Назад"
 
-        def full_line(s, cy, scale, color):
-            size = max(10, int(scale*r))
-            while size > 9 and font.measure_text(s, size, True) > sw*.96:
-                size -= 1
-            label(s, x, cy, size/r, color, sw/r*.98)
-
-        full_line(tagline, y-1.11*r, .072, GOLD)
+        label(tagline, x, y-1.11*r, .072, GOLD, sw/r*.96)
         label(title, x, y-.36*r, .079, GOLD, .74)
         icon(GUIDE_ART[i] if self.guide else key, x, y-.18*r, .49*r, rl.WHITE)
         label(status, x, y-.015*r, .057, MINT if live or self.guide else GOLD, .96)
@@ -293,5 +289,5 @@ class Wheel:
             size -= 1
         for j, line in enumerate(lines):
             label(line, x, y+.072*r+j*size*1.14, size/r, rl.WHITE, .82, False)
-        full_line(action, y+1.07*r, .065, rl.WHITE)
-        full_line(controls, y+1.175*r, .056, MINT)
+        label(action, x, y+1.07*r, .065, rl.WHITE, sw/r*.96)
+        label(controls, x, y+1.175*r, .056, MINT, sw/r*.96)
