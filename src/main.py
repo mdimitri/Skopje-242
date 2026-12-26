@@ -2603,6 +2603,11 @@ def main():
     import mowing
     sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
     import carwash
+    import equipment
+    wheel = None
+    wheel_icons = {}
+    wait_release = False
+    binoculars = False
     wash = None
     sim.wash_enabled = mpg is None
     while not rl.window_should_close():
@@ -2747,6 +2752,47 @@ def main():
             car_radio.apply_duck()
             cabin_music.apply_duck()
         focused_now = bool(rl.is_window_focused())
+        opening = (wheel is None and not a.test and frame > 0 and focused_now
+                   and rl.is_key_pressed(equipment.KEY) and not rl.is_key_down(rl.KEY_LEFT_ALT)
+                   and not rl.is_key_down(rl.KEY_RIGHT_ALT) and sim.mode == "foot"
+                   and not sim.riding and not sim.train_ride and not getattr(sim, "jack", None)
+                   and sim.walker is not None and sim.walker.health > 0
+                   and not (show_map or selfie.active or pois.busy or insp.active or want_menu
+                            or encounter_menu is not None or sim.missions.wants_action_keys()
+                            or (sim.compounds and sim.compounds.bust)))
+        if opening:
+            if mouse_grab:
+                rl.enable_cursor()
+                mouse_grab = False
+            wheel = equipment.Wheel(sim, binoculars)
+            pointer = rl.get_mouse_position()
+            wheel.pointer = pointer.x, pointer.y
+            font.clear_latch()
+        wheel_frame = wheel is not None
+        selection = None
+        if wheel_frame:
+            if mpg is None:
+                dt *= .02
+            if (sim.mode != "foot" or sim.walker is None or sim.walker.health <= 0
+                    or (sim.compounds and sim.compounds.bust) or sim.missions.wants_action_keys()):
+                selection = "cancel"
+            elif not opening:
+                selection = wheel.update(sw, sh)
+            if selection:
+                if selection != "cancel":
+                    binoculars = selection == "binoculars" and not binoculars
+                    if selection == "quest":
+                        if not sim.missions.prompt(sim).startswith("[F]") or not sim.missions.interact(sim):
+                            sim.missions.review()
+                    elif selection == "gps":
+                        sim.mission_gps.toggle(sim)
+                    elif selection != "camera":
+                        equipment.equip(sim, selection)
+                wheel = None
+                wait_release = True
+                font.clear_latch()
+            else:
+                wheel.prepare(wheel_icons)
         if focused_now != win_focus:
             win_focus = focused_now
             log(f"[window] {'focus gained' if focused_now else 'focus lost'} fullscreen={is_borderless()}")
@@ -2757,7 +2803,8 @@ def main():
             sim.wanted.sync_cfg(cfg)                                   # debug switch + star picker (session only)
         # ------------------------------------------------ input
         enter_pressed = False
-        insp.begin_frame(sim, world, t_game)
+        if not wheel_frame:
+            insp.begin_frame(sim, world, t_game)
         if a.test and os.environ.get("SK242_TEST_INSPECT"):
             insp.selftest(sim, frame, int(os.environ["SK242_TEST_INSPECT"]))
         if a.test:
@@ -2868,6 +2915,9 @@ def main():
                 enter_pressed = True                       # hijack a traffic car
             if frame == 700 and sim.mode == "car":
                 sim.car.set_health(0.0)                      # test: burn + explode
+        elif wheel_frame:
+            inp = dict(move=(0, 0), attack=False, buy=None, jump=False, throttle=0, steer=0,
+                       run=False, horn=False, handbrake=False, respawn=False)
         elif not a.test:
             down = rl.is_key_down
             inp = {
@@ -2905,10 +2955,6 @@ def main():
             if rl.is_key_pressed(rl.KEY_TAB) and (rl.is_key_down(rl.KEY_LEFT_ALT) or rl.is_key_down(rl.KEY_RIGHT_ALT)):
                 log("[window] Alt+Tab reached the game (Windows did not switch) - minimising the window")
                 rl.minimize_window()
-            elif rl.is_key_pressed(rl.KEY_TAB) and sim.mode == "foot" and sim.walker is not None:   # Tab: next weapon
-                import actors as _a
-                wname = sim.walker.cycle()
-                hud.set_banner(_a.WEAPONS[wname][0] if wname in _a.WEAPONS else TXT("main.0037"), 1.2)
             if rl.is_key_pressed(rl.KEY_M):
                 show_map = not show_map
                 aud.play("map_paper", 0.5)
@@ -2971,7 +3017,8 @@ def main():
                 sim.walker.x, sim.walker.y, sim.walker.az = q_[0] + 3.0, q_[1], None
             if pt_ and frame == int(pt_) + int(os.environ.get("SK242_TEST_POI_BUY", "3")):
                 inp["buy"] = 0
-        if sim.mode == "foot" and (rl.is_key_pressed(rl.KEY_P) or (a.test and frame == int(os.environ.get("SK242_TEST_SELFIE", "-1")))) and not pois.busy:
+        photo = selection == "camera" or (not wheel_frame and rl.is_key_pressed(rl.KEY_P))
+        if sim.mode == "foot" and (photo or (a.test and frame == int(os.environ.get("SK242_TEST_SELFIE", "-1")))) and not pois.busy:
             if selfie.start(sim, characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0],
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
                 pois.sup_until = t_game + selfie_mod.DUR + 4.0
@@ -2979,7 +3026,7 @@ def main():
         interior_car_ = cockpit_mod.available_car(sim)
         if view_mode == cockpit_mod.INSIDE and interior_car_ is None:
             view_mode = cockpit_mod.CHASE
-        controls_view = focused_now and not selfie.active and not show_map and not a.test and not insp.active and encounter_menu is None
+        controls_view = focused_now and not wheel_frame and not selfie.active and not show_map and not a.test and not insp.active and encounter_menu is None
         if controls_view and rl.is_key_pressed(rl.KEY_C):
             view_mode = cockpit_mod.next_view(view_mode, interior_car_ is not None)
             selfie.look_yaw = selfie.look_pitch = mouse_steer = 0.0
@@ -3026,7 +3073,13 @@ def main():
             if not inp.get("move", (0, 0))[0]:
                 sim.walker.h += rl.get_mouse_delta().x * 0.003 * cfg["mouse_sens"] * (0.5 if sim.walker.weapon != "fist" else 1.0)
             inp["attack"] = inp.get("attack") or rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT)
+        if wait_release:
+            wait_release = rl.is_mouse_button_down(0) or rl.is_key_down(rl.KEY_LEFT_CONTROL) or rl.is_key_down(rl.KEY_RIGHT_CONTROL)
+            inp["attack"] = False
         wk_talk = sim.walker if sim.mode == "foot" else None
+        if binoculars and (not wk_talk or wk_talk.health <= 0 or wk_talk.weapon != "fist" or inp.get("attack") or selfie.active):
+            binoculars = False
+            inp["attack"] = False
         tc_ = os.environ.get("SK242_TEST_CONVO")             # developer: frame N pulls the nearest walker into a conversation, then picks answers
         if tc_ and a.test and wk_talk is not None and frame >= int(tc_):
             if encounter_menu is None and frame == int(tc_):
@@ -3083,7 +3136,7 @@ def main():
                     enter_pressed = False
         busy_ = guard.run("poi", pois.update, dt, sim, t_game, inp.get("buy"),
                           lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True), popups) or selfie.active
-        busy_ = busy_ or encounter_menu is not None          # talking: the player stands and listens
+        busy_ = busy_ or wheel_frame or encounter_menu is not None
         if busy_:                                            # inside a shop / posing: the controls are off
             inp["move"], inp["attack"], inp["buy"], inp["jump"] = (0, 0), False, None, False
             inp["throttle"] = inp["steer"] = 0
@@ -3325,7 +3378,8 @@ def main():
         jx, jy = random.uniform(-shake, shake) * cfg["shake"], random.uniform(-shake, shake) * cfg["shake"]
         sf_on = selfie.active and sim.walker is not None
         cp_on = cockpit.car is not None and not sf_on
-        ch_on = (view_mode == cockpit_mod.CHASE or indoor_) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
+        binoculars = binoculars and sim.mode == "foot" and sim.walker is not None
+        ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or binoculars) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
         street_on = ch_on or cp_on
         renderer.heli_view = bool(street_on and sim.mode == "car" and sim.car.kind in vehicles.FLY)
         detail_radius = 225.0 if renderer.heli_view else selfie_mod.VIEW
@@ -3352,6 +3406,8 @@ def main():
             Hc = 0.0
         elif ch_on:
             cam, rect = selfie.chase(sim, world, dt)
+            if binoculars:
+                cam.fovy = 18.
             Hc = 0.0
         elif cp_on:
             cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0), dt)
@@ -3621,7 +3677,7 @@ def main():
                 convo_click = convo.draw(encounter_menu, sw, sh, sim.money, sim.lang, vehicles.PED_NAMES[encounter_menu.ped.arch],
                                          encounter_menu.pending is not None)
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
-            if not selfie.active:                       # the chase view keeps the HUD, so M opens the map there too
+            if not selfie.active and not wheel_frame:   # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)
             if not selfie.active and in_radio_ and sim.car is not None:
@@ -3643,7 +3699,7 @@ def main():
                              f"meshes {renderer.drawn_meshes}/{len(streamer.meshes)} baked {streamer.baked} (last {streamer.bake_ms:.0f} ms) "
                              f"| cars {len(sim.traffic.cars)} bodies {len(sim.bodies)} peds {len(sim.peds.list)} "
                              f"parts {len(particles.p)} | ppm {ppm:.1f} err {sum(guard.errors.values())}", 96, 10, 16, rl.Color(255, 255, 255, 255))
-            if not a.test:                                     # mouse buttons: options menu and exit, layout-aware and auto-sized
+            if not a.test and not wheel_frame:                 # mouse buttons: options menu and exit, layout-aware and auto-sized
                 import hudkit as _hk
                 _hm = _hk.get_style()["mode"]
                 lbl_menu = TXT("main.0052")
@@ -3676,7 +3732,12 @@ def main():
                         if hit_gps:
                             gps_on_ = sim.mission_gps.toggle(sim)
                             hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
+            if wheel is not None:
+                rl.rl_draw_render_batch_active()
+                rl.clear_background(rl.BLANK)
+                wheel.draw(sim, sw, sh, wheel_icons)
         finally:
+            present.soft_focus = wheel is not None
             present.set_dark(sim.clock.dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
             if mpg is not None:
@@ -3771,6 +3832,8 @@ def main():
             break
     if mpg is not None:
         mpg.ses.leave()
+    for icon in wheel_icons.values():
+        rl.unload_render_texture(icon)
     mission_briefing.unload()
     spk.dead = True
     if aud.dry:

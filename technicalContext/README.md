@@ -61,6 +61,8 @@ Quick path map:
 
 ## Runtime lifecycle and ownership
 
+On foot, `src/main.py` opens `equipment.Wheel` on Tab and consumes gameplay inputs through confirmation or cancellation. Solo simulation receives 1/50 of normal dt while multiplayer keeps normal time. `present.Present.soft_focus` blurs the world before drawing the sharp UI. Wheel previews and `gl3d.weapon_model` use `weaponart.mesh`; `BOXES` also supplies the compact HUD icons. Weapons use Walker.guns. The mission slot uses missions.items.TASK_ITEM, Missions.carried_item and normal interaction or review. Q browses the eight groups in `gearbook.KITS`, numbered against the 108 activities in `sandboxes/Skopje 242 - Sandbox Ideas.docx`. This guide grants no inventory. Run `tools/test_equipment.py --render` for the hidden GL checks.
+
 After loading the graph, `World` checks for the Biser–Capitol median path and sets the starter car just past it. On a new solo game `src/main.py` places the walker at `world.walk_spawn` facing Biser. Maps without the path keep their baked start.
 
 On Windows, `src/gpu_choice.py` asks DXGI for the high-performance adapter by default. Graphics offers a power-saving override on restart. Hover over the GPU description for the executable path and Windows settings. When Windows reports the same first adapter for both policies on a multi-GPU PC, dedicated video memory breaks the tie. A shared Python installation gets a game-specific executable under `.runtime/graphics` so its Windows graphics preference is isolated. The splash and gameplay paths verify the live OpenGL adapter by Windows LUID where available, otherwise by normalized renderer name. A mismatch stops launch with the exact executable and Windows Graphics instructions in the dialog and `logs/gpu-error.log`.

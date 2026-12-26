@@ -2432,7 +2432,7 @@ class Renderer:
             if bp_:
                 frame = (3 if bp_ == 1 else 80 + int(wk.anim * 2.0) % 8
                          if sim.compounds.bust.get("walking") else 88)
-            hero_umb = (getattr(sim, "lik", 0) % 16) if (getattr(sim.peds, "raining", False) and wk.health > 0
+            hero_umb = (getattr(sim, "lik", 0) % 16) if ((getattr(sim.peds, "raining", False) or getattr(wk, "umbrella", False)) and wk.health > 0
                                                          and weapon is None and wk.duck_t <= 0.0 and wk.roll_t <= 0.0
                                                          and not bp_ and wk.atk_t <= 0.0) else -1
             if hero_umb >= 0:

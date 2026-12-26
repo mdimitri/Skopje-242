@@ -420,8 +420,8 @@ main.0012 = \sден.
 main.0013 = \sден.
 
 # [shown via hud.set_banner(…)]
-# sentence: ⟨d.get('name', TXT('main.0055')⟩! Ctrl – пукај, Tab – смени оружје.
-main.0014 = ! Ctrl – пукај, Tab – смени оружје.
+# sentence: ⟨d.get('name', TXT('main.0055')⟩! Ctrl – употреби, Tab – отвори опрема.
+main.0014 = ! Ctrl – употреби, Tab – отвори опрема.
 
 # [shown via hud.set_banner(…)]
 # sentence: Бензин! Резервоарот е ⟨f"{int(d['f'] * 100)}%."⟩

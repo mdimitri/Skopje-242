@@ -44,7 +44,6 @@ import actions                   # noqa: E402
 import characterart              # noqa: E402
 SWINGERS = ("bat", "chain")                          # two-handed swings: swept arc hits, arms follow (render swing frames 60..67)
 SWING_T = 0.36                  # seconds of one bat swing (the renderer sweeps the bat across the body)
-WEAPON_ORDER = ["fist", "cutters", "knuckles", "chain", "bat", "machete", "pistol", "revolver", "uzi", "smg", "shotgun", "kalash", "zolja"]
 
 FUEL_KM = 14.0                 # a full tank of the player's car lasts about this many kilometres (NPC cars never run dry)
 
@@ -1434,7 +1433,7 @@ class Walker:
         self.grade = 0.0             # slope in the walking direction
         self.lx, self.ly = x, y
         self.weapon = "fist"
-        self.guns = {}               # weapon -> ammo (Tab cycles through the ones with ammo)
+        self.guns = {}               # weapon -> ammo
         self.atk_t = 0.0
         self.atk_cd = 0.0
         self.atk_kind = 4
@@ -1460,13 +1459,6 @@ class Walker:
     def give(self, kind):
         self.guns[kind] = self.guns.get(kind, 0) + WEAPONS[kind][6]
         self.weapon = kind
-
-    def cycle(self):
-        """Tab: next weapon that has ammo (fists always)."""
-        have = [w for w in WEAPON_ORDER if w == "fist" or self.guns.get(w, 0) > 0]
-        i = have.index(self.weapon) if self.weapon in have else 0
-        self.weapon = have[(i + 1) % len(have)]
-        return self.weapon
 
     def _sweep_walls(self, world, R):
         """A long step (a slow frame, a run at 10 fps) can jump clean over a wall that push_out only tests by distance: stop at the first wall

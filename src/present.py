@@ -178,6 +178,15 @@ float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main() {
     vec2 uv = fragTexCoord;
     vec3 rgbM = texture(texture0, uv).rgb;
+    if (aa < 0.0) { // Equipment wheel: soften the world before compositing the UI.
+        vec2 d = px * max(1.0, 0.0016 / px.y);
+        vec3 sum = vec3(0.0);
+        for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j)
+                sum += texture(texture0, uv + vec2(i, j) * d).rgb * float((2-abs(i))*(2-abs(j)));
+        finalColor = vec4(_filmic(sum / 16.0, uv), 1.0);
+        return;
+    }
     if (aa < 0.5) {
         finalColor = vec4(_filmic(_cas(texture0, uv, px, rgbM), uv), 1.0);
         return;
@@ -461,6 +470,7 @@ class Present:
     _VS = "#version 330\nin vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor; uniform mat4 mvp; out vec2 fragTexCoord; out vec4 fragColor;\nvoid main(){ fragTexCoord = vertexTexCoord; fragColor = vertexColor; gl_Position = mvp * vec4(vertexPosition, 1.0); }"
 
     def __init__(self):
+        self.soft_focus = False
         self.rt = None
         self.resolve = None
         self.reflections = None
@@ -765,7 +775,7 @@ class Present:
         else:
             src = rl.Rectangle(0, 0, self.rt.texture.width, -self.rt.texture.height)
         dst = rl.Rectangle(*self.dest)
-        dof = self.dof if self.depth else None
+        dof = self.dof if self.depth and not self.soft_focus else None
         if dof:
             gam = float(getattr(self, "dof_g", 1.0))
             keep = float(getattr(self, "dof_keep", 1.0))
@@ -844,7 +854,7 @@ class Present:
             sh = self._shader()
             self._u_v2[0], self._u_v2[1] = 1.0 / vw, 1.0 / vh
             rl.set_shader_value(sh, self.loc, self._u_v2, rl.SHADER_UNIFORM_VEC2)
-            self._u_f[0] = 1.0 if fxaa else 0.0
+            self._u_f[0] = -1.0 if self.soft_focus else float(fxaa)
             rl.set_shader_value(sh, self.loc_aa, self._u_f, rl.SHADER_UNIFORM_FLOAT)
             self._u_f[0] = self.dark
             rl.set_shader_value(sh, self.loc_dk, self._u_f, rl.SHADER_UNIFORM_FLOAT)

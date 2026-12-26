@@ -4444,8 +4444,8 @@ def _boxes_model(boxes, actor=None):
 
 
 def weapon_model(kind):
-    d = weaponart.DEPTH[kind]
-    model = _boxes_model([(x + w / 2, y, 0.0, w, h, d, c) for x, y, w, h, c in weaponart.BOXES[kind]])
+    pos, col = weaponart.mesh(kind)
+    model = make_model(pos, np.zeros((len(pos), 2), np.float32), col)
     return object_detail(model, "metal", sum(map(ord, kind)))
 
 
