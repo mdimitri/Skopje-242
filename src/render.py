@@ -31,6 +31,8 @@ import litterbins
 import foothills
 import modelpool
 import weaponart
+import fieldart
+import fieldgear
 import projectiles
 import startcache
 import surfacepack
@@ -1151,12 +1153,15 @@ class Renderer:
 
     def _held(self, weapon, x, gy, z, h, frame, grip, owner=None):
         """Attach the weapon to the right hand of the displayed pose."""
-        wm = self.pick_model(weapon)
+        tool = weapon in fieldgear.NAMES
+        wm = fieldart.model(self, weapon) if tool else self.pick_model(weapon)
         if wm is None:
             return
         hand, fa = grip[0], grip[1]
         melee = weapon in actors.SWINGERS
-        if melee and 60 <= frame <= 67:
+        if tool:
+            pitch, yaw = fieldart.angles(self._kit)
+        elif melee and 60 <= frame <= 67:
             u = (frame - 60 + 0.5) / 8.0
             psi = weaponart.swing_az(u)
             pitch, yaw = 0.1 + 0.9 * (1.0 - u) ** 2, -psi
@@ -1191,6 +1196,8 @@ class Renderer:
         wm.transform = Mh
         self._moving_part(wm,Mh,WHITE,("held",owner,weapon))
         wm.transform = old_t[0]
+        if tool:
+            fieldart.effects(self._kit, Mh, self.w)
 
     def _carried(self, item_id, x, gy, z, h, grip, has_weapon=False, has_umb=False):
         """Attach a carried mission item to the player's free hand socket."""
@@ -1352,6 +1359,8 @@ class Renderer:
         self._built = 0
         self._hidden_car = hidden_car
         self._mirror = mirror
+        self._kit = getattr(sim, "kit", None) if not mirror and not getattr(self, "indoor", None) else None
+        self._kit_walker = sim.walker if self._kit and sim.mode == "foot" else None
         if not mirror:
             self._collect_models(4)
             self.stream_cars(sim, cam.target.x, cam.target.z)
@@ -1569,6 +1578,8 @@ class Renderer:
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:
+                    if self._kit:
+                        fieldart.world_items(self, sim, rect, t)
                     self._balls(rect, sim)
                     self._garbage(rect, sim, t)
                     self._litter(rect, sim)
@@ -3080,6 +3091,12 @@ def _with_actions(draw):
                 peds = [swapped.get(i, p) for i, p in enumerate(peds)]
                 hero_shadow = peds[hero] if hero is not None else hero_shadow
         mine = None if getattr(self, "_mirror", False) else next((p for p in peds if p[-1] == actions.PLAYER[0]), None)
+        if mine and getattr(self, "_kit_walker", None) and mine[-1] == id(self._kit_walker):
+            posed = fieldart.pose(mine, self._kit_walker, self._kit)
+            peds = [posed if p is mine else p for p in peds]
+            if mine is hero_shadow:
+                hero_shadow = posed
+            mine = posed
         self._live = mine and (characterart.hero_arch(mine[4]), mine[6])
         self._live_grip = None
         draw(self, peds, hero_shadow)

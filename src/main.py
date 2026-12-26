@@ -1206,6 +1206,8 @@ def main():
     fx_mod.GROUND = world.ground_y
     hud = Hud(world, overview, ov_size)
     sim.missions = Missions(world)
+    import fieldgear
+    sim.kit = fieldgear.Kit(())
     from missions.gps import MissionGPS
     sim.mission_gps = MissionGPS(world)
     mission_briefing = mission_view.Briefing()
@@ -1476,6 +1478,11 @@ def main():
             wk_.x, wk_.y, wk_.h = sim.safe = world.walk_spawn
             wk_.lx, wk_.ly = sx, sy = wk_.x, wk_.y
             wk_.az = sim.safe_z = world.ground_y(sx, sy)
+    if mpg is None:
+        origin = (world.walk_spawn or world.spawn)[:2]
+        sim.kit = fieldgear.Kit(fieldgear.sites(world, origin), sim.kit.owned)
+    else:
+        sim.kit = None
     hud.set_banner(rng.choice(slang.START), 4.0)
     popups.add(rng.choice(slang.TIPS), sx, sy, 6.0, 7.0, (200, 230, 255), 20)
 
@@ -2605,7 +2612,7 @@ def main():
     import carwash
     import equipment
     wheel = None
-    wheel_icons = {}
+    wheel_icons = hud.gear_icons = {}
     wait_release = False
     binoculars = False
     wash = None
@@ -2779,14 +2786,18 @@ def main():
             elif not opening:
                 selection = wheel.update(sw, sh)
             if selection:
-                if selection != "cancel":
-                    binoculars = selection == "binoculars" and not binoculars
+                if selection == "locate":
+                    key_ = wheel.key(wheel.group)
+                    hud.wp, hud.wp_t = wheel.nearest[key_][1:], 0.
+                    hud.set_banner(fieldgear.NAMES[key_] + "   •   " + "Означено на картата", 2.)
+                elif selection != "cancel":
+                    binoculars = not sim.kit and selection == "binoculars" and not binoculars
                     if selection == "quest":
                         if not sim.missions.prompt(sim).startswith("[F]") or not sim.missions.interact(sim):
                             sim.missions.review()
                     elif selection == "gps":
                         sim.mission_gps.toggle(sim)
-                    elif selection != "camera":
+                    elif sim.kit or selection != "camera":
                         equipment.equip(sim, selection)
                 wheel = None
                 wait_release = True
@@ -3017,7 +3028,7 @@ def main():
                 sim.walker.x, sim.walker.y, sim.walker.az = q_[0] + 3.0, q_[1], None
             if pt_ and frame == int(pt_) + int(os.environ.get("SK242_TEST_POI_BUY", "3")):
                 inp["buy"] = 0
-        photo = selection == "camera" or (not wheel_frame and rl.is_key_pressed(rl.KEY_P))
+        photo = (not sim.kit and selection == "camera") or (not wheel_frame and rl.is_key_pressed(rl.KEY_P))
         if sim.mode == "foot" and (photo or (a.test and frame == int(os.environ.get("SK242_TEST_SELFIE", "-1")))) and not pois.busy:
             if selfie.start(sim, characters.LIKOVI[getattr(sim, "lik", 0) % len(characters.LIKOVI)][0],
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
@@ -3077,7 +3088,7 @@ def main():
             wait_release = rl.is_mouse_button_down(0) or rl.is_key_down(rl.KEY_LEFT_CONTROL) or rl.is_key_down(rl.KEY_RIGHT_CONTROL)
             inp["attack"] = False
         wk_talk = sim.walker if sim.mode == "foot" else None
-        if binoculars and (not wk_talk or wk_talk.health <= 0 or wk_talk.weapon != "fist" or inp.get("attack") or selfie.active):
+        if not sim.kit and binoculars and (not wk_talk or wk_talk.health <= 0 or wk_talk.weapon != "fist" or inp.get("attack") or selfie.active):
             binoculars = False
             inp["attack"] = False
         tc_ = os.environ.get("SK242_TEST_CONVO")             # developer: frame N pulls the nearest walker into a conversation, then picks answers
@@ -3206,6 +3217,23 @@ def main():
         mission_pass = bool(sim.missions.meter()) and rl.is_key_pressed(rl.KEY_E)
         if m_wants:
             inp["jump"] = False
+        if sim.kit:
+            kit = sim.kit
+            if kit.key and wk_talk and wk_talk.weapon == "fist":
+                attack = inp.get("attack", False)
+                inp["attack"] = False
+            else:
+                attack = False
+            if not (busy_ or show_map or insp.active or m_wants or enter_pressed or (sim.compounds and sim.compounds.bust)):
+                count = len(kit.owned)
+                message = kit.update(sim, dt, attack)
+                if message:
+                    hud.set_banner(message, 1.6)
+                if len(kit.owned) > count:
+                    aud.play("weapon_pickup", .7, 1.1)
+            if wk_talk:
+                wk_talk.umbrella = kit.key == "umbrella" and kit.on
+            binoculars = kit.key == "binoculars" and kit.on
         if insp.active:
             pass                                                    # F8: the simulation stands still while we look at it
         elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
@@ -3379,7 +3407,8 @@ def main():
         sf_on = selfie.active and sim.walker is not None
         cp_on = cockpit.car is not None and not sf_on
         binoculars = binoculars and sim.mode == "foot" and sim.walker is not None
-        ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or binoculars) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
+        taking_photo = sim.kit and sim.kit.key == "camera" and sim.mode == "foot"
+        ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or binoculars or taking_photo) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
         street_on = ch_on or cp_on
         renderer.heli_view = bool(street_on and sim.mode == "car" and sim.car.kind in vehicles.FLY)
         detail_radius = 225.0 if renderer.heli_view else selfie_mod.VIEW
@@ -3406,8 +3435,14 @@ def main():
             Hc = 0.0
         elif ch_on:
             cam, rect = selfie.chase(sim, world, dt)
-            if binoculars:
-                cam.fovy = 18.
+            if binoculars or taking_photo:
+                wk = sim.walker
+                eye = (wk.az if wk.az is not None else world.ground_y(wk.x, wk.y)) + 1.62
+                heading = wk.h + getattr(selfie, "look_yaw", 0.)
+                dx, dz = math.cos(heading), math.sin(heading)
+                cam.position = rl.Vector3(wk.x+.35*dx, eye, wk.y+.35*dz)
+                cam.target = rl.Vector3(wk.x+12*dx, eye-12*getattr(selfie, "look_pitch", 0.), wk.y+12*dz)
+                cam.fovy = 18. if binoculars else 55.
             Hc = 0.0
         elif cp_on:
             cam = cockpit.camera(world, cfg.get("cockpit_zoom", 1.0), dt)
@@ -3477,7 +3512,8 @@ def main():
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if lod:
-            guard.run("nightprep", night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
+            torch = sim.kit and sim.kit.key == "torch" and sim.kit.on
+            guard.run("nightprep", night.prepare_with_torch if torch else night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
             if not indoor_:
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
             guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)
@@ -3732,6 +3768,8 @@ def main():
                         if hit_gps:
                             gps_on_ = sim.mission_gps.toggle(sim)
                             hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
+            if sim.kit and not wheel_frame and not (selfie.active or show_map or busy_ or insp.active):
+                sim.kit.overlay(sw, sh)
             if wheel is not None:
                 rl.rl_draw_render_batch_active()
                 rl.clear_background(rl.BLANK)
@@ -3752,6 +3790,9 @@ def main():
                 except Exception:  # noqa: BLE001
                     log("[mp-dev] screenshot failed:\n" + traceback.format_exc())
             insp.end_of_frame_shot()
+            if sim.kit and sim.kit.photo:
+                sim.kit.photo = False
+                hud.set_banner(fieldgear.save_photo(present.resolved or present.rt.texture, selfie.root), 2.)
             if sf_due_:
                 selfie.take(present.resolved or present.rt.texture)         # the world is in the offscreen buffer; the window framebuffer reads black
             t_sw = time.perf_counter()

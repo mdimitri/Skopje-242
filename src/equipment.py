@@ -5,6 +5,7 @@ import pyray as rl
 
 import actors
 import font
+import fieldgear
 import weaponart
 from gearart import ICONS
 from gearbook import KITS
@@ -18,45 +19,52 @@ GROUPS = (
     ("Автоматско", ("uzi", "smg", "kalash")),
     ("Тешко оружје", ("shotgun", "zolja")),
     ("Блиска борба", ("bat", "chain", "machete")),
-    ("Алат", ("cutters", "umbrella")),
-    ("На терен", ("camera", "binoculars", "gps")),
+    ("Алат", ("cutters", "wrench", "spray", "sponge", "torch", "umbrella")),
+    ("На терен", ("camera", "binoculars", "recorder", "rod", "magnet", "gps")),
     ("Мисија", ("quest",)),
 )
 CATEGORY_LINES = (
-    "Скопско ракување. Прво прашуваш „Од кај си?“, па решаваш дали да ја отвориш дланката.",
-    "Мал калибар. До вечер у маало ќе биде тенк.",
-    "Кај нас и рафалот си има ехо. „Ај уште еднаш, не снимав.“",
-    "За кога куќниот совет ќе изгласа мир и тишина со просто мнозинство.",
-    "Дистанца ко у петка. Го знаеш дезодорансот, името уште не.",
-    "„Сам си го праев“ е и пофалба и записник за штета.",
-    "Скопје е мало. Зумирај малку и ќе видиш со кого си у род.",
-    "„Успат ако можеш“ е скопски за втора смена.",
+    "Ај па ти, одма за рака!",
+    "Ќе го собира у ташниче?",
+    "Аман бе, заглави ѕвончето!",
+    "Чиј е сеа балконов?",
+    "А да се тргнеме од врата?",
+    "Зетот рече знаел.",
+    "До кај си со „еве ме“?",
+    "Тебе те чекаме, директоре.",
 )
 LINES = {
-    "fist": "Фабрички пар. Левата е од татко ми, десната од „ќе видиш ти дома“.",
-    "knuckles": "Четири прстени, а мајка ми пак прашуе кога ќе се женам.",
-    "pistol": "Еден истрел, шест сведоци, девет верзии. И сите биле на тераса.",
-    "revolver": "Барабанот врти. Комшијата одоздола веќе тропа да ја гасиш машината.",
-    "uzi": "Пократко од зелено за пешаци на Партизанска. А стигаат сите.",
-    "smg": "На оглас беше „малку користен“. Само за свадби, вика.",
-    "kalash": "На свадба свиреше една песна. Само он ја знаеше цела.",
-    "shotgun": "Со едно пумпање се буди цел влез. Лифтов со три мајстори не мрда.",
-    "zolja": "Комшијата рече дека ќе отвори прозорче. Сега и од лифт се гледа Водно.",
-    "bat": "У цело Скопје две бејзбол топки. Палки има за олимпијада.",
-    "chain": "Го врзав точакот пред ГТЦ. Еве што ми остана.",
-    "machete": "За џунгла. Или за од влез до кола откако општината рече „косиме утре“.",
-    "cutters": "Урбанистички план во две рачки. Кај што пишува „ограда“, читаш „пречица“.",
-    "camera": "Се сликав сам на Кеј. На сликата сме седум, тројца ми се бивши.",
-    "binoculars": "Две стакла и нула муабет. Комшиката има подобар модел.",
-    "umbrella": "Го купив у Центар. На првиот ветер сам си фати двојка за Сарај.",
-    "gps": "За 200 метри свртете кај што беше Ванила. Е сега снајди се.",
-    "quest": "Само однеси го до таму. „Таму“ испадна другата страна на Водно.",
+    "fist": "Да ти нацртам?",
+    "knuckles": "Бурми за цела фамилија.",
+    "pistol": "Абе свадба е, легни си.",
+    "revolver": "Кај го паркира коњот, шерифе?",
+    "uzi": "Олабај бе, дактилографке!",
+    "smg": "И ова на рати го зема?",
+    "kalash": "Кој му го дал на кумот, бе?",
+    "shotgun": "Ловџија, ова е Градски парк!",
+    "zolja": "Е, сеа се глеа Водно.",
+    "bat": "Топчето уште го чекаме.",
+    "chain": "Точакот беше тука, жими сѐ.",
+    "machete": "Кај нас уште не коселе.",
+    "cutters": "Од тука си идевме ние!",
+    "camera": "Не ме сликај со овој!",
+    "binoculars": "Комшиката и без ова глеа.",
+    "umbrella": "Чиј беше пред да биде твој?",
+    "gps": "Кај што беше стара „Нама“, бе!",
+    "quest": "Ај успат коа си веќе таму.",
+    "torch": "Па плативме за светло у влез!",
+    "magnet": "Пушти го кај шо ми падна клучот!",
+    "rod": "Оволкава, да не мрднам!",
+    "spray": "Саше, разбра Сања, доста!",
+    "sponge": "Леле, такси била!",
+    "wrench": "Кај е бе тринаесетката?",
+    "recorder": "Пушти му шо викаше вчера.",
 }
 GUIDE_ART = ("garage", "craft", "river", "camera", "food", "games", "pets", "quest")
 RADIUS = .397
 NAMES = {
-    "umbrella": "Чадор", "binoculars": "Двоглед",
-    "fist": TXT("main.0037"), "camera": "Селфи", "gps": "GPS", "quest": "Задача",
+    **fieldgear.NAMES,
+    "fist": TXT("main.0037"), "gps": "GPS", "quest": "Задача",
     "cash_roll": "Пари", "mug": "Шолја", "film": "Филм", "album": "Албум",
     "weight": "Тег", "keychain": "Приврзок", "bottles": "Шишиња", "crate": "Гајба",
     "sapling": "Садница", "receipt": "Сметка", "car_part": "Автодел", "radio": "Радио",
@@ -68,8 +76,7 @@ NAMES = {
     **{key: spec[0] for key, spec in actors.WEAPONS.items()},
 }
 HELP = {
-    "umbrella": "Отвори го чадорот. Избери тупаници за да го тргнеш на суво.",
-    "binoculars": "Приближи го погледот. Со Ctrl врати се на обичниот поглед.",
+    **fieldgear.HELP,
     "fist": "Тргни го оружјето. Со Ctrl удри одблизу.",
     "knuckles": "Со Ctrl удри противник одблизу.",
     "bat": "Со Ctrl замавни кон луѓе, коли или предмети.",
@@ -83,7 +90,6 @@ HELP = {
     "kalash": "Држи Ctrl за рафал на поголемо растојание.",
     "shotgun": "Со Ctrl испукај сачми кон блиски цели.",
     "zolja": "Со Ctrl истрелај ракета. Оддалечи се од целта.",
-    "camera": "Позирај за селфи. Фотографијата се зачувува автоматски.",
     "gps": "Означи точка на картата со M, па вклучи го водењето.",
 }
 GOLD = rl.Color(255, 202, 89, 255)
@@ -100,10 +106,15 @@ def sector(dx, dy, radius):
 
 def equip(sim, key):
     wk = sim.walker
-    if key not in ("fist", "umbrella", "binoculars") and wk.guns.get(key, 0) <= 0:
+    kit = getattr(sim, "kit", None)
+    if kit and key in fieldgear.NAMES and key not in kit.owned:
         return
+    if key not in fieldgear.NAMES and key != "fist" and wk.guns.get(key, 0) <= 0:
+        return
+    if kit:
+        kit.select(key if key in kit.owned else None)
     wk.umbrella = key == "umbrella"
-    if key in ("umbrella", "binoculars"):
+    if key in fieldgear.NAMES:
         key = "fist"
     if wk.weapon != key:
         wk.sw_hit = None
@@ -116,8 +127,9 @@ def preview(key):
     import gl3d
     import numpy as np
 
-    if key in weaponart.BOXES:
-        pos, rgba = weaponart.mesh(key)
+    if key in weaponart.BOXES or key in fieldgear.NAMES:
+        import fieldart
+        pos, rgba = fieldart.mesh(key) if key in fieldgear.NAMES else weaponart.mesh(key)
         rgba[:, :3] = np.minimum(255, rgba[:, :3] * 1.26 + 28)
         model = gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), rgba)
         lo, hi = pos.min(0), pos.max(0)
@@ -152,7 +164,14 @@ class Wheel:
         self.mission = sim.missions.carried_item()
         self.pickup = None
         self.prompt = sim.missions.prompt(sim) if sim.missions.enabled and sim.missions.active else ""
-        self.available = {"fist", "camera", "umbrella", "binoculars"}
+        kit = getattr(sim, "kit", None)
+        self.nearest = {}
+        if kit:
+            for x, y, key in kit.sites:
+                point = (math.hypot(wk.x-x, wk.y-y), x, y)
+                if key not in self.nearest or point < self.nearest[key]:
+                    self.nearest[key] = point
+        self.available = {"fist"} | (kit.owned if kit else {"camera", "umbrella", "binoculars"})
         self.available.update(k for k, count in wk.guns.items() if count > 0)
         if sim.missions.enabled and sim.missions.active:
             self.available.add("quest")
@@ -162,10 +181,10 @@ class Wheel:
                 self.pickup = items.item_for_task(run["id"], run["index"], task)
         if sim.mission_gps.can_use(sim):
             self.available.add("gps")
-        selected = wk.weapon
+        selected = kit.key if kit and kit.key else wk.weapon
         if binoculars:
             selected = "binoculars"
-        elif selected == "fist" and getattr(wk, "umbrella", False):
+        elif not kit and selected == "fist" and getattr(wk, "umbrella", False):
             selected = "umbrella"
         for i, (_, keys) in enumerate(GROUPS):
             if selected in keys:
@@ -216,6 +235,8 @@ class Wheel:
         if clicked or pressed(KEY) or pressed(rl.KEY_ENTER):
             if self.key(i) in self.available:
                 return self.key(i)
+            if self.key(i) in self.nearest:
+                return "locate"
 
     def draw(self, sim, sw, sh, icons):
         x, y = sw/2, sh/2
@@ -275,6 +296,14 @@ class Wheel:
             elif key == "quest":
                 status = "За земање" if self.pickup else "Предмет од мисија" if self.mission else "Тековна мисија"
             action = HELP.get(key, self.prompt or "Отвори ги упатствата за тековната задача.")
+            if key in fieldgear.NAMES and not live:
+                if key in self.nearest:
+                    status = f"На {self.nearest[key][0]:.0f} м"
+                    action = "Кликни за да го означиш најблискиот примерок на картата."
+                else:
+                    action = "Нема во близина." if getattr(sim, "kit", None) else "Достапно во самостојна игра."
+            elif key == "camera" and not getattr(sim, "kit", None):
+                action = "Позирај за селфи."
             controls = "← →  Категорија     ↑ ↓ / тркалце  Предмет     Клик / Tab  Избери     Q  Водич     Esc  Назад"
 
         label(tagline, x, y-1.11*r, .072, GOLD, sw/r*.96)

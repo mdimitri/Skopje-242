@@ -798,6 +798,11 @@ class Night:
             for x, y, r, col, k in crews.night_items(rect)[0]:
                 if lm.inside(x, y, r):
                     lm.pool(x, y, r, col, k)
+        kit = getattr(sim, "kit", None)
+        if kit and kit.key == "torch" and kit.on and sim.mode == "foot":
+            wk = sim.walker
+            lm.spot(wk.x, wk.y, wk.h, 12., 3.8, (255,242,196), 1.)
+            lm.spot(wk.x, wk.y, wk.h, 8., 2., (255,250,231), .7)
         lm.render()
         self.active = True
 
@@ -1315,5 +1320,7 @@ class Night:
                                0.8 * ppm, (245, 248, 255), a * 1.1, bgy, True)
 
 
+# The bundled native prepare predates the handheld light.
+Night.prepare_with_torch = Night.prepare
 if driver:
     kernels.install_night(sys.modules[__name__])

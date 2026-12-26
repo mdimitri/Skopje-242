@@ -23,6 +23,8 @@ def capture(sim, cfg):
          "pickups": [list(p) for p in sim.pickups],
          "car": None if c is None else {"x": c.x, "y": c.y, "h": c.h, "kind": c.kind, "color": c.color, "health": c.health,
                  "fuel": getattr(c, "fuel", 1.0), "ammo": getattr(c, "ammo", 300), "flat_tires": c.flat_tires}}
+    if getattr(sim, "kit", None):
+        d["gear"] = sorted(sim.kit.owned)
     if wk is not None:
         d["walker"] = {"x": wk.x, "y": wk.y, "h": wk.h, "health": wk.health, "weapon": wk.weapon, "guns": dict(wk.guns)}
     if (missions := getattr(sim, "missions", None)) is not None:
@@ -61,6 +63,8 @@ def valid(d):
         return isinstance(row.get("weapon", "fist"), str) and isinstance(guns, dict) and numbers(guns, *guns)
 
     if not numbers(d, "t", "money", "hour") or d.get("v") != VERSION or not 0 <= d["hour"] < 24:
+        return False
+    if not isinstance(d.get("gear", []), list) or not all(isinstance(k, str) for k in d.get("gear", [])):
         return False
     if type(d.get("day", 0)) is not int:
         return False
@@ -125,6 +129,9 @@ def restore(sim, cfg, d, slot=0):
     sim.clock.day = int(d.get("day", 0))
     sim.clock.hour = cfg["hour"] = float(d["hour"])
     sim.stats.update(d.get("stats", {}))
+    if getattr(sim, "kit", None):
+        import fieldgear
+        sim.kit = fieldgear.Kit(sim.kit.locations, d.get("gear", []))
     sim.gone = set(d.get("gone", []))
     sim.weapon, sim.guns = d.get("weapon", "fist"), dict(d.get("guns", {}))
     if "pickups" in d:

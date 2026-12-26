@@ -18,6 +18,7 @@ import maplegend
 import hudkit as hk
 import wantedhud
 import weaponart
+import fieldgear
 import vehicles
 from actors import CAR_NAMES, WEAPONS
 from geo import project
@@ -824,6 +825,12 @@ class Hud:
 
             if gps is not None:
                 rl.begin_scissor_mode(mx, my, ms, mh)
+            if getattr(sim, "kit", None):
+                for x_, y_, key_ in sim.kit.sites:
+                    if (x_-wcx)**2 + (y_-wcy)**2 < wr2:
+                        qx, qy = to_mm(x_, y_)
+                        if inside(qx, qy):
+                            rl.draw_circle_v(rl.Vector2(qx,qy), 4, rl.Color(44,238,205,255))
             for pk in sim.pickups:
                 if pk[3] and abs(pk[0] - wcx) < wr and abs(pk[1] - wcy) < wr and (pk[0] - wcx) ** 2 + (pk[1] - wcy) ** 2 < wr2:
                     qx, qy = to_mm(pk[0], pk[1])
@@ -923,6 +930,11 @@ class Hud:
             rl.draw_rectangle(mx - 4, my - 4, mw + 8, mh + 8, rl.Color(20, 20, 24, 255))
             rl.draw_texture_pro(self.ov, rl.Rectangle(0, 0, N, NH), rl.Rectangle(mx, my, mw, mh), rl.Vector2(0, 0), 0.0, rl.WHITE)
             to_big = lambda x, y: (mx + (x + HX) / (2 * HX) * mw, my + (y + HY) / (2 * HY) * mh)
+            if getattr(sim, "kit", None):
+                for x_, y_, key_ in sim.kit.sites:
+                    qx, qy = to_big(x_, y_)
+                    rl.draw_circle(int(qx), int(qy), 5, rl.Color(20,217,186,255))
+                    font.draw_text(fieldgear.NAMES[key_][:2], int(qx)+6, int(qy)-9, 15, rl.Color(8,80,74,255), True)
             for pk in sim.pickups:
                 if pk[3] and pk[2] == "burek":
                     qx, qy = to_big(pk[0], pk[1])
@@ -1073,6 +1085,8 @@ class Hud:
 
     def _vitals(self, sim, sw, sh):
         """Layout-aware vitals & speedometer / weapon cluster (10 genuinely distinct layouts)."""
+        tool = getattr(getattr(sim, "kit", None), "key", None)
+        unarmed = fieldgear.NAMES[tool] if tool else TXT("hud.0015")
         st_hud = hk.get_style()
         mode = st_hud["mode"]
         in_car = (sim.mode == "car" and sim.car is not None)
@@ -1095,8 +1109,8 @@ class Hud:
             if wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                self.weapon_icon(wk.weapon if armed else "fist", x + 12, y + 18, 32)
-                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                self.weapon_icon(wk.weapon if armed else (tool or "fist"), x + 12, y + 18, 32)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else unarmed
                 font.draw_text(font.fit(gun, 16, w - 120), x + 104, y + 20, 16, hk.TEXT, True)
                 hk.seg_bar(x + 14, y + 76, w - 28, 12, hp, hk.health_col(hp), 16)
             return
@@ -1118,7 +1132,7 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                gun = _a.WEAPONS[wk.weapon][0] if armed else unarmed
                 font.draw_text(font.fit(gun, 17, cw // 3 + 20), cx + cw // 2 - 48, cy + 20, 17, st_hud["accent2"], True)
                 if armed and wk.weapon not in _a.MELEE:
                     hk.num(str(wk.ammo), cx + cw - 72, cy + 24, 28, st_hud["accent"])
@@ -1140,7 +1154,7 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                font.draw_text(_a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015"), 28, dy + 92, 18, hk.TEXT, True)
+                font.draw_text(_a.WEAPONS[wk.weapon][0] if armed else unarmed, 28, dy + 92, 18, hk.TEXT, True)
             # Center: huge glowing amber speedometer + odometer wallet
             cx_m = sw // 2 - 40
             if in_car:
@@ -1166,8 +1180,8 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                self.weapon_icon(wk.weapon if armed else "fist", 64, by + 26, 32)
-                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                self.weapon_icon(wk.weapon if armed else (tool or "fist"), 64, by + 26, 32)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else unarmed
                 font.draw_text(font.fit(gun, 16, 160), 64, by + 68, 16, st_hud["text"], True)
                 if armed and wk.weapon not in _a.MELEE:
                     hk.num(str(wk.ammo), 64, by + 88, 26, st_hud["accent2"])
@@ -1184,7 +1198,7 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                gun = _a.WEAPONS[wk.weapon][0] if armed else unarmed
                 font.draw_text(gun, 22, y + 36, 20, hk.TEXT, True)
                 hk.thin_bar(22, y + 70, 190, 4, hp, st_hud["accent2"] if hp > 0.25 else hk.RED)
             return
@@ -1201,7 +1215,7 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                self.weapon_icon(wk.weapon if armed else "fist", R - 96, sh - 66, 36)
+                self.weapon_icon(wk.weapon if armed else (tool or "fist"), R - 96, sh - 66, 36)
                 if armed and wk.weapon not in _a.MELEE:
                     self._big(str(wk.ammo), R - 110 - font.measure_text(str(wk.ammo), 28, True), sh - 60, 28, hk.TEXT)
             return
@@ -1219,8 +1233,8 @@ class Hud:
             elif wk is not None:
                 import actors as _a
                 armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-                self.weapon_icon(wk.weapon if armed else "fist", x + 18, y + 18, 34)
-                gun = _a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015")
+                self.weapon_icon(wk.weapon if armed else (tool or "fist"), x + 18, y + 18, 34)
+                gun = _a.WEAPONS[wk.weapon][0] if armed else unarmed
                 font.draw_text(font.fit(gun, 17, w - 130), x + 114, y + 22, 17, hk.TEXT, True)
                 hk.chevron_bar(x + 18, y + 86, w - 36, 14, hp, hk.health_col(hp), 12)
             return
@@ -1254,8 +1268,8 @@ class Hud:
             return
         import actors as _a
         armed = wk.weapon in _a.WEAPONS and wk.ammo > 0
-        self.weapon_icon(wk.weapon if armed else "fist", x + 14, y + 28, 36)
-        gun = (_a.WEAPONS[wk.weapon][0] if armed else TXT("hud.0015"))
+        self.weapon_icon(wk.weapon if armed else (tool or "fist"), x + 14, y + 28, 36)
+        gun = (_a.WEAPONS[wk.weapon][0] if armed else unarmed)
         font.draw_text(font.fit(gun, 17, w - 150), x + 118, y + 28, 17, hk.TEXT, True)
         if armed and wk.weapon not in _a.MELEE:
             hk.num(str(wk.ammo), x + 118, y + 46, 30, hk.GOLD)
@@ -1380,13 +1394,18 @@ class Hud:
             font.draw_text(f"[{i + 1}] {name}", x + 14, y + 40 + i * 30, 20, col)
             font.draw_text((f'{price}' + TXT("hud.0021") + f'{heal}'), x + w - 140, y + 40 + i * 30, 20, rl.Color(130, 230, 140, 255) if ok else col)
 
-    @staticmethod
-    def weapon_icon(kind, x, y, h):
+    def weapon_icon(self, kind, x, y, h):
         """Side-view icon of a weapon (same boxes as the 3D model) in a dark plate; x, y = top-left, h = plate height."""
         bx = weaponart.BOXES.get(kind)
         w = int(h * 2.6)
         rl.draw_rectangle_rounded(rl.Rectangle(x, y, w, h), 0.2, 6, rl.Color(255, 255, 255, 22))
         rl.draw_rectangle_rounded_lines_ex(rl.Rectangle(x, y, w, h), 0.2, 6, 1.0, rl.Color(250, 220, 80, 170))
+        if kind in fieldgear.NAMES:
+            icon = self.gear_icons.get(kind)
+            if icon:
+                rl.draw_texture_pro(icon.texture, rl.Rectangle(0,0,320,-160),
+                                    rl.Rectangle(x+w/2-h,y,2*h,h), rl.Vector2(0,0), 0, rl.WHITE)
+            return
         if kind == "fist":
             rl.draw_rectangle(x + w // 2 - h // 5, y + h // 4, h * 2 // 5, h // 2, rl.Color(226, 178, 140, 255))
             return

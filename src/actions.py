@@ -348,7 +348,8 @@ def tick(sim, dt, ev, rng=random):
     wk = sim.walker if sim.mode == 'foot' else None
     if wk is not None:
         missions = getattr(sim, 'missions', None)
-        calm = (wk.health > 0 and wk.weapon not in weaponart.BOXES and not (missions is not None and missions.carried_item()) and wk.atk_t <= 0 and wk.duck_t <= 0 and wk.roll_t <= 0
+        calm = (wk.health > 0 and not getattr(getattr(sim, "kit", None), "key", None)
+                and wk.weapon not in weaponart.BOXES and not (missions is not None and missions.carried_item()) and wk.atk_t <= 0 and wk.duck_t <= 0 and wk.roll_t <= 0
                 and wk.z < .3 and not (wk.moving and wk.speed > 6.5) and not RAIN[0])
         act = LIVE.get(id(wk))
         if act is not None and act.mode != UMBRELLA:
