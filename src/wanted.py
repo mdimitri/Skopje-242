@@ -700,6 +700,13 @@ class Wanted:
         self.sim.ev("shout", text=self.rng.choice(lines), x=best.x, y=best.y, who=vehicles.ped_who(best), cop=True)
 
     # ------------------------------------------------------------------ ending it
+    def wash_car(self):
+        if self.level == 1:
+            self.clear("wash")
+        elif self.level > 1:
+            self.level -= 1
+            self.heat = STAR_HEAT[self.level]
+
     def clear_respray(self):
         self.clear("respray")
 

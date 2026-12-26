@@ -18,6 +18,7 @@ import grass
 import medians
 import surfacepack
 import treegen
+import yardground
 from frame_native import kernels
 
 PPM = 4.0                       # chunk texture resolution, pixels per metre
@@ -263,11 +264,21 @@ def bake_steps(world, cx, cy, rt, decals=(), terrain=None):
             yield blotches
             A = world.areas
 
-            def areas():
+            def areas(built):
                 for ai, ks in ch["a"]:
                     a = A[ai]
-                    fill_tris(a["v"], a["tri"], world.area_style[a["kind"]][1], 0, 0, ks)
-            yield areas
+                    if (a["kind"] in ("residential", "commercial", "industrial")) == built:
+                        fill_tris(a["v"], a["tri"], world.area_style[a["kind"]][1], 0, 0, ks)
+            yield lambda: areas(True)
+            if terrain is None:
+                yard = yardground.pixels(world, ox, oy, span)
+            else:
+                while not terrain.done():
+                    yield None
+                yard = terrain.result()[2]
+            if yard is not None:                      # lawns between the blocks; parks, car parks and pitches go over them
+                yield lambda: _draw_quays(yard, ox, oy, span)
+            yield lambda: areas(False)
 
             def tufts(rows):
                 for ai, _ks in rows:        # grass tufts
@@ -297,8 +308,6 @@ def bake_steps(world, cx, cy, rt, decals=(), terrain=None):
                 for _ in range(5):
                     yield lambda: next(quay, None)
             else:
-                while not terrain.done():
-                    yield None
                 pixels = terrain.result()[1]
                 if pixels is not None:
                     yield lambda: _draw_quays(pixels,ox,oy,span)
@@ -511,7 +520,7 @@ class Streamer:
         x,z = key
         S,M = w.chunk,w.margin
         pixels = next((p for p in _quay_pixels(w,x*S-M,z*S-M,S+2*M) if p is not None),None)
-        return self._ground_arrays(key), pixels
+        return self._ground_arrays(key), pixels, yardground.pixels(w,x*S-M,z*S-M,S+2*M)
 
     def _ground_model(self, key, rt, data=None):
         arrays, self.gsph[key] = data if data is not None else self._ground_arrays(key)

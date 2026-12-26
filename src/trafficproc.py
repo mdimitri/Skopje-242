@@ -276,6 +276,8 @@ def _serve(conn, path, seed, gsites=None, wi=0, nw=1):
         import stations
         gc.disable()                                      # none while the world loads
         w = world_mod.World(path, lean=True)              # the road graph and ground heights only: less memory
+        import yardground
+        yardground.pave(w, yardground.load(w) or {})      # walkers step onto the same slabs as in the game
         import traffic_tuning
         traffic_tuning.startup(w, lambda _s: None)         # the same traffic lab tuning as the game
         sim = _Sim(w, seed)

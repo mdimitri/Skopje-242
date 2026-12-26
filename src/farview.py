@@ -271,6 +271,7 @@ class FarView:
         """Build footprint-level geometry once on a loading worker, cached across restarts."""
         import hashlib
         import threading
+        import zlib
         import startcache
         from renderer_v2.forest import pack
 
@@ -285,6 +286,7 @@ class FarView:
                     startcache.code_key(FarView._mesh, FarView.root_arrays, pack),
                     TILE,
                     ultra_n,
+                    zlib.crc32(np.ascontiguousarray(self.ta)),
                 )
                 cached = startcache.load_arrays("farview_roots", cache_key)
                 if isinstance(cached, tuple) and len(cached) == 2:

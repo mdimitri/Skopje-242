@@ -370,6 +370,11 @@ class World:
                 self.buildings = pickle.load(f)["buildings"]
             self._build_collision(lambda *_: None, walls_only=True)
             del self.buildings
+        from washlots import LOTS
+        stops = {(s[0], s[1]) for s in getattr(self, "fuelsites", ())}
+        self.wash_bays = {f"osm_wash_{i:03}": (x, z, a) for i, (x, z, a, ax, az) in enumerate(LOTS, 1)
+                          if (ax, az) in stops}
+        self.ultra_bays = set()
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld
@@ -543,6 +548,14 @@ class World:
     def _build_collision(self, P, walls_only=False):
         self.cg = 16.0
         self.cgrid, self.median_cells, roof_posts = startcache.cached(self, "walls", (World._walls,), lambda: self._walls(P))
+        for x, z, a in getattr(self, "wash_bays", {}).values():
+            c, s = math.cos(a), math.sin(a)
+            for side in (-2.85, 2.85):
+                u, v = x-s*side, z+c*side
+                wall = (u-4*c, v-4*s, u+4*c, v+4*s)
+                for i in range(math.floor((u-4)/self.cg), math.floor((u+4)/self.cg)+1):
+                    for j in range(math.floor((v-4)/self.cg), math.floor((v+4)/self.cg)+1):
+                        self.cgrid.setdefault((i,j), []).append(wall)
         if not walls_only:
             self._build_points(roof_posts, P)
 

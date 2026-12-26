@@ -483,7 +483,8 @@ def _apply_records(world, records, sources, on_points=None):
         tz = world.th_v(ring[:, 0], ring[:, 1])
         base = float(np.mean(tz))
         bottom = float(min(tz.min(), base)) - 0.3
-        gone.setdefault(ck, set()).add(ri)
+        if i is not None:
+            gone.setdefault(ck, set()).add(ri)
         for mat, start, count in spans:
             hide.setdefault((ck, mat), []).append((start, count))
         spans_ = {}
@@ -491,15 +492,18 @@ def _apply_records(world, records, sources, on_points=None):
             mat = int(mat)
             extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
             spans_[mat] = n
-        if bottom < base - 0.05:
+        if i is not None and bottom < base - 0.05:
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
         lo = (np.asarray(lo_it) + (dx, base, dz)).tolist()
         hi = (np.asarray(hi_it) + (dx, base, dz)).tolist()
         new_lods.setdefault(key, []).append((lo, hi, spans_))
-        world.buildings[i]["h"] = h_it
-        roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
+        if i is None:
+            world.ultra_bays.add(ck)
+        else:
+            world.buildings[i]["h"] = h_it
+            roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
         n_done += 1
     if on_points and pts:
         on_points(pts)
@@ -588,7 +592,15 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         progress(.6, "Споредба на зградите „Ултра“ со мапата")
     records = []
     batch_pts = []
-    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, by_id.values(), progress):
+    # Open bays have no baked shell to remove and no plinth across the entrance.
+    shells = []
+    for bin_, it in by_id.values():
+        name = it["id"]
+        if name in getattr(world, "wash_bays", {}):
+            records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], None, 0, 0, name, None, ()))
+        elif not str(name).startswith("osm_wash_"):
+            shells.append((bin_, it))
+    for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans))
         if on_points:
             r = it["ring"]

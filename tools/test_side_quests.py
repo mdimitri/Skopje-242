@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from missions.challenges import CHALLENGES, choice_effects, task_challenge
+from missions import cases
 from missions.logic import ART, MULTIPLIERS, Missions, distance
 
 
@@ -204,6 +205,18 @@ def run_quest(world, key, *, honest=False, pre_flags=()):
             if kind == "board" and t.get("delivery"):
                 sim.at = m.real_destination()
                 m.update(sim, .1)
+        if i+1 == cases.AFTER.get(key, 1):
+            assert m.modal[0] == "case" and m.narration()[1]
+            while m.modal[0] == "case":
+                c = m.active["case"]
+                if c["kind"] == "flight":
+                    c["hits"] = 2
+                else:
+                    c["seen"] = [0, 1, 2]
+                    for label in c["answer"]:
+                        cases.select(c, label)
+                    assert cases.correct(c)
+                m.submit_case()
         if m.active:
             assert m.modal is not None and m.modal[0] == "review" and m.page == i + 2, (key, i, m.modal)
             assert m.narration()[1]
@@ -384,6 +397,8 @@ def main():
             if args.world:
                 surface = world.surface(*task["at"])
                 assert surface != 1, (key, task)
+                if task["kind"] not in ("drive", "board", "race", "tail", "park", "escape"):
+                    assert world.pedestrian_ground(*task["at"]), (key, task)
                 for at in task.get("route", []):
                     assert world.surface(*at) == 3
         if args.world and not q.get("car"):

@@ -8,7 +8,8 @@ HOSP_WORDS = ("болниц", "hospital", "клинич", "клиничл")
 KINDS = {"hospital": ("Болница", (230, 40, 40), (180, 20, 20)),
          "police": ("Полиција", (30, 60, 200), (20, 40, 140)),
          "army": ("Касарна", (90, 120, 40), (60, 85, 25)),
-         "station": ("Станица", (150, 40, 40), (110, 30, 30))}
+         "station": ("Станица", (150, 40, 40), (110, 30, 30)),
+         "wash": ("Автоперална", (0, 165, 194), (0, 80, 115))}
 
 
 def build(sim, pois, compounds):
@@ -37,6 +38,7 @@ def build(sim, pois, compounds):
     for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():
         out.append(("station", x, y, name, None, 0.0))
     out += [("station", p[0], p[1], p[3], None, 0.0) for p in pois if p[2] == "transport" and "автобуска станица" in p[3].lower()]
+    out += [("wash", x, z, "Автоперална", None, 0.) for x, z, _ in getattr(sim.w, "wash_bays", {}).values()]
     return out
 
 
@@ -68,7 +70,9 @@ def _icon(kind, qx, qy, s):
     rl.draw_circle(int(qx), int(qy), s + 1.5, rl.WHITE)
     rl.draw_circle(int(qx), int(qy), s, _col(f, 255))
     w = max(2.0, s * 0.3)
-    if kind == "hospital":
+    if kind == "wash":
+        rl.draw_poly(rl.Vector2(qx, qy), 3, s * .78, 90, rl.WHITE)
+    elif kind == "hospital":
         rl.draw_rectangle(int(qx - s * .6), int(qy - w / 2), int(s * 1.2), int(w), rl.WHITE)
         rl.draw_rectangle(int(qx - w / 2), int(qy - s * .6), int(w), int(s * 1.2), rl.WHITE)
     elif kind == "police":

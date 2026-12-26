@@ -336,7 +336,43 @@ _SPECS = {
     ),
 }
 
+# Stationary props use the pickup mesh path, but never attach to the player.
+_steel = (101, 126, 128)
+_dark = (36, 45, 50)
+_brass = (251, 174, 62)
+_SPECS.update({
+    "panel": ("metal", 1, None, [
+        (0, 0, 0, .66, .09, .38, _dark),
+        (0, .09, 0, .22, .39, .16, _steel),
+        (0, .42, 0, .78, .68, .34, _steel),
+        (0, 1.10, 0, .84, .05, .40, _dark),
+        *[(0, .55, z, .65, .44, .03, _dark) for z in (-.18,.18)],
+        *[(x, .73, z, .13, .20, .04, (222,221,186)) for x in (-.2,0,.2) for z in (-.21,.21)],
+        *[(x, .78, z, .075, .07, .06, _brass) for x in (-.2,0,.2) for z in (-.25,.25)],
+        *[(0, .59, z, .53, .065, .04, (207,57,38)) for z in (-.21,.21)],
+    ]),
+    "desk": ("wood", 1, None, [
+        *[(x, 0, z, .065, .77, .065, _dark) for x in (-.44,.44) for z in (-.24,.24)],
+        (0, .70, 0, .96, .08, .53, _dark),
+        (0, .78, 0, 1.04, .055, .62, (198,151,108)),
+        (-.13, .835, 0, .35, .036, .45, (160,52,43)),
+        (-.12, .871, 0, .31, .012, .40, (255,255,255)),
+        *[(-.14, .883, -.14+i*.03, .19, .002, .008, _dark) for i in range(7)],
+        (.27, .835, -.11, .26, .12, .18, _dark),
+        (.27, .955, -.11, .25, .02, .17, _steel),
+        (.27, .91, -.01, .054, .05, .02, _brass),
+        (.13, .835, .10, .016, .016, .18, (225,47,37)),
+    ]),
+    "bumper": ("metal", 1, None, [
+        (0,.12,0,1.58,.22,.21,_steel),
+        (0,.18,.11,1.58,.064,.03,_dark),
+        (0,.16,.14,.41,.13,.025,(246,244,208)),
+        *[(x,.12,-.15,.12,.22,.36,_steel) for x in (-.74,.74)],
+        *[(x,0,0,.22,.12,.36,_dark) for x in (-.53,.53)],
+    ]),
+})
 _CACHE = {}
+_atlas = None
 
 
 def item_for_task(quest_id, task_index, task=None):
@@ -363,15 +399,36 @@ def carry_pose(item_id):
 
 def _build_solid_boxes(boxes, role, seed):
     import gl3d
+    import pyray as rl
+    from .logic import ART
+    global _atlas
+    if _atlas is None:
+        _atlas = rl.load_texture(str(ART / "materials.png"))
+        rl.gen_texture_mipmaps(rl.ffi.addressof(_atlas))
+        rl.set_texture_filter(_atlas, rl.TEXTURE_FILTER_TRILINEAR)
+    tile = {"wood": 0, "metal": 2, "cloth": 3, "leather": 3}.get(role, 1)
+    origin = np.array([tile % 2, tile // 2]) * .5 + .012
     parts = []
     for cx, y, cz, sx, sy, sz, col in boxes:
-        for _nm, (v, n) in gl3d.box_faces(cx, y, cz, sx, sy, sz, bottom=True).items():
-            shaded = np.array(col, np.float32) * gl3d._shade(np.array(n, np.float32))
-            parts.append((v, np.tile(shaded, (len(v), 1))))
-    pos = np.concatenate([p[0] for p in parts]).astype(np.float32)
-    col = np.clip(np.concatenate([p[1] for p in parts]), 0, 255).astype(np.uint8)
+        half = np.array([sx,sy,sz]) / 2
+        radius = min(.012, min(half)*.42)
+        # Project a subdivided shell onto a rounded box. Adjacent faces share normals at the bevel.
+        for v, n in gl3d.box_faces(0, -1, 0, 2, 2, 2, 3, 3, 3, bottom=True).values():
+            if np.dot(np.cross(v[1]-v[0], v[2]-v[0]), n) < 0:
+                v = v[::-1]
+            local = np.sign(v) * np.where(abs(v) > .9, half, half-radius)
+            core = np.clip(local, radius-half, half-radius)
+            normals = local-core
+            normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+            pos = core + normals*radius + (cx, y+sy/2, cz)
+            uv = origin + ((local/half)[:,np.array(n)==0]+1)*.238
+            shaded = np.array(col) * gl3d._shade(np.array(n, np.float32))
+            parts.append((pos, uv, np.tile(shaded, (len(v), 1)), normals))
+    pos, uv, col, normals = map(np.concatenate, zip(*parts))
+    col = np.clip(col, 0, 255).astype(np.uint8)
     col = np.concatenate([col, np.full((len(col), 1), 255, np.uint8)], 1)
-    model = gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), col)
+    model = gl3d.make_model(pos, uv, col, normals)
+    gl3d.set_texture(model, _atlas)
     return gl3d.object_detail(model, role, seed)
 
 

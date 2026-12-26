@@ -2580,6 +2580,9 @@ def main():
     _t_run0 = time.monotonic()
     _shot_at, _, _shot_path = a.screenshot_after.partition(":")
     _shot_at = float(_shot_at) if _shot_at else 0.0
+    import carwash
+    wash = None
+    sim.wash_enabled = mpg is None
     while not rl.window_should_close():
         if a.quit_after and time.monotonic() - _t_run0 > a.quit_after:
             break
@@ -2597,7 +2600,7 @@ def main():
             if font.confirm_quit(True):
                 break
         sw, sh = (int(v) for v in a.size.lower().split("x")) if a.size else settings_mod.RESOLUTIONS[cfg["resolution"]]
-        reconstruct = cfg["reconstruct"] and sim.missions.modal is None
+        reconstruct = cfg["reconstruct"] and sim.missions.modal is None and not sim.stations.manual
         present.activate(sw, sh, reconstruct)
         present.hdr_adapt = bool(cfg["hdr_adapt"])
         selfie.hdr_adapt = present.hdr_adapt
@@ -2606,6 +2609,44 @@ def main():
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
+        if sim.stations.manual:
+            if mouse_grab:
+                rl.enable_cursor()
+                mouse_grab = False
+            if wash is None:
+                wash = carwash.Wash(sim)
+            aud.update(paused=True)
+            aud.reap()
+            rl.begin_drawing()
+            present.begin()
+            try:
+                sim.stations.manual = wash.frame(sw, sh, dt_real)
+            finally:
+                present.end(False, False)
+                rl.end_drawing()
+            if not sim.stations.manual:
+                wash.close()
+                wash = None
+                font.clear_latch()
+            continue
+        flight = sim.missions.active and sim.missions.active.get("case")
+        if flight and flight.get("flying"):
+            from missions import pigeon
+            if mouse_grab:
+                rl.enable_cursor()
+                mouse_grab = False
+            if mission_audio_ducked:
+                aud.stop_speech()
+                spk.flush()
+                mission_say_key = None
+                mission_audio_ducked = False
+                aud.set_duck(1.0)
+                car_radio.apply_duck()
+                cabin_music.apply_duck()
+            pigeon.frame(sim, flight, sw, sh, dt_real, renderer, streamer, ring_want,
+                         present, particles, t_game, aud, night)
+            dt_smooth = None
+            continue
         if sim.missions.modal is not None:
             if mouse_grab:
                 rl.enable_cursor()
@@ -3494,6 +3535,7 @@ def main():
                     guard.run("freeroam mission arrow", draw_waypoint, hud, sim, cam, sw, sh, False, True)
                 guard.run("mission markers", mission_view.world_icons, sim.missions, sim, cam, sw, sh, t_game)
             guard.run("escapes", draw_escape_markers, sim, cam, sw, sh)
+            guard.run("wash markers", carwash.markers, sim, cam, sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
             guard.run("mall_doors", gtc.markers, sim, cam, sw, sh)
             if lod and ppm > 4.0 and flags["labels"] and not sf_on:
@@ -3720,6 +3762,8 @@ def main():
         print(f"[test] ped modes {dict(_c.Counter(p.mode for p in sim.peds.list))} queues {sum(len(q) for q in sim.transit.queue.values())} "
               f"buses {len(sim.transit.buses)} on/off {sim.transit.served} riding {sim.riding is not None} broken {len(getattr(world, 'broken', []))}")
     modelpool.stop()
+    if wash is not None:
+        wash.close()
     if sim.tproc is not None:
         sim.tproc.stop()
     renderer.close_ped_models()

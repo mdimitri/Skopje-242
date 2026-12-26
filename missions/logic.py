@@ -6,11 +6,13 @@ import random
 from pathlib import Path
 
 from .challenges import choice_effects, puzzle_view, quest_challenge, task_challenge
+from . import cases
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIEFS = Path(__file__).resolve().parent
 ART = ROOT / "assets" / "side quests"
-MULTIPLIERS = (1.3, 1.7, 2.5)
+MULTIPLIERS = (1.03, 1.07, 1.15)
+MAX_MULTIPLIER = 4.0
 WALK_RANGE = 4.0
 DRIVE_RANGE = 15.0
 CALLOUT_RANGE = 24.0
@@ -193,7 +195,7 @@ class Missions:
                 setattr(self, field, {v for v in values if isinstance(v, str) and v in self.catalog})
         mult = data.get("multiplier")
         if type(mult) in (float, int) and math.isfinite(mult) and mult >= 1:
-            self.multiplier = float(mult)
+            self.multiplier = min(MAX_MULTIPLIER, float(mult))
         for rep in ("honor", "hustle"):
             val = data.get(rep)
             if isinstance(val, int) and not isinstance(val, bool):
@@ -218,6 +220,8 @@ class Missions:
         if run.pop("saved_car", False):
             self.cars[key] = sim.car
         self._init_step_challenge()
+        if run.get("case"):
+            self.open("case", key, index + 1)
 
     def clear_entities(self, sim):
         for body in [*self.cars.values(), *self.rivals]:
@@ -359,8 +363,7 @@ class Missions:
                             placed = (px, py)
                             break
                 if placed is None:
-                    a = base_a
-                    placed = (at[0] + math.cos(a) * 7.5, at[1] + math.sin(a) * 7.5)
+                    continue
                 cands.append({
                     "x": float(placed[0]), "y": float(placed[1]),
                     "label": dlabel, "hint": dhint, "real": False, "checked": False,
@@ -466,6 +469,9 @@ class Missions:
         mode, key, (title, intro, tasks) = self.modal
         page = self.page
         nkey = ("mission", mode, key, page)
+        if mode == "case":
+            case = self.active["case"]
+            return (*nkey, case["kind"]), case["story"]
         if mode == "abandon":
             text = ("Понудата ќе се повлече." if self.active and self.active.get("committed")
                     else "Можеш пак да ја прифатиш понудата.")
@@ -486,12 +492,60 @@ class Missions:
     def notify(self, message):
         self.notice, self.notice_time = message, 4.5
 
+    def next_multiplier(self, quest):
+        return min(MAX_MULTIPLIER, round(self.multiplier + MULTIPLIERS[quest["difficulty"] - 1] - 1, 2))
+
+    def case_count(self, scene):
+        return sum(f"desk_{key}" in self.flags for key, row in cases.CASES.items() if row[0] == scene)
+
+    def submit_case(self, branch=None):
+        run = self.active
+        case = run["case"]
+        kind, scene = case["kind"], case["scene"]
+        thread = cases.THREADS[scene]
+        count = self.case_count(scene)
+        if kind == "decision":
+            if branch not in (0, 1):
+                return
+            run["earned_flags"].append(f"{scene}_{branch}")
+            run["hustle_delta" if branch else "honor_delta"] += 2
+            run["case_cash"] += 400 if branch else 0
+        else:
+            if kind == "flight":
+                if case["hits"] < 2:
+                    return
+            elif len(case["seen"]) < 3:
+                case["message"] = "Прво прегледај ги сите три траги."
+                return
+            elif not cases.correct(case):
+                case["tries"] += 1
+                run["mistakes"] = run.get("mistakes", 0) + 1
+                case["message"] = "Не се совпаѓа. Провери ги трагите или побарај помош."
+                return
+            if kind in ("repair", "rollers"):
+                run["case"] = cases.build(run["id"], stage="rollers" if kind == "repair" else "register")
+                return
+            run["earned_flags"].append("desk_" + run["id"])
+            run["case_cash"] = 300 + 100 * self.current()["difficulty"]
+            if count == 2:
+                case.update(kind="decision", story=thread[1])
+                return
+            if count == 5:
+                sold = f"{scene}_1" in self.flags
+                run["case_cash"] += 600 if sold else 1000
+                run["case_ending"] = thread[5 if sold else 4]
+        run.pop("case")
+        self.review()
+
+    def _sound_car(self, car):
+        return car.health >= self.current().get("car", {}).get("health", 100) * .85
+
     def _compute_rank(self, sim):
         run = self.active
         mistakes = int(run.get("mistakes", 0))
         cargo = float(run.get("cargo", 100.0))
         loan = self.cars.get(run["id"])
-        car_ok = (loan.health >= 85.0) if loan is not None else True
+        car_ok = loan is None or self._sound_car(loan)
         if run.get("race_damage_fail"):
             car_ok = False
         if mistakes == 0 and cargo >= 80.0 and car_ok:
@@ -505,7 +559,7 @@ class Missions:
         run = self.active
         key = quest["id"]
         self.done.add(key)
-        self.multiplier *= MULTIPLIERS[quest["difficulty"] - 1]
+        self.multiplier = self.next_multiplier(quest)
 
         # Commit reputation & continuity flags
         h_d = int(run.get("honor_delta", 0))
@@ -524,7 +578,7 @@ class Missions:
             choice_cash = int(run.get("choice_delta", 0))
         else:
             choice_cash = quest.get("choice_cash", 0) if run.get("route") else 0
-        cont_bonus = int(run.get("continuity_bonus", 0))
+        cont_bonus = int(run.get("continuity_bonus", 0)) + run.get("case_cash", 0)
         prec_bonus = 250 if run.get("precision_ok") else 0
         cargo_penalty = 0.70 if run.get("cargo", 100.0) < 25.0 else 1.0
 
@@ -555,6 +609,7 @@ class Missions:
             "title": title,
             "rank": rank,
             "rank_line": rank_line,
+            "ending": run.get("case_ending"),
             "cash": cash,
             "mastery_pct": int(round(mastery_rate * 100)),
             "rep_pct": int(round(rep_rate * 100)),
@@ -566,7 +621,7 @@ class Missions:
             "done_count": len(self.done),
             "s_count": sum(1 for r in self.ranks.values() if r == "S"),
         }
-        self.debrief_time = 6.5
+        self.debrief_time = 12.0 if run.get("case_ending") else 6.5
         self.notify(f"Ранг {rank} · Завршена мисија  +{cash:,} ден.  (×{self.multiplier:,.2f})")
         self.end_run(sim)
 
@@ -600,10 +655,18 @@ class Missions:
             "id", "index", "committed", "route", "loan", "chased", "carried",
             "mistakes", "honor_delta", "hustle_delta", "choice_delta", "choice_applied",
             "earned_flags", "continuity_bonus", "cargo", "precision_ok", "race_damage_fail",
+            "case_cash", "case_ending",
         )
         self.active = {k: v for k, v in run.items() if k in keep}
         self.active["index"] += 1
         self._init_step_challenge()
+        if self.active["index"] == cases.AFTER.get(run["id"], 1):
+            self.active.setdefault("earned_flags", [])
+            self.active.setdefault("honor_delta", 0)
+            self.active.setdefault("hustle_delta", 0)
+            self.active["case"] = cases.build(run["id"])
+            self.open("case", run["id"], self.active["index"] + 1)
+            return
         self.review()
 
     @staticmethod
@@ -812,6 +875,9 @@ class Missions:
 
         if not self.at_step(sim, 6 if kind == "board" else WALK_RANGE):
             return False
+        if self.active.get("puzzle"):
+            self.open("puzzle", self.active["id"], self.active["index"] + 1)
+            return True
         if (error := self.requirements(sim, task)):
             self.notify(error)
             return True
@@ -865,8 +931,9 @@ class Missions:
             task = self.step()
             self._complete_pickup_or_advance(sim, task, task["kind"])
             return True
-        if option_idx not in puz["tried"]:
-            puz["tried"].append(option_idx)
+        if option_idx in puz["tried"]:
+            return False
+        puz["tried"].append(option_idx)
         self.active["mistakes"] = self.active.get("mistakes", 0) + 1
         puz["feedback"] = puz.get("wrong", "Не се совпаѓа — провери ги трагите!")
         self.notify(puz["feedback"])
@@ -1115,7 +1182,8 @@ class Missions:
     def _update_driving_dynamics(self, sim, dt):
         run = self.active
         spec = self.step_challenge()
-        if not spec or sim.mode != "car" or sim.car is None:
+        if not spec or sim.mode != "car" or sim.car is None or (
+                run.get("loan") and sim.car is not self.cars.get(run["id"])):
             self._drive_prev = None
             return
         car = sim.car
@@ -1304,7 +1372,7 @@ class Missions:
                         return
                 if spec and spec["kind"] in ("precision", "fragile_park"):
                     tight = float(spec.get("tight_r", 6.0))
-                    if distance(pos, dest) <= tight and sim.car.health >= 85.0:
+                    if distance(pos, dest) <= tight and self._sound_car(sim.car):
                         run["precision_ok"] = True
                         self.notify("Мајсторско паркирање! (+250 ден. бонус)")
                 self.advance(sim)

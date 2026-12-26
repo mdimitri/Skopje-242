@@ -3,6 +3,7 @@ import hashlib
 import json
 import pickle
 import yardart
+import yardground
 import math
 import os
 from pathlib import Path
@@ -148,6 +149,13 @@ def pigment(material, color):
     return (*(a*b//255 for a, b in zip(color, tint)), 255)
 
 
+# Pages with the plain grey slabs, raw concrete, green hedges and lawns of the
+# apartment districts. Most draws come from these.
+LOCAL = {0: (0, 0, 2, 4, 9, 28, 36), 1: (0, 1, 1, 11, 28, 36, 36, 37, 43), 2: (0, 1, 3, 4, 7, 8, 20),
+         3: (0, 1, 3, 5, 6, 8, 9, 19, 20, 23, 29, 30, 31, 32, 33, 34), 6: (0, 1, 2, 5, 9, 28, 29, 30, 31),
+         12: (1, 2, 3, 6, 10, 20, 20, 25)}
+
+
 class Mesh:
     def __init__(self):
         self.pos, self.uv, self.col = [], [], []
@@ -158,7 +166,8 @@ class Mesh:
 
     def sample(self, rng, slots):
         for slot in slots:
-            self.palette[slot] = slot + 16*rng.randrange(AMENITIES//16) + SOURCES*rng.randrange(10)
+            page = rng.choice(LOCAL[slot]) if slot in LOCAL and rng.random() < .85 else rng.randrange(AMENITIES//16)
+            self.palette[slot] = slot + 16*page + SOURCES*rng.randrange(10)
 
     def amenity(self, row):
         page, column = divmod((self.palette[row]%SOURCES//16) % (8*AMENITY_PAGES), 8)
@@ -477,12 +486,15 @@ class Bay:
         if kind in ('pergola', 'laundry', 'sand', 'planters'):
             self.pocket(kind, rng)
             return
+        if kind in ('seating', 'garden'):
+            getattr(yardart, kind)(self, rng)
+            return
         if kind in ('loft', 'transformer'):
             self.hut(kind == 'loft', rng)
             return
         if kind == 'bench':
-            self.box(0, 0, 4, 2.5, .04, .04, 12)
-            self.bench(.82, .7, rng)
+            self.box(0, 0, 4, 2.5, .04, .04, 0)
+            yardart.park_bench(self, .82, .7)
             self.bush(3.43, .77, .44, rng.uniform(.6, 1.3), rng.choice((2, 4, 5)))
             return
         for x in range(5):
@@ -654,7 +666,7 @@ def commons(w, key, mesh, homes):
         u, v = math.cos(angle), math.sin(angle)
         for width, depth in ((10, 8), (6, 4.5), (4, 2.5)):
             large = width == 10
-            if (large and big >= 2) or (width == 6 and medium >= 2) or (width == 4 and small >= 3):
+            if (large and big >= 2) or (width == 6 and medium >= 5) or (width == 4 and small >= 5):
                 continue
             if large and not tower and (distances < 36).sum() < 2:
                 continue
@@ -673,7 +685,7 @@ def commons(w, key, mesh, homes):
                     kind = rng.choice(('green', 'green', 'green', 'play', 'play', 'hoop', 'steps', 'dogs'))
                     big += 1
                 elif width == 6:
-                    kind = rng.choice(('pergola', 'sand', 'planters', 'planters', 'laundry'))
+                    kind = rng.choice(('seating',)*5 + ('garden',)*3 + ('pergola', 'sand', 'planters', 'laundry'))
                     medium += 1
                 else:
                     kind = rng.choice(('bench',)*9 + ('loft', 'transformer'))
@@ -687,7 +699,7 @@ def commons(w, key, mesh, homes):
             else:
                 continue
             break
-        if big >= 2 and medium >= 2 and small >= 3:
+        if big >= 2 and medium >= 5 and small >= 5:
             break
 
 
@@ -1060,6 +1072,7 @@ def build(w, key):
         frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries)
     commons(w, key, mesh, homes)
     approaches(w, mesh, shapes)
+    yardground.furnish(w, key, mesh)
     return mesh.arrays(w)
 
 
@@ -1112,15 +1125,16 @@ def _save(w, key):
     return key
 
 
-def _worker(snapshot, keys, output):
+def _worker(snapshot, keys, output, layouts):
     with open(snapshot, 'rb') as f:
         world = pickle.load(f)
     with output:
         for key in keys:
-            output.send(_save(world, key))
+            output.send((key, yardground.layout(world, key) if layouts else _save(world, key)))
 
 
-def _generate(w, pending):
+def _generate(w, pending, layouts=False):
+    """Yield (key, result) of every page saved, or of every ground layout."""
     import multiprocessing as mp
     from multiprocessing.connection import wait
     import sys
@@ -1129,15 +1143,20 @@ def _generate(w, pending):
     workers = min(8, (os.cpu_count() or 2)-1, len(pending))
     if workers <= 1 or getattr(sys, 'frozen', False):
         for key in pending:
-            yield _save(w, key)
+            yield key, yardground.layout(w, key) if layouts else _save(w, key)
         return
 
     # Workers need terrain and placement inputs, not the live world's mesh
     # mapping, routing graph, collision indices or other runtime services.
     fields = ('path _yard_signature chunk chunks buildings roads rails areas trees parked lamps esc '
-              'road_surface_tiles ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
+              'road_surface_tiles tree_keep _yard_slabs ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
     view = object.__new__(type(w))
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
+    # Neighbouring pages need the same building outlines: hand them out in 4x4 tiles.
+    tiles = {}
+    for key in pending:
+        tiles.setdefault((key[0]//4, key[1]//4), []).append(key)
+    tiles = list(tiles.values())
     ctx = mp.get_context('spawn')
     with tempfile.TemporaryDirectory(dir=w.path) as folder:
         snapshot = Path(folder)/'inputs.pkl'
@@ -1151,7 +1170,7 @@ def _generate(w, pending):
                 del main.__file__  # Avoid running the game entry point in child processes.
             for i in range(workers):
                 reader, writer = ctx.Pipe(duplex=False)
-                proc = ctx.Process(target=_worker, args=(snapshot, pending[i::workers], writer))
+                proc = ctx.Process(target=_worker, args=(snapshot, sum(tiles[i::workers], []), writer, layouts))
                 try:
                     proc.start()
                 except OSError as exc:
@@ -1168,24 +1187,25 @@ def _generate(w, pending):
         while jobs:
             for reader in wait(jobs):
                 try:
-                    key = reader.recv()
+                    key, result = reader.recv()
                 except (EOFError, OSError):
                     reader.close()
                     jobs.pop(reader).join()
                 else:
                     remaining.remove(key)
-                    yield key
+                    yield key, result
         if remaining:
             print(f'[yards] retrying {len(remaining)} unfinished pages locally')
             for key in sorted(remaining):
-                yield _save(w, key)
+                yield key, yardground.layout(w, key) if layouts else _save(w, key)
 
 
 
 def prepare(w, progress):
     """Build missing and stale pages while the loading screen is active."""
     digest = hashlib.sha256(Path(__file__).read_bytes())
-    digest.update(Path(yardart.__file__).read_bytes())
+    for module in (yardart, yardground):
+        digest.update(Path(module.__file__).read_bytes())
     digest.update(w.manifest_sig() or b'')
     digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
     digest.update(repr(getattr(w, 'stair_heights', {})).encode())
@@ -1195,10 +1215,20 @@ def prepare(w, progress):
     pages = {key for key, ch in w.chunks.items() if ch.get('b')}
     w._yard_pages = pages
     reuse = os.environ.get('SK242_STARTCACHE') != '0'
-    pending = sorted(key for key in pages if not reuse or not _read(w, key, check=True))
-    progress(0, len(pending))
     done = 0
     try:
+        if getattr(w, 'road_surface_tiles', None):
+            ground = yardground.load(w, w._yard_signature) if reuse else None
+            if ground is None:
+                ground = {}
+                keys = sorted(pages)
+                for key, result in _generate(w, keys, True):
+                    ground[key] = result
+                    progress(len(ground), len(keys))
+                yardground.save(w, w._yard_signature, ground)
+            yardground.apply(w, ground)
+        pending = sorted(key for key in pages if not reuse or not _read(w, key, check=True))
+        progress(0, len(pending))
         for done, _ in enumerate(_generate(w, pending), 1):
             progress(done, len(pending))
     except OSError as exc:

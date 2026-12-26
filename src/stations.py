@@ -57,6 +57,7 @@ class Stations:
             if st["edge"] >= 0:
                 self._index(k, st)
         self.prompt = ""
+        self.manual = False
         self.fill_t = 0.0
         self.busy = 0.0                 # seconds left of the player's car wash
         self.n_visits = 0
@@ -272,6 +273,18 @@ class Stations:
         if sim.mode != "car" or getattr(sim, "riding", None) is not None or not car.alive:
             self.fill_t = 0.0
             return None
+        if (car.speed < 2.5 and getattr(sim, "wash_enabled", False) and
+                car.kind not in vehicles.FLY and car.kind not in vehicles.BIKES and vehicles.DIMS[car.kind][0] <= 6.5):
+            for x, z, a in getattr(sim.w, "wash_bays", {}).values():
+                dx, dz = car.x-x, car.y-z
+                if (dx*dx+dz*dz < 25 and abs(dx*math.sin(a)-dz*math.cos(a)) < 2.5):
+                    self.fill_t = 0.
+                    self.prompt = "[3] Рачно миење  •  избери време"
+                    if inp.get("buy") == 2:
+                        car.vx = car.vy = car.w = 0.
+                        self.manual = True
+                        return dict(inp, throttle=0., steer=0., handbrake=True, buy=None)
+                    return None
         st = self._near(car.x, car.y)
         if st is None or car.speed > 2.5:
             self.fill_t = 0.0

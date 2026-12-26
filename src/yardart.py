@@ -789,3 +789,111 @@ def planters(b, style):
             b.box(x-.4,.3,.8,2.52,0,.22,tile,lid=3)
             for z in (.3,2.13):
                 b.box(x-.4,z,.8,.69,.22,.52,tile,lid=3)
+
+
+# The street furniture of Novo Lisiche and Aerodrom.
+GREEN, RAW, RIM = (44, 78, 56), (255, 253, 247), (255, 255, 255)
+
+
+def park_bench(b, x, z, length=1.85):
+    """Green slats on cast iron sides with curled arm rests."""
+    for u in (.12, length-.17):
+        for (d,h),(D,H) in zip(((.52,0),(.46,.4),(.1,.42),(.02,.88)), ((.46,.4),(.1,.42),(.02,.88),(-.03,.93))):
+            bar(b,(x+u,h,z+d),(x+u,H,z+D),.055,15,GREEN)
+        bar(b,(x+u,.42,z+.12),(x+u,0,z+.04),.055,15,GREEN)
+        for (d,h),(D,H) in zip(((.05,.64),(.3,.7),(.5,.63),(.53,.52)), ((.3,.7),(.5,.63),(.53,.52),(.45,.45))):
+            bar(b,(x+u,h,z+d),(x+u,H,z+D),.045,15,GREEN)
+    for j in range(4):
+        b.box(x,z+.1+j*.105,length,.085,.42,.46,15,GREEN)
+    for j in range(3):
+        b.box(x,z+.055-.025*j,length,.035,.53+j*.13,.63+j*.13,15,GREEN)
+
+
+def u_seat(b, x, z, rng):
+    """Three raw concrete blocks around a small square, some with timber on top."""
+    timber = rng.random() < .45
+    for u,v,w,d in ((0,0,2.1,.46),(0,.46,.46,1.1),(1.64,.46,.46,1.1)):
+        b.box(x+u,z+v,w,d,0,.43,1,RAW)
+        if timber:
+            b.box(x+u+.05,z+v+.05,w-.1,d-.1,.43,.48,6)
+
+
+def raised_planter(b, x, z, r, rng, sides=8):
+    """Polygonal concrete planter with a white rim and full of shrubs."""
+    lathe(b,x,z,[(r*.94,0),(r*.94,.4),(r,.4),(r,.52),(r*.8,.52)],1,RIM,sides)
+    lathe(b,x,z,[(r*.8,.525),(r*.79,.53)],3,sides=sides)
+    for j in range(5 if r > .9 else 3):
+        a = j*2.4+rng.random()
+        q = r*(.18 if j == 0 else .5)
+        shrub(b,x+q*math.cos(a),z+q*math.sin(a),r*rng.uniform(.26,.36),.45,rng.uniform(.95,1.5),rng.choice((2,2,4,5)))
+
+
+def shrub(b, x, z, r, low, top, tile):
+    h = top-low
+    lathe(b,x,z,[(r*.55,low),(r,low+h*.35),(r*.86,low+h*.75),(r*.35,top)],tile,(205,222,198),7)
+
+
+def cypress(b, x, z, h):
+    lathe(b,x,z,[(.07,0),(.07,.2)],6,sides=5)
+    lathe(b,x,z,[(.2,.16),(.4,.24*h),(.33,.62*h),(.05,h)],2,(172,196,168),9)
+
+
+def promenade(b, kind, length, depth, rng):
+    if kind == 'bench':
+        park_bench(b,.02,.06)
+    elif kind == 'bench pair':
+        for x in (0,2.35):
+            park_bench(b,x,.06)
+        b.box(1.96,.12,.28,.28,.12,.62,15,GREEN)
+        b.box(2.07,.22,.06,.06,0,.12,15,GREEN)
+    elif kind == 'hedge wall':
+        b.box(0,0,length,.14,0,.46,1,RAW)
+        b.box(0,depth-.14,length,.14,0,.46,1,RAW)
+        for x in (0,length-.14):
+            b.box(x,.14,.14,depth-.28,0,.46,1,RAW)
+        b.box(.14,.1,length-.28,depth-.2,.4,rng.uniform(.78,1.05),2,(190,212,180))
+    elif kind == 'planter':
+        raised_planter(b,length/2,depth/2,.72,rng,rng.choice((4,6,8)))
+    elif kind == 'bin':
+        for x in (.04,.4):
+            b.box(x,.22,.05,.05,0,.95,15,GREEN)
+        lathe(b,.25,.25,[(.13,.3),(.17,.82),(.14,.82)],15,GREEN)
+    elif kind == 'cypresses':
+        b.box(0,0,length,depth,0,.16,1,RAW,lid=3)
+        for j in range(4):
+            cypress(b,.55+j*1.1,depth/2,rng.uniform(2.1,2.9))
+    else:
+        for j in range(3):
+            b.box(.05+j*.95,.02,.5,.5,0,.44,1,RAW)
+
+
+def seating(b, rng):
+    """A 6 by 4.5 m stop on the lawn: concrete seats facing each other, or benches back to back."""
+    b.box(.4,.5,5.2,4,.045,.045,0)
+    if rng.random() < .62:
+        u_seat(b,.65,.6,rng)
+        u_seat(b,3.25,.6,rng)
+        b.box(2.86,1.0,.3,.3,.045,.5,1,RAW)
+    else:
+        for x in (.8,3.35):
+            park_bench(b,x,.75)
+        for j in range(4):
+            shrub(b,.95+j*1.35,.33,.33,0,rng.uniform(.6,.95),2)
+
+
+def garden(b, rng):
+    """One large planter with a bench on both sides."""
+    b.box(.3,.4,5.4,4.1,.045,.045,0)
+    raised_planter(b,3,1.75,1.15,rng,rng.choice((6,8)))
+    for x in (.35,4.4):
+        for j in range(2):
+            b.box(x,.75+j*1.05,.5,.5,0,.44,1,RAW)
+
+
+def folding_barrier(b, x, z):
+    """The hinged hoop that keeps a parking space free."""
+    paint = (232,112,36)
+    for u in (0,.86):
+        bar(b,(x+u,.02,z),(x+u+(.18 if u == 0 else -.18),.62,z),.05,15,paint)
+    bar(b,(x+.18,.62,z),(x+.68,.62,z),.05,15,paint)
+    b.box(x+.36,z-.05,.14,.1,0,.6,15,paint)

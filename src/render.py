@@ -1393,6 +1393,9 @@ class Renderer:
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 return
+            if getattr(w, "wash_bays", None):
+                import carwash
+                carwash.garages(w, cam)
             if lod:
                 x0, x1 = math.floor((rect[0]) / S), math.floor(rect[2] / S)
                 y0, y1 = math.floor((rect[1]) / S), math.floor(rect[3] / S)

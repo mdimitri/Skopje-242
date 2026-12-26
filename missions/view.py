@@ -8,7 +8,8 @@ import poster
 import pyray as rl
 
 from .challenges import quest_challenge
-from .logic import ART, MULTIPLIERS, distance
+from .logic import ART, distance
+from . import cases, caseview
 
 PINK = rl.Color(255, 91, 211, 255)
 PALE = rl.Color(255, 233, 248, 255)
@@ -71,6 +72,10 @@ def contact_meshes(missions, rect, time):
     import vehicles
     x0, y0, x1, y1 = rect
     world = missions.world
+    case = missions.active and missions.active.get("case")
+    if case and case.get("flying"):
+        from . import pigeon
+        return pigeon.scene(case, world)
     px = (x0 + x1) / 2
     py = (y0 + y1) / 2
     walkers = sorted(vehicles.WALKERS)
@@ -105,9 +110,11 @@ def contact_meshes(missions, rect, time):
         # Draw all search candidates (real + decoys)
         kind = task["kind"]
         from .items import get_model, item_for_task, world_scale
-        item_id = item_for_task(missions.active["id"], missions.active["index"], task) if kind == "get" else None
-        model = get_model(item_id) if item_id else None
-        sc = world_scale(item_id) if item_id else 1.0
+        item_id = item_for_task(missions.active["id"], missions.active["index"], task)
+        if not item_id:
+            item_id = "tape" if kind == "hold" else "car_part"
+        model = get_model(item_id)
+        sc = world_scale(item_id)
         for ci, cand in enumerate(sz["candidates"]):
             ux, uy = cand["x"], cand["y"]
             if not (x0 < ux < x1 and y0 < uy < y1):
@@ -148,9 +155,11 @@ def contact_meshes(missions, rect, time):
                     rl.draw_cube(rl.Vector3(x, height + .23, y), .52, .46, .32, rl.Color(113, 90, 78, 255))
             elif kind in ("look", "tool", "crime", "target"):
                 target = kind == "target"
-                rl.draw_cube(rl.Vector3(x, height + (.58 if target else .23), y),
-                             .82 if target else .52, 1.16 if target else .46, .32,
-                             rl.Color(151, 41, 118, 255) if target else rl.Color(113, 90, 78, 255))
+                from .items import get_model
+                prop = {"48": "bumper", "33": "panel", "11": "panel",
+                        "14": "sapling", "47": "sapling", "24": "crate"}.get(
+                            missions.active["id"], "panel" if target else "desk")
+                rl.draw_model(get_model(prop), rl.Vector3(x,height,y), 1.0, rl.WHITE)
                 if target:
                     rl.draw_cube_wires(rl.Vector3(x, height + .58, y), .84, 1.18, .34, PINK)
                     centers.append((x, y, height, False))
@@ -221,8 +230,8 @@ class Briefing:
     def __init__(self):
         self.images = OrderedDict()
 
-    def texture(self, key, page):
-        path = ART / key / f"{page}.jpg"
+    def texture(self, key, page=None):
+        path = ART / key / f"{page}.jpg" if page is not None else ART / f"{key}.png"
         if path not in self.images and path.is_file():
             tex = rl.load_texture(str(path))
             if rl.is_texture_valid(tex):
@@ -285,6 +294,9 @@ class Briefing:
 
     def draw(self, missions, sim, width, height):
         mode, key, (title, intro, tasks) = missions.modal
+        if mode == "case":
+            caseview.draw(self, missions, width, height)
+            return False
         quest = missions.catalog[key]
         mission_page = missions.page
         text_x = max(24, width // 28)
@@ -307,9 +319,9 @@ class Briefing:
         y = 55 + title_size
         for i in range(3):
             star(text_x + 9 + i * 22, y + 13, 8, PINK if i < quest["difficulty"] else MUTED)
-        mult = MULTIPLIERS[quest["difficulty"] - 1]
-        cash = round(quest["cash"] * missions.multiplier * mult)
-        reward = f"{cash:,} ден.     ×{mult:g}"
+        mult = missions.next_multiplier(quest)
+        cash = round(quest["cash"] * mult)
+        reward = f"Основа {cash:,} ден.     ×{mult:g}"
         font.draw_text(reward, text_x + 74, y + 3, 18, PALE, True)
         y += 32
 
@@ -338,6 +350,16 @@ class Briefing:
             y += body_size + 10
         else:
             body = intro
+            scene = cases.CASES[key][0]
+            sx = panel_w + 12
+            sw = width - sx - text_x
+            side = min(sw//3, height//6)
+            sy = bottom-side-24
+            rl.draw_rectangle(sx,sy,sw,side,DARK)
+            caseview.tile(self.texture("stories"), list(cases.SCENES).index(scene),sx,sy,side)
+            caseview.label(cases.THREADS[scene][0],sx+side+10,sy,sw-side-16,side//2,20,GOLD,True)
+            caseview.label(f"Решени: {missions.case_count(scene)}   /   Избор по 3, расплет по 6",
+                           sx+side+10,sy+side//2,sw-side-16,side//2,16,PALE)
         row_h = min(31, max(19, height // 23))
         list_y = bottom - (len(tasks) + 1) * row_h - 21
         available = max(2, (list_y - y - 5) // (body_size + 4))
@@ -404,7 +426,7 @@ class Briefing:
 
 
 def _draw_debrief_card(debrief, sw):
-    cw, ch = min(520, sw - 40), 118
+    cw, ch = min(520, sw - 40), 174 if debrief.get("ending") else 118
     cx, cy = (sw - cw) // 2, 74
     rl.draw_rectangle(cx, cy, cw, ch, rl.Color(26, 9, 28, 240))
     rank = debrief["rank"]
@@ -425,6 +447,8 @@ def _draw_debrief_card(debrief, sw):
     rep_line = (f"Образ: {debrief['honor']}   ·   Врски: {debrief['hustle']}"
                 f"   ·   Завршени: {debrief['done_count']}/50 (S: {debrief['s_count']})")
     font.draw_text(font.fit(rep_line, 15, cw - 116), tx, cy + 74, 15, MUTED)
+    if debrief.get("ending"):
+        caseview.label(debrief["ending"],cx+12,cy+105,cw-24,60,17,GOLD,True)
 
 
 def _draw_minigame_hud(mg, sw, sh):
