@@ -1548,58 +1548,16 @@ FIDGETS = {
 
 from street_cast import ROLES
 
-# Role-specific gestures in addition to the animated personal errand.
-_ROUTINES = {
-    "Influenserka": "selfie hair kiss heart",
-    "Studentka": "read write text stretch",
-    "Lekarka": "write read crossed sigh",
-    "Pekarka": "wipe bend offer stretch",
-    "Planinarka": "stretch peer wipe lookup",
-    "Bibliotekarka": "read write glasses behindback",
-    "Mehanicharka": "hammer bend wipe flex",
-    "Cvekarka": "offer bow count fan",
-    "Fotografka": "peer bend lookup selfie",
-    "Volonterka": "wave bigwave offer thumbs",
-    "Trenerka": "clap flex stretch count",
-    "Novinarka": "write call text peer",
-    "Arhitektka": "write lookup pointup read",
-    "Muzicharka": "sing dance bow clap",
-    "Penzionerka": "back lookdown fan count",
-    "Programerka": "text glasses neckroll fingers",
-    "Krojacka": "fingers bend offer brush",
-    "Vodichka": "bigwave pointup call count",
-    "Maratonka": "stretch twist swingarms wipe",
-    "KafeGazdarica": "wipe offer count call",
-    "Ogovaracka": "call wave peer headshake",
-    "Redarka": "count crossed headshake sigh",
-    "Shminkerka": "hair selfie kiss brush",
-    "Preprodavachka": "count shrug show pockets",
-    "Direktorka": "crossed write sigh headshake",
-    "Sosedka": "call read fist headshake",
-    "Kockarka": "count facepalm pockets sigh",
-    "Navivachka": "cheer clap fist sing",
-    "Blogerka": "eat drink selfie write",
-    "Agentka": "show pointup text offer",
-    "TetkaVrski": "wave kiss call shrug",
-    "Trendseterka": "twirl hair selfie show",
-    "Organizatorka": "count write call facepalm",
-}
+from street_motion import MOTIONS
+
+# Keep large lower-body gestures stationary. The other clips layer on a stride.
+_ON_SPOT = set("dance twirl bend box flex twist stretch back hammer bow".split())
 for key, role in ROLES.items():
+    move = MOTIONS[key]
     SETS[key] = f"""{role.gesture} s* {role.gesture}
+{move.name} sw* {move.name}
 phone sw* discuss the problem
 watch sw* check the next errand
 point sw* explain the plan
-screen sw check messages
-nod sw agree
-look sw check surroundings
-think s consider options
-shift s change footing
-scratch sw scratch head
-yawn s yawn
-behind sw look back
-inspect s check hands
-hips s wait
-dust s dust off clothes
-shoulders s loosen shoulders
-""" + "\n".join(f"{clip} s {clip}" for clip in _ROUTINES[key].split())
+""" + "\n".join(f"{clip} {'s' if clip in _ON_SPOT else 'sw'} {clip}" for clip in move.moves.split())
     FIDGETS[key] = tuple(row[0] for row in actions_of(key))

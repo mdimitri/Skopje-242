@@ -275,6 +275,8 @@ def bump(arch_id, stage, lang, rng=random):
     """Туркање: stage 0 мрморење, 1 навреда, 2 закана, 3 почнува тепачка."""
     st = S.get(style_of(arch_id))
     stage = max(0, min(3, stage))
+    if arch_id in DETAILS and stage == 0:
+        return DETAILS[arch_id].warning
     if st is None:
         return None
     if lang >= 2 and rng.random() < 0.85:
@@ -481,4 +483,5 @@ HERO["administratorka"] += [TXT("bible_lines.1114"), TXT("bible_lines.1115"), TX
 HERO["nastavnica"] += [TXT("bible_lines.1117"), TXT("bible_lines.1118"), TXT("bible_lines.1119")]
 
 from street_cast import ROLES
+from street_details import DETAILS
 ARCH_STYLE.update({key: role.style for key, role in ROLES.items()})

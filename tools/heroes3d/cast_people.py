@@ -178,3 +178,13 @@ for i, (key, role) in enumerate(ROLES.items()):
            SCALES[key], **woman(wa=.067+.004*(i%6), hi=.097+.004*(i%5), sh=.082+.003*(i%4)),
            top='tee' if role.outfit=='sport' else 'shirt', legs='tights' if role.outfit=='dress' else 'jeans',
            shoes='sneaker' if role.outfit in ('sport','pack','trend') else 'slipper', wear=OUTFITS[role.outfit])
+
+    prop_colors = dict(Wood='ac693b', Paper='fff4cf', Ink='213142', Coral='ef5145', Blue='42aadb',
+                       Green='479644', Lemon='ffd947', Plum='843161', Chrome='c4cdd3', SkinGold='eda957', Strap='714939')
+    CAST[key]['mats'].update(prop_colors)
+    grip = ((.154, .508, .185), 'fwd')
+    if key in ('Programerka', 'Penzionerka', 'Volonterka', 'Trendseterka'):
+        grip = ((.182, .36, .056), 'hang')
+    elif key in ('Influenserka', 'Vodichka', 'Navivachka'):
+        grip = ((.183, .607, .218), 'up')
+    CAST[key]['hold'] = dict(R=(*grip, 'street', key))

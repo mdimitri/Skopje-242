@@ -429,10 +429,96 @@ LINES.update({
 
 from street_dialogue import STORIES
 
-for key, story in STORIES.items():
-    LINES[key] = (
-        f"{story.quote}|{story.aside}|{story.response}",
-        f"{story.problem}|Ало, треба {story.prepare}.|Ќе се јавам штом успеам {story.finish}.",
-        f"Време е {story.task}.|Уф, доцнам! Морам {story.prepare}.|Ќе стигнам ли {story.finish}?",
-        f"Ене таму одам {story.task}.|Прво {story.prepare}, после {story.task}.|Останува {story.finish}.",
-    )
+from street_details import DETAILS
+
+
+def _street_lines(s, d):
+    # Ten alternatives for each of the five starred actions, in SETS order.
+    return tuple("|".join(group) for group in (
+        (s.quote, s.aside, d.joke, d.punchline, s.problem, d.gripe,
+         f"Чукни во дрво, успеав {s.prepare}.", f"Уште {s.task} и мирна сум.",
+         f"Шо има? Баш тргнав {d.extra}.", f"Сега можам на раат {s.finish}."),
+        (d.reply, s.response, f"Опа, време е {d.follow_up}!", f"Ми текна {d.detour}.",
+         f"За мерак! Уште {d.extra}.", f"Да видам дали можам {s.task}.",
+         f"После ова ќе пробам {d.detour}.", f"Има ли некој да ми помогне {s.prepare}?",
+         f"Денес сама ќе морам {d.follow_up}.", f"Баш тука сакам {s.task}."),
+        (f"Ало, треба {s.prepare}.", f"Ќе ти ѕвонам штом успеам {s.finish}.",
+         f"Чекај ме, тргнав {d.extra}.", f"Кај си бе? Треба {s.task}.",
+         f"Ај прашај дали може {d.detour}.", f"Важи, прво ќе одам {d.follow_up}.",
+         f"Ало, ме слушаш? {d.gripe}", f"Еј, имам мака. {s.problem}",
+         f"Ако ме бараат, отидов {s.prepare}.", f"Кажи им дека сакам {d.extra}."),
+        (f"Време е {s.task}.", f"Уф, доцнам! Морам {s.prepare}.", f"Ќе стигнам ли {s.finish}?",
+         f"За пет минути треба {d.extra}.", f"Рано е уште {d.detour}.",
+         f"Имам таман време {d.follow_up}.", f"Пак заборавив {s.prepare}!",
+         f"До вечер морам {s.finish}.", f"Нема шанси набрзина {s.task}.",
+         f"Ај уште денес {d.follow_up}, утре одмор."),
+        (f"Ене таму одам {s.task}.", f"Прво {s.prepare}, после {s.task}.", f"Останува {s.finish}.",
+         f"Тука ми рекоа {d.extra}.", f"Од другата страна можам {d.detour}.",
+         f"Ене кај треба {d.follow_up}.", f"Одам зад аголот {s.prepare}.",
+         f"Одовде е поблиску {s.finish}.", f"Прво {d.extra}, па кафе.",
+         f"На враќање планирам {d.detour}."),
+    ))
+
+
+from street_wit import VOICES
+
+# Each action has its own delivery. Pair the six actual errands with short
+# situational lines instead of building a single citywide list of generic barks.
+_DELIVERY = (
+    (
+        "Вчера не ми одеше. Денес ќе пробам {}.",
+        "Ќе се пофалам дома ако успеам {}.",
+        "Знаеш што ме смирува? Да седнам малку, па {}.",
+        "Се правам важна, а првпат пробувам {}.",
+        "Ај види дали вака е добро. Сакам {}.",
+        "Ми беше срам да прашам како {}.",
+        "Најубаво ми е кога имам време {}.",
+    ), (
+        "Ми рекоа лесно било {}. Еве им го редот!",
+        "Ај заедно. И јас учам како {}.",
+        "Рацете ми треперат, ама ќе успеам {}.",
+        "Ќе ми чуваш место додека пробам {}?",
+        "Ме фати инает. Уште еднаш ќе пробам {}.",
+        "Не ми треба публика, сакам на мир {}.",
+        "Е, за ова се спремав! Конечно можам {}.",
+    ), (
+        "Ало, мамо? Не се секирај, стигнав {}.",
+        "Ти ја слушам тремата. Ќе дојдам јас {}.",
+        "Шо има, баче? Се нафаќам {}.",
+        "Пак ли јас {}? Да не сте ме клонирале?",
+        "Извини што ти спуштив. Се брзав {}.",
+        "Не мора да доаѓаш. Се снајдов сама {}.",
+        "Договорено, ќе ти пишам штом завршам. Прво {}.",
+    ), (
+        "И да тргнам вчера, ќе задоцнам {}.",
+        "Пола саат чекам, а ми требаат две минути {}.",
+        "Погледни колку е часот! А требаше {}.",
+        "Трет аларм местам за да не заборавам {}.",
+        "Се израдував на слободен саат. Можам {}!",
+        "Кој ми го скрати денов? Треба и {}.",
+        "Можев досега трипати {}. Ај, диши.",
+    ), (
+        "Ако свртам по кеј, ќе стигнам ли {}?",
+        "Таму сите ме знаат. Срам ми е пак {}.",
+        "Не мора да ме чекаш. Ќе застанам тука {}.",
+        "Кај што е ладовина, таму ќе седнам {}.",
+        "Абе кај тргнав? Назад треба {}!",
+        "Ај по скалите. Поблиску ми е од таму {}.",
+        "Ми текна каде можам {} без гужва.",
+    ),
+)
+
+
+def _repertoire(key):
+    s, d, voice = STORIES[key], DETAILS[key], VOICES[key]
+    tasks = (s.prepare, s.task, s.finish, d.extra, d.detour, d.follow_up)
+    # Spread the punchlines over all five clips, including ones used on the move.
+    lines = []
+    for i, (base, delivery) in enumerate(zip(_street_lines(s, d), _DELIVERY)):
+        pool = base.split("|") + [fmt.format(task) for fmt in delivery for task in tasks]
+        pool.extend(voice.jokes[i::5])
+        lines.append("|".join(dict.fromkeys(pool)))
+    return tuple(lines)
+
+
+LINES.update({key: _repertoire(key) for key in STORIES})

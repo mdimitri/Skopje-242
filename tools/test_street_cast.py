@@ -5,6 +5,11 @@ import unittest
 import numpy as np
 from test_npclife import _make_fake_sim
 import actions
+import action_lines
+import heromesh
+import talk
+from street_details import DETAILS
+from street_motion import MOTIONS
 import action_sets
 import actors
 import bible_lines
@@ -93,7 +98,106 @@ class CastTests(unittest.TestCase):
                 for _ in range(2):
                     actions.LIVE.clear()
                     life.update(10, lambda *a, **k: None)
+                self.assertIn(DETAILS[key].follow_up, st.current.summary)
+                st.pick_next(sim.clock.hour, False, life.rng)
                 self.assertIn(STORIES[key].finish, st.current.summary)
+
+    def test_speech_depth(self):
+        from street_wit import VOICES
+        jokes = set()
+        for key in ROLES:
+            with self.subTest(key=key):
+                lines = action_lines.LINES[key]
+                spoken = sum(row[2] for row in action_sets.actions_of(key))
+                self.assertEqual(len(lines), spoken)
+                variants = [line for group in lines for line in group.split("|")]
+                self.assertGreaterEqual(len(set(variants)), 250)
+                self.assertTrue(all(0 < len(line) <= 88 and "{" not in line for line in variants))
+                self.assertGreaterEqual(len(peds_lines.TOPICS[key]), 12)
+                self.assertGreaterEqual(len(problems.TYPE[key]), 3)
+                self.assertGreaterEqual(len(peds_lines.TYPE_HIT[key]), 2)
+                self.assertGreaterEqual(sum("w" in row[1] for row in action_sets.actions_of(key)), 14)
+                self.assertEqual(len(set(talk.STEREO[key])), 10)
+                self.assertFalse(jokes.intersection(talk.STEREO[key]))
+                jokes.update(talk.STEREO[key])
+                self.assertEqual(set(VOICES[key].jokes), set(talk.STEREO[key]))
+                self.assertEqual(bible_lines.bump(key, 0, 0), DETAILS[key].warning)
+                ped = actors.Ped()
+                ped.arch = v.PED_IDS.index(key)
+                self.assertEqual(talk.persona_of(ped, random.Random(8))[1], key)
+        self.assertEqual(len(jokes), 330)
+
+    def test_alternative_and_emotional_context(self):
+        from street_wit import VOICES
+        for key, role in ROLES.items():
+            with self.subTest(key=key):
+                sim = _make_fake_sim()
+                sim.clock.hour = role.hour
+                life = npclife.NpcLife(sim, sim.w.pois)
+                p = actors.Ped()
+                p.arch = v.PED_IDS.index(key)
+                p.bumps = 1
+                chat = life.start_chat(p)
+                self.assertEqual(chat.text, VOICES[key].boundary)
+                self.assertEqual(len(chat.rows(0, 0)), 5)
+                chat.choose(0, 0, 0)
+                self.assertIn(VOICES[key].embarrassment, chat.answer()[0])
+                self.assertEqual(chat.choose(2, 0, 0), DETAILS[key].suggestion)
+                self.assertIn(DETAILS[key].reply, chat.answer()[0])
+                self.assertEqual(life.start_chat(p).text, VOICES[key].thanks)
+                self.assertLessEqual(len(chat.rows(0, 0)), 5)
+                chat.choose(2, 0, 0)
+                self.assertEqual(chat.answer(), (VOICES[key].empathy, 0))
+                told = set()
+                for _ in range(10):
+                    chat.choose(0, 0, 0)
+                    told.add(chat.answer()[0])
+                    chat.choose(2, 0, 0)
+                    chat.answer()
+                self.assertEqual(told, set(VOICES[key].jokes))
+                chat.choose(1, 0, 0)
+                self.assertEqual(chat.answer(), (VOICES[key].embarrassment, 0))
+                chat.choose(2, 0, 0)
+                chat.answer()
+                chat.choose(2, 0, 0)
+                self.assertIn("не мора", chat.answer()[0])
+                state = life.ensure(p)
+                self.assertEqual(state.upcoming(1)[0].domain, DETAILS[key].destination)
+                task = state.pick_next(role.hour, True, life.rng)
+                self.assertIn(DETAILS[key].detour, task.summary)
+                self.assertIn(MOTIONS[key].name, task.actions)
+                self.assertFalse(state.helped)
+                self.assertEqual(len(state.tasks), len({t.tid for t in state.tasks}))
+
+    def test_rigged_tools(self):
+        import characterart as ca
+        for key, role in ROLES.items():
+            with self.subTest(key=key):
+                self.assertEqual(heromesh.prop_hands(key), {"-1"})
+                for tier in (1, 2, 3):
+                    m = heromesh.model(key, tier)
+                    self.assertGreater(len(m.faces[False]), len(m.faces[True]))
+                    self.assertEqual(m.held_hands, {"-1"})
+                for frame in (12, ca.WALK_BASE, ca.PUNCH_BASE):
+                    self.assertTrue(heromesh.keeps_props(key, frame))
+                for frame in (13, ca.UMB_IDLE, actions.code(actions.STAND, "phone", 8)):
+                    self.assertFalse(heromesh.keeps_props(key, frame))
+                for mode in (actions.STAND, actions.WALK):
+                    for step in (0, 8, 16, 23):
+                        frame = actions.code(mode, MOTIONS[key].name, step)
+                        self.assertEqual(actions.decode(frame), (mode, MOTIONS[key].name, step))
+                        self.assertTrue(heromesh.keeps_props(key, frame))
+
+    def test_every_clip_in_motion(self):
+        for key in ROLES:
+            arch = v.PED_IDS.index(key)
+            for name, modes, _, _ in action_sets.actions_of(key):
+                for mode in modes:
+                    code = actions.WALK if mode == "w" else actions.STAND
+                    frame = actions.code(code, name, 20)
+                    self.assertEqual(actions.decode(frame), (code, name, 20))
+                    arrays, _ = _job(("ped", arch, 2, frame, 3, 2))
+                    self.assertTrue(all(np.isfinite(a).all() for a in arrays), (key, name, mode))
 
     def test_animation(self):
         self.assertLessEqual(len(actions.NAMES) * 64, actions.SPAN)

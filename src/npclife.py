@@ -14,6 +14,9 @@ import convo_lines
 import vehicles
 from street_cast import ROLES
 from street_dialogue import STORIES
+from street_details import DETAILS
+from street_motion import MOTIONS
+from street_wit import VOICES
 
 # -------------------------------------------------------------------------------------- archetype -> life role
 _ROLE_KEYWORDS = (
@@ -583,20 +586,40 @@ def build_profile_and_tasks(pid, arch, x, y, index):
 
     # The first two entries seed earlier activities. Start today's agenda
     # with a time-gated personal routine before regular neighbourhood errands.
+    follow_ups = {}
     if arch_id in ROLES:
         spec, story = ROLES[arch_id], STORIES[arch_id]
         h = spec.hour
-        routine = (
-            (story.prepare, ("inspect", "watch"), (max(0, h - 3), h - 1), "directions"),
-            (story.task, (spec.gesture, "nod"), (h, min(23, h + 3)), "help"),
-            (story.finish, ("phone", spec.gesture), ((h + 4) % 24, (h + 7) % 24), "explain"),
-        )
-        tasks[2:2] = [_make_task(spec.domain, (verb, story.aside.rstrip(".!"), clips, hours,
-                       spec.domain == "sight", help_kind, _ADULT), 0)
-                      for verb, clips, hours, help_kind in routine]
+        detail, move = DETAILS[arch_id], MOTIONS[arch_id]
+        first, second, last = move.moves.split()[:3]
+
+        def personal(dom, verb, line, clips, window, help_kind="explain"):
+            return _make_task(dom, (verb, line.rstrip(".!?"), clips, window,
+                              dom in ("sight", "play"), help_kind, _ADULT), 0)
+
+        routine = [
+            personal(spec.domain, story.prepare, detail.gripe, (first, move.name),
+                     (h - 3, h - 1), "directions"),
+            personal(spec.domain, story.task, story.problem, (spec.gesture, second),
+                     (h, h + 3), "help"),
+            personal(spec.domain, story.finish, story.aside, (last, spec.gesture),
+                     ((h + 4) % 24, (h + 7) % 24)),
+            personal(spec.domain, detail.extra, detail.joke, (move.name, first),
+                     ((h - 5) % 24, (h - 4) % 24)),
+        ]
+        tasks[2:2] = routine
+        # Both outcomes are anchored at generation time, but only the one
+        # selected in conversation enters the active queue.
+        follow_ups = {
+            "help": personal(spec.domain, detail.follow_up, story.response,
+                             (move.name, "thumbs"), (0, 24)),
+            "alternative": personal(detail.destination, detail.detour, detail.reply,
+                                    (second, move.name, "wave"), (0, 24)),
+        }
 
     profile = {
         "arch_id": arch_id,
+        "follow_ups": follow_ups,
         "pid": pid,
         "role": role,
         "is_kid": role == "kid",
@@ -648,7 +671,7 @@ class NpcState:
             t = self.tasks[(self.idx + offset) % n]
             if not _hour_ok(hour, t.hours):
                 continue
-            if raining and t.outdoor and rng.random() < 0.72:
+            if raining and t.outdoor and not (self.helped and offset == 0) and rng.random() < 0.72:
                 continue
             self.idx = (self.idx + offset + 1) % n
             best = t
@@ -691,6 +714,9 @@ class LifeConvo:
         self.fight = False
         self.wrapped = None
         key = state.profile.get("arch_id")
+        self.reflect = False
+        self.jokes = []
+        self.voice = VOICES.get(key)
         self.story = STORIES[key] if key in ROLES and state.current.actions[0] == ROLES[key].gesture else None
         self.list_cursor = 0
         self.handoff_to_convo = False
@@ -710,6 +736,10 @@ class LifeConvo:
         st = self.state
         t = st.current
         prof = st.profile
+        if self.story and st.helped:
+            return self.voice.thanks
+        if self.voice and getattr(self.ped, "bumps", 0) > 0:
+            return self.voice.boundary
         if self.story and not st.helped and t.help_kind == "help":
             return f"{self.story.problem} Треба {t.summary}. Ќе ми помогнеш?"
         if st.phase == "bench_sit":
@@ -724,7 +754,17 @@ class LifeConvo:
             return f"Абе пријателе, баш тргнав {t.summary}, па ми треба мала помош или совет: {t.detail}."
         return f"Здраво! Од {prof['home']} сум, баш одам {t.summary}. {t.detail.capitalize()}."
 
+    def _next_joke(self):
+        if not self.jokes:
+            self.jokes = list(self.voice.jokes)
+            self.rng.shuffle(self.jokes)
+        return self.jokes.pop()
+
     def _choices(self):
+        if self.reflect:
+            return [("Ај кажи нешто смешно.", "joke"),
+                    ("А тебе што ти се случи денес?", "confide"),
+                    ("Може само малку да помолчиме?", "quiet")]
         st = self.state
         t = st.current
         out = [("Кажи ми како ти врви денот", "day")]
@@ -732,7 +772,12 @@ class LifeConvo:
             out.append((f"Покажи правец до {t.target_name[:28]}", "directions"))
         elif t.help_kind == "help" and not st.helped:
             out.append((self.story.offer if self.story else "Понуди помош со обврската", "help"))
-        out.append(("Што друго имаш на листата денес?", "more_tasks"))
+        if self.story and not st.helped:
+            out.append((DETAILS[st.profile["arch_id"]].suggestion, "alternative"))
+        else:
+            out.append(("Што друго имаш на листата денес?", "more_tasks"))
+        if self.voice and len(out) < 3:
+            out.append(("Денес баш не ми е денот.", "listen"))
         out.append(("Ај да си помуабетиме за друго", "convo"))
         return out
 
@@ -786,20 +831,48 @@ class LifeConvo:
             prev = st.done[-1].summary if st.done else "да се разбудам и да тргнам од дома"
             nxt = st.upcoming(1)[0].summary if st.tasks else "да се вратам дома"
             car_note = f" Инаку кога имам подалеку, го палам {prof['car_label']}." if prof["owns_car"] else " Денес сум пешки и со ЈСП."
-            self.text = f"Претходно бев {prev}. Сега сум {t.summary}, а после планирам {nxt}.{car_note}"
+            if self.voice:
+                if self.story and st.helped:
+                    lead = self.voice.thanks
+                elif self.turn == 1:
+                    lead = self.voice.embarrassment
+                else:
+                    lead = self._next_joke()
+                self.text = f"{lead} Сега треба {t.summary}. После планирам {nxt}."
+            else:
+                self.text = f"Претходно бев {prev}. Сега сум {t.summary}, а после планирам {nxt}.{car_note}"
+        elif act == "listen":
+            self.reflect = True
+            self.mood = min(6, self.mood + 1)
+            self.text = self.voice.empathy
+        elif act in ("joke", "confide", "quiet"):
+            self.reflect = False
+            if act == "joke":
+                self.text = self._next_joke()
+            elif act == "confide":
+                self.text = self.voice.embarrassment
+            else:
+                self.text = "Може. Тука сум, не мора ништо да ми објаснуваш."
         elif act == "directions":
             st.helped = True
             self.mood = min(6, self.mood + 2)
             cash = self.rng.choice((0, 50, 80, 100)) if not prof["is_kid"] else 0
             bonus = f" Еве ти {cash} денари за кафе, фала многу!" if cash else " Фала ти многу, да не беше ти ќе вртев во круг!"
             self.text = f"Аха, супер! Сега точно знам каде е {t.target_name}.{bonus}"
-        elif act == "help":
+        elif act in ("help", "alternative"):
             st.helped = True
             self.mood = min(6, self.mood + 2)
             cash = self.rng.choice((0, 60, 100, 150)) if not prof["is_kid"] else 0
             bonus = f" Повели {cash} денари од мене, ми спаси време!" if cash else " Фала ти од срце, баш ми олесна!"
             if self.story:
-                self.text = self.story.response + bonus
+                next_task = prof["follow_ups"][act]
+                # Prioritize the chosen route even if this conversation happened
+                # outdoors in rain. A return visit must not duplicate the task.
+                st.tasks[:] = [t for t in st.tasks if t not in prof["follow_ups"].values()]
+                st.idx = min(st.idx, len(st.tasks))
+                st.tasks.insert(st.idx, next_task)
+                reply = self.story.response if act == "help" else DETAILS[prof["arch_id"]].reply
+                self.text = f"{reply} Сега одам {next_task.summary}.{bonus}"
                 if st.phase == "poi_act":
                     st.timer = min(st.timer, 1.0)
             else:
@@ -871,6 +944,9 @@ class NpcLife:
         if st.phase == "bench_sit":
             return f"Добро ми дојде клупава… {t.detail}."
         if st.phase == "poi_act":
+            key = st.profile.get("arch_id")
+            if key in DETAILS and t.actions[0] == ROLES[key].gesture:
+                return STORIES[key].quote if not st.helped else DETAILS[key].punchline
             return f"Уште малку тука кај {t.target_name}, па одам понатаму."
         if st.phase == "bus_take":
             return f"Кај е автобусов… треба да стигнам {t.target_name}."

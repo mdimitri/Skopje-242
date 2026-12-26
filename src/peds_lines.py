@@ -215,18 +215,19 @@ WORK_LINES = {
 
 
 from street_dialogue import STORIES
+from street_details import DETAILS
 
 for key, story in STORIES.items():
     REACTION_TOPICS[key] = story.topic
     TOPICS[key] = [line[:1].lower() + line[1:] for line in (
-        story.quote, story.aside, story.problem, f"Денес треба {story.task}.",
+        story.quote, story.aside, story.problem, DETAILS[key].joke, DETAILS[key].punchline, f"Денес треба {story.task}.",
         f"Прво морам {story.prepare}.", f"Само уште {story.finish} и дома!",
         f"Успеав {story.prepare}, сега треба {story.task}.",
         f"Ми остана {story.finish}. Ќе стигнам ли?",
         f"Имам време {story.task} пред да се стемни?" if key not in ("Kockarka", "Preprodavachka")
         else f"Вечер планирам {story.task}.",
         f"Утре пак треба {story.prepare}.")]
-    TYPE_HIT[key] = [story.hit]
+    TYPE_HIT[key] = [story.hit, DETAILS[key].warning]
 
 
 def idle(arch):

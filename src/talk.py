@@ -124,6 +124,10 @@ def pool(lines, lang):
 # name | ped type it looks like | what they say (in character)
 _P = TXT("talk.0218")
 
+from street_details import DETAILS
+from street_wit import VOICES
+from street_dialogue import STORIES
+
 PERSONAS = []
 for row in _P.strip().split("\n"):
     f = row.split("|")
@@ -198,6 +202,14 @@ STEREO = {   # light jokes about professions / types, not about ethnic groups
     "Influenser": [TXT("talk.0378"), TXT("talk.0379")],
     "Taxi": [TXT("talk.0380"), TXT("talk.0381")],
 }
+_BASE_PERSONAS = len(PERSONAS)
+for key, d in DETAILS.items():
+    story = STORIES[key]
+    voice = VOICES[key]
+    PERSONAS.append((d.nickname, key, [story.quote, story.aside, story.problem, d.gripe,
+                                       voice.embarrassment, *voice.jokes]))
+    STEREO[key] = list(voice.jokes)
+
 JOKES = [
     TXT("talk.0382"),
     TXT("talk.0383"), TXT("talk.0384"),
@@ -226,7 +238,7 @@ def persona_of(p, rng):
         import vehicles
         a = vehicles.PED_IDS[p.arch]
         fits = [i for i, q in enumerate(PERSONAS) if q[1] == a]
-        p.persona = rng.choice(fits) if fits and rng.random() < 0.8 else rng.randrange(len(PERSONAS))
+        p.persona = rng.choice(fits) if fits and (a in DETAILS or rng.random() < 0.8) else rng.randrange(_BASE_PERSONAS)
     return PERSONAS[p.persona]
 
 
@@ -289,6 +301,9 @@ def say(p, sim, rng=random):
     aggro = getattr(sim, "aggro", 1)
     a = vehicles.PED_IDS[p.arch]
     r = rng.random()
+    if a in VOICES and rng.random() < .16:
+        # Keep the more personal jokes audible even in a short encounter.
+        return wchoice(pool(STEREO[a], lang), rng)
     if rng.random() < 0.34:                                 # речник на скопски сленг: по стил на лик (bible_lines.py)
         t = bible_lines.idle(a, lang, rng) if rng.random() < 0.6 else bible_lines.topic_line(a, rng)
         if t and allowed(t, lang):

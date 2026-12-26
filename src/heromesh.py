@@ -326,6 +326,12 @@ def is_fight(frame):
 
 def keeps_props(key, frame):
     """The model is drawn with its own things: at ease, or swinging one of them in a fight."""
+    # Stow street tools during unrelated actions (e.g. answering a call
+    # with a rolling pin). Leave them in the hand for both personal clips.
+    if key in SCALES:
+        act = actions.decode(frame)
+        if act is not None:
+            return act[1] in (actions.ROLES[key].gesture, actions.MOTIONS[key].name)
     return is_free(frame) or is_fight(frame) and bool(prop_hands(key))
 
 
@@ -543,7 +549,19 @@ def _gesture(g, W, key, frame):
         rest = g.fist(W, side)
         at = rest + (goal - rest) * strength
         at[2] += math.sin(math.pi * strength) * .12 * (goal[1] > rest[1])     # lift in front of the body, not through it
-        g.arm(W, side, at, (.8 * sx, -1., -.25))
+        # A long tool must not inherit the full forearm swing. Keep the
+        # avatar grip upright while reaching, with the wrist on the arm.
+        if key in SCALES and side == main and keeps_props(key, frame):
+            grip = W['hand'+side][0]
+            if key == 'Muzicharka':
+                grip = _rot(0, 0, 58 * strength) @ grip
+            wrist = at - grip @ (FISTS[side] * g.hand)
+            elbow, end = g._bend(shoulder, wrist, g.upper, g.lower, np.array((sx, -1., -.25)))
+            W['arm'+side] = _limb(elbow - shoulder), shoulder
+            W['fore'+side] = _limb(end - elbow), elbow
+            W['hand'+side] = grip, end
+        else:
+            g.arm(W, side, at, (.8 * sx, -1., -.25))
 
 
 @lru_cache(maxsize=None)

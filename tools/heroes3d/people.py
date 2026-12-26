@@ -433,6 +433,10 @@ class Person:
             for q in Q: in_hand(q, s.sk, g, s.HL, out, None if how == 'hang' else R @ np.eye(3))
             s.props.setdefault(prop + k, Q)
     # props stand upright around the closed fist (hang: y down from a hand at the side, handle along z)
+    def prop_street(s, key):
+        from street_props import pieces
+        return pieces(s, key, cube, lathe, tube)
+
     def prop_phone(s): return [cube((0, .035, 0), (.024, .050, .005), 'Phone')]
     def prop_selfie(s): return [tube([(0, -.06, 0, .008), (0, .06, 0, .008), (0, .26, .06, .005)], 6, 'Black', None, up=(1, 0, 0)), cube((0, .30, .07), (.052, .028, .005), 'Phone')]
     def prop_cup(s, mat='White', lid_='Black'): return [lathe([(-.05, .019), (.05, .027)], 9, mat, None), lathe([(.05, .029), (.066, .026)], 9, lid_, None)]

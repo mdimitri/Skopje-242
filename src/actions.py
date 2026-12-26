@@ -9,7 +9,7 @@ Walking: 0..15 start, 16..31 loop, 32..47 end, the legs always in the step of th
 import math
 import random
 
-ACT_BASE, SPAN = 1000, 8000
+ACT_BASE, SPAN = 1000, 9600
 STAND, WALK, RIDE = 0, 1, 2
 UMB_FIGHT = 40000                # 40000..40003: swinging the open umbrella
 UMB_SHAKE = 40100                # + pose*16 + legs (0..7 a stride's steps, 8 standing): shaking the rain off it
@@ -170,7 +170,18 @@ for role in ROLES.values():
     a, b = role.start, role.end
     CLIPS[role.gesture] = clip(F(*a[:3]), F(*b[:3]), h=(*a[3:], 0), h2=(*b[3:], 0),
                                t=(0, a[4] / 3, 0), t2=(0, b[4] / 3, 0))
+from street_motion import MOTIONS
+for move in MOTIONS.values():
+    a, b = move.start, move.end
+    CLIPS[move.name] = clip(F(*a), F(*b), F(*move.support), F(*move.release),
+                            h=(-50*a[1], -35*a[0], 0), h2=(-50*b[1], -35*b[0], 0),
+                            t=(0, 24*a[0], 0), t2=(0, 24*b[0], 0))
+# Hold the neck steady and move the free hand over the sound hole.
+CLIPS["strum"] = clip(F(-.06, -.06, -.17), F(-.07, -.04, -.17),
+                      F(.01, -.09, -.04), F(.02, -.27, -.04),
+                      h=(10, -5, 0), h2=(16, 5, 0), t2=(0, 3, 0))
 NAMES = list(CLIPS)
+assert len(NAMES) * 64 <= SPAN and ACT_BASE + 3 * SPAN <= UMB_FIGHT
 RIDE_OK = {'wave', 'point', 'pointup', 'phone', 'screen', 'selfie', 'drink', 'eat', 'smoke', 'scratch', 'wipe', 'facepalm', 'fist',
            'thumbs', 'salute', 'kiss', 'call', 'cheer', 'look', 'shrug', 'watch', 'glasses', 'hair', 'peer', 'show', 'raise', 'heart'}
 
