@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import math
 import os
+import time
 
 import gl3d
 import surfacepack
@@ -22,10 +23,29 @@ def select(bounds, eye, previous, scale=1.):
     return tuple(levels)
 
 
+SWEEP_SECONDS = .65
+
+
+def sweep(bounds, eye, closer, width, vertical=1.):
+    """Sweep the changed bounds near-to-far on upgrade, far-to-near on downgrade."""
+    near, far = math.inf, 0.
+    for lo, hi in bounds:
+        near = min(near, math.dist(eye, [min(b, max(a, p)) for a,b,p in zip(lo,hi,eye)]))
+        far = max(far, math.hypot(*(max(abs(a-p),abs(b-p)) for a,b,p in zip(lo,hi,eye))))
+    return eye, near-width*.5, far+width*.5, width, vertical, closer
+
+
+def sweep_band(params, progress):
+    eye, start, end, width, vertical, closer = params
+    t = min(1., max(0., progress))
+    return (eye, start+(end-start)*(t if closer else 1.-t), width, vertical), (1. if closer else -1.)
+
+
 class BuildingStream:
     def __init__(self):
         self.bounds = {}
         self.current = {}
+        self.fades = {}
         self.preparing = {}
         self.pending = None
         self.upload = None
@@ -40,7 +60,13 @@ class BuildingStream:
         focal = min(height,1080)*.5/math.tan(math.radians(cam.fovy)*.5) if cam.projection==0 else 935.
         self.scale = min(1.7,max(.65,focal/935.))
 
+    def end_fade(self, key):
+        fade = self.fades.pop(key, None)
+        if fade:
+            gl3d.free_model(fade[1])
+
     def forget(self, key):
+        self.end_fade(key)
         self.current.pop(key, None)
         self.bounds.pop(key, None)
         if self.pending and self.pending[0] == key:
@@ -103,9 +129,15 @@ class BuildingStream:
                     surfacepack.bind(model)
                     old = st.meshes[key][0][17]
                     st.meshes[key][0][17] = model
-                    self.current[key] = levels
                     st.shadow_revision += 1
-                    gl3d.free_model(old)
+                    previous = self.current.get(key, ()) or (0,)*len(levels)
+                    changed = [box for box,a,b in zip(self.bounds[key],previous,levels) if a != b]
+                    if changed and gl3d.building_detail():
+                        params = sweep(changed, self.eye, sum(levels) < sum(previous), 14.)
+                        self.fades[key] = time.perf_counter(), old, params
+                    else:
+                        gl3d.free_model(old)
+                    self.current[key] = levels
             elif self.upload:
                 self.upload.cancel()
                 self.upload = None
@@ -114,7 +146,7 @@ class BuildingStream:
         if st.frame % 4:
             return
         for key in wanted:
-            if key not in st.meshes or key in st._part or 17 not in st.meshes[key][0]:
+            if key in self.fades or key not in st.meshes or key in st._part or 17 not in st.meshes[key][0]:
                 continue
             ch = st.world.chunks[key]
             off, count = ch["m"][17]

@@ -382,7 +382,6 @@ class Renderer:
         self.max_cars = OrderedDict()             # (kind, colour) -> (body, front wheel, rear axles) of the car the player drives
         self._driven = self._boarding = None      # id of that car, and the one the player is getting into
         self._body_level = {}                     # id(body) -> detail level its own (dented) model was asked for
-        self._car_tier = {}                       # id(car) -> 0 full car, 1 car_highs, 2 car_lods: last frame's choice
 
     # ---------------------------------------------------------------- camera
     def camera(self, cx, cz, ppm, sw, sh, cy=0.0):
@@ -1018,8 +1017,8 @@ class Renderer:
         return m
 
     # Below this projected length, ordinary cars use a single mesh with straight wheels.
-    LOD_PX = (130. if os.path.isdir(carsketch.DIR) else 196.) if carmesh.ultra() else 245.
-    HIGH_PX = LOD_PX * 0.45               # and below this one the "medium" mesh takes over from the "high" one
+    LOD_PX = (90. if os.path.isdir(carsketch.DIR) else 135.) if carmesh.ultra() else 168.
+    HIGH_PX = LOD_PX * 0.40               # and below this one the "medium" mesh takes over from the "high" one
 
     def car_lod(self, kind, color, high=False):
         key = (kind, color)
@@ -1453,6 +1452,7 @@ class Renderer:
                 decals, detail = [], []
                 by_mat = {}
                 transitions = []
+                buildings = st.building_stream.fades if st.building_stream else {}
                 gl_ = _gl()
                 has_po = "polyoffset" in gl_
                 ident = getattr(self, "_ident", None)
@@ -1472,6 +1472,8 @@ class Renderer:
                             continue
                         if mat == 6:
                             decals.append(m)
+                        elif mat == 17 and key in buildings and has_po:
+                            detail.append((m, buildings[key]))
                         elif mat in DETAIL_MATS and has_po:
                             detail.append(m)
                         else:
@@ -1502,25 +1504,33 @@ class Renderer:
                                 draw_mesh(m.meshes[0], m.materials[0], ident)
                             else:
                                 draw_model(m, ZERO, 1.0, WHITE)
-                if transitions:
+                if transitions or buildings:
+                    from renderer_v2.streaming import sweep_band, SWEEP_SECONDS
                     now = time.perf_counter()
-                    for (start, previous), current in transitions:
-                        blend = min(1., max(.0001, (now-start)/bake.TREE_BLEND))
-                        gl3d.tree_fade(-blend)
+
+                    def draw_level(model, band, side):
+                        gl3d.lod_band(model, band, side)
+                        draw_mesh(model.meshes[0], model.materials[0], ident)
+                        gl3d.lod_band(model)
+
+                    for (start, previous, params), current in transitions:
+                        band, side = sweep_band(params, (now-start)/bake.TREE_BLEND)
                         for m in previous:
-                            draw_mesh(m.meshes[0], m.materials[0], ident)
-                        gl3d.tree_fade(blend)
+                            draw_level(m, band, -side)
                         for mat in (20, 21):
                             if mat in current:
-                                m = current[mat]
-                                draw_mesh(m.meshes[0], m.materials[0], ident)
-                    gl3d.tree_fade(0.)
+                                draw_level(current[mat], band, side)
                 if detail and not mirror:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
                     gl_["polyoffset"](-1.0, -2.0)
                     for m in detail:
-                        if m.meshCount == 1:
+                        if isinstance(m, tuple):
+                            incoming, (start, old, params) = m
+                            band, side = sweep_band(params, (now-start)/SWEEP_SECONDS)
+                            draw_level(old, band, -side)
+                            draw_level(incoming, band, side)
+                        elif m.meshCount == 1:
                             draw_mesh(m.meshes[0], m.materials[0], ident)
                         else:
                             draw_model(m, ZERO, 1.0, WHITE)
@@ -2674,7 +2684,16 @@ class Renderer:
 
         def wheel(model, transform, tint):
             # Keep the instanced path for sub-pixel wheel motion in the distance.
-            if track_wheels and tint == WHITE and model.meshCount == 1:
+            if band:
+                gl3d.lod_band(model, band)
+                try:
+                    if getattr(self, "motion", None):
+                        self._moving_part(model, transform, tint, ("wheel", ckey, axle, sd))
+                    else:
+                        draw_mesh(model.meshes[0], model.materials[0], transform)
+                finally:
+                    gl3d.lod_band(model)
+            elif track_wheels and tint == WHITE and model.meshCount == 1:
                 self._moving_part(model,transform,tint,("wheel",ckey,axle,sd))
             else:
                 wheels.add(model,transform,tint)
@@ -2690,15 +2709,12 @@ class Renderer:
         if has_fr:
             fpx, fpy, fpz = fr.p
             lod_fpx = fr.lod_fpx
-            lod_px2, high_px2 = self.LOD_PX * self.LOD_PX, self.HIGH_PX * self.HIGH_PX
+            near_scale, far_scale = lod_fpx / self.LOD_PX, lod_fpx / self.HIGH_PX
         batch = None
         if has_fr and not is_mirror and getattr(self, "motion", None) and gl3d._gloss.get("batch", -1) >= 0:
             from renderer_v2.traffic_batch import TrafficBatch, paint
             batch = TrafficBatch(self.motion)
         car_lods_get, car_highs_get = self.car_lods.get, self.car_highs.get
-        last_tier, this_tier = self._car_tier, {}
-        if not is_mirror:
-            self._car_tier = this_tier
         susp_car = sim.car if sim.mode == "car" and sim.car is not None and getattr(sim.car, "susp", None) is not None else None
         susp_key = id(susp_car) if susp_car is not None else 0
         susp_obj = susp_car.susp if susp_car is not None else None
@@ -2706,21 +2722,31 @@ class Renderer:
         for x, z, h, m, tint, gy, pitch, roll, kind, ang, col, ckey, cspd, empty in cars:
             # Select the distance tier before queuing a paint variant for traffic.
             distant = False
+            band = coarse = None
             if col is not None and has_fr and kind != artic_bus and kind not in skip_lod and ckey != susp_key:
-                lh = dims[kind][0] * lod_fpx
-                d2 = (x - fpx) ** 2 + (gy - fpy) ** 2 + (z - fpz) ** 2
-                lh *= lh
-                # A car changes down a tenth past the size where it changes up: no flicker while it stays at the boundary.
-                last = last_tier.get(ckey, 0)
-                near = 1.0 if last > 0 else 0.81
-                far = 1.0 if last > 1 else 0.81
-                tier = 2 if is_mirror else 0 if lh >= near * lod_px2 * d2 else 1 if lh >= far * high_px2 * d2 else 2
-                this_tier[ckey] = tier
+                length = dims[kind][0]
+                distance = math.dist(fr.p, (x, gy, z))
+                near, far = length * near_scale, length * far_scale
+                # Allow room for the entire vehicle plus the feather at either end.
+                margin = length * 1.4
+                tier = 2 if is_mirror or distance > far + margin else int(distance > near + margin)
+                if tier < 2 and tint == WHITE and col >= 0:
+                    radius = far if tier else near
+                    if abs(distance-radius) <= margin:
+                        distinct = carmesh.differs(vehicles.IDS[kind], "high", "medium")
+                        if not tier or distinct:
+                            high_next = not tier and distinct
+                            lookup = car_highs_get if high_next else car_lods_get
+                            coarse = lookup((kind, col)) or lookup((kind, 0))
+                            if coarse is None:
+                                coarse = self.car_lod(kind, 0, high_next)
+                            if coarse is not None:
+                                band = (fr.p, radius, margin, 1.)
                 if tier:
                     high = tier == 1 and carmesh.differs(vehicles.IDS[kind], "high", "medium")
                     lods_get = car_highs_get if high else car_lods_get
                     # Beyond plate-reading range use the resident default shape.
-                    if (batch and col >= 0 and tint == WHITE and ckey not in indicators
+                    if (batch and not band and col >= 0 and tint == WHITE and ckey not in indicators
                             and (x-fpx)**2 + (z-fpz)**2 > 30**2):
                         shared = lods_get((kind, 0)) or car_lods_get((kind, 0))
                         style = paint(kind, col, empty)
@@ -2781,6 +2807,25 @@ class Renderer:
                     front, tail = gl3d.indicator_mounts(kind)
                     self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
                     self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
+            if band and (m is coarse or m.meshCount != 1 or coarse.meshCount != 1):
+                band = None
+            if band:
+                paint_override = gl3d.pending_paint(coarse, kind, col) if col and coarse is not lookup((kind, col)) else None
+                spec = coarse.materials[0].maps[rl.MATERIAL_MAP_SPECULAR].color
+                old_alpha = spec.a
+                if empty:
+                    spec.a = 0
+                gl3d.lod_band(coarse, band, -1.)
+                try:
+                    if getattr(self, "motion", None):
+                        self.motion.draw(coarse.meshes[0], coarse.materials[0], M, ("lod", ckey), (kind, tier, empty))
+                    else:
+                        draw_mesh(coarse.meshes[0], coarse.materials[0], M)
+                finally:
+                    gl3d.lod_band(coarse)
+                    spec.a = old_alpha
+                    if paint_override is not None:
+                        gl3d.clear_pending_paint(paint_override)
             # Until the colour-specific mesh is uploaded, the resident body
             # still needs the assigned paint, including on indicator frames.
             pending = None
@@ -2798,6 +2843,8 @@ class Renderer:
                 if c2 is not None:
                     gl3d.set_cham_color2(c2)
                     cham2_on = True
+            if band:
+                gl3d.lod_band(m, band)
             try:
                 if m.meshCount == 1 and tint == WHITE:
                     if not is_mirror and getattr(self, "motion", None) is not None:
@@ -2814,6 +2861,8 @@ class Renderer:
                     if not is_mirror and getattr(self, "motion", None) is not None:
                         self.motion.begin_pass()
             finally:
+                if band:
+                    gl3d.lod_band(m)
                 if cham2_on:
                     gl3d.set_cham_color2(None)
                 if empty:

@@ -139,9 +139,12 @@ def trees():
     for v in range(treegen.BUSH_VARIANTS):
         for level in range(1,5):
             solid, cards = treegen.tree_mesh("bush", level, v)
-            assert not len(solid[0])
-            assert len(cards[0]) == (level+2)*6
-            assert np.allclose(cards[1][5], treegen.far_uv(*treegen.silhouette("bush", v)[2:]))
+            # Shrubs switch from flat fronds to folded fronds with solid stems.
+            assert bool(len(solid[0])) == (level >= 3)
+            assert len(cards[0]) == (18, 24, 144, 384)[level-1]
+            leaf = treegen.BUSH_SPECIES[v][3]
+            rows_uv = np.floor(cards[1][:,1] * treegen.ATLAS_ROWS)
+            assert np.all(rows_uv == treegen.LEAF_KINDS.index(leaf))
     rows = [(17.25,-43.1,3.,0,4.), (-300.,14.,1.,treegen.BUSH_KIND,-2.), (12.,27.,4.,1,2.,True)]
     old = bake.kernels
     try:

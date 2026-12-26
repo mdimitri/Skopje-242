@@ -3001,6 +3001,33 @@ uniform vec3 SUNCOL, wetView, wetSkyH;
 uniform vec4 wetInfo;
 """ + renderer_v2.shader("shadows.glsl") + renderer_v2.shader("reflection.glsl") + renderer_v2.shader("actor.glsl"))
 
+# Opposite signs select complementary pixels without alpha blending or depth sorting.
+_LOD_FS = """
+uniform vec4 lodBand[2]; // eye + radius, signed inverse feather width + vertical scale
+void lodClip(vec3 p){
+  if(lodBand[1].x == 0.) return;
+  vec3 delta = p - lodBand[0].xyz;
+  delta.y *= lodBand[1].y;
+  float t = (lodBand[0].w - length(delta)) * abs(lodBand[1].x);
+  float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+  if ((lodBand[1].x > 0.) == (grain >= smoothstep(-.5,.5,t))) discard;
+}
+"""
+_lod_locations = {}
+
+
+def lod_band(model, band=None, side=1.):
+    sh = model.materials[0].shader
+    if sh.id not in _lod_locations:
+        _lod_locations[sh.id] = rl.get_shader_location(sh, "lodBand[0]")
+    values = rl.ffi.new("float[8]")
+    if band:
+        eye, radius, width, vertical = band
+        values[0], values[1], values[2], values[3] = *eye, radius
+        values[4], values[5] = side / width, vertical
+    rl.set_shader_value_v(sh, _lod_locations[sh.id], values, rl.SHADER_UNIFORM_VEC4, 2)
+
+
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
 uniform sampler2D texture0;
@@ -3107,7 +3134,7 @@ def _object_fs():
     """OBJECT_FS plus the headlight spots (cars and people catch the beams of other vehicles: gl3d.spotLight)."""
     from renderer_v2.motion import outputs
     chunk = BUMP_FN[BUMP_FN.index("uniform vec3 lampTint;"):BUMP_FN.index("// Real street-lamp light")]
-    fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + "void main(){", 1)
+    fs = OBJECT_FS.replace("void main(){", _DYNAMIC_LIGHT + chunk + _LOD_FS + "void main(){", 1)
     fs = outputs(fs).replace("#version 330", "#version 330\n#define SK242_V2\nin vec3 smoothDirection;", 1)
     fs = fs.replace("vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));", "vec3 n = surfaceDir;")
     fs = fs.replace("  float role =", """  vec3 surfaceDir=normalize(cross(dFdx(wp),dFdy(wp)));
@@ -3123,6 +3150,7 @@ def _object_fs():
     if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wp,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.55:.85));
   }
   if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, surfaceDir); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
+  lodClip(wp);
 """ + fs[k:]
     return fs
 
@@ -3224,7 +3252,7 @@ uniform vec4 gloss;              // x = reflection strength, y = light-source st
 uniform vec3 skyZ; uniform vec3 skyH; uniform vec3 grnd; uniform vec3 lightC; uniform vec3 lightD;
 uniform vec4 chamColor2;         // xyz = custom 2nd chameleon color (sRGB 0..1), w > 0.5 = active
 out vec4 finalColor;
-""" + surfacepack.SHADER + VEHICLE_WEAR + "#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + """
+""" + surfacepack.SHADER + VEHICLE_WEAR + "#define SK242_V2\n" + renderer_v2.shader("surface.glsl") + _DYNAMIC_LIGHT + _LOD_FS + """
 float cloudNoise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -3324,6 +3352,7 @@ void main(){
     wearRough = w.a;
   }
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
+  lodClip(wp);
   bool smoothed = dot(smoothN, smoothN) > 0.25;
   if (smoothed) N = dot(smoothN, N) < 0.0 ? -normalize(smoothN) : normalize(smoothN);    // same side as the facet
   if (generatedSurfaces == 2 && mat < 1.5){
@@ -5471,7 +5500,7 @@ in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform vec4 colDiffuse; uniform vec4 colSpecular;
 out vec4 finalColor;
 """ + BUMP_FN + surfacepack.SHADER
-BUILD_FS = _BUILD_HEADER + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
+BUILD_FS = _BUILD_HEADER + _LOD_FS + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
 _bld = None
 
 
@@ -5549,7 +5578,7 @@ bool edgeOnTree(vec2 uv, vec3 normal, vec3 eye){
 """.replace("CAPTURE_V", str(treegen.capture_uv(0, 0)[1]))
 
 
-TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + tree_view_glsl() + """uniform float cut;       // leaves higher than this (model space) are gone: a tree shedding from the top down
+TREE_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + tree_view_glsl() + _LOD_FS + """uniform float cut;       // leaves higher than this (model space) are gone: a tree shedding from the top down
 flat in float leafCard;
 uniform float treeFade;
 in float localHeight;
@@ -5615,6 +5644,7 @@ void main(){
     }
     c = nightGreen(c, foliage ? 1.0 : 0.0);
   }
+  lodClip(wp);
   if (treeFade != 0.0){
     float grain = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
     if ((treeFade > 0.) == (grain >= abs(treeFade))) discard;

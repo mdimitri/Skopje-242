@@ -87,7 +87,14 @@ perspective focal length relative to 935 pixels (1080 height ceiling,
 factor clamped to 0.65–1.7). Cross 8 m beyond each
 threshold to reduce detail and 4 m inside to restore it. Selection starts
 before upload when the camera is available. One worker prepares replacements
-while the old model stays visible. `SK242_BUILDING_TIER` pins a diagnostic tier.
+while the old model stays visible. After upload, keep the previous material 17
+for 0.65 s. Sweep a 14 m feather across the changed bounds from the camera
+position at publication, nearest first on upgrade and farthest first on
+downgrade. The shared `gl3d.lod_band` mask also sweeps the existing tree
+transition horizontally from the avatar. Both draws write opaque depth on
+complementary pixels. `bake.Streamer.update` retires the outgoing models.
+Run `tools/test_renderer_v2.py` for shader and pixel coverage checks.
+`SK242_BUILDING_TIER` pins a diagnostic tier.
 `tools/v2/cook.py` can prebuild corner lookups. `renderer_v2/pages.py` also
 builds missing lookups from installed sources (`closest_budget` cooks only the requested
 level). With an uncooked source the

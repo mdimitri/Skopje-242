@@ -22,6 +22,47 @@ import cockpit
 import weather
 
 
+def check_lod_band():
+    """Both passes must partition the pixels, including at the feather and after reversal."""
+    from renderer_v2.streaming import sweep, sweep_band
+    fs = "#version 330\nout vec4 finalColor;\n" + gl3d._LOD_FS + """
+    void main(){ lodClip(vec3(gl_FragCoord.x,0.,0.)); finalColor=vec4(1.); }
+    """
+    shader = rl.load_shader_from_memory(rl.ffi.NULL, fs)
+    model = SimpleNamespace(materials=[SimpleNamespace(shader=shader)])
+    target = rl.load_render_texture(128, 32)
+
+    def mask(band, side):
+        gl3d.lod_band(model, band, side)
+        rl.begin_texture_mode(target)
+        rl.clear_background(rl.BLACK)
+        rl.begin_shader_mode(shader)
+        rl.draw_rectangle(0, 0, 128, 32, rl.WHITE)
+        rl.end_shader_mode()
+        rl.end_texture_mode()
+        img = rl.load_image_from_texture(target.texture)
+        pixels = np.frombuffer(rl.ffi.buffer(img.data, 128*32*4), np.uint8).reshape(32,128,4)
+        result = pixels[:,:,0] > 0
+        rl.unload_image(img)
+        return result
+
+    try:
+        box = ((0.,0.,0.), (128.,0.,0.))
+        for closer in (True, False):
+            params = sweep([box], (0.,0.,0.), closer, 32.)
+            assert not mask(*sweep_band(params, 0.)).any()
+            band, side = sweep_band(params, .5)
+            incoming = mask(band, side)
+            assert np.all(incoming != mask(band, -side))
+            assert incoming[:,:48].all() == closer and incoming[:,80:].all() != closer
+            assert .3 < incoming[:,63:65].mean() < .7
+            assert mask(*sweep_band(params, 1.)).all()
+        assert mask(None, 1.).all()
+    finally:
+        rl.unload_render_texture(target)
+        rl.unload_shader(shader)
+
+
 def check_history():
     """Red/blue hard cuts and resize must not leak the previous render target."""
     resolve = Resolve()
@@ -119,7 +160,10 @@ def main():
                 ("composite", present.Present._VS, present.DOF_COMP_FS)):
             sh = rl.load_shader_from_memory(vs, fs)
             assert sh.id not in (0, rl.rl_get_shader_id_default()), name
+            if name in ("building", "tree", "car", "object"):
+                assert rl.get_shader_location(sh, "lodBand[0]") >= 0, name
             rl.unload_shader(sh)
+        check_lod_band()
         check_history()
         Device().close()
         path = next((ROOT / "assets/buildings").glob("osm_1001530936*/*.glb"), None)

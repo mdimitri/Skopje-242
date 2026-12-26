@@ -3813,6 +3813,8 @@ def main():
     for upload in streamer.uploads.values():
         upload.cancel()
     if streamer.building_stream:
+        for key in list(streamer.building_stream.fades):
+            streamer.building_stream.end_fade(key)
         if streamer.building_stream.upload:
             streamer.building_stream.upload.cancel()
         streamer.building_stream.worker.shutdown(cancel_futures=True)

@@ -61,6 +61,7 @@ void main(){
     vec3 base=pow(clamp(color,0.0,1.0),vec3(2.2));
     float rain=wetInfo.x;
     float rough=mix(0.82,0.38,rain*(wall?0.25:1.0));
+    lodClip(wp);
     float shadow=sunShadow(wp,N);
     float daylight=clamp((shd.x-shadow)/0.92,0.0,1.0);
     vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),nb.y*0.5+0.5);

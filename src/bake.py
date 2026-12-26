@@ -980,7 +980,13 @@ class Streamer:
         self._end_tree_fade(key)
         if self.tree_lvl.get(key) != lvl and 21 in old and 21 in new:
             models = [old.pop(mat) for mat in (20, 21) if mat in old]
-            self.tree_fades[key] = time.perf_counter(), models
+            from renderer_v2.streaming import sweep
+            size = self.world.chunk
+            x, z = key[0]*size, key[1]*size
+            fx, fz = self.focus or (x, z)
+            box = ((x-10, 0., z-10), (x+size+10, 0., z+size+10))
+            params = sweep([box], (fx, 0., fz), lvl > self.tree_lvl.get(key, 0), 40., 0.)
+            self.tree_fades[key] = time.perf_counter(), models, params
 
     def _retree(self, key, lvl, deadline=None):
         """Swap only the tree meshes of a loaded chunk for another level of detail (the rest of the chunk stays)."""
@@ -1069,7 +1075,12 @@ class Streamer:
         """lite: keys loaded at low quality (no facade/road detail, no graffiti) until they leave the set, then reloaded in full."""
         self.frame += 1
         t0 = time.perf_counter()
-        for key, (start, _) in list(self.tree_fades.items()):
+        if self.building_stream and self.building_stream.fades:
+            from renderer_v2.streaming import SWEEP_SECONDS
+            for key, (start, _, _) in list(self.building_stream.fades.items()):
+                if t0-start >= SWEEP_SECONDS:
+                    self.building_stream.end_fade(key)
+        for key, (start, _, _) in list(self.tree_fades.items()):
             if t0-start >= TREE_BLEND:
                 self._end_tree_fade(key)
         n = 0
