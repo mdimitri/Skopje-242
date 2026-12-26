@@ -1,0 +1,223 @@
+# Sandbox progress and recovery ledger
+
+[Strategy](strategy.md) · [Word catalogue](../sandboxes/Skopje%20242%20-%20Sandbox%20Ideas.docx) · [Activity register](#activity-register) · [History](#change-history) · [Recovery](#recovery-procedure)
+
+**Next action** — Write the 01 ajvar brief and build a single turnable pepper alongside the smallest working entry and exit path. No new sandbox implementation or gameplay test is claimed by this planning baseline.
+
+## Starting point
+
+| Reference | What was verified | Boundary |
+|---|---|---|
+| Catalogue revision `78fdbb57`, Word blob `5af6aa3ffaf85eded2b7edca1eeb072d929d03eb` | 108 numbered headings including 11 within 07, plus 30 photography assignments | Heading numbers are permanent. Assignments are part of 21. |
+| Source snapshot `cdffa9b4` | [Wash](../src/carwash.py), [mowing](../src/mowing.py), [mission system](../missions/README.md) | Reuse candidates. No standalone catalogue completion inferred. |
+| Equipment revision `43530817` | [Tab wheel](../src/equipment.py), [Q guide](../src/gearbook.py), [tests](../tools/test_equipment.py) | Solo slows to 1/50 with soft focus. Multiplayer stays at normal speed. The guide grants no items. |
+
+Current status means evidence recorded here, not a claim that no related game code exists. The first six flagships are **01 → 24 → 19 → 06 → 18 → 29**. Later assignments are proposals. No release date is assumed.
+
+## Wave 0 and first build
+
+| Key | Work | State | Passing evidence required |
+|---|---|---|---|
+| F01 | Session and launch | Planned | Enter from city and isolated launcher. Leave from every stage, including load failure. |
+| F02 | Camera, cursor, input and sound | Planned | Restore free roam without a leaked click, keypress, camera or muted audio. |
+| F03 | Equipment and missions | Planned | Check wheel ownership, Q guide, quest items, no accidental grants and multiplayer exclusion. |
+| F04 | Discovery and streaming | Planned | Map and minimap agree. Distant, nearby and active transitions preserve the same site. |
+| F05 | Outcome and saves | Planned | Award once. Cancel, load an older slot and switch slots without duplicating an item. |
+| F06 | Art and diagnostics | Planned | Preview a tool, inspect a contact point, replay a seeded mistake and exercise missing content. |
+| F07 | Regression baseline | Planned | Record hardware, route, timing and memory. Verify wash, mowing, wheel and side quests. |
+| A01a | Pepper | Planned | Compare two turning patterns with equal heat. A new player can explain the scorch. |
+| A01b | Batch | Planned | Check the 90% peel boundary, wood delay, oil response and permanent damage. |
+| A01c | Jar | Planned | Rotate a two-line Cyrillic label, export and reload. Test missing preview and one-time use. |
+| A01d | City | Planned | Discover by smoke, hear contextual dialogue, gift one jar and revisit the recipient. |
+
+## How to update this file
+
+1. Claim a row with a short work key, owner or chat, current revision and next check in the active work table. Include shared files at risk of overlap. Use the activity ID in commits and test notes.
+2. Update the row’s stage and link the work key to dated evidence. Stages follow **Idea → Design → References → Prototype → Assets → Gameplay → Presentation → Integration → QA → Released**. Record partial or blocked work at the last demonstrated stage. Mark the blocker separately.
+3. Record commands actually run, observed results, failure seeds, hardware and links to captures where relevant. Identify skipped tests. Keep generated data and personal saves out of commits.
+4. For a release record the last good revision, new commit, content tag, save schema and compatibility, release notes and retest. Move closed work into history. Keep older decisions and add a superseding entry when the direction changes.
+5. Count each ID once. 11 follows its parent for delivery but requires its own test. Do not count it as a second workshop launch. Refresh the summary after changing the register.
+
+### Active work
+
+| Key | Owner or chat | Start revision | Scope and dependencies | Next check or blocker |
+|---|---|---|---|---|
+| — | Unassigned | — | No implementation claimed in this ledger | Start F01 and A01a together |
+
+## Activity register
+
+Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a production design and playable evidence have yet to be logged. **Linked** retains a combined item’s original reference. The test in each row is the first demonstration, not the full release gate.
+
+### Wave 1 — Flagships (6)
+
+| ID | Activity | Stage | First playable check | Evidence |
+|---|---|---|---|---|
+| 01 | Making ajvar — Ајвар сезона | Idea | Turn one pepper and compare both sides at equal heat | — |
+| 24 | Graffiti sandbox | Idea | Save two pieces, reload and remove just one | — |
+| 19 | Magnet fishing in the Vardar | Idea | Distinguish a snag from a catch and free the line | — |
+| 06 | Вулканизер | Idea | Remove wobble with weights on both rim faces | — |
+| 18 | Голубар | Idea | Fly a recognisable bird back to its own loft | — |
+| 29 | Свадба simulator | Idea | Recover a missed step without breaking the moving chain | — |
+
+### Wave 2 — Everyday Skopje (10)
+
+| ID | Activity | Stage | First playable check | Evidence |
+|---|---|---|---|---|
+| 02 | Бурек мајстор | Idea | Tear and patch dough, then check the two 90% layers separately | — |
+| 03 | Бит Пазар bargaining simulator | Idea | Spot a false scale reading on a three-item shop | — |
+| 04 | Кафе во маало | Idea | Trace one rumour to two apparently independent witnesses | — |
+| 28 | Скара во маало | Idea | Serve a hot table despite a flare-up | — |
+| 31 | Лубеница мајстор | Idea | Predict two melons by sound and compare the cut | — |
+| 81 | Кифлички на број | Idea | Fit another crescent without joining neighbouring rolls | — |
+| 20 | Proper fishing | Idea | Land a fish by giving line during a surge | — |
+| 21 | Скопје низ објектив | Idea | Capture an HDR night shot and reopen the saved frame | — |
+| 26 | „Мајсторе, уште колку?“ | Idea | Locate a leak and pass the customer’s retest | — |
+| 27 | Дрва за зима | Idea | Reject a poor cut and bounce-test a loaded trailer | — |
+
+### Wave 3 — Car culture and street life (24)
+
+| ID | Activity | Stage | First playable check | Evidence |
+|---|---|---|---|---|
+| 07 | Автолимар and автоелектричар | Idea | Match a patch in sunlight and booth light, then test 11 | — |
+| 08 | Фарбање | Idea | Mask a light, spray a panel and inspect overspray | — |
+| 09 | Автоотпад | Idea | Trade fast access against an intact salvage part | — |
+| 10 | Технички преглед | Idea | Locate a brake imbalance and justify a failed inspection | — |
+| 11 | Electrical work within workshop 07 | Linked to 07 | Reproduce a loose contact by moving the repaired door in 07 | — |
+| 12 | Шлеп-служба | Idea | Winch a crooked car onto the bed without scraping it | — |
+| 13 | Бензинска | Idea | Stop the pump on target while following a conversation | — |
+| 25 | Паркинг мајстор | Idea | Reverse into a T bay with guides on and then off | — |
+| 37 | Бас од багажник | Idea | Keep a coin bouncing below the neighbours’ noise limit | — |
+| 38 | Маалски потпис | Idea | Read a mirrored signature when condensation returns | — |
+| 40 | Југо на лулашка | Idea | Bring a twisting suspension back into rhythm | — |
+| 41 | Блиц од Бисер | Idea | Complete a light response through a bus reflection | — |
+| 55 | Ниско до земја | Idea | Clear a box under passenger load and steering lock | — |
+| 56 | Лажен луксуз | Idea | Keep the illusion intact through a moving rehearsal | — |
+| 57 | Чиј е звукот? | Idea | Identify a motor despite a loose prop | — |
+| 58 | Хром до сабајле | Idea | Remove a scratch under a moving reflected line | — |
+| 59 | Дуел со аларми | Idea | Recover the chorus after a fob swap | — |
+| 60 | Рачка за мерак | Idea | Check the finished knob in cockpit view | — |
+| 67 | Еден кадар низ ГТЦ | Idea | Pass the camera behind a pillar in one take | — |
+| 68 | Постер преку ноќ | Idea | Align a wet poster and preserve the gig date | — |
+| 69 | Сенки на Кале | Idea | Change a silhouette using lamp distance alone | — |
+| 70 | Касета од гепек | Idea | Fit a track around a cassette side change | — |
+| 71 | Папарацо во Дебар Маало | Idea | Select the candid frame from a short burst | — |
+| 72 | Балконско жири | Idea | Recover a missed jacket toss before the judges score | — |
+
+### Wave 4 — Social and neighbourhood play (29)
+
+| ID | Activity | Stage | First playable check | Evidence |
+|---|---|---|---|---|
+| 05 | Табла with the pensioners | Idea | Replay a risky move against the same dice | — |
+| 14 | Маалски баскет | Idea | Compare a bank shot and a direct shot from one location | — |
+| 15 | Мал фудбал | Idea | Curl a shot around a defender and retrieve a miss | — |
+| 16 | Флиперница | Idea | Play one cabinet twice and keep a local high score | — |
+| 17 | Билијард | Idea | Change spin while keeping aim and power fixed | — |
+| 30 | Последна 5-ка | Idea | Reach the exit while switching handholds through a bend | — |
+| 32 | DJ simulator | Idea | Rescue an off-tempo transition in the live mix | — |
+| 33 | Pirate radio station | Idea | Hear a recorded show in the car with its timing intact | — |
+| 34 | Ноќна смена | Idea | Recognise a returning rider and an earlier promise | — |
+| 39 | Кој е главен на клупа? | Idea | Time a comeback after the bench goes quiet | — |
+| 42 | Последниот лифт | Idea | Stage a lift shot after an unexpected passenger enters | — |
+| 43 | Кумот на чајот | Idea | Keep tea level and match a changed seating order | — |
+| 44 | Пазар за прекари | Idea | Make a stitched nickname legible after bending the cloth | — |
+| 45 | Три капачиња | Idea | Track the seed through a mirrored reversal | — |
+| 46 | Златен заб | Idea | Detect a loose stage stone during speech playback | — |
+| 47 | Кожна јакна | Idea | Flex a stitched sleeve without hiding a chosen scar | — |
+| 48 | Договор без зборови | Idea | Correct a misread gesture before the deal closes | — |
+| 49 | Крал на одбивката | Idea | Hit a floating target on the called skip | — |
+| 50 | Бетонски бит | Idea | Record and reuse a quay sound in a loop | — |
+| 51 | Кој ја држи круната? | Idea | Turn a raft with an indirect wave | — |
+| 52 | Фарови на вода | Idea | Align two reflected beams through a ripple | — |
+| 53 | Под мостот | Idea | Time a reply using the real echo delay | — |
+| 54 | Вардарска берза | Idea | Verify an owner using a concealed engraving | — |
+| 61 | Тефтерот | Idea | Resolve a disputed entry and carry the balance forward | — |
+| 62 | Гајба за гајба | Idea | Find a mismatched return bottle under worn markings | — |
+| 63 | Место за шефот | Idea | Seat rivals while preserving an accordion player’s space | — |
+| 64 | Чувај ми го столчето | Idea | Give up a chair and still seat two friends together | — |
+| 65 | Ситно немам | Idea | Make change with a substitute the customer accepts | — |
+| 66 | Помирување на хауба | Idea | Survive a bonnet shake without lifting the elbow | — |
+
+### Wave 5 — Living in Skopje (39)
+
+| ID | Activity | Stage | First playable check | Evidence |
+|---|---|---|---|---|
+| 22 | Rooftop antenna technician | Idea | Recover a drifting signal from picture and audio clues | — |
+| 23 | Vodno cable car operator | Idea | Board a cabin already circulating before entry | — |
+| 35 | Midnight rooftop astronomy | Idea | Separate a moving light across three exposures | — |
+| 36 | A home that changes as you play | Idea | Place a souvenir without blocking a usable door | — |
+| 73 | Маче во мотор | Idea | Coax a kitten out and recognise it on a later visit | — |
+| 74 | Кучето од Бисер | Idea | Find the buried item by following slack-lead cues | — |
+| 75 | Хотел за ежови | Idea | Trace a leak and identify the overnight guest | — |
+| 76 | Врапчиња на тераса | Idea | Teach one melody and recognise it at sunrise | — |
+| 77 | Патчиња на кеј | Idea | Bring the last duckling over a low ramp | — |
+| 78 | Лични карти за маалските мачки | Idea | Reverse an incorrect merge of two cat identities | — |
+| 79 | Мекици за цела зграда | Idea | Send a balanced plate up the pulley | — |
+| 80 | Слатко од смокви | Idea | Compare syrup trails from two batches | — |
+| 82 | Тегла што не се отвора | Idea | Hand off the jar with partial progress intact | — |
+| 83 | Баница со паричка | Idea | Resolve a cut through the hidden tray marker | — |
+| 84 | Последно парче торта | Idea | Divide one strawberry between conflicting requests | — |
+| 85 | Чаршиски филигран | Idea | Keep the final span intact as wire springs back | — |
+| 86 | Скопје во снежна топка | Idea | Reveal the bus through settling flakes | — |
+| 87 | Сендвичара за играчки | Idea | Pass a loaded sandwich through the hatch | — |
+| 88 | Шарени чорапи | Idea | Match a deliberate stitch variation on both socks | — |
+| 89 | Старо радио | Idea | Fill a gap in the recording with a neighbour’s tune | — |
+| 90 | Разгледница од Скопје | Idea | Realign a drifting second print layer | — |
+| 91 | Сапуница до небо | Idea | Frame a reflection before a bubble bursts | — |
+| 92 | Кучешка изложба без правила | Idea | Recover a refusal by widening a turn | — |
+| 93 | Змеј над парк | Idea | Recover a stall in the lee of a tree | — |
+| 94 | Листови за спомен | Idea | Use a broken leaf edge in a saved composition | — |
+| 95 | Пикник на тркала | Idea | Deliver lemonade over an uneven route | — |
+| 96 | Оркестар од клупи | Idea | Pass conducting to a child without breaking tempo | — |
+| 97 | Облак над Водно | Idea | Keep a drawing attached to a moving cloud | — |
+| 98 | Светулки на тераса | Idea | Route a light pattern around a closed blind | — |
+| 99 | Семе на ветер | Idea | Land in an alternate planter and revisit the flower | — |
+| 100 | Алишта пред дожд | Idea | Recover a swinging shirt before the rain | — |
+| 101 | Поглед од жичница | Idea | Align a sticker while the cabin passes a tower | — |
+| 102 | Најмалото кино | Idea | Refocus a windblown sheet over a recorded clip | — |
+| 103 | Писмо без адреса | Idea | Resolve two matching balconies with a song | — |
+| 104 | Чадор за двајца | Idea | Share the canopy through a narrow gap | — |
+| 105 | Изгубено мече | Idea | Match a drawing to the correct upper-deck seat | — |
+| 106 | Роденден под прозорец | Idea | Turn a wrong-window interruption into a duet | — |
+| 107 | Цвеќе од последни пари | Idea | Keep the bouquet balanced when unwrapped | — |
+| 108 | Добра ноќ, Скопје | Idea | Recognise a sleeper after a seat swap | — |
+
+## Decision log
+
+| Key | Date | Decision and reason | Revisit when |
+|---|---|---|---|
+| D01 | 2026-12-26 | Keep planning in singular sandbox and existing catalogue in plural sandboxes. Preserve references in the Q guide. | Any move or renumbering |
+| D02 | 2026-12-26 | Start with one ajvar court to prove sensory feedback and persistence before scaling assets. | First observed playtest |
+| D03 | 2026-12-26 | Keep 11 within 07 so a single customer, vehicle and invoice survive both repairs. | Workshop design review |
+| D04 | 2026-12-26 | Start solo and separate paused, live and hybrid sessions. Save durable outcomes independently. | Multiplayer ownership designed |
+| D05 | 2026-12-26 | Reuse existing inventory and mission ownership. Update the guide alongside each activity. | First portable-tool integration |
+
+## Change history
+
+| Date and key | Change | Previous reference | New reference | Evidence and limitations |
+|---|---|---|---|---|
+| 2026-12-26 P01 | Established strategy, 108-ID register and proposed waves | Word revision 78fdbb57 | Initial strategy and ledger commit, retrievable below | Documentation only. Heading and link checks, no gameplay changes. |
+
+### Copy for each change or incident
+
+- **Date, work key, owner, activity, affected sites and decision ID** —
+- **Before and after** — last good and changed code revisions, affected paths, asset tag, world version and save format.
+- **Reason and impact** — expected behaviour, observed behaviour, repro steps, seed and affected users.
+- **Evidence** — commands, pass or fail, captures, hardware, route, timings and tests deferred.
+- **Recovery** — reversible steps, compatibility risks, fallback, recovery commit and observed retest.
+- **Handoff** — next action, owner, blockers, release status and links to superseding records.
+
+## Recovery procedure
+
+1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.
+2. Compare the relevant revisions. Replace the sample revisions and paths below with the incident’s actual references. Inspect adjacent changes to shared camera, input, economy and saves.
+3. Separate gameplay, package and data failures. Test with and without optional assets. For a data change verify that the previous reader understands the new save before attempting a downgrade.
+4. Prefer a scoped corrective change. For an isolated regression, review a targeted revert on a clean integration checkout. Preserve unrelated work. Never reset the shared tree or overwrite player saves. Restore compatible asset metadata through the normal publisher and record both tags.
+5. Repeat the original failure, cancel and retry, check the reward once, reload the slot and exercise neighbouring activities. Record results and remaining risks in history. Follow repository release instructions for any push.
+
+```powershell
+git log --reverse --oneline -- sandbox/strategy.md sandbox/progress.md
+git log --follow --oneline -- "sandboxes/Skopje 242 - Sandbox Ideas.docx"
+git show --stat 43530817
+git diff cdffa9b4 43530817 -- src/main.py src/equipment.py src/gearbook.py
+git log -S "A01a" --oneline -- sandbox/progress.md
+```
