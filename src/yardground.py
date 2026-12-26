@@ -105,10 +105,12 @@ def layout(w, key):
         area = area.buffer(-.55, join_style="mitre").buffer(.55, join_style="mitre").intersection(box)
         if len(old):
             area = area.difference(sh.union_all([sh.box(a - .7, b - .7, a + .7, b + .7) for a, b in old[:, :2]]))
-        pavement = list(courtyards.street_cells(w, box.buffer(1).bounds, pavement=True))
-        paths = sh.union_all(ribbons)
-        # Raised cells of the old paths follow the mesh only to half a metre: they reach under it.
-        other = sh.union_all(pavement).difference(paths.buffer(.8, quad_segs=2)).buffer(-.3, join_style="mitre")
+        pavement = sh.union_all(list(courtyards.street_cells(w, box.buffer(3).bounds, pavement=True)))
+        # Only paths the road builder raised have a surface of their own: the slabs run over the others.
+        paths = sh.union_all(ribbons).intersection(pavement.buffer(.5, join_style="mitre"))
+        # The raised cells follow a path only to half a metre, so ignore them along it, but keep whole pavements beside it.
+        other = pavement.difference(paths.buffer(.8, quad_segs=2)).buffer(-.3, join_style="mitre")
+        other = other.buffer(1.3, join_style="mitre").intersection(pavement.buffer(-.2, join_style="mitre"))
         area = area.difference(paths).difference(other)
         slabs = [p for p in courtyards.parts(area) if p.area > 4 and p.area / p.length > .3]
     paved = sh.union_all(slabs + ribbons)
@@ -237,7 +239,8 @@ def furnish(w, key, mesh):
     area = random.Random((key[0] // 3) * 7919 + (key[1] // 3) * 104729)     # neighbouring chunks share one kind of slab
     mesh.sample(area, range(15))
     mesh.palette[0], mesh.palette[1] = 16 * area.choice((0, 0, 36)), 1 + 16
-    mesh.paving(slabs[0] if len(slabs) == 1 else sh.multipolygons(slabs), 0, SLAB / 100)
+    top = SLAB / 100 - .01                                    # just under the pavements they overlap
+    mesh.paving(slabs[0] if len(slabs) == 1 else sh.multipolygons(slabs), 0, top)
     x, z = (k * w.chunk for k in key)
     for p in slabs:
         p = orient(p)
@@ -246,7 +249,6 @@ def furnish(w, key, mesh):
             for a, b in zip(c, c[1:]):
                 m = (a + b) / 2 - np.multiply(key, w.chunk)
                 if .01 < m[0] < w.chunk - .01 and .01 < m[1] < w.chunk - .01:       # no kerb where the next chunk carries on
-                    top = SLAB / 100
                     mesh.face([(b[0], -.12, b[1]), (a[0], -.12, a[1]), (a[0], top, a[1]), (b[0], top, b[1])], 1)
 
     box = sh.box(x, z, x + w.chunk, z + w.chunk)

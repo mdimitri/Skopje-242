@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from missions.challenges import CHALLENGES, choice_effects, task_challenge
-from missions import cases
+from missions import cases, pigeon
 from missions.logic import ART, MULTIPLIERS, Missions, distance
 
 
@@ -363,6 +363,15 @@ def main():
         world = SimpleNamespace(hx=6000, hy=4000, parked=[], ground_y=zero, nearest_drive_point=lambda *a: None)
     m = Missions(world)
     assert len(m.catalog) == 50
+    assert set(m.catalog) == set(cases.CASES)
+    if args.world:
+        for i in range(551):
+            s, side, _ = pigeon.runner(i / 10)
+            for offset in (0, -.58, .58):
+                x, z = pigeon.point(s, side + offset)
+                assert world.surface(x, z) != 1 or world.deck_h(x, z) is not None, (s, x, z)
+                if s > 2:
+                    assert world.deck_h(x, z) is not None, (s, x, z)
     assert len(CHALLENGES) == 50
     assert set(CHALLENGES.keys()) == set(m.catalog.keys())
     assert len(list(m.pins())) == 50
