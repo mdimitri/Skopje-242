@@ -1960,12 +1960,18 @@ class Renderer:
                 for sx_, sy_, sp_, v_, yaw_, sc_, t0_, hh_, rr_, _c_, tint_ in list(sg.values()):
                     if not self._in(sx_, sy_, rect, 8.0):
                         continue
-                    prog = min(1.0, (now_ - t0_) / w.SHED_T)
-                    M_ = rl.matrix_multiply(rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_)),
-                                            rl.matrix_translate(sx_, w.ground_y(sx_, sy_), sy_))
+                    elapsed = max(0.0, now_ - t0_)
+                    prog = min(1.0, elapsed / w.SHED_T)
+                    # Damped physical trunk impact shudder (whips & vibrates when struck by a vehicle)
+                    shudder = math.sin(elapsed * 21.0) * math.exp(-elapsed * 2.6) * 0.055
+                    M_shud = rl.matrix_multiply(rl.matrix_rotate_x(shudder), rl.matrix_rotate_z(shudder * 0.7))
+                    M_ = rl.matrix_multiply(
+                        rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_multiply(M_shud, rl.matrix_rotate_y(-yaw_))),
+                        rl.matrix_translate(sx_, w.ground_y(sx_, sy_), sy_),
+                    )
                     for i_, m_ in enumerate(self._fall_model(sp_, v_, 4)):
                         if m_ is not None:
-                            gl3d.tree_cut(1e9 if i_ == 0 else hh_ * (1.0 - prog) ** 1.0)
+                            gl3d.tree_cut(1e9 if i_ == 0 else hh_ * (1.18 - prog * 1.38))
                             old_t = _keep(m_.transform)
                             m_.transform = M_
                             tc_ = int(max(0, min(255, 255 * tint_)))

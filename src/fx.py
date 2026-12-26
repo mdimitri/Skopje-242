@@ -15,8 +15,8 @@ def _gy(x, z):
 
 
 def flat_quad(kind, grow):
-    """True for particles drawn as a plain coloured square (sparks, bits); smoke, rings and glows are soft textures."""
-    return not (kind == "w" or kind == "s" or grow > 1.0 or kind in _GLOW)
+    """True for particles drawn as a plain coloured square (sparks, bits); smoke, rings, leaves and glows use textures."""
+    return not (kind in ("w", "s", "l", "t") or grow > 1.0 or kind in _GLOW)
 
 
 class Particles:
@@ -79,17 +79,38 @@ class Particles:
     def debris(self, x, z, col, n=6, y=0.6):
         self.emit("d", x, z, y, 0, 0, 4.0, n, 0.26, 1.4, col, 6.0, 0.9, -9.0)
 
-    def leaves(self, x, z, n=8):
-        self.emit("l", x, z, 3.0, 0, 0, 1.0, n, 0.22, 1.3, (84, 140, 60), 3.5, 1.0, -2.2)
+    def leaves(self, x, z, n=8, species=None):
+        self.leaf_burst(x, z, (150, 195, 115), n=n, y=3.2, rad=0.8, speed=(0.8, 3.4), yspan=(-0.8, 1.4), species=species)
 
-    def leaf_burst(self, x, z, col, n=60, y=4.0, rad=0.3, speed=(1.5, 7.0), yspan=(-1.5, 2.5)):
-        """A tree shaken hard: leaves fly off its crown in every direction and flutter down."""
+    def leaf_burst(self, x, z, col, n=60, y=4.0, rad=0.3, speed=(1.5, 7.0), yspan=(-1.5, 2.5), species=None):
+        """A tree shaken hard: 3D tumbling botanical leaves & snapping twigs fly off the crown and flutter to the ground."""
         r, e = self.rng, self.emit
-        for _ in range(n):
+        slot = _species_leaf_slot(species)
+        for i in range(n):
             a, sp = r.uniform(0, 6.2832), r.uniform(*speed)
-            c = tuple(max(0, min(255, int(v * r.uniform(.8, 1.15)))) for v in col)
             q = r.uniform(0, rad) if rad else 0.0
-            e("l", x + math.cos(a) * q, z + math.sin(a) * q, y + r.uniform(*yspan), math.cos(a) * sp, math.sin(a) * sp, r.uniform(0.5, 4.0) if speed[1] > 3 else r.uniform(-0.2, 0.6), 1, 0.24, r.uniform(1.6, 2.8), c, 0.4, 1.0, -2.2)
+            is_twig = (i % 9 == 0 and speed[1] >= 1.5)
+            if is_twig:
+                # Snapping dark woody twig arcing faster with heavier gravity
+                c = (int(96 * r.uniform(0.8, 1.15)), int(76 * r.uniform(0.8, 1.15)), int(56 * r.uniform(0.8, 1.15)))
+                tw_slot = 6 + (i & 1)
+                e("t", x + math.cos(a) * q, z + math.sin(a) * q, y + r.uniform(*yspan),
+                  math.cos(a) * sp * 1.15, math.sin(a) * sp * 1.15, r.uniform(1.0, 3.8),
+                  1, r.uniform(0.28, 0.44), r.uniform(2.2, 3.4), c, 0.25, float(tw_slot), -7.5)
+            else:
+                # Vivid sunlit botanical leaf colour variation (bright enough for crisp full-colour sprites)
+                lift = r.uniform(0.92, 1.18)
+                c = (
+                    max(95, min(255, int((col[0] * 0.45 + 135) * lift))),
+                    max(120, min(255, int((col[1] * 0.45 + 152) * lift))),
+                    max(75, min(255, int((col[2] * 0.45 + 108) * lift))),
+                )
+                l_slot = slot if slot is not None else r.randrange(6)
+                sz = r.uniform(0.48, 0.88)
+                vy0 = r.uniform(0.2, 2.4) if speed[1] > 3.0 else r.uniform(-0.8, 0.3)
+                e("l", x + math.cos(a) * q, z + math.sin(a) * q, y + r.uniform(*yspan),
+                  math.cos(a) * sp, math.sin(a) * sp, vy0,
+                  1, sz, r.uniform(3.2, 5.2), c, 0.35, float(l_slot), -2.6)
 
     def explosion(self, x, z, big=1.0):
         e = self.emit
@@ -114,11 +135,64 @@ class Particles:
             q[6] -= dt
             if q[6] <= 0:
                 continue
+            k = q[13]
+            age = q[7] - q[6]
+            g0 = q[14]
+            if k == "l":                                        # 3D aerodynamic leaf flutter & gentle ground settling
+                if q[1] > g0 + 0.02:
+                    phase = q[12]
+                    # Air resistance + helical figure-8 gliding flutter
+                    q[3] += math.sin(age * 4.8 + phase) * 2.6 * dt
+                    q[5] += math.cos(age * 3.9 + phase * 1.3) * 2.6 * dt
+                    q[4] += q[11] * dt
+                    # Terminal glide velocity so leaves float gracefully and reach the ground visibly
+                    term = -1.85 - 0.65 * (0.5 + 0.5 * math.sin(phase * 3.7))
+                    if q[4] < term:
+                        q[4] += (term - q[4]) * min(1.0, 5.5 * dt)
+                    drag = max(0.0, 1.0 - 2.4 * dt)
+                    q[3] *= drag
+                    q[5] *= drag
+                    q[0] += q[3] * dt
+                    q[1] += q[4] * dt
+                    q[2] += q[5] * dt
+                    q[12] += (2.4 + 1.6 * math.sin(phase)) * dt
+                    if q[1] <= g0 + 0.02:
+                        q[1] = g0 + 0.02
+                        q[3] *= 0.15
+                        q[4] = 0.0
+                        q[5] *= 0.15
+                else:
+                    # Settled on ground: tiny breeze slide then rest
+                    q[0] += q[3] * dt
+                    q[2] += q[5] * dt
+                    q[3] *= max(0.0, 1.0 - 6.0 * dt)
+                    q[5] *= max(0.0, 1.0 - 6.0 * dt)
+                out.append(q)
+                continue
+            if k == "t":                                        # snapping woody twig tumbling & bouncing once
+                q[4] += q[11] * dt
+                q[0] += q[3] * dt
+                q[1] += q[4] * dt
+                q[2] += q[5] * dt
+                if q[1] > g0 + 0.03:
+                    q[12] += 7.5 * dt
+                else:
+                    q[1] = g0 + 0.03
+                    if q[4] < -1.2:
+                        q[4] = -q[4] * 0.28
+                        q[3] *= 0.55
+                        q[5] *= 0.55
+                    else:
+                        q[4] = 0.0
+                        q[3] *= max(0.0, 1.0 - 7.0 * dt)
+                        q[5] *= max(0.0, 1.0 - 7.0 * dt)
+                out.append(q)
+                continue
             q[0] += q[3] * dt
             q[1] += q[4] * dt
             q[2] += q[5] * dt
-            if q[13] == "g":                                    # stink: rises in a lazy sideways wave
-                wv = (q[7] - q[6]) * 3.1 + q[12]
+            if k == "g":                                        # stink: rises in a lazy sideways wave
+                wv = age * 3.1 + q[12]
                 q[0] += math.sin(wv) * 0.55 * dt
                 q[2] += math.cos(wv * 0.8) * 0.45 * dt
             q[4] += q[11] * dt
@@ -126,7 +200,6 @@ class Particles:
             q[3] *= damp
             q[5] *= damp
             if q[11] < 0.0 or q[4] < 0.0:
-                g0 = q[14]
                 if q[1] < g0:
                     q[1] = g0
                     q[4] = 0
@@ -146,28 +219,72 @@ class Particles:
     def _draw(self):
         if not self.p:
             return
-        global _SOFT, _RING
+        global _SOFT, _RING, _LEAF_TEX
         if _SOFT is None:
             _SOFT = _soft_texture()
             _RING = _soft_texture(ring=True)
+        if _LEAF_TEX is None and any(q[13] in ("l", "t") for q in self.p):
+            _LEAF_TEX = _leaf_texture()
         rl.rl_draw_render_batch_active()                                # flush whatever the 3D passes left queued
         rl.rl_active_texture_slot(0)                                    # a shader pass may leave slot 3 active: the puff texture would then miss the default shader (solid squares)
         rl.rl_disable_depth_mask()
         buckets = {}
         for q in self.p:
             k = q[13]
-            tex = 0 if flat_quad(k, q[10]) else (_RING.id if k == "w" else _SOFT.id)
-            buckets.setdefault((k in _GLOW, tex), []).append(q)
+            if k in ("l", "t"):
+                tex = _LEAF_TEX.id if _LEAF_TEX else 0
+            else:
+                tex = 0 if flat_quad(k, q[10]) else (_RING.id if k == "w" else _SOFT.id)
+            buckets.setdefault((k in _GLOW, k in ("l", "t"), tex), []).append(q)
         import raylib as RL
         c4, tc, v3 = RL.rlColor4ub, RL.rlTexCoord2f, RL.rlVertex3f
         cos_, sin_ = math.cos, math.sin
-        for (add, tex), qs in sorted(buckets.items(), key=lambda kv: kv[0][0]):
+        for (add, is_leaf, tex), qs in sorted(buckets.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+            if is_leaf:
+                rl.rl_disable_backface_culling()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE if add else rl.BLEND_ALPHA)   # explicit: never inherit the night passes' blend state
             RL.rlSetTexture(tex)
             RL.rlBegin(QUADS)
-            for x, y, z, _vx, _vy, _vz, life, life0, size, col, _g, _gr, rot, k, _g0 in qs:
+            for x, y, z, _vx, _vy, _vz, life, life0, size, col, slot_or_g, _gr, rot, k, g0 in qs:
                 f = min(1.0, max(0.0, life / life0))
                 age = 1.0 - f
+                if is_leaf:
+                    # 3D tumbling botanical leaf / snapping twig with sunlit top-face glint & flat ground settling!
+                    slot = int(slot_or_g) % 8
+                    u0 = (slot % 4) * 0.25 + 0.004
+                    u1 = u0 + 0.242
+                    v0 = (slot // 4) * 0.5 + 0.008
+                    v1 = v0 + 0.484
+                    h = size * 0.5
+                    cy, sy = cos_(rot), sin_(rot)
+                    airborne = y > g0 + 0.035
+                    if airborne:
+                        pitch = sin_(age * 7.5 + rot * 1.4) * (1.35 if k == "l" else 1.55)
+                        roll = cos_(age * 6.1 + rot * 0.9) * 1.15
+                        cp, sp = cos_(pitch), sin_(pitch)
+                        cr, sr = cos_(roll), sin_(roll)
+                        # 3D rotated right & up half-extents
+                        rx = (cy * cr) * h
+                        ry = (sr) * h
+                        rz = (sy * cr) * h
+                        ux = (-sy * cp - cy * sr * sp) * h
+                        uy = (cr * cp) * h
+                        uz = (cy * cp - sy * sr * sp) * h
+                        # Sunlit top-face flash vs deeper underside shade as leaf tumbles!
+                        ny = abs(ry * uz - rz * uy) / (h * h + 1e-6)
+                        sh = 0.72 + 0.36 * min(1.0, ny)
+                    else:
+                        # Settled flat on ground
+                        rx, ry, rz = cy * h, 0.0, sy * h
+                        ux, uy, uz = -sy * h, 0.0, cy * h
+                        sh = 0.86
+                    a = int(255 * min(1.0, f * 3.5))
+                    c4(min(255, int(col[0] * sh)), min(255, int(col[1] * sh)), min(255, int(col[2] * sh)), a)
+                    tc(u0, v1); v3(x - rx - ux, y - ry - uy, z - rz - uz)
+                    tc(u1, v1); v3(x + rx - ux, y + ry - uy, z + rz - uz)
+                    tc(u1, v0); v3(x + rx + ux, y + ry + uy, z + rz + uz)
+                    tc(u0, v0); v3(x - rx + ux, y - ry + uy, z - rz + uz)
+                    continue
                 if k == "f":                                    # flame ramp: white-yellow -> orange -> deep red, shrinking
                     r_, g_, b_ = 255, int(235 - 190 * min(1.0, age * 1.6)), int(170 - 160 * min(1.0, age * 3.0))
                     a = int(255 * min(1.0, f * 2.0) * 0.9)
@@ -201,6 +318,8 @@ class Particles:
                 tc(0.0, 1.0); v3(x - c + s, y, z - s - c)
             RL.rlEnd()
             rl.end_blend_mode()
+            if is_leaf:
+                rl.rl_enable_backface_culling()
         rl.rl_set_texture(0)
         rl.rl_enable_depth_mask()
 
@@ -208,6 +327,68 @@ class Particles:
 _GLOW = frozenset("fbwk")     # kinds drawn additively
 _RING = None
 _SOFT = None
+_LEAF_TEX = None
+
+_SPECIES_LEAF_MAP = {
+    "plane": 0, "maple": 0, "sycamore": 0, "norwaymaple": 0, "fieldmaple": 0,
+    "oak": 1, "turkeyoak": 1, "pubescentoak": 1, "whitepoplar": 1,
+    "linden": 2, "beech": 2, "hackberry": 2, "crabapple": 2, "mulberry": 2, "catalpa": 2, "paulownia": 2, "judas": 2,
+    "willow": 3,
+    "oldpine": 4, "blackpine": 4, "scotspine": 4, "spruce": 4, "bluespruce": 4, "fir": 4, "cedar": 4, "atlascedar": 4, "cypress": 4,
+    "birch": 5, "hornbeam": 5, "cherry": 5, "chestnut": 5, "locust": 5, "ailanthus": 5, "ash": 5, "mannaash": 5, "walnut": 5, "sophora": 5, "poplar": 5,
+}
+
+
+def _species_leaf_slot(species):
+    return _SPECIES_LEAF_MAP.get(species) if species else None
+
+
+def _leaf_texture():
+    """512x256 RGBA8 (4x2) botanical falling-leaf & snapping-twig particle atlas built from assets/trees/."""
+    from pathlib import Path
+    import numpy as np
+    from PIL import Image, ImageDraw
+    S = 128
+    sheet = np.zeros((2 * S, 4 * S, 4), dtype=np.uint8)
+    root = Path(__file__).resolve().parents[1] / "assets" / "trees"
+    sources = ("palmate_1.png", "lobed_1.png", "ovate_1.png", "narrow_1.png", "needles_1.png", "serrate_1.png")
+    for idx, fname in enumerate(sources):
+        r, c = divmod(idx, 4)
+        p = root / fname
+        if p.exists():
+            with Image.open(p) as im:
+                im = im.convert("RGBA").resize((S, S), Image.Resampling.LANCZOS)
+                arr = np.asarray(im, dtype=np.float32)
+                # Normalize brightness and crisp up alpha with radial margin so zero square card borders ever appear
+                arr[:, :, :3] = np.clip(arr[:, :, :3] * 1.42 + 24.0, 0, 255)
+                yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / (S - 1) * 2.0 - 1.0
+                rad = np.sqrt(xx * xx + yy * yy)
+                mask = np.clip((0.96 - rad) / 0.24, 0.0, 1.0)
+                a = (arr[:, :, 3] / 255.0) * mask
+                arr[:, :, 3] = np.where(a < 0.42, 0.0, np.clip(a * 1.25, 0.0, 1.0) * 255.0)
+                sheet[r * S:(r + 1) * S, c * S:(c + 1) * S] = arr.astype(np.uint8)
+    # Slots 6 & 7: crisp forked dark woody snapping twigs
+    for idx in (6, 7):
+        r, c = divmod(idx, 4)
+        tw = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(tw)
+        if idx == 6:
+            dr.line([(16, 108), (64, 62), (110, 22)], fill=(195, 165, 130, 255), width=7)
+            dr.line([(58, 68), (40, 28)], fill=(175, 145, 112, 255), width=4)
+            dr.line([(78, 50), (108, 64)], fill=(175, 145, 112, 255), width=4)
+        else:
+            dr.line([(20, 98), (74, 54), (112, 34)], fill=(185, 155, 122, 255), width=6)
+            dr.line([(66, 60), (92, 18)], fill=(168, 138, 108, 255), width=4)
+        sheet[r * S:(r + 1) * S, c * S:(c + 1) * S] = np.asarray(tw, dtype=np.uint8)
+    img = rl.gen_image_color(sheet.shape[1], sheet.shape[0], rl.BLACK)
+    rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+    tex = rl.load_texture_from_image(img)
+    rl.unload_image(img)
+    rl.update_texture(tex, rl.ffi.new("unsigned char[]", sheet.tobytes()))
+    rl.gen_texture_mipmaps(tex)
+    rl.set_texture_filter(tex, rl.TEXTURE_FILTER_TRILINEAR)
+    rl.set_texture_wrap(tex, rl.TEXTURE_WRAP_CLAMP)
+    return tex
 
 
 def _soft_texture(ring=False):

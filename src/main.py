@@ -1870,9 +1870,11 @@ def main():
                     particles.debris(d["x"], d["y"], c, int(min(10, imp)))
                 if b.player_car and sim.mode == "car":
                     shake = max(shake, min(imp * (0.26 if b.kind in vehicles.FLY else 0.12), 3.2))
-                if d["kind"] == "tree_shed":                       # first hit: the tree loses its leaves, they fly off all round
+                if d["kind"] == "tree_shed":                       # first hit: dramatic shockwave burst of 3D tumbling leaves & twigs
                     streamer.tree_changed(d["x"], d["y"])
-                    particles.leaf_burst(d["x"], d["y"], world.tree_leaf_col(d["x"], d["y"]), 12, 4.0)       # a puff at the hit; the rest falls with the stripping (below)
+                    sh_ = getattr(world, "shedding", {}).get((d["x"], d["y"]))
+                    sp_ = sh_[2] if sh_ else None
+                    particles.leaf_burst(d["x"], d["y"], world.tree_leaf_col(d["x"], d["y"]), 38, 4.6, 1.4, (2.2, 7.5), (-1.4, 2.6), species=sp_)
                     aud.at("tree_break", d["x"], d["y"], 0.3, 1.3)
                 if d["kind"] in ("break", "break_tree"):           # knocked it over: hide the mesh, throw bits
                     (streamer.tree_changed if d["kind"] == "break_tree" else streamer.reload_near)(d["x"], d["y"])
@@ -3099,13 +3101,13 @@ def main():
             guard.run("effects", effects, dt * 2.0)
             guard.run("exhaust", exhaust, dt * 2.0)
         lights.update(dt)
-        if getattr(world, "shedding", None):                # leaves leave the crown top-down, in step with the stripped sprites
+        if getattr(world, "shedding", None):                # leaves leave the crown organically, in step with the shaking branches
             now_s = time.monotonic()
-            for sx_, sy_, _sp, _v, _yw, sc_, t0_, hh_, rr_, col_, _tint in world.shedding.values():
+            for sx_, sy_, sp_, _v, _yw, sc_, t0_, hh_, rr_, col_, _tint in world.shedding.values():
                 prog = (now_s - t0_) / world.SHED_T
                 if prog < 1.0 and math.hypot(sx_ - sim.focus()[0], sy_ - sim.focus()[1]) < 120:
-                    ncut = max(1, int(round(60 * dt / world.SHED_T)))
-                    particles.leaf_burst(sx_, sy_, col_, ncut, world.ground_y(sx_, sy_) + (1.0 - prog) * hh_ * sc_, rr_ * sc_ * 0.7, (0.3, 1.8), (-0.6, 0.6))
+                    ncut = max(1, int(round(130 * dt / world.SHED_T)))
+                    particles.leaf_burst(sx_, sy_, col_, ncut, world.ground_y(sx_, sy_) + (1.05 - prog * 0.95) * hh_ * sc_, rr_ * sc_ * 0.78, (0.4, 2.6), (-0.9, 0.9), species=sp_)
             for k_ in world.shed_done():
                 streamer.tree_changed(*k_)
         particles.update(dt)

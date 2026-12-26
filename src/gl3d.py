@@ -5506,7 +5506,12 @@ float _treeDapple(vec3 p, vec3 L){
 }
 void main(){
   vec4 base = texture(texture0, fragTexCoord);
-  if (base.a < 0.42 || localHeight > cut) discard;
+  if (base.a < 0.42) discard;
+  if (cut < 1e7) {
+    // Organic noisy clump dissolution instead of a hard horizontal razor cut
+    float clump = (_treeVn(wp.xz * 0.72 + vec2(localHeight * 0.35)) - 0.5) * 2.6;
+    if (localHeight + clump > cut) discard;
+  }
   vec3 dpdx = dFdx(wp), dpdy = dFdy(wp);
   vec3 nrm = normalize(cross(dpdx, dpdy) + vec3(0.0, 1e-5, 0.0));
   if (nrm.y < 0.0) nrm = -nrm;
