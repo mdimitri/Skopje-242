@@ -7,7 +7,7 @@ PLANES = 3
 HEIGHTS = (2., 12., 36.)
 
 
-def bake(world):
+def inputs(world):
     # Square cells keep diagonal and cardinal ray lengths in the same units.
     pitch = max(4., 2.*max(world.hx,world.hy)/(SIZE-2))
     axis = (np.arange(SIZE)-(SIZE-1)*.5)*pitch
@@ -22,6 +22,26 @@ def bake(world):
         if len(ring)>=3:
             draw.polygon(ring,fill=float(building["h"]))
     obstacles = terrain+np.asarray(image)
+    # Broad secondary street glow only. The direct lamp and its shadow
+    # remain in the material pass. Reject light travelling through roofs.
+    from scipy.ndimage import gaussian_filter
+    bulbs = np.zeros_like(terrain)
+    hidden = {tuple(p[:2]) for p in getattr(world,"broken",()) if p[4]=="hidden"}
+    for lamp in getattr(world,"lamps",()):
+        x,z = lamp[:2]
+        i,j = round(x/pitch+(SIZE-1)*.5),round(z/pitch+(SIZE-1)*.5)
+        if 0<=i<SIZE and 0<=j<SIZE and (x,z) not in hidden:
+            bulbs[j,i] += 1.
+    sigma = max(1.,9./pitch)
+    glow = gaussian_filter(bulbs,sigma)*sigma**2*5.
+    return terrain, obstacles, glow, pitch
+
+
+def bake(world):
+    return project(*inputs(world))
+
+
+def project(terrain, obstacles, glow, pitch):
     # Project the visible sky onto the nine real order-2 spherical harmonic
     # components in Cartesian form. Each elevation uses three RGBA planes.
     result = np.zeros((PLANES,len(HEIGHTS),SIZE,SIZE,4),np.float32)
@@ -61,18 +81,44 @@ def bake(world):
         second[...,3] += .234375*rr*hx*hz
         cross[...,0] += .078125*c**3*hx
         cross[...,1] += .078125*c**3*hz
-    # Broad secondary street glow only. The direct lamp and its shadow
-    # remain in the material pass. Reject light travelling through roofs.
-    from scipy.ndimage import gaussian_filter
-    bulbs = np.zeros_like(terrain)
-    hidden = {tuple(p[:2]) for p in getattr(world,"broken",()) if p[4]=="hidden"}
-    for lamp in getattr(world,"lamps",()):
-        x,z = lamp[:2]
-        i,j = round(x/pitch+(SIZE-1)*.5),round(z/pitch+(SIZE-1)*.5)
-        if 0<=i<SIZE and 0<=j<SIZE and (x,z) not in hidden:
-            bulbs[j,i] += 1.
-    sigma = max(1.,9./pitch)
-    glow = gaussian_filter(bulbs,sigma)*sigma**2*5.
     for i,height in enumerate(HEIGHTS):
         cross[i,...,2] = np.minimum(glow,1.)*np.exp(-abs(height-4.)/13.)*(obstacles<=terrain+height)
     return result.astype(np.float16).reshape(-1,SIZE,4), pitch
+
+
+def project_gpu(texture, terrain, obstacles, glow, pitch):
+    """Write all nine sky planes straight to the reflection atlas on the GL thread."""
+    import ctypes as c
+    from .native import I, U, P, gl, buffer, delete
+    from .submission import compile_kernel, SSBO
+
+    dispatch = gl("glDispatchCompute", None, U, U, U)
+    barrier = gl("glMemoryBarrier", None, U)
+    bind = gl("glBindImageTexture", None, U, U, I, c.c_ubyte, I, U, U)
+    base = gl("glBindBufferBase", None, U, U, U)
+    use = gl("glUseProgram", None, U)
+    cells = np.empty((SIZE, SIZE, 4), np.float32)
+    # Image stores can truncate floats. Preserve the CPU atlas's round-to-nearest heights.
+    cells[...,0], cells[...,1], cells[...,2], cells[...,3] = terrain, obstacles, glow, terrain.astype(np.float16)
+    program = compile_kernel(name="sky_bake.comp")
+    handle = 0
+    previous = I()
+    gl("glGetIntegerv", None, U, P)(0x8B8D, c.byref(previous))
+    try:
+        handle = buffer(SSBO, cells.nbytes, cells.ctypes.data, 0x88E4)
+        base(SSBO, 0, handle)
+        bind(0, texture.id, 0, 0, 0, 0x88B9, 0x881A)  # write-only RGBA16F
+        use(program)
+        location = gl("glGetUniformLocation", I, U, c.c_char_p)(program, b"pitch")
+        gl("glUniform1f", None, I, c.c_float)(location, pitch)
+        dispatch(SIZE//8, SIZE//8, len(HEIGHTS))
+        barrier(0x0008 | 0x0400 | 0x0100)  # texture fetch, framebuffer, texture updates
+        error = gl("glGetError", U)()
+        if error:
+            raise RuntimeError(f"sky compute GL error {error:#x}")
+    finally:
+        use(previous.value)
+        bind(0, 0, 0, 0, 0, 0x88B9, 0x881A)
+        base(SSBO, 0, 0)
+        delete(handle)
+        gl("glDeleteProgram", None, U)(program)

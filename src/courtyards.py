@@ -1227,7 +1227,7 @@ def _generate(w, pending, layouts=False, pool=None):
         with snapshot.open('wb') as f:
             pickle.dump(view, f, pickle.HIGHEST_PROTOCOL)
         # Small repairs cannot amortize loading the whole world in every process.
-        limit = min(8 if len(keys) <= 640 else 24, max(2, len(keys) // 40))
+        limit = min(8, max(2, len(keys) // 40)) if len(keys) <= 640 else max(8, len(keys) // 64)
         try:
             yield from cityjobs.completed(pool, _worker, ((snapshot, key, layouts) for key in keys), limit)
         finally:

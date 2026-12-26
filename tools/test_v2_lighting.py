@@ -55,6 +55,23 @@ def check_reflection():
     assert sky[SIZE//2,SIZE//2,0]<.95 and sky[SIZE//2,SIZE//2,1]<0
     assert sky[SIZE//2+2*SIZE,SIZE//2,0]==1 and sky[0,0,0]==1
     cache.install_sky(sky,pitch)
+    if sys.platform == "win32" and cache.target.texture.format == rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16:
+        from renderer_v2.irradiance import inputs, project_gpu, project
+        from renderer_v2.native import gl, U, I, P
+        texture = cache.target.texture
+        world.th_v = lambda x,z: 240 + 15*np.sin(x/250.) + 20*np.cos(z/200.)
+        world.lamps = [(4,8),(-12,10)]
+        data = inputs(world)
+        project_gpu(texture,*data)
+        atlas = np.empty((texture.height,texture.width,4),np.float16)
+        gl("glBindTexture",None,U,U)(0x0DE1,texture.id)
+        gl("glGetTexImage",None,U,I,U,U,P)(0x0DE1,0,0x1908,0x140B,atlas.ctypes.data)
+        gl("glBindTexture",None,U,U)(0x0DE1,0)
+        expected,_ = project(*data)
+        actual = atlas[700:700+len(expected),:SIZE]
+        assert np.array_equal(expected[:3*SIZE,:,3],actual[:3*SIZE,:,3])
+        assert np.allclose(expected,actual,rtol=0,atol=.001)
+        cache.install_sky(sky,pitch)
     source = present._hdr_target(32,32)
     rt = rl.load_render_texture(4,4)
     cam = rl.Camera3D(rl.Vector3(0,0,0),rl.Vector3(0,0,-1),rl.Vector3(0,1,0),60,0)

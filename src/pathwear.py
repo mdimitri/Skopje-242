@@ -109,7 +109,9 @@ def _union(t):
 
 
 def _area(t):
-    return _union(t[:, :, ::2]).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre")      # closes hairlines
+    area = _union(t[:, :, ::2]).buffer(.01, join_style="mitre").buffer(-.01, join_style="mitre")
+    # Closing hairlines can leave a self-touching ring at a mitred corner.
+    return area if area.is_valid else area.buffer(0)
 
 
 def _rim(mine, near):
@@ -277,7 +279,7 @@ def _cook_all(view, keys, pool):
         with snapshot.open("wb") as f:
             pickle.dump(view, f, 5)
         try:
-            yield from cityjobs.completed(pool, _job, ((snapshot, key) for key in keys), limit=12)
+            yield from cityjobs.completed(pool, _job, ((snapshot, key) for key in keys))
         finally:
             _open.cache_clear()  # release a local fallback mapping
 
@@ -328,6 +330,7 @@ def prepare(w, progress, pool=None, point=None):
         w._paving = file, index
     except OSError as exc:                                    # a full disk: the paving stays new until the next start
         print(f"[paving] not saved: {exc}")
+        return 0
     finally:
         tmp.unlink(missing_ok=True)
     return len(keys)

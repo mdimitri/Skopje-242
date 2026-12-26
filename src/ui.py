@@ -144,6 +144,7 @@ class Loader:
         self.last_draw = 0.0
         self.log = []
         self.rows = []
+        self.bar_glyphs = {}
         self.row_history = {}
         self.background = {}
         self.radio_count = None
@@ -443,6 +444,21 @@ class Loader:
             detail = f"{rate:.1f}".replace(".", ",") + " / сек    ·    " + detail
         return label, done / total, detail
 
+    def _bar_metrics(self, text, size):
+        """Use visible glyph bounds, excluding the condensed font's internal leading."""
+        face = font._f("cond")
+        if face is None:
+            return round(size / .9), 1
+        chars = set(text + "0%") - {" "}
+        for char in chars - self.bar_glyphs.keys():
+            glyph = rl.get_glyph_info(face, ord(char))
+            self.bar_glyphs[char] = glyph.offsetY, glyph.offsetY + glyph.image.height
+        scale = size / face.baseSize
+        top = round(min(self.bar_glyphs[c][0] for c in chars) * scale)
+        bottom = round(max(self.bar_glyphs[c][1] for c in chars) * scale)
+        pad = max(1, round((bottom - top) / 18))
+        return bottom - top + 2 * pad, pad - top
+
     def draw(self, force=False):
         now = time.time()
         frame_start = time.monotonic()
@@ -457,9 +473,8 @@ class Loader:
             self.quip = random.choice(slang.LOADING_QUIPS)
         W, H = rl.get_screen_width(), rl.get_screen_height()
         m = max(12, W // 80)
-        th = 2 * max(13, H // 68)
-        ch = th // 2
-        label_h = max(20, th - 6)
+        total_size = 2 * max(13, H // 68) - 6
+        task_size = total_size - 3
         rows = list(self.rows)
         if not rows and self.cur:
             fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]
@@ -473,8 +488,10 @@ class Loader:
         radio = self.radio_count
         if radio and radio[1]:
             rows.append(("Радио", radio[0] / radio[1], f"{radio[0]}/{radio[1]}"))
+        th, total_offset = self._bar_metrics(T.L_TOTAL.upper() + T.L_ELAPSED + T.L_LEFT, total_size)
+        metrics = [self._bar_metrics(label + detail, task_size) for label, _, detail in rows]
         ty = H - th
-        cy = ty - 3 - max(1, len(rows)) * (label_h + ch + 3)
+        cy = ty - 3 - sum(height + 3 for height, _ in metrics)
         asp = (self.box[3] - self.box[1]) / (self.box[2] - self.box[0])
         full_w = max(120, min(int(W * 0.30), int(H * 0.42 / asp)))
         self.map_w = int(full_w * 0.75)                               # 75% of the old size
@@ -506,6 +523,7 @@ class Loader:
                 y += 17
         # Each concurrent job has its own counter, independent of the total below.
         colors = (CUR_BAR, rl.Color(26, 107, 136, 255), rl.Color(96, 74, 160, 255))
+        bar_y = cy
         for i, (label, fraction, detail) in enumerate(rows):
             col = colors[i % len(colors)]
             if fraction is not None:
@@ -513,12 +531,14 @@ class Loader:
                 if fraction == 1:
                     col = rl.Color(24, 116, 87, 255)
                 detail = f"{detail}    {int(fraction * 100)}%"
-            self._tbar(m, cy + i * (label_h + ch + 3), W - 2 * m, ch, fraction, col, label, detail, label_h)
+            ch, offset = metrics[i]
+            self._tbar(m, bar_y, W - 2 * m, ch, fraction, col, label, detail, task_size, offset)
+            bar_y += ch + 3
         ov = self.overall()
         el = now - self.t0
         eta = (el / ov - el) if ov > 0.05 else 0
         right = f"{T.L_ELAPSED} {_fmt(el)}" + (f"   {T.L_LEFT} {_fmt(eta)}" if eta else "")
-        self._tbar(0, ty, W, th, ov, PINK, f"{T.L_TOTAL.upper()}  {int(ov * 100):3d}%", right)
+        self._tbar(0, ty, W, th, ov, PINK, f"{T.L_TOTAL.upper()}  {int(ov * 100):3d}%", right, total_size, total_offset)
         corner.avoid((0, ltop - 4, lw + 2 * m, H - ltop + 4), (mx - 8, top - 8, self.map_w + 16, H - top + 8), (W - 120, 10, 108, 34))
         if self.music is not None:
             self.music.widget()
@@ -530,18 +550,18 @@ class Loader:
             self.music.update()
 
     @staticmethod
-    def _tbar(x, y, w, h, f, col, left, right, label_h=0):
-        """Thin tasks carry their labels above the track. The total keeps them inside."""
-        rl.draw_rectangle(x, y, w, h + label_h, rl.Color(20, 16, 26, 230))
+    def _tbar(x, y, w, h, f, col, left, right, sz, offset_y):
+        """Centre each label inside its track with five percent top and bottom padding."""
+        rl.draw_rectangle(x, y, w, h, rl.Color(20, 16, 26, 230))
         if f is None:  # no known total: moving segment, never a made-up percentage
             offset = int((w - w // 5) * abs(time.monotonic() % 2 - 1))
-            rl.draw_rectangle(x + offset, y + label_h, w // 5, h, col)
+            rl.draw_rectangle(x + offset, y, w // 5, h, col)
         else:
-            rl.draw_rectangle(x, y + label_h, int(w * f), h, col)
-        sz = label_h - 3 if label_h else h - 6
+            rl.draw_rectangle(x, y, int(w * f), h, col)
+        y += offset_y
         rt = font.measure_text(right, sz, "cond")
-        font.draw_text(font.fit(left, sz, w - rt - 40, "cond"), x + 12, y + 2, sz, rl.WHITE, bold="cond")
-        font.draw_text(right, x + w - rt - 12, y + 2, sz, rl.WHITE, bold="cond")
+        font.draw_text(font.fit(left, sz, w - rt - 40, "cond"), x + 12, y, sz, rl.WHITE, bold="cond")
+        font.draw_text(right, x + w - rt - 12, y, sz, rl.WHITE, bold="cond")
 
     def preview_city(self, path):
         """Preload cached LoadMap layers right when Loader starts so the map is alive during textures/models too."""

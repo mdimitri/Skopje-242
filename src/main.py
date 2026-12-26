@@ -1021,6 +1021,7 @@ def main():
         if "courtyard" in tex:
             import courtyards
             import pathwear
+            from shapely.errors import GEOSException
             points = queue.SimpleQueue()
             yards = ("Проверка на дворовите", 0, None, .05, 0)
             paving = ("Проверка на тротоарите", 0, None)
@@ -1045,10 +1046,21 @@ def main():
                 paving = "Тротоари", done, total
 
             def prepare_pages():
-                with cityjobs.workers(cityjobs.page_limit()) as pool, ThreadPoolExecutor(1) as thread:
+                limit = cityjobs.worker_limit()
+                log(f"[load] city workers: up to {limit}, performance cores first")
+                with cityjobs.workers(limit) as pool, ThreadPoolExecutor(1) as thread:
                     def wear():
                         nonlocal paving
-                        made = pathwear.prepare(world, paving_count, pool, lambda k: points.put(("paving", k)))
+                        try:
+                            made = pathwear.prepare(world, paving_count, pool, lambda k: points.put(("paving", k)))
+                        except GEOSException:
+                            log("[load] paving failed: " + traceback.format_exc())
+                            paving = "Тротоари без траги од користење", 0, 1
+                            return
+                        if not made and paving[2]:
+                            log("[load] paving cache not saved")
+                            paving = "Тротоарите не се зачувани", 0, 1
+                            return
                         if paving[2] is None:
                             paving = "Тротоари од кеш" if world._paving[1] else "Тротоари", 0, 0
                         log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
@@ -1112,9 +1124,9 @@ def main():
         else:
             loader.draw()
 
-    from renderer_v2.irradiance import bake as bake_sky
+    from renderer_v2 import irradiance
     with ThreadPoolExecutor(1, thread_name_prefix="sky-light") as lighting:
-        sky_light = lighting.submit(bake_sky, world)
+        sky_light = lighting.submit(irradiance.inputs, world)
         loader.background["Осветлување на небото"] = sky_light, time.time()
         roots = loading_task(
             lambda: renderer.farview.root_arrays(
@@ -1130,7 +1142,17 @@ def main():
         del roots
         loader.tick(.95, "Осветлување на небото")
         loader.background.pop("Осветлување на небото", None)
-        present.reflections.install_sky(*load_while_drawing(sky_light.result))
+        sky_inputs = load_while_drawing(sky_light.result)
+        atlas = present.reflections.target.texture
+        if atlas.format == rl.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16:
+            try:
+                irradiance.project_gpu(atlas, *sky_inputs)
+                present.reflections.pitch = sky_inputs[-1]
+                log("[load] sky lighting baked on GPU")
+            except RuntimeError as exc:
+                log(f"[load] sky lighting CPU fallback: {exc}")
+                present.reflections.install_sky(*load_while_drawing(lambda: irradiance.project(*sky_inputs)))
+        del sky_inputs, sky_light
     rng = random.Random(a.seed)
     loader.begin("simulation")
     import traffic_tuning

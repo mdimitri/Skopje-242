@@ -315,7 +315,7 @@ class FarView:
 
         found = {}
         size = self.w.chunk
-        with cityjobs.workers(16 if len(keys) >= 128 or total >= 32768 else 1) as pool:
+        with cityjobs.workers(min(cityjobs.worker_limit(192), max(len(keys) // 128, total // 32768, 1))) as pool:
             with ThreadPoolExecutor(1) as thread:
                 if has_trees:
                     forest = thread.submit(pack, self.w, self.ta, self.idx[1], TILE, pool, trees_done)

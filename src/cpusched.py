@@ -8,11 +8,12 @@ _PROCESS_POWER_THROTTLING = 4                  # ProcessPowerThrottling (PROCESS
 _EXECUTION_SPEED = 0x1                         # PROCESS_POWER_THROTTLING_EXECUTION_SPEED
 ABOVE_NORMAL, BELOW_NORMAL = 0x8000, 0x4000    # priority classes
 _CPU_SETS = None
+_LOADING_CPUS = ()
 
 
 def _hybrid_cpu_sets():
     """Return (p_core_ids, e_core_ids) on Windows hybrid CPUs (Intel 12th+ Gen), else ((), ())."""
-    global _CPU_SETS
+    global _CPU_SETS, _LOADING_CPUS
     if _CPU_SETS is not None:
         return _CPU_SETS
     if sys.platform != "win32":
@@ -43,10 +44,13 @@ def _hybrid_cpu_sets():
             _CPU_SETS = ((), ())
             return _CPU_SETS
         rows = []
+        cores = {}
         off = 0
         while off < need.value:
             info = _CPU_SET_INFO.from_buffer(buf, off)
             rows.append((int(info.EfficiencyClass), int(info.Id)))
+            if info.Group == 0:
+                cores.setdefault((info.EfficiencyClass, info.CoreIndex), []).append(info.LogicalProcessorIndex)
             off += info.Size
         effs = {e for e, _ in rows}
         if len(effs) >= 2:
@@ -54,6 +58,10 @@ def _hybrid_cpu_sets():
             p_ids = tuple(cid for e, cid in rows if e == hi)
             e_ids = tuple(cid for e, cid in rows if e < hi)
             _CPU_SETS = (p_ids, e_ids)
+            # One worker per physical P-core first, then its siblings, then E-cores.
+            order = sorted((-eff, sibling, cpu) for (eff, _), group in cores.items()
+                           for sibling, cpu in enumerate(group))
+            _LOADING_CPUS = tuple(cpu for _, _, cpu in order)
         else:
             _CPU_SETS = ((), ())
     except Exception:  # noqa: BLE001
@@ -117,9 +125,8 @@ def worker():
     return ok
 
 
-def game():
-    """The game process: tell Windows never to throttle it (no EcoQoS, no timer coalescing), and prefer P-cores
-    on hybrid Intel CPUs so the main frame thread is never parked on an efficiency core. -> a short note for game.log."""
+def game(loading_slot=None):
+    """Disable EcoQoS. Prefer P-cores for the window and spread short-lived baking workers across the allowed cores."""
     import os
     if sys.platform != "win32" or os.environ.get("SK242_NOSCHED"):
         return ""
@@ -134,13 +141,24 @@ def game():
         k.GetCurrentProcess.restype = k.GetCurrentThread.restype = wintypes.HANDLE      # (a plain int restype cut the handle: the calls failed)
         k.SetProcessInformation.argtypes = k.SetThreadInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
         k.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        k.SetPriorityClass(k.GetCurrentProcess(), ABOVE_NORMAL)
+        if loading_slot is None:
+            k.SetPriorityClass(k.GetCurrentProcess(), ABOVE_NORMAL)
         st = _PPT(1, _EXECUTION_SPEED, 0)          # execution speed + ignore timer resolution: both forced OFF (high QoS)
         ok = k.SetProcessInformation(k.GetCurrentProcess(), _PROCESS_POWER_THROTTLING, ctypes.byref(st), ctypes.sizeof(st))
         tt = _PPT(1, _EXECUTION_SPEED, 0)
         ok2 = k.SetThreadInformation(k.GetCurrentThread(), 3, ctypes.byref(tt), ctypes.sizeof(tt))   # ThreadPowerThrottling
         note.append(f"throttling off: process {'ok' if ok else 'failed %d' % ctypes.get_last_error()}, frame thread {'ok' if ok2 else 'failed %d' % ctypes.get_last_error()}")
         p_ids, e_ids = _hybrid_cpu_sets()
+        if loading_slot is not None:
+            if _LOADING_CPUS:
+                k.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p)
+                k.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
+                allowed, system = ctypes.c_size_t(), ctypes.c_size_t()
+                if k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(allowed), ctypes.byref(system)):
+                    order = [cpu for cpu in _LOADING_CPUS if allowed.value & (1 << cpu)]
+                    if loading_slot < len(order):
+                        k.SetProcessAffinityMask(k.GetCurrentProcess(), ctypes.c_size_t(1 << order[loading_slot]))
+            return ""
         if p_ids and e_ids:
             try:
                 k.SetThreadSelectedCpuSets.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG), wintypes.ULONG)

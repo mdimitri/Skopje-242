@@ -11,8 +11,8 @@ from .native import I, U, P, Z, gl, buffer, delete
 SSBO, INDIRECT = 0x90D2, 0x8F3F
 
 
-def compile_kernel(forest=False):
-    code = shader("submit.comp")
+def compile_kernel(forest=False, name="submit.comp"):
+    code = shader(name)
     if forest:
         code = code.replace("layout(local_size", "#define FOREST\nlayout(local_size")
     src = c.c_char_p(code.encode())
