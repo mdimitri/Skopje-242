@@ -9,6 +9,7 @@ import actors
 FIRE_REACH = 5.5                  # a burning car sets another one alight within this distance (m)
 FIRE_TIME = 2.6                   # seconds of exposure at point-blank range before a neighbour ignites
 LIGHT_H, TALL_H = 2.2, 5.0        # props lower than LIGHT_H fly when hit, taller than TALL_H are posts / poles
+PROP_HOLD_S, PROP_FADE_S = 30.0, 4.0  # knocked props rest 30 s before fading out over 4 s
 
 
 def height(w, pt):
@@ -17,11 +18,14 @@ def height(w, pt):
 
 
 def _kind(w, pt):
-    """tree | post | light | mid: what a collision point (x, y, r, lo, hi) is, judged by its size."""
+    """tree | bush | post | light | mid: what a collision point (x, y, r, lo, hi) is, judged by its size."""
     tr = pt[2]
     h = height(w, pt)
     if tr >= 0.45 and h > 8:
         return "tree"
+    if (0.45 <= tr <= 0.65 and getattr(w, "has_tree", None) and w.has_tree(pt[0], pt[1])
+            and int(w.tree_info(pt[0], pt[1])[1]) == 255):
+        return "bush"
     if h > TALL_H:
         return "post"
     return "light" if h < LIGHT_H else "mid"
@@ -41,18 +45,18 @@ class Chaos:
         k = _kind(w, pt)
         w.break_point(pt, (vx, vy))
         if fly is None:
-            fly = k == "light"
-        if k == "tree":
+            fly = k in ("light", "mid")
+        if k in ("tree", "bush"):
             col = (120, 96, 70)
         elif k == "post":
             col = (150, 150, 156)
         else:
             col = rng.choice(((96, 112, 100), (140, 110, 80), (120, 120, 126), (60, 100, 150)))
-        if fly and k != "tree":
+        if fly and k not in ("tree", "bush"):
             h = max(0.3, min(1.4, height(w, pt)))
             gy = w.ground_y(pt[0], pt[1])
             self.fly.append([pt[0], pt[1], gy + 0.2, vx, vy, up + rng.uniform(0, 2.0), 0.0, rng.uniform(-300, 300),
-                             max(0.25, pt[2] * 2), h, col, 14.0])
+                             max(0.25, pt[2] * 2), h, col, PROP_HOLD_S + PROP_FADE_S])
             if len(self.fly) > 60:
                 self.fly.pop(0)
         sim.ev("prop_break", x=pt[0], y=pt[1], kind=k, fly=bool(fly))

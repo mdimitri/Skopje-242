@@ -653,6 +653,43 @@ def polygonal(shape):
     return shape if shape.geom_type in {"Polygon", "MultiPolygon"} else unary_union(polys(shape))
 
 
+def _slanted_prism(mesh, shape, asphalt, y0, y1, top, side, slant=0.08, cap=0.0, cap_col=None):
+    """Raised slab with a slanted curb face along asphalt-facing edges and optional stone cap."""
+    shape = polygonal(shape)
+    if shape.is_empty:
+        return
+    if not asphalt.is_empty and slant > 0:
+        band = polygonal(shape.intersection(asphalt.buffer(slant, quad_segs=ARC)))
+        if not band.is_empty:
+            shapely.prepare(asphalt)
+            rest = polygonal(shape.difference(band))
+            mesh.poly(
+                band,
+                lambda x, y, _a=asphalt, _y1=y1, _s=slant: _y1 * np.minimum(1.0, shapely.distance(_a, shapely.points(x, y)) / _s),
+                side,
+            )
+            for p in polys(merged(band)):
+                mesh.wall_ring(p.exterior.coords, y0, 0.0, side)
+                for r in p.interiors:
+                    mesh.wall_ring(r.coords, y0, 0.0, side)
+            if cap > 0 and cap_col is not None and not rest.is_empty:
+                cap_strip = polygonal(rest.intersection(asphalt.buffer(slant + cap, quad_segs=ARC)))
+                if not cap_strip.is_empty:
+                    mesh.poly(cap_strip, y1, cap_col)
+                    rest = polygonal(rest.difference(cap_strip))
+            if not rest.is_empty:
+                mesh.poly(rest, y1, top)
+            road_edge = asphalt.buffer(0.02, quad_segs=ARC)
+            for p in polys(merged(shape)):
+                for ring in (p.exterior.coords, *(r.coords for r in p.interiors)):
+                    non_road = LineString(ring).difference(road_edge)
+                    for seg in getattr(non_road, "geoms", (non_road,)):
+                        if seg.geom_type == "LineString" and len(seg.coords) >= 2:
+                            mesh.wall_ring(seg.coords, y0, y1, side)
+            return
+    mesh.prism(shape, y0, y1, top, side)
+
+
 def median_corridors(edges, layout):
     for near, far in layout.get("median_corridors", []):
         sides = []
@@ -960,12 +997,27 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
         mesh.poly(bounds, -0.075, (108, 123, 94))
     mesh.poly(asphalt, 0, (57, 61, 66))
     mesh.prism(grass, -0.065, 0.125, (111, 137, 82), (155, 150, 129))
-    mesh.prism(pavement, -0.065, 0.145, (181, 175, 161), (143, 139, 128))
-    mesh.prism(curb.difference(median) if not median.is_empty else curb, -0.065, 0.155, (203, 197, 181), (154, 148, 136))
+    _slanted_prism(mesh, pavement, asphalt, -0.065, 0.145, (181, 175, 161), (154, 148, 136),
+                   slant=0.08, cap=0.12, cap_col=(203, 197, 181))
+    _slanted_prism(mesh, curb.difference(median) if not median.is_empty else curb, asphalt, -0.065, 0.155,
+                   (203, 197, 181), (154, 148, 136), slant=0.08)
     if not median.is_empty:
-        mesh.prism(median.difference(planted), -0.065, 0.290, (203, 197, 181), (154, 148, 136))
-        mesh.prism(planted, -0.065, 0.290, (111, 137, 82), (155, 150, 129))
+        _slanted_prism(mesh, median.difference(planted), asphalt, -0.065, 0.290,
+                       (203, 197, 181), (154, 148, 136), slant=0.10)
+        _slanted_prism(mesh, planted, asphalt, -0.065, 0.290,
+                       (111, 137, 82), (155, 150, 129), slant=0.10)
     mesh.prism(paths, -0.065, 0.145, (164, 157, 143), (136, 131, 121))
+    # Backside sloped grass verge hugging the upper sidewalk lip down into the terrain.
+    occupied = unary_union([asphalt, pavement, curb, landings, cut_throughs, paths, median, grass])
+    verge = polygonal(pavement.buffer(0.80, quad_segs=ARC).difference(occupied).intersection(bounds))
+    if not verge.is_empty:
+        shapely.prepare(pavement)
+        mesh.poly(
+            verge,
+            lambda x, y, _p=pavement: 0.133 - 0.198 * np.minimum(1.0, shapely.distance(_p, shapely.points(x, y)) / 0.80),
+            (111, 137, 82),
+            surface=False,
+        )
     mesh.poly(landings, lambda x, y: 0.145 * np.minimum(1, shapely.distance(asphalt, shapely.points(x, y)) / 1.35),
               (181, 175, 161))
     mesh.poly(cut_throughs, 0, (181, 175, 161))

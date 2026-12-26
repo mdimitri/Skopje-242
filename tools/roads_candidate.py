@@ -153,11 +153,11 @@ class TileMesh(Mesh):
         super().__init__()
         self.bounds = bounds
 
-    def poly(self, shape, y, col, lit=True):
+    def poly(self, shape, y, col, lit=True, surface=True):
         for part in polys(shape):
             clipped = part.intersection(self.bounds)
-            super().poly(clipped, y, col, lit)
-            if hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155, 0.290)):
+            super().poly(clipped, y, col, lit, surface=surface)
+            if surface and hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155, 0.290)):
                 height = None if callable(y) else round((y + 0.06) * 100)
                 ox, oy = self.surface_origin
                 def pixels(ring):
@@ -177,7 +177,9 @@ class TileMesh(Mesh):
                     if callable(y):
                         rows, cols = np.nonzero(np.asarray(mask))
                         values = np.zeros((mask.height, mask.width), dtype=np.uint8)
-                        values[rows, cols] = np.rint(6 + 100 * y(ox + (cols+x0+.5)/2, oy + (rows+y0+.5)/2))
+                        values[rows, cols] = np.clip(
+                            np.rint(6 + 100 * y(ox + (cols+x0+.5)/2, oy + (rows+y0+.5)/2)), 0, 255
+                        )
                         fill = Image.fromarray(values)
                     self.surface.paste(fill, (x0, y0, x1 + 1, y1 + 1), mask)
 

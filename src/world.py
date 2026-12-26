@@ -1312,15 +1312,18 @@ class World:
                 direction = (fall[0] / length, fall[1] / length)
         seed = int(e[0] * 37 + e[1] * 91) & 0xffff
         g0 = None
+        bush = False
         if e[2] >= 0.45:
             g0 = self.ground_y(e[0], e[1])
             tree = e[4] - max(e[3], g0 - 0.3) > 8       # (`lo` of low props reaches far below the ground)
             if not tree and e[2] <= 0.65 and int(self.tree_info(e[0], e[1])[1]) == 255:
                 tree = True
+                bush = True
         else:
             tree = False
         if tree and len(getattr(self, "trees", ())) and not self.has_tree(e[0], e[1]):
             tree = False                                # a tall pole / mast is not a tree: no fallen tree model, no leaves
+            bush = False
         if e[4] - e[3] <= 5.0:
             hgt = e[4] - e[3]
         else:
@@ -1343,14 +1346,14 @@ class World:
         if boards is not None and boards.break_at(e[0], e[1], direction):
             self.broken.append((e[0], e[1], e[2], e[4], "billboard", seed, *direction))
             return
-        bk = "hidden" if silent else ("tree" if tree else ("post" if hgt > 5.0 else "mid"))
+        bk = "hidden" if silent else ("bush" if bush else ("tree" if tree else ("post" if hgt > 5.0 else "mid")))
         rec = (e[0], e[1], 4.2 if tree else max(0.7, e[2] + 0.5), e[4] + (6 if tree else 0.5),
                bk, seed, direction[0], direction[1])
         self.broken.append(rec)
-        if not silent:
+        if not silent and bk not in ("bush", "mid"):
             if not hasattr(self, "broken_vis"):
                 self.broken_vis = []
-            self.broken_vis.append(rec)
+            self.broken_vis.append((*rec, time.monotonic()))
         hx = self.hide_extra.get((e[0], e[1]))
         if hx:
             if g0 is None:

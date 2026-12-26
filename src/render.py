@@ -1924,29 +1924,61 @@ class Renderer:
                     else:
                         rl.draw_model_ex(m, V3(x, gy0 + 0.55 + 0.18 * math.sin(t * 3 + x), z), UP, (t * 90) % 360, V3(1.25, 1.25, 1.25), WHITE)
             self._draw_glows(cam, pk_glows)
-            # what is left of broken trees / posts / props (stump, bent pole, rubble): they stay, they just stop being solid
-            for bx, bz, _r, _hi, bk, seed, dx, dy in getattr(w, "broken_vis", w.broken):
-                if bk not in ("billboard", "hidden") and self._in(bx, bz, rect):
-                    key = (bk, seed % 6 if bk == "mid" else 0)
-                    m = self.wreck_models.get(key)
-                    if m is None and key not in self.wreck_models:
-                        family = "bark" if bk == "tree" else "metal"
-                        m = self.wreck_models[key] = gl3d.object_detail(gl3d.wreck_model(bk, seed), family, seed)
-                    if m is not None:
-                        yaw = -math.degrees(math.atan2(dy, dx)) if bk == "post" else float(seed % 360)
-                        rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, yaw, ONE, WHITE)
+            # what is left of broken trees / posts: stumps stay, bumped-over posts fade out after 30 s
+            bvis = getattr(w, "broken_vis", None)
+            vis_list = bvis if bvis is not None else w.broken
+            if vis_list:
+                now_bv = time.monotonic()
+                keep_bv = []
+                for rec in vis_list:
+                    bx, bz, _r, _hi, bk, seed, dx, dy = rec[:8]
+                    t0_ = rec[8] if len(rec) > 8 else None
+                    if bk in ("billboard", "hidden", "bush", "mid"):
+                        continue
+                    alpha = 255
+                    if bk == "post" and t0_ is not None:
+                        age = max(0.0, now_bv - t0_)
+                        if age >= 34.0:
+                            continue
+                        if age > 30.0:
+                            alpha = max(1, int(255 * (1.0 - (age - 30.0) / 4.0)))
+                    keep_bv.append(rec)
+                    if self._in(bx, bz, rect):
+                        key = (bk, seed % 6 if bk == "mid" else 0)
+                        m = self.wreck_models.get(key)
+                        if m is None and key not in self.wreck_models:
+                            family = "bark" if bk == "tree" else "metal"
+                            m = self.wreck_models[key] = gl3d.object_detail(gl3d.wreck_model(bk, seed), family, seed)
+                        if m is not None:
+                            yaw = -math.degrees(math.atan2(dy, dx)) if bk == "post" else float(seed % 360)
+                            rl.draw_model_ex(m, V3(bx, w.ground_y(bx, bz), bz), UP, yaw, ONE, rl.Color(255, 255, 255, alpha))
+                if bvis is not None and len(keep_bv) != len(bvis):
+                    bvis[:] = keep_bv
             fl = getattr(w, "fallen", None)
-            if fl and gl3d.tree_pack() is not None:                   # trees knocked over: they tip about their foot, then lie there
+            if fl and gl3d.tree_pack() is not None:                   # trees/bushes knocked over: bushes fade out after 30 s
                 now_ = time.monotonic()
-                for fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_, tint_ in fl:
+                keep_fl = []
+                for item in fl:
+                    fx_, fy_, sp_, v_, yaw_, sc_, dx_, dz_, t0_, bare_, tint_ = item
+                    elapsed = max(0.0, now_ - t0_)
+                    if sp_ == "bush":
+                        if elapsed >= 34.0:
+                            continue
+                        fade = 1.0 - (elapsed - 30.0) / 4.0 if elapsed > 30.0 else 0.0
+                    else:
+                        fade = 0.0
+                    keep_fl.append(item)
                     if not self._in(fx_, fy_, rect, 8.0):
                         continue
-                    age = min(1.0, (now_ - t0_) / 1.5)
-                    ang = 82.0 * age * age
+                    age = min(1.0, elapsed / (0.8 if sp_ == "bush" else 1.5))
+                    ang = (78.0 if sp_ == "bush" else 82.0) * age * age
                     ms = self._fall_model(sp_, v_, 4 if len(fl) < 12 else 3)
+                    lift_ = (0.28 if sp_ == "bush" else 0.9) * sc_ * age * age
                     M_ = rl.matrix_multiply(rl.matrix_scale(sc_, sc_, sc_), rl.matrix_rotate_y(-yaw_))
                     M_ = rl.matrix_multiply(M_, rl.matrix_rotate(V3(dz_, 0, -dx_), math.radians(ang)))
-                    M_ = rl.matrix_multiply(M_, rl.matrix_translate(fx_, w.ground_y(fx_, fy_) + 0.9 * sc_ * age * age, fy_))
+                    M_ = rl.matrix_multiply(M_, rl.matrix_translate(fx_, w.ground_y(fx_, fy_) + lift_, fy_))
+                    if fade > 0.0:
+                        gl3d.tree_fade(max(0.01, fade))
                     for m_ in (ms[:1] if bare_ else ms):             # a tree stripped by an earlier hit lies bare
                         if m_ is not None:
                             old_t = _keep(m_.transform)
@@ -1954,6 +1986,10 @@ class Renderer:
                             tc_ = int(max(0, min(255, 255 * tint_)))
                             rl.draw_model(m_, V3(0, 0, 0), 1.0, rl.Color(tc_, tc_, tc_, 255))
                             m_.transform = old_t[0]
+                    if fade > 0.0:
+                        gl3d.tree_fade(0.0)
+                if len(keep_fl) != len(fl):
+                    w.fallen[:] = keep_fl
             sg = getattr(w, "shedding", None)
             if sg and gl3d.tree_pack() is not None:                    # a tree losing its leaves: they go from the top down
                 now_ = time.monotonic()
@@ -2443,12 +2479,13 @@ class Renderer:
                 bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0), self.frustum)
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
-        for f in sim.chaos.fly:                                      # punched / blasted props tumbling through the air
+        for f in sim.chaos.fly:                                      # punched / blasted props tumbling then fading after 30 s
             if self._in(f[0], f[1], rect):
+                alpha = max(1, min(255, int(255 * min(1.0, f[11] / 4.0))))
                 rl.rl_push_matrix()
                 rl.rl_translatef(f[0], f[2], f[1])
                 rl.rl_rotatef(f[6], 0.6, 0.3, 0.74)
-                rl.draw_cube(V3(0, 0, 0), f[8], f[9], f[8], rl.Color(f[10][0], f[10][1], f[10][2], 255))
+                rl.draw_cube(V3(0, 0, 0), f[8], f[9], f[8], rl.Color(f[10][0], f[10][1], f[10][2], alpha))
                 rl.rl_pop_matrix()
 
         # the player's marker shines through the bridge deck when they are underneath it

@@ -64,7 +64,7 @@ class Mesh:
         self.P.extend(t.reshape(-1, 3))
         self.C.extend(np.repeat(cc, 3, axis=0).tolist())
 
-    def poly(self, g, y, col, lit=True):
+    def poly(self, g, y, col, lit=True, surface=True):
         """Fill a shapely (Multi)Polygon, holes included, flat at height y (y may be a function of coordinate arrays
         (x, z) -> heights)."""
         for p in polys(merged(g)):
