@@ -70,7 +70,8 @@ class WorkerFleet:
         t._at_stop = at_stop
         self.tr = t
         for bus in self.by.values():                   # (a restarted worker gets the lines with its first buses)
-            bus.line = lines[bus.li]
+            if getattr(bus, "kind_", None) == "bus":
+                bus.line = lines[bus.li]
 
     def broken(self, pts):
         """Props the game saw broken (by the player, a crash there...): they stop colliding here too."""

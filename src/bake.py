@@ -834,25 +834,34 @@ class Streamer:
                 rows = [r + [False] for r in rows]
             # Attach tree grates / stone surrounds / cast-iron grilles for urban trees on paved sidewalks & plazas.
             if lvl >= 3 and rows:
-                paved_areas = [w.areas[ai] for ai in ch.get("a", ()) if w.areas[ai].get("kind") in ("plaza", "square", "pedestrian", "promenade")]
-                green_areas = [w.areas[ai] for ai in ch.get("a", ()) if w.areas[ai].get("kind") in ("park", "grass", "wood", "scrub", "cemetery")]
+                paved_areas = []
+                green_areas = []
+                for entry in ch.get("a", ()):
+                    ai, ks = entry if isinstance(entry, tuple) else (entry, None)
+                    a = w.areas[ai]
+                    ak = a.get("kind")
+                    if ak in ("plaza", "square", "pedestrian", "promenade"):
+                        paved_areas.append((a, ks))
+                    elif ak in ("park", "grass", "wood", "scrub", "cemetery", "farmland", "pitch", "playground"):
+                        green_areas.append((a, ks))
                 rs_tiles = getattr(w, "road_surface_tiles", None)
                 def _in_area(ax, az, alist):
-                    for a in alist:
+                    for a, ks in alist:
                         bb = a.get("bb")
-                        if bb and bb[0] <= ax <= bb[2] and bb[1] <= az <= bb[3]:
-                            ring = a.get("ring")
-                            if ring:
-                                inside = False
-                                n_r = len(ring)
-                                j = n_r - 1
-                                for i in range(n_r):
-                                    xi, zi = ring[i]
-                                    xj, zj = ring[j]
-                                    if ((zi > az) != (zj > az)) and (ax < (xj - xi) * (az - zi) / (zj - zi + 1e-9) + xi):
-                                        inside = not inside
-                                    j = i
-                                if inside:
+                        if bb and not (bb[0] <= ax <= bb[2] and bb[1] <= az <= bb[3]):
+                            continue
+                        v = a.get("v")
+                        tri = a.get("tri")
+                        if v and tri:
+                            it = range(len(tri) // 3) if ks is None else ks
+                            for k in it:
+                                p0 = v[tri[3 * k]]
+                                p1 = v[tri[3 * k + 1]]
+                                p2 = v[tri[3 * k + 2]]
+                                d1 = (p1[0] - p0[0]) * (az - p0[1]) - (p1[1] - p0[1]) * (ax - p0[0])
+                                d2 = (p2[0] - p1[0]) * (az - p1[1]) - (p2[1] - p1[1]) * (ax - p1[0])
+                                d3 = (p0[0] - p2[0]) * (az - p2[1]) - (p0[1] - p2[1]) * (ax - p2[0])
+                                if not ((d1 < 0.0 or d2 < 0.0 or d3 < 0.0) and (d1 > 0.0 or d2 > 0.0 or d3 > 0.0)):
                                     return True
                     return False
                 for r in rows:
