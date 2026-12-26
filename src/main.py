@@ -974,7 +974,7 @@ def main():
     if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
         import treegen
         loader.tick(0.14, "tree meshes")
-        load_while_drawing(lambda: (treegen.warm(), fx.warm_leaf_atlas()))  # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
+        load_while_drawing(lambda: (treegen.warm(), fx_mod.warm_leaf_atlas()))  # pure CPU work on a thread: the loading screen and the radio keep running meanwhile
         log(f"[load] tree meshes {time.perf_counter() - _t:.2f}s"); _t = time.perf_counter()
     if "courtyard" in tex:
         import courtyards
