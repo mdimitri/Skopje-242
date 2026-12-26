@@ -25,6 +25,6 @@ Solo, paused cooking scene. Start on foot near a courtyard stove or select the s
 
 ## Reproduce a run
 
-From the splash choose **САНДБОКС → 01 Ајвар сезона**. For a known seed use `run.bat sandbox ajvar --seed 242`. F1–F6 reset to the six work phases. F7 advances the seed. F8 exposes timings, pointer location, temperature and quality. While visible, F9 cycles quarter, double and normal speed and F10 restarts the stage. Esc leaves a text field first, then offers to abandon a live batch. Y confirms and N resumes.
+From the splash choose **МИНИ ИГРИЦИ → 01 Ајвар сезона**. For a known seed use `run.bat sandbox ajvar --seed 242`. F1–F6 reset to the six work phases. F7 advances the seed. F8 exposes timings, pointer location, temperature and quality. While visible, F9 cycles quarter, double and normal speed and F10 restarts the stage. Esc leaves a text field first, then offers to abandon a live batch. Y confirms and N resumes.
 
 Run `tools/test_ajvar.py --render` and `tools/test_sessions.py` using the game's Python. Check cooking errors deliberately, repeat a label with the same name, and reopen the saved slot without its photograph. Test preview exports in `ajvari/qc` separately from city exports in `ajvari/user`.

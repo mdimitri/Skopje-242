@@ -55,7 +55,7 @@ def text(msg, x, y, size=20, color=INK, bold=False, width=0, center=False):
 def panel(ui, error, games, choice):
     rl.draw_rectangle_gradient_v(0, 0, 1280, 720, (23, 45, 40, 255), INK)
     text("СКОПЈЕ 242    /    СЛОБОДНА ИГРА", 95, 78, 20, GOLD, True)
-    text("САНДБОКС", 90, 110, 82, MILK, "cond")
+    text("МИНИ ИГРИЦИ", 90, 110, 82, MILK, "cond", 530)
     text("Избери мини-игра", 95, 231, 29, PAPER, True)
     pick = None
     for i, key in enumerate(games):

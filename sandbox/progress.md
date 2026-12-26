@@ -2,7 +2,7 @@
 
 [Strategy](strategy.md) · [Word catalogue](../sandboxes/Skopje%20242%20-%20Sandbox%20Ideas.docx) · [Activity register](#activity-register) · [History](#change-history) · [Recovery](#recovery-procedure)
 
-**First playable** — Wave 0 hosts [01 Ajvar](../sandboxes/designs/001_ajvar.md) from both the title and solo city. Use **САНДБОКС → 01 Ајвар сезона** or `run.bat sandbox ajvar --seed 242` for isolated QA. See [the test record](#a01-test-record).
+**First playable** — Wave 0 hosts [01 Ajvar](../sandboxes/designs/001_ajvar.md) from both the title and solo city. Use **МИНИ ИГРИЦИ → 01 Ајвар сезона** or `run.bat sandbox ajvar --seed 242` for isolated QA. See [the test record](#a01-test-record).
 
 ## Starting point
 
