@@ -40,6 +40,9 @@ class Engine:
         self.load = self.boost = self.rpm = 0.
         self.pop_due = -1.
         self.motor = synth.PROFILES.get(key[7:])
+        self.heavy = key in ("engine_bus", "engine_truck")
+        name = vehicles.IDS[car.kind].lower()
+        self.turbo = key in ("engine_tdi", "engine_diesel") or "turbo" in name or "gti-" in name
         self.ratios = RATIOS.get(key, GEARS)
         self.cvt = key == "engine_scooter" or "toyota-prius" in vehicles.IDS[car.kind]
         color = getattr(car, "color", 1)
@@ -99,7 +102,12 @@ class Engine:
             self.shift = (now, self.rpm, down, duration)
             cut |= not down and self.load > .55
         self.gear = g
-        target = max(idle, p.shift * fr / (.68 if reverse else self.ratios[g - 1]))
+        target = max(idle, p.shift * fr / self.ratios[g - 1])
+        if reverse:
+            # actors.drive caps reverse at 60% of forward speed. Give the
+            # manoeuvring range a short ratio and allow clutch slip on pickup.
+            u = min(1., fr / .60)
+            target = idle + (p.shift - idle) * (u * (1.7 - .7 * u) + .13 * demand * (1 - u)**3)
         if self.cvt and not reverse:
             target = idle + (p.shift - idle) * min(1., .48 * fr + .67 * demand + .16 * min(1., fr * 9))
             if self.rpm:
@@ -139,8 +147,9 @@ class Engine:
         self.stumble = self.damage * max(0., math.sin(19 * now + self.seed) + .47 * math.sin(7 * now) - .55)
         self.rpm = max(idle, target) * (1 - .105 * self.stumble * max(0., 1 - fr * 6))
         self.load = _follow(self.load, demand, dt, .035 if demand > self.load else .076)
-        boost = self.load * min(1., max(0., (self.rpm / self.idle - 1.) * .78))
-        self.boost = _follow(self.boost, boost, dt, .23 if boost > self.boost else .14)
+        if self.turbo:
+            boost = self.load * min(1., max(0., (self.rpm / self.idle - 1.) * .64))
+            self.boost = _follow(self.boost, boost, dt, .34 if boost > self.boost else .28)
         return cut
 
     def _loop(self, key, gain, pitch):
@@ -187,9 +196,14 @@ class Engine:
             fade = _ease(abs(damage - .6) / .16) * _ease((damage - .1) / .14)
             level = (.24 if damage > .6 else .35) * damage * gain * fade
             self._loop(fault, level, (.66 + .33 * speed) * (.8 if p.clatter else 1.))
-        else:
-            air = (.075 * self.load + .13 * self.boost) * max(0., 1 - 10 * damage)
-            self._loop(key + "_air", gain * air, .68 + .27 * rev + .37 * self.boost)
+        elif self.heavy:
+            # Output shaft follows road speed through gear changes and on overrun.
+            v = abs(self.speed)
+            whir = _ease(v / 5) * (.054 + .044 * self.load) * (1 - 10 * damage)
+            self._loop("engine_gearbox", gain * whir, .36 + .049 * min(v, 32.))
+        elif self.turbo:
+            self._loop("engine_turbo", gain * .078 * self.boost * (1 - 10 * damage),
+                       .68 + .59 * self.boost)
         if self.bite:
             self.audio.play("shift_bite", self.bite, .79 if p.clatter else 1., "engine")
         if opened and cut and speed > 2 and now >= self.pop_due and not p.clatter:

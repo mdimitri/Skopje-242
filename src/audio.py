@@ -501,10 +501,10 @@ def _loopify(x, fade=0.25):
 
 ENGINE_STREAMS = frozenset(
     key + suffix for key, anchors in engine_synth.ANCHORS.items()
-    for suffix in ("", "_air", *(name for name, _ in anchors))
+    for suffix in ("", *(name for name, _ in anchors))
 ) | {"ai_" + key + suffix for key in engine_synth.ANCHORS for suffix in ("", "_run")} | {
     prefix + key for prefix in ("", "ai_") for key in ("engine_ev", "engine_ev_avas", "engine_ev_avas_rev")
-} | {"engine_cycle", "engine_misfire", "engine_knock", "rotor"}
+} | {"engine_cycle", "engine_misfire", "engine_knock", "rotor", "engine_turbo", "engine_gearbox"}
 
 LOOP_KEYS = frozenset(k_ for k_ in ("siren_police", "siren_amb", "siren_fire", "siren", "screech", "spray", "lawn_motor", "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind",
                                     "tyre_roll_asphalt", "tyre_gravel", "fire_crackle", "jackhammer", "concrete_mixer", "street_lamp_buzz", "power_transformer_hum", "neon_buzz",

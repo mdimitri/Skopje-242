@@ -121,23 +121,24 @@ def _stem(p, mult, seed, core=False):
     return (.78 * np.tanh(1.45 * _unit(x))).astype(np.float32)
 
 
-def _air(p, seed):
+def _driveline():
     n = 2 * SR
     f = np.fft.rfftfreq(n, 1 / SR)
-    noise = np.fft.rfft(np.random.default_rng(seed).standard_normal(n))
-    x = _band(noise, f, p.intake * 1.5, p.intake * .52) + .21 * _band(noise, f, 2350, 900)
-    if p.clatter and p is not PROFILES["tractor"]:
-        # Narrow turbo spool above the broadband rush, driven separately from crank speed.
-        x += .78 * _band(noise, f, 1140 + p.intake, 23)
-    return _unit(x).astype(np.float32)
+    noise = np.fft.rfft(np.random.default_rng(121).standard_normal(n))
+    turbo = _band(noise, f, 1560, 16) + .078 * _band(noise, f, 1900, 730)
+    # Gear mesh, neighbouring sidebands from the shaft, and softer bearing noise.
+    phase = 2 * np.pi * np.arange(n) / SR
+    mesh = np.sin(606 * phase + .34 * np.sin(18 * phase)) + .23 * np.sin(1212 * phase)
+    gearbox = .085 * mesh + _band(noise, f, 606, 27) + .26 * _band(noise, f, 920, 160)
+    return {"engine_turbo": _unit(turbo).astype(np.float32),
+            "engine_gearbox": _unit(gearbox).astype(np.float32)}
 
 
 def bank():
-    sounds = {}
+    sounds = _driveline()
     for i, (name, p) in enumerate(PROFILES.items()):
         key = "engine_" + name
         sounds[key] = _stem(p, CORE, i, True)
-        sounds[key + "_air"] = _air(p, i + 121)
         for j, (suffix, mult) in enumerate(LAYERS):
             sounds[key + suffix] = _stem(p, mult, 20 + i * len(LAYERS) + j)
         # Traffic has one crank and one broad detail voice, both locked to the same RPM.

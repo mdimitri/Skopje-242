@@ -176,6 +176,36 @@ def damage_sweeps():
     print("Damage replays:", len(kinds), "drivetrains x 6 patterns x 101 health values")
 
 
+def driveline():
+    road = SimpleNamespace(hilly=False, surface=lambda x, y: 2)
+    for kind in (0, 1, 25, 30, 59, 120, 94, 6):
+        sink = Sink()
+        e = engine_audio.Engine(sink)
+        c = actors.Body(0, 0, 0, kind)
+        e.update(c, 0.)
+        assert not {"engine_gearbox", "engine_turbo"} & sink.live.keys()
+        idle = e.rpm
+        for j in range(1, 121):
+            actors.drive(c, -1., 0., False, 1/60, road)
+            e.update(c, j/60, c.drive_pedal)
+            assert e.gear == 1 and not e.shift and len(sink.live) <= 4
+            if j == 20:
+                pickup = e.rpm
+        assert c.vx < 0 and idle + 100 < pickup < e.rpm - 100, kind
+        if kind in (0, 1, 25):
+            assert len(sink.live) <= 3 and not e.boost
+        if kind in (30, 59, 120):
+            peak = sink.live["engine_turbo"][1]
+            for j in range(1, 16):
+                e.update(c, 2 + j/60, 0.)
+            assert 0 < sink.live["engine_turbo"][1] < peak
+        if kind in (94, 6):
+            pitch = sink.live["engine_gearbox"][1]
+            c.vx *= 1.5
+            e.update(c, 2.1, 0.)
+            assert sink.live["engine_gearbox"][1] > pitch
+
+
 def compressor():
     def cycle(kind, brakes=False, traffic=False):
         sink = Sink()
@@ -234,6 +264,7 @@ if __name__ == "__main__":
     assert np.max(np.ptp(traces, axis=0) / traces.mean(axis=0)) < .06
     transitions()
     damage_sweeps()
+    driveline()
     compressor()
     bank()
     print("Engine audio OK")
