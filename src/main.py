@@ -2631,15 +2631,13 @@ def main():
                 rl.enable_cursor()
                 mouse_grab = False
             if wash is None:
-                wash = carwash.Wash(sim)
+                wash = carwash.Wash(sim, aud.master*aud.bus.get("sfx", 1.) if aud.ok and not aud.muted else 0.)
             aud.update(paused=True)
             aud.reap()
             rl.begin_drawing()
-            present.begin()
             try:
-                sim.stations.manual = wash.frame(sw, sh, dt_real)
+                sim.stations.manual = wash.frame(sw, sh, dt_real, present)
             finally:
-                present.end(False, False)
                 rl.end_drawing()
             if not sim.stations.manual:
                 wash.close()

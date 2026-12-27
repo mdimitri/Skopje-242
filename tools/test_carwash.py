@@ -67,6 +67,44 @@ class Washing(unittest.TestCase):
         coat.spray(hit,False,.3)
         self.assertFalse(coat.foam[24,4,36])
 
+    def test_entry_paint_and_make(self):
+        for kind,color in ((0,-1),(0,5),(3,5),(3,2)):
+            car = NS(kind=kind,color=color,dents=[],burn=1.5)
+            with carwash.gl3d.carmesh.detail("max"):
+                road = carwash.gl3d.car_arrays(kind,color,[],.125,player=color<0)
+            for received,expected in zip(carwash.vehicle_arrays(car),road):
+                np.testing.assert_array_equal(received,expected)
+
+    def test_release_and_drain(self):
+        coat = carwash.Coating(np.array([[0,.3,.8],[0,.2,.8],[0,.1,.8]]))
+        coat.foam[24,4,36] = 1.6
+        coat.advance(.05)
+        self.assertGreater(coat.foam[24,3,36],0)
+        flow = carwash.wash_flow.Spray()
+        flow.rng = np.random.default_rng(42)
+        for _ in range(120):
+            flow.step(.05,None,None,False,False,coat.advance(.05))
+        self.assertGreater(flow.floor.depth[:,:,1].sum(),0)
+        flow.floor.land([[0,0,1.6]],[[1.,1.]])
+        before = flow.floor.depth.sum()
+        flow.floor.step(.1)
+        self.assertGreater(flow.floor.drain,0)
+        self.assertLess(flow.floor.depth.sum(),before)
+        self.assertGreaterEqual(flow.floor.depth.min(),0)
+
+    def test_audio_transitions(self):
+        audio = carwash.wash_audio.BayAudio(0)
+        audio.loops = {k:(k,0.) for k in ("pump","jet","foam","splash","drain")}
+        with patch.object(carwash.wash_audio,"rl"), patch.object(audio,"cue") as cue:
+            audio.cues["drips"] = None
+            audio.update(.1,True,True,True,0,0)
+            self.assertGreater(audio.loops["foam"][1],audio.loops["jet"][1])
+            audio.update(.1,True,False,True,0,0)
+            self.assertGreater(audio.loops["jet"][1],audio.loops["foam"][1])
+            audio.update(.1,False,False,False,0,1.)
+            self.assertGreater(audio.loops["drain"][1],audio.loops["jet"][1])
+            self.assertEqual([x.args[0] for x in cue.call_args_list],["click","release","drips"])
+
     def test_star(self):
         police = wanted.Wanted.__new__(wanted.Wanted)
         police.level = 3
