@@ -383,7 +383,9 @@ def furnish(w, key, mesh):
         return np.clip(np.minimum(xy - (x, z), (x + w.chunk, z + w.chunk) - xy).min(1) / 2, 0, 1)
     for p in slabs:                                         # the slabs follow the longest walk beside them, across chunks too
         lengths = [line.buffer(width / 2 + 1).intersection(p).area for line, width in walks]
-        a, b = max(zip(*(lambda c: (c, c[1:]))(np.asarray(walks[int(np.argmax(lengths))][0].coords))), key=lambda e: math.dist(*e))
+        # The ring around a garden may touch no walk: then its own length leads.
+        c = np.asarray(walks[int(np.argmax(lengths))][0].coords if any(lengths) else sh.oriented_envelope(p).exterior.coords)
+        a, b = max(zip(c, c[1:]), key=lambda e: math.dist(*e))
         p = sh.segmentize(p, 2.5)
         rim = p.boundary.difference(seam)
 

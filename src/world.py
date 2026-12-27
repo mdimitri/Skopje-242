@@ -1479,7 +1479,8 @@ class World:
         if not fresh:
             now = time.monotonic()
             if len(trees):
-                self.tree_keep[trees] = False
+                trees = np.asarray(trees)
+                self.tree_keep[trees[trees < len(self.tree_keep)]] = False       # (the traffic worker has no courtyard trees)
             for e in dropped:
                 cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
                 if cell and e in cell:
