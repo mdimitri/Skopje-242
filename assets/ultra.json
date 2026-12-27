@@ -7521,20 +7521,20 @@
       "size": 4983878
     },
     "osm_square_art_bridge": {
-      "bytes": 1342804,
-      "glb": "f05cf741810433227e2de2fd21e2ca0687eef4a57547fc009e3a4cf0bc63f798",
-      "manifest": "2b0e3f2bf33421f5a8e3f0fd0ae37247e856e7b9a7c8cb87c682cdfebd1b0d61",
-      "metadata": 3329,
-      "sha256": "2dd3b4505256b75ca4d87deb7cbb09bf706fe6f7c50a2c76d788f69f245457ea",
-      "size": 180202
+      "bytes": 1609044,
+      "glb": "00a14317e311ed83d3f9156e440b0b311cbde46fb0e2faf6328830d14ac389c1",
+      "manifest": "eca7e4d88b1bbc7128a2180d733c55fb009ff978725b2007b97ae3af19db2667",
+      "metadata": 3460,
+      "sha256": "7760b8f43a32005c8f038bf69304d76c6cfb32b514846bc88cff28f6431cf146",
+      "size": 211830
     },
     "osm_square_eye_bridge": {
-      "bytes": 1608472,
-      "glb": "8aaf096af21efdcef958cce9a783e84ca2d9493e68a4d2c4d5d41cbf7cb0795f",
-      "manifest": "df82472b108e051ea9f565d6ddd32b0a628707452f84bf6d63b9b63529fa853d",
-      "metadata": 3150,
-      "sha256": "ddfd0ba677f5159cc6a8503ced4f4aa4d2d8b6a6303f51cb3fef3a6eff860404",
-      "size": 209427
+      "bytes": 1764296,
+      "glb": "92f655b4b39b6f3b6e53eaf4a84f908cdb7b3c292fae4a10d29ef4087bee485b",
+      "manifest": "c055e9047da9e9e9980b53e2e4ba325b7b56cbd1b7a5b85222315e915e45471c",
+      "metadata": 3263,
+      "sha256": "cf6c20dbaf78721ecfa4f133e0f6a7475e2895b3f9a7d2dc8dc32e69364954ae",
+      "size": 230627
     },
     "osm_square_floor_fountain": {
       "bytes": 579564,
@@ -7545,28 +7545,28 @@
       "size": 78709
     },
     "osm_square_galleon_royal": {
-      "bytes": 435400,
-      "glb": "449437970afa2ddb4e9835cab62a2cbb7c6ca791703155dcaefb5ccbd44f4137",
-      "manifest": "dbff0d21297fd3603fa213cf48791e0166584280094adf6a69eae16a15e80d44",
-      "metadata": 1859,
-      "sha256": "f78b54e0ae9af742ab5b097694996fa8f29631781d04c49012f63a599105befb",
-      "size": 58260
+      "bytes": 625984,
+      "glb": "13f79f201515bba11deb871d011399c0b0efe3c4c06748f662f2d5148285ed8d",
+      "manifest": "2d19ee570ab29529ae2b006f82504e657713bbf8a6a5d4ad888e7df609c5e965",
+      "metadata": 1995,
+      "sha256": "f397084a4d814e1e62702f035af91798279ebb550dc92c773259947e0512e0fb",
+      "size": 104251
     },
     "osm_square_galleon_senigallia": {
-      "bytes": 435400,
-      "glb": "07007e5427dba7b22ee8d07b31cf09af611f3dc8506244f7444917d86498e23f",
-      "manifest": "0c86b938046b961c036e6732be4206416bb03273457fd963d0fa023d5faf126f",
-      "metadata": 1888,
-      "sha256": "2d26982310aa20f5df4411f103b87229a72a3b1d922ffb4578a9f3b1d22e5410",
-      "size": 58889
+      "bytes": 625980,
+      "glb": "65eab65afbddea1974445382a96ebae8ae2e76a401b59bd8747315c1c1108ab4",
+      "manifest": "2419ca8b5bd707f774082ba0e461c4af9e529b1b9f56a05f420f96783f1966f9",
+      "metadata": 2024,
+      "sha256": "175360b037d4925551be1341de6b34da4ee38931ba0607d3c9454071e5cb0d18",
+      "size": 104570
     },
     "osm_square_galleon_srekja": {
-      "bytes": 435404,
-      "glb": "fe6977a6af2f59854d587b5e258bc7e93ff0473eef23a170480ff6dba0bdfdbb",
-      "manifest": "d9938e0472ec012ebb9395655019c97041dd22365799270a12e0c8830a9039a5",
-      "metadata": 1851,
-      "sha256": "693c45397716c2bffaa4157007274652c88ef03ed0eaa1c2a6bfd9ed4914cc1c",
-      "size": 58893
+      "bytes": 625980,
+      "glb": "c6d9dfbc72c8e66cdcc551680ea1e1f179dca66f0c64f9950a4a3266f9db3f00",
+      "manifest": "ff56146a85167a7cde83a40df1d100ea33d7843fe26262646fa2178d89e895a4",
+      "metadata": 1987,
+      "sha256": "7e28f08f3028dd473ce3143a3e6ed6105d9d51edf8afbb320ba515238eff5f0c",
+      "size": 104473
     },
     "osm_square_perimeter_greenery": {
       "bytes": 360044,
@@ -7617,12 +7617,12 @@
       "size": 41466
     },
     "osm_square_stone_bridge": {
-      "bytes": 831460,
-      "glb": "6d2efd078c457f823ad3bbf707207d5947f3e1186f3e5ba19474131801e37bc1",
-      "manifest": "ab0fa069dbc5dd6770d380efb0da13eb1830d534c65cd410011c563d4b935268",
-      "metadata": 1985,
-      "sha256": "e40e5791150c4d735f11d1e18b9bfc8349cd9f2eb93121486a6a034bcc2b375b",
-      "size": 93427
+      "bytes": 1099196,
+      "glb": "c2c91ed2786967557c05746d951dbc114eb127d38d26bb7c9512c4fece9a622b",
+      "manifest": "6052df1ea8cdddbfb7c325f44892889b5ee5d0407615d383956e2d435308545d",
+      "metadata": 3345,
+      "sha256": "f053783bf34ee88e134b6872e5145884a78967c3d238cc4a2ac86e2ab83f019f",
+      "size": 131611
     },
     "osm_square_vardar_quays": {
       "bytes": 4126628,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "2068c666d6d1737dd659d5a0a3b64bac3705c88b"
+  "commit": "d786af75d66fedc3df1cf733b182d851305ccd81"
 }
