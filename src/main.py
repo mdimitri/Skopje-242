@@ -217,7 +217,7 @@ if _EARLY_CFG is not None:
     _PRE = threading.Thread(target=_import_game, daemon=True)
     _PRE.start()
 
-if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--nomenu", "--size", "--mp-host", "--mp-join", "--sandbox") for x in sys.argv[1:]):
+if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--return-title", "--nomenu", "--size", "--mp-host", "--mp-join", "--sandbox") for x in sys.argv[1:]):
     keep_window_alive(False)                        # the update screens poll and consume their own input
     try:
         import menu as _menu
@@ -807,6 +807,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="offline synthetic demo city")
     ap.add_argument("--refresh", action="store_true", help="re-download the OSM data and rebuild the world")
     ap.add_argument("--rebuild", action="store_true", help="rebuild the world from the downloaded data (the menu's ИЗГРАДИ ГО СВЕТОТ)")
+    ap.add_argument("--return-title", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--load-slot", type=int, choices=range(1, savegame.SLOTS + 1))
     ap.add_argument("--nomenu", action="store_true", help="skip the start menu")
     # developer flags for scripted multiplayer tests (all off by default): two windows over loopback, screenshots, quit
@@ -901,7 +902,8 @@ def main():
         need["build"] = upgrade or not os.path.isfile(manifest)
     if a.rebuild or a.refresh or upgrade:
         need["build"] = True
-    elif not a.test and not a.nomenu and unbuilt:                      # no world yet: the title menu first, the build only on request (a built world loads first, then the menu)
+    elif not a.test and not a.nomenu and (unbuilt or a.return_title):
+        menu_mod.set_theme(cfg["theme"])
         menu_mod.WORLD["built"] = not unbuilt
         menu_mod.WORLD["local_build"] = os.path.isdir(os.path.dirname(manifest)) or not _current_world_version(
             os.path.join(ROOT, "tools", "world_pack.json"), "world_version")
@@ -2963,7 +2965,7 @@ def main():
                         break
                     if res_ == "mainmenu" or res_.startswith("load"):
                         # Start every session through the same world, lobby and character setup.
-                        restart_menu = ["--load-slot", res_[4:]] if res_.startswith("load") else []
+                        restart_menu = ["--load-slot", res_[4:]] if res_.startswith("load") else ["--return-title"]
                         break
             if rl.is_key_pressed(rl.KEY_R) and sim.mode == "car":
                 p = world.nearest_drive_point(sim.car.x, sim.car.y)
@@ -3823,6 +3825,23 @@ def main():
             break
     if mpg is not None:
         mpg.ses.leave()
+    for p_ in RADIO_PROC:
+        if p_.poll() is None:
+            p_.kill()
+    modelpool.stop()
+    if sim.tproc is not None:
+        sim.tproc.stop()
+    # Hand off after stopping child processes. Let the OS reclaim the old
+    # graphics context so native teardown cannot prevent the next session.
+    if restart_menu is not None:
+        if a.world:
+            restart_menu.extend(["--world", a.world])
+        elif a.demo:
+            restart_menu.append("--demo")
+        if a.mute:
+            restart_menu.append("--mute")
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), *restart_menu], cwd=ROOT)
+        os._exit(0)
     for icon in wheel_icons.values():
         rl.unload_render_texture(icon)
     mission_briefing.unload()
@@ -3834,9 +3853,6 @@ def main():
         chase_music.close()
         cabin_music.close()
         car_radio.close()
-        for p_ in RADIO_PROC:
-            if p_.poll() is None:
-                p_.kill()
         aud.close()
     if a.test:
         avg = sum(ft_hist) / len(ft_hist) * 1000
@@ -3850,13 +3866,10 @@ def main():
         print(f"[test] crews: {len(sim.crews.convoys)} convoys {[(cv.state, round(cv.sp, 1), len(cv.cones), len(cv.veh)) for cv in sim.crews.convoys]} stats {sim.crews.stats} paint segments {sim.crews.n_paint} drawn {sim.crews.drawn} rect {getattr(sim, 'view_rect', None)}")
         print(f"[test] ped modes {dict(_c.Counter(p.mode for p in sim.peds.list))} queues {sum(len(q) for q in sim.transit.queue.values())} "
               f"buses {len(sim.transit.buses)} on/off {sim.transit.served} riding {sim.riding is not None} broken {len(getattr(world, 'broken', []))}")
-    modelpool.stop()
     if sim.mowing:
         sim.mowing.close()
     if wash is not None:
         wash.close()
-    if sim.tproc is not None:
-        sim.tproc.stop()
     renderer.close_ped_models()
     if getattr(renderer, "farview", None) is not None:
         renderer.farview.close()
@@ -3892,14 +3905,6 @@ def main():
         present.reflections.close()
     surfacepack.close()
     rl.close_window()
-    if restart_menu is not None:
-        if a.world:
-            restart_menu.extend(["--world", a.world])
-        elif a.demo:
-            restart_menu.append("--demo")
-        if a.mute:
-            restart_menu.append("--mute")
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), *restart_menu], cwd=ROOT)
     # normal exit: hard-exit so no lingering non-daemon thread or child process keeps python (and the console window) alive
     try:
         sys.stdout.flush()
