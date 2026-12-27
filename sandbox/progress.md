@@ -244,6 +244,13 @@ Based on 3662d1af. Supersedes the fixed Biser camera, roast-only pacing, 2400 ×
 
 Baba offers the bread and responds after the bite. Removed Мали from the speaking cast, including the peeling and idle lines. His sticker album and the courtyard football players remain. The GL test checks the speaker, line and absence of a side portrait.
 
+### A06 • 2026-12-27 • Stove, imperfect batches and serving
+
+- Start on the stove itself. Click the door, pick up a log, insert it, light it if cold and kick the door shut. Roasting takes three times as long as A05. Added a pulsing heat glow, refractive shimmer, wisps and intermittent crackle. Inspect with right mouse for the underside dial. Removed the student actor, speech and side portraits. Existing sticker indices stay valid.
+- Peel at least half the skin by weighted area and take the core. Leave seeds or skin to see their effects. Six turns per pepper. The floral pot shows floating oil beads. Dragging past the rim retains the paddle. Overheating darkens the food and lowers quality without discarding it. Excess oil and running out of food still fail.
+- Use the projected landing marker and green rim to pour. Release locks the stream until empty. Turn the jar with alternating hand grips. Save a 2048 × 2048 JPEG and check its path in the pantry. Five bites finish the slice. Existing PNGs remain untouched. Old jars still load.
+- Regression checks in `tools/test_ajvar.py --render` cover both fire starts, half peeling, a scorched batch, slow roasting, stirring outside the pot, four mouse-driven pours, JPEG export, five bites and gift. Check the mix of crackles and the pacing of the longer roast during player QC.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.
