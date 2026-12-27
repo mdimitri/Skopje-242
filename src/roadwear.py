@@ -1,14 +1,16 @@
-"""How far every spot of asphalt is from its kerb, for the wear in gl3d.SOLID_FS: dust gathers along the edges, the lanes stay cleaner.
+"""The shape of the street under every spot of asphalt, for the wear in gl3d.SOLID_FS: dust gathers along the edges, traffic sweeps the lanes.
 
-One 8-bit texture holds the distances of the 8 x 8 chunks around the player.  It repeats every 960 m, so the shader reads it
+Red: metres to the kerb.  Green: half the street's width.  Blue, alpha: which way lies across the street, as the cosine and sine
+of twice its angle (opposite kerbs agree), shorter where no direction holds, as on junctions.
+One texture holds the 8 x 8 chunks around the player.  It repeats every 960 m, so the shader reads it
 straight from the world position."""
 import numpy as np
 import pyray as rl
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filter
 
 SIDE, RES, FINE = 8, 2, 4                  # chunks along the texture, its pixels per metre, pixels per metre while measuring
-REACH = 8.0                                # metres that fill the 8 bits (gl3d.SOLID_FS)
+REACH = 16.0                               # metres that fill the 8 bits (gl3d.SOLID_FS)
 ASPHALT = np.array((57, 61, 66)) / 61      # tools/roadvault/road_candidate.py, any shade of it
 
 _faces, _fields, _slots = {}, {}, {}
@@ -50,10 +52,33 @@ def measure(w, key):
             t = t[((t.max(1) > 0) & (t.min(1) < n)).all(1)]
             for face in t.reshape(-1, 6).tolist():
                 draw.polygon(face, fill=1)
-    d = distance_transform_edt(np.asarray(img))[pad * FINE:-pad * FINE, pad * FINE:-pad * FINE] / FINE
+    d = distance_transform_edt(np.asarray(img)) / FINE
     k = FINE // RES
-    d = d.reshape(d.shape[0] // k, k, -1, k).mean((1, 3))
-    _fields[key] = np.ascontiguousarray(np.minimum(d * (255 / REACH), 255).astype(np.uint8))
+    near = _halve(d, k)[pad * RES:-pad * RES, pad * RES:-pad * RES]
+    out = np.empty(near.shape + (4,), np.uint8)
+    out[..., 0] = np.minimum(near * (255 / REACH), 255)
+    out[..., 1:] = np.repeat(np.repeat(_street(_halve(d, FINE)), RES, 0), RES, 1)[pad * RES:-pad * RES, pad * RES:-pad * RES]
+    _fields[key] = np.ascontiguousarray(out)
+
+
+def _halve(d, k):
+    return d.reshape(d.shape[0] // k, k, -1, k).mean((1, 3))
+
+
+def _street(d):
+    """Half width and direction, from the distances at one pixel per metre."""
+    out = np.zeros(d.shape + (3,), np.uint8)
+    out[..., 0], out[..., 1:] = 80, 128
+    middle = (d > 1) & (d >= maximum_filter(d, 3) - .3)               # the line furthest from both kerbs
+    if middle.any():
+        road = (d > .3).astype(np.float32)
+        i, j = distance_transform_edt(~middle, return_distances=False, return_indices=True)
+        soft = lambda a: gaussian_filter(a * road, 3.0) / np.maximum(gaussian_filter(road, 3.0), .02)
+        out[..., 0] = np.clip(soft(d[i, j]) * (255 / REACH), 0, 255)
+        gy, gx = np.gradient(d)
+        for n, a in enumerate((gx * gx - gy * gy, 2 * gx * gy)):
+            out[..., 1 + n] = np.clip(128 + 127 * soft(a), 0, 255)
+    return out
 
 
 def texture(w):
@@ -61,7 +86,7 @@ def texture(w):
     if _texture is None:
         n = int(w.chunk) * RES * SIDE
         img = rl.gen_image_color(n, n, rl.BLACK)
-        rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_GRAYSCALE)
+        rl.image_format(img, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
         _texture = rl.load_texture_from_image(img)
         rl.unload_image(img)
         rl.set_texture_filter(_texture, rl.TEXTURE_FILTER_BILINEAR)
