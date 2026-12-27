@@ -5,6 +5,26 @@ import gl3d
 from . import shader
 
 
+def _heat_plumes(vp, eye, direction):
+    """Project the hot air just above each light. Radius is in screen heights."""
+    fires = gl3d._wet_state.get("fires", ())
+    plumes = []
+    for i in range(0, len(fires), 4):
+        x, y, z, power = fires[i:i+4]
+        if not power:
+            break
+        y += .85
+        depth = (x-eye.x)*direction.x + (y-eye.y)*direction.y + (z-eye.z)*direction.z
+        if depth <= .25:
+            continue
+        clip = rl.quaternion_transform(rl.Vector4(x,y,z,1.), vp)
+        scale = .5 / clip.w
+        radius = (vp.m1**2 + vp.m5**2 + vp.m9**2)**.5 * scale * min(1.35, (1.7*power)**.5)
+        if radius > .012:
+            plumes.extend((.5+clip.x*scale, .5+clip.y*scale, depth, min(.65,radius)))
+    return plumes + [0.] * (16-len(plumes))
+
+
 class Resolve:
     def __init__(self):
         self.targets = []
@@ -27,7 +47,8 @@ class Resolve:
         if self.program.id in (0, rl.rl_get_shader_id_default()):
             raise RuntimeError("V2 resolve shader failed")
         self.loc = {key: rl.get_shader_location(self.program, key) for key in
-                    ("previousFromCurrent", "clipInfo", "pixel", "depthTex", "historyTex", "indirectTex", "jitter", "motionTex", "useMotion", "useVolume", "diagnostic", "inverseVP")}
+                    ("previousFromCurrent", "clipInfo", "pixel", "depthTex", "historyTex", "indirectTex", "jitter", "motionTex", "useMotion", "useVolume", "diagnostic", "inverseVP",
+                     "plumes[0]", "heatTime")}
 
     def release_targets(self):
         for target in self.targets:
@@ -188,6 +209,10 @@ class Resolve:
                 rl.set_shader_value_matrix(sh,loc["inverseVP"],rl.matrix_invert(vp))
             rl.set_shader_value(sh,loc["useVolume"],rl.ffi.new("int *",int((not ortho and not sheltered) or self.debug==7)),rl.SHADER_UNIFORM_INT)
             rl.set_shader_value_matrix(sh, loc["previousFromCurrent"], transform)
+            plumes = _heat_plumes(vp, eye, direction)
+            gl3d._put(sh, loc, "plumes[0]", rl.SHADER_UNIFORM_VEC4, plumes, 4)
+            if plumes[3]:
+                gl3d._put(sh, loc, "heatTime", rl.SHADER_UNIFORM_FLOAT, [gl3d._wet_state["info"][3]])
             rl.set_shader_value(sh, loc["jitter"], rl.ffi.new("float[2]", list(jitter)), rl.SHADER_UNIFORM_VEC2)
             rl.set_shader_value(sh, loc["pixel"], pixel, rl.SHADER_UNIFORM_VEC2)
             rl.set_shader_value(sh, loc["clipInfo"], values, rl.SHADER_UNIFORM_VEC4)

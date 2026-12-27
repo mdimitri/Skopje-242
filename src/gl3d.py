@@ -3175,7 +3175,7 @@ def _object_fs():
     base.rgb=actorLight(base.rgb,wp,normal,SUNL,lampTint,visibility);
     if(wetInfo.x>.005) base.rgb=rainFilm(base.rgb,normal,wp,wetView-wp,wetSkyH,wetInfo.x*(role==25.?.55:.85));
   }
-  if (spotInfo.x > 0.5) { vec3 sl_ = spotLight(wp, surfaceDir); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
+  if (spotInfo.x > 0.5 || fireLights[0].w > 0.) { vec3 sl_ = spotLight(wp, surfaceDir); base.rgb = base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38; }
   lodClip(wp);
 """ + fs[k:]
     return fs
@@ -3531,7 +3531,7 @@ def _car_fs():
     fs = CAR_FS.replace("void main(){\n  vec4 base", chunk + "void main(){\n  vec4 base", 1)
     lit = "base.rgb * (1.0 + 0.9 * sl_) + sl_ * 0.38"
     for old, new in (("  if (k <= 0.0) { finalColor = base; return; }",
-                      "  vec3 sl_ = spotInfo.x > 0.5 ? spotLight(wp, N) : vec3(0.0);\n"
+                      "  vec3 sl_ = spotInfo.x > 0.5 || fireLights[0].w > 0. ? spotLight(wp, N) : vec3(0.0);\n"
                       "  if (k <= 0.0) { finalColor = vec4(" + lit + ", base.a); return; }"),
                      ("  finalColor = vec4(c, base.a);", "  finalColor = vec4(c + base.rgb * sl_ * 0.9 + sl_ * 0.38, base.a);")):
         assert old in fs
@@ -4499,6 +4499,8 @@ _wet_state = {"info": (0.0, 0.0, 0.0, 0.0), "haze": (0.0, 0.0, 0.0, 0.0), "tune"
 
 
 def _wet_push(sh, loc):
+    if loc.get("fireLights[0]", -1) >= 0:
+        _put(sh, loc, "fireLights[0]", rl.SHADER_UNIFORM_VEC4, _wet_state.get("fires", (0.,)*16), 4)
     if loc.get("bounceSun",-1)>=0:
         sun = _sun_state["L"]
         _put(sh,loc,"bounceSun",rl.SHADER_UNIFORM_VEC4,
@@ -4646,7 +4648,7 @@ def set_lamp_grid(grid, data, origin, cell):
         _lamp_push(sh, loc)
 
 
-def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0, haze_k=1.0, haze_g=1.0, ambient_k=1.0, day=0):
+def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0, cloud=0.0, haze_k=1.0, haze_g=1.0, ambient_k=1.0, day=0, fires=()):
     """Push per-frame weather/wetness and isotropic 3D haze/smog uniforms to all world shaders."""
     sun = np.asarray(SUN if sun is None else sun, np.float64)
     elev = max(0.0, float(sun[1]))
@@ -4681,6 +4683,7 @@ def weather_frame(cam_pos, wetness, rain, dark, t, sun=None, smog=0.0, hour=22.0
     _wet_state["layer"] = (float(t),cover,float(1.-dark),max(1e-4,sky_fill(elevation,cover)*ambient_k))
     _wet_state["haze"] = (float(smog), float(rain), float(dark), window_fraction(hour))
     _wet_state["view"] = (float(cam_pos.x), float(cam_pos.y), float(cam_pos.z))
+    _wet_state["fires"] = tuple(v for light in fires for v in light) + (0.,) * (16 - 4*len(fires))
     _wet_state["skyZ"] = zen
     _wet_state["skyH"] = hor
     for sh, loc in _sun_shaders:
@@ -4719,6 +4722,7 @@ def _sun_push(sh, loc, values):
 
 def _sun_register(sh):
     loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "ridgeSun", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampGain[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
+    loc["fireLights[0]"] = rl.get_shader_location(sh, "fireLights[0]")
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):
@@ -4771,6 +4775,7 @@ uniform vec4 lampP[16];  // nearest street lamps: xyz = bulb position, w = reach
 uniform vec4 lampInfo;   // x = lamp count (0 by day), y = intensity, z = reflections on (settings), w = car count
 uniform vec4 carL[32];   // nearest lit vehicle lamps: [2i] = position (w = 1 head / 0 tail), [2i+1] = facing (x, 0, z)
 uniform vec3 lampTint;   // the night tint that is multiplied over the frame: the lamps' light is divided by it so it survives the tint
+uniform vec4 fireLights[4]; // xyz and radiant strength, strongest first, zero terminates
 uniform vec4 spotInfo;   // x = spot count, y = number of leading spots with reach samples
 uniform vec4 spotA[16];  // spot i: xyz = apex (20 cm behind the lamp), w = beam length in metres
 uniform vec4 spotB[16];  // x, y = unit direction on the ground (x, z), z = half width / length, w = intensity
@@ -4783,6 +4788,20 @@ float headVisibility(int i,float side,float height,float along);
 // Only the player's beams use them. Traffic cones fade over their full length.
 vec3 spotLight(vec3 p, vec3 n){
   vec3 acc = vec3(0.0);
+  // Day and night. Share the local light pass so cars, people and buildings catch the flash too.
+  for (int i = 0; i < 4; ++i) {
+    vec4 fire = fireLights[i];
+    if (fire.w <= 0.) break;
+    vec3 d = fire.xyz - p;
+    float d2 = dot(d,d);
+    if (d2 > 400.) continue;
+    vec3 L = d * inversesqrt(d2 + .001);
+    float diffuse = .12 + .88 * max(dot(n,L),0.);
+    float glint = max(0.,dot(reflect(-L,n),normalize(wetView-p)));
+    float fall = fire.w * (1.-smoothstep(100.,400.,d2)) / (1. + .24*d2);
+    vec3 hue = mix(vec3(1.,.31,.075),vec3(1.,.74,.39),smoothstep(2.,11.,fire.w));
+    acc += hue * fall * (diffuse + wetInfo.x * 1.4 * pow(glint,18.));
+  }
   int cnt = int(spotInfo.x);
   for (int i = 0; i < 16; i++) {
     if (i >= cnt) break;

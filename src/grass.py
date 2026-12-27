@@ -129,7 +129,7 @@ void main(){
   vec3 root=vertexPosition+vec3(0,.15,0);
   vec3 light=vec3(mix(sqrt(skyFill()),1.,sun*(1.-dark)));
   vec3 lamps=lampInfo.y>.0 ? lampLight(root,up) : vec3(0.);
-  vec3 beams=spotInfo.x>.0 ? spotLight(root,up) : vec3(0.);
+  vec3 beams=spotInfo.x>.0 || fireLights[0].w>0. ? spotLight(root,up) : vec3(0.);
   light *= 1.0 - sunShadow(root,up) * vec3(.46,.39,.25);
   light *= 1.+.32*moonFill;
   float hk = hazeTune.y > 0.0 ? hazeTune.x : 1.0;

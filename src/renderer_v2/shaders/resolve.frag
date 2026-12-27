@@ -11,6 +11,8 @@ uniform int diagnostic;
 uniform vec4 clipInfo; // near, far, orthographic, history valid
 uniform vec2 pixel;
 uniform vec2 jitter;
+uniform vec4 plumes[4]; // centre UV, eye depth, radius
+uniform float heatTime;
 out vec4 finalColor;
 
 float distanceAt(float z) {
@@ -21,11 +23,32 @@ vec3 linearAt(vec2 uv) {
     vec3 c=max(texture(texture0,uv).rgb,vec3(0.0));
     return c*c;
 }
+vec2 refractHeat(vec2 uv, float depth) {
+    if(plumes[0].w==0. || diagnostic!=0) return uv;
+    float aspect=pixel.y/pixel.x;
+    for(int i=0;i<4;i++) {
+        vec4 h=plumes[i];
+        if(h.w==0.) break;
+        if(depth<=h.z) continue;
+        vec2 p=(fragTexCoord-h.xy)*vec2(aspect,.67)/h.w;
+        float r2=dot(p,p);
+        if(r2>=1.) continue;
+        float k=(1.-smoothstep(.04,1.,r2))*smoothstep(0.,.55,depth-h.z)*smoothstep(.012,.12,h.w);
+        float a=sin(13.*p.x+19.*p.y-7.*heatTime);
+        float b=sin(38.*p.y-10.*heatTime+2.*a);
+        vec2 shift=vec2((b+.5*a)/aspect,.42*sin(16.*p.x-4.*heatTime+b));
+        vec2 sampleUV=clamp(uv+.0023*k*shift,pixel*.5,1.-pixel*.5);
+        // Keep nearby silhouettes out of the refracted background.
+        if(distanceAt(texture(depthTex,sampleUV).r)>h.z) return sampleUV;
+    }
+    return uv;
+}
 void main() {
     vec2 uv=clamp(fragTexCoord+jitter,pixel*.5,1.-pixel*.5);
     float z=texture(depthTex,uv).r;
     float depth=distanceAt(z);
-    vec3 c=linearAt(uv);
+    vec2 colourUV=refractHeat(uv,depth);
+    vec3 c=linearAt(colourUV);
     vec3 lo=c, hi=c;
     vec3 factor=vec3(1.);
     if(depth<65.) {
@@ -47,7 +70,7 @@ void main() {
     for(int i=0;i<4;i++) {
         vec2 axis=i<2 ? vec2(1,0) : vec2(0,1);
         vec2 offset=axis*pixel*((i%2)==0 ? -1.0 : 1.0);
-        vec3 tap=linearAt(uv+offset);
+        vec3 tap=linearAt(colourUV+offset);
         lo=min(lo,tap);
         hi=max(hi,tap);
     }

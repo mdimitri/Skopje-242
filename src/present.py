@@ -589,7 +589,7 @@ class Present:
             if self.motion is None:
                 from renderer_v2.motion import Motion
                 self.motion = Motion(vectors=False)
-            if reconstruct:
+            if not self._ldr:  # Both temporal reconstruction and heat refraction sample between texels.
                 rl.set_texture_filter(self.rt.texture, rl.TEXTURE_FILTER_BILINEAR)
                 rl.set_texture_wrap(self.rt.texture, rl.TEXTURE_WRAP_CLAMP)
             self.ui = _color_target(w, h, hdr=False)

@@ -14,63 +14,281 @@ def _gy(x, z):
     return GROUND(x, z) if GROUND else 0.0
 
 
+# UV columns in particles.frag. Dust and tyre mist share a porous edge.
+_CLOUD = {"s": 0, "e": 1, "p": 2, "f": 3, "x": 4}
+_NOISE = _SHADER = _LIGHTING = None
+
+
+def warm_particles():
+    """Tileable, mipmapped turbulence, shared by every plume. Run on the GL thread."""
+    global _NOISE, _SHADER, _LIGHTING
+    if _NOISE is not None:
+        return
+    import numpy as np
+    import renderer_v2
+    rng = np.random.default_rng(242)
+    size = 256
+    noise = np.zeros((size, size, 4), np.float32)
+    for count in (8, 16, 32, 64, 128):
+        grid = rng.standard_normal((count, count, 4), dtype=np.float32)
+        i, t = np.divmod(np.arange(size), size // count)
+        t = (t / (size // count)).astype(np.float32)
+        t = (t * t * (3 - 2 * t))[:, None, None]
+        j = (i + 1) % count
+        rows = grid[i] * (1 - t) + grid[j] * t
+        t = t.transpose(1, 0, 2)
+        noise += (rows[:, i] * (1 - t) + rows[:, j] * t) * (8 / count)**.72
+    pixels = np.clip(128 + noise * 45, 0, 255).astype(np.uint8)
+    img = rl.Image(rl.ffi.from_buffer(pixels), size, size, 1, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+    _NOISE = rl.load_texture_from_image(img)
+    rl.gen_texture_mipmaps(_NOISE)
+    rl.set_texture_filter(_NOISE, rl.TEXTURE_FILTER_TRILINEAR)
+    rl.set_texture_wrap(_NOISE, rl.TEXTURE_WRAP_REPEAT)
+    _SHADER = rl.load_shader_from_memory(rl.ffi.NULL, renderer_v2.shader("particles.frag"))
+    _LIGHTING = rl.get_shader_location(_SHADER, "lighting")
+
+
 def flat_quad(kind, grow):
-    """True for particles drawn as a plain coloured square (sparks, bits); smoke, rings, leaves and glows use textures."""
-    return not (kind in ("w", "s", "l", "t") or grow > 1.0 or kind in _GLOW)
+    """Only untextured fragments use a plain coloured quad."""
+    return not (kind in _CLOUD or kind in ("l", "t", "j", "r") or grow > 1.0 or kind in _GLOW)
 
 
 class Particles:
-    """Flat camera-facing quads (the camera is top-down). One immediate-mode batch per frame."""
-    __slots__ = ("p", "rng", "max")
+    """World-space particles, batched by material and blend mode."""
+    __slots__ = ("p", "rng", "max", "jets")
 
     def __init__(self, rng=None, max_particles=1500):
         self.p = []
+        self.jets = []
         self.rng = rng or random.Random(3)
         self.max = max_particles
 
-    def emit(self, kind, x, z, y=0.6, vx=0.0, vz=0.0, vy=0.0, n=1, size=0.5, life=1.0, col=(255, 255, 255), spread=1.0, grow=1.0, grav=0.0):
+    def emit(self, kind, x, z, y=0.6, vx=0.0, vz=0.0, vy=0.0, n=1, size=0.5, life=1.0, col=(255, 255, 255), spread=1.0, grow=1.0, grav=0.0, base=None):
         r = self.rng
-        gy = _gy(x, z)
+        gy = _gy(x, z) if base is None else base   # vehicles can be on a deck above terrain
         g0 = gy + 0.05
         for _ in range(n):
             if len(self.p) >= self.max:
                 self.p.pop(0)
+            ttl = life * r.uniform(0.7, 1.2)
             self.p.append([x + r.uniform(-spread, spread) * 0.3, y + gy, z + r.uniform(-spread, spread) * 0.3,
                            vx + r.uniform(-spread, spread), vy + r.uniform(0, spread * 0.5) if vy == 0 else vy + r.uniform(-.3, .3),
-                           vz + r.uniform(-spread, spread), life * r.uniform(0.7, 1.2), life, size * r.uniform(0.7, 1.3), col, grow, grav, r.uniform(0, 6.28), kind, g0])
+                           vz + r.uniform(-spread, spread), ttl, ttl, size * r.uniform(0.7, 1.3), col, grow, grav, r.uniform(0, 6.28), kind, g0])
 
-    def smoke(self, x, z, dark=0.0, n=1, y=0.8, vx=0, vz=0, big=1.0):
-        c = int(210 - 170 * dark)
-        self.emit("s", x, z, y, vx * 0.2, vz * 0.2, 1.2, n, 0.7 * big, 1.6 + dark, (c, c, c), 0.6, 2.4)
+    def smoke(self, x, z, dark=0.0, n=1, y=0.8, vx=0, vz=0, big=1.0, base=None):
+        c = int(207 - 167 * dark)
+        self.emit("s", x, z, y, vx * .2, vz * .2, .85 + 1.35 * dark, n, .94 * big, 1.6 + 1.6 * dark,
+                  (c, c, c), .48, 1.8 + dark, .32, base)
 
-    def splash(self, x, z, car_vx=0.0, car_vz=0.0, side_x=0.0, side_z=0.0, speed=10.0, dark=0.0, wet=1.0, in_puddle=True):
-        """Water spray cloud kicked up by car wheels: velocity relative to car speed, strong only in puddles."""
-        if not in_puddle:
-            # Wet asphalt outside a puddle: faint fine tyre mist only at higher speeds
-            c = int(205 - 95 * dark)
-            self.emit("p", x, z, 0.18, car_vx * 0.45, car_vz * 0.45, 0.5 + 0.04 * speed, 1,
-                      0.22 + 0.012 * speed, 0.22, (int(c * 0.92), int(c * 0.96), min(255, int(c * 1.04))),
-                      0.35, 1.8, -2.5)
+    @staticmethod
+    def fire_source(b):
+        import vehicles
+        heat = 0. if b.out else b.fire_lvl
+        if not b.exploded:
+            heat *= min(1., .42 + b.burn * .58)
+        length, _, _, belt, roof = vehicles.DIMS[b.kind]
+        hx, hz = math.cos(b.h), math.sin(b.h)
+        offset = length * (.1 if b.exploded else .31)
+        x, z = b.x + hx*offset, b.y + hz*offset
+        height = belt + (roof - belt) * (.58 if b.exploded else .08)
+        return x, z, height, heat
+
+    def fire_lights(self, bodies, eye, t):
+        lights = []
+        for q in self.p:
+            if q[13] == "flash":
+                # Intense ignition followed by a much dimmer tail as the fuel burns off.
+                strength = 13. * math.exp(-12. * (q[7] - q[6])) * q[6] / q[7]
+                lights.append((q[0], q[1], q[2], strength))
+        for b in bodies:
+            if b.alive or b.out or b.fire_lvl <= 0.:
+                continue
+            x, z, height, heat = self.fire_source(b)
+            y = b.az if b.az is not None else _gy(x, z)
+            flicker = 1. + .17*math.sin(13*t+x) + .11*math.sin(23*t+z)
+            lights.append((x, y + height + .6, z, heat*flicker))
+        lights.sort(key=lambda l: (16. + (l[0]-eye.x)**2 + (l[2]-eye.z)**2) / l[3])
+        return lights[:4]
+
+    def burning(self, b, dt):
+        import vehicles
+        x, z, height, heat = self.fire_source(b)
+        r = self.rng
+        if r.random() < dt * (1.3 + 9 * heat):
+            self.smoke(x, z, .24 + .73 * heat, 1, height + .33, b.vx, b.vy, .65 + heat*.48, b.az)
+        if b.exploded:
+            along = r.uniform(-.28, .22) * vehicles.DIMS[b.kind][0]
+            x, z = x + math.cos(b.h)*along, z + math.sin(b.h)*along
+        n = int(dt * (34 if b.exploded else 52) * heat + r.random())
+        if n:
+            self.fire(x, z, n, height, .45 + .62 * heat, b.az)
+
+    def tailpipe(self, car, dt, traffic=False):
+        import vehicles
+        kind = car.kind
+        engine = vehicles.ENGINE_SOUND[kind]
+        if kind in vehicles.FLY or engine in ("engine_ev", "engine_cycle") or car.health <= 0:
             return
-        s = min(2.0, max(0.25, (speed - 3.0) / 14.0)) * wet
-        c = int(230 - 110 * dark)
-        col = (int(c * 0.90), int(c * 0.96), min(255, int(c * 1.08)))
-        # Splash carries forward momentum relative to the car + outward/upward kick proportional to speed
-        vx = car_vx * 0.55 + side_x * (0.95 + 0.17 * speed)
-        vz = car_vz * 0.55 + side_z * (0.95 + 0.17 * speed)
-        vy = 1.0 + 0.21 * speed * wet
-        n = 2 if (s > 0.55 or self.rng.random() < 0.5) else 1
-        self.emit("p", x, z, 0.24, vx, vz, vy, n, (0.34 + 0.46 * s) * 1.25, 0.36 + 0.40 * s,
-                  col, (0.45 + 0.95 * s) * 1.25, 2.7, -4.2)
+        diesel = engine in ("engine_bus", "engine_truck", "engine_diesel", "engine_tractor", "engine_tdi")
+        if traffic:
+            load = .55 if 0 < car.v < 6 and not car.braking else .15
+            rate = 3. + load*7 if diesel else .46
+        else:
+            if car.exploded or (car.empty and car.ctl is None) or car.fuel <= 0:
+                return
+            load = abs(car.ctl[0] if car.ctl else getattr(car, "drive_pedal", 0.))
+            rate = 6. + load*11 if diesel else 6. + load*6
+        n = int(rate * dt + self.rng.random())
+        if not n:
+            return
+        hx, hz = math.cos(car.h), math.sin(car.h)
+        vx, vz = (hx * car.v, hz * car.v) if traffic else (car.vx, car.vy)
+        rear, side = vehicles.HALF_L[kind], vehicles.HALF_W[kind] * .6
+        for _ in range(n):
+            self.exhaust(car.x - hx*rear + hz*side, car.y - hz*rear - hx*side, hx, hz, vx, vz, diesel, load, car.gz if traffic else car.az)
+
+    def exhaust(self, x, z, hx, hz, vx, vz, diesel, load, base):
+        # A compact jet with some vehicle momentum, entrained into the air within a few tenths of a second.
+        jet = 1.4 + 2.4 * load
+        c = int(142 - 85 * load) if diesel else 194
+        life = (.95 if diesel else .62) / (1. + .05 * math.hypot(vx, vz))
+        self.emit("e", x, z, .39 if diesel else .26, .76 * vx - hx * jet, .76 * vz - hz * jet,
+                  .44, 1, .34 if diesel else .23, life, (c, c, c+2), .09, 3.2, .65, base)
+
+    def wheel_spray(self, car, dt, wet, dark, player):
+        import vehicles
+        import weather
+        speed = car.speed if player else abs(car.v)
+        if speed < 3.5 or car.kind in vehicles.FLY or getattr(car, "air", False):
+            return
+        hx, hz = math.cos(car.h), math.sin(car.h)
+        vx, vz = (car.vx, car.vy) if player else (hx * car.v, hz * car.v)
+        rate = min(32 if player else 12, 1.8 * (speed - 2.5))
+        axle = vehicles.rear_axle_x(car.kind)
+        base = car.az if player else car.gz
+        for side in (-1, 1):
+            sx, sz = -hz * side, hx * side
+            x = car.x + hx * axle + sx * vehicles.HALF_W[car.kind] * .85
+            z = car.y + hz * axle + sz * vehicles.HALF_W[car.kind] * .85
+            for _ in range(int(rate * dt + self.rng.random())):
+                depth = weather.puddle_at(x, z, wet)
+                if depth > .12:
+                    self.splash(x, z, vx, vz, sx, sz, speed, dark, wet * depth, base=base)
+                elif speed > 14 and self.rng.random() < .24 * wet:
+                    self.splash(x, z, vx, vz, sx, sz, speed, dark, wet, False, base)
+
+    def splash(self, x, z, car_vx=0.0, car_vz=0.0, side_x=0.0, side_z=0.0, speed=10.0, dark=0.0, wet=1.0, in_puddle=True, base=None):
+        """A low veil of atomised water plus heavier drops thrown out of standing water."""
+        if wet <= 0 or speed < 3.5:
+            return
+        s = min(1.5, speed / 21) * wet
+        c = int(222 - 120 * dark)
+        col = (c-17, c-6, c+9)
+        kick = 3.6 * s if in_puddle else .3
+        self.emit("p", x, z, .15, car_vx*.46 + side_x*kick, car_vz*.46 + side_z*kick,
+                  .5 + kick*.54, 1, .28 + .16*kick, .25 + kick*.075, col, .22, 2.8, -4.5, base)
+        if in_puddle:
+            r = self.rng
+            # Keep the sheet of spray, thin individual drops first when a blast fills the pool.
+            room = max(0., 1. - len(self.p) / (.78 * self.max))
+            for _ in range(int((2 + 3*s) * room + r.random())):
+                out, carry = kick*r.uniform(.65, 1.65), r.uniform(.28, .76)
+                self.emit("j", x, z, .11, car_vx*carry + side_x*out, car_vz*carry + side_z*out,
+                          .8 + s*r.uniform(.7, 3.5), 1, r.uniform(.017, .039), 1., col, .14, 0., -9.81, base)
+
+    def rain_hit(self, x, z, dark):
+        c = int(213 - 110 * dark)
+        col = (c-19, c-6, c+10)
+        self.emit("r", x, z, .022, 0, 0, 0, 1, .04, .26, col, 0, 2.3)
+        for i in range(3):
+            a = i * 2.094 + self.rng.random()
+            self.emit("j", x, z, .055, .38*math.cos(a), .38*math.sin(a), .88, 1, .026, .23, col, 0, 0, -9.81)
+
+    def water_entry(self, x, z, dark, big):
+        scale = 1.5 if big else 1.
+        c = int(218 - 105 * dark)
+        col = (c-22, c-8, c+12)
+        self.emit("r", x, z, .03, 0, 0, 0, 1, .4, .72, col, 0, 6.*scale)
+        for i in range(18):
+            a = i * math.tau / 18
+            v = self.rng.uniform(.9, 2.8) * scale
+            vx, vz = v*math.cos(a), v*math.sin(a)
+            self.emit("j", x, z, .11, vx, vz, self.rng.uniform(1., 3.6)*scale, 1, .055, .9, col, .15, 0, -9.81)
+            if i % 3 == 0:
+                self.emit("p", x, z, .12, vx, vz, 1.5*scale, 1, .6, .48, col, .12, 1.7, -5.)
+
+    def hoses(self, jobs, hands, t, dt, dark):
+        for job in jobs:
+            if job.kind != "fire" or job.state != "work":
+                continue
+            b = job.target
+            x, z, height, heat = self.fire_source(b)
+            y = b.az if b.az is not None else _gy(x, z)
+            for c in job.crew:
+                if c.pose != "spray":
+                    continue
+                hx, hz = math.cos(c.h), math.sin(c.h)
+                hand = hands.get(id(c))
+                if hand is None:
+                    base = c.gz if c.gz is not None else _gy(c.x, c.y)
+                    hand = c.x + .4*hx, base + 1.2, c.y + .4*hz
+                # Match the brass nozzle tip in Renderer._draw_ped_models.
+                start = hand[0] + .24*hx, hand[1] - .025, hand[2] + .24*hz
+                sweep = .33 * math.sin(t*3.1 + c.h)
+                hit = x - .55*hx - sweep*hz, y + height + .12, z - .55*hz + sweep*hx
+                self.jet(start, hit, t, dt, dark, heat, y)
+
+    def jet(self, start, hit, t, dt, dark, heat=0., base=None):
+        self.jets.append((start, hit, t))
+        x, y, z = hit
+        if base is None:
+            base = _gy(x, z)
+        h = y - base
+        c = int(218 - 105 * dark)
+        col = (c-22, c-8, c+12)
+        r = self.rng
+        for _ in range(int(dt*16 + r.random())):
+            self.emit("j", x, z, h, r.uniform(-2,2), r.uniform(-2,2), r.uniform(.4,2.4), 1, .037, .7, col, .28, 0, -9.81, base)
+        if r.random() < dt*8:
+            self.emit("p", x, z, h, 0, 0, .66, 1, .56, .39, col, .63, 2.3, -3., base)
+        if r.random() < dt*4*heat:
+            self.smoke(x, z, .04, 1, h+.16, big=.74, base=base)
+
+    def _draw_jets(self, dx, dy, dz):
+        """One tapered ribbon per nozzle. Aim a 16 m/s stream to reach the hit under gravity."""
+        import raylib as RL
+        rl.begin_shader_mode(_SHADER)
+        RL.rlSetTexture(_NOISE.id)
+        RL.rlBegin(QUADS)
+        for (x,y,z), (ex,ey,ez), t in self.jets:
+            vx, vy, vz = ex-x, ey-y, ez-z
+            flight = math.hypot(vx, vz) / 16.
+            rise = 4.905 * flight**2
+            RL.rlColor4ub(int((t*2.7 % 1.)*255), 0, 0, 255)
+            for i in range(13):
+                u = i/12.
+                tilt = vy + rise*(1.-2.*u)
+                rx, ry, rz = tilt*dz-vz*dy, vz*dx-vx*dz, vx*dy-tilt*dx
+                width = (.035 + .19*u*u) / max(.001, math.sqrt(rx*rx + ry*ry + rz*rz))
+                px, py, pz = x+vx*u, y+vy*u+rise*u*(1.-u), z+vz*u
+                left = px-rx*width, py-ry*width, pz-rz*width
+                right = px+rx*width, py+ry*width, pz+rz*width
+                if i:
+                    RL.rlTexCoord2f(10., prev); RL.rlVertex3f(*a)
+                    RL.rlTexCoord2f(11., prev); RL.rlVertex3f(*b)
+                    RL.rlTexCoord2f(11., u); RL.rlVertex3f(*right)
+                    RL.rlTexCoord2f(10., u); RL.rlVertex3f(*left)
+                prev, a, b = u, left, right
+        RL.rlEnd()
+        rl.end_shader_mode()
 
     def sparks(self, x, z, n=8, y=0.8):
         self.emit("k", x, z, y, 0, 0, 2.5, n, 0.14, 0.45, (255, 220, 120), 5.0, 0.6, -9.0)
 
-    def fire(self, x, z, n=2, y=1.0, big=1.0):
-        # licking flames: hot yellow core fading to red as they rise, plus the odd ember
-        self.emit("f", x, z, y, 0, 0, 2.6, n, 0.9 * big, 0.75, (255, 150, 30), 0.9, 0.5)
-        if self.rng.random() < 0.25 * n:
-            self.emit("k", x, z, y + 0.5, 0, 0, 3.0, 1, 0.1, 1.2, (255, 170, 60), 1.2, 0.5, 0.8)
+    def fire(self, x, z, n=2, y=1.0, big=1.0, base=None):
+        self.emit("f", x, z, y, 0, 0, 2.45 * big, n, 1.08 * big, .59, (255, 156, 37), .96, 0, 1.4, base)
+        if self.rng.random() < .12 * n:
+            self.emit("k", x, z, y + .5, 0, 0, 3., 1, .054, 1.2, (255, 170, 60), .88, 0, .8, base)
 
     def stink(self, x, z, y=1.2, n=1):
         """A wavy green-yellow wisp of rubbish stink, rising from a bin and spreading."""
@@ -112,22 +330,30 @@ class Particles:
                   math.cos(a) * sp, math.sin(a) * sp, vy0,
                   1, sz, r.uniform(3.2, 5.2), c, 0.35, float(l_slot), -2.6)
 
-    def explosion(self, x, z, big=1.0):
-        e = self.emit
-        e("b", x, z, 1.2, 0, 0, 0.0, 1, 16.0 * big, 0.18, (255, 245, 210), 0.0, 40.0)             # white-hot flash
-        e("w", x, z, 0.2, 0, 0, 0.0, 1, 2.0, 0.55, (255, 200, 120), 0.0, 85.0 * big)             # shockwave ring
-        for _ in range(40):                                                                       # fireball: fast outward, then rising
-            a, v = self.rng.uniform(0, 6.28), self.rng.uniform(1.0, 9.0) * big
-            e("f", x, z, 0.8, math.cos(a) * v, math.sin(a) * v, self.rng.uniform(2.0, 5.0), 1, 5.0 * big, 1.1, (255, 170, 40), 0.3, 3.5)
-        for _ in range(20):                                                                       # black smoke column, lightens as it cools
-            a, v = self.rng.uniform(0, 6.28), self.rng.uniform(0.5, 3.5) * big
-            e("s", x, z, 1.5, math.cos(a) * v, math.sin(a) * v, self.rng.uniform(2.5, 5.0), 1, 4.5 * big, 3.4, (38, 34, 32), 0.5, 3.5)
-        for _ in range(28):                                                                       # glowing sparks / embers
-            a, v = self.rng.uniform(0, 6.28), self.rng.uniform(4.0, 16.0)
-            e("k", x, z, 1.0, math.cos(a) * v, math.sin(a) * v, self.rng.uniform(3.0, 9.0), 1, 0.13, 1.4, (255, 190, 80), 0.0, 0.5, -9.0)
-        for _ in range(12):                                                                       # charred metal chunks
-            a, v = self.rng.uniform(0, 6.28), self.rng.uniform(3.0, 11.0)
-            e("d", x, z, 1.0, math.cos(a) * v, math.sin(a) * v, self.rng.uniform(4.0, 9.0), 1, 0.3, 1.6, (52, 48, 46), 0.0, 0.9, -12.0)
+    def explosion(self, x, z, big=1.0, base=None):
+        e, r = self.emit, self.rng
+        if base is None:
+            base = _gy(x, z)
+        e("flash", x, z, 1.55, 0, 0, 0., 1, 7. * big, .48, (255, 237, 197), 0., 0., base=base)
+        # A ground-hugging pressure front kicks up dust. Higher lobes roll up into soot.
+        for i in range(14):
+            a = (i + r.random()) * math.tau / 14
+            v = r.uniform(11, 16) * big
+            e("p", x, z, .26, math.cos(a)*v, math.sin(a)*v, .58, 1, 1.5*big, .93, (157, 145, 128), .16, 4., base=base)
+        for i in range(18):
+            a = (i + r.random()) * math.tau / 18
+            v = r.uniform(2, 7.6) * big
+            e("x", x, z, .85, math.cos(a)*v, math.sin(a)*v, r.uniform(1.7, 5.), 1,
+              1.1*big, 1.04, (255, 164, 40), .35, 10.5*big, base=base)
+        for _ in range(8):
+            self.smoke(x, z, 1., 1, 1.3, r.uniform(-11,11), r.uniform(-11,11), 1.65*big, base)
+        for _ in range(25):
+            a, v = r.uniform(0, math.tau), r.uniform(6., 23.) * big
+            e("k", x, z, 1., math.cos(a)*v, math.sin(a)*v, r.uniform(1., 12.), 1,
+              .045, 1.27, (255, 183, 68), 0., 0., -9.81, base)
+        for _ in range(10):
+            a, v = r.uniform(0, math.tau), r.uniform(3., 11.)
+            e("d", x, z, 1., math.cos(a)*v, math.sin(a)*v, r.uniform(4., 9.), 1, .14, 1.6, (52, 48, 46), 0., 0., -9.81, base)
 
     def update(self, dt):
         out = []
@@ -188,36 +414,51 @@ class Particles:
                         q[5] *= max(0.0, 1.0 - 7.0 * dt)
                 out.append(q)
                 continue
-            q[0] += q[3] * dt
-            q[1] += q[4] * dt
-            q[2] += q[5] * dt
+            drag = 5. if k == "e" else 3.4 if k == "x" else 1.2
+            damp = math.exp(-drag * dt)
+            travel = (1. - damp) / drag
+            q[0] += q[3] * travel
+            q[1] += (q[4] + .5 * q[11] * dt) * dt
+            q[2] += q[5] * travel
             if k == "g":                                        # stink: rises in a lazy sideways wave
                 wv = age * 3.1 + q[12]
                 q[0] += math.sin(wv) * 0.55 * dt
                 q[2] += math.cos(wv * 0.8) * 0.45 * dt
             q[4] += q[11] * dt
-            damp = 1.0 - 1.2 * dt
+            if k in ("s", "e", "f", "x"):
+                # Hot gases drift with the breeze and shear as they rise.
+                phase = q[12] + age * 3.6
+                wind = .55 + min(1.7, age * 1.15) if k == "s" else .55
+                q[0] += (.34 * math.sin(phase) - wind) * dt
+                q[2] += .35 * math.cos(phase * 1.4) * dt
+            if k == "j" and q[1] <= g0 and q[4] < 0:
+                continue
             q[3] *= damp
             q[5] *= damp
             if q[11] < 0.0 or q[4] < 0.0:
                 if q[1] < g0:
                     q[1] = g0
                     q[4] = 0
-            q[8] += q[10] * dt * 0.5
+            # Fireball expansion loses speed at the same rate as the outward motion.
+            if k == "x":
+                q[8] += q[10] * travel
+                q[10] *= damp
+            else:
+                q[8] += q[10] * .5 * dt
             out.append(q)
         self.p = out
 
-    def draw(self, cam=None):
+    def draw(self, cam=None, dark=0.):
         if cam is not None:
             rl.begin_mode_3d(cam)
         try:
-            self._draw()
+            self._draw(dark)
         finally:
             if cam is not None:
                 rl.end_mode_3d()
 
-    def _draw(self):
-        if not self.p:
+    def _draw(self, dark):
+        if not self.p and not self.jets:
             return
         global _SOFT, _RING, _LEAF_TEX
         if _SOFT is None:
@@ -227,19 +468,32 @@ class Particles:
             _LEAF_TEX = _leaf_texture()
         rl.rl_draw_render_batch_active()                                # flush whatever the 3D passes left queued
         rl.rl_active_texture_slot(0)                                    # a shader pass may leave slot 3 active: the puff texture would then miss the default shader (solid squares)
+        warm_particles()
+        # Camera right/up and backward axes work for both the chase view and straight down.
+        view = rl.rl_get_matrix_modelview()
+        ax, ay, az = view.m0, view.m4, view.m8
+        bx, by, bz = view.m1, view.m5, view.m9
+        dx, dy, dz = view.m2, view.m6, view.m10
+        rl.set_shader_value(_SHADER, _LIGHTING, rl.ffi.new("float[2]", [dark, dy*dy]), rl.SHADER_UNIFORM_VEC2)
         rl.rl_disable_depth_mask()
         buckets = {}
         for q in self.p:
             k = q[13]
-            if k in ("l", "t"):
+            if k in _CLOUD:
+                tex = _NOISE.id
+            elif k in ("l", "t"):
                 tex = _LEAF_TEX.id if _LEAF_TEX else 0
             else:
-                tex = 0 if flat_quad(k, q[10]) else (_RING.id if k == "w" else _SOFT.id)
+                tex = 0 if flat_quad(k, q[10]) else (_RING.id if k == "r" else _SOFT.id)
             buckets.setdefault((k in _GLOW, k in ("l", "t"), tex), []).append(q)
         import raylib as RL
         c4, tc, v3 = RL.rlColor4ub, RL.rlTexCoord2f, RL.rlVertex3f
         cos_, sin_ = math.cos, math.sin
         for (add, is_leaf, tex), qs in sorted(buckets.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+            clouds = tex == _NOISE.id
+            if clouds:
+                qs.sort(key=lambda q: q[0]*dx + q[1]*dy + q[2]*dz)
+                rl.begin_shader_mode(_SHADER)
             if is_leaf:
                 rl.rl_disable_backface_culling()
             rl.begin_blend_mode(rl.BLEND_ADDITIVE if add else rl.BLEND_ALPHA)   # explicit: never inherit the night passes' blend state
@@ -285,21 +539,18 @@ class Particles:
                     tc(u1, v0); v3(x + rx + ux, y + ry + uy, z + rz + uz)
                     tc(u0, v0); v3(x - rx + ux, y - ry + uy, z - rz + uz)
                     continue
-                if k == "f":                                    # flame ramp: white-yellow -> orange -> deep red, shrinking
-                    r_, g_, b_ = 255, int(235 - 190 * min(1.0, age * 1.6)), int(170 - 160 * min(1.0, age * 3.0))
-                    a = int(255 * min(1.0, f * 2.0) * 0.9)
-                    size *= 0.35 + 0.65 * f
+                u0 = v0 = 0.
+                if clouds:
+                    u0, v0 = 2. * _CLOUD[k], 2. * int(rot * 40.)
+                    r_, g_, b_, a = *col, int(age * 255)
+                elif k == "r":
+                    r_, g_, b_, a = *col, int(98 * f * f)
+                elif k == "j":
+                    r_, g_, b_, a = *col, int(210 * min(1., f*3))
+                elif k == "flash":
+                    r_, g_, b_, a = *col, int(255 * math.exp(-22. * (life0-life)))
                 elif k == "b":
                     r_, g_, b_, a = col[0], col[1], col[2], int(255 * f)
-                elif k == "w":
-                    r_, g_, b_, a = col[0], col[1], col[2], int(160 * f * f)
-                elif k == "p":                                  # water spray: soft low-alpha mist so overlapping puffs show no quad edges
-                    r_, g_, b_ = col[0], col[1], col[2]
-                    a = int(255 * math.sin(math.pi * min(1.0, max(0.0, age))) * 0.44)
-                elif k == "s":                                  # smoke lightens as it cools
-                    lift = int(70 * age)
-                    r_, g_, b_ = min(255, col[0] + lift), min(255, col[1] + lift), min(255, col[2] + lift)
-                    a = int(255 * min(1.0, f * 1.6) * 0.7)
                 elif k == "g":                                  # stink: sickly green-yellow, fades in and out, spreads as it rises
                     r_, g_, b_ = int(168 + 50 * age), int(208 - 10 * age), 70
                     a = int(255 * math.sin(math.pi * min(1.0, max(0.0, age))) * 0.30)
@@ -310,21 +561,52 @@ class Particles:
                     r_, g_, b_ = col[0], col[1], col[2]
                     a = int(255 * min(1.0, f * 1.6) * (0.85 if col[0] > 200 and col[1] < 200 else 0.7))
                 c4(int(r_), int(g_), int(b_), a)
-                h = size * 0.5
-                c, s = cos_(rot) * h, sin_(rot) * h
-                tc(0.0, 0.0); v3(x - c - s, y, z - s + c)
-                tc(1.0, 0.0); v3(x + c - s, y, z + s + c)
-                tc(1.0, 1.0); v3(x + c + s, y, z + s - c)
-                tc(0.0, 1.0); v3(x - c + s, y, z - s - c)
+                h = size * .5
+                if k == "r":
+                    rx, ry, rz, ux, uy, uz = h, 0., 0., 0., 0., -h
+                else:
+                    if k in ("j", "k"):
+                        # Project velocity onto the image plane for short motion streaks.
+                        vx = ax*_vx + ay*_vy + az*_vz
+                        vy = bx*_vx + by*_vy + bz*_vz
+                        speed = math.hypot(vx, vy)
+                        c, s = (vy/speed, -vx/speed) if speed > .001 else (1., 0.)
+                        height = h + min(.34, speed * (.012 if k == "k" else .006))
+                    elif k == "f":
+                        lean = .21 * sin_(rot + 5.*age)
+                        c, s = cos_(lean), sin_(lean)
+                        h *= 1. - .58*age
+                        height = h * (1. + 1.16*by)
+                    elif clouds:
+                        c, s = 1., 0.
+                        height = h * (.72 if k == "p" else 1.)
+                    elif k == "d":
+                        angle = rot + 12. * age
+                        c, s = cos_(angle), sin_(angle)
+                        height = h * (.35 + .23 * cos_(angle * 1.6))
+                    else:
+                        c, s = cos_(rot), sin_(rot)
+                        height = h
+                    rx, ry, rz = (ax*c + bx*s)*h, (ay*c + by*s)*h, (az*c + bz*s)*h
+                    ux, uy, uz = (bx*c - ax*s)*height, (by*c - ay*s)*height, (bz*c - az*s)*height
+                tc(u0, v0+1); v3(x - rx - ux, y - ry - uy, z - rz - uz)
+                tc(u0+1, v0+1); v3(x + rx - ux, y + ry - uy, z + rz - uz)
+                tc(u0+1, v0); v3(x + rx + ux, y + ry + uy, z + rz + uz)
+                tc(u0, v0); v3(x - rx + ux, y - ry + uy, z - rz + uz)
             RL.rlEnd()
+            if clouds:
+                rl.end_shader_mode()
             rl.end_blend_mode()
             if is_leaf:
                 rl.rl_enable_backface_culling()
+        if self.jets:
+            self._draw_jets(dx, dy, dz)
+        rl.rl_draw_render_batch_active()
         rl.rl_set_texture(0)
         rl.rl_enable_depth_mask()
 
 
-_GLOW = frozenset("fbwk")     # kinds drawn additively
+_GLOW = {"flash", "b", "k"}     # kinds drawn additively
 _RING = None
 _SOFT = None
 _LEAF_TEX = None

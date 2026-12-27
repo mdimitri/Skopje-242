@@ -1331,6 +1331,7 @@ def main():
     particles, popups = Particles(random.Random(5)), Popups()
     gains = fx_mod.Gains()
     fx_mod.GROUND = world.ground_y
+    fx_mod.warm_particles()
     hud = Hud(world, overview, ov_size)
     sim.missions = Missions(world)
     import fieldgear
@@ -1748,6 +1749,7 @@ def main():
 
     def handle_events():
         nonlocal shake, last_crash_txt
+        particles.jets.clear()
         fxs, fys, _a, _b = sim.focus()
         wd_ = getattr(sim, "wanted", None)
         chase_ = wd_ is not None and wd_.active and wd_.level > 0
@@ -1953,9 +1955,8 @@ def main():
                 particles.debris(d["x"], d["y"], (120, 110, 90), 8, d["z"])
                 particles.emit("g", d["x"], d["y"], d["z"], 0, 0, 0.9, 6, 0.9, 2.4, (160, 175, 40), 1.2, 3.0)
             elif kind == "spray":
-                dxs, dys = d["x1"] - d["x0"], d["y1"] - d["y0"]
-                ls = math.hypot(dxs, dys) or 1.0
-                particles.emit("w", d["x0"], d["y0"], 1.3, dxs / ls * 9, dys / ls * 9, 1.5, 3, 0.22, 0.7, (170, 210, 255), 0.6, 0.8, -4.0)
+                base = world.ground_y(d["x0"], d["y0"])
+                particles.jet((d["x0"], base+1.3, d["y0"]), (d["x1"], base+.8, d["y1"]), t_game, dt, sim.clock.dark)
             elif kind == "extinguished":
                 aud.at("fire_out_hiss", d["x"], d["y"], 0.7)
                 particles.smoke(d["x"], d["y"], 0.0, 6, 0.8, 0, 0, 1.6)
@@ -2077,7 +2078,7 @@ def main():
                 hud.set_banner(TXT("main.0024"), 2.0)
             elif kind == "splash":
                 popups.add(rng.choice(slang.SPLASH), d["x"], d["y"], 3.0, 2.8, (160, 210, 255), 22)
-                particles.emit("w", d["x"], d["y"], 0.6, 0, 0, 4, 18, 0.35, 0.9, (140, 190, 240), 4.0, 0.9, -8)
+                particles.water_entry(d["x"], d["y"], sim.clock.dark, d.get("big", False))
                 hud.set_banner(TXT("main.0025"), 1.6)
             elif kind == "hurt_fall":
                 popups.add(rng.choice((TXT("main.0026"), TXT("main.0027"), TXT("main.0028"), TXT("main.0029"))), sim.walker.x, sim.walker.y, 3.0, 1.8, (255, 160, 160), 22)
@@ -2121,7 +2122,7 @@ def main():
                 popups.add(rng.choice((TXT("main.0031"), TXT("main.0032"), TXT("main.0033"))), b.x, b.y, 3.0, 2.2, (255, 170, 90))
             elif kind == "explode":
                 b = d["body"]
-                particles.explosion(b.x, b.y)
+                particles.explosion(b.x, b.y, base=b.az)
                 streamer.add_decal(("d", b.x, b.y, 4.2, (20, 18, 16, 190)))
                 streamer.add_decal(("d", b.x, b.y, 2.4, (8, 8, 8, 200)))
                 shake = max(shake, 2.6 if math.hypot(b.x - cam_x, b.y - cam_y) < 80 else 0.6)
@@ -2182,43 +2183,39 @@ def main():
                     b.skid = b.skid2 = None
             else:
                 b.skid = b.skid2 = None
-            if b.out:
-                if b.exploded and rng.random() < 0.05:
-                    particles.smoke(b.x, b.y, 0.3, 1, 0.8)
-            elif b.exploded:
-                if rng.random() < 0.25:
-                    particles.smoke(b.x, b.y, 0.9, 1, 1.0)
-                if rng.random() < 0.45 * b.fire_lvl:                # the wreck keeps burning until the fire brigade gets there
-                    particles.fire(b.x + rng.uniform(-1, 1), b.y + rng.uniform(-0.6, 0.6), 1, 0.7, 0.35 + 0.5 * b.fire_lvl)
-            elif b.health <= 0:
-                if rng.random() < b.fire_lvl:                      # the fire brigade turns the flames down
-                    particles.fire(b.x + fx_ * 1.2, b.y + fy_ * 1.2, 2, 0.9, 0.4 + 0.6 * b.fire_lvl)
-                particles.smoke(b.x + fx_, b.y + fy_, 0.9, 1, 1.2)
-            elif b.health < 35 and rng.random() < 0.35:
-                particles.smoke(b.x + fx_ * 1.4, b.y + fy_ * 1.4, 0.3 + (35 - b.health) / 50, 1, 1.0)
+            if b.exploded or b.health <= 0:
+                particles.burning(b, dt)
+            elif b.health < 35 and particles.rng.random() < 7 * dt:
+                particles.smoke(b.x + fx_ * 1.4, b.y + fy_ * 1.4, 0.3 + (35 - b.health) / 50, 1, 1.0, base=b.az)
 
     def exhaust(dt):
-        """Diesel smoke: city buses and big trucks puff dark smoke when pulling away, old cars a little."""
+        dt *= cfg.get("pollution", 1.0)
+        if dt <= 0:
+            return
         fxs, fys = sim.focus()[:2]
-        pol = cfg.get("pollution", 1.0)
         for b in sim.bodies:
-            bus = getattr(b, "bus_line", None) is not None
-            if not (bus or vehicles.LARGE[b.kind]) or b.exploded or (b.x - fxs) ** 2 + (b.y - fys) ** 2 > 90 ** 2:
-                continue
-            thr = b.ctl[0] if getattr(b, "ctl", None) else 0.0
-            rate = (9.0 if thr > 0.3 and b.speed < 6 else 2.5) * dt * pol
-            if rng.random() < rate:
-                L = vehicles.DIMS[b.kind][0] / 2
-                hx, hy = math.cos(b.h), math.sin(b.h)
-                particles.smoke(b.x - hx * L, b.y - hy * L, 0.75, 1, 0.5, -hx * 2, -hy * 2, 0.8)
+            if (b.x - fxs) ** 2 + (b.y - fys) ** 2 < 90 ** 2:
+                particles.tailpipe(b, dt)
         for c in sim.traffic.cars:
-            if (c.x - fxs) ** 2 + (c.y - fys) ** 2 > 70 ** 2:
-                continue
-            big = vehicles.LARGE[c.kind]
-            if rng.random() < (5.0 if big else 0.35) * dt * (2.0 if c.v < 4 else 1.0) * pol:
-                L = vehicles.DIMS[c.kind][0] / 2
-                hx, hy = math.cos(c.h), math.sin(c.h)
-                particles.smoke(c.x - hx * L, c.y - hy * L, 0.7 if big else 0.45, 1, 0.45, -hx * 2, -hy * 2, 0.7 if big else 0.45)
+            if (c.x - fxs) ** 2 + (c.y - fys) ** 2 < 70 ** 2:
+                particles.tailpipe(c, dt, traffic=True)
+
+    def spray(dt):
+        if sim.car is not None:
+            particles.wheel_spray(sim.car, dt, wx.wetness, sim.clock.dark, True)
+        # Reserve space for player effects and blasts even on low detail.
+        budget = min(240, particles.max * .65)
+        if wx.rain > .02 and len(particles.p) < budget:
+            r = particles.rng
+            for _ in range(int(dt * 160 * wx.rain + r.random())):
+                x, z = cam_x + r.uniform(-7, 7), cam_y + r.uniform(-7, 7)
+                if world.surface(x, z) == 3 and weather_mod.puddle_at(x, z, wx.wetness) > .45:
+                    particles.rain_hit(x, z, sim.clock.dark)
+        for c in sim.traffic.cars:
+            if len(particles.p) >= budget:
+                break
+            if abs(c.x - cam_x) < 55.0 and abs(c.y - cam_y) < 55.0:
+                particles.wheel_spray(c, dt, wx.wetness, sim.clock.dark, False)
 
     def handle_places(fx_, fy_):
         r = places.update(fx_, fy_)
@@ -2429,7 +2426,8 @@ def main():
                     continue
                 d_ = math.hypot(v.x - fx_, v.y - fy_)
                 aud.loop(nm, 0.55 * siren_gain(best[nm]), doppler(v, fx_, fy_), "sfx", pan_of(v.x, fx_, d_))
-            spraying = any(j.kind == "fire" and j.state == "work" and j.work_t > 3.0 and math.hypot(j.x - fx_, j.y - fy_) < 60 for j in sim.services.jobs)
+            spraying = any(j.kind == "fire" and j.state == "work" and math.hypot(j.x - fx_, j.y - fy_) < 60
+                           and any(c.pose == "spray" for c in j.crew) for j in sim.services.jobs)
             fire_spray = 0.4 if spraying else 0.0
             road_spray = sim.crews.sound(aud, fx_, fy_, rng)
             aud.loop("spray", max(fire_spray, road_spray), 1.0, "sfx")
@@ -3511,37 +3509,10 @@ def main():
         _smog_3d = (smog.density(sim.clock.hour, min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))))
                     * cfg.get("smog_level", 1.0)) if (cfg.get("smog", 1) and not indoor_) else 0.0
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour, wx.cloud,
-                  cfg.get("haze_k", 1.0), cfg.get("haze_g", 1.0), cfg.get("ambient_k", 1.0), sim.clock.day)
+                  cfg.get("haze_k", 1.0), cfg.get("haze_g", 1.0), cfg.get("ambient_k", 1.0), sim.clock.day,
+                  particles.fire_lights(sim.bodies, cam.position, t_game))
         if not indoor_ and wx.wetness > 0.05:
-            # Car-relative water spray: strong splash only when wheels hit a puddle; faint mist on wet asphalt
-            _sp_cars = ([sim.car] if sim.car is not None else []) + list(sim.traffic.cars)
-            _p_len = len(particles.p)
-            for _vc in _sp_cars:
-                _is_player = _vc is sim.car
-                if not _is_player and _p_len >= 240:
-                    break
-                _spd = abs(getattr(_vc, "v", getattr(_vc, "speed", 0.0)))
-                if _spd < 3.5 or getattr(_vc, "kind", 0) == vehicles.HELI:
-                    continue
-                if not _is_player and (abs(_vc.x - cam_x) > 55.0 or abs(_vc.y - cam_y) > 55.0):
-                    continue
-                _hl = vehicles.HALF_L[_vc.kind] * 0.72
-                _hw = vehicles.HALF_W[_vc.kind] * 0.85
-                _ca, _sa = math.cos(_vc.h), math.sin(_vc.h)
-                _cvx, _cvz = _ca * _spd, _sa * _spd
-                for _side in (-1.0, 1.0):
-                    _wx = _vc.x - _ca * _hl - _sa * _hw * _side
-                    _wy = _vc.y - _sa * _hl + _ca * _hw * _side
-                    _pud = weather_mod.puddle_at(_wx, _wy, wx.wetness)
-                    if _pud > 0.12:
-                        if random.random() < min(1.0, (_spd - 2.5) * 0.0975 * _pud):
-                            particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
-                                             _spd, sim.clock.dark, wx.wetness * (0.5 + 0.5 * _pud), True)
-                            _p_len += 2
-                    elif _spd > 14.0 and random.random() < 0.07 * wx.wetness:
-                        particles.splash(_wx, _wy, _cvx, _cvz, -_sa * _side, _ca * _side,
-                                         _spd, sim.clock.dark, wx.wetness, False)
-                        _p_len += 1
+            guard.run("spray", spray, dt)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
             guard.run("faces", faces.draw, sim, cam, sw, sh, cfg, dt, "pre")
@@ -3591,8 +3562,10 @@ def main():
                 guard.run("night", night.draw, cam, rect, ppm, sim, sim.clock.dark, t_game, sw, sh, sf_on, renderer.frustum)
                 if sim.clock.dark > 0.06:
                     guard.run("beacons", night.draw_aviation_beacons, cam, t_game, sim.clock.dark)
-            if particles.p:
-                guard.run("particles", particles.draw, cam)
+            if not indoor_ and sim.services.jobs:
+                guard.run("hoses", particles.hoses, sim.services.jobs, getattr(renderer, "_hose_hands", {}), t_game, dt, sim.clock.dark)
+            if particles.p or particles.jets:
+                guard.run("particles", particles.draw, cam, sim.clock.dark)
             if not indoor_:
                 guard.run("rainbow", weather_mod.draw_rainbow, cam, sim.clock.hour, sim.clock.dark,
                           wx.rain, wx.cloud, wx.wetness)

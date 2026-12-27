@@ -505,7 +505,6 @@ class Services:
                     j.state = "treat"
                     j.work_t = 0.0
             else:
-                tgt.fire_lvl = max(0.0, 1.0 - max(0.0, j.work_t - 2.5) / 7.0)      # the flames die down while they spray
                 for i, c in enumerate(j.crew):
                     ang = math.atan2(b.y - tgt.y, b.x - tgt.x) + (i - 1) * 0.8
                     d = self._walk_to(c, tgt.x + math.cos(ang) * 6.5, tgt.y + math.sin(ang) * 6.5, dt, 4.4)
@@ -513,12 +512,10 @@ class Services:
                     if d < 0.8:
                         self._face(c, tgt.x, tgt.y)
                         c.pose = "spray"                                  # nozzle out, water on the flames
-                        if i == 0 and j.work_t > 1.0:
-                            pass
-                        sim.ev("spray", x0=c.x, y0=c.y, x1=tgt.x, y1=tgt.y)
                 spraying = [c for c in j.crew if c.pose == "spray"]
                 if spraying:
                     j.spray_t += dt
+                    tgt.fire_lvl = max(0.0, 1.0 - j.spray_t / 7.0)
                 if j.spray_t > 8.0 or j.work_t > 40 + math.hypot(b.x - tgt.x, b.y - tgt.y) / 3.0:
                     tgt.out = True
                     tgt.fire_lvl = 0.0
