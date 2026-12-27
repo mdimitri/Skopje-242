@@ -1505,20 +1505,20 @@
       "size": 184055
     },
     "osm_1366550563_EVN_Macedonia": {
-      "bytes": 1741748,
-      "glb": "fb657f4865bc183c44e1423d7eb6a676a8cb03f197d7cf085a2ca28ed9d13b91",
-      "manifest": "a17b3618c51524d2198d2d4d9e040089cd5238098de6a8b4161aab36901aad05",
-      "metadata": 1763,
-      "sha256": "ee83c58ed2cccebcf8449bf53569d136e3edac2c83858bf870a133e4f75c446c",
-      "size": 170797
+      "bytes": 870676,
+      "glb": "f03251bc0cc9303f5ddb3e5bc2c0e8ffff318256fbdff0fb9eeb41558378d3a7",
+      "manifest": "3cc48a94a2b13e1507b008aeace70ae1c0e9fc51f3e066e199c209334da8b026",
+      "metadata": 1899,
+      "sha256": "1e4e3ebf69899fe0cf82ac0e4a50f452178f51a4d08bb9618a5f655c7a8bf2e5",
+      "size": 86286
     },
     "osm_1370697124_Pelister": {
-      "bytes": 785244,
-      "glb": "f7a285535754a52c73b8cf05bc0e41bff310d904e1c1f36cdfaf654dcb02ed9b",
-      "manifest": "ab7fccd7d7d0421ffb0a6ef065d40fbd5acf0ef2d68efcf36e307615df4bbd77",
-      "metadata": 1864,
-      "sha256": "7cbcc12c13450a247ea411bf1b7be34204f4bc692ead4bd12b3b52eb3f5af335",
-      "size": 89197
+      "bytes": 2189320,
+      "glb": "f5417e022355a156d826ba8030d8881192d2d1f70c42bf43459be9b23ce5b814",
+      "manifest": "bde38bef711d938d269da7c83139c05e33674b235e7e01f35e138f5dde5df3e1",
+      "metadata": 1979,
+      "sha256": "8caf6458d199715dc7395d24d4bfc05d0b5c405a34191f163d3fa7a018b60191",
+      "size": 225716
     },
     "osm_1373264751_GTC_Tower_2": {
       "bytes": 7087772,
@@ -1961,12 +1961,12 @@
       "size": 16984
     },
     "osm_1551877723_St_Constantine_Helena": {
-      "bytes": 2039436,
-      "glb": "debaf8a8974a0f1a2ac00ead19e7d038f8df471d77c36a95d5182df8e0d37958",
-      "manifest": "55d0fb2cd7b2f3f4240131a85f8ae1a8e391b7dfbe8417bb4167d8fbd4c50470",
-      "metadata": 5795,
-      "sha256": "73761fe97ce4630b17e5c0d922e315c29af81697e3059243e4faa404876556b0",
-      "size": 207675
+      "bytes": 765572,
+      "glb": "07ce8788c51e17fdf1bda07c179353cfc2043a50564caea038b87876293cef7a",
+      "manifest": "f2202783c3645bc4f645a88f50416da2898f5e784840f9bca7e9270aa7cc0a70",
+      "metadata": 5948,
+      "sha256": "ea542ea40e8162f9c9f8aa89de389fa32629248594a151ed7457e0bafb219567",
+      "size": 107748
     },
     "osm_1559868997_Centar": {
       "bytes": 1967600,
@@ -2425,12 +2425,12 @@
       "size": 851349
     },
     "osm_176051871_Mother_Teresa": {
-      "bytes": 1392396,
-      "glb": "f98d519e70a36d5104a3f2aea69c97f9ceb33cfc2bd89d6260eb859e7e79f7a4",
-      "manifest": "ca5f0039e338ca10453eaa86e96d7e0e777d21114a60ac8145f779e416d082ec",
-      "metadata": 3759,
-      "sha256": "a90e2b095d801fed5f88fcd421fc2d7b70b96f4e091037fa9b0948275e65d4ed",
-      "size": 147078
+      "bytes": 211068,
+      "glb": "4a0fb865532c8fbfa2ae4eece2b9f7c56b0fd3b9d6b074eac4a0f25bb8bdd9a5",
+      "manifest": "1d7ee562e3c16f838562905faa00ba5065ffc9b25384ba469f2aca5aaa514f66",
+      "metadata": 3892,
+      "sha256": "03a3418cda6b0e67884baf07c42509210b20317680d40a3a60c931242125dda9",
+      "size": 31678
     },
     "osm_176057470_Razlovecko_Vostanie": {
       "bytes": 18034560,
@@ -3057,12 +3057,12 @@
       "size": 449189
     },
     "osm_28212898_City_Gallery": {
-      "bytes": 2634456,
-      "glb": "d9a4310fbc2830f784a76ef645e51ae7176741f0e6fb8a3582b524080460d4e6",
-      "manifest": "628b9c5ba9f2eb00ce5b12bbeb7e11bea8786679658e1326b2aef56a42dd0265",
-      "metadata": 4896,
-      "sha256": "2fe407fb1478c68d0968d82af3fc6aee020b2f38ccfc706aebf7941234ada443",
-      "size": 258269
+      "bytes": 883340,
+      "glb": "5eddddc93e62600d9d87ee7e87d1a850e36f6d14212b5237784a0a93bbe13267",
+      "manifest": "bb56b438e2076d370889b1d976697b5480c14407f90c1e4c15db3b37b84bbd57",
+      "metadata": 5048,
+      "sha256": "47ca68aa3781fe1b8e2f309f7ea103123cf5581022ded8ffbee2fed9391b0fa4",
+      "size": 97388
     },
     "osm_28214683_Assembly_of_the_Republic_of_": {
       "bytes": 3124188,
@@ -4073,12 +4073,12 @@
       "size": 236664
     },
     "osm_32688908_ARM_House": {
-      "bytes": 3308856,
-      "glb": "d7bf2ba5b7b8e6e25ffbfb92aded1af3e1487624aa317878986c2a39420d1fc1",
-      "manifest": "9db831cc4fc399025ecef43ab453bf6dde6af8365d139debca39ceba75108d46",
-      "metadata": 4091,
-      "sha256": "7c71bae2768cedc2e623aae6441423401e528197366b52e8595105d20cf2745b",
-      "size": 333547
+      "bytes": 1046436,
+      "glb": "d8a33e96baa39ee663b6b9f395b0e90cef891d19febd20cb270a5378931b2acb",
+      "manifest": "1ed0cc255c3d0e4f03785ab857c8fe94f8b203c7def607a36d24018be2f195b5",
+      "metadata": 4222,
+      "sha256": "c3f65b7fbc758834aca3d059daac1fd904a37b6fcac343d40f60284726b359d1",
+      "size": 110366
     },
     "osm_32854550_National_Opera": {
       "bytes": 791992,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "c6ce598a644be66a46faae08565d6a94ded52092"
+  "commit": "2068c666d6d1737dd659d5a0a3b64bac3705c88b"
 }
