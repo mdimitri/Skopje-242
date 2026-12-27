@@ -49,7 +49,9 @@ def sites(w, key, mask):
         heights = w.th_v(xx.ravel(), zz.ravel()).reshape(ok.shape)
         ok &= np.hypot(*np.gradient(heights)) < 0.16
     out = []
-    for length, width in ((18, 10), (12, 8), (9, 5), (6, 4)):
+    # Largest first. Two cut samples per shader byte pair allow up to 360 m².
+    for length, width in ((24, 14), (21, 12), (18, 10), (15, 9), (12, 8),
+                          (14, 7), (12, 6), (10, 5), (9, 5), (8, 4), (6, 4)):
         for dx, dz in ((length, width), (width, length)):
             # One metre clearance on all sides for turns and the trimmer.
             a, b = dx + 2, dz + 2
@@ -101,6 +103,7 @@ class Field:
         self.stride = self.elapsed = self.motor = 0.0
         self.watching = False
         self.bounce = self.spring = self.pitch = self.roll = 0.0
+        self.pitch_rate = self.roll_rate = self.previous_speed = 0.0
         self.rng = random.Random(self.x * 521 + self.z)
         self.flying = []
         self.scatter()
@@ -172,13 +175,21 @@ class Field:
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         heights = [w.ground_y(self.p + a*c - b*s, self.q + a*s + b*c)
                    for a in (-0.52, 0.58) for b in (-0.49, 0.49)]
-        l, r, fl, fr = heights
-        blend = min(1, dt * 10)
-        self.pitch += ((fl + fr - l - r) / 2.2 - self.pitch) * blend
-        self.roll += ((r + fr - l - fl) / 1.96 - self.roll) * blend
-        target = sum(heights) / 4 - w.ground_y(self.p, self.q) + 0.018 * math.sin(5 * self.phase)
+        rear_l, rear_r, fl, fr = heights
         dt = min(dt, 0.05)
-        self.spring += (145 * (target - self.bounce) - 12 * self.spring) * dt
+        accel = max(-7, min(7, (self.speed - self.previous_speed) / max(dt, .001)))
+        self.previous_speed = self.speed
+        pitch = (fl + fr - rear_l - rear_r) / 2.2 + .009 * accel
+        roll = (rear_r + fr - rear_l - fl) / 1.96 + .019 * self.speed * self.steer
+        # Uneven turf excites the springs by distance travelled, independent of engine vibration.
+        pitch += .022 * math.sin(3.6 * self.phase)
+        roll += .029 * math.sin(4.3 * self.phase)
+        self.pitch_rate += (104 * (pitch - self.pitch) - 9 * self.pitch_rate) * dt
+        self.roll_rate += (88 * (roll - self.roll) - 8 * self.roll_rate) * dt
+        self.pitch += self.pitch_rate * dt
+        self.roll += self.roll_rate * dt
+        target = sum(heights) / 4 - w.ground_y(self.p, self.q) + .032 * math.sin(5 * self.phase)
+        self.spring += (145 * (target - self.bounce) - 9 * self.spring) * dt
         self.bounce += self.spring * dt
 
     def stamp(self, x, z, radius, now):
@@ -192,7 +203,12 @@ class Field:
             if (a - x)**2 + (b - z)**2 <= radius**2:
                 self.debris.remove(item)
                 self.eject(a, b, kind)
-                self.spring = 0.86
+                if not self.foot:
+                    side = (b-z)*math.cos(self.yaw) - (a-x)*math.sin(self.yaw)
+                    self.spring = 1.05 if kind == 1 else .78
+                    self.roll_rate = math.copysign(1.35, side)
+                    self.pitch_rate = .95 if self.speed >= 0 else -.95
+                    self.speed *= .78
         self.cut[hit] = now
 
     def head(self):
@@ -216,11 +232,19 @@ class Field:
                 if self.next == len(self.route):
                     self.finish_pass(now)
         else:
-            throttle, self.steer, mouse = controls
-            self.yaw += self.steer * dt * 2.35
-            self.speed += (throttle * (2.25 if self.foot else 4.5) - self.speed) * min(1, dt * 9)
+            throttle, steer, mouse = controls
             if self.foot:
+                self.steer = steer
+                self.yaw += steer * dt * 2.35
+                self.speed += (throttle * 2.25 - self.speed) * min(1, dt * 9)
                 self.swing = max(-1.0, min(1.0, old + mouse * 0.012))
+            else:
+                self.steer += (steer - self.steer) * (1 - math.exp(-5.5 * dt))
+                rate = 3.2 if not throttle else 8.5 if throttle * self.speed < 0 else 4.4
+                target = throttle * (4.5 if throttle > 0 else 2.8)
+                self.speed += max(-rate * dt, min(rate * dt, target - self.speed))
+                turn = 1.23 - .09 * abs(self.speed)
+                self.yaw += self.steer * turn * dt * (-1 if self.speed < 0 else 1)
         pad = 0.12 if self.foot else 0.45
         self.p = min(self.x + self.w - pad, max(self.x + pad, self.p + self.speed * dt * math.cos(self.yaw)))
         self.q = min(self.z + self.h - pad, max(self.z + pad, self.q + self.speed * dt * math.sin(self.yaw)))
@@ -244,10 +268,17 @@ class Field:
 
     def start(self, now):
         self.todo = now - self.cut >= GROW * 0.65
+        # Leave the most recent strip short when taking over a nearly finished job.
+        needed = math.ceil(self.cut.size * .90) - np.count_nonzero(self.todo)
+        if needed > 0:
+            short = np.flatnonzero(~self.todo)
+            regrow = short[np.argsort(self.cut.flat[short], kind="stable")[:needed]]
+            self.cut.flat[regrow] = now - GROW
+            self.todo.flat[regrow] = True
         self.reward = 30 + int(self.todo.sum() * (0.65 if self.foot else 0.22))
         self.left = 22 + self.todo.sum() * (0.38 if self.foot else 0.11)
         self.started = now
-        self.score = self.speed = 0.0
+        self.score = self.speed = self.steer = self.previous_speed = 0.0
         self.finished = False
 
     def play(self, dt, controls):
@@ -303,6 +334,7 @@ class Shift:
         self.fields = {}
         self.visible = []
         self.models = {}
+        self.parts = {}
         self.grass = {}
         self.active = self.offer = None
         self.result = ""
@@ -388,8 +420,6 @@ class Shift:
                 )
                 if not available or sim.mode != "foot" or d > 12 or self.now - f.paid < GROW * 0.65:
                     continue
-                if not np.any(self.now - f.cut >= GROW * 0.65):
-                    continue
                 if self.now - f.spoken > 50:
                     say(
                         "Сакаш да пробаш со тримерот?" if f.foot else "Ајде, преземи ја косилката!",
@@ -448,6 +478,10 @@ class Shift:
     def draw(self, sim, overhead=False):
         import mowart
 
+        if self.visible:
+            # The city's meshes are two-sided. Only the glow should skip depth writes.
+            rl.rl_disable_backface_culling()
+            rl.rl_enable_depth_mask()
         for f in self.visible:
             if overhead:
                 age = self.growth(f)
@@ -505,6 +539,7 @@ class Shift:
             if reward:
                 sim.money += reward
                 self.result = f"Одлично!   +{f.reward} ден."
+                self.exit = 0.0
                 aud.play("cash", 0.8)
             elif not f.left:
                 self.result = "Времето истече"
@@ -563,6 +598,8 @@ class Shift:
         font.draw_text(label, 20, 9, 24, lime)
         action = "Глушец лево / десно  замавни" if f.foot else "Коси со возење"
         guide = "F / Enter  назад" if self.result else "W/S  напред / назад     A/D  сврти     " + action + "     Esc  излез"
+        if self.exit is not None:
+            guide = ""
         font.draw_text(guide, 20, 43, 17, rl.WHITE)
         rl.draw_rectangle(0, 72, int(w * f.score), 4, lime)
         # North-up field plan. Only bright cells count towards this contract.
@@ -585,6 +622,8 @@ class Shift:
         import gl3d
 
         for m, _ in self.models.values():
+            gl3d.free_model(m)
+        for m in self.parts.values():
             gl3d.free_model(m)
         for m in self.grass.values():
             gl3d.free_model(m)

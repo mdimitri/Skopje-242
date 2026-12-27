@@ -14,10 +14,10 @@ import mowing
 
 class LawnTests(unittest.TestCase):
     def test_routes(self):
-        for w, h in ((18, 10), (12, 8), (9, 5), (6, 4), (4, 6)):
+        for w, h in ((24, 14), (14, 24), (18, 10), (12, 8), (14, 7), (9, 5), (6, 4), (4, 6)):
             f = mowing.Field((4000, -125, w, h, min(w, h) < 8))
             f.start(0)
-            for i in range(6000):
+            for i in range(9600):
                 f.move(1 / 60, i / 60)
                 if f.rest:
                     break
@@ -53,6 +53,30 @@ class LawnTests(unittest.TestCase):
             self.assertEqual(payout, f.reward if won else 0)
             self.assertTrue(f.finished)
             self.assertEqual(f.play(0.05, (1, 0, 0))[1], 0)
+
+    def test_late_takeover_restores_work(self):
+        for width, height in ((24, 14), (9, 5)):
+            f = mowing.Field((10, 20, width, height, width < 10))
+            f.cut[:] = 99
+            f.cut[-1] = 100
+            f.start(100)
+            self.assertEqual(f.todo.sum(), mowing.math.ceil(.9*f.cut.size))
+            self.assertTrue((f.cut[f.todo] == 100-mowing.GROW).all())
+            self.assertFalse(f.todo[-1].any())
+            self.assertFalse(f.progress())
+            self.assertEqual(f.score, 0)
+
+    def test_large_lawn_uniforms(self):
+        import grass
+        for size in (24*14*4, 9*5*4):
+            samples = np.linspace(0, 1, size, dtype=np.float32)
+            packed = grass.lawn_ages(samples)
+            self.assertTrue(packed.flags.c_contiguous)
+            self.assertEqual(packed.dtype, np.float32)
+            self.assertLessEqual(len(packed), 180)
+            index = np.arange(size)
+            decoded = (packed.ravel().astype(int)[index//2] >> ((index % 2)*8)) & 255
+            np.testing.assert_allclose(decoded / 255, samples, atol=.002)
 
     def test_shift(self):
         w = SimpleNamespace(chunk=120, lawns={(0, 0): (10, 20, 12, 8, False)}, ground_y=lambda x, z: 0)
@@ -107,10 +131,42 @@ class LawnTests(unittest.TestCase):
                     self.assertEqual(sim.walker.vx, 0)
                     self.assertEqual((sim.walker.x, sim.walker.y), shift.beside(shifted))
 
+    def test_win_dismounts_without_input(self):
+        for foot in (False, True):
+            w = SimpleNamespace(ground_y=lambda x, z: 0, edges_near=lambda *a: [])
+            sim = SimpleNamespace(w=w, walker=SimpleNamespace(x=10, y=21, h=0), money=0)
+            shift = mowing.Shift()
+            f = shift.offer = mowing.Field((10, 20, 9, 5, foot))
+            shift.take_over(sim)
+            shift.entry = shift.duration
+            f.cut[:] = f.started
+            with patch.object(mowing, "rl") as rl, patch.object(shift, "hud"):
+                rl.is_key_pressed.return_value = rl.is_key_down.return_value = False
+                rl.get_mouse_delta.return_value.x = 0
+                for i in range(20):
+                    shift.frame(sim, Mock(), None, Mock(), Mock(), Mock(), 800, 600, .05, i*.05)
+                    if not shift.active:
+                        break
+            self.assertIsNone(shift.active)
+            self.assertEqual(sim.money, f.reward)
+            self.assertEqual(f.state, "out")
+
+    def test_mower_inertia(self):
+        f = mowing.Field((0, 0, 24, 14, False))
+        f.debris = []
+        for _ in range(50):
+            f.move(.02, 0, (1, 1, 0))
+        self.assertTrue(.5 < f.yaw < 1.4)
+        speed, yaw = f.speed, f.yaw
+        for _ in range(10):
+            f.move(.02, 0, (0, 0, 0))
+        self.assertTrue(speed * .5 < f.speed < speed)
+        self.assertGreater(f.yaw, yaw)
+
     def test_two_passes_and_next_day(self):
         from clock import GameClock
 
-        for width, height in ((18, 10), (5, 9)):
+        for width, height in ((24, 14), (7, 14)):
             w = SimpleNamespace(ground_y=lambda x, z: 0, chunk=120,
                                 lawns={(0, 0): (10, 20, width, height, width < 8)})
             sim = SimpleNamespace(w=w, clock=GameClock(7), focus=lambda: (15, 23), mode="foot")
@@ -140,7 +196,7 @@ class LawnTests(unittest.TestCase):
         for foot in (False, True):
             f = mowing.Field((10, 20, 9, 5, foot))
             x, z = f.head() if foot else (f.p, f.q)
-            f.debris = [(x, z, 1), (x, z, 2)]
+            f.debris = [(x, z-.1, 1), (x, z-.1, 2)]
             f.move(.04, 1, (0, 0, 5))
             self.assertFalse(f.debris)
             self.assertEqual({k for *_, k, t in f.flying}, {0, 1, 2})
@@ -218,6 +274,7 @@ def check_city():
 
     def draw(cam, *args):
         rl.begin_mode_3d(cam)
+        grass.draw(cam, None, w, 0, detail=0, shift=shift)
         shift.draw(sim)
         rl.end_mode_3d()
 
@@ -225,7 +282,7 @@ def check_city():
     aud, say = Mock(), Mock()
     for foot in (False, True):
         for action in ("cancel", "win", "expire"):
-            f = mowing.Field(next(site for site in w.lawns.values() if site[4] == foot))
+            f = mowing.Field(max((site for site in w.lawns.values() if site[4] == foot), key=lambda s: s[2]*s[3]))
             shift.visible, shift.offer = [f], f
             sim.walker = SimpleNamespace(x=f.p, y=f.q+1, h=0)
             shift.take_over(sim)
@@ -235,12 +292,13 @@ def check_city():
                 if frame == 28 and action == "expire":
                     f.left = .01
                 key = rl.KEY_ESCAPE if action == "cancel" else rl.KEY_ENTER
-                with patch.object(rl, "is_key_pressed", side_effect=lambda k: k == key and frame == 30):
+                with patch.object(rl, "is_key_pressed", side_effect=lambda k: action != "win" and k == key and frame == 30):
                     screen.activate(512, 512)
                     shift.frame(sim, renderer, None, screen, aud, say, 512, 512, .05, 0)
                 if not shift.active:
                     break
             assert not shift.active and f.state == ("out" if action == "win" else "back")
+            assert shift.grass.get(f) and gl3d._object_shader
             assert bool(shift.result) == (action != "cancel")
             f.walk(30, shift.now)
             assert f.state == ("rest" if action == "win" else "work")

@@ -124,21 +124,69 @@ def body(foot, step, swing, hero, pose="work", amount=8):
         1,
         walking,
         False,
-        False,
+        True,
         work_pose=None if pose == "free" else work,
         skin_model=groundskeeper(key) if hero is None else None,
     )
 
 
-def person(models, key, x, y, z, yaw):
+def person(models, key, x, y, z, yaw, pitch=0, roll=0):
+    from render import _rigid_mat
+
     if key not in models:
         if len(models) >= 64:
             gl3d.free_model(models.pop(next(iter(models)))[0])
         arrays, grip = body(*key)
-        models[key] = gl3d.make_model(*arrays), grip
+        models[key] = gl3d.object_detail(gl3d.make_model(*arrays), "character"), grip
     model, grip = models[key]
-    rl.draw_model_ex(model, V(x, y, z), V(0, 1, 0), -math.degrees(yaw), V(1, 1, 1), rl.WHITE)
+    rl.draw_mesh(model.meshes[0], model.materials[0], _rigid_mat(x, y, z, yaw, pitch, -roll))
     return grip
+
+
+def equipment(part):
+    """Closed, opaque meshes using the same lighting as city vehicles."""
+    if part in ("front", "rear"):
+        radius = .215 if part == "front" else .32
+        pos, colors = gl3d._cyl(0, 0, 0, radius, .235, np.array((25, 28, 30)), np.array((255, 195, 44)),
+                                20, ("truck", 5))
+        rgba = np.full((len(pos), 4), 255, np.uint8)
+        rgba[:, :3] = colors.clip(0, 255)
+        return gl3d.object_detail(gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), rgba), "vehicle")
+
+    positions, normals, colors = [], [], []
+
+    def box(a, h, b, length, height, width, color):
+        for vertices, normal in gl3d.box_faces(a, h-height/2, b, length, height, width, bottom=True).values():
+            positions.append(vertices)
+            normals.extend([normal] * len(vertices))
+            # actorLight removes the baked key before applying the live sun.
+            shade = .58 + .48 * max(0, normal @ gl3d.SUN)
+            rgb = np.clip(np.array((color.r, color.g, color.b))*shade, 0, 255).astype(np.uint8)
+            colors.extend([(*rgb, 255)] * len(vertices))
+
+    if part == "motor":
+        box(-.27, 1.05, .29, .28, .22, .21, ORANGE)
+        box(-.27, .91, .29, .22, .08, .19, rl.Color(*rl.RAYWHITE))
+        for i in range(5):
+            box(-.34 + .035*i, 1.06, .4, .015, .11, .015, DARK)
+    else:
+        box(0, .35, 0, 1.48, .21, .74, GREEN)
+        # Narrow waist between the tyres. Keep the deck below the footrests.
+        box(.09, .17, 0, .56, .12, 1.68, GOLD)
+        box(.09, .105, 0, .58, .045, 1.7, DARK)
+        box(-.48, .58, 0, .62, .33, .74, GREEN)
+        box(-.49, .77, 0, .65, .065, .8, ORANGE)
+        box(-.08, .72, 0, .42, .12, .58, RUBBER)
+        box(-.28, .97, 0, .1, .49, .55, DARK)
+        box(.62, .54, 0, .4, .21, .54, GREEN)
+        for i in range(5):
+            box(.827, .48+i*.03, 0, .015, .014, .4, RUBBER)
+        for side in (-1, 1):
+            box(.82, .61, .21*side, .034, .07, .1, rl.Color(*rl.RAYWHITE))
+            box(.06, .34, .42*side, .48, .045, .18, RUBBER)
+            box(-.52, .69, .47*side, .67, .056, .28, GREEN)
+    pos = np.concatenate(positions)
+    return gl3d.object_detail(gl3d.make_model(pos, np.zeros((len(pos), 2), np.float32), colors, normals), "vehicle")
 
 
 def smooth(u):
@@ -185,7 +233,6 @@ def border(f, world, t):
     # Short segments follow the terrain. A translucent skirt blooms around the core.
     rl.rl_draw_render_batch_active()
     rl.rl_disable_depth_mask()
-    rl.rl_disable_backface_culling()
     rl.rl_begin(rl.RL_QUADS)
     for x, z, dx, dz, n in ((f.x, f.z, 1, 0, f.w), (f.x, f.z+f.h, 1, 0, f.w),
                              (f.x, f.z, 0, 1, f.h), (f.x+f.w, f.z, 0, 1, f.h)):
@@ -201,7 +248,6 @@ def border(f, world, t):
             x, z, y = a, b, h
     rl.rl_end()
     rl.rl_draw_render_batch_active()
-    rl.rl_enable_backface_culling()
     rl.rl_enable_depth_mask()
 
 
@@ -221,6 +267,8 @@ def fragments(f, world):
 
 
 def draw(f, world, models, shift, hero):
+    from render import _rigid_mat, _wheel_mat
+
     bench(f, world, models)
     if f.state in ("gone", "off"):
         return
@@ -240,7 +288,8 @@ def draw(f, world, models, shift, hero):
         step = int(f.phase * 12) % 16 if abs(f.speed) > .08 and f.foot and amount == 1 else -1
         key = f.foot, step, round(6 * (f.swing if f.foot else f.steer)), who, "work", round(8*amount)
         hop = 0 if f.foot else .19*math.sin(math.pi*amount)
-        grip = person(models, key, f.p - offset*s, y + lift*amount + hop, f.q + offset*c, f.yaw)
+        grip = person(models, key, f.p - offset*s, y + lift*amount + hop, f.q + offset*c, f.yaw,
+                      f.pitch*amount, f.roll*amount)
         carry = amount
 
     if active and shift.entry < MOUNT:
@@ -266,20 +315,19 @@ def draw(f, world, models, shift, hero):
     if f.foot:
         y -= .78*(1-carry)
 
+    frame = _rigid_mat(f.p, y, f.q, f.yaw, f.pitch, -f.roll)
+
     def point(a, h, b):
-        return V(f.p + a * c - b * s, y + h + a*f.pitch + b*f.roll, f.q + a * s + b * c)
+        return rl.vector3_transform(V(a, h, b), frame)
 
     def rod(a, b, r, color):
         rl.draw_cylinder_ex(a, b, r, r, 10, color)
 
-    def box(a, h, b, l, t, w, col):
-        rl.rl_push_matrix()
-        rl.rl_translatef(f.p, y, f.q)
-        rl.rl_rotatef(-math.degrees(f.yaw), 0, 1, 0)
-        rl.rl_rotatef(math.degrees(f.pitch), 0, 0, 1)
-        rl.rl_rotatef(-math.degrees(f.roll), 1, 0, 0)
-        rl.draw_cube(V(a, h, b), l, t, w, col)
-        rl.rl_pop_matrix()
+    def part(name, matrix):
+        if name not in shift.parts:
+            shift.parts[name] = equipment(name)
+        model = shift.parts[name]
+        rl.draw_mesh(model.meshes[0], model.materials[0], matrix)
 
     hands = [point(.32, .88 + lift, side*.21) for side in (-1, 1)]
     if grip and carry > .8:
@@ -295,42 +343,19 @@ def draw(f, world, models, shift, hero):
         rear = point(-0.24, 1.02, 0.29)
         rod(rear, pivot, 0.037, DARK)
         rod(pivot, head, 0.023, STEEL)
-        box(-0.27, 1.05, 0.29, 0.28, 0.22, 0.21, ORANGE)
-        box(-0.27, 0.91, 0.29, 0.22, 0.08, 0.19, rl.RAYWHITE)
-        for i in range(5):
-            box(-0.34 + 0.035 * i, 1.06, 0.40, 0.015, 0.11, 0.015, DARK)
+        part("motor", frame)
         rl.draw_cylinder(head, 0.14, 0.18, 0.045, 14, ORANGE)
         rl.draw_cylinder(V(x, ground + 0.055, z), 0.084, 0.07, 0.07, 12, DARK)
         a = f.motor * 76 + f.swing * 28
         dx, dz = 0.37 * math.cos(a), 0.37 * math.sin(a)
         rod(V(x - dx, ground + 0.075, z - dz), V(x + dx, ground + 0.075, z + dz), 0.009, GOLD)
     else:
-        box(0, 0.35, 0, 1.48, 0.21, 0.78, GREEN)
-        box(0.12, 0.17, 0, 1.14, 0.12, 1.68, GOLD)
-        box(0.12, 0.105, 0, 1.16, 0.045, 1.7, DARK)
-        box(-0.48, 0.58, 0, 0.62, 0.33, 0.79, GREEN)
-        box(-0.49, 0.77, 0, 0.65, 0.065, 0.8, ORANGE)
-        box(-0.08, 0.72, 0, 0.42, 0.12, 0.58, RUBBER)
-        box(-0.28, 0.97, 0, 0.1, 0.49, 0.55, DARK)
-        box(0.62, 0.54, 0, 0.4, 0.21, 0.54, GREEN)
-        for i in range(5):
-            box(0.827, 0.48 + i * 0.03, 0, 0.015, 0.014, 0.4, RUBBER)
-        rod(point(0.53, 0.54, 0), pivot, 0.043, STEEL)
-        for side in (-1, 1):
-            box(0.82, 0.61, 0.21 * side, 0.034, 0.07, 0.1, rl.RAYWHITE)
-            for x, r in ((-0.52, 0.32), (0.58, 0.215)):
-                z = side * 0.49
-                hub = point(x, 0, z)
-                h = r + world.ground_y(hub.x, hub.z) - hub.y
-                rod(point(x, h, z - 0.118), point(x, h, z + 0.118), r, RUBBER)
-                z += side * 0.12
-                rod(point(x, h, z), point(x, h, z + 0.022 * side), r * 0.62, GOLD)
-                for k in range(3):
-                    a = f.phase / r + k * math.tau / 3
-                    rl.draw_sphere_ex(
-                        point(x + r * 0.36 * math.cos(a), h + r * 0.36 * math.sin(a), z + 0.025 * side),
-                        0.024,
-                        5,
-                        6,
-                        DARK,
-                    )
+        part("chassis", frame)
+        rod(point(.53, .54, 0), pivot, .043, STEEL)
+        # Wheel contacts follow the ground independently of the sprung body.
+        base = _rigid_mat(f.p, 0, f.q, f.yaw)
+        for side in (-.49, .49):
+            for name, x, r in (("rear", -.52, .32), ("front", .58, .215)):
+                h = r + world.ground_y(f.p + x*c - side*s, f.q + x*s + side*c)
+                steer = .42*f.steer if name == "front" else 0
+                part(name, rl.Matrix(*_wheel_mat(base, f.phase/r, steer, x, h, side)))

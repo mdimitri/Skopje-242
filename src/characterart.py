@@ -646,7 +646,9 @@ _FAT_COP_SKINS = {
 def mesh(arch, tone, frame, skin, tier, with_normals=False):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
-    wanted, frame = frame, actions.base_frame(frame)
+    import marketmoves
+    move = marketmoves.active(frame)
+    wanted, frame = frame, 12 if move else actions.base_frame(frame)
     crawl = 40 <= frame <= 47
     dive = frame == 17
     bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
@@ -671,6 +673,12 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
             tint = {**extra, **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), skin_shift)}
         else:
             tint = {'Top': _TOP_SHIFT[tone % 3], **dict.fromkeys(('Skin', 'Nose', 'Lips', 'Stubble', 'EyeShadow'), skin_shift)}
+    if move:
+        clip, step = divmod(wanted-marketmoves.BASE, marketmoves.STEPS)
+        phase = step/(marketmoves.STEPS-1)
+        arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, 1, False, False,
+                                    with_normals, tint, fat, marketmoves.performance(clip, phase))
+        return marketmoves.carry(arrays, grip, clip, phase), None
     frame = wanted
     arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint, fat)
     return arrays, grip if arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None

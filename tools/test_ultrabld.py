@@ -115,5 +115,53 @@ class UltraMatches(unittest.TestCase):
             self.assertEqual(ultrabld._key_from_inv(*inv_a[0]), ultrabld._key_from_inv(*inv_b[0]))
 
 
+class UltraFreestanding(unittest.TestCase):
+    def test_freestanding_and_hide_boxes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = Path(tmp) / "dummy.bin"
+            # 3 vertices: pos(36B) + uv(24B) + col(12B) = 72B
+            pos = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], np.float32)
+            uv = np.zeros((3, 2), np.float32)
+            col = np.full((3, 4), 255, np.uint8)
+            with open(bin_path, "wb") as f:
+                pos.tofile(f); uv.tofile(f); col.tofile(f)
+
+            # Two legacy MAT_SOLID triangles: one inside hideBox [270,-5,140,305,35,170], one outside
+            legacy_pos = np.array([
+                [285, 1, 150], [289, 1, 150], [287, 5, 152],
+                [10, 1, 10], [14, 1, 10], [12, 5, 12],
+            ], np.float32)
+            legacy_uv = np.zeros((6, 2), np.float32)
+            legacy_col = np.full((6, 4), 200, np.uint8)
+
+            world = SimpleNamespace(
+                chunk=120.0,
+                chunks={(2, 1): {"m": {ultrabld.MAT_SOLID: (0, 6)}, "lod": [], "bb": None}},
+                buildings=[],
+                th_v=lambda xs, zs: np.full(len(xs), 240.0),
+                mesh_arrays=lambda off, cnt: (legacy_pos, legacy_uv, legacy_col),
+            )
+            ring = [[280.0, 145.0], [295.0, 145.0], [295.0, 160.0], [280.0, 160.0]]
+            meta = {"elevationMode": "terrain_min", "skirt": False, "hideBoxes": [[270, -5, 140, 305, 35, 170]]}
+            rec = (str(bin_path), {str(ultrabld.MAT_GLAZ): (0, 3)}, [280, 0, 145], [295, 22, 160], 22.0,
+                   ring, None, 0.0, 0.0, "osm_square_warrior_fountain", None, (), meta)
+            n = ultrabld._apply_records(world, [rec], {str(bin_path): str(bin_path)})
+            self.assertEqual(n, 1)
+            # Check freestanding mesh lifted onto terrain_min (240.0)
+            glaz_off, glaz_cnt = world.chunks[(2, 1)]["m"][ultrabld.MAT_GLAZ]
+            self.assertEqual(glaz_cnt, 3)
+            gpos, _, _ = world._ultra.get(glaz_off)
+            self.assertAlmostEqual(float(gpos[:, 1].min()), 240.0, places=3)
+            # Check hideBox collapsed only the legacy triangle inside the box
+            sol_off, _ = world.chunks[(2, 1)]["m"][ultrabld.MAT_SOLID]
+            spos, _, _ = world._ultra.get(sol_off)
+            np.testing.assert_array_equal(spos[:3], 0.0)
+            np.testing.assert_array_equal(spos[3:], legacy_pos[3:])
+            for mm in world._ultra.maps.values():
+                mm._mmap.close()
+            world._ultra.maps.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

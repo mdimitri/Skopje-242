@@ -380,6 +380,7 @@ class World:
                           if (ax, az) in stops}
         self.ultra_bays = set()
         self.market_rows, self.market_shells, self.market_supplies = [], set(), []
+        self.market_types = []
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld

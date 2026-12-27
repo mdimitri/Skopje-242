@@ -361,6 +361,7 @@ class Renderer:
         self._ready_q = OrderedDict()          # finished worker arrays waiting for GPU upload (deduplicated by key)
         self._frames = 0
         self.log, self._vanish_t = print, -99.0          # main points log at logs/game.log
+        self.market_models = {}
         self.ped_models = {}                       # tier 1 with the default palette, used as worker fallbacks
         self.ped_variants = OrderedDict()
         self.ped_variant_vertices = 0
@@ -1121,13 +1122,17 @@ class Renderer:
                     or self.ped_models.get((arch, 0, 0, 0, 1)))
         job = ("ped",) + key
         # a hero takes 1-2 ms, so its exact pose is built at once: in a worker it came late and the hero slid along standing
-        if arch < 100 and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
+        import marketmoves
+        if arch < 100 and not marketmoves.active(frame) and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
                                      or (modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
         return self._upload_ped(key, gl3d.ped_visual(*key, with_normals=True))
 
     def close_ped_models(self):
+        for model in self.market_models.values():
+            gl3d.free_model(model)
+        self.market_models.clear()
         for model, _, _ in (*self.ped_models.values(), *self.ped_variants.values()):
             gl3d.free_model(model)
         for tex in self.ped_textures.values():
@@ -1577,6 +1582,9 @@ class Renderer:
                 self._hero_hands = heromesh.hands(sim)
                 if not mirror:
                     self._look = self._looks.update(sim, cam, t)
+                if getattr(w, "market_rows", None) and 7 <= sim.clock.hour < 19:
+                    import marketart
+                    marketart.draw(self)
                 self._actors(rect, sim, t)
                 self._shots(rect, sim)
                 if not mirror:

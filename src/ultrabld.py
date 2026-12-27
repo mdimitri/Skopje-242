@@ -13,7 +13,7 @@ from geo import project
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 DIR = os.path.join(ROOT, "assets", "buildings")
-MAT_CONCW, MAT_GLAZ = 13, 17
+MAT_SOLID, MAT_CONCW, MAT_GLAZ = 3, 13, 17
 PAINT_BASE = 0.88                                           # tools/build_world.py: kit colours are divided by it
 SUN = np.array([-0.45, 0.80, -0.40])
 SUN = SUN / np.linalg.norm(SUN)
@@ -28,7 +28,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 5
+CODE_VERSION = 6
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -158,6 +158,13 @@ def _bake_file(path, out_bin):
             offset += count
         item = {"id": asset["osm"], "ring": ring.tolist(), "h": float(pos[:, 1].max()),
                 "mats": {MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
+        if asset.get("freestanding"):
+            item["freestanding"] = {
+                "elevationMode": asset.get("elevationMode", "terrain_mean"),
+                "skirt": bool(asset.get("skirt", False)),
+                "hideBoxes": asset.get("hideBoxes") or [],
+                "lamps": asset.get("lamps") or [],
+            }
         with open(out_bin + ".tmp", "wb") as f:
             pos[idx].tofile(f)
             uv.tofile(f)
@@ -320,9 +327,9 @@ class _Virtual:
         from collections import OrderedDict
         self.w, self.entries, self.maps, self.lru, self.lock = world, {}, {}, OrderedDict(), threading.Lock()
 
-    def add(self, orig, hides, adds):
+    def add(self, orig, hides, adds, hide_boxes=()):
         off = VIRTUAL + len(self.entries)
-        self.entries[off] = (orig, hides, adds)
+        self.entries[off] = (orig, hides, adds, tuple(hide_boxes))
         return off
 
     def _map(self, path):
@@ -350,9 +357,26 @@ class _Virtual:
         col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
         return pos, uv, col
 
+    @staticmethod
+    def _mask_boxes(pos, hide_boxes):
+        if not hide_boxes or len(pos) < 3:
+            return
+        n_tris = len(pos) // 3
+        tris = pos[:n_tris * 3].reshape(n_tris, 3, 3)
+        ctr = tris.mean(axis=1)
+        mask = np.zeros(n_tris, dtype=bool)
+        for x0, y0, z0, x1, y1, z1 in hide_boxes:
+            mask |= (
+                (ctr[:, 0] >= x0) & (ctr[:, 0] <= x1) &
+                (ctr[:, 1] >= y0) & (ctr[:, 1] <= y1) &
+                (ctr[:, 2] >= z0) & (ctr[:, 2] <= z1)
+            )
+        if mask.any():
+            tris[mask] = 0
+
     def capture(self, off, start, count):
         """Read one LOD span without assembling or evicting whole streamed chunks."""
-        orig, hides, adds = self.entries[off]
+        orig, hides, adds, hide_boxes = self.entries[off]
         cursor = orig[1] if orig else 0
         if start+count <= cursor:
             arrays = self.w.mesh_arrays(*orig)
@@ -360,6 +384,8 @@ class _Virtual:
             for i, n in hides:
                 if i < start+count and i+n > start:
                     pos[max(0,i-start):i+n-start] = 0
+            if hide_boxes:
+                self._mask_boxes(pos, hide_boxes)
             return pos, uv, col
         for item in adds:
             n = item[3] if item[0] == "bin" else len(item[1][0])
@@ -378,12 +404,14 @@ class _Virtual:
             if hit is not None:
                 self.lru.move_to_end(off)
                 return hit
-        orig, hides, adds = self.entries[off]
+        orig, hides, adds, hide_boxes = self.entries[off]
         parts = []
         if orig is not None:
             pos, uv, col = (np.array(a) for a in self.w.mesh_arrays(*orig))
             for start, count in hides:
                 pos[start:start + count] = 0                # degenerate triangles, as billboards.filter_furniture_mesh does
+            if hide_boxes:
+                self._mask_boxes(pos, hide_boxes)
             parts.append((pos, uv, col))
         for item in adds:
             if item[0] == "mem":
@@ -470,13 +498,16 @@ def _matches(world, assets, progress=None):
 def _apply_records(world, records, sources, on_points=None):
     """Apply pre-matched Ultra building records into world chunks/LODs/roofs."""
     S = world.chunk
-    hide, extra, new_lods, gone = {}, {}, {}, {}
+    hide, hide_boxes, extra, new_lods, gone = {}, {}, {}, {}, {}
     roofs = {}
     pts = []
     n_done = 0
     for rec in records:
-        bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans, *market = rec
-        if i in roofs or i in getattr(world, "market_shells", ()):
+        bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans, *tail = rec
+        meta = tail[0] if tail else None
+        is_market = isinstance(meta, dict) and "rows" in meta
+        is_free = isinstance(meta, dict) and "elevationMode" in meta
+        if i is not None and (i in roofs or i in getattr(world, "market_shells", ())):
             continue
         ring = np.asarray(ring_list, np.float64) + (dx, dz)
         x0, z0 = ring.min(0)
@@ -484,34 +515,60 @@ def _apply_records(world, records, sources, on_points=None):
         pts.append(((x0 + x1) * 0.5, (z0 + z1) * 0.5))
         key = (math.floor((x0 + x1) / 2 / S), math.floor((z0 + z1) / 2 / S))
         tz = world.th_v(ring[:, 0], ring[:, 1])
-        base = float(np.mean(tz))
+        if is_free:
+            emode = meta["elevationMode"]
+            if emode == "absolute":
+                base = 0.0
+            elif emode == "terrain_min":
+                base = float(tz.min())
+            else:
+                base = float(np.mean(tz))
+        else:
+            base = float(np.mean(tz))
         bottom = float(min(tz.min(), base)) - 0.3
         if i is not None:
             gone.setdefault(ck, set()).add(ri)
         for mat, start, count in spans:
             hide.setdefault((ck, mat), []).append((start, count))
+        if is_free:
+            for hb in meta.get("hideBoxes") or ():
+                bx0, by0, bz0, bx1, by1, bz1 = hb
+                for cx in range(math.floor(bx0 / S), math.floor(bx1 / S) + 1):
+                    for cz in range(math.floor(bz0 / S), math.floor(bz1 / S) + 1):
+                        hide_boxes.setdefault(((cx, cz), MAT_SOLID), []).append(tuple(hb))
+            if meta.get("lamps") and hasattr(world, "lamps"):
+                w_lamps = world.lamps
+                for lp in meta["lamps"]:
+                    lx, lz = float(lp[0]) + dx, float(lp[1]) + dz
+                    if len(lp) >= 3:
+                        w_lamps.append((lx, lz, float(lp[2]) + base))
+                    else:
+                        w_lamps.append((lx, lz))
         spans_ = {}
         for mat, (o, n) in mats.items():
             mat = int(mat)
             extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
             spans_[mat] = n
-        if i is not None and not market and bottom < base - 0.05:
+        want_skirt = (i is not None and not is_market) or (is_free and meta.get("skirt"))
+        if want_skirt and bottom < base - 0.05:
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
         lo = (np.asarray(lo_it) + (dx, base, dz)).tolist()
         hi = (np.asarray(hi_it) + (dx, base, dz)).tolist()
         new_lods.setdefault(key, []).append((lo, hi, spans_))
-        if market:
+        if is_market:
             if i is not None:
                 world.market_shells.add(i)
                 world.buildings[i]["h"] = h_it
-            for x, z, angle, bays, small in market[0]["rows"]:
+            for x, z, angle, bays, small in meta["rows"]:
                 world.market_rows.append((x+dx, z+dz, angle, bays, small))
-            for ring in market[0].get("supplies", ()):
+                world.market_types.append(Path(sources[bin_]).stem.removeprefix("osm_market_"))
+            for ring in meta.get("supplies", ()):
                 world.market_supplies.append([(x+dx,z+dz) for x,z in ring])
         elif i is None:
-            world.ultra_bays.add(ck)
+            if not is_free:
+                world.ultra_bays.add(ck)
         else:
             world.buildings[i]["h"] = h_it
             roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
@@ -525,7 +582,7 @@ def _apply_records(world, records, sources, on_points=None):
         virt = world._ultra = _Virtual(world)
     virt.sources = {b: Path(src) for b, src in sources.items()}
     ends = {}
-    for ck_mat in set(hide) | set(extra):
+    for ck_mat in set(hide) | set(hide_boxes) | set(extra):
         ck, mat = ck_mat
         ch = world.chunks.get(ck)
         if ch is None:
@@ -535,7 +592,7 @@ def _apply_records(world, records, sources, on_points=None):
         adds = extra.get(ck_mat, [])
         n_add = sum(a[3] if a[0] == "bin" else len(a[1][0]) for a in adds)
         ends[ck_mat] = n0
-        ch["m"][mat] = (virt.add(orig, hide.get(ck_mat, []), adds), n0 + n_add)
+        ch["m"][mat] = (virt.add(orig, hide.get(ck_mat, []), adds, hide_boxes.get(ck_mat, ())), n0 + n_add)
     for ck, recs in gone.items():                            # the replaced buildings' LOD records go ...
         ch = world.chunks[ck]
         ch["lod"] = [r for i, r in enumerate(ch.get("lod", ())) if i not in recs]
@@ -616,6 +673,12 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             else:
                 records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"],
                                 None, 0, 0, name, None, (), it["market"]))
+        elif "freestanding" in it:
+            if (max(abs(it["lo"][0]), abs(it["hi"][0])) > world.hx or
+                    max(abs(it["lo"][2]), abs(it["hi"][2])) > world.hy):
+                continue
+            records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"],
+                            None, 0, 0, name, None, (), it["freestanding"]))
         elif name in getattr(world, "wash_bays", {}):
             records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], None, 0, 0, name, None, ()))
         elif not str(name).startswith("osm_wash_"):

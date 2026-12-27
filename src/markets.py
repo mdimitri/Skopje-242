@@ -2,14 +2,15 @@
 import math
 from texts import TXT
 import vehicles
+import marketmoves
 
 
 def stall(row, side, i, hour, t):
     seed = (row*83 + i*37 + side*17 + row*i*3) % 997
     phase = t+seed*1.37
-    seller = (0,1,16,7,8,17,24)[seed%7]
+    seller = (0,1,16,7,8,17,24,47,51,58,60,63,67,69,74)[(seed ^ (seed>>3))%15]
     density = min(1., (hour-7)/2, (19-hour)/2)
-    buyer = (1,3,7,13,2,0,16,18,19)[(seed//3)%9] if (seed*31%100+.5)/100 <= density else None
+    buyer = (1,3,7,13,2,0,16,18,19,45,49,53,56,58,64,69,75)[(seed//3)%17] if (seed*31%100+.5)/100 <= density else None
     direction = 1 if phase%8<4 else -1
     step = min(1.6,phase%4)
     return seller,buyer,phase,direction,step
@@ -104,6 +105,7 @@ def crowd(renderer, rect, hour, t, peds, shadows):
         return
     world = renderer.w
     px,_,pz = renderer.frustum.p
+    near = []
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
         if (x-px)**2+(z-pz)**2 > (58+n*1.3)**2:
             continue
@@ -114,6 +116,15 @@ def crowd(renderer, rect, hour, t, peds, shadows):
             if (xx-px)**2+(zz-pz)**2 > 58**2 or not renderer._in(xx,zz,rect,1.):
                 return
             y = world.ground_y(xx,zz)
+            distance = (xx-px)**2+(zz-pz)**2
+            if distance < 10**2 and frame==12:
+                choice = (row*7+side*3+i+5*int(phase//4))%len(marketmoves.SELL)
+                progress = phase%4/4
+                if slot%2:
+                    choice += len(marketmoves.SELL)
+                    progress = (phase%4-1.6)/2.4
+                pose = marketmoves.BASE+choice*marketmoves.STEPS+int(progress*marketmoves.STEPS)
+                near.append((distance,len(peds),pose))
             peds.append((xx,y,zz,a+h,arch,(row+slot+side)%3,frame,(row+slot)%4,0.,y,None,None,-1,None,
                          ("market",row,side,slot)))
             shadows.append((xx,zz,a+h,.14,.24,60,y,1.75))
@@ -125,7 +136,7 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                 seller,arch,phase,direction,step = stall(row,side,i,hour,t)
                 # Reach for the scales, then turn back to the aisle.
                 person(u,v+side*.78,-side*math.pi/2+.18*math.sin(phase),
-                       seller,4 if phase%6<1.2 else 12,2*i)
+                       seller,12,2*i)
                 if arch is None:
                     continue
                 # Each customer browses a stretch of counter, pausing at both ends.
@@ -133,3 +144,7 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                 h = (0 if direction>0 else math.pi) if walking else side*math.pi/2
                 frame = renderer._gait(arch,step,False,True) if walking else 12
                 person(u+direction*(step-.8),v-side*1.14,h,arch,frame,2*i+1)
+    # Limit dynamic skinning to the six closest stationary performers.
+    for _,index,pose in sorted(near)[:6]:
+        ped = peds[index]
+        peds[index] = ped[:6]+(pose,)+ped[7:]
