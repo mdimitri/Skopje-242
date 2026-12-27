@@ -31,7 +31,7 @@ SPACING = (0.0, -17.0)            # paint truck, cone truck (arrow board on its 
 PICKUP_AT = -32.0                 # cones behind this (relative to the paint truck) are collected
 SPEED_UP = float(os.environ.get("SK242_CREW_SPEED") or 1.0)          # test harness: run the crew faster than real time
 DEBUG_COLOURS = bool(os.environ.get("SK242_CREW_DEBUG"))      # test harness: blue black-out bands, red lines
-LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.05)       # m above ground_y (the asphalt top)
+LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.10)       # m above ground_y (the asphalt top); the old markings lie at 0.086 (bake.py)
 GUN = 3.6                         # the spray gun hangs this far behind the paint truck's centre
 BAKE_T = 3.0                      # s of the crews' clock before paint is baked into the cell mesh
 DRY_T = 100.0                     # s the paint stays wet
@@ -39,7 +39,7 @@ PARK_T = 20.0                     # s the finished crew stands parked, its spinn
 FADE_T = 8.0                      # s it then takes to fade away
 OFF_VIEW = 6.0                    # out of the player's view the whole park-and-fade runs this much faster
 MARKED = {"primary", "secondary", "tertiary", "trunk", "unclassified", "residential"}
-BLACK_WET, BLACK_DRY = (26, 26, 30, 255), (50, 50, 53, 236)       # a black-out band dries to dark grey, nearly opaque
+BLACK_WET, BLACK_DRY = (40, 40, 43, 255), (74, 73, 71, 255)       # a black-out band dries to dark grey and hides the worn line
 WHITE_WET, WHITE_DRY = (255, 255, 255), (255, 255, 255)
 
 
@@ -119,8 +119,8 @@ class Convoy:
         return x - dy * lat, y + dx * lat, math.atan2(dy, dx)
 
     def _stripes(self):
-        """The lines this crew paints, as (lateral offset in the stored direction of the edge, width, dashed): the centre line (double
-        on wide streets), the lane lines of its own side and its own edge line; the same arrangement tools/roads3d paints."""
+        """The lines this crew paints, as (lateral offset in the stored direction of the edge, width, dashed): the centre line, the lane
+        lines of its own side and its own edge line, right over the worn ones (tools/roadvault/road_candidate.approach_paint)."""
         e, w = self.e, self.e["w"]
         hw = w / 2
         out = []
@@ -130,14 +130,11 @@ class Convoy:
             out += [(hw * (2 * k / n - 1), 0.16, True) for k in range(1, n)]
         else:
             lo = lane_bounds(e, 1)[0]
-            if w >= 8.0:
-                out += [(lo + 0.14, 0.11, False), (lo - 0.14, 0.11, False)]
-            else:
-                out.append((lo, 0.13, True))
+            out.append((lo, 0.15, False))
             n = lane_count(e, sg)
             out += [(lo + (sg * hw - lo) * k / n, 0.15, True) for k in range(1, n)]
         if w >= 7.0:
-            out.append((sg * (hw - 0.45), 0.14, False))
+            out.append((sg * (hw - 0.24), 0.14, False))
         return out
 
     def _lat_xy(self, s, lat):

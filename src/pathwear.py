@@ -245,7 +245,7 @@ def cook(w, key, pos, col):
             faces = np.concatenate(faces)
             a, b = faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0]
             area = abs(a[:, 0] * b[:, 2] - a[:, 2] * b[:, 0]) / 2
-            i = rng.choice(len(faces), int(area.sum() * detail), p=area / area.sum())
+            i = rng.choice(len(faces), int(area.sum() * detail / 2), p=area / area.sum())
             r, q = np.sqrt(rng.random((len(i), 1))), rng.random((len(i), 1))
             p = faces[i, 0] + a[i] * r * (1 - q) + b[i] * r * q
             p[:, 1] -= .01
@@ -378,7 +378,7 @@ def decay(w, key, pos, uv, col, detail):
 def _verge(w, rng, a, b, out, detail, inwards=.35):
     """Where grass comes through along the edges a-b, as (x, y, z, wear): on the broken rim and in the gutter below it."""
     size = np.linalg.norm(b - a, axis=1)
-    m = int(size.sum() * 4 * detail)
+    m = int(size.sum() * 2 * detail)
     if not m:
         return []
     i = rng.choice(len(a), m, p=size / size.sum())

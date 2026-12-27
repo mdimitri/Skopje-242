@@ -3062,6 +3062,10 @@ float yardNoise(vec2 p, float size, uint salt){
   return mix(mix(yardHash(i,salt), yardHash(i+ivec2(1,0),salt), f.x),
              mix(yardHash(i+ivec2(0,1),salt), yardHash(i+ivec2(1,1),salt), f.x), f.y);
 }
+// Objects have the expanded pack only (surfacepack.bind): the other packs would read as black here.
+vec3 looseGround(vec2 q, vec2 world, float family, float strength, vec2 dx, vec2 dy){
+  return generatedSurfaces == 2 ? surfaceSampleGrad(q,world,family,strength,dx,dy).rgb*2. : vec3(1.);
+}
 void main(){
   vec4 base;
   if (colSpecular.b > .99) {
@@ -3096,13 +3100,13 @@ void main(){
       base.rgb = mix(base.rgb, vec3(.20,.24,.11), .65*joint*smoothstep(.25,.9,aged));
       if (lost > 0.) {
         vec2 q = g/1.5, qx = dFdx(q), qy = dFdy(q);
-        vec3 soil = vec3(.33,.28,.21)*surfaceSampleGrad(q,g,3.,1.,qx,qy).rgb*2.;
-        vec3 green = vec3(.33,.43,.20)*surfaceSampleGrad(q,g,2.,1.,qx,qy).rgb*2.;
+        vec3 soil = vec3(.33,.28,.21)*looseGround(q,g,3.,1.,qx,qy);
+        vec3 green = vec3(.33,.43,.20)*looseGround(q,g,2.,1.,qx,qy);
         base.rgb = mix(base.rgb, mix(soil,green,plants), lost)*(1.-1.4*lost*(1.-lost));
       }
       if (gap.x*gap.y > 0.) {
         vec2 q = g/3.;
-        vec3 tar = vec3(.27,.27,.275)*surfaceSampleGrad(q,g,0.,1.,dFdx(q),dFdy(q)).rgb*2.;
+        vec3 tar = vec3(.27,.27,.275)*looseGround(q,g,0.,1.,dFdx(q),dFdy(q));
         base.rgb = mix(base.rgb, tar, gap.x*gap.y)*(1.-1.6*gap.x*(1.-gap.x));
       }
     }
@@ -5404,8 +5408,39 @@ void main(){
   finalColor = vec4(c, base.a);
 }"""
 # the road / prop mesh (one material for both): only flat dark-grey surfaces get the road wear, walls and trees stay as baked
-SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void main(){
-  vec4 base = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+ROAD_WEAR = """
+float kerbDistance(){                                               // metres to the kerb (roadwear.py), the lane's middle far away
+  float seen = 1.0 - smoothstep(280.0, 400.0, distance(wp, wetView));
+  return mix(1.7, texture(texture0, wpos / 960.0).r * 8.0, seen);
+}
+// Sun-bleached asphalt: dust and silt along the kerb, darker rubber where the wheels run.
+vec3 dusty(vec3 c, float inside, float wetK){
+  float big = _pnVal(wpos * 0.13 + 3.1), mid = _pnVal(wpos * 0.9 + 17.0), fine = _pnVal(wpos * 6.1) * 0.6 + _pnVal(wpos * 19.0) * 0.4;
+  c = mix(c, vec3(0.375, 0.370, 0.355), 0.50 + 0.24 * big);
+  c *= 0.93 + 0.14 * mid;
+  float wheel = abs(fract((inside - 1.15) / 1.6 + 0.5) - 0.5) * 1.6;
+  c *= 1.0 - 0.10 * (1.0 - smoothstep(0.10, 0.48, wheel + (mid - 0.5) * 0.3)) * smoothstep(0.7, 1.1, inside);
+  float drift = 1.0 - smoothstep(0.0, 0.55 + 1.5 * big, inside + (mid - 0.5) * 0.7 + (fine - 0.5) * 0.35);
+  float film = (1.0 - smoothstep(0.2, 3.2, inside)) * (0.40 + 0.45 * mid);
+  float dust = clamp(max(drift * (0.55 + 0.45 * fine), film), 0.0, 0.85);
+  return mix(c, mix(vec3(0.655, 0.615, 0.540), vec3(0.36, 0.325, 0.27), wetK), dust * (1.0 - 0.35 * wetK));
+}
+// How much of a road marking is gone: rubbed off in patches, most under the wheels, and split by fine cracks.
+float paintLoss(float inside, float crack){
+  float street = _pnVal(wpos * 0.045 + 9.0), patchy = _pnVal(wpos * 0.8 + 31.0);
+  vec2 at = mat2(0.83, 0.56, -0.56, 0.83) * wpos + 0.12 * vec2(_pnVal(wpos * 7.0), _pnVal(wpos * 7.0 + 40.0));      // (warped: no grid shows)
+  float chips = _pnVal(at * 5.3 + 2.0) * 0.36 + _pnVal(at * 15.0) * 0.32 + _pnVal(at * 43.0) * 0.32;
+  float wheel = abs(fract((inside - 1.15) / 1.6 + 0.5) - 0.5) * 1.6;
+  float worn = 0.18 + 0.16 * street + 0.18 * patchy + 0.10 * (1.0 - smoothstep(0.1, 0.5, wheel));
+  float soft = 0.035 + clamp(fwidth(wpos.x) + fwidth(wpos.y), 0.0, 0.3);
+  float split = smoothstep(0.25, 0.6, texture(texture2, wpos / 1.9 + 0.13).r) * (1.0 - smoothstep(0.03, 0.12, fwidth(wpos.x) + fwidth(wpos.y)));
+  return clamp(max(1.0 - smoothstep(worn - soft, worn + soft, chips), max(split * 0.85, crack * 0.8)), 0.0, 1.0);
+}
+"""
+SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR + """void main(){
+  vec4 base = colDiffuse * fragColor;                              // (texture0 holds the kerb distances)
+  float paint = step(distance(base.rgb, vec3(236.0, 233.0, 216.0) / 255.0), 0.006);          // road_candidate.PAINT, laid over asphalt
+  base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
   float aged = 0.0, lost = 0.0;
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
   if (coping || fragTexCoord.y > 49.5) {                            // paving (pathwear.py): wear, 50 + metres to the edge
@@ -5431,12 +5466,18 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
   float grey = 1.0 - clamp((max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) * 9.0, 0.0, 1.0);
   float road = grey * (1.0 - smoothstep(0.38, 0.52, lum)) * step(0.92, abs(nrm.y));
   float crack = texture(texture2, wpos / 7.0).r * smoothstep(0.45, 0.75, texture(texture1, wpos / 29.0).b + 0.25);
+  float inside = kerbDistance();
+  if (road > 0.5) c = dusty(c, inside, wetInfo.x);
   c *= 1.0 - road * crack * 0.3;
   c = wear(c, road, crack);
+  if (paint > 0.5) {
+    float grime = _pnVal(wpos * 1.3 + 5.0) * 0.6 + _pnVal(wpos * 9.0) * 0.4;
+    c = mix(c, mix(vec3(0.70, 0.69, 0.645), vec3(0.56, 0.55, 0.51), grime), 0.92 * (1.0 - paintLoss(inside, crack)));
+  }
   float flatSurface = step(0.92, abs(nrm.y));
   float sw = smoothstep(0.53, 0.60, lum) * (1.0 - smoothstep(0.78, 0.83, lum))
              * (1.0 - smoothstep(0.06, 0.14, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))))
-             * flatSurface;                                       // warm pale concrete: sidewalks, islands and ramps
+             * flatSurface * (1.0 - road);                        // warm pale concrete: sidewalks, islands and ramps
   float grass = smoothstep(0.05, 0.105, base.g - max(base.r, base.b)) * flatSurface;
   if (grass > 0.01) c = mix(c, vec3(c.r * 0.76 + 0.02, c.g * 0.74, c.b * 0.64), grass);
   vec4 grain = texture(texture1, wpos / 2.3);
@@ -5454,12 +5495,21 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
     c *= 1.0 + sw * detailStrength * ((tone - 0.5) * 0.09 + grit * 0.1 - stain * 0.07 - seam * 0.16);
     c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.4);          // moss in the joints
   }
+  // The slanted face of a kerb: cast concrete with a joint every metre, grimy at its foot.
+  float kerb = step(0.2, abs(nrm.y)) * (1.0 - flatSurface) * step(0.30, lum) * step(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.12) * step(inside, 0.4);
+  if (kerb > 0.5) {
+    vec2 along = normalize(vec2(-nrm.z, nrm.x) + 1e-5);
+    float seam = 1.0 - smoothstep(0.006, 0.014 + fwidth(wpos.x) + fwidth(wpos.y), abs(fract(dot(wpos, along)) - 0.5));
+    float speck = _pnVal(wpos * 26.0) * 0.5 + _pnVal(wpos * 5.0) * 0.5;
+    c = mix(c * 1.12, vec3(0.50, 0.465, 0.40), 0.25 + 0.45 * _pnVal(wpos * 1.7 + 8.0));
+    c *= (0.84 + 0.30 * speck) * (1.0 - 0.35 * seam);
+  }
   vec4 material = vec4(0.5);
   float materialBump = 0.0;
   if (generatedSurfaces != 0) {
     float family = road >= sw ? 0.0 : 1.0;
     float weight = max(road, sw);
-    vec2 uv = wpos / (road >= sw ? 3.0 : 1.0);
+    vec2 uv = wpos / (road >= sw ? 1.7 : 1.0);
     if (grass > weight) {
       family = 2.0;
       weight = grass;
@@ -5481,7 +5531,8 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
     }
     material = surfaceSample(uv, wpos, family, weight);
     materialBump = surfaceAmplitude(family);
-    c *= material.rgb * 2.0;
+    if (max(road, sw) > 0.5) materialBump *= mix(road > 0.5 ? 0.30 : 0.6, 0.16, wetInfo.x);         // fine grain; water fills it
+    c *= mix(vec3(0.5), material.rgb, road > 0.5 ? 0.6 : 1.0) * 2.0;
   }
   {
     float fadeb = 1.0 - smoothstep(35.0, 110.0, gl_FragCoord.z / gl_FragCoord.w);
@@ -5498,7 +5549,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
     float flat_ = step(0.92, abs(nrm.y));
     float hb = texture(texture1, (flat_ > 0.5 ? wpos : vec2(wp.x + wp.z, wp.y)) / 1.3).r + 0.6 * texture(texture2, wpos / 7.0).r * road;   // grain, cracks sunk in
     float strg = road > 0.5 ? 0.15 : (sw > 0.5 ? 0.1 : 0.0);
-    if (generatedSurfaces != 0) strg *= 0.45;
+    strg *= (generatedSurfaces != 0 ? 0.45 : 1.0) * mix(0.45, 0.10, wetInfo.x);
     vec3 nb = bumpN(wp, nrm, hb, strg);
     if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump);
     float rough = mix(0.62, 0.9, flat_);                                                     // poles, signs, car bodies of the mesh: semi-gloss; ground-level slabs: matt
@@ -5511,8 +5562,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
       c *= mix(1.0, 0.84, wetInfo.x * grass);
       // Strictly separate puddle domains: asphalt roads, raised sidewalks/islands, and grass (never crossing curbs!)
       // Asphalt puddles concentrate more along road edges/gutters; sidewalks & islands stay much sparser.
-      float edgeGrad = clamp(length(vec2(dFdx(road), dFdy(road))) * 22.0, 0.0, 1.0);
-      float edgeBias = edgeGrad * 0.24 * (0.45 + 0.55 * _pnVal(wpos * 0.08 + 5.3));
+      float edgeBias = (1.0 - smoothstep(0.15, 1.1, inside)) * 0.20 * (0.45 + 0.55 * _pnVal(wpos * 0.08 + 5.3));
       float asphaltBias = crack * 0.14 + (0.5 - grain.r) * 0.13 + edgeBias;
       vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.70) * road;
       vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.36, (0.5 - grain.r) * 0.12, 0.82) * sw;
@@ -5537,7 +5587,9 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + """void ma
     sheenMask=max(sheenMask,.86-.38*grass);
     if (wetInfo.x > 0.005 && (sheenMask > 0.05 || rainPuddle > 0.02)) {
       float wetFade = 1.0 - smoothstep(120.0, 280.0, gl_FragCoord.z / gl_FragCoord.w);
-      c = wetSheen(c, wp, nb, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
+      // The film lies flat over the grain: mirrored rays that dip below the horizon would pepper the street with black.
+      vec3 film = normalize(mix(nb, nrm, 0.85 * max(road, sw) * (1.0 - rainPuddle)));
+      c = wetSheen(c, wp, film, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
     }
   }
   c = rainHaze(c, length(wp - wetView));
@@ -5843,6 +5895,7 @@ def apply_road_detail(model):
         if SHADOW_TEX is not None:
             model.materials[0].maps[3].texture = SHADOW_TEX
         bind_lamp_maps(model.materials[0])
+        return True
 
 
 _detail = None
