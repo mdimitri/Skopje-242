@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 import pyray as rl
+import actions
+import characterart
 import gl3d
 import vehicles
 from . import models as M
@@ -65,7 +67,7 @@ def garden():
                                      rng.integers(28,66,330),np.full(330,19)))
             m.parts.append((p.reshape(-1,3),np.zeros((990,2)),colours.repeat(3,0),
                             M.unit(p.reshape(-1,3)-end)))
-    for x,z in [(-2.65,-3.9),(5.5,-8.5),(-6.,-10.2)]:
+    for x,z in [(-2.9,-4.65),(5.5,-8.5),(-6.,-10.2)]:
         for i in range(4):
             m.box((x,.45,z+i*.14),(2,.06,.12),(138,88,49),18)
             m.box((x,.64+i*.13,z-.06),(2,.11,.06),(55,101,86),18)
@@ -82,6 +84,41 @@ def pedestrian(kind,frame,tone):
     c[:,3]=8
     m.parts.append((p,u,c,n))
     return m
+
+
+class Watcher:
+    """Short, staggered walks past the stove. Stop in place to address the player."""
+    def __init__(self,who,side):
+        self.who,self.side=who,side
+        self.phase=.25 if side<0 else 2.45
+        self.yaw=-.72 if side<0 else -2.42
+
+    def update(self,dt,game):
+        age=game.time-game.spoken
+        speaking=game.who==self.who and age<3.7
+        hot=any(not p.off and p.heat[p.side]>.95 for p in game.batch.peppers)
+        if not speaking:
+            pace=.88 if self.side<0 else 1.07
+            self.phase+=dt*pace*(1.32 if hot else 1.)
+        # Each leg covers one complete gait, followed by a double take at the fire.
+        leg=int(self.phase/1.94)
+        f=min(1.,self.phase-leg*1.94)
+        outward=leg%2==1
+        stride=f*f*(3.-2.*f)
+        u=stride if outward else 1.-stride
+        self.x=self.side*(1.55+.45*u)
+        self.z=-3.79+.90*u
+        if speaking or f==1.:
+            heading=math.atan2(self.z-ORIGIN[2],-self.x)
+            if speaking:
+                gesture="point" if self.side<0 else "bigwave"
+            else:
+                gesture="watch" if self.side<0 else "think"
+            self.frame=actions.code(actions.STAND,gesture,8+2*(int(game.time*7)%8))
+        else:
+            heading=math.atan2(-.90,self.side*.45)+(0 if outward else math.pi)
+            self.frame=characterart.WALK_BASE+min(characterart.GAIT_STEPS-1,int(stride*characterart.GAIT_STEPS))
+        self.yaw+=max(-dt*8,min(dt*8,math.remainder(heading-self.yaw,math.tau)))
 
 
 def draw(t,clock):
@@ -103,7 +140,13 @@ def draw(t,clock):
             t.shade((x+.15,.012,z),.59,.23,.48)
             t.model((kind,frame,tone),lambda:pedestrian(kind,frame,tone),(x,0,z),
                     M.rot(1,0 if side>0 else math.pi),tex=t.atlas)
-        for j,kind in enumerate(('Student','Baba','Chichko')):
+        if t.game.stage==0:
+            for w in t.game.watchers:
+                model,_=t.character(w.who,w.frame)
+                t.shade((w.x+.25,.014,w.z-.08),.77,.23,.47)
+                t.shade((w.x,.016,w.z),.33,.18,.61)
+                t.draw(model,(w.x,0,w.z),M.rot(1,w.yaw),(0,0,0,0))
+        for j,kind in enumerate(('Student','Penzioner','Chichko')):
             side=1-2*(j%2)
             x=((clock*(1.31 if j!=1 else .79)+11*j+6)%32-16)*side
             actor(kind,x,-12-2*j,side,20+int(clock*(8 if j==1 else 12))%8)

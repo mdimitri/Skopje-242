@@ -5,7 +5,7 @@ import font
 
 from sandboxes.runtime.manager import box, text, INK, MILK, GOLD, PAPER, RED, GREEN
 from .batch import Batch, COUNT, STAGES, TARGET
-from . import art, shelf, table
+from . import art, shelf, table, yard
 from .sounds import Sounds
 
 X, Y = 40, 119
@@ -59,6 +59,7 @@ class Scene:
         self.stage = stage
         self.batch = Batch.fixture(seed,stage)
         self.orbit = table.Orbit()
+        self.watchers=(yard.Watcher("Баба",-1),yard.Watcher("Тетка",1))
         self.design = ["Домашен ајвар", "Од нашето маало", (seed*7)%(16*len(art.THEMES)), 0, 0]
         self.tip = (.15,.45)
         self.oilspot = (-.43,-.37)
@@ -189,13 +190,16 @@ class Scene:
             self.say(*quips[self.quip%len(quips)])
             self.quip += 1
         age=self.time-self.spoken
-        self.guest=max(0.,min(1.,age*5,(3.7-age)*5)) if not self.album else 0.
+        on_site=step==0 and self.who in ("Баба","Тетка")
+        self.guest=max(0.,min(1.,age*5,(3.7-age)*5)) if not (on_site or self.album) else 0.
         if self.started and u.hit(X,Y,800,500):
             edge=u.x-X if self.who in ("Баба","Студент") else X+800-u.x
             self.guest*=max(0.,min(1.,(edge-140)/54))
         flame=self.started and ((step==0 and not all(p.off for p in b.peppers)) or (step==3 and b.fuel>0))
         self.sounds.update(flame and not b.ruined and dt>0, (self.who,self.msg) if age<3.7 and dt>0 and not self.album else None)
         if step==0:
+            for watcher in self.watchers:
+                watcher.update(dt,self)
             self.orbit.move(dt*26*(rl.is_key_down(rl.KEY_W)-rl.is_key_down(rl.KEY_S)),
                             dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)))
             if key(rl.KEY_R):
@@ -214,9 +218,14 @@ class Scene:
             handler = (self.roast,self.peel,self.grind,self.cook,self.pour,self.editor,self.pantry)[step]
             if handler(u,dt) is False:
                 return False
-        box(40,638,800,54,INK)
-        text(self.who,56,653,20,GOLD,True,100)
-        text(self.msg,163,653,19,PAPER,False,655)
+        speaking=on_site and age<3.7
+        box(40,638,800,54,PAPER if speaking else INK)
+        if speaking:
+            box(40,638,109,54,RED)
+            x=96 if self.who=="Баба" else 774
+            rl.draw_triangle((x-17,640),(x+17,640),(x,622),RED if self.who=="Баба" else PAPER)
+        text(self.who,56,653,20,MILK if speaking else GOLD,True,92)
+        text(self.msg,163,653,19,INK if speaking else PAPER,speaking,655)
         text("Esc   Назад",1120,655,17,PAPER,True)
         text("QC    F1–F8" if self.qc else "Домашна зимница",870,655,17,GOLD,True,228)
         if self.debug:

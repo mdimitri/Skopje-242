@@ -225,6 +225,12 @@ Started from 03706e8e. Find the integrated revision with `git log -1 --diff-filt
 - `tools/test_sessions.py` passed 13 tests, `tools/test_equipment.py --render` and `tools/check_text.py` passed. Direct QC smoke launched seed 242. Local captures at `tmp/sbox0.png` through `tmp/sbox6.png` use staged interaction states. Keep them out of source control.
 - Next check at normal speed with a player. Assess picking small seeds, hand reach, the fire and voice mix, ladle difficulty, frame pacing and the stylized courtyard against the reference. No new full-city site sweep or packaged executable test in A02.
 
+### A03 • 2026-12-27 • Family at the stove
+
+Based on dfb353e4. In the roasting view the two full hero models pace on separate paths, hurry above 95% heat on the active side, and stop to gesture during their own lines. The footer carries their speech so the old cut-ins do not duplicate them. Other stages keep the close-up visitors. The actors are local to the paused activity.
+
+Verified nine tests plus the hidden GL playthrough with `tools/test_ajvar.py --render` and ran `tools/check_text.py`. Inspected the default view, both sides and high tilt. The camera can crop a character at oblique angles. A local ten-second silent QC clip with staged callouts is in `tmp/ajvar-pacing.mp4`.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.

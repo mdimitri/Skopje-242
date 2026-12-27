@@ -35,6 +35,37 @@ class Stove(unittest.TestCase):
             courts.update(sim,.01,True,None)
             self.assertIsNone(courts.request)
 
+    def test_watchers(self):
+        from sandboxes.activities.ajvar import yard
+        game = SimpleNamespace(time=1.,spoken=0.,who="Баба",batch=batch.Batch(4))
+        baba = yard.Watcher("Баба",-1)
+        aunt = yard.Watcher("Тетка",1)
+        for w in (baba,aunt):
+            w.update(0,game)
+        stopped = baba.x,baba.z
+        walking = aunt.x,aunt.z
+        for _ in range(24):
+            game.time += 1/60
+            for w in (baba,aunt):
+                w.update(1/60,game)
+        self.assertEqual(stopped,(baba.x,baba.z))
+        self.assertNotEqual(walking,(aunt.x,aunt.z))
+        self.assertAlmostEqual(baba.yaw,math.atan2(baba.z-yard.ORIGIN[2],-baba.x))
+        game.time=5.
+        before=baba.phase
+        baba.update(.05,game)
+        calm=baba.phase-before
+        game.batch.peppers[0].heat[0]=1.
+        before=baba.phase
+        baba.update(.05,game)
+        self.assertGreater(baba.phase-before,calm)
+        self.assertNotEqual(stopped,(baba.x,baba.z))
+        for _ in range(240):
+            for w in (baba,aunt):
+                w.update(.05,game)
+                self.assertGreater(w.x*w.side,1.5)
+                self.assertLess(w.z,-2.8)
+
     def test_sides(self):
         for hz in (30,60,144):
             b = batch.Batch(10)

@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 import numpy as np
 import pyray as rl
+import actions
 import gl3d
 from . import art, cast, yard
 from . import models as M
@@ -513,17 +514,22 @@ class Table:
         else:
             self.hands.hold(1,base+R@[145,8,74],curl=.4)
 
+    def character(self,who,frame):
+        key=(who,frame)
+        if key not in self.visitors:
+            model,h=cast.visitor(who,self.atlas,frame)
+            model.materials[0].shader=self.shader
+            self.visitors[key]=(model,h)
+        return self.visitors[key]
+
     def visitor(self):
         g=self.game
         k=g.guest
+        who=g.who
         if k<=0:
             return
-        who=g.who
-        key=(who,int(g.time*9)%8)
-        if key not in self.visitors:
-            self.visitors[key]=cast.visitor(who,self.atlas,key[1])
-        model,h=self.visitors[key]
-        model.materials[0].shader=self.shader
+        frame=actions.code(actions.STAND,"bigwave" if who=="Мали" else "wave",8+2*(int(g.time*9)%8))
+        model,h=self.character(who,frame)
         side=-1 if who in ('Баба','Студент') else 1
         top=np.array([side*(531-202*k),0.,0.])+[0,self.s*840+self.c*74,self.c*840-self.s*74]
         basis=rot(0,-math.asin(self.s))@rot(2,side*.18)@rot(1,-math.pi*.5-side*.37)

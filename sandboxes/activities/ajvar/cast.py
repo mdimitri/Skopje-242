@@ -4,7 +4,6 @@ import pyray as rl
 import cockpit_arms as rig
 import gl3d
 import vehicles
-import actions
 import characters
 
 
@@ -86,8 +85,7 @@ def visitor(who,atlas,frame):
     hero={"Баба":"baba","Тетка":"tetkica","Мали":"mali"}.get(who)
     arch=(100+next(i for i,row in enumerate(characters.LIKOVI) if row[0]==hero)
           if hero else vehicles.PED_IDS.index("Student"))
-    action=actions.code(actions.STAND,"bigwave" if who=="Мали" else "wave",8+frame*2)
-    (pos,uv,col,norm),_=gl3d.ped_visual(arch,0,action,0,2,True)
+    (pos,uv,col,norm),_=gl3d.ped_visual(arch,0,frame,0,2,True)
     h=float(np.max(pos[:,1]))
     col=col.copy()
     col[:,3]=8
