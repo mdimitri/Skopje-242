@@ -1336,7 +1336,9 @@ def main():
     gains = fx_mod.Gains()
     fx_mod.GROUND = world.ground_y
     fx_mod.warm_particles()
+    from maplayers import Layers
     hud = Hud(world, overview, ov_size)
+    hud.layers = Layers(cfg)
     sim.missions = Missions(world)
     import fieldgear
     sim.kit = fieldgear.Kit(())
@@ -1381,6 +1383,7 @@ def main():
     gate_pl_ = sim.compounds.gate_pois() if getattr(sim, "compounds", None) is not None else []
     hud.pois = hud.pois + [p_ for p_, _m in gate_pl_]          # police / barracks gates: a walk-up place each
     labels += load_while_drawing(lambda: [(p_[3], p_[0], world.ground_y(p_[0], p_[1]) + 3.2, p_[1], "poi:" + p_[2]) for p_, _m in gate_pl_])
+    load_while_drawing(lambda: hud.layers.prepare(hud, sim))
     pois = poi_mod.Pois(hud.pois)                           # walk-in places with a 1-4 tooltip
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
@@ -2973,7 +2976,8 @@ def main():
                     sim.car.x, sim.car.y, sim.car.h = p
                     sim.car.vx = sim.car.vy = 0.0
                     popups.add(TXT("main.0041"), p[0], p[1], 3, 2)
-            user_zoom = max(0.35, min(2.4, user_zoom * (1.12 ** rl.get_mouse_wheel_move())))
+            if not show_map:
+                user_zoom = max(0.35, min(2.4, user_zoom * (1.12 ** rl.get_mouse_wheel_move())))
         inp_last.clear()
         inp_last.update(inp)
         if not a.test and hud.act is not None and hud.act[0] == "toggle_map":

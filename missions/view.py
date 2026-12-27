@@ -47,8 +47,8 @@ def star(x, y, radius, color=PINK):
         rl.draw_triangle(center, vertices[(i + 1) % 8], vertices[i], color)
 
 
-def map_pins(missions, project, inside, radius):
-    for at in missions.pins():
+def map_pins(missions, project, inside, radius, offers=True):
+    for at in missions.pins() if offers else ():
         x, y = project(*at[:2])
         if inside(x, y):
             star(x, y, radius + 1.8, DARK)

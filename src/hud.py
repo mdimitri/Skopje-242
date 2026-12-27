@@ -484,12 +484,13 @@ class Hud:
 
     def map_rect(self, sw, sh):
         """Big map rectangle (x, y, w, h), keeping the world's aspect ratio."""
-        mw = sw - 80
+        left = min(320, sw // 3)
+        mw = sw - left - 20
         mh = int(mw * self.w.hy / self.w.hx)
         if mh > sh - 80:
             mh = sh - 80
             mw = int(mh * self.w.hx / self.w.hy)
-        return (sw - mw) // 2, (sh - mh) // 2, mw, mh
+        return left + (sw - left - 20 - mw) // 2, (sh - mh) // 2, mw, mh
 
     def map_pick(self, sw, sh):
         """Mouse click on the big map -> world (x, y) in metres, else None."""
@@ -501,7 +502,7 @@ class Hud:
             return (m.x - mx) / mw * 2 * self.w.hx - self.w.hx, (m.y - my) / mh * 2 * self.w.hy - self.w.hy
         return None
 
-    def _map_pick_ui(self, sim, sw, sh, to_big, rect, focus):
+    def _map_pick_ui(self, sim, sw, sh, to_big, rect, focus, snap):
         """Click / drag on the big map picks a spot: a magnifier follows the cursor and a small menu offers Navigate (and Teleport in debug)."""
         mx, my, mw, mh = rect
         m = rl.get_mouse_position()
@@ -515,10 +516,10 @@ class Hud:
         if not rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT):
             self._drag = False
         if self._drag and inmap:
-            self.sel = ((m.x - mx) / mw * 2 * self.w.hx - self.w.hx, (m.y - my) / mh * 2 * self.w.hy - self.w.hy)
+            self.sel = snap or ((m.x - mx) / mw * 2 * self.w.hx - self.w.hx, (m.y - my) / mh * 2 * self.w.hy - self.w.hy)
         if self.sel is None:
             self._menu_rect = None
-            if self.wp:
+            if self.wp and not snap and inmap:
                 font.draw_text("Десен клик / избери точка: нова навигација", mx, my + mh + 6, 16, rl.Color(200, 220, 255, 255))
             return
         sx, sy = self.sel
@@ -931,45 +932,9 @@ class Hud:
             rl.draw_rectangle(mx - 4, my - 4, mw + 8, mh + 8, rl.Color(20, 20, 24, 255))
             rl.draw_texture_pro(self.ov, rl.Rectangle(0, 0, N, NH), rl.Rectangle(mx, my, mw, mh), rl.Vector2(0, 0), 0.0, rl.WHITE)
             to_big = lambda x, y: (mx + (x + HX) / (2 * HX) * mw, my + (y + HY) / (2 * HY) * mh)
-            if getattr(sim, "kit", None):
-                for x_, y_, key_ in sim.kit.sites:
-                    qx, qy = to_big(x_, y_)
-                    rl.draw_circle(int(qx), int(qy), 5, rl.Color(20,217,186,255))
-                    font.draw_text(fieldgear.NAMES[key_][:2], int(qx)+6, int(qy)-9, 15, rl.Color(8,80,74,255), True)
-            for pk in sim.pickups:
-                if pk[3] and pk[2] == "burek":
-                    qx, qy = to_big(pk[0], pk[1])
-                    rl.draw_circle(int(qx), int(qy), 3, rl.Color(255, 200, 40, 255))
-                elif pk[3] and pk[2] in WEAPONS:                 # weapons: red dot + first letter (П, У, К, З ...)
-                    qx, qy = to_big(pk[0], pk[1])
-                    rl.draw_circle(int(qx), int(qy), 10, rl.Color(255, 200, 60, 90))      # soft halo
-                    rl.draw_circle(int(qx), int(qy), 4, rl.Color(220, 30, 30, 255))
-                    font.draw_text(WEAPONS[pk[2]][0][:1], int(qx) + 5, int(qy) - 9, 15, rl.Color(150, 10, 10, 255))
-            for b in sim.bodies:                                           # medical helicopters
-                if b.kind in vehicles.FLY and b.alive:
-                    hq = to_big(b.x, b.y)
-                    self._heli_mark(hq[0], hq[1], 7, 15)
-            for name, lat, lon, _n in slang.LANDMARKS:
-                x, y = project(lat, lon)
-                if abs(x) < HX and abs(y) < HY:
-                    qx, qy = to_big(x, y)
-                    font.draw_text(name, int(qx) + 6, int(qy) - 8, 16, rl.Color(20, 30, 90, 255))
-                    rl.draw_circle(int(qx), int(qy), 4, rl.Color(20, 30, 90, 255))
-            for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations
-                qx, qy = to_big(x, y)
-                rl.draw_rectangle(int(qx) - 4, int(qy) - 4, 8, 8, rl.Color(150, 40, 40, 255))
-                if name:
-                    font.draw_text(name, int(qx) + 7, int(qy) - 8, 15, rl.Color(150, 40, 40, 255))
-            for t_ in getattr(getattr(sim, "trains", None), "trains", ()):    # trains
-                tx_, ty_, _z, _h = t_.line.at(t_.s)
-                qx, qy = to_big(tx_, ty_)
-                rl.draw_rectangle(int(qx) - 3, int(qy) - 3, 6, 6, rl.Color(30, 30, 30, 255))
-            maplegend.draw(self.sites, to_big, True, ajvar_open=getattr(getattr(sim, "ajvar", None), "open", False))
-            maplegend.draw_legend(font, sw, sh, mx + 12, my + mh - 12 - (12 + 24 * len(maplegend.KINDS)))
-            for name, x, y in self.markers:
-                qx, qy = to_big(x, y)
-                rl.draw_circle(int(qx), int(qy), 4, rl.Color(120, 30, 30, 255))
-                font.draw_text(name, int(qx) + 7, int(qy) - 8, 16, rl.Color(120, 30, 30, 255))
+            rect = mx, my, mw, mh
+            font.draw_text(font.fit(TXT("hud.0019"), 17, mw), mx, my - 28, 17, rl.WHITE)
+            snap = self.layers.draw(self, sim, to_big, rect)
             for q in (getattr(sim, "mp_view", None) or {}).get("players", ()):
                 qx, qy = to_big(q["x"], q["y"])
                 rl.draw_circle(int(qx), int(qy), 9, rl.WHITE)
@@ -977,15 +942,14 @@ class Hud:
                 font.draw_text(q["name"], int(qx) + 11, int(qy) - 9, 18, rl.Color(*q["color"], 255))
             if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
                 from missions.view import map_pins
-                map_pins(missions, to_big, lambda x, y: mx <= x <= mx + mw and my <= y <= my + mh, 7)
+                map_pins(missions, to_big, lambda x, y: mx <= x <= mx + mw and my <= y <= my + mh, 7, offers=False)
             qx, qy = to_big(fx, fy)
             self._arrow(qx, qy, ang, 20)
-            font.draw_text(TXT("hud.0019"), mx, my - 30, 22, rl.Color(255, 255, 255, 255))
             if self.wp:
                 qx, qy = to_big(*self.wp)
                 rl.draw_circle(int(qx), int(qy), 9, rl.WHITE)
                 rl.draw_circle(int(qx), int(qy), 6, rl.Color(40, 160, 255, 255))
-            self._map_pick_ui(sim, sw, sh, to_big, (mx, my, mw, mh), (fx, fy))
+            self._map_pick_ui(sim, sw, sh, to_big, rect, (fx, fy), snap)
 
     def _top_right(self, sim, sw, mpv):
         """Layout-aware money/clock/tally HUD block; returns the y bottom on the right edge for wanted stars."""

@@ -1,0 +1,61 @@
+"""Map coverage, crowded selection and preference round trip without a running city."""
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+import maplayers as ml
+import settings
+from missions.logic import Missions
+
+
+def fixture():
+    w = NS(hx=5500, hy=3500, parked=[], lawns={0: None, 1: (1, 2, 4, 6, False)})
+    sim = NS(w=w, missions=Missions(w), transit=NS(stops=[]), kiosks=[], bodies=[], kit=None,
+             pickups=[[0, 0, "pistol", True], [0, 0, "fuel", True], [5, 6, "cash", False]],
+             ajvar=NS(open=False))
+    hud = NS(pois=[[10, 10, "shop", "A"]], markers=[], sites=[("ajvar", 1, 1, "", None, 0)])
+    return hud, sim
+
+
+def test_layers():
+    hud, sim = fixture()
+    with tempfile.TemporaryDirectory() as d, patch.object(settings, "PATH", str(Path(d)/"settings.json")):
+        layers = ml.Layers(settings.Settings())
+        layers.prepare(hud, sim)
+        assert not layers.open
+        points = list(ml.live_points(hud, sim))
+        assert {k for k, *_ in points} == set(sim.missions.catalog) | {"pistol", "can", "mow"}
+        sim.missions.done.add("01")
+        sim.ajvar.open = True
+        assert {k for k, *_ in ml.live_points(hud, sim)} == (set(sim.missions.catalog)-{"01"}) | {"pistol", "can", "mow", "ajvar"}
+        rect = (320, 40, 940, 600)
+        with patch.object(ml.rl, "get_screen_width", return_value=1280), patch.object(ml.rl, "get_screen_height", return_value=720), \
+             patch.object(ml.rl, "get_mouse_wheel_move", return_value=0), patch.object(ml.rl, "is_mouse_button_pressed", return_value=True), \
+             patch.object(ml.rl, "draw_rectangle"), patch.object(ml.rl, "draw_triangle"), \
+             patch.object(ml.rl, "draw_circle"), patch.object(ml.rl, "draw_circle_lines"), patch.object(ml.font, "draw_text"), patch.object(ml.font, "measure_text", return_value=10), \
+             patch.object(ml.font, "fit", side_effect=lambda s,*_:s), patch.object(ml, "badge"):
+            for row in (2, 0):
+                layers.panel(ml.Counter(p[0] for p in points), rect, NS(x=60, y=88+row*26))
+        assert ml.Layers(settings.Settings()).open == {"arms", "quests"}
+        assert len(list(layers.rows(ml.Counter(p[0] for p in points)))) == len(ml.GROUPS)+len(sim.missions.catalog)+1
+        pts = [("shop", 405, 100, ""), ("pistol", 400, 100, ""), ("pistol", 430, 100, "")]
+        to = lambda x, y: (x, y)
+        assert layers.clusters(pts, to, rect) == {(400, 100): [pts[1], pts[0]], (430, 100): [pts[2]]}
+        with patch.object(layers, "panel", return_value=False), patch.object(ml, "live_points", return_value=pts),              patch.object(ml.rl, "get_mouse_position", return_value=NS(x=400, y=100)),              patch.object(ml.rl, "get_mouse_wheel_move", side_effect=[0, -1]), patch.object(ml, "badge"),              patch.object(ml.rl, "draw_circle"), patch.object(ml.rl, "draw_circle_lines"), patch.object(ml.rl, "draw_line"),              patch.object(ml.font, "draw_text"), patch.object(ml.font, "fit", return_value=""):
+            layers.static = []
+            assert layers.draw(hud, sim, to, rect) == (400, 100)
+            assert layers.draw(hud, sim, to, rect) == (405, 100)
+        layers.focus = "shop"
+        assert layers.clusters(pts, to, rect) == {(405, 100): [pts[0]]}
+        layers.focus = None
+        layers.open.clear()
+        assert len(layers.clusters(pts, to, rect)) == 1
+
+
+if __name__ == "__main__":
+    test_layers()
+    print("Map layers OK")
