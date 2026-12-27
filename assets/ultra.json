@@ -2825,12 +2825,12 @@
       "size": 369326
     },
     "osm_229930502_Archaeological_Museum": {
-      "bytes": 2922748,
-      "glb": "1c3fb96f9e1038695d774a3d3ff8eb42120f4b3a3c1039bd6316742d3671246a",
-      "manifest": "9b976d2fc51bf59091327a6022e2a95414e09ba69019d01aeb6b4723fcfc44d9",
-      "metadata": 2201,
-      "sha256": "3066510f9d561823d5a9eb97d05c1285e3b49ee1ab066e9c6bb8e84fb5ef4e54",
-      "size": 378308
+      "bytes": 2723828,
+      "glb": "4390c8247d9087a3a112ba4ef79863fb73dbf386d5ba156d2b5ac63c2f85a99c",
+      "manifest": "c85aba27e4803952a046c8963bf8d7dc19136247ccba30d2e91c715ade93789b",
+      "metadata": 2217,
+      "sha256": "991d87ea3348657e1413746de297f3cfc5f9e2fe61fc5141825d5e7ebcabc565",
+      "size": 352263
     },
     "osm_229939243_Dom_Dare_Dzambaz": {
       "bytes": 247500,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "1f01e5d0a6c820c5b65dd5687865e0b802711c97"
+  "commit": "814bb16a2297b4a01f89793b32c4f49fecd15a79"
 }
