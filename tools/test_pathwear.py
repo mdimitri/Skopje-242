@@ -27,11 +27,11 @@ def main():
     plain = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
     assert np.array_equal(plain[0], pos), "without the saved wear the paving is drawn new, not worked out in play"
     with tempfile.TemporaryDirectory() as folder:
-        file = Path(folder) / "paving"
-        file.write_bytes(pickle.dumps(pathwear.cook(world, (0, 0), pos, col), 5))
-        world._paving = file, {(0, 0): 0}
+        file = Path(folder) / pathwear._page((0, 0))
+        file.write_bytes(pickle.dumps((b"test", pathwear.cook(world, (0, 0), pos, col)), 5))
+        world._paving = Path(folder), {(0, 0): b"test"}
         p, uv, c, tufts = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
-        file.write_bytes(pickle.dumps(pathwear.cook(world, (0, 0), pos, col), 5))
+        file.write_bytes(pickle.dumps((b"test", pathwear.cook(world, (0, 0), pos, col)), 5))
         again = pathwear.decay(world, (0, 0), pos, np.zeros((15, 2), "f"), col, 2)
     assert all(np.array_equal(a, b) for a, b in zip((p, uv, c), again)), "the same chunk must wear the same way"
     assert np.isfinite(p).all() and p.dtype == pos.dtype

@@ -1,7 +1,7 @@
 """Wear of everything paved and raised in the city: sidewalks, footpaths and islands, and the coping of the planted medians.
 
-`cook` rebuilds the paved tops of a chunk's road mesh (material 3).  That takes a second or more, so `prepare` does it once for the
-whole city on the loading screen and `decay` only puts the saved result into the mesh.  The tops and their side walls are split
+`cook` rebuilds the paved tops of a chunk's road mesh (material 3).  That takes a second or more, so `prepare` updates changed chunks
+on the loading screen and `decay` only puts the saved result into the mesh.  The tops and their side walls are split
 into short triangles that sink and sag at the edges.  Every top vertex carries its wear (u) and 50 + the distance to the edge in
 metres (v), from which gl3d.SOLID_FS crumbles the edges, loses slabs and lets soil and grass in.  Tufts stand where the edge is
 gone and in the gutter below it, also on the courtyard slabs, whose own wear is in yardground.furnish and gl3d.OBJECT_FS.  Only
@@ -12,6 +12,7 @@ import os
 import pickle
 import sys
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 import medians
+import startcache
 import yardground
 from yardground import sink, wear
 
@@ -67,6 +69,10 @@ def _flat(w, pos, col):
     return ids[level & ~planted & (lift > .02).all(1) & (lift < .5).all(1)]
 
 
+def _border(t, lo, hi):
+    return t[(t.max(1)[:, ::2] > lo - 2).all(1) & (t.min(1)[:, ::2] < hi + 2).all(1)]
+
+
 def _around(w, key, lo, hi):
     """The paved tops of the neighbouring chunks next to this one, so that a chunk seam is not taken for an edge."""
     out = [np.empty((0, 3, 3))]
@@ -76,7 +82,7 @@ def _around(w, key, lo, hi):
             if m:
                 pos, _, col = w.mesh_arrays(*m)
                 t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3)[_flat(w, pos, col)].astype(float)
-                out.append(t[(t.max(1)[:, ::2] > lo - 2).all(1) & (t.min(1)[:, ::2] < hi + 2).all(1)])
+                out.append(_border(t, lo, hi))
     return np.concatenate(out)
 
 
@@ -284,24 +290,67 @@ def _cook_all(view, keys, pool):
             _open.cache_clear()  # release a local fallback mapping
 
 
-def prepare(w, progress, pool=None, point=None):
-    """Wear the paving of the whole city once and keep it in one file with the world -> number of chunks made."""
-    file = Path(w.path) / "start_paving.bin"
-    digest = hashlib.sha256(w.manifest_sig() or b"")
-    for module in (__file__, yardground.__file__):
-        digest.update(Path(module).read_bytes())
-    signature = digest.digest()
-    w._paving = file, {}
-    try:
-        with file.open("rb") as f:
-            if f.read(32) == signature:
-                f.seek(int.from_bytes(f.read(8), "little"))
-                w._paving = file, pickle.load(f)
-                return 0
-    except (OSError, ValueError, EOFError, pickle.UnpicklingError):
-        pass
-    if getattr(sys, "frozen", False):                          # one process would take an hour: leave the paving new
-        return 0
+def _terrain(w, lo, hi):
+    """Grid samples and quay cuts under this paving, including the gutter and interpolation margin."""
+    a, b = lo + (w.hx, w.hy) - 2
+    x, z = hi + (w.hx, w.hy) + 2
+    i, j = np.clip(np.floor([a/w.tstep, b/w.tstep]), 0, [w.tnx-2, w.tny-2]).astype(int)
+    X, Z = np.clip(np.floor([x/w.tstep, z/w.tstep]), 0, [w.tnx-2, w.tny-2]).astype(int)
+    cuts = []
+    if w.qidx is not None:
+        size = w.qstep * w.qtile
+        for row in range(max(0, int(b//size)), min(w.qnty, int(z//size)+1)):
+            for col in range(max(0, int(a//size)), min(w.qntx, int(x//size)+1)):
+                t = w.qidx_a[row, col]
+                if t >= 0:
+                    cuts.append((row, col, w.qstep, w.qtile, w.qd[t]))
+    return pickle.dumps((w.hx, w.hy, w.tstep, i, j, w.tgrid[j:Z+2, i:X+2], cuts), 5)
+
+
+def _signatures(view, version, checking):
+    """Offsets can shift when earlier chunks change. Hash the baked data at those offsets."""
+    tops, local = {}, {}
+    with (Path(view.path)/"meshes.bin").open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        view.mesh_file = mm
+        for i, (key, ch) in enumerate(view.chunks.items()):
+            if checking and i % 16 == 0:
+                checking(i, len(view.chunks))
+            pos, _, col = view.mesh_arrays(*ch["m"][3])
+            ids = _flat(view, pos, col)
+            if not len(ids):
+                continue
+            t = tops[key] = pos[:len(pos)//3*3].reshape(-1, 3, 3)[ids]
+            lo, hi = t.min((0, 1))[::2].astype(float), t.max((0, 1))[::2].astype(float)
+            h = hashlib.sha256(pickle.dumps((version, key, view.chunk)))
+            # The replacement contains absolute vertex indices within this material.
+            h.update(pos)
+            h.update(col)
+            h.update(_terrain(view, lo, hi))
+            local[key] = h, lo, hi
+        del view.mesh_file
+    for (x, z), (h, lo, hi) in local.items():
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                t = tops.get((x+i, z+j))
+                if (i or j) and t is not None:
+                    h.update(_border(t, lo, hi))
+    return {key: h.digest() for key, (h, _, _) in local.items()}
+
+
+def _stamp(stat):
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _page(key):
+    return f"{key[0]}_{key[1]}.pkl"
+
+
+def prepare(w, progress, pool=None, point=None, checking=None, log=print):
+    """Check cached pages during loading. Only changed chunks go to the workers."""
+    start = time.perf_counter()
+    path = Path(w.path)
+    folder = path.with_name(path.name + ".wear")
+    w._paving = folder, {}
     # The workers get the terrain and the baked road meshes: Ultra buildings only add triangles behind those.
     spans = {key: ch["m"][3] for key, ch in w.chunks.items() if 3 in ch["m"]}
     spans = {key: w._ultra.entries[off][0] if off >= 1 << 44 else (off, n) for key, (off, n) in spans.items()}
@@ -309,41 +358,63 @@ def prepare(w, progress, pool=None, point=None):
     fields = "path chunk hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd"
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
     view.chunks = {key: {"m": {3: span}} for key, span in spans.items() if span}
-    keys = sorted(view.chunks)
-    tmp, index = file.with_suffix(f".{os.getpid()}.tmp"), {}
+    version = startcache.code_key(_split, _code, _flat, _border, _around, _union, _area, _rim, _tiles,
+        _height, _distance, _low, _rng, cook, _verge, sink, wear, yardground.noise, yardground._hash,
+        type(w).th_v, getattr(type(w), "quay_cut_v", None), TOPS, SPLIT, MARK, REACH, repr(CORNER.descr))
     try:
-        with tmp.open("wb") as f:
-            f.write(signature + bytes(8))
-            progress(0, len(keys))
-            for i, (key, worn) in enumerate(_cook_all(view, keys, pool), 1):
-                if worn:
-                    index[key] = f.tell()
-                    pickle.dump(worn, f, 5)
-                progress(i, len(keys))
+        folder.mkdir(exist_ok=True)
+        index = folder/"index.pkl"
+        reuse = os.environ.get("SK242_STARTCACHE") != "0"
+        old, signatures, stamps = yardground.read(index, (None, {}, {})) if reuse else (None, {}, {})
+        # Skip scanning gigabytes on repeat launches. A new bake checks local data even if sizes match.
+        files = [path/"meshes.bin", path/"terrain.pkl"]
+        source = (version, w.manifest_sig(), w.chunk, spans, [_stamp(f.stat()) for f in files if f.exists()])
+        if source != old or not files[1].exists():
+            signatures = _signatures(view, version, checking)
+        with os.scandir(folder) as entries:
+            disk = {e.name: _stamp(e.stat()) for e in entries}
+        valid = {k: sig for k, sig in signatures.items()
+                 if stamps.get(k) == (sig, disk.get(_page(k)))}
+        w._paving = folder, valid
+        pending = sorted(signatures.keys() - valid.keys())
+        checked = time.perf_counter()
+        if checking:
+            checking(len(view.chunks), len(view.chunks))
+        made = 0
+        if pending and not getattr(sys, "frozen", False):
+            progress(0, len(pending))
+            for made, (key, worn) in enumerate(_cook_all(view, pending, pool), 1):
+                page = folder/_page(key)
+                yardground.save(page, (signatures[key], worn))
+                disk[page.name] = _stamp(page.stat())
+                valid[key] = signatures[key]
+                progress(made, len(pending))
                 if point:
                     point(key)
-            end = f.tell()
-            pickle.dump(index, f, 5)
-            f.seek(32)
-            f.write(end.to_bytes(8, "little"))
-        os.replace(tmp, file)
-        w._paving = file, index
-    except OSError as exc:                                    # a full disk: the paving stays new until the next start
-        print(f"[paving] not saved: {exc}")
-        return 0
-    finally:
-        tmp.unlink(missing_ok=True)
-    return len(keys)
+        if source != old or pending:
+            yardground.save(index, (source, signatures, {k: (sig, disk[_page(k)]) for k, sig in valid.items()}))
+        log(f"[load] sidewalk wear cached={len(signatures)-len(pending)}/{len(signatures)} rebuilt={made} "
+            f"validate={checked-start:.3f}s total={time.perf_counter()-start:.3f}s")
+        return made
+    except OSError as exc:
+        log(f"[paving] not saved: {exc}")
+        return None
+
+
+def _read(w, key):
+    folder, index = getattr(w, "_paving", (None, ()))
+    if key in index:
+        signature, data = yardground.read(folder/_page(key), (None, None))
+        if signature == index[key]:
+            return data
 
 
 def decay(w, key, pos, uv, col, detail):
     """Put the worn paving into a chunk's road mesh -> (pos, uv, col, tufts or None)."""
     out, spots, rng = (pos, uv, col), [], _rng(key)
-    file, index = getattr(w, "_paving", (None, ()))
-    if key in index:
-        with file.open("rb") as f:
-            f.seek(index[key])
-            gone, new, order, grass = pickle.load(f)
+    saved = _read(w, key)
+    if saved is not None:
+        gone, new, order, grass = saved
         keep = np.ones(len(pos), bool)
         keep[gone] = False
         new = new[order]

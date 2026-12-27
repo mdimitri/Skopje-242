@@ -1040,7 +1040,11 @@ def main():
 
             def paving_count(done, total):
                 nonlocal paving
-                paving = "Тротоари", done, total
+                paving = "Обнова на тротоарите", done, total
+
+            def paving_check(done, total):
+                nonlocal paving
+                paving = "Проверка на тротоарите", done, total
 
             def prepare_pages():
                 limit = cityjobs.worker_limit()
@@ -1049,18 +1053,18 @@ def main():
                     def wear():
                         nonlocal paving
                         try:
-                            made = pathwear.prepare(world, paving_count, pool, lambda k: points.put(("paving", k)))
+                            made = pathwear.prepare(world, paving_count, pool, lambda k: points.put(("paving", k)),
+                                                    paving_check, log)
                         except GEOSException:
                             log("[load] paving failed: " + traceback.format_exc())
                             paving = "Тротоари без траги од користење", 0, 1
                             return
-                        if not made and paving[2]:
+                        if made is None:
                             log("[load] paving cache not saved")
                             paving = "Тротоарите не се зачувани", 0, 1
                             return
-                        if paving[2] is None:
+                        if not made:
                             paving = "Тротоари од кеш" if world._paving[1] else "Тротоари", 0, 0
-                        log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
 
                     task = thread.submit(wear)
                     courtyards.prepare(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_stage, log)

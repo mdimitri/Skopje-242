@@ -1,7 +1,6 @@
 """Exercise the shared Windows spawn pool without opening a game window or touching a live world."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import pickle
 import sys
 import tempfile
 from unittest.mock import patch
@@ -38,16 +37,62 @@ def test_pages(folder):
     for events, keys in zip(progress, points):
         assert events == [(i,len(w.chunks)) for i in range(len(w.chunks)+1)]
         assert sorted(keys) == sorted(w.chunks)
-    file, index = w._paving
-    with file.open("rb") as f:
-        for key in w.chunks:
-            assert courtyards._read(w, key, check=True)
-            f.seek(index[key])
-            saved = pickle.load(f)
-            expected = pathwear.cook(w, key, pos, col)
-            assert all(np.array_equal(a,b) for a,b in zip(saved,expected))
+    for key in w.chunks:
+        assert courtyards._read(w, key, check=True)
+        saved = pathwear._read(w, key)
+        expected = pathwear.cook(w, key, pos, col)
+        assert all(np.array_equal(a,b) for a,b in zip(saved,expected))
     for fn in (courtyards.prepare, pathwear.prepare):
         assert fn(w, lambda *_: None) == 0
+
+
+def test_paving_reuse(folder):
+    w = object.__new__(World)
+    w.path = Path(folder)/"street"
+    w.chunk, w._manifest_sig = 120, b"first"
+    w.hx = w.hy = 0
+    w.tstep, w.tnx, w.tny = 10, 64, 4
+    w.tgrid, w.qidx = np.zeros((4, 64)), None
+    keys = [(0, 0), (1, 0), (4, 0)]
+
+    def bake(offset, end=118):
+        w.path.mkdir(exist_ok=True)
+        w.chunks = {}
+        with (w.path/"meshes.bin").open("wb") as f:
+            f.write(bytes(offset))
+            for key, x, X in zip(keys, (end, 120, 480), (120, 122, 482)):
+                w.chunks[key] = {"m": {3: (f.tell(), 6)}}
+                pos = np.array(((x,.2,1), (X,.2,4), (X,.2,1), (x,.2,1), (x,.2,4), (X,.2,4)), "f")
+                col = np.array([(*pathwear.TOPS[0],255)] * 6, "B")
+                f.write(pos.tobytes() + bytes(6 * 8) + col.tobytes())
+        (w.path/"terrain.pkl").write_bytes(w.tgrid.tobytes())
+
+    def check(expected):
+        made = []
+        assert pathwear.prepare(w, lambda *_: None, point=made.append) == len(expected)
+        assert sorted(made) == expected
+
+    bake(0)
+    check(keys)
+    with patch.object(pathwear, "_signatures", side_effect=AssertionError), \
+            patch.object(pathwear.yardground, "save", side_effect=AssertionError):
+        check([])
+    w.path.rename(Path(folder)/"old")
+    w._manifest_sig = b"replacement"
+    bake(24)
+    check([])
+    bake(48, 119)
+    check(keys[:2])  # the neighbouring chunk sees a different seam
+    w.tgrid[0, 48] = .01
+    bake(72, 119)
+    check(keys[2:])
+    page = w._paving[0]/pathwear._page(keys[0])
+    page.write_bytes(page.read_bytes()[:8])
+    assert pathwear._read(w, keys[0]) is None
+    check(keys[:1])
+    page.unlink()
+    check(keys[:1])
+    check([])
 
 
 def test_skyline():
@@ -86,5 +131,6 @@ def test_skyline():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test_pages(folder)
+        test_paving_reuse(folder)
     test_skyline()
     print("Parallel city loading OK")
