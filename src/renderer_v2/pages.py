@@ -63,7 +63,7 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
     """Reindex only the streamed visual copy. Collision, stair and capture spans stay intact."""
     if isinstance(tier, str) and tier not in ("high", "medium", "low"):
         return arrays
-    original, _, additions = virtual.entries[off]
+    original, _, additions, *_ = virtual.entries[off]
     cursor = original[1] if original else 0
     chunks = [np.arange(cursor, dtype=np.uint32)]
     for index, item in enumerate(additions):

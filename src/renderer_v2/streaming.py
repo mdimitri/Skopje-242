@@ -81,7 +81,7 @@ class BuildingStream:
             return ()
         ch = st.world.chunks[key]
         if key not in self.bounds:
-            orig, _, adds = st.world._ultra.entries[off]
+            orig, _, adds, *_ = st.world._ultra.entries[off]
             first = orig[1] if orig else 0
             spans = sorted((start, lo, hi) for lo, hi, parts in ch.get("lod", ())
                            for mat, start, n in parts if mat == 17 and start >= first)
