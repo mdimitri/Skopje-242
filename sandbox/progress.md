@@ -257,6 +257,14 @@ Hold the left mouse button to inspect or carry a pepper into the basin. Right-cl
 
 QC via `tools/test_ajvar.py --render` covers early and successful basin drops, inspection, flipping, refueling, camera restoration, heat response and dialogue uniqueness.
 
+### A08 · 2026-12-27 · Courtyard, kitchen and souvenir
+
+- W/S turns the pepper. Fingertips stain as scraps accumulate. Missed drops land on the bench. The hopper ring and circular crank guide support six turns per pepper. Added 110 lines across peeling, grinding and frying.
+- Cooking uses WASD, optional paddle paths, a heat warning and stove effects. The pour shows the target and overflow. Wet pulp and seeds smear the glass. Moving the cloth clears 24 local sectors over two passes, three after overflow. The last marks are highlighted.
+- The held jar has larger articulated hands and edit hints. Five bites progress up the slice. The city map and radar show peppers during opening hours.
+- The JPEG pairs the portrait with two staged avatar views from the current batch. A separate background pass prevents terrain depth from masking props. Missing QC views are reconstructed on save. No change to shelf records.
+- QC covers missed drops, crank drags, stirring past the rim, cleaning, both map sizes and the JPEG. Check other heroes and courtyard sightlines manually. Roll back the A08 changes together. Existing JPEGs remain readable.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.

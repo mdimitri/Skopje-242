@@ -46,7 +46,7 @@ class Scene:
         self.qc = sim is None
         self.kitchen = table.Table(getattr(sim,"lik",1),yard.Court(sim,site) if sim else None)
         self.sounds = Sounds()
-        self.time = self.rotation = 0.
+        self.time = self.rotation = self.regrip = 0.
         self.confirm = self.debug = self.guide = False
         self.speed = 1.
         self.index = -1
@@ -59,6 +59,7 @@ class Scene:
     def restart(self, seed, stage):
         self.stage = stage
         self.batch = Batch.fixture(seed,stage)
+        self.snaps={}
         self.orbit = table.Orbit()
         if stage==4:
             self.orbit.move(13,0)
@@ -78,6 +79,13 @@ class Scene:
         self.match=-1.
         self.rest=float(stage==3)
         self.spin = 0.
+        self.feed=list(table.FEED)
+        self.fallen=set()
+        self.landing=None
+        self.pattern=0
+        self.trace=0
+        self.wipe_prev=None
+        self.rubs=[0]*24
         self.hot = -1
         self.drop = self.hover = None
         self.eating = self.held = self.oiling = self.album = False
@@ -90,7 +98,6 @@ class Scene:
         self.bites = 0
         self.saved = None
         self.crackle = self.next_pop = 0.
-        self.quip = 0
         self.focus = self.lift = -1
         self.last = self.drag = None
         self.rotation = self.elapsed = self.tilt = self.spin_jar = 0.
@@ -213,6 +220,7 @@ class Scene:
         text(STAGES[step],895,144,36,RED,"cond")
         b = self.batch
         if step>=5 and not (self.eating or self.album):
+            previous=self.rotation
             if u.click and u.hit(X,Y,800,500):
                 self.grab=(u.x,u.y)
                 self.spin_jar=0.
@@ -229,17 +237,17 @@ class Scene:
                 self.tilt*=math.exp(-dt*5)
             if self.focus<0:
                 self.rotation+=2*dt*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
+            motion=min(1.,abs(self.rotation-previous)/max(.001,dt))
+            self.regrip+=(motion-self.regrip)*(1-math.exp(-dt*13))
         self.cursor = table.local(7 if self.eating else step,max(5,min(795,u.x-X)),max(5,min(495,u.y-Y)))
         if self.time-self.spoken > 13 and not self.album:
             if step==0:
                 if not self.tending:
                     self.comment("idle")
+            elif step<=3:
+                self.comment(("idle","peel","grind","cook")[step])
             else:
-                quips = [
-                    ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
-                    ("Баба","Не е ова петка за до Рекорд. Полека!")]
-                self.say(*quips[self.quip%len(quips)])
-                self.quip += 1
+                self.comment("idle")
         age=self.time-self.spoken
         if step in (1,2,3):
             self.embers=90. if b.fuel>0 else max(0.,self.embers-dt)
@@ -247,11 +255,13 @@ class Scene:
         self.sounds.update(flame and not b.ruined and dt>0, (self.who,self.msg) if age<3.7 and dt>0 and not self.album else None)
         for watcher in self.watchers:
             watcher.update(dt,self)
-        if step==0 and not self.tending:
+        if step in (0,3) and not self.tending:
             self.orbit.move(dt*26*(rl.is_key_down(rl.KEY_W)-rl.is_key_down(rl.KEY_S)),
                             dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)),roasting=True)
             if key(rl.KEY_R):
                 self.orbit=table.Orbit()
+        if step==3 and not self.tending:
+            self.orbit.move(min(0,35-self.orbit.pitch),max(-21,min(21,self.orbit.yaw))-self.orbit.yaw)
         if step==0 and not self.tending:
             self.move_pepper(u,dt)
         if step==4 and not (self.wiping or b.ruined):
@@ -353,6 +363,8 @@ class Scene:
                 self.door=0
                 self.watchers[1].react("thumbs",self.time)
             self.sounds.play("turn",.7)
+        if cooking and self.door and self.roast_view is None:
+            self.roast_view,self.orbit=self.orbit,table.Orbit()
         if self.door:
             self.swing=min(1.,self.swing+dt*3)
         elif self.swing and self.time-self.kick>.24:
@@ -526,9 +538,11 @@ class Scene:
     def peel(self,u,dt):
         b=self.batch
         p=b.peppers[b.pepper]
-        paragraph("A/D за вртење. Излупи барем 50% и извади ја срцевината. Лушпите и семките што ќе ги оставиш одат во теглата. H за помош.",200)
+        paragraph("W/S за вртење. Излупи барем 50% и извади ја срцевината. Лушпите и семките што ќе ги оставиш одат во теглата. H за помош.",200)
         self.guide=rl.is_key_down(rl.KEY_H)
-        p.rotation += dt*3.1*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
+        up=rl.is_key_down(rl.KEY_W) or rl.is_key_down(rl.KEY_D)
+        down=rl.is_key_down(rl.KEY_S) or rl.is_key_down(rl.KEY_A)
+        p.rotation += dt*3.1*(up-down)
         if rl.is_mouse_button_pressed(1) or u.button(895,447,318,48,"Види ја другата страна",INK):
             p.rotation += math.pi
         p.angle += (p.rotation-p.angle)*min(1.,dt*14)
@@ -540,6 +554,7 @@ class Scene:
             if u.click:
                 self.tap=self.time
                 self.scraps.append((kind,i,x,y,self.time))
+                self.comment("peel")
                 if kind=='seed':
                     p.picked.add(i)
                 elif kind=='core':
@@ -565,42 +580,82 @@ class Scene:
             if b.advance_pepper():
                 self.go(2,"Врти рамномерно. И мене да ми оставиш малку!")
             else:
-                self.say("Тетка","Оваа е крива како Јужен булевар!" if b.pepper%2 else "Не ги оставај семките за мене!")
+                self.say(*self.banter.next("peel"))
 
     def grind(self,u,dt):
         b=self.batch
         x,y=self.cursor
-        paragraph("Повлечи пиперка во инката. Фати ја дрвената рачка и врти во круг. По шест круга за секоја пиперка.",200)
+        paragraph("Повлечи до зелениот круг и пушти. Ако падне на масата, земи ја пак. Држи лев клик и врти околу оската.",196)
         self.spin=max(0.,self.spin-dt)
-        if u.click:
-            for i,(px,py) in enumerate(table.FEED):
-                if not b.peppers[i].fed and abs(x-px)<95 and abs(y-py)<17:
-                    self.drag=i
+        if u.click and u.hit(X,Y,800,500):
+            hits=[(math.hypot((x-px)/90,(y-py)/20),i) for i,(px,py) in enumerate(self.feed)
+                  if not b.peppers[i].fed]
+            if hits and min(hits)[0]<1.1:
+                self.drag=min(hits)[1]
+                self.last=None
         if self.drag is not None:
+            i=self.drag
+            sx,sy=table.screen(2,x,y)
+            mx,my=self.orbit.screen(-38,53,154)
+            over=u.hit(X,Y,800,500) and math.hypot((sx-mx)/76,(sy-my)/29)<1.
+            colour=(86,255,158,255) if over else GOLD
+            rim=[self.orbit.screen(-38+96*math.sin(a*.15708),53+96*math.cos(a*.15708),154) for a in range(41)]
+            for a,d in zip(rim,rim[1:]):
+                line((X+a[0],Y+a[1]),(X+d[0],Y+d[1]),3,colour)
+            # Keep missed peppers on the visible part of the worktop.
+            px=max(87,min(714,x))
+            py=max(361,min(464,y+64))
+            if 176<px<439:
+                px=172 if px<290 else 444
+            self.landing=(mx,my) if over else table.screen(2,px,py)
+            tx,ty=self.landing
+            for j in range(1,11):
+                disc(X+sx+(tx-sx)*j/10,Y+sy-36+(ty-sy+36)*j/10,2.4,MILK)
+            rl.draw_ring((X+tx,Y+ty),8,12,0,360,32,colour)
+            box(X+tx-53,Y+ty+16,106,26,DARK)
+            text("Пушти" if over else "На маса",X+tx,Y+ty+19,16,colour,True,100,True)
             if not u.down:
-                if math.dist((x,y),table.MOUTH)<96:
-                    b.peppers[self.drag].fed=True
+                if over:
+                    b.peppers[i].fed=True
                     b.fed+=1
-                    self.drop=(self.drag,self.time)
+                    self.drop=(i,self.time)
                     self.watchers[0].react("peer",self.time)
-                    self.sounds.play('pop',.67)
+                    self.sounds.play("pop",.67)
+                else:
+                    self.feed[i]=(px,py)
+                    self.fallen.add(i)
+                    self.drop=(i,self.time,x,y)
+                    self.sounds.play("turn",.52)
                 self.drag=None
-        elif b.fed>b.turns and u.down:
-            dx,dy=x-table.CRANK[0],y-table.CRANK[1]
+                self.comment("grind")
+        elif b.fed>b.turns:
+            cx,cy=table.screen(2,*table.CRANK)
+            dx,dy=u.x-X-cx,u.y-Y-cy
             a=math.atan2(dy,dx)
-            if 49<math.hypot(dx,dy)<167:
-                delta=math.remainder(a-b.angle,math.tau)
-                if self.last is not None and abs(delta)<1.4:
+            hub=(X+cx,Y+cy)
+            rl.draw_ring(hub,80,84,0,360,72,(255,239,181,125))
+            rl.draw_ring(hub,78,86,-90,-90+360*((b.turns*TURNS)%1),72,GOLD)
+            for k in range(6):
+                theta=self.time*2.7-k*.115
+                disc(hub[0]+82*math.cos(theta),hub[1]+82*math.sin(theta),6-k*.8,GOLD)
+            disc(hub[0]+82*math.cos(a),hub[1]+82*math.sin(a),7,MILK)
+            if u.down and (self.last is not None or u.hit(X,Y,800,500)) and math.hypot(dx,dy)>16:
+                delta=math.remainder(a-self.last,math.tau) if self.last is not None else 0.
+                if self.last is not None and abs(delta)<1.65:
                     before=int(b.turns*TURNS*4)
+                    b.angle+=delta
                     b.sweep(delta)
                     count=int(b.turns*28)
                     self.spray.extend([self.time]*(count-len(self.spray)))
                     self.spin=.18
                     if int(b.turns)>before//(4*TURNS):
                         self.watchers[1].react("clap",self.time)
+                        self.comment("grind")
                     if int(b.turns*TURNS*4)!=before:
                         self.sounds.play('grind',.91+.045*b.fed)
-                self.last=b.angle=a
+                self.last=a
+            else:
+                self.last=None
         else:
             self.last=None
         text(f"Во инка   {b.fed} / 5",895,339,21,GREEN,True)
@@ -608,6 +663,32 @@ class Scene:
         text(f"Кругови   {int(b.turns*TURNS)} / {COUNT*TURNS}",895,466,18,RED,True)
         if u.button(895,523,318,57,"Стави во тенџере",GREEN,b.turns>=5):
             self.go(3,"Стави дрво, не цела шума. Огнот доцни!")
+
+    def stir_guide(self):
+        names=("Осумка","Оро","Детелинка","Бранови")
+        def point(i):
+            a=math.tau*i/32
+            s,c=math.sin(a),math.cos(a)
+            if self.pattern==0:
+                return .72*s,.48*math.sin(2*a)
+            if self.pattern==1:
+                return .72*c,.72*s
+            if self.pattern==2:
+                return .79*c*math.cos(3*a),.79*s*math.cos(3*a)
+            return .71*c,.46*math.sin(3*a)
+        text(f"По желба   •   {names[self.pattern]}   {self.trace}/32",895,255,17,GREEN,True,318)
+        for i in range(32):
+            a,b=point(i)
+            x,y=self.orbit.screen(a*169,b*169,table.POT_Y-17)
+            disc(X+x,Y+y,5 if i==self.trace else 2,GOLD if i>=self.trace else MILK)
+        if self.mixing and math.dist(self.tip,point(self.trace))<.28:
+            self.trace+=1
+            if self.trace==32:
+                self.trace=0
+                self.pattern=(self.pattern+1)%len(names)
+                self.say(*self.banter.next("pattern"))
+                self.watchers[1].react("clap",self.time)
+                self.sounds.play("pop")
 
     def cook(self,u,dt):
         b=self.batch
@@ -617,7 +698,13 @@ class Scene:
                       "Отвори го ќумбето, стави дрво, запали и затвори со нога.",194)
             text("Пржењето уште не почна.",895,377,19,GREEN,True)
             return
-        paragraph("Јачина на огнот со дрва. Држи десен клик за масло. Мешај со лев клик додека сите ленти зазеленат.",194)
+        paragraph("Лев клик меша, десен додава масло. WASD поглед, R ресет.",190)
+        warning="ГОРИ! Тргни со мешалката!" if b.temp>88 or (b.temp>60 and not b.stir) else "Прежешко! Без дрва!" if b.temp>82 else ""
+        if warning:
+            box(895,247,318,38,RED)
+            text(warning,1054,255,18,MILK,True,303,True)
+        elif not self.tending:
+            self.stir_guide()
         x,y=self.cursor
         oil_button=not self.mixing and u.down and u.hit(1057,300,156,47)
         if u.button(1057,300,156,47,"Масло"):
@@ -630,7 +717,7 @@ class Scene:
         self.rest+=max(-dt*4,min(dt*4,goal-self.rest))
         if self.oiling and inside:
             self.oilspot=(dx,dz)
-        self.mixing=u.down and not (self.oiling or self.tending) and (inside or self.mixing)
+        self.mixing=u.down and not (self.oiling or self.tending) and (u.hit(X,Y,800,500) or self.mixing)
         if self.mixing:
             radius=max(1.,math.hypot(dx,dz))
             dx,dz=dx/radius,dz/radius
@@ -644,9 +731,9 @@ class Scene:
         text(f"Оган {b.fuel:.0f} с    Загорено {b.brown}%",895,587,16,RED,True)
         if self.time-self.spoken>4.5:
             if b.temp>82:
-                self.say("Тетка","Доста дрва, да не викнеме пожарна!")
+                self.comment("hot")
             elif not b.stir and b.temp>58:
-                self.say("Баба","Мешај! Ќе фати на дното!")
+                self.comment("hot")
             elif b.consistency>.73:
                 self.say("Баба","Без масло! Мешај на тивко да се сврзе.")
             elif b.pot.amount>.39 and b.pot.uniformity<.78:
@@ -689,15 +776,32 @@ class Scene:
     def pour(self,u,dt):
         b=self.batch
         if self.wiping:
-            paragraph("Со крпчето избриши го работ на теглата. Држи лев клик и помини преку сите црвени траги.",200)
+            paragraph("Држи лев клик и триј го работ со крпата. Помини два круга. За прелеан ајвар треба уште еден.",200)
+            passes=3 if b.overflow else 2
+            pos=(u.x-X,u.y-Y)
             if u.down and u.hit(X,Y,800,500):
-                for i,pos in table.rim_spots():
-                    x,y,z=pos
-                    if i in self.rim and math.dist(self.orbit.screen(x,z,y),(u.x-X,u.y-Y))<37:
-                        self.rim.remove(i)
-                if not self.rim:
-                    self.watchers[0].react("thumbs",self.time)
-            bar(350,"Избришано",1.-len(self.rim)/24,.99,1.)
+                if self.wipe_prev is not None:
+                    travel=math.dist(pos,self.wipe_prev)
+                    if 0<travel<84:
+                        mid=tuple((a+b)*.5 for a,b in zip(pos,self.wipe_prev))
+                        for i,(x,y,z) in table.rim_spots():
+                            centre=self.orbit.screen(x,z,y)
+                            if i in self.rim and min(math.dist(centre,pos), math.dist(centre,mid))<25:
+                                self.rubs[i]+=min(15,travel)
+                                if self.rubs[i]>=passes*15:
+                                    self.rim.remove(i)
+                                    if not self.rim:
+                                        self.watchers[0].react("thumbs",self.time)
+                self.wipe_prev=pos
+            else:
+                self.wipe_prev=None
+            progress=sum(min(n,passes*15) for n in self.rubs)/(24*passes*15)
+            if progress>.65:
+                for i,(x,y,z) in table.rim_spots():
+                    if i in self.rim:
+                        sx,sy=self.orbit.screen(x,z,y)
+                        rl.draw_circle_lines(int(X+sx),int(Y+sy),9,GOLD)
+            bar(350,"Избришано",progress,.99,1.)
             if u.button(895,523,318,57,"Затвори ја теглата",GREEN,not self.rim):
                 self.go(5,"А сега потпиши ја. Да се знае кој ја направи!")
             return
@@ -705,7 +809,11 @@ class Scene:
         self.aim(b)
         bar(320,"Во црпалката",b.ladle/.29,.85,1.)
         bar(386,"Во теглата",b.fill,.9,.98)
-        text(f"Истурено  {round(b.spill*100)}%",895,460,18,RED,True)
+        text(f"Истурено  {round(b.spill*100)}%",895,448,18,RED,True)
+        free=max(0.,1.-b.fill)
+        caution=b.ladle>free+.001
+        msg="Се прелеа! Земи ја крпата." if b.overflow else "Ќе се прелее! Врати ја и црпни помалку." if caution else "Цел 90–98%. Не полни до капачето."
+        text(msg,895,481,17,RED if caution or b.overflow else INK,True,319)
         if u.button(895,523,318,57,"Избриши го работ",GREEN,b.fill>=.9):
             self.orbit=table.Orbit()
             self.wiping=True
@@ -718,12 +826,16 @@ class Scene:
         if self.album:
             self.album_view(u)
             return
+        pulse=math.sin(self.time*2.7)
         for i in range(2):
             y=199+i*49
             if u.click and u.hit(895,y,318,43):
                 self.focus=i
             box(895,y,318,43,MILK if self.focus!=i else GOLD)
-            text(self.design[i]+("|" if self.focus==i else ""),905,y+9,20,INK,True,300)
+            text(self.design[i]+("|" if self.focus==i and pulse>0 else ""),905,y+9,20,INK,True,266)
+            pen=1186+2*pulse
+            line((pen,y+27),(pen+12,y+15),4,RED)
+            line((pen-3,y+30),(pen+15,y+30),2,INK)
         if self.focus>=0:
             i=self.focus
             if key(rl.KEY_BACKSPACE) or rl.is_key_pressed_repeat(rl.KEY_BACKSPACE):
@@ -746,6 +858,7 @@ class Scene:
                 if u.button(959,y,190,44,"Налепници  "+str(idx+1),RED):
                     self.album=True
                     self.book=idx//16
+                disc(1136,y+11,3.8+pulse,GOLD)
             else:
                 text(art.FONTS[idx].stem.upper(),1054,y+12,17,INK,True,190,True)
         for i,colors in enumerate(art.PALETTES):
@@ -754,7 +867,7 @@ class Scene:
                 self.design[4]=i
             disc(x,434,14 if i==self.design[4] else 12,INK)
             disc(x,434,10,rl.get_color(int(colors[0][1:]+"ff",16)))
-        text("Кликни на „Налепници“ за албумот.",895,464,16,INK,False,317)
+        text("Пиши на двата реда. Кликни за налепници.",895,464,16,INK,False,317)
         text("Влечи за вртење и навалување",895,488,16,INK,False,317)
         if u.button(895,523,318,58,"Зачувај ја теглата",RED,bool(self.design[0].strip())):
             self.watchers[0].react("clap",self.time)

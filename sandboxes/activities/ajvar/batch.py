@@ -149,6 +149,7 @@ class Batch:
         self.pouring = False
         self.prev = np.zeros(2)
         self.drips = []
+        self.overflow = 0.
 
     @property
     def roasted(self):
@@ -250,7 +251,12 @@ class Batch:
             if lost:
                 if not holding and on_jar:
                     self.jar_wave = min(.7,self.jar_wave+lost*9)
-                    self.spill += max(0.,self.fill+lost-1.)
+                    extra = max(0.,self.fill+lost-1.)
+                    self.spill += extra
+                    self.overflow += extra
+                    if extra:
+                        a = 1.21*math.sin(t*7.)
+                        self.drips.append((JAR[0]+82*math.sin(a),JAR[1]+82*math.cos(a),t,extra))
                     self.fill = min(1.,self.fill+lost)
                 elif in_pot:
                     self.pot.liquid += lost

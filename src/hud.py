@@ -844,6 +844,7 @@ class Hud:
             if sc is None or (wcx - sc[0]) ** 2 + (wcy - sc[1]) ** 2 > 10000.0:
                 sc = self._site_cache = (wcx, wcy, [s for s in self.sites if (s[1] - wcx) ** 2 + (s[2] - wcy) ** 2 < (span * 0.5 + maplegend._reach(s) + 120.0) ** 2])
             maplegend.draw(sc[2], to_mm, False, lambda q: inside(q[0], q[1]),
+                           ajvar_open=getattr(getattr(sim, "ajvar", None), "open", False),
                            near=lambda x, y, r: abs(x - wcx) < wr + r and abs(y - wcy) < wr + r and (x - wcx) ** 2 + (y - wcy) ** 2 < (wr + r) ** 2)
             for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations, named
                 qx, qy = off_x + x * ks, off_y + y * ks
@@ -963,7 +964,7 @@ class Hud:
                 tx_, ty_, _z, _h = t_.line.at(t_.s)
                 qx, qy = to_big(tx_, ty_)
                 rl.draw_rectangle(int(qx) - 3, int(qy) - 3, 6, 6, rl.Color(30, 30, 30, 255))
-            maplegend.draw(self.sites, to_big, True)
+            maplegend.draw(self.sites, to_big, True, ajvar_open=getattr(getattr(sim, "ajvar", None), "open", False))
             maplegend.draw_legend(font, sw, sh, mx + 12, my + mh - 12 - (12 + 24 * len(maplegend.KINDS)))
             for name, x, y in self.markers:
                 qx, qy = to_big(x, y)

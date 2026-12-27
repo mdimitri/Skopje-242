@@ -3,7 +3,8 @@ import math
 from pathlib import Path
 import numpy as np
 import pyray as rl
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+import characterart
 from .batch import JAR, POT, BITES
 import gl3d
 from . import art, cast, yard
@@ -165,6 +166,7 @@ void main(){
         rl.set_texture_filter(self.target.texture,rl.TEXTURE_FILTER_BILINEAR)
         self.yard=rl.load_render_texture(1440,900)
         self.atlas=gl3d.ped_atlas(2)
+        self.hero=hero
         self.hands=None
         self.visitors={}
         self.flow=None
@@ -296,11 +298,14 @@ void main(){
                 self.hands.hold(-1,pos+[0,0,98],curl=.65)
             else:
                 self.model(('log',1),lambda:M.split_log(1),opening+[-51*size,-9,4],rot(1,math.pi/2)*.68*size)
-        if g.door==2 or g.time-g.match<.68:
+        if (g.door==2 and f>.52) or g.time-g.match<.68:
             strike=max(0.,1.-(g.time-g.match)/.68)
-            pt=opening+[28+51*strike,10,20+66*strike]
+            reach=(1.-f)/.48 if g.door==2 else 1.-strike
+            reach=reach*reach*(3.-2.*reach)
+            pt=opening+[28+168*reach,10+49*reach,20+40*reach]
             grip=pt+[70,-5,50]
-            self.rod(pt,grip,3,CREAM,9)
+            self.rod(pt,grip,4,CREAM,9)
+            self.rod(pt+[34,0,24],grip,10,RED,2)
             self.solid("ball",pt,(5,6,5),RED)
             if strike:
                 self.solid("ball",pt+[0,11,0],(7,15,7),BRASS,21,fx=(1,0,0,0))
@@ -379,11 +384,27 @@ void main(){
             self.produce(i,90+(i%2)*8,182+i*10,-190,rot(1,.17*i),.57)
         R=rot(0,p.angle+math.pi/2-math.radians(self.orbit.pitch))
         self.produce(self.batch.pepper,402,221,47,R,1.51,True)
+        if not p.core and math.cos(p.angle)>.77:
+            for side in (-1,1):
+                prev=None
+                for j in range(13):
+                    t=.14+j*.033
+                    v=side*(.14+.09*math.sin(7*t)+.024*math.cos(31*t))
+                    xx=402+(t-.5)*p.length*1.51
+                    yy=221+((p.curve(t)+p.width*v)*math.cos(p.angle)+.42*p.width*math.sin(p.angle))*1.51
+                    pt=self.at(xx,yy,108)
+                    if prev is not None:
+                        self.rod(prev,pt,4.2-.26*j,(249,178,101),0)
+                    prev=pt
         for kind,i,x,y in peel_targets(p):
             if kind=='core':
                 self.solid('ball',self.at(x,y,112),(13,8,14),(247,159,61),0)
             elif kind=='seed':
-                self.solid('ball',self.at(x,y,115),(4.5,2.4,6),CREAM,0,rot(1,2.4*i))
+                pos=self.at(x,y,119)
+                tilt=rot(0,.88)@rot(2,2.4*i)
+                self.solid('ball',pos,(5.6,6.8,2.3),(224,148,48),0,tilt)
+                self.solid('ball',pos+tilt@[0,0,1.3],(4.8,5.8,1.7),(255,230,149),0,tilt)
+                self.solid('ball',pos+tilt@[0,-4,2.3],(1.,1.4,.9),(184,109,48),0,tilt)
         for j,(kind,k,x,y,t) in enumerate(g.scraps):
             a=j*2.399
             f=min(1.,(g.time-t)*3.1)
@@ -416,13 +437,34 @@ void main(){
         basin=np.array([-319,-43,80])
         self.shade(basin-[0,109,0],206,195)
         self.model("basin",M.enamel,basin,rot(0,.23)*1.12)
-        for i,(x,y) in enumerate(FEED):
+        for i,(x,y) in enumerate(g.feed):
             if b.peppers[i].fed or i==g.drag:
                 continue
-            self.produce(i,x,y,-66+i*29,rot(0,.55)@rot(1,.085*math.sin(i*3)),.69)
+            h=-66+i*29
+            if i in g.fallen:
+                sx,sy=screen(2,x,y)
+                wx,wz=g.orbit.plane(sx,sy,-114)
+                h=(yard.FOCAL/FRAMING[2][0]-np.dot(g.orbit.eye-[wx,-114,wz],g.orbit.axes[:,2]))/.48
+                if g.drop and len(g.drop)==4 and g.drop[0]==i:
+                    _,t,ax,ay=g.drop
+                    f=min(1.,(g.time-t)/.37)
+                    x,y=ax+(x-ax)*f,ay+(y-ay)*f*f-29*math.sin(math.pi*f)
+                    h=279+(h-279)*f
+            self.produce(i,x,y,h,rot(0,.55)@rot(1,.085*math.sin(i*3)),.69)
         self.model('basin',M.enamel,(-98,-72,246),I*.8)
         if b.turns:
-            self.solid('ball',(-98,-117+b.turns*9,246),(80,20,80),RED,6)
+            fill=b.turns/5
+            top=-117+58*fill
+            self.solid('ball',(-98,top-12,246),(85,18,85),RED,6)
+            for k in range(23):
+                r=67*math.sqrt(k/23)
+                a=k*2.4
+                self.solid('ball',(-98+r*math.sin(a),top+7-12*r/67,246+r*math.cos(a)),
+                           (18+6*math.cos(k),7+3*math.sin(k),17),RED,6,rot(1,a))
+            if g.spin:
+                for k in range(8):
+                    f=(g.time*4+k*.125)%1
+                    self.solid('ball',(-123+11*math.sin(k*3),-13+(top+13)*f*f,166+65*f),(6,9,7),RED,6)
         for i,t in enumerate(g.spray):
             age=g.time-t
             # Deterministic trajectories from the rotating plate. Stray drops stick to the wood.
@@ -445,9 +487,9 @@ void main(){
         self.rod(self.at(*CRANK,83),knob,12,STEEL)
         self.rod(knob,knob+[49,0,32],19,WOOD,9)
         if g.drag is not None:
-            self.produce(g.drag,*g.cursor,279,rot(2,-.66),.78)
+            self.produce(g.drag,g.cursor[0],g.cursor[1]-45,279,rot(2,-.66),.78)
             self.hands.hold(1,self.at(*g.cursor,327),curl=.6)
-        elif g.drop and g.time-g.drop[1]<.42:
+        elif g.drop and len(g.drop)==2 and g.time-g.drop[1]<.42:
             f=(g.time-g.drop[1])/.42
             self.produce(g.drop[0],362,61+f*72,211-f*150,rot(2,-1.3),.67*(1-f))
         else:
@@ -509,9 +551,9 @@ void main(){
         shaft=along(a,a+direction*length)
         self.model("paddle",M.paddle,a,shaft*np.array([length*1.57,1,length*1.56]))
         if not g.tending and not g.oiling:
-            self.hands.hold(-1,a+direction*176,size=735,curl=.94,axis=direction,raised=True)
+            self.hands.hold(-1,a+direction*176,size=590,curl=.94,axis=direction,raised=True)
         if not g.tending:
-            self.hands.hold(1,a+direction*259,size=790,curl=.94,axis=direction,raised=True)
+            self.hands.hold(1,a+direction*259,size=645,curl=.94,axis=direction,raised=True)
         if g.oiling:
             px,pz=g.oilspot
             stop=base+[px*167,-11,pz*167]
@@ -565,27 +607,58 @@ void main(){
         # Alternate a supporting grip with a short sliding re-grip as the glass turns.
         for side in (-1,1):
             phase=4*g.rotation+(math.pi if side>0 else 0.)
-            lift=.5-.5*math.cos(phase)
+            lift=(.5-.5*math.cos(phase))**2*g.regrip
             roll=.24*math.sin(phase)
             contact=wrist@rot(1,roll)
-            point=[side*(75+6*lift),(39 if side<0 else 69)+11*lift,24]
+            point=[side*(78+21*lift),(39 if side<0 else 69)+17*lift,18-12*lift]
             axis=contact@np.array([.15*side*math.sin(phase),1.,.12*lift])
-            self.hands.hold(side,base+contact@point,size=993 if side<0 else 965,
-                            curl=.91-.51*lift,axis=axis)
+            self.hands.hold(side,base+contact@point,size=(993 if side<0 else 965)/.65,
+                            curl=.93-.91*lift,axis=axis,jar=True)
+
+    def residue(self,base,scale):
+        g=self.game
+        b=self.batch
+        if not b.fill:
+            return
+        def lip():
+            m=M.Mesh()
+            m.turn([(60,187),(61,192),(63,195),(68,195),(70,192),(70,183),(67,179)],
+                   RED,33,sides=12,arc=math.tau/24+.002)
+            return m
+        for i in g.rim:
+            a=i*math.tau/24
+            wet=1.-g.rubs[i]/(45 if b.overflow else 30)
+            k=wet*(.66+.23*math.sin(5*a)+.11*math.sin(i*7.7))
+            pose=rot(1,a)*scale
+            self.model("lip",lip,base,pose,(k,i,b.overflow,b.fill))
+            if k>.43 and (b.pits or i%3==0):
+                self.solid("ball",base+pose@[2,195,65],np.array([2.4,.74,1.4])*scale,CREAM,0,rot(1,2.4*i))
+            if b.overflow and math.cos(a)>.18:
+                h=(9+min(92,b.overflow*530)*(.54+.46*math.cos(7*a)))*wet
+                self.solid("ball",base+pose@[0,192-h*.5,71+min(7,h*.17)],
+                           np.array([3+5*k,h*.55,4])*scale,RED,6,rot(1,a))
 
     def fill(self):
         g=self.game
         b=self.batch
         if g.wiping:
             self.jar(RIM_BASE,RIM_SCALE,None,b.fill)
-            for i,pt in rim_spots():
-                if i in g.rim:
-                    self.solid('ball',pt,(11,4+i%4,19),RED,6,rot(1,i*math.tau/24+math.pi/2))
+            self.residue(RIM_BASE,RIM_SCALE)
             x,y=screen(4,*g.cursor)
             if not (175<x<605 and 125<y<445):
                 x,y=623,332
-            cloth=self.orbit.eye+self.orbit.axes@np.array([x-400,250-y,-yard.FOCAL])*.59
-            self.solid("ball",cloth,(29,13,38),CREAM,26,rot(1,.54))
+            height=RIM_BASE[1]+194*RIM_SCALE
+            cx,cz=self.orbit.plane(x,y,height)
+            gap=abs(math.hypot(cx,cz-RIM_BASE[2])-66*RIM_SCALE)
+            contact=np.array([cx,height,cz])
+            cloth=contact+(self.orbit.eye-contact)*min(.37,.017+gap*.002)
+            cloth[2]=max(65.,cloth[2])
+            for j in range(4):
+                offset=np.array([j*9-14,4*math.sin(j),j*3])
+                self.solid("ball",cloth+offset,(14,10,31),CREAM,26,rot(1,.54))
+            dirt=min(1.,sum(g.rubs)/500)
+            if dirt:
+                self.solid("ball",cloth+[-17,9,10],(12*dirt,3,21*dirt),RED,6)
             self.hands.hold(1,cloth+[26,20,10],size=630,curl=.5)
             self.hands.hold(-1,RIM_BASE+[-142,239,33],axis=np.array([0.,1.,0.]))
             return
@@ -593,9 +666,17 @@ void main(){
         bottom=np.array([JAR[0],-106.,JAR[1]])
         self.shade(bottom,108,97)
         self.jar(bottom,1,None,b.fill,tilt=b.jar_wave)
-        for x,z,t,v in b.drips[-42:]:
+        self.residue(bottom,1.)
+        for i,(x,z,t,v) in enumerate(b.drips[-56:]):
             f=min(1.,(g.time-t)*3)
-            self.solid("ball",(x,149-254*f*f,z),(7+v*130,5,8),RED,6)
+            a=t*86
+            r=5+v*310
+            spread=13+19*math.sin(13*a)
+            pos=np.array([x+spread*f*math.cos(a),144-249*f*f,z+spread*f*math.sin(a)])
+            if f==1:
+                self.solid("ball",pos-[0,1.5,0],(r*1.6,1.4,r*1.2),BRASS,27,rot(1,a))
+            self.solid("ball",pos,(r,2+7*(1-f),r*.78),RED,6,rot(1,a))
+            self.solid("ball",pos+[19*math.sin(a),1,15*math.cos(a)],(3,2,4),RED,6)
         x,z=b.centre
         a=np.array([x,bowl_height(b,g.held),z])
         if b.pouring:
@@ -610,7 +691,18 @@ void main(){
         if b.ladle:
             self.solid("ball",a+[0,-22+b.ladle*82,0],(43,7,43),RED,6,rot(2,-b.tilt*.47))
             if b.pouring:
-                self.rod(a+[-32,-32,0],(x,-92+164*b.fill if b.on_jar else -101,z),6,RED,6)
+                foot=np.array([x,-92+164*b.fill if b.on_jar else -101,z])
+                start=a+[-32,-32,0]
+                prev=start
+                for j in range(1,13):
+                    f=j/12
+                    wave=g.time*29-j*.89
+                    pt=start+(foot-start)*f+[5*math.sin(wave)*f,0,4*math.cos(wave)]
+                    self.rod(prev,pt,7+2*math.cos(wave),RED,6)
+                    self.solid("ball",pt,(7,9,7),RED,6)
+                    if j%3==0:
+                        self.solid("ball",pt+[11*math.sin(wave),0,6],(2,4,2),BRASS,2)
+                    prev=pt
         self.rod(a+[38,0,0],end,6,STEEL)
         self.rod(.4*a+.6*end,end,12,WOOD,9)
         self.hands.hold(1,.17*a+.83*end,curl=.6)
@@ -676,18 +768,18 @@ void main(){
             rl.set_texture_filter(self.smear,rl.TEXTURE_FILTER_BILINEAR)
         else:
             rl.update_texture(self.smear,buf)
-        base+=R@[bites*31,0,0]
+        base+=R@[0,0,bites*22]
         self.recipe(g.data["jars"][g.index])
         self.model(("bread",bites),lambda:M.loaf(bites),base,R,tex=self.smear)
-        self.hands.hold(-1,base+R@[-151,15,28 if bites==BITES-1 else 54],curl=.5)
+        self.hands.hold(-1,base+R@[-143,14,54-38*bites],curl=.5)
         if g.bite<0 and not bites:
             end=self.at(*g.cursor,165)
             self.solid('ball',end,(46,7,17),STEEL,2,rot(1,-.38))
             grip=end+[172,32,89]
             self.rod(end+[39,0,16],grip,11,WOOD,9)
             self.hands.hold(1,grip,curl=.6)
-        elif bites<BITES-1:
-            self.hands.hold(1,base+R@[145-69*bites,8,74],curl=.4)
+        else:
+            self.hands.hold(1,base+R@[143,8,59-38*bites],curl=.4)
 
     def vapour(self,source,count,radius,rise,strength,colour):
         if strength<=0:
@@ -726,6 +818,10 @@ void main(){
         elif g.stage in (3,4):
             heat=max(0.,min(1.,(self.batch.temp-42)/35)) if g.stage==3 else .77
             base=(0,POT_Y-15,0) if g.stage==3 else (0,70,204) if g.wiping else (-207,-15,57)
+            if g.stage==3:
+                self.vapour(base,12,39,242,.23*heat,(255,199,119))
+                if self.batch.temp>82:
+                    self.vapour(base,16,63,224,.43,(104,82,72))
             for i in (-1,0,1):
                 self.vapour((base[0]+i*71,base[1],base[2]-55*math.cos(i*4)),6,45,165,.16*heat,steam)
 
@@ -746,6 +842,7 @@ void main(){
             self.batch=game.batch
         self.game=game
         stage=game.stage
+        self.hands.stain_fingers(len(game.scraps) if stage==1 else 0)
         theta=math.radians(56 if stage==6 and game.eating else ANGLE[stage])
         self.s,self.c=math.sin(theta),math.cos(theta)
         zoom,dy=FRAMING[7 if game.eating else stage]
@@ -796,6 +893,11 @@ void main(){
         rl.end_mode_2d()
         try:
             self.render(game,self.target)
+            if game.stage not in game.snaps and not game.tending:
+                if game.stage==0 and self.batch.roasted>=.31:
+                    game.snaps[0]=self.snapshot(False)
+                elif game.stage==3 and game.mixing and self.batch.pot.amount>.12:
+                    game.snaps[3]=self.snapshot(True)
         finally:
             rl.begin_mode_2d(game.camera)
         hot=game.stage in (0,3) and game.fire>0
@@ -803,13 +905,113 @@ void main(){
             x,y=game.orbit.screen(0,0,90 if game.stage==0 else 146)
             field=ffi.new("float[]",[x/800,1-y/500,game.time,game.fire])
             rl.set_shader_value(self.shimmer,self.heat_loc,field,rl.SHADER_UNIFORM_VEC4)
-            dx,dy=game.orbit.screen(0,245,-78)
-            mask=ffi.new("float[]",[dx/800,1-dy/500,.22 if game.stage==0 else 1.,2. if game.stage==0 else 0.])
+            scale=.83 if game.stage==3 else 1.
+            dx,dy=game.orbit.screen(0,245*scale,-78)
+            mask=ffi.new("float[]",[dx/800,1-dy/500,.22,2.])
             rl.set_shader_value(self.shimmer,self.door_loc,mask,rl.SHADER_UNIFORM_VEC4)
             rl.begin_shader_mode(self.shimmer)
         rl.draw_texture_pro(self.target.texture,(0,0,1440,-900),(40,119,800,500),(0,0),0,rl.WHITE)
         if hot:
             rl.end_shader_mode()
+
+    @staticmethod
+    def photo_pixels(target):
+        im=rl.load_image_from_texture(target.texture)
+        try:
+            rl.image_flip_vertical(im)
+            rl.image_format(im,rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+            pixels=bytes(ffi.buffer(im.data,im.width*im.height*4))
+            return Image.frombytes("RGBA",(im.width,im.height),pixels).convert("RGB")
+        finally:
+            rl.unload_image(im)
+
+    def snapshot(self,cooking):
+        # A separate camera at the same stove. Nothing is written until the jar is saved.
+        eye=np.array([(-1 if cooking else 1)*975.,514. if cooking else 377.,-246.])
+        focus=np.array([0.,169. if cooking else 109.,157.])
+        def camera(k,offset):
+            return rl.Camera3D(tuple(eye*k+offset),tuple(focus*k+offset),(0,1,0),43,rl.CAMERA_PERSPECTIVE)
+        target=rl.load_render_texture(960,960)
+        back=rl.load_render_texture(960,960)
+        near,far=rl.rl_get_cull_distance_near(),rl.rl_get_cull_distance_far()
+        try:
+            yard.draw(self,self.game.time,back,rl.Camera3D((0,2.4,-1.65),(.63 if cooking else -.63,1.2,-4.65),(0,1,0),43,rl.CAMERA_PERSPECTIVE))
+            rl.begin_texture_mode(target)
+            rl.clear_background(rl.BLACK)
+            rl.draw_texture_rec(back.texture,(0,0,960,-960),(0,0),rl.WHITE)
+            rl.rl_set_clip_planes(.1,5500.)
+            rl.begin_mode_3d(camera(1.,0.))
+            rl.rl_disable_backface_culling()
+            try:
+                self.vec("view",[eye[0],eye[1],self.game.time,eye[2]])
+                self.recipe()
+                self.pose_for_photo(cooking)
+            finally:
+                rl.rl_enable_backface_culling()
+                rl.end_mode_3d()
+                rl.rl_set_clip_planes(near,far)
+                rl.end_texture_mode()
+            return self.photo_pixels(target)
+        finally:
+            rl.unload_render_texture(back)
+            rl.unload_render_texture(target)
+
+    def pose_for_photo(self,cooking):
+        frame=characterart.SNIP_BASE+2
+        (pos,uv,col,norm),grip=gl3d.ped_visual(100+self.hero,0,frame,0,2,True)
+        col=col.copy()
+        col[:,3]=8
+        player=gl3d.make_model(pos,uv,col,norm)
+        player.materials[0].shader=self.shader
+        gl3d.set_texture(player,self.atlas)
+        basis=rot(1,math.pi/2)*(1.21 if cooking else 1.12)/yard.SCALE
+        feet=np.array([0.,-238.,393.])
+        try:
+            self.shade(feet+[0,2,0],149,102)
+            self.draw(player,feet,basis,(0,0,0,0))
+        finally:
+            rl.rl_draw_render_batch_active()
+            rl.unload_model(player)
+        hand=feet+basis@np.mean([grip[0],grip[2]],axis=0)
+        self.model("stove",M.stove,np.zeros(3),I,(1,0,0,0))
+        self.model("door",M.door,(-73,-97,245))
+        self.shade((0,-236,0),310,285)
+        if cooking:
+            base=np.array([0.,122.,0.])
+            self.model("pan",M.pan,base)
+            self.liquid(base,1.)
+            root=base+np.array([self.game.tip[0]*133,-64,self.game.tip[1]*133])
+            length=np.linalg.norm(hand-root)+88
+            self.model("paddle",M.paddle,root,along(root,root+M.unit(hand-root)*length)*[length*1.57,1,length*1.56])
+        else:
+            for i,(x,z,a) in enumerate(ROAST):
+                p=self.batch.peppers[i]
+                if p.off and self.game.stage==0:
+                    continue
+                self.vec("skin[0]",[v for patch in p.patches for v in (*patch,0.)])
+                R=rot(1,-a)@rot(0,p.side*math.pi)
+                origin=(x,32,z)
+                self.model(("pepper",i),lambda:M.pepper(p),origin,R,(p.heat[0],p.heat[1],p.phase,0))
+                self.model(("stem",i),lambda:M.stem(p),origin,R)
+            for side in (-1,1):
+                self.rod(hand,[95+side*25,58,104],5,STEEL)
+            self.rod(hand,hand+[0,19,24],12,WOOD,9)
+
+    def mosaic(self,game,portrait):
+        # Stage shortcuts in QC may have skipped one or both camera triggers.
+        for stage in (0,3):
+            if stage not in game.snaps:
+                game.snaps[stage]=self.snapshot(stage==3)
+        page=Image.new("RGB",(2048,2048),"#fff5df")
+        draw=ImageDraw.Draw(page)
+        page.paste(ImageOps.fit(portrait,(1144,1616),Image.Resampling.LANCZOS),(62,62))
+        for i,stage in enumerate((0,3)):
+            page.paste(ImageOps.fit(game.snaps[stage],(752,794),Image.Resampling.LANCZOS),(1234,62+i*822))
+        draw.text((64,1706),"Skopje 242",font=ImageFont.truetype(str(art.FONTS[0]),158),fill="#962d1d")
+        draw.text((1976,1781),"АЈВАР СЕЗОНА",anchor="ra",font=ImageFont.truetype(str(art.FONTS[1]),49),fill="#274838")
+        draw.text((1976,1872),game.design[0],anchor="ra",font=ImageFont.truetype(str(art.FONTS[2]),42),fill="#713c2e")
+        draw.rounded_rectangle((69,1974,1979,1982),4,fill="#d69347")
+        return page
 
     def still_life(self,game,target,back,blur):
         eye=np.array([0.,307.,827.])
@@ -861,15 +1063,8 @@ void main(){
         back=rl.load_render_texture(2048,2048)
         try:
             self.still_life(game,target,back,blur)
-            im=rl.load_image_from_texture(target.texture)
-            try:
-                rl.image_flip_vertical(im)
-                rl.image_format(im,rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
-                pixels=bytes(ffi.buffer(im.data,im.width*im.height*4))
-                Image.frombytes("RGBA",(im.width,im.height),pixels).convert("RGB").save(
-                    path,format="JPEG",quality=96,subsampling=0,optimize=True)
-            finally:
-                rl.unload_image(im)
+            page=self.mosaic(game,self.photo_pixels(target))
+            page.save(path,format="JPEG",quality=96,subsampling=0,optimize=True)
         finally:
             rl.unload_shader(blur)
             rl.unload_render_texture(back)

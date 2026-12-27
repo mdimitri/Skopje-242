@@ -70,7 +70,7 @@ vec3 seasoning(vec3 base,vec2 p){
 }
 void main(){
     int m=int(tint.a*255.+.5);
-    vec3 eye=view.w>1.?normalize(vec3(view.xy,view.w)-P):vec3(0,view.x,view.y);
+    vec3 eye=abs(view.w)>1.?normalize(vec3(view.xy,view.w)-P):vec3(0,view.x,view.y);
     vec3 n=normalize(N);
     if(dot(n,eye)<0.)n=-n;
     vec3 key=normalize(vec3(-.57,.82,.16));
@@ -296,6 +296,16 @@ void main(){
     }else if(m==13){
         c=texture(texture0,uv).rgb;
         finalColor=vec4(c,1.);return;
+    }else if(m==33){
+        vec2 st=vec2(uv.x+fx.y,uv.y);
+        float fibre=noise(st*vec2(9.,6.))+.38*noise(st*28.);
+        float film=fx.x*(.68+.46*noise(st*vec2(2.,11.))+.56*fx.z);
+        float layer=film+.48*fibre-.39-.66*abs(uv.y-.64)-.15*(1.-fx.w);
+        if(layer<0.)discard;
+        c=mix(vec3(.99,.50,.056),vec3(.69,.083,.01),smoothstep(.0,.27,layer));
+        c*=.64+.48*fibre;
+        n=normalize(n+vec3(dFdx(fibre),0.,dFdy(fibre))*.55);
+        shine=.61;
     }else if(m==32){
         // Dark enamel with a hand-painted rose garland between two ivory pinstripes.
         if(length(q.xz)>187.+.16*q.y && q.y< -6.){
@@ -341,7 +351,7 @@ void main(){
     if(m==12)color=c*(.48+.44*light);
     if(m==7)color=mix(color,c,.48);
     if(m==11)color=c;
-    if(view.w>=0. && m!=7 && m!=8 && m!=10 && m!=11){
+    if(view.w!=-1. && m!=7 && m!=8 && m!=10 && m!=11){
         vec3 point=P*.0027+vec3(0.,.6588,-1.65);
         color=c*daylight(point,n,key)+shine*(spec*.81+.29*rim);
     }
@@ -359,8 +369,8 @@ void main(){
         if(m==1||m==30){
             vec2 v=P.xz;
             float contact=length(v/vec2(144.,146.));
-            float cast=length((v-vec2(105.,-20.))/vec2(235.,157.));
-            color*=.57+.43*smoothstep(.78,1.27,cast);
+            float shadowRadius=length((v-vec2(105.,-20.))/vec2(235.,157.));
+            color*=.57+.43*smoothstep(.78,1.27,shadowRadius);
             color*=.58+.42*smoothstep(.92,1.1,contact);
         }
     }

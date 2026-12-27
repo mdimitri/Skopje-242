@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pyray as rl
 from PIL import Image
 import font
+import maplegend
 from sandboxes.runtime import manager
 from sandboxes.activities.ajvar import art, scene
 
@@ -16,6 +17,13 @@ def render():
     rl.init_window(960,540,"Ajvar smoke test")
     rl.set_exit_key(0)
     font.load()
+    site=[("ajvar",10,20,"",None,0.)]
+    for big in (False,True):
+        with patch.object(maplegend,"_icon") as marker:
+            maplegend.draw(site,lambda x,y:(x,y),big,ajvar_open=False)
+            marker.assert_not_called()
+            maplegend.draw(site,lambda x,y:(x,y),big,ajvar_open=True)
+            marker.assert_called_once_with("ajvar",10,20,7 if big else 5)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         g = scene.Scene(None,{}, "test", 4)
@@ -106,11 +114,14 @@ def render():
                 assert p.ready
                 frame(952,542,True)
             assert g.stage==2
-            for x,y in scene.table.FEED:
+            work(*scene.table.FEED[0],True)
+            work(588,369)
+            assert 0 in g.fallen and not g.batch.fed
+            for x,y in g.feed:
                 work(x,y,True)
                 work(*scene.table.MOUTH)
             for i in range(226):
-                work(616+103*math.cos(.85*i),219+103*math.sin(.85*i),down=True)
+                work(616+205*math.cos(.85*i),220+205*math.sin(.85*i),down=True)
             frame(970,550,True)
             assert g.stage==3
             work(394,446,True)
@@ -135,6 +146,8 @@ def render():
             assert not g.tending and g.rest==0.
             frame(1110,327,down=True,dt=.075)
             assert g.batch.pot.amount>0
+            work(128,94,down=True)
+            assert g.mixing
             work(*g.orbit.screen(0,0,87),down=True)
             frame(870,242,down=True)
             assert g.mixing and g.batch.pot.tip is not None
@@ -168,9 +181,12 @@ def render():
             assert g.stage==4 and g.wiping
             frame(917,541,True)
             assert g.stage==4
-            for i,(x,y,z) in scene.table.rim_spots():
-                sx,sy=g.orbit.screen(x,z,y)
-                frame(40+sx,119+sy,down=True)
+            for lap in range(4):
+                for i,(x,y,z) in scene.table.rim_spots():
+                    sx,sy=g.orbit.screen(x,z,y)
+                    frame(40+sx,119+sy,down=True)
+                if lap==0:
+                    assert g.rim
             assert not g.rim
             frame(917,541,True)
             assert g.stage==5
@@ -194,6 +210,7 @@ def render():
             with patch.object(art,"ROOT",root):
                 frame(930,535,True)
             assert g.stage==6 and len(g.data["jars"])==1
+            assert set(g.snaps)=={0,3}
             out = list(root.rglob("*.jpg"))
             assert len(out)==1
             with Image.open(out[0]) as im:

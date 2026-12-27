@@ -41,8 +41,22 @@ class Hands:
         self.rows=np.zeros((len(rig.BONES),3,4),'f')
         self.rows[:,:,3]=-10
         self.posed={}
+        self.stain=0
 
-    def hold(self,side,target,point=False,curl=0.,size=880,twist=0.,axis=None,raised=False):
+    def stain_fingers(self,level):
+        if self.stain==level:
+            return
+        self.stain=level
+        d=self.data
+        col=d["col"].copy()
+        for bone,amount in (("index2",1.),("index1",.45),("thumb1",.65)):
+            ids=d["ba"]==rig.BONE_ID["R_"+bone]
+            strength=amount*min(.86,level*.038)
+            col[ids]=col[ids]*(1-strength)+np.array([184,50,14])*strength
+        rgba=np.ascontiguousarray(np.column_stack((col,np.full(len(col),255))),dtype=np.uint8)
+        rl.update_mesh_buffer(self.model.meshes[0],3,ffi.cast("void *",rgba.ctypes.data),rgba.nbytes,0)
+
+    def hold(self,side,target,point=False,curl=0.,size=880,twist=0.,axis=None,raised=False,jar=False):
         # The palm faces down. Use the actual index pad for contact when picking a skin.
         f=rig._basis_from_dir(np.array([-.62*side,-.36,-.73]),np.array([0.,1.,-.3]))
         if axis is None:
@@ -65,7 +79,18 @@ class Hands:
         shoulder=wrist+np.array(reach)*sc
         pose={}
         rig._pose_arm_bones(pose,side,prefix,sc,shoulder,wrist,f,finger_fx=grip)
-        if axis is not None and side<0:
+        if jar:
+            for index,(finger,lengths) in enumerate((("index",(.036,.025)),("middle",(.040,.028)),("ring",(.037,.025)),("pinky",(.031,.020)))):
+                name=prefix+finger
+                pt=pose[name+"0"][1]
+                joint=f
+                flex=max(.02,min(1.,curl*1.24-.07*index))
+                for j,angle in enumerate((55.,60.,34.)):
+                    joint=joint@rig._rot_x(6+flex*angle)
+                    pose[name+str(j)]=joint,pt
+                    if j<2:
+                        pt=pt+joint[:,1]*lengths[j]*sc
+        elif axis is not None and side<0:
             # The driving pose leaves these two fingers open. Wrap them round the handle too.
             for finger,lengths in (("index",(.036,.025)),("middle",(.040,.028))):
                 name=prefix+finger

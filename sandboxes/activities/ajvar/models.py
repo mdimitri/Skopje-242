@@ -190,12 +190,13 @@ def loaf(bites=0):
         px,pz=x*radius*181,z*radius*119
         face=np.full_like(t,float(crumb))
         if bites:
-            # Three overlapping arcs with little tooth scallops. Keep the exposed crumb vertical.
-            dz=(pz+39+7*bites)%78-39
-            edge=191-71*bites-.82*np.sqrt(42**2-dz**2)+3*np.sin(.39*pz)+1.4*np.sin(.61*y)
+            # Big alternating bites from the near crust toward the far edge.
+            dx=(px+49+27*bites)%98-49
+            edge=152-47*bites-.82*np.sqrt(53**2-dx**2)+4*np.sin(.31*px)+1.4*np.sin(.61*y)
+            edge+=10*np.sin(.021*px+bites*2.7)
             if not crumb:
-                face[px>edge]=2.
-            px=np.minimum(px,edge)
+                face[pz>edge]=2.
+            pz=np.minimum(pz,edge)
         m.surface(np.stack((px,y,pz),-1),
                   (211,169,116) if crumb else (145,69,26),12,uv=np.stack((t,face),-1))
     return m

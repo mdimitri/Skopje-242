@@ -6,7 +6,7 @@ import pyray as rl
 HOSP_WORDS = ("болниц", "hospital", "клинич", "клиничл")
 # kind -> (legend label, fill colour, outline colour)
 KINDS = {"hospital": ("Болница", (230, 40, 40), (180, 20, 20)),
-         "ajvar": ("Ајвар", (206, 68, 23), (113, 44, 18)),
+         "ajvar": ("Ајвар 8–20 ч.", (206, 68, 23), (113, 44, 18)),
          "police": ("Полиција", (30, 60, 200), (20, 40, 140)),
          "army": ("Касарна", (90, 120, 40), (60, 85, 25)),
          "station": ("Станица", (150, 40, 40), (110, 30, 30)),
@@ -68,12 +68,21 @@ def _circle_pts(x, y, r, to):
 def _icon(kind, qx, qy, s):
     """Small badge: white disc, coloured ring, glyph."""
     _l, f, o = KINDS[kind]
+    if kind == "ajvar":
+        r = s + 2
+        rl.draw_circle_v((qx, qy), r + 1, (77, 29, 22, 255))
+        rl.draw_circle_v((qx, qy), r, (255, 246, 209, 255))
+        for i in range(7):
+            t = i / 6
+            p = (qx + r*(.24 - .85*t*t), qy + r*(1.02*t - .32))
+            rl.draw_circle_v(p, r*(.45 - .34*t), (220, 37, 22, 255))
+        rl.draw_line_ex((qx+.24*r, qy-.49*r), (qx+.53*r, qy-.87*r), .29*r, (24, 114, 51, 255))
+        rl.draw_circle_v((qx+.06*r, qy-.29*r), .12*r, (255, 183, 118, 255))
+        return
     rl.draw_circle(int(qx), int(qy), s + 1.5, rl.WHITE)
     rl.draw_circle(int(qx), int(qy), s, _col(f, 255))
     w = max(2.0, s * 0.3)
-    if kind == "ajvar":
-        rl.draw_ellipse(int(qx), int(qy), s*.37, s*.6, rl.WHITE)
-    elif kind == "wash":
+    if kind == "wash":
         rl.draw_poly(rl.Vector2(qx, qy), 3, s * .78, 90, rl.WHITE)
     elif kind == "hospital":
         rl.draw_rectangle(int(qx - s * .6), int(qy - w / 2), int(s * 1.2), int(w), rl.WHITE)
@@ -98,7 +107,7 @@ def _reach(site):
     return r
 
 
-def draw(sites, to, big, ok=lambda q: True, near=None):
+def draw(sites, to, big, ok=lambda q: True, near=None, ajvar_open=True):
     """Areas first (fill + outline), then icons. `to` maps world -> screen; big=False is the minimap (outlines only, clipped by ok).
     near(x, y, r): optional world-space test that skips sites whose circle of radius r is entirely off the view."""
     if near is not None:
@@ -116,6 +125,8 @@ def draw(sites, to, big, ok=lambda q: True, near=None):
         _outline(pts, _col(o, 230), 2.0 if big else 1.5, ok)
     s = 7 if big else 5
     for kind, x, y, _n, ring, r in sites:
+        if kind == "ajvar" and not ajvar_open:
+            continue
         q = to(x, y)
         if ok(q):
             _icon(kind, q[0], q[1], s)
