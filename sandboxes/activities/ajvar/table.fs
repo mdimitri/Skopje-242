@@ -48,13 +48,14 @@ vec3 floral(vec3 enamel,vec3 p){
 vec3 seasoning(vec3 base,vec2 p){
     base*=mix(vec3(1.),vec3(.40,.48,.34),recipe.z*.01);
     base+=recipe.z*.00036*vec3(.32,.54,.08);
-    vec2 st=p*.076;
+    vec2 st=p*.068+.37*vec2(noise(p*.049),noise(p.yx*.038+11.));
+    st.x+=hash(vec2(floor(st.y),1.));
     vec2 cell=floor(st);
-    vec2 d=fract(st)-.5;
+    vec2 d=fract(st)-.5-.37*(vec2(hash(cell+17.),hash(cell+56.))-.5);
     float h=hash(cell+7.);
     float a=6.28*hash(cell+83.);
-    d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;
-    if(h<recipe.x*.017){
+    d=mat2(cos(a),-sin(a),sin(a),cos(a))*d*(.89+.48*hash(cell+37.));
+    if(h<recipe.x*.014){
         d.y+=.07*sin(8.*d.x);
         float flake=length(d*vec2(2.4,5.6))+.43*noise(p*.53);
         base=mix(base,vec3(.092,.028,.016),1.-smoothstep(.97,1.18,flake));
