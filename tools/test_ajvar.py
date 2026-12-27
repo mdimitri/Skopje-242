@@ -68,7 +68,7 @@ class Stove(unittest.TestCase):
 
     def test_reactions(self):
         from sandboxes.activities.ajvar import yard
-        game = SimpleNamespace(time=8.,stage=1,spoken=0.,who="Студент",batch=batch.Batch.fixture(5,1))
+        game = SimpleNamespace(time=8.,stage=1,spoken=0.,who="Баба",batch=batch.Batch.fixture(5,1))
         aunt = yard.Watcher("Тетка",1)
         for stage in range(1,7):
             game.stage=stage
@@ -105,13 +105,13 @@ class Stove(unittest.TestCase):
         for hz in (30,60,144):
             b = batch.Batch(10)
             p = b.peppers[0]
-            for i in range(110*hz):
-                if i == 55*hz:
+            for i in range(330*hz):
+                if i == 165*hz:
                     self.assertFalse(b.take(0))
                     p.side = 1
                 b.roast(1/hz,2)
             for heat in p.heat:
-                self.assertAlmostEqual(heat,55*b.rates[0])
+                self.assertAlmostEqual(heat,165*b.rates[0])
             self.assertTrue(b.take(0))
             before = list(p.heat)
             b.roast(10,2)
@@ -159,6 +159,8 @@ class Stove(unittest.TestCase):
             self.assertEqual(b.turns,0)
             b.fed = 1
             b.sweep(math.tau)
+            self.assertAlmostEqual(b.turns,1/6)
+            b.sweep(math.tau*5)
             self.assertEqual(b.turns,1)
 
     def test_heat(self):
@@ -166,6 +168,7 @@ class Stove(unittest.TestCase):
             b = batch.Batch(10)
             b.pot.add(-.45,0,.45)
             self.assertGreater(b.pot.oil[28,14],b.pot.oil[28,40])
+            drops=b.pot.drops.copy()
             for i in range(90*hz):
                 if b.temp<62 and b.fuel<=.1:
                     b.fuel += 13.5
@@ -173,6 +176,7 @@ class Stove(unittest.TestCase):
                 b.cook(1/hz,(.72*math.cos(t),.72*math.sin(t)))
                 if b.cooked==1:
                     break
+            self.assertTrue((drops!=b.pot.drops).any())
             self.assertGreater(i,42*hz)
             self.assertEqual((b.cooked,b.ruined),(1,""))
             self.assertGreaterEqual(b.pot.uniformity,.78)
@@ -181,17 +185,43 @@ class Stove(unittest.TestCase):
             b.fuel = 30
             for _ in range(650):
                 b.cook(.05,None,oil)
+            if oil is None:
+                self.assertFalse(b.ruined)
+                self.assertEqual(b.brown,100)
+                continue
             self.assertTrue(b.ruined)
             before = vars(b).copy()
             b.cook(.5)
             self.assertEqual(vars(b),before)
+
+    def test_partial_batch(self):
+        b=batch.Batch.fixture(5,1)
+        for p in b.peppers:
+            p.patches=[(.5,0,.5),(.5,0,.5)]
+            p.core=True
+            self.assertFalse(p.ready)
+            p.removed.add(0)
+            self.assertEqual(p.clean,.5)
+            self.assertTrue(p.ready)
+            p.heat=[1.6,1.6]
+            b.advance_pepper()
+        self.assertEqual((b.flakes,b.brown),(50,100))
+        self.assertGreater(b.pits,0)
+        self.assertFalse(b.ruined)
+        self.assertLess(b.quality,50)
+        data={}
+        jar=shelf.seal(data,["Тура","Леб",0,0],b.quality,5,0,"test")
+        jar.update(flakes=b.flakes,pits=b.pits,brown=b.brown)
+        saved=shelf.snapshot(data)
+        self.assertEqual(saved,data)
+        self.assertIn("загорел",shelf.use(saved,jar["id"],"eat",None,"test"))
 
     def test_ladle(self):
         for duration in (.12,1.8):
             b = batch.Batch.fixture(5,4)
             for i in range(240):
                 f = max(0.,min(1.,(i/60-1)/duration))
-                b.transfer(1/60,(232+386*f,204+39*f),i<184,i/60)
+                b.transfer(1/60,(-207+371*f,57+199*f),i<184,i/60)
             self.assertAlmostEqual(b.fill+b.spill+b.pot.liquid+b.ladle,1.65)
             if duration<1:
                 self.assertGreater(b.spill,.03)

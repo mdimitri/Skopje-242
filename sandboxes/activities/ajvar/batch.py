@@ -7,7 +7,12 @@ from scipy.ndimage import map_coordinates, gaussian_filter
 
 STAGES = ("Печење", "Лупење", "Мелење", "Пржење", "Полнење", "Етикета", "Остава")
 COUNT = 5
+TURNS = 6
+BITES = 5
+POT = (-207.,57.)
+JAR = (164.,256.)
 TARGET = .80
+PEEL = .50
 COOK_TIME = 42.
 
 
@@ -50,7 +55,7 @@ class Pepper:
 
     @property
     def ready(self):
-        return self.clean >= .9 and self.core and len(self.picked)==len(self.seeds)
+        return self.clean >= PEEL and self.core
 
 
 N = 56
@@ -70,11 +75,18 @@ class Pot:
         self.uniformity = 0.
         self.amount = 0.
         self.liquid = 1.65
+        self.drops = np.empty((0,2))
 
     def add(self, x, z, amount):
         spot = np.exp(-((X-R-x*R)**2+(Z-R-z*R)**2)/15.) * INSIDE
         self.oil += amount * INSIDE.sum()*spot/spot.sum()
+        before = int(self.amount*95)
         self.amount += amount
+        for i in range(before,int(self.amount*95)):
+            a = i*2.4
+            r = .035+.18*((i*.618)%1)
+            spot = np.array([x+r*math.cos(a),z+r*math.sin(a)])
+            self.drops = np.vstack((self.drops,spot/max(1.,np.linalg.norm(spot)/.94)))
 
     def move(self, dt, point, thickness=0.):
         if not dt:
@@ -95,6 +107,12 @@ class Pot:
             coords = (Z-self.speed[0]*dt,X-self.speed[1]*dt)
             self.level = map_coordinates(self.level,coords,order=1,mode="nearest")
             if self.amount:
+                if len(self.drops):
+                    # Float oil beads in the same velocity field as the surface.
+                    samples = R*(1+self.drops[:,::-1].T)
+                    for axis in (0,1):
+                        self.drops[:,axis] += dt/R*map_coordinates(self.speed[1-axis],samples,order=1)
+                    self.drops /= np.maximum(1.,np.linalg.norm(self.drops,axis=1)[:,None]/.96)
                 # Normalize the kernel against the wetted area. The rim cannot suck in dry cells.
                 def advect(field):
                     moved = map_coordinates(field,coords,order=1,mode="nearest")
@@ -115,7 +133,7 @@ class Batch:
     def __init__(self, seed):
         self.seed = seed
         rng = random.Random(seed)
-        self.rates = [rng.uniform(.075,.115)/5 for _ in range(COUNT)]
+        self.rates = [rng.uniform(.075,.115)/15 for _ in range(COUNT)]
         self.peppers = [Pepper(rng,i) for i in range(COUNT)]
         self.pepper = 0
         self.fed = 0
@@ -126,7 +144,8 @@ class Batch:
         self.pot = Pot()
         self.ladle = self.tilt = self.wave = self.jar_wave = 0.
         self.velocity = np.zeros(2)
-        self.centre = np.array([236.,210.])
+        self.centre = np.array(POT)
+        self.pouring = False
         self.prev = np.zeros(2)
         self.drips = []
 
@@ -151,7 +170,9 @@ class Batch:
         return False
 
     def sweep(self, radians):
-        self.turns = min(self.fed, self.turns + abs(radians) / math.tau)
+        self.turns = min(self.fed, self.turns + abs(radians) / (math.tau*TURNS))
+        if self.fed-self.turns<1e-8:
+            self.turns = self.fed
 
     @property
     def consistency(self):
@@ -167,10 +188,8 @@ class Batch:
         self.temp = max(20., self.temp + (min(1., self.fuel/3) * 7 - 2.4) * dt/3)
         self.fuel = max(0., self.fuel - dt)
         if self.temp > 88 or (self.temp > 60 and self.stir == 0):
-            self.burn += dt * (2 if self.temp > 88 else 1)/3
-        if self.burn >= 5:
-            self.ruined = "Загорен ајвар"
-        elif self.consistency > .82:
+            self.burn = min(5.,self.burn+dt*(2 if self.temp>88 else 1)/3)
+        if self.consistency > .82:
             self.ruined = "Премногу масло"
         elif self.stir and 58 <= self.temp <= 82 and self.pot.uniformity>=.78:
             if self.consistency > .73:
@@ -179,24 +198,40 @@ class Batch:
             elif self.consistency >= .39:
                 self.cooked = min(1., self.cooked + dt/COOK_TIME)
 
+    @property
+    def in_pot(self):
+        return math.dist(self.centre,POT)<138
+
+    @property
+    def on_jar(self):
+        return math.dist(self.centre,JAR)<60
+
     def transfer(self, dt, target, holding, t):
-        """A spring-damped wrist and free surface. Impulse or excessive speed loses food."""
+        """Track the wrist in world XZ. A released ladle finishes pouring at the indicated point."""
         if dt <= 0:
             return
-        x,y = target
-        target = np.array([x+6*math.sin(5.1*t), y+5*math.sin(6.7*t)])
-        self.velocity += (target-self.centre)*min(1.,dt*16)*11
-        self.velocity *= math.exp(-dt*13)
-        self.centre += self.velocity*dt
+        self.pouring = bool(self.ladle and (self.pouring or not holding))
+        if self.pouring:
+            self.velocity[:] = 0
+            self.prev[:] = 0
+            holding = False
+        else:
+            x,z = target
+            target = np.array([x+5*math.sin(5.1*t), z+4*math.sin(6.7*t)])
+            if self.ladle and math.dist(target,JAR)<68:
+                target = .38*target+.62*np.array(JAR)
+            follow = 1.-math.exp(-dt*13)
+            self.velocity += ((target-self.centre)*10-self.velocity)*follow
+            self.centre += self.velocity*dt
         accel = (self.velocity[0]-self.prev[0])/dt
         self.prev = self.velocity.copy()
         self.wave += (-55*self.tilt-7*self.wave-accel*.003)*dt
         self.tilt = max(-1.,min(1.,self.tilt+self.wave*dt))
-        x,y = self.centre
-        in_pot = math.hypot(x-232,(y-204)/.76)<138
-        on_jar = math.hypot(x-618,(y-243)/.76)<61
+        x,z = self.centre
+        in_pot = self.in_pot
+        on_jar = self.on_jar
         self.jar_wave *= math.exp(-dt*4)
-        self.pot.move(dt,((x-232)/156,(y-204)/118) if in_pot else None)
+        self.pot.move(dt,((x-POT[0])/149,(z-POT[1])/149) if in_pot else None)
         if holding and in_pot:
             take = min(.29-self.ladle,dt*.41,self.pot.liquid)
             self.ladle += take
@@ -214,18 +249,29 @@ class Batch:
                     self.pot.liquid += lost
                 else:
                     self.spill += lost
-                    self.drips.append((x,y,t,lost))
+                    self.drips.append((x,z,t,lost))
+        if not self.ladle:
+            self.pouring = False
         if self.fill+self.ladle+self.pot.liquid < .90:
             self.ruined = "Премногу истури"
 
     @property
     def flakes(self):
-        return sum(len(p.patches)-len(p.removed) for p in self.peppers)
+        return round(100*sum(1-p.clean for p in self.peppers)/COUNT)
+
+    @property
+    def pits(self):
+        return sum(len(p.seeds)-len(p.picked) for p in self.peppers)
+
+    @property
+    def brown(self):
+        excess=sum(min(1.,max(0.,(h-1.04)/.44)) for p in self.peppers for h in p.heat)
+        return min(100,round(100*excess/(2*COUNT)+20*self.burn))
 
     @property
     def quality(self):
         error = sum(min(1., max(0., abs(h-.92)-.12)) for p in self.peppers for h in p.heat)
-        return max(1, round(100 - 6*error - self.flakes - 4*self.burn - 40*self.spill
+        return max(1, round(100 - 6*error - self.flakes - self.pits - 4*self.burn - 40*self.spill
                             - 35*abs(self.consistency-.56) - 100*abs(self.fill-.95)))
 
     @classmethod

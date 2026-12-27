@@ -3,7 +3,7 @@ in vec3 N,P,q;
 in vec2 uv;
 in vec4 tint;
 uniform sampler2D texture0;
-uniform vec4 fx,view;
+uniform vec4 fx,view,recipe;
 uniform vec4 skin[20];
 out vec4 finalColor;
 float hash(vec2 p){
@@ -43,6 +43,29 @@ vec3 floral(vec3 enamel,vec3 p){
     if(length(rose)<.059)paint=vec3(.98,.64,.12);
     if(abs(st.y+.419)<.016)paint=vec3(.1,.24,.46);
     return paint;
+}
+// Skin, seeds and browning follow the batch onto the bread and into saved jars.
+vec3 seasoning(vec3 base,vec2 p){
+    base*=mix(vec3(1.),vec3(.40,.48,.34),recipe.z*.01);
+    base+=recipe.z*.00036*vec3(.32,.54,.08);
+    vec2 st=p*.076;
+    vec2 cell=floor(st);
+    vec2 d=fract(st)-.5;
+    float h=hash(cell+7.);
+    float a=6.28*hash(cell+83.);
+    d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;
+    if(h<recipe.x*.017){
+        d.y+=.07*sin(8.*d.x);
+        float flake=length(d*vec2(2.4,5.6))+.43*noise(p*.53);
+        base=mix(base,vec3(.092,.028,.016),1.-smoothstep(.97,1.18,flake));
+    }
+    if(hash(cell+32.)<recipe.y*.009){
+        vec2 seed=(d-vec2(.07,-.04))*vec2(4.7,6.6);
+        float r=length(seed);
+        vec3 gold=mix(vec3(1.,.86,.51),vec3(.67,.36,.065),smoothstep(.48,1.,r));
+        base=mix(base,gold,1.-smoothstep(.86,1.12,r));
+    }
+    return base;
 }
 void main(){
     int m=int(tint.a*255.+.5);
@@ -177,6 +200,7 @@ void main(){
         c=mix(c,vec3(.86,.119,.024),smoothstep(.38,1.04,h));
         c=mix(c,vec3(.052,.026,.037)+vec3(.058,.024,.016)*g,scorch);
         c=mix(c,vec3(.94,.24,.055)*(.85+.16*f+.052*split),peel);
+        c*=mix(vec3(1.),vec3(.47,.51,.36),smoothstep(1.04,1.48,h));
         if(fx.w>1.5 && fx.w!=3. && peel<.5)c=mix(c,vec3(1.,.72,.09),.55);
         if(removed<-.5)c+=vec3(.3,.18,.04);
         float wrinkle=sin(121.*t+15.*a+9.*f+4.*sin(18.*a+15.*t));
@@ -207,18 +231,18 @@ void main(){
         c=mix(vec3(.36,.028,.012),vec3(.99,.23,.038),pulp*.77);
         c+=vec3(.35,.25,.07)*smoothstep(.82,.93,noise(st*1.7));
         if(m==5){
-            float oil=smoothstep(.27,.96,field.r);
+            float oil=smoothstep(.38,.93,field.r);
             c=mix(c,vec3(1.,.71,.105),oil*.85);
             vec2 g=vec2(dFdx(field.g),dFdy(field.g));
             n=normalize(n+vec3(-g.x*5.,0.,-g.y*5.));
-            c*=1.-fx.y*.51;
             c*=.53+.47*smoothstep(.15,.5,field.g);
             c+=vec3(.18,.09,.04)*smoothstep(.52,.77,field.g);
             vec2 w=fract(st*.58)-.5;
             float bubble=max(0.,sin(view.z*3.+hash(floor(st*.58))*32.))*.19*fx.z;
             if(length(w)<bubble)c*=.68+.72*abs(w.x)/bubble;
         }
-        if(hash(floor(st*1.8))<.003*fx.w)c*=.16;
+        vec2 food=m==5?uv*354.+(field.ba-.5)*17.:P.xz+P.yy*vec2(.47,.75);
+        c=seasoning(c,food);
         n=normalize(n+vec3(.12*sin(pulp*10.),0.,.16*cos(pulp*12.)));
         shine=.23;
     }else if(m==7){
@@ -256,14 +280,14 @@ void main(){
             c=mix(vec3(.26,.09,.032),vec3(.72,.37,.11),.65*fibre);
             c*=.62+.42*bell(uv.x-.52,.4);
         }
-        if(uv.y>.5){
+        if(uv.y>.5 && uv.y<1.5){
             vec2 coords=q.xz/vec2(360.,240.)+.5;
             float amount=texture(texture0,coords).r;
             float edge=smoothstep(.15,.55,amount-.38*noise(st*.24));
             float pulp=noise(q.xz*.168)+.5*noise(q.xz*.52)+.22*hash(floor(q.xz));
             float ridges=sin(.77*q.z+4.*noise(q.xz*.034));
             vec3 ajvar=mix(vec3(.44,.037,.017),vec3(.98,.28,.05),pulp*.75+.06*ridges);
-            if(hash(floor(q.xz*.57))<.003*fx.w)ajvar*=.15;
+            ajvar=seasoning(ajvar,q.xz);
             c=mix(c,ajvar,edge);
             n=normalize(n+edge*vec3(.17*sin(15.*pulp),0.,.16*cos(12.*pulp)));
         }
@@ -271,6 +295,17 @@ void main(){
     }else if(m==13){
         c=texture(texture0,uv).rgb;
         finalColor=vec4(c,1.);return;
+    }else if(m==32){
+        // Dark enamel with a hand-painted rose garland between two ivory pinstripes.
+        if(length(q.xz)>187.+.16*q.y && q.y< -6.){
+            vec3 paint=floral(c,vec3(q.x,q.y+15.,q.z));
+            if(any(notEqual(c,paint)))c=paint*1.23+vec3(.12,.10,.045);
+            float band=abs(q.y+57.);
+            if(abs(band-37.)<1.6 || abs(band-42.)<.85)c=vec3(.99,.83,.56);
+            if(abs(band-32.)<1.6 && cos(atan(q.x,q.z)*84.)>.44)c=vec3(.99,.49,.21);
+        }
+        c*=.93+.09*speck;
+        shine=.45;
     }else if(m==14){
         c*=.84+.16*noise(b*.02);
         c+=.17*bell(dot(n,eye)-.49,.18);

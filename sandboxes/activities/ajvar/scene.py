@@ -4,7 +4,7 @@ import pyray as rl
 import font
 
 from sandboxes.runtime.manager import box, text, INK, MILK, GOLD, PAPER, RED, GREEN
-from .batch import Batch, Spread, COUNT, STAGES, TARGET
+from .batch import Batch, Spread, COUNT, STAGES, TARGET, PEEL, TURNS, BITES, JAR
 from . import art, shelf, table, yard
 from .sounds import Sounds
 
@@ -59,17 +59,19 @@ class Scene:
         self.stage = stage
         self.batch = Batch.fixture(seed,stage)
         self.orbit = table.Orbit()
+        if stage==4:
+            self.orbit.move(13,0)
         self.watchers=(yard.Watcher("Баба",-1),yard.Watcher("Тетка",1))
         self.design = ["Домашен ајвар", "Од нашето маало", (seed*7)%(16*len(art.THEMES)), 0, 0]
         self.tip = (.15,.45)
         self.oilspot = (-.43,-.37)
         self.tap = self.wood = self.kick = self.bite = -1.
         self.door = self.swing = 0
-        self.tending=stage==3
+        self.tending=stage in (0,3)
         self.fired=False
         self.embers=0.
         self.match=-1.
-        self.rest=float(self.tending)
+        self.rest=float(stage==3)
         self.spin = 0.
         self.hot = -1
         self.drop = self.hover = None
@@ -79,14 +81,17 @@ class Scene:
         self.wiping=False
         self.rim=set(range(24))
         self.spread = Spread()
-        self.guest = 0.
+        self.carrying = self.mixing = False
+        self.bites = 0
+        self.saved = None
+        self.crackle = 0.
         self.quip = 0
         self.focus = self.lift = -1
         self.last = self.drag = None
         self.rotation = self.elapsed = self.tilt = self.spin_jar = 0.
         self.grab=None
         self.confirm = self.guide = False
-        self.say("Баба","Не ги оставај на една страна. Јас те гледам!")
+        self.say("Баба","Отвори ја вратничката на ќумбето. Ќе запалиме оган!")
         self.started = stage > 0
         if stage:
             self.say("Баба","Ајде, покажи што знаеш!")
@@ -113,6 +118,8 @@ class Scene:
         self.tilt=self.spin_jar=0.
         self.grab=None
         self.orbit = table.Orbit()
+        if stage==4:
+            self.orbit.move(13,0)
         self.guide = self.eating = False
         self.bite = -1.
         self.last = self.drag = None
@@ -124,9 +131,12 @@ class Scene:
         folder = art.ROOT/"ajvari"/("qc" if self.qc else "user")
         rl.end_mode_2d()
         try:
-            self.kitchen.export(self,folder/(jar["id"]+".png"))
+            path=folder/(jar["id"]+".jpg")
+            self.kitchen.export(self,path)
+            self.saved=(path,self.time)
             return True
         except OSError:
+            self.saved=None
             return False
         finally:
             rl.begin_mode_2d(self.camera)
@@ -148,7 +158,7 @@ class Scene:
             if self.album:
                 self.album=False
             elif self.eating:
-                if self.bite<0:
+                if self.bite<0 and not self.bites:
                     self.eating=False
             elif self.focus >= 0:
                 self.focus = -1
@@ -213,32 +223,35 @@ class Scene:
         self.cursor = table.local(7 if self.eating else step,max(5,min(795,u.x-X)),max(5,min(495,u.y-Y)))
         if self.time-self.spoken > 13 and not self.album:
             quips = [
-                ("Студент","Само една тегла за во Гоце. За цел семестар!"),
                 ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
-                ("Баба","Не е ова петка за до Рекорд. Полека!"),
-                ("Студент","Ќе ти ја вратам теглата. Имам уште две од лани!")]
+                ("Баба","Не е ова петка за до Рекорд. Полека!")]
             self.say(*quips[self.quip%len(quips)])
             self.quip += 1
         age=self.time-self.spoken
-        on_site=self.who in ("Баба","Тетка")
-        self.guest=max(0.,min(1.,age*5,(3.7-age)*5)) if not (on_site or self.album) else 0.
-        if self.started and u.hit(X,Y,800,500):
-            edge=u.x-X if self.who in ("Баба","Студент") else X+800-u.x
-            self.guest*=max(0.,min(1.,(edge-140)/54))
         if step in (1,2,3):
             self.embers=90. if b.fuel>0 else max(0.,self.embers-dt)
         flame=step in (0,3) and self.fire>0
         self.sounds.update(flame and not b.ruined and dt>0, (self.who,self.msg) if age<3.7 and dt>0 and not self.album else None)
         for watcher in self.watchers:
             watcher.update(dt,self)
-        if step==0:
+        if step==0 and not self.tending:
             self.orbit.move(dt*26*(rl.is_key_down(rl.KEY_W)-rl.is_key_down(rl.KEY_S)),
                             dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)))
             if key(rl.KEY_R):
                 self.orbit=table.Orbit()
+        if step==4 and not (self.wiping or b.ruined):
+            self.held=u.down and not b.pouring
+            before,lost=b.fill,b.spill
+            sx,sy=table.screen(4,*self.cursor)
+            sx,sy=max(78,min(724,sx)),max(167,min(430,sy))
+            height=table.landing_height(sx,b)
+            target=self.orbit.plane(sx,sy,height)
+            b.transfer(dt,target,u.down,self.time)
+            if b.spill>lost:
+                self.watchers[0].react("facepalm",self.time)
+            elif before==0<b.fill or before<.90<=b.fill:
+                self.watchers[1].react("clap",self.time)
         self.kitchen.draw_frame(self)
-        if self.guest and not (self.started and u.hit(X,Y,800,121)):
-            self.bubble()
         if b.ruined:
             box(137,292,606,156,DARK)
             text(b.ruined,440,312,34,GOLD,True,570,True)
@@ -250,7 +263,7 @@ class Scene:
             handler = (self.roast,self.peel,self.grind,self.cook,self.pour,self.editor,self.pantry)[step]
             if handler(u,dt) is False:
                 return False
-        speaking=on_site and age<3.7
+        speaking=self.time-self.spoken<3.7
         box(40,638,800,54,PAPER if speaking else INK)
         if speaking:
             box(40,638,109,54,RED)
@@ -260,6 +273,10 @@ class Scene:
         text(self.msg,163,653,19,INK if speaking else PAPER,speaking,655)
         text("Esc   Назад",1120,655,17,PAPER,True)
         text("QC    F1–F8" if self.qc else "Домашна зимница",870,655,17,GOLD,True,228)
+        if self.saved and step==6 and not self.eating and self.time-self.saved[1]<8:
+            box(56,135,768,63,DARK)
+            text("Зачувана фотографија   •   JPEG",71,142,17,GOLD,True)
+            text(str(self.saved[0]),71,167,16,MILK,False,737)
         if self.debug:
             text(f"F9   ×{self.speed:g}     F10   Повтори",865,690,14,GOLD)
             box(40,119,800,36,DARK)
@@ -267,20 +284,6 @@ class Scene:
                  f"{self.elapsed:.1f} s    {b.temp:.1f} °C    {b.consistency:.3f}    Q {b.quality}",
                  55,127,17,GOLD,True,765)
         return True
-
-    def bubble(self):
-        left=self.who in ("Баба","Студент")
-        x=53 if left else 500
-        y=int(151-12*self.guest)
-        box(x+3,y+5,328,93,DARK)
-        box(x,y,328,93,PAPER)
-        a=x+50 if left else x+278
-        rl.draw_triangle((a-17,y+88),(a,y+110),(a+15,y+88),PAPER)
-        box(x+10,y-14,135,32,RED)
-        text(self.who.upper(),x+19,y-10,19,MILK,True)
-        rows=font.wrap(self.msg,18,299,True)
-        for j,row in enumerate(rows[:3]):
-            text(row,x+14,y+20+j*22,18,INK,True,300)
 
     @property
     def fire(self):
@@ -296,16 +299,29 @@ class Scene:
         base=table.POT_Y-122 if cooking else 0
         door=self.orbit.screen(0,245*scale,base-97*scale)
         logs=self.orbit.screen(-365,95,-185)
-        target=logs if self.door==1 else door
-        hit=math.dist(self.cursor,target)<82
+        target=logs if self.door==1 and not self.carrying else door
         if self.door==3:
-            hit|=math.dist(self.cursor,self.orbit.screen(-150*scale,316*scale,base-97*scale))<78
+            target=self.orbit.screen(-133*scale,288*scale,base-97*scale)
+        hit=u.hit(X,Y,800,500) and math.dist(self.cursor,target)<(94 if target==logs else 75)
         ready=self.time-max(self.wood,self.kick,self.match)>.68 and (not self.door or self.swing>=1.)
-        label=("Отвори","Стави дрво","Запали","Со нога")[self.door]
-        if u.button(895,300 if cooking else 422,151 if cooking else 318,47,label,RED,ready) or (ready and hit and u.click):
+        if ready and (self.tending or not self.batch.fuel or hit):
+            label=("Отвори","Стави внатре" if self.carrying else "Земи дрво","Запали","Затвори со нога")[self.door]
+            x,y=X+target[0],Y+target[1]
+            colour=GOLD if hit else MILK
+            rl.draw_ring((x,y),33,36+2*math.sin(5*self.time),0,360,48,colour)
+            xx,yy=max(X+80,min(X+720,x)),y-53 if y>Y+449 else y+50
+            box(xx-78,yy-15,156,30,DARK)
+            text(label,xx,yy-11,16,colour,True,150,True)
+        if ready and hit and u.click:
             if self.door==0:
+                if not self.started:
+                    self.started=True
+                    self.elapsed=0.
                 self.door=1
+            elif self.door==1 and not self.carrying:
+                self.carrying=True
             elif self.door==1:
+                self.carrying=False
                 self.wood=self.time
                 self.door=3 if self.embers or self.batch.fuel else 2
             elif self.door==2:
@@ -329,22 +345,14 @@ class Scene:
 
     def roast(self,u,dt):
         b=self.batch
-        text("W/S  Наклон    A/D  Врти    R  Врати",895,305,16,INK,True,321)
-        if not self.started:
-            paragraph("Испечи пет пиперки до 80% од двете страни. Ѕирни одоздола пред да ги тргнеш.",206)
-            text("5 пиперки   /   Без наплата",895,352,19,GREEN,True)
-            if u.button(895,421,318,57,"Отвори го ќумбето",RED) or key(rl.KEY_ENTER):
-                self.started=True
-                self.door=1
-                self.tending=True
-                self.elapsed=0.
-            if u.button(895,500,318,57,f"Остава   ({len(self.data.get('jars',[]))})"):
+        if self.tending:
+            paragraph("Кликни на вратничката. Земи дрво од купот и кликни во ќумбето. Запали го дрвото и затвори со нога.",199)
+            text("Цел   /   80% од двете страни",895,352,19,GREEN,True)
+            self.stoke(u,dt)
+            if not self.started and u.button(895,500,318,57,f"Остава   ({len(self.data.get('jars',[]))})"):
                 self.show_jar(-1)
             return
-        if self.tending:
-            paragraph("Стави цепеница во ќумбето, запали ја и затвори ја вратничката со нога. Дури тогаш почнува печењето.",199)
-            self.stoke(u,dt)
-            return
+        text("W/S  Наклон    A/D  Врти    R  Врати",895,305,16,INK,True,321)
         paragraph("Клик за вртење. Држи десен клик за проверка. Space ја трга кога двете страни се барем 80%.",199)
         i=table.pepper_pick(b,*self.orbit.plane(*self.cursor))
         if rl.is_mouse_button_down(1) and self.lift>=0:
@@ -352,6 +360,11 @@ class Scene:
         self.hot=i
         self.lift=i if rl.is_mouse_button_down(1) else -1
         b.roast(dt,self.lift)
+        if dt and self.time>=self.crackle:
+            active=sum(not p.off for p in b.peppers)
+            if active:
+                self.sounds.play("crackle",1.+.23*math.sin(self.time*7))
+                self.crackle=self.time+(.66+.35*math.sin(11*self.time))*5/active
         if i>=0:
             p=b.peppers[i]
             if u.click and self.lift<0 and not p.turn:
@@ -368,7 +381,18 @@ class Scene:
                     self.say("Баба","Уште е жива. Ѕирни и одоздола!")
             bar(338,"Одозгора",p.heat[1-p.side],TARGET,1.)
             if self.lift==i or rl.is_key_down(rl.KEY_H):
-                bar(404,"На плотната",p.heat[p.side],TARGET,1.)
+                bar(404,"Долна страна",p.heat[p.side],TARGET,1.)
+                px,pz,_=table.ROAST[i]
+                sx,sy=self.orbit.screen(px,pz,27+72*p.lift)
+                x,y=X+sx,Y+max(41,sy-54)
+                heat=p.heat[p.side]
+                colour=RED if heat>1.04 else GREEN if heat>=TARGET else GOLD
+                disc(x,y,36,DARK)
+                rl.draw_ring((x,y),28,33,0,360,52,IRON)
+                rl.draw_ring((x,y),28,33,-90,-90+360*min(1.,heat),52,colour)
+                a=self.time*3
+                disc(x+31*math.cos(a),y+31*math.sin(a),3,MILK)
+                text(f"{int(100*heat)}%",x,y-10,16,MILK,True,52,True)
             else:
                 text("Десен клик   /   Провери",895,406,19,RED,True)
         else:
@@ -381,7 +405,7 @@ class Scene:
     def peel(self,u,dt):
         b=self.batch
         p=b.peppers[b.pepper]
-        paragraph("A и D ја вртат пиперката. Кликни на лушпа, семка или срцевина. Држи H за да ги видиш преостанатите парчиња.",200)
+        paragraph("A/D за вртење. Излупи барем 50% и извади ја срцевината. Лушпите и семките што ќе ги оставиш одат во теглата. H за помош.",200)
         self.guide=rl.is_key_down(rl.KEY_H)
         p.rotation += dt*3.1*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
         if rl.is_mouse_button_pressed(1) or u.button(895,447,318,48,"Види ја другата страна",INK):
@@ -414,7 +438,7 @@ class Scene:
                 for j in range(7):
                     disc(X+x+42*f*math.cos(j*.898),Y+y+42*f*math.sin(j*.898),4*(1-f),GOLD)
         text(f"Пиперка {b.pepper+1}/5    Семки {len(p.picked)}/{len(p.seeds)}",895,316,19,GREEN,True)
-        bar(355,"Излупено",p.clean,.9,1.)
+        bar(355,"Излупено",math.floor(p.clean*100)/100,PEEL,1.)
         text("Срцевината е извадена" if p.core else "Извади ја срцевината",895,412,17,GREEN if p.core else RED,True)
         if u.button(895,521,318,55,"Во мелница" if b.pepper==4 else "Следна пиперка",GREEN,p.ready):
             if b.advance_pepper():
@@ -425,7 +449,7 @@ class Scene:
     def grind(self,u,dt):
         b=self.batch
         x,y=self.cursor
-        paragraph("Повлечи пиперка во инката. Фати ја дрвената рачка и врти во круг. По еден цел круг за секоја пиперка.",200)
+        paragraph("Повлечи пиперка во инката. Фати ја дрвената рачка и врти во круг. По шест круга за секоја пиперка.",200)
         self.spin=max(0.,self.spin-dt)
         if u.click:
             for i,(px,py) in enumerate(table.FEED):
@@ -446,20 +470,21 @@ class Scene:
             if 49<math.hypot(dx,dy)<167:
                 delta=math.remainder(a-b.angle,math.tau)
                 if self.last is not None and abs(delta)<1.4:
-                    before=int(b.turns*4)
+                    before=int(b.turns*TURNS*4)
                     b.sweep(delta)
                     count=int(b.turns*28)
                     self.spray.extend([self.time]*(count-len(self.spray)))
                     self.spin=.18
-                    if int(b.turns)>before//4:
+                    if int(b.turns)>before//(4*TURNS):
                         self.watchers[1].react("clap",self.time)
-                    if int(b.turns*4)!=before:
+                    if int(b.turns*TURNS*4)!=before:
                         self.sounds.play('grind',.91+.045*b.fed)
                 self.last=b.angle=a
         else:
             self.last=None
         text(f"Во инка   {b.fed} / 5",895,339,21,GREEN,True)
         bar(402,"Сомелено",b.turns/5,.98,1)
+        text(f"Кругови   {int(b.turns*TURNS)} / {COUNT*TURNS}",895,466,18,RED,True)
         if u.button(895,523,318,57,"Стави во тенџере",GREEN,b.turns>=5):
             self.go(3,"Стави дрво, не цела шума. Огнот доцни!")
 
@@ -473,7 +498,7 @@ class Scene:
             return
         paragraph("Јачина на огнот со дрва. Држи десен клик за масло. Мешај со лев клик додека сите ленти зазеленат.",194)
         x,y=self.cursor
-        oil_button=u.down and u.hit(1057,300,156,47)
+        oil_button=not self.mixing and u.down and u.hit(1057,300,156,47)
         if u.button(1057,300,156,47,"Масло"):
             self.sounds.play("pour",1.3)
         tip=self.orbit.plane(x,y,table.POT_Y-19)
@@ -484,16 +509,18 @@ class Scene:
         self.rest+=max(-dt*4,min(dt*4,goal-self.rest))
         if self.oiling and inside:
             self.oilspot=(dx,dz)
-        mixing=inside and u.down and not (self.oiling or self.tending)
-        if mixing:
+        self.mixing=u.down and not (self.oiling or self.tending) and (inside or self.mixing)
+        if self.mixing:
+            radius=max(1.,math.hypot(dx,dz))
+            dx,dz=dx/radius,dz/radius
             follow=1.-math.exp(-dt*(16.-7*b.cooked))
             self.tip=tuple(a+(b0-a)*follow for a,b0 in zip(self.tip,(dx,dz)))
-        b.cook(dt,self.tip if mixing else None,self.oilspot if self.oiling else None)
+        b.cook(dt,self.tip if self.mixing else None,self.oilspot if self.oiling else None)
         bar(352,"Температура",b.temp/100,.58,.82," °C")
         bar(411,"Густина",b.consistency,.39,.73)
         bar(470,"Измешано",b.pot.uniformity,.78,1.)
         bar(529,"Испржено",b.cooked,.97,1)
-        text(f"Оган {b.fuel:.0f} с    Загорено {round(b.burn*20)}%",895,587,16,RED,True)
+        text(f"Оган {b.fuel:.0f} с    Загорено {b.brown}%",895,587,16,RED,True)
         if self.time-self.spoken>4.5:
             if b.temp>82:
                 self.say("Тетка","Доста дрва, да не викнеме пожарна!")
@@ -507,7 +534,36 @@ class Scene:
             self.watchers[0].react("facepalm",self.time)
             self.data["spoiled"]=self.data.get("spoiled",0)+1
         elif b.cooked>=1 and not self.tending:
-            self.go(4,"До вратот, а не до капачето!")
+            self.go(4,"Малку загоре, ама ќе го јадеме!" if b.brown>=30 else "До вратот, а не до капачето!")
+
+    def aim(self,b):
+        x,z=b.centre
+        ready=b.on_jar and b.ladle>0
+        mint=(96,255,161,255)
+        colour=mint if ready else GOLD if b.in_pot else RED
+        rim=[self.orbit.screen(JAR[0]+60*math.cos(i*math.pi/24),JAR[1]+60*math.sin(i*math.pi/24),88) for i in range(49)]
+        for a,d in zip(rim,rim[1:]):
+            line((X+a[0],Y+a[1]),(X+d[0],Y+d[1]),4,mint if ready else GOLD)
+        sx,sy=self.orbit.screen(x,z,table.landing_height(self.orbit.screen(x,z,88)[0],b))
+        if not (10<sx<790 and 12<sy<488):
+            return
+        px,py=X+sx,Y+sy
+        if b.ladle and not b.pouring:
+            ax,ay=self.orbit.screen(x,z,table.bowl_height(b,self.held))
+            for i in range(1,10):
+                disc(px+(ax-sx)*i/10,py+(ay-sy)*i/10,2.4,MILK)
+        disc(px,py,12,DARK)
+        rl.draw_ring((px,py),9,12,0,360,32,colour)
+        disc(px,py,4,colour)
+        if b.pouring:
+            label="Се полни" if ready else "Се истура"
+        elif not b.ladle:
+            label="Црпни" if b.in_pot else "До тенџерето"
+        else:
+            label="Пушти" if ready else "Носи полека"
+        tx,ty=max(X+70,min(X+730,px)),min(Y+480,py+33)
+        box(tx-66,ty-14,132,28,DARK)
+        text(label,tx,ty-10,16,MILK,True,128,True)
 
     def pour(self,u,dt):
         b=self.batch
@@ -524,18 +580,13 @@ class Scene:
             if u.button(895,523,318,57,"Затвори ја теглата",GREEN,not self.rim):
                 self.go(5,"А сега потпиши ја. Да се знае кој ја направи!")
             return
-        paragraph("Држи лев клик во тенџерето. Носи ја црпалката полека. Пушти над отворот на теглата. Брзо движење истура ајвар.",200)
-        self.held=u.down
-        before,lost=b.fill,b.spill
-        b.transfer(dt,self.cursor,u.down,self.time)
-        if b.spill>lost:
-            self.watchers[0].react("facepalm",self.time)
-        elif before==0<b.fill or before<.90<=b.fill:
-            self.watchers[1].react("clap",self.time)
+        paragraph("Држи лев клик во тенџерето. Носи ја црпалката полека. Пушти кога кругот ќе позелени.",200)
+        self.aim(b)
         bar(320,"Во црпалката",b.ladle/.29,.85,1.)
         bar(386,"Во теглата",b.fill,.9,.98)
         text(f"Истурено  {round(b.spill*100)}%",895,460,18,RED,True)
         if u.button(895,523,318,57,"Избриши го работ",GREEN,b.fill>=.9):
+            self.orbit=table.Orbit()
             self.wiping=True
             self.say("Баба","Прво крпчето, па капачето!")
 
@@ -587,7 +638,7 @@ class Scene:
         if u.button(895,523,318,58,"Зачувај ја теглата",RED,bool(self.design[0].strip())):
             self.watchers[0].react("clap",self.time)
             jar=shelf.seal(self.data,self.design,b.quality,b.seed,getattr(self.sim,"lik",0),self.site)
-            jar['flakes']=b.flakes
+            jar.update(flakes=b.flakes,pits=b.pits,brown=b.brown)
             self.rotation=0.
             ok=self.photograph(jar)
             self.show_jar(-1)
@@ -634,7 +685,7 @@ class Scene:
             if self.eating:
                 paragraph("Држи лев клик и влечи го ножот по лепчето. Намачкај барем 70% па касни!",220)
                 point=None
-                if u.down and self.bite<0 and u.hit(X,Y,800,500):
+                if u.down and not self.bites and self.bite<0 and u.hit(X,Y,800,500):
                     x,y=self.cursor
                     dx=(x-389+34*math.sin(.09))/math.cos(.09)
                     dz=(y-246+self.kitchen.c*(34*math.cos(.09)+dx*math.sin(.09)))/self.kitchen.s
@@ -642,12 +693,17 @@ class Scene:
                 self.spread.stroke(point)
                 progress=self.spread.coverage
                 bar(344,"Намачкано",progress,.70,1.)
+                text(f"Залаци   {self.bites} / {BITES}",895,429,20,GREEN,True)
                 if self.bite<0 and u.button(895,510,318,58,"Касни!",RED,progress>=.70):
                     self.bite=self.time
                     self.watchers[0].react("belly",self.time)
                     self.watchers[1].react("thumbs",self.time)
                     self.sounds.play("bite")
                 if self.bite>=0 and self.time-self.bite>=.75:
+                    self.bites+=1
+                    self.bite=-1.
+                    if self.bites<BITES:
+                        return
                     msg=shelf.use(self.data,jar["id"],"eat",self.sim,self.site)
                     self.show_jar(self.index)
                     self.say("Баба",msg)
@@ -658,7 +714,8 @@ class Scene:
                     self.show_jar(i)
                     self.sounds.play("jar")
                     return
-            text(f"Квалитет   {jar['quality']} / 100",895,198,21,RED,True)
+            text(f"Квалитет   {jar['quality']} / 100",895,185,21,RED,True)
+            text(f"Лушпи {jar.get('flakes',0)}%   Семки {jar.get('pits',0)}   Загорено {jar.get('brown',0)}%",895,214,15,INK,True,318)
             for x,sign in [(895,-1),(1156,1)]:
                 if u.button(x,242,57,42,"←" if sign<0 else "→"):
                     self.show_jar(self.index+sign)
@@ -666,6 +723,7 @@ class Scene:
             text(f"{self.index+1} / {len(jars)}",1054,250,20,INK,True,180,True)
             if u.button(895,303,318,44,"Намачкај лепче"):
                 self.eating=True
+                self.bites=0
                 self.watchers[0].react("offer",self.time)
                 self.spread=Spread()
                 self.say("Баба","Не штеди, лебот е дебел, а ти си ми ослабел нешто!")

@@ -129,7 +129,7 @@ def stove():
 
 def pan():
     m=Mesh()
-    m.turn([(0,-116),(156,-116),(174,-105),(189,-19),(190,0),(185,6),(180,3),(178,-4),(170,-85),(155,-106),(0,-106)],(44,47,63),14,sides=80)
+    m.turn([(0,-116),(156,-116),(174,-105),(189,-19),(190,0),(185,6),(180,3),(178,-4),(170,-85),(155,-106),(0,-106)],(44,47,63),32,sides=80)
     m.turn([(181,-4),(190,-3),(191,0),(188,4),(182,5),(179,0)],STEEL,2,sides=80)
     for s in (-1,1):
         for z in (-32,32):
@@ -172,7 +172,7 @@ def paddle():
     return m
 
 
-def loaf():
+def loaf(bites=0):
     m=Mesh()
     a,t=np.meshgrid(np.linspace(0,math.tau,155),np.linspace(0,1,32))
     x=np.sign(np.cos(a))*np.abs(np.cos(a))**.67
@@ -187,8 +187,17 @@ def loaf():
         else:
             radius=r*(.933+.077*np.sin(t*math.pi)**.62)
             y=36*t
-        m.surface(np.stack((x*radius*181,y,z*radius*119),-1),
-                  (211,169,116) if crumb else (145,69,26),12,uv=np.stack((t,np.full_like(t,float(crumb))),-1))
+        px,pz=x*radius*181,z*radius*119
+        face=np.full_like(t,float(crumb))
+        if bites:
+            # Three overlapping arcs with little tooth scallops. Keep the exposed crumb vertical.
+            dz=(pz+39+7*bites)%78-39
+            edge=191-71*bites-.82*np.sqrt(42**2-dz**2)+3*np.sin(.39*pz)+1.4*np.sin(.61*y)
+            if not crumb:
+                face[px>edge]=2.
+            px=np.minimum(px,edge)
+        m.surface(np.stack((px,y,pz),-1),
+                  (211,169,116) if crumb else (145,69,26),12,uv=np.stack((t,face),-1))
     return m
 
 

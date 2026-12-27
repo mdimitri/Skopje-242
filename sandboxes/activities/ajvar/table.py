@@ -3,7 +3,8 @@ import math
 from pathlib import Path
 import numpy as np
 import pyray as rl
-import actions
+from PIL import Image
+from .batch import JAR, POT, BITES
 import gl3d
 from . import art, cast, yard
 from . import models as M
@@ -17,6 +18,18 @@ MOUTH=(362,91)
 CRANK=(616,220)
 ANGLE=(38,67,26,43,50,12,8)
 FRAMING=((1,0),(.87,57),(.8,48),(1,0),(.86,49),(1,0),(.60,0),(1,0))
+
+
+def landing_height(sx,b):
+    level=-8+.84*(-75+34*b.pot.liquid)
+    return level+(88-level)*min(1.,max(0.,(sx-354)/106))
+
+
+def bowl_height(b,held):
+    if b.in_pot and held and not b.pouring:
+        rise=min(1.,max(0.,(math.dist(b.centre,POT)-73)/65))
+        return 181.-(153.-landing_height(200,b))*(1.-rise*rise*(3.-2.*rise))
+    return 181.
 
 
 class Orbit:
@@ -124,10 +137,26 @@ class Table:
         self.labels={}
         self.batch=None
         self.shader=rl.load_shader_from_memory(*(Path(__file__).with_name('table.'+ext).read_text() for ext in ('vs','fs')))
-        self.loc={k:rl.get_shader_location(self.shader,k) for k in ('rows[0]','skin[0]','fx','view')}
+        self.loc={k:rl.get_shader_location(self.shader,k) for k in ('rows[0]','skin[0]','fx','view','recipe')}
         if min(self.loc.values())<0:
             rl.unload_shader(self.shader)
             raise RuntimeError("Ajvar table shader failed")
+        self.shimmer=rl.load_shader_from_memory(ffi.NULL,"""#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+uniform vec4 heat;
+out vec4 finalColor;
+void main(){
+    vec2 uv=fragTexCoord;
+    vec2 p=(uv-heat.xy)*vec2(4.,3.8);
+    float t=heat.z;
+    float plume=heat.w*exp(-dot(p,p)*1.6);
+    float w=sin(77.*uv.x+9.*uv.y-3.*t);
+    uv.x+=plume*.0033*sin(uv.y*111.-6.*t+2.*w);
+    uv.y+=plume*.003*cos(93.*uv.x+37.*uv.y-5.*t+w);
+    finalColor=texture(texture0,uv)+vec4(.061,.019,.001,0.)*plume;
+}""")
+        self.heat_loc=rl.get_shader_location(self.shimmer,"heat")
         self.target=rl.load_render_texture(1440,900)
         rl.set_texture_filter(self.target.texture,rl.TEXTURE_FILTER_BILINEAR)
         self.yard=rl.load_render_texture(1440,900)
@@ -153,6 +182,7 @@ class Table:
         for t in (self.atlas,self.flow,self.wall,self.smear,*self.labels.values()):
             if t is not None:
                 rl.unload_texture(t)
+        rl.unload_shader(self.shimmer)
         rl.unload_render_texture(self.target)
         rl.unload_render_texture(self.yard)
         rl.unload_shader(self.shader)
@@ -167,6 +197,13 @@ class Table:
 
     def vec(self,name,values):
         rl.set_shader_value_v(self.shader,self.loc[name],ffi.new("float[]",values),rl.SHADER_UNIFORM_VEC4,len(values)//4)
+
+    def recipe(self,jar=None):
+        b=self.batch
+        if jar is None:
+            self.vec("recipe",[b.flakes,b.pits,b.brown,0])
+        else:
+            self.vec("recipe",[jar.get("flakes",0),jar.get("pits",0),jar.get("brown",0),0])
 
     def at(self,x,y,h=0.):
         if self.game.stage==6:
@@ -241,8 +278,13 @@ class Table:
         g=self.game
         f=min(1.,(g.time-g.wood)/.68)
         opening=base+np.array([0,-95,245])*size
-        if f<1 or g.door>=2:
-            start=np.array([-357.,-145.,104.])
+        if g.carrying:
+            x,y=g.cursor
+            pos=g.orbit.eye+g.orbit.axes@np.array([x-400,250-y,-yard.FOCAL])*.83
+            self.model(('log',0),lambda:M.split_log(0),pos,rot(1,-.32)*.65)
+            self.hands.hold(-1,pos+[0,0,66],curl=.76)
+        elif f<1 or g.door>=2:
+            start=opening+[0,0,85]
             pos=start+(opening-start)*min(1.,f*1.8)
             pos[2]-=max(0.,(f-.55)/.45)*107*size
             self.model(('log',0),lambda:M.split_log(0),pos,rot(1,-.7*(1-f))*.85*size)
@@ -266,7 +308,7 @@ class Table:
             self.model("shoe",M.shoe,foot,rot(1,.29)@rot(0,.15))
 
     def logs(self):
-        for i in range(5):
+        for i in range(5-int(self.game.carrying or self.game.door>=2)):
             pos=np.array([-409+39*(i%3),-198+32*(i//3),24+(i%3)*29])
             self.shade(pos-[0,14,0],58,96,.5)
             self.model(('log',i),lambda:M.split_log(i),pos,rot(1,-.38-.12*i)@rot(2,2+i*4)*.77)
@@ -274,7 +316,7 @@ class Table:
     def roast(self):
         g=self.game
         self.firebox(np.zeros(3),1.,g.swing,g.fire)
-        for i in range(5):
+        for i in range(5-int(g.carrying or g.door>=2)):
             pos=np.array([-402+41*(i%3),-219+33*(i//3),16+(i%3)*31])
             self.shade(pos-[0,21,0],62,131,.48)
             self.model(('log',i),lambda:M.split_log(i),pos,rot(1,-.38-.12*i)@rot(2,2+i*4)*.85)
@@ -416,12 +458,12 @@ class Table:
             m.surface(points,RED,5,uv=.5+.5*points[:,:,[0,2]])
             return m
         self.model("soup",soup,base+np.array((0,-75+34*p.liquid,0))*size,np.diag([177,177,177])*size,
-                   (1,b.burn/5,min(1,b.temp/80),b.flakes),self.flow)
+                   (1,0,min(1,b.temp/80),0),self.flow)
 
     def pot(self,fill=False):
         g=self.game
         size=.84 if fill else 1.
-        base=np.array([-207.,-8.,57.]) if fill else np.array([0.,POT_Y,0.])
+        base=np.array([POT[0],-8.,POT[1]]) if fill else np.array([0.,POT_Y,0.])
         if fill:
             self.bench(-109)
             self.shade(base-[0,98,0],239,211)
@@ -433,6 +475,17 @@ class Table:
         if fill:
             return
         self.logs()
+        p=self.batch.pot
+        for i,(dx,dz) in enumerate(p.drops):
+            ix,iz=np.rint((np.array([dx,dz])+1)*(len(p.oil)-1)/2).astype(int)
+            excess=p.oil[iz,ix]-p.amount
+            if excess<.035:
+                continue
+            r=(3.8+i%6)*min(1.,excess*3)
+            level=-75+34*p.liquid+11.9*p.level[iz,ix]
+            pos=base+[177*dx,level+1.6,177*dz]
+            self.solid("ball",pos,(r,1.8,r*.8),(255,190,28),2)
+            self.solid("ball",pos+[-.3*r,1.5,0],(.27*r,.6,.17*r),CREAM,2)
         x,z=g.tip
         # A fixed-length paddle. Rest the blade against the bottom and shaft on the far rim.
         rest=g.rest
@@ -455,7 +508,7 @@ class Table:
             self.rod(neck+[-43,27,0],neck+[-122,58,0],28,(158,137,25),14)
             self.hands.hold(-1,neck+[-84,46,0],curl=.48)
 
-    def jar(self,base,scale,design,fill=.95,angle=0.,flakes=0,tilt=0.,pitch=0.):
+    def jar(self,base,scale,design,fill=.95,angle=0.,tilt=0.,pitch=0.):
         def glass():
             m=M.Mesh()
             m.turn([(0,0),(65,0),(74,4),(77,13),(77,153),(73,164),(65,171),(66,185),(69,192),
@@ -481,13 +534,13 @@ class Table:
                         (62,.993),(48,.993),(0,.993)],RED,6,sides=72)
                 return m
             self.model("preserve",preserve,base+R@[0,6,0],
-                       R@np.diag([1.,166*fill,1.]),(tilt,0,0,flakes))
+                       R@np.diag([1.,166*fill,1.]),(tilt,0,0,0))
         self.model('glass',glass,base,R)
         if design:
             self.model('lid',lid,base,R)
             self.model('paper',paper,base,R,tex=self.label(design))
 
-    def present_jar(self,design,fill,flakes,pantry=False):
+    def present_jar(self,design,fill,pantry=False):
         g=self.game
         scale=1.48 if pantry else 1.53
         pitch=g.tilt-(.07 if pantry else .26)
@@ -495,16 +548,23 @@ class Table:
         pivot[1]+=2.3*math.sin(2.2*g.time)
         wrist=rot(0,pitch)*scale
         base=pivot-wrist@[0,102,0]
-        self.jar(base,scale,design,fill,g.rotation,flakes,pitch=pitch)
-        axis=wrist[:,1]
-        self.hands.hold(-1,base+wrist@[-75,39,23],size=993,curl=.82,axis=axis)
-        self.hands.hold(1,base+wrist@[74,69,26],size=965,curl=.82 if g.grab else .46,axis=axis)
+        self.jar(base,scale,design,fill,g.rotation,pitch=pitch)
+        # Alternate a supporting grip with a short sliding re-grip as the glass turns.
+        for side in (-1,1):
+            phase=4*g.rotation+(math.pi if side>0 else 0.)
+            lift=.5-.5*math.cos(phase)
+            roll=.24*math.sin(phase)
+            contact=wrist@rot(1,roll)
+            point=[side*(75+6*lift),(39 if side<0 else 69)+11*lift,24]
+            axis=contact@np.array([.15*side*math.sin(phase),1.,.12*lift])
+            self.hands.hold(side,base+contact@point,size=993 if side<0 else 965,
+                            curl=.91-.51*lift,axis=axis)
 
     def fill(self):
         g=self.game
         b=self.batch
         if g.wiping:
-            self.jar(RIM_BASE,RIM_SCALE,None,b.fill,flakes=b.flakes)
+            self.jar(RIM_BASE,RIM_SCALE,None,b.fill)
             for i,pt in rim_spots():
                 if i in g.rim:
                     self.solid('ball',pt,(11,4+i%4,19),RED,6,rot(1,i*math.tau/24+math.pi/2))
@@ -517,31 +577,33 @@ class Table:
             self.hands.hold(-1,RIM_BASE+[-142,239,33],axis=np.array([0.,1.,0.]))
             return
         self.pot(True)
-        bottom=np.array([164.,-106.,256.])
+        bottom=np.array([JAR[0],-106.,JAR[1]])
         self.shade(bottom,108,97)
-        self.jar(bottom,1,None,b.fill,flakes=b.flakes,tilt=b.jar_wave)
-        for x,y,t,v in b.drips[-42:]:
+        self.jar(bottom,1,None,b.fill,tilt=b.jar_wave)
+        for x,z,t,v in b.drips[-42:]:
             f=min(1.,(g.time-t)*3)
-            self.solid("ball",self.at(x,y+100*f,403-107*f),(7+v*130,5,8),RED,6)
-        x,y=b.centre
-        a=self.at(x,y,185 if g.held and math.hypot((x-232)/135,(y-204)/102)<1 else 402)
+            self.solid("ball",(x,149-254*f*f,z),(7+v*130,5,8),RED,6)
+        x,z=b.centre
+        a=np.array([x,bowl_height(b,g.held),z])
+        if b.pouring:
+            a+=np.array([32,0,0])
         end=a+[126,62,69]
         def bowl():
             m=M.Mesh()
             m.turn([(0,-36),(25,-32),(46,-17),(50,-2),(49,3),(45,0),(38,-17),(22,-28),(0,-31)],STEEL,2)
             return m
-        pour=float(not g.held and b.ladle>0)
+        pour=float(b.pouring)
         self.model("ladle",bowl,a,rot(2,b.tilt*.46+pour*.82))
         if b.ladle:
-            self.solid("ball",a+[0,-22+b.ladle*82,0],(43,7,43),RED,6,rot(2,-b.tilt*.47),fx=(0,0,0,b.flakes))
-            if not g.held:
-                self.rod(a+[-17,-24,0],self.at(x,y+66,335),6,RED,6)
+            self.solid("ball",a+[0,-22+b.ladle*82,0],(43,7,43),RED,6,rot(2,-b.tilt*.47))
+            if b.pouring:
+                self.rod(a+[-32,-32,0],(x,-92+164*b.fill if b.on_jar else -101,z),6,RED,6)
         self.rod(a+[38,0,0],end,6,STEEL)
         self.rod(.4*a+.6*end,end,12,WOOD,9)
         self.hands.hold(1,.17*a+.83*end,curl=.6)
 
     def pantry(self):
-        from PIL import Image
+        self.recipe({})
         g=self.game
         if self.wall is None:
             with Image.open(art.ASSETS/"pantry.webp") as im:
@@ -576,15 +638,20 @@ class Table:
                 self.solid('disc',pt+[0,3,0],(65,1,58),BRASS)
                 pt[1]+=8+3*math.sin(g.time*3)
             self.shade(pt,59,46)
-            self.jar(pt,.64 if active else .57,jars[idx]['design'],angle=g.rotation if active else 0,
-                     flakes=jars[idx].get('flakes',0))
+            self.recipe(jars[idx])
+            self.jar(pt,.64 if active else .57,jars[idx]['design'],angle=g.rotation if active else 0)
         if jars:
             jar=jars[g.index]
-            self.present_jar(jar["design"],.95,jar.get("flakes",0),True)
+            self.recipe(jar)
+            self.present_jar(jar["design"],.95,True)
 
     def toast(self):
         g=self.game
-        f=min(1.,(g.time-g.bite)*1.6) if g.bite>=0 else 0.
+        phase=min(1.,(g.time-g.bite)/.75) if g.bite>=0 else 0.
+        f=math.sin(math.pi*phase)
+        bites=g.bites+int(phase>=.5)
+        if bites>=BITES:
+            return
         base=self.at(389,246+f*151,37)
         R=rot(2,.09+f*.23)* (1+f*.65)
         self.solid("box",(0,-119,224),(1070,27,388),(132,77,43),1)
@@ -596,16 +663,18 @@ class Table:
             rl.set_texture_filter(self.smear,rl.TEXTURE_FILTER_BILINEAR)
         else:
             rl.update_texture(self.smear,buf)
-        self.model("bread",M.loaf,base,R,(0,0,0,g.data["jars"][g.index].get("flakes",0)),self.smear)
-        self.hands.hold(-1,base+R@[-152,15,54],curl=.5)
-        if g.bite<0:
+        base+=R@[bites*31,0,0]
+        self.recipe(g.data["jars"][g.index])
+        self.model(("bread",bites),lambda:M.loaf(bites),base,R,tex=self.smear)
+        self.hands.hold(-1,base+R@[-151,15,28 if bites==BITES-1 else 54],curl=.5)
+        if g.bite<0 and not bites:
             end=self.at(*g.cursor,165)
             self.solid('ball',end,(46,7,17),STEEL,2,rot(1,-.38))
             grip=end+[172,32,89]
             self.rod(end+[39,0,16],grip,11,WOOD,9)
             self.hands.hold(1,grip,curl=.6)
-        else:
-            self.hands.hold(1,base+R@[145,8,74],curl=.4)
+        elif bites<BITES-1:
+            self.hands.hold(1,base+R@[145-69*bites,8,74],curl=.4)
 
     def vapour(self,source,count,radius,rise,strength,colour):
         if strength<=0:
@@ -629,14 +698,16 @@ class Table:
             base=np.array([0.,POT_Y-122 if g.stage else 0.,0.])
             self.vapour(base+np.array([-211,224,-193])*size,16,63,148,.33*g.fire,(192,187,178))
             glow=.8+.15*math.sin(g.time*16)+.05*math.sin(g.time*37)
-            self.solid("disc",base+np.array([0,-96,272])*size,(108,1,71),(255,106,13),29,
-                       self.orbit.axes@rot(0,math.pi/2),fx=(g.fire*glow,0,0,0))
+            self.solid("disc",base+np.array([0,-96,272])*size,(142,1,108),(255,106,13),29,
+                       self.orbit.axes@rot(0,math.pi/2),fx=(1.65*g.fire*glow,0,0,0))
         if g.stage==0:
             for p,(x,z,_) in zip(self.batch.peppers,ROAST):
                 if not p.off:
                     hot=p.heat[p.side]
-                    self.vapour((x,33,z),5,32,151,min(.34,max(0,hot-.34)*.36),
+                    strength=min(.39,.11*min(1.,g.elapsed/6)+hot*.27)*g.fire
+                    self.vapour((x,33+72*p.lift,z),10,39,170,strength,
                                 steam if hot<1.04 else (89,81,73))
+                    self.vapour((x-18,38,z),4,19,123,.62*strength,(255,208,135))
         elif g.stage==1:
             self.vapour((-340,-6,-26),6,44,174,.13,steam)
         elif g.stage in (3,4):
@@ -652,22 +723,6 @@ class Table:
             model.materials[0].shader=self.shader
             self.visitors[key]=(model,h)
         return self.visitors[key]
-
-    def visitor(self):
-        g=self.game
-        k=g.guest
-        who=g.who
-        if k<=0:
-            return
-        frame=actions.code(actions.STAND,"wave",8+2*(int(g.time*9)%8))
-        model,h=self.character(who,frame)
-        side=-1 if who in ('Баба','Студент') else 1
-        top=np.array([side*(531-202*k),0.,0.])+[0,self.s*840+self.c*74,self.c*840-self.s*74]
-        basis=rot(0,-math.asin(self.s))@rot(2,side*.18)@rot(1,-math.pi*.5-side*.37)
-        zoom,dy=FRAMING[7 if g.eating else g.stage]
-        top[0]/=zoom
-        basis*=386/h/zoom
-        self.draw(model,top-basis[:,1]*h,basis,(g.time,h*.65,side,0))
 
     def render(self,game,target):
         if game.batch is not self.batch:
@@ -698,13 +753,15 @@ class Table:
                 self.vec("view",[*game.orbit.eye[:2],game.time,game.orbit.eye[2]])
             else:
                 self.vec("view",[self.s,self.c,game.time,-2])
+            if stage!=6:
+                self.recipe()
             if stage==5:
                 self.bench(-119)
                 self.shade((0,-116,136),215,142)
                 self.model("basin",M.enamel,(-306,-29,42))
                 for i in range(3):
                     self.solid("bar",(252,-113+i*9,88),(52,8,52),BRASS,2)
-                self.present_jar(game.design,game.batch.fill,game.batch.flakes)
+                self.present_jar(game.design,game.batch.fill)
             elif stage==6:
                 self.toast() if game.eating else self.pantry()
             else:
@@ -716,10 +773,6 @@ class Table:
                     self.atmosphere()
                 finally:
                     rl.rl_enable_depth_mask()
-                rl.end_mode_3d()
-                rl.begin_mode_3d(cam)
-                self.vec("view",[self.s,self.c,game.time,-2])
-            self.visitor()
         finally:
             rl.rl_enable_backface_culling()
             rl.end_mode_3d()
@@ -732,7 +785,15 @@ class Table:
             self.render(game,self.target)
         finally:
             rl.begin_mode_2d(game.camera)
+        hot=game.stage in (0,3) and game.fire>0
+        if hot:
+            x,y=game.orbit.screen(0,0,90 if game.stage==0 else 146)
+            field=ffi.new("float[]",[x/800,1-y/500,game.time,game.fire])
+            rl.set_shader_value(self.shimmer,self.heat_loc,field,rl.SHADER_UNIFORM_VEC4)
+            rl.begin_shader_mode(self.shimmer)
         rl.draw_texture_pro(self.target.texture,(0,0,1440,-900),(40,119,800,500),(0,0),0,rl.WHITE)
+        if hot:
+            rl.end_shader_mode()
 
     def still_life(self,game,target,back,blur):
         eye=np.array([0.,307.,827.])
@@ -755,7 +816,8 @@ class Table:
             self.vec("view",[eye[0],eye[1],game.time,eye[2]])
             self.solid("box",(0,-160,80),(1344,46,850),(152,93,57),1,fx=(1,0,0,0))
             self.model("linen",M.linen,(0,-131,0),rot(1,-.28))
-            self.jar(np.array([0.,-131.,0.]),1.86,game.design,game.batch.fill,flakes=game.batch.flakes)
+            self.recipe()
+            self.jar(np.array([0.,-131.,0.]),1.86,game.design,game.batch.fill)
             for i,(x,z,a) in enumerate(((226,75,.39),(265,-39,-.63),(-249,-92,2.4))):
                 p=game.batch.peppers[i]
                 self.shade((x,-125,z),96,46,.65)
@@ -769,7 +831,7 @@ class Table:
             spoon=np.array([-185.,-109.,158.])
             self.shade(spoon-[0,17,0],78,63,.68)
             self.model("serving spoon",M.serving_spoon,spoon,rot(1,1.21))
-            self.solid("ball",spoon+[0,7,0],(31,13,43),RED,6,rot(1,1.21),fx=(0,0,0,game.batch.flakes))
+            self.solid("ball",spoon+[0,7,0],(31,13,43),RED,6,rot(1,1.21))
         finally:
             rl.rl_enable_backface_culling()
             rl.end_mode_3d()
@@ -786,8 +848,10 @@ class Table:
             im=rl.load_image_from_texture(target.texture)
             try:
                 rl.image_flip_vertical(im)
-                if not rl.export_image(im,str(path)):
-                    raise OSError("Jar export failed")
+                rl.image_format(im,rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+                pixels=bytes(ffi.buffer(im.data,im.width*im.height*4))
+                Image.frombytes("RGBA",(im.width,im.height),pixels).convert("RGB").save(
+                    path,format="JPEG",quality=96,subsampling=0,optimize=True)
             finally:
                 rl.unload_image(im)
         finally:

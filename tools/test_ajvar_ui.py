@@ -38,20 +38,30 @@ def render():
 
         try:
             frame(932,450,True)
-            assert g.started
-            for expected in (2,3,0):
+            assert not g.started
+            door=g.orbit.screen(0,245,-97)
+            logs=g.orbit.screen(-365,95,-185)
+            lid=g.orbit.screen(-133,288,-97)
+            for target,expected in [(door,1),(logs,1),(door,2),(door,3),(lid,0)]:
                 for _ in range(10):
                     frame(dt=.075)
-                frame(960,444,True)
+                frame(40+target[0],119+target[1],True)
+                assert g.started and g.carrying==(target==logs)
                 assert g.door==expected and not g.fired
                 assert not any(sum(p.heat) for p in g.batch.peppers)
             for _ in range(12):
                 frame(dt=.075)
             assert g.fired and not g.tending
             g.batch.roast(55.)
+            assert all(p.heat[p.side]<.8 for p in g.batch.peppers)
+            g.batch.roast(110.)
+            with patch.object(rl,"is_mouse_button_down",side_effect=lambda n:n==1):
+                work(*scene.table.ROAST[0][:2])
+                assert g.lift==0
+            frame()
             for x,y,_ in scene.table.ROAST:
                 work(x,y,True)
-            g.batch.roast(55.)
+            g.batch.roast(165.)
             for x,y,_ in scene.table.ROAST:
                 work(x,y,press=rl.KEY_SPACE)
             frame(950,540,True)
@@ -68,7 +78,7 @@ def render():
             for x,y in scene.table.FEED:
                 work(x,y,True)
                 work(*scene.table.MOUTH)
-            for i in range(41):
+            for i in range(226):
                 work(616+103*math.cos(.85*i),219+103*math.sin(.85*i),down=True)
             frame(970,550,True)
             assert g.stage==3
@@ -79,10 +89,13 @@ def render():
             work(400,200,down=True,dt=.05)
             assert not g.batch.stir and g.batch.pot.tip is None
             work(107,380,True)
+            assert g.carrying
+            work(394,446,True)
             for _ in range(10):
                 frame(dt=.075)
             assert g.door==3 and not g.batch.fuel and g.tending
-            work(394,446,True)
+            sx,sy=g.orbit.screen(-133*.83,288*.83,-16-97*.83)
+            work(sx,sy,True)
             for _ in range(7):
                 frame(dt=.075)
             assert g.door==0 and 13<g.batch.fuel<13.5
@@ -91,6 +104,11 @@ def render():
             assert not g.tending and g.rest==0.
             frame(1110,327,down=True,dt=.075)
             assert g.batch.pot.amount>0
+            work(*g.orbit.screen(0,0,87),down=True)
+            frame(870,242,down=True)
+            assert g.mixing and g.batch.pot.tip is not None
+            frame()
+            assert not g.mixing
             b=g.batch
             b.pot.add(.1,.2,.44)
             for i in range(1800):
@@ -101,11 +119,19 @@ def render():
                     break
             frame()
             assert g.stage==4
+            jar=g.orbit.screen(164,256,88)
             for j in range(4):
-                for i in range(80):
-                    f=min(1.,max(0.,(i-23)/36))
-                    b.transfer(.05,(232+386*f,204+39*f),i<64,i*.05)
-                work(618,243)
+                pot=g.orbit.screen(-207,57,scene.table.landing_height(200,b))
+                for i in range(43):
+                    f=min(1.,max(0.,(i-17)/22))
+                    x,y=[a+(d-a)*f for a,d in zip(pot,jar)]
+                    frame(40+x,119+y,down=True,dt=.075)
+                assert b.on_jar and b.ladle>.23
+                frame(40+jar[0],119+jar[1],dt=.075)
+                assert b.pouring
+                for i in range(10):
+                    frame(42,120,dt=.075)
+                assert not b.pouring and not b.ladle and b.fill>=min(.99,.23*(j+1))
             assert b.fill>=.9
             frame(917,541,True)
             assert g.stage==4 and g.wiping
@@ -137,10 +163,10 @@ def render():
             with patch.object(art,"ROOT",root):
                 frame(930,535,True)
             assert g.stage==6 and len(g.data["jars"])==1
-            out = list(root.rglob("*.png"))
+            out = list(root.rglob("*.jpg"))
             assert len(out)==1
             with Image.open(out[0]) as im:
-                assert im.size==(2048,2048)
+                assert im.format=="JPEG" and im.size==(2048,2048) and g.saved[0]==out[0]
             frame(437,462,True)
             frame(359,436,down=True)
             assert g.rotation<0 and g.tilt<0
@@ -148,13 +174,15 @@ def render():
             frame(940,323,True)
             assert g.eating and (g.who,g.msg)==("Баба","Не штеди, лебот е дебел, а ти си ми ослабел нешто!")
             frame()
-            assert not g.guest
+            assert not hasattr(g,"guest")
             for x in range(270,530,48):
                 for y in range(145,320,43):
                     work(x,y,down=True)
-            frame(931,530,True)
-            for _ in range(12):
-                frame(dt=.075)
+            for i in range(5):
+                assert len(g.data["jars"])==1 and g.bites==i
+                frame(931,530,True)
+                for _ in range(12):
+                    frame(dt=.075)
             assert not g.data["jars"] and not g.eating and g.who=="Баба"
             frame(press=rl.KEY_F6)
             with patch.object(art,"ROOT",root):
@@ -162,8 +190,10 @@ def render():
             frame(940,374,True)
             assert not g.data["jars"] and g.data["gifts"]["test"]==1
             frame(press=rl.KEY_F4)
-            for expected in (1,2,3,0):
-                frame(952,322,True)
+            door=g.orbit.screen(0,245*.83,-16-97*.83)
+            lid=g.orbit.screen(-133*.83,288*.83,-16-97*.83)
+            for target,expected in [(door,1),(logs,1),(door,2),(door,3),(lid,0)]:
+                work(*target,True)
                 assert g.door==expected
                 for _ in range(11):
                     frame(dt=.075)

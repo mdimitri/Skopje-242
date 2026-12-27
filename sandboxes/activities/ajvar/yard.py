@@ -279,7 +279,7 @@ def draw(t,clock,photo=None,cam=None):
             t.shade((x+.15,h+.012,z),.59,.23,.48)
             t.model((kind,frame,tone),lambda:pedestrian(kind,frame,tone),(x,h,z),
                     M.rot(1,0 if side>0 else math.pi),tex=t.atlas)
-        for j,kind in enumerate(('Student','Penzioner','Chichko')):
+        for j,kind in enumerate(('Rabotnik','Penzioner','Chichko')):
             side=1-2*(j%2)
             x=((clock*(1.31 if j!=1 else .79)+11*j+6)%32-16)*side
             if court:

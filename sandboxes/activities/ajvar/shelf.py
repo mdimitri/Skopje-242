@@ -1,4 +1,4 @@
-"""Only simple, slot-local values enter save files. A PNG is never required to open a jar."""
+"""Only simple, slot-local values enter save files. A photograph is never required to open a jar."""
 import copy
 import uuid
 
@@ -20,7 +20,8 @@ def valid(data):
             return False
         if not all(type(v) is int and 0 <= v < limit for v, limit in
                    [(design[2],208), (design[3],52), (design[4] if len(design)>4 else 0,10),
-                    (jar.get('flakes',0),101), (jar.get("quality"),101)]):
+                    (jar.get('flakes',0),101), (jar.get('brown',0),101),
+                    (jar.get('pits',0),31), (jar.get("quality"),101)]):
             return False
     return all(type(n) is int and n >= 0 for n in [data.get("spoiled",0),data.get("made",0),*gifts.values()])
 
@@ -48,7 +49,12 @@ def use(data, ident, action, sim, site):
         elif action == "eat":
             if sim:
                 sim.walker.health = min(100.,sim.walker.health+jar["quality"]*.25)
-            message = "На здравје! Лебот го снема."
+            if jar.get("brown",0)>=35:
+                message = "Ех, загорел! И на лепчето се чувствува."
+            elif jar.get("pits",0)>8 or jar.get("flakes",0)>20:
+                message = "Крцкаат семки и лушпи! Другпат ќе чистиме заедно."
+            else:
+                message = "На здравје! Лебот го снема."
         elif action == "sell":
             amount = 30+jar["quality"]*3
             if sim:
