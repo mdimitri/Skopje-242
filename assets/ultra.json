@@ -2841,12 +2841,12 @@
       "size": 45205
     },
     "osm_230982226_Philharmonic": {
-      "bytes": 1848724,
-      "glb": "d2c3cdcfb122e04ae8802cb451edc9e83090f7a9ee4556f7cb31a39097feeaee",
-      "manifest": "c2f69ffdd8d1446e23bf0c618cfab0ba68960b49719f1fb08aad2436f15d2cff",
-      "metadata": 1944,
-      "sha256": "e31f279156536ff24e0aca7127a74b038061f2852e1deb38e105246967431323",
-      "size": 187989
+      "bytes": 1266752,
+      "glb": "019123100bcbc7bf1ce6307591c6464a15360c4949fd00e5834c85c5a972ea4c",
+      "manifest": "5f72df0689908bc14de3db381b0eb993b9e6436607c53e09b43f160cb3db58be",
+      "metadata": 2072,
+      "sha256": "c148187552bc46aae3b928b478ee0090195af366c24e40be9a7ca77101e9d688",
+      "size": 199552
     },
     "osm_231126038_Petar_Acev_11": {
       "bytes": 200796,
@@ -3049,12 +3049,12 @@
       "size": 548999
     },
     "osm_28212881_GTC": {
-      "bytes": 5410420,
-      "glb": "1e3b86c0568d55b0d4c6e7894cc8f3c988e1e88ab90e16b21eff02db25ee880f",
-      "manifest": "12f27d7fa13ba9d9dfdc3439b730e47bbe0d341a7374135cd1df7e8e8f9be3dd",
-      "metadata": 5036,
-      "sha256": "3dbf2a3e26fdcae8daad4a429441022803477442efbf86b85f461cbf1155ae11",
-      "size": 551269
+      "bytes": 3887432,
+      "glb": "87048b86a92641ad4822126751ef0c5f48e883035c3607463beff49a8d4af425",
+      "manifest": "03cce6ed55100321578ac39e651b692ca0fe8eacd2322ab10d523cd87b26d138",
+      "metadata": 5214,
+      "sha256": "2bf3c31f6036ee0e6f5ededcae89c03644438a24d214ee608d2a5a8a2c71e8b6",
+      "size": 449189
     },
     "osm_28212898_City_Gallery": {
       "bytes": 2634456,
@@ -4065,12 +4065,12 @@
       "size": 1675201
     },
     "osm_32490009_Central_Post_Office": {
-      "bytes": 99112,
-      "glb": "a10abebddc8f5a3e53eb880a70a035960052852cda43befb55f581caeebd635a",
-      "manifest": "476b017b83b104ff3d0c15efd3f39338e4e67642251b60a5cd6b8a35802d8440",
-      "metadata": 7857,
-      "sha256": "2c15d1a11bea83ff481090996f19c4e7938d47602a2dcb61ca3d96f3c3723e32",
-      "size": 16275
+      "bytes": 1508624,
+      "glb": "e58341bb70e0842eec05af9994b674399d8a975d961a58f470031901c9d960c3",
+      "manifest": "cb90f8bef7e5a08c6eb677651f307aece29a4de3e7dd8e02649d38bfc842e07c",
+      "metadata": 7985,
+      "sha256": "a3e283f3bf24caabe53a025760a95defdbf467cd72d620cee2329132267248b3",
+      "size": 236664
     },
     "osm_32688908_ARM_House": {
       "bytes": 3308856,
@@ -4081,12 +4081,12 @@
       "size": 333547
     },
     "osm_32854550_National_Opera": {
-      "bytes": 4828156,
-      "glb": "1feb4d82675f72d95069a6cde1adb040c3e93f2011030059f64f35531d64e651",
-      "manifest": "e1b185a13214422ebd7ef298d984b9ee3e1e8cf7b3e1365763fb18d04a1cb499",
-      "metadata": 5710,
-      "sha256": "b95d16ed83ff204afdaeb7037bc3a42b12615d183fc65e57e2b98444c5509e86",
-      "size": 477596
+      "bytes": 791992,
+      "glb": "41dab5e3deac885b61e13120a0ca87279a8902567d788eb84ff2483a99dd97a7",
+      "manifest": "65e469d752ffc7a8d194d588a6969cc3eb7d7f6e6acb320096df90edcb397597",
+      "metadata": 5837,
+      "sha256": "e80c40bf033474ac569fbe1d3c7b6077f1015c3199b6b4df8c6649650c1c59aa",
+      "size": 99938
     },
     "osm_32854672_Hotel_Stone_Bridge": {
       "bytes": 1856188,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "814bb16a2297b4a01f89793b32c4f49fecd15a79"
+  "commit": "c6ce598a644be66a46faae08565d6a94ded52092"
 }
