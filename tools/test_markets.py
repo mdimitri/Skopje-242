@@ -1,0 +1,82 @@
+"""Run with --city to also verify the published GLBs against the installed city."""
+import json
+import math
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+import markets
+
+CITY = "--city" in sys.argv
+if CITY:
+    sys.argv.remove("--city")
+
+
+class Markets(unittest.TestCase):
+    def setUp(self):
+        self.w = SimpleNamespace(market_rows=[(0,0,0,5,False), (12,3,math.pi/2,2,True)],
+                                 ground_y=lambda x,z: 2., cgrid={}, cg=16)
+        self.r = SimpleNamespace(w=self.w, frustum=SimpleNamespace(p=(0,2,0)),
+                                 _in=lambda *args: True, _gait=lambda *args: 21)
+
+    def poses(self,h,t=0):
+        peds, shadows = [], []
+        markets.crowd(self.r,None,h,t,peds,shadows)
+        self.assertEqual(len(shadows),len(peds))
+        self.assertEqual(len(set(p[-1] for p in peds)),len(peds))
+        return peds
+
+    def test_shift(self):
+        self.assertFalse(self.poses(6.99))
+        self.assertEqual(len(self.poses(7)),12)
+        self.assertEqual(len(self.poses(12)),24)
+        self.assertNotEqual(self.poses(12)[1::2],self.poses(12,1)[1::2])
+        self.assertFalse(self.poses(19))
+        self.r.frustum.p = (500,0,0)
+        self.assertFalse(self.poses(12))
+
+    def test_clear_aisles(self):
+        markets.counters(self.w)
+        walls = {w for group in self.w.cgrid.values() for w in group}
+        self.assertEqual(len(walls),12)
+        for ax,az,bx,bz in walls:
+            if max(ax,bx)<10:
+                self.assertGreater(min(abs(az),abs(bz)),1.5)
+            else:
+                self.assertLess(max(ax,bx),12)
+
+    @unittest.skipUnless(CITY,"requires local Ultra assets and world")
+    def test_installed(self):
+        from world import World
+        import shapely as sh
+        from market_sites import SITES
+        w = World(str(ROOT/"data/cache/world"),navigation=False)
+        expected = []
+        for key,*_ in SITES:
+            asset, = json.loads((ROOT/f"assets/buildings/osm_market_{key}/manifest.json").read_bytes())
+            expected.extend(asset["market"]["rows"])
+        self.assertEqual(len(w.market_shells),sum(int(s[-1]) for s in SITES))
+        self.assertEqual(len(w.market_rows),len(expected))
+        walls = []
+        for row in expected:
+            self.assertTrue(any(math.dist(row,r)<.01 for r in w.market_rows),row)
+        for x,z,a,n,small in w.market_rows:
+            c,s = math.cos(a),math.sin(a)
+            def point(u,v):
+                return x+c*u-s*v,z+s*u+c*v
+            v = -.7 if small else 0
+            path = sh.LineString([point(-1.3*n,v),point(1.3*n,v)])
+            x0,z0,x1,z1 = path.buffer(.36).bounds
+            for i in range(math.floor(x0/w.cg),math.floor(x1/w.cg)+1):
+                for j in range(math.floor(z0/w.cg),math.floor(z1/w.cg)+1):
+                    for ax,az,bx,bz in w.cgrid.get((i,j),()):
+                        self.assertGreater(path.distance(sh.LineString([(ax,az),(bx,bz)])),.36,(x,z))
+            walls.append(path)
+        print(len(walls),"open aisles,",sum(r[3]*(1 if r[4] else 2) for r in w.market_rows),"stalls")
+
+
+if __name__=="__main__":
+    unittest.main()

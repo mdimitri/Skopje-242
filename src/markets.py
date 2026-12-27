@@ -32,7 +32,7 @@ def crowd(renderer, rect, hour, t, peds, shadows):
             if (xx-px)**2+(zz-pz)**2 > 58**2 or not renderer._in(xx,zz,rect,1.):
                 return
             y = world.ground_y(xx,zz)
-            peds.append((xx,y,zz,a+h,arch,slot%3,frame,slot%4,0.,y,None,None,-1,None,
+            peds.append((xx,y,zz,a+h,arch,(row+slot+side)%3,frame,(row+slot)%4,0.,y,None,None,-1,None,
                          ("market",row,side,slot)))
             shadows.append((xx,zz,a+h,.14,.24,60,y,1.75))
 
@@ -40,15 +40,15 @@ def crowd(renderer, rect, hour, t, peds, shadows):
             v = .54 if small else side*2.08
             for i in range(n):
                 u = (2*i+1-n)*1.3
-                seed = 17*row+7*i+side
+                seed = (row*83 + i*37 + side*17 + row*i*3) % 997
                 # Reach for the scales, then turn back to the aisle.
                 phase = t+seed*1.37
                 person(u,v+side*.78,-side*math.pi/2+.18*math.sin(phase),
-                       (0,1,6,7,8)[seed%5],4 if phase%6<1.2 else 12,2*i)
+                       (0,1,16,7,8,17,24)[seed%7],4 if phase%6<1.2 else 12,2*i)
                 if (seed*31%100+.5)/100 > density:
                     continue
                 # Each customer browses a stretch of counter, pausing at both ends.
-                arch = (1,3,7,13,2,0)[seed%6]
+                arch = (1,3,7,13,2,0,16,18,19)[(seed//3)%9]
                 cycle = phase%8
                 direction = 1 if cycle<4 else -1
                 step = min(1.6,cycle%4)

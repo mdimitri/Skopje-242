@@ -81,15 +81,26 @@ def layout():
         rows = [(*center,a,n,small)]
         occupied.append(lot)
         if replace or key == "bit":
-            from shapely.affinity import translate
             for side in (-1,1):
                 for i in range(1,4):
                     u,v = -s*side*i*7.2,c*side*i*7.2
-                    other = translate(lot,u,v)
-                    if not free.covers(other):
+                    # Obstructions at one end need not cost the entire parallel aisle.
+                    rotation = np.array([[c,s],[-s,c]])
+                    found = False
+                    for count in range(n, max(2,n//3), -1):
+                        corners = np.array([[-1,-1],[1,-1],[1,1],[-1,1]]) * (count*1.3+.12,width/2)
+                        offsets = sorted(range(count-n,n-count+1),key=abs)
+                        targets = center+(u,v)+np.outer(offsets,(1.3*c,1.3*s))
+                        lots = sh.polygons(targets[:,None,:]+corners @ rotation)
+                        valid = np.flatnonzero(sh.covers(free,lots))
+                        if len(valid):
+                            j = valid[0]
+                            rows.append((*targets[j],a,count,False))
+                            occupied.append(lots[j])
+                            found = True
+                            break
+                    if not found and key != "bit":
                         break
-                    rows.append((center[0]+u, center[1]+v,a,n,False))
-                    occupied.append(other)
         print(key, len(rows), n, center.round(1).tolist(), round(math.degrees(a)), flush=True)
         yield key,label,rows, list((area if replace else lot).exterior.coords)[:-1],replace
 

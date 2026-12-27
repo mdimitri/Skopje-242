@@ -476,7 +476,7 @@ def _apply_records(world, records, sources, on_points=None):
     n_done = 0
     for rec in records:
         bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans, *market = rec
-        if i in roofs:
+        if i in roofs or i in getattr(world, "market_shells", ()):
             continue
         ring = np.asarray(ring_list, np.float64) + (dx, dz)
         x0, z0 = ring.min(0)

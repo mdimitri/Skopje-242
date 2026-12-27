@@ -61,17 +61,16 @@ def market(key, label, rows, terrain, base):
         for i in (0,3):
             quad(tuple(point(i+j,.54,.8) for j in (3,2,1,0)),col)
 
-    def sign(x,h,side):
+    def sign(x,h,side,text,dy=.34):
         color,letters = (GREEN,WHITE) if key=="cair" else (WHITE,GREEN)
-        box(x,h,0,.12,.68,4.6,color)
         font = ImageFont.truetype("assets/fonts/DejaVuSans-Bold.ttf",19)
-        mask = font.getmask(label)
+        mask = font.getmask(text)
         w,d = mask.size
         pixels = np.array(mask).reshape(d,w)>110
-        k = min(4.35/w,.49/d)
+        k = min(4.35/w,(.235 if key=="cair" else .49)/d)
         for j,line in enumerate(pixels):
             for l,r in np.flatnonzero(np.diff(np.r_[False,line,False])).reshape(-1,2):
-                box(x+side*.067,h+.34+(d/2-j)*k,side*(w-l-r)*k/2,.016,k*1.01,k*(r-l),letters)
+                box(x+side*.09,h+dy+(d/2-j)*k,side*(w-l-r)*k/2,.025,k*1.01,k*(r-l),letters)
 
     def wares(x,z,y,side,i):
         for j in range(3):
@@ -125,24 +124,41 @@ def market(key, label, rows, terrain, base):
         street = key.startswith("street")
         if not small and row==0 and key not in ("bit","rasadnik","sp"):
             for side in (-1,1):
-                sign(side*half,top-.58,side)
+                box(side*half,top-.58,0,.12,.68,4.6,GREEN if key=="cair" else WHITE)
+                if key=="cair":
+                    sign(side*half,top-.58,side,"TREGU I GJELBËR ÇAIR",.49)
+                sign(side*half,top-.58,side,label,.19 if key=="cair" else .34)
+                if key in ("bunjakovec","cair"):
+                    for m in (-1,1):
+                        box(side*half,top-3.54,m*1.52,.23,3,.23,WHITE)
+                        box(side*half,top-.64,m*2.39,.18,.67,1.66,WHITE)
+                        for k in range(10):
+                            box(side*half,top-3.54,m*(1.68+k*.16),.055,3,.047,GREEN,1)
+                        box(side*half,top-1,m*2.4,.1,.09,1.6,GREEN,1)
         for side in ((1,) if small else (-1,1)):
             z = .54 if small else side*2.08
             for i in range(n):
                 x = (2*i+1-n)*1.3
                 y = height(x,z)
                 if street:
-                    box(x,y-.35,z,.085,3,.085,STEEL,1)
+                    box(x,y-.35,z,.085,3.12,.085,STEEL,1)
+                    canopy = {"street_cair":(55,106,179),"street_zelen":(184,52,36),
+                              "street_bit":(203,139,51)}[key]
                     for j in range(12):
                         def edge(k,r,h):
                             return (x+math.cos(k*math.pi/6)*r,y+h,z+math.sin(k*math.pi/6)*r)
-                        col = roof if j%2 else WHITE
+                        col = canopy if j%2 else WHITE
                         quad((edge(j,.04,2.77),edge(j+1,.04,2.77),edge(j+1,1.17,2.32),edge(j,1.17,2.32)),col)
                         quad((edge(j,1.17,2.32),edge(j+1,1.17,2.32),edge(j+1,1.17,2.15),edge(j,1.17,2.15)),col)
                 else:
                     far = 1.73 if small else side*3.23
                     near = -1.72 if small else side*gap/2
                     tint = (175,58,50) if key=="bit" and (i+row)%5==1 else roof
+                    if key=="bit":
+                        for j in range(8):
+                            box(x-1.22+j*.33,top,side*1.82,.039,.045,2.77,STEEL,1)
+                        if i%3==0:
+                            box(x,top-.4,near,2.58,.33,.045,(168,55,43))
                     for j in range(11):
                         l = x-1.3+j*2.6/11
                         r = l+2.6/11
@@ -161,9 +177,15 @@ def market(key, label, rows, terrain, base):
                         box(x,top+rise,0,2.6,.035,gap,(198,215,214),2)
                     if i%2==0:
                         box(x,top-.18,z,1.35,.055,.11,WHITE,1,1)
-                box(x,y-.36,z,2.45,1.15,.84,counter)
-                for j in (-1,0,1):
-                    box(x+j*.8,y+.05,z-side*.425,.75,.66,.03,tuple(int(v*.86) for v in counter))
+                if street:
+                    for j in (-1,0,1):
+                        for k in range(4):
+                            box(x+j*.8,y-.2+.245*k,z,.765,.23,.79,WOOD if (j+k)%2 else WHITE)
+                            box(x+j*.8,y-.11+.245*k,z-.398,.28,.05,.014,INK)
+                else:
+                    box(x,y-.36,z,2.45,1.15,.84,counter)
+                    for j in (-1,0,1):
+                        box(x+j*.8,y+.05,z-side*.425,.75,.66,.03,tuple(int(v*.86) for v in counter))
                 box(x,y+.79,z,2.53,.08,.95,STEEL,1)
                 wares(x,z,y+.87,side,i)
                 if key in ("biser","taftalidze","butel") and i%2==0:
