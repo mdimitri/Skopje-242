@@ -7,7 +7,8 @@ import font
 import present
 
 # Public key, display name, entry module. Only runnable activities appear here.
-GAMES = {"ajvar": ("01    Ајвар сезона", "sandboxes.activities.ajvar.scene")}
+GAMES = {"ajvar": ("Сезона на ајвар", "sandboxes.activities.ajvar.scene"),
+         "carwash": ("Автоперална", "sandboxes.activities.carwash")}
 INK = (35, 29, 26, 255)
 PAPER = (255, 239, 204, 255)
 GOLD = (246, 181, 73, 255)
@@ -63,9 +64,14 @@ def panel(ui, error, games, choice):
             pick = key
     box(665, 100, 515, 460, PAPER)
     text("Пробна игра", 706, 144, 40, RED, "cond")
-    for i, line in enumerate(("Без промени во зачуваната игра.", "Пробната остава е привремена.",
-                              "F1 – F6    Пробај одделна фаза", "F7    Следна пробна серија",
-                              "F8    Дијагностика и мерења", "Esc    Назад")):
+    if games[choice] == "carwash":
+        lines = ("Без промени во зачуваната игра.", "Избери кола и боја.", "150 секунди бесплатно",
+                 "A / D    Движење околу колата", "Десен клик    Пена     Лев клик    Вода", "Esc    Избери друга кола")
+    else:
+        lines = ("Без промени во зачуваната игра.", "Пробната остава е привремена.",
+                 "F1 – F6    Пробај одделна фаза", "F7    Следна пробна серија",
+                 "F8    Дијагностика и мерења", "Esc    Назад")
+    for i, line in enumerate(lines):
         text(line, 706, 227+45*i, 21, INK, i == 2, 448)
     if error:
         text(error, 92, 586, 19, GOLD, True, 1100)
@@ -79,7 +85,7 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
     qc = sim is None
     shelf = {} if qc else sim.sandbox_data
     games = list(GAMES)
-    choice = 0
+    choice = games.index(key) if key else 0
     scene = None
     error = ""
     first = True
@@ -100,7 +106,7 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
             if key and scene is None:
                 try:
                     scene = importlib.import_module(GAMES[key][1]).Scene(sim, shelf, site, seed)
-                    scene.sounds.prepare(volume)
+                    scene.prepare(volume)
                     error = ""
                 except Exception:
                     traceback.print_exc()
@@ -117,6 +123,10 @@ def run(key=None, sim=None, site="", music=None, seed=1, aud=None, volume=0.):
             try:
                 if scene is None:
                     choice = (choice+rl.is_key_pressed(rl.KEY_DOWN)-rl.is_key_pressed(rl.KEY_UP)) % len(games)
+                    if rl.get_mouse_delta().x or rl.get_mouse_delta().y or ui.click:
+                        for i in range(len(games)):
+                            if ui.hit(96,296+77*i,505,66):
+                                choice = i
                     selected = panel(ui, error, games, choice)
                     if selected == "back" or rl.is_key_pressed(rl.KEY_ESCAPE):
                         return True

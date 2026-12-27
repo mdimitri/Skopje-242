@@ -2,7 +2,9 @@
 
 [Strategy](strategy.md) · [Word catalogue](../sandboxes/Skopje%20242%20-%20Sandbox%20Ideas.docx) · [Activity register](#activity-register) · [History](#change-history) · [Recovery](#recovery-procedure)
 
-**First playable** — Wave 0 hosts [01 Ajvar](../sandboxes/designs/001_ajvar.md) from both the title and solo city. Use **МИНИ ИГРИЦИ → 01 Ајвар сезона** or `run.bat sandbox ajvar --seed 242` for isolated QA. See [the test record](#a01-test-record).
+**First playable** — Wave 0 hosts [01 Ajvar](../sandboxes/designs/001_ajvar.md) from both the title and solo city. Use **МИНИ ИГРИЦИ → Сезона на ајвар** or `run.bat sandbox ajvar --seed 242` for isolated QA. See [the test record](#a01-test-record).
+
+**Manual wash QC** — **МИНИ ИГРИЦИ → Автоперална** or `run.bat sandbox carwash` opens the [vehicle and paint picker](../sandboxes/designs/manual-wash.md). The trial uses a temporary vehicle, without city payment or rewards. The same wash continues without a timer from 90%. F switches to drying, waxing and polishing. Space opens inspection and P saves a photo. Regression checks cover 600 paint codes, scrolling, reward once, continued washing, local drying and buffing. Render checks used the Yugo, Golf 2, Niva and a BMW. Check other models and avatars in player QC.
 
 ## Starting point
 

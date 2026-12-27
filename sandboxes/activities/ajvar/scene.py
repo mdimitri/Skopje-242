@@ -56,6 +56,9 @@ class Scene:
         elif data.get("spoiled"):
             self.say("Баба","Денес јас го чувам маслото. Знам што беше лани!")
 
+    def prepare(self, volume):
+        self.sounds.prepare(volume)
+
     def restart(self, seed, stage):
         self.stage = stage
         self.batch = Batch.fixture(seed,stage)

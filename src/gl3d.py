@@ -1922,7 +1922,72 @@ def paint_scheme(kind, color, player=False):
     return body, None, stripe
 
 
+CAR_SHELLS = frozenset(("hatch","mini","sedan","suv","wagon","taxi","van","pickup"))
+
+
+@lru_cache(maxsize=1024)
+def _underbody(kind, level, lowered):
+    """Opaque belly pan and recessed wheel tubs, fixed to the chassis during steering."""
+    name = V.IDS[kind]
+    axles = carmesh.axles(name)
+    if not axles:
+        return None
+    length,width = visual_dims(kind)[:2]
+    bottom = min(float(p[:,1].min()) for _,p,_ in carmesh.load(name)[0] if len(p))
+    floor = max(.075,min(bottom,min(a[1] for a in axles)) - .008 - (V.STRIPED_DROP if lowered else 0))
+    panels = []
+    def quad(a,b,c,d):
+        panels.extend((a,b,c,a,c,d))
+    # Narrow at the axles, wider between them. Leave the steered tyres free.
+    half = min(a[2] for a in axles)*.72
+    end = min(length*.445,max(abs(x)+r*1.12 for x,r,_,_ in axles))
+    quad((-end,floor,-half),(end,floor,-half),(end,floor,half),(-end,floor,half))
+    for side in (-1,1):
+        inside = side*half
+        outer = side*width*.40
+        for front,rear in zip(axles,axles[1:]):
+            x0,x1 = rear[0]+rear[1]*1.18,front[0]-front[1]*1.18
+            if x1>x0:
+                quad((x0,floor,inside),(x1,floor,inside),(x1,floor,outer),(x0,floor,outer))
+        for x,r,track,_ in axles:
+            # Closed semicircle behind the tyre and an inward-facing curved arch.
+            radius = min(1.49*r,length*.48-abs(x))
+            if radius<=0:
+                continue
+            rim = side*min(width*.43,track+.018)
+            top = min(visual_dims(kind)[3]*.91,r*2.81)
+            # Taper underneath the bonnet and boot rather than piercing sloped bodywork.
+            shoulder = min(top,r*1.78)
+            quad((x-radius,floor,inside),(x+radius,floor,inside),
+                 (x+radius,shoulder,inside),(x-radius,shoulder,inside))
+            quad((x-radius,shoulder,inside),(x+radius,shoulder,inside),
+                 (x+radius*.55,top,inside),(x-radius*.55,top,inside))
+            crown = [(x+radius*math.cos(a),min(top-.025,r+1.48*r*math.sin(a)))
+                     for a in np.linspace(0,math.pi,11)]
+            arc = [(x+radius,floor),*crown,(x-radius,floor)]
+            for (u,y),(v,h) in zip(arc,arc[1:]):
+                quad((u,y,inside),(v,h,inside),(x+.89*(v-x),min(h,r+(h-r)*.88),rim),
+                     (x+.89*(u-x),min(y,r+(y-r)*.88),rim))
+    points = np.asarray(panels,np.float32).reshape(-1,3,3)
+    # Both sides must occlude the road, including from underneath a rolled car.
+    pos = np.concatenate((points,points[:,::-1])).reshape(-1,3)
+    uv = np.zeros((len(pos),2),np.float32)
+    uv[:,1] = -1  # Matte liner, excluded from washable paint.
+    col = np.tile(np.array([8,9,10,255],np.uint8),(len(pos),1))
+    return pos,uv,col
+
+
 def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, door=None):
+    kind %= V.N
+    arrays = _vehicle_surfaces(kind,color,dents,burnt,player,steer_wheels,door)
+    if door != "leaf" and V.STYLE[kind] in CAR_SHELLS and carmesh.has(V.IDS[kind]) and V.EXTRA[kind] != "tow":
+        liner = _underbody(kind,carmesh.level(),V.has_stripes(kind,color))
+        if liner is not None:
+            return tuple(np.concatenate((a,b)) for a,b in zip(liner,arrays))
+    return arrays
+
+
+def _vehicle_surfaces(kind, color, dents, burnt, player, steer_wheels, door):
     """Car arrays with a uv.x tag for paint, pearlescent paint, glass or matte surfaces."""
     kind %= V.N
     if carmesh.has(V.IDS[kind]) and V.EXTRA[kind] != 'tow':

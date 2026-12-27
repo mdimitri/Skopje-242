@@ -575,3 +575,35 @@ Continue in the order of the three remaining groups. Pick a line for what the pl
 **27   Trust.** Hand over the camera after a good shot. **28   The neighbourhood.** Invite the spectators to help clean up and show one person actually doing it.
 
 **29   Credit.** Sign the mural together. **30   The balcony critic.** Offer a spectator’s challenge as an optional final round. Accept a refusal without another prompt.
+
+## 14   Автоперална
+
+### Let the player decide when to leave
+
+The first wash ended two seconds after the car reached 90%. That made the last muddy wheel irrelevant. A player who wanted a clean photograph had to race the result screen. The revision awards the city benefit once, stops the timer and keeps the same vehicle in the bay. The player can leave, chase the last patch, polish a door or study the finish.
+
+**Keep the evidence.** The car must match the one that entered, including its dents and colour. Forcing the personal paint on a borrowed car broke the handoff. The title picker and the bay now use the same car and paint codes. Inspect the result with the wheels turned. A low view revealed sky through the arches that an overhead shot had concealed.
+
+**Give the tool a body.** A detached sleeve looked wrong even with a working wrist. Use the full hero, bend the knees at the sill and turn the shoulders with each pass. In a repair game, check that the mechanic’s feet and wrench agree on which wheel is being fixed. Compare the shortest and tallest characters at both extremes.
+
+### Finish one panel under a moving light
+
+Left drag with the towel to dry a patch. Right drag to spread wax. Left drag over the cloudy film to buff it. Stop moving and the rubbing sound and work should stop too. Water loads the towel. Wring it out with R or continue more slowly. Return to the lance with F if dirt remains. The dry door, untouched door and cloudy patch should look different as the lamps cross them.
+
+**Test.** Reach the target with almost no time left. Wait beyond the original deadline, finish the other side, switch to inspection, take a photo and return. Verify one reward, continued control and no printed interface on the photograph.
+
+## Reuse 14   Separate a reward from a farewell
+
+### Keep a reason to look closer
+
+**A repair shop.** A safe bicycle can pass inspection while a bent basket still rattles. Let the mechanic fix it, ride around the block or leave. Return to the same bicycle with the same basket. An optional finishing gesture should improve something the player can see or hear.
+
+**A performance.** After a street band has earned its fee, let the musicians play an encore or listen to their own recording. Keep the agreed fee fixed. Let a player leave immediately without losing it.
+
+### Review a finish in motion
+
+A stationary screenshot hid two different defects. A vehicle looked clean even when the colour came from the wrong car. A dark liner that closed the gap on one model crossed another model’s bonnet. Keep a familiar test subject, a short vehicle and a model with a low sloping front. Inspect from above, from wheel height and underneath.
+
+**Transfer test.** In a mural game, clean half the wall and seal a single strip. Rotate a work light across the result. Check that the brush changes only the touched paint, that holding still earns nothing and that skipping the seal preserves the original reward.
+
+**Evidence.** The wash regression checks cover threshold timing, reward ownership, motion and local finish state. A visual pass with representative cars is separate from checking every model. The bicycle, band and mural examples are proposals.

@@ -9,6 +9,7 @@ import font
 import gl3d
 import wash_audio
 import wash_flow
+import wash_finish
 
 V = rl.Vector3
 UP = V(0, 1, 0)
@@ -57,6 +58,7 @@ class Coating:
         self.dirt = np.ones((32,32,72), np.float32)
         self.foam = np.zeros_like(self.dirt)
         self.wet = np.zeros_like(self.dirt)
+        self.film = np.zeros_like(self.dirt)
         self.grid = np.indices(self.dirt.shape, dtype=np.float32)
         # Sample a surface once per visible grid column from above and the four sides.
         tri = pos.reshape(-1,3,3)
@@ -71,11 +73,14 @@ class Coating:
                 view[axis] = slice(None,None,sign)
                 a = skin[tuple(view)]
                 outer[tuple(view)] |= a & (a.cumsum(axis)==1)
+        self.skin = outer
         self.surface = np.nonzero(outer)
         self.pixels = np.full((*self.dirt.shape,4),255,np.uint8)
         self.pixels[...,1:3] = 0
+        self.pixels[...,3] = 128
         # Adjacent runnels have different speeds so foam fingers form under a patch.
         self.mobility = .52+.92*np.random.default_rng(242).random(72)
+        self.stripped = 0.
         self.routing(outer)
         self.rng = np.random.default_rng()
 
@@ -104,7 +109,7 @@ class Coating:
             field[self.surface] -= moving
             np.add.at(field,self.down,moving[~self.edges])
             self.pool[:,i] += moving[self.edges]
-            field *= math.exp(-dt*(.065 if i==0 else .024))
+            field *= math.exp(-dt*(.39 if i==0 else .024))
         self.pixels[...,1] = np.minimum(255,self.foam*255)
         self.pixels[...,2] = np.minimum(255,self.wet*255)
         mass = self.pool.sum(axis=1)
@@ -117,17 +122,20 @@ class Coating:
     def spray(self, hit, soap, dt):
         z,y,x = self.grid
         d2 = (z-15.5-10*hit.z)**2+(y-.5-10*hit.y)**2+(x-35.5-10*hit.x)**2
-        mask = d2 < 36
-        strength = dt*np.minimum(1,(36-d2[mask])/14)
+        radius2 = 10.24 if soap else 8.41
+        mask = d2 < radius2
+        self.film[mask] = np.maximum(0,self.film[mask])
+        strength = dt*np.minimum(1,(radius2-d2[mask])/(radius2*.58))
         self.wet[mask] = np.minimum(1.7,self.wet[mask]+strength*8)
         if soap:
-            falloff = np.clip((36-d2[mask])/26,0,1)
+            falloff = np.clip((radius2-d2[mask])/(radius2*.85),0,1)
             self.foam[mask] = np.minimum(1.6,self.foam[mask]+strength*10*falloff**2)
         else:
+            before = self.foam[self.surface].sum()
             rate = np.where(self.foam[mask]>.05,3.,1.)
             self.dirt[mask] = np.maximum(0,self.dirt[mask]-strength*rate)
             self.foam[mask] = np.maximum(0,self.foam[mask]-strength*2.7)
-            self.foam[mask & (self.dirt == 0)] = 0
+            self.stripped = float(before-self.foam[self.surface].sum())
         self.pixels[...,0] = self.dirt*255
         self.pixels[...,1] = np.minimum(255,self.foam*255)
         return 1-float(self.dirt[self.surface].mean())
@@ -171,19 +179,29 @@ float bubbles(vec2 v){
 
 FS = COMMON + """
 uniform sampler2D texture1;
-vec3 sliceAt(vec3 q,float z){
-    return texture(texture1,vec2(q.x,q.y+32.*z)/vec2(72,1024)).rgb;
+uniform float reveal;
+vec4 sliceAt(vec3 q,float z){
+    return texture(texture1,vec2(q.x,q.y+32.*z)/vec2(72,1024));
 }
 void main(){
+    if(uv.x==0. && uv.y==-1.) { color=vec4(paint,1.); return; }
     vec3 q=clamp(p*10.+vec3(36,1,15.5),vec3(.5,.5,0),vec3(71.5,31.5,30.99));
-    vec3 coat=mix(sliceAt(q,floor(q.z)),sliceAt(q,ceil(q.z)),fract(q.z));
+    vec4 coat=mix(sliceAt(q,floor(q.z)),sliceAt(q,ceil(q.z)),fract(q.z));
     vec3 n=normalize(cross(dFdx(p),dFdy(p)));
     vec3 r=reflect(normalize(p-eye),n);
     vec2 st=vec2(p.x+p.z,p.y+.51*p.z);
     float grain=noise(floor(st*173.));
-    float lanes=sin(95.*st.x+2.*sin(st.y*13.));
-    float run=smoothstep(.81,1.,lanes)*(.5+.5*sin(p.y*18.+time*4.+floor(st.x*30.)));
+    float lane=floor(st.x*42.);
+    float seed=noise(vec2(lane,3.8));
+    float path=fract(st.x*42.+.09*sin(17.*p.y+lane))-.5;
+    float tail=fract(p.y*(2.5+seed)+time*(.8+seed)+seed);
+    float run=(1.-smoothstep(.01,.13,abs(path)))*(1.-smoothstep(.01,.42,tail))
+              *smoothstep(.28,.92,seed)*(1.-abs(n.y));
     float wet=coat.b;
+    float finish=coat.a*2.-1.;
+    float panel=smoothstep(.85,1.,uv.x)*(1.-step(1.6,uv.x));
+    float wax=max(0.,-finish)*panel;
+    float shine=max(0.,finish)*panel;
     vec3 clean=paint;
     if(uv.x>2.5) clean*=texture(texture0,uv-vec2(3,0)).rgb;
     float spec=uv.x<.1?.11:.53;
@@ -195,14 +213,22 @@ void main(){
               *(1.-smoothstep(3.,3.45,abs(ceiling.x)))*step(.01,r.y);
     float glint=pow(max(0.,dot(r,fill)),26.);
     clean+=vec3(.82,.94,1.)*(lamp+.45*glint)*(spec+.3*wet);
+    vec2 wall=p.xy+r.xy*(8.-abs(p.z))/max(.05,abs(r.z));
+    float strip=exp(-6.*abs(wall.y-2.4));
+    float reflection=.65+.35*cos(wall.x*3.3);
+    clean=clean*(1.+shine*.12)+shine*(vec3(.12,.19,.24)*reflection+
+          vec3(.88,.96,1.)*(strip*.75+lamp*.46+.42*glint));
+    clean=mix(clean,vec3(.96,.88,.76),wax*(.49+.08*sin(92.*st.x+3.*sin(24.*st.y))+.20*grain));
     float streak=sin(p.x*23.+p.y*6.+sin(p.z*18.))+sin(p.z*12.+p.y*17.);
     vec3 mud=vec3(.34,.235,.14)*(.82+.24*n.y+.37*grain+.073*streak);
     float grime=clamp(.19+.42*(1.-smoothstep(.07,.87,p.y))+.21*grain+.071*streak,.04,.96);
     vec3 base=mix(clean,mud,grime*coat.r);
-    base+=wet*(.21*run+.14*bubbles(st*39.));
+    base+=smoothstep(.24,.91,wet)*(.20*run+.065*bubbles(st*39.));
+    float mark=reveal*smoothstep(.03,.25,coat.r);
+    base=mix(base,vec3(1.,.51,.06),mark*(.45+.17*sin(46.*(p.x+p.y+p.z)+time*3.)));
     float foam=smoothstep(.065,.48,coat.g*(1.+.38*run+.25*streak)+.10*(grain-.5));
     vec3 froth=vec3(.67,.75,.81)+.13*grain+.1*n.y-.19*bubbles(st*32.);
-    color=vec4(mix(base,froth,foam),1.);
+    color=vec4(mix(base,froth,foam*(1.-.6*mark)),1.);
 }"""
 
 FLOOR = COMMON + """
@@ -213,11 +239,13 @@ void main(){
     vec2 grout=abs(fract(pt)-.5);
     float seam=smoothstep(.484,.5,max(grout.x,grout.y));
     vec3 base=vec3(.34,.38,.4)*(.93+.16*grit-.28*seam+.065*noise(floor(pt)));
-    vec2 wet=texture(texture0,clamp(pt/16.+.5,.003,.997)).rg;
+    vec3 surface=texture(texture0,clamp(pt/16.+.5,.003,.997)).rgb;
+    vec2 wet=surface.rg;
+    base*=1.-.27*surface.b;
     float ripple=sin(pt.x*42.+sin(pt.y*13.)+time*5.)*.03;
     vec3 r=reflect(normalize(p-eye),vec3(0,1,0));
     float gleam=pow(abs(sin(6.*r.z+3.*r.x+ripple)),39.);
-    base=mix(base,base*.57+vec3(.09,.17,.21)+gleam*.48,smoothstep(.01,.45,wet.x));
+    base=mix(base,base*.57+vec3(.09,.17,.21)+gleam*.41,smoothstep(.01,.45,wet.x+.21*surface.b));
     base=mix(base,vec3(.72,.79,.84)+grit*.1-.22*bubbles(pt*28.),
              smoothstep(.02,.48,wet.y*(.72+.65*grit)));
     vec2 uvShadow=vec2(pt.x,-pt.y)/18.+.5;
@@ -305,13 +333,19 @@ class Wash:
         self.name = gl3d.V.NAMES[car.kind]
         self.flow = wash_flow.Spray()
         self.audio = wash_audio.BayAudio(volume)
-        self.coat = Coating(pos)
+        washable = pos[~((uv[:,0]==0)&(uv[:,1]==-1))]
+        self.coat = Coating(washable)
+        self.finish = wash_finish.Finish(self.coat,pos,uv)
+        self.towel = None
+        self.detail = False
+        self.notice = ""
+        self.notice_time = 0.
         self.pos = np.ascontiguousarray(pos,np.float32)
         self.mesh = rl.Mesh()
         self.mesh.vertexCount = len(pos)
         self.mesh.triangleCount = len(pos)//3
         self.mesh.vertices = rl.ffi.cast("float *",rl.ffi.from_buffer(self.pos))
-        img = rl.gen_image_color(72,1024,rl.Color(255,0,0,255))
+        img = rl.gen_image_color(72,1024,rl.Color(255,0,0,128))
         self.texture = rl.load_texture_from_image(img)
         rl.set_texture_filter(self.texture,rl.TEXTURE_FILTER_BILINEAR)
         rl.unload_image(img)
@@ -331,7 +365,7 @@ class Wash:
         rl.set_texture_filter(self.shadows.texture,rl.TEXTURE_FILTER_BILINEAR)
         self.concrete.locs[rl.SHADER_LOC_MAP_SPECULAR] = rl.get_shader_location(self.concrete,"texture1")
         self.floor.materials[0].maps[1].texture = self.shadows.texture
-        self.suds = suds_model(pos)
+        self.suds = suds_model(washable)
         self.bubbles = rl.load_shader_from_memory(SUDS_VS,SUDS_FS)
         self.suds.materials[0].shader = self.bubbles
         gl3d.set_texture(self.suds,self.texture)
@@ -343,10 +377,14 @@ class Wash:
         self.radius = max(3.35,float(abs(pos[:,0]).max())+1.05)
         self.left = None
         self.result = ""
+        self.complete = self.inspect = self.reveal = False
+        self.dirt_hint = rl.get_shader_location(self.shader,"reveal")
 
     def close(self):
         for model,_ in self.heroes.values():
             gl3d.free_model(model)
+        if self.towel:
+            self.towel.close()
         self.audio.close()
         gl3d.free_model(self.suds)
         rl.unload_shader(self.bubbles)
@@ -371,6 +409,21 @@ class Wash:
             self.hold -= dt
             if self.hold <= 0:
                 return False
+        if self.complete and rl.is_key_pressed(rl.KEY_SPACE):
+            self.inspect = not self.inspect
+            if self.inspect:
+                self.notice,self.notice_time = "A / D  врти    P  слика    Space  назад    Esc  излез",3.
+        self.notice_time -= dt
+        if self.left is not None and rl.is_key_pressed(rl.KEY_H):
+            self.reveal = not self.reveal
+            self.notice,self.notice_time = ("Портокалово  •  тука остана кал." if self.reveal else "Проверката е исклучена."),2.
+        if self.complete and not self.inspect and rl.is_key_pressed(rl.KEY_F):
+            self.detail = not self.detail
+            if self.towel is None:
+                self.towel = wash_finish.Towel(self.sim.lik,np.abs(self.pos[:,[0,2]]).max(axis=0))
+        if self.detail and not self.inspect and rl.is_key_pressed(rl.KEY_R):
+            self.finish.load = 0.
+            self.notice,self.notice_time = "Крпата е исцедена.",1.4
         active = self.left is not None and not self.result
         down = rl.is_key_down
         move = int(down(rl.KEY_D) or down(rl.KEY_RIGHT) or down(rl.KEY_PERIOD)) - int(
@@ -383,7 +436,11 @@ class Wash:
         radius = self.radius
         # Look past the hero's right shoulder, keeping the roof and tyres in frame.
         eye = V(c*(radius+3.1)-s*1.95,3.05,s*(radius+3.1)+c*1.95)
-        cam = rl.Camera3D(eye,V(0,.54,0),UP,49,rl.CAMERA_PERSPECTIVE)
+        if self.inspect:
+            eye = V(c*(radius+2),1.25,s*(radius+2))
+        elif self.detail:
+            eye = V(c*(radius+1.6),2.65,s*(radius+1.6))
+        cam = rl.Camera3D(eye,V(0,.74 if self.inspect or self.detail else .54,0),UP,49,rl.CAMERA_PERSPECTIVE)
         mouse = rl.get_mouse_position()
         ray = rl.get_screen_to_world_ray_ex(mouse,cam,w,h)
         hit = rl.get_ray_collision_mesh(ray,self.mesh,rl.matrix_identity())
@@ -396,7 +453,12 @@ class Wash:
             if rl.vector3_dot_product(normal,ray.direction)>0:
                 normal = rl.vector3_negate(normal)
         soap = rl.is_mouse_button_down(rl.MOUSE_BUTTON_RIGHT)
-        firing = active and (soap or rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT))
+        held = soap or rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT)
+        firing = active and not self.inspect and not self.detail and held
+        if self.detail and not self.inspect and hit.hit:
+            self.finish.stroke(aim,normal,held and not move,soap,dt)
+        else:
+            self.finish.lift()
         if firing:
             # The camera can see over a roof that blocks the actual lance.
             _,(x,y,z) = self.hero(characterart.GUN2_WALK_BASE+int(self.walk)%8 if move else characterart.GUN2_IDLE)
@@ -407,24 +469,37 @@ class Wash:
                 hit,aim,normal = front,front.point,front.normal
                 mouse = rl.get_world_to_screen_ex(aim,cam,w,h)
         if firing and hit.hit:
-            self.score = self.coat.spray(aim,soap,min(self.left,dt,.1))
+            self.score = self.coat.spray(aim,soap,min(dt,.1) if self.complete else min(self.left,dt,.1))
         if self.left is not None:
+            self.finish.encode()
             runoff = self.coat.advance(dt)
-            self.flow.step(dt,aim,normal,firing,soap,runoff)
-            self.audio.update(dt,firing,soap,hit.hit,max(-1,min(1,2*mouse.x/w-1)),self.flow.floor.drain)
+            self.flow.step(dt,aim,normal,firing,soap,runoff,self.coat.stripped)
+            self.coat.stripped = 0.
+            self.audio.update(dt,firing,soap,hit.hit,max(-1,min(1,2*mouse.x/w-1)),self.flow.floor.drain,
+                              self.finish.speed,self.finish.buff)
             for tex,data in ((self.texture,self.coat.pixels),(self.pool,self.flow.floor.pixels)):
                 rl.update_texture(tex,rl.ffi.cast("void *",rl.ffi.from_buffer(data)))
-        if active:
+        if active and not self.complete:
             self.left = max(0,self.left-dt)
-            if self.score >= TARGET or not self.left:
+            if self.score >= TARGET:
+                self.complete = True
+                self.reward = ""
+                if self.sim.wanted and self.sim.wanted.level:
+                    self.sim.wanted.wash_car()
+                    self.reward = "   −1 ѕвезда"
+            elif not self.left:
                 self.hold = 2.
                 self.result = "Времето истече"
-                if self.score >= TARGET:
-                    self.result = "Чиста кола!"
-                    if self.sim.wanted and self.sim.wanted.level:
-                        self.sim.wanted.wash_car()
-                        self.result += "   −1 ѕвезда"
+        if self.detail and not self.inspect:
+            self.towel.update(self.finish,c,s,dt)
         self.shadow_pass(c,s,move)
+        if self.inspect and rl.is_key_pressed(rl.KEY_P):
+            try:
+                file = wash_finish.photo(lambda: self.scene(eye,c,s,move,aim,False,False),w,h,cam)
+                self.notice = f"Слика   {file}"
+            except OSError:
+                self.notice = "Сликата не се зачува. Обиди се повторно."
+            self.notice_time = 5.
         if present is not None:
             present.begin()
         try:
@@ -441,19 +516,43 @@ class Wash:
             self.scene(cam.position, c, s, move, aim, firing, soap)
         finally:
             rl.end_mode_3d()
+        if self.notice_time>0:
+            rl.draw_rectangle(0,h-40,w,40,DARK)
+            font.draw_text(font.fit(self.notice,18,w-32),16,h-31,18,CYAN)
+        if self.inspect:
+            return
         if self.left is None:
             self.menu(w,h)
         else:
             rl.draw_rectangle(0,0,w,78,DARK)
-            font.draw_text(self.result or f"{self.name}     {math.ceil(self.left)} сек.    {int(self.score*100)}% / 90%",22,9,26,CYAN)
-            font.draw_text("A / D  движење     Десен клик  пена ×3     Лев клик  вода     Esc  излез",22,43,18,rl.WHITE)
+            if self.complete:
+                tool = "F  Млаз" if self.detail else "F  Крпа и восок"
+                status = f"{int(self.score*100)}%   Без тајмер{self.reward}    {tool}    Space  разгледај"
+                if self.detail:
+                    status = f"Сјај {int(100*self.finish.coverage)}%    Крпа {int(100*self.finish.load)}%    R  исцеди    F  млаз    Space  разгледај"
+            else:
+                status = self.result or f"{self.name}     {math.ceil(self.left)} сек.    {int(self.score*100)}% / 90%"
+            font.draw_text(font.fit(status,24,w-44),22,9,24,CYAN)
+            help_text = ("A / D  врти   Лев  суши и полирај   Десен  восок на суво   Esc  излез" if self.detail else
+                         "A / D  движење     Десен клик  пена ×3     Лев клик  вода    H  кал    Esc  излез")
+            font.draw_text(font.fit(help_text,18,w-36),22,43,18,rl.WHITE)
+            if self.detail and on_car:
+                x,y = max(0,min(w-242,int(mouse.x)-120)),max(78,int(mouse.y)-90)
+                rl.draw_rectangle(x,y,242,30,DARK)
+                font.draw_text(self.finish.hint,x+10,y+5,16,CYAN)
+            elif self.reveal and on_car:
+                x,y,z = np.floor(np.array([aim.x,aim.y,aim.z])*10+[36,1,16]).astype(int).clip(0,[71,31,31])
+                mud = math.ceil(float(self.coat.dirt[z,y,x])*100)
+                u,v = min(w-122,int(mouse.x)+22),max(78,int(mouse.y)-36)
+                rl.draw_rectangle(u,v,118,30,DARK)
+                font.draw_text(f"Кал {mud}%" if mud else "Чисто",u+8,v+4,17,rl.ORANGE if mud else CYAN)
             rl.draw_rectangle(0,74,int(w*self.score),4,CYAN)
             rl.draw_circle_lines(int(mouse.x),int(mouse.y),12,CYAN if on_car else rl.WHITE)
 
     def menu(self,w,h):
         x,y = w//2-242,h//2-152
         rl.draw_rectangle(x,y,484,304,DARK)
-        font.draw_text(f"РАЧНО МИЕЊЕ   •   {self.name}",x+24,y+18,21,CYAN)
+        font.draw_text(f"АВТОПЕРАЛНА   •   {self.name}",x+24,y+18,21,CYAN)
         font.draw_text(f"Имаш {self.sim.money} ден.     Esc  назад",x+24,y+58,19,rl.WHITE)
         for i,(seconds,cost) in enumerate(PLANS):
             row = y+96+45*i
@@ -476,13 +575,17 @@ class Wash:
         self.body.materials[0].shader = model.materials[0].shader
         try:
             rl.draw_model(self.body,V(0,0,0),1,rl.BLACK)
-            rl.draw_model_ex(model,V(c*self.radius,0,s*self.radius),UP,180-math.degrees(self.angle),V(1,1,1),rl.BLACK)
+            if not self.inspect and self.detail:
+                self.towel.actor(True)
+            elif not self.inspect:
+                rl.draw_model_ex(model,V(c*self.radius,0,s*self.radius),UP,180-math.degrees(self.angle),V(1,1,1),rl.BLACK)
         finally:
             self.body.materials[0].shader = self.shader
             rl.end_mode_3d()
             rl.end_texture_mode()
 
     def scene(self, eye, c, s, move, aim, firing, soap):
+        rl.set_shader_value(self.shader,self.dirt_hint,rl.ffi.new("float[]",[float(self.reveal and not self.inspect)]),rl.SHADER_UNIFORM_FLOAT)
         for shader,loc,clock in self.uniforms:
             rl.set_shader_value(shader,loc,rl.ffi.new("float[]",[eye.x,eye.y,eye.z]),rl.SHADER_UNIFORM_VEC3)
             rl.set_shader_value(shader,clock,rl.ffi.new("float[]",[self.flow.clock]),rl.SHADER_UNIFORM_FLOAT)
@@ -535,6 +638,11 @@ class Wash:
         if self.coat.foam.max()>.04:
             rl.draw_model(self.suds,V(0,0,0),1,rl.WHITE)
         frame = characterart.GUN2_WALK_BASE+int(self.walk)%8 if move else characterart.GUN2_IDLE
+        if self.inspect or self.detail:
+            if not self.inspect:
+                self.towel.draw(self.finish,eye)
+            self.flow.draw(None,None,False,False)
+            return
         model,(x,y,z) = self.hero(frame)
         base = V(c*self.radius,0,s*self.radius)
         rl.draw_model_ex(model,base,UP,180-math.degrees(self.angle),V(1,1,1),rl.WHITE)

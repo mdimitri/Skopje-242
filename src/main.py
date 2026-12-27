@@ -2560,7 +2560,7 @@ def main():
         from sandboxes.runtime import manager as sandbox_manager
         sim.sandbox_data = getattr(sim, "sandbox_data", {})
         sim.ajvar = ajvar_city.Courtyards(ajvar_city.sites(world))
-        hud.sites.extend(("ajvar", x, z, "Ајвар сезона (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
+        hud.sites.extend(("ajvar", x, z, "Сезона на ајвар (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
     import carwash
     import equipment
     wheel = None

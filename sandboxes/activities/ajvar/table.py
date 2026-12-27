@@ -1009,7 +1009,7 @@ void main(){
         for i,stage in enumerate((0,3)):
             page.paste(ImageOps.fit(game.snaps[stage],(752,794),Image.Resampling.LANCZOS),(1234,62+i*822))
         draw.text((64,1706),"Skopje 242",font=ImageFont.truetype(str(art.FONTS[0]),158),fill="#962d1d")
-        draw.text((1976,1781),"АЈВАР СЕЗОНА",anchor="ra",font=ImageFont.truetype(str(art.FONTS[1]),49),fill="#274838")
+        draw.text((1976,1781),"СЕЗОНА НА АЈВАР",anchor="ra",font=ImageFont.truetype(str(art.FONTS[1]),49),fill="#274838")
         draw.text((1976,1872),game.design[0],anchor="ra",font=ImageFont.truetype(str(art.FONTS[2]),42),fill="#713c2e")
         draw.rounded_rectangle((69,1974,1979,1982),4,fill="#d69347")
         return page

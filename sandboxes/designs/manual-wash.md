@@ -2,6 +2,24 @@
 
 Drive slowly into a marked bay in solo and press **3**. Buy time with **1–3**. Hold right mouse for detergent and left for water. Circle with **A/D**. Escape leaves the wash. The city pauses during the session.
 
+For a free 150-second test, open **Мини игрици → Автоперална** or run `run.bat sandbox carwash`. Type a vehicle name in Cyrillic or Latin, scroll or page through the results and select a row. Use the arrows around the finish name and click a swatch. Press Enter to wash the selected car. Escape returns to the same selection, then to the activity menu. The test vehicle is temporary.
+
+## Optional finishing pass
+
+The same wash runs in the title picker and at the city bays. The picker ranks Yugo, Golf 2 and local favourites first and includes service cars. Scroll with the mouse wheel or use the page buttons. The selected preview remains independent of the scrolling window.
+
+**Purpose.** Stop for a quick rinse on the way across town or stay to get the last streak off a favourite car. Reaching 90% in time removes one wanted star in the city if applicable. After that the timer stops permanently for this visit. A clean car, an imperfect one and one with wax still on the door can all leave. There is no second payment or reward.
+
+**Spot check.** Toggle H to stripe remaining dirt in orange and read the local percentage beside the cursor. The rinse footprint has a 29 cm radius and the foam footprint has a 32 cm radius with a feathered edge. Rinsed foam flies away from the contact point. Overspray and floor shots leave a damp trace while free water runs to the grates.
+
+**Full-body polishing.** Use the hero arrows below the paint swatches to check different heights. The city uses the current hero. A shared pose bends the knees, turns the torso and solves the working elbow against the panel. A short grip extends when a high or distant spot is out of hand reach.
+
+**Technique.** Press F to put away the lance. Left drag the towel across the panel to dry it. Right drag the round applicator to leave a pale wax film. Left drag again to buff the film. Follow the lamp reflection across a panel to spot unfinished edges. A/D orbits without applying products. R wrings out the towel. The more water it has picked up, the slower it absorbs. On a missed stroke the cloth lifts and starts fresh at the next contact. A stationary mouse makes no progress. The two fabric loops follow stroke speed.
+
+**Recovery.** Water and grime prevent wax adhesion. Follow the local prompt to dry the paint or press F to return to the jet. Rinsing clears unfinished haze. Compare the result on a polished door with an untouched one and watch the highlights as you move.
+
+**Keepsake.** Space toggles a view without the operator and controls. A/D orbits. P saves a JPEG in selfies/Avtoperalna and reports the path. Esc exits. The image is the lasting record of the finish. Wetness and wax are local to the wash. In the city the player keeps their original car and the wanted-level change.
+
 ## What to check on entry
 
 - [x] Read the active car at the moment of entry. Carry the vehicle kind, colour index, personal paint flag, dents and burn fraction into the mesh.
@@ -42,7 +60,7 @@ Drive slowly into a marked bay in solo and press **3**. Buy time with **1–3**.
 
 ## Sound checks
 
-Eight generated Foley cuts live in [assets/carwash](../../assets/carwash). Five continuous layers crossfade separately. Three short cues play on trigger transitions.
+Ten generated Foley cuts live in [assets/carwash](../../assets/carwash). Seven continuous layers crossfade separately, including towel and buffing sounds. Three short cues play on trigger transitions.
 
 - [x] **click** fires once on press. Changing modes while holding pressure does not retrigger it.
 - [x] **pump** rises with pressure and winds down after release.

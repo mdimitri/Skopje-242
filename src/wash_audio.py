@@ -14,7 +14,7 @@ class BayAudio:
         self.held = False
         self.tail = 0.
         if volume > 0 and rl.is_audio_device_ready():
-            for name in ("pump", "jet", "foam", "splash", "drain"):
+            for name in ("pump", "jet", "foam", "splash", "drain", "towel", "buff"):
                 stream = rl.load_music_stream(str(ROOT / (name+".wav")))
                 stream.looping = True
                 rl.set_music_volume(stream, 0)
@@ -28,7 +28,7 @@ class BayAudio:
         rl.set_sound_volume(snd, self.volume*level)
         rl.play_sound(snd)
 
-    def update(self, dt, firing, soap, on_car, pan, runoff):
+    def update(self, dt, firing, soap, on_car, pan, runoff, cloth=0., buff=False):
         if not self.loops:
             return
         if firing != self.held:
@@ -44,12 +44,16 @@ class BayAudio:
         targets = {"pump": .29*self.tail, "jet": .62 if firing and not soap else 0.,
                    "foam": .55 if firing and soap else 0.,
                    "splash": firing*(.42 if on_car else .16)*(.5 if soap else 1.),
+                   "towel": .33*cloth if not buff else 0.,
+                   "buff": .28*cloth if buff else 0.,
                    "drain": .23*min(1., runoff)}
         for name, (stream, gain) in self.loops.items():
             rl.update_music_stream(stream)
             gain += (targets[name]-gain)*(1-math.exp(-dt*(5 if name=="drain" else 23)))
             rl.set_music_volume(stream, gain*self.volume)
-            if name in ("jet","foam","splash"):
+            if name in ("towel","buff"):
+                rl.set_music_pitch(stream,.72+.34*cloth)
+            if name in ("jet","foam","splash","towel","buff"):
                 rl.set_music_pan(stream, .5-.26*pan)
             if name=="splash":
                 rl.set_music_pitch(stream, 1.1 if on_car else .79)
