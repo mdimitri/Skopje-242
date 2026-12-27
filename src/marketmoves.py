@@ -155,13 +155,22 @@ def carry(arrays, grip, clip, phase):
     from marketart import BOX, ROUND, WOOD, CREAM, LEAF
     item = CLIPS[clip][1]
     size = min(1.,phase*6,(1-phase)*6)
+    # Pass a single bag at the same instant in the 4 s sale and 2.4 s stop.
+    if clip==7:
+        size = min(size,(.70-phase)*18)
+    elif clip==23:
+        size = min(size,(phase-.50)*12)
     if not item or size < .01:
         return arrays
     r,l = np.array(grip[0]),np.array(grip[2])
     mid = (r+l)*.5
     parts = []
-    def add(at, dims, color, shape=BOX):
-        parts.append((shape*np.asarray(dims)*size+at,color))
+    def add(at, dims, color, shape=BOX, tilt=0.):
+        points = shape*np.asarray(dims)*size
+        if tilt:
+            c,s = math.cos(tilt),math.sin(tilt)
+            points[:,:2] = points[:,:2] @ np.array([[c,s],[-s,c]])
+        parts.append((points+at,color))
     if item in ('bag','peppers'):
         at = mid if clip in (6,21) else r
         if item=='bag':
@@ -184,21 +193,23 @@ def carry(arrays, grip, clip, phase):
     elif item in ('cloth','paper','parcel','list','rag','note','coin'):
         if item=='coin':
             for i in range(3):
-                add(l+[.042,.045,.032*i-.032],(.036,.012,.036),(245,190,47),ROUND)
+                add(l+[.086,.059,.038*i-.038],(.044,.018,.044),(245,190,47),ROUND)
         elif item=='note':
             for i in range(3):
-                add(r+[.05+i*.02,.032+i*.015,0],(.096,.008,.163),(155,198-i*14,139))
+                add(r+[.082+i*.017,.032+i*.025,0],(.096,.008,.163),(155,198-i*14,139),tilt=.43+i*.24)
         else:
             wide = max(.17,abs(r[2]-l[2]))
             at = r if item=='rag' else mid
-            add(at,(.19,.12 if item=='parcel' else .023,wide),CREAM)
+            tilt = {'list':1.12, 'cloth':-.8+.42*math.sin(phase*math.tau*2), 'paper':-.45}.get(item,0.)
+            add(at,(.19,.12 if item=='parcel' else .023,wide),CREAM,tilt=tilt)
             for j in (-1,1):
-                add(at+[j*.062,.012,0],(.016,.006,wide), (126,56,48))
+                add(at+[j*.062*math.cos(tilt),j*.062*math.sin(tilt)+.012,0],
+                    (.016,.006,wide), (126,56,48),tilt=tilt)
     else:
         color = dict(apple=(197,36,19),melon=(65,136,54),pair=(250,129,20),
                      lemon=(246,208,38),pepper=(199,45,20))[item]
         for hand in ((r,l) if item=='pair' else (mid if clip==15 else l if clip==31 else r,)):
-            at = hand+[.052,.056,0]
+            at = hand+([.105,.043,0] if item=="apple" else [.052,.056,0])
             h = .232 if item=='melon' else .17 if item=='pepper' else .109
             w = .25 if item=='melon' else .108
             add(at,(w,h,w),color,ROUND)

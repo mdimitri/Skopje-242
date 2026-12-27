@@ -117,8 +117,16 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                 return
             y = world.ground_y(xx,zz)
             distance = (xx-px)**2+(zz-pz)**2
+            types = getattr(world,"market_types",())
+            produce = not types or types[row] not in ("flowers","carsija")
+            if produce and not slot%2 and types:
+                cx,cz = xx+s*side*.78,zz-c*side*.78
+                if (cx-px)**2+(cz-pz)**2 <= 17**2:
+                    y = world.th(cx,cz)+.30
             if distance < 10**2 and frame==12:
                 choice = (row*7+side*3+i+5*int(phase//4))%len(marketmoves.SELL)
+                if not produce:
+                    choice = (4,5,6,7,8,9,10,11,12,13)[choice%10]
                 progress = phase%4/4
                 if slot%2:
                     choice += len(marketmoves.SELL)

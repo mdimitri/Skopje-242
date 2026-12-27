@@ -1071,7 +1071,8 @@ class Renderer:
         visual = model, grip, key[2]
         if tier > 1 and key[0] >= 100 and characterart.own_model(key[0]):
             self._faces[model.meshes[0].vaoId] = heromesh.LiveFace(characterart.own_model(key[0]), key[1], key[2], tier, arrays[0])
-        if tier == 1 and key[1] == key[3] == 0:
+        import marketmoves
+        if tier == 1 and key[1] == key[3] == 0 and not marketmoves.active(key[2]):
             self.ped_models[key] = visual
         else:
             if tier > 1:

@@ -39,6 +39,11 @@ def counter(pattern):
         points += (x,y,z)
         pieces.append((points,rgb))
 
+    # Raised timber duckboard gives vendors a clear view over the fruit.
+    for j in (-1,1):
+        part(j*.35,.055,.8,.084,.185,.64,WOOD)
+    for j in range(5):
+        part(0,.17,.55+j*.126,1.08,.06,.12,WOOD)
     fabric = CLOTH[pattern%5]
     # Striped fabric, fringe and the timber lips across three produce bins.
     part(0,.64,-.484,2.44,.45,.016,fabric)

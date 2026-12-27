@@ -38,6 +38,34 @@ class Markets(unittest.TestCase):
         self.r.frustum.p = (500,0,0)
         self.assertFalse(self.poses(12))
 
+    def test_performances(self):
+        import marketmoves as moves
+        import gl3d
+        import numpy as np
+        self.assertEqual(len(moves.CLIPS),32)
+        samples = set()
+        for i,clip in enumerate(moves.CLIPS):
+            poses = []
+            for step in (0,15,32,49,63):
+                frame = moves.BASE+i*moves.STEPS+step
+                arrays,_ = gl3d.ped_visual(8,0,frame,0,3,with_normals=True)
+                self.assertEqual(len(set(map(len,arrays))),1)
+                self.assertTrue(all(np.isfinite(a).all() for a in arrays))
+                poses.append(arrays[0].tobytes())
+            self.assertEqual(poses[0],poses[-1],clip[0])
+            self.assertEqual(len(set(poses)),4,clip[0])
+            samples.add(poses[2])
+        self.assertEqual(len(samples),32)
+        seen = set()
+        for i in range(128):
+            active = [p for p in self.poses(12,i*.5) if moves.active(p[6])]
+            self.assertLessEqual(len(active),6)
+            for p in active:
+                clip = (p[6]-moves.BASE)//moves.STEPS
+                self.assertEqual(clip//16,p[-1][-1]%2)
+                seen.add(clip)
+        self.assertEqual(len(seen),32)
+
     def test_market_voices(self):
         import random
         events = []
