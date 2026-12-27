@@ -253,7 +253,7 @@ Baba offers the bread and responds after the bite. Removed Мали from the spe
 
 ### A07 • 2026-12-27 • Roasting controls and refueling
 
-Hold either mouse button to inspect or carry a pepper into the basin. A quick right click flips. Each face contributes at most 70% to the halfway check. The second log uses residual heat, pauses the peppers and restores the previous camera. The on-screen heat reading drives roasting speed, door shimmer and glow. The plate has a weaker shimmer. Baba and Tetkica alternate 160 lines across seven situations, with a four-second gap between routine reactions and 13 seconds before idle chatter.
+Hold the left mouse button to inspect or carry a pepper into the basin. Right-click flips. Each face contributes at most 70% to the halfway check. The second log uses residual heat, pauses the peppers and restores the previous camera. The on-screen heat reading drives roasting speed, door shimmer and glow. The plate has a weaker shimmer. Baba and Tetkica alternate 160 lines across seven situations, with a four-second gap between routine reactions and 13 seconds before idle chatter.
 
 QC via `tools/test_ajvar.py --render` covers early and successful basin drops, inspection, flipping, refueling, camera restoration, heat response and dialogue uniqueness.
 

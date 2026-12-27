@@ -379,13 +379,8 @@ class Scene:
                     self.sounds.play("turn",.62)
         inside=u.hit(X,Y,800,500)
         i=table.pepper_pick(b,*self.orbit.plane(*self.cursor)) if inside else -1
-        right=rl.is_mouse_button_down(1)
-        self.tap_turn=False
-        if (u.down or right) and self.lift<0 and i>=0:
-            self.right_grip=right
-            self.grip_time=self.time
-            if not right:
-                self.comment("inspect")
+        if u.down and self.lift<0 and i>=0:
+            self.comment("inspect")
             self.lift=i
             self.anchor=self.cursor
         self.hot=i
@@ -408,9 +403,7 @@ class Scene:
                 self.carried=(x+(bx-x)*f+rx*math.cos(yaw)+rz*math.sin(yaw),
                               z+(bz-z)*f+rz*math.cos(yaw)-rx*math.sin(yaw))
             self.hot=i
-            if not (right if self.right_grip else u.down):
-                self.tap_turn=(self.right_grip and self.time-self.grip_time<.25
-                               and math.dist(self.anchor,self.cursor)<7)
+            if not u.down:
                 if self.over_pan:
                     if b.take(i):
                         b.peppers[i].fall=1.
@@ -439,17 +432,17 @@ class Scene:
             else:
                 paragraph("Кликни на вратничката. Земи дрво од купот и кликни во ќумбето. Запали го дрвото и затвори со нога.",199)
                 text("Цел   /   70–90% од двете страни",895,331,19,GREEN,True)
-            text("Влечи со лев или десен клик",895,383,18,INK,True,318)
-            text("Краток десен клик за вртење",895,411,18,INK,True,318)
+            text("Држи лев клик и повлечи",895,383,18,INK,True,318)
+            text("Десен клик за вртење",895,411,18,INK,True,318)
             self.stoke(u,dt)
             if not self.started and u.button(895,500,318,57,f"Остава   ({len(self.data.get('jars',[]))})"):
                 self.show_jar(-1)
             return
         text("Држи лев клик",895,195,18,RED,True,132)
         text("Крени и провери",1042,195,18,INK,True,172)
-        text("Краток десен клик",895,221,15,RED,True)
+        text("Десен клик",895,221,15,RED,True)
         text("Преврти ја",1042,221,18,INK,True)
-        text("Влечи со десен",895,247,17,RED,True)
+        text("Влечи со лев",895,247,17,RED,True)
         text("Пушти во тавата",1042,247,18,INK,True,172)
         text("W/S  Наклон    A/D  Врти    R  Врати",895,280,16,INK,True,321)
         heat=self.fire
@@ -492,7 +485,7 @@ class Scene:
                 self.crackle=self.time+(.66+.35*math.sin(11*self.time))*5/active
         if i>=0:
             p=b.peppers[i]
-            if self.tap_turn and not p.turn:
+            if rl.is_mouse_button_pressed(1) and self.lift<0 and not p.turn:
                 p.side ^= 1
                 p.turn=math.pi
                 self.sounds.play("turn",.75+i*.045)

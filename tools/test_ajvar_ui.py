@@ -74,23 +74,20 @@ def render():
                 if expected:
                     assert [p.heat for p in g.batch.peppers]==paused
             assert g.fired and not g.tending and g.logs==2 and g.orbit.yaw==15
-            for x,y,_ in scene.table.ROAST:
-                with patch.object(rl,"is_mouse_button_down",side_effect=lambda n:n==1):
+            with patch.object(rl,"is_mouse_button_pressed",side_effect=lambda n:n==1):
+                for x,y,_ in scene.table.ROAST:
                     work(x,y)
-                work(x,y)
             assert all(p.side==1 for p in g.batch.peppers)
             g.batch.roast(165.)
             px,py=g.orbit.screen(*scene.table.BASIN)
-            with patch.object(rl,"is_mouse_button_down",side_effect=lambda n:n==1):
-                work(*scene.table.ROAST[0][:2])
-                frame(40+g.anchor[0]-60,119+g.anchor[1])
-                assert g.carried[0]<scene.table.ROAST[0][0]
+            work(*scene.table.ROAST[0][:2],True)
+            frame(40+g.anchor[0]-60,119+g.anchor[1],down=True)
+            assert g.carried[0]<scene.table.ROAST[0][0]
             frame()
             assert not g.batch.peppers[0].off and g.lift==-1
-            with patch.object(rl,"is_mouse_button_down",side_effect=lambda n:n==1):
-                work(*scene.table.ROAST[0][:2])
-                frame(40+px,119+py)
-                assert g.over_pan and g.carried==scene.table.BASIN[:2]
+            work(*scene.table.ROAST[0][:2],True)
+            frame(40+px,119+py,down=True)
+            assert g.over_pan and g.carried==scene.table.BASIN[:2]
             frame(40+px,119+py)
             assert g.batch.peppers[0].off and g.batch.peppers[0].fall==1.
             for _ in range(7):
