@@ -50,6 +50,9 @@ class Part(MeshBuilder):
     def turned(self, x, z, prof, col, **kw):
         self.lathe(x - self.cx, z - self.cz, prof, col, **kw)
 
+    def flag(self, x, y, z, h):
+        super().flag(x - self.cx, y, z - self.cz, h)
+
     def pipe(self, a, b, r0, r1, col, **kw):
         self.tube((a[0] - self.cx, a[1], a[2] - self.cz), (b[0] - self.cx, b[1], b[2] - self.cz), r0, r1, col, **kw)
 

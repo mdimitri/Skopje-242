@@ -340,26 +340,7 @@ def build_evn_macedonia(rings):
         mb.tube(P(float(u), sy0, 0.0), P(float(u), sy0 + 5.2, 0.0), 0.11, 0.11, EVN_ALU, n=6, mat=1)
     for hy in (sy0 + 1.2, sy0 + 3.2, sy0 + 5.0):
         mb.tube(P(-10.5, hy, 0.0), P(10.5, hy, 0.0), 0.11, 0.11, EVN_ALU, n=6, mat=1)
-
-    # Giant glowing RED 3D letters "E  V  N" + radial red starburst emblem!
-    # E
-    wid_evn = next_win()
-    mb.box(*P(-7.8, sy0 + 0.8, 0.32), 0.72, 4.4, 0.42, EVN_RED, yaw=yaw, light=wid_evn, mat=2)
-    for hy in (0.8, 2.7, 4.65):
-        mb.box(*P(-6.6, sy0 + hy, 0.32), 2.8, 0.65, 0.42, EVN_RED, yaw=yaw, light=wid_evn, mat=2)
-    # V
-    mb.tube(P(-3.4, sy0 + 5.1, 0.32), P(-2.0, sy0 + 0.9, 0.32), 0.38, 0.38, EVN_RED, n=6, light=wid_evn, mat=2)
-    mb.tube(P(-0.6, sy0 + 5.1, 0.32), P(-2.0, sy0 + 0.9, 0.32), 0.38, 0.38, EVN_RED, n=6, light=wid_evn, mat=2)
-    # N
-    mb.box(*P(1.2, sy0 + 0.8, 0.32), 0.72, 4.4, 0.42, EVN_RED, yaw=yaw, light=wid_evn, mat=2)
-    mb.box(*P(3.8, sy0 + 0.8, 0.32), 0.72, 4.4, 0.42, EVN_RED, yaw=yaw, light=wid_evn, mat=2)
-    mb.tube(P(1.3, sy0 + 5.0, 0.32), P(3.7, sy0 + 1.0, 0.32), 0.34, 0.34, EVN_RED, n=6, light=wid_evn, mat=2)
-    # Iconic EVN red starburst wheel to the right of N
-    sc = P(7.6, sy0 + 3.0, 0.32)
-    for k in range(8):
-        ang = k * (math.pi / 4.0)
-        p_out = P(7.6 + math.cos(ang) * 2.1, sy0 + 3.0 + math.sin(ang) * 2.1, 0.32)
-        mb.tube(sc, p_out, 0.22, 0.14, EVN_RED, n=6, light=wid_evn, mat=2)
+    # The letters glow at night, so centar_gtc.evn puts them into the model of the lit signs.
 
     return write_ultra_asset(
         mb, stem, wcx, wcz, ring,

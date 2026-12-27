@@ -97,8 +97,6 @@ def hoop(g, x, z, yaw):
 
 def flagpole(g, x, z):
     g.box(x, 0, z, 0.1, 7.0, 0.1, STEEL)
-    g.box(x + 0.6, 6.0, z, 1.2, 0.8, 0.03, (210, 30, 30))
-    g.box(x + 0.6, 6.25, z, 0.3, 0.3, 0.035, (250, 220, 40))
 
 
 def build(areas, pois, edges, add, chunk_of, ok, free, not_building, inside, log=print):

@@ -290,21 +290,7 @@ def statues_north():
     m.turned(x, z, [(.75, lo), (.75, y+.3), (.6, y+.4)], MARBLE_D, n=16, cap_bot=False)
     m.pipe((x, y+.3, z), (x, y+21, z), .16, .07, STEEL, n=10, mat=1)
     m.ball((x, y+21.1, z), (0, 1, 0), .17, .17, .17, GOLD, st=5, sl=8, mat=1)
-    wave = lambda u: .35*math.sin(u*1.5)*min(1, u)
-    for i in range(10):
-        a, b = i*.55, (i+1)*.55
-        for side in (1, -1):
-            m.face([(x+a, y+17.4, z+wave(a)), (x+b, y+17.4, z+wave(b)), (x+b, y+20.6, z+wave(b)), (x+a, y+20.6, z+wave(a))], (206, 32, 40), (0, 0, side))
-    for side in (1, -1):                                    # the sun with its eight rays
-        sun = lambda u, v: (x+2.75+u, y+19+v, z+wave(2.75+u)+.03*side)
-        for k in range(8):
-            a = math.tau*k/8
-            e = 2.6 if k % 4 == 0 else 1.5 if k % 4 == 2 else 2.1
-            c, s = math.cos(a)*e, math.sin(a)*min(e, 1.55)
-            m.face([sun(.18*math.cos(a), .18*math.sin(a)), sun(c-.2*math.sin(a), s+.2*math.cos(a)), sun(c+.2*math.sin(a), s-.2*math.cos(a))], (250, 208, 40), (0, 0, side))
-        for k in range(12):
-            a, b = math.tau*k/12, math.tau*(k+1)/12
-            m.face([sun(0, 0), sun(.42*math.cos(a), .42*math.sin(a)), sun(.42*math.cos(b), .42*math.sin(b))], (250, 208, 40), (0, 0, side))
+    m.flag(x, y+20.8, z, 3.2)
     m.solid(x, z, .7, lo, y+1.2)
     # Justinian I on his throne
     x, z = spot(m, 326., 76., 2.4)

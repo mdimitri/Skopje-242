@@ -12,6 +12,7 @@ import zlib
 import numpy as np
 from crosswalks import CrossingMap
 from roadwidth import half_width, has_sidewalk
+import flagcloth
 import startcache
 import vehicles
 
@@ -419,7 +420,7 @@ class World:
             pos = boards.filter_furniture_mesh(off, pos)
         uv = np.frombuffer(mm[off + n * 12: off + n * 20], dtype=np.float32).reshape(n, 2)
         col = np.frombuffer(mm[off + n * 20: off + n * 24], dtype=np.uint8).reshape(n, 4)
-        return pos, uv, col
+        return flagcloth.without_school_cloth(self, pos, col), uv, col
 
     # ---- surface mask: 0 ground, 1 water, 2 bridge, 3 road
     def surface(self, x, y):
@@ -829,6 +830,37 @@ class World:
                 i1 = min(self.tny - 1, int(((ty + 1) * span) // self.tstep) + 2)
                 low[i0:i1 + 1, j0:j1 + 1] = np.minimum(low[i0:i1 + 1, j0:j1 + 1], self.tgrid[i0:i1 + 1, j0:j1 + 1] + dmin)
             self.tgrid_low = low
+
+    def flood(self, ring):
+        """Open water under a moored ship: the quay cuts leave the ground under every building of the map standing."""
+        if self.qidx is None:
+            return
+        import shapely as sh
+        area, T, posts = sh.Polygon(ring).buffer(2.0), self.qtile, []
+        bank = area.buffer(3.0)                                 # broken lumps of bank between the ship and the quay
+        x0, y0, x1, y1 = area.buffer(4.0).bounds
+        for ty in range(int((y0 + self.hy) / self.qstep) // T, int((y1 + self.hy) / self.qstep) // T + 1):
+            for tx in range(int((x0 + self.hx) / self.qstep) // T, int((x1 + self.hx) / self.qstep) // T + 1):
+                k = int(self.qidx_a[ty, tx])
+                if k < 0:
+                    continue
+                iy, ix = np.mgrid[0:T + 1, 0:T + 1]
+                x, y = (tx * T + ix) * self.qstep - self.hx, (ty * T + iy) * self.qstep - self.hy
+                ground = self.th_v(x.ravel(), y.ravel()).reshape(x.shape) - self.qd[k]      # without the cut
+                near = (x > x0) & (x < x1) & (y > y0) & (y < y1)
+                col = np.clip((x + self.hx) / self.cell, 0, self.ncx - 1).astype(int)
+                row = np.clip((y + self.hy) / self.cell, 0, self.ncy - 1).astype(int)
+                river = near & (np.frombuffer(self.surf, np.uint8)[row * self.ncx + col] == 1)      # the map's water beside the building
+                posts.append((k, ground, near & (self.qcls[k] == 1), (river | sh.contains_xy(area, x, y) | (self.qcls[k] == 5) & sh.contains_xy(bank, x, y))
+                              & (self.qcls[k] != 1)))
+        water = [(g + self.qd[k])[wet] for k, g, wet, _ in posts]
+        if not water or not sum(map(len, water)):
+            return
+        level = float(np.median(np.concatenate(water)))
+        self.qd, self.qcls = self.qd.copy(), self.qcls.copy()
+        for k, ground, _, dry in posts:
+            self.qd[k][dry], self.qcls[k][dry] = level - ground[dry], 1
+        self.ql = array.array("f", self.qd.tobytes())
 
     def quay_cut(self, x, y):
         """Height cut of the river quays at (x, y) (<= 0; 0 away from the rivers)."""

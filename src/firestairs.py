@@ -68,8 +68,14 @@ def fit(world, roofs):
     old = world.plats
     plats, moved = [], []
     cursor = 0
+    bare = getattr(world, "no_stairs", ())                  # landmarks whose fronts stay free of fire stairs
+    world.esc["stairs"] = [s for s in stairs if s["b"] not in bare]
     for s, mid in jobs:
         nf, path = s["floors"], s["path"]
+        if s["b"] in bare:
+            world.stair_spans.setdefault(chunk(*mid), []).append((nf * FLIGHT, mid, [], path[0][2], 1., 1.))
+            cursor += 2 * nf + 1
+            continue
         ground = path[0][2]
         roof = world.stair_heights.get(s["b"], s["roof"])
         # Add/remove pairs so the upper landing stays on the same end of the wall.
@@ -129,6 +135,9 @@ def mesh(spans, pos, uv, col):
             p[:, 1] += span[1]
         else:
             _, mid, source, ground, old_rise, rise = span
+            if not source:
+                start = end
+                continue
             if resize:
                 p, tex, rgba = [a[start:end].reshape(-1, FLIGHT, a.shape[1])[source] for a in (pos, uv, col)]
                 runs.append(tuple(a.reshape(-1, a.shape[-1]) for a in (p, tex, rgba)))

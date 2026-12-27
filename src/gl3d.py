@@ -11,6 +11,7 @@ import carpaint
 import carsketch
 import wheels
 import carwear
+import flagcloth
 import livery
 import actions
 import characterart
@@ -896,9 +897,8 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
         box(xb - 0.12, y0 + 0.25, W * 0.25, 0.16, 0.45, 0.3, (60, 70, 42))
         box(xb + 0.25, roof, W * 0.4, 0.04, 1.6, 0.04, (24, 24, 26))
         box(xf + 0.12, y0 + 0.05, 0, 0.08, belt - y0 - 0.05, W * 0.8, (30, 32, 30))
-        for s in (-1, 1):                                                  # small Macedonian flag on the doors
-            quad((cx - 0.15, belt - 0.42, s * (W / 2 + 0.014)), (0.36, 0, 0), (0, 0.22, 0), (0, 0, s), (200, 30, 30))
-            quad((cx - 0.01, belt - 0.35, s * (W / 2 + 0.016)), (0.08, 0, 0), (0, 0.08, 0), (0, 0, s), (250, 210, 30))
+        for s in (-1, 1):                                                  # small national flag on the doors
+            _flag_plate(lambda u, v, d: (cx + 0.03 + 0.40 * u, belt - 0.31 + 0.20 * v, s * (W / 2 + 0.014 + d)), parts)
     elif ex == "police":
         _police_light_parts(kind, parts, roof)
         for s in (-1, 1):
@@ -1329,6 +1329,14 @@ def _poly(pts, col, parts, centre=(0.0, 1.25, 0.0)):
     _tri_parts([(pts[0], pts[k], pts[k + 1]) for k in range(1, len(pts) - 1)], lambda q: np.asarray(col, np.float32), parts, centre=lambda q: c)
 
 
+def _flag_plate(at, parts):
+    """The national flag as plates; at(u, v, d): the point u, v (-0.5 to 0.5 across the flag), d in front of the panel."""
+    field = [(-140, -70), (140, -70), (140, 70), (-140, 70)]
+    for k, (poly, col) in enumerate([(field, flagcloth.RED)] + flagcloth.shapes()):
+        d = 0.0 if k == 0 else 0.004 + 0.003 * max(0, k - 8)              # the rays lie side by side, the ring and the disc over them
+        _poly([at(x / 280, y / 140, d) for x, y in poly], col, parts)
+
+
 def _disc(x, y, z, r, h, col, parts, k=16, axis="y"):
     """Short cylinder (hatch, port, lens): axis y (on a roof) or x (facing forward / back)."""
     if axis == "y":
@@ -1490,20 +1498,8 @@ def _apc_parts(body_c, A, box, quad, parts):
         # roof hatches behind the turret
         box(-0.72, 2.0, s * 0.46, 0.66, 0.04, 0.56, bc * 0.88)
         box(-0.72, 2.04, s * 0.46, 0.08, 0.03, 0.56, metal)
-        # Macedonian flag on the upper hull side, in front of the door
-        _poly([_apc_up(0.75, 1.52, s, 0.02), _apc_up(1.2, 1.52, s, 0.02), _apc_up(1.2, 1.78, s, 0.02), _apc_up(0.75, 1.78, s, 0.02)], (200, 30, 30), parts)
-        fx, fy = 0.975, 1.65                                             # North Macedonia: yellow sun with eight broadening rays
-        for k in range(8):
-            t = k * math.pi / 4
-            c_, s_ = math.cos(t), math.sin(t)
-            w_ = 0.045
-            _poly([_apc_up(fx + c_ * 0.03, fy + s_ * 0.03, s, 0.03), _apc_up(fx + c_ * 0.4 - s_ * w_, fy + s_ * 0.4 + c_ * w_, s, 0.03),
-                   _apc_up(fx + c_ * 0.4 + s_ * w_, fy + s_ * 0.4 - c_ * w_, s, 0.03)] if False else
-                  [_apc_up(fx, fy, s, 0.03), _apc_up(max(0.75, min(1.2, fx + c_ * 0.3 - s_ * w_)), max(1.52, min(1.78, fy + s_ * 0.3 + c_ * w_)), s, 0.03),
-                   _apc_up(max(0.75, min(1.2, fx + c_ * 0.3 + s_ * w_)), max(1.52, min(1.78, fy + s_ * 0.3 - c_ * w_)), s, 0.03)], (250, 210, 30), parts)
-        _poly([_apc_up(fx + 0.045 * math.cos(k * math.pi / 6), fy + 0.045 * math.sin(k * math.pi / 6), s, 0.035) for k in range(12)], (250, 210, 30), parts)
-        _poly([_apc_up(fx + 0.036 * math.cos(k * math.pi / 6), fy + 0.036 * math.sin(k * math.pi / 6), s, 0.04) for k in range(12)], (200, 30, 30), parts)
-        _poly([_apc_up(fx + 0.028 * math.cos(k * math.pi / 6), fy + 0.028 * math.sin(k * math.pi / 6), s, 0.045) for k in range(12)], (250, 210, 30), parts)
+        # the national flag on the upper hull side, in front of the door
+        _flag_plate(lambda u, v, d: _apc_up(0.975 + 0.46 * u, 1.65 + 0.23 * v, s, 0.02 + d), parts)
     # vision blocks: two big windscreens on the steep front plate (driver left, commander right) with their armoured covers
     def fp(t, z, d=0.012):                                           # point on the front plate between rings 1 and 2 (t 0 bottom .. 1 top)
         return (2.40 - 0.44 * t + d * 0.65, 1.62 + 0.38 * t + d * 0.76, z)

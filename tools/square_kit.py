@@ -52,6 +52,11 @@ class MeshBuilder:
         self._idx = [[], [], []]
         self._vcount = [0, 0, 0]
         self.max_light = 0
+        self.flags = []
+
+    def flag(self, x, y, z, h):
+        """The national flag, h high, on a pole at (x, z); y is the top of its hoist. The game draws the cloth (src/flagcloth.py)."""
+        self.flags.append((x, y, z, h))
 
     def add_mesh(self, verts, tris, col, mat=0, light=0, normals=None):
         """Append indexed mesh (verts: (V,3), tris: (T,3)) with flat or provided per-vertex normals."""
@@ -534,7 +539,9 @@ def write_ultra_asset(
             asset["hideBoxes"] = [list(b) for b in hide_boxes]
         if lamps:
             asset["lamps"] = [list(lp) for lp in lamps]
-        asset.update(extra or {})                           # hide, solids, dropPosts, deck: see src/ultrabld.py
+    if builder.flags:
+        asset["flags"] = [[round(x + world_cx, 3), round(z + world_cz, 3), round(y, 3), h] for x, y, z, h in builder.flags]
+    asset.update(extra or {})                               # hide, solids, dropPosts, deck, noStairs: see src/ultrabld.py
     if builder.max_light > 0 and night_attr:
         asset["nightLighting"] = {
             "version": 1,

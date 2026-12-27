@@ -30,6 +30,7 @@ from frame_native import bind_graphics, kernels
 import grass
 import farview
 import litterbins
+import flagcloth
 import foothills
 import modelpool
 import weaponart
@@ -866,6 +867,18 @@ class Renderer:
             glows.append((spill, max(0.37, width * 3.0)))
         elif facing:
             glows.append((center, max(0.17, width * 2.5)))
+
+    def _draw_flags(self, sim, cam, rect, t):
+        if self._flags is None:
+            self._flags = False
+            try:
+                self._flags = flagcloth.Cloth(flagcloth.collect(self.w, getattr(getattr(sim, "compounds", None), "list", ())))
+            except Exception as e:  # noqa: BLE001 - bare poles then
+                print(f"[gfx] flags off: {e}")
+        if self._flags:
+            self._flags.draw(t, (cam.position.x, cam.position.y, cam.position.z), lambda x, z, y, pad: self._in(x, z, rect, pad, y))
+
+    _flags = None
 
     def _draw_glows(self, cam, glows, player_color=None):
         if not glows:
@@ -2139,6 +2152,7 @@ class Renderer:
                     self.cmp_art = compoundart.Art()
                 fx_, fy_ = sim.focus()[:2]
                 self.cmp_art.draw(cmp_, sim, w, lambda x_, y_, pad_: self._in(x_, y_, rect, pad_), fx_, fy_, rect)
+            self._draw_flags(sim, cam, rect, t)
             st_ = getattr(sim, "heli_stairs", None)
             if st_:                                                       # steel stairs up to the roof helipads
                 if getattr(self, "_stairs_m", None) is None:

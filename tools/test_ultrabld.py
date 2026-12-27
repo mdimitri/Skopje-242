@@ -11,6 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import ultrabld
+from world import World
 
 
 def geometry(last=(2, 1, 0), lighting=True, finishes=None):
@@ -182,6 +183,28 @@ class UltraFreestanding(unittest.TestCase):
                                         "dropPosts": [[30, 30, 2.]], "solids": [[7, 7, .3, 3., 4.]]})
         self.assertEqual(world.posts, [(50, 5, .3, 3.0, 4.0), (7, 7, .3, 3., 4., "solid")])
         self.assertEqual(world.lamps, [(60, 6, 0.0)])
+
+    def test_water_under_a_moored_ship(self):
+        """The quay cuts spare the ground under a mapped building; a ship moored there floats on the river's own level."""
+        w = World.__new__(World)
+        w.tstep, w.hx, w.hy, w.tnx, w.tny = 10., 32., 32., 8, 8
+        w.tgrid = np.zeros((8, 8), np.float32)
+        w.tl = w.tgrid.ravel().tolist()
+        w.qstep, w.qtile, w.qntx, w.qnty = 1., 32, 2, 2
+        w.qidx_a = np.arange(4, dtype=np.int32).reshape(2, 2)
+        w.qidx = w.qidx_a.ravel().tolist()
+        w.qd, w.qcls = np.full((4, 33, 33), -5., np.float32), np.ones((4, 33, 33), np.uint8)
+        for k, (j, i) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
+            y, x = np.mgrid[0:33, 0:33]
+            dry = (abs(x+i*32-32) < 9) & (abs(y+j*32-32) < 4)
+            w.qd[k][dry], w.qcls[k][dry] = 0., 0
+        w.ql = w.qd.ravel().tolist()
+        w.cell, w.ncx, w.ncy, w.surf = 8., 8, 8, bytes(64)
+        self.assertEqual(w.th(0., 0.), 0.)
+        w.flood([(-8, -3), (8, -3), (8, 3), (-8, 3)])
+        for x, y in ((0., 0.), (7.5, 2.5), (20., 0.)):
+            self.assertAlmostEqual(w.th(x, y), -5.)
+        self.assertTrue((w.qcls == 1).all())
 
 
 if __name__ == "__main__":

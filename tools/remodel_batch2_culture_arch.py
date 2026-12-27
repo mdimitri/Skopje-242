@@ -26,8 +26,6 @@ BRONZE_D = (78, 62, 38)
 BANNER_PURPLE = (112, 86, 152)
 STAINED_RUBY = (164, 72, 58)
 STAINED_GOLD = (218, 156, 78)
-FLAG_RED = (206, 36, 36)
-FLAG_GOLD = (242, 198, 44)
 
 
 def add_sculpted_statue(mb: MeshBuilder, x, y0, z, yaw, scale=1.0, col=BRONZE):
@@ -129,8 +127,7 @@ def add_pitched_pediment_flush(mb: MeshBuilder, cx, y0, cz, width, depth, height
     # Central rooftop acroterion pedestal & flagpole
     mb.box(cx, yt + height + 0.2, cz, 1.4, 0.85, 1.4, col, yaw=tyaw)
     mb.tube((cx, yt + height + 1.0, cz), (cx, yt + height + 7.2, cz), 0.09, 0.04, GOLD, n=6, mat=1)
-    mb.quad((cx, yt + height + 5.2, cz), (cx + 2.6, yt + height + 5.3, cz),
-            (cx + 2.6, yt + height + 6.9, cz), (cx, yt + height + 6.8, cz), FLAG_RED, double_sided=True)
+    mb.flag(cx, yt + height + 7.0, cz, 1.6)
 
 
 # ---------------------------------------------------------------------------
@@ -282,8 +279,7 @@ def remodel_arch_museum(rings):
                     (rx + (R_drum * 0.56) * math.cos(a), y_ent + 8.65, rz + (R_drum * 0.56) * math.sin(a)),
                     0.07, 0.05, COPPER_RIB, n=5, mat=1)
         mb.tube((rx, y_ent + 9.2, rz), (rx, y_ent + 15.0, rz), 0.07, 0.035, GOLD, n=6, mat=1)
-        mb.quad((rx, y_ent + 12.8, rz), (rx + 2.4, y_ent + 12.9, rz),
-                (rx + 2.4, y_ent + 14.4, rz), (rx, y_ent + 14.3, rz), FLAG_RED, double_sided=True)
+        mb.flag(rx, y_ent + 14.9, rz, 1.6)
 
     return write_ultra_asset(
         mb, "osm_229930502_Archaeological_Museum", cx, cz, ring,

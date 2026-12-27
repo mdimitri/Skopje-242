@@ -161,6 +161,10 @@ def _bake_file(path, out_bin):
             offset += count
         item = {"id": asset["osm"], "ring": ring.tolist(), "h": float(pos[:, 1].max()),
                 "mats": {MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
+        if asset.get("noStairs"):
+            item["noStairs"], item["solids"] = True, asset.get("solids") or []      # solids: heights above the building's base
+        if asset.get("flags"):
+            item["flags"] = asset["flags"]
         if asset.get("freestanding"):
             item["freestanding"] = {
                 "elevationMode": asset.get("elevationMode", "terrain_mean"),
@@ -170,6 +174,8 @@ def _bake_file(path, out_bin):
                 "hide": asset.get("hide") or [],
                 "solids": asset.get("solids") or [],
                 "dropPosts": asset.get("dropPosts") or [],
+                "afloat": asset.get("afloat") or [],
+                "flags": asset.get("flags") or [],
             }
         with open(out_bin + ".tmp", "wb") as f:
             pos[idx].tofile(f)
@@ -542,6 +548,8 @@ def _apply_records(world, records, sources, on_points=None):
     S = world.chunk
     hide, hide_boxes, extra, new_lods, gone = {}, {}, {}, {}, {}
     roofs = {}
+    world.no_stairs = set()
+    world.flags = []
     pts = []
     n_done = 0
     for rec in records:
@@ -570,6 +578,8 @@ def _apply_records(world, records, sources, on_points=None):
         else:
             base = float(np.mean(tz))
         bottom = float(min(tz.min(), base)) - 0.3
+        if meta:
+            world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
         if i is not None:
             gone.setdefault(ck, set()).add(ri)
         for mat, start, count in spans:
@@ -586,6 +596,8 @@ def _apply_records(world, records, sources, on_points=None):
                     for cz in range(math.floor(min(zs) / S), math.floor(max(zs) / S) + 1):
                         hide_boxes.setdefault(((cx, cz), MAT_SOLID), []).append(area)
             _replace_posts(world, meta)
+            if meta.get("afloat"):
+                world.flood(meta["afloat"])
             if meta.get("lamps") and hasattr(world, "lamps"):
                 w_lamps = world.lamps
                 for lp in meta["lamps"]:
@@ -621,6 +633,9 @@ def _apply_records(world, records, sources, on_points=None):
                 world.ultra_bays.add(ck)
         else:
             world.buildings[i]["h"] = h_it
+            if meta and meta.get("noStairs"):
+                world.no_stairs.add(i)
+                _replace_posts(world, {"solids": [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]})
             roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
         n_done += 1
     if on_points and pts:
@@ -737,7 +752,8 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
-        records.append(record + (it["market"],) if "market" in it else record)
+        tail = it.get("market") or {k: it[k] for k in ("noStairs", "solids", "flags") if k in it}
+        records.append(record + (tail,) if tail else record)
         if on_points:
             r = it["ring"]
             xs = [p[0] for p in r]
