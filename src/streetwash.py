@@ -80,11 +80,11 @@ class Wash:
                     u = 0.22 / length + (1 - 0.22 / length) * (i + (t * 52) % 1) / 48
                     x, y = ax + u * (bx - ax), ay + u * (by - ay)
                     z = c.gz + 0.32 - 0.28 * u * u
-                    jitter = math.sin(i * 19 + t * 31) * u * u
+                    jitter = math.sin(i * 2.37 + t * 31) * u * u
                     discs.append((x, z, y, 0.078 + u * 0.136, 1, (183, 210, 221, 110-i)))
-                    discs.append((x, z + jitter*.064, y + jitter*.12, 0.037, 1, (226, 238, 242, 188)))
+                    discs.append((x, z + jitter*.064, y + jitter*.12, 0.022, 1, (226, 238, 242, 139)))
                     if u > .7:
-                        discs.append((x, z + abs(jitter)*.25, y + jitter*.26, .03, 1, (219, 231, 236, 171)))
+                        discs.append((x, z + abs(jitter)*.25, y + jitter*.26, .014, 1, (219, 231, 236, 144)))
         if not discs:
             return
         rl.rl_draw_render_batch_active()

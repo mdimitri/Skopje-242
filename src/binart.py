@@ -184,8 +184,8 @@ def pile(seed, fill, daylight):
                       rl.Color(141,127,99,255))
             rl.rl_pop_matrix()
         if k%3 == 0:
-            panel("Paper003", ((x-.17,y+.21,z-.12),(x-.13,y+.38,z+.08),
-                               (x+.11,y+.30,z+.13),(x+.18,y+.34,z-.1)),rl.Color(185,173,149,255))
+            panel("Paper003", ((x-.15,y+.18,z-.19),(x-.13,y+.32,z-.13),
+                               (x+.08,y+.28,z-.14),(x+.11,y+.14,z-.23)),rl.Color(185,173,149,255))
 
 
 def puddle(variant, size, shade):
