@@ -240,6 +240,10 @@ Based on 3662d1af. Supersedes the fixed Biser camera, roast-only pacing, 2400 ×
 - Windows QC on RTX 4070 Laptop. Loaded 717 Ultra buildings, repeated the checks with all 733 after the market update, checked 49 stove origins for clear pacing and play lanes, rendered six sampled city sites, and checked a cold stove and a warm restart. The two tightest sites use shorter ball passes. The arm originally crossed the rim. After raising the elbows and grips, sampled both arms at 32 paddle directions across eight character models. Check other heroes and extreme reaches in person.
 - Passed all 12 rules tests and the GL playthrough in `tools/test_ajvar.py --render`, 13 session checks in `tools/test_sessions.py` and `tools/check_text.py`. Local QC outputs include `tmp/aj-label.png` and `tmp/ajvar-kitchen.mp4` (silent montage of staged inputs). Check the fire mix and timing with a player. Unscheduled ideas for a later pass include steaming roasted peppers under a cover and varying crank resistance with the load.
 
+### A05 • 2026-12-27 • Bread dialogue
+
+Baba offers the bread and responds after the bite. Removed Мали from the speaking cast, including the peeling and idle lines. His sticker album and the courtyard football players remain. The GL test checks the speaker, line and absence of a side portrait.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.

@@ -68,7 +68,7 @@ class Stove(unittest.TestCase):
 
     def test_reactions(self):
         from sandboxes.activities.ajvar import yard
-        game = SimpleNamespace(time=8.,stage=1,spoken=0.,who="Мали",batch=batch.Batch.fixture(5,1))
+        game = SimpleNamespace(time=8.,stage=1,spoken=0.,who="Студент",batch=batch.Batch.fixture(5,1))
         aunt = yard.Watcher("Тетка",1)
         for stage in range(1,7):
             game.stage=stage

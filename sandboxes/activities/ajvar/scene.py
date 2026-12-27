@@ -213,11 +213,9 @@ class Scene:
         self.cursor = table.local(7 if self.eating else step,max(5,min(795,u.x-X)),max(5,min(495,u.y-Y)))
         if self.time-self.spoken > 13 and not self.album:
             quips = [
-                ("Мали","Првото лепче е мое! Јас го чував лебот."),
                 ("Студент","Само една тегла за во Гоце. За цел семестар!"),
                 ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
                 ("Баба","Не е ова петка за до Рекорд. Полека!"),
-                ("Мали","А може и едно за другар ми од маало?"),
                 ("Студент","Ќе ти ја вратам теглата. Имам уште две од лани!")]
             self.say(*quips[self.quip%len(quips)])
             self.quip += 1
@@ -422,7 +420,7 @@ class Scene:
             if b.advance_pepper():
                 self.go(2,"Врти рамномерно. И мене да ми оставиш малку!")
             else:
-                self.say("Мали" if b.pepper%2 else "Тетка","Оваа е крива како Јужен булевар!" if b.pepper%2 else "Не ги оставај семките за мене!")
+                self.say("Тетка","Оваа е крива како Јужен булевар!" if b.pepper%2 else "Не ги оставај семките за мене!")
 
     def grind(self,u,dt):
         b=self.batch
@@ -652,7 +650,7 @@ class Scene:
                 if self.bite>=0 and self.time-self.bite>=.75:
                     msg=shelf.use(self.data,jar["id"],"eat",self.sim,self.site)
                     self.show_jar(self.index)
-                    self.say("Мали",msg)
+                    self.say("Баба",msg)
                 return
             for j,i in enumerate(self.page()):
                 if u.click and 80+133*j<self.cursor[0]<186+133*j and 115<self.cursor[1]<268:
@@ -668,9 +666,9 @@ class Scene:
             text(f"{self.index+1} / {len(jars)}",1054,250,20,INK,True,180,True)
             if u.button(895,303,318,44,"Намачкај лепче"):
                 self.eating=True
-                self.watchers[1].react("offer",self.time)
+                self.watchers[0].react("offer",self.time)
                 self.spread=Spread()
-                self.say("Мали","Не штеди, лебот е дебел!")
+                self.say("Баба","Не штеди, лебот е дебел, а ти си ми ослабел нешто!")
                 return
             for i,(act,label) in enumerate([("gift","Подари ѝ на баба"),("sell","Продади на пазар")]):
                 if u.button(895,354+i*51,318,44,label):

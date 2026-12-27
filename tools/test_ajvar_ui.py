@@ -146,14 +146,16 @@ def render():
             assert g.rotation<0 and g.tilt<0
             frame()
             frame(940,323,True)
-            assert g.eating
+            assert g.eating and (g.who,g.msg)==("Баба","Не штеди, лебот е дебел, а ти си ми ослабел нешто!")
+            frame()
+            assert not g.guest
             for x in range(270,530,48):
                 for y in range(145,320,43):
                     work(x,y,down=True)
             frame(931,530,True)
             for _ in range(12):
                 frame(dt=.075)
-            assert not g.data["jars"] and not g.eating
+            assert not g.data["jars"] and not g.eating and g.who=="Баба"
             frame(press=rl.KEY_F6)
             with patch.object(art,"ROOT",root):
                 frame(930,535,True)

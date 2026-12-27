@@ -659,7 +659,7 @@ class Table:
         who=g.who
         if k<=0:
             return
-        frame=actions.code(actions.STAND,"bigwave" if who=="Мали" else "wave",8+2*(int(g.time*9)%8))
+        frame=actions.code(actions.STAND,"wave",8+2*(int(g.time*9)%8))
         model,h=self.character(who,frame)
         side=-1 if who in ('Баба','Студент') else 1
         top=np.array([side*(531-202*k),0.,0.])+[0,self.s*840+self.c*74,self.c*840-self.s*74]

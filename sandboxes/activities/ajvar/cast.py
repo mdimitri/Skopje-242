@@ -8,7 +8,7 @@ import characters
 
 
 ffi=rl.ffi
-ROLES={"Баба":"Baba","Тетка":"Devojka","Мали":"Dete","Студент":"Student"}
+ROLES={"Баба":"Baba","Тетка":"Devojka","Студент":"Student"}
 
 
 class Hands:
@@ -102,7 +102,7 @@ class Hands:
 
 
 def visitor(who,atlas,frame):
-    hero={"Баба":"baba","Тетка":"tetkica","Мали":"mali"}.get(who)
+    hero={"Баба":"baba","Тетка":"tetkica"}.get(who)
     arch=(100+next(i for i,row in enumerate(characters.LIKOVI) if row[0]==hero)
           if hero else vehicles.PED_IDS.index("Student"))
     (pos,uv,col,norm),_=gl3d.ped_visual(arch,0,frame,0,2,True)
