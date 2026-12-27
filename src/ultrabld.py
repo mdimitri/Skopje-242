@@ -506,8 +506,10 @@ def _apply_records(world, records, sources, on_points=None):
             if i is not None:
                 world.market_shells.add(i)
                 world.buildings[i]["h"] = h_it
-            for x, z, angle, bays, small in market[0]:
+            for x, z, angle, bays, small in market[0]["rows"]:
                 world.market_rows.append((x+dx, z+dz, angle, bays, small))
+            for ring in market[0].get("supplies", ()):
+                world.market_supplies.append([(x+dx,z+dz) for x,z in ring])
         elif i is None:
             world.ultra_bays.add(ck)
         else:
@@ -613,14 +615,14 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
                 shells.insert(0, (bin_, it))
             else:
                 records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"],
-                                None, 0, 0, name, None, (), it["market"]["rows"]))
+                                None, 0, 0, name, None, (), it["market"]))
         elif name in getattr(world, "wash_bays", {}):
             records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], None, 0, 0, name, None, ()))
         elif not str(name).startswith("osm_wash_"):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
-        records.append(record + (it["market"]["rows"],) if "market" in it else record)
+        records.append(record + (it["market"],) if "market" in it else record)
         if on_points:
             r = it["ring"]
             xs = [p[0] for p in r]

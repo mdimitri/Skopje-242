@@ -2332,7 +2332,7 @@ class Renderer:
         high_alt = getattr(self, "_high_alt", False)
         if not high_alt and getattr(w, "market_rows", None) and getattr(self, "indoor", None) is None:
             import markets
-            markets.crowd(self, rect, sim.clock.hour, t, peds, sh)
+            markets.crowd(self, rect, sim.clock.hour, sim.sim_t, peds, sh)
         dogs = None if (is_mirror or high_alt) else getattr(sim, "dogs", None)
         if dogs is not None:                                           # stray dogs: small, so culled early when zoomed out
             for d in dogs.live:

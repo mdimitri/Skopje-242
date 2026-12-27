@@ -379,7 +379,7 @@ class World:
         self.wash_bays = {f"osm_wash_{i:03}": (x, z, a) for i, (x, z, a, ax, az) in enumerate(LOTS, 1)
                           if (ax, az) in stops}
         self.ultra_bays = set()
-        self.market_rows, self.market_shells = [], set()
+        self.market_rows, self.market_shells, self.market_supplies = [], set(), []
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld

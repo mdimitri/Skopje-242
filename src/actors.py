@@ -7831,6 +7831,9 @@ class Sim:
                 if (far.x - fx) ** 2 + (far.y - fy) ** 2 > 110 ** 2:
                     self.peds.list.remove(far)
         self.peds.walker = self.walker if self.mode == "foot" else None
+        if getattr(w, "market_rows", None):
+            import markets
+            markets.update(self, fx, fy)
         if not self.client:
             self.peds.update(dt, fx, fy, self.bodies, self.ev)
             tp_ = getattr(self, "tproc", None)
