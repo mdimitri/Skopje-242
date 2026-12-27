@@ -180,61 +180,6 @@ def build_porta_macedonia(rings):
     )
 
 
-def build_zena_borec_park():
-    """Woman Warrior Park (Park Zena-Borec) - lawns, paths, Fallen Heroes pavilion, birch/oak grove, benches, lamps."""
-    mb = MeshBuilder()
-    CX, CZ = 459.0, 369.0
-    world_lamps = []
-
-    poly = [(-74, -46), (68, -54), (78, 42), (-62, 52)]
-    mb.prism(poly, -0.06, 0.05, GRASS, top=True, bottom=False)
-
-    # Winding stone park paths crossing Woman Warrior Park
-    for p0, p1, w in (((-68, -10), (70, 6), 5.2), ((-12, -48), (18, 46), 4.6), ((-52, 34), (54, -36), 4.0)):
-        dx, dz = p1[0] - p0[0], p1[1] - p0[1]
-        L = math.hypot(dx, dz)
-        mb.box((p0[0] + p1[0]) * 0.5, 0.055, (p0[1] + p1[1]) * 0.5, L, 0.03, w, STONE_L, yaw=math.atan2(dz, dx))
-
-    # Fallen Heroes of Macedonia colonnaded marble pavilion & eternal flame (park centerpiece!)
-    mb.lathe(0.0, -4.0, [(7.5, 0.05), (7.5, 0.55), (6.8, 0.95)], CREAM_W, n=32)
-    for k in range(10):
-        a = math.tau * k / 10.0
-        mb.fluted_column(5.2 * math.cos(a), 0.95, -4.0 + 5.2 * math.sin(a), 0.34, 0.29, 6.2, flutes=12, col=CREAM_W)
-    mb.lathe(0.0, -4.0, [(6.0, 7.15), (6.2, 7.85), (5.2, 9.6), (0.4, 10.8)], CREAM_W, n=28, light=1)
-    # Bronze Prometheus / Fallen Heroes central statue
-    mb.lathe(0.0, -4.0, [(0.8, 0.95), (0.65, 3.2), (0.85, 4.4), (0.4, 4.9)], BRONZE, n=12, mat=1)
-
-    # Authentic mature silver birch & deciduous grove (46 trees, matching 044ba05d photo!)
-    for k in range(46):
-        ang = k * 2.399963
-        r = 12.0 + 52.0 * math.sqrt((k + 0.5) / 46.0)
-        tx, tz = r * math.cos(ang), r * math.sin(ang) * 0.72
-        if abs(tx) > 64 or abs(tz) > 42:
-            continue
-        is_birch = (k % 3 != 0)
-        h_tr = 4.2 + (k % 4) * 0.85
-        mb.tube((tx, 0.05, tz), (tx + 0.2 * math.sin(k), h_tr, tz), 0.24 if is_birch else 0.34, 0.14,
-                BIRCH_TRUNK if is_birch else OAK_TRUNK, n=8)
-        crown_r = 2.6 + (k % 3) * 0.75
-        mb.ellipsoid((tx, h_tr + crown_r * 0.65, tz), (0, 1, 0), crown_r, crown_r * 0.85, crown_r,
-                     LEAF_GREEN if k % 5 else LEAF_GOLD, st=6, sl=10)
-
-    # 12 vintage park lamps + stone seat blocks
-    lid = 2
-    for lx, lz in ((-48, -8), (-24, -6), (24, 2), (48, 4), (-8, -32), (8, 28), (-34, 22), (36, -24), (-14, 14), (18, -18)):
-        mb.streetlamp_3globe(lx, 0.06, lz, h=4.3, light_id=lid)
-        world_lamps.append((CX + lx, CZ + lz))
-        lid += 1
-
-    ring = [(CX + x, CZ + z) for x, z in poly]
-    return write_ultra_asset(
-        mb, "osm_square_zena_borec_park", CX, CZ, ring,
-        address="Woman Warrior Park (Park Zena-Borec)", status="wave 6 pass 01",
-        freestanding=True, elevation_mode="terrain_mean", skirt=False,
-        lamps=world_lamps, night_attr="_FIXTURE_ID", emission_linear=(1.0, 0.84, 0.52),
-    )
-
-
 def build_makedonija_st_and_west_ring(rings):
     # 1. Mother Teresa Memorial House (osm_176051871)
     if 176051871 in rings:
@@ -329,7 +274,6 @@ def main():
     build_gtc_and_towers(rings)
     build_holiday_inn_and_soravia(rings)
     build_porta_macedonia(rings)
-    build_zena_borec_park()
     build_makedonija_st_and_west_ring(rings)
 
 

@@ -411,10 +411,10 @@ class Selfie:
         if depth_test:
             rl.rl_draw_render_batch_active()
             rl.rl_enable_depth_test()
-            rl.rl_disable_depth_mask()
             try:
                 from renderer_v2.native import gl, U
                 gl("glDepthFunc", None, U)(0x0203)  # GL_LEQUAL: pass only uncovered far-plane sky pixels (depth == 1.0)
+                rl.rl_disable_depth_mask()                # after the lookup: without it nothing below would switch the mask back on
             except Exception:
                 depth_test = False
         try:

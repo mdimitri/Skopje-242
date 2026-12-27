@@ -500,78 +500,6 @@ def build_officers_hall(rings):
     )
 
 
-# ---------------------------------------------------------------------------
-# 9. Extended Continuous Urban Pedestrian Promenades (Ulica Makedonija, Pella/Porta, GTC/Kej 13 Noemvri)
-# ---------------------------------------------------------------------------
-
-def build_extended_promenades():
-    """Continuous tessellated granite pedestrian streets extending beyond Macedonia Square."""
-    mb = MeshBuilder()
-    # Anchor at Macedonia Square center (286.65, 152.30)
-    WX, WZ = 286.65, 152.30
-    world_lamps = []
-
-    def add_promenade_strip(p0, p1, width, tile=2.4, lamp_step=24.0, lid_start=1):
-        x0, z0 = p0[0] - WX, p0[1] - WZ
-        x1, z1 = p1[0] - WX, p1[1] - WZ
-        dx, dz = x1 - x0, z1 - z0
-        L = math.hypot(dx, dz)
-        yaw = math.atan2(dz, dx)
-        tx, tz = dx / L, dz / L
-        nx, nz = -tz, tx
-        # Mortar base
-        mb.box((x0 + x1) * 0.5, -0.04, (z0 + z1) * 0.5, L, 0.075, width, (118, 116, 112), yaw=yaw)
-        # Tiled stone slabs along promenade
-        nu = max(2, int(L / tile))
-        nv = max(2, int(width / tile))
-        du, dv = L / nu, width / nv
-        tones = [(210, 206, 198), (202, 199, 192), (216, 211, 202), (198, 195, 188)]
-        for iu in range(nu):
-            for iv in range(nv):
-                u = (iu + 0.5) * du
-                v = -width * 0.5 + (iv + 0.5) * dv
-                px = x0 + tx * u + nx * v
-                pz = z0 + tz * u + nz * v
-                if iv == 0 or iv == nv - 1:
-                    col = (132, 132, 134)
-                elif abs(v) < dv * 0.65:
-                    col = (158, 156, 152)  # central pedestrian runner strip
-                else:
-                    col = tones[(iu * 7 + iv * 13) % len(tones)]
-                mb.box(px, 0.036, pz, du - 0.06, 0.014, dv - 0.06, col, yaw=yaw)
-        # Paired 3-globe vintage lampposts along both sides of the promenade
-        nl = max(1, int(L / lamp_step))
-        lid = lid_start
-        for k in range(nl):
-            u = (k + 0.5) * (L / nl)
-            for side in (-1, 1):
-                lx = x0 + tx * u + nx * side * (width * 0.44)
-                lz = z0 + tz * u + nz * side * (width * 0.44)
-                mb.streetlamp_3globe(lx, 0.05, lz, h=4.7, light_id=lid)
-                world_lamps.append((WX + lx, WZ + lz))
-                lid += 1
-        return lid
-
-    lid = 1
-    # 1. Ulica Makedonija corridor (SW from Ristic/Pelister -> Rekord / Mother Teresa)
-    lid = add_promenade_strip((262.0, 192.0), (232.0, 385.0), width=15.0, tile=2.5, lamp_step=28.0, lid_start=lid)
-    # 2. Pella Square & Porta Macedonia axis (SE from Macedonia Square -> Porta Macedonia)
-    lid = add_promenade_strip((315.0, 186.0), (365.0, 315.0), width=18.0, tile=2.5, lamp_step=28.0, lid_start=lid)
-    # 3. Kej 13 Noemvri & GTC Entrance promenade (E from Telekom/City Gallery -> GTC & Eye/Art Bridge)
-    lid = add_promenade_strip((342.0, 118.0), (565.0, 215.0), width=16.0, tile=2.6, lamp_step=30.0, lid_start=lid)
-    # 4. Stone Bridge South Approach link (connecting plaza & floor fountain cleanly to Stone Bridge mouth)
-    lid = add_promenade_strip((328.0, 114.0), (382.0, 68.0), width=18.0, tile=2.4, lamp_step=24.0, lid_start=lid)
-
-    ring = [(220.0, 60.0), (575.0, 60.0), (575.0, 395.0), (220.0, 395.0)]
-    return write_ultra_asset(
-        mb, "osm_square_promenades_ext", WX, WZ, ring,
-        address="Extended Central Square Promenades (Ul. Makedonija, Pella/Porta, GTC/Kej 13 Noemvri)",
-        status="wave 2 pass 03",
-        freestanding=True, elevation_mode="terrain_mean", skirt=False,
-        lamps=world_lamps, night_attr="_FIXTURE_ID", emission_linear=(1.0, 0.84, 0.50),
-    )
-
-
 def main():
     rings = load_osm_rings()
     build_ristic_palace(rings)
@@ -580,7 +508,6 @@ def main():
     build_telekom(rings)
     build_city_gallery_and_evn(rings)
     build_officers_hall(rings)
-    build_extended_promenades()
 
 
 if __name__ == "__main__":

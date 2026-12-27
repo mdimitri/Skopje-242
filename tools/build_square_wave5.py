@@ -223,52 +223,6 @@ def build_daut_pasha_hammam(rings):
     )
 
 
-def build_philip_ii_plaza():
-    """Philip II / Karpos's Uprising Square north of Stone Bridge with Philip II & Olympias fountains + lamps."""
-    mb = MeshBuilder()
-    CX, CZ = 516.0, -68.0
-    world_lamps = []
-
-    # Patterned travertine/granite plaza carpet
-    poly = [(-38, -28), (38, -28), (42, 24), (-34, 24)]
-    mb.prism(poly, -0.08, 0.045, STONE_L, top=True, bottom=False)
-
-    # 1. Philip II of Macedon tall monumental fountain (center-north)
-    px, pz = 0.0, -10.0
-    mb.lathe(px, pz, [(9.5, 0.0), (9.5, 0.65), (8.6, 0.65)], CREAM_W, n=36)
-    mb.lathe(px, pz, [(8.55, 0.48), (8.55, 0.52)], WATER_DEEP, n=36, mat=2)
-    mb.lathe(px, pz, [(2.8, 0.50), (2.4, 3.2), (1.7, 3.5), (1.6, 13.5), (2.6, 14.5)], CREAM_W, n=28, light=1)
-    # Bronze Philip II figure with raised fist on top (~28m landmark!)
-    mb.lathe(px, pz, [(0.85, 14.5), (0.72, 18.2), (0.95, 20.5), (0.45, 21.5)], BRONZE, n=14, mat=1)
-    mb.sphere((px, 22.1, pz), 0.52, BRONZE, st=7, sl=12, mat=1)
-    mb.tube((px, 20.0, pz), (px + 0.9, 23.8, pz + 0.4), 0.24, 0.16, BRONZE, n=8, mat=1)
-
-    # 2. Mother of Alexander (Olympias) 4-sculpture tiered fountain (south, closer to Stone Bridge)
-    ox, oz = 2.0, 12.0
-    mb.lathe(ox, oz, [(7.2, 0.0), (7.2, 0.55), (6.4, 0.55)], CREAM_W, n=32)
-    mb.lathe(ox, oz, [(6.35, 0.42), (6.35, 0.46)], WATER_DEEP, n=32, mat=2)
-    mb.lathe(ox, oz, [(2.2, 0.45), (2.0, 2.2), (1.3, 2.4), (1.2, 4.8)], CREAM_W, n=24, light=2)
-    for k in range(4):
-        a = math.tau * k / 4.0 + 0.4
-        mb.lathe(ox + 2.8 * math.cos(a), oz + 2.8 * math.sin(a),
-                 [(0.35, 1.2), (0.28, 2.6), (0.38, 3.4), (0.18, 3.7)], BRONZE_PAT, n=10, mat=1)
-
-    # 10 ornate 3-globe vintage lampposts framing Philip II Square
-    lid = 3
-    for lx, lz in ((-26, -18), (-26, 2), (-22, 16), (0, -22), (26, -18), (28, 2), (24, 16), (-12, 18), (12, 18), (0, 2)):
-        mb.streetlamp_3globe(lx, 0.05, lz, h=4.7, light_id=lid)
-        world_lamps.append((CX + lx, CZ + lz))
-        lid += 1
-
-    ring = [(CX + x, CZ + z) for x, z in poly]
-    return write_ultra_asset(
-        mb, "osm_square_philip_ii_plaza", CX, CZ, ring,
-        address="Philip II Square & Olympias Fountains", status="wave 5 pass 01",
-        freestanding=True, elevation_mode="terrain_min", skirt=False,
-        lamps=world_lamps, night_attr="_FIXTURE_ID", emission_linear=(1.0, 0.84, 0.52),
-    )
-
-
 def main():
     rings = load_osm_rings()
     build_arch_museum(rings)
@@ -283,7 +237,6 @@ def main():
     build_philharmonic(rings)
     build_national_opera(rings)
     build_daut_pasha_hammam(rings)
-    build_philip_ii_plaza()
 
 
 if __name__ == "__main__":

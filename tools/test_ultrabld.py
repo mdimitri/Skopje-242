@@ -162,6 +162,27 @@ class UltraFreestanding(unittest.TestCase):
                 mm._mmap.close()
             world._ultra.maps.clear()
 
+    def test_hide_outline_keeps_the_ground(self):
+        """An outline removes what stands on the terrain inside it; paving on it and things outside stay."""
+        tris = np.array([[[10, 5, 10], [12, 5, 10], [11, 5, 12]],          # deck in the outline
+                         [[10, 1.02, 10], [12, 1.02, 10], [11, 1.02, 12]],    # paving in it
+                         [[40, 5, 10], [42, 5, 10], [41, 5, 12]]], np.float32)  # deck outside
+        pos = tris.reshape(-1, 3).copy()
+        virtual = ultrabld._Virtual.__new__(ultrabld._Virtual)
+        virtual.w = SimpleNamespace(th_v=lambda xs, zs: np.full(len(xs), 1.0))
+        virtual._mask_boxes(pos, [{"ring": [[0, 0], [20, 0], [20, 20], [0, 20]], "above": .1}])
+        self.assertTrue((pos[:3] == pos[0]).all())
+        np.testing.assert_array_equal(pos[3:], tris[1:].reshape(-1, 3))
+
+    def test_replaced_colliders(self):
+        """Posts and lamps of the removed structure go, those outside stay, the asset's own are unbreakable."""
+        world = SimpleNamespace(th=lambda x, z: 0.0, posts=[(5, 5, .3, 3.0, 4.0), (6, 6, .3, -1.0, 2.0), (50, 5, .3, 3.0, 4.0), (30, 30, 1., -1., 9.)],
+                                lamps=[(5, 5, 4.0), (60, 6, 0.0)])
+        ultrabld._replace_posts(world, {"hide": [{"ring": [[0, 0], [20, 0], [20, 20], [0, 20]], "above": .1}],
+                                        "dropPosts": [[30, 30, 2.]], "solids": [[7, 7, .3, 3., 4.]]})
+        self.assertEqual(world.posts, [(50, 5, .3, 3.0, 4.0), (7, 7, .3, 3., 4., "solid")])
+        self.assertEqual(world.lamps, [(60, 6, 0.0)])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,9 @@ SUN = SUN / np.linalg.norm(SUN)
 VIRTUAL = 1 << 44                                           # mesh offsets at and above this are World._ultra (_Virtual) entries
 
 
+RETIRED = {"osm_square_perimeter_greenery"}                 # still installed on players' PCs, no longer placed
+
+
 def enabled():
     return os.environ.get("SK242_ULTRA_BLD", "1") != "0"
 
@@ -28,7 +31,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 6
+CODE_VERSION = 7
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -164,6 +167,9 @@ def _bake_file(path, out_bin):
                 "skirt": bool(asset.get("skirt", False)),
                 "hideBoxes": asset.get("hideBoxes") or [],
                 "lamps": asset.get("lamps") or [],
+                "hide": asset.get("hide") or [],
+                "solids": asset.get("solids") or [],
+                "dropPosts": asset.get("dropPosts") or [],
             }
         with open(out_bin + ".tmp", "wb") as f:
             pos[idx].tofile(f)
@@ -357,15 +363,22 @@ class _Virtual:
         col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
         return pos, uv, col
 
-    @staticmethod
-    def _mask_boxes(pos, hide_boxes):
+    def _mask_boxes(self, pos, hide_boxes):
+        """Collapse the built-in triangles centred in a box (x0, y0, z0, x1, y1, z1), or over a map outline
+        ((x, z) ring) more than `above` metres over the terrain, so the ground and roads under it stay."""
         if not hide_boxes or len(pos) < 3:
             return
         n_tris = len(pos) // 3
         tris = pos[:n_tris * 3].reshape(n_tris, 3, 3)
         ctr = tris.mean(axis=1)
         mask = np.zeros(n_tris, dtype=bool)
-        for x0, y0, z0, x1, y1, z1 in hide_boxes:
+        for box in hide_boxes:
+            if isinstance(box, dict):
+                import shapely as sh
+                inside = np.flatnonzero(sh.contains_xy(sh.Polygon(box["ring"]), ctr[:, 0], ctr[:, 2]))
+                mask[inside[ctr[inside, 1] > self.w.th_v(ctr[inside, 0], ctr[inside, 2]) + box["above"]]] = True
+                continue
+            x0, y0, z0, x1, y1, z1 = box
             mask |= (
                 (ctr[:, 0] >= x0) & (ctr[:, 0] <= x1) &
                 (ctr[:, 1] >= y0) & (ctr[:, 1] <= y1) &
@@ -495,6 +508,35 @@ def _matches(world, assets, progress=None):
             yield path, item, i, dx, dz, shells[j][:3]
 
 
+def _replace_posts(world, meta):
+    """Take away the colliders and lamps of the built-in structures a freestanding asset replaces, and add its own."""
+    import shapely as sh
+    rings = [sh.Polygon(area["ring"]) for area in meta.get("hide") or ()]
+    drop = meta.get("dropPosts") or ()
+
+    def gone(p):
+        return (any(math.hypot(p[0] - x, p[1] - z) < r for x, z, r in drop) or
+                any(r.contains(sh.Point(p[0], p[1])) for r in rings))
+    if (rings or drop) and hasattr(world, "posts"):
+        world.posts = [p for p in world.posts if not gone(p)]
+        world.lamps = [p for p in world.lamps if not gone(p)]
+    if meta.get("solids"):
+        world.posts = list(world.posts) + [(*p, "solid") for p in meta["solids"]]
+
+
+def bridge_decks(folder=DIR):
+    """Walkable decks [{"ring", "deck": [[x, z, height, half width], ...]}] of the installed Ultra bridges and of
+    the floor fountain (dry paving where the map has a pond). The traffic workers need them too, so they are read
+    from the manifests and not from the applied records."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
+        with open(path, encoding="utf-8") as f:
+            asset, = json.load(f)
+        if asset.get("deck"):
+            out.append({"ring": asset["hide"][0]["ring"] if asset.get("hide") else (), "deck": asset["deck"]})
+    return out
+
+
 def _apply_records(world, records, sources, on_points=None):
     """Apply pre-matched Ultra building records into world chunks/LODs/roofs."""
     S = world.chunk
@@ -519,6 +561,8 @@ def _apply_records(world, records, sources, on_points=None):
             emode = meta["elevationMode"]
             if emode == "absolute":
                 base = 0.0
+            elif emode == "terrain_max":
+                base = float(tz.max())
             elif emode == "terrain_min":
                 base = float(tz.min())
             else:
@@ -536,6 +580,12 @@ def _apply_records(world, records, sources, on_points=None):
                 for cx in range(math.floor(bx0 / S), math.floor(bx1 / S) + 1):
                     for cz in range(math.floor(bz0 / S), math.floor(bz1 / S) + 1):
                         hide_boxes.setdefault(((cx, cz), MAT_SOLID), []).append(tuple(hb))
+            for area in meta.get("hide") or ():
+                xs, zs = zip(*area["ring"])
+                for cx in range(math.floor(min(xs) / S), math.floor(max(xs) / S) + 1):
+                    for cz in range(math.floor(min(zs) / S), math.floor(max(zs) / S) + 1):
+                        hide_boxes.setdefault(((cx, cz), MAT_SOLID), []).append(area)
+            _replace_posts(world, meta)
             if meta.get("lamps") and hasattr(world, "lamps"):
                 w_lamps = world.lamps
                 for lp in meta["lamps"]:
@@ -636,7 +686,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         sig = world.manifest_sig()
         if sig:
             inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()
-            cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, bake, _matches, _skirt, _apply_records))
+            cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, bake, _matches, _skirt, _apply_records, _replace_posts))
             cached = startcache.load_arrays("ultra_match", cache_key)
             if isinstance(cached, tuple) and len(cached) == 3:
                 records, sources, total_assets = cached
@@ -664,6 +714,8 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
     shells = []
     for bin_, it in by_id.values():
         name = it["id"]
+        if name in RETIRED:
+            continue
         if "market" in it:
             if (max(abs(it["lo"][0]), abs(it["hi"][0])) > world.hx or
                     max(abs(it["lo"][2]), abs(it["hi"][2])) > world.hy):

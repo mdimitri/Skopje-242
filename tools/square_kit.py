@@ -477,6 +477,7 @@ def write_ultra_asset(
     skirt: bool = False,
     hide_boxes=None,
     lamps=None,
+    extra=None,
     night_attr: str = "_FIXTURE_ID",
     emission_linear=(1.0, 0.78, 0.45),
 ):
@@ -533,6 +534,7 @@ def write_ultra_asset(
             asset["hideBoxes"] = [list(b) for b in hide_boxes]
         if lamps:
             asset["lamps"] = [list(lp) for lp in lamps]
+        asset.update(extra or {})                           # hide, solids, dropPosts, deck: see src/ultrabld.py
     if builder.max_light > 0 and night_attr:
         asset["nightLighting"] = {
             "version": 1,

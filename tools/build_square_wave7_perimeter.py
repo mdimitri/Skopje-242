@@ -1,10 +1,8 @@
-"""Generate Wave 7 Overdetailed Ultra GLBs for ALL remaining ~240 OSM buildings inside the user's red perimeter
-plus curated perimeter greenery (Maksim Gorki pink cherry trees, Kej 13 Noemvri canopy, Ulica Makedonija trees).
+"""Generate Wave 7 Overdetailed Ultra GLBs for ALL remaining ~240 OSM buildings inside the user's red perimeter.
 
 Skips any OSM ID that already has a bespoke hero Ultra asset in Waves 2, 5, or 6 so zero bespoke models are overwritten.
 """
 import json
-import math
 from pathlib import Path
 import re
 import sys
@@ -144,56 +142,8 @@ def build_remaining_perimeter_buildings():
     print(f"[wave7] built {built} perimeter Ultra buildings, {total_tris:,} total tris", flush=True)
 
 
-def build_perimeter_greenery():
-    """Curated signature Skopje Centar greenery: Maksim Gorki cherry blossoms, Kej 13 Noemvri & Makedonija St trees."""
-    mb = MeshBuilder()
-    CX, CZ = 286.65, 152.30
-    CHERRY_PINK = (238, 146, 178)
-    CHERRY_LIGHT = (248, 184, 206)
-    LEAF_GREEN = (74, 122, 56)
-    LEAF_GOLD = (188, 150, 56)
-    TRUNK = (88, 66, 48)
-
-    def tree(wx, wz, h, r, leaf_col):
-        lx, lz = wx - CX, wz - CZ
-        mb.tube((lx, 0.0, lz), (lx, h, lz), 0.24, 0.14, TRUNK, n=8)
-        mb.ellipsoid((lx, h + r * 0.6, lz), (0, 1, 0), r, r * 0.82, r, leaf_col, st=6, sl=10)
-
-    # 1. Iconic Maksim Gorki Street Japanese Cherry Blossom avenue (18 pink-blossoming trees!)
-    for k in range(9):
-        t = k / 8.0
-        bx = 45.0 + 135.0 * t
-        bz = 112.0 + 24.0 * t
-        tree(bx, bz - 5.5, 3.6, 2.5, CHERRY_PINK if k % 2 == 0 else CHERRY_LIGHT)
-        tree(bx, bz + 5.5, 3.8, 2.6, CHERRY_LIGHT if k % 2 == 0 else CHERRY_PINK)
-
-    # 2. Golden/green deciduous trees framing Pelister / Tsar Samoil & Ulica Makedonija
-    for k in range(12):
-        t = k / 11.0
-        ux = 264.0 - 28.0 * t
-        uz = 205.0 + 175.0 * t
-        tree(ux - 8.5, uz, 4.4, 2.7, LEAF_GOLD if k < 2 else LEAF_GREEN)
-        tree(ux + 8.5, uz, 4.2, 2.6, LEAF_GREEN)
-
-    # 3. Kej 13 Noemvri riverside deciduous canopy lining the south quay from Telekom to Holiday Inn
-    for k in range(14):
-        t = k / 13.0
-        kx = 385.0 + 255.0 * t
-        kz = 110.0 + 130.0 * t
-        tree(kx, kz + 6.5, 4.8, 3.0, LEAF_GREEN if k % 4 else LEAF_GOLD)
-
-    ring = [(30.0, 90.0), (650.0, 90.0), (650.0, 390.0), (30.0, 390.0)]
-    return write_ultra_asset(
-        mb, "osm_square_perimeter_greenery", CX, CZ, ring,
-        address="Skopje Center Signature Greenery (Maksim Gorki Cherry Blossoms, Makedonija St, Kej 13 Noemvri)",
-        status="wave 7 pass 01",
-        freestanding=True, elevation_mode="terrain_mean", skirt=False,
-    )
-
-
 def main():
     build_remaining_perimeter_buildings()
-    build_perimeter_greenery()
 
 
 if __name__ == "__main__":

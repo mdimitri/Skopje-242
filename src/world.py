@@ -388,11 +388,13 @@ class World:
             except Exception as e:  # noqa: BLE001 - the standard buildings stay
                 print(f"[ultra] building models not applied: {e}")
         import firestairs
+        import ultrabld
+        self.ultra_decks = ultrabld.bridge_decks()
         roofs = getattr(self, "ultra_roofs", {})
         firestairs.fit(self, roofs)
         self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),
-                                                 (World._platforms, World._deck_tops, World.th_v, World._load_quays,
-                                                  firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights))
+                                                 (World._platforms, World._add_deck, World._deck_tops, World.th_v, World._load_quays,
+                                                  firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights, self.ultra_decks))
         if not lean:
             self._build_collision(lambda f, note="": P(0.7 + 0.1 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
@@ -696,20 +698,30 @@ class World:
             self.hilly = False
         self._load_quays(t)
 
+    def _add_deck(self, seg):
+        ax, ay, bx, by, _, _, hw = seg
+        m = hw + 5.6
+        for cx in range(int((min(ax, bx) - m) // 8), int((max(ax, bx) + m) // 8) + 1):
+            for cy in range(int((min(ay, by) - m) // 8), int((max(ay, by) + m) // 8) + 1):
+                self.dgrid.setdefault((cx, cy), []).append(seg)
+
     def _platforms(self):
         """-> (bridge deck grid, grid of the stairs, landings and roofs to stand on)."""
         # bridge decks: 8 m hash of centreline segments (x1, y1, x2, y2, h1, h2, half width)
         self.dgrid = {}
         top = self._deck_tops()
+        spans = [d["deck"] for d in getattr(self, "ultra_decks", ())]
+        rings = [d["ring"] for d in getattr(self, "ultra_decks", ()) if d["ring"]]
         for di, d in enumerate(getattr(self, "decks", ())):
             pts, hs, hw = d["pts"], d["h"], d["hw"]
             for k in range(len(pts) - 1):
                 (ax, ay), (bx, by) = pts[k], pts[k + 1]
-                seg = (ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], hw)
-                m = hw + 5.6
-                for cx in range(int((min(ax, bx) - m) // 8), int((max(ax, bx) + m) // 8) + 1):
-                    for cy in range(int((min(ay, by) - m) // 8), int((max(ay, by) + m) // 8) + 1):
-                        self.dgrid.setdefault((cx, cy), []).append(seg)
+                if any(self._in_ring((ax + bx) / 2, (ay + by) / 2, ring) for ring in rings):
+                    continue                                    # an Ultra bridge brings its own deck
+                self._add_deck((ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], hw))
+        for span in spans:
+            for (ax, ay, ha, wa), (bx, by, hb, wb) in zip(span, span[1:]):
+                self._add_deck((ax, ay, bx, by, ha, hb, max(wa, wb)))
 
         # fire escapes / roofs / jump ramps: 8 m hash of walkable surfaces for foot and bike riders (see tools/escapes.py)
         self.pg2 = {}
