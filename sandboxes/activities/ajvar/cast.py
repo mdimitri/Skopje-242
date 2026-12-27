@@ -43,20 +43,40 @@ class Hands:
         self.rows[:,:,3]=-10
         self.posed={}
 
-    def hold(self,side,target,point=False,curl=0.,size=880,twist=0.):
+    def hold(self,side,target,point=False,curl=0.,size=880,twist=0.,axis=None,raised=False):
         # The palm faces down. Use the actual index pad for contact when picking a skin.
         f=rig._basis_from_dir(np.array([-.62*side,-.36,-.73]),np.array([0.,1.,-.3]))
-        f=f@rig._rot_z(twist)
+        if axis is None:
+            f=f@rig._rot_z(twist)
+        else:
+            # The knuckles run along the shaft, with the thumb towards its top.
+            across=-side*rig._unit(np.asarray(axis))
+            forward=rig._unit(np.cross([side,.16,.28],across))
+            f=np.column_stack((across,forward,np.cross(across,forward)))
         sc=self.data["sc"]
         target=np.array(target,dtype="f")/size
         wrist=target-f[:,1]*.069*sc+f[:,2]*.034*sc
         prefix="R_" if side>0 else "L_"
         grip={"grip_tight":.28+curl*.52, "reach_open":.15}
+        if axis is not None:
+            grip.update(heli_stick=True,reach_open=0.)
         if point:
             grip.update(reach_open=1.-.53*curl,drum=(32-12*curl,0,0,0))
-        shoulder=wrist+np.array((side*.24,-.24,.465))*sc
+        reach=(side*.34,.078,.464) if raised else (side*.24,-.24,.465)
+        shoulder=wrist+np.array(reach)*sc
         pose={}
         rig._pose_arm_bones(pose,side,prefix,sc,shoulder,wrist,f,finger_fx=grip)
+        if axis is not None and side<0:
+            # The driving pose leaves these two fingers open. Wrap them round the handle too.
+            for finger,lengths in (("index",(.036,.025)),("middle",(.040,.028))):
+                name=prefix+finger
+                pt=pose[name+"0"][1]
+                joint=f
+                for j,angle in enumerate((76.,82.,56.)):
+                    joint=joint@rig._rot_x(angle)
+                    pose[name+str(j)]=joint,pt
+                    if j<2:
+                        pt=pt+joint[:,1]*lengths[j]*sc
         if point:
             frame,base=pose[prefix+"index2"]
             shift=target-base-frame[:,1]*(.018*sc)

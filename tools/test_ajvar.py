@@ -37,7 +37,7 @@ class Stove(unittest.TestCase):
 
     def test_watchers(self):
         from sandboxes.activities.ajvar import yard
-        game = SimpleNamespace(time=1.,spoken=0.,who="Баба",batch=batch.Batch(4))
+        game = SimpleNamespace(time=1.,stage=0,spoken=0.,who="Баба",batch=batch.Batch(4))
         baba = yard.Watcher("Баба",-1)
         aunt = yard.Watcher("Тетка",1)
         for w in (baba,aunt):
@@ -65,6 +65,41 @@ class Stove(unittest.TestCase):
                 w.update(.05,game)
                 self.assertGreater(w.x*w.side,1.5)
                 self.assertLess(w.z,-2.8)
+
+    def test_reactions(self):
+        from sandboxes.activities.ajvar import yard
+        game = SimpleNamespace(time=8.,stage=1,spoken=0.,who="Мали",batch=batch.Batch.fixture(5,1))
+        aunt = yard.Watcher("Тетка",1)
+        for stage in range(1,7):
+            game.stage=stage
+            aunt.react("clap",game.time)
+            start=aunt.phase
+            aunt.update(.05,game)
+            self.assertEqual(start,aunt.phase)
+            game.time+=1.4
+            aunt.update(.05,game)
+            self.assertGreater(aunt.phase,start)
+
+    def test_paddle_trail(self):
+        depth=[]
+        for thickness in (0.,1.):
+            p=batch.Pot()
+            p.level[28,28]=-1.
+            for _ in range(30):
+                p.move(1/60,None,thickness)
+            depth.append(-p.level[28,28])
+        self.assertGreater(depth[1],depth[0]*2)
+
+    def test_spread(self):
+        bread=batch.Spread()
+        bread.stroke((-120,0))
+        bread.stroke((120,0))
+        self.assertEqual(bread.mask[60,90],255)
+        before=bread.coverage
+        bread.stroke(None)
+        bread.stroke((120,80))
+        self.assertGreater(bread.coverage,before)
+        self.assertEqual(bread.mask[80,90],0)
 
     def test_sides(self):
         for hz in (30,60,144):

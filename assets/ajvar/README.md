@@ -1,6 +1,6 @@
 # Ajvar assets
 
-The sticker atlases were generated with the built-in ImageGen tool using the game's assets/splash/01_bazaar_baba_boza.jpg for style. The game's own assets/icon.ico supplies the permanent logo. The cooking loop is a 13.5 s mono edit of an original Sound effect. The back wall is baked with tools/ajvar_pantry.py.
+The sticker atlases were generated with the built-in ImageGen tool using the game's assets/splash/01_bazaar_baba_boza.jpg for style. The label renders Скопје 242 as small text below the chosen sticker. The cooking loop is a 13.5 s mono edit of an original Sound effect. The back wall is baked with tools/ajvar_pantry.py.
 
 ## Sticker prompt set
 

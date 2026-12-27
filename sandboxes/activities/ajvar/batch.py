@@ -76,7 +76,7 @@ class Pot:
         self.oil += amount * INSIDE.sum()*spot/spot.sum()
         self.amount += amount
 
-    def move(self, dt, point):
+    def move(self, dt, point, thickness=0.):
         if not dt:
             return 0.
         travel = 0.
@@ -89,7 +89,7 @@ class Pot:
             k = np.exp(-r2/150.)*min(1.,dt*24)
             self.speed[0] += k*(dz*R/dt-self.speed[0])
             self.speed[1] += k*(dx*R/dt-self.speed[1])
-            self.level += travel*(1.9*np.exp(-r2/130.)-5.*np.exp(-r2/28.))
+            self.level += travel*(1.+thickness)*(.92*np.exp(-r2/153.)-5.*np.exp(-r2/33.))
         self.tip = point
         if travel or np.max(np.abs(self.speed))>.06:
             coords = (Z-self.speed[0]*dt,X-self.speed[1]*dt)
@@ -106,7 +106,8 @@ class Pot:
                 # Folding below the surface also mixes the volume below the visible top.
                 self.oil[INSIDE] += (self.amount-self.oil[INSIDE])*min(.4,travel*.08)
                 self.uniformity = float(1/(1+self.oil[INSIDE].std()/self.amount))
-        self.level *= math.exp(-dt*1.9)
+        self.level *= math.exp(-dt*(2.85-2.17*thickness))
+        np.clip(self.level,-1.55,1.15,out=self.level)
         return travel
 
 
@@ -161,7 +162,7 @@ class Batch:
             return
         if oil is not None and dt:
             self.pot.add(*oil,.072*dt)
-        travel = self.pot.move(dt,spoon)
+        travel = self.pot.move(dt,spoon,self.cooked)
         self.stir = min(3.,max(0.,self.stir-dt)+travel*1.7)
         self.temp = max(20., self.temp + (min(1., self.fuel/3) * 7 - 2.4) * dt/3)
         self.fuel = max(0., self.fuel - dt)
@@ -251,3 +252,25 @@ class Batch:
         if stage>=5:
             b.fill = .95
         return b
+
+
+class Spread:
+    """Coverage and thickness along uninterrupted strokes of the knife, in slice coordinates."""
+    z,x = np.mgrid[-120:120:2,-180:180:2].astype("f")
+    crumb = (np.abs(x/163)**3 + np.abs(z/106)**2.63) <= 1
+
+    def __init__(self):
+        self.mask = np.zeros_like(self.x,dtype=np.uint8)
+        self.previous = None
+        self.coverage = 0.
+
+    def stroke(self,point):
+        if point is not None:
+            x,z = self.previous or point
+            dx,dz = point[0]-x,point[1]-z
+            t = np.clip(((self.x-x)*dx+(self.z-z)*dz)/max(1.,dx*dx+dz*dz),0,1)
+            distance = np.hypot(self.x-x-t*dx,self.z-z-t*dz)
+            deposit = np.clip((37.-distance)*23,0,255).astype(np.uint8)
+            np.maximum(self.mask,deposit,out=self.mask)
+            self.coverage = float(np.mean(self.mask[self.crumb]>128))
+        self.previous = point

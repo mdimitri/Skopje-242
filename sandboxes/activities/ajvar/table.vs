@@ -19,6 +19,7 @@ void main(){
         a.y+=(field.g-.5)*.24*fx.x;
     }
     if(m==6 && fx.x!=0.)a.y+=smoothstep(.65,1.,a.y)*a.x*fx.x*.001;
+    if(m==12 && uv.y>.5)a.y+=4.*texture(texture0,a.xz/vec2(360.,240.)+.5).r;
     if(m==19)a.x+=.052*sin(a.z*4.+a.y*3.+view.z*2.);
     if(m==3 && fx.w>0.){
         float slit=length(vec2((uv.x-.29)/.243,sin(uv.y*.5)/.37));

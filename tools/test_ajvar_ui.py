@@ -33,12 +33,21 @@ def render():
                 rl.end_drawing()
 
         def work(x,y,*args,**kwargs):
-            sx,sy = g.orbit.screen(x,y) if g.stage==0 else scene.table.screen(g.stage,x,y)
+            sx,sy = g.orbit.screen(x,y) if g.stage==0 else scene.table.screen(7 if g.eating else g.stage,x,y)
             return frame(40+sx,119+sy,*args,**kwargs)
 
         try:
             frame(932,450,True)
             assert g.started
+            for expected in (2,3,0):
+                for _ in range(10):
+                    frame(dt=.075)
+                frame(960,444,True)
+                assert g.door==expected and not g.fired
+                assert not any(sum(p.heat) for p in g.batch.peppers)
+            for _ in range(12):
+                frame(dt=.075)
+            assert g.fired and not g.tending
             g.batch.roast(55.)
             for x,y,_ in scene.table.ROAST:
                 work(x,y,True)
@@ -66,15 +75,20 @@ def render():
             work(394,446,True)
             for _ in range(5):
                 frame(dt=.075)
-            assert g.door==1 and not g.batch.fuel
+            assert g.door==1 and not g.batch.fuel and g.tending and g.rest==1.
+            work(400,200,down=True,dt=.05)
+            assert not g.batch.stir and g.batch.pot.tip is None
             work(107,380,True)
             for _ in range(10):
                 frame(dt=.075)
-            assert g.door==2 and not g.batch.fuel
+            assert g.door==3 and not g.batch.fuel and g.tending
             work(394,446,True)
             for _ in range(7):
                 frame(dt=.075)
             assert g.door==0 and 13<g.batch.fuel<13.5
+            for _ in range(7):
+                frame(dt=.075)
+            assert not g.tending and g.rest==0.
             frame(1110,327,down=True,dt=.075)
             assert g.batch.pot.amount>0
             b=g.batch
@@ -94,7 +108,20 @@ def render():
                 work(618,243)
             assert b.fill>=.9
             frame(917,541,True)
+            assert g.stage==4 and g.wiping
+            frame(917,541,True)
+            assert g.stage==4
+            for i,(x,y,z) in scene.table.rim_spots():
+                sx,sy=g.orbit.screen(x,z,y)
+                frame(40+sx,119+sy,down=True)
+            assert not g.rim
+            frame(917,541,True)
             assert g.stage==5
+            frame(438,362,True)
+            frame(569,425,down=True)
+            assert g.rotation>1 and g.tilt>.3
+            frame()
+            assert g.grab is None
             frame(930,219,True)
             frame(press=rl.KEY_DELETE)
             with patch.object(rl,"get_char_pressed",side_effect=[ord(c) for c in "Ѓорѓи"]+[0]):
@@ -113,7 +140,11 @@ def render():
             out = list(root.rglob("*.png"))
             assert len(out)==1
             with Image.open(out[0]) as im:
-                assert im.size==(2400,1500)
+                assert im.size==(2048,2048)
+            frame(437,462,True)
+            frame(359,436,down=True)
+            assert g.rotation<0 and g.tilt<0
+            frame()
             frame(940,323,True)
             assert g.eating
             for x in range(270,530,48):
@@ -129,6 +160,12 @@ def render():
             frame(940,374,True)
             assert not g.data["jars"] and g.data["gifts"]["test"]==1
             frame(press=rl.KEY_F4)
+            for expected in (1,2,3,0):
+                frame(952,322,True)
+                assert g.door==expected
+                for _ in range(11):
+                    frame(dt=.075)
+            assert g.fired
             for _ in range(158):
                 frame(1110,327,down=True,dt=.075)
             assert g.batch.ruined and g.data["spoiled"]==1

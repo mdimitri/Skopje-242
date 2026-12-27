@@ -231,6 +231,15 @@ Based on dfb353e4. In the roasting view the two full hero models pace on separat
 
 Verified nine tests plus the hidden GL playthrough with `tools/test_ajvar.py --render` and ran `tools/check_text.py`. Inspected the default view, both sides and high tilt. The camera can crop a character at oblique angles. A local ten-second silent QC clip with staged callouts is in `tmp/ajvar-pacing.mp4`.
 
+### A04 • 2026-12-27 • Local kitchen and jar portrait
+
+Based on 3662d1af. Supersedes the fixed Biser camera, roast-only pacing, 2400 × 1500 print and graphic logo in earlier entries. Find the change with `git log -1 --diff-filter=A -- sandboxes/activities/ajvar/photo.fs`. No save migration. Older jar designs use the new typography on display. Existing files on disk are left alone.
+
+- The cooker and outdoor workbench use the same local camera and light. The city uses the selected stove's live map geometry, terrain and tree placements. QC keeps Biser. The actors, shadows, foliage, cooking props and football are staged locally, with no simulation tick. The pantry is a separate interior. Baba and Tetkica respond to picking, grinding, fire, spills, labels, gifts and tasting.
+- Cold start requires a log, ignition and a kick. Interstage embers last 90 seconds. Added smoke and fire glow, juice on the board, grinder spray, a heavier two-handed paddle, a thicker wake, a cloth wipe before sealing, hand-held tilt and rotation, and continuous knife strokes. The saved square photo uses the same jar identity with a front-facing camera, woven textile and softly focused city.
+- Windows QC on RTX 4070 Laptop. Loaded 717 Ultra buildings, checked 49 stove origins for clear pacing and play lanes, rendered six sampled city sites, and checked a cold stove and a warm restart. The two tightest sites use shorter ball passes. The arm originally crossed the rim. After raising the elbows and grips, sampled both arms at 32 paddle directions across eight character models. Check other heroes and extreme reaches in person.
+- Passed all 12 rules tests and the GL playthrough in `tools/test_ajvar.py --render`, 13 session checks in `tools/test_sessions.py` and `tools/check_text.py`. Local QC outputs include `tmp/aj-label.png` and `tmp/ajvar-kitchen.mp4` (silent montage of staged inputs). Check the fire mix and timing with a player. Unscheduled ideas for a later pass include steaming roasted peppers under a cover and varying crank resistance with the load.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.

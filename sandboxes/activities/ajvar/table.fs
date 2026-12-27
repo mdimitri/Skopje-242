@@ -57,6 +57,14 @@ void main(){
     if(view.w==-1.){
         eye=normalize(vec3(view.xy,0)-P);
         if(dot(n,eye)<0.)n=-n;
+        if(m==25 && abs(n.y)<.6){
+            vec2 tile=P.xy*3.;
+            c*=.81+.16*hash(floor(tile))+.1*noise(tile*11.);
+            if(P.y<1.6){
+                c*=vec3(.69,.94,.87);
+                if(min(fract(tile.x),fract(tile.y))<.021)c*=.58;
+            }
+        }
         if(m==16){
             vec2 w=fract(uv);
             if(abs(n.y)<.6){
@@ -84,6 +92,41 @@ void main(){
                         m==11?(1.-smoothstep(.2,1.,length(q.xz)))*fx.x:1.);
         return;
     }
+    if(m==30){
+        // Woven linen, counted-thread diamonds and paired red selvedges.
+        vec2 st=q.xz;
+        float border=214.-abs(st.x);
+        float stitch=fract(st.x*1.41)*fract(st.y*1.2);
+        float weave=.85+.055*sin(st.x*6.)+.053*sin(st.y*5.7)+.095*hash(floor(st*3.2));
+        c=vec3(.95,.88,.72);
+        vec3 dye=vec3(.67,.065,.044);
+        if(border<6. || abs(border-14.)<1.6 || abs(border-55.)<2. || abs(border-60.)<.85)c=dye;
+        vec2 cell=floor(vec2(border-34.,mod(st.y+20.,40.)-20.)/1.55+.5);
+        float diamond=abs(cell.x)+abs(cell.y);
+        if((diamond<12. && diamond>=9.) || diamond<3. || (diamond<7. && min(abs(cell.x),abs(cell.y))<1.))c=dye;
+        if(diamond>=6. && diamond<8.)c=vec3(.12,.22,.28);
+        if(abs(mod(st.y+12.,80.)-6.)<.82)c*=.76;
+        c*=weave;
+        shine=.03;
+    }
+    if(m==31){
+        c*=.81+.14*noise(vec2(uv.x*70.,uv.y*4.))+.11*speck;
+        c+=vec3(.09,.008,.055)*sin(uv.x*85.+noise(q.xy));
+    }
+    if(m==28){
+        vec2 st=q.xz*2.9+vec2(fx.y,fx.z*1.5);
+        float cloud=noise(st)+.47*noise(st*2.35)+.17*noise(st*5.);
+        float density=1.-smoothstep(.08,1.08,length(q.xz)+.49*(.94-cloud));
+        finalColor=vec4(c*(.91+.1*cloud),density*fx.x);return;
+    }
+    if(m==29){
+        finalColor=vec4(c,fx.x*.41*(1.-smoothstep(0.,.99,length(q.xz))));return;
+    }
+    if(m==27){
+        float dist=length(q.xz)+.23*noise(b*.068+fx.x);
+        if(dist>1.)discard;
+        finalColor=vec4(c+.31*bell(dist-.94,.037),.53);return;
+    }
     if(m==2 || m==4 || m==14){
         vec2 st=(q.xz+q.yy*vec2(.31,1.2));
         if(length(st)<3.)st=b;
@@ -101,6 +144,10 @@ void main(){
         float g=noise(vec2(b.x*.018,y*.53))+.5*noise(vec2(b.x*.003,y*.14));
         c*=.77+.34*g+.05*speck;
         if(m==1)c*=.88+.22*hash(vec2(row))-.45*bell(mod(b.y,91.),2.);
+        if(m==1 && fx.x>0.){
+            float grain=noise(vec2(.013*P.x,.084*P.z));
+            c*=.78+.22*grain+.17*sin(P.z*.49+grain*17.+4.*noise(P.xz*.011));
+        }
         c*=.83+.14*noise(b*.012);
         shine=.035;
     }else if(m==2){
@@ -165,6 +212,8 @@ void main(){
             vec2 g=vec2(dFdx(field.g),dFdy(field.g));
             n=normalize(n+vec3(-g.x*5.,0.,-g.y*5.));
             c*=1.-fx.y*.51;
+            c*=.53+.47*smoothstep(.15,.5,field.g);
+            c+=vec3(.18,.09,.04)*smoothstep(.52,.77,field.g);
             vec2 w=fract(st*.58)-.5;
             float bubble=max(0.,sin(view.z*3.+hash(floor(st*.58))*32.))*.19*fx.z;
             if(length(w)<bubble)c*=.68+.72*abs(w.x)/bubble;
@@ -188,8 +237,37 @@ void main(){
         alpha=(1.-smoothstep(.24,1.,length(q.xz)))*fx.x;
         shine=0.;
     }else if(m==12){
-        c*=.86+.25*speck;
-        if(noise(b*.29)>.8)c*=.54;
+        vec2 st=q.xz+.22*q.yy;
+        float fibre=noise(st*.23)+.46*noise(st*.79)+.27*hash(floor(st*1.7));
+        if(uv.y>.5){
+            float holes=0.;
+            for(int i=0;i<2;i++){
+                vec2 cell=st*vec2(.082,.107)*float(1+2*i);
+                vec2 seed=floor(cell);
+                vec2 d=fract(cell)-.25-.5*vec2(hash(seed),hash(seed+14.));
+                float radius=.04+.21*hash(seed+2.);
+                holes+=1.-smoothstep(.41,1.3,length(d)/radius+.36*(fibre-.8));
+            }
+            c=mix(vec3(.64,.42,.26),vec3(.87,.75,.55),.81*fibre);
+            c*=1.-.39*min(1.3,holes);
+            c=mix(c,vec3(.55,.28,.10),smoothstep(.87,.998,uv.x)*.59);
+            n=normalize(n+vec3(dFdx(holes-fibre),0.,dFdy(holes-fibre))*.38);
+        }else{
+            c=mix(vec3(.26,.09,.032),vec3(.72,.37,.11),.65*fibre);
+            c*=.62+.42*bell(uv.x-.52,.4);
+        }
+        if(uv.y>.5){
+            vec2 coords=q.xz/vec2(360.,240.)+.5;
+            float amount=texture(texture0,coords).r;
+            float edge=smoothstep(.15,.55,amount-.38*noise(st*.24));
+            float pulp=noise(q.xz*.168)+.5*noise(q.xz*.52)+.22*hash(floor(q.xz));
+            float ridges=sin(.77*q.z+4.*noise(q.xz*.034));
+            vec3 ajvar=mix(vec3(.44,.037,.017),vec3(.98,.28,.05),pulp*.75+.06*ridges);
+            if(hash(floor(q.xz*.57))<.003*fx.w)ajvar*=.15;
+            c=mix(c,ajvar,edge);
+            n=normalize(n+edge*vec3(.17*sin(15.*pulp),0.,.16*cos(12.*pulp)));
+        }
+        shine=.013;
     }else if(m==13){
         c=texture(texture0,uv).rgb;
         finalColor=vec4(c,1.);return;
@@ -197,6 +275,12 @@ void main(){
         c*=.84+.16*noise(b*.02);
         c+=.17*bell(dot(n,eye)-.49,.18);
         c+=.16*bell(n.x+.55,.09);shine=.42;
+    }
+    if(m==26){
+        vec2 weave=fract(uv*vec2(8.,13.));
+        float check=step(.73,weave.x)+step(.73,weave.y);
+        c=mix(c,vec3(.69,.092,.04),.47*check);
+        c*=.84+.16*speck;
     }
     if(m==21){
         float flame=noise(uv*vec2(8.,3.)+vec2(0.,view.z*4.));
@@ -218,11 +302,31 @@ void main(){
     float rim=pow(1.-max(0.,dot(n,eye)),3.);
     vec3 color=c*(.60+.56*light+.11*n.y)+shine*(spec+.43*rim);
     color+=vec3(.14,.07,.012)*max(0.,dot(n,vec3(.6,.4,-.7)));
+    if(m==12)color=c*(.48+.44*light);
     if(m==7)color=mix(color,c,.48);
     if(m==11)color=c;
     if(view.w>=0. && m!=7 && m!=8 && m!=10 && m!=11){
         vec3 point=P*.0027+vec3(0.,.6588,-1.65);
         color=c*daylight(point,n,key)+shine*(spec*.81+.29*rim);
+    }
+    if(view.w>800. && m!=11){
+        float edge=pow(1.-clamp(dot(n,eye),0.,1.),2.);
+        float warm=clamp(dot(n,normalize(vec3(-.84,.6,-.26))),0.,1.);
+        color=color*vec3(1.09,1.,.92)+vec3(.15,.077,.029)*warm;
+        if(m==7)color=mix(color,c,.38)*(.84+.18*n.z);
+        if(m==10){
+            float reflection=bell(n.x+.74,.056)+.56*bell(n.x-.8,.03);
+            color=vec3(1.,.91,.73)+.5*reflection;
+            alpha=clamp(.05+.56*reflection+.51*edge,.0,1.);
+        }
+        if(m==2)color*=vec3(.94,.82,.67);
+        if(m==1||m==30){
+            vec2 v=P.xz;
+            float contact=length(v/vec2(144.,146.));
+            float cast=length((v-vec2(105.,-20.))/vec2(235.,157.));
+            color*=.57+.43*smoothstep(.78,1.27,cast);
+            color*=.58+.42*smoothstep(.92,1.1,contact);
+        }
     }
     finalColor=vec4(color,alpha);
 }

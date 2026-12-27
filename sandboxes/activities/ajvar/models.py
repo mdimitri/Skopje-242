@@ -116,8 +116,8 @@ def stove():
         m.bar((sign*205,-25,0),(sign*270,-25,0),12,IRON)
         m.bar((sign*258,-25,-43),(sign*258,-25,43),14,BLACK)
     m.bar((-152,-90,-110),(-211,-90,-193),34,STEEL)
-    m.turn([(30,-104),(31,-90),(31,348),(28,348),(28,255),(0,255)],STEEL,2,(-211,0,-193),sides=40)
-    for h in (24,126,259):
+    m.turn([(30,-104),(31,-90),(31,233),(28,233),(28,161),(0,161)],STEEL,2,(-211,0,-193),sides=40)
+    for h in (24,126,221):
         m.bar((-211,h,-193),(-211,h+7,-193),33,IRON)
     m.box((0,-97,219),(166,94,20),STEEL,2)
     m.box((0,-100,232),(132,64,6),BLACK)
@@ -174,15 +174,23 @@ def paddle():
 
 def loaf():
     m=Mesh()
-    a,t=np.meshgrid(np.linspace(0,math.tau,81),np.linspace(0,1,17))
-    x=np.sign(np.cos(a))*np.abs(np.cos(a))**.61
-    z=np.sign(np.sin(a))*np.abs(np.sin(a))**.72
-    for inner,colour in [(False,(167,73,23)),(True,(255,208,133))]:
-        r=(1-.075*inner)*(.99+.025*np.cos(9*a)+.012*np.sin(22*a))
-        y=33*t if not inner else 34+3*np.cos(t*1.5)
-        if inner:r=r*t
-        m.surface(np.stack((x*r*181,y,z*r*119),-1),colour,12)
+    a,t=np.meshgrid(np.linspace(0,math.tau,155),np.linspace(0,1,32))
+    x=np.sign(np.cos(a))*np.abs(np.cos(a))**.67
+    z=np.sign(np.sin(a))*np.abs(np.sin(a))**.76
+    r=.97+.042*np.cos(5*a)+.019*np.sin(12*a)+.009*np.cos(41*a)
+    r+=.035*np.cos(3*a)*np.minimum(0,z)
+    # Rolled brown edge around a thick, uneven hand-cut slice.
+    for crumb in (False,True):
+        if crumb:
+            radius=r*t*.935
+            y=34+2.6*np.cos(x*t*6)+1.2*np.sin(z*t*14)+.82*np.sin(x*t*33+z*t*24)
+        else:
+            radius=r*(.933+.077*np.sin(t*math.pi)**.62)
+            y=36*t
+        m.surface(np.stack((x*radius*181,y,z*radius*119),-1),
+                  (211,169,116) if crumb else (145,69,26),12,uv=np.stack((t,np.full_like(t,float(crumb))),-1))
     return m
+
 
 def door():
     m=Mesh()
@@ -241,4 +249,44 @@ def curl(i):
     r=a*(9+i%5)*np.sin(b*math.pi)**.42
     m.surface(np.stack(((b-.5)*(28+i%9*3),5*np.cos(6*b+i)+3*a*a,r+3*np.sin(9*b)),-1),
               (65,20,16) if i%3 else (205,52,24),4)
+    return m
+
+def towel():
+    m=Mesh()
+    a,b=np.meshgrid(np.linspace(-1,1,29),np.linspace(0,1,39))
+    edge=np.clip((b-.65)*9,0,1)
+    x=a*81+3*np.cos(b*17)
+    y=4*np.sin(a*12+b*4)+3-205*np.maximum(0,b-.65)-6*edge
+    z=np.minimum(b,.65)*298+edge*(8+5*np.sin(a*14))
+    m.surface(np.stack((x,y,z),-1),CREAM,26)
+    return m
+
+
+def linen():
+    m=Mesh()
+    a,b=np.meshgrid(np.linspace(-1,1,147),np.linspace(-1,1,135))
+    x,z=a*214,b*319
+    folds=np.clip((np.hypot(x,z)-134)/78,0,1)
+    y=(2.7*np.sin(.043*x+.021*z)+.92*np.cos(.17*x-.03*z)+1.4*np.sin(.12*z))*folds
+    m.surface(np.stack((x,y,z),-1),CREAM,30)
+    for i in range(-34,35):
+        m.bar((6*i,0,317),(6*i+math.sin(i)*4,-1,332+3*math.sin(5*i)),1.54,CREAM,0,5)
+    return m
+
+
+def garlic():
+    m=Mesh()
+    for i in range(10):
+        a=i*math.tau/10
+        m.turn([(0,0),(13,2),(18,13),(17,26),(11,38),(0,56)],(235,211,183),31,
+               (20*math.sin(a),0,20*math.cos(a)),rot(1,a)@rot(0,-.28),16)
+    m.turn([(19,0),(26,16),(22,32),(9,52),(6,68),(0,69)],(228,202,165),31)
+    return m
+
+
+def serving_spoon():
+    m=Mesh()
+    m.turn([(0,-15),(25,-11),(41,-5),(48,7),(47,11),(42,10),(37,3),(20,-6),(0,-9)],
+           WOOD,9,basis=np.diag([.71,1.,1.16]))
+    m.turn([(9,0),(9,61),(7,117),(10,174),(9,196),(0,199)],WOOD,9,(0,3,-41),rot(0,-1.56))
     return m
