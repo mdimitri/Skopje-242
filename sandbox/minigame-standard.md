@@ -14,9 +14,29 @@ The early design could explain the recipe and score it. Playing exposed a differ
 
 ### How to use this guide
 
-Read sections 02–08 as a worked example. Sections 09–11 turn the corrections into review criteria and a reusable design sheet. The appendix contains today's 30 street invitations. Numbers describe ajvar's balance. Other activities should choose their own timing, spatial tolerances and consequences.
+Each numbered section is followed by a companion page with examples from other genres. Use section 11 for the blank design sheet and a completed example. Sections 12 and 13 pair the Macedonian invitations with writing notes for all 30 lines. The example concepts are proposals. Ajvar’s timings and targets describe its own balance.
 
 **Definition of done.** A newcomer can discover the activity, perform its central gesture, recover from a plausible mistake and recognise their own result later. A returning player can take a different approach and see why it mattered.
+
+## Reuse 01   What should survive a change of genre?
+
+### Give the player something to follow
+
+**Choose a subject.** It can be a car, a dance step, a rumour or a passenger’s trust. Describe it at the start, after a mistake and at the end. In a car wash, mud under a mirror survives a quick rinse. It runs down the door during drying and shows in the customer’s inspection. In a detective story, an uncertain witness statement stays uncertain in the notebook and affects which follow-up questions make sense.
+
+**Separate skill from style.** Write two outcomes that are equally successful but recognisably different. A careful courier delivers the flowers intact by taking the longer route. A daring courier finds a shortcut and arrives early enough to arrange the bouquet. If the only visible difference is a score, give the customer a different reaction or show what happened to the flowers.
+
+### Turn corrections into questions
+
+**Trace a complaint backwards.** “The grinder feels clunky” might mean that the player missed the opening, lost the handle or could not tell whether the machine was working. Ask them to repeat the motion silently. Watch where their pointer and their attention diverge. Change one thing, then replay that exact moment.
+
+**Translate the cause.** In a rhythm game the equivalent of looking away from the pepper is glancing up at a combo counter and missing the next beat. Put a short timing cue on the instrument. A slower investigative game can afford a notebook because the player chooses when to stop and read.
+
+### Decide what to borrow
+
+For each feature, finish the sentence “This helps the player decide whether to …”. If the sentence is difficult to finish, leave that feature out of the first prototype. A ten-second trick shot can deliver a complete story through aim, impact and a replay. It needs no seven-stage menu.
+
+**Acceptance test.** Ask two players to describe the same attempt without mentioning points. Their stories should include the decision, the consequence and at least one detail specific to that activity.
 
 ## 02   A neighbourhood that works without the player
 
@@ -36,6 +56,26 @@ This is an ambient performance. The shed represents a descent and has no playabl
 
 At up to 17 metres, check walls, elevation and whether the player is free. A short request gives the player a job. Leave room to walk past. Show a clear U prompt only in range. From the splash screen, offer the same activity under МИНИ ИГРИЦИ with a separate temporary shelf for testing.
 
+## Reuse 02   Place the activity before adding a marker
+
+### Choose the site by its busiest moment
+
+**Map the footprint.** Sketch the queue, turning radius, moving tools, observer space, approach and exit. A car wash needs room for an arriving car and a clear way out while the hose is extended. A market stall needs a customer aisle and somewhere to set down a crate. Walk that space while the activity is busiest. Reject a site if traffic, a wall or a parked van makes the intended action impossible.
+
+**Match the neighbourhood.** A courtyard football game needs a safe goal, a plausible rebound surface and a path for a child to retrieve the ball. A night photography job needs a recognisable skyline and enough separation from lamps for silhouettes to read. Reuse the placement checks, then change which surfaces and sightlines matter.
+
+### Make a short routine worth watching
+
+**Write three beats.** Who sets up, what happens in the middle and who clears up? At a flower stall a seller trims stems, a customer chooses a bunch and a neighbour carries off the empty buckets. Let a player arriving late see the appropriate beat. Reserve expensive hand and face animation for nearby viewers.
+
+**Choose how the player joins.** At a garage, inheriting a wheel that is already off the car makes sense if the missing bolts are accounted for. A scored shot contest needs an equal start for everyone. In that case, let the current shooter finish and visibly pass over the ball. State what resets and what remains.
+
+### Let the player decline
+
+Use one distant cue, one spoken request and one close interaction. A basketball bouncing behind a fence can draw attention before a marker does. A shopkeeper behind glass should wait until the player reaches the open entrance. A quiet exploration game can substitute a wave for speech.
+
+**Acceptance test.** Approach from the wrong side, stay to watch a complete cycle, leave and return. Check the invitation, available equipment and movement of bystanders at each point.
+
 ## 03   Put the answer beside the action
 
 [Roasting example in the illustrated Word edition](minigame-standard.docx)
@@ -53,6 +93,24 @@ At up to 17 metres, check walls, elevation and whether the player is free. A sho
 Keep the seven-stage ribbon stable. Use the side panel for the overall objective, secondary readings and input reminders. Keep immediate numbers on the object. Pair colour with words or a shape. Show what a held item will do before release. W/S tilts, A/D orbits and R resets the view. H exposes the extra reading.
 
 **Review finding.** A ring showed 74% while the sidebar showed 75%. Both now use whole completed percentage points. Check thresholds, text truncation and the projection of hit targets at the extremes of camera movement.
+
+## Reuse 03   Match controls to the player’s intent
+
+### Write the gesture before the tooltip
+
+**Inspection and commitment.** In a repair game, hold to lift a part, drag to compare it with a socket and release to fit it. A tap on the secondary control rotates the part. Releasing at the original position must be harmless. A small accidental movement should still count as inspection. Preview a swap before moving an occupied part.
+
+**Continuous work.** A DJ scratching a record and a goalkeeper aiming a throw both need control beyond the object silhouette. Once the hand takes hold, keep tracking until release or cancellation. Constrain the virtual hand to the legal range. On re-entry preserve the previous angle or force so nothing snaps.
+
+**Fast actions.** A rhythm game may need the beat on button-down. Waiting to distinguish a tap from a hold would add audible delay. Give practice preview its own input. For a controller, map intent to a trigger and stick, then check whether the player can aim and commit without releasing either.
+
+### Put feedback where a mistake can still be prevented
+
+**Depth.** For a crane, draw the load’s footprint on the actual receiving surface. Include the overhang and show an obstructed corner. For an arcade throw, a short trajectory preview may be enough. In a puzzle where estimating the trajectory is the skill, show a landing shadow only after release.
+
+**Precision.** The preview, help text, scoring and animation should use one interpretation of the action. If “safe” appears at a particular angle, releasing there must work. Show a lock symbol or a short verb as well as a colour. Keep large numbers clear of the hand and its target.
+
+**Acceptance test.** Try a tiny drag, a full sweep beyond the window, an interrupted hold, an occupied target and camera movement during a drag. Repeat once with the secondary display covered. A player should still know when they can let go.
 
 ## 04   Fire and roasting need a rhythm
 
@@ -74,6 +132,26 @@ The early target was 80%. The current ready rule is at least 70% on each face, w
 
 **QC challenge.** Roast one pepper unevenly, inspect both sides, change its position, refuel while holding another and deliberately overcook the batch. Follow the brown colour through to the bread.
 
+## Reuse 04   Build tension without making the player wait
+
+### Replace the fire with a changing condition
+
+**Resource.** Pick something the player can influence and see changing. A photographer has fading light. A mechanic has a cooling engine. A musician has a crowd settling into a groove. Sketch the early tell, the ideal window, the late warning and the effect of doing nothing. Show at least one clue before a penalty is applied.
+
+**Spatial choice.** The centre of the stove is a fast, demanding work area. In a car wash the close nozzle is quick but unforgiving around paint damage. In a dance circle the front row gives more attention and less time to recover. Let players move between safer and riskier positions after they understand the trade.
+
+### Spend time on choices
+
+**Parallel tasks.** In a café, one cup fills while the player steams milk for another. Leave enough time to notice the hiss, turn and lower the heat. If every cup finishes together, stagger the orders. If the player spends a whole cycle watching the meter, shorten it or give them a useful second task.
+
+**Interruptions.** Decide whether time continues while changing tools. Pause unrelated timers during a mandatory first-use explanation. In a timed pit stop, keeping the clock running through a tyre change may be the entire challenge. Show the clock, where the wrench goes and how to resume.
+
+### Give sound a job
+
+Record or source several variations of a recognisable action. Change spacing with pressure or load. A bicycle chain should click faster as it turns and go quiet when it stops. Let a failing chain skip a beat before it comes loose. Provide a visible equivalent for muted play.
+
+**Acceptance test.** Run one attempt by ear and one muted. Ask when each player first recognised the risk and whether there was still time to respond. Tune the warning lead time before reducing the difficulty.
+
 ## 05   Peeling and grinding preserve identity
 
 ### Лупење
@@ -91,6 +169,26 @@ Place those same peppers in a cream enamel basin with a blue lip and flowers. Ho
 The hand turns a worn metal grinder. Draw a circular path around the axle, show the current pointer angle and let the player trace a larger circle beyond the handle. Preserve progress when the mouse is released and regripped. Six revolutions per pepper make thirty for the batch. Empty turns earn nothing.
 
 **Review at low speed.** Does the crank follow the wrist? Does pulp emerge from the holes, spray in the direction of movement and build up in the receiving bowl? Does a dirty pepper still look dirty? Check the first and last pepper, a missed drop and a turn across the angle wrap.
+
+## Reuse 05   Keep the same object through every handoff
+
+### Define what travels with it
+
+**Identity.** Give the item a stable identity, a few visible traits and only the condition values that affect a later action. A bike wheel might keep its bent spoke, chipped blue rim and current tension. Taking it off, turning it over and putting it back must reveal the same damage in the same place.
+
+**Selective work.** Derive success from relevant coverage. In a mural restoration game, a small face may matter more than a large blank wall. In a car wash, weight dirt by affected area but flag safety-critical glass separately. Show the remaining regions on request. Check that the player can reach them from a legitimate angle.
+
+### Make a miss part of the world
+
+When a dropped bolt bounces under a bench, stop it somewhere reachable. Let the player spot the glint or hear the direction of the bounce. If it passes beyond playable space, give it a plausible recovery point, such as a magnetic parts tray. Test that the original bolt and the recovered one cannot both be collected.
+
+### Turn repetition into technique
+
+**Circular input.** For a fishing reel, measure change around the spindle, allow regripping and ignore tiny movements at the centre. Decide whether reversing should pay out line. A grinder may count both directions. A reel should preserve the difference.
+
+**Changing feedback.** Show progress at the output. A winch tightens a cable, a pottery wheel raises a lip and a sewing machine extends the seam. Vary resistance or rhythm as the job changes. Stop repeating the gesture once the player has learned everything it can teach.
+
+**Acceptance test.** Mark one object, damage it, drop it, recover it and finish the job. Ask the tester to point out the evidence at the end. In a dialogue game, follow one promise through the same sequence of choice, setback and recognition.
 
 ## 06   Frying, pouring and the dirty edge
 
@@ -112,6 +210,26 @@ A full jar still has an oily edge. Show uneven residue, pulp, seeds and gravity-
 
 **Correction.** A progress bar could fill while a hand crossed the pot or a clean patch stayed visibly dirty. Test the gesture, the marks and the scoring together.
 
+## Reuse 06   Model a process, a transfer and a recovery
+
+### Change a local condition
+
+**Process.** In a spray booth, store wetness across the panel. A slow stroke leaves a local run. A second coat spreads over the first and changes the sheen. In a music mix, the equivalent is an overly loud instrument masking a specific phrase. Let the player isolate and correct the affected passage.
+
+**Optional mastery.** Make a suggested pattern teach a useful technique. Overlapping spray passes reduce stripes. A syncopated drum fill teaches off-beat timing. Demonstrate a pattern once, reward the effort and keep the standard route viable unless copying the pattern is the stated challenge.
+
+### Give the journey weight
+
+**Transfer.** When carrying a tray across a busy café, distinguish speed from abrupt acceleration. A steady brisk walk may be safe while a sharp stop causes a spill. Show the cups leaning and the surface tilting before liquid escapes. Place the handover cue on the customer’s table and make a safe return possible.
+
+**Capacity.** Preview the remaining room in a van before committing a large parcel. Show which corner would prevent the door closing. In a card game, preview which item must be discarded if a hand is full. Never remove an existing item silently to make room.
+
+### Decide what can be fixed
+
+Separate a recoverable mistake, a lasting imperfection and a failed attempt. A fresh paint drip can be feathered out. A dried streak remains visible at judging. Running out of paint may end the job if the supply limit was clearly introduced. Make the recovery skill different enough to be interesting.
+
+**Acceptance test.** Deliberately make a mess at the beginning, halfway through and on the last move. Check that the correct area responds to cleaning, no invisible speck blocks progress and a player who accepts an imperfect result can finish.
+
 ## 07   The jar becomes a keepsake
 
 ### Етикета
@@ -125,6 +243,26 @@ Give both editable lines a subtle pencil cue. Click to type up to 30 characters 
 *Example from QC. The labelled jar, courtyard and two posed views make one square souvenir.*
 
 **The surprise.** Automatically render the avatar roasting and stirring. Compose those views beside a jar on a wooden top and a checked towel. Save a 2048 × 2048 JPEG with a Skopje 242 title and reveal its path. Keep the image free of HUD text. QC skips can reconstruct missing views. A failed export must never cost the player the jar.
+
+## Reuse 07   Choose a keepsake that proves what happened
+
+### Give the player authorship
+
+**What belongs to them?** A restored car can carry a custom service tag. A DJ can name the set and choose its cover. A photographer can select one frame for the shop window. Give enough control for a personal choice while keeping the result recognisably part of Skopje 242. A quick arcade game may need only a replay angle and a short caption.
+
+**Make editing discoverable.** Show an insertion point or a small pencil on the live preview. Demonstrate a sticker selection with a subtle hover response. Keep a safe default for players who skip editing. Test the longest Macedonian word you expect, mixed Cyrillic and numbers, duplicate names and returning to edit after rotating the object.
+
+### Pick the right evidence
+
+Choose a setup moment, a decisive action and the result. A garage triptych could show the damaged panel, the player spraying and the finished car under the same light. A dance keepsake might be a contact sheet of three poses. A detective story could leave a marked-up map that preserves the route the player actually followed.
+
+**Frame it deliberately.** Use an in-game camera. Keep the important hands, tool and subject clear of walls and foreground pedestrians. Avoid capturing the score overlay. If no good action view exists, use a single clean result image. Keep the player informed when a file is saved and where to find it.
+
+### Protect the result
+
+Store the meaningful game state separately from the exported file. If writing the image fails, the restored car, named set or solved case should still be there. If the player can export again, retain enough information to reproduce the correct design.
+
+**Acceptance test.** Place two results from different attempts side by side and hide the names. Can the player identify their own work? Can they explain why the picture could only have come from this city and this activity?
 
 ## 08   A last bite and a reason to return
 
@@ -146,6 +284,26 @@ Other quiet rewards include the photo reveal, a previous gift acknowledged on re
 
 Baba notices hunger, heat and wasted food. Tetkica notices technique, the neighbours and who is pretending to help. Write short lines around observable events. Keep the 160 roasting lines and 110 later-stage additions in shuffled groups. Use eight seconds between regular reactions, 26 seconds for idle remarks and 90 seconds between street invitations. Protect one-time instructions. The request for more variety was followed by a request for half the frequency.
 
+## Reuse 08   Make the ending worth another visit
+
+### Match the reward to the activity
+
+**Use it.** A repaired bicycle should ride differently. A finished mural can remain on the wall for a later drive past. If the reward is a performance, a local radio replay can do more for the player than another inventory icon. Decide which effect lasts for a session, a game day or a save slot.
+
+**Trade it.** At a flea market the player may sell a restored radio for money or give it back to its original owner. Show the price and the loss of possession before confirming. The owner might recognise its repaired dial later. If the player keeps it, let them switch it on. Each ending needs one observable effect.
+
+### Give a surprise a trigger
+
+Connect an unexpected detail to an earlier choice. A dog the player helped wash shakes water over the photographer. A passenger who complained about a rough ride grips the seat when the same driver returns. A courier who saved a bouquet gets a pressed flower in a later thank-you note.
+
+Use this sparingly. A tense mystery can reward careful observation with a familiar object in a new place. A comedy can allow an extravagant reaction. An arcade game can hide a special replay angle behind a clean run. Make each discovery optional and safe to miss.
+
+### Direct the people in the scene
+
+Give each character a point of view and something to watch. A coach notices footwork. A sibling notices the embarrassing celebration. A tired mechanic notices the missing tool. Let their gaze and body move before the line arrives. Avoid explaining a joke after the player has understood it.
+
+**Acceptance test.** Finish well, finish badly, leave without spending the reward, reload and return after giving it away. Verify the correct person remembers the right event and that a spent item stays spent. Play five times and record which surprise first becomes repetitive.
+
 ## 09   What the reviews taught us
 
 ### A believable body comes first
@@ -164,6 +322,26 @@ Baba notices hunger, heat and wasted food. Tetkica notices technique, the neighb
 
 The city uses the game’s stylised actor meshes, a modelled shed and staged movements. Photorealism remains a visual target. Test every hero, shadow setting, resolution and representative site before declaring the presentation finished. A passing simulation test cannot establish that the hand grips the tool convincingly or that a shed belongs beside a particular block.
 
+## Reuse 09   Review realism in the chosen art style
+
+### Block the body before polishing it
+
+**First person.** For a tyre change, identify the hand bracing the wheel and the hand turning the wrench. Draw the grip points, tool pivot and elbow path. Pause at maximum torque. Check the fingers on both sides of the rim, then inspect the instant the wrench leaves the nut.
+
+**Third person.** For a rooftop dance, start with the planted foot and the centre of weight. Check a turn from the front and from behind. A good silhouette can hide a sliding foot at one camera angle. In a flat cartoon, exaggerate a lean or a squash but keep the contact point stable.
+
+### Make the surface tell the story
+
+Give each important material at least two readable states. Dust should come off a polished bonnet in the direction of the cloth. Damp paper should curl differently from dry paper. A neon-sign repair should restore one tube before the whole sign brightens. In low-detail art, use a change of outline, value or motion when fine texture would disappear.
+
+**Light and occlusion.** Set a strong reference direction for sunlight and contact shadows. Compare the prop and the ground beside it. Move a hand behind glass, past a railing and through a doorway. An item hidden by the solid object should also be unavailable for selection. A hint can suggest turning it over.
+
+### Know when to stop
+
+A photorealistic material on a stylised character may still feel wrong if its reflections belong to a different sky. Spend detail where the player pauses, aims or handles something. Keep background motion quieter than the foreground signal. Review a small screen and a still image at full size.
+
+**Acceptance test.** Record the same interaction from the two worst permitted angles. Watch once at normal speed and once frame by frame. Flag floating items, lost contact, impossible reach, mismatched shadows and unreadable silhouettes separately.
+
 ## 10   How to review a playable build
 
 ### Run these passes in order
@@ -181,6 +359,26 @@ The city uses the game’s stylised actor meshes, a modelled shed and staged mov
 ### Reproduce a defect
 
 Use F1–F6 for stage fixtures, F7 for another seed and F8 for debugging. With debug enabled, F9 changes speed and F10 restarts the fixture. Record build, seed, stage, site, avatar, input sequence, camera, expected result and observed result. Retest the original steps and the full journey. Record remaining limitations in progress.md.
+
+## Reuse 10   Choose tests that expose the actual risk
+
+### Adapt the review passes
+
+**Racing and delivery.** Approach a checkpoint backwards, arrive just outside its boundary, miss a turn and turn back. Success should require the intended crossing. Repeat at low and high frame rates and verify the same route counts. Check that the time penalty is understandable before the next junction.
+
+**Rhythm and performance.** Play with music muted, with a delayed display and with two inputs arriving close together. Record the input time, audible beat, visible cue and judgement. A perfectly timed input should not depend on how often the screen refreshes. Offer a practice phrase so timing can be learned without restarting the song.
+
+**Puzzle and conversation.** Follow the least likely clue order, leave a conversation, return and choose an earlier topic. Check for contradictory statements, leaked answers and rewards paid twice. A hint should identify the missing relationship before supplying the solution.
+
+**Cooperative work.** If the activity supports two players, have both reach for the same object. Then interrupt one player midway through a handoff. Confirm who owns the object, what the partner sees and whether one person can safely finish or cancel.
+
+### Write a defect another person can replay
+
+Example from a hypothetical repair job. “At the left rear wheel, orbit fully right. Hold the wrench and drag past the lower screen edge. On returning, the hand stays closed but the nut stops turning. Expected the tool to keep following the circular motion until release.”
+
+Save one frame before the failure and one after. Include the input device, frame rate, camera limits and exact object state. Retest with the same setup, then change just one variable. If only one character body fails, keep that body as a permanent test case.
+
+**Acceptance test.** Give the report to someone who did not see the original failure. If they cannot reproduce it, improve the report before treating the fix as verified.
 
 ## 11   Design sheet for the next minigame
 
@@ -207,6 +405,28 @@ Copy this sheet into the next activity brief. Write one concrete example for eve
 **Build order.** Prototype the trickiest gesture in the real camera. Prove a miss and a recovery. Carry one imperfect object through the entire loop. Then add variations, polish, persistence and city integration. Review with a clean save and a returning player. Leave the brief, the current status, the test evidence and the recovery point together.
 
 **Release question.** If the score and title disappeared, could someone tell what they did, where they were and why their result is different from a friend’s?
+
+## Reuse 11   Worked design sheet for a different genre
+
+### Example concept • Last bus home
+
+**Place and people.** At a neighbourhood stop just before the last bus, a regular commuter is trying to help three passengers find their connections. The bus display flickers between destinations. The player can hear an approaching engine. The queue stays on the pavement and leaves the boarding door clear.
+
+**Promise.** “I stopped because someone waved an upside-down timetable at me. I stayed because I wanted all three people to get home.” This is a short observation and conversation game. The important object is a folded timetable with the player’s marks.
+
+### Specify one complete interaction
+
+**Hands and input.** Hold to unfold the timetable. Drag a finger along a route. Release on a stop to pencil in a suggestion. The passenger repeats the destination before the player commits. A controller moves between stops in route order. Cancel erases the pencil mark without dismissing the passenger.
+
+**State and feedback.** Each traveller has a destination, a clue and a last safe departure. A wrong suggestion prompts a correction while there is time. A missed bus changes the ending for that person. The other two can still get home. Announce the last departure in sound and on the board.
+
+**Pacing and voice.** Pause the first departure while the player learns to unfold the map. A regular might say “Синко, јас го знам патот, автобусот не го знае!” Let them fall quiet while the player reads. An optional challenge is to solve all connections without asking for a second clue.
+
+### Finish and prove it
+
+Leave the marked timetable in the player’s notebook. On a later trip a passenger who got home saves them a seat. First prototype a single passenger, a wrong recommendation and a successful correction. Then test three people talking, a late arrival, unreadable route colours, abandonment and a saved return visit.
+
+**Scope.** This is an example of how to fill in the sheet. It is not a scheduled feature or a claim that the bus game exists.
 
 ## 12   Street invitations in Macedonian
 
@@ -254,6 +474,38 @@ Each pair gives Baba the first line and Tetkica the second. The game draws one a
 
 **Тетка**   Ај преземи, ми се направи бицепс само на деснава рака!
 
+## Reuse 12   What makes an invitation work?
+
+The numbers follow the invitation lists in sections 12 and 13 in reading order. Give the speaker a reason to address the player and a visible object to refer to. The examples describe possible scenes in other activities.
+
+### Arrival and fire • Getting someone to stop
+
+**01   A local comparison.** Compare a rattling bike to a familiar bus. Let the player hear the rattle first so the comparison makes sense.
+
+**02   A shared load.** Have a stallholder point to the other end of a folding table. The line teaches where to grip it.
+
+**03   A self-deprecating admission.** An older drummer jokes about losing the beat. Invite a practice rhythm at an easy tempo.
+
+**04   An absurd alternative.** A neighbour threatens to use a schoolbook as a fan. Leave the actual fan switch visible nearby.
+
+**05   A playful boast.** A goalkeeper claims to stop shots with a stare, then offers the gloves. Time the boast before the first shot.
+
+**06   A suspicious count.** A vendor doubts the delivery quantity. Let the player count crates and discover what is missing.
+
+### Roasting • Keeping attention on the task
+
+**07   A tiny favour.** A barber needs to answer the phone. Ask the player to watch a timer and show how to stop it.
+
+**08   A warning by exaggeration.** A coach jokes about a ball reaching the next district. Trigger the warning while power can still be reduced.
+
+**09   Admitting a mistake.** A tailor points out a seam they stitched twice. Give the player a way to undo the duplicate.
+
+**10   Deliberately vague directions.** A mechanic asks for “the red one” among identical tools. Follow the laugh with a precise gesture.
+
+**11   A hidden side.** A photographer jokes about everyone’s best angle. Prompt a rotation that reveals the clue.
+
+**12   A consequence in the scene.** A bystander loses sight of the goal in dust. Let the player wait for it to clear or change position.
+
 ## 13   From the last jar to the next batch
 
 ### Filling and sealing
@@ -289,3 +541,37 @@ Each pair gives Baba the first line and Tetkica the second. The game draws one a
 The playable rules live in sandboxes/activities/ajvar/batch.py and scene.py. Follow city.py for the daily routine and invitations, street.py and src/ajvarmoves.py for props and poses, table.py for rendering and photographs, and shelf.py for persistence. The current control sheet is sandboxes/designs/001_ajvar.md. Keep sandbox/strategy.md and sandbox/progress.md alongside this reference.
 
 When a later review changes a decision, update the affected section with the playtest observation and the new behaviour. Keep the reasoning that a future designer will need.
+
+## Reuse 13   From a useful prompt to a memorable goodbye
+
+Continue in the order of the three remaining groups. Pick a line for what the player needs now. A request to intervene expires once that problem is solved.
+
+### Stirring • Keeping a repeated action interesting
+
+**13   Friendly challenge.** A trainer teases the player about gym time. Offer the heavier lift as a voluntary challenge.
+
+**14   A specific obstacle.** A florist has both hands full. Ask for the ribbon drawer to be opened and look towards it.
+
+**15   A small rest.** A tired bandleader asks the player to cover one verse. Mark the return of the regular singer.
+
+**16   A local flourish.** A dance teacher invites an оро step. Show the foot pattern once and accept the simpler rhythm too.
+
+**17   Dividing the work.** A garage owner handles the customer while the player checks the tyres. Keep the two jobs visually separate.
+
+**18   The body tells the joke.** A rower complains about one sore arm. Let the boat drift before suggesting a change of side.
+
+### Filling and sealing • Preventing a last-minute mistake
+
+**19   A shared grip.** Hold a frame steady while a neighbour hangs it. **20   A mismatched pair.** Compare two almost identical keys before choosing one.
+
+**21   A temptation.** A baker offers a sample. Make taking it a real choice. **22   A finishing detail.** A customer spots a streak on the mirror. Mark the actual streak briefly.
+
+**23   A reluctant helper.** A sleeping teammate leaves the last parcel to the player. **24   An audience.** Let a queue form as the repair nears completion. Keep the exit clear.
+
+### A new batch • Inviting someone back
+
+**25   Warm-up.** Offer a rematch with a new constraint. **26   Overpromising.** A seller promises one bouquet twice. Let the player decide who receives it.
+
+**27   Trust.** Hand over the camera after a good shot. **28   The neighbourhood.** Invite the spectators to help clean up and show one person actually doing it.
+
+**29   Credit.** Sign the mural together. **30   The balcony critic.** Offer a spectator’s challenge as an optional final round. Accept a refusal without another prompt.
