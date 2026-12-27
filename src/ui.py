@@ -1,7 +1,4 @@
-"""Loading screen (v3): the splash art full screen; bottom right a live map of the city that fills with a pixel for
-everything downloaded, generated or loaded (and where it sits); bottom left the verbose progress log in Macedonian, transfer
-speed and warnings; along the very bottom the overall bar (full width) and just above it the bar of the step running now,
-each with its text inside."""
+"""Loading screen with a rotating quip, live city map and labelled progress bars."""
 import collections
 import corner
 import json
@@ -22,9 +19,6 @@ import strings as T
 WHITE = rl.Color(235, 235, 235, 255)
 GREY = rl.Color(150, 154, 165, 255)
 DIM = rl.Color(100, 104, 114, 255)
-ORANGE = rl.Color(255, 170, 60, 255)
-RED = rl.Color(235, 85, 75, 255)
-GREEN = rl.Color(95, 200, 125, 255)
 BLUE = rl.Color(120, 190, 250, 255)
 C_FAIL = rl.Color(220, 70, 60, 255)
 C_SPLIT = rl.Color(185, 120, 235, 255)
@@ -139,16 +133,13 @@ class Loader:
         self.cur = None
         self.note = ""
         self.t0 = time.time()
-        self.stage_t0 = {}
         self.shown = 0.0
         self.last_draw = 0.0
-        self.log = []
         self.rows = []
         self.bar_glyphs = {}
         self.row_history = {}
         self.background = {}
         self.radio_count = None
-        self.radio_line = ""                # progress of the background radio download
         self.warn = ""                      # a fixed information line set by the caller
         self.cells = {}
         self.tile_size = 0
@@ -162,13 +153,9 @@ class Loader:
         self.box = [-geo.HX, -geo.HY, geo.HX, geo.HY]
         self.bytes_by_id = {}
         self.bps = 0.0
-        self.mirror = ""
         self.last_net = 0.0
         self.waiting = None                 # (why, seconds left, time of the event)
-        self.alert = None                   # (text, colour, until)
-        self.active_id = ""
-        self.net_state = ""
-        self.wait_sec = 0
+        self.alert = None                   # (text, until)
         self.build_times = dict(BUILD_DEFAULT)
         try:
             self.build_times.update({k: float(v) for k, v in json.load(open(TIMES)).items() if v > 0})
@@ -186,7 +173,6 @@ class Loader:
         self.city = None                    # loadmap.LoadMap: the layers of the world being read
         self.view = None                    # the part of the box the map shows, gliding to view_to (zoom)
         self.view_to = None
-        self.last_note = ("", 0.0)
         self.rate_hist = collections.deque()
         self.b_label = None
         self.b_t0 = 0.0
@@ -198,10 +184,6 @@ class Loader:
         self.quip_t = time.time()
 
     # ---------------------------------------------------------------- stage control
-    def say(self, text):
-        self.log.append(f"[{_fmt(time.time() - self.t0)}] {mk(text)}")
-        del self.log[:-200]
-
     def begin(self, key, note=""):
         if self.cur and self.cur != key:
             self.f[self.cur] = 1.0
@@ -209,9 +191,6 @@ class Loader:
         self.row_history.clear()
         self.cur = key
         self.note = note
-        if key not in self.stage_t0:
-            self.say(f"▶ {T.STAGE.get(key, 'Вчитување')}")
-        self.stage_t0.setdefault(key, time.time())
         self.draw(force=True)
 
     def ensure_stage(self, key, weight):
@@ -228,7 +207,6 @@ class Loader:
     def finish(self):
         for k in self.keys:
             self.f[k] = 1.0
-        self.say("✓ " + T.TITLE)
         self.draw(force=True)
         if self.city is not None:
             self.city.close(rl)
@@ -246,9 +224,6 @@ class Loader:
             self.f[self.cur] = max(self.f[self.cur], max(0.0, min(1.0, frac)))
         if note is not None:
             self.note = self._tr(note)
-            if self.note and self.note != self.last_note[0] and time.time() - self.last_note[1] > 0.3:
-                self.last_note = (self.note, time.time())
-                self.say("· " + self.note)
         self.draw()
 
     @staticmethod
@@ -295,59 +270,36 @@ class Loader:
                 if par in self.cells and st == "done":
                     self.cells[par]["kids"] += 1
                 return
-            prev = c["st"]
             c["st"] = "cached" if st == "done" and ev.get("cached") else st
             c["t"] = now
             if "n" in ev:
                 c["n"] = ev["n"]
-            nm = f"{T.LAYER.get(c['layer'], 'Мапа')} {cid.split(':', 1)[-1]}"
-            where = self._where(c["r"])
-            if st == "active":
-                self.active_id = cid
-                if prev != "active":
-                    self.say(f"↓ {nm} {where}")
-            elif st == "done":
-                self.say(f"✓ {nm} {where}: {ev.get('n', 0)} {T.OBJECTS}" + (f" ({T.LEG_CACHED.lower()})" if ev.get("cached") else ""))
-            elif st == "fail":
-                self.say(f"✗ {nm} {where}: {T.WARN.get(ev.get('kind', 'net'), T.WARN['net'])}")
-            elif st == "split":
-                self.say(f"+ {nm} {where}: {T.LEG_SPLIT.lower()}")
         elif t == "net":
             cid = ev.get("id", "")
             self.last_net = now
-            self.mirror = "•" if ev.get("mirror") or self.mirror else ""
             st = ev.get("state", "")
-            self.net_state = st
             if st == "rest":
                 self.waiting = (ev.get("why", ""), ev.get("left", 0), now)
             else:
                 self.waiting = None
                 self.bytes_by_id[cid] = max(self.bytes_by_id.get(cid, 0), ev.get("bytes", 0))
                 self.bps = float(ev.get("bps", 0))
-                self.wait_sec = ev.get("sec", 0)
         elif t == "warn":
             kind = ev.get("kind", "net")
             txt = T.WARN.get(kind, T.WARN["net"])
             if ev.get("attempt"):
                 txt += f"  ({T.ATTEMPT} {ev['attempt']})"
-            col = RED if kind in ("offline", "exhausted") else ORANGE
-            self.alert = (txt, col, now + 14)
-            self.say(txt)
+            self.alert = (txt, now + 14)
         elif t == "note":
             txt = T.NOTE.get(ev.get("kind", ""), "")
             if ev.get("left"):
                 txt += f" {ev['left']}"
             if txt:
-                self.alert = (txt, ORANGE, now + 20)
-                self.say(txt)
+                self.alert = (txt, now + 20)
         elif t == "cut":                                     # Geofabrik route: cutting the city out of the country file
             self.cut = ev
             self.last_net = 0
             self.f[key] = max(self.f[key], min(0.97, float(ev.get("frac", 0))))
-            if now - getattr(self, "cut_said", 0) > 3:
-                self.cut_said = now
-                self.say(f"» {T.CUTTING}: {ev.get('nodes', 0):,} {T.C_NODES}, {ev.get('ways', 0):,} {T.C_WAYS}, "
-                         f"{ev.get('found', 0):,} {T.C_FOUND}".replace(",", " "))
         elif t == "geo":
             layer, lines = ev.get("layer", ""), ev.get("lines", [])
             pls = [np.asarray(fl, np.float64).reshape(-1, 2) for fl in lines if len(fl) >= 2]
@@ -362,13 +314,6 @@ class Loader:
             self.f[key] = 1.0
         self._recount(key)
         self.draw()
-
-    def _where(self, r):
-        """Tile position in plain words: km east/west and north/south of the centre (Плоштад)."""
-        cx, cy = (r[0] + r[2]) / 2000.0, (r[1] + r[3]) / 2000.0
-        ew = f"{abs(cx):.0f} {T.KM} {T.EAST if cx >= 0 else T.WEST}" if abs(cx) >= 0.5 else T.CENTRE
-        ns = f"{abs(cy):.0f} {T.KM} {T.SOUTH if cy >= 0 else T.NORTH}" if abs(cy) >= 0.5 else ""
-        return f"[{ew}{', ' + ns if ns else ''}]"
 
     def _recount(self, key):
         mine = [c for c in self.cells.values() if c["key"] == key]
@@ -388,7 +333,6 @@ class Loader:
                 self.b_done.add(self.b_label)
                 self.measured[self.b_label] = now - self.b_t0
             self.b_label, self.b_t0 = lab, now
-            self.say(f"▶ {T.BUILD.get(lab, 'Подготовка на градот')}")
             self.build_times.setdefault(lab, 3.0)
         total, n = ev.get("total", 0), ev.get("n", 0)
         part = (n / total) if total else 0.0
@@ -478,7 +422,8 @@ class Loader:
         rows = list(self.rows)
         if not rows and self.cur:
             fr = self.b_part if self.cur == "build" and self.b_label else self.f[self.cur]
-            what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(self.note)}" if self.note else "")
+            note = self._net_status(now) or self.note
+            what = mk(T.STAGE.get(self.cur, 'Вчитување')) + (f"  ·  {mk(note)}" if note else "")
             rows.append((what, fr, ""))
         for label, (future, started) in list(self.background.items()):
             if future.done():
@@ -492,7 +437,7 @@ class Loader:
         metrics = [self._bar_metrics(label + detail, task_size) for label, _, detail in rows]
         ty = H - th
         # Reserve a fixed band for two city tasks, audio, trees, leaves and radio.
-        cy = ty - 2 - 6 * (task_size + 2)
+        cy = ty - 2 - 6 * (task_size + 1)
         asp = (self.box[3] - self.box[1]) / (self.box[2] - self.box[0])
         full_w = max(120, min(int(W * 0.30), int(H * 0.42 / asp)))
         self.map_w = int(full_w * 0.75)                               # 75% of the old size
@@ -500,28 +445,25 @@ class Loader:
         self._paint(budget=.002)
         rl.begin_drawing()
         poster_mod.draw_splash(W, H)
-        panel_h = int(self.map_w * asp) + 50                          # map + legend
-        top = cy - m - panel_h
-        old_h = int(full_w * asp) + 50
-        ltop = cy - m - old_h // 2                             # left field: half its old height, down on the bars
+        # Reserve enough room for both the tile counters and the wrapped map key.
+        legend = []
+        lx = ly = 0
+        for key in ("roads", "buildings", "ultra", "areas", "water", "trees", "lamps", "pois"):
+            width = font.measure_text(MK_LEG[key], 12) + 22
+            if lx and lx + width > self.map_w:
+                lx, ly = 0, ly + 16
+            legend.append((key, lx, ly))
+            lx += width
+        panel_h = int(self.map_w * asp) + max(40, ly + 24)
+        top = cy - 6 - panel_h
         rl.draw_rectangle_gradient_v(0, top - 60, W, H - top + 60, rl.Color(8, 6, 14, 0), rl.Color(8, 6, 14, 225))
         # ---- bottom right: the live map
         mx = W - m - self.map_w
         rl.draw_rectangle(mx - 8, top - 8, self.map_w + 16, panel_h + 8, rl.Color(10, 8, 16, 170))
-        self._map(mx, top, self.map_w, 0)
-        # ---- bottom left: what is happening, in detail
+        self._map(mx, top, legend)
+        # Keep the quip anchored above the full stack even when only one task runs.
         lw = mx - 3 * m
-        y = ltop
-        for ln in font.wrap(self.quip, 18, lw)[:1]:
-            font.draw_text(ln, m, y, 18, rl.Color(255, 205, 225, 255), bold="cond")
-            y += 26
-        y = self._net_lines(m, y, lw, now)
-        lines = max(0, (cy - m - y) // 17)
-        if lines > 0 and self.log:
-            for ln in self.log[-lines:]:
-                c = GREEN if "✓" in ln else (RED if "✗" in ln else (rl.Color(255, 220, 90, 255) if "↓" in ln or "▶" in ln else rl.Color(205, 205, 212, 255)))
-                font.draw_text(font.fit(ln, 13, lw), m, y, 13, c)
-                y += 17
+        ltop = self._quip(m, cy - m, lw, max(24, H // 36))
         # Each concurrent job has its own counter, independent of the total below.
         colors = (CUR_BAR, rl.Color(26, 107, 136, 255), rl.Color(96, 74, 160, 255))
         bar_y = ty - 2 - sum(height + 1 for height, _ in metrics)
@@ -549,6 +491,29 @@ class Loader:
         rl.end_drawing()
         if self.music is not None:
             self.music.update()
+
+    def _quip(self, x, bottom, width, size):
+        """A speech bubble with a little smiling face in the poster colours."""
+        pad = size // 2
+        lines = font.wrap(self.quip, size, width - 3 * size, bold=True)
+        w = max(font.measure_text(line, size, True) for line in lines) + 3 * size
+        h = len(lines) * size + 2 * pad
+        y = bottom - h - pad
+        ink = rl.Color(43, 16, 43, 255)
+        cream = rl.Color(255, 242, 219, 255)
+        for offset, colour in ((4, PINK), (0, cream)):
+            rl.draw_rectangle_rounded(rl.Rectangle(x + offset, y + offset, w, h), .75, 12, colour)
+            tx, ty = x + size + offset, y + h + offset - 1
+            rl.draw_triangle(rl.Vector2(tx, ty), rl.Vector2(tx - pad // 2, ty + pad),
+                             rl.Vector2(tx + size, ty), colour)
+        cx, cy = x + size, y + h // 2
+        rl.draw_circle(cx, cy, size * .63, PINK)
+        for dx in (-size // 5, size // 5):
+            rl.draw_circle(cx + dx, cy - size // 7, size * .075, cream)
+        rl.draw_ring(rl.Vector2(cx, cy), size * .24, size * .33, 22, 158, 16, cream)
+        for i, line in enumerate(lines):
+            font.draw_text(line, x + 2 * size, y + pad + i * size, size, ink, bold=True)
+        return y
 
     @staticmethod
     def _tbar(x, y, w, h, f, col, left, right, sz, offset_y):
@@ -620,7 +585,7 @@ class Loader:
         cx, cy = min(max(cx, bx[0] + half), bx[2] - half), min(max(cy, bx[1] + hy), bx[3] - hy)
         self.view_to = [cx - half, cy - hy, cx + half, cy + hy]
 
-    def _map(self, x, y, w, h_avail):
+    def _map(self, x, y, legend):
         bx = self.box
         if self.view_to is not None:
             f = min(1.0, rl.get_frame_time() * 4.0)
@@ -696,18 +661,12 @@ class Loader:
                 rl.draw_rectangle(lx, ly + 18, 8, 8, rl.Color(*self.TILE_COLORS[i + 1]))
                 font.draw_text(text, lx + 11, ly + 16, 12, GREY)
                 lx += font.measure_text(text, 12) + 19
-            return ly + 32
-        lx = x
-        for k in ("roads", "buildings", "ultra", "areas", "water", "trees", "lamps", "pois"):
+            return
+        for k, dx, dy in legend:
             c = MAP_COL[k]
-            wd = font.measure_text(MK_LEG[k], 12) + 22
-            if lx + wd > x + w:
-                lx, ly = x, ly + 16
             lit = (self.city is not None and self.city.arrived(k)) or (k in self.arrived_layers)
-            rl.draw_rectangle(lx, ly + 3, 9, 9, rl.Color(c[0], c[1], c[2], 255 if lit else 120))
-            font.draw_text(MK_LEG[k], lx + 13, ly, 12, WHITE if lit else GREY)
-            lx += wd
-        return ly + 22
+            rl.draw_rectangle(x + dx, ly + dy + 3, 9, 9, rl.Color(c[0], c[1], c[2], 255 if lit else 120))
+            font.draw_text(MK_LEG[k], x + dx + 13, ly + dy, 12, WHITE if lit else GREY)
 
     # ---------------------------------------------------------------- the live map: one pixel per thing that arrived
     GEO_W = 1000
@@ -800,7 +759,6 @@ class Loader:
         hx = d.get("hx", d.get("half"))
         if hx:
             self.set_box(float(hx), float(d.get("hy", hx)))
-        self.say("✓ " + MK_PART.get(name, 'податоци').capitalize())
 
     def _canvas(self):
         if self.cv is None:
@@ -881,52 +839,32 @@ class Loader:
             self.mq.clear()
             self.fresh = []
 
-    def _net_lines(self, x, y, w, now):
-        active = any(c["st"] in ("active", "split") for c in self.cells.values())
-        if active or self.bytes_by_id:
-            total = sum(self.bytes_by_id.values())
-            quiet = now - self.last_net if self.last_net else 0
-            self.rate_hist.append((now, total))                     # real throughput: all parallel tiles over ~5 s
-            while len(self.rate_hist) > 2 and now - self.rate_hist[0][0] > 5:
-                self.rate_hist.popleft()
-            t0_, b0_ = self.rate_hist[0]
-            bps = (total - b0_) / (now - t0_) if now - t0_ > 0.5 else self.bps
-            col = GREEN if bps > 20e3 else (ORANGE if bps > 0 else RED)
-            sp = f"{bps / 1e6:.2f} {T.MB}{T.PER_S}".replace(".", ",") if bps >= 1e6 else f"{bps / 1e3:.0f} {T.KB}{T.PER_S}"
-            if self.waiting or (getattr(self, "cut", None) and self.cut.get("pass", 3) < 3):
-                col, sp = GREY, "–"
-            font.draw_text(f"{T.L_SPEED}  {sp}", x, y, 17, col, bold=True)
-            font.draw_text(f"{T.L_GOT}  {_size(total)}", x + int(w * 0.42), y, 17, WHITE)
-            y += 22
-            if self.mirror:
-                cid = self.active_id
-                what = T.LAYER.get(self.cells.get(cid, {}).get("layer", ""), "") if cid else ""
-                line = f"{T.L_SERVER}" + (f"   {what}" if what else "") + (f"   {T.L_WAIT} {self.wait_sec} {T.SEC}" if self.net_state == "wait" else "")
-                font.draw_text(font.fit(line, 14, w), x, y, 14, GREY)
-                y += 20
-            cut = getattr(self, "cut", None)
-            if cut and cut.get("pass", 3) < 3:
-                font.draw_text(font.fit(f"» {T.CUTTING} {cut.get('frac', 0) * 100:3.0f}%  –  {cut.get('found', 0):,} {T.C_FOUND}".replace(",", " "),
-                                        15, w), x, y, 15, rl.Color(255, 220, 90, 255))
-                y += 20
-            elif active and self.last_net and quiet > 4 and not self.waiting:
-                self.alert = (f"{T.NO_DATA} {int(quiet)} {T.SEC} – {T.WARN['stall']}", RED if quiet > 15 else ORANGE, now + 2)
+    def _net_status(self, now):
+        """Show the current download or retry in the stage bar."""
         if self.waiting:
             why, left, t = self.waiting
-            left = max(0, left - int(now - t))
-            font.draw_text(font.fit(f"{T.REST} {left} {T.SEC}: {T.WARN.get(why, '')}", 15, w), x, y, 15, ORANGE)
-            y += 22
-        elif self.alert and now < self.alert[2]:
-            for ln in font.wrap(mk(self.alert[0]), 15, w)[:2]:
-                font.draw_text(ln, x, y, 15, self.alert[1])
-                y += 20
+            return f"{T.REST} {max(0, left - int(now - t))} {T.SEC}: {T.WARN.get(why, '')}"
+        if self.alert and now < self.alert[1]:
+            return self.alert[0]
         if self.warn:
-            font.draw_text(font.fit(mk(self.warn), 15, w), x, y, 15, ORANGE)
-            y += 22
-        if self.radio_line:
-            font.draw_text(font.fit(mk(self.radio_line), 14, w), x, y, 14, GREY)
-            y += 20
-        return y
+            return self.warn
+        if self.cur not in ("osm", "dem"):
+            return ""
+        cut = getattr(self, "cut", None)
+        if cut and cut.get("pass", 3) < 3:
+            return f"{T.CUTTING} {cut.get('frac', 0) * 100:3.0f}%"
+        if not self.last_net or not any(c["st"] in ("active", "split") for c in self.cells.values()):
+            return ""
+        quiet = now - self.last_net
+        if quiet > 4:
+            return f"{T.NO_DATA} {int(quiet)} {T.SEC} – {T.WARN['stall']}"
+        total = sum(self.bytes_by_id.values())
+        self.rate_hist.append((now, total))
+        while len(self.rate_hist) > 2 and now - self.rate_hist[0][0] > 5:
+            self.rate_hist.popleft()
+        t0, b0 = self.rate_hist[0]
+        bps = (total - b0) / (now - t0) if now - t0 > 0.5 else self.bps
+        return f"{T.L_SPEED} {_size(bps)}{T.PER_S}   ·   {T.L_GOT} {_size(total)}"
 
 
 def fatal_screen(title, lines, seconds=0):

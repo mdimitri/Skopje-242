@@ -505,11 +505,9 @@ def start_radio_fetch(loader):
                     continue
                 if ev.get("t") == "radio":
                     loader.radio_count = ev["n"], ev["target"]
-                    loader.radio_line = T.RADIO_DL.format(n=ev["n"], target=ev["target"], title=ev.get("title", ""))
             elif line:
                 log("[radio] " + line)
         loader.radio_count = None
-        loader.radio_line = ""
 
     threading.Thread(target=reader, daemon=True).start()
 
@@ -529,7 +527,6 @@ def ensure_world(arg_world, loader, demo_only=False, refresh=False, need=None, u
     demo = os.path.join(ROOT, "data", "cache", "world_demo")
     osm = os.path.join(ROOT, "data", "osm")
     if refresh:
-        loader.say("Го освежувам светот")
         shutil.rmtree(real, ignore_errors=True)
         for fn in ("roads", "buildings", "areas", "pois", "places"):
             try:
