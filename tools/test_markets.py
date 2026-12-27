@@ -46,7 +46,7 @@ class Markets(unittest.TestCase):
         samples = set()
         for i,clip in enumerate(moves.CLIPS):
             poses = []
-            for step in (0,15,32,49,63):
+            for step in (0,26,56,84,moves.STEPS-1):
                 frame = moves.BASE+i*moves.STEPS+step
                 arrays,_ = gl3d.ped_visual(8,0,frame,0,3,with_normals=True)
                 self.assertEqual(len(set(map(len,arrays))),1)
@@ -57,7 +57,7 @@ class Markets(unittest.TestCase):
             samples.add(poses[2])
         self.assertEqual(len(samples),32)
         seen = set()
-        for i in range(128):
+        for i in range(192):
             active = [p for p in self.poses(12,i*.5) if moves.active(p[6])]
             self.assertLessEqual(len(active),6)
             for p in active:
@@ -65,6 +65,41 @@ class Markets(unittest.TestCase):
                 self.assertEqual(clip//16,p[-1][-1]%2)
                 seen.add(clip)
         self.assertEqual(len(seen),32)
+
+    def test_transaction(self):
+        import marketmoves as moves
+        for clip in (7,8,9):
+            for tick in range(moves.STEPS):
+                t = tick/(moves.STEPS-1)
+                send,x,y = moves.exchange(clip,t)
+                receive,u,v = moves.exchange(clip+16,t)
+                self.assertNotEqual(send,receive)
+                self.assertAlmostEqual(x+u,2*moves.DISTANCE)
+                self.assertAlmostEqual(y+.3,v+.1)
+        for t in range(96):
+            active = [p for p in self.poses(12,t*.25) if moves.active(p[6])]
+            pairs = {}
+            for p in active:
+                _,row,side,slot = p[-1]
+                pairs.setdefault((row,side,slot//2),[]).append(p)
+            for seller,shopper in pairs.values():
+                self.assertEqual(shopper[6]-seller[6],16*moves.STEPS)
+                self.assertAlmostEqual(math.hypot(shopper[0]-seller[0],shopper[2]-seller[2]),2*moves.DISTANCE)
+
+    @unittest.skipUnless(CITY,"full mesh sweep")
+    def test_counter_clearance(self):
+        import marketmoves as moves
+        import gl3d
+        import numpy as np
+        for i,clip in enumerate(moves.CLIPS):
+            h = moves.BOARD if i<16 else moves.AISLE
+            for tick in range(moves.STEPS):
+                for actor in (1,75):
+                    frame = moves.BASE+i*moves.STEPS+tick
+                    xyz = gl3d.ped_visual(actor,0,frame,0,3)[0][0]
+                    x,y,z = xyz.T
+                    self.assertFalse(np.any((x>moves.EDGE)&(y<h-.0001)),(actor,clip[0],tick))
+                    self.assertFalse(np.any((x>moves.EDGE)&(abs(z)>.34)),(actor,clip[0],tick))
 
     def test_market_voices(self):
         import random

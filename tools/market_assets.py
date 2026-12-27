@@ -75,6 +75,10 @@ def market(key, label, rows, terrain, base, cargo):
     def wares(x,z,y,side,i):
         for j in range(3):
             u = x+(j-1)*.76
+            if j==1:
+                # The packing board rests directly on the metal counter.
+                box(u,y-.04,z,.74,.05,.87,(201,157,99))
+                continue
             col = FRUIT[(i+j+seed)%len(FRUIT)]
             if key == "flowers":
                 for m in (-1,1):
@@ -103,15 +107,6 @@ def market(key, label, rows, terrain, base, cargo):
                 for b in range(3):
                     rgb = tuple(max(0,min(255,c+rng.randint(-14,14))) for c in col)
                     bulb(u+(a-1.5)*.156,y+.176+.04*(b==1),z+(b-1)*.185,.084,rgb,1.08)
-            if j==1:
-                box(u,y+.1,z+side*.24,.017,.32,.018,WOOD)
-                box(u,y+.34,z+side*.24,.27,.15,.015,(252,222,128))
-                for m in (-1,1):
-                    for digit in ("abcdef" if m>0 else rng.choice(("abcdg","acdfg","abcdefg"))):
-                        idx = "abcdefg".index(digit)
-                        box(u+.051*m+(.0,.034,.034,0,-.034,-.034,0)[idx],
-                            y+.405+(.05,.025,-.025,-.05,-.025,.025,0)[idx],
-                            z+side*.251,.065 if idx%3==0 else .012,.012 if idx%3==0 else .05,.006,INK)
 
     def place(start,cx,cz,a):
         c,s = math.cos(a),math.sin(a)
@@ -232,7 +227,9 @@ def market(key, label, rows, terrain, base, cargo):
                 x = (2*i+1-n)*1.3
                 y = height(x,z)
                 if street:
-                    box(x,y-.35,z,.085,3.12,.085,STEEL,1)
+                    box(x+.39,y-.35,z,.085,2.48,.085,STEEL,1)
+                    box(x+.195,y+2.06,z,.47,.07,.085,STEEL,1)
+                    box(x,y+2.06,z,.085,.71,.085,STEEL,1)
                     canopy = {"street_cair":(55,106,179),"street_zelen":(184,52,36),
                               "street_bit":(203,139,51)}[key]
                     for j in range(12):

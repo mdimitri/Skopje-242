@@ -11,9 +11,15 @@ def stall(row, side, i, hour, t):
     seller = (0,1,16,7,8,17,24,47,51,58,60,63,67,69,74)[(seed ^ (seed>>3))%15]
     density = min(1., (hour-7)/2, (19-hour)/2)
     buyer = (1,3,7,13,2,0,16,18,19,45,49,53,56,58,64,69,75)[(seed//3)%17] if (seed*31%100+.5)/100 <= density else None
-    direction = 1 if phase%8<4 else -1
-    step = min(1.6,phase%4)
+    direction = 1 if phase%12<6 else -1
+    step = min(.9,phase%6)+max(0.,phase%6-5.1)
     return seller,buyer,phase,direction,step
+
+
+def approach(direction,step):
+    # Step diagonally out of the aisle and turn towards the packing board.
+    u = step-.9
+    return direction*u, marketmoves.DISTANCE+.38*abs(u)
 
 
 def update(sim, fx, fz):
@@ -65,8 +71,8 @@ def update(sim, fx, fz):
             line = sim.rng.choice(CALLS)
     shopping = bool(sim.market_reply)
     arch = buyer if shopping else seller
-    du = direction*(step-.8) if shopping else 0
-    dv = side*(-1.14 if shopping else .78)
+    du,offset = approach(direction,step) if shopping else (0,-marketmoves.DISTANCE)
+    dv = -side*offset
     who = vehicles.PED_NAMES[arch]+"#"+str(800000+row*1000+100*side+2*i+shopping)
     sim.ev("shout",text=line,x=x+du*math.cos(a)-dv*math.sin(a),
            y=z+du*math.sin(a)+dv*math.cos(a),who=who)
@@ -116,43 +122,48 @@ def crowd(renderer, rect, hour, t, peds, shadows):
             if (xx-px)**2+(zz-pz)**2 > 58**2 or not renderer._in(xx,zz,rect,1.):
                 return
             y = world.ground_y(xx,zz)
-            distance = (xx-px)**2+(zz-pz)**2
-            types = getattr(world,"market_types",())
-            produce = not types or types[row] not in ("flowers","carsija")
-            if produce and not slot%2 and types:
-                cx,cz = xx+s*side*.78,zz-c*side*.78
-                if (cx-px)**2+(cz-pz)**2 <= 17**2:
-                    y = world.th(cx,cz)+.30
-            if distance < 10**2 and frame==12:
-                choice = (row*7+side*3+i+5*int(phase//4))%len(marketmoves.SELL)
-                if not produce:
-                    choice = (4,5,6,7,8,9,10,11,12,13)[choice%10]
-                progress = phase%4/4
-                if slot%2:
-                    choice += len(marketmoves.SELL)
-                    progress = (phase%4-1.6)/2.4
-                pose = marketmoves.BASE+choice*marketmoves.STEPS+int(progress*marketmoves.STEPS)
-                near.append((distance,len(peds),pose))
+            if close and (slot%2==0 or not walking):
+                y = board_base + (.1 if slot%2 else .3)
+            if distance < 10**2 and not walking:
+                pair.append((len(peds),choice+(slot%2)*len(marketmoves.SELL)))
             peds.append((xx,y,zz,a+h,arch,(row+slot+side)%3,frame,(row+slot)%4,0.,y,None,None,-1,None,
                          ("market",row,side,slot)))
             shadows.append((xx,zz,a+h,.14,.24,60,y,1.75))
 
+        types = getattr(world,"market_types",())
+        produce = not types or types[row] not in ("flowers","carsija")
         for side in ((1,) if small else (-1,1)):
             v = .54 if small else side*2.08
             for i in range(n):
                 u = (2*i+1-n)*1.3
-                seller,arch,phase,direction,step = stall(row,side,i,hour,t)
-                # Reach for the scales, then turn back to the aisle.
-                person(u,v+side*.78,-side*math.pi/2+.18*math.sin(phase),
-                       seller,12,2*i)
-                if arch is None:
+                cx,cz = x+c*u-s*v,z+s*u+c*v
+                distance = (cx-px)**2+(cz-pz)**2
+                if distance > 60**2:
                     continue
-                # Each customer browses a stretch of counter, pausing at both ends.
-                walking = step<1.6
-                h = (0 if direction>0 else math.pi) if walking else side*math.pi/2
-                frame = renderer._gait(arch,step,False,True) if walking else 12
-                person(u+direction*(step-.8),v-side*1.14,h,arch,frame,2*i+1)
-    # Limit dynamic skinning to the six closest stationary performers.
-    for _,index,pose in sorted(near)[:6]:
-        ped = peds[index]
-        peds[index] = ped[:6]+(pose,)+ped[7:]
+                close = distance <= 17**2 and bool(types)
+                if close:
+                    board_base = world.th(cx,cz)
+                seller,arch,phase,direction,step = stall(row,side,i,hour,t)
+                walking = step!=.9
+                choice = (row*7+side*3+i+5*int(phase//6))%len(marketmoves.SELL)
+                if not produce:
+                    choice = (4,5,6,7,8,9,10,11,12,13)[choice%10]
+                if arch is None and choice in (7,8,9):
+                    choice = 6
+                pair = []
+                person(u,v+side*marketmoves.DISTANCE,-side*math.pi/2,seller,12,2*i)
+                if arch is not None:
+                    du,offset = approach(direction,step)
+                    turn = min(1.,abs(step-.9)/.34)
+                    h = side*math.pi/2*(1-direction*turn)
+                    frame = renderer._gait(arch,step,False,True) if walking else 12
+                    person(u+du,v-side*offset,h,arch,frame,2*i+1)
+                if pair:
+                    tick = round((phase%6-.9)/4.2*(marketmoves.STEPS-1))
+                    near.append((distance,pair,tick))
+    # Keep both ends of a transaction on the same tick and detail level.
+    for _,pair,tick in sorted(near)[:3]:
+        for index,clip in pair:
+            ped = peds[index]
+            frame = marketmoves.BASE+clip*marketmoves.STEPS+tick
+            peds[index] = ped[:6]+(frame,)+ped[7:]

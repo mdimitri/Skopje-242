@@ -2,7 +2,12 @@
 import math
 import numpy as np
 
-BASE, STEPS = 50000, 64
+BASE, STEPS = 50000, 112
+# Top of the packing board, measured from the vendor platform and aisle.
+BOARD = .68
+AISLE = BOARD+.20
+DISTANCE = .78
+EDGE = DISTANCE-.50  # includes the striped cloth in front of the metal lip
 # Four beats per action. Each beat controls right and left hand targets (cm),
 # spine pitch/twist and head pitch/turn (degrees). Heights track the performer.
 SELL = (
@@ -112,6 +117,141 @@ def active(frame):
     return BASE <= frame < BASE + len(CLIPS)*STEPS
 
 
+def ease(x, start, end):
+    u = min(1.,max(0.,(x-start)/(end-start)))
+    return u*u*(3-2*u)
+
+
+def window(t, a,b,c,d):
+    return ease(t,a,b)*(1-ease(t,c,d))
+
+
+def exchange(clip,t):
+    """One object slides across the board. Coordinates are relative to each actor."""
+    buyer = clip>=16
+    paying = clip%16==9
+    sending = buyer==paying
+    u = ease(t,.39,.66)
+    front = .49+2*(DISTANCE-.49)*(u if sending else 1-u)
+    height = (AISLE if buyer else BOARD)+(.315 if clip%16==7 else .023)
+    return sending,front,height
+
+
+def articulate(q,clip,t):
+    # Targets are in rig space. Keep work-surface contacts independent of stature.
+    r,l = q[:3],q[3:6]
+    def aim(hand,at,amount):
+        hand += (np.asarray(at)-hand)*amount
+    work = window(t,.18,.32,.71,.87)
+    beat = math.tau*t
+    wave = math.sin(beat*4)
+    sway = math.cos(beat*3)
+    q[9] += 5*window(t,.03,.13,.2,.34)*math.sin(beat*2)
+    if clip==0:  # rub around the fruit, then rotate it for inspection
+        aim(r,(-.05,1.10,.32),work)
+        aim(l,r+(.095+.035*wave,.075+.047*math.cos(beat*4),.065),work)
+        q[9] += 7*wave*work
+    elif clip==1:
+        aim(l,r+(.084,-.15+.09*sway,.015),work)
+        q[6] -= 6*window(t,.4,.52,.62,.75)
+    elif clip in (2,3):
+        touch = window(t,.31,.47,.69,.79)
+        aim(r,(-.19,BOARD+.275,.43) if clip==2 else (-.17,BOARD+.09+.013*wave,.36),touch)
+        aim(l,(.025,BOARD+.09,.45),work)
+        q[8] += 9*touch
+    elif clip==4:
+        press = window(t,.47,.62,.82,.92)
+        for hand,side in ((r,-1),(l,1)):
+            aim(hand,(side*(.06+.21*ease(t,.56,.82)),BOARD+.048,.41+.04*wave),press)
+    elif clip==5:
+        for hand,side,delay in ((r,-1,0),(l,1,.23)):
+            fold = ease(t,.22+delay,.39+delay)
+            aim(hand,(side*(.23-.21*fold),BOARD+.09+.105*math.sin(math.pi*fold),.41),work)
+    elif clip in (6,21):
+        spread = .048+.135*ease(t,.32,.61) if clip==21 else .13-.107*ease(t,.22,.52)
+        twist = math.sin(beat*3)*work
+        for hand,side in ((r,-1),(l,1)):
+            aim(hand,(side*spread,(1.025 if clip==6 else 1.22)+side*.037*twist,.4+side*.062*wave),work)
+    elif clip%16 in (7,8,9):
+        sending,front,h = exchange(clip,t)
+        reach = window(t,.20,.38,.50,.63) if sending else window(t,.43,.57,.70,.83)
+        aim(r,(-.055,h,min(.59,front)-.035),reach)
+        aim(l,(.17,h-.055,.35),reach)
+        if sending:
+            release = window(t,.51,.63,.79,.91)
+            aim(r,(-.2,.96,.29),release)
+        q[6] += (13-q[6])*reach
+        q[7] *= 1-reach
+        q[8] += (17-q[8])*reach
+        count = window(t,.08,.14,.23,.33) if sending else window(t,.7,.76,.86,.94)
+        if clip%16!=7:
+            aim(l,(.06,1.08,.31),count)
+            aim(r,(.01+.044*wave,1.14+.034*sway,.32),count)
+    elif clip==10:
+        q[7] += 12*work*sway
+        q[8] -= 6*abs(wave)*work
+        r[0] -= .032*work
+        l[0] += .032*work
+    elif clip==11:
+        r[2] += .11*wave*work
+        r[1] += .085*math.cos(beat*4)*work
+    elif clip==12:
+        r[1] += .14*wave*work
+        l[1] += .14*math.sin(beat*4-.67)*work
+    elif clip==13:
+        aim(r,(.235*math.sin(beat*2.7),BOARD+.042,.424+.10*wave),work)
+        aim(l,(.27,.99,.31),work)
+        q[7] += 14*work*math.sin(beat*2.7)
+    elif clip in (14,15):
+        center = (r+l)*.5
+        if clip==14:
+            center[1] = max(BOARD+.12,center[1]-.08)
+            center[2] = max(.42,center[2])
+        span = .209 if clip==14 else .122
+        for hand,side in ((r,-1),(l,1)):
+            aim(hand,center+(side*span,.018*side*sway,side*.039*wave),window(t,.05,.17,.85,.98))
+        q[6] += 7*window(t,.16,.23,.28,.4)
+    elif clip==16:
+        q[8] += 5*wave*work
+        r[2] += .024*work*wave
+    elif clip in (17,18):
+        aim(l,r+(.096+.028*wave,.07+.044*sway,.048),work)
+        q[9] += 8*work*sway
+    elif clip==19:
+        q[6] += 6*work
+        q[9] += 6*work*wave
+        aim(r,(.13,1.27,.5),window(t,.45,.6,.7,.81))
+    elif clip==20:
+        q[9] += 11*work*math.sin(beat*2)
+        q[8] += 7*work*ease(t,.43,.54)
+        r[0] -= .058*work
+    elif clip==22:
+        r[1] += .056*wave*window(t,.08,.15,.37,.48)
+        l[1] -= .06*wave*window(t,.36,.47,.66,.76)
+    elif clip==26:
+        r[2] += .105*work*wave
+        q[8] += 9*work*wave
+    elif clip==27:
+        q[9] += 15*work*math.sin(beat*3)
+        l[2] += .077*work*sway
+    elif clip==28:
+        q[7] += 10*sway*work
+        r[0] += .066*work*sway
+    elif clip==29:
+        aim(r,l+(-.058,.085+.055*wave,.012),window(t,.21,.3,.49,.59))
+        q[8] += 6*work*sway
+    elif clip==30:
+        l[1] += .052*work*wave
+        r[1] -= .052*work*wave
+        q[9] += 9*work*sway
+    elif clip==31:
+        # Two quick taps and a third after a listening pause.
+        hit = sum(window(t,b-.073,b,b+.013,b+.085) for b in (.35,.49,.71))
+        aim(l,(.07,1.045-.016*hit,.39),work)
+        aim(r,(-.012,1.415-.205*hit,.421),work)
+        q[8] += 7*hit
+
+
 def performance(clip, phase):
     """Catmull-Rom through four contact poses with a lead-in and recovery."""
     import heromesh
@@ -126,17 +266,25 @@ def performance(clip, phase):
         a,b,c,d = keys[i:i+4]
         q = b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)))
         weight = math.sin(math.pi*phase)**2
-        # Short secondary strokes between contact and release.
-        pulse = weight*math.sin(math.tau*phase*(4+clip%3))
-        if clip in (0,3,8,9,13,18,24,31):
-            q[0 if clip in (0,13) else 1] += .046*pulse
-        if clip in (10,11,26,27,29):
-            q[5] += .068*pulse
-            q[8] += 6*pulse
+        articulate(q,clip,phase)
+        pulse = weight*math.sin(math.tau*phase*2)
         pitch,yaw,nod,look = q[6:]
+        # Keep the elbows above the counter while the hands work over its edge.
+        for hand in (q[:3],q[3:6]):
+            height = BOARD if clip<16 else AISLE
+            clearance = .115
+            if clip in (13,4,5,8,9,24,25):
+                clearance = .068
+            if clip in (6,7,21,23):
+                clearance = .315
+            if clip==31 and hand[0]>0:
+                clearance = .19
+            hand[1] = max(hand[1],(height+clearance)*ease(hand[2],.085,.22))
+            hand[0] = np.clip(hand[0],-.275,.275)
         lean = heromesh._rot(pitch,yaw,-yaw*.16)
         pivot = W['torso'][1]
-        shift = np.array([yaw*.0018,-abs(pitch)*.0015,.018*weight])
+        lift = window(phase,.12,.23,.29,.45) if clip==14 else 0.
+        shift = np.array([yaw*.0018+.019*pulse,-abs(pitch)*.0015-.061*lift,.032*weight])
         for name in ('pelvis','thigh1','thigh-1'):
             rot,pos = W[name]
             W[name] = rot,pos+shift
@@ -146,21 +294,39 @@ def performance(clip, phase):
             W[name] = turn@rot,pivot+shift+lean@(pos-pivot)
         for side,target in (('-1',q[:3]),('1',q[3:6])):
             g.leg(W,side,W['foot'+side][1])
-            g.arm(W,side,target+shift)
+            # Keep the elbow behind the lip instead of driving it through the board.
+            reach = ease(target[2],.17,.38)
+            g.arm(W,side,target,(int(side)*(.55+.45*reach),-1.+.84*reach,-.35-.92*reach))
+            # Roll the wrist around the grasp, keeping its socket stationary.
+            rot,pos = W['hand'+side]
+            socket = g.fist(W,side)
+            twist = (32 if clip in (0,3,6,17,18) else 12)*math.sin(math.tau*phase*4)
+            rot = rot@heromesh._rot(0,int(side)*weight*(twist+16),0)
+            W['hand'+side] = rot,pos
+            W['hand'+side] = rot,pos+socket-g.fist(W,side)
     return apply
 
 
 def carry(arrays, grip, clip, phase):
     """Build the object at the skinned hand sockets in engine coordinates."""
     from marketart import BOX, ROUND, WOOD, CREAM, LEAF
+    height = BOARD if clip<16 else AISLE
+    # Guard the outer edges of loose sleeves and aprons after skinning. The
+    # work area is 74 cm wide. Preserve points that are already clear.
+    x,y,z = arrays[0].T
+    below = y<height+.018
+    x[below] = np.minimum(x[below],EDGE-.018)
+    over = x>EDGE-.018
+    z[over] = np.clip(z[over],-.32,.32)
     item = CLIPS[clip][1]
-    size = min(1.,phase*6,(1-phase)*6)
-    # Pass a single bag at the same instant in the 4 s sale and 2.4 s stop.
-    if clip==7:
-        size = min(size,(.70-phase)*18)
-    elif clip==23:
-        size = min(size,(phase-.50)*12)
-    if not item or size < .01:
+    t = phase
+    size = window(t,0,.115,.89,1.)
+    transfer = clip%16 in (7,8,9)
+    if transfer:
+        sending,front,h = exchange(clip,t)
+        if sending != (t<.525):
+            return arrays
+    if (not item and clip!=3) or size<.001:
         return arrays
     r,l = np.array(grip[0]),np.array(grip[2])
     mid = (r+l)*.5
@@ -171,50 +337,138 @@ def carry(arrays, grip, clip, phase):
             c,s = math.cos(tilt),math.sin(tilt)
             points[:,:2] = points[:,:2] @ np.array([[c,s],[-s,c]])
         parts.append((points+at,color))
-    if item in ('bag','peppers'):
-        at = mid if clip in (6,21) else r
-        if item=='bag':
-            for z in (-.052,.052):
-                add(at+[0,-.061,z],(.023,.16,.022),CREAM)
-            add(at+[0,-.23,0],(.23,.29,.26), (104,157,182),ROUND)
-            add(at+[0,-.15,0],(.19,.08,.22), (145,190,204))
-        else:
-            add(at+[0,-.17,0],(.01,.36,.01),CREAM)
-            for i in range(6):
-                add(at+[.02,-.06-i*.052,(-1)**i*.032],(.073,.135,.062),(197,39,22),ROUND)
+    def strap(a,b,width,color):
+        delta = b-a
+        length = np.linalg.norm(delta)
+        if length<.001:
+            return
+        along = delta/length
+        cross = np.cross(along,(1,0,0) if abs(along[0])<.9 else (0,0,1))
+        cross *= width/np.linalg.norm(cross)
+        axes = np.stack((cross,delta,np.cross(cross,along)))
+        parts.append((BOX@axes+(a+b)*.5,color))
+
+    hold = window(t,.24,.39,.66,.79)
+    if transfer:
+        anchor = np.array([front,h,0.])
+        r = (1-hold)*r+hold*anchor
+    wave = math.sin(math.tau*4*t)
+    if clip in (2,3):
+        # Spring pan reacts after the fruit lands. The pointer overshoots, then settles.
+        load = window(t,.43,.49,.68,.75) if clip==2 else 0.
+        bounce = math.sin(62*(t-.43))*math.exp(-13*max(0.,t-.43))*load
+        drop = .028*load+.012*bounce
+        base = np.array([.5,BOARD,.19])
+        add(base+[0,.057,0],(.27,.114,.24),(43,122,107))
+        add(base+[0,.143-drop,0],(.067,.10,.07),CREAM)
+        add(base+[0,.196-drop,0],(.28,.023,.255),(191,198,193))
+        angle = -1.05+load*1.83+.35*bounce if clip==2 else .85*(1-ease(t,.28,.66))+.11*wave*hold
+        for direction in (-1,1):
+            dial = base+[direction*.139,.079,0]
+            add(dial,(.02,.148,.148),CREAM,ROUND)
+            for k in range(-4,5):
+                add(dial+[direction*.009,.059*math.cos(k*.35),.059*math.sin(k*.35)],(.005,.011,.006),(47,53,51))
+            strap(dial+[direction*.015,0,0],dial+[direction*.015,.055*math.cos(angle),.055*math.sin(angle)],.009,(217,43,21))
+        if clip==2:
+            land = window(t,.31,.44,.69,.8)
+            add((1-land)*(r+[.049,.048,0])+land*(base+[0,.265-drop,0]),(.129,.113,.11),(249,212,37),ROUND)
+    elif item=='bag':
+        at = mid.copy() if clip in (6,21) else r.copy()
+        at[1] = max(at[1],((BOARD if clip<16 else AISLE)+.315)*ease(at[0],.115,.245))
+        width = max(.13,min(.39,abs(r[2]-l[2]))) if clip==21 else .215
+        lag = .046*math.sin(5*math.pi*t)*(1-hold if transfer else 1)
+        bottom = at+np.array([lag,-.201,.034*wave*(1-hold)])
+        add(bottom,(.208,.225,width),(56,122,154),ROUND)
+        add(bottom+[0,.062,0],(.186,.074,width),(106,170,196))
+        for sign,hand in ((-1,l),(1,r)):
+            end = hand if clip in (6,21) else at
+            for dx in (-.062,.062):
+                strap(bottom+[dx,.092,sign*width*.36],end,.017,CREAM)
+            add(bottom+[0,.11,sign*width*.23],(.083,.066,.081),(212,73,34) if sign>0 else LEAF,ROUND)
+        if clip==6:
+            add(mid,(.052,.049,.061),CREAM,ROUND)
+    elif item=='peppers':
+        prev = r
+        for i in range(7):
+            at = prev+[.016*math.sin(14*t-i*.55),-.048,.014*math.cos(15*t-i*.5)]
+            strap(prev,at,.01,CREAM)
+            add(at+[.02,-.023,(-1)**i*.032],(.073,.135,.062),(197,39,22),ROUND,.21*wave)
+            prev = at
     elif item=='crate':
-        width = max(.27,abs(r[2]-l[2]))
+        # The crate stays rigid even while the two hands tilt it.
+        mid[1] = max(mid[1],BOARD+.10)
+        across = r-l
+        across /= max(.001,np.linalg.norm(across))
+        forward = np.cross((0,1,0),across)
+        forward /= max(.001,np.linalg.norm(forward))
+        up = np.cross(across,forward)
         for side in (-1,1):
-            add(mid+[0,0,side*width/2],(.28,.19,.02),WOOD)
+            add(mid+[0,0,side*.205],(.28,.19,.02),WOOD)
             for y in (-.07,0,.07):
-                add(mid+[side*.14,y,0],(.02,.05,width),WOOD)
+                add(mid+[side*.14,y,0],(.02,.05,.41),WOOD)
             for j in (-1,0,1):
-                add(mid+[side*.064,.06,j*.1],(.13,.135,.12),(197,63,24),ROUND)
-    elif item in ('cloth','paper','parcel','list','rag','note','coin'):
-        if item=='coin':
-            for i in range(3):
-                add(l+[.086,.059,.038*i-.038],(.044,.018,.044),(245,190,47),ROUND)
-        elif item=='note':
-            for i in range(3):
-                add(r+[.082+i*.017,.032+i*.025,0],(.096,.008,.163),(155,198-i*14,139),tilt=.43+i*.24)
-        else:
-            wide = max(.17,abs(r[2]-l[2]))
-            at = r if item=='rag' else mid
-            tilt = {'list':1.12, 'cloth':-.8+.42*math.sin(phase*math.tau*2), 'paper':-.45}.get(item,0.)
-            add(at,(.19,.12 if item=='parcel' else .023,wide),CREAM,tilt=tilt)
-            for j in (-1,1):
-                add(at+[j*.062*math.cos(tilt),j*.062*math.sin(tilt)+.012,0],
-                    (.016,.006,wide), (126,56,48),tilt=tilt)
+                add(mid+[side*.064,.06,j*.123],(.13,.135,.12),(197,63,24),ROUND)
+        parts = [((points-mid)@np.stack((forward,up,across))+mid,col) for points,col in parts]
+    elif item in ('coin','note'):
+        for i in range(3):
+            fan = window(t,.07+i*.04,.17+i*.04,.73+i*.04,.83+i*.04)*(1-hold)
+            if item=='coin':
+                at = r+[.041*(1-hold),.026*(1-hold)-.011*hold,.039*(i-1)]
+                add(at,(.039,.014,.039),(234,171,45),ROUND)
+                add(at+[0,.006,0],(.026,.005,.026),CREAM,ROUND)
+            else:
+                at = r+[.046*(1-hold),.007*i-.016*hold,.041*(i-1)*fan]
+                add(at,(.091,.006,.153),(127,185-i*13,130),tilt=(.5+i*.25)*fan)
+                add(at+[0,.004,.046],(.087,.004,.01),CREAM,tilt=(.5+i*.25)*fan)
+    elif item=='parcel':
+        center = np.array([.415,BOARD+.062,0.])
+        add(center,(.22,.12,.19),(181,129,76))
+        for sign,delay in ((1,0),(-1,.23)):
+            angle = math.pi*.5*ease(t,.22+delay,.39+delay)
+            add(center+[0,.062+.061*math.cos(angle),sign*(.095-.061*math.sin(angle))],
+                (.215,.009,.126),CREAM,BOX@np.array([[1,0,0],[0,math.sin(angle),-sign*math.cos(angle)],[0,sign*math.cos(angle),math.sin(angle)]]))
+        add(center+[0,.068,0],(.018,.012,.2*ease(t,.62,.83)+.001),WOOD)
+    elif item in ('cloth','paper','list','rag'):
+        # Segmented fabric trails the wrists. Paper creases open and settles flat.
+        for j in range(10):
+            u = (j+.5)/10
+            at = r*(1-u)+l*u
+            angle = 0.
+            if item=='rag':
+                at = r+[0,-.038,.14*(u-.5)]
+            elif item=='cloth':
+                at[1] += math.sin(math.pi*u)*(-.09+.055*math.sin(25*t-4*u))
+                angle = -.61+.63*math.sin(25*t-4*u)
+            elif item=='list':
+                angle = 1.18
+                at[1] += .029*abs(u-.5)
+            else:
+                angle = -.65*(1-ease(t,.39,.69))
+                at[1] -= .033
+            width = .015 if item=='rag' else max(.012,abs(r[2]-l[2])*.108)
+            add(at,(.19,.012,width),(154,63,45) if j in (1,8) else CREAM,tilt=angle)
     else:
         color = dict(apple=(197,36,19),melon=(65,136,54),pair=(250,129,20),
                      lemon=(246,208,38),pepper=(199,45,20))[item]
         for hand in ((r,l) if item=='pair' else (mid if clip==15 else l if clip==31 else r,)):
-            at = hand+([.105,.043,0] if item=="apple" else [.052,.056,0])
+            at = hand+([.085,.043,0] if item=="apple" else [.052,.056,0])
             h = .232 if item=='melon' else .17 if item=='pepper' else .109
             w = .25 if item=='melon' else .108
-            add(at,(w,h,w),color,ROUND)
-            add(at+[0,h*.5,0],(.017,.036,.016),LEAF)
+            tilt = .56*wave*hold
+            if clip==18:
+                w -= .013*hold*(1+wave)
+            add(at,(w,h,w),color,ROUND,tilt)
+            add(at+[-math.sin(tilt)*h*.5,math.cos(tilt)*h*.5,0],(.017,.036,.016),LEAF,tilt=tilt)
+            if item=='melon':
+                for z in (-.078,-.036,0,.036,.078):
+                    d = math.sqrt(1-(2*z/w)**2)
+                    add(at+[0,0,z],(w*d+.007,h*d+.008,.026),(41,96,39),ROUND)
     xyz = np.concatenate([p for p,_ in parts]).astype(np.float32)
+    # Lift the entire held assembly together when a rim, cloth hem or handle
+    # would enter the worktop. Leave the resting scale and parcel planted.
+    if clip not in (2,3,5):
+        xyz[:,1] += max(0.,height+.001-xyz[xyz[:,0]>EDGE-.015,1].min(initial=height+.001))
+        xyz[:,2] = np.clip(xyz[:,2],-.323,.323)
     tri = xyz.reshape(-1,3,3)
     normals = np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     normals /= np.maximum(1e-8,np.linalg.norm(normals,axis=1)[:,None])

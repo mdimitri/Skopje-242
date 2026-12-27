@@ -45,12 +45,12 @@ def counter(pattern):
     for j in range(5):
         part(0,.17,.55+j*.126,1.08,.06,.12,WOOD)
     fabric = CLOTH[pattern%5]
-    # Striped fabric, fringe and the timber lips across three produce bins.
+    # Striped fabric, fringe and the timber lips on both sides of the packing board.
     part(0,.64,-.484,2.44,.45,.016,fabric)
     for i in range(-12,13):
         part(i*.096,.64,-.496,.014 if i%3 else .039,.45,.008,CREAM)
         part(i*.096,.394,-.49,.045,.06+rng.random()*.045,.015,fabric)
-    for j in (-1,0,1):
+    for j in (() if pattern==24 else (-1,1)):
         u = j*.76
         crop = (pattern*5+j*7+pattern//3)%6
         for h in (1.01,1.095,1.16):
@@ -74,8 +74,6 @@ def counter(pattern):
                         if crop in (0,1):
                             part(x,h+.075,z,.014,.046,.014,WOOD,BOX,tilt)
                             part(x+.024,h+.079,z,.078,.018,.036,LEAF,ROUND,.34)
-        if j==0:
-            continue
         # Chalk price boards on sticks.
         part(u,1.25,-.35,.02,.36,.02,WOOD)
         part(u,1.43,-.35,.286,.166,.019,INK)
@@ -92,7 +90,9 @@ def counter(pattern):
     part(x,1.19,.33,.56,.05,.32,WOOD)
     for j in (-1,1):
         part(x+.24*j,1.02,.435,.048,.33,.04,STEEL)
-    if pattern%3==0:
+    if pattern==24:
+        pass
+    elif pattern%3==0:
         part(x,1.29,.31,.45,.16,.3,fabric)
         part(x,1.55,.29,.357,.357,.086,STEEL,ROUND)
         part(x,1.55,.246,.312,.312,.025,CREAM,ROUND)
@@ -146,8 +146,7 @@ def nearby(world, px, pz, radius):
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
         if (x-px)**2+(z-pz)**2>(radius+n*1.3+3)**2:
             continue
-        if world.market_types[row] in ("flowers","carsija"):
-            continue
+        produce = world.market_types[row] not in ("flowers","carsija")
         c,s = math.cos(a),math.sin(a)
         for side in ((1,) if small else (-1,1)):
             v = .54 if small else side*2.08
@@ -156,7 +155,7 @@ def nearby(world, px, pz, radius):
                 xx,zz = x+c*u-s*v,z+s*u+c*v
                 if (xx-px)**2+(zz-pz)**2<radius**2:
                     pattern = (round(xx*7)+round(zz*13)+i*5)%12
-                    yield pattern+(12 if small else 0),xx,zz,a+(math.pi if side<0 else 0)
+                    yield (pattern+12*small if produce else 24),xx,zz,a+(math.pi if side<0 else 0)
 
 
 def draw(renderer):
