@@ -24,6 +24,8 @@ class Sounds:
             "crackle": .095*(hiss+.55*np.roll(hiss,1))*sum(
                 np.where(t>=start,np.exp(-92*np.maximum(0,t-start)),0.)*amp
                 for start,amp in ((0.,1.),(.041,.35),(.127,.63),(.143,.24))),
+            "blister": (.31*hiss+.46*np.sin(3600*t+32000*t*t))*np.exp(-78*t)
+                       +.14*hiss*np.exp(-110*np.abs(t-.052)),
             "pop": .22*np.sin(2400*t+17000*t*t)*np.exp(-30*t),
             "bite": .26*hiss*np.exp(-14*t)*np.cos(45*t)**4,
             "turn": (.17*hiss+np.sin(1280*t)*.26)*np.exp(-22*t),

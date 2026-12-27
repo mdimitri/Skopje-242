@@ -12,6 +12,7 @@ from .models import I, rot, along, STEEL, IRON, WOOD, CREAM, BRASS, BLACK, RED
 
 ffi=rl.ffi
 ROAST=((-86,-103,-.42),(89,-109,3.54),(-5,0,-.10),(-95,100,3.65),(95,104,-.51))
+BASIN=(367,42,-157)  # x, z, rim height
 FEED=[(116+(i%2)*12,220+27*i) for i in range(5)]
 POT_Y=106
 MOUTH=(362,91)
@@ -38,11 +39,11 @@ class Orbit:
         self.pitch,self.yaw=23.,0.
         self.move(0,0)
 
-    def move(self,vertical,horizontal):
+    def move(self,vertical,horizontal,roasting=False):
         self.pitch=max(19.,min(52.,self.pitch+vertical))
         self.yaw=max(-32.,min(32.,self.yaw+horizontal))
         self.axes=rot(1,math.radians(self.yaw))@rot(0,-math.radians(self.pitch))
-        self.eye=self.axes[:,2]*668
+        self.eye=self.axes[:,2]*(668+max(0,self.yaw)*4 if roasting else 668)
 
     def camera(self,background=False):
         target=yard.ORIGIN if background else np.zeros(3)
@@ -144,19 +145,22 @@ class Table:
         self.shimmer=rl.load_shader_from_memory(ffi.NULL,"""#version 330
 in vec2 fragTexCoord;
 uniform sampler2D texture0;
-uniform vec4 heat;
+uniform vec4 heat, door;
 out vec4 finalColor;
 void main(){
     vec2 uv=fragTexCoord;
     vec2 p=(uv-heat.xy)*vec2(4.,3.8);
     float t=heat.z;
-    float plume=heat.w*exp(-dot(p,p)*1.6);
+    vec2 d=(uv-door.xy)*vec2(7.5,6.8);
+    float plume=heat.w*exp(-dot(p,p)*1.6)*door.z;
+    plume+=door.w*heat.w*heat.w*exp(-dot(d,d)*1.25);
     float w=sin(77.*uv.x+9.*uv.y-3.*t);
     uv.x+=plume*.0033*sin(uv.y*111.-6.*t+2.*w);
     uv.y+=plume*.003*cos(93.*uv.x+37.*uv.y-5.*t+w);
     finalColor=texture(texture0,uv)+vec4(.061,.019,.001,0.)*plume;
 }""")
         self.heat_loc=rl.get_shader_location(self.shimmer,"heat")
+        self.door_loc=rl.get_shader_location(self.shimmer,"door")
         self.target=rl.load_render_texture(1440,900)
         rl.set_texture_filter(self.target.texture,rl.TEXTURE_FILTER_BILINEAR)
         self.yard=rl.load_render_texture(1440,900)
@@ -316,24 +320,33 @@ void main(){
     def roast(self):
         g=self.game
         self.firebox(np.zeros(3),1.,g.swing,g.fire)
-        for i in range(5-int(g.carrying or g.door>=2)):
+        for i in range(5-g.logs-int(g.carrying or g.door>=2)):
             pos=np.array([-402+41*(i%3),-219+33*(i//3),16+(i%3)*31])
             self.shade(pos-[0,21,0],62,131,.48)
             self.model(('log',i),lambda:M.split_log(i),pos,rot(1,-.38-.12*i)@rot(2,2+i*4)*.85)
         self.shade((373,-241,48),158,119)
-        self.model("basin",M.enamel,(367,-157,42),I*.96)
+        bx,bz,rim=BASIN
+        self.model("basin",M.enamel,(bx,rim,bz),I*.96)
         for i,(x,y,a) in enumerate(ROAST):
             p=self.batch.peppers[i]
             if p.off:
-                self.produce(i,352+15*(i%2),4+i*21,-195+i*9,rot(1,-.28+i*.15),.76)
+                f=p.fall
+                h=rim-49+10*i
+                self.produce(i,bx+(i%2-.5)*18,bz+(i-2)*24,h+(99-h)*f*(2-f),
+                             rot(1,-.28+i*.15)@rot(0,f*2.7),.76+.2*f)
                 continue
             lift=72*p.lift+19*math.sin(p.turn)
             R=rot(1,-a)@rot(0,p.side*math.pi+p.turn+p.lift*2.7)
-            self.shade((x+10,1,y-4),110,49,.86-.62*p.lift)
+            if g.lift==i:
+                x,y=g.carried
+            else:
+                self.shade((x+10,1,y-4),110,49,.86-.62*p.lift)
             self.produce(i,x,y,27+lift,R,.96)
         if g.started and not g.tending:
             x,z=g.orbit.plane(*g.cursor)
-            if g.hot>=0:
+            if g.lift>=0:
+                x,z=g.carried
+            elif g.hot>=0:
                 x,z,_=ROAST[g.hot]
             elif math.hypot(x,z)>220:
                 x,z=177,88
@@ -702,7 +715,7 @@ void main(){
                        self.orbit.axes@rot(0,math.pi/2),fx=(1.65*g.fire*glow,0,0,0))
         if g.stage==0:
             for p,(x,z,_) in zip(self.batch.peppers,ROAST):
-                if not p.off:
+                if not p.off and p.lift<.1:
                     hot=p.heat[p.side]
                     strength=min(.39,.11*min(1.,g.elapsed/6)+hot*.27)*g.fire
                     self.vapour((x,33+72*p.lift,z),10,39,170,strength,
@@ -790,6 +803,9 @@ void main(){
             x,y=game.orbit.screen(0,0,90 if game.stage==0 else 146)
             field=ffi.new("float[]",[x/800,1-y/500,game.time,game.fire])
             rl.set_shader_value(self.shimmer,self.heat_loc,field,rl.SHADER_UNIFORM_VEC4)
+            dx,dy=game.orbit.screen(0,245,-78)
+            mask=ffi.new("float[]",[dx/800,1-dy/500,.22 if game.stage==0 else 1.,2. if game.stage==0 else 0.])
+            rl.set_shader_value(self.shimmer,self.door_loc,mask,rl.SHADER_UNIFORM_VEC4)
             rl.begin_shader_mode(self.shimmer)
         rl.draw_texture_pro(self.target.texture,(0,0,1440,-900),(40,119,800,500),(0,0),0,rl.WHITE)
         if hot:

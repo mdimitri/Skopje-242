@@ -11,7 +11,7 @@ TURNS = 6
 BITES = 5
 POT = (-207.,57.)
 JAR = (164.,256.)
-TARGET = .80
+TARGET = .70
 PEEL = .50
 COOK_TIME = 42.
 
@@ -41,6 +41,7 @@ class Pepper:
         self.heat = [0.,0.]
         self.side = 0
         self.off = False
+        self.fall = 0.
         self.lift = 0.
         self.turn = 0.
 
@@ -149,12 +150,18 @@ class Batch:
         self.prev = np.zeros(2)
         self.drips = []
 
-    def roast(self, dt, lifted=-1):
+    @property
+    def roasted(self):
+        # A burnt face cannot compensate for a raw one.
+        return sum(min(h,TARGET) for p in self.peppers for h in p.heat)/(2*COUNT*TARGET)
+
+    def roast(self, dt, lifted=-1, fire=None):
+        speed = 1. if fire is None else 1.24*math.sqrt(fire)
         for i,p in enumerate(self.peppers):
             p.lift += (float(i==lifted)-p.lift)*min(1.,dt*10)
             p.turn = max(0.,p.turn-dt*7)
             if not p.off and lifted!=i:
-                p.heat[p.side] += self.rates[i]*dt
+                p.heat[p.side] += self.rates[i]*dt*speed
 
     def take(self, i):
         p = self.peppers[i]

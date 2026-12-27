@@ -7,6 +7,7 @@ from sandboxes.runtime.manager import box, text, INK, MILK, GOLD, PAPER, RED, GR
 from .batch import Batch, Spread, COUNT, STAGES, TARGET, PEEL, TURNS, BITES, JAR
 from . import art, shelf, table, yard
 from .sounds import Sounds
+from .roast_lines import Banter
 
 X, Y = 40, 119
 CREAM = (244, 224, 184, 255)
@@ -69,6 +70,10 @@ class Scene:
         self.door = self.swing = 0
         self.tending=stage in (0,3)
         self.fired=False
+        self.logs=0
+        self.log_age=0.
+        self.roast_view=None
+        self.banter=Banter(seed)
         self.embers=0.
         self.match=-1.
         self.rest=float(stage==3)
@@ -84,7 +89,7 @@ class Scene:
         self.carrying = self.mixing = False
         self.bites = 0
         self.saved = None
-        self.crackle = 0.
+        self.crackle = self.next_pop = 0.
         self.quip = 0
         self.focus = self.lift = -1
         self.last = self.drag = None
@@ -105,6 +110,10 @@ class Scene:
     def say(self, who, msg):
         self.who, self.msg = who, msg
         self.spoken = self.time
+
+    def comment(self,event):
+        if self.time-self.spoken>=4.:
+            self.say(*self.banter.next(event))
 
     def go(self, stage, msg):
         self.sounds.play("jar" if stage==6 else "turn")
@@ -222,11 +231,15 @@ class Scene:
                 self.rotation+=2*dt*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
         self.cursor = table.local(7 if self.eating else step,max(5,min(795,u.x-X)),max(5,min(495,u.y-Y)))
         if self.time-self.spoken > 13 and not self.album:
-            quips = [
-                ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
-                ("Баба","Не е ова петка за до Рекорд. Полека!")]
-            self.say(*quips[self.quip%len(quips)])
-            self.quip += 1
+            if step==0:
+                if not self.tending:
+                    self.comment("idle")
+            else:
+                quips = [
+                    ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
+                    ("Баба","Не е ова петка за до Рекорд. Полека!")]
+                self.say(*quips[self.quip%len(quips)])
+                self.quip += 1
         age=self.time-self.spoken
         if step in (1,2,3):
             self.embers=90. if b.fuel>0 else max(0.,self.embers-dt)
@@ -236,9 +249,11 @@ class Scene:
             watcher.update(dt,self)
         if step==0 and not self.tending:
             self.orbit.move(dt*26*(rl.is_key_down(rl.KEY_W)-rl.is_key_down(rl.KEY_S)),
-                            dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)))
+                            dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)),roasting=True)
             if key(rl.KEY_R):
                 self.orbit=table.Orbit()
+        if step==0 and not self.tending:
+            self.move_pepper(u,dt)
         if step==4 and not (self.wiping or b.ruined):
             self.held=u.down and not b.pouring
             before,lost=b.fill,b.spill
@@ -287,10 +302,15 @@ class Scene:
 
     @property
     def fire(self):
+        if self.stage==0:
+            if self.door==3 or self.swing and self.time-self.kick<.68:
+                return .56
+            if not self.logs:
+                return 0.
+            progress=max(0.,2*self.batch.roasted-(self.logs-1))
+            return min(.56+.44*min(1.,self.log_age/16),1.-.75*min(1.,progress)**2)
         if self.door==3 or self.time-self.kick<.68:
             return 1.
-        if self.stage==0:
-            return float(self.fired)
         return min(1.,self.batch.fuel*.6+.22*min(1.,self.embers/9))
 
     def stoke(self,u,dt):
@@ -323,7 +343,8 @@ class Scene:
             elif self.door==1:
                 self.carrying=False
                 self.wood=self.time
-                self.door=3 if self.embers or self.batch.fuel else 2
+                hot=(self.embers or self.batch.fuel) if cooking else self.logs
+                self.door=3 if hot else 2
             elif self.door==2:
                 self.match=self.time
                 self.door=3
@@ -339,54 +360,161 @@ class Scene:
             if not self.swing:
                 if cooking:
                     self.batch.fuel+=13.5
+                else:
+                    self.logs+=1
+                    self.log_age=0.
                 self.fired=True
                 self.sounds.play("turn",.52)
         self.tending=not self.fired or self.door!=0 or self.time-self.kick<.68
+        if not self.tending and self.roast_view is not None:
+            self.orbit=self.roast_view
+            self.roast_view=None
+
+    def move_pepper(self,u,dt):
+        b=self.batch
+        for p in b.peppers:
+            if p.fall:
+                p.fall=max(0.,p.fall-dt/.38)
+                if not p.fall:
+                    self.sounds.play("turn",.62)
+        inside=u.hit(X,Y,800,500)
+        i=table.pepper_pick(b,*self.orbit.plane(*self.cursor)) if inside else -1
+        right=rl.is_mouse_button_down(1)
+        self.tap_turn=False
+        if (u.down or right) and self.lift<0 and i>=0:
+            self.right_grip=right
+            self.grip_time=self.time
+            if not right:
+                self.comment("inspect")
+            self.lift=i
+            self.anchor=self.cursor
+        self.hot=i
+        if self.lift>=0:
+            i=self.lift
+            x,z,_=table.ROAST[i]
+            bx,bz,rim=table.BASIN
+            sx,sy=self.orbit.screen(bx,bz,rim)
+            # Aim at the rim with the pointer while the tongs stay above the stove.
+            self.over_pan=inside and math.dist(self.cursor,(sx,sy))<=43
+            if self.over_pan:
+                self.carried=bx,bz
+            else:
+                dx,dy=self.cursor[0]-self.anchor[0],self.cursor[1]-self.anchor[1]
+                vx,vy=sx-self.anchor[0],sy-self.anchor[1]
+                f=max(0.,min(1.,(dx*vx+dy*vy)/max(1.,vx*vx+vy*vy)))
+                # Follow sideways motion in the camera's horizontal and depth directions.
+                yaw=math.radians(self.orbit.yaw)
+                rx,rz=dx-vx*f,dy-vy*f
+                self.carried=(x+(bx-x)*f+rx*math.cos(yaw)+rz*math.sin(yaw),
+                              z+(bz-z)*f+rz*math.cos(yaw)-rx*math.sin(yaw))
+            self.hot=i
+            if not (right if self.right_grip else u.down):
+                self.tap_turn=(self.right_grip and self.time-self.grip_time<.25
+                               and math.dist(self.anchor,self.cursor)<7)
+                if self.over_pan:
+                    if b.take(i):
+                        b.peppers[i].fall=1.
+                        self.comment("done")
+                        self.hot=-1
+                    else:
+                        self.comment("early")
+                self.lift=-1
+        self.log_age+=dt
+        b.roast(dt,self.lift,self.fire)
 
     def roast(self,u,dt):
         b=self.batch
+        if not self.tending and self.logs==1 and b.roasted>=.5-1e-9:
+            self.fired=False
+            self.tending=True
+            self.lift=self.hot=-1
+            for p in b.peppers:
+                p.lift=p.turn=0.
+            self.roast_view,self.orbit=self.orbit,table.Orbit()
+            self.say(*self.banter.next("wood"))
         if self.tending:
-            paragraph("Кликни на вратничката. Земи дрво од купот и кликни во ќумбето. Запали го дрвото и затвори со нога.",199)
-            text("Цел   /   80% од двете страни",895,352,19,GREEN,True)
+            if self.roast_view is not None:
+                paragraph("На половина сме! Отвори ја вратничката, додај уште едно дрво и затвори со нога. Има жар, не треба кибрит.",199)
+                text("Печењето е запрено додека додадеш дрво.",895,331,17,RED,True,318)
+            else:
+                paragraph("Кликни на вратничката. Земи дрво од купот и кликни во ќумбето. Запали го дрвото и затвори со нога.",199)
+                text("Цел   /   70–90% од двете страни",895,331,19,GREEN,True)
+            text("Влечи со лев или десен клик",895,383,18,INK,True,318)
+            text("Краток десен клик за вртење",895,411,18,INK,True,318)
             self.stoke(u,dt)
             if not self.started and u.button(895,500,318,57,f"Остава   ({len(self.data.get('jars',[]))})"):
                 self.show_jar(-1)
             return
-        text("W/S  Наклон    A/D  Врти    R  Врати",895,305,16,INK,True,321)
-        paragraph("Клик за вртење. Држи десен клик за проверка. Space ја трга кога двете страни се барем 80%.",199)
-        i=table.pepper_pick(b,*self.orbit.plane(*self.cursor))
-        if rl.is_mouse_button_down(1) and self.lift>=0:
-            i=self.lift
-        self.hot=i
-        self.lift=i if rl.is_mouse_button_down(1) else -1
-        b.roast(dt,self.lift)
+        text("Држи лев клик",895,195,18,RED,True,132)
+        text("Крени и провери",1042,195,18,INK,True,172)
+        text("Краток десен клик",895,221,15,RED,True)
+        text("Преврти ја",1042,221,18,INK,True)
+        text("Влечи со десен",895,247,17,RED,True)
+        text("Пушти во тавата",1042,247,18,INK,True,172)
+        text("W/S  Наклон    A/D  Врти    R  Врати",895,280,16,INK,True,321)
+        heat=self.fire
+        text(f"Оган  {round(100*heat)}%",895,306,16,RED,True)
+        box(1006,311,207,9,(211,181,141,255))
+        box(1006,311,207*heat,9,RED)
+        i=self.hot
+        for k,p in enumerate(b.peppers):
+            if p.off or k==self.lift or min(p.heat)<TARGET:
+                continue
+            sx,sy=self.orbit.screen(*table.ROAST[k][:2],57)
+            box(X+sx-34,Y+sy-11,68,22,GREEN)
+            text("Готова",X+sx,Y+sy-10,15,MILK,True,66,True)
+        if self.lift>=0:
+            p=b.peppers[i]
+            ready=min(p.heat)>=TARGET
+            bx,bz,rim=table.BASIN
+            sx,sy=self.orbit.screen(bx,bz,rim)
+            px,py=X+sx,Y+sy
+            colour=GREEN if ready and self.over_pan else GOLD if ready else RED
+            rl.draw_ring((px,py),37,41,0,360,48,colour)
+            ax,ay=self.orbit.screen(*self.carried,27+72*p.lift)
+            tx,tz=self.orbit.screen(*self.carried,rim if self.over_pan else 1)
+            for j in range(1,10):
+                disc(X+ax+(tx-ax)*j/10,Y+ay+(tz-ay)*j/10,2.4,MILK)
+            disc(X+tx,Y+tz,6,colour)
+            label=("Пушти" if self.over_pan else "Во тавата") if ready else "Недопечена"
+            ly=min(Y+471,py+42)
+            box(px-59,ly,118,26,DARK)
+            text(label,px,ly+2,16,MILK,True,114,True)
+        if dt and self.time>=self.next_pop:
+            hot=sum(not p.off and k!=self.lift and p.heat[p.side]>.08 for k,p in enumerate(b.peppers))
+            if hot:
+                self.sounds.play("blister",1.+.25*math.sin(13*self.time))
+                self.next_pop=self.time+(.8+.39*math.sin(7*self.time))*math.sqrt(5/hot)
         if dt and self.time>=self.crackle:
-            active=sum(not p.off for p in b.peppers)
+            active=sum(not p.off and k!=self.lift for k,p in enumerate(b.peppers))
             if active:
                 self.sounds.play("crackle",1.+.23*math.sin(self.time*7))
                 self.crackle=self.time+(.66+.35*math.sin(11*self.time))*5/active
         if i>=0:
             p=b.peppers[i]
-            if u.click and self.lift<0 and not p.turn:
+            if self.tap_turn and not p.turn:
                 p.side ^= 1
                 p.turn=math.pi
                 self.sounds.play("turn",.75+i*.045)
-                if p.heat[1-p.side]>1.20:
-                    self.say("Тетка","Малку чад реков, не цел Аеродром да го зачадиш!")
-            if key(rl.KEY_SPACE) or rl.get_mouse_wheel_move():
+                done=p.heat[1-p.side]
+                if done>.90:
+                    self.comment("burnt")
+                elif done>=TARGET:
+                    self.comment("turn")
+            if self.lift<0 and (key(rl.KEY_SPACE) or rl.get_mouse_wheel_move()):
                 if b.take(i):
                     self.lift=-1
-                    self.say("Баба","Така! Една по една, да не ни изгорат.")
+                    self.comment("done")
                 else:
-                    self.say("Баба","Уште е жива. Ѕирни и одоздола!")
-            bar(338,"Одозгора",p.heat[1-p.side],TARGET,1.)
+                    self.comment("early")
+            bar(338,"Одозгора",p.heat[1-p.side],TARGET,.90)
             if self.lift==i or rl.is_key_down(rl.KEY_H):
-                bar(404,"Долна страна",p.heat[p.side],TARGET,1.)
-                px,pz,_=table.ROAST[i]
+                bar(404,"Долна страна",p.heat[p.side],TARGET,.90)
+                px,pz=self.carried if self.lift==i else table.ROAST[i][:2]
                 sx,sy=self.orbit.screen(px,pz,27+72*p.lift)
                 x,y=X+sx,Y+max(41,sy-54)
                 heat=p.heat[p.side]
-                colour=RED if heat>1.04 else GREEN if heat>=TARGET else GOLD
+                colour=RED if heat>.90 else GREEN if heat>=TARGET else GOLD
                 disc(x,y,36,DARK)
                 rl.draw_ring((x,y),28,33,0,360,52,IRON)
                 rl.draw_ring((x,y),28,33,-90,-90+360*min(1.,heat),52,colour)
@@ -394,12 +522,12 @@ class Scene:
                 disc(x+31*math.cos(a),y+31*math.sin(a),3,MILK)
                 text(f"{int(100*heat)}%",x,y-10,16,MILK,True,52,True)
             else:
-                text("Десен клик   /   Провери",895,406,19,RED,True)
+                text("Држи лев клик за проверка",895,406,19,RED,True)
         else:
             text("Покажи кон пиперка",895,377,20,RED,True)
-        text("Зелено од 80%    /    H за помош",895,471,16,GREEN,True)
+        text("За ајвар: 70–90% од двете страни",895,471,16,GREEN,True)
         n=sum(p.off for p in b.peppers)
-        if u.button(895,521,318,55,f"Излупи   {n} / 5",GREEN,n==COUNT):
+        if u.button(895,521,318,55,f"Излупи   {n} / 5",GREEN,n==COUNT and not any(p.fall for p in b.peppers)):
             self.go(1,"Држи ја за рачката. Лушпите на едно место!")
 
     def peel(self,u,dt):

@@ -101,6 +101,29 @@ class Stove(unittest.TestCase):
         self.assertGreater(bread.coverage,before)
         self.assertEqual(bread.mask[80,90],0)
 
+    def test_roast_fire(self):
+        cool,hot = batch.Batch(7),batch.Batch(7)
+        cool.roast(30,fire=.25)
+        hot.roast(30,fire=1.)
+        self.assertGreater(hot.roasted,cool.roasted)
+        hot.peppers[0].heat=[99.,0.]
+        self.assertLess(hot.roasted,.5)
+        for p in hot.peppers:
+            p.heat=[batch.TARGET,0.]
+        self.assertAlmostEqual(hot.roasted,.5)
+
+    def test_roast_dialogue(self):
+        from sandboxes.activities.ajvar.roast_lines import Banter,LINES
+        lines=Banter(242)
+        all_lines=set()
+        for event,voices in LINES.items():
+            n=sum(len(v) for v in voices.values())
+            drawn=[lines.next(event) for _ in range(n)]
+            self.assertEqual(len(set(drawn)),n)
+            self.assertTrue(all(a[0]!=b[0] for a,b in zip(drawn,drawn[1:])))
+            all_lines.update(msg for who,msg in drawn)
+        self.assertGreaterEqual(len(all_lines),160)
+
     def test_sides(self):
         for hz in (30,60,144):
             b = batch.Batch(10)
@@ -117,9 +140,9 @@ class Stove(unittest.TestCase):
             b.roast(10,2)
             self.assertEqual(before,p.heat)
             self.assertEqual(b.peppers[2].heat,[0,0])
-            b.peppers[1].heat = [.7999,.9]
+            b.peppers[1].heat = [.6999,.9]
             self.assertFalse(b.take(1))
-            b.peppers[1].heat[0] = .8
+            b.peppers[1].heat[0] = .7
             self.assertTrue(b.take(1))
 
     def test_orbit(self):

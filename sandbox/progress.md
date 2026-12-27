@@ -251,6 +251,12 @@ Baba offers the bread and responds after the bite. Removed Мали from the spe
 - Use the projected landing marker and green rim to pour. Release locks the stream until empty. Turn the jar with alternating hand grips. Save a 2048 × 2048 JPEG and check its path in the pantry. Five bites finish the slice. Existing PNGs remain untouched. Old jars still load.
 - Regression checks in `tools/test_ajvar.py --render` cover both fire starts, half peeling, a scorched batch, slow roasting, stirring outside the pot, four mouse-driven pours, JPEG export, five bites and gift. Check the mix of crackles and the pacing of the longer roast during player QC.
 
+### A07 • 2026-12-27 • Roasting controls and refueling
+
+Hold either mouse button to inspect or carry a pepper into the basin. A quick right click flips. Each face contributes at most 70% to the halfway check. The second log uses residual heat, pauses the peppers and restores the previous camera. The on-screen heat reading drives roasting speed, door shimmer and glow. The plate has a weaker shimmer. Baba and Tetkica alternate 160 lines across seven situations, with a four-second gap between routine reactions and 13 seconds before idle chatter.
+
+QC via `tools/test_ajvar.py --render` covers early and successful basin drops, inspection, flipping, refueling, camera restoration, heat response and dialogue uniqueness.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.
