@@ -18,6 +18,8 @@ from pathlib import Path
 
 import numpy as np
 import shapely as sh
+from PIL import Image, ImageDraw
+from scipy.ndimage import distance_transform_edt, map_coordinates
 from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
@@ -345,12 +347,53 @@ def _page(key):
     return f"{key[0]}_{key[1]}.pkl"
 
 
+STEP = 10.0
+
+
+def _footfall(w):
+    """Approximate pedestrian activity and upkeep on a ten-metre grid, independent of cooked geometry."""
+    size = int(2*w.hx/STEP)+1, int(2*w.hy/STEP)+1
+    streets, public = Image.new("1", size), Image.new("1", size)
+    def pixels(points):
+        return [(round((x+w.hx)/STEP), round((z+w.hy)/STEP)) for x, z in points]
+
+    draw = ImageDraw.Draw(streets)
+    for r in w.roads:
+        if r["drive"] and not r["tunnel"] and (r["w"] >= 9 or (r["name"] or "").lower().startswith("бул")):
+            draw.line(pixels(r["pts"]), fill=1)
+    draw = ImageDraw.Draw(public)
+    for area in w.areas:
+        if area["kind"] == "plaza":
+            draw.polygon(pixels(area["outer"]), fill=1)
+    # Macedonia Square, centred on the Warrior fountain.
+    x, z = pixels([(286.65, 152.30)])[0]
+    draw.ellipse((x-5, z-5, x+5, z+5), fill=1)
+    places = np.array(public)
+    if w.qidx is not None:
+        for j, i in zip(*np.nonzero(w.qidx_a >= 0)):
+            dz, dx = np.nonzero(w.qcls[w.qidx_a[j, i]] == 3)  # quay promenade
+            u = np.rint((i*w.qtile+dx)*w.qstep/STEP).astype(int)
+            v = np.rint((j*w.qtile+dz)*w.qstep/STEP).astype(int)
+            inside = (u < size[0]) & (v < size[1])
+            places[v[inside], u[inside]] = True
+
+    def influence(mask, metres):
+        if not mask.any():
+            return 0.
+        t = np.minimum(distance_transform_edt(~mask)*STEP/metres, 1.)
+        return 1. - t*t*(3.-2.*t)
+
+    return np.maximum(.7*influence(np.asarray(streets), 150), influence(places, 100)).astype("f")
+
+
 def prepare(w, progress, pool=None, point=None, checking=None, log=print):
     """Check cached pages during loading. Only changed chunks go to the workers."""
     start = time.perf_counter()
     path = Path(w.path)
     folder = path.with_name(path.name + ".wear")
     w._paving = folder, {}
+    if hasattr(w, "roads"):
+        w._footfall = _footfall(w)
     # The workers get the terrain and the baked road meshes: Ultra buildings only add triangles behind those.
     spans = {key: ch["m"][3] for key, ch in w.chunks.items() if 3 in ch["m"]}
     spans = {key: w._ultra.entries[off][0] if off >= 1 << 44 else (off, n) for key, (off, n) in spans.items()}
@@ -415,6 +458,11 @@ def decay(w, key, pos, uv, col, detail):
     saved = _read(w, key)
     if saved is not None:
         gone, new, order, grass = saved
+        if hasattr(w, "_footfall"):
+            # Interpolate at unique corners before expanding triangles. The road shader restores opacity.
+            x, _, z = new["pos"].T
+            busy = map_coordinates(w._footfall, ((z+w.hy)/STEP, (x+w.hx)/STEP), order=1, mode="nearest")
+            new["col"][:, 3] = np.rint(255 - 127*busy)
         keep = np.ones(len(pos), bool)
         keep[gone] = False
         new = new[order]

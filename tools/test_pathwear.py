@@ -17,7 +17,20 @@ def area(p):
     return float((a[:, 0] * b[:, 2] - a[:, 2] * b[:, 0]).sum() / 2)
 
 
+def test_footfall():
+    w = SimpleNamespace(hx=600, hy=600,
+        roads=[dict(drive=True, tunnel=False, w=7, name="Булевар", pts=[(-400,-300), (-400,300)])],
+        areas=[dict(kind="plaza", outer=[(-50,-50), (50,-50), (50,50), (-50,50)])],
+        qidx=[0], qidx_a=np.array([[0]]), qstep=1, qtile=100, qcls=np.zeros((1,101,101), "B"))
+    w.qcls[0,50,50] = 3
+    field = pathwear._footfall(w)
+    assert field[60,60] == field[75,89] == field[5,5] == 1
+    assert field[60,20] > field[60,27] > field[60,36] == 0
+    assert np.abs(np.diff(field, axis=1)).max() < .16
+
+
 def main():
+    test_footfall()
     top = np.array(((0, .2, 1), (100, .2, 4), (100, .2, 1), (0, .2, 1), (0, .2, 4), (100, .2, 4)), "f")
     wall = np.array(((0, .2, 1), (0, 0, 1), (100, 0, 1), (0, .2, 1), (100, 0, 1), (100, .2, 1)), "f")
     other = np.array(((0, 0, 9), (5, 0, 9), (5, 0, 12)), "f")

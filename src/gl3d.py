@@ -5590,9 +5590,16 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float paint = step(distance(base.rgb, vec3(236.0, 233.0, 216.0) / 255.0), 0.006);          // road_candidate.PAINT, laid over asphalt
   base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
   float aged = 0.0, lost = 0.0;
+  float upkeep = 0.0;
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
   if (coping || fragTexCoord.y > 49.5) {                            // paving (pathwear.py): wear, 50 + metres to the edge
     aged = coping ? smoothstep(0.35, 0.70, _pnVal(wpos * 0.09)) : fragTexCoord.x;
+    if (!coping) {
+      float centre = 1.0 - smoothstep(120.0, 850.0, length(wpos - vec2(286.65, 152.30)));
+      upkeep = max(0.6 * centre, clamp((1.0 - fragColor.a) * (255.0 / 127.0), 0.0, 1.0));
+      aged *= 1.0 - 0.14 * upkeep;
+      base.a = colDiffuse.a;
+    }
     float n = _pnVal(wpos * 2.7) * 0.6 + _pnVal(wpos * 8.3) * 0.4;
     float rimAt = coping ? 0.12 + (fragTexCoord.y - 42.0) * 0.19 : fragTexCoord.y - 50.0;
     lost = smoothstep(0.0, 0.07, 0.30 * aged + 0.02 - rimAt + (n - 0.5) * 0.45);
@@ -5650,6 +5657,17 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float stain = smoothstep(0.55, 0.8, texture(texture1, wpos / 23.0).b);
     c *= 1.0 + sw * detailStrength * ((tone - 0.5) * 0.09 + grit * 0.1 - stain * 0.07 - seam * 0.16);
     c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.4);          // moss in the joints
+  }
+  // Dust catches in slab joints and along the verge. Busier walks keep a lighter film.
+  if (fragTexCoord.y > 49.5 && sw > .01) {
+    float fleck = _pnVal(wpos * 23.)*.45 + _pnVal(wpos * 6.)*.55;
+    float drift = _pnVal(wpos * .84 + 2.8)*.55 + _pnVal(wpos * 2.2)*.25 + fleck*.2;
+    float lip = 1. - smoothstep(0., .38 + drift*.7, fragTexCoord.y - 50.);
+    vec2 jointDist = (.5 - abs(fract(wpos / vec2(.95,.62)) - .5)) * vec2(.95,.62);
+    float joint = 1. - smoothstep(0., .028 + .08*drift, min(jointDist.x, jointDist.y));
+    float amount = clamp(.05 + .46*lip + .36*joint + .18*aged + 1.65*(drift-.48) + .5*(fleck-.5), 0., .92);
+    vec3 dust = mix(vec3(.39,.30,.21), vec3(.75,.655,.495), fleck);
+    c = mix(c, dust, amount * sw * (1.-lost) * mix(1.08, .84, upkeep) * (1.-wetInfo.x*.55));
   }
   // The slanted face of a kerb: cast concrete with a joint every metre, grimy at its foot.
   float kerb = step(0.2, abs(nrm.y)) * (1.0 - flatSurface) * step(0.30, lum) * step(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.12) * step(inside, 0.4);
