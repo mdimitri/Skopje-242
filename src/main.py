@@ -245,7 +245,6 @@ if _EARLY_CFG is not None:
 
 import strings as T   # noqa: E402
 import audio as audio_mod   # noqa: E402
-import engine_synth   # noqa: E402
 import radio as radio_mod   # noqa: E402
 import menu as menu_mod   # noqa: E402
 import lobby as lobby_mod   # noqa: E402
@@ -273,11 +272,11 @@ import bible_lines   # noqa: E402
 import vehicles      # noqa: E402
 import works as works_mod   # noqa: E402
 import modelpool   # noqa: E402
-from types import SimpleNamespace   # noqa: E402
 import crews as crews_mod   # noqa: E402
 _SHOT_FRAMES = tuple(int(v) for v in os.environ.get("SK242_SHOT_FRAMES", "").split(",") if v)      # test harness: which frames to save
 import soundlib   # noqa: E402
 import actors   # noqa: E402
+import engine_audio   # noqa: E402
 from actors import Body, Sim   # noqa: E402
 from bake import PPM, Streamer, bake_overview   # noqa: E402
 import bake as bake_mod   # noqa: E402
@@ -1942,7 +1941,8 @@ def main():
                 aud.play("fuel_warning", 0.6, 0.9)
                 hud.set_banner(TXT("main.0016"), 3.0)
             elif kind == "fuel_out":
-                aud.play("engine_stall", 0.8)
+                if sim.car is not None and sim.car.kind not in vehicles.FLY and vehicles.ENGINE_SOUND[sim.car.kind] not in ("engine_ev", "engine_cycle"):
+                    aud.play("engine_stall", 0.8)
                 hud.set_banner(TXT("main.0017"), 3.5)
             elif kind == "teleport":
                 aud.play("teleport_whoosh", 0.5, 0.7)
@@ -2336,178 +2336,8 @@ def main():
         if len(sx["pass"]) > 400:
             sx["pass"] = {k_: v_ for k_, v_ in sx["pass"].items() if v_ > t_game - 9}
 
-    seeds = {"n": 0}
-    eng_state = {}
-    eng_gear = {}
-    eng_shift = {}
-
-    def car_seed(b):
-        """A number that stays with this one car (the same object, so also after you leave it and get back in): picks its engine recording and pitch."""
-        s_ = seeds.get(id(b))
-        if s_ is None:
-            seeds["n"] += 1
-            s_ = seeds[id(b)] = zlib.crc32(f"{b.kind}/{getattr(b, 'color', 0)}/{seeds['n']}".encode()) % 100000
-        return s_
-
-    SHIFT_FR = (0.3, 0.48, 0.66, 0.84)     # 5 gears for every engine: shift speeds as a share of the top speed   # road speed at which each gear hits its shift rpm (by real speed, so a city drive goes through the gears whatever the top speed)
-    HEAVY_ENGINES = ("engine_diesel", "engine_truck", "engine_bus", "engine_tractor")
-    ENG_PITCH = {"engine_moto": (1.0, 3.5), "engine_small": (0.85, 2.8), "engine_tdi": (0.75, 2.6), "engine_v8": (0.7, 2.0), "engine_bus": (0.7, 2.3),
-                 "engine_diesel": (0.75, 2.6), "engine_truck": (0.65, 2.1), "engine_tractor": (0.6, 1.3)}       # idle pitch, pitch span per engine: bikes scream, lorries and tractors stay low
-    RPM_IDLE, RPM_SHIFT = 800.0, 3500.0
-    clutch_rng = random.Random()
-    clutch_bite_at = actors.CLUTCH_FLARE + actors.CLUTCH_BITE
-    clutch_end = clutch_bite_at + actors.CLUTCH_SETTLE
-    eng_launch = {}
-    eng_prevv = {}
-
-    def engine_pitch(b, nm, fr, thr):
-        """A real manual gearbox by road speed: in each gear the revs climb up to ~3500 rpm (2800 heavy), drop at the upshift and
-        climb again; slowing down runs it backwards.  The top gear runs on to 1.4x at top speed.  Pulling away from standstill
-        plays a clutch launch: the revs flare, the clutch bites and drags them down, then they climb with the speed.
-        Smoothed so shifts glide; every car has its own base pitch; an electric motor just whines up."""
-        base = 1.0 + ((car_seed(b) // 7) % 13 - 6) * 0.012
-        if nm == "engine_ev":
-            return base
-        else:
-            heavy = nm in HEAVY_ENGINES
-            vmax = vehicles.PERF[b.kind][0] * 3.6
-            v = fr * vmax
-            sh = [k * vmax for k in SHIFT_FR]
-            top_rpm = 2800.0 if heavy else RPM_SHIFT
-            g = min(len(sh), eng_gear.get(id(b), 0))
-            while g < len(sh) and v > sh[g]:
-                g += 1                                                                              # upshift at the shift rpm
-            while g > 0 and v < sh[g - 1] * 0.86:
-                g -= 1                                                                              # downshift once the next gear down would still sit at ~86% of the shift rpm
-            now = time.monotonic()
-            started, flare_from, bite = eng_launch.get(id(b), (-math.inf, RPM_IDLE, RPM_IDLE))
-            lt = now - started
-            if g > eng_gear.get(id(b), g) and lt >= clutch_end:                                     # upshift by hand: clutch in, lever across, revs fall freely, then the clutch bites
-                eng_shift[id(b)] = (now, 0.4 if heavy else 0.35, eng_state.get(id(b), 1.0))
-            if g < len(sh):
-                rpm = top_rpm * v / sh[g]
-            else:                                                                                   # top gear: climbs a little slower than 4th and never reaches the shift rpm
-                r0 = top_rpm * sh[-2] / sh[-1]
-                rpm = r0 + 0.9 * top_rpm / sh[-1] * (v - sh[-1])
-            rpm = max(RPM_IDLE, rpm)
-            rpm *= 1.0 + 0.06 * thr - (0.08 if thr < 0.05 and v > 10 else 0.0)                     # throttle lift drops the revs (engine braking)
-            if v < 10.0 and thr > 0.2 and id(b) not in eng_launch:
-                low, rise, variation = (1400.0, 550.0, 100.0) if heavy else (1720.0, 900.0, 150.0)
-                bite = low + rise * (v / 10.0) + clutch_rng.uniform(-variation, variation)
-                eng_launch[id(b)] = (now, rpm, bite)                                                # sample the speed and clutch variation once, at throttle tip-in
-                eng_shift.pop(id(b), None)
-                lt, flare_from = 0.0, rpm
-            elif thr < 0.1:
-                eng_launch.pop(id(b), None)
-                lt = math.inf
-            if lt < clutch_end:                                                                     # the clutch slips: the revs do not follow the road speed yet
-                flare = 2550.0 if heavy else 4200.0
-                if lt < actors.CLUTCH_FLARE:
-                    a, b_, u = flare_from, flare, lt / actors.CLUTCH_FLARE
-                elif lt < clutch_bite_at:
-                    a, b_, u = flare, bite, (lt - actors.CLUTCH_FLARE) / actors.CLUTCH_BITE
-                else:
-                    a, b_, u = bite, rpm, (lt - clutch_bite_at) / actors.CLUTCH_SETTLE
-                rpm = a + (b_ - a) * u * u * (3.0 - 2.0 * u)
-            elif v < 1.5 and thr < 0.05:
-                rpm = RPM_IDLE + 15 * math.sin(now * 54) + 10 * math.sin(now * 138)                 # uneven idle
-            eng_gear[id(b)] = g
-            if b is cockpit.car:
-                cockpit.rpm, cockpit.gear = rpm, g + 1
-            sh_ = eng_shift.get(id(b))
-            p0_, ps_ = ENG_PITCH.get(nm, (0.75, 2.55))
-            tgt = p0_ + ps_ * max(0.0, min(1.6, (rpm - RPM_IDLE) / (top_rpm - RPM_IDLE)))
-            if sh_ is not None:
-                t_, d_, st0 = sh_
-                if now - t_ < d_:                                                                   # mid-shift: the revs drop from where they were towards ~70 % of the new gear's
-                    tgt = st0 + (min(tgt, st0) * 0.85 - st0) * (now - t_) / d_
-                else:
-                    del eng_shift[id(b)]
-        st = eng_state.get(id(b), tgt)
-        st += (tgt - st) * (0.18 if tgt > st else 0.3)                                              # revs climb faster than they fall
-        eng_state[id(b)] = st
-        if len(eng_state) > 200:
-            eng_state.clear()
-            eng_gear.clear()
-            eng_shift.clear()
-            eng_launch.clear()
-        return st * base
-
-    LIGHT_ENGINES = ("engine_i4", "engine_small", "engine_v8", "engine_tdi", "engine_moto")
-    ENG_KINDS = ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor")
-
-    ENG_LAYERS = engine_synth.LAYERS
-
-    pop_state = {}                                                    # per car: (revs last frame, pops left, next pop at)
-    pop_rng = random.Random(77)
-
-    def exhaust_pops(car, st, vol, pan):
-        """A burst of pops and bangs from an open exhaust whenever the revs fall: a gear change or a lifted foot."""
-        prev, left, due = pop_state.get(id(car), (st, 0, 0.0))
-        now = time.monotonic()
-        if left == 0 and now > due + 0.6 and st > 1.15 and st < prev - 0.035:
-            left, due = pop_rng.randint(2, 5), now
-        if left and now >= due:
-            aud.play(pop_rng.choice(("exhaust_pop", "exhaust_pop_b", "exhaust_pop_c")), vol * pop_rng.uniform(0.7, 1.0),
-                     pop_rng.uniform(0.85, 1.2), "engine", pan)
-            left, due = left - 1, now + pop_rng.uniform(0.06, 0.16)
-        if len(pop_state) > 200:
-            pop_state.clear()
-        pop_state[id(car)] = (st, left, due)
-
-    eng_active = {"": set(), "ai_": set()}
-
-    def engine_layers(pre, prof, vol, st, pan, seed, alt=None, mix=0.0, size=1.0, car=None):
-        """Two recordings per engine, a low-rev and a high-rev one, crossfaded (equal power) as the revs climb; the high one is
-        pitched down so both agree where they meet.  Every other engine is silenced; a damaged light car blends in a lower, heavier
-        "alt" engine (mix 0..1) so it sounds more like a truck."""
-        bus_ = "traffic" if pre else "engine"
-        prev_on = eng_active.setdefault(pre, set())
-        if prof is None or vol <= 0.001:
-            if prev_on:
-                for key_ in prev_on:
-                    aud.loop(key_, 0.0, 1.0, bus_, pan, seed, 1.0)
-                prev_on.clear()
-            return
-        j_ = 0                                                       # equal-power crossfade between the two layers whose rev point brackets st
-        while j_ < len(ENG_LAYERS) - 2 and st > ENG_LAYERS[j_ + 1][1]:
-            j_ += 1
-        w = max(0.0, min(1.0, (st - ENG_LAYERS[j_][1]) / (ENG_LAYERS[j_ + 1][1] - ENG_LAYERS[j_][1])))
-        wt = {ENG_LAYERS[j_][0]: math.cos(w * 1.5708), ENG_LAYERS[j_ + 1][0]: math.sin(w * 1.5708)}
-        vol = min(1.0, vol * (0.95 + 0.4 * min(1.6, max(0.0, st - 0.75) / 2.55) ** 0.8)) * size     # idle +50%, top revs a bit louder, smooth in between, never past full scale                        # louder as the revs climb
-        loud = vehicles.ENGINE_VOLUME
-        if prof != "engine_ev" and car is not None and vehicles.has_stripes(car.kind, getattr(car, "color", 1)):
-            night = sim.clock.dark > vehicles.NIGHT                  # the night runs with an open exhaust
-            loud *= vehicles.STRIPED_NIGHT_VOLUME if night else vehicles.STRIPED_VOLUME
-            if night:
-                exhaust_pops(car, st, min(1.0, vol * 2.2), pan)
-                st *= 0.92
-        now_on = set()
-        targets = ((prof, vol * (1.0 - mix), st),) + (((alt, vol * mix, st * 0.85),) if alt and mix > 0.01 and alt != prof else ())
-        for nm, v_, p_ in targets:
-            if nm == "engine_ev":
-                kmh_ = (getattr(car, "speed", getattr(car, "v", 0.0)) * 3.6) if car is not None else 0.0
-                rev_ = car is not None and hasattr(car, "vx") and (car.vx * math.cos(car.h) + car.vy * math.sin(car.h)) < -0.25
-                is_car_ = car is None or car.kind not in vehicles.BIKES
-                av_, ap_, mv_, mp_ = engine_synth.ev_mix(kmh_, rev_, is_car_)
-                if av_ > 0.005:
-                    akey_ = pre + ("engine_ev_avas_rev" if rev_ else "engine_ev_avas")
-                    now_on.add(akey_)
-                    aud.loop(akey_, v_ * av_ * 0.78, ap_ * p_, bus_, pan, seed, loud)
-                if mv_ > 0.005:
-                    mkey_ = pre + "engine_ev"
-                    now_on.add(mkey_)
-                    aud.loop(mkey_, v_ * mv_ * 0.85, mp_ * p_, bus_, pan, seed, loud)
-            else:
-                for sfx_, m_ in ENG_LAYERS:
-                    lv = v_ * wt.get(sfx_, 0.0)
-                    if lv > 0.005:
-                        key_ = pre + nm + sfx_
-                        now_on.add(key_)
-                        aud.loop(key_, lv, p_ / m_, bus_, pan, seed, loud)
-        for key_ in prev_on - now_on:
-            aud.loop(key_, 0.0, 1.0, bus_, pan, seed, loud)
-        eng_active[pre] = now_on
+    player_motor = engine_audio.Engine(aud)
+    traffic_motor = engine_audio.Engine(aud, traffic=True)
 
     def doppler(b, lx, ly):
         """Pitch shift of a moving source: higher while it comes towards you, lower once it passes."""
@@ -2531,11 +2361,12 @@ def main():
         return 0.5 + 0.45 * max(-1.0, min(1.0, (x - lx) / max(d, 12.0)))
 
     def handle_audio(fx_, fy_):
-        if not aud.ok or aud.muted:
-            c = cockpit.car
-            if c is not None:
-                engine_pitch(c, vehicles.ENGINE_SOUND[c.kind], min(1.0, c.speed / vehicles.PERF[c.kind][0]),
-                             abs(inp_last.get("throttle", 0)))
+        car = sim.car if sim.mode == "car" else None
+        player_motor.update(car, t_game, getattr(car, "drive_pedal", inp_last.get("throttle", 0)),
+                            night=sim.clock.dark > vehicles.NIGHT)
+        if car is not None and car is cockpit.car:
+            cockpit.rpm, cockpit.gear = player_motor.rpm, player_motor.gear
+        if not aud.ok or aud.muted or frame & 1:
             return
         aud.listener(fx_, fy_)
         aud.update()
@@ -2548,20 +2379,8 @@ def main():
                 if v_ > hv_:
                     hb_, hv_ = b_, v_
         aud.loop("rotor", 0.9 * hv_, 0.55 + 0.45 * hb_.rpm if hb_ is not None else 1.0, "engine")
-        if sim.mode == "car" and sim.car.kind in vehicles.FLY:
-            engine_layers("", None, 0.0, 1.0, 0.5, 0)
-            for nm in ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
-                aud.loop(nm, 0.0)
-        elif sim.mode == "car":
-            c = sim.car
-            fr = min(1.0, c.speed / vehicles.PERF[c.kind][0])
-            prof = vehicles.ENGINE_SOUND[c.kind]
-            thr_ = abs(inp_last.get("throttle", 0))
-            hf_ = max(0.0, min(1.0, (70.0 - c.health) / 70.0))
-            engine_layers("", prof, (0.65 + 0.3 * thr_ + 0.1 * fr) * (1.0 + 1.6 * hf_), engine_pitch(c, prof, fr, thr_) * vehicles.sound_pitch(c.kind) * (1.0 + 0.04 * math.sin(time.time() * 31) * hf_), 0.5, car_seed(c), "engine_truck" if prof in LIGHT_ENGINES else None, min(0.8, max(0.0, hf_ - 0.1) / 0.6), vehicles.sound_gain(c.kind), c)
-            dmg_ = max(0.0, min(1.0, (70.0 - c.health) / 70.0))      # 0 healthy .. 1 about to blow
-            aud.loop("engine_misfire", 1.3 * max(0.0, dmg_ - 0.1) ** 0.8, 0.9 + 0.2 * fr, "engine", 0.5, 0)       # rough chugging from the first damage
-            aud.loop("engine_knock", 1.3 * max(0.0, dmg_ - 0.4) * 1.7, 0.85 + 0.3 * fr, "engine", 0.5, 0)          # heavy clunking when it is bad
+        if car is not None and car.kind not in vehicles.FLY:
+            c = car
             aud.loop("screech", 0.595 if (c.slip > 3.0 and c.speed > 4) else 0.0, 0.9 + min(0.3, c.slip * 0.03), "sfx")
             hard_brake = inp_last.get("throttle", 0) < -0.5 and c.speed > 6
             aud.loop("screech", 0.204 if hard_brake else 0.0, 1.3, "sfx") if not (c.slip > 3.0 and c.speed > 4) else None   # brake squeal
@@ -2569,34 +2388,29 @@ def main():
             aud.loop("tyre_roll_asphalt", min(0.45, c.speed / 35.0) if on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
             aud.loop("tyre_gravel", min(0.45, c.speed / 25.0) if not on_road and c.speed > 2 else 0.0, 0.8 + c.speed / 60.0, "sfx")
         else:
-            engine_layers("", None, 0.0, 1.0, 0.5, 0)
-            for nm in ("engine_misfire", "engine_knock", "screech", "tyre_roll_asphalt", "tyre_gravel"):
+            for nm in ("screech", "tyre_roll_asphalt", "tyre_gravel"):
                 aud.loop(nm, 0.0)
         if frame & 3 == 0:
-            near_c, nd = None, 45.0                                  # engine hum of the closest moving traffic car (quiet, fades with distance)
+            # Slight preference for the current car prevents chatter between adjacent lanes.
+            near_c, best_d = None, 45.
             for c in sim.traffic.cars:
-                if c.v > 0.5 and abs(c.x - fx_) < nd and abs(c.y - fy_) < nd:
+                if (c.v > .5 or vehicles.STYLE[c.kind] in ("bus", "truck")) and abs(c.x - fx_) < 45 and abs(c.y - fy_) < 45:
                     d_ = math.hypot(c.x - fx_, c.y - fy_)
-                    if d_ < nd:
-                        near_c, nd = c, d_
-            for cv_ in sim.crews.convoys:                              # the crew's trucks idle and rev loudly (diesel work engines)
+                    score = d_ * (.88 if c is traffic_motor.car else 1.)
+                    if d_ < 45 and score < best_d:
+                        near_c, best_d, nd = c, score, d_
+            for cv_ in sim.crews.convoys:
                 for v_ in cv_.veh:
                     b_ = v_[0]
                     d_ = math.hypot(b_.x - fx_, b_.y - fy_)
-                    if d_ < nd:
-                        near_c, nd = SimpleNamespace(x=b_.x, y=b_.y, h=b_.h, kind=b_.kind, v=max(2.5, b_.speed), vx=b_.vx, vy=b_.vy, health=100.0), d_
-            if near_c is not None:
-                prof_ = vehicles.ENGINE_SOUND[near_c.kind]
-                fr_ = min(1.0, near_c.v / max(1.0, vehicles.PERF[near_c.kind][0]))
-                v0_ = eng_prevv.get(id(near_c), near_c.v)
-                eng_prevv.clear()
-                eng_prevv[id(near_c)] = near_c.v
-                thr_ai = 0.6 if near_c.v > v0_ + 0.005 or (near_c.v > 0.5 and near_c.v >= v0_) else 0.0          # on the gas while it speeds up or holds speed
-                engine_layers("ai_", prof_, (0.65 + 0.3 * thr_ai + 0.1 * fr_) * (1.0 - nd / 45.0) ** 1.5, engine_pitch(near_c, prof_, fr_, thr_ai) * vehicles.sound_pitch(near_c.kind) * doppler(near_c, fx_, fy_), pan_of(near_c.x, fx_, nd), car_seed(near_c), "engine_truck" if prof_ in LIGHT_ENGINES else None, min(0.8, max(0.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0 - 0.1) / 0.6), vehicles.sound_gain(near_c.kind), near_c)
+                    if b_ is not car and d_ < best_d:
+                        near_c, best_d, nd = b_, d_, d_
+            if near_c is None:
+                traffic_motor.update(None, t_game)
             else:
-                engine_layers("ai_", None, 0.0, 1.0, 0.5, 0)
-            dn_ = max(0.0, min(1.0, (70.0 - getattr(near_c, "health", 100.0)) / 70.0)) if near_c is not None else 0.0      # (traffic cars have no health)
-            aud.loop("ai_engine_misfire", 0.6 * max(0.0, dn_ - 0.1) * (1.0 - nd / 45.0) ** 2 if dn_ > 0 else 0.0, 0.95, "engine", pan_of(near_c.x, fx_, nd) if dn_ > 0 else 0.5, 0)
+                traffic_motor.update(near_c, t_game, volume=(1 - nd / 45) ** 1.5,
+                                     pan=pan_of(near_c.x, fx_, nd), doppler=doppler(near_c, fx_, fy_),
+                                     night=sim.clock.dark > vehicles.NIGHT)
             hw_, hh_ = sw / (2.0 * ppm), sh / (2.0 * ppm)            # half the ground the camera shows at this zoom (wide in the helicopter)
             best, near_v = {}, {}                                    # per siren sound: the vehicle closest to the view, in view units
 
@@ -3116,7 +2930,7 @@ def main():
             if rl.is_key_pressed(rl.KEY_N):
                 aud.muted = not aud.muted
                 if aud.muted:
-                    for nm in list(aud._cur):
+                    for nm in set(aud._cur) | aud._mplay:
                         aud.loop(nm, 0.0)
             enter_pressed = rl.is_key_pressed(rl.KEY_F) or rl.is_key_pressed(rl.KEY_ENTER)
             if (rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_KP_ENTER)) and getattr(sim, "compounds", None) is not None and sim.compounds.bust_screen > 0.0:
@@ -3467,8 +3281,7 @@ def main():
             cockpit.select(None)
             view_mode = cockpit_mod.CHASE
         guard.run("places", handle_places, fx, fy)
-        if frame & 1 == 0:
-            guard.run("audio", handle_audio, fx, fy)
+        guard.run("audio", handle_audio, fx, fy)
         guard.run("chase music", chase_music.update, dt, sim.wanted, cfg["vol_chase"], enabled=not aud.muted)
         radio_gain = max(0.0, 1.0 - 2.0 * chase_music.mix)
         car_radio.volume = cfg["vol_radio"] * radio_gain

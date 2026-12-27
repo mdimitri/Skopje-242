@@ -311,9 +311,9 @@ FAVOURITE = frozenset(("BMW E36 Bavarka", "BMW X5 Chorbadzija", "Mercedes S Mafi
                        "Volvo V70 Dedov", "Caddy Dostava", "Ford Transit Shverc"))
 PEARL_KINDS = frozenset(CAR_KINDS)
 STRIPED_DROP = 0.07              # a car with racing stripes sits this much lower on its springs (m)
-ENGINE_VOLUME = 1.5              # every engine plays this much past its 0..1 volume
-STRIPED_VOLUME = 2.0             # ... and its engine is twice as loud
-STRIPED_NIGHT_VOLUME = 3.0       # after dark it opens its exhaust: louder still, rougher (lower) and popping
+ENGINE_VOLUME = 1.5              # combustion gain before player headroom adjustment
+STRIPED_VOLUME = 2.0             # striped cars use a power ratio
+STRIPED_NIGHT_VOLUME = 3.0       # open exhaust after dark
 NIGHT = 0.35                     # clock darkness from which striped cars light their underglow and open their exhausts
 
 
@@ -645,19 +645,23 @@ for _i in (8, 30, 33, 34, 37, 48, 52, 53, 54, 58, MARITSA):
     _ENGINE[_i] = "engine_diesel"
 for _i in (6, 57, 87, 88):
     _ENGINE[_i] = "engine_bus"
-for _i in (59, 66, 75, 84):
+for _i in (59, 62, 66, 75, 84):
     _ENGINE[_i] = "engine_tdi"                                               # light turbodiesel cars and vans: tighter, harder knock than the big diesels
-_ENGINE[90] = _ENGINE[91] = "engine_moto"
+_ENGINE[89] = "engine_cycle"
+_ENGINE[90] = "engine_moto"
+_ENGINE[91] = "engine_scooter"
 _ENGINE[92] = "engine_ev"
 for _i in (49, 50, 51, 55, *HEAVY, BTR, ARMY_CARS[2]):
     _ENGINE[_i] = "engine_truck"
 _ENGINE[ARMY_CARS[0]] = _ENGINE[ARMY_CARS[1]] = "engine_diesel"
-for _i in CREW_TRUCKS:
+for _i in (*CREW_TRUCKS, IDS.index("Signalen Kamion")):
     _ENGINE[_i] = "engine_truck"                                              # the crew's work trucks: loud heavy diesels
 for _i in (25, 26, 28, 29, 43, 45, 46):
     _ENGINE[_i] = "engine_v8"
 for _i in (0, 7, 9, 10, 14, 15, 17, 18, 19, 41, 44):
     _ENGINE[_i] = "engine_small"
+_ENGINE[14] = "engine_two"                         # Trabant
+_ENGINE[17] = _ENGINE[19] = "engine_twin"          # 2CV and Fiat 126
 _ENGINE[42] = "engine_ev"
 for _i in range(FIRST_SKETCH, N):
     _ENGINE[_i] = ("engine_truck" if STYLE[_i] == "truck" else "engine_diesel" if STYLE[_i] in ("van", "suv", "pickup")
@@ -675,7 +679,7 @@ for _i in range(59, 87):
 for _i in range(FIRST_SKETCH, N):
     _HORN[_i] = "horn_truck" if STYLE[_i] == "truck" else "horn_small" if DIMS[_i][0] < 3.65 else "horn_dual"
 HORN_SOUND = [_HORN.get(i, "horn") for i in range(N)]
-# Bigger vehicle, louder and deeper engine and horn.  Tweak these numbers; the vehicle length (DIMS) drives everything.
+# Length sets engine and horn gain, and horn pitch. Engine pitch follows crank RPM.
 SND_REF_LEN = 4.4          # m: a normal car plays at its old level
 SND_DB_PER_DOUBLING = 5.0  # loudness change per doubling of length (3 dB = clearly louder)
 SND_DB_MIN, SND_DB_MAX = -9.0, 3.0   # bikes/scooters at most 9 dB quieter, semis/buses at most 3 dB louder than a car (headroom, no clipping)
@@ -689,7 +693,7 @@ def sound_gain(kind):
 
 
 def sound_pitch(kind):
-    """Pitch factor for a vehicle's engine and horn by its size (bikes higher, buses and semis deeper)."""
+    """Pitch factor for a vehicle's horn by its size (bikes higher, buses and semis deeper)."""
     return max(0.85, min(1.25, 2.0 ** (SND_PITCH_PER_DOUBLING * math.log2(max(0.5, DIMS[kind][0]) / SND_REF_LEN))))
 
 

@@ -11,7 +11,8 @@ Effective level = REF + 20·log10(volume) before the master/bus sliders.
 | Crashes, impacts, punches | -17 to -22 | 0.5-1.0 | -17 to -26 |
 | Horns, car alarm | -18 / -20 | 0.6 | -23 |
 | Sirens (kept hot: heard from 190 m) | -15 | up to 0.55 | -20 |
-| Own engine / traffic engines | -20 | ~0.6 / ≤0.32 | -22 / -30 |
+| Player crank / traffic crank, per voice | -16 / -20 | ~0.35–0.70 / ~0.3 | -25 to -19 / -30 |
+| Gear engagement / air dryer | -24 / -20 | 0.1–0.4 / ~0.8 | -44 to -32 / -22 |
 | Footsteps, landings | -22 to -23 | 0.3-0.55 | -28 to -30 |
 | Pick-ups, UI | -19 to -24 | 0.35-0.8 | -23 |
 | Animals, birds | -18 (barks) / -27 (birds) | 0.45-1.0 | -20 to -33 |

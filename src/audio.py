@@ -119,16 +119,17 @@ def build():
         if noise:
             x = x + _lp(rng.standard_normal(n).astype(np.float32), 8) * noise
         return x / np.abs(x).max() * 0.55
-    for i_, k_ in enumerate(engine_synth.PROFILES):                          # one low-rev and one high-rev layer per engine character (see engine_synth.py)
-        for j_, (sfx_, mult_) in enumerate(engine_synth.LAYERS):
-            S["engine_" + k_ + sfx_] = engine_synth.loop(k_, mult_, 1.6, i_ + 10 * j_)
+    S.update(engine_synth.bank())
     S["engine_ev"] = engine_synth.ev_motor_loop()                           # electric motor (reduction gear + inverter whine)
     S["engine_ev_avas"] = engine_synth.ev_avas_loop(reverse=False)          # EU AVAS (VW ID profile) for electric cars
     S["engine_ev_avas_rev"] = engine_synth.ev_avas_loop(reverse=True)       # EU AVAS reverse pulse for electric cars
     S["engine"] = S["engine_i4"]
     t2 = _t(2.0)                                                            # helicopter: 18 Hz blade slap over turbine whine (2 s, loops clean)
     ph = (t2 * 18.0) % 1.0
-    slap = np.exp(-ph * 9.0) * _lp(rng.standard_normal(len(t2)).astype(np.float32), 6) * 2.2 + np.sin(2 * np.pi * 18 * t2) * 0.8 * np.exp(-ph * 4.0)
+    wake = _lp(rng.standard_normal(len(t2)).astype(np.float32), 32)
+    slap = (1 - np.exp(-ph * 60)) * np.exp(-ph * 6) * (wake * 2.6 + np.sin(2 * np.pi * 72 * t2))
+    slap *= 1 + .26 * np.cos(2 * np.pi * 4.5 * t2)
+    slap += .34 * np.sin(2 * np.pi * 36 * t2) + .17 * np.sin(2 * np.pi * 90 * t2)
     whine = np.sin(2 * np.pi * 2100 * t2) * 0.05 + np.sin(2 * np.pi * 3150 * t2) * 0.025 + _lp(rng.standard_normal(len(t2)).astype(np.float32), 3) * 0.12
     x = slap + whine
     S["rotor"] = (x / np.abs(x).max() * 0.6).astype(np.float32)
@@ -136,8 +137,8 @@ def build():
     S["engine_misfire"] = engine_synth.misfire_loop()
     S["engine_knock"] = engine_synth.knock_loop()
     S["engine_stall"] = engine_synth.stall("i4")
-    for nm in [n_ for n_ in S if n_.startswith("engine_") and n_ not in ("engine_stall",)]:
-        S["ai_" + nm] = S[nm]                                                # traffic engines: own sound instance so the player's engine is not shared
+    for nm in ("engine_ev", "engine_ev_avas", "engine_ev_avas_rev"):
+        S["ai_" + nm] = S[nm].copy()           # independently levelled for traffic
     # horn
     t = _t(0.55)
     x = (np.sin(2 * np.pi * 415 * t) + 0.6 * np.sin(2 * np.pi * 523 * t) + 0.3 * np.sign(np.sin(2 * np.pi * 415 * t))) * np.minimum(1, t / 0.02) * np.minimum(1, (0.55 - t) / 0.05)
@@ -498,18 +499,21 @@ def _loopify(x, fade=0.25):
     return x[:-n]
 
 
+ENGINE_STREAMS = frozenset(
+    key + suffix for key, anchors in engine_synth.ANCHORS.items()
+    for suffix in ("", "_air", *(name for name, _ in anchors))
+) | {"ai_" + key + suffix for key in engine_synth.ANCHORS for suffix in ("", "_run")} | {
+    prefix + key for prefix in ("", "ai_") for key in ("engine_ev", "engine_ev_avas", "engine_ev_avas_rev")
+} | {"engine_cycle", "engine_misfire", "engine_knock", "rotor"}
+
 LOOP_KEYS = frozenset(k_ for k_ in ("siren_police", "siren_amb", "siren_fire", "siren", "screech", "spray", "lawn_motor", "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind",
                                     "tyre_roll_asphalt", "tyre_gravel", "fire_crackle", "jackhammer", "concrete_mixer", "street_lamp_buzz", "power_transformer_hum", "neon_buzz",
-                                    "car_alarm", "engine_misfire", "engine_knock", "ai_engine_misfire", "ai_engine_knock", "rotor")) | frozenset(
-    p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) | {
-    "engine", "engine_ev_avas", "engine_ev_avas_rev", "ai_engine_ev_avas", "ai_engine_ev_avas_rev"}
-
-ENGINE_STREAMS = frozenset(n_ for n_ in LOOP_KEYS if "engine_" in n_ and "misfire" not in n_ and "knock" not in n_)
+                                    "car_alarm", "engine")) | ENGINE_STREAMS
 
 
 class Audio:
-    LOOPS = tuple(p_ + n_ + h_ for p_ in ("ai_", "") for n_ in ("engine_i4", "engine_small", "engine_v8", "engine_diesel", "engine_truck", "engine_ev", "engine_tdi", "engine_bus", "engine_moto", "engine_tractor") for h_ in ("",) + tuple(s_ for s_, _ in engine_synth.LAYERS if s_)) + ("engine_ev_avas", "engine_ev_avas_rev", "ai_engine_ev_avas", "ai_engine_ev_avas_rev", "engine_misfire", "engine_knock", "ai_engine_misfire", "siren_police", "siren_amb",
-             "siren_fire", "screech", "spray", "lawn_motor", "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind", "rotor")
+    LOOPS = tuple(sorted(ENGINE_STREAMS)) + ("siren_police", "siren_amb", "siren_fire", "screech", "spray", "lawn_motor",
+             "trim_motor", "construction", "city", "birds", "crickets", "crowd", "traffic", "wind")
 
     CACHE_MB = 300                                      # decoded library sounds kept in memory (least recently used go first)
 
@@ -814,7 +818,7 @@ class Audio:
         self._frame_loads = 0
         self.drain_speech()
         for n_ in self._mplay:
-            rl.update_music_stream(self.mus[n_])
+            rl.rl.UpdateMusicStream(self.mus[n_])
         if not paused and self.pend:
             now = time.perf_counter()
             due = [q for q in self.pend if q[0] <= now]
@@ -906,9 +910,11 @@ class Audio:
                     return
                 base = min(1.0, vol * self.zk.get(bus, 1.0)) * boost * self.master * self.bus.get(bus, 1.0)
                 self._mus_vol[name] = base
-                rl.set_music_volume(m_, base * self.duck)
-                rl.set_music_pitch(m_, pitch)
-                rl.set_music_pan(m_, pan)
+                # Known CFFI Music structs on this hot path, no per-call type dispatch.
+                rl.rl.SetMusicVolume(m_, base * self.duck)
+                rl.rl.SetMusicPitch(m_, pitch)
+                if not ego or name not in self._mplay:
+                    rl.rl.SetMusicPan(m_, pan)
                 if name not in self._mplay:
                     rl.play_music_stream(m_)
                     self._mplay.add(name)

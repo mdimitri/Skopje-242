@@ -389,7 +389,7 @@ def tow(b):
 
 STEER_SENS = [1.0]                                                         # menu steering sensitivity: 3.0x = the former 1.5x response, 1.0x (default) = that / 3 (half the former 1.0x)
 STEER_TWITCH_CUT = 0.35                                                    # player-driven vehicles: steering response rate is this much slower (less twitchy)
-CLUTCH_FLARE, CLUTCH_BITE, CLUTCH_SETTLE = 0.2, 0.24, 0.62               # clutch launch: revs flare (s), then the clutch bites (s); main.engine_pitch plays the same timing
+CLUTCH_FLARE, CLUTCH_BITE, CLUTCH_SETTLE = 0.2, 0.24, 0.62               # clutch launch: revs flare (s), then the clutch bites (s); engine_audio follows this same clock
 
 
 def _median_step(p, world, old_h, dx, dy):
@@ -484,6 +484,7 @@ def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
     else:
         ct = None
     p.clutch_t = ct
+    p.drive_pedal = throttle
     cl = 1.0
     if ct is not None and ct < CLUTCH_FLARE + CLUTCH_BITE:
         u_ = max(0.0, (ct - CLUTCH_FLARE) / CLUTCH_BITE)
