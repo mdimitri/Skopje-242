@@ -7521,140 +7521,140 @@
       "size": 4983878
     },
     "osm_square_art_bridge": {
-      "bytes": 1609044,
-      "glb": "00a14317e311ed83d3f9156e440b0b311cbde46fb0e2faf6328830d14ac389c1",
-      "manifest": "eca7e4d88b1bbc7128a2180d733c55fb009ff978725b2007b97ae3af19db2667",
-      "metadata": 3460,
-      "sha256": "7760b8f43a32005c8f038bf69304d76c6cfb32b514846bc88cff28f6431cf146",
-      "size": 211830
+      "bytes": 1873588,
+      "glb": "952f7fe9de688beb630d780d2a74aa635930c1c07afa1405958e5eb936b98260",
+      "manifest": "60e580d1eafba0caa30fe792d5ea1bcfe228cf11313ddcbe44d1515f8609252a",
+      "metadata": 3429,
+      "sha256": "f820549def48d1424a05d09a35eae69d8ea8be03041a84e69fe0e2aa22fb1794",
+      "size": 244213
     },
     "osm_square_eye_bridge": {
-      "bytes": 1764296,
-      "glb": "92f655b4b39b6f3b6e53eaf4a84f908cdb7b3c292fae4a10d29ef4087bee485b",
-      "manifest": "c055e9047da9e9e9980b53e2e4ba325b7b56cbd1b7a5b85222315e915e45471c",
-      "metadata": 3263,
-      "sha256": "cf6c20dbaf78721ecfa4f133e0f6a7475e2895b3f9a7d2dc8dc32e69364954ae",
-      "size": 230627
+      "bytes": 2041508,
+      "glb": "4835afb3fe850c1bb7124867e6ee2acc189f31dfb72a5282f30be05728efc5ee",
+      "manifest": "b43fc17abf106da9c05284465af0b35e9df2dcaf5daa247339a88986917eb216",
+      "metadata": 3444,
+      "sha256": "3592da3d603b16fff0c31de651f35bf8260102b91e951eacb7ca6f609aef8e18",
+      "size": 266492
     },
     "osm_square_floor_fountain": {
-      "bytes": 579564,
-      "glb": "8efc9721f94520c9771c7dacc2423c14a788e33dfe096578c1edc9a587ed3442",
-      "manifest": "7156ea57d0f9f13ec8b1bf6da5d88d0af5f91488d9352a90e5ebcce35913c76e",
-      "metadata": 1877,
-      "sha256": "87ba8593d00450d338d803cd1b96cb6b6034cdc7dcd1f3a4c39b6be8b0578983",
-      "size": 78709
+      "bytes": 579580,
+      "glb": "8d0b63639d73b77226f99babdae25a0430089f0b9670469c8065eb7871ea282a",
+      "manifest": "91153807b841afbfbfc88aa873b46382db25ca77134964647f36a8c86658adbc",
+      "metadata": 1904,
+      "sha256": "1bdb12fa4e7e228498dd3272c0eb7cdc861734ec8c25740b8150470cfc30b9f3",
+      "size": 78733
     },
     "osm_square_galleon_royal": {
-      "bytes": 625984,
-      "glb": "13f79f201515bba11deb871d011399c0b0efe3c4c06748f662f2d5148285ed8d",
-      "manifest": "2d19ee570ab29529ae2b006f82504e657713bbf8a6a5d4ad888e7df609c5e965",
-      "metadata": 1995,
-      "sha256": "f397084a4d814e1e62702f035af91798279ebb550dc92c773259947e0512e0fb",
-      "size": 104251
+      "bytes": 626024,
+      "glb": "156afd205f75bc4cf58892d113214ed566b4def7d2e658420b0336e49cdf0e2c",
+      "manifest": "9add849175c6eb785bc67602e2fc0ad7be616e3e1d9458fd6a30ad73bd0fb23d",
+      "metadata": 1971,
+      "sha256": "11478c5595ad9394f4825920bdb6addff4427a34341f3e5268f58ba5b3e42798",
+      "size": 104810
     },
     "osm_square_galleon_senigallia": {
-      "bytes": 625980,
-      "glb": "65eab65afbddea1974445382a96ebae8ae2e76a401b59bd8747315c1c1108ab4",
-      "manifest": "2419ca8b5bd707f774082ba0e461c4af9e529b1b9f56a05f420f96783f1966f9",
-      "metadata": 2024,
-      "sha256": "175360b037d4925551be1341de6b34da4ee38931ba0607d3c9454071e5cb0d18",
-      "size": 104570
+      "bytes": 626024,
+      "glb": "c312994e9d2264781021a3c007f8b859a519ae3769d371373b9b0471eb00c1f4",
+      "manifest": "489a455c9baf2135eafe4ac9d9e2994f022e692b4858eb1e677290d33060ae2e",
+      "metadata": 2007,
+      "sha256": "1007c8b84b5413d1b22f18877bcaca8f528e3c8175b06f2da876d3c47ab39fee",
+      "size": 105818
     },
     "osm_square_galleon_srekja": {
-      "bytes": 625980,
-      "glb": "c6d9dfbc72c8e66cdcc551680ea1e1f179dca66f0c64f9950a4a3266f9db3f00",
-      "manifest": "ff56146a85167a7cde83a40df1d100ea33d7843fe26262646fa2178d89e895a4",
-      "metadata": 1987,
-      "sha256": "7e28f08f3028dd473ce3143a3e6ed6105d9d51edf8afbb320ba515238eff5f0c",
-      "size": 104473
+      "bytes": 626028,
+      "glb": "235634c0c4abd2e2cf3dc33e5c124a8a42f6aa8b3267e6bfce7199521c542b90",
+      "manifest": "fbc5c1569baf7649bd5f5f651f34560554e8653ba30e75cf33f9527e4cb0a523",
+      "metadata": 1967,
+      "sha256": "46b795ddd23f0ed6cd52855213875f41c2c1d57a8d189cba33fd7517cc3ee776",
+      "size": 104484
     },
     "osm_square_perimeter_greenery": {
-      "bytes": 360044,
-      "glb": "2b41063ee008f77a7d39b284bd9839e1c1fd91c646616f3cefd8871f97c5eb10",
-      "manifest": "5cc420fdfb819d2e33f3f00b5f773979e015bfd4a438af387f31e77fdddc6b85",
-      "metadata": 1751,
-      "sha256": "d2ef1a131539dc952ac76ca6f3568294bc62e1816ca4a50495584e8552b438be",
-      "size": 52136
+      "bytes": 360060,
+      "glb": "3f89fdcf2774decfa16ef3fc394478e6141d5f679794e9c2cd6c37d90d7274d1",
+      "manifest": "cd78fd5f2c99c26938a0ac04614deb13944281f9dfd14be2af9b91fcdb0ad20f",
+      "metadata": 1778,
+      "sha256": "e246ec6003143423e63881559246992d53895f6eaf7df637d55f8e28a90edb37",
+      "size": 58438
     },
     "osm_square_philip_ii_plaza": {
-      "bytes": 781952,
-      "glb": "e27a5681fb2c2ee75c9287e8de7665919c6082643ff99fec7321e65596bc5810",
-      "manifest": "9ff83a52cd0f74dde244f654a92f6abaa71a493df8baac74524478e6fe1d1879",
-      "metadata": 2407,
-      "sha256": "f7a17ecccc8531872adda3b326544fa29900c931e7f9720f0c907c7499b50546",
-      "size": 108081
+      "bytes": 781960,
+      "glb": "1cef184c0427064e316435c6af156a4a646c84c56e0ff406994e5dc973a6b682",
+      "manifest": "a4e541f23210f5e2c1a8e7438cc8ec85375edd9324a48fba1180330217605e2b",
+      "metadata": 2594,
+      "sha256": "f98fba1e8cdc9f4486536e7753117235ab26aa0e5702d322b8088543e12b66e1",
+      "size": 118760
     },
     "osm_square_plaza_paving": {
-      "bytes": 3650592,
-      "glb": "df655bd46490d730371e74b8493a2aa0743816a6ef42ef6889290326e0d675bb",
-      "manifest": "cefaa5fa29f866e1725bb6471151bd21e4204a54b7d135c654dabcf60b72df1e",
-      "metadata": 3054,
-      "sha256": "7ab577ae9618820e7af433ae78b65184134130fa858befbab5081f6b6b76adae",
-      "size": 402577
+      "bytes": 3650588,
+      "glb": "8b775e0b36c16da974b0df54b316120100a4f211e1a3f1afe2f71c000211b61a",
+      "manifest": "d85ef7d00da531d84f4a4eade8e51d110ea0b340c1464b66a3c13d3071c7a683",
+      "metadata": 3336,
+      "sha256": "2ebc7613a9c26795ab737b616ec079e42c5e61bcaf7e6f28861c3d863b097c15",
+      "size": 467904
     },
     "osm_square_promenades_ext": {
       "bytes": 5204996,
-      "glb": "2a3ea4abc66c7f2106556f4da742586dda5b764c976f969adc5f278a291195be",
-      "manifest": "d2e4c741d87040433f8bbfb428ed16692c36abc8dab70b13c46c7e1768de15bd",
-      "metadata": 5004,
-      "sha256": "394f43d0fe952d3b9c02971bf149e3d5f701b93d1b8e36ef37a2370b70918064",
-      "size": 578548
+      "glb": "7208ed58333dd56c9a4e26eaf4e41b6f1c4c8eda4139b65464d27e81ad7d7ec3",
+      "manifest": "86a93680a4e42c7972b4bc491c457cbc0efaaf746f90447546cd7c545164b127",
+      "metadata": 5651,
+      "sha256": "cab4e755bf6032428e126823e4cfb21f862d0df014c86a1a29c0b3265cf3da64",
+      "size": 626508
     },
     "osm_square_statues_north": {
-      "bytes": 588744,
-      "glb": "5b13bf9c23d813972d9bd27099b5dcfe92c1f3b3982c87ccabaea04a662b4323",
-      "manifest": "df49605638aef7b8caa25d84fdebfb84f3ea65d8052dfbe3e88bd25fc5d13810",
-      "metadata": 1945,
-      "sha256": "8065e64d3a9c80915112bd665d4dab23dd6331c3b4260ab0789e3c34023f18fb",
-      "size": 111836
+      "bytes": 588772,
+      "glb": "5a7c7b474cf551bb3db4697ae79d1ab48cf92b4a08f590eaad6bb1a7ac6e90a0",
+      "manifest": "5c85c1db292b358d0b8d90626cd32f711193cb3ab7e677c8d588d8c2a356953f",
+      "metadata": 1973,
+      "sha256": "bd197e11c3a026e323086f9ad199ef2a5e8b4a2aa27bed912654538f3bbdc958",
+      "size": 122953
     },
     "osm_square_statues_south": {
-      "bytes": 202636,
-      "glb": "b36fa9d4c6ae30071d21492db2df5dd714210612eaa9df412b63ca59f680a7bd",
-      "manifest": "52b709f60a3de120f0eb22f8a44a01e43eccd783b2ca7d33515ca70d7a4ebb2c",
-      "metadata": 1918,
-      "sha256": "442b4acf818de678da2d034d80db711bf8aca7cdb0be0f9c6ba843c39f53ff64",
-      "size": 41466
+      "bytes": 202664,
+      "glb": "c13d68f2da694731917b5b14736e0b5bd5cc0b61ce02bca6c0bf15826db580f5",
+      "manifest": "1638c84bcc13543036f892c801b46b36819742e4ba7e8bfeb6d08ff96a57b805",
+      "metadata": 1946,
+      "sha256": "e6fafe7d6b73831937704d093b84a78343a56e63f57c3c33516c83f856e07639",
+      "size": 45438
     },
     "osm_square_stone_bridge": {
-      "bytes": 1099196,
-      "glb": "c2c91ed2786967557c05746d951dbc114eb127d38d26bb7c9512c4fece9a622b",
-      "manifest": "6052df1ea8cdddbfb7c325f44892889b5ee5d0407615d383956e2d435308545d",
-      "metadata": 3345,
-      "sha256": "f053783bf34ee88e134b6872e5145884a78967c3d238cc4a2ac86e2ab83f019f",
-      "size": 131611
+      "bytes": 1855836,
+      "glb": "d11eb4fb29829670b7705a3e201d080000f94c191b24bd4704c2d68672ceb1f1",
+      "manifest": "90eb0d10f39b80cf8fe87869c3e866bd802599ee000f57631b75e9437ec82dea",
+      "metadata": 3368,
+      "sha256": "278fc7d8b1c67d46f71b2158ad9a473cbe80aa51027a26de149230bd608082c0",
+      "size": 202331
     },
     "osm_square_vardar_quays": {
-      "bytes": 4126628,
-      "glb": "578475540e559592e437840e107fd406d543c366cb339d837aba98554b80cc91",
-      "manifest": "9690fe2da5550b8501f931f6097ae1c62946233f214f42b52f8ec82ed78232a1",
-      "metadata": 5918,
-      "sha256": "c660fb9b649f4547272897c7a50c273f89a8a9192fc188dca6d9668fc5161cf0",
-      "size": 485273
+      "bytes": 2517016,
+      "glb": "228978fd0ce722251f3e5ed603b64bff6ce5a0b6c31bd8c992dfa40a40cfc331",
+      "manifest": "a2a90c32e2bd2af72bfb764138f9c95588ac63149d8143f2b26929eefa5d7709",
+      "metadata": 3332,
+      "sha256": "8608075a8fd3827449f3123bb3bb4ee94ba1c6204e6dc6dce8bc5d554d606b62",
+      "size": 287716
     },
     "osm_square_vardar_willows": {
-      "bytes": 125236,
-      "glb": "ff5f3504cbd7afa0560ac61e7a6a48f14438ed49c86d5d177e988d155252d7a9",
-      "manifest": "f2d4df16aa3c0e0b269d70975e7646cb6d96c39c01412a5dcda6e82334cf6b5e",
-      "metadata": 1612,
-      "sha256": "d877e63999a6238af0e06d014eb2d2288e16143e43b29d83a181c2fd4faa0da3",
-      "size": 24327
+      "bytes": 125268,
+      "glb": "d3a2cc9af73e2f55d79ef966e6445d404e306b996bb6599a8b4d95215f2450f8",
+      "manifest": "9a7c94ec5d2d250b56b086d2afa25b795fe1b7eb9abb6cdc141f7b6926e1651d",
+      "metadata": 1677,
+      "sha256": "01e8e6f278bdde8a128f2d5f51a68549d2b8b08383e637ec70965105ba93e476",
+      "size": 24342
     },
     "osm_square_warrior_fountain": {
-      "bytes": 2309096,
-      "glb": "c669a7b8dc51af07545f4db57a36a3e0c40e6f167a40de3efd319cbd565829ca",
-      "manifest": "6c6186ad45e4821160beef590c954f498c8d99c75995b061a96f5e731d8a7457",
-      "metadata": 2701,
-      "sha256": "f901bb746123edd7bcbb9fa0f68ad491e3046c77c390b68aaad0805438f9a9e7",
-      "size": 482078
+      "bytes": 2309116,
+      "glb": "dac9f7606136f5c1f36cdd56a370ccac2048bcb1c8814d0a7a620a78105fd1be",
+      "manifest": "5d4934cbd3fb3ab3799c342e094c6097cb86728689234eedc5cb0b148ab275e9",
+      "metadata": 2729,
+      "sha256": "e50d3023c21c266d4427ae199d425c8c1310f819845f113cac68d91e7d74accb",
+      "size": 482330
     },
     "osm_square_zena_borec_park": {
       "bytes": 1255192,
-      "glb": "d692cdb673d39830ec0f9ce2e47cd208d89417b069f4e77b57e264f564884657",
-      "manifest": "64831af6a996980dd5a78953a82529d5644fcf955ff31596c44159f35905d651",
-      "metadata": 2407,
-      "sha256": "5640944ddbf3bc1b254c01dd6769a67ad18163d1cdf8d376812b8ff781ccae7f",
-      "size": 185234
+      "glb": "729f04e4fa82e1bb9d04d849798c53ea3972134658cbf0e3eb858557f4888cd6",
+      "manifest": "28f8d0bb81dca74663c7c79fe975bcc6d717596fdce0547054add774144cae0f",
+      "metadata": 2584,
+      "sha256": "a2fcf9db799c864e292cc7e2be9edfde2dc2bce5ef71110ebc572b3fc2971396",
+      "size": 197439
     },
     "osm_wash_001": {
       "bytes": 681152,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "d786af75d66fedc3df1cf733b182d851305ccd81"
+  "commit": "8f1a5d9e5aa60d54d8ddc31ae35dce1b727849e6"
 }
