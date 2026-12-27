@@ -6,6 +6,8 @@ import engine_synth as synth
 import vehicles
 
 GEARS = (.30, .48, .66, .84, 1.04)
+# Older factory models without a model year in their catalogue name.
+OLD_MANUAL = {0, 1, 2, 3, 4, 7, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 24, 25, 27, 32, 34, 55}
 RATIOS = {
     "engine_truck": (.18, .30, .44, .60, .79, 1.02),
     "engine_bus": (.24, .45, .70, 1.02),
@@ -45,6 +47,9 @@ class Engine:
         self.turbo = key in ("engine_tdi", "engine_diesel") or "turbo" in name or "gti-" in name
         self.ratios = RATIOS.get(key, GEARS)
         self.cvt = key == "engine_scooter" or "toyota-prius" in vehicles.IDS[car.kind]
+        year = name.rsplit("-", 1)[-1]
+        older = car.kind in OLD_MANUAL or (year.isdigit() and 1900 <= int(year) < 2000)
+        self.reverse_gain = .17 if older else (.12 if self.heavy else .085)
         color = getattr(car, "color", 1)
         self.striped = vehicles.has_stripes(car.kind, color)
         self.sport = self.striped or key == "engine_v8" or car.kind in vehicles.SPORTY_KINDS
@@ -182,13 +187,21 @@ class Engine:
         # Leave headroom for several independent stems, particularly on large vehicles.
         gain = 1.60 * gain / (gain + .78)
         self._loop(key, gain * core, rate)
-        i = 0
-        while i < len(anchors) - 2 and self.rpm > anchors[i + 1][1]:
-            i += 1
-        (lo, a), (hi, b) = anchors[i:i + 2]
-        theta = _ease((self.rpm - a) / (b - a)) * math.pi * .5
-        self._loop(key + lo, gain * detail * math.cos(theta), self.rpm / a)
-        self._loop(key + hi, gain * detail * math.sin(theta), self.rpm / b)
+        if self.speed < -.25 and not self.cvt and self.car.kind not in vehicles.BIKES:
+            # Use one RPM detail loop in reverse, leaving room for both the
+            # idler and the usual turbo, transmission or damage voice.
+            self._loop(key + "_run", gain * detail, rate)
+            v = -self.speed
+            level = self.reverse_gain * _ease(v / 3) * (.63 + .37 * self.load)
+            self._loop("engine_reverse", gain * level, .16 + .115 * min(v, 28.))
+        else:
+            i = 0
+            while i < len(anchors) - 2 and self.rpm > anchors[i + 1][1]:
+                i += 1
+            (lo, a), (hi, b) = anchors[i:i + 2]
+            theta = _ease((self.rpm - a) / (b - a)) * math.pi * .5
+            self._loop(key + lo, gain * detail * math.cos(theta), self.rpm / a)
+            self._loop(key + hi, gain * detail * math.sin(theta), self.rpm / b)
         if damage > .1:
             # Pitch the irregular fault with the shaft and leave room for the original motor.
             fault = "engine_knock" if damage > .6 else "engine_misfire"
@@ -199,7 +212,7 @@ class Engine:
         elif self.heavy:
             # Output shaft follows road speed through gear changes and on overrun.
             v = abs(self.speed)
-            whir = _ease(v / 5) * (.054 + .044 * self.load) * (1 - 10 * damage)
+            whir = _ease(v / 5) * (.076 + .062 * self.load) * (1 - 10 * damage)
             self._loop("engine_gearbox", gain * whir, .36 + .049 * min(v, 32.))
         elif self.turbo:
             self._loop("engine_turbo", gain * .078 * self.boost * (1 - 10 * damage),

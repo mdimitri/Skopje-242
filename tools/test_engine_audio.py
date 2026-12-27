@@ -206,6 +206,33 @@ def driveline():
             assert sink.live["engine_gearbox"][1] > pitch
 
 
+def reverse_whine():
+    levels = {}
+    for kind in (0, 1, 60, 59, 94, 6, 42, 89, 90, 91, 92, 419):
+        sink = Sink()
+        e = engine_audio.Engine(sink)
+        c = actors.Body(0, 0, 0, kind)
+        for j, speed in enumerate((0., -2., -5., -5., -8., -3., 0., 4.)):
+            c.vx = speed
+            e.update(c, j * .2, -1. if j < 3 else 0.)
+            assert len(sink.live) <= 4
+            if speed >= 0 or kind in (42, 89, 90, 91, 92, 419):
+                assert "engine_reverse" not in sink.live
+                continue
+            level, pitch = sink.live["engine_reverse"]
+            if j == 2:
+                levels[kind] = level
+                assert pitch > last
+            if j == 3:
+                assert pitch == last and level < levels[kind]
+            if j == 4:
+                assert pitch > last
+            if j == 5:
+                assert pitch < last
+            last = pitch
+    assert min(levels[0], levels[1]) > 1.5 * levels[60]
+
+
 def compressor():
     def cycle(kind, brakes=False, traffic=False):
         sink = Sink()
@@ -265,6 +292,7 @@ if __name__ == "__main__":
     transitions()
     damage_sweeps()
     driveline()
+    reverse_whine()
     compressor()
     bank()
     print("Engine audio OK")

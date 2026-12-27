@@ -130,7 +130,12 @@ def _driveline():
     phase = 2 * np.pi * np.arange(n) / SR
     mesh = np.sin(606 * phase + .34 * np.sin(18 * phase)) + .23 * np.sin(1212 * phase)
     gearbox = .085 * mesh + _band(noise, f, 606, 27) + .26 * _band(noise, f, 920, 160)
+    # Reverse idler mesh and its harmonics, modulated by shaft rotation.
+    teeth = 620 * phase + .25 * np.sin(20 * phase)
+    reverse = np.sin(teeth) + .49 * np.sin(2 * teeth) + .19 * np.sin(3 * teeth)
+    reverse += 5 * _band(noise, f, 620, 19)
     return {"engine_turbo": _unit(turbo).astype(np.float32),
+            "engine_reverse": _unit(reverse).astype(np.float32),
             "engine_gearbox": _unit(gearbox).astype(np.float32)}
 
 
