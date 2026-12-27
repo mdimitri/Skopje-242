@@ -301,6 +301,9 @@ def bake(folder=DIR, cache=CACHE, workers=None, progress=None, on_points=None):
                 items = json.load(f).get("items") or []
                 for item in items:
                     item["source"] = _fn
+                    if str(item.get("id")).startswith("osm_market_"):
+                        asset, = json.loads(Path(_fn).with_name("manifest.json").read_bytes())
+                        item["market"] = asset["market"]
                 out.append((bin_, items))
         except Exception as e:  # noqa: BLE001
             print(f"[ultra] cache index unreadable ({e}): {idx}")
@@ -472,7 +475,7 @@ def _apply_records(world, records, sources, on_points=None):
     pts = []
     n_done = 0
     for rec in records:
-        bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans = rec
+        bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans, *market = rec
         if i in roofs:
             continue
         ring = np.asarray(ring_list, np.float64) + (dx, dz)
@@ -492,14 +495,20 @@ def _apply_records(world, records, sources, on_points=None):
             mat = int(mat)
             extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
             spans_[mat] = n
-        if i is not None and bottom < base - 0.05:
+        if i is not None and not market and bottom < base - 0.05:
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
         lo = (np.asarray(lo_it) + (dx, base, dz)).tolist()
         hi = (np.asarray(hi_it) + (dx, base, dz)).tolist()
         new_lods.setdefault(key, []).append((lo, hi, spans_))
-        if i is None:
+        if market:
+            if i is not None:
+                world.market_shells.add(i)
+                world.buildings[i]["h"] = h_it
+            for x, z, angle, bays, small in market[0]:
+                world.market_rows.append((x+dx, z+dz, angle, bays, small))
+        elif i is None:
             world.ultra_bays.add(ck)
         else:
             world.buildings[i]["h"] = h_it
@@ -568,7 +577,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         sig = world.manifest_sig()
         if sig:
             inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()
-            cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, _matches, _skirt, _apply_records))
+            cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, bake, _matches, _skirt, _apply_records))
             cached = startcache.load_arrays("ultra_match", cache_key)
             if isinstance(cached, tuple) and len(cached) == 3:
                 records, sources, total_assets = cached
@@ -592,16 +601,26 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         progress(.6, "Споредба на зградите „Ултра“ со мапата")
     records = []
     batch_pts = []
-    # Open bays have no baked shell to remove and no plinth across the entrance.
+    # Open bays and market aisles need no plinth across the entrance.
     shells = []
     for bin_, it in by_id.values():
         name = it["id"]
-        if name in getattr(world, "wash_bays", {}):
+        if "market" in it:
+            if (max(abs(it["lo"][0]), abs(it["hi"][0])) > world.hx or
+                    max(abs(it["lo"][2]), abs(it["hi"][2])) > world.hy):
+                continue
+            if it["market"]["replace"]:
+                shells.insert(0, (bin_, it))
+            else:
+                records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"],
+                                None, 0, 0, name, None, (), it["market"]["rows"]))
+        elif name in getattr(world, "wash_bays", {}):
             records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], None, 0, 0, name, None, ()))
         elif not str(name).startswith("osm_wash_"):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
-        records.append((bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans))
+        record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
+        records.append(record + (it["market"]["rows"],) if "market" in it else record)
         if on_points:
             r = it["ring"]
             xs = [p[0] for p in r]

@@ -379,6 +379,7 @@ class World:
         self.wash_bays = {f"osm_wash_{i:03}": (x, z, a) for i, (x, z, a, ax, az) in enumerate(LOTS, 1)
                           if (ax, az) in stops}
         self.ultra_bays = set()
+        self.market_rows, self.market_shells = [], set()
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld
@@ -551,7 +552,11 @@ class World:
     # ---- static collision: building footprints (edges) + trees/lamps (circles) in hashed grids
     def _build_collision(self, P, walls_only=False):
         self.cg = 16.0
-        self.cgrid, self.median_cells, roof_posts = startcache.cached(self, "walls", (World._walls,), lambda: self._walls(P))
+        self.cgrid, self.median_cells, roof_posts = startcache.cached(
+            self, "walls", (World._walls,), lambda: self._walls(P), getattr(self, "market_shells", set()))
+        if getattr(self, "market_rows", None):
+            import markets
+            markets.counters(self)
         for x, z, a in getattr(self, "wash_bays", {}).values():
             c, s = math.cos(a), math.sin(a)
             for side in (-2.85, 2.85):
@@ -591,6 +596,8 @@ class World:
             return None
         roof_posts = []
         for bi, b in enumerate(self.buildings):
+            if bi in getattr(self, "market_shells", ()):
+                continue
             ring = b["ring"]
             m = len(ring)
             for i in range(m):

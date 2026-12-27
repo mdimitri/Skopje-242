@@ -2330,6 +2330,9 @@ class Renderer:
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         high_alt = getattr(self, "_high_alt", False)
+        if not high_alt and getattr(w, "market_rows", None) and getattr(self, "indoor", None) is None:
+            import markets
+            markets.crowd(self, rect, sim.clock.hour, t, peds, sh)
         dogs = None if (is_mirror or high_alt) else getattr(sim, "dogs", None)
         if dogs is not None:                                           # stray dogs: small, so culled early when zoomed out
             for d in dogs.live:

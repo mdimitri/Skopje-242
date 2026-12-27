@@ -126,6 +126,8 @@ def encode(faces):
     primitives = []
     for m in range(3):
         idx = np.flatnonzero(mats==m)[:,None]*4 + [0,1,2,0,2,3]
+        if not len(idx):
+            continue
         primitives.append(dict(attributes=attrs, material=m, indices=stream(idx.ravel(),True)))
     doc["meshes"] = [dict(primitives=primitives,extras=dict(nightLighting=dict(version=1,attribute="_FIXTURE_ID",count=3)))]
     doc["buffers"] = [dict(byteLength=len(blob))]
