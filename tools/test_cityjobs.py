@@ -16,12 +16,15 @@ from world import World
 
 
 def test_pages(folder):
+    folder = Path(folder) / "world"
+    folder.mkdir()
     w = object.__new__(World)
     w.path, w.chunk, w._manifest_sig = folder, 120, b"test"
     w.hx = w.hy = w.tstep = 1000
     w.tnx = w.tny = 3
     w.tgrid, w.qidx = np.zeros((3, 3)), None
     w.buildings = [dict(bb=(0, 0, 1, 1), area=1, h=2)]
+    w.parked, w.trees, w.tree_keep = [], np.empty((0, 4)), np.empty(0, bool)
     w.chunks = {(x * 3, 0): dict(b=[0], m={3: (0, 6)}) for x in range(10)}
     pos = np.array(((0,.2,1), (10,.2,4), (10,.2,1), (0,.2,1), (0,.2,4), (10,.2,4)), "f")
     col = np.array([(*pathwear.TOPS[0],255)] * 6, "B")

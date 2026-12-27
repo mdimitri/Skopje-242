@@ -367,7 +367,8 @@ def overlay(raw, rows):
 
 
 def install(w, tiles):
-    w.road_surface_tiles.update(tiles)
+    if tiles:
+        w.road_surface_tiles.update(tiles)
     w._road_surface_cache = {}
     w._rs_last = (None, None)
     w._ground_y_cache, w._ground_y_prev = {}, {}
