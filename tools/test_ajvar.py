@@ -35,6 +35,32 @@ class Stove(unittest.TestCase):
             courts.update(sim,.01,True,None)
             self.assertIsNone(courts.request)
 
+    def test_courtyard_cycle(self):
+        from sandboxes.activities.ajvar import city
+        import ajvarmoves as moves
+        w = SimpleNamespace(ground_y=lambda x,z:0.,surface=lambda x,z:0,points_near=lambda *a:(),wet=lambda *a:False)
+        self.assertEqual(city.route(w,0,0,lambda angle:True),0)
+        self.assertIsNone(city.route(w,0,0,lambda angle:False))
+        w.surface = lambda x,z:3
+        self.assertIsNone(city.route(w,0,0,lambda angle:True))
+        self.assertEqual(len({s for group in city.INVITES for s in group}),30)
+        cast = city.crew()
+        def step(t):
+            peds = []
+            city.kitchen(w,0,0,t,cast,0.,peds,{})
+            return peds
+        with patch.object(city,"rl"), patch.object(city.street,"draw"):
+            for t,clip in [(2,moves.SACK),(12,moves.EMPTY),(30,moves.TURN),(62,moves.STIR),(88,moves.FILL)]:
+                peds = step(t)
+                self.assertEqual([p[4] for p in peds[:2]],list(cast[:2]))
+                self.assertEqual((peds[0][6]-moves.art.AJVAR_BASE)//moves.STEPS,clip)
+            self.assertEqual(len(step(80)),2)
+            self.assertEqual(step(95)[2][4],cast[2])
+            self.assertGreater(step(104)[2][2],step(98)[2][2])
+            self.assertLess(step(107.9)[2][1],0)
+            self.assertEqual(len(step(109)),2)
+            self.assertEqual(step(62),step(172))
+
     def test_watchers(self):
         from sandboxes.activities.ajvar import yard
         game = SimpleNamespace(time=1.,stage=0,spoken=0.,who="Баба",batch=batch.Batch(4))

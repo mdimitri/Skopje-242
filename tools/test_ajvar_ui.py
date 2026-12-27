@@ -61,7 +61,20 @@ def render():
                 frame(dt=.075)
             assert g.fired and not g.tending
             assert g.logs==1
+            peppers=g.batch.peppers
+            work(*scene.table.ROAST[0][:2],True)
+            work(*scene.table.ROAST[0][:2],down=True)
+            assert g.lift==0 and peppers[0].lift>0 and not peppers[0].side
+            work(*scene.table.ROAST[0][:2])
+            assert g.lift==-1 and peppers[0].slot==0 and not peppers[0].off
+            for src,dst in ((0,2),(2,0)):
+                work(*scene.table.ROAST[src][:2],True)
+                work(*scene.table.ROAST[dst][:2],down=True)
+                assert g.swap is peppers[2]
+                work(*scene.table.ROAST[dst][:2])
+                assert peppers[0].slot==dst and peppers[2].slot==src
             g.batch.roast(55.)
+            assert peppers[2].heat[0]>max(p.heat[0] for p in peppers if p.slot!=2)
             assert all(p.heat[p.side]<.8 for p in g.batch.peppers)
             work(*scene.table.ROAST[0][:2],True)
             assert g.lift==0 and g.batch.peppers[0].side==0

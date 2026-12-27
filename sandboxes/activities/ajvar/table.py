@@ -90,8 +90,8 @@ def texture(im):
 
 
 def pepper_pick(batch,x,y):
-    for i,(cx,cy,a) in enumerate(ROAST):
-        p=batch.peppers[i]
+    for i,p in enumerate(batch.peppers):
+        cx,cy,a=ROAST[p.slot]
         dx,dz=x-cx,y-cy
         t=(dx*math.cos(a)+dz*math.sin(a))/p.length+.5
         if not p.off and -.1<t<1.04 and abs(-dx*math.sin(a)+dz*math.cos(a)-p.curve(t)*(1-2*p.side))<p.width*(1.15-.4*t):
@@ -332,8 +332,8 @@ void main(){
         self.shade((373,-241,48),158,119)
         bx,bz,rim=BASIN
         self.model("basin",M.enamel,(bx,rim,bz),I*.96)
-        for i,(x,y,a) in enumerate(ROAST):
-            p=self.batch.peppers[i]
+        for i,p in enumerate(self.batch.peppers):
+            x,y,a=ROAST[p.slot]
             if p.off:
                 f=p.fall
                 h=rim-49+10*i
@@ -352,7 +352,7 @@ void main(){
             if g.lift>=0:
                 x,z=g.carried
             elif g.hot>=0:
-                x,z,_=ROAST[g.hot]
+                x,z,_=ROAST[self.batch.peppers[g.hot].slot]
             elif math.hypot(x,z)>220:
                 x,z=177,88
             h=31+(72*self.batch.peppers[g.hot].lift if g.hot>=0 else 0)
@@ -806,7 +806,8 @@ void main(){
             self.solid("disc",base+np.array([0,-96,272])*size,(142,1,108),(255,106,13),29,
                        self.orbit.axes@rot(0,math.pi/2),fx=(1.65*g.fire*glow,0,0,0))
         if g.stage==0:
-            for p,(x,z,_) in zip(self.batch.peppers,ROAST):
+            for p in self.batch.peppers:
+                x,z,_=ROAST[p.slot]
                 if not p.off and p.lift<.1:
                     hot=p.heat[p.side]
                     strength=min(.39,.11*min(1.,g.elapsed/6)+hot*.27)*g.fire
@@ -984,8 +985,8 @@ void main(){
             length=np.linalg.norm(hand-root)+88
             self.model("paddle",M.paddle,root,along(root,root+M.unit(hand-root)*length)*[length*1.57,1,length*1.56])
         else:
-            for i,(x,z,a) in enumerate(ROAST):
-                p=self.batch.peppers[i]
+            for i,p in enumerate(self.batch.peppers):
+                x,z,a=ROAST[p.slot]
                 if p.off and self.game.stage==0:
                     continue
                 self.vec("skin[0]",[v for patch in p.patches for v in (*patch,0.)])

@@ -469,6 +469,11 @@ def carry(arrays, grip, clip, phase):
     if clip not in (2,3,5):
         xyz[:,1] += max(0.,height+.001-xyz[xyz[:,0]>EDGE-.015,1].min(initial=height+.001))
         xyz[:,2] = np.clip(xyz[:,2],-.323,.323)
+    return attach(arrays, xyz, parts)
+
+
+def attach(arrays, xyz, parts):
+    """Prepend hand props while preserving the face at the end of the mesh."""
     tri = xyz.reshape(-1,3,3)
     normals = np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     normals /= np.maximum(1e-8,np.linalg.norm(normals,axis=1)[:,None])

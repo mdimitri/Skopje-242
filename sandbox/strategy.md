@@ -1,5 +1,7 @@
 # Skopje 242 sandbox development strategy
 
+[Minigame development standard](minigame-standard.md) · [Illustrated Word edition](minigame-standard.docx) · Use section 11 to brief the next activity.
+
 **First milestone** — Make one courtyard in Aerodrom worth stopping for. A player should follow smoke to a stove, roast a pepper badly, understand why, improve on the next pepper, and take a jar home. That experience is the test of our infrastructure.
 
 [Progress, decisions and recovery history](progress.md) · [Creative catalogue, 108 entries](../sandboxes/Skopje%20242%20-%20Sandbox%20Ideas.docx) · [Game technical context](../technicalContext/README.md)

@@ -362,6 +362,7 @@ class Renderer:
         self._frames = 0
         self.log, self._vanish_t = print, -99.0          # main points log at logs/game.log
         self.market_models = {}
+        self.ajvar_models = {}
         self.ped_models = {}                       # tier 1 with the default palette, used as worker fallbacks
         self.ped_variants = OrderedDict()
         self.ped_variant_vertices = 0
@@ -1134,6 +1135,10 @@ class Renderer:
         for model in self.market_models.values():
             gl3d.free_model(model)
         self.market_models.clear()
+        for model in self.ajvar_models.values():
+            rl.unload_texture(model.materials[0].maps[0].texture)
+            gl3d.free_model(model)
+        self.ajvar_models.clear()
         for model, _, _ in (*self.ped_models.values(), *self.ped_variants.values()):
             gl3d.free_model(model)
         for tex in self.ped_textures.values():
@@ -2236,7 +2241,7 @@ class Renderer:
         peds = []
         hero_shadow = None
         if getattr(sim, "ajvar", None) and not is_mirror and not getattr(self, "indoor", None):
-            sim.ajvar.draw(w, t, peds)
+            sim.ajvar.draw(w, peds, self.ajvar_models)
         if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
             from missions.view import contact_meshes
             peds.extend(contact_meshes(missions, rect, t))

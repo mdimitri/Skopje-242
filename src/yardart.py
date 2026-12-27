@@ -795,8 +795,16 @@ def planters(b, style):
 GREEN, RAW, RIM = (44, 78, 56), (255, 253, 247), (255, 255, 255)
 
 
+def keep_bench(b, x, z):
+    """Thin by world position without advancing the garden layout's random stream."""
+    a, _, c = b.point(x, 0, z)
+    return hash((round(a*100), round(c*100))) % 2 == 0
+
+
 def park_bench(b, x, z, length=1.85):
     """Green slats on cast iron sides with curled arm rests."""
+    if not keep_bench(b, x, z):
+        return
     for u in (.12, length-.17):
         for (d,h),(D,H) in zip(((.52,0),(.46,.4),(.1,.42),(.02,.88)), ((.46,.4),(.1,.42),(.02,.88),(-.03,.93))):
             bar(b,(x+u,h,z+d),(x+u,H,z+D),.055,15,GREEN)
@@ -812,6 +820,8 @@ def park_bench(b, x, z, length=1.85):
 def u_seat(b, x, z, rng):
     """Three raw concrete blocks around a small square, some with timber on top."""
     timber = rng.random() < .45
+    if not keep_bench(b, x, z):
+        return
     for u,v,w,d in ((0,0,2.1,.46),(0,.46,.46,1.1),(1.64,.46,.46,1.1)):
         b.box(x+u,z+v,w,d,0,.43,1,RAW)
         if timber:

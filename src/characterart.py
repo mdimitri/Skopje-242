@@ -99,6 +99,7 @@ def own_model(arch):
 
 
 GAIT_STEPS = 16
+AJVAR_BASE = 55000
 WALK_BASE = 200          # 200..215: 16-step walk (no umbrella)
 RUN_BASE = 220           # 220..235: 16-step run (no umbrella)
 UMB_WALK_BASE = 240      # 240..255: 16-step walk (with umbrella)
@@ -646,6 +647,9 @@ _FAT_COP_SKINS = {
 def mesh(arch, tone, frame, skin, tier, with_normals=False):
     """CPU-only mesh and right-hand socket for either a worker or the window thread."""
     index = DESIGNS[arch]
+    if AJVAR_BASE <= frame < AJVAR_BASE + 9*16:
+        import ajvarmoves
+        return ajvarmoves.mesh(arch, frame, tier, with_normals)
     import marketmoves
     move = marketmoves.active(frame)
     wanted, frame = frame, 12 if move else actions.base_frame(frame)

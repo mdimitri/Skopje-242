@@ -88,7 +88,7 @@ def make_sites(w):
                 add(px, py)
                 sites.append((px, py, style, math.atan2(dy, dx) + (0.0 if sd > 0 else math.pi)))
                 break
-    return sites
+    return sites[::2]  # Thin before collision and knock-over registration.
 
 
 def model_arrays(style):

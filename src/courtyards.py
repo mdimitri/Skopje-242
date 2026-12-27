@@ -434,11 +434,15 @@ class Bay:
         if rng.random() < .77:
             wood = self.mesh.palette[6]
             self.mesh.palette[6] = self.mesh.amenity(2)
-            yardart.seat(self, x, z, rng.randrange(10))
+            style = rng.randrange(10)
+            if yardart.keep_bench(self, x, z):
+                yardart.seat(self, x, z, style)
             self.mesh.palette[6] = wood
             return
         length = rng.uniform(1.55, 2.15)
         style = rng.randrange(10)
+        if not yardart.keep_bench(self, x, z):
+            return
         timber = style < 8
         for offset in (.16, length-.32):
             self.box(x+offset, z, .16, .48, 0, .39, 1)

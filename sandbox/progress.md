@@ -265,6 +265,14 @@ QC via `tools/test_ajvar.py --render` covers early and successful basin drops, i
 - The JPEG pairs the portrait with two staged avatar views from the current batch. A separate background pass prevents terrain depth from masking props. Missing QC views are reconstructed on save. No change to shelf records.
 - QC covers missed drops, crank drags, stirring past the rim, cleaning, both map sizes and the JPEG. Check other heroes and courtyard sightlines manually. Roll back the A08 changes together. Existing JPEGs remain readable.
 
+### A09 · 2026-12-27 · Working courtyards and the minigame reference
+
+- Regenerated 45 residential sites with a checked strip for the adults, crate, child and upright cellar shed. The six daytime batches follow game time. U opens the local scene with a fresh batch. The street routine stays separate from player inventory.
+- Added 30 phase-specific street invitations and doubled repeat intervals. Six sampled roasting sounds replace the pitched blister and timed noise. The heat ring and panel use the same whole-percent values. Hold left to inspect, drag between positions, release to swap or drop and right-click to flip. The centre has the fastest rate.
+- Thinned decorative benches by location and halved litter sites before collision registration. Transit and job seats stay intact. Courtyard source signatures invalidate the affected cached pages.
+- [Design standard](minigame-standard.md) and [illustrated edition](minigame-standard.docx) record the review decisions, worked example, acceptance tests, next-activity sheet and dialogue.
+- Recheck via tools/test_ajvar.py --render and tools/test_sessions.py. Inspect the first and last batches and shed clearance in city play. Roll back the site generator, coordinate map, rig frames and actor drawing together. Saved jars still load. Gifts for relocated sites remain attached to their old coordinates.
+
 ## Recovery procedure
 
 1. Preserve the affected save and user-created work privately. Reproduce in a separate test slot. Identify the last working code and content pair, activity ID, site, stage, clock, equipment and input sequence.

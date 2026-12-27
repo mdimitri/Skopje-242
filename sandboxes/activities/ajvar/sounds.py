@@ -1,6 +1,7 @@
 """Quiet fire bed, small action cues and in-game Macedonian callouts."""
 from .art import ASSETS
 from .cast import ROLES
+import wave
 import numpy as np
 import pyray as rl
 
@@ -20,12 +21,12 @@ class Sounds:
         self.volume = volume
         self.clips["fire"]=rl.load_sound(str(ASSETS/"kjumbe.wav"))
         rl.set_sound_volume(self.clips["fire"],.35*volume)
-        for key,wave in {
-            "crackle": .095*(hiss+.55*np.roll(hiss,1))*sum(
-                np.where(t>=start,np.exp(-92*np.maximum(0,t-start)),0.)*amp
-                for start,amp in ((0.,1.),(.041,.35),(.127,.63),(.143,.24))),
-            "blister": (.31*hiss+.46*np.sin(3600*t+32000*t*t))*np.exp(-78*t)
-                       +.14*hiss*np.exp(-110*np.abs(t-.052)),
+        with wave.open(str(ASSETS/"peppers.wav")) as recording:
+            frames=recording.getnframes()//6
+            for i in range(6):
+                pcm=recording.readframes(frames)
+                self.clips[i]=rl.load_sound_from_wave(rl.Wave(frames,recording.getframerate(),16,1,rl.ffi.from_buffer(pcm)))
+        for key,waveform in {
             "pop": .22*np.sin(2400*t+17000*t*t)*np.exp(-30*t),
             "bite": .26*hiss*np.exp(-14*t)*np.cos(45*t)**4,
             "turn": (.17*hiss+np.sin(1280*t)*.26)*np.exp(-22*t),
@@ -33,11 +34,16 @@ class Sounds:
             "jar": (.34*np.sin(t*8120)+.17*np.sin(t*12380))*np.exp(-7*t),
             "pour": .2*np.sin(t*940+t*t*530)*np.sin(32*t)**2*np.exp(-4*t),
         }.items():
-            pcm = np.asarray(np.clip(wave,-1,1)*30000,dtype=np.int16)
+            pcm = np.asarray(np.clip(waveform,-1,1)*30000,dtype=np.int16)
             sound = rl.load_sound_from_wave(rl.Wave(sr,sr,16,1,rl.ffi.from_buffer(pcm)))
             if rl.is_sound_valid(sound):
                 rl.set_sound_volume(sound,volume)
                 self.clips[key] = sound
+
+    def roast(self,index,heat):
+        if index in self.clips:
+            rl.set_sound_volume(self.clips[index],self.volume*(.25+.58*heat))
+            self.play(index,.95+.08*heat)
 
     def play(self,key,pitch=1.):
         if key in self.clips:

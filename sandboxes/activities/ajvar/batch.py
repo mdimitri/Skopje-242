@@ -19,6 +19,7 @@ COOK_TIME = 42.
 class Pepper:
     """One physical pepper from griddle through grinder. Skin coordinates wrap the long axis."""
     def __init__(self, rng, i):
+        self.slot = i
         self.length = rng.uniform(182, 214)
         self.width = rng.uniform(34, 41)
         self.bend = rng.uniform(-.15, .15) if i else .125
@@ -135,6 +136,7 @@ class Batch:
         self.seed = seed
         rng = random.Random(seed)
         self.rates = [rng.uniform(.075,.115)/15 for _ in range(COUNT)]
+        self.rates[2] = max(self.rates)*1.22
         self.peppers = [Pepper(rng,i) for i in range(COUNT)]
         self.pepper = 0
         self.fed = 0
@@ -162,7 +164,7 @@ class Batch:
             p.lift += (float(i==lifted)-p.lift)*min(1.,dt*10)
             p.turn = max(0.,p.turn-dt*7)
             if not p.off and lifted!=i:
-                p.heat[p.side] += self.rates[i]*dt*speed
+                p.heat[p.side] += self.rates[p.slot]*dt*speed
 
     def take(self, i):
         p = self.peppers[i]
