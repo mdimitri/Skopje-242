@@ -14,12 +14,13 @@ def valid(data):
         if not isinstance(jar, dict) or not isinstance(jar.get("id"), str):
             return False
         design = jar.get("design")
-        if not isinstance(design, list) or len(design) != 4:
+        if not isinstance(design, list) or len(design) not in (4,5):
             return False
         if not all(isinstance(s, str) and len(s) <= 32 for s in design[:2]):
             return False
         if not all(type(v) is int and 0 <= v < limit for v, limit in
-                   [(design[2],200), (design[3],3), (jar.get("quality"),101)]):
+                   [(design[2],208), (design[3],52), (design[4] if len(design)>4 else 0,10),
+                    (jar.get('flakes',0),101), (jar.get("quality"),101)]):
             return False
     return all(type(n) is int and n >= 0 for n in [data.get("spoiled",0),data.get("made",0),*gifts.values()])
 

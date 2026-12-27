@@ -54,14 +54,19 @@ class Courtyards:
         import vehicles
         for x,z in self.visible:
             y = w.ground_y(x,z)
-            rl.draw_cube(V(x,y+.4,z),1.25,.78,.85,INK)
-            rl.draw_cube(V(x,y+.84,z),1.36,.1,.94,rl.GRAY)
+            for a in range(4):
+                dx,dz=.38*math.cos(.78+a*1.57),.38*math.sin(.78+a*1.57)
+                rl.draw_cylinder_ex(V(x+dx,y,z+dz),V(x+.86*dx,y+.4,z+.86*dz),.018,.021,7,rl.DARKGRAY)
+            rl.draw_cylinder(V(x,y+.34,z),.51,.5,.4,32,(35,141,164,255))
+            rl.draw_cylinder(V(x,y+.73,z),.58,.53,.06,32,rl.GRAY)
+            rl.draw_cylinder(V(x,y+.79,z),.55,.54,.04,32,INK)
+            rl.draw_cube(V(x,y+.53,z+.48),.36,.21,.08,rl.DARKGRAY)
             rl.draw_cylinder(V(x+.49,y+.88,z-.34),.075,.083,1.55,10,rl.DARKGRAY)
             if not self.open:
                 continue
-            rl.draw_cube(V(x,y+.39,z+.43),.68,.27,.03,rl.ORANGE)
+            rl.draw_cube(V(x,y+.53,z+.525),.26,.11,.015,rl.ORANGE)
             for i in range(5):
-                p = V(x-.48+i*.195,y+.95,z)
+                p = V(x-.4+i*.18,y+.88,z)
                 rl.draw_cylinder_ex(p,V(p.x+.04,p.y,p.z+.23),.08,.025,9,rl.RED)
                 rl.draw_cylinder_ex(p,V(p.x,p.y,p.z-.08),.024,.012,6,rl.GREEN)
             for i in range(9):
@@ -72,7 +77,7 @@ class Courtyards:
                 px = x+side*1.12
                 gy = w.ground_y(px,z)
                 yaw = (math.pi if side==1 else 0)+.16*math.sin(t*2+side)
-                peds.append((px,gy,z,yaw,vehicles.PED_IDS.index(who),0,0,2,0.,gy,None,None,-1,None))
+                peds.append((px,gy,z,yaw,vehicles.PED_IDS.index(who),0,12,2,0.,gy,None,None,-1,None))
 
     def prompt(self,w,cam,sw,sh):
         for x,z in self.visible:

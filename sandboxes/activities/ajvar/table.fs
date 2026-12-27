@@ -1,0 +1,228 @@
+#version 330
+in vec3 N,P,q;
+in vec2 uv;
+in vec4 tint;
+uniform sampler2D texture0;
+uniform vec4 fx,view;
+uniform vec4 skin[20];
+out vec4 finalColor;
+float hash(vec2 p){
+    vec3 v=fract(p.xyx*vec3(.1031,.103,.0973));
+    v+=dot(v,v.yzx+33.33);
+    return fract((v.x+v.y)*v.z);
+}
+float noise(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+}
+float bell(float x,float w){return exp(-x*x/(w*w));}
+vec3 daylight(vec3 position,vec3 normal,vec3 key){
+    vec2 p=position.xz-key.xz*position.y/key.y;
+    float g=noise(p*1.32+view.z*.03)+.42*noise(p*6.2)+.18*noise(p*20.);
+    float sun=.17+.83*smoothstep(.53,.81,g);
+    vec3 sky=vec3(.48,.53,.63)*(.85+.15*normal.y);
+    return sky+sun*vec3(.86,.74,.57)*max(0.,dot(normal,key));
+}
+vec3 floral(vec3 enamel,vec3 p){
+    vec2 st=vec2(atan(p.x,p.z)*1.91,(p.y+42.)*.014);
+    vec2 v=vec2(fract(st.x+.5)-.5,st.y);
+    vec3 paint=enamel;
+    if(abs(v.y)<.46 && abs(v.x+.11*sin(v.y*7.))<.014)paint=vec3(.19,.35,.15);
+    for(int i=-1;i<=1;i+=2){
+        float s=float(i);
+        vec2 leaf=v-vec2(.21*s,-.12+.05*s);
+        leaf.y-=s*.66*leaf.x;
+        if(length(leaf*vec2(6.6,14.))<1.)paint=vec3(.14,.37,.19);
+        vec2 bud=v-vec2(.36*s,.15+.04*s);
+        if(length(bud)<.078+.018*cos(5.*atan(bud.y,bud.x)))paint=vec3(.16,.33,.62);
+    }
+    vec2 rose=v-vec2(-.08,.145);
+    float a=atan(rose.y,rose.x);
+    if(length(rose)<.18+.039*sin(6.*a))paint=mix(vec3(.57,.043,.052),vec3(.99,.31,.26),.5+.5*cos(6.*a));
+    if(length(rose)<.059)paint=vec3(.98,.64,.12);
+    if(abs(st.y+.419)<.016)paint=vec3(.1,.24,.46);
+    return paint;
+}
+void main(){
+    int m=int(tint.a*255.+.5);
+    vec3 eye=view.w>1.?normalize(vec3(view.xy,view.w)-P):vec3(0,view.x,view.y);
+    vec3 n=normalize(N);
+    if(dot(n,eye)<0.)n=-n;
+    vec3 key=normalize(vec3(-.57,.82,.16));
+    vec3 c=tint.rgb;
+    float shine=.08,alpha=1.;
+    vec2 b=P.xz+P.yy*.67;
+    float speck=hash(floor(b*1.6));
+    if(view.w==-1.){
+        eye=normalize(vec3(view.xy,0)-P);
+        if(dot(n,eye)<0.)n=-n;
+        if(m==16){
+            vec2 w=fract(uv);
+            if(abs(n.y)<.6){
+                float j=hash(floor(uv)+floor(P.xz*.08));
+                if(abs(w.x-.5)<.31 && abs(w.y-.5)<.34){
+                    c=vec3(.86,.82,.72);
+                    if(abs(w.x-.5)<.273 && abs(w.y-.5)<.298 && abs(w.x-.5)>.02)
+                        c=mix(vec3(.12,.17,.22),vec3(.57,.63,.64),j);
+                    if(w.y<.27 && j>.61)c=vec3(.84,.34,.12);
+                }else c=c*1.35*(.95+.12*noise(P.xy*5.))-.16*bell(w.y,.082);
+            }
+        }
+        if(m==17){
+            vec2 tile=P.xz*1.58;
+            vec2 edge=abs(fract(tile+noise(tile*38.)*.012)-.5);
+            c*=.81+.22*hash(floor(tile))+.15*hash(floor(tile*112.))+.096*noise(tile*9.);
+            c*=1.-.6*smoothstep(.488,.5,max(edge.x,edge.y));
+            if(hash(floor(tile*9.))>.976 && length(fract(tile*9.)-.5)<.29)c*=vec3(.76,.55,.16);
+        }
+        if(m==18)c*=.65+.65*noise(vec2(P.x*42.,P.y*9.));
+        if(m==20 && noise(uv*vec2(12.,6.))>.58)c*=.12;
+        c*=daylight(P,n,key);
+        if(m==11)c=vec3(.13,.07,.06);
+        finalColor=vec4(mix(c,vec3(.96,.88,.77),min(.68,-P.z*.007)),
+                        m==11?(1.-smoothstep(.2,1.,length(q.xz)))*fx.x:1.);
+        return;
+    }
+    if(m==2 || m==4 || m==14){
+        vec2 st=(q.xz+q.yy*vec2(.31,1.2));
+        if(length(st)<3.)st=b;
+        float p=noise(st*.064)+.47*noise(st*.24)+.34*noise(st*.9);
+        float pits=hash(floor(st*1.9));
+        float rust=smoothstep(1.40,1.54,p+.22*pits);
+        if(m==2)rust*=.18;
+        n=normalize(n+vec3(dFdx(p),dFdy(p),pits-.5)*(.08+.45*rust));
+        c=mix(c,vec3(.21,.12,.064)+vec3(.31,.14,.054)*pits,rust);
+        c*=.85+.14*noise(st*.028)+.1*pits;
+    }
+    if(m==1 || m==9){
+        float row=floor(b.y*.011);
+        float y=b.y+noise(b*.011)*11.+21.*row;
+        float g=noise(vec2(b.x*.018,y*.53))+.5*noise(vec2(b.x*.003,y*.14));
+        c*=.77+.34*g+.05*speck;
+        if(m==1)c*=.88+.22*hash(vec2(row))-.45*bell(mod(b.y,91.),2.);
+        c*=.83+.14*noise(b*.012);
+        shine=.035;
+    }else if(m==2){
+        vec3 r=reflect(-eye,n);
+        c*=.64+.47*noise(vec2(5.*r.x+2.*r.y,r.z*2.))+.18*speck;
+        c+=.28*bell(r.y+.04,.16)+.14*bell(r.x-.54,.08);
+        shine=.62;
+    }else if(m==3){
+        // Baked blisters rise and burst in broken, longitudinal patches.
+        float t=uv.x, a=uv.y;
+        vec2 st=vec2(24.*t+fx.z,3.8*a);
+        float h=mix(fx.x,fx.y,smoothstep(-.46,.46,cos(a)));
+        float g=noise(st*.62)+.4*noise(st*1.8)+.12*noise(st*6.);
+        float nearest=100., removed=0.;
+        for(int i=0;i<20;i++){
+            vec2 delta=vec2(6.*(t-skin[i].x)+.12*(g-.5),sin(.5*(a-skin[i].y))*1.65);
+            float ds=dot(delta,delta)/(.12+skin[i].z);
+            if(ds<nearest){nearest=ds;removed=skin[i].w;}
+        }
+        float f=noise(vec2(7.*t+fx.z,a*3.))+.29*noise(vec2(28.*t,9.*a))+.18*noise(st*3.);
+        float scorch=smoothstep(.81,1.01,h*.73+.81*(f-.43)+.15*(g-.74)-.23*(1.-abs(cos(a))));
+        float peel=step(.5,removed);
+        if(fx.w>0.)scorch=max(.23,scorch);
+        scorch*=1.-peel;
+        float split=sin(28.*a+5.*sin(t*16.+fx.z)+g*3.);
+        n=normalize(n+vec3(.085*cos(g*31.),.06*sin(90.*t+g),.12*split)*smoothstep(.2,.82,h));
+        c=mix(c,vec3(.86,.119,.024),smoothstep(.38,1.04,h));
+        c=mix(c,vec3(.052,.026,.037)+vec3(.058,.024,.016)*g,scorch);
+        c=mix(c,vec3(.94,.24,.055)*(.85+.16*f+.052*split),peel);
+        if(fx.w>1.5 && fx.w!=3. && peel<.5)c=mix(c,vec3(1.,.72,.09),.55);
+        if(removed<-.5)c+=vec3(.3,.18,.04);
+        float wrinkle=sin(121.*t+15.*a+9.*f+4.*sin(18.*a+15.*t));
+        float cooked=smoothstep(.38,.93,h);
+        n=normalize(n+vec3(.15*wrinkle,.09*sin(8.*g),.11*cos(16.*f))*cooked);
+        c*=.84+.16*g+.067*wrinkle*cooked;
+        c*=.81+.21*smoothstep(-.4,.4,n.y);
+        float sheen=bell(n.x+.34,.24)*bell(n.z-.38,.34);
+        c+=vec3(.31,.18,.13)*sheen*(.34+.65*f);
+        shine=.87-.29*peel-.26*scorch;
+        if(fx.w>0.){
+            float slit=length(vec2((t-.29)/.243,sin(a*.5)/.37));
+            if(slit<1.){
+                c=vec3(.54,.075,.025)*(.8+.41*g)+vec3(.40,.18,.05)*bell(slit-.93,.092);
+                if(fx.w<3. && t<.46)c+=vec3(.44,.24,.093)*bell(abs(sin(a))-.35+.4*t,.072);
+                shine=.12;
+            }
+        }
+    }else if(m==4){
+        c*=.56+.21*speck+.36*noise(b*.07)+.15*noise(b*.24);
+        if(dot(q.xz,q.xz)>35000.)c+=.051*sin(length(q.xz)*3.);
+        shine=.035;
+    }else if(m==5 || m==6){
+        vec4 field=texture(texture0,uv);
+        vec2 st=m==5?uv*32.+(field.ba-.5)*1.6:(P.xz+P.yy*vec2(.56,1.1))*.132;
+        if(m==6 && abs(n.y)<.68)st=vec2(P.x+P.z*.21,P.y)*.135;
+        float pulp=noise(st)+.6*noise(st*2.5)+.2*noise(st*6.);
+        c=mix(vec3(.36,.028,.012),vec3(.99,.23,.038),pulp*.77);
+        c+=vec3(.35,.25,.07)*smoothstep(.82,.93,noise(st*1.7));
+        if(m==5){
+            float oil=smoothstep(.27,.96,field.r);
+            c=mix(c,vec3(1.,.71,.105),oil*.85);
+            vec2 g=vec2(dFdx(field.g),dFdy(field.g));
+            n=normalize(n+vec3(-g.x*5.,0.,-g.y*5.));
+            c*=1.-fx.y*.51;
+            vec2 w=fract(st*.58)-.5;
+            float bubble=max(0.,sin(view.z*3.+hash(floor(st*.58))*32.))*.19*fx.z;
+            if(length(w)<bubble)c*=.68+.72*abs(w.x)/bubble;
+        }
+        if(hash(floor(st*1.8))<.003*fx.w)c*=.16;
+        n=normalize(n+vec3(.12*sin(pulp*10.),0.,.16*cos(pulp*12.)));
+        shine=.23;
+    }else if(m==7){
+        c=texture(texture0,uv).rgb;
+        shine=.035;
+    }else if(m==8){
+        c*=texture(texture0,uv).rgb;
+    }else if(m==10){
+        float fres=pow(1.-abs(dot(n,eye)),3.);
+        float spec=bell(dot(n,normalize(vec3(-.76,.1,.64)))-1.,.035);
+        c=vec3(.93,.98,.92);
+        alpha=.078+.56*fres+.44*spec+.41*bell(n.x+.62,.031)+.31*bell(n.x-.8,.052);
+        shine=.7;
+    }else if(m==11){
+        c=vec3(.12,.049,.026);
+        alpha=(1.-smoothstep(.24,1.,length(q.xz)))*fx.x;
+        shine=0.;
+    }else if(m==12){
+        c*=.86+.25*speck;
+        if(noise(b*.29)>.8)c*=.54;
+    }else if(m==13){
+        c=texture(texture0,uv).rgb;
+        finalColor=vec4(c,1.);return;
+    }else if(m==14){
+        c*=.84+.16*noise(b*.02);
+        c+=.17*bell(dot(n,eye)-.49,.18);
+        c+=.16*bell(n.x+.55,.09);shine=.42;
+    }
+    if(m==21){
+        float flame=noise(uv*vec2(8.,3.)+vec2(0.,view.z*4.));
+        finalColor=vec4((vec3(1.,.26,.012)+flame*vec3(.16,.54,.04))*(.21+fx.x*(.4+flame)),1.);
+        return;
+    }else if(m==22){
+        float grain=noise(vec2(uv.x*37.,uv.y*3.))+noise(q.xy*1.6);
+        c*=.53+.46*grain;
+        n=normalize(n+vec3(.26*grain-.23,0.,0.));
+    }else if(m==23){
+        c*=.89+.15*sin(length(q.xy+vec2(0.,17.))*1.67)+.1*speck;
+    }else if(m==24){
+        if(length(q.xz)>89. && q.y>-76. && q.y<-7.)c=floral(c,q);
+        c*=.89+.085*speck+.05*noise(b*.09);
+        shine=.47;
+    }
+    float light=max(0.,dot(n,key));
+    float spec=pow(max(0.,dot(n,normalize(eye+key))),52.);
+    float rim=pow(1.-max(0.,dot(n,eye)),3.);
+    vec3 color=c*(.60+.56*light+.11*n.y)+shine*(spec+.43*rim);
+    color+=vec3(.14,.07,.012)*max(0.,dot(n,vec3(.6,.4,-.7)));
+    if(m==7)color=mix(color,c,.48);
+    if(m==11)color=c;
+    if(view.w>=0. && m!=7 && m!=8 && m!=10 && m!=11){
+        vec3 point=P*.0027+vec3(0.,.6588,-1.65);
+        color=c*daylight(point,n,key)+shine*(spec*.81+.29*rim);
+    }
+    finalColor=vec4(color,alpha);
+}

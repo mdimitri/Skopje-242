@@ -38,69 +38,99 @@ class Stove(unittest.TestCase):
     def test_sides(self):
         for hz in (30,60,144):
             b = batch.Batch(10)
-            for i in range(16*hz):
-                if i==8*hz:
-                    b.side[0] = 1
+            p = b.peppers[0]
+            for i in range(110*hz):
+                if i == 55*hz:
+                    self.assertFalse(b.take(0))
+                    p.side = 1
                 b.roast(1/hz,2)
-            self.assertAlmostEqual(b.heat[0][0],8*b.rates[0])
-            self.assertAlmostEqual(b.heat[0][1],8*b.rates[0])
-            self.assertFalse(b.take(1))
+            for heat in p.heat:
+                self.assertAlmostEqual(heat,55*b.rates[0])
             self.assertTrue(b.take(0))
-            before = list(b.heat[0])
+            before = list(p.heat)
             b.roast(10,2)
-            self.assertEqual(before,b.heat[0])
-            self.assertEqual(b.heat[2],[0,0])
+            self.assertEqual(before,p.heat)
+            self.assertEqual(b.peppers[2].heat,[0,0])
+            b.peppers[1].heat = [.7999,.9]
+            self.assertFalse(b.take(1))
+            b.peppers[1].heat[0] = .8
+            self.assertTrue(b.take(1))
+
+    def test_orbit(self):
+        from sandboxes.activities.ajvar import table
+        for pitch in (-40,0,45):
+            for yaw in (-50,0,50):
+                view = table.Orbit()
+                view.move(pitch,yaw)
+                b = batch.Batch(3)
+                for i,(x,z,_) in enumerate(table.ROAST):
+                    cursor = view.screen(x,z)
+                    self.assertEqual(table.pepper_pick(b,*view.plane(*cursor)),i)
 
     def test_peel(self):
-        b = batch.Batch(1)
-        for side in range(2):
-            b.face = side
-            for strip in range(12):
-                if strip != 3:
-                    b.peel(strip)
-        self.assertLess(b.clean,.9)
-        self.assertFalse(b.advance_pepper())
-        b.peel(3)
-        self.assertGreaterEqual(b.clean,.9)
-        b.advance_pepper()
-        self.assertEqual(b.pepper,0)
-        b.seeds = 0
-        b.advance_pepper()
-        self.assertEqual((b.pepper,b.face,b.seeds),(1,0,7))
-        b.sweep(50,True)
-        self.assertEqual(b.turns,0)
-        b.fed = 1
-        b.sweep(math.tau,True)
-        self.assertEqual(b.turns,1)
+        from sandboxes.activities.ajvar import table
+        for seed in range(12):
+            b = batch.Batch.fixture(seed,1)
+            for p in b.peppers:
+                p.angle = math.pi
+                self.assertTrue(all(k=='patch' for k,*_ in table.peel_targets(p)))
+                p.angle = 0
+                for _ in range(2):
+                    for k,i,x,y in list(table.peel_targets(p)):
+                        hit = table.pick_piece(p,x,y)
+                        if hit:
+                            kind,j = hit[:2]
+                            if kind=='patch':
+                                p.removed.add(j)
+                            elif kind=='core':
+                                p.core=True
+                            else:
+                                p.picked.add(j)
+                    p.angle += math.pi
+                self.assertTrue(p.ready)
+                self.assertEqual(b.advance_pepper(),p is b.peppers[-1])
+            b.sweep(50)
+            self.assertEqual(b.turns,0)
+            b.fed = 1
+            b.sweep(math.tau)
+            self.assertEqual(b.turns,1)
 
     def test_heat(self):
-        b = batch.Batch(10)
-        b.oil, b.temp = .78, 70.
-        for _ in range(60):
-            b.sweep(.2,False)
-            b.cook(.05)
-        self.assertGreater(b.cooked,0)
-        for hz in (30,144):
-            b = batch.Batch(1)
-            for i in range(hz*45):
+        for hz in (20,60):
+            b = batch.Batch(10)
+            b.pot.add(-.45,0,.45)
+            self.assertGreater(b.pot.oil[28,14],b.pot.oil[28,40])
+            for i in range(90*hz):
                 if b.temp<62 and b.fuel<=.1:
-                    b.fuel += 4.5
-                b.sweep(3/hz,False)
-                b.cook(1/hz,b.oil<.45)
-                if i==0:
-                    self.assertLess(b.temp,44)
+                    b.fuel += 13.5
+                t = 3*i/hz
+                b.cook(1/hz,(.72*math.cos(t),.72*math.sin(t)))
                 if b.cooked==1:
                     break
+            self.assertGreater(i,42*hz)
             self.assertEqual((b.cooked,b.ruined),(1,""))
-        for oil in (True,False):
+            self.assertGreaterEqual(b.pot.uniformity,.78)
+        for oil in ((0.,0.),None):
             b = batch.Batch(1)
             b.fuel = 30
-            for _ in range(180):
-                b.cook(.05,oil)
+            for _ in range(650):
+                b.cook(.05,None,oil)
             self.assertTrue(b.ruined)
             before = vars(b).copy()
             b.cook(.5)
             self.assertEqual(vars(b),before)
+
+    def test_ladle(self):
+        for duration in (.12,1.8):
+            b = batch.Batch.fixture(5,4)
+            for i in range(240):
+                f = max(0.,min(1.,(i/60-1)/duration))
+                b.transfer(1/60,(232+386*f,204+39*f),i<184,i/60)
+            self.assertAlmostEqual(b.fill+b.spill+b.pot.liquid+b.ladle,1.65)
+            if duration<1:
+                self.assertGreater(b.spill,.03)
+            else:
+                self.assertAlmostEqual(b.fill,.29)
 
     def test_slot(self):
         self.assertEqual(shelf.snapshot(None),{})
@@ -121,7 +151,7 @@ class Stove(unittest.TestCase):
         import hashlib
         from sandboxes.activities.ajvar.art import label
         self.assertEqual(len({hashlib.sha1(label("Ѓорѓи","Ќе печеме",i,0).tobytes()).digest()
-                              for i in range(200)}),200)
+                              for i in range(208)}),208)
 
 
 if __name__=="__main__":

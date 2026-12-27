@@ -27,7 +27,7 @@ Current status means evidence recorded here, not a claim that no related game co
 | F07 | Regression baseline | QA | Wash, mowing, equipment, field gear and quests passed. Sustained performance comparison remains open. |
 | A01a | Pepper | QA | Independent sides, lifting and removal checked at 30, 60 and 144 simulated Hz. |
 | A01b | Batch | QA | Two-sided area estimate, seeds, grinder travel, delayed heat, recoverable oil excess and permanent spoilage. |
-| A01c | Jar | QA | 200 distinct label renders and 2400 × 1500 export. Slot reload works without its PNG. |
+| A01c | Jar | QA | 208 distinct label renders and 2400 × 1500 export. Slot reload works without its PNG. |
 | A01d | City | Integration | Tested Biser entry and return on the city map. Revisit and review the other placements in person. |
 
 ## How to update this file
@@ -42,7 +42,7 @@ Current status means evidence recorded here, not a claim that no related game co
 
 | Key | Owner or chat | Start revision | Scope and dependencies | Next check or blocker |
 |---|---|---|---|---|
-| A01 | Codex | b7d5e79e | F01–F07 and A01a–d | Review at normal speed with a new player. Tune difficulty, check audio and profile a longer run. |
+| A02 | Codex | 03706e8e | F01–F07 and A01a–d | Review at normal speed with a new player. Tune difficulty, check audio and profile a longer run. |
 
 ## Activity register
 
@@ -215,6 +215,15 @@ Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a 
 - **Evidence** — commands, pass or fail, captures, hardware, route, timings and tests deferred.
 - **Recovery** — reversible steps, compatibility risks, fallback, recovery commit and observed retest.
 - **Handoff** — next action, owner, blockers, release status and links to superseding records.
+
+### A02 • 2026-12-27 • Ajvar kitchen revision
+
+Started from 03706e8e. Find the integrated revision with `git log -1 --diff-filter=A -- sandboxes/activities/ajvar/yard.py`. Earlier A01 measurements describe the first version. This pass keeps the menu, city entry, site memory and old four-field labels.
+
+- Added a live local 3D courtyard using baked Biser building geometry, two children passing a ball, walkers and foliage. W/S tilt and A/D orbit the shared perspective camera. Pepper picking and smoke follow the same projection. Every site uses this same view and a substitute block layout is available before the city is built. No world tick, network actor or new Ultra input. The first neighbourhood concept guided the lighting. The actual visuals are stylized.
+- Verified on Windows with the game Python and RTX 4070 Laptop. `tools/test_ajvar.py --render` passed eight rules tests and a hidden GL run from title through seal, spread, bite and gift. Seed 4 uses UI gestures plus deterministic simulation steps for long waits and ladle travel. Seed 10 exposed dry boundary cells diluting the oil forever. Normalizing the kernel now finishes at both 20 and 60 Hz. The tests cover the 80% gate per side, 90% peel, door sequence, 42 seconds of successful stirring, slow and fast transfer and 208 distinct prints.
+- `tools/test_sessions.py` passed 13 tests, `tools/test_equipment.py --render` and `tools/check_text.py` passed. Direct QC smoke launched seed 242. Local captures at `tmp/sbox0.png` through `tmp/sbox6.png` use staged interaction states. Keep them out of source control.
+- Next check at normal speed with a player. Assess picking small seeds, hand reach, the fire and voice mix, ladle difficulty, frame pacing and the stylized courtyard against the reference. No new full-city site sweep or packaged executable test in A02.
 
 ## Recovery procedure
 

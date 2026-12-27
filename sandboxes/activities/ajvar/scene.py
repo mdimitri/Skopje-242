@@ -4,8 +4,8 @@ import pyray as rl
 import font
 
 from sandboxes.runtime.manager import box, text, INK, MILK, GOLD, PAPER, RED, GREEN
-from .batch import Batch, COUNT, STAGES, STRIPS
-from . import art, shelf
+from .batch import Batch, COUNT, STAGES, TARGET
+from . import art, shelf, table
 from .sounds import Sounds
 
 X, Y = 40, 119
@@ -43,7 +43,7 @@ class Scene:
     def __init__(self, sim, data, site, seed):
         self.sim, self.data, self.site = sim, data, site
         self.qc = sim is None
-        self.kitchen = art.Kitchen()
+        self.kitchen = table.Table(getattr(sim,"lik",1),getattr(getattr(sim,"w",None),"path",None))
         self.sounds = Sounds()
         self.time = self.rotation = 0.
         self.confirm = self.debug = self.guide = False
@@ -58,27 +58,44 @@ class Scene:
     def restart(self, seed, stage):
         self.stage = stage
         self.batch = Batch.fixture(seed,stage)
-        self.design = ["Домашен ајвар", "Од нашето маало", (seed*7)%200, 0]
-        self.roll = [0.]*COUNT
+        self.orbit = table.Orbit()
+        self.design = ["Домашен ајвар", "Од нашето маало", (seed*7)%(16*len(art.THEMES)), 0, 0]
+        self.tip = (.15,.45)
+        self.oilspot = (-.43,-.37)
+        self.tap = self.wood = self.kick = self.bite = -1.
+        self.door = self.swing = 0
+        self.spin = 0.
+        self.hot = -1
+        self.drop = self.hover = None
+        self.eating = self.held = self.oiling = self.album = False
+        self.scraps = []
+        self.spread = set()
+        self.guest = 0.
+        self.quip = 0
         self.focus = self.lift = -1
         self.last = self.drag = None
-        self.rotation = self.elapsed = self.flip = 0.
+        self.rotation = self.elapsed = 0.
         self.confirm = self.guide = False
         self.say("Баба","Не ги оставај на една страна. Јас те гледам!")
         self.started = stage > 0
         if stage:
-            self.say("Проба","Почни од оваа фаза. F7 менува тура, F8 ги покажува мерењата.")
+            self.say("Баба","Ајде, покажи што знаеш!")
 
     def close(self):
+        if hasattr(self,"album_tex"):
+            rl.unload_texture(self.album_tex)
         self.sounds.close()
         self.kitchen.close()
 
     def say(self, who, msg):
         self.who, self.msg = who, msg
+        self.spoken = self.time
 
     def go(self, stage, msg):
         self.sounds.play("jar" if stage==6 else "turn")
         self.stage = stage
+        self.guide = self.eating = False
+        self.bite = -1.
         self.last = self.drag = None
         self.focus = -1
         self.elapsed = 0.
@@ -108,7 +125,12 @@ class Scene:
         self.camera = u.camera
         self.time += dt
         if key(rl.KEY_ESCAPE):
-            if self.focus >= 0:
+            if self.album:
+                self.album=False
+            elif self.eating:
+                if self.bite<0:
+                    self.eating=False
+            elif self.focus >= 0:
                 self.focus = -1
             elif self.stage==6 or not self.started or self.batch.ruined:
                 return False
@@ -131,6 +153,7 @@ class Scene:
             else:
                 self.speed = 1.
         if self.confirm:
+            self.sounds.update(False,None)
             text("Да ја оставиш турата?",640,245,48,PAPER,"cond",0,True)
             text("Незавршениот ајвар ќе се изгуби. Теглите во оставата остануваат.",640,322,21,PAPER,False,0,True)
             if u.button(379,408,245,54,"Продолжи") or key(rl.KEY_N):
@@ -150,17 +173,41 @@ class Scene:
         line((880,123),(1230,123),7,GOLD)
         text(STAGES[step],895,144,36,RED,"cond")
         b = self.batch
-        if step >= 5 and u.down and u.hit(X,Y,800,500):
+        if not (self.eating or self.album) and step >= 5 and u.down and u.hit(X,Y,800,500):
             self.rotation += rl.get_mouse_delta().x/(u.scale*165)
         if self.focus < 0 and step >= 5:
             self.rotation += 2*dt*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
-        self.flip = max(0., self.flip-12*dt)
-        self.kitchen.draw(self,(X,Y,800,500))
+        self.cursor = table.local(step,max(5,min(795,u.x-X)),max(5,min(495,u.y-Y)))
+        if self.time-self.spoken > 13 and not self.album:
+            quips = [
+                ("Мали","Првото лепче е мое! Јас го чував лебот."),
+                ("Студент","Само една тегла за во Гоце. За цел семестар!"),
+                ("Тетка","Затвори прозор, кај мене се сушат чаршафи!"),
+                ("Баба","Не е ова петка за до Рекорд. Полека!"),
+                ("Мали","А може и едно за другар ми од маало?"),
+                ("Студент","Ќе ти ја вратам теглата. Имам уште две од лани!")]
+            self.say(*quips[self.quip%len(quips)])
+            self.quip += 1
+        age=self.time-self.spoken
+        self.guest=max(0.,min(1.,age*5,(3.7-age)*5)) if not self.album else 0.
+        if self.started and u.hit(X,Y,800,500):
+            edge=u.x-X if self.who in ("Баба","Студент") else X+800-u.x
+            self.guest*=max(0.,min(1.,(edge-140)/54))
+        flame=self.started and ((step==0 and not all(p.off for p in b.peppers)) or (step==3 and b.fuel>0))
+        self.sounds.update(flame and not b.ruined and dt>0, (self.who,self.msg) if age<3.7 and dt>0 and not self.album else None)
+        if step==0:
+            self.orbit.move(dt*26*(rl.is_key_down(rl.KEY_W)-rl.is_key_down(rl.KEY_S)),
+                            dt*36*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A)))
+            if key(rl.KEY_R):
+                self.orbit=table.Orbit()
+        self.kitchen.draw_frame(self)
+        if self.guest and not (self.started and u.hit(X,Y,800,121)):
+            self.bubble()
         if b.ruined:
             box(137,292,606,156,DARK)
             text(b.ruined,440,312,34,GOLD,True,570,True)
             text("Оваа тура не се поправа.",440,378,23,MILK,False,0,True)
-            paragraph("Следниот пат мешај почесто и проверувај ја густината пред секое долевање.",212)
+            paragraph("Пренесувај полека и пушти над теглата." if step==4 else "Мешај почесто и проверувај ја густината пред секое долевање.",212)
             if u.button(895,523,318,60,"Нова тура",RED):
                 self.restart(b.seed+1,0)
         else:
@@ -180,322 +227,349 @@ class Scene:
                  55,127,17,GOLD,True,765)
         return True
 
+    def bubble(self):
+        left=self.who in ("Баба","Студент")
+        x=53 if left else 500
+        y=int(151-12*self.guest)
+        box(x+3,y+5,328,93,DARK)
+        box(x,y,328,93,PAPER)
+        a=x+50 if left else x+278
+        rl.draw_triangle((a-17,y+88),(a,y+110),(a+15,y+88),PAPER)
+        box(x+10,y-14,135,32,RED)
+        text(self.who.upper(),x+19,y-10,19,MILK,True)
+        rows=font.wrap(self.msg,18,299,True)
+        for j,row in enumerate(rows[:3]):
+            text(row,x+14,y+20+j*22,18,INK,True,300)
+
     def roast(self,u,dt):
-        b = self.batch
+        b=self.batch
+        text("W/S  Наклон    A/D  Врти    R  Врати",895,305,16,INK,True,321)
         if not self.started:
-            paragraph("Пет пиперки, пет жешки места. Лев клик за вртење, десен за проверка. Кога двете страни се во зелено, со Space тргни ја пиперката.",206)
-            text("Без наплата   /   5 пиперки",895,352,19,GREEN,True)
-            if u.button(895,421,318,57,"Запали го шпоретот",RED) or key(rl.KEY_ENTER):
-                self.started = True
-                self.elapsed = 0.
+            paragraph("Испечи пет пиперки до 80% од двете страни. Ѕирни одоздола пред да ги тргнеш.",206)
+            text("5 пиперки   /   Без наплата",895,352,19,GREEN,True)
+            if u.button(895,421,318,57,"Запали го ќумбето",RED) or key(rl.KEY_ENTER):
+                self.started=True
+                self.elapsed=0.
             if u.button(895,500,318,57,f"Остава   ({len(self.data.get('jars',[]))})"):
                 self.show_jar(-1)
             return
-        paragraph("Лев клик за вртење, десен за проверка. Со тркалцето или Space тргни ја готовата пиперка. Држи H за мерачот.",200)
-        i = int((u.x-X-25)//150) if Y+38<u.y<Y+451 else -1
-        if not 0<=i<COUNT or b.off[i]:
-            i = -1
-        self.lift = i if rl.is_mouse_button_down(1) else -1
+        paragraph("Клик за вртење. Држи десен клик за проверка. Space ја трга кога двете страни се над 80%.",199)
+        i=table.pepper_pick(b,*self.orbit.plane(*self.cursor))
+        if rl.is_mouse_button_down(1) and self.lift>=0:
+            i=self.lift
+        self.hot=i
+        self.lift=i if rl.is_mouse_button_down(1) else -1
         b.roast(dt,self.lift)
-        if self.elapsed-dt < 6 <= self.elapsed and not any(b.off):
-            self.say("Тетка","Уште малку чад! Да замириса до седми кат.")
-        if not all(b.off):
-            self.sounds.play("fire")
         if i>=0:
-            if u.click:
-                self.sounds.play("turn",.85+i*.07)
-                b.side[i] ^= 1
-                self.roll[i] = math.pi
-                if b.heat[i][1-b.side[i]] > 1.22:
+            p=b.peppers[i]
+            if u.click and self.lift<0 and not p.turn:
+                p.side ^= 1
+                p.turn=math.pi
+                self.sounds.play("turn",.75+i*.045)
+                if p.heat[1-p.side]>1.20:
                     self.say("Тетка","Малку чад реков, не цел Аеродром да го зачадиш!")
             if key(rl.KEY_SPACE) or rl.get_mouse_wheel_move():
-                if not b.take(i):
-                    self.say("Баба","Жива е внатре! Провери ги двете страни.")
+                if b.take(i):
+                    self.lift=-1
+                    self.say("Баба","Така! Една по една, да не ни изгорат.")
                 else:
-                    self.say("Тетка","На страна со неа, да не ни изгори.")
-            if rl.is_key_down(rl.KEY_H) or self.lift==i:
-                bar(361,"На плотната",b.heat[i][b.side[i]]/1.6,.5,.65)
-                bar(428,"Одозгора",b.heat[i][1-b.side[i]]/1.6,.5,.65)
+                    self.say("Баба","Уште е жива. Ѕирни и одоздола!")
+            bar(338,"Одозгора",p.heat[1-p.side],TARGET,1.)
+            if self.lift==i or rl.is_key_down(rl.KEY_H):
+                bar(404,"На плотната",p.heat[p.side],TARGET,1.)
             else:
-                text("Десен клик за проверка",895,381,21,RED,True)
-            # Hinged tongs close around the pepper as the player lifts it.
-            mx,my = u.x,min(u.y,Y+353)
-            gap = 17 if self.lift==i else 31
-            for sign in (-1,1):
-                a = (mx+sign*gap,my)
-                end = (mx+28,my+99)
-                line(a,end,10,IRON)
-                line((a[0]-2,my),end,3,MILK)
-                disc(*a,8,CREAM)
-            line(end,(mx+43,my+136),16,WOOD)
-            disc(*end,6,GOLD)
+                text("Десен клик   /   Провери",895,406,19,RED,True)
         else:
-            text("Покажи кон пиперка",895,381,21,RED,True)
-        for j in range(COUNT):
-            cx = X+100+150*j
-            self.roll[j] = math.pi if self.lift==j else max(0.,self.roll[j]-dt*13)
-            if not b.off[j]:
-                hot = b.heat[j][b.side[j]]
-                for k in range(min(9,int(hot*9))):
-                    life = (self.time*.56+k*.123+j*.21)%1
-                    disc(cx+21*math.sin(5*life+j)+life*58, Y+188-life*183,
-                         5+22*life,(250,235,214,int((1-life)*min(85,hot*55))))
-            box(cx-49,566,98,36,GREEN if b.off[j] else GOLD if i==j else INK)
-            text("Готова" if b.off[j] else str(j+1),cx,574,17,INK if i==j else PAPER,True,0,True)
-        if u.button(895,519,318,58,f"Излупи   {sum(b.off)} / 5",GREEN,all(b.off)):
-            self.go(1,"Семките извади ги. Не ми прави ајвар со крцки!")
+            text("Покажи кон пиперка",895,377,20,RED,True)
+        for j,p in enumerate(b.peppers):
+            x,y,_=table.ROAST[j]
+            if p.off:
+                continue
+            x,y=self.orbit.screen(x,y)
+            hot=p.heat[p.side]
+            for k in range(min(7,int(8*hot))):
+                f=(self.time*.45+k*.172+j*.1)%1
+                disc(X+x+17*math.sin(5*f+j)+f*44,Y+y-104*f,4+19*f,
+                     (251,235,226,int((1-f)*min(93,hot*46))))
+        text("Зелено од 80%    /    H за помош",895,471,16,GREEN,True)
+        n=sum(p.off for p in b.peppers)
+        if u.button(895,521,318,55,f"Излупи   {n} / 5",GREEN,n==COUNT):
+            self.go(1,"Држи ја за рачката. Лушпите на едно место!")
 
     def peel(self,u,dt):
-        b = self.batch
-        paragraph("Влечи преку лушпата. Со десен клик сврти ја. Извади ги семките со клик. Држи H за пропуштени места.",200)
-        self.guide = rl.is_key_down(rl.KEY_H)
-        if rl.is_mouse_button_pressed(1) or u.button(895,446,318,48,"Сврти   /   страна "+str(b.face+1),INK):
-            b.face ^= 1
-            self.flip = math.pi
-            self.sounds.play("turn",1.3)
-            self.drag = None
-        bar(365,"Излупено",b.clean,.9,1.)
-        text(f"Пиперка {b.pepper+1} од 5",895,321,21,GREEN,True)
-        if u.down and u.hit(295,168,287,408):
-            if self.drag is not None and math.dist(self.drag,(u.x,u.y))>3:
-                for k in range(STRIPS):
-                    top = 168+k*408/STRIPS
-                    if min(self.drag[1],u.y)<top+34 and max(self.drag[1],u.y)>=top:
-                        b.peel(k)
-            self.drag = (u.x,u.y)
-            for finger in range(4):
-                tip = (u.x+finger*14,u.y+finger*8)
-                line(tip,(tip[0]+34,tip[1]+60),18,(220,144,95,255))
-                disc(*tip,10,(239,172,119,255))
-                disc(tip[0]+1,tip[1]+1,6,(255,204,165,255))
-            rl.draw_ellipse(int(u.x+56),int(u.y+78),42,39,(220,144,95,255))
-            for k in range(round(10*b.clean)):
-                disc(u.x+10*math.cos(k*2),u.y+9*math.sin(k*2),3,DARK)
-        else:
-            self.drag = None
-        for k in range(3):
-            if b.seeds & (1<<k):
-                x,y = 384+57*k, 261+36*(k%2)
-                disc(x,y,15,WOOD)
-                disc(x,y-2,13,GOLD)
-                disc(x-2,y-4,9,PAPER)
-                if u.click and math.hypot(u.x-x,u.y-y)<21:
-                    b.seeds ^= 1<<k
-        for k in range(round(b.clean*18)):
-            line((177+9*math.sin(k),245+11*k),(233+18*math.cos(k),251+11*k),7,RED if k%3 else DARK)
-        ready = not b.seeds and b.clean>=.9
-        if b.clean>=.9 and b.seeds:
-            self.say("Баба","Уште семките! Кликни на жолтите зрна.")
-        elif b.clean>=.45 and b.clean<.9 and not b.face:
-            self.say("Тетка","Ѕирни и од другата страна. Држи H за лушпите.")
-        if u.button(895,521,318,55,"Во мелница" if b.pepper==4 else "Следна пиперка",GREEN,ready):
-            self.flip = 0.
-            self.say("Тетка","Чисти прсти? Е, сега пробај да го кренеш телефонот!")
+        b=self.batch
+        p=b.peppers[b.pepper]
+        paragraph("A и D ја вртат пиперката. Кликни на лушпа, семка или срцевина. Држи H за да ги видиш преостанатите парчиња.",200)
+        self.guide=rl.is_key_down(rl.KEY_H)
+        p.rotation += dt*3.1*(rl.is_key_down(rl.KEY_D)-rl.is_key_down(rl.KEY_A))
+        if rl.is_mouse_button_pressed(1) or u.button(895,447,318,48,"Сврти за половина круг",INK):
+            p.rotation += math.pi
+        p.angle += (p.rotation-p.angle)*min(1.,dt*14)
+        self.hover=table.pick_piece(p,*self.cursor)
+        if self.hover and u.hit(X,Y,800,500):
+            kind,i,x,y=self.hover
+            sx,sy=table.screen(1,x,y)
+            rl.draw_circle_lines(int(X+sx),int(Y+sy),14 if kind=='seed' else 24,GOLD)
+            if u.click:
+                self.tap=self.time
+                self.scraps.append((kind,i,x,y,self.time))
+                if kind=='seed':
+                    p.picked.add(i)
+                elif kind=='core':
+                    p.core=True
+                else:
+                    p.removed.add(i)
+                self.sounds.play('pop',.76+.06*(i%9))
+        if self.scraps:
+            _,_,x,y,t=self.scraps[-1]
+            x,y=table.screen(1,x,y)
+            f=(self.time-t)*3
+            if f<1:
+                for j in range(7):
+                    disc(X+x+42*f*math.cos(j*.898),Y+y+42*f*math.sin(j*.898),4*(1-f),GOLD)
+        text(f"Пиперка {b.pepper+1}/5    Семки {len(p.picked)}/{len(p.seeds)}",895,316,19,GREEN,True)
+        bar(355,"Излупено",p.clean,.9,1.)
+        text("Срцевината е извадена" if p.core else "Извади ја срцевината",895,412,17,GREEN if p.core else RED,True)
+        if u.button(895,521,318,55,"Во мелница" if b.pepper==4 else "Следна пиперка",GREEN,p.ready):
             if b.advance_pepper():
                 self.go(2,"Врти рамномерно. И мене да ми оставиш малку!")
-
-    def circle(self,u,cx,cy,inner,outer,grind):
-        x,y = u.x-cx,u.y-cy
-        if not u.down or not inner<math.hypot(x,y)<outer:
-            self.last = None
-            return
-        a = math.atan2(y,x)
-        if self.last is not None:
-            delta = math.remainder(a-self.last,math.tau)
-            if abs(delta)<1.4:
-                self.batch.sweep(delta,grind)
-        self.last = a
-        self.batch.angle = a
+            else:
+                self.say("Мали" if b.pepper%2 else "Тетка","Оваа е крива како Јужен булевар!" if b.pepper%2 else "Не ги оставај семките за мене!")
 
     def grind(self,u,dt):
-        b = self.batch
-        paragraph("Повлечи ги пиперките од штицата во инката. Заврти ја рачката по еден цел круг за секоја пиперка.",203)
-        box(91,162,165,406,CREAM)
-        for i in range(b.fed,COUNT):
-            y = 206+78*i
-            line((127,y-9),(212,y+12),35,RED)
-            disc(128,y-9,19,RED)
-            line((129,y-17),(201,y),6,(235,83,27,255))
-            if u.click and u.hit(96,y-35,151,72):
-                self.drag = i
-        box(334,300,362,105,IRON)
-        for i in range(26):
-            v = int(74+115*math.exp(-((i-7)/4)**2)-36*math.exp(-((i-21)/5)**2))
-            rl.draw_rectangle(347,300+4*i,340,4,(v,v+6,v+5,255))
-        for x in (458,474,626,642):
-            line((x,297),(x,410),10,DARK)
-            line((x-2,297),(x-2,410),4,CREAM)
-        box(364,398,41,131,IRON)
-        box(330,516,126,27,DARK)
-        for a,w,c in [(407,93,IRON),(404,76,PAPER),(402,70,IRON)]:
-            disc(a,356,w,c)
-        for k in range(16):
-            disc(402+53*math.cos(k*.393),356+53*math.sin(k*.393),6,DARK)
-        rl.draw_triangle((317,190),(374,296),(458,296),IRON)
-        rl.draw_triangle((317,190),(458,296),(501,190),IRON)
-        for k in range(36):
-            dx = k*1.52
-            v = int(121+49*math.sin(k*.12))
-            line((317+dx,190),(374+dx*.44,296),2,(v,v+4,v+3,255))
-        rl.draw_ellipse(409,190,101,26,MILK)
-        rl.draw_ellipse(409,190,91,20,RED if b.fed>b.turns else DARK)
-        rl.draw_ellipse(490,535,114,42,CREAM)
-        for j in range(int(b.turns*25)):
-            disc(490+math.cos(j*2.4)*math.sqrt(j)*8,537+math.sin(j*2.4)*math.sqrt(j)*2-j*.18,9,RED if j%3 else (207,58,14,255))
-        if self.last is not None and b.turns<b.fed:
-            for j in range(8):
-                f = (self.time*2+j/8)%1
-                disc(402+35*math.sin(j*6.8)+60*f,397+113*f,6,RED if j%2 else (225,85,35,255))
+        b=self.batch
+        x,y=self.cursor
+        paragraph("Повлечи пиперка во инката. Фати ја дрвената рачка и врти во круг. По еден цел круг за секоја пиперка.",200)
+        self.spin=max(0.,self.spin-dt)
+        if u.click:
+            for i,(px,py) in enumerate(table.FEED):
+                if not b.peppers[i].fed and abs(x-px)<95 and abs(y-py)<17:
+                    self.drag=i
         if self.drag is not None:
-            if u.down:
-                line((u.x-35,u.y),(u.x+35,u.y+22),30,RED)
-            else:
-                if u.hit(304,142,210,120):
-                    b.fed += 1
-                self.drag = None
-        elif b.fed>b.turns:
-            before = int(b.turns*4)
-            self.circle(u,660,350,48,175,True)
-            if int(b.turns*4)!=before:
-                self.sounds.play("grind",.85+.08*b.fed)
-        x,y = 660+121*math.cos(b.angle),350+121*math.sin(b.angle)
-        rl.draw_circle_lines(660,350,121,GOLD)
-        line((660,350),(x,y),22,CREAM)
-        disc(660,350,24,IRON)
-        disc(x,y,28,DARK)
-        disc(x,y,22,GOLD)
+            if not u.down:
+                if math.dist((x,y),table.MOUTH)<96:
+                    b.peppers[self.drag].fed=True
+                    b.fed+=1
+                    self.drop=(self.drag,self.time)
+                    self.sounds.play('pop',.67)
+                self.drag=None
+        elif b.fed>b.turns and u.down:
+            dx,dy=x-table.CRANK[0],y-table.CRANK[1]
+            a=math.atan2(dy,dx)
+            if 49<math.hypot(dx,dy)<167:
+                delta=math.remainder(a-b.angle,math.tau)
+                if self.last is not None and abs(delta)<1.4:
+                    before=int(b.turns*4)
+                    b.sweep(delta)
+                    self.spin=.18
+                    if int(b.turns*4)!=before:
+                        self.sounds.play('grind',.91+.045*b.fed)
+                self.last=b.angle=a
+        else:
+            self.last=None
         text(f"Во инка   {b.fed} / 5",895,339,21,GREEN,True)
         bar(402,"Сомелено",b.turns/5,.98,1)
         if u.button(895,523,318,57,"Стави во тенџере",GREEN,b.turns>=5):
             self.go(3,"Стави дрво, не цела шума. Огнот доцни!")
 
     def cook(self,u,dt):
-        b = self.batch
-        paragraph("Мешај во круг. Додавај по едно дрво. Држи го шишето за масло. Држи ги двете стрелки во зелено.",197)
-        if u.button(895,309,151,52,"+ Дрво",RED) or (u.click and u.hit(68,443,118,146)):
-            b.fuel += 4.5
-            self.sounds.play("turn",.6)
-        if b.fuel:
-            self.sounds.play("fire",.8)
-        if u.button(1057,309,156,52,"Масло",GREEN):
+        b=self.batch
+        paragraph("Отвори, стави дрво, затвори со нога. Држи десен клик за масло. Мешај со лев клик додека сите ленти зазеленат.",194)
+        x,y=self.cursor
+        if self.door==1:
+            target=-35<x<172 and 327<y<507
+        else:
+            target=math.hypot((x-394)/84,(y-446)/50)<1 or (self.door==2 and 210<x<358 and 426<y<533)
+        ready=self.time-max(self.wood,self.kick)>.68 and (not self.door or self.swing>=1.)
+        if u.button(895,300,151,47,("Отвори","Стави дрво","Со нога")[self.door],RED,ready) or (ready and target and u.click):
+            if self.door==1:
+                self.wood=self.time
+            elif self.door==2:
+                self.kick=self.time
+            self.door=(self.door+1)%3
+            self.sounds.play("turn",.7)
+        if self.door:
+            self.swing=min(1.,self.swing+dt*3)
+        elif self.swing and self.time-self.kick>.24:
+            self.swing=max(0.,self.swing-dt*9)
+            if not self.swing:
+                b.fuel+=13.5
+                self.sounds.play("turn",.52)
+        oil_button=u.down and u.hit(1057,300,156,47)
+        if u.button(1057,300,156,47,"Масло"):
             self.sounds.play("pour",1.3)
-        self.circle(u,440,369,29,216,False)
-        b.cook(dt,u.down and u.hit(1057,309,156,52))
-        for i in range(2):
-            box(173+452*i,339,82,60,IRON)
-            box(186+452*i,352,55,34,DARK)
-        x,y = 440+128*math.cos(b.angle),369+128*math.sin(b.angle)
-        line((x+7,y+7),(739,535),32,(47,22,10,110))
-        line((x,y),(733,529),23,WOOD)
-        line((x,y-6),(733,524),6,GOLD)
-        disc(x,y,37,WOOD)
-        disc(x,y,28,(94,40,18,255))
-        disc(x,y+9,21,RED)
-        for k in range(4):
-            line((74,566-17*k),(169,565-17*k),17,WOOD)
-            disc(168,565-17*k,8,CREAM)
-        text(f"Оган  {b.fuel:.1f} с",71,465,17,PAPER,True,128)
-        bar(379,"Температура",b.temp/100,.58,.82," °C")
-        bar(442,"Густина",b.consistency,.39,.73)
-        bar(505,"Сварено",b.cooked,.97,1)
-        if not b.stir and b.temp>57:
-            self.say("Баба","Мешај! Ќе фати на дното!")
-        elif b.temp>82:
-            self.say("Тетка","Не ставај веќе дрва, нека стивне!")
-        elif b.consistency>.73:
-            self.say("Баба","Без масло! Мешај на тивко да се сврзе.")
-        elif b.consistency>.67:
-            self.say("Баба","Доста масло, уште малку и чорба ќе биде!")
-        elif b.stir:
-            self.say("Тетка","Измешај убаво, да остане патека по лажицата.")
-        text(f"Загорување  {min(100,round(b.burn*20))}%",895,571,16,RED,True)
+        dx,dz=(x-table.POT[0])/169,(y-table.POT[1]-16)/125
+        inside=math.hypot(dx,dz)<1.
+        self.oiling=oil_button or (inside and rl.is_mouse_button_down(1))
+        if self.oiling and inside:
+            self.oilspot=(dx,dz)
+        mixing=inside and u.down and not self.oiling
+        if mixing:
+            self.tip=(dx,dz)
+        b.cook(dt,self.tip if mixing else None,self.oilspot if self.oiling else None)
+        bar(352,"Температура",b.temp/100,.58,.82," °C")
+        bar(411,"Густина",b.consistency,.39,.73)
+        bar(470,"Измешано",b.pot.uniformity,.78,1.)
+        bar(529,"Сварено",b.cooked,.97,1)
+        text(f"Оган {b.fuel:.0f} с    Загорено {round(b.burn*20)}%",895,587,16,RED,True)
+        if self.time-self.spoken>4.5:
+            if b.temp>82:
+                self.say("Тетка","Доста дрва, да не викнеме пожарна!")
+            elif not b.stir and b.temp>58:
+                self.say("Баба","Мешај! Ќе фати на дното!")
+            elif b.consistency>.73:
+                self.say("Баба","Без масло! Мешај на тивко да се сврзе.")
+            elif b.pot.amount>.39 and b.pot.uniformity<.78:
+                self.say("Тетка","Езерце масло гледам таму. Мешај насекаде!")
         if b.ruined:
-            self.data["spoiled"] = self.data.get("spoiled",0)+1
+            self.data["spoiled"]=self.data.get("spoiled",0)+1
         elif b.cooked>=1:
             self.go(4,"До вратот, а не до капачето!")
 
     def pour(self,u,dt):
-        b = self.batch
-        paragraph("Намести ја црпалката над отворот и држи лев клик. Цели на 95%. Ако претече, ќе изгубиш поени.",208)
-        x = max(120,min(u.x,755))
-        flowing = u.down and u.hit(X,Y,800,500)
-        if flowing:
-            if u.click:
-                self.sounds.play("pour")
-            inside = abs(x-440)<124
-            b.pour(dt,inside and b.fill<1)
-            line((x,155),(x,544-335*b.fill if inside else 572),15,RED)
-        line((x,155),(min(825,x+138),128),13,IRON)
-        rl.draw_ellipse(int(x),154,48,23,CREAM)
-        rl.draw_ellipse(int(x),150,42,18,RED)
-        if b.spill:
-            rl.draw_ellipse(667,565,100*b.spill,38*b.spill,RED)
-        bar(353,"Наполнето",b.fill,.9,.98)
-        text(f"Истурено  {round(b.spill*100)}%",895,436,19,RED)
+        b=self.batch
+        paragraph("Држи лев клик во тенџерето. Носи ја црпалката полека. Пушти над отворот на теглата. Брзо движење истура ајвар.",200)
+        self.held=u.down
+        b.transfer(dt,self.cursor,u.down,self.time)
+        bar(320,"Во црпалката",b.ladle/.29,.85,1.)
+        bar(386,"Во теглата",b.fill,.9,.98)
+        text(f"Истурено  {round(b.spill*100)}%",895,460,18,RED,True)
         if u.button(895,523,318,57,"Затвори ја теглата",GREEN,b.fill>=.9):
             self.go(5,"А сега потпиши ја. Да се знае кој ја направи!")
 
     def editor(self,u,dt):
-        b = self.batch
+        b=self.batch
         if u.click:
-            self.focus = -1
+            self.focus=-1
+        if self.album:
+            self.album_view(u)
+            return
         for i in range(2):
-            y = 202+i*55
-            if u.click and u.hit(895,y,318,47):
-                self.focus = i
-            box(895,y,318,47,MILK if self.focus!=i else GOLD)
-            text(self.design[i]+("|" if self.focus==i else ""),905,y+12,20,INK,True,300)
+            y=199+i*49
+            if u.click and u.hit(895,y,318,43):
+                self.focus=i
+            box(895,y,318,43,MILK if self.focus!=i else GOLD)
+            text(self.design[i]+("|" if self.focus==i else ""),905,y+9,20,INK,True,300)
         if self.focus>=0:
-            i = self.focus
+            i=self.focus
             if key(rl.KEY_BACKSPACE) or rl.is_key_pressed_repeat(rl.KEY_BACKSPACE):
-                self.design[i] = self.design[i][:-1]
+                self.design[i]=self.design[i][:-1]
             if key(rl.KEY_DELETE):
-                self.design[i] = ""
+                self.design[i]=""
             while (c:=rl.get_char_pressed()):
                 if (32<=c<127 or 1024<=c<1280) and len(self.design[i])<30:
-                    self.design[i] += chr(c)
+                    self.design[i]+=chr(c)
             if key(rl.KEY_ENTER):
-                self.focus = -1
-        for row,(name,count) in enumerate((("Амблем",200),("Фонт",3))):
-            y = 320+row*55
-            step = int(u.button(1156,y,57,44,"+"))-int(u.button(895,y,57,44,"–"))
+                self.focus=-1
+        for row,count in enumerate((16*len(art.THEMES),len(art.FONTS))):
+            y=306+row*55
+            step=int(u.button(1156,y,57,44,"+"))-int(u.button(895,y,57,44,"–"))
             if u.hit(895,y,318,48):
-                step += int(rl.get_mouse_wheel_move())
-            self.design[row+2] = (self.design[row+2]+step)%count
-            text(f"{name} {self.design[row+2]+1}/{count}",1054,y+12,18,INK,True,192,True)
+                step+=int(rl.get_mouse_wheel_move())
+            self.design[row+2]=(self.design[row+2]+step)%count
+            idx=self.design[row+2]
+            if not row:
+                if u.button(959,y,190,44,"Налепници  "+str(idx+1),RED):
+                    self.album=True
+                    self.book=idx//16
+            else:
+                text(art.FONTS[idx].stem.upper(),1054,y+12,17,INK,True,190,True)
         for i,colors in enumerate(art.PALETTES):
-            x = 912+31*i
-            if u.click and u.hit(x-14,431,29,33):
-                self.design[2] = i*20+self.design[2]%20
-            disc(x,447,14 if i==self.design[2]//20 else 12,INK)
-            disc(x,447,10,rl.get_color(int(colors[0][1:]+"ff",16)))
-        text("Влечи за вртење   /   Del за бришење",895,479,16,INK,False,317)
-        if u.button(895,522,318,58,"Зачувај ја теглата",RED,bool(self.design[0].strip())):
-            jar = shelf.seal(self.data,self.design,b.quality,b.seed,getattr(self.sim,"lik",0),self.site)
-            self.rotation = 0.
-            ok = self.photograph(jar)
+            x=912+31*i
+            if u.click and u.hit(x-14,418,29,33):
+                self.design[4]=i
+            disc(x,434,14 if i==self.design[4] else 12,INK)
+            disc(x,434,10,rl.get_color(int(colors[0][1:]+"ff",16)))
+        text("Кликни на „Налепници“ за албумот.",895,464,16,INK,False,317)
+        text("Влечи за вртење   /   Del за бришење",895,488,16,INK,False,317)
+        if u.button(895,523,318,58,"Зачувај ја теглата",RED,bool(self.design[0].strip())):
+            jar=shelf.seal(self.data,self.design,b.quality,b.seed,getattr(self.sim,"lik",0),self.site)
+            jar['flakes']=b.flakes
+            self.rotation=0.
+            ok=self.photograph(jar)
             self.show_jar(-1)
             self.say("Тетка","Теглата и фотографијата се зачувани." if ok else "Теглата е во остава. Фотографијата не се зачува.")
 
+    def album_view(self,u):
+        from .table import texture
+        n=len(art.THEMES)
+        if u.button(897,318,137,52,"Претходна") or key(rl.KEY_LEFT):
+            self.book=(self.book-1)%n
+        if u.button(1059,318,152,52,"Следна") or key(rl.KEY_RIGHT):
+            self.book=(self.book+1)%n
+        text(art.THEMES[self.book],895,227,29,INK,True,318)
+        text(f"Албум  {self.book+1} / {n}",895,269,18,GREEN,True)
+        paragraph("Кликни на налепница за да ја видиш на теглата.",403)
+        if u.button(895,522,318,58,"Назад",RED):
+            self.album=False
+        if getattr(self,"loaded",None)!=self.book:
+            if hasattr(self,"album_tex"):
+                rl.unload_texture(self.album_tex)
+            self.album_tex=texture(art.sheet(self.book).convert('RGBA'))
+            self.loaded=self.book
+        box(X,Y,800,500,DARK)
+        tex=self.album_tex
+        rl.draw_texture_pro(tex,(0,0,tex.width,tex.height),(200,129,480,480),(0,0),0,rl.WHITE)
+        for i in range(16):
+            x,y=200+120*(i%4),129+120*(i//4)
+            if u.hit(x,y,120,120):
+                rl.draw_rectangle_lines_ex((x,y,120,120),4,RED)
+                if u.click:
+                    self.design[2]=16*self.book+i
+                    self.album=False
+                    self.sounds.play("pop")
+
+    def page(self):
+        first=max(0,self.index//5)*5
+        return range(first,min(first+5,len(self.data.get("jars",[]))))
+
     def pantry(self,u,dt):
-        jars = self.data.get("jars",[])
+        jars=self.data.get("jars",[])
         if jars:
-            jar = jars[self.index]
+            jar=jars[self.index]
+            if self.eating:
+                paragraph("Влечи го ножот по лепчето. Намачкај барем 70% па касни!",220)
+                x,y=self.cursor
+                if u.down and self.bite<0:
+                    for i in range(-4,5):
+                        for j in range(-3,4):
+                            if math.hypot(i/5,j/3.5)<1 and math.hypot(x-389-32*i,y-217-27*j)<46:
+                                self.spread.add((i,j))
+                progress=min(1.,len(self.spread)/55)
+                bar(344,"Намачкано",progress,.70,1.)
+                if self.bite<0 and u.button(895,510,318,58,"Касни!",RED,progress>=.70):
+                    self.bite=self.time
+                    self.sounds.play("bite")
+                if self.bite>=0 and self.time-self.bite>=.75:
+                    msg=shelf.use(self.data,jar["id"],"eat",self.sim,self.site)
+                    self.show_jar(self.index)
+                    self.say("Мали",msg)
+                return
+            for j,i in enumerate(self.page()):
+                if u.click and u.hit(X+80+133*j,Y+115,106,153):
+                    self.show_jar(i)
+                    self.sounds.play("jar")
+                    return
             text(f"Квалитет   {jar['quality']} / 100",895,198,21,RED,True)
             for x,sign in [(895,-1),(1156,1)]:
                 if u.button(x,242,57,42,"←" if sign<0 else "→"):
                     self.show_jar(self.index+sign)
                     return
             text(f"{self.index+1} / {len(jars)}",1054,250,20,INK,True,180,True)
-            for i,(act,label) in enumerate([("eat","Касни"),("gift","Подари ѝ на баба"),("sell","Продади на пазар")]):
-                if u.button(895,303+i*51,318,44,label):
-                    msg = shelf.use(self.data,jar["id"],act,self.sim,self.site)
+            if u.button(895,303,318,44,"Намачкај лепче"):
+                self.eating=True
+                self.spread.clear()
+                self.say("Мали","Не штеди, лебот е дебел!")
+                return
+            for i,(act,label) in enumerate([("gift","Подари ѝ на баба"),("sell","Продади на пазар")]):
+                if u.button(895,354+i*51,318,44,label):
+                    msg=shelf.use(self.data,jar["id"],act,self.sim,self.site)
                     self.show_jar(self.index)
                     self.say("Баба",msg)
                     return
         else:
-            box(190,245,500,248,DARK)
-            text("Нема тегли",440,333,39,GOLD,True,0,True)
+            box(190,245,500,118,DARK)
+            text("Нема тегли",440,278,39,GOLD,True,0,True)
         if u.button(895,480,318,46,"Нова тура",RED):
             self.restart(self.batch.seed+1,0)
         if u.button(895,540,318,46,"Назад",INK):

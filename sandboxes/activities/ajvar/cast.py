@@ -1,0 +1,96 @@
+"""Game character meshes and the cockpit's finger rig, posed directly in table space."""
+import numpy as np
+import pyray as rl
+import cockpit_arms as rig
+import gl3d
+import vehicles
+import actions
+import characters
+
+
+ffi=rl.ffi
+ROLES={"Баба":"Baba","Тетка":"Devojka","Мали":"Dete","Студент":"Student"}
+
+
+class Hands:
+    def __init__(self,hero,atlas):
+        self.data=d=rig.build_hero_arm_mesh(int(hero))
+        # Extend only the hidden end of each upper arm beyond the close camera crop.
+        pos=d["pos"].copy()
+        for side in ("R_upper","L_upper"):
+            basis,shoulder=d["rest"][side]
+            ids=d["ba"]==rig.BONE_ID[side]
+            depth=np.minimum(0.,(pos[ids]-shoulder)@basis[:,1])
+            pos[ids]+=depth[:,None]*basis[:,1]*3.
+        self.shader,self.bones,self.light=rig.CockpitArms._ensure_shader()
+        m=rl.Mesh()
+        m.vertexCount=len(d["pos"])
+        m.triangleCount=m.vertexCount//3
+        buffers=[]
+        for attr,a,kind in [
+                ("vertices",pos,"float"),("normals",d["nrm"],"float"),
+                ("texcoords",d["uv"],"float"),
+                ("colors",np.column_stack((d["col"],np.full(m.vertexCount,255))),"unsigned char"),
+                ("tangents",np.column_stack((d["ba"],d["bb"],d["wb"],d["is_nail"])),"float")]:
+            buf=np.ascontiguousarray(a,np.float32 if kind=="float" else np.uint8)
+            buffers.append(buf)
+            setattr(m,attr,ffi.cast(kind+" *",ffi.from_buffer(buf)))
+        rl.upload_mesh(ffi.addressof(m),False)
+        m.vertices=m.normals=m.texcoords=m.colors=m.tangents=ffi.NULL
+        self.model=rl.load_model_from_mesh(m)
+        self.model.materials[0].shader=self.shader
+        gl3d.set_texture(self.model,atlas)
+        self.rows=np.zeros((len(rig.BONES),3,4),'f')
+        self.rows[:,:,3]=-10
+        self.posed={}
+
+    def hold(self,side,target,point=False,curl=0.,size=880,twist=0.):
+        # The palm faces down. Use the actual index pad for contact when picking a skin.
+        f=rig._basis_from_dir(np.array([-.62*side,-.36,-.73]),np.array([0.,1.,-.3]))
+        f=f@rig._rot_z(twist)
+        sc=self.data["sc"]
+        target=np.array(target,dtype="f")/size
+        wrist=target-f[:,1]*.069*sc+f[:,2]*.034*sc
+        prefix="R_" if side>0 else "L_"
+        grip={"grip_tight":.28+curl*.52, "reach_open":.15}
+        if point:
+            grip.update(reach_open=1.-.53*curl,drum=(32-12*curl,0,0,0))
+        shoulder=wrist+np.array((side*.24,-.24,.465))*sc
+        pose={}
+        rig._pose_arm_bones(pose,side,prefix,sc,shoulder,wrist,f,finger_fx=grip)
+        if point:
+            frame,base=pose[prefix+"index2"]
+            shift=target-base-frame[:,1]*(.018*sc)
+        else:
+            shift=0.
+        for name,(rot,pt) in pose.items():
+            rr,rest=self.data["rest"][name]
+            M=rot@rr.T
+            row=self.rows[rig.BONE_ID[name]]
+            row[:,:3]=M*size
+            row[:,3]=(pt+shift-M@rest)*size
+        self.posed[side]=True
+
+    def draw(self):
+        if not self.posed:
+            return
+        rl.set_shader_value_v(self.shader,self.bones,ffi.cast("void *",ffi.from_buffer(self.rows)),
+                              rl.SHADER_UNIFORM_VEC4,len(rig.BONES)*3)
+        rl.set_shader_value(self.shader,self.light,ffi.new("float[]",[1,0,1,0]),rl.SHADER_UNIFORM_VEC4)
+        rl.draw_model(self.model,(0,0,0),1.,rl.WHITE)
+        self.rows.fill(0)
+        self.posed.clear()
+
+
+def visitor(who,atlas,frame):
+    hero={"Баба":"baba","Тетка":"tetkica","Мали":"mali"}.get(who)
+    arch=(100+next(i for i,row in enumerate(characters.LIKOVI) if row[0]==hero)
+          if hero else vehicles.PED_IDS.index("Student"))
+    action=actions.code(actions.STAND,"bigwave" if who=="Мали" else "wave",8+frame*2)
+    (pos,uv,col,norm),_=gl3d.ped_visual(arch,0,action,0,2,True)
+    h=float(np.max(pos[:,1]))
+    col=col.copy()
+    col[:,3]=8
+    model=gl3d.make_model(pos,uv,col,norm)
+    gl3d.set_texture(model,atlas)
+    return model,h

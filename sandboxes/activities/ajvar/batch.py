@@ -1,126 +1,253 @@
-"""One stove. All times in seconds, independent of the window and save slot."""
+"""One stove. Distances use the 800 x 500 work surface. Time is in seconds."""
 import math
 import random
 
+import numpy as np
+from scipy.ndimage import map_coordinates, gaussian_filter
+
 STAGES = ("Печење", "Лупење", "Мелење", "Пржење", "Полнење", "Етикета", "Остава")
 COUNT = 5
-STRIPS = 12
+TARGET = .80
+COOK_TIME = 42.
 
 
-def strip_area(i):
-    # Projected width at the centre of each band in kitchen.fs.
-    y = (i+.5)*2/STRIPS - 1
-    return (1-y*y)**.37 * (.88-.39*y)
+class Pepper:
+    """One physical pepper from griddle through grinder. Skin coordinates wrap the long axis."""
+    def __init__(self, rng, i):
+        self.length = rng.uniform(182, 214)
+        self.width = rng.uniform(34, 41)
+        self.bend = rng.uniform(-.15, .15) if i else .125
+        self.red = rng.randrange(26, 65)
+        self.phase = rng.random()*math.tau
+        self.patches = []
+        # Stagger unequal lengths on four lanes. Surface cells and pick targets share the same centres.
+        for lane in range(4):
+            cuts = [0.] + [j/5 + rng.uniform(-.075,.075) for j in range(1,5)] + [1.]
+            for a,b in zip(cuts,cuts[1:]):
+                self.patches.append(((a+b)*.5, (lane-.5)*math.pi/2+rng.uniform(-.17,.17), b-a))
+        self.seeds = [(.215+.088*(j//2)+rng.uniform(-.012,.012),
+                       (-1)**j*rng.uniform(.14,.21)) for j in range(rng.randint(4,6))]
+        self.picked = set()
+        self.removed = set()
+        self.core = False
+        self.rotation = 0.
+        self.angle = 0.
+        self.fed = False
+        self.heat = [0.,0.]
+        self.side = 0
+        self.off = False
+        self.lift = 0.
+        self.turn = 0.
+
+    def curve(self, t):
+        return self.length*self.bend*4*t*(1-t)
+
+    @property
+    def clean(self):
+        weights = [span*(1-.64*t)*min(1.,.2+self.heat[int(math.cos(a)>0)])
+                   for t,a,span in self.patches]
+        return sum(weights[i] for i in self.removed)/sum(weights)
+
+    @property
+    def ready(self):
+        return self.clean >= .9 and self.core and len(self.picked)==len(self.seeds)
 
 
-AREAS = tuple(map(strip_area, range(STRIPS)))
+N = 56
+Z,X = np.mgrid[:N,:N].astype('f')
+R = (N-1)/2
+INSIDE = (X-R)**2+(Z-R)**2 <= R**2
+COVERAGE = INSIDE.astype("f")
+
+
+class Pot:
+    """Viscous flow on a disc. Advect oil and surface displacement by a damped spoon wake."""
+    def __init__(self):
+        self.oil = np.zeros_like(X)
+        self.level = np.zeros_like(X)
+        self.speed = np.zeros((2,N,N), 'f')
+        self.tip = None
+        self.uniformity = 0.
+        self.amount = 0.
+        self.liquid = 1.65
+
+    def add(self, x, z, amount):
+        spot = np.exp(-((X-R-x*R)**2+(Z-R-z*R)**2)/15.) * INSIDE
+        self.oil += amount * INSIDE.sum()*spot/spot.sum()
+        self.amount += amount
+
+    def move(self, dt, point):
+        if not dt:
+            return 0.
+        travel = 0.
+        self.speed *= math.exp(-dt*3.1)
+        if point is not None and self.tip is not None:
+            x,z = point
+            dx,dz = (np.array(point)-self.tip).clip(-4*dt,4*dt)
+            travel = math.hypot(dx,dz)
+            r2 = (X-R-x*R)**2+(Z-R-z*R)**2
+            k = np.exp(-r2/150.)*min(1.,dt*24)
+            self.speed[0] += k*(dz*R/dt-self.speed[0])
+            self.speed[1] += k*(dx*R/dt-self.speed[1])
+            self.level += travel*(1.9*np.exp(-r2/130.)-5.*np.exp(-r2/28.))
+        self.tip = point
+        if travel or np.max(np.abs(self.speed))>.06:
+            coords = (Z-self.speed[0]*dt,X-self.speed[1]*dt)
+            self.level = map_coordinates(self.level,coords,order=1,mode="nearest")
+            if self.amount:
+                # Normalize the kernel against the wetted area. The rim cannot suck in dry cells.
+                def advect(field):
+                    moved = map_coordinates(field,coords,order=1,mode="nearest")
+                    return gaussian_filter(moved,math.sqrt(dt*20),mode="nearest")
+                weight = advect(COVERAGE)
+                self.oil = np.divide(advect(self.oil),weight,out=self.oil,where=weight>.001)
+                self.oil[~INSIDE] = 0
+                self.oil *= self.amount * INSIDE.sum()/max(.0001,self.oil.sum())
+                # Folding below the surface also mixes the volume below the visible top.
+                self.oil[INSIDE] += (self.amount-self.oil[INSIDE])*min(.4,travel*.08)
+                self.uniformity = float(1/(1+self.oil[INSIDE].std()/self.amount))
+        self.level *= math.exp(-dt*1.9)
+        return travel
 
 
 class Batch:
     def __init__(self, seed):
         self.seed = seed
         rng = random.Random(seed)
-        self.rates = [rng.uniform(.075, .115) for _ in range(COUNT)]
-        self.heat = [[0., 0.] for _ in self.rates]
-        self.side = [0] * COUNT  # face against the iron
-        self.off = [False] * COUNT
-        self.pepper = self.face = 0
-        self.skin = [[0, 0] for _ in self.rates]
-        self.seeds = 7
+        self.rates = [rng.uniform(.075,.115)/5 for _ in range(COUNT)]
+        self.peppers = [Pepper(rng,i) for i in range(COUNT)]
+        self.pepper = 0
         self.fed = 0
         self.turns = self.angle = 0.
-        self.temp, self.fuel, self.oil = 43., 0., 0.
+        self.temp, self.fuel = 43., 0.
         self.cooked = self.stir = self.burn = self.fill = self.spill = 0.
         self.ruined = ""
+        self.pot = Pot()
+        self.ladle = self.tilt = self.wave = self.jar_wave = 0.
+        self.velocity = np.zeros(2)
+        self.centre = np.array([236.,210.])
+        self.prev = np.zeros(2)
+        self.drips = []
 
     def roast(self, dt, lifted=-1):
-        for i, rate in enumerate(self.rates):
-            if not self.off[i] and lifted != i:
-                self.heat[i][self.side[i]] += dt * rate
+        for i,p in enumerate(self.peppers):
+            p.lift += (float(i==lifted)-p.lift)*min(1.,dt*10)
+            p.turn = max(0.,p.turn-dt*7)
+            if not p.off and lifted!=i:
+                p.heat[p.side] += self.rates[i]*dt
 
     def take(self, i):
-        if min(self.heat[i]) >= .55:
-            self.off[i] = True
-        return self.off[i]
-
-    def peel(self, strip):
-        self.skin[self.pepper][self.face] |= 1 << strip
-
-    @property
-    def clean(self):
-        # A strip on a charred face counts more than a narrow, lightly roasted tip.
-        total = removed = 0.
-        bottom = self.side[self.pepper]
-        for side, mask in enumerate(self.skin[self.pepper]):
-            heat = self.heat[self.pepper][bottom if side else 1-bottom]
-            char = min(1., max(.1, heat-.4))
-            total += sum(AREAS)*char
-            removed += sum(a for i,a in enumerate(AREAS) if mask & (1<<i))*char
-        return removed / total
+        p = self.peppers[i]
+        p.off |= min(p.heat) >= TARGET
+        return p.off
 
     def advance_pepper(self):
-        if self.clean < .9 or self.seeds:
+        if not self.peppers[self.pepper].ready:
             return False
-        if self.pepper == COUNT - 1:
+        if self.pepper == COUNT-1:
             return True
         self.pepper += 1
-        self.face, self.seeds = 0, 7
         return False
 
-    def sweep(self, radians, grind):
-        self.angle += radians
-        if grind:
-            self.turns = min(self.fed, self.turns + abs(radians) / math.tau)
-        else:
-            self.stir = min(3., self.stir + abs(radians) * .85)
+    def sweep(self, radians):
+        self.turns = min(self.fed, self.turns + abs(radians) / math.tau)
 
     @property
     def consistency(self):
-        return self.oil + .12 * self.cooked
+        return self.pot.amount + .12 * self.cooked
 
-    def cook(self, dt, oil=False):
+    def cook(self, dt, spoon=None, oil=None):
         if self.ruined:
             return
-        self.oil += .16 * dt * oil
-        self.stir = max(0., self.stir - dt)
-        self.temp = max(20., self.temp + (min(1., self.fuel) * 7 - 2.4) * dt)
+        if oil is not None and dt:
+            self.pot.add(*oil,.072*dt)
+        travel = self.pot.move(dt,spoon)
+        self.stir = min(3.,max(0.,self.stir-dt)+travel*1.7)
+        self.temp = max(20., self.temp + (min(1., self.fuel/3) * 7 - 2.4) * dt/3)
         self.fuel = max(0., self.fuel - dt)
         if self.temp > 88 or (self.temp > 60 and self.stir == 0):
-            self.burn += dt * (2 if self.temp > 88 else 1)
+            self.burn += dt * (2 if self.temp > 88 else 1)/3
         if self.burn >= 5:
             self.ruined = "Загорен ајвар"
         elif self.consistency > .82:
             self.ruined = "Премногу масло"
-        elif self.stir and 58 <= self.temp <= 82:
+        elif self.stir and 58 <= self.temp <= 82 and self.pot.uniformity>=.78:
             if self.consistency > .73:
-                # Stirring can still emulsify a small excess before it separates.
-                self.oil -= .035 * dt
+                self.pot.oil *= 1.-.012*dt/self.pot.amount
+                self.pot.amount -= .012 * dt
             elif self.consistency >= .39:
-                self.cooked = min(1., self.cooked + dt / 14)
+                self.cooked = min(1., self.cooked + dt/COOK_TIME)
 
-    def pour(self, dt, inside):
-        if inside:
-            self.fill = min(1., self.fill + dt * .34)
-        else:
-            self.spill = min(1., self.spill + dt * .32)
+    def transfer(self, dt, target, holding, t):
+        """A spring-damped wrist and free surface. Impulse or excessive speed loses food."""
+        if dt <= 0:
+            return
+        x,y = target
+        target = np.array([x+6*math.sin(5.1*t), y+5*math.sin(6.7*t)])
+        self.velocity += (target-self.centre)*min(1.,dt*16)*11
+        self.velocity *= math.exp(-dt*13)
+        self.centre += self.velocity*dt
+        accel = (self.velocity[0]-self.prev[0])/dt
+        self.prev = self.velocity.copy()
+        self.wave += (-55*self.tilt-7*self.wave-accel*.003)*dt
+        self.tilt = max(-1.,min(1.,self.tilt+self.wave*dt))
+        x,y = self.centre
+        in_pot = math.hypot(x-232,(y-204)/.76)<138
+        on_jar = math.hypot(x-618,(y-243)/.76)<61
+        self.jar_wave *= math.exp(-dt*4)
+        self.pot.move(dt,((x-232)/156,(y-204)/118) if in_pot else None)
+        if holding and in_pot:
+            take = min(.29-self.ladle,dt*.41,self.pot.liquid)
+            self.ladle += take
+            self.pot.liquid -= take
+        elif self.ladle:
+            excess = max(0.,math.hypot(*self.velocity)/540+abs(self.tilt)*.7-1.)
+            lost = min(self.ladle,dt*(excess*.30 if holding else .48))
+            self.ladle -= lost
+            if lost:
+                if not holding and on_jar:
+                    self.jar_wave = min(.7,self.jar_wave+lost*9)
+                    self.spill += max(0.,self.fill+lost-1.)
+                    self.fill = min(1.,self.fill+lost)
+                elif in_pot:
+                    self.pot.liquid += lost
+                else:
+                    self.spill += lost
+                    self.drips.append((x,y,t,lost))
+        if self.fill+self.ladle+self.pot.liquid < .90:
+            self.ruined = "Премногу истури"
+
+    @property
+    def flakes(self):
+        return sum(len(p.patches)-len(p.removed) for p in self.peppers)
 
     @property
     def quality(self):
-        error = sum(min(1., max(0., abs(h-.92)-.12)) for pair in self.heat for h in pair)
-        skin = sum(STRIPS-m.bit_count() for pair in self.skin for m in pair)
-        return max(1, round(100 - 6*error - skin - 4*self.burn - 15*self.spill
+        error = sum(min(1., max(0., abs(h-.92)-.12)) for p in self.peppers for h in p.heat)
+        return max(1, round(100 - 6*error - self.flakes - 4*self.burn - 40*self.spill
                             - 35*abs(self.consistency-.56) - 100*abs(self.fill-.95)))
 
     @classmethod
     def fixture(cls, seed, stage):
         b = cls(seed)
-        if stage:
-            b.off = [True] * COUNT
-            b.heat = [[.87, .98] for _ in b.rates]
-        if stage >= 2:
-            b.skin = [[(1 << STRIPS)-1]*2 for _ in b.rates]
-        if stage >= 4:
-            b.oil, b.cooked = .44, 1.
-        if stage >= 5:
+        for i,p in enumerate(b.peppers):
+            if stage:
+                p.off = True
+                p.heat = [.87,.98]
+            if stage>=2:
+                p.removed = set(range(20))
+                if i%2:
+                    p.removed.remove(4)
+                p.picked = set(range(len(p.seeds)))
+                p.core = True
+            if stage>=3:
+                p.fed = True
+        if stage>=3:
+            b.fed = b.turns = COUNT
+        if stage>=4:
+            b.pot.oil[INSIDE] = b.pot.amount = .44
+            b.pot.uniformity = 1.
+            b.cooked = 1.
+        if stage>=5:
             b.fill = .95
         return b

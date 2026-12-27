@@ -32,45 +32,67 @@ def render():
                 rl.end_mode_2d()
                 rl.end_drawing()
 
+        def work(x,y,*args,**kwargs):
+            sx,sy = g.orbit.screen(x,y) if g.stage==0 else scene.table.screen(g.stage,x,y)
+            return frame(40+sx,119+sy,*args,**kwargs)
+
         try:
             frame(932,450,True)
             assert g.started
-            g.batch.roast(9.)
-            for i in range(5):
-                frame(140+i*150,349,True)
-            g.batch.roast(9.)
-            for i in range(5):
-                frame(140+i*150,349,press=rl.KEY_SPACE)
+            g.batch.roast(55.)
+            for x,y,_ in scene.table.ROAST:
+                work(x,y,True)
+            g.batch.roast(55.)
+            for x,y,_ in scene.table.ROAST:
+                work(x,y,press=rl.KEY_SPACE)
             frame(950,540,True)
             assert g.stage==1
-            for _ in range(5):
-                for i in range(3):
-                    frame(384+57*i,261+36*(i%2),True)
+            for p in g.batch.peppers:
                 for side in range(2):
-                    frame(410,170,True)
-                    frame(410,572,down=True)
-                    frame(920,464,True)
+                    for _,_,x,y in list(scene.table.peel_targets(p)):
+                        work(x,y,True)
+                    if not side:
+                        frame(920,464,True,dt=.075)
+                assert p.ready
                 frame(952,542,True)
             assert g.stage==2
-            for i in range(5):
-                frame(140,206+78*i,True)
-                frame(410,190)
+            for x,y in scene.table.FEED:
+                work(x,y,True)
+                work(*scene.table.MOUTH)
             for i in range(41):
-                frame(660+120*math.cos(.85*i),350+120*math.sin(.85*i),down=True)
+                work(616+103*math.cos(.85*i),219+103*math.sin(.85*i),down=True)
             frame(970,550,True)
             assert g.stage==3
-            frame(924,327,True)
-            for _ in range(38):
-                frame(1110,327,down=True,dt=.075)
-            for i in range(450):
-                if g.batch.temp<62 and g.batch.fuel<.1:
-                    frame(927,327,True)
-                frame(440+90*math.cos(i*.5),369+90*math.sin(i*.5),down=True,dt=.075)
-                if g.stage==4:
+            work(394,446,True)
+            for _ in range(5):
+                frame(dt=.075)
+            assert g.door==1 and not g.batch.fuel
+            work(107,380,True)
+            for _ in range(10):
+                frame(dt=.075)
+            assert g.door==2 and not g.batch.fuel
+            work(394,446,True)
+            for _ in range(7):
+                frame(dt=.075)
+            assert g.door==0 and 13<g.batch.fuel<13.5
+            frame(1110,327,down=True,dt=.075)
+            assert g.batch.pot.amount>0
+            b=g.batch
+            b.pot.add(.1,.2,.44)
+            for i in range(1800):
+                if b.temp<62 and b.fuel<.1:
+                    b.fuel+=13.5
+                b.cook(.05,(.67*math.cos(i*.16),.67*math.sin(i*.16)))
+                if b.cooked==1:
                     break
-            assert g.stage==4, vars(g.batch)
-            for i in range(37):
-                frame(440,240,down=True,dt=.075)
+            frame()
+            assert g.stage==4
+            for j in range(4):
+                for i in range(80):
+                    f=min(1.,max(0.,(i-23)/36))
+                    b.transfer(.05,(232+386*f,204+39*f),i<64,i*.05)
+                work(618,243)
+            assert b.fill>=.9
             frame(917,541,True)
             assert g.stage==5
             frame(930,219,True)
@@ -78,6 +100,11 @@ def render():
             with patch.object(rl,"get_char_pressed",side_effect=[ord(c) for c in "Ѓорѓи"]+[0]):
                 frame()
             assert g.design[0]=="Ѓорѓи"
+            frame(992,326,True)
+            assert g.album
+            frame(1072,339,True)
+            frame(258,175,True)
+            assert not g.album and g.design[2]==32
             frame(1182,341,True)
             frame()
             with patch.object(art,"ROOT",root):
@@ -87,10 +114,22 @@ def render():
             assert len(out)==1
             with Image.open(out[0]) as im:
                 assert im.size==(2400,1500)
+            frame(940,323,True)
+            assert g.eating
+            for x in range(270,530,48):
+                for y in range(145,320,43):
+                    work(x,y,down=True)
+            frame(931,530,True)
+            for _ in range(12):
+                frame(dt=.075)
+            assert not g.data["jars"] and not g.eating
+            frame(press=rl.KEY_F6)
+            with patch.object(art,"ROOT",root):
+                frame(930,535,True)
             frame(940,374,True)
             assert not g.data["jars"] and g.data["gifts"]["test"]==1
             frame(press=rl.KEY_F4)
-            for _ in range(72):
+            for _ in range(158):
                 frame(1110,327,down=True,dt=.075)
             assert g.batch.ruined and g.data["spoiled"]==1
             frame(950,555,True)
