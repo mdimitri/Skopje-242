@@ -726,6 +726,8 @@ def commons(w, key, mesh, homes):
     rng.shuffle(sites)
     big = medium = small = 0
     shapes = [shape for shape, _ in homes]
+    walks = sh.STRtree([*street_cells(w, bounds.buffer(9).bounds, pavement=True),
+                        *(sh.LineString(r['pts']).buffer(r['w']/2) for _, r in yardground.footpaths(w, key, bounds.bounds))])
     for cx, cz in sites:
         distances = sh.distance(sh.Point(cx, cz), shapes)
         nearest = int(distances.argmin())
@@ -734,9 +736,13 @@ def commons(w, key, mesh, homes):
             continue
         axis = np.diff(np.asarray(shapes[nearest].minimum_rotated_rectangle.exterior.coords), axis=0)[0]
         angle = math.atan2(axis[1], axis[0]) + rng.randrange(4)*math.pi/2
-        u, v = math.cos(angle), math.sin(angle)
+        near = walks.query_nearest(sh.Point(cx, cz), all_matches=False)
         for width, depth in ((10, 8), (6, 4.5), (4, 2.5)):
             large = width == 10
+            if width == 6 and len(near):                   # seats look at the nearest path
+                x1, z1 = sh.ops.nearest_points(walks.geometries[near[0]], sh.Point(cx, cz))[0].coords[0]
+                angle = max((angle+k*math.pi/2 for k in range(4)), key=lambda t: math.sin(t)*(x1-cx)-math.cos(t)*(z1-cz))
+            u, v = math.cos(angle), math.sin(angle)
             if (large and big >= 2) or (width == 6 and medium >= 5) or (width == 4 and small >= 5):
                 continue
             if large and not tower and (distances < 36).sum() < 2:

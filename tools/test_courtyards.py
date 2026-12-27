@@ -69,6 +69,8 @@ def test_gardens():
     y.apply(w, {key: (slabs, trees, furniture, beds)})
     mesh = c.Mesh()
     y.plant(w, key, mesh)
+    seats = [lot for _, lots, _ in found for lot in lots if lot[0] == 'rim bench']
+    assert seats and all(y._ahead(w, lot) for lot in seats)             # every bench on the rim looks at a path
     assert len(mesh.pos) > 1000 and np.isfinite(mesh.pos).all()
 
 
@@ -91,7 +93,7 @@ def test_layout():
     cells = np.zeros((600, 600), 'B')
     cells[:, 84:] = 6
     world = SimpleNamespace(buildings=[b], chunk=120, chunks={(0, 0): dict(b=[0], r=[(0, 0)])},
-                            roads=[dict(pts=[(18, 30), (18, 39)], w=1.5, worn='door')],
+                            roads=[dict(cls='footway', walk=False, drive=False, pts=[(18, 30), (18, 39)], w=1.5, worn='door')],
                             parked=[], road_surface_tiles={(0, 0): zlib.compress(cells)},
                             th_v=lambda x, z: x*.01)
     arrays = c.build(world, (0, 0))

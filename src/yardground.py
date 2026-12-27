@@ -160,9 +160,12 @@ def _garden(bed, along, old):
     for s in sorted(range(-reach, reach + 1, 2), key=lambda s: (abs(s) % 12, s)):   # a corner to sit in every 12 metres
         kind = rng.choices(GARDEN, (6, 4, 2, 2, 1, 4))[0]
         for kind, size in ((kind, (6, 4.5)), ("bench", (4, 2.5))):
-            u = along * rng.choice((-1, 1))
-            v = np.array([u[1], -u[0]])
-            if claim(kind, (4, 2.5) if kind == "bench" else size, middle + along * s - (u * size[0] + v * size[1]) / 2, u, inside, 5.5):
+            spot = middle + along * s
+            rim = bed.exterior.interpolate(bed.exterior.project(sh.Point(spot))).coords[0]
+            v = max((out, -out, along, -along), key=lambda v: np.dot(rim - spot, v))      # look at the nearest footpath
+            u = np.array([-v[1], v[0]])
+            if any(claim(kind, (4, 2.5) if kind == "bench" else size, spot + v * ahead - (u * size[0] + v * size[1]) / 2, u, inside, 5.5)
+                   for ahead in (1.2, .6, 0)):
                 break
     ring = np.asarray(bed.exterior.coords)
     for a, b in zip(ring, ring[1:]):                        # benches along the rim look at the footpath
@@ -408,10 +411,32 @@ def furnish(w, key, mesh):
         yardart.promenade(Raised(mesh, corner, along), kind, length, depth, rng)
 
 
+def _ahead(w, lot, x=.95, z=1.6, step=1, reach=1):
+    """How near the paving in front of this bench is: `reach` right there, 0 none within that many steps."""
+    import courtyards
+    bay = courtyards.Bay(None, *lot[1:])
+    for k in range(reach):
+        a, _, b = bay.point(x, 0, z + k * step)
+        if any(True for _ in courtyards.street_cells(w, (a, b, a, b), pavement=True)):
+            return reach - k
+    return 0
+
+
+def _turned(w, lot):
+    """The same place, turned around if only its back has a path nearby."""
+    from courtyards import Bay
+    kind, corner, along = lot
+    width, depth = (4, 2.5) if kind == "bench" else (6, 4.5)
+    if kind == "rim bench" or _ahead(w, lot, width / 2, depth / 2, 1, 9) + 2 >= _ahead(w, lot, width / 2, depth / 2, -1, 9):
+        return lot
+    return kind, Bay(None, corner, along).point(width, 0, depth)[::2], (-along[0], -along[1])
+
+
 def plant(w, key, mesh):
     """Rims, benches and corners to sit in of the gardens of one chunk."""
     from courtyards import Bay
     for bed, lots in getattr(w, "_yard_beds", {}).get(key, ()):
+        lots = [_turned(w, lot) for lot in lots if lot[0] != "rim bench" or _ahead(w, lot)]
         x, z = bed.centroid.coords[0]
         rng = random.Random(round(x) * 7919 + round(z))
         mesh.sample(rng, range(15))
@@ -472,6 +497,8 @@ def stops(w, key, slabs):
                 along = np.array([-front[1], front[0]])
                 corner = mid - along * length / 2 - front * depth / 2
                 lot = sh.Polygon([corner, corner + along * length, corner + along * length + front * depth, corner + front * depth])
+                if kind.startswith("bench") and paved.contains(sh.Point(mid - front * (depth / 2 + .8))):
+                    continue                                # its back would be turned to a path
                 if box.covers(lot) and paved.covers(lot) and not any(lot.dwithin(t, 1.1) for t in taken):
                     taken.append(lot)
                     yield rng, kind, lot, corner, along
