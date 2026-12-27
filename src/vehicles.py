@@ -138,6 +138,8 @@ _V = [
 ]
 FIRST_SKETCH = len(_V)                                       # from here on: vehicles that exist only as sketch models (sketchcars.py)
 _V += [(name, style, length, width / 0.93, roof, 0, colour, role) for name, _mk, style, length, width, roof, colour, role in sketchcars.ROWS]
+WASHER = len(_V)
+_V.append(("Cisterna Voda", "truck", 7.20, 2.40, 3.20, 0, (33, 155, 185), "washer"))
 N = len(_V)
 IDS = [v[0] for v in _V]
 STYLE = [v[1] for v in _V]
@@ -410,6 +412,7 @@ MK_CAR = {
     "Kamion za Linii": "Камион за означување линии", "Signalen Kamion": "Камион со сигнална табла",
     "Kamion za Konusi": "Камион за конуси", "Soobrakaen Konus": "Сообраќаен конус",
     "Helikopter Policija": "Полициски хеликоптер",
+    "Cisterna Voda": "Цистерна за миење улици",
     **{row[0]: row[1] for row in sketchcars.ROWS},
 }
 MK_PED = {

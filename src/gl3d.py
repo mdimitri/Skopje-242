@@ -787,7 +787,13 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
             col = (40, 130, 70)
         if ex == "armytruck":
             col = (70, 82, 48)                                             # canvas tarp over the cargo bed
-        if ex == "tanker":
+        if ex in ("tanker", "washer"):
+            band = (164, 42, 46)
+            if ex == "washer":
+                band = (20, 135, 174)
+                box(3.55, 0.32, 0, 0.12, 0.10, 2.08, (59, 68, 74))
+                for side in (-0.74, 0.74):
+                    box(3.62, 0.28, side, 0.22, 0.10, 0.11, (188, 151, 77))
             tank_top = top_h - 0.09
             tank_bottom = belt + 0.13
             mid = (tank_top + tank_bottom) / 2
@@ -796,7 +802,7 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
                 for x, scale in ((xb+0.10, 0.86), (xb+0.39, 1.0), (x1-0.27, 1.0), (x1-0.025, 0.86))
             ]
             shell = _loft(rings)
-            _tri_parts(shell, lambda q: (164, 42, 46) if abs(q[1]-mid) < 0.19 else (196, 200, 208),
+            _tri_parts(shell, lambda q: band if abs(q[1]-mid) < 0.19 else (196, 200, 208),
                        parts, lambda q: (q[0], mid, 0), True)
             for ix, sign in ((0, -1), (-1, 1)):
                 ring = rings[ix]

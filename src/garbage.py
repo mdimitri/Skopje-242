@@ -10,14 +10,16 @@
 
 The text of this module is only data and animation: no in-game strings."""
 import math
+from functools import lru_cache
 import os
 import pickle
 import random
 
 import vehicles
+import streetwash
 
 KIND = 2                                   # stations.py site kind of a container stop
-SPACING = (38.0, 85.0)                     # metres between containers along one kerb
+SPACING = (11.875, 26.5625)                # metres between containers along one kerb
 EDGE_CLASSES = ("residential", "living_street", "unclassified", "tertiary", "secondary", "service")
 MIN_W = 4.5                                # narrower roads have no space for a container
 GRID = 32.0
@@ -43,7 +45,7 @@ def _half_width(e, s):
 
 
 # ------------------------------------------------------------------------------------------------- sites
-_SITES_CACHE_VER = 1
+_SITES_CACHE_VER = 2
 
 
 def make_sites(w, seed=2411):
@@ -136,6 +138,86 @@ def _smooth(a):
     return a * a * (3.0 - 2.0 * a)
 
 
+def spill(w, st):
+    """Fixed scatter so collection and refilling remove and restore the same pieces."""
+    rng = random.Random(st["seed"] + 323)
+    co, si = math.cos(st["yaw"]), math.sin(st["yaw"])
+    pieces = []
+    drift = rng.uniform(-1.6, 1.6)
+    for i in range(rng.randrange(12, 27)):
+        across = rng.uniform(1, 3.9)
+        along = drift * across * 0.4 + rng.uniform(-1, 1) * (0.25 if i % 2 else 2.8)
+        if along**2 + across**2 > 4.7**2:
+            continue
+        x = st["x"] + co * along + si * across
+        y = st["y"] + si * along - co * across
+        if w._asphalt(x, y):
+            pieces.append((x, w.ground_y(x, y), y, rng.uniform(0.08, 0.27), rng.random()*360, i % 6))
+    return pieces
+
+
+def draw_spill(rl, V3, pieces, fill, darkness):
+    shade = 1 - darkness * 0.62
+    for x, z, y, size, angle, kind in pieces[:int(len(pieces) * min(1, 0.28 + fill * 0.55))]:
+        rl.rl_push_matrix()
+        rl.rl_translatef(x, z + 0.021, y)
+        rl.rl_rotatef(angle, 0, 1, 0)
+        def tint(r, g, b, alpha=255):
+            return rl.Color(int(r*shade), int(g*shade), int(b*shade), alpha)
+        if kind % 2:
+            for scale, offset, color in ((1.2, 0, tint(82, 68, 34, 145)), (1, 0.003, tint(40, 43, 22, 210)),
+                                         (0.45, 0.005, tint(109, 113, 79, 125))):
+                centre = V3(0, offset, 0)
+                rim = [V3(a*size*scale, offset, b*size*scale) for a,b in
+                       ((-2,0), (-1,0.6), (0.2,0.5), (1,0.9), (1.7,0), (1,-0.6), (-0.8,-0.4))]
+                for a, b in zip(rim, rim[1:] + rim[:1]):
+                    rl.draw_triangle_3d(centre, a, b, color)
+        elif kind == 2:
+            rl.draw_cylinder_ex(V3(-0.09,0.04,0), V3(0.08,0.04,0), 0.039, 0.033, 8, tint(48,102,72))
+            rl.draw_cylinder_ex(V3(0.08,0.04,0), V3(0.14,0.04,0), 0.028, 0.012, 8, tint(133,144,82))
+            rl.draw_cube(V3(0,0.04,0),0.065,0.08,0.076,tint(195,177,106))
+        else:
+            rl.draw_cube(V3(0,0,0), size,0.009,size*0.64,tint(177,149,104) if kind else tint(189,188,166))
+            rl.rl_rotatef(24,0,0,1)
+            rl.draw_cube(V3(size*0.28,0,0),size*0.54,0.008,size*0.61,tint(151,61,37))
+        rl.rl_pop_matrix()
+
+
+@lru_cache(maxsize=12)
+def _folds(rl, V3, rgb):
+    faces = []
+    # Creases pinch into the neck. Alternate the highlights across each fold.
+    prev = None
+    for h, radius, light in ((0,0.24,0.41), (0.18,0.45,0.6), (0.49,0.41,0.85), (0.77,0.045,1.0)):
+        ring = []
+        for i in range(12):
+            angle = i * math.pi / 6 + h * 0.34
+            r = radius * (1 if i % 2 else 1 - 0.4*h)
+            ring.append(V3(math.cos(angle)*r + 0.09*h, h, math.sin(angle)*r))
+        if prev:
+            for i in range(12):
+                k = light * (0.73 if i % 2 else 1)
+                shine = int(25 * light) if i in (2, 8, 10) else 0
+                tint = rl.Color(*(int(v*k)+shine for v in rgb),255)
+                faces.append((prev[i-1],ring[i-1],ring[i],tint))
+                faces.append((prev[i-1],ring[i],prev[i],tint))
+        prev = ring
+    return faces
+
+
+def sack(rl, V3, x, y, z, size, color):
+    rl.rl_push_matrix()
+    rl.rl_translatef(x, y, z)
+    rl.rl_rotatef((x + z)*77, 0,1,0)
+    rl.rl_scalef(size, size, size)
+    for face in _folds(rl, V3, (color.r,color.g,color.b)):
+        rl.draw_triangle_3d(*face)
+    rl.draw_cylinder_ex(V3(0.07,0.77,0), V3(0.14,0.88,0), 0.04, 0.125, 6, color)
+    rl.draw_cube(V3(0.07,0.77,0), 0.12,0.035,0.12,rl.Color(148,130,86,255))
+    rl.rl_pop_matrix()
+
+
+
 class Job:
     """One truck emptying one container."""
 
@@ -167,6 +249,7 @@ class Garbage:
         self.done = {}               # id(car) -> site index it has emptied (one job per stop)
         self.rng = random.Random(77)
         self.stink_t = 0.0
+        self.wash = streetwash.Wash()
 
     # ------------------------------------------------------------------ container state
     def fill(self, i):
@@ -227,6 +310,7 @@ class Garbage:
         sim = self.sim
         self.t += dt
         fx, fy = sim.focus()[:2]
+        self.wash.update(sim, self.t, fx, fy)
         cars = sim.traffic.cars
         stn = sim.stations
         trk = truck_kind()
@@ -437,7 +521,7 @@ class Garbage:
         """Containers inside the rectangle, with their litter and flies (and the flies over any manure trailer)."""
         for k, (x, y) in enumerate(self.manure(cam_xy[0], cam_xy[1], 55.0)):
             self._flies(rl, V3, x, y, gy_of(x, y) + 2.2, t, 17 + k, 1.4)
-        pad = 4.0
+        pad = 5.5
         cx0, cy0 = cam_xy
         # Clamp query range to 120 m around view centre: a 1.2 m bin past 120 m is sub-5px and mostly occluded
         qx0 = max(rect[0] - pad, cx0 - 120.0)
@@ -456,7 +540,7 @@ class Garbage:
             gy = st.get("_gy")
             if gy is None:
                 gy = st["_gy"] = gy_of(sx_, sy_)
-            if fr_sphere is not None and not fr_sphere(sx_, gy + 0.8, sy_, 2.5):
+            if fr_sphere is not None and not fr_sphere(sx_, gy + 0.8, sy_, 5.5):
                 continue
             job = jobs_by_site.get(i)
             if job is not None and job.pose is not None:
@@ -464,7 +548,11 @@ class Garbage:
                 gy = gy_of(x, y)
             else:
                 x, y, yaw, lift, tilt, fill = sx_, sy_, st["yaw"], 0.0, 0.0, self.fill(i)
-            near = (x - cx0) ** 2 + (y - cy0) ** 2 < 3025.0
+            near = (x - cx0) ** 2 + (y - cy0) ** 2 < 900.0
+            if near:
+                if "_spill" not in st:
+                    st["_spill"] = spill(self.sim.w, st)
+                draw_spill(rl, V3, st["_spill"], self.fill(i), darkness)
             self._draw_one(rl, V3, st, x, y, gy, yaw, lift, tilt, fill, t, near, dents.get(i), sun, darkness)
             if job is not None and job.pose is not None:
                 self._draw_rails(rl, V3, job, gy_of)
@@ -508,8 +596,29 @@ class Garbage:
             return
         rl.draw_cube(V3(0, 0.12, 0), BODY_W * 0.94, 0.12, BODY_D * 0.9, C(40, 40, 42, 255))                 # chassis frame
         for sx in (-1, 1):
-            rl.draw_cube(V3(sx * (BODY_W / 2 - 0.12), 0.09, BODY_D / 2 - 0.12), 0.1, 0.18, 0.1, C(20, 20, 22, 255))   # wheels
-            rl.draw_cube(V3(sx * (BODY_W / 2 - 0.12), 0.09, -BODY_D / 2 + 0.12), 0.1, 0.18, 0.1, C(20, 20, 22, 255))
+            steel = C(122,126,121,255)
+            for side in (-1, 1):
+                wx, wz = sx * (xh - 0.12), side * (zh - 0.12)
+                for width, radius, color in ((0.045,0.09,C(24,25,26,255)), (0.052,0.038,steel)):
+                    rl.draw_cylinder_ex(V3(wx-width,0.09,wz), V3(wx+width,0.09,wz), radius,radius,10,color)
+                rl.draw_cube(V3(sx*0.56,0.86,side*0.535),0.105,0.24,0.024,C(189,46,27,255))
+                for h in (0.8,0.91):
+                    rl.draw_cube(V3(sx*0.56,h,side*0.549),0.105,0.043,0.006,C(215,211,182,255))
+                for rib in (0.17,0.43):
+                    rl.draw_cube(V3(sx*rib,0.60,side*0.534),0.047,0.72,0.032,paint(-side*lx))
+            rl.draw_cube(V3(sx*0.68,0.81,0),0.045,0.13,0.28,steel)
+            rl.draw_cylinder_ex(V3(sx*0.69,0.81,0),V3(sx*0.78,0.81,0),0.053,0.053,10,dark)
+        rl.draw_cube(V3(0,1.016,0),1.42,0.066,1.12,paint(sun[1]))
+        # Streaks below the rim and chipped paint along the lower edge.
+        wear = st.get("_wear")
+        if wear is None:
+            rng = random.Random(st["seed"] + 71)
+            wear = st["_wear"] = [(rng.uniform(-0.65,0.65), rng.uniform(0.004,0.026),
+                                   rng.uniform(0.04,0.38)) for _ in range(16)]
+        for side in (-1, 1):
+            for dx, width, length in wear:
+                rl.draw_cube(V3(dx,0.99-length/2,side*0.527), width,length,0.005,C(47,36,21,92))
+                rl.draw_cube(V3(-dx,0.21+width,side*0.527), length*0.24,width,0.006,C(117,64,32,175))
         rl.draw_cube(V3(0, BODY_H * 0.55, BODY_D / 2 + 0.01), BODY_W * 0.96, 0.05, 0.02, dark)               # rib
         overflow = fill > 1.0
         lid_open = fill > 0.75 and not (tilt and fill < 0.1)
@@ -521,7 +630,7 @@ class Garbage:
             rl.rl_pop_matrix()
         else:
             rl.draw_cube(V3(0, BODY_H + 0.02, 0), BODY_W * 1.04, 0.06, BODY_D * 1.04, dark)
-        if fill > 0.12:
+        if lid_open:
             heap = st.get("_heap")
             if heap is None:
                 rng = random.Random(st["seed"])
@@ -534,15 +643,14 @@ class Garbage:
                     c = (C(20, 22, 24, 255) if kind < 0.4 else C(214, 216, 210, 255) if kind < 0.6 else C(70, 100, 150, 255) if kind < 0.7
                          else C(170, 130, 84, 255) if kind < 0.9 else C(190, 70, 60, 255))
                     sz = rng.uniform(0.22, 0.45)
-                    sz_z = sz * rng.uniform(0.8, 1.2)
-                    heap.append((cx_, cz_, r_h1, r_h2, sz, sz * 0.8, sz_z, c))
+                    heap.append((cx_, cz_, r_h1, r_h2, sz, c))
                 st["_heap"] = heap
             n = min(12, int(2 + 6 * min(fill, 1.6)) if near else int(2 + 3 * min(fill, 1.6)))
             f_min = min(1.0, fill) if fill > 0.8 else 0.0
             f_ov = (fill - 1.0) * 0.5 if fill > 1.0 else 0.0
-            for cx_, cz_, r_h1, r_h2, sz, sz_y, sz_z, c in heap[:n]:
-                hh = BODY_H - 0.08 + r_h1 * f_min + f_ov * r_h2
-                rl.draw_cube(V3(cx_, hh + sz_y * 0.5, cz_), sz, sz_y, sz_z, c)
+            for cx_, cz_, r_h1, r_h2, sz, c in heap[:n]:
+                hh = BODY_H - 0.14 + r_h1 * f_min * 0.35 + f_ov * r_h2
+                sack(rl, V3, cx_*0.75, hh, cz_*0.55 - 0.14, sz, c)
         rl.rl_pop_matrix()
         if overflow and not (tilt or lift):                                # bags and junk on the ground in front of the bin
             ov = st.get("_ov")
@@ -555,11 +663,11 @@ class Garbage:
                     wx, wz = x + ca * lx - sa * lz, y + sa * lx + ca * lz
                     sz = rng.uniform(0.25, 0.5)
                     c = C(20, 22, 24, 255) if rng.random() < 0.5 else C(214, 216, 210, 255) if rng.random() < 0.6 else C(170, 130, 84, 255)
-                    ov.append((wx, wz, sz, sz * 0.35, sz * 0.7, sz * 0.9, c))
+                    ov.append((wx, wz, sz, c))
                 st["_ov"] = ov
             n_ov = min(10, 2 + int((fill - 1.0) * 6) + (1 if near else 0))
-            for wx, wz, sz, yoff, sy_, sz_, c in ov[:n_ov]:
-                rl.draw_cube(V3(wx, gy + yoff, wz), sz, sy_, sz_, c)
+            for wx, wz, sz, c in ov[:n_ov]:
+                sack(rl, V3, wx, gy, wz, sz, c)
 
     def _draw_rails(self, rl, V3, job, gy_of):
         c = job.car

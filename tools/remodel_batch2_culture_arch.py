@@ -134,22 +134,18 @@ def add_pitched_pediment_flush(mb: MeshBuilder, cx, y0, cz, width, depth, height
 
 
 # ---------------------------------------------------------------------------
-# 1. ARCHAEOLOGICAL MUSEUM (osm_229930502) - Pass 03 Photo-Accurate
+# 1. ARCHAEOLOGICAL MUSEUM (osm_229930502) - Pass 04 Direct Photo Blueprint
 # ---------------------------------------------------------------------------
 
 def remodel_arch_museum(rings):
+    """Exact 3-part classical composition matching the 2 uploaded reference photos:
+    Left Curved Colonnaded Rotunda | Recessed 3-Col Wing | Projecting 6-Col Pedimented Portico | Recessed 3-Col Wing | Right Curved Rotunda
+    With deep 3-tier dentil entablature, properly inset compact attic drums + low-profile ribbed domes, raised podium balustrade & front steps!
+    """
     oid = 229930502
     ring = rings[oid]
     cx, cz, loc = local_ring(ring)
     mb = MeshBuilder()
-
-    # Main 4-story recessed dark-glass neoclassical core + stone podium terrace
-    total_h, lid = add_overdetailed_facade(
-        mb, loc, floors=4, floor_h=4.0, ground_h=5.2,
-        wall_col=CREAM_W, trim_col=CREAM, glass_col=GLASS_DARK,
-        bay_w=3.4, pilasters=False, curtain_wall=True, balustrade=True, urns=True,
-        cornice_h=0.92, roof_hvac=False,
-    )
 
     # Identify exact riverfront SW edge facing Eye Bridge (490, 104)
     best_e = None
@@ -170,54 +166,128 @@ def remodel_arch_museum(rings):
     nx, nz = math.cos(nyaw), math.sin(nyaw)
     tx, tz = math.cos(tyaw), math.sin(tyaw)
 
-    # Grand raised riverfront stone podium terrace + white balustrade + bronze statues along colonnade (matching 09d48f6d!)
-    mb.box(fmx + nx * 2.4, 0.0, fmz + nz * 2.4, fL + 4.0, 1.15, 5.2, CREAM_W, yaw=tyaw)
-    mb.box(fmx + nx * 4.8, 1.15, fmz + nz * 4.8, fL + 4.0, 0.16, 0.36, CREAM_D, yaw=tyaw)
-    mb.box(fmx + nx * 4.8, 2.02, fmz + nz * 4.8, fL + 4.0, 0.14, 0.38, CREAM_W, yaw=tyaw)
-    for k in range(44):
-        u = -fL * 0.48 + k * (fL * 0.96 / 43.0)
-        mb.box(fmx + tx * u + nx * 4.8, 1.31, fmz + tz * u + nz * 4.8, 0.12, 0.72, 0.14, CREAM_W, yaw=tyaw)
+    # Local frame centered on riverfront midpoint: u along facade, v outward toward Vardar, y up
+    def P(u, y, v):
+        return (fmx + tx * u + nx * v, y, fmz + tz * u + nz * v)
 
-    # 12 Colossal fluted Corinthian columns across the grand riverfront portico + twin vertical purple museum banners!
-    for k in range(12):
-        u = -fL * 0.45 + k * (fL * 0.90 / 11.0)
-        px, pz = fmx + tx * u + nx * 2.1, fmz + tz * u + nz * 2.1
-        mb.fluted_column(px, 1.15, pz, 0.68, 0.56, total_h - 1.2, flutes=18, col=CREAM_W)
-        mb.sphere((px, 1.35, pz), 0.14, GLASS_WARM, st=4, sl=6, mat=2, light=lid + k)
-        if k in (2, 4, 7, 9):
-            add_sculpted_statue(mb, px + nx * 1.4, 1.15, pz + nz * 1.4, nyaw, scale=1.05, col=BRONZE)
-    # Twin vertical purple Archaeological Museum banners hanging in the central portico bay (exact detail from 09d48f6d!)
-    for s in (-1.4, 1.4):
-        mb.box(fmx + tx * s + nx * 0.85, 5.2, fmz + tz * s + nz * 0.85, 1.75, 8.2, 0.12, BANNER_PURPLE, yaw=tyaw)
+    # 1. Rear & side recessed dark-glass neoclassical body behind the monumental riverfront composition
+    H_col = 14.4          # colossal column height (sitting on 1.8m podium -> y = 1.8 .. 16.2)
+    y_pod = 1.8
+    y_ent = y_pod + H_col  # 16.2m: top of columns / bottom of deep 3-tier entablature
+    H_ent = 3.2            # deep classical architrave + frieze + dentil/modillion cornice (y = 16.2 .. 19.4)
+    y_roof = y_ent + H_ent
 
-    # TRUE PITCHED TRIANGULAR GREEK PEDIMENT positioned FLUSH over the front riverfront portico!
-    add_pitched_pediment_flush(mb, fmx - nx * 2.5, total_h - 0.1, fmz - nz * 2.5,
-                               width=min(fL * 0.66, 26.5), depth=11.0, height=5.8, tyaw=tyaw, nyaw=nyaw)
+    # Core building prism on exact OSM footprint (meets y_roof flush with zero floating gap!)
+    total_h_bg, lid = add_overdetailed_facade(
+        mb, loc, floors=4, floor_h=4.5, ground_h=5.5,
+        wall_col=CREAM_W, trim_col=CREAM, glass_col=GLASS_DARK,
+        bay_w=3.2, pilasters=False, curtain_wall=True, balustrade=False, urns=False,
+        cornice_h=1.2, roof_hvac=False,
+    )
+    # Dark waterproof roof flush atop rear core
+    mb.prism([(x * 0.96, z * 0.96) for x, z in loc], total_h_bg, total_h_bg + 0.35, ROOF_SLATE, top=True, bottom=False)
 
-    # Full-height curved colonnaded corner rotundas at BOTH ends of the riverfront facade + ribbed copper domes!
-    for rx, rz in ((ax, az), (bx, bz)):
-        # Ground-to-roof cylindrical rotunda drum with 8 curving fluted Corinthian columns
-        mb.lathe(rx, rz, [(6.6, 0.0), (6.6, total_h), (7.1, total_h + 0.55)], GLASS_DARK, n=32, mat=2)
+    # 2. Raised white-stone podium terrace + continuous white balustrade + wide monumental riverfront steps!
+    span_w = max(fL, 48.0)
+    mb.box(*P(0.0, 0.0, 2.2), span_w + 14.0, y_pod, 8.5, CREAM_W, yaw=tyaw)
+    # Balustrade along front edge of podium
+    mb.box(*P(0.0, y_pod, 6.2), span_w + 12.0, 0.18, 0.36, CREAM_D, yaw=tyaw)
+    mb.box(*P(0.0, y_pod + 0.95, 6.2), span_w + 12.0, 0.14, 0.40, CREAM_W, yaw=tyaw)
+    for k in range(56):
+        u = -(span_w * 0.5 + 5.5) + k * ((span_w + 11.0) / 55.0)
+        mb.box(*P(u, y_pod + 0.18, 6.2), 0.12, 0.77, 0.14, CREAM_W, yaw=tyaw)
+    # Grand stepped grey-stone staircase descending from left podium toward lower quay (matching photo 2!)
+    for st_i in range(6):
+        mb.box(*P(-span_w * 0.28, st_i * 0.28, 7.6 - st_i * 0.38), 11.0, 0.28, 0.42, STONE_M, yaw=tyaw)
+
+    # 3. PROJECTING 6-COLUMN CENTRAL PORTICO (width ~22m, projecting forward v = +3.6m)
+    port_w = min(span_w * 0.48, 23.0)
+    # Deep 3-tier projecting entablature over the 6 central columns (architrave + inscription frieze + dentils + cornice)
+    mb.box(*P(0.0, y_ent, 1.8), port_w + 1.4, 1.0, 6.2, CREAM_W, yaw=tyaw)
+    mb.box(*P(0.0, y_ent + 1.0, 1.9), port_w + 1.8, 1.25, 6.5, CREAM, yaw=tyaw)  # inscription frieze band
+    mb.box(*P(0.0, y_ent + 2.25, 2.0), port_w + 2.6, 0.95, 7.2, CREAM_W, yaw=tyaw)  # bold overhanging cornice
+    for k in range(28):
+        u = -port_w * 0.5 + k * (port_w / 27.0)
+        mb.box(*P(u, y_ent + 2.05, 5.25), 0.24, 0.26, 0.34, CREAM_D, yaw=tyaw)
+    # 6 Colossal thick fluted Corinthian columns on tall square plinths supporting the central portico!
+    for k in range(6):
+        u = -port_w * 0.44 + k * (port_w * 0.88 / 5.0)
+        # Tall square classical plinth base
+        mb.box(*P(u, y_pod, 4.35), 1.95, 1.15, 1.95, CREAM_D, yaw=tyaw)
+        mb.fluted_column(*P(u, y_pod + 1.15, 4.35), 0.78, 0.66, H_col - 1.15, flutes=20, col=CREAM_W)
+        mb.sphere(P(u, y_pod + 1.35, 4.35), 0.14, GLASS_WARM, st=4, sl=6, mat=2, light=lid + k)
+    # Twin dark-framed museum banners with gold crests hanging in the central bays (matching photo 1!)
+    for s in (-2.2, 2.2):
+        mb.box(*P(s, y_pod + 2.8, 1.8), 2.1, 8.4, 0.14, (44, 46, 56), yaw=tyaw)
+        mb.sphere(P(s, y_pod + 9.2, 1.92), 0.55, GOLD, st=5, sl=8, mat=1)
+
+    # Grand Pitched Triangular Greek Pediment flush over the 6-column central portico!
+    add_pitched_pediment_flush(mb, *P(0.0, y_roof - 1.4, 1.9),
+                               width=port_w + 1.8, depth=6.4, height=5.4, tyaw=tyaw, nyaw=nyaw)
+
+    # 4. RECESSED FLANKING WINGS (3 colossal columns on each side between central portico and corner rotundas!)
+    wing_u_start = port_w * 0.5 + 1.6
+    rot_u = span_w * 0.5 + 1.5
+    for side in (-1, 1):
+        u_mid = side * (wing_u_start + rot_u - 4.5) * 0.5
+        w_len = max(6.0, abs(rot_u - 4.5 - wing_u_start) + 2.0)
+        # Continuous 3-tier classical entablature across flanking wing
+        mb.box(*P(u_mid, y_ent, 0.6), w_len, 1.0, 4.6, CREAM_W, yaw=tyaw)
+        mb.box(*P(u_mid, y_ent + 1.0, 0.7), w_len, 1.15, 4.9, CREAM, yaw=tyaw)
+        mb.box(*P(u_mid, y_ent + 2.15, 0.8), w_len + 0.6, 0.90, 5.5, CREAM_W, yaw=tyaw)
+        for k in range(3):
+            u = side * (wing_u_start + 1.2 + k * ((rot_u - 6.2 - wing_u_start) / 2.0))
+            mb.box(*P(u, y_pod, 2.65), 1.85, 1.15, 1.85, CREAM_D, yaw=tyaw)
+            mb.fluted_column(*P(u, y_pod + 1.15, 2.65), 0.74, 0.62, H_col - 1.15, flutes=20, col=CREAM_W)
+            mb.sphere(P(u, y_pod + 1.35, 2.65), 0.14, GLASS_WARM, st=4, sl=6, mat=2, light=lid + 10 + k)
+
+    # 5. TWIN FULL-HEIGHT CURVED COLONNADED CORNER ROTUNDAS w/ BOLD 3-TIER CIRCULAR ENTABLATURE & INSET COMPACT DOMES!
+    R_rot = 7.4
+    for side in (-1, 1):
+        rx, _, rz = P(side * rot_u, 0.0, 1.4)
+        # Recessed curved bronze-dark curtain-wall glass cylinder inside the colonnade
+        mb.lathe(rx, rz, [(R_rot - 1.4, y_pod), (R_rot - 1.4, y_ent)], GLASS_DARK, n=32, mat=2)
+        # 10 colossal fluted Corinthian columns on square plinths wrapping the circular rotunda!
         for k in range(10):
             a = math.tau * k / 10.0
-            mb.fluted_column(rx + 6.95 * math.cos(a), 1.15, rz + 6.95 * math.sin(a), 0.58, 0.48, total_h - 1.2, flutes=16, col=CREAM_W)
-        # Circular entablature & windowed attic drum
-        mb.lathe(rx, rz, [(7.3, total_h - 0.8), (7.5, total_h + 0.5), (6.7, total_h + 0.6), (6.7, total_h + 3.6), (7.0, total_h + 3.9)], CREAM_W, n=36)
-        for k in range(14):
-            a = math.tau * k / 14.0
-            mb.box(rx + 6.76 * math.cos(a), total_h + 1.0, rz + 6.76 * math.sin(a), 0.18, 1.9, 1.10, GLASS_WARM, yaw=a, mat=2, light=lid + 30 + k)
-        # Smooth 16-ribbed dark copper dome + gilded spire & Macedonian flag
-        mb.lathe(rx, rz, [(6.4, total_h + 3.9), (5.6, total_h + 6.5), (3.5, total_h + 8.5), (0.3, total_h + 9.4)], COPPER_DOME, n=36, mat=1)
-        for k in range(16):
-            a = math.tau * k / 16.0
-            mb.tube((rx + 6.45 * math.cos(a), total_h + 3.9, rz + 6.45 * math.sin(a)),
-                    (rx + 3.55 * math.cos(a), total_h + 8.5, rz + 3.55 * math.sin(a)), 0.09, 0.06, COPPER_RIB, n=5, mat=1)
-        mb.tube((rx, total_h + 9.3, rz), (rx, total_h + 14.8, rz), 0.08, 0.04, GOLD, n=6, mat=1)
-        mb.quad((rx, total_h + 12.6, rz), (rx + 2.6, total_h + 12.7, rz), (rx + 2.6, total_h + 14.3, rz), (rx, total_h + 14.2, rz), FLAG_RED, double_sided=True)
+            cx_, cz_ = rx + (R_rot - 0.15) * math.cos(a), rz + (R_rot - 0.15) * math.sin(a)
+            mb.box(cx_, y_pod, cz_, 1.75, 1.15, 1.75, CREAM_D, yaw=a)
+            mb.fluted_column(cx_, y_pod + 1.15, cz_, 0.72, 0.60, H_col - 1.15, flutes=18, col=CREAM_W)
+        # Bold overhanging 3-tier circular classical entablature & dentil cornice above rotunda columns (matching photos!)
+        mb.lathe(rx, rz, [
+            (R_rot + 0.35, y_ent), (R_rot + 0.35, y_ent + 1.15),
+            (R_rot + 0.65, y_ent + 1.25), (R_rot + 0.65, y_ent + 2.25),
+            (R_rot + 1.25, y_ent + 2.35), (R_rot + 1.35, y_ent + 3.25), (R_rot + 0.4, y_ent + 3.40),
+        ], CREAM_W, n=40)
+        # Dentil ring underneath circular cornice overhang
+        for k in range(32):
+            a = math.tau * k / 32.0
+            mb.box(rx + (R_rot + 0.95) * math.cos(a), y_ent + 2.10, rz + (R_rot + 0.95) * math.sin(a),
+                   0.24, 0.28, 0.32, CREAM_D, yaw=a)
+        # PROPERLY INSET COMPACT WHITE ATTIC DRUM (~62% of rotunda radius, matching both photos!)
+        R_drum = R_rot * 0.64  # ~4.7m
+        mb.lathe(rx, rz, [(R_drum, y_ent + 3.4), (R_drum, y_ent + 5.6), (R_drum + 0.35, y_ent + 5.95)], CREAM_W, n=32)
+        for k in range(10):
+            a = math.tau * k / 10.0
+            mb.box(rx + (R_drum + 0.06) * math.cos(a), y_ent + 3.9, rz + (R_drum + 0.06) * math.sin(a),
+                   0.16, 1.25, 0.92, GLASS_BLUE, yaw=a, mat=2, light=lid + 30 + k)
+        # COMPACT LOW-PROFILE 12-RIBBED DARK CHARCOAL-COPPER DOME + TALL THIN FLAGPOLE!
+        mb.lathe(rx, rz, [
+            (R_drum - 0.1, y_ent + 5.95), (R_drum * 0.88, y_ent + 7.4),
+            (R_drum * 0.56, y_ent + 8.65), (0.25, y_ent + 9.25),
+        ], COPPER_DOME, n=32, mat=1)
+        for k in range(12):
+            a = math.tau * k / 12.0
+            mb.tube((rx + (R_drum - 0.05) * math.cos(a), y_ent + 5.95, rz + (R_drum - 0.05) * math.sin(a)),
+                    (rx + (R_drum * 0.56) * math.cos(a), y_ent + 8.65, rz + (R_drum * 0.56) * math.sin(a)),
+                    0.07, 0.05, COPPER_RIB, n=5, mat=1)
+        mb.tube((rx, y_ent + 9.2, rz), (rx, y_ent + 15.0, rz), 0.07, 0.035, GOLD, n=6, mat=1)
+        mb.quad((rx, y_ent + 12.8, rz), (rx + 2.4, y_ent + 12.9, rz),
+                (rx + 2.4, y_ent + 14.4, rz), (rx, y_ent + 14.3, rz), FLAG_RED, double_sided=True)
 
     return write_ultra_asset(
         mb, "osm_229930502_Archaeological_Museum", cx, cz, ring,
-        address="Archaeological Museum of North Macedonia", status="batch 2 pass 03 (photo-accurate)",
+        address="Archaeological Museum of North Macedonia", status="batch 2 pass 04 (direct photo blueprint)",
         freestanding=False, night_attr="_WINDOW_ID", emission_linear=(1.0, 0.84, 0.56),
     )
 

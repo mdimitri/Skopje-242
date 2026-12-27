@@ -1925,6 +1925,8 @@ class Renderer:
         g.draw(rl, V3, w.ground_y, rect, t, self._sh_c, self.frustum,
                self.sun if self.sun is not None else gl3d.SUN, sim.clock.dark)
         g.draw_beacons(rl, V3, sim.traffic.cars, w.ground_y, rect, t, fx.soft_id())
+        eye = self._cam.position
+        g.wash.draw(rl, g.t, fx.soft_id(), (eye.x, eye.z), sim.clock.dark)
 
     def _litter_model(self, style):
         if not hasattr(self, "litter_models"):

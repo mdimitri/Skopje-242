@@ -3843,6 +3843,13 @@ class Traffic:
             c.kind = rng.choices(vehicles.HEAVY, vehicles.HEAVY_W)[0]       # lorries drive only the big roads (tertiary and up)
         if e["w"] >= 5.5 and e["cls"] in ("residential", "living_street", "unclassified", "tertiary", "secondary") and rng.random() < 0.03:
             c.kind = garbage.truck_kind()                                   # garbage trucks go round the streets that have containers
+        elif e["w"] >= 8 and e["cls"] in ("residential", "unclassified", "tertiary", "secondary", "primary"):
+            hour = getattr(getattr(self.sim, "clock", None), "hour", 12)
+            if rng.random() < (0.002 if 7 <= hour < 10 or 15 <= hour < 19 else 0.035):
+                c.kind = vehicles.WASHER
+                n = lane_count(e, c.d)
+                c.lidx = n // 2 if n >= 3 and rng.random() < 0.5 else n - 1
+                self._set_lane(c, e)
         if vehicles.LARGE[c.kind] and e["w"] < (7 if c.kind in vehicles.HEAVY else 5.5 if c.kind == garbage.truck_kind() else 8):
             c.kind = vehicles.random_car_kind(rng, vehicles.cars_at(px, py))
         if e.get("lane_taper"):
@@ -3853,6 +3860,8 @@ class Traffic:
             self._set_lane(c, e)
         c.color = vehicles.random_color(c.kind, rng)
         c.pace = rng.uniform(0.85, TRAFFIC_SPEED_FACTOR) * vehicles.SPEED[c.kind]
+        if c.kind == vehicles.WASHER:
+            c.pace *= 0.65
         c.v = 0.0
         c.x, c.y, c.h = self._place(c)
         c.gz = w.level(c.x, c.y, 1e9 if e["bridge"] else -1e9)
