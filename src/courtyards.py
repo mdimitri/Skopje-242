@@ -1,5 +1,8 @@
 """Near-field apartment grounds. Coordinates in this module are (east, south)."""
 import hashlib
+import time
+import startcache
+from collections import defaultdict
 import json
 import pickle
 import yardart
@@ -1159,14 +1162,16 @@ def build(w, key):
 
 
 def _path(w, key):
-    return Path(w.path)/f'start_yards_{key[0]}_{key[1]}.bin'
+    return yardground.folder(w)/f'start_yards_{key[0]}_{key[1]}.bin'
 
 
 def _read(w, key, check=False):
     """Validate the header without paging in distant meshes during startup."""
     try:
         with _path(w, key).open('rb') as f:
-            if f.read(32) != w._yard_signature:
+            header = f.read(32)
+            expected = w._yard_keys.get(key)
+            if header != expected and (expected is None or w._yard_imports.get(key) != (expected, header)):
                 return None
             count = f.read(4)
             n = int.from_bytes(count, 'little')
@@ -1197,7 +1202,7 @@ def _save(w, key):
     tmp = path.with_suffix(f'.{os.getpid()}.tmp')
     try:
         with tmp.open('wb') as f:
-            f.write(w._yard_signature)
+            f.write(w._yard_keys[key])
             f.write(n.to_bytes(4, 'little'))
             for array in arrays or ():
                 f.write(np.ascontiguousarray(array))
@@ -1229,7 +1234,7 @@ def _generate(w, pending, layouts=False, pool=None):
 
     # Workers need terrain and placement inputs, not the live world's mesh
     # mapping, routing graph, collision indices or other runtime services.
-    fields = ('path _yard_signature chunk chunks buildings roads rails areas trees parked lamps esc '
+    fields = ('path _yard_keys chunk chunks buildings roads rails areas trees parked lamps esc '
               'road_surface_tiles tree_keep _yard_slabs _yard_beds ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
     view = object.__new__(type(w))
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
@@ -1247,46 +1252,183 @@ def _generate(w, pending, layouts=False, pool=None):
             _inputs.cache_clear()  # release a local fallback snapshot
 
 
-def prepare(w, progress, pool=None, point=None, checking=None):
+def _digest(*values):
+    return hashlib.sha256(pickle.dumps(values, 5)).digest()
+
+
+def _terrain(w, x, z):
+    if not hasattr(w, 'tgrid'):
+        return None
+    x, z = x+w.hx, z+w.hy
+    a, b = max(0, int(x/w.tstep)), max(0, int(z/w.tstep))
+    n = math.ceil(w.chunk/w.tstep) + 2
+    cuts = []
+    if w.qidx is not None:
+        size = w.qstep*w.qtile
+        for j in range(max(0, int(z/size)), min(w.qnty, int((z+w.chunk)/size)+1)):
+            for i in range(max(0, int(x/size)), min(w.qntx, int((x+w.chunk)/size)+1)):
+                t = w.qidx_a[j, i]
+                if t >= 0:
+                    cuts.append((i, j, w.qstep, w.qd[t]))
+    return _digest(x, z, w.tstep, w.tgrid[b:b+n, a:a+n], cuts)
+
+
+@lru_cache(64)
+def _mask(raw):
+    cells = tile_data(raw)
+    return (cells != 0).astype('B') + ((cells > 10) & (cells < 30))
+
+
+def _surface(w, x, z):
+    """Only the occupied and walkable masks enter street_cells, never exact kerb heights."""
+    pieces = []
+    for i in range(math.floor(x/300), math.floor((x+w.chunk)/300)+1):
+        for j in range(math.floor(z/300), math.floor((z+w.chunk)/300)+1):
+            raw = (w.road_surface_tiles or {}).get((i, j))
+            if not raw:
+                continue
+            a, b = int(x*2)-600*i, int(z*2)-600*j
+            n = int(w.chunk*2)
+            part = _mask(raw)[max(0, b):b+n, max(0, a):a+n]
+            if part.any():
+                pieces.append((i, j, part.tobytes()))
+    return pieces
+
+
+def _inputs_by_chunk(w, pages):
+    """Fingerprint source geometry before adding generated trees and slabs."""
+    y = yardground
+    layout = startcache.code_key(y.blocks, y.near_blocks, y._hash, y.noise, y.footpaths, y._near,
+        y.gardened.__wrapped__, y.gardens, y._garden, y._species, y.layout, y._trees, y.stops,
+        y.REACH, y.TREE_CELL, y.QUARTER, y.COURT, y.FRONT, y.WALK, y.GARDEN, y.PROMENADE, y.WEIGHTS,
+        repr((y.CORNERS, y.SIZES, sorted(y.BROAD), sorted(y.CONIFERS))), y.treegen.pick, y.treegen.BUSH_KIND,
+        obstacles, nearby, street_cells, tile_data.__wrapped__, footprint, section.__wrapped__, parts)
+    mesh = _digest(Path(__file__).read_bytes(), Path(yardart.__file__).read_bytes(),
+        startcache.code_key(y.furnish, y.barriers, y.plant, y._turned, y._ahead, y.stops, y.wear, y.sink,
+                            y.noise, y._hash, y.SLAB, y.footpaths, y._near, getattr(type(w), 'th_v', None),
+                            getattr(type(w), 'quay_cut_v', None)))
+    extra, pois = defaultdict(list), defaultdict(list)
+
+    def cell(x, z):
+        return math.floor(x/w.chunk), math.floor(z/w.chunk)
+
+    def region(a, b, X, Z):
+        return tuple((i, j) for i in range(a, X+1) for j in range(b, Z+1))
+
+    for rows in (w.parked, getattr(w, 'lamps', ())):
+        for row in rows:
+            extra[cell(*row[:2])].append(tuple(row))
+    for stair in getattr(w, 'esc', {}).get('stairs', ()):
+        line = [p[:2] for p in stair['path'][:6]]
+        xs, zs = zip(*line)
+        for k in region(*cell(min(xs), min(zs)), *cell(max(xs), max(zs))):
+            extra[k].append(line)
+    businesses.cache_clear()
+    points, kinds = businesses()
+    for (x, z), kind in zip(sh.get_coordinates(points.geometries), kinds):
+        pois[cell(x, z)].append((float(x), float(z), kind))
+
+    gardens, regions, needed = {}, {}, set()
+    for x, z in pages:
+        q = y.QUARTER
+        i, j = x//q, z//q
+        # A garden is solved for a whole neighbourhood, including bordering obstacles.
+        gardens[x, z] = (region(i*q-1, j*q-1, i*q+q, j*q+q) if y.gardened(i, j)
+                         else region(x-1, z-1, x+1, z+1))
+        a, b, X, Z = x-1, z-1, x+1, z+1
+        for idx in w.chunks[x, z]['b']:
+            l, t, r, u = w.buildings[idx]['bb']
+            if cell((l+r)/2, (t+u)/2) == (x, z):
+                # Include approaches extending beyond long building footprints.
+                lo, top = cell(l-40, t-40)
+                hi, bottom = cell(r+40, u+40)
+                a, b, X, Z = min(a, lo), min(b, top), max(X, hi), max(Z, bottom)
+        regions[x, z] = region(a, b, X, Z)
+        needed.update(regions[x, z])
+        needed.update(gardens[x, z])
+
+    local, visual = {}, {}
+    roofs = getattr(w, 'ultra_roofs', {})
+    for k in sorted(needed):
+        ch = w.chunks.get(k, {})
+        ids = ch.get('t', [])
+        x, z = (i*w.chunk for i in k)
+        local[k] = _digest(k, w.chunk, extra.get(k), _surface(w, x, z),
+            [(i, w.buildings[i], roofs.get(i)) for i in ch.get('b', ())],
+            [(i, w.roads[i]) for i, _ in ch.get('r', ())],
+            [w.areas[i] for i, _ in ch.get('a', ())], [w.rails[i] for i, _ in ch.get('rail', ())],
+            w.trees[ids, :2], w.tree_keep[ids])
+        visual[k] = _digest(local[k], pois.get(k), _terrain(w, x, z))
+    _mask.cache_clear()
+    keys = {k: _digest(layout, k, [local[t] for t in gardens[k]]) for k in pages}
+    return keys, visual, regions, mesh
+
+
+def prepare(w, progress, pool=None, point=None, stage=None, log=print):
     """Build missing and stale pages while the loading screen is active."""
-    digest = hashlib.sha256(Path(__file__).read_bytes())
-    for module in (yardart, yardground):
-        digest.update(Path(module.__file__).read_bytes())
-    digest.update(w.manifest_sig() or b'')
-    digest.update(repr(getattr(w, 'ultra_roofs', {})).encode())
-    digest.update(repr(getattr(w, 'stair_heights', {})).encode())
-    if poi_path().exists():
-        digest.update(poi_path().read_bytes())
-    w._yard_signature = digest.digest()
-    pages = {key for key, ch in w.chunks.items() if ch.get('b')}
-    w._yard_pages = pages
+    start = time.perf_counter()
+    pages = sorted(k for k, ch in w.chunks.items() if ch.get('b'))
+    w._yard_pages = set(pages)
+    w._yard_keys = {}
     reuse = os.environ.get('SK242_STARTCACHE') != '0'
     done = 0
+
+    def report(name, i, total):
+        if stage:
+            stage(name, i, total)
+
     try:
-        if getattr(w, 'road_surface_tiles', None):
-            ground = yardground.load(w, w._yard_signature) if reuse else None
-            if ground is None:
-                ground = {}
-                keys = sorted(pages)
-                for key, result in _generate(w, keys, True, pool):
-                    ground[key] = result
-                    progress(len(ground), len(keys))
-                    if point:
-                        point(key)
-                yardground.save(w, w._yard_signature, ground)
-            yardground.apply(w, ground)
-        pending = []
-        for i, key in enumerate(sorted(pages)):
-            if checking and i % 16 == 0:
-                checking(i, len(pages))
-            if not reuse or not _read(w, key, check=True):
-                pending.append(key)
-        progress(0, len(pending))
-        for done, (key, _) in enumerate(_generate(w, pending, pool=pool), 1):
-            progress(done, len(pending))
+        folder = yardground.folder(w)
+        folder.mkdir(exist_ok=True)
+        # Already verified city-wide pages can be hard-linked without changing a running game's headers.
+        w._yard_imports = yardground.read(folder / 'imported.pkl', {})
+        path = folder / 'layouts.pkl'
+        report('read', 0, 1)
+        old, ground = yardground.read(path, ({}, {})) if reuse else ({}, {})
+        report('read', 1, 1)
+        read = time.perf_counter()
+        report('validate', 0, len(pages))
+        keys, visual, regions, code = _inputs_by_chunk(w, pages)
+        checked = time.perf_counter()
+        pending = [k for k in pages if keys[k] != old.get(k) or k not in ground] if w.road_surface_tiles else []
+        ground = {k: ground[k] for k in pages if k in ground and w.road_surface_tiles}
+        report('layout', 0, len(pending))
+        for i, (key, result) in enumerate(_generate(w, pending, True, pool), 1):
+            ground[key] = result
+            report('layout', i, len(pending))
             if point:
                 point(key)
+        if pending or keys != old:
+            yardground.save(path, (keys, ground))
+        laid = time.perf_counter()
+        tiles, rasters, changed = yardground.paving(w, ground, reuse, lambda i, n: report('pave', i, n))
+        traffic = Path(w.path)/'start_yardtiles.pkl'
+        if changed or pending or not traffic.exists():
+            yardground.save(traffic, tiles)
+        paved = time.perf_counter()
+        if ground:
+            yardground.apply(w, ground, tiles)
+        applied = time.perf_counter()
+        content = {k: _digest(row) for k, row in ground.items()}
+        w._yard_signature = _digest(keys, content)
+        missing = []
+        for i, key in enumerate(pages):
+            w._yard_keys[key] = _digest(code, key, [(visual[k], content.get(k)) for k in regions[key]])
+            if i % 16 == 0:
+                report('validate', i, len(pages))
+            if not reuse or not _read(w, key, check=True):
+                missing.append(key)
+        report('validate', len(pages), len(pages))
+        validated = time.perf_counter()
+        progress(0, len(missing))
+        for done, (key, _) in enumerate(_generate(w, missing, pool=pool), 1):
+            progress(done, len(missing))
+            if point:
+                point(key)
+        log(f'[load] yards read={read-start:.3f}s inputs={checked-read:.3f}s '
+            f'layouts={len(pending)} in {laid-checked:.3f}s rasters={rasters} tiles={changed} in {paved-laid:.3f}s '
+            f'apply={applied-paved:.3f}s validate={validated-applied:.3f}s '
+            f'cached={len(pages)-done}/{len(pages)} rebuilt={done} total={time.perf_counter()-start:.3f}s')
     except OSError as exc:
-        # A read-only or full cache must not prevent the rest of the city loading.
-        print(f'[yards] unable to finish the courtyard cache: {exc}')
+        log(f'[yards] unable to finish the courtyard cache: {exc}')
     return done

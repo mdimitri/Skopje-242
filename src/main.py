@@ -1024,20 +1024,19 @@ def main():
             yards = ("Проверка на дворовите", 0, None, .05, 0)
             paving = ("Проверка на тротоарите", 0, None)
 
-            def yard_check(done, total):
+            def yard_stage(stage, done, total):
                 nonlocal yards
-                yards = "Проверка на дворовите", done, total, .15, .02
-
-            mesh_pass = False
+                label, base, span = {
+                    "read": ("Читање на дворовите од диск", .05, .01),
+                    "layout": ("Обнова на плановите на дворовите", .06, .07),
+                    "pave": ("Поплочување на дворовите", .13, .02),
+                    "validate": ("Проверка на дворовите", .15, .02),
+                }[stage]
+                yards = label, done, total, base, span
 
             def yard_count(done, total):
-                nonlocal yards, mesh_pass
-                if done == 0:
-                    mesh_pass = True
-                if mesh_pass:
-                    yards = "Дворови" if total else "Дворови од кеш", done, total, .17, .18
-                else:
-                    yards = "План на дворовите", done, total, .05, .10
+                nonlocal yards
+                yards = "Обнова на дворовите" if total else "Дворови од кеш", done, total, .17, .18
 
             def paving_count(done, total):
                 nonlocal paving
@@ -1064,8 +1063,7 @@ def main():
                         log(f"[load] worn paving made {made} in {time.perf_counter() - _t:.2f}s")
 
                     task = thread.submit(wear)
-                    made = courtyards.prepare(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_check)
-                    log(f"[load] courtyard pages rebuilt {made} in {time.perf_counter() - _t:.2f}s")
+                    courtyards.prepare(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_stage, log)
                     task.result()
 
             def draw_pages():

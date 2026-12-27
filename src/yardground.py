@@ -287,60 +287,104 @@ def _trees(w, key, homes, walls, hard, paved, old):
 
 
 # ------------------------------------------------------------ one saved layout per world
-def _file(w):
-    return Path(w.path) / "start_yardground.pkl"
+def folder(w):
+    # The world builder replaces the entire world directory on every rebake.
+    path = Path(w.path)
+    return path.with_name(path.name + ".yards")
 
 
-def load(w, signature=None):
+def read(path, default):
     try:
-        with _file(w).open("rb") as f:
-            sig, data = pickle.load(f)
+        with path.open("rb") as f:
+            return pickle.load(f)
     except (OSError, ValueError, EOFError, pickle.UnpicklingError):
-        return None
-    return data if signature is None or sig == signature else None
+        return default
 
 
-def save(w, signature, data):
-    tmp = _file(w).with_suffix(f".{os.getpid()}.tmp")
+def load(w):
+    return read(folder(w) / "layouts.pkl", ({}, None))[1]
+
+
+def save(path, data):
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
     try:
         with tmp.open("wb") as f:
-            pickle.dump((signature, data), f, 5)
-        os.replace(tmp, _file(w))
+            pickle.dump(data, f, 5)
+        os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def pave(w, data):
-    """Walkers, cars and grass see the slabs through the half-metre pavement map."""
+def raster(slabs):
+    """Flat half-metre cell indices per road tile, independent of the underlying road."""
     tiles = {}
-    for key, (slabs, *_) in data.items():
-        for p in map(sh.from_wkb, slabs):
-            x0, z0, x1, z1 = np.floor(np.array(p.bounds) * 2).astype(int)
-            gx, gz = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1))
-            hit = sh.contains_xy(p, (gx + .5) / 2, (gz + .5) / 2)
-            gx, gz = gx[hit], gz[hit]
-            for t in set(zip((gx // 600).tolist(), (gz // 600).tolist())):
-                own = (gx // 600 == t[0]) & (gz // 600 == t[1])
-                if t not in tiles:
-                    raw = w.road_surface_tiles.get(t)
-                    tiles[t] = (np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")).reshape(600, 600)
-                a, b = gz[own] - t[1] * 600, gx[own] - t[0] * 600
-                old = tiles[t][a, b]
-                tiles[t][a, b] = np.where(old == 0, SLAB, old)
-    for t, cells in tiles.items():
-        w.road_surface_tiles[t] = zlib.compress(cells.tobytes(), 1)
+    for p in map(sh.from_wkb, slabs):
+        x0, z0, x1, z1 = np.floor(np.array(p.bounds) * 2).astype(int)
+        gx, gz = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1))
+        hit = sh.contains_xy(p, (gx + .5) / 2, (gz + .5) / 2)
+        gx, gz = gx[hit], gz[hit]
+        for t in set(zip((gx // 600).tolist(), (gz // 600).tolist())):
+            own = (gx // 600 == t[0]) & (gz // 600 == t[1])
+            tiles.setdefault(t, []).append((gz[own] % 600 * 600 + gx[own] % 600).astype(np.int32))
+    return {t: zlib.compress(np.concatenate(rows).tobytes(), 1) for t, rows in tiles.items()}
+
+
+def paving(w, data, reuse, report):
+    import hashlib
+    import startcache
+    path = folder(w) / "paving.pkl"
+    version = startcache.code_key(raster, overlay, SLAB)
+    old, masks, bases, tiles = read(path, ({}, {}, {}, {})) if reuse else ({}, {}, {}, {})
+    keys = {k: hashlib.sha256(pickle.dumps((version, slabs))).digest()
+            for k, (slabs, *_) in data.items() if slabs}
+    pending = [k for k in keys if keys[k] != old.get(k) or k not in masks]
+    report(0, len(pending))
+    masks = {k: masks[k] for k in keys if k in masks}
+    for i, k in enumerate(pending, 1):
+        masks[k] = raster(data[k][0])
+        report(i, len(pending))
+    by_tile = {}
+    for k in sorted(masks):
+        for t, indices in masks[k].items():
+            by_tile.setdefault(t, []).append(indices)
+    current = {t: hashlib.sha256(pickle.dumps((version, w.road_surface_tiles.get(t), rows))).digest()
+               for t, rows in by_tile.items()}
+    changed = [t for t in current if bases.get(t) != current[t] or t not in tiles]
+    tiles = {t: tiles[t] for t in current if t in tiles}
+    for t in changed:
+        tiles[t] = overlay(w.road_surface_tiles.get(t), by_tile[t])
+    if pending or changed or keys != old or current != bases:
+        save(path, (keys, masks, current, tiles))
+    return tiles, len(pending), len(changed)
+
+
+def overlay(raw, rows):
+    cells = np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")
+    for row in rows:
+        ids = np.frombuffer(zlib.decompress(row), np.int32)
+        cells[ids[cells[ids] == 0]] = SLAB
+    return zlib.compress(cells.tobytes(), 1)
+
+
+def install(w, tiles):
+    w.road_surface_tiles.update(tiles)
     w._road_surface_cache = {}
     w._rs_last = (None, None)
     w._ground_y_cache, w._ground_y_prev = {}, {}
     w._ped_ground_cache, w._ped_ground_prev = {}, {}
 
 
-def apply(w, data):
+def apply(w, data, tiles=None):
     """Adds the slabs and the trees to a loaded world."""
     w._yard_slabs = {key: [sh.from_wkb(p) for p in slabs] for key, (slabs, *_) in data.items() if slabs}
     w._yard_stops = [stop for _, (_, _, furniture, *_) in sorted(data.items()) for stop in furniture]
     w._yard_beds = {key: [(sh.from_wkb(bed), lots) for bed, lots in beds[0]] for key, (_, _, _, *beds) in data.items() if beds and beds[0]}
-    pave(w, data)
+    if tiles is None:
+        tiles = dict(w.road_surface_tiles)
+        for slabs, *_ in data.values():
+            for t, row in raster(slabs).items():
+                tiles[t] = overlay(tiles.get(t), [row])
+    install(w, tiles)
     rows = [(key, r) for key, (_, trees, *_) in sorted(data.items()) for r in trees]
     if not rows:
         return

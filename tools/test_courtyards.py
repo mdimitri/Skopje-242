@@ -18,7 +18,11 @@ def test_startup_cache():
     key = (3, 5)
     arrays = (np.arange(9, dtype='f').reshape(3,3), np.ones((3,2), 'f'), np.full((3,4), 194, 'B'))
     with tempfile.TemporaryDirectory() as folder, patch.dict(c.os.environ, SK242_STARTCACHE='1'):
-        w = SimpleNamespace(path=folder, chunks={key: dict(b=[0])}, manifest_sig=lambda: b'world')
+        path = Path(folder)/'world'
+        path.mkdir()
+        w = SimpleNamespace(path=path, chunks={key: dict(b=[0])}, chunk=120, road_surface_tiles={},
+                            buildings=[dict(bb=(365, 605, 380, 620))], parked=[], trees=np.zeros((0, 4)),
+                            tree_keep=np.zeros(0, bool))
         progress = []
         def report(done, total):
             progress.append((done, total))
@@ -36,10 +40,49 @@ def test_startup_cache():
             generate.assert_called_once_with(w,key)
             assert c.prepare(w, report) == 1
             w.manifest_sig = lambda: b'changed'
+            assert c.prepare(w, report) == 0
+            w.buildings[0]['h'] = 14
             generate.return_value = None
             assert c.prepare(w, report) == 1
             assert c.cached(w,key) is None and c.prepare(w, report) == 0
             assert generate.call_count == 3
+
+
+def test_local_cache():
+    from unittest.mock import patch
+    import yardground as y
+    keys = [(0, 0), (1, 0), (20, 0)]
+    with tempfile.TemporaryDirectory() as folder, patch.dict(c.os.environ, SK242_STARTCACHE='1'):
+        path = Path(folder)/'world'
+        path.mkdir()
+        def world(height=12):
+            return SimpleNamespace(path=path, chunk=120, chunks={k: dict(b=[i]) for i, k in enumerate(keys)},
+                buildings=[dict(bb=(120*x+1, 1, 120*x+15, 15), h=height if x == 0 else 12) for x, _ in keys],
+                trees=np.empty((0, 4)), tree_keep=np.zeros(0, bool), parked=[],
+                road_surface_tiles={(0, 0): zlib.compress(bytes(360000))})
+
+        def layout(w, key):
+            x = key[0]*120
+            return [sh.box(x+3, 3, x+6, 6).wkb], [], [], []
+
+        def run(w):
+            return c.prepare(w, lambda *_: None)
+
+        with patch.object(y, 'layout', side_effect=layout) as plans, patch.object(c, 'build', return_value=None), \
+                patch.object(y, 'raster', wraps=y.raster) as raster:
+            w = world()
+            assert run(w) == 3 and raster.call_count == 3
+            assert y.read(path/'start_yardtiles.pkl', {}) == w.road_surface_tiles
+            path.rename(path.parent/'old')
+            path.mkdir()
+            plans.reset_mock()
+            raster.reset_mock()
+            fresh = world()
+            assert run(fresh) == 0 and fresh.road_surface_tiles == w.road_surface_tiles
+            assert not plans.called and not raster.called
+            assert run(world(18)) == 2 and plans.call_count == 2 and not raster.called
+            c._path(w, keys[-1]).unlink()
+            assert run(world(18)) == 1 and plans.call_count == 2 and not raster.called
 
 
 def test_gardens():
@@ -296,6 +339,7 @@ def test_common():
 
 if __name__ == '__main__':
     test_startup_cache()
+    test_local_cache()
     test_split_slab()
     test_gardens()
     test_canopy_entries()
