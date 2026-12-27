@@ -2,6 +2,7 @@
 
 courtyards.prepare works the layout out once per world, a chunk at a time, on its loading workers.  Everything is picked
 from world coordinates, so neighbouring chunks agree.  Coordinates are (east, south), as in courtyards.py."""
+from functools import lru_cache
 import math
 import os
 import pickle
@@ -83,14 +84,132 @@ def _near(w, bounds):
     return courtyards.nearby(w, bounds)
 
 
+QUARTER = 3                     # chunks along the side of a neighbourhood
+COURT = 23.0                    # blocks up to twice this far apart share a garden
+FRONT, WALK = 3.9, 2.1          # fenced strip in front of a house, then the footpath between it and the garden
+CORNERS = dict(join_style="mitre", mitre_limit=1.5)
+GARDEN = ("seating", "garden", "pergola", "planters", "sand", "bench")
+
+
+@lru_cache(None)
+def gardened(i, j):
+    """Half of the neighbourhoods fill the space between their rows of blocks with gardens."""
+    return _hash(i, j, 80) < .5
+
+
+def gardens(w, key):
+    """Gardens of the neighbourhood around a chunk: (shape, [(kind, corner, direction)], tree rows).
+
+    A garden fills what lies between facing blocks, except for a fenced strip and a footpath along every block.
+    """
+    import courtyards
+    quarter = tuple(k // QUARTER for k in key)
+    if not gardened(*quarter):
+        return []
+    if not hasattr(w, "_yard_gardens"):
+        w._yard_gardens = {}
+    if quarter in w._yard_gardens:
+        return w._yard_gardens[quarter]
+    found = w._yard_gardens[quarter] = []
+    size = QUARTER * w.chunk
+    area = sh.box(quarter[0] * size, quarter[1] * size, (quarter[0] + 1) * size, (quarter[1] + 1) * size)
+    homes = near_blocks(w, area, 0)
+    if len(homes) < 2:
+        return found
+    shape = sh.union_all(homes)
+    between = shape.buffer(COURT, quad_segs=6).buffer(-COURT, quad_segs=6).intersection(area.buffer(-WALK))
+    between = between.difference(shape.buffer(FRONT + WALK, **CORNERS))
+    if between.is_empty:
+        return found
+    hard = courtyards.obstacles(w, None, between, 6, paths=True)
+    cut = [g.buffer(WALK, quad_segs=2) for g in hard.geometries if g.area > 1.2 or g.length > 9]
+    cut += [sh.LineString(r["pts"]).buffer(r["w"] / 2 + 1.8, quad_segs=2) for _, r in footpaths(w, key, between.buffer(6).bounds)]
+    cut += list(courtyards.street_cells(w, between.buffer(3).bounds, pavement=True))
+    free = between.difference(sh.union_all(cut))
+    ids = sorted({j for c in _near(w, area.bounds) for j in c.get("t", []) if w.tree_keep[j]})
+    old = [tuple(p) for p in w.trees[ids, :2]] if ids else []
+    for p in courtyards.parts(free.buffer(-1.9, join_style="mitre").buffer(1.9, **CORNERS)):
+        ring = np.asarray(p.minimum_rotated_rectangle.exterior.coords)
+        a, b, c = max((ring[:3], ring[1:4]), key=lambda e: math.dist(e[0], e[1]))
+        length = math.dist(a, b)
+        n = max(1, round(length / 24))                      # a walk across after every 24 metres or so
+        walks = [sh.LineString([a + (b - a) * k / n, c + (a - b) * (1 - k / n)]) for k in range(1, n)]
+        for bed in courtyards.parts(p.difference(sh.union_all([q.buffer(WALK / 2) for q in walks])) if walks else p):
+            bed = orient(bed.simplify(.3))
+            if bed.area > 30 and not bed.buffer(-1.7).is_empty:
+                found.append(_garden(bed, (b - a) / length, old))
+    return found
+
+
+def _garden(bed, along, old):
+    middle = np.array(bed.centroid.coords[0])
+    rng = random.Random(round(middle[0]) * 65537 + round(middle[1]))
+    out = np.array([along[1], -along[0]])
+    lots, taken, rows = [], [], []
+
+    def claim(kind, size, corner, u, room, gap):
+        v = np.array([u[1], -u[0]])
+        lot = sh.Polygon([corner, corner + u * size[0], corner + u * size[0] + v * size[1], corner + v * size[1]])
+        if room.covers(lot) and not any(lot.dwithin(t, gap) for t in taken) and not any(lot.dwithin(sh.Point(t), .7) for t in old):
+            taken.append(lot)
+            lots.append((kind, tuple(corner), tuple(u)))
+            return True
+
+    inside = bed.buffer(-.5)
+    reach = int(bed.length / 4)
+    for s in sorted(range(-reach, reach + 1, 2), key=lambda s: (abs(s) % 12, s)):   # a corner to sit in every 12 metres
+        kind = rng.choices(GARDEN, (6, 4, 2, 2, 1, 4))[0]
+        for kind, size in ((kind, (6, 4.5)), ("bench", (4, 2.5))):
+            u = along * rng.choice((-1, 1))
+            v = np.array([u[1], -u[0]])
+            if claim(kind, (4, 2.5) if kind == "bench" else size, middle + along * s - (u * size[0] + v * size[1]) / 2, u, inside, 5.5):
+                break
+    ring = np.asarray(bed.exterior.coords)
+    for a, b in zip(ring, ring[1:]):                        # benches along the rim look at the footpath
+        n = int(math.dist(a, b) // 7)
+        for k in range(n):
+            if rng.random() < .6:
+                u = (b - a) / math.dist(a, b)
+                mid = a + (b - a) * (k + .5) / n
+                claim("rim bench", (1.9, .7), mid - u * .95 - np.array([u[1], -u[0]]) * .8, u, bed.buffer(.01), .8)
+    x0, z0, x1, z1 = bed.bounds
+    sites = [(x, z) for x in np.arange(x0 + 1, x1, 1.7) for z in np.arange(z0 + 1, z1, 1.7)]
+    rng.shuffle(sites)
+    standing = list(old)
+    inner = bed.buffer(-1.3)
+    for x, z in sites:
+        p = sh.Point(x, z)
+        near = min((math.hypot(x - a, z - b) for a, b in standing), default=99)
+        if near < 2.4 or not inner.covers(p) or any(t.dwithin(p, 1.) for t in taken):
+            continue
+        tall = near > 5.2 and rng.random() < .8
+        if tall:
+            rows.append(_species(rng, x, z, rng.uniform(2.3, 3.8), .3))
+        elif rng.random() < .12:
+            rows.append((x, z, rng.uniform(.6, 1.05), treegen.BUSH_KIND))
+        else:
+            continue
+        standing.append((x, z))
+    return bed, lots, rows
+
+
+def _species(rng, a, b, r, conifers):
+    want = CONIFERS if rng.random() < conifers else BROAD
+    for _ in range(24):                                     # the species follows from the position: nudge it until it suits
+        if treegen.pick(a, b, r, 1)[0] in want:
+            break
+        a, b = a + rng.uniform(-.05, .05), b + rng.uniform(-.05, .05)
+    return a, b, r, 1
+
+
 def layout(w, key):
-    """(slabs as WKB, tree rows, furniture as (kind, lot, corner, direction)) of one chunk."""
+    """(slabs as WKB, tree rows, furniture as (kind, lot, corner, direction), gardens as (WKB, lots)) of one chunk."""
     import courtyards
     x, z = (k * w.chunk for k in key)
     box = sh.box(x, z, x + w.chunk, z + w.chunk)
     homes = near_blocks(w, box)
     if not len(homes):
-        return [], [], []
+        return [], [], [], []
     grounds = sh.union_all(sh.buffer(homes, REACH, quad_segs=4))
     hard = courtyards.obstacles(w, None, box, 6, paths=True)
     ids = sorted({j for c in _near(w, box.buffer(6).bounds) for j in c.get("b", [])})
@@ -106,9 +225,12 @@ def layout(w, key):
         near = line.intersection(grounds)
         if near.length > 6:
             strips.append(near.buffer(r["w"] / 2 + (1.3, 1.8, 2.4, 2.9)[j * 7 % 4], cap_style="flat", join_style="mitre", mitre_limit=1.6))
+    green = [g for g in gardens(w, key) if g[0].dwithin(box, 6)]
+    beds = sh.union_all([bed for bed, *_ in green])
+    strips.extend(bed.buffer(WALK, **CORNERS) for bed, *_ in green)
     slabs = []
     if strips:
-        area = sh.union_all(strips).intersection(box.buffer(3)).difference(walls)
+        area = sh.union_all(strips).intersection(box.buffer(3)).difference(walls).difference(beds)
         cut = hard.geometries[hard.query(area, predicate="intersects")]
         # Do not cut the slabs around lamp posts and trunks here: only big things interrupt them.
         area = area.difference(sh.union_all([g for g in cut if g.area > 1.2 or g.length > 9]).buffer(.15, quad_segs=1))
@@ -124,8 +246,10 @@ def layout(w, key):
         area = area.difference(paths).difference(other)
         slabs = [p for p in courtyards.parts(area) if p.area > 4 and p.area / p.length > .3]
     paved = sh.union_all(slabs + ribbons)
+    planted = [row for *_, rows in green for row in rows if (row[0] // w.chunk, row[1] // w.chunk) == key]
     furniture = [(kind, sh.to_wkb(lot), corner, along) for _, kind, lot, corner, along in stops(w, key, slabs)]
-    return [sh.to_wkb(p) for p in slabs], _trees(w, key, homes, walls, hard, paved, old), furniture
+    trees = planted + _trees(w, key, homes, walls, hard, paved.union(beds), old)
+    return [sh.to_wkb(p) for p in slabs], trees, furniture, [(sh.to_wkb(bed), lots) for bed, lots, _ in green if bed.intersects(box)]
 
 
 def _trees(w, key, homes, walls, hard, paved, old):
@@ -155,13 +279,7 @@ def _trees(w, key, homes, walls, hard, paved, old):
             if not tall:
                 rows.append((a, b, rng.uniform(.65, 1.2), treegen.BUSH_KIND))
                 continue
-            r = rng.uniform(2.5, 4.4)
-            want = CONIFERS if rng.random() < .27 else BROAD
-            for _ in range(24):                                     # the species follows from the position: nudge it until it suits
-                if treegen.pick(a, b, r, 1)[0] in want:
-                    break
-                a, b = a + rng.uniform(-.05, .05), b + rng.uniform(-.05, .05)
-            rows.append((a, b, r, 1))
+            rows.append(_species(rng, a, b, rng.uniform(2.5, 4.4), .27))
     return rows
 
 
@@ -217,9 +335,10 @@ def pave(w, data):
 def apply(w, data):
     """Adds the slabs and the trees to a loaded world."""
     w._yard_slabs = {key: [sh.from_wkb(p) for p in slabs] for key, (slabs, *_) in data.items() if slabs}
-    w._yard_stops = [stop for _, (*_, furniture) in sorted(data.items()) for stop in furniture]
+    w._yard_stops = [stop for _, (_, _, furniture, *_) in sorted(data.items()) for stop in furniture]
+    w._yard_beds = {key: [(sh.from_wkb(bed), lots) for bed, lots in beds[0]] for key, (_, _, _, *beds) in data.items() if beds and beds[0]}
     pave(w, data)
-    rows = [(key, r) for key, (_, trees, _) in sorted(data.items()) for r in trees]
+    rows = [(key, r) for key, (_, trees, *_) in sorted(data.items()) for r in trees]
     if not rows:
         return
     first = len(w.trees)
@@ -245,6 +364,7 @@ def furnish(w, key, mesh):
             return a, h + SLAB / 100, b
 
     barriers(w, key, mesh)
+    plant(w, key, mesh)
     slabs = getattr(w, "_yard_slabs", {}).get(key)
     if not slabs:
         return
@@ -286,6 +406,43 @@ def furnish(w, key, mesh):
         mesh.sample(rng, (2, 4, 5))
         mesh.palette[1] = 1 + 16 * rng.choice((1, 36, 37, 43))
         yardart.promenade(Raised(mesh, corner, along), kind, length, depth, rng)
+
+
+def plant(w, key, mesh):
+    """Rims, benches and corners to sit in of the gardens of one chunk."""
+    from courtyards import Bay
+    for bed, lots in getattr(w, "_yard_beds", {}).get(key, ()):
+        x, z = bed.centroid.coords[0]
+        rng = random.Random(round(x) * 7919 + round(z))
+        mesh.sample(rng, range(15))
+        hedge, fence = rng.random() < .45, rng.randrange(10)
+        paint = rng.choice(((68, 80, 72), (67, 68, 71), (113, 74, 54)))
+        ring = np.asarray(sh.segmentize(bed.exterior, 2.4).coords)
+        open_ = [sh.Point(Bay(mesh, corner, along).point(*at)[::2]).buffer(reach) for kind, corner, along in lots
+                 for at, reach in [(((.95, 0, .5), 1.5) if kind == "rim bench" else ((3, 0, 2), 4.2))]]
+        for a, b in zip(ring, ring[1:]):
+            m, step = (a + b) / 2, math.dist(a, b)
+            if (m[0] // w.chunk, m[1] // w.chunk) != key or step < .3:
+                continue
+            bay = Bay(mesh, a, (b - a) / step)
+            if any(gap.contains(sh.Point(m)) for gap in open_):
+                continue
+            if hedge:
+                bay.box(0, -.55, step, .45, 0, .62, 2, (190, 212, 180))
+            else:                                           # a knee-high rail
+                for h in (.3, .52):
+                    bay.box(0, -.2, step, .05, h, h + .05, 15, paint)
+                bay.box(0, -.21, .07, .07, 0, .6, 15, paint)
+        for kind, corner, along in lots:
+            bay = Bay(mesh, corner, along)
+            m = bay.point(1, 0, .5)
+            if (m[0] // w.chunk, m[2] // w.chunk) == key:
+                lot = random.Random(round(m[0] * 10) * 31 + round(m[2] * 10))
+                mesh.sample(lot, range(15))
+                if kind == "rim bench":
+                    yardart.park_bench(bay, .02, .06)
+                else:
+                    bay.common(kind, lot)
 
 
 def stops(w, key, slabs):
@@ -368,11 +525,12 @@ def pixels(w, ox, oy, span, res=.5):
     out[..., 3] = 255 * edge * np.clip((.62 - wear) / .09, 0, 1)
     for i in range(math.floor(ox / w.chunk), math.floor((ox + span) / w.chunk) + 1):
         for j in range(math.floor(oy / w.chunk), math.floor((oy + span) / w.chunk) + 1):
-            for slab in getattr(w, "_yard_slabs", {}).get((i, j), ()):
+            beds = [(bed, LAWN) for bed, _ in getattr(w, "_yard_beds", {}).get((i, j), ())]
+            for slab, color in beds + [(slab, PAVED) for slab in getattr(w, "_yard_slabs", {}).get((i, j), ())]:
                 x0, z0, x1, z1 = slab.bounds
                 a, b = max(0, int((x0 - ox) / res)), max(0, int((z0 - oy) / res))
                 A, B = min(n, int((x1 - ox) / res) + 1), min(n, int((z1 - oy) / res) + 1)
                 if a < A and b < B:
                     hit = sh.contains_xy(slab, x[b:B, a:A], z[b:B, a:A])
-                    out[b:B, a:A][hit] = (*PAVED, 255)
+                    out[b:B, a:A][hit] = (*color, 255)
     return out

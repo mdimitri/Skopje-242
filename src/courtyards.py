@@ -215,6 +215,7 @@ LOCAL = {0: (0, 0, 2, 4, 9, 28, 36), 1: (0, 1, 1, 11, 28, 36, 36, 37, 43), 2: (0
 class Mesh:
     def __init__(self):
         self.pos, self.uv, self.col = [], [], []
+        self.fenced = .13                           # share of the front gardens with a railing instead of a hedge
         self.palette = list(range(16))
         self.exits, self.parcels = [], []
         self.gates, self.aprons = {}, {}
@@ -718,7 +719,8 @@ def commons(w, key, mesh, homes):
         return
     x, z = (j*w.chunk for j in key)
     bounds = sh.box(x, z, x+w.chunk, z+w.chunk)
-    free_test = obstacles(w, None, bounds, 1)
+    beds = [bed for bed, _ in getattr(w, '_yard_beds', {}).get(key, ())]
+    free_test = sh.STRtree([*obstacles(w, None, bounds, 1).geometries, *beds])
     rng = random.Random(key[0]*100003 + key[1]*541)
     sites = [(x+u, z+v) for u in np.arange(8, w.chunk-7, 16) for v in np.arange(8, w.chunk-7, 16)]
     rng.shuffle(sites)
@@ -781,7 +783,7 @@ def perimeter(mesh, walk, blocked, depth, rng):
     core = core.buffer(-.18, join_style=2).buffer(.18, join_style=2)
     inner = walk.buffer(.27, join_style=2)
     first = len(mesh.exits)
-    fence = rng.random() < .13
+    fence = rng.random() < mesh.fenced
     for p in parts(core):
         if not p.intersects(walk):
             continue
@@ -1138,6 +1140,7 @@ def build(w, key):
         shapes.append(shape)
         asset = getattr(w, 'ultra_roofs', {}).get(i)
         entries = list(canopy_entries(asset, shape)) if asset else []
+        mesh.fenced = .7 if any(bed.dwithin(shape, 9) for bed, _ in getattr(w, '_yard_beds', {}).get(key, ())) else .13
         frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries)
     commons(w, key, mesh, homes)
     approaches(w, mesh, shapes)
@@ -1217,7 +1220,7 @@ def _generate(w, pending, layouts=False, pool=None):
     # Workers need terrain and placement inputs, not the live world's mesh
     # mapping, routing graph, collision indices or other runtime services.
     fields = ('path _yard_signature chunk chunks buildings roads rails areas trees parked lamps esc '
-              'road_surface_tiles tree_keep _yard_slabs ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
+              'road_surface_tiles tree_keep _yard_slabs _yard_beds ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
     view = object.__new__(type(w))
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
     # Start dense pages first. Workers take the next free page as they finish.

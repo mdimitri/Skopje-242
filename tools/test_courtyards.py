@@ -42,6 +42,36 @@ def test_startup_cache():
             assert generate.call_count == 3
 
 
+def test_gardens():
+    """Two rows of blocks share a garden with a walk on both sides, and the pool workers receive it."""
+    import inspect
+    import yardground as y
+    key = next((i*3+1, j*3+1) for i in range(9) for j in range(9) if y.gardened(i, j))
+    x, z = key[0]*120+20, key[1]*120+20
+    rows = [sh.box(x, z, x+70, z+12), sh.box(x, z+36, x+70, z+48)]
+    buildings = [dict(ring=list(b.exterior.coords), h=15, area=b.area, bb=b.bounds) for b in rows]
+    w = SimpleNamespace(road_surface_tiles={}, chunk=120, chunks={key: dict(b=[0, 1])}, buildings=buildings, roads=[], areas=[], rails=[],
+                        parked=[], trees=np.zeros((0, 4)), tree_keep=np.zeros(0, bool))
+    found = y.gardens(w, key)
+    assert found and sum(kind != 'rim bench' for _, lots, _ in found for kind, *_ in lots) >= 2
+    assert sum(len(trees) for *_, trees in found) >= 4
+    for bed, lots, trees in found:
+        assert all(bed.distance(b) > y.FRONT+y.WALK-.31 for b in rows)
+        assert all(bed.contains(sh.Point(t[:2])) for t in trees)
+    slabs, trees, furniture, beds = y.layout(w, key)
+    paved = sh.union_all(sh.from_wkb(slabs))
+    for b in rows:                                      # a footpath along each row
+        side = z+12+y.FRONT+1 if b is rows[0] else z+36-y.FRONT-1
+        assert paved.contains(sh.LineString([(x+15, side), (x+50, side)]))
+    assert '_yard_beds' in inspect.getsource(c._generate)
+    w.road_surface_tiles = {}
+    w.trees, w.pgrid, w.cg, w.th = np.zeros((0, 4)), {}, 8, lambda *a: 0.
+    y.apply(w, {key: (slabs, trees, furniture, beds)})
+    mesh = c.Mesh()
+    y.plant(w, key, mesh)
+    assert len(mesh.pos) > 1000 and np.isfinite(mesh.pos).all()
+
+
 def test_split_slab():
     from yardground import SLAB, apply, furnish
     key = (0, 0)
@@ -260,6 +290,7 @@ def test_common():
 if __name__ == '__main__':
     test_startup_cache()
     test_split_slab()
+    test_gardens()
     test_canopy_entries()
     test_perimeter()
     test_forecourts()
