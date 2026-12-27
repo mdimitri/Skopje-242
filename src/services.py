@@ -403,10 +403,10 @@ class Services:
             j.crew.append(p)
 
     @staticmethod
-    def _walk_to(p, gx, gy, dt, sp=3.2):
+    def _walk_to(p, gx, gy, dt, sp=3.2, tolerance=.3):
         dx, dy = gx - p.x, gy - p.y
         d = math.hypot(dx, dy)
-        if d > 0.3:
+        if d > tolerance:
             p.h = math.atan2(dy, dx)
             p.x += dx / d * min(sp * dt, d)
             p.y += dy / d * min(sp * dt, d)
@@ -493,14 +493,16 @@ class Services:
             j.work_t += dt
             b.ctl = (0.0, 0.0, True)
             if j.kind == "amb":
+                arrived = True
                 for i, c in enumerate(j.crew):                        # one medic each side of the patient
                     side = 1 if i == 0 else -1
-                    ang = math.atan2(b.y - tgt.y, b.x - tgt.x) + side * 1.25
-                    self._walk_to(c, tgt.x + math.cos(ang) * 0.7, tgt.y + math.sin(ang) * 0.7, dt, 4.2)
+                    ang = tgt.h + side*math.pi/2
+                    gx = tgt.x + math.cos(ang)*.54 - math.cos(tgt.h)*.15
+                    gy = tgt.y + math.sin(ang)*.54 - math.sin(tgt.h)*.15
+                    arrived &= self._walk_to(c, gx, gy, dt, 4.2, .025) < .035
                     c.pose = None
                     if math.hypot(c.x - tgt.x, c.y - tgt.y) < 1.5:
                         self._face(c, tgt.x, tgt.y)
-                arrived = all(math.hypot(c.x - tgt.x, c.y - tgt.y) < 1.5 for c in j.crew)
                 if arrived or j.work_t > 25 + math.hypot(b.x - tgt.x, b.y - tgt.y) / 3.0:
                     j.state = "treat"
                     j.work_t = 0.0
@@ -511,6 +513,7 @@ class Services:
                     c.pose = None
                     if d < 0.8:
                         self._face(c, tgt.x, tgt.y)
+                        c.anim += dt*.62
                         c.pose = "spray"                                  # nozzle out, water on the flames
                 spraying = [c for c in j.crew if c.pose == "spray"]
                 if spraying:
@@ -537,10 +540,16 @@ class Services:
                 j.zap_flash = 0.45
                 sim.ev("defib", x=tgt.x, y=tgt.y)
             for i, c in enumerate(j.crew):
-                c.pose = "zap" if j.zap_flash > 0 else "defib" if 3.4 < t < 5.4 else "cpr"
+                if 3.75 < t < 5.55 or t > 7.3:
+                    c.pose, c.phase = "clear", min(1., (t-(7.3 if t > 7.3 else 3.75))/.6)
+                elif i == 0:
+                    c.pose = "pads"
+                    c.phase = min(1., max(0., (t-1.42)/1.62)) if t < 5 else max(0., 1-(t-5.55)/1.3)
+                else:
+                    c.pose, c.phase = "compress", (t*1.7)%1
                 c.anim = t * (2.0 + i * 0.3)
                 self._face(c, tgt.x, tgt.y)
-            if j.crew and j.crew[0].pose == "cpr" and int(t * 3.4) != int((t - dt) * 3.4):
+            if any(c.pose == "compress" for c in j.crew) and int(t * 3.4) != int((t - dt) * 3.4):
                 sim.ev("cpr", x=tgt.x, y=tgt.y)
             if j.work_t > 0.6 and not j.said:
                 j.said = True

@@ -15,6 +15,7 @@ BLUE, WHITE, RED = (28, 58, 160), (246, 246, 250), (196, 24, 30)
 
 # vehicle name -> (word, centre x, centre y, letter height, widest, colour); metres in the car's frame
 SIGNS = {
+    "Pajak Vlechna Sluzhba": ("ПАЈАК СЛУЖБА", 2.735, 1.34, .165, 1.58, WHITE),
     "Policiska Skoda": ("ПОЛИЦИЈА", -0.22, 0.68, 0.19, 1.50, BLUE),
     "Maritsa": ("ПОЛИЦИЈА", -0.15, 0.90, 0.27, 2.30, WHITE),
     "Helikopter Policija": ("ПОЛИЦИЈА", -0.30, 0.87, 0.22, 1.50, WHITE),

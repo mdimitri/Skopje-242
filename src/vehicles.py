@@ -72,7 +72,7 @@ _V = [
     ("Pozharna", "truck", 7.40, 2.40, 3.20, 1, (200, 30, 30), "fire"),
     ("Smetar Kamion", "truck", 7.20, 2.40, 3.20, 1, (40, 130, 70), "garbage"),
     ("Betonjerka", "truck", 7.50, 2.40, 3.40, 1, (230, 130, 30), "mixer"),
-    ("Pajak Vlechna Sluzhba", "pickup", 5.60, 2.00, 1.90, 1, (240, 200, 30), "tow"),
+    ("Pajak Vlechna Sluzhba", "truck", 7.50, 2.46, 2.80, 0, (240, 200, 30), "tow"),
     ("Burek Dostava", "van", 4.60, 1.95, 2.10, 2, (240, 200, 60), "burek"),
     ("Makedonska Posta", "van", 5.00, 2.00, 2.30, 1, (240, 200, 30), "post"),
     ("Traktor IMT", "tractor", 6.90, 1.95, 2.60, 1, (164, 39, 37), ""),   # with its manure trailer, see RIGS

@@ -17,6 +17,8 @@ import carmesh
 import carsketch
 import actions
 import characterart
+import civicmoves
+import rescueart
 import umbfx
 import herolive
 import pedsmooth
@@ -745,7 +747,9 @@ class Renderer:
         retained = {key:(mesh,M) for key,(vao,g,mesh,M) in getattr(motion,"parts",{}).items()
                     if LIVE.get(vao) is g}
         roots = {}
-        for c in chain(sim.traffic.cars,sim.bodies):
+        job = getattr(getattr(sim, "pajak", None), "job", None)
+        cargo = (job.car,) if job and job.working and job.car not in sim.bodies else ()
+        for c in chain(sim.traffic.cars,sim.bodies,cargo):
             if (c.x-x)**2+(c.y-z)**2 > 150**2:
                 continue
             key = ("car",id(c))
@@ -1125,7 +1129,7 @@ class Renderer:
         job = ("ped",) + key
         # a hero takes 1-2 ms, so its exact pose is built at once: in a worker it came late and the hero slid along standing
         import marketmoves
-        if arch < 100 and not marketmoves.active(frame) and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
+        if arch < 100 and not civicmoves.decode(frame)[0] and not marketmoves.active(frame) and fallback is not None and (self._want_model(job, job) or self._built >= self.BUILD_BUDGET
                                      or (modelpool._EX is not None and job not in self.mb.failed)):
             return fallback
         self._built += 1
@@ -1994,7 +1998,8 @@ class Renderer:
             sx, sz = sx * 3.5 / n, sz * 3.5 / n
         self._sh_k = (sx * k, sz * k, k)
         if self._frames % 240 == 0:
-            self._free_orphans(sim.bodies)
+            job = getattr(getattr(sim, "pajak", None), "job", None)
+            self._free_orphans([*sim.bodies,job.car] if job and job.working else sim.bodies)
         sh = []
         is_mirror = getattr(self, "_mirror", False)
         if not is_mirror:
@@ -2187,7 +2192,11 @@ class Renderer:
             else:
                 d_ = dims[c.kind]
                 sh.append((cx_, cy_, c.h, d_[0] * 0.5, d_[1] * 0.5, 70, cgz, d_[4]))
-        for b in sim.bodies:
+        tow = getattr(getattr(sim, "pajak", None), "job", None)
+        bodies = sim.bodies
+        if tow and tow.working and tow.car not in bodies:
+            bodies = [*bodies, tow.car]
+        for b in bodies:
             bx_, by_ = b.x, b.y
             if not (rx0 < bx_ < rx1 and ry0 < by_ < ry1):
                 continue
@@ -2251,7 +2260,12 @@ class Renderer:
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
         far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
         mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
+        patients = {id(j.target): j for j in getattr(getattr(sim, "services", None), "jobs", ())
+                    if j.kind == "amb" and j.state == "treat"}
         for p in sim.peds.list:
+            patient = patients.get(id(p))
+            if patient and rescueart.flash(patient):
+                continue
             px_, py_ = p.x, p.y
             if not (rx0 < px_ < rx1 and ry0 < py_ < ry1):
                 continue
@@ -2313,8 +2327,12 @@ class Renderer:
                         or (p.mode in ("guard", "crew") and p.v < 2.0))
                     frame, y = self._gait(p.arch, p.anim, running, slow), 0.0
                 lean = 0.0
-                if p.pose == "spray":                              # fire fighter: arms out holding the nozzle
-                    frame = 4
+                if patient and patient.work_t > 6.85:
+                    frame, y = rescueart.recovery(patient.work_t), 0.
+                elif p.pose in civicmoves.CLIPS and p.arch in characterart.DESIGNS:
+                    frame = civicmoves.frame(p.pose, getattr(p, "phase", p.anim % 1))
+                elif p.pose == "spray":                              # fire fighter: arms out holding the nozzle
+                    frame = civicmoves.frame("jet", p.anim % 1) if p.arch in characterart.DESIGNS else 4
                 elif p.pose == "work":                             # building site: hammering / shovelling, arms up and down
                     frame = 4 if int(p.anim * 2.4) & 1 else 12
                 elif p.pose == "cpr":                              # medic kneeling over the patient, pumping the chest
@@ -2341,6 +2359,8 @@ class Renderer:
                         frame = characterart.UMB_IDLE
                     elif frame in (16, 17):
                         frame = characterart.UMB_JUMP
+                if p.pose in ("compress", "pads", "clear", "reach"):
+                    pg = max(pg, w.ground_y(px_,py_), w.ground_y(px_-.38*math.cos(p.h),py_-.38*math.sin(p.h)))
                 peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
                              None, id(p) if id(p) in hose_crew else None, umb_id, None, id(p)))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
@@ -2408,7 +2428,9 @@ class Renderer:
                 sh.append((rp["x"], rp["y"], rp["h"], 0.14, 0.24, 60, gy, 1.75))
         wk = sim.walker
         mowing = getattr(sim, "mowing", None)
-        if sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False) and not (mowing and mowing.active):
+        hero_patient = patients.get(id(wk))
+        if (sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False)
+                and not (mowing and mowing.active) and not (hero_patient and rescueart.flash(hero_patient))):
             hero_id = 100 + getattr(sim, "lik", 0)
             running = getattr(wk, "run_anim", False)
             if wk.speed > 6.5 or wk.esc_on or wk.stair:
@@ -2491,6 +2513,8 @@ class Renderer:
                            if getattr(sim, "missions", None) is not None and wk.health > 0
                            and wk.duck_t <= 0.0 and wk.roll_t <= 0.0 and not bp_ else None)
                 ground = feet - wk.z if wk.az is not None else feet
+                if hero_patient and hero_patient.work_t > 6.85:
+                    frame = rescueart.recovery(hero_patient.work_t)
                 peds.append((wk.x, feet, wk.y, wk.h, hero_id, 0, frame, 3, 0.0,
                              ground, weapon, None, hero_umb, carried, id(wk)))
                 if self._near(wk.x, wk.y):
@@ -2578,6 +2602,25 @@ class Renderer:
             bb = getattr(w, "billboards", None)
             if bb is not None:
                 bb.draw(rect, mcx, mcz, t, getattr(getattr(sim, "clock", None), "dark", 0.0), self.frustum)
+        if not is_mirror and getattr(sim, "garbage", None):
+            sim.garbage.tools(rl, V3, getattr(self, "_service_grips", {}), sim.clock.dark)
+        if tow is not None and not is_mirror:
+            tow.draw(rl, self._service_grips)
+        if not is_mirror and getattr(sim, "crews", None):
+            for cv in sim.crews.convoys:
+                for p, role, *_ in cv.workers:
+                    grip = self._service_grips.get(id(p))
+                    if not grip:
+                        continue
+                    x, y, z = grip[0]
+                    if p.pose == "flag":
+                        rl.draw_cylinder_ex(V3(x,y,z),V3(x,y+.39,z),.023,.022,6,rl.DARKGRAY)
+                        rl.draw_cylinder_ex(V3(x,y+.22,z),V3(x,y+.53,z),.041,.041,8,rl.ORANGE)
+                    elif p.pose == "reach" and getattr(p, "carry_cone", False):
+                        x, y, z = grip[-1]
+                        rl.rl_begin(rl.RL_TRIANGLES)
+                        sim.crews._cone(rl, x, max(p.gz,y-.18), z)
+                        rl.rl_end()
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling then fading after 30 s
@@ -2632,11 +2675,12 @@ class Renderer:
                 prev_rad = rad
                 for k in range(n + 1):
                     u = k / n
-                    wave = math.sin(k * math.pi * 0.5) * 0.035
+                    wave = math.sin(k * math.pi * 0.5) * 0.035 if k < n else 0.
                     x = x0 + (x1 - x0) * u + nx * wave
                     z_ = y0 + (y1 - y0) * u + ny * wave
                     ground = w.level(x, z_, height_a + (height_z - height_a) * u)
-                    point = V3(x, ground + rad, z_)
+                    lift = max(0., 1-(1-u)*length/1.35)
+                    point = V3(x, (ground+rad)*(1-lift)+height_z*lift, z_)
                     if prev is not None:
                         rib = k % 4 == 0
                         curr_rad = rad * (1.18 if rib else 0.94)
@@ -2654,29 +2698,13 @@ class Renderer:
             for c in crew:
                 worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, split_y)
                 hand = self._hose_hands.get(id(c))
-                end = (hand[0], hand[2]) if hand is not None else (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
-                hose(split, end, split_y, hand[1] if hand is not None else worker_y + 0.65, 0.09)
+                end = (hand[0]-.11*math.cos(c.h), hand[2]-.11*math.sin(c.h)) if hand is not None else (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
+                hose(split, end, split_y, hand[1] if hand is not None else worker_y + 0.65, .044+.014*min(1., j.spray_t*2))
 
     def _service_defibrillators(self, sim, rect):
         for j in sim.services.jobs:
-            if j.kind != "amb" or j.state != "treat" or j.zap_flash <= 0.0 or not self._in(j.target.x, j.target.y, rect):
-                continue
-            x, z = j.target.x, j.target.y
-            floor = getattr(j.target, "gz", None)
-            if floor is None:
-                floor = getattr(j.target, "az", None)
-            if floor is None:
-                floor = self.w.ground_y(x, z)
-            center = V3(x, floor + 0.38, z)
-            pulse = min(1.0, j.zap_flash / 0.18)
-            rl.draw_sphere(center, 0.18 + pulse * 0.12, rl.Color(220, 248, 255, int(230 * pulse)))
-            phase = time.monotonic() * 26.0
-            for i in range(6):
-                a = phase + i * math.tau / 6
-                b = a + 0.9
-                rl.draw_line_3d(V3(x + math.cos(a) * 0.2, floor + 0.22, z + math.sin(a) * 0.2),
-                                V3(x + math.cos(b) * 0.38, floor + 0.58, z + math.sin(b) * 0.38),
-                                rl.Color(198, 238, 255, int(255 * pulse)))
+            if j.kind == "amb" and j.state == "treat" and self._in(j.target.x, j.target.y, rect):
+                rescueart.draw(rl, sim, j, getattr(self, "_service_grips", {}))
 
     def _draw_vehicle_models(self, sim, cars, trailers, indicators, bus_bends, doors):
         cam = self._cam
@@ -2693,6 +2721,9 @@ class Renderer:
             for x, z, h, gy, pitch, roll, tkey, kind, color in trailers:
                 if kind not in self.trailer_m:
                     self.trailer_m[kind] = gl3d.trailer_axles(kind)
+                if kind == vehicles.TRACTOR and getattr(sim, "garbage", None):
+                    load = sim.garbage.mess.loads.get(tkey)
+                    color = -(load[4]//4) if load else 0
                 tm = self.trailer_m.get((kind, color))
                 if tm is None:
                     fb = self.trailer_m.get((kind, 0))
@@ -2839,8 +2870,9 @@ class Renderer:
                         nose = r_.body + r_.body_half
                         bumper = hinge - r_.length
                     front, tail = gl3d.indicator_mounts(kind)
-                    self._indicator_lens(cam, M, front, side, 1, indicator_glows, nose)
-                    self._indicator_lens(cam, rear_basis, tail, side, -1, indicator_glows, bumper)
+                    for lamp in ((-1, 1) if side == 2 else (side,)):
+                        self._indicator_lens(cam, M, front, lamp, 1, indicator_glows, nose)
+                        self._indicator_lens(cam, rear_basis, tail, lamp, -1, indicator_glows, bumper)
             if band and (m is coarse or m.meshCount != 1 or coarse.meshCount != 1):
                 band = None
             if band:
@@ -3000,6 +3032,7 @@ class Renderer:
     def _draw_ped_models(self, peds, hero_shadow=None):
         fr = self.frustum
         px, py, pz = fr.p
+        self._service_grips = {}
         self._hose_hands = {}
         is_mirror = getattr(self, "_mirror", False)
         ped_detail = 1 if is_mirror else self.ped_detail
@@ -3033,6 +3066,10 @@ class Renderer:
                     pm.transform = old[0]
                 if len(ex) > 2 and ex[2] is not None and grip is not None:
                     self._held(ex[2], x, y, z, h, shown_frame, grip, ex[6] if len(ex)>6 else id(ped))
+                if len(ex) > 6 and grip and civicmoves.decode(shown_frame)[0]:
+                    c, s = math.cos(h), math.sin(h)
+                    self._service_grips[ex[6]] = [(x+c*q[0]-s*q[2], y+q[1], z+s*q[0]+c*q[2])
+                                                   for q in grip[::2][:2] if q is not None]
                 if len(ex) > 3 and ex[3] is not None and grip is not None:
                     hand = grip[0]
                     c, s = math.cos(h), math.sin(h)

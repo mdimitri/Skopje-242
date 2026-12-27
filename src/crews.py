@@ -40,7 +40,7 @@ FADE_T = 8.0                      # s it then takes to fade away
 OFF_VIEW = 6.0                    # out of the player's view the whole park-and-fade runs this much faster
 MARKED = {"primary", "secondary", "tertiary", "trunk", "unclassified", "residential"}
 BLACK_WET, BLACK_DRY = (40, 40, 43, 255), (74, 73, 71, 255)       # a black-out band dries to dark grey and hides the worn line
-WHITE_WET, WHITE_DRY = (255, 255, 255), (255, 255, 255)
+WHITE_WET, WHITE_DRY = (225, 238, 255), (255, 255, 255)
 
 
 def spray_on(now):
@@ -75,16 +75,17 @@ class Convoy:
         n = len(lanes)
         lo, hi = lane_bounds(e, d)
         lw = (hi - lo) / n
-        self.cone_lat = self.lane - lw / 2 + 0.3                  # cones stand just inside the lane, on its centre-side line
+        self.half_lane = lw/2
+        self.cone_lat = self.lane - lw / 2 + 0.34                  # cones stand just inside the lane, on its centre-side line
         self.sp = s0                                              # paint truck's distance along the street (in the direction of travel)
         self.state = "work"                                       # work -> pack (collect the cones) -> park (stand, spinner, fade away)
         self.done_t = 0.0                                         # park: seconds the crew has been done (the clock runs faster out of view)
         self.lat = self.lane                                      # the trucks' lateral offset: eases towards the kerb when parking
-        self.park_lat = self.lane + max(0.0, lw / 2 - 1.0)
+        self.park_lat = self.lane
         self.t = 0.0
         self.cones = []
         self.last_cone = s0
-        self.painted = s0 - 1.0                                   # how far the truck has laid paint (s along the travel direction)
+        self.painted = s0 - GUN                                   # how far the truck has laid paint (s along the travel direction)
         self.done = False
         self.stripes = self._stripes()
         self.veh = []                                             # [body, gap behind the leader, route index, own s]
@@ -96,9 +97,9 @@ class Convoy:
             b.health = 100.0
             sim.bodies.append(b)
             self.veh.append([b, gap, 0, s0 + gap])
-        self.workers = []                                         # [ped, role, route index, own s, lateral, state timer]
-        for role, gap, lat in (("place", AHEAD + 2.0, self.cone_lat - 0.5), ("pick", PICKUP_AT - 2.0, self.cone_lat - 0.5),
-                               ("spot", -3.0, self.lane + 1.9)):
+        self.workers = []                                         # [ped, role, recovering from bend, own s, lateral, state timer]
+        for role, gap, lat in (("place", AHEAD + 2.0, self.cone_lat + .24), ("pick", PICKUP_AT - 2.0, self.cone_lat + .24),
+                               ("spot", PICKUP_AT - 6., self.lane)):
             self.workers.append(self._worker(role, s0 + gap, lat))
         for k in range(int((AHEAD - PICKUP_AT) / CONE_GAP) + 1):  # the cones are already out when the crew comes into view
             self._put(s0 + PICKUP_AT + 3.0 + k * CONE_GAP)
@@ -135,7 +136,19 @@ class Convoy:
             out += [(lo + (sg * hw - lo) * k / n, 0.15, True) for k in range(1, n)]
         if w >= 7.0:
             out.append((sg * (hw - 0.24), 0.14, False))
-        return out
+        return [stripe for stripe in out if abs(stripe[0]*self.d-self.lane) <= self.half_lane+.015]
+
+    def nozzles(self):
+        # The physical nozzle, mist, fresh overlay and fade use the same stored-edge coordinates.
+        length = self.e["len"]
+        s = self.sp-GUN
+        at = s if self.d == 1 else length-s
+        first = self.s0 if self.d == 1 else length-self.s0
+        for lat, width, dashed in self.stripes:
+            gx, gz = self._lat_xy(at, lat)
+            inset = math.copysign(min(abs(lat*self.d-self.lane), self.half_lane-.13), lat*self.d-self.lane)
+            px, pz, _ = self.pose(0, s, self.lane+inset)
+            yield px, pz, gx, gz, width, not dashed or (at-first-1.2) % 9 < 3
 
     def _lat_xy(self, s, lat):
         """Point on the stored line of the edge at distance s (along the stored direction) and lateral offset lat."""
@@ -148,7 +161,7 @@ class Convoy:
         L = self.e["len"]
         if self.d == -1:
             a, b = L - b, L - a
-        if b - a < 0.05:
+        if b <= a:
             return
         cr = self.cr
         for lat, width, dashed in self.stripes:
@@ -160,7 +173,7 @@ class Convoy:
                     if base > b:
                         break
                     lo_, hi_ = max(a, base), min(b, base + 3.0)
-                    if hi_ - lo_ > 0.02:
+                    if hi_ > lo_:
                         spans.append((lo_, hi_))
                     k += 1
                 cr.add_paint(*self._lat_xy(a, lat), *self._lat_xy(b, lat), width + 0.16, 0)         # the old dashes disappear under a black band
@@ -323,24 +336,31 @@ class Convoy:
             self.workers.remove(wk)
             return
         wk[5] -= dt
+        if wk[2]:
+            # Recover from the bend after the handoff, keeping only one cone visible.
+            p.phase = max(0., wk[5]/.52)
+            if wk[5] <= 0:
+                wk[2], p.pose, p.carry_cone = 0, None, False
+            return
         working = self.state == "work"
         if role == "place":                                        # puts a cone out every CONE_GAP, just ahead of the paint truck
             nxt = self.last_cone + CONE_GAP
             if working and nxt <= min(self.s1, self.sp + AHEAD):
-                goal = nxt - 1.0
-                if wk[3] < goal - 0.2:
-                    wk[3] = min(goal, wk[3] + 3.0 * dt)
+                goal = nxt - .44
+                if abs(wk[3]-goal) > .065:
+                    wk[3] += max(-3*dt, min(3*dt, goal-wk[3]))
                     p.pose, p.v = None, 3.0
-                elif p.pose != "work":
-                    p.pose, p.v, wk[5] = "work", 0.0, 1.2
+                elif p.pose not in ("work", "reach"):
+                    p.pose, p.v, wk[5], p.carry_cone = "work", 0.0, .9, True
                 elif wk[5] <= 0.0:
                     self._put(nxt)
                     self.last_cone = nxt
-                    p.pose = None
+                    wk[2], wk[5], p.carry_cone, p.phase = 1, .52, False, 1.
+                    return
             elif self.state == "pack":
                 self._collect(wk, dt, p)
             else:
-                goal = self.sp + AHEAD + 2.0
+                goal = min(nxt-.44, self.sp + AHEAD, self.s1+4)
                 wk[3] += max(-3.0 * dt, min(3.0 * dt, goal - wk[3]))
                 p.pose, p.v = None, PAINT_SPEED
         elif role == "pick":                                       # collects the cones the convoy has left behind
@@ -351,13 +371,10 @@ class Convoy:
                 goal = self.sp + PICKUP_AT - 2.0
                 wk[3] += max(-3.0 * dt, min(3.0 * dt, goal - wk[3]))
                 p.pose, p.v = None, PAINT_SPEED
-        else:                                                      # spotter: walks beside the paint truck, doing a bit of hand work
-            goal = self.sp - 3.0
+        else:                                                      # face approaching traffic
+            goal = self.sp + PICKUP_AT - 6.
             wk[3] += max(-1.5 * dt, min(1.5 * dt, goal - wk[3]))
-            if working and int(self.t / 6.0) % 3 == 2:
-                p.pose, p.v = "work", 0.0
-            else:
-                p.pose, p.v = None, PAINT_SPEED
+            p.pose, p.v = None, self.pace
         x, y, h = self.pose(0, wk[3], wk[4])
         if p.pose == "work" or p.v < 0.1:
             p.vx = p.vy = 0.0
@@ -367,6 +384,11 @@ class Convoy:
             if sp_ > 4.0:
                 p.vx, p.vy = p.vx * 4.0 / sp_, p.vy * 4.0 / sp_
             p.anim += dt * 3.0
+        if role == "spot" and working:
+            h += math.pi
+            p.pose, p.phase = "flag", (self.t*.83) % 1
+        elif p.pose in ("work", "reach"):
+            p.pose, p.phase = "reach", 1. if wk[2] else min(1., max(0., 1-wk[5]/.9))
         p.x, p.y, p.h = x, y, h
         p.t = 5.0
         p.gz = self.w.level(x, y, p.gz if p.gz is not None else -1e9)
@@ -377,15 +399,15 @@ class Convoy:
             p.pose, p.v = None, 0.0
             return
         c = min(self.cones, key=(lambda c_: abs(c_.s - wk[3])) if self.state == "pack" else (lambda c_: c_.s))
-        goal = c.s - 0.9
-        if abs(wk[3] - goal) > 0.3:
+        goal = c.s - .44
+        if abs(wk[3] - goal) > .065:
             wk[3] += max(-3.2 * dt, min(3.2 * dt, goal - wk[3]))
             p.pose, p.v, wk[5] = None, 3.2, 0.9
         else:
             p.pose, p.v = "work", 0.0
             if wk[5] <= 0.0:
                 self._take(c)
-                wk[5] = 0.9
+                wk[2], wk[5], p.carry_cone = 1, .52, True
 
     def remove_all(self):
         sim = self.cr.sim
@@ -413,6 +435,8 @@ class Crews:
         self.cone_bodies = []                  # what the traffic AI is told about besides sim.bodies
         self.paint = {}                        # (cx, cy) -> [(x1, y1, x2, y2, half width, kind, t0)]
         self.n_paint = 0
+        self.transfers = []
+        self.check_t = 0.
         self.baked = {}                        # (cx, cy) -> [segments baked, black mesh, white mesh]
         self.now = 0.0
         self.drawn = 0
@@ -483,6 +507,12 @@ class Crews:
     def _stretch(self, ei, d):
         """(s0, s1): where along the street (travel direction d) the paint truck starts and stops; None when it is not straight enough."""
         e = self.sim.w.edges[ei]
+        lanes = actors.Traffic.lanes_of(e, d)
+        lo, hi = lane_bounds(e, d)
+        if e["ow"] and len(lanes) == 1 and e["w"] < 7:
+            return None
+        if not lanes or (hi-lo)/len(lanes) < max(vehicles.DIMS[k][1] for k in vehicles.CREW_TRUCKS)+.12:
+            return None
         L = e["len"]
         s0 = 38.0
         s1 = min(L - 14.0, s0 + 150.0)
@@ -559,6 +589,10 @@ class Crews:
             self.cool = self.rng.uniform(6.0, 16.0)
             self._try_spawn(fx, fy)
         self._monitor(dt)
+        self.check_t -= dt
+        if self.check_t <= 0 and self.paint:
+            self.check_t = .085
+            self._tyres(fx, fy)
         for cv in list(self.convoys):
             cv.update(dt)
             if cv.done or cv.near(fx, fy) > LOSE or not self.open() and cv.state == "work":
@@ -574,6 +608,28 @@ class Crews:
                     import gl3d
                     for m_ in bk[1:3]:
                         gl3d.free_model(m_)
+
+    def _tyres(self, fx, fy):
+        self.transfers[:] = [q for q in self.transfers if self.now-q[0] < 21][-180:]
+        for b in (*self.sim.bodies,*self.sim.traffic.cars):
+            if getattr(b,"crew",None) or abs(b.x-fx)+abs(b.y-fy)>75:
+                continue
+            co, si = math.cos(b.h), math.sin(b.h)
+            v = b.v if hasattr(b,"v") else b.vx*co+b.vy*si
+            if abs(v) < .5:
+                continue
+            l, width = vehicles.DIMS[b.kind][:2]
+            for z in (-width*.41,width*.41):
+                x,y = b.x+co*l*.29-si*z, b.y+si*l*.29+co*z
+                pieces = self.paint.get((int(x//48),int(y//48)),())
+                for ax,ay,bx,by,hw,kind,at in reversed(pieces):
+                    if self.now-at > 18:
+                        break
+                    if not kind or abs(x-ax)+abs(y-ay)>1.2:
+                        continue
+                    if math.hypot(x-ax,y-ay)<hw+.105:
+                        self.transfers.append((self.now,x,y,b.h))
+                        break
 
     def sound(self, aud, fx, fy, rng):
         """Compressor and spray hiss at the paint truck, the cone truck's reversing beeper, now and then a clank of cones."""
@@ -650,6 +706,13 @@ class Crews:
         if not self.paint and not self.cone_bodies and not parked and not svc:
             return
         now = self.now
+        for born,x,y,h in self.transfers:
+            if not (rect[0]<x<rect[2] and rect[1]<y<rect[3]):
+                continue
+            for i in range(7):
+                px,py = x+i*.15*math.cos(h),y+i*.15*math.sin(h)
+                rl.draw_cube(rl.Vector3(px,ground_y(px,py)+LIFT+.017,py),.088,.007,.084,
+                             rl.Color(247,248,255,max(0,int((19-i*2)*(1-(now-born)/21)*11))))
         rl.rl_disable_depth_mask()
         x0, x1 = int(rect[0] // 48) - 1, int(rect[2] // 48) + 1
         y0, y1 = int(rect[1] // 48) - 1, int(rect[3] // 48) + 1
@@ -725,7 +788,7 @@ class Crews:
                 if bk[1 + black] is not None:
                     rl.draw_model(bk[1 + black], rl.Vector3(0, 0, 0), 1.0, rl.WHITE)
         rl.rl_enable_depth_mask()
-        if spray_on(now):
+        if self.convoys:
             rl.rl_disable_depth_mask()
             rl.rl_begin(rl.RL_TRIANGLES)
             for cv in self.convoys:
@@ -734,21 +797,33 @@ class Crews:
                 b = cv.veh[0][0]
                 if not (rect[0] - 6 < b.x < rect[2] + 6 and rect[1] - 6 < b.y < rect[3] + 6):
                     continue
-                ca, sa = math.cos(b.h), math.sin(b.h)
-                gx, gz = b.x - ca * GUN - (-sa) * 2.45, b.y - sa * GUN - ca * 2.45     # the gun hangs out on the left
-                gy = ground_y(gx, gz)
-                ph = (now % 1.1) / 0.6
-                for k in range(7):                                                   # a cone of mist from the nozzle to the line, jittering
-                    a0 = 2 * math.pi * k / 7 + now * 9.0
-                    a1 = a0 + 0.9
-                    r = 0.32 + 0.22 * ph + 0.07 * math.sin(now * 40 + k)
-                    rl.rl_color4ub(255, 255, 255, 190)
-                    rl.rl_vertex3f(gx, gy + 0.62, gz)
-                    rl.rl_color4ub(250, 250, 250, 50)
-                    rl.rl_vertex3f(gx + r * math.cos(a0), gy + 0.07, gz + r * math.sin(a0))
-                    rl.rl_vertex3f(gx + r * math.cos(a1), gy + 0.07, gz + r * math.sin(a1))
+                for px, pz, gx, gz, width, spraying in cv.nozzles():
+                    if not spraying:
+                        continue
+                    py, gy = ground_y(px, pz)+.39, ground_y(gx, gz)+LIFT+.012
+                    for k in range(10):
+                        a = math.tau*k/10+now*4
+                        rl.rl_color4ub(255,255,255,205)
+                        rl.rl_vertex3f(px, py, pz)
+                        for angle in (a, a+math.tau/10):
+                            r = width*.47+.009*math.sin(57*now+k)
+                            rl.rl_color4ub(255,255,255,85)
+                            rl.rl_vertex3f(gx+r*math.cos(angle), gy, gz+r*math.sin(angle))
             rl.rl_end()
             rl.rl_enable_depth_mask()
+        for cv in self.convoys:
+            if cv.state != "work" or not cv.veh:
+                continue
+            b = cv.veh[0][0]
+            if not (rect[0]-6 < b.x < rect[2]+6 and rect[1]-6 < b.y < rect[3]+6):
+                continue
+            mount = rl.Vector3(b.x-math.cos(b.h)*(GUN-.55), ground_y(b.x,b.y)+.78,
+                               b.y-math.sin(b.h)*(GUN-.55))
+            for px, pz, gx, gz, width, spraying in cv.nozzles():
+                gy = ground_y(px,pz)
+                joint = rl.Vector3(px,gy+.78,pz)
+                rl.draw_cylinder_ex(mount,joint,.049,.043,8,rl.Color(86,92,98,255))
+                rl.draw_cylinder_ex(joint,rl.Vector3(px,gy+.39,pz),.073,.028,8,rl.Color(36,39,43,255))
         if self.cone_bodies:
             vis_cones = []
             rx0, ry0, rx1, ry1 = rect[0] - 4.0, rect[1] - 4.0, rect[2] + 4.0, rect[3] + 4.0
@@ -864,7 +939,7 @@ class Crews:
             if t is None:
                 continue
             if j.kind == "amb" and j.state == "treat":
-                out.append((t.x, t.y, 1.0, "plus", min(1.0, j.work_t / 5.5)))
+                out.append((t.x, t.y, 1.0, "plus", min(1.0, j.work_t / 9.0)))
             elif j.kind == "fire" and j.state == "work" and hasattr(t, "kind"):
                 out.append((t.x, t.y, vehicles.DIMS[t.kind][4], "fire", 1.0 - min(1.0, max(0.0, t.fire_lvl))))
         for q in sim.peds.list:                                           # a shot-down officer / soldier lying 10 s: the ring turns over them

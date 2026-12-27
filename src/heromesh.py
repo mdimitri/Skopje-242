@@ -630,6 +630,19 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
     pushing = key == 'Majka so Kolichka' and C.is_umbrella_frame(frame)        # the pram stays in the rain
     busy = busy or (0 if keeps_props(key, frame) or pushing else BUSY)
     W, held, planted = pose(key, bones, frame, scalar, busy, walk, run)
+    clip, u = C.civicmoves.decode(frame)
+    if clip:
+        held = None
+        for sign in ('-1', '1'):
+            hand = int(sign)
+            if clip == "jet":
+                g.arm(W, sign, (.11, 1.03+.032*math.sin(math.tau*u), .43+.122*hand))
+            elif clip == "compress":
+                g.arm(W, sign, (.032*hand, .33+.04*math.sin(math.tau*u), .61))
+            elif clip == "pads":
+                g.arm(W, sign, (.14*hand, .62-.29*u, .29+.29*u))
+            elif clip == "call" and hand < 0:
+                g.arm(W, sign, (-.145,1.39,.06))
     if work_pose:
         work_pose(g, W)
     turn = np.stack([W[b][0] @ g.rest[b].T for b in BONES])
@@ -641,7 +654,7 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
     faces = m.faces[busy > 0]
     frame = actions.base_frame(frame) if actions.decode(frame) is not None else frame
-    if 40 <= frame <= 55 or C.CPR_BASE <= frame < C.CPR_BASE + 4:
+    if 40 <= frame <= 55 or C.CPR_BASE <= frame < C.CPR_BASE + 4 or clip:
         ground = float(p[faces, 1].min())
     elif planted:
         ground = min(float((W['foot'+s][1] + W['foot'+s][0] @ c)[1]) for s in ('1', '-1') for c in g.soles)

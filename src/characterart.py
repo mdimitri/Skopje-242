@@ -1,6 +1,7 @@
 """Three-tier character shapes, portrait designs, materials and articulated poses."""
 from dataclasses import dataclass
 from functools import lru_cache
+import civicmoves
 import math
 
 import numpy as np
@@ -390,6 +391,7 @@ def _pose(index, tier, frame):
     elif 8 <= frame <= 11:
         run, phase = True, math.tau * {8: 0., 9: .5, 10: .25, 11: .75}[frame]
 
+    clip, clip_u = civicmoves.decode(frame)
     cpr_k = frame - CPR_BASE if CPR_BASE <= frame < CPR_BASE + 4 else -1
     riding = 70 <= frame <= 71
     seated = frame in (13, 14) or (riding and key in ('Velosipedist', 'Dedo na Kolo', 'Moped Tomos', 'Glovo Skuter', 'Kocija'))
@@ -459,12 +461,14 @@ def _pose(index, tier, frame):
 
     roll_pitch = (25, 70, 135, 205, 275, 335, 355, 360)[frame - 48] if rolling else lean*.19
     pelvis_z = .08 if (punch and (punch_k < 0 or punch_k in (1, 2))) else .06 if slash_u is not None else 0.
-    pelvis_y = .52 if cpr_k >= 0 else .88 if seated else (.93 if (swing is not None or slash_u is not None or wstance in ('gun2', 'rpg')) and not (walk or run) else .961)
+    pelvis_y = civicmoves.stance(clip, clip_u)[0] if clip else .56 if cpr_k >= 0 else .88 if seated else (.93 if (swing is not None or slash_u is not None or wstance in ('gun2', 'rpg')) and not (walk or run) else .961)
     bone('pelvis', None, (0, pelvis_y, pelvis_z), roll_pitch, -twist*.24)
     cpr_lean = (52., 58., 34., 18.)[cpr_k] if cpr_k >= 0 else 0.
-    bone('torso', 'pelvis', (0,0,0), cpr_lean if cpr_k >= 0 else 21 if seated else lean*.8, 0. if cpr_k >= 0 else twist)
+    if clip:
+        cpr_lean = civicmoves.stance(clip, clip_u)[1]
+    bone('torso', 'pelvis', (0,0,0), cpr_lean if clip or cpr_k >= 0 else 21 if seated else lean*.8, 0. if cpr_k >= 0 else twist)
     head_yaw = -twist * (.75 if wstance is not None else .45)
-    bone('head', 'torso', (0,.599,.035), -cpr_lean*.7 if cpr_k >= 0 else -lean*.46, head_yaw)
+    bone('head', 'torso', (0,.599,.035), -cpr_lean*.7 if clip or cpr_k >= 0 else -lean*.46, head_yaw)
     bone('scarf', 'torso', (0,.484,.145), -12*wave if tier == 3 else 0.)
 
     # Natural stride amplitudes: relaxed stroll, readable walk, athletic run (no gymnastic splits)
@@ -494,7 +498,9 @@ def _pose(index, tier, frame):
         if index == 3 and (walk or run or frame == 12) and not umb and wstance is None:
             upper, elbow = -29 + 4*wave*side, -63
 
-        if cpr_k >= 0:                                            # kneeling: thighs upright, shins folded back; arms straight down onto the chest
+        if clip:
+            stride, knee, upper, elbow = civicmoves.limbs(clip, clip_u, side)
+        elif cpr_k >= 0:                                          # kneeling: thighs upright, shins folded back; arms straight down onto the chest
             stride, knee = -8., 118.
             upper, elbow = ((-cpr_lean + 4., -2.), (-cpr_lean - 6., -2.), (-cpr_lean - 28., -38.), (-cpr_lean - 62., -30.))[cpr_k]
         elif rolling:
@@ -684,5 +690,5 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
                                     with_normals, tint, fat, marketmoves.performance(clip, phase))
         return marketmoves.carry(arrays, grip, clip, phase), None
     frame = wanted
-    arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint, fat)
-    return arrays, grip if arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None
+    arrays, grip = heromesh.mesh(key, bones, frame, tier, scalar, 1 if civicmoves.decode(frame)[0] else tone if arch >= 100 else 0, is_walk_fr, is_run_fr, with_normals, tint, fat)
+    return arrays, grip if civicmoves.decode(frame)[0] or arch >= 100 or key == 'Rabotnik' or is_umbrella_frame(frame) else None

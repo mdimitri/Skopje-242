@@ -649,6 +649,8 @@ _GLYPH = {"П": ("1111", "1001", "1001", "1001", "1001"), "О": ("0110", "1001",
 def _truck_cab(parts, box, quad, A, gl, body_c, L, W, y0, belt, roof, cl, ex):
     """Cab-over lorry cab: raked windscreen, side windows, grille and lamps, bumper, mirrors, steps, tanks, exhaust."""
     def poly(pts, n, col):
+        if ex == "tow" and np.dot(np.cross(np.subtract(pts[1],pts[0]), np.subtract(pts[2],pts[0])),n)<0:
+            pts = pts[::-1]
         v = np.array([q for k in range(1, len(pts) - 1) for q in (pts[0], pts[k], pts[k + 1])], np.float32)
         parts.append((v, np.tile(A(col) * _shade(A(n)), (len(v), 1)), True))
 
@@ -715,9 +717,6 @@ def _crew_bed(ex, xb, x1, belt, W, top_h, box, quad):
             box(xb + cl * 0.30, belt + 1.11, zc, 0.5, 0.12, 0.5, (96, 100, 108))                 # filler hatch
         box(xb + cl * 0.68, belt + 0.16, -0.5, cl * 0.22, 0.7, 0.8, (70, 74, 80))                # glass-bead hopper
         box(xb + cl * 0.68, belt + 0.16, 0.45, cl * 0.22, 0.5, 0.7, (216, 106, 28))              # compressor
-        box(xb + cl * 0.86, belt + 0.16, -W * 0.62, 0.7, 0.07, W * 0.5 + 0.4, (78, 80, 86))      # spray boom: out to the left (the lane line), low
-        box(xb + cl * 0.86, belt - 0.3, -W * 1.0 - 0.1, 0.18, 0.5, 0.18, (30, 30, 34))            # gun and nozzle over the line being painted
-        box(xb + cl * 0.86 - 0.3, belt - 0.12, -W * 1.0 - 0.1, 0.16, 0.2, 0.16, (240, 240, 236))
     elif ex == "arrowboard":
         box(xb + 0.55, belt + 0.16, 0, 0.28, 1.0, 0.28, (80, 84, 90))                           # mast
         pw, ph, y0 = W * 0.9, 1.3, belt + 1.1
@@ -787,7 +786,19 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
             col = (40, 130, 70)
         if ex == "armytruck":
             col = (70, 82, 48)                                             # canvas tarp over the cargo bed
-        if ex == "tanker":
+        if ex == "tow":
+            for y in (1.45,1.53,1.61,1.69,1.77):
+                box(xf+.04, y, 0, .046,.036,1.28,(55,60,67))
+            box(cx, roof, 0, .32, .13, 1.65, (48,56,70))
+            box(cgx, 1.12, 0, cgl, .08, W, (60,66,74))
+            for side in (-1, 1):
+                box(cx, 1.19, side*W*.49, cl*.89, .32, .035, (29,68,153))
+                box(-1.18, .88, side*1.05, 4.65, .21, .12, (48,63,91))
+                box(-.18, .56, side*.91, 1.24, .55, .4, (65,77,95))
+                box(-.18, .63, side*1.12, .32, .06, .05, (204,207,208))
+                for k in range(6):
+                    box(-.6+k*.07,.75,side*1.117,.03,.13,.017,(31,38,43))
+        elif ex == "tanker":
             tank_top = top_h - 0.09
             tank_bottom = belt + 0.13
             mid = (tank_top + tank_bottom) / 2
@@ -900,10 +911,6 @@ def _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accen
         quad((cx - 0.6, roof + 0.004, -0.15), (1.2, 0, 0), (0, 0, 0.3), (0, 1, 0), (210, 30, 30))
         quad((cx - 0.15, roof + 0.005, -0.6), (0.3, 0, 0), (0, 0, 1.2), (0, 1, 0), (210, 30, 30))
         bar(cx + cl * 0.35, 0.0, (40, 90, 230), (40, 90, 230))
-    elif ex == "tow":
-        box((xb + (cx - cl / 2)) / 2, belt, 0, (cx - cl / 2) - xb, 0.12, W * 0.96, (70, 72, 78))
-        box(xb + 0.6, belt + 0.12, 0, 0.2, 1.3, 0.2, (60, 62, 68))
-        box(cx, roof, 0, 0.25, 0.12, 0.5, (255, 170, 20))
     elif ex == "post":
         for s in (-1, 1):
             quad((xb + 0.2, belt - 0.3, s * (W / 2 + 0.012)), (L - 0.4, 0, 0), (0, 0.32, 0), (0, 0, s), (200, 30, 30))
@@ -1712,6 +1719,8 @@ def visual_dims(kind):
     kind %= V.N
     name = V.IDS[kind]
     dims = V.DIMS[kind]
+    if V.EXTRA[kind] == "tow":
+        return dims
     if name in _COMMERCIAL_WIDTH_HEIGHT:
         length, _, bottom, belt, _ = dims
         width, height = _COMMERCIAL_WIDTH_HEIGHT[name]
@@ -1724,7 +1733,7 @@ def indicator_mounts(kind):
     """Lens rectangles on each end, in the same local frames as the vehicle meshes."""
     name, style = V.IDS[kind], V.STYLE[kind]
     length, width, bottom, belt, _ = visual_dims(kind)
-    own = carmesh.indicator_mounts(name) if carmesh.has(name) else None
+    own = carmesh.indicator_mounts(name) if carmesh.has(name) and V.EXTRA[kind] != 'tow' else None
     if own and kind in V.RIGS:                          # the rear lamps are on the trailer
         return (own[0][0] + V.RIGS[kind].shift,) + own[0][1:], V.RIGS[kind].lamp
     if own:
@@ -1786,7 +1795,7 @@ def front_wheel(kind):
     turns by the steering angle (car_arrays(steer_wheels=True) leaves them out of the body)."""
     kind %= V.N
     name, style = V.IDS[kind], V.STYLE[kind]
-    if carmesh.has(name):
+    if carmesh.has(name) and V.EXTRA[kind] != 'tow':
         for x, r, track, pos, rgba in axle_arrays(kind)[:1]:
             return x, r, track, _mesh_wheel(kind, pos, rgba)
         return 0.0, 0.0, 0.0, None
@@ -1839,7 +1848,7 @@ def rear_axles(kind):
     """[(axle x, radius, track half-width z, model of that axle's wheel pair with its centre at the origin)] of every axle behind the
     front one; the renderer spins them (steer_wheels=True models leave all wheels out of the body)."""
     kind %= V.N
-    if carmesh.has(V.IDS[kind]):
+    if carmesh.has(V.IDS[kind]) and V.EXTRA[kind] != 'tow':
         return [(x, r, 0.0, _mesh_wheel(kind, pos, rgba)) for x, r, _track, pos, rgba in axle_arrays(kind)[1:]]
     if V.STYLE[kind] == "bike":
         x, r, m = _bike_wheel_model(kind)
@@ -1916,7 +1925,7 @@ def paint_scheme(kind, color, player=False):
 def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=False, door=None):
     """Car arrays with a uv.x tag for paint, pearlescent paint, glass or matte surfaces."""
     kind %= V.N
-    if carmesh.has(V.IDS[kind % V.N]):
+    if carmesh.has(V.IDS[kind]) and V.EXTRA[kind] != 'tow':
         pos, uv, col = _mesh_arrays(kind, color, dents, burnt, player, steer_wheels, door)
     else:
         pos, uv, col = _car_arrays(kind, color, dents, burnt, player, steer_wheels)
@@ -1932,7 +1941,7 @@ def car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fals
             plate, rgb = livery.plate_mesh(kind, color, L / 2.0, W, y0 + 0.24, rear_only=True)
         else:
             name = V.IDS[kind]
-            mounts = carmesh.plate_mounts(name) if carmesh.has(name) else None
+            mounts = carmesh.plate_mounts(name) if carmesh.has(name) and V.EXTRA[kind] != 'tow' else None
             if kind == V.IFA:
                 shift = 0.0  # Sketch mounts already use the full vehicle frame.
             plate, rgb = livery.plate_mesh(kind, color, L, W, y0, shift, mounts=mounts)
@@ -2552,6 +2561,8 @@ def _car_arrays(kind, color, dents=(), burnt=0.0, player=False, steer_wheels=Fal
                 for side in (-1, 1):
                     quad((xx, y0+0.07, side*(W/2+0.013)), (0.021, 0, 0), (0, 0.67, 0), (0, 0, side), (84, 86, 90))
     _extras(kind, st, ex, L, W, y0, belt, roof, top_h, cx, cl, cw, body_c, accent, parts, box, quad, cab_ref=None)
+    if ex == "tow":
+        parts.append(_sign_part(V.IDS[kind], np.concatenate([p[0] for p in parts])))
     for wi, (wx, wr, wd_) in enumerate(wheels):                             # wheels (not deformable)
         if steer_wheels:
             continue                                                        # the front pair is drawn separately, turned
@@ -2604,7 +2615,7 @@ def _loft_arrays(kind, color, dents, burnt, player, steer_wheels, dims, look, pa
     return _finish_arrays(parts, dents, burnt, belt)
 
 
-def _manure_arrays(wheels):
+def _manure_arrays(wheels, level=0):
     """The tractor's single-axle trailer: drawbar, plank body and a steaming heap of manure.  Origin at the drawbar eye on
     the ground, extending towards -x."""
     A = lambda c: np.array(c, np.float32)
@@ -2644,6 +2655,7 @@ def _manure_arrays(wheels):
     v = np.linspace(-hw + 0.08, hw - 0.08, nv)
     swell = np.sin(np.linspace(0.12, math.pi - 0.12, nu))[:, None] * np.sin(np.linspace(0.18, math.pi - 0.18, nv))[None, :]
     h = rail - 0.08 + 0.62 * swell ** 0.7 + rng.uniform(-0.07, 0.09, (nu, nv)) * (swell > 0.25)
+    h = floor+.065+(h-floor-.065)*(1-.18*level)
     pts = np.stack((np.broadcast_to(u[:, None], (nu, nv)), h, np.broadcast_to(v[None, :], (nu, nv))), axis=2)
     for i in range(nu - 1):
         for j in range(nv - 1):
@@ -2668,7 +2680,7 @@ def _ifa_trailer():
 
 def trailer_arrays(wheels=True, kind=None, color=0):
     if kind == V.TRACTOR:
-        arrays = _manure_arrays(wheels)
+        arrays = _manure_arrays(wheels, -color if -4 <= color < 0 else 0)
     elif kind == V.IFA:
         body, tyres = _ifa_trailer()
         parts = [(p, c*255, False) for _, p, c in body]

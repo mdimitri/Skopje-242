@@ -16,6 +16,7 @@ import random
 
 import vehicles
 import streetwash
+import streetmess
 
 KIND = 2                                   # stations.py site kind of a container stop
 SPACING = (11.875, 26.5625)                # metres between containers along one kerb
@@ -158,7 +159,7 @@ def spill(w, st):
 def draw_spill(rl, V3, pieces, fill, darkness):
     import binart
     shade = 1 - darkness * 0.62
-    for x, z, y, size, angle, kind in pieces[:int(len(pieces) * min(1, 0.28 + fill * 0.55))]:
+    for x, z, y, size, angle, kind in pieces[:None if fill is None else int(len(pieces) * min(1, 0.28 + fill * 0.55))]:
         rl.rl_push_matrix()
         rl.rl_translatef(x, z + 0.021, y)
         rl.rl_rotatef(angle, 0, 1, 0)
@@ -189,6 +190,7 @@ class Job:
         st = g.sites[si]
         self.home = (st["x"], st["y"], st["yaw"])
         self.fill0 = g.fill(si)
+        self.loose = self.held = self.flight = self.mop = None
 
 
 class Garbage:
@@ -209,6 +211,7 @@ class Garbage:
         self.rng = random.Random(77)
         self.stink_t = 0.0
         self.wash = streetwash.Wash()
+        self.mess = streetmess.Mess()
 
     # ------------------------------------------------------------------ container state
     def fill(self, i):
@@ -270,6 +273,7 @@ class Garbage:
         self.t += dt
         fx, fy = sim.focus()[:2]
         self.wash.update(sim, self.t, fx, fy)
+        self.mess.update(self, dt, fx, fy)
         cars = sim.traffic.cars
         stn = sim.stations
         trk = truck_kind()
@@ -410,6 +414,7 @@ class Garbage:
                 for p in (a, b):
                     if p in peds:
                         peds.remove(p)
+        self._tidy(job, b, st, ctl, rear, dt)
         peds = sim.peds.list
         if t > self.T_WALK + 0.3:
             for p in job.crew:
@@ -420,6 +425,79 @@ class Garbage:
         if self.T_LIFT < t < self.T_DUMP:
             fill = job.fill0 * (1.0 - _smooth((tilt - 0.45) / 0.5))
         job.pose = (cx_, cy_, cyaw, lift, tilt, fill)
+
+    def _tidy(self, job, p, st, ctl, rear, dt):
+        t = job.t-self.T_PULL
+        if t < 0 or t > 11.4:
+            if t > 11.4:
+                p.pose = None
+                job.mop = job.flight = None
+            return
+        if "_spill" not in st:
+            st["_spill"] = spill(self.sim.w, st)
+        items = st["_spill"]
+        if job.loose is None:
+            shown = items[:int(len(items)*min(1.,.28+job.fill0*.55))]
+            job.loose = min((q for q in shown if q[5]%2 == 0),
+                            key=lambda q: math.hypot(q[0]-ctl[0],q[2]-ctl[1]), default=False)
+        q = job.loose
+        x,y = (q[0],q[2]) if q else (ctl[0]+.62,ctl[1])
+        d = math.hypot(x-ctl[0],y-ctl[1]) or 1
+        dx,dy = (x-ctl[0])/d,(y-ctl[1])/d
+        k = _smooth(t/2.7)-_smooth((t-8.8)/2.6)
+        px,py = ctl[0]+(d-.48)*dx*k,ctl[1]+(d-.48)*dy*k
+        aim = math.atan2(y-py,x-px)
+        turn = _smooth((t-4)/.8)-_smooth((t-6)/.55)
+        aim += _angdiff(aim,math.atan2(rear[1]-py,rear[0]-px))*turn
+        self._place(p,px,py,aim,moving=t<2.7 or t>8.8)
+        p.pose = None
+        if q and 2.7 <= t < 4.65:
+            p.pose,p.phase = "reach", 1-abs(t-3.675)/.975
+            if t >= 3.675 and job.held is None and q in items:
+                items.remove(q)
+                job.held = q
+                job.release = None
+        if q and 4.65 <= t < 5.72:
+            p.pose,p.phase = "throw",(t-4.65)/1.07
+        if t >= 5.4 and job.held:
+            job.flight = (job.held,job.release or (px+.39*math.cos(aim),p.gz+1.32,py+.39*math.sin(aim)),
+                          (rear[0]+.93*math.cos(job.car.h),p.gz+1.45,rear[1]+.93*math.sin(job.car.h)))
+            job.held = None
+        if t > 6.42 and job.flight:
+            self._once(job,"rattle","bin_clang",rear,.33)
+            job.flight = None
+        if 6.55 < t < 8.8:
+            p.pose,p.phase = "mop",(t*1.64)%1
+            r = .55+.24*math.sin(math.tau*p.phase)
+            mx,my = px+r*dx,py+r*dy
+            job.mop = mx,self.sim.w.ground_y(mx,my)+.06,my
+            if not self.mess.wet or self.t-self.mess.wet[-1][0] > .2:
+                self.mess.wet.append((self.t,mx,my))
+            items[:] = [a for a in items if not (a[5]%2 and math.hypot(mx-a[0],my-a[2]) < .66)]
+        else:
+            job.mop = None
+
+    def tools(self, rl, V, grips, dark):
+        for job in self.jobs.values():
+            if len(job.crew) < 2:
+                continue
+            p = job.crew[1]
+            hand = (grips.get(id(p)) or [(p.x,p.gz+.77,p.y)])[0]
+            if job.mop:
+                x,y,z = job.mop
+                rl.draw_cylinder_ex(V(*hand),V(x,y,z),.023,.024,7,rl.Color(171,126,69,255))
+                rl.draw_cube(V(x,y,z),.41,.07,.17,rl.Color(81,149,155,255))
+                for i in range(-4,5):
+                    rl.draw_cube(V(x+i*.042,y-.021,z+.06),.033,.048,.17,rl.Color(191,191,169,255))
+            if job.held:
+                if p.pose == "throw" and grips.get(id(p)):
+                    job.release = hand
+                draw_spill(rl,V,[(*hand,*job.held[3:])],None,dark)
+            elif job.flight:
+                q,a,b = job.flight
+                u = max(0.,min(1.,(job.t-self.T_PULL-5.4)/1.02))
+                x,y,z = (i+(j-i)*u for i,j in zip(a,b))
+                draw_spill(rl,V,[(x,y+4.9*u*(1-u),z,q[3],q[4]+540*u,q[5])],None,dark)
 
     def _once(self, job, key, name, at, vol):
         if key not in job.snd:
@@ -437,7 +515,8 @@ class Garbage:
         if moving:
             p.anim += 0.016 * 3.0
         p.gz = sim.w.level(p.x, p.y, p.gz if p.gz is not None else -1e9)
-        p.vx = p.vy = 0.0
+        p.vx = math.cos(h)*p.v
+        p.vy = math.sin(h)*p.v
 
     def _walk(self, p, a, b, k, t):
         if p.mode != "play":
@@ -461,6 +540,9 @@ class Garbage:
             if f < 0.55 or self.rng.random() > 0.5 * min(1.5, f):
                 continue
             sim.ev("stink", x=st["x"] + self.rng.uniform(-0.4, 0.4), y=st["y"] + self.rng.uniform(-0.3, 0.3), z=1.1 + 0.5 * min(1.0, f), n=1)
+        for born,x,y,size,h in self.mess.drops:
+            if self.t-born < 45 and (x-fx)**2+(y-fy)**2 < 26**2 and self.rng.random()<.18:
+                sim.ev("stink",x=x,y=y,z=.14,n=1)
         for x, y in self.manure(fx, fy, 42.0):                      # a tractor's load of manure reeks as it goes by
             if self.rng.random() < 0.8:
                 sim.ev("stink", x=x + self.rng.uniform(-0.8, 0.8), y=y + self.rng.uniform(-0.6, 0.6), z=1.9, n=1)
@@ -480,6 +562,7 @@ class Garbage:
         """Containers inside the rectangle, with their litter and flies (and the flies over any manure trailer)."""
         for k, (x, y) in enumerate(self.manure(cam_xy[0], cam_xy[1], 55.0)):
             self._flies(rl, V3, x, y, gy_of(x, y) + 2.2, t, 17 + k, 1.4)
+        self.mess.draw(self,rl,V3,gy_of,*cam_xy[:2])
         pad = 5.5
         cx0, cy0 = cam_xy
         # Clamp query range to 120 m around view centre: a 1.2 m bin past 120 m is sub-5px and mostly occluded

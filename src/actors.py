@@ -6371,6 +6371,8 @@ class Sim:
         self.peds.sim = self
         import services
         self.services = services.Services(self)
+        import pajak
+        self.pajak = pajak.Patrol()
         self.trains = trains.Trains(world)
         self.dens_traffic = self.dens_peds = 1.0
         self.lane_assist, self.lane_assist_on = LaneAssist(), True
@@ -7685,6 +7687,7 @@ class Sim:
         if self.chaos.fly or self.chaos.bins:
             self.chaos.update(dt)
         if not self.client:
+            self.pajak.update(self, dt)
             self._gb_acc = getattr(self, "_gb_acc", 0.0) + dt
             self._gb_skip = (getattr(self, "_gb_skip", 0) + 1) % 3
             if self._gb_skip == 0:
@@ -7725,6 +7728,8 @@ class Sim:
                 b.age += dt
                 continue
             if getattr(b, "remote", False):                      # another player's car / a host puppet: placed by mpgame, not simulated here
+                continue
+            if getattr(b, "civic", False) and b.health > 0:
                 continue
             if getattr(b, "crew", None) is not None:                 # a road crew's truck: placed by crews.py, no physics
                 continue
