@@ -379,7 +379,8 @@ class World:
         self.wash_bays = {f"osm_wash_{i:03}": (x, z, a) for i, (x, z, a, ax, az) in enumerate(LOTS, 1)
                           if (ax, az) in stops}
         self.ultra_bays = set()
-        self.market_rows, self.market_shells = [], set()
+        self.market_rows, self.market_shells, self.market_supplies = [], set(), []
+        self.market_types = []
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
                 import ultrabld
@@ -1478,7 +1479,8 @@ class World:
         if not fresh:
             now = time.monotonic()
             if len(trees):
-                self.tree_keep[trees] = False
+                trees = np.asarray(trees)
+                self.tree_keep[trees[trees < len(self.tree_keep)]] = False       # (the traffic worker has no courtyard trees)
             for e in dropped:
                 cell = self.pgrid.get((int(e[0] // self.cg), int(e[1] // self.cg)))
                 if cell and e in cell:

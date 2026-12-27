@@ -33,7 +33,7 @@ STYLE = {
 }
 
 
-def market(key, label, rows, terrain, base):
+def market(key, label, rows, terrain, base, cargo):
     rng = random.Random(key)
     frame,counter,roof,rise,gap = STYLE.get(key,(STEEL,WOOD,(184,64,46),0,0))
     faces = []
@@ -112,6 +112,97 @@ def market(key, label, rows, terrain, base):
                         box(u+.051*m+(.0,.034,.034,0,-.034,-.034,0)[idx],
                             y+.405+(.05,.025,-.025,-.05,-.025,.025,0)[idx],
                             z+side*.251,.065 if idx%3==0 else .012,.012 if idx%3==0 else .05,.006,INK)
+
+    def place(start,cx,cz,a):
+        c,s = math.cos(a),math.sin(a)
+        for i in range(start,len(faces)):
+            pts,col,mat,lit = faces[i]
+            faces[i] = ([(cx-ox+c*x-s*z,y,cz-oz+s*x+c*z) for x,y,z in pts],col,mat,lit)
+
+    def stack(x,y,z,levels):
+        for k in range(levels):
+            paint = rng.choice([WOOD,(41,98,68),(178,54,38),(46,76,108),(219,162,52)])
+            h = y+.27*k
+            box(x,h,z,.65,.045,.48,paint)
+            for side in (-1,1):
+                for dy in (.06,.15,.23):
+                    box(x,h+dy,z+.23*side,.65,.055,.025,paint)
+                    box(x+.31*side,h+dy,z,.024,.055,.48,paint)
+                for m in (-1,1):
+                    box(x+.3*m,h,z+.21*side,.04,.27,.04,paint)
+        col = rng.choice(FRUIT)
+        for j in range(4):
+            for m in range(3):
+                bulb(x+(j-1.5)*.138,h+.245+rng.uniform(-.02,.02),z+(m-1)*.139,.074,col)
+
+    def wheel(x,y,z,r):
+        for radius,depth,paint in ((r,.16,INK),(r*.62,.175,STEEL),(r*.23,.188,INK)):
+            def rim(j,side):
+                angle = math.tau*j/16
+                return (x+radius*math.cos(angle),y+radius*math.sin(angle),z+side*depth/2)
+            for j in range(16):
+                quad((rim(j,-1),rim(j+1,-1),rim(j+1,1),rim(j,1)),paint)
+            for j in range(1,8):
+                for side in (-1,1):
+                    quad(tuple(rim(m*side,side) for m in (0,2*j-1,2*j,2*j+1)),paint)
+
+    def pickup(y):
+        paint = rng.choice([WHITE,(51,103,127),(173,52,36),(206,182,117)])
+        box(0,y+.34,0,4.7,.32,1.77,paint,1)
+        box(1.34,y+.64,0,2.01,.48,1.8,paint,1)
+        box(1.05,y+1.12,0,1.32,.68,1.76,(49,71,79),2)
+        box(1.05,y+1.8,0,1.49,.1,1.89,paint,1)
+        box(2.36,y+.63,0,.03,.35,1.32,INK)
+        for j in range(5):
+            box(2.38,y+.65+.066*j,0,.04,.017,1.18,STEEL,1)
+        box(-.99,y+.65,0,2.68,.06,1.81,WOOD)
+        box(-2.51,y+.62,0,.43,.075,1.8,paint,1)
+        for side in (-1,1):
+            box(2.39*side,y+.37,0,.115,.14,1.88,INK)
+            box(-1,y+.69,.88*side,2.7,.43,.074,paint,1)
+            box(-1,y+1.12,.88*side,2.7,.045,.085,STEEL,1)
+            box(2.36,y+.8,.7*side,.065,.185,.34,WHITE,2)
+            box(-2.37,y+.52,.74*side,.057,.12,.26,(199,42,18),2)
+            for u in (.4,1.66):
+                box(u,y+1.04,.855*side,.103,.78,.093,paint)
+            box(1.6,y+1.28,.97*side,.17,.13,.22,INK)
+            box(.64,y+.98,.914*side,.21,.043,.045,INK)
+            box(1.07,y+.56,.91*side,1.19,.04,.03,STEEL)
+            for u in (-1.6,1.6):
+                wheel(u,y+.345,.91*side,.35)
+        for i in range(4):
+            for j in (-1,0,1):
+                stack(-2.07+i*.67,y+.71,j*.52,rng.randint(1,3))
+
+    for kind,cx,cz,a,_ in cargo:
+        start = len(faces)
+        y = float(terrain.th_v([cx],[cz])[0])-base+.075
+        if kind=="pickup":
+            pickup(y)
+        elif kind=="pile":
+            for j in (-1,0,1):
+                box(j*.62,y-.15,0,.13,.26,1.11,WOOD)
+            for j in range(7):
+                box(0,y+.11,(j-3)*.17,1.49,.052,.13,WOOD)
+            for i in (-1,1):
+                for j in (-1,1):
+                    stack(i*.36,y+.162,j*.26,rng.randint(2,6))
+        elif kind=="cart":
+            box(.14,y+.32,0,1.13,.09,.72,STEEL,1)
+            for side in (-1,1):
+                wheel(.27,y+.18,side*.34,.18)
+                box(-.52,y-.08,side*.29,.05,1.05,.05,GREEN,1)
+                box(-.63,y+.96,side*.29,.27,.05,.058,INK)
+                box(.12,y+.41,side*.34,1.17,.17,.034,GREEN,1)
+            stack(.2,y+.41,0,2)
+        else:
+            for i in (-1,0,1):
+                for j in (-1,1):
+                    h = rng.uniform(.26,.46)
+                    bulb(i*.43,y+h*.68,j*.24,.216,rng.choice([WHITE,WOOD,(181,118,61)]),h/.216)
+                    box(i*.43,y+1.42*h,j*.24,.12,.11,.14,WOOD)
+                    box(i*.43,y+1.45*h,j*.24,.14,.026,.16,INK)
+        place(start,cx,cz,a)
 
     for row,(cx,cz,a,n,small) in enumerate(rows):
         c,s = math.cos(a),math.sin(a)
@@ -192,9 +283,7 @@ def market(key, label, rows, terrain, base):
                     box(x,top-.78,z,.014,.65,.014,INK)
                     for j in range(6):
                         bulb(x+.07*(j-2.5),top-.84-abs(j-2.5)*.035,z,.043,(242,197,47),3.1)
-        for i in range(start,len(faces)):
-            pts,col,mat,lit = faces[i]
-            faces[i] = ([(cx-ox+c*x-s*z,y,cz-oz+s*x+c*z) for x,y,z in pts],col,mat,lit)
+        place(start,cx,cz,a)
     # The manifest uses spherical east while the game uses local metres.
     k = geo.M_LON/math.cos(math.radians(geo.LAT0))/geo.M_LAT
     return [([(x/k,y,z) for x,y,z in pts],col,m,l) for pts,col,m,l in faces]
@@ -208,17 +297,17 @@ def build():
     terrain.tgrid = np.frombuffer(t["grid"],np.float32).reshape(t["ny"],t["nx"])
     terrain.qidx = None
     k = geo.M_LON/math.cos(math.radians(geo.LAT0))/geo.M_LAT
-    for i,(key,label,rows,ring,replace) in enumerate(layout(),1):
+    for i,(key,label,rows,ring,replace,cargo) in enumerate(layout(),1):
         stem = "osm_market_"+key
         folder = Path("assets/buildings")/stem
         folder.mkdir(exist_ok=True)
         base = float(terrain.th_v(*np.array(ring).T).mean())
-        faces = market(key,label,rows,terrain,base)
+        faces = market(key,label,rows,terrain,base,cargo)
         raw = encode(faces)
         x,z = rows[0][:2]
         asset = dict(name=stem+".glb", osm=stem, address=label or key, bytes=len(raw),
                      triangles=len(faces)*2, sha256=hashlib.sha256(raw).hexdigest(),
-                     market=dict(rows=rows,replace=replace),
+                     market=dict(rows=rows,replace=replace,supplies=[p[-1] for p in cargo]),
                      site=dict(id=700+i,stem=stem,x=x/k,north=-z,angle=0,ring=[[u/k,-v] for u,v in ring]),
                      projection=dict(originLat=geo.LAT0,originLon=geo.LON0,radius=math.degrees(geo.M_LAT)))
         (folder/asset["name"]).write_bytes(raw)

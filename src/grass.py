@@ -91,7 +91,9 @@ void main(){
   if (!flower && !median && all(greaterThanEqual(localXZ, vec2(0))) && all(lessThan(localXZ, lawn.zw))) {
     ivec2 cell = ivec2(localXZ * 2.);
     int idx = cell.y * int(lawn.z * 2.) + cell.x;
-    float age = growth[idx/4][idx%4];
+    int pair = idx / 2;
+    int ages = int(growth[pair/4][pair%4]);
+    float age = float((ages >> ((idx%2)*8)) & 255) / 255.;
     height = mix(.065, height, age);
     halfW *= mix(.56, 1., age);
   }
@@ -486,6 +488,13 @@ def _draw_extra_cells(m, cells, cx_w, cy_w, sh, loc_ibase, u_ibase0, u_ibase1, v
     rl.rl_disable_shader()
 
 
+def lawn_ages(age):
+    """Pack eight half-metre samples per vec4 without raising the vertex uniform limit."""
+    data = np.zeros(((age.size + 7) // 8, 8), np.float32)
+    data.ravel()[:age.size] = np.rint(age.ravel() * 255)
+    return data[:, ::2] + data[:, 1::2] * 256
+
+
 def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=None):
     """Draw static grass VBOs for frustum-visible chunks within distance-adaptive range of the camera."""
     st = _ensure()
@@ -521,7 +530,7 @@ def draw(cam, streamer, world, t, detail=2, frustum=None, overhead=False, shift=
         for i, field in enumerate(shift.visible):
             boxes[i] = field.x, field.z, field.w, field.h
             rl.set_shader_value(sh, loc, rl.ffi.cast("void *", rl.ffi.from_buffer(boxes[i])), rl.SHADER_UNIFORM_VEC4)
-            age = shift.growth(field)
+            age = lawn_ages(shift.growth(field))
             rl.set_shader_value_v(sh, rl.get_shader_location(sh, "growth[0]"), rl.ffi.cast("void *", rl.ffi.from_buffer(age)),
                                   rl.SHADER_UNIFORM_VEC4, age.size//4)
             extra = shift.tufts(world, field)

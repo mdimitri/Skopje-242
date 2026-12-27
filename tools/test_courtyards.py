@@ -86,6 +86,11 @@ def test_split_slab():
     mesh = c.Mesh()
     furnish(w, key, mesh)
     assert len(mesh.pos) and np.isfinite(mesh.pos).all()
+    # The ring around a garden, with no footpath near it.
+    w.chunks[key], w.roads = {}, []
+    mesh = c.Mesh()
+    furnish(w, key, mesh)
+    assert len(mesh.pos) and np.isfinite(mesh.pos).all()
 
 
 def test_layout():

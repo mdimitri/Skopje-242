@@ -38,6 +38,27 @@ class Markets(unittest.TestCase):
         self.r.frustum.p = (500,0,0)
         self.assertFalse(self.poses(12))
 
+    def test_market_voices(self):
+        import random
+        events = []
+        sim = SimpleNamespace(w=self.w, clock=SimpleNamespace(hour=12), sim_t=0,
+                              rng=random.Random(44), peds=SimpleNamespace(list=[
+                                  SimpleNamespace(mode="walk",x=0,y=0,arch=1,pid=22)]),
+                              ev=lambda kind,**data: events.append(data))
+        for _ in range(90):
+            markets.update(sim,0,0)
+            sim.sim_t = sim.market_next
+        lines = [e["text"] for e in events]
+        for pool in (markets.ASIDES,markets.CALLS):
+            self.assertTrue(set(lines).intersection(pool))
+        self.assertTrue(any((a,b) in markets.BARGAINS for a,b in zip(lines,lines[1:])))
+        self.assertTrue(all("#" in e["who"] and 0<len(e["text"])<=90 for e in events))
+        markets.update(sim,500,500)
+        sim.sim_t += 10
+        sim.clock.hour = 21
+        markets.update(sim,0,0)
+        self.assertEqual(len(events),90)
+
     def test_clear_aisles(self):
         markets.counters(self.w)
         walls = {w for group in self.w.cgrid.values() for w in group}
