@@ -4,6 +4,8 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 
 ## Game technical context
 
+- Never use „Лимка“ (including inflections, any capitalization or Latin transliteration) in game content, join codes or slang references. Rephrase in context. Run `python tools/check_text.py` after text changes.
+
 - For each new game-related task or question, start with the [technical context index](technicalContext/README.md). Follow only the pages and sections relevant to the request. In the same chat, reuse context while current and reread affected sections if they changed or are no longer available.
 - Answer from the technical context when it is sufficient. For edits, verify the target code or data and the interfaces the change relies on. If you need more evidence, follow the closest source pointers and widen the search only as needed. Current source takes precedence.
 - Before finishing any game change, review the affected technical context and refresh its facts, source pointers, or durable design decisions in the same change when needed. Keep the index short and put detail in the relevant page. Changes that leave the context accurate need no documentation edit.

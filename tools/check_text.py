@@ -13,6 +13,16 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 import texts  # noqa: E402
 
 bad = 0
+# Keep the vocabulary rule in AGENTS.md out of dialogue and generated join codes.
+forbidden = re.compile(r"\b(?:лимк(?:а(?:та|ва|на)?|и(?:те|ве|не)?)|limk(?:a(?:ta|va|na)?|i(?:te|ve|ne)?))\b", re.I)
+for pattern in ("text/*.txt", "src/*.py", "src/changelog_mk.txt", "docs/Skopje_slang_bible.txt", "sandboxes/**/*.py"):
+    for path in glob.glob(os.path.join(ROOT, pattern), recursive=True):
+        with open(path, encoding="utf-8") as source:
+            for no, line in enumerate(source, 1):
+                if forbidden.search(line):
+                    print(f"Forbidden term ({path}:{no})")
+                    bad += 1
+
 table = {}
 for path in sorted(glob.glob(os.path.join(texts.DIR, "*.txt"))):
     try:
