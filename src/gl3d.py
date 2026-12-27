@@ -5218,12 +5218,14 @@ out vec4 finalColor;
 const vec3 GROUND = vec3(0.788, 0.769, 0.714);
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 // road wear: the further from the centre (world origin), the rougher; asphalt only (dark grey), not pavements
-vec3 wear(vec3 c, float road, float crack){
+float roadWearScale(vec2 pos){
+  return 0.8 * (1.0 + 0.4 * smoothstep(500.0, 4200.0, length(pos)));
+}
+vec3 wear(vec3 c, float road){
   if (road < 0.5) return c;
   float rough = smoothstep(500.0, 4200.0, length(wpos));
   float cr2 = texture(texture2, wpos / 3.1 + 0.37).r;
-  c *= 1.0 - road * cr2 * (0.08 + 0.5 * rough);                                       // fine crazing, worse on the outskirts
-  c *= 1.0 - road * crack * rough * 0.25;
+  c *= 1.0 - road * cr2 * 0.08 * roadWearScale(wpos);                                       // fine crazing, worse on the outskirts
   float oilz = texture(texture1, wpos / 15.0 + 0.5).g, oilf = texture(texture1, wpos / 5.3).r;
   float oil = smoothstep(0.80 - 0.06 * rough, 0.88, oilz * 0.8 + oilf * 0.3);          // oil slicks: dark, with a faint rainbow sheen
   vec3 sheen = 0.5 + 0.5 * cos(6.2832 * (oilf * 2.0 + vec3(0.0, 0.33, 0.67)));
@@ -5325,10 +5327,12 @@ void main(){
   if (paved > 0.0) {
     vec4 cr = texture(texture2, wpos / 7.0);
     float crack = cr.r * smoothstep(0.45, 0.75, texture(texture1, wpos / 29.0).b + 0.25);   // cracks come in worn zones
-    c *= 1.0 - paved * crack * (lum > 0.5 ? 0.35 : 0.55);
-    c = mix(c, c * 0.82, paved * cr.g * 0.7);                            // tar patches / potholes
-    float road = paved * (1.0 - smoothstep(0.38, 0.52, lum));
-    c = wear(c, road, crack);
+    float asphalt = 1.0 - smoothstep(0.38, 0.52, lum);
+    float wearK = mix(1.0, roadWearScale(wpos), asphalt);
+    c *= 1.0 - wearK * paved * crack * (lum > 0.5 ? 0.35 : 0.55);
+    c = mix(c, c * 0.82, wearK * paved * cr.g * 0.7);                            // tar patches / potholes
+    float road = paved * asphalt;
+    c = wear(c, road);
   }
   vec3 shAx = vec3(0.047, 0.133, 0.243) - WATER;                       // towards the bridge deck shadow baked onto the river (bake.py)
   float shK = clamp(dot(base.rgb - WATER, shAx) / dot(shAx, shAx), 0.0, 0.6);                      // shadowed water is still water
@@ -5514,6 +5518,7 @@ vec2 repair(float px){
   vec2 cell = floor(wpos / 41.0);
   float roll = h21(cell + 11.3);
   vec2 centre = (cell + 0.5) * 41.0 + (vec2(h21(cell + 2.1), h21(cell + 5.9)) - 0.5) * 20.0, q = wpos - centre;
+  roll /= roadWearScale(centre);
   if (roll > 0.35 || dot(q, q) > 90.0) return vec2(0.0);
   vec2 twice = textureLod(texture0, centre / 960.0, 0.0).zw * 2.0 - 1.0;                             // (across the street, see street())
   float turn = 0.5 * atan(twice.y, twice.x + 1e-7) + (roll < 0.175 ? 0.0 : 1.5708) + (h21(cell + 7.7) - 0.5) * 0.12;
@@ -5556,7 +5561,7 @@ vec3 dusty(vec3 c, vec4 st, float wetK, vec3 age, vec3 lane){
   float film = exp(-st.x / (st.y * 0.30 + 0.2)) * (0.38 + 0.22 * age.y + 0.16 * age.z);
   float left = lane.y * (0.02 + 0.15 * age.z * (0.4 + 0.6 * age.y));                                        // what the tyres leave between the lanes
   float dust = clamp(max(drift * (0.50 + 0.22 * age.z + 0.30 * fine), film + left) * (1.0 - 0.30 * lane.x), 0.0, 0.85);
-  return mix(c, mix(vec3(0.655, 0.615, 0.540), vec3(0.36, 0.325, 0.27), wetK), dust * (1.0 - 0.35 * wetK));
+  return mix(c, mix(vec3(0.655, 0.615, 0.540), vec3(0.36, 0.325, 0.27), wetK), dust * roadWearScale(wpos) * (1.0 - 0.35 * wetK));
 }
 // How much of a road marking is gone: rubbed off in patches, most under the wheels, and split by fine cracks.
 float paintLoss(float crack, vec3 age, float tyre){
@@ -5601,15 +5606,17 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float inside = st.x, px = fwidth(wpos.x) + fwidth(wpos.y);
   vec3 age = road > 0.5 ? weathering(st, px) : vec3(0.0), lane = lanes(st);
   if (road > 0.5) c = dusty(c, st, wetInfo.x, age, lane);
-  c *= 1.0 - road * crack * 0.3;
-  c = wear(c, road, crack);
+  c *= 1.0 - road * crack * 0.3 * roadWearScale(wpos);
+  c = wear(c, road);
   vec2 mended = road > 0.5 ? repair(px) : vec2(0.0);
   float tamped = _pnVal(wpos * 2.3 + 14.0) * 0.6 + _pnVal(wpos * 11.0) * 0.4;                  // newer than the street: no cracks, little dust
   c = mix(c, vec3(0.262, 0.262, 0.264) * (0.90 + 0.20 * tamped) + 0.05 * age.x * age.y, mended.x);
   c = mix(c, vec3(0.165, 0.163, 0.165), mended.y * (0.35 + 0.45 * tamped));
   if (paint > 0.5) {
     float grime = _pnVal(wpos * 1.3 + 5.0) * 0.6 + _pnVal(wpos * 9.0) * 0.4;
-    c = mix(c, mix(vec3(0.70, 0.69, 0.645), vec3(0.56, 0.55, 0.51), grime), (0.95 - 0.22 * age.x - 0.12 * age.y) * (1.0 - paintLoss(crack, age, lane.x)) * (1.0 - max(mended.x, mended.y)));         // the digging took the paint too
+    float intact = (0.95 - 0.22 * age.x - 0.12 * age.y) * (1.0 - paintLoss(crack, age, lane.x));
+    float paintAlpha = max(0.0, 1.0 - (1.0 - intact) * roadWearScale(wpos));
+    c = mix(c, mix(vec3(0.70, 0.69, 0.645), vec3(0.56, 0.55, 0.51), grime), paintAlpha * (1.0 - max(mended.x, mended.y)));         // the digging took the paint too
   }
   float flatSurface = step(0.92, abs(nrm.y));
   float sw = smoothstep(0.53, 0.60, lum) * (1.0 - smoothstep(0.78, 0.83, lum))

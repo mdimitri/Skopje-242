@@ -49,7 +49,8 @@ class Wash:
             active[c] = reach, last
         self.active = active
 
-    def draw(self, rl, t, soft, cam, darkness, cars):
+    def draw(self, rl, t, soft, cam, darkness, cars, world):
+        streaks = []
         discs = []
         for born, x, y, z in self.trail:
             if (x - cam[0])**2 + (y - cam[1])**2 > 85**2:
@@ -59,7 +60,7 @@ class Wash:
             if age < 1.25:
                 dust = int((158 + 30 * math.sin(x * 23)) * (1 - 0.6 * darkness))
                 discs.append((x, z + 0.12 + age * 0.58, y + age * 0.18, 0.45 + age, 1,
-                              (dust, dust, int(dust * 0.91), int(115 * (1 - age / 1.25)))))
+                              (dust, int(dust * 0.91), int(dust * 0.78), int(115 * (1 - age / 1.25)))))
         for c in cars:
             if c.kind != vehicles.WASHER or c.gz is None or (c.x-cam[0])**2 + (c.y-cam[1])**2 > 85**2:
                 continue
@@ -76,19 +77,57 @@ class Wash:
                 rl.draw_cylinder_ex(tip(0.22), tip(0.225), 0.044, 0.044, 12, rl.Color(32, 36, 38, 255))
                 if not reach:
                     continue
-                for i in range(48):
-                    u = 0.22 / length + (1 - 0.22 / length) * (i + (t * 52) % 1) / 48
-                    x, y = ax + u * (bx - ax), ay + u * (by - ay)
-                    z = c.gz + 0.32 - 0.28 * u * u
-                    jitter = math.sin(i * 2.37 + t * 31) * u * u
-                    discs.append((x, z, y, 0.078 + u * 0.136, 1, (183, 210, 221, 110-i)))
-                    discs.append((x, z + jitter*.064, y + jitter*.12, 0.022, 1, (226, 238, 242, 139)))
-                    if u > .7:
-                        discs.append((x, z + abs(jitter)*.25, y + jitter*.26, .014, 1, (219, 231, 236, 144)))
+                ground = world.ground_y(bx, by) + 0.02
+                light = 1 - 0.72 * darkness
+                water = tuple(int(k * light) for k in (195, 211, 217))
+                shade = tuple(int(k * light) for k in (68, 91, 101))
+                pressure = min(1, reach / 2)
+                # Short moving filaments spread and break apart on the way down.
+                start = c.gz + 0.312
+                span = length - 0.225
+                def stream(u, side, lift):
+                    d = 0.225 + span * u
+                    z = start + (ground-start)*u + 0.12*u*(1-u)
+                    return ax + ux*d - uy*side, z + lift, ay + uy*d + ux*side
+                near = (bx-cam[0])**2 + (by-cam[1])**2 < 25**2
+                for i in range(320 if near else 80):
+                    phase = i * 2.4 + ay - c.y
+                    u = (i * 0.618034 + t * (5.8 + math.sin(phase))) % 1
+                    width = (0.024 + 0.21*u*u) * pressure
+                    side = width * math.sin(phase) * math.cos(i*13)
+                    lift = width * math.sin(i*37) * 0.39
+                    v = min(1, u + (0.095 - 0.065*u) * (1 + 0.45*math.sin(i)))
+                    streaks.append((stream(u, side, lift), stream(v, side*v/max(u, .09), lift),
+                                    water if i%3 else shade, 65 + i%85))
+                # Ground contact, rebounding droplets and atomized water left in the wake.
+                discs.append((bx, ground, by, 0.96, 0, (17, 26, 30, 165)))
+                for i in range(190 if near else 50):
+                    angle = i * 2.4 + ax - c.x
+                    life = 0.14 + 0.47 * (i * 0.75488 % 1)**2
+                    age = (t + i * 0.137) % life
+                    along = (1.45 + 2.15 * math.cos(angle)) * pressure
+                    across = 2.6 * math.sin(angle) * pressure
+                    vx, vy = ux*along - uy*across, uy*along + ux*across
+                    offset = 0.16 * math.sin(i*17) * pressure
+                    x = bx + vx*age - uy*offset - c.v*age*math.cos(c.h)
+                    y = by + vy*age + ux*offset - c.v*age*math.sin(c.h)
+                    z = ground + 4.9*age*(life-age)
+                    streaks.append(((x,z,y), (x+vx*.013,z+.064*(life-2*age),y+vy*.013),
+                                    water, int(192 - 120*age/life)))
+                    if i < 22:
+                        discs.append((x, ground + age*.64, y, .12 + age*.85, 1,
+                                      (*water, int(108*(1-age/life)))))
         if not discs:
             return
         rl.rl_draw_render_batch_active()
         rl.rl_disable_depth_mask()
+        if streaks:
+            rl.rl_begin(rl.RL_LINES)
+            for a, b, rgb, alpha in streaks:
+                rl.rl_color4ub(*rgb, alpha)
+                rl.rl_vertex3f(*a)
+                rl.rl_vertex3f(*b)
+            rl.rl_end()
         rl.rl_set_texture(soft)
         rl.rl_begin(rl.RL_QUADS)
         for x, z, y, r, vertical, color in discs:
