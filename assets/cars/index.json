@@ -259,6 +259,11 @@
   "cabin": true,
   "lamp_texture": true
  },
+ "Cisterna Voda": {
+  "key": "garbage_truck",
+  "cabin": true,
+  "lamp_texture": true
+ },
  "Smetar Kamion": {
   "key": "garbage_truck",
   "cabin": true,

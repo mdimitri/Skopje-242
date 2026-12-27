@@ -195,6 +195,11 @@ RIGS = {
                  (0.8 + TRACTOR_TRAILER_L) / 2, (TRACTOR_TRAILER_L - 0.8) / 2, 1.9, TRACTOR_SHIFT - 0.31, 1.87, 1.35,
                  TRACTOR_SHIFT - 1.1, 1.8, (_TH - TRACTOR_TRAILER_L - 0.02, 0.86, 0.78, 0.09, 0.07)),
 }
+IFA = IDS.index(carsketch.IFA)
+if IFA in SKETCHED:
+    # The IFA sketch is in whole-rig coordinates. Kingpin x=.94, rear axle x=-2.744.
+    RIGS[IFA] = Rig(0., 2.56, 2.63, .94, 6.13, 3.684, (3.684, 3.684), 1.084, .76,
+                    2.61, 3.52, 2.47, .87, 3.147, 1.45, .07, 3.03, (-5.172, .827, .904, .073, .12))
 ARTICULATED = frozenset(RIGS) | {ARTIC_BUS}                    # every vehicle with a joint in it
 HEAVY_W = [5, 3, 2] + [1] * (len(HEAVY) - 3)                                                                       # share of the heavy traffic
 LARGE = [d[0] >= 6.4 and v[1] != "tractor" for d, v in zip(DIMS, _V)]     # need a wide road (a tractor and trailer do not)

@@ -237,8 +237,11 @@ def _turn(v):
     return np.column_stack((v[:, 2], v[:, 1], -v[:, 0]))
 
 
+IFA = "096_tanker__ifa-w50-tanker-truck-1973"
+
+
 @lru_cache(maxsize=64)
-def load(name, file):
+def load(name, file, trailer=False):
     """(body, wheels, normals, door): the first three as carmesh.load gives them; door = whether each body entry is part of the
     driver's door."""
     gltf, blob, nodes = _read(file)
@@ -252,6 +255,16 @@ def load(name, file):
     for node, at, group in nodes:
         if "mesh" not in node:
             continue
+        if name == IFA:
+            # Keep each fitting intact. Behind the tractor frame or above the
+            # fifth wheel, the entire node travels with the tank at every LOD.
+            bounds = [gltf["accessors"][p["attributes"]["POSITION"]]
+                      for p in gltf["meshes"][node["mesh"]]["primitives"]]
+            xmin = (min(a["min"][2] for a in bounds) + at[2])*scale[0] + offset[0]
+            xmax = (max(a["max"][2] for a in bounds) + at[2])*scale[0] + offset[0]
+            ymin = (min(a["min"][1] for a in bounds) + at[1])*scale[1]
+            if (xmin < -0.15 or (xmax < 2 and ymin > 1.12)) != trailer:
+                continue
         rim = []
         for p in gltf["meshes"][node["mesh"]]["primitives"]:
             m = gltf["materials"][p["material"]]

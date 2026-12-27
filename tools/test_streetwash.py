@@ -23,6 +23,12 @@ def test_wash():
     wash = streetwash.Wash()
     wash.update(sim, 0, 0, 0)
     assert len(wash.trail) == 2
+    wide = list(streetwash.jets(c, 3.2))
+    narrow = list(streetwash.jets(c, 0.4))
+    assert len(wide) == 2 and wide[0][1] < 0 < wide[1][1]
+    for (x,y,a,b), (x2,y2,a2,b2) in zip(wide,narrow):
+        assert x == x2 and y == y2 and x > vehicles.HALF_L[c.kind]
+        assert a2 > a and y < b2 < b
     for angle in (0, math.pi/2, math.pi, -math.pi/2):
         c.h = angle
         for x, y, a, b in streetwash.jets(c, 3.2):

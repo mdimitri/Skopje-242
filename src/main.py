@@ -748,7 +748,7 @@ def warm_startup_models(renderer, cfg, loader, loading):
     """Vehicle, pedestrian and pickup models the first minutes need: made by the model workers, uploaded here."""
     renderer.BUILD_BUDGET = 10 ** 9
     specs = renderer.car_specs(kind for kind in range(vehicles.N) if kind not in vehicles.PEARL_KINDS
-                               and (kind < vehicles.FIRST_SKETCH or kind in vehicles.SKETCHED))    # the everyday cars follow once the place is known
+                               and (kind < vehicles.FIRST_SKETCH or kind in vehicles.SKETCHED or kind == vehicles.WASHER))
     for a_ in range(vehicles.PED_COUNT):
         fr_list = (0, 1, 12, *range(characterart.WALK_BASE, characterart.WALK_BASE + characterart.GAIT_STEPS, 2),
                    *range(characterart.RUN_BASE, characterart.RUN_BASE + characterart.GAIT_STEPS, 2)) if a_ in vehicles.WALKERS else (0, 1)
@@ -3880,6 +3880,8 @@ def main():
     if getattr(sunshadow, "atlas", None) is not None:
         sunshadow.atlas.close()
     gl3d.close_lens_textures()
+    import binart
+    binart.close()
     carwear.close()
     cockpit.close()
     if present.motion_tex is not None:
