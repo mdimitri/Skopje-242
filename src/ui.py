@@ -463,7 +463,11 @@ class Loader:
         self._map(mx, top, legend)
         # Keep the quip anchored above the full stack even when only one task runs.
         lw = mx - 3 * m
-        ltop = self._quip(m, cy - m, lw, max(24, H // 36))
+        size = max(26, H // 36)
+        lines = font.wrap(self.quip, size, lw, "cond")
+        ltop = cy - m - len(lines) * size
+        for i, line in enumerate(lines):
+            font.draw_text(line, m, ltop + i * size, size, rl.Color(255, 205, 225, 255), bold="cond")
         # Each concurrent job has its own counter, independent of the total below.
         colors = (CUR_BAR, rl.Color(26, 107, 136, 255), rl.Color(96, 74, 160, 255))
         bar_y = ty - 2 - sum(height + 1 for height, _ in metrics)
@@ -491,29 +495,6 @@ class Loader:
         rl.end_drawing()
         if self.music is not None:
             self.music.update()
-
-    def _quip(self, x, bottom, width, size):
-        """A speech bubble with a little smiling face in the poster colours."""
-        pad = size // 2
-        lines = font.wrap(self.quip, size, width - 3 * size, bold=True)
-        w = max(font.measure_text(line, size, True) for line in lines) + 3 * size
-        h = len(lines) * size + 2 * pad
-        y = bottom - h - pad
-        ink = rl.Color(43, 16, 43, 255)
-        cream = rl.Color(255, 242, 219, 255)
-        for offset, colour in ((4, PINK), (0, cream)):
-            rl.draw_rectangle_rounded(rl.Rectangle(x + offset, y + offset, w, h), .75, 12, colour)
-            tx, ty = x + size + offset, y + h + offset - 1
-            rl.draw_triangle(rl.Vector2(tx, ty), rl.Vector2(tx - pad // 2, ty + pad),
-                             rl.Vector2(tx + size, ty), colour)
-        cx, cy = x + size, y + h // 2
-        rl.draw_circle(cx, cy, size * .63, PINK)
-        for dx in (-size // 5, size // 5):
-            rl.draw_circle(cx + dx, cy - size // 7, size * .075, cream)
-        rl.draw_ring(rl.Vector2(cx, cy), size * .24, size * .33, 22, 158, 16, cream)
-        for i, line in enumerate(lines):
-            font.draw_text(line, x + 2 * size, y + pad + i * size, size, ink, bold=True)
-        return y
 
     @staticmethod
     def _tbar(x, y, w, h, f, col, left, right, sz, offset_y):
