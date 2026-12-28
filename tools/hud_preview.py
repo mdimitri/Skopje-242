@@ -5,7 +5,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 import numpy as np
 import pyray as rl
-import font, hud as H, fx, actors, vehicles
+import font, hud as H, fx, actors, vehicles, maplayers
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(OUT, exist_ok=True)
@@ -32,8 +32,10 @@ class Any:                                   # permissive stand-in: any attribut
     def __getattr__(s, k): return Any()
     def __iter__(s): return iter(())
     def __call__(s, *a, **k): return Any()
-W = types.SimpleNamespace(hx=5500.0, hy=3500.0, sg=50, drive_cells={}, edges=[], roads=[], stations=[])
+W = types.SimpleNamespace(hx=5500.0, hy=3500.0, chunk=120, sg=50, drive_cells={}, edges=[], roads=[], stations=[])
 hud = H.Hud(W, ov, N)
+hud.layers = maplayers.Layers({"map_layers": "arms"})
+hud.layers.texture = rl.load_texture(os.path.join(ROOT, "assets", "map_icons.png"))
 hud._street_label = lambda *a: None
 
 def mk(mode, wanted_level=0, state="pursuit"):
@@ -43,7 +45,8 @@ def mk(mode, wanted_level=0, state="pursuit"):
                                evade_fraction=lambda: 0.45)
     sim = types.SimpleNamespace(stats=dict(burek=7, peds=23, ko=4, stolen=2, boom=1, deaths=0), money=48250, money_pulse=0.0,
         clock=types.SimpleNamespace(label=lambda: "21:40", rush=False, dark=0.9), car=car, walker=wk, mode=mode,
-        pickups=[], bodies=[], transit=Any(), traffic=types.SimpleNamespace(cars=[]), services=types.SimpleNamespace(jobs=[]),
+        pickups=[[210, -270, "pistol", True]], bodies=[], transit=Any(), kit=None, kiosks=[],
+        missions=types.SimpleNamespace(enabled=False, catalog={}), traffic=types.SimpleNamespace(cars=[]), services=types.SimpleNamespace(jobs=[]),
         w=W, trains=None, wanted=wd, compounds=None, near_kiosk=lambda x, y: None, focus=lambda: (300.0, -200.0, 0, 0))
     return sim
 
@@ -82,9 +85,11 @@ def bubbles():
     pop.draw(cam)
     _h.draw_labels([("Кафана Македонија", 0, 0, 0, "poi:cafe")], cam, 0, 0, SW, SH)
 
+hud.layers.prepare(hud, mk("foot"))
 shoot("foot", "foot", prompt="Влези во киоск  [F]")
 shoot("car", "car", banner="Новата песна: Рокенрол")
 shoot("wanted", "car", wl=3)
 shoot("search", "foot", wl=2, state="search", place=True)
 shoot("bubbles", "foot", extra=bubbles)
+rl.unload_texture(hud.layers.texture)
 print("done")

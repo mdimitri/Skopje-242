@@ -1,5 +1,6 @@
-"""Full city map. Group dense layers on screen, retain exact world positions for navigation."""
+"""Full city map and minimap. Group dense layers on screen, retain exact world positions for navigation."""
 from collections import Counter, defaultdict
+from itertools import chain
 
 import pyray as rl
 
@@ -58,7 +59,7 @@ def static_points(hud, sim):
         yield "kiosk", x, y, ""
 
 
-def live_points(hud, sim):
+def live_points(hud, sim, chunks=None):
     missions = sim.missions
     if missions.enabled:
         for key, quest in missions.catalog.items():
@@ -67,7 +68,9 @@ def live_points(hud, sim):
     for kind, x, y, name, *_ in hud.sites:
         if kind == "wash" or (kind == "ajvar" and sim.ajvar and sim.ajvar.open):
             yield kind, x, y, name
-    for site in getattr(sim.w, "lawns", {}).copy().values():
+    lawns = getattr(sim.w, "lawns", {})
+    sites = lawns.copy().values() if chunks is None else (lawns.get(key) for key in chunks)
+    for site in sites:
         if site:
             x, y, w, h, _ = site
             yield "mow", x + w / 2, y + h / 2, ""
@@ -139,6 +142,10 @@ class Layers:
             self.groups[group][2].update(sorted(labels.items()))
         self.static = [p for p in points if abs(p[1]) <= sim.w.hx and abs(p[2]) <= sim.w.hy]
         self.counts = Counter(p[0] for p in self.static)
+        self.by_chunk = defaultdict(list)
+        for point in self.static:
+            _, x, y, _ = point
+            self.by_chunk[x // sim.w.chunk, y // sim.w.chunk].append(point)
         titles = {key: sim.missions.brief(key)[0] for key in sim.missions.catalog}
         self.groups["quests"] = (*GROUPS["quests"][:2], titles)
         self.keys = {kind: (group, title) for group, (_, _, kinds) in self.groups.items()
@@ -214,9 +221,32 @@ class Layers:
         font.draw_text("Клик на тип за издвојување", x+12, y+h-39, 14, MUTED)
         return changed
 
-    def clusters(self, points, to, rect):
+    def icon(self, kind):
+        group = self.keys[kind][0]
+        return self.vendor_icons.get(kind, kind) if group in self.open else group
+
+    def minimap(self, hud, sim, to, rect, shape, center, scale):
+        """Query only visible city chunks. Live points and layer choices change during play."""
+        _, _, w, h = rect
+        cx, cy = center
+        dx, dy = w / (2 * scale), h / (2 * scale)
+        chunk = sim.w.chunk
+        chunks = [(i, j) for i in range(int((cx-dx)//chunk), int((cx+dx)//chunk)+1)
+                  for j in range(int((cy-dy)//chunk), int((cy+dy)//chunk)+1)]
+        local = chain.from_iterable(self.by_chunk.get(key, ()) for key in chunks)
+        live = (p for p in live_points(hud, sim, chunks)
+                if abs(p[1]-cx) <= dx and abs(p[2]-cy) <= dy)
+        size = min(20, max(12, min(w, h)//8))
+        cells = self.clusters(chain(live, local), to, rect, size, shape)
+        for (x, y), stack in cells.items():
+            src = ICONS[self.icon(stack[0][0])]
+            rl.draw_texture_pro(self.texture, src, (x-size//2, y-size//2, size, size), (0, 0), 0, rl.WHITE)
+
+    def clusters(self, points, to, rect, mini_size=0, shape=None):
         """Keep exact anchor positions. Expanded types and rare points get first pick."""
         mx, my, w, h = rect
+        pad = (mini_size+1)//2 + 2
+        radius = min(w, h)/2 - 2
         layers = defaultdict(list)
         for point in points:
             kind = point[0]
@@ -224,15 +254,30 @@ class Layers:
                 layers[kind].append(point)
         cells = {}
         anchors = defaultdict(list)
-        for kind in sorted(layers, key=lambda k: (self.keys[k][0] not in self.open, len(layers[k]))):
+        # On the minimap keep live points first within each selection tier.
+        for kind in sorted(layers, key=lambda k: (self.keys[k][0] not in self.open, 0 if mini_size else len(layers[k]))):
             detail = self.keys[kind][0] in self.open
             gap = 28 if detail else 52
+            if mini_size:
+                gap = mini_size + 2 if detail else mini_size * 1.6
             for point in layers[kind]:
                 px, py = to(*point[1:3])
                 if not (mx <= px <= mx+w and my <= py <= my+h):
                     continue
-                x = max(mx+12, min(mx+w-12, round(px)))
-                y = max(my+12, min(my+h-12, round(py)))
+                if mini_size:
+                    x, y = round(px), round(py)
+                    ex, ey = min(x-mx, mx+w-x)-pad, min(y-my, my+h-y)-pad
+                    if min(ex, ey) < 0:
+                        continue
+                    if shape == "circle" and (w/2-ex)**2 + (h/2-ey)**2 > radius**2:
+                        continue
+                    if shape == "chamfer" and ex+ey < 14:
+                        continue
+                    if shape == "rounded_sq" and ex+ey < .05*w:
+                        continue
+                else:
+                    x = max(mx+12, min(mx+w-12, round(px)))
+                    y = max(my+12, min(my+h-12, round(py)))
                 i, j = x//52, y//52
                 nearest, distance = None, gap*gap
                 for a in range(i-1, i+2):
@@ -280,9 +325,8 @@ class Layers:
         for (px, py), stack in cells.items():
             hot = (px, py) == hit
             kind, x, y, name = stack[self.index if hot else 0]
-            group, title = self.keys[kind]
-            icon = self.vendor_icons.get(kind, kind) if group in self.open else group
-            badge(self.texture, icon, px, py)
+            _, title = self.keys[kind]
+            badge(self.texture, self.icon(kind), px, py)
             if hot:
                 selected = x, y
                 tx, ty = to(x, y)

@@ -15,7 +15,7 @@ from missions.logic import Missions
 
 
 def fixture():
-    w = NS(hx=5500, hy=3500, parked=[], lawns={0: None, 1: (1, 2, 4, 6, False)})
+    w = NS(hx=5500, hy=3500, parked=[], chunk=120, lawns={(1, 0): None, (0, 0): (1, 2, 4, 6, False)})
     sim = NS(w=w, missions=Missions(w), transit=NS(stops=[]), kiosks=[], bodies=[], kit=None,
              pickups=[[0, 0, "pistol", True], [0, 0, "fuel", True], [5, 6, "cash", False]],
              ajvar=NS(open=False))
@@ -81,7 +81,45 @@ def test_layers():
         assert len(layers.clusters(pts, to, rect)) == 1
 
 
+def test_minimap():
+    hud, sim = fixture()
+    sim.missions.enabled = False
+    sim.w.lawns.clear()
+    sim.pickups = [[-150, 0, "pistol", True]]
+    hud.pois = [[-150, 0, "shop", "A"], [70, 0, "shop", "B"]]
+    layers = ml.Layers({"map_layers": "arms"})
+    layers.prepare(hud, sim)
+    # Isolate the fixture from the real landmarks.
+    layers.by_chunk = {k: [p for p in pts if p[3] in ("A", "B")] for k, pts in layers.by_chunk.items()}
+
+    def icons():
+        with patch.object(ml.rl, "draw_texture_pro") as draw:
+            layers.minimap(hud, sim, lambda x, y: (100+x/2, 100+y/2),
+                           (0, 0, 200, 200), "circle", (0, 0), .5)
+            return [call.args[1] for call in draw.call_args_list]
+
+    shop = next(p[0] for p in layers.static if p[3] == "B")
+    assert icons() == [ml.ICONS["pistol"], ml.ICONS["shops"]]
+    layers.open.clear()
+    assert icons() == [ml.ICONS["arms"], ml.ICONS["shops"]]
+    layers.open.add("shops")
+    assert icons() == [ml.ICONS[layers.icon(shop)]] * 2
+    layers.open.add("arms")
+    layers.focus = "pistol"
+    assert icons() == [ml.ICONS["pistol"]]
+    sim.pickups[0][3] = False
+    assert not icons()
+    layers.focus = None
+    to = lambda x, y: (x, y)
+    pts = [("shop", 13, 13, ""), ("shop", 100, 100, ""), ("shop", 195, 100, "")]
+    for shape in ("circle", "chamfer", "rounded_sq"):
+        assert list(layers.clusters(pts, to, (0, 0, 200, 200), 20, shape)) == [(100, 100)]
+    assert len(layers.clusters(pts, to, (0, 0, 200, 200), 20, "square")) == 2
+    assert list(layers.clusters(pts, to, (0, 0, 200, 55), 12, "square")) == [(13, 13)]
+
+
 if __name__ == "__main__":
     test_icons()
     test_layers()
+    test_minimap()
     print("Map layers OK")

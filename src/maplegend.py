@@ -107,7 +107,7 @@ def _reach(site):
     return r
 
 
-def draw(sites, to, big, ok=lambda q: True, near=None, ajvar_open=True):
+def draw(sites, to, big, ok=lambda q: True, near=None, ajvar_open=True, icons=True):
     """Areas first (fill + outline), then icons. `to` maps world -> screen; big=False is the minimap (outlines only, clipped by ok).
     near(x, y, r): optional world-space test that skips sites whose circle of radius r is entirely off the view."""
     if near is not None:
@@ -123,6 +123,8 @@ def draw(sites, to, big, ok=lambda q: True, near=None, ajvar_open=True):
                 rl.draw_triangle(rl.Vector2(*c), rl.Vector2(*pts[i]), rl.Vector2(*pts[(i + 1) % len(pts)]), _col(f, 70))
                 rl.draw_triangle(rl.Vector2(*c), rl.Vector2(*pts[(i + 1) % len(pts)]), rl.Vector2(*pts[i]), _col(f, 70))
         _outline(pts, _col(o, 230), 2.0 if big else 1.5, ok)
+    if not icons:
+        return
     s = 7 if big else 5
     for kind, x, y, _n, ring, r in sites:
         if kind == "ajvar" and not ajvar_open:

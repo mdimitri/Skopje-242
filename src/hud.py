@@ -20,7 +20,7 @@ import wantedhud
 import weaponart
 import fieldgear
 import vehicles
-from actors import CAR_NAMES, WEAPONS
+from actors import CAR_NAMES
 from geo import project
 
 WEALTH_GOAL = 10_000_000
@@ -821,48 +821,17 @@ class Hud:
             wr = span * 0.5 + 2.0
             wcx, wcy, wr2 = cx / k - HX, cy / k - HY, wr * wr   # the minimap's world circle: cheap pre-cull
 
-            def near(x, y):
-                return abs(x - wcx) < wr and abs(y - wcy) < wr and (x - wcx) ** 2 + (y - wcy) ** 2 < wr2
-
             if gps is not None:
                 rl.begin_scissor_mode(mx, my, ms, mh)
-            if getattr(sim, "kit", None):
-                for x_, y_, key_ in sim.kit.sites:
-                    if (x_-wcx)**2 + (y_-wcy)**2 < wr2:
-                        qx, qy = to_mm(x_, y_)
-                        if inside(qx, qy):
-                            rl.draw_circle_v(rl.Vector2(qx,qy), 4, rl.Color(44,238,205,255))
-            for pk in sim.pickups:
-                if pk[3] and abs(pk[0] - wcx) < wr and abs(pk[1] - wcy) < wr and (pk[0] - wcx) ** 2 + (pk[1] - wcy) ** 2 < wr2:
-                    qx, qy = to_mm(pk[0], pk[1])
-                    if inside(qx, qy):
-                        if pk[2] in WEAPONS:                              # soft halo so weapons stand out
-                            rl.draw_circle_v(rl.Vector2(qx, qy), 7.0, rl.Color(255, 200, 60, 90))
-                        rl.draw_circle_v(rl.Vector2(qx, qy), 2.5, rl.Color(255, 200, 40, 255) if pk[2] == "burek" else rl.Color(230, 40, 40, 255))
-                        if pk[2] in WEAPONS:                              # weapons carry their first letter
-                            font.draw_text(WEAPONS[pk[2]][0][:1], int(qx) + 4, int(qy) - 8, 12, rl.Color(150, 10, 10, 255))
-            sc = getattr(self, "_site_cache", None)
-            if sc is None or (wcx - sc[0]) ** 2 + (wcy - sc[1]) ** 2 > 10000.0:
-                sc = self._site_cache = (wcx, wcy, [s for s in self.sites if (s[1] - wcx) ** 2 + (s[2] - wcy) ** 2 < (span * 0.5 + maplegend._reach(s) + 120.0) ** 2])
-            maplegend.draw(sc[2], to_mm, False, lambda q: inside(q[0], q[1]),
-                           ajvar_open=getattr(getattr(sim, "ajvar", None), "open", False),
-                           near=lambda x, y, r: abs(x - wcx) < wr + r and abs(y - wcy) < wr + r and (x - wcx) ** 2 + (y - wcy) ** 2 < (wr + r) ** 2)
-            for name, x, y, _yaw in getattr(sim.w, "stations", ()) or ():     # railway stations, named
-                qx, qy = off_x + x * ks, off_y + y * ks
-                if inside(qx, qy):
-                    rl.draw_rectangle_v(rl.Vector2(qx - 3, qy - 3), rl.Vector2(6, 6), rl.Color(150, 40, 40, 255))
-                    if name:
-                        font.draw_text(name, int(qx) + 5, int(qy) - 7, 12, rl.Color(150, 40, 40, 255))
-            # Batch all trains, parked bodies, buses, and traffic cars into ONE single RL_QUADS draw
+            # Keep hospital and barracks boundaries beneath the shared map icons.
+            maplegend.draw((site for site in self.sites if (site[4] or site[5])
+                            and (not self.layers.focus or site[0] == self.layers.focus)),
+                           to_mm, False, lambda q: inside(*q), icons=False,
+                           near=lambda x, y, r: abs(x-wcx) < wr+r and abs(y-wcy) < wr+r)
+            # Batch parked bodies, buses and traffic cars.
             RL.rlSetTexture(0)
             RL.rlBegin(RL.RL_QUADS)
             c4 = RL.rlColor4ub
-            c4(30, 30, 30, 255)
-            for t_ in getattr(getattr(sim, "trains", None), "trains", ()):    # trains
-                tx_, ty_, _z, _h = t_.line.at(t_.s)
-                qx, qy = off_x + tx_ * ks, off_y + ty_ * ks
-                if inside(qx, qy):
-                    v2(qx - 2, qy - 2); v2(qx - 2, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 2)
             c4(170, 175, 185, 230)
             for bd in sim.bodies:                                            # parked and standing vehicles
                 if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
@@ -883,6 +852,7 @@ class Hud:
                     if inside(qx, qy):
                         v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
             RL.rlEnd()
+            self.layers.minimap(self, sim, to_mm, (mx, my, ms, mh), m_shape, (wcx, wcy), ks)
             for j in sim.services.jobs:
                 if j.body is not None:
                     qx, qy = to_mm(j.body.x, j.body.y)
@@ -908,7 +878,7 @@ class Hud:
                 rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(40, 160, 255, 255))
             if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
                 from missions.view import map_pins
-                map_pins(missions, to_mm, inside, 5)
+                map_pins(missions, to_mm, inside, 5, offers=False)
             qx, qy = to_mm(fx, fy)
             self._arrow(qx, qy, ang, 15 if gps is None else min(10, mh * 0.20))
             if gps is not None:
