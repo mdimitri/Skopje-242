@@ -1704,6 +1704,14 @@
       "sha256": "e19af947b5dc906826350432849731e7ead924c679d4767a07b0418a0eb529fa",
       "size": 523195
     },
+    "osm_144759771_Skopje_Rail": {
+      "bytes": 881496,
+      "glb": "4f5a142730506becfe832d0ec02a76268c5bada61d06acc01b18d17647dbb6f0",
+      "manifest": "c63ae23d5365fa12251e7899606b8e8ee189d6ba9a1f402843475c4252d56edd",
+      "metadata": 4974,
+      "sha256": "ad0b1272438f97384ae4c38278cee6038d9b4963cbcc6dffa1b488d28c29268b",
+      "size": 88504
+    },
     "osm_1451078841_Garages": {
       "bytes": 355012,
       "glb": "68066b800144d37dee4aa25462c3370685d579b3f1ed72725598a20c6c5b54de",
@@ -1911,6 +1919,14 @@
       "metadata": 2238,
       "sha256": "03ec711a34789170b149aa73bd455f7b7d3440da491ca7b1f204b586eebc69a0",
       "size": 16690
+    },
+    "osm_1512281050_Skopje_Bus": {
+      "bytes": 1449104,
+      "glb": "0feb9eee4fbcbeb1e534479c4ddaea5b0da2aaf448df27ec3c50fd2d14b25db0",
+      "manifest": "094fe9da6a43c0c488b0ec615717ac8c38837ada1f84e8a12439b268d1ed9484",
+      "metadata": 4026,
+      "sha256": "d10c86edcde8ef90fffeacdcd19864a90900a365b2a39f1ff9dcde37a7a1d717",
+      "size": 137420
     },
     "osm_1512281053_Terminal_booth_1512281053": {
       "bytes": 53396,
@@ -7928,6 +7944,470 @@
       "sha256": "3cd852514db8d07fe5a43e06b700ea8499cae8b19e6f6cb94b16c804a0af557d",
       "size": 18843
     },
+    "osm_square_istok_approach_ne": {
+      "bytes": 5311912,
+      "glb": "c22f594e77607d46412ea6c805a4f43ad87c4b54c0ac07ad5a933bd446c25a98",
+      "manifest": "c53eaca84d2d9b9df5c7e1be90e9f2de1c1ec1bcbd0fb7f199fa5d61502bce12",
+      "metadata": 57995,
+      "sha256": "d967a348e74de210600ddf4603ca0a8d6149bc464aa1d497df404574ef6a675c",
+      "size": 712111
+    },
+    "osm_square_istok_approach_sw": {
+      "bytes": 3798752,
+      "glb": "b5060f803130360544f1bbb7457a968bdb496f085829bdbb0c3e2aa9a9aada70",
+      "manifest": "25659a7d0190b0cc4b9336fa7559ec0786d72d751ce55198732b1d51a5a39e46",
+      "metadata": 42300,
+      "sha256": "3c062e35aee8e6bb0a1ccd3b2ea1c5cbee3f6028b3f9d04794a4f60a479d4694",
+      "size": 511471
+    },
+    "osm_square_istok_lisice": {
+      "bytes": 1150584,
+      "glb": "28bd56f44840bbf36e77ac225fca0366584ee5465e80459852e56f395fcf8c67",
+      "manifest": "10c5f0f4ef7ad368fd5dbb2434ab5faf357eb5a903b06f11db9733017baf531e",
+      "metadata": 44072,
+      "sha256": "c9011d13d25910b7f30c2a28e0b20b56ac7a9b697e2e408d8bddc2c7669ef541",
+      "size": 116663
+    },
+    "osm_square_istok_madzari": {
+      "bytes": 1282588,
+      "glb": "dfae942622409d7ffb52aca6958ec06bc52f928ef2272f1e53adf060602cd1ef",
+      "manifest": "0fef0f3fa44ef4f1912a4a588bdd9a49bcc3e688ae5356983b2220fb34f99304",
+      "metadata": 45436,
+      "sha256": "8c8cc3f872ac86ca6c65798ea26413e050e3748082a74ac2bba3d0d856eb0600",
+      "size": 129481
+    },
+    "osm_square_istok_rails_10_-1": {
+      "bytes": 651496,
+      "glb": "a9450549afa4cc722877c52fe7c9159f4de66c4cf2058d57d1535b0048c29035",
+      "manifest": "9ed11090737d304e6811435cea95c4b7b5f708cccba6ed7da691bf0f7c1ba679",
+      "metadata": 5444,
+      "sha256": "b0a72fe2dbf1a02c8fafb4002e76d37fc0c17000d6f865dc099dd05933bd99fa",
+      "size": 94298
+    },
+    "osm_square_istok_rails_10_0": {
+      "bytes": 7004,
+      "glb": "c521dfbb68bf5c46ff60693f53a9e3f3c67eddde9a8dbcdf13f7bf98c14b9cfc",
+      "manifest": "c78c872833a9b9897b4696e8cbfffc2cbb9ed1445d482dd48b76e496eb071752",
+      "metadata": 1680,
+      "sha256": "9a00867fd3b26b347f2bc6ca9cf0d452fd6f3e2ed925513c2b2e5694d731a678",
+      "size": 2601
+    },
+    "osm_square_istok_rails_10_10": {
+      "bytes": 506840,
+      "glb": "8037578270463304bd1a51b7aaf8bfb222b3e7528c991d03156a553c3161309e",
+      "manifest": "a70564e6c03da654365e34eab494be3212f50d111966902f2f2fc1b125f39b94",
+      "metadata": 4895,
+      "sha256": "c28d17c352401e1e7d2ac1d1bde37e8ba8dbd1296c478f1cab0cc0a72d74a62f",
+      "size": 69750
+    },
+    "osm_square_istok_rails_10_11": {
+      "bytes": 132872,
+      "glb": "ff7b1a8cac0a02af23aa0f9188c8b3f9b7affe7d4573ecbc65336d52c21fad77",
+      "manifest": "214957f06119cb9426debb2e3285c0cb563a2f0945d30c2fb5b27b3f6ffdb606",
+      "metadata": 2502,
+      "sha256": "129623781788ed6f3f9cd488ae9fddc33ef9908569ddc7e533a48e2e5b3666d7",
+      "size": 18324
+    },
+    "osm_square_istok_rails_11_-1": {
+      "bytes": 876132,
+      "glb": "b8768d54ce1186749873beb4a2312132cb777974809725f62dc3ae4eb3cb1d8e",
+      "manifest": "9675039c53d27baefa9e7720add870f9b2380eb92617297470d63e59ca482d86",
+      "metadata": 6856,
+      "sha256": "1dfb2df0cdfe9500238b82e83042e0f7bcefebb4032554fdfc72b464666150a6",
+      "size": 125949
+    },
+    "osm_square_istok_rails_11_0": {
+      "bytes": 259808,
+      "glb": "1d19caca62f3ff05a38429eff75b4c93aae8619fb02a01dac9018687084629aa",
+      "manifest": "6ddc05c287f3e8491c346b8ae5a8e0ba426ac45f6d6acacee41416b7cf199c19",
+      "metadata": 2733,
+      "sha256": "fd4cb47f0c568ef400b26eaf4771d8d2b9664c7c940a3a190cdc6f375e58632d",
+      "size": 39541
+    },
+    "osm_square_istok_rails_11_10": {
+      "bytes": 271404,
+      "glb": "cd765f6308bb012cc7a4aeeec241f7b8ceaa0a5eede800431cfec185221f85b0",
+      "manifest": "bb5c03abf2b74f7a676967e152c3edfc99c18fc8c38f71c726fbefdfdd2dba61",
+      "metadata": 3532,
+      "sha256": "ad5085e0ff64988643623dac6ea233ae3196e1b8bb9e5828d313038006dfc78a",
+      "size": 37468
+    },
+    "osm_square_istok_rails_11_9": {
+      "bytes": 321728,
+      "glb": "b2f4e6ee8de81fe808c4bb057236358062bb2c7966d8410a3442c32d0ef791d9",
+      "manifest": "636076be22d5444b779db031a59980d26605cdc59d6c8fb7ef61d0c1cef5a419",
+      "metadata": 3411,
+      "sha256": "ce77d5a18ede82705099fce97e4ed22ca25fcbb76f7f5f3c26426cb104e225d5",
+      "size": 49662
+    },
+    "osm_square_istok_rails_12_-1": {
+      "bytes": 1819052,
+      "glb": "c3218535d40e28e21f0e90c195a4ab1a7b45a5b0d2e8fad4775b2c25e2d295e7",
+      "manifest": "1c5c39a9457a7118a59404f798939939b3db52b4b2b548e741ea60445c93b8f2",
+      "metadata": 10322,
+      "sha256": "5f36aa393321343a7750db21f4c0b5ea3ea41fee28927ae2e2833ce3297ef6c0",
+      "size": 260262
+    },
+    "osm_square_istok_rails_12_0": {
+      "bytes": 187808,
+      "glb": "84853e62731608be01911160511aa8217f43011579d49ff0c67c575c674ae78a",
+      "manifest": "cd3c7d746ef35b9eff62577eb4e341a50447a0b53be3259580916c293dfdc8e8",
+      "metadata": 2778,
+      "sha256": "f01b120b67d1b5934fcf873c759989236a5c22f9d0e1bd9178a87fd34effaa46",
+      "size": 30872
+    },
+    "osm_square_istok_rails_12_10": {
+      "bytes": 598220,
+      "glb": "eb0557bd94341efd06221dd50cc0b58f19b27ff2bf78ddd77de9fa4e79d18549",
+      "manifest": "5ef87bd1237377eec7d348f3f49cfb8827e60efd4ac0d23cfd3da1c325bc2af9",
+      "metadata": 4706,
+      "sha256": "4c1a019ff0569f505b9edc7dc848f9caa11fde5f6e6f773ea6205df6cb007ce5",
+      "size": 88438
+    },
+    "osm_square_istok_rails_12_9": {
+      "bytes": 103136,
+      "glb": "5f600ba151dbdb1349baafa1897c839ec919e03f901f1f89b37313c22743cf47",
+      "manifest": "31db14b7453453a3b4c41dee26299831d09fade0384f3eab4ade34a7c07d82e5",
+      "metadata": 2224,
+      "sha256": "f9f9f6c31df474d457f624e5979f09c7984fcacd68dfc94157b4f160775bdc8d",
+      "size": 18346
+    },
+    "osm_square_istok_rails_13_-1": {
+      "bytes": 1540844,
+      "glb": "14d7c4a2b3d0831b959b304f73fd72875759e99a211536bc32faf0ec1e33a570",
+      "manifest": "f3b76e06e84bede33188898f17e44e5434ff9760069d431f2d96c76af8ba1dba",
+      "metadata": 8056,
+      "sha256": "4c4282bdae5a78cc9bee8161900015325ef58c1a8418c1bc521e4935f710616a",
+      "size": 210661
+    },
+    "osm_square_istok_rails_13_-2": {
+      "bytes": 67992,
+      "glb": "1261e8fa26846841d181c0e9a407702a601a9f6baa651c3d09da467104b1d9f9",
+      "manifest": "a9ef3cc6a637e627cd67927b0ca324ffbe8d0a4beb1eccc4293154743018eb95",
+      "metadata": 1932,
+      "sha256": "c4636e95177a554f1988abe37b278a4c13de0929093de727bf5fbef70284b85b",
+      "size": 11884
+    },
+    "osm_square_istok_rails_13_0": {
+      "bytes": 73464,
+      "glb": "5c4f8326491065347976aaae10a357545edbcc73fb2d563a2bb02d628a3ffd04",
+      "manifest": "0ab78fd4ddfaa73a3caec770fe0827927432a1c7867660e2b00be8845eeb2cdc",
+      "metadata": 1823,
+      "sha256": "e6e7b5db7f271e47cfc2cb818e8cb354699d7e3a1446ada668b3950f999f0c05",
+      "size": 12343
+    },
+    "osm_square_istok_rails_13_10": {
+      "bytes": 1435712,
+      "glb": "b3d65125039d7ba747e0039eb47e5f968191dcc7af237bfa75a8b33b31ed0349",
+      "manifest": "52e823e0f0f418d086feaa76328da18ba483f211fa304dee5134728e0d7d71db",
+      "metadata": 8451,
+      "sha256": "c9fb8c31fa2a9d11f840dd389cc5a5457f9237683ed2a78bb8693438a9899fe9",
+      "size": 205918
+    },
+    "osm_square_istok_rails_13_11": {
+      "bytes": 539180,
+      "glb": "bd9ccfa87ab6bd6a4523a98f2d2a6a75303ef4e1522bdeecdae86a3ffc672275",
+      "manifest": "1ae6d22be811ce25f0308e57fdfac8229901f8b7db8f29fcbb4bb8612e6405eb",
+      "metadata": 4043,
+      "sha256": "95beaa8307bfc7fbfba43444c5a7d7e55584259f6354de5a97c9500c6a5ad076",
+      "size": 80291
+    },
+    "osm_square_istok_rails_14_-1": {
+      "bytes": 1009488,
+      "glb": "d081cd66e0e693a8dcaccec031fb673d4a5c976f2692e97e8838f86ef31274dd",
+      "manifest": "46df74b2db8fe6025772ae75004ad76bfc33fe86afb5d541e8f29e94b0b497bd",
+      "metadata": 7268,
+      "sha256": "9a0b300a749869408a3f89ce75fafad4e122becaa424cfe77cd19ff44122bea3",
+      "size": 140165
+    },
+    "osm_square_istok_rails_14_11": {
+      "bytes": 1366600,
+      "glb": "1e42205e0c5ac493bec1c81b42466ba872e4ea18381d21f80ffb63440d2626d6",
+      "manifest": "06437d80b48f73ef3853592e05b802c86906f7e365575c0355e39fe1732ee2db",
+      "metadata": 8487,
+      "sha256": "4742e7747eafc2cccad27507ceb0a6993711269e14c1ec28740a3ea0d71239a1",
+      "size": 196233
+    },
+    "osm_square_istok_rails_15_-1": {
+      "bytes": 1170476,
+      "glb": "0bd5d39bd60223d960864ccbf0100dc962704a15743b979edd9aba1e50a4e68d",
+      "manifest": "9c950c69e090ad383ab917f166d14092a3027a8e4cc15fbe2a3205578db94bfd",
+      "metadata": 8409,
+      "sha256": "ffe6d94c1821207d4c62662f0e6ac996705e9387d35cc00d1150c8ca822d55b3",
+      "size": 172892
+    },
+    "osm_square_istok_rails_16_-1": {
+      "bytes": 1112300,
+      "glb": "977a15234a4a850da201f1fbcb4a3a7f54b4d189e6e0a09f3c91f0e9ec1daba6",
+      "manifest": "ae403111f2b51b2e3fa9409362675551fecd8da23c9519c36bd072041d40599e",
+      "metadata": 8333,
+      "sha256": "62f8ab5202584bbed66a32c1bee4922e8d6e0c327a61669a6ae80cd3f708eaca",
+      "size": 166353
+    },
+    "osm_square_istok_rails_16_0": {
+      "bytes": 4128,
+      "glb": "a2b5c0d42c19a2dc7f867638f5bc44014df724f6057262c6f776a363d28827a7",
+      "manifest": "a7cf0dad836ea6632426efabc8113c3bf88af214a2c3dca92ce289846f8b4fd9",
+      "metadata": 1680,
+      "sha256": "a6d2146e863d5c7cf3f99b895abf7264f820f13cb612e4863dd9267497b5c7b4",
+      "size": 2101
+    },
+    "osm_square_istok_rails_17_-1": {
+      "bytes": 62524,
+      "glb": "b1ad7174e1300930198d6f08319867d52ce5603bd440d63e443bfa771ac3e0b7",
+      "manifest": "ecb9d871f5d9e0b12045ca8e0864c9d47e9cbc72945e851aa898618f51059615",
+      "metadata": 2098,
+      "sha256": "c28fc6feabb83102113ed9688b4e70907124e40df4c5be6f2f649590f9d0b783",
+      "size": 11866
+    },
+    "osm_square_istok_rails_17_0": {
+      "bytes": 1065440,
+      "glb": "193f53a7bcfca720dac69199245083b3021e771c1a83e25859d032e5bdffc96e",
+      "manifest": "3f4b1c8169037e59f9282ff58e08b2df710a7b7690756e40e3a9b74af86b544d",
+      "metadata": 7812,
+      "sha256": "c83afd2c880e762063e06fea80d8ea6c78f9e240fc5d9589067592e9b41805c0",
+      "size": 140799
+    },
+    "osm_square_istok_rails_17_1": {
+      "bytes": 91616,
+      "glb": "5163a0c06da09dc128cf9002f71fd7e1c0b6bdd860045f22733f418a09126035",
+      "manifest": "6ce1dc0714c0a2697ba2486df4806d97afb17770aebb8b5353e8568c16d1b4ea",
+      "metadata": 2181,
+      "sha256": "992a9f7203b941fa0b489726e0cfd40f25688c71b6606a803d195fa8b7dc6e9c",
+      "size": 16316
+    },
+    "osm_square_istok_rails_18_0": {
+      "bytes": 864040,
+      "glb": "d333e5f8174e4ef95667a74f5c2c884580bd2994fdd461a822bd00207d088250",
+      "manifest": "9133a5853f719e2554d66d9ccdb585bf1c12f192c8a47bb411ed4378a72f86e6",
+      "metadata": 6437,
+      "sha256": "5917f9ae5e8fc9c9ae48cf924343161ecdc591996cde39c2bce1cfaddc534fe5",
+      "size": 126602
+    },
+    "osm_square_istok_rails_18_10": {
+      "bytes": 47836,
+      "glb": "042a25f08bc18531e730c8552ccc243bee389d7356797d69032bcb54baa0de03",
+      "manifest": "3811553d062a6a617404824e37b51b7e7be7e867526a63fb83353acf07c7069f",
+      "metadata": 1957,
+      "sha256": "c8167828c2444759844879cb427b630c9f481282f8d812db5fc6248b365e6364",
+      "size": 9232
+    },
+    "osm_square_istok_rails_18_9": {
+      "bytes": 71160,
+      "glb": "f698d925417c74b8c673075a37471c73618facd6fa32009e037f2555f1b63837",
+      "manifest": "5c0060d06a1a7ef794a4e6d00f06e15c3db01d4de13e1e3aa3bd9ed5391fbab5",
+      "metadata": 2079,
+      "sha256": "20368d1482806c4c72591980d8fa06e3d954959f14ad7dbbf9860c8ac593bec9",
+      "size": 12852
+    },
+    "osm_square_istok_rails_19_0": {
+      "bytes": 234468,
+      "glb": "8b84cae4271f8be058eb3ab9e63cd1563a40ae450cf39f3070c447846046988e",
+      "manifest": "96cc93eb30f0be0a61d8cc1aa5ee4cc9010d58f0f5f1259b0a3a0e504d87f39d",
+      "metadata": 3028,
+      "sha256": "f4cfcef021e9cc7856388106d5321910e1bdcc868f4636dbe29aafe55c6e67af",
+      "size": 35728
+    },
+    "osm_square_istok_rails_19_1": {
+      "bytes": 689228,
+      "glb": "cce5d1616e90ae7b633fe3e48050683cb43b70e68a3f5530397c6437bcdbb027",
+      "manifest": "73152d3b4ddc906190d6fafef0d743fd4f9c15650c7ba0ff2c25474354edebb4",
+      "metadata": 5493,
+      "sha256": "59c373244b52b9953458a46d5fa1477530e45659cef009b6da56290d4a63d232",
+      "size": 97401
+    },
+    "osm_square_istok_rails_19_8": {
+      "bytes": 364916,
+      "glb": "d977667734fdb01cd5cda759f8af34eb5bb8c255cc7ab25599fb8883d810fe01",
+      "manifest": "c0e0263cb7a688706f6c44f11be427ca8d3fd67e63423c395a67771a8424c1e5",
+      "metadata": 3442,
+      "sha256": "35787b6aafe83856320885052cb16f51e651fa16938a8faec835a1f70f5f4c99",
+      "size": 52574
+    },
+    "osm_square_istok_rails_19_9": {
+      "bytes": 353988,
+      "glb": "8274955f0bf3573725c2ba738010513f2a937852ca1671ce38c0f26d1db3a745",
+      "manifest": "60d4fd141608c131e90297e73cf552c08c86555dd67e633896a71aa4ed670cfb",
+      "metadata": 3730,
+      "sha256": "ba29241ac9eeafe5714d3849b86ab239b8676a41d4399a2773b6d992bc89cc1a",
+      "size": 52601
+    },
+    "osm_square_istok_rails_3_3": {
+      "bytes": 325468,
+      "glb": "9c03b1aa2378da88ae43d89e690e639f8ab0140ef3dc5db9aaadfadfd565cc9a",
+      "manifest": "5cc37e205c7b9d4939017cbaccaafb97c99d6193cdb4b64f332012865fcabbeb",
+      "metadata": 2475,
+      "sha256": "83f90129792c30936635a28793d844258780ca4f3847507515768623cf7ed7c0",
+      "size": 47588
+    },
+    "osm_square_istok_rails_3_4": {
+      "bytes": 374436,
+      "glb": "ee347d0acede281118814e4c380af52902f894b67ce06356b5a19f00f21740ca",
+      "manifest": "dfc5415eed1b799798e41b8a2185b3037e1092df5125b2749d6345fec7325918",
+      "metadata": 3842,
+      "sha256": "4d95c2ad845b399b211b6fe27811decf33478354306922480ee368fc23cf8209",
+      "size": 58902
+    },
+    "osm_square_istok_rails_4_4": {
+      "bytes": 30260,
+      "glb": "e3e6bdba06bbcbb798cbaf7fe347455115034f630f0d4997a591666d4d12f72b",
+      "manifest": "3342b6909dd37bee32d0115f0162df692299d34bcae1a4296e7b047c740e23c3",
+      "metadata": 1839,
+      "sha256": "ca8e6aa7c9c0aa3c84017c767a15a0c5ecf5918b3631d4a22393a5e5b7ef1649",
+      "size": 6587
+    },
+    "osm_square_istok_rails_4_5": {
+      "bytes": 326912,
+      "glb": "0edf5739c6b3a9cfc2b0054a30275a2e8892a4765e2bc7628bd21650c14655a5",
+      "manifest": "fa8db93ce84ec77cc501bb3b376ee95bd08c6746f799b9f4377372f2a9c1d759",
+      "metadata": 3186,
+      "sha256": "9b3f091b7b295d420736c4da7db08a1e523305fdbbf17572d306fd3b9f6bea3a",
+      "size": 51946
+    },
+    "osm_square_istok_rails_5_1": {
+      "bytes": 177436,
+      "glb": "b2bb15ad6db512436c8c2f8218abda5d52ce0ff02f02702094033786a1d230b9",
+      "manifest": "0725e744a0df07815a36da44426613f0f93467720e37dfa8ee4f28f7b65ba8c0",
+      "metadata": 1939,
+      "sha256": "f2eaa25a3a5d211d9f5defe103a39b8e215fc5e1f2e01cfa1dcc1f2c52acf6af",
+      "size": 25782
+    },
+    "osm_square_istok_rails_5_5": {
+      "bytes": 908108,
+      "glb": "3b9bc706958d8a3ae4d64068f1746fd3d915d5908e3dc2d0c7167c7bb4179a26",
+      "manifest": "422f72ade086d0cb9a98325b2a7261dfe8b3cc23238efc0a1845797e9fe86d94",
+      "metadata": 5663,
+      "sha256": "40a956e868827cbcc75454d16cdfb11d2e619752a78d116562d16b81351745b8",
+      "size": 132066
+    },
+    "osm_square_istok_rails_5_6": {
+      "bytes": 411016,
+      "glb": "763c4de8f42d2e5d1309748c65592da3c7684d59559d2eadbcae4fb00019f774",
+      "manifest": "5678b659ade826f7e9b25e7cefe926024caf584ee68bd486ab91fcd290bb9026",
+      "metadata": 3453,
+      "sha256": "8fa5926d24004694cb361c384d905b29116b2e57e7884bc6cba9674cc6f020ad",
+      "size": 58945
+    },
+    "osm_square_istok_rails_6_0": {
+      "bytes": 990176,
+      "glb": "cd66090615ce7deef803ed4b751123b3faff937c7b7a7fbd60304fd56085f1d0",
+      "manifest": "071cdb985bd634e15379f0b28dd713bf9448059f004809f431733ce222bb9834",
+      "metadata": 3519,
+      "sha256": "e4445223cc73ed69939570a1fc737b9cf1fcb91668e79982566eb37293a65af2",
+      "size": 131234
+    },
+    "osm_square_istok_rails_6_1": {
+      "bytes": 27088,
+      "glb": "9c688a0ffa06f37c577fc4606307f182f91fa5527ff120c865292df0facaadd5",
+      "manifest": "d81e37a17fa9658d04facf051e9a371a6e10eb66e41640799ec2d645747d8c12",
+      "metadata": 1676,
+      "sha256": "c838d3ab0de12a422d5f29a5365d924b1a576803dc6d48cb293af8b98a7cd264",
+      "size": 5427
+    },
+    "osm_square_istok_rails_6_5": {
+      "bytes": 9900,
+      "glb": "1baf165c64bcd8d16cb7c03c0884b21be447004fe53f1d59a0217be42cf3c4d1",
+      "manifest": "89851b3aa72cd2dbf2246bc63d69f79c0ed1ce59e008fe18ca508732f47396ef",
+      "metadata": 1682,
+      "sha256": "e434ef9c9bcecfcf210a60dce755b55583225a1ef1f88ce72dc496b4a05fa8de",
+      "size": 3087
+    },
+    "osm_square_istok_rails_6_6": {
+      "bytes": 1351056,
+      "glb": "1a926cfc32298a1e56900f7b2138f6c8a49d0850a222513c5bfee01a46e51bed",
+      "manifest": "dd7b4c4aaf93f87427002c95a2627fbd6543bb0c6bde0b76693b1af28f6ab9dc",
+      "metadata": 8028,
+      "sha256": "4fa092328abf09304b29df90155b35b48cb442ce7856326ac94e6bcfe5b29141",
+      "size": 200362
+    },
+    "osm_square_istok_rails_7_0": {
+      "bytes": 351104,
+      "glb": "6979a9debf4ad8313e38cbd49bb380a7d79c6a0bc69dbe87ba92a6e4f30f769d",
+      "manifest": "9b08a6e40e2570a158f08431d7eb00e1cb044505c60267b67c1ff8fbc53c649f",
+      "metadata": 3666,
+      "sha256": "7f7c778310039060d9e6cd443ee20af0d48d5ade395177d7b1743be0d5dcd5b8",
+      "size": 50844
+    },
+    "osm_square_istok_rails_7_6": {
+      "bytes": 1617164,
+      "glb": "63e0585f10fc7999a2914bb2dc8ec5ef939c0b52ea77efb028e12cf43335cf0b",
+      "manifest": "73c2ad3a3a7b1a19d24411f69a3c9db1df7e20d9e3017601bdf02c169778646d",
+      "metadata": 11280,
+      "sha256": "2c50f84276d5f9121ca82d66ed0cb33251b2722054b0cd746a6cf7a0071fddd0",
+      "size": 243001
+    },
+    "osm_square_istok_rails_7_7": {
+      "bytes": 625004,
+      "glb": "6e7e199779015949058bdad2a0b69fed9e8ed27463f73e6ef92d98a602c0e846",
+      "manifest": "40ea13212695da8a8e302464fd1ffe2b366cc963c677d78c78cb7b75eb2a1adc",
+      "metadata": 5289,
+      "sha256": "403784a8f496576e0f334c92463c0842d3b6fdfd8e2e92a276c04840c09fd20d",
+      "size": 94478
+    },
+    "osm_square_istok_rails_8_0": {
+      "bytes": 443560,
+      "glb": "c235fb76c4f98eea890db560eda673f092301342b60b80f9d00a94cc50a230e8",
+      "manifest": "ccc08d44e683f93b02023d9e9fa71f62ee0c7fae65936d0d4aaaafc414e8c7fe",
+      "metadata": 3850,
+      "sha256": "c7f9e2129f4a52381f5e2fb60cff580076e2092a83bf4bac8542dd48090e18f6",
+      "size": 60486
+    },
+    "osm_square_istok_rails_8_10": {
+      "bytes": 613480,
+      "glb": "7de316bb32d8fd52bb2c94161f58cb9cc05ded3cd096a7611542f7f9ce862ddf",
+      "manifest": "4d5b9a27ec3392bdfe8f6b0419e4ee105796afb6cce8048c43793f64e33bc6fd",
+      "metadata": 5296,
+      "sha256": "aca5925c28659d75ba29d0e9c1fc6229ddbf8f7db1d85ced87c0520435aeac21",
+      "size": 92270
+    },
+    "osm_square_istok_rails_8_6": {
+      "bytes": 137988,
+      "glb": "4b4bedebee223e5bdf5294f96a683c25da8df7869ca4522bb58a2086d9f001a0",
+      "manifest": "2438cc888ae95369404024a47509793e544f09bd0e9c27fabab66258f0f115d8",
+      "metadata": 2384,
+      "sha256": "6fb87321c38a97f8c3cb8fbeb1d47f83ff48603b684c70e0cd474ff0bed39580",
+      "size": 24162
+    },
+    "osm_square_istok_rails_8_7": {
+      "bytes": 1636748,
+      "glb": "dc04ef36ece6871582588be019e7361e806e676a663ee9f9c09c5db9bbd51421",
+      "manifest": "a2e6bae058f0625f7420f2753c47229f7194b452dd399201eccdfd60917d654e",
+      "metadata": 10951,
+      "sha256": "06d028d0479fa08e359e6646bc147d2f20a0a1271262e64e3deef18831534171",
+      "size": 242286
+    },
+    "osm_square_istok_rails_9_-1": {
+      "bytes": 281104,
+      "glb": "53cb4ddf5c1f067cfa31fe1c99ef4ea024bba77fbb6f177177d310568212569d",
+      "manifest": "f061d957cbed187d0ff67bc5e967b173f692ac0e8d6987a71942c31ab93e5d7c",
+      "metadata": 3261,
+      "sha256": "cb53267f0ef5f5f9b4a3f8ec15602478bc6925ff60fef3069962a30b8a408f95",
+      "size": 42032
+    },
+    "osm_square_istok_rails_9_0": {
+      "bytes": 74032,
+      "glb": "f3607ee0d7aabc17dffb24eaff32395a767984ea25efa4ab99cbe326de0889df",
+      "manifest": "910752b64f77aaadb3beae0fc14a7037a707aafb4a40f288491752a06d5c4282",
+      "metadata": 2079,
+      "sha256": "f533fbc1055aae708a549c7ab5c1a377b40eb81354dbedf37e2d018a8d2bff21",
+      "size": 12771
+    },
+    "osm_square_istok_rails_9_10": {
+      "bytes": 561068,
+      "glb": "01d76cf449eb6a23544f6ce77a48ec909b1299f34a41a24140d08338383109e0",
+      "manifest": "6f1ff5683876ad14b918cd22cf9bc872c0cf02a143321835bc39e1d23ecf2502",
+      "metadata": 4943,
+      "sha256": "b23da71ed32ebba4d741aa43aba62d8d478d0996545aeb5002e8c0bd1753d1c5",
+      "size": 85622
+    },
+    "osm_square_istok_station_deck": {
+      "bytes": 23711160,
+      "glb": "d660b66e39651d95dc4f71df34aa3f4b1b4a9cecc626b4a15b18b5874e1bdff6",
+      "manifest": "b384627360db30c4a1796595ac1d3bb0f33000fe776ff6e3acb086565ae84566",
+      "metadata": 611783,
+      "sha256": "556bcc43aa7ec7767bd8ee83d151221ff25ac72aea4b4d4cc9b29bef82cca5c3",
+      "size": 2261212
+    },
     "osm_square_kej_cafes": {
       "bytes": 11035148,
       "glb": "6d1feaf313215ef99e6f51c71999f2e5675aa0b6fdf6a43092cd2e7734929904",
@@ -8529,5 +9009,5 @@
       "size": 60496
     }
   },
-  "commit": "b82d30d5effd8af24fd5f21f203772b9136b163c"
+  "commit": "6d386d7adcaec1a3d8b463a616cf5c8ba2f45643"
 }

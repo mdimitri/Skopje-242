@@ -470,9 +470,13 @@ def busbays():
     for k in range(16):
         z = -41.25 + k * 5.5
         a, b, d = (-63, 0.16, z - 2.75), (-63, 0.16, z + 2.75), (-65.75, 0.16, z)
-        m.tri(a, b, d, (177, 169, 152))
+        m.tri(a, d, b, (177, 169, 152))
+        # The inner half of this diamond overlaps the apron. The outer half matches the triangle exactly.
+        walk(
+            -63, z, 2.75 * math.sqrt(2), 2.75 * math.sqrt(2), 0.16, angle=math.atan2(rot[1, 0], rot[0, 0]) + math.pi / 4
+        )
         for l, r in [(a, d), (d, b)]:
-            face(l, r, (r[0], -0.15, r[2]), (l[0], -0.15, l[2]), edge)
+            face(l, r, (r[0], -4.0, r[2]), (l[0], -4.0, l[2]), edge)
         post(-61.7, z, 0.08, 0.16, 3.7)
         barrier(-55, z, 0.57, 2.22, 0.16, 1.2)
         block(-61.7, 0.16, z, 0.11, 3.54, 0.11, steel)
@@ -487,7 +491,7 @@ def busbays():
         for t in (-1, 0.68):
             block(-55, 0.16, z + t, 0.4, 0.43, 0.09, steel)
     walk(-53, 0, 20.04, 88, 0.16)
-    block(-53, -0.42, 0, 20.04, 0.58, 88, (176, 169, 151))
+    block(-53, -4.0, 0, 20.04, 4.16, 88, (176, 169, 151))
 
 
 def upper():
@@ -649,13 +653,13 @@ def stop(name, station):
     base = y + 0.13
     # Madžari has a second line at -13.8 m. Keep the waiting room between it and the mapped rear building.
     z = 13.1 if lis else -18.85
-    for v in ([4.8] if lis else [-5.2, -13.8]):
+    for v in [4.8] if lis else [-5.2, -13.8]:
         # A flush foot crossing. Preserve both running rails and clear the flangeways.
-        for offset, width in ((-1.09,.53),(0,1.14),(1.09,.53)):
-            block(0,y-.16,v+offset,2.7,.15,width,shade)
-            walk(0,v+offset,2.7,width,y-.01)
-            for u in (-1.27,1.27):
-                block(u,y-.009,v+offset,.07,.009,width,gold)
+        for offset, width in ((-1.09, 0.53), (0, 1.14), (1.09, 0.53)):
+            block(0, y - 0.16, v + offset, 2.7, 0.15, width, shade)
+            walk(0, v + offset, 2.7, width, y - 0.01)
+            for u in (-1.27, 1.27):
+                block(u, y - 0.009, v + offset, 0.07, 0.009, width, gold)
     w = 15 if lis else 21
     wall = (214, 180, 83) if lis else (212, 196, 166)
     block(0, base - 1, z, w, 1, 6, edge)

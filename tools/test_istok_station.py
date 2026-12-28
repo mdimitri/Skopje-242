@@ -57,6 +57,9 @@ def main():
                 u, v = v, u
             h = w.level(*(r @ u + o), y + 0.2, True)
             walk(w, u, v, h, r, o)
+    for i in range(16):
+        z = -41.25 + i * 5.5
+        assert walk(w, (-62.6, z), (-65.35, z), 0.16) == 0.16
     sim = trains.Trains(w)
     count = 0
     for ln in sim.lines:
