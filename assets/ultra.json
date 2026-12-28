@@ -1505,12 +1505,12 @@
       "size": 31754
     },
     "osm_1366550563_EVN_Macedonia": {
-      "bytes": 810416,
-      "glb": "761745831617e9e745380f354ad495804a957d2e8536b19dc071c7df373ddac1",
-      "manifest": "5c449cc603a67c48d563da1142e90cbf8623a31b54597b3d62b8951216d8ff16",
-      "metadata": 1763,
-      "sha256": "243a7656768d42a79642412732e91597396f9f20c43357f47eb4aa4e9f4a2d45",
-      "size": 77732
+      "bytes": 1321640,
+      "glb": "c35d7303c7802f90416e30e959a5f3983da02a5d42a819bb20b7f385134e2330",
+      "manifest": "96cb3839f9480cd9855ed71bcb1a8f86dcf1eb14d567a5c72eaabd7cdf8fb564",
+      "metadata": 1849,
+      "sha256": "0172d176d881f2d77a8d7a1ab9a5f0ad6286ae99fcc3240f8ebfbcc911f4ad73",
+      "size": 146323
     },
     "osm_1370697124_Pelister": {
       "bytes": 1925096,
@@ -1960,13 +1960,21 @@
       "sha256": "d0c18a6985993ac489fdbc02ee127495d6c0a08a4557a3e815aad8340a5c0769",
       "size": 16984
     },
+    "osm_1551858829_Bell_Tower": {
+      "bytes": 472456,
+      "glb": "476f9d999c67803070109b732ecf2350cf3c8d5aa5ee6819468efc304c21732a",
+      "manifest": "05114e5101b28f30ad7b204050df4502aa61959e4ddd580a436962f83deefe38",
+      "metadata": 1594,
+      "sha256": "40396d1bb1acc1d03e7bd7447a72800c56398a25ff69806fb30857080d3e705d",
+      "size": 85215
+    },
     "osm_1551877723_St_Constantine_Helena": {
-      "bytes": 765576,
-      "glb": "464872f411aaa441f0662b12177fcad06e60b92485c19cc4aaf48b67b577fd3d",
-      "manifest": "7c6826a8d10206bdf431e5fede3c72c249ce0b69c84d22a023205a1f49a2122c",
-      "metadata": 5704,
-      "sha256": "792f21d342861649d80417068e0041fcac68b2c559e82d15933e30563bc62601",
-      "size": 107752
+      "bytes": 13100864,
+      "glb": "cb67fa92a57ff6e279a676b9905f1792baafb50f6cda340e8b86774a56cae514",
+      "manifest": "4d15a145ff0b2576f9f865a0d27ad69030077562066c02a9503588c53a4feee8",
+      "metadata": 5622,
+      "sha256": "ac5e8506c69af915414511c41b555ac70c7f17ca516a38edaef1c6aa2f31eca8",
+      "size": 1957481
     },
     "osm_1559868997_Centar": {
       "bytes": 1847800,
@@ -2617,12 +2625,12 @@
       "size": 85573
     },
     "osm_182149674_Makedonski_Telekom": {
-      "bytes": 2203536,
-      "glb": "78df93fdbb478e7d1cbc083aac5cebc5375158fa6bc31e2602e1daab93fbaf53",
-      "manifest": "6021e3aa4233d937ca486e27d29e146f897cb1f51d095590ced1e58ea2cf8707",
-      "metadata": 2951,
-      "sha256": "11053d8c2507b048ca5ddedb813dcba9d033b37858951108e924481d29a35837",
-      "size": 217788
+      "bytes": 4135040,
+      "glb": "ee93d2bafe5681427a1bb6c0cc2139ba31cb74138cbd0ba47bd9d51186b9d5d4",
+      "manifest": "8f7e17f38e7b823c950088f828f8657e0fcaaf84147a74dbc38e9767358473a0",
+      "metadata": 3013,
+      "sha256": "c244d0faa0882a2f742651409bf6177e1cdf86716ad4e165be31c5a65961b0b5",
+      "size": 442566
     },
     "osm_189887853_Jane_Sandanski_56": {
       "bytes": 1732856,
@@ -2841,12 +2849,12 @@
       "size": 45205
     },
     "osm_230982226_Philharmonic": {
-      "bytes": 1266752,
-      "glb": "d53b85b37835906a9f427d194d5a4ffc292a2e6d564819396482a7e05225cdb8",
-      "manifest": "c8a6d1d7eeb3ac032df00aed989581aac1fcd7b93bde851ca061cf5dfbed50c5",
-      "metadata": 2012,
-      "sha256": "011ba6fe3d3b6c6a78b156b871c8d91957d4d5052ede25ca5fb4df06a0e04c04",
-      "size": 199456
+      "bytes": 4186204,
+      "glb": "b75138d990af016f21c86241ffb31fa1be9aee14301845eb0a4fdfbd4ba116b4",
+      "manifest": "c95ae04480296fad1f8fc4aa332f7ab7f031868f5e2642aa7d0b12c7599caeb7",
+      "metadata": 1964,
+      "sha256": "f0e299a5b61ae1e69d78631fa928b9b6fc3777f79006965fbbf159b823ba7145",
+      "size": 823071
     },
     "osm_231126038_Petar_Acev_11": {
       "bytes": 200796,
@@ -7664,6 +7672,14 @@
       "sha256": "3a21a9a01f51b4dbd5f1985a08a136f0f9efe4e97679ea5846536a73900e4761",
       "size": 8379
     },
+    "osm_square_ground_1_3": {
+      "bytes": 141472,
+      "glb": "eadb4f90e37a63f0065a7f38dcf70b54a6ea41cbf48cf1b64631daff686b74a0",
+      "manifest": "9c52cdff2f3012a38f367ae1a098ebcb6520e0531c9049783efbe438604a3c25",
+      "metadata": 8785,
+      "sha256": "65a7d18c94a099899e4e3238abc528b6c454d59d0781c0b74189394e89a4ba90",
+      "size": 16968
+    },
     "osm_square_ground_2_-1": {
       "bytes": 1644036,
       "glb": "b14eb620e104a5d948cc747f3517d51a7501305ebdc04931fa49e646f7e4672a",
@@ -7703,6 +7719,14 @@
       "metadata": 28200,
       "sha256": "3ae242859ba91a7d0837ce57a45e6887ed8f18c44e537630f350159a172e8227",
       "size": 45777
+    },
+    "osm_square_ground_2_3": {
+      "bytes": 49460,
+      "glb": "e57103ff12a46293f5c2a67e6d1a16c86f8828c90e9ce40016ede0a3d4b4cf6a",
+      "manifest": "5a32da0c6e0c5aa306a39a18863791de6e68f0242bdf14fb61473797e0ece403",
+      "metadata": 5697,
+      "sha256": "49c253f249b5c47c0ef73929096fedeb30d2321617b778bf3856c887af069ab8",
+      "size": 7288
     },
     "osm_square_ground_3_-1": {
       "bytes": 1012548,
@@ -7819,10 +7843,10 @@
     "osm_square_ground_5_1": {
       "bytes": 1601928,
       "glb": "6f798a9ee9a09124b30ed5f64ed8c2c31a6f484fce08133ec650a6099e1eea3a",
-      "manifest": "ecd71d298fd76a7c0759b10101ee86c2567e630ea5c21d151db52d517e1cddb1",
+      "manifest": "0dbb9bc5da1255a1effaac5df6d09abfe935efa16f8cf886e1f4e59ef7fe5cf8",
       "metadata": 52184,
-      "sha256": "818be74b4836eb19627c72b0dec8f330663c3b006b98935ed8d3548cbe964c80",
-      "size": 158920
+      "sha256": "275ba578f60b5605cf3044027aa354bf8f2f162d29dbf63fb8128094a3fa7193",
+      "size": 158924
     },
     "osm_square_ground_5_2": {
       "bytes": 188724,
@@ -7850,11 +7874,11 @@
     },
     "osm_square_ground_6_1": {
       "bytes": 428704,
-      "glb": "fa5587f018d91bb91b2c0b5ed4c89d50ce12d94c7d1f85d11031dd1963a35063",
-      "manifest": "308b704d60b5752ec28c4cfaf575d158f5f14a4306faa337a2b560eeb317773f",
+      "glb": "d81ac5470675907e18d003b6ab6b1e6d6b8ba2e73ec9867a00ef364b092321e7",
+      "manifest": "baeab49dff07aefbc979ae32687b4449881ee7105e6172aa6478b9273ef2355c",
       "metadata": 17486,
-      "sha256": "9a7b25dfc8c0a100385f268cd0d809b51488986e8f50fd242ae8bb4c211dbac6",
-      "size": 43240
+      "sha256": "dfb8ee4c38979de5495b0bd515a9b0925094782d910344a40e4717c367e803e4",
+      "size": 43244
     },
     "osm_square_ground_6_2": {
       "bytes": 314388,
@@ -8505,5 +8529,5 @@
       "size": 60496
     }
   },
-  "commit": "e2a08acf7d37ca355624a3e6e178083974ec7ab6"
+  "commit": "b82d30d5effd8af24fd5f21f203772b9136b163c"
 }
