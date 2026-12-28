@@ -51,10 +51,10 @@ def museum_shell():
 
 
 class Model(Building):
-    def __init__(self, way, base):
+    def __init__(self, way, base, foot=FOOT):
         super().__init__(ring(way))
         self.base = base
-        self.y = FOOT-base                                   # height 0 of the walls here is the top of the pedestals
+        self.y = foot-base                                   # height 0 of the walls here is the top of the pedestals
 
     def face(self, pts, col, out, **kw):
         super().face([(x, y+self.y, z) for x, y, z in pts], col, out, **kw)
@@ -79,6 +79,15 @@ class Model(Building):
             self.face([q[0], q[i], q[i+1]], col, (0, up, 0))
 
 
+def shaft(m, x, z, levels, col=LIME, n=44):
+    """Fluted shaft through [(height, radius), ...]."""
+    a, i = np.arange(n)*math.tau/n, np.arange(n)
+    k, j = np.where(i % 2, .925, 1.), (i+1) % n
+    v = np.concatenate([np.column_stack((x-m.cx+q*k*np.cos(a), np.full(n, y+m.y), z-m.cz+q*k*np.sin(a))) for y, q in levels])
+    tris = np.concatenate([np.concatenate((np.column_stack((i, n+i, n+j)), np.column_stack((i, n+j, j))))+n*e for e in range(len(levels)-1)])
+    m.add_mesh(v.astype(np.float32), tris.astype(np.uint32), col)
+
+
 def column(m, x, z, out, ground):
     """Fluted Ionic column on its pedestal; `out` is the direction it faces."""
     yaw = math.atan2(out[1], out[0])
@@ -92,14 +101,7 @@ def column(m, x, z, out, ground):
     r = 1.02
     m.block(x, 0, z, 2.5, .25, 2.5, LIME, yaw=yaw)
     m.turned(x, z, [(1.2, .25), (1.27, .38), (1.2, .5), (1.08, .56), (1.08, .66), (1.17, .74), (1.12, .86), (r, .95)], LIME, n=28, cap_bot=False, cap_top=False)
-    n, levels = 44, [(.95, r), (7, .99), (TOP-1.25, .87)]
-    a = np.arange(n)*math.tau/n
-    k = np.where(np.arange(n) % 2, .925, 1.)
-    v = np.concatenate([np.column_stack((x-m.cx+q*k*np.cos(a), np.full(n, y+m.y), z-m.cz+q*k*np.sin(a))) for y, q in levels])
-    i = np.arange(n)
-    j = (i+1) % n
-    tris = np.concatenate([np.concatenate((np.column_stack((i, n+i, n+j)), np.column_stack((i, n+j, j))))+n*e for e in range(len(levels)-1)])
-    m.add_mesh(v.astype(np.float32), tris.astype(np.uint32), LIME)
+    shaft(m, x, z, [(.95, r), (7, .99), (TOP-1.25, .87)])
     m.turned(x, z, [(.87, TOP-1.25), (.95, TOP-1.15), (.87, TOP-1.05), (.9, TOP-.95), (1.25, TOP-.55), (1.2, TOP-.3)], LIME, n=24, cap_bot=False)
     o, side = np.array(out), np.array([-out[1], out[0]])
     for q in -1, 1:                                          # volutes, their rolls run from front to back
