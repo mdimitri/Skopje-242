@@ -43,8 +43,6 @@ CHURCH_GOLD = (232, 184, 34)       # Gleaming bright-gold domes & scalloped roof
 ARM_MARBLE = (230, 228, 222)       # Bright white Yugoslav Modernist marble (ARM House)
 ARM_STONE = (196, 192, 184)        # Limestone podium & terrace steps
 DARK_FRAME = (38, 42, 48)
-FLAG_RED = (206, 36, 36)
-FLAG_BLUE = (34, 68, 148)
 
 
 class WinSeq:
@@ -436,12 +434,12 @@ def build_mother_teresa(rings):
     # Curved circular steel-ribbed crown atop the glass chapel (visible in c5e733ba!)
     for r_ring, y_r in [(3.4, cy0 + ch + 0.9), (3.4, cy0 + ch + 1.55)]:
         mb.lathe(*P(cu, 0.0, cv)[::2], [(r_ring, y_r), (r_ring, y_r + 0.14)], DARK_FRAME, n=24, mat=1, cap_bot=False, cap_top=False)
-    # Angled Macedonian & EU flags on front terrace parapet
-    for du, col_f in [(1.5, FLAG_RED), (3.2, FLAG_BLUE)]:
+    # Angled poles on the front terrace parapet, each flying the national flag (the game draws the cloth)
+    for du in (1.5, 3.2):
         p0 = P(cu + du, 7.4, cv + cd * 0.5 + 2.2)
         p1 = P(cu + du + 1.2, 10.4, cv + cd * 0.5 + 3.6)
         mb.tube(p0, p1, 0.05, 0.04, EVN_ALU, n=6, mat=1)
-        mb.box(p1[0], p1[1] - 0.9, p1[2], 1.4, 0.9, 0.08, col_f, yaw=yaw)
+        mb.flag(p1[0], p1[1], p1[2], 1.2)
 
     return write_ultra_asset(
         mb, stem, wcx, wcz, ring,

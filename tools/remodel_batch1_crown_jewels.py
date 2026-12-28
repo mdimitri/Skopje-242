@@ -382,6 +382,7 @@ def remodel_officers_hall(rings):
     mb.box(rx, total_h + 15.50, rz, tw + 0.4, 0.95, tw + 0.4, CREAM_D, yaw=tyaw)
     # Flagpole crowning the watchtower
     mb.tube((rx, total_h + 16.4, rz), (rx, total_h + 23.0, rz), 0.12, 0.05, IRON, n=8, mat=1)
+    mb.flag(rx, total_h + 23.0, rz, 2.0)                           # the national flag: the game draws the cloth
     for k in range(4):
         a = tyaw + k * math.pi / 2.0
         ca, sa = math.cos(a), math.sin(a)

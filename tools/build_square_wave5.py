@@ -38,7 +38,6 @@ LEAD_DOME = (108, 114, 122)
 BRONZE = (128, 102, 58)
 BRONZE_PAT = (76, 104, 88)
 WATER_DEEP = (62, 154, 192)
-FLAG_RED = (206, 36, 36)
 FLAG_GOLD = (242, 198, 44)
 
 
@@ -82,7 +81,7 @@ def build_arch_museum(rings):
         mb.lathe(rx, rz, [(6.2, total_h), (6.4, total_h + 2.8), (6.0, total_h + 3.2)], CREAM_W, n=28)
         mb.lathe(rx, rz, [(5.8, total_h + 3.2), (5.0, total_h + 5.6), (3.2, total_h + 7.4), (0.3, total_h + 8.3)], COPPER_DOME, n=28, mat=1)
         mb.tube((rx, total_h + 8.2, rz), (rx, total_h + 13.5, rz), 0.08, 0.04, GOLD, n=6, mat=1)
-        mb.quad((rx, total_h + 11.4, rz), (rx + 2.6, total_h + 11.5, rz), (rx + 2.6, total_h + 13.1, rz), (rx, total_h + 13.0, rz), FLAG_RED, double_sided=True)
+        mb.flag(rx, total_h + 13.5, rz, 1.6)                       # the national flag: the game draws the cloth
     # Central classical triangular pediment gable over main riverfront portico
     mb.box(0.0, total_h + 0.1, 0.0, 22.0, 2.2, 10.0, CREAM_W, yaw=-0.65)
     mb.box(0.0, total_h + 2.3, 0.0, 14.0, 2.0, 9.4, CREAM, yaw=-0.65)
