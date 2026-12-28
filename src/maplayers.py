@@ -11,27 +11,27 @@ import vehicles
 from actors import WEAPONS
 from geo import project
 
-# Stable category IDs are saved. Numbers within each colour follow catalog order.
+# Stable category IDs are saved.
 GROUPS = {
-    "quests": ("Мисии и споредни задачи", "М", (255, 112, 193), {}),
-    "games": ("Активности", "А", (255, 159, 79), {
+    "quests": ("Мисии и споредни задачи", (255, 112, 193), {}),
+    "games": ("Активности", (255, 159, 79), {
         "ajvar": "Сезона на ајвар (8–20 ч.)", "mow": "Косење (7–19 ч.)", "wash": "Рачно миење"}),
-    "arms": ("Оружје", "О", (255, 100, 91), {k: v[0] for k, v in WEAPONS.items()}),
-    "gear": ("Опрема", "Е", (65, 225, 203), fieldgear.NAMES),
-    "loot": ("Предмети", "П", (255, 217, 81), {
+    "arms": ("Оружје", (255, 100, 91), {k: v[0] for k, v in WEAPONS.items()}),
+    "gear": ("Опрема", (65, 225, 203), fieldgear.NAMES),
+    "loot": ("Предмети", (255, 217, 81), {
         "burek": "Бурек", "cash": "Пари", "can": "Канта гориво"}),
-    "city": ("Град и знаменитости", "Г", (187, 162, 255), {
+    "city": ("Град и знаменитости", (187, 162, 255), {
         "hood": "Маало", "landmark": "Ориентир", "sight": "Знаменитост", "culture": "Култура",
         "worship": "Верски објект", "hotel": "Сместување"}),
-    "services": ("Јавни служби", "Ј", (131, 203, 255), {
+    "services": ("Јавни служби", (131, 203, 255), {
         "hospital": "Болница", "health": "Здравство", "police": "Полиција", "army": "Касарна",
         "school": "Образование", "public": "Јавна установа"}),
-    "shops": ("Продавници и пазари", "Т", (167, 229, 98), {
+    "shops": ("Продавници и пазари", (167, 229, 98), {
         "shop": "Продавница", "market": "Пазар", "money": "Банка или банкомат"}),
-    "leisure": ("Храна и забава", "З", (255, 179, 144), {
+    "leisure": ("Храна и забава", (255, 179, 144), {
         "food": "Храна", "cafe": "Кафуле", "night": "Ноќен живот", "kiosk": "Киоск",
         "play": "Игралиште", "sport": "Спорт"}),
-    "travel": ("Превоз и возила", "В", (95, 231, 255), {
+    "travel": ("Превоз и возила", (95, 231, 255), {
         "transport": "Превоз", "station": "Железничка станица", "bus": "Автобуска постојка",
         "train": "Воз", "heli": "Хеликоптер", "fuel": "Бензинска пумпа", "auto": "Автоперална"}),
 }
@@ -85,19 +85,34 @@ def live_points(hud, sim):
         yield "train", x, y, ""
 
 
-def badge(x, y, color, code, detail):
-    if detail:
-        rl.draw_rectangle(x-10, y-9, 21, 19, INK)
-        rl.draw_rectangle(x-9, y-8, 19, 17, color)
-    else:
-        rl.draw_circle(x, y, 10, INK)
-        rl.draw_circle(x, y, 9, color)
-    font.draw_text(code, x-font.measure_text(code, 13, True)//2, y-7, 13, INK, True)
+# Transparent 24 px sprites in assets/map_icons.png, one row per line.
+ICON_KEYS = """
+quests games ajvar mow wash arms pistol uzi shotgun kalash bat zolja knuckles chain machete revolver
+smg cutters gear torch wrench camera recorder spray sponge rod magnet binoculars umbrella loot burek cash
+can city hood landmark sight culture worship hotel services hospital health police army school public shops
+shop market money leisure food cafe night kiosk play sport travel transport station bus train heli
+fuel auto 01 02 03 04 05 06 07 08 09 10 11 12 13 14
+15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46
+47 48 49 50 v_pekara v_burek v_kebab v_pizza v_mehana v_kafeana v_kafe v_slatkarnica v_market v_kiosk v_apteka v_tech
+v_clothes v_barber v_cvekjarnica v_menuvacnica v_bencin v_gradezen v_knigi v_nakit v_pazar v_auto v_gym v_minimarket v_kafana v_hospital v_dentist v_beauty
+v_optics v_shoes v_butcher v_liquor v_tobacco v_betting v_exchange v_bank v_atm v_laundry v_toys v_vet v_university v_kindergarten v_burger v_sandwich
+v_fast_food v_restaurant v_mall v_department_store v_drugstore v_dealership v_car_parts v_tyres v_pet_shop v_furniture v_travel_agency v_sports_shop v_photo v_ticket v_post_office v_library
+v_townhall v_stadium v_sports_centre v_museum v_gallery v_cinema v_theatre v_arts_centre v_viewpoint v_monument v_worship_site v_shop_unknown v_bicycle v_hardware v_copyshop v_gift
+v_garden_centre v_carpet v_lighting v_motorcycle v_health_food v_seafood v_tattoo v_coffee_shop v_houseware v_bedding v_chocolate v_telecom v_paint v_flooring v_printer_ink v_massage
+v_locksmith v_site v_destan
+""".split()
+ICONS = {key: (i % 16 * 24, i // 16 * 24, 24, 24) for i, key in enumerate(ICON_KEYS)}
+
+
+def badge(texture, key, x, y):
+    rl.draw_texture_rec(texture, ICONS[key], (x-12, y-12), rl.WHITE)
 
 
 class Layers:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.texture = None
         self.open = set(cfg["map_layers"].split()) & GROUPS.keys()
         self.scroll = 0
         self.cell = self.focus = None
@@ -105,10 +120,11 @@ class Layers:
         self.cache_key = None
 
     def prepare(self, hud, sim):
-        self.groups = {g: (title, code, color, kinds.copy())
-                       for g, (title, code, color, kinds) in GROUPS.items()}
-        owners = {k: g for g, (_, _, _, kinds) in GROUPS.items() for k in kinds}
+        self.groups = {g: (title, color, kinds.copy())
+                       for g, (title, color, kinds) in GROUPS.items()}
+        owners = {k: g for g, (_, _, kinds) in GROUPS.items() for k in kinds}
         points = list(static_points(hud, sim))
+        self.vendor_icons = {}
         vendors = defaultdict(dict)
         for x, y, kind, name in hud.pois:
             group = owners[kind]
@@ -117,19 +133,19 @@ class Layers:
                 title = poi_vendors.V[vendor][0]
                 kind = group + "/" + title
                 vendors[group][kind] = title
+                self.vendor_icons[kind] = "v_" + vendor
             points.append((kind, x, y, name))
         for group, labels in vendors.items():
-            self.groups[group][3].update(sorted(labels.items()))
+            self.groups[group][2].update(sorted(labels.items()))
         self.static = [p for p in points if abs(p[1]) <= sim.w.hx and abs(p[2]) <= sim.w.hy]
         self.counts = Counter(p[0] for p in self.static)
         titles = {key: sim.missions.brief(key)[0] for key in sim.missions.catalog}
-        self.groups["quests"] = (*GROUPS["quests"][:3], titles)
-        self.keys = {kind: (group, kind if group == "quests" else str(i), title)
-                     for group, (_, _, _, kinds) in self.groups.items()
-                     for i, (kind, title) in enumerate(kinds.items(), 1)}
+        self.groups["quests"] = (*GROUPS["quests"][:2], titles)
+        self.keys = {kind: (group, title) for group, (_, _, kinds) in self.groups.items()
+                     for kind, title in kinds.items()}
 
     def rows(self, counts):
-        for group, (_, _, _, kinds) in self.groups.items():
+        for group, (_, _, kinds) in self.groups.items():
             yield group, None, sum(counts[k] for k in kinds)
             if group in self.open:
                 for kind in kinds:
@@ -167,16 +183,16 @@ class Layers:
             changed = True
         for i, (group, kind, count) in enumerate(rows[self.scroll:self.scroll+page]):
             cy = y+48+i*26
-            title, code, rgb, _ = self.groups[group]
+            title, rgb, _ = self.groups[group]
             hot = inside and cy-13 <= mouse.y < cy+13
             if hot or (kind and kind == self.focus):
                 rl.draw_rectangle(x+4, cy-12, w-10, 25, (50, 68, 87, 255))
             if kind:
-                _, code, title = self.keys[kind]
+                _, title = self.keys[kind]
             else:
                 font.draw_text("–" if group in self.open else "+", x+7, cy-9, 16, MUTED, True)
             cx = x+(40 if kind else 29)
-            badge(cx, cy, (*rgb, 255), code, bool(kind))
+            badge(self.texture, self.vendor_icons.get(kind, kind) if kind else group, cx, cy)
             label = font.fit(title, 14, x+w-cx-66, not kind)
             font.draw_text(label, cx+16, cy-8, 14, rl.WHITE if kind else (*rgb, 255), not kind)
             font.draw_text(str(count), x+w-13-font.measure_text(str(count), 13), cy-7, 13, MUTED)
@@ -191,8 +207,6 @@ class Layers:
         font.draw_text("Патоказ", x+74, y+h-89, 14, MUTED)
         rl.draw_circle_lines(x+154, y+h-81, 6, (255, 91, 211, 255))
         font.draw_text("Цел / зона", x+165, y+h-89, 14, MUTED)
-        rl.draw_circle(x+251, y+h-81, 3, rl.WHITE)
-        font.draw_text("Група", x+258, y+h-89, 12, MUTED)
         hint = "Прикажи ги сите" if self.focus else "Тркалце за листање"
         font.draw_text(hint, x+12, y+h-59, 14, GOLD if self.focus else MUTED)
         if self.focus and inside and y+h-64 <= mouse.y < y+h-40 and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
@@ -212,13 +226,13 @@ class Layers:
         anchors = defaultdict(list)
         for kind in sorted(layers, key=lambda k: (self.keys[k][0] not in self.open, len(layers[k]))):
             detail = self.keys[kind][0] in self.open
-            gap = 23 if detail else 52
+            gap = 28 if detail else 52
             for point in layers[kind]:
                 px, py = to(*point[1:3])
                 if not (mx <= px <= mx+w and my <= py <= my+h):
                     continue
-                x = max(mx+10, min(mx+w-10, round(px)))
-                y = max(my+10, min(my+h-10, round(py)))
+                x = max(mx+12, min(mx+w-12, round(px)))
+                y = max(my+12, min(my+h-12, round(py)))
                 i, j = x//52, y//52
                 nearest, distance = None, gap*gap
                 for a in range(i-1, i+2):
@@ -266,16 +280,12 @@ class Layers:
         for (px, py), stack in cells.items():
             hot = (px, py) == hit
             kind, x, y, name = stack[self.index if hot else 0]
-            group, number, title = self.keys[kind]
-            _, code, rgb, _ = self.groups[group]
-            detail = group in self.open
-            badge(px, py, (*rgb, 255), number if detail else code, detail)
-            if len(stack) > 1:
-                rl.draw_circle(px+8, py-8, 3, rl.WHITE)
+            group, title = self.keys[kind]
+            icon = self.vendor_icons.get(kind, kind) if group in self.open else group
+            badge(self.texture, icon, px, py)
             if hot:
                 selected = x, y
                 tx, ty = to(x, y)
-                rl.draw_circle_lines(px, py, 12, rl.WHITE)
                 if self.index:
                     rl.draw_line(px, py, int(tx), int(ty), INK)
                     rl.draw_circle(int(tx), int(ty), 3, INK)

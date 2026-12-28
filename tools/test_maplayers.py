@@ -1,5 +1,7 @@
 """Map coverage, crowded selection and preference round trip without a running city."""
+import json
 from pathlib import Path
+from PIL import Image
 import sys
 import tempfile
 from types import SimpleNamespace as NS
@@ -19,6 +21,21 @@ def fixture():
              ajvar=NS(open=False))
     hud = NS(pois=[[10, 10, "shop", "A"]], markers=[], sites=[("ajvar", 1, 1, "", None, 0)])
     return hud, sim
+
+
+def test_icons():
+    quests = json.loads((ROOT / "missions/catalog.json").read_text("utf8"))
+    required = set(ml.GROUPS) | {k for _, _, kinds in ml.GROUPS.values() for k in kinds}
+    required.update(q["id"] for q in quests)
+    required.update("v_" + vendor for vendor in ml.poi_vendors.V)
+    assert len(ml.ICONS) == len(ml.ICON_KEYS)
+    assert required == ml.ICONS.keys(), required ^ ml.ICONS.keys()
+    with Image.open(ROOT / "assets/map_icons.png") as sheet:
+        for key, (x, y, w, h) in ml.ICONS.items():
+            assert x+w <= sheet.width and y+h <= sheet.height
+            alpha = sheet.crop((x, y, x+w, y+h)).getchannel("A")
+            assert alpha.getextrema() == (0, 255), key
+            assert all(alpha.getpixel(corner) < 10 for corner in ((0,0), (0,h-1), (w-1,0), (w-1,h-1))), key
 
 
 def test_layers():
@@ -45,10 +62,18 @@ def test_layers():
         pts = [("shop", 405, 100, ""), ("pistol", 400, 100, ""), ("pistol", 430, 100, "")]
         to = lambda x, y: (x, y)
         assert layers.clusters(pts, to, rect) == {(400, 100): [pts[1], pts[0]], (430, 100): [pts[2]]}
-        with patch.object(layers, "panel", return_value=False), patch.object(ml, "live_points", return_value=pts),              patch.object(ml.rl, "get_mouse_position", return_value=NS(x=400, y=100)),              patch.object(ml.rl, "get_mouse_wheel_move", side_effect=[0, -1]), patch.object(ml, "badge"),              patch.object(ml.rl, "draw_circle"), patch.object(ml.rl, "draw_circle_lines"), patch.object(ml.rl, "draw_line"),              patch.object(ml.font, "draw_text"), patch.object(ml.font, "fit", return_value=""):
+        with (patch.object(layers, "panel", return_value=False), patch.object(ml, "live_points", return_value=pts),
+              patch.object(ml.rl, "get_mouse_position", return_value=NS(x=400, y=100)),
+              patch.object(ml.rl, "get_mouse_wheel_move", side_effect=[0, -1]),
+              patch.object(ml.rl, "draw_texture_rec") as draw, patch.object(ml.rl, "draw_circle"),
+              patch.object(ml.rl, "draw_line"), patch.object(ml.font, "draw_text"),
+              patch.object(ml.font, "fit", return_value="")):
             layers.static = []
             assert layers.draw(hud, sim, to, rect) == (400, 100)
+            assert draw.call_args_list[0].args[1] == ml.ICONS["pistol"]
+            draw.reset_mock()
             assert layers.draw(hud, sim, to, rect) == (405, 100)
+            assert draw.call_args_list[0].args[1] == ml.ICONS["shops"]
         layers.focus = "shop"
         assert layers.clusters(pts, to, rect) == {(405, 100): [pts[0]]}
         layers.focus = None
@@ -57,5 +82,6 @@ def test_layers():
 
 
 if __name__ == "__main__":
+    test_icons()
     test_layers()
     print("Map layers OK")

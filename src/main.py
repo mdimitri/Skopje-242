@@ -1391,6 +1391,7 @@ def main():
     hud.pois = hud.pois + [p_ for p_, _m in gate_pl_]          # police / barracks gates: a walk-up place each
     labels += load_while_drawing(lambda: [(p_[3], p_[0], world.ground_y(p_[0], p_[1]) + 3.2, p_[1], "poi:" + p_[2]) for p_, _m in gate_pl_])
     load_while_drawing(lambda: hud.layers.prepare(hud, sim))
+    hud.layers.texture = rl.load_texture(os.path.join(ROOT, "assets", "map_icons.png"))
     pois = poi_mod.Pois(hud.pois)                           # walk-in places with a 1-4 tooltip
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
@@ -3880,6 +3881,7 @@ def main():
             restart_menu.append("--mute")
         subprocess.Popen([sys.executable, os.path.abspath(__file__), *restart_menu], cwd=ROOT)
         os._exit(0)
+    rl.unload_texture(hud.layers.texture)
     for icon in wheel_icons.values():
         rl.unload_render_texture(icon)
     mission_briefing.unload()
