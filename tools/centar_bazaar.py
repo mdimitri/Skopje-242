@@ -40,7 +40,7 @@ def terrain(pts):
 class Plot:
     """The outline of a house, which of its walls stand free and how high the ground is along them."""
 
-    def __init__(self, q, near, lanes, base):
+    def __init__(self, q, near, lanes, base, reach=6.5):
         p = sh.Polygon(q).simplify(.12)
         self.q = q = [np.array(c) for c in sh.geometry.polygon.orient(p, 1).exterior.coords[:-1]]
         self.base = base
@@ -52,7 +52,7 @@ class Plot:
             s = [a+(b-a)*k for k in (.15, .5, .85)]
             self.free.append(sum(near.distance(sh.Point(c+n*.7)) > .05 for c in s) >= 2)
             c = (a+b)/2
-            self.lane.append(self.free[-1] and L > 1.9 and near.distance(sh.Point(c+n*2.2)) > .4 and lanes.distance(sh.Point(c+n*2)) < 6.5)
+            self.lane.append(self.free[-1] and L > 1.9 and near.distance(sh.Point(c+n*2.2)) > .4 and lanes.distance(sh.Point(c+n*2)) < reach)
             self.ground.append([float(v)-self.base for v in terrain([a+(b-a)*k+n*.5 for k in np.linspace(0, 1, 5)])])
         if not any(self.free):
             self.free = [True]*len(q)

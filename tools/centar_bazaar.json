@@ -483,14 +483,6 @@
   "name": "osm_474872635_Carsija",
   "floors": 2
  },
- "1137300479": {
-  "name": "osm_1137300479_Carsija",
-  "floors": 2
- },
- "1137300480": {
-  "name": "osm_1137300480_Carsija",
-  "floors": 2
- },
  "1137300482": {
   "name": "osm_1137300482_Carsija",
   "floors": 2
@@ -823,16 +815,6 @@
  },
  "1224736197": {
   "name": "osm_1224736197_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1137300478": {
-  "name": "osm_1137300478_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1137300483": {
-  "name": "osm_1137300483_Carsija",
   "floors": 2,
   "unit": 30
  },

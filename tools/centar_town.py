@@ -1,0 +1,362 @@
+"""Ordinary town buildings one by one: each line of tools/centar_town.json describes a facade as it looks in photographs.
+
+    python tools/centar_town.py [osm id ...] [--world data/cache/world]
+
+bays: the street front from left to right, one letter a bay, repeated along the wall:
+    w window   W wide window   f French window with a rail   b balcony   l loggia   g loggia glazed in by its owner
+    r ribbon of glass   c glass from floor to floor   a arched window   s strip of stair glass   p pilaster   n plain wall
+back: the same for sides away from the street.   ground: shops, glass, windows, columns, blank.   roof: flat, tile, set, mansard.
+rail: solid, bars, glass.   floors: storeys above the ground floor.   jut: how far they stand out over the street.
+grid: concrete frame in this colour round every bay.   band: string course in this colour at every floor.
+"""
+import json
+import random
+
+import numpy as np
+import shapely as sh
+
+import centar_bazaar as bazaar
+import centar_river as river
+from centar_bazaar import Plot, grow, shade, under
+from centar_blocks import GRAVEL, flat_roof
+from centar_buildings import ROOT, ring
+from centar_facade import Building
+from centar_gtc import AWNING, METAL, awning, offset, slab
+from centar_ministries import walls
+
+COL = dict(white=(238, 236, 230), cream=(232, 220, 192), sand=(214, 198, 166), beige=(222, 206, 180), yellow=(232, 200, 118), ochre=(206, 160, 84),
+           peach=(230, 190, 156), pink=(222, 180, 172), rose=(188, 118, 116), red=(178, 62, 52), brick=(178, 98, 70), brown=(128, 92, 70),
+           grey=(180, 180, 176), light=(210, 210, 206), dark=(92, 94, 98), black=(48, 50, 54), concrete=(172, 166, 154), green=(170, 190, 160),
+           mint=(196, 216, 200), blue=(146, 172, 196), glass=(52, 92, 122), stone=(206, 198, 180), marble=(228, 226, 220), wood=(120, 80, 50), orange=(206, 104, 56))
+WIDE = dict(w=2.5, W=3.5, f=2.2, b=3.6, l=3.6, g=3.4, r=3.2, c=1.6, a=2.4, s=2.2, p=.7, n=1.4)
+SHOP = ((178, 48, 44), (40, 78, 134), (44, 46, 50), (238, 236, 230), (44, 118, 84), (222, 168, 52), (112, 76, 52), (150, 154, 158))
+
+
+def col(c, default=None):
+    return tuple(c) if isinstance(c, (list, tuple)) else COL[c] if c else default
+
+
+def layout(bays, L):
+    """[(letter, from, to)] for a wall of length L."""
+    if L < 1.3:
+        return [("n", 0., L)]
+    s = list(bays*max(1, round(L/sum(WIDE[b] for b in bays))))
+    while len(s) > 1 and sum(WIDE[b] for b in s) > L*1.22:
+        s.pop(len(s)//2)
+    if len(s) == 1 and WIDE[s[0]] > L*1.5:
+        s = ["n" if L < 1.8 else "w"]
+    k, out, u = L/sum(WIDE[b] for b in s), [], 0.
+    for b in s:
+        out.append((b, u, u+WIDE[b]*k))
+        u += WIDE[b]*k
+    return out
+
+
+def rail(w, a, b, v, d0, d, kind, paint):
+    """Parapet of a balcony: front from a to b at distance d, returns back to d0."""
+    if kind == "solid":
+        w.bar(a, b, v-.02, v+.95, d-.1, d, paint)
+        w.quad(a, b, v, v+.95, d-.1, shade(paint, .85))
+        for e in (a, b-.1):
+            if d0 < d-.15:
+                w.bar(e, e+.1, v-.02, v+.95, d0, d-.1, paint)
+        w.bar(a-.02, b+.02, v+.95, v+1., d-.13, d+.03, shade(paint, .8))
+        return
+    if kind == "glass":
+        w.bar(a, b, v+.05, v+.92, d-.05, d-.03, (150, 178, 182), mat=2)
+    else:
+        for e in np.arange(a+.06, b, .15):
+            w.bar(e-.011, e+.011, v, v+.97, d-.05, d-.03, paint, ends=False)
+    for e0, e1, p0, p1 in ((a, b, d-.07, d), (a, a+.05, d0, d), (b-.05, b, d0, d)):
+        if p1-p0 > .03:
+            w.bar(e0, e1, v+.95, v+1.01, p0, p1, paint, mat=1)
+    for e in (a, b-.04):
+        if d0 < d-.15:
+            for y in (.3, .62):
+                w.bar(e, e+.04, v+y, v+y+.03, d0, d, paint)
+
+
+def life(w, h, look, rng):
+    """What the people inside add to a window: shutter half down, cooler, washing line."""
+    u, lo, wd, hh, _ = h
+    if rng.random() < .3:
+        w.bar(u-wd/2, u+wd/2, lo+hh*rng.uniform(.35, .75), lo+hh, -.1, -.05, (216, 212, 200))
+    if rng.random() < .2 and look["cool"]:
+        e = u+rng.choice((-1, 1))*.1
+        w.bar(e-.42, e+.42, lo-.72, lo-.14, .04, .36, (226, 226, 222))
+        w.prism([(e-.14+.2*np.cos(a*np.pi/5), lo-.43+.2*np.sin(a*np.pi/5)) for a in range(10)], .36, .375, (76, 80, 84))
+
+
+def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
+    """One bay of one storey."""
+    c, s, wall, frame, trim = (a+b)/2, b-a, look["wall"], look["frame"], look["trim"]
+    hole = None
+    if kind == "n" or s < .9:
+        return w.wall(v, v+F, [], wall, a, b)
+    if kind == "p":
+        w.wall(v, v+F, [], wall, a, b)
+        return w.bar(a+.05, b-.05, v, v+F, 0, .14, trim or shade(wall, 1.08), ends=False)
+    if kind in "wWa":
+        n = {"w": 1.25, "W": 2.1, "a": 1.2}[kind]
+        hole = (c, v+look["sill"], min(n, s-.5), F-look["sill"]-.55, kind == "a")
+        w.wall(v, v+F, [hole], wall, a, b, depth=.2)
+        w.window(hole, .18, cols=3 if kind == "W" else 2, rows=(.7,) if trim else (), frame=frame)
+        if trim:
+            (w.archivolt(hole, trim, .15, .07) if kind == "a" else w.surround(hole, trim, .14, .07, hood=look["hood"]))
+        else:
+            w.bar(c-hole[2]/2-.07, c+hole[2]/2+.07, hole[1]-.08, hole[1], 0, .11, shade(wall, .85))
+        return life(w, hole, look, rng) if side else None
+    if kind == "f":
+        hole = (c, v+.12, min(1.3, s-.4), F-.55, False)
+        w.wall(v, v+F, [hole], wall, a, b, depth=.2)
+        w.window(hole, .18, cols=2, rows=(.75,), frame=frame)
+        if trim:
+            w.surround(hole, trim, .14, .07, sill=False)
+        return rail(w, c-hole[2]/2-.12, c+hole[2]/2+.12, v+.12, 0, .24, "bars", look["iron"])
+    if kind == "s":
+        hole = (c, v, s*.55, F, False)
+        w.wall(v, v+F, [hole], wall, a, b, depth=.12)
+        return w.window(hole, .1, cols=2, rows=(.33, .66), frame=frame, glass=look["glass"])
+    if kind == "r":
+        w.wall(v, v+F, [(c, v+.9, s, F-1.45, False)], wall, a, b, depth=.14)
+        w.window((c, v+.9, s, F-1.45, False), .12, cols=3, rows=(), frame=frame, glass=look["glass"])
+        return
+    if kind == "c":
+        w.quad(a, b, v, v+.7, -.02, shade(look["glass"], .75), mat=1)
+        w.quad(a, b, v+.7, v+F, -.02, look["glass"], mat=2, light=m.pane())
+        for e0, e1, y0, y1 in ((a-.03, a+.03, v, v+F), (a, b, v+.67, v+.73), (a, b, v+F-.05, v+F)):
+            w.bar(e0, e1, y0, y1, -.02, .05, frame, ends=False, mat=1)
+        return
+    parapet = look["parapet"] or (shade(wall, 1.03) if look["rail"] == "solid" else look["iron"])
+    if kind == "b":                                          # balcony door and window side by side, slab in front
+        hs = [(c-s*.18, v+.12, min(.95, s*.27), F-.6, False), (c+s*.17, v+.95, min(1.3, s*.34), F-1.43, False)]
+        w.wall(v, v+F, hs, wall, a, b, depth=.2)
+        for h, n in zip(hs, (1, 2)):
+            w.window(h, .18, cols=n, rows=(), frame=frame)
+        d = min(look["reach"], deep-.4)
+        if d > .5:
+            w.bar(a+.12, b-.12, v-.14, v+.06, 0, d, shade(wall, .92))
+            rail(w, a+.12, b-.12, v+.06, 0, d, look["rail"], parapet)
+            if side and rng.random() < .16:
+                awning(w, a+.2, b-.2, v+F-.2, rng.choice(AWNING), 1.1, stripe=(236, 234, 226) if rng.random() < .4 else None)
+        return
+    hole = (c, v+.08, s-.36, F-.3, False)                    # loggias
+    w.wall(v, v+F, [hole], wall, a, b, depth=.12 if kind == "g" else 1.25, reveal=shade(wall, .82))
+    u0, u1 = c-hole[2]/2, c+hole[2]/2
+    if kind == "g":
+        w.quad(u0, u1, v+.08, v+1., -.1, parapet if look["rail"] == "solid" else shade(wall, .9))
+        w.window((c, v+1., hole[2], F-1.22, False), .1, cols=max(3, round(hole[2]/.8)), rows=(), frame=frame if rng.random() < .6 else rng.choice(((236, 234, 228), (96, 72, 52), (150, 154, 156))))
+    else:
+        w.window(hole, 1.25, cols=3, rows=(.78,), frame=frame)
+        rail(w, u0, u1, v+.08, -.03, .04, look["rail"], parapet)
+
+
+def shops(m, w, G, lo, look, rng, base):
+    """Street level: every shop its own width, window, board, blind or shutter."""
+    if w.L < 1.6:
+        return w.quad(0, w.L, lo-.5, G, 0, base)
+    n = max(1, round(w.L/look["shop"]))
+    s = w.L/n
+    hs, step = [], look["step"]
+    for k in range(n):
+        hs.append(((k+.5)*s, lo+step, s-.5, G-lo-step-.95, False))
+    w.wall(lo-.5, G, hs, base, depth=.25)
+    for h in hs:
+        u, v, wd, hh, _ = h
+        r, a, b = rng.random(), u-wd/2, u+wd/2
+        paint = rng.choice(SHOP)
+        if r < .16 and look["mix"]:                          # shut for the day
+            w.quad(a, b, v, v+hh, -.18, (176, 178, 176), mat=1)
+            for y in np.arange(v+.16, v+hh, .16):
+                w.bar(a, b, y, y+.03, -.18, -.15, (150, 152, 150), ends=False, mat=1)
+        else:
+            w.window((u, v, wd, hh, False), .22, cols=max(2, round(wd/1.1)), rows=(.8,), frame=look["shopframe"])
+            e = rng.choice((a+.6, b-.6))
+            w.bar(e+.3, e+.34, v+.9, v+1.3, -.14, -.08, (206, 206, 202), mat=1)
+        w.bar(a-.1, b+.1, G-.85, G-.22, 0, .1, paint)        # board without a name
+        w.bar(a-.1, b+.1, G-.26, G-.22, .1, .13, shade(paint, .8))
+        if rng.random() < .28 and look["mix"]:
+            awning(w, a, b, G-.9, rng.choice(AWNING), min(1.2, look["room"]), stripe=(236, 234, 226) if rng.random() < .4 else None)
+
+
+def ground(m, w, plot, i, G, look, rng, side):
+    lo, base, kind = min(plot.ground[i]), look["base"], look["ground"] if side else look["yard"]
+    top = max(plot.ground[i])
+    if kind == "shops":
+        return shops(m, w, G, top+.02 if top-lo < .35 else lo+.1, look, rng, base)
+    if kind == "glass":
+        w.quad(0, w.L, lo-.5, top+.12, 0, base)
+        n = max(1, round(w.L/1.7))
+        for k in range(n):
+            a, b = k*w.L/n, (k+1)*w.L/n
+            w.quad(a, b, top+.12, G-.5, -.12, look["glass"], mat=2, light=m.pane())
+            w.bar(a-.035, a+.035, top+.12, G-.5, -.12, .02, look["shopframe"], ends=False, mat=1)
+        w.bar(0, w.L, top+.12, top+.2, -.12, .02, look["shopframe"], mat=1)
+        w.bar(0, w.L, G-1.3, G-1.24, -.12, .02, look["shopframe"], mat=1)
+        w.wall(G-.5, G, [], look["second"])
+        return
+    if kind == "blank" or w.L < 1.6:
+        return w.wall(lo-.5, G, [], base)
+    n = max(1, round(w.L/2.9))
+    s = w.L/n
+    door = n//2 if side else -1
+    hs = [((k+.5)*s, top+(1.05 if k != door else .08), 1.25, 1.5 if k != door else 2.35, False) for k in range(n)]
+    w.wall(lo-.5, G, hs, base, depth=.2)
+    for k, h in enumerate(hs):
+        if k == door:
+            w.quad(h[0]-h[2]/2, h[0]+h[2]/2, h[1], h[1]+h[3], -.18, look["door"])
+            w.bar(h[0]-.03, h[0]+.03, h[1], h[1]+h[3], -.18, -.13, shade(look["door"], .7))
+            w.quad(h[0]-.4, h[0]-.12, h[1]+1.1, h[1]+2.1, -.16, look["glass"], mat=2, light=m.pane())
+            w.quad(h[0]+.12, h[0]+.4, h[1]+1.1, h[1]+2.1, -.16, look["glass"], mat=2, light=m.pane())
+            w.bar(h[0]-1., h[0]+1., h[1]+h[3]+.2, h[1]+h[3]+.3, 0, min(.9, look["room"]), shade(base, .85))
+        else:
+            w.window(h, .18, cols=2, rows=(), frame=look["frame"])
+            for e in np.arange(h[0]-.55, h[0]+.6, .18) if rng.random() < .5 else ():
+                w.bar(e-.01, e+.01, h[1], h[1]+h[3], .02, .04, look["iron"], ends=False)
+
+
+def mansard(m, q, free, top, look, rng):
+    """Steep slate storey with dormers behind the cornice."""
+    slate, inner = look["slate"], offset(q, -1.25)
+    ws, wi = list(walls(m, q)), sh.Polygon(inner)
+    for w in ws:
+        if w.L < .3:
+            continue
+        a, b = w.at(0, top+.3), w.at(w.L, top+.3)
+        pa, pb = (min(wi.exterior.coords, key=lambda p: (p[0]-c[0])**2+(p[1]-c[2])**2) for c in (a, b))
+        m.face([a, b, (pb[0], top+2.9, pb[1]), (pa[0], top+2.9, pa[1])], slate, (w.n[0], .5, w.n[1]))
+        w.bar(-.1, w.L+.1, top, top+.32, -.3, .35, look["trim"] or shade(look["wall"], 1.1))
+        n = int((w.L-2)/3.2)
+        for k in range(n):
+            u = 1+(k+.5)*(w.L-2)/n
+            w.bar(u-.75, u+.75, top+.3, top+2.2, -1.25, -.15, look["wall"])
+            w.window((u, top+.55, 1.1, 1.45, False), .0, d=-.12, cols=2, rows=(), frame=look["frame"])
+            w.bar(u-.9, u+.9, top+2.2, top+2.34, -1.25, 0, slate)
+    slab(m, inner, top+2.8, top+2.92, GRAVEL)
+
+
+def build(way, spec, near, lanes):
+    q0, rng = ring(way), random.Random(way)
+    m = Building(q0)
+    plot = Plot(q0, near, lanes, float(np.mean(bazaar.terrain(q0))), spec.get("street", 13.))
+    q, n, floors = plot.q, len(plot.q), spec["floors"]
+    wall = col(spec["wall"])
+    frames = dict(white=(236, 236, 232), dark=(62, 66, 70), wood=(104, 70, 44), steel=(150, 154, 156))
+    look = dict(wall=wall, second=col(spec.get("second"), shade(wall, .8)), base=col(spec.get("base"), shade(wall, .82)), trim=col(spec.get("trim")),
+                frame=frames[spec.get("frame", "white")], shopframe=frames[spec.get("shopframe", "dark")], iron=col(spec.get("iron"), (58, 60, 62)),
+                glass=col(spec.get("tint"), (44, 62, 76)), rail=spec.get("rail", "solid"), parapet=col(spec.get("parapet")), reach=spec.get("reach", 1.2),
+                sill=spec.get("sill", .92), hood=spec.get("hood"), cool=spec.get("cool", True), shop=spec.get("shop", rng.uniform(3.4, 4.6)), mix=spec.get("mix", True),
+                step=spec.get("step", .12), ground=spec.get("ground", "shops"), yard=spec.get("yard", "windows"), door=(96, 66, 46) if rng.random() < .5 else (70, 76, 82),
+                slate=col(spec.get("slate"), (84, 82, 84)))
+    room = []
+    for i, (a, b) in enumerate(zip(q, q[1:]+q[:1])):
+        o = np.array([b[1]-a[1], a[0]-b[0]])/max(np.hypot(*(b-a)), .01)
+        room.append(near.distance(sh.LineString([a+(b-a)*.1+o*.6, a+(b-a)*.9+o*.6]))+.6)
+    G = max(0, max(max(g) for g, l in zip(plot.ground, plot.lane) if l))+spec.get("G", 3.9)
+    F, jut = spec.get("F", 2.95), spec.get("jut", 0.)
+    out = [min(jut, max(0., room[i]-1.6)) if plot.lane[i] else 0. for i in range(n)]
+    q2, extra = grow(q, out) if jut else q, {}
+    low = q
+    if look["ground"] == "columns":                          # the street level steps back behind columns
+        low = grow(q, [-2.4 if l else 0. for l in plot.lane])
+        extra["walls"] = [[round(float(c), 3) for c in p] for p in low]
+        under(m, low, q, G-.02, shade(wall, .9))
+        for i in range(n):
+            w = plot.wall(m, q, i)
+            if plot.lane[i]:
+                k = max(1, round(w.L/4.4))
+                for j in range(k+1):
+                    u = min(max(j*w.L/k, .3), w.L-.3)
+                    w.bar(u-.26, u+.26, min(plot.ground[i])-.4, G, -.55, -.03, look["base"])
+    for i in range(n):
+        w = plot.wall(m, low, i)
+        if w.L < .05:
+            continue
+        look["room"] = room[i]*.4
+        if plot.free[i]:
+            kind = look["ground"]
+            if kind == "columns":
+                look["ground"] = "shops"
+            ground(m, w, plot, i, G, look, rng, plot.lane[i])
+            look["ground"] = kind
+        else:
+            w.quad(0, w.L, min(plot.ground[i])-.5, G, 0, shade(wall, .9))
+    if jut:
+        under(m, q, q2, G, shade(wall, .8))
+    top = G+floors*F
+    party = shade(wall, .92) if rng.random() < .6 else COL["brick"]
+    for i in range(n):
+        w = plot.wall(m, q2, i)
+        if w.L < .05:
+            continue
+        if not plot.free[i]:
+            w.quad(0, w.L, G, top, 0, party)
+            continue
+        side = plot.lane[i]
+        cells = layout(spec["bays"] if side else spec.get("back", "wnw"), w.L)
+        for f in range(floors):
+            v = G+f*F
+            for j, (kind, a, b) in enumerate(cells):
+                if kind == "l" and rng.random() < spec.get("closed", .3):
+                    kind = "g"
+                if f == 0 and kind == "b" and jut and side:
+                    kind = "W"
+                look2 = {**look, "wall": look["second"]} if spec.get("check") and (f+j) % 2 or spec.get("stripe") and kind in spec["stripe"] else look
+                bay(m, w, kind, a, b, v, F, look2, rng, room[i]-out[i], side)
+            if spec.get("band"):
+                w.bar(0, w.L, v-.16, v+.1, 0, .1, col(spec["band"]), ends=False)
+        if spec.get("grid"):
+            g = col(spec["grid"])
+            for u in [0, *(b for _, _, b in cells)]:
+                u = min(max(u, .14), w.L-.14)
+                w.bar(u-.14, u+.14, G, top, 0, .09, g, ends=False)
+            for f in range(floors+1):
+                w.bar(0, w.L, G+f*F-.18, G+f*F+.08, 0, .09, g, ends=False)
+        if side:
+            w.bar(-.02, w.L+.02, G-.2, G+.06, 0, .14, look["second"])
+        if look["trim"]:
+            w.cornice(top-.3, [(.14, .1), (.16, .26), (.1, .4)], look["trim"])
+    ringed, kind = [tuple(c) for c in q2], spec.get("roof", "flat")
+    if kind == "tile":
+        bazaar.roof(m, q2, plot.free, top, shade(rng.choice(((186, 92, 62), (172, 84, 56), (160, 78, 54))), rng.uniform(.94, 1.06)), rng, wood=(96, 70, 48), wall=party, over=spec.get("eaves", .55))
+    elif kind == "mansard":
+        mansard(m, ringed, plot.free, top, look, rng)
+    elif kind == "set" and sh.Polygon(q2).buffer(-2.4).area > 30:
+        flat_roof(m, ringed, top, random.Random(1), wall)
+        q3 = offset(ringed, -2.2)
+        for w in walls(m, q3):
+            for b, u0, u1 in layout("W", w.L):
+                bay(m, w, "W" if w.L > 2.4 else "n", u0, u1, top, F, {**look, "wall": look["second"], "sill": .3}, rng, 0, False)
+            w.bar(-.5, w.L+.5, top+F, top+F+.2, -.3, .7, (192, 192, 188))
+        slab(m, q3, top+F, top+F+.18, GRAVEL)
+    else:
+        flat_roof(m, ringed, top, rng, wall)
+    m.write(spec.get("name", f"osm_{way}_Skopje"), spec.get("title", "Скопје"), noSkirt=True, **extra)
+
+
+def town(only=()):
+    import geo
+    specs = {int(k): v for k, v in json.loads((ROOT / "tools/centar_town.json").read_text(encoding="utf-8")).items()}
+    rows = json.loads((ROOT / "data/osm/buildings.json").read_text(encoding="utf-8"))["elements"]
+    P = {e["id"]: sh.Polygon([geo.project(p["lat"], p["lon"]) for p in e["geometry"]]).buffer(0) for e in rows if len(e.get("geometry", ())) > 3}
+    box = sh.box(-250, -1150, 1300, 750)
+    P = {k: p for k, p in P.items() if p.intersects(box)}
+    roads = json.loads((ROOT / "data/osm/roads.json").read_text(encoding="utf-8"))["elements"]
+    R = [sh.LineString([geo.project(p["lat"], p["lon"]) for p in e["geometry"]]) for e in roads if len(e.get("geometry", ())) > 1]
+    keys, rt = list(P), sh.STRtree(R)
+    tree = sh.STRtree([P[k] for k in keys])
+    for way, spec in specs.items():
+        if only and way not in only:
+            continue
+        zone = P[way].buffer(25)
+        near = sh.union_all([P[keys[i]] for i in tree.query(zone) if keys[i] != way] or [sh.Point(1e6, 1e6)])
+        lanes = sh.union_all([R[i] for i in rt.query(zone)] or [sh.Point(1e6, 1e6)])
+        build(way, spec, near, lanes)
+
+
+if __name__ == "__main__":
+    import sys
+    ways = [int(a) for a in sys.argv[1:] if a.isdigit()]
+    sys.argv = [a for a in sys.argv if not a.isdigit()]
+    river.BUILD = {"town": lambda: town(ways)}
+    river.main()
