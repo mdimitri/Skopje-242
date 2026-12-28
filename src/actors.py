@@ -3801,6 +3801,12 @@ class Traffic:
         x, y, h = self._ref(road, direction, 0.0, lane)
         progress = (c.x - x) * math.cos(h) + (c.y - y) * math.sin(h)
         aim = min(road["len"], max(look + 2.0, progress + look))
+        # On narrow corners the far aim point can send a car down the
+        # opposing lane. Finish approaching the exit lane before turning.
+        if (0.8 < abs(c.turn) < self.UTURN and lane_count(road, direction) == 1
+                and lane_count(e, c.d) == 1 and e["len"] - c.s > 1.0
+                and abs((x - c.x) * math.sin(h) - (y - c.y) * math.cos(h)) > 3.0):
+            return self._ref(e, c.d, e["len"], c.lane)
         # Parallel turns reach different exit lanes. Follow the approach
         # until the assigned lane is within steering lookahead.
         if 0.8 < abs(c.turn) < self.UTURN and lane_count(road, direction) > 1:
@@ -6339,8 +6345,14 @@ class Traffic:
                 # rate, so cars swing round bends and into other lanes along believable arcs instead of sliding
                 c.x, c.y, c.h, c.str = x, y, heading, steering
                 rx_, ry_, _rh = self._ref(e, c.d, c.s, c.lane + c.shift + c.avoid + c.yld)
-                if (rx_ - c.x) ** 2 + (ry_ - c.y) ** 2 > 400.0 and (c.ghost > 0 or (self.scan(c, 0.5, rx_ - c.x, ry_ - c.y, back=-vehicles.HALF_L[c.kind]) or 1.0) >= 0.0):
-                    c.x, c.y, c.h = rx_, ry_, _rh                   # lost (a 20 m detour is fine round corners) (spawned, or pushed): put it back, unless another car is there
+                if (rx_ - c.x) ** 2 + (ry_ - c.y) ** 2 > 400.0:
+                    # A lost car may only be repositioned when neither end is visible.
+                    if not c.offscreen or not _lod_far(self, rx_, ry_, self._d2(rx_, ry_, fx, fy)):
+                        c.v, c.braking, blocked_step = 0.0, True, True
+                        if c.cool <= 0 and not at_red and c.kind not in vehicles.ARTICULATED:
+                            self._request_reverse(c, c.lane)
+                    elif c.ghost > 0 or (self.scan(c, 0.5, rx_ - c.x, ry_ - c.y, back=-vehicles.HALF_L[c.kind]) or 1.0) >= 0.0:
+                        c.x, c.y, c.h = rx_, ry_, _rh
             if self.audit_stops is not None and c.v < 0.45 and c.rev <= 0:
                 if red_rem is not None and -2.5 < red_rem < 1.5:
                     why = "signal"

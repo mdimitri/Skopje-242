@@ -25,6 +25,31 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_pier_keeps_plinth_off_paths_and_lower_streets(self):
+        road = edge(1, 2, [(0, 0), (12, 0)])
+        road.update(bridge=False, sidewalk_sides=(True, True))
+        path = dict(road, pts=[(0, 20), (12, 20)], drive=False, w=2)
+        tunnel = dict(road, pts=[(0, 40), (12, 40)], tunnel=True)
+        deck = dict(road, pts=[(0, 60), (12, 60)], bridge=True)
+        blocked = roads3d.pier_exclusion([road, path, tunnel, deck], 2.4)
+        self.assertTrue(blocked(5, 7.1, 0.9))
+        self.assertFalse(blocked(5, 8, 0.9))
+        self.assertTrue(blocked(5, 22, 0.9))
+        self.assertTrue(blocked(5, 40, 0.9))
+        self.assertFalse(blocked(5, 60, 0.9))
+
+    def test_pier_moves_mesh_and_post_together_and_avoids_existing_footing(self):
+        from unittest.mock import patch
+        deck = SimpleNamespace(pts=[(0, 0), (36, 0)], cum=[0, 36], len=36, hw=2, h=[7, 7])
+        posts = [(16, 0, 0.9, -1, 6)]
+        with patch.object(roads3d, "PIER_SKIP", lambda x, y, r: x == 18), patch.object(roads3d, "_pier") as mesh:
+            roads3d._piers(None, posts, deck, None)
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(posts[1][:2], (20, 0))
+        self.assertEqual(mesh.call_count, 3)
+        for call in mesh.call_args_list:
+            self.assertEqual(call.args[1:3], posts[1][:2])
+
     def test_short_bank_extension_is_paved_to_the_next_deck(self):
         terrain = SimpleNamespace(h=lambda x, y: np.zeros_like(x))
         deck = SimpleNamespace(at=lambda x, y: (0.03, x, abs(y)))

@@ -946,6 +946,23 @@ class TrafficRecoveryTest(unittest.TestCase):
         other.v = 1.0
         self.assertIsNotNone(tr._cross(c))
 
+    def test_single_lane_turn_does_not_cut_across_the_opposing_lane(self):
+        tr = setup(road(0, 1, (0, 0), (100, 0), width=6.5),
+                   road(1, 2, (100, 0), (100, -30), width=6.5))
+        driver = approach(tr, 0, 94.0, (1, 1))
+        x, y, _ = tr._corner_target(driver, tr.w.edges[0], 5.0)
+        self.assertAlmostEqual(x, 100.0)
+        self.assertAlmostEqual(y, driver.lane)
+        driver.s = driver.x = 99.5
+        self.assertLess(tr._corner_target(driver, tr.w.edges[0], 5.0)[1], 0)
+
+    def test_lost_car_does_not_jump_to_a_visible_lane(self):
+        tr = setup(road(0, 1, (0, 0), (160, 0)))
+        c = car(tr, 50.0, 24.0, speed=2.0)
+        tr.update(0.05, 50.0, 1.0, [], [])
+        self.assertGreater(c.y, 23.5)
+        self.assertEqual(c.v, 0.0)
+
     def test_corner_guidance_looks_ahead_of_short_exit_projection(self):
         tr = setup(road(0, 1, (0, 0), (100, 0), ow=True, lanes=1),
                    road(1, 2, (100, 0), (100, 15), ow=True, lanes=1))

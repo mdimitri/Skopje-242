@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 103
+VERSION = 104
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2834,7 +2834,10 @@ def main():
     candidate_controls = {}
     try:
         phase("3D roads")
-        roads3d.PIER_SKIP = lambda x, y, r: in_lane(x, y, -r) or __import__("monument").on_bridge(x, y)          # no bridge pier in a street passing underneath
+        # Keep the existing deck/intersection veto. The entire footing must
+        # also clear the lower carriageways and pedestrian paths.
+        over_path = roads3d.pier_exclusion(edges, roads3d_SW)
+        roads3d.PIER_SKIP = lambda x, y, r: in_lane(x, y, -r) or over_path(x, y, r) or __import__("monument").on_bridge(x, y)
         candidate_inputs = (a.src, [rd["id"] for rd in roads], {i: node for node, i in node_ids.items()
                                                               if isinstance(node, int)})
         nv, piers = roads3d.build(edges, xwalks, mesh.add, chunk_of, MAT_SOLID, T=T, decks=decks,

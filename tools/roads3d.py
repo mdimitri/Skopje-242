@@ -1739,12 +1739,41 @@ def _debug_dump(out, edges, prefix, S=8.0, R=45.0, count=14):
 PIER_SKIP = None          # set by build_world: (x, z, radius) -> True when a pier there would stand in a drivable lane below
 
 
+def _footing_radius(radius):
+    # The plinth is 1.9 m long and projects 0.3 m beyond the shaft.
+    return math.hypot(0.95, radius + 0.3)
+
+
+def pier_exclusion(edges, sidewalk):
+    """Keep footings out of roads, underpasses and paths below a bridge."""
+    from shapely import LineString, Point, STRtree
+    paths, widths = [], []
+    for e in edges:
+        if e["bridge"] or not (e["drive"] or e["walk"]) or len(e["pts"]) < 2:
+            continue
+        raised = e["drive"] and any(has_sidewalk(e, side) for side in (-1, 1))
+        paths.append(LineString(e["pts"]))
+        widths.append(e["w"] / 2 + (sidewalk if raised else 0))
+    tree = STRtree(paths)
+    widest = max(widths, default=0)
+
+    def blocked(x, y, radius):
+        reach = _footing_radius(radius)
+        p = Point(x, y)
+        return any(paths[i].distance(p) <= widths[i] + reach
+                   for i in tree.query(p, predicate="dwithin", distance=widest + reach))
+
+    return blocked
+
+
 def _piers(pout, piers, deck, T):
     """Concrete piers every ~22 m wherever the deck is clearly above the ground (rivers, valleys, over-roads)."""
     L = deck.len
-    s = 18.0
-    while s < L - 14.0:
-        # position at s
+    station = 18.0
+    offsets = (0, -2, 2, -4, 4, -6, 6)
+    attempt = 0
+    while station < L - 14.0:
+        s = station + offsets[attempt]
         k = 0
         while k < len(deck.cum) - 2 and deck.cum[k + 1] < s:
             k += 1
@@ -1754,18 +1783,22 @@ def _piers(pout, piers, deck, T):
         yaw = math.atan2(by - ay, bx - ax)
         dh = deck.h[k] + (deck.h[k + 1] - deck.h[k]) * t
         tg = T.hs(x, z) if T is not None else 0.0
+        placed = []
         if dh - tg > 2.0:
             width = max(2.0, deck.hw * 2 - 1.4)
             cap_h = min(0.85, max(0.45, (dh - SLAB - tg) * 0.22))
             cap_y0 = dh - SLAB - cap_h
             cap_y1 = dh - SLAB + 0.08
-            placed = []
             for lat in ((-1, 1) if width > 6.5 else (0,)):
                 off = lat * width * 0.27
                 px, pz = x - math.sin(yaw) * off, z + math.cos(yaw) * off
                 sz = 1.3 if lat else min(width * 0.45, 3.2)
-                if PIER_SKIP is not None and PIER_SKIP(px, pz, max(0.9, sz * 0.5)):
-                    continue                               # the deck spans the street underneath instead
+                radius = max(0.9, sz * 0.5)
+                if PIER_SKIP is not None and PIER_SKIP(px, pz, radius):
+                    continue
+                if any(math.hypot(px - ax, pz - az) < _footing_radius(radius) + _footing_radius(r)
+                       for ax, az, r, *_ in piers):
+                    continue
                 tg2 = T.hs(px, pz) if T is not None else 0.0
                 # concrete column shaft up to the pier cap underside
                 _pier(pout, px, pz, yaw, 1.3, sz, tg2 - 0.6, cap_y0 + 0.05)
@@ -1773,7 +1806,7 @@ def _piers(pout, piers, deck, T):
                 plinth_h = min(1.05, max(0.4, (cap_y0 - tg2) * 0.25))
                 if cap_y0 - tg2 > 1.2:
                     _pier(pout, px, pz, yaw, 1.9, sz + 0.6, tg2 - 0.7, tg2 + plinth_h, col=(144, 140, 134), caps=True)
-                piers.append((px, pz, max(0.9, sz * 0.5), tg2 - 1.0, dh - SLAB))
+                piers.append((px, pz, radius, tg2 - 1.0, dh - SLAB))
                 placed.append(off)
             if placed:
                 # transverse structural pier cap (bent cap) uniting columns under the deck girders
@@ -1781,7 +1814,13 @@ def _piers(pout, piers, deck, T):
                 cap_mid = 0.5 * (max(placed) + min(placed))
                 cx_, cz_ = x - math.sin(yaw) * cap_mid, z + math.cos(yaw) * cap_mid
                 _pier(pout, cx_, cz_, yaw, 1.75, cap_span, cap_y0, cap_y1, col=(178, 175, 168), caps=True)
-        s += 22.0
+        # A blocked pair can move along the deck. Keep the 22 m rhythm
+        # afterwards, with at least 10 m between neighbouring stations.
+        if not placed and (attempt or dh - tg > 2.0) and attempt + 1 < len(offsets):
+            attempt += 1
+            continue
+        attempt = 0
+        station += 22.0
 
 
 def _line(out, cov, me, e, P, y, width, col, dashed, rank, free=()):

@@ -527,6 +527,18 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertEqual(world._road_surface_height(1, 1), 20)
         self.assertTrue(world.kerb(1, 1))
 
+    def test_crossing_decks_pick_the_reachable_surface_before_padded_edges(self):
+        world = World.__new__(World)
+        world.surface = lambda x, y: 2
+        world.dgrid = {(0, 0): [(0, 0, 8, 0, 5, 5, 1), (4, 0, 4, 8, 10, 10, 4)]}
+        self.assertEqual(world.level(4, 0, 10, ground=0), 10)
+        self.assertEqual(world.level(4, 0, 5, ground=0), 5)
+        self.assertEqual(world.level(4, 0, 0, ground=0), 0)
+        # A nearby narrow deck's padding is closer than the lane's own centreline.
+        self.assertEqual(world.level(7, 2, 10, ground=0), 10)
+        world.dgrid[(0, 0)].reverse()
+        self.assertEqual(world.level(4, 0, 10, ground=0), 10)
+
     def test_collision_grid_samples_mesh_centres_without_expanding_kerbs(self):
         from PIL import Image
         from shapely.geometry import box
@@ -633,6 +645,7 @@ class RoadNetworkTests(unittest.TestCase):
         pedestrian.vy = -5.0
         self.assertFalse(traffic._ped_in_way(car))
 
+    @patch("crosswalks.COUNTED", 320)  # Test route legality independently of the frame time budget.
     def test_pedestrian_path_reaches_a_zebra_instead_of_cutting_across(self):
         crossings = CrossingMap([(0, 5, 0, 1, 4, 1)])
         world = SimpleNamespace(pedestrian_ground=lambda x, y: abs(x) > 2 or crossings.zebra(x, y))

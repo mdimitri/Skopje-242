@@ -1234,24 +1234,27 @@ class World:
             out.append(best)
         return out
 
-    def deck_h(self, x, y):
+    def deck_h(self, x, y, wy=None):
         """Height of the bridge deck above (x, y), or None."""
         segs = self.dgrid.get((int(x // 8), int(y // 8)))
         if not segs:
             return None
-        best, bd = None, 1e18
+        best, bd, inside = None, 1e18, False
         # the drawn deck carries pavements and a parapet beyond the carriageway half width, and OSM decks often
         # leave small gaps where bridge ways join: be generous, more so where the surface mask says "bridge"
         pad = 2.6 + (3.0 if self.surface(x, y) == 2 else 0.0)
         for ax, ay, bx, by, ha, hb, hw in segs:
             exact = hw < 0.0
+            width = abs(hw)
             hw = -hw if exact else hw + pad
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy
             if l2 == 0.0:
                 t = 0.0
+                within = False
             else:
                 t = ((x - ax) * dx + (y - ay) * dy) / l2
+                within = 0 <= t <= 1
                 if exact and not -0.35 < t * math.sqrt(l2) < math.sqrt(l2) + 0.35:
                     continue                                    # it ends square, as it is drawn
                 if t < 0.0:
@@ -1260,9 +1263,22 @@ class World:
                     t = 1.0
             ex, ey = x - ax - dx * t, y - ay - dy * t
             d2 = ex * ex + ey * ey
-            if d2 < hw * hw and d2 < bd - 1e-6:                 # the nearest centreline point decides the height
-                bd = d2
-                best = ha + (hb - ha) * t
+            if d2 >= hw * hw:
+                continue
+            height = ha + (hb - ha) * t
+            if wy is not None and height > wy + 0.7:
+                continue
+            # A neighbouring deck's padding must not steal a lane. Where
+            # decks cross, stand on the highest reachable actual surface.
+            core = within and d2 <= width * width
+            if core != inside:
+                take = core
+            elif core and best is not None:
+                take = height > best
+            else:
+                take = d2 < bd - 1e-6
+            if take:
+                bd, best, inside = d2, height, core
         return best
 
     def apply_deck_heights(self, xs, zs, ground):
@@ -1299,7 +1315,7 @@ class World:
         """Surface that something whose feet are at absolute height `wy` stands on: deck if on / above it, else ground.
         plat=True (people and bikes): fire escapes, roofs and jump ramps count too.
         ground can reuse a terrain sample for the exact same point."""
-        d = self.deck_h(x, y) if self.dgrid else None
+        d = self.deck_h(x, y, wy) if self.dgrid else None
         g = self.ground_y(x, y) if ground is None else ground
         if d is not None and wy >= d - 0.7 and d > g:          # (a deck profile running on below the street at a bridge end is buried: the street wins)
             g = d

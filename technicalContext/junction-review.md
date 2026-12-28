@@ -2,6 +2,14 @@
 
 This is a partial visual review. The inventory includes service lanes, the map margin, road and pedestrian decks, ramps, cuttings and rail intersections. Keep every branch node. A crossing drawn in two windows is one location. Prefer the newest verified permanent alignment. Ignore work-zone tapers, closures, cones, equipment and proposed alignments.
 
+## World 104 • 28 December 2026
+
+The local [audit](../output/junction-review/world103.md) compares the assembled World 103 with a replay of the World 104 support generator and runtime against those same streets. The later check repeats the vehicle trials and the level probes. Ground paths, markings and OSM IDs stay unchanged. Local preliminary aerial notes extend through rank 462. Keep the 103 mesh as a baseline for the 104 traces. See the separate support views for changes to columns, caps and footings.
+
+`tools/build_world.py` combines the existing lane and landmark exclusions with `tools/roads3d.py:pier_exclusion`. Account for the plinth footprint at ground roads, paths and underpasses, including the sidewalk allowance. In `_piers`, keep neighbouring footings apart. When neither column fits, try the same station up to 6 m farther along the deck or back and leave the street clear if none fits. The same choice drives the mesh and collision posts. Check long spans separately, especially rank 22. Rail viaducts use their own generator.
+
+`src/world.py:deck_h` prefers real deck widths over padded edges and selects the highest reachable deck where footprints cross. `level` supplies the current height with 70 cm of upward tolerance. A route on the lower level should retain that height. `src/actors.py:Traffic._corner_target` delays sharp single-lane turns until the car is within 3 m of the receiving lane line or within 1 m of the end of its approach. Lost-car repositioning requires both positions to be off screen. Recheck ranks 394, 433, 660 and 1151 for wrong turns, jumps, timeouts and static contacts. Run `tools/test_bridge_interfaces.py`, `tools/test_road_network.py` and `tools/test_traffic_recovery.py` for these behaviours.
+
 ## World 103 • 28 December 2026
 
 World 103 invalidates prior baked worlds at startup so the graph, controls and collision changes reach players. The local comparison files use the working label 102 for the road replay before the warehouse graph correction.
