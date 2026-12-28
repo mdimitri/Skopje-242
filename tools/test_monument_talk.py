@@ -34,7 +34,19 @@ def run():
 
     advance(80)
     assert math.isclose(talk.stare_progress, .5)
-    advance(70)
+    away = camera((287, 2, 170), (287, 2, 190))
+    advance(20, away)
+    assert talk.target is None and math.isclose(talk.held, 3.5)
+    advance(10)
+    assert math.isclose(talk.stare_progress, .5)
+    advance(161, away)
+    assert talk.stare_progress == 0 and not talk.visits
+    talk.points["philip"] = (300, 2, 170)
+    advance(40)
+    advance(1, away)
+    advance(1, camera((287, 2, 170), talk.points["philip"]))
+    assert talk.target == "philip" and math.isclose(talk.held, .05)
+    advance(150)
     assert not talk.line and talk.duck < 1
     advance(1, None)
     assert talk.duck == 1 and talk.stare_progress == 0

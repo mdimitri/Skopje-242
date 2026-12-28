@@ -55,7 +55,7 @@ class Encounter:
         self.visits = {}
         self.family = None
         self.returned = False
-        self.target = self.sound = self.line = None
+        self.target = self.held_key = self.sound = self.line = None
         self.held = self.remaining = 0.
         self.queue = []
         self.duck = 1.
@@ -100,7 +100,7 @@ class Encounter:
 
     def reset(self, aud):
         self.release()
-        self.target = None
+        self.target = self.held_key = None
         self.queue.clear()
         self.held = 0.
         if self.duck < 1:
@@ -118,8 +118,12 @@ class Encounter:
             self.reset(aud)
             return
         key = aim(self.world, self.points, cam)
-        if key != self.target:
-            self.target, self.held = key, 0.
+        self.target = key
+        if key is None and 0 < self.held < STARE_SECONDS:
+            # Keep partial progress on the same statue while the camera drifts.
+            self.held = max(0., self.held - min(dt, .1) * .5)
+        elif key != self.held_key:
+            self.held_key, self.held = key, 0.
             self.queue.clear()
         if self.sound is not None:
             import pyray as rl

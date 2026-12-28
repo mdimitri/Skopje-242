@@ -222,7 +222,7 @@ The traffic worker builds the curb-height lookup index before reporting ready. T
 
 ### People, story, and interaction
 
-The on-foot chase camera uses `src/walk_crosshair.py` for the centre marker. Appearance & UI stores `walk_crosshair` (0 off, 1 dot by default, 2 ring, 3 cross, 4 corners). Yellow uses the current monument target and nearby interaction checks including `Sim.entry_target`. A clockwise ring around any enabled style reads `Encounter.stare_progress`. It fills during the eight-second stare, stays full if speech is queued, and clears on playback or loss of focus. Run `tools/test_walk_crosshair.py --render` for the hidden drawing test.
+The on-foot chase camera uses `src/walk_crosshair.py` for the centre marker. Appearance & UI stores `walk_crosshair` (0 off, 1 dot by default, 2 ring, 3 cross, 4 corners). Yellow uses the current monument target and nearby interaction checks including `Sim.entry_target`. A clockwise ring around any enabled style reads `Encounter.stare_progress`. It fills during the eight-second stare and drains at half speed when the camera drifts off the figure. Only the same figure can resume partial progress. Switching figures or leaving gaze mode resets it. A completed ring stays full while awaiting speech and clears on playback or looking away. Run `tools/test_walk_crosshair.py --render` for the hidden drawing test.
 
 `Wanted._add_heat` scales both immediate and delayed crime reports by 0.33 after the crime multiplier. Star thresholds, direct level changes and decay are unchanged. See `tools/test_wanted.py`.
 
