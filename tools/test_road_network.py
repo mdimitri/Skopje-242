@@ -21,7 +21,7 @@ from transit import Transit
 import vehicles
 from actors import Body, Car, Traffic, drive, fly, turn_radius_factor
 from crosswalks import CrossingMap, walk_path
-from driving import approach_lane, fastest_route, follow_speed, road_control_speed, turn_lanes
+from driving import approach_lane, fastest_route, follow_speed, movement_lanes, road_control_speed, turn_lanes
 from roadwidth import half_width, lane_offset, nominal_offset
 from sidewalk_audit import raster
 from world import World
@@ -148,6 +148,46 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertFalse(traffic._surface_room(car, 0, 0.41 * hw, 0, True))
         traffic.w._road_surface_height = lambda x, y: 6 if y <= 0 else 35
         self.assertFalse(traffic._surface_room(car, 0, -hw / 2, 0, True))
+        for end in (-1, 1):
+            traffic.w._road_surface_height = lambda x, y: 35 if x * end > 0 and y > 0 else 6
+            self.assertFalse(traffic._surface_room(car, 0, 0, 0, False))
+            self.assertFalse(traffic._surface_room(car, 0, 0, 0, True))
+
+    def test_junction_walkers_follow_the_raised_mesh_and_zebras(self):
+        world = object.__new__(World)
+        world.road_surface_tiles = True
+        world.surface = lambda x, y: 3
+        world.crossings = SimpleNamespace(core=lambda x, y: True)
+        world.on_zebra = lambda x, y: y == 1
+        world._road_surface_height = lambda x, y: x
+        for height in (7, 12, 20, 22):
+            self.assertTrue(world.pedestrian_ground(height, 0))
+            self.assertFalse(world._asphalt(height, 0))
+        self.assertTrue(world.pedestrian_ground(6, 1))
+        self.assertFalse(world.pedestrian_ground(6, 0))
+        self.assertFalse(world.pedestrian_ground(35, 1))
+        self.assertFalse(world.pedestrian_ground(0, 0))
+
+    def test_direct_turn_rules_use_the_via_node_and_allow_same_way_continuation(self):
+        edges = [dict(a=a, b=b, drive=True, ow=False, road=i)
+                 for i, (a, b) in enumerate([(0, 1), (1, 2), (1, 3), (2, 4)])]
+        rules = [(90, 101, 90, "no_u_turn", 1), (90, 101, 92, "no_left_turn", 2),
+                 (92, 101, 90, "only_right_turn", 3), (90, 102, 99, "only_straight_on", 4)]
+        road_controls.bind_turns(edges, [90, 90, 92, 93], {1: 101, 2: 102}, rules)
+        world = SimpleNamespace(edges=edges)
+        self.assertEqual(movement_lanes(world, (0, 1), (0, -1), math.pi), [])
+        self.assertEqual(movement_lanes(world, (0, 1), (2, 1), -1.5), [])
+        self.assertNotIn((1, 1), edges[0]["forbidden"][1])
+        self.assertEqual(edges[2]["forbidden"][-1], {(2, 1)})
+        self.assertNotIn(1, edges[1]["forbidden"])
+
+    def test_final_float_storage_keeps_opposite_faces_but_not_collapsed_slivers(self):
+        a, b, c = (5000, 0, 0), (5001, 0, 0), (5001, 0, 1)
+        p = np.array([a, b, c, b, c, a, a, c, b, a, (5000.00001, 0, 0), c], np.float32)
+        col = np.arange(48, dtype=np.uint8).reshape(-1, 4)
+        faces, colors = roads3d._stored_faces(p, col)
+        np.testing.assert_array_equal(faces, [a, b, c, a, c, b])
+        np.testing.assert_array_equal(colors, col[[0, 1, 2, 6, 7, 8]])
 
     def test_short_asphalt_edge_follows_a_quay_ridge(self):
         class Ridge:
@@ -450,6 +490,20 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertFalse(world.kerb(5, 5))
         self.assertEqual(world._road_surface_height(1, 1), 20)
         self.assertTrue(world.kerb(1, 1))
+
+    def test_collision_grid_samples_mesh_centres_without_expanding_kerbs(self):
+        from PIL import Image
+        from shapely.geometry import box
+        mesh = roads_candidate.TileMesh(box(-5, -5, 5, 5))
+        mesh.surface = Image.new("L", (20, 20))
+        mesh.surface_origin = (-5, -5)
+        mesh.poly(box(-5, -5, 5, 0), 0, (57, 61, 66))
+        mesh.poly(box(-5, 0, 5, .08), lambda x, y: y * .145 / .08, (154, 148, 136))
+        mesh.poly(box(-5, .08, 5, 2), .145, (181, 175, 161))
+        mesh.poly(box(-5, 2, 5, 3.5), lambda x, y: (3.5 - y) * .096, (181, 175, 161))
+        mesh.poly(box(-5, 3.6, 5, 3.65), .290, (203, 197, 181))
+        self.assertEqual(list(np.asarray(mesh.surface)[:, 10]),
+                         [6] * 10 + [20] * 4 + [18, 13, 8] + [0] * 3)
 
     def test_submetre_links_weld_without_merging_elevations(self):
         main = road((0, 1, 2, 3), ((0, 0), (10, 0), (10.7, 0), (20, 0)))

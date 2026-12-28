@@ -1,7 +1,9 @@
 """Apply the road candidate's signal hardware and controls across the city."""
+import json
 import math
 import zlib
 from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 from shapely import STRtree
@@ -14,6 +16,34 @@ from roadwidth import lane_bounds, lane_count
 from roadvault.mesh import Mesh
 from roadvault.road_candidate import PAINT, frame, stroke
 from roadvault.traffic_furniture import GANTRY_CLEARANCE, cantilever_tip, draw_device, draw_gantry
+
+
+def bind_turns(edges, road_ids, osm_nodes, rules=None):
+    """Resolve reviewed direct restrictions only where both ways still meet at the via node."""
+    if rules is None:
+        path = Path(__file__).with_name("roadvault") / "skopje_turns.json"
+        rules = json.loads(path.read_text(encoding="utf8"))["rules"]
+    incoming, outgoing = defaultdict(list), defaultdict(list)
+    for i, e in enumerate(edges):
+        if not e["drive"]:
+            continue
+        way = road_ids[e["road"]]
+        for d in ((1,) if e["ow"] else (1, -1)):
+            a, b = (e["a"], e["b"]) if d == 1 else (e["b"], e["a"])
+            incoming[osm_nodes.get(b), way].append((i, d))
+            outgoing[osm_nodes.get(a)].append((i, d))
+    for src, node, dst, kind, _ in rules:
+        exits = outgoing.get(node, ())
+        target = {move for move in exits if road_ids[edges[move[0]]["road"]] == dst}
+        if not target:
+            continue
+        for i, d in incoming.get((node, src), ()):
+            if src == dst and kind == "no_u_turn":
+                blocked = target.intersection({(i, -d)})
+            else:
+                blocked = set(exits) - target if kind.startswith("only_") else target
+            if blocked:
+                edges[i].setdefault("forbidden", {}).setdefault(d, set()).update(blocked)
 
 
 def nearby_stop(edges, inc, stops, ei, end, station):

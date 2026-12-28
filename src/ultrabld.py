@@ -659,8 +659,20 @@ def _apply_records(world, records, sources, shapes, on_points=None):
     world.flags = []
     world.ultra_shapes, world.ultra_lamps = [], set()
     pts = []
+    import istrail
+    station_parts = istrail.HALLS | {istrail.DECK} | istrail.APPROACHES
+    installed = {Path(sources[r[0]]).stem: Path(sources[r[0]]) for r in records if r[0] in sources}
+    complete = station_parts <= installed.keys()
+    stops = installed.keys() & istrail.STOPS.keys()
+    if complete:
+        stops.add(istrail.DECK)
+    if stops:
+        istrail.install(world, stops, installed, hide)
     n_done = 0
     for rec in records:
+        name = Path(sources[rec[0]]).stem if rec[0] in sources else None
+        if not complete and name in station_parts:
+            continue
         bin_, mats, lo_it, hi_it, h_it, ring_list, i, dx, dz, ck, ri, spans, *tail = rec
         meta = tail[0] if tail else None
         is_market = isinstance(meta, dict) and "rows" in meta
@@ -673,7 +685,10 @@ def _apply_records(world, records, sources, shapes, on_points=None):
         pts.append(((x0 + x1) * 0.5, (z0 + z1) * 0.5))
         key = (math.floor((x0 + x1) / 2 / S), math.floor((z0 + z1) / 2 / S))
         tz = world.th_v(ring[:, 0], ring[:, 1])
-        if is_free:
+        if name in istrail.HALLS:
+            base = 0.
+            world.rail_rings = getattr(world, "rail_rings", []) + [world.buildings[i]["ring"]]
+        elif is_free:
             emode = meta["elevationMode"]
             if emode == "absolute":
                 base = 0.0

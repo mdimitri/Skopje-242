@@ -145,6 +145,27 @@ class Trains:
                     return ahead - 5.0
         return None
 
+    def keep_clear(self, walker):
+        """Keep feet clear of the oriented carriage body on the same level."""
+        if walker.az is None:
+            return
+        for t in self.trains:
+            x, z, _, _ = t.line.at(t.s)
+            if math.hypot(walker.x-x, walker.y-z) > CARS*(CAR_L+GAP)+4:
+                continue
+            for k in range(CARS):
+                x, z, y, h = t.line.at(t.s-t.d*(k*(CAR_L+GAP)+CAR_L/2))
+                if not y-1.6 < walker.az < y+3.45:
+                    continue
+                c, s = math.cos(h), math.sin(h)
+                dx, dz = walker.x-x, walker.y-z
+                u, v = c*dx+s*dz, c*dz-s*dx
+                if abs(u) < CAR_L/2+.38 and abs(v) < 1.88:
+                    # Push sideways so a moving train cannot trap somebody between two cars.
+                    move = math.copysign(1.88, v)-v
+                    walker.x -= s*move
+                    walker.y += c*move
+
     def draw(self, rect, ground_y):
         x0, z0, x1, z1 = rect
         for t in self.trains:
@@ -156,12 +177,24 @@ class Trains:
                 rl.rl_push_matrix()
                 rl.rl_translatef(x, y, z)
                 rl.rl_rotatef(-math.degrees(h), 0.0, 1.0, 0.0)
+                rise = t.line.at(s+7.)[2] - t.line.at(s-7.)[2]
+                rl.rl_rotatef(math.degrees(math.atan2(rise, 14.)), 0., 0., 1.)
+                for axle in (-6., 6.):
+                    for side in (-.72, .72):
+                        rl.draw_cylinder_ex(rl.Vector3(axle, .38, side-.09), rl.Vector3(axle, .38, side+.09), .38, .38, 12, ROOF)
                 rl.draw_cube(rl.Vector3(0, 0.6, 0), CAR_L, 0.5, 2.9, ROOF)              # underframe
                 if t.kind == "passenger":
                     rl.draw_cube(rl.Vector3(0, 2.1, 0), CAR_L, 2.5, 3.0, BODY)
                     rl.draw_cube(rl.Vector3(0, 2.4, 0), CAR_L - 1.0, 0.9, 3.04, GLASS)  # window band
                     rl.draw_cube(rl.Vector3(0, 3.5, 0), CAR_L - 0.4, 0.3, 2.8, ROOF)
                     rl.draw_cube(rl.Vector3(0, 1.55, 0), CAR_L + 0.02, 0.45, 3.04, STRIPE)
+                    for xx in range(-7, 8, 2):
+                        rl.draw_cube(rl.Vector3(xx, 2.4, 0), .13, .94, 3.065, BODY)
+                    for xx in (-8.35, 8.35):
+                        rl.draw_cube(rl.Vector3(xx, 1.94, 0), 1.46, 2.17, 3.075, STRIPE)
+                        rl.draw_cube(rl.Vector3(xx, 2.36, 0), 1.12, .84, 3.09, GLASS)
+                        rl.draw_cube(rl.Vector3(xx, 1.94, 0), .065, 2.17, 3.1, ROOF)
+                        rl.draw_cube(rl.Vector3(xx, .86, 0), 1.5, .08, 3.18, ROOF)
                     for e in ((t.d,) if k == 0 else ()) + ((-t.d,) if k == CARS - 1 else ()):
                         rl.draw_cube(rl.Vector3(e * (CAR_L / 2 + 0.05), 2.0, 0), 0.2, 2.6, 2.9, GLASS)
                 elif t.kind == "cargo":

@@ -405,6 +405,10 @@ class World:
         self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),
                                                  (World._platforms, World._add_deck, World._deck_tops, World.th_v, World._load_quays,
                                                   firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights, self.ultra_decks, [a.get("bank") for a in squares]))
+        if getattr(self, "rail_walks", None):
+            # Replace both the original and the fitted hall roofs. Neither can span a stairwell.
+            import istrail
+            istrail.walkways(self)
         assetshape.install(self)
         if not lean:
             self._build_collision(lambda f, note="": P(0.7 + 0.1 * f, note))
@@ -448,6 +452,10 @@ class World:
         return self.crossings.zebra(x, y)
 
     def _asphalt(self, x, y):
+        if getattr(self, "road_surface_tiles", None):
+            height = self._road_surface_height(x, y)
+            if height and self.surface(x, y) not in (1, 2):
+                return height == 6 and not self.on_zebra(x, y)
         return self.surface(x, y) == 3 and not self.kerb(x, y) and not self.on_zebra(x, y)
 
     MEDIAN_M = 14.0
@@ -541,7 +549,13 @@ class World:
                     return hit
         else:
             key = None
-        if self.crossings.core(x, y):
+        # A junction's coarse exclusion circle also covers parts of the
+        # corner pavements and refuge islands. Follow the baked surface
+        # there, retaining the level-aware fallback for bridges and water.
+        height = self._road_surface_height(x, y) if getattr(self, "road_surface_tiles", None) else None
+        if height and (6 <= height <= 22 or height == 35) and self.surface(x, y) not in (1, 2):
+            res = 6 < height <= 22 or (height == 6 and self.on_zebra(x, y))
+        elif self.crossings.core(x, y):
             res = False
         else:
             surface = self.surface(x, y)

@@ -3342,17 +3342,24 @@ class Traffic:
                 continue
             for d in ((1,) if e["ow"] else (1, -1)):
                 dest = e["b" if d == 1 else "a"]
-                rev_in.setdefault(dest, []).append((ei, d))
-                exits = sum(1 for o in world.out.get(dest, ()) if o[0] != ei)
+                exits = 0
+                for o in world.out.get(dest, ()):
+                    if o[0] == ei:
+                        continue
+                    if d in e.get("forbidden", {}):
+                        angle = turn_angle(world.edges, (ei, d), o)
+                        if abs(angle) > self.UTURN or movement_lanes(world, (ei, d), o, angle) == []:
+                            continue
+                    rev_in.setdefault(o, []).append((ei, d))
+                    exits += 1
                 out_n[(ei, d)] = exits
                 if not exits:
                     dead.add((ei, d))
                     q.append((ei, d))
         while q:
             ei, d = q.pop()
-            src = world.edges[ei]["a" if d == 1 else "b"]
-            for pe, pd in rev_in.get(src, ()):
-                if pe != ei and (pe, pd) not in dead:
+            for pe, pd in rev_in.get((ei, d), ()):
+                if (pe, pd) not in dead:
                     out_n[(pe, pd)] -= 1
                     if out_n[(pe, pd)] <= 0:
                         dead.add((pe, pd))
@@ -3596,7 +3603,7 @@ class Traffic:
                            if abs(math.remainder(self._head(w.edges[o[0]], o[1], False) - heading, math.tau)) <= self.UTURN]
         good = [o for o, angle in allowed if o[0] != ei and movement_lanes(w, (ei, d), o, angle) != []]
         if not good and not forbid_uturn:
-            good = [o for o in opts if o[0] == ei]
+            good = [o for o in opts if o[0] == ei and movement_lanes(w, (ei, d), o, math.pi) != []]
         if not good:
             return None
         onward = [o for o in good if o not in self.dead_moves]
@@ -4167,15 +4174,20 @@ class Traffic:
         if centre is None:  # no tile here
             return True
         half = vehicles.HALF_W[c.kind]
-        dx, dy = -math.sin(h) * half, math.cos(h) * half
-        if not avoiding:
-            return centre == 6 and surface(x + dx, y + dy) == 6 and surface(x - dx, y - dy) == 6
-        if centre not in (6, 20, 22):
-            return False
-        for sign in (-1, 1):
-            if surface(x + sign * dx, y + sign * dy) not in (6, 20, 22):
+        co, si = math.cos(h), math.sin(h)
+        dx, dy = -si * half, co * half
+        length = vehicles.HALF_L[c.kind]
+        for offset in (0, length, -length):
+            px, py = x + offset * co, y + offset * si
+            mid = centre if offset == 0 else surface(px, py)
+            left, right = surface(px + dx, py + dy), surface(px - dx, py - dy)
+            if mid == left == right == 6:
+                continue
+            if not avoiding or any(v not in (6, 20, 22) for v in (mid, left, right)):
                 return False
-        return centre == 6 or any(surface(x + f * dx, y + f * dy) == 6 for f in (-0.4, 0.4))
+            if mid != 6 and not any(surface(px + f * dx, py + f * dy) == 6 for f in (-0.4, 0.4)):
+                return False
+        return True
 
     def _road_clear(self, c, x, y, h):
         surface = getattr(self.w, "surface", None)
@@ -6984,7 +6996,7 @@ class Sim:
             if t.v < 0.1 and t.wait > 0 and t.last_stop is not None:
                 for k in range(trains.CARS):
                     x, y, z, h = t.line.at(t.s - t.d * (k * (trains.CAR_L + trains.GAP) + trains.CAR_L / 2))
-                    if math.hypot(wk.x - x, wk.y - y) < 14.0:
+                    if math.hypot(wk.x - x, wk.y - y) < 14.0 and wk.az is not None and abs(wk.az - z) < 2.0:
                         return t, x, y, z, h
 
     def entry_target(self):
@@ -7033,8 +7045,9 @@ class Sim:
                     st = min(getattr(self.w, "stations", ()) or (), key=lambda q: (q[1] - px) ** 2 + (q[2] - py) ** 2, default=None)
                     if st is not None and math.hypot(st[1] - px, st[2] - py) < 40.0:
                         ex, ey = st[1] - math.sin(st[3]) * 8.0, st[2] + math.cos(st[3]) * 8.0
+                        ex, ey, height = getattr(self.w, "rail_stops", {}).get(st[0], (ex, ey, self.w.ground_y(ex, ey)))
                         self.walker.x, self.walker.y = ex, ey
-                        self.walker.az, self.walker.z = self.w.ground_y(ex, ey), 0.0
+                        self.walker.az, self.walker.z = height, 0.0
                         self.walker.vx = self.walker.vy = self.walker.vz = 0.0
                         self.walker.land_v = 0.0
                         self.walker.lx, self.walker.ly = ex, ey
@@ -7832,6 +7845,8 @@ class Sim:
             self._traffic_crashes()
         self.trains.update(dt)
         tr = self.train_ride
+        if tr is None and self.mode == "foot" and self.walker is not None and getattr(w, "rail_stops", None):
+            self.trains.keep_clear(self.walker)
         if tr is not None and self.mode == "foot" and self.walker is not None:
             if tr.ended:                                           # the train left the map: back to the nearest station
                 tr.ended = False
@@ -7839,7 +7854,10 @@ class Sim:
                 st = min(getattr(w, "stations", ()) or (), key=lambda q: math.hypot(q[1] - ex, q[2] - ey), default=None)
                 self.train_ride = None
                 if st is not None:
-                    self.walker.x, self.walker.y, self.walker.vx, self.walker.vy = st[1], st[2], 0.0, 0.0
+                    wk = self.walker
+                    wk.x, wk.y, wk.az = getattr(w, "rail_stops", {}).get(st[0], (st[1], st[2], w.ground_y(*st[1:3])))
+                    wk.lx, wk.ly = wk.x, wk.y
+                    wk.vx = wk.vy = wk.vz = wk.z = 0.0
                     self.ev("alight", train=True)
             else:
                 wk_ = self.walker

@@ -47,6 +47,9 @@ MAPPED_CROSSINGS_ONLY = {
     # Franjo Kluz. Crossings surround the fountain islands, not the
     # short approach between the two forks to their south.
     1302557408, 179806612, 174467371, 16671107, 174467381, 671864741,
+    # Ilinden west of Manapo, Slovenija east of the industrial access
+    # and Aleksandar Makedonski east of 16 Makedonska Brigada.
+    670819549, 464926628, 895894833, 1051028772, 670032407, 190238168,
 }
 
 
@@ -482,6 +485,12 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
         190304153, 190304154, 671386086, 670277947, 316864137, 670277946, 371244487,
         229723339, 223260246, 229723319, 229723322, 201081690, 229974152, 465650149,
         182821491, 1570422423,
+        545121302, 545121304, 669165200, 670819549, 215568019, 428453457,
+        464926628, 545121303, 670819550, 464926626,
+        670568524, 670568525, 670584797, 671351588, 895894833, 172165395,
+        174459591, 1051028772, 1051028773, 256947994, 16661485, 671690288,
+        670564790, 375365719, 411008021, 172009779, 189980798, 1051019533,
+        173057377, 229723336, 670032407, 670032408, 190238168,
     }]
     for edge, tags in tags_by_edge.items():
         if tags["highway"] in {"primary_link", "secondary_link", "tertiary_link"} and by_id[edge].section["ow"]:

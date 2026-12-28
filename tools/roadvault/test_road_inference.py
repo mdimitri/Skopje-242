@@ -29,6 +29,24 @@ def restriction(osm_id, from_way, via, to_way, kind, via_type="node"):
 
 
 class OsmInferenceTests(unittest.TestCase):
+    def test_pavement_follows_swept_corner_and_rounds_a_free_end(self):
+        from road_candidate import pedestrian_geometry
+        self.infer([way(101, [1, 2], [(-35, 0), (35, 0)], lanes="2")])
+        road = footprint(self.edges[0])
+        y = road.bounds[3]
+        apron = road.union(box(-4, 0, 4, y + 1.5))
+        paths = [(LineString([(15, y + 1), (15, 11)]), 1.8, "footway"),
+                 (LineString([(15, 11), (20, 15)]), 1.8, "footway"),
+                 (LineString([(30, 25), (30, 35)]), 1.8, "footway")]
+        walk, _, _, _, links, *_ = pedestrian_geometry(
+            {101: self.edges[0]}, self.layout, paths, apron, self.bounds, Polygon(), [], Polygon())
+        self.assertTrue(walk.covers(Point(0, y + 3.2)))
+        self.assertLess(walk.intersection(apron).area, 1e-6)
+        self.assertTrue(walk.covers(Point(36.4, y + 1)))
+        self.assertFalse(walk.covers(Point(36.4, y + 2.3)))
+        self.assertTrue(links.covers(Point(19, 14)))
+        self.assertFalse(links.covers(Point(30, 30)))
+
     def test_asphalt_faces_up_and_preserves_a_hole_across_a_tile_seam(self):
         from roads_candidate import TileMesh
         from roads_designer import _split

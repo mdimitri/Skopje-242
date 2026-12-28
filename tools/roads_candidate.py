@@ -5,7 +5,7 @@ import zlib
 from collections import Counter
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from shapely import STRtree
 from shapely.affinity import translate
@@ -160,34 +160,44 @@ class TileMesh(Mesh):
         self.bounds = bounds
 
     def poly(self, shape, y, col, lit=True, surface=True):
+        start = len(self.P)
         for part in polys(shape):
-            clipped = part.intersection(self.bounds)
-            super().poly(clipped, y, col, lit, surface=surface)
-            if surface and hasattr(self, "surface") and (callable(y) or y in (0, 0.125, 0.145, 0.155, 0.290)):
-                height = None if callable(y) else round((y + 0.06) * 100)
-                ox, oy = self.surface_origin
-                def pixels(ring):
-                    return [(int((x - ox) * 2), int((z - oy) * 2)) for x, z in ring.coords]
-                for polygon in polys(clipped):
-                    outer = pixels(polygon.exterior)
-                    x0, y0 = map(min, zip(*outer))
-                    x1, y1 = map(max, zip(*outer))
-                    mask = Image.new("1", (x1 - x0 + 1, y1 - y0 + 1))
-                    draw = ImageDraw.Draw(mask)
-                    draw.polygon([(x - x0, z - y0) for x, z in outer], fill=1)
-                    for hole in polygon.interiors:
-                        draw.polygon([(x - x0, z - y0) for x, z in pixels(hole)], fill=0)
-                    # Curb ramps use a height function. Sample only covered pixels,
-                    # so AI and wheel contacts see the same incline as the mesh.
-                    fill = height
-                    if callable(y):
-                        rows, cols = np.nonzero(np.asarray(mask))
-                        values = np.zeros((mask.height, mask.width), dtype=np.uint8)
-                        values[rows, cols] = np.clip(
-                            np.rint(6 + 100 * y(ox + (cols+x0+.5)/2, oy + (rows+y0+.5)/2)), 0, 255
-                        )
-                        fill = Image.fromarray(values)
-                    self.surface.paste(fill, (x0, y0, x1 + 1, y1 + 1), mask)
+            super().poly(part.intersection(self.bounds), y, col, lit, surface=surface)
+        if (surface and len(self.P) > start and hasattr(self, "surface")
+                and (callable(y) or y in (0, 0.01, 0.125, 0.145, 0.155, 0.290))):
+            self._sample_faces(np.asarray(self.P[start:]).reshape(-1, 3, 3))
+
+    def _sample_faces(self, faces):
+        """Scan the rendered triangles at half-metre cell centres, including the actual ramp slopes."""
+        def spans(low, high):
+            first = np.ceil(low).astype(int)
+            counts = np.maximum(0, np.ceil(high).astype(int) - first)
+            index = np.repeat(np.arange(len(first)), counts)
+            return index, np.arange(len(index)) + (first + counts - counts.cumsum())[index]
+
+        # Work in pixel coordinates. Half-open spans assign a shared edge to
+        # only one face, even when it passes exactly through a sample centre.
+        faces[:, :, ::2] = (faces[:, :, ::2] - self.surface_origin) * 2 - 0.5
+        a, b, c = np.take_along_axis(faces, faces[:, :, 2].argsort()[:, :, None], axis=1).transpose(1, 0, 2)
+        tri, row = spans(a[:, 2], c[:, 2])
+        if not len(row):
+            return
+
+        def intersect(p, q):
+            t = (row - p[:, 2]) / (q[:, 2] - p[:, 2])
+            return p[:, :2] + t[:, None] * (q[:, :2] - p[:, :2])
+
+        left = intersect(a[tri], c[tri])
+        upper = (row < b[tri, 2])[:, None]
+        right = intersect(np.where(upper, a[tri], b[tri]), np.where(upper, b[tri], c[tri]))
+        i, col = spans(np.minimum(left[:, 0], right[:, 0]), np.maximum(left[:, 0], right[:, 0]))
+        if not len(col):
+            return
+        t = (col - left[i, 0]) / (right[i, 0] - left[i, 0])
+        height = left[i, 1] + t * (right[i, 1] - left[i, 1])
+        values = np.asarray(self.surface).copy()
+        values[row[i], col] = np.rint(6 + height * 100).astype(np.uint8)
+        self.surface = Image.fromarray(values)
 
     def wall_ring(self, coords, y0, y1, col):
         cut = LineString(coords).intersection(self.bounds)

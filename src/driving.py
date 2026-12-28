@@ -172,6 +172,8 @@ def right_slip(world, incoming, outgoing, angle):
 def movement_lanes(world, incoming, outgoing, angle):
     """Legal lane indices for a graph movement, including the slip-road bypass rule."""
     edge, direction = world.edges[incoming[0]], incoming[1]
+    if "forbidden" in edge and outgoing in edge["forbidden"].get(direction, ()):
+        return []
     next_edge = world.edges[outgoing[0]]
     slip = right_slip(world, incoming, outgoing, angle)
     if abs(angle) > 2.2:

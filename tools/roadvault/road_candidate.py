@@ -563,6 +563,13 @@ def pedestrian_geometry(edges, layout, walks, asphalt, bounds, refuges, sidewalk
     sidewalk_outline = asphalt.buffer(2.4, quad_segs=ARC).difference(asphalt)
     for patch in sidewalk_patches:
         sidewalk = sidewalk.difference(patch).union(sidewalk_outline.intersection(patch)).intersection(bounds)
+    if layout.get("source") == "osm-topology" and not sidewalk.is_empty:
+        # A turning envelope can consume most of a nominal sidewalk. Follow
+        # its finished kerb around the corner, keeping the 2.4 m walk width.
+        # Close short seams and round exposed ends before cutting the ramps.
+        reach = sidewalk.buffer(1.6, quad_segs=ARC)
+        sidewalk = sidewalk_outline.intersection(reach).intersection(bounds)
+        sidewalk = sidewalk.buffer(-0.38, quad_segs=ARC).buffer(0.38, quad_segs=ARC).difference(asphalt)
     if not divider.is_empty:
         sidewalk = sidewalk.difference(divider)
     sidewalk = polygonal(sidewalk)
@@ -648,10 +655,13 @@ def pedestrian_geometry(edges, layout, walks, asphalt, bounds, refuges, sidewalk
         clipped = stroke(line, width).intersection(bounds).difference(asphalt)
         if not divider.is_empty:
             clipped = clipped.difference(divider)
-        usable = unary_union(polys(clipped)).difference(curb)
-        paths.extend(part for part in polys(usable) if part.intersection(sidewalk).area > 0.12)
+        paths.extend(polys(clipped))
     walking_links = polygonal(landings.union(cut_throughs))
-    footpaths = unary_union(paths).difference(sidewalk_base).difference(walking_links)
+    # OSM often splits a footpath at a gate or branch. Test attachment of
+    # the connected path after clipping roads, not of each way in isolation.
+    usable = unary_union(paths).difference(curb)
+    attached = [part for part in polys(usable) if part.intersection(sidewalk_base).area > 0.12]
+    footpaths = unary_union(attached).difference(sidewalk_base).difference(walking_links)
     return (sidewalk_base.difference(walking_links), curb, landings, cut_throughs,
             footpaths, unary_union(crossing_areas), zebras)
 
@@ -676,10 +686,6 @@ def _slanted_prism(mesh, shape, asphalt, y0, y1, top, side, slant=0.08, cap=0.0,
                 lambda x, y, _a=asphalt, _y1=y1, _s=slant: _y1 * np.minimum(1.0, shapely.distance(_a, shapely.points(x, y)) / _s),
                 side,
             )
-            for p in polys(merged(band)):
-                mesh.wall_ring(p.exterior.coords, y0, 0.0, side)
-                for r in p.interiors:
-                    mesh.wall_ring(r.coords, y0, 0.0, side)
             if cap > 0 and cap_col is not None and not rest.is_empty:
                 cap_strip = polygonal(rest.intersection(asphalt.buffer(slant + cap, quad_segs=ARC)))
                 if not cap_strip.is_empty:
@@ -1039,7 +1045,9 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
         )
     mesh.poly(landings, lambda x, y: 0.145 * np.minimum(1, shapely.distance(asphalt, shapely.points(x, y)) / 1.35),
               (181, 175, 161))
-    mesh.poly(cut_throughs, 0, (181, 175, 161))
+    # A flush pedestrian link through a median has a small lip above
+    # the carriageway. Keep it distinct from the 6 cm drivable surface.
+    mesh.poly(cut_throughs, 0.01, (181, 175, 161))
     paint = unary_union(marks).difference(crossings.buffer(0.25, quad_segs=ARC))
     mesh.poly(paint.union(unary_union(zebras)).intersection(asphalt.buffer(-0.08, quad_segs=ARC)), 0.011, PAINT, lit=False)
     if not preview:

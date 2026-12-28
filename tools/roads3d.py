@@ -255,7 +255,27 @@ def _flush_job(job):
             pos[:, 1] += T.h(pos[:, 0], pos[:, 2])
     else:
         pos[:, 1] += np.array([deck.at(x, z)[0] for x, z in zip(pos[:, 0], pos[:, 2])], np.float32)
+    pos, c = _stored_faces(pos, c)
     return pos, c, _CLIPPED - before
+
+
+def _stored_faces(pos, col):
+    """Refinement and adding terrain in float32 can collapse previously distinct vertices."""
+    if not len(pos):
+        return pos, col
+    t = pos.reshape(-1, 3, 3)
+    a, b, c = t.astype(np.float64).transpose(1, 0, 2)
+    keep = np.cross(b - a, c - a).any(axis=1)
+    # Rotate to the least vertex without reversing the winding. A thin
+    # parapet can legitimately have the same triangle facing both ways.
+    first = np.lexsort((t[:, :, 2], t[:, :, 1], t[:, :, 0]))[:, 0]
+    canonical = t[np.arange(len(t))[:, None], (first[:, None] + np.arange(3)) % 3]
+    rows = canonical.reshape(-1, 9).view(np.dtype((np.void, 9 * pos.itemsize))).ravel()
+    _, unique = np.unique(rows, return_index=True)
+    if len(unique) == len(t) and keep.all():
+        return pos, col
+    idx = np.sort(unique[keep[unique]])
+    return t[idx].reshape(-1, 3), col.reshape(-1, 3, 4)[idx].reshape(-1, 4)
 
 
 def _neighbours(key):
