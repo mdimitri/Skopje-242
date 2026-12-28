@@ -22,6 +22,7 @@ from square_kit import MeshBuilder, write_ultra_asset  # noqa: E402
 import paving  # noqa: E402  (src, on the path since square_kit)
 import centar_museum  # noqa: E402
 import centar_buildings  # noqa: E402
+import centar_church  # noqa: E402
 import centar_gtc  # noqa: E402
 import centar_porta  # noqa: E402
 
@@ -102,7 +103,7 @@ def outlines():
     # the terrace round the theatre and the Museum of the Struggle, down to the promenade
     pair = sh.union_all([sh.Polygon(centar_buildings.ring(k)) for k in (176159881, 172180530)])
     terrace = pair.convex_hull.buffer(8, join_style="mitre") - street - pits - pair.buffer(-.4) - river.buffer(.2)
-    top = sh.union_all([p for p in polygons(top | arcade - pits | terrace) if p.area > 25])
+    top = sh.union_all([p for p in polygons(top | arcade - pits | terrace | centar_church.yard(W)) if p.area > 25])
     # the square by the Stone Bridge steps down to the river along its whole width; the other flights are part of the wall (centar_quay.py)
     stairs = (bank & plaza & sh.box(320, 20, 430, 125)) - off
     stairs = sh.union_all([p for p in polygons(stairs.buffer(-.4).buffer(.4)) if p.area > 6])
@@ -242,7 +243,7 @@ def build():
     S, made = W.chunk, []
     quay = cells([1, 2, 3, 4, 5]).buffer(2)
     for kx in range(math.floor(200 / S), math.floor(760 / S) + 1):
-        for kz in range(math.floor(-130 / S), math.floor(395 / S) + 1):
+        for kz in range(math.floor(-130 / S), math.floor(470 / S) + 1):
             box = sh.box(kx * S, kz * S, kx * S + S, kz * S + S)
             cx, cz = kx * S + S / 2, kz * S + S / 2
             m, pave = MeshBuilder(), []
