@@ -2569,9 +2569,10 @@ def main():
     import mowing
     sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
     sim.ajvar = None
+    local_request = local_offer = None
     if sim.mowing:
         from sandboxes.activities.ajvar import city as ajvar_city
-        from sandboxes.runtime import manager as sandbox_manager
+        from sandboxes.runtime import manager as sandbox_manager, sites as activity_sites
         sim.sandbox_data = getattr(sim, "sandbox_data", {})
         sim.ajvar = ajvar_city.Courtyards(ajvar_city.sites(world))
         hud.sites.extend(("ajvar", x, z, "Сезона на ајвар (8–20 ч.)", None, 0.) for x, z in sim.ajvar.locations)
@@ -2609,20 +2610,23 @@ def main():
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
-        if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request):
+        if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request) or local_request:
             monuments.reset(aud)
-        if sim.ajvar and sim.ajvar.request:
-            site, sim.ajvar.request = sim.ajvar.request, None
+        if sim.ajvar and (sim.ajvar.request or local_request):
+            activity, site = local_request or ("ajvar", sim.ajvar.request)
+            local_request = sim.ajvar.request = None
             if not (sim.missions.active or sim.missions.modal or sim.mowing.active or sim.stations.manual):
                 aud.set_duck(.1)
                 try:
                     seed = sim.clock.day*101 + sim.sandbox_data.get("made", 0) + 1
-                    if not sandbox_manager.run("ajvar", sim, site, seed=seed, aud=aud,
+                    if activity != "ajvar":
+                        seed += int(sim.clock.hour*60)
+                    if not sandbox_manager.run(activity, sim, site, seed=seed, aud=aud,
                                                volume=0 if aud.muted else aud.master*aud.bus["sfx"]):
                         break
                 except Exception:
-                    log("[ajvar] " + traceback.format_exc())
-                    hud.set_banner("Ајварот не можеше да се вчита.", 4.)
+                    log("[" + activity + "] " + traceback.format_exc())
+                    hud.set_banner("Мини-играта не можеше да се вчита.", 4.)
                 finally:
                     aud.set_duck(1.)
                     car_radio.apply_duck()
@@ -3232,12 +3236,18 @@ def main():
         elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
             hud.set_banner(TXT("main.0042"), 4)
         if sim.mowing:
-            available = (not show_map and not busy_ and not insp.active and not selfie.active and not indoor_
-                         and not sim.missions.active and not encounter_menu and not a.test and sim.walker
-                         and not getattr(sim.walker, "hidden", False) and sim.walker.health > 0 and not sim.riding and not sim.train_ride)
+            outside = (not show_map and not busy_ and not insp.active and not selfie.active and not indoor_
+                       and not sim.missions.active and not encounter_menu and not a.test and not sim.riding and not sim.train_ride)
+            available = (outside and sim.walker and not getattr(sim.walker, "hidden", False) and sim.walker.health > 0)
             sim.mowing.update(sim, dt, aud, say, available)
-            sim.ajvar.update(sim, dt, available and not (wheel_frame or sim.mowing.active or want_menu
-                             or sim.missions.modal or getattr(sim, "jack", None) or (sim.compounds and sim.compounds.bust)), say)
+            free = not (wheel_frame or sim.mowing.active or want_menu or sim.missions.modal
+                        or getattr(sim, "jack", None) or (sim.compounds and sim.compounds.bust))
+            sim.ajvar.update(sim, dt, available and free, say)
+            local_offer = None
+            if outside and free and (available or sim.mode == "car") and not sim.ajvar.offer and not sim.stations.manual:
+                local_offer = activity_sites.offer(sim, wx.rain)
+                if local_offer and rl.is_key_pressed(rl.KEY_U):
+                    local_request = local_offer
         guard.run("mall", gtc.update, sim)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
@@ -3648,6 +3658,8 @@ def main():
             if sim.mowing:
                 sim.mowing.prompt(sw, sh)
                 sim.ajvar.prompt(world, cam, sw, sh)
+                if local_offer:
+                    activity_sites.prompt(local_offer[0], sw, sh)
             guard.run("gate pins", draw_gate_markers, sim, cam, sw, sh, poi_mod.REACH)
             guard.run("mall_doors", gtc.markers, sim, cam, sw, sh)
             if lod and ppm > 4.0 and flags["labels"] and not sf_on:

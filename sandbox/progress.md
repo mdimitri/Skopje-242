@@ -45,6 +45,7 @@ Current status means evidence recorded here, not a claim that no related game co
 | Key | Owner or chat | Start revision | Scope and dependencies | Next check or blocker |
 |---|---|---|---|---|
 | A02 | Codex | 03706e8e | F01–F07 and A01a–d | Review at normal speed with a new player. Tune difficulty, check audio and profile a longer run. |
+| V06 / R20 | Codex | 8b3802eb | Workshop and float fishing, title host, solo sites, guide and saves | Human playthrough for pacing, material and reach review. |
 
 ## Activity register
 
@@ -57,7 +58,7 @@ Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a 
 | 01 | Making ajvar — Ајвар сезона | Integration | Turn one pepper and compare both sides at equal heat | [A01](#a01-test-record) |
 | 24 | Graffiti sandbox | Idea | Save two pieces, reload and remove just one | — |
 | 19 | Magnet fishing in the Vardar | Idea | Distinguish a snag from a catch and free the line | — |
-| 06 | Вулканизер | Idea | Remove wobble with weights on both rim faces | — |
+| 06 | Вулканизер | QC | Remove wobble with weights on both rim faces | V06 |
 | 18 | Голубар | Idea | Fly a recognisable bird back to its own loft | — |
 | 29 | Свадба simulator | Idea | Recover a missed step without breaking the moving chain | — |
 
@@ -71,7 +72,7 @@ Baseline on 2026-12-26. All 108 entries have a creative brief. **Idea** means a 
 | 28 | Скара во маало | Idea | Serve a hot table despite a flare-up | — |
 | 31 | Лубеница мајстор | Idea | Predict two melons by sound and compare the cut | — |
 | 81 | Кифлички на број | Idea | Fit another crescent without joining neighbouring rolls | — |
-| 20 | Proper fishing | Idea | Land a fish by giving line during a surge | — |
+| 20 | Риболов | QC | Land a fish by giving line during a surge | R20 |
 | 21 | Скопје низ објектив | Idea | Capture an HDR night shot and reopen the saved frame | — |
 | 26 | „Мајсторе, уште колку?“ | Idea | Locate a leak and pass the customer’s retest | — |
 | 27 | Дрва за зима | Idea | Reject a poor cut and bounce-test a loaded trailer | — |
@@ -274,6 +275,14 @@ QC via `tools/test_ajvar.py --render` covers early and successful basin drops, i
 - Thinned decorative benches by location and halved litter sites before collision registration. Transit and job seats stay intact. Courtyard source signatures invalidate the affected cached pages.
 - [Design standard](minigame-standard.md) and [illustrated edition](minigame-standard.docx) record the review decisions, worked example, acceptance tests, next-activity sheet and dialogue.
 - Recheck via tools/test_ajvar.py --render and tools/test_sessions.py. Inspect the first and last batches and shed clearance in city play. Roll back the site generator, coordinate map, rig frames and actor drawing together. Saved jars still load. Gifts for relocated sites remain attached to their old coordinates.
+
+### V06 and R20 • 2026-12-28 • Tyre work and float fishing
+
+- User priority brings normal fishing forward. Magnet fishing remains a separate brief. See [the two briefs](../sandboxes/designs/006_020.md). Start from Мини игрици or use `run.bat sandbox vulcanizer` and `run.bat sandbox fishing`.
+- Solo entry uses U in a supported stopped car near a service bay or on foot at a dry bank. Save records are `tyre_slips`, `fishing_best` and `fishing_log` on the existing shelf. One passing job clears at most one flat. The temporary shelf never pays into the city. Session tools are loaned. P exports a separate keepsake.
+- `tools/test_workshop_river.py --city --render --audio` covers rim vectors, tension at three frame rates, missed strikes, road retries, catches, records, GL and JPEG. The local world probe found 62 bays and 80 dry-bank samples. These are geometry checks, not 142 manual playthroughs. Ajvar, wash, sessions and equipment have separate regression suites.
+- The visual review replaced plain backdrops, a flat tyre wall and separate bead-shaped scales. Added material and water shaders, sixteen audio clips, gameplay particles, and updated the materials in 01 and Автоперална. See sections 15–17 of both standard editions. The new scenes use generated fixed views behind real-time models. The road test is a short steering simulation. Full city views, HDR display output, close contact, controls, sound balance and performance on other GPUs need review.
+- For rollback, revert the activity change together with its host registrations and city hooks. Existing save files can omit these three optional fields. Never remove the player's photographs or save to undo code.
 
 ## Recovery procedure
 

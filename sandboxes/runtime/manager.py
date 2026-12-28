@@ -8,7 +8,9 @@ import present
 
 # Public key, display name, entry module. Only runnable activities appear here.
 GAMES = {"ajvar": ("Сезона на ајвар", "sandboxes.activities.ajvar.scene"),
-         "carwash": ("Автоперална", "sandboxes.activities.carwash")}
+         "carwash": ("Автоперална", "sandboxes.activities.carwash"),
+         "vulcanizer": ("Вулканизер", "sandboxes.activities.vulcanizer"),
+         "fishing": ("Риболов", "sandboxes.activities.fishing")}
 INK = (35, 29, 26, 255)
 PAPER = (255, 239, 204, 255)
 GOLD = (246, 181, 73, 255)
@@ -67,6 +69,12 @@ def panel(ui, error, games, choice):
     if games[choice] == "carwash":
         lines = ("Без промени во зачуваната игра.", "Избери кола и боја.", "150 секунди бесплатно",
                  "A / D    Движење околу колата", "Десен клик    Пена     Лев клик    Вода", "Esc    Избери друга кола")
+    elif games[choice] == "vulcanizer":
+        lines = ("Пробен налог за Југо.", "Крени ја колата со дигалка.", "Најди ги дупките и избери гума.",
+                 "Намести го притисокот и балансирај.", "A / D    Пробно возење", "P    Слика по поправката")
+    elif games[choice] == "fishing":
+        lines = ("Избери место и мамка.", "Држи над водата и пушти.", "Чекај да повлече настрана.",
+                 "Лев клик    Крени ја трската", "Тркалце    Намотувај", "Десен клик    Попушти")
     else:
         lines = ("Без промени во зачуваната игра.", "Пробната остава е привремена.",
                  "F1 – F6    Пробај одделна фаза", "F7    Следна пробна серија",

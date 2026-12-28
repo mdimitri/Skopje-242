@@ -188,9 +188,15 @@ void main(){
     vec3 q=clamp(p*10.+vec3(36,1,15.5),vec3(.5,.5,0),vec3(71.5,31.5,30.99));
     vec4 coat=mix(sliceAt(q,floor(q.z)),sliceAt(q,ceil(q.z)),fract(q.z));
     vec3 n=normalize(cross(dFdx(p),dFdy(p)));
-    vec3 r=reflect(normalize(p-eye),n);
     vec2 st=vec2(p.x+p.z,p.y+.51*p.z);
     float grain=noise(floor(st*173.));
+    // Orange peel clearcoat, raised dry silt and isolated beads on rinsed panels.
+    vec2 cell=st*71.;
+    vec2 d=fract(cell)-.5+.32*(vec2(noise(floor(cell)),noise(floor(cell)+7.))-.5);
+    float bead=(1.-smoothstep(.05,.24,length(d)))*step(.69,noise(floor(cell)+12.))*coat.b;
+    vec3 micro=vec3(grain-.5,noise(floor(st*211.))-.5,noise(floor(st*87.))-.5);
+    n=normalize(n+micro*(.009+.21*coat.r+.09*coat.g)+vec3(d.x,d.y,d.x)*bead*2.7);
+    vec3 r=reflect(normalize(p-eye),n);
     float lane=floor(st.x*42.);
     float seed=noise(vec2(lane,3.8));
     float path=fract(st.x*42.+.09*sin(17.*p.y+lane))-.5;
@@ -228,7 +234,10 @@ void main(){
     base=mix(base,vec3(1.,.51,.06),mark*(.45+.17*sin(46.*(p.x+p.y+p.z)+time*3.)));
     float foam=smoothstep(.065,.48,coat.g*(1.+.38*run+.25*streak)+.10*(grain-.5));
     vec3 froth=vec3(.67,.75,.81)+.13*grain+.1*n.y-.19*bubbles(st*32.);
-    color=vec4(mix(base,froth,foam*(1.-.6*mark)),1.);
+    base+=bead*vec3(.39,.55,.63)*(.5+glint);
+    vec3 rgb=mix(base,froth,foam*(1.-.6*mark));
+    vec3 bright=max(vec3(0.),rgb-.78);
+    color=vec4(min(rgb,vec3(.78))+.22*bright/(.22+bright),1.);
 }"""
 
 FLOOR = COMMON + """
@@ -243,7 +252,11 @@ void main(){
     vec2 wet=surface.rg;
     base*=1.-.27*surface.b;
     float ripple=sin(pt.x*42.+sin(pt.y*13.)+time*5.)*.03;
-    vec3 r=reflect(normalize(p-eye),vec3(0,1,0));
+    float erosion=noise(floor(pt*28.))*grit;
+    float scale=.067*(1.-wet.x)+.021;
+    vec3 bump=normalize(vec3((grit-.5)*scale+ripple,1.,(erosion-.22)*scale));
+    base*=1.-.21*erosion-.16*seam;
+    vec3 r=reflect(normalize(p-eye),bump);
     float gleam=pow(abs(sin(6.*r.z+3.*r.x+ripple)),39.);
     base=mix(base,base*.57+vec3(.09,.17,.21)+gleam*.41,smoothstep(.01,.45,wet.x+.21*surface.b));
     base=mix(base,vec3(.72,.79,.84)+grit*.1-.22*bubbles(pt*28.),

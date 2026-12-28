@@ -607,3 +607,57 @@ A stationary screenshot hid two different defects. A vehicle looked clean even w
 **Transfer test.** In a mural game, clean half the wall and seal a single strip. Rotate a work light across the result. Check that the brush changes only the touched paint, that holding still earns nothing and that skipping the seal preserves the original reward.
 
 **Evidence.** The wash regression checks cover threshold timing, reward ownership, motion and local finish state. A visual pass with representative cars is separate from checking every model. The bicycle, band and mural examples are proposals.
+
+## 15   Вулканизер
+
+### A correction has a direction
+
+The driver brings in a particular car. Keep the paint and damage visible when the jack lifts it and when the driver tests it. Give the player a job card they can consult throughout the repair. The card stays still while tools move.
+
+**Make the hand do the work.** Pump the lever through its travel. Change sockets, then turn around each bolt. Let the pointer leave the small hit area once the tool is engaged. During reassembly show the next bolt in the cross pattern. A missed bolt is a reason to reposition the wrench.
+
+**Show the evidence at its source.** Immerse a section of tyre. The lowest bubble in a stream gives away the puncture. Rotate another section into the water and listen again. An intact section must stay quiet. A wrong diameter fails at fitting. A less obvious mismatch should be felt on the road.
+
+**Give the machine a memory.** Each rim face has a separate imbalance with a magnitude and angle. Read the result after a spin. A weight placed beside the heavy spot makes the wobble worse. Remove it, place it opposite, and spin again. Preserve the other face through every correction.
+
+### Reuse in another genre
+
+**Sound check at a gig.** Let a player hear feedback from one of two monitors. Point the microphone away and listen for the ringing to die out. Leave the other monitor unchanged. Give each side a meter that holds its last peak until the next sound check.
+
+**Concrete test.** Double the imbalance on the outer face, remove the weight and correct the inner face. Return to the outer face, finish, then deliberately drift outside the lane. Check for a retry without a payout. The passing run should clear one flat and add one slip even if the player stays for a photograph.
+
+## 16   Риболов
+
+### Teach the difference between movement and intent
+
+A float can dip because water moved. Let the player see this once before the real bite. Travel across the current is the stronger clue. The neighbour should occasionally make this distinction in their own words, then leave time for the player to listen.
+
+**Share one signal.** Line load bends the rod, changes the ring around the float and brings up the sound of the drag. Wind when the line relaxes. Pay line out briefly during a surge. Keep the pointer captured through a full turn of the handle and support a wheel as an alternative.
+
+**Replay the mistake.** An early strike needs a short explanation. A snapped line or an escaped fish needs a short trace of the load leading up to the loss. Let the player try again at the same spot. Keep bait, weather and time meaningful to the next cast.
+
+**Make release valuable.** Record the species, weight, bait, place and decision together. Keep the best catch separately from the recent list. A released catch deserves the same photograph and record as a kept one.
+
+### Reuse in another genre
+
+**Towing on a hill.** There is harmless bounce as the truck starts and a sustained sideways pull when the load slips. Use the same cable force for sound, visible stretch and controller feedback. Replay the last seconds before the load breaks free. Restart at the last secure stop.
+
+**Concrete test.** Strike on a false dip, then wait for lateral motion. Overwind and inspect the peak. Let the next line go slack. Finally land one with the sound off and release it. Verify the record after saving and reopening. Run the same sequence from the title and verify that the city record has stayed put.
+
+## 17   Photorealism in every activity
+
+### Inspect the surfaces at playing distance
+
+The requested baseline applies to new activities and revisions of older ones. A small preview concealed problems in the first fishing build. At normal size the fish looked covered in beads. Inspect scales as a continuous wet surface, the thin edges of fins and the places where the fingers support the weight. Inspect the tyre against the floor at full size too.
+
+**Light the place and the work together.** Establish a direction, sky fill and a believable source for every reflection. Use HDR lighting and control highlights before display. Check shadows at the feet, wrists and contact points. A fixed distant view can establish a location. Test parallax separately where the player can move.
+
+**Use materials with history.** Give glass, rubber, steel, wood and enamel their own texture scale, roughness and normal detail. Put corrosion at exposed edges, dirt in seams and clean paths under moving hands. Check the original paint when clean. Preserve label contrast. A single grain pass cannot explain every surface.
+
+**Link effects to events.** Spray leaves the impact point with momentum. Droplets follow gravity and leave local evidence. Listen for hiss, impacts and changing flow. Check the last few seconds after the tool stops. Residue should outlast spray where the surface stays wet.
+
+### Reuse and review
+
+**Ajvar and Автоперална.** Check the edge of a pot against a changing highlight. Inspect the glass and cloth near the label. Compare a dirty panel, water beads, foam, a polished strip and gutter reflections under the same lamp. Carry these checks into a street food stall by comparing hot oil on steel with absorbed oil on paper.
+
+**Evidence.** The workshop and river tests exercise mechanics and scene rendering. The first captures led to revised lighting, settings and fish geometry. Full photorealism, performance across GPUs, exact location matching and independent human playtests remain visual review items. The gig, towing and street food examples are proposals.

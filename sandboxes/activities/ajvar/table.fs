@@ -343,6 +343,20 @@ void main(){
         c*=.89+.085*speck+.05*noise(b*.09);
         shine=.47;
     }
+    // Local grain under varnish, crazed enamel, glass dimples. Keep labels and food clean.
+    if(m==1 || m==9 || m==24 || m==32 || m==10){
+        vec2 st=q.xz+q.yy*vec2(.73,.41);
+        float wood=(m==1 || m==9)?1.:0.;
+        float relief=noise(st*vec2(.25-.22*wood,.57))+.25*noise(st*1.1);
+        vec3 bump=vec3(dFdx(relief),dFdy(relief),0.);
+        n=normalize(n+bump*(m==10?.041:.24));
+        if(m==24 || m==32){
+            float lip=abs(n.y);
+            float wear=smoothstep(.87,1.08,relief)*smoothstep(.21,.89,lip);
+            c=mix(c,vec3(.22,.19,.15),wear*.61);
+            shine+=.11*(1.-wear);
+        }
+    }
     float light=max(0.,dot(n,key));
     float spec=pow(max(0.,dot(n,normalize(eye+key))),52.);
     float rim=pow(1.-max(0.,dot(n,eye)),3.);
@@ -373,6 +387,13 @@ void main(){
             color*=.57+.43*smoothstep(.78,1.27,shadowRadius);
             color*=.58+.42*smoothstep(.92,1.1,contact);
         }
+    }
+    if(m==2 || m==4 || m==10 || m==14 || m==24 || m==32){
+        vec3 refl=reflect(-eye,n);
+        float sky=bell(refl.y-.32,.18)+.54*bell(refl.x+.62,.086);
+        color+=shine*vec3(.31,.38,.43)*sky*(.34+rim);
+        vec3 highlights=max(color-.81,vec3(0.));
+        color=min(color,vec3(.81))+.19*highlights/(highlights+.19);
     }
     finalColor=vec4(color,alpha);
 }
