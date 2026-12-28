@@ -808,10 +808,12 @@ class _Mesh:
             self.quad(T_[j], T_[i], B_[i], B_[j], col_side)
 
     def flush(self):
+        from roads3d import _stored_faces
         n = 0
         for key, (p, c) in self.d.items():
             pos = np.array(p, np.float32).reshape(-1, 3)
-            self.add(key, self.mat, pos, np.zeros((len(pos), 2), np.float32), np.array(c, np.uint8).reshape(-1, 4))
+            pos, col = _stored_faces(pos, np.array(c, np.uint8).reshape(-1, 4))
+            self.add(key, self.mat, pos, np.zeros((len(pos), 2), np.float32), col)
             n += len(pos)
         return n
 

@@ -742,7 +742,7 @@ def median_landscape(edges, layout, greens, asphalt, bounds, reserved):
     return polygonal(mapped.union(unary_union(planted))).difference(polygonal(reserved))
 
 
-def place_traffic_furniture(edges, layout, asphalt, landings, report=None):
+def place_traffic_furniture(edges, layout, asphalt, landings, report=None, on_asphalt=None):
     """Set poles beside the traffic lane or crosswalk, clear of the pedestrian entries."""
     stations = dict(item for group in layout["crossings"] for item in group)
     blocked = asphalt.buffer(0.22, quad_segs=ARC).union(landings.buffer(0.24, quad_segs=ARC))
@@ -750,6 +750,8 @@ def place_traffic_furniture(edges, layout, asphalt, landings, report=None):
     occupied = []
 
     def clear(position):
+        if on_asphalt and on_asphalt(position):
+            return False
         return not blocked.covers(Point(position)) and all(
             np.linalg.norm(position - other) >= 0.62 for other in occupied
         )
@@ -1052,7 +1054,8 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
     mesh.poly(paint.union(unary_union(zebras)).intersection(asphalt.buffer(-0.08, quad_segs=ARC)), 0.011, PAINT, lit=False)
     if not preview:
         if furniture_sink is not None:
-            furniture = place_traffic_furniture(by_id, layout, asphalt, landings.union(cut_throughs), report)
+            furniture = place_traffic_furniture(by_id, layout, asphalt, landings.union(cut_throughs), report,
+                                                getattr(mesh, "on_asphalt", None))
             furniture_sink(furniture, by_id, layout, asphalt)
         return mesh
     furniture = place_traffic_furniture(by_id, layout, asphalt, landings.union(cut_throughs), report)

@@ -159,6 +159,12 @@ class TileMesh(Mesh):
         super().__init__()
         self.bounds = bounds
 
+    def on_asphalt(self, position):
+        """A pole clear of the exact kerb can still occupy a drivable half-metre cell."""
+        x, y = (math.floor((p - origin) * 2) for p, origin in zip(position, self.surface_origin))
+        return (0 <= x < self.surface.width and 0 <= y < self.surface.height
+                and self.surface.getpixel((x, y)) == 6)
+
     def poly(self, shape, y, col, lit=True, surface=True):
         start = len(self.P)
         for part in polys(shape):

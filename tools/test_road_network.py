@@ -20,7 +20,7 @@ import signals
 from transit import Transit
 import vehicles
 from actors import Body, Car, Traffic, drive, fly, turn_radius_factor
-from crosswalks import CrossingMap, walk_path
+from crosswalks import CrossingMap, segment_clear, walk_path
 from driving import approach_lane, fastest_route, follow_speed, movement_lanes, road_control_speed, turn_lanes
 from roadwidth import half_width, lane_offset, nominal_offset
 from sidewalk_audit import raster
@@ -39,6 +39,15 @@ def edge(a, b, p, q, **tags):
 
 
 class RoadNetworkTests(unittest.TestCase):
+    def test_warehouse_drive_stops_before_the_slip_road_kerb(self):
+        drive = road((9597339950, 9597339949), ((118, -3167), (117, -3132)),
+                     id=1042637501, cls="service")
+        slip = road((2074899559, 2074899569), ((138, -3153), (124, -3122)),
+                    id=197210757, cls="tertiary_link", ow=True)
+        self.assertEqual(connect_roads([drive, slip]), 0)
+        self.assertEqual(drive["pts"][-1], (117, -3132))
+        self.assertEqual(len(slip["nodes"]), 2)
+
     def test_estakada_uses_the_right_branch_even_when_every_road_is_a_link(self):
         from driving import movement_lanes, turn_angle
         # Northbound Kiro Gligorov at the southern end of the deck.
@@ -152,6 +161,22 @@ class RoadNetworkTests(unittest.TestCase):
             traffic.w._road_surface_height = lambda x, y: 35 if x * end > 0 and y > 0 else 6
             self.assertFalse(traffic._surface_room(car, 0, 0, 0, False))
             self.assertFalse(traffic._surface_room(car, 0, 0, 0, True))
+
+    def test_steer_before_bumper_crosses_the_inside_kerb(self):
+        traffic = object.__new__(Traffic)
+        car = SimpleNamespace(kind=0, x=0, y=0, h=0)
+        traffic.w = SimpleNamespace(_road_surface_height=lambda x, y: 6)
+        self.assertEqual(traffic._surface_steer(car, 0.15, 0.55, 2.6, 1, 0.5, 0.2), 0.15)
+        traffic.w._road_surface_height = lambda x, y: 20 if x > 2.5 and y > 0.75 else 6
+        self.assertLess(traffic._surface_steer(car, 0, 0.55, 2.6, 1, 0.5, -0.3), 0)
+        self.assertGreaterEqual(traffic._surface_steer(car, 0, 0.55, 2.6, 1, 0.5, 1.8), 0)
+        traffic.w._road_surface_height = lambda x, y: 20 if x > 3 and y > 0.75 else 6
+        self.assertGreaterEqual(traffic._surface_steer(car, 0, 0.55, 2.6, 1, 0.5, 1.3), 0)
+
+    def test_walking_shortcut_checks_a_single_asphalt_cell(self):
+        world = SimpleNamespace(road_surface_tiles=True, pedestrian_ground=lambda x, y: not 1 <= x < 1.5)
+        self.assertFalse(segment_clear(world, (0, 0), (3, 0)))
+        self.assertFalse(segment_clear(world, (3, 0), (0, 0)))
 
     def test_junction_walkers_follow_the_raised_mesh_and_zebras(self):
         world = object.__new__(World)
@@ -444,6 +469,17 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertLess(a[0], 88)
         self.assertAlmostEqual(a[0], 100 - controls["signals"][0][9])
 
+    def test_no_invisible_stop_line_beyond_the_collision_grid(self):
+        x = road_controls.HX + 2
+        edges = [edge(0, 1, (x + 80, 0), (x, 0), ow=True, cls="tertiary"),
+                 edge(1, 2, (x, 0), (x - 80, 0), ow=True, cls="tertiary"),
+                 edge(1, 3, (x, 0), (x, 80), ow=True, cls="tertiary")]
+        controls = {"signals": [], "heads": [], "crossings": []}
+        with patch.object(road_controls, "plan_lights", return_value=({1}, {1: 1})):
+            road_controls.build(edges, [], controls, None, None, None, None, lambda x, y: False)
+        self.assertEqual(controls["signals"], [])
+        self.assertEqual(controls["heads"], [])
+
     def test_signal_spacing_follows_the_same_direction_across_graph_edges(self):
         from collections import defaultdict
         edges = [edge(0, 1, (-40, 0), (0, 0), ow=True),
@@ -504,6 +540,9 @@ class RoadNetworkTests(unittest.TestCase):
         mesh.poly(box(-5, 3.6, 5, 3.65), .290, (203, 197, 181))
         self.assertEqual(list(np.asarray(mesh.surface)[:, 10]),
                          [6] * 10 + [20] * 4 + [18, 13, 8] + [0] * 3)
+        self.assertTrue(mesh.on_asphalt((-0.01, -0.01)))
+        self.assertFalse(mesh.on_asphalt((-0.01, 0.01)))
+        self.assertFalse(mesh.on_asphalt((5, -0.01)))
 
     def test_submetre_links_weld_without_merging_elevations(self):
         main = road((0, 1, 2, 3), ((0, 0), (10, 0), (10.7, 0), (20, 0)))

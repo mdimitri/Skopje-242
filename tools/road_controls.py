@@ -11,7 +11,7 @@ from shapely.geometry import LineString, Point
 
 from furniture import RANK, plan_lights
 from driving import turn_angle
-from geo import project
+from geo import HX, HY, project
 from roadwidth import lane_bounds, lane_count
 from roadvault.mesh import Mesh
 from roadvault.road_candidate import PAINT, frame, stroke
@@ -279,6 +279,10 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                 ei, end, line, original = approach
                 direction = 1 if end else -1
             point, heading, right = placement(line, stop, original)
+            # The graph extends past the collision grid at the city limits.
+            # A stop outside it cannot have a support or a visible signal.
+            if abs(point[0]) >= HX or abs(point[1]) >= HY:
+                continue
             mesh = Mesh()
             stop_line = stroke(LineString([point + right * (lo + 0.2), point + right * (hi - 0.2)]), 0.34)
             if not len(zebra_index.query(stop_line, predicate="intersects")):
@@ -300,7 +304,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
                     anchor, signal_heading, normal = placement(line, station, original)
                     shoulders = (anchor + normal * (sign * (width / 2 + offset))
                                  for sign in (1, -1) for offset in (1.05, 1.55, 2.05, 2.55, 3.05, 4.05))
-                    side = next((p for p in shoulders if clear(*p)), None)
+                    side = next((p for p in shoulders if clear_support(*p)), None)
                     if side is not None:
                         break
                 heads = [] if side is None else [side]

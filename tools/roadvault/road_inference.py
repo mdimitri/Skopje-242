@@ -50,6 +50,9 @@ MAPPED_CROSSINGS_ONLY = {
     # Ilinden west of Manapo, Slovenija east of the industrial access
     # and Aleksandar Makedonski east of 16 Makedonska Brigada.
     670819549, 464926628, 895894833, 1051028772, 670032407, 190238168,
+    # Jane Sandanski, northeast approach. The signal node is on the
+    # approach, not a second intersection before the boulevard.
+    173694072, 991342995,
 }
 
 
@@ -612,6 +615,9 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
     used = {way for group in layout["crossings"] for way, _ in group}
     mapped_ways = set(used)
     no_inference = {edge.id for edge in edges if originals[edge.id] in MAPPED_CROSSINGS_ONLY}
+    # Keep the crossing on the approach, never between the two stop lines.
+    no_inference.update(edge.id for edge in edges if originals[edge.id] == 1303178457
+                        and edge.nodes[-1] == 1844645431)
     crossing_points = [frame(by_id[way].line, station)[:2]
                        for group in layout["crossings"] for way, station in group]
     holes = [Polygon(ring) for polygon in polys(raw_pavement) for ring in polygon.interiors

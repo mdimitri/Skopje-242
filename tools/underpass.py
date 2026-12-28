@@ -670,9 +670,11 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
             _slab(tri, b0b, b1b, b1t, b0t)
             _slab(tri, b0t, b1t, b1b, b0b)
     for key, tri in median_mesh.items():
+        from roads3d import _stored_faces
         pos = np.asarray(tri, np.float32)
-        uv = np.zeros((len(pos), 2), np.float32)
         col = np.tile(np.array((174, 170, 164, 255), np.uint8), (len(pos), 1))
+        pos, col = _stored_faces(pos, col)
+        uv = np.zeros((len(pos), 2), np.float32)
         add_abs(key, mat, pos, uv, col)
     if recs and medians:
         recs[0]["medians"] = [{"pts": [(float(x), float(y)) for x, y in median["pts"]],

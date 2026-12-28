@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 102
+VERSION = 103
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -166,6 +166,11 @@ def connect_roads(roads, radius=7.0, drive_radius=15.0):
         for end in (0, -1):
             node, p = rd["nodes"][end], rd["pts"][end]
             if use.get(node, 0) != 1:
+                continue
+            # The warehouse drive at Bosna i Hercegovina ends behind a
+            # continuous kerb. Snapping it to slip 197210757 routes cars
+            # through the pavement and the crossing sign.
+            if node == 9597339949 and rd.get("id") == 1042637501:
                 continue
             q = rd["pts"][1] if end == 0 else rd["pts"][-2]
             dl = math.hypot(p[0] - q[0], p[1] - q[1]) or 1.0

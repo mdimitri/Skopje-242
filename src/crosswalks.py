@@ -95,6 +95,10 @@ def segment_clear(world, a, b, sample=0.75):
     """True when the straight segment a->b stays on walkable ground and crosses no building wall."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     dist = math.hypot(dx, dy)
+    if getattr(world, "road_surface_tiles", None):
+        # A shortcut around a corner must not hop over a half-metre road
+        # cell. Match the resolution of the pedestrian ground cache.
+        sample = min(sample, 0.25)
     steps = max(1, math.ceil(dist / sample))
     pg = getattr(world, "pedestrian_ground", None)
     if pg is not None:

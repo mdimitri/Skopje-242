@@ -4166,6 +4166,39 @@ class Traffic:
         return all(self._path_clear(c, [(px, py, ph, 0.0)], escaping=True, section=old, track_blocker=True)
                    for old, (px, py, ph, _, _) in zip(parts(c), parts(probe)))
 
+    def _surface_steer(self, c, steer, lock, wb, radius_factor, arm, err):
+        """Check the swept body along the intended curve before the bumper reaches a kerb."""
+        def clear_distance(angle):
+            turn = math.tan(angle)
+            curve = turn / (wb * radius_factor)
+            slip = math.atan(arm * turn)
+            for distance in (0.25, 0.75, 1.5, 2.5):
+                heading = c.h + curve * distance
+                mid = c.h + slip + curve * distance * 0.5
+                if not self._surface_room(c, c.x + distance * math.cos(mid),
+                                          c.y + distance * math.sin(mid), heading, False):
+                    return distance
+            return 4.0
+
+        reach = clear_distance(steer)
+        if reach == 4.0:
+            return steer
+        best = steer
+        for change in (0.16, -0.16, 0.36, -0.36, 0.64, -0.64):
+            candidate = max(-lock, min(lock, steer + change))
+            # Only countersteer away from a sharp turn to clear an
+            # imminent kerb. If the target is behind us, this can send
+            # the car in circles until the lost-car recovery kicks in.
+            if candidate == steer or (abs(err) > 0.85 and candidate * err < 0
+                                      and (reach > 0.75 or abs(err) >= math.pi / 2)):
+                continue
+            trial = clear_distance(candidate)
+            if trial > reach:
+                best, reach = candidate, trial
+                if reach == 4.0:
+                    break
+        return best
+
     def _surface_room(self, c, x, y, h, avoiding):
         """Keep the body on asphalt. During avoidance at least 30% of its
         width must remain on the road, and the rest can only use pavement."""
@@ -6111,7 +6144,7 @@ class Traffic:
                 look = min(la, 1.0 + c.v * 0.45)
                 if not self._surface_room(c, c.x + look * math.cos(c.h), c.y + look * math.sin(c.h), c.h, avoiding):
                     vlim = min(vlim, 3.0)
-                    if c.s + look < L and not avoiding:
+                    if c.s + look < L and not avoiding and not turn_in_box:
                         tx, ty, _th = self._ref(e, c.d, c.s + look, c.lane)
             err = (math.atan2(ty - c.y, tx - c.x) - c.h + math.pi) % (2 * math.pi) - math.pi
             vlim = min(vlim, max(2.0, math.sqrt(3.0 * la / max(2.0 * math.sin(min(abs(err), 1.5708)), 0.02))))
@@ -6219,8 +6252,10 @@ class Traffic:
                 gain = 0.75 * (0.9 if vehicles.STYLE[c.kind] == "bus" else 1.0)
                 want = max(-lock, min(lock, math.atan2(2.0 * wb * gain * math.sin(max(-1.5708, min(1.5708, err))), la)))
                 steering = c.str + (want - c.str) * min(1.0, dt * (9.0 if c.man > 0 else 5.0))
-                heading = c.h + c.v * math.tan(steering) / (wb * radius_factor) * dt
                 arm = -pivot_x(c.kind) / wb               # the car's centre slips sideways by this much of the steer: its distance ahead of the rear axle
+                if check_surface and c.v > 0 and not avoiding and c.kind not in vehicles.ARTICULATED:
+                    steering = self._surface_steer(c, steering, lock, wb, radius_factor, arm, err)
+                heading = c.h + c.v * math.tan(steering) / (wb * radius_factor) * dt
                 slip = math.atan(arm * math.tan(steering))
                 x = c.x + math.cos(heading + slip) * c.v * dt
                 y = c.y + math.sin(heading + slip) * c.v * dt
