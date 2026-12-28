@@ -2112,6 +2112,14 @@
       "sha256": "e06a7affe5ec370bdc56f7b6650f201554d4fdd1a9022308f3cb5d110684e8bc",
       "size": 186162
     },
+    "osm_1456153953_Pitch_Pavilion": {
+      "bytes": 272340,
+      "glb": "3229a0ac72f3478d0008ff85bddee60899b84fffcccb04792b04d9bf49765a3d",
+      "manifest": "8e4b53ca37c0ffc0271267d2ce70ebfb5311ae8095c8e62721726ef4ed55847e",
+      "metadata": 1812,
+      "sha256": "96b237c597e31cd35b1246770ae36e24c11b06895d1c61ffe67ec42a9da250b3",
+      "size": 36757
+    },
     "osm_1458557715_Centar": {
       "bytes": 5718396,
       "glb": "69262c884db1265d45cc48f45fb55d03a16467bcc2f3699cc0c69d3f9a452fb7",
@@ -3656,6 +3664,22 @@
       "sha256": "d7b3fce630900c169fd31d7139b5d9ae52fb4c0a060cf30478a7850b4ee9e60d",
       "size": 21696
     },
+    "osm_231952864_Yard_Hall": {
+      "bytes": 671400,
+      "glb": "5eed2f62bc533af58a0cbd8bd1ac20605f5a308ef4599863b74f508dd12235eb",
+      "manifest": "830bb509e71d1a5cd658dee6f8ae0d3ee1967b3c8fb4305b6c823e0d1b69daa1",
+      "metadata": 1778,
+      "sha256": "c9e0b5849f6a66e0219c915dc9159afce7f82394aed6b9ce847c327a41e1d27c",
+      "size": 75133
+    },
+    "osm_231952867_Blue_Halls": {
+      "bytes": 1246528,
+      "glb": "e209ee8a10acbcec83268ec961cc635160625549f8726c197bba75ddb48b4fd8",
+      "manifest": "e4436bd0b0b8b3b3d013bbe91247786af24337316e750df35d0a4420d72b27f1",
+      "metadata": 2117,
+      "sha256": "80026bbb08883fedb883acffbe228f0bb68acbf98b97cf92154a6eb869c3c8e5",
+      "size": 135057
+    },
     "osm_236534580_Venijamin_Macukovski_24": {
       "bytes": 593804,
       "glb": "b718d287093f79a38835f4cd6e6a270dfe2ca971e3d24aaeb7075a1340aab8a3",
@@ -3927,6 +3951,14 @@
       "metadata": 2558,
       "sha256": "7df3a85462ad543f9a15cd0aca348cb7951b120ce69a4e1f8b58d80ebd6fc993",
       "size": 93564
+    },
+    "osm_284468250_Football_House": {
+      "bytes": 2647344,
+      "glb": "c2d12d5e800b8f31cfc6be1f47a8e5e4d7d7e9d507bc52d5066503eb67fd6817",
+      "manifest": "51d62be0752cfae26d75464fb61cdb32c1aef09e4c9a6e5493ecd4a1e0b3cb90",
+      "metadata": 1976,
+      "sha256": "5a89382d4ac85d49bd2aab21b1e015d263d12ca72204de86e08be4b3187f17a4",
+      "size": 278765
     },
     "osm_284497908_Bulevar_Fevruarski_Pohod_46": {
       "bytes": 397664,
@@ -9232,6 +9264,14 @@
       "sha256": "7c194fc6077caa9bc6cc642219cc66b279dca8192b11aac66ef02752034a3c20",
       "size": 627153
     },
+    "osm_655894740_River_Hotel": {
+      "bytes": 3848468,
+      "glb": "dd343d32225a7ca65f39dd3c8d1d6ffbab20028f5953f19bb6ecfd4d9dcea9f3",
+      "manifest": "3c20b62f2e3e3eebd7f5ec373d230548f67158321eaa8262497f02bbaea12f89",
+      "metadata": 2398,
+      "sha256": "31a25af417297028af9b68c432429ede3504502f43fcd9bd7256498d9c8ddf6c",
+      "size": 400251
+    },
     "osm_660789860_3_Makedonska_Brigada_37_apartments": {
       "bytes": 2411500,
       "glb": "ebcac36f2d4ccbcc42e75d2f773eb64c5dbdd7fcac7b19865626d16dbf60ffe3",
@@ -9647,6 +9687,14 @@
       "metadata": 2071,
       "sha256": "e2e01069d254f7d6810145596be37463a07ff42c3f0ca2603fcef0d48013914e",
       "size": 347273
+    },
+    "osm_880065529_River_Halls": {
+      "bytes": 1791548,
+      "glb": "75a5c1cea1b55bc9fc63990f3fd60176ec97f9eec74bb83f7f7101d3e967915e",
+      "manifest": "099f8f5128e78a117162692af7540cd612264f304826432cec9f763e1f1c2d47",
+      "metadata": 1793,
+      "sha256": "c1dca67de7ca28acf00798f983d504285e39737940f78d7b39676b4f905bd228",
+      "size": 188805
     },
     "osm_901983332_Centar": {
       "bytes": 1650980,
@@ -11745,5 +11793,5 @@
       "size": 60496
     }
   },
-  "commit": "4f5865e4440a33b79c7210cbfe58ad22f506220f"
+  "commit": "c2030f51c7f631c287737afd15a1b795c97d0c8b"
 }
