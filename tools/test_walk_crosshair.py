@@ -84,6 +84,18 @@ def render():
                 ink = [c for c in pixels if c.r > 150]
                 assert ink and all((c.b < 100) == active for c in ink), (style, active, len(ink))
                 assert all(3 < i % 25 < 21 and 3 < i // 25 < 21 for i, c in enumerate(pixels) if c.r > 150)
+            for quarter in range(5):
+                rl.begin_texture_mode(target)
+                rl.clear_background(rl.BLACK)
+                marker.draw(style, 320, 180, True, quarter/4)
+                rl.end_texture_mode()
+                image = rl.load_image_from_texture(target.texture)
+                # Render textures read back upside down. Sample clockwise from the top right.
+                r = (6, 7, 7, 10)[style-1]
+                samples = [rl.get_image_color(image, 160+dx, 90+dy).r > 150
+                           for dx, dy in ((r,r), (r,-r-1), (-r-1,-r-1), (-r-1,r))]
+                rl.unload_image(image)
+                assert samples == [i < quarter for i in range(4)], (style, quarter, samples)
     finally:
         rl.unload_render_texture(target)
         rl.close_window()

@@ -6,6 +6,7 @@ from statue_lines import LINES
 from statue_sites import sites
 
 AUDIO = Path(__file__).resolve().parents[1] / "assets" / "statues"
+STARE_SECONDS = 8.
 PAIRS = [("goce", "dame"), ("cento", "cupovski"), ("pitu", "karev"), ("jane", "gjorce"), ("aek0", "aek1")]
 for prefix, count in (("boat", 6), ("guard", 4), ("soldier", 8), ("art", 26), ("eye", 30)):
     for i in range(0, count, 2):
@@ -106,6 +107,12 @@ class Encounter:
             aud.set_duck(1.)
             self.duck = 1.
 
+    @property
+    def stare_progress(self):
+        if self.held < STARE_SECONDS:
+            return self.held / STARE_SECONDS
+        return 1. if self.queue and not self.line else 0.
+
     def tick(self, dt, cam, aud, busy, wanted):
         if cam is None or busy:
             self.reset(aud)
@@ -120,9 +127,9 @@ class Encounter:
         self.remaining -= dt
         if self.line and self.remaining <= 0:
             self.release()
-        if key and self.held < 8:
+        if key and self.held < STARE_SECONDS:
             self.held += min(dt, .1)
-            if self.held >= 8:
+            if self.held >= STARE_SECONDS:
                 self.queue = self.script(key, wanted)
         if self.queue and not self.line and not aud.speaking():
             self.line = self.queue.pop(0)
@@ -140,7 +147,7 @@ class Encounter:
                         self.remaining = sound.frameCount / sound.stream.sampleRate
         # Fade the street out in the last second of the stare, then restore it.
         audible = aud.master*aud.bus["speech"] > 0 and not aud.muted
-        goal = .18 if audible and (self.line or self.queue or (key and 7 < self.held < 8)) else 1.
+        goal = .18 if audible and (self.line or self.queue or (key and STARE_SECONDS-1 < self.held < STARE_SECONDS)) else 1.
         if self.duck != goal:
             self.duck += max(-dt, min(dt, goal-self.duck))
             aud.set_duck(self.duck)

@@ -32,14 +32,20 @@ def run():
         for _ in range(n):
             talk.tick(.05, view, aud, busy, False)
 
-    advance(150)
+    advance(80)
+    assert math.isclose(talk.stare_progress, .5)
+    advance(70)
     assert not talk.line and talk.duck < 1
     advance(1, None)
-    assert talk.duck == 1
+    assert talk.duck == 1 and talk.stare_progress == 0
     advance(159)
     assert not talk.line
+    aud.speaking = lambda: True
     advance(2)
-    assert talk.line == ("alex", 1)
+    assert talk.stare_progress == 1 and not talk.line
+    aud.speaking = lambda: False
+    advance(1)
+    assert talk.line == ("alex", 1) and talk.stare_progress == 0
     advance(150)
     assert talk.line == ("alex", 2)
     advance(500)

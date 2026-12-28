@@ -3703,7 +3703,7 @@ def main():
                     and sim.mode == "foot" and sim.walker.health > 0 and sim.train_ride is None
                     and sim.jack is None and sim.esc is None):
                 active = monuments.target is not None or walk_crosshair.interactive(sim, cam, pois, gtc, prompt)
-                walk_crosshair.draw(cfg["walk_crosshair"], sw, sh, active)
+                walk_crosshair.draw(cfg["walk_crosshair"], sw, sh, active, monuments.stare_progress)
             if not selfie.active and not wheel_frame:   # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)

@@ -91,11 +91,16 @@ def interactive(sim, cam, pois, gtc, prompt):
     return ped is not None and at(ped.x, ped.y, floor=getattr(ped, "az", None))
 
 
-def draw(style, w, h, active):
+def draw(style, w, h, active, progress=0.):
     x, y = w/2, h/2
     scale = max(.85, h/1080)
+    yellow = rl.Color(255, 213, 41, 255)
+    if progress > 0:
+        radius = (10, 12, 13, 17)[style-1]
+        rl.draw_ring((x, y), (radius-2)*scale, (radius+2)*scale, 0, 360, 64, rl.Color(10, 15, 23, 180))
+        rl.draw_ring((x, y), (radius-1)*scale, (radius+1)*scale, -90, -90+360*progress, 64, yellow)
     for pad, colour in ((1., rl.Color(10, 15, 23, 210)),
-                        (0., rl.Color(255, 213, 41, 255) if active else rl.Color(255, 255, 255, 238))):
+                        (0., yellow if active else rl.Color(255, 255, 255, 238))):
         if style == 1:
             rl.draw_circle_v((x, y), (2.5+pad)*scale, colour)
         elif style == 2:
