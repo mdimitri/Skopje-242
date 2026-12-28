@@ -31,7 +31,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 15
+CODE_VERSION = 16
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -186,6 +186,7 @@ def _bake_file(path, out_bin):
                 "dropPosts": asset.get("dropPosts") or [],
                 "afloat": asset.get("afloat") or [],
                 "flags": asset.get("flags") or [],
+                "piers": asset.get("piers") or [],
             }
         with open(out_bin + ".tmp", "wb") as f:
             pos[idx].tofile(f)
@@ -707,6 +708,12 @@ def _apply_records(world, records, sources, shapes, on_points=None):
                     for cz in range(math.floor(min(zs) / S), math.floor(max(zs) / S) + 1):
                         hide_boxes.setdefault(((cx, cz), MAT_SOLID), []).append(area)
             _replace_posts(world, meta)
+            for pier in meta.get("piers") or ():             # the nearest building becomes the wall of this part of the model
+                c = np.mean(pier, 0)
+                i = min(range(len(world.buildings)), key=lambda k: math.dist(np.mean(world.buildings[k]["ring"], 0), c))
+                world.buildings[i]["ring"] = pier = [tuple(p) for p in pier]
+                world.porches = {**getattr(world, "porches", {}), i: tuple(pier)}
+                world.no_stairs.add(i)
             if meta.get("afloat"):
                 world.flood(meta["afloat"])
             if meta.get("lamps") and hasattr(world, "lamps"):

@@ -1,0 +1,11 @@
+RAYLIB STATIC 6.2.0.0 LOADED
+error: XDG_RUNTIME_DIR is invalid or not set in the environment.
+[gpu] Linux; raylib GL version id 3; framebuffer 1280x720
+[load] textures and startup models 4.26s
+[ultra] 325 of 1055 asset buildings replaced (cached)
+[game] world: 2472 buildings, 3927 roads, 7436 edges, 10263 trees, 957 parked cars
+[load] world read (pickles, collision, graph) 3.08s
+[load] world read parts: pickles 0.41s, terrain 0.58s, collision 2.04s, graph 0.01s
+[game] overview 5120px in 0.4s
+[load] city workers: up to 4, performance cores first
+[load] sidewalk wear cached=287/287 rebuilt=0 validate=0.194s total=0.194s

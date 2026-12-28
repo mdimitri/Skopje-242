@@ -19,7 +19,7 @@ PLASTER, LIGHT, SHADE = (204, 190, 162), (220, 208, 182), (186, 170, 140)
 STONE, STONE_D, OCHRE = (178, 160, 130), (160, 142, 114), (190, 144, 74)
 SASH, GLASS, STATUE = (232, 226, 210), (40, 52, 64), (168, 156, 134)
 IRON, LEAD, SHOP = (44, 42, 44), (112, 108, 104), (58, 48, 42)
-PLUM, MAGENTA, PINK = (44, 16, 38), (211, 38, 156), (255, 112, 212)      # the game's own colours (src/hud.py)
+PLUM, MAGENTA, PINK = (44, 16, 38), (211, 38, 156), (255, 84, 204)      # the game's own colours (src/hud.py)
 F1, F2, FH, TOP = 4.7, 8.1, 3.55, 19.2                      # feet of the mezzanine and of the three storeys above, the cornice
 
 

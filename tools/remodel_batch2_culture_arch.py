@@ -1,6 +1,5 @@
 """Batch 2 Pass 03 — Deep Photo-Accurate Bespoke Remodel of 4 Major Landmarks:
   1. osm_229930502_Archaeological_Museum - Flush riverfront Corinthian portico, true pitched sculpted pediment with 15+ relief figures & purple museum banners, full-height curved corner rotundas, ribbed copper domes, stone podium balustrade
-  2. osm_239422349_Porta_Macedonia       - True triumphal arch proportions, 24-segment COFFERED marble barrel vault, 3D carved relief compositions & vertical medallions on all 4 sides, raised 3D MAKEDONIJA cartouche, articulated bronze cornice statues, open wrought-iron terrace railing
   3. osm_176159881_MNT                   - Stepped baroque-neoclassical palace massing, arched dormer cresting, multi-tier mansard flytower w/ radiating thermal windows, full-height corner pavilion w/ ribbed baroque ogee cupola & gilded lantern
   4. osm_172180530_Struggle_Museum       - Double-height semicircular arched riverfront colonnade, projecting pedimented entrance portico, graceful 24-rib dark-bronze & warm stained-glass dome w/ colonnaded glass lantern
 """
@@ -289,126 +288,6 @@ def remodel_arch_museum(rings):
 
 
 # ---------------------------------------------------------------------------
-# 2. PORTA MACEDONIA TRIUMPHAL ARCH (osm_239422349) - Pass 03 Photo-Accurate
-# ---------------------------------------------------------------------------
-
-def remodel_porta_macedonia(rings):
-    oid = 239422349
-    ring = rings[oid]
-    cx, cz, loc = local_ring(ring)
-    mb = MeshBuilder()
-
-    arr = np.asarray(loc, np.float64)
-    lens = [math.hypot(arr[(i + 1) % len(arr), 0] - arr[i, 0], arr[(i + 1) % len(arr), 1] - arr[i, 1]) for i in range(len(arr))]
-    mi = int(np.argmax(lens))
-    dx = arr[(mi + 1) % len(arr), 0] - arr[mi, 0]
-    dz = arr[(mi + 1) % len(arr), 1] - arr[mi, 1]
-    yaw = math.atan2(dz, dx)
-    ca, sa = math.cos(yaw), math.sin(yaw)
-
-    def P(u, y, v):
-        return (ca * u - sa * v, y, sa * u + ca * v)
-
-    # Authentic grand triumphal arch proportions (matching 114e7e21 photo!)
-    W, D = 19.2, 8.6
-    PW = 6.4  # wide grand passage
-    R_arch = PW * 0.5  # 3.2m semicircular vault radius
-    y_spring = 7.6
-    y_order = 14.8
-    pier_w = (W - PW) * 0.5  # 6.4m each pier
-
-    # Twin richly articulated marble piers (front, back AND narrow side elevations!)
-    for side in (-1, 1):
-        pu = side * (R_arch + pier_w * 0.5)
-        mb.box(*P(pu, 0.0, 0.0), pier_w, y_order, D, CREAM_W, yaw=yaw)
-        # Stepped moulded base plinth
-        mb.box(*P(pu, 0.0, 0.0), pier_w + 0.65, 0.75, D + 0.65, CREAM_D, yaw=yaw)
-        mb.box(*P(pu, 0.75, 0.0), pier_w + 0.45, 0.85, D + 0.45, CREAM_W, yaw=yaw)
-
-        # Front & back main faces
-        for fside in (-1, 1):
-            nyaw = yaw + (math.pi / 2 if fside > 0 else -math.pi / 2)
-            # Paired fluted Corinthian pilasters flanking the relief column
-            for su in (-pier_w * 0.40, pier_w * 0.40):
-                mb.fluted_column(*P(pu + su, 1.6, fside * (D * 0.5 + 0.22)), 0.48, 0.41, y_order - 2.3, flutes=18, col=CREAM_W)
-            # 3-tier sculpted bas-relief compositions (2 rectangular reliefs + 1 vertical circular medallion!)
-            add_relief_panel(mb, *P(pu, 2.1, fside * (D * 0.5)), pier_w * 0.52, 2.9, yaw, nyaw, n_figs=4)
-            add_relief_panel(mb, *P(pu, 5.5, fside * (D * 0.5)), pier_w * 0.52, 2.9, yaw, nyaw, n_figs=4)
-            add_relief_panel(mb, *P(pu, 9.2, fside * (D * 0.5)), 2.8, 2.8, yaw, nyaw, circular=True)
-            # Sculpted articulated bronze statue standing on the main cornice ledge (exact detail from 114e7e21!)
-            add_sculpted_statue(mb, *P(side * (W * 0.46), y_order + 1.05, fside * (D * 0.44)), nyaw, scale=1.35, col=BRONZE)
-
-        # Narrow end/side elevations ALSO articulated with pilasters & recessed classical relief niches!
-        end_u = side * (W * 0.5)
-        end_nyaw = yaw if side > 0 else yaw + math.pi
-        end_tyaw = yaw + math.pi / 2
-        for sv in (-D * 0.36, D * 0.36):
-            mb.fluted_column(*P(end_u + side * 0.18, 1.6, sv), 0.42, 0.36, y_order - 2.3, flutes=14, col=CREAM_W)
-        add_relief_panel(mb, *P(end_u, 2.4, 0.0), D * 0.48, 4.2, end_tyaw, end_nyaw, n_figs=3)
-        add_relief_panel(mb, *P(end_u, 7.6, 0.0), D * 0.48, 4.2, end_tyaw, end_nyaw, n_figs=3)
-
-    # Smooth 24-segment COFFERED marble barrel vault + deeply molded archivolt + sculpted keystone!
-    n_arc = 24
-    for k in range(n_arc):
-        a0 = math.pi * k / n_arc
-        a1 = math.pi * (k + 1) / n_arc
-        am = (a0 + a1) * 0.5
-        u0, y0_a = -R_arch * math.cos(a0), y_spring + R_arch * math.sin(a0)
-        u1, y1_a = -R_arch * math.cos(a1), y_spring + R_arch * math.sin(a1)
-        mb.quad(P(u0, y0_a, -D * 0.5), P(u1, y1_a, -D * 0.5), P(u1, y1_a, D * 0.5), P(u0, y0_a, D * 0.5), CREAM_D, double_sided=True)
-        # Coffered ceiling ribs inside the barrel vault every 3 segments
-        if k % 3 == 0:
-            um, ym = -R_arch * math.cos(am), y_spring + R_arch * math.sin(am)
-            mb.tube(P(um, ym, -D * 0.48), P(um, ym, D * 0.48), 0.12, 0.12, CREAM_W, n=6)
-        for fside in (-1, 1):
-            v = fside * (D * 0.5)
-            mb.quad(P(u0, y0_a, v), P(u1, y1_a, v), P(u1, y_order, v), P(u0, y_order, v), CREAM_W, double_sided=True)
-            um, ym = -(R_arch + 0.30) * math.cos(am), y_spring + (R_arch + 0.30) * math.sin(am)
-            mb.box(*P(um, ym - 0.16, v + fside * 0.18), 0.45, 0.38, 0.30, CREAM_D, yaw=yaw)
-    # Carved central keystone + recessed warm vault uplights
-    for fside in (-1, 1):
-        mb.box(*P(0.0, y_spring + R_arch - 0.08, fside * (D * 0.5 + 0.28)), 0.78, 1.15, 0.42, CREAM_W, yaw=yaw)
-    mb.sphere(P(0.0, y_spring + R_arch - 0.15, 0.0), 0.22, GLASS_WARM, st=5, sl=8, mat=2, light=1)
-
-    # Grand dentil entablature + attic story with carved MAKEDONIJA cartouche & flanking relief friezes
-    mb.box(*P(0.0, y_order, 0.0), W + 1.4, 1.05, D + 1.4, CREAM_W, yaw=yaw)
-    for k in range(22):
-        u = -W * 0.48 + k * (W * 0.96 / 21.0)
-        for fside in (-1, 1):
-            mb.box(*P(u, y_order - 0.26, fside * (D * 0.5 + 0.35)), 0.24, 0.24, 0.32, CREAM_D, yaw=yaw)
-    mb.box(*P(0.0, y_order + 1.05, 0.0), W - 0.15, 5.2, D - 0.30, CREAM_W, yaw=yaw)
-    for fside in (-1, 1):
-        nyaw = yaw + (math.pi / 2 if fside > 0 else -math.pi / 2)
-        # Central framed MAKEDONIJA inscription cartouche + upper sculpted frieze + central wreath medallion
-        add_relief_panel(mb, *P(0.0, y_order + 1.45, fside * (D * 0.5 - 0.08)), 6.6, 1.45, yaw, nyaw, n_figs=6)
-        add_relief_panel(mb, *P(-5.6, y_order + 3.45, fside * (D * 0.5 - 0.08)), 5.0, 1.75, yaw, nyaw, n_figs=5)
-        add_relief_panel(mb, *P(5.6, y_order + 3.45, fside * (D * 0.5 - 0.08)), 5.0, 1.75, yaw, nyaw, n_figs=5)
-        add_relief_panel(mb, *P(0.0, y_order + 3.45, fside * (D * 0.5 - 0.08)), 1.9, 1.9, yaw, nyaw, circular=True)
-    # Stepped attic crown cornice + open dark wrought-iron rooftop viewing terrace railing
-    mb.box(*P(0.0, y_order + 6.25, 0.0), W + 1.2, 0.78, D + 1.2, CREAM_D, yaw=yaw)
-    ry = y_order + 7.03
-    rw, rd = W * 0.72, D * 0.58
-    for fside in (-1, 1):
-        mb.box(*P(0.0, ry + 1.08, fside * rd * 0.5), rw, 0.08, 0.08, IRON, yaw=yaw, mat=1)
-        mb.box(*P(0.0, ry + 0.55, fside * rd * 0.5), rw, 0.05, 0.05, IRON, yaw=yaw, mat=1)
-        for k in range(21):
-            u = -rw * 0.5 + k * (rw / 20.0)
-            mb.box(*P(u, ry, fside * rd * 0.5), 0.05, 1.12, 0.05, IRON, yaw=yaw, mat=1)
-    for side in (-1, 1):
-        mb.box(*P(side * rw * 0.5, ry + 1.08, 0.0), 0.08, 0.08, rd, IRON, yaw=yaw, mat=1)
-    # Subtle warm ground uplight bulbs at pier bases (NO blinding white cornice bar!)
-    for side in (-1, 1):
-        for fside in (-1, 1):
-            mb.sphere(P(side * (R_arch + 1.5), 0.25, fside * (D * 0.5 + 0.55)), 0.16, GLASS_WARM, st=4, sl=6, mat=2, light=2)
-
-    return write_ultra_asset(
-        mb, "osm_239422349_Porta_Macedonia", cx, cz, ring,
-        address="Porta Macedonia Triumphal Arch", status="batch 2 pass 03 (photo-accurate)",
-        freestanding=False, night_attr="_FIXTURE_ID", emission_linear=(1.0, 0.88, 0.62),
-    )
-
-
-# ---------------------------------------------------------------------------
 # 3. MACEDONIAN NATIONAL THEATRE / MNT (osm_176159881) - Pass 03 Photo-Accurate
 # ---------------------------------------------------------------------------
 
@@ -529,7 +408,6 @@ def remodel_struggle_museum(rings):
 def main():
     rings = load_osm_rings()
     remodel_arch_museum(rings)
-    remodel_porta_macedonia(rings)
     remodel_mnt(rings)
     remodel_struggle_museum(rings)
 

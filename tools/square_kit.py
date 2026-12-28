@@ -550,6 +550,8 @@ def write_ultra_asset(
             asset["lamps"] = [list(lp) for lp in lamps]
     if builder.flags:
         asset["flags"] = [[round(x + world_cx, 3), round(z + world_cz, 3), round(y, 3), h] for x, y, z, h in builder.flags]
+    if not freestanding:
+        asset["noStairs"] = True                            # its fronts are modelled, src/firestairs.py keeps off them
     asset.update(extra or {})                               # hide, solids, dropPosts, deck, noStairs: see src/ultrabld.py
     if builder.max_light > 0 and night_attr:
         asset["nightLighting"] = {

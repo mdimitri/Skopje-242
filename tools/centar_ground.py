@@ -21,8 +21,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 from square_kit import MeshBuilder, write_ultra_asset  # noqa: E402
 import paving  # noqa: E402  (src, on the path since square_kit)
 import centar_museum  # noqa: E402
+import centar_porta  # noqa: E402
 
-REGION = sh.box(200, -130, 760, 300)
+REGION = sh.box(200, -130, 760, 345)
 WARRIOR = (286.65, 152.3)
 AXIS = math.degrees(math.atan2(94 - 152.3, 352 - 286.65)) % 180      # from the Warrior to the Stone Bridge
 LIGHT, WARM, GREY, DARK = (198, 195, 188), (208, 201, 187), (176, 173, 167), (120, 117, 114)
@@ -59,7 +60,7 @@ def roads():
         line = sh.LineString(r["pts"])
         if r["drive"] and not r["tunnel"] and not r["bridge"] and line.intersects(REGION):
             out.append(line.buffer(r["w"] / 2 + 3.4, cap_style="flat"))
-    x, z = np.meshgrid(np.arange(200, 760, .5) + .25, np.arange(-130, 300, .5) + .25)
+    x, z = np.meshgrid(np.arange(200, 760, .5) + .25, np.arange(-130, 345, .5) + .25)
     on = [(a, b) for a, b in zip(x.ravel(), z.ravel()) if W._road_surface_height(a, b) == 6]
     a = np.array(on)
     out.append(sh.union_all(sh.box(a[:, 0] - .3, a[:, 1] - .3, a[:, 0] + .3, a[:, 1] + .3)).buffer(3.2))
@@ -92,6 +93,9 @@ def outlines():
     floors = sh.union_all([sh.Point(*WARRIOR).buffer(12.2), sh.Point(527.7, -68).buffer(6.6), sh.Point(571.4, -123.2).buffer(6.), FOUNTAIN])
     off = sh.union_all([houses.buffer(-.4), street, pits, floors])
     top = (plaza | edge | colonnade).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre") - river.buffer(.2) - off
+    gate = sh.Polygon([centar_porta.at(u, v) for u, v in ((-14, -9), (14, -9), (14, 17), (-14, 17))])      # through and round the arch
+    asphalt = [sh.LineString(r["pts"]).buffer(r["w"] / 2, cap_style="flat") for r in W.roads if r["drive"]]
+    top |= (gate & REGION) - sh.union_all([*asphalt, *kinds.get("grass", ()), *(sh.Polygon(p) for p in centar_porta.PIERS)])
     top = sh.union_all([p for p in polygons(top) if p.area > 25])
     # the square by the Stone Bridge steps down to the river along its whole width; the other flights are part of the wall (centar_quay.py)
     stairs = (bank & plaza & sh.box(320, 20, 430, 125)) - off
@@ -232,7 +236,7 @@ def build():
     S, made = W.chunk, []
     quay = cells([1, 2, 3, 4, 5]).buffer(2)
     for kx in range(math.floor(200 / S), math.floor(760 / S) + 1):
-        for kz in range(math.floor(-130 / S), math.floor(300 / S) + 1):
+        for kz in range(math.floor(-130 / S), math.floor(345 / S) + 1):
             box = sh.box(kx * S, kz * S, kx * S + S, kz * S + S)
             cx, cz = kx * S + S / 2, kz * S + S / 2
             m, pave = MeshBuilder(), []
