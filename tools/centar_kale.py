@@ -148,9 +148,17 @@ def steps(m, pieces, tops, side, i, thick, count):
         g = ground(*p)-m.base
         if y < g+.12:
             break
-        m.block(p[0], g-.5, p[1], .34, y-g+.5, 1.3, shade((196, 188, 170), .95+.05*(int(s*3) % 2)), yaw=math.atan2(t[1], t[0]))
+        r = min(.19, y-g+.1)
+        q = [p+t*u+o*v for u, v in ((-.17, .65), (.17, .65), (.17, -.65), (-.17, -.65))]
+        col = shade((196, 188, 170), .95+.05*(int(s*3) % 2))
+        m.face([(x, y, z) for x, z in q], col, (0, 1, 0))
+        m.face([(q[1][0], y-r, q[1][1]), (q[2][0], y-r, q[2][1]), (q[2][0], y, q[2][1]), (q[1][0], y, q[1][1])], shade(col, .85), (t[0], 0, t[1]))     # only the riser that shows, or it stops the walker
+        m.face([(q[3][0], g-.5, q[3][1]), (q[2][0], g-.5, q[2][1]), (q[2][0], y, q[2][1]), (q[3][0], y, q[3][1])], STONE, (-o[0], 0, -o[1]))
         s += .34
         y -= .19
+
+
+STAIRS = (5, 28, 58, 71)                                     # pieces of the upper wall that run straight, with no gate or tower beside them
 
 
 def walls():
@@ -158,7 +166,7 @@ def walls():
     m.base = 0.
     tw = [(332, -405.5, 4.2), (353, -353, 4.2), (524, -349, 5.)]
     p, tops = curtain(m, UPPER, 1 if turn(UPPER) else -1, 1, rise=4., towers=tw)
-    for i in (12, 34, 58):
+    for i in STAIRS:
         steps(m, p, tops, 1 if turn(UPPER) else -1, i, 2.3, 16)
     round_tower(m, 524.5, -349.5, 5., 8.6, arch=(430, -400))
     m.write("osm_square_kale_walls", hull(UPPER), "Скопско Кале", hide=[{"ring": strip(), "above": -1.}])

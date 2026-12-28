@@ -441,8 +441,6 @@ def bezisten():
     lane = sh.Polygon([f(c-half, -.4), f(c+half, -.4), f(c+half, T+.4), f(c-half, T+.4)])
     core.floor(m, lane, (150, 146, 134), lift=.06)
     sides = [sh.Polygon([f(0, 0), f(c-half, 0), f(c-half, T), f(0, T)]), sh.Polygon([f(c+half, 0), f(S, 0), f(S, T), f(c+half, T)])]
-    link = sh.Polygon([f(c-half-.1, T/2-.01), f(c+half+.1, T/2-.01), f(c+half+.1, T/2+.01), f(c-half-.1, T/2+.01)])
-    body = sh.union_all(sides)
     m.write("osm_1559868985_Bezisten", "Безистен", noSkirt=True, walls=[[round(v, 2) for v in p] for p in sides[0].exterior.coords[:-1]])
 
 
