@@ -39,7 +39,8 @@ def check():
     pos = np.array([[-.9,-.9,0],[.9,-.9,0],[0,.9,0]])
     a = City({i:(pos+[3*i,0,0],np.zeros((3,2)),np.full((3,4),255)) for i in range(2)})
     rt = rl.load_render_texture(100,100)
-    for keys in ([0,1],[1]):
+    # A shadow draw with different ranges must invalidate the cached city upload.
+    for keys in ((0,1), (0,1), [1], (0,1), (1,)):
         rl.begin_texture_mode(rt)
         rl.clear_background(rl.BLACK)
         rl.rl_set_matrix_projection(rl.matrix_identity())

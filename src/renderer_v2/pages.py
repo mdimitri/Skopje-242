@@ -65,14 +65,14 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
         return arrays
     original, _, additions, *_ = virtual.entries[off]
     cursor = original[1] if original else 0
-    chunks = [np.arange(cursor, dtype=np.uint32)]
+    chunks = []
+    copied = 0
     for index, item in enumerate(additions):
         if item[0] != "bin":
             return arrays
         _, path, _, count, _ = item
         level = tier if isinstance(tier, str) else tier[index]
         if level == "ultra":
-            chunks.append(np.arange(cursor, cursor+count, dtype=np.uint32))
             cursor += count
             continue
         stamp = Path(path).stem
@@ -82,16 +82,21 @@ def visual_tier(virtual, off, arrays, tier, *, allow_cook=True):
                 # Publish the full mesh and let the separate reduction worker
                 # replace it later without blocking the main chunk queue.
                 tier[index] = "ultra"
-                chunks.append(np.arange(cursor,cursor+count,dtype=np.uint32))
                 cursor += count
                 continue
             ids = _corners(stamp, level, source if allow_cook else None, count)
         except (OSError, EOFError, ValueError, KeyError, IndexError):
-            ids = np.arange(count, dtype=np.uint32)
+            cursor += count
+            continue
+        if copied < cursor:
+            chunks.append(np.arange(copied, cursor, dtype=np.uint32))
         chunks.append(ids + cursor)
         cursor += count
-    if cursor != len(arrays[0]):
+        copied = cursor
+    if not chunks or cursor != len(arrays[0]):
         return arrays
+    if copied < cursor:
+        chunks.append(np.arange(copied, cursor, dtype=np.uint32))
     if (kernels and tuple(a.dtype for a in arrays) == (np.float32, np.float32, np.uint8)
             and tuple(a.shape[1:] for a in arrays) == ((3,), (2,), (4,))):
         indices = np.concatenate(chunks)

@@ -209,6 +209,7 @@ def main():
                 full = visual_tier(virtual,off,both,request,allow_cook=False)
             stream.published(1)
             assert stream.current[1] == (0,0)
+            assert full is both  # no gather or copy when every building stays at full detail
             for actual, expected in zip(full,both):
                 np.testing.assert_array_equal(actual,expected)
             camera = rl.Camera3D(rl.Vector3(160,0,0),rl.Vector3(),rl.Vector3(0,1,0),30.,0)

@@ -57,6 +57,8 @@ class City:
         self._cnt_buf = rl.ffi.new("int *")
         self._white_buf = rl.ffi.new("float[4]", [1.]*4)
         self.index = {}
+        self._keys = None
+        self._indices = self._uploaded = None
 
     def __init__(self,arrays):
         self._init_kernel()
@@ -90,19 +92,26 @@ class City:
     def draw(self, keys, material):
         if not keys:
             return
-        indices = np.fromiter((self.index[k] for k in keys),np.int32,len(keys))
+        if isinstance(keys, tuple) and self._keys == keys:
+            indices = self._indices
+        else:
+            indices = np.fromiter(map(self.index.__getitem__, keys),np.int32,len(keys))
+            if isinstance(keys, tuple):
+                self._keys, self._indices = keys, indices
         vp = rl.matrix_multiply(rl.rl_get_matrix_modelview(),rl.rl_get_matrix_projection())
         if self.record and len(self.views)<512:
             self.views.append((indices,tuple(getattr(vp,"m"+str(i)) for i in range(16))))
         self.submit(indices,vp,material)
 
     def submit(self, indices, vp, material):
-        batch = self.bounds[indices]
-        if len(batch)>len(self.index):
+        if len(indices)>len(self.index):
             raise ValueError("indirect batch exceeds arena capacity")
         rl.rl_draw_render_batch_active()
-        self.bind(SSBO,self.input)
-        self.subdata(SSBO,0,batch.nbytes,batch.ctypes.data)
+        if indices is not self._uploaded:
+            batch = self.bounds[indices]
+            self.bind(SSBO,self.input)
+            self.subdata(SSBO,0,batch.nbytes,batch.ctypes.data)
+            self._uploaded = indices if indices is self._indices else None
         self.base(SSBO,0,self.input)
         self.base(SSBO,1,self.output)
         rl.rl_enable_shader(self.program)

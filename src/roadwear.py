@@ -8,6 +8,7 @@ import numpy as np
 import pyray as rl
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filter
+import startcache
 
 SIDE, RES, FINE = 8, 2, 4                  # chunks along the texture, its pixels per metre, pixels per metre while measuring
 REACH = 16.0                               # metres that fill the 8 bits (gl3d.SOLID_FS)
@@ -41,6 +42,12 @@ def measure(w, key):
     """Work out a chunk's distances; runs on the chunk-prep thread."""
     if key in _fields:
         return
+    _fields[key] = startcache.cached(w, f"roadwear_{key[0]}_{key[1]}",
+                                    (_measure, _asphalt, _halve, _street),
+                                    lambda: _measure(w, key), (w.chunk, REACH, FINE, RES, tuple(ASPHALT)))
+
+
+def _measure(w, key):
     pad = int(REACH)
     n = int(w.chunk + 2 * pad) * FINE
     img = Image.new("1", (n, n))
@@ -58,7 +65,7 @@ def measure(w, key):
     out = np.empty(near.shape + (4,), np.uint8)
     out[..., 0] = np.minimum(near * (255 / REACH), 255)
     out[..., 1:] = np.repeat(np.repeat(_street(_halve(d, FINE)), RES, 0), RES, 1)[pad * RES:-pad * RES, pad * RES:-pad * RES]
-    _fields[key] = np.ascontiguousarray(out)
+    return out
 
 
 def _halve(d, k):

@@ -30,6 +30,9 @@ def _with_proxy(key, arrs):
 def _job(spec):
     import gl3d                                            # the worker imports it once
     kind = spec[0]
+    if kind == "groundskeeper":
+        import mowart
+        return mowart.body(*spec[1:])
     if kind == "ped":
         return gl3d.ped_visual(*spec[1:], with_normals=True)
     if kind == "car":

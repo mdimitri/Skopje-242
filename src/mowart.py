@@ -130,14 +130,18 @@ def body(foot, step, swing, hero, pose="work", amount=8):
     )
 
 
+def upload_pose(models, key, data):
+    if len(models) >= 64:
+        gl3d.free_model(models.pop(next(iter(models)))[0])
+    arrays, grip = data
+    models[key] = gl3d.object_detail(gl3d.make_model(*arrays), "character"), grip
+
+
 def person(models, key, x, y, z, yaw, pitch=0, roll=0):
     from render import _rigid_mat
 
     if key not in models:
-        if len(models) >= 64:
-            gl3d.free_model(models.pop(next(iter(models)))[0])
-        arrays, grip = body(*key)
-        models[key] = gl3d.object_detail(gl3d.make_model(*arrays), "character"), grip
+        upload_pose(models, key, body(*key))
     model, grip = models[key]
     rl.draw_mesh(model.meshes[0], model.materials[0], _rigid_mat(x, y, z, yaw, pitch, -roll))
     return grip
@@ -287,6 +291,12 @@ def draw(f, world, models, shift, hero):
         offset = (1-amount)*side
         step = int(f.phase * 12) % 16 if abs(f.speed) > .08 and f.foot and amount == 1 else -1
         key = f.foot, step, round(6 * (f.swing if f.foot else f.steer)), who, "work", round(8*amount)
+        if not active and key not in models:
+            # Keep the last working pose and its matching tool sockets while
+            # a worker skins the next one. Player handoffs stay synchronous.
+            previous = next((k for k in reversed(models) if k[0] == f.foot and k[3:] == key[3:]), None)
+            if previous and shift.poses.want(key, ("groundskeeper", *key)):
+                key = previous
         hop = 0 if f.foot else .19*math.sin(math.pi*amount)
         grip = person(models, key, f.p - offset*s, y + lift*amount + hop, f.q + offset*c, f.yaw,
                       f.pitch*amount, f.roll*amount)

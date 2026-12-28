@@ -529,6 +529,7 @@ class FarView:
         d2 = [(v[0] - x) ** 2 + (v[2] - y) ** 2 for v in sp]
         o = sorted(range(len(items)), key=d2.__getitem__)                 # nearest first: they get built first
         self._items = [items[i] for i in o]
+        self._gpu_plan = None
         self._sp = np.asarray([sp[i] for i in o], np.float64).reshape(-1, 4)
 
     def _resident(self, visible, skip):
@@ -594,39 +595,53 @@ class FarView:
         ranges = []
         # Captured prisms still use the CPU visibility list. Resident buffers
         # can test their exact bounds directly, including trees above the sphere.
-        captures = None
-        if self.forest and self.gpu:
-            captures = set(visible)
-            resident = self._resident([k for k in items if k not in skip], skip)
+        indirect = self.forest and self.gpu
+        if indirect:
+            # GPU culling uses the whole plan. Its ownership changes only at
+            # a cell boundary or when a near mesh enters/leaves the view.
+            if self._gpu_plan is None or self._gpu_plan[0] != skip:
+                resident = self._resident([k for k in items if k not in skip], skip)
+                self._gpu_plan = (set(skip), tuple(k for k in resident if k in self.forest.index),
+                                  tuple(k for k in resident if k in self.roots),
+                                  tuple(k for k in resident if len(k) == 2))
+            _, keys, ranges, resident = self._gpu_plan
+            captures = set(visible) | self._retain
         else:
             resident = self._resident(visible,skip)
-        if self.forest:
-            keys = [k for k in resident if k in self.forest.index]
-            if keys:
-                rl.set_shader_value(self.forest.shader,self.forest.fade,rl.ffi.new("float[4]",fade),rl.SHADER_UNIFORM_VEC4)
-                self.forest.draw(keys,self.forest.model.materials[0])
-                n += 1
+            if self.forest:
+                keys = [k for k in resident if k in self.forest.index]
+        if self.forest and keys:
+            rl.set_shader_value(self.forest.shader,self.forest.fade,rl.ffi.new("float[4]",fade),rl.SHADER_UNIFORM_VEC4)
+            self.forest.draw(keys,self.forest.model.materials[0])
+            n += 1
+        replaced = set()
         for k in resident:
-            blocks, trees = self.models.get(k, (None, None))
-            submit = self.gpu and k in self.roots
-            if self.roots:
-                blocks = self.roots.get(k)
-            if caps is not None and len(k) == 2 and (captures is None or k in captures or k in self._retain):
+            if indirect and k not in captures:
+                continue
+            if caps is not None and len(k) == 2:
                 if not cull_on:
                     RL.rlEnableBackfaceCulling()
                     cull_on = True
                 if caps.draw(k, cam, dark, sprite_distance=sprite_distance, manage_cull=False, city_tint=city_tint, fr=fr):
-                    blocks = None
-                    submit = False
+                    replaced.add(k)
                     n += 1
-            if submit:
-                ranges.append(k)
+            if indirect:
+                continue
+            blocks, trees = self.models.get(k, (None, None))
+            if k in replaced:
+                blocks = None
+            elif self.roots:
+                blocks = self.roots.get(k)
+                if self.gpu and k in self.roots:
+                    ranges.append(k)
             for m in (blocks, trees):
                 if m is not None:
                     fallback.append(m)
                     n += 1
         if cull_on:
             RL.rlDisableBackfaceCulling()
+        if indirect and replaced:
+            ranges = tuple(k for k in ranges if k not in replaced)
         if ranges:
             self.gpu.draw(ranges, self.gpu.model.materials[0])
             n += 1

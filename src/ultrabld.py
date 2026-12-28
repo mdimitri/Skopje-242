@@ -548,10 +548,18 @@ def _replace_posts(world, meta):
     rings = [sh.Polygon(area["ring"]) for area in meta.get("hide") or ()]
     drop = meta.get("dropPosts") or ()
 
-    def gone(p):
-        return (any(math.hypot(p[0] - x, p[1] - z) < r for x, z, r in drop) or
-                any(r.contains(sh.Point(p[0], p[1])) for r in rings))
     if (rings or drop) and hasattr(world, "posts"):
+        bounds = [r.bounds for r in rings] + [(x-r, z-r, x+r, z+r) for x, z, r in drop]
+        left, top, right, bottom = zip(*bounds)
+        x0, z0, x1, z1 = min(left), min(top), max(right), max(bottom)
+
+        def gone(p):
+            px, pz = p[:2]
+            if not (x0 <= px <= x1 and z0 <= pz <= z1):
+                return False
+            return (any(math.hypot(px - x, pz - z) < r for x, z, r in drop) or
+                    any(sh.contains_xy(r, px, pz) for r in rings))
+
         world.posts = [p for p in world.posts if not gone(p)]
         world.lamps = [p for p in world.lamps if not gone(p)]
     if meta.get("solids"):

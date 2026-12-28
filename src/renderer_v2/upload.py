@@ -26,6 +26,12 @@ class Upload:
             while self.streams:
                 handle, data = self.streams[-1]
                 bind(ARRAY, handle)
+                if data.nbytes <= BLOCK:
+                    allocate(ARRAY, data.nbytes, data.ctypes.data, 0x88E4)
+                    self.streams.pop()
+                    if self.streams and deadline is not None and time.perf_counter() >= deadline:
+                        return None
+                    continue
                 if self.offset == 0:
                     allocate(ARRAY, data.nbytes, None, 0x88E4)
                 size = min(BLOCK, data.nbytes - self.offset)

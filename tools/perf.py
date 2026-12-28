@@ -36,6 +36,8 @@ ap.add_argument("--reconstruct", action="store_true", help="enable V2 temporal r
 ap.add_argument("--size", default="", help="window size; default: the resolution in settings.json")
 ap.add_argument("--view", default="top", choices=("top", "chase", "heli"), help="top-down, chase, or airborne helicopter")
 ap.add_argument("--boulevard", action="store_true", help="script the Aerodrom to Novo Lisice chase camera drive")
+ap.add_argument("--vardar", action="store_true", help="fly downstream over the central Vardar bridges")
+ap.add_argument("--adaptive", action="store_true", help="use the game's live traffic and pedestrian detail scaler")
 ap.add_argument("--stream-flight",action="store_true",help="sweep the helicopter across 600 m of streamed chunks and return")
 ap.add_argument("--stress", action="store_true", help="1080p by default, maximum traffic and pedestrians, widest zoom, explosion during capture")
 ap.add_argument("--hour", default="")
@@ -55,6 +57,8 @@ if a.boulevard and (a.view != "chase" or a.mode != "car" or a.survey):
     ap.error("--boulevard requires --mode car --view chase without --survey")
 if a.survey and a.frames < 395:
     ap.error("--survey requires at least 395 frames")
+if a.vardar and (a.view != "heli" or a.stream_flight or a.survey):
+    ap.error("--vardar requires --view heli without --stream-flight or --survey")
 if a.stream_flight and a.view != "heli":
     ap.error("--stream-flight requires --view heli")
 a.trace = a.trace or a.gpu or a.stream_flight
@@ -67,6 +71,7 @@ if a.stress:
 
 game = ["main.py", "--test", str(a.frames)]
 os.environ["SK242_PERF_KEEP_MODE"] = "1"
+os.environ["SK242_PERF_ADAPTIVE"] = "1" if a.adaptive else "0"
 if not a.audio:
     game.append("--mute")
 if a.size:
@@ -182,6 +187,27 @@ def _scenario_update(self, dt, inp, steps):
         car.az = self.w.ground_y(x, car.y)
         car.vx = car.vy = car.vz = 0.
         cur["boulevard_position"] = [car.x,car.y]
+    if a.vardar and self.mode == "car":
+        # Interpolate the river centreline with a continuous camera heading.
+        from scipy.interpolate import CubicSpline
+        if not hasattr(_scenario_update, "river"):
+            points = [(150,-406), (250,-182), (350,-27), (450,72), (550,134),
+                      (700,194), (850,247), (950,257), (1100,246)]
+            distance = [0.]
+            for p, q in zip(points, points[1:]):
+                distance.append(distance[-1] + math.dist(p, q))
+            _scenario_update.river = CubicSpline(distance, points)
+            _scenario_update.frame = 0
+        path = _scenario_update.river
+        s = path.x[-1] * max(0, _scenario_update.frame-a.warm) / max(1, a.frames-a.warm-1)
+        _scenario_update.frame += 1
+        car = self.car
+        car.x, car.y = map(float, path(s))
+        dx, dz = path(s, 1)
+        car.h = math.atan2(dz, dx)
+        car.az = self.w.ground_y(car.x, car.y) + 85.
+        car.vz = car.vx = car.vy = 0.
+        cur["flight_position"] = [car.x, car.az, car.y]
     if a.stream_flight and self.mode=="car":
         car = self.car
         if not hasattr(_scenario_update,"start"):
@@ -302,7 +328,7 @@ def _sub(modname, cls, meth):
     setattr(C, meth, w)
 for spec in (("render", "Renderer", "_actors"), ("render", "Renderer", "_decals"), ("render", "Renderer", "_overview"),
              ("bake", "Streamer", "_load_meshes"), ("bake", "Streamer", "_bake"),
-             ("night", "Night", "draw"), ("sunshadow", "SunShadow", "_draw_depth"),
+             ("night", "Night", "draw"),
              ("actors", "Traffic", "update"), ("actors", "Peds", "update"), ("trafficproc", "TrafficProc", "step")):
     _sub(*spec)
 
@@ -482,7 +508,7 @@ valid_scene = len(scene_frames) == len(F) and all(
 if not valid_scene:
     errors["scenario"] = "The requested player mode or airborne helicopter did not persist for the capture"
 out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", renderer=gpu_choice.active, render_path=M.renderer_v2.ACTIVE,
-           settings=effective_settings, world=a.world, frames=len(F), hour=a.hour, audio=a.audio,
+           settings=effective_settings, world=a.world, frames=len(F), hour=a.hour, audio=a.audio, adaptive=a.adaptive,
            startup_s=round(state["startup_s"], 2), complete=len(F) >= a.frames - a.warm and not exit_code,
            frame_ms=dict(mean=round(statistics.mean(ft), 2), median=round(statistics.median(ft), 2),
                          p95=round(q[int(len(q) * 0.95) - 1], 2),
@@ -492,6 +518,8 @@ out = dict(tag=tag, mode=a.mode, view=a.view, size=a.size or "settings", rendere
            cpu_count=os.cpu_count(), errors=errors, per_frame=sub)
 if a.boulevard:
     out["route"] = "Aerodrom to Novo Lisice"
+if a.vardar:
+    out["route"] = "Centar along Vardar"
 if scene_frames:
     out["population"] = {key: [min(s[key] for s in scene_frames), max(s[key] for s in scene_frames)]
                          for key in population}

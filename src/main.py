@@ -1009,7 +1009,9 @@ def main():
     tree_jobs = []
 
     # Independent work can overlap the layout and paving workers.
+    import binart
     with ThreadPoolExecutor(2, "tree-load") as trees:
+        bin_pixels = trees.submit(binart.weathered)
         if getattr(world, "version", 0) >= bake_mod.TREES_FROM:
             import treegen
             for label, work in (("Модели на дрвјата", treegen.warm), ("Лисја", fx_mod.warm_leaf_atlas)):
@@ -1086,6 +1088,8 @@ def main():
             loader.rows = []
         for job in tree_jobs:
             load_while_drawing(job.result)
+        binart.warm(load_while_drawing(bin_pixels.result))
+        del bin_pixels
     _t = time.perf_counter()
     if not a.demo:
         world.lawns = {}
@@ -1415,6 +1419,8 @@ def main():
 
     _rw_cache = [None]
     last_stream_eye = None
+    fast_until = 0.
+    traffic_lod = 1.
 
     def ring_want(x_, z_, far, near, mid=1e18, cam_=None):
         """Chunks round (x_, z_): first the visible ones nearer than far (gap to the chunk's nearest point), then, so that nothing has to load
@@ -1650,6 +1656,7 @@ def main():
     mouse_steer = 0.0
     show_dbg = a.test > 0 and not test_cockpit
     perf_capture = bool(a.test and os.environ.get("SK242_PERF_KEEP_MODE"))
+    adaptive = not a.test or (perf_capture and os.environ.get("SK242_PERF_ADAPTIVE") == "1")
     shake = 0.0
     frame = 0
     t_game = 0.0
@@ -3467,6 +3474,7 @@ def main():
         if streamer.building_stream:
             streamer.building_stream.camera(cam, sh)
         streamer.focus = (av_.x, av_.y) if av_ is not None else None      # tree detail by distance from the avatar, in every view
+        streamer.eye_height = max(0., cam.position.y - world.ground_y(fx, fy)) if renderer.heli_view else 0.
         if street_on:                              # street view: chunks out to 1.35x the full-detail radius, FarView takes over beyond
             o_ = sim.car if sim.mode == "car" else sim.walker
             far_, near_ = detail_radius * 1.35, detail_radius
@@ -3476,17 +3484,22 @@ def main():
                 elapsed = t_game-t0
                 moved = math.hypot(o_.x-x0,o_.y-z0)
                 if 0.001 < elapsed < .25 and 6*elapsed < moved < 140*elapsed:
+                    if moved > 18*elapsed:
+                        fast_until = t_game + .5
                     lead = min(2.,S/moved*elapsed)/elapsed
                     dx,dz = (o_.x-x0)*lead,(o_.y-z0)*lead
                     # Preserve the visible prefix. Rank only the outer prefetch ring
                     # by distance to the predicted eye, including driving backwards.
-                    def priority(k):
-                        gap = math.hypot(max(0,abs((k[0]+.5)*S-o_.x)-S*.5),
-                                         max(0,abs((k[1]+.5)*S-o_.y)-S*.5))
+                    near_keys, ahead = [], []
+                    for k in wanted:
+                        x, z = (k[0]+.5)*S-o_.x, (k[1]+.5)*S-o_.y
+                        gap = math.hypot(max(0,abs(x)-S*.5), max(0,abs(z)-S*.5))
                         if gap <= far_+8:
-                            return -1
-                        return ((k[0]+.5)*S-o_.x-dx)**2+((k[1]+.5)*S-o_.y-dz)**2
-                    wanted = sorted(wanted,key=priority)
+                            near_keys.append(k)
+                        elif (cp_on or moved <= 18*elapsed or x*dx + z*dz >= 0
+                              or x*cfx_ + z*cfz_ >= 0):
+                            ahead.append(((x-dx)**2 + (z-dz)**2, k))
+                    wanted = near_keys + [k for _, k in sorted(ahead)]
             last_stream_eye = (o_.x,o_.y,t_game)
             lod = True
             renderer.view_far = 4650.0 if renderer.heli_view else (1000.0 if sim.clock.dark > 0.15 else 850.0)
@@ -3495,13 +3508,20 @@ def main():
         else:
             renderer.view_far, renderer.far_keys = 0.0, None
             wanted = want_list(cam_x, cam_y, ppm, sw, sh, S) if lod else []
+        # Move the existing cross-fades inward gradually during fast travel.
+        # The driven vehicle always keeps its own model and steering.
+        fast_view = street_on and t_game < fast_until
+        traffic_lod += ((.65 if fast_view else 1.) - traffic_lod) * -math.expm1(-3.*dt)
+        renderer.LOD_PX = type(renderer).LOD_PX / traffic_lod
+        renderer.HIGH_PX = type(renderer).HIGH_PX / traffic_lod
         if a.test:
             guard.run("stream", streamer.update, wanted, lod, 2.5, lite_)
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, sim.clock.dark)
         if lod:
             torch = sim.kit and sim.kit.key == "torch" and sim.kit.on
             guard.run("nightprep", night.prepare_with_torch if torch else night.prepare, cam, rect, ppm, sim, sim.clock.dark, sh, sf_on)
-            if not indoor_:
+            # At speed, use the resident skyline between capture slices.
+            if not indoor_ and (not fast_view or frame % 6 == 0):
                 guard.run("farprep", renderer.prepare_far, cam, Hc)
             guard.run("sun", sunshadow.update, sim.clock.hour, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, sim.clock.dark, wx.cloud, renderer, sim)
             renderer.sun = sunshadow.L
@@ -3804,13 +3824,13 @@ def main():
                 fps_acc.update(t=t_now, n=0, ms={}, cm=cpu_m, cp=cpu_p, cpus=set())
         guard.ms.clear()
         gc_t[1] = 0.0
-        if not a.test and len(ft_hist) >= 60:              # quality scaler: a slow PC thins the crowds a little instead of stuttering
+        if adaptive and len(ft_hist) >= 60:                # normal gameplay or explicit adaptive benchmark
             avg_ = sum(ft_hist[-60:]) / 60.0
             if avg_ > 1 / 57:                              # aim for 60 fps: thin the crowds step by step until the frame fits
                 auto_q = max(0.45, auto_q - 0.004)
             elif avg_ < 1 / 66:
                 auto_q = min(1.0, auto_q + 0.002)
-            if os.environ.get("SK242_VSYNC") != "0" and t_now - vs_t > 5.0:      # adaptive vsync: off if clearly below refresh rate, back on once safely above it
+            if not a.test and os.environ.get("SK242_VSYNC") != "0" and t_now - vs_t > 5.0:      # adaptive vsync: off if clearly below refresh rate, back on once safely above it
                 mon_hz = rl.get_monitor_refresh_rate(rl.get_current_monitor()) or 60
                 on_hz = min(mon_hz * 1.10, 138.0)
                 if vs_on and avg_ > 1.0 / (mon_hz * 0.83):
@@ -3906,7 +3926,6 @@ def main():
     if getattr(sunshadow, "atlas", None) is not None:
         sunshadow.atlas.close()
     gl3d.close_lens_textures()
-    import binart
     binart.close()
     carwear.close()
     cockpit.close()

@@ -23,7 +23,13 @@ def check_stream_wait():
     from bake import Streamer
     key = (1,2)
     st = Streamer.__new__(Streamer)
-    st.world = SimpleNamespace(chunks={key: {"m": {17:(0,3)}}})
+    st.world = SimpleNamespace(chunk=120, chunks={key: {"m": {17:(0,3)}}})
+    st.focus = (180, 300)
+    assert st._tree_want(key, False) == 4
+    st.eye_height = 85.
+    assert st._tree_want(key, False) == 3
+    st.eye_height = 15.
+    assert st._tree_want(key, False) == 4
     st._part = {}
     st.terrain = None
     # A previous frame started a read. No deadline on this call must

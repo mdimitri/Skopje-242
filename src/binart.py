@@ -23,25 +23,35 @@ def close():
     textures.clear()
 
 
+def weathered():
+    # Expose steel where the paint flakes. Corrosion spreads upwards from the wet base.
+    from PIL import Image
+    def sample(key):
+        with Image.open(ROOT / (key + ".jpg")) as im:
+            return np.asarray(im.convert("RGB"), np.float32)
+    green = sample("green_metal_rust")
+    rust = sample("rusty_metal_sheet")
+    mud = sample("brown_mud_02")
+    h = np.linspace(0, 1, len(green), dtype=np.float32)[:, None]
+    corrosion = rust[:,:,0]-rust[:,:,2] + h**4*47 + (mud[:,:,0]-90)*.4
+    mask = np.clip((corrosion-38)/14, 0, 1)[:,:,None]
+    paint = green * (1.46 + .24*h[:,:,None])
+    rgb = paint + mask*(rust*(.85+h[:,:,None]*.3)-paint)
+    grime = np.clip((h-.7)*3 + (mud[:,:,0]-90)/170, 0, .85)[:,:,None]
+    rgb += grime*(mud*.65-rgb)
+    return np.clip(rgb,0,255).astype(np.uint8)
+
+
+def warm(pixels):
+    textures["weathered"] = gl3d._np_texture(pixels)
+    for name in ("rusty_metal_sheet", "Plastic018B", "Cardboard001", "Paper003", "puddle"):
+        texture(name)
+
+
 def texture(name):
     if name not in textures:
         if name == "weathered":
-            # Expose steel where the paint flakes. Corrosion spreads upwards from the wet base.
-            from PIL import Image
-            def sample(key):
-                with Image.open(ROOT / (key + ".jpg")) as im:
-                    return np.asarray(im.convert("RGB"), np.float32)
-            green = sample("green_metal_rust")
-            rust = sample("rusty_metal_sheet")
-            mud = sample("brown_mud_02")
-            h = np.linspace(0, 1, len(green), dtype=np.float32)[:, None]
-            corrosion = rust[:,:,0]-rust[:,:,2] + h**4*47 + (mud[:,:,0]-90)*.4
-            mask = np.clip((corrosion-38)/14, 0, 1)[:,:,None]
-            paint = green * (1.46 + .24*h[:,:,None])
-            rgb = paint + mask*(rust*(.85+h[:,:,None]*.3)-paint)
-            grime = np.clip((h-.7)*3 + (mud[:,:,0]-90)/170, 0, .85)[:,:,None]
-            rgb += grime*(mud*.65-rgb)
-            textures[name] = gl3d._np_texture(np.clip(rgb,0,255).astype(np.uint8))
+            textures[name] = gl3d._np_texture(weathered())
             return textures[name]
         tex = rl.load_texture(str(ROOT / (name + ".jpg")))
         rl.gen_texture_mipmaps(tex)

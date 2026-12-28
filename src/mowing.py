@@ -330,6 +330,8 @@ def assign(key, candidates):
 
 class Shift:
     def __init__(self):
+        import modelpool
+        self.poses = modelpool.Builder(limit=4)
         self.now = 0.0
         self.fields = {}
         self.visible = []
@@ -391,6 +393,10 @@ class Shift:
                     f = self.fields[key] = Field(site, sim.clock.day)
                     if not day:
                         f.state = "off"
+                    else:
+                        pose = (f.foot, -1, 0, None, "work", 8)
+                        if pose not in self.models:
+                            self.poses.want(pose, ("groundskeeper", *pose))
                 if math.hypot(f.cx - x, f.cz - z) > 88:
                     continue
                 self.visible.append(f)
@@ -475,14 +481,22 @@ class Shift:
         f.speed = 0
         self.active = None
 
-    def draw(self, sim, overhead=False):
+    def draw(self, sim, overhead=False, frustum=None):
         import mowart
 
+        for key, data in self.poses.ready():
+            if key not in self.models:
+                mowart.upload_pose(self.models, key, data)
         if self.visible:
             # The city's meshes are two-sided. Only the glow should skip depth writes.
             rl.rl_disable_backface_culling()
             rl.rl_enable_depth_mask()
         for f in self.visible:
+            if frustum and f is not self.active and f is not self.offer:
+                # Include the bench, worker and flying clippings beyond the lawn.
+                radius = .5 * math.hypot(f.w, f.h) + 6
+                if not frustum.sphere(f.cx, sim.w.ground_y(f.cx, f.cz), f.cz, radius):
+                    continue
             if overhead:
                 age = self.growth(f)
                 # The overhead pass omits upright grass. Draw only cut strips.

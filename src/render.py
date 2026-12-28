@@ -1590,7 +1590,7 @@ class Renderer:
             if lod and show_meshes and not mirror and (st.detail > 0 or (shift and shift.visible)):
                 grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift)
                 if shift:
-                    shift.draw(sim, overhead=H > 0)
+                    shift.draw(sim, overhead=H > 0, frustum=fr)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)
