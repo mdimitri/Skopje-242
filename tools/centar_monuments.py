@@ -6,11 +6,12 @@ ground under it, with colliders for its steps, basin and pedestal. The old built
 import math
 import random
 
+import numpy as np
 import shapely as sh
 
 import centar_river as river
 import square_figures as figures
-from square_figures import add_equestrian_statue, add_lion, add_phalanx_warrior, add_standing_figure
+from square_figures import add_equestrian_statue, add_lion, add_phalanx_warrior
 from centar_river import BROWN, GOLD, GRANITE, GRANITE_D, MARBLE, MARBLE_D, PATINA, Part, lamp, statue
 
 BRONZE, BRONZE_D = (112, 82, 50), (70, 54, 38)
@@ -292,6 +293,73 @@ def rider(m, x, z, yaw):
         m.solid(x+c*f, z+s*f, 2.1 if f == 0 else 1.7, lo, y+7)
 
 
+def loft(m, rings, col):
+    """Skin over a row of closed rings with the same number of points."""
+    mid = [np.mean(r, 0) for r in rings]
+    for a, b, ca, cb in zip(rings, rings[1:], mid, mid[1:]):
+        for i in range(len(a)):
+            j = (i+1) % len(a)
+            m.face([tuple(a[i]), tuple(a[j]), tuple(b[j]), tuple(b[i])], col, tuple(np.mean([a[i], a[j], b[j], b[i]], 0)-(ca+cb)/2))
+
+
+def throned(m, x, y, z, yaw, k, col, dark, sceptre=False):
+    """A crowned ruler on a throne: pleated robe over the knees, cloak, beard, hands on the lion arms."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    T = lambda f, u, v=0.: (x+(c*f-s*v)*k, y+u*k, z+(s*f+c*v)*k)
+    B = lambda f, u, v, l, h, w, q: m.block(*T(f, u, v), l*k, h*k, w*k, q, yaw=yaw)
+    B(.06, 0, 0, 1.25, .1, 1.24, dark)
+    B(-.1, .1, 0, .8, .38, 1.02, dark)
+    B(-.42, .1, 0, .16, 1.62, 1.02, dark)                   # back with a stepped top and two knobs
+    B(-.42, 1.72, 0, .16, .14, .62, dark)
+    B(.62, .1, 0, .46, .1, .8, dark)
+    for v in (-.46, .46):
+        m.ball(T(-.42, 1.82, v*.96), (0, 1, 0), .1*k, .08*k, .08*k, col, st=6, sl=10)
+        B(-.06, .48, v, .72, .4, .12, dark)
+        B(-.04, .88, v, .8, .07, .16, col)
+        m.ball(T(.38, .88, v), (c, 0, s), .1*k, .09*k, .09*k, col, st=6, sl=10)
+        m.ball(T(.46, .85, v), (c, 0, s), .06*k, .05*k, .05*k, col, st=5, sl=8)
+        B(.33, .1, v, .12, .7, .1, col)
+    N = 40
+    def ring(f, u, tilt, w, t, fold):                       # tilt 0: across a level body part; pi/2: across an upright one
+        out = []
+        for i in range(N):
+            a = math.tau*i/N
+            q = 1+fold*math.cos(10*a)
+            d = math.sin(a)*t*q
+            out.append(np.array(T(f+d*math.sin(tilt), u+d*math.cos(tilt), math.cos(a)*w*q)))
+        return out
+    H = math.pi/2
+    loft(m, [ring(-.12, .62, 0, .3, .16, .0), ring(.15, .64, 0, .33, .17, .02), ring(.42, .64, .1, .35, .165, .03), ring(.57, .58, .6, .36, .16, .035),
+             ring(.62, .44, 1.2, .35, .15, .05), ring(.64, .3, H, .35, .15, .06), ring(.67, .21, H, .4, .19, .075)], col)
+    for v in (-.13, .15):
+        m.ball(T(.84, .235, v), (c, 0, s), .12*k, .05*k, .06*k, col, st=5, sl=8)
+    body = [(-.05, .56, .3, .2, .02), (-.05, .78, .25, .18, .02), (-.03, 1.02, .28, .19, .015), (-.02, 1.2, .33, .18, .01), (-.03, 1.32, .3, .13, 0), (-.02, 1.39, .13, .09, 0), (0, 1.48, .07, .075, 0)]
+    loft(m, [ring(f, u, H, w, t, q) for f, u, w, t, q in body], col)
+    cloak = [(-.1, 1.37, .2, .12), (-.12, 1.28, .39, .17), (-.15, 1.0, .43, .17), (-.17, .7, .45, .16), (-.17, .5, .46, .15)]
+    loft(m, [ring(f, u, H, w, t, .02) for f, u, w, t in cloak], dark)
+    m.pipe(T(.14, 1.24, -.1), T(.15, 1.24, .1), .035*k, .035*k, dark, n=8)                  # clasp
+    m.pipe(T(.13, .8, 0), T(.17, 1.2, 0), .045*k, .05*k, dark, n=8)                          # band down the chest
+    for v in (-1, 1):
+        m.ball(T(-.02, 1.25, v*.31), (0, 1, 0), .11*k, .11*k, .1*k, col, st=6, sl=10)
+        m.pipe(T(-.02, 1.25, v*.33), T(.06, .98, v*.43), .1*k, .095*k, col, n=12)
+        m.pipe(T(.06, .98, v*.43), T(.36, 1.0, v*.44), .11*k, .075*k, col, n=12)            # wide sleeve
+        m.ball(T(.42, 1.0, v*.44), (c, 0, s), .08*k, .04*k, .055*k, col, st=5, sl=8)
+    m.ball(T(.03, 1.6), (0, 1, 0), .15*k, .115*k, .105*k, col, st=9, sl=14)
+    m.ball(T(-.02, 1.58), (0, 1, 0), .16*k, .12*k, .13*k, col, st=8, sl=14)                 # hair
+    m.ball(T(.1, 1.47), (.45*c, -1, .45*s), .13*k, .06*k, .08*k, col, st=7, sl=10)          # beard
+    m.ball(T(.148, 1.6), (0, 1, 0), .035*k, .02*k, .018*k, col, st=4, sl=6)
+    for v in (-.042, .042):
+        m.ball(T(.128, 1.645, v), (-s, 0, c), .03*k, .012*k, .012*k, dark, st=4, sl=6)      # brows
+    hx, hy, hz = T(.015, 1.68)
+    m.turned(hx, hz, [(.128*k, hy), (.14*k, hy+.1*k), (.1*k, hy+.12*k), (.02*k, hy+.15*k)], col, n=20)
+    for i in range(8):
+        a = yaw+math.tau*i/8
+        m.block(hx+.135*k*math.cos(a), hy+.07*k, hz+.135*k*math.sin(a), .03*k, .09*k, .055*k, col, yaw=a)
+    if sceptre:
+        m.pipe(T(.46, .12, .47), T(.42, 1.62, .47), .022*k, .018*k, GOLD, n=8, mat=1)
+        m.ball(T(.42, 1.66, .47), (0, 1, 0), .05*k, .05*k, .05*k, GOLD, st=6, sl=10, mat=1)
+
+
 def statues_north():
     m = Set(348., 96.)
     rng = random.Random(4)
@@ -316,7 +384,7 @@ def statues_north():
     m.block(x, y+.35, z, 3.4, .3, 3.4, MARBLE, yaw=yaw)
     m.block(x, y+.65, z, 2.6, 3.0, 2.6, MARBLE, yaw=yaw)
     m.block(x, y+3.65, z, 2.95, .28, 2.95, MARBLE_D, yaw=yaw)
-    add_standing_figure(m, x-m.cx, y+3.93, z-m.cz, yaw, scale=1.35, col=MARBLE, seated=True)
+    throned(m, x, y+3.93, z, yaw, 2.1, MARBLE, MARBLE_D)
     plate(m, x, y+1.6, z, yaw, 1.31, 1.3, 1.)
     uplights(m, x, z, 3.2, y)
     m.solid(x, z, 2.1, lo, y+6)
@@ -360,9 +428,7 @@ def statues_south():
     for q in range(4):                                      # corner pilasters
         a = yaw + math.pi/4 + q*math.pi/2
         m.block(x+1.95*math.cos(a), y+.75, z+1.95*math.sin(a), .42, 3.1, .42, MARBLE_D, yaw=yaw)
-    add_standing_figure(m, x-m.cx, y+4.15, z-m.cz, yaw, scale=1.7, col=MARBLE, seated=True)
-    m.pipe((x+c*1.35-s*1.1, y+4.2, z+s*1.35+c*1.1), (x+c*1.3-s*1.15, y+9., z+s*1.3+c*1.15), .06, .05, GOLD, n=6, mat=1)
-    m.ball((x+c*1.3-s*1.15, y+9.05, z+s*1.3+c*1.15), (0, 1, 0), .16, .16, .16, GOLD, st=5, sl=8, mat=1)
+    throned(m, x, y+4.15, z, yaw, 2.6, MARBLE, MARBLE_D, sceptre=True)
     plate(m, x, y+1.7, z, yaw, 1.46, 1.5, 1.2)
     uplights(m, x, z, 3.7, y)
     m.solid(x, z, 2.4, lo, y+8)

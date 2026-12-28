@@ -238,6 +238,7 @@ def mansard(m, q, free, top, look, rng):
 def build(way, spec, near, lanes):
     q0, rng = ring(way), random.Random(way)
     m = Building(q0)
+    q0, extra = bazaar.clear(q0)
     plot = Plot(q0, near, lanes, float(np.mean(bazaar.terrain(q0))), spec.get("street", 13.))
     q, n, floors = plot.q, len(plot.q), spec["floors"]
     wall = col(spec["wall"])
@@ -255,7 +256,7 @@ def build(way, spec, near, lanes):
     G = max(0, max(max(g) for g, l in zip(plot.ground, plot.lane) if l))+spec.get("G", 3.9)
     F, jut = spec.get("F", 2.95), spec.get("jut", 0.)
     out = [min(jut, max(0., room[i]-1.6)) if plot.lane[i] else 0. for i in range(n)]
-    q2, extra = grow(q, out) if jut else q, {}
+    q2 = grow(q, out) if jut else q
     low = q
     if look["ground"] == "columns":                          # the street level steps back behind columns
         low = grow(q, [-2.4 if l else 0. for l in plot.lane])

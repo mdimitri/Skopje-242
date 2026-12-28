@@ -4,7 +4,9 @@ lane on beams, clay tiles, blind walls towards the neighbours.
     python tools/centar_bazaar.py [osm id ...] [--world data/cache/world]
 
 The list of buildings is tools/centar_bazaar.json: {"osm id": {"name": asset folder, "kind": shop|house|han, "floors": n, ...}};
-what a photo shows of a house stands there (wall, wood, front, jetty, balcony), the rest is drawn by lot from the lane.
+what a photo shows of a house stands there (wall, wood, front, jetty, balcony, base, canvas, stripe, flue, worn, pediment), the
+rest is drawn by lot from the lane. An outline with several houses lists them in "row", from the end nearest to "from": [x, z];
+"w" is the share of the length each one takes.
 """
 import json
 import math
@@ -12,6 +14,7 @@ import random
 
 import numpy as np
 import shapely as sh
+import shapely.affinity
 from shapely.ops import nearest_points
 
 import centar_river as river
@@ -26,6 +29,7 @@ STONE, BRICK, IRON, TIN = (166, 158, 142), (158, 92, 70), (34, 34, 36), (150, 15
 CANVAS = ((236, 230, 214), (226, 220, 200), (168, 36, 40), (120, 30, 36), (52, 78, 66), (196, 168, 120))
 BOARD = ((58, 40, 30), (110, 30, 30), (34, 58, 74), (40, 66, 50), (226, 220, 204), (30, 30, 32), (184, 142, 60))
 GOODS = ((172, 110, 60), (198, 144, 84), (120, 70, 44), (178, 40, 44), (212, 176, 60), (60, 84, 130), (228, 220, 206), (74, 110, 84))
+SHAPE = (1., .8, .95, .7, 1., .85, .75, 1., .8)              # outline of a patch of bare brick
 STEP, SLOPE = .62, .44                                       # length of a course of tiles, pitch of the roofs
 
 
@@ -223,7 +227,7 @@ def front(m, w, plot, i, G, look, rng):
         top = max(min(G-.42, g+2.75), g+2.15)
         hs += [((d0+d1)/2, g+.12, d1-d0, top-g-.12, False), ((s0+s1)/2, sill, s1-s0, top-sill, False)]
         fill.append((u, a, b, g, top))
-    w.wall(lo, G, hs, wall, depth=.26)
+    w.wall(lo, G, hs, look["base"] or wall, depth=.26)
     w.bar(0, w.L, lo, min(plot.ground[i])+.1, 0, .05, STONE)
     trade = look.get("front") or rng.choice(("timber", "timber", "shutter", "iron", "kepenci", "timber"))
     for k, (u, a, b, g, top) in enumerate(fill):
@@ -255,13 +259,13 @@ def front(m, w, plot, i, G, look, rng):
         if G-top > .34 and rng.random() < .8:                # name board, left blank
             w.bar(a, b, top+.06, min(G-.06, top+.42), 0, .06, look.get("board") or rng.choice(BOARD))
             w.bar(a+.06, b-.06, top+.1, top+.13, .06, .075, (206, 184, 120), ends=False)
-        if kind in ("timber", "iron") and rng.random() < .62:
+        if (kind in ("timber", "iron") and rng.random() < .62) or look["canvas"]:
             v, d = top+.04, look["reach"]
             if d > .5:
-                style = rng.random()
-                c = rng.choice(CANVAS)
+                style = rng.random()*(.59 if look["canvas"] else 1)
+                c = look["canvas"] or rng.choice(CANVAS)
                 if style < .6:                               # canvas blind on two arms
-                    awning(w, a, b, v+.05, c, d, stripe=(238, 234, 222) if rng.random() < .25 else None)
+                    awning(w, a, b, v+.05, c, d, stripe=(238, 234, 222) if look["stripe"] or not look["canvas"] and rng.random() < .25 else None)
                     for x in (a+.04, b-.07):
                         m.pipe(w.at(x, v-.55, .02), w.at(x, v-.54, d-.04), .015, .015, IRON, n=4, mat=1)
                 else:                                        # sheet of corrugated tin
@@ -271,7 +275,7 @@ def front(m, w, plot, i, G, look, rng):
                         for up in (1, -1):
                             m.face([w.at(x, v, .0), w.at(x+.16, v, .0), w.at(x+.16, v-.38, d), w.at(x, v-.38, d)], col, (0, up, 0), mat=1)
             if rng.random() < .55:
-                goods(w, shop[0]-shop[2]/2, shop[0]+shop[2]/2, top-.12, rng, rng.choice(("slippers", "cloth", "copper")))
+                goods(w, shop[0]-shop[2]/2, shop[0]+shop[2]/2, top-max(.12, .26/max(d, .4)), rng, rng.choice(("slippers", "cloth", "copper")))
 
 
 def back(m, w, plot, i, G, look, rng):
@@ -301,6 +305,8 @@ def storey(m, w, v0, v1, look, rng, lane, first):
     if mid:
         hs[hs.index(mid)] = mid = (mid[0], v0+.12, max(mid[2], .95), mid[3]+.73, mid[4])
     w.wall(v0, v1, hs, wall, depth=.2)
+    if look["worn"]:
+        worn(w, v0, v1, hs, look["worn"], random.Random(w.L))
     for h in hs:
         w.window(h, .16, rows=(.64,), frame=wood)
         if look["trim"] and lane:
@@ -317,6 +323,39 @@ def storey(m, w, v0, v1, look, rng, lane, first):
         if u+.4 < w.L:
             w.bar(u-.38, u+.38, v1-.95, v1-.4, .06, .34, (226, 226, 220))
             w.bar(u-.3, u+.12, v1-.88, v1-.47, .34, .35, (120, 122, 122), ends=False)
+
+
+def worn(w, v0, v1, holes, n, rng):
+    """Patches where the plaster has come off the brick."""
+    for _ in range(n):
+        u, v, a, b = rng.uniform(.5, w.L-.5), rng.uniform(v0+.4, v1-.4), rng.uniform(.3, .8), rng.uniform(.25, .6)
+        if w.L < 2 or u-a < .05 or u+a > w.L-.05 or v-b < v0+.15 or v+b > v1-.15 or any(abs(u-h[0]) < a+h[2]/2+.15 and h[1]-b-.1 < v < h[1]+h[3]+b+.1 for h in holes):
+            continue
+        for d, k, c in ((.012, 1., (206, 196, 176)), (.024, .82, BRICK)):
+            rim = [w.at(u+a*k*q*math.cos(t), v+b*k*q*math.sin(t), d) for t, q in zip(np.arange(9)*math.tau/9, SHAPE)]
+            m = w.at(u, v, d)
+            for p, q in zip(rim, rim[1:]+rim[:1]):
+                w.m.face([m, p, q], c, (w.n[0], 0, w.n[1]))
+
+
+def flue(m, w, u, v0, v1):
+    """Tin stove pipe: out of the wall, up past the eaves, with a cap."""
+    for a, b in ((w.at(u, v0, .0), w.at(u, v0, .75)), (w.at(u, v0-.1, .75), w.at(u, v1+1.1, .75))):
+        m.pipe(a, b, .1, .1, TIN, n=8, mat=1)
+    x, y, z = w.at(u, v1+1.1, .75)
+    m.turned(x, z, [(.2, y+.12), (.03, y+.3)], shade(TIN, .8), n=8, mat=1, smooth=False)
+
+
+def pediment(m, w, v, slope, wall, trim, tile):
+    """A gable front above the eaves with its own ridge running back into the roof."""
+    a, b, h = .1, w.L-.1, min(1.9, w.L*.27)
+    c, back, o = (a+b)/2, h/slope+.3, .35
+    m.face([w.at(a, v, .02), w.at(b, v, .02), w.at(c, v+h, .02)], wall, (w.n[0], 0, w.n[1]))
+    for e, f in ((a, -1), (b, 1)):
+        d0, d1 = w.at(e+f*o, v-o*h/(c-a), o), w.at(c, v+h, o)
+        m.face([d0, d1, w.at(c, v+h, -back), w.at(e, v, -.05)], tile, (0, 1, 0))
+        m.face([(x, y-.1, z) for x, y, z in (d0, d1, w.at(c, v+h, 0), w.at(e+f*o, v-o*h/(c-a), 0))], shade(trim, .8), (0, -1, 0))
+        m.face([d0, d1, (d1[0], d1[1]-.16, d1[2]), (d0[0], d0[1]-.16, d0[2])], trim, (w.n[0], 0, w.n[1]))
 
 
 def balcony(m, w, u, v, r):
@@ -351,17 +390,19 @@ def chimney(m, x, z, y, rng):
     m.block(x, y+1.18, z, .4, .2, .34, shade(BRICK, .7), yaw=0)
 
 
-def units(q, rng, wide):
-    """A long outline is a row of houses: cut it across every five to nine metres."""
+def units(q, rng, wide, shares=None, start=None):
+    """A long outline is a row of houses: cut it across every five to nine metres, or by the shares that a photo shows."""
     p = sh.Polygon(q).simplify(.12)
     r = [np.array(c) for c in p.minimum_rotated_rectangle.exterior.coords[:3]]
     a, b, c = r if np.hypot(*(r[1]-r[0])) >= np.hypot(*(r[2]-r[1])) else (r[1], r[2], r[2]+r[0]-r[1])
     L = np.hypot(*(b-a))
-    k = max(1, round(L/wide))
+    k = len(shares) if shares else max(1, round(L/wide))
     if k < 2:
         return [p]
+    if start and np.hypot(*(b-start)) < np.hypot(*(a-start)):
+        a, b, c = b, a, c+a-b
     t, n = (b-a)/L, (c-b)/np.hypot(*(c-b))
-    cuts = [0, *[(i+rng.uniform(-.14, .14))*L/k for i in range(1, k)], L]
+    cuts = [0, *[(i+rng.uniform(-.14, .14))*L/k for i in range(1, k)], L] if not shares else [*(np.cumsum([0, *shares])/sum(shares)*L)]
     out = []
     for i in range(k):
         u0, u1 = cuts[i]-(i == 0), cuts[i+1]+(i == k-1)
@@ -377,19 +418,46 @@ def units(q, rng, wide):
     return whole or [p]
 
 
+def clear(q):
+    """The game moves a few houses off its carriageways and with that into a lane. What would stand in the lane is cut away.
+    -> outline, manifest keys"""
+    import geo
+    p = sh.Polygon(q).buffer(0)
+    twin = [b for b in (sh.Polygon(b["ring"]).buffer(0) for b in river.W.buildings if abs(b["ring"][0][0]-q[0][0]) < 60 and abs(b["ring"][0][1]-q[0][1]) < 60)
+            if abs(b.area/p.area-1) < .05 and b.centroid.distance(p.centroid) < 8]
+    if not twin:
+        return q, {}
+    b = min(twin, key=lambda b: b.centroid.distance(p.centroid))
+    dx, dz = b.centroid.x-p.centroid.x, b.centroid.y-p.centroid.y
+    if math.hypot(dx, dz) < .4:
+        return q, {}
+    roads = json.loads((ROOT / "data/osm/roads.json").read_text(encoding="utf-8"))["elements"]
+    ways = [sh.LineString([geo.project(c["lat"], c["lon"]) for c in e["geometry"]]) for e in roads if e.get("tags", {}).get("highway") == "pedestrian" and len(e["geometry"]) > 1]
+    lane = sh.affinity.translate(sh.union_all([w.buffer(2.3, cap_style="flat") for w in ways if w.distance(b) < 2.3]), -dx, -dz)
+    left = max(sh.get_parts(p.difference(lane)), key=lambda g: g.area).simplify(.15)
+    if left.area > p.area*.995:
+        return q, {}
+    left = [tuple(c) for c in left.exterior.coords[:-1]]
+    return left, {"walls": [[round(float(v), 3) for v in c] for c in left]}
+
+
 def row(way, spec, near, lanes):
     """One outline of the map: a house, or a row of them that share their side walls."""
     q, rng = ring(way), random.Random(way)
     m = Building(q)
+    q, extra = clear(q)
     base = float(np.mean(terrain(q)))
-    parts = units(q, rng, spec.get("unit", rng.uniform(6., 8.5)))
+    wide, own = spec.get("unit", rng.uniform(6., 8.5)), spec.get("row")
+    parts = units(q, rng, wide, own and [u.get("w", 1) for u in own], spec.get("from"))
+    if own and len(own) != len(parts):
+        raise SystemExit(f"{way}: {len(own)} houses listed, the outline gives {len(parts)}")
     for k, p in enumerate(parts):
         floors = spec["floors"]
         if len(parts) > 1 and floors == 2 and rng.random() < .22:
             floors = 1
         others = sh.union_all([near, *(o for j, o in enumerate(parts) if j != k)])
-        house(m, {**spec, "floors": floors}, Plot(list(p.exterior.coords)[:-1], others, lanes, base), others, rng)
-    m.write(spec["name"], spec.get("title", "Стара чаршија"), noSkirt=True)
+        house(m, {**spec, "floors": floors, **(own[k] if own else {})}, Plot(list(p.exterior.coords)[:-1], others, lanes, base), others, rng)
+    m.write(spec["name"], spec.get("title", "Стара чаршија"), noSkirt=True, **extra)
 
 
 def house(m, spec, plot, near, rng):
@@ -401,6 +469,7 @@ def house(m, spec, plot, near, rng):
                 width=rng.choice((.8, .9, 1.)), height=rng.choice((1.25, 1.4, 1.55)), arched=spec.get("arched", style > .93),
                 trim=spec.get("trim", (240, 236, 226) if style > .55 else None), hood=style > .8,
                 shutters=spec.get("shutters", shade(wood, 1.1) if .2 < style < .4 else None), balcony=spec.get("balcony", floors > 1 and rng.random() < .3))
+    look.update({k: spec.get(k) and tuple(spec[k]) for k in ("base", "canvas")}, stripe=spec.get("stripe"), worn=spec.get("worn", 5 if style < .22 else 0))
     room = []                                                # free depth in front of each side
     for a, b in zip(q, q[1:]+q[:1]):
         o = np.array([b[1]-a[1], a[0]-b[0]])/max(np.hypot(*(b-a)), .01)
@@ -458,6 +527,13 @@ def house(m, spec, plot, near, rng):
         for _ in range(rng.randint(0, 2) if not spots.is_empty else 0):
             c = nearest_points(spots, sh.Point(np.array(q[0])+[rng.uniform(-9, 9), rng.uniform(-9, 9)]))[0]
             chimney(m, c.x, c.y, up(c.x, c.y), rng)
+    fronts = [w for w in (plot.wall(m, q2, i) for i in range(n) if plot.lane[i]) if w.L > 2.6]
+    if spec.get("pediment"):
+        w = max(fronts, key=lambda w: w.n @ spec["pediment"])
+        pediment(m, w, top, .44, wall, look["trim"] or (240, 236, 226), tile)
+    if spec.get("flue", style > .84):
+        for w in fronts:
+            flue(m, w, w.L*.8, G+.5, top)
     for i in range(n):                                       # downpipe at the end of each front, a lantern on some
         if plot.lane[i] and (w := plot.wall(m, q2, i)).L > 3:
             x = w.L-.1

@@ -1,836 +1,197 @@
 {
- "305533472": {
-  "name": "osm_305533472_Carsija",
-  "floors": 2
- },
- "410924989": {
-  "name": "osm_410924989_Carsija",
-  "floors": 2
- },
- "410924993": {
-  "name": "osm_410924993_Carsija",
-  "floors": 2
- },
- "410924998": {
-  "name": "osm_410924998_Carsija",
-  "floors": 2
- },
- "410925000": {
-  "name": "osm_410925000_Centar",
-  "floors": 2
- },
- "410925004": {
-  "name": "osm_410925004_Centar",
-  "floors": 2
- },
- "410925020": {
-  "name": "osm_410925020_Carsija",
-  "floors": 2
- },
- "442932868": {
-  "name": "osm_442932868_Carsija",
-  "floors": 2
- },
- "442933124": {
-  "name": "osm_442933124_Carsija",
-  "floors": 2
- },
- "442933129": {
-  "name": "osm_442933129_Carsija",
-  "floors": 2
- },
- "442934169": {
-  "name": "osm_442934169_Carsija",
-  "floors": 1
- },
- "442934170": {
-  "name": "osm_442934170_Carsija",
-  "floors": 2
- },
- "442934174": {
-  "name": "osm_442934174_Carsija",
-  "floors": 1
- },
- "442934175": {
-  "name": "osm_442934175_Carsija",
-  "floors": 1
- },
- "442934176": {
-  "name": "osm_442934176_Carsija",
-  "floors": 2
- },
- "442934177": {
-  "name": "osm_442934177_Carsija",
-  "floors": 2
- },
- "442934179": {
-  "name": "osm_442934179_Carsija",
-  "floors": 2
- },
- "442934184": {
-  "name": "osm_442934184_Carsija",
-  "floors": 2
- },
- "442934188": {
-  "name": "osm_442934188_Carsija",
-  "floors": 2
- },
- "442934190": {
-  "name": "osm_442934190_Carsija",
-  "floors": 2
- },
- "442934192": {
-  "name": "osm_442934192_Carsija",
-  "floors": 2
- },
- "442934197": {
-  "name": "osm_442934197_Carsija",
-  "floors": 2
- },
- "442934199": {
-  "name": "osm_442934199_Carsija",
-  "floors": 1
- },
- "442934203": {
-  "name": "osm_442934203_Carsija",
-  "floors": 1
- },
- "442934205": {
-  "name": "osm_442934205_Carsija",
-  "floors": 2
- },
- "442934207": {
-  "name": "osm_442934207_Carsija",
-  "floors": 2
- },
- "442934209": {
-  "name": "osm_442934209_Carsija",
-  "floors": 2
- },
- "442934525": {
-  "name": "osm_442934525_Carsija",
-  "floors": 2
- },
- "442934527": {
-  "name": "osm_442934527_Carsija",
-  "floors": 2
- },
- "442934528": {
-  "name": "osm_442934528_Carsija",
-  "floors": 2
- },
- "442934529": {
-  "name": "osm_442934529_Carsija",
-  "floors": 1
- },
- "442934531": {
-  "name": "osm_442934531_Carsija",
-  "floors": 2
- },
- "442934532": {
-  "name": "osm_442934532_Carsija",
-  "floors": 2
- },
- "442934534": {
-  "name": "osm_442934534_Carsija",
-  "floors": 2
- },
- "442935164": {
-  "name": "osm_442935164_Centar",
-  "floors": 2
- },
- "442935165": {
-  "name": "osm_442935165_Centar",
-  "floors": 1
- },
- "442935166": {
-  "name": "osm_442935166_Centar",
-  "floors": 1
- },
- "442935168": {
-  "name": "osm_442935168_Centar",
-  "floors": 2
- },
- "442935169": {
-  "name": "osm_442935169_Centar",
-  "floors": 2
- },
- "442935170": {
-  "name": "osm_442935170_Centar",
-  "floors": 1
- },
- "442935172": {
-  "name": "osm_442935172_Centar",
-  "floors": 2
- },
- "442935173": {
-  "name": "osm_442935173_Centar",
-  "floors": 2
- },
- "442935175": {
-  "name": "osm_442935175_Centar",
-  "floors": 1
- },
- "442935176": {
-  "name": "osm_442935176_Carsija",
-  "floors": 1
- },
- "442935177": {
-  "name": "osm_442935177_Centar",
-  "floors": 2
- },
- "442935179": {
-  "name": "osm_442935179_Carsija",
-  "floors": 1
- },
- "442935181": {
-  "name": "osm_442935181_Centar",
-  "floors": 2
- },
- "442935182": {
-  "name": "osm_442935182_Centar",
-  "floors": 2
- },
- "442935184": {
-  "name": "osm_442935184_Centar",
-  "floors": 1
- },
- "442935185": {
-  "name": "osm_442935185_Carsija",
-  "floors": 1
- },
- "442935186": {
-  "name": "osm_442935186_Centar",
-  "floors": 2
- },
- "442935188": {
-  "name": "osm_442935188_Centar",
-  "floors": 2
- },
- "442935189": {
-  "name": "osm_442935189_Centar",
-  "floors": 2
- },
- "442935190": {
-  "name": "osm_442935190_Centar",
-  "floors": 2
- },
- "442935191": {
-  "name": "osm_442935191_Centar",
-  "floors": 1
- },
- "442935194": {
-  "name": "osm_442935194_Centar",
-  "floors": 1
- },
- "442935195": {
-  "name": "osm_442935195_Centar",
-  "floors": 2
- },
- "442935196": {
-  "name": "osm_442935196_Centar",
-  "floors": 2
- },
- "442935198": {
-  "name": "osm_442935198_Centar",
-  "floors": 2
- },
- "442935199": {
-  "name": "osm_442935199_Centar",
-  "floors": 2
- },
- "445837416": {
-  "name": "osm_445837416_Centar",
-  "floors": 2
- },
- "445837417": {
-  "name": "osm_445837417_Carsija",
-  "floors": 2
- },
- "445837418": {
-  "name": "osm_445837418_Carsija",
-  "floors": 2
- },
- "445837419": {
-  "name": "osm_445837419_Centar",
-  "floors": 2
- },
- "445837420": {
-  "name": "osm_445837420_Centar",
-  "floors": 2
- },
- "445837421": {
-  "name": "osm_445837421_Centar",
-  "floors": 2
- },
- "445837423": {
-  "name": "osm_445837423_Carsija",
-  "floors": 1
- },
- "445837424": {
-  "name": "osm_445837424_Carsija",
-  "floors": 1
- },
- "445837425": {
-  "name": "osm_445837425_Centar",
-  "floors": 2
- },
- "445837426": {
-  "name": "osm_445837426_Carsija",
-  "floors": 1
- },
- "445837427": {
-  "name": "osm_445837427_Centar",
-  "floors": 2
- },
- "445837428": {
-  "name": "osm_445837428_Centar",
-  "floors": 1
- },
- "445837429": {
-  "name": "osm_445837429_Centar",
-  "floors": 2
- },
- "445837430": {
-  "name": "osm_445837430_Centar",
-  "floors": 2
- },
- "445837431": {
-  "name": "osm_445837431_Carsija",
-  "floors": 2
- },
- "445837432": {
-  "name": "osm_445837432_Carsija",
-  "floors": 2
- },
- "445837433": {
-  "name": "osm_445837433_Centar",
-  "floors": 2
- },
- "445837434": {
-  "name": "osm_445837434_Carsija",
-  "floors": 2
- },
- "445837435": {
-  "name": "osm_445837435_Carsija",
-  "floors": 2
- },
- "445837437": {
-  "name": "osm_445837437_Centar",
-  "floors": 1
- },
- "445837438": {
-  "name": "osm_445837438_Carsija",
-  "floors": 2
- },
- "445837439": {
-  "name": "osm_445837439_Centar",
-  "floors": 2
- },
- "445837440": {
-  "name": "osm_445837440_Centar",
-  "floors": 1
- },
- "445837441": {
-  "name": "osm_445837441_Centar",
-  "floors": 2
- },
- "445837442": {
-  "name": "osm_445837442_Centar",
-  "floors": 2
- },
- "445837443": {
-  "name": "osm_445837443_Carsija",
-  "floors": 2
- },
- "445837444": {
-  "name": "osm_445837444_Centar",
-  "floors": 2
- },
- "445837445": {
-  "name": "osm_445837445_Centar",
-  "floors": 2
- },
- "445837446": {
-  "name": "osm_445837446_Centar",
-  "floors": 2
- },
- "445837447": {
-  "name": "osm_445837447_Centar",
-  "floors": 2
- },
- "445837448": {
-  "name": "osm_445837448_Carsija",
-  "floors": 2
- },
- "445837449": {
-  "name": "osm_445837449_Centar",
-  "floors": 1
- },
- "445837450": {
-  "name": "osm_445837450_Centar",
-  "floors": 1
- },
- "445837451": {
-  "name": "osm_445837451_Centar",
-  "floors": 2
- },
- "445837452": {
-  "name": "osm_445837452_Centar",
-  "floors": 2
- },
- "445837453": {
-  "name": "osm_445837453_Centar",
-  "floors": 2
- },
- "445837454": {
-  "name": "osm_445837454_Carsija",
-  "floors": 2
- },
- "445837455": {
-  "name": "osm_445837455_Carsija",
-  "floors": 2
- },
- "445837456": {
-  "name": "osm_445837456_Centar",
-  "floors": 2
- },
- "445837457": {
-  "name": "osm_445837457_Centar",
-  "floors": 2
- },
- "445837458": {
-  "name": "osm_445837458_Centar",
-  "floors": 2
- },
- "445837620": {
-  "name": "osm_445837620_Carsija",
-  "floors": 2
- },
- "445837622": {
-  "name": "osm_445837622_Carsija",
-  "floors": 2
- },
- "445837625": {
-  "name": "osm_445837625_Carsija",
-  "floors": 2
- },
- "445837627": {
-  "name": "osm_445837627_Carsija",
-  "floors": 2
- },
- "445837629": {
-  "name": "osm_445837629_Carsija",
-  "floors": 2
- },
- "445837631": {
-  "name": "osm_445837631_Carsija",
-  "floors": 2
- },
- "445837633": {
-  "name": "osm_445837633_Carsija",
-  "floors": 1
- },
- "445837635": {
-  "name": "osm_445837635_Carsija",
-  "floors": 2
- },
- "445837638": {
-  "name": "osm_445837638_Carsija",
-  "floors": 1
- },
- "445837640": {
-  "name": "osm_445837640_Carsija",
-  "floors": 1
- },
- "445837642": {
-  "name": "osm_445837642_Carsija",
-  "floors": 1
- },
- "445837644": {
-  "name": "osm_445837644_Carsija",
-  "floors": 1
- },
- "445837646": {
-  "name": "osm_445837646_Carsija",
-  "floors": 1
- },
- "445837648": {
-  "name": "osm_445837648_Carsija",
-  "floors": 1
- },
- "445837649": {
-  "name": "osm_445837649_Carsija",
-  "floors": 2
- },
- "445838093": {
-  "name": "osm_445838093_Centar",
-  "floors": 2
- },
- "474869852": {
-  "name": "osm_474869852_Carsija",
-  "floors": 2
- },
- "474869853": {
-  "name": "osm_474869853_Carsija",
-  "floors": 2
- },
- "474871408": {
-  "name": "osm_474871408_Carsija",
-  "floors": 2
- },
- "474872635": {
-  "name": "osm_474872635_Carsija",
-  "floors": 2
- },
- "1137300482": {
-  "name": "osm_1137300482_Carsija",
-  "floors": 2
- },
- "1137300484": {
-  "name": "osm_1137300484_Carsija",
-  "floors": 2
- },
- "1224736199": {
-  "name": "osm_1224736199_Carsija",
-  "floors": 2
- },
- "1559868981": {
-  "name": "osm_1559868981_Carsija",
-  "floors": 2
- },
- "1559868982": {
-  "name": "osm_1559868982_Carsija",
-  "floors": 2
- },
- "1559868983": {
-  "name": "osm_1559868983_Carsija",
-  "floors": 2
- },
- "1559868984": {
-  "name": "osm_1559868984_Carsija",
-  "floors": 2
- },
- "1559868986": {
-  "name": "osm_1559868986_Carsija",
-  "floors": 1
- },
- "1559868988": {
-  "name": "osm_1559868988_Carsija",
-  "floors": 2
- },
- "1559868989": {
-  "name": "osm_1559868989_Carsija",
-  "floors": 2
- },
- "1559868992": {
-  "name": "osm_1559868992_Carsija",
-  "floors": 2
- },
- "1559868994": {
-  "name": "osm_1559868994_Carsija",
-  "floors": 2
- },
- "1559868995": {
-  "name": "osm_1559868995_Carsija",
-  "floors": 2
- },
- "1559868997": {
-  "name": "osm_1559868997_Centar",
-  "floors": 2
- },
- "1559868998": {
-  "name": "osm_1559868998_Centar",
-  "floors": 2
- },
- "1559868999": {
-  "name": "osm_1559868999_Centar",
-  "floors": 2
- },
- "1559869012": {
-  "name": "osm_1559869012_Carsija",
-  "floors": 2
- },
- "1559869021": {
-  "name": "osm_1559869021_Centar",
-  "floors": 2
- },
- "1559869030": {
-  "name": "osm_1559869030_Carsija",
-  "floors": 2
- },
- "1559869032": {
-  "name": "osm_1559869032_Carsija",
-  "floors": 1
- },
- "1559869034": {
-  "name": "osm_1559869034_Carsija",
-  "floors": 1
- },
- "1559869035": {
-  "name": "osm_1559869035_Carsija",
-  "floors": 1
- },
- "442933127": {
-  "name": "osm_442933127_Carsija",
-  "floors": 2
- },
- "442934526": {
-  "name": "osm_442934526_Carsija",
-  "floors": 1
- },
- "442934530": {
-  "name": "osm_442934530_Carsija",
-  "floors": 2
- },
- "474871447": {
-  "name": "osm_474871447_Carsija",
-  "floors": 2
- },
- "1559869026": {
-  "name": "osm_1559869026_Carsija",
-  "floors": 2
- },
- "1559869031": {
-  "name": "osm_1559869031_Carsija",
-  "floors": 2
- },
- "474869839": {
-  "name": "osm_474869839_Carsija",
-  "floors": 2
- },
- "474869842": {
-  "name": "osm_474869842_Carsija",
-  "floors": 2
- },
- "474869844": {
-  "name": "osm_474869844_Carsija",
-  "floors": 2
- },
- "474869845": {
-  "name": "osm_474869845_Carsija",
-  "floors": 2
- },
- "474869847": {
-  "name": "osm_474869847_Carsija",
-  "floors": 2
- },
- "474869848": {
-  "name": "osm_474869848_Carsija",
-  "floors": 2
- },
- "474869850": {
-  "name": "osm_474869850_Carsija",
-  "floors": 2
- },
- "474869855": {
-  "name": "osm_474869855_Carsija",
-  "floors": 2
- },
- "474869858": {
-  "name": "osm_474869858_Carsija",
-  "floors": 2
- },
- "474869860": {
-  "name": "osm_474869860_Carsija",
-  "floors": 2
- },
- "474869861": {
-  "name": "osm_474869861_Carsija",
-  "floors": 2
- },
- "1559868993": {
-  "name": "osm_1559868993_Carsija",
-  "floors": 2
- },
- "1559869006": {
-  "name": "osm_1559869006_Carsija",
-  "floors": 2
- },
- "1559869007": {
-  "name": "osm_1559869007_Carsija",
-  "floors": 2
- },
- "445837422": {
-  "name": "osm_445837422_Centar",
-  "floors": 2
- },
- "1559869038": {
-  "name": "osm_1559869038_Carsija",
-  "floors": 2
- },
- "1559869018": {
-  "name": "osm_1559869018_Centar",
-  "floors": 2
- },
- "474868823": {
-  "name": "osm_474868823_Carsija",
-  "floors": 2
- },
- "474869840": {
-  "name": "osm_474869840_Carsija",
-  "floors": 2
- },
- "474869841": {
-  "name": "osm_474869841_Carsija",
-  "floors": 2
- },
- "474869843": {
-  "name": "osm_474869843_Carsija",
-  "floors": 2
- },
- "474869846": {
-  "name": "osm_474869846_Carsija",
-  "floors": 2
- },
- "474871412": {
-  "name": "osm_474871412_Carsija",
-  "floors": 2
- },
- "474871415": {
-  "name": "osm_474871415_Carsija",
-  "floors": 2
- },
- "474871419": {
-  "name": "osm_474871419_Carsija",
-  "floors": 2
- },
- "1559869029": {
-  "name": "osm_1559869029_Carsija",
-  "floors": 2
- },
- "1559869033": {
-  "name": "osm_1559869033_Carsija",
-  "floors": 2
- },
- "410924981": {
-  "name": "osm_410924981_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932273": {
-  "name": "osm_442932273_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932278": {
-  "name": "osm_442932278_Centar",
-  "floors": 2,
-  "unit": 30
- },
- "442932279": {
-  "name": "osm_442932279_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932280": {
-  "name": "osm_442932280_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932281": {
-  "name": "osm_442932281_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932283": {
-  "name": "osm_442932283_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932284": {
-  "name": "osm_442932284_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932285": {
-  "name": "osm_442932285_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932288": {
-  "name": "osm_442932288_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932291": {
-  "name": "osm_442932291_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932293": {
-  "name": "osm_442932293_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932294": {
-  "name": "osm_442932294_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442932296": {
-  "name": "osm_442932296_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442934173": {
-  "name": "osm_442934173_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442934182": {
-  "name": "osm_442934182_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442934211": {
-  "name": "osm_442934211_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "442934533": {
-  "name": "osm_442934533_Carsija",
-  "floors": 1,
-  "unit": 30
- },
- "442935193": {
-  "name": "osm_442935193_Watchshop_Service_OMEGA",
-  "floors": 1,
-  "unit": 30
- },
- "1224736192": {
-  "name": "osm_1224736192_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1224736193": {
-  "name": "osm_1224736193_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1224736194": {
-  "name": "osm_1224736194_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1224736197": {
-  "name": "osm_1224736197_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1559869036": {
-  "name": "osm_1559869036_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "474868819": {
-  "name": "osm_474868819_Carsija",
-  "floors": 2,
-  "unit": 30
- },
- "1305900440": {
-  "name": "osm_1305900440_Carsija",
-  "floors": 2,
-  "unit": 30
- }
+ "305533472": {"name": "osm_305533472_Carsija", "floors": 2},
+ "410924989": {"name": "osm_410924989_Carsija", "floors": 2, "wall": [228, 186, 82], "wood": [232, 226, 214], "trim": [246, 240, 224], "balcony": false},
+ "410924993": {"name": "osm_410924993_Carsija", "floors": 2, "wall": [228, 186, 82], "wood": [232, 226, 214], "trim": [246, 240, 224], "balcony": false},
+ "410924998": {"name": "osm_410924998_Carsija", "floors": 2},
+ "410925000": {"name": "osm_410925000_Centar", "floors": 2, "wall": [242, 240, 234], "wood": [40, 32, 28], "storey": 3.6, "balcony": false, "trim": null},
+ "410925004": {"name": "osm_410925004_Centar", "floors": 2},
+ "410925020": {"name": "osm_410925020_Carsija", "floors": 2},
+ "442932868": {"name": "osm_442932868_Carsija", "floors": 2},
+ "442933124": {"name": "osm_442933124_Carsija", "floors": 2},
+ "442933129": {"name": "osm_442933129_Carsija", "floors": 2},
+ "442934169": {"name": "osm_442934169_Carsija", "floors": 1},
+ "442934170": {"name": "osm_442934170_Carsija", "floors": 2},
+ "442934174": {"name": "osm_442934174_Carsija", "floors": 1, "tile": [180, 88, 60], "canvas": [48, 96, 72]},
+ "442934175": {"name": "osm_442934175_Carsija", "floors": 1},
+ "442934176": {"name": "osm_442934176_Carsija", "floors": 2},
+ "442934177": {"name": "osm_442934177_Carsija", "floors": 2},
+ "442934179": {"name": "osm_442934179_Carsija", "floors": 2},
+ "442934184": {"name": "osm_442934184_Carsija", "floors": 2},
+ "442934188": {"name": "osm_442934188_Carsija", "floors": 2, "wall": [242, 226, 192], "wood": [112, 64, 42], "trim": [160, 92, 58], "canvas": [164, 44, 44], "pediment": [-0.9, -0.4], "flue": true, "jetty": 0.3, "balcony": false, "unit": 30},
+ "442934190": {"name": "osm_442934190_Carsija", "floors": 2},
+ "442934192": {"name": "osm_442934192_Carsija", "floors": 2},
+ "442934197": {"name": "osm_442934197_Carsija", "floors": 2},
+ "442934199": {"name": "osm_442934199_Carsija", "floors": 1, "tile": [180, 88, 60], "canvas": [48, 96, 72]},
+ "442934203": {"name": "osm_442934203_Carsija", "floors": 1},
+ "442934205": {"name": "osm_442934205_Carsija", "floors": 2},
+ "442934207": {"name": "osm_442934207_Carsija", "floors": 2},
+ "442934209": {"name": "osm_442934209_Carsija", "floors": 2},
+ "442934525": {"name": "osm_442934525_Carsija", "floors": 2},
+ "442934527": {"name": "osm_442934527_Carsija", "floors": 2},
+ "442934528": {"name": "osm_442934528_Carsija", "floors": 2},
+ "442934529": {"name": "osm_442934529_Carsija", "floors": 1},
+ "442934531": {"name": "osm_442934531_Carsija", "floors": 2},
+ "442934532": {"name": "osm_442934532_Carsija", "floors": 2},
+ "442934534": {"name": "osm_442934534_Carsija", "floors": 2},
+ "442935164": {"name": "osm_442935164_Centar", "floors": 2},
+ "442935165": {"name": "osm_442935165_Centar", "floors": 1},
+ "442935166": {"name": "osm_442935166_Centar", "floors": 2, "wall": [226, 178, 112], "wood": [60, 40, 28], "balcony": false, "canvas": [238, 232, 216]},
+ "442935168": {"name": "osm_442935168_Centar", "floors": 2, "wall": [232, 196, 150], "wood": [40, 32, 28], "balcony": false, "flue": true},
+ "442935169": {"name": "osm_442935169_Centar", "floors": 2, "wall": [212, 164, 84], "wood": [74, 54, 38], "trim": null, "balcony": false, "canvas": [226, 220, 200]},
+ "442935170": {"name": "osm_442935170_Centar", "floors": 2, "storey": 2.3, "wall": [210, 208, 204], "wood": [140, 36, 32], "canvas": [90, 94, 92], "balcony": false, "trim": null},
+ "442935172": {"name": "osm_442935172_Centar", "floors": 2, "storey": 3.2, "wall": [228, 206, 84], "wood": [42, 64, 52], "trim": [244, 240, 228], "balcony": false, "canvas": [226, 220, 200], "flue": false, "front": "timber"},
+ "442935173": {"name": "osm_442935173_Centar", "floors": 2},
+ "442935175": {"name": "osm_442935175_Centar", "floors": 1},
+ "442935176": {"name": "osm_442935176_Carsija", "floors": 1},
+ "442935177": {"name": "osm_442935177_Centar", "floors": 2, "storey": 2.25, "wall": [242, 240, 234], "wood": [40, 32, 28], "canvas": [236, 230, 214], "balcony": false, "trim": null, "flue": false},
+ "442935179": {"name": "osm_442935179_Carsija", "floors": 2, "from": [701, -336], "row": [{"w": 0.4, "floors": 1, "wall": [242, 240, 234], "canvas": [176, 40, 44], "stripe": true, "front": "timber", "wood": [70, 42, 30]}, {"w": 0.6, "floors": 2, "wall": [238, 240, 240], "wood": [112, 72, 52], "canvas": [96, 130, 168], "trim": null, "balcony": false, "shutters": null}]},
+ "442935181": {"name": "osm_442935181_Centar", "floors": 2},
+ "442935182": {"name": "osm_442935182_Centar", "floors": 2},
+ "442935184": {"name": "osm_442935184_Centar", "floors": 2, "wall": [242, 240, 234], "wood": [40, 32, 28], "jetty": 0.4, "balcony": false},
+ "442935185": {"name": "osm_442935185_Carsija", "floors": 1},
+ "442935186": {"name": "osm_442935186_Centar", "floors": 3, "storey": 3.1, "wall": [236, 228, 208], "wood": [84, 54, 34], "trim": [246, 242, 232], "balcony": true, "canvas": [226, 216, 190], "roof": "flat", "flue": false, "worn": 0},
+ "442935188": {"name": "osm_442935188_Centar", "floors": 2, "storey": 2.4, "wall": [242, 240, 234], "wood": [140, 36, 32], "front": "iron", "balcony": false, "trim": null},
+ "442935189": {"name": "osm_442935189_Centar", "floors": 2},
+ "442935190": {"name": "osm_442935190_Centar", "floors": 2, "storey": 2.2, "wall": [242, 240, 234], "wood": [140, 36, 32], "balcony": false, "trim": null, "canvas": [236, 230, 214]},
+ "442935191": {"name": "osm_442935191_Centar", "floors": 1},
+ "442935194": {"name": "osm_442935194_Centar", "floors": 2, "storey": 2.7, "wall": [178, 86, 64], "wood": [232, 228, 218], "trim": [214, 196, 168], "balcony": false, "canvas": [232, 226, 208]},
+ "442935195": {"name": "osm_442935195_Centar", "floors": 2, "wall": [238, 228, 200], "wood": [40, 32, 28], "trim": null, "jetty": 0, "canvas": [240, 238, 230], "eaves": 0.7, "front": "iron", "balcony": false, "shutters": null},
+ "442935196": {"name": "osm_442935196_Centar", "floors": 1, "front": "iron", "wood": [40, 32, 28], "wall": [206, 200, 186], "canvas": [232, 226, 208], "flue": true, "trim": null},
+ "442935198": {"name": "osm_442935198_Centar", "floors": 2, "wall": [230, 208, 122], "wood": [60, 40, 28], "balcony": false},
+ "442935199": {"name": "osm_442935199_Centar", "floors": 2},
+ "445837416": {"name": "osm_445837416_Centar", "floors": 2},
+ "445837417": {"name": "osm_445837417_Carsija", "floors": 2, "wall": [226, 222, 212], "wood": [96, 92, 86], "worn": 6, "balcony": false, "trim": null, "shutters": null, "front": "shutter"},
+ "445837418": {"name": "osm_445837418_Carsija", "floors": 2},
+ "445837419": {"name": "osm_445837419_Centar", "floors": 2},
+ "445837420": {"name": "osm_445837420_Centar", "floors": 2, "wall": [228, 216, 150], "base": [178, 206, 168], "wood": [120, 84, 44], "storey": 3.0, "eaves": 0.8, "balcony": false, "trim": null},
+ "445837421": {"name": "osm_445837421_Centar", "floors": 2},
+ "445837423": {"name": "osm_445837423_Carsija", "floors": 1},
+ "445837424": {"name": "osm_445837424_Carsija", "floors": 2, "wall": [234, 220, 168], "wood": [70, 48, 36], "canvas": [60, 124, 186], "balcony": false, "flue": true, "trim": null},
+ "445837426": {"name": "osm_445837426_Carsija", "floors": 1},
+ "445837428": {"name": "osm_445837428_Centar", "floors": 1},
+ "445837431": {"name": "osm_445837431_Carsija", "floors": 2},
+ "445837432": {"name": "osm_445837432_Carsija", "floors": 2},
+ "445837433": {"name": "osm_445837433_Centar", "floors": 2, "storey": 3.4, "wall": [242, 240, 234], "wood": [130, 44, 36], "arched": true, "trim": null, "balcony": false, "flue": false},
+ "445837434": {"name": "osm_445837434_Carsija", "floors": 2},
+ "445837435": {"name": "osm_445837435_Carsija", "floors": 2},
+ "445837437": {"name": "osm_445837437_Centar", "floors": 2, "wall": [242, 240, 234], "wood": [104, 62, 40], "shutters": [92, 64, 46], "balcony": false, "front": "iron"},
+ "445837438": {"name": "osm_445837438_Carsija", "floors": 2},
+ "445837439": {"name": "osm_445837439_Centar", "floors": 2, "wall": [236, 232, 222], "shutters": [70, 120, 84], "wood": [60, 104, 74], "canvas": [44, 60, 96], "balcony": false},
+ "445837441": {"name": "osm_445837441_Centar", "floors": 2},
+ "445837442": {"name": "osm_445837442_Centar", "floors": 2, "wall": [230, 226, 214], "wood": [104, 62, 40], "shutters": [92, 64, 46], "balcony": false},
+ "445837443": {"name": "osm_445837443_Carsija", "floors": 2, "wall": [234, 220, 168], "wood": [70, 48, 36], "canvas": [120, 118, 108], "balcony": false, "flue": true},
+ "445837444": {"name": "osm_445837444_Centar", "floors": 2},
+ "445837446": {"name": "osm_445837446_Centar", "floors": 2},
+ "445837448": {"name": "osm_445837448_Carsija", "floors": 2},
+ "445837449": {"name": "osm_445837449_Centar", "floors": 1},
+ "445837450": {"name": "osm_445837450_Centar", "floors": 1},
+ "445837451": {"name": "osm_445837451_Centar", "floors": 2},
+ "445837452": {"name": "osm_445837452_Centar", "floors": 2, "wall": [206, 152, 136], "wood": [74, 54, 42], "balcony": false, "worn": 3},
+ "445837453": {"name": "osm_445837453_Centar", "floors": 2},
+ "445837454": {"name": "osm_445837454_Carsija", "floors": 2},
+ "445837455": {"name": "osm_445837455_Carsija", "floors": 2},
+ "445837456": {"name": "osm_445837456_Centar", "floors": 2, "storey": 3.4, "wall": [242, 240, 234], "wood": [130, 44, 36], "arched": true, "trim": null, "balcony": false, "unit": 30, "flue": false},
+ "445837457": {"name": "osm_445837457_Centar", "floors": 2, "wall": [242, 240, 234], "wood": [40, 32, 28], "shutters": [74, 54, 42], "balcony": false, "canvas": [236, 230, 214]},
+ "445837458": {"name": "osm_445837458_Centar", "floors": 2},
+ "445837620": {"name": "osm_445837620_Carsija", "floors": 2, "from": [706, -381], "row": [{"w": 0.36, "floors": 2, "wall": [190, 84, 58], "wood": [176, 116, 40], "balcony": true, "trim": [226, 176, 72], "front": "timber", "canvas": [176, 36, 38]}, {"w": 0.34, "floors": 2, "wall": [238, 228, 200], "wood": [104, 62, 40], "canvas": [232, 226, 208]}, {"w": 0.3, "floors": 2, "wall": [226, 196, 132], "wood": [40, 32, 28]}]},
+ "445837622": {"name": "osm_445837622_Carsija", "floors": 2},
+ "445837625": {"name": "osm_445837625_Carsija", "floors": 2},
+ "445837627": {"name": "osm_445837627_Carsija", "floors": 2},
+ "445837629": {"name": "osm_445837629_Carsija", "floors": 2},
+ "445837631": {"name": "osm_445837631_Carsija", "floors": 2, "wall": [242, 240, 234], "wood": [40, 32, 28], "trim": null, "shutters": null, "balcony": false, "unit": 30},
+ "445837633": {"name": "osm_445837633_Carsija", "floors": 1},
+ "445837635": {"name": "osm_445837635_Carsija", "floors": 2},
+ "445837638": {"name": "osm_445837638_Carsija", "floors": 1},
+ "445837640": {"name": "osm_445837640_Carsija", "floors": 1},
+ "445837642": {"name": "osm_445837642_Carsija", "floors": 1},
+ "445837644": {"name": "osm_445837644_Carsija", "floors": 1},
+ "445837646": {"name": "osm_445837646_Carsija", "floors": 1},
+ "445837648": {"name": "osm_445837648_Carsija", "floors": 1, "wall": [214, 206, 190], "wood": [40, 32, 28], "front": "iron", "canvas": [244, 242, 236]},
+ "445837649": {"name": "osm_445837649_Carsija", "floors": 2},
+ "445838093": {"name": "osm_445838093_Centar", "floors": 2},
+ "474869852": {"name": "osm_474869852_Carsija", "floors": 2},
+ "474869853": {"name": "osm_474869853_Carsija", "floors": 2},
+ "474871408": {"name": "osm_474871408_Carsija", "floors": 2},
+ "474872635": {"name": "osm_474872635_Carsija", "floors": 2, "from": [692, -385], "row": [{"w": 0.42, "floors": 1, "wall": [222, 168, 148], "wood": [92, 60, 44], "tile": [142, 112, 90], "worn": 4, "canvas": [222, 222, 218]}, {"w": 0.26, "floors": 2, "wall": [212, 138, 96], "wood": [84, 54, 34], "balcony": false}, {"w": 0.32, "floors": 2, "wall": [242, 240, 234], "wood": [40, 32, 28], "shutters": [40, 32, 28], "balcony": false}]},
+ "1137300482": {"name": "osm_1137300482_Carsija", "floors": 2},
+ "1137300484": {"name": "osm_1137300484_Carsija", "floors": 2},
+ "1224736199": {"name": "osm_1224736199_Carsija", "floors": 2},
+ "1559868981": {"name": "osm_1559868981_Carsija", "floors": 2},
+ "1559868982": {"name": "osm_1559868982_Carsija", "floors": 2},
+ "1559868983": {"name": "osm_1559868983_Carsija", "floors": 1, "unit": 5, "front": "iron", "wood": [40, 32, 28], "wall": [70, 58, 50], "canvas": [206, 214, 220]},
+ "1559868984": {"name": "osm_1559868984_Carsija", "floors": 1, "unit": 5, "front": "iron", "wood": [40, 32, 28], "wall": [74, 62, 52], "canvas": [226, 220, 200]},
+ "1559868986": {"name": "osm_1559868986_Carsija", "floors": 1},
+ "1559868988": {"name": "osm_1559868988_Carsija", "floors": 2},
+ "1559868989": {"name": "osm_1559868989_Carsija", "floors": 2},
+ "1559868992": {"name": "osm_1559868992_Carsija", "floors": 2},
+ "1559868994": {"name": "osm_1559868994_Carsija", "floors": 2},
+ "1559868995": {"name": "osm_1559868995_Carsija", "floors": 2, "wall": [224, 184, 96], "wood": [84, 54, 34], "canvas": [90, 26, 30], "balcony": false},
+ "1559868997": {"name": "osm_1559868997_Centar", "floors": 2, "storey": 2.15, "unit": 6.5, "wall": [242, 240, 234], "wood": [40, 32, 28], "tile": [178, 84, 58], "canvas": [232, 226, 208], "balcony": false, "trim": null, "flue": false, "worn": 0},
+ "1559868998": {"name": "osm_1559868998_Centar", "floors": 2},
+ "1559868999": {"name": "osm_1559868999_Centar", "floors": 2},
+ "1559869012": {"name": "osm_1559869012_Carsija", "floors": 2},
+ "1559869021": {"name": "osm_1559869021_Centar", "floors": 2},
+ "1559869030": {"name": "osm_1559869030_Carsija", "floors": 2},
+ "1559869032": {"name": "osm_1559869032_Carsija", "floors": 1},
+ "1559869034": {"name": "osm_1559869034_Carsija", "floors": 1, "wall": [238, 228, 206], "tile": [184, 88, 60]},
+ "1559869035": {"name": "osm_1559869035_Carsija", "floors": 1, "wall": [238, 228, 206], "tile": [190, 84, 54], "canvas": [74, 92, 84]},
+ "442933127": {"name": "osm_442933127_Carsija", "floors": 2, "wall": [236, 212, 150], "wood": [104, 62, 40], "canvas": [232, 226, 208], "balcony": false},
+ "442934526": {"name": "osm_442934526_Carsija", "floors": 1},
+ "442934530": {"name": "osm_442934530_Carsija", "floors": 2},
+ "474871447": {"name": "osm_474871447_Carsija", "floors": 2},
+ "1559869026": {"name": "osm_1559869026_Carsija", "floors": 2},
+ "1559869031": {"name": "osm_1559869031_Carsija", "floors": 2},
+ "474869839": {"name": "osm_474869839_Carsija", "floors": 2},
+ "474869842": {"name": "osm_474869842_Carsija", "floors": 2, "from": [811, -548], "row": [{"w": 0.2, "floors": 2, "wall": [232, 218, 168], "base": [160, 176, 150], "wood": [58, 42, 34], "trim": null, "canvas": [86, 82, 78], "balcony": false, "jetty": 0.25, "worn": 0}, {"w": 0.16, "floors": 2, "wall": [234, 232, 226], "wood": [40, 32, 28], "balcony": false, "trim": [214, 206, 190]}, {"w": 0.16, "floors": 2, "wall": [242, 240, 234], "canvas": [60, 120, 176], "balcony": false}, {"w": 0.16, "floors": 1, "wall": [210, 190, 150], "worn": 4}, {"w": 0.16, "floors": 2, "wall": [236, 222, 196], "wood": [52, 110, 72], "balcony": true}, {"w": 0.16, "floors": 2, "wall": [200, 196, 186], "worn": 6, "balcony": false}]},
+ "474869844": {"name": "osm_474869844_Carsija", "floors": 2},
+ "474869845": {"name": "osm_474869845_Carsija", "floors": 2, "from": [812, -556], "row": [{"w": 0.2, "floors": 2, "wall": [238, 224, 198], "wood": [52, 116, 78], "balcony": true, "canvas": [40, 92, 160], "trim": null}, {"w": 0.2, "floors": 2, "wall": [238, 226, 196], "trim": [248, 242, 226], "balcony": false, "canvas": [236, 232, 220]}, {"w": 0.2, "floors": 2, "wall": [232, 200, 70], "trim": [244, 242, 232], "wood": [232, 230, 222], "balcony": false, "canvas": [120, 96, 76], "worn": 0}, {"w": 0.2, "floors": 1, "wall": [242, 240, 234]}, {"w": 0.2, "floors": 2, "wall": [196, 152, 104], "balcony": false}]},
+ "474869847": {"name": "osm_474869847_Carsija", "floors": 2},
+ "474869848": {"name": "osm_474869848_Carsija", "floors": 2},
+ "474869850": {"name": "osm_474869850_Carsija", "floors": 2},
+ "474869855": {"name": "osm_474869855_Carsija", "floors": 2},
+ "474869858": {"name": "osm_474869858_Carsija", "floors": 2},
+ "474869860": {"name": "osm_474869860_Carsija", "floors": 1, "from": [738, -386], "row": [{"w": 0.12, "floors": 2, "wall": [238, 228, 200], "balcony": false}, {"w": 0.15, "floors": 2, "wall": [234, 230, 220], "wood": [58, 38, 28], "jetty": 0.6, "balcony": false, "canvas": [222, 216, 196]}, {"w": 0.1, "floors": 1, "canvas": [140, 34, 38]}, {"w": 0.13, "floors": 1, "front": "timber", "wood": [96, 58, 36], "wall": [120, 76, 48], "canvas": [150, 118, 92], "flue": true}, {"w": 0.12, "floors": 1, "canvas": [230, 222, 200]}, {"w": 0.12, "floors": 1, "canvas": [214, 204, 178]}, {"w": 0.13, "floors": 2, "wall": [242, 240, 234], "flue": true, "balcony": false}, {"w": 0.13, "floors": 2, "wall": [238, 228, 200], "balcony": false}]},
+ "474869861": {"name": "osm_474869861_Carsija", "floors": 2, "from": [806, -536], "row": [{"w": 0.2, "floors": 2, "storey": 3.3, "wall": [240, 226, 170], "wood": [96, 60, 40], "trim": [246, 242, 230], "balcony": false, "canvas": [124, 28, 32], "pediment": [-1, 0], "flue": false}, {"w": 0.16, "floors": 2, "wall": [214, 150, 112], "wood": [40, 32, 28], "balcony": false}, {"w": 0.16, "floors": 2, "storey": 2.4, "wall": [242, 240, 234], "balcony": false, "canvas": [232, 226, 208]}, {"w": 0.16, "floors": 1}, {"w": 0.16, "floors": 2, "wall": [222, 190, 120], "balcony": false}, {"w": 0.16, "floors": 2, "wall": [242, 240, 234], "wood": [140, 36, 32], "balcony": false}]},
+ "1559868993": {"name": "osm_1559868993_Carsija", "floors": 2, "from": [819, -448], "row": [{"w": 0.13, "floors": 2, "wall": [232, 196, 158], "wood": [84, 60, 44], "canvas": [34, 48, 84], "balcony": false, "trim": null}, {"w": 0.08, "floors": 1, "front": "shutter", "wall": [112, 66, 48], "wood": [96, 38, 30], "canvas": [96, 48, 38]}, {"w": 0.14, "floors": 2, "storey": 3.5, "wall": [230, 194, 122], "arched": true, "trim": [246, 242, 232], "wood": [120, 52, 36], "front": "iron", "balcony": true, "flue": false}, {"w": 0.11, "floors": 2, "wall": [196, 194, 188], "wood": [90, 86, 82], "balcony": false, "flue": true, "trim": null}, {"w": 0.1, "floors": 2, "storey": 2.5, "wall": [206, 202, 194], "wood": [40, 32, 28], "canvas": [150, 142, 130], "worn": 4, "balcony": false, "trim": null}, {"w": 0.08, "floors": 1, "wall": [168, 62, 50], "wood": [140, 36, 32], "front": "timber"}, {"w": 0.12, "floors": 2, "wall": [242, 240, 234], "wood": [140, 36, 32], "balcony": false, "canvas": [196, 190, 176], "trim": null}, {"w": 0.11, "floors": 1, "wall": [176, 60, 48], "wood": [140, 36, 32]}, {"w": 0.13, "floors": 2, "wall": [238, 228, 200], "balcony": false}]},
+ "1559869006": {"name": "osm_1559869006_Carsija", "floors": 2},
+ "1559869007": {"name": "osm_1559869007_Carsija", "floors": 2, "from": [710, -391], "row": [{"w": 0.17, "floors": 2, "wall": [230, 218, 192], "base": [176, 88, 56], "wood": [90, 52, 36], "trim": [242, 234, 214], "canvas": [44, 44, 48], "balcony": false, "flue": false, "worn": 0}, {"w": 0.13, "floors": 1, "canvas": [236, 230, 214]}, {"w": 0.15, "floors": 2, "wall": [242, 240, 234], "balcony": false}, {"w": 0.13, "floors": 1, "front": "timber"}, {"w": 0.16, "floors": 2, "wall": [214, 160, 104], "balcony": false}, {"w": 0.12, "floors": 1}, {"w": 0.14, "floors": 2, "wall": [238, 228, 200]}]},
+ "445837422": {"name": "osm_445837422_Centar", "floors": 2},
+ "1559869038": {"name": "osm_1559869038_Carsija", "floors": 2},
+ "1559869018": {"name": "osm_1559869018_Centar", "floors": 2},
+ "474868823": {"name": "osm_474868823_Carsija", "floors": 2},
+ "474869840": {"name": "osm_474869840_Carsija", "floors": 2, "from": [797, -602], "row": [{"w": 1, "floors": 1, "wall": [214, 206, 192], "wood": [62, 122, 142], "front": "timber", "tile": [168, 104, 84], "worn": 4}, {"w": 1, "floors": 1, "wall": [150, 140, 128], "wood": [112, 146, 150], "worn": 6, "tile": [104, 92, 82]}, {"w": 1, "floors": 2, "wall": [196, 192, 182], "wood": [62, 122, 142], "balcony": false, "worn": 5}, {"w": 1, "floors": 2, "wall": [224, 170, 150], "balcony": false}]},
+ "474869841": {"name": "osm_474869841_Carsija", "floors": 2, "from": [812, -579], "row": [{"w": 0.2, "floors": 1, "wall": [206, 178, 112], "wood": [78, 54, 40], "canvas": [156, 158, 146], "flue": true, "tile": [120, 92, 76], "worn": 5}, {"w": 0.15, "floors": 2, "wall": [238, 224, 184], "wood": [120, 72, 40], "trim": [246, 238, 214], "balcony": false}, {"w": 0.15, "floors": 2, "wall": [234, 222, 196], "arched": true, "wood": [140, 84, 44], "trim": [222, 214, 192], "balcony": false}, {"w": 0.16, "floors": 1, "wall": [176, 170, 158], "worn": 6, "front": "shutter"}, {"w": 0.17, "floors": 2, "wall": [162, 100, 78], "wood": [70, 50, 40], "balcony": false, "trim": null}, {"w": 0.17, "floors": 2, "wall": [214, 202, 180], "worn": 7, "balcony": false}]},
+ "474869843": {"name": "osm_474869843_Carsija", "floors": 2, "from": [828, -594], "row": [{"w": 0.16, "floors": 2, "wall": [200, 196, 184], "wood": [190, 190, 186], "worn": 9, "trim": null, "balcony": false}, {"w": 0.14, "floors": 2, "wall": [230, 200, 118], "arched": true, "wood": [120, 90, 60], "trim": [214, 196, 150], "worn": 4, "balcony": false}, {"w": 0.12, "floors": 2, "storey": 3.5, "wall": [222, 188, 92], "wood": [90, 60, 40], "trim": [236, 214, 140], "balcony": false}, {"w": 0.13, "floors": 2, "storey": 3.2, "wall": [202, 92, 68], "wood": [96, 38, 32], "trim": [158, 46, 40], "hood": 1, "balcony": false}, {"w": 0.13, "floors": 2, "wall": [226, 190, 98], "wood": [74, 52, 40], "balcony": false}, {"w": 0.16, "floors": 2, "wall": [212, 206, 192], "balcony": false}, {"w": 0.16, "floors": 2, "wall": [242, 240, 234], "balcony": false, "wood": [64, 110, 78]}]},
+ "474869846": {"name": "osm_474869846_Carsija", "floors": 2},
+ "474871412": {"name": "osm_474871412_Carsija", "floors": 2},
+ "474871415": {"name": "osm_474871415_Carsija", "floors": 2},
+ "474871419": {"name": "osm_474871419_Carsija", "floors": 2},
+ "1559869029": {"name": "osm_1559869029_Carsija", "floors": 2},
+ "1559869033": {"name": "osm_1559869033_Carsija", "floors": 2},
+ "410924981": {"name": "osm_410924981_Carsija", "floors": 2, "unit": 30},
+ "442932273": {"name": "osm_442932273_Carsija", "floors": 2, "unit": 30},
+ "442932278": {"name": "osm_442932278_Centar", "floors": 2, "unit": 30},
+ "442932279": {"name": "osm_442932279_Carsija", "floors": 2, "unit": 30},
+ "442932280": {"name": "osm_442932280_Carsija", "floors": 2, "unit": 30},
+ "442932281": {"name": "osm_442932281_Carsija", "floors": 2, "unit": 30},
+ "442932283": {"name": "osm_442932283_Carsija", "floors": 2, "unit": 30},
+ "442932284": {"name": "osm_442932284_Carsija", "floors": 2, "unit": 30},
+ "442932285": {"name": "osm_442932285_Carsija", "floors": 2, "unit": 30},
+ "442932288": {"name": "osm_442932288_Carsija", "floors": 2, "unit": 30},
+ "442932291": {"name": "osm_442932291_Carsija", "floors": 2, "unit": 30},
+ "442932293": {"name": "osm_442932293_Carsija", "floors": 2, "unit": 30},
+ "442932294": {"name": "osm_442932294_Carsija", "floors": 2, "unit": 30},
+ "442932296": {"name": "osm_442932296_Carsija", "floors": 2, "unit": 30},
+ "442934173": {"name": "osm_442934173_Carsija", "floors": 2, "unit": 30},
+ "442934182": {"name": "osm_442934182_Carsija", "floors": 2, "unit": 30},
+ "442934211": {"name": "osm_442934211_Carsija", "floors": 2, "unit": 30},
+ "442934533": {"name": "osm_442934533_Carsija", "floors": 1, "unit": 30},
+ "442935193": {"name": "osm_442935193_Watchshop_Service_OMEGA", "floors": 1, "wall": [96, 60, 40], "wood": [70, 40, 28], "front": "timber", "eaves": 0.8, "tile": [134, 112, 94]},
+ "1224736192": {"name": "osm_1224736192_Carsija", "floors": 2, "unit": 30},
+ "1224736193": {"name": "osm_1224736193_Carsija", "floors": 2, "unit": 30},
+ "1224736194": {"name": "osm_1224736194_Carsija", "floors": 2, "unit": 30},
+ "1224736197": {"name": "osm_1224736197_Carsija", "floors": 2, "unit": 30},
+ "1559869036": {"name": "osm_1559869036_Carsija", "floors": 2, "unit": 30},
+ "474868819": {"name": "osm_474868819_Carsija", "floors": 2, "unit": 30},
+ "1305900440": {"name": "osm_1305900440_Carsija", "floors": 2, "unit": 30}
 }

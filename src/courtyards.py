@@ -39,6 +39,20 @@ def section(asset):
     return shell.buffer(.12, join_style=2).buffer(-.12, join_style=2).simplify(.12)
 
 
+@lru_cache(64)
+def awning_wall(asset):
+    """Index what a model really has at awning height: its walls, and the hoods that reach out of them."""
+    path, (offset, count), _, _, dx, dz = asset
+    t = np.memmap(path, 'f', 'r', offset=offset, shape=(count//3, 3, 3))
+    y = t[:, :, 1]
+    lo, hi = y.min(1), y.max(1)
+    walls = t[(lo < 2.3) & (hi > 2.9)][:, :, [0, 2]]
+    hoods = t[(lo > 1.9) & (hi < 5.2) & (np.ptp(y, axis=1) < 1.2)][:, :, [0, 2]]
+    u, v = hoods[:, 1]-hoods[:, 0], hoods[:, 2]-hoods[:, 0]
+    hoods = hoods[np.abs(u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]) > .1]
+    return (sh.STRtree(sh.linestrings(walls+(dx, dz))), sh.STRtree(sh.polygons(hoods+(dx, dz))))
+
+
 def canopy_entries(asset, shape):
     """Project isolated door hoods, rejecting balcony stacks and narrow sills."""
     path, (offset, count), _, _, dx, dz = asset
@@ -821,7 +835,7 @@ def perimeter(mesh, walk, blocked, depth, rng):
     return soil.buffer(-.49)
 
 
-def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries):
+def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries, asset=None):
     depth = rng.uniform(.98, 1.65) if tower else rng.uniform(2.15, 2.85)
     reserved = []
     for centre, normal, width in entries:
@@ -863,6 +877,11 @@ def frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, f
                 if awning:
                     awning = all(shape.contains(sh.Point(bay.point(s, 0, -1.08)[::2]))
                                  for s in (.14, step-.14))
+                if awning and asset:
+                    walls, hoods = awning_wall((asset[0], tuple(asset[1]), *asset[2:]))
+                    awning = all(len(walls.query(sh.Point(bay.point(s, 0, -1)[::2]), 'dwithin', .2))
+                                 and not len(hoods.query(sh.Point(bay.point(s, 0, -.4)[::2]), 'intersects'))
+                                 for s in (.14, step/2, step-.14))
                 if shop and awning:
                     for size in (2.55, 1.65, .75):
                         lot = sh.Polygon([bay.point(s, 0, t)[::2] for s, t in
@@ -1156,7 +1175,7 @@ def build(w, key):
         asset = getattr(w, 'ultra_roofs', {}).get(i)
         entries = list(canopy_entries(asset, shape)) if asset else []
         mesh.fenced = .7 if any(bed.dwithin(shape, 9) for bed, _ in getattr(w, '_yard_beds', {}).get(key, ())) else .13
-        frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries)
+        frontage_details(mesh, shape, walk, blocked, storefront, kind, tower, rng, finishes, entries, asset)
     commons(w, key, mesh, homes)
     approaches(w, mesh, shapes)
     yardground.furnish(w, key, mesh)
