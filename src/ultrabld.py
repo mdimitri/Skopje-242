@@ -167,6 +167,10 @@ def _bake_file(path, out_bin):
                 "mats": {MAT_SOLID if "pave" in asset else MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
         if asset.get("noStairs"):
             item["noStairs"], item["solids"] = True, asset.get("solids") or []      # solids: heights above the building's base
+        if asset.get("noSkirt"):
+            item["noSkirt"] = True
+        if asset.get("porch"):
+            item["porch"] = asset["porch"]
         if asset.get("flags"):
             item["flags"] = asset["flags"]
         if asset.get("freestanding"):
@@ -466,6 +470,21 @@ def _skirt(ring, base, bottom):
     return pos, np.zeros((len(pos), 2), np.float32), col
 
 
+def _open_porch(world, i, path):
+    """Lead the walls of building i round an open porch: `path` runs from one point of an outline edge to another."""
+    b = world.buildings[i]
+    ring = [tuple(p) for p in b["ring"]]
+
+    def off(k):
+        p, e = np.array(ring[k]), np.subtract(ring[(k+1) % len(ring)], ring[k])
+        return sum(abs(e[0]*(z-p[1])-e[1]*(x-p[0]))/(math.hypot(*e) or 1) + math.dist((x, z), p+e/2) for x, z in (path[0], path[-1]))
+    k = min(range(len(ring)), key=off)
+    if math.dist(ring[k], path[0]) > math.dist(ring[k], path[-1]):
+        path = path[::-1]
+    b["ring"] = ring[:k+1]+path+ring[k+1:]
+    world.porches = {**getattr(world, "porches", {}), i: tuple(path)}
+
+
 def _matches(world, assets, progress=None):
     """Match the map footprint first, then require mutual best overlap with a single baked shell."""
     import shapely as sh
@@ -629,7 +648,7 @@ def _apply_records(world, records, sources, on_points=None):
             conform = is_free and meta["elevationMode"] == "conform"
             extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, None if conform else base, dz)))
             spans_[mat] = n
-        want_skirt = (i is not None and not is_market) or (is_free and meta.get("skirt"))
+        want_skirt = (i is not None and not is_market and not (meta or {}).get("noSkirt")) or (is_free and meta.get("skirt"))
         if want_skirt and bottom < base - 0.05:
             sk = _skirt(ring, base, bottom)
             extra.setdefault((key, MAT_CONCW), []).append(("mem", sk))
@@ -651,6 +670,8 @@ def _apply_records(world, records, sources, on_points=None):
                 world.ultra_bays.add(ck)
         else:
             world.buildings[i]["h"] = h_it
+            if meta and meta.get("porch"):
+                _open_porch(world, i, [(x+dx, z+dz) for x, z in meta["porch"]])
             if meta and meta.get("noStairs"):
                 world.no_stairs.add(i)
                 _replace_posts(world, {"solids": [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]})
@@ -774,7 +795,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
-        tail = it.get("market") or {k: it[k] for k in ("noStairs", "solids", "flags") if k in it}
+        tail = it.get("market") or {k: it[k] for k in ("noStairs", "noSkirt", "porch", "solids", "flags") if k in it}
         if it["id"] == "osm_229930501_AEK" and it.get("solids"):
             tail["aek"] = True
         records.append(record + (tail,) if tail else record)

@@ -22,11 +22,11 @@ class Building(Part):
         self.light += 1
         return self.light
 
-    def write(self, name, address, emission=(1.0, .84, .52)):
+    def write(self, name, address, emission=(1.0, .84, .52), **extra):
         from square_kit import write_ultra_asset
         return write_ultra_asset(self, name, self.cx, self.cz, self.ring, address=address, status="centar_facade",
                                  freestanding=False, night_attr="_WINDOW_ID", emission_linear=emission,
-                                 extra={"noStairs": True, "solids": self.solids})
+                                 extra={"noStairs": True, "solids": self.solids, **extra})
 
 
 class Wall:

@@ -559,7 +559,8 @@ class World:
     def _build_collision(self, P, walls_only=False):
         self.cg = 16.0
         self.cgrid, self.median_cells, roof_posts = startcache.cached(
-            self, "walls", (World._walls,), lambda: self._walls(P), getattr(self, "market_shells", set()))
+            self, "walls", (World._walls,), lambda: self._walls(P),
+            (getattr(self, "market_shells", set()), getattr(self, "porches", {})))
         if getattr(self, "market_rows", None):
             import markets
             markets.counters(self)

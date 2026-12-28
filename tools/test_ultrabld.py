@@ -184,6 +184,14 @@ class UltraFreestanding(unittest.TestCase):
         self.assertEqual(world.posts, [(50, 5, .3, 3.0, 4.0), (7, 7, .3, 3., 4., "solid")])
         self.assertEqual(world.lamps, [(60, 6, 0.0)])
 
+    def test_porch_opens_the_outline(self):
+        ring = [(0., 0.), (10., 0.), (10., 8.), (0., 8.)]
+        for path in ([(3., 0.), (4., 3.), (6., 3.), (7., 0.)], [(7., 0.), (6., 3.), (4., 3.), (3., 0.)]):
+            world = SimpleNamespace(buildings=[{"ring": list(ring)}])
+            ultrabld._open_porch(world, 0, path)
+            self.assertEqual(world.buildings[0]["ring"], [ring[0], (3., 0.), (4., 3.), (6., 3.), (7., 0.), *ring[1:]])
+            self.assertIn(0, world.porches)
+
     def test_water_under_a_moored_ship(self):
         """The quay cuts spare the ground under a mapped building; a ship moored there floats on the river's own level."""
         w = World.__new__(World)
