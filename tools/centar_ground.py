@@ -6,6 +6,7 @@ A stair is an outline with a riser height: its treads are the terrain in steps, 
 
     python tools/centar_ground.py [--world data/cache/world]
 """
+import json
 import math
 from pathlib import Path
 import sys
@@ -32,10 +33,9 @@ STREETS = {                                                 # the parts of the b
     "pela": sh.Polygon([(283, 181), (318, 172), (425, 235), (425, 335), (325, 335), (286, 196)]),
     "river": sh.Polygon([(327, 77), (366, 120), (366, 124), (425, 124), (425, 90), (352, 25), (322, 20), (325, 60)]),
 }
-FLIGHTS = [(500., 156., 4.), (690., 226., 4.),              # x, z on the bank, width: south bank
-           (442.5, -8.5, 7.), (464., 13., 7.), (388., -70., 4.), (375., -84., 4.), (700., 158., 4.)]      # north bank
+OLD_RIVER = sh.Polygon()
 FOUNTAIN = rotate(sh.box(322.22 - 10.2, 118.74 - 5, 322.22 + 10.2, 118.74 + 5), math.degrees(math.atan2(13.7, -15.)), origin=(322.22, 118.74))
-W = None
+W = BANK = None
 
 
 def cells(mask_of):
@@ -80,7 +80,8 @@ def outlines():
     green = sh.union_all([g for k in ("park", "grass", "wood", "parking", "playground") for g in kinds.get(k, ())])
     walk, bank, ramp = cells([3]), cells([4]), cells([5])
     river = sh.union_all([walk, bank, ramp, cells([1, 2])])
-    edge = river.buffer(8.5) - green
+    wide = river | OLD_RIVER                                # (the promenade reaches as far as before the quay wall)
+    edge = wide.buffer(8.5) - green
     street = roads()
     museum = sh.union_all([sh.Polygon(q) for q in (centar_museum.shell(-1), centar_museum.museum_shell(), centar_museum.shell(1))])
     colonnade = sh.LineString([centar_museum.P(s, 0) for s in (-40, 40)]).buffer(30)       # the floor between and round its columns
@@ -88,22 +89,21 @@ def outlines():
                            and not colonnade.contains(sh.Polygon(b["ring"]).centroid)]) | museum
     pits = sh.union_all([sh.Point(t[0], t[1]).buffer(.8, quad_segs=4) for t, k in zip(W.trees, W.tree_keep)
                          if k and t[3] != 255 and REGION.contains(sh.Point(t[0], t[1]))])
-    floors = sh.union_all([sh.Point(*WARRIOR).buffer(12.2), sh.Point(514, -82.5).buffer(6.6), sh.Point(538.7, -117).buffer(6.), FOUNTAIN])
+    floors = sh.union_all([sh.Point(*WARRIOR).buffer(12.2), sh.Point(527.7, -68).buffer(6.6), sh.Point(571.4, -123.2).buffer(6.), FOUNTAIN])
     off = sh.union_all([houses.buffer(-.4), street, pits, floors])
     top = (plaza | edge | colonnade).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre") - river.buffer(.2) - off
     top = sh.union_all([p for p in polygons(top) if p.area > 25])
-    # the square by the Stone Bridge steps down to the river along its whole width; elsewhere single flights cross the bank
-    flights = []
-    for x, z, w in FLIGHTS:
-        near = sh.line_locate_point(line := longest(bank, (x, z)), sh.Point(x, z))
-        a, b = (np.asarray(line.interpolate(near + d).coords[0]) for d in (-3, 3))
-        t = (b - a) / np.linalg.norm(b - a)
-        flights.append(sh.LineString([np.array((x, z)) - (-t[1] * 14, t[0] * 14), np.array((x, z)) + (-t[1] * 14, t[0] * 14)]).buffer(w / 2, cap_style="flat"))
-    stairs = (bank & sh.union_all([plaza & sh.box(320, 20, 430, 125), *flights])) - off
+    # the square by the Stone Bridge steps down to the river along its whole width; the other flights are part of the wall (centar_quay.py)
+    stairs = (bank & plaza & sh.box(320, 20, 430, 125)) - off
     stairs = sh.union_all([p for p in polygons(stairs.buffer(-.4).buffer(.4)) if p.area > 6])
     foot = sh.box(320, 20, 430, 125) & river.buffer(1) - cells([1, 2]).buffer(.6)      # no strip of bank left round the wide stairs
     low = (walk | ramp | foot & stairs.buffer(4)) - off - stairs - top
     low = sh.union_all([p for p in polygons(low) if p.area > 25])
+    if W.bank is not None:                                  # the coping of the quay wall lies between them
+        land = [sh.Polygon(p[0], p[1:]) for p in BANK["upper"]]
+        for line in W.bank_walls:
+            top, low = top - line.buffer(1.6), (low - line.buffer(1.)) - sh.union_all(land)
+        top = top - sh.union_all([sh.Polygon(p[0], p[1:]) for p in BANK["low"]])
     return top, low, stairs
 
 
@@ -279,12 +279,16 @@ def build():
 
 
 def main():
-    global W
+    global W, OLD_RIVER, BANK
     import os
     os.environ["SK242_ULTRA_BLD"] = "0"
     path = sys.argv[sys.argv.index("--world") + 1] if "--world" in sys.argv else ROOT / "data" / "cache" / "world"
     import world
     W = world.World(str(path))
+    OLD_RIVER = cells([1, 2, 3, 4, 5])
+    quay, = json.loads((ROOT / "assets/buildings/osm_square_0_quay/manifest.json").read_text(encoding="utf-8"))
+    BANK = quay["bank"]
+    paving.embank(W, [quay])
     build()
 
 

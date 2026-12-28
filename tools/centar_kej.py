@@ -197,7 +197,7 @@ def sweep_clean(rings):
     import shapely as sh
     W, area = river.W, sh.union_all([sh.Polygon(r) for r in rings])
     near, kept = W.points_near, []
-    for name in "promenades_ext", "vardar_quays":
+    for name in "promenades_ext", "0_quay":
         asset, = json.loads((river.ROOT / f"assets/buildings/osm_square_{name}/manifest.json").read_text(encoding="utf-8"))
         kept += [p[:3] for p in asset["solids"]]
     W.points_near = lambda x, z, r: [p for p in near(x, z, r) if p[2] >= .5 or not area.contains(sh.Point(p[0], p[1]))] + [

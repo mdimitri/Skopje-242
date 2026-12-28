@@ -305,6 +305,7 @@ class World:
         self.road_surface_tiles = None
         self.dgrid = None
         self.pg2 = None
+        self.ledges, self.prop_parts, self.ultra_lamps = {}, {}, set()
         _t0 = time.perf_counter()
         P = progress or (lambda f, note="": None)
         err = validate(path)
@@ -356,6 +357,11 @@ class World:
         self.ncy = int(2 * self.hy / self.cell)
         _t = time.perf_counter()
         self._load_terrain()
+        import assetshape
+        import paving
+        import ultrabld
+        squares = ultrabld.paved()
+        paving.embank(self, squares)
         self.load_times = {"pickles": _t - _t0, "terrain": time.perf_counter() - _t}
         self.crossings = CrossingMap(getattr(self, "xwalks", ()), getattr(self, "junction_cores", ()))
         _t = time.perf_counter()
@@ -386,20 +392,18 @@ class World:
         self.market_types = []
         if not lean and os.environ.get("SK242_ULTRA_BLD", "1") != "0":
             try:
-                import ultrabld
                 ultrabld.apply(self, progress=lambda f, note: P(.6 + .1 * f, note), on_points=on_ultra)
             except Exception as e:  # noqa: BLE001 - the standard buildings stay
                 print(f"[ultra] building models not applied: {e}")
         import firestairs
-        import ultrabld
         self.ultra_decks = ultrabld.bridge_decks()
-        import paving
-        paving.lay(self, ultrabld.paved())
+        paving.lay(self, squares)
         roofs = getattr(self, "ultra_roofs", {})
         firestairs.fit(self, roofs)
         self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),
                                                  (World._platforms, World._add_deck, World._deck_tops, World.th_v, World._load_quays,
-                                                  firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights, self.ultra_decks))
+                                                  firestairs.fit, firestairs.SCALE), self._platforms, (tuple(roofs.items()), self.stair_heights, self.ultra_decks, [a.get("bank") for a in squares]))
+        assetshape.install(self)
         if not lean:
             self._build_collision(lambda f, note="": P(0.7 + 0.1 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t
@@ -668,6 +672,8 @@ class World:
         P(0.95, "trees")
         for lamp in self.lamps:
             x, y = lamp[:2]
+            if (x, y) in self.ultra_lamps:
+                continue
             t = lamp[2] if len(lamp) > 2 else th(x, y)
             pg.setdefault((int(x // cg), int(y // cg)), []).append((x, y, 0.22, t - 1.0, t + 6.5))
         self.hide_extra, self.broken_extra = {}, []
@@ -711,7 +717,7 @@ class World:
 
     def _add_deck(self, seg):
         ax, ay, bx, by, _, _, hw = seg
-        m = hw + 5.6
+        m = abs(hw) + 5.6
         for cx in range(int((min(ax, bx) - m) // 8), int((max(ax, bx) + m) // 8) + 1):
             for cy in range(int((min(ay, by) - m) // 8), int((max(ay, by) + m) // 8) + 1):
                 self.dgrid.setdefault((cx, cy), []).append(seg)
@@ -732,7 +738,7 @@ class World:
                 self._add_deck((ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], hw))
         for span in spans:
             for (ax, ay, ha, wa), (bx, by, hb, wb) in zip(span, span[1:]):
-                self._add_deck((ax, ay, bx, by, ha, hb, max(wa, wb)))
+                self._add_deck((ax, ay, bx, by, ha, hb, -max(wa, wb)))      # (negative: exactly this wide)
 
         # fire escapes / roofs / jump ramps: 8 m hash of walkable surfaces for foot and bike riders (see tools/escapes.py)
         self.pg2 = {}
@@ -795,6 +801,9 @@ class World:
                     continue
                 h = self._roof_at(p, x, y)
             if h <= lim and (best is None or h > best):
+                best = h
+        for x0, y0, x1, y1, h in self.ledges.get((int(x // 2), int(y // 2)), ()):       # steps, plinths, benches (src/assetshape.py)
+            if h <= lim and (best is None or h > best) and x0 <= x < x1 and y0 <= y < y1:
                 best = h
         return best
 
@@ -1213,13 +1222,16 @@ class World:
         # leave small gaps where bridge ways join: be generous, more so where the surface mask says "bridge"
         pad = 2.6 + (3.0 if self.surface(x, y) == 2 else 0.0)
         for ax, ay, bx, by, ha, hb, hw in segs:
-            hw = hw + pad
+            exact = hw < 0.0
+            hw = -hw if exact else hw + pad
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy
             if l2 == 0.0:
                 t = 0.0
             else:
                 t = ((x - ax) * dx + (y - ay) * dy) / l2
+                if exact and not -0.35 < t * math.sqrt(l2) < math.sqrt(l2) + 0.35:
+                    continue                                    # it ends square, as it is drawn
                 if t < 0.0:
                     t = 0.0
                 elif t > 1.0:
@@ -1434,6 +1446,10 @@ class World:
         cell = self.pgrid.get((int(e[0] // cg), int(e[1] // cg)))
         if cell and e in cell:
             cell.remove(e)
+        for part in self.prop_parts.get((e[0], e[1]), ()):  # a long bench goes as a whole
+            cell = self.pgrid.get((int(part[0] // cg), int(part[1] // cg)))
+            if cell and part in cell:
+                cell.remove(part)
         boards = getattr(self, "billboards", None)
         if boards is not None and boards.break_at(e[0], e[1], direction):
             self.broken.append((e[0], e[1], e[2], e[4], "billboard", seed, *direction))
@@ -1669,7 +1685,8 @@ class World:
         for i, e in enumerate(self.edges):
             e["i"] = i
         self.out, self.walk_out, self.main, self.drive_cells, self.walk_cells = startcache.cached(
-            self, "graph", (World._graph, World._main_net), lambda: self._graph(P))
+            self, "graph", (World._graph, World._main_net), lambda: self._graph(P),
+            tuple(e["i"] for e in self.edges if e.get("walk")) if getattr(self, "bank", None) is not None else None)      # (paving.embank closes ramps)
 
     def _graph(self, P):
         self.out = {}          # node -> [(edge, dir)] for driving

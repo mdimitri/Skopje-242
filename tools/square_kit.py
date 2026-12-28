@@ -28,6 +28,15 @@ def world_to_en(wx, wz):
     return float(east), float(north)
 
 
+def true_to_world(pos, angle):
+    """Local positions stretched by what the way through degrees takes away again (.7 % north to south: 1 m in 150)."""
+    c, s = math.cos(angle), math.sin(angle)
+    turn = np.array([[c, s], [s, -c]])                      # local x, z -> east, north
+    grow = np.diag((PROJ_RAD * COS_PROJ * math.pi / 180 / geo.M_LON, PROJ_RAD * math.pi / 180 / geo.M_LAT))
+    pos[:, ::2] = pos[:, ::2] @ (turn.T @ grow @ turn).T
+    return pos
+
+
 def srgb_to_linear(col):
     c = np.asarray(col, np.float32) / 255.0
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
@@ -395,7 +404,7 @@ class MeshBuilder:
     def triangle_count(self):
         return sum(sum(len(a) for a in idxs) // 3 for idxs in self._idx)
 
-    def encode_glb(self, night_attr="_FIXTURE_ID"):
+    def encode_glb(self, night_attr="_FIXTURE_ID", angle=0.0):
         """Encode accumulated meshes into a valid glTF 2.0 binary compatible with src/ultrabld.py."""
         doc = {
             "asset": {"version": "2.0", "generator": "Skopje242 SquareKit"},
@@ -433,7 +442,7 @@ class MeshBuilder:
         for mat_id in range(3):
             if not self._idx[mat_id]:
                 continue
-            pos = np.concatenate(self._pos[mat_id], axis=0)
+            pos = true_to_world(np.concatenate(self._pos[mat_id], axis=0), angle)
             nrm = np.concatenate(self._nrm[mat_id], axis=0)
             col = np.concatenate(self._col[mat_id], axis=0)
             idx = np.concatenate(self._idx[mat_id], axis=0)
@@ -490,7 +499,7 @@ def write_ultra_asset(
     dest = Path(out_root) / folder_name
     dest.mkdir(parents=True, exist_ok=True)
     glb_name = f"{folder_name}.glb"
-    raw, n_tris = builder.encode_glb(night_attr=night_attr)
+    raw, n_tris = builder.encode_glb(night_attr=night_attr, angle=angle)
     (dest / glb_name).write_bytes(raw)
     sha = hashlib.sha256(raw).hexdigest()
 

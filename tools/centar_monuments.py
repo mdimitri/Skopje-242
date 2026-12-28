@@ -130,8 +130,7 @@ def warrior():
     rng = random.Random(8)
     lo, y = seat(x, z, 14.9)
     y -= .12                                                # the lowest step dips into the highest ground
-    m.turned(x, z, [(14.85, lo), (14.85, y+.02)], MARBLE_D, n=64, cap_bot=False)
-    for k in range(5):
+    for k in range(-math.ceil((y-lo-.4)/.17), 5):           # the lower ones come out of the paving where the square falls away
         m.turned(x, z, [(14.8-.42*k, y+.17*k), (14.8-.42*k, y+.17*k+.17)], MARBLE if k % 2 else (222, 216, 204), n=64, cap_bot=False)
     r0 = y + .85
     m.turned(x, z, [(12.55, r0), (12.65, r0+.1), (12.5, r0+.45), (12.72, r0+.56), (12.72, r0+.66), (11.6, r0+.66), (11.5, r0+.55), (11.5, r0)], MARBLE,
@@ -216,7 +215,7 @@ def warrior():
     add_equestrian_statue(m, 0., cap+1.66, 0., yaw, scale=1.24, rearing=True, col=BRONZE, col2=BRONZE_D)
     ring_solids(m, x, z, 12.4, lo, r0+.7)
     ring_solids(m, x, z, 3.4, lo, base+2.5, .7)
-    m.write("osm_square_warrior_fountain", circle(x, z, 15), "Воин на коњ", hide=[{"ring": circle(x, z, 15.5), "above": .12}], dropPosts=[[287.3, 151.6, 14.5]])
+    m.write("osm_square_warrior_fountain", circle(x, z, 15), "Воин на коњ", hide=[{"ring": circle(x, z, 15.5), "above": .12}], dropPosts=[[287.3, 151.6, 17.5]])
 
 
 # ---------------------------------------------------------------------------------------------- floor fountain
@@ -279,7 +278,7 @@ def rider(m, x, z, yaw):
 def statues_north():
     m = Set(348., 96.)
     rng = random.Random(4)
-    for ideal in ((339., 88.), (362., 103.)):
+    for ideal in ((342.8, 85.7), (359.2, 103.6)):
         rider(m, *spot(m, *ideal, 3.2), math.pi-.78)
     m.replaces(318, 208, 2.6)
     m.replaces(330, 228, 2.6)
@@ -292,7 +291,7 @@ def statues_north():
     m.flag(x, y+20.8, z, 3.2)
     m.solid(x, z, .7, lo, y+1.2)
     # Justinian I on his throne
-    x, z = spot(m, 326., 76., 2.4)
+    x, z = spot(m, 352., 45.7, 2.4)
     lo, y = seat(x, z, 2.6)
     yaw = 2.2
     m.light += 1
@@ -305,7 +304,7 @@ def statues_north():
     uplights(m, x, z, 3.2, y)
     m.solid(x, z, 2.1, lo, y+6)
     # the Boatmen of Thessaloniki: six bronze men at three heights on a round stone
-    x, z = spot(m, 386., 106., 3.)
+    x, z = spot(m, 400.4, 98.4, 3.)
     lo, y = seat(x, z, 3.)
     m.light += 1
     m.turned(x, z, [(3., lo), (3., y+.5), (3.12, y+.58), (3.12, y+.72), (2.9, y+.8)], TRAVERTINE, n=36, cap_bot=False)
@@ -315,7 +314,7 @@ def statues_north():
         statue(m, x+c*f-s*v, y+up, z+s*f+c*v, -.75+rng.uniform(-.7, .7), PATINA, rng, 2.75, suit=True)
     uplights(m, x, z, 3.8, y)
     m.solid(x, z, 3., lo, y+4)
-    m.write("osm_square_statues_north", [(320, 65), (402, 65), (402, 118), (320, 118)], "Споменици кај Камен мост")
+    m.write("osm_square_statues_north", [(320, 40), (406, 40), (406, 118), (320, 118)], "Споменици кај Камен мост")
 
 
 def pillar_statue(m, x, z, yaw, r, h, stone, trim, figure, height, rng):
@@ -332,7 +331,7 @@ def pillar_statue(m, x, z, yaw, r, h, stone, trim, figure, height, rng):
 def statues_south():
     m = Set(262., 172.)
     # Tsar Samuil: white marble, enthroned with sceptre, on a tall stepped pedestal
-    x, z = spot(m, 291., 175.5, 2.6)
+    x, z = spot(m, 268.2, 211.9, 2.6)
     yaw = math.atan2(152.3-z, 286.65-x)
     c, s = math.cos(yaw), math.sin(yaw)
     lo, y = seat(x, z, 2.9)
@@ -351,11 +350,11 @@ def statues_south():
     uplights(m, x, z, 3.7, y)
     m.solid(x, z, 2.4, lo, y+8)
     rng = random.Random(11)                                 # Čento, white marble on red travertine; Čupovski, bronze
-    x, z = spot(m, 229., 171., 1.5)
+    x, z = spot(m, 215.7, 175., 1.5)
     pillar_statue(m, x, z, math.atan2(152.3-z, 286.65-x), 1.15, 3.3, TRAVERTINE, TRAVERTINE_D, MARBLE, 3.6, rng)
-    x, z = spot(m, 244., 157., 1.5)
+    x, z = spot(m, 247.2, 131.4, 1.5)
     pillar_statue(m, x, z, math.atan2(152.3-z, 286.65-x), .95, 2.7, MARBLE, MARBLE_D, BROWN, 3., rng)
-    m.write("osm_square_statues_south", [(228, 146), (304, 146), (304, 184), (228, 184)], "Споменици на плоштадот")
+    m.write("osm_square_statues_south", [(212, 124), (276, 124), (276, 218), (212, 218)], "Споменици на плоштадот")
 
 
 # ---------------------------------------------------------------------------------------------- north square
@@ -411,7 +410,7 @@ def philip():
     rng = random.Random(21)
     m.replaces(382.4, 199, 2.8)
     # fountain of the mothers
-    x, z = spot(m, 514., -83., 7.6)
+    x, z = spot(m, 527.7, -68., 7.6)
     lo, y = seat(x, z, 7.6)
     m.light += 1
     w = basin(m, x, z, 6.4, y, lo)
@@ -425,7 +424,7 @@ def philip():
         a = math.tau*k/4 + .4
         seated_mother(m, x+2.7*math.cos(a), y+1.65, z+2.7*math.sin(a), a)
     # Philip II: basin, bowl, column with four figures, urn, the king with his raised fist
-    x, z = spot(m, 538.5, -117., 6.6)
+    x, z = spot(m, 577.1, -127.3, 6.6)
     lo, y = seat(x, z, 7.2)
     m.light += 1
     w = basin(m, x, z, 5.6, y, lo)
@@ -443,7 +442,7 @@ def philip():
     m.turned(x, z, [(1.5, c2), (1.5, c2+.25), (.9, c2+.5), (1.75, c2+1.2), (1.9, c2+1.9), (1.3, c2+2.4), (1.45, c2+2.6), (1.45, c2+2.8)], MARBLE, n=32, cap_bot=False)
     king(m, x, c2+2.8, z, math.atan2(52, -100), 7.2)
     # Saints Cyril and Methodius with the book, looking at the bridge
-    x, z = spot(m, 494., -74., 2.6)
+    x, z = spot(m, 494.4, -48.9, 2.6)
     yaw = math.atan2(-55-z, 513-x)
     c, s = math.cos(yaw), math.sin(yaw)
     lo, y = seat(x, z, 2.6)
@@ -457,11 +456,11 @@ def philip():
     uplights(m, x, z, 3.6, y)
     m.solid(x+s*1.2, z-c*1.2, 1.7, lo, y+7)
     m.solid(x-s*1.2, z+c*1.2, 1.7, lo, y+7)
-    for px, pz in ((500, -92), (503, -70), (526, -92), (528, -72), (549, -112), (528, -122), (552, -98), (530, -106), (486, -82), (488, -66)):
+    for px, pz in ((500, -92), (513, -70), (526, -92), (541, -72), (549, -112), (528, -122), (562, -108), (530, -106), (486, -82), (488, -66)):
         p = river.nearest_free(px, pz, .6)
         if p:
             lamp(m, p[0], river.W.ground_y(*p), p[1], rng.random())
-    m.write("osm_square_philip_ii_plaza", [(480, -128), (572, -128), (572, -60), (480, -60)], "Плоштад Филип Втори")
+    m.write("osm_square_philip_ii_plaza", [(480, -138), (588, -138), (588, -40), (480, -40)], "Плоштад Филип Втори")
 
 
 def saint(m, x, y, z, yaw, h, side):

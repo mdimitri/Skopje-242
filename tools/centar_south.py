@@ -194,8 +194,6 @@ def gallery():
         if i in (2, 3):
             bay(w, w.L/2, w.L, "square")
             w.bar(.1, w.L-.1, 3.15, 3.95, 0, .3, DARK)
-            g, kw = lit(w)
-            g.text("СИТИ" if i == 3 else "ГАЛЕРИ", w.L/2, 3.32, .46, .3, .33, (238, 214, 150), **kw)
         else:
             bay(w, w.L/2, w.L, "arch")
         giant(w, .02)
@@ -234,19 +232,8 @@ def gallery():
         dentils(w, 0, w.L, 22.02, .18, .32, SAND, .45, .22)
     roof(m, ring, 22.85, GREY)
     machines(m, top.buffer(-4), 22.85, 5, 26)
-    # ---- letters on steel frames at the edge of the roof
-    for w, u, text, col in ((f, 17., "НА-МА", WHITE), (r, r.L-11.5, "СИТИ ГАЛЕРИ", RED)):
-        half = 5.6 if w is f else 8.2
-        for x in np.linspace(u-half, u+half, 9):
-            for d0 in -3.2, -4.4:
-                a, b = w.at(x, 22.8, d0), w.at(x, 26.2 if d0 > -4 else 24.4, -3.2)
-                m.pipe(a, b, .05, .05, (96, 96, 98), n=5)
-        for y in 23.5, 24.8, 26.1:
-            w.bar(u-half, u+half, y-.05, y+.05, -3.26, -3.16, (96, 96, 98))
-        g, kw = lit(w)
-        g.text(text, u, 23.8, 2., -3.1, -2.75, col, **kw)
     m.write("osm_28212898_City_Gallery", "Сити галери (НА-МА)", noSkirt=True)
-    lights.write("osm_square_gallery_signs", [tuple(p) for p in q], "Светлечки натписи, Сити галери")
+    lights.write("osm_square_gallery_signs", [tuple(p) for p in q], "Светлечки натписи")
 
 
 # ---------------------------------------------------------------- the Pelister corner
@@ -271,13 +258,11 @@ def arcade(w, low, arches, u0=0., u1=None):
     w.cornice(top, [(.2, .22), (.36, .4), (.24, .55)], CREAM, u0=u0, u1=u1)
 
 
-def crown(w, top, u0=0., u1=None, name=None):
+def crown(w, top, u0=0., u1=None):
     v = w.cornice(top, [(.16, .1), (.6, .04), (.1, .2)], CREAM, u0=u0, u1=u1)
     u1 = w.L if u1 is None else u1
     dentils(w, u0, u1, v, .24, .42, CREAM, .52, .26)
     w.cornice(v, [(.24, .22), (.16, .62), (.16, .74), (.22, .5)], CREAM, u0=u0, u1=u1)
-    if name:
-        w.text(name, (u0+u1)/2, top+.22, .44, .04, .1, (112, 92, 60))
 
 
 def capital(w, u, v0, v1):
@@ -350,7 +335,7 @@ def pelister():
                     w.bar(u-.07, u+.07, g, 3.8, 1.6, 1.74, DARK)
                     x, _, z = w.at(u, 0, 1.67)
                     m.solids.append([float(x), float(z), .12, g+m.y, 3.8+m.y])
-                crown(w, top, name="ПЕЛИСТЕР")
+                crown(w, top)
                 continue
             street = (hotel and i in (1, 3)) or (not hotel and i in (1, 2))
             if not street:
@@ -851,7 +836,6 @@ def pelagonija():
             w.window(h, .4, cols=2, rows=(.76,), frame=DARK, glass=GLASS)
         if awn:                                              # the red canvas of the cafés
             w.bar(a+.1, b-.1, 3.5, 4.25, 0, .16, RED)
-            w.text(awn, (a+b)/2, 3.65, .42, .16, .19, WHITE)
             for j in range(k):
                 u0, u1 = a+j*d+.06, a+(j+1)*d-.06
                 P = [w.at(u0, 3.45, .1), w.at(u1, 3.45, .1), w.at(u1, 2.7, 2.6), w.at(u0, 2.7, 2.6)]
@@ -864,15 +848,11 @@ def pelagonija():
         if i in (0, 6):                                      # against the neighbours
             w.wall(low, top+1.1, [], DIRT)
             continue
-        if i == 2:                                           # the end to Porta Makedonija: the blank wall with the name
+        if i == 2:                                           # the end to Porta Makedonija: the blank wall
             a, b = 6.4, 8.3
-            shops(w, 0, a, "ЛЕДЕНО СТУДЕНО")
-            shops(w, a, w.L, "КАФЕ БАР ПОРТА")
+            shops(w, 0, a, True)
+            shops(w, a, w.L, True)
             w.bar(0, a, G-.1, top+1.1, 0, .35, PLAIN)
-            for j, ch in enumerate("ПЕЛАГОНИЈА"):
-                w.text(ch, a-1.55 if w.at(0, 0)[2] < w.at(w.L, 0)[2] else 1.55, top-1.2-j*1.62, 1.15, .4, .52, (74, 104, 100))
-            for j, t in enumerate(("ПРОЕКТИРА", "И ИЗВЕДУВА")):
-                w.text(t, a/2, G+1.55-j*.85, .56, .4, .5, (74, 104, 100))
             strip(w, a, b, 1)
             w.bar(b, b+.6, low, top+1.1, 0, .16, JOINT)
             m_ = (b+.6+w.L-.6)/2
@@ -882,7 +862,7 @@ def pelagonija():
             w.bar(w.L-.6, w.L, low, top+1.1, 0, .16, JOINT)
         elif w.L > 8:
             k = max(2, round(w.L/2.6))
-            shops(w, 0, w.L, "КАФЕ БАР ПОРТА" if i == 4 else "")
+            shops(w, 0, w.L, i == 4)
             strip(w, 0, w.L, k)
             for u in np.linspace(.3, w.L-.3, max(2, round(w.L/8))):
                 w.bar(u-.3, u+.3, G, top, 0, .14, JOINT)

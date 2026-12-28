@@ -2,7 +2,8 @@
 
 An asset with `"pave": [[ring, [hole, ...]], ...]` in its manifest is ground: its mesh follows the terrain, gl3d.SOLID_FS
 draws the slabs, people walk on their tops, and the footpaths and kerbs the map runs across the square are taken up.  `"stairs": {"rise": r, "rings": [...]}` are flights:
-their treads are the terrain in steps of r."""
+their treads are the terrain in steps of r.  `"bank": {"upper": [...], "low": [...], "walls": [...]}` the ground on both sides of a quay wall (tools/centar_quay.py)."""
+import array
 import math
 import zlib
 
@@ -13,6 +14,7 @@ import shapely as sh
 import treegen
 
 LIFT = 4                                                    # centimetres over the terrain, as the courtyard slabs
+WALK = .9                                                   # the lower quay walk over the river
 PATH = .205                                                 # how far the baked footpaths stand proud of the terrain
 STONE = np.array(((178, 172, 158), (161, 155, 141))) / 255  # their tops, and in shades of these their sides
 
@@ -32,6 +34,73 @@ def street_trees(w, trees):
             trees[i, 2] += .001
 
 
+def embank(w, assets):
+    """The river bank as a wall: the 1 m posts of the quays go up to the promenade or down to the walk by the water."""
+    w.bank, w.bank_walls = None, []
+    banks = [a["bank"] for a in assets if a.get("bank")]
+    if not banks or w.qidx is None:
+        return
+    upper, low = (sh.union_all([sh.Polygon(p[0], p[1:]) for b in banks for p in b[k]]) for k in ("upper", "low"))
+    shore = low.buffer(5.)                                  # what is left between the walk and the river goes under water: a stone slope leads into it
+    w.bank = sh.union_all([upper, low, shore])
+    w.bank_walls = [sh.LineString(c) for b in banks for c in b["walls"]]
+    T, span = w.qtile, w.qtile * w.qstep
+    x0, z0, x1, z1 = w.bank.bounds
+    part = []
+    for tz in range(int((z0 + w.hy) // span) - 1, int((z1 + w.hy) // span) + 2):
+        for tx in range(int((x0 + w.hx) // span) - 1, int((x1 + w.hx) // span) + 2):
+            if 0 <= tz < w.qnty and 0 <= tx < w.qntx and (k := int(w.qidx_a[tz, tx])) >= 0:
+                iz, ix = np.mgrid[0:T + 1, 0:T + 1]
+                part.append((k, (tx * T + ix) * w.qstep - w.hx, (tz * T + iz) * w.qstep - w.hy))
+    k = np.array([p[0] for p in part])
+    x, z = np.stack([p[1] for p in part]), np.stack([p[2] for p in part])
+    w.qd, w.qcls = w.qd.copy(), w.qcls.copy()
+    cut, kind = w.qd[k], w.qcls[k]
+    base = w.th_v(x.ravel(), z.ravel(), quay=0.).reshape(x.shape)
+    river = kind == 1
+    line = sh.STRtree(sh.points(x[river], z[river]))
+    level = (base + cut)[river]
+    up = sh.contains_xy(upper.buffer(-.4), x, z)              # (the ground falls within a metre: behind the stone, not in front of it)
+    down = sh.contains_xy((upper | low).buffer(.5).buffer(-1.2), x, z) & ~up & (sh.distance(low, sh.points(x, z)) < 1.)
+    edge = sh.contains_xy(shore, x, z) & ~up & ~down & ~river
+    at = np.flatnonzero(edge)
+    spots = sh.points(x[edge], z[edge])
+    wall = sh.STRtree(w.bank_walls)
+    wall = np.array(w.bank_walls, object)[wall.nearest(spots)]
+    along = sh.line_locate_point(wall, spots)
+    beside = (along > 3) & (along < sh.length(wall) - 3) & (sh.distance(spots, sh.points(x[river], z[river])[line.nearest(spots)]) < 4)
+    edge.ravel()[at[~beside]] = False
+    cut[up], kind[up] = 0., 0
+    for on, over, cls in ((down, WALK, 3), (edge, 0., 1)):
+        near = line.nearest(sh.points(x[on], z[on]))
+        cut[on], kind[on] = level[near] + over - base[on], cls
+    w.qd[k], w.qcls[k] = cut, kind
+    w.ql = array.array("f", w.qd.tobytes())
+    ix, iz = np.meshgrid(np.arange(int((x0 + w.hx) / w.cell), int((x1 + w.hx) / w.cell) + 1),
+                         np.arange(int((z0 + w.hy) / w.cell), int((z1 + w.hy) / w.cell) + 1))
+    dry = (iz * w.ncx + ix)[sh.contains_xy(sh.union_all([upper, low]), (ix + .5) * w.cell - w.hx, (iz + .5) * w.cell - w.hy)]
+    _drain(w, dry[np.frombuffer(w.surf, "B")[dry] == 1])
+    if hasattr(w, "posts"):                                 # the map's own furniture stood on the old slope
+        clear = sh.union_all([sh.Polygon(r) for b in banks for r in b["clear"]])
+        w.posts, w.lamps = ([p for p, gone in zip(ps, sh.contains_xy(clear, *np.array([p[:2] for p in ps]).T)) if not gone] for ps in (w.posts, w.lamps))
+    walls = sh.union_all(w.bank_walls)
+    sh.prepare(walls)
+    for e in getattr(w, "edges", ()):
+        if e["walk"] and not e["drive"] and not e.get("bridge") and walls.intersects(sh.LineString(e["pts"])):
+            e["walk"] = False                               # its ramp is gone
+
+
+def _drain(w, cells):
+    """No water in these cells of the surface mask (bit 4 of the height classes: ground-level water, World.wet)."""
+    surf = np.frombuffer(w.surf, "B").copy()
+    surf[cells] = 0
+    w.surf = surf.tobytes()
+    if w.hgt is not None:
+        hgt = np.frombuffer(w.hgt, "B").copy()
+        hgt[cells] &= 251
+        w.hgt = hgt.tobytes()
+
+
 def lay(w, assets):
     """Walking heights of the paving, in the half-metre map that all the bodies stand on."""
     w.paved = None
@@ -44,41 +113,37 @@ def lay(w, assets):
     if not w.road_surface_tiles:
         return
     tiles = w.road_surface_tiles = dict(w.road_surface_tiles)
-    x0, z0, x1, z1 = (math.floor(v * 2) for v in w.paved.bounds)
-    for tx in range(x0 // 600, x1 // 600 + 1):
-        for tz in range(z0 // 600, z1 // 600 + 1):
-            ix, iz = np.meshgrid(np.arange(max(x0, tx * 600), min(x1 + 1, tx * 600 + 600)),
-                                 np.arange(max(z0, tz * 600), min(z1 + 1, tz * 600 + 600)))
-            inside = sh.contains_xy(w.paved, (ix + .5) / 2, (iz + .5) / 2)
-            if not inside.any():
-                continue
-            raw = tiles.get((tx, tz))
-            cells = np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")
-            at = (iz - tz * 600) * 600 + ix - tx * 600
-            cells[at[inside]] = LIFT
-            for flight, rise in flights:
-                x0_, z0_, x1_, z1_ = flight.bounds
-                if x0_ > tx * 300 + 300 or x1_ < tx * 300 or z0_ > tz * 300 + 300 or z1_ < tz * 300:
+
+    def put(area, lift):
+        """Centimetres over the terrain in the half-metre cells of an area: a number or f(x, z)."""
+        x0, z0, x1, z1 = (math.floor(v * 2) for v in area.bounds)
+        sh.prepare(area)
+        for tx in range(x0 // 600, x1 // 600 + 1):
+            for tz in range(z0 // 600, z1 // 600 + 1):
+                ix, iz = np.meshgrid(np.arange(max(x0, tx * 600), min(x1 + 1, tx * 600 + 600)),
+                                     np.arange(max(z0, tz * 600), min(z1 + 1, tz * 600 + 600)))
+                on = sh.contains_xy(area, (ix + .5) / 2, (iz + .5) / 2)
+                if not on.any():
                     continue
-                on = sh.contains_xy(flight, (ix + .5) / 2, (iz + .5) / 2)
-                ground = w.th_v((ix[on] + .5) / 2, (iz[on] + .5) / 2)
-                up = np.rint(100 * (tread(np.floor(ground / rise), rise) - ground)).astype(int)
-                cells[at[on]] = np.where(up == 6, 7, up)    # (6 is asphalt)
-            tiles[tx, tz] = zlib.compress(cells.tobytes(), 1)
+                raw = tiles.get((tx, tz))
+                cells = np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")
+                up = lift if isinstance(lift, int) else np.clip(np.rint(100 * lift((ix[on] + .5) / 2, (iz[on] + .5) / 2)), 1, 255)
+                cells[((iz - tz * 600) * 600 + ix - tx * 600)[on]] = np.where(up == 6, 7, up)       # (6 is asphalt)
+                tiles[tx, tz] = zlib.compress(cells.tobytes(), 1)
+
+    put(w.paved, LIFT)
+    for flight, rise in flights:
+        put(flight, lambda x, z: tread(np.floor(w.th_v(x, z) / rise), rise) - w.th_v(x, z))
     # a pond of the map that is paved over (the floor fountain) holds no water, and its footpaths are no carriageway
-    c = np.floor((np.array((x0, z0, x1, z1)) / 2 + (w.hx, w.hy, w.hx, w.hy)) / w.cell).astype(int)
+    c = np.floor((np.array(w.paved.bounds) + (w.hx, w.hy, w.hx, w.hy)) / w.cell).astype(int)
     ix, iz = np.meshgrid(np.arange(max(c[0], 0), min(c[2] + 1, w.ncx)), np.arange(max(c[1], 0), min(c[3] + 1, w.ncy)))
     x, z = (ix + .5) * w.cell - w.hx, (iz + .5) * w.cell - w.hy
     surf = np.frombuffer(w.surf, "B").copy()
     kind, inside = surf[iz * w.ncx + ix], sh.contains_xy(w.paved, x, z)
     pond = (iz * w.ncx + ix)[inside & (kind == 1) & (w.quay_cut_v(x.ravel(), z.ravel()).reshape(x.shape) == 0)]
-    surf[pond] = 0
     surf[(iz * w.ncx + ix)[inside & (kind == 3)]] = 0
     w.surf = surf.tobytes()
-    if w.hgt is not None:
-        hgt = np.frombuffer(w.hgt, "B").copy()
-        hgt[pond] &= 251                                    # (bit 4: ground-level water, World.wet)
-        w.hgt = hgt.tobytes()
+    _drain(w, pond)
     w._road_surface_cache, w._rs_last = {}, (None, None)
     w._ground_y_cache, w._ground_y_prev = {}, {}
 
@@ -89,6 +154,10 @@ def clear(w, key, arrays, tufts=None):
     if area is None or not area.intersects(sh.box(*np.multiply(key, w.chunk), *np.multiply(np.add(key, 1), w.chunk))):
         return arrays, tufts
     pos, uv, col = arrays
+    if (bank := getattr(w, "bank", None)) is not None and len(pos):     # these paths lay on the old slope
+        t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3).mean(1)
+        stay = np.repeat(~sh.contains_xy(bank, t[:, 0], t[:, 2]) | (uv[:3 * len(t):3, 0] < 0), 3)
+        pos, uv, col = pos[:len(stay)][stay], uv[:len(stay)][stay], col[:len(stay)][stay]
     n = len(pos) // 3
     t = pos[:3 * n].reshape(-1, 3, 3)
     lift = t[:, :, 1] - w.th_v(t[:, :, 0].ravel(), t[:, :, 2].ravel()).reshape(-1, 3)
@@ -117,7 +186,7 @@ def clear(w, key, arrays, tufts=None):
                 k = k[:, ::-1]
             f = np.column_stack((q[k.ravel()], np.ones(k.size))) @ np.linalg.inv(base)
             new.append((f @ t[i], f @ uv[3 * i:3 * i + 3], np.repeat(col[3 * i:3 * i + 1], k.size, 0)))
-    out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate(arrays))
+    out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate((pos, uv, col)))
     if tufts is not None:
         ok = ~sh.contains_xy(area, tufts[0][:, 0], tufts[0][:, 2])
         tufts = tuple(a[ok] for a in tufts) if ok.any() else None

@@ -87,7 +87,13 @@ void main(){
     if(rain>.005 && detail>0.) c=rainFilm(c,nb,wp,wetView-wp,wetSkyH,rain*detail*(1.-pane)*(wall?.82:1.));
     if(authored ? opening>0.0 : pane>0.0){
         float mask=authored ? 1.0 : pane;
-        c+=roomLight(seed,hazeInfo.w,fixture)*mask*min(1.0,wetInfo.z*1.4)/max(lampTint,vec3(0.08));
+        vec3 bulb=roomLight(seed,hazeInfo.w,fixture);
+        if(fixture){
+            // Coloured letters and tubes glow in their own paint, white lanterns in the colour of the bulb.
+            float top=max(color.r,max(color.g,color.b)), low=min(color.r,min(color.g,color.b));
+            bulb=mix(bulb,color/max(top,.01)*dot(bulb,vec3(.33333)),smoothstep(.45,.7,1.-low/max(top,.01)));
+        }
+        c+=bulb*mask*min(1.0,wetInfo.z*1.4)/max(lampTint,vec3(0.08));
     }
     finalColor=vec4(rainHaze(c,dist),1.0);
 }

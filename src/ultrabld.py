@@ -20,7 +20,7 @@ SUN = SUN / np.linalg.norm(SUN)
 VIRTUAL = 1 << 44                                           # mesh offsets at and above this are World._ultra (_Virtual) entries
 
 
-RETIRED = {"osm_square_perimeter_greenery"}                 # still installed on players' PCs, no longer placed
+RETIRED = {"osm_square_perimeter_greenery", "osm_square_vardar_quays", "osm_square_centar_signs"}      # still installed on players' PCs, no longer placed
 
 
 def enabled():
@@ -31,7 +31,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 7
+CODE_VERSION = 15
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -191,10 +191,28 @@ def _bake_file(path, out_bin):
             pos[idx].tofile(f)
             uv.tofile(f)
             col[idx].tofile(f)
+            if "pave" not in asset:                         # collision and footing of its small parts
+                item["shape"] = _shape(asset, pos[idx], ring)
+                for name in ("posts", "tops"):
+                    rows = np.array(item["shape"][name], np.float32).reshape(-1, 5)
+                    item["shape"][name] = f.tell(), len(rows)
+                    rows.tofile(f)
         os.replace(out_bin + ".tmp", out_bin)
         return {"items": [item]}
     except Exception as exc:
         return {"error": str(exc), "items": []}
+
+
+def _shape(asset, corners, ring):
+    """assetshape.shape of a model; the outline of a building already stops everybody (without its open porch)."""
+    import shapely as sh
+    import assetshape
+    walls = None
+    if not asset.get("freestanding"):
+        walls = sh.Polygon(asset.get("walls") or ring).buffer(0)
+        if asset.get("porch"):
+            walls = walls.difference(sh.Polygon(asset["porch"]).buffer(0))
+    return assetshape.shape(corners.reshape(-1, 3, 3), walls, asset.get("solids") or ())
 
 
 def _folder_inventory(folder):
@@ -621,13 +639,13 @@ def bridge_decks(folder=DIR):
 def paved(folder=DIR):
     """Manifests of the squares laid with Ultra paving (src/paving.py): the traffic workers need their heights too."""
     out = []
-    for path in sorted(glob.glob(os.path.join(folder, "osm_square_ground_*", "manifest.json"))) if enabled() else ():
+    for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
-            out += json.load(f)
+            out += [a for a in json.load(f) if {"pave", "stairs", "bank"} & a.keys()]
     return out
 
 
-def _apply_records(world, records, sources, on_points=None):
+def _apply_records(world, records, sources, shapes, on_points=None):
     """Apply pre-matched Ultra building records into world chunks/LODs/roofs."""
     S = world.chunk
     hide, hide_boxes, extra, new_lods, gone = {}, {}, {}, {}, {}
@@ -635,6 +653,7 @@ def _apply_records(world, records, sources, on_points=None):
     roofs = {}
     world.no_stairs = set()
     world.flags = []
+    world.ultra_shapes, world.ultra_lamps = [], set()
     pts = []
     n_done = 0
     for rec in records:
@@ -668,6 +687,8 @@ def _apply_records(world, records, sources, on_points=None):
             bottom = float(low.min()) - .3
         else:
             bottom = float(min(tz.min(), base)) - .3
+        if bin_ in shapes:
+            world.ultra_shapes.append((bin_, shapes[bin_], (dx, base, dz)))
         if meta:
             world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
         if i is not None:
@@ -692,6 +713,7 @@ def _apply_records(world, records, sources, on_points=None):
                 w_lamps = world.lamps
                 for lp in meta["lamps"]:
                     lx, lz = float(lp[0]) + dx, float(lp[1]) + dz
+                    world.ultra_lamps.add((lx, lz))          # (their posts are part of the model: assetshape.py)
                     if len(lp) >= 3:
                         w_lamps.append((lx, lz, float(lp[2]) + base))
                     else:
@@ -805,12 +827,12 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()
             cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, bake, _matches, _skirt, _apply_records, _replace_posts))
             cached = startcache.load_arrays("ultra_match", cache_key)
-            if isinstance(cached, tuple) and len(cached) == 3:
-                records, sources, total_assets = cached
+            if isinstance(cached, tuple) and len(cached) == 4:
+                records, sources, shapes, total_assets = cached
                 if all(os.path.isfile(b) for b in sources):
                     if progress:
                         progress(.5, f"Вчитување згради „Ултра“ {len(records)}/{total_assets}")
-                    n_done = _apply_records(world, records, sources, on_points=on_points)
+                    n_done = _apply_records(world, records, sources, shapes, on_points=on_points)
                     if progress:
                         progress(1., f"Обработени згради „Ултра“ {total_assets}/{total_assets}")
                     print(f"[ultra] {n_done} of {total_assets} asset buildings replaced (cached)")
@@ -869,10 +891,11 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
     if on_points and batch_pts:
         on_points(batch_pts)
     sources = {bin_: it["source"] for bin_, it in by_id.values() if "source" in it}
-    n_done = _apply_records(world, records, sources, on_points=None)
+    shapes = {bin_: it["shape"] for bin_, it in by_id.values() if "shape" in it}
+    n_done = _apply_records(world, records, sources, shapes, on_points=None)
     if progress:
         progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
     if cache_key is not None and n_done:
-        threading.Thread(target=startcache.save_arrays, args=("ultra_match", cache_key, (records, sources, len(by_id))), daemon=True).start()
+        threading.Thread(target=startcache.save_arrays, args=("ultra_match", cache_key, (records, sources, shapes, len(by_id))), daemon=True).start()
     print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done

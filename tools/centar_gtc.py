@@ -1,8 +1,7 @@
 """The City Trade Centre (GTC) with its towers, Holiday Inn and the Soravia Centre, modelled from photographs.
 
-    python tools/centar_gtc.py [mall] [towers] [quay] [holiday] [soravia] [signs [--world PATH]]
+    python tools/centar_gtc.py [mall] [towers] [quay] [holiday] [soravia]
 """
-import copy
 import math
 import random
 
@@ -11,16 +10,13 @@ import shapely as sh
 
 import centar_river as river
 from centar_buildings import ring
-from centar_facade import Building, Wall
+from centar_facade import Building
 from centar_ministries import walls
 
 PANEL, PANEL_D, CONCRETE, CONCRETE_D = (222, 214, 194), (196, 187, 166), (188, 180, 162), (150, 143, 128)
 WHITE, YELLOW, GREY, HEDGE, GRAVEL = (232, 231, 226), (226, 176, 34), (96, 104, 112), (62, 92, 46), (158, 154, 146)
 AWNING = ((28, 62, 132), (236, 234, 226), (150, 38, 36), (40, 96, 72), (224, 188, 90), (58, 62, 70))
 METAL = (40, 44, 48)
-
-
-SIGNS = None                                                # the model of the lit signs while signs() collects them
 
 
 class Signs(river.Part):
@@ -33,15 +29,6 @@ class Signs(river.Part):
     def pane(self):
         self.light += 1
         return self.light
-
-
-def sign(w):
-    """The same wall for its sign: drawn into the model of the signs, or not at all."""
-    w = copy.copy(w)
-    if SIGNS:
-        SIGNS.dy = float(np.mean(river.W.th_v(*np.array(w.m.ring).T)))
-    w.m = SIGNS or Signs(w.m.cx, w.m.cz)
-    return w
 
 
 def offset(q, d):
@@ -140,19 +127,6 @@ def mall():
                     w.bar(k*s-.24, k*s+.24, v, v+1.2, -.3, .16, YELLOW, mat=1)
                     w.bar(k*s-.42, k*s+.42, v+.35, v+.8, -.2, .26, YELLOW, mat=1)
         w.bar(0, w.L, TOP, TOP+.25, -.4, .05, METAL)
-    # signs over the west entrance, the park side and the river side
-    big = sorted(band, key=lambda w: -w.L)
-    west = min(band, key=lambda w: (w.a[0]+w.t[0]*w.L/2) if w.L > 25 else 1e9)
-    for w in {id(w): w for w in (west, big[0], big[1], big[2])}.values():
-        u, c = w.L/2, (214, 226, 238)
-        right = np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)   # +1 when u runs to the right of the onlooker
-        w = sign(w)
-        lit = w.m.pane()
-        w.text("ГТЦ", u+right*2.4, V2+1.5, 1.9, .06, .3, c, light=lit)
-        x = u-right*3.1
-        for k in range(4):                                   # the grid emblem
-            w.bar(x-1.5, x+1.5, V2+1.5+k*.58, V2+1.62+k*.58, .06, .3, c, light=lit)
-            w.bar(x-1.5+k*.96, x-1.38+k*.96, V2+1.5, V2+3.36, .06, .3, c, light=lit)
     slab(m, q, TOP-.05, TOP+.05, GRAVEL)
 
     # ---- the roof: hedges at the edge, lawns, rooflights and plant rooms, clear of the towers
@@ -385,19 +359,6 @@ def holiday():
         w.bar(-.6, w.L+.6, top+.45, top+.7, -.3, .8, (214, 214, 208))
         w.quad(-.3, w.L+.3, top, top+.7, -.3, WHITE)
     slab(m, q, top+.1, top+.2, GRAVEL)
-    w, u = front, front.L/2
-    right = np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)
-    v = top+1.7
-    for d in (-1.6,):
-        x = u-right*7.6
-        s = sign(w)
-        s.bar(x-1.5, x+1.5, v, v+3., d-.3, d+.1, (30, 150, 84), light=s.m.pane())
-        s.text("H", x, v+.55, 1.9, d+.1, d+.2, (240, 246, 240), light=s.m.pane())
-        s.text("Holiday Inn", u+right*1.6, v+.5, 2., d-.2, d+.1, (40, 190, 96), light=s.m.pane())
-        for k in range(9):
-            p, r = w.at(u-9+k*2.2, top+.2, d-.1), w.at(u-9+k*2.2, v+.6, d-.1)
-            m.pipe(p, r, .06, .06, GREY, n=5, mat=1)
-        w.bar(u-9, u+9, v-.1, v+.02, d-.16, d-.04, GREY, mat=1)
     c = sh.Polygon(q).representative_point()
     yaw = math.atan2(*w.t[::-1])
     m.block(c.x, top+.2, c.y, 7., 3.2, 4.4, WHITE, yaw=yaw)
@@ -444,18 +405,9 @@ def soravia():
     top2 = glazed(q2, top, 2)
     slab(m, q2, top2-.05, top2+.3, (206, 210, 208))
     inner = [w for w in walls(m, offset(q, -4.2)) if w.L > 8]
-    for w in inner:                                          # white boards with the red heart
-        right = np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)
-        u, h = w.L/2, 3.1
-        wd = min(w.L*.8, 17.)
-        w.bar(u-wd/2, u+wd/2, top2+.3, top2+.3+h, -.5, 0, (244, 244, 242))
-        w.text("vip", u-right*wd*.22, top2+1.1, 1.5, 0, .12, (40, 42, 46))
-        c, y = u+right*wd*.25, top2+1.05
-        w = sign(w)
-        lit = w.m.pane()
-        for e in (-1, 1):
-            w.prism([(c+e*.5+.55*math.cos(k*math.tau/12), y+1.05+.55*math.sin(k*math.tau/12)) for k in range(12)], 0, .14, (222, 34, 40), light=lit)
-        w.prism([(c-.98, y+.8), (c+.98, y+.8), (c, y-.25)], 0, .14, (222, 34, 40), light=lit)
+    for w in inner:                                          # plain white parapet boards
+        u, wd = w.L/2, min(w.L*.8, 17.)
+        w.bar(u-wd/2, u+wd/2, top2+.3, top2+3.4, -.5, 0, (244, 244, 242))
     c = np.mean(q, 0)
     y0, H = top2+.3, 13.
     P = [(c[0]+x, c[1]+z) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -472,31 +424,7 @@ def soravia():
     m.write("osm_28212854_Soravia", "Деловен центар Соравија")
 
 
-def evn():
-    """The red letters and sun wheel on the roof truss of the EVN tower, towards the square."""
-    q = ring(1366550563)
-    c, (a, b) = np.mean(q, 0), (np.array((358.6, 266.7)), np.array((387.6, 249.3)))
-    w = sign(Wall(Building(q), c-(b-a)/2, c+(b-a)/2, (a+b)/2))
-    red, u, k = (222, 34, 40), w.L/2, np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)
-    w.text("EVN", u+k*2.6, 36.6, 4.2, .3, .7, red, light=w.m.pane())
-    for i in range(12):
-        t = math.tau*i/12
-        x, y = u-k*7.6+1.35*math.cos(t), 38.7+1.35*math.sin(t)
-        p = np.array((math.cos(t), math.sin(t)))
-        r = np.array((-p[1], p[0]))*.17
-        w.prism([(x, y)+p*g+r*e for g, e in ((-.75, .5), (-.75, -.5), (.75, -1), (.75, 1))], .3, .6, red, light=w.m.pane())
-
-
-def signs():
-    global SIGNS
-    SIGNS = Signs(580., 310.)
-    for model in mall, holiday, soravia, evn:
-        model()
-    m, SIGNS = SIGNS, None
-    m.write("osm_square_centar_signs", [(380, 200), (720, 200), (720, 400), (380, 400)], "Светлечки натписи, Центар")
-
-
-BUILD = {"mall": mall, "towers": towers, "quay": quay, "holiday": holiday, "soravia": soravia, "signs": signs}
+BUILD = {"mall": mall, "towers": towers, "quay": quay, "holiday": holiday, "soravia": soravia}
 
 if __name__ == "__main__":
     river.BUILD = BUILD

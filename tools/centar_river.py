@@ -11,6 +11,7 @@ import random
 import sys
 
 import numpy as np
+import shapely as sh
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -25,6 +26,7 @@ IRON, GOLD, LANTERN, STEEL = (30, 34, 34), (190, 150, 62), (255, 234, 184), (150
 WOOD = (126, 84, 50)
 STEP = 0.55                                                 # spacing of the parapet colliders (radius 0.3)
 W = None                                                    # the built world, set by main()
+WALKS = None                                                # the lower walks of the quay (centar_quay.py)
 
 
 # ---------------------------------------------------------------------------------------------- pieces
@@ -236,21 +238,24 @@ def white_bridge(name, address, a, b, half, camber, piers, bronze, seed, centre_
     # arch ribs. The springing sits just over the water at the piers, the crown meets the deck
     p0, p1 = piers[0]*ax.L, piers[1]*ax.L
     foot = max(W.th(*ax.at(p0)), W.th(*ax.at(p1))) + .3
+    along = np.arange(0, ax.L, .25)
+    on = along[sh.contains_xy(WALKS, *np.array([ax.at(u) for u in along]).T)]
+    s0, s1 = on[on < ax.L/2].max() + .5, on[on > ax.L/2].min() - .5     # the ribs stay off the walks along the water
 
     def arch(u):
         if p0 <= u <= p1:
             q = abs(2*(u-p0)/(p1-p0) - 1)
         else:
-            q = 1 - min(1, (p0-u if u < p0 else u-p1) / (p0 if u < p0 else ax.L-p1))*.75
+            q = 1 - min(1, (p0-u)/(p0-s0) if u < p0 else (u-p1)/(s1-p1))*.75
         crown = top(u) - .95
         return crown - (crown-foot)*q*q
     for v in (-.88, -.3, .3, .88):
-        st = [(x, arch(u), z, -ax.t[1], ax.t[0]) for u in np.linspace(1.2, ax.L-1.2, 49) for x, z in (ax.at(u, v*4.3),)]
+        st = [(x, arch(u), z, -ax.t[1], ax.t[0]) for u in np.linspace(s0, s1, 49) for x, z in (ax.at(u, v*4.3),)]
         m.sweep(st, [(-.3, -.5), (.3, -.5), (.3, .5), (-.3, .5)], MARBLE if abs(v) > .5 else MARBLE_D)
         for c in (p0, p1):                                  # the raking struts between rib and deck
             for d0, d1 in ((.4, 3.6), (-.4, -3.6), (8.2, 5.0), (-8.2, -5.0)):
                 u0, u1 = c+d0, c+d1
-                if 0 < u1 < ax.L and top(u1) - arch(u0) > 1.3:
+                if s0 < u0 < s1 and s0 < u1 < s1 and top(u1) - arch(u0) > 1.3:
                     (x0, z0), (x1, z1) = ax.at(u0, v*4.3), ax.at(u1, v*4.3)
                     st = [(x, y, z, -ax.t[1], ax.t[0]) for x, y, z in ((x0, arch(u0), z0), (x1, top(u1)-.45, z1))]
                     lean = .42*math.hypot(1, (u1-u0)/(st[1][1]-st[0][1]))
@@ -304,7 +309,7 @@ def eye_bridge():
 
 def art_bridge():
     white_bridge("osm_square_art_bridge", "Мост на уметноста", (638.3, 213.6), (670.6, 137.2), lambda u: 4.7, 1.1,
-                 (.17, .8), BROWN, 7, True)
+                 (.23, .77), BROWN, 7, True)
 
 
 # ---------------------------------------------------------------------------------------------- Stone Bridge
@@ -456,7 +461,8 @@ def stone_bridge():
             m.block(*pt((a[0]+a[1])/2, a[2]+a[3]-.2, side*(hw-.3)), 1.4, .1, .16, LANTERN, yaw=ax.yaw, mat=2, light=m.light)
         x, z = ax.at((a[0]+a[1])/2)
         m.lamps.append([round(x, 2), round(z, 2), round(max(a[2], bed((a[0]+a[1])/2)), 2)])
-    m.write("osm_square_stone_bridge", ax.ring(7), "Камен мост", hide=[{"ring": ax.ring(hw+3.9, .6), "above": .2}])
+    deck = [[*(round(c, 2) for c in ax.at(u)), round(top(u) + .01, 3), hw] for u in np.linspace(0, ax.L, 73)]
+    m.write("osm_square_stone_bridge", ax.ring(7), "Камен мост", deck=deck, hide=[{"ring": ax.ring(hw+3.9, .6), "above": .2}])
 
 
 def vardar_willows():
@@ -508,8 +514,8 @@ def free(x, z, r=1.0, trees=1.8):
     return all(math.hypot(p[0]-x, p[1]-z) > r + (trees-r if p[2] >= .5 else p[2]) for p in W.points_near(x, z, max(r, trees)))
 
 
-def bench(m, x, z, yaw):
-    y = W.ground_y(x, z)
+def bench(m, x, z, yaw, y=None):
+    y = W.ground_y(x, z) if y is None else y
     for d in (-.7, .7):
         m.block(x+math.cos(yaw)*d, y, z+math.sin(yaw)*d, .08, .44, .5, IRON, yaw=yaw, mat=1)
     for k in range(4):
@@ -532,78 +538,6 @@ def planter(m, x, z, yaw, rng):
     m.solid(x, z, .85, y-.2, y+1.4)
 
 
-def quay_edges():
-    """Upper edges of both river embankments between the Goce Delčev bridge and GTC: lines of (x, z)."""
-    import contourpy
-    import shapely as sh
-    xs, zs = np.arange(330., 730., 1.), np.arange(-120., 260., 1.)
-    X, Z = np.meshgrid(xs, zs)
-    cut = W.quay_cut_v(X.ravel(), Z.ravel()).reshape(X.shape)
-    lines = [sh.LineString(p).simplify(.5) for p in contourpy.contour_generator(xs, zs, cut).lines(-.12) if len(p) > 60]
-    holes = [sh.LineString(e["pts"]).buffer((e.get("w") or 3)/2 + 1.) for e in W.edges
-             if sh.box(330, -120, 730, 260).intersects(sh.LineString(e["pts"]))]
-    import centar_ground
-    centar_ground.W = W
-    holes.append(centar_ground.outlines()[2].buffer(.6))
-    holes += [sh.Polygon(b["ring"]).buffer(1.) for b in W.buildings if sh.box(330, -120, 730, 260).intersects(sh.Polygon(b["ring"]))]
-    clear = sh.union_all(holes)
-    out = []
-    for line in lines:
-        for part in getattr(line.difference(clear), "geoms", [line.difference(clear)]):
-            if part.length > 6:
-                out.append(np.array(part.coords))
-    return out
-
-
-def vardar_quays():
-    m = Part(520., 80.)
-    rng = random.Random(5)
-    for pts in quay_edges():
-        pts = resample(pts, 1.)
-        mid = pts[len(pts)//2]
-        # river side: the ground falls towards it
-        t = pts[min(len(pts)-1, len(pts)//2+1)] - mid
-        t = t/np.hypot(*t)
-        left = np.array([-t[1], t[0]])
-        land = left if W.th(*(mid+left*4)) > W.th(*(mid-left*4)) else -left
-        pts = pts + land*.5
-        ok = [W.surface(*p) not in (1, 2) and W.deck_h(*p) is None and not W._asphalt(*p) for p in pts]
-        run = []
-        for p, good in [*zip(pts, ok), (None, False)]:
-            if good:
-                run.append(p)
-                continue
-            if len(run) > 6:
-                quay_wall(m, np.array(run), land, rng)
-            run = []
-    m.write("osm_square_vardar_quays", [(340, -100), (720, -100), (720, 250), (340, 250)], "Вардарски кеј")
-
-
-def quay_wall(m, pts, land, rng):
-    x, z = pts[len(pts)//2]
-    north = z < 143 + (x-481)*.62 - 25                      # which bank: the river runs from (360, -20) to (720, 200)
-    if north:
-        balustrade(m, pts, W.ground_y, 4.8)
-    else:                                                   # low stone wall along Kej 13 Noemvri
-        st = stations(resample(pts, 1.5), W.ground_y)
-        m.sweep(st, [(-.2, -.3), (.2, -.3), (.2, .62), (-.2, .62)], ASHLAR[2])
-        m.sweep(st, [(-.27, .62), (.27, .62), (.27, .74), (-.27, .74)], COPING)
-        for px, pz in resample(pts, STEP):
-            y = W.ground_y(px, pz)
-            m.solid(px, pz, .3, y-.3, y+.8)
-    for k in range(6, len(pts)-3, 24):
-        t = pts[k+1]-pts[k-1]
-        yaw = math.atan2(t[1], t[0])
-        px, pz = pts[k] + land*1.5
-        if free(px, pz, .5):
-            y = W.ground_y(px, pz)
-            lamp(m, px, y, pz, yaw+math.pi/4)
-        px, pz = pts[min(len(pts)-1, k+9)] + land*1.9
-        if free(px, pz, .9):
-            toward = math.atan2(-land[1], -land[0])         # look at the river
-            bench(m, px, pz, toward + math.pi/2 if math.sin(toward+math.pi/2-yaw) == 0 else yaw + (0 if np.dot((-math.sin(yaw), math.cos(yaw)), land) > 0 else math.pi))
-
-
 SQUARE_LAMPS = [(250.6, 140.3), (248.6, 158.3), (260.6, 174.3), (278.6, 186.3), (298.6, 186.3), (316.6, 176.3), (326.6, 160.3), (328.6, 140.3),
                 (310.6, 108.3), (334.6, 128.3), (280.6, 112.3), (260.6, 124.3)]
 STREET_LAMPS = [(266.0, 209.1), (253.0, 207.1), (261.0, 241.3), (248.0, 239.2), (256.0, 273.4), (243.0, 271.4), (251.0, 305.6), (238.0, 303.6),
@@ -624,12 +558,22 @@ def nearest_free(x, z, r):
                 return x+d*math.cos(a), z+d*math.sin(a)
 
 
+def set_aside():
+    """Room for the monuments (centar_monuments.py comes first)."""
+    import json
+    for name in "statues_south", "statues_north", "warrior_fountain":
+        asset, = json.loads((ROOT / f"assets/buildings/osm_square_{name}/manifest.json").read_text(encoding="utf-8"))
+        for x, z, r, lo, hi in asset["solids"]:
+            W.pgrid.setdefault((int(x // W.cg), int(z // W.cg)), []).append((x, z, r + 1.2, lo, hi))
+
+
 def furniture(name, address, ring, spots, seed, tubs):
     """Lamps with benches and planters between them, on the paving of centar_ground.py."""
     cx, cz = np.mean(ring, 0)
     m = Part(float(cx), float(cz))
     rng = random.Random(seed)
     placed = []
+    set_aside()
     for i, (x, z) in enumerate(spots):
         p = nearest_free(x, z, .6)
         if p:
@@ -707,11 +651,11 @@ def promenades():
     m.write("osm_square_promenades_ext", [(220, 100), (560, 100), (560, 380), (220, 380)], "Улица Македонија, Пела и Кеј")
 
 
-BUILD = {"stone": stone_bridge, "eye": eye_bridge, "art": art_bridge, "willows": vardar_willows, "quays": vardar_quays, "plaza": plaza, "promenades": promenades}
+BUILD = {"stone": stone_bridge, "eye": eye_bridge, "art": art_bridge, "willows": vardar_willows, "plaza": plaza, "promenades": promenades}
 
 
 def main():
-    global W
+    global W, WALKS
     import os
     os.environ["SK242_ULTRA_BLD"] = "0"                     # the built-in city, without the models made here
     args = sys.argv[1:]
@@ -725,7 +669,10 @@ def main():
     W = world.World(str(path))
     import json
     import paving
-    paving.lay(W, [a for p in sorted((ROOT / "assets/buildings").glob("osm_square_ground_*/manifest.json")) for a in json.loads(p.read_text(encoding="utf-8"))])
+    made = [a for n in ("0_quay", "ground_*") for p in sorted((ROOT / "assets/buildings").glob(f"osm_square_{n}/manifest.json")) for a in json.loads(p.read_text(encoding="utf-8"))]
+    paving.embank(W, made)
+    paving.lay(W, made)
+    WALKS = sh.union_all([sh.Polygon(p[0], p[1:]) for a in made if "bank" in a for p in a["bank"]["low"]])
     for name in args or BUILD:
         BUILD[name]()
 

@@ -147,7 +147,7 @@ class UltraFreestanding(unittest.TestCase):
             meta = {"elevationMode": "terrain_min", "skirt": False, "hideBoxes": [[270, -5, 140, 305, 35, 170]]}
             rec = (str(bin_path), {str(ultrabld.MAT_GLAZ): (0, 3)}, [280, 0, 145], [295, 22, 160], 22.0,
                    ring, None, 0.0, 0.0, "osm_square_warrior_fountain", None, (), meta)
-            n = ultrabld._apply_records(world, [rec], {str(bin_path): str(bin_path)})
+            n = ultrabld._apply_records(world, [rec], {str(bin_path): str(bin_path)}, {})
             self.assertEqual(n, 1)
             # Check freestanding mesh lifted onto terrain_min (240.0)
             glaz_off, glaz_cnt = world.chunks[(2, 1)]["m"][ultrabld.MAT_GLAZ]
