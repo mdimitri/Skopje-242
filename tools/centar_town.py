@@ -5,9 +5,11 @@
 bays: the street front from left to right, one letter a bay, repeated along the wall:
     w window   W wide window   f French window with a rail   b balcony   l loggia   g loggia glazed in by its owner
     r ribbon of glass   c glass from floor to floor   a arched window   s strip of stair glass   p pilaster   n plain wall
+    e bay window on three sides   o window in a thick frame with cut corners   x window behind an ornamental parapet   i narrow loggia
 back: the same for sides away from the street.   ground: shops, glass, windows, columns, blank.   roof: flat, tile, set, mansard.
 rail: solid, bars, glass.   floors: storeys above the ground floor.   jut: how far they stand out over the street.
 grid: concrete frame in this colour round every bay.   band: string course in this colour at every floor.
+gable: share of the front under a curved gable.   pilaster: colour of the pilasters.
 """
 import json
 import random
@@ -20,7 +22,7 @@ import centar_river as river
 from centar_bazaar import Plot, grow, shade, under
 from centar_blocks import GRAVEL, flat_roof
 from centar_buildings import ROOT, ring
-from centar_facade import Building
+from centar_facade import Building, Wall
 from centar_gtc import AWNING, METAL, awning, offset, slab
 from centar_ministries import walls
 
@@ -28,7 +30,7 @@ COL = dict(white=(238, 236, 230), cream=(232, 220, 192), sand=(214, 198, 166), b
            peach=(230, 190, 156), pink=(222, 180, 172), rose=(188, 118, 116), red=(178, 62, 52), brick=(178, 98, 70), brown=(128, 92, 70),
            grey=(180, 180, 176), light=(210, 210, 206), dark=(92, 94, 98), black=(48, 50, 54), concrete=(172, 166, 154), green=(170, 190, 160),
            mint=(196, 216, 200), blue=(146, 172, 196), glass=(52, 92, 122), stone=(206, 198, 180), marble=(228, 226, 220), wood=(120, 80, 50), orange=(206, 104, 56))
-WIDE = dict(w=2.5, W=3.5, f=2.2, b=3.6, l=3.6, g=3.4, r=3.2, c=1.6, a=2.4, s=2.2, p=.7, n=1.4)
+WIDE = dict(w=2.5, W=3.5, f=2.2, b=3.6, l=3.6, g=3.4, r=3.2, c=1.6, a=2.4, s=2.2, p=.7, n=1.4, e=3.4, o=3., x=3., i=1.7)
 SHOP = ((178, 48, 44), (40, 78, 134), (44, 46, 50), (238, 236, 230), (44, 118, 84), (222, 168, 52), (112, 76, 52), (150, 154, 158))
 
 
@@ -95,7 +97,7 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
         return w.wall(v, v+F, [], wall, a, b)
     if kind == "p":
         w.wall(v, v+F, [], wall, a, b)
-        return w.bar(a+.05, b-.05, v, v+F, 0, .14, trim or shade(wall, 1.08), ends=False)
+        return w.bar(a+.05, b-.05, v, v+F, 0, .14, look["pilaster"] or trim or shade(wall, 1.08), ends=False)
     if kind in "wWa":
         n = {"w": 1.25, "W": 2.1, "a": 1.2}[kind]
         hole = (c, v+look["sill"], min(n, s-.5), F-look["sill"]-.55, kind == "a")
@@ -106,6 +108,53 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
         else:
             w.bar(c-hole[2]/2-.07, c+hole[2]/2+.07, hole[1]-.08, hole[1], 0, .11, shade(wall, .85))
         return life(w, hole, look, rng) if side else None
+    if kind == "e":
+        d, e = min(.9, deep-.4), min(.75, s*.25)
+        P = [np.array(w.at(u, 0, o))[[0, 2]] for u, o in ((a+.1, 0), (a+.1+e, d), (b-.1-e, d), (b-.1, 0))]
+        inside = np.array(w.at(c, 0, -3))[[0, 2]]
+        w.wall(v, v+F, [], wall, a, a+.1)
+        w.wall(v, v+F, [], wall, b-.1, b)
+        for k, (p, q) in enumerate(zip(P, P[1:])):
+            g = Wall(m, p, q, inside)
+            hole = (g.L/2, v+look["sill"], max(.5, g.L-(.7 if k == 1 else .4)), F-look["sill"]-.5, False)
+            g.wall(v, v+F, [hole], wall, depth=.16)
+            g.window(hole, .14, cols=2 if k == 1 else 1, rows=(.7,), frame=frame)
+            g.bar(0, g.L, v-.06, v+.1, 0, .07, trim or shade(wall, 1.08), ends=False)
+        for y, up in ((v, -1), (v+F, 1)):
+            m.face([(p[0], y, p[1]) for p in P], shade(wall, .8), (0, up, 0))
+        return
+    if kind == "o":
+        hole = (c, v+look["sill"], min(1.75, s-.7), F-look["sill"]-.65, False)
+        w.wall(v, v+F, [hole], wall, a, b, depth=.2)
+        w.window(hole, .18, cols=3, rows=(), frame=frame)
+        if rng.random() < .55:
+            w.quad(c-hole[2]/2, c+hole[2]/2, hole[1]+hole[3]*rng.choice((0, 0, .4)), hole[1]+hole[3], -.1, (178, 182, 172))
+        x0, x1, y0, y1, t, k = c-hole[2]/2, c+hole[2]/2, hole[1], hole[1]+hole[3], .2, .22
+        white = trim or (226, 220, 206)
+        for u0, u1, v0, v1 in ((x0-t, x0, y0+k-t, y1-k+t), (x1, x1+t, y0+k-t, y1-k+t), (x0-t+k, x1+t-k, y0-t, y0), (x0-t+k, x1+t-k, y1, y1+t)):
+            w.bar(u0, u1, v0, v1, 0, .14, white)
+        for x, sx in ((x0, 1), (x1, -1)):
+            for y, sy in ((y0, 1), (y1, -1)):
+                w.prism([(x-sx*t, y+sy*(k-t)), (x+sx*(k-t), y-sy*t), (x+sx*k, y), (x, y+sy*k)], 0, .13, white)
+        return
+    if kind == "x":
+        hole = (c, v+.95, s-.8, F-1.45, False)
+        w.wall(v, v+F, [hole], wall, a, b, depth=.2)
+        w.window(hole, .18, cols=3, rows=(), frame=frame)
+        white, d = trim or (238, 234, 224), min(.42, deep-.4)
+        w.bar(a+.25, b-.25, v+.02, v+.14, 0, d, white)
+        w.bar(a+.25, b-.25, v+.88, v+.98, 0, d, white)
+        w.quad(a+.3, b-.3, v+.14, v+.88, d-.12, shade(look["second"], .55))
+        for e in (a+.25, b-.33):
+            w.bar(e, e+.08, v+.14, v+.88, 0, d, white)
+        n = max(3, round((s-.7)/.42))
+        for j in range(n):                                   # scrolls: rings side by side, dots between
+            u = a+.35+(s-.7)*(j+.5)/n
+            w.prism([(u+.23*np.cos(t*np.pi/4), v+.51+.23*np.sin(t*np.pi/4)) for t in range(8)], d-.12, d-.04, white)
+            w.quad(u-.09, u+.09, v+.42, v+.6, d-.03, shade(look["second"], .55))
+            for y in (v+.18, v+.76):
+                w.quad(u-.05, u+.05, y, y+.1, d-.05, white)
+        return
     if kind == "f":
         hole = (c, v+.12, min(1.3, s-.4), F-.55, False)
         w.wall(v, v+F, [hole], wall, a, b, depth=.2)
@@ -140,14 +189,14 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
             if side and rng.random() < .16:
                 awning(w, a+.2, b-.2, v+F-.2, rng.choice(AWNING), 1.1, stripe=(236, 234, 226) if rng.random() < .4 else None)
         return
-    hole = (c, v+.08, s-.36, F-.3, False)                    # loggias
+    hole = (c, v+.08, s-(.36 if kind != "i" else .26), F-.3, False)                    # loggias
     w.wall(v, v+F, [hole], wall, a, b, depth=.12 if kind == "g" else 1.25, reveal=shade(wall, .82))
     u0, u1 = c-hole[2]/2, c+hole[2]/2
     if kind == "g":
         w.quad(u0, u1, v+.08, v+1., -.1, parapet if look["rail"] == "solid" else shade(wall, .9))
         w.window((c, v+1., hole[2], F-1.22, False), .1, cols=max(3, round(hole[2]/.8)), rows=(), frame=frame if rng.random() < .6 else rng.choice(((236, 234, 228), (96, 72, 52), (150, 154, 156))))
     else:
-        w.window(hole, 1.25, cols=3, rows=(.78,), frame=frame)
+        w.window(hole, 1.25, cols=3 if kind != "i" else 1, rows=(.78,), frame=frame)
         rail(w, u0, u1, v+.08, -.03, .04, look["rail"], parapet)
 
 
@@ -243,7 +292,7 @@ def build(way, spec, near, lanes):
     q, n, floors = plot.q, len(plot.q), spec["floors"]
     wall = col(spec["wall"])
     frames = dict(white=(236, 236, 232), dark=(62, 66, 70), wood=(104, 70, 44), steel=(150, 154, 156))
-    look = dict(wall=wall, second=col(spec.get("second"), shade(wall, .8)), base=col(spec.get("base"), shade(wall, .82)), trim=col(spec.get("trim")),
+    look = dict(wall=wall, second=col(spec.get("second"), shade(wall, .8)), base=col(spec.get("base"), shade(wall, .82)), trim=col(spec.get("trim")), pilaster=col(spec.get("pilaster")),
                 frame=frames[spec.get("frame", "white")], shopframe=frames[spec.get("shopframe", "dark")], iron=col(spec.get("iron"), (58, 60, 62)),
                 glass=col(spec.get("tint"), (44, 62, 76)), rail=spec.get("rail", "solid"), parapet=col(spec.get("parapet")), reach=spec.get("reach", 1.2),
                 sill=spec.get("sill", .92), hood=spec.get("hood"), cool=spec.get("cool", True), shop=spec.get("shop", rng.uniform(3.4, 4.6)), mix=spec.get("mix", True),
@@ -315,6 +364,14 @@ def build(way, spec, near, lanes):
                 w.bar(0, w.L, G+f*F-.18, G+f*F+.08, 0, .09, g, ends=False)
         if side:
             w.bar(-.02, w.L+.02, G-.2, G+.06, 0, .14, look["second"])
+        if spec.get("gable") and side:
+            r, white = w.L*spec["gable"]/2, look["trim"] or shade(wall, 1.1)
+            arc = [(w.L/2+r*np.cos(t), top+.15+(.35+r*.38)*np.sin(t)) for t in np.linspace(0, np.pi, 13)]
+            w.prism([(w.L/2+r, top-.2), *arc, (w.L/2-r, top-.2)], -.35, .12, wall)
+            for (u0, y0), (u1, y1) in zip(arc, arc[1:]):
+                k = 1+.22/r
+                m.face([w.at(u0, y0, -.35), w.at(u1, y1, -.35), w.at(u1, top-.2, -.35), w.at(u0, top-.2, -.35)], shade(wall, .85), (-w.n[0], 0, -w.n[1]))
+                w.prism([(u0, y0), (w.L/2+(u0-w.L/2)*k, y0+.2), (w.L/2+(u1-w.L/2)*k, y1+.2), (u1, y1)], -.35, .24, white)
         if look["trim"]:
             w.cornice(top-.3, [(.14, .1), (.16, .26), (.1, .4)], look["trim"])
     ringed, kind = [tuple(c) for c in q2], spec.get("roof", "flat")
