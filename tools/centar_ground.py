@@ -30,6 +30,7 @@ REGION = sh.box(200, -130, 760, 345)
 WARRIOR = (286.65, 152.3)
 AXIS = math.degrees(math.atan2(94 - 152.3, 352 - 286.65)) % 180      # from the Warrior to the Stone Bridge
 LIGHT, WARM, GREY, DARK = (198, 195, 188), (208, 201, 187), (176, 173, 167), (120, 117, 114)
+WHITE, BLACK = (214, 211, 204), (82, 81, 79)
 PLUM, CONCRETE, RISER = (134, 104, 100), (188, 184, 175), (168, 163, 153)
 RISE = .15
 STREETS = {                                                 # the parts of the big square that have their own pattern
@@ -134,12 +135,55 @@ def stripes(area, bearing, every, width, shift=0.):
     return sh.make_valid(rotate(sh.union_all(bands), bearing, origin=c)) & area
 
 
-def ring(r0, r1, wave=0., n=16):
-    a = np.linspace(0, math.tau, 193)[:-1]
-    k = wave * np.abs(np.sin(a * n / 2))
+def ring(r0, r1):
+    return sh.Point(WARRIOR).buffer(r1, quad_segs=48) - sh.Point(WARRIOR).buffer(r0, quad_segs=48)
+
+
+def scrolls():
+    """The black ornament of the white mosaic: two spirals that grow out of a palmette, in a field u -1..1, v 0..1; and one spiral for a corner."""
+    def stroke(p, w):
+        d = [sh.Point(q).buffer(k, quad_segs=5) for q, k in zip(p, w)]
+        return sh.union_all([sh.convex_hull(a | b) for a, b in zip(d, d[1:])])
+    a = np.radians(np.linspace(-150, 470, 44))
+    k = np.linspace(0, 1, 44)
+    r = .4 - .27 * k
+    half = [stroke(np.column_stack((.56 + r * np.cos(a), .52 + r * np.sin(a))), .06 - .02 * k), sh.Point(.62, .52).buffer(.085),
+            stroke([(0, .44), (.1, .42), (.214, .32)], [.075, .07, .06])]
+    for q, turn in ((-60, -.5), (30, .7), (110, .7)):                   # leaves on the back of the spiral
+        q = math.radians(q)
+        c = .56 + .42 * math.cos(q), .52 + .42 * math.sin(q)
+        half.append(stroke([c, (c[0] + .1 * math.cos(q + turn), c[1] + .1 * math.sin(q + turn))], [.05, .012]))
+    half = sh.union_all(half)
+    both = sh.union_all([half, sh.transform(half, lambda p: p * (-1, 1)), sh.Polygon([(0, .4), (-.07, .24), (-.24, .1), (0, .17), (.24, .1), (.07, .24)]),
+                         sh.Polygon([(0, .4), (.07, .66), (.17, .88), (0, .8), (-.17, .88), (-.07, .66)])])
+    corner = stroke(np.column_stack((.5 + 1.05 * r * np.cos(a), .5 + 1.05 * r * np.sin(a))), .07 - .02 * k) | sh.Point(.55, .5).buffer(.1)
+    return [sh.segmentize(g & sh.box(-.99, .035, .99, .965), .06) for g in (both, corner)]
+
+
+def mosaic():
+    """(white field, black ornament) round the Warrior and round the floor fountain."""
+    unit, corner = scrolls()
+    r0, r1, n = 15.6, 27.4, 8
     x, z = WARRIOR
-    return sh.Polygon(np.column_stack((x + (r1 + k) * np.cos(a), z + (r1 + k) * np.sin(a))),
-                      [np.column_stack((x + (r0 + k) * np.cos(a), z + (r0 + k) * np.sin(a)))])
+    black = [ring(14.6, 15.1), ring(r1 + .2, r1 + .9)]
+    for i in range(n):
+        def bend(p):
+            a, r = math.radians(AXIS) + (p[:, 0] + 2 * i) * math.pi / n, r1 + (r0 - r1) * p[:, 1]
+            return np.column_stack((x + r * np.cos(a), z + r * np.sin(a)))
+        black.append(sh.transform(unit, bend))
+    field = [ring(14, r1 + .9)]
+    c, yaw, (a, b), w = np.array((322.22, 118.74)), math.atan2(13.7, -15.), (11.1, 6.7), 8.3
+    e, f = np.array((math.cos(yaw), math.sin(yaw))), np.array((-math.sin(yaw), math.cos(yaw)))
+    put = lambda g, at: sh.make_valid(sh.transform(g, lambda p: (lambda q: c + q[:, :1] * e + q[:, 1:] * f)(at(p))))
+    for k in 1, -1:
+        black.append(put(unit, lambda p: np.column_stack((p[:, 0] * a, k * (b + w * (1 - p[:, 1]))))))
+        black.append(put(unit, lambda p: np.column_stack((k * (a + w * (1 - p[:, 1])), p[:, 0] * b))))
+        for j in 1, -1:
+            black.append(put(corner, lambda p: np.column_stack((j * (a + w * p[:, 0]), k * (b + w * p[:, 1])))))
+    frame = lambda d: put(sh.box(-a - d, -b - d, a + d, b + d), lambda p: p)
+    field.append(frame(w + .9))
+    black += [frame(.25) - frame(0), frame(w + .8) - frame(w + .2)]
+    return sh.union_all(field), sh.union_all([sh.make_valid(g) for g in black], grid_size=.002)
 
 
 def pattern(top, low):
@@ -165,9 +209,9 @@ def pattern(top, low):
             lay(part, LIGHT if name == "pela" else WARM, bearing, [(stripes(part, bearing, 9.5, .95, 2), DARK if name == "pela" else GREY),
                                                                   (stripes(part, bearing, 9.5, .95, 6.75), WARM if name == "pela" else LIGHT)])
     left = left - square
-    # the main square: scalloped rings about the Warrior, pairs of dark lines along the axes, panels of small dark setts between them
+    # the main square: black scrolls in white mosaic about the Warrior and the floor fountain, pairs of dark lines along the axes, panels of small dark setts between them
     x, z = WARRIOR
-    disc = sh.Point(x, z).buffer(28.6, quad_segs=48)
+    field, black = mosaic()
     lines, panels = [], []
     for k in range(-6, 7):
         for turn in (0, 90):
@@ -175,9 +219,8 @@ def pattern(top, low):
                 lines.append(rotate(sh.box(x - 150, z + k * 24.8 + d, x + 150, z + k * 24.8 + d + .36), AXIS + turn, origin=(x, z)))
         for j in range(-6, 7):
             panels.append(rotate(sh.box(x + (k + .5) * 24.8 - 3.8, z + (j + .5) * 24.8 - 1.9, x + (k + .5) * 24.8 + 3.8, z + (j + .5) * 24.8 + 1.9), AXIS, origin=(x, z)))
-    rings = [(ring(14.6, 15.8, .7), GREY), (ring(18., 19.4, .9), DARK), (ring(22., 23.2, .9), GREY), (ring(26.2, 28.6), DARK)]
-    lay(square & disc, WARM, AXIS, rings)
-    lay(square - disc, LIGHT, AXIS, [(sh.union_all(lines), DARK), (sh.union_all(panels), GREY)])
+    lay(square & field, WHITE, AXIS, [(black, BLACK)])
+    lay(square - field, LIGHT, AXIS, [(sh.union_all(lines), DARK), (sh.union_all(panels), GREY)])
     for p in polygons(left, 1):
         q = np.asarray(sh.minimum_rotated_rectangle(p).exterior.coords)
         d = max(np.diff(q, axis=0), key=lambda v: np.hypot(*v))

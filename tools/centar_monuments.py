@@ -9,6 +9,7 @@ import random
 import shapely as sh
 
 import centar_river as river
+import square_figures as figures
 from square_figures import add_equestrian_statue, add_lion, add_phalanx_warrior, add_standing_figure
 from centar_river import BROWN, GOLD, GRANITE, GRANITE_D, MARBLE, MARBLE_D, PATINA, Part, lamp, statue
 
@@ -128,6 +129,11 @@ def warrior():
     x, z, yaw = 286.65, 152.3, -.72
     m = Part(x, z)
     rng = random.Random(8)
+    old = figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL
+
+    def cast(a, b):
+        """Colour of the figures that follow."""
+        figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL = a, b, a
     lo, y = seat(x, z, 14.9)
     y -= .12                                                # the lowest step dips into the highest ground
     for k in range(-math.ceil((y-lo-.4)/.17), 5):           # the lower ones come out of the paving where the square falls away
@@ -149,18 +155,28 @@ def warrior():
         c, s = math.cos(a), math.sin(a)
         m.block(x+13.*c, y, z+13.*s, 2.7, 1.75, 1.75, MARBLE, yaw=a)
         m.block(x+13.*c, y+1.75, z+13.*s, 2.9, .16, 1.95, MARBLE_D, yaw=a)
+        cast((74, 66, 54), (46, 42, 36))
         add_lion(m, 13.*c, y+1.91, 13.*s, a, scale=1.15, seated=True)
         m.solid(x+13.8*c, z+13.8*s, 1., lo, y+4)
         c, s = math.cos(a+math.pi/4), math.sin(a+math.pi/4)
-        m.block(x+8.4*c, r0, z+8.4*s, 2.7, 1.0, 1.5, MARBLE_D, yaw=a+math.pi/4)
+        m.block(x+8.4*c, r0, z+8.4*s, 2.7, 1.0, 1.5, MARBLE, yaw=a+math.pi/4)
+        for f, h, r in (9.8, .62, .62), (7.05, .4, .4):      # the scrolls at both ends of the pedestal
+            m.pipe((x+f*c+.78*s, r0+h, z+f*s-.78*c), (x+f*c-.78*s, r0+h, z+f*s+.78*c), r, r, MARBLE, n=16)
+            m.pipe((x+f*c+.84*s, r0+h, z+f*s-.84*c), (x+f*c-.84*s, r0+h, z+f*s+.84*c), r*.45, r*.45, MARBLE_D, n=12)
+        cast((146, 156, 154), (112, 122, 120))
         add_lion(m, 8.4*c, r0+1., 8.4*s, a+math.pi/4, scale=1.18, seated=False)
+    BRONZE, BRONZE_D = (104, 112, 100), (66, 74, 68)        # weathered green-grey, only the horseman above is brown
+    cast(BRONZE, BRONZE_D)
     # bronze drum with leaf reliefs, eight Macedonian soldiers with shields and sarissas around the column foot
     m.turned(x, z, [(3.9, r0), (3.95, r0+.3), (3.75, r0+1.6), (3.95, r0+1.75), (3.95, r0+1.9), (2.5, r0+1.9)], BRONZE_D, n=40, mat=1, cap_bot=False, cap_top=False)
     for k in range(32):
         a = math.tau*k/32
         m.ball((x+3.82*math.cos(a), r0+.95, z+3.82*math.sin(a)), (0, 1, 0), .55, .13, .26, BRONZE, st=5, sl=6, mat=1)
     base = r0 + 1.9
-    m.turned(x, z, [(2.75, base), (2.7, base+.3), (2.45, base+.45), (2.42, base+2.7), (2.6, base+2.85)], GOLD, n=40, mat=1, cap_bot=False, cap_top=False)
+    m.turned(x, z, [(2.75, base), (2.7, base+.3), (2.45, base+.45), (2.42, base+2.7), (2.6, base+2.85)], BRONZE_D, n=40, mat=1, cap_bot=False, cap_top=False)
+    for k in range(24):                                     # folds of the bronze cloth behind the soldiers
+        a = math.tau*k/24
+        m.pipe((x+2.5*math.cos(a), base+.4, z+2.5*math.sin(a)), (x+2.46*math.cos(a+.12), base+2.7, z+2.46*math.sin(a+.12)), .12, .05, BRONZE_D if k % 3 else BRONZE, n=5, mat=1)
     for k in range(8):
         a = yaw + math.tau*(k+.5)/8
         add_phalanx_warrior(m, 3.3*math.cos(a), base, 3.3*math.sin(a), a, pose=k, scale=1.08)
@@ -212,7 +228,8 @@ def warrior():
         c, s = math.cos(a), math.sin(a)
         m.pipe((x+2.5*c, cap+.02, z+2.5*s), (x+4.1*c, cap+.52, z+4.1*s), .12, .1, BRONZE_D, n=5, mat=1)
         m.ball((x+4.6*c, cap+.62, z+4.6*s), (0, 1, 0), .06, .1, .1, LED, st=4, sl=6, mat=2, light=5)
-    add_equestrian_statue(m, 0., cap+1.66, 0., yaw, scale=1.24, rearing=True, col=BRONZE, col2=BRONZE_D)
+    figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL = old
+    add_equestrian_statue(m, 0., cap+1.66, 0., yaw, scale=1.24, rearing=True, col=(112, 82, 50), col2=(70, 54, 38))
     ring_solids(m, x, z, 12.4, lo, r0+.7)
     ring_solids(m, x, z, 3.4, lo, base+2.5, .7)
     m.write("osm_square_warrior_fountain", circle(x, z, 15), "Воин на коњ", hide=[{"ring": circle(x, z, 15.5), "above": .12}], dropPosts=[[287.3, 151.6, 17.5]])

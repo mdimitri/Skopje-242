@@ -116,33 +116,39 @@ def gallery():
         w.bar(u-.42, u+.42, B, B+.8, 0, .5, SAND)
         w.column(u, B+.8, E-B-.8, .3, ROSE, d=.14, n=12)
         x, _, z = w.at(u, 0, .12)
-        m.turned(x, z, [(.3, low), (.3, .5), (.22, .62), (.2, G-.5), (.3, G-.2), (.3, G)], WHITE, n=10)
+        m.turned(x, z, [(.3, low), (.3, low+.5), (.24, low+.62), (.2, G-.5), (.3, G-.2), (.3, G)], WHITE, n=10)
 
-    def crown(w):
-        w.cornice(G, [(.2, .18), (.18, .42), (.16, .5), (.26, .3)], SAND)
-        w.cornice(E, [(.4, .34), (.5, .3), (.12, .4)], TRAV)
-        dentils(w, 0, w.L, E+1.02, .26, .55, SAND, .5, .25)
-        w.cornice(E+1.02, [(.26, .36), (.18, .75), (.16, .86), (.28, .5)], SAND)
+    def crown(w, end=None):
+        w.cornice(G, [(.2, .18), (.18, .42), (.16, .5), (.26, .3)], SAND, 0, end)
+        w.cornice(E, [(.4, .34), (.5, .3), (.12, .4)], TRAV, 0, end)
+        dentils(w, 0, end or w.L, E+1.02, .26, .55, SAND, .5, .25)
+        w.cornice(E+1.02, [(.26, .36), (.18, .75), (.16, .86), (.28, .5)], SAND, 0, end)
 
-    def poster(w, c, half, tint, text, ink):
-        w.wall(B, E, [], TRAV, u0=c-half-.45, u1=c+half+.45)
-        w.wall(low, G, [], TRAV, u0=c-half-.45, u1=c+half+.45)
-        w.bar(c-half, c+half, B+.7, E-.3, 0, .22, DARK)
-        w.bar(c-half+.06, c+half-.06, B+2.4, E-.36, .22, .24, tint)
-        w.bar(c-half+.06, c+half-.06, B+.76, B+2.4, .22, .24, RED)
-        w.text(text, c, B+1.25, .62, .24, .27, WHITE)
-        rng = random.Random(len(text)*7+int(half*10))       # an abstract figure: a head, shoulders and a long coat
-        w.prism([(c-.55*half, B+2.4), (c+.55*half, B+2.4), (c+.34*half, B+5.2), (c-.34*half, B+5.2)], .24, .26, ink)
-        core.disc(w, c, B+5.7, .42, .24, .26, tuple(int(v*rng.uniform(.8, 1.1)) for v in (206, 160, 128)))
-        g = (c, low+.02, 2*half-.5, 3.1-low, False)
-        w.bar(g[0]-g[2]/2, g[0]+g[2]/2, g[1], g[1]+g[3], 0, .03, GLASS, mat=2, light=m.pane())
-        w.bar(c-half+.2, c+half-.2, 3.15, 3.9, 0, .18, DARK)
+    def statue(w, u):
+        """White draped figure as high as the arcade, between two arches."""
+        x, _, z = w.at(u, 0, .36)
+        n = w.normal(u)
+        yaw, side = math.atan2(n[1], n[0]), 1 if int(u*7) % 2 else -1
+        foot = low+.75
+        k = (G-.3-foot)/3.3
+        T = lambda f, v, y: (x+(n[0]*f-n[1]*v)*k, foot+y*k, z+(n[1]*f+n[0]*v)*k)
+        w.bar(u-.38, u+.38, low, foot, 0, .74, SAND)
+        m.turned(x, z, [(r*k, foot+y*k) for r, y in ((.33, 0), (.26, 1.), (.23, 1.6), (.26, 1.95), (.19, 2.25), (.25, 2.6), (.1, 2.82), (.075, 2.92))], WHITE, n=12, scale_x=.72, yaw=yaw, cap_bot=False)
+        m.ball(T(.02, 0, 3.1), (0, 1, 0), .2*k, .15*k, .14*k, WHITE, st=6, sl=9)
+        m.ball(T(-.08, 0, 3.16), (0, 1, 0), .13*k, .14*k, .15*k, (214, 212, 206), st=5, sl=8)
+        for v in -.16, -.05, .07, .17:                       # folds
+            m.pipe(T(.23, v, .02), T(.15, v*.6-side*.05, 2.), .05*k, .03*k, WHITE, n=5)
+        for v, elbow, hand in ((side, T(.06, side*.36, 2.05), T(.24, side*.1, 2.25)), (-side, T(.02, -side*.33, 2.), T(.14, -side*.27, 1.45))):
+            m.pipe(T(0, v*.22, 2.55), elbow, .08*k, .07*k, WHITE, n=6)
+            m.pipe(elbow, hand, .07*k, .045*k, WHITE, n=6)
 
-    # ---- the front to the square: poster, two bays, the screen, two square-headed bays under a relief, four bays
+    # ---- the front to the square: the corner, two bays, the screen, two square-headed bays under a relief; then the older house
     f = wall(m, q[6], q[8])
     L = f.L
-    crown(f)
-    poster(f, 2.6, 1.5, (226, 224, 218), "СКОПЈЕ", (40, 40, 48))
+    end = 35.6
+    crown(f, end)
+    f.wall(low, E, [], TRAV, u0=0, u1=.95)
+    bay(f, 2.75, 3.6, "square")
     s = 3.9
     for k in range(2):
         bay(f, 4.55+s*(k+.5), s, "arch")
@@ -172,22 +178,41 @@ def gallery():
     for _ in range(16):
         t, r = rng.uniform(.3, 2.84), rng.uniform(.1, .8)
         m.ball(f.at(b+d-3*r*math.cos(t), T+.15+1.7*r*math.sin(t), .5), (0, 1, 0), .32, .24, .16, TRAV, st=4, sl=7)
-    n = round((L-e)/4.1)
-    s2 = (L-e)/n
-    for k in range(n):
-        bay(f, e+s2*(k+.5), s2, "arch")
-    for u in (.3, 4.55, 4.55+s, a+.05, b-.05, b+d, e, *(e+s2*k for k in range(1, n)), L-.3):
+    for u in (.35, .95, 4.4, 5., 4.55+s-.3, 4.55+s+.3, a+.05, b-.05, b+d, e-.35):
         giant(f, u)
+    for u in 4.55+s-.75, 4.55+s+.75:
+        statue(f, u)
 
-    # ---- the front that bends into the street: poster, four bays, the entrance under square-headed bays, then one bay a facet
+    # ---- the older house beside it, still with its concrete bands: a grey metal front, a terrace, three rows of windows set back
+    P, S = 10.9, 2.3
+    k = 6
+    s2 = (L-e)/k
+    shops = [(e+s2*(i+.5), low+.02, s2-.3, 3.3-low, False) for i in range(k)]
+    f.wall(low, P, shops, (150, 152, 150), u0=e, u1=L, depth=.6)
+    for h in shops:
+        f.window(h, .6, cols=2, rows=(.75,), frame=DARK, glass=GLASS)
+    for u in np.arange(e+.6, L, .62):                        # upright ribs of the metal sheets
+        f.bar(u-.04, u+.04, 4.7, P-.7, 0, .1, (176, 178, 176), ends=False)
+    f.bar(e, L, 4.3, 4.7, 0, .2, (110, 112, 112))
+    f.bar(e, L, P-.6, P+.9, -.25, .16, (160, 158, 150))
+    for i in range(k):                                       # dark awnings of the cafes
+        u0, u1 = e+s2*i+.1, e+s2*(i+1)-.1
+        for up in 1, -1:
+            m.face([f.at(u0, 4.1, .1), f.at(u1, 4.1, .1), f.at(u1, 3.2, 2.2), f.at(u0, 3.2, 2.2)], (74, 36, 40), (0, up, 0))
+        f.quad(u0, u1, 2.95, 3.2, 2.2, (74, 36, 40))
+
+    # ---- the front that bends into the street: the corner, four bays, the entrance under square-headed bays, then one bay a facet
     r = wall(m, q[5], q[6])
     crown(r)
-    poster(r, r.L-2.6, 1.5, (176, 170, 156), "МОДА", (70, 52, 44))
+    r.wall(low, E, [], TRAV, u0=r.L-.95, u1=r.L)
+    bay(r, r.L-2.75, 3.6, "square")
     s = (r.L-4.55)/4
     for k in range(4):
         bay(r, s*(k+.5), s, "arch")
-    for u in (.05, *(s*k for k in range(1, 5)), r.L-.3):
+    for u in (.05, s*2-.3, s*2+.3, r.L-5., r.L-4.4, r.L-.95, r.L-.35):
         giant(r, u)
+    for u in s-.35, s+.35, 3*s-.35, 3*s+.35:
+        statue(r, u)
     for i in (4, 3, 2, 1, 0, *range(40, 33, -1)):
         w = wall(m, q[i], q[(i+1) % len(q)])
         crown(w)
@@ -203,20 +228,43 @@ def gallery():
         w = wall(m, q[i], q[i+1])
         n = round(w.L/3.6) if w.L > 2.1 else 0
         holes = [((k+.5)*w.L/n, y, 1.5, h, False) for k in range(n) for y, h in ((low+.5, 2.4), (6.2, 2.), (10.9, 2.))]
-        w.wall(low, T, holes, SAND, depth=.25)
+        u = S if i == 8 else 0                               # beside the terrace this wall is lower
+        w.wall(low, P, [h for h in holes if h[1] < 10], SAND, depth=.25)
+        w.wall(P, T, [h for h in holes if h[1] > 10], SAND, u0=u, depth=.25) if i == 8 else w.wall(P, T, [], SAND)
         for h in holes:
             w.window(h, .25, cols=2, rows=(), frame=DARK, glass=GLASS)
         w.bar(0, w.L, G, G+.35, 0, .12, TRAV)
-        w.cornice(T-.4, [(.2, .2), (.2, .35)], TRAV)
-        w.quad(0, w.L, T-.6, T, -.3, SAND)
-    roof(m, q, T-.25, GREY)
+        w.cornice(T-.4, [(.2, .2), (.2, .35)], TRAV, u, w.L)
+        w.quad(u, w.L, T-.6, T, -.3, SAND)
 
     # ---- two more storeys, set back behind the cornice
     c, x, z = np.array(q[6]), f.t, -r.t
+    strip = sh.Polygon([c+x*e-z*2, c+x*(L+2)-z*2, c+x*(L+2)+z*S, c+x*e+z*S])
+    roof(m, [tuple(p) for p in sh.orient_polygons(sh.Polygon(q)-strip).exterior.coords[:-1]], T-.25, GREY)
+    roof(m, [tuple(p) for p in sh.orient_polygons(sh.Polygon(q) & strip).exterior.coords[:-1]], P, GREY)
+    m.face([f.at(e, P, 0), f.at(e, T, 0), f.at(e, T, -S), f.at(e, P, -S)], TRAV, (x[0], 0, x[1]))
     box = sh.Polygon([c, c+x*L, c+x*L+z*30, c+z*30])
     top = sh.orient_polygons(sh.Polygon(q).buffer(-2.3, join_style="mitre") & box).simplify(.4)
     ring = [tuple(p) for p in list(top.exterior.coords)[:-1]]
     for w in walls(m, ring):
+        if abs(w.t @ x) > .99 and abs((np.array(w.a)-c) @ z-S) < .3:      # the side to the square
+            k0, k1 = sorted(float((w.a+w.t*u-c) @ x) for u in (0, w.L))
+            w = wall(m, c+x*k0+z*S, c+x*e+z*S)
+            g = wall(m, c+x*e+z*S, c+x*k1+z*S)
+            n = round(g.L/1.35)
+            rows = [((i+.5)*g.L/n, y, .95, 1.45, False) for i in range(n) for y in (13.1, 16.2, 19.2)]
+            g.wall(P, 22.2, rows, (206, 196, 172), depth=.3)
+            for h in rows:
+                g.window(h, .3, cols=1, rows=(), frame=(96, 92, 86), glass=GLASS)
+            for y in 12.6, 15.7, 18.7:
+                g.bar(0, g.L, y, y+.32, 0, .22, (190, 180, 156))
+            g.bar(0, g.L, 11.3, 12.5, 0, .3, (44, 70, 132))              # blue band over the terrace
+            g.cornice(21.6, [(.5, .3), (.45, .12)], (190, 180, 156))
+            for u in g.L*.32, g.L*.95:                                   # legs and frame of the roof board
+                g.bar(u-.1, u+.1, 22.5, 24., -.5, -.3, IRON)
+            g.bar(g.L*.28, g.L-.2, 23.2, 26.6, -.3, -.05, IRON)
+            g.bar(g.L*.28+.12, g.L-.32, 23.32, 26.48, -.05, 0, (38, 78, 140))
+            g.text("СКОПЈЕ", g.L*.64-.1, 24.3, 1.25, 0, .04, WHITE)
         n = max(1, round(w.L/1.55))
         s = w.L/n
         holes = [((k+.5)*s, y, .72, 1.45, False) for k in range(n) for y in (T+.55, 20.)] if w.L > 5 else []

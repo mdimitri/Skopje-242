@@ -172,7 +172,7 @@ def crown(m, walls_):
     for w, u0, u1 in walls_:
         for u in np.arange(u0, u1, 1.9):
             line.append((np.array(w.at(u, 0)[::2]), w.normal(u)))
-    prof = [(1.3, TOP+.4), (1.5, TOP+2.4), (2.4, TOP+4.2), (4.2, TOP+5.7), (6.8, TOP+6.7)]
+    prof = [(.7, TOP+.4), (.8, TOP+3.2), (1.6, TOP+5.6), (3.4, TOP+7.4), (6.2, TOP+8.4)]
     n = len(line)
     fade = [min(1., .25+k/7, .25+(n-1-k)/7) for k in range(n)]
     P = [[(*(p-o*i), TOP+.4+(v-TOP-.4)*f) for i, v in prof] for (p, o), f in zip(line, fade)]
@@ -193,7 +193,7 @@ def crown(m, walls_):
     floor = sh.Polygon([p-o*7.2 for p, o in line]).buffer(0)
     floor = max(sh.get_parts(floor).tolist(), key=lambda p: p.area)
     c = list(floor.simplify(.3).exterior.coords)
-    y0, y1 = TOP+.3, TOP+6.
+    y0, y1 = TOP+.3, TOP+7.6
     for a, b in zip(c, c[1:]):                               # the glass room inside
         e = np.subtract(b, a)
         o = np.array([e[1], -e[0]])

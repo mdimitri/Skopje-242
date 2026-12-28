@@ -9,6 +9,7 @@ import random
 import sys
 
 import numpy as np
+import shapely as sh
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -17,6 +18,7 @@ import geo  # noqa: E402
 from centar_facade import GLASS, Building, Wall  # noqa: E402
 
 LIME, LIME_D, BRICK, SLATE = (222, 210, 186), (200, 187, 162), (176, 112, 84), (96, 104, 104)
+PLASTER, TRIM, TRIM_D = (232, 222, 194), (240, 236, 224), (222, 214, 196)
 
 
 def ring(way):
@@ -27,8 +29,8 @@ def ring(way):
 
 
 def officers_hall():
-    """Oficerski Dom as in the photographs of 1928-1935, from which it was rebuilt: a drum with a belvedere and a brick
-    watchtower towards the square, a loggia of five arches towards the river."""
+    """Oficerski Dom as it was rebuilt, cream plaster with white trim: a drum with a belvedere and a watchtower towards the
+    square, a loggia of five arches towards the river, an attic floor set back behind the balustrade."""
     q = ring(411092499)
     m = Building(q)
     mid = np.mean(q, 0)
@@ -36,14 +38,14 @@ def officers_hall():
     top = C+1.65
 
     def crown(w, **kw):
-        w.cornice(C, [(.45, .14), (.3, .32), (.55, .8), (.35, 1.)], LIME, **kw)
+        w.cornice(C, [(.45, .14), (.3, .32), (.55, .8), (.35, 1.)], TRIM, **kw)
         for k in range(int(w.L/.62)):
             u = (k+.5)*w.L/int(w.L/.62)
-            w.bar(u-.14, u+.14, C+.75, C+1.05, .3, .62, LIME_D)
-        w.balustrade(top, 1.2, LIME, d=.25)
+            w.bar(u-.14, u+.14, C+.75, C+1.05, .3, .62, TRIM_D)
+        w.balustrade(top, 1.2, TRIM, d=.25)
 
     def belt(w):
-        w.cornice(G, [(.3, .2), (.35, .42)], LIME)
+        w.cornice(G, [(.3, .2), (.35, .42)], TRIM)
 
     # ---- the drum: open arches below, giant order with pedimented windows and twin lights above
     c, r = (305.487, 49.6), 12.3
@@ -52,42 +54,47 @@ def officers_hall():
     n = 7
     bays = [(k+.5)*d.L/n for k in range(n)]
     doors = [(u, 0., 3.1, 6.9, True) for u in bays]
-    d.wall(0, G, doors, LIME, depth=1.3)
-    d.rustic(.7, G-.1, doors, LIME, dark=LIME_D)
+    d.wall(0, G, doors, TRIM, depth=1.3)
+    d.bar(0, d.L, -2.8, .12, -.2, .14, TRIM_D)                # plinth down to the slope
+    d.rustic(.7, G-.1, doors, TRIM, dark=TRIM_D)
     for h in doors:
         d.window(h, depth=1.3, cols=4, rows=(.55,))
-        d.archivolt(h, LIME, .42, .16)
+        d.archivolt(h, TRIM, .42, .16)
     belt(d)
-    d.balustrade(G+.65, 1.05, LIME, d=.22)
-    low, high = [(u, F, 1.9, 4.2, False) for u in bays], [(u, 16.9, 2.9, 4.1, True) for u in bays]
-    d.wall(G+.65, C, low+high, LIME, depth=.45)
+    d.balustrade(G+.65, 1.05, TRIM, d=.22)
+    low, high = [(u, F, 2.3, 3.1, False) for u in bays], [(u, 16.9, 2.9, 4.1, True) for u in bays]
+    small = [(u, 14.7, 1.5, 1.35, False) for u in bays]
+    d.wall(G+.65, C, low+small+high, PLASTER, depth=.45)
+    for h in small:
+        d.window(h, .45, rows=())
+        d.surround(h, TRIM, .16, .07, sill=False)
     for h, k in zip(low, high):
         d.window(h, .45)
-        d.surround(h, LIME, .26, .1, hood="pediment")
+        d.surround(h, TRIM, .26, .1, hood="pediment")
         d.window(k, .45, rows=())
-        d.archivolt(k, LIME, .45, .2)
-        d.bar(h[0]-.09, h[0]+.09, 16.9, 19.5, -.4, -.2, LIME_D)
+        d.archivolt(k, TRIM, .45, .2)
+        d.bar(h[0]-.09, h[0]+.09, 16.9, 19.5, -.4, -.2, TRIM_D)
     for k in range(n+1):
         u = min(max(k*d.L/n, .5), d.L-.5)
-        d.bar(u-.62, u+.62, G+.65, F+.35, 0, .85, LIME)
-        d.column(u, F+.35, 8.9, .42, LIME, d=.45)
-        d.bar(u-.5, u+.5, F+9.25, C, 0, .3, LIME)
+        d.bar(u-.62, u+.62, G+.65, F+.35, 0, .85, TRIM)
+        d.column(u, F+.35, 8.9, .42, TRIM, d=.45)
+        d.bar(u-.5, u+.5, F+9.25, C, 0, .3, TRIM)
     crown(d)
 
     # ---- the belvedere and the tower on the drum
     x, z = c
-    m.turned(x, z, [(7.2, top), (7.2, top+.4)], LIME, n=48, cap_bot=False)
+    m.turned(x, z, [(7.2, top), (7.2, top+.4)], TRIM, n=48, cap_bot=False)
     core = Wall(m, 0, math.tau, centre=c, r=4.7)
     lights = [((k+.5)*core.L/8, top+.6, 1.5, 4.6, True) for k in range(8)]
-    core.wall(top+.4, top+7, lights, LIME_D)
+    core.wall(top+.4, top+7, lights, PLASTER)
     for h in lights:
         core.window(h)
     colonnade = Wall(m, 0, math.tau, centre=c, r=6.3)
     for k in range(16):
-        colonnade.column((k+.5)*colonnade.L/16, top+.4, 6.1, .3, LIME, n=12)
-    m.turned(x, z, [(4.7, top+6.5), (6.75, top+6.5), (6.75, top+7.1), (7., top+7.2), (7.3, top+7.6), (7.3, top+7.8), (0., top+7.8)], LIME, n=48, smooth=False, cap_bot=False, cap_top=False)
+        colonnade.column((k+.5)*colonnade.L/16, top+.4, 6.1, .3, TRIM, n=12)
+    m.turned(x, z, [(4.7, top+6.5), (6.75, top+6.5), (6.75, top+7.1), (7., top+7.2), (7.3, top+7.6), (7.3, top+7.8), (0., top+7.8)], TRIM, n=48, smooth=False, cap_bot=False, cap_top=False)
     b1 = top+7.8
-    Wall(m, 0, math.tau, centre=c, r=6.7).balustrade(b1, 1.05, LIME, pitch=5.)
+    Wall(m, 0, math.tau, centre=c, r=6.7).balustrade(b1, 1.05, TRIM, pitch=5.)
     t = np.subtract(q[3], q[2])
     t = t/np.hypot(*t)
     s, k = np.array([-t[1], t[0]]), 3.7
@@ -96,26 +103,26 @@ def officers_hall():
     for i in range(4):
         w = Wall(m, corner[i], corner[(i+1) % 4], np.array(c)+(corner[i]+corner[(i+1) % 4]-2*np.array(c))*4)
         twin = [(w.L/2-.72, b1+2.4, 1.15, 3.1, True), (w.L/2+.72, b1+2.4, 1.15, 3.1, True)]
-        w.wall(b1, b2, twin, BRICK)
+        w.wall(b1, b2, twin, PLASTER)
         for h in twin:
             w.window(h, cols=2, rows=(.5,))
-            w.archivolt(h, LIME, .16, .1, key=False)
+            w.archivolt(h, TRIM, .16, .1, key=False)
         big = (w.L/2, b1+2.4, 3.1, 4.3, True)
-        w.archivolt(big, LIME, .28, .16)
-        w.bar(w.L/2-1.75, w.L/2+1.75, b1+2.05, b1+2.35, 0, .35, LIME)
+        w.archivolt(big, TRIM, .28, .16)
+        w.bar(w.L/2-1.75, w.L/2+1.75, b1+2.05, b1+2.35, 0, .35, TRIM)
         for u0, u1 in (0, .55), (w.L-.55, w.L):
-            w.bar(u0, u1, b1, b2, -.02, .1, LIME)
-        w.bar(0, w.L, b1, b1+1.1, 0, .12, LIME)
-        w.prism([(w.L/2-.7, b2-2.5), (w.L/2, b2-3.1), (w.L/2+.7, b2-2.5), (w.L/2+.7, b2-1.2), (w.L/2-.7, b2-1.2)], .0, .16, LIME)
-        w.bar(-.1, w.L+.1, b2-.9, b2-.6, 0, .16, LIME)
+            w.bar(u0, u1, b1, b2, -.02, .1, TRIM)
+        w.bar(0, w.L, b1, b1+1.1, 0, .12, TRIM)
+        w.prism([(w.L/2-.7, b2-2.5), (w.L/2, b2-3.1), (w.L/2+.7, b2-2.5), (w.L/2+.7, b2-1.2), (w.L/2-.7, b2-1.2)], .0, .16, TRIM)
+        w.bar(-.1, w.L+.1, b2-.9, b2-.6, 0, .16, TRIM)
         for j in range(9):
             u = (j+.5)*w.L/9
-            w.bar(u-.17, u+.17, b2-.6, b2+.2, 0, .75, LIME_D)
+            w.bar(u-.17, u+.17, b2-.6, b2+.2, 0, .75, TRIM_D)
         for h0, h1, e in (.2, .55, 1.), (.55, .85, 1.25):
-            w.bar(-e, w.L+e, b2+h0, b2+h1, -.4, e, LIME)
-        w.balustrade(b2+.85, 1., LIME, d=.75, u0=-.75, u1=w.L+.75, pitch=3.2)
+            w.bar(-e, w.L+e, b2+h0, b2+h1, -.4, e, TRIM)
+        w.balustrade(b2+.85, 1., TRIM, d=.75, u0=-.75, u1=w.L+.75, pitch=3.2)
     m.prism([(p-np.array([m.cx, m.cz])+(p-np.array(c))*.3) for p in corner], b2+.7, b2+.86, SLATE)
-    m.pipe((x, b2+.8, z), (x, b2+9, z), .09, .05, LIME, n=8)
+    m.pipe((x, b2+.8, z), (x, b2+9, z), .09, .05, TRIM, n=8)
     m.flag(x, b2+8.9, z, 1.75)
 
     # ---- the wings
@@ -125,32 +132,33 @@ def officers_hall():
         us = [(k+.5)*w.L/n for k in range(n)]
         cell = [(u, .55, 1.0, .9, False) for u in us]
         ground = [(u, 2.5, 1.75, 4.1, True) for u in us]
-        w.wall(0, G, cell+ground, LIME_D, depth=.4)
-        w.rustic(1.7, G-.1, ground, LIME, dark=LIME_D)
-        w.bar(0, w.L, 1.5, 1.72, 0, .2, LIME)
+        w.wall(0, G, cell+ground, TRIM_D, depth=.4)
+        w.bar(0, w.L, -2.8, .1, -.2, .12, TRIM_D)
+        w.rustic(1.7, G-.1, ground, TRIM, dark=TRIM_D)
+        w.bar(0, w.L, 1.5, 1.72, 0, .2, TRIM)
         for h in cell:
             w.window(h, .4, cols=3, rows=())
         for h in ground:
             w.window(h, .4)
-            w.archivolt(h, LIME, .3, .13)
+            w.archivolt(h, TRIM, .3, .13)
         belt(w)
         first, second = [], []
         for u in us:
             first += [(u-.6, F+.3, .95, 3.9, True), (u+.6, F+.3, .95, 3.9, True)]
             second += [(u-.6, 17.2, .95, 2.7, True), (u+.6, 17.2, .95, 2.7, True)]
-        w.wall(G+.65, C, first+second, BRICK)
+        w.wall(G+.65, C, first+second, PLASTER)
         for h in first+second:
             w.window(h, .35, rows=(.55,))
-            w.archivolt(h, LIME, .17, .09, key=False)
+            w.archivolt(h, TRIM, .17, .09, key=False)
         for hs, lo in (first, F+.3), (second, 17.2):
             for u in us:
-                w.bar(u-1.35, u+1.35, lo-.28, lo, 0, .28, LIME)
-                w.bar(u-.11, u+.11, lo, lo+(3.4 if lo < 15 else 2.2), -.05, .12, LIME)
-        w.bar(0, w.L, 15.9, 16.3, 0, .16, LIME)
+                w.bar(u-1.35, u+1.35, lo-.28, lo, 0, .28, TRIM)
+                w.bar(u-.11, u+.11, lo, lo+(3.4 if lo < 15 else 2.2), -.05, .12, TRIM)
+        w.bar(0, w.L, 15.9, 16.3, 0, .16, TRIM)
         for u in [0, *((us[i]+us[i+1])/2 for i in range(3, n-1, 4)), w.L]:
             u = min(max(u, .5), w.L-.5)
-            w.bar(u-.5, u+.5, G+.65, C, 0, .24, LIME)
-            w.bar(u-.62, u+.62, C-.7, C, .0, .36, LIME)
+            w.bar(u-.5, u+.5, G+.65, C, 0, .24, TRIM)
+            w.bar(u-.62, u+.62, C-.7, C, .0, .36, TRIM)
         crown(w)
 
     side(q[0], q[22])
@@ -170,19 +178,23 @@ def officers_hall():
     def at(a, b, y):
         p = o+u*a+v*b
         return p[0], y, p[1]
-    for a0, a1, b0, b1, y0, y1, h, wall, tile in (3, 45, 3, 21, top, top+.8, 3.4, LIME_D, SLATE), (12, 38, 8, 16, top+2.4, top+4.6, 1.4, BRICK, SLATE):
-        P = [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
-        half = (b1-b0)/2
-        R = [(a0+half, b0+half), (a1-half, b0+half)]
-        for (p, s), (e, f) in zip(P, P[1:]+P[:1]):
-            c0 = np.subtract(at((p+e)/2, (s+f)/2, 0), at((a0+a1)/2, (b0+b1)/2, 0))
-            m.face([at(p, s, y0), at(e, f, y0), at(e, f, y1), at(p, s, y1)], wall, c0)
-        for pts in ([P[0], P[1], R[1], R[0]], [P[1], P[2], R[1]], [P[2], P[3], R[0], R[1]], [P[3], P[0], R[0]]):
-            m.face([at(*p, y1+(h if p in R else 0)) for p in pts], tile, (0, 1, 0))
-    for a, b in (8, 4), (22, 19.5), (34, 4.5):
-        cx, _, cz = at(a, b, 0)
-        m.block(cx, top, cz, 1.5, 4.6, 1., BRICK, yaw=math.atan2(u[1], u[0]))
-        m.block(cx, top+4.6, cz, 1.8, .35, 1.3, LIME, yaw=math.atan2(u[1], u[0]))
+    a0, a1, b0, b1, E = 3, 45, 3, 21, top+3.5                # the attic floor: a row of windows under a low dark roof
+    P = [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
+    half = (b1-b0)/2
+    R = [(a0+half, b0+half), (a1-half, b0+half)]
+    middle = np.array(at((a0+a1)/2, (b0+b1)/2, 0))[[0, 2]]
+    for (p, s), (e, f) in zip(P, P[1:]+P[:1]):
+        A, B = np.array(at(p, s, 0))[[0, 2]], np.array(at(e, f, 0))[[0, 2]]
+        w = Wall(m, A, B, A+B-middle)
+        n = round(w.L/3.)
+        holes = [((k+.5)*w.L/n, top+1., 1.3, 1.7, False) for k in range(n)]
+        w.wall(top, E, holes, PLASTER, depth=.25)
+        for h in holes:
+            w.window(h, .25, rows=())
+            w.surround(h, TRIM, .16, .07)
+        w.bar(-.6, w.L+.6, E-.1, E+.2, -.3, .6, (74, 72, 74))
+    for pts in ([P[0], P[1], R[1], R[0]], [P[1], P[2], R[1]], [P[2], P[3], R[0], R[1]], [P[3], P[0], R[0]]):
+        m.face([at(*p, E+.2+(1.8 if p in R else 0)) for p in pts], (74, 72, 74), (0, 1, 0))
     m.write("osm_411092499_Officers_Hall", "Офицерски дом")
 
 
@@ -200,46 +212,48 @@ def river(m, side, a, b):
     us = [(k+.5)*s for k in range(n)]
     ground = [(u, 2.3, 2.5, 4.9, True) for u in us]
     cell = [(u, .5, 1.6, .9, False) for u in us]
-    w.wall(0, G, cell+ground, LIME_D, depth=.4)
-    w.rustic(1.7, G-.1, ground, LIME, dark=LIME_D)
-    w.bar(0, w.L, 1.5, 1.72, 0, .2, LIME)
+    w.wall(0, G, cell+ground, TRIM_D, depth=.4)
+    w.bar(0, w.L, -2.8, .1, -.2, .12, TRIM_D)
+    w.rustic(1.7, G-.1, ground, TRIM, dark=TRIM_D)
+    w.bar(0, w.L, 1.5, 1.72, 0, .2, TRIM)
     for h in cell+ground:
         w.window(h, .4, cols=3)
     for h in ground:
-        w.archivolt(h, LIME, .38, .14)
-    w.cornice(G, [(.3, .2), (.35, .42)], LIME)
-    w.balustrade(G+.65, 1.05, LIME, d=.2, pitch=s)
+        w.archivolt(h, TRIM, .38, .14)
+    w.cornice(G, [(.3, .2), (.35, .42)], TRIM)
+    w.balustrade(G+.65, 1.05, TRIM, d=.2, pitch=s)
     arch = [(u, G+.65, s-1.1, 12., True) for u in us]
-    w.wall(G+.65, C, arch, LIME, depth=3.2)
+    w.wall(G+.65, C, arch, TRIM, depth=3.2)
     back = [(u, F-.6, 2.1, 5.2, False) for u in us]
     up = [(u, 17., 2.4, 3., True) for u in us]
-    w.wall(G+.65, C, back+up, BRICK, d=-3.2)
+    w.wall(G+.65, C, back+up, PLASTER, d=-3.2)
     for h in back:
         w.window(h, d=-3.2)
-        w.surround(h, LIME, .25, .1, sill=False, hood="pediment", base=-3.2)
+        w.surround(h, TRIM, .25, .1, sill=False, hood="pediment", base=-3.2)
     for h in up:
         w.window(h, d=-3.2, rows=())
-        w.archivolt(h, LIME, .25, .1, base=-3.2)
+        w.archivolt(h, TRIM, .25, .1, base=-3.2)
     for h in arch:
-        w.archivolt(h, LIME, .45, .16)
+        w.archivolt(h, TRIM, .45, .16)
     for k in range(n+1):
         u = min(max(k*s, .6), w.L-.6)
-        w.bar(u-.62, u+.62, G+.65, F+.2, 0, .8, LIME)
-        w.column(u, F+.2, 9.4, .4, LIME, d=.42)
-        w.prism([(u+.42*math.cos(i*math.tau/16), 20.9+.42*math.sin(i*math.tau/16)) for i in range(16)], 0, .16, LIME)
-    top = w.cornice(C, [(.45, .14), (.3, .32), (.55, .8), (.35, 1.)], LIME)
+        w.bar(u-.62, u+.62, G+.65, F+.2, 0, .8, TRIM)
+        w.column(u, F+.2, 9.4, .4, TRIM, d=.42)
+        w.prism([(u+.42*math.cos(i*math.tau/16), 20.9+.42*math.sin(i*math.tau/16)) for i in range(16)], 0, .16, TRIM)
+    top = w.cornice(C, [(.45, .14), (.3, .32), (.55, .8), (.35, 1.)], TRIM)
     for k in range(44):
         u = (k+.5)*w.L/44
-        w.bar(u-.14, u+.14, C+.75, C+1.05, .3, .62, LIME_D)
-    w.balustrade(top, 1.2, LIME, d=.25)
+        w.bar(u-.14, u+.14, C+.75, C+1.05, .3, .62, TRIM_D)
+    w.balustrade(top, 1.2, TRIM, d=.25)
 
 
-def classic(way, name, address, floors, wall, trim=LIME, bay=3.3, ground=5., storey=3.7, mansard=0.):
+def classic(way, name, address, floors, wall, trim=LIME, bay=3.3, ground=5., storey=3.7, loggia=False):
     """A 2014 block in classical dress: arched shop fronts, giant pilasters, pedimented windows, cornice and balustrade."""
     q = ring(way)
     m = Building(q)
     area = sum(a[0]*b[1]-b[0]*a[1] for a, b in zip(q, q[1:]+q[:1]))
     top = ground+floors*storey
+    LOFT = 3.6                                               # height of the open top floor
     for a, b in zip(q, q[1:]+q[:1]):
         e = np.subtract(b, a)
         out = np.add(a, b)/2+np.array([e[1], -e[0]])*(1 if area > 0 else -1)
@@ -249,6 +263,7 @@ def classic(way, name, address, floors, wall, trim=LIME, bay=3.3, ground=5., sto
         s = w.L/n
         shops = [(u, .5, min(2.3, s-.8), ground-1.3, True) for u in us] if s > 2 else []
         w.wall(0, ground, shops, trim, depth=.45)
+        w.bar(0, w.L, -2.8, .1, -.2, .1, tuple(int(c*.92) for c in trim))
         w.rustic(.45, ground-.15, shops, trim, course=.58)
         for h in shops:
             w.window(h, .45, cols=3, rows=(.75,))
@@ -273,16 +288,35 @@ def classic(way, name, address, floors, wall, trim=LIME, bay=3.3, ground=5., sto
             u = (k+.5)*w.L/max(1, int(w.L/.7))
             w.bar(u-.15, u+.15, top+.45, top+.65, .1, .5, trim)
         w.balustrade(crown, 1.05, trim, d=.15)
+        if loggia and s > 2:                                 # a gallery between short columns under a dark eave
+            back = [(u, crown+.3, 1.3, 2.3, False) for u in us]
+            w.wall(crown, crown+LOFT, back, wall, d=-1.4)
+            for h in back:
+                w.window(h, d=-1.4, rows=())
+            for k in range(n+1):
+                u = min(max(k*s, .4), w.L-.4)
+                w.column(u, crown+1., LOFT-1., .16, trim, d=-.1, n=10)
+            for u0, u1 in (0, min(4.2, w.L*.3)), (w.L-min(4.2, w.L*.3), w.L):    # corner blocks stand forward with stone courses
+                for k in range(int((top-ground-.6)/.62)):
+                    for u in (u0+.35, u1-.35):
+                        w.bar(u-.45, u+.45, ground+.5+k*.62, ground+.5+k*.62+.5, 0, .26, trim)
+    if loggia:
+        slab = sh.Polygon(q).buffer(.75, join_style="mitre")
+        e = [(a-m.cx, b-m.cz) for a, b in list(slab.exterior.coords)[:-1]]
+        m.prism(e, crown+LOFT, crown+LOFT+.3, (74, 72, 74))
+        for k in range(3):
+            e = [(a-m.cx, b-m.cz) for a, b in list(slab.buffer(-1.2*(k+1), join_style="mitre").exterior.coords)[:-1]]
+            m.prism(e, crown+LOFT+.3+.45*k, crown+LOFT+.75+.45*k, (84, 82, 84), bottom=False)
     m.prism([(a-m.cx, b-m.cz) for a, b in q], crown-.1, crown, SLATE, bottom=False)
     m.write(name, address)
 
 
 def square_west():
-    classic(411092501, "osm_411092501_Officers_Hall", "Деловен објект, Плоштад Македонија", 4, (214, 196, 168))
+    classic(411092501, "osm_411092501_Officers_Hall", "Деловен објект, Плоштад Македонија", 5, PLASTER, trim=TRIM, storey=3.45, loggia=True)
 
 
 def square_west_back():
-    classic(411092504, "osm_411092504_Square_West", "Деловен објект, Орце Николов", 5, (226, 214, 190))
+    classic(411092504, "osm_411092504_Square_West", "Деловен објект, Орце Николов", 5, PLASTER, trim=TRIM)
 
 
 def rubble(w, v0, v1, holes=(), size=.62, seed=1, u0=0., u1=None):
@@ -518,24 +552,24 @@ def mother_teresa():
 
 
 def rotunda():
-    """The small round pavilion between the two: arched windows, ring of columns and a copper dome."""
+    """The small open pavilion between the two: a ring of columns under a dome of pale stone."""
     q = ring(411092502)
     m = Building(q)
     x, z = c = (300.2, 72.7)
     r = min(math.dist(c, p) for p in q)-.1
-    core = Wall(m, 0, math.tau, centre=c, r=r-.55)
-    holes = [((k+.5)*core.L/8, .5, 1.5, 3.3, True) for k in range(8)]
-    core.wall(0, 4.7, holes, LIME, depth=.25)
-    for h in holes:
-        core.window(h, .25)
-        core.archivolt(h, LIME_D, .2, .1)
-    for k in range(8):
-        core.column(k*core.L/8, .35, 4.35, .2, LIME, d=.3, n=12)
-    m.turned(x, z, [(r+.05, 0), (r+.05, .35), (r-.6, .35)], LIME_D, n=40, smooth=False, cap_bot=False, cap_top=False)
-    m.turned(x, z, [(r-.6, 4.7), (r-.05, 4.7), (r-.05, 5.1), (r+.2, 5.3), (r+.2, 5.5), (r-.5, 5.6)], LIME, n=40, smooth=False, cap_bot=False, cap_top=False)
-    m.turned(x, z, [((r-.5)*math.cos(t*math.pi/20), 5.6+2.6*math.sin(t*math.pi/20)) for t in range(10)]+[(0., 8.2)], (92, 136, 120), n=32, cap_bot=False, cap_top=False)
-    m.turned(x, z, [(.4, 8.1), (.4, 8.5), (.15, 8.7), (.05, 9.6)], LIME, n=12)
-    m.write("osm_411092502_Rotunda", "Павилјон, Плоштад Македонија")
+    m.turned(x, z, [(r+.05, -.4), (r+.05, .18), (r-.3, .18), (r-.3, .35), (0., .35)], TRIM_D, n=40, smooth=False, cap_bot=False, cap_top=False)
+    w = Wall(m, 0, math.tau, centre=c, r=r-.85)
+    for k in range(10):
+        w.column((k+.5)*w.L/10, .35, 4.35, .26, PLASTER, n=14)
+        a = (k+.5)*math.tau/10
+        m.solid(x+(r-.85)*math.cos(a), z+(r-.85)*math.sin(a), .35, -.4, 4.7)
+    m.turned(x, z, [(r-1.25, 4.7), (r-.45, 4.7), (r-.45, 5.15), (r-.15, 5.3), (r-.15, 5.5), (r-.7, 5.6)], PLASTER, n=40, smooth=False, cap_bot=False, cap_top=False)
+    m.turned(x, z, [(r-1.25, 5.6), (r-1.25, 4.7)], PLASTER, n=40, smooth=False, cap_bot=False, cap_top=False)
+    dome = [((r-.7)*math.cos(t*math.pi/20), 5.6+2.3*math.sin(t*math.pi/20)) for t in range(10)]+[(0., 7.9)]
+    m.turned(x, z, dome, (226, 212, 184), n=36, cap_bot=False, cap_top=False)
+    m.turned(x, z, [(0., 7.6), *[(a*.93, b-.2) for a, b in dome[-2::-1]]], (206, 192, 166), n=36, cap_bot=False, cap_top=False)     # seen from below
+    m.turned(x, z, [(.5, 7.8), (.5, 8.), (.2, 8.1), (.06, 8.4)], TRIM, n=12)
+    m.write("osm_411092502_Rotunda", "Павилјон, Плоштад Македонија", walls=[[round(x+.05*math.cos(a), 2), round(z+.05*math.sin(a), 2)] for a in (0, 2.1, 4.2)])
 
 
 BUILD = {"teresa": mother_teresa, "rotunda": rotunda, "officers": officers_hall, "west": square_west, "west_back": square_west_back}

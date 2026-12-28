@@ -17,7 +17,7 @@ from centar_gtc import plate
 from centar_ristic import Curve
 
 STONE, STONE_D, JOINT, PALE = (150, 154, 158), (122, 127, 132), (96, 101, 107), (206, 210, 212)
-BLUE, DEEP, DRUM, FRAME, DARK = (74, 118, 152), (34, 52, 70), (92, 132, 160), (62, 70, 78), (48, 52, 58)
+BLUE, DEEP, DRUM, FRAME, DARK = (66, 88, 98), (34, 46, 54), (112, 136, 148), (62, 70, 78), (48, 52, 58)
 FLOOR, STEP, EAVE, TOP = 3.9, 3.25, 26.65, 30.4             # ground floor, storey, underside of the stone attic, roof
 
 

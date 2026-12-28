@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import sys
 
+import mapbox_earcut
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,21 +159,19 @@ class MeshBuilder:
             j = (i + 1) % n
             tris.append([i, j, n + j])
             tris.append([i, n + j, n + i])
-        if top:
-            # Fan from centroid (convex or star-shaped)
-            c_top = np.array([[pts[:, 0].mean(), y1, pts[:, 1].mean()]], np.float32)
-            ci = len(v)
-            v = np.vstack([v, c_top])
-            for i in range(n):
-                j = (i + 1) % n
-                tris.append([ci, n + j, n + i])
-        if bottom:
-            c_bot = np.array([[pts[:, 0].mean(), y0, pts[:, 1].mean()]], np.float32)
-            ci = len(v)
-            v = np.vstack([v, c_bot])
-            for i in range(n):
-                j = (i + 1) % n
-                tris.append([ci, i, j])
+        if top or bottom:                                    # ears, not a fan from the centroid: outlines may be concave
+            t = np.asarray(mapbox_earcut.triangulate_float64(pts, np.array([n], np.uint32)), np.int64).reshape(-1, 3)
+            a, b, c = pts[t[:, 0]], pts[t[:, 1]], pts[t[:, 2]]
+            flip = (b[:, 0]-a[:, 0])*(c[:, 1]-a[:, 1])-(b[:, 1]-a[:, 1])*(c[:, 0]-a[:, 0]) < 0
+            t[flip] = t[flip][:, ::-1]
+            if top:
+                k = len(v)
+                v = np.vstack([v, v[n:2*n]])
+                tris += (t[:, ::-1]+k).tolist()
+            if bottom:
+                k = len(v)
+                v = np.vstack([v, v[:n]])
+                tris += (t+k).tolist()
         self.add_mesh(v, np.array(tris, np.uint32), col, mat=mat, light=light)
 
     def lathe(self, cx, cz, profile_ry, col, n=32, mat=0, light=0, cap_top=True, cap_bot=True, smooth=True,
