@@ -50,7 +50,7 @@ BUILDING_QUALITY = ["Стандардни", "Ултра"]
 
 DEFAULTS = {
     "walk_crosshair": 1,
-    "map_layers": "",
+    "map_layers": "", "map_hidden": "",
     "adrenaline": True, "health_prism": True,
     "resolution": RESOLUTIONS.index((1600, 900)), "aa": 1, "scale": 1, "fullscreen": False, "detail": 2, "character_detail": 2,
     "material_pack": 0, "show_fps": True, "gpu_mode": 0, "hdr_adapt": False, "reconstruct": False, "render_view": 0,

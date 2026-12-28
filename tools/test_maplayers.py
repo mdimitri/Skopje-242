@@ -54,9 +54,26 @@ def test_layers():
              patch.object(ml.rl, "get_mouse_wheel_move", return_value=0), patch.object(ml.rl, "is_mouse_button_pressed", return_value=True), \
              patch.object(ml.rl, "draw_rectangle"), patch.object(ml.rl, "draw_triangle"), \
              patch.object(ml.rl, "draw_circle"), patch.object(ml.rl, "draw_circle_lines"), patch.object(ml.font, "draw_text"), patch.object(ml.font, "measure_text", return_value=10), \
-             patch.object(ml.font, "fit", side_effect=lambda s,*_:s), patch.object(ml, "badge"):
-            for row in (2, 0):
-                layers.panel(ml.Counter(p[0] for p in points), rect, NS(x=60, y=88+row*26))
+             patch.object(ml.font, "fit", side_effect=lambda s,*_:s), patch.object(ml, "badge"), patch.object(ml.rl, "draw_line_ex"):
+            counts = ml.Counter(p[0] for p in points)
+            def click(group, x):
+                row = next(i for i, (g, k, _) in enumerate(layers.rows(counts)) if g == group and k is None)
+                assert layers.panel(counts, rect, NS(x=x, y=88+row*26))
+
+            click("arms", 60)
+            layers.focus = "pistol"
+            click("arms", 288)
+            click("quests", 288)
+            assert layers.focus is None and not layers.visible("pistol")
+            assert all(not k for _, k, _ in layers.rows(counts))
+            layers = ml.Layers(settings.Settings())
+            layers.prepare(hud, sim)
+            assert layers.hidden == {"arms", "quests"} and layers.open == {"arms"}
+            click("arms", 288)
+            assert layers.visible("pistol") and layers.icon("pistol") == "pistol"
+            click("quests", 288)
+            assert not ml.Layers(settings.Settings()).hidden
+            click("quests", 60)
         assert ml.Layers(settings.Settings()).open == {"arms", "quests"}
         assert len(list(layers.rows(ml.Counter(p[0] for p in points)))) == len(ml.GROUPS)+len(sim.missions.catalog)+1
         pts = [("shop", 405, 100, ""), ("pistol", 400, 100, ""), ("pistol", 430, 100, "")]
@@ -64,7 +81,7 @@ def test_layers():
         assert layers.clusters(pts, to, rect) == {(400, 100): [pts[1], pts[0]], (430, 100): [pts[2]]}
         with (patch.object(layers, "panel", return_value=False), patch.object(ml, "live_points", return_value=pts),
               patch.object(ml.rl, "get_mouse_position", return_value=NS(x=400, y=100)),
-              patch.object(ml.rl, "get_mouse_wheel_move", side_effect=[0, -1]),
+              patch.object(ml.rl, "get_mouse_wheel_move", side_effect=[0, -1, 0]),
               patch.object(ml.rl, "draw_texture_rec") as draw, patch.object(ml.rl, "draw_circle"),
               patch.object(ml.rl, "draw_line"), patch.object(ml.font, "draw_text"),
               patch.object(ml.font, "fit", return_value="")):
@@ -73,6 +90,11 @@ def test_layers():
             assert draw.call_args_list[0].args[1] == ml.ICONS["pistol"]
             draw.reset_mock()
             assert layers.draw(hud, sim, to, rect) == (405, 100)
+            draw.reset_mock()
+            layers.hidden.add("arms")
+            assert layers.draw(hud, sim, to, rect) == (405, 100)
+            assert all(p[0] != "pistol" for stack in layers.cells.values() for p in stack)
+            layers.hidden.clear()
             assert draw.call_args_list[0].args[1] == ml.ICONS["shops"]
         layers.focus = "shop"
         assert layers.clusters(pts, to, rect) == {(405, 100): [pts[0]]}
@@ -100,6 +122,11 @@ def test_minimap():
 
     shop = next(p[0] for p in layers.static if p[3] == "B")
     assert icons() == [ml.ICONS["pistol"], ml.ICONS["shops"]]
+    layers.hidden.update({"arms", "shops"})
+    assert not icons()
+    layers.hidden.remove("arms")
+    assert icons() == [ml.ICONS["pistol"]]
+    layers.hidden.clear()
     layers.open.clear()
     assert icons() == [ml.ICONS["arms"], ml.ICONS["shops"]]
     layers.open.add("shops")

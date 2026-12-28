@@ -108,8 +108,20 @@ v_locksmith v_site v_destan
 ICONS = {key: (i % 16 * 24, i // 16 * 24, 24, 24) for i, key in enumerate(ICON_KEYS)}
 
 
-def badge(texture, key, x, y):
-    rl.draw_texture_rec(texture, ICONS[key], (x-12, y-12), rl.WHITE)
+def badge(texture, key, x, y, tint=rl.WHITE):
+    rl.draw_texture_rec(texture, ICONS[key], (x-12, y-12), tint)
+
+
+def eye(x, y, hidden, hot):
+    color = GOLD if hot else MUTED
+    for side in (-1, 1):
+        arc = [(x-9, y), (x-4, y+side*5), (x+4, y+side*5), (x+9, y)]
+        for a, b in zip(arc, arc[1:]):
+            rl.draw_line_ex(a, b, 1.6, color)
+    if hidden:
+        rl.draw_line_ex((x-8, y-8), (x+8, y+8), 2.5, (255, 125, 116, 255))
+    else:
+        rl.draw_circle(x, y, 2.7, color)
 
 
 class Layers:
@@ -117,6 +129,7 @@ class Layers:
         self.cfg = cfg
         self.texture = None
         self.open = set(cfg["map_layers"].split()) & GROUPS.keys()
+        self.hidden = set(cfg.get("map_hidden", "").split()) & GROUPS.keys()
         self.scroll = 0
         self.cell = self.focus = None
         self.index = 0
@@ -154,7 +167,7 @@ class Layers:
     def rows(self, counts):
         for group, (_, _, kinds) in self.groups.items():
             yield group, None, sum(counts[k] for k in kinds)
-            if group in self.open:
+            if group in self.open and group not in self.hidden:
                 for kind in kinds:
                     if counts[kind]:
                         yield group, kind, counts[kind]
@@ -174,6 +187,7 @@ class Layers:
         font.draw_text("ЛЕГЕНДА", x+12, y+10, 18, GOLD, True)
         font.draw_text("Клик за детали", x+w-128, y+12, 14, MUTED)
         changed = False
+        visibility = mouse.x >= x+w-36
         index = int((mouse.y-y-35)//26)
         if inside and 0 <= index < min(page, len(rows)) and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
             group, kind, _ = rows[self.scroll+index]
@@ -181,8 +195,12 @@ class Layers:
                 self.focus = None if self.focus == kind else kind
             else:
                 self.focus = None
-                self.open.symmetric_difference_update([group])
-                self.cfg["map_layers"] = " ".join(sorted(self.open))
+                if visibility or group in self.hidden:
+                    self.hidden.symmetric_difference_update([group])
+                    self.cfg["map_hidden"] = " ".join(sorted(self.hidden))
+                else:
+                    self.open.symmetric_difference_update([group])
+                    self.cfg["map_layers"] = " ".join(sorted(self.open))
                 self.cfg.save()
                 rows = list(self.rows(counts))
                 limit = max(0, len(rows)-page)
@@ -194,16 +212,27 @@ class Layers:
             hot = inside and cy-13 <= mouse.y < cy+13
             if hot or (kind and kind == self.focus):
                 rl.draw_rectangle(x+4, cy-12, w-10, 25, (50, 68, 87, 255))
+            hidden = group in self.hidden
             if kind:
                 _, title = self.keys[kind]
             else:
-                font.draw_text("–" if group in self.open else "+", x+7, cy-9, 16, MUTED, True)
+                eye(x+w-20, cy, hidden, hot and visibility)
+                if not hidden:
+                    font.draw_text("–" if group in self.open else "+", x+7, cy-9, 16, MUTED, True)
             cx = x+(40 if kind else 29)
-            badge(self.texture, self.vendor_icons.get(kind, kind) if kind else group, cx, cy)
-            label = font.fit(title, 14, x+w-cx-66, not kind)
-            font.draw_text(label, cx+16, cy-8, 14, rl.WHITE if kind else (*rgb, 255), not kind)
-            font.draw_text(str(count), x+w-13-font.measure_text(str(count), 13), cy-7, 13, MUTED)
-            if hot and label != title:
+            badge(self.texture, self.vendor_icons.get(kind, kind) if kind else group, cx, cy,
+                  (255, 255, 255, 115) if hidden else rl.WHITE)
+            count_x = x+w-(13 if kind else 39)-font.measure_text(str(count), 13)
+            width = count_x-cx-22
+            size = 13 if not kind and font.measure_text(title, 14, True) > width else 14
+            label = font.fit(title, size, width, not kind)
+            color = MUTED if hidden else (rl.WHITE if kind else (*rgb, 255))
+            font.draw_text(label, cx+16, cy-8, size, color, not kind)
+            font.draw_text(str(count), count_x, cy-7, 13, MUTED)
+            if hot and not kind and (visibility or hidden):
+                action = "Прикажи" if hidden else "Скриј"
+                font.draw_text(f"{action} на двете мапи  ·  {title}", mx, rect[1]+rect[3]+6, 16, GOLD)
+            elif hot and label != title:
                 font.draw_text(font.fit(title, 16, rect[2]), mx, rect[1]+rect[3]+6, 16, rl.WHITE)
         if limit:
             track = page*26
@@ -212,14 +241,19 @@ class Layers:
         font.draw_text("Ти", x+25, y+h-89, 14, MUTED)
         rl.draw_circle(x+63, y+h-81, 5, (40, 160, 255, 255))
         font.draw_text("Патоказ", x+74, y+h-89, 14, MUTED)
-        rl.draw_circle_lines(x+154, y+h-81, 6, (255, 91, 211, 255))
-        font.draw_text("Цел / зона", x+165, y+h-89, 14, MUTED)
-        hint = "Прикажи ги сите" if self.focus else "Тркалце за листање"
+        if "quests" not in self.hidden:
+            rl.draw_circle_lines(x+154, y+h-81, 6, (255, 91, 211, 255))
+            font.draw_text("Цел / зона", x+165, y+h-89, 14, MUTED)
+        hint = "Откажи го издвојувањето" if self.focus else "Тркалце за листање"
         font.draw_text(hint, x+12, y+h-59, 14, GOLD if self.focus else MUTED)
         if self.focus and inside and y+h-64 <= mouse.y < y+h-40 and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
             self.focus = None
-        font.draw_text("Клик на тип за издвојување", x+12, y+h-39, 14, MUTED)
+        help_line = "Око за криење на двете мапи" if not self.open - self.hidden else "Око за криење  ·  Тип за избор"
+        font.draw_text(help_line, x+12, y+h-39, 14, MUTED)
         return changed
+
+    def visible(self, kind):
+        return self.keys[kind][0] not in self.hidden and (not self.focus or self.focus == kind)
 
     def icon(self, kind):
         group = self.keys[kind][0]
@@ -250,7 +284,7 @@ class Layers:
         layers = defaultdict(list)
         for point in points:
             kind = point[0]
-            if not self.focus or self.focus == kind:
+            if self.visible(kind):
                 layers[kind].append(point)
         cells = {}
         anchors = defaultdict(list)
@@ -306,7 +340,7 @@ class Layers:
         # A moving train should only trigger regrouping when its screen pixel changes.
         positions = [(k, *map(round, to(x, y))) if k in ("train", "heli") else (k, x, y)
                      for k, x, y, _ in live]
-        key = rect, self.focus, frozenset(self.open), positions
+        key = rect, self.focus, frozenset(self.open), frozenset(self.hidden), positions
         if key != self.cache_key:
             self.cells = self.clusters(self.static + live, to, rect)
             self.cache_key = key

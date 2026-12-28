@@ -825,35 +825,36 @@ class Hud:
                 rl.begin_scissor_mode(mx, my, ms, mh)
             # Keep hospital and barracks boundaries beneath the shared map icons.
             maplegend.draw((site for site in self.sites if (site[4] or site[5])
-                            and (not self.layers.focus or site[0] == self.layers.focus)),
+                            and self.layers.visible(site[0])),
                            to_mm, False, lambda q: inside(*q), icons=False,
                            near=lambda x, y, r: abs(x-wcx) < wr+r and abs(y-wcy) < wr+r)
-            # Batch parked bodies, buses and traffic cars.
-            RL.rlSetTexture(0)
-            RL.rlBegin(RL.RL_QUADS)
-            c4 = RL.rlColor4ub
-            c4(170, 175, 185, 230)
-            for bd in sim.bodies:                                            # parked and standing vehicles
-                if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
-                    qx, qy = off_x + bd.x * ks, off_y + bd.y * ks
-                    if inside(qx, qy):
-                        v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
-            c4(250, 190, 40, 255)
-            for bus in sim.transit.buses:
-                bb_ = bus.body
-                if bb_ is not None:
-                    qx, qy = off_x + bb_.x * ks, off_y + bb_.y * ks
-                    if inside(qx, qy):
-                        v2(qx - 2, qy - 2); v2(qx - 2, qy + 3); v2(qx + 3, qy + 3); v2(qx + 3, qy - 2)
-            c4(250, 250, 250, 230)
-            for cc in sim.traffic.cars:
-                if abs(cc.x - wcx) < wr and abs(cc.y - wcy) < wr and (cc.x - wcx) ** 2 + (cc.y - wcy) ** 2 < wr2:
-                    qx, qy = off_x + cc.x * ks, off_y + cc.y * ks
-                    if inside(qx, qy):
-                        v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
-            RL.rlEnd()
+            if "travel" not in self.layers.hidden:
+                # Batch parked bodies, buses and traffic cars.
+                RL.rlSetTexture(0)
+                RL.rlBegin(RL.RL_QUADS)
+                c4 = RL.rlColor4ub
+                c4(170, 175, 185, 230)
+                for bd in sim.bodies:                                            # parked and standing vehicles
+                    if bd is not c and bd.alive and abs(bd.x - wcx) < wr and abs(bd.y - wcy) < wr and (bd.x - wcx) ** 2 + (bd.y - wcy) ** 2 < wr2:
+                        qx, qy = off_x + bd.x * ks, off_y + bd.y * ks
+                        if inside(qx, qy):
+                            v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
+                c4(250, 190, 40, 255)
+                for bus in sim.transit.buses:
+                    bb_ = bus.body
+                    if bb_ is not None:
+                        qx, qy = off_x + bb_.x * ks, off_y + bb_.y * ks
+                        if inside(qx, qy):
+                            v2(qx - 2, qy - 2); v2(qx - 2, qy + 3); v2(qx + 3, qy + 3); v2(qx + 3, qy - 2)
+                c4(250, 250, 250, 230)
+                for cc in sim.traffic.cars:
+                    if abs(cc.x - wcx) < wr and abs(cc.y - wcy) < wr and (cc.x - wcx) ** 2 + (cc.y - wcy) ** 2 < wr2:
+                        qx, qy = off_x + cc.x * ks, off_y + cc.y * ks
+                        if inside(qx, qy):
+                            v2(qx - 1, qy - 1); v2(qx - 1, qy + 2); v2(qx + 2, qy + 2); v2(qx + 2, qy - 1)
+                RL.rlEnd()
             self.layers.minimap(self, sim, to_mm, (mx, my, ms, mh), m_shape, (wcx, wcy), ks)
-            for j in sim.services.jobs:
+            for j in sim.services.jobs if "services" not in self.layers.hidden else ():
                 if j.body is not None:
                     qx, qy = to_mm(j.body.x, j.body.y)
                     if inside(qx, qy):
@@ -876,7 +877,7 @@ class Hud:
                     qx, qy = mcx + (qx - mcx) / d * (mr - 6), mcy + (qy - mcy) / d * (mr - 6)
                 rl.draw_circle_v(rl.Vector2(qx, qy), 6, rl.WHITE)
                 rl.draw_circle_v(rl.Vector2(qx, qy), 4.5, rl.Color(40, 160, 255, 255))
-            if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
+            if "quests" not in self.layers.hidden and (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
                 from missions.view import map_pins
                 map_pins(missions, to_mm, inside, 5, offers=False)
             qx, qy = to_mm(fx, fy)
@@ -910,7 +911,7 @@ class Hud:
                 rl.draw_circle(int(qx), int(qy), 9, rl.WHITE)
                 rl.draw_circle(int(qx), int(qy), 7, rl.Color(*q["color"], 255))
                 font.draw_text(q["name"], int(qx) + 11, int(qy) - 9, 18, rl.Color(*q["color"], 255))
-            if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
+            if "quests" not in self.layers.hidden and (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
                 from missions.view import map_pins
                 map_pins(missions, to_big, lambda x, y: mx <= x <= mx + mw and my <= y <= my + mh, 7, offers=False)
             qx, qy = to_big(fx, fy)
