@@ -2080,7 +2080,7 @@ def main():
                     popups.add(d["text"], d["x"], d["y"], 2.8, 4.4 if d.get("heli") else 3.6, (255, 226, 90), 24 if d.get("heli") else 22, spk_, True, who=who_raw, role="heli" if d.get("heli") else "cop")
                 else:
                     is_bus = bool(who_raw and who_raw.split("#")[0] == TXT("transit.0008"))
-                    popups.add(d["text"], d["x"], d["y"], 2.4, 2.6, (255, 255, 255), 18, spk_, False, who=who_raw, role="hero" if d.get("me") else ("bus" if is_bus else "ped"))
+                    popups.add(d["text"], d["x"], d["y"], d.get("height",2.4), 2.6, (255, 255, 255), 18, spk_, False, who=who_raw, role="hero" if d.get("me") else ("bus" if is_bus else "ped"))
             elif kind == "shout_self":
                 if sim.walker and d.get("text"):
                     popups.add(d["text"], sim.walker.x, sim.walker.y, 2.4, 3.0, (160, 255, 200), 20, sim.walker, True, who=hero_who(), role="hero")

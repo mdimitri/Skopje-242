@@ -6378,6 +6378,8 @@ class Sim:
         self.pajak = pajak.Patrol()
         import streetreactions
         self.reactions = streetreactions.Reactions()
+        import neighbourhood
+        self.neighbourhood = neighbourhood.Neighbourhood()
         self.trains = trains.Trains(world)
         self.dens_traffic = self.dens_peds = 1.0
         self.lane_assist, self.lane_assist_on = LaneAssist(), True
@@ -7707,6 +7709,7 @@ class Sim:
         if not self.client:
             self.pajak.update(self, dt)
             self.reactions.update(self, dt)
+            self.neighbourhood.update(self, dt)
             self._gb_acc = getattr(self, "_gb_acc", 0.0) + dt
             self._gb_skip = (getattr(self, "_gb_skip", 0) + 1) % 3
             if self._gb_skip == 0:

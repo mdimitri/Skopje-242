@@ -647,7 +647,17 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
         held = None
         for sign in ('-1', '1'):
             hand = int(sign)
-            if clip == "film":
+            if clip in ("lean","carry"):
+                g.arm(W,sign,(.23*hand,1.04 if clip=="lean" else .91,.48))
+            elif clip == "oro":
+                g.arm(W,sign,(.51*hand,1.33+.14*math.sin(math.tau*u),.16))
+            elif clip == "valve":
+                g.arm(W,sign,(.16*hand*math.cos(math.tau*u),.45,.54+.16*hand*math.sin(math.tau*u)))
+            elif clip == "wrench":
+                g.arm(W,sign,(.11*hand,.36+.10*math.sin(math.tau*u),.53))
+            elif clip == "dig":
+                g.arm(W,sign,(0.,.85-.24*math.sin(math.tau*u)+.13*hand,.56-.08*hand))
+            elif clip == "film":
                 g.arm(W, sign, (.047*hand,1.42+.025*math.sin(math.tau*u),.46))
             elif clip == "nose" and hand < 0:
                 g.arm(W, sign, (-.025,1.48,.15))

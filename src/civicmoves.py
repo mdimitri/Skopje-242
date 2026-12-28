@@ -3,7 +3,8 @@ import math
 
 BASE = 38000
 CLIPS = ("flag", "call", "argue", "reach", "throw", "mop", "jet", "operate", "compress", "pads", "clear", "rise", "stand",
-         "film", "nose", "skid", "drench", "shake", "pour", "flinch", "checksole")
+         "film", "nose", "skid", "drench", "shake", "pour", "flinch", "checksole",
+         "lean", "gossip", "dig", "valve", "wrench", "carry", "oro")
 N = 12
 
 
@@ -20,6 +21,18 @@ def decode(value):
 
 def stance(clip, u):
     wave = math.sin(math.tau*u)
+    if clip == "lean":
+        return .93, 21+3*wave
+    if clip == "gossip":
+        return .95, 10+9*wave
+    if clip == "dig":
+        return .83-.12*wave, 36+19*wave
+    if clip in ("valve","wrench"):
+        return .59, 39+6*wave
+    if clip == "carry":
+        return .89+.025*math.cos(2*math.tau*u), 7
+    if clip == "oro":
+        return .89+.052*wave, 4-6*wave
     if clip == "skid":
         return .961-.39*math.sin(math.pi*u), -41*math.sin(math.pi*u)+13*wave
     if clip == "drench":
@@ -58,6 +71,18 @@ def stance(clip, u):
 def limbs(clip, u, side):
     wave = math.sin(math.tau*u)
     arc = math.sin(math.pi*u)
+    if clip == "oro":
+        return -10+side*37*wave, 27+side*24*wave, -79+side*22*wave, -24-16*wave
+    if clip == "carry":
+        return -9+side*18*wave, 21+side*16*wave, -26, -48
+    if clip == "dig":
+        return side*17-19*wave, 44+23*wave, -51, -29
+    if clip in ("valve","wrench"):
+        return -9, 110, -44, -33
+    if clip == "lean":
+        return -3, 10, -37, -36
+    if clip == "gossip":
+        return 0, 7, -67+42*wave if side<0 else -23, -29-29*wave
     if clip == "film":
         return -6, 12, -48+3*wave, -61+4*wave
     if clip == "nose":

@@ -270,6 +270,8 @@ Solo parking enforcement in `pajak.py` transfers a kerb-lane car into a scripted
 
 `streetreactions.py` borrows solo walkers briefly for tow spectators, street washing, footprints and manure reactions. Firefighter recoil, hose inlet and water aim share whip_angle. A failed lift in garbage.py lands the scattered cargo in the same site spill list as street washing. Run tools/test_reactions.py and tools/test_civic.py --graphics.
 
+`neighbourhood.py` runs one outdoor water repair, move or wedding alongside a balcony in solo play. It checks lane and facade clearance, borrows spectators through streetreactions and releases departing vehicles to traffic. `neighbourart.py` draws exterior props and visual road repairs, `neighbour_lines.py` supplies replies. Run `tools/test_neighbourhood.py --graphics` with a built world.
+
 `civicmoves.py` supplies shared service clips. `render.py` collects posed hand positions for equipment. `rescueart.py` draws AED deployment, electrode leads, the skeleton flash and recovery stars on the services timeline. Each fire hose terminates at the inlet of the carried nozzle. After the actor pass, `fx.Particles.hoses` uses `Renderer._hose_hands` for the nozzle positions, draws arcing streams and emits spray and steam where they hit. In `services.py` the spray pose advances `spray_t`, which controls the remaining flame level.
 
 Helicopters are `actors.Heli` bodies. A roughly 10 m/s building collision removes about 90 health; impact or low health makes the flight wobble, and the existing damage effect adds smoke while `main.py` adds player-camera shake. `actors.fly` ramps rotor speed up while piloted and down after exit, and `render.py` uses the live rotor angle for both blades.

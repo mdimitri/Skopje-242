@@ -2382,6 +2382,8 @@ class Renderer:
                 if getattr(p,"protest",0.) > getattr(getattr(sim,"reactions",None),"now",0.) and p.pose!="reach":
                     face = math.atan2(p.offender.y-p.y,p.offender.x-p.x)
                     frame = civicmoves.frame("argue",sim.sim_t%1)
+                if p.pose=="oro":
+                    y += .068*max(0.,math.sin(math.tau*p.phase))
                 if p.pose=="drench":
                     y += .22*math.sin(math.pi*p.phase)
                 peds.append((px_, y + pg, py_, face + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
@@ -2389,6 +2391,11 @@ class Renderer:
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         high_alt = getattr(self, "_high_alt", False)
+        neighbourhood = getattr(sim, "neighbourhood", None) if not high_alt and getattr(self,"indoor",None) is None else None
+        if neighbourhood and neighbourhood.balcony:
+            up = neighbourhood.balcony
+            if self._in(up.base[0],up.base[1],rect,3.,up.base[2]):
+                up.actors(peds)
         if not high_alt and getattr(w, "market_rows", None) and getattr(self, "indoor", None) is None:
             import markets
             markets.crowd(self, rect, sim.clock.hour, sim.sim_t, peds, sh)
@@ -2651,6 +2658,8 @@ class Renderer:
                         rl.rl_begin(rl.RL_TRIANGLES)
                         sim.crews._cone(rl, x, max(p.gz,y-.18), z)
                         rl.rl_end()
+        if neighbourhood and not is_mirror:
+            neighbourhood.draw(rl,self._service_grips)
         if not is_mirror and hasattr(sim,"reactions"):
             sim.reactions.draw(rl,sim,self._service_grips)
         self._service_hoses(sim, rect)
