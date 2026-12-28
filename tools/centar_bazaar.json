@@ -1,0 +1,854 @@
+{
+ "305533472": {
+  "name": "osm_305533472_Carsija",
+  "floors": 2
+ },
+ "410924989": {
+  "name": "osm_410924989_Carsija",
+  "floors": 2
+ },
+ "410924993": {
+  "name": "osm_410924993_Carsija",
+  "floors": 2
+ },
+ "410924998": {
+  "name": "osm_410924998_Carsija",
+  "floors": 2
+ },
+ "410925000": {
+  "name": "osm_410925000_Centar",
+  "floors": 2
+ },
+ "410925004": {
+  "name": "osm_410925004_Centar",
+  "floors": 2
+ },
+ "410925020": {
+  "name": "osm_410925020_Carsija",
+  "floors": 2
+ },
+ "442932868": {
+  "name": "osm_442932868_Carsija",
+  "floors": 2
+ },
+ "442933124": {
+  "name": "osm_442933124_Carsija",
+  "floors": 2
+ },
+ "442933129": {
+  "name": "osm_442933129_Carsija",
+  "floors": 2
+ },
+ "442934169": {
+  "name": "osm_442934169_Carsija",
+  "floors": 1
+ },
+ "442934170": {
+  "name": "osm_442934170_Carsija",
+  "floors": 2
+ },
+ "442934174": {
+  "name": "osm_442934174_Carsija",
+  "floors": 1
+ },
+ "442934175": {
+  "name": "osm_442934175_Carsija",
+  "floors": 1
+ },
+ "442934176": {
+  "name": "osm_442934176_Carsija",
+  "floors": 2
+ },
+ "442934177": {
+  "name": "osm_442934177_Carsija",
+  "floors": 2
+ },
+ "442934179": {
+  "name": "osm_442934179_Carsija",
+  "floors": 2
+ },
+ "442934184": {
+  "name": "osm_442934184_Carsija",
+  "floors": 2
+ },
+ "442934188": {
+  "name": "osm_442934188_Carsija",
+  "floors": 2
+ },
+ "442934190": {
+  "name": "osm_442934190_Carsija",
+  "floors": 2
+ },
+ "442934192": {
+  "name": "osm_442934192_Carsija",
+  "floors": 2
+ },
+ "442934197": {
+  "name": "osm_442934197_Carsija",
+  "floors": 2
+ },
+ "442934199": {
+  "name": "osm_442934199_Carsija",
+  "floors": 1
+ },
+ "442934203": {
+  "name": "osm_442934203_Carsija",
+  "floors": 1
+ },
+ "442934205": {
+  "name": "osm_442934205_Carsija",
+  "floors": 2
+ },
+ "442934207": {
+  "name": "osm_442934207_Carsija",
+  "floors": 2
+ },
+ "442934209": {
+  "name": "osm_442934209_Carsija",
+  "floors": 2
+ },
+ "442934525": {
+  "name": "osm_442934525_Carsija",
+  "floors": 2
+ },
+ "442934527": {
+  "name": "osm_442934527_Carsija",
+  "floors": 2
+ },
+ "442934528": {
+  "name": "osm_442934528_Carsija",
+  "floors": 2
+ },
+ "442934529": {
+  "name": "osm_442934529_Carsija",
+  "floors": 1
+ },
+ "442934531": {
+  "name": "osm_442934531_Carsija",
+  "floors": 2
+ },
+ "442934532": {
+  "name": "osm_442934532_Carsija",
+  "floors": 2
+ },
+ "442934534": {
+  "name": "osm_442934534_Carsija",
+  "floors": 2
+ },
+ "442935164": {
+  "name": "osm_442935164_Centar",
+  "floors": 2
+ },
+ "442935165": {
+  "name": "osm_442935165_Centar",
+  "floors": 1
+ },
+ "442935166": {
+  "name": "osm_442935166_Centar",
+  "floors": 1
+ },
+ "442935168": {
+  "name": "osm_442935168_Centar",
+  "floors": 2
+ },
+ "442935169": {
+  "name": "osm_442935169_Centar",
+  "floors": 2
+ },
+ "442935170": {
+  "name": "osm_442935170_Centar",
+  "floors": 1
+ },
+ "442935172": {
+  "name": "osm_442935172_Centar",
+  "floors": 2
+ },
+ "442935173": {
+  "name": "osm_442935173_Centar",
+  "floors": 2
+ },
+ "442935175": {
+  "name": "osm_442935175_Centar",
+  "floors": 1
+ },
+ "442935176": {
+  "name": "osm_442935176_Carsija",
+  "floors": 1
+ },
+ "442935177": {
+  "name": "osm_442935177_Centar",
+  "floors": 2
+ },
+ "442935179": {
+  "name": "osm_442935179_Carsija",
+  "floors": 1
+ },
+ "442935181": {
+  "name": "osm_442935181_Centar",
+  "floors": 2
+ },
+ "442935182": {
+  "name": "osm_442935182_Centar",
+  "floors": 2
+ },
+ "442935184": {
+  "name": "osm_442935184_Centar",
+  "floors": 1
+ },
+ "442935185": {
+  "name": "osm_442935185_Carsija",
+  "floors": 1
+ },
+ "442935186": {
+  "name": "osm_442935186_Centar",
+  "floors": 2
+ },
+ "442935188": {
+  "name": "osm_442935188_Centar",
+  "floors": 2
+ },
+ "442935189": {
+  "name": "osm_442935189_Centar",
+  "floors": 2
+ },
+ "442935190": {
+  "name": "osm_442935190_Centar",
+  "floors": 2
+ },
+ "442935191": {
+  "name": "osm_442935191_Centar",
+  "floors": 1
+ },
+ "442935194": {
+  "name": "osm_442935194_Centar",
+  "floors": 1
+ },
+ "442935195": {
+  "name": "osm_442935195_Centar",
+  "floors": 2
+ },
+ "442935196": {
+  "name": "osm_442935196_Centar",
+  "floors": 2
+ },
+ "442935198": {
+  "name": "osm_442935198_Centar",
+  "floors": 2
+ },
+ "442935199": {
+  "name": "osm_442935199_Centar",
+  "floors": 2
+ },
+ "445837416": {
+  "name": "osm_445837416_Centar",
+  "floors": 2
+ },
+ "445837417": {
+  "name": "osm_445837417_Carsija",
+  "floors": 2
+ },
+ "445837418": {
+  "name": "osm_445837418_Carsija",
+  "floors": 2
+ },
+ "445837419": {
+  "name": "osm_445837419_Centar",
+  "floors": 2
+ },
+ "445837420": {
+  "name": "osm_445837420_Centar",
+  "floors": 2
+ },
+ "445837421": {
+  "name": "osm_445837421_Centar",
+  "floors": 2
+ },
+ "445837423": {
+  "name": "osm_445837423_Carsija",
+  "floors": 1
+ },
+ "445837424": {
+  "name": "osm_445837424_Carsija",
+  "floors": 1
+ },
+ "445837425": {
+  "name": "osm_445837425_Centar",
+  "floors": 2
+ },
+ "445837426": {
+  "name": "osm_445837426_Carsija",
+  "floors": 1
+ },
+ "445837427": {
+  "name": "osm_445837427_Centar",
+  "floors": 2
+ },
+ "445837428": {
+  "name": "osm_445837428_Centar",
+  "floors": 1
+ },
+ "445837429": {
+  "name": "osm_445837429_Centar",
+  "floors": 2
+ },
+ "445837430": {
+  "name": "osm_445837430_Centar",
+  "floors": 2
+ },
+ "445837431": {
+  "name": "osm_445837431_Carsija",
+  "floors": 2
+ },
+ "445837432": {
+  "name": "osm_445837432_Carsija",
+  "floors": 2
+ },
+ "445837433": {
+  "name": "osm_445837433_Centar",
+  "floors": 2
+ },
+ "445837434": {
+  "name": "osm_445837434_Carsija",
+  "floors": 2
+ },
+ "445837435": {
+  "name": "osm_445837435_Carsija",
+  "floors": 2
+ },
+ "445837437": {
+  "name": "osm_445837437_Centar",
+  "floors": 1
+ },
+ "445837438": {
+  "name": "osm_445837438_Carsija",
+  "floors": 2
+ },
+ "445837439": {
+  "name": "osm_445837439_Centar",
+  "floors": 2
+ },
+ "445837440": {
+  "name": "osm_445837440_Centar",
+  "floors": 1
+ },
+ "445837441": {
+  "name": "osm_445837441_Centar",
+  "floors": 2
+ },
+ "445837442": {
+  "name": "osm_445837442_Centar",
+  "floors": 2
+ },
+ "445837443": {
+  "name": "osm_445837443_Carsija",
+  "floors": 2
+ },
+ "445837444": {
+  "name": "osm_445837444_Centar",
+  "floors": 2
+ },
+ "445837445": {
+  "name": "osm_445837445_Centar",
+  "floors": 2
+ },
+ "445837446": {
+  "name": "osm_445837446_Centar",
+  "floors": 2
+ },
+ "445837447": {
+  "name": "osm_445837447_Centar",
+  "floors": 2
+ },
+ "445837448": {
+  "name": "osm_445837448_Carsija",
+  "floors": 2
+ },
+ "445837449": {
+  "name": "osm_445837449_Centar",
+  "floors": 1
+ },
+ "445837450": {
+  "name": "osm_445837450_Centar",
+  "floors": 1
+ },
+ "445837451": {
+  "name": "osm_445837451_Centar",
+  "floors": 2
+ },
+ "445837452": {
+  "name": "osm_445837452_Centar",
+  "floors": 2
+ },
+ "445837453": {
+  "name": "osm_445837453_Centar",
+  "floors": 2
+ },
+ "445837454": {
+  "name": "osm_445837454_Carsija",
+  "floors": 2
+ },
+ "445837455": {
+  "name": "osm_445837455_Carsija",
+  "floors": 2
+ },
+ "445837456": {
+  "name": "osm_445837456_Centar",
+  "floors": 2
+ },
+ "445837457": {
+  "name": "osm_445837457_Centar",
+  "floors": 2
+ },
+ "445837458": {
+  "name": "osm_445837458_Centar",
+  "floors": 2
+ },
+ "445837620": {
+  "name": "osm_445837620_Carsija",
+  "floors": 2
+ },
+ "445837622": {
+  "name": "osm_445837622_Carsija",
+  "floors": 2
+ },
+ "445837625": {
+  "name": "osm_445837625_Carsija",
+  "floors": 2
+ },
+ "445837627": {
+  "name": "osm_445837627_Carsija",
+  "floors": 2
+ },
+ "445837629": {
+  "name": "osm_445837629_Carsija",
+  "floors": 2
+ },
+ "445837631": {
+  "name": "osm_445837631_Carsija",
+  "floors": 2
+ },
+ "445837633": {
+  "name": "osm_445837633_Carsija",
+  "floors": 1
+ },
+ "445837635": {
+  "name": "osm_445837635_Carsija",
+  "floors": 2
+ },
+ "445837638": {
+  "name": "osm_445837638_Carsija",
+  "floors": 1
+ },
+ "445837640": {
+  "name": "osm_445837640_Carsija",
+  "floors": 1
+ },
+ "445837642": {
+  "name": "osm_445837642_Carsija",
+  "floors": 1
+ },
+ "445837644": {
+  "name": "osm_445837644_Carsija",
+  "floors": 1
+ },
+ "445837646": {
+  "name": "osm_445837646_Carsija",
+  "floors": 1
+ },
+ "445837648": {
+  "name": "osm_445837648_Carsija",
+  "floors": 1
+ },
+ "445837649": {
+  "name": "osm_445837649_Carsija",
+  "floors": 2
+ },
+ "445838093": {
+  "name": "osm_445838093_Centar",
+  "floors": 2
+ },
+ "474869852": {
+  "name": "osm_474869852_Carsija",
+  "floors": 2
+ },
+ "474869853": {
+  "name": "osm_474869853_Carsija",
+  "floors": 2
+ },
+ "474871408": {
+  "name": "osm_474871408_Carsija",
+  "floors": 2
+ },
+ "474872635": {
+  "name": "osm_474872635_Carsija",
+  "floors": 2
+ },
+ "1137300479": {
+  "name": "osm_1137300479_Carsija",
+  "floors": 2
+ },
+ "1137300480": {
+  "name": "osm_1137300480_Carsija",
+  "floors": 2
+ },
+ "1137300482": {
+  "name": "osm_1137300482_Carsija",
+  "floors": 2
+ },
+ "1137300484": {
+  "name": "osm_1137300484_Carsija",
+  "floors": 2
+ },
+ "1224736199": {
+  "name": "osm_1224736199_Carsija",
+  "floors": 2
+ },
+ "1559868981": {
+  "name": "osm_1559868981_Carsija",
+  "floors": 2
+ },
+ "1559868982": {
+  "name": "osm_1559868982_Carsija",
+  "floors": 2
+ },
+ "1559868983": {
+  "name": "osm_1559868983_Carsija",
+  "floors": 2
+ },
+ "1559868984": {
+  "name": "osm_1559868984_Carsija",
+  "floors": 2
+ },
+ "1559868986": {
+  "name": "osm_1559868986_Carsija",
+  "floors": 1
+ },
+ "1559868988": {
+  "name": "osm_1559868988_Carsija",
+  "floors": 2
+ },
+ "1559868989": {
+  "name": "osm_1559868989_Carsija",
+  "floors": 2
+ },
+ "1559868992": {
+  "name": "osm_1559868992_Carsija",
+  "floors": 2
+ },
+ "1559868994": {
+  "name": "osm_1559868994_Carsija",
+  "floors": 2
+ },
+ "1559868995": {
+  "name": "osm_1559868995_Carsija",
+  "floors": 2
+ },
+ "1559868997": {
+  "name": "osm_1559868997_Centar",
+  "floors": 2
+ },
+ "1559868998": {
+  "name": "osm_1559868998_Centar",
+  "floors": 2
+ },
+ "1559868999": {
+  "name": "osm_1559868999_Centar",
+  "floors": 2
+ },
+ "1559869012": {
+  "name": "osm_1559869012_Carsija",
+  "floors": 2
+ },
+ "1559869021": {
+  "name": "osm_1559869021_Centar",
+  "floors": 2
+ },
+ "1559869030": {
+  "name": "osm_1559869030_Carsija",
+  "floors": 2
+ },
+ "1559869032": {
+  "name": "osm_1559869032_Carsija",
+  "floors": 1
+ },
+ "1559869034": {
+  "name": "osm_1559869034_Carsija",
+  "floors": 1
+ },
+ "1559869035": {
+  "name": "osm_1559869035_Carsija",
+  "floors": 1
+ },
+ "442933127": {
+  "name": "osm_442933127_Carsija",
+  "floors": 2
+ },
+ "442934526": {
+  "name": "osm_442934526_Carsija",
+  "floors": 1
+ },
+ "442934530": {
+  "name": "osm_442934530_Carsija",
+  "floors": 2
+ },
+ "474871447": {
+  "name": "osm_474871447_Carsija",
+  "floors": 2
+ },
+ "1559869026": {
+  "name": "osm_1559869026_Carsija",
+  "floors": 2
+ },
+ "1559869031": {
+  "name": "osm_1559869031_Carsija",
+  "floors": 2
+ },
+ "474869839": {
+  "name": "osm_474869839_Carsija",
+  "floors": 2
+ },
+ "474869842": {
+  "name": "osm_474869842_Carsija",
+  "floors": 2
+ },
+ "474869844": {
+  "name": "osm_474869844_Carsija",
+  "floors": 2
+ },
+ "474869845": {
+  "name": "osm_474869845_Carsija",
+  "floors": 2
+ },
+ "474869847": {
+  "name": "osm_474869847_Carsija",
+  "floors": 2
+ },
+ "474869848": {
+  "name": "osm_474869848_Carsija",
+  "floors": 2
+ },
+ "474869850": {
+  "name": "osm_474869850_Carsija",
+  "floors": 2
+ },
+ "474869855": {
+  "name": "osm_474869855_Carsija",
+  "floors": 2
+ },
+ "474869858": {
+  "name": "osm_474869858_Carsija",
+  "floors": 2
+ },
+ "474869860": {
+  "name": "osm_474869860_Carsija",
+  "floors": 2
+ },
+ "474869861": {
+  "name": "osm_474869861_Carsija",
+  "floors": 2
+ },
+ "1559868993": {
+  "name": "osm_1559868993_Carsija",
+  "floors": 2
+ },
+ "1559869006": {
+  "name": "osm_1559869006_Carsija",
+  "floors": 2
+ },
+ "1559869007": {
+  "name": "osm_1559869007_Carsija",
+  "floors": 2
+ },
+ "445837422": {
+  "name": "osm_445837422_Centar",
+  "floors": 2
+ },
+ "1559869038": {
+  "name": "osm_1559869038_Carsija",
+  "floors": 2
+ },
+ "1559869018": {
+  "name": "osm_1559869018_Centar",
+  "floors": 2
+ },
+ "474868823": {
+  "name": "osm_474868823_Carsija",
+  "floors": 2
+ },
+ "474869840": {
+  "name": "osm_474869840_Carsija",
+  "floors": 2
+ },
+ "474869841": {
+  "name": "osm_474869841_Carsija",
+  "floors": 2
+ },
+ "474869843": {
+  "name": "osm_474869843_Carsija",
+  "floors": 2
+ },
+ "474869846": {
+  "name": "osm_474869846_Carsija",
+  "floors": 2
+ },
+ "474871412": {
+  "name": "osm_474871412_Carsija",
+  "floors": 2
+ },
+ "474871415": {
+  "name": "osm_474871415_Carsija",
+  "floors": 2
+ },
+ "474871419": {
+  "name": "osm_474871419_Carsija",
+  "floors": 2
+ },
+ "1559869029": {
+  "name": "osm_1559869029_Carsija",
+  "floors": 2
+ },
+ "1559869033": {
+  "name": "osm_1559869033_Carsija",
+  "floors": 2
+ },
+ "410924981": {
+  "name": "osm_410924981_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932273": {
+  "name": "osm_442932273_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932278": {
+  "name": "osm_442932278_Centar",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932279": {
+  "name": "osm_442932279_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932280": {
+  "name": "osm_442932280_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932281": {
+  "name": "osm_442932281_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932283": {
+  "name": "osm_442932283_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932284": {
+  "name": "osm_442932284_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932285": {
+  "name": "osm_442932285_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932288": {
+  "name": "osm_442932288_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932291": {
+  "name": "osm_442932291_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932293": {
+  "name": "osm_442932293_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932294": {
+  "name": "osm_442932294_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442932296": {
+  "name": "osm_442932296_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442934173": {
+  "name": "osm_442934173_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442934182": {
+  "name": "osm_442934182_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442934211": {
+  "name": "osm_442934211_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "442934533": {
+  "name": "osm_442934533_Carsija",
+  "floors": 1,
+  "unit": 30
+ },
+ "442935193": {
+  "name": "osm_442935193_Watchshop_Service_OMEGA",
+  "floors": 1,
+  "unit": 30
+ },
+ "1224736192": {
+  "name": "osm_1224736192_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1224736193": {
+  "name": "osm_1224736193_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1224736194": {
+  "name": "osm_1224736194_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1224736197": {
+  "name": "osm_1224736197_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1137300478": {
+  "name": "osm_1137300478_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1137300483": {
+  "name": "osm_1137300483_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1559869036": {
+  "name": "osm_1559869036_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "474868819": {
+  "name": "osm_474868819_Carsija",
+  "floors": 2,
+  "unit": 30
+ },
+ "1305900440": {
+  "name": "osm_1305900440_Carsija",
+  "floors": 2,
+  "unit": 30
+ }
+}
