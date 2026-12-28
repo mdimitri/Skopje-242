@@ -1,0 +1,70 @@
+"""Ultra paving: walking heights, treads, dry ponds and the footpaths taken up (src/paving.py)."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+import zlib
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import paving  # noqa: E402
+
+SQUARE = [[10, 10], [30, 10], [30, 30], [10, 30]]
+FLIGHT = [[30, 10], [40, 10], [40, 30], [30, 30]]
+
+
+def world():
+    cells = np.zeros((600, 600), "B")
+    cells[40:44, :] = 20                                    # a footpath through the square, 20 cm high
+    surf = np.zeros(100, "B")
+    surf[33], surf[34] = 1, 3                               # a pond and a carriageway cell at x 12..20, z 12..16
+    w = SimpleNamespace(road_surface_tiles={(0, 0): zlib.compress(cells.tobytes())}, hx=0., hy=0., cell=4., ncx=10, ncy=10, chunk=60,
+                        surf=surf.tobytes(), hgt=(surf * 0 + 5).tobytes())
+    w.th_v = lambda x, y: -.1 * np.maximum(np.asarray(x) - 30, 0)       # falls one in ten east of the square
+    w.quay_cut_v = lambda x, y: np.zeros(len(x))
+    paving.lay(w, [{"pave": [[SQUARE]]}, {"stairs": {"rise": .15, "rings": [[FLIGHT]]}}])
+    return w
+
+
+class Paving(unittest.TestCase):
+    def test_heights(self):
+        w = world()
+        cells = np.frombuffer(zlib.decompress(w.road_surface_tiles[0, 0]), "B").reshape(600, 600)
+        self.assertTrue((cells[20:60, 20:60] == paving.LIFT).all())
+        self.assertEqual(cells[41, 5], 20)                  # the footpath goes on outside
+        x = np.arange(60, 80)
+        tops = cells[30, x] / 100 + w.th_v((x + .5) / 2, 0)
+        self.assertFalse((cells[20:60, 60:80] == 6).any())  # asphalt
+        self.assertTrue((cells[20:60, 60:80] > 0).all())
+        self.assertLessEqual(len(np.unique(np.round(tops / .15 - .05))), 8)
+        self.assertTrue((np.diff(tops) < .021).all())       # it only steps down
+
+    def test_dry(self):
+        w = world()
+        self.assertEqual((w.surf[33], w.surf[34], w.hgt[33] & 4), (0, 0, 0))
+        self.assertEqual(w.hgt[0] & 4, 4)
+
+    def test_clear(self):
+        w = world()
+        y = .205
+        path = [((x, y, 20), (x, y, 22), (x + 4, y, 20)) for x in (0, 8, 20)]
+        lamp = [((20, 0, 20), (20, 4, 20), (20.2, 0, 20))]
+        pos = np.array(path + lamp, np.float32).reshape(-1, 3)
+        uv = np.zeros((len(pos), 2), np.float32)
+        col = np.full((len(pos), 4), 255, np.uint8)
+        col[:9, :3] = 161, 155, 141
+        (p, u, c), _ = paving.clear(w, (0, 0), (pos, uv, col))
+        self.assertEqual(len(p), len(u))
+        self.assertEqual(len(p), len(c))
+        flat = p.reshape(-1, 3, 3)
+        flat = flat[np.ptp(flat[:, :, 1], axis=1) < .01]
+        self.assertTrue((flat[:, :, 0] <= 10.001).all())    # nothing of the path is left in the square, the part outside is
+        self.assertTrue((flat[:, :, 0] > 8.5).any())
+        self.assertTrue((p[:, 1] == 4).any())
+        normal = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])[:, 1]
+        self.assertTrue((normal > 0).all())
+
+
+if __name__ == "__main__":
+    unittest.main()

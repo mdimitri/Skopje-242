@@ -5652,8 +5652,16 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
   float aged = 0.0, lost = 0.0;
   float upkeep = 0.0;
+  float laid = step(49.5, fragTexCoord.y) * step(fragTexCoord.x, -0.5);       // the stone of the squares (paving.py), alpha = its bearing
+  vec2 slabPos = wpos;
+  if (laid > 0.5) {
+    float turn = fragColor.a * 3.14159265;
+    slabPos = vec2(dot(wpos, vec2(cos(turn), sin(turn))), dot(wpos, vec2(-sin(turn), cos(turn))));
+    slabPos.x += 0.475 * mod(floor(slabPos.y / 0.62), 2.0);                   // broken joints
+    base.a = colDiffuse.a;
+  }
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
-  if (coping || fragTexCoord.y > 49.5) {                            // paving (pathwear.py): wear, 50 + metres to the edge
+  if (coping || (fragTexCoord.y > 49.5 && laid < 0.5)) {                            // paving (pathwear.py): wear, 50 + metres to the edge
     aged = coping ? smoothstep(0.35, 0.70, _pnVal(wpos * 0.09)) : fragTexCoord.x;
     if (!coping) {
       float centre = 1.0 - smoothstep(120.0, 850.0, length(wpos - vec2(286.65, 152.30)));
@@ -5680,7 +5688,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   vec3 nrm = normalize(cross(dFdx(wp), dFdy(wp)));
   float lum = dot(c, vec3(0.333));
   float grey = 1.0 - clamp((max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) * 9.0, 0.0, 1.0);
-  float road = grey * (1.0 - smoothstep(0.38, 0.52, lum)) * step(0.92, abs(nrm.y));
+  float road = grey * (1.0 - smoothstep(0.38, 0.52, lum)) * step(0.92, abs(nrm.y)) * (1.0 - laid);
   float crack = texture(texture2, wpos / 7.0).r * smoothstep(0.45, 0.75, texture(texture1, wpos / 29.0).b + 0.25);
   vec4 st = street();
   float inside = st.x, px = fwidth(wpos.x) + fwidth(wpos.y);
@@ -5702,13 +5710,14 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float sw = smoothstep(0.53, 0.60, lum) * (1.0 - smoothstep(0.78, 0.83, lum))
              * (1.0 - smoothstep(0.06, 0.14, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))))
              * flatSurface * (1.0 - road);                        // warm pale concrete: sidewalks, islands and ramps
+  sw = max(sw, laid * flatSurface);
   float grass = smoothstep(0.05, 0.105, base.g - max(base.r, base.b)) * flatSurface;
   if (grass > 0.01) c = mix(c, vec3(c.r * 0.76 + 0.02, c.g * 0.74, c.b * 0.64), grass);
   vec4 grain = texture(texture1, wpos / 2.3);
   float detailStrength = generatedSurfaces == 0 ? 1.0 : 0.65;
   c *= 1.0 + detailStrength * ((0.24 * road + 0.34 * grass) * (grain.r - 0.5) - 0.14 * grass * grain.a);
   if (sw > 0.0) {
-    vec2 sp = wpos / vec2(0.95, 0.62) + vec2(0.0, 0.0);
+    vec2 sp = slabPos / vec2(0.95, 0.62);
     vec2 cell = floor(sp);
     float tone = h21(cell + 3.7);
     vec2 f = abs(fract(sp) - 0.5);
@@ -5724,11 +5733,11 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float fleck = _pnVal(wpos * 23.)*.45 + _pnVal(wpos * 6.)*.55;
     float drift = _pnVal(wpos * .84 + 2.8)*.55 + _pnVal(wpos * 2.2)*.25 + fleck*.2;
     float lip = 1. - smoothstep(0., .38 + drift*.7, fragTexCoord.y - 50.);
-    vec2 jointDist = (.5 - abs(fract(wpos / vec2(.95,.62)) - .5)) * vec2(.95,.62);
+    vec2 jointDist = (.5 - abs(fract(slabPos / vec2(.95,.62)) - .5)) * vec2(.95,.62);
     float joint = 1. - smoothstep(0., .028 + .08*drift, min(jointDist.x, jointDist.y));
     float amount = clamp(.05 + .46*lip + .36*joint + .18*aged + 1.65*(drift-.48) + .5*(fleck-.5), 0., .92);
     vec3 dust = mix(vec3(.39,.30,.21), vec3(.75,.655,.495), fleck);
-    c = mix(c, dust, amount * sw * (1.-lost) * mix(1.08, .84, upkeep) * (1.-wetInfo.x*.55));
+    c = mix(c, dust, amount * sw * (1.-lost) * (1.-.7*laid) * mix(1.08, .84, upkeep) * (1.-wetInfo.x*.55));
   }
   // The slanted face of a kerb: cast concrete with a joint every metre, grimy at its foot.
   float kerb = step(0.2, abs(nrm.y)) * (1.0 - flatSurface) * step(0.30, lum) * step(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.12) * step(inside, 0.4);

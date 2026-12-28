@@ -250,8 +250,7 @@ def floor_fountain():
             m.turned(*p, [(.3, g-.2), (.3, g+.14), (.2, g+.2)], GRANITE_D, n=12, cap_bot=False)
             m.ball((p[0], g+.46, p[1]), (0, 1, 0), .3, .3, .3, GRANITE, st=8, sl=12)
             m.solid(*p, .32, g-.2, g+.8)
-    m.write("osm_square_floor_fountain", [at(-11, -6.5), at(11, -6.5), at(11, 6.5), at(-11, 6.5)], "Подна фонтана",
-            deck=[[round(v, 2) for v in (*p, y(p)+.05, 3.)] for p in (at(u, 0) for u in range(-8, 9, 2))])
+    m.write("osm_square_floor_fountain", [at(-11, -6.5), at(11, -6.5), at(11, 6.5), at(-11, 6.5)], "Подна фонтана")          # (walked on as paving: centar_ground.py)
 
 
 # ---------------------------------------------------------------------------------------------- statues of the square

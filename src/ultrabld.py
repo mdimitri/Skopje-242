@@ -159,8 +159,12 @@ def _bake_file(path, out_bin):
         for count, finish in finishes:
             uv[offset:offset+count, 1] -= finish
             offset += count
+        if "pave" in asset:                               # laid stone (src/paving.py): no paint, the slabs' bearing in the alpha
+            uv[:] = -1., 55.
+            col[:, :3] = np.clip(rgb * 255, 0, 255)
+            col[:, 3] = np.rint(lights * (255 / 180))
         item = {"id": asset["osm"], "ring": ring.tolist(), "h": float(pos[:, 1].max()),
-                "mats": {MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
+                "mats": {MAT_SOLID if "pave" in asset else MAT_GLAZ: (0, len(idx))}, "lo": pos.min(0).tolist(), "hi": pos.max(0).tolist()}
         if asset.get("noStairs"):
             item["noStairs"], item["solids"] = True, asset.get("solids") or []      # solids: heights above the building's base
         if asset.get("flags"):
@@ -364,7 +368,10 @@ class _Virtual:
     def _binary(self, item):
         _k, path, o, n, offset = item
         mm = self._map(path)
-        pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.asarray(offset, np.float32)
+        dx, base, dz = offset
+        pos = np.frombuffer(mm[o:o + n * 12], np.float32).reshape(n, 3) + np.array((dx, base or 0, dz), np.float32)
+        if base is None:                                    # paving: heights over the terrain of this very world
+            pos[:, 1] += self.w.th_v(pos[:, 0], pos[:, 2])
         uv = np.frombuffer(mm[o + n * 12:o + n * 20], np.float32).reshape(n, 2)
         col = np.frombuffer(mm[o + n * 20:o + n * 24], np.uint8).reshape(n, 4)
         return pos, uv, col
@@ -531,15 +538,24 @@ def _replace_posts(world, meta):
 
 
 def bridge_decks(folder=DIR):
-    """Walkable decks [{"ring", "deck": [[x, z, height, half width], ...]}] of the installed Ultra bridges and of
-    the floor fountain (dry paving where the map has a pond). The traffic workers need them too, so they are read
-    from the manifests and not from the applied records."""
+    """Walkable decks [{"ring", "deck": [[x, z, height, half width], ...]}] of the installed Ultra bridges.
+    The traffic workers need them too, so they are read from the manifests and not from the applied records."""
     out = []
     for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
             asset, = json.load(f)
         if asset.get("deck"):
             out.append({"ring": asset["hide"][0]["ring"] if asset.get("hide") else (), "deck": asset["deck"]})
+        out += [{"ring": (), "deck": deck} for deck in asset.get("decks", ())]       # of a moored ship
+    return out
+
+
+def paved(folder=DIR):
+    """Manifests of the squares laid with Ultra paving (src/paving.py): the traffic workers need their heights too."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "osm_square_ground_*", "manifest.json"))) if enabled() else ():
+        with open(path, encoding="utf-8") as f:
+            out += json.load(f)
     return out
 
 
@@ -609,7 +625,8 @@ def _apply_records(world, records, sources, on_points=None):
         spans_ = {}
         for mat, (o, n) in mats.items():
             mat = int(mat)
-            extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, base, dz)))
+            conform = is_free and meta["elevationMode"] == "conform"
+            extra.setdefault((key, mat), []).append(("bin", bin_, o, n, (dx, None if conform else base, dz)))
             spans_[mat] = n
         want_skirt = (i is not None and not is_market) or (is_free and meta.get("skirt"))
         if want_skirt and bottom < base - 0.05:

@@ -391,6 +391,8 @@ class World:
         import firestairs
         import ultrabld
         self.ultra_decks = ultrabld.bridge_decks()
+        import paving
+        paving.lay(self, ultrabld.paved())
         roofs = getattr(self, "ultra_roofs", {})
         firestairs.fit(self, roofs)
         self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),

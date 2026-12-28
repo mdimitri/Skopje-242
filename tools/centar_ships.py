@@ -23,6 +23,7 @@ class Ship(Part):
         super().__init__(x, z)
         self.water = min(river.W.ground_y(x+d*math.sin(yaw), z-d*math.cos(yaw)) for d in range(8, 20, 3))
         self.fwd, self.side, self.yaw = (-math.cos(yaw), -math.sin(yaw)), (-math.sin(yaw), math.cos(yaw)), yaw
+        self.decks = []
         self.aft, self.fore, self.beam, self.blunt, self.bilge = aft, fore, beam/2, blunt, bilge
 
     def P(self, f, h, s=0.):
@@ -177,7 +178,33 @@ class Ship(Part):
                 x, y, z = self.P(f, 0, s)
                 self.turned(x, z, [(.55, y-3.), (.55, y+1.)], col, n=12)
 
-    def gangway(self, f, h, s, reach, wide, col, rail):
+    def fence(self, a, b, lo, hi):
+        """Colliders of a rail between two points (f, h, s)."""
+        n = max(1, math.ceil(math.dist(a, b)/.45))
+        for i in range(n+1):
+            x, y, z = self.P(*(np.array(a)+np.subtract(b, a)*i/n))
+            self.solid(x, z, .16, y+lo, y+hi)
+
+    def open_deck(self, h, lo, hi, f0, f1, gate, things=()):
+        """People may walk between f0 and f1 at height h; the rail has a gate (f, width) for the gangway. things: (f, s, radius, height)."""
+        F = list(np.arange(f0, f1, 1.))+[f1]
+        half = [max(.5, self.half(f, h, lo, hi)-.2) for f in F]
+        self.decks.append([(*self.P(f, h), w) for f, w in zip(F, half)])
+        for k in (1, -1):
+            for f, w, g, v in zip(F, half, F[1:], half[1:]):
+                for i in range(3):
+                    u = (i+.5)/3
+                    a = f+(g-f)*u
+                    if k < 0 or abs(a-gate[0]) > gate[1]/2+.1:
+                        x, y, z = self.P(a, h, k*(w+(v-w)*u))
+                        self.solid(x, z, .2, y-.2, y+1.)
+        for f, w in (F[0], half[0]), (F[-1], half[-1]):
+            self.fence((f, h, -w), (f, h, w), -.2, 1.)
+        for f, s, r, top in things:
+            x, y, z = self.P(f, h, s)
+            self.solid(x, z, r, y-.2, y+top)
+
+    def gangway(self, f, h, s, reach, wide, col, rail, walk=False):
         """From the ship's side at f, h to the quay; ends at the first ground as high as `reach` allows. -> (length, end height)."""
         end, eh = None, None
         for k in np.arange(self.beam+2, self.beam+34, .5):
@@ -202,11 +229,15 @@ class Ship(Part):
                 for i in range(5):                               # wrought scrolls
                     u = (i+.5)/5
                     self.bar((e, p+(q-p)*u+.15, a+(b-a)*u), (e, p+(q-p)*u+1.1, a+(b-a)*u), .018, rail, n=3)
+        if walk:                                                 # its slope is a deck, its rails stop people
+            self.decks.append([(*self.P(f, p, a), wide/2-.1) for a, p in rows])
+            for k in (1, -1):
+                self.fence((f+k*wide/2, h, s), (f+k*wide/2, eh, end), -.2, 1.1)
         for i, (a, p) in enumerate(rows):
             x, _, z = self.P(f, 0, a)
             g = river.W.ground_y(x, z)
             if self.water+p-g < 2.1:                             # too low to walk under
-                self.solid(x, z, wide/2, g-.5, self.water+p+1.1)
+                self.solid(x, z, wide/2, g-.5, self.water+p+(-.4 if walk else 1.1))
             elif i % 4 == 3:
                 for k in (1, -1):
                     self.bar((f+k*wide*.4, p-.2, a), (f+k*wide*.4, -3., a), .12, IRON, n=8)
@@ -220,17 +251,20 @@ class Ship(Part):
         self.turned(x, z, [(size*.6, y-size*1.6), (size, y), (size*.3, y+size)], LIT, n=6, mat=2, light=self.light, smooth=False)
         self.turned(x, z, [(size*1.3, y), (.02, y+size*1.4)], IRON, n=6, mat=1, smooth=False)
 
-    def colliders(self, top, low=-3.):
+    def colliders(self, top, low=-3., deck=None):
+        """The hull as posts up to `top`; under an open deck (f0, f1, height) they end below the boards."""
         for f in np.arange(self.aft+1.6, self.fore-1., 1.9):
             w = max(self.half(f, 3., 0, 7), .6)
             r = min(w, 2.4)
             for s in {round(v, 1) for v in ((0.,) if w <= r else (-(w-r), 0., w-r))}:
                 x, y, z = self.P(f, 0, s)
-                self.solid(x, z, r, y+low, y+top)
+                self.solid(x, z, r, y+low, y+(deck[2]-.35 if deck and deck[0]-.3 < f < deck[1]+.3 else top))
 
-    def finish(self, name, address, way=None):
+    def finish(self, name, address, way=None, **extra):
         end = [self.P(f, 0, s) for f, s in ((self.aft-1, -self.beam-1), (self.fore+9, -self.beam-1), (self.fore+9, self.beam+1), (self.aft-1, self.beam+1))]
-        self.write(name, [(p[0], p[2]) for p in end], address, **({"afloat": building_ring(way)} if way else {}))
+        self.write(name, [(p[0], p[2]) for p in end], address,
+                   decks=[[[round(float(v), 2) for v in (x, z, y, w)] for x, y, z, w in d] for d in self.decks],
+                   **extra, **({"afloat": building_ring(way)} if way else {}))
 
 
 def royal():
@@ -282,6 +316,8 @@ def royal():
             m.lantern(f, 9.1, 0, .12)
     for f in np.arange(-11., 9., 2.6):                           # tables set along the rails
         for s in (-2.6, 0, 2.6):
+            if s > 0 and abs(f+6.5) < 1.6:                       # the way in from the gangway
+                continue
             x, y, z = m.P(f, 7.2, s)
             m.turned(x, z, [(.25, y+.02), (.05, y+.06), (.05, y+.72), (.48, y+.72), (.48, y+.77)], (236, 230, 220), n=10)
             for d in (-.8, .8):
@@ -309,7 +345,7 @@ def royal():
     for s in (-1, 1):
         m.bar((15.05, 9.4, 0), (14.7, 9.95, s*.5), .13, GOLD, r1=.02, n=6, mat=1)
     # upper gangway with lamp arches, lower service door with its barrel hood
-    rows = m.gangway(-6.5, 7.3, 4.4, 2.6, 2.2, (70, 60, 54), IRON)
+    rows = m.gangway(-6.5, 7.3, 4.4, 4.1, 2.2, (70, 60, 54), IRON, walk=True)
     for a, p in rows[1::3]:
         arch = [(-6.5+1.1*math.cos(t), p+2.5+.7*math.sin(t), a) for t in np.linspace(0, math.pi, 9)]
         for k in (1, -1):
@@ -328,8 +364,12 @@ def royal():
                     (up*math.cos((a+b)/2), up*math.sin((a+b)/2), 0), IRON)
     for s in (5.9, 8.1):
         m.bar((s, 1.3, w+1.9), (s, 3.2, w+1.9), .05, IRON)
-    m.colliders(9.)
-    m.finish("osm_square_galleon_royal", "Брод-ресторан Ројал Македонија, Вардар")
+    deck = -12.3, 9.2, 7.2
+    m.open_deck(7.2, lo, hi, *deck[:2], (-6.5, 2.2), [(f, s, .45, .8) for f in np.arange(-11., 9., 2.6) for s in (-2.6, 0, 2.6) if s <= 0 or abs(f+6.5) > 1.6]
+                + [(f, 0, .3, 5.) for f in (-8.5, .5, 8.3)])
+    m.colliders(9., deck=deck)
+    m.finish("osm_square_galleon_royal", "Брод-ресторан Ројал Македонија, Вардар",
+             dropPosts=[[335., 31.6, 1.2]])                     # a bench of the map in the way of the gangway
 
 
 def senigallia():
@@ -432,7 +472,7 @@ def senigallia():
     for h, col in (0, (122, 24, 38)), (-.04, (96, 20, 30)):
         m.plate([(-8.8, 8.15+h, w-.3), (-5.2, 8.15+h, w-.3), (-5.2, 7.65+h, w+1.7), (-8.8, 7.65+h, w+1.7)], (0, 1 if h == 0 else -1, 0), col)
     m.plate([(-8.8, 7.65, w+1.7), (-5.2, 7.65, w+1.7), (-5.2, 7.35, w+1.7), (-8.8, 7.35, w+1.7)], (0, 0, 1), (122, 24, 38))
-    m.gangway(-7., 5.35, w+1.1, 3., 2.8, (74, 62, 56), (214, 216, 218))
+    m.gangway(-7., 5.35, w+1.1, 3., 2.8, (74, 62, 56), (214, 216, 218), walk=True)
     m.colliders(10.)
     m.finish("osm_square_galleon_senigallia", "Брод-хотел Сенигалија, Вардар", 1213928129)
 
@@ -480,8 +520,10 @@ def third():
         m.mast(f, 7.4 if f > -5 else 12.4, h, y, (40, 40, 44), r=.2)
     for a, b in ((1.2, 20.), (22.3, 8.1)), ((1.2, 20.), (-6., 17.2)), ((8.2, 16.), (1.2, 16.)), ((-6., 17.2), (-14.2, 13.)):
         m.rope((*a, 0), (*b, 0))
-    m.gangway(-1.5, 7.45, m.half(-1.5, 7.4, lo, hi)-.1, 2.9, 2., (96, 92, 88), IRON)
-    m.colliders(12.)
+    m.gangway(-2.6, 7.45, m.half(-2.6, 7.4, lo, hi)-.1, 2.9, 2., (96, 92, 88), IRON, walk=True)
+    deck = -3.9, 12.4, 7.4
+    m.open_deck(7.4, lo, hi, *deck[:2], (-2.6, 2.), [(8.2, 0, .3, 5.), (1.2, 0, .3, 5.)]+[(.6-i*.5, 2.8, .5, .2+i*.53) for i in range(5)])
+    m.colliders(12., deck=deck)
     m.finish("osm_square_galleon_srekja", "Брод кај Министерството за надворешни работи, Вардар", 1213928128)
 
 

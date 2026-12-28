@@ -1,7 +1,6 @@
 """The Vardar bridges, quay edges and square furniture of Centar, built on the game's own ground.
 
-The baked world already has the paving, roads, river steps and collision ground here. These models only add what stands on
-top of it, and a bridge that replaces a built-in one says so in its manifest (src/ultrabld.py): `hide` removes the old
+They stand on the baked world and on the paving of centar_ground.py, which has to be built first, and a bridge that replaces a built-in one says so in its manifest (src/ultrabld.py): `hide` removes the old
 structure, `deck` is the surface people walk on and `solids` are the parapets, piers, lamps and statues they bump into.
 
     python tools/centar_river.py [name ...] [--world data/cache/world]
@@ -22,7 +21,7 @@ GRANITE, GRANITE_D = (150, 148, 144), (118, 116, 113)
 ASHLAR = ((206, 190, 160), (196, 179, 148), (186, 168, 138), (212, 198, 170), (176, 160, 134), (199, 186, 162))
 COPING, VOUSSOIR = (222, 212, 192), ((214, 200, 172), (194, 178, 150))
 PATINA, BROWN = (72, 104, 90), (92, 62, 42)
-IRON, GOLD, LANTERN = (30, 34, 34), (190, 150, 62), (255, 234, 184)
+IRON, GOLD, LANTERN, STEEL = (30, 34, 34), (190, 150, 62), (255, 234, 184), (150, 153, 156)
 WOOD = (126, 84, 50)
 STEP = 0.55                                                 # spacing of the parapet colliders (radius 0.3)
 W = None                                                    # the built world, set by main()
@@ -543,6 +542,9 @@ def quay_edges():
     lines = [sh.LineString(p).simplify(.5) for p in contourpy.contour_generator(xs, zs, cut).lines(-.12) if len(p) > 60]
     holes = [sh.LineString(e["pts"]).buffer((e.get("w") or 3)/2 + 1.) for e in W.edges
              if sh.box(330, -120, 730, 260).intersects(sh.LineString(e["pts"]))]
+    import centar_ground
+    centar_ground.W = W
+    holes.append(centar_ground.outlines()[2].buffer(.6))
     holes += [sh.Polygon(b["ring"]).buffer(1.) for b in W.buildings if sh.box(330, -120, 730, 260).intersects(sh.Polygon(b["ring"]))]
     clear = sh.union_all(holes)
     out = []
@@ -611,6 +613,10 @@ STREET_LAMPS = [(266.0, 209.1), (253.0, 207.1), (261.0, 241.3), (248.0, 239.2), 
                 (526.0, 190.4), (520.4, 203.3), (553.9, 202.5), (548.3, 215.4)]
 
 
+MASTS = [(306., 96.), (346., 126.), (258., 112.), (246., 172.), (322., 186.)]
+BEDS = [(x, z) for x, z in ((330+.67*u+.74*v, 26+.74*u-.67*v) for u in range(10, 100, 2) for v in range(-14, 16, 2))]    # tried in turn
+
+
 def nearest_free(x, z, r):
     for d in np.arange(0, 6, .75):
         for a in np.arange(0, math.tau, .7) if d else (0.,):
@@ -619,7 +625,7 @@ def nearest_free(x, z, r):
 
 
 def furniture(name, address, ring, spots, seed, tubs):
-    """Lamps with benches and planters between them. The paving is the game's own."""
+    """Lamps with benches and planters between them, on the paving of centar_ground.py."""
     cx, cz = np.mean(ring, 0)
     m = Part(float(cx), float(cz))
     rng = random.Random(seed)
@@ -634,16 +640,71 @@ def furniture(name, address, ring, spots, seed, tubs):
         if q and all(math.dist(q, o) > 1.8 for o in placed):
             (planter(m, *q, a, rng) if i % tubs == 0 else bench(m, *q, a-math.pi/2))
             placed.append(q)
-    print(name, len(placed), "pieces")
-    m.write(name, ring, address)
+    return m, rng, placed
+
+
+def mast(m, x, z):
+    """Tall floodlight mast of the square: a steel pole with four heads on a crossarm."""
+    y = W.ground_y(x, z)
+    m.light += 1
+    m.turned(x, z, [(.42, y-.1), (.42, y+.12), (.2, y+.2), (.16, y+1.6), (.13, y+1.7), (.08, y+13.4)], STEEL, n=12, mat=1, cap_bot=False)
+    m.ball((x, y+13.45, z), (0, 1, 0), .1, .1, .1, STEEL, st=5, sl=8, mat=1)
+    for k in range(4):
+        a = math.pi/4 + math.pi/2*k
+        c, s = math.cos(a), math.sin(a)
+        m.pipe((x, y+13.1, z), (x+c*1.05, y+13.25, z+s*1.05), .045, .04, STEEL, n=6, mat=1)
+        m.block(x+c*1.15, y+13.12, z+s*1.15, .5, .16, .62, IRON, yaw=a, mat=1)
+        m.block(x+c*1.15, y+13.08, z+s*1.15, .4, .05, .5, LANTERN, yaw=a, mat=2, light=m.light)
+    m.solid(x, z, .4, y-.3, y+13)
+    m.lamps.append([round(x, 2), round(z, 2), round(y, 2)])
+
+
+def flower_bed(m, x, z, yaw, rng, lx=5.6, lz=3.4):
+    """Bed of marigolds and begonias in a dark granite frame, as on the terrace by the Stone Bridge."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    at = lambda u, v: (x+c*u-s*v, z+s*u+c*v)
+    corners = [W.ground_y(*at(u, v)) for u in (-lx/2, lx/2) for v in (-lz/2, lz/2)]
+    y0, y = min(corners)-.1, max(corners)+.3
+    for u, v, w, d in ((0, -lz/2, lx+.3, .3), (0, lz/2, lx+.3, .3), (-lx/2, 0, .3, lz-.3), (lx/2, 0, .3, lz-.3)):
+        m.block(*(lambda p: (p[0], y0, p[1]))(at(u, v)), w, y-y0, d, (92, 90, 90), yaw=yaw)
+    m.block(x, y0, z, lx-.3, y-.08-y0, lz-.3, (74, 60, 46), yaw=yaw)
+    for i in range(int(lx/.26)-1):
+        for j in range(int(lz/.26)-1):
+            u, v = -lx/2+.32+i*.26+rng.uniform(-.07, .07), -lz/2+.32+j*.26+rng.uniform(-.07, .07)
+            rim = min(lx/2-abs(u), lz/2-abs(v))
+            tint = (226, 92, 32) if rim > .95 else (238, 186, 40) if rim > .55 else (196, 40, 52)
+            k = rng.uniform(.85, 1.1)
+            p = at(u, v)
+            h = rng.uniform(.1, .19)
+            m.turned(*p, [(.05, y-.09), (.12, y-.08+h*.6)], (70, 104, 52), n=5, smooth=False, cap_bot=False, cap_top=False)
+            m.turned(*p, [(.12, y-.08+h*.6), (.09, y-.08+h), (.0, y-.05+h)], tuple(int(min(255, q*k)) for q in tint), n=5, smooth=False, cap_bot=False, cap_top=False)
+    for i in range(int(lx/.7)+1):
+        for v in (-lz/2, 0, lz/2):
+            m.solid(*at(-lx/2+i*lx/int(lx/.7), v), .5, y0, y)
 
 
 def plaza():
-    furniture("osm_square_plaza_paving", "Плоштад Македонија", [(240, 100), (340, 100), (340, 200), (240, 200)], SQUARE_LAMPS, 1, 2)
+    import centar_ground
+    m, rng, placed = furniture("osm_square_plaza_paving", "Плоштад Македонија", [(240, 100), (340, 100), (340, 200), (240, 200)], SQUARE_LAMPS, 1, 2)
+    for x, z in MASTS:
+        if p := nearest_free(x, z, .9):
+            mast(m, *p)
+            placed.append(p)
+    yaw = math.atan2(43, 39)                                # along the river
+    beds = []
+    for x, z in BEDS:
+        if all(math.dist((x, z), b) > 11 for b in beds) and len(beds) < 7 and centar_ground.STREETS["river"].contains(centar_ground.sh.Point(x, z).buffer(3)) and all(free(x+u*math.cos(yaw)-v*math.sin(yaw), z+u*math.sin(yaw)+v*math.cos(yaw), .7, 1.4) for u in (-3, -1, 1, 3) for v in (-1.9, 0, 1.9)):
+            flower_bed(m, x, z, yaw, rng)
+            beds.append((x, z))
+            placed.append((x, z))
+    print("osm_square_plaza_paving", len(placed), "pieces")
+    m.write("osm_square_plaza_paving", [(240, 40), (400, 40), (400, 200), (240, 200)], "Плоштад Македонија")
 
 
 def promenades():
-    furniture("osm_square_promenades_ext", "Улица Македонија, Пела и Кеј", [(220, 100), (560, 100), (560, 380), (220, 380)], STREET_LAMPS, 2, 3)
+    m, _, placed = furniture("osm_square_promenades_ext", "Улица Македонија, Пела и Кеј", [(220, 100), (560, 100), (560, 380), (220, 380)], STREET_LAMPS, 2, 3)
+    print("osm_square_promenades_ext", len(placed), "pieces")
+    m.write("osm_square_promenades_ext", [(220, 100), (560, 100), (560, 380), (220, 380)], "Улица Македонија, Пела и Кеј")
 
 
 BUILD = {"stone": stone_bridge, "eye": eye_bridge, "art": art_bridge, "willows": vardar_willows, "quays": vardar_quays, "plaza": plaza, "promenades": promenades}
@@ -662,6 +723,9 @@ def main():
     sys.path.insert(0, str(ROOT / "src"))
     import world
     W = world.World(str(path))
+    import json
+    import paving
+    paving.lay(W, [a for p in sorted((ROOT / "assets/buildings").glob("osm_square_ground_*/manifest.json")) for a in json.loads(p.read_text(encoding="utf-8"))])
     for name in args or BUILD:
         BUILD[name]()
 

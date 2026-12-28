@@ -17,6 +17,7 @@ import gl3d
 import grass
 import medians
 import pathwear
+import paving
 import roadwear
 import surfacepack
 import treegen
@@ -639,6 +640,7 @@ class Streamer:
                 pos, uv, col, tufts = pathwear.decay(self.world, key, pos, uv, col, self.detail)
                 if tufts is not None:
                     flowers = tufts if flowers is None else tuple(np.concatenate(pair) for pair in zip(flowers, tufts))
+            (pos, uv, col), flowers = paving.clear(self.world, key, (pos, uv, col), flowers)
         shadow = None
         if mat == 3 and not lite and len(pos) >= 3:
             # Shadow-only proxy (mat 23): elevated street furniture (bus stops, gantries, signs, lamps, bridge decks)
