@@ -29,6 +29,11 @@ class Bird:
         self.call, self.gy, self.sw = rng.uniform(8, 40), 0.0, False
 
 
+def wild(live):
+    """Without the pigeons of the shopping centre: gtchall.py moves those itself."""
+    return [b for b in live if type(b) is Bird]
+
+
 class Birds:
     def __init__(self, sim):
         self.sim = sim
@@ -88,7 +93,7 @@ class Birds:
         if self.hosted and self.flush_hook is not None:
             self.flush_hook((x, y, r))                       # the worker that runs them takes off with them
             return
-        for b in self.live:
+        for b in wild(self.live):
             if b.state != "fly" and (b.x - x) ** 2 + (b.y - y) ** 2 < r * r:
                 self._takeoff(b, x, y)
 
@@ -115,6 +120,7 @@ class Birds:
         if self.hosted:
             return                                           # critterproc.py: the worker's replies place them
         sim = self.sim
+        self.live = wild(self.live)
         fx, fy, vx, vy = sim.focus()
         self.spawn_t -= dt
         if self.spawn_t <= 0:

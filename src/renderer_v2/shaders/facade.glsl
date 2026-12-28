@@ -39,7 +39,8 @@ void main(){
     float repeatM=family==5. ? 1.16 : family==6. ? 2.8 : 2.1;
     vec2 tile=uv/repeatM;
     vec2 dx=dFdx(tile),dy=dFdy(tile);
-    float amount=detail*(1.-pane);
+    bool room=authored && lampLit(wp);
+    float amount=room ? 0. : detail*(1.-pane);
     if(authored && (metal || max(color.r,max(color.g,color.b))<.32)) amount*=.15;
     vec3 nb=N;
     if(generatedSurfaces!=0 && family<255. && opening==0. && amount>0.){
@@ -62,6 +63,12 @@ void main(){
     float rain=wetInfo.x;
     float rough=mix(0.82,0.38,rain*(wall?0.25:1.0));
     lodClip(wp);
+    if(room){                                               // the same lamps day and night
+        bool lamp=min(color.r,min(color.g,color.b))>.95 && N.y<.5;
+        vec3 seen=base*(lamp ? 1.15 : .57+.20*nb.y+.06*nb.x)*vec3(1.,.975,.93);
+        finalColor=vec4(pow(seen,vec3(1./2.2))/max(lampTint,vec3(.08)),1.);
+        return;
+    }
     float shadow=sunShadow(wp,N);
     float daylight=clamp((shd.x-shadow)/0.92,0.0,1.0);
     vec3 hemi=mix(vec3(0.25,0.22,0.19),vec3(0.52,0.59,0.72),nb.y*0.5+0.5);

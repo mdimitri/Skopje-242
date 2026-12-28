@@ -198,13 +198,14 @@ def install(w):
     """Obstacles and footings of the placed models within reach of somebody on the ground or on a bridge: World.posts,
     World.prop_parts (the other posts of a thing that breaks as one) and World.ledges (2 m hash of tops, World.plat_h)."""
     posts, tops, w.ledges, w.prop_parts = [], [], {}, {}
-    loose = []
+    loose, everything = [], []                              # (`everything`: of a hall's inside, on whatever floor)
     for path, found, (dx, base, dz) in getattr(w, "ultra_shapes", ()):
         with open(path, "rb") as f:
             for name, rows, move in (("posts", posts, (dx, dz, 0, base, base)), ("tops", tops, (dx, dz, dx, dz, base))):
                 at, n = found[name]
                 f.seek(at)
                 rows.append(np.fromfile(f, np.float32, n * 5).reshape(-1, 5).astype(np.float64) + move)
+        everything.append(bool(found.get("all")))
         loose += [([(x + dx, z + dz, r, lo + base, hi + base) for x, z, r, lo, hi in spots], hide) for spots, hide in found["props"]]
     if not posts:
         return
@@ -215,10 +216,9 @@ def install(w):
         w.apply_deck_heights(x, z, deck)
         return ground, deck
     p, t = np.concatenate(posts), np.concatenate(tops)
-    held = np.zeros(len(p), bool)
+    held, keep = (np.repeat(everything, list(map(len, rows))) for rows in (posts, tops))
     for floor in floors(p[:, 0], p[:, 1]):
         held |= (p[:, 3] < floor + 1.8) & (p[:, 4] > floor + .1) & ((p[:, 2] > 0) | (p[:, 3] > floor + .9))
-    keep = np.zeros(len(t), bool)
     wide = np.maximum(t[:, 2] - t[:, 0], t[:, 3] - t[:, 1]) > 2.
     for u in (0, .5, 1):
         for v in (0, .5, 1):

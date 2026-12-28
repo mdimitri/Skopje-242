@@ -31,7 +31,7 @@ def _shade(nx, ny, nz):
     return np.clip(0.52 + 0.55 * np.maximum(0.0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), 0.45, 1.12)
 
 
-CODE_VERSION = 16
+CODE_VERSION = 17
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -173,6 +173,8 @@ def _bake_file(path, out_bin):
             item["porch"] = asset["porch"]
         if asset.get("walls"):
             item["walls"] = asset["walls"]
+        if asset.get("gates"):
+            item["gates"] = asset["gates"]
         if asset.get("flags"):
             item["flags"] = asset["flags"]
         if asset.get("freestanding"):
@@ -192,8 +194,9 @@ def _bake_file(path, out_bin):
             pos[idx].tofile(f)
             uv.tofile(f)
             col[idx].tofile(f)
-            if "pave" not in asset:                         # collision and footing of its small parts
+            if "pave" not in asset and not asset.get("noShape"):                         # collision and footing of its small parts
                 item["shape"] = _shape(asset, pos[idx], ring)
+                item["shape"]["all"] = bool(asset.get("inside"))      # floors that hang in a building: nothing is out of reach
                 for name in ("posts", "tops"):
                     rows = np.array(item["shape"][name], np.float32).reshape(-1, 5)
                     item["shape"][name] = f.tell(), len(rows)
@@ -642,7 +645,7 @@ def paved(folder=DIR):
     out = []
     for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
-            out += [a for a in json.load(f) if {"pave", "stairs", "bank"} & a.keys()]
+            out += [a for a in json.load(f) if {"pave", "stairs", "bank", "dig"} & a.keys()]
     return out
 
 
@@ -760,6 +763,8 @@ def _apply_records(world, records, sources, shapes, on_points=None):
             if meta and meta.get("walls"):                   # a whole new line of walls, e.g. behind a colonnade
                 world.buildings[i]["ring"] = ring = [(x+dx, z+dz) for x, z in meta["walls"]]
                 world.porches = {**getattr(world, "porches", {}), i: tuple(ring)}
+            if meta and meta.get("gates"):
+                world.gates = {**world.gates, i: [[(x+dx, z+dz) for x, z in g] for g in meta["gates"]]}
             if meta and meta.get("noStairs"):
                 world.no_stairs.add(i)
                 _replace_posts(world, {"solids": [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]})
@@ -883,7 +888,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
-        tail = it.get("market") or {k: it[k] for k in ("noStairs", "noSkirt", "porch", "walls", "solids", "flags") if k in it}
+        tail = it.get("market") or {k: it[k] for k in ("noStairs", "noSkirt", "porch", "walls", "gates", "solids", "flags") if k in it}
         if it["id"] == "osm_229930501_AEK" and it.get("solids"):
             tail["aek"] = True
         records.append(record + (tail,) if tail else record)

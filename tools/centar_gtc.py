@@ -276,8 +276,23 @@ def mall():
     m.base = float(np.mean(river.W.th_v(*np.array(q).T)))
     rng = random.Random(1973)
     blind = near.buffer(1.4)                                 # sides that lean on the next building
+    import centar_gtc_inside
+    _, _, voids, doors = centar_gtc_inside.halls()           # the doorways into the hall and its skylights
+    world = lambda p: sh.Polygon([mall_hall.to_world(*c) for c in p.exterior.coords])
+    gates, sky = [world(g) for _, g, _, _ in doors], sh.union_all([world(v) for v in voids[1]])
     for level, (v0, v1) in enumerate(((-.6, V1), (GALLERY, V2))):
-        for w in rim(m, shell):                              # the shop fronts
+        for w in rim(m, shell):                              # over the open doors
+            for g in gates:
+                part = sh.LineString([w.at(0, 0)[::2], w.at(w.L, 0)[::2]]) & g
+                if part.length > 1:
+                    a, b = sorted(float(np.dot(np.subtract(c, w.a), w.t)) for c in part.coords)
+                    street = max(v0, float(river.W.th_v(*[np.array([c]) for c in w.at((a+b)/2, 0)[::2]], quay=0.)[0])-m.base)
+                    top = min(street+2.9, v1-.25)
+                    w.quad(a, b, top, v1, 0, METAL)
+                    w.bar(a-.1, b+.1, top, top+.15, 0, .25, YELLOW)
+                    if top+1. < v1:
+                        w.text("ГТЦ", (a+b)/2, top+.35, .6, 0, .08, WHITE)
+        for w in rim(m, shell, sh.union_all(gates)):         # the shop fronts
             if blind.contains(sh.Point(w.at(w.L/2, 0)[::2])):
                 continue
             n = max(1, round(w.L/4.))
@@ -303,7 +318,7 @@ def mall():
     gaps = sh.union_all([blind, done, west.box(1.3, 6.9, L-1., L+1.4), west.box(18.3, 23.9, L-1., L+1.4),
                          south.box(42, 45.4, sum(RAMP)/2+.1, RAMP[1]+.1)])
     ways = sh.union_all([sh.LineString([mall_hall.to_world(*p), mall_hall.to_world(*o)]).buffer(3.4) for p, o in
-                         (((-150, 0), (140, 0)), ((0, -55), (0, 75)))])      # to the four doors (src/mall.py)
+                         ((np.subtract((a, n), np.multiply(o, 4)), np.add((a, n), np.multiply(o, 9))) for _, _, (a, n), o in doors)])
     pillars = []
     for w in rim(m, upper, blind | shell.buffer(.5), 2.):    # pillars of the arcade
         n = max(1, round(w.L/6.8))
@@ -342,7 +357,18 @@ def mall():
                     w.bar(k*s-.42, k*s+.42, v+.35, v+.8, -.2, .26, YELLOW, mat=1)
         w.bar(0, w.L, TOP, TOP+.25, -.4, .05, METAL)
     plate(m, roof-shell.buffer(-.5), V2-.1, V2+.2, CONCRETE_D)
-    slab(m, list(roof.exterior.coords)[:-1], TOP-.05, TOP+.05, GRAVEL)
+    plate(m, sh.Polygon(roof.exterior)-sky, TOP-.05, TOP+.05, GRAVEL)
+    for v in voids[1]:                                       # glass roofs over the atriums: clear from below
+        a0, n0, a1, n1 = v.bounds
+        at = lambda a, n, y: (*np.insert(mall_hall.to_world(a, n), 1, y),)
+        for a in np.arange(a0, a1-.1, 1.5):
+            b = min(a+1.5, a1)
+            for n, o in (n0, (mall_hall.SA, 1, -mall_hall.CA)), (n1, (-mall_hall.SA, 1, mall_hall.CA)):
+                m.face([at(a, n, TOP+.6), at(b, n, TOP+.6), at(b, 0, TOP+2.), at(a, 0, TOP+2.)], (92, 116, 128), o, mat=2, light=m.pane())
+                m.face([at(a, n, TOP), at(b, n, TOP), at(b, n, TOP+.6), at(a, n, TOP+.6)], WHITE, (o[0], 0, o[2]))
+        for a, k in (a0, -1), (a1, 1):
+            m.face([at(a, n0, TOP+.6), at(a, n1, TOP+.6), at(a, 0, TOP+2.)], WHITE, (mall_hall.CA*k, 0, mall_hall.SA*k))
+            m.face([at(a, n0, TOP), at(a, n1, TOP), at(a, n1, TOP+.6), at(a, n0, TOP+.6)], WHITE, (mall_hall.CA*k, 0, mall_hall.SA*k))
     for s in 62., 118.:                                      # the café pavilions of the terrace
         w = south.wall(m, s, s+9, 2.6)
         for u in .2, 3., 6., 8.8:
@@ -355,7 +381,7 @@ def mall():
                     m.face([w.at(a, va, .3), w.at(b, vb, .3), w.at(b, vb, -3.7), w.at(a, va, -3.7)], (92, 98, 104), (0, up, 0))
 
     # ---- the roof: hedges at the edge, lawns, rooflights and plant rooms, clear of the towers
-    towers = sh.union_all([sh.Polygon(ring(w)).buffer(1.5) for w in TOWERS])
+    towers = sh.union_all([sh.Polygon(ring(w)).buffer(1.5) for w in TOWERS]+[sky.buffer(1.)])
     free = roof.buffer(-2.2).difference(towers)
     for w in rim(m, roof.buffer(-1.4, join_style="mitre")):
         if w.L > 4:
@@ -395,7 +421,8 @@ def mall():
             elif kind == 2 and rng.random() < .5:
                 m.block(c[0], TOP, c[1], 3.6, 2.2, 2.8, (170, 172, 172), yaw=yaw)
                 m.pipe((c[0], TOP+2.2, c[1]), (c[0], TOP+2.7, c[1]), .7, .7, GREY, n=14, mat=1)
-    m.write("osm_28212881_GTC", "Градски трговски центар", noSkirt=True, walls=[[round(v, 2) for v in p] for p in list(shell.exterior.coords)[:-1]])
+    m.write("osm_28212881_GTC", "Градски трговски центар", noSkirt=True, walls=[[round(v, 2) for v in p] for p in list(shell.exterior.coords)[:-1]],
+            gates=[[[round(v, 2) for v in p] for p in list(g.exterior.coords)[:-1]] for g in gates])
 
 
 TOWERS = {1459100261: "osm_1459100261_GTC_Tower_1", 1373264751: "osm_1373264751_GTC_Tower_2", 1459332359: "osm_1459332359_GTC_Tower_3",

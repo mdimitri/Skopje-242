@@ -90,6 +90,34 @@ def embank(w, assets):
             e["walk"] = False                               # its ramp is gone
 
 
+def dig(w, assets):
+    """`"dig": [[ring, height], ...]` in a manifest: no ground above this height inside, for the floors of an open hall."""
+    pits = [(sh.Polygon(r), h) for a in assets for r, h in a.get("dig", ())]
+    if not pits or w.qidx is None:
+        return
+    T, span = w.qtile, w.qtile * w.qstep
+    w.qidx_a, w.qd, w.qcls = w.qidx_a.copy(), w.qd.copy(), w.qcls.copy()
+    for area, height in pits:
+        x0, z0, x1, z1 = area.bounds
+        for tz in range(int((z0 + w.hy) // span), int((z1 + w.hy) // span) + 1):
+            for tx in range(int((x0 + w.hx) // span), int((x1 + w.hx) // span) + 1):
+                if not (0 <= tz < w.qnty and 0 <= tx < w.qntx):
+                    continue
+                iz, ix = np.mgrid[0:T + 1, 0:T + 1]
+                x, z = (tx * T + ix) * w.qstep - w.hx, (tz * T + iz) * w.qstep - w.hy
+                on = sh.contains_xy(area, x, z)
+                if not on.any():
+                    continue
+                k = int(w.qidx_a[tz, tx])
+                if k < 0:
+                    k = w.qidx_a[tz, tx] = len(w.qd)
+                    w.qd = np.concatenate((w.qd, np.zeros((1, T + 1, T + 1), w.qd.dtype)))
+                    w.qcls = np.concatenate((w.qcls, np.zeros((1, T + 1, T + 1), w.qcls.dtype)))
+                base = w.th_v(x.ravel(), z.ravel(), quay=0.).reshape(x.shape)
+                w.qd[k][on] = np.minimum(w.qd[k][on], height - base[on])
+    w.qidx, w.ql = w.qidx_a.ravel().tolist(), array.array("f", w.qd.tobytes())
+
+
 def _drain(w, cells):
     """No water in these cells of the surface mask (bit 4 of the height classes: ground-level water, World.wet)."""
     surf = np.frombuffer(w.surf, "B").copy()

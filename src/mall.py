@@ -100,7 +100,9 @@ class Mall:
         self.enabled = abs(C[0]) + 150 < hx and abs(C[1]) + 80 < hy and not getattr(world, "demo", False)   # the GTC is in the box
 
     # ---------------------------------------------------------------- walking
-    def update(self, sim):
+    walk_in = False
+
+    def update(self, sim, dt=0.0):
         """Per frame, after the simulation: walking in at a door switches the walker indoors, walking out switches back."""
         wk = sim.walker if sim.mode == "foot" else None
         if wk is None or not self.enabled:

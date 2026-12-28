@@ -1563,7 +1563,8 @@ class Renderer:
                 if detail and not mirror:                    # frames, sills, relief, clutter: pulled a hair towards the camera so
                     rl.rl_draw_render_batch_active()         # a piece in the plane of a wall or slab wins instead of flickering
                     gl_["enable"](0x8037)                    # GL_POLYGON_OFFSET_FILL
-                    gl_["polyoffset"](-1.0, -2.0)
+                    hall = getattr(sim.walker, "roof", None) is not None     # its shelves would show through the walls
+                    gl_["polyoffset"](*((0.0, 0.0) if hall else (-1.0, -2.0)))
                     for m in detail:
                         if isinstance(m, tuple):
                             incoming, (start, old, params) = m

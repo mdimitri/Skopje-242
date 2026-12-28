@@ -4,6 +4,18 @@ uniform vec3 ambientTint;
 uniform int shadowLightLimit;
 uniform vec4 shadowLamps[16];
 
+uniform vec4 hallRect[5];   // a lamp-lit hall (gtchall.py) as rectangles along its axes: middle, half sizes
+uniform vec4 hallSide;      // direction of its axis, floor, ceiling (0 = no hall)
+
+bool lampLit(vec3 p) {
+    if(hallSide.w<=hallSide.z || p.y<hallSide.z || p.y>hallSide.w) return false;
+    vec2 q=vec2(dot(p.xz,hallSide.xy),dot(p.xz,vec2(-hallSide.y,hallSide.x)));
+    for(int i=0;i<5;i++){
+        vec2 d=abs(q-hallRect[i].xy)-hallRect[i].zw;
+        if(max(d.x,d.y)<0.0) return true;
+    }
+    return false;
+}
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
 float atlasTest(vec2 uv, float z) {
     vec2 d=textureLod(texture3,uv,0.0).rg;
@@ -19,7 +31,7 @@ float filterShadow(vec2 uv, float depth, bool fine) {
 }
 float sunShadow(vec3 p, vec3 n) {
     float nl=clamp(dot(n,SUNL),0.0,1.0);
-    if(shd.x<=0.0 || nl<0.015 || shd.w<=0.0) return 0.0;
+    if(shd.x<=0.0 || nl<0.015 || shd.w<=0.0 || lampLit(p)) return 0.0;
     float remaining=1.0, sum=0.0;
     for(int i=0;i<3;i++){
         float r=i==0 ? 48.0 : i==1 ? 195.0 : shd.w;

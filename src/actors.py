@@ -1342,6 +1342,7 @@ class Ped:
     _n = 0
     remote = False                  # True while a worker process owns this walker (trafficproc.py): Peds.update leaves it alone
     down_t = 0.0
+    guest = False                   # somebody of gtchall.py: belongs in the hall
     v = 1.3
     lane_off = 0.0
     roam_t = 0.0
@@ -1446,6 +1447,7 @@ class Walker:
         self.inv_t = 0.0
         self.cause = None            # "fight" -> knocked out, "car"/"explosion" -> dead
         self.indoor = None           # inside the GTC mall (mall.Mall): its walls and floor replace the city's
+        self.roof = None             # inside its open Ultra model (gtchall.Hall): the city's own collision, but a ceiling for the camera
 
     @property
     def speed(self):
@@ -3078,7 +3080,7 @@ class Peds:
             if self._d2(p.x, p.y, fx, fy) < 300 ** 2:
                 out.append(p)
         if self.hall is not None:                  # people who wander into the GTC hall leave: they would ignore its walls
-            out = [p for p in out if p.mode == "svc" or not self.hall(p.x, p.y)]
+            out = [p for p in out if p.mode == "svc" or p.guest or not self.hall(p.x, p.y)]
         self.list = out
         dt = dt0
         if (tick & 1) == 0:

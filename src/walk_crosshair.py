@@ -44,7 +44,7 @@ def interactive(sim, cam, pois, gtc, prompt):
     if sim.mowing and sim.mowing.offer and not sim.missions.active:
         f = sim.mowing.offer
         return at(f.p, f.q)
-    if gtc.enabled:
+    if gtc.enabled and not gtc.walk_in:
         a, n = mall.to_local(wk.x, wk.y)
         for _, axis, wall, _, centre, half in mall.DOORS:
             u, v = (a, n) if axis == "a" else (n, a)

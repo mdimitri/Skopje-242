@@ -342,6 +342,8 @@ class Selfie:
         if ind is not None:                                # in the mall: its own walls and ceiling
             px, pz = ind.cam_fit(px, pz)
             cy_ = min(cy_, az + ind.cam_top(px, pz))        # under the mall's ceiling (lower in the corridors and doors)
+        if getattr(o, "roof", None) is not None:           # in the open hall of the Ultra model
+            px, pz, cy_ = o.roof.view(o.x, o.y, az, px, pz, cy_)
         cam = rl.Camera3D(V3(px, cy_, pz), V3(o.x + math.cos(h) * ahead, az + 0.44 + 0.6 * smooth + lift, o.y + math.sin(h) * ahead), UP, FOVY, rl.CAMERA_PERSPECTIVE)
         self.cam = cam
         f = VIEW * 1.35 * (2.0 if heli else 1.0)           # matches main.py streaming ring; FarView + buildinglod seamlessly cover beyond

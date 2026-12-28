@@ -291,6 +291,7 @@ import weather as weather_mod   # noqa: E402
 import poi as poi_mod   # noqa: E402
 import selfie as selfie_mod   # noqa: E402
 import cockpit as cockpit_mod   # noqa: E402
+import gtchall   # noqa: E402
 import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
 import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reload
@@ -1400,7 +1401,9 @@ def main():
     selfie = selfie_mod.Selfie(ROOT)
     selfie.terrain_horizon = renderer.foothills is not None
     cockpit = cockpit_mod.Cockpit(ROOT)
-    gtc = mall_mod.Mall(world)
+    gtc = gtchall.load(world) or mall_mod.Mall(world)
+    if gtc.walk_in:
+        gtc.open_shops(pois)
     sim.peds.hall = gtc.in_hall if gtc.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
     apply_cfg(cfg, True)
@@ -3031,6 +3034,7 @@ def main():
                             lambda l_, x_, y_: say(l_, x_, y_, hero_who(), True)):
                 pois.sup_until = t_game + selfie_mod.DUR + 4.0
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
+        roof_ = sim.mode == "foot" and sim.walker is not None and sim.walker.roof is not None      # the same in the open Ultra hall
         interior_car_ = cockpit_mod.available_car(sim)
         if view_mode == cockpit_mod.INSIDE and interior_car_ is None:
             view_mode = cockpit_mod.CHASE
@@ -3051,7 +3055,7 @@ def main():
         night.own = interior_car_ if view_mode == cockpit_mod.INSIDE else None
         passenger_ = getattr(sim.riding, "pid", None) is not None
         grab_ = controls_view and (passenger_ or cockpit.car is not None or (
-            (view_mode == cockpit_mod.CHASE or indoor_) and cfg["mouse_mode"] != 0
+            (view_mode == cockpit_mod.CHASE or indoor_ or roof_) and cfg["mouse_mode"] != 0
             and (sim.walker is not None if sim.mode == "foot" else sim.mode == "car")))
         dont_jump_mouse = grab_ and not mouse_grab
         if grab_ != mouse_grab:                               # street view on foot: the mouse is captured and turns the avatar
@@ -3253,12 +3257,13 @@ def main():
                 local_offer = activity_sites.offer(sim, wx.rain)
                 if local_offer and rl.is_key_pressed(rl.KEY_U):
                     local_request = local_offer
-        guard.run("mall", gtc.update, sim)
+        guard.run("mall", gtc.update, sim, dt)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
                       mission_hold, mission_toggle, mission_pass)
             guard.run("mission gps", sim.mission_gps.update, sim, dt)
         indoor_ = sim.mode == "foot" and sim.walker is not None and getattr(sim.walker, "indoor", None) is not None
+        roof_ = sim.mode == "foot" and sim.walker is not None and sim.walker.roof is not None      # the same in the open Ultra hall
         if mpg is not None:
             if mpg.ses.voice is not None:
                 mpg.ses.voice.ptt = lobby_mod.ptt_held(cfg)
@@ -3417,7 +3422,7 @@ def main():
         cp_on = cockpit.car is not None and not sf_on
         binoculars = binoculars and sim.mode == "foot" and sim.walker is not None
         taking_photo = sim.kit and sim.kit.key == "camera" and sim.mode == "foot"
-        ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or binoculars or taking_photo) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
+        ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or roof_ or binoculars or taking_photo) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
         street_on = ch_on or cp_on
         renderer.heli_view = bool(street_on and sim.mode == "car" and sim.car.kind in vehicles.FLY)
         detail_radius = 225.0 if renderer.heli_view else selfie_mod.VIEW
@@ -3561,7 +3566,7 @@ def main():
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour, wx.cloud,
                   cfg.get("haze_k", 1.0), cfg.get("haze_g", 1.0), cfg.get("ambient_k", 1.0), sim.clock.day,
                   particles.fire_lights(sim.bodies, cam.position, t_game))
-        if not indoor_ and wx.wetness > 0.05:
+        if not (indoor_ or roof_) and wx.wetness > 0.05:
             guard.run("spray", spray, dt)
         worst_bake = max(worst_bake, streamer.bake_ms)
         if mpg is not None:                                     # face heads render into their own targets: outside the frame's target, which end_texture_mode would unbind
@@ -3616,6 +3621,8 @@ def main():
                 guard.run("hoses", particles.hoses, sim.services.jobs, getattr(renderer, "_hose_hands", {}), t_game, dt, sim.clock.dark)
             if particles.p or particles.jets:
                 guard.run("particles", particles.draw, cam, sim.clock.dark)
+            if gtc.walk_in:
+                guard.run("escalators", gtc.draw, cam)
             if not indoor_:
                 guard.run("rainbow", weather_mod.draw_rainbow, cam, sim.clock.hour, sim.clock.dark,
                           wx.rain, wx.cloud, wx.wetness)
@@ -3624,7 +3631,7 @@ def main():
                           min(1.0, sim.clock.traffic * (0.5 + 0.5 * cfg.get("pollution", 1.0))), cfg.get("smog_level", 1.0), world.ground_y(cam_x, cam_y))
             if cfg.get("smog", 1) and not sf_on:
                 guard.run("dust", sim.works.draw_dust, cam, cam_x, cam_y, sw, sh, t_game, world.ground_y(cam_x, cam_y), ppm)
-            if not indoor_ and (wx.cloud > 0.02 or wx.rain > 0.02):
+            if not (indoor_ or roof_) and (wx.cloud > 0.02 or wx.rain > 0.02):
                 guard.run("lightning", weather_mod.draw_lightning, cam, wx, fx, fy, world.ground_y, sw, sh, sim.clock.dark)
                 guard.run("rain", weather_mod.draw_rain, sw, sh, t_game, wx.rain, wx.cloud, sim.clock.dark, cam, world.ground_y)
                 weather_mod.draw_flash(sw, sh, wx.flash, sim.clock.dark)

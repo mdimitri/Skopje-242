@@ -363,6 +363,7 @@ class World:
         import ultrabld
         squares = ultrabld.paved()
         paving.embank(self, squares)
+        paving.dig(self, squares)
         self.load_times = {"pickles": _t - _t0, "terrain": time.perf_counter() - _t}
         self.crossings = CrossingMap(getattr(self, "xwalks", ()), getattr(self, "junction_cores", ()))
         _t = time.perf_counter()
@@ -570,7 +571,7 @@ class World:
         self.cg = 16.0
         self.cgrid, self.median_cells, roof_posts = startcache.cached(
             self, "walls", (World._walls,), lambda: self._walls(P),
-            (getattr(self, "market_shells", set()), getattr(self, "porches", {})))
+            (getattr(self, "market_shells", set()), getattr(self, "porches", {}), self.gates))
         if getattr(self, "market_rows", None):
             import markets
             markets.counters(self)
@@ -620,6 +621,10 @@ class World:
             for i in range(m):
                 (ax, ay), (bx, by) = ring[i], ring[(i + 1) % m]
                 pieces = [(ax, ay, bx, by)]
+                if bi in self.gates:
+                    import shapely as sh
+                    line = sh.LineString([ring[i], ring[(i + 1) % m]]) - sh.union_all([sh.Polygon(g_) for g_ in self.gates[bi]])
+                    pieces = [(*p_.coords[0], *p_.coords[-1]) for p_ in sh.get_parts(line).tolist() if p_.length]
                 if ug and ((int(ax // cg), int(ay // cg)) in ug
                            or (int(bx // cg), int(by // cg)) in ug
                            or (int(((ax + bx) / 2) // cg), int(((ay + by) / 2) // cg)) in ug):
@@ -818,11 +823,13 @@ class World:
                     return True
         return False
 
+    gates = {}                                              # building -> outlines of its open doors, where people walk in (src/gtchall.py)
+
     def plat_wall(self, x, y, wy):
         """A roof taller than the rider's feet is here: its wall blocks (an elevated rider must not walk into a building)."""
         lim = wy + 0.7
         for p in self.pg2.get((int(x // 8), int(y // 8)), ()):
-            if p[0] == 1 and (len(p) > 4 or p[2] > lim):
+            if p[0] == 1 and (len(p) > 4 or p[2] > lim) and (len(p) == 4 or p[4] not in self.gates):
                 b = p[3]
                 if b[0] <= x <= b[2] and b[1] <= y <= b[3] and self._in_ring(x, y, p[1]) and self._roof_at(p, x, y) > lim:
                     return True

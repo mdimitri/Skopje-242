@@ -12,6 +12,7 @@ import poi_vendors
 
 REACH = 7.0
 CELL = 60.0
+COUNTER = 2.6                                      # reach of a shop counter in the shopping centre (gtchall.py)
 
 # category -> [(label, price, heal, gain, what the avatar says he did)]   price = ден. paid, gain = ден. received
 MENU = {
@@ -80,18 +81,21 @@ class Pois:
         self.start = (0.0, 0.0)
         self.sup_until = 0.0                        # speech suppressed until this game time
         self.cool = 0.0
+        self.served = None                          # told which counter has just sold something
 
     @property
     def busy(self):
         return self.state is not None
 
-    def near(self, x, y):
+    def near(self, x, y, az=None):
         cx, cy = int(x // CELL), int(y // CELL)
         best, bd = None, REACH * REACH
         for i in (-1, 0, 1):
             for j in (-1, 0, 1):
                 for p in self.cells.get((cx + i, cy + j), ()):
                     d = (p[0] - x) ** 2 + (p[1] - y) ** 2
+                    if len(p) > 4 and (d > COUNTER ** 2 or az is None or abs(az - p[4]) > 1.5):
+                        continue
                     if d < bd:
                         best, bd = p, d
         return best
@@ -102,7 +106,7 @@ class Pois:
 
     def menu_of(self, p):
         """(vendor title or None, menu) for place p = (x, y, cat, name): witty guess of what this vendor sells."""
-        k = (p[0], p[1])
+        k = (p[0], p[1], *p[4:5])
         m = self._menus.get(k)
         if m is None:
             m = self._menus[k] = poi_vendors.menu_for(p[2], p[3], self.menu(p[2]), p[0], p[1])
@@ -114,7 +118,7 @@ class Pois:
         self.cool -= dt
         ok = sim.mode == "foot" and wk is not None and wk.health > 0
         if self.state is None:
-            near = self.near(wk.x, wk.y) if ok and self.cool <= 0 else None
+            near = self.near(wk.x, wk.y, wk.az) if ok and self.cool <= 0 else None
             if near != self.cur:
                 self.tip = ""
                 if near:
@@ -146,6 +150,7 @@ class Pois:
         wk.inv_t = max(wk.inv_t, 0.5)
         wk.lx, wk.ly = wk.x, wk.y
         px, py = self.cur[0], self.cur[1]
+        counter = len(self.cur) > 4                      # in sight of everybody: up to the counter, buy, and stay there
         if self.state == "in":
             k = min(1.0, self.t / self.IN)
             wk.x, wk.y = self.start[0] + (px - self.start[0]) * k, self.start[1] + (py - self.start[1]) * k
@@ -153,9 +158,13 @@ class Pois:
             wk.moving, wk.anim = True, wk.anim + dt * 7.0
             if self.t >= self.IN:
                 self.state, self.t = "stay", 0.0
-                wk.hidden = True
+                wk.hidden = not counter
+                if counter and self.served:
+                    self.served(self.cur)
         elif self.state == "stay":
-            wk.hidden = True
+            wk.hidden = not counter
+            if counter:
+                wk.h, wk.moving = self.cur[5], False
             if self.t >= self.STAY:
                 lab, price, heal, gain, what = self.choice[:5]
                 if len(self.choice) > 5:                     # a place with an action (a gate pass, ...)
@@ -170,6 +179,9 @@ class Pois:
                 say(line, wk.x, wk.y)
                 col = (140, 255, 150) if gain > price else (255, 220, 120)
                 popups.add(line + ((f'  (+{gain - price}' + TXT("poi.0247")) if gain > price else (f'  (-{price}' + TXT("poi.0248")) if price else ""), px, py, 4.5, 3.4, col, 22)
+        elif counter:
+            self.state, self.cool = None, 2.0
+            return False
         else:
             k = min(1.0, self.t / self.OUT)
             wk.x, wk.y = px + (self.start[0] - px) * k, py + (self.start[1] - py) * k

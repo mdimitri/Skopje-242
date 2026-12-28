@@ -145,8 +145,9 @@ class GameCritters:
         if not self.sent:
             st = {}
             if bd is not None:
+                import birds
                 bio = bd.bio.__dict__ if bd.bio is not None else None
-                st["birds"] = (bio, [_pack(b, BIRDF) for b in bd.live], bd.rng.getstate(), bd.spawn_t)
+                st["birds"] = (bio, [_pack(b, BIRDF) for b in birds.wild(bd.live)], bd.rng.getstate(), bd.spawn_t)
                 bd.hosted, bd.flush_hook = True, self._bird_event
             if dg is not None:
                 import dogs
@@ -176,7 +177,7 @@ class GameCritters:
         bd, dg = getattr(sim, "birds", None), getattr(sim, "dogs", None)
         if bd is not None and bd.hosted and "birds" in out:
             import birds
-            old = bd.live
+            old = birds.wild(bd.live)
             bd.live = [_unpack(old[i] if i < len(old) else birds.Bird.__new__(birds.Bird), BIRDF, st) for i, st in enumerate(out["birds"])]
         if dg is not None and dg.hosted and "dogs" in out:
             import dogs
@@ -197,7 +198,8 @@ class GameCritters:
         """Between replies: on along their heading (the worker corrects them at the next reply)."""
         bd, dg = getattr(sim, "birds", None), getattr(sim, "dogs", None)
         if bd is not None and bd.hosted:
-            for b in bd.live:
+            import birds
+            for b in birds.wild(bd.live):
                 if b.sp > 0.0:
                     b.x += math.cos(b.h) * b.sp * dt
                     b.y += math.sin(b.h) * b.sp * dt
