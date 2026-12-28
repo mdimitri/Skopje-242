@@ -285,5 +285,6 @@
  "1342776437": {"name": "osm_1342776437_Centar", "floors": 5, "wall": "grey", "bays": "wbwgwgbw", "second": "green", "ground": "shops", "closed": 0.5, "rail": "solid", "back": "wgw", "G": 4.2, "frame": "white"},
  "603964774": {"name": "osm_603964774_Centar", "floors": 2, "wall": "white", "bays": "WWW", "ground": "columns", "second": "grey", "G": 4.2, "frame": "dark"},
  "174522478": {"name": "osm_174522478_Centar", "floors": 7, "wall": "white", "bays": "nnrsn", "second": "concrete", "ground": "glass", "frame": "dark", "back": "wwsww", "G": 5.0, "cool": false, "title": "Културно-информативен центар"},
- "176057470": {"name": "osm_176057470_Razlovecko_Vostanie", "floors": 10, "wall": "light", "bays": "wgwbwgw", "second": "brick", "ground": "shops", "rail": "solid", "closed": 0.6, "back": "wgsgw", "G": 4.6}
+ "176057470": {"name": "osm_176057470_Razlovecko_Vostanie", "floors": 10, "wall": "light", "bays": "wgwbwgw", "second": "brick", "ground": "shops", "rail": "solid", "closed": 0.6, "back": "wgsgw", "G": 4.6},
+ "411030145": {"name": "osm_411030145_Centar", "floors": 0, "wall": "concrete", "bays": "n", "ground": "columns", "second": "grey", "cool": false, "shop": 4.6}
 }

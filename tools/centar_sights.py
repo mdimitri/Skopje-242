@@ -15,7 +15,7 @@ from centar_bazaar import BRICK, shade
 from centar_blocks import GRAVEL
 from centar_buildings import ring
 from centar_carsija import Frame, feet, leaf, start
-from centar_facade import Wall
+from centar_facade import Building, Wall
 from centar_gtc import METAL, offset, slab
 from centar_mosques import plain, sides, tiles
 
@@ -329,6 +329,56 @@ def demetrius():
     m.write("osm_32855069_Church_of_St_Demetrius", "Црква Свети Димитрија", noSkirt=True)
 
 
+def canopy():
+    """Open roof on four posts with a glass back over the entrance beside the bus stop."""
+    mapped = sh.Polygon(ring(411030148))
+    q = min((b["ring"] for b in river.W.buildings), key=lambda r: mapped.hausdorff_distance(sh.Polygon(r)))    # the world cuts it at the kerb
+    m, g = Building(q), bazaar.terrain(q)
+    m.base = float(g.mean())
+    top = float(g.max())-m.base+3.1
+    posts = [np.array(p) for p in sh.Polygon(q).buffer(-.4, join_style="mitre").minimum_rotated_rectangle.exterior.coords[:-1]]
+    for p in posts:
+        m.pipe((p[0], float(g.min())-m.base-.3, p[1]), (p[0], top, p[1]), .08, .08, METAL, n=8)
+    ground = lambda p: float(bazaar.terrain([p])[0])-m.base
+    a, b = max(zip(posts, posts[1:]+posts[:1]), key=lambda s: -math.dist(np.add(*s)/2, (690, 285)))
+    for o in 1, -1:
+        n = np.array([(b-a)[1], -(b-a)[0]])*o
+        m.face([(a[0], ground(a)+.25, a[1]), (b[0], ground(b)+.25, b[1]), (b[0], top-.4, b[1]), (a[0], top-.4, a[1])], DARKGLASS, (n[0], 0, n[1]), mat=2)
+    out = sh.Polygon(q).buffer(.25, join_style="mitre")
+    slab(m, list(out.exterior.coords)[:-1], top, top+.28, (206, 204, 198))
+    p = posts[0]
+    m.write("osm_411030148_Canopy", "Настрешница", noSkirt=True, walls=[[round(float(p[0]+d), 2), round(float(p[1]+e), 2)] for d, e in ((-.1, -.1), (.1, -.1), (.1, .1), (-.1, .1))])
+
+
+def kiosks():
+    """Two round kiosks: a grill by the quay, papers and coffee at the edge of the city wall blocks."""
+    for way, free, paint in (464318714, False, (178, 48, 44)), (1463472795, True, (44, 86, 78)):
+        q = np.array(ring(way))
+        if free:                                             # the map puts it on the edge of the carriageway: back onto the pavement
+            road = sh.LineString(min((r["pts"] for r in river.W.roads if r["drive"]), key=lambda s: sh.LineString(s).distance(sh.Point(q.mean(0)))))
+            near = np.array(road.interpolate(road.project(sh.Point(q.mean(0)))).coords[0])
+            q = q+(q.mean(0)-near)/np.hypot(*(q.mean(0)-near))*2.4
+        x, z = c = q.mean(0)
+        r = float(np.hypot(*(q-c).T).max())
+        m = river.Part(x, z) if free else Building(ring(way))
+        g = bazaar.terrain(q)
+        m.base = float(g.mean())
+        lo, y = float(g.min())-m.base-.3, float(g.max())-m.base+.15
+        m.turned(x, z, [(r, lo), (r, y)], (120, 118, 112), n=24)
+        m.turned(x, z, [(r-.08, y), (r-.08, y+.95)], paint, n=24)
+        m.turned(x, z, [(r+.12, y+.95), (r+.12, y+1.02), (r-.3, y+1.02)], (200, 198, 192), n=24)
+        m.turned(x, z, [(r-.16, y+.95), (r-.16, y+2.35)], (52, 74, 84), n=24, mat=2)
+        for k in range(8):
+            a = k*math.tau/8
+            p = x+(r-.12)*math.cos(a), z+(r-.12)*math.sin(a)
+            m.pipe((p[0], y, p[1]), (p[0], y+2.4, p[1]), .05, .05, (236, 234, 228), n=6)
+        m.turned(x, z, [(r-.2, y+2.3), (r+.55, y+2.3), (r+.55, y+2.62), (r+.4, y+2.66), (.35, y+3.5), (.2, y+3.75), (0, y+3.8)], paint, n=24)
+        if free:
+            m.write("osm_square_kiosk_wall_blocks", [tuple(map(float, p)) for p in q[:-1 if np.allclose(q[0], q[-1]) else None]], "Градски Ѕид")
+        else:
+            m.write("osm_464318714_Kiosk", "Скара", noSkirt=True)
+
+
 if __name__ == "__main__":
-    river.BUILD = {f.__name__: f for f in (museum, theatre, mavrovka, manors, demetrius)}
+    river.BUILD = {f.__name__: f for f in (museum, theatre, mavrovka, manors, demetrius, canopy, kiosks)}
     river.main()

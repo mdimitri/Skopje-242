@@ -64,7 +64,7 @@ def awning(w, u0, u1, v, col, d=1.6, base=0., stripe=None):
         a, b, c = u0+(u1-u0)*k/n, u0+(u1-u0)*(k+1)/n, stripe if stripe and k % 2 else col
         P = [w.at(a, v, base), w.at(b, v, base), w.at(b, v-.6, base+d), w.at(a, v-.6, base+d)]
         for up in (1, -1):
-            w.m.face(P, c, (w.n[0]*up*.4, up, w.n[1]*up*.4))
+            w.m.face([(x, y-(up < 0)*.02, z) for x, y, z in P], c, (w.n[0]*up*.4, up, w.n[1]*up*.4))
         w.bar(a, b, v-.85, v-.6, base+d-.03, base+d, c, ends=False)
 
 
