@@ -35,12 +35,25 @@ def pack(folder, dest, previous):
     return dict(entry, size=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
+def replaced():
+    """Manifests of versions that a later publish has replaced."""
+    log = subprocess.check_output(["git", "log", "-p", "--format=", "--", "assets/ultra.json"], cwd=ROOT, text=True)
+    return set(re.findall(r'^-\s+"manifest": "(\w+)"', log, re.M))
+
+
 def publish(source):
     catalog = json.loads(CATALOG.read_bytes()) if CATALOG.exists() else {"buildings": {}}
     entries = catalog["buildings"]
     folders = sorted({p.parent for pattern in ("*/manifest.json", "*/*.glb") for p in source.glob(pattern)})
     if not folders:
         raise ValueError(f"No buildings in {source}")
+    if source.resolve() == ROOT / "assets/buildings":
+        # The game folder can lag behind the catalog; packing it must not bring back old models.
+        # To restore an old model on purpose, copy it to another folder and pack that.
+        old = replaced() - {e["manifest"] for e in entries.values()}
+        stale = {f for f in folders if hashlib.sha256((f / "manifest.json").read_bytes()).hexdigest() in old}
+        print(f"{len(stale)} outdated local models skipped", flush=True)
+        folders = [f for f in folders if f not in stale]
     with tempfile.TemporaryDirectory() as tmp:
         dest = Path(tmp) / "archives"
         dest.mkdir()
