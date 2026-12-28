@@ -155,7 +155,7 @@ def mall_plan():
 def arcade():
     """The ground under and before the galleries, paved by centar_ground.py."""
     q, near, shell, _, south, _ = mall_plan()
-    return (sh.Polygon(q) | south.box(-2, south.L+2, -5, 1)).buffer(.6, join_style="mitre")-shell.buffer(-.4)-near
+    return (sh.Polygon(q) | south.box(-2, south.L+2, -5, 1) | sh.Point(SPIRAL).buffer(7)).buffer(.6, join_style="mitre")-shell.buffer(-.4)-near
 
 
 def ground_of(m, side, s):
