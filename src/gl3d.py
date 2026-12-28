@@ -5652,12 +5652,13 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float upkeep = 0.0;
   float laid = step(49.5, fragTexCoord.y) * step(fragTexCoord.x, -0.5);       // the stone of the squares (paving.py), alpha = its bearing
   vec2 slabPos = wpos, slabSize = vec2(0.95, 0.62);
-  float old = 0.0;                                                            // lanes of the Old Bazaar (tools/centar_lanes.py): worn setts
+  float old = 0.0, flagged = 0.0;                                             // lanes of the Old Bazaar (tools/centar_lanes.py): cobbles, warm flagstones
   if (laid > 0.5) {
     float turn = fragColor.a * 3.14159265;
-    if (fragColor.b > fragColor.r) { old = 1.0; slabSize = vec2(0.46, 0.31); base.rgb = base.bgr; }
+    if (fragColor.b > fragColor.r) { old = 1.0; base.rgb = base.bgr; }
+    flagged = (1.0 - old) * step(0.11, fragColor.r - fragColor.b);
     slabPos = vec2(dot(wpos, vec2(cos(turn), sin(turn))), dot(wpos, vec2(-sin(turn), cos(turn))));
-    slabPos += old * 0.05 * (vec2(_pnVal(wpos * 2.1), _pnVal(wpos * 2.1 + 9.0)) - 0.5) * 2.0;
+    slabPos += flagged * 0.04 * (vec2(_pnVal(wpos * 1.3), _pnVal(wpos * 1.3 + 9.0)) - 0.5) * 2.0;
     slabPos.x += 0.5 * slabSize.x * mod(floor(slabPos.y / slabSize.y), 2.0);  // broken joints
     base.a = colDiffuse.a;
   }
@@ -5724,10 +5725,21 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     vec2 f = abs(fract(sp) - 0.5);
     float fw = fwidth(wpos.x) + fwidth(wpos.y);
     float seam = smoothstep(0.455, 0.485, max(f.x, f.y)) * (1.0 - smoothstep(0.05, 0.2, fw));
+    if (old > 0.5) {                                                          // cobbles: cells round scattered points, dark earth between them
+      vec2 q = wpos / 0.52, id = floor(q), fr = q - id;
+      float d1 = 9.0, d2 = 9.0;
+      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+        vec2 o = vec2(i, j), c0 = id + o;
+        float d = distance(o + 0.12 + 0.76 * vec2(h21(c0 + 5.7), h21(c0 + 11.3)), fr);
+        if (d < d1) { d2 = d1; d1 = d; cell = c0; } else d2 = min(d2, d);
+      }
+      tone = h21(cell + 3.7);
+      seam = (1.0 - smoothstep(0.03, 0.14, d2 - d1)) * (1.0 - smoothstep(0.08, 0.3, fw));
+    }
     float grit = texture(texture1, wpos / 1.7).r - 0.5;
     float stain = smoothstep(0.55, 0.8, texture(texture1, wpos / 23.0).b);
-    c *= 1.0 + sw * detailStrength * ((tone - 0.5) * mix(0.09, 0.3, old) + grit * 0.1 - stain * 0.07 - seam * mix(0.16, 0.42, old));
-    c *= mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.9), vec3(0.94, 0.97, 1.02), h21(cell + 1.3)), old);
+    c *= 1.0 + sw * detailStrength * ((tone - 0.5) * mix(0.09, 0.3, max(old, flagged)) + grit * 0.1 - stain * 0.07 - seam * mix(0.16, 0.42, max(old, flagged * 0.6)));
+    c *= mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.9), vec3(0.94, 0.97, 1.02), h21(cell + 1.3)), max(old, flagged));
     c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.4);          // moss in the joints
   }
   // Dust catches in slab joints and along the verge. Busier walks keep a lighter film.
