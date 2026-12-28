@@ -647,7 +647,11 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
         held = None
         for sign in ('-1', '1'):
             hand = int(sign)
-            if clip == "jet":
+            if clip == "film":
+                g.arm(W, sign, (.047*hand,1.42+.025*math.sin(math.tau*u),.46))
+            elif clip == "nose" and hand < 0:
+                g.arm(W, sign, (-.025,1.48,.15))
+            elif clip == "jet":
                 g.arm(W, sign, (.11, 1.03+.032*math.sin(math.tau*u), .43+.122*hand))
             elif clip == "compress":
                 g.arm(W, sign, (.032*hand, .33+.04*math.sin(math.tau*u), .61))

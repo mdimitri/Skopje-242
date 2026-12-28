@@ -186,6 +186,7 @@ class Job:
         self.crew = []
         self.pose = None             # (x, y, yaw, lift, tilt) of the container while it is away from its place
         self.dumped = False
+        self.scatter = []
         self.snd = set()
         st = g.sites[si]
         self.home = (st["x"], st["y"], st["yaw"])
@@ -384,6 +385,17 @@ class Garbage:
             cx_, cy_, cyaw = rear[0], rear[1], ryaw
             if not job.dumped:
                 job.dumped = True
+                reactions = getattr(sim,"reactions",None)
+                if reactions and reactions.rng.random() < .18+.32*job.fill0:
+                    rng = reactions.rng
+                    for i in range(rng.randint(6,13)):
+                        along,side = rng.uniform(.8,2.9),rng.uniform(-1.9,1.9)
+                        x,y = rear[0]-fx_*along+nx_*side,rear[1]-fy_*along+ny_*side
+                        if sim.w._asphalt(x,y):
+                            piece = (x,sim.w.ground_y(x,y),y,rng.uniform(.11,.24),rng.random()*360,rng.choice((0,2,4)))
+                            job.scatter.append((rear,c.gz+2.55,piece,rng.uniform(.8,1.3)))
+                    if job.scatter:
+                        reactions.exchange(sim,"spill",a,b)
                 self.emptied[job.si] = self.t
                 sim.ev("gsfx", name="bin_clang", x=rear[0], y=rear[1], vol=0.9)
                 sim.ev("garbage_dump", x=rear[0], y=rear[1], z=2.6)
@@ -415,6 +427,17 @@ class Garbage:
                     if p in peds:
                         peds.remove(p)
         self._tidy(job, b, st, ctl, rear, dt)
+        age = t-self.T_DUMP
+        for item in list(job.scatter):
+            if age > item[3]:
+                st["_spill"].insert(0,item[2])
+                job.scatter.remove(item)
+        if job.scatter or (0 < age < 3.2 and "spill" in job.snd):
+            job.snd.add("spill")
+            for worker,other in ((a,b),(b,a)):
+                worker.h = math.atan2(other.y-worker.y,other.x-worker.x)
+                worker.pose = "flinch" if age<1 else "argue"
+                worker.phase = math.sin(math.pi*age) if age<1 else age%1
         peds = sim.peds.list
         if t > self.T_WALK + 0.3:
             for p in job.crew:
@@ -483,6 +506,11 @@ class Garbage:
                 continue
             p = job.crew[1]
             hand = (grips.get(id(p)) or [(p.x,p.gz+.77,p.y)])[0]
+            for (sx,sy),height,q,span in job.scatter:
+                u = min(1.,(job.t-self.T_DUMP)/span)
+                x,y,z,size,spin,k = q
+                fly = sx+(x-sx)*u,height+(y-height)*u*u+.55*math.sin(math.pi*u),sy+(z-sy)*u
+                draw_spill(rl,V,[(*fly,size,spin+u*720,k)],None,dark)
             if job.mop:
                 x,y,z = job.mop
                 rl.draw_cylinder_ex(V(*hand),V(x,y,z),.023,.024,7,rl.Color(171,126,69,255))

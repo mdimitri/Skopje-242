@@ -2,7 +2,8 @@
 import math
 
 BASE = 38000
-CLIPS = ("flag", "call", "argue", "reach", "throw", "mop", "jet", "operate", "compress", "pads", "clear", "rise", "stand")
+CLIPS = ("flag", "call", "argue", "reach", "throw", "mop", "jet", "operate", "compress", "pads", "clear", "rise", "stand",
+         "film", "nose", "skid", "drench", "shake", "pour", "flinch", "checksole")
 N = 12
 
 
@@ -19,6 +20,20 @@ def decode(value):
 
 def stance(clip, u):
     wave = math.sin(math.tau*u)
+    if clip == "skid":
+        return .961-.39*math.sin(math.pi*u), -41*math.sin(math.pi*u)+13*wave
+    if clip == "drench":
+        return .91-.12*math.sin(math.pi*u), -15*math.sin(math.pi*u)
+    if clip == "shake":
+        return .93, 18+11*wave
+    if clip == "pour":
+        return .94-.14*math.sin(math.pi*u), 6+26*math.sin(math.pi*u)
+    if clip == "checksole":
+        return .91, 24+5*wave
+    if clip == "nose":
+        return .95, -6+4*wave
+    if clip == "flinch":
+        return .94-.12*u, -15*u
     if clip == "rise":
         return .3, -88+98*u
     if clip == "stand":
@@ -42,6 +57,23 @@ def stance(clip, u):
 
 def limbs(clip, u, side):
     wave = math.sin(math.tau*u)
+    arc = math.sin(math.pi*u)
+    if clip == "film":
+        return -6, 12, -48+3*wave, -61+4*wave
+    if clip == "nose":
+        return -4, 9, -32 if side>0 else -18-23*wave, -123 if side>0 else -28
+    if clip == "skid":
+        return side*63*arc, (19 if side>0 else 47)*arc, -15-118*arc+side*wave*32, -13-25*arc
+    if clip == "drench":
+        return side*29*arc, 29*arc, -21-102*arc, -12-52*arc
+    if clip == "shake":
+        return -5, 10, -17+side*37*wave, -35-32*wave
+    if clip == "pour":
+        return -9, 21, -19-52*arc, -19-11*arc
+    if clip == "flinch":
+        return -9*u, 25*u, -95*u, -42*u
+    if clip == "checksole":
+        return (-55+8*wave, 97, -25, -31) if side>0 else (0, 3, -48, -12)
     if clip == "rise":
         return -90-10*u, 36*u, 18*u, -25*u
     if clip == "stand":

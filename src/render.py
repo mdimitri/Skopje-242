@@ -17,6 +17,7 @@ import carmesh
 import carsketch
 import actions
 import characterart
+import streetreactions
 import civicmoves
 import rescueart
 import umbfx
@@ -2270,7 +2271,7 @@ class Renderer:
             peds.extend(contact_meshes(missions, rect, t))
             for x, gy, z, h, *_ in peds:
                 sh.append((x, z, h, 0.14, 0.24, 60, gy, 1.75))
-        hose_crew = {id(c) for j in getattr(getattr(sim, "services", None), "jobs", ())
+        hose_crew = {id(c): c for j in getattr(getattr(sim, "services", None), "jobs", ())
                      if j.kind == "fire" and j.state == "work" for c in j.crew}
         far2 = 60.0 ** 2 if is_mirror else (90.0 ** 2 if self._ppm < 4.0 else (105.0 ** 2 if getattr(self, "_far_overview", False) else 1e18))
         mcx, mcz = (rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5
@@ -2345,6 +2346,8 @@ class Renderer:
                     frame, y = rescueart.recovery(patient.work_t), 0.
                 elif p.pose in civicmoves.CLIPS and p.arch in characterart.DESIGNS:
                     frame = civicmoves.frame(p.pose, getattr(p, "phase", p.anim % 1))
+                elif getattr(p,"whip",0.) and p.pose=="spray":
+                    frame = civicmoves.frame("flinch", p.whip)
                 elif p.pose == "spray":                              # fire fighter: arms out holding the nozzle
                     frame = civicmoves.frame("jet", p.anim % 1) if p.arch in characterart.DESIGNS else 4
                 elif p.pose == "work":                             # building site: hammering / shovelling, arms up and down
@@ -2375,8 +2378,14 @@ class Renderer:
                         frame = characterart.UMB_JUMP
                 if p.pose in ("compress", "pads", "clear", "reach"):
                     pg = max(pg, w.ground_y(px_,py_), w.ground_y(px_-.38*math.cos(p.h),py_-.38*math.sin(p.h)))
-                peds.append((px_, y + pg, py_, p.h + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
-                             None, id(p) if id(p) in hose_crew else None, umb_id, None, id(p)))
+                face = p.h
+                if getattr(p,"protest",0.) > getattr(getattr(sim,"reactions",None),"now",0.) and p.pose!="reach":
+                    face = math.atan2(p.offender.y-p.y,p.offender.x-p.x)
+                    frame = civicmoves.frame("argue",sim.sim_t%1)
+                if p.pose=="drench":
+                    y += .22*math.sin(math.pi*p.phase)
+                peds.append((px_, y + pg, py_, face + p.spin, p.arch, p.shirt, frame, p.skin, lean, pg,
+                             None, hose_crew.get(id(p)), umb_id, None, id(p)))
                 if p.mode not in ("dead", "ko") and p.down_t <= 0.0:
                     sh.append((px_, py_, p.h, 0.14, 0.24, 60, pg, 1.75))
         high_alt = getattr(self, "_high_alt", False)
@@ -2642,6 +2651,8 @@ class Renderer:
                         rl.rl_begin(rl.RL_TRIANGLES)
                         sim.crews._cone(rl, x, max(p.gz,y-.18), z)
                         rl.rl_end()
+        if not is_mirror and hasattr(sim,"reactions"):
+            sim.reactions.draw(rl,sim,self._service_grips)
         self._service_hoses(sim, rect)
         self._service_defibrillators(sim, rect)
         for f in sim.chaos.fly:                                      # punched / blasted props tumbling then fading after 30 s
@@ -2719,7 +2730,8 @@ class Renderer:
             for c in crew:
                 worker_y = c.gz if c.gz is not None else w.level(c.x, c.y, split_y)
                 hand = self._hose_hands.get(id(c))
-                end = (hand[0]-.11*math.cos(c.h), hand[2]-.11*math.sin(c.h)) if hand is not None else (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
+                angle = streetreactions.spray_angle(c)
+                end = (hand[0]-.11*math.cos(angle), hand[2]-.11*math.sin(angle)) if hand is not None else (c.x + math.cos(c.h) * 0.4, c.y + math.sin(c.h) * 0.4)
                 hose(split, end, split_y, hand[1] if hand is not None else worker_y + 0.65, .044+.014*min(1., j.spray_t*2))
 
     def _service_defibrillators(self, sim, rect):
@@ -3095,7 +3107,10 @@ class Renderer:
                     hand = grip[0]
                     c, s = math.cos(h), math.sin(h)
                     hx, hy, hz = x + c * hand[0] - s * hand[2], y + hand[1], z + s * hand[0] + c * hand[2]
-                    self._hose_hands[ex[3]] = (hx, hy, hz)
+                    hx, hy, hz = streetreactions.nozzle(ex[3], (hx,hy,hz))
+                    angle = streetreactions.spray_angle(ex[3])
+                    c, s = math.cos(angle), math.sin(angle)
+                    self._hose_hands[id(ex[3])] = (hx, hy, hz)
                     if getattr(self, "motion", None) is not None:
                         self.motion.end_pass()
                     rl.draw_cylinder_ex(V3(hx - c * 0.11, hy, hz - s * 0.11),

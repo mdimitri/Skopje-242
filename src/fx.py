@@ -227,7 +227,8 @@ class Particles:
             for c in job.crew:
                 if c.pose != "spray":
                     continue
-                hx, hz = math.cos(c.h), math.sin(c.h)
+                angle = c.h + getattr(c,"whip_angle",0.)
+                hx, hz = math.cos(angle), math.sin(angle)
                 hand = hands.get(id(c))
                 if hand is None:
                     base = c.gz if c.gz is not None else _gy(c.x, c.y)
@@ -236,7 +237,11 @@ class Particles:
                 start = hand[0] + .24*hx, hand[1] - .025, hand[2] + .24*hz
                 sweep = .33 * math.sin(t*3.1 + c.h)
                 hit = x - .55*hx - sweep*hz, y + height + .12, z - .55*hz + sweep*hx
-                self.jet(start, hit, t, dt, dark, heat, y)
+                u = getattr(c,"whip",0.)
+                if u:
+                    stray = c.x+4*hx, (c.gz or 0.)+.06, c.y+4*hz
+                    hit = tuple(a+(b-a)*u for a,b in zip(hit,stray))
+                self.jet(start, hit, t, dt, dark, heat*(1-u), y)
 
     def jet(self, start, hit, t, dt, dark, heat=0., base=None):
         self.jets.append((start, hit, t))

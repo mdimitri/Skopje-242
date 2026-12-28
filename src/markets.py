@@ -28,6 +28,8 @@ def update(sim, fx, fz):
     if not 7 <= hour < 19:
         sim.market_reply = None
         return
+    if getattr(sim,"mode",None)=="foot":
+        avoid_people(sim)
     if now < getattr(sim, "market_next", 0):
         return
     sim.market_next = now + .75
@@ -91,14 +93,28 @@ ASIDES = (TXT("markets.0025"), TXT("markets.0026"), TXT("markets.0027"), TXT("ma
 
 def counters(world):
     rings = list(getattr(world, "market_supplies", ()))
-    for x,z,a,n,small in world.market_rows:
+    types = getattr(world,"market_types",())
+    for row,(x,z,a,n,small) in enumerate(world.market_rows):
         c,s = math.cos(a),math.sin(a)
         for side in ((1,) if small else (-1,1)):
             v = .54 if small else side*2.08
-            length = n*1.3-.04
-            ring = [(x+c*u-s*w,z+s*u+c*w) for u,w in
-                    ((-length,v-.47),(length,v-.47),(length,v+.47),(-length,v+.47))]
-            rings.append(ring)
+            def box(u,v,du,dv):
+                rings.append([(x+c*r-s*q,z+s*r+c*q) for r,q in
+                              ((u-du,v-dv),(u+du,v-dv),(u+du,v+dv),(u-du,v+dv))])
+            # 2.53 x .95 m metal lips at 2.60 m pitch. Gaps are narrower than a foot.
+            box(0,v-.0125*side,n*1.3-.035,.4875)
+            if not types or types[row].startswith("street"):
+                continue
+            for i in range(n):
+                u = (2*i+1-n)*1.3
+                for post in ((u-1.26,u+1.26) if i==n-1 else (u-1.26,)):
+                    box(post,1.73 if small else side*3.23,.038,.038)
+                    if not small:
+                        box(post,side*1.58,.038,.038)
+            if not small and types[row] in ("bunjakovec","cair") and types.index(types[row])==row:
+                for end in (-1,1):
+                    box(end*n*1.3,side*1.52,.115,.115)
+                    box(end*n*1.3,side*2.4,.03,.77)
     for ring in rings:
         for (ax,az),(bx,bz) in zip(ring,ring[1:]+ring[:1]):
             for i in range(math.floor(min(ax,bx)/world.cg),math.floor(max(ax,bx)/world.cg)+1):
@@ -113,24 +129,36 @@ def crowd(renderer, rect, hour, t, peds, shadows):
     px,_,pz = renderer.frustum.p
     near = []
     for row,(x,z,a,n,small) in enumerate(world.market_rows):
-        if (x-px)**2+(z-pz)**2 > (58+n*1.3)**2:
+        if (x-px)**2+(z-pz)**2 > (82+n*1.3)**2:
             continue
         c,s = math.cos(a),math.sin(a)
 
         def person(u,v,h,arch,frame,slot):
             xx,zz = x+c*u-s*v,z+s*u+c*v
-            if (xx-px)**2+(zz-pz)**2 > 58**2 or not renderer._in(xx,zz,rect,1.):
+            if (xx-px)**2+(zz-pz)**2 > 82**2 or not renderer._in(xx,zz,rect,1.):
                 return
             y = world.ground_y(xx,zz)
-            if close and (slot%2==0 or not walking):
-                y = board_base + (.1 if slot%2 else .3)
+            if close:
+                blend = min(1.,abs(step-.9)/.75) if slot%2 else 0.
+                y = (board_base+(.1 if slot%2 else .3))*(1-blend)+y*blend
             if distance < 10**2 and not walking:
-                pair.append((len(peds),choice+(slot%2)*len(marketmoves.SELL)))
-            peds.append((xx,y,zz,a+h,arch,(row+slot+side)%3,frame,(row+slot)%4,0.,y,None,None,-1,None,
+                pair.append((len(peds),choice+(slot%2)*len(marketmoves.SELL),a+h))
+            # Eyes follow passing customers between transactions.
+            look = .16*math.sin(phase*1.1+slot)*math.sin(math.pi*(phase%6)/6)
+            peds.append((xx,y,zz,a+h+(0 if walking else look),arch,(row+slot+side)%3,frame,(row+slot)%4,0.,y,None,None,-1,None,
                          ("market",row,side,slot)))
             shadows.append((xx,zz,a+h,.14,.24,60,y,1.75))
 
         types = getattr(world,"market_types",())
+        # Stagger aisle visitors between rows. They turn around before reaching the gates.
+        for slot,u,v,h,arch,speed in browsers(row,n,small,hour,t):
+            xx,zz = x+c*u-s*v,z+s*u+c*v
+            if (xx-px)**2+(zz-pz)**2<82**2 and renderer._in(xx,zz,rect,1.):
+                gy = world.ground_y(xx,zz)
+                frame = renderer._gait(arch,t*speed,False,True) if speed else 12
+                peds.append((xx,gy,zz,a+h,arch,row%3,frame,slot%4,0.,gy,None,None,-1,None,
+                             ("aisle",row,0,slot)))
+                shadows.append((xx,zz,a+h,.14,.24,60,gy,1.75))
         produce = not types or types[row] not in ("flowers","carsija")
         for side in ((1,) if small else (-1,1)):
             v = .54 if small else side*2.08
@@ -138,9 +166,9 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                 u = (2*i+1-n)*1.3
                 cx,cz = x+c*u-s*v,z+s*u+c*v
                 distance = (cx-px)**2+(cz-pz)**2
-                if distance > 60**2:
+                if distance > 84**2:
                     continue
-                close = distance <= 17**2 and bool(types)
+                close = bool(types)
                 if close:
                     board_base = world.th(cx,cz)
                 seller,arch,phase,direction,step = stall(row,side,i,hour,t)
@@ -163,7 +191,58 @@ def crowd(renderer, rect, hour, t, peds, shadows):
                     near.append((distance,pair,tick))
     # Keep both ends of a transaction on the same tick and detail level.
     for _,pair,tick in sorted(near)[:3]:
-        for index,clip in pair:
+        for index,clip,heading in pair:
             ped = peds[index]
             frame = marketmoves.BASE+clip*marketmoves.STEPS+tick
-            peds[index] = ped[:6]+(frame,)+ped[7:]
+            peds[index] = ped[:3]+(heading,)+ped[4:6]+(frame,)+ped[7:]
+
+def browsers(row,n,small,hour,t):
+    """One shopper per section of the aisle with a short look towards each end stall."""
+    if not 7.25<=hour<18.75 or n<3:
+        return
+    sections = max(1,n//5)
+    width = n*2.6/sections
+    for i in range(sections):
+        length = width-1.6
+        speed = .78+.11*((row+3*i)%5)
+        walk = length/speed
+        phase = (t+17.9*row+6.6*i)%(2*(walk+2.6))
+        direction = 1 if phase<walk+2.6 else -1
+        phase %= walk+2.6
+        u = (i+.5)*width-n*1.3+direction*(min(walk,phase)*speed-length*.5)
+        turn = max(0.,(phase-walk)/2.6)
+        angle = math.pi*(0 if direction>0 else 1)+math.pi*turn*turn*(3-2*turn)
+        yield i,u,(-1.32 if small else 0.),angle,(0,3,7,16,19,45,58)[(row+i)%7],speed if phase<walk else 0.
+
+
+def avoid_people(sim):
+    """Use the same time and row coordinates as the rendered actors."""
+    p = sim.walker
+    initial = p.x,p.y
+    for row,(x,z,a,n,small) in enumerate(sim.w.market_rows):
+        if math.hypot(p.x-x,p.y-z)>n*1.3+5:
+            continue
+        c,s = math.cos(a),math.sin(a)
+        def avoid(u,v):
+            dx,dy = p.x-x-c*u+s*v,p.y-z-s*u-c*v
+            d = math.hypot(dx,dy)
+            if d<.55 and abs(p.az-sim.w.ground_y(p.x-dx,p.y-dy))<1.6:
+                if d<.001:
+                    dx,dy,d = c*.001,s*.001,.001
+                p.x += dx*(.55-d)/d
+                p.y += dy*(.55-d)/d
+        for _,u,v,*_ in browsers(row,n,small,sim.clock.hour,sim.sim_t):
+            avoid(u,v)
+        for side in ((1,) if small else (-1,1)):
+            v = .54 if small else side*2.08
+            for i in range(n):
+                u = (2*i+1-n)*1.3
+                if abs((p.x-x)*c+(p.y-z)*s-u)>1.6:
+                    continue
+                avoid(u,v+side*marketmoves.DISTANCE)
+                _,buyer,_,direction,step = stall(row,side,i,sim.clock.hour,sim.sim_t)
+                if buyer is not None:
+                    du,offset = approach(direction,step)
+                    avoid(u+du,v-side*offset)
+    if initial != (p.x,p.y):
+        p.push_out(sim.w)

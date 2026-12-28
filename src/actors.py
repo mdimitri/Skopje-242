@@ -6376,6 +6376,8 @@ class Sim:
         self.services = services.Services(self)
         import pajak
         self.pajak = pajak.Patrol()
+        import streetreactions
+        self.reactions = streetreactions.Reactions()
         self.trains = trains.Trains(world)
         self.dens_traffic = self.dens_peds = 1.0
         self.lane_assist, self.lane_assist_on = LaneAssist(), True
@@ -7704,6 +7706,7 @@ class Sim:
             self.chaos.update(dt)
         if not self.client:
             self.pajak.update(self, dt)
+            self.reactions.update(self, dt)
             self._gb_acc = getattr(self, "_gb_acc", 0.0) + dt
             self._gb_skip = (getattr(self, "_gb_skip", 0) + 1) % 3
             if self._gb_skip == 0:

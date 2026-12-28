@@ -28,10 +28,17 @@ def shapes():
 BOX, ROUND = shapes()
 
 
-def counter(pattern):
+# Keep silhouettes and colours at a distance without submitting hundreds of tiny spheres.
+OCT = np.array([[(sx,0,0),(0,sy,0),(0,0,sz)][::sx*sy*sz]
+                for sx in (-1,1) for sy in (-1,1) for sz in (-1,1)],np.float32).reshape(-1,3)*.52
+
+
+def counter(pattern, distant=False):
     rng = random.Random(pattern)
     pieces = []
     def part(x,y,z,w,h,d,rgb,shape=BOX,tilt=0):
+        if distant and shape is ROUND:
+            shape = OCT
         points = shape * np.array([w,h,d],np.float32)
         if tilt:
             c,s = math.cos(tilt),math.sin(tilt)
@@ -136,10 +143,10 @@ def counter(pattern):
     tri = pos.reshape(-1,3,3)
     normals = np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
     normals /= np.linalg.norm(normals,axis=1)[:,None]
-    shade = .73+.27*np.maximum(0,normals @ [-.45,.8,-.4])
+
     colors = np.full((len(pos),4),255,np.uint8)
-    colors[:,:3] = np.clip(rgb*shade.repeat(3)[:,None],0,255)
-    return pos,np.zeros((len(pos),2),np.float32),colors
+    colors[:,:3] = np.clip(rgb,0,255)
+    return pos,np.zeros((len(pos),2),np.float32),colors,np.repeat(normals,3,axis=0)
 
 
 def nearby(world, px, pz, radius):
@@ -163,17 +170,19 @@ def draw(renderer):
     import pyray as rl
     px,_,pz = renderer.frustum.p
     models = renderer.market_models
-    built = False
-    for pattern,x,z,a in nearby(renderer.w,px,pz,24):
+    # Warm the shared meshes before the first visible bay, even when approaching backwards.
+    built = 0
+    for pattern,x,z,a in nearby(renderer.w,px,pz,68):
         y = renderer.w.th(x,z)+.1
-        if not renderer.frustum.sphere(x,y+1.4,z,2.):
+        distance = math.hypot(x-px,z-pz)
+        distant = distance>22
+        key = (pattern,distant)
+        if key not in models and (built<2 or distance<36):
+            models[key] = gl3d.object_detail(gl3d.make_model(*counter(*key)), "cloth", pattern)
+            built += 1
+        if distance>=51 or key not in models or not renderer.frustum.sphere(x,y+1.4,z,2.):
             continue
-        if pattern not in models:
-            if built:
-                continue
-            models[pattern] = gl3d.make_model(*counter(pattern))
-            built = True
-        if (x-px)**2+(z-pz)**2>17**2:
-            continue
-        rl.draw_model_ex(models[pattern],rl.Vector3(x,y,z),rl.Vector3(0,1,0),
-                         -math.degrees(a),rl.Vector3(1,1,1),rl.WHITE)
+        fade = min(1.,(51-distance)/15)
+        tint = rl.Color(255,255,255,int(255*fade*fade*(3-2*fade)))
+        rl.draw_model_ex(models[key],rl.Vector3(x,y,z),rl.Vector3(0,1,0),
+                         -math.degrees(a),rl.Vector3(1,1,1),tint)

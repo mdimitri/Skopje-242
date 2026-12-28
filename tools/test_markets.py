@@ -32,11 +32,32 @@ class Markets(unittest.TestCase):
     def test_shift(self):
         self.assertFalse(self.poses(6.99))
         self.assertEqual(len(self.poses(7)),12)
-        self.assertEqual(len(self.poses(12)),24)
+        self.assertEqual(len(self.poses(12)),25)
         self.assertNotEqual(self.poses(12)[1::2],self.poses(12,1)[1::2])
         self.assertFalse(self.poses(19))
         self.r.frustum.p = (500,0,0)
         self.assertFalse(self.poses(12))
+
+    def test_browsers_and_contact(self):
+        import actors
+        p = actors.Walker(0,0,0)
+        self.w.points_near = lambda *a: ()
+        self.w.edges_near = lambda *a: ()
+        p.az=2.
+        sim = SimpleNamespace(w=self.w,walker=p,sim_t=1.,clock=SimpleNamespace(hour=12))
+        for tick in range(60):
+            sim.sim_t=tick*.2
+            people=self.poses(12,sim.sim_t)
+            aisle=[a for a in people if a[-1][0]=="aisle"]
+            self.assertEqual(len(aisle),1)
+            for person in (aisle[0],people[1]):
+                p.x,p.y = p.lx,p.ly = person[0]+.1,person[2]
+                markets.avoid_people(sim)
+                self.assertGreaterEqual(math.hypot(p.x-person[0],p.y-person[2]),.549)
+        self.w.market_types=["bit","street_bit"]
+        markets.counters(self.w)
+        walls = set(w for group in self.w.cgrid.values() for w in group)
+        self.assertTrue(any(abs(z-3.268)<.001 for x,z,*_ in walls))
 
     def test_performances(self):
         import marketmoves as moves
