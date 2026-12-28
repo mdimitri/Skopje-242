@@ -2,7 +2,7 @@
 
 One long hall runs along the building's long axis: two walking lanes either side of a central opening through which the
 lower and upper floors are seen (not reachable), six escalators in the opening (start / middle / end, one along each lane),
-shops with window displays on the outer side of each lane.  Doors sit on the real footprint walls: west (ул. 11 Октомври,
+shops with window displays on the outer side of each lane.  Doors sit on the walls the building has now (fit()): west (ул. 11 Октомври,
 the square), east (ул. Стив Наумов), north (Кеј 13 Ноември) and south (парк Жена Борец).
 
 Walking through a door switches the walker to `indoor` (actors.Walker uses collide() / floor instead of the city walls) and
@@ -15,16 +15,10 @@ import numpy as np
 C = (541.49, 298.69)                         # footprint centre (game metres)
 ANG = math.radians(22.0)                     # long axis
 CA, SA = math.cos(ANG), math.sin(ANG)
-A0, A1 = -136.0, 129.0                       # hall ends (the walls at -139.8 / 132.4 are the building's own)
-H0, H1 = -120.0, 115.0                       # the central opening
 LANE_I, LANE_O, SHOP = 3.5, 8.5, 11.5        # |n| of the opening edge, the shopfronts, the shops' back walls
 CEIL, UP, LOW = 4.5, 5.0, -5.0               # ceiling under the upper floor's slab, upper floor, lower floor
 ROOF = 10.0
 R = 0.38                                     # walker radius (as actors.Walker.push_out)
-# doors: (name, axis 'a'|'n', wall coordinate, outward sign, centre along the wall, half width)
-DOORS = (("west", "a", -139.8, -1, 0.0, 3.0), ("east", "a", 132.4, 1, 0.0, 3.0),
-         ("north", "n", -44.6, -1, 0.0, 2.8), ("south", "n", 66.2, 1, 0.0, 2.8))
-ESC_A = (-110.0, 0.0, 105.0)
 SHOPS = ("Бутик Ана", "Обувки Чекор", "Златара Вардар", "Книжарница Мисла", "Парфимерија Роза", "Мобилни Хало",
          "Слаткарница Шеќерче", "Кафе Корзо", "Аптека Здравје", "Играчки Лула", "Спорт Маратон", "Оптика Поглед",
          "Часовници Тик-так", "Цвеќара Божур", "Пекара Бурек", "Фризер Стил", "Кожна галантерија", "Детска мода Мими",
@@ -41,20 +35,40 @@ def to_local(x, y):
     return dx * CA + dy * SA, -dx * SA + dy * CA
 
 
-def _walk_rects():
-    """Walkable rectangles (a0, a1, n0, n1), already shrunk by the walker radius."""
+CM = 0.6                                     # the camera keeps this far from every wall (its near plane would cut through)
+
+
+def fit(ring=None):
+    """Hall, doors, walkable and camera rectangles between the walls of the building: its footprint, or the shopfronts behind
+    the arcades of its Ultra model."""
+    global WEST, EAST, NORTH, SOUTH, A0, A1, H0, H1, ESC_A, DOORS, WALK, CAMR
+    WEST, EAST, NORTH, SOUTH = -139.8, 132.4, -44.6, 66.2
+    if ring is not None:
+        q = [to_local(x, y) for x, y in ring]
+        hits = {0: [], 1: []}                                # where the walls cross n = 0 and a = 0
+        for p, r in zip(q, q[1:] + q[:1]):
+            for ax in (0, 1):
+                u, v = p[1 - ax], r[1 - ax]
+                if (u > 0) != (v > 0):
+                    hits[ax].append(p[ax] + (r[ax] - p[ax]) * u / (u - v))
+        WEST, EAST, NORTH, SOUTH = min(hits[0]), max(hits[0]), min(hits[1]), max(hits[1])
+    A0, A1 = WEST + 3.8, EAST - 3.4                          # hall ends
+    H0, H1 = A0 + 16.0, A1 - 14.0                            # the central opening
+    ESC_A = (H0 + 10.0, 0.0, H1 - 10.0)
+    # doors: (name, axis 'a'|'n', wall coordinate, outward sign, centre along the wall, half width)
+    DOORS = (("west", "a", WEST, -1, 0.0, 3.0), ("east", "a", EAST, 1, 0.0, 3.0),
+             ("north", "n", NORTH, -1, 0.0, 2.8), ("south", "n", SOUTH, 1, 0.0, 2.8))
     r = [(A0, A1, -LANE_O, -LANE_I), (A0, A1, LANE_I, LANE_O),                     # the two lanes
          (A0, H0, -LANE_O, LANE_O), (H1, A1, -LANE_O, LANE_O),                    # the end halls joining them
-         (-139.8 - 3.0, A0 + 1.0, -3.0, 3.0), (A1 - 1.0, 132.4 + 3.0, -3.0, 3.0), # west / east doors (out past the wall)
-         (-2.8, 2.8, -44.6 - 3.0, -LANE_O + 1.0), (-2.8, 2.8, LANE_O - 1.0, 66.2 + 3.0)]   # north / south corridors
-    return [(a0 + R, a1 - R, n0 + R, n1 - R) for a0, a1, n0, n1 in r]
+         (WEST - 3.0, A0 + 1.0, -3.0, 3.0), (A1 - 1.0, EAST + 3.0, -3.0, 3.0),     # west / east doors (out past the wall)
+         (-2.8, 2.8, NORTH - 3.0, -LANE_O + 1.0), (-2.8, 2.8, LANE_O - 1.0, SOUTH + 3.0)]   # north / south corridors
+    WALK = [(a0 + R, a1 - R, n0 + R, n1 - R) for a0, a1, n0, n1 in r]
+    CAMR = [(A0 + CM, A1 - CM, -LANE_O + CM, LANE_O - CM, CEIL - 0.4),                                  # hall (over the opening too)
+            (WEST + CM, A0 + 1.0, -3.0 + CM, 3.0 - CM, 2.9), (A1 - 1.0, EAST - CM, -3.0 + CM, 3.0 - CM, 2.9),   # door halls, not out of the door
+            (-2.8 + CM, 2.8 - CM, NORTH + CM, -LANE_O + 1.0, 3.2), (-2.8 + CM, 2.8 - CM, LANE_O - 1.0, SOUTH - CM, 3.2)]   # corridors (lower ceiling)
 
 
-WALK = _walk_rects()
-CM = 0.6                                     # the camera keeps this far from every wall (its near plane would cut through)
-CAMR = [(A0 + CM, A1 - CM, -LANE_O + CM, LANE_O - CM, CEIL - 0.4),                                  # hall (over the opening too)
-        (-139.8 + CM, A0 + 1.0, -3.0 + CM, 3.0 - CM, 2.9), (A1 - 1.0, 132.4 - CM, -3.0 + CM, 3.0 - CM, 2.9),   # door halls, not out of the door
-        (-2.8 + CM, 2.8 - CM, -44.6 + CM, -LANE_O + 1.0, 3.2), (-2.8 + CM, 2.8 - CM, LANE_O - 1.0, 66.2 - CM, 3.2)]   # corridors (lower ceiling)
+fit()
 
 
 def _inside(rects, a, n):
@@ -73,6 +87,8 @@ def _outside_door(a, n):
 class Mall:
     def __init__(self, world):
         self.w = world
+        here = [b["ring"] for b in world.buildings if len(b["ring"]) > 12 and math.dist(np.mean([b["ring"]], 1)[0], C) < 60]
+        fit(max(here, key=lambda q: np.ptp(np.asarray(q)[:, 0])) if here else None)
         gs = []
         for nm, ax, w, s, c, hw in DOORS:
             a, n = (w + s, c) if ax == "a" else (c, w + s)
@@ -95,7 +111,7 @@ class Mall:
                 wk.indoor = None                                 # walked out (or teleported away)
                 wk.az = None
             return
-        if wk.health <= 0:
+        if wk.health <= 0 or self._over(wk):
             return
         va, vn = wk.vx * CA + wk.vy * SA, -wk.vx * SA + wk.vy * CA
         for nm, ax, w, s, c, hw in DOORS:
@@ -105,6 +121,10 @@ class Mall:
                 wk.az = self.floor
                 return
 
+    def _over(self, wk):
+        """On the open gallery above a door."""
+        return wk.az is not None and wk.az > self.floor + 2.5
+
     def door_key(self, sim):
         """Enter / F within 4 m of a door: step through it (in from the street, out from the hall).  True when used."""
         wk = sim.walker if sim.mode == "foot" else None
@@ -112,6 +132,8 @@ class Mall:
             return False
         a, n = to_local(wk.x, wk.y)
         inside = getattr(wk, "indoor", None) is self
+        if self._over(wk):
+            return False
         for nm, ax, w, s, c, hw in DOORS:
             u, v = (a, n) if ax == "a" else (n, a)
             if abs(v - c) < hw + 1.0 and -4.0 < (u - w) * s * (-1 if inside else 1) < 4.0:
@@ -159,7 +181,7 @@ class Mall:
     def in_hall(self, x, y):
         """Inside the mall's hall or its corridors (up to the building's walls)."""
         a, n = to_local(x, y)
-        return (-139.8 < a < 132.4 and abs(n) < SHOP + 1.5) or (abs(a) < 4.5 and -44.6 < n < 66.2)
+        return (WEST < a < EAST and abs(n) < SHOP + 1.5) or (abs(a) < 4.5 and NORTH < n < SOUTH)
 
     # ---------------------------------------------------------------- geometry
     def build(self):
@@ -202,7 +224,7 @@ class Mall:
         # ---- walking floor: lanes, end halls, corridors
         for a0, a1, n0, n1 in ((A0, A1, -LANE_O, -LANE_I), (A0, A1, LANE_I, LANE_O), (A0, H0, -LANE_I, LANE_I), (H1, A1, -LANE_I, LANE_I)):
             tiles(a0, a1, n0, n1, 0.0, (214, 206, 190), (178, 170, 156))
-        for a0, a1, n0, n1 in ((-139.8, A0, -3, 3), (A1, 132.4, -3, 3), (-2.8, 2.8, -44.6, -LANE_O), (-2.8, 2.8, LANE_O, 66.2)):
+        for a0, a1, n0, n1 in ((WEST, A0, -3, 3), (A1, EAST, -3, 3), (-2.8, 2.8, NORTH, -LANE_O), (-2.8, 2.8, LANE_O, SOUTH)):
             tiles(a0, a1, n0, n1, 0.0, (190, 182, 168), (160, 152, 140))
         # ---- shopfronts: three levels, both sides, along the hall
         names = list(SHOPS)
@@ -307,7 +329,7 @@ class Mall:
             box(a_, a_ + 0.01, LOW, 0.0, -LANE_O, LANE_O, WALL, "aA")
             box(a_ - 0.02, a_ + 0.02, 0.0, 1.05, -LANE_I, LANE_I, GLASS, "aA", None)                     # balustrade across the end
             box(a_ - 0.02, a_ + 0.02, UP, UP + 1.05, -LANE_I, LANE_I, GLASS, "aA", None)
-        for (n0, n1) in ((-44.6, -LANE_O), (LANE_O, 66.2)):
+        for (n0, n1) in ((NORTH, -LANE_O), (LANE_O, SOUTH)):
             for a_ in (-2.8, 2.8):
                 box(a_, a_ + 0.01, 0.0, 3.6, n0, n1, (205, 196, 182), "aA")
             box(-2.8, 2.8, 3.6, 3.65, n0, n1, CEILC, "b")

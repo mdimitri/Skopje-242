@@ -10,13 +10,15 @@ import shapely as sh
 
 import centar_river as river
 from centar_buildings import ring
-from centar_facade import Building
+from centar_facade import Building, Wall
 from centar_ministries import walls
+import mall as mall_hall  # noqa: E402  (src, on the path since square_kit)
 
-PANEL, PANEL_D, CONCRETE, CONCRETE_D = (222, 214, 194), (196, 187, 166), (188, 180, 162), (150, 143, 128)
+PANEL, PANEL_D, CONCRETE, CONCRETE_D = (236, 233, 224), (206, 201, 188), (188, 180, 162), (150, 143, 128)
 WHITE, YELLOW, GREY, HEDGE, GRAVEL = (232, 231, 226), (226, 176, 34), (96, 104, 112), (62, 92, 46), (158, 154, 146)
 AWNING = ((28, 62, 132), (236, 234, 226), (150, 38, 36), (40, 96, 72), (224, 188, 90), (58, 62, 70))
 METAL = (40, 44, 48)
+STONE, PILLAR = (178, 180, 180), (120, 134, 152)
 
 
 class Signs(river.Part):
@@ -66,53 +68,265 @@ def awning(w, u0, u1, v, col, d=1.6, base=0., stripe=None):
         w.bar(a, b, v-.85, v-.6, base+d-.03, base+d, c, ends=False)
 
 
-def mall():
-    """Two shopping galleries under a floating band of ribbed white panels that hang on yellow brackets."""
+def rim(m, area, cut=None, least=.3):
+    """Walls round an outline, holes too, without the stretches inside `cut`."""
+    for p in getattr(area, "geoms", [area]):
+        for r in (p.exterior, *p.interiors):
+            c = list(r.coords)
+            for a, b in zip(c, c[1:]):
+                e = np.subtract(b, a)
+                n = np.array([e[1], -e[0]])/(np.hypot(*e)+1e-9)
+                if area.contains(sh.Point(np.add(a, b)/2+n*.05)):
+                    n = -n
+                line = sh.LineString([a, b])
+                for g in sh.get_parts(line-cut if cut is not None else line).tolist():
+                    if g.geom_type == "LineString" and g.length > least:
+                        yield Wall(m, *g.coords, np.add(a, b)/2+n)
+
+
+def plate(m, area, y0, y1, col, edge=None):
+    """Horizontal slab over an outline with holes."""
+    for p in sh.get_parts(area).tolist():
+        for t in sh.constrained_delaunay_triangles(p).geoms:
+            for y, up in (y0, -1), (y1, 1):
+                m.face([(x, y, z) for x, z in t.exterior.coords[:3]], col, (0, up, 0))
+    for w in rim(m, area, least=.01):
+        w.quad(0, w.L, y0, y1, 0, edge or col)
+
+
+def upright(w, area, d0, d1, col):
+    """A sheet of concrete that stands on a wall line: any outline in (u, v), holes too, from d0 to d1."""
+    for t in sh.constrained_delaunay_triangles(area).geoms:
+        for d, s in (d0, -1), (d1, 1):
+            w.m.face([w.at(u, v, d) for u, v in t.exterior.coords[:3]], col, (w.n[0]*s, 0, w.n[1]*s))
+    for r in (area.exterior, *area.interiors):
+        c = list(r.coords)
+        for a, b in zip(c, c[1:]):
+            n = np.array([b[1]-a[1], a[0]-b[0]])
+            if area.contains(sh.Point(np.add(a, b)/2+n/(np.hypot(*n)+1e-9)*.01)):
+                n = -n
+            w.m.face([w.at(*a, d0), w.at(*b, d0), w.at(*b, d1), w.at(*a, d1)], col, (w.t[0]*n[0], n[1], w.t[1]*n[0]))
+
+
+class Side:
+    """Metres along one side of the outline (s) and inwards from it (d)."""
+
+    def __init__(self, q, a, b):
+        self.o, t = np.array(q[a]), np.subtract(q[b], q[a])
+        self.L = float(np.hypot(*t))
+        self.t = t/self.L
+        self.n = np.array([-self.t[1], self.t[0]])
+        if (np.mean(q, 0)-self.o) @ self.n < 0:
+            self.n = -self.n
+
+    def at(self, s, d):
+        return self.o+self.t*s+self.n*d
+
+    def box(self, s0, s1, d0, d1):
+        return sh.Polygon([self.at(*p) for p in ((s0, d0), (s1, d0), (s1, d1), (s0, d1))])
+
+    def wall(self, m, s0, s1, d):
+        """Faces the street."""
+        return Wall(m, self.at(s0, d), self.at(s1, d), self.at((s0+s1)/2, d-1))
+
+
+V1, V2, TOP, GALLERY = 4.45, 9., 14.2, 4.8                  # ceilings of the two galleries, roof, floor of the upper one
+SPIRAL = (605.6, 344.4)                                     # the round stair by the glass tower
+RAMP = .4, 5.8                                              # both lanes of the ramp to the terrace lie between these depths
+
+
+def mall_plan():
+    """(outline, neighbours, shop walls, upper gallery with its terrace): the arcades run between the walls and the outline."""
     q = ring(28212881)
+    own = sh.Polygon(q)
+    near = sh.union_all([sh.make_valid(sh.Polygon(b["ring"])) for b in river.W.buildings
+                         if 0 < len(b["ring"]) and own.distance(sh.Point(np.mean(b["ring"], 0))) < 60])
+    near = sh.union_all([p for p in sh.get_parts(near).tolist() if (p & own).area < .5*p.area and p.distance(own) < 8])
+    south, west = Side(q, 17, 20), Side(q, 7, 10)
+    shell = own.buffer(-3.2, join_style="mitre")-south.box(-12, south.L+12, -1, 9.) | own & near.buffer(4.5, join_style="mitre")
+    shell = shell-west.box(-1, 27., -1, 13.4)
+    shell = shell.buffer(-1.5, join_style="mitre").buffer(1.5, join_style="mitre").simplify(.4) & own
+    shell = max(sh.get_parts(shell).tolist(), key=lambda p: p.area)
+    upper = own-south.box(3, 44, -2, RAMP[1]+.75)
+    upper = upper-west.box(-1, 6.6, -2, 9.6)-west.box(6.5, 18.7, -2, 3.)-west.box(18.6, 23.6, -2, 9.6)
+    return q, near, sh.Polygon(shell.exterior), max(sh.get_parts(upper).tolist(), key=lambda p: p.area), south, west
+
+
+def arcade():
+    """The ground under and before the galleries, paved by centar_ground.py."""
+    q, near, shell, _, south, _ = mall_plan()
+    return (sh.Polygon(q) | south.box(-2, south.L+2, -5, 1)).buffer(.6, join_style="mitre")-shell.buffer(-.4)-near
+
+
+def ground_of(m, side, s):
+    """Height of the street before one side, over the base of the model."""
+    return float(river.W.th_v(*[np.array([v]) for v in side.at(s, -.3)])[0])-m.base
+
+
+def flight(m, side, s0, s1, y0, y1, d0=0.):
+    """Straight stair inwards from the street between two thick concrete parapets."""
+    n = math.ceil((y1-y0)/.17)
+    r = (y1-y0)/n
+    for k in range(n):
+        a, b, y = d0+k*.3, d0+(k+1)*.3, y0+(k+1)*r
+        P = [side.at(*p) for p in ((s0, a), (s1, a), (s1, b), (s0, b))]
+        m.face([(P[0][0], y-r, P[0][1]), (P[1][0], y-r, P[1][1]), (P[1][0], y, P[1][1]), (P[0][0], y, P[0][1])], CONCRETE_D, (-side.n[0], 0, -side.n[1]))
+        m.face([(x, y, z) for x, z in P], CONCRETE, (0, 1, 0))
+    L = n*.3
+    for s, o in (s0, -1), (s1, 1):
+        w = Wall(m, side.at(s, d0-.5), side.at(s, d0+L), side.at(s+o, d0))
+        up = (y1-y0)/L
+        upright(w, sh.Polygon([(0, y0-1.), (L+.5, y0-1.), (L+.5, y1+1.1), (L-.6, y1+1.1), (.5, y0+1.15), (0, y0+1.15)]), 0, .3, STONE)
+        w.bar(L*.35, L*.35+2.6, y0+up*L*.35-.15, y0+up*L*.35+.05, .3, .34, CONCRETE_D)
+    return L
+
+
+def ramp(m, south):
+    """The concrete ramp from the park up to the terrace: two lanes one beside the other and a turn, with the pierced fin."""
+    ground = lambda s, d: float(river.W.th_v(*[np.array([v]) for v in south.at(s, d)])[0])-m.base
+    mid, r, w = sum(RAMP)/2, 1.42, 1.22                     # centre line of the turn, its radius, half a lane
+    S, turn = 44., 8.
+    line = [(s, mid-r) for s in np.arange(S, turn, -2.)]
+    line += [(turn-r*math.sin(a), mid-r*math.cos(a)) for a in np.linspace(0, math.pi, 15)]
+    line += [(s, mid+r) for s in np.arange(turn+2, S+.1, 2.)]
+    line = np.array(line)
+    far = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    y0 = ground(S, mid-r)
+    y = y0+(GALLERY-y0)*far/far[-1]
+    d = np.gradient(line, axis=0)
+    d /= np.hypot(*d.T)[:, None]
+    side = np.column_stack((d[:, 1], -d[:, 0]))             # to the outer side of the turn
+    if side[len(side)//2] @ (line[len(line)//2]-(turn, mid)) < 0:
+        side = -side
+    def ribbon(e0, e1, v0, v1, col, first=0, last=None):
+        A = [[(*south.at(*(p+n*e)), h) for e in (e0, e1)] for p, n, h in zip(line, side, y)][first:last]
+        for (a, b), (a2, b2) in zip(A, A[1:]):
+            P = lambda p, v: (p[0], p[2]+v, p[1])
+            m.face([P(a, v1), P(b, v1), P(b2, v1), P(a2, v1)], col, (0, 1, 0))
+            m.face([P(a, v0), P(b, v0), P(b2, v0), P(a2, v0)], col, (0, -1, 0))
+            for p, p2, o in (a, a2, b), (b, b2, a):
+                if math.dist(p, p2) > .01:
+                    m.face([P(p, v0), P(p2, v0), P(p2, v1), P(p, v1)], col, (p[0]-o[0], 0, p[1]-o[1]))
+        for a, b in A[0], A[-1]:
+            o = A[1][0] if a is A[0][0] else A[-2][0]
+            m.face([(a[0], a[2]+v0, a[1]), (b[0], b[2]+v0, b[1]), (b[0], b[2]+v1, b[1]), (a[0], a[2]+v1, a[1])], col, (a[0]-o[0], 0, a[1]-o[1]))
+    ribbon(-w+.01, w, -.32, 0., CONCRETE_D)
+    ribbon(w, w+.16, -.5, 1.05, STONE)
+    n = len([s for s in np.arange(S, turn, -2.)])
+    for a, b in (0, n+1), (n+14, None):                     # the inner parapets end at the fin
+        ribbon(-w-.02, -w+.12, -.32, 1., STONE, a, b)
+    top = y0+(GALLERY-y0)*.5
+    fin = south.wall(m, turn-.6, turn+4.4, mid)
+    shape = sh.Polygon([(0, y0-.4), (2.2, y0-.4), (2.2, top+.6), (5., top+1.1), (1.9, top+3.1), (0, top+3.1)])-sh.Point(.95, top+2.3).buffer(.42)
+    upright(fin, shape, -.15, .15, STONE)
+    for s in 15., 23., 31., 39.:                            # piers under the lanes
+        for e, k in (mid-r, 0), (mid+r, 1):
+            h = np.interp(s, *(v[::-1] if k == 0 else v for v in (line[:n, 0] if k == 0 else line[n+15:, 0], y[:n] if k == 0 else y[n+15:])))-.3
+            g = ground(s, e)
+            if h-g > .5:
+                x, z = south.at(s, e)
+                m.block(x, g-.3, z, .9, h-g+.3, 1.1, CONCRETE_D, yaw=math.atan2(south.t[1], south.t[0]))
+
+
+def spiral(m, upper):
+    """The round stair: treads about a narrow eye inside one curling concrete band; it ends on the gallery."""
+    c = np.array(SPIRAL)
+    y0 = float(river.W.th_v(c[:1], c[1:])[0])-m.base
+    p = sh.shortest_line(sh.Point(c), upper.boundary).coords[1]
+    end = math.atan2(p[1]-c[1], p[0]-c[0])
+    R0, R1, n = .6, 2.95, math.ceil((GALLERY-y0)/.17)
+    r = (GALLERY-y0)/n
+    step = math.radians(385)/n
+    at = lambda a, e, v: (c[0]+math.cos(a)*e, v, c[1]+math.sin(a)*e)
+    for k in range(n):
+        a, b, y = end-(n-k)*step, end-(n-k-1)*step, y0+(k+1)*r
+        o = (-math.sin(a), 0, math.cos(a))
+        m.face([at(a, R0, y), at(a, R1, y), at(b, R1, y), at(b, R0, y)], CONCRETE, (0, 1, 0))
+        m.face([at(a, R0, y-r), at(a, R1, y-r), at(a, R1, y), at(a, R0, y)], CONCRETE_D, tuple(-v for v in o))
+        if k > 1:
+            m.face([at(a, R0, y-r-.2), at(a, R1, y-r-.2), at(b, R1, y-.2), at(b, R0, y-.2)], CONCRETE_D, (0, -1, 0))
+        for e0, e1 in (R0-.14, R0), (R1, R1+.16):
+            if e0 > 1 and k > n-6:                          # the way out to the gallery
+                continue
+            for e, s in (e0, -1), (e1, 1):
+                m.face([at(a, e, max(y0-.3, y-r-.45)), at(b, e, max(y0-.3, y-.45)), at(b, e, y+1.05), at(a, e, y-r+1.05)], STONE,
+                       (math.cos(a)*s, 0, math.sin(a)*s))
+            for v, up in (1.05, 1), (-.45, -1):
+                m.face([at(a, e0, y-r+v), at(a, e1, y-r+v), at(b, e1, y+v), at(b, e0, y+v)], STONE, (0, up, 0))
+    t = np.array([-math.sin(end), math.cos(end)])
+    o = np.array([math.cos(end), math.sin(end)])
+    L = math.dist(c, p)+.4
+    s0, s1 = -2.2, .35                                     # the landing: where the last treads leave the band
+    P = [c+o*e+t*s for s, e in ((s0, 1.95), (s1, .7), (s1, L), (s0, L))]
+    plate(m, sh.Polygon(P), GALLERY-.35, GALLERY, CONCRETE_D)
+    for s, k in (s0, -1), (s1, 1):
+        w = Wall(m, c+o*(R1-.95 if k < 0 else .7)+t*s, c+o*(L+.3)+t*s, c+t*(s+k)+o)
+        w.bar(0, w.L, GALLERY-.35, GALLERY+1.05, 0, .16, STONE)
+        w.quad(0, w.L, GALLERY, GALLERY+1.05, 0, STONE)
+        Wall(m, *(tuple(v) for v in (c+o*(R1-.95 if k < 0 else .7)+t*s, c+o*(L+.3)+t*s)), c+t*(s-k)+o).quad(0, w.L, GALLERY, GALLERY+1.05, 0, STONE)
+    return sh.LineString([c+o*(L-.4)+t*s0, c+o*(L-.4)+t*s1]).buffer(1.3, cap_style="flat")
+
+
+def mall():
+    """Open shopping galleries on two levels under a floating band of ribbed white panels that hang on yellow brackets. You walk
+    under the pillars, up the stairs on both sides of the main entrance, up the ramp from the park or the round stair, and along
+    the upper gallery and its terrace."""
+    q, near, shell, upper, south, west = mall_plan()
     m = Building(q)
+    m.base = float(np.mean(river.W.th_v(*np.array(q).T)))
     rng = random.Random(1973)
-    V1, V2, TOP = 4.3, 9., 14.2
-    for level, (inner, v0, v1) in enumerate(((offset(q, -2.2), .0, V1), (offset(q, -1.6), 5.4, V2))):
-        for w in walls(m, inner):                            # the shop fronts, set back under the slabs
+    blind = near.buffer(1.4)                                 # sides that lean on the next building
+    for level, (v0, v1) in enumerate(((-.6, V1), (GALLERY, V2))):
+        for w in rim(m, shell):                              # the shop fronts
+            if blind.contains(sh.Point(w.at(w.L/2, 0)[::2])):
+                continue
             n = max(1, round(w.L/4.))
             s = w.L/n
+            low = max(v0, 0)
             w.bar(0, w.L, v1-.75, v1, 0, .12, CONCRETE_D, ends=False)
+            w.quad(0, w.L, -2.4 if level == 0 else v0, low+.3, 0, METAL)
             for k in range(n):
                 a, b = k*s, (k+1)*s
-                w.quad(a, b, v0, v0+.3, 0, METAL)
-                w.quad(a, b, v0+.3, v1, 0, (52, 66, 76), mat=2, light=m.pane())
+                w.quad(a, b, low+.3, v1, 0, (52, 66, 76), mat=2, light=m.pane())
                 for x in (a, (a+b)/2):
-                    w.bar(x-.05, x+.05, v0, v1-.7, 0, .1, METAL, ends=False)
-                w.bar(a, b, v0+2.5, v0+2.6, 0, .1, METAL, ends=False)
-                if s > 3 and rng.random() < .75:             # name boards of the shops
+                    w.bar(x-.05, x+.05, low, v1-.7, 0, .1, METAL, ends=False)
+                w.bar(a, b, low+2.5, low+2.6, 0, .1, METAL, ends=False)
+                if s > 3 and rng.random() < .75:             # blank boards of the shops
                     w.bar(a+.4, b-.4, v1-.68, v1-.12, .1, .24, rng.choice(((206, 36, 40), (24, 78, 150), (30, 34, 38), (240, 238, 230), (28, 128, 84), (238, 176, 30))))
-                if s > 3 and (level or k % 3) and rng.random() < .8:
-                    c = rng.choice(AWNING)
-                    awning(w, a+.15, b-.15, v1-.75, c, 1.9 if level else 1.5, stripe=(236, 234, 226) if rng.random() < .25 else None)
-    slab(m, q, V1, V1+.35, CONCRETE)
-    slab(m, q, V2, V2+.3, CONCRETE_D)
-    for w in walls(m, q):
+                if s > 3 and level and rng.random() < .7:
+                    awning(w, a+.15, b-.15, v1-.75, rng.choice(AWNING), 1.7, stripe=(236, 234, 226) if rng.random() < .25 else None)
+    plate(m, upper-shell.buffer(-.2), V1, GALLERY, CONCRETE_D, WHITE)
+    done = spiral(m, upper)
+    L = flight(m, west, 1.6, 6.6, ground_of(m, west, 4), GALLERY)
+    flight(m, west, 18.6, 23.6, ground_of(m, west, 21), GALLERY)
+    ramp(m, south)
+    gaps = sh.union_all([blind, done, west.box(1.3, 6.9, L-1., L+1.4), west.box(18.3, 23.9, L-1., L+1.4),
+                         south.box(42, 45.4, sum(RAMP)/2+.1, RAMP[1]+.1)])
+    ways = sh.union_all([sh.LineString([mall_hall.to_world(*p), mall_hall.to_world(*o)]).buffer(3.4) for p, o in
+                         (((-150, 0), (140, 0)), ((0, -55), (0, 75)))])      # to the four doors (src/mall.py)
+    pillars = []
+    for w in rim(m, upper, blind | shell.buffer(.5), 2.):    # pillars of the arcade
         n = max(1, round(w.L/6.8))
-        for k in range(n+1):                                 # pillars of the arcade
-            u = min(max(k*w.L/n, .45), w.L-.45)
-            w.bar(u-.32, u+.32, 0, V1, -.75, -.1, CONCRETE)
-            w.bar(u-.22, u+.22, V1+.3, V2, -.6, -.2, CONCRETE)
-    for w in walls(m, offset(q, .9)):                        # gallery parapet with its planters
-        w.bar(0, w.L, V1-.35, V1+1.15, -.25, 0, WHITE)
-        w.quad(0, w.L, V1-.35, V1+1.15, -.95, CONCRETE_D)
-        w.quad(0, w.L, V1-.35, V1+1.15, -.25, WHITE)
-        for v, up in (V1-.35, -1), (V1+1., 1):
-            m.face([w.at(0, v, -.95), w.at(w.L, v, -.95), w.at(w.L, v, 0), w.at(0, v, 0)], CONCRETE_D, (0, up, 0))
+        for k in range(n+1):
+            p = np.array(w.at(min(max(k*w.L/n, .5), w.L-.5), 0, -.55)[::2])
+            if all(math.dist(p, o) > 2.6 for o in pillars) and upper.buffer(-.4).contains(sh.Point(p)) and (done | ways).distance(sh.Point(p)) > .8:
+                pillars.append(p)
+                m.block(p[0], -2.2, p[1], .55, V1+2.2, .55, PILLAR, yaw=math.atan2(w.t[1], w.t[0]))
+    band = [w for w in rim(m, upper.buffer(.7, join_style="mitre"), gaps)]
+    for w in band:                                           # gallery parapet with its planters
+        a, b = GALLERY-.65, GALLERY+.95
+        w.bar(0, w.L, a, b, -.7, 0, WHITE)
+        w.quad(0, w.L, a, b, 0, WHITE)
+        Wall(m, w.at(0, 0, -.7)[::2], w.at(w.L, 0, -.7)[::2], w.at(w.L/2, 0, -2)[::2]).quad(0, w.L, GALLERY, b, 0, CONCRETE)
         if w.L > 3:
-            hedge(m, w, V1+1., .3, w.L-.3, -.55, rng)
+            hedge(m, w, b-.1, .3, w.L-.3, -.35, rng)
         for k in range(1, int(w.L/3.4)+1):
-            w.bar(k*3.4-.03, k*3.4+.03, V1-.3, V1+1.1, 0, .02, CONCRETE_D, ends=False)
-    band = [w for w in walls(m, offset(q, .55))]
-    for w in band:                                           # the hanging panels
+            w.bar(k*3.4-.03, k*3.4+.03, a, b, 0, .02, CONCRETE_D, ends=False)
+    roof = (shell.buffer(2.1, join_style="mitre") & sh.Polygon(q).buffer(.55, join_style="mitre"))-near.buffer(.1)
+    roof = max(sh.get_parts(roof.buffer(-.8, join_style="mitre").buffer(.8, join_style="mitre")).tolist(), key=lambda p: p.area)
+    for w in rim(m, roof, near.buffer(.6)):                  # the hanging panels
         n = max(1, round(w.L/7.6))
         s = w.L/n
-        for v, up in (V2-.1, -1), (TOP, 1):
-            m.face([w.at(0, v, -.6), w.at(w.L, v, -.6), w.at(w.L, v, 0), w.at(0, v, 0)], PANEL_D, (0, up, 0))
         w.quad(0, w.L, V2-.1, TOP, -.35, (60, 58, 54))
         for k in range(n):
             a, b = k*s+(.22 if k else 0), (k+1)*s-(.22 if k < n-1 else 0)
@@ -127,12 +341,23 @@ def mall():
                     w.bar(k*s-.24, k*s+.24, v, v+1.2, -.3, .16, YELLOW, mat=1)
                     w.bar(k*s-.42, k*s+.42, v+.35, v+.8, -.2, .26, YELLOW, mat=1)
         w.bar(0, w.L, TOP, TOP+.25, -.4, .05, METAL)
-    slab(m, q, TOP-.05, TOP+.05, GRAVEL)
+    plate(m, roof-shell.buffer(-.5), V2-.1, V2+.2, CONCRETE_D)
+    slab(m, list(roof.exterior.coords)[:-1], TOP-.05, TOP+.05, GRAVEL)
+    for s in 62., 118.:                                      # the café pavilions of the terrace
+        w = south.wall(m, s, s+9, 2.6)
+        for u in .2, 3., 6., 8.8:
+            for d in -.1, -3.3:
+                w.bar(u-.05, u+.05, GALLERY, GALLERY+2.7, d-.1, d, METAL)
+        for k in range(9):                                   # corrugated roof
+            pts = [(k+i/6, GALLERY+2.7+.32*math.sin(math.pi*i/6)) for i in range(7)]
+            for (a, va), (b, vb) in zip(pts, pts[1:]):
+                for up in 1, -1:
+                    m.face([w.at(a, va, .3), w.at(b, vb, .3), w.at(b, vb, -3.7), w.at(a, va, -3.7)], (92, 98, 104), (0, up, 0))
 
     # ---- the roof: hedges at the edge, lawns, rooflights and plant rooms, clear of the towers
     towers = sh.union_all([sh.Polygon(ring(w)).buffer(1.5) for w in TOWERS])
-    free = sh.Polygon(q).buffer(-2.2).difference(towers)
-    for w in walls(m, offset(q, -1.4)):
+    free = roof.buffer(-2.2).difference(towers)
+    for w in rim(m, roof.buffer(-1.4, join_style="mitre")):
         if w.L > 4:
             for a in np.arange(1., w.L-3, 7.6):
                 b = min(a+5.6, w.L-1)
@@ -170,7 +395,7 @@ def mall():
             elif kind == 2 and rng.random() < .5:
                 m.block(c[0], TOP, c[1], 3.6, 2.2, 2.8, (170, 172, 172), yaw=yaw)
                 m.pipe((c[0], TOP+2.2, c[1]), (c[0], TOP+2.7, c[1]), .7, .7, GREY, n=14, mat=1)
-    m.write("osm_28212881_GTC", "Градски трговски центар")
+    m.write("osm_28212881_GTC", "Градски трговски центар", noSkirt=True, walls=[[round(v, 2) for v in p] for p in list(shell.exterior.coords)[:-1]])
 
 
 TOWERS = {1459100261: "osm_1459100261_GTC_Tower_1", 1373264751: "osm_1373264751_GTC_Tower_2", 1459332359: "osm_1459332359_GTC_Tower_3",

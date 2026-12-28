@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from square_kit import MeshBuilder, write_ultra_asset  # noqa: E402
 import paving  # noqa: E402  (src, on the path since square_kit)
 import centar_museum  # noqa: E402
+import centar_gtc  # noqa: E402
 import centar_porta  # noqa: E402
 
 REGION = sh.box(200, -130, 760, 345)
@@ -96,7 +97,8 @@ def outlines():
     gate = sh.Polygon([centar_porta.at(u, v) for u, v in ((-14, -9), (14, -9), (14, 17), (-14, 17))])      # through and round the arch
     asphalt = [sh.LineString(r["pts"]).buffer(r["w"] / 2, cap_style="flat") for r in W.roads if r["drive"]]
     top |= (gate & REGION) - sh.union_all([*asphalt, *kinds.get("grass", ()), *(sh.Polygon(p) for p in centar_porta.PIERS)])
-    top = sh.union_all([p for p in polygons(top) if p.area > 25])
+    arcade = centar_gtc.arcade() - sh.union_all([sh.LineString(r["pts"]).buffer(r["w"] / 2 + .3, cap_style="flat") for r in W.roads if r["drive"] and not r["tunnel"]])
+    top = sh.union_all([p for p in polygons(top | arcade - pits) if p.area > 25])
     # the square by the Stone Bridge steps down to the river along its whole width; the other flights are part of the wall (centar_quay.py)
     stairs = (bank & plaza & sh.box(320, 20, 430, 125)) - off
     stairs = sh.union_all([p for p in polygons(stairs.buffer(-.4).buffer(.4)) if p.area > 6])
@@ -236,7 +238,7 @@ def build():
     S, made = W.chunk, []
     quay = cells([1, 2, 3, 4, 5]).buffer(2)
     for kx in range(math.floor(200 / S), math.floor(760 / S) + 1):
-        for kz in range(math.floor(-130 / S), math.floor(345 / S) + 1):
+        for kz in range(math.floor(-130 / S), math.floor(395 / S) + 1):
             box = sh.box(kx * S, kz * S, kx * S + S, kz * S + S)
             cx, cz = kx * S + S / 2, kz * S + S / 2
             m, pave = MeshBuilder(), []
@@ -293,6 +295,7 @@ def main():
     quay, = json.loads((ROOT / "assets/buildings/osm_square_0_quay/manifest.json").read_text(encoding="utf-8"))
     BANK = quay["bank"]
     paving.embank(W, [quay])
+    centar_gtc.river.W = W
     build()
 
 

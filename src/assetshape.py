@@ -179,6 +179,21 @@ def shape(t, walls=None, taken=()):
     return out
 
 
+def _climb(t, keep, floor):
+    """Which surfaces above the reach of the ground can be walked up to: those that follow each other from a kept one in steps."""
+    import shapely as sh
+    high = np.flatnonzero(~keep & (t[:, 4] >= floor + 2.9) & (t[:, 4] < floor + BAND[1] + 1.5))
+    front = np.flatnonzero(keep & (t[:, 4] > floor + 2.2))
+    box = sh.box(t[high, 0] - .13, t[high, 1] - .13, t[high, 2] + .13, t[high, 3] + .13)
+    tree, new = sh.STRtree(box), np.zeros(len(t), bool)
+    while len(front) and len(high):
+        a, b = tree.query(sh.box(*t[front, :4].T), predicate="intersects")
+        b = high[np.unique(b[abs(t[high[b], 4] - t[front[a], 4]) < .7])]
+        front = b[~new[b]]
+        new[front] = True
+    return new
+
+
 def install(w):
     """Obstacles and footings of the placed models within reach of somebody on the ground or on a bridge: World.posts,
     World.prop_parts (the other posts of a thing that breaks as one) and World.ledges (2 m hash of tops, World.plat_h)."""
@@ -200,11 +215,9 @@ def install(w):
         w.apply_deck_heights(x, z, deck)
         return ground, deck
     p, t = np.concatenate(posts), np.concatenate(tops)
-    keep = np.zeros(len(p), bool)
+    held = np.zeros(len(p), bool)
     for floor in floors(p[:, 0], p[:, 1]):
-        keep |= (p[:, 3] < floor + 1.8) & (p[:, 4] > floor + .1) & ((p[:, 2] > 0) | (p[:, 3] > floor + .9))
-    p = p[keep]
-    p[:, 2] = abs(p[:, 2])
+        held |= (p[:, 3] < floor + 1.8) & (p[:, 4] > floor + .1) & ((p[:, 2] > 0) | (p[:, 3] > floor + .9))
     keep = np.zeros(len(t), bool)
     wide = np.maximum(t[:, 2] - t[:, 0], t[:, 3] - t[:, 1]) > 2.
     for u in (0, .5, 1):
@@ -213,6 +226,16 @@ def install(w):
             q = t[on]
             for floor in floors(q[:, 0] * (1 - u) + q[:, 2] * u, q[:, 1] * (1 - v) + q[:, 3] * v):
                 keep[on] |= (q[:, 4] > floor + .06) & (q[:, 4] < floor + 3.)
+    up = _climb(t, keep, w.th_v((t[:, 0] + t[:, 2]) / 2, (t[:, 1] + t[:, 3]) / 2))
+    if up.any():                                            # railings and pillars of the floors up there
+        import shapely as sh
+        rest, tree = np.flatnonzero(~held), sh.STRtree(sh.box(*t[up, :4].T))
+        a, b = tree.query(sh.points(p[rest, :2]), predicate="dwithin", distance=1.)
+        q, h = p[rest[a]], t[up][b, 4]
+        held[rest[a[(q[:, 3] < h + 1.8) & (q[:, 4] > h + .1) & ((q[:, 2] > 0) | (q[:, 3] > h + .9))]]] = True
+    keep |= up
+    p = p[held]
+    p[:, 2] = abs(p[:, 2])
     for x0, z0, x1, z1, h in t[keep].round(2).tolist():
         for i in range(math.floor(x0 / 2), math.ceil(x1 / 2)):
             for j in range(math.floor(z0 / 2), math.ceil(z1 / 2)):
