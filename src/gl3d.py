@@ -5651,11 +5651,14 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float aged = 0.0, lost = 0.0;
   float upkeep = 0.0;
   float laid = step(49.5, fragTexCoord.y) * step(fragTexCoord.x, -0.5);       // the stone of the squares (paving.py), alpha = its bearing
-  vec2 slabPos = wpos;
+  vec2 slabPos = wpos, slabSize = vec2(0.95, 0.62);
+  float old = 0.0;                                                            // lanes of the Old Bazaar (tools/centar_lanes.py): worn setts
   if (laid > 0.5) {
     float turn = fragColor.a * 3.14159265;
+    if (fragColor.b > fragColor.r) { old = 1.0; slabSize = vec2(0.46, 0.31); base.rgb = base.bgr; }
     slabPos = vec2(dot(wpos, vec2(cos(turn), sin(turn))), dot(wpos, vec2(-sin(turn), cos(turn))));
-    slabPos.x += 0.475 * mod(floor(slabPos.y / 0.62), 2.0);                   // broken joints
+    slabPos += old * 0.05 * (vec2(_pnVal(wpos * 2.1), _pnVal(wpos * 2.1 + 9.0)) - 0.5) * 2.0;
+    slabPos.x += 0.5 * slabSize.x * mod(floor(slabPos.y / slabSize.y), 2.0);  // broken joints
     base.a = colDiffuse.a;
   }
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
@@ -5715,7 +5718,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float detailStrength = generatedSurfaces == 0 ? 1.0 : 0.65;
   c *= 1.0 + detailStrength * ((0.24 * road + 0.34 * grass) * (grain.r - 0.5) - 0.14 * grass * grain.a);
   if (sw > 0.0) {
-    vec2 sp = slabPos / vec2(0.95, 0.62);
+    vec2 sp = slabPos / slabSize;
     vec2 cell = floor(sp);
     float tone = h21(cell + 3.7);
     vec2 f = abs(fract(sp) - 0.5);
@@ -5723,7 +5726,8 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float seam = smoothstep(0.455, 0.485, max(f.x, f.y)) * (1.0 - smoothstep(0.05, 0.2, fw));
     float grit = texture(texture1, wpos / 1.7).r - 0.5;
     float stain = smoothstep(0.55, 0.8, texture(texture1, wpos / 23.0).b);
-    c *= 1.0 + sw * detailStrength * ((tone - 0.5) * 0.09 + grit * 0.1 - stain * 0.07 - seam * 0.16);
+    c *= 1.0 + sw * detailStrength * ((tone - 0.5) * mix(0.09, 0.3, old) + grit * 0.1 - stain * 0.07 - seam * mix(0.16, 0.42, old));
+    c *= mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.9), vec3(0.94, 0.97, 1.02), h21(cell + 1.3)), old);
     c = mix(c, vec3(0.30, 0.36, 0.17), sw * seam * smoothstep(0.25, 0.9, aged) * 0.4);          // moss in the joints
   }
   // Dust catches in slab joints and along the verge. Busier walks keep a lighter film.
@@ -5731,7 +5735,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float fleck = _pnVal(wpos * 23.)*.45 + _pnVal(wpos * 6.)*.55;
     float drift = _pnVal(wpos * .84 + 2.8)*.55 + _pnVal(wpos * 2.2)*.25 + fleck*.2;
     float lip = 1. - smoothstep(0., .38 + drift*.7, fragTexCoord.y - 50.);
-    vec2 jointDist = (.5 - abs(fract(slabPos / vec2(.95,.62)) - .5)) * vec2(.95,.62);
+    vec2 jointDist = (.5 - abs(fract(slabPos / slabSize) - .5)) * slabSize;
     float joint = 1. - smoothstep(0., .028 + .08*drift, min(jointDist.x, jointDist.y));
     float amount = clamp(.05 + .46*lip + .36*joint + .18*aged + 1.65*(drift-.48) + .5*(fleck-.5), 0., .92);
     vec3 dust = mix(vec3(.39,.30,.21), vec3(.75,.655,.495), fleck);
