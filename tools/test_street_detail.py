@@ -168,6 +168,12 @@ class StreetDetail(unittest.TestCase):
             np.testing.assert_allclose(flight[:, 0, 1], 1 + np.arange(floors) * 3.25)
             np.testing.assert_allclose(flight[:, 324, 1], 1 + np.arange(1, floors + 1) * 3.25)
             self.assertAlmostEqual(float(flight[:, :, 2].max()), arrays[0][:, 2].max() * firestairs.SCALE, places=5)
+            model = [np.full((9, a.shape[1]), 7, a.dtype) for a in arrays]    # an Ultra model behind the chunk's own mesh
+            joined = [np.concatenate(p) for p in zip(arrays, model)]
+            for change in spans, [(len(arrays[0]), (2.5, 0), [], 1., 1., 1.)]:
+                out = firestairs.mesh(change, *joined, 9)
+                self.assertEqual(len(out[0]), len(change[0][2]) * firestairs.FLIGHT + 9)
+                np.testing.assert_array_equal(out[0][-9:], model[0])
 
 
 if __name__ == "__main__":

@@ -649,6 +649,8 @@ class World:
         th = self.th
         P(0.8, "trees")
         ta = np.asarray(self.trees, np.float64).reshape(-1, 4)
+        import paving
+        paving.street_trees(self, ta)
         self.tree_keep = thin_park_trees(ta)                             # False = thinned away: park / wood trees are kept at 0.2x
         kept = ta[self.tree_keep]
         xs, ys = kept[:, 0], kept[:, 1]

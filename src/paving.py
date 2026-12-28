@@ -10,6 +10,8 @@ import mapbox_earcut
 import numpy as np
 import shapely as sh
 
+import treegen
+
 LIFT = 4                                                    # centimetres over the terrain, as the courtyard slabs
 PATH = .205                                                 # how far the baked footpaths stand proud of the terrain
 STONE = np.array(((178, 172, 158), (161, 155, 141))) / 255  # their tops, and in shades of these their sides
@@ -18,6 +20,16 @@ STONE = np.array(((178, 172, 158), (161, 155, 141))) / 255  # their tops, and in
 def tread(level, rise):
     """Height of the step over terrain between level * rise and (level + 1) * rise."""
     return (level + 1) * rise + .01
+
+
+def street_trees(w, trees):
+    """No firs or cypresses among the slabs: such rows (x, z, radius, kind) get a broadleaf from treegen.pick, which draws
+    the species from the row, by a millimetre of radius."""
+    if getattr(w, "paved", None) is None:
+        return
+    for i in np.flatnonzero((trees[:, 3] != 255) & sh.dwithin(w.paved, sh.points(trees[:, :2]), 1.5)):
+        while treegen.pick(*trees[i])[0] in ("spruce", "bluespruce", "fir", "cypress"):
+            trees[i, 2] += .001
 
 
 def lay(w, assets):

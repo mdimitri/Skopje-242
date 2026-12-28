@@ -117,9 +117,10 @@ def fit(world, roofs):
     world.plats = plats + old[cursor:]
 
 
-def mesh(spans, pos, uv, col):
-    """Remap only the stair/ramp tail during chunk preparation, preserving all preceding offsets."""
-    start = len(pos) - sum(span[0] for span in spans)
+def mesh(spans, pos, uv, col, added=0):
+    """Remap only the stair/ramp tail during chunk preparation, preserving all preceding offsets.
+    added: vertices of Ultra models that follow the chunk's own mesh and stay as they are."""
+    start = len(pos) - added - sum(span[0] for span in spans)
     resize = any(len(s) > 2 and len(s[2]) * FLIGHT != s[0] for s in spans)
     if resize:
         runs = [(pos[:start], uv[:start], col[:start])]
@@ -155,4 +156,6 @@ def mesh(spans, pos, uv, col):
                 shift[:, -72:][y[:, -72:] < ground] = 0
                 y += shift
         start = end
+    if resize:
+        runs.append((pos[start:], uv[start:], col[start:]))
     return tuple(np.concatenate(group) for group in zip(*runs)) if resize else (pos, uv, col)

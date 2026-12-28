@@ -610,7 +610,8 @@ class Streamer:
                                        allow_cook=cook_tiers or tiers is None)
         if mat == 3 and key in getattr(self.world, "stair_spans", {}):
             import firestairs
-            pos, uv, col = firestairs.mesh(self.world.stair_spans[key], pos, uv, col)
+            added = n - self.world._ultra.entries[off][0][1] if off >= 1 << 44 else 0
+            pos, uv, col = firestairs.mesh(self.world.stair_spans[key], pos, uv, col, added)
         y0, y1 = (float(pos[:, 1].min()), float(pos[:, 1].max())) if n else (1e9, -1e9)
         if mat == 6 and ("graf" not in self.tex or lite):
             return None, y0, y1                          # atlas failed: no decals rather than facade-textured ones

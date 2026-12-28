@@ -1,7 +1,8 @@
 """The south and east side of the square modelled from photographs: the City Gallery, the Pelister corner and its long row of flats.
 
-    python tools/centar_south.py [gallery pelister flats arm offices tower] [--world data/cache/world]
+    python tools/centar_south.py [pelagonija gallery pelister flats arm offices tower] [--world data/cache/world]
 """
+import copy
 import math
 import random
 import sys
@@ -12,6 +13,7 @@ import shapely as sh
 import centar_core as core
 from centar_core import dentils, model, roof
 from centar_facade import ROOT, Wall
+from centar_gtc import Signs
 from centar_ministries import pilaster, walls
 
 TRAV, SAND, ROSE, YELLOW = (222, 206, 166), (206, 186, 144), (190, 168, 146), (228, 206, 150)
@@ -70,6 +72,13 @@ def machines(m, room, y, seed, n):
 def gallery():
     m, low = model(28212898)
     q = m.ring
+    lights = Signs(m.cx, m.cz)                               # what glows is a model of its own, see centar_gtc.Signs
+    lights.dy = m.base+m.y
+
+    def lit(w):
+        w = copy.copy(w)
+        w.m = lights
+        return w, dict(light=lights.pane())
     G, B, E, T = 4.3, 5.1, 14.5, 16.4                        # arcade, foot of the giant order, its entablature, terrace
 
     def bay(w, c, s, kind):
@@ -145,9 +154,10 @@ def gallery():
     for h in shops:
         f.window(h, .5, cols=3, rows=(.72,), frame=DARK, glass=GLASS)
     f.bar(a+.5, b-.5, B+.25, E-.25, 0, .4, DARK)             # the giant screen
+    g, kw = lit(f)
     f.bar(a+.7, b-.7, B+.45, E-1.3, .4, .42, (178, 18, 96))
-    f.text("СКОПЈЕ 242", (a+b)/2, B+4.3, 1.3, .42, .46, WHITE)
-    f.text("ПЛОШТАД МАКЕДОНИЈА", (a+b)/2, B+2.6, .62, .42, .45, WHITE)
+    g.text("СКОПЈЕ 242", (a+b)/2, B+4.3, 1.3, .42, .46, WHITE, **kw)
+    g.text("ПЛОШТАД МАКЕДОНИЈА", (a+b)/2, B+2.6, .62, .42, .45, WHITE, **kw)
     for k in range(9):                                       # canvas awning over the terrace of the café
         u0, u1 = a+.3+(b-a-.6)*k/9, a+.3+(b-a-.6)*(k+1)/9
         P = [f.at(u0, 3.95, .1), f.at(u1, 3.95, .1), f.at(u1, 3.1, 2.4), f.at(u0, 3.1, 2.4)]
@@ -184,7 +194,8 @@ def gallery():
         if i in (2, 3):
             bay(w, w.L/2, w.L, "square")
             w.bar(.1, w.L-.1, 3.15, 3.95, 0, .3, DARK)
-            w.text("СИТИ" if i == 3 else "ГАЛЕРИ", w.L/2, 3.32, .46, .3, .33, (238, 214, 150))
+            g, kw = lit(w)
+            g.text("СИТИ" if i == 3 else "ГАЛЕРИ", w.L/2, 3.32, .46, .3, .33, (238, 214, 150), **kw)
         else:
             bay(w, w.L/2, w.L, "arch")
         giant(w, .02)
@@ -232,8 +243,10 @@ def gallery():
                 m.pipe(a, b, .05, .05, (96, 96, 98), n=5)
         for y in 23.5, 24.8, 26.1:
             w.bar(u-half, u+half, y-.05, y+.05, -3.26, -3.16, (96, 96, 98))
-        w.text(text, u, 23.8, 2., -3.1, -2.75, col)
+        g, kw = lit(w)
+        g.text(text, u, 23.8, 2., -3.1, -2.75, col, **kw)
     m.write("osm_28212898_City_Gallery", "Сити галери (НА-МА)", noSkirt=True)
+    lights.write("osm_square_gallery_signs", [tuple(p) for p in q], "Светлечки натписи, Сити галери")
 
 
 # ---------------------------------------------------------------- the Pelister corner
@@ -759,7 +772,156 @@ def tower():
     m.write("osm_428486276_Centar", "Феудална кула", noSkirt=True)
 
 
-BUILD = {"gallery": gallery, "pelister": pelister, "flats": flats, "arm": arm, "offices": offices, "tower": tower}
+# ---------------------------------------------------------------- Pelagonija beside Porta Makedonija
+
+def seated(m, x, y, z, yaw, h, col):
+    """Bronze man in a suit on a chair, h metres from his soles to the top of his head."""
+    k = h/1.36
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def T(f, u, v):
+        return x+(c*f-s*v)*k, y+u*k, z+(s*f+c*v)*k
+
+    def rod(a, b, r0, r1, n=9):
+        m.pipe(T(*a), T(*b), r0*k, r1*k, col, n=n, mat=1)
+
+    def lump(a, axis, u, v, w):
+        m.ball(T(*a), axis, u*k, v*k, w*k, col, st=7, sl=12, mat=1)
+    fwd, up = (c, 0, s), (0, 1, 0)
+    for v in -1, 1:
+        rod((.5, .06, v*.13), (.46, .5, v*.12), .072, .088)               # shins, knees, thighs, shoes
+        lump((.45, .5, v*.12), up, .1, .1, .1)
+        rod((.45, .5, v*.12), (-.02, .5, v*.1), .1, .125)
+        lump((.56, .045, v*.14), fwd, .15, .055, .06)
+        rod((-.06, .98, v*.22), (.04, .74, v*.29), .088, .076)            # upper arm, forearm on the rest, hand
+        lump((-.06, .99, v*.19), up, .09, .13, .11)
+        rod((.04, .74, v*.29), (.3, .7, v*.26), .074, .052)
+        lump((.36, .7, v*.25), fwd, .08, .03, .045)
+        rod((-.22, .02, v*.27), (-.2, .46, v*.27), .022, .03, 6)         # the chair
+        rod((.32, .02, v*.27), (.28, .46, v*.27), .022, .035, 6)
+        rod((-.2, .46, v*.27), (-.26, 1.08, v*.24), .03, .025, 6)
+        rod((-.22, .66, v*.29), (.3, .66, v*.28), .025, .03, 6)
+        rod((.28, .46, v*.28), (.3, .66, v*.28), .025, .025, 6)
+        m.face([T(.1, 1.04, v*.03), T(.14, .72, 0), T(.09, .97, v*.14)], tuple(int(q*1.2) for q in col), fwd)      # lapels
+    m.block(*T(.05, .4, 0), .56*k, .07*k, .58*k, col, yaw=yaw, mat=1)
+    m.block(*T(-.25, .52, 0), .04*k, .5*k, .46*k, col, yaw=yaw, mat=1)
+    m.turned(*T(-.05, 0, 0)[::2], [(r*k, y+u*k) for r, u in ((.25, .47), (.235, .62), (.225, .75), (.25, .9), (.235, .99), (.16, 1.07), (.085, 1.1))],
+             col, n=16, mat=1, scale_x=.72, yaw=yaw, cap_bot=False)
+    for a, b in ((.155, .84), (.15, .72)):
+        lump((a-.03, b, 0), fwd, .02, .012, .012)
+    rod((-.04, 1.05, 0), (-.02, 1.17, 0), .075, .068)
+    lump((-.005, 1.235, 0), up, .135, .105, .092)
+    lump((-.03, 1.28, 0), up, .095, .11, .1)
+    lump((.1, 1.225, 0), up, .03, .02, .016)
+
+
+def pelagonija():
+    m, low = model(1447160524)
+    q = m.ring
+    G, FL, n = 4.6, 3.05, 7
+    top = G+n*FL
+    PLAIN, DIRT, JOINT = (232, 230, 224), (210, 206, 196), (150, 146, 138)
+    rng = random.Random(24)
+
+    def strip(w, a, b, cols):
+        """White parapets with windows between them, blinds half down, here and there an air conditioner."""
+        for f in range(n):
+            y = G+f*FL
+            holes = [(a+(b-a)*(k+.5)/cols, y+1.35, (b-a)/cols-.14, 1.4, False) for k in range(cols)]
+            w.wall(y, y+FL, holes, PLAIN, u0=a, u1=b, depth=.22)
+            w.bar(a, b, y+1.24, y+1.33, 0, .07, DIRT)
+            w.bar(a, b, y+2.76, y+2.84, 0, .05, DIRT)
+            for h in holes:
+                w.window(h, .22, cols=2, rows=(), frame=(198, 194, 184), glass=GLASS)
+                x = rng.random()
+                if x < .6:
+                    v = h[1]+h[3]*(1-rng.uniform(.25, .6))
+                    w.bar(h[0]-h[2]/2, h[0]+h[2]/2, v, h[1]+h[3], -.14, -.1, rng.choice(((176, 164, 140), (196, 190, 176), (168, 160, 146))))
+                if x > .8:
+                    u = h[0]+rng.uniform(-.3, .3)*h[2]
+                    w.bar(u-.4, u+.4, h[1]-.75, h[1]-.2, .05, .36, (222, 222, 218))
+                    core.disc(w, u-.1, h[1]-.47, .2, .36, .37, (96, 98, 100), 12)
+
+    def shops(w, a, b, awn):
+        k = max(1, round((b-a)/3.4))
+        d = (b-a)/k
+        holes = [(a+(j+.5)*d, low+.02, d-.4, 3.3-low, False) for j in range(k)]
+        w.wall(low, G, holes, (188, 184, 176), u0=a, u1=b, depth=.4)
+        for h in holes:
+            w.window(h, .4, cols=2, rows=(.76,), frame=DARK, glass=GLASS)
+        if awn:                                              # the red canvas of the cafés
+            w.bar(a+.1, b-.1, 3.5, 4.25, 0, .16, RED)
+            w.text(awn, (a+b)/2, 3.65, .42, .16, .19, WHITE)
+            for j in range(k):
+                u0, u1 = a+j*d+.06, a+(j+1)*d-.06
+                P = [w.at(u0, 3.45, .1), w.at(u1, 3.45, .1), w.at(u1, 2.7, 2.6), w.at(u0, 2.7, 2.6)]
+                for up in 1, -1:
+                    m.face(P, RED, (0, up, 0))
+                w.bar(u0, u1, 2.45, 2.7, 2.56, 2.6, (206, 40, 46))
+
+    for i in range(len(q)):
+        w = wall(m, q[i], q[(i+1) % len(q)])
+        if i in (0, 6):                                      # against the neighbours
+            w.wall(low, top+1.1, [], DIRT)
+            continue
+        if i == 2:                                           # the end to Porta Makedonija: the blank wall with the name
+            a, b = 6.4, 8.3
+            shops(w, 0, a, "ЛЕДЕНО СТУДЕНО")
+            shops(w, a, w.L, "КАФЕ БАР ПОРТА")
+            w.bar(0, a, G-.1, top+1.1, 0, .35, PLAIN)
+            for j, ch in enumerate("ПЕЛАГОНИЈА"):
+                w.text(ch, a-1.55 if w.at(0, 0)[2] < w.at(w.L, 0)[2] else 1.55, top-1.2-j*1.62, 1.15, .4, .52, (74, 104, 100))
+            for j, t in enumerate(("ПРОЕКТИРА", "И ИЗВЕДУВА")):
+                w.text(t, a/2, G+1.55-j*.85, .56, .4, .5, (74, 104, 100))
+            strip(w, a, b, 1)
+            w.bar(b, b+.6, low, top+1.1, 0, .16, JOINT)
+            m_ = (b+.6+w.L-.6)/2
+            strip(w, b+.6, m_-.25, 2)
+            w.bar(m_-.25, m_+.25, G, top, 0, .12, DIRT)
+            strip(w, m_+.25, w.L-.6, 2)
+            w.bar(w.L-.6, w.L, low, top+1.1, 0, .16, JOINT)
+        elif w.L > 8:
+            k = max(2, round(w.L/2.6))
+            shops(w, 0, w.L, "КАФЕ БАР ПОРТА" if i == 4 else "")
+            strip(w, 0, w.L, k)
+            for u in np.linspace(.3, w.L-.3, max(2, round(w.L/8))):
+                w.bar(u-.3, u+.3, G, top, 0, .14, JOINT)
+            if i == 4:                                       # the big screen beside the café
+                w.bar(1., 5.4, G+.2, G+3.2, .1, .5, DARK)
+        else:
+            shops(w, 0, w.L, "")
+            strip(w, 0, w.L, max(1, round(w.L/2.6)))
+        w.cornice(top, [(.9, .12), (.2, .24)], PLAIN)
+    roof(m, q, top+.9, GREY)
+    machines(m, sh.Polygon(q).buffer(-3), top+.9, 24, 16)
+
+    # ---- the seated statue on its white pedestal
+    x, z = 349.7, 324.1
+    g = core.ground(x, z)-m.base-m.y
+    yaw = math.atan2(336-z, 367-x)+.35
+    for v, h, r in ((-.4, .75, 4.9), (.35, .45, 4.3), (.8, .3, 3.7), (1.1, 1.75, 3.2), (2.85, .2, 3.5), (3.05, .22, 3.8)):
+        m.block(x, g+v, z, r, h, r, WHITE, yaw=yaw)
+    c = np.array([x, z])
+    for k in range(4):                                       # reliefs in their frames
+        a = yaw+k*math.pi/2
+        o, t = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        w = Wall(m, c+o*1.6-t*1.6, c+o*1.6+t*1.6, c+o*5)
+        w.bar(.4, 2.8, g+1.3, g+2.65, 0, .06, CREAM)
+        w.bar(.52, 2.68, g+1.42, g+2.53, .06, .09, WHITE)
+        for j in range(14):
+            e = j*math.tau/14
+            m.ball(w.at(1.6+.62*math.cos(e), g+1.97+.36*math.sin(e), .1), (0, 1, 0), .12, .09, .05, CREAM, st=4, sl=6)
+        m.ball(w.at(1.6, g+1.97, .1), (0, 1, 0), .24, .2, .07, CREAM, st=5, sl=8)
+    seated(m, x, g+3.27, z, yaw, 3.6, (120, 92, 58))
+    for a in np.linspace(-1.75, 1.75, 5):
+        for b in np.linspace(-1.75, 1.75, 5):
+            if max(abs(a), abs(b)) > 1.7:
+                p = c+a*np.array([math.cos(yaw), math.sin(yaw)])+b*np.array([-math.sin(yaw), math.cos(yaw)])
+                m.solid(*p, .65, g-.3+m.y, g+6.5+m.y)
+    m.write("osm_1447160524_Centar", "Пелагонија", noSkirt=True)
+
+
+BUILD = {"pelagonija": pelagonija, "gallery": gallery, "pelister": pelister, "flats": flats, "arm": arm, "offices": offices, "tower": tower}
 
 
 def main():

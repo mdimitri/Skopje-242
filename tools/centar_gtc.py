@@ -148,11 +148,11 @@ def mall():
         right = np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)   # +1 when u runs to the right of the onlooker
         w = sign(w)
         lit = w.m.pane()
-        w.text("ГТЦ", u+right*2.4, V2+1.5, 1.9, .06, .3, c, mat=2, light=lit)
+        w.text("ГТЦ", u+right*2.4, V2+1.5, 1.9, .06, .3, c, light=lit)
         x = u-right*3.1
         for k in range(4):                                   # the grid emblem
-            w.bar(x-1.5, x+1.5, V2+1.5+k*.58, V2+1.62+k*.58, .06, .3, c, mat=2, light=lit)
-            w.bar(x-1.5+k*.96, x-1.38+k*.96, V2+1.5, V2+3.36, .06, .3, c, mat=2, light=lit)
+            w.bar(x-1.5, x+1.5, V2+1.5+k*.58, V2+1.62+k*.58, .06, .3, c, light=lit)
+            w.bar(x-1.5+k*.96, x-1.38+k*.96, V2+1.5, V2+3.36, .06, .3, c, light=lit)
     slab(m, q, TOP-.05, TOP+.05, GRAVEL)
 
     # ---- the roof: hedges at the edge, lawns, rooflights and plant rooms, clear of the towers
@@ -391,9 +391,9 @@ def holiday():
     for d in (-1.6,):
         x = u-right*7.6
         s = sign(w)
-        s.bar(x-1.5, x+1.5, v, v+3., d-.3, d+.1, (30, 150, 84), mat=2, light=s.m.pane())
-        s.text("H", x, v+.55, 1.9, d+.1, d+.2, (240, 246, 240), mat=2, light=s.m.pane())
-        s.text("Holiday Inn", u+right*1.6, v+.5, 2., d-.2, d+.1, (40, 190, 96), mat=2, light=s.m.pane())
+        s.bar(x-1.5, x+1.5, v, v+3., d-.3, d+.1, (30, 150, 84), light=s.m.pane())
+        s.text("H", x, v+.55, 1.9, d+.1, d+.2, (240, 246, 240), light=s.m.pane())
+        s.text("Holiday Inn", u+right*1.6, v+.5, 2., d-.2, d+.1, (40, 190, 96), light=s.m.pane())
         for k in range(9):
             p, r = w.at(u-9+k*2.2, top+.2, d-.1), w.at(u-9+k*2.2, v+.6, d-.1)
             m.pipe(p, r, .06, .06, GREY, n=5, mat=1)
@@ -454,8 +454,8 @@ def soravia():
         w = sign(w)
         lit = w.m.pane()
         for e in (-1, 1):
-            w.prism([(c+e*.5+.55*math.cos(k*math.tau/12), y+1.05+.55*math.sin(k*math.tau/12)) for k in range(12)], 0, .14, (222, 34, 40), mat=2, light=lit)
-        w.prism([(c-.98, y+.8), (c+.98, y+.8), (c, y-.25)], 0, .14, (222, 34, 40), mat=2, light=lit)
+            w.prism([(c+e*.5+.55*math.cos(k*math.tau/12), y+1.05+.55*math.sin(k*math.tau/12)) for k in range(12)], 0, .14, (222, 34, 40), light=lit)
+        w.prism([(c-.98, y+.8), (c+.98, y+.8), (c, y-.25)], 0, .14, (222, 34, 40), light=lit)
     c = np.mean(q, 0)
     y0, H = top2+.3, 13.
     P = [(c[0]+x, c[1]+z) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -478,13 +478,13 @@ def evn():
     c, (a, b) = np.mean(q, 0), (np.array((358.6, 266.7)), np.array((387.6, 249.3)))
     w = sign(Wall(Building(q), c-(b-a)/2, c+(b-a)/2, (a+b)/2))
     red, u, k = (222, 34, 40), w.L/2, np.sign(np.array([w.n[1], -w.n[0]]) @ w.t)
-    w.text("EVN", u+k*2.6, 36.6, 4.2, .3, .7, red, mat=2, light=w.m.pane())
+    w.text("EVN", u+k*2.6, 36.6, 4.2, .3, .7, red, light=w.m.pane())
     for i in range(12):
         t = math.tau*i/12
         x, y = u-k*7.6+1.35*math.cos(t), 38.7+1.35*math.sin(t)
         p = np.array((math.cos(t), math.sin(t)))
         r = np.array((-p[1], p[0]))*.17
-        w.prism([(x, y)+p*g+r*e for g, e in ((-.75, .5), (-.75, -.5), (.75, -1), (.75, 1))], .3, .6, red, mat=2, light=w.m.pane())
+        w.prism([(x, y)+p*g+r*e for g, e in ((-.75, .5), (-.75, -.5), (.75, -1), (.75, 1))], .3, .6, red, light=w.m.pane())
 
 
 def signs():
