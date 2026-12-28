@@ -282,6 +282,7 @@ def _props(raw):
 class World:
     LEAN_SKIP = ("areas", "buildings", "chunks")       # not needed by the AI traffic worker (trafficproc.py)
     crossings = CrossingMap()
+    ledges = {}                                         # tops of the models' steps (src/assetshape.py)
 
     def __init__(self, path, progress=None, on_part=None, lean=False, navigation=True, on_ultra=None, on_read=None):
         """lean: worker graph, terrain and lazy wall collision tiles."""

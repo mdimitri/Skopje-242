@@ -319,31 +319,10 @@ def build_evn_macedonia(rings):
             mb.box(midx + nx * 2.2, 4.1, midz + nz * 2.2, 11.0, 0.42, 4.2, DARK_FRAME, yaw=eyaw)
             mb.box(midx + nx * 2.2, 4.45, midz + nz * 2.2, 10.8, 0.18, 4.0, EVN_ALU, yaw=eyaw, mat=1)
 
-    # ICONIC GIANT ROOFTOP RED NEON "EVN" + STARBURST SIGN ON STEEL TRUSS (exact detail from 0f6cd2ca!)
-    ux, uz = math.cos(yaw), math.sin(yaw)
-    vx, vz = -uz, ux
-    # Face toward Macedonia Square (West-Southwest: -X)
-    if vx * (-1.0) < 0:
-        vx, vz = -vx, -vz
-        ux, uz = -ux, -uz
-        yaw += math.pi
-    rx, rz = -vz, vx  # left-to-right when viewed from outside (+v)
-
-    def P(u, y, v):
-        return (mx + rx * u + vx * v, y, mz + rz * u + vz * v)
-
-    sy0 = tot_h + 1.25
-    # Open silver steel truss frame behind the EVN letters
-    for u in np.linspace(-10.5, 10.5, 9):
-        mb.tube(P(float(u), sy0, 0.0), P(float(u), sy0 + 5.2, 0.0), 0.11, 0.11, EVN_ALU, n=6, mat=1)
-    for hy in (sy0 + 1.2, sy0 + 3.2, sy0 + 5.0):
-        mb.tube(P(-10.5, hy, 0.0), P(10.5, hy, 0.0), 0.11, 0.11, EVN_ALU, n=6, mat=1)
-    # The letters glow at night, so centar_gtc.evn puts them into the model of the lit signs.
-
     return write_ultra_asset(
         mb, stem, wcx, wcz, ring,
         address="EVN Macedonia HQ",
-        status="batch 4 pass 02 — bespoke 10-story glass EVN HQ with glowing red EVN rooftop sign",
+        status="batch 4 pass 03: ten-storey glass offices",
         freestanding=False, night_attr="_WINDOW_ID", emission_linear=(0.95, 0.90, 0.78),
     )
 
