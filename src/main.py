@@ -1195,6 +1195,8 @@ def main():
         sim.tproc = tproc
     loader.tick(.60, "sound")
     aud = load_while_drawing(aud_job.result)
+    from monument_talk import Encounter
+    monuments = Encounter(world)
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
     with ThreadPoolExecutor(1, "sound-map") as sounds:
@@ -1738,7 +1740,7 @@ def main():
             prio = True
         if vol < 0.15 or len(text) > 90:
             return
-        if not prio and npc_callouts_suppressed():
+        if not prio and (monuments.line or monuments.queue or npc_callouts_suppressed()):
             return                                              # hero / encounter / conversation speech suppresses other NPC callouts
         for k_ in [k_ for k_, v_ in pend_say.items() if t_game - v_[2] > 4.0]:   # lost requests never block speech
             del pend_say[k_]
@@ -2598,6 +2600,8 @@ def main():
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
         sim.missions.enabled = mpg is None and not a.demo
+        if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request):
+            monuments.reset(aud)
         if sim.ajvar and sim.ajvar.request:
             site, sim.ajvar.request = sim.ajvar.request, None
             if not (sim.missions.active or sim.missions.modal or sim.mowing.active or sim.stations.manual):
@@ -2951,6 +2955,7 @@ def main():
             if rl.is_key_pressed(rl.KEY_F11):
                 set_borderless(not is_borderless())
             if (rl.is_key_pressed(rl.KEY_ESCAPE) and not insp.esc_used) or want_menu:
+                monuments.reset(aud)
                 want_menu = False
                 if show_map:
                     show_map = False
@@ -3429,6 +3434,8 @@ def main():
             r_ = detail_radius * 1.35
             rect = fx - r_, fy - r_, fx + r_, fy + r_
             Hc = 0.0
+        gaze = street_on and focused_now and not (show_map or wheel_frame or insp.active or pois.busy or want_menu)
+        monuments.tick(dt, cam if gaze else None, aud, npc_callouts_suppressed(), sim.wanted and sim.wanted.level)
         sf_on = sf_on or street_on or tun_
         insp.sample(sim, t_game)
         if insp.active:
@@ -3669,6 +3676,7 @@ def main():
                 convo_click = convo.draw(encounter_menu, sw, sh, sim.money, sim.lang, vehicles.PED_NAMES[encounter_menu.ped.arch],
                                          encounter_menu.pending is not None)
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
+            monuments.draw(sw, sh)
             if not selfie.active and not wheel_frame:   # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)
@@ -3853,6 +3861,7 @@ def main():
     if aud.dry:
         for (nm_, src_), n_ in sorted(aud.stats.items()):
             print(f"[sound-dry] {nm_:28s} {src_:22s} x{n_}")
+    monuments.reset(aud)
     if aud.ok:
         chase_music.close()
         cabin_music.close()

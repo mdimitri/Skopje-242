@@ -563,6 +563,7 @@ def _apply_records(world, records, sources, on_points=None):
     """Apply pre-matched Ultra building records into world chunks/LODs/roofs."""
     S = world.chunk
     hide, hide_boxes, extra, new_lods, gone = {}, {}, {}, {}, {}
+    world.statue_sets = {}
     roofs = {}
     world.no_stairs = set()
     world.flags = []
@@ -654,6 +655,10 @@ def _apply_records(world, records, sources, on_points=None):
                 world.no_stairs.add(i)
                 _replace_posts(world, {"solids": [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]})
             roofs[i] = (bin_, mats[str(MAT_GLAZ)], base, hi[1], dx, dz)
+        if is_free and ck.startswith("osm_square_") and meta.get("solids"):
+            world.statue_sets[ck.removeprefix("osm_square_")] = meta["solids"]
+        elif meta and meta.get("aek"):
+            world.statue_sets["aek"] = [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]
         n_done += 1
     if on_points and pts:
         on_points(pts)
@@ -770,6 +775,8 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
         tail = it.get("market") or {k: it[k] for k in ("noStairs", "solids", "flags") if k in it}
+        if it["id"] == "osm_229930501_AEK" and it.get("solids"):
+            tail["aek"] = True
         records.append(record + (tail,) if tail else record)
         if on_points:
             r = it["ring"]

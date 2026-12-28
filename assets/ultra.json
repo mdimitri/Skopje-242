@@ -2817,12 +2817,12 @@
       "size": 585363
     },
     "osm_229930501_AEK": {
-      "bytes": 3791040,
-      "glb": "ca4c91ca5c38707a5341197ced8471ce61efca071041633a6d93eeb80a110e74",
-      "manifest": "b8596efa3c4d5fa05f7d32d250c288373986c63b52f2582782c159c56e35bcf0",
-      "metadata": 1869,
-      "sha256": "27e52a80fb8fa51a191d75a06db3d987a1d82d1351dae514d5f1601ddf5b261c",
-      "size": 369326
+      "bytes": 4647744,
+      "glb": "4b79f3a2f8e3dc1ea0b1f36d10691f29a102563665fc08e07639dd87713a9933",
+      "manifest": "42bc3fed5a1ce37f044d93513c832440e178ff48a8b8e02776b95ed72e6c456d",
+      "metadata": 2151,
+      "sha256": "c1121c098dd9862a236faeadc9de7ceca69a7a0bac3c2fcb25569a5bc34e8358",
+      "size": 634994
     },
     "osm_229930502_Archaeological_Museum": {
       "bytes": 2723828,
@@ -8153,5 +8153,5 @@
       "size": 60496
     }
   },
-  "commit": "34a63cf30174e498e0bcbb1727101482c99f591d"
+  "commit": "df800b90d8b63cec9470972050dc87a0032ff626"
 }
