@@ -173,7 +173,8 @@ def lanterns(W):
             elif spot := river.nearest_free(*(p+np.array([-d[1], d[0]])*2.6), .6):
                 river.lamp(m, spot[0], W.th(*spot)+paving.LIFT/100, spot[1], .4, h=4., arms=3)
     for (kx, kz), m in parts.items():
-        m.write(f"osm_square_bazaar_lanterns_{kx}_{kz}", list(sh.box(kx*W.chunk, kz*W.chunk, (kx+1)*W.chunk, (kz+1)*W.chunk).exterior.coords)[:-1], "Стара чаршија")
+        if m.light:
+            m.write(f"osm_square_bazaar_lanterns_{kx}_{kz}", list(sh.box(kx*W.chunk, kz*W.chunk, (kx+1)*W.chunk, (kz+1)*W.chunk).exterior.coords)[:-1], "Стара чаршија")
     print(len(done), "lanterns")
 
 

@@ -848,6 +848,30 @@ def seated(m, x, y, z, yaw, h, col):
     lump((.1, 1.225, 0), up, .03, .02, .016)
 
 
+def seated_statue(m, x, z, yaw, g, up=0.):
+    """Bronze man in an armchair on a white pedestal with reliefs; one stands on either side of Porta Makedonija. g: height
+    of the ground in the model, up: what lies between that and the heights of the solids."""
+    for v, h, r in ((-.4, .75, 4.9), (.35, .45, 4.3), (.8, .3, 3.7), (1.1, 1.75, 3.2), (2.85, .2, 3.5), (3.05, .22, 3.8)):
+        m.block(x, g+v, z, r, h, r, WHITE, yaw=yaw)
+    c = np.array([x, z])
+    for k in range(4):                                       # reliefs in their frames
+        a = yaw+k*math.pi/2
+        o, t = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        w = Wall(m, c+o*1.6-t*1.6, c+o*1.6+t*1.6, c+o*5)
+        w.bar(.4, 2.8, g+1.3, g+2.65, 0, .06, CREAM)
+        w.bar(.52, 2.68, g+1.42, g+2.53, .06, .09, WHITE)
+        for j in range(14):
+            e = j*math.tau/14
+            m.ball(w.at(1.6+.62*math.cos(e), g+1.97+.36*math.sin(e), .1), (0, 1, 0), .12, .09, .05, CREAM, st=4, sl=6)
+        m.ball(w.at(1.6, g+1.97, .1), (0, 1, 0), .24, .2, .07, CREAM, st=5, sl=8)
+    seated(m, x, g+3.27, z, yaw, 3.6, (120, 92, 58))
+    for a in np.linspace(-1.75, 1.75, 5):
+        for b in np.linspace(-1.75, 1.75, 5):
+            if max(abs(a), abs(b)) > 1.7:
+                p = c+a*np.array([math.cos(yaw), math.sin(yaw)])+b*np.array([-math.sin(yaw), math.cos(yaw)])
+                m.solid(*p, .65, g-.3+up, g+6.5+up)
+
+
 def pelagonija():
     m, low = model(1447160524)
     q = m.ring
@@ -923,33 +947,98 @@ def pelagonija():
     roof(m, q, top+.9, GREY)
     machines(m, sh.Polygon(q).buffer(-3), top+.9, 24, 16)
 
-    # ---- the seated statue on its white pedestal
-    x, z = 349.7, 324.1
-    g = core.ground(x, z)-m.base-m.y
-    yaw = math.atan2(336-z, 367-x)+.35
-    for v, h, r in ((-.4, .75, 4.9), (.35, .45, 4.3), (.8, .3, 3.7), (1.1, 1.75, 3.2), (2.85, .2, 3.5), (3.05, .22, 3.8)):
-        m.block(x, g+v, z, r, h, r, WHITE, yaw=yaw)
-    c = np.array([x, z])
-    for k in range(4):                                       # reliefs in their frames
-        a = yaw+k*math.pi/2
-        o, t = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
-        w = Wall(m, c+o*1.6-t*1.6, c+o*1.6+t*1.6, c+o*5)
-        w.bar(.4, 2.8, g+1.3, g+2.65, 0, .06, CREAM)
-        w.bar(.52, 2.68, g+1.42, g+2.53, .06, .09, WHITE)
-        for j in range(14):
-            e = j*math.tau/14
-            m.ball(w.at(1.6+.62*math.cos(e), g+1.97+.36*math.sin(e), .1), (0, 1, 0), .12, .09, .05, CREAM, st=4, sl=6)
-        m.ball(w.at(1.6, g+1.97, .1), (0, 1, 0), .24, .2, .07, CREAM, st=5, sl=8)
-    seated(m, x, g+3.27, z, yaw, 3.6, (120, 92, 58))
-    for a in np.linspace(-1.75, 1.75, 5):
-        for b in np.linspace(-1.75, 1.75, 5):
-            if max(abs(a), abs(b)) > 1.7:
-                p = c+a*np.array([math.cos(yaw), math.sin(yaw)])+b*np.array([-math.sin(yaw), math.cos(yaw)])
-                m.solid(*p, .65, g-.3+m.y, g+6.5+m.y)
+    seated_statue(m, 349.7, 324.1, .96, core.ground(349.7, 324.1)-m.base-m.y, m.y)
     m.write("osm_1447160524_Centar", "Пелагонија", noSkirt=True)
 
 
-BUILD = {"pelagonija": pelagonija, "gallery": gallery, "pelister": pelister, "flats": flats, "arm": arm, "offices": offices, "tower": tower}
+def corner():
+    """The hotel behind the statue of Čento: a glass front between two pale piers, the inner one under a curved gable, plain
+    plaster with pairs of windows to the north, a row of framed windows along the side street."""
+    m, low = model(1300285451)
+    q, G, FL, n = m.ring, 4.4, 3.25, 5
+    top = G+n*FL
+    PLASTER, BAND, PALE, BROWN, BLACK = (206, 190, 162), (128, 108, 86), (232, 230, 238), (152, 132, 106), (40, 44, 52)
+
+    def shops(w):
+        k = max(1, round(w.L/3.6))
+        holes = [((j+.5)*w.L/k, low+.02, w.L/k-.5, 3.4-low, False) for j in range(k)]
+        w.wall(low, G, holes, BROWN, depth=.4)
+        for h in holes:
+            w.window(h, .4, cols=2, rows=(.76,), frame=DARK, glass=GLASS)
+
+    def rows(w, a, b, cols, wide):
+        """Plaster floors with a dark band under each and white windows of four panes."""
+        for f in range(n):
+            y = G+f*FL
+            holes = [(a+(b-a)*(k+.5)/cols, y+.95, wide, 1.75, False) for k in range(cols)]
+            w.wall(y, y+FL, holes, PLASTER, u0=a, u1=b, depth=.25)
+            w.bar(a, b, y, y+.26, 0, .1, BAND)
+            for h in holes:
+                w.window(h, .25, cols=2, rows=(.62,), frame=(236, 234, 228), glass=GLASS)
+
+    def pier(w, a, b, up):
+        w.bar(a, b, low, top+up, 0, .55, PALE)
+        for f in range(n):
+            w.bar(a-.08, b+.08, G+f*FL, G+f*FL+.14, .0, .66, (200, 198, 206))
+        m.light += 1                                         # lit from the edges at night
+        for u in a+.1, b-.22:
+            w.bar(u, u+.12, G+.2, top-.1, .55, .6, (176, 164, 246), light=m.light)
+
+    for i in range(len(q)):
+        w = wall(m, q[i], q[(i+1) % len(q)])
+        shops(w)
+        if w.n[0] > .7:                                      # to the square, the side street is on the left
+            south = w.at(0, 0)[2] > w.at(w.L, 0)[2]
+            U = lambda a, b: (a, b) if south else (w.L-b, w.L-a)
+            for f in range(n):
+                y = G+f*FL
+                a, b = U(1.5, 6.4)
+                hole = ((a+b)/2, y+.5, b-a, FL-.5, False)
+                w.wall(y, y+FL, [hole], BLACK, u0=a, u1=b, depth=.12)
+                w.window(hole, .12, cols=4, rows=(.3,), frame=BLACK, glass=(38, 44, 54))
+                w.bar(a, b, y+.36, y+.46, 0, .12, (196, 52, 44), light=m.light)
+            pier(w, *U(0, 1.5), 0)
+            pier(w, *U(6.4, 8.6), .4)
+            rows(w, *U(8.6, w.L), 2, 1.5)
+            c, v = sum(U(6.4, 8.6))/2, top+.4                # curved gable with shoulders and a round shield
+            w.bar(c-2.5, c+2.5, v, v+.3, -.3, .95, PALE)
+            w.bar(c-1.75, c+1.75, v+.3, v+1., -.2, .7, PALE)
+            w.prism([(c+1.35*math.cos(t), v+1.+1.15*math.sin(t)) for t in np.linspace(0, math.pi, 13)], -.2, .7, PALE)
+            for t0, t1 in zip(np.linspace(0, math.pi, 13), np.linspace(0, math.pi, 13)[1:]):
+                w.prism([(c+r*math.cos(t), v+1.+(r-.2)*math.sin(t)) for r, t in ((1.3, t0), (1.6, t0), (1.6, t1), (1.3, t1))], .5, .95, WHITE)
+            core.disc(w, c, v+1.1, .52, .7, .8, (120, 104, 78), 20)
+            core.disc(w, c, v+1.1, .36, .8, .84, (176, 158, 122), 20)
+        elif w.n[1] > .7:                                    # the side street
+            for f in range(n):
+                y = G+f*FL
+                k = max(2, round(w.L/2.1))
+                holes = [((j+.5)*w.L/k, y+.7, 1.15, 2.05, False) for j in range(k)]
+                w.wall(y, y+FL, holes, WARM, depth=.3)
+                w.bar(0, w.L, y, y+.2, 0, .16, CREAM)
+                for h in holes:
+                    w.window(h, .3, cols=2, rows=(.35, .68), frame=(240, 236, 224), glass=GLASS)
+                    w.surround(h, CREAM, .12, .06)
+        elif w.L > 9.5 and w.n[1] < -.7:
+            rows(w, 0, w.L, max(2, round(w.L/3.4)), 1.5)
+        else:
+            rows(w, 0, w.L, max(1, round(w.L/4)), 1.2)
+        w.cornice(top, [(.28, .3), (.7, .04)], BAND)
+    roof(m, q, top+.8, GREY)
+    back = sh.Polygon(q).buffer(-2.6, join_style="mitre")    # the storey that stands back
+    c = [tuple(p) for p in sh.geometry.polygon.orient(back, 1).exterior.coords[:-1]]
+    for a, b in zip(c, [*c[1:], c[0]]):
+        w = wall(m, a, b)
+        k = max(1, round(w.L/2.4))
+        holes = [((j+.5)*w.L/k, top+1.1, w.L/k-.5, 1.9, False) for j in range(k)]
+        w.wall(top+.7, top+3.5, holes, BROWN, depth=.15)
+        for h in holes:
+            w.window(h, .15, cols=1, rows=(), frame=DARK, glass=GLASS)
+        w.cornice(top+3.5, [(.2, .45)], BAND)
+    roof(m, c, top+3.7, GREY)
+    m.write("osm_1300285451_Centar", "Хотел на плоштадот", noSkirt=True)
+
+
+BUILD = {"corner": corner, "pelagonija": pelagonija, "gallery": gallery, "pelister": pelister, "flats": flats, "arm": arm, "offices": offices, "tower": tower}
 
 
 def main():

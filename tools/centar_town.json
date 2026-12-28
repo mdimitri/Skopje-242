@@ -245,7 +245,6 @@
  "1363071266": {"name": "osm_1363071266_Centar", "floors": 2, "wall": "marble", "bays": "apapa", "ground": "glass", "second": "stone", "band": "light", "roof": "set", "hood": true},
  "1363071274": {"name": "osm_1363071274_Centar", "floors": 5, "wall": "cream", "bays": "wfwfw", "ground": "shops", "rail": "bars", "roof": "mansard", "hood": true, "band": "light"},
  "1363071275": {"name": "osm_1363071275_Centar", "floors": 1, "wall": "stone", "bays": "WW", "ground": "glass", "band": "light", "frame": "dark"},
- "1300285451": {"name": "osm_1300285451_Centar", "floors": 5, "wall": "beige", "bays": "wbgw", "second": "sand", "ground": "shops", "rail": "solid", "back": "ww", "closed": 0.5},
  "1363071267": {"name": "osm_1363071267_Centar", "floors": 2, "wall": "cream", "bays": "WpWpW", "ground": "glass", "second": "stone", "band": "light", "frame": "dark"},
  "1363071271": {"name": "osm_1363071271_Centar", "floors": 2, "wall": "rose", "bays": "wfw", "ground": "shops", "rail": "bars", "hood": true, "roof": "tile"},
  "1363071269": {"name": "osm_1363071269_Centar", "floors": 6, "wall": "white", "bays": "wrwrw", "second": "grey", "ground": "glass", "frame": "dark", "back": "www", "roof": "set"},

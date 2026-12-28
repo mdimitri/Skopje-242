@@ -172,7 +172,8 @@ def office():
 
 
 def slab_block():
-    """Ten storeys: long sides of pale bands and ribbon windows, blank grey cladding at both ends."""
+    """Ten storeys. The side to Porta Makedonija is a dark glass curtain, then pale bands with ribbon windows, then blank
+    cladding; the other long side has ribbons only, the ends are blank."""
     WHITE, GREY, LOW, S, TOP_ = (206, 200, 188), (150, 150, 150), 4.4, 3.2, 36.4
     q = [np.array(p) for p in ring(1366550563)]
     m = Building(ring(1366550563))
@@ -183,7 +184,32 @@ def slab_block():
         curtain(m, w, 0, w.L, .5, 3.6, 0, cols=18, rows=2, glass=DEEP, frame=DARK)
         w.bar(-.3, w.L+.3, 3.6, LOW, 0, .9, WHITE)
         n = 26
-        for f in range(10):
+        for f in range(10) if k == 0 else ():
+            v, g, e = LOW+f*S, w.L*.42, w.L*.8              # end of the curtain, end of the ribbons
+            tiles(w, g+.5, e, v, v+1.5, WHITE, d=.3, seed=f, tw=1.3, th=.75)
+            w.bar(g+.5, e, v, v+1.5, -.1, .28, JOINT)
+            tiles(w, g+3.4, g+4.7, v+1.5, v+S, WHITE, d=.3, seed=f+50, tw=.65, th=.85)
+            w.bar(g+3.4, g+4.7, v+1.5, v+S, -.1, .28, JOINT)
+            for u0, u1, c in ((.3, g, 14), (g+.5, g+3.4, 3), (g+4.7, e, 8)):
+                for j in range(c):
+                    x0, x1 = u0+(u1-u0)*j/c, u0+(u1-u0)*(j+1)/c
+                    light = m.pane() if j % 2 == 0 else m.light
+                    if c == 14:
+                        w.quad(x0, x1, v, v+1.5, .02, (54, 58, 64), mat=2)
+                    w.quad(x0, x1, v+1.5, v+S, 0, BLUE, mat=2, light=light)
+                    w.bar(x0-.03, x0+.03, v if c == 14 else v+1.5, v+S, 0, .07, DARK, ends=False)
+                    if c != 3 and (j*7+f*5) % 11 == 0:      # sashes tilted open
+                        for up in 1, -1:
+                            m.face([w.at(x0+.05, v+S-.08, .1), w.at(x1-.05, v+S-.08, .1), w.at(x1-.05, v+1.62, .62), w.at(x0+.05, v+1.62, .62)],
+                                   (128, 146, 160), tuple(up*x for x in (w.n[0], .3, w.n[1])))
+                for y in (v, v+1.5) if c == 14 else ():
+                    w.bar(u0, u1, y-.03, y+.03, 0, .08, DARK, ends=False)
+        if k == 0:
+            w.bar(-.3, .3, LOW, TOP_, 0, .42, WHITE)
+            w.bar(w.L*.42, w.L*.42+.5, LOW, TOP_, 0, .5, WHITE)
+            w.bar(w.L*.8, w.L+.3, LOW, TOP_, 0, .4, JOINT)
+            tiles(w, w.L*.8, w.L+.3, LOW, TOP_, (222, 216, 200), d=.42, seed=99, tw=.7, th=3.2)
+        for f in range(10) if k else ():
             v = LOW+f*S
             tiles(w, 0, w.L, v, v+1.5, WHITE, d=.3, seed=f+k*20, tw=1.3, th=.75)
             w.bar(0, w.L, v, v+1.5, -.1, .28, JOINT)

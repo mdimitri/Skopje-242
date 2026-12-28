@@ -437,6 +437,9 @@ def statues_south():
     pillar_statue(m, x, z, math.atan2(152.3-z, 286.65-x), 1.15, 3.3, TRAVERTINE, TRAVERTINE_D, MARBLE, 3.6, rng)
     x, z = spot(m, 247.2, 131.4, 1.5)
     pillar_statue(m, x, z, math.atan2(152.3-z, 286.65-x), .95, 2.7, MARBLE, MARBLE_D, BROWN, 3., rng)
+    for x, z in (250., 222.), (216., 172.), (236., 198.):   # the game's own stand-ins, none of which is on the real square
+        m.hide.append({"ring": circle(x, z, 2.), "above": .1})
+        m.drop.append([x, z, .4])
     m.write("osm_square_statues_south", [(212, 124), (276, 124), (276, 218), (212, 218)], "Споменици на плоштадот")
 
 
@@ -596,6 +599,18 @@ def king(m, x, y, z, yaw, h):
 
 
 # ---------------------------------------------------------------------------------------------- park
+def porta():
+    """The second seated man at Porta Makedonija; the first belongs to the model of Pelagonija."""
+    from centar_south import seated_statue
+    x, z = 383.8, 307.
+    m = Set(x, z)
+    lo, y = seat(x, z, 2.6)
+    m.light += 1
+    seated_statue(m, x, z, .96, y)
+    uplights(m, x, z, 3.4, y)
+    m.write("osm_square_statue_porta", circle(x, z, 4), "Порта Македонија")
+
+
 def park():
     """Fallen Heroes of Macedonia: open marble rotunda with a figure. The lawns, trees and paths are the game's own."""
     m = Part(475., 378.)
@@ -628,5 +643,5 @@ def park():
 
 
 if __name__ == "__main__":
-    river.BUILD = {"warrior": warrior, "floor": floor_fountain, "north": statues_north, "south": statues_south, "philip": philip, "park": park}
+    river.BUILD = {"porta": porta, "warrior": warrior, "floor": floor_fountain, "north": statues_north, "south": statues_south, "philip": philip, "park": park}
     river.main()
