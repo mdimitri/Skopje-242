@@ -737,11 +737,12 @@ class World:
         # fire escapes / roofs / jump ramps: 8 m hash of walkable surfaces for foot and bike riders (see tools/escapes.py)
         self.pg2 = {}
         plats = list(getattr(self, "plats", ()))
-        have = {(round(pl[1][0][0], 1), round(pl[1][0][1], 1)) for pl in plats if pl[0] == 1}
+        # Adjoining buildings can start at the very same corner.
+        have = {tuple(map(tuple, pl[1])) for pl in plats if pl[0] == 1}
         roofs = []
         for b in getattr(self, "buildings", ()):                    # every other roof is solid too: a fall from a taller roof lands on it, not in it
             ring = b["ring"]
-            if b["h"] >= 2.5 and len(ring) >= 3 and (round(ring[0][0], 1), round(ring[0][1], 1)) not in have:
+            if b["h"] >= 2.5 and len(ring) >= 3 and tuple(map(tuple, ring)) not in have:
                 roofs.append((ring, b["h"]))
         if roofs:
             points = np.array([point for ring, _ in roofs for point in ring], dtype=np.float64)
@@ -750,7 +751,7 @@ class World:
             bases = np.add.reduceat(heights, lengths.cumsum() - lengths) / lengths
             for (ring, height), base in zip(roofs, bases):
                 plats.append((1, [(float(x), float(y)) for x, y in ring], float(base + height)))
-        models = {tuple(self.buildings[i]["ring"][0]): i for i in getattr(self, "ultra_roofs", {})}
+        models = {tuple(map(tuple, self.buildings[i]["ring"])): i for i in getattr(self, "ultra_roofs", {})}
         for pl in plats:
             if pl[0] == 0:
                 r = math.hypot(pl[5], pl[6])
@@ -759,7 +760,7 @@ class World:
                 xs, ys = [q[0] for q in pl[1]], [q[1] for q in pl[1]]
                 x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
                 pl = (1, pl[1], pl[2], (x0, y0, x1, y1))
-                model = models.get(tuple(pl[1][0]))
+                model = models.get(tuple(map(tuple, pl[1])))
                 if model is not None:
                     pl += (model,)
             for cx in range(int(x0 // 8), int(x1 // 8) + 1):
