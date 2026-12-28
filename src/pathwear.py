@@ -513,12 +513,14 @@ def _verge(w, rng, a, b, out, detail, inwards=.35):
 
 
 def _tufts(rng, p):
+    # Thin the combined verge and crack growth after reading the full-density cache.
+    p = p[rng.choice(len(p), (len(p) + 1) // 2, replace=False)]
     n = len(p)
     if not n:
         return None
     p = p[np.lexsort((np.floor(p[:, 2] / 30), np.floor(p[:, 0] / 30)))]       # grass.flower_model reads 30 m runs
-    tall = (rng.uniform(.05, .26, n) * (.45 + .75 * p[:, 3])).astype(np.float32)
+    tall = (rng.uniform(.045, .19, n) * (.45 + .75 * p[:, 3])).astype(np.float32)
     dry = rng.random((n, 1)) ** 2
     tint = np.clip((np.array((176, 200, 146)) * (1 - dry) + np.array((226, 204, 140)) * dry) * rng.uniform(.78, 1.1, (n, 1)), 0, 255).astype(np.uint8)
     kind = rng.choice((0, 1, 3), n, p=(.6, .2, .2)) * 4 + rng.integers(0, 4, n)
-    return medians.sprites(p[:, :3], tall * rng.uniform(1., 1.6, n).astype(np.float32), tall, 112 + kind, tint)
+    return medians.sprites(p[:, :3], tall * rng.uniform(.72, 1.08, n).astype(np.float32), tall, 112 + kind, tint)

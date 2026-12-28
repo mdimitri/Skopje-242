@@ -405,7 +405,8 @@ def pose(key, bones, frame, scalar, busy, walk, run):
             root[1] -= max(0., np.linalg.norm(hip - ankle) - .97 * (g.thigh + g.shin))
     if frame == 17 or 40 <= frame <= 47 or C.CPR_BASE <= frame < C.CPR_BASE + 4:
         root = bones['pelvis'][1] * scalar * ratio - g.off['pelvis']
-    seated = frame in (13, 14) and not bench
+    cycling = C.PEDAL_BASE <= frame < C.PEDAL_BASE + C.PEDAL_STEPS
+    seated = cycling or (frame in (13, 14) and not bench)
     if seated:                                             # on the saddle, short people too; lean until the hands reach the bars
         size = max(scalar, .88)
         root = np.array((0., bones['thigh1'][1][1] * size - g.J['thigh1'][1], 0.))
@@ -447,7 +448,18 @@ def pose(key, bones, frame, scalar, busy, walk, run):
     elif seated:
         for s in ('1', '-1'):
             g.arm(W, s, bars[s])
-            g.leg(W, s, bones['foot'+s][1] * size)
+            if cycling:
+                # Chainring (.02, .28) relative to saddle x=-.30. Ankles sit behind and above the pedals.
+                a = math.tau * (frame - C.PEDAL_BASE) / C.PEDAL_STEPS
+                hip = W['thigh'+s][1]
+                reach = g.thigh + g.shin
+                r = min(.155, .21 * reach) * int(s)
+                centre = np.array((.145 * int(s), .37, .22))
+                delta = centre - hip
+                centre = hip + delta * min(1., (.98 * reach - abs(r)) / np.linalg.norm(delta))
+                g.leg(W, s, centre + (0., r * math.cos(a), r * math.sin(a)))
+            else:
+                g.leg(W, s, bones['foot'+s][1] * size)
     elif C.GUN2_IDLE <= frame < C.GUN2_FIRE_BASE + 4:      # rifle along the body axis at chest height, left hand on the fore-end
         sling = C.GUN2_RUN_BASE <= frame < C.GUN2_RUN_BASE + 8
         right = np.array((shoulder[0] - .10, shoulder[1] - (.17 if sling else .09) + .03 * recoil, shoulder[2] + .62 * g.reach - .05 * recoil))

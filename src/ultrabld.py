@@ -458,6 +458,45 @@ class _Virtual:
         return out
 
 
+def edge_ground(world, a, b):
+    """Sample each wall at metre intervals, including both ends and dips between corners."""
+    delta = b - a
+    steps = np.maximum(1, np.ceil(np.linalg.norm(delta, axis=1)).astype(int))
+    starts = np.cumsum(steps + 1) - steps - 1
+    edge = np.repeat(np.arange(len(a)), steps + 1)
+    t = (np.arange(len(edge)) - starts[edge]) / steps[edge]
+    x, z = (a[edge] + delta[edge] * t[:, None]).T
+    h = world.th_v(x, z)
+    return np.minimum.reduceat(h, starts), np.maximum.reduceat(h, starts)
+
+
+def ground_walls(world, pos, uv):
+    """Standard baked facade quads (build_world.walls). Keep rooflines and party walls in place."""
+    if not len(pos) or len(pos) % 6:
+        return pos, uv
+    q = pos.reshape(-1, 6, 3)
+    v = uv.reshape(-1, 6, 2)[:, :, 1]
+    wall = (v[:, 0] > 0) & (v[:, 2] == 0) & (q[:, 0, 1] == q[:, 1, 1]) & (q[:, 2, 1] > q[:, 0, 1])
+    ids = np.flatnonzero(wall)
+    if not len(ids):
+        return pos, uv
+    low, high = edge_ground(world, q[ids, 0, ::2], q[ids, 1, ::2])
+    foot, top = q[ids, 0, 1], q[ids, 2, 1]
+    # Do not fill intentionally open spans over carriageways or adjoining roofs.
+    mask = (foot <= high + .35) & (high < top - .5)
+    ids = ids[mask]
+    if not len(ids):
+        return pos, uv
+    pos, uv = pos.copy(), uv.copy()
+    bottom = np.minimum(foot[mask], low[mask] - .2)
+    at = ids[:, None] * 6 + (0, 1, 3)
+    pos[at, 1] = bottom[:, None]
+    # End the lowest full tile at the uphill ground line, continuing below as a foundation.
+    floors = v[ids, 0]
+    uv[at, 1] = (floors * (top[mask] - bottom) / np.maximum(top[mask] - high[mask], 1.))[:, None]
+    return pos, uv
+
+
 def _skirt(ring, base, bottom):
     """Plinth from the walls' foot (base) down to the lowest ground under the footprint."""
     a, b = ring, np.roll(ring, -1, 0)
@@ -623,7 +662,12 @@ def _apply_records(world, records, sources, on_points=None):
                 base = float(np.mean(tz))
         else:
             base = float(np.mean(tz))
-        bottom = float(min(tz.min(), base)) - 0.3
+        if i is not None and not is_market and not is_free and not (meta or {}).get("noSkirt"):
+            low, high = edge_ground(world, ring, np.roll(ring, -1, 0))
+            base = float(high.max())
+            bottom = float(low.min()) - .3
+        else:
+            bottom = float(min(tz.min(), base)) - .3
         if meta:
             world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
         if i is not None:
@@ -665,6 +709,8 @@ def _apply_records(world, records, sources, on_points=None):
             spans_[MAT_CONCW] = spans_.get(MAT_CONCW, 0) + len(sk[0])
         lo = (np.asarray(lo_it) + (dx, base, dz)).tolist()
         hi = (np.asarray(hi_it) + (dx, base, dz)).tolist()
+        if want_skirt:
+            lo[1] = min(lo[1], bottom)
         new_lods.setdefault(key, []).append((lo, hi, spans_))
         if is_market:
             if i is not None:

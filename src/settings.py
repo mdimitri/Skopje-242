@@ -43,11 +43,13 @@ SESSION_ONLY = ("render_view", "debug_chase", "debug_nolaw", "voice_mic_i", "voi
 WANTED_PICK = ["Нема", "1 ѕвезда", "2 ѕвезди", "3 ѕвезди", "4 ѕвезди", "5 ѕвезди", "6 ѕвезди"]
 
 MOUSE_MODE = ["Следење", "Управување", "Слободно гледање"]
+WALK_CROSSHAIRS = ["Исклучен", "Точка", "Круг", "Крст", "Агли"]
 WEATHER = ["Исклучено (ведро)", "Автоматски циклус", "Секогаш дожд"]
 CAR_QUALITY = ["Стандарден", "Ултра"]
 BUILDING_QUALITY = ["Стандардни", "Ултра"]
 
 DEFAULTS = {
+    "walk_crosshair": 1,
     "map_layers": "",
     "adrenaline": True, "health_prism": True,
     "resolution": RESOLUTIONS.index((1600, 900)), "aa": 1, "scale": 1, "fullscreen": False, "detail": 2, "character_detail": 2,
@@ -75,7 +77,8 @@ class Settings(dict):
             pass
         for key, choices in (("resolution", RESOLUTIONS), ("time_speed", TIME_SPEEDS), ("traffic", DENSITY),
                              ("peds", DENSITY), ("detail", DETAIL), ("aa", AA), ("scale", SCALE),
-                             ("voice", VOICES), ("aggro", AGGRO), ("lang", LANGUAGE), ("osm_source", MAP_SOURCES)):
+                             ("voice", VOICES), ("aggro", AGGRO), ("lang", LANGUAGE), ("osm_source", MAP_SOURCES),
+                             ("walk_crosshair", WALK_CROSSHAIRS)):
             if not 0 <= self[key] < len(choices):
                 self[key] = DEFAULTS[key]
         self["character_detail"] = max(0, min(len(CHARACTER_DETAIL) - 1, self["character_detail"]))

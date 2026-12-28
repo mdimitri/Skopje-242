@@ -2405,10 +2405,17 @@ class Renderer:
         cb = sim.car
         if sim.mode == "car" and cb is not None and cb.kind in vehicles.BIKES and getattr(sim, "riding", None) is None:
             gy = cb.az if cb.az is not None else w.ground_y(cb.x, cb.y)       # you, sitting on (or standing on) the two-wheeler
-            sz = cb.susp.z if getattr(cb, "susp", None) is not None else 0.0
-            seat = vehicles.EXTRA[cb.kind] != "kick"
-            peds.append((cb.x - math.cos(cb.h) * (0.3 if seat else 0.0), gy + sz + (0.0 if seat else 0.2), cb.y - math.sin(cb.h) * (0.3 if seat else 0.0),
-                         cb.h, 100 + getattr(sim, "lik", 0), 0, 13 if seat else 12, 3, 0.0, gy, None, None, -1, None, ("rider",id(cb))))
+            susp = getattr(cb, "susp", None)
+            pitch, roll = cb.pitch + getattr(susp, "p", 0.), cb.roll + getattr(susp, "r", 0.)
+            kind = vehicles.EXTRA[cb.kind]
+            frame = 12 if kind == "kick" else 13
+            if kind == "bike":
+                frame = characterart.PEDAL_BASE + int(getattr(cb, "crank", 0.) * characterart.PEDAL_STEPS)
+            # Rotate the saddle/deck offset around the same pivot as the vehicle.
+            m = _rigid_mat(cb.x, gy + getattr(susp, "z", 0.), cb.y, cb.h, pitch, roll)
+            anchor = rl.vector3_transform(rl.Vector3(0, .2, 0) if kind == "kick" else rl.Vector3(-.3, 0, 0), m)
+            peds.append((anchor.x, anchor.y, anchor.z, cb.h, 100 + getattr(sim, "lik", 0), 0, frame, 3,
+                         pitch, gy, None, None, -1, None, ("rider",id(cb)), roll))
         for peer, rp in getattr(sim, "remote_foot", {}).items():            # other players on foot (multiplayer)
             if self._in(rp["x"], rp["y"], rect):
                 rp_arch = 100 + rp["lik"]
@@ -3065,7 +3072,7 @@ class Renderer:
             pm, grip, shown_frame = ped_model(arch, tone, frame, skin, tier)
             if pm is not None:
                 lean = ex[0] if ex else 0.0
-                M = rigid_mat(x, y, z, h, lean, 0.0)
+                M = rigid_mat(x, y, z, h, lean, ex[7] if len(ex) > 7 else 0.)
                 if ped is hero_shadow and frame != 2 and gl3d._sun_state.get('farRadius', 0.) <= 0.:
                     self._proj_shadow(pm, M, ex[1], 120)
                 if pm.meshCount == 1:

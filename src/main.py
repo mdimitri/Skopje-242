@@ -1200,6 +1200,7 @@ def main():
     loader.tick(.60, "sound")
     aud = load_while_drawing(aud_job.result)
     from monument_talk import Encounter
+    import walk_crosshair
     monuments = Encounter(world)
     print(f"[game] traffic lights: {len(lights.items)} signal heads")                     # test runs have nobody to press R
     print(f"[sound] library: {len(aud.lib)} sounds found, {aud.req[0]} new request files in sound_requests/ ({aud.req[2]} of {aud.req[1]} sounds done)")
@@ -3697,6 +3698,11 @@ def main():
                                          encounter_menu.pending is not None)
             guard.run("inspect", insp.draw, sim, cam, sw, sh, t_game)
             monuments.draw(sw, sh)
+            if (cfg["walk_crosshair"] and gaze and ch_on and not (binoculars or taking_photo or busy_)
+                    and sim.mode == "foot" and sim.walker.health > 0 and sim.train_ride is None
+                    and sim.jack is None and sim.esc is None):
+                active = monuments.target is not None or walk_crosshair.interactive(sim, cam, pois, gtc, prompt)
+                walk_crosshair.draw(cfg["walk_crosshair"], sw, sh, active)
             if not selfie.active and not wheel_frame:   # the chase view keeps the HUD, so M opens the map there too
                 guard.run("hud", hud.draw, sim, sw, sh, show_map, prompt, (len(wanted[:30]) - pending, len(wanted[:30])) if wanted else None,
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)

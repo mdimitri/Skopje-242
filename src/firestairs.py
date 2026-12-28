@@ -1,5 +1,6 @@
 """Fit the final solid-mesh runs emitted by tools/escapes.py to the live roofs."""
 import math
+from functools import lru_cache
 
 import numpy as np
 
@@ -8,6 +9,39 @@ import startcache
 # Each flight and landing comprises 18 six-sided prisms. Jump wedges follow all stairs.
 FLIGHT, RAMP = 18 * 36, 90
 SCALE = .80
+
+
+@lru_cache(maxsize=12)
+def _surfaces(path, offset, count):
+    """Keep projected triangles only for buildings currently being traversed."""
+    t = np.memmap(path, 'f', 'r', offset=offset, shape=(count // 3, 3, 3))
+    a, b, c = t.transpose(1, 0, 2)
+    u, v = b - a, c - a
+    det = u[:, 0] * v[:, 2] - u[:, 2] * v[:, 0]
+    ok = (np.abs(det) > 1e-6) & (t[:, :, 1].max(1) > 1.)
+    t = t[ok]
+    return t.min(1), t.max(1), a[ok], u[ok], v[ok], det[ok]
+
+
+@lru_cache(maxsize=64)
+def _patch(path, offset, count, x, z):
+    lo, hi, *planes = _surfaces(path, offset, count)
+    hit = (lo[:, 0] <= x+2) & (hi[:, 0] >= x) & (lo[:, 2] <= z+2) & (hi[:, 2] >= z)
+    return tuple(p[hit].astype(float) for p in planes)
+
+
+def surface(asset, x, z, fallback):
+    """Upper envelope at the feet, including pitched faces, parapets and rooftop equipment."""
+    path, (offset, count), base, _, dx, dz = asset
+    x, z = x-dx, z-dz
+    a, u, v, det = _patch(path, offset, count, 2*math.floor(x/2), 2*math.floor(z/2))
+    dx, dz = x - a[:, 0], z - a[:, 2]
+    s = (dx * v[:, 2] - dz * v[:, 0]) / det
+    t = (dz * u[:, 0] - dx * u[:, 2]) / det
+    hit = (s >= -1e-6) & (t >= -1e-6) & (s+t <= 1.000001)
+    if hit.any():
+        return base + float((a[:, 1] + s*u[:, 1] + t*v[:, 1])[hit].max())
+    return fallback
 
 
 def _roof(asset, x, z):

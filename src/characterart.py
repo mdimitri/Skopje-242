@@ -100,6 +100,7 @@ def own_model(arch):
 
 
 GAIT_STEPS = 16
+PEDAL_BASE, PEDAL_STEPS = 460, 24
 AJVAR_BASE = 55000
 WALK_BASE = 200          # 200..215: 16-step walk (no umbrella)
 RUN_BASE = 220           # 220..235: 16-step run (no umbrella)
@@ -661,7 +662,7 @@ def mesh(arch, tone, frame, skin, tier, with_normals=False):
     wanted, frame = frame, 12 if move else actions.base_frame(frame)
     crawl = 40 <= frame <= 47
     dive = frame == 17
-    bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, frame)
+    bones = _crawl_pose(index, 0, True) if dive else _crawl_pose(index, frame - 40) if crawl else _pose(index, tier, 13 if PEDAL_BASE <= frame < PEDAL_BASE + PEDAL_STEPS else frame)
     # The engine faces +X, while the sculpt is built facing +Z. Feet remain at the simulation's origin.
     scalar = .88 * scale(arch)
     is_run_fr = (RUN_BASE <= frame < RUN_BASE + GAIT_STEPS or UMB_RUN_BASE <= frame < UMB_RUN_BASE + GAIT_STEPS

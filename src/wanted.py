@@ -568,7 +568,7 @@ class Wanted:
     def _add_heat(self, h, kind, x, y, seen):
         sim = self.sim
         prev = self.level
-        self.heat = min(HEAT_MAX, self.heat + h)
+        self.heat = min(HEAT_MAX, self.heat + h * 0.33)
         lvl = level_of(self.heat)
         me = self._me()
         if lvl > self.level:

@@ -134,9 +134,10 @@ class StreetDetail(unittest.TestCase):
         meshes[0].vertexCount = 600
         materials[0].params[0] = 18
         st = SimpleNamespace(grass={(0,0): model}, meshes={}, gsph={})
-        state = (None, None, 0, 0, 0, 0, [0]*3, [0]*3, [0], [0]*2)
+        state = (None, None, 0, 0, 0, 0, 0, [0]*3, [0]*3, [0], [0]*2, [0], [1], None)
         with patch.object(grass, "_ensure", return_value=state), patch.object(
                 gl3d, "SHADOW_TEX", None), patch.object(rl, "set_shader_value"), patch.object(
+                rl, "get_shader_location", return_value=-1), patch.object(rl, "set_shader_value_v"), patch.object(
                 grass.RL, "DrawMesh") as draw, patch.object(grass.RL, "DrawMeshInstanced") as extra:
             grass.draw(cam, st, SimpleNamespace(chunk=120), 0, overhead=True)
             extra.assert_not_called()

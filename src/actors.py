@@ -485,6 +485,9 @@ def drive(p, throttle, steer_in, handbrake, dt, world, boost=1.0):
         ct = None
     p.clutch_t = ct
     p.drive_pedal = throttle
+    if vehicles.EXTRA[p.kind] == "bike" and throttle > .05 and vf > .05 and not handbrake:
+        # Freewheel on release, preserving the crank angle through stops and coasting.
+        p.crank = (getattr(p, "crank", 0.) + dt * min(1.65, .42 + vf * .125)) % 1.
     cl = 1.0
     if ct is not None and ct < CLUTCH_FLARE + CLUTCH_BITE:
         u_ = max(0.0, (ct - CLUTCH_FLARE) / CLUTCH_BITE)
@@ -6968,37 +6971,18 @@ class Sim:
                 p.vx, p.vy = fx * 4, fy * 4
 
     # ---------------------------------------------------------------- enter / exit / hijack
-    def try_enter(self):
-        if self.mode == "car":
-            return
+    def boardable_train(self):
         wk = self.walker
-        tr = self.train_ride
-        if tr is not None:                                         # get off, only while the train stands in a station
-            if tr.v < 0.1 and tr.wait > 0:
-                self.train_ride = None
-                if tr.last_stop is not None:
-                    px, py, _z, _h = tr.line.at(tr.last_stop)
-                    st = min(getattr(self.w, "stations", ()) or (), key=lambda q: (q[1] - px) ** 2 + (q[2] - py) ** 2, default=None)
-                    if st is not None and math.hypot(st[1] - px, st[2] - py) < 40.0:
-                        ex, ey = st[1] - math.sin(st[3]) * 8.0, st[2] + math.cos(st[3]) * 8.0
-                        self.walker.x, self.walker.y = ex, ey
-                        self.walker.az, self.walker.z = self.w.ground_y(ex, ey), 0.0
-                        self.walker.vx = self.walker.vy = self.walker.vz = 0.0
-                        self.walker.land_v = 0.0
-                        self.walker.lx, self.walker.ly = ex, ey
-                self.ev("alight", train=True)
-            return False
         for t in self.trains.trains:
             if t.v < 0.1 and t.wait > 0 and t.last_stop is not None:
                 for k in range(trains.CARS):
-                    x, y, _z, _h = t.line.at(t.s - t.d * (k * (trains.CAR_L + trains.GAP) + trains.CAR_L / 2))
+                    x, y, z, h = t.line.at(t.s - t.d * (k * (trains.CAR_L + trains.GAP) + trains.CAR_L / 2))
                     if math.hypot(wk.x - x, wk.y - y) < 14.0:
-                        fare = 40 if self.money >= 40 else 0
-                        self.money -= fare
-                        self.train_ride = t
-                        t.ended = False
-                        self.ev("board", body=None, fare=fare, train=True)
-                        return True
+                        return t, x, y, z, h
+
+    def entry_target(self):
+        """The same boarding or carjacking candidate for the walking HUD and the action key."""
+        wk = self.walker
         best, bd, kind = None, 1e9, None
         for b in self.bodies:
             if not b.alive or b.burn > 0.5 or getattr(b, "locked", False):
@@ -7027,6 +7011,38 @@ class Sim:
                 d = math.hypot(wk.x - p.x, wk.y - p.y)
                 if d < 2.6 and d < bd:
                     best, bd, kind = p, d, "rider"
+        return best, kind
+
+    def try_enter(self):
+        if self.mode == "car":
+            return
+        wk = self.walker
+        tr = self.train_ride
+        if tr is not None:                                         # get off, only while the train stands in a station
+            if tr.v < 0.1 and tr.wait > 0:
+                self.train_ride = None
+                if tr.last_stop is not None:
+                    px, py, _z, _h = tr.line.at(tr.last_stop)
+                    st = min(getattr(self.w, "stations", ()) or (), key=lambda q: (q[1] - px) ** 2 + (q[2] - py) ** 2, default=None)
+                    if st is not None and math.hypot(st[1] - px, st[2] - py) < 40.0:
+                        ex, ey = st[1] - math.sin(st[3]) * 8.0, st[2] + math.cos(st[3]) * 8.0
+                        self.walker.x, self.walker.y = ex, ey
+                        self.walker.az, self.walker.z = self.w.ground_y(ex, ey), 0.0
+                        self.walker.vx = self.walker.vy = self.walker.vz = 0.0
+                        self.walker.land_v = 0.0
+                        self.walker.lx, self.walker.ly = ex, ey
+                self.ev("alight", train=True)
+            return False
+        train = self.boardable_train()
+        if train:
+            t = train[0]
+            fare = 40 if self.money >= 40 else 0
+            self.money -= fare
+            self.train_ride = t
+            t.ended = False
+            self.ev("board", body=None, fare=fare, train=True)
+            return True
+        best, kind = self.entry_target()
         if best is None:
             return False
         if getattr(self, "jack", None) is not None:

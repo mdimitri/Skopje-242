@@ -30,6 +30,10 @@ def test_footfall():
 
 
 def main():
+    spots = np.arange(400, dtype="f").reshape(100, 4) / 400
+    a, b = (pathwear._tufts(pathwear._rng((4, -2)), spots) for _ in range(2))
+    assert len(a[0]) == 50 * 6 and len(np.unique(a[0], axis=0)) == 50
+    assert all(np.array_equal(x, y) for x, y in zip(a, b))
     test_footfall()
     top = np.array(((0, .2, 1), (100, .2, 4), (100, .2, 1), (0, .2, 1), (0, .2, 4), (100, .2, 4)), "f")
     wall = np.array(((0, .2, 1), (0, 0, 1), (100, 0, 1), (0, .2, 1), (100, 0, 1), (100, .2, 1)), "f")

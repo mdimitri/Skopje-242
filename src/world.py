@@ -379,6 +379,8 @@ class World:
         stops = {(s[0], s[1]) for s in getattr(self, "fuelsites", ())}
         self.wash_bays = {f"osm_wash_{i:03}": (x, z, a) for i, (x, z, a, ax, az) in enumerate(LOTS, 1)
                           if (ax, az) in stops}
+        self.wall_offsets = {span[0] for ch in self.chunks.values() for mat, span in ch.get("m", {}).items()
+                             if mat in (0, 1, 4, 5, 7, 8, 9, 10, 11)} if not lean else set()
         self.ultra_bays = set()
         self.market_rows, self.market_shells, self.market_supplies = [], set(), []
         self.market_types = []
@@ -422,6 +424,9 @@ class World:
             pos = boards.filter_furniture_mesh(off, pos)
         uv = np.frombuffer(mm[off + n * 12: off + n * 20], dtype=np.float32).reshape(n, 2)
         col = np.frombuffer(mm[off + n * 20: off + n * 24], dtype=np.uint8).reshape(n, 4)
+        if off in getattr(self, "wall_offsets", ()):
+            import ultrabld
+            pos, uv = ultrabld.ground_walls(self, pos, uv)
         return flagcloth.without_school_cloth(self, pos, col), uv, col
 
     # ---- surface mask: 0 ground, 1 water, 2 bridge, 3 road
@@ -745,6 +750,7 @@ class World:
             bases = np.add.reduceat(heights, lengths.cumsum() - lengths) / lengths
             for (ring, height), base in zip(roofs, bases):
                 plats.append((1, [(float(x), float(y)) for x, y in ring], float(base + height)))
+        models = {tuple(self.buildings[i]["ring"][0]): i for i in getattr(self, "ultra_roofs", {})}
         for pl in plats:
             if pl[0] == 0:
                 r = math.hypot(pl[5], pl[6])
@@ -753,10 +759,19 @@ class World:
                 xs, ys = [q[0] for q in pl[1]], [q[1] for q in pl[1]]
                 x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
                 pl = (1, pl[1], pl[2], (x0, y0, x1, y1))
+                model = models.get(tuple(pl[1][0]))
+                if model is not None:
+                    pl += (model,)
             for cx in range(int(x0 // 8), int(x1 // 8) + 1):
                 for cy in range(int(y0 // 8), int(y1 // 8) + 1):
                     self.pg2.setdefault((cx, cy), []).append(pl)
         return self.dgrid, self.pg2
+
+    def _roof_at(self, p, x, y):
+        if len(p) == 4:
+            return p[2]
+        import firestairs
+        return firestairs.surface(self.ultra_roofs[p[4]], x, y, p[2])
 
     def plat_h(self, x, y, wy):
         """Highest escape stair / landing / ramp / roof surface at (x, y) that something with its feet at wy can step onto, or None."""
@@ -770,12 +785,14 @@ class World:
                     continue
                 h = p[7] + (p[8] - p[7]) * (s + p[5]) / (2 * p[5])
             else:
-                if p[2] > lim or (best is not None and p[2] <= best):
+                if len(p) == 4 and (p[2] > lim or (best is not None and p[2] <= best)):
                     continue
                 b = p[3]
                 if x < b[0] or x > b[2] or y < b[1] or y > b[3] or not self._in_ring(x, y, p[1]):
                     continue
-                h = p[2]
+                if len(p) > 4 and lim < self.ultra_roofs[p[4]][2] + 1.:
+                    continue
+                h = self._roof_at(p, x, y)
             if h <= lim and (best is None or h > best):
                 best = h
         return best
@@ -794,9 +811,9 @@ class World:
         """A roof taller than the rider's feet is here: its wall blocks (an elevated rider must not walk into a building)."""
         lim = wy + 0.7
         for p in self.pg2.get((int(x // 8), int(y // 8)), ()):
-            if p[0] == 1 and p[2] > lim:
+            if p[0] == 1 and (len(p) > 4 or p[2] > lim):
                 b = p[3]
-                if b[0] <= x <= b[2] and b[1] <= y <= b[3] and self._in_ring(x, y, p[1]):
+                if b[0] <= x <= b[2] and b[1] <= y <= b[3] and self._in_ring(x, y, p[1]) and self._roof_at(p, x, y) > lim:
                     return True
         return False
 

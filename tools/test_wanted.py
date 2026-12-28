@@ -29,6 +29,19 @@ class WantedTests(unittest.TestCase):
         sim.compounds.rng = self.w.rng
         self.w.active = True
 
+    def test_reported_crime_rate(self):
+        w = self.w
+        w.crime("theft_police", 0, 0)
+        self.assertAlmostEqual(w.heat, 80 * .33)
+        self.assertEqual(w.level, 1)
+        w.crime("assault_cop", 0, 0, mult=.5)
+        self.assertAlmostEqual(w.heat, 80 * .33)
+        w._phone(1.)
+        self.assertAlmostEqual(w.heat, (80 + 50) * .33)
+        self.assertEqual(w.level, 2)
+        w.set_level(4)
+        self.assertEqual(w.heat, wanted.STAR_HEAT[4])
+
     def officer(self, x, role="patrol", y=0):
         unit = wanted.Unit(role, None)
         unit.state = "foot"
