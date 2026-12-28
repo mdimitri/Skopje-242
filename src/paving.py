@@ -97,8 +97,13 @@ def dig(w, assets):
         return
     T, span = w.qtile, w.qtile * w.qstep
     w.qidx_a, w.qd, w.qcls = w.qidx_a.copy(), w.qd.copy(), w.qcls.copy()
+    low = w.tgrid_low = getattr(w, "tgrid_low", w.tgrid).copy()    # the coarse ground under everything
     for area, height in pits:
         x0, z0, x1, z1 = area.bounds
+        pit = area.buffer(2 * w.tstep)
+        iz, ix = np.mgrid[:low.shape[0], :low.shape[1]]
+        on = sh.contains_xy(pit, ix * w.tstep - w.hx, iz * w.tstep - w.hy)
+        low[on] = np.minimum(low[on], height)
         for tz in range(int((z0 + w.hy) // span), int((z1 + w.hy) // span) + 1):
             for tx in range(int((x0 + w.hx) // span), int((x1 + w.hx) // span) + 1):
                 if not (0 <= tz < w.qnty and 0 <= tx < w.qntx):

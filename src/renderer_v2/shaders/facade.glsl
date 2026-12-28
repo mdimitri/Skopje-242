@@ -66,7 +66,7 @@ void main(){
     if(room){                                               // the same lamps day and night
         bool lamp=min(color.r,min(color.g,color.b))>.95 && N.y<.5;
         vec3 seen=base*(lamp ? 1.15 : .57+.20*nb.y+.06*nb.x)*vec3(1.,.975,.93);
-        finalColor=vec4(pow(seen,vec3(1./2.2))/max(lampTint,vec3(.08)),1.);
+        finalColor=vec4(pow(seen,vec3(1./2.2))*lampLevel(lampTint),1.);
         return;
     }
     float shadow=sunShadow(wp,N);

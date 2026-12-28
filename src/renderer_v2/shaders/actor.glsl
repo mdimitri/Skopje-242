@@ -1,7 +1,7 @@
 // Authored vertex colours already carry a daylight term. Correct its direction
 // before adding independently shadowed local irradiance.
 vec3 actorLight(vec3 base, vec3 p, vec3 n, vec3 sun, vec3 tint, float visibility) {
-    if(lampLit(p)) return base*(.96+.22*n.y+.08*n.x)*vec3(1.,.985,.96)/max(tint,vec3(.08));
+    if(lampLit(p)) return base*(.96+.22*n.y+.08*n.x)*vec3(1.,.985,.96)*lampLevel(tint);
     float daylight=clamp(shd.x/.92,0.,1.);
     // Remove the residual key-light highlight inside an opaque shadow.
     float clear=clamp(1.-(1.-visibility)/max(shd.x,.001),0.,1.);

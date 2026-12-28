@@ -16,6 +16,9 @@ bool lampLit(vec3 p) {
     }
     return false;
 }
+vec3 lampLevel(vec3 tint) {   // of those lamps, so that they look alike by day and under the night tint
+    return mix(vec3(1.),vec3(.42),clamp(wetInfo.z,0.,1.))/max(mix(vec3(dot(tint,vec3(.3333))),tint,.15),vec3(.08));
+}
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
 float atlasTest(vec2 uv, float z) {
     vec2 d=textureLod(texture3,uv,0.0).rg;

@@ -1132,6 +1132,8 @@ def build(w, key):
             continue
         if not (85 <= b['area'] <= 3200 and b['h'] >= 4):
             continue
+        if any(sh.Polygon(w.buildings[j]['ring']).contains(sh.box(x, z, X, Z).centroid) for j in w.gates if j != i):
+            continue                                         # a tower on the roof of an open hall (gtchall.py)
         shape = footprint(w, i)
         if shape.is_empty:
             continue
