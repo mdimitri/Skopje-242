@@ -171,6 +171,8 @@ def _bake_file(path, out_bin):
             item["noSkirt"] = True
         if asset.get("porch"):
             item["porch"] = asset["porch"]
+        if asset.get("walls"):
+            item["walls"] = asset["walls"]
         if asset.get("flags"):
             item["flags"] = asset["flags"]
         if asset.get("freestanding"):
@@ -672,6 +674,9 @@ def _apply_records(world, records, sources, on_points=None):
             world.buildings[i]["h"] = h_it
             if meta and meta.get("porch"):
                 _open_porch(world, i, [(x+dx, z+dz) for x, z in meta["porch"]])
+            if meta and meta.get("walls"):                   # a whole new line of walls, e.g. behind a colonnade
+                world.buildings[i]["ring"] = ring = [(x+dx, z+dz) for x, z in meta["walls"]]
+                world.porches = {**getattr(world, "porches", {}), i: tuple(ring)}
             if meta and meta.get("noStairs"):
                 world.no_stairs.add(i)
                 _replace_posts(world, {"solids": [(x, z, r, y0+base, y1+base) for x, z, r, y0, y1 in meta["solids"]]})
@@ -795,7 +800,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
             shells.append((bin_, it))
     for bin_, it, i, dx, dz, (ck, ri, spans) in _matches(world, shells, progress):
         record = (bin_, it["mats"], it["lo"], it["hi"], it["h"], it["ring"], i, dx, dz, ck, ri, spans)
-        tail = it.get("market") or {k: it[k] for k in ("noStairs", "noSkirt", "porch", "solids", "flags") if k in it}
+        tail = it.get("market") or {k: it[k] for k in ("noStairs", "noSkirt", "porch", "walls", "solids", "flags") if k in it}
         if it["id"] == "osm_229930501_AEK" and it.get("solids"):
             tail["aek"] = True
         records.append(record + (tail,) if tail else record)

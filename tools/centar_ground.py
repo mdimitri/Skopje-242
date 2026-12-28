@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from square_kit import MeshBuilder, write_ultra_asset  # noqa: E402
 import paving  # noqa: E402  (src, on the path since square_kit)
+import centar_museum  # noqa: E402
 
 REGION = sh.box(200, -130, 760, 300)
 WARRIOR = (286.65, 152.3)
@@ -81,12 +82,15 @@ def outlines():
     river = sh.union_all([walk, bank, ramp, cells([1, 2])])
     edge = river.buffer(8.5) - green
     street = roads()
-    houses = sh.union_all([sh.make_valid(sh.Polygon(b["ring"])) for b in W.buildings if REGION.intersects(sh.box(*b["bb"]))])
+    museum = sh.union_all([sh.Polygon(q) for q in (centar_museum.shell(-1), centar_museum.museum_shell(), centar_museum.shell(1))])
+    colonnade = sh.LineString([centar_museum.P(s, 0) for s in (-40, 40)]).buffer(30)       # the floor between and round its columns
+    houses = sh.union_all([sh.make_valid(sh.Polygon(b["ring"])) for b in W.buildings if REGION.intersects(sh.box(*b["bb"]))
+                           and not colonnade.contains(sh.Polygon(b["ring"]).centroid)]) | museum
     pits = sh.union_all([sh.Point(t[0], t[1]).buffer(.8, quad_segs=4) for t, k in zip(W.trees, W.tree_keep)
                          if k and t[3] != 255 and REGION.contains(sh.Point(t[0], t[1]))])
     floors = sh.union_all([sh.Point(*WARRIOR).buffer(12.2), sh.Point(514, -82.5).buffer(6.6), sh.Point(538.7, -117).buffer(6.), FOUNTAIN])
     off = sh.union_all([houses.buffer(-.4), street, pits, floors])
-    top = (plaza | edge).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre") - river.buffer(.2) - off
+    top = (plaza | edge | colonnade).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre") - river.buffer(.2) - off
     top = sh.union_all([p for p in polygons(top) if p.area > 25])
     # the square by the Stone Bridge steps down to the river along its whole width; elsewhere single flights cross the bank
     flights = []
