@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 100
+VERSION = 101
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2856,7 +2856,8 @@ def main():
         road_controls.build(edges, _read_list(os.path.join(a.src, "signals.json")), candidate_controls,
                             mesh.add, chunk_of, MAT_SOLID, T,
                             lambda x, y: _not_building(x, y) and not in_lane(x, y, 0.25),
-                            roads, __import__("json").load(open(os.path.join(a.src, "roads.json"), encoding="utf-8"))["elements"])
+                            roads, __import__("json").load(open(os.path.join(a.src, "roads.json"), encoding="utf-8"))["elements"],
+                            clear_raised=_not_building)
         xwalks = candidate_controls["crossings"]
         posts = list(posts) + [(x_, y_, r_, T.hs(x_, y_) + lo_, T.hs(x_, y_) + hi_, *hide_)       # the signal poles, gantries and signs the road builder drew
                                for x_, y_, r_, lo_, hi_, *hide_ in candidate_controls.get("posts", ())]

@@ -39,6 +39,27 @@ def edge(a, b, p, q, **tags):
 
 
 class RoadNetworkTests(unittest.TestCase):
+    def test_estakada_uses_the_right_branch_even_when_every_road_is_a_link(self):
+        from driving import movement_lanes, turn_angle
+        # Northbound Kiro Gligorov at the southern end of the deck.
+        points = [(3560, -514), (3553, -545), (3548, -566), (3566, -571), (3544, -580)]
+        edges, ways, roads = [], [], []
+        for i, (way, a, b, lanes) in enumerate([(1325284183, 0, 1, 2), (1356142215, 1, 2, 2),
+                                                (41281282, 1, 3, 1), (1325284182, 2, 3, 1),
+                                                (22949402, 2, 4, 3)]):
+            roads.append(dict(id=way))
+            ways.append(dict(type="way", id=way, tags=dict(highway="tertiary_link", oneway="yes", lanes=str(lanes))))
+            edges.append(edge(a, b, points[a], points[b], road=i, ow=True, cls="tertiary_link"))
+        roads_candidate.sync_graph_sections(edges, roads, ways)
+        world = SimpleNamespace(edges=edges, out={1: [(1, 1), (2, 1)], 2: [(3, 1), (4, 1)]})
+
+        def lanes_for(a, b):
+            return movement_lanes(world, (a, 1), (b, 1), turn_angle(edges, (a, 1), (b, 1)))
+
+        self.assertEqual(lanes_for(0, 2), [1])
+        self.assertEqual(lanes_for(1, 3), [])
+        self.assertNotEqual(lanes_for(1, 4), [])
+
     def test_approach_lane_uses_open_legal_lane_without_skipping_lanes(self):
         traffic = [(0, 30, 0), (0, 36, 0), (1, 60, 12)]
         self.assertEqual(approach_lane(0, (0, 1, 2), traffic, 20, 60, 12), 1)
@@ -211,6 +232,9 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertEqual(traffic._mapped_lane((0, 1), 0, (2, 1), 0.9), 2)
         traffic.internal_links = {2: 1}
         self.assertEqual(traffic._mapped_lane((0, 1), 0, (2, 1), 3.0, following=-1), 2)
+        right["right_slip"] = True
+        receiving["cls"] = "tertiary_link"
+        self.assertEqual(traffic._mapped_lane((0, 1), 0, (2, 1), -0.15), 2)
 
     def test_traffic_lane_offset_follows_split_slip_alignment(self):
         from geo import LAT0, LON0, M_LAT, M_LON
@@ -305,6 +329,64 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertTrue(all(abs(p[1]) > 4.4 for p in device["supports"]))
         self.assertAlmostEqual(device["supports"][0][0], -controls["signals"][0][9])
         self.assertAlmostEqual(device["supports"][0][0], device["supports"][1][0])
+
+    def test_gantry_cantilevers_over_lanes_when_the_opposite_shoulder_is_blocked(self):
+        edges = [edge(0, 1, (-12, 0), (0, 0), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 2, (0, 0), (80, 0), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 3, (0, 0), (0, 80), w=6.5, lanes=2, ow=True, cls="tertiary")]
+        for side in (-1, 1):
+            controls = {"signals": [], "heads": [], "crossings": []}
+            with patch.object(road_controls, "plan_lights", return_value=({1}, {1: 1})), patch.object(
+                    road_controls, "_bake"):
+                road_controls.build(edges, [], controls, None, None, None, None, lambda x, y: y * side > 3.5)
+            self.assertEqual(len(controls["posts"]), 1)
+            x, y, *_, beam = controls["posts"][0]
+            self.assertGreater(y * side, 3.5)
+            self.assertAlmostEqual(beam[-2], 0)
+            self.assertEqual(len(controls["heads"]), 2)
+            for head in controls["heads"]:
+                self.assertAlmostEqual(head[2], x)
+                self.assertLess((y + beam[-1]) * side, head[3] * side)
+                self.assertGreaterEqual(head[4], 4.5)
+
+    def test_gantry_and_stop_can_cross_a_way_seam_but_never_a_branch(self):
+        edges = [edge(0, 1, (-8, 0), (0, 0), w=13, lanes=4, cls="tertiary"),
+                 edge(1, 2, (0, 0), (80, 0), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 3, (0, 0), (0, 80), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(0, 4, (-8, 0), (-45, 0), w=13, lanes=4, cls="tertiary")]
+        for branch in (False, True):
+            if branch:
+                edges.append(edge(0, 5, (-8, 0), (-8, 80), cls="tertiary"))
+            controls = {"signals": [], "heads": [], "crossings": []}
+            with patch.object(road_controls, "plan_lights", return_value=({1}, {1: 1})), patch.object(
+                    road_controls, "_bake"):
+                road_controls.build(edges, [], controls, None, None, None, None, lambda x, y: x < -11)
+            signal, = controls["signals"]
+            if branch:
+                self.assertEqual(signal[1:3], (0, 1))
+                self.assertFalse(controls["heads"])
+            else:
+                self.assertEqual(signal[1:3], (3, 0))
+                self.assertEqual(len(controls["heads"]), 2)
+                for head in controls["heads"]:
+                    self.assertEqual(head[1], signal[1:3])
+                    self.assertAlmostEqual(head[2], -8 - signal[9])
+
+    def test_short_approach_can_use_a_finished_pedestrian_island_inside_the_core(self):
+        import zlib
+        edges = [edge(0, 1, (88, 20), (100, 20), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 2, (100, 20), (180, 20), w=6.5, lanes=2, ow=True, cls="tertiary"),
+                 edge(1, 3, (100, 20), (100, 80), w=6.5, lanes=2, ow=True, cls="tertiary")]
+        surface = np.full((600, 600), 6, np.uint8)
+        surface[30:34, :] = 35
+        surface[47:50, :] = 20
+        for allowed in (False, True):
+            controls = {"signals": [], "heads": [], "crossings": [], "surface_tiles": [((0, 0), zlib.compress(surface))]}
+            with patch.object(road_controls, "plan_lights", return_value=({1}, {1: 1})), patch.object(
+                    road_controls, "draw_gantry") as draw, patch.object(road_controls, "_bake"):
+                road_controls.build(edges, [], controls, None, None, None, None, lambda x, y: False,
+                                    clear_raised=lambda x, y: allowed)
+            self.assertEqual(draw.call_count, int(allowed))
 
     def test_gantry_moves_upstream_to_clear_finished_asphalt(self):
         import zlib

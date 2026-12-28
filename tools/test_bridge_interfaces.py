@@ -25,6 +25,22 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_short_bank_extension_is_paved_to_the_next_deck(self):
+        terrain = SimpleNamespace(h=lambda x, y: np.zeros_like(x))
+        deck = SimpleNamespace(at=lambda x, y: (0.03, x, abs(y)))
+        for length in (0.90, 1.11, 1.36):
+            for reverse in (False, True):
+                bank = edge(0, 1, [(-30, 0), (0, 0)])
+                bank.update(bridge=False, road=1)
+                piece = edge(2, 1, [(length, 0), (0, 0)]) if reverse else edge(1, 2, [(0, 0), (length, 0)])
+                foot, = deck_feet([bank, piece], {0: deck}, terrain)
+                self.assertEqual(foot["pts"], piece["pts"])
+                self.assertEqual(foot["b" if reverse else "a"], 1)
+                self.assertTrue(foot["flat"])
+                self.assertFalse(foot["bridge"])
+                self.assertNotIn("span", piece)
+                self.assertTrue(piece["bridge"])
+
     def test_explicit_lower_layer_becomes_underpass_only_below_crossing_deck(self):
         bridge = dict(bridge=True, drive=True, layer=2, nodes=[1, 2], pts=[(-10, 0), (10, 0)])
         lower = dict(bridge=False, drive=True, layer=-1, nodes=[3, 4], pts=[(0, -8), (0, 8)])

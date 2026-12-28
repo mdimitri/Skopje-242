@@ -91,6 +91,16 @@ class OsmInferenceTests(unittest.TestCase):
         self.assertAlmostEqual(np.diff(narrow.cross_section(13.01)).item(), narrow.section["w"])
         self.assertGreater(np.diff(narrow.cross_section(0)).item(), narrow.section["w"])
 
+    def test_right_lane_gain_keeps_through_lanes_and_has_no_yield_line(self):
+        movements = self.infer([
+            way(101, [1, 2], [(-60, 0), (0, 0)], lanes="2", oneway="yes"),
+            way(102, [2, 3], [(0, 0), (65, 0)], lanes="3", oneway="yes"),
+            way(103, [4, 2], [(-40, 8), (0, 0)], highway="tertiary_link", lanes="1", oneway="yes"),
+        ])
+        self.assertCountEqual([(m["from"], m["from_lane"], m["to_lane"]) for m in movements],
+                              [(101, 0, 0), (101, 1, 1), (103, 0, 2)])
+        self.assertEqual(self.layout["yield_lines"], [])
+
     def test_slip_merge_does_not_hide_additional_widening(self):
         self.infer([
             way(101, [1, 2], [(-60, 0), (0, 0)], name="Boulevard", lanes="2", oneway="yes"),
@@ -233,6 +243,21 @@ class OsmInferenceTests(unittest.TestCase):
 
 @unittest.skipUnless((ROOT / "data/osm/roads.json").exists(), "Requires the local Skopje OSM extract")
 class SkopjeInferenceTests(unittest.TestCase):
+    def test_bit_pazar_ramp_loops_and_market_crossing(self):
+        origin = (42.0050, 21.4410)
+        bounds = box(-125, -125, 125, 125)
+        layout = dict(origin=origin, radius=125)
+        edges, walks, greens, originals, report = infer_site(layout, ROOT / "data/osm", bounds)
+        _, _, _, asphalt, _, pedestrian = compile_scene(edges, layout, walks, greens, bounds, report)
+        paving = shape(pedestrian["sidewalks"])
+        for point in (Point(-66, -64), Point(57, 34)):
+            self.assertGreater(paving.distance(point), 3)
+            self.assertFalse(asphalt.covers(point))
+        groups = [[originals[way] for way, _ in group] for group in layout["crossings"]]
+        self.assertIn([34965563, 172009780, 670081906], groups)
+        self.assertFalse(any(i["kind"] == "crossing_without_final_landing" and 670081906 in i["ways"] for i in report))
+        self.assertTrue({16670717, 1455821772, 29468213, 670004546}.isdisjoint(way for group in groups for way in group))
+
     def test_slip_islands_have_crossings_with_walkable_landings(self):
         for origin, island_count in [((42.0038599, 21.3902603), 4), ((42.0004324, 21.4270569), 2)]:
             with self.subTest(origin=origin):

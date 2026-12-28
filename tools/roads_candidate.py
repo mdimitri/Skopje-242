@@ -17,7 +17,8 @@ from geo import project
 from roadwidth import lane_count
 from roadvault.mesh import Mesh, polys
 from roadvault.road_candidate import Edge, compile_scene, crossing_span, road_edge
-from roadvault.road_inference import at_grade, infer_layout, normalize_ways, road_arms, lane_transition_profiles, align_slip_forks
+from roadvault.road_inference import (at_grade, infer_layout, normalize_ways, road_arms, lane_transition_profiles,
+                                     align_slip_forks, ESTAKADA_SLIPS, PAST_SLIP)
 from roadvault.run_candidate import DRIVE, WALK, infer_site, read_elements, site_inputs
 from roadvault.traffic_furniture import GANTRY_CLEARANCE, draw_device, draw_gantry
 
@@ -100,11 +101,16 @@ def sync_graph_sections(edges, roads, elements):
     for edge in edges:
         if not edge["drive"]:
             continue
-        section = sections.get(roads[edge["road"]]["id"])
+        way_id = roads[edge["road"]]["id"]
+        section = sections.get(way_id)
         if section is None or bool(section["ow"]) != bool(edge["ow"]):
             continue
         for key in ("w", "lanes", "directional_lanes"):
             edge[key] = section[key]
+        if way_id in ESTAKADA_SLIPS:
+            edge["right_slip"] = True
+        if way_id in PAST_SLIP:
+            edge["past_slip"] = True
         first, last = Point(edge["pts"][0]), Point(edge["pts"][-1])
         choices = by_way.get(roads[edge["road"]]["id"], ())
         matches = [(item.line.distance(first) + item.line.distance(last), item) for item in choices]
@@ -301,8 +307,8 @@ def _furniture_sink(mesh, graph, offset, controls, owns, junction=None):
                 continue
             if kind == "vehicle_gantry":
                 draw_gantry(furniture, device, live=True)
-                a_, b_ = (list(map(float, q)) for q in device["supports"])
-                for q, other in ((a_, b_), (b_, a_)):                 # each support is solid; knocking one over takes the beam with it
+                beam = device.get("beam", device["supports"])
+                for q, other in zip(device["supports"], reversed(beam)):
                     controls["posts"].append((float(q[0] + ox), float(q[1] + oy), 0.2, -1.0, GANTRY_CLEARANCE + 1.0,
                                               (0.9, 4.0, GANTRY_CLEARANCE + 1.6, float(other[0] - q[0]), float(other[1] - q[1]))))
             else:

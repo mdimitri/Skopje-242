@@ -9,11 +9,45 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 if __package__:
-    from .road_candidate import compile_movements, crossing_span, edge_band, footprint, frame, lane_count, lane_turns, protected_median, polys, yield_teeth
+    from .road_candidate import REFUGE_AREA, compile_movements, crossing_span, edge_band, footprint, frame, lane_count, lane_turns, protected_median, polys, yield_teeth
 else:
-    from road_candidate import compile_movements, crossing_span, edge_band, footprint, frame, lane_count, lane_turns, protected_median, polys, yield_teeth
+    from road_candidate import REFUGE_AREA, compile_movements, crossing_span, edge_band, footprint, frame, lane_count, lane_turns, protected_median, polys, yield_teeth
 
 SIDEWALKS = {"primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "trunk"}
+
+# At Estakada even the straight carriageways are tagged as links. Each
+# right turn uses the outside branch before the splitter, never a second
+# turn across the nose. The east approach already has left|through arrows.
+ESTAKADA_SLIPS = {41281282, 173057388, 41281287, 41281332}
+PAST_SLIP = {1356142215, 190131813, 1318546204, 670094065}
+
+# Skopje Dron2026, checked against the satellite mosaic. Do not invent
+# crossings at these ramp mouths. Explicit OSM crossings still take priority.
+MAPPED_CROSSINGS_ONLY = {
+    # Bit Pazar, Nikola Karev below Krste Misirkov and the connecting loops.
+    16670414, 16670717, 604657688, 1455821772, 670004546, 29468213,
+    53205261, 53205262, 53205263, 53205265, 53205266, 911616874,
+    16669688, 670081906, 34965561, 34965562, 34965563, 256848510, 173074758,
+    16669663, 16669670, 1341964910, 670069960, 467474166, 378130487, 32813308, 35630374,
+    # Estakada, both ramp junctions on Kiro Gligorov.
+    22949402, 41281282, 173057375, 173057388, 190131813, 316762188,
+    1325284182, 1325284183, 1325284185, 1325284187, 1356142215, 1356142216,
+    41281287, 41281332, 190131811, 316762996, 670094065, 670094072,
+    1325284186, 1325284188, 1325284189, 1325284191, 1318546204, 173057357,
+    1303944661, 1318546206,
+    # Partizanski Odredi between Pariska and 8 Septemvri. The planted
+    # divider is continuous between the two junction crossings.
+    671386086, 670277947, 670277946,
+    # Through traffic under Estakada and beside the East Gate ramps.
+    189980795, 1263252938, 1325538807, 465617661, 820362260, 229723332,
+    190344884, 1325536641, 670297289, 1325536642, 173074795, 180068587,
+    # Vladimir Komarov at the bus station. One crossing before the
+    # splitter, no second zebra and gantry on the short through segment.
+    1318547376, 1302557406, 1302557407, 1318547378, 174122653, 174122645,
+    # Franjo Kluz. Crossings surround the fountain islands, not the
+    # short approach between the two forks to their south.
+    1302557408, 179806612, 174467371, 16671107, 174467381, 671864741,
+}
 
 
 def at_grade(tags):
@@ -441,10 +475,21 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
     profiles = lane_transition_profiles(relevant_nodes, tags_by_edge, bounds, layout)
     align_slip_forks(relevant_nodes)
     layout["median_corridors"] = paired_medians(edges, tags_by_edge, layout["road_edges"])
+    layout["planted_ways"] = [edge.id for edge in edges if originals[edge.id] in {
+        16670414, 16670717, 604657688, 1455821772, 670004546, 29468213, 16669663, 16669670,
+        189980795, 1263252938, 1325538807, 465617661,
+        820362260, 229723332, 173074807, 1325536641, 190344884,
+        190304153, 190304154, 671386086, 670277947, 316864137, 670277946, 371244487,
+        229723339, 223260246, 229723319, 229723322, 201081690, 229974152, 465650149,
+        182821491, 1570422423,
+    }]
     for edge, tags in tags_by_edge.items():
         if tags["highway"] in {"primary_link", "secondary_link", "tertiary_link"} and by_id[edge].section["ow"]:
             if tags.get("sidewalk", "") not in {"no", "none"}:
-                layout["road_edges"][str(edge)] = ["curb", "sidewalk"]
+                # The Bit Pazar market crossing continues across the inner
+                # sidewalk of the slip to the two boulevard carriageways.
+                inside = "sidewalk" if originals[edge] == 34965563 else "curb"
+                layout["road_edges"][str(edge)] = [inside, "sidewalk"]
     layout["sidewalk_curves"] = slip_sidewalk_curves(edges, relevant_nodes, layout["road_edges"])
     ways_at_node = {node: {originals[arm.edge.id] for _, arm in hits} for node, hits in relevant_nodes.items()}
     denied, allowed, withheld = restriction_rules(relations, ways_at_node, set(originals.values()), report)
@@ -492,6 +537,8 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
                 outgoing = target.outward
                 angle = math.degrees(math.atan2(incoming[0] * outgoing[1] - incoming[1] * outgoing[0],
                                                 incoming @ outgoing))
+                if key[1] in PAST_SLIP and angle > 35:
+                    continue
                 if abs(angle) < 155:
                     targets.append((angle, target))
             straight = min(targets, default=None, key=lambda target: abs(target[0]))
@@ -500,9 +547,18 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
                 same_way = originals[source.edge.id] == originals[target.edge.id]
                 continuation = len(arms) == 2 and not lane_turns(source.edge.section, source.arrival)
                 turn = "through" if continuation or same_way else turn_kind(angle)
-                if not same_way and turn == "through" and target is not straight[1]:
+                if not same_way and originals[target.edge.id] in ESTAKADA_SLIPS and len(targets) > 1:
+                    turn = "right"
+                elif not same_way and turn == "through" and target is not straight[1]:
                     turn = "right" if angle > 0 else "left"
                 pairs = list(lane_pairs(source, target, turn, continuation, allocations.get(target.edge.id)))
+                # Match Traffic._mapped_lane even when a shallow slip joins
+                # straight ahead or the receiving road is itself a ramp.
+                section = source.edge.section
+                if (section["ow"] and section["lanes"] == 1 and section["cls"].endswith("_link")
+                        and (key[1] in ESTAKADA_SLIPS or not target.edge.section["cls"].endswith("_link"))):
+                    outer = lane_count(target.edge.section, target.departure) - 1
+                    pairs = [(i, outer, indication) for i, _, indication in pairs]
                 if (continuation and lane_count(source.edge.section, source.arrival)
                         != lane_count(target.edge.section, target.departure)
                         and source.edge.id not in profiles and target.edge.id not in profiles):
@@ -534,16 +590,27 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
                     report.append(dict(kind="connector_needs_review", node=node, source=source.edge.id, target=target.edge.id))
     layout["unmarked"] = [[edge, start, by_id[edge].line.length - end] for edge, (start, end) in trim.items()]
     append_crossings(layout, edges, node_tags, crossing_guides, bounds, report)
+    # Bit Pazar market crossing 670810168 ends exactly on the way seam.
+    # Keep its last stripe group on the approach, clear of the seam.
+    for group in layout["crossings"]:
+        if originals[group[-1][0]] == 172009780 and len(group) == 2 and originals[group[0][0]] == 34965563:
+            for edge in edges:
+                if originals[edge.id] == 670081906 and edge.nodes[-1] == 172293481 and edge.line.length >= 7:
+                    group.append([edge.id, round(edge.line.length - 3.2, 3)])
+                    break
     # At substantial junctions, connect the road-owned sidewalks even where OSM
     # contains no explicitly mapped crossing node or crossing footway.
     used = {way for group in layout["crossings"] for way, _ in group}
     mapped_ways = set(used)
+    no_inference = {edge.id for edge in edges if originals[edge.id] in MAPPED_CROSSINGS_ONLY}
     crossing_points = [frame(by_id[way].line, station)[:2]
                        for group in layout["crossings"] for way, station in group]
     holes = [Polygon(ring) for polygon in polys(raw_pavement) for ring in polygon.interiors
              if Polygon(ring).area >= 15]
     slip_islands = []
     for island in holes:
+        if island.area > REFUGE_AREA:
+            continue
         candidates = []
         for edge in edges:
             if (not edge.section["ow"] or edge.section["cls"] not in {"primary_link", "secondary_link", "tertiary_link"}
@@ -565,7 +632,7 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
                for _, edge, _ in candidates):
             continue
         for _, edge, station in sorted(candidates, key=lambda item: -item[0]):
-            if edge.id not in used and bounds.buffer(-2).covers(edge.line.interpolate(station)):
+            if edge.id not in used and edge.id not in no_inference and bounds.buffer(-2).covers(edge.line.interpolate(station)):
                 layout["crossings"].append([[edge.id, round(station, 3)]])
                 used.add(edge.id)
                 crossing_points.append(frame(edge.line, station)[:2])
@@ -579,7 +646,7 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
         for arm in arms:
             edge = arm.edge
             tags = tags_by_edge[edge.id]
-            if (edge.id in used or edge.line.length < 16
+            if (edge.id in used or edge.id in no_inference or edge.line.length < 16
                     or tags.get("crossing") in {"no", "unmarked"}
                     or tags.get("foot") in {"no", "private"}
                     or edge.section["cls"].removesuffix("_link") not in SIDEWALKS):
@@ -617,6 +684,8 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
         edge = by_id[way]
         point, heading, _ = frame(edge.line, station)
         for partner_id in partner_ids:
+            if partner_id in no_inference and partner_id not in mapped_ways:
+                continue
             partner = by_id[partner_id]
             at = partner.line.project(Point(point))
             other, direction, _ = frame(partner.line, at)
@@ -712,9 +781,21 @@ def infer_layout(layout, edges, ways, originals, node_tags, relations, crossing_
             if 2.5 <= station <= edge.line.length - 2.5 and edge.id not in layout["stop_lines"]:
                 layout["approach_arrows"].append([edge.id, round(station, 3), direction])
             if edge.section["cls"].endswith("_link") and edge.section["ow"] and arm.at_end:
+                # Through links are not slip merges. Only draw teeth where
+                # another approach actually feeds the receiving roadway.
+                if originals[edge.id] in PAST_SLIP or not any(
+                        other.edge is not edge and (other.at_end or not other.edge.section["ow"]) for other in arms):
+                    continue
+                # A lane gain has no conflicting lane to yield across, e.g.
+                # the two lanes of Nikola Karev plus slip 53205257.
+                if len(arms) == 3 and all(other.edge.section["ow"] for other in arms):
+                    exits = [other for other in arms if not other.at_end]
+                    if len(exits) == 1 and exits[0].edge.section["lanes"] == sum(
+                            other.edge.section["lanes"] for other in arms if other.at_end):
+                        continue
                 main_asphalt = unary_union([footprint(other.edge) for other in arms
                                             if not other.edge.section["cls"].endswith("_link")])
-                for back in (3, 5, 7, 9, 11, 13, 15):
+                for back in range(3, 26, 2):
                     at = edge.line.length - back
                     if at < 2 or (crossing is not None and abs(at - crossing) < 2.5):
                         continue

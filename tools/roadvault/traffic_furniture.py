@@ -45,9 +45,17 @@ def vehicle_head(mesh, point, heading, bottom, live=False):
         disc(mesh, point, heading, 0.12, 0, bottom + offset, 0.107, color)
 
 
+def cantilever_tip(mast, far_head):
+    """Leave 60 cm beyond the last head and limit the single-mast span to 14 m."""
+    span = np.asarray(far_head) - mast
+    length = np.linalg.norm(span)
+    if 0 < length <= 13.4:
+        return mast + span * (1 + 0.6 / length)
+
+
 def draw_gantry(mesh, device, live=False):
     supports = np.array(device["supports"])
-    left, right = supports
+    left, right = np.array(device.get("beam", supports))
     span = right - left
     middle = (left + right) / 2
     across = math.atan2(span[1], span[0])

@@ -159,7 +159,7 @@ def right_slip(world, incoming, outgoing, angle):
     edge = world.edges[outgoing[0]]
     if not edge["ow"] or not edge["cls"].endswith("_link"):
         return False
-    if angle > 0.20:
+    if angle > 0.20 or edge.get("right_slip"):
         return True
     source = world.edges[incoming[0]]
     node = source["b" if incoming[1] == 1 else "a"]
@@ -176,6 +176,8 @@ def movement_lanes(world, incoming, outgoing, angle):
     slip = right_slip(world, incoming, outgoing, angle)
     if abs(angle) > 2.2:
         return [0]
+    if angle > math.radians(35) and direction == 1 and edge.get("past_slip"):
+        return []
     if angle > 0.0 or slip:
         bypasses = getattr(world, "_slip_bypasses", None)
         if bypasses is None:

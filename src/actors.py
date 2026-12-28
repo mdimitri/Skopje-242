@@ -3728,7 +3728,8 @@ class Traffic:
         n = lane_count(road, direction)
         previous_road = self.w.edges[previous[0]]
         previous_count = lane_count(previous_road, previous[1])
-        slip_merge = previous_road["cls"].endswith("_link") and not road["cls"].endswith("_link") and previous_road["ow"]
+        slip_merge = (previous_road["ow"] and previous_road["cls"].endswith("_link")
+                      and (not road["cls"].endswith("_link") or previous_road.get("right_slip")))
         if slip_merge:
             lane = n - 1
         elif angle >= self.TURN_LANE or (angle > 0.20 and road["cls"].endswith("_link")):

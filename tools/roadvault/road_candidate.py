@@ -18,14 +18,15 @@ from roadwidth import lane_bounds, lane_count, lane_turns  # noqa: E402
 
 if __package__:
     from .mesh import Mesh, merged, polys
-    from .traffic_furniture import GANTRY_CLEARANCE, draw_device, draw_gantry
+    from .traffic_furniture import GANTRY_CLEARANCE, cantilever_tip, draw_device, draw_gantry
 else:
     from mesh import Mesh, merged, polys
-    from traffic_furniture import GANTRY_CLEARANCE, draw_device, draw_gantry
+    from traffic_furniture import GANTRY_CLEARANCE, cantilever_tip, draw_device, draw_gantry
 
 LANE_WIDTH = 3.25
 PAINT = (236, 233, 216)
 ARC = 4                          # segments per quarter circle of the buffers (round kerbs, caps and noses)
+REFUGE_AREA = 420                # m², upper end of the reviewed compact slip islands
 
 
 def unit(vector):
@@ -631,6 +632,13 @@ def pedestrian_geometry(edges, layout, walks, asphalt, bounds, refuges, sidewalk
     active_refuges = unary_union([refuge for refuge in polys(refuges)
                                   if refuge.intersection(routes).area > 0.1
                                   or refuge.boundary.intersection(slip_edges.buffer(0.15, quad_segs=ARC)).length >= 3])
+    # A ramp loop can enclose an entire block. Keep a continuous raised rim,
+    # but leave room for the original ground and any mapped paths inside.
+    if layout.get("source") == "osm-topology":
+        interiors = [part.buffer(-2.4, quad_segs=ARC) for part in polys(active_refuges)
+                     if part.area > REFUGE_AREA]
+        if interiors:
+            active_refuges = active_refuges.difference(unary_union(interiors))
     sidewalk_base = polygonal(sidewalk.union(active_refuges).difference(asphalt).difference(curb))
     # On an existing sidewalk or refuge, only the curb ramp needs its own mesh.
     ramps = routes.intersection(asphalt.buffer(1.35, quad_segs=ARC))
@@ -772,16 +780,24 @@ def place_traffic_furniture(edges, layout, asphalt, landings, report=None):
             supports = [next((position for inset in (0.75, 1.05, 1.4, 1.85, 2.55, 3.05, 4.05, 5.05, 6.05)
                               if clear(position := p + right * (lateral + side * inset))), None)
                         for lateral, side in ((lo, -1), (hi, 1))]
-        if all(point is not None for point in supports):
+        pads = [point for point in supports if point is not None]
+        if pads:
             heads = []
             for i in range(lane_count(edge.section)):
                 lane_point, _ = edge.port(stop, i, 1)
                 heads.append(dict(lane=i, position=(p + right * ((lane_point - p) @ right)).tolist()))
-            devices.append(dict(kind="vehicle_gantry", way=way, station=stop, facing=(-heading).tolist(),
-                                supports=[point.tolist() for point in supports], heads=heads,
-                                clearance_m=GANTRY_CLEARANCE))
-            occupied.extend(supports)
-            return
+            beam = pads
+            if len(pads) == 1:
+                far = heads[-1 if supports[0] is not None else 0]["position"]
+                tip = cantilever_tip(pads[0], far)
+                if tip is not None:
+                    beam = [pads[0], tip]
+            if len(beam) == 2:
+                devices.append(dict(kind="vehicle_gantry", way=way, station=stop, facing=(-heading).tolist(),
+                                    supports=[point.tolist() for point in pads], heads=heads,
+                                    beam=[point.tolist() for point in beam], clearance_m=GANTRY_CLEARANCE))
+                occupied.extend(pads)
+                return
         if report is not None:
             report.append(dict(kind="gantry_location_needs_layout", edge=way))
             roadside("vehicle_signal", way, stop, 1)
@@ -955,6 +971,9 @@ def compile_scene(edges, layout, walks, greens, bounds, report=None, *, mesh=Non
         median = polygonal(median.difference(mask))
         grass = polygonal(grass)
         planted = polygonal(median.intersection(grass))
+        if layout.get("planted_ways"):
+            bands = unary_union([edge_band(by_id[way], "left", 12) for way in layout["planted_ways"]])
+            planted = polygonal(planted.union(median.intersection(bands)))
         grass = grass.difference(median)
     marks = []
     junction_zone = junction_mouth_zone(edges, layout, asphalt)

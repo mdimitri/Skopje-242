@@ -13,7 +13,7 @@ from geo import project
 from roadwidth import lane_bounds, lane_count
 from roadvault.mesh import Mesh
 from roadvault.road_candidate import PAINT, frame, stroke
-from roadvault.traffic_furniture import GANTRY_CLEARANCE, draw_device, draw_gantry
+from roadvault.traffic_furniture import GANTRY_CLEARANCE, cantilever_tip, draw_device, draw_gantry
 
 
 def nearby_stop(edges, inc, stops, ei, end, station):
@@ -50,7 +50,7 @@ def nearby_stop(edges, inc, stops, ei, end, station):
     return False
 
 
-def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, roads=(), ways=()):
+def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, roads=(), ways=(), clear_raised=None):
     """Fill the gaps in the candidate plan using mapped lights and junction topology."""
     if not controls:
         return
@@ -65,15 +65,22 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
         def surface(key):
             return zlib.decompress(tiles[key])
 
-        def clear(x, y):
-            if not clear_nominal(x, y):
+        def clear(x, y, support=False):
+            # The junction core can include a finished island. Only override
+            # the nominal exclusion for a full pad on raised paving.
+            raised = not clear_nominal(x, y)
+            if raised and not (support and clear_raised and clear_raised(x, y)):
                 return False
-            for dx, dy in ((0, 0), (0.2, 0), (-0.2, 0), (0, 0.2), (0, -0.2)):
+            for dx, dy in ((0, 0), (0.25, 0), (-0.25, 0), (0, 0.25), (0, -0.25)):
                 tx, ix = divmod(math.floor((x + dx) * 2), 600)
                 ty, iy = divmod(math.floor((y + dy) * 2), 600)
-                if (tx, ty) in tiles and surface((tx, ty))[iy * 600 + ix] == 6:
+                height = surface((tx, ty))[iy * 600 + ix] if (tx, ty) in tiles else 0
+                if height == 6 or (raised and height not in (20, 35)):
                     return False
             return True
+
+    def clear_support(x, y):
+        return clear(x, y, True) if tiles else clear(x, y)
 
     inc = defaultdict(list)
     original_lines = {}
@@ -186,23 +193,61 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
             if nearby_stop(edges, inc, stops, ei, end, stop):
                 continue
             count = lane_count(edge, direction)
+            cross_line, cross_original = line, original
             gantry = None
             if count >= 2:
+                # A way seam can fall inside the paved junction. Continue the
+                # search onto a straight, unbranched approach of equal width.
+                approach = ei, end, line, original
+                cantilever = None
                 # Move the stop line and gantry together, always upstream of
                 # the zebra. Recheck spacing along the directed through lane.
-                for back in (0, 1.5, 3, 4.5, 6, 9):
+                for back in (0, 1.5, 3, 4.5, 6, 7.5, 9, 10.5, 12, 13.5, 15):
                     at = stop - back
+                    arm = approach
                     if at < 0.35:
-                        break
-                    if back and nearby_stop(edges, inc, stops, ei, end, at):
+                        if cantilever or len(inc[other]) != 2 or other in lit:
+                            break
+                        upstream = [(i, s) for i, s in inc[other] if i != ei]
+                        if len(upstream) != 1:
+                            break
+                        i, s = upstream[0]
+                        prev = edges[i]
+                        d = 1 if s else -1
+                        if (prev["ow"] and not s or prev["cls"] != edge["cls"] or prev["w"] != width
+                                or lane_bounds(prev, d) != (lo, hi) or lane_count(prev, d) != count
+                                or abs(turn_angle(edges, (i, d), (ei, direction))) >= 0.35):
+                            break
+                        upstream_line = LineString(prev["pts"] if s else prev["pts"][::-1])
+                        at += upstream_line.length
+                        if at < 0.35:
+                            break
+                        if at > upstream_line.length - 0.35:
+                            continue
+                        arm = i, s, upstream_line, original_lines.get(roads[prev["road"]]["id"]) if roads else None
+                    if back and nearby_stop(edges, inc, stops, arm[0], arm[1], at):
                         continue
-                    anchor, axis, normal = placement(line, at, original)
+                    anchor, axis, normal = placement(arm[2], at, arm[3])
                     supports = [next((pad for inset in (0.75, 1.05, 1.55, 2.05, 2.55, 3.05, 4.05, 5.05, 6.05, 7.05, 8.05, 9.05, 10.05, 11.05)
-                                      if clear(*(pad := anchor + normal * (side * (width / 2 + inset))))), None)
+                                      if clear_support(*(pad := anchor + normal * (side * (width / 2 + inset))))), None)
                                 for side in (-1, 1)]
                     if all(p is not None for p in supports):
+                        approach = arm
                         stop, gantry = at, (anchor, axis, normal, supports)
                         break
+                    # A slip or a second carriageway can occupy the far
+                    # shoulder. Keep an overhead option with a single mast.
+                    if cantilever is None and any(p is not None for p in supports):
+                        mast = next(p for p in supports if p is not None)
+                        inset = (hi - lo) / (2 * count)
+                        far = anchor + normal * (hi - inset if supports[0] is not None else lo + inset)
+                        tip = cantilever_tip(mast, far)
+                        if tip is not None:
+                            cantilever = at, (anchor, axis, normal, [mast]), tip, arm
+                if gantry is None and cantilever:
+                    stop, gantry, tip, approach = cantilever
+                ei, end, line, original = approach
+                direction = 1 if end else -1
             point, heading, right = placement(line, stop, original)
             mesh = Mesh()
             stop_line = stroke(LineString([point + right * (lo + 0.2), point + right * (hi - 0.2)]), 0.34)
@@ -211,10 +256,11 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
             if gantry:
                 anchor, heading, normal, supports = gantry
                 heads = [anchor + normal * (lo + (hi - lo) * (lane + 0.5) / count) for lane in range(count)]
-                draw_gantry(mesh, dict(supports=supports, heads=[{"position": p} for p in heads],
+                ends = supports if len(supports) == 2 else [supports[0], tip]
+                draw_gantry(mesh, dict(supports=supports, beam=ends, heads=[{"position": p} for p in heads],
                                        clearance_m=GANTRY_CLEARANCE, facing=-heading), live=True)
                 height = GANTRY_CLEARANCE
-                for q, other in ((supports[0], supports[1]), (supports[1], supports[0])):
+                for q, other in zip(supports, reversed(ends)):
                     controls.setdefault("posts", []).append((float(q[0]), float(q[1]), 0.2, -1.0, GANTRY_CLEARANCE + 1.0,
                                                              (0.9, 4.0, GANTRY_CLEARANCE + 1.6, float(other[0] - q[0]), float(other[1] - q[1]))))
             else:
@@ -251,7 +297,7 @@ def build(edges, mapped, controls, add, chunk_of, material, terrain, clear, road
             if width >= 4.5 and cross:
                 key = cross[1]
                 if key not in used_crossings:
-                    center, axis, right = placement(line, zebra, original)
+                    center, axis, right = placement(cross_line, zebra, cross_original)
                     pads = [center + right * (side * (width / 2 + 0.8)) for side in (-1, 1)]
                     if all(clear(*p) for p in pads):
                         crossings[cross[1]] = (*crossings[cross[1]][:7], phase_node)

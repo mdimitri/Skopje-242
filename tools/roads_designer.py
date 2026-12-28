@@ -63,6 +63,13 @@ def deck_feet(edges, decks, T, lift=0.02):
                 k -= 1
             s1 = max(min(float(S[k]), L - 2.0), 0.6 * L)
         if s1 - s0 < 1.0:
+            # A short extension from the bank to another deck may be too
+            # short for a deck span after trimming. Pave the entire mouth.
+            if (e["a"] in gn) != (e["b"] in gn) and np.max(np.abs(dh)) < 0.1:
+                end = "b" if e["a"] in gn else "a"
+                f = dict(e, bridge=False, flat=True)
+                f[end] = ("foot", i, int(end == "a"))
+                feet.append(f)
             continue
         e["span"] = (float(s0), float(s1))
         for a_, b_, na, nb in ((0.0, s0, e["a"], ("foot", i, 0)), (s1, L, ("foot", i, 1), e["b"])):
