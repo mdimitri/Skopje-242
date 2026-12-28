@@ -407,6 +407,15 @@ class Balcony:
         key,target,other = "quiet",None,None
         if job and job.working and near(self.people[0],job.spot)<40:
             key,target,other = "tow",job.spot,job.owner
+        elif (local:=getattr(getattr(sim,"neighbourhood",None),"life",None)) and local.active and near(self.people[0],local.active.start)<40:
+            from maalo_lines import DIALOGUE
+            act = local.active
+            self.focus = act.start
+            line,answer = self.rng.choice(DIALOGUE[act.kind][2:5])
+            self.reply = self.t+3.,act.team[0],answer
+            p = self.rng.choice(self.people)
+            say(sim,p,line,p.gz-sim.w.ground_y(p.x,p.y))
+            return
         elif scene and not scene.ready and near(self.people[0],scene.start)<40:
             key,target,other = scene.kind,scene.start,self.rng.choice(scene.team)
         elif self.rng.random()<.6:
@@ -433,6 +442,8 @@ class Balcony:
 
 class Neighbourhood:
     def __init__(self):
+        import maalo
+        self.life = maalo.Life()
         self.rng = random.Random()
         self.scene = self.balcony = self.after = None
         self.wait,self.check,self.failed = 3.,1.,0
@@ -444,6 +455,7 @@ class Neighbourhood:
             return
         fx,fy = sim.focus()[:2]
         w,rng = sim.w,self.rng
+        self.life.update(sim,dt,fx,fy)
         if self.after and math.dist(self.after.start[:2],(fx,fy))>95:
             self.after = None
         if self.scene:
@@ -503,6 +515,8 @@ class Neighbourhood:
             loc = next((p for at in probes if (p:=site(sim,kind,ei,d,at))),None)
             if loc and (not 32<math.dist((fx,fy),loc[0][:2])<118 or near(sim.car,loc[0])<24):
                 continue
+            if loc and self.life.active and math.dist(self.life.active.start[:2],loc[0][:2])<24:
+                continue
             if loc:
                 self.scene = Scene(sim,kind,loc,rng)
                 self.queue.remove(kind)
@@ -512,6 +526,7 @@ class Neighbourhood:
 
     def draw(self,rl,grips):
         import neighbourart
+        self.life.draw(rl,grips)
         if self.after:
             if self.after.kind=="move":
                 neighbourart.moving(rl,self.after)

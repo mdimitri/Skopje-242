@@ -2345,6 +2345,7 @@ class Renderer:
                 if patient and patient.work_t > 6.85:
                     frame, y = rescueart.recovery(patient.work_t), 0.
                 elif p.pose in civicmoves.CLIPS and p.arch in characterart.DESIGNS:
+                    y += getattr(p,"platform",0.)
                     frame = civicmoves.frame(p.pose, getattr(p, "phase", p.anim % 1))
                 elif getattr(p,"whip",0.) and p.pose=="spray":
                     frame = civicmoves.frame("flinch", p.whip)

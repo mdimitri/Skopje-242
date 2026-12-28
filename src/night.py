@@ -646,8 +646,9 @@ class Night:
         # The normal night has no per-frame array updates. Flicker follows simulation time.
         age = min(7.,minutes) if clock.hour >= sunshadow.NOON else 7.
         tick = int(clock.minutes*10) if self._flicker else 0
-        if self._levels_key != (age,tick):
-            self._levels_key = age,tick
+        outage = getattr(self.w,"maalo_outage",None)
+        if self._levels_key != (age,tick,outage):
+            self._levels_key = age,tick,outage
             if age < 7.:
                 u = np.minimum(age/self._rates,1.)
                 self._levels[:] = u*u*(3.-2.*u)
@@ -660,6 +661,14 @@ class Night:
                 step = tick*(5+seed%6)//10
                 pulse = (math.sin(seed+step*12.9898)*43758.5453)%1.
                 self._levels[i] *= .85*pulse if pulse>.48 else 0.
+            if outage:
+                ax,az,step = outage
+                for cx in range(int((ax-55)//CELL),int((ax+55)//CELL)+1):
+                    for cz in range(int((az-55)//CELL),int((az+55)//CELL)+1):
+                        for x,z,_ in self.cells.get((cx,cz),()):
+                            r = math.hypot(x-ax,z-az)
+                            if r<55 and (step<12 and step%3 or 12<=step<116 or step>=116 and step<118+int(.43*r)):
+                                self._levels[self._indices[x,z]] = 0.
             if self._lg_data is not None:
                 self._grid_levels()
                 gl3d.update_lamp_data(self._lg_data[0])

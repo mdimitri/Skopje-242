@@ -141,7 +141,7 @@ class Reactions:
                         mess.wet.append((sim.garbage.t,q[1],q[2]))
         else:
             p.pose = "argue" if kind=="expert" else kind
-        if kind == "film":
+        if kind in ("film","gossip","oro","nose","call","clear","flinch"):
             p.phase = t*.48%1
 
     def audience(self, sim, job, walkers):

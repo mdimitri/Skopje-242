@@ -792,6 +792,8 @@ class Transit:
             nm = self.stops[k][6] if k is not None and self.stops[k][6] else ln.dest
             self.sim.ev("shout", text=(TXT("transit.0007") + f'{ln.ref} – {nm}.')[:80], x=b.x, y=b.y, who=TXT("transit.0008"))
             self._at_stop(bus, k)
+            if getattr(self.sim,"neighbourhood",None):
+                self.sim.neighbourhood.life.bus_arrival(self.sim,bus,k)
             return
         to_stop = bus.next_stop - s_bus
         signal = 0

@@ -23,6 +23,8 @@ def capture(sim, cfg):
          "pickups": [list(p) for p in sim.pickups],
          "car": None if c is None else {"x": c.x, "y": c.y, "h": c.h, "kind": c.kind, "color": c.color, "health": c.health,
                  "fuel": getattr(c, "fuel", 1.0), "ammo": getattr(c, "ammo", 300), "flat_tires": c.flat_tires}}
+    if getattr(sim,"neighbourhood",None):
+        d["maalo"] = sim.neighbourhood.life.news.save()
     if getattr(sim, "kit", None):
         d["gear"] = sorted(sim.kit.owned)
     if wk is not None:
@@ -124,6 +126,8 @@ def restore(sim, cfg, d, slot=0):
     if not valid(d):
         raise ValueError("Invalid save")
     sim.save_slot = slot
+    if getattr(sim,"neighbourhood",None):
+        sim.neighbourhood.life.news.load(d.get("maalo",[]))
     from sandboxes.activities.ajvar import shelf
     sim.sandbox_data = shelf.snapshot(d.get("sandbox", {}))
     if (missions := getattr(sim, "missions", None)) is not None:

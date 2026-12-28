@@ -2505,7 +2505,12 @@ def main():
             aud.loop("amb_night_party", 0.3 * dk * (1.0 if hz_ == 1 and dn > 0.4 else 0.0))
             aud.loop("amb_market_morning", 0.4 * (1.0 if hz_ in (2, 3) and 6 <= hr_ < 13 and dn > 0.4 else 0.0))
             aud.loop("amb_wedding_distant", 0.35 * (1.0 if hz_ == 4 and 14 <= hr_ < 23 else 0.0))
-            aud.loop("street_musician_accordion", 0.3 * day * (1.0 if hz_ == 5 and dn > 0.5 else 0.0))
+            band = sim.neighbourhood.life.active
+            volume = 0.3 * day * (1.0 if hz_ == 5 and dn > 0.5 else 0.0)
+            if band and band.kind=="music":
+                volume = max(volume,.74*max(0.,1.-math.dist(sim.focus()[:2],band.start[:2])/42.)
+                             * min(1.,band.t*.22,max(0.,band.duration-band.t)*.55))
+            aud.loop("street_musician_accordion",volume)
             aud.loop("power_transformer_hum", 0.25 * (1.0 if hz_ == 6 else 0.0))
             aud.loop("amb_bazaar", 0.6 * day * (1.0 if "чаршија" in sx["place"] else 0.0))
             if int(hr_) != sx["hour"]:

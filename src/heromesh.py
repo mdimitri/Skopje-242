@@ -647,7 +647,26 @@ def mesh(key, bones, frame, tier, scalar, busy, walk, run, with_normals, tint=No
         held = None
         for sign in ('-1', '1'):
             hand = int(sign)
-            if clip in ("lean","carry"):
+            wave = math.sin(math.tau*u)
+            if clip=="climb":
+                g.arm(W,sign,(.22*hand,1.51+hand*.22*wave,.36))
+            elif clip=="beat":
+                g.arm(W,sign,(.12*hand,1.31-.33*wave,.39+.21*wave))
+            elif clip=="saw":
+                g.arm(W,sign,(.14*hand,1.26+.09*hand,.46+.13*wave))
+            elif clip=="turn":
+                g.arm(W,sign,(.13*hand+.11*wave,.97+.06*wave,.44+.1*math.cos(math.tau*u)))
+            elif clip=="strum":
+                g.arm(W,sign,(.32*hand,1.18+.08*wave if hand<0 else 1.37,.29))
+            elif clip=="squeeze":
+                g.arm(W,sign,((.24+.095*wave)*hand,1.18,.34))
+            elif clip in ("cast","reel"):
+                g.arm(W,sign,(.07*hand,1.09+.11*hand+(.31 if clip=="cast" else .05)*wave,.48-.12*wave))
+            elif clip=="token":
+                g.arm(W,sign,(.21*hand,.83+.08*wave,.43+.21*wave if hand<0 else .22))
+            elif clip=="measure":
+                g.arm(W,sign,(hand*(.29+.17*wave),.98,.42))
+            elif clip in ("lean","carry"):
                 g.arm(W,sign,(.23*hand,1.04 if clip=="lean" else .91,.48))
             elif clip == "oro":
                 g.arm(W,sign,(.51*hand,1.33+.14*math.sin(math.tau*u),.16))
