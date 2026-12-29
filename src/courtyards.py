@@ -1220,43 +1220,6 @@ def _read(w, key, check=False):
         return None
 
 
-def _stamps(folder):
-    with os.scandir(folder) as entries:
-        return {e.name: (e.stat().st_size, e.stat().st_mtime_ns) for e in entries}
-
-
-def _stale(w, pages, known, report=lambda i, n: None):
-    """Pages to build again.  `known`: file name -> (header, size, time) of the last start.  A file that has not changed since is
-    not opened: on Windows every open waits for the virus scanner (42 s for the city)."""
-    from concurrent.futures import ThreadPoolExecutor
-    disk = _stamps(yardground.folder(w))
-    missing, unknown = [], []
-    for key in pages:
-        name = _path(w, key).name
-        header, *stamp = known.get(name, (None,))
-        if name not in disk:
-            missing.append(key)
-        elif tuple(stamp) != disk[name] or header != w._yard_keys[key] and key in w._yard_imports:
-            unknown.append(key)
-        elif header != w._yard_keys[key]:
-            missing.append(key)
-    with ThreadPoolExecutor(16) as readers:
-        for i, (key, good) in enumerate(zip(unknown, readers.map(lambda k: _read(w, k, check=True), unknown)), 1):
-            if not good:
-                missing.append(key)
-            if i % 16 == 0:
-                report(i, len(unknown))
-    return sorted(missing)
-
-
-def _remember(w, pages):
-    """Record the validated pages for _stale()."""
-    folder = yardground.folder(w)
-    disk = _stamps(folder)
-    names = {_path(w, key).name: w._yard_keys[key] for key in pages}
-    yardground.save(folder / 'pages.pkl', {name: (header, *disk[name]) for name, header in names.items() if name in disk})
-
-
 def cached(w, key):
     """Streaming is read-only. Missing pages wait for repair at next launch."""
     if key in getattr(w, '_yard_pages', ()):
@@ -1483,10 +1446,13 @@ def prepare(w, progress, pool=None, point=None, stage=None, log=print):
         applied = time.perf_counter()
         content = {k: _digest(row) for k, row in ground.items()}
         w._yard_signature = _digest(keys, content)
-        for key in pages:
+        missing = []
+        for i, key in enumerate(pages):
             w._yard_keys[key] = _digest(code, key, [(visual[k], content.get(k)) for k in regions[key]])
-        known = yardground.read(folder / 'pages.pkl', {})
-        missing = _stale(w, pages, known, lambda i, n: report('validate', i, n)) if reuse else pages
+            if i % 16 == 0:
+                report('validate', i, len(pages))
+            if not reuse or not _read(w, key, check=True):
+                missing.append(key)
         report('validate', len(pages), len(pages))
         validated = time.perf_counter()
         progress(0, len(missing))
@@ -1494,7 +1460,6 @@ def prepare(w, progress, pool=None, point=None, stage=None, log=print):
             progress(done, len(missing))
             if point:
                 point(key)
-        _remember(w, pages)
         log(f'[load] yards read={read-start:.3f}s inputs={checked-read:.3f}s '
             f'layouts={len(pending)} in {laid-checked:.3f}s rasters={rasters} tiles={changed} in {paved-laid:.3f}s '
             f'apply={applied-paved:.3f}s validate={validated-applied:.3f}s '
