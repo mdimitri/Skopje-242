@@ -1260,6 +1260,8 @@ def _edge_body(i, X, out, pout, piers, ribs, trims, do_piers):
     """The geometry of edge i: its ribbon, asphalt, pavements, markings, bridge body -> out / pout / piers / ribs / trims."""
     edges, joints, plates, partners, deg, decks, cov, T = X.edges, X.joints, X.plates, X.partners, X.deg, X.decks, X.cov, X.T
     e = edges[i]
+    if e.get("on_pavement"):
+        return
     if not (e["drive"] or e["walk"]):
         return
     cls, pts, w = _base(e["cls"]), e["pts"], e["w"]
@@ -1624,6 +1626,8 @@ def build(edges, xwalks, add, chunk_of, mat, T=None, decks=None, junction_cores=
     pier_edges, done_ = set(), set()
     for i in order:
         e = edges[i]
+        if e.get("on_pavement"):
+            continue
         if (e["drive"] or e["walk"]) and len(e["pts"]) >= 2 and e["road"] not in done_ and decks and e["bridge"] and decks.get(e["road"]) is not None:
             done_.add(e["road"])
             pier_edges.add(i)
@@ -1744,12 +1748,14 @@ def _footing_radius(radius):
     return math.hypot(0.95, radius + 0.3)
 
 
-def pier_exclusion(edges, sidewalk):
+def pier_exclusion(edges, sidewalk, *, protect_walk_decks=False):
     """Keep footings out of roads, underpasses and paths below a bridge."""
     from shapely import LineString, Point, STRtree
     paths, widths = [], []
     for e in edges:
-        if e["bridge"] or not (e["drive"] or e["walk"]) or len(e["pts"]) < 2:
+        if e["bridge"] and not (protect_walk_decks and e["walk"] and not e["drive"]):
+            continue
+        if not (e["drive"] or e["walk"]) or len(e["pts"]) < 2:
             continue
         raised = e["drive"] and any(has_sidewalk(e, side) for side in (-1, 1))
         paths.append(LineString(e["pts"]))

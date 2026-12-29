@@ -55,6 +55,27 @@ def approach(traffic, ei, s, move, direction=1):
 
 
 class TrafficRecoveryTest(unittest.TestCase):
+    def test_scooter_rack_avoids_the_side_road_past_a_bus_stop(self):
+        from rentals import Rentals
+        w = SimpleNamespace(bus_stops=[(0, 0, 1, 0)], pedestrian_ground=lambda x, y: x < 5,
+                            on_zebra=lambda x, y: False)
+        sim = SimpleNamespace(w=w)
+        spots = Rentals(sim).spots
+        self.assertEqual(len(spots), 2)
+        self.assertTrue(all(x < 0 for x, y, h in spots))
+        w.on_zebra = lambda x, y: x < 0
+        self.assertFalse(Rentals(sim).spots)
+
+    def test_slow_turn_checks_the_kerb_between_steering_probes(self):
+        for cls in ("service", "tertiary_link"):
+            e = road(0, 1, (0, 0), (12, 0), 4.2)
+            e["cls"] = cls
+            tr = setup(e)
+            c = car(tr, 0., 0., speed=2.)
+            tr._surface_room = lambda c, x, y, h, avoiding: not (.46 < x < .55 and abs(y) < .02)
+            angle = tr._surface_steer(c, 0., .55, 2.4, 1., .5, 0.)
+            self.assertNotEqual(angle, 0.)
+
     def step(self, traffic, seconds, bodies=()):
         reversing = set()
         for _ in range(round(seconds * 20)):

@@ -233,6 +233,31 @@ def parapet(x, z, yaw, length):
     return g
 
 
+def _walk_rail_ends(roads):
+    """Signed extension to the meeting point of two rails around a stair landing."""
+    ends = {}
+    for i, rd in enumerate(roads):
+        if not rd["bridge"] or rd["drive"] or not rd["walk"] or rd.get("on_pavement"):
+            continue
+        pts = rd["pts"]
+        if len(pts) < 2:
+            continue
+        for p, q in ((pts[0], pts[1]), (pts[-1], pts[-2])):
+            length = math.dist(p, q)
+            if length > .1:
+                ends.setdefault(tuple(p), []).append((i, (q[0]-p[0])/length, (q[1]-p[1])/length, rd["w"]/2))
+    result = {}
+    for p, arms in ends.items():
+        if len(arms) != 2:
+            continue
+        for (i, ax, ay, width), (_, bx, by, other) in (arms, arms[::-1]):
+            cross = ax*by - ay*bx
+            if abs(cross) > .25:
+                inset = (other + width*(ax*bx + ay*by)) / cross
+                result[i, p] = max(-2., min(2., inset))
+    return result
+
+
 STOPS = []          # shelters placed by build(): (x, y, road dir x, road dir y, kerb x, kerb y, name)
 def plan_lights(edges, inc):
     """Which junctions get traffic lights, from the road network alone: nodes joined by short links (the two halves of a boulevard
@@ -468,8 +493,8 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
 
     near_roads = segindex.SegIndex(road_segs)
 
-    def on_road(x, z, clear=0.35):
-        for ax, ay, bx, by, hw in near_roads.near(x, z, clear):
+    def on_road(x, z, clear=0.35, index=near_roads):
+        for ax, ay, bx, by, hw in index.near(x, z, clear):
             dx, dy = bx - ax, by - ay
             l2 = dx * dx + dy * dy or 1e-9
             t = max(0.0, min(1.0, ((x - ax) * dx + (z - ay) * dy) / l2))
@@ -777,12 +802,13 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
 
     # ---------------------------------------------------------------- bridges: parapets along the deck
     twin = roads3d.Twin(edges, decks)                       # the median side of a twin bridge has a barrier, not a parapet
+    walk_ends = _walk_rail_ends(roads)
     e_of = {}
     for i_, e_ in enumerate(edges):
         if e_["bridge"] and e_["drive"]:
             e_of.setdefault(e_["road"], i_)
     for ri, rd in enumerate(span(roads, 0.75, 0.8, "bridge parapets")):
-        if not rd["bridge"] or not (rd["drive"] or rd["walk"]):
+        if not rd["bridge"] or rd.get("on_pavement") or not (rd["drive"] or rd["walk"]):
             continue
         deck = (decks or {}).get(ri)
         pts, w = rd["pts"], rd["w"]
@@ -802,6 +828,9 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 cx, cy = x1 + dx * t, y1 + dy * t
                 walked += step
                 for side in (-1, 1):
+                    entry = edges[e_of[ri]].get("side_entry") if ri in e_of else None
+                    if entry and side == entry[0] and math.dist((cx, cy), pts[entry[1]]) < 9 + step / 2:
+                        continue
                     if ri in e_of and twin.gap(e_of[ri], cx, cy, -dy, dx, side, w / 2) is not None:
                         continue
                     ox, oy = cx - dy * side * (w / 2 + 3.0), cy + dx * side * (w / 2 + 3.0)
@@ -815,13 +844,34 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                         continue
                     if deck is not None and any(twin.on_deck(px + dx * a, py + dy * a, dh, ri) for a in (-step / 2, 0.0, step / 2)):
                         continue                            # a merging / splitting ramp: never a parapet on its asphalt
-                    g = parapet(px, py, math.atan2(dy, dx), step + 0.08)
-                    if deck is not None:
-                        put_abs(g, px, py, dh)
-                        posts.append((px, py, 0.5, dh - 0.3, dh + 1.0))
-                    else:
-                        put(g, px, py, False)
-                        posts.append((px, py, 0.5))
+                    # port_decks emits the driven deck's actual fascia and
+                    # collision together. Only standalone footbridges need
+                    # another rail. Follow its full length, including stairs.
+                    if not rd["drive"]:
+                        # The inside rails stop short and the outside rails
+                        # extend to meet, leaving the full centreline open.
+                        start = side * walk_ends.get((ri, tuple(pts[0])), 0.) if k == 0 else 0.
+                        end = L + side * walk_ends.get((ri, tuple(pts[-1])), 0.) if k == len(pts)-2 else L
+                        a = max(i*step, start) if i else start
+                        b = min((i+1)*step, end) if i+1 < n else end
+                        if b - a < .02:
+                            continue
+                        px, py = x1 + dx*(a+b)/2 - dy*side*hw, y1 + dy*(a+b)/2 + dx*side*hw
+                        g = parapet(px, py, math.atan2(dy, dx), b-a)
+                        if deck is not None:
+                            ha, hb = (deck.at(x1 + dx*s, y1 + dy*s)[0] for s in (a, b))
+                            dh = (ha + hb) / 2
+                            grade = (hb - ha) / (b - a)
+                            g.p = [(x, y + grade*((x-px)*dx + (z-py)*dy), z) for x, y, z in g.p]
+                            put_abs(g, px, py, dh)
+                            count = math.ceil((b-a) / .45)
+                            for j in range(count):
+                                along = (b-a) * ((j+.5)/count - .5)
+                                h = dh + grade*along
+                                posts.append((px+dx*along, py+dy*along, .3, h-.1, h+1.03, "solid"))
+                        else:
+                            put(g, px, py, False)
+                            posts.append((px, py, 0.3))
                     carried = True
                     if rd["walk"] and int(walked / step) % 14 == 0:
                         lamps.append((px, py, dh) if deck is not None else (px, py))
@@ -830,6 +880,13 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
     log(f"[build] furniture: {counts}")
     # ---------------------------------------------------------------- junk and garbage (round 10)
     import junk
+    # A pile under the descending flight can block the last few treads
+    # even when its centre is outside the ground road.
+    walk_decks = segindex.SegIndex([
+        (ax, ay, bx, by, e["w"] / 2)
+        for e in edges if e["bridge"] and e["walk"] and not e["drive"]
+        for (ax, ay), (bx, by) in zip(e["pts"], e["pts"][1:])
+    ])
     nj = 0
     pieces = []
     for e in span(edges, 0.8, 0.87, "junk and garbage"):
@@ -848,10 +905,12 @@ def build(edges, roads, is_water, not_building, add, chunk_of, half, to_cell=Non
                 px, py = x + dy * side * off, y - dx * side * off
                 i = r.choice(junk.STREET)
                 if ok(px, py) and dry(px, py) and not_building(px, py) and not on_road(px, py, junk.footprint(i) + 0.3):
-                    pieces.append((i, px, py, r.uniform(0, 6.283), nj))      # built in parallel below
-                    nj += 1
-                    if junk.footprint(i) > 0.55 and junk.CATALOG[i][1] != "flat":          # a pallet is 14 cm high: no 2.4 m wall of air around it
-                        posts.append((px, py, min(1.2, junk.footprint(i) * 0.8)))
+                    yaw = r.uniform(0, 6.283)
+                    if not on_road(px, py, junk.footprint(i) + 0.3, walk_decks):
+                        pieces.append((i, px, py, yaw, nj))      # built in parallel below
+                        nj += 1
+                        if junk.footprint(i) > 0.55 and junk.CATALOG[i][1] != "flat":      # a pallet has no 2.4 m wall of air
+                            posts.append((px, py, min(1.2, junk.footprint(i) * 0.8)))
             s += r.uniform(1.4, 2.6)
     counts["junk"] = nj
     for (i, px, py, _y, _s), (pos, uv, col) in zip(pieces, par.pmap(junk.make_out, pieces, chunk=256, on=lambda d, t: frac(0.87 + 0.08 * d / t, "junk and garbage"))):

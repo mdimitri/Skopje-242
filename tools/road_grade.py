@@ -282,3 +282,117 @@ def grade_roads(T, edges, decks, upass, bld_arr, water_arr, cell, hx, hy, log=pr
     n_posts = ramps.merge_posts(T, cur, hx, hy) if cur else 0
     log(f"[road_grade] graded {len(selected)} sloped/bumpy ground road corridors ({n_posts} 1 m posts)")
     return {"edges": len(selected), "posts": n_posts}
+
+
+def _add_profile(T, changes, x, y, target, weight):
+    delta = (target - T.h(x, y)) * np.clip(weight, 0, 1)
+    for u, v, h in zip(x.ravel(), y.ravel(), delta.ravel()):
+        key = round(u + T.hx), round(v + T.hy)
+        if abs(h) > max(.005, abs(changes.get(key, 0))):
+            changes[key] = float(h)
+
+
+def grade_cuttings(T, plans):
+    """Extend open-cut grades into the side streets before placing buildings."""
+    changes = {}
+    # Intersecting streets at the ends of open cuts need a common floor.
+    # The short approach under the railway at Ulica 3 is already below
+    # grade at the junction, so carry the cut up its side streets too.
+    for cx, cy, radius, run in ((-237.6, -3346.5, 7, 62), (4787, -1050, 10, 48),
+                                (4735, -882, 11, 16), (845, -182, 12, 18), (845, -167, 12, 18)):
+        for plan in plans:
+            p = plan["pts"]
+            r = np.hypot(p[:, 0] - cx, p[:, 1] - cy)
+            i = r.argmin()
+            if r[i] > 2:
+                continue
+            depth = max(0., plan["top"][i] - plan["floor"][i] - .45) if run > 30 else 0.
+            reach = radius + run
+            x, y = np.meshgrid(np.arange(round(cx)-reach, round(cx)+reach+1),
+                               np.arange(round(cy)-reach, round(cy)+reach+1))
+            d = np.hypot(x - cx, y - cy)
+            base = T.h(x, y) - T.q.at(x, y)
+            # Keep full headroom on the way into the tunnel. Blend the
+            # existing floor into the common grade over the junction.
+            cut = depth * np.clip((reach - d) / run, 0, 1)
+            target = np.minimum(base - cut, T.h(x, y))
+            fade = 9 if depth else run
+            blend = np.clip((radius+fade-d)/fade, 0, 1)
+            target += (base - depth - target) * blend
+            _add_profile(T, changes, x, y, target, 1)
+            weight = np.clip((radius+fade-r)/fade, 0, 1)
+            plan["floor"] += weight * (plan["top"] - depth - plan["floor"])
+            plan.setdefault("junction", np.zeros(len(p), bool))[:] |= r < radius + 1
+
+    if changes:
+        ramps.merge_posts(T, changes, T.hx, T.hy)
+
+
+def finish_approaches(T, edges, roads, decks):
+    """Tie adjacent surfaces together before furniture, road meshes and collision are emitted."""
+    from shapely import LineString, distance, points, line_locate_point
+
+    changes = {}
+    # The two carriageways and both footways over the Vardar form one
+    # structure. Follow the bank landings, not the river bed in the DEM.
+    spans = {820404277, 820404281, 820404569, 1085663871, 1085663875}
+
+    def slab(y):
+        return 6.05 - (y + 1725) * .006
+
+    for ri, deck in decks.items():
+        if roads[ri]["id"] in spans:
+            deck.h = [slab(y) for x, y in deck.pts]
+
+    for e in edges:
+        way = roads[e["road"]]["id"]
+        if e["bridge"]:
+            if way in spans:
+                # The two mapped exterior footpaths are on this slab.
+                # Keep their graph links and use the shared pavement mesh.
+                if e["drive"]:
+                    e["deck_walk_width"] = 3.65
+                    decks[e["road"]].hw = e["w"]/2 + 3.65
+                else:
+                    e["on_pavement"] = roads[e["road"]]["on_pavement"] = True
+            # Ground side roads entering the deck before its parapet ends.
+            if way in (174459562, 35833522):
+                e["side_entry"] = (1, -1) if way == 174459562 else (-1, 0)
+            continue
+        if way == 1570422421 and e["tunnel"]:
+            # The adjacent Kočo Racin cuts meet a deeper floor under the
+            # bridge. Carry both directions down together over 22 metres.
+            x, y = np.meshgrid(np.arange(386, 425), np.arange(946, 984))
+            along = .5 * (405-x) + .866 * (y-965)
+            across = .866 * (x-405) + .5 * (y-965)
+            floor = -7.52 - .069 * np.clip(along, -11, 11)
+            blend = np.minimum((16-abs(along))/6, (10-abs(across))/3)
+            _add_profile(T, changes, x, y, floor, blend)
+        if way == 182821490 and LineString(e["pts"]).distance(points(433, 874)) < 2:
+            x, y = np.meshgrid(np.arange(424, 442), np.arange(863, 884))
+            across = x - 432.7 - .19 * (y-874)
+            blend = np.minimum((10-abs(y-874))/5, (7-abs(across))/3)
+            _add_profile(T, changes, x, y, -1.73 - .095 * (y-874), blend)
+        if way == 173074807 and e["len"] > 70:
+            line = LineString(e["pts"])
+            if line.distance(points(1659, -265)) > 5:
+                continue
+            x, y = np.meshgrid(np.arange(1647, 1671), np.arange(-292, -238))
+            grid = points(x, y)
+            s = line_locate_point(line, grid)
+            samples = _resample_2m(e["pts"])
+            h = _smooth_profile(T.h(*samples.T), 15)
+            along = np.r_[0, np.cumsum(np.hypot(*np.diff(samples, axis=0).T))]
+            _add_profile(T, changes, x, y, np.interp(s, along, h), np.minimum((10-distance(line, grid))/4, (26-abs(y+265))/9))
+
+    landings = ((-1718, -1718, -1702), (-1582, -1741, -1725))
+    for y0, a, b in landings if any(roads[i]["id"] in spans for i in decks) else ():
+        x, y = np.meshgrid(np.arange(a-30, b+15), np.arange(y0-41, y0+42))
+        along = (y-y0) * (1 if y0 == -1718 else -1)
+        offset = x + (y-y0)*.184
+        apron = np.minimum((offset-a+13)/9, (b+13-offset)/9)
+        if y0 == -1582:
+            apron = np.maximum(apron, np.minimum((x-a+29)/24, (a+5-x)/5))
+        _add_profile(T, changes, x, y, slab(y), np.minimum(apron, np.minimum((21-along)/7, (41+along)/30)))
+
+    print(f"[road_grade] {ramps.merge_posts(T, changes, T.hx, T.hy)} approach posts")

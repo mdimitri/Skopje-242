@@ -164,7 +164,7 @@ class RoadNetworkTests(unittest.TestCase):
 
     def test_steer_before_bumper_crosses_the_inside_kerb(self):
         traffic = object.__new__(Traffic)
-        car = SimpleNamespace(kind=0, x=0, y=0, h=0)
+        car = SimpleNamespace(kind=0, x=0, y=0, h=0, v=5.)
         traffic.w = SimpleNamespace(_road_surface_height=lambda x, y: 6)
         self.assertEqual(traffic._surface_steer(car, 0.15, 0.55, 2.6, 1, 0.5, 0.2), 0.15)
         traffic.w._road_surface_height = lambda x, y: 20 if x > 2.5 and y > 0.75 else 6
@@ -538,6 +538,28 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertEqual(world.level(7, 2, 10, ground=0), 10)
         world.dgrid[(0, 0)].reverse()
         self.assertEqual(world.level(4, 0, 10, ground=0), 10)
+
+    def test_bridge_walk_height_and_ultra_replacement(self):
+        world = World.__new__(World)
+        world.surface = lambda x, y: 2
+        world.decks = [dict(pts=[(0, 0), (8, 0)], h=[5, 5], hw=3.5)]
+        world.edges = [dict(bridge=True, drive=True, cls="primary", pts=world.decks[0]["pts"])]
+        world.bridge_walks = [(0, 4.5, 4, 4.5, 5.205, 5.205, -1), (4, 4.5, 8, 4.5, 5.205, 5.205, -1)]
+        world.ultra_decks = [dict(deck=[], ring=[(5, 4), (7, 4), (7, 6), (5, 6)])]
+        world._platforms()
+        self.assertAlmostEqual(world.level(2, 0, 5, ground=0), 5.06)
+        self.assertAlmostEqual(world.level(2, 4.5, 5, ground=0), 5.205)
+        self.assertAlmostEqual(world.level(6, 4.5, 5, ground=0), 5.06)
+        self.assertEqual(world.level(2, 4.5, 0, ground=0), 0)
+
+    def test_stair_turn_does_not_hold_walker_on_the_upper_flight(self):
+        world = World.__new__(World)
+        world.surface = lambda x, y: 2
+        world.dgrid = {(0, 0): [(0, 3, 4, 4, 8, 5, 1.7), (4, 4, 4, 1, 5, 2.6, 1.6)]}
+        for _ in range(2):
+            self.assertAlmostEqual(world.level(4, 2.5, 6, ground=0), 3.8)
+            self.assertAlmostEqual(world.level(3, 3.75, 6, ground=0), 5.75)
+            world.dgrid[(0, 0)].reverse()
 
     def test_collision_grid_samples_mesh_centres_without_expanding_kerbs(self):
         from PIL import Image

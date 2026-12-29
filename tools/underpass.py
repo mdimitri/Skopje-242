@@ -542,6 +542,8 @@ def roof(plans, add_abs, chunk_of, mat, T=None):
             hout = np.minimum(np.array([T.hs(x, y) for x, y in far1]), np.array([T.hs(x, y) for x, y in far2]))
             hgr = np.array([T.hs(x, y) for x, y in ground])
             opn = _smooth_mask((np.asarray(top) - hout) > 1.0)
+            if "junction" in p:
+                opn |= p["junction"] & ~cov & ~ud
             sides.append((S_, opn, (S_ + nrm * sg * 2.2, hgr), sg))
         opn_L, opn_R = sides[0][1], sides[1][1]
         by_chunk = {}

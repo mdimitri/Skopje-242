@@ -4174,11 +4174,19 @@ class Traffic:
 
     def _surface_steer(self, c, steer, lock, wb, radius_factor, arm, err):
         """Check the swept body along the intended curve before the bumper reaches a kerb."""
+        # A half-metre corner cell can fall between probes on a tight
+        # service turn or slip. Resolve it before the car needs to reverse.
+        distances = (0.25, 0.75, 1.5, 2.5)
+        if c.v < 3.1:
+            cls = self.w.edges[c.e]["cls"]
+            if cls == "service" or cls.endswith("_link"):
+                distances = (0.12, 0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2., 2.25, 2.5)
+
         def clear_distance(angle):
             turn = math.tan(angle)
             curve = turn / (wb * radius_factor)
             slip = math.atan(arm * turn)
-            for distance in (0.25, 0.75, 1.5, 2.5):
+            for distance in distances:
                 heading = c.h + curve * distance
                 mid = c.h + slip + curve * distance * 0.5
                 if not self._surface_room(c, c.x + distance * math.cos(mid),

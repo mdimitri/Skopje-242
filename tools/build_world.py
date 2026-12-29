@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 104
+VERSION = 105
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -2024,6 +2024,7 @@ def main():
     import quays
     T.q, quay_info = quays.build(T, river_polys, [(wl["pts"], wl["w"]) for wl in wlines], roads, buildings, bld, CELL, HX, HY)
     print(f"[build] underpasses: {underpass.cut(T, upass, HX, HY)} ground posts dug")
+    __import__("road_grade").grade_cuttings(T, upass)
     _rail_ground = [w[4] for w in _read_list(os.path.join(a.src, "rail.json")) if w[0] == "way" and w[1] == "rail" and not w[2] and not w[3]] if os.path.exists(os.path.join(a.src, "rail.json")) else ()
     roads = __import__("ramps").demote_flat_culverts(roads, T, water_a=water_a, cell=CELL, hx=HX, hy=HY, rail=_rail_ground)
     roads = __import__("ramps").extend_over_cuttings(roads, T, upass)
@@ -2237,6 +2238,11 @@ def main():
         print(f"[build] traffic cross-sections matched to OSM road builder: {roads_candidate.sync_graph_sections(edges, roads, road_elements)} edges")
         del road_elements
     cut_, harm_ = roadclean.repair(edges, preserve_geometry=candidate_roads)
+    # bridge_lanes has now matched the approaches. The structural deck,
+    # parapets and lamps read the parent way, traffic reads the edges.
+    for e in edges:
+        if e["drive"] and e["bridge"]:
+            roads[e["road"]]["w"] = e["w"]
     print(f"[build] road clean-up: {cut_} carriageways narrowed to leave a median, {harm_} short segments matched to their neighbours")
     import roads3d
     roads3d.smooth_edges([e for e in edges if e["bridge"]] if candidate_roads else edges)
@@ -2372,6 +2378,7 @@ def main():
             d.h = list(_hs[ri])
         __import__("ramps").footbridges(T, decks, roads)          # footbridges over streets: a level top and stairs
         __import__("road_grade").grade_roads(T, edges, decks, upass, _barr, water_a, CELL, HX, HY)
+        __import__("road_grade").finish_approaches(T, edges, roads, decks)
     except Exception as ex:  # noqa: BLE001 - the old profiles stay
         import traceback
         traceback.print_exc()
@@ -2784,9 +2791,14 @@ def main():
 
     n_l, n_t, n_p = len(lamps), len(trees), len(posts)
     lamps = [q for q in span(lamps, 0.3, 0.4, "lamps") if not in_lane(q[0], q[1], 0.22)]
-    trees = [q for q in span(trees, 0.4, 0.7, "trees") if not in_lane(q[0], q[1], q[2])]
+    entries = [e["pts"][e["side_entry"][1]] for e in edges if e.get("side_entry")]
+    trees = [q for q in span(trees, 0.4, 0.7, "trees") if not in_lane(q[0], q[1], q[2])
+             and not any(math.hypot(q[0]-x, q[1]-y) < 9 for x, y in entries)]
     posts = [q for q in span(posts, 0.7, 1.0, "posts") if (len(q) >= 5 and q[3] > T.hs(q[0], q[1]) + 4.6) or not in_lane(q[0], q[1], q[2])]
-    parked = [q for q in parked if not junction_map.core(q[0], q[1])]
+    # Keep both the corner and the approach pavement open at ramp mouths.
+    mouths = [p["pts"][i] for p in upass if "junction" in p for i in np.flatnonzero(p["junction"])[::5]]
+    parked = [q for q in parked if not junction_map.core(q[0], q[1])
+              and not any(math.hypot(q[0]-x, q[1]-y) < 18 for x, y in mouths)]
     print(f"[build] cleared from the carriageways: {n_l - len(lamps)} lamps, {n_t - len(trees)} trees, {n_p - len(posts)} posts")
 
     stage("rail", data=("rail.json",), join=True)
@@ -2832,6 +2844,10 @@ def main():
     print(f"[build] trees removed from under rails / overpasses: {n_t0 - len(trees)}")
     stage("roads3d", files=("tools/roadvault/partizanski_glavinov.json",))
     candidate_controls = {}
+    # The twin spans over the Vardar carry an open steel pedestrian guard.
+    for e in edges:
+        if e["bridge"] and roads[e["road"]]["id"] in (174117553, 174117555):
+            e["open_rail"] = True
     try:
         phase("3D roads")
         # Keep the existing deck/intersection veto. The entire footing must
@@ -3030,6 +3046,7 @@ def main():
         "terrain": {"terrain": {"grid": np.asarray(T.g, np.float32).tobytes(), "nx": T.nx, "ny": T.ny, "step": terrain_mod.STEP,
                                 "real": bool(real_terrain), "quay": T.q.pack() if T.q is not None else None},
                     "decks": [d.pack() for d in decks.values()] + up_decks, "plats": plats, "esc": esc_info,
+                    "bridge_walks": candidate_controls.get("bridge_walks", []),
                     "underpass": up_recs},
     }
     sizes = {"meshes.bin": os.path.getsize(os.path.join(tmp, "meshes.bin"))}

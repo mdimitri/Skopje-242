@@ -168,6 +168,18 @@ class OsmInferenceTests(unittest.TestCase):
         self.assertLess(np.linalg.norm(source_lane - slip_lane), 1.5)
         self.assertAlmostEqual(main.cross_section(25)[0], -main.section["w"] / 2, places=5)
 
+    def test_two_lane_slip_matches_the_outside_lane_and_preserves_left_edge(self):
+        self.infer([
+            way(101, [1, 2], [(-60, 0), (0, 0)], lanes="3", oneway="yes"),
+            way(102, [2, 3], [(0, 0), (60, 0)], lanes="2", oneway="yes"),
+            way(103, [2, 4], [(0, 0), (60, 9)], highway="tertiary_link", lanes="2", oneway="yes"),
+        ])
+        source, main, slip = (next(e for e in self.edges if e.id == i) for i in (101, 102, 103))
+        outside, _ = source.port(source.line.length, 2, 1)
+        branch, _ = slip.port(0, 1, 1)
+        self.assertLess(np.linalg.norm(outside - branch), .6)
+        self.assertAlmostEqual(source.cross_section(source.line.length)[0], main.cross_section(0)[0])
+
     def test_right_slip_joins_the_outer_lane_without_adding_a_lane(self):
         self.infer([
             way(101, [1, 2], [(-60, 0), (0, 0)], lanes="3", oneway="yes"),

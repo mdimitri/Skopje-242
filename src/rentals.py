@@ -18,8 +18,20 @@ class Rentals:
             if i % 2:
                 continue
             px, py, dx, dy = st[:4]
-            for k in range(2 + i % 3):                 # 2-4 in a row along the kerb, a few metres past the shelter
-                self.spots.append((px + dx * (4.5 + 0.9 * k), py + dy * (4.5 + 0.9 * k), math.atan2(dy, dx) + 0.5))
+            # The kerb can end at a side street immediately past a stop.
+            # Try the other end of the shelter before omitting the rack.
+            h = math.atan2(dy, dx) + 0.5
+            u, v = math.cos(h), math.sin(h)
+            for side in (1, -1):
+                row = [(px + dx * side * (4.5 + 0.9 * k), py + dy * side * (4.5 + 0.9 * k), h)
+                       for k in range(2 + i % 3)]
+                if all(sim.w.pedestrian_ground(x, y) and not sim.w.on_zebra(x, y)
+                       for cx, cy, _ in row
+                       for a in (-vehicles.HALF_L[KIND], 0, vehicles.HALF_L[KIND])
+                       for b in (-vehicles.HALF_W[KIND], 0, vehicles.HALF_W[KIND])
+                       for x, y in [(cx + u*a - v*b, cy + v*a + u*b)]):
+                    self.spots.extend(row)
+                    break
         self.live = {}            # spot index -> Body
         self._grid = {}
         for i, (x, y, _h) in enumerate(self.spots):

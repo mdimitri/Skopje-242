@@ -25,6 +25,94 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_solid_stops_at_drawn_top_and_does_not_block_a_walking_deck(self):
+        import autocollide
+        import tempfile
+        wall = np.array([(0, 0, 0), (1, 0, 0), (1, 2, 0),
+                         (0, 0, 0), (1, 2, 0), (0, 2, 0)], dtype=np.float32)
+        path = edge(1, 2, [(5, 0), (12, 0)])
+        path.update(drive=False, w=2)
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "mesh.bin"
+            np.vstack([wall, wall + (6, 0, 0)]).astype(np.float32).tofile(file)
+            extra, _ = autocollide.run(file, {(0, 0): {"m": {3: (0, 12)}}},
+                                       [], [], lambda x, y: 0., [path])
+        self.assertEqual(len(extra), 1)
+        self.assertEqual(extra[0][4:], (2., "solid"))
+
+    def test_inside_stair_rail_stops_before_the_next_flight(self):
+        import furniture
+        walk = edge(0, 1, [(-15, 0), (0, 0)])
+        stair = edge(1, 2, [(0, 0), (0, -4)])
+        walk.update(drive=False, w=2.2)
+        stair.update(drive=False, w=2.)
+        ends = furniture._walk_rail_ends([walk, stair])
+        self.assertAlmostEqual(ends[0, (0, 0)], 1.)
+        self.assertAlmostEqual(ends[1, (0, 0)], -1.1)
+
+    def test_open_guard_has_a_raised_walk_and_solid_outer_edge(self):
+        e = edge(0, 1, [(0, 0), (20, 0)], open_rail=True)
+        d = dict(e=e, ln=LineString(e["pts"]), hw=3.5, per=1)
+        deck = SimpleNamespace(at=lambda x, y: (7, x, abs(y)))
+        m = jn.port_decks([d], [d], 0, 0, {0: deck}, None)
+        self.assertTrue(m.bridge_walks and m.median_posts)
+        self.assertAlmostEqual(max(p[1] for p in m.P), 8.235)
+        self.assertTrue(all(abs(p[1]) > 5.8 and abs(p[4]-8.235) < .001 for p in m.median_posts))
+
+    def test_deck_has_no_pavement_or_collision_across_side_entry(self):
+        e = edge(0, 1, [(0, 0), (30, 0)], side_entry=(1, -1))
+        d = dict(e=e, ln=LineString(e["pts"]), hw=3.5, per=1)
+        deck = SimpleNamespace(at=lambda x, y: (7, x, abs(y)))
+        m = jn.port_decks([d], [d], 100, -50, {0: deck}, None)
+        self.assertTrue(m.bridge_walks and m.median_posts)
+        for ax, ay, bx, by, ha, hb, hw in m.bridge_walks:
+            self.assertAlmostEqual(ha, 7.205)
+            self.assertAlmostEqual(hb, 7.205)
+            self.assertAlmostEqual(hw, -1.075)
+            self.assertTrue(ay < -50 or bx <= 121)
+        for x, y, radius, lo, hi, tag in m.median_posts:
+            self.assertTrue(y < -50 or x <= 121)
+            self.assertGreater(abs(y + 50) - radius, 3.5)
+            self.assertEqual(tag, "solid")
+        self.assertTrue(any(x > 129 for x, *_ in m.median_posts))
+
+    def test_rail_embankment_keeps_the_footbridge_landing_clear(self):
+        foot = edge(1, 2, [(0, 0), (12, 0)])
+        foot.update(drive=False, w=2)
+        clear = roads3d.pier_exclusion([foot], 2.4, protect_walk_decks=True)
+        self.assertTrue(clear(13, 1, .3))
+        self.assertFalse(clear(16, 1, .3))
+
+    def test_rail_column_tests_the_footing_not_just_the_shaft(self):
+        import rail
+        radii = []
+
+        def blocked(x, z, radius):
+            radii.append(radius)
+            return radius >= math.hypot(.75, .75)
+
+        _, posts, _ = rail.viaduct(None, [(0, 0), (90, 0)], lambda x, y: 0,
+                                   blocked, lambda x, y: True)
+        self.assertTrue(radii)
+        self.assertFalse(posts)
+
+    def test_shared_service_aisle_width_survives_splitting(self):
+        from roadvault.road_inference import normalize_ways
+        from roadvault.road_candidate import road_edge
+        way = dict(id=1464176670, nodes=[1, 2, 3], geometry=[{}, {}, {}], tags={"highway": "service"})
+        parts, _ = normalize_ways([way], {2})
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            self.assertEqual(road_edge(part, [(0, 0), (10, 0)]).section["w"], 5.5)
+            part["tags"]["width"] = "4.7"
+            self.assertEqual(road_edge(part, [(0, 0), (10, 0)]).section["w"], 4.7)
+
+    def test_returning_aisle_forms_three_arms_without_another_way(self):
+        from roadvault.road_inference import normalize_ways
+        way = dict(id=1, nodes=[1, 2, 3, 4, 5, 2], geometry=[{}]*6, tags={"highway": "service"})
+        parts, _ = normalize_ways([way], set())
+        self.assertEqual([p["nodes"] for p in parts], [[1, 2], [2, 3, 4, 5], [5, 2]])
+
     def test_pier_keeps_plinth_off_paths_and_lower_streets(self):
         road = edge(1, 2, [(0, 0), (12, 0)])
         road.update(bridge=False, sidewalk_sides=(True, True))

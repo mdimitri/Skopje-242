@@ -66,7 +66,15 @@ def normalize_ways(ways, shared_nodes):
     for way in sorted(ways, key=lambda way: way["id"]):
         nodes, geometry = way["nodes"], way["geometry"]
         start, last = 0, len(nodes) - 1
-        shared = [i for i in range(1, last) if nodes[i] in shared_nodes]
+        # A service aisle can loop back to its own stem without sharing a
+        # node with a second OSM way. Keep the closing bend as a separate
+        # arm so the spline doesn't round straight through the junction.
+        cuts = {i for i in range(1, last) if nodes[i] in shared_nodes}
+        if nodes[-1] in nodes[1:-1]:
+            cuts.update((nodes.index(nodes[-1], 1), last-1))
+        if nodes[0] in nodes[1:-1]:
+            cuts.update((1, nodes.index(nodes[0], 1)))
+        shared = sorted(cuts)
         for end in [*shared, last]:
             tags = dict(way["tags"])
             if tags["highway"] == "motorway" and "oneway" not in tags:
@@ -83,7 +91,7 @@ def normalize_ways(ways, shared_nodes):
                     tags.pop("turn:lanes", None)
             # Keep a stable segment identifier when the preview moves or is tiled.
             segment_id = way["id"] if not shared else 10_000_000_000_000 + way["id"] * 4096 + start
-            normalized.append({**way, "id": segment_id, "nodes": nodes[start:end + 1],
+            normalized.append({**way, "id": segment_id, "original": way["id"], "nodes": nodes[start:end + 1],
                                "geometry": geometry[start:end + 1], "tags": tags})
             originals[segment_id] = way["id"]
             start = end
@@ -408,9 +416,12 @@ def align_slip_forks(node_arms):
         left, right = wide_edge.cross_section(wide_edge.line.length if wide.at_end else 0)
         half_narrow = narrow_edge.section["w"] / 2
         main_shift = float((left * wide_right + half_narrow * main_right) @ main_right)
-        slip_shift = float((right - wide_edge.section["w"] / (2 * lane_count(wide_edge.section, 1))) * (wide_right @ slip_right))
+        # Match the outer lane centres even if the branch has a second lane.
+        outside = right - wide_edge.section["w"] / (2 * wide_lanes)
+        slip_lanes = lane_count(slip.section, 1)
+        slip_shift = float(outside * (wide_right @ slip_right) - slip.section["w"] * (slip_lanes - 1) / (2 * slip_lanes))
         shifts = [(link, slip_shift)]
-        if wide_lanes >= narrow_lanes + lane_count(slip.section, 1):
+        if wide_lanes > narrow_lanes:
             shifts.append((narrow, main_shift))
         for arm, shift in shifts:
             length = min(25, arm.edge.line.length - 1)

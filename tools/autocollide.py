@@ -6,7 +6,7 @@
   of it), reaches 0.7-3 m above it and has no collision post or wall within reach gets solid posts (1.5 m cells, r 0.5);
 * building mesh that sticks out more than 0.6 m past the outline (balconies, bay glass) gets them too;
 * default-height posts (x, y, r only, 3.4 m tall) with nothing standing drawn near them are dropped (phantoms).
-Posts are 6-tuples with a harmless hide spec and a 6 m height so World treats them as solid (never breaks, see solid_posts).
+Posts are solid only up to the top of the drawn geometry. Overhead paths remain usable.
 Checked by tools/phantom_audit.py and tools/propwalk_audit.py.
 """
 import math
@@ -61,9 +61,22 @@ def run(mesh_path, chunks, buildings, posts, hs, edges=()):
                 bcell.setdefault((cx, cy), []).append(b["ring"])
     egrid = {}                                                  # carriageways: nothing may be added on the asphalt
     for e in edges:
-        if not e.get("drive"):
+        if not (e.get("drive") or e.get("bridge") and e.get("walk")):
             continue
-        hw = e["w"] / 2 + 0.3
+        hw = e["w"] / 2 + R
+        # A flush turn apron is part of the drivable bridge. Its fascia
+        # and abutment below the deck are not standing roadside objects.
+        if e.get("side_entry"):
+            side, end = e["side_entry"]
+            x, y = e["pts"][end]
+            u, v = e["pts"][1 if end == 0 else -2]
+            scale = 9 / (math.hypot(u-x, v-y) or 1)
+            dx, dy = (u-x)*scale, (v-y)*scale
+            sign = side if end == 0 else -side
+            ax, ay = x - sign * dy * .3, y + sign * dx * .3
+            for cx in range(int((x-18)//8), int((x+18)//8)+1):
+                for cy in range(int((y-18)//8), int((y+18)//8)+1):
+                    egrid.setdefault((cx, cy), []).append((ax, ay, ax+dx, ay+dy, hw))
         for (ax, ay), (bx, by) in zip(e["pts"], e["pts"][1:]):
             for cx in range(int((min(ax, bx) - hw) // 8), int((max(ax, bx) + hw) // 8) + 1):
                 for cy in range(int((min(ay, by) - hw) // 8), int((max(ay, by) + hw) // 8) + 1):
@@ -128,10 +141,15 @@ def run(mesh_path, chunks, buildings, posts, hs, edges=()):
                     continue                                    # facade relief within 60 cm of the wall is part of the wall
                 if _inside(bcell, x, y) or covered(x, y, 0.6) or _near_wall(wall, x, y, 0.5) or on_road(x, y):
                     continue
-                cells[(int(u), key)] = (x, y, g)
+                # A kerb or a sloping pavement can span metres of elevation
+                # without standing high above its own local terrain.
+                peak = tt.reshape(-1, 3)[tt[:, :, 1].argmax()]
+                if peak[1] - hs(float(peak[0]), float(peak[2])) < .7:
+                    continue
+                cells[(int(u), key)] = (x, y, g, g + top)
     extra = []
-    for (x, y, g) in cells.values():
-        extra.append((x, y, R, g - 1.0, g + 5.0, (0.01, 99.0, 99.1, 0.0, 0.0)))
+    for (x, y, g, top) in cells.values():
+        extra.append((x, y, R, g - 1.0, top, "solid"))
     kept = []
     dropped = 0
     for p in posts:

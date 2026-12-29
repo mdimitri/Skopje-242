@@ -701,7 +701,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         al = math.hypot(ax, ay) or 1.0
         return True, (-ay / al, ax / al)
 
-    mposts = []                                             # (x, y, r, lo, hi, "solid"): collision posts along twin-bridge median barriers
+    mposts, walks = [], []
     for d in own:
         e, ln, hw = d["e"], d["ln"], d["hw"]
         deck = decks.get(e["road"])
@@ -832,6 +832,18 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                             bad[i] = True
             return ~(bad[:-1] | bad[1:])
 
+        def barrier(off, mask, top):
+            # Narrow overlapping circles follow the actual concrete strip.
+            bp = at(off)
+            for i in np.flatnonzero(mask):
+                count = max(1, math.ceil(math.dist(bp[i], bp[i+1]) / .28))
+                for j in range(count):
+                    t = (j+.5) / count
+                    x, y = bp[i] + (bp[i+1]-bp[i])*t
+                    lo = H[i] + (H[i+1] - H[i])*t
+                    hi = top[i] + (top[i+1] - top[i])*t
+                    mposts.append((float(x + cx), float(y + cy), .18, float(lo), float(hi), "solid"))
+
         for sg in (-1, 1):
             if sg == inner:                                    # shoulder, kerbed median out to the middle, half of the central barrier
                 sh = np.minimum(hwi + 0.5, ie - 0.3)
@@ -847,25 +859,50 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 vwall(sg * (ie - 0.3), yA + np.where(ie - 0.3 - sh > 0.05, KERB, 0.0), top, CON, free)
                 strip(sg * (ie - 0.3), sg * ie, top, (214, 212, 206), free)
                 vwall(sg * ie, H - 1.1, top, CON, free)
-                if sj.max() > 0.5:                                  # the barrier stops cars and people: solid collision posts along it, even on a bridge
-                    bp = at(sg * (ie - 0.15))
-                    for i in range(n):
-                        if free[i] and sj[i] > 0.5 and sj[i + 1] > 0.5:
-                            bx_, by_ = (bp[i] + bp[i + 1]) / 2
-                            mposts.append((float(bx_ + cx), float(by_ + cy), 0.45, float((H[i] + H[i + 1]) / 2 - 0.3), float((H[i] + H[i + 1]) / 2 + 0.9), "solid"))
+                barrier(sg * (ie - .15), free & (sj[:-1] > .5) & (sj[1:] > .5) & (med_par[:-1] > .35), top)
                 vwall(sg * ie, G - 1.2, H - 1.1, WALL, low & (sj[:-1] < 0.5))
                 ext[sg] = ie
                 continue
-            o = hw + 2.4
+            o = hw + e.get("deck_walk_width", 2.4)
             free = clear(sg * (hw + 0.1), sg * (hw + 1.2), sg * (o + 0.16))
+            entry = e.get("side_entry")
+            if entry and entry[0] == sg:
+                free &= (S[:-1] > 9 if entry[1] == 0 else ln.length - S[1:] > 9)
             strip(sg * hw, sg * o, yA - 0.01, ASPH, ~free)
             vwall(sg * hw, yA, yA + 0.145, (154, 148, 136), free)
             strip(sg * hw, sg * (o - 0.25), yA + 0.145, (181, 175, 161), free)
-            vwall(sg * (o - 0.25), yA + KERB, yA + par_, CON, free)
-            strip(sg * (o - 0.25), sg * o, yA + par_, (214, 212, 206), free)
+            mid = at(sg * (hw + o - .25) / 2)
+            for i in np.flatnonzero(free):
+                a, b = mid[i] + (cx, cy), mid[i+1] + (cx, cy)
+                walks.append(tuple(map(float, (*a, *b, yA[i]+.145, yA[i+1]+.145, -(o[i]-hw[i]-.25)/2))))
+            cap = yA + par_
+            if e.get("open_rail"):
+                # Most Bliznak. Set the steel on the outside of the walk
+                # and follow the longitudinal grade through each span.
+                gold = (208, 161, 52)
+                rail = sg * (o - .045)
+                cap = yA + .215
+                top = cap + .96
+                line = at(rail)
+                for i in np.flatnonzero(free):
+                    for j in range(5):
+                        t = (j + .5) / 5
+                        x, z = line[i] + t*(line[i+1]-line[i])
+                        foot = cap[i] + t*(cap[i+1]-cap[i])
+                        width = .055 if j == 0 else .03
+                        m.box(x, foot, z, width, .90, width, gold)
+                vwall(rail - .035, top - .06, top, gold, free)
+                vwall(rail + .035, top - .06, top, gold, free)
+                strip(rail - .035, rail + .035, top, gold, free)
+                strip(rail - .035, rail + .035, top - .06, gold, free)
+                barrier(rail, free, top)
+            else:
+                barrier(sg * (o - .045), free & (par_[:-1] > .35) & (par_[1:] > .35), cap)
+            vwall(sg * (o - 0.25), yA + KERB, cap, CON, free)
+            strip(sg * (o - 0.25), sg * o, cap, (214, 212, 206), free)
             # structural deck fascia cornice overhang (0.16 m drip lip) for architectural relief
-            vwall(sg * (o + 0.16), H - 0.30, yA + par_, FASCIA, free)
-            strip(sg * o, sg * (o + 0.16), yA + par_, (214, 212, 206), free)
+            vwall(sg * (o + 0.16), H - 0.30, cap, FASCIA, free)
+            strip(sg * o, sg * (o + 0.16), cap, (214, 212, 206), free)
             strip(sg * o, sg * (o + 0.16), H - 0.30, UND)
             vwall(sg * o, H - 1.1, H - 0.30, CON)
             vwall(sg * o, G - 1.2, H - 1.1, WALL, low)
@@ -920,6 +957,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 offset = np.array([lane_offset(e, direction, s_, nominal) for s_ in S])
                 strip(offset - 0.075, offset + 0.075, yP, WHITE, dash)
     m.median_posts = mposts
+    m.bridge_walks = walks
     return m
 
 

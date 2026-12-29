@@ -164,6 +164,18 @@ class Edge:
         return np.array(p), unit(np.subtract(after, before)) * direction
 
 
+# Untagged two-way access aisles with room for opposing cars in the aerial
+# survey. Retain any explicit carriageway width in newer extracts.
+TWO_WAY_AISLES = {
+    1464176670,  # Blagoja Stefkovski
+    453939474, 453939475, 453939476,  # station forecourt
+    30087011, 30087016, 42034362, 173074766, 173074790, 176338634, 360139918,  # sports grounds
+    1289708440, 1461497999, 1301512235, 1301512238,  # Kiro Gligorov
+    670301017, 670301018, 1447190019, 1447190020,  # Mena Spirovska
+    695366706,  # Slovenija
+}
+
+
 def road_edge(way, points, tapers=(), left_lane=None):
     tags = way["tags"]
     reverse = tags.get("oneway") == "-1"
@@ -190,6 +202,8 @@ def road_edge(way, points, tapers=(), left_lane=None):
     if oneway:
         turns = (turns[0] or tags.get("turn:lanes", ""), "")
     default_width = 4.2 if cls == "service" and not tags.get("lanes") and not oneway else count * LANE_WIDTH
+    if default_width == 4.2 and way.get("original", way["id"]) in TWO_WAY_AISLES:
+        default_width = 5.5
     section = dict(cls=cls, ow=oneway, lanes=count, directional_lanes=None if oneway else (forward, backward),
                    w=width if math.isfinite(width) and width > 0 else default_width, turn=turns)
     if cls in {"primary_link", "secondary_link", "tertiary_link"} and oneway and count == 1:

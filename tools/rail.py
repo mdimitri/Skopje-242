@@ -117,7 +117,7 @@ def viaduct(g_list, pts, th, in_lane, under, free=(True, True)):
             cols = []
             for s in (-1, 1):
                 px, pz = x + nx * 2.2 * s, z + nz * 2.2 * s
-                if not in_lane(px, pz, -1.0):                                         # a column stands clear of every street
+                if not in_lane(px, pz, math.hypot(.75, .75) + .2):
                     h = th(px, pz)
                     cap_y0 = y - 0.72
                     gc = G()
@@ -148,7 +148,7 @@ def _out(g):
     return pos, uv, col
 
 
-def ground_track(a, b, crossings=()):
+def ground_track(a, b, crossings=(), terrain=None):
     """Ballast, sleepers and rails, clipped where a level-crossing panel covers the track."""
     x0, z0, y0 = a
     x1, z1, y1 = b
@@ -195,6 +195,12 @@ def ground_track(a, b, crossings=()):
             continue
         xm, zm, ym = (ax + bx) / 2, (az + bz) / 2, (ay + by) / 2
         g = G()
+        if terrain and ym - terrain(xm, zm) > 3.5:
+            # Continue the supporting slab where the approach spans an
+            # open street instead of sitting on a raised earth berm.
+            g.box(xm, ym - .95, zm, length, .66, 4.2, CONC, yaw)
+            g.quad((ax + nx*2.1, ym-.95, az + nz*2.1), (ax - nx*2.1, ym-.95, az - nz*2.1),
+                   (bx - nx*2.1, ym-.95, bz - nz*2.1), (bx + nx*2.1, ym-.95, bz + nz*2.1), CONC_D, (0, -1, 0))
         g.box(xm, ym - 0.29, zm, length + 0.1, 0.24, 2.8, BALLAST, yaw)
         count = max(1, int(length / 2.4))
         for k in range(count + 1):
@@ -367,6 +373,15 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
                 if best is None or d < best[0]:
                     best = (d, math.atan2(dy, dx), br)
         if best and best[0] < 40:
+            # Turn the whole station to the clear side of the tracks. Test the
+            # building corners as well as the centres of its collision circles.
+            def clear_site(yaw):
+                ca, sa = math.cos(yaw), math.sin(yaw)
+                return all(not in_lane(x + ca * k - sa * 12.5, z + sa * k + ca * 12.5, 4.8)
+                           for k in (-10, -7, -3.5, 0, 3.5, 7, 10))
+
+            yaw = next((a for a in (best[1], best[1] + math.pi) if clear_site(a)), None)
+            best = (best[0], best[1] if yaw is None else yaw, best[2])
             gp, gb = station(x, z, best[1], name)
             if best[2]:                                          # on the viaduct: platform at deck level (the rail profile's, nearest piece)
                 pos, uv, col = gp.out()
@@ -376,8 +391,10 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
                 add_abs(chunk_of(x, z), mat, pos, uv, col)
             else:
                 add_c(chunk_of(x, z), mat, *gp.out())
-            add_c(chunk_of(x, z), mat, *gb.out())
             stations.append((name, x, z, best[1]))
+            if yaw is None:
+                continue  # platform-only halt, no room for a building
+            add_c(chunk_of(x, z), mat, *gb.out())
             for k in (-7.0, 0.0, 7.0):                          # the building is 22 m long: three collision circles
                 posts.append((x + math.cos(best[1]) * k - math.sin(best[1]) * 12.5, z + math.sin(best[1]) * k + math.cos(best[1]) * 12.5,
                               4.2, th(x, z) - 1.0, th(x, z) + 4.5))
@@ -386,8 +403,14 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
     for x_, z_ in via:
         vg.setdefault((int(x_ // 8), int(z_ // 8)), []).append((x_, z_))
 
+    protected = roads3d.pier_exclusion(edges, roads3d.BRIDGE_SW, protect_walk_decks=True)
+
     def keep_down(x, z):                                     # never raise a street, or the ground under the viaduct
-        if in_lane(x, z, -1.0):
+        if in_lane(x, z, 3.8) or protected(x, z, 0.3):
+            return True
+        # Inside the acute corners the walk rounds the junction well
+        # outside both straight verges, under the raised railway.
+        if math.hypot(x - 2870, z - 2510) < 8 or math.hypot(x + 1464, z + 3298) < 6:
             return True
         return any(math.hypot(x - a, z - b) < 5.0 for cx in (-1, 0, 1) for cy in (-1, 0, 1)
                    for a, b in vg.get((int(x // 8) + cx, int(z // 8) + cy), ()))
@@ -396,7 +419,7 @@ def build(rl, edges, add_c, add_abs, chunk_of, th, in_lane, log=print, lift=None
         for a, b in zip(line, line[1:]):
             if (a[0], a[1]) in via and (b[0], b[1]) in via:
                 continue
-            for g in ground_track(a, b, ground_crossings):
+            for g in ground_track(a, b, ground_crossings, th):
                 add_abs(chunk_of((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), mat, *_out(g))
     log(f"[build] railway: {nlift} ground track points raised onto approach embankments; {nd} viaduct sections, {nc} ground crossings, {len(stations)} stations, {len(lines)} train lines")
     return posts, stations, {"lines": lines, "crossings": xings}

@@ -756,6 +756,10 @@ class World:
                 if any(self._in_ring((ax + bx) / 2, (ay + by) / 2, ring) for ring in rings):
                     continue                                    # an Ultra bridge brings its own deck
                 self._add_deck((ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], hw))
+        for seg in getattr(self, "bridge_walks", ()):
+            ax, ay, bx, by = seg[:4]
+            if not any(self._in_ring((ax + bx) / 2, (ay + by) / 2, ring) for ring in rings):
+                self._add_deck(seg)
         for span in spans:
             for (ax, ay, ha, wa), (bx, by, hb, wb) in zip(span, span[1:]):
                 self._add_deck((ax, ay, bx, by, ha, hb, -max(wa, wb)))      # (negative: exactly this wide)
@@ -1210,9 +1214,8 @@ class World:
         return out
 
     def _deck_tops(self):
-        """Per deck: how far its drawn carriageway lies above the deck profile -- tools/roads3d.py y_of() lays the
-        asphalt Y_BASE + Y_STEP * rank (+1 cm on a bridge) above it, footways 4 cm.  Without this cars and people
-        sank 6-15 cm into every bridge (tools/ride_audit.py).  The highest-ranked bridge edge along the deck decides."""
+        """Port decks use 6 cm for asphalt and separate raised walk strips.
+        Earlier packs use the ranked asphalt heights from roads3d.y_of()."""
         out = []
         br = [e for e in getattr(self, "edges", ()) if e.get("bridge") and len(e["pts"]) >= 2]
         for d in getattr(self, "decks", ()):
@@ -1228,6 +1231,8 @@ class World:
                     if dd < bd:
                         base = e["cls"].replace("_link", "")
                         off = 0.04 if base in self.FOOT_CLS else 0.05 + 0.016 * self.ROAD_RANK.get(base, 0) + 0.01
+                        if e.get("drive") and getattr(self, "bridge_walks", None):
+                            off = 0.06
                         if dd < bd - 0.5 or off > best:
                             best = off
                         bd = min(bd, dd)
@@ -1240,6 +1245,7 @@ class World:
         if not segs:
             return None
         best, bd, inside = None, 1e18, False
+        flight = None
         # the drawn deck carries pavements and a parapet beyond the carriageway half width, and OSM decks often
         # leave small gaps where bridge ways join: be generous, more so where the surface mask says "bridge"
         pad = 2.6 + (3.0 if self.surface(x, y) == 2 else 0.0)
@@ -1274,11 +1280,17 @@ class World:
             if core != inside:
                 take = core
             elif core and best is not None:
-                take = height > best
+                # At a stair turn both flights cover the inside corner.
+                # Follow the nearest tread only when they share a landing.
+                # Unrelated crossings still use the highest reachable deck.
+                joined = flight and width <= 2.5 and (
+                    (ax, ay, ha) in flight or (bx, by, hb) in flight)
+                take = d2 < bd if joined else height > best
             else:
                 take = d2 < bd - 1e-6
             if take:
                 bd, best, inside = d2, height, core
+                flight = ((ax, ay, ha), (bx, by, hb)) if core and width <= 2.5 else None
         return best
 
     def apply_deck_heights(self, xs, zs, ground):

@@ -170,6 +170,7 @@ def _decks_job(tx, ty, sub, own):
     P[:, :, 0] += tx
     P[:, :, 2] += ty
     blocks = _Blocks(_by_chunk(P, C))
+    blocks.bridge_walks = m.bridge_walks
     T = _G["T"]
     if T is not None:                                   # the barrier's collision posts, heights relative to the terrain as the controls' posts are
         blocks.posts = [(x, y, r, lo - float(T.hs(x, y)), hi - float(T.hs(x, y)), tag) for x, y, r, lo, hi, tag in m.median_posts]
@@ -382,6 +383,7 @@ def add_tiles(out, edges, prog=None, decks=None, T=None, source=None, controls=N
         if j[0] == "deck":
             ground(r, ABS)
             found.setdefault("posts", []).extend(getattr(r, "posts", ()))
+            found.setdefault("bridge_walks", []).extend(getattr(r, "bridge_walks", ()))
             continue
         if r is None:
             continue
