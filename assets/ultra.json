@@ -2248,6 +2248,22 @@
       "sha256": "6e327643cea21da9c45f9d35981114e31b7a472c50e6bd918fd00622d0399ad8",
       "size": 38674
     },
+    "osm_1462026873_Garden": {
+      "bytes": 284420,
+      "glb": "90413445d7f487733019dec086357a528210bc0aa15898463e26af8abaf2034d",
+      "manifest": "fda91964d12c7f09f316fabd1d80b96fb6681373b77e45d55a14f647f27816ed",
+      "metadata": 4642,
+      "sha256": "abe04d6289232a9401d58ff8322ddf8f2a765609dd831c179423af9695f3e912",
+      "size": 36653
+    },
+    "osm_1462026874_Garden": {
+      "bytes": 284432,
+      "glb": "b69aaf8c048e0f3f16b575e0bb081cc806720c8235225ecfcbebb2434af3f205",
+      "manifest": "be69201cdfefa046207768aa04630a334c71494c7bf00d34718ecbf4bffb164f",
+      "metadata": 4635,
+      "sha256": "75148b557dd315657033cff93b6cae32d107b2c51b9590ffae6a357bd02a5499",
+      "size": 36690
+    },
     "osm_1462026880_Church_grounds_hall": {
       "bytes": 310016,
       "glb": "c4a2dc7bde1e8fb217f00c81090d85e0ac8ab9fbc537f2afa9ca1ebc4b432197",
@@ -9784,6 +9800,30 @@
       "sha256": "7106b67bc763c5631c33dc45107d5361ab28e13ae5f6adc0127c98abe4ba702c",
       "size": 199594
     },
+    "osm_907724158_Garden": {
+      "bytes": 2388580,
+      "glb": "cc78ff45596a4a2da910bb935b186038f42f790c7ac1eaf06b5e22b657688292",
+      "manifest": "07eb14c713c4de3376722e8c3c0f0903986e312376b8bb4a734b0031676b2a13",
+      "metadata": 4720,
+      "sha256": "e7d709abe33d5a7e07899ba349569f6e09c9bb59671886fcdd45fd345b46231a",
+      "size": 245751
+    },
+    "osm_907724159_Garden": {
+      "bytes": 2320996,
+      "glb": "8edf49b432e9d4e889c6ef5b3828cbbd3ca6ede82666f868160063df11ce69eb",
+      "manifest": "107cc69b78703b94ca844f03aefa79ecd4232e3906c9dbbbcd77d7dd92137ef7",
+      "metadata": 4809,
+      "sha256": "78c6141862516d7dfa054392fe67387f4380bf9be56ea00eedb4163c21cfd1a3",
+      "size": 235215
+    },
+    "osm_907724160_Garden": {
+      "bytes": 2406000,
+      "glb": "0ccc4d52e7b8e06436c32accf39f3e99a00ff4c27630164be357fada2acdc6e3",
+      "manifest": "031db52d2c30f07d889d906512fb86e9b014ae91c067eef40d3027f2feb486a1",
+      "metadata": 4725,
+      "sha256": "e69aa6dbaf3e5d5c1b31c19441b4d3df14d3561906e3b4db5c7192be5b94425f",
+      "size": 247808
+    },
     "osm_911609051_A1_Macedonia_Headquarters": {
       "bytes": 3157456,
       "glb": "cde9f8777a7963e449b6f2094805534770dc8b8c6af97d2ab1678b1eba3a502e",
@@ -10095,6 +10135,14 @@
       "metadata": 2201,
       "sha256": "7480e008f6c2b02ee6d7e1bbd1198b1493af96ecf58ce0ec431a620e9bf43317",
       "size": 420213
+    },
+    "osm_garden_court": {
+      "bytes": 306736,
+      "glb": "3a3fda439d4b9868c955427a7463ed05241678eaf759f47bc85f5c13b6a95dd6",
+      "manifest": "cf7f3cbe7fdd9fd61d81e7e5c863659f1ff70d441c4486cf117868344f2f5cb6",
+      "metadata": 9588,
+      "sha256": "3d0a4306adcaa7bddfe5e567aea7d6a3f76e043cce113b82a02bb7a4a1e03c9f",
+      "size": 42030
     },
     "osm_istok_row_furniture": {
       "bytes": 107548,
@@ -10415,6 +10463,14 @@
       "metadata": 4770,
       "sha256": "3ad261df8bdb4ea83f4531d1cabfce6df2ebc9139d37878175ac141c3b050a5f",
       "size": 59992
+    },
+    "osm_square_garden_walk": {
+      "bytes": 1084888,
+      "glb": "259c28261fc9933905a1bbe0ed2908019bd5384828cb53a292d9b8b7f09bfd97",
+      "manifest": "b0e098785bd21266205a556f4392157c67b66178c09586287bcbeb81dfd056f1",
+      "metadata": 37164,
+      "sha256": "15f97729c8a1709aa86258968fb98b57ccb2040d0cfa743cbf9ec66f6ba86eb0",
+      "size": 103634
     },
     "osm_square_ground_1_-1": {
       "bytes": 128792,
@@ -11961,5 +12017,5 @@
       "size": 60496
     }
   },
-  "commit": "350c6647052c2ea5dac13745a5f234030da7d576"
+  "commit": "4ac5274407fcfb907a275d24e59ff472fac83f3b"
 }
