@@ -12683,9 +12683,9 @@
     "osm_square_kpsport_inside": {
       "bytes": 9892840,
       "glb": "9a42f70df247a75151e8d854493b7dce5d3884a6a1d312567dd5fdc1633d697c",
-      "manifest": "b2d1e0548ea3a70e4f8834ff07ae04bd7318f6964f5337abbf1c67f3c9fe96ef",
+      "manifest": "85744cb4e3a82e26644efbb9768b85d217a9814c684a078754242bc7053c7553",
       "metadata": 87662,
-      "sha256": "4edc1a3321b89f491c0b5f8b6d8ce956a9c90fcd9693cf0eaa46778f458b88fb",
+      "sha256": "90c0c88f3a45939cc42b57f87345ef4c1a5eafd7405c197224e8e9c64f226c98",
       "size": 865688
     },
     "osm_square_lisice_dining": {
@@ -13609,5 +13609,5 @@
       "size": 60496
     }
   },
-  "commit": "48dd3e982c48298c0c6648474ded99caf24b66aa"
+  "commit": "306024dc3a8032658fd32c1ca9ea1aa81eaed09f"
 }
