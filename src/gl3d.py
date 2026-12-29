@@ -3229,6 +3229,76 @@ vec2 paverGap(vec2 s, float aged, float ragged){
   return vec2(open, asphalt);
 }
 """
+# Lanes of the Old Bazaar: the eye's ray is followed down between the stones, so they stand out of the joints and hide what is behind them.
+STONE_RELIEF = """const float COBBLE = .055, FLAG = .03;      // metres from the bottom of the joints to the top of the stones
+vec2 cobbleAt[9], cobbleTall[9]; vec2 flagWarp;
+float pit;                                                                   // 1 where the last stone that was asked for is gone
+float worn;                                                                  // 0 a kept lane .. 1 one that nobody has repaired for years
+vec2 flagGrid(vec2 p, float turn){
+  vec2 s = vec2(dot(p, vec2(cos(turn), sin(turn))), dot(p, vec2(-sin(turn), cos(turn)))) + flagWarp;
+  s.x += 0.5 * 0.95 * mod(floor(s.y / 0.62), 2.0);                            // broken joints
+  return s;
+}
+// How high a stone stands: some have sunk, and where the lane is worn some are gone.
+float stoneSeat(vec2 cell, float loss){
+  float r = h21(cell + 21.3);
+  return r < loss ? 0.0 : r < loss * 2.2 + 0.05 ? 0.62 : 1.0 - 0.16 * h21(cell + 2.9);
+}
+void gatherStones(vec2 p){
+  vec2 id = floor(p / 0.52);
+  for (int k = 0; k < 9; k++) {
+    vec2 c = id + vec2(k % 3 - 1, k / 3 - 1);
+    cobbleAt[k] = (c + 0.12 + 0.76 * vec2(h21(c + 5.7), h21(c + 11.3))) * 0.52;
+    cobbleTall[k] = vec2(stoneSeat(c, 0.012 + 0.20 * worn), h21(c + 17.0) - 0.5);
+  }
+}
+// 0 in the joint, 1 on top of the highest stone. turn < 0: cobbles, else flagstones laid at that angle.
+float stoneHeight(vec2 p, float turn){
+  if (turn < 0.0) {
+    float near = 1e3, edge = 1e3; int a = 0;
+    for (int k = 0; k < 9; k++) { vec2 v = p - cobbleAt[k]; float d = dot(v, v); if (d < near) { near = d; a = k; } }
+    for (int k = 0; k < 9; k++) if (k != a) {                                 // to the nearest side of its cell
+      vec2 v = p - cobbleAt[k];
+      edge = min(edge, (dot(v, v) - near) * 0.5 * inversesqrt(dot(cobbleAt[k] - cobbleAt[a], cobbleAt[k] - cobbleAt[a]) + 1e-6));
+    }
+    float x = clamp((edge - 0.010) / 0.075, 0.0, 1.0), lean = cobbleTall[a].y * 0.35 * dot(p - cobbleAt[a], vec2(1.0, 0.6));
+    pit = step(cobbleTall[a].x, 0.0);
+    if (pit > 0.5) return 0.3 * _pnVal(p * 13.0) * _pnVal(p * 4.1);          // gone: gravel in the hole
+    return clamp(sqrt(x * (2.0 - x)) * (cobbleTall[a].x * (0.90 + 0.10 * smoothstep(0.0, 0.22, edge)) + lean), 0.0, 1.0);
+  }
+  vec2 g = flagGrid(p, turn) / vec2(0.95, 0.62), f = (0.5 - abs(fract(g) - 0.5)) * vec2(0.95, 0.62);
+  float x = clamp((min(f.x, f.y) - 0.006) / 0.030, 0.0, 1.0);
+  float seat = stoneSeat(floor(g), 0.006 + 0.09 * worn);
+  pit = step(seat, 0.0);
+  return pit > 0.5 ? 0.3 * _pnVal(p * 13.0) * _pnVal(p * 4.1) : sqrt(x * (2.0 - x)) * seat;
+}
+// -> where the ray meets a stone (xy), its height there (z) and how much of the sun the stones around it take away (w)
+vec4 stoneTrace(vec2 p, float turn, float deep, vec3 V, out vec2 slope){
+  vec2 run = -V.xz / max(V.y, 0.24) * deep;
+  gatherStones(p + 0.5 * run);
+  float a = 0.0, b = 1.0;
+  for (int k = 1; k <= 12; k++) {
+    float t = float(k) / 12.0;
+    if (1.0 - t <= stoneHeight(p + run * t, turn)) { b = t; break; }
+    a = t;
+  }
+  for (int k = 0; k < 4; k++) {
+    float t = 0.5 * (a + b);
+    if (1.0 - t <= stoneHeight(p + run * t, turn)) b = t; else a = t;
+  }
+  p += run * b;
+  float h = stoneHeight(p, turn), open = pit, e = 0.007, shade = 0.0;
+  slope = clamp(vec2(stoneHeight(p + vec2(e, 0.0), turn) - stoneHeight(p - vec2(e, 0.0), turn),
+                     stoneHeight(p + vec2(0.0, e), turn) - stoneHeight(p - vec2(0.0, e), turn)) * deep / (2.0 * e), -1.5, 1.5);
+  vec2 sun = SUNL.xz / max(SUNL.y, 0.2) * deep;
+  for (int k = 1; k <= 5; k++) {
+    float up = (1.0 - h) * float(k) / 5.0;
+    shade = max(shade, smoothstep(0.02, 0.16, stoneHeight(p + sun * up, turn) - h - up));
+  }
+  pit = open;
+  return vec4(p, h, shade);
+}
+"""
 OBJECT_FS = """#version 330
 in vec4 fragColor; in vec3 wp; in vec3 localPos; in vec2 uv;
 uniform sampler2D texture0;
@@ -3246,7 +3316,7 @@ vec3 looseGround(vec2 q, vec2 world, float family, float strength, vec2 dx, vec2
   return generatedSurfaces == 2 ? surfaceSampleGrad(q,world,family,strength,dx,dy).rgb*2. : vec3(1.);
 }
 void main(){
-  vec4 base;
+  vec4 base; float stand = 1.;                                       // 0 in the joints of a paving picture, 1 on its stones
   if (colSpecular.b > .99) {
     // courtyards.face_uv: 64 x the 128-pixel atlas cell + mirrored repeats at the real size of the picture.
     vec2 cell = floor(uv / 64.), p = uv - 64.*cell, dx = dFdx(uv), dy = dFdy(uv);
@@ -3265,6 +3335,7 @@ void main(){
     vec2 tc = clamp(.06 + .88*abs(fract(.5*p)*2.-1.), edge, 1.-edge), grid = vec2(textureSize(texture0, 0)) / 128.;
     base = textureGrad(texture0, (cell+tc)/grid, dx*k*.88/grid, dy*k*.88/grid);
     float joint = fragColor.a < .999 ? 1.-smoothstep(.2, .42, dot(base.rgb, vec3(.333))) : 0.;
+    stand = 1.-joint;
     base *= colDiffuse * vec4(fragColor.rgb, 1.);
     if (fragColor.a < .999) {
       // Worn slabs: alpha is the distance to the edge. Edges crumble, a few pieces are gone, moss sits in the joints.
@@ -3328,6 +3399,7 @@ void main(){
     vec4 detail = interior ? surfaceSample(materialUV, localPos.xz, family, 0.75) :
                              objectSample(materialUV, family, variant);
     vec3 bumped = surfaceNormal(wp, n, detail.a, surfaceAmplitude(family));
+    bumped = surfaceNormal(wp, bumped, stand, .010);
     float light = clamp(1.0 + 0.55 * (dot(bumped, SUNL) - dot(n, SUNL)), 0.64, 1.36);
     sunOcc = sunShadow(wp, n);
     light = mix(1., light, clamp(shd.x - sunOcc, 0., 1.));
@@ -5298,6 +5370,13 @@ out vec4 finalColor;
 """ + BUMP_FN + surfacepack.SHADER + """const vec3 WATER = vec3(0.337, 0.573, 0.776);
 const vec3 GROUND = vec3(0.788, 0.769, 0.714);
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+const float SLAB = .010;
+// Sawn slabs and pavers lie almost flush: rounded edges and a hair of difference in height, no ray needed. -> slope (xy), height (z)
+vec3 slabEdge(vec2 grid, vec2 size){
+  vec2 c = fract(grid) - 0.5, f = (0.5 - abs(c)) * size, tilt = vec2(h21(floor(grid) + 4.1), h21(floor(grid) + 8.7)) - 0.5;
+  vec2 x = clamp((f - 0.004) / 0.022, 0.0, 1.0);
+  return vec3((f.x < f.y ? vec2(-sign(c.x) * (1.0 - x.x), 0.0) : vec2(0.0, -sign(c.y) * (1.0 - x.y))) * step(0.004, min(f.x, f.y)) * SLAB / 0.011 + 0.02 * tilt, min(x.x, x.y));
+}
 // Keep the city-centre street finish across the whole map.
 const float ROAD_WEAR_SCALE = 0.8;
 vec3 wear(vec3 c, float road){
@@ -5455,6 +5534,7 @@ void main(){
     materialBump /= finer;
     if (generatedSurfaces == 1) c *= material.rgb * 2.0;
   }
+  vec2 paver = vec2(0.0);
   {                                                                          // paving: real slabs with joints, plaza stone instead of noise
     float pav = (1.0 - smoothstep(0.025, 0.09, distance(base.rgb, vec3(0.72, 0.70, 0.66)))) * (1.0 - ground) * (1.0 - wet);
     if (pav > 0.01) {
@@ -5465,6 +5545,7 @@ void main(){
       float slab = fract(sin(dot(floor(g), vec2(127.1, 311.7))) * 43758.5453);
       c *= 1.0 + (slab - 0.5) * 0.18 * pav;
       c *= 1.0 - joint * 0.34 * pav * near;
+      paver = pav * (1.0 - smoothstep(0.02, 0.09, fwidth(wpos.x) + fwidth(wpos.y))) * slabEdge(g, vec2(0.75)).xy;
     }
   }
   float wh = 0.0;
@@ -5528,6 +5609,7 @@ void main(){
     float strg = mix(mix(0.10, 0.05, grass), 0.012, wet);
     if (generatedSurfaces != 0) strg *= mix(0.45, 1.0, wet);
     vec3 nb = bumpN(wp, n0, hb, strg * 1.25);
+    nb = normalize(nb - vec3(paver.x, 0.0, paver.y));
     if (generatedSurfaces == 2){
       c *= mix(vec3(1.0), material.rgb * 2.0, mix(1.0, 0.32, wet));
       // Micro-relief normal boost + height-derived cavity AO + sunlit grazing grass sheen
@@ -5649,7 +5731,7 @@ float paintLoss(float crack, vec3 age, float tyre){
   return clamp(max(1.0 - smoothstep(worn - soft, worn + soft, chips), max(split * (0.4 + 0.5 * age.y), crack * 0.8)), 0.0, 1.0);
 }
 """
-SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR + """void main(){
+SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELIEF + ROAD_WEAR + """void main(){
   vec4 base = colDiffuse * fragColor;                              // (texture0 holds the shape of the street)
   float paint = step(distance(base.rgb, vec3(236.0, 233.0, 216.0) / 255.0), 0.006);          // road_candidate.PAINT, laid over asphalt
   base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
@@ -5657,14 +5739,18 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   float upkeep = 0.0;
   float laid = step(49.5, fragTexCoord.y) * step(fragTexCoord.x, -0.5);       // the stone of the squares (paving.py), alpha = its bearing
   vec2 slabPos = wpos, slabSize = vec2(0.95, 0.62);
-  float old = 0.0, flagged = 0.0;                                             // lanes of the Old Bazaar (tools/centar_lanes.py): cobbles, warm flagstones
+  float old = 0.0, flagged = 0.0, bazaar = 0.0;                                        // lanes of the Old Bazaar (tools/centar_lanes.py): cobbles, warm flagstones
+  float relief = 0.0; vec4 stone = vec4(wpos, 1.0, 0.0); vec2 slope = vec2(0.0);    // how clearly the stones stand up, see stoneTrace
   if (laid > 0.5) {
     float turn = fragColor.a * 3.14159265;
     if (fragColor.b > fragColor.r) { old = 1.0; base.rgb = base.bgr; }
     flagged = (1.0 - old) * step(0.11, fragColor.r - fragColor.b);
-    slabPos = vec2(dot(wpos, vec2(cos(turn), sin(turn))), dot(wpos, vec2(-sin(turn), cos(turn))));
-    slabPos += flagged * 0.04 * (vec2(_pnVal(wpos * 1.3), _pnVal(wpos * 1.3 + 9.0)) - 0.5) * 2.0;
-    slabPos.x += 0.5 * slabSize.x * mod(floor(slabPos.y / slabSize.y), 2.0);  // broken joints
+    bazaar = max(max(old, flagged), step(min(distance(base.rgb, vec3(190.0, 182.0, 166.0) / 255.0), distance(base.rgb, vec3(140.0, 133.0, 121.0) / 255.0)), 0.006));
+    flagWarp = flagged * 0.04 * (vec2(_pnVal(wpos * 1.3), _pnVal(wpos * 1.3 + 9.0)) - 0.5) * 2.0;
+    worn = max(old, flagged) * smoothstep(0.42, 0.66, _pnVal(wpos * 0.085 + 31.0) * 0.65 + _pnVal(wpos * 0.31 + 7.0) * 0.35);
+    relief = max(old, flagged) * (1.0 - smoothstep(0.05, 0.30, fwidth(wpos.x) + fwidth(wpos.y)));
+    if (relief > 0.0) stone = stoneTrace(wpos, old > 0.5 ? -1.0 : turn, (old > 0.5 ? COBBLE : FLAG) * relief, normalize(wetView - wp), slope);
+    slabPos = flagGrid(stone.xy, turn);
     base.a = colDiffuse.a;
   }
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
@@ -5738,7 +5824,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float fw = fwidth(wpos.x) + fwidth(wpos.y);
     float seam = smoothstep(0.455, 0.485, max(f.x, f.y)) * (1.0 - smoothstep(0.05, 0.2, fw));
     if (old > 0.5) {                                                          // cobbles: cells round scattered points, dark earth between them
-      vec2 q = wpos / 0.52, id = floor(q), fr = q - id;
+      vec2 q = stone.xy / 0.52, id = floor(q), fr = q - id;
       float d1 = 9.0, d2 = 9.0;
       for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
         vec2 o = vec2(i, j), c0 = id + o;
@@ -5797,7 +5883,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
       weight = grass;
       uv = wpos / 2.7;
     }
-    if (laid > 0.5 && old < 0.5) {                                            // sawn slabs: grain only, no setts of the paving pictures
+    if (laid > 0.5) {                                            // sawn slabs: grain only, no setts of the paving pictures
       family = generatedSurfaces == 2 ? 23.0 : 4.0;
       weight *= 0.45;
       uv = wpos / 1.7;
@@ -5816,7 +5902,8 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
       weight = max(leafy, upright * max(bark, 0.36)) * (1.0 - smoothstep(0.68, 0.85, lum));
       uv = surfaceProjection(wp, nrm) / (family >= 23.0 ? 2.4 : 1.2);
     }
-    material = surfaceSample(uv, wpos, family, weight);
+    material = relief > 0.0 ? surfaceSampleGrad(stone.xy / 1.7, stone.xy, family, weight, dFdx(wpos) / 1.7, dFdy(wpos) / 1.7)
+                            : surfaceSample(uv, wpos, family, weight);
     materialBump = surfaceAmplitude(family);
     if (max(road, sw) > 0.5) materialBump *= mix(road > 0.5 ? 0.30 : 0.6, 0.16, wetInfo.x);         // fine grain; water fills it
     c *= mix(vec3(0.5), material.rgb, road > 0.5 ? 0.6 : 1.0) * 2.0;
@@ -5839,6 +5926,28 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     strg *= (generatedSurfaces != 0 ? 0.45 : 1.0) * mix(0.45, 0.10, wetInfo.x);
     vec3 nb = bumpN(wp, nrm, hb, strg);
     if (generatedSurfaces == 2) nb = surfaceNormal(wp, nb, material.a, materialBump);
+    if (relief > 0.0) {
+      nb = normalize(nb - relief * vec3(slope.x, 0.0, slope.y));
+      float low = 1.0 - smoothstep(0.0, 0.55, stone.z);                                      // earth and moss at the bottom of the joints
+      c = mix(c, mix(vec3(0.20, 0.185, 0.145), vec3(0.44, 0.375, 0.28) * (0.75 + 0.8 * stone.z / 0.3), pit) * (0.8 + 0.4 * grain.r), mix(0.75, 0.95, pit) * low * relief);
+      c *= mix(1.0, mix(0.55 + 0.45 * smoothstep(0.0, 0.9, stone.z), 0.9, pit) * (1.0 - 0.45 * stone.w * (1.0 - wetInfo.z)), relief);
+    }
+    if (sw > 0.5 && !coping && relief < 1.0) {                                              // every other slab and paver
+      vec3 cut = slabEdge(slabPos / slabSize, slabSize);
+      float a = laid * fragColor.a * 3.14159265;
+      cut.xy = vec2(cut.x * cos(a) - cut.y * sin(a), cut.x * sin(a) + cut.y * cos(a));
+      float near = (1.0 - relief) * (1.0 - lost) * (1.0 - old) * (1.0 - smoothstep(0.02, 0.09, px));
+      nb = normalize(nb - near * vec3(cut.x, 0.0, cut.y));
+      c *= 1.0 - 0.30 * near * (1.0 - cut.z);
+    }
+    if (bazaar > 0.5) {                                                                      // years of feet, oil, tea and rain; the dirt stays along the joints, the shop fronts and in the gutter
+      float fleck = _pnVal(wpos * 5.3) * 0.6 + _pnVal(wpos * 17.0) * 0.4;
+      float film = smoothstep(0.32, 0.80, _pnVal(wpos * 0.42 + 3.0) * 0.45 + _pnVal(wpos * 1.7) * 0.30 + fleck * 0.25);
+      float rim = max(1.0 - smoothstep(0.55, 0.98, stone.z), 1.0 - max(old, flagged));
+      c *= mix(vec3(1.0), vec3(0.60, 0.55, 0.47), clamp(film * (0.35 + 0.35 * worn) + rim * (0.25 + 0.35 * fleck), 0.0, 0.85));
+      c *= 1.0 - 0.30 * smoothstep(0.73, 0.86, _pnVal(wpos * 1.6 + 57.0) * 0.75 + fleck * 0.25);
+      c = mix(c, vec3(0.47, 0.41, 0.31) * (0.7 + 0.5 * fleck), 0.35 * worn * smoothstep(0.40, 0.75, fleck));
+    }
     float rough = mix(0.62, 0.9, flat_);                                                     // poles, signs, car bodies of the mesh: semi-gloss; ground-level slabs: matt
     rough = mix(rough, 0.95, max(max(road, sw), grass));                                      // road, pavement and grass: matt
     rough = mix(rough, 0.3, (1.0 - road) * (1.0 - sw) * (1.0 - flat_));                  // upright props (signs, billboards, lamp poles): smooth painted metal, no relief
