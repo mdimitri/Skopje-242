@@ -3329,12 +3329,12 @@
       "size": 104337
     },
     "osm_174144792_TinexDrama": {
-      "bytes": 442512,
-      "glb": "569881d39c870a35234331d43275e7503e71aeb8a46551243d4399a05d34134e",
-      "manifest": "210182bd6c1f06eea326eab5510d7e13d6deff31462101a32e3d278bfd483fd5",
+      "bytes": 450960,
+      "glb": "68fb2b0d68ca945a27eecb9041b934a986f6ddf2a8b7a86d4f7798c699230527",
+      "manifest": "1f1bb9e4afc5877882e33ff2f52419318a854dec84e4a919892ee0a4dd607404",
       "metadata": 2289,
-      "sha256": "f0cc85c88544692b9b5f8e6716efaf27d800f09c631a2f9db4c49dff56c38298",
-      "size": 62195
+      "sha256": "390264683cd33591028aa725963b89e7b84131591883aa802b027115bbadb907",
+      "size": 62936
     },
     "osm_174144804_Drama": {
       "bytes": 1417336,
@@ -13273,12 +13273,12 @@
       "size": 58438
     },
     "osm_square_peroelectro_inside": {
-      "bytes": 2374656,
-      "glb": "654268e1f22c2ce97753de8dd65385aca0bdf3d32237111c9c9ad88acbb38bc2",
-      "manifest": "7ca61dd5152090dcfe27b7cb25d23763313c57d404f10659563e768bdaa36d4c",
-      "metadata": 47400,
-      "sha256": "fe6d4793aedb93e771b1aeae585acfb19d00b21a347eb6aec0dcfa35aab1b5d4",
-      "size": 229520
+      "bytes": 2389964,
+      "glb": "6fef998b42f30de34c441465d8006905787c5430d758269eb1e2323b12673613",
+      "manifest": "5286b428a2e259013a69efc7216e6efb492a51ed72e0b09f49f06c480ae5b100",
+      "metadata": 47786,
+      "sha256": "66083e2661bcaf1fd15d40c553c463125c18c09d2d51062c28be2525aedef1d4",
+      "size": 231095
     },
     "osm_square_philip_ii_plaza": {
       "bytes": 1819844,
@@ -14137,5 +14137,5 @@
       "size": 60496
     }
   },
-  "commit": "c327bf6f637790a28a1b40acbba89323893df6ac"
+  "commit": "c58a84e5170cdff488bbb4a46c7c85e083d04c12"
 }
