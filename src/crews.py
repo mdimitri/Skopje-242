@@ -31,7 +31,8 @@ SPACING = (0.0, -17.0)            # paint truck, cone truck (arrow board on its 
 PICKUP_AT = -32.0                 # cones behind this (relative to the paint truck) are collected
 SPEED_UP = float(os.environ.get("SK242_CREW_SPEED") or 1.0)          # test harness: run the crew faster than real time
 DEBUG_COLOURS = bool(os.environ.get("SK242_CREW_DEBUG"))      # test harness: blue black-out bands, red lines
-LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.10)       # m above ground_y (the asphalt top); the old markings lie at 0.086 (bake.py)
+LIFT = float(os.environ.get("SK242_CREW_LIFT") or 0.008)  # cover the 4 mm baked markings
+STRIPE = 0.004                    # white over the blackout pass
 GUN = 3.6                         # the spray gun hangs this far behind the paint truck's centre
 BAKE_T = 3.0                      # s of the crews' clock before paint is baked into the cell mesh
 DRY_T = 100.0                     # s the paint stays wet
@@ -681,8 +682,8 @@ class Crews:
                 dx, dy = ex - sx, ey - sy
                 ln = math.hypot(dx, dy) or 1.0
                 nx, ny = -dy / ln * hw, dx / ln * hw
-                y_a = ground_y(sx, sy) + LIFT + 0.012 * kind
-                y_b = ground_y(ex, ey) + LIFT + 0.012 * kind
+                y_a = ground_y(sx, sy) + LIFT + STRIPE * kind
+                y_b = ground_y(ex, ey) + LIFT + STRIPE * kind
                 p0, p1 = (sx + nx, y_a, sy + ny), (ex + nx, y_b, ey + ny)
                 p2, p3 = (ex - nx, y_b, ey - ny), (sx - nx, y_a, sy - ny)
                 pos.extend((p0, p1, p2, p0, p2, p3))
@@ -748,7 +749,7 @@ class Crews:
                     x1, y1 = sx + dx * u1, sy + dy * u1
                     a0 = int(150 * (1.0 - u0) ** 2)
                     a1 = int(150 * (1.0 - u1) ** 2)
-                    h0, h1 = ground_y(x0, y0) + LIFT + 0.02, ground_y(x1, y1) + LIFT + 0.02
+                    h0, h1 = ground_y(x0, y0) + LIFT + STRIPE, ground_y(x1, y1) + LIFT + STRIPE
                     p0, p1 = (x0 + nx, h0, y0 + ny), (x1 + nx, h1, y1 + ny)
                     p2, p3 = (x1 - nx, h1, y1 - ny), (x0 - nx, h0, y0 - ny)
                     for color, tri in (((145, 145, 150, a0), (p0, p1, p3)),
@@ -773,8 +774,8 @@ class Crews:
                     dx, dy = ex - sx, ey - sy
                     ln = math.hypot(dx, dy) or 1.0
                     nx, ny = -dy / ln * hw, dx / ln * hw
-                    y_a = ground_y(sx, sy) + LIFT + 0.012 * kind
-                    y_b = ground_y(ex, ey) + LIFT + 0.012 * kind
+                    y_a = ground_y(sx, sy) + LIFT + STRIPE * kind
+                    y_b = ground_y(ex, ey) + LIFT + STRIPE * kind
                     if DEBUG_COLOURS:
                         c = (60, 90, 255, 255) if kind == 0 else (255, 40, 40, 255)
                     rl.rl_color4ub(c[0], c[1], c[2], c[3])
@@ -800,7 +801,7 @@ class Crews:
                 for px, pz, gx, gz, width, spraying in cv.nozzles():
                     if not spraying:
                         continue
-                    py, gy = ground_y(px, pz)+.39, ground_y(gx, gz)+LIFT+.012
+                    py, gy = ground_y(px, pz)+.39, ground_y(gx, gz)+LIFT+STRIPE
                     for k in range(10):
                         a = math.tau*k/10+now*4
                         rl.rl_color4ub(255,255,255,205)

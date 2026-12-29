@@ -5714,7 +5714,10 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   if (paint > 0.5) {
     float grime = _pnVal(wpos * 1.3 + 5.0) * 0.6 + _pnVal(wpos * 9.0) * 0.4;
     float intact = (0.95 - 0.22 * age.x - 0.12 * age.y) * (1.0 - paintLoss(crack, age, lane.x));
-    float paintAlpha = max(0.0, 1.0 - (1.0 - intact) * ROAD_WEAR_SCALE);
+    // A formerly half-visible stripe now retains 54-66% across neighbourhoods.
+    float zone = smoothstep(0.18, 0.82, _pnVal(wpos / 360.0 + vec2(17.3, 9.6)));
+    float remaining = mix(0.54, 0.66, zone);
+    float paintAlpha = 1.0 - (1.0 - intact) * ROAD_WEAR_SCALE * (2.0 * (1.0 - remaining));
     c = mix(c, mix(vec3(0.70, 0.69, 0.645), vec3(0.56, 0.55, 0.51), grime), paintAlpha * (1.0 - max(mended.x, mended.y)));         // the digging took the paint too
   }
   float flatSurface = step(0.92, abs(nrm.y));

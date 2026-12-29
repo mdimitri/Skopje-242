@@ -5,6 +5,7 @@ of twice its angle (opposite kerbs agree), shorter where no direction holds, as 
 One texture holds the 8 x 8 chunks around the player.  It repeats every 960 m, so the shader reads it
 straight from the world position."""
 import numpy as np
+import shapely as sh
 import pyray as rl
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filter
@@ -19,11 +20,11 @@ _texture = None
 
 
 def _asphalt(w, key):
-    """The asphalt triangles of a chunk's road mesh, seen from above."""
+    """The asphalt triangles of a chunk's road mesh, including the rendered heights."""
     got = _faces.get(key)
     if got is None:
         span = w.chunks.get(key, {}).get("m", {}).get(3)
-        got = np.empty((0, 3, 2), np.float32)
+        got = np.empty((0, 3, 3), np.float32)
         if span:
             pos, _, col = w.mesh_arrays(*span)
             n = len(pos) // 3
@@ -31,11 +32,77 @@ def _asphalt(w, key):
             ids = np.flatnonzero((c[:, 1] > 30) & (c[:, 1] < 70) & (np.abs(c - c[:, 1:2] * ASPHALT) < 2.1).all(1))
             t = pos[:3 * n].reshape(-1, 3, 3)[ids]
             normal = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-            got = t[np.abs(normal[:, 1]) > .9 * np.linalg.norm(normal, axis=1)][:, :, ::2]
+            got = t[np.abs(normal[:, 1]) > .9 * np.linalg.norm(normal, axis=1)]
         _faces[key] = got
         while len(_faces) > 400:
             _faces.pop(next(iter(_faces)), None)
     return got
+
+
+def _drape(paint, road):
+    """Clip marking triangles to the asphalt facets below them, including sloping roads."""
+    xz = paint[:, :, ::2]
+    lo, hi = road[:, :, ::2].min(1), road[:, :, ::2].max(1)
+    local = ((hi >= xz.min((0, 1))) & (lo <= xz.max((0, 1)))).all(1)
+    boxes = sh.box(*lo[local].T, *hi[local].T)
+    i, j = sh.STRtree(boxes).query(sh.box(*xz.min(1).T, *xz.max(1).T))
+    tri = road[local][j].astype(float)
+    n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
+    facing = np.sign(n[:, 1])
+    n /= n[:, 1:2]
+    # Reject other decks and roadside furniture with asphalt-like colours.
+    near = abs(((paint[i].mean(1)-tri[:, 0])*n).sum(1)) < .20
+    i, tri, n, facing = i[near], tri[near], n[near], facing[near]
+
+    # Sutherland-Hodgman in XZ. Each clipping edge can add at most one corner.
+    poly = xz[i].astype(float)
+    count = np.full(len(i), 3)
+    for edge in range(3):
+        a, b = tri[:, edge-1, ::2], tri[:, edge, ::2]
+        cross = (poly[:, :, 0]-a[:, None, 0])*(b-a)[:, None, 1] - (poly[:, :, 1]-a[:, None, 1])*(b-a)[:, None, 0]
+        side = cross * facing[:, None]
+        row, col = np.nonzero(np.arange(poly.shape[1]) < count[:, None])
+        prev = (col-1) % count[row]
+        d, e = side[row, prev], side[row, col]
+        cut, keep = d*e < 0, e >= 0
+        size = np.bincount(row, cut.astype(int)+keep, minlength=len(i)).astype(int)
+        at = np.cumsum(cut.astype(int)+keep) - (size.cumsum()-size)[row]
+        out = np.zeros((len(i), 4+edge, 2))
+        out[row[keep], at[keep]-1] = poly[row[keep], col[keep]]
+        start = poly[row[cut], prev[cut]]
+        end = poly[row[cut], col[cut]]
+        out[row[cut], at[cut]-1-keep[cut].astype(int)] = start + (end-start)*(d[cut]/(d[cut]-e[cut]))[:, None]
+        count, poly = size, out
+
+    # Fan the convex pieces and evaluate the asphalt plane at each corner.
+    face, k = np.nonzero(np.arange(4) < count[:, None]-2)
+    corners = poly[face[:, None], np.column_stack((np.zeros_like(k), k+1, k+2))]
+    origin = tri[face, 0]
+    h = origin[:, None, 1] - ((corners-origin[:, None, ::2])*n[face, None, ::2]).sum(2)
+    result = np.empty((*h.shape, 3), np.float32)
+    result[:, :, ::2], result[:, :, 1] = corners, h + .004
+    missing = np.ones(len(paint), bool)
+    area = np.cross(result[:, 1]-result[:, 0], result[:, 2]-result[:, 0])[:, 1]
+    missing[i[face[area > 0]]] = False
+    result = result[area > 0]
+    return np.concatenate((result, paint[missing])).reshape(-1, 3)
+
+
+def markings(w, key, pos, uv, col):
+    mask = (col[::3, 0] == 236) & (col[::3, 1] == 233) & (col[::3, 2] == 216)
+    if not mask.any():
+        return pos, uv, col
+
+    def build():
+        # Faces belong to the chunk containing their centroid, not every chunk they touch.
+        roads = [_asphalt(w, (key[0]+x, key[1]+z)) for x in (-1, 0, 1) for z in (-1, 0, 1)]
+        return _drape(pos.reshape(-1, 3, 3)[mask], np.concatenate(roads))
+
+    vertices = startcache.cached(w, f"paint_{key[0]}_{key[1]}", (_drape, markings, _asphalt), build, tuple(ASPHALT))
+    keep = ~mask.repeat(3)
+    return (np.concatenate((pos[keep], vertices)),
+            np.concatenate((uv[keep], np.zeros((len(vertices), 2), uv.dtype))),
+            np.concatenate((col[keep], np.broadcast_to(np.array([236, 233, 216, 255], col.dtype), (len(vertices), 4)))))
 
 
 def measure(w, key):
@@ -55,7 +122,7 @@ def _measure(w, key):
     lo = np.multiply(key, w.chunk) - pad
     for i in (-1, 0, 1):
         for j in (-1, 0, 1):
-            t = (_asphalt(w, (key[0] + i, key[1] + j)) - lo) * FINE - .5
+            t = (_asphalt(w, (key[0] + i, key[1] + j))[:, :, ::2] - lo) * FINE - .5
             t = t[((t.max(1) > 0) & (t.min(1) < n)).all(1)]
             for face in t.reshape(-1, 6).tolist():
                 draw.polygon(face, fill=1)

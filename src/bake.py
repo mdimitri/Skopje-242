@@ -631,16 +631,11 @@ class Streamer:
                 pos.reshape(-1, 3, 3)[beds[0], :, 1] -= medians.RECESS
                 if edging is not None:
                     pos, uv, col = (np.concatenate(pair) for pair in zip((pos, uv, col), edging))
-            # Candidate paint and asphalt use different triangulations on the terrain.
-            # Keep the paint above local asphalt humps in already baked worlds too.
-            paint = (col[:, 0] == 236) & (col[:, 1] == 233) & (col[:, 2] == 216)
-            if paint.any():
-                pos = pos.copy()
-                pos[paint, 1] += 0.075
             if not lite:
                 pos, uv, col, tufts = pathwear.decay(self.world, key, pos, uv, col, self.detail)
                 if tufts is not None:
                     flowers = tufts if flowers is None else tuple(np.concatenate(pair) for pair in zip(flowers, tufts))
+            pos, uv, col = roadwear.markings(self.world, key, pos, uv, col)
             (pos, uv, col), flowers = paving.clear(self.world, key, (pos, uv, col), flowers)
         shadow = None
         if mat == 3 and not lite and len(pos) >= 3:
