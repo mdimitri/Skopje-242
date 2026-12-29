@@ -362,11 +362,13 @@ def finish_approaches(T, edges, roads, decks):
         if way == 1570422421 and e["tunnel"]:
             # The adjacent Kočo Racin cuts meet a deeper floor under the
             # bridge. Carry both directions down together over 22 metres.
-            x, y = np.meshgrid(np.arange(386, 425), np.arange(946, 984))
+            x, y = np.meshgrid(np.arange(380, 438), np.arange(927, 989))
             along = .5 * (405-x) + .866 * (y-965)
             across = .866 * (x-405) + .5 * (y-965)
-            floor = -7.52 - .069 * np.clip(along, -11, 11)
-            blend = np.minimum((16-abs(along))/6, (10-abs(across))/3)
+            # Continue the floor under both footways to the wall. The
+            # previous narrow blend left a trough beside each kerb.
+            floor = np.interp(along, [-32, -12, 11, 20], [-7.55, -6.84, -8.24, -8.05])
+            blend = np.minimum(np.minimum((along+35)/9, (20-along)/9), (10.4-abs(across))/.95)
             _add_profile(T, changes, x, y, floor, blend)
         if way == 182821490 and LineString(e["pts"]).distance(points(433, 874)) < 2:
             x, y = np.meshgrid(np.arange(424, 442), np.arange(863, 884))
@@ -375,6 +377,19 @@ def finish_approaches(T, edges, roads, decks):
             _add_profile(T, changes, x, y, -1.73 - .095 * (y-874), blend)
         if way == 173074807 and e["len"] > 70:
             line = LineString(e["pts"])
+            if line.distance(points(1840, -228)) < 2:
+                # The ramp beside the frontage road has a different grade.
+                # Keep the whole lane pair level across the fork, putting
+                # the change in crossfall in the separating strip.
+                x, y = np.meshgrid(np.arange(1759, 1887), np.arange(-270, -214))
+                centre = np.interp(x, *np.asarray(e["pts"])[::-1].T)
+                profile = np.interp(x, [1760, 1780, 1800, 1820, 1840, 1867, 1886],
+                                    [2., 1.69, 1.12, .53, .46, .33, .32])
+                spread = np.interp(x, [1760, 1800, 1830, 1867], [5., 4.3, 4.5, 5.2])
+                blend = np.minimum((x-1760)/16, (1886-x)/16)
+                edge = np.clip((spread + 3.5 - abs(y-centre))/3.5, 0, 1)
+                _add_profile(T, changes, x, y, profile, edge * blend)
+                continue
             if line.distance(points(1659, -265)) > 5:
                 continue
             x, y = np.meshgrid(np.arange(1647, 1671), np.arange(-292, -238))

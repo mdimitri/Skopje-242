@@ -369,6 +369,21 @@ class BridgeInterfaces(unittest.TestCase):
         self.assertLess(float(mid_top[:, 1].max() - mid_top[:, 1].min()), 0.02,
                         "Parapet top stair-stepped with noisy terrain")
 
+    def test_fork_and_tunnel_keep_the_grade_across_their_full_width(self):
+        import road_grade
+        import terrain
+        T = terrain.flat(2000, 1100)
+        T.g[:] = np.linspace(-1100, 1100, T.ny)[:, None] * .16
+        ramp = edge(1, 2, [(1867, -224), (1840, -228), (1760, -260)])
+        ramp.update(bridge=False, tunnel=False)
+        cut = edge(3, 4, [(412, 946), (400, 966)])
+        cut.update(bridge=False, tunnel=True, road=1)
+        road_grade.finish_approaches(T, [ramp, cut], [{"id": 173074807}, {"id": 1570422421}], {})
+        self.assertLess(abs(T.hs(1840, -231) - T.hs(1840, -225)), .05)
+        for side in (-1, 1):
+            self.assertLess(abs(T.hs(405 + side*6.93, 965 + side*4) - T.hs(405, 965)), .05)
+        self.assertAlmostEqual(T.hs(1840, -240), -.16 * 240, places=3)
+
     def test_road_grade_levels_hillside_roadbed_and_respects_buildings(self):
         import road_grade
         import terrain as terrain_mod
