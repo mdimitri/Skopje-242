@@ -378,16 +378,16 @@ def finish_approaches(T, edges, roads, decks):
         if way == 173074807 and e["len"] > 70:
             line = LineString(e["pts"])
             if line.distance(points(1840, -228)) < 2:
-                # The ramp beside the frontage road has a different grade.
-                # Keep the whole lane pair level across the fork, putting
-                # the change in crossfall in the separating strip.
-                x, y = np.meshgrid(np.arange(1759, 1887), np.arange(-270, -214))
+                # The service road runs immediately alongside the slip.
+                # Grade both together so the blend never crosses a lane.
+                x, y = np.meshgrid(np.arange(1759, 1906), np.arange(-280, -214))
                 centre = np.interp(x, *np.asarray(e["pts"])[::-1].T)
-                profile = np.interp(x, [1760, 1780, 1800, 1820, 1840, 1867, 1886],
+                profile = np.interp(x, [1760, 1780, 1800, 1820, 1840, 1867, 1906],
                                     [2., 1.69, 1.12, .53, .46, .33, .32])
                 spread = np.interp(x, [1760, 1800, 1830, 1867], [5., 4.3, 4.5, 5.2])
-                blend = np.minimum((x-1760)/16, (1886-x)/16)
-                edge = np.clip((spread + 3.5 - abs(y-centre))/3.5, 0, 1)
+                outer = np.minimum(centre - 12, -241)
+                blend = np.minimum((x-1760)/16, (1906-x)/35)
+                edge = np.clip(np.minimum((spread + 3.5 - (y-centre))/3.5, (y-outer+8)/8), 0, 1)
                 _add_profile(T, changes, x, y, profile, edge * blend)
                 continue
             if line.distance(points(1659, -265)) > 5:
@@ -399,6 +399,18 @@ def finish_approaches(T, edges, roads, decks):
             h = _smooth_profile(T.h(*samples.T), 15)
             along = np.r_[0, np.cumsum(np.hypot(*np.diff(samples, axis=0).T))]
             _add_profile(T, changes, x, y, np.interp(s, along, h), np.minimum((10-distance(line, grid))/4, (26-abs(y+265))/9))
+
+            # Beyond the flyover the separate lower streets meet on a
+            # common floor. Smooth the intervening pavement too, keeping
+            # clear of the upper road's abutments on either side.
+            x, y = np.meshgrid(np.arange(1590, 1741), np.arange(-261, -170))
+            floor = T.h(x, y)
+            for axis in (0, 1):
+                floor = np.apply_along_axis(_smooth_profile, axis, floor, 13)
+            reach = np.clip((y+246)/17, 0, 1)
+            width = 19 + 44 * reach
+            blend = np.minimum((width - abs(x-1659))/12, np.minimum((y+255)/10, (-174-y)/14))
+            _add_profile(T, changes, x, y, floor, blend)
 
     landings = ((-1718, -1718, -1702), (-1582, -1741, -1725))
     for y0, a, b in landings if any(roads[i]["id"] in spans for i in decks) else ():

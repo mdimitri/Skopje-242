@@ -382,7 +382,8 @@ class BridgeInterfaces(unittest.TestCase):
         self.assertLess(abs(T.hs(1840, -231) - T.hs(1840, -225)), .05)
         for side in (-1, 1):
             self.assertLess(abs(T.hs(405 + side*6.93, 965 + side*4) - T.hs(405, 965)), .05)
-        self.assertAlmostEqual(T.hs(1840, -240), -.16 * 240, places=3)
+        self.assertLess(abs(T.hs(1840, -240) - T.hs(1840, -233)), .05)
+        self.assertAlmostEqual(T.hs(1840, -250), -.16 * 250, places=3)
 
     def test_road_grade_levels_hillside_roadbed_and_respects_buildings(self):
         import road_grade
