@@ -28,6 +28,17 @@ def world():
 
 
 class Paving(unittest.TestCase):
+    def test_separated_walks(self):
+        w = world()
+        # A distant apron straddles the boundary of two 300 m height tiles.
+        apron = [[899, 10], [901, 10], [901, 12], [899, 12]]
+        paving.lay(w, [{"pave": [[SQUARE], [apron]]}])
+        self.assertNotIn((1, 0), w.road_surface_tiles)
+        for tile, col in ((2, 599), (3, 0)):
+            cells = np.frombuffer(zlib.decompress(w.road_surface_tiles[tile, 0]), "B").reshape(600, 600)
+            self.assertEqual(cells[21, col], paving.LIFT)
+            self.assertEqual(cells[24, col], 0)
+
     def test_heights(self):
         w = world()
         cells = np.frombuffer(zlib.decompress(w.road_surface_tiles[0, 0]), "B").reshape(600, 600)

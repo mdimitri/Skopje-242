@@ -153,6 +153,9 @@ def lay(w, assets):
         sh.prepare(area)
         for tx in range(x0 // 600, x1 // 600 + 1):
             for tz in range(z0 // 600, z1 // 600 + 1):
+                # Distant squares share a bounding box. Skip the empty 300 m tiles between them.
+                if not area.intersects(sh.box(tx * 300, tz * 300, (tx + 1) * 300, (tz + 1) * 300)):
+                    continue
                 ix, iz = np.meshgrid(np.arange(max(x0, tx * 600), min(x1 + 1, tx * 600 + 600)),
                                      np.arange(max(z0, tz * 600), min(z1 + 1, tz * 600 + 600)))
                 on = sh.contains_xy(area, (ix + .5) / 2, (iz + .5) / 2)

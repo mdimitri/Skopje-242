@@ -123,7 +123,7 @@ Starting the road tiles early beside the one-core stages was measured and reject
 
 `tools/rail.py` keeps ballast and sleepers out of level-crossing panels (excluding `tunnel`-tagged ways so ground rails remain continuous over covered underpass roofs). Crossing panels follow the road mesh elevation, remain below lane markings, and meet the crossing rails; the level-crossing posts stay beyond the carriageway edge.
 
-Run `python tools/istok_riverfront.py` from the game root with the cached city to regenerate the six eastern riverfront replacements. Football House uses the clipped world ring.
+Run `python tools/istok_riverfront.py` from the game root with the cached city to regenerate the six eastern riverfront replacements. Football House uses the clipped world ring. `tools/istok_row.py` builds the five eastern apartment shells, street furniture and their connecting walk. Keep the walk in an `osm_square_*` folder so `ultrabld.paved()` loads its heights for pedestrians and traffic.
 
 Build the Istok Ultra railway with `tools/istok_station.py` from the game root against the current baked city. Regenerate on track or terrain changes. `src/istrail.py` shares the longitudinal profile with live trains. Both matched Transport Centre shells, deck and two approaches must be present before switching. Lisiče and Madžari load independently. The station manifests carry absolute walkable surfaces, lights, collision posts and alighting points. The base map supplies the track and crossing panels beyond the approaches. The Ultra tiles add catenary, bridge fittings and crossing signals. If changing `tools/furniture.G.box` or `tools/rail.py`, check the legacy box spans, colours and dimensions used by `istrail.legacy_boxes`.
 
