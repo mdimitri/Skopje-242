@@ -2684,7 +2684,7 @@ def main():
         return pigeon_game.begin(
             code, home, sim=sim, world=world, renderer=renderer, streamer=streamer, present=present, particles=particles, popups=popups, aud=aud,
             night=night, sunshadow=sunshadow, selfie=selfie, cockpit=cockpit, wx=wx, cfg=cfg, ring_want=ring_want, handle_events=handle_events,
-            handle_audio=handle_audio, time=lambda: t_game)
+            handle_audio=handle_audio, time=lambda: t_game, apply=apply_cfg)
     if res_.startswith("pigeon"):
         sim.pigeon = pigeon_begin(res_)
     while not rl.window_should_close():

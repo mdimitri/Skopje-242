@@ -1,6 +1,7 @@
 """player.js and performer.js over a real city: how the pigeon walks, hops, flies and lands. No drawing.
 Lengths are the model's centimetres; self.floor(x, z, y) gives the height underfoot and self.wall(x, z, y) whether that spot is solid."""
 import math
+import random
 
 from .bird import D2R, KEYS, MOVES, clamp, noise, ss, zero
 
@@ -9,6 +10,9 @@ G, STALL, CRUISE, MAXV = 981, 420, 1300, 3600
 THRUST = .36
 STEP = 16                                                       # a kerb the bird simply walks up
 CEILING = 45000
+# what a pigeon does when nobody tells it what to do: how often, and the gestures it picks from
+RESTLESS = {"look": 5, "peck": 3, "talk": 2.6, "shuffle": 2.2, "wander": 1.6, "ruffle-and-shake": .7, "preen-left-wing": .7, "scratch-head": .5,
+            "stretch-left-wing-and-leg": .35, "yawn": .2, "bow-and-coo": .3}
 TURNS = {"yaw", "pitch", "roll", "ryaw", "hyaw", "hpitch", "hroll"}
 sin, cos, tau, pi = math.sin, math.cos, math.tau, math.pi
 
@@ -22,7 +26,7 @@ def wrap(a):
 
 
 def sign(x):
-    return (x > 0)-(x < 0)
+    return 1 if x > 0 else -1 if x < 0 else 0
 
 
 def hump(x):
@@ -85,8 +89,9 @@ class Foot:
 
 
 class Player:
-    def __init__(self, meta, floor, wall, wet=lambda x, z, y: False, bounds=(1e9, 1e9)):
-        self.meta, self.floor, self.wall, self.wet, self.bounds = meta, floor, wall, wet, bounds
+    def __init__(self, meta, floor, wall, wet=lambda x, z, y: False, bounds=(1e9, 1e9), magnet=lambda x, z, y: None, rng=None):
+        self.meta, self.floor, self.wall, self.wet, self.bounds, self.magnet = meta, floor, wall, wet, bounds, magnet
+        self.rng = rng or random.Random()
         self.hx, self.hy = meta["head"][:2]
         self.ft = {T: meta["leg"][T]["ft"] for T in "LR"}
         self.heard = []                                          # (sound, loudness, pitch) made since the last look
@@ -95,7 +100,7 @@ class Player:
         self.place(0, 0, 0, 0)
 
     def place(self, x, y, z, heading):
-        self.x, self.y, self.z, self.heading = x, y, z, heading
+        self.x, self.y, self.z, self.heading = map(float, (x, y, z, heading))
         self.yaw = self.pitch = 0.
         self.mode, self.label = "ground", "Стои"
         self.v = self.gamma = self.bank = self.lift = self.phase = self.airT = self.vy = self.wing = self.t = self.sink = 0.
@@ -104,7 +109,8 @@ class Player:
         self.head = [x, 0, z]
         self.headFrom, self.thrust, self.thrustT = list(self.head), 1, .1
         self.view, self.bump, self.over = None, 0., []
-        self.ground_y = y
+        self.ground_y = self.y
+        self.still, self.next, self.talk, self.glances, self.glance, self.todo = 0., 1., 4., [], [0., 0., 0.], None
         self.plant()
         hx, _, hz = self.world(self.hx, 0)
         self.head = [hx, self.hy, hz]
@@ -128,6 +134,35 @@ class Player:
 
     def plant(self):
         self.feet = {T: Foot(*self.home(T), self.heading) for T in "LR"}
+
+    def carry(self, x0, z0, x1, z1, turn, up):
+        """What the bird stands on went from (x0, z0) to (x1, z1), turned and rose."""
+        c, s = cos(turn), sin(turn)
+
+        def at(x, z):
+            x, z = x-x0, z-z0
+            return x1+x*c-z*s, z1+x*s+z*c
+        self.x, self.z = at(self.x, self.z)
+        self.heading -= turn
+        for f in self.feet.values():
+            (f.x, f.z), (f.x0, f.z0) = at(f.x, f.z), at(f.x0, f.z0)
+            f.yaw -= turn
+            f.yaw0 -= turn
+        for h in (self.head, self.headFrom):
+            h[0], h[2] = at(h[0], h[2])
+        self.y += up
+        self.ground_y += up
+        if self.mode == "land":
+            self.ld["y"] += up
+
+    def settle(self, dt, rate):
+        """Onto the middle of a lamp post, a pole or somebody's head."""
+        m = self.magnet(self.x, self.z, self.y)
+        if m:
+            k = 1-math.exp(-rate*dt)
+            self.x += (m[0]-self.x)*k
+            self.z += (m[1]-self.z)*k
+        return m
 
     def to(self, k, target, rate, dt):
         c = self.s.get(k, target)
@@ -155,7 +190,7 @@ class Player:
                 gone += abs(dz)/(abs(dx)+abs(dz)+1e-9)*.8
             else:
                 break
-        self.ground_y = self.floor(self.x, self.z, self.y+(STEP if self.mode == "ground" else 25))
+        self.ground_y = float(self.floor(self.x, self.z, self.y+(STEP if self.mode == "ground" else 25)))
         return gone/n
 
     def sound(self, name, vol=1., pitch=1.):
@@ -189,15 +224,80 @@ class Player:
         c["hyaw"] += self.yaw
         c["hpitch"] += self.pitch
         c["st"] = -.75 if self.man else .25
+        self.fidget(dt, inp, c)
         self.gestures(dt, c)
-        if was == "ground" and self.v < 3:                       # breathing and blinks
+        if was == "ground" and self.v < 3:                       # breathing
             c["puff"] += .035*sin(tau*self.time*.75)
         k = math.floor(self.time/2.7)
         u = self.time-k*2.7-float(noise(k))*1.8
-        if 0 < u < .2:
+        if 0 < u < .2 and was == "ground":                       # no blinking in the air
             c["blL"] += hump(u/.2)
             c["blR"] += hump(u/.2)
         return self.smooth.apply(c, dt)
+
+    def fidget(self, dt, inp, c):
+        """Never quite still: quick glances, a peck, a shuffle, a mutter; in the air it keeps looking about and calls."""
+        rng, ground = self.rng, self.mode == "ground"
+        busy = any(v for k, v in inp.items() if k not in ("yaw", "pitch")) or abs(inp["yaw"])+abs(inp["pitch"]) > .4
+        self.still = 0. if busy or not ground else self.still+dt
+        if busy:
+            self.todo = None
+        self.next -= dt
+        self.talk -= dt
+        if self.talk < 0:
+            self.talk = rng.uniform(7, 16) if self.still > 1 else rng.uniform(9, 22)
+            self.sound(rng.choice(("murmur", "murmur", "grunt")), rng.uniform(.35, .6), rng.uniform(.92, 1.1))
+        if self.next < 0 and not self.over and not self.man:
+            idle = self.still > .9
+            what = rng.choices(list(RESTLESS), RESTLESS.values())[0] if idle else "look"
+            self.next = rng.uniform(.7, 2.4) if idle else rng.uniform(1.6, 4.5)
+            if what == "look":
+                wide, tall = (62, 26) if idle else (24, 9) if ground else (34, 14)
+                side = rng.choice((-1, 1))
+                for _ in range(rng.randint(1, 4 if idle else 2)):
+                    self.glances.append((rng.uniform(.3, 1.1), side*rng.uniform(.3, 1)*wide, rng.uniform(-1, .7)*tall, rng.uniform(-1, 1)*(16 if idle else 7)))
+                    side = -side if rng.random() < .7 else side
+                self.glances.append((.05, 0, 0, 0))
+            elif what == "talk":
+                self.sound(rng.choice(("coo", "murmur", "murmur", "grunt")), rng.uniform(.5, .8), rng.uniform(.93, 1.08))
+            elif what == "shuffle":
+                self.todo = ["turn", rng.uniform(.25, .5), rng.choice((-1, 1))*rng.uniform(40, 95)]
+            elif what == "wander":
+                self.todo = ["step", rng.uniform(.4, 1.1), 1]
+            else:
+                self.play(what)
+                if what == "peck":
+                    self.next = rng.uniform(.5, 1.1)             # rarely just one
+        if self.todo:                                            # small steps, but never over an edge; the view stays where it was
+            q = self.todo
+            q[1] -= dt
+            if q[0] == "turn":
+                self.heading += q[2]*D2R*dt
+                self.yaw = clamp(self.yaw-q[2]*dt, -NECK_YAW, NECK_YAW)
+            if q[1] <= 0:
+                self.todo = None
+        if self.glances:
+            q = self.glances[0]
+            aim = q[1:]
+            self.glances[0] = (q[0]-dt, *aim)
+            if q[0] <= dt:
+                self.glances.pop(0)
+        else:
+            aim = (0, 0, 0)
+        k = 1-math.exp(-(17 if ground else 9)*dt)                # birds look in jerks
+        self.glance = [a+(b-a)*k for a, b in zip(self.glance, aim)]
+        for key, a in zip(("hyaw", "hpitch", "hroll"), self.glance):
+            c[key] += a
+
+    def stroll(self):
+        """Walking by itself, as long as there is floor ahead."""
+        if not self.todo or self.todo[0] != "step":
+            return False
+        d = self.dir()
+        ok = all(abs(self.floor(self.x+d[0]*r, self.z+d[1]*r, self.y+STEP)-self.y) < 6 for r in (10, 22))
+        if not ok:
+            self.todo = None
+        return ok
 
     def gestures(self, dt, c):
         for o in self.over:
@@ -224,7 +324,7 @@ class Player:
 
     def ground(self, dt, inp, c):
         run = inp["fast"] and inp["fwd"]
-        want = self.v if self.crouchT >= 0 else (82 if run else 26) if inp["fwd"] else -13 if inp["back"] else 0
+        want = self.v if self.crouchT >= 0 else (82 if run else 26) if inp["fwd"] else -13 if inp["back"] else 17 if self.stroll() else 0
         self.v += clamp(want-self.v, -(90 if self.v > 40 else 160)*dt, 160*dt)
         turn = self.steer(dt, 5, 260) if inp["fwd"] and not inp["free"] else 0
         key = inp["left"]-inp["right"]
@@ -233,6 +333,8 @@ class Player:
         free = self.move(self.v*dt)
         if free < .3:
             self.v *= math.exp(-20*dt)
+        if self.landT < 1.2 and abs(self.v) < 20:
+            self.settle(dt, 6)
         drop = self.y-self.ground_y
         if drop > 30:                                            # over the edge: flutter down
             self.mode, self.vy, self.gamma, self.bank, self.wing, self.man, self.view = "jump", 0, 0, 0, 0, None, None
@@ -592,8 +694,10 @@ class Player:
         free = self.move(self.v*dt)
         if free < .3:
             q["v"] = self.v = self.v*.5
+        if self.settle(dt, 8):
+            q["v"] *= math.exp(-9*dt)
         if abs(self.ground_y-q["y"]) > 45:                       # an edge or a step on the way: glide on and look again
-            self.mode, self.airT, self.v = "air", 1, max(self.v, 260)
+            self.mode, self.airT, self.v = "air", 1, max(self.v, min(260, q["v"]))
             return self.air(dt, inp, c)
         q["y"] += (self.ground_y-q["y"])*(1-math.exp(-10*dt))
         self.bank *= math.exp(-5*dt)

@@ -2,6 +2,7 @@
 import json
 import math
 import random
+import traceback
 from functools import lru_cache
 from types import SimpleNamespace
 
@@ -11,8 +12,10 @@ import pyray as rl
 import font
 from sandboxes.runtime.manager import GOLD, INK, MILK, PAPER, RED, Canvas, text
 
+from .beak import Beak
 from .bird import ASSETS, D2R, SOUNDS, Bird, clamp, ss, turn
 from .player import Player
+from .solids import Solids
 from .vision import Vision
 
 HOODS = json.loads((ASSETS / "hoods.json").read_text("utf8"))     # neighbourhoods with Ultra roofs, tools/pigeon_hoods.py
@@ -21,8 +24,9 @@ GESTURES = {rl.KEY_ONE: "peck", rl.KEY_TWO: "coo", rl.KEY_THREE: "ruffle-and-sha
             rl.KEY_FIVE: "bow-and-coo", rl.KEY_SIX: "preen-left-wing", rl.KEY_SEVEN: "poop", rl.KEY_EIGHT: "scratch-head", rl.KEY_NINE: "yawn"}
 HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење и лет"), ("Space", "скок / држи 1 с за лет"), ("Shift", "трчање / нуркање"), ("S", "кочење и слетување"),
         ("F", "лебдење"), ("Q E X Z", "буре, салто, вител"), ("Alt", "слободен поглед"), ("1 – 9", "колвање, гугање, чистење…"), ("B", "друг вид очи"),
-        ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("Esc", "друго маало"))
+        ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("O", "подесувања"), ("Esc", "друго маало"))
 EYES, CHASE, TOP = range(3)
+REACH = 20.                                                       # how far the toes come forward in the bird's own view, cm
 
 
 # ------------------------------------------------------------------ choosing
@@ -234,13 +238,20 @@ class Roam:
         w = c.sim.walker
         self.body = {k: getattr(w, k) for k in ("x", "y", "az", "z", "h", "lx", "ly", "health", "vx", "vy")} if home else None
         self.vision, self.above = Vision(), 9.
-        self.city = City(c.world)
+        self.city, self.solids, self.ride, self.low = City(c.world), Solids(c.world), None, 1.
         self.bird, self.next, self.leave, self.view = None, None, False, EYES
-        self.back, self.help_t, self.time, self.fov = 95., 22., 0., 78.
+        self.back, self.help_t, self.time, self.fov, self.jump_fov, self.was = 95., 22., 0., 78., True, "ground"
         self.drops, self.splats, self.sounds, self.high = [], [], {}, False
         if not c.aud.muted:
             for f in sorted((ASSETS / "sounds").glob("*.wav")):
                 self.sounds.setdefault(f.stem.rstrip("0123456789"), []).append(rl.load_sound(str(f)))
+        wind = ASSETS / "sounds" / "wind.ogg"
+        self.wind, self.gust = None, 0.
+        if not c.aud.muted and wind.is_file():
+            self.wind = rl.load_music_stream(str(wind))
+            self.wind.looping = True
+            rl.set_music_volume(self.wind, 0.)
+            rl.play_music_stream(self.wind)
         self.help = HELP[:-1]+(("Esc", "назад во човек"),) if home else HELP
         self.start(hood, bird, name)
 
@@ -249,12 +260,19 @@ class Roam:
         if self.bird is None or self.index != bird:
             if self.bird:
                 self.bird.close()
+                self.beak.close()
             self.index, self.bird = bird, Bird(bird)
+            self.beak = Beak(self.bird.horn)
             self.bird.upload()
         k = self.k = self.bird.size/100
         city = self.city
-        self.p = Player(self.bird.meta, lambda x, z, y: city.floor(x*k, z*k, y*k)/k, lambda x, z, y: city.wall(x*k, z*k, y*k+.16),
-                        lambda x, z, y: city.w.wet(x*k, z*k, y*k), ((city.w.hx-12)/k, (city.w.hy-12)/k))
+        self.ride = None
+
+        def magnet(x, z, y):
+            m = self.solids.magnet(x*k, z*k, y*k)
+            return m and (m[0]/k, m[1]/k)
+        self.p = Player(self.bird.meta, lambda x, z, y: self.floor(x*k, z*k, y*k)[0]/k, lambda x, z, y: self.wall(x*k, z*k, y*k+.16),
+                        lambda x, z, y: city.w.wet(x*k, z*k, y*k), ((city.w.hx-12)/k, (city.w.hy-12)/k), magnet, self.rng)
         if self.home:
             x, z = self.home
             y, heading = city.floor(x, z, city.w.ground_y(x, z)+1.5), self.rng.uniform(-math.pi, math.pi)
@@ -264,6 +282,7 @@ class Roam:
             self.place = HOODS[hood]["name"]
             x, y, z, heading = city.perch(self.place, self.rng)
         self.p.place(x/k, y/k, z/k, heading)
+        self.solids.update(self.c.sim, x, z)
         self.bird.fresh = True
         self.cover, self.cover_t = None if self.home else rl.load_texture(str(ASSETS / "hoods" / f"{hood:02d}.jpg")), 0.
         self.drops.clear()
@@ -271,8 +290,22 @@ class Roam:
         rl.disable_cursor()
         self.skip_mouse = 2
 
+    def floor(self, x, z, top):
+        """(height, thing) underfoot: the city, or something that stands or drives on it."""
+        y = float(self.city.floor(x, z, top))
+        p = self.p
+        h, thing = self.solids.floor(x, z, top, p.mode != "ground" or p.landT < 1.2)
+        return (h, thing) if h > y else (y, None)
+
+    def wall(self, x, z, y):
+        return self.city.wall(x, z, y) or self.solids.wall(x, z, y)
+
     def close(self):
         self.bird.close()
+        self.beak.close()
+        if self.wind:
+            rl.stop_music_stream(self.wind)
+            rl.unload_music_stream(self.wind)
         for s in self.sounds.values():
             for q in s:
                 rl.unload_sound(q)
@@ -290,7 +323,10 @@ class Roam:
 
     def play(self, name, vol=1., pitch=1.):
         if name in self.sounds:
-            s = self.rng.choice(self.sounds[name])
+            takes = self.sounds[name]
+            i = self.rng.randrange(max(1, len(takes)-1))         # never the same take twice in a row
+            s = takes.pop(i)
+            takes.append(s)
             rl.set_sound_volume(s, clamp(vol*self.c.aud.master*self.c.aud.bus["sfx"]))
             rl.set_sound_pitch(s, pitch*self.rng.uniform(.97, 1.03))
             rl.play_sound(s)
@@ -348,14 +384,55 @@ class Roam:
             d[4] -= 9.81*dt
             for i in range(3):
                 d[i] += d[i+3]*dt
-            y = self.city.floor(d[0], d[2], d[1]-min(0, d[4]*dt)+.05)
+            y, thing = self.floor(d[0], d[2], d[1]-min(0, d[4]*dt)+.05)
             if d[1] <= y:
-                self.splats = self.splats[-40:]+[(d[0], y, d[2], .009+.002*min(8, -d[4]))]
+                if not thing:
+                    self.splats = self.splats[-40:]+[(d[0], y, d[2], .009+.002*min(8, -d[4]))]
                 self.play("splat", .8)
                 d[1] = -1e9
         self.drops = [d for d in self.drops if d[1] > -1e8]
-        self.bird.set_pose(pose)
+        self.low += ((p.mode != "air")-self.low)*(1-math.exp(-4*dt))
+        self.bird.set_pose(pose, REACH*self.low)
         self.pose = pose
+
+    def carry(self, dt):
+        """The city has moved: a bird on a roof, on a train or on somebody's head goes along, and a bird in the way is pushed aside."""
+        p, k, ride = self.p, self.k, self.ride
+        now = ride and self.solids.again(ride)
+        if now and p.mode != "air":
+            f = ss(0, .5, p.ld["t"]) if p.mode == "land" else 1.
+            a, b = ride.local(p.x*k, p.z*k)
+            x, z = now.world(a, b)
+            turn_ = math.remainder(now.h-ride.h, math.tau)*f
+            p.carry(p.x, p.z, p.x+(x/k-p.x)*f, p.z+(z/k-p.z)*f, turn_, (now.y-ride.y)/k*f if abs(now.y-ride.y) < 1 else 0.)
+        elif ride and p.mode == "air" and self.was != "air":     # off it with the speed it had
+            p.v = min(p.v+max(0., ride.v*math.cos(ride.h+p.heading))/k, 2600)
+        x, z, y = p.x*k, p.z*k, p.y*k
+        if p.mode in ("ground", "land"):
+            h, thing = self.floor(x, z, y+.2)
+            self.ride = thing if thing and (p.mode == "land" or y-h < .3) else None
+        elif p.mode == "air":
+            self.ride = None
+        elif self.ride:
+            self.ride = now
+        self.was = p.mode
+        car = None if self.ride else self.solids.hit(x, z, y+.08)
+        if car:
+            a, b = car.local(x, z)
+            m = car.map
+            lo, hi, l, r = (m[1], m[1]+m[0].shape[0]*m[3], m[2], m[2]+m[0].shape[1]*m[3]) if m else (-car.l, car.l, -car.w, car.w)
+            _, a, b = min((a-lo+1, lo-.15, b), (hi-a+1, hi+.15, b), (b-l, a, l-.15), (r-b, a, r+.15))     # rather aside than on ahead
+            u, v = car.world(a, b)
+            if not self.city.wall(u, v, y+.16):
+                p.heading = math.atan2(-(v-z), u-x)
+                p.x, p.z = u/k, v/k
+            self.play("clap", .8)
+            self.play("alarm", .8)
+            if p.mode != "air":
+                p.take_off()
+                p.lift = 260
+                p.smooth.want = True
+            p.v = max(180., p.v*.4)
 
     def camera(self, dt):
         p, k, rig = self.p, self.k, self.bird.rig
@@ -376,8 +453,8 @@ class Roam:
             eye = t
             for n in range(1, 13):                               # stop in front of a wall behind the bird
                 e = t+q[:, 2]*self.back*n/12+(0, n, 0)
-                e[1] = max(e[1], self.city.floor(e[0]*k, e[2]*k, e[1]*k+.6)/k+4)
-                if self.city.wall(e[0]*k, e[2]*k, e[1]*k):
+                e[1] = max(e[1], self.floor(e[0]*k, e[2]*k, e[1]*k+.6)[0]/k+4)
+                if self.wall(e[0]*k, e[2]*k, e[1]*k):
                     break
                 eye = e
             if eye is t:
@@ -388,15 +465,28 @@ class Roam:
             if p.mode == "ground":                               # half of the head bob reaches the eyes
                 x, y, _ = self.pose["H"]
                 head = (head+at((p.hx, y, 0)))/2
-            q = turn((0, 1, 0), yaw-math.pi/2) @ turn((1, 0, 0), (p.pitch+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
-            eye = head+q @ (0, .9, -1.7)
+            # the eyes rest a little below the horizon, less so in the air or when the bird looks up or straight down
+            low, g = self.low, p.glance
+            tilt = self.c.cfg.get("pigeon_tilt", -24.)*(.45+.55*low)*(1-ss(25, 75, abs(p.pitch)))
+            m = .4*low+.15
+            q = turn((0, 1, 0), yaw+g[0]*m*D2R-math.pi/2) @ turn((1, 0, 0), (p.pitch+tilt+g[1]*m+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
+            # on foot the eyes sit further back and higher than on the real head, and they never dip into the body
+            tall = low*ss(9, 17, self.pose["H"][1])
+            x, y, z = p.local(head[0], head[2])[0]+1.2-3.3*tall, head[1]-p.y-up+1.5+2.2*tall+6*ss(60, 150, abs(p.yaw)), p.local(head[0], head[2])[1]
+            body, r = rig.P[rig.id["body"]], rig.R[rig.id["body"]]
+            v = ((x, y, z)-body) @ r
+            d = math.sqrt(((v/(15., 13., 12.))**2).sum())
+            x, y, z = r @ (v/clamp(d, .05, 1))+body
+            eye = at((x, y, z))
             look, top = eye-q[:, 2]*100, q[:, 1]
             near, wide = .03, self.vision.fov(self.c.present)
+            self.eyes = eye*k, q
         if wide:
-            self.fov = wide                                      # the lens has to fit the shader exactly
+            self.fov, self.jump_fov = wide, True                                      # the lens has to fit the shader exactly
         else:
-            fov = 45 if self.view != EYES else 78+14*ss(900, 3000, p.v)
-            self.fov = fov if self.fov > 93 else self.fov+(fov-self.fov)*(1-math.exp(-6*dt))
+            fov = 45 if self.view != EYES else clamp((78+14*ss(900, 3000, p.v))*self.c.cfg.get("pigeon_fov", 1.), 30, 125)
+            self.fov = fov if self.jump_fov else self.fov+(fov-self.fov)*(1-math.exp(-6*dt))
+            self.jump_fov = False
         V = rl.Vector3
         cam = rl.Camera3D(V(*(eye*k)), V(*(look*k)), V(*top), self.fov, rl.CAMERA_PERSPECTIVE)
         return cam, near
@@ -416,6 +506,8 @@ class Roam:
             s = np.array(((1, sx, 0, -sx*floor), (0, 0, 0, floor), (0, sz, 1, -sz*floor), (0, 0, 0, 1)))
             shadow = rl.Matrix(*(s @ m).ravel().tolist()), 110*strength*(1-h/5)
         self.bird.draw(renderer.motion, rl.Matrix(*m.ravel().tolist()), shadow, self.view == EYES)
+        if self.view == EYES:
+            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov))
         for x, y, z, *_ in self.drops:
             rl.draw_sphere((x, y, z), .006, rl.RAYWHITE)
         for i, (x, y, z, r) in enumerate(self.splats):
@@ -432,13 +524,24 @@ class Roam:
                 self.leave = True
                 return
             return self.menu()
-        self.update(dt, c.keys() if c.keys else self.keys() if rl.is_window_focused() else self.idle())
+        if rl.is_key_pressed(rl.KEY_O):
+            return self.options()
+        try:
+            self.update(dt, c.keys() if c.keys else self.keys() if rl.is_window_focused() else self.idle())
+        except Exception:  # noqa: BLE001 - a bad step must not end the game: write it down and stand still
+            traceback.print_exc()
+            p.place(*(v if math.isfinite(v) else 0. for v in (p.x, p.y, p.z, p.heading)))
         x, y, z = p.x*k, p.y*k, p.z*k
         # the city lives on around an invisible, untouchable player
         w = sim.walker
         w.hidden, w.health, w.x, w.y, w.az, w.z, w.vz, w.land_v = True, 100., x, z, y, 0., 0., 0.
+        if y > c.world.ground_y(x, z)+.4:                        # up on a car roof nobody has to brake for it
+            w.az = y+3
         w.h = -p.heading
         sim.update(dt, {"throttle": 0., "steer": 0., "handbrake": False, "horn": False, "move": (0., 0.), "run": False, "attack": False, "jump": False}, 2)
+        self.solids.update(sim, x, z)
+        self.carry(dt)
+        x, y, z = p.x*k, p.y*k, p.z*k
         w.x, w.y, w.az, w.z, w.health, w.land_v = x, z, y, 0., 100., 0.
         sim.events[:] = [e for e in sim.events if not e[0].startswith(("walker", "hurt"))]
         c.handle_events()
@@ -447,17 +550,37 @@ class Roam:
         c.popups.update(dt)
         c.handle_audio(x, z)
         fast = clamp(p.v/2600) if p.mode != "ground" else 0
-        c.aud.loop("amb_wind_high", .08*clamp(y-c.world.ground_y(x, z), 0, 20)/20+.8*fast, .85+.5*fast)
+        c.aud.loop("amb_wind_high", .08*clamp(y-c.world.ground_y(x, z), 0, 20)/20+.3*fast, .85+.5*fast)
+        if self.wind:                                            # air past the ears: soft when gliding, fuller in a dive
+            air = 0. if p.mode == "ground" else .10+.42*fast**.8
+            self.gust += (air-self.gust)*(1-math.exp(-3*dt))
+            rl.set_music_volume(self.wind, clamp(self.gust*(1+.18*math.sin(self.time*.9)*math.sin(self.time*.37))*c.aud.master*c.aud.bus["sfx"]))
+            rl.set_music_pitch(self.wind, .85+.45*fast)
+            rl.update_music_stream(self.wind)
         self.render(sw, sh, dt, x, y, z)
 
     def idle(self):
         return dict.fromkeys(("fwd", "back", "left", "right", "up", "tap", "fast", "hover", "rollL", "rollR", "tumble", "spin", "free", "yaw", "pitch"), 0)
+
+    def options(self):
+        """The game's own settings; the tilt and the field of view of the bird's eyes are under debug."""
+        import menu
+        rl.enable_cursor()
+        if self.wind:
+            rl.set_music_volume(self.wind, 0.)
+        if menu.run(self.c.cfg, self.c.apply, aud=self.c.aud, settings_only=True) == "quit":
+            self.leave = self.quit = True
+        rl.disable_cursor()
+        rl.poll_input_events()                                   # the Esc that closed the settings must not end the flight as well
+        self.skip_mouse = 2
 
     def menu(self):
         import present
         present.off()
         rl.enable_cursor()
         self.c.aud.loop("amb_wind_high", 0.)
+        if self.wind:
+            rl.set_music_volume(self.wind, 0.)
         pick = choose(aud=self.c.aud, back="Главно мени")
         if pick:
             if self.cover:
@@ -475,6 +598,7 @@ class Roam:
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
         t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
+        self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.))
         cam, near = self.camera(dt)
         above = max(0., y-world.ground_y(x, z))
         r.heli_view = above > (12 if r.heli_view else 18)
@@ -502,7 +626,6 @@ class Roam:
         gl3d.weather_frame(cam.position, wx.wetness, wx.rain, dark, t, r.sun, haze, hour, wx.cloud, cfg.get("haze_k", 1.), cfg.get("haze_g", 1.),
                            cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
-        self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh)
         present.warp = self.vision.warp if self.view == EYES else None
         rl.begin_drawing()
         present.reflections.prepare(cam, key, r.farview, dark)

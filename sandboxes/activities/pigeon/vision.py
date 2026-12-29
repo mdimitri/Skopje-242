@@ -8,11 +8,11 @@ import pyray as rl
 
 # name on screen, lens (1 one wide picture, 2 one picture for each eye, 0 none), effect
 OPTIONS = (("Гулабови очи", 1, 0), ("Лево око, десно око", 2, 0), ("Ултравиолет", 1, 1), ("Адреналин", 0, 2), ("Поспан гулаб", 1, 3), ("Човечки поглед", 0, 0))
-TAN_H = 1.80                                                       # half width of the wide lens
+SIDE, EDGE, UP, DOWN = 57., 27., 36., 42.                          # degrees the wide picture reaches: sideways, up and down at its sides, up and down in the middle
 FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; out vec4 finalColor;
-uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state;
-// lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time
+uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state; uniform vec4 reach;
+// lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time; reach: angles to the side, to the edge at the sides, up and down in the middle
 vec3 at(vec2 uv){ return max(texture(texture0,clamp(uv,vec2(.001),vec2(.999))).rgb,vec3(0.)); }
 vec2 bend(float yaw,float pitch){ return .5+.5*vec2(tan(yaw)/lens.x,tan(pitch)/(cos(yaw)*lens.y)); }
 void main(){
@@ -20,11 +20,11 @@ void main(){
   if(lens.z>1.5){
     float q=abs(p.x)*2.-1.;                                     // -1 at the beak, 1 at the outer edge
     float r=q*q+p.y*p.y*.7;
-    uv=bend(sign(p.x)*radians(24.+33.*q*(.86+.14*r)),radians(26.)*p.y*(.88+.12*r));
+    uv=bend(sign(p.x)*reach.x*(.42+.58*q*(.86+.14*r)),reach.y*p.y*(.88+.12*r));
     dark=1.-smoothstep(.80,1.22,length(vec2(q*.86,p.y*.88)));
     dark*=smoothstep(.0,.035,abs(p.x));
   }else if(lens.z>.5){
-    uv=bend(radians(57.)*p.x,radians(27.)*p.y);
+    uv=bend(reach.x*p.x,mix(reach.y,p.y<0.?reach.w:reach.z,1.-p.x*p.x)*p.y);   // more room below, for the feet
     dark=1.-.45*smoothstep(.75,1.35,length(p*vec2(.95,.85)));
   }
   vec3 c=at(uv);
@@ -45,12 +45,6 @@ void main(){
     c=max(mix(vec3(l),c,1.65),vec3(0.));
     c+=vec3(.75,.10,1.0)*sky+vec3(.05,.35,.30)*leaf+vec3(.35,.0,.20)*warm;
   }
-  if(lens.z>.5){                                                 // the beak, out of focus at the bottom
-    float y=(p.y+1.)/.30, w=.085*(1.-y)*(1.+.3*y);
-    float beak=(1.-smoothstep(w*.55,w+.035,abs(p.x)))*(1.-smoothstep(.75,1.05,y));
-    vec3 horn=mix(vec3(.62,.58,.54),vec3(.10,.09,.09),smoothstep(.12,.45,y));
-    c=mix(c,horn*(l*.35+.12),beak*.92);
-  }
   // the third eyelid sweeps from the beak outwards
   float lid=1.-smoothstep(state.x*1.25-.18,state.x*1.25,abs(p.x));
   c=mix(c,vec3(l*.55)+c*.12,lid*step(.001,state.x)*.85);
@@ -61,6 +55,7 @@ void main(){
 
 class Vision:
     def __init__(self):
+        self.lens, self.reach = (1.8, 1.01), (.99, .47, .63, .73)
         self.option, self.shader, self.target, self.size = 0, None, None, None
         self.name_t, self.lid, self.next, self.speed, self.time, self.aspect = 4., 0., 3., 0., 0., 16/9
 
@@ -71,21 +66,34 @@ class Vision:
     def name(self):
         return OPTIONS[self.option][0]
 
-    def update(self, dt, speed, sw, sh):
+    def update(self, dt, speed, sw, sh, flying, wide):
+        """wide: the field of view slider, 1 = as designed."""
         self.time += dt
         self.name_t -= dt
         self.next -= dt
         if self.next < -.26:
             self.next = 2.6+3.7*((self.time*.618) % 1)
+        if flying:                                                  # eyes stay open in the air
+            self.next = max(self.next, .8)
         self.lid = math.sin(math.pi*clamp01(-self.next/.26)) if self.next < 0 else 0.
         self.speed, self.aspect = speed, sw/sh
+        side = math.radians(SIDE*min(wide, 1.25))
+        x = math.tan(side)*1.17                                     # a margin for the corners of the bent picture
+        y = x/self.aspect
+        self.lens = x, y
+        self.reach = side, min(math.radians(EDGE*wide), math.atan(y*math.cos(side))*.97), *(min(math.radians(a*wide), math.atan(y)*.94) for a in (UP, DOWN))
 
     def fov(self, present):
         """Vertical field of view for the wide lens, or None for the ordinary one."""
         if self.shader is None:
             self._load()
         ok = self.shader and present.depth and not present._ldr
-        return math.degrees(2*math.atan(TAN_H/self.aspect)) if ok and OPTIONS[self.option][1] else None
+        return math.degrees(2*math.atan(self.lens[1])) if ok and OPTIONS[self.option][1] else None
+
+    def bottom(self, fov, bent):
+        """How far down the finished picture reaches, in radians."""
+        kind = OPTIONS[self.option][1] if bent else 0
+        return self.reach[3] if kind == 1 else self.reach[1] if kind else math.radians(fov)/2
 
     def _load(self):
         sh = rl.load_shader_from_memory(rl.ffi.NULL, FS)
@@ -93,7 +101,7 @@ class Vision:
             print("[pigeon] eye shader off")
             self.shader = False
         else:
-            self.shader = sh, rl.get_shader_location(sh, "lens"), rl.get_shader_location(sh, "state")
+            self.shader = sh, rl.get_shader_location(sh, "lens"), rl.get_shader_location(sh, "state"), rl.get_shader_location(sh, "reach")
 
     def warp(self, present, source):
         """Called by Present between the finished world picture and the screen."""
@@ -109,11 +117,12 @@ class Vision:
             self.target, self.size = module._color_target(w, h, hdr=True), (w, h)
             rl.set_texture_filter(self.target.texture, rl.TEXTURE_FILTER_BILINEAR)
             rl.set_texture_wrap(self.target.texture, rl.TEXTURE_WRAP_CLAMP)
-        sh, lens, state = self.shader
+        sh, lens, state, reach = self.shader
         _, kind, effect = OPTIONS[self.option]
         rl.set_texture_filter(source.texture, rl.TEXTURE_FILTER_BILINEAR)
-        rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [TAN_H, TAN_H/self.aspect, kind, effect]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [*self.lens, kind, effect]), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, self.speed, self.time, 0.]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, reach, rl.ffi.new("float[4]", self.reach), rl.SHADER_UNIFORM_VEC4)
         present._pass(source, self.target, sh)
         return self.target
 

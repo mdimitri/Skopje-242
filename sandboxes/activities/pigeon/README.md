@@ -14,7 +14,7 @@ Open `index.html` in Chrome (it needs internet the first time, for three.js). No
 | `birds.js` | 27 Skopje classes, random sampling, names |
 | `props.js`, `elements.js` | 218 things around the bird, with the leg ring; food is eaten when pecked |
 | `neighbours.js` | Sparrow, crow, magpie, dove, rival, hawk and squab from the pigeon builder; chicks, mouse and cat with their own bodies and hair. `KINDS` and `CATS` hold the variations; each new animal takes the next one. 39,000 to 131,000 triangles each |
-| `sounds.js` | All sounds, synthesised in code. `emit(name, gain, pitch)` is the single exit, so the game can plug in its own audio |
+| `sounds.js` | All sounds, synthesised in code. `emit(name, gain, pitch)` is the single exit, so the game can plug in its own audio. The game itself uses the takes made by `tools/pigeon_sounds.py` |
 | `app.js` | Viewer, first-person camera, GLB export |
 | `GEMINI_TEXTURES.md` | Prompts for the texture sheets; save the results in `textures/` |
 
@@ -22,7 +22,7 @@ Units are cm, x is forward, y is up, z is the bird's right.
 
 ## In the game
 
-`game.py`, `player.py`, `bird.py`, `vision.py` and `invite.py` are the game's side: the „Гулаб“ minigame and the flock invitation. See `technicalContext/README.md`.
+`game.py`, `player.py`, `bird.py`, `solids.py`, `beak.py`, `vision.py` and `invite.py` are the game's side: the „Гулаб“ minigame and the flock invitation. See `technicalContext/README.md`.
 
 ## The browser side
 

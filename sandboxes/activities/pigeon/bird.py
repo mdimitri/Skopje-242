@@ -294,9 +294,9 @@ class Rig:
 
 
 SKIN = """
-uniform sampler2D skinData; uniform sampler2D bones; uniform vec3 morph; uniform vec3 oldMorph;
+uniform sampler2D skinData; uniform sampler2D bones; uniform vec3 morph; uniform vec3 oldMorph; uniform int inner;
 vec4 datum(int k){ int i=gl_VertexID*5+k; return texelFetch(skinData, ivec2(i%640, i/640), 0); }
-mat3x4 bone(float b, int row){ int x=int(b)*3; return mat3x4(texelFetch(bones,ivec2(x,row),0),texelFetch(bones,ivec2(x+1,row),0),texelFetch(bones,ivec2(x+2,row),0)); }
+mat3x4 bone(float b, int row){ int x=int(b)*3; row+=inner; return mat3x4(texelFetch(bones,ivec2(x,row),0),texelFetch(bones,ivec2(x+1,row),0),texelFetch(bones,ivec2(x+2,row),0)); }
 mat3x4 blend(vec4 id, vec4 w, int row){ return bone(id.x,row)*w.x+bone(id.y,row)*w.y+bone(id.z,row)*w.z+bone(id.w,row)*w.w; }
 """
 VS = """#version 330
@@ -353,7 +353,7 @@ def _shader(vs, fs):
         loc = rl.get_shader_location(sh, name)
         if loc >= 0:
             rl.set_shader_value(sh, loc, rl.ffi.new("int *", unit), rl.SHADER_UNIFORM_INT)
-    return sh, rl.get_shader_location(sh, "morph"), rl.get_shader_location(sh, "oldMorph")
+    return sh, rl.get_shader_location(sh, "morph"), rl.get_shader_location(sh, "oldMorph"), rl.get_shader_location(sh, "inner")
 
 
 def shaders():
@@ -398,12 +398,9 @@ class Bird:
         colour[:, :, 3] = picture("alpha")
         self.pixels = colour, np.dstack((picture("normal")[:, :, :2], o[:, :, 1:3]))
         n = len(d["pos"])
-        # what the bird sees of itself comes first in the list: flight feathers, shanks and toes, never the hollow body
-        names = [b["n"] for b in m["bones"]]
-        seen = np.array([n.startswith(("primary", "secondary", "greater", "primCovert", "alula", "tarsus", "foot", "toe")) for n in names])
-        tri = d["index"].reshape(-1, 3)
-        own = seen[d["bone"][np.arange(n), d["weight"].argmax(1)]][tri].all(1)
-        d["index"], self.own = np.concatenate((tri[own], tri[~own])).ravel(), int(own.sum())
+        tip = d["bone"][np.arange(n), d["weight"].argmax(1)] == self.rig.id["beakTip"]
+        x, y = (np.minimum(d["uv"][tip].astype(int)*2048//65535, 2047)).T
+        self.horn = colour[y, x, :3].mean(0)/255                 # its own beak colour, for beak.py
         self.vertices = (d["pos"]/500.).astype(np.float32), (d["uv"]/65535.).astype(np.float32), (d["nor"]/127.).astype(np.float32), d["index"].astype(np.uint16)
         rows = np.zeros((n, 5, 4), np.float32)
         rows[:, 0] = d["bone"]
@@ -414,7 +411,13 @@ class Bird:
         self.rows = np.zeros((size, 4), np.float32)
         self.rows[:n*5] = rows.reshape(-1, 4)
         self.rows = self.rows.reshape(-1, 640, 4)
-        self.bones = np.zeros((2, len(m["bones"])*3, 4), np.float32)
+        self.bones = np.zeros((4, len(m["bones"])*3, 4), np.float32)     # this frame and the last one, then both as the bird sees itself
+        names = [b["n"] for b in m["bones"]]
+        gone = np.array([n.startswith(("head", "neck2", "neck3", "neck4", "neck5")) for n in names])
+        for i, b in enumerate(m["bones"]):
+            gone[i] |= b["parent"] >= 0 and gone[b["parent"]]
+        self.gone, self.legs = gone, np.array([n.startswith(("tibia", "tarsus", "foot", "toe", "legRing", "string")) for n in names])
+        self.legs_side = np.array([-1. if n.endswith("L") else 1. for n in names])[self.legs]     # legRing and string sit on the right one
         self.morph = self.old_morph = (0., 0., 0.)
         self.mesh = None
 
@@ -429,7 +432,7 @@ class Bird:
         rl.upload_mesh(rl.ffi.addressof(m), False)
         m.vertices = m.texcoords = m.normals = rl.ffi.NULL
         self.model = rl.load_model_from_mesh(m)
-        self.mesh, self.all = self.model.meshes[0], m.triangleCount
+        self.mesh = self.model.meshes[0]
         rgba, f32 = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rl.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
         self.textures = [_texture(self.pixels[0], rgba, True), _texture(self.pixels[1], rgba, True), _texture(self.rows, f32), _texture(self.bones, f32)]
         self.pixels = self.rows = self.vertices = None
@@ -443,10 +446,29 @@ class Bird:
         mat.shader = shaders()[0][0]
         self.fresh = True
 
-    def set_pose(self, c):
+    def inside(self, reach):
+        """The bones for its own eyes: the head and neck shrink to a point under the skin, so the body stays a closed shape with nothing to
+        look into, and the legs reach forward by `reach` at the toes, out from under the breast."""
+        rig = self.rig
+        m = rig.M.copy()
+        m[self.gone, :, :3] = 0
+        m[self.gone, :, 3] = rig.P[rig.id["neck1"]]
+        if reach:
+            hip = max(3., float(rig.P[rig.id["tibiaL"]][1]))
+            legs = m[self.legs]
+            legs[:, 0] -= legs[:, 1]*(reach/hip)
+            legs[:, 0, 3] += reach
+            out = self.legs_side*reach*.2                        # and a little apart, or the beak would hide them
+            legs[:, 2] -= legs[:, 1]*(out/hip)[:, None]
+            legs[:, 2, 3] += out
+            m[self.legs] = legs
+        return m
+
+    def set_pose(self, c, reach=0.):
         new = self.rig.pose(c).reshape(-1, 4)
-        self.bones[1] = new if self.fresh else self.bones[0]
-        self.bones[0] = new
+        for i, m in ((0, new), (2, self.inside(reach).reshape(-1, 4))):
+            self.bones[i+1] = m if self.fresh else self.bones[i]
+            self.bones[i] = m
         morph = max(-.4, c["puff"]), c["crop"]+self.meta["crop"], self.meta["thin"]
         self.old_morph, self.morph = morph if self.fresh else self.morph, morph
         self.fresh = False
@@ -454,7 +476,7 @@ class Bird:
 
     def draw(self, motion, matrix, shadow=None, inside=False):
         """matrix: bird -> world; shadow: (matrix onto the floor, opacity); inside: seen through its own eyes."""
-        (lit, morph, old), (flat, flat_morph, _) = shaders()
+        (lit, morph, old, inner), (flat, flat_morph, _, _) = shaders()
         vec = rl.ffi.new("float[3]", self.morph)
         mat = self.material
         rl.rl_draw_render_batch_active()
@@ -468,9 +490,8 @@ class Bird:
             mat.shader, mat.maps[0].color = lit, rl.WHITE
         rl.set_shader_value(lit, morph, vec, rl.SHADER_UNIFORM_VEC3)
         rl.set_shader_value(lit, old, rl.ffi.new("float[3]", self.old_morph), rl.SHADER_UNIFORM_VEC3)
-        self.mesh.triangleCount = self.own if inside else self.all
+        rl.set_shader_value(lit, inner, rl.ffi.new("int *", 2 if inside else 0), rl.SHADER_UNIFORM_INT)
         motion.draw(self.mesh, mat, matrix, "pigeon", 0)
-        self.mesh.triangleCount = self.all
 
     def close(self):
         if self.mesh is not None:
