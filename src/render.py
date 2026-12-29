@@ -790,7 +790,7 @@ class Renderer:
             if old:
                 roots[id(p)] = (old[1], M)
             yield (old[0] if old else cached[0].meshes[0]), M
-        if sim.mode == "foot" and sim.walker and not getattr(sim.walker,"hidden",False):
+        if sim.mode == "foot" and sim.walker and not getattr(sim.walker,"hidden",False) and not getattr(sim,"fishing",None):
             p = sim.walker
             old = retained.get(("ped",id(p)))
             arch = characterart.hero_arch(100 + getattr(sim, "lik", 0))
@@ -1613,6 +1613,12 @@ class Renderer:
                 grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift)
                 if shift:
                     shift.draw(sim, overhead=H > 0, frustum=fr)
+            # A local work site remains visible even below the traffic LOD cutoff.
+            cooks = []
+            if not mirror and getattr(sim,"ajvar",None) and sim.ajvar.visible:
+                sim.ajvar.draw(w,cooks,self.ajvar_models)
+                if not lod:
+                    self._draw_ped_models(cooks)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
                     self._decals(rect)
@@ -1630,7 +1636,7 @@ class Renderer:
                 if getattr(w, "market_rows", None) and 7 <= sim.clock.hour < 19:
                     import marketart
                     marketart.draw(self)
-                self._actors(rect, sim, t)
+                self._actors(rect, sim, t, cooks)
                 self._shots(rect, sim)
                 if not mirror:
                     if self._kit:
@@ -2019,7 +2025,7 @@ class Renderer:
             e = self.fall_models[(sp, v, lvl)] = [gl3d.tree_model(*a) if len(a[0]) else None for a in treegen.tree_mesh(sp, lvl, v)]
         return e
 
-    def _actors(self, rect, sim, t):
+    def _actors(self, rect, sim, t, cooks=()):
         cam = self._cam
         w = self.w
         self._frames += 1
@@ -2283,10 +2289,8 @@ class Renderer:
                 sh.append((bx_, by_, b.h, d_[0] * 0.5, d_[1] * 0.5, 80,
                            actors._heli_floor(b, w) if b.kind in vehicles.FLY else gy, d_[4]))
         # peds
-        peds = []
+        peds = list(cooks)
         hero_shadow = None
-        if getattr(sim, "ajvar", None) and not is_mirror and not getattr(self, "indoor", None):
-            sim.ajvar.draw(w, peds, self.ajvar_models)
         if (missions := getattr(sim, "missions", None)) is not None and missions.enabled:
             from missions.view import contact_meshes
             peds.extend(contact_meshes(missions, rect, t))
@@ -2488,7 +2492,7 @@ class Renderer:
         wk = sim.walker
         mowing = getattr(sim, "mowing", None)
         hero_patient = patients.get(id(wk))
-        if (sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False)
+        if (sim.mode == "foot" and wk is not None and not getattr(wk, "hidden", False) and not getattr(sim,"fishing",None)
                 and not (mowing and mowing.active) and not (hero_patient and rescueart.flash(hero_patient))):
             hero_id = 100 + getattr(sim, "lik", 0)
             running = getattr(wk, "run_anim", False)

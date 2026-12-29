@@ -25,17 +25,38 @@ def offer(sim,rain):
     if sim.mode!="foot" or not sim.walker:
         return None
     p = sim.walker
+    shore = water_view(w,p)
+    if shore:
+        x,z = p.x,p.y
+        heading,bridge = shore
+        a,b = math.cos(heading),math.sin(heading)
+        wide = all(w.wet(x+27*a+i*b,z+27*b-i*a,-1e6) for i in (-27,0,27))
+        site = ("Мост" if bridge else "Залив" if wide else "Кеј")+f"  {round(x)}, {round(z)}"
+        return "fishing",(site,wide,sim.clock.hour,rain)
+    return None
+
+
+def water_view(w,p):
+    """Choose the stretch of open water closest to the player's gaze."""
     x,z = p.x,p.y
-    if p.z>.4 or w.surface(x,z) in (1,2,3) or w.wet(x,z,p.az or 0.):
+    floor = p.az if p.az is not None else w.ground_y(x,z)
+    surface = w.surface(x,z)
+    if p.z>.15 or surface==3 or w.wet(x,z,floor) or getattr(p,"roof",None):
         return None
-    for a,b in RAYS:
-        if w.wet(x+7*a,z+7*b,-1e6) and w.wet(x+10*a,z+10*b,-1e6):
-            if abs(w.ground_y(x+7*a,z+7*b)-(p.az or 0.))>6:
+    deck = w.deck_h(x,z) if getattr(w,"dgrid",None) else None
+    bridge = deck is not None and abs(deck-floor)<.55
+    if surface in (1,2) and not bridge:
+        return None
+    h = getattr(p,"h",0.)
+    for i in (0,-1,1,-2,2,-3,3,4):
+        angle = h+i*math.pi/4
+        a,b = math.cos(angle),math.sin(angle)
+        u,v = x+7*a,z+7*b
+        if w.wet(u,v,-1e6) and w.wet(x+10*a,z+10*b,-1e6):
+            if bridge and w.deck_h(u,v) is not None:
                 continue
-            # Open water on both sides of the cast distinguishes a bay from a narrow channel.
-            wide = all(w.wet(x+27*a+i*b,z+27*b-i*a,-1e6) for i in (-27,0,27))
-            site = ("Залив" if wide else "Кеј")+f"  {round(x)}, {round(z)}"
-            return "fishing",(site,wide,sim.clock.hour,rain)
+            if abs(w.ground_y(u,v)-floor)<(20 if bridge else 6):
+                return angle,bridge
     return None
 
 

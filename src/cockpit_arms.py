@@ -293,7 +293,7 @@ def _loft_skinned(rings, sides, cap_start=False, cap_end=False):
         tu = (ring[5] % 4 + 0.5) / 4.0
         tv = (ring[5] // 4 + 0.5) / 2.0
         for k in range(sides):
-            for p_pt, n_pt in ((c0, n0), (P[0, k + 1], N[0, k + 1]), (P[0, k], N[0, k])):
+            for p_pt, n_pt in ((c0, n0), (P[0, k], N[0, k]), (P[0, k + 1], N[0, k + 1])):
                 pos.append(p_pt); nrm.append(n_pt); uvs.append((tu, tv))
                 cols.append(ring[4]); ba.append(ring[6]); bb.append(ring[7]); wb.append(ring[8])
     if cap_end:
@@ -302,7 +302,7 @@ def _loft_skinned(rings, sides, cap_start=False, cap_end=False):
         tu = (ring[5] % 4 + 0.5) / 4.0
         tv = (ring[5] // 4 + 0.5) / 2.0
         for k in range(sides):
-            for p_pt, n_pt in ((ce, ne), (P[-1, k], N[-1, k]), (P[-1, k + 1], N[-1, k + 1])):
+            for p_pt, n_pt in ((ce, ne), (P[-1, k + 1], N[-1, k + 1]), (P[-1, k], N[-1, k])):
                 pos.append(p_pt); nrm.append(n_pt); uvs.append((tu, tv))
                 cols.append(ring[4]); ba.append(ring[6]); bb.append(ring[7]); wb.append(ring[8])
 
@@ -361,7 +361,7 @@ def _rest_bones(sc):
 
 
 def build_hero_arm_mesh(lik_idx):
-    """Build the rest-pose high-LOD skinned mesh for a hero player model (Option A: 16-side smooth arms + 5 fingers).
+    """Build the shared close-up mesh for driving and first-person activities.
 
     Returns a dict with rest-pose arrays, rest bone transforms, and hero style metadata.
     """
@@ -470,14 +470,25 @@ def build_hero_arm_mesh(lik_idx):
             chunks.append(_loft_skinned(d_rings, sides=12, cap_start=True, cap_end=True))
 
         # Sculpted palm
-        palm_rings = [
-            (wr,                                              I, r_wr * 1.02, r_wr * 0.78, hand_col, 7, b_fo, b_pa, 0.55),
-            (wr + np.array([0.0, palm_len * 0.30, -0.002 * sc], np.float32), I, palm_w * 0.94, palm_t * 1.12, hand_col, 7, b_pa, b_pa, 0.0),
-            (wr + np.array([0.0, palm_len * 0.68, 0.0], np.float32),         I, palm_w * 1.04, palm_t * 1.05, hand_col, 7, b_pa, b_pa, 0.0),
-            (wr + np.array([0.0, palm_len, 0.0], np.float32),                I, palm_w * 1.00, palm_t * 0.92, hand_col, 7, b_pa, b_pa, 0.0),
-            (wr + np.array([0.0, palm_len * 1.08, 0.0], np.float32),         I, palm_w * 0.65, palm_t * 0.45, hand_col, 7, b_pa, b_pa, 0.0),
-        ]
-        chunks.append(_loft_skinned(palm_rings, sides=20, cap_start=False, cap_end=True))
+        # Blend forearm rotation into the heel of the hand. The thumb pad and
+        # knuckles then widen independently of the wrist as the palm cups.
+        palm_rings = [(wr, I, r_wr*1.02, r_wr*.78, hand_col, 7, b_fo, b_pa, .55)]
+        for t, width, thickness, heel, shade in (
+                (.09,.80,1.08,-.06,.92), (.17,.86,1.12,-.08,.96),
+                (.29,.94,1.15,-.12,1.), (.43,1.01,1.17,-.16,.98),
+                (.56,1.04,1.10,-.13,.97), (.69,1.07,1.04,-.05,1.),
+                (.81,1.08,1.03,0.,.99), (.91,1.06,1.02,0.,1.02),
+                (.97,.97,.87,0.,.94), (1.025,.78,.62,0.,.88), (1.064,.49,.35,0.,.83)):
+            ctr = wr+np.array((0.,t*palm_len,heel*palm_t),np.float32)
+            palm_rings.append((ctr,I,palm_w*width,palm_t*thickness,hand_col*shade,
+                               7,b_fo if t<.29 else b_pa,b_pa,min(1.,.55+t*2.)))
+        chunks.append(_loft_skinned(palm_rings, sides=32, cap_end=True))
+        # Thenar pad spans the base of the thumb even when opposed to the index.
+        pad = []
+        for t,w in ((.09,.24),(.22,.74),(.38,1.),(.52,.92),(.66,.62),(.72,.18)):
+            center = wr+np.array((-side*palm_w*.58,palm_len*t,-palm_t*.56),np.float32)
+            pad.append((center,I,palm_w*.48*w,palm_t*.83*w,hand_col,7,b_pa,BONE_ID[pfx+"thumb0"],.18*w))
+        chunks.append(_loft_skinned(pad, sides=20, cap_start=True, cap_end=True))
 
         # 5 articulated fingers (4 x 3-segment + 1 x 2-segment thumb)
         finger_defs = (
@@ -499,20 +510,32 @@ def build_hero_arm_mesh(lik_idx):
             for j, sl in enumerate(slens):
                 bj = BONE_ID[f"{pfx}{fname}{j}"]
                 bn = BONE_ID[f"{pfx}{fname}{j + 1}"] if j + 1 < len(slens) else bj
-                t0 = 1.0 - 0.15 * j
-                t1 = 1.0 - 0.15 * (j + 1)
                 seg_l = sl * sc * (f_lmul if j == len(slens) - 1 else 1.0)
-                mid_p = p + np.array([0.0, seg_l * 0.5, 0.0], np.float32)
                 end_p = p + np.array([0.0, seg_l, 0.0], np.float32)
-                f_rings.append((mid_p, I, base_r * (t0 + t1) * 0.48, base_r * (t0 + t1) * 0.46, hand_col, 7, bj, bj, 0.0))
-                f_rings.append((end_p, I, base_r * t1, base_r * t1 * 0.92, hand_col, 7, bj, bn, 0.50 if bn != bj else 0.0))
+                # Fleshy pads alternate with narrow flexion folds. Blend through
+                # each joint on both sides so a tight grip retains its volume.
+                prev = BONE_ID[f"{pfx}{fname}{j-1}"] if j else b_pa
+                for t,r,shade in ((.13,1.05,1.01),(.32,.97,.98),(.58,.98,1.),
+                                  (.79,.96,.96),(.91,1.035,.91),(1.,1.08,1.)):
+                    radius = base_r*(1.-.13*(j+t))*r
+                    if bj==bn:
+                        radius *= 1.-.16*max(0.,(t-.68)/.32)
+                    pt = p+(end_p-p)*t
+                    pt[2] -= .08*base_r*math.sin(math.pi*t)
+                    if t<.32:
+                        a,b,weight = prev,bj,.84
+                    elif t>.75 and bj!=bn:
+                        a,b,weight = bj,bn,(.06 if t<.9 else .26 if t<1. else .50)
+                    else:
+                        a,b,weight = bj,bj,0.
+                    f_rings.append((pt,I,radius,radius*.92,hand_col*shade,7,a,b,weight))
                 p = end_p
                 last_b = bj
                 last_seg = seg_l
             tip_r = base_r * (1.0 - 0.15 * len(slens))
-            for f_step, r_mul in ((0.45, 0.72), (0.85, 0.30)):
+            for f_step, r_mul in ((.23,.95),(.48,.81),(.69,.61),(.84,.33),(.9,.13)):
                 f_rings.append((p + np.array([0.0, tip_r * f_step, 0.0], np.float32), I, tip_r * r_mul, tip_r * r_mul * 0.82, hand_col, 7, last_b, last_b, 0.0))
-            chunks.append(_loft_skinned(f_rings, sides=14, cap_start=True, cap_end=True))
+            chunks.append(_loft_skinned(f_rings, sides=22, cap_start=True, cap_end=True))
 
             # Sculpted dorsal fingernail plate (longer + painted for female heroes, subtle natural for bare males)
             if nail_col is not None:
@@ -520,14 +543,12 @@ def build_hero_arm_mesh(lik_idx):
                 n_t = tip_r * 0.24
                 n_start = p - np.array([0.0, last_seg * 0.46, 0.0], np.float32)
                 n_tip = p + np.array([0.0, tip_r * nail_len_k, 0.0], np.float32)
-                z_off = tip_r * 0.78
-                n_rings = [
-                    (n_start + np.array([0.0, 0.0, z_off * 0.95], np.float32), I, n_w * 0.72, n_t * 0.75, nail_col, 0, last_b, last_b, 0.0),
-                    (n_start * 0.45 + n_tip * 0.55 + np.array([0.0, 0.0, z_off * 1.05], np.float32), I, n_w * 1.00, n_t, nail_col, 0, last_b, last_b, 0.0),
-                    (n_start * 0.12 + n_tip * 0.88 + np.array([0.0, 0.0, z_off * 0.92], np.float32), I, n_w * (0.76 if style["female"] else 0.82), n_t * 0.78, nail_col, 0, last_b, last_b, 0.0),
-                    (n_tip + np.array([0.0, 0.0, z_off * 0.74], np.float32), I, n_w * 0.32, n_t * 0.42, nail_col, 0, last_b, last_b, 0.0),
-                ]
-                nail_chunks.append(_loft_skinned(n_rings, sides=10, cap_start=True, cap_end=True))
+                n_rings = []
+                for t,w,z in ((0.,.45,.95),(.10,.86,1.02),(.31,1.,1.05),(.58,1.,1.02),
+                              (.81,.94,.96),(.94,.77,.86),(1.,.39,.76)):
+                    pt = n_start*(1.-t)+n_tip*t+np.array((0.,0.,tip_r*z),np.float32)
+                    n_rings.append((pt,I,n_w*w,n_t*(.35+.53*w),nail_col,0,last_b,last_b,0.))
+                nail_chunks.append(_loft_skinned(n_rings, sides=18, cap_start=True, cap_end=True))
 
     # Cigarette mesh on bone "cig" (local +Y along cigarette, anchor at 0)
     b_cig = BONE_ID["cig"]
@@ -888,10 +909,22 @@ def _pose_arm_bones(posed, side, pfx, sc, shoulder, wrist, hand_frame, window_k=
             30.0 * on_wheel + 22.0 * window_k + th_d,
         )
 
-    # Thumb
-    th_base = wrist + hx * (0.90 * inner * palm_w) + hy * (0.36 * palm_len) - hz * (0.008 * sc)
-    th_dir = _unit(hy * 0.72 + hx * (0.58 * inner) - hz * 0.34)
-    th_f = _basis_from_dir(th_dir, _unit(hz + hx * (0.3 * inner)))
+    # Minigames use the same joints without inheriting the driver's cigarette pinch.
+    if "object_curl" in fx:
+        pressure = min(1.,max(0.,fx["object_curl"]))
+        for i,k in enumerate(("index","middle","ring","pinky")):
+            flex = min(1.,pressure*(1.+.045*i))
+            curls[k] = _lerp3((8.+i*3,11.+i*3,6.+i*2),fx["grip_angles"],flex)
+            splays[k] = (6.,2.,-2.,-7.)[i]*side*(1.-.86*pressure)
+        if fx.get("point"):
+            curls["index"] = (4.+pressure*8,6.+pressure*12,4.+pressure*5)
+        th_curls = (12.+33.*pressure,9.+35.*pressure)
+    else:
+        pressure = min(1.,max(0.,.48+.38*grip_tight-.37*reach_open))
+    # Oppose the thumb across the palm as the other fingers take the load.
+    th_base = wrist + hx * ((.90-.085*pressure) * inner * palm_w) + hy * (.36*palm_len) - hz * (.008*sc)
+    th_dir = _unit(hy*.72+hx*((.58-.43*pressure)*inner)-hz*(.31+.17*pressure))
+    th_f = _basis_from_dir(th_dir, _unit(hz+hx*((.3+.64*pressure)*inner)))
     th_f0 = th_f @ _rot_x(th_curls[0])
     th_p1 = th_base + th_f0[:, 1] * (0.032 * sc)
     th_f1 = th_f0 @ _rot_x(th_curls[1])
@@ -1426,6 +1459,7 @@ void main(){
         rl.begin_texture_mode(self.rt)
         try:
             rl.clear_background(rl.Color(0, 0, 0, 0))
+            clip = rl.rl_get_cull_distance_near(), rl.rl_get_cull_distance_far()
             rl.rl_set_clip_planes(0.05, 10.0)
             rl.begin_mode_3d(self._cam)
             rl.rl_disable_backface_culling()
@@ -1435,6 +1469,7 @@ void main(){
             rl.end_mode_3d()
         finally:
             rl.end_texture_mode()
+            rl.rl_set_clip_planes(*clip)
 
     def draw_overlay(self, plate, now, dark):
         """Composite the rendered 3D arms + glowing ember + rising cigarette smoke in plate space (inside mode_2d)."""

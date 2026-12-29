@@ -11,7 +11,9 @@ import gl3d
 from .workbench import Activity, V, UP, DARK, BLUE, STEEL, GOLD, MILK, ICE, RED, LIME, INK
 from .workbench import box, text, near, hint, line, dot, ring, cylinder, cube, ball
 
-BAIT = ("Леб","Црв","Пченка")
+from . import baits
+
+BAIT = baits.NAMES
 FISH = ("Клен","Мрена","Крап","Карас")
 WATER = ("Вардар • кеј","Езеро • залив","Вардар • по дожд")
 SCALES = ((134,167,134),(162,157,120),(186,137,64),(159,175,170))
@@ -35,7 +37,7 @@ REEL = (917,548)
 class Line:
     def __init__(self,rng,bait,still,hour,rain,distance):
         evening = hour<9 or hour>=17
-        weights = ((9,2,2,5),(3,10,3,2),(2,2,10,6))[bait]
+        weights = baits.PROFILES[bait][0]
         bonus = (4*evening+3*(not still),6*rain+3*(not still),5*still+4*evening,6*still)
         self.species = rng.choices(range(4),weights=[a+b for a,b in zip(weights,bonus)])[0]
         self.mass = round(rng.uniform(.28,(1.9,2.7,5.5,1.4)[self.species])*(.72+distance/95),2)
@@ -74,13 +76,21 @@ class Scene(Activity):
 
     def __init__(self,sim,data,site,seed):
         super().__init__(sim,data,site,seed)
-        self.fisher = self.model(gl3d.ped_visual(0,1,12,0,1)[0],True)
+        from .fishing_bank import Seat,Bystanders
+        self.seat = Seat(sim) if sim else None
+        self.crowd = Bystanders() if sim else None
+        if not sim:
+            self.fisher = self.model(gl3d.ped_visual(0,1,12,0,1)[0],True)
         self.bait = self.place = self.casts = 0
+        self.mascot = baits.Mascot(seed)
         self.glaze = rl.load_shader_from_memory(rl.ffi.NULL,Path(__file__).with_name("scales.fs").read_text())
         self.landed = self.skin = None
         self.weather()
         self.reset()
-        self.say("Ај седни, има место и за твоите приказни.")
+        self.say("Преку оградата, мајсторе!" if self.seat and self.seat.bridge else "Ај седни, има место и за твоите приказни.")
+
+    def scenery_enabled(self):
+        return self.seat is None
 
     def close(self):
         super().close()
@@ -102,6 +112,8 @@ class Scene(Activity):
         self.x,self.y = 635,348
         self.fish = None
         self.change("aim")
+        self.idle_at = self.time+10
+        self.mascot.speak(self,baits.PICK)
 
     def change(self,state):
         self.state = state
@@ -109,15 +121,19 @@ class Scene(Activity):
         self.delay = .18
 
     def float_xy(self):
+        if self.seat and self.state in ("flight","wait","fight"):
+            return self.seat.float_xy(self)
         return self.x+self.side,self.y+self.dip+2*math.sin(5*self.time)
 
     def loss(self,msg):
         self.reason = msg
+        self.mascot.speak(self,baits.ESCAPE)
         self.play("drops")
         self.change("lost")
         self.say({"Пукна конецот":"Пееше, па пукна. Десен клик кога ќе затегне.",
                   "Лабав конец":"Ти си на кеј, рибата веќе во Велес. Врти порано.",
                   "Прерано":"Тоа беше струјата. Почекај да тргне настрана.",
+                  "Однесена мамка":"Пократок замав или поцврста мамка. Пробај со пченка.",
                   "Доцна":"Ти ја зеде мамката. Крени на првото влечење."}[msg])
 
     def log(self,released):
@@ -140,11 +156,16 @@ class Scene(Activity):
     def tick(self,ui,dt):
         self.t += dt
         s = self.state
-        click = ui.click and self.delay<=0
+        if self.crowd:
+            self.crowd.update(self)
+        click = ui.click and self.delay<=0 and not (self.seat and self.seat.looking)
         right = rl.is_mouse_button_down(1)
         self.wind = 0.
         if s=="aim":
-            if 218<ui.x<1050 and 244<ui.y<506:
+            if self.time>=self.idle_at and self.speech<=0:
+                self.mascot.speak(self,baits.IDLE)
+                self.idle_at = self.time+42
+            if 218<ui.x<1050 and 244<ui.y<480:
                 self.x = ui.x
                 if click:
                     self.change("load")
@@ -154,23 +175,43 @@ class Scene(Activity):
             if not ui.down:
                 self.distance = 6+31*self.load
                 self.y = 485-self.load*197
+                if self.seat:
+                    cast = self.seat.target(ui,self.load)
+                    if not cast[3]:
+                        self.say("Таму нема отворена вода. Пробај пократко или сврти се.")
+                        self.change("aim")
+                        return
+                    self.seat.cast = cast
+                    self.distance = cast[2]
                 self.play("cast")
                 self.change("flight")
         elif s=="flight" and self.t>=.78:
             self.casts += 1
-            self.spray(self.x,self.y,26,ICE)
+            self.spray(*self.float_xy(),26,ICE)
             self.play("plop")
             self.change("wait")
+            self.mascot.speak(self,baits.DUNK)
             self.wait = self.rng.uniform(6,12)+(2.4 if self.load<.28 else 0)
+            if self.seat:
+                # The chair steadies short casts, but standing carries further.
+                self.wait += (1.3 if self.seat.standing else -.7)+max(0,self.crowd.quiet_until-self.time)
+                if self.seat.bridge:
+                    self.wait += .6
+            self.wait,self.life,self.window = baits.timing(self.bait,self.wait,self.distance,self.still,self.rain)
             self.sign = self.rng.choice((-1,1))
             self.fish = Line(self.rng,self.bait,self.still,self.hour,self.rain,self.distance)
-            if self.casts%2 and self.speech<=0:
+            if not self.sim and self.casts%2 and self.speech<=0:
                 self.say(self.rng.choice(TIPS),3.)
         elif s=="wait":
             d = self.t-self.wait
+            if self.life<self.wait and self.t>=self.life:
+                self.loss("Однесена мамка")
+                return
+            if d>=0 and self.mascot.event!=baits.NIBBLE:
+                self.mascot.speak(self,baits.NIBBLE)
             self.dip = 14*math.exp(-((self.t-2.7)*5)**2)+10*math.exp(-((self.t-4.8)*4)**2)+max(0,min(25,36*d))
             self.side = self.t*(1.3 if self.still else 4)+self.sign*max(0,d)*48
-            if d>1.65:
+            if d>self.window:
                 self.loss("Доцна")
             elif click:
                 if d<.14:
@@ -210,6 +251,7 @@ class Scene(Activity):
             self.x,self.y,self.dip = 589+88*math.sin(2*self.t),451,6*math.cos(3*self.t)
             if click and near(ui,self.x,self.y,84):
                 self.change("caught")
+                self.mascot.speak(self,baits.WIN)
                 self.play("drops")
                 self.say(self.rng.choice(LAND))
         f = self.fish
@@ -348,34 +390,56 @@ class Scene(Activity):
     def paint(self,ui):
         s,f = self.state,self.fish
         with self.world():
-            self.bank()
+            if not self.seat:
+                self.bank()
+            self.mascot.draw(self)
             if s in ("caught","album"):
                 self.catch()
             else:
                 self.rod()
         self.status = f"{self.place_name}   •   {int(self.hour):02}:{int(self.hour*60)%60:02}     /     {BAIT[self.bait]}    •    Фрлања   {self.casts}"
         x,y = self.float_xy()
+        if self.crowd:
+            self.crowd.draw(self.time)
+        if not self.crowd or self.time>=self.crowd.until:
+            self.mascot.bubble(self)
         if s=="aim":
             top = self.data.get("fishing_best")
             if top:
                 hint(1091,193,f"Рекорд   {top['fish']}   {top['kg']:.2f} kg",MILK,290)
-            for i,b in enumerate(BAIT):
-                if ui.button(260+i*154,574,142,46,b,RED if i==self.bait else BLUE):
-                    self.bait = i
+            baits.tray(self,ui,FISH)
             if not self.sim and ui.button(945,132,293,46,"Друго место   >"):
                 self.place = (self.place+1)%3
                 self.weather()
-            ring(x,348,24,3,MILK)
-            ring(x,348,34+5*math.sin(4*self.time),2,ICE)
-            hint(x,392,"Држи за замав")
-            self.tip = "Избери мамка • Држи лев клик над водата за замав, нишани и пушти за да фрлиш."
+            if self.seat:
+                u,v,_,ok = self.seat.target(ui,.5)
+                a,b = self.seat.project(ui,u,v)
+                ring(a,b,18,3,LIME if ok else GOLD)
+                hint(a,b+32,"Држи за замав" if ok else "Смени далечина")
+                posture = "На ограда" if self.seat.bridge else ("C   Седни за помирен замав" if self.seat.standing else "C   Стани за подолг замав")
+                hint(1085,435,posture,ICE,327)
+                self.tip = "A / D   Сврти се    •    Среден клик и влечи за поглед    •    Држи лев клик над водата и пушти."
+            else:
+                ring(x,348,24,3,MILK)
+                ring(x,348,34+5*math.sin(4*self.time),2,ICE)
+                hint(x,392,"Држи за замав")
+                self.tip = "Избери мамка • Држи лев клик над водата за замав, нишани и пушти за да фрлиш."
         elif s in ("load","flight"):
-            ring(self.x,self.y,35,6,DARK)
-            ring(self.x,self.y,35,6,GOLD,self.load)
-            hint(self.x,self.y+50,f"{6+31*self.load:.0f} m")
+            if self.seat:
+                u,v,d,ok = self.seat.target(ui,self.load) if s=="load" else self.seat.cast
+                a,b = self.seat.project(ui,u,v)
+                ring(a,b,25,5,DARK)
+                ring(a,b,25,5,LIME if ok else GOLD,self.load)
+                hint(a,b+34,f"{d:.0f} m" if ok else "Пречка",w=115)
+            else:
+                ring(self.x,self.y,35,6,DARK)
+                ring(self.x,self.y,35,6,GOLD,self.load)
+                hint(self.x,self.y+50,f"{6+31*self.load:.0f} m")
             self.tip = "Пушти кога трската ќе почне да се исправа • Со пократок замав фрлаш поблизу."
         elif s=="wait":
             ring(x,y+5,23+(self.t*36)%45,2,(222,251,242,135))
+            if self.guide and self.life-self.t<4 and self.t<self.wait:
+                hint(x,y+42,"Мамката се распаѓа!",GOLD)
             if self.guide and self.t>=self.wait+.14:
                 hint(x,y-105,"Крени!   Лев клик")
             self.tip = "Струјата ја потопува пловката • Кога ќе повлече настрана, лев клик за да закачиш. Десен клик за ново фрлање."

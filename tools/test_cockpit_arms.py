@@ -22,7 +22,8 @@ def test_all_hero_meshes():
     styles = {}
     for lik in range(n_heroes):
         rig = cockpit_arms.build_hero_arm_mesh(lik)
-        assert len(rig["pos"]) > 2000, f"Hero {lik} mesh too small: {len(rig['pos'])}"
+        old_triangles = {0:3780, 2:4760, 10:4760, 16:4580}
+        assert len(rig["pos"]) // 3 >= 3 * old_triangles.get(lik, 3780), f"Hero {lik} mesh too small"
         assert len(rig["pos"]) % 3 == 0
         assert np.all(np.isfinite(rig["pos"]))
         assert np.all(np.isfinite(rig["nrm"]))

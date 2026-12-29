@@ -276,6 +276,14 @@ QC via `tools/test_ajvar.py --render` covers early and successful basin drops, i
 - [Design standard](minigame-standard.md) and [illustrated edition](minigame-standard.docx) record the review decisions, worked example, acceptance tests, next-activity sheet and dialogue.
 - Recheck via tools/test_ajvar.py --render and tools/test_sessions.py. Inspect the first and last batches and shed clearance in city play. Roll back the site generator, coordinate map, rig frames and actor drawing together. Saved jars still load. Gifts for relocated sites remain attached to their old coordinates.
 
+### R20 • Live river and shared hands
+
+Track the eight development phases, checks and open work in [the fishing log](fishing-progress.md). Compare twelve bait profiles in the menu and in a solo session. The live view uses the player's bank or bridge. Check a seated cast, a standing cast and a reply to a passing neighbour. Inspect the shared finger rig on the wheel, on the rod and in Ajvar. Full-body animation has a separate rig.
+
+### A01 • Courtyard visibility and props
+
+At 17:00 check a pepper pin from the pavement, approach within five metres and press U. The loaded map failed the route check at 16 of 45 original plots. Reorient one and move 15 locally. Keep all original jar and gift IDs. Draw the cook group even below the traffic detail threshold. The 45 placement and actor checks pass on the baked layouts. Isolated meshes measured 12,016 triangles for the stove, 12,672 for the flowered pot, 10,932 for the open crate and 10,484 for the assembled shed. The street render at the player's particular marker remains unverified. Use `tools/ajvar_sites.py --repair` after map changes.
+
 ### V06 and R20 • 2026-12-28 • Tyre work and float fishing
 
 - User priority brings normal fishing forward. Magnet fishing remains a separate brief. See [the two briefs](../sandboxes/designs/006_020.md). Start from Мини игрици or use `run.bat sandbox vulcanizer` and `run.bat sandbox fishing`.

@@ -661,3 +661,21 @@ The requested baseline applies to new activities and revisions of older ones. A 
 **Ajvar and Автоперална.** Check the edge of a pot against a changing highlight. Inspect the glass and cloth near the label. Compare a dirty panel, water beads, foam, a polished strip and gutter reflections under the same lamp. Carry these checks into a street food stall by comparing hot oil on steel with absorbed oil on paper.
 
 **Evidence.** The workshop and river tests exercise mechanics and scene rendering. The first captures led to revised lighting, settings and fish geometry. Full photorealism, performance across GPUs, exact location matching and independent human playtests remain visual review items. The gig, towing and street food examples are proposals.
+
+## 18   Риболов and the character of a place
+
+**Start at the player's feet.** Someone who chose a stretch of the quay has already chosen a view. Keep the bridge, the opposite bank, passing neighbours and the time of day. Anchor the cast in the river while the camera turns. Leave the practice picker available for repeatable tests.
+
+**Give each choice a cost.** Sitting shortens the wait but limits reach. A long cast into a rain-swollen current can wash off bread before the first bite. Show both the advantage and the risk before committing. After a loss, say what went wrong and offer an immediate change of bait or distance.
+
+**Give every game a little Skopje charm.** Keep the city believable. Let a familiar object or a neighbour have a sense of humour. The bait blinks, fidgets and gives the angler a hard time. A remark about cold water belongs at splashdown. A worm left hanging too long has a different complaint. One good line and a pause leave room for the player to notice a bite.
+
+**Let the player answer.** A passing adult has to be close enough to talk. Brag about the last fish and the noise costs time on a quiet cast. The next passer-by can call the story into question. Staying silent preserves the chance of a bite. Avoid covering the float with conversation.
+
+### Reuse and tests
+
+**An example for a different genre.** At a tyre shop, a neighbour might recognise a returned wheel. A rushed repair could earn a raised eyebrow when the wheel wobbles. Let the player take another spin on the balancer and hear the difference. This is a proposed test for the workshop.
+
+**Check the whole approach.** Walk to a live marker before pressing the start key. Check that the gear and the people are visible from normal play, that the prompt agrees with opening hours and that a wall cannot trigger the job. Inspect the same scene from street height and overhead. Test the hands in motion at the wheel, on the rod and around a jar. Extra mesh detail alone cannot establish believable contact.
+
+**Regression checks.** Exercise all twelve bait buttons, six events per bait and five lines per event. Compare quiet water with a long cast in rain. Repeat a passing remark with and without a reply, then remove the pedestrian. Check that the joke does not repeat on every frame. Human review still needs to judge timing, voice and contact at difficult angles.

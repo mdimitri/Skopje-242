@@ -1,7 +1,7 @@
 """One fixed-season city. Select courtyards beside walkways and animate only nearby stoves."""
 import math
 import random
-from .locations import LOCATIONS
+from .locations import LOCATIONS, REPAIRS
 from . import street
 
 import pyray as rl
@@ -58,15 +58,21 @@ INVITES = (
 
 
 def sites(w):
+    result = {}
     if not w.walk_spawn:
-        return ()
-    return tuple((x,z) for x,z in LOCATIONS if abs(x)<w.hx and abs(z)<w.hy
-                 and not w.surface(x,z) and not w.wet(x,z,w.ground_y(x,z)))
+        return result
+    for (x,z),heading in LOCATIONS.items():
+        key = f"{round(x)},{round(z)}"
+        x,z,heading = REPAIRS.get(key,(x,z,heading))
+        if abs(x)<w.hx and abs(z)<w.hy and not w.surface(x,z) and not w.wet(x,z,w.ground_y(x,z)):
+            result[x,z] = heading,key
+    return result
 
 
-def route(w,x,z,clear):
+def route(w,x,z,clear,preferred=0):
     """Validate the entire work area and both walks before publishing a marker."""
-    for j in range(8):
+    for offset in range(8):
+        j = (preferred+offset)%8
         angle = j*math.pi/4
         if not clear(angle):
             continue
@@ -117,11 +123,7 @@ def kitchen(w,x,z,clock,cast,angle,peds,models):
         return V(a,y+h,b)
 
     def pepper(u,h,v,done):
-        rl.draw_cylinder_ex(point(u,h,v),point(u+.045,h,v+.21),.067,.023,9,
-                            (171,38,12,255) if done else rl.RED)
-        rl.draw_cylinder_ex(point(u,h,v),point(u,h,v-.063),.018,.012,6,rl.GREEN)
-        if done:
-            rl.draw_sphere_ex(point(u+.013,h+.043,v+.045),.024,4,6,(58,26,17,255))
+        street.draw(models,"roast" if done else "pepper",point(u,h,v),angle)
 
     # Entrance, two separate work stations and the closing walk home.
     for side,who in ((-1,baba),(1,aunt)):
@@ -170,6 +172,10 @@ def kitchen(w,x,z,clock,cast,angle,peds,models):
     tx,tz = place(0,1.)
     top = w.ground_y(tx,tz)+.26
     street.draw(models,"crate",(tx,top,tz),angle)
+    if t<17:
+        for i in range(8):
+            if t<9+i*.74:
+                street.draw(models,"pepper",point((i%4-1.5)*.11,.07+.105*(i//4),.89),angle)
     if 78<t<94:
         for i in range(min(3,int((t-78)/4))):
             a,b = place((i-1)*.135,1.)
@@ -204,7 +210,9 @@ def cellar(w,x,z,angle,t,models):
 
 class Courtyards:
     def __init__(self, locations):
-        self.locations = locations
+        self.layout = locations if isinstance(locations,dict) else {
+            (x,z):(LOCATIONS.get((x,z),0),f"{round(x)},{round(z)}") for x,z in locations}
+        self.locations = tuple(self.layout)
         self.visible = []
         self.offer = self.request = None
         self.call = 0.
@@ -217,7 +225,7 @@ class Courtyards:
     def update(self, sim, dt, available, say):
         a,b = sim.focus()[:2]
         self.offer = None
-        self.visible = [(x,z) for x,z in self.locations if (a-x)**2+(b-z)**2 < 125**2]
+        self.visible = [(x,z) for x,z in self.locations if (a-x)**2+(b-z)**2 < 240**2]
         self.call -= dt
         self.open = 8 <= sim.clock.hour < 20
         self.clock = (sim.clock.hour-8)*55
@@ -230,7 +238,7 @@ class Courtyards:
             height = sim.walker.az
             if height is not None and abs(height-sim.w.ground_y(x,z))>2:
                 continue
-            site = f"{round(x)},{round(z)}"
+            site = self.layout[x,z][1]
             if self.call<=0:
                 known = sim.sandbox_data.get("gifts",{}).get(site)
                 t = self.clock%110
@@ -254,7 +262,7 @@ class Courtyards:
     def draw(self, w, peds, models):
         for x,z in self.visible:
             y = w.ground_y(x,z)
-            angle = LOCATIONS[x,z]*math.pi/4
+            angle = self.layout[x,z][0]*math.pi/4
             street.draw(models,"stove",(x,y+.586,z),angle,.0024)
             cellar(w,x,z,angle,self.clock%110 if self.open else 0.,models)
             if self.open:

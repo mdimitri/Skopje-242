@@ -21,7 +21,7 @@ class Court:
     """Map the local stove origin to the exact city location, retaining the live building LOD."""
     def __init__(self,sim,site):
         self.world=w=sim.w
-        x,z=next((x,z) for x,z in sim.ajvar.locations if f"{round(x)},{round(z)}"==site)
+        x,z=next(pos for pos,(_,key) in sim.ajvar.layout.items() if key==site)
         self.origin=np.array([x,w.ground_y(x,z),z])
         self.props=list(w.points_near(x,z,17))
         # Prefer an open view with room for both cooks and a clear ball lane.

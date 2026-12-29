@@ -70,37 +70,19 @@ class Hands:
         target=np.array(target,dtype="f")/size
         wrist=target-f[:,1]*.069*sc+f[:,2]*.034*sc
         prefix="R_" if side>0 else "L_"
-        grip={"grip_tight":.28+curl*.52, "reach_open":.15}
-        if axis is not None:
-            grip.update(heli_stick=True,reach_open=0.)
-        if point:
-            grip.update(reach_open=1.-.53*curl,drum=(32-12*curl,0,0,0))
+        # Pressure drives both hands, including thumb opposition and finger spread.
+        if jar:
+            angles,pressure=(63.,68.,41.),curl*1.14
+        elif axis is not None:
+            angles,pressure=(80.,87.,58.),.55+.45*curl
+        else:
+            angles,pressure=(64.,70.,49.),.31+.64*curl
+        grip={"object_curl":pressure,"grip_angles":angles,"point":point}
         reach=(side*.34,.078,.464) if raised else (side*.24,-.24,.465)
         shoulder=wrist+np.array(reach)*sc
         pose={}
         rig._pose_arm_bones(pose,side,prefix,sc,shoulder,wrist,f,finger_fx=grip)
-        if jar:
-            for index,(finger,lengths) in enumerate((("index",(.036,.025)),("middle",(.040,.028)),("ring",(.037,.025)),("pinky",(.031,.020)))):
-                name=prefix+finger
-                pt=pose[name+"0"][1]
-                joint=f
-                flex=max(.02,min(1.,curl*1.24-.07*index))
-                for j,angle in enumerate((55.,60.,34.)):
-                    joint=joint@rig._rot_x(6+flex*angle)
-                    pose[name+str(j)]=joint,pt
-                    if j<2:
-                        pt=pt+joint[:,1]*lengths[j]*sc
-        elif axis is not None and side<0:
-            # The driving pose leaves these two fingers open. Wrap them round the handle too.
-            for finger,lengths in (("index",(.036,.025)),("middle",(.040,.028))):
-                name=prefix+finger
-                pt=pose[name+"0"][1]
-                joint=f
-                for j,angle in enumerate((76.,82.,56.)):
-                    joint=joint@rig._rot_x(angle)
-                    pose[name+str(j)]=joint,pt
-                    if j<2:
-                        pt=pt+joint[:,1]*lengths[j]*sc
+
         if point:
             frame,base=pose[prefix+"index2"]
             shift=target-base-frame[:,1]*(.018*sc)

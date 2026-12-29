@@ -2596,6 +2596,8 @@ def main():
     sim.mowing = mowing.Shift() if mpg is None and not a.demo else None
     sim.ajvar = None
     local_request = local_offer = None
+    sim.fishing = None
+    fishing_test = a.test and os.environ.get("SK242_TEST_FISHING")
     if sim.mowing:
         from sandboxes.activities.ajvar import city as ajvar_city
         from sandboxes.runtime import manager as sandbox_manager, sites as activity_sites
@@ -2647,10 +2649,18 @@ def main():
                     seed = sim.clock.day*101 + sim.sandbox_data.get("made", 0) + 1
                     if activity != "ajvar":
                         seed += int(sim.clock.hour*60)
-                    if not sandbox_manager.run(activity, sim, site, seed=seed, aud=aud,
-                                               volume=0 if aud.muted else aud.master*aud.bus["sfx"]):
+                    if activity == "fishing":
+                        from sandboxes.activities.fishing import Scene as Fishing
+                        sim.fishing = Fishing(sim, sim.sandbox_data, site, seed)
+                        sim.fishing.prepare(0 if aud.muted else aud.master*aud.bus["sfx"])
+                        font.clear_latch()
+                    elif not sandbox_manager.run(activity, sim, site, seed=seed, aud=aud,
+                                                 volume=0 if aud.muted else aud.master*aud.bus["sfx"]):
                         break
                 except Exception:
+                    if sim.fishing:
+                        sim.fishing.close()
+                        sim.fishing = None
                     log("[" + activity + "] " + traceback.format_exc())
                     hud.set_banner("Мини-играта не можеше да се вчита.", 4.)
                 finally:
@@ -2775,7 +2785,7 @@ def main():
             car_radio.apply_duck()
             cabin_music.apply_duck()
         focused_now = bool(rl.is_window_focused())
-        opening = (wheel is None and not a.test and frame > 0 and focused_now
+        opening = (not sim.fishing and wheel is None and not a.test and frame > 0 and focused_now
                    and rl.is_key_pressed(equipment.KEY) and not rl.is_key_down(rl.KEY_LEFT_ALT)
                    and not rl.is_key_down(rl.KEY_RIGHT_ALT) and sim.mode == "foot"
                    and not sim.riding and not sim.train_ride and not getattr(sim, "jack", None)
@@ -2820,6 +2830,9 @@ def main():
                 font.clear_latch()
             else:
                 wheel.prepare(wheel_icons)
+        if sim.fishing:
+            # Block gameplay input like the wheel, without its slow-motion clock.
+            wheel_frame = True
         if focused_now != win_focus:
             win_focus = focused_now
             log(f"[window] {'focus gained' if focused_now else 'focus lost'} fullscreen={is_borderless()}")
@@ -2834,12 +2847,12 @@ def main():
             insp.begin_frame(sim, world, t_game)
         if a.test and os.environ.get("SK242_TEST_INSPECT"):
             insp.selftest(sim, frame, int(os.environ["SK242_TEST_INSPECT"]))
-        if a.test:
+        if a.test and not fishing_test:
             t = frame / 60.0
             thr = 1.0 if (frame // 400) % 2 == 0 else (-1.0 if frame % 400 > 330 else 0.0)
             inp = {"throttle": thr, "steer": 0.55 * math.sin(t * 0.7), "handbrake": (frame % 300) > 250, "horn": frame % 200 == 150,
                    "move": (0.5 * math.sin(t), 1.0), "run": frame % 120 > 60}
-        if a.test and not perf_capture:
+        if a.test and not perf_capture and not fishing_test:
             if frame == 240:
                 enter_pressed = True                       # step out
             if 245 < frame < 330:
@@ -2942,7 +2955,7 @@ def main():
                 enter_pressed = True                       # hijack a traffic car
             if frame == 700 and sim.mode == "car":
                 sim.car.set_health(0.0)                      # test: burn + explode
-        elif wheel_frame:
+        elif wheel_frame or fishing_test:
             inp = dict(move=(0, 0), attack=False, buy=None, jump=False, throttle=0, steer=0,
                        run=False, horn=False, handbrake=False, respawn=False)
         elif not a.test:
@@ -3264,9 +3277,15 @@ def main():
             pass                                                    # F8: the simulation stands still while we look at it
         elif guard.run("sim", sim.update, dt, inp, 2) is None and "sim" in guard.disabled:
             hud.set_banner(TXT("main.0042"), 4)
+        if sim.fishing and (sim.mode != "foot" or not sim.walker or sim.walker.health <= 0
+                            or sim.riding or indoor_ or sim.wanted and sim.wanted.level
+                            or math.hypot(sim.walker.x-sim.fishing.seat.x, sim.walker.y-sim.fishing.seat.z) > .85):
+            sim.fishing.close()
+            sim.fishing = None
+            wait_release = True
         if sim.mowing:
             outside = (not show_map and not busy_ and not insp.active and not selfie.active and not indoor_
-                       and not sim.missions.active and not encounter_menu and not a.test and not sim.riding and not sim.train_ride)
+                       and not sim.missions.active and not encounter_menu and (not a.test or fishing_test) and not sim.riding and not sim.train_ride)
             available = (outside and sim.walker and not getattr(sim.walker, "hidden", False) and sim.walker.health > 0)
             sim.mowing.update(sim, dt, aud, say, available)
             free = not (wheel_frame or sim.mowing.active or want_menu or sim.missions.modal
@@ -3275,7 +3294,7 @@ def main():
             local_offer = None
             if outside and free and (available or sim.mode == "car") and not sim.ajvar.offer and not sim.stations.manual:
                 local_offer = activity_sites.offer(sim, wx.rain)
-                if local_offer and rl.is_key_pressed(rl.KEY_U):
+                if local_offer and (rl.is_key_pressed(rl.KEY_U) or (fishing_test and frame >= 3)):
                     local_request = local_offer
         guard.run("terraces", cafes.update, sim, dt)
         guard.run("wishes", coins.update, sim, dt, not (show_map or busy_ or insp.active or sim.missions.modal or sim.missions.meter()),
@@ -3446,7 +3465,7 @@ def main():
         binoculars = binoculars and sim.mode == "foot" and sim.walker is not None
         taking_photo = sim.kit and sim.kit.key == "camera" and sim.mode == "foot"
         ch_on = (view_mode == cockpit_mod.CHASE or indoor_ or roof_ or binoculars or taking_photo) and not sf_on and (sim.walker if sim.mode != "car" else sim.car) is not None
-        street_on = ch_on or cp_on
+        street_on = ch_on or cp_on or sim.fishing is not None
         renderer.heli_view = bool(street_on and sim.mode == "car" and sim.car.kind in vehicles.FLY)
         detail_radius = 225.0 if renderer.heli_view else selfie_mod.VIEW
         cx_, cz_ = cam_x + jx, cam_y + jy
@@ -3467,7 +3486,13 @@ def main():
                     cam, Hc, tun_ = cam_t, 0.0, True
                     f_ = selfie_mod.VIEW
                     rect = (min(rect[0], o_.x - f_), min(rect[1], o_.y - f_), max(rect[2], o_.x + f_), max(rect[3], o_.y + f_))
-        if sf_on:
+        if sim.fishing:
+            seat = sim.fishing.seat
+            if (focused_now or fishing_test) and not sim.fishing.leave:
+                seat.update(dt, sim.fishing.state == "aim")
+            cam, rect = seat.camera(selfie_mod.VIEW)
+            Hc = 0.0
+        elif sf_on:
             cam, rect = selfie.camera(sim, world)
             Hc = 0.0
         elif ch_on:
@@ -3501,7 +3526,7 @@ def main():
             o_ = sim.car if sim.mode == "car" and sim.car is not None else sim.walker
             if o_ is not None:
                 near_sv = min(0.5, max(0.1, 0.3 * math.sqrt((cam.position.x - o_.x) ** 2 + (cam.position.z - o_.y) ** 2 + (cam.position.y - cam_h - 1.0) ** 2)))
-        if cp_on:
+        if cp_on or sim.fishing:
             near_sv = 0.13
         sim.view_rect = (rect[0] - 20, rect[1] - 20, rect[2] + 20, rect[3] + 20)      # actors off this ground rectangle step at a third of the rate (street, chase and helicopter views too: their rectangle is the streamed ring, so far cars in view are not stepped at 20 Hz)
         if sf_on:
@@ -3630,6 +3655,8 @@ def main():
                         cam, world, sim.clock.hour, wx, sw, sh, walker=walker, flight=renderer.heli_view)))
             else:
                 guard.run("render", renderer.draw, cam, Hc, rect, ppm, sim, particles, t_game)
+            if sim.fishing:
+                sim.fishing.seat.draw(sim.clock.dark)
             if dof_on:
                 o_ = sim.car if sim.mode == "car" and sim.car is not None else sim.walker
                 if o_ is not None and cfg.get("dof_k", 1.0) > 0.0:
@@ -3814,14 +3841,33 @@ def main():
                             hud.set_banner("GPS навигација: ВКЛУЧЕНА [G]" if gps_on_ else "GPS навигација: ИСКЛУЧЕНА [G]", 2.5)
             if sim.kit and not wheel_frame and not (selfie.active or show_map or busy_ or insp.active):
                 sim.kit.overlay(sw, sh)
-            if wheel is not None:
+            if wheel is not None or sim.fishing:
                 rl.rl_draw_render_batch_active()
                 rl.clear_background(rl.BLANK)
-                wheel.draw(sim, sw, sh, wheel_icons)
+                if wheel is not None:
+                    wheel.draw(sim, sw, sh, wheel_icons)
         finally:
             present.soft_focus = wheel is not None
             present.set_dark(sim.clock.dark)
             present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
+            if sim.fishing:
+                present_mod.off()
+                game = sim.fishing
+                game.hour, game.rain = sim.clock.hour, wx.rain
+                active = False
+                ui = sandbox_manager.Canvas()
+                rl.begin_mode_2d(ui.camera)
+                try:
+                    active = game.frame(ui, min(dt, .075) if focused_now or fishing_test else 0.)
+                except Exception:
+                    log("[fishing] " + traceback.format_exc())
+                finally:
+                    rl.end_mode_2d()
+                if not active:
+                    game.close()
+                    sim.fishing = None
+                    font.clear_latch()
+                    wait_release = True
             if mpg is not None:
                 guard.run("faces check", faces.verify, present.dest, sw, sh)
             if _shot_at and _shot_path and time.monotonic() - _t_run0 > _shot_at:     # developer: the composed window frame, once
@@ -3960,6 +4006,8 @@ def main():
         print(f"[test] crews: {len(sim.crews.convoys)} convoys {[(cv.state, round(cv.sp, 1), len(cv.cones), len(cv.veh)) for cv in sim.crews.convoys]} stats {sim.crews.stats} paint segments {sim.crews.n_paint} drawn {sim.crews.drawn} rect {getattr(sim, 'view_rect', None)}")
         print(f"[test] ped modes {dict(_c.Counter(p.mode for p in sim.peds.list))} queues {sum(len(q) for q in sim.transit.queue.values())} "
               f"buses {len(sim.transit.buses)} on/off {sim.transit.served} riding {sim.riding is not None} broken {len(getattr(world, 'broken', []))}")
+    if sim.fishing:
+        sim.fishing.close()
     if sim.mowing:
         sim.mowing.close()
     if wash is not None:

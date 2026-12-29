@@ -35,6 +35,28 @@ class Stove(unittest.TestCase):
             courts.update(sim,.01,True,None)
             self.assertIsNone(courts.request)
 
+    def test_live_markers(self):
+        from sandboxes.activities.ajvar import city
+        w = SimpleNamespace(walk_spawn=True,hx=1e5,hy=1e5,ground_y=lambda x,z:0.,
+                            surface=lambda x,z:0,wet=lambda *a:False)
+        sim = SimpleNamespace(w=w,mode="foot",walker=SimpleNamespace(az=0.),
+                              clock=SimpleNamespace(hour=17),sandbox_data={})
+        courts = city.Courtyards(city.sites(w))
+        self.assertEqual(len(courts.locations),len(city.LOCATIONS))
+        saved = set()
+        with patch.object(city,"rl"), patch.object(city.street,"draw") as draw:
+            for x,z in courts.locations:
+                sim.focus = lambda:(x,z)
+                courts.update(sim,.01,True,lambda *a:None)
+                saved.add(courts.request)
+                peds = []
+                courts.draw(w,peds,{})
+                self.assertIn((x,.586,z),[c.args[2] for c in draw.call_args_list if c.args[1]=="stove"])
+                self.assertGreaterEqual(len(peds),2)
+                self.assertEqual(courts.request,courts.layout[x,z][1])
+                draw.reset_mock()
+        self.assertEqual(saved,{f"{round(x)},{round(z)}" for x,z in city.LOCATIONS})
+
     def test_courtyard_cycle(self):
         from sandboxes.activities.ajvar import city
         import ajvarmoves as moves

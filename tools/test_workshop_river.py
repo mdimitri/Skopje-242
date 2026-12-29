@@ -19,6 +19,64 @@ from sandboxes.activities.ajvar import shelf
 
 
 class Jobs(unittest.TestCase):
+    def test_twelve_baits(self):
+        b = fish.baits
+        self.assertEqual(len(b.NAMES),12)
+        self.assertEqual(len(set(b.PROFILES)),12)
+        mascot = b.Mascot(242)
+        seen = set()
+        for i,name in enumerate(b.NAMES):
+            mesh = b.body(i)
+            self.assertTrue(10000<=len(mesh[0])//3<=20000)
+            self.assertEqual(len(mesh[0]),len(mesh[2]))
+            g = NS(bait=i,time=1.)
+            self.assertEqual(len(b.LINES[name]),6)
+            for event,rows in enumerate(b.LINES[name]):
+                self.assertEqual(len(rows),5)
+                for _ in range(5):
+                    mascot.speak(g,event)
+                    self.assertIn(mascot.msg,rows)
+                    self.assertNotIn(mascot.msg,seen)
+                    seen.add(mascot.msg)
+            wait,life,window = b.timing(i,10.,35.,False,1.)
+            self.assertGreater(life,0.)
+            self.assertLess(life,b.timing(i,10.,10.,True,0.)[1])
+            self.assertGreater(window,1.)
+        self.assertEqual(len(seen),360)
+        self.assertLess(b.timing(0,12,35,False,1)[1],b.timing(0,12,35,False,1)[0])
+        self.assertGreater(b.timing(2,12,35,False,1)[1],b.timing(2,12,35,False,1)[0])
+
+    def test_bank_and_bridge(self):
+        from sandboxes.activities.fishing_bank import Seat,Bystanders
+        import vehicles
+        p = NS(x=0.,y=0.,h=0.,az=1.,z=0.)
+        w = NS(wet=lambda x,y,h:x>4,surface=lambda x,y:0,ground_y=lambda x,y:0,
+               deck_h=lambda x,y:None,dgrid=True)
+        sim = NS(w=w,walker=p,peds=NS(list=[]))
+        seat = Seat(sim)
+        self.assertFalse(seat.standing)
+        self.assertEqual(seat.target(NS(x=640),1.),(31.,0.,31.,True))
+        w.deck_h = lambda x,y:1. if x<5 else None
+        w.surface = lambda x,y:1
+        bridge = Seat(sim)
+        self.assertTrue(bridge.standing and bridge.bridge)
+        self.assertEqual(bridge.target(NS(x=640),1.)[2],40.)
+        w.deck_h = lambda x,y:1.
+        self.assertIsNone(sites.water_view(w,p))
+        self.assertFalse(bridge.target(NS(x=640),1.)[-1])
+        crowd = Bystanders()
+        g = NS(seat=seat,sim=sim,time=5.,t=1.,wait=7.,state="wait",speech=0,rng=random.Random(3),say=lambda *a:None)
+        crowd.update(g)
+        self.assertFalse(crowd.until)
+        arch = next(i for i in vehicles.WALKERS if vehicles.PED_IDS[i] not in vehicles.CHILDREN)
+        sim.peds.list.append(NS(mode="walk",remote=False,x=1.,y=0.,gz=1.,arch=arch))
+        g.time += 2
+        crowd.update(g)
+        self.assertGreater(crowd.until,g.time)
+        with patch.object(rl,"is_key_pressed",return_value=True):
+            crowd.update(g)
+        self.assertEqual(g.wait,10.)
+        self.assertTrue(crowd.brag)
     def test_faces_and_fit(self):
         for seed in range(40):
             j = shop.Wheel(seed,0)
@@ -174,6 +232,10 @@ def render():
                     frame(s,dt=.05)
             assert s.done
         else:
+            for i in range(11,-1,-1):
+                frame(s,100+i%6*193,550+i//6*53,True)
+                assert s.bait==i and s.mascot.name==fish.BAIT[i]
+                frame(s)
             frame(s,975,150,True)
             frame(s,621,368,True)
             frame(s,621,346,down=True,dt=.76)

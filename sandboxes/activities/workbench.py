@@ -180,6 +180,9 @@ class Activity:
         self.message = msg
         self.speech = duration
 
+    def scenery_enabled(self):
+        return True
+
     @contextmanager
     def world(self,cam=None):
         if cam is None:
@@ -187,7 +190,10 @@ class Activity:
         rl.end_mode_2d()
         rl.begin_texture_mode(self.target)
         rl.clear_background(rl.BLANK)
-        self.scenery()
+        if self.scenery_enabled():
+            self.scenery()
+        clip = rl.rl_get_cull_distance_near(),rl.rl_get_cull_distance_far()
+        rl.rl_set_clip_planes(.05,5000.)
         rl.begin_mode_3d(cam)
         rl.begin_shader_mode(self.material)
         try:
@@ -195,6 +201,7 @@ class Activity:
         finally:
             rl.end_shader_mode()
             rl.end_mode_3d()
+            rl.rl_set_clip_planes(*clip)
             rl.end_texture_mode()
             rl.begin_mode_2d(self.ui.camera)
             rl.draw_texture_rec(self.target.texture,(0,0,1280,-720),(0,0),rl.WHITE)
@@ -204,6 +211,9 @@ class Activity:
         img = rl.load_image_from_texture(self.target.texture)
         try:
             photo = Image.frombytes("RGBA",(1280,720),bytes(rl.ffi.buffer(img.data,1280*720*4)))
+            if not self.scenery_enabled():
+                # Read the city first, before any HUD, then compose the foreground rig.
+                photo = Image.alpha_composite(self.city_photo,photo)
             card = Image.new("RGB",(1344,870),"#f6edd6")
             card.paste(photo.transpose(Image.Transpose.FLIP_TOP_BOTTOM),(32,32))
             draw = ImageDraw.Draw(card)
@@ -221,6 +231,15 @@ class Activity:
 
     def frame(self,ui,dt):
         self.ui = ui
+        if not self.scenery_enabled() and self.done and rl.is_key_pressed(rl.KEY_P):
+            from PIL import Image,ImageOps
+            rl.rl_draw_render_batch_active()
+            frame = rl.load_image_from_screen()
+            try:
+                raw = Image.frombytes("RGBA",(frame.width,frame.height),bytes(rl.ffi.buffer(frame.data,frame.width*frame.height*4)))
+                self.city_photo = ImageOps.fit(raw,(1280,720)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            finally:
+                rl.unload_image(frame)
         key = rl.is_key_pressed
         if key(rl.KEY_ESCAPE):
             if self.done or self.leave:
