@@ -95,6 +95,8 @@ class Scene(Activity):
     def close(self):
         super().close()
         rl.unload_shader(self.glaze)
+        if self.mascot.shader is not None:
+            rl.unload_shader(self.mascot.shader)
 
     def weather(self):
         if self.sim:

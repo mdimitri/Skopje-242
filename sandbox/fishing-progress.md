@@ -58,6 +58,12 @@ Normal fishing only. The first playable version is in a80dc421. The numbered gro
 
 ## Evidence and open issues
 
+### Bait revision • 2026-12-29
+
+The first twelve faces shared too much of the same round silhouette. Use a different construction for each food. Compare a rectangular block of white brined cheese with the taper of the corn kernel and the open spiral of the burek. The worm uses a continuous segmented tube with a moving tail. The thirteenth choice, Ќебапче, favours мрена, lasts 28 seconds in mild current before distance adjustments and offers 1.49 seconds to strike. There are now 390 lines. Check all 13 in a standalone render and verify each event has five lines.
+
+Visual references for hand-built geometry only include [Бучен Козјак](https://makedonskonajdobro.mk/product/53), [Дестан](https://www.skopjedailytours.com/destan-barbecue-restaurant/), [OpenMoji](https://openmoji.org/library/emoji-1FAB1/) and [Twemoji](https://github.com/twitter/twemoji/blob/master/assets/72x72/1fab1.png).
+
 ### First pass • 2026-12-29
 
 - **01A, 01B, 01C, partial.** In solo play U uses the walking position and the nearest open direction. Turn with A/D, look around with middle drag, and use C on a bank to trade a steadier seated cast (31 m) for reach (40 m). A bridge keeps you standing. The projected ring tests the landing point again at release. The world continues while the angler is at the water. Compare the angle and skyline with the approach. Practice still has three fixed scenes. Steps, reed crouches, unpacking and the tour of all districts remain open.

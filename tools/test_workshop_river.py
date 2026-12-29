@@ -19,10 +19,10 @@ from sandboxes.activities.ajvar import shelf
 
 
 class Jobs(unittest.TestCase):
-    def test_twelve_baits(self):
+    def test_thirteen_baits(self):
         b = fish.baits
-        self.assertEqual(len(b.NAMES),12)
-        self.assertEqual(len(set(b.PROFILES)),12)
+        self.assertEqual(len(b.NAMES),13)
+        self.assertEqual(len(set(b.PROFILES)),13)
         mascot = b.Mascot(242)
         seen = set()
         for i,name in enumerate(b.NAMES):
@@ -42,7 +42,7 @@ class Jobs(unittest.TestCase):
             self.assertGreater(life,0.)
             self.assertLess(life,b.timing(i,10.,10.,True,0.)[1])
             self.assertGreater(window,1.)
-        self.assertEqual(len(seen),360)
+        self.assertEqual(len(seen),390)
         self.assertLess(b.timing(0,12,35,False,1)[1],b.timing(0,12,35,False,1)[0])
         self.assertGreater(b.timing(2,12,35,False,1)[1],b.timing(2,12,35,False,1)[0])
 
@@ -232,8 +232,8 @@ def render():
                     frame(s,dt=.05)
             assert s.done
         else:
-            for i in range(11,-1,-1):
-                frame(s,100+i%6*193,550+i//6*53,True)
+            for i in range(12,-1,-1):
+                frame(s,(100 if i<7 else 185)+i%7*166,550+i//7*53,True)
                 assert s.bait==i and s.mascot.name==fish.BAIT[i]
                 frame(s)
             frame(s,975,150,True)
