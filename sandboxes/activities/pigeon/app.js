@@ -96,7 +96,7 @@ function dropPoop() { rig.bones[info.map.tail].getWorldPosition(tailP); const m 
 function body(dt, moved) {
   for (const o of over) if (o.a.id === 'poop' && o.t >= .6 && !o.done) { o.done = 1; dropPoop(); }
   for (const m of [...poops.children]) { const v = m.userData.v; if (!fp) m.position.x -= moved; if (v) { v.y -= 981 * dt; m.position.addScaledVector(v, dt); if (m.position.y <= .1) { const s = PigeonProps.splat('#f1f0ea', 1.1 + Math.min(1.6, -v.y / 700), poops.children.length + time); s.position.set(m.position.x, .03, m.position.z); poops.remove(m); poops.add(s); } } else if (m.position.x < -160) poops.remove(m); }
-  bite -= dt; const b = rig.bones[info.map.beakTip]; b.getWorldPosition(beakP); if (beakP.y < 4 && bite < 0) for (const id in props) if (props[id].eat?.(beakP)) { bite = .28; break; }
+  bite -= dt; const b = rig.bones[info.map.beakTip]; b.getWorldPosition(beakP); if (beakP.y < 4 && bite < 0) for (const id in props) if (props[id].eat?.(beakP)) bite = .28;
 }
 
 // ---- frame

@@ -225,7 +225,7 @@ const SHAPES = (() => {
     splat: (c, k, n, s) => many(sph(16, 6).scale(s, .09, s * .8), std(c, { roughness: .25 }), n, i => { const [x, z] = spot(k, 0, .75), a = i * 2.1, r = i ? s * (.5 + hash(i)) : 0; return { p: V(x + Math.cos(a) * r, .05 + i * .004, z + Math.sin(a) * r), r: [0, a, 0], s: i ? lerp(.3, .8, hash(i + k)) : 1.2 }; }, { food: false }),
     dropping: (c, k, n, s) => { const g = grp(), [x, z] = spot(k, 0, .7); range(n).forEach(i => { const a = hash(i + k) * 6.28, r = n > 1 ? 1.3 * s * Math.sqrt(i) * (.6 + hash(i)) : 0, q = splat(c, s * lerp(.6, 1.15, hash(i + 4)), i + k); q.position.set(x + Math.cos(a) * r, .02 + i * .003, z + Math.sin(a) * r); g.add(q); }); return { at: 'ground', obj: g }; },
     worm: (c, k, n, l, r) => { const N = Math.max(16, Math.min(110, Math.ceil(l / r / 1.3))), tot = n * N, g = many(sph(8, 6), std(c, { roughness: .35 }), tot, i => ({ p: V(), r: [0, 0, 0], s: r }), { tick: (dt, t, P) => { for (let w = 0; w < n; w++) { const [x, z] = near(k, 4)(w), a = hash(w + k) * 6.28; for (let j = 0; j < N; j++) { const u = j / (N - 1) - .5, side = Math.sin(u * 7 + t * 2.2 + w) * l * .11 * (l > 13 ? 1.6 : 1), al = u * l * (1 + .09 * Math.sin(t * 3 + w)), q = P[w * N + j]; q.p.set(x + Math.cos(a) * al - Math.sin(a) * side, r * .9, z + Math.sin(a) * al + Math.cos(a) * side); q.s = r * (j === 0 || j === N - 1 ? .65 : 1); } } } });
-      return { ...g, eat: at => { let ok = false; for (let j = 0; j < 5; j++) ok = g.eat(at) || ok; return ok; } }; }, // a worm goes down in a few bites
+      return { ...g, eat: at => { let ok = false; for (let j = 0; j < N / 4; j++) ok = g.eat(at) || ok; return ok; } }; }, // a worm goes down in a few bites
     bug: (c, k, n, l, legs = 6) => crawl(c, k, n, l, legs, false), fly: (c, k, n, l) => crawl(c, k, n, l, 6, true),
     snail: (c, k, n, s) => { const g = grp(); range(n).forEach(i => { const q = grp(mesh(sph().scale(s * 1.5, s * .25, s * .45), std('#8b7a63', { roughness: .3 }), [0, s * .25, 0]), mesh(new THREE.TorusGeometry(s * .42, s * .34, 10, 20), std(c), [-s * .2, s * .95, 0]), ...[1, -1].map(d => mesh(new THREE.CylinderGeometry(.03, .05, s * .7, 5), std('#8b7a63'), [s * 1.35, s * .6, d * s * .15], [d * .3, 0, -.4]))); q.userData = near(k)(i); g.add(q); }); return { at: 'ground', obj: g, tick: (dt, t) => g.children.forEach((q, i) => { const a = i * 2 + t * .05; q.position.set(q.userData[0] + Math.cos(a) * 2, 0, q.userData[1] + Math.sin(a) * 2); q.rotation.y = -a - Math.PI / 2; }) }; },
     snailshell: (c, k, n, s) => many(new THREE.TorusGeometry(s * .42, s * .34, 10, 20), std(c), n, flat(k, s * .5, 7, 2)),
@@ -267,6 +267,22 @@ const SHAPES = (() => {
 function splat(c = '#f1f0ea', s = 1.5, k = 0) { const g = grp(), m = std(c, { roughness: .4 }); range(6).forEach(i => { const a = i * 1.05 + k, r = i ? s * .75 : 0; g.add(mesh(new THREE.SphereGeometry(1, 14, 6).scale(s * (i ? .2 + .4 * hash(i + k) : .8), .07 * s, s * (i ? .2 + .3 * hash(i + k + 3) : .72)), m, [Math.cos(a) * r, .03, Math.sin(a) * r], [0, a, 0])); }); g.add(mesh(new THREE.TorusGeometry(s * .26, s * .1, 6, 14, 4.6).scale(1, 1, .7), std('#3d4128', { roughness: .5 }), [0, .09 * s, 0], [-Math.PI / 2, 0, k])); return g; }
 const LIST = []; for (const [group, text] of Object.entries(TABLE)) for (const row of text.split('\n')) { const [name, shape, color, args] = row.split('|'), k = LIST.length * 1.7 + 1; LIST.push([name.toLowerCase().replace(/[^a-z]+/g, '-'), name, () => SHAPES[shape](color, k, ...args.split(',').map(Number)), group]); }
 const OLD = { crumbs: 'City food', seeds: 'Seeds and grain', corn: 'Seeds and grain', burek: 'City food', gevrek: 'City food', puddle: 'Water', leaves: 'Greens and minerals', cup: 'City things', eggs: 'Eggs and family', wire: 'City things', pedestal: 'City things', rain: 'Weather', snow: 'Weather', wind: 'Weather', flock: 'Neighbours' };
-const all = [...PigeonProps.PROPS.map(p => [...p.slice(0, 3), OLD[p[0]] || 'Worn and carried']), ...LIST], order = [...Object.keys(TABLE), 'Weather', 'Worn and carried'];
+// The older foods: scattered crumbs vanish one by one, a whole burek or gevrek shrinks bite by bite.
+function edible(p) {
+  const obj = p.obj, d = new THREE.Object3D(), tick = p.tick;
+  if (obj.isInstancedMesh) {
+    const P = range(obj.count).map(i => { const m = new THREE.Matrix4(); obj.getMatrixAt(i, m); return m; }), gone = new Float32Array(obj.count).fill(-1), v = new THREE.Vector3();
+    const set = (i, m) => { obj.setMatrixAt(i, m); obj.instanceMatrix.needsUpdate = true; };
+    p.eat = at => { let best = -1, bd = 5.5; P.forEach((m, i) => { v.setFromMatrixPosition(m); const e = Math.hypot(v.x + obj.position.x - at.x, v.z - at.z); if (gone[i] < 0 && e < bd) { bd = e; best = i; } }); if (best < 0) return false; gone[best] = 0; d.position.setFromMatrixPosition(P[best]); d.scale.setScalar(1e-4); d.updateMatrix(); set(best, d.matrix); return true; };
+    p.tick = (dt, t) => { tick?.(dt, t); gone.forEach((g, i) => { if (g >= 0 && (gone[i] += dt) > 9) { gone[i] = -1; set(i, P[i]); } }); };
+  } else {
+    const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3()).setY(0), inner = new THREE.Group(); inner.add(...obj.children); obj.add(inner); let left = 1, rest = 0;
+    const size = () => { const s = Math.max(left, 1e-4); inner.scale.setScalar(s); inner.position.copy(c).multiplyScalar(1 - s); };
+    p.eat = at => { if (left <= 0 || Math.hypot(c.x + obj.position.x - at.x, c.z - at.z) > 11) return false; left = left < .2 ? 0 : left - .12; rest = 0; size(); return true; };
+    p.tick = (dt, t) => { tick?.(dt, t); if (left < 1 && (rest += dt) > 9) { left = 1; size(); } };
+  }
+  return p;
+}
+const all = [...PigeonProps.PROPS.map(p => [p[0], p[1], ['crumbs', 'seeds', 'corn', 'burek', 'gevrek'].includes(p[0]) ? () => edible(p[2]()) : p[2], OLD[p[0]] || 'Worn and carried']), ...LIST], order = [...Object.keys(TABLE), 'Weather', 'Worn and carried'];
 PigeonProps.PROPS = all.sort((a, b) => order.indexOf(a[3]) - order.indexOf(b[3])); PigeonProps.splat = splat;
 })();
