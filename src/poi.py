@@ -106,6 +106,10 @@ class Pois:
 
     def menu_of(self, p):
         """(vendor title or None, menu) for place p = (x, y, cat, name): witty guess of what this vendor sells."""
+        if p[2] == "equipment":
+            from fieldgear import NAMES
+            stock = (("torch", 350), ("wrench", 500), ("magnet", 750))
+            return "Опрема", [(NAMES[key], price, 0, 0, "", key) for key, price in stock]
         k = (p[0], p[1], *p[4:5])
         m = self._menus.get(k)
         if m is None:
@@ -119,6 +123,8 @@ class Pois:
         ok = sim.mode == "foot" and wk is not None and wk.health > 0
         if self.state is None:
             near = self.near(wk.x, wk.y, wk.az) if ok and self.cool <= 0 else None
+            if near and near[2] == "equipment" and not getattr(sim, "kit", None):
+                near = None
             if near != self.cur:
                 self.tip = ""
                 if near:
@@ -131,6 +137,8 @@ class Pois:
                 return False
             menu = self.menu_of(self.cur)[1]
             if not 0 <= pick < len(menu):
+                return False
+            if self.cur[2] == "equipment" and menu[pick][5] in sim.kit.owned:
                 return False
             lab, price, heal, gain, what = menu[pick][:5]
             if sim.money < price:
@@ -167,7 +175,12 @@ class Pois:
                 wk.h, wk.moving = self.cur[5], False
             if self.t >= self.STAY:
                 lab, price, heal, gain, what = self.choice[:5]
-                if len(self.choice) > 5:                     # a place with an action (a gate pass, ...)
+                if self.cur[2] == "equipment":
+                    if not sim.kit or self.choice[5] in sim.kit.owned or sim.money < price:
+                        self.state = None
+                        return False
+                    what = sim.kit.collect(self.choice[5])
+                elif len(self.choice) > 5:                     # a place with an action (a gate pass, ...)
                     self.choice[5]()
                 sim.money += gain - price
                 wk.health = min(100.0, wk.health + heal)
@@ -206,8 +219,11 @@ class Pois:
         font.draw_text(font.fit(title, 22, w - 28), x + 14, y + 8, 22, rl.Color(250, 214, 80, 255))
         font.draw_text(font.fit(self.tip, 16, w - 28), x + 14, y + 36, 16, rl.Color(193, 195, 205, 255))
         for i, (lab, price, heal, gain, *_w) in enumerate(menu):
-            ok = sim.money >= price
+            owned = self.cur[2] == "equipment" and _w[1] in sim.kit.owned
+            ok = not owned and sim.money >= price
             col = rl.Color(235, 235, 235, 255) if ok else rl.Color(150, 150, 150, 255)
             font.draw_text(font.fit(f"[{i + 1}] {lab}", 20, w - 143), x + 14, y + 64 + i * 28, 20, col)
             tag = ((f'+{gain}' + TXT("poi.0249")) if gain and not price else (f'-{price}' + TXT("poi.0250")) if price else TXT("poi.0251"))
+            if owned:
+                tag = "Го имаш"
             font.draw_text(tag, x + w - 120, y + 64 + i * 28, 20, rl.Color(130, 230, 140, 255) if ok else col)

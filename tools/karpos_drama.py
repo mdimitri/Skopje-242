@@ -241,7 +241,7 @@ def store(p):
                 if abs(t - l / 2) < 2.66:
                     continue
                 m.pipe(w.at(t, 3.65, 2.94), w.at(t, 4.74, 0.34), 0.032, 0.032, METAL, n=7)
-            word(w, "TINEX", 5.04, 3.92, 0.39, IVORY)
+            word(w, "TINAKS", 5.04, 3.92, 0.39, IVORY)
         elif i == 0:
             w.bar(4.31, 11.28, 0.05, 3.71, 0.12, 0.19, SEAM)
             for y in np.arange(0.18, 3.7, 0.28):

@@ -20,7 +20,7 @@ def build(w, ring):
     s.approach(4, 6, False)
     # Inclined curtain wall above the entrance and its metal return cheeks.
     f.box(-half, half, 3.28, 3.99, -1.02, .2, IVORY)
-    f.words("ЕЛЕКТРОЕЛЕМЕНТ", 0, 3.41, .47, -1.05, BLUE, 10.1)
+    f.words("ЕЛЕКТРОТАЛЕНТ", 0, 3.41, .47, -1.05, BLUE, 10.1)
     f.box(-half, half, 11.35, 11.56, -2.04, .2, SLATE)
     for k in range(5):
         h = 3.99 + k*1.48
@@ -69,7 +69,7 @@ def build(w, ring):
                     color = [IVORY,(174,62,38),BLUE,(186,146,69)][(k+j//4)%4]
                     f.box(x-.4,x+.4,h+.05,h+.36,d,d+.39,color)
                     f.box(x-.406,x+.406,h+.16,h+.24,d+.09,d+.3,IVORY)
-    reception(s,0,25,"ПРИЕМ",BLUE)
+    reception(s,0,25,"ЕЛЕКТРОТАЛЕНТ",BLUE,"equipment")
     f.box(-6.66,6.66,0,3.68,28,28.14,IVORY)
     s.barrier((-6.66,28),(6.66,28),s.y,3.68,.09)
     s.lane([(-1.35,2),(1.35,2),(1.35,23),(-1.35,23)])

@@ -74,6 +74,40 @@ class MallWalk(unittest.TestCase):
         self.assertEqual(self.pois.near(5, 0, 0)[3], "old")
         self.assertIs(mallwalk.load(SimpleNamespace(), self.gtc, self.pois), self.gtc)
 
+    def test_equipment_counter_grants_a_pickup_once(self):
+        import fieldgear
+        key = "osm_square_biser_inside"
+        path = self.world._ultra.sources[key].with_name("manifest.json")
+        data = json.loads(path.read_bytes())
+        data[0]["hall"]["shops"] = [dict(name="ЕЛЕКТРОЕЛЕМЕНТ", kind="equipment",
+            seller=59, x=-9, z=0, y=4, h=0., at=[-10, 0], seats=[])]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        mallwalk.load(self.world, self.gtc, self.pois)
+        place = self.pois.near(-10, 0, 4)
+        self.assertEqual(place[3], "ЕЛЕКТРОТАЛЕНТ")
+        self.wk.x, self.wk.az, self.wk.inv_t, self.wk.anim = -10, 4, 0., 0.
+        self.sim.near_kiosk = lambda *args: None
+        self.sim.money, self.sim.stats, self.sim.kit = 0, {}, None
+
+        def order(pick):
+            return self.pois.update(5., self.sim, 0., pick, lambda *a: None,
+                                    SimpleNamespace(add=lambda *a: None))
+
+        self.assertFalse(order(0))
+        self.sim.kit = fieldgear.Kit([(15, 2, "torch")])
+        self.assertFalse(order(0))
+        self.sim.money = 3000
+        for i, item in enumerate(self.pois.menu_of(place)[1]):
+            before = self.sim.money
+            self.assertTrue(order(i))
+            for _ in range(3):
+                order(None)
+            self.assertIn(item[5], self.sim.kit.owned)
+            self.assertFalse(order(i))
+            self.assertEqual(self.sim.money, before-item[1])
+        self.assertEqual(self.sim.kit.sites, [])
+        self.assertEqual(self.sim.stats["poi"], 3)
+
     def test_dining_requires_installed_counter_and_charges_once(self):
         key = "osm_square_biser_dining"
         asset = next(iter(self.world._ultra.sources.values())).parents[1] / key / (key + ".glb")

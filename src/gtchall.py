@@ -22,6 +22,13 @@ LIT = ((-97.8, -41.2, 54, 57), (54, -19, 128.8, 10.3), (54.3, -77, 68, 45), (-13
 VISITORS = [vehicles.PED_IDS.index(n) for n in ("Chichko", "Baba", "Biznismen", "Student", "Devojka", "Hipster", "Influenser", "Telefonash", "Penzioner",
                                                "Turist", "Gastarbajter", "Advokat", "Influenserka", "Studentka", "Fotografka", "Novinarka", "Arhitektka",
                                                "Penzionerka", "Programerka", "Ogovaracka", "Direktorka", "Sosedka", "Blogerka", "Trendseterka")]
+SHOP_ALIASES = {
+    "ЕЛЕКТРОЕЛЕМЕНТ": "ЕЛЕКТРОТАЛЕНТ", "Тинекс": "Тинакс", "Кит Го": "Кит Оди",
+    "Дрогерија ДМ": "Дрогерија Да Мијам", "Жито маркет": "Жито и сито",
+    "Прима мебел": "Прима гости", "Солопром": "Соло попуст", "Промо": "Промашо",
+    "Везилка": "Мезилка", "Дениција": "Јадениција", "Ресторан Наис": "Ресторан Најс",
+}
+
 VENDOR = {"books": "knigi", "pharmacy": "apteka", "phones": "tech", "jewels": "nakit", "flowers": "cvekjarnica", "cafe": "kafe", "bakery": "pekara",
           "sport": "sports_shop", "gifts": "gift"}
 CALLS = ("Повелете, само разгледајте!", "Денес има попуст, ама само за Вас.", "Тоа Ви стои како сошиено!", "Последно парче, утре го нема.",
@@ -241,10 +248,13 @@ class Hall:
             pois.cells[key] = [p for p in places if not self.in_hall(p[0], p[1])]
         for i, s in enumerate(self.shops):
             x, z = s["at"]
-            place = x, z, "shop", s["name"], s["y"], math.atan2(s["z"] - z, s["x"] - x)
-            title, paid, free = poi_vendors.V[VENDOR.get(s["kind"], s["kind"])]
-            rng = random.Random(i)
-            pois._menus[place[0], place[1], s["y"]] = title, rng.sample(paid, min(3, len(paid))) + rng.sample(free, min(1, len(free)))
+            s["name"] = SHOP_ALIASES.get(s["name"], s["name"])
+            category = "equipment" if s["kind"] == "equipment" else "shop"
+            place = x, z, category, s["name"], s["y"], math.atan2(s["z"] - z, s["x"] - x)
+            if category == "shop":
+                title, paid, free = poi_vendors.V[VENDOR.get(s["kind"], s["kind"])]
+                rng = random.Random(i)
+                pois._menus[x, z, s["y"]] = title, rng.sample(paid, min(3, len(paid))) + rng.sample(free, min(1, len(free)))
             pois.cells.setdefault((int(x // poi.CELL), int(z // poi.CELL)), []).append(place)
         pois.served = self.sold
 

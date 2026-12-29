@@ -33,6 +33,10 @@ Every worker owns the public space around each building as part of the same mode
 
 Include a walkable food court in every walk-in shopping centre. Check real tenant directories, photos and plans for its floor, access and layout. Mark inferred placements. Provide staffed counters with distinct working menus, shared seating, lighting, tray and table details, and clear circulation to stairs and exits. Register purchases through the existing shop and vendor systems only when the matching assets are installed. Test at the correct height, including insufficient funds, a successful order, payment and health changes, and leaving the counter. Check pedestrian loops, collision and nearby LOD in game.
 
+## Private shops
+
+Model private shops as exterior storefronts with closed collisions, including individual shops in malls. Only add an interior when it serves a critical gameplay function. Elektroelement qualifies because players can buy usable equipment that also spawns in the city. Test the actual interaction and its consequences. Keep public mall circulation and interactive food courts accessible. Use matching humorous aliases for individual shop signs and menus. Preserve mall names.
+
 ## Interior visual standard
 
 For every new or revised building with an interior, including public buildings, shops, stations and malls, target a believable real place at walking height. Apply this standard to existing interiors whenever they are touched.
