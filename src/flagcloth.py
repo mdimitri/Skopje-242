@@ -4,13 +4,13 @@ The drawing is the official one in a field of 280 x 140 (u from the hoist, v up,
 centre to the edges, and a disc kept apart from them by a red ring. World.flags holds the flags (x, z, y of the top of the hoist, height of the hoist);
 they come from the "flags" of the Ultra models, the school yards and the gates of the police stations and barracks. The cloth is one mesh
 that the shader bends for each flag. Its motion is a recording of a cloth simulation in a changing wind (assets/flag_motion.npz, written by
-tools/make_flag_motion.py): it hangs in a lull, lifts in a gust and swings round with the wind. One wind blows over the whole city, a gust
-reaches each flag a little later than the one before it.
+tools/make_flag_motion.py): it hangs in a lull, lifts in a gust and swings round with the wind of the whole city (wind.py).
 """
 import math
-from pathlib import Path
 
 import numpy as np
+
+import wind
 
 RED, GOLD = (216, 33, 38), (248, 233, 46)
 HALF_U, HALF_V = 140., 70.
@@ -21,9 +21,6 @@ RING, DISC = 25., 20.
 ASPECT = 2.                                             # length of the flag for a hoist of 1
 FAR = 700.                                              # metres: a flag further away is a few pixels
 SCHOOL_TOP, SCHOOL_H = 6.9, 1.0
-MOTION = Path(__file__).resolve().parents[1] / "assets" / "flag_motion.npz"
-WIND = .8, .6                                           # where the wind usually blows
-GUST_SPEED = 30.                                        # m/s at which a gust crosses the city
 
 
 def _circle(r, n=24):
@@ -98,7 +95,7 @@ class Motion:
     """The recorded cloth: one take per size of flag, all in the same wind."""
 
     def __init__(self):
-        with np.load(MOTION) as d:
+        with np.load(wind.MOTION) as d:
             self.hoists, self.fps = d["hoists"], int(d["fps"])
             self.takes = [(np.cumsum(d[f"take{k}"], 0, dtype=np.int32) * float(d["unit"])).reshape(-1, 231, 3).astype(np.float32)
                           for k in range(len(self.hoists))]
@@ -107,11 +104,11 @@ class Motion:
         """(places of the 21 x 11 nodes in hoists, direction of the wind) for the flag at x, z with hoist h."""
         own = (x * .377 + z * .619) % 1.                                     # each flag is a little out of step and stands a little differently
         take = self.takes[int(np.abs(self.hoists - h).argmin())]
-        f = (t - (x * WIND[0] + z * WIND[1]) / GUST_SPEED - 1.6 * own) * self.fps
+        f = (t - (x * wind.WAY[0] + z * wind.WAY[1]) / wind.GUST_SPEED - 1.6 * own) * self.fps
         k = math.floor(f)
         f -= k
         a, b, c, d = (take[(k + i) % len(take)] for i in (-1, 0, 1, 2))
-        turn = math.atan2(WIND[1], WIND[0]) + .3 * (own - .5)
+        turn = math.atan2(wind.WAY[1], wind.WAY[0]) + .3 * (own - .5)
         return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))), (math.cos(turn), math.sin(turn))
 
 
@@ -206,10 +203,10 @@ class Cloth:
             return
         rl.rl_disable_backface_culling()
         for x, z, y, h in near:
-            nodes, wind = self.motion.at(t, x, z, h)
+            nodes, way = self.motion.at(t, x, z, h)
             nodes = np.ascontiguousarray(nodes, np.float32)
             rl.set_shader_value_v(self.sh, self.loc["node"], ffi.cast("float *", nodes.ctypes.data), rl.SHADER_UNIFORM_VEC3, len(nodes))
-            rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[2]", wind), rl.SHADER_UNIFORM_VEC2)
+            rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[2]", way), rl.SHADER_UNIFORM_VEC2)
             rl.set_shader_value(self.sh, self.loc["flag"], ffi.new("float[4]", [x, y, z, h]), rl.SHADER_UNIFORM_VEC4)
             rl.draw_model(self.model, (0., 0., 0.), 1., rl.WHITE)
         rl.rl_enable_backface_culling()

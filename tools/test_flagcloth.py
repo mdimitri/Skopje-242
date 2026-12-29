@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import flagcloth
+import wind
 
 
 class FlagTest(unittest.TestCase):
@@ -56,6 +57,16 @@ class FlagTest(unittest.TestCase):
         self.assertGreater(np.corrcoef(a, b)[0, 1], .8)
         self.assertGreater(np.abs(a - b).max(), .02)
         np.testing.assert_allclose(m.at(3., 5., 5., 1.3)[0], m.at(3. + 3600 * 5, 5., 5., 1.3)[0], atol=1e-3)
+
+    def test_trees_feel_the_wind_of_the_flags(self):
+        m, gale = flagcloth.Motion(), wind.table()
+        self.assertEqual(gale.shape, (wind.LOOP + 2, 4))
+        np.testing.assert_array_equal(gale[-2:], gale[:2])                                               # the loop closes
+        push = np.hypot(gale[:-2, 0], gale[:-2, 1])
+        self.assertLess(push.min(), .02)
+        self.assertGreater(push.max(), .8)
+        lift = np.array([m.at(s, 0., 0., 1.3)[0].reshape(11, 21, 3)[:, -1, 1].mean() for s in range(wind.LOOP)])
+        self.assertGreater(np.corrcoef(push, lift)[0, 1], .7)                                            # flags fly when the trees lean
 
 
 if __name__ == "__main__":

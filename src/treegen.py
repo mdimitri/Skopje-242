@@ -977,9 +977,10 @@ def tree_mesh(species, lvl, seed, shadow=False):
 
         ys = np.concatenate([a[0][:, 1] for a in (sol, crd) if len(a[0])] or [np.zeros(1)])
         h = max(2.0, float(ys.max()))
+        give = min(1., max(.3, h / 8.))                      # a bush bends less far than a tree
         for arrs, flag in ((sol, 0), (crd, 128)):
             if len(arrs[0]):
-                arrs[2][:, 3] = (flag + np.clip(arrs[0][:, 1] / h, 0, 1) ** 1.6 * 127).astype(np.uint8)
+                arrs[2][:, 3] = (flag + np.clip(arrs[0][:, 1] / h, 0, 1) ** 1.6 * 127 * give).astype(np.uint8)
         _MESH[key] = (sol, crd)
     return _MESH[key]
 

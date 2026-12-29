@@ -1,4 +1,5 @@
 """Simulates the flags' cloth in a changing wind and writes assets/flag_motion.npz, which src/flagcloth.py plays on every pole.
+The wind itself is saved with it: the trees and the grass sway in the same one (src/wind.py).
 
 Cloth of 120 g/m2 held along the hoist: weight, air pressure across it, drag along it, stiffness, the pole, and its own folds in the way.
 The wind has gusts, lulls and shifts of direction, with turbulence that drifts along the cloth. The recording is a loop that starts and
@@ -30,6 +31,12 @@ def wind_table():
     k = np.array(WIND, float)
     k = np.concatenate([k - (LOOP, 0, 0), k, k + (LOOP, 0, 0)])
     return PchipInterpolator(k[:, 0], k[:, 1]), PchipInterpolator(k[:, 0], np.radians(k[:, 2]))
+
+
+def gusts():
+    """The wind at each second, for the trees and the grass (src/wind.py)."""
+    t = np.arange(LOOP)
+    return np.stack([f(t) for f in wind_table()], 1)
 
 
 class Turbulence:
@@ -144,7 +151,7 @@ def simulate(h):
 def main():
     with ProcessPoolExecutor(len(HOISTS)) as ex:
         takes = list(ex.map(simulate, HOISTS))
-    data = {"hoists": np.array(HOISTS), "fps": np.array(FPS), "unit": np.array(UNIT)}
+    data = {"hoists": np.array(HOISTS), "fps": np.array(FPS), "unit": np.array(UNIT), "wind": gusts()}
     for k, take in enumerate(takes):
         q = np.round(take / UNIT).astype(np.int16)
         data[f"take{k}"] = np.diff(q, axis=0, prepend=np.zeros_like(q[:1]))       # steps between frames pack smaller than places

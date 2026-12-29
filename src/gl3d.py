@@ -12,6 +12,7 @@ import carsketch
 import wheels
 import carwear
 import flagcloth
+import wind
 import livery
 import actions
 import characterart
@@ -6067,8 +6068,8 @@ def apply_building_detail(model, material):
 # the fragment shader cuts the sprite texture's alpha out and lights it like every other prop (sun + shadow map).
 TREE_VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp; uniform mat4 matModel; uniform float time; uniform vec3 wind;
-out float localHeight;
+uniform mat4 mvp; uniform mat4 matModel; uniform float time; uniform float sway;      // metres the top of a tall tree swings
+""" + wind.GLSL + """out float localHeight;
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp;
 flat out float leafCard;
 void main(){
@@ -6076,14 +6077,15 @@ void main(){
   float a = vertexColor.a * 255.0; float leaf = step(127.5, a); float w = (a - 128.0 * leaf) / 127.0;
   leafCard = leaf;
   vec3 p = vertexPosition;
-  float ph = p.x * 0.045 + p.z * 0.037;                                        // a gust front sweeping over the trees
-  float gust = 0.65 + 0.35 * sin(time * 0.37 + ph * 0.5);
-  float sway = sin(time * 1.15 + ph) + 0.5 * sin(time * 2.3 + ph * 1.7);
-  p.xz += wind.xy * (sway * w * wind.z * gust);
+  wp = (matModel * vec4(p, 1.0)).xyz;
+  vec4 air = windAt(wp.xz, time);
+  float ph = wp.x * 0.11 + wp.z * 0.09;                                        // neighbours are a little out of step
+  float swing = sin(time * 1.7 + ph) + 0.45 * sin(time * 2.9 + ph * 1.7);
+  vec2 bend = (1.3 * air.xy + swing * vec2(0.6 * air.z - 0.2 * air.w, 0.6 * air.w + 0.2 * air.z)) * (w * sway);   // leans with the gust, swings on it
+  p += vec3(bend.x, 0.0, bend.y) * mat3(matModel);
   float f1 = sin(time * 5.1 + p.x * 3.7 + p.z * 2.9 + p.y * 3.3), f2 = sin(time * 4.3 + p.x * 2.3 - p.z * 3.1);
-  p += vec3(f1, 0.4 * f1, f2) * (leaf * w * 0.035 * wind.z);                   // leaf shimmer
+  p += vec3(f1, 0.4 * f1, f2) * (leaf * w * 0.12 * sway * dot(air.zw, vec2(0.8, 0.6)));   // the leaves flutter
   localHeight = vertexPosition.y;
-  wp = (matModel * vec4(vertexPosition, 1.0)).xyz;
   wpos = wp.xz;
   gl_Position = mvp * vec4(p, 1.0); }"""
 def tree_view_glsl():
@@ -6205,7 +6207,7 @@ _tree = None
 
 
 def tree_pack():
-    """(shader, atlas texture, wind uniform location, time uniform location) for the runtime trees, or None when the GPU cannot do it."""
+    """(shader, atlas texture, sway uniform location, time uniform location) for the runtime trees, or None when the GPU cannot do it."""
     global _tree
     if _tree is not None:
         return _tree or None
@@ -6234,7 +6236,8 @@ def tree_pack():
             rl.set_shader_value(sh, loc_t1, ffi.new("int *", 1), rl.SHADER_UNIFORM_INT)
         _sun_register(sh)
         surfacepack.register(sh)
-        _tree = (sh, tex, rl.get_shader_location(sh, "wind"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"), rl.get_shader_location(sh, "treeFade"), pbr_tex)
+        wind.bind(sh)
+        _tree = (sh, tex, rl.get_shader_location(sh, "sway"), rl.get_shader_location(sh, "time"), rl.get_shader_location(sh, "cut"), rl.get_shader_location(sh, "treeFade"), pbr_tex)
     except Exception as e:  # noqa: BLE001 - no runtime trees then (the world is built without baked ones)
         print(f"[gfx] runtime trees off: {e}")
     return _tree or None
@@ -6274,12 +6277,12 @@ def tree_cut(y):
         rl.set_shader_value(d[0], d[4], rl.ffi.new("float *", float(y)), rl.SHADER_UNIFORM_FLOAT)
 
 
-def tree_wind(t, amp=0.22, direction=(0.8, 0.6)):
-    """Wind for this frame: t seconds, sway in metres at the very top of a tree (the leaves shimmer in proportion), horizontal direction."""
+def tree_wind(t, amp=0.3):
+    """Wind for this frame (wind.py): t seconds, sway in metres at the very top of a tall tree (the leaves flutter in proportion)."""
     d = tree_pack()
     if d is None:
         return
-    rl.set_shader_value(d[0], d[2], rl.ffi.new("float[3]", [direction[0], direction[1], amp]), rl.SHADER_UNIFORM_VEC3)
+    rl.set_shader_value(d[0], d[2], rl.ffi.new("float *", float(amp)), rl.SHADER_UNIFORM_FLOAT)
     rl.set_shader_value(d[0], d[3], rl.ffi.new("float *", float(t)), rl.SHADER_UNIFORM_FLOAT)
     tree_cut(1e9)
 

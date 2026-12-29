@@ -124,7 +124,7 @@ void main(){
 """
 
 
-WIND_SWAY = 0.22                        # metres the very top of a tree sways in the breeze (leaves shimmer in proportion); 0 = still
+WIND_SWAY = 0.30                        # metres the very top of a tree sways in a strong gust (leaves shimmer in proportion); 0 = still
 DETAIL_MATS = (17, 18, 19)                 # tools/build_world.py "glaz", MAT_KIT2, MAT_KIT3: pieces on walls and roofs
 
 

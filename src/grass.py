@@ -9,6 +9,7 @@ import raylib as RL
 
 import gl3d
 import medians
+import wind
 
 _state = None  # (shader, atlas_tex, loc_cam, loc_right, loc_time, loc_fade, loc_ibase, u_cam, u_right, u_time, u_fade, u_ibase)
 _ident = None
@@ -35,7 +36,7 @@ out vec3 mulColor;
 out vec3 addColor;
 out float fragTip;
 out float fragSun;
-const vec2 SCATTER[12] = vec2[12](
+""" + wind.GLSL + """const vec2 SCATTER[12] = vec2[12](
   vec2(0.0, 0.0),
   vec2(-0.20906, 0.19147),
   vec2(0.03526, -0.39923),
@@ -118,9 +119,10 @@ void main(){
     p.xz += right * corner.x * (halfW + .32 * spread);
     float sink = flower ? .035 : .01 + height * (slot < 116.0 ? .16 : .06);
     p.y += mix(-sink, height * (1.0 - .41 * spread) * scale, tip);
+    vec4 air = windAt(p.xz, time);
     float phase = time * 2.3 + p.x * .19 + p.z * .15 + h * 1.4;
-    float gust = sin(phase) * .10 + sin(phase * 2.4 + p.x * .48) * .04;
-    p.xz += vec2(1.0,.65) * gust * tip * scale * min(height * 1.7, flower ? .42 : 1.0);
+    vec2 gust = air.xy * .16 + air.zw * (sin(phase) * .11 + sin(phase * 2.4 + p.x * .48) * .045);
+    p.xz += gust * tip * scale * min(height * 1.7, flower ? .42 : 1.0);
     tipK = flower ? .55 + .44 * tip : mix(tip, .54, spread);
   }
   vec2 tile = vec2(mod(slot,16.0), floor(slot/16.0));
@@ -201,6 +203,7 @@ def _ensure():
             if not sh.id or sh.id == rl.rl_get_shader_id_default():
                 return None
             gl3d._sun_register(sh)
+            wind.bind(sh)
             tex, pbr_tex = _make_atlas()
             loc_t1 = rl.get_shader_location(sh, "texture1")
             if loc_t1 >= 0:
