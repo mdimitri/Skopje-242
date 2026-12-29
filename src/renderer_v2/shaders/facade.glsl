@@ -38,6 +38,7 @@ vec3 bronzeLight(vec3 p,vec3 n,vec3 V,float tone,float green,float dist,float su
 
 // Distance to the closest actual ceiling strip in local metres.
 vec2 stripOffset(vec2 q,bool biser,float level){
+    if(mallGrid.z<0.) return q-round(q/vec2(2.25,4.))*vec2(2.25,4.);
     // GTC has a narrower third floor. The light grid begins two metres inside each plan.
     if(abs(mallGrid.z-4.5)<.01){
         vec2 start=level>1.5 ? vec2(-96.,-18.) : vec2(-124.48,-75.38);
@@ -62,15 +63,17 @@ vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
     mat2 local=mat2(hallSide.x,-hallSide.y,hallSide.y,hallSide.x);
     vec2 q=local*(wp.xz-mallGrid.xy);
     bool biser=abs(mallGrid.z-4.2)<.01;
-    float level=round((wp.y-mallGrid.w)/mallGrid.z);
+    bool shop=mallGrid.z<0.;
+    float level=shop ? 0. : round((wp.y-mallGrid.w)/mallGrid.z);
     float h=wp.y-mallGrid.w-level*mallGrid.z;
     float ceiling=biser ? (level<.5 ? 3.85 : 3.59) : mallGrid.z-(mallGrid.z>4.6 ? .47 : .35);
-    float above=mod(wp.y-mallGrid.w+.12,mallGrid.z)-.12;
+    if(shop) ceiling=-mallGrid.z;
+    float above=shop ? h : mod(wp.y-mallGrid.w+.12,mallGrid.z)-.12;
     vec2 offset=stripOffset(q,biser,level);
     float pool=exp(-dot(offset,offset)*.29);
     vec2 atrium=biser ? (q-vec2(-2.9,22.))/vec2(6.,8.) : (q-vec2(10.5,8.5))/vec2(4.,3.);
     if(mallGrid.z>4.4) atrium=vec2(q.x/70.,q.y/8.);
-    float sky=exp(-dot(atrium,atrium))*(1.-clamp(wetInfo.z,0.,1.));
+    float sky=shop ? 0. : exp(-dot(atrium,atrium))*(1.-clamp(wetInfo.z,0.,1.));
     float ndv=clamp(dot(N,V),0.,1.);
     float rim=pow(1.-ndv,4.);
     vec3 R=reflect(-V,N);
@@ -96,7 +99,8 @@ vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
         float wear=(.5*patina+.24*grain+.26*scuff)*(1.-smoothstep(8.,25.,dist));
         lit*=1.08+.085*(tile-.5)-.2*wear-.36*joint-.085*scuff*(1.-smoothstep(3.,9.,dist));
         vec2 hit=q+local*R.xz*(ceiling-.09)/max(R.y,.08);
-        vec2 strip=max(abs(stripOffset(hit,biser,level))-vec2(biser ? .74 : .57,.14),0.);
+        vec2 extent=shop ? vec2(.07,1.47) : vec2(biser ? .74 : .57,.14);
+        vec2 strip=max(abs(stripOffset(hit,biser,level))-extent,0.);
         float blur=.12+.7*wear+.018*dist;
         float shine=exp(-dot(strip,strip)/(blur*blur));
         vec2 windowBox=max(abs(hit-vec2(-2.9,22.))-vec2(4.8,6.8),0.);
@@ -191,7 +195,7 @@ void main(){
     // Only the jittered detail pass enables attachment 1. Negative depth
     // distinguishes static facades from actor motion and its -1 reset code.
     facadeSample=vec4(0.,0.,-2.-1./gl_FragCoord.w,1.);
-    if(room && mallGrid.z>0.){
+    if(room && mallGrid.z!=0.){
         finalColor=vec4(mallSurface(base,N,V,glazing,metal,dist),1.);
         return;
     }

@@ -166,7 +166,7 @@ class Site(Arcade):
                 pts=[w.at(u,self.y+v,-.16) for u,v in [(a,h),(a,self.height),(b,self.height),(b,h)]]
                 self.face(pts,IVORY,(-nx,0,-nz),light=1)
 
-    def write(self, name, status, district="Аеродром", address=""):
+    def write(self, name, status, district="Аеродром", address="", strip_origin=None):
         common=dict(district=district,status=status,address=address)
         write_ultra_asset(self.shell,name,self.shell.cx,self.shell.cz,self.q,freestanding=False,
                           extra=dict(gates=self.gates,noStairs=True,noSkirt=True,solids=self.shell.solids),
@@ -174,6 +174,8 @@ class Site(Arcade):
         hall=dict(floors=self.levels,ceilings=self.ceilings,rooms=self.rooms,voids=self.voids,
                   shops=self.shops,lanes=self.lanes,treads=self.treads,
                   lighting=[*self.start,*self.t,self.lights or [list(self.outline.bounds)]])
+        if strip_origin is not None:
+            hall["stripOrigin"] = self.pt(*strip_origin)
         interior = dict(inside=True, hall=hall, solids=self.solids)
         if self.key not in ("jane", "arena_hotel"):
             interior["dig"] = [[self.loops(part)[0], self.y-.31]

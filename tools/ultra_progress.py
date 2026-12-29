@@ -153,7 +153,16 @@ def base_image(w):
     return img
 
 
-def draw_map():
+def input_stamp():
+    return tuple(p.stat().st_mtime_ns for p in (CAT, PLAN, WORLD / "manifest.json", ROOT / "data/osm/buildings.json"))
+
+
+def syncing():
+    # A rebase can temporarily expose an old plan while the current queue is stashed.
+    return any((ROOT / ".git" / flag).exists() for flag in ("rebase-merge", "rebase-apply", "index.lock"))
+
+
+def draw_map(watch_stamp=None):
     CACHE.mkdir(parents=True, exist_ok=True)
     OUT.parent.mkdir(exist_ok=True)
     plan = json.loads(PLAN.read_bytes())
@@ -258,17 +267,30 @@ def draw_map():
                         if not diff.crop(box).getbbox():
                             img.paste(old.crop(box), box)
     img.save(tmp, compress_level=4)
+    if watch_stamp is not None and (syncing() or input_stamp() != watch_stamp):
+        tmp.unlink(missing_ok=True)
+        return
     tmp.replace(OUT)
     print(OUT, img.size, dict(counts), "unmatched shells", len(sites)-len(matches), flush=True)
 
 
-if __name__ == "__main__":
+def watch():
     last = None
     while True:
-        stamp = tuple(p.stat().st_mtime_ns for p in (CAT, PLAN, WORLD / "manifest.json", ROOT / "data/osm/buildings.json"))
-        if stamp != last:
-            draw_map()
-            last = stamp
-        if "--watch" not in sys.argv:
-            break
+        try:
+            if not syncing():
+                stamp = input_stamp()
+                if stamp != last:
+                    draw_map(stamp)
+                    if not syncing() and input_stamp() == stamp:
+                        last = stamp
+        except (FileNotFoundError, PermissionError, json.JSONDecodeError) as error:
+            print("Map input or output temporarily unavailable", error, flush=True)
         time.sleep(3)
+
+
+if __name__ == "__main__":
+    if "--watch" in sys.argv:
+        watch()
+    else:
+        draw_map()

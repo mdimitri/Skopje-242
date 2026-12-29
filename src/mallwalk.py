@@ -30,6 +30,16 @@ SITES = {
     "osm_37977769_Tech": "osm_square_tech_inside",
     "osm_285071260_Bread": "osm_square_bread_inside",
     "osm_28221187_EastGate": "osm_square_eastgate_inside",
+    "osm_38093363_KPSport": "osm_square_kpsport_inside",
+    "osm_1273549904_KPGrocery": "osm_square_kpgrocery_inside",
+    "osm_175905540_CairIdrizi": "osm_square_cair_idrizi_inside",
+    "osm_175905539_CairMaternity": "osm_square_cair_maternity_inside",
+    "osm_120978936_Soloprom": "osm_square_soloprom_inside",
+    "osm_120974473_ZitoKV": "osm_square_zitokv_inside",
+    "osm_175912104_CairMunicipality": "osm_square_cair_municipality_inside",
+    "osm_175912098_CairInstitute": "osm_square_cair_institute_inside",
+    "osm_301761698_Nikob": "osm_square_nikob_inside",
+    "osm_674127523_Promo": "osm_square_promo_inside",
 }
 
 
@@ -43,6 +53,9 @@ class Hall(gtchall.Hall):
             x, z, c, s, boxes = plan["lighting"]
             pitch = self.floors[1]-self.floors[0] if len(self.floors) > 1 else 0.
             self.grid = [x, z, pitch, self.floors[0]]
+            if "stripOrigin" in plan and len(self.floors) == 1:
+                # A negative pitch describes one shop floor with longitudinal strip lights.
+                self.grid = [*plan["stripOrigin"], self.floors[0]-self.ceilings[0], self.floors[0]]
             u, v = x*c + z*s, z*c - x*s
             rects = [value for a, b, r, t in boxes for value in
                      (u + (a+r)/2, v + (b+t)/2, (r-a)/2, (t-b)/2)]

@@ -45,6 +45,16 @@ class MallWalk(unittest.TestCase):
         self.sim = SimpleNamespace(mode="foot", client=False, walker=self.wk, clock=SimpleNamespace(hour=14.),
                                    peds=SimpleNamespace(list=[]), focus=lambda: (self.wk.x, self.wk.y), ev=lambda *a, **k: None)
 
+    def test_single_store_strip_lights_leave_hall_bounds_at_original_origin(self):
+        shop = plan(0, 1)
+        shop.update(lighting=[10, 5, 1, 0, [[-10, -5, 10, 5]]])
+        original = mallwalk.Hall(shop)
+        self.assertEqual(original.grid, [10, 5, 0, 0])
+        shop["stripOrigin"] = [3., 4.]
+        tiled = mallwalk.Hall(shop)
+        self.assertEqual(tiled.light, original.light)
+        self.assertEqual(tiled.grid, [3., 4., -3.5, 0])
+
     def test_requires_matching_open_shell_and_collision(self):
         self.world.gates.pop(0)
         self.world.ultra_shapes.pop(1)
