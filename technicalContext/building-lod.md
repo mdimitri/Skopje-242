@@ -93,7 +93,17 @@ position at publication, nearest first on upgrade and farthest first on
 downgrade. The shared `gl3d.lod_band` mask also sweeps the existing tree
 transition horizontally from the avatar. Both draws write opaque depth on
 complementary pixels. `bake.Streamer.update` retires the outgoing models.
-Run `tools/test_renderer_v2.py` for shader and pixel coverage checks.
+At native resolution with AA enabled, `Present.facade_offset` cycles through a
+centred 4×4 grid. The main perspective detail pass (materials 17–19) shifts
+only its projection and enables the existing motion attachment. `facade.glsl`
+stores −2 minus eye depth in its blue channel, distinct from actor depth and
+the −1 reset marker. `resolve.frag` checks visibility against current depth,
+reprojects with the unshifted camera and blends up to 15/16 of the previous
+colour at rest. This is a rolling estimate with one new sample per frame.
+Motion reduces history weight and restores colour rejection. Reconstruction
+keeps its own jitter. Missing motion or depth targets skip facade jitter.
+Run `tools/test_renderer_v2.py` and `tools/test_v2_motion.py` for shader, sample
+pattern, motion and pixel coverage checks.
 `SK242_BUILDING_TIER` pins a diagnostic tier.
 `tools/v2/cook.py` can prebuild corner lookups. `renderer_v2/pages.py` also
 builds missing lookups from installed sources (`closest_budget` cooks only the requested

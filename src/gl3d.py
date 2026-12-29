@@ -5880,7 +5880,8 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
 _BUILD_HEADER = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform vec4 colDiffuse; uniform vec4 colSpecular;
-out vec4 finalColor;
+layout(location=0) out vec4 finalColor;
+layout(location=1) out vec4 facadeSample;
 """ + BUMP_FN + surfacepack.SHADER
 BUILD_FS = _BUILD_HEADER + _LOD_FS + renderer_v2.shader("opening.glsl") + renderer_v2.shader("facade.glsl")
 _bld = None

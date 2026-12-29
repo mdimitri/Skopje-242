@@ -102,9 +102,13 @@ void main() {
     vec4 old=previousFromCurrent*vec4(vec3(fragTexCoord,z)*2.0-1.0,1.0);
     vec3 q=old.xyz/max(old.w,.000001)*.5+.5;
     float expected=distanceAt(q.z);
+    bool facade=false;
     if(useMotion==1 && clipInfo.z<.5) {
         vec4 object=texture(motionTex,uv);
-        if(object.a>.5){
+        if(object.b < -2.){
+            // Later opaque draws may have covered the facade without writing motion.
+            facade=abs(depth+object.b+2.) < max(.02,.003*depth);
+        }else if(object.a>.5){
             q.xy=object.xy;
             expected=object.b;
         }
@@ -118,11 +122,23 @@ void main() {
         vec4 prior=texture(historyTex,q.xy);
         float valid=1.0-smoothstep(0.006,0.023,abs(prior.a-expected)/max(expected,1.0));
         vec3 history=prior.rgb*prior.rgb;
-        float delta=length(c-history)/(0.08+length(c)+length(history));
-        float trust=valid*(1.0-smoothstep(.08,.38,delta));
         confidence=valid;
-        float reuse=dot(jitter,jitter)>0. ? .82 : .67;
-        c=mix(c,clamp(history,lo,hi),trust*reuse);
+        vec2 travel=(q.xy-fragTexCoord)/pixel;
+        if(facade && dot(travel,travel)<.0225){
+            // A thin groove may miss all five current taps. Clipping the
+            // history to their range would erase its accumulated coverage.
+            c=mix(c,history,valid*(15./16.));
+        }else{
+            float delta=length(c-history)/(0.08+length(c)+length(history));
+            float trust=valid*(1.0-smoothstep(.08,.38,delta));
+            float reuse=dot(jitter,jitter)>0. ? .82 : .67;
+            if(facade){
+                float moving=smoothstep(.15,3.,length(travel));
+                trust=mix(valid,trust,moving);
+                reuse=mix(15./16.,.60,moving);
+            }
+            c=mix(c,clamp(history,lo,hi),trust*reuse);
+        }
     }
     finalColor=vec4(diagnostic==6 ? vec3(1.-confidence,confidence,0.) : sqrt(c),depth);
 }

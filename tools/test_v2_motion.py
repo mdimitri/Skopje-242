@@ -34,6 +34,15 @@ def check():
         p.hdr_adapt = 1 <= frame <= 3
         rl.begin_drawing()
         p.begin(True)
+        if frame<3:
+            assert p.facade_offset() is None  # reconstruction already shifts the scene
+        elif frame==3:
+            grid=np.array([p.facade_offset() for _ in range(16)])*[120,75]
+            assert len(np.unique(grid,axis=0))==16
+            np.testing.assert_allclose(grid.mean(0),0,atol=1e-7)
+            for block in grid.reshape(4,4,2):
+                assert len(np.unique(np.sign(block),axis=0))==4
+            np.testing.assert_allclose(np.array(p.facade_offset())*[120,75],grid[0])
         assert p.ui.texture.width==240
         assert p.rt.texture.width==(160 if frame<3 else 240)
         rl.rl_set_clip_planes(.2,100.)

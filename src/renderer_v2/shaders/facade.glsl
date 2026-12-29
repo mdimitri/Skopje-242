@@ -138,6 +138,9 @@ void main(){
     float rain=wetInfo.x;
     float rough=mix(0.82,0.38,rain*(wall?0.25:1.0));
     lodClip(wp);
+    // Only the jittered detail pass enables attachment 1. Negative depth
+    // distinguishes static facades from actor motion and its -1 reset code.
+    facadeSample=vec4(0.,0.,-2.-1./gl_FragCoord.w,1.);
     if(room && mallGrid.z>0.){
         finalColor=vec4(mallSurface(base,N,V,glazing,metal,dist),1.);
         return;

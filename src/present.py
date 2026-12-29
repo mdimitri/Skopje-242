@@ -7,6 +7,11 @@ import os
 import pyray as rl
 import renderer_v2
 
+# Centred 4x4 grid. Every four frames visit all four quadrants, rows and columns.
+FACADE_SAMPLES = tuple(((x-1.5)/4, (y-1.5)/4) for x,y in (
+    (1,1),(3,2),(0,3),(2,0), (2,2),(0,1),(3,0),(1,3),
+    (1,2),(3,1),(0,0),(2,3), (2,1),(0,2),(3,3),(1,0)))
+
 def _color_target(w, h, hdr=False):
     """2D offscreen render texture WITHOUT a depth renderbuffer (saves 4 B/px on bloom, UI, reflections, resolve, ground)."""
     fbo = rl.rl_load_framebuffer()
@@ -478,6 +483,7 @@ class Present:
         self.motion_tex = None
         self.resolved = None
         self.sample = 0
+        self.facade_sample = 0
         self.jitter = (0., 0.)
         self.camera = None
         self.hdr_adapt = False
@@ -541,6 +547,13 @@ class Present:
                 except Exception:
                     pass
         return self.depth
+
+    def facade_offset(self):
+        if self.motion_tex is None or not self.depth or self.jitter != (0., 0.):
+            return None
+        dx, dy = FACADE_SAMPLES[self.facade_sample]
+        self.facade_sample = (self.facade_sample+1)%len(FACADE_SAMPLES)
+        return 2*dx/self.rt.texture.width, 2*dy/self.rt.texture.height
 
     def activate(self, w, h, reconstruct=False):
         """Loop start: choose the buffer size, map the mouse (call once per frame, before reading input)."""

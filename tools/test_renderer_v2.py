@@ -90,6 +90,24 @@ def check_history():
                         np.testing.assert_allclose((pixel.r, pixel.g, pixel.b), rgb, atol=2)
                     finally:
                         rl.unload_image(image)
+                # The cube front is 4.5 m away. A matching facade marker keeps
+                # subpixel coverage, but a marker behind the cube must not.
+                marker = present._hdr_target(w, h)
+                try:
+                    red = np.full((h,w,4), [200/255,30/255,20/255,1.], np.float16)
+                    rl.update_texture(scene.texture,rl.ffi.cast("void *",red.ctypes.data))
+                    for code, expected in ((-6.5,(54,30,194)),(-9.,(200,30,20))):
+                        data = np.full((h,w,4), [0.,0.,code,1.], np.float16)
+                        rl.update_texture(marker.texture,rl.ffi.cast("void *",data.ctypes.data))
+                        result = resolve.run(scene,depth,state,present._hdr_target,motion=marker.texture)
+                        image = rl.load_image_from_texture(result.texture)
+                        try:
+                            pixel = rl.get_image_color(image,w//2,h//2)
+                            np.testing.assert_allclose((pixel.r,pixel.g,pixel.b),expected,atol=3)
+                        finally:
+                            rl.unload_image(image)
+                finally:
+                    rl.unload_render_texture(marker)
                 transmission = []
                 for rain in (0.,1.):
                     resolve.run(scene,depth,state[:-1]+(rain,),present._hdr_target)

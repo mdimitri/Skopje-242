@@ -3594,6 +3594,7 @@ def main():
         city = None if indoor_ or cp_covered or not street_on else renderer.farview
         present.reflections.prepare(cam, key, city, sim.clock.dark)
         present.begin(True)
+        renderer.facade_jitter = present.facade_offset() if sf_on and cfg["aa"] else None
         try:
             rl.clear_background(rl.Color(26, 28, 32, 255))
             renderer.indoor = gtc if indoor_ else None           # in the mall: its hall instead of the city around
