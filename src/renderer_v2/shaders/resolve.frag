@@ -119,12 +119,15 @@ void main() {
     }
     float confidence=0.;
     if(clipInfo.w>.5 && expected>0. && old.w>0.0 && z<1.0 && all(greaterThan(q,vec3(0))) && all(lessThan(q,vec3(1)))) {
-        vec4 prior=texture(historyTex,q.xy);
+        vec2 travel=(q.xy-fragTexCoord)/pixel;
+        bool still=facade && dot(travel,travel)<.0225;
+        // Avoid repeatedly filtering the same history through round-off
+        // in the inverse view projection when the camera is stationary.
+        vec4 prior=texture(historyTex,still ? fragTexCoord : q.xy);
         float valid=1.0-smoothstep(0.006,0.023,abs(prior.a-expected)/max(expected,1.0));
         vec3 history=prior.rgb*prior.rgb;
         confidence=valid;
-        vec2 travel=(q.xy-fragTexCoord)/pixel;
-        if(facade && dot(travel,travel)<.0225){
+        if(still){
             // A thin groove may miss all five current taps. Clipping the
             // history to their range would erase its accumulated coverage.
             c=mix(c,history,valid*(15./16.));
