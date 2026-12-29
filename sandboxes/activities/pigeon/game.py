@@ -599,7 +599,7 @@ class Roam:
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
         t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
-        self.vision.look, self.vision.blink = tuple(cfg.get("pigeon_"+a, b) for a, b in (("color", 1.), ("light", 1.), ("sharp", 0.), ("uv", 1.))), cfg.get("pigeon_blink", 1.)
+        self.vision.look, self.vision.blink = tuple(cfg.get("pigeon_"+a, b) for a, b in (("color", 1.), ("light", 1.), ("sharp", .5), ("uv", 1.))), cfg.get("pigeon_blink", 1.)
         self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.),
                            cfg.get("pigeon_spread", .5), cfg.get("pigeon_edge", 1.))
         cam, near = self.camera(dt)
@@ -630,7 +630,7 @@ class Roam:
                            cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
         present.warp = self.vision.warp if self.view == EYES else None
-        present.detail = cfg.get("pigeon_res", 1.) if self.view == EYES else 1.     # from the next frame on
+        present.detail = cfg.get("pigeon_res", 1.3) if self.view == EYES else 1.     # from the next frame on
         rl.begin_drawing()
         present.reflections.prepare(cam, key, r.farview, dark)
         present.begin(True)

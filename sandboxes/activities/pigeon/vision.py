@@ -99,9 +99,11 @@ class Vision:
         self.spread = *turn, edge
         side = math.radians(min(side*wide, 71.25))
         x = max(math.tan(side)*1.17, 1.65*min(wide, 1.))            # a margin for the corners of the bent picture, and room to look down
+        if OPTIONS[self.option][1] == 1:                            # the one wide picture needs less, and what is not drawn makes the rest sharper
+            x = max(math.tan(side)*1.02, 1.67*min(wide, 1.))
         y = x/self.aspect
         self.lens = x, y
-        low = .94-.16*max(0., spread-.5)
+        low = (.97 if OPTIONS[self.option][1] == 1 else .94)-.30*max(0., spread-.5)
         self.reach = side, min(math.radians(EDGE*wide), math.atan(y*math.cos(side))*.97), *(min(math.radians(a*wide), math.atan(y)*low) for a in (UP, DOWN))
         if OPTIONS[self.option][1] == 2:                            # the corners of each eye's picture reach a little further: 1.098 and 1.084 times
             outer = turn[1]+turn[2]*1.098
