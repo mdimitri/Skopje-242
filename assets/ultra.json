@@ -1665,60 +1665,60 @@
       "size": 97276
     },
     "osm_1363071266_Centar": {
-      "bytes": 802736,
-      "glb": "f25f58b86938d3c4afeb417535879ca182758a988a3242915e9f04c36b24c47b",
-      "manifest": "5df03f9628d027e4403392f15ac880c53db560686d7d52127438a27e88e3a0cf",
-      "metadata": 2037,
-      "sha256": "270afa5085d693180fb3a0f5965ddc69cc2e1d1d730d087487b59bfecd10c1d4",
-      "size": 109420
+      "bytes": 2572716,
+      "glb": "1c11581593885c5e553b06f4f632509a5c1ad34c388fa7440da611e64de568e9",
+      "manifest": "fb55df263b7c160a647148a16b8b800da7f31d34dabca6c76841977ba4e058d0",
+      "metadata": 2040,
+      "sha256": "b82e1c7595ce8852b52fd599ef2d18ea1bf6858bb4cd5c19fa46a4832dc96a9a",
+      "size": 317100
     },
     "osm_1363071267_Centar": {
-      "bytes": 411060,
-      "glb": "6d2be20f44bfe96a12705c5e18ee5185c80d879a803f25b2ca14e480078e0acb",
-      "manifest": "65f0c446015ba9ad409c3530d0933c8e722f2d41452407dc1af60074f34d906e",
-      "metadata": 1797,
-      "sha256": "825174f9ed8e7dded18109c8cca7f6b5ef85a681f868229c50d721bb20b1d7e3",
-      "size": 48943
+      "bytes": 3465792,
+      "glb": "9aca26d1d90963b52b2063e680e994bfabc4ce32287c9e1d804a7ffa0b0f46c2",
+      "manifest": "4490bc72634fbb48c9ce886a3e549d2463a9e96a2f5701daa024b58bd443d8b1",
+      "metadata": 1802,
+      "sha256": "4fda434785ac567a2f2bb966c895b53bf3151c02180064ebd814ddb0357677e0",
+      "size": 430016
     },
     "osm_1363071268_Centar": {
-      "bytes": 903376,
-      "glb": "6d11b898d4e5e752ff4d371646be78f6923e4505ba1b34547cfdd779fc04edb7",
-      "manifest": "34cd2ae316855c753c53eb7b701289adb6d9fff061a82bec3ee020b2877e0593",
+      "bytes": 881104,
+      "glb": "41b988b1b211bcc01223687b92e01cd5dbcd4f474f2e137b19938e623d6f7b09",
+      "manifest": "09735739ee97ab127c58e2da4f1478efd6ff60ef81c6a69c7b66fbb2b720aaba",
       "metadata": 1711,
-      "sha256": "f5cd0cfab2afda7f503bc1a8bdedb683f4f9712fa4883ee821c5d8e236d0bee6",
-      "size": 95466
+      "sha256": "fce55c99603e0756f7bc41cb1481e370389971e8f49c7caed6a065c37255a2a6",
+      "size": 94503
     },
     "osm_1363071269_Centar": {
-      "bytes": 1239000,
-      "glb": "d27a8991ee56b435dc052cf88682aeb5a769f376693746942ea4d5b1924a84b2",
-      "manifest": "6d5e58d61bff0e0e180fc38f774a4d463a092ad17fccc521e6fa036ae34bffae",
-      "metadata": 1794,
-      "sha256": "17ffad140247638bd0c51e04e02f3067e3afb42bb342d52abc7cfca2ffd3c2fa",
-      "size": 136136
+      "bytes": 2254200,
+      "glb": "af2b9f6ec8dbeced801c80a8ea07078ee30df372106557ec903b78f5e72c2e1b",
+      "manifest": "d1b9fa4521b94ff58251a3250da33142d4f3e18deef1ccae54b78ecf79fc1db8",
+      "metadata": 1796,
+      "sha256": "65ff4e64bffe25eab3259eae28c3d83301fd9d01eed808baf01c1dbd2d0895bd",
+      "size": 242450
     },
     "osm_1363071270_Centar": {
-      "bytes": 349532,
-      "glb": "e94d9e2f7b0b489ba381628390c2b6d32136710932891615aa965498dd17370a",
-      "manifest": "2d44afefd71f2691d2e74132439f19708abd1b69c0a8ad1e4c014cd84b361b6d",
+      "bytes": 564140,
+      "glb": "0ffcb738e6d095225f396b67d044e053604c70cd3adafcacda0106e4d066745a",
+      "manifest": "4a176f37a5fdd8ca7c1432f19021b30564871f5486c3ac5416e33d4b05d1d1b9",
       "metadata": 1865,
-      "sha256": "e475cacc5426451ff464bb73ee288a2e394789b772080b01817e3f2d55eff2fe",
-      "size": 44004
+      "sha256": "d25486c469e1dd16b07e29be85d213398af2975b1823fd054e096a2e6ec89fc9",
+      "size": 67282
     },
     "osm_1363071271_Centar": {
-      "bytes": 540900,
-      "glb": "144a017949dfbc53d8a48c6c39b75d583e3c3f41d7d8b8ff102138d950383591",
-      "manifest": "fbd1f3f6ab83e75e5d3a51fcde9b0e18b8a119f65653d0fb8559d364ef25cfde",
-      "metadata": 1874,
-      "sha256": "3ebe63cd2a943f1ff12efe189d29fe90a4382ddc86444f49c5734c6762cffdd5",
-      "size": 72642
+      "bytes": 1089260,
+      "glb": "0f8002ab2158133e9575a9ddd0ef38419fcd7475490b561d3181f782dcc8ec7b",
+      "manifest": "282e7cbdc18ee31a4834fe2ae1aa969d6cb535f4f13580a276d2e3fceb91d47d",
+      "metadata": 1877,
+      "sha256": "9a1e5b7123fce22d63a3600b77a71a03acc8eac7b1aab8f77986877607549c7d",
+      "size": 113214
     },
     "osm_1363071272_Centar": {
-      "bytes": 279276,
-      "glb": "3889fe430a08bf01000f3b01d96a6ab31f23365931b05d975809ab858150a0ed",
-      "manifest": "0a85cc20db5b7b682a7adb6fcd39803621c9de0892207bdc0b70f7393904f8da",
+      "bytes": 721480,
+      "glb": "45ff913d1b731a83709349fad08af728b98d123060e2983aabb21852d36341b3",
+      "manifest": "da87b6579e0d11e848b5294f5046c4aba267bf83b64d84b4d16a1eb89c3c6ae4",
       "metadata": 1948,
-      "sha256": "95da4e8fcb724bc97259f62888a8ee45928d0dc40e22a825dc1984dd6ea9f756",
-      "size": 34843
+      "sha256": "7d4fe722148f3f516b78370ad4fd6fb6833aa81027b3d5298ec2ce8130eff546",
+      "size": 78876
     },
     "osm_1363071273_Ristic_Palace": {
       "bytes": 3276424,
@@ -2041,12 +2041,12 @@
       "size": 274900
     },
     "osm_1447160518_Centar": {
-      "bytes": 1999020,
-      "glb": "8f1580da23eac917eeb26c1f5960d0dbd01483f49b5ede7d16f4fb1b13b08c85",
-      "manifest": "92317289a1d3d063bb808e2700acfff0a3492d6388baffb6514ee03ecd893495",
+      "bytes": 2121408,
+      "glb": "5eb8e5289005e4e738f98af2e9b8082575b0e036ad59be425c98be6df9c4bdb4",
+      "manifest": "0a64cf2a2129e783828df51e9a9239c6c495d06384c35e84ff24fea9f1bcc29c",
       "metadata": 1883,
-      "sha256": "e7aefbafdee81f8dbb989150eec9d7244e9fbb5056de5e9af29b61adebd7bfe4",
-      "size": 233319
+      "sha256": "a65d61b09c433da7c3a7b9a0b0c716546dbf7bc63d8f1b570a63f1e6ea1b1229",
+      "size": 233831
     },
     "osm_1447160519_Pelister_Block": {
       "bytes": 1220256,
@@ -2065,28 +2065,28 @@
       "size": 430305
     },
     "osm_1447160521_Centar": {
-      "bytes": 1244232,
-      "glb": "40711c262b0075fda6b41cbec4ee178f81b1f04bd24f108d2e30bd8d0bd2ee2b",
-      "manifest": "d90a48df54c83cef0ffb04472f1242ab366bf4347310a797bdfc2140e86055b4",
-      "metadata": 1873,
-      "sha256": "c54dd5e1fbcc8ece35c6e1353a5d5f5807fbf9c304520e35b99ec8b3c5d3563d",
-      "size": 134807
+      "bytes": 1445192,
+      "glb": "d538764ede8662e1489fce73491d3dab50006fd93f45adc8328dc39f0fc15799",
+      "manifest": "cd73445759ae5b301c9248e6a6cbea49af38bb65e9b54a15a6adc2b5f5a5b52a",
+      "metadata": 1875,
+      "sha256": "271010eb314cd9182fdf0f08a27a9b26a0e3b83bf3c81cbd6396fba666b3d999",
+      "size": 149961
     },
     "osm_1447160522_Centar": {
-      "bytes": 2106780,
-      "glb": "2062ba6a96b2e8bd7a25fd24ed3873d88cd574b982c9a59269e5564b62407bf4",
-      "manifest": "f1db6b36f752968eb7b2b638dba01cdc8fba7cda3c1675074600e7f8179357ff",
+      "bytes": 2972284,
+      "glb": "9d7895dafe593fc287d6027cfd371c25c2002a149d1be150009f289c98790793",
+      "manifest": "bffcb6e4aea96a8c32f4575e8bcd83c3cc6375ed1d66ff18333714abc6400e8a",
       "metadata": 1874,
-      "sha256": "2cfacbd66123330ab158b969a60cd7fbd74a0154d07af297c8c657ba09c33e93",
-      "size": 251628
+      "sha256": "d63291063211399d22a0e9f2bd4588ba103a23ab8fad3274ade2987dacad8d92",
+      "size": 304127
     },
     "osm_1447160523_Centar": {
-      "bytes": 612868,
-      "glb": "2a0a1293f41eaf6a64087e66c60d2aa59db69cfaaca1dceb3cbdbefafb38c9fb",
-      "manifest": "8efcd3e664b6f385499e9627efceb124d6f40818ea75d26a4d27e81a750db1c6",
-      "metadata": 1875,
-      "sha256": "88e9f827e00c75203568cb0dc6eab695880439eb15a9ae1037793021a7324e5b",
-      "size": 68763
+      "bytes": 1308000,
+      "glb": "482a7c35b4101578e792690b8a10ab42dfc05041e27a65f45061117f49208951",
+      "manifest": "03435f96b227f49b56558aeceac1ef1378bcde62f72666cb8437f470f85f87cf",
+      "metadata": 1876,
+      "sha256": "e77ed743f38821641ce4d8227eded148ec316429e8da6d4d5c04c60458c1e2d6",
+      "size": 140152
     },
     "osm_1447160524_Centar": {
       "bytes": 3439200,
@@ -11961,5 +11961,5 @@
       "size": 60496
     }
   },
-  "commit": "68d47ca52b6f78074e3529526e163e6c112ebce6"
+  "commit": "350c6647052c2ea5dac13745a5f234030da7d576"
 }
