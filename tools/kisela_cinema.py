@@ -410,12 +410,23 @@ def approach(c, W, out_root):
     def rect(a, b, u, v):
         return sh.Polygon([c.pt(x, z) for x, z in [(a, u), (a, v), (b, v), (b, u)]])
 
-    area = sh.union_all(
-        [rect(24.4, 32.4, 12.85, 18.55), rect(29.5, 55, 13.77, 17.54), rect(24.4, 28.4, 0.15, 32.5)]
-    ) - sh.Polygon(c.ring)
+    # Dron2026 shows two circular paved clearings and a bowed walk either
+    # side of the entrance axis. Ease the route around the baked tree trunks.
+    arc = [(39.1, 7.6), (36.2, 9.2), (35.2, 12.4), (35.0, 15.6),
+           (34.9, 20.7), (35.5, 23.8), (39.8, 28.2)]
+    link = [(27, 15.6), (31, 15.6), (33, 14.45), (35, 15.6),
+            (40, 15.6), (43.5, 16.65), (47.4, 15.7), (55, 15.7)]
+    area = sh.union_all([
+        rect(24.4, 32.4, 12.85, 18.55),
+        rect(24.4, 28.9, 0.15, 32.5),
+        sh.LineString([c.pt(*p) for p in link]).buffer(1.86),
+        sh.LineString([c.pt(*p) for p in arc]).buffer(0.91),
+        sh.Point(c.pt(*arc[0])).buffer(2.74),
+        sh.Point(c.pt(*arc[-1])).buffer(2.86),
+    ]) - sh.Polygon(c.ring)
     for x, z, r, _ in W.trees:
         if 1342 < x < 1376 and 2658 < z < 2695:
-            area -= sh.Point(x, z).buffer(max(0.5, r * 0.58), quad_segs=6)
+            area -= sh.Point(x, z).buffer(max(0.41, r * 0.18), quad_segs=6)
     x0, z0, x1, z1 = area.bounds
     road = [
         sh.box(i / 2, j / 2, i / 2 + 0.5, j / 2 + 0.5)

@@ -408,6 +408,10 @@ def grounds(W, f, m):
     area = square | sh.LineString([f(-38, c), f(-5, c)]).buffer(1.62)
     area |= sh.Polygon([f(0, 0), f(f.S, 0), f(f.S, f.T), f(0, f.T)]).exterior.buffer(1.59, join_style=2)
     area -= sh.Polygon([f(0.02, 0), f(f.S, 0), f(f.S, f.T), f(0.02, f.T)])
+    return clear_paving(W, area)
+
+
+def clear_paving(W, area):
     x0, z0, x1, z1 = area.bounds
     tiles = [
         (a / 2, b / 2)
@@ -424,14 +428,17 @@ def grounds(W, f, m):
     return sh.set_precision(area, 0.01)
 
 
-def paving_asset(area, out):
+def paving_asset(
+    area, out, name="osm_square_cair_george_walk", centre=(1293, -1618), label=LABEL, tone=(186, 180, 167)
+):
+    cx, cz = centre
     ring = list(area.envelope.exterior.coords)[:-1]
     core = area.buffer(-0.21, join_style=2)
     m = MeshBuilder()
-    for part, col in [(core, (186, 180, 167)), (area - core, (126, 122, 113))]:
+    for part, col in [(core, tone), (area - core, (126, 122, 113))]:
         for poly in polygons(part, 0.001):
             t = triangles(poly, 1.0).reshape(-1, 2)
-            v = np.column_stack([t[:, 0] - 1293, np.full(len(t), paving.LIFT / 100), t[:, 1] + 1618])
+            v = np.column_stack([t[:, 0] - cx, np.full(len(t), paving.LIFT / 100), t[:, 1] - cz])
             tri = v.reshape(-1, 3, 3)
             valid = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) > 0.0001
             if valid.any():
@@ -441,11 +448,11 @@ def paving_asset(area, out):
     outline = [[list(r.coords) for r in (p.exterior, *p.interiors)] for p in polygons(area)]
     write_ultra_asset(
         m,
-        "osm_square_cair_george_walk",
-        1293,
-        -1618,
+        name,
+        cx,
+        cz,
         ring,
-        **LABEL,
+        **label,
         elevation_mode="conform",
         extra={"pave": outline},
         out_root=out,

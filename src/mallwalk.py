@@ -22,6 +22,13 @@ SITES = {
     "osm_929607481_GaziBusiness": "osm_square_gazi_business_inside",
     "osm_37995832_GaziOffice": "osm_square_gazi_office_inside",
     "osm_38253966_Novomak": "osm_square_novomak_inside",
+    "osm_284468236_Lisice": "osm_square_lisice_inside",
+    "osm_879448314_Dimitar": "osm_square_dimitar_inside",
+    "osm_664612599_Clinic": "osm_square_clinic_inside",
+    "osm_284663557_SchoolGym": "osm_square_school_gym_inside",
+    "osm_179747895_Market56": "osm_square_market56_inside",
+    "osm_37977769_Tech": "osm_square_tech_inside",
+    "osm_285071260_Bread": "osm_square_bread_inside",
     "osm_28221187_EastGate": "osm_square_eastgate_inside",
 }
 
@@ -145,6 +152,7 @@ def load(world, gtc, pois):
         if interior is not None:
             with interior.with_name("manifest.json").open(encoding="utf-8") as file:
                 plan = json.load(file)[0]["hall"]
+            gtchall.add_dining(world, interior.stem, plan)
             halls.append(Hall(plan))
             groups[interior.stem.removesuffix("inside")] = (sources[b].stem, halls[-1])
             # Individual platforms keep adjacent risers separate in narrow stairs.

@@ -406,9 +406,12 @@ def walk(h, W, out_root):
 
     area = sh.union_all(
         [
-            pad(0.22, 21.8, -5.7, 0.02),
-            pad(2.42, 7.58, -21, -5),
-            pad(20.8, 24.9, -3.22, 42.4),
+            # Rounded hardstanding outside reception and the lateral link
+            # to the service court visible in the municipal 2026 aerial.
+            pad(0.22, 21.8, -5.7, 0.02).buffer(-1.6).buffer(1.6),
+            pad(2.42, 7.58, -26, -5),
+            pad(9.4, 29.5, -4.85, -1.32),
+            pad(20.8, 24.9, -4.85, 42.4),
             pad(21, 51, 38.42, 42.42),
         ]
     ) - sh.Polygon(h.ring)
@@ -429,7 +432,13 @@ def walk(h, W, out_root):
         for poly in polygons(part, 0.001):
             t = triangles(poly, 1.0).reshape(-1, 2)
             v = np.column_stack([t[:, 0] - h.cx, np.full(len(t), paving.LIFT / 100), t[:, 1] - h.cz])
-            mesh.add_mesh(v, np.arange(len(t)).reshape(-1, 3), col, light=123)
+            # Millimetre slivers where the rounded corner meets the tile border
+            # can collapse at the GLB's single precision.
+            faces = np.arange(len(t)).reshape(-1, 3)
+            a, b, c = v.astype(np.float32)[faces].transpose(1, 0, 2)
+            keep = np.abs(np.cross(b - a, c - a)[:, 1]) > 1e-5
+            if keep.any():
+                mesh.add_mesh(v, faces[keep], col, light=123)
     assert mesh.triangle_count() > 0
     outline = [[list(r.coords) for r in (poly.exterior, *poly.interiors)] for poly in polygons(area)]
     write_ultra_asset(

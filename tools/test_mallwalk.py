@@ -52,6 +52,46 @@ class MallWalk(unittest.TestCase):
         self.assertEqual(self.pois.near(5, 0, 0)[3], "old")
         self.assertIs(mallwalk.load(SimpleNamespace(), self.gtc, self.pois), self.gtc)
 
+    def test_dining_requires_installed_counter_and_charges_once(self):
+        key = "osm_square_biser_dining"
+        asset = next(iter(self.world._ultra.sources.values())).parents[1] / key / (key + ".glb")
+        asset.parent.mkdir()
+        shop = dict(name="ПИЦА", kind="pizza", seller=47, x=-9, z=0, y=4, h=0.,
+                    at=[-10, 0], seats=[[-13, 1, 0.]])
+        asset.with_name("manifest.json").write_text(json.dumps([{"dining": [shop]}]), encoding="utf-8")
+        self.world._ultra.sources[key] = asset
+        mallwalk.load(self.world, self.gtc, self.pois)
+        self.assertIsNone(self.pois.near(-10, 0, 4))
+        self.world.ultra_shapes.append((key, {"all": True}, (0.,0.,0.)))
+        malls = mallwalk.load(self.world, self.gtc, self.pois)
+        place = self.pois.near(-10, 0, 4)
+        self.assertEqual(place[3], "ПИЦА")
+        self.assertIsNone(self.pois.near(-10, 0, 0))
+        self.assertIn((-10, 0, 4), malls.counters)
+        menu = self.pois.menu_of(place)[1]
+        pick = next(i for i, item in enumerate(menu) if item[1] > 0)
+        _, price, heal, gain, *_ = menu[pick]
+        self.wk.x, self.wk.az, self.wk.health = -10, 4, 45
+        self.wk.inv_t = self.wk.anim = 0.
+        self.sim.near_kiosk = lambda *args: None
+        self.sim.money, self.sim.stats = 0, {}
+        popups = SimpleNamespace(add=lambda *args: None)
+
+        def order(choice):
+            return self.pois.update(5., self.sim, 0., choice, lambda *args: None, popups)
+
+        self.assertFalse(order(pick))
+        self.assertEqual((self.sim.money, self.wk.health), (0, 45))
+        self.sim.money = price + 10
+        self.assertTrue(order(pick))
+        for _ in range(4):
+            order(None)
+        self.assertEqual(self.sim.money, 10 + gain)
+        self.assertEqual(self.wk.health, min(100, 45 + heal))
+        self.assertEqual(self.sim.stats["poi"], 1)
+        self.assertFalse(self.wk.hidden)
+        self.assertIsNone(self.pois.state)
+
     def test_visitors_counters_and_exit(self):
         malls = mallwalk.load(self.world, self.gtc, self.pois)
         self.assertTrue(all(malls.in_hall(x, 0) for x in (-200, 0, 200)))

@@ -174,7 +174,11 @@ class Site(Arcade):
         hall=dict(floors=self.levels,ceilings=self.ceilings,rooms=self.rooms,voids=self.voids,
                   shops=self.shops,lanes=self.lanes,treads=self.treads,
                   lighting=[*self.start,*self.t,self.lights or [list(self.outline.bounds)]])
-        for kind,model,extra in [('inside',self,dict(inside=True,hall=hall,solids=self.solids)),
+        interior = dict(inside=True, hall=hall, solids=self.solids)
+        if self.key not in ("jane", "arena_hotel"):
+            interior["dig"] = [[self.loops(part)[0], self.y-.31]
+                               for part in sh.get_parts(self.outline.buffer(-.44))]
+        for kind,model,extra in [('inside',self,interior),
                                  ('steps',self.steps,dict(noShape=True))]:
             if model is not None:
                 write_ultra_asset(model,'osm_square_'+self.key+'_'+kind,self.cx,self.cz,self.q,

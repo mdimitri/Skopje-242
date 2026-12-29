@@ -21,6 +21,18 @@ All district workers follow this process for every building, including revisions
 3. Keep permitted temporary copies in an isolated task folder outside the repo. Use a matched in-game camera for each reference angle where possible. Compare the captures against the sources for silhouette, proportions, bay count, levels, materials, lighting, access and nearby infrastructure. Correct discrepancies, regenerate, recheck collisions and capture again. Repeat until supported details agree or evidence runs out. Record unresolved differences and distinguish exterior-only and inferred interiors. An unreviewed first pass is not final.
 4. After the last comparison remove the worker's temporary reference copies and derived contact sheets. Preserve user originals, source links, review notes and original in-game captures. Report any gaps to the integrating worker and do not claim a visual check that was not performed.
 
+## Ultra surroundings and neighbourhood connections
+
+Every worker owns the public space around each building as part of the same modelling and baking task. Follow real pedestrian and visual connections beyond the lot line to the next existing usable route or landmark, including features shared across neighbourhoods. Coordinate shared features by name, location and owner so the connection is built once, without gaps or duplicate scenery.
+
+- Survey photos, plans, terrain and aerials for distinctive urban features of any kind. Include plazas, parks, pocket gardens, tree lines, planted medians, planters, courtyards, paths, sidewalks, crossings, steps, ramps, retaining walls, rails, fences, gates, bus stops, shelters, benches, bins, kiosks, signs, streetlights, public art, water features, pedestrian bridges, underpasses, overpasses, railway edges and other local landmarks. Preserve the small-house exclusions and avoid private grounds of skipped homes.
+- Model the observed positions, materials, dimensions, grades, lighting and wear. Reuse shared trees, flags, breakable street furniture, existing road and rail systems where appropriate. Replace conflicting proxies and verify the resulting placement. Use loadable Ultra geometry, paving, collision and lighting metadata. Apply the RoadNet rulebook before any road-network or crossing change. Preserve traffic clearances, drainage, visibility and accessibility.
+- Walk both ways from entrance to street and across every linking route, including stairs, ramps, bridge decks and lower paths. Inspect at foot and vehicle height, by day and night, with neighbouring chunks loaded and across LOD boundaries. Check surface continuity, railings, collision, buried or floating objects, overlapping pavement, tree placement and lighting. Capture the connected setting as well as the facade. Report uncovered or inferred elements and keep unfinished work on the progress map.
+
+## Mall food courts
+
+Include a walkable food court in every walk-in shopping centre. Check real tenant directories, photos and plans for its floor, access and layout. Mark inferred placements. Provide staffed counters with distinct working menus, shared seating, lighting, tray and table details, and clear circulation to stairs and exits. Register purchases through the existing shop and vendor systems only when the matching assets are installed. Test at the correct height, including insufficient funds, a successful order, payment and health changes, and leaving the counter. Check pedestrian loops, collision and nearby LOD in game.
+
 ## Interior visual standard
 
 For every new or revised building with an interior, including public buildings, shops, stations and malls, target a believable real place at walking height. Apply this standard to existing interiors whenever they are touched.
@@ -40,6 +52,9 @@ For every new or revised building with an interior, including public buildings, 
 - After packing and before pushing, regenerate and inspect [the 8000 px map](ultra-progress.png), check any newly unmatched shells, and commit its changed PNG and plan with the change. The map uses the local world cache and the exact catalog manifests. If needed fetch the Ultra tag. Never commit the cache. Pink building fills are work overlays, not additional buildings.
 
 ## Minigame development standard
+
+- Give every minigame a little Skopje charm. Build it into believable local props, gestures, neighbourhood habits, affectionate teasing in natural Macedonian and small callbacks to what the player actually did. Keep the world photorealistic and let quiet moments breathe. Review one recognisably local detail and one reactive moment in play.
+- Wire every gameplay choice to an observable consequence, trade-off or recovery. Document what changes, how the player can tell and how to test the alternative. Keep accessibility, help and camera preferences free of penalties.
 
 - Target photorealistic 3D presentation in every minigame, including revisions to older games. Apply this to the setting, actors and working objects. Use real scale, contact and cast shadows, ambient and directional light, HDR lighting with a controlled display transform, detailed meshes, material textures, bump or normal detail, roughness and reflections. Show plausible wear, grime, decay and cleaning where appropriate. Drive particles, spray, wetness and residue from the action. Preserve legible controls and local feedback. Inspect actual gameplay captures in motion, in close-up, at awkward angles and under different lighting. Check frame cost and reduced settings. Record shortcomings and distinguish measured results from targets. A concept render or a post-processing filter alone does not pass visual QC.
 

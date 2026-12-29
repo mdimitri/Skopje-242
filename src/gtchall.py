@@ -39,7 +39,20 @@ def load(world):
     if not world.gates or not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as f:
-        return Hall(world, json.load(f)[0]["hall"])
+        plan = json.load(f)[0]["hall"]
+    add_dining(world, "osm_square_gtc_inside", plan)
+    return Hall(world, plan)
+
+
+def add_dining(world, interior, plan):
+    """Offer orders only when the matching counter mesh and collisions are installed."""
+    key = interior.removesuffix("inside") + "dining"
+    for b, shape, _ in getattr(world, "ultra_shapes", ()):
+        source = world._ultra.sources.get(b)
+        if shape.get("all") and source and source.stem == key:
+            with source.with_name("manifest.json").open(encoding="utf-8") as file:
+                plan["shops"].extend(json.load(file)[0]["dining"])
+            return
 
 
 def climb(s, L, y0, y1):

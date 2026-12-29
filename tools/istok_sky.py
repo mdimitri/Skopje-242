@@ -260,11 +260,15 @@ def artwork(w, a, b, lo, hi, seed):
                 )
 
 
-def mall(m, q):
+def mall(m, q, door=None):
     roof = 18.6
     for j, w in enumerate(walls(m, q)):
         L = w.L
-        if j in (3, 4):
+        if j == 4 and door is not None:
+            for a,b in [(0,door-1.86),(door+1.86,L)]:
+                glazing(w,a,b,-1.4,3.2,max(1,round((b-a)/1.53)),1)
+            glazing(w,0,L,3.2,roof,round(L/1.53),5)
+        elif j in (3, 4):
             glazing(w, 0, L, -1.4, roof, round(L / 1.53), 6)
             for u in np.arange(0.1, L, 1.8):
                 w.bar(u, u + 0.06, -1.4, roof, -0.11, 0.1, FRAME)
@@ -556,3 +560,6 @@ def generate():
 
 if __name__ == "__main__":
     generate()
+    from istok_retail import cevahir, load, CEV
+    w, rings = load([CEV])
+    cevahir(w, rings[CEV])

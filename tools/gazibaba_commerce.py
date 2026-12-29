@@ -8,6 +8,8 @@ is inferred from OSM. Public routes, fixtures and tenant layouts reconstructed.
 import json, math, pickle, sys
 from pathlib import Path
 import numpy as np
+import shapely as sh
+from cair_george import clear_paving, paving_asset
 
 sys.path[:0] = ["src", "tools"]
 import geo, world, ultrabld
@@ -247,15 +249,36 @@ def lobby(r):
         b(x - 0.14, x + 0.14, 1.05, 1.12, 26.45, 27.91, DARK)
         b(x - 0.08, x + 0.08, 1.12, 1.14, 27.37, 27.63, (100, 227, 151), light=1)
         r.bar((x, 26.54), (x, 27.82), 0, 1.13, 0.14)
-    for z in (31, 49):
-        b(9, 15, 0, 1.04, z, z + 0.72, OAK)
-        b(8.92, 15.08, 1.04, 1.12, z - 0.04, z + 0.76, SAND)
-        r.bar((9.3, z + 0.36), (14.7, z + 0.36), 0, 1.12, 0.39)
-        for x in np.arange(9, 15, 0.16):
-            b(x, x + 0.07, 0.04, 0.99, z - 0.025, z + 0.75, (167, 115, 74))
-        for x in (9.6, 13.5):
-            b(x, x + 0.1, 1.12, 1.42, z + 0.3, z + 0.4, ZINC)
-            b(x - 0.25, x + 0.35, 1.29, 1.67, z + 0.29, z + 0.42, DARK)
+    # Faceted oak reception and suspended linear luminaires in the centre of the lobby.
+    for k in range(4):
+        ring = [(9, 31), (15, 31), (15, 31.72), (9, 31.72)]
+        lo = [(9.6, 31.12), (14.4, 31.12), (14.4, 31.63), (9.6, 31.63)]
+
+        def pt(p, y):
+            return r.front.at(p[0], y, p[1])
+
+        j = (k + 1) % 4
+        low = pt(lo[k], 0)
+        high = pt(ring[j], 1.12)
+        n = np.subtract(np.mean([low, high], 0), r.front.at(12, 0.56, 31.36))
+        r.face([low, pt(lo[j], 0), high], OAK, n)
+        r.face([low, high, pt(ring[k], 1.12)], (158, 112, 81), n)
+    b(9, 15, 1.12, 1.18, 31, 31.72, SAND)
+    r.bar((9.38, 31.36), (14.62, 31.36), 0, 1.18, 0.38)
+    for x in (9.5, 14.5):
+        b(x, x + 0.02, 3.55, 4.7, 31.33, 31.35, ZINC)
+    b(9.2, 14.8, 3.42, 3.55, 31.22, 31.48, MILK)
+    b(9.24, 14.76, 3.395, 3.42, 31.26, 31.44, WARM, light=1)
+    r.shine(*r.front.at(12, 3.36, 31.35))
+    z = 49
+    b(9, 15, 0, 1.04, z, z + 0.72, OAK)
+    b(8.92, 15.08, 1.04, 1.12, z - 0.04, z + 0.76, SAND)
+    r.bar((9.3, z + 0.36), (14.7, z + 0.36), 0, 1.12, 0.39)
+    for x in np.arange(9, 15, 0.16):
+        b(x, x + 0.07, 0.04, 0.99, z - 0.025, z + 0.75, (167, 115, 74))
+    for x in (9.6, 13.5):
+        b(x, x + 0.1, 1.12, 1.42, z + 0.3, z + 0.4, ZINC)
+        b(x - 0.25, x + 0.35, 1.29, 1.67, z + 0.29, z + 0.42, DARK)
     b(8, 16, 0, 3.2, 51.25, 52, OAK)
     r.bar((8.3, 51.64), (15.7, 51.64), 0, 3.2, 0.39)
     for y in [1.01, 1.74, 2.46]:
@@ -328,6 +351,16 @@ def studio(r):
                     z + 0.61,
                     [SAND, MILK][k % 2],
                 )
+    # Plaster chips and piles of abandoned papers along the side offices.
+    rng = np.random.default_rng(37995832)
+    for z in (12, 25, 48):
+        for x in (6, 38):
+            for _ in range(55):
+                u = x + rng.uniform(-4, 4)
+                t = z + rng.uniform(-1.5, 1.5)
+                w = rng.uniform(0.06, 0.32)
+                h = rng.uniform(0.015, 0.062)
+                b(u, u + w, 0, h, t, t + w * 0.68, [STONE, RUST, MILK, DARK, SAND][int(rng.integers(5))], skip="b")
     b(13, 34, 0, 0.16, 60, 67, DARK)
     for k in range(60):
         b(13 + k * 0.35, 13.32 + k * 0.35, 0.16, 3.96, 66.4, 66.8, (57 + 6 * (k % 2), 56, 59))
@@ -385,6 +418,42 @@ def entrances(r, business):
     return gates
 
 
+def approaches(W, r, business, kind, address, out):
+    # Connect each stair to the existing walk, excluding street surfaces and trees.
+    f = r.f
+    S, T = f.S, f.T
+
+    def patch(x0, x1, z0, z1):
+        return sh.Polygon(rect(f, x0, x1, z0, z1))
+
+    if business:
+        area = patch(-8.1, -2.36, T / 2 - 3.1, T / 2 + 3.1)
+        area |= patch(S + 2.36, S + 14.1, 3, T - 3)
+        tone = (203, 198, 186)
+    else:
+        area = patch(1, S - 1, -11.8, -2.36) | patch(S / 2 - 4, S / 2 + 4, -18, -11.6)
+        tone = (147, 145, 137)
+        # Iron fence with spear finials along the edge of the old media yard.
+        for start, end in ((1, S / 2 - 4.2), (S / 2 + 4.2, S - 1)):
+            for a, b in zip(
+                np.arange(start, end - 0.001, 2), np.minimum(np.arange(start, end - 0.001, 2) + 2, end)
+            ):
+                A, B = f(a, -12), f(b, -12)
+                lo, hi = W.th(*A), W.th(*B)
+                for height in (0.21, 1.05, 1.25):
+                    r.pipe((A[0], lo + height, A[1]), (B[0], hi + height, B[1]), 0.033, 0.033, DARK, n=6)
+                for k, x in enumerate(np.linspace(a, b, 1 + math.ceil((b - a) / 0.23))):
+                    u, v = f(x, -12)
+                    h = W.th(u, v)
+                    size = 0.052 if k == 0 else 0.022
+                    r.pipe((u, h - 0.05, v), (u, h + 1.32, v), size, size, DARK, n=5)
+                    r.pipe((u, h + 1.32, v), (u, h + 1.45, v), 0.048, 0.005, DARK, n=5)
+                    r.solid(u, v, 0.047, h, h + 1.45)
+    area = clear_paving(W, area)
+    label = dict(address=address, district="Гази Баба", status="Gazi Baba")
+    paving_asset(area, out, f"osm_square_gazi_{kind}_walk", (r.cx, r.cz), label, tone)
+
+
 def generate(out_root=Path("assets/buildings")):
     W = world.World.__new__(world.World)
     for k in ("meta", "terrain", "props", "buildings", "surf", "roads", "chunks"):
@@ -421,6 +490,7 @@ def generate(out_root=Path("assets/buildings")):
             for z in range(5, 68, 8 if business else 12):
                 r.downlight(x, z, H)
         gates = entrances(r, business)
+        approaches(W, r, business, kind, address, out_root)
         shops = lobby(r) if business else studio(r)
         routes = [(4, 20, 33.6, 44), (4, 20, 7, 18)] if business else [(19, 28, 5, 57)]
         hall = dict(
