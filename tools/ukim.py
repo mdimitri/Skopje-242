@@ -290,7 +290,7 @@ def foliage(r, x, h, z, scale, seed):
                     r.face(tri, col, (s * u, s * 0.22, s * v))
 
 
-def aula(r, philosophy):
+def aula(r, philosophy, economics):
     b = r.cube
     p = r.front.at
     # Marble podium and recessed planting predate the proposed blue/yellow refurbishment.
@@ -299,16 +299,17 @@ def aula(r, philosophy):
         b(x, x + 0.12, 0.005, 0.012, 0.22, 17.58, accent)
     for z in (2.1, 14.4, 16.9):
         b(-7.62, 7.62, 0.005, 0.011, z, z + 0.09, accent)
+    run = 0.72 if economics else 0.607
     for i in range(6):
-        z = 17.62 + 0.607 * i
+        z = 21.262 - (6 - i) * run
         h = 0.155 * (i + 1)
-        b(-3.23, 3.23, h - 0.155, h, z, z + 0.607, (203, 195, 174))
+        b(-3.23, 3.23, h - 0.155, h, z, z + run, (203, 195, 174))
         b(-3.23, 3.23, h, h + 0.007, z, z + 0.055, PALE)
         b(-3.23, 3.23, h - 0.14, h - 0.087, z - 0.008, z, BASE)
     b(-7.12, 7.12, 0.004, 0.93, 21.262, 24.77, PALE)
     for sign in (-1, 1):
         x = 3.12 * sign
-        railing(r, (x, 17.61), (x, 21.27), 0.106, 0.977)
+        railing(r, (x, 21.262 - 6 * run), (x, 21.27), 0.106, 0.977)
         x = 5.28 * sign
         b(x - 1.89, x + 1.89, 0, 1.17, 17.62, 21.27, (160, 155, 146))
         b(x - 1.93, x + 1.93, 1.17, 1.29, 17.56, 21.29, WHITE)
@@ -403,7 +404,7 @@ def crown(m, outline, h):
                     lightwell(m, a - 1.13, a + 1.13, z - 3.69, z + 3.69, h + 0.57, 0.82)
 
 
-def foyer(r, half, length, rector, philosophy):
+def foyer(r, half, length, rector, philosophy, economics):
     y = r.front.y
     C = 5.69 if rector else 8.86
     f = r.f
@@ -478,8 +479,8 @@ def foyer(r, half, length, rector, philosophy):
                     b(a, a + 0.26, 0.81, 0.82 + 0.013 * k, t - 0.72, t - 0.38, WHITE if k % 2 else OLD)
                 r.bar((x, t - 0.61), (x, t + 0.61), 0, 0.82, 0.59)
     if not rector:
-        aula(r, philosophy)
-    end = length - 4 if rector else 15.96
+        aula(r, philosophy, economics)
+    end = length - 4 if rector else (15.0 if economics else 15.96)
     u = 2.69 if rector else 2.64
     lane = [[*f(x, z), y] for x, z in [(-u, 4), (u, 4), (u, end), (-u, end)]]
     return dict(
@@ -595,9 +596,11 @@ def ensemble(W, i, q):
             point = sh.Point(x, z)
             if perimeter.contains(point):
                 perimeter |= tower(m, x, z, 4.01, h + 2.42, True)
-    hall = foyer(r, half, length, rector, philosophy)
+    hall = foyer(r, half, length, rector, philosophy, name == "Economics")
     walls = [f(*p) for p in perimeter.exterior.coords[:-1]]
-    print(name, len(walls), np.round(f(0, -distance), 2), np.round(f(0, 0), 2), np.round(f(0, length), 2), y)
+    print(
+        name, len(walls), np.round(f(0, -distance), 2), np.round(f(0, 0), 2), np.round(f(0, length), 2), r.front.y
+    )
     return m, r, walls, gates, hall
 
 

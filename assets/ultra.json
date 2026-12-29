@@ -1296,6 +1296,14 @@
       "sha256": "22e47b16444e12d07398e4956b4d7f648e725f7afb081749018a9299c6146f29",
       "size": 27704
     },
+    "osm_1312769903_FEITEast": {
+      "bytes": 121360,
+      "glb": "c13062bea248a3870072412b339384826a8c050ad16e2105504cbcf824daf014",
+      "manifest": "53daf4b4eee46dad93497a97cc4b4c4c111623b996ee2af0b93e5c57df6c43c5",
+      "metadata": 10982,
+      "sha256": "420397845b48ed3444e724cb5c5651a8b37e7d16e5c762990a5e654823dcd6df",
+      "size": 17126
+    },
     "osm_1312915885_Centar": {
       "bytes": 2867568,
       "glb": "c38606d84e44bcfac9b412424611e2e107a2aef9f8e01bead29d462ede4ff7dc",
@@ -1303,6 +1311,22 @@
       "metadata": 2294,
       "sha256": "c795da4b1d4eb15700a82d76d03c05c55b39a8b5f0293cf04c3dcdaaff7882a2",
       "size": 300648
+    },
+    "osm_1313451291_FEITWest": {
+      "bytes": 40804,
+      "glb": "9d7eb225cff7443c20c7a2bdbdbd73920f4411c313ffaaef6a53f6fc08e9a27d",
+      "manifest": "1d825fab9313f963fdd6547b4e1acfd6205c1cf01f477a2f13f170a2e2665a9f",
+      "metadata": 5306,
+      "sha256": "8c4e696c00744c3f0f9692865cb557c0942aba6e460d2f67fce56ba23e6ac8fa",
+      "size": 7246
+    },
+    "osm_1313451295_TMFPortico": {
+      "bytes": 12016,
+      "glb": "b1a633ff04c4dc94c5f0290ee371203ff94df37c992903d82da2c6d58a9f9c6d",
+      "manifest": "ad579d32f7ad4d489b1340d226705281f3220b8381b1cc651b3d5a7f2dc2a9cb",
+      "metadata": 2779,
+      "sha256": "a8348f5c12553070096a6f9bd0bbc005d63f7781c105da1f1d2c12f2d9a9c3d8",
+      "size": 3425
     },
     "osm_1313725935_Centar": {
       "bytes": 2082308,
@@ -5481,36 +5505,36 @@
       "size": 215108
     },
     "osm_34321708_UkimLaw": {
-      "bytes": 3339364,
-      "glb": "3f3f48197f1247407627f4f41bf61bb162478f51c71247e5e1d2953783934be4",
-      "manifest": "66b1b784fa4eda34a5532fe9e339eface2315adc62b1e2eeb907c4c2d0c5fcae",
-      "metadata": 16297,
-      "sha256": "3c1de2e533b353aef6818dae52d644e38cca7be90058f7020463e2af53e1fa62",
-      "size": 389389
+      "bytes": 5369072,
+      "glb": "32d43a8a88aa2709d3038ec4b202f8015f3b4e435d70ff90bcebd3d99e193f19",
+      "manifest": "c07a457f1ee9ca398f4cb13914d89bc6e5f709d6140e2664fcd614fee39f0a7d",
+      "metadata": 16146,
+      "sha256": "1636c79fe830512d56a00416358c68c4ef3c76b8b336186f9ebee00002e223f5",
+      "size": 609580
     },
     "osm_34321726_UkimEconomics": {
-      "bytes": 3155940,
-      "glb": "227c19ddb418296738ce21483672bd964c4e6ed57e858932d9009031ca70862a",
-      "manifest": "bdfa2dae6c4fd850ff35d0d6d796a1fad0b24cd61d153810dd6d7ed3a398729f",
-      "metadata": 14619,
-      "sha256": "b8871d745459fc2a0af09b593efb958d914a1f1088354635b3c5336444ed029e",
-      "size": 371612
+      "bytes": 5274580,
+      "glb": "41609e5d8fd38744d3356905c5ef599e842422e63d98da093209dcd3c415e1f3",
+      "manifest": "cb739e1677c6c488ed6e431744115c48b37c5a1399472ff0da97704b0da0429f",
+      "metadata": 14622,
+      "sha256": "8f900d791e5089fbe8fd2acb2ed9f8652b5e18899a4ab516b9d45bb0c6765611",
+      "size": 601498
     },
     "osm_34321749_UkimPhilosophy": {
-      "bytes": 3562300,
-      "glb": "ce3eba9601e9db79fdd31e5b2af64a6f2ec6d3b81d9b8606cdb1a9e4869b3a21",
-      "manifest": "30701b9fa6042a3bf232e8785b795e03b9a92136b0aa5bb9ebc643c5792a272c",
-      "metadata": 17138,
-      "sha256": "88a3fd39f6b4f6fc24293e70beb4dd7eb8f9458dcc34aa00664b1fa84a648b62",
-      "size": 417449
+      "bytes": 6266224,
+      "glb": "6ee6bf7b4a8dadb79f1315f66860e6914c3c45d574ba09c9fcd7c0516af0d1ba",
+      "manifest": "8a5f5497293ebdb7020ad4cba00a36c0c1d69a84a46fc564e5565e86112b509d",
+      "metadata": 17973,
+      "sha256": "1d31c361ba9376e869186ecfa42fd0da104375ce035c2fab7e8d4f3ed6cee92f",
+      "size": 713476
     },
     "osm_34321766_UkimRectorate": {
-      "bytes": 1400776,
-      "glb": "831a669641ef37d7c2f2ff623a1e1779b9e0cf7b5fc22aad1f5d65fa3d24491d",
-      "manifest": "7d377eb131b4f4386925ffec440f64fcc5463948e3ada5d8f2859b5947d0a4af",
+      "bytes": 1810504,
+      "glb": "e47df7be16ad029a45a0e0b0b896435617bc8a51ef3cd26e9b666445403bd89b",
+      "manifest": "a4ad4c817864114acec33c448d4adf6078686ad707a3a8b01ef80d9121406af9",
       "metadata": 11183,
-      "sha256": "ab1d9941a29b6f904042968be6334f8157c10592531c587f13fa32085d2f3ea7",
-      "size": 169244
+      "sha256": "78b0bd14bb4979382c109f8e64c3aafc09998cbc3b2f478cce735c07d0924e26",
+      "size": 209835
     },
     "osm_354570873_Treta_Makedonska_Brigada_41": {
       "bytes": 3876396,
@@ -10369,20 +10393,20 @@
       "size": 355676
     },
     "osm_7831823_FEIT": {
-      "bytes": 2652468,
-      "glb": "69df402778da62b4a71e31744078e167d99cb7bc1906fdb005c7a012790dd99d",
-      "manifest": "153fca073837edb6e40324b9cec232e97a8c6d75725d7289528c05d668217618",
-      "metadata": 9857,
-      "sha256": "6ecd8912e0260af5ae8f7afcc652b4ea763ef8fa42590747e794bb8456b298f1",
-      "size": 304536
+      "bytes": 2696292,
+      "glb": "3f2c418a42e73a682514a0a4db7bdc757fa41b73655ffcd21e692403a482f740",
+      "manifest": "4346cc9dcc7a2c4ccce5eccf31ec7d4783840b5fd8bbef44388e0b8aa35e0f23",
+      "metadata": 9156,
+      "sha256": "3b846d4019b7d4547691d7877b0bdc8dd96ff0e3d32e5ccf98179b8e12439727",
+      "size": 309030
     },
     "osm_7845991_TMF": {
-      "bytes": 1875304,
-      "glb": "dec51776a3af247f43b221b2cb0d7ee17f109ee8078d74156aca9c501e1017c4",
-      "manifest": "9e3c945c401852094ba75acd669ef32812def9eb3ab61f9ce09f3fab6c137fc8",
-      "metadata": 5155,
-      "sha256": "e28eb78a94cd3dc936514518bbac9a78673209af263c1036e04acc4568f2eff8",
-      "size": 230815
+      "bytes": 1865272,
+      "glb": "8c7cc38c97601524eee63cc2764185082938a2f76ad56b10c1d2df55fb2b6438",
+      "manifest": "96e0435a7557aa16b17a543d7de79c6b912a726c140f11b213ea504f819fce89",
+      "metadata": 5163,
+      "sha256": "d13eb2be39d2420ae497107914a7ce0cacb25a4f3841eaa622a3cf0d59c086e4",
+      "size": 229387
     },
     "osm_79989330_Jane_Sandanski_67": {
       "bytes": 3405044,
@@ -11355,10 +11379,10 @@
     "osm_square_cair_idrizi_inside": {
       "bytes": 1724052,
       "glb": "a44a9bc8e4859faef6b3193cc137979d5bc531499f6c75cfec0af824d66ee7f2",
-      "manifest": "f810a23d9779f75044a257ed7e48ebd86ff05307c7a83b6f477a99bb8ac955c6",
-      "metadata": 52777,
-      "sha256": "542497f62980aaadea56e877ee40b6325ad15f90b2032b1fa2db9b7705d5e07a",
-      "size": 197990
+      "manifest": "f2cb348c4ee38ee6de06792df775945696ae7c67eaf91ae81c1185eec3007eaa",
+      "metadata": 53237,
+      "sha256": "55db509921e27bf928ab325c29b9cbaf059045f7e975471a2701490b4e938068",
+      "size": 198126
     },
     "osm_square_cair_idrizi_walk": {
       "bytes": 459996,
@@ -11387,10 +11411,10 @@
     "osm_square_cair_maternity_inside": {
       "bytes": 741700,
       "glb": "449a0a7e8d5fc5b94454e8c40fb26ccb5353ae046b30a9441fd07edb6a700b99",
-      "manifest": "a21d082b24de3eecf13f2532d444bdb34b3448f901e175ac1c21256eb3efe744",
-      "metadata": 69988,
-      "sha256": "1161f0476c4967e2b2b4d4b922c5d389e27c918e7e0d5d0bbe5aa8339d0ea5d8",
-      "size": 84110
+      "manifest": "ca1011a4c3d56b004f6547e52998bc238daba53bddb7bd947434e7b174071240",
+      "metadata": 70449,
+      "sha256": "1791da8c9d61530531a9ec4e1fce44436b33c8340d845ef6127caafa7942bdfb",
+      "size": 84243
     },
     "osm_square_cair_maternity_walk": {
       "bytes": 102528,
@@ -13089,20 +13113,20 @@
       "size": 102583
     },
     "osm_square_techcampus_gardens": {
-      "bytes": 108652,
-      "glb": "0f8867d265805d7688014f969a16f06fe2ce0f7da74fc7d4c7d55971eac0df57",
-      "manifest": "3e2459051e41ec9946ecfa40629bf4ba87debc8b58e0b12d9a0448914f5ad150",
-      "metadata": 3671,
-      "sha256": "e359fe33453b7567b2e967ea3d36e45c8941ddbd630201a49a4d0bfb58850c41",
-      "size": 15675
+      "bytes": 98344,
+      "glb": "72369666b78f977aefd782e761dbd180fa8eae9c14ef88ab03a580ee6547bb0d",
+      "manifest": "9dec75147112cb3ac5b0c600078a60515464b521f8cdf53b1149cf5407ccd680",
+      "metadata": 3494,
+      "sha256": "9868b4b3497e1e0a1ed119ab6ff16a500fcbc772de096b96b1afd392d6267ba2",
+      "size": 14465
     },
     "osm_square_techcampus_paths": {
-      "bytes": 723600,
-      "glb": "2acc04471c8c0ef5b4aa7807a65c2db637f9c48c126bc4706d7be7d6a6fe054e",
-      "manifest": "e393cd109649f2fdeccf37445aabee6ceb83d97624db27ce990733d7d338988f",
-      "metadata": 51621,
-      "sha256": "79001f8a7ddc024d409d75885b7343592c30c33f08d6499f1e3d49743c1573ea",
-      "size": 74418
+      "bytes": 724920,
+      "glb": "c4833d6bd566a80de8376eb32204b8230a97f5da3329c88d9d57b37e2c8057db",
+      "manifest": "1374463505a6acac1fc34a04f8db7fb23e91b0c870e9f9be00d6431d008c3222",
+      "metadata": 50812,
+      "sha256": "7e54de7b95cabcd2aa9cb231f61121ccca8df5bcc030ca64522e3090bd1fc9bb",
+      "size": 74223
     },
     "osm_square_tri_dining": {
       "bytes": 239592,
@@ -13129,44 +13153,44 @@
       "size": 13137
     },
     "osm_square_ukim_axis": {
-      "bytes": 1222700,
-      "glb": "2cffab931456a175657cf42c0328ddaa16a28252e0a3c9422a692433eda008c0",
-      "manifest": "715e2a8bb3027b37cf09de474956f66437390b9f81467b7eef38e0dc70ccdca1",
-      "metadata": 22264,
-      "sha256": "ae17fba8aec1fb9d3af843d2f59732f0517d71d9e566bdaceea3ed384327c918",
-      "size": 105084
+      "bytes": 1253984,
+      "glb": "1bc2018fc249196bac884a212c635c14347289a44dd1720b4807aae78b12bb12",
+      "manifest": "a1a311132870e18280d6115839af34622756c1ffeeb2adc036f5bd5721b1fa95",
+      "metadata": 22195,
+      "sha256": "314a33cb496adcf9f790afcd7ba446b5ba41320544204ab501f62e4dd1b8dfdf",
+      "size": 106553
     },
     "osm_square_ukim_court": {
-      "bytes": 590340,
-      "glb": "3fc010540e6227476a6646b05c8e8426b4ca6273a2fa7265cc704eb942cf7e01",
-      "manifest": "351f4fdea19d50b88cdaf4852e8ba3c4bca102699f3118a59bd52a1efc0fa17e",
-      "metadata": 67898,
-      "sha256": "8c43343e5595a8e8d1ac66482b33290d7e44836eef2b42258356d7aee41687a0",
-      "size": 76117
+      "bytes": 2338168,
+      "glb": "cc89fef856476bf6f99444aa9ec827fde3fec2ada39e0f756d8b3258d316da85",
+      "manifest": "c458b44729c589895a202f1f921367681eb5f7f8b4c55814079dd2820d8af4cd",
+      "metadata": 81704,
+      "sha256": "53e07d627d307cf44ab3909e7bcd0f4606c0af12230de857b39a164ba4c2d05e",
+      "size": 337103
     },
     "osm_square_ukim_economics_inside": {
-      "bytes": 915484,
-      "glb": "0a07c66fd31b651ae672c62f3d166f0a04706436ceee4bf4a2f80e399c10df96",
-      "manifest": "07d247d37b53940fd782e2fd72783995bcef8ddb980ad74615cd2a268875d0d8",
-      "metadata": 54730,
-      "sha256": "91a15d6f4be13de2d263e46a1c0de5ab78246048e03377280a20e76bfddb1bd6",
-      "size": 100663
+      "bytes": 1558140,
+      "glb": "d2190761c27ed29beebdac4e8ad62b2cb9ef7fb90eff8de80375748caaf60c89",
+      "manifest": "3d1e4e6fc7a8a9fff076326554b4e7f61409ef7e8f9465b5b2f4756701d2f2dd",
+      "metadata": 70750,
+      "sha256": "9c8ee7322d3af0dd45cadb16306c815f4b2c2a6ad1e51d8936f6aa7e7ba76b54",
+      "size": 179387
     },
     "osm_square_ukim_law_inside": {
-      "bytes": 915488,
-      "glb": "568bdb7ddb1b12bd4a6ebe0ad98fead307c5f1932332d990eae416051d8ca330",
-      "manifest": "de015ae6df881e14af98bfd99d1d4dc3f75203c664d469c9c2402835259b2dc2",
-      "metadata": 55832,
-      "sha256": "b64613959939629e6a3c72a83525b1d03fd910ffb122f85879fd990fcb8be05b",
-      "size": 102210
+      "bytes": 1552996,
+      "glb": "0b01054d0986f46be84e3be861df24d98af437ac39da4231e291506dd8bde46d",
+      "manifest": "7fafb076375cf7dd38f74bf6feafcfdc11d8f60ef94caaec1200d3cc122e94bf",
+      "metadata": 71238,
+      "sha256": "d19d77597cba3b2009061a5f41d21941c3a34b7e55a6e5b600ade2a298bdea67",
+      "size": 181323
     },
     "osm_square_ukim_philosophy_inside": {
-      "bytes": 983236,
-      "glb": "3294dfa792e2bc8f200b2037b00be8aa2e4b21774b628bb7af4771915a15d9c3",
-      "manifest": "06dae4e2dd20459ffffbfdee8c5820c2b24a490dae92901ab798d2397e569be3",
-      "metadata": 57293,
-      "sha256": "dc52f3558621ffe3b8b6b3ab1f5c7a630aca7da15066e0baff79abc8b41de4f3",
-      "size": 108399
+      "bytes": 1636196,
+      "glb": "412f25a68fdf3a95881241a7f2359a03fcbdcea198b7f86382436edf1bd858dc",
+      "manifest": "0c8b2db2d50b450add3975f79f511f4e951640320d1b5e5fcf328a9197feb4cc",
+      "metadata": 72620,
+      "sha256": "aa24088a10e17cc9024de8ed3b90c2b9e4aa84f67357875ffeffbdaf95140e80",
+      "size": 189151
     },
     "osm_square_ukim_rectorate_inside": {
       "bytes": 513428,
@@ -13721,5 +13745,5 @@
       "size": 60496
     }
   },
-  "commit": "2eb4d70a579c67fcc7ad77775fcef3cd4b849c50"
+  "commit": "e2506e758aefd1a938d013372a876ca8db426c99"
 }

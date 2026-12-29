@@ -16,13 +16,13 @@
     "224469846": "Kisela Voda · school and gym",
     "933610239": "Kisela Voda · school and gym",
     "933610237": "Kisela Voda · school and gym",
-    "1313451291": "Karpoš · technical campus entrances",
-    "1312769903": "Karpoš · technical campus entrances",
-    "1313451295": "Karpoš · technical campus entrances",
     "674126644": "Kisela Voda · Staklara",
     "674126645": "Kisela Voda · Staklara",
     "674126648": "Kisela Voda · Staklara",
-    "674126651": "Kisela Voda · Staklara"
+    "674126651": "Kisela Voda · Staklara",
+    "374748420": "Kisela Voda · Prima Mebel",
+    "225863472": "Kisela Voda · PSS Usje",
+    "674126653": "Kisela Voda · Domus Hostel"
   },
   "evidence": {
     "osm_189887862_Retail_centre_189887862": "photo",
@@ -91,7 +91,10 @@
     "osm_37626721_Teaching": "inferred",
     "osm_37626722_Teaching": "inferred",
     "osm_37626723_Teaching": "inferred",
-    "osm_37626724_Teaching": "inferred"
+    "osm_37626724_Teaching": "inferred",
+    "osm_1313451291_FEITWest": "inferred",
+    "osm_1312769903_FEITEast": "inferred",
+    "osm_1313451295_TMFPortico": "inferred"
   },
   "scheduled": [
     5360060,
@@ -2716,7 +2719,6 @@
     1312332057,
     1312332058,
     1312339100,
-    1312769903,
     1315093778,
     1315119045,
     1315290040,

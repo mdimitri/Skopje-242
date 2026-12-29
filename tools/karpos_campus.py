@@ -11,8 +11,7 @@ import numpy as np
 import shapely as sh
 
 sys.path[:0] = ["src", "tools"]
-from karpos_arena import site, door, stair, glazing, IVORY, SEAM, METAL, SLAB, BLACK
-from ultra_karpos import panel
+from karpos_arena import site, door, stair, glazing, IVORY, SEAM, METAL, SLAB
 from centar_facade import Building, Wall
 from centar_river import Part
 from centar_ministries import walls
@@ -30,6 +29,9 @@ LIGHT = (247, 224, 184)
 STONE = (178, 164, 143)
 CAMPUS = dict(district="Карпош", address="Руѓер Бошковиќ", status="Technical campus")
 BLOCKS = {
+    14634: (1313451291, "FEITWest"),
+    15009: (1312769903, "FEITEast"),
+    15010: (1313451295, "TMFPortico"),
     14656: (7831823, "FEIT"),
     14464: (35829314, "FEITAnnex"),
     15046: (7845991, "TMF"),
@@ -224,7 +226,7 @@ def faculty(p):
         pitch = (l - 6.2) / n
         for k in range(n):
             u = 3.1 + (k + 0.5) * pitch
-            if (i == 0 and abs(u - (x / 2 if main else 30.3)) < 6.56) or (
+            if (i == 0 and abs(u - (25.19 if main else 28.09)) < 6.56) or (
                 i == 2 and main and abs(u - l / 2) < 4.1
             ):
                 pass
@@ -250,21 +252,19 @@ def faculty(p):
             p.m.pipe(w.at(u, 0.09, 0.21), w.at(u, top, 0.21), 0.074, 0.074, BURGUNDY, n=7)
             w.bar(u - 0.28, u + 0.28, top - 0.51, top - 0.14, 0.1, 0.4, SEAM)
         if i == 0:
-            u = x / 2 if main else 30.3
+            u = 25.19 if main else 28.09
             # Recessed portico with dark soffit, glass doors and wheelchair strip.
-            y = portal(p, w, u, 11.4 if main else 8.6, 5, 0.55, 2.87)
+            y = portal(p, w, u, 10.55 if main else 5.96, 5, 0.55, 2.87)
             for s in (-1, 1):
-                t = u + s * (5.78 if main else 4.52)
+                t = u + s * (5.45 if main else 3.26)
                 w.bar(t - 0.13, t + 0.13, y - 0.86, y + 3.5, 2.57, 2.81, IVORY)
                 p.m.solid(*w.at(t, 0, 2.68)[::2], 0.18, y - 0.91, y + 3.48)
             if main:
-                w.bar(1.7, u - 5.8, 3.98, 4.26, 0.08, 4.02, RED)
-                glazing(w, 1.85, u - 5.98, 0.49, 3.94, 0.37, 1.81)
-                for t in np.arange(2, u - 5.9, 3.64):
-                    w.bar(t, t + 0.13, -0.36, 4.1, 3.72, 3.86, IVORY)
-                    p.m.solid(*w.at(t, 0, 3.79)[::2], 0.106, -0.37, 4.13)
+                w.bar(18.12, 32.13, 3.98, 4.27, 0.1, 4.53, RED)
+                for t in np.arange(18.2, 32, 0.24):
+                    w.bar(t, t + 0.066, 4.26, 4.32, 0.1, 4.54, BURGUNDY)
                 # Constant slope meets the fifth tread at its upper end.
-                a, b = u + 5.97, u + 7.82
+                a, b = 30.99, 32.64
                 bottom = p.w.th(*w.at((a + b) / 2, 0, 10.36)[::2]) - p.base + 0.04
                 w.bar(a, b, -0.32, y, -0.12, 2.87, SLAB)
                 p.m.face(
@@ -298,6 +298,47 @@ def faculty(p):
     for u in [5.7, x - 5.7] if main else [27, 48]:
         p.wall(0).bar(u - 1.28, u + 1.28, top, top + 2.71, -11.2, -7.76, METAL)
         p.wall(0).bar(u - 1.36, u + 1.36, top + 2.72, top + 2.86, -11.3, -7.61, SMOKE)
+
+
+def extension(p, plots):
+    # These three OSM footprints are part of the faculty entrances.
+    main = p.k != 15010
+    parent = plots[14656 if main else 15046]
+    w = parent.wall(0, p.m)
+    y = parent.base - p.base
+    p.extra["gates"] = [list(sh.Polygon(p.q).buffer(1.1, join_style=2).exterior.coords)[:-1]]
+    if not main:
+        # A detached roof way, open down the middle.
+        w.bar(24.39, 31.8, y + 4.08, y + 4.39, 0.1, 11.27, STONE)
+        w.bar(24.26, 31.92, y + 4.38, y + 4.5, 0.1, 11.34, SMOKE)
+        for t in (24.78, 31.39):
+            for d in (5.83, 10.89):
+                w.bar(t - 0.13, t + 0.13, y - 1, y + 4.1, d - 0.14, d + 0.14, SEAM)
+                p.m.solid(*w.at(t, 0, d)[::2], 0.163, y - 1, y + 4.1)
+        for d in (5.3, 9.3):
+            w.bar(27.25, 28.96, y + 4.02, y + 4.1, d - 0.21, d + 0.21, LIGHT, light=p.m.pane())
+        return
+    aa, bb, depth = (7.22, 18.3, 5.1) if p.k == 14634 else (33.01, 65.6, 6.83)
+    w.bar(aa, bb, y - 1.6, y + 3.83, -0.08, depth, STONE)
+    w.bar(aa - 0.19, bb + 0.19, y + 3.82, y + 4.06, -0.07, depth + 0.26, RED)
+    for t in np.arange(aa, bb, 0.59):
+        w.bar(t, t + 0.044, y + 4.06, y + 4.11, 0, depth + 0.26, BURGUNDY)
+    glazing(w, aa + 0.19, bb - 0.19, y + 0.53, y + 3.58, depth + 0.08, 1.58)
+    w.bar(aa, bb, y + 3.51, y + 3.86, depth, depth + 0.18, (202, 165, 83))
+    for t in np.linspace(aa, bb, math.ceil(bb - aa) + 1):
+        p.m.solid(*w.at(t, 0, depth)[::2], 0.5, y - 1.6, y + 4.05)
+    for t in (aa, bb):
+        for d in np.arange(0, depth, 0.58):
+            p.m.solid(*w.at(t, 0, d)[::2], 0.26, y - 1.6, y + 4.05)
+    if p.k == 15009:
+        w.bar(60.81, 65.62, y - 1.6, y + 3.83, -12.27, 0, IVORY)
+        w.bar(60.75, 65.82, y + 3.82, y + 4.06, -12.45, 0, RED)
+        side = parent.wall(1, p.m)
+        glazing(side, 0.22, 11.61, y + 0.58, y + 3.26, 4.94, 1.51)
+        for d in np.arange(0, 12.41, 0.7):
+            p.m.solid(*side.at(d, 0, 4.79)[::2], 0.37, y - 1.6, y + 4.05)
+        for t in np.arange(61, 65.7, 0.64):
+            p.m.solid(*w.at(t, 0, -12.27)[::2], 0.37, y - 1.6, y + 4.05)
 
 
 def link(p):
@@ -499,7 +540,7 @@ def landscape(out, w, plots):
     def box(w, a, b, c, d):
         return sh.Polygon([w.at(u, 0, v)[::2] for u, v in [(a, c), (b, c), (b, d), (a, d)]])
 
-    fs = front.L / 2
+    fs = 25.19
     area = sh.union_all(
         [
             box(front, -2, front.L + 2, 0, 5),
@@ -512,7 +553,7 @@ def landscape(out, w, plots):
             box(front, front.L + 3, front.L + 16, -9, -6),
             box(front, front.L + 13, front.L + 16, -22, 14),
             box(tmf, -2, tmf.L + 2, 0, 4.4),
-            box(tmf, 25, 36, 4, 22),
+            box(tmf, 23, 33, 4, 22),
             box(plots[14664].wall(0, m), 27, 37, 0, 14),
             box(plots[15004].wall(0, m), 16, 24, 0, 7),
             *[box(plots[k].wall(2, m), plots[k].X - 39, plots[k].X - 31, 0, 7) for k in [14464, 14664]],
@@ -522,7 +563,7 @@ def landscape(out, w, plots):
         ]
     )
     for b in w.buildings:
-        if math.dist(b["ring"][0], (-1640, -828)) < 410:
+        if math.dist(b["ring"][0], (-1640, -828)) < 410 and b is not w.buildings[15010]:
             area -= sh.Polygon(b["ring"]).buffer(0)
     x0, z0, x1, z1 = area.bounds
     ix, iz = (
@@ -585,9 +626,7 @@ def landscape(out, w, plots):
         (tmf, 35, 10),
         *[(h, 1, 3.91) for h in huts],
     ]:
-        dep = v
         x, z = wall.at(u, 0, v)[::2]
-        i = 0
         if not area.contains(sh.Point(x, z).buffer(0.26)):
             continue
         if any(math.hypot(x - a, z - b) < s + 0.45 for a, b, s in occupied):
@@ -653,7 +692,9 @@ def generate(out):
     assert abs(plots[14464].X - 79.3) < 1.1 and abs(plots[15004].Z - 44.8) < 1.1
     for k, p in plots.items():
         print(k, np.round(p.origin, 2), np.round((p.X, p.Z), 1))
-        if k in (14656, 15046):
+        if k in (14634, 15009, 15010):
+            extension(p, plots)
+        elif k in (14656, 15046):
             faculty(p)
         elif k in (14464, 14664):
             annex(p)
