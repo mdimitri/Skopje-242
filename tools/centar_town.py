@@ -9,7 +9,13 @@ bays: the street front from left to right, one letter a bay, repeated along the 
 back: the same for sides away from the street.   ground: shops, glass, windows, columns, blank.   roof: flat, tile, set, mansard.
 rail: solid, bars, glass.   floors: storeys above the ground floor.   jut: how far they stand out over the street.
 grid: concrete frame in this colour round every bay.   band: string course in this colour at every floor.
+bays can also be a list, one string a storey from below.   short: bays of the walls under 70% of the longest.   attic: low storey of small windows, this high, under the cornice.
+gallery: [storey, from, to, rail]: one long balcony over that share of the front.   crest: [middle, width in metres]: small curved gables.
+round: [x, z, radius]: this corner of the outline is round and carries a turret with a dome.   chamfer: [x, z, radius, facets or 1]: cut off, no turret.   shutter: colour of open shutters.
+faces: [{"at": [x, z], ...}]: other bays, short, gallery, gable, crest or step (parapet raised by so much) for the wall nearest to that point.
+party: colour of the walls towards the neighbours.
 gable: share of the front under a curved gable.   pilaster: colour of the pilasters.
+parts: several buildings on one outline. Each has its own keys and takes what lies right of its "cut" line, the last one the rest.
 """
 import json
 import random
@@ -93,7 +99,7 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
     """One bay of one storey."""
     c, s, wall, frame, trim = (a+b)/2, b-a, look["wall"], look["frame"], look["trim"]
     hole = None
-    if kind == "n" or s < .9:
+    if kind == "n" or s < (.9 if kind != "p" else .5):
         return w.wall(v, v+F, [], wall, a, b)
     if kind == "p":
         w.wall(v, v+F, [], wall, a, b)
@@ -107,6 +113,11 @@ def bay(m, w, kind, a, b, v, F, look, rng, deep, side):
             (w.archivolt(hole, trim, .15, .07) if kind == "a" else w.surround(hole, trim, .14, .07, hood=look["hood"]))
         else:
             w.bar(c-hole[2]/2-.07, c+hole[2]/2+.07, hole[1]-.08, hole[1], 0, .11, shade(wall, .85))
+        for e in (-1, 1) if look["shutter"] and kind != "a" else ():
+            h = c+e*(hole[2]/2+.42)
+            w.bar(h-.27, h+.27, hole[1], hole[1]+hole[3], .0, .1, look["shutter"])
+            for y in np.arange(hole[1]+.2, hole[1]+hole[3]-.1, .22):
+                w.bar(h-.21, h+.21, y, y+.05, .1, .12, shade(look["shutter"], .75), ends=False)
         return life(w, hole, look, rng) if side else None
     if kind == "e":
         d, e = min(.9, deep-.4), min(.75, s*.25)
@@ -248,7 +259,7 @@ def ground(m, w, plot, i, G, look, rng, side):
         return w.wall(lo-.5, G, [], base)
     n = max(1, round(w.L/2.9))
     s = w.L/n
-    door = n//2 if side else -1
+    door = n//2 if side and w.L > 3 else -1
     hs = [((k+.5)*s, top+(1.05 if k != door else .08), 1.25, 1.5 if k != door else 2.35, False) for k in range(n)]
     w.wall(lo-.5, G, hs, base, depth=.2)
     for k, h in enumerate(hs):
@@ -284,11 +295,59 @@ def mansard(m, q, free, top, look, rng):
     slab(m, inner, top+2.8, top+2.92, GRAVEL)
 
 
+def rounded(q, x, z, r, n=1):
+    """The corner nearest to x, z as facets of a circle"""
+    k = min(range(len(q)), key=lambda i: np.hypot(q[i][0]-x, q[i][1]-z))
+    c, a, b = (np.array(q[(k+d) % len(q)], float) for d in (0, -1, 1))
+    ua, ub = (a-c)/np.hypot(*(a-c)), (b-c)/np.hypot(*(b-c))
+    P = [c+ua*r, c+ub*r]
+    mid = P[0]+P[1]-c
+    arc = [mid+((P[0]-mid)*np.sin((1-t)*np.pi/2)+(P[1]-mid)*np.sin(t*np.pi/2)) for t in np.linspace(0, 1, n+1)]
+    return [*q[:k], *(tuple(map(float, p)) for p in arc), *q[k+1:]]
+
+
+def turret(m, q, top, look, x, z, r):
+    """Lantern storey with a dome over a round corner."""
+    c = np.array(sh.get_coordinates(sh.shortest_line(sh.Polygon(q).buffer(-r*.92), sh.Point(x, z)))[0])
+    ring8 = lambda k, y: [(c[0]+k*np.cos(a), y, c[1]+k*np.sin(a)) for a in (np.arange(8)+.5)*np.pi/4]
+    R, H = r*.72, 5.2
+    low = ring8(R, top)
+    for a, b in zip(low, low[1:]+low[:1]):
+        w = Wall(m, np.array(a)[[0, 2]], np.array(b)[[0, 2]], c)
+        hole = (w.L/2, top+3., min(1.1, w.L-.6), 1.6, False)
+        w.wall(top-.1, top+H, [hole], look["wall"], depth=.16)
+        w.window(hole, .14, cols=2, rows=(), frame=look["frame"])
+        w.bar(-.08, w.L+.08, top+H-.1, top+H+.15, -.2, .25, look["trim"] or shade(look["wall"], 1.08))
+    rings = [ring8(R*1.04*np.cos(t), top+H+.15+R*.6*np.sin(t)) for t in np.linspace(0, np.pi*.46, 5)]
+    for lo, hi in zip(rings, rings[1:]):
+        for i in range(8):
+            j = (i+1) % 8
+            n = (lo[i][0]+lo[j][0]-2*c[0], r, lo[i][2]+lo[j][2]-2*c[1])
+            m.face([lo[i], lo[j], hi[j], hi[i]], (74, 72, 76), n)
+    for i in range(1, 7):
+        m.face([rings[-1][0], rings[-1][i], rings[-1][i+1]], (74, 72, 76), (0, 1, 0))
+
+
 def build(way, spec, near, lanes):
     q0, rng = ring(way), random.Random(way)
     m = Building(q0)
     q0, extra = bazaar.clear(q0)
-    plot = Plot(q0, near, lanes, float(np.mean(bazaar.terrain(q0))), spec.get("street", 13.))
+    base, rest, pieces = float(np.mean(bazaar.terrain(q0))), sh.Polygon(q0), []
+    for p in spec.get("parts", ({},)):
+        side, rest = bazaar.halve(rest, p["cut"]) if "cut" in p else (rest, None)
+        pieces.append(({**spec, **p}, side))
+    for i, (s, p) in enumerate(pieces):
+        others = [near, *(o for j, (_, o) in enumerate(pieces) if j != i)]
+        q = list(p.exterior.coords)[:-1]
+        if "round" in s:
+            q, s = rounded(q, *s["round"], 3), {**s, "turret": s["round"]}
+        if "chamfer" in s:
+            q = rounded(q, *s["chamfer"])
+        block(m, s, Plot(q, sh.union_all(others), lanes, base, spec.get("street", 13.)), sh.union_all(others), rng, extra)
+    m.write(spec.get("name", f"osm_{way}_Skopje"), spec.get("title", "Скопје"), noSkirt=True, **extra)
+
+
+def block(m, spec, plot, near, rng, extra):
     q, n, floors = plot.q, len(plot.q), spec["floors"]
     wall = col(spec["wall"])
     frames = dict(white=(236, 236, 232), dark=(62, 66, 70), wood=(104, 70, 44), steel=(150, 154, 156))
@@ -297,7 +356,7 @@ def build(way, spec, near, lanes):
                 glass=col(spec.get("tint"), (44, 62, 76)), rail=spec.get("rail", "solid"), parapet=col(spec.get("parapet")), reach=spec.get("reach", 1.2),
                 sill=spec.get("sill", .92), hood=spec.get("hood"), cool=spec.get("cool", True), shop=spec.get("shop", rng.uniform(3.4, 4.6)), mix=spec.get("mix", True),
                 step=spec.get("step", .12), ground=spec.get("ground", "shops"), yard=spec.get("yard", "windows"), door=(96, 66, 46) if rng.random() < .5 else (70, 76, 82),
-                slate=col(spec.get("slate"), (84, 82, 84)))
+                shutter=col(spec.get("shutter")), slate=col(spec.get("slate"), (84, 82, 84)))
     room = []
     for i, (a, b) in enumerate(zip(q, q[1:]+q[:1])):
         o = np.array([b[1]-a[1], a[0]-b[0]])/max(np.hypot(*(b-a)), .01)
@@ -335,17 +394,26 @@ def build(way, spec, near, lanes):
         under(m, q, q2, G, shade(wall, .8))
     top = G+floors*F
     party = shade(wall, .92) if rng.random() < .6 else COL["brick"]
+    longest = max(plot.wall(m, q2, i).L for i in range(n))
+    party, attic = col(spec.get("party"), party), spec.get("attic", 0)
+    top += attic
+    whole, faces = spec, {min(range(n), key=lambda i: sh.LineString([q2[i], q2[(i+1) % n]]).distance(sh.Point(f["at"]))): f for f in spec.get("faces", ())}
     for i in range(n):
         w = plot.wall(m, q2, i)
+        spec = {**whole, **faces.get(i, {})}
         if w.L < .05:
             continue
         if not plot.free[i]:
             w.quad(0, w.L, G, top, 0, party)
             continue
         side = plot.lane[i]
-        cells = layout(spec["bays"] if side else spec.get("back", "wnw"), w.L)
+        kinds = spec["bays"] if side and (w.L > 5 or isinstance(spec["bays"], str)) else spec.get("back", "wnw")
+        if "short" in spec and w.L < .7*longest:
+            kinds = spec["short"]
+        kinds = [layout(k, w.L) for k in (kinds if isinstance(kinds, list) else [kinds]*max(1, floors))]
+        cells = kinds[-1]
         for f in range(floors):
-            v = G+f*F
+            v, cells = G+f*F, kinds[f]
             for j, (kind, a, b) in enumerate(cells):
                 if kind == "l" and rng.random() < spec.get("closed", .3):
                     kind = "g"
@@ -355,6 +423,15 @@ def build(way, spec, near, lanes):
                 bay(m, w, kind, a, b, v, F, look2, rng, room[i]-out[i], side)
             if spec.get("band"):
                 w.bar(0, w.L, v-.16, v+.1, 0, .1, col(spec["band"]), ends=False)
+        if attic:
+            hs = [((a+b)/2, top-attic+.35, 1., attic-1., False) for k, a, b in cells if k not in "np"]
+            w.wall(top-attic, top, hs, wall, depth=.2)
+            for h in hs:
+                w.window(h, .18, cols=2, rows=(), frame=look["frame"])
+        for f, a, b, kind in spec.get("gallery", ()) if side and w.L > 5 else ():
+            a, b, v = a*w.L, b*w.L, G+f*F
+            w.bar(a, b, v-.16, v+.06, 0, 1.1, shade(wall, .9))
+            rail(w, a, b, v+.06, 0, 1.1, kind, look["parapet"] or (wall if kind == "solid" else look["iron"]))
         if spec.get("grid"):
             g = col(spec["grid"])
             for u in [0, *(b for _, _, b in cells)]:
@@ -364,16 +441,21 @@ def build(way, spec, near, lanes):
                 w.bar(0, w.L, G+f*F-.18, G+f*F+.08, 0, .09, g, ends=False)
         if side:
             w.bar(-.02, w.L+.02, G-.2, G+.06, 0, .14, look["second"])
-        if spec.get("gable") and side:
-            r, white = w.L*spec["gable"]/2, look["trim"] or shade(wall, 1.1)
-            arc = [(w.L/2+r*np.cos(t), top+.15+(.35+r*.38)*np.sin(t)) for t in np.linspace(0, np.pi, 13)]
-            w.prism([(w.L/2+r, top-.2), *arc, (w.L/2-r, top-.2)], -.35, .12, wall)
+        if spec.get("step"):
+            w.bar(0, w.L, top, top+spec["step"], -.35, .06, wall)
+            w.bar(-.08, w.L+.08, top+spec["step"], top+spec["step"]+.12, -.4, .16, look["trim"] or shade(wall, 1.05))
+        arcs = [(.5, w.L*spec["gable"])] if spec.get("gable") else spec.get("crest", ()) if w.L > 5 else ()
+        for at, wide in arcs if side else ():
+            c, r, white = at*w.L, wide/2, look["trim"] or shade(wall, 1.1)
+            arc = [(c+r*np.cos(t), top+.15+(.35+r*.38)*np.sin(t)) for t in np.linspace(0, np.pi, 13)]
+            w.prism([(c+r, top-.2), *arc, (c-r, top-.2)], -.35, .12, wall)
             for (u0, y0), (u1, y1) in zip(arc, arc[1:]):
                 k = 1+.22/r
                 m.face([w.at(u0, y0, -.35), w.at(u1, y1, -.35), w.at(u1, top-.2, -.35), w.at(u0, top-.2, -.35)], shade(wall, .85), (-w.n[0], 0, -w.n[1]))
-                w.prism([(u0, y0), (w.L/2+(u0-w.L/2)*k, y0+.2), (w.L/2+(u1-w.L/2)*k, y1+.2), (u1, y1)], -.35, .24, white)
+                w.prism([(u0, y0), (c+(u0-c)*k, y0+.2), (c+(u1-c)*k, y1+.2), (u1, y1)], -.35, .24, white)
         if look["trim"]:
             w.cornice(top-.3, [(.14, .1), (.16, .26), (.1, .4)], look["trim"])
+    spec = whole
     ringed, kind = [tuple(c) for c in q2], spec.get("roof", "flat")
     if kind == "tile":
         bazaar.roof(m, q2, plot.free, top, shade(rng.choice(((186, 92, 62), (172, 84, 56), (160, 78, 54))), rng.uniform(.94, 1.06)), rng, wood=(96, 70, 48), wall=party, over=spec.get("eaves", .55))
@@ -389,7 +471,8 @@ def build(way, spec, near, lanes):
         slab(m, q3, top+F, top+F+.18, GRAVEL)
     else:
         flat_roof(m, ringed, top, rng, wall)
-    m.write(spec.get("name", f"osm_{way}_Skopje"), spec.get("title", "Скопје"), noSkirt=True, **extra)
+    if "turret" in spec:
+        turret(m, ringed, top, look, *spec["turret"])
 
 
 def town(only=()):

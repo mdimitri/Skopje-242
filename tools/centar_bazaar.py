@@ -6,7 +6,9 @@ lane on beams, clay tiles, blind walls towards the neighbours.
 The list of buildings is tools/centar_bazaar.json: {"osm id": {"name": asset folder, "kind": shop|house|han, "floors": n, ...}};
 what a photo shows of a house stands there (wall, wood, front, jetty, balcony, base, canvas, stripe, flue, worn, pediment), the
 rest is drawn by lot from the lane. An outline with several houses lists them in "row", from the end nearest to "from": [x, z];
-"w" is the share of the length each one takes.
+"w" is the share of the length each one takes. An angled outline lists "wings" instead: each has its own "from" and "row" and takes
+what lies right of its "cut" line, seen from the first point; the last wing takes the rest. "behind" gives other colours to the
+sides that face "to". Front "plain" has barred windows between the doors, no shops.
 """
 import json
 import math
@@ -208,6 +210,21 @@ def front(m, w, plot, i, G, look, rng):
     """Ground floor on a lane: bays of shops with a stone sill, each in its own trade."""
     wall, wood = look["wall"], look["wood"]
     lo = min(plot.ground[i])-.5
+    if look["front"] == "plain":                             # an inn: barred windows between doors, no shops
+        n = max(1, round(w.L/2.6))
+        g = [plot.level(i, (k+.5)/n) for k in range(n)]
+        hs = [((k+.5)*w.L/n, g[k]+(.12 if k % 4 == 1 else 1.), 1., G-g[k]-.75-(0 if k % 4 == 1 else .88), False) for k in range(n)] if w.L > 1.8 else []
+        w.wall(lo, G, hs, wall, depth=.24)
+        for k, h in enumerate(hs):
+            w.surround(h, look["trim"] or wall, .11, .05, sill=k % 4 != 1)
+            w.window(h, .2, rows=(.7,), frame=wood)
+            if k % 4 == 1:
+                w.quad(h[0]-.42, h[0]+.42, h[1]+.08, h[1]+h[3]*.62, -.15, shade(wood, 1.15))
+                w.bar(h[0]-.6, h[0]+.6, lo, h[1], 0, .32, STONE)
+            else:
+                for x in np.arange(h[0]-.36, h[0]+.4, .18):
+                    w.bar(x-.01, x+.01, h[1], h[1]+h[3], .0, .02, IRON, ends=False)
+        return
     n = max(1, round(w.L/look.get("bay", 3.5)))
     s = w.L/n
     if s < 1.9:
@@ -441,6 +458,14 @@ def clear(q):
     return left, {"walls": [[round(float(v), 3) for v in c] for c in left]}
 
 
+def halve(p, cut):
+    """-> what lies right of the cut line, what lies left of it"""
+    a, b = (np.array(c, float) for c in cut)
+    t = (b-a)/np.hypot(*(b-a))*99
+    half = sh.Polygon([a-t, a+t, a+t+(-t[1], t[0]), a-t+(-t[1], t[0])])
+    return tuple(max(sh.get_parts(g), key=lambda g: g.area) for g in (p.intersection(half), p.difference(half)))
+
+
 def row(way, spec, near, lanes):
     """One outline of the map: a house, or a row of them that share their side walls."""
     q, rng = ring(way), random.Random(way)
@@ -448,7 +473,16 @@ def row(way, spec, near, lanes):
     q, extra = clear(q)
     base = float(np.mean(terrain(q)))
     wide, own = spec.get("unit", rng.uniform(6., 8.5)), spec.get("row")
-    parts = units(q, rng, wide, own and [u.get("w", 1) for u in own], spec.get("from"))
+    if "wings" in spec:
+        parts, own, rest = [], [], sh.Polygon(q)
+        for w in spec["wings"]:
+            side = rest
+            if "cut" in w:
+                side, rest = halve(rest, w["cut"])
+            parts += units(list(side.exterior.coords)[:-1], rng, wide, [u.get("w", 1) for u in w["row"]], w["from"])
+            own += w["row"]
+    else:
+        parts = units(q, rng, wide, own and [u.get("w", 1) for u in own], spec.get("from"))
     if own and len(own) != len(parts):
         raise SystemExit(f"{way}: {len(own)} houses listed, the outline gives {len(parts)}")
     for k, p in enumerate(parts):
@@ -470,6 +504,8 @@ def house(m, spec, plot, near, rng):
                 trim=spec.get("trim", (240, 236, 226) if style > .55 else None), hood=style > .8,
                 shutters=spec.get("shutters", shade(wood, 1.1) if .2 < style < .4 else None), balcony=spec.get("balcony", floors > 1 and rng.random() < .3))
     look.update({k: spec.get(k) and tuple(spec[k]) for k in ("base", "canvas")}, stripe=spec.get("stripe"), worn=spec.get("worn", 5 if style < .22 else 0))
+    other = spec.get("behind", {})
+    side = lambda w: {**look, **{k: tuple(v) if isinstance(v, list) else v for k, v in other.items() if k != "to"}} if other and w.n @ other["to"] > .3 else look
     room = []                                                # free depth in front of each side
     for a, b in zip(q, q[1:]+q[:1]):
         o = np.array([b[1]-a[1], a[0]-b[0]])/max(np.hypot(*(b-a)), .01)
@@ -486,9 +522,9 @@ def house(m, spec, plot, near, rng):
             continue
         look["reach"] = min(1.35, room[i]*.4)
         if plot.lane[i]:
-            front(m, w, plot, i, G, look, rng)
+            front(m, w, plot, i, G, side(w), rng)
         elif plot.free[i]:
-            back(m, w, plot, i, G, look, rng)
+            back(m, w, plot, i, G, side(w), rng)
         else:
             w.quad(0, w.L, min(plot.ground[i])-.5, G, 0, shade(wall, .93))
         if out[i] > .1:                                      # beams that carry the storey above
@@ -507,7 +543,7 @@ def house(m, spec, plot, near, rng):
                 if w.L < .05:
                     continue
                 if plot.free[i]:
-                    storey(m, w, top, top+F, look, rng, plot.lane[i], f == 1)
+                    storey(m, w, top, top+F, side(w), rng, plot.lane[i], f == 1)
                     if plot.lane[i]:
                         w.bar(0, w.L, top, top+.14, 0, .05, wood if out[i] > .1 or not look["trim"] else look["trim"])
                 else:
