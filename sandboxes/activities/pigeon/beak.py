@@ -139,14 +139,14 @@ class Beak:
         if gl3d.REFLECTION_TEX is not None:
             m.maps[5].texture = gl3d.REFLECTION_TEX
 
-    def draw(self, motion, eye, axes, k, near, bottom):
-        """eye in metres, axes: right, up, back; near plane in metres; bottom: how far down the view reaches, in radians."""
+    def draw(self, motion, eye, axes, k, near, bottom, grow=1.):
+        """eye in metres, axes: right, up, back; near plane in metres; bottom: how far down the view reaches, in radians; grow: size of the beak."""
         x, y, lean = place(bottom)
         c, s = math.cos(lean), math.sin(lean)
-        size = max(k, near*1.4/x)                              # further off and larger looks the same and stays clear of the near plane
+        size = max(k, near*1.4*max(grow, 1.)/x)                              # further off and larger looks the same and stays clear of the near plane
         r = axes @ np.array(((1, 0, 0), (0, c, -s), (0, s, c)))
         m = np.eye(4)
-        m[:3, :3], m[:3, 3] = r*size, eye+axes @ (0, y*size, -x*size)
+        m[:3, :3], m[:3, 3] = r*size*grow, eye+axes @ (0, y*size, -x*size)
         rl.rl_draw_render_batch_active()
         motion.draw(self.model.meshes[0], self.material, rl.Matrix(*m.ravel().tolist()), "pigeon beak", 0)
 

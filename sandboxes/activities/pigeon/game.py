@@ -26,7 +26,6 @@ HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење 
         ("F", "лебдење"), ("Q E X Z", "буре, салто, вител"), ("Alt", "слободен поглед"), ("1 – 9", "колвање, гугање, чистење…"), ("B", "друг вид очи"),
         ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("O", "подесувања"), ("Esc", "друго маало"))
 EYES, CHASE, TOP = range(3)
-REACH = 20.                                                       # how far the toes come forward in the bird's own view, cm
 
 
 # ------------------------------------------------------------------ choosing
@@ -392,7 +391,7 @@ class Roam:
                 d[1] = -1e9
         self.drops = [d for d in self.drops if d[1] > -1e8]
         self.low += ((p.mode != "air")-self.low)*(1-math.exp(-4*dt))
-        self.bird.set_pose(pose, REACH*self.low)
+        self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 20.)*self.low)
         self.pose = pose
 
     def carry(self, dt):
@@ -461,18 +460,18 @@ class Roam:
                 eye = t+(0, 25, 0)-q[:, 2]*4
             look, top, near = t, np.array((0., 1, 0)), .12
         else:
-            head = at(rig.P[rig.id["head"]])
+            head, sway = at(rig.P[rig.id["head"]]), self.c.cfg.get("pigeon_sway", 1.)
             if p.mode == "ground":                               # half of the head bob reaches the eyes
                 x, y, _ = self.pose["H"]
-                head = (head+at((p.hx, y, 0)))/2
+                head = at((p.hx, y, 0))*(1-.5*sway)+head*.5*sway
             # the eyes rest a little below the horizon, less so in the air or when the bird looks up or straight down
             low, g = self.low, p.glance
             tilt = self.c.cfg.get("pigeon_tilt", -24.)*(.45+.55*low)*(1-ss(25, 75, abs(p.pitch)))
-            m = .4*low+.15
+            m = (.4*low+.15)*sway
             q = turn((0, 1, 0), yaw+g[0]*m*D2R-math.pi/2) @ turn((1, 0, 0), (p.pitch+tilt+g[1]*m+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
             # on foot the eyes sit further back and higher than on the real head, and they never dip into the body
             tall = low*ss(9, 17, self.pose["H"][1])
-            x, y, z = p.local(head[0], head[2])[0]+1.2-3.3*tall, head[1]-p.y-up+1.5+2.2*tall+6*ss(60, 150, abs(p.yaw)), p.local(head[0], head[2])[1]
+            x, y, z = p.local(head[0], head[2])[0]+1.2-3.3*tall, head[1]-p.y-up+1.5+2.2*tall+6*ss(60, 150, abs(p.yaw))+self.c.cfg.get("pigeon_eye", 0.), p.local(head[0], head[2])[1]
             body, r = rig.P[rig.id["body"]], rig.R[rig.id["body"]]
             v = ((x, y, z)-body) @ r
             d = math.sqrt(((v/(15., 13., 12.))**2).sum())
@@ -506,8 +505,9 @@ class Roam:
             s = np.array(((1, sx, 0, -sx*floor), (0, 0, 0, floor), (0, sz, 1, -sz*floor), (0, 0, 0, 1)))
             shadow = rl.Matrix(*(s @ m).ravel().tolist()), 110*strength*(1-h/5)
         self.bird.draw(renderer.motion, rl.Matrix(*m.ravel().tolist()), shadow, self.view == EYES)
-        if self.view == EYES:
-            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov))
+        beak = self.c.cfg.get("pigeon_beak", 1.)
+        if self.view == EYES and beak > .05:
+            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov), beak)
         for x, y, z, *_ in self.drops:
             rl.draw_sphere((x, y, z), .006, rl.RAYWHITE)
         for i, (x, y, z, r) in enumerate(self.splats):
@@ -598,7 +598,8 @@ class Roam:
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
         t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
-        self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.))
+        self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.),
+                           cfg.get("pigeon_spread", .5), cfg.get("pigeon_edge", 1.))
         cam, near = self.camera(dt)
         above = max(0., y-world.ground_y(x, z))
         r.heli_view = above > (12 if r.heli_view else 18)

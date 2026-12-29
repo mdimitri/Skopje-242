@@ -122,6 +122,29 @@ class PigeonTest(unittest.TestCase):
             self.assertAlmostEqual(p.y, 1000, delta=1)
 
 
+class VisionTest(unittest.TestCase):
+    def test_bent_picture_never_leaves_the_drawn_one(self):
+        from sandboxes.activities.pigeon.vision import Vision
+        v = Vision()
+        px, py = np.meshgrid(np.linspace(-1, 1, 81), np.linspace(-1, 1, 81))
+        for shape in ((16, 9), (4, 3), (21, 9)):
+            for wide in (.6, .8, 1., 1.2, 1.4):
+                for spread, v.option in ((s, o) for s in np.linspace(0, 1, 11) for o in (0, 1)):
+                    v.update(0, 0, *shape, False, wide, spread)
+                    a, c, w, _ = v.spread
+                    side, edge, up, down = v.reach
+                    turn = px*(a+(1-a)*px**2)
+                    self.assertTrue((np.diff(turn, axis=1) > 0).all())
+                    q = np.abs(px)*2-1
+                    r = q*q+py*py*.7
+                    if v.option:
+                        yaw, pitch = np.sign(px)*side*(c+w*q*(.86+.14*r)), edge*py*(.88+.12*r)
+                    else:
+                        yaw, pitch = side*turn, (edge+(np.where(py < 0, down, up)-edge)*(1-px**2))*py
+                    x, y = np.abs(np.tan(yaw)/v.lens[0]).max(), np.abs(np.tan(pitch)/(np.cos(yaw)*v.lens[1])).max()
+                    self.assertLess(max(x, y), 1.03, (shape, wide, spread, v.option, x, y))
+
+
 class CityTest(unittest.TestCase):
     """The bird among vehicles, trees, posts and people of a flat made-up city."""
     def roam(self, cars=(), people=(), points=(), trees=None):
