@@ -8,7 +8,7 @@ const wrap = a => ((a + 540) % 360 + 360) % 360 - 180;
 class Player {
   constructor(info) { this.pos = V(); this.heading = 0; this.look = { yaw: 0, pitch: 0 }; this.thermals = [[2500, -1500, 700], [-3500, 2500, 900], [800, 5200, 800], [6500, 3500, 1000], [-6000, -4500, 1100]]; this.setInfo(info); this.reset(); }
   setInfo(info) { this.info = info; this.eyeY = info.head.y + info.extraLeg; }
-  reset() { Object.assign(this, { mode: 'ground', label: 'Standing', v: 0, gamma: 0, bank: 0, lift: 0, phase: 0, airT: 0, landT: 9, crouchT: -1, wing: 0, t: 0, man: null, spin: 0, s: {}, head: V(), headFrom: V(), thrust: 1, feet: {} }); this.pos.set(0, 0, 0); this.heading = 0; this.look.yaw = this.look.pitch = 0; this.plantAll(); this.rest(this.head); }
+  reset() { Object.assign(this, { mode: 'ground', label: 'Standing', v: 0, gamma: 0, bank: 0, lift: 0, phase: 0, airT: 0, landT: 9, crouchT: -1, holdT: -1, vy: 0, smooth: new PigeonPerformer.Smooth(), wing: 0, t: 0, man: null, spin: 0, s: {}, head: V(), headFrom: V(), thrust: 1, feet: {} }); this.pos.set(0, 0, 0); this.heading = 0; this.look.yaw = this.look.pitch = 0; this.plantAll(); this.rest(this.head); }
   dir(o = V()) { return o.set(Math.cos(this.heading), 0, -Math.sin(this.heading)); }
   toWorld(x, z, o = V()) { const c = Math.cos(this.heading), s = Math.sin(this.heading); return o.set(this.pos.x + x * c + z * s, 0, this.pos.z - x * s + z * c); }
   toLocal(p, o = V()) { const c = Math.cos(this.heading), s = Math.sin(this.heading), x = p.x - this.pos.x, z = p.z - this.pos.z; return o.set(x * c - z * s, p.y, x * s + z * c); }
@@ -23,9 +23,11 @@ class Player {
     let yaw = L.yaw + inp.yaw; const over = Math.abs(yaw) > NECK.yaw ? yaw - Math.sign(yaw) * NECK.yaw : 0; L.yaw = clamp(yaw, -NECK.yaw, NECK.yaw);
     if (this.mode === 'ground' && over) this.heading += over * D2R;
     const back = ss(110, 165, Math.abs(L.yaw)); L.pitch = clamp(L.pitch + inp.pitch, lerp(NECK.down, -55, back), lerp(NECK.up, 40, back));
-    this.mode === 'ground' ? this.ground(dt, inp, c) : this.air(dt, inp, c);
+    const was = this.mode; was === 'ground' ? this.ground(dt, inp, c) : was === 'jump' ? this.jump(dt, inp, c) : this.air(dt, inp, c);
+    if (!c.H) { const h = this.info.head, a = (c.pitch + this.info.G.posture) * D2R, r = c.roll * D2R, y = (h.y - 11) * Math.cos(r), z = (h.y - 11) * Math.sin(r); c.H = V(h.x * Math.cos(a) - y * Math.sin(a) + c.x, 11 + h.x * Math.sin(a) + y * Math.cos(a) + c.y, z + c.z); } // the head rides on the body in the air
+    if (was !== this.mode) this.smooth.cut();
     c.hyaw += L.yaw; c.hpitch += L.pitch; c.st = this.man ? -.75 : .25; // a tumbling bird turns its head with the body
-    return c;
+    return this.smooth.apply(c, dt);
   }
   steer(dt, rate, max) { const L = this.look, d = clamp(L.yaw * rate, -max, max) * dt; const k = Math.abs(d) > Math.abs(L.yaw) ? L.yaw : d; this.heading += k * D2R; L.yaw -= k; return k / dt; }
 
@@ -56,14 +58,29 @@ class Player {
     else this.head.lerp(goal, 1 - Math.exp(-14 * dt));
     const far = this.head.distanceTo(goal); if (far > 5) this.head.lerp(goal, 1 - 5 / far);
     c.H = this.toLocal(this.head); const down = ss(-25, -80, this.look.pitch), behind = ss(90, 165, Math.abs(this.look.yaw)); c.H.x += 1.6 * down - 1.1 * behind; c.H.y += -1.2 * down + .5 * behind;
-    // take-off: crouch, then leap
-    if (inp.up && this.crouchT < 0) this.crouchT = 0;
-    if (this.crouchT >= 0) { this.crouchT += dt; const k = ss(0, .11, this.crouchT); c.y -= 3 * k; c.pitch += 5 * k; for (const S of 'LR') { c['f' + S] = .7 * k; c['fl' + S] = 45 * k; } if (this.crouchT > .14) { Object.assign(this, { mode: 'air', crouchT: -1, airT: 0, gamma: 48, bank: 0, lift: 190, wing: 0, man: null, sink: 0 }); this.v = Math.max(this.v, 0) + 130; this.s.amp = 1; this.s.spread = .8; this.s.leg = 0; this.s.flare = 0; } }
+    // space: crouch, then leap; keep holding it to take off
+    if ((inp.up || inp.tap) && this.crouchT < 0) this.crouchT = this.holdT = 0;
+    if (this.crouchT >= 0) { this.crouchT += dt; const k = ss(0, .11, this.crouchT); c.y -= 3 * k; c.pitch += 5 * k; for (const S of 'LR') { c['f' + S] = .7 * k; c['fl' + S] = 45 * k; } this.holdT = inp.up && this.holdT >= 0 ? this.holdT + dt : -1; if (this.crouchT > .1) { Object.assign(this, { mode: 'jump', crouchT: -1, vy: 290, gamma: 0, bank: 0, wing: 0, man: null, view: null }); this.s.amp = 1; this.s.spread = .8; this.s.leg = 0; } }
     else if (this.landT < .4) { const k = 1 - ss(.05, .4, this.landT); for (const S of 'LR') { c['f' + S] = k; c['fl' + S] = 38 * k; c['wr' + S] = .4 * (1 - k); } }
     if (run) for (const S of 'LR') c['f' + S] = Math.max(c['f' + S], .04 * sp);
-    this.label = this.crouchT >= 0 ? 'Taking off' : this.landT < .45 ? 'Touchdown' : !moving ? (turn ? 'Turning' : 'Standing') : this.v < 0 ? 'Backing up' : runK > .5 ? 'Running' : 'Walking';
+    this.label = this.crouchT >= 0 || this.mode === 'jump' ? 'Jumping' : this.landT < .45 ? 'Touchdown' : !moving ? (turn ? 'Turning' : 'Standing') : this.v < 0 ? 'Backing up' : runK > .5 ? 'Running' : 'Walking';
   }
   start(S, dur) { const f = this.feet[S]; f.k = 0; f.dur = dur; f.from.copy(f.p); f.yaw0 = f.yaw; }
+
+  // A tap of space is a fluttering hop over an obstacle; held for a second it turns into flight.
+  jump(dt, inp, c) {
+    if (inp.tap) this.holdT = 0; this.holdT = inp.up && this.holdT >= 0 ? this.holdT + dt : -1; const held = this.holdT >= 0;
+    if (held) this.vy += (170 - this.vy) * (1 - Math.exp(-3 * dt)); else this.vy -= (this.vy > 0 ? 620 : 480) * dt;
+    const want = inp.fwd ? (inp.fast ? 260 : 150) : inp.back ? -60 : 0; this.v += clamp(want - this.v, -300 * dt, 500 * dt);
+    let turn = inp.free ? 0 : this.steer(dt, 4, 200); const key = (inp.left ? 1 : 0) - (inp.right ? 1 : 0); this.heading += key * 150 * D2R * dt; turn += key * 150;
+    this.pos.addScaledVector(this.dir(), this.v * dt); this.pos.y += this.vy * dt; const h = this.pos.y, down = this.vy < 0 ? ss(26, 3, h) : 0;
+    this.wingPose(dt, c, { freq: 8, amp: held || this.vy > 0 ? 62 : 40, spread: 1, wrist: 0, sweep: 0, dihedral: 14, tips: 5, beatSweep: 20 });
+    c.air = 1; c.pitch = this.to('hop', clamp(this.vy * .07, -10, 22) + 14 * down, 9, dt); c.roll = clamp(turn * -.05, -10, 10); c.fan = this.to('fan', .55, 8, dt); c.tp = this.to('tp', 8, 6, dt); const tu = this.to('leg', .6 * (1 - down), 9, dt);
+    for (const S of 'LR') { c['tu' + S] = tu; c['px' + S] = 1.6 * down; c['pp' + S] = 20 * down; c['te' + S] = 20 * down; c['ts' + S] = 1.3 * down; } this.flightHead(dt, c); this.label = 'Jumping';
+    if (this.holdT >= 1) { this.v = Math.max(this.v, 120); Object.assign(this, { mode: 'air', holdT: -1, airT: .25, gamma: 32, sink: 0, lift: this.vy - this.v * Math.sin(32 * D2R) }); }
+    else if (h <= 0 && this.vy < 0) this.touch(c);
+  }
+  touch(c) { this.mode = 'ground'; this.pos.y = 0; this.vy = 0; this.landT = 0; this.gamma = 0; this.plantAll(); this.head.y = this.info.head.y + c.hy; this.rest(this.head); this.thrust = 1; this.view = null; }
 
   air(dt, inp, c) {
     this.airT += dt; const L = this.look, launching = this.airT < .85, flapIn = inp.fwd || inp.up, h = this.pos.y, land = this.mode === 'land';
@@ -125,7 +142,7 @@ class Player {
     c.pitch = lerp(l.pitch - 7, 46, k) * (1 - .72 * e) + 3; c.roll = this.bank; c.fan = this.to('fan', 1, 8, dt); c.tp = 9; c.air = 1 - ss(.9, 1, u);
     const tu = this.to('leg', 1 - ss(.08, .5, u), 14, dt), r = ss(.3, .75, u) * (1 - e); for (const S of 'LR') { c['tu' + S] = tu * (1 - e); c['px' + S] = 3.3 * r; c['pp' + S] = 34 * r; c['te' + S] = 24 * r; c['ts' + S] = 1.5 * ss(.3, .7, u); c['cu' + S] = -.25 * r; }
     this.view = { roll: this.bank * .28, pitch: 0 }; this.flightHead(dt, c); this.label = 'Landing'; this.vy = -l.h / l.T;
-    if (u >= 1) { this.mode = 'ground'; this.pos.y = 0; this.landT = 0; this.gamma = 0; this.plantAll(); this.head.y = this.info.head.y + c.hy; this.rest(this.head); this.thrust = 1; this.view = null; }
+    if (u >= 1) this.touch(c);
   }
 }
 window.PigeonPlayer = { Player, NECK };

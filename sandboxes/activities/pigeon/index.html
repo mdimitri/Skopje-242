@@ -37,7 +37,7 @@ kbd{font:600 12px/1 inherit;background:#ffffff2b;border-radius:4px;padding:2px 6
 <div class="p" id="bar">
  <label>Wear and tear <b id="wv">0%</b><input id="wear" type="range" min="0" max="100" value="0"></label>
  <label>Skopje pigeon <b id="sv">0</b><input id="seed" type="range" min="0" max="999" value="0"></label>
- <div class="row"><button id="rand">Random bird</button><button id="enter" class="on">Be the pigeon</button></div></div>
+ <div class="row"><button id="mute" aria-pressed="true">Sound</button><button id="rand">Random bird</button><button id="enter" class="on">Be the pigeon</button></div></div>
 <div class="p" id="hud"><b id="hs">Standing</b><span id="hv"></span></div>
 <div class="p" id="fly"><label>Head-bob in view <input id="bobs" type="range" min="0" max="100" value="70"></label><div class="row"><button id="cam">Chase camera (V)</button><button id="exit">Back to viewer</button></div></div>
 <div class="p" id="keys"></div>
@@ -47,6 +47,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 window.THREE = THREE_; Object.assign(window, { OrbitControls, RoomEnvironment, GLTFExporter });
-const next = ['model', 'actions', 'rig', 'wear', 'birds', 'paint', 'player', 'props', 'elements', 'app'];
+const next = ['model', 'actions', 'rig', 'performer', 'wear', 'birds', 'paint', 'player', 'neighbours', 'props', 'elements', 'sounds', 'app'];
 const go = () => { if (!next.length) return; const s = document.createElement('script'); s.src = next.shift() + '.js'; s.onload = go; document.body.append(s); }; go();
 </script></body></html>

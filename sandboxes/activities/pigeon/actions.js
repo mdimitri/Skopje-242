@@ -31,10 +31,11 @@ function flap(c, t, { f = 5, amp = 48, mid = 6, spread = 1, fold = .55, sweep = 
   c.y += body * (down ? -cos(Math.PI * u) : cos(Math.PI * u)); return a;
 }
 const fly = (c, tuck = 1) => { add(c, { air: 1, alt: 34, tp: 12, hx: 1.2, hy: -2.8, pitch: -8, st: -.2 }); both(c, { tu: tuck }); };
+const sacc = p => { const u = p % 1; return u < .3 ? lerp(-1, 1, ss(0, .3, u)) : lerp(1, -1, (u - .3) / .7); }; // eyes hold still while the body turns, then flick ahead
 const crouch = (c, k) => { c.y -= 3.2 * k; c.pitch -= 8 * k; };
 const peck = (c, k, side = 0) => add(c, { pitch: -28 * k, hx: -.6 * k, hy: -11.2 * k, hz: side * k, hpitch: -72 * k, y: -.9 * k, tp: -14 * k });
 const preen = (c, k, s, o = {}) => { const p = { hx: -7, hy: -8.2, hz: 7.2, yaw: 150, pitch: -38, roll: 0, ...o }; add(c, { hx: p.hx * k, hy: p.hy * k, hz: p.hz * s * k, hyaw: -p.yaw * s * k, hpitch: p.pitch * k, hroll: p.roll * s * k, puff: .35 * k }); };
-const nibble = (c, t, k) => { c.jaw += .35 * k * Math.max(0, osc(t, 7)); c.hx += .25 * k * osc(t, 3.5); c.hy += .3 * k * osc(t, 3.5, .25); both(c, { bl: .45 * k }); };
+const nibble = (c, t, k) => { c.jaw += .35 * k * Math.max(0, osc(t, 7)); c.hx += .25 * k * osc(t, 3.5); c.hy += .3 * k * osc(t, 3.5, .25); both(c, { bl: .2 * k }); };
 const sit = (c, k = 1) => { c.y -= 5.0 * k; c.puff += .3 * k; both(c, { ts: k, cu: .15 * k }); };
 
 const L = [], group = (g, rows) => rows.forEach(([name, kind, dur, fn]) => L.push({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, group: g, kind, dur, fn }));
@@ -52,8 +53,8 @@ group('Walking', [
   ['Moonwalk', 'base', .9, (c, t) => { walk(c, t, { T: .9, reach: 2.8, lift: .5, sway: 1 }); c.vx *= -1; }],
   ['Limp', 'base', .95, (c, t) => { walk(c, t, { T: .95, reach: 2.2, sway: 2 }); const u = (t / .95) % 1, k = win(u, .45, 1.02, .15); add(c, { roll: 9 * k, y: -.9 * k, hy: -1 * k }); }],
   ['Side-step', 'base', .8, (c, t) => { const p = t / .8 % 1, lr = (S, q) => { const u = (p + q) % 1; c['pz' + S] += u < .6 ? lerp(-1.1, 1.1, u / .6) * -1 : lerp(-1.1, 1.1, (u - .6) / .4); c['py' + S] += u < .6 ? 0 : 1.5 * hump((u - .6) / .4); c['cu' + S] += u < .6 ? 0 : .7 * hump((u - .6) / .4); }; lr('L', 0); lr('R', .5); c.roll += 3 * osc(t, 1.25); }],
-  ['Turn left', 'base', .7, (c, t) => { walk(c, t, { T: .7, reach: .5, lift: 1.7, head: 0 }); c.vx = 0; c.vyaw += 95; c.hyaw += 22 * (1 - 2 * ((t / .35) % 1)); }],
-  ['Turn right', 'base', .7, (c, t) => { walk(c, t, { T: .7, reach: .5, lift: 1.7, head: 0 }); c.vx = 0; c.vyaw -= 95; c.hyaw -= 22 * (1 - 2 * ((t / .35) % 1)); }],
+  ['Turn left', 'base', .7, (c, t) => { walk(c, t, { T: .7, reach: .5, lift: 1.7, head: 0 }); c.vx = 0; c.vyaw += 95; c.hyaw += 20 * sacc(t / .35); }],
+  ['Turn right', 'base', .7, (c, t) => { walk(c, t, { T: .7, reach: .5, lift: 1.7, head: 0 }); c.vx = 0; c.vyaw -= 95; c.hyaw -= 20 * sacc(t / .35); }],
   ['Walk in circles', 'base', .62, (c, t) => { walk(c, t); c.vyaw += 60; c.roll -= 4; c.hyaw += 14; }],
   ['Hop', 'base', .7, (c, t) => { const u = t / .7 % 1, h = hump((u - .25) / .5); crouch(c, win(u, 0, .28, .13) + win(u, .74, 1.0, .12)); c.alt += 5 * h; both(c, { cu: .6 * h, te: 30 * win(u, .2, .4, .08), f: .12 * h }); c.vx += 26 * (h > 0 ? 1 : 0); }],
   ['Hop on one leg', 'base', .6, (c, t) => { const u = t / .6 % 1, h = hump((u - .25) / .55); add(c, { alt: 2.6 * h, y: -.9 * (1 - h), z: 1.5, roll: 5, pyL: 5, pxL: -.6, cuL: 1, fL: .1 * h, fR: .1 * h }); }],
@@ -82,7 +83,7 @@ group('Flying', [
   ['Bounding flight', 'base', 1.6, (c, t) => { fly(c); const u = t % 1.6, k = 1 - win(u, .8, 1.6, .15), w = PigeonRig.zero(); flap(w, t, { f: 5 }); for (const q in w) c[q] += w[q] * k; both(c, { f: .12 * (1 - k) }); add(c, { alt: 7 * osc(u, 1 / 1.6, -.1), pitch: 8 * osc(u, 1 / 1.6, .1), vx: 1100 }); }],
   ['Fly into the wind', 'base', 1, (c, t) => { fly(c, .8); flap(c, t, { f: 6, amp: 40 }); add(c, { x: 1.2 * osc(t, 1), roll: 6 * osc(t, 2) + 3 * osc(t, 3), vx: 120, fan: .4, pitch: 10 }); }],
   ['Land', 'add', 1.7, (c, t) => { const h = 1 - ss(0, 1.05, t), k = 1 - ss(1.05, 1.35, t), s = ss(0, .12, t); add(c, { alt: 30 * h * s, air: ss(0, .1, t) * (1 - ss(.85, 1.05, t)), pitch: 48 * s * (1 - ss(.75, 1.15, t)), fan: s * k, tp: 8 * s * k, y: -3 * win(t, 1, 1.5, .16) }); const w = PigeonRig.zero(); flap(w, t, { f: 7, amp: 56, sweep: 36, mid: 14 }); for (const q in w) c[q] += w[q] * s * k; both(c, { px: 3.4 * win(t, .1, 1.08, .3), pp: 34 * win(t, .1, 1.08, .3), te: 20 * win(t, .1, 1.08, .3), ts: 1.4 * win(t, .1, 1.3, .3) }); }],
-  ['Flutter jump', 'add', .9, (c, t) => { const h = hump((t - .1) / .7), w = PigeonRig.zero(); crouch(c, win(t, 0, .2, .09) + .6 * win(t, .75, .9, .07)); flap(w, t, { f: 8, amp: 55, mid: 12 }); for (const q in w) c[q] += w[q] * win(t, .06, .85, .1); add(c, { alt: 14 * h, air: h > 0 ? 1 : 0, pitch: 16 * h }); both(c, { cu: .5 * h }); }],
+  ['Flutter jump', 'add', .9, (c, t) => { const h = hump((t - .1) / .7), w = PigeonRig.zero(); crouch(c, win(t, 0, .2, .09) + .6 * win(t, .75, .9, .07)); flap(w, t, { f: 8, amp: 55, mid: 12 }); for (const q in w) c[q] += w[q] * win(t, .06, .85, .1); add(c, { alt: 14 * h, air: ss(0, .3, h), pitch: 16 * h }); both(c, { cu: .5 * h }); }],
 ]);
 
 group('Wings and body', [
@@ -97,7 +98,7 @@ group('Wings and body', [
   ['Droop wings', 'base', 3, (c, t) => { both(c, { f: .2, fl: -26 }); }],
   ['Quiver wings', 'add', 1.6, (c, t) => { const k = win(t, 0, 1.6, .2); add(c, { fL: k * (.24 + .05 * osc(t, 13)), fR: k * (.24 + .05 * osc(t, 13, .4)), flL: k * 7 * osc(t, 13), flR: k * 7 * osc(t, 13, .4), y: -1.2 * k }); }],
   ['Wing slap', 'add', .8, (c, t) => { const k = win(t, 0, .8, .12); add(c, { fR: .9 * k, flR: k * lerp(65, -30, ss(.3, .42, t)), swR: k * lerp(-20, 50, ss(.3, .42, t)), roll: -8 * k, yaw: 14 * k }); }],
-  ['Ruffle and shake', 'add', 1.7, (c, t) => { const k = win(t, 0, 1.7, .3), s = win(t, .35, 1.4, .2); add(c, { ruff: .8 * k, puff: 1 * k, roll: 9 * s * osc(t, 7), hroll: 16 * s * osc(t, 7, .2), ty: 14 * s * osc(t, 7, .35) }); both(c, { bl: .7 * s, f: .08 * k }); }],
+  ['Ruffle and shake', 'add', 1.7, (c, t) => { const k = win(t, 0, 1.7, .3), s = win(t, .35, 1.4, .2); add(c, { ruff: .8 * k, puff: 1 * k, roll: 9 * s * osc(t, 7), hroll: 16 * s * osc(t, 7, .2), ty: 14 * s * osc(t, 7, .35) }); both(c, { bl: .3 * s, f: .08 * k }); }],
   ['Puff up', 'base', 4, (c, t) => add(c, { puff: 1.15 + .08 * osc(t, .5), ruff: .25, hy: -1.8 })],
   ['Slim down', 'base', 3, (c, t) => add(c, { hy: 2.6, puff: -.25, pitch: 7, y: .3 })],
   ['Shiver', 'add', 2, (c, t) => { const k = win(t, 0, 2, .25); add(c, { puff: .9 * k, z: .12 * k * osc(t, 14), roll: 1.3 * k * osc(t, 14, .2), hy: -2 * k }); }],
@@ -109,7 +110,7 @@ group('Wings and body', [
 group('Head and face', [
   ['Bob head', 'add', 1.6, (c, t) => { const k = win(t, 0, 1.6, .1), u = t * 3.75 % 1; add(c, { hx: 2 * k * bob(u, 2.4), hy: -.4 * k * hump(u / THRUST) }); }],
   ['Nod', 'add', .9, (c, t) => { const k = win(t, 0, .9, .12); add(c, { hpitch: -20 * k * hump(t * 2.4 % 1), hy: -1 * k * hump(t * 2.4 % 1) }); }],
-  ['Shake head', 'add', .8, (c, t) => { const k = win(t, 0, .8, .12); add(c, { hyaw: 24 * k * osc(t, 6), hroll: 14 * k * osc(t, 6, .2) }); both(c, { bl: .8 * k }); }],
+  ['Shake head', 'add', .8, (c, t) => { const k = win(t, 0, .8, .12); add(c, { hyaw: 24 * k * osc(t, 6), hroll: 14 * k * osc(t, 6, .2) }); both(c, { bl: .3 * k }); }],
   ['Look left', 'add', 1.8, (c, t) => { c.hyaw += 78 * win(t, 0, 1.8, .16); }],
   ['Look right', 'add', 1.8, (c, t) => { c.hyaw -= 78 * win(t, 0, 1.8, .16); }],
   ['Look behind', 'add', 2.2, (c, t) => { const k = win(t, 0, 2.2, .28); add(c, { hyaw: 160 * k, hx: -1.2 * k, hy: .5 * k }); }],
@@ -127,7 +128,7 @@ group('Head and face', [
   ['Sleepy eyes', 'add', 3, (c, t) => both(c, { bl: .62 * win(t, 0, 3, .5) + .38 * win(t, 1.2, 2, .3) })],
   ['Open beak', 'add', 1, (c, t) => { c.jaw += win(t, 0, 1, .15); }],
   ['Clap beak', 'add', .8, (c, t) => { c.jaw += .6 * win(t, 0, .8, .1) * Math.max(0, osc(t, 7)); }],
-  ['Yawn', 'add', 1.8, (c, t) => { const k = win(t, 0, 1.8, .5); add(c, { jaw: 1.25 * k, hpitch: 16 * k, hy: 1 * k, tongue: .4 * k }); both(c, { bl: .9 * k }); }],
+  ['Yawn', 'add', 1.8, (c, t) => { const k = win(t, 0, 1.8, .5); add(c, { jaw: 1.25 * k, hpitch: 16 * k, hy: 1 * k, tongue: .4 * k }); both(c, { bl: .5 * k }); }],
   ['Pant', 'add', 2.4, (c, t) => { const k = win(t, 0, 2.4, .2); add(c, { jaw: k * (.45 + .2 * osc(t, 5)), crop: .12 * k * osc(t, 5), tongue: .5 * k }); }],
   ['Sneeze', 'add', 1, (c, t) => { const a = win(t, 0, .5, .3), b = win(t, .46, .8, .06); add(c, { hpitch: 20 * a - 34 * b, hx: -1 * a + 2.4 * b, hy: -1.5 * b, jaw: .3 * a + .8 * b, ruff: .3 * b }); both(c, { bl: Math.max(a, b) }); }],
   ['Stick tongue out', 'add', 1, (c, t) => { const k = win(t, 0, 1, .15); add(c, { jaw: .7 * k, tongue: 1.3 * k }); }],
@@ -147,9 +148,9 @@ group('Food and care', [
   ['Preen right wing', 'add', 2.8, (c, t) => { const k = win(t, 0, 2.8, .4); preen(c, k, 1); nibble(c, t, k); c.fR += .12 * k; }],
   ['Preen back', 'add', 2.6, (c, t) => { const k = win(t, 0, 2.6, .4); preen(c, k, 1, { hx: -6, hy: -3.6, hz: 1.6, yaw: 172, pitch: -28 }); nibble(c, t, k); c.ruff += .15 * k; }],
   ['Oil gland', 'add', 2.6, (c, t) => { const k = win(t, 0, 2.6, .45); preen(c, k, 1, { hx: -10.5, hy: -7.2, hz: 4.6, yaw: 165, pitch: -20 }); nibble(c, t, k); add(c, { tp: -18 * k, yaw: -14 * k }); }],
-  ['Scratch head', 'add', 2, (c, t) => { const k = win(t, 0, 2, .3); add(c, { roll: -8 * k, z: -1.7 * k, pxR: 6.4 * k, pyR: (11.6 + .8 * osc(t, 8)) * k, pzR: .5 * k, ppR: 60 * k, cuR: .5 * k, y: -1 * k, hx: .4 * k, hy: -8.4 * k, hz: 2.6 * k, hroll: 45 * k, hpitch: -25 * k }); both(c, { bl: k }); }],
-  ['Bathe', 'add', 3, (c, t) => { const k = win(t, 0, 3, .35); add(c, { y: -4.4 * k, puff: .8 * k, ruff: .6 * k, roll: 8 * k * osc(t, 5), hy: -3 * k + 2 * k * osc(t, 1.3), hpitch: -30 * k, fan: .5 * k, fL: k * (.35 + .14 * osc(t, 8)), fR: k * (.35 + .14 * osc(t, 8, .5)), flL: 14 * k * osc(t, 8), flR: 14 * k * osc(t, 8, .5) }); both(c, { bl: .5 * k }); }],
-  ['Sunbathe', 'base', 4, (c, t) => { sit(c); add(c, { roll: 16, fL: .9, flL: 34, wrL: .2, fan: .7, hroll: -12, ruff: .2 }); both(c, { bl: .7 }); }],
+  ['Scratch head', 'add', 2, (c, t) => { const k = win(t, 0, 2, .3); add(c, { roll: -8 * k, z: -1.7 * k, pxR: 6.4 * k, pyR: (11.6 + .8 * osc(t, 8)) * k, pzR: .5 * k, ppR: 60 * k, cuR: .5 * k, y: -1 * k, hx: .4 * k, hy: -8.4 * k, hz: 2.6 * k, hroll: 45 * k, hpitch: -25 * k }); both(c, { bl: .35 * k }); }],
+  ['Bathe', 'add', 3, (c, t) => { const k = win(t, 0, 3, .35); add(c, { y: -4.4 * k, puff: .8 * k, ruff: .6 * k, roll: 8 * k * osc(t, 5), hy: -3 * k + 2 * k * osc(t, 1.3), hpitch: -30 * k, fan: .5 * k, fL: k * (.35 + .14 * osc(t, 8)), fR: k * (.35 + .14 * osc(t, 8, .5)), flL: 14 * k * osc(t, 8), flR: 14 * k * osc(t, 8, .5) }); both(c, { bl: .25 * k }); }],
+  ['Sunbathe', 'base', 4, (c, t) => { sit(c); add(c, { roll: 16, fL: .9, flL: 34, wrL: .2, fan: .7, hroll: -12, ruff: .2 }); both(c, { bl: .45 }); }],
 ]);
 
 group('Social', [
@@ -157,7 +158,7 @@ group('Social', [
   ['Bow and coo', 'add', 3.2, (c, t) => { const k = win(t, 0, 3.2, .3), u = hump(t / 1.6 % 1); add(c, { crop: 1.05 * k, puff: .4 * k, hy: -9 * k * u, hx: 1.6 * k * u, hpitch: -48 * k * u, pitch: -14 * k * u, fan: .5 * k * u, tp: 14 * k * u }); }],
   ['Courtship spin', 'add', 3.2, (c, t) => { const k = win(t, 0, 3.2, .25), w = PigeonRig.zero(); walk(w, t, { T: .5, reach: .6, head: 0 }); w.vx = 0; for (const q in w) c[q] += w[q] * k; add(c, { ryaw: 360 * ss(0, 1, t / 3.2), crop: k, puff: .4 * k, hy: -4 * k, hpitch: -26 * k, fan: .6 * k, tp: 16 * k }); }],
   ['Tail drag', 'base', .62, (c, t) => { walk(c, t); add(c, { fan: .9, tp: 22, pitch: 12, crop: .8, hy: -2 }); }],
-  ['Kiss', 'add', 1.8, (c, t) => { const k = win(t, 0, 1.8, .4); add(c, { hx: 3 * k, hy: -1 * k + .5 * k * osc(t, 3), hroll: 26 * k, jaw: .3 * k }); both(c, { bl: .8 * k }); }],
+  ['Kiss', 'add', 1.8, (c, t) => { const k = win(t, 0, 1.8, .4); add(c, { hx: 3 * k, hy: -1 * k + .5 * k * osc(t, 3), hroll: 26 * k, jaw: .3 * k }); both(c, { bl: .4 * k }); }],
   ['Beg', 'add', 2, (c, t) => { const k = win(t, 0, 2, .25); add(c, { y: -2.5 * k, pitch: 12 * k, hpitch: 24 * k, jaw: k * .7 * Math.max(0, osc(t, 3)), fL: .24 * k + .06 * k * osc(t, 10), fR: .24 * k - .06 * k * osc(t, 10) }); }],
   ['Threaten', 'add', 2, (c, t) => { const k = win(t, 0, 2, .2); add(c, { puff: k, ruff: .5 * k, fL: .5 * k, fR: .5 * k, flL: 30 * k, flR: 30 * k, pitch: -14 * k, hx: 2 * k, hy: -3 * k, jaw: .5 * k, fan: .7 * k }); }],
   ['Startle', 'add', .9, (c, t) => { const k = win(t, 0, .9, .07); add(c, { hy: 3 * k, y: .3 * k, puff: -.3 * k, alt: 3 * hump(t / .25), fL: .3 * win(t, 0, .4, .07), fR: .3 * win(t, 0, .4, .07) }); }],

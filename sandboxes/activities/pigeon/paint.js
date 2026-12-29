@@ -9,7 +9,7 @@ const FRAG = `precision highp float; precision highp int;
 in vec4 A,B; in vec3 P; in vec2 UV; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 precision highp sampler3D; uniform sampler3D uN; uniform float uW[${FX.length}]; uniform float uCols[128]; uniform float uSeed,uWs;
 uniform vec3 cHead,cNeck,cBreast,cBelly,cBack,cWing,cBar,cFlight,cTail,cBand,cRump,cIris,cBill,cCere,cFoot,cClaw,cRing,cCap;
-uniform float uPattern,uBarFade,uGrizzle,uPied,uPiedSeed,uWhiteFl,uWhiteHead,uWhiteTail,uWhiteWing,uWhiteBelly,uCapOn,uCollar,uPatch,uStripes,uLace,uIr,uHue,uContrast;
+uniform float uPattern,uBarFade,uGrizzle,uPied,uPiedSeed,uWhiteFl,uWhiteHead,uWhiteTail,uWhiteWing,uWhiteBelly,uCapOn,uCollar,uPatch,uStripes,uLace,uIr,uHue,uContrast,uBib,uBarred;
 ${defs}
 float h1(float n){return fract(sin(n*12.9898+4.137)*43758.5453);}
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -47,6 +47,8 @@ void main(){
    white=max(white,uWhiteHead*ss(11.0,11.6,idx+.5*(n3(P*1.4)-.5))); white=max(white,uWhiteBelly*ss(.42,.55,th)*(1.-ss(3.4,4.2,idx)));
    float col=uCollar*ss(8.85,8.95,idx-(th)*.55)*(1.-ss(9.3,9.42,idx-(th)*.55))*(1.-ss(.6,.68,th)); c=mix(c,vec3(.035),col); c=mix(c,vec3(.7),uCollar*ss(8.7,8.78,idx-th*.55)*(1.-ss(8.85,8.92,idx-th*.55))*(1.-ss(.6,.66,th))*.8);
    float pat=uPatch*(1.-ss(.75,1.,length(vec2((idx-8.7)/.85,(th-.45)/.17)+.25*(n3(P*1.3)-.5)))); white=max(white,pat);
+   c=mix(c,vec3(.02,.018,.016),uBib*ss(7.6,8.1,idx)*(1.-ss(13.2,14.,idx))*ss(.70,.80,th+.10*(n3(P*2.)-.5)));
+   c=mix(c,cBar,uBarred*step(.5,fract(B.z))*ss(.36,.5,th)*(1.-ss(9.,10.5,idx))*.8);
    float st=uStripes*(1.-ss(.8,1.,length(vec2((idx-9.1)/.7,(th-.42)/.15)))); c=mix(c,mix(vec3(.03),vec3(.72,.76,.8),step(.5,fract(idx*3.2+th*3.))),st);
   } else if(g==1.||g==21.){ c=mix(cBelly,cBreast,.45); if(g==1.) white=max(white,uWhiteBelly); }
   else if(g==22.) c=mix(cHead,cNeck,.4)*.95; else if(g==23.) c=mix(cBelly,cFlight,.35);
@@ -117,6 +119,7 @@ void main(){
  } else if(g==19.){ float n=fb(P*9.); c=B.x>.5?mix(cHead,vec3(.45,.42,.4),.45):mix(cCere*.85,vec3(.38,.25,.24),.30); c*=.75+.4*n; h=.012*n; r=.65; c=mix(c,vec3(.58,.10,.08),W_redEye*.7*(.5+n)); float wt=W_warts*spots(P,.22,.075,.55,uWs); c=mix(c,vec3(.50,.27,.2),wt); h+=.09*wt;
  } else if(g==20.){ c=vec3(.55,.20,.20); r=.25; }
  else if(g==24.){ c=cRing; r=.32; c=mix(c,c*.35,step(.45,fract(a*7.))*step(.3,fract(a*3.1))*step(abs(fract(b*2.)-.5),.12)); float ru=W_ringRust*ss(.4,.6,fb(P*6.+uWs)); c=mix(c,vec3(.30,.13,.05),ru*.9); r=mix(r,.9,ru); }
+ else if(g==26.){ c=cCap*(.8+.35*b); r=.8; }
  else if(g==25.){ c=mix(vec3(.62,.56,.44),vec3(.2,.17,.13),.4*n3(P*8.)); h=.02*sin(a*400.+b*12.); r=.95; }
  // ---- dirt that lands on anything feathered, placed by position on the bird
  if(feather>.5){
@@ -159,7 +162,7 @@ class Painter {
     this.out = [out(true), out(false), out(false)]; [this.map, this.normal, this.packed] = this.out.map(o => o.texture);
     this.u = { uW: { value: new Float32Array(FX.length) }, uCols: { value: new Float32Array(128) }, uN: { value: noise() }, uSeed: { value: 0 }, uWs: { value: 0 } };
     for (const k of ['Head', 'Neck', 'Breast', 'Belly', 'Back', 'Wing', 'Bar', 'Flight', 'Tail', 'Band', 'Rump', 'Iris', 'Bill', 'Cere', 'Foot', 'Claw', 'Ring', 'Cap']) this.u['c' + k] = { value: new T.Color() };
-    for (const k of ['Pattern', 'BarFade', 'Grizzle', 'Pied', 'PiedSeed', 'WhiteFl', 'WhiteHead', 'WhiteTail', 'WhiteWing', 'WhiteBelly', 'CapOn', 'Collar', 'Patch', 'Stripes', 'Lace', 'Ir', 'Hue', 'Contrast']) this.u['u' + k] = { value: 0 };
+    for (const k of ['Pattern', 'BarFade', 'Grizzle', 'Pied', 'PiedSeed', 'WhiteFl', 'WhiteHead', 'WhiteTail', 'WhiteWing', 'WhiteBelly', 'CapOn', 'Collar', 'Patch', 'Stripes', 'Lace', 'Ir', 'Hue', 'Contrast', 'Bib', 'Barred']) this.u['u' + k] = { value: 0 };
     const raw = (v, f, u) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: v, fragmentShader: f, uniforms: u, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.NoBlending });
     this.mat = raw('precision highp float;' + VERT, FRAG, this.u); this.mesh = new T.Mesh(new T.BufferGeometry(), this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
     this.pu = { tA: { value: this.raw.textures[0] }, tB: { value: this.raw.textures[1] }, uCm: { value: 1 }, uRes: { value: size }, uMode: { value: 0 } };
@@ -167,7 +170,7 @@ class Painter {
   }
   set(look, info) { const u = this.u, p = look.pal; for (const k in p) if (k !== 'ir') u['c' + k[0].toUpperCase() + k.slice(1)].value.set(p[k]);
     for (const k of ['iris', 'bill', 'cere', 'foot', 'claw', 'ring']) u['c' + k[0].toUpperCase() + k.slice(1)].value.set(look[k]); u.cCap.value.set(look.capColor);
-    const m = { Pattern: 'pattern', BarFade: 'barFade', Grizzle: 'grizzle', Pied: 'pied', PiedSeed: 'piedSeed', WhiteFl: 'whiteFlights', WhiteHead: 'whiteHead', WhiteTail: 'whiteTail', WhiteWing: 'whiteWing', WhiteBelly: 'whiteBelly', CapOn: 'cap', Collar: 'collar', Patch: 'patch', Stripes: 'stripes', Lace: 'lace', Ir: 'ir', Hue: 'irHue', Contrast: 'contrast' };
+    const m = { Pattern: 'pattern', BarFade: 'barFade', Grizzle: 'grizzle', Pied: 'pied', PiedSeed: 'piedSeed', WhiteFl: 'whiteFlights', WhiteHead: 'whiteHead', WhiteTail: 'whiteTail', WhiteWing: 'whiteWing', WhiteBelly: 'whiteBelly', CapOn: 'cap', Collar: 'collar', Patch: 'patch', Stripes: 'stripes', Lace: 'lace', Ir: 'ir', Hue: 'irHue', Contrast: 'contrast', Bib: 'bib', Barred: 'barred' };
     for (const k in m) u['u' + k].value = +look[m[k]] || 0; u.uSeed.value = look.seed; u.uCols.value.set(info.cols); this.pu.uCm.value = info.atlasCm; const g = this.mesh.geometry = new THREE.BufferGeometry(); for (const k of ['position', 'uv', 'aA', 'aB']) g.setAttribute(k, info.geometry.attributes[k]); g.setIndex(info.geometry.index); }
   paint(levels, wseed) { this.u.uW.value.set(levels); this.u.uWs.value = wseed; const r = this.r, old = r.getRenderTarget(), ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
     r.autoClear = true; r.setClearColor(0, 0); r.setRenderTarget(this.raw); r.render(this.scene, this.cam);

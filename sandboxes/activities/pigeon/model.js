@@ -18,10 +18,10 @@ function curve(rows, x) {
 const line = (rows, x) => { x = clamp(x, 0, rows.length - 1); const i = Math.min(Math.floor(x), rows.length - 2); return rows[i].map((v, k) => lerp(v, rows[i + 1][k], x - i)); };
 
 const GROUP = { body: 0, thigh: 1, primary: 2, secondary: 3, greater: 4, median: 5, lesser: 6, primCov: 7, alula: 8, scapular: 9, lining: 10,
-  tail: 11, tailUp: 12, tailUnder: 13, foot: 14, claw: 15, beak: 16, cere: 17, eye: 18, lid: 19, tongue: 20, arm: 21, crest: 22, muff: 23, ring: 24, string: 25 };
+  tail: 11, tailUp: 12, tailUnder: 13, foot: 14, claw: 15, beak: 16, cere: 17, eye: 18, lid: 19, tongue: 20, arm: 21, crest: 22, muff: 23, ring: 24, string: 25, down: 26 };
 
 const SHAPE = { size: 1, bodyW: 1, bodyD: 1, neckLen: 1, neckW: 1, headS: 1, beakL: 1, beakW: 1, cere: 1, eyeRing: 1, tailL: 1, tailN: 12,
-  tailFan: 9, tailUp: 0, wingL: 1, legL: 1, crest: 0, muff: 0, posture: 0, thin: 0, featherW: 1 };
+  tailFan: 9, tailUp: 0, wingL: 1, legL: 1, crest: 0, muff: 0, posture: 0, thin: 0, featherW: 1, beakH: 1, down: 0, downL: 1 };
 
 // Side silhouette: dorsal x,y, ventral x,y, half width. Tail root to bill root.
 const STATIONS = [
@@ -106,7 +106,7 @@ function build(shape = {}) {
   const ST = STATIONS.map((r, i) => {
     let [tx, ty, bx, by, w] = r;
     if (i >= 11) { const a = headXf(V(tx, ty)), b = headXf(V(bx, by)); return [a.x, a.y, b.x, b.y, w * hs]; }
-    const trunk = 1 - ss(6, 8, i), cx = (tx + bx) / 2, cy = (ty + by) / 2, nk = i > 6 ? G.neckW : 1;
+    const trunk = 1 - ss(6, 8, i), cx = (tx + bx) / 2, cy = (ty + by) / 2, nk = lerp(1, G.neckW, ss(5.5, 8.5, i));
     const d = lerp(1, G.bodyD, trunk) * nk;
     tx = cx + (tx - cx) * d; ty = cy + (ty - cy) * lerp(1, d, .45); bx = cx + (bx - cx) * d; by = cy + (by - cy) * d; w *= lerp(1, G.bodyW, trunk) * nk;
     const [dx, dy] = neckShift(i); return [tx + dx, ty + dy, bx + dx, by + dy, w];
@@ -142,16 +142,17 @@ function build(shape = {}) {
   const sample = (arr, i) => { const f = clamp(i / 16) * FINE, k = Math.min(Math.floor(f), FINE - 1); return lerp(arr[k], arr[k + 1], f - k); };
   const circ = i => { const r = curve(ST, i), h = Math.hypot(r[0] - r[2], r[1] - r[3]) / 2; return Math.PI * 2 * Math.sqrt((h * h + r[4] * r[4]) / 2); };
   for (let r = 0; r < 128; r++) { const i = find(rowCum, Math.min(r, rowCum[FINE])); cols.push(Math.max(5, Math.round(circ(i) / (rowLen(i) * 1.45)))); }
-  const RINGS = 124, SEG = 96;
+  const RINGS = 124, SEG = 96, eyeAt = [1, -1].map(sd => surf(13.35, sd * 77 * D2R));
   const station = v => v <= 0 ? 0 : v >= 1 ? 16 : find(cum, v * cum[FINE]);
   B.grid(SEG, RINGS + 2, 30, uvCum[FINE], (u, v) => {
     const j = Math.round(v * (RINGS + 2)), i = station((j - 1) / RINGS), th = (u - .5) * Math.PI * 2;
     const p = j === 0 || j === RINGS + 2 ? centre(i) : surf(i, th), n = surfN(clamp(i, .05, 15.95), th), t = Math.abs(th) / Math.PI;
     const trunk = 1 - ss(5, 7, i), neck = ss(5, 7, i) * (1 - ss(10, 11.5, i)), end = ss(0, 1.5, i), m = amt => n.clone().multiplyScalar(amt);
     const lean = -.9 * trunk * end * ss(.35, .7, t) * (1 - ss(.9, 1, t));
+    const clear = ss(.5 * hs, 1.5 * hs, Math.min(p.distanceTo(eyeAt[0]), p.distanceTo(eyeAt[1]))); // puffed feathers stay clear of the eyes
     p.addScaledVector(n, G.thin * lean);
     return { p, A: [GROUP.body, u * 2 - 1, v, 1], B: [i, t, sample(rowCum, i), u], w: bodyW(i),
-      m: [m(end * (trunk * .95 + neck + ss(10, 11.5, i) * (1 - ss(13, 15, i)) * .3)), m(2.3 * Math.exp(-(((i - 8.0) / 1.7) ** 2)) * ss(.25, .75, t) + .35 * neck), m(lean)] };
+      m: [m(end * (trunk * .95 + neck + ss(10, 11.5, i) * (1 - ss(13, 15, i)) * .3 * clear)), m(2.3 * Math.exp(-(((i - 8.0) / 1.7) ** 2)) * ss(.25, .75, t) + .35 * neck), m(lean)] };
   }, { closed: true });
   info.cols = cols;
 
@@ -265,10 +266,10 @@ function build(shape = {}) {
   const BL = 1.95 * G.beakL, BW = G.beakW, bx0 = 9.45;
   B.bone('jaw', 'head', H(8.9, 23.95)); B.bone('beakTip', 'head', H(bx0 + BL * .62, 24.05)); B.bone('tongue', 'jaw', H(9.5, 24.0));
   B.tube(18, 16, 2.6, 2.8, q => { const hook = .42 * ss(.6, 1, q), t = Math.max(.012, Math.max(0, 1 - q) ** .62);
-    return { c: H(bx0 + q * (BL + .5) - hook * .12, 24.32 - .1 * q - .22 * q * q - hook * .28), x: Z, y: V(.1, 1, 0).normalize(), rx: .42 * t * BW * hs, ry: .36 * t * hs * lerp(1, BW, .6), shape: s => s < 0 ? s * .3 : s }; },
+    return { c: H(bx0 + q * (BL + .5) - hook * .12, 24.32 - .1 * q - .22 * q * q - hook * .28), x: Z, y: V(.1, 1, 0).normalize(), rx: .42 * t * BW * hs, ry: .36 * t * hs * lerp(1, BW, .6) * G.beakH, shape: s => s < 0 ? s * .3 : s }; },
     (u, v) => ({ A: [GROUP.beak, u * 2 - 1, v, 3], w: [[B.map.beakTip, ss(.55, .72, v)], [B.map.head, 1 - ss(.55, .72, v)]] }), { density: 2.6, flip: true });
   B.tube(16, 12, 2.2, 2.4, v => { const t = Math.max(.012, (1 - v) ** .55);
-    return { c: H(bx0 - .2 + v * (BL * .93 + .5), 24.25 - .12 * v - .22 * v * v), x: Z, y: V(0, 1, 0), rx: .37 * t * BW * hs, ry: .27 * t * hs, shape: s => s > 0 ? s * .12 : s }; },
+    return { c: H(bx0 - .2 + v * (BL * .93 + .5), 24.25 - .12 * v - .22 * v * v), x: Z, y: V(0, 1, 0), rx: .37 * t * BW * hs, ry: .27 * t * hs * G.beakH, shape: s => s > 0 ? s * .12 : s }; },
     (u, v) => ({ A: [GROUP.beak, u * 2 - 1, v, 4], B: [1, 0, 2.2, 2.4], w: [[B.map.jaw, 1]] }), { density: 2.2, flip: true });
   B.tube(8, 7, .8, 1.2, v => ({ c: H(9.55 + v * BL * .72, 24.17 - .13 * v), x: Z, y: V(0, 1, 0), rx: .15 * Math.sin(Math.PI * (v * .9 + .1)) ** .5 * hs + .001, ry: .06 * hs * (1 - v) + .004 }),
     (u, v) => ({ A: [GROUP.tongue, u, v, 5], w: [[B.map.tongue, 1]] }), { density: 1.5, flip: true });
@@ -291,6 +292,10 @@ function build(shape = {}) {
     const shell = G.crest > 1, c = i / 13 * 2 - 1, i0 = shell ? 11.4 : 12.0, th = c * (shell ? 1.5 : .5), n = surfN(i0, th), o = surf(i0, th).addScaledVector(n, -.1);
     const d = n.clone().multiplyScalar(.75).add(V(-.35, .75, 0)).normalize(), s = V().crossVectors(d, V(1, .2, 0)).normalize(), L = (shell ? 1.6 : 1.8) * (1 - .35 * c * c) * hs;
     feather('', 'head', GROUP.crest, (b, l) => o.clone().addScaledVector(d, b * L).addScaledVector(s, l).add(V(.5 * b * b * (shell ? 1.1 : -.6), 0, 0)), L, .8 * hs, { nv: 4, nu: 2, tip: .5, s: c, bone: false, w: HB }); }
+
+  for (let k = 0; k < G.down; k++) { // loose down of a growing chick
+    const i = lerp(1, 12.4, hash(k + .3) ** .8), th = (hash(k + .7) * 2 - 1) * 2.6, o = surf(i, th), n = surfN(i, th), d = n.clone().addScaledVector(V(-1, .1, 0), .7 + .5 * hash(k)).normalize(), s = V().crossVectors(d, n).normalize(), L = G.downL * lerp(.7, 1.5, hash(k + .5));
+    B.grid(1, 3, .1, .5, (u, v) => ({ p: o.clone().addScaledVector(d, v * L).addScaledVector(n, .35 * v * (1 - v) * L).addScaledVector(s, (u - .5) * .05 * (1.02 - v)), A: [GROUP.down, u, v, 60], w: bodyW(i) }), { density: .8 }); }
 
   // ---- legs
   const ex = info.extraLeg;
