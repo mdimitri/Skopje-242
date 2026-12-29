@@ -984,6 +984,14 @@
       "sha256": "bc18577502397ceed73497279b97ac915e5efb996dd06220375d34d75b81bdd5",
       "size": 294123
     },
+    "osm_1273549904_KPGrocery": {
+      "bytes": 174084,
+      "glb": "cb693d225df5a85cc05643fad680d348435760c909dce3641cc837d251164001",
+      "manifest": "7f72d2eb041f458b4a667ced8dfef3d80d6c8e9e0374d2c0ee8dce1ca7ee50a5",
+      "metadata": 2291,
+      "sha256": "3259d50832169f794414653f4be2e5e88d4e309d482b0b0cf3590cbd3a9e899d",
+      "size": 22026
+    },
     "osm_127517678_Vladimir_Komarov_27": {
       "bytes": 4267104,
       "glb": "91eabbd7652542fdc2948187f10a9dd43fd6a2c9abc0d6616507b042cdc6ee83",
@@ -3400,6 +3408,22 @@
       "sha256": "ebd8e18030caeee123269a341c36903b2be564e1c04ffe9d4c4509ce2b0bfae8",
       "size": 37736
     },
+    "osm_175905539_CairMaternity": {
+      "bytes": 3392864,
+      "glb": "40c7fec8dec84de4af501509f2563a3a96d8b00d53eb3c8be3d65908c2cc5bf4",
+      "manifest": "de9b7d697029ebb18443cee59e7def28df7486bef05841b9e6c3a25a8be1a4fe",
+      "metadata": 5992,
+      "sha256": "aacb0778a65ec0e9646cebfdfd4e57adc194dd84a8ca285ddca14f6f16d4c410",
+      "size": 372919
+    },
+    "osm_175905540_CairIdrizi": {
+      "bytes": 347804,
+      "glb": "4fb98209aa9eae77937139a1bdd862d4f78d4be1c1cb10eeb4e8bb8623335085",
+      "manifest": "ab53563d0763f03ed888af36d5e5cdee1ba1eb76274c4121b294ae384618f3a5",
+      "metadata": 2476,
+      "sha256": "95d6bbee5d4f35a527323ce60083ffe51bb1fa0a4a8ec59a59c3838c2632b7cb",
+      "size": 48187
+    },
     "osm_175917199_Carsija": {
       "bytes": 1991572,
       "glb": "216f82ac1998a873434b9a13b2054957a39b7ef0c01d22755ee36f779d0bd167",
@@ -3584,6 +3608,38 @@
       "sha256": "06421fd15f08a6fc42323d5d47e167cb21db68f3d6b10c255723acc9159fe923",
       "size": 69646
     },
+    "osm_176705486_Goce": {
+      "bytes": 1629900,
+      "glb": "72df72661d6d6aebbbac97b2f6f4bb80cd2b576380f60e92d793b5ef805ba60e",
+      "manifest": "21cce008dac6577d3e0e2d7da59ac09f511f93794578226d5ad0a0adf1aef707",
+      "metadata": 8124,
+      "sha256": "8f550e513bec16b3ce1d4f39379bfc92a5ea1ce65181f78ac2d77c223d52b95b",
+      "size": 175636
+    },
+    "osm_176705487_Goce": {
+      "bytes": 1617492,
+      "glb": "bd9f0317f4abd62ef6506b661845e49e2a06f3baba2d36382ceef6dd548052dc",
+      "manifest": "22fe73cf0030e1706f9bfa5babeffdbecb8e322d98840fb6c42acee694b287c6",
+      "metadata": 8132,
+      "sha256": "12a81e9d78a4ff81dbfa5fe89805fa22cd9023ef65dccf675e09ae40c0916714",
+      "size": 174887
+    },
+    "osm_176705491_Goce": {
+      "bytes": 1629108,
+      "glb": "19838ba95bd3fc0a4b4c52e5bf9ecf06e562fce52565fa268e9ca2ab14a7d274",
+      "manifest": "81b31d2da15ae6fa86ef481ded87b7157079d9eca47ec2684b3aa6995f01c738",
+      "metadata": 8129,
+      "sha256": "1755fdfb01ec2a29e79c73da260280ea58a35898c2cb9cb8e00231745659f2dc",
+      "size": 174961
+    },
+    "osm_176705492_Goce": {
+      "bytes": 1619600,
+      "glb": "a0e42e42be9cd78bd0e9aab0fa71de827fd8d5c5942e5968598d4c2cdabdac1c",
+      "manifest": "ca85bf8803552a2896ea160f6acb2101b539ba39fd6013da14b56db10a26b152",
+      "metadata": 8137,
+      "sha256": "171da42a54df97a26db0db9b1770547cc2f42543ef2ee52e4d4a2df5be302743",
+      "size": 172971
+    },
     "osm_177695165_Centar": {
       "bytes": 274056,
       "glb": "4ca4f122721c443c4e6be0a6f587eea6777510dc54b0f1f42db37bcac71f059b",
@@ -3647,6 +3703,14 @@
       "metadata": 2191,
       "sha256": "4c5b99530648181ea482625c8429c6adc0b670e9938c630f9bfe3ad6fbd70934",
       "size": 25038
+    },
+    "osm_179790306_Kokiche": {
+      "bytes": 635676,
+      "glb": "90fa420e56af11ddd9c223d648025bdd9a90fdd5197ca7d4306c5fa051215b07",
+      "manifest": "287d17cfab3fd1c6764d6d2531bdab221b71be6cddc318e971f2797077cd0918",
+      "metadata": 2181,
+      "sha256": "4bbb69f5c98a32cc06506f5854369214a0a96e9295e7a43562800ec660bc05f6",
+      "size": 75041
     },
     "osm_180363121_Cifte_Amam": {
       "bytes": 5361392,
@@ -6447,6 +6511,14 @@
       "metadata": 2620,
       "sha256": "7eaae1a7ce2098df7c65aa8ce311e9502b9d09f422f611d9acb8dc4bdfd54586",
       "size": 330732
+    },
+    "osm_38093363_KPSport": {
+      "bytes": 248544,
+      "glb": "0c0eae7b419327616e06abb7f17708fbfa1c160820fdabd3f8e8dd6e5e4134c9",
+      "manifest": "61f47ddec17b63e623d0293a76cbba62ba6750b19a049eee0c23813736ecc0c1",
+      "metadata": 2276,
+      "sha256": "dfef8f87fdcc9db3423cb5777c066403efb65d4d95f51d7d8958ca05eeaa5239",
+      "size": 29709
     },
     "osm_38253966_Novomak": {
       "bytes": 1004336,
@@ -10616,6 +10688,14 @@
       "sha256": "7480e008f6c2b02ee6d7e1bbd1198b1493af96ecf58ce0ec431a620e9bf43317",
       "size": 420213
     },
+    "osm_977448202_Dunja": {
+      "bytes": 962320,
+      "glb": "005026a4b396fdec0f784f2b62cc354266cd351701f05dfd0aa3d0a73e0ef3f9",
+      "manifest": "4f2d977b9d72ee7e757bc2a7253c229353958932aa935f176ab60eae44d7c19f",
+      "metadata": 5875,
+      "sha256": "be7a4580b1db6f701be9669dd70e19684868771a333bf2e4a836d11a4cdba356",
+      "size": 108573
+    },
     "osm_eastgate_plaza_lights": {
       "bytes": 52984,
       "glb": "c907eddaff7f74cde4099ac438eefea8f3d1058fbe2cb0814f8903bcdc141601",
@@ -10992,6 +11072,38 @@
       "sha256": "4d43d4dcc8723f77965051dce664e8c28cf313356e6161bbcf2bd26cd0b91039",
       "size": 46491
     },
+    "osm_square_cair_idrizi_inside": {
+      "bytes": 1724052,
+      "glb": "a44a9bc8e4859faef6b3193cc137979d5bc531499f6c75cfec0af824d66ee7f2",
+      "manifest": "f810a23d9779f75044a257ed7e48ebd86ff05307c7a83b6f477a99bb8ac955c6",
+      "metadata": 52777,
+      "sha256": "542497f62980aaadea56e877ee40b6325ad15f90b2032b1fa2db9b7705d5e07a",
+      "size": 197990
+    },
+    "osm_square_cair_idrizi_walk": {
+      "bytes": 459996,
+      "glb": "b11e432c82c36506acd41434a0e25cdf41fe36df3b652ddbd2220fff277527db",
+      "manifest": "352ca0c4309bf4ec44070013c83c6474d1d5f12ebc6d16d0f3bb705f7b28cb88",
+      "metadata": 25764,
+      "sha256": "c005fa19fa5aabe1297ec351e08ebb1a8825898dde37d29ba5af9bd3650ef35b",
+      "size": 46530
+    },
+    "osm_square_cair_maternity_inside": {
+      "bytes": 741700,
+      "glb": "449a0a7e8d5fc5b94454e8c40fb26ccb5353ae046b30a9441fd07edb6a700b99",
+      "manifest": "a21d082b24de3eecf13f2532d444bdb34b3448f901e175ac1c21256eb3efe744",
+      "metadata": 69988,
+      "sha256": "1161f0476c4967e2b2b4d4b922c5d389e27c918e7e0d5d0bbe5aa8339d0ea5d8",
+      "size": 84110
+    },
+    "osm_square_cair_maternity_walk": {
+      "bytes": 102528,
+      "glb": "379b0999c9ba128aa47758bb613fb1e5ca057a5e264a628ea21c1a1924bf25bb",
+      "manifest": "65eeb0f8dcf252d5a8a2de4b373588ad40b486d142cefe042fc6aac085433f22",
+      "metadata": 7124,
+      "sha256": "6f822efcfd84aa536254a8282da379d55161a462977af101bcf2b030e5d4c258",
+      "size": 11350
+    },
     "osm_square_centar_signs": {
       "bytes": 410684,
       "glb": "29b35696c93614f0aa3fd59127752955126923ac74d57b3f98cd1dfc89435591",
@@ -11055,6 +11167,14 @@
       "metadata": 111231,
       "sha256": "04bb5f6b00b7d1d1163571e9b99677b504240b3cdeee19e0edba2cd3642fe7e5",
       "size": 81155
+    },
+    "osm_square_dunja_walk": {
+      "bytes": 1726412,
+      "glb": "9319178fc6584ff0d7284dad94f2253f1636477dd21d298b163e1efbb40289bd",
+      "manifest": "40406f3a7d2b719a9d5f8db5b39eec2a23b13ca86125d90d275e41a684028038",
+      "metadata": 53545,
+      "sha256": "b419c74ee8453efd1fed2fa604d1efcad3141ca3efe3ac2689b07360a5353733",
+      "size": 180255
     },
     "osm_square_eastgate_dining": {
       "bytes": 364180,
@@ -11207,6 +11327,22 @@
       "metadata": 8459,
       "sha256": "f543d3f7b2e1c10b843b04ed015f1f95addbedb877c28727f87e11232388745d",
       "size": 22816
+    },
+    "osm_square_goce_court": {
+      "bytes": 967800,
+      "glb": "b8fbc0f8aba96922f6999c7d8d041dbd829a8825359012440de898c87788ebc6",
+      "manifest": "ae8cf60099b5750bc1b35dbe15bed50d3f655abb14a31f066fdc2255c036d11a",
+      "metadata": 85635,
+      "sha256": "85de715b82daa13a3e0616f0a67145edf471857080c40a0d378e9ba0b2518898",
+      "size": 96788
+    },
+    "osm_square_goce_skywalks": {
+      "bytes": 443560,
+      "glb": "2057c9b12d3561d71d94a24c71993fa94f4cf250f50153b574dfe05497b8e8ab",
+      "manifest": "80f8e4455a04a34c1876fdee815e0346a5a73601abefba668aa95f0a5b8efeb2",
+      "metadata": 6398,
+      "sha256": "8bb735affbbb1b536897adf1fabc0f0f4b74d4f4a443c78585a9b0b7cc61f0cf",
+      "size": 58335
     },
     "osm_square_ground_1_-1": {
       "bytes": 128792,
@@ -12296,6 +12432,22 @@
       "sha256": "12e29f566775e8f20a392ff012238e19072758f50bd93c679f4e43fe786af891",
       "size": 57233
     },
+    "osm_square_kpgrocery_inside": {
+      "bytes": 1712520,
+      "glb": "48b672e748a3215b7b160a745b0619a5b547edf342a346381e6ab379368fa22a",
+      "manifest": "2f19581530af34beb6fd5177a601d1e42f13d61297e20472aff730fc0064d9cd",
+      "metadata": 31153,
+      "sha256": "7d60c36ee41d763c18193b4667474bd5d4c642900750d14360afb541f13e6cab",
+      "size": 170116
+    },
+    "osm_square_kpsport_inside": {
+      "bytes": 9892840,
+      "glb": "9a42f70df247a75151e8d854493b7dce5d3884a6a1d312567dd5fdc1633d697c",
+      "manifest": "dc5a00ebb055c237a261fd3b5c5a8c8b861d86f7e492300e5b12e65395858b63",
+      "metadata": 87572,
+      "sha256": "d7fadae2d4835097fdb043a7444b125ce020ff2d6ec562d2c0100c896e9b463b",
+      "size": 865658
+    },
     "osm_square_lisice_dining": {
       "bytes": 364184,
       "glb": "d98ba3a37bfe4b8a48b0a551e96b0c8a965d606668e859fdfcd175d654c5d18b",
@@ -13065,5 +13217,5 @@
       "size": 60496
     }
   },
-  "commit": "2b33aa8f33113b280894a72a8054185515b7c725"
+  "commit": "cc9ecf3fe3786e94b79fca5b2801b61f38ba0e5a"
 }
