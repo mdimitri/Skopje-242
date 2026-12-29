@@ -44,7 +44,7 @@ def entrance(p, w, c, width, n=2, landing=1.6):
 
 
 def word(w, string, width, y, d, col):
-    # An extruded five-by-seven face with only the actual sign glyphs.
+    # An upright five-by-seven face with only the actual sign glyphs.
     bits = {
         "H": [17, 17, 17, 31, 17, 17, 17],
         "O": [14, 17, 17, 17, 17, 17, 14],
@@ -65,7 +65,7 @@ def word(w, string, width, y, d, col):
         for j, row in enumerate(bits[letter]):
             for k in range(5):
                 if row & (16 >> k):
-                    x = w.L * 0.5 - width * 0.5 + (i * 6 + k) * t
+                    x = w.L * 0.5 + width * 0.5 - (i * 6 + k + 1) * t
                     w.quad(x, x + t, y + (6 - j) * t, y + (7 - j) * t, d, col)
                     w.quad(x, x + t, y + (6 - j) * t, y + (7 - j) * t, d - 0.09, col)
 
@@ -96,14 +96,14 @@ def hotel(p):
                 w.bar(-0.41, l + 0.41, 3.87, 4, d - 0.07, d, BLACK)
             if i == 5:
                 h = entrance(p, w, l / 2, 4.03, 2, 2.01)
-                word(w, "KARPOS", 4.34, 4.13, 2.42, (58, 74, 89))
+                word(w, "HOTEL", 3.52, 4.13, 2.42, (58, 74, 89))
                 for u in (0.29, l - 0.29):
                     w.bar(u - 0.18, u + 0.18, h, h + 0.68, 1.09, 1.49, SEAM)
                     x, z = w.at(u, 0, 1.29)[::2]
                     m.solid(x, z, 0.24, h, h + 0.92)
                     m.pipe(w.at(u, h + 0.65, 1.29), w.at(u, h + 0.86, 1.29), 0.32, 0.19, (222, 176, 45), n=11)
             elif i == 4:
-                word(w, "HOTEL", 4.13, 4.13, 2.42, (58, 74, 89))
+                word(w, "KARPOS", 4.25, 4.13, 2.42, (58, 74, 89))
             else:
                 h = p.w.th(*fac[5].at(2.2, 0, 3.19)[::2]) - p.base + 0.356
                 bottom = p.w.th(*w.at(l, 0, 1)[::2]) - p.base + 0.039
@@ -238,6 +238,8 @@ def store(p):
             entrance(p, w, l / 2, 7.37, 1, 1.14)
             w.bar(0.06, l - 0.06, 3.59, 3.76, 0.08, 3.02, SEAM)
             for t in np.arange(0.31, l, 0.93):
+                if abs(t - l / 2) < 2.66:
+                    continue
                 m.pipe(w.at(t, 3.65, 2.94), w.at(t, 4.74, 0.34), 0.032, 0.032, METAL, n=7)
             word(w, "TINEX", 5.04, 3.92, 0.39, IVORY)
         elif i == 0:
@@ -411,6 +413,8 @@ def landscape(out, w, plots):
         extra={"pave": outline},
         **LABEL,
     )
+    # Remove the discarded sofa obscuring the public lobby apron.
+    hide = [dict(ring=list(sh.box(-1694.8, -557.14, -1693.13, -554.18).exterior.coords)[:-1], above=-0.1)]
     write_ultra_asset(
         m,
         "osm_square_drama_benches",
@@ -420,7 +424,7 @@ def landscape(out, w, plots):
         out_root=out,
         elevation_mode="absolute",
         lamps=m.lamps,
-        extra=dict(solids=m.solids),
+        extra=dict(solids=m.solids, hide=hide),
         **LABEL,
     )
 

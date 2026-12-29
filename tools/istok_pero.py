@@ -46,6 +46,10 @@ def build(w, ring):
                    (134+d%3*3,63,45),(0,1,0))
             s.pipe3((0,d,12.71),(sign*6.59,d,11.83),.055,(105,55,43))
         s.pipe3((sign*6.6,0,11.85),(sign*6.6,95,11.85),.11,STEEL)
+    for end, normal in ((0,-1), (95,1)):
+        s.pane([(-6.59,s.y+11.82,end),(0,s.y+12.7,end),(6.59,s.y+11.82,end)],
+               (119,65,52),(0,0,normal))
+        f.box(-6.59,6.59,11.38,11.82,end-.06,end+.06,SLATE)
     s.ceilings = [s.y+3.68]
     s.slab(s.outline,s.y,(184,179,171))
     s.slab(s.outline,s.y+3.68,SLATE,-1)
