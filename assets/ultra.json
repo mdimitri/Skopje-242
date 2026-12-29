@@ -12553,12 +12553,12 @@
       "size": 202174
     },
     "osm_square_warrior_fountain": {
-      "bytes": 2996232,
-      "glb": "131855716cdcd1a09ab37c28c67c09f354cf7168b5a722f6d2dfcd5727ee18d1",
-      "manifest": "3275439d13bd5b5e6eed6c6cd214d135bfc71646c1c20a93756fc81b91295d6a",
-      "metadata": 50627,
-      "sha256": "5ffc700793edf5d927bd6057b544e3b876977f84b276851910ea45870a00d567",
-      "size": 616209
+      "bytes": 5809380,
+      "glb": "7627befdbc370bac6c701dc0054924fc41302eeedaa47f4b37ba83f637c59004",
+      "manifest": "b33a34c65c8886fb056b1970f6a245cb20a24ceb6df711509eff9e531f021a03",
+      "metadata": 50754,
+      "sha256": "37b7b19fb43cf9f60414a505227899605d63191c272489b426a1e8a3e88208ef",
+      "size": 2577705
     },
     "osm_square_zena_borec_park": {
       "bytes": 1055804,
@@ -13065,5 +13065,5 @@
       "size": 60496
     }
   },
-  "commit": "f7dddeee54d01b869ce7d9f839746220149a3227"
+  "commit": "2b33aa8f33113b280894a72a8054185515b7c725"
 }
