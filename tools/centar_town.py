@@ -6,7 +6,7 @@ bays: the street front from left to right, one letter a bay, repeated along the 
     w window   W wide window   f French window with a rail   b balcony   l loggia   g loggia glazed in by its owner
     r ribbon of glass   c glass from floor to floor   a arched window   s strip of stair glass   p pilaster   n plain wall
     e bay window on three sides   o window in a thick frame with cut corners   x window behind an ornamental parapet   i narrow loggia
-back: the same for sides away from the street.   ground: shops, glass, windows, columns, blank.   roof: flat, tile, set, mansard.
+back: the same for sides away from the street.   ground: shops, glass, windows, tall, arches, columns, blank.   roof: flat, tile, set, mansard.
 rail: solid, bars, glass.   floors: storeys above the ground floor.   jut: how far they stand out over the street.
 grid: concrete frame in this colour round every bay.   band: string course in this colour at every floor.
 bays can also be a list, one string a storey from below.   short: bays of the walls under 70% of the longest.   attic: low storey of small windows, this high, under the cornice.
@@ -257,9 +257,21 @@ def ground(m, w, plot, i, G, look, rng, side):
         return
     if kind == "blank" or w.L < 1.6:
         return w.wall(lo-.5, G, [], base)
-    n = max(1, round(w.L/2.9))
+    high = kind in ("tall", "arches")                        # masonry with windows the height of the storey
+    n = max(1, round(w.L/(3.4 if high else 2.9)))
     s = w.L/n
     door = n//2 if side and w.L > 3 else -1
+    if high:
+        hs = [((k+.5)*s, top+(.5 if k != door else .08), min(1.7, s-.7), G-top-(1.5 if k != door else 1.08), kind == "arches") for k in range(n)]
+        w.wall(lo-.5, G, hs, base, depth=.3)
+        for y in np.arange(top+.6, G-.5, .62):               # joints of the stone courses
+            for a, b in zip([0, *(h[0]+h[2]/2+.2 for h in hs)], [*(h[0]-h[2]/2-.2 for h in hs), w.L]):
+                w.quad(a, b, y, y+.05, .012, shade(base, .78))
+        for k, h in enumerate(hs):
+            w.window(h, .28, cols=2, rows=(.35, .7), frame=look["frame"])
+            if look["trim"]:
+                w.archivolt(h, look["trim"], .2, .1) if h[4] else w.surround(h, look["trim"], .18, .1)
+        return
     hs = [((k+.5)*s, top+(1.05 if k != door else .08), 1.25, 1.5 if k != door else 2.35, False) for k in range(n)]
     w.wall(lo-.5, G, hs, base, depth=.2)
     for k, h in enumerate(hs):
