@@ -190,6 +190,7 @@ def _bake_file(path, out_bin):
                 "flags": asset.get("flags") or [],
                 "jets": asset.get("jets") or [],
                 "floods": asset.get("floods") or [],
+                "terraces": asset.get("terraces") or [],
                 "piers": asset.get("piers") or [],
             }
         with open(out_bin + ".tmp", "wb") as f:
@@ -647,7 +648,7 @@ def paved(folder=DIR):
     out = []
     for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
-            out += [a for a in json.load(f) if {"pave", "stairs", "bank", "dig", "open"} & a.keys()]
+            out += [a for a in json.load(f) if {"pave", "stairs", "bank", "dig", "open", "trees"} & a.keys()]
     return out
 
 
@@ -658,7 +659,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
     world.statue_sets = {}
     roofs = {}
     world.no_stairs = set()
-    world.flags, world.jets, world.floods = [], [], []
+    world.flags, world.jets, world.floods, world.terraces = [], [], [], []
     world.ultra_shapes, world.ultra_lamps = [], set()
     pts = []
     import istrail
@@ -713,6 +714,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
         if meta:
             world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
             world.floods += [(x+dx, y+base, z+dz, r) for x, y, z, r in meta.get("floods") or ()]
+            world.terraces += meta.get("terraces") or ()
             if meta.get("jets"):
                 world.jets.append([(x+dx, y+base, z+dz, *rest) for x, y, z, *rest in meta["jets"]])
         if i is not None:

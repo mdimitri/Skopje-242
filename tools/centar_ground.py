@@ -200,14 +200,13 @@ def pattern(top, low):
     big = next(sh.make_valid(sh.Polygon(a["outer"])) for a in W.areas if a.get("id") == 22063733)
     left = top
     square = top & big
-    for name, bearing in (("makedonija", 107.6), ("pela", 67.), ("river", AXIS)):
+    for name, bearing in (("pela", 67.), ("river", AXIS)):
         part = square & STREETS[name]
         square, left = square - part, left - part
         if name == "river":
             lay(part, LIGHT, bearing, [(stripes(part, bearing, 12.4, 2.48, 4), PLUM), (stripes(part, bearing + 90, 14, .62, 3), DARK)])
         else:
-            lay(part, LIGHT if name == "pela" else WARM, bearing, [(stripes(part, bearing, 9.5, .95, 2), DARK if name == "pela" else GREY),
-                                                                  (stripes(part, bearing, 9.5, .95, 6.75), WARM if name == "pela" else LIGHT)])
+            lay(part, LIGHT, bearing, [(stripes(part, bearing, 9.5, .95, 2), DARK), (stripes(part, bearing, 9.5, .95, 6.75), WARM)])
     left = left - square
     # the main square: black scrolls in white mosaic about the Warrior and the floor fountain, pairs of dark lines along the axes, panels of small dark setts between them
     x, z = WARRIOR
@@ -281,6 +280,8 @@ def triangles(p, size):
 
 def build():
     top, low, stairs = outlines()
+    big = next(sh.make_valid(sh.Polygon(a["outer"])) for a in W.areas if a.get("id") == 22063733)
+    top = top - (big & STREETS["makedonija"])               # laid by centar_makedonija.py
     flat = pattern(top, low)
     steps = treads(stairs)
     S, made = W.chunk, []

@@ -5785,6 +5785,11 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
       weight = grass;
       uv = wpos / 2.7;
     }
+    if (laid > 0.5 && old < 0.5) {                                            // sawn slabs: grain only, no setts of the paving pictures
+      family = generatedSurfaces == 2 ? 23.0 : 4.0;
+      weight *= 0.45;
+      uv = wpos / 1.7;
+    }
     if (lost > 0.5) {
       family = grass > 0.5 ? 2.0 : 3.0;
       weight = lost;

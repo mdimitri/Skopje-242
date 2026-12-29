@@ -134,12 +134,25 @@ def _drain(w, cells):
         w.hgt = hgt.tobytes()
 
 
+def plant(w, rows):
+    """Trees of the Ultra streets (x, z, radius, kind) join those of the map."""
+    if not rows or not hasattr(w, "trees"):
+        return
+    n = len(w.trees)
+    w.trees = np.concatenate([np.asarray(w.trees, np.float64).reshape(-1, 4), rows])
+    for i, (x, z, *_) in enumerate(rows, n):
+        key = int(x // w.chunk), int(z // w.chunk)
+        if key in getattr(w, "chunks", ()):                  # (a traffic worker has none)
+            w.chunks[key]["t"] = [*w.chunks[key]["t"], i]
+
+
 def lay(w, assets):
     """Walking heights of the paving, in the half-metre map that all the bodies stand on."""
     w.paved = None
     w.open_ground = [sh.Polygon(p[0], p[1:]) for a in assets for p in a.get("open", ())]    # kept free of trees and benches: courtyards.obstacles
     if w.open_ground and getattr(w, "sites", None):          # nor is there a school yard with a hoop and flower beds
         w.sites = [s for s in w.sites if not any(g.contains(sh.Point(s[1:3])) for g in w.open_ground)]
+    plant(w, [t for a in assets for t in a.get("trees", ())])
     if not assets:
         return
     flights = [(sh.union_all([sh.Polygon(p[0], p[1:]) for p in a["stairs"]["rings"]]), a["stairs"]["rise"])
