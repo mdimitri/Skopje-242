@@ -39,7 +39,7 @@ def lanes(W):
     paths = [(np.array(r["pts"], float), r.get("id")) for r in W.roads if not r["drive"] and sh.LineString(r["pts"]).intersects(ZONE)]
     walk = sh.union_all([sh.LineString(p) for p, _ in paths])
     area = (walk.buffer(11) & ZONE) - drive
-    over = sh.union_all([sh.Polygon(skenderbeg.SQUARE), *(sh.LineString(u["pts"]).buffer(u["hw"]+1.7) for u in W.underpass)])
+    over = sh.union_all([sh.Polygon(skenderbeg.SQUARE), skenderbeg.west_plaza(), *(sh.LineString(u["pts"]).buffer(u["hw"]+1.7) for u in W.underpass)])
     area = (area - houses - over).buffer(-.3).buffer(.3) - green - pits
     old = sh.union_all([sh.Polygon(p[0], p[1:]) for f in (ROOT / "assets/buildings").glob("osm_square_ground_*/manifest.json") if "lane" not in f.parent.name
                           for a in json.loads(f.read_text(encoding="utf-8")) for p in a.get("pave", ())])

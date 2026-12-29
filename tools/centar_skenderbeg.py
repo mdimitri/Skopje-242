@@ -265,9 +265,9 @@ def podium():
     rng = random.Random(9)
     for t in triangles(top, 8.):                             # what feet stand on, just under the laid stone
         m.face([(x, TOP-.05, z) for x, z in t], UNDER, (0, 1, 0))
-    for tris, y, _ in plaza_faces():
+    for tris, y, colour in plaza_faces():
         for t, h in zip(tris, y):
-            m.face([(x, v, z) for (x, z), v in zip(t, h)], UNDER, (0, 1, 0))
+            m.face([(x, v, z) for (x, z), v in zip(t, h)], colour, (0, 1, 0))
     line = sh.Polygon(TERRACE).exterior.buffer(.05)
     p = np.asarray(top.exterior.coords)
     for a, b in zip(p, p[1:]):
@@ -359,10 +359,10 @@ def podium():
     m.solids += keep
     m.write("osm_square_skenderbeg_podium", SQUARE, "Плоштад Скендербег", deck=deck,
             decks=[[[float(v) for v in p] for p in ([*PATHS[0][1], TOP, 2.6], *c)]],
-            inside=True, open=[[[[round(float(v), 2) for v in p] for p in r.coords] for r in (g.exterior, *g.interiors)] for g in polygons(west_plaza())],
+            inside=True, open=rings(west_plaza()), pave=rings(west_plaza()-over_road().buffer(1.)),
             hide=[{"ring": [[round(float(v), 2) for v in p] for p in square.buffer(-.1).exterior.coords[:-1]], "above": 5.75},
                   {"ring": [[748., -171.8], [758., -170.6], [759., -164.], [748., -164.]], "above": .12},
-                  {"ring": [[602., -192.], [631., -190.6], [631., -185.], [602., -185.]], "above": .2}, *cells])       # (before them: a stray post and basketball hoop)
+                  {"ring": [[602., -192.], [631., -190.6], [631., -184.6], [602., -184.6]], "above": .08}, *cells])       # (before them: a stray post and basketball hoop)
     laid(top)
 
 
@@ -403,10 +403,18 @@ def laid(top):
     m.write("osm_square_skenderbeg_paving", SQUARE, "Плоштад Скендербег", pave=[])
 
 
+def rings(area):
+    return [[[[round(float(v), 2) for v in p] for p in r.coords] for r in (g.exterior, *g.interiors)] for g in polygons(area)]
+
+
+def over_road():
+    return sh.union_all([sh.LineString(u["pts"]).buffer(u["hw"], cap_style="flat") for u in river.W.underpass])
+
+
 def west_plaza():
     """The open ground over the boulevard west of the raised square, between the shops, from the lane of the bazaar to the hamam."""
     W = river.W
-    slab = sh.union_all([sh.LineString(u["pts"]).buffer(u["hw"], cap_style="flat") for u in W.underpass])
+    slab = over_road()
     houses = sh.union_all([sh.make_valid(sh.Polygon(b["ring"])) for b in W.buildings if sh.box(*b["bb"]).intersects(sh.box(570, -240, 640, -165))])
     return sh.union_all(polygons(((slab & sh.box(575, -232, 600, -180)) | sh.box(600, -227.5, 640, -184.5))-sh.Polygon(SQUARE)-houses.buffer(-.2), 4))
 
