@@ -196,14 +196,13 @@ _EARLY_CFG = _early_splash()
 
 
 def _import_game():
-    """Everything below that takes time to import, on a thread while the splash plays and the updater looks for a new version."""
+    """Import the renderer after updates. Windows locks the loaded _frame.pyd until process exit."""
     import numpy  # noqa: F401
     import fastrl  # noqa: F401
     import menu, lobby, actors, bake, night, cockpit, render, hud, liveinspect  # noqa: F401,E401 - these import all the others
 
 
 import numpy as np   # noqa: E402 - defer heavier imports until the early splash is visible
-import frame_native   # noqa: E402
 import fastrl   # noqa: E402,F401 - raw cffi functions behind the plain-argument pyray names (SK242_FASTRL=0 turns it off)
 
 if _EARLY_CFG is not None:
@@ -215,8 +214,6 @@ if _EARLY_CFG is not None:
         _EARLY_MUSIC = loadmusic.LoadMusic(volume=volume)
     _draw_early_splash()
     _SPLASH_LIVE[0] = True
-    _PRE = threading.Thread(target=_import_game, daemon=True)
-    _PRE.start()
 
 if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--return-title", "--nomenu", "--size", "--mp-host", "--mp-join", "--sandbox") for x in sys.argv[1:]):
     keep_window_alive(False)                        # the update screens poll and consume their own input
@@ -242,7 +239,9 @@ if _EARLY_CFG is not None and not any(x.split("=")[0] in ("--return-title", "--n
 
 if _EARLY_CFG is not None:
     keep_window_alive(False)                        # the splash is drawn by the line below; the hook would only slow it down
-    loading_task(_PRE.join, _draw_early_splash)
+    loading_task(_import_game, _draw_early_splash)
+
+import frame_native   # noqa: E402
 
 import strings as T   # noqa: E402
 import audio as audio_mod   # noqa: E402

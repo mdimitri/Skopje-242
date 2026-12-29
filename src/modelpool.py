@@ -69,6 +69,20 @@ def _set_eco():
     return True
 
 
+def _watch_parent():
+    """A forced Windows exit can leave the pool blocked on its task queue indefinitely."""
+    if os.name == "nt":
+        import multiprocessing
+        import threading
+        parent = multiprocessing.parent_process()
+
+        def wait_for_game():
+            parent.join()
+            os._exit(0)
+
+        threading.Thread(target=wait_for_game, daemon=True).start()
+
+
 def start(startup_burst=True):
     """Start the workers (call while loading: a process start must not land inside a frame).
     With startup_burst=True, uses up to 16 full-speed P+E cores during loading; call set_gameplay_mode() after warm_models."""
@@ -85,7 +99,7 @@ def start(startup_burst=True):
         try:
             if mf is not None:
                 del main.__file__                          # spawned workers must not re-run main.py (it opens a window)
-            _EX = cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn"))
+            _EX = cf.ProcessPoolExecutor(n, mp_context=mp.get_context("spawn"), initializer=_watch_parent)
             _WORKERS = n
             for _ in range(n):
                 _EX.submit(_warm, not startup_burst)       # starts the n workers now and imports gl3d in each
