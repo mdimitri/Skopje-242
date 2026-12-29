@@ -166,12 +166,11 @@ def lay(w, assets, cache_key=None):
     if w.open_ground and getattr(w, "sites", None):          # nor is there a school yard with a hoop and flower beds
         w.sites = [s for s in w.sites if not any(g.contains(sh.Point(s[1:3])) for g in w.open_ground)]
     plant(w, [t for a in assets for t in a.get("trees", ())])
-    if not assets:
-        return
     flights = [(sh.union_all([sh.Polygon(p[0], p[1:]) for p in a["stairs"]["rings"]]), a["stairs"]["rise"])
                for a in assets if a.get("stairs", {}).get("rings")]
-    w.paved = sh.union_all([sh.Polygon(p[0], p[1:]) for a in assets for p in a.get("pave", ())] + [f for f, _ in flights])
-    sh.prepare(w.paved)
+    if assets:
+        w.paved = sh.union_all([sh.Polygon(p[0], p[1:]) for a in assets for p in a.get("pave", ())] + [f for f, _ in flights])
+        sh.prepare(w.paved)
     if not w.road_surface_tiles:
         return
     if cache_key is None:
@@ -191,10 +190,10 @@ def lay(w, assets, cache_key=None):
 
 
 def _paving_cells(w, flights):
-    """Only store the tiles and surface cells changed by the squares."""
+    """Only store the tiles and surface cells changed by squares and tunnel roads."""
     tiles = {}
 
-    def put(area, lift):
+    def put(area, lift, taper=None):
         """Centimetres over the terrain in the half-metre cells of an area: a number or f(x, z)."""
         x0, z0, x1, z1 = (math.floor(v * 2) for v in area.bounds)
         sh.prepare(area)
@@ -206,21 +205,45 @@ def _paving_cells(w, flights):
                 ix, iz = np.meshgrid(np.arange(max(x0, tx * 600), min(x1 + 1, tx * 600 + 600)),
                                      np.arange(max(z0, tz * 600), min(z1 + 1, tz * 600 + 600)))
                 on = sh.contains_xy(area, (ix + .5) / 2, (iz + .5) / 2)
+                if taper and on.any():
+                    from roadwidth import half_width
+                    line = sh.LineString(taper["pts"])
+                    points = sh.points((ix[on] + .5) / 2, (iz[on] + .5) / 2)
+                    widths = [half_width(taper, s) for s in sh.line_locate_point(line, points)]
+                    on[on] = sh.distance(line, points) <= widths
                 if not on.any():
                     continue
                 raw = tiles.get((tx, tz), w.road_surface_tiles.get((tx, tz)))
                 cells = np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")
                 up = lift if isinstance(lift, int) else np.clip(np.rint(100 * lift((ix[on] + .5) / 2, (iz[on] + .5) / 2)), 1, 255)
-                cells[((iz - tz * 600) * 600 + ix - tx * 600)[on]] = np.where(up == 6, 7, up)       # (6 is asphalt)
+                cells[((iz - tz * 600) * 600 + ix - tx * 600)[on]] = up if isinstance(lift, int) else np.where(up == 6, 7, up)
                 tiles[tx, tz] = zlib.compress(cells.tobytes(), 1)
 
-    put(w.paved, LIFT)
+    if w.paved is not None and not w.paved.is_empty:
+        put(w.paved, LIFT)
     for flight, rise in flights:
         put(flight, lambda x, z: tread(np.floor(w.th_v(x, z) / rise), rise) - w.th_v(x, z))
+    # roads3d draws the tunnel ribbons separately from the surface raster. Their asphalt
+    # is on the lower level. A car's nose reaches it before its centre changes edges.
+    for edge in getattr(w, "edges", ()):
+        if edge.get("tunnel") and edge["drive"] and len(edge["pts"]) >= 2:
+            # Overlap the adjoining asphalt by half a cell diagonal along the road.
+            # Expanding sideways instead would erase the kerb on the outside lane.
+            pts = np.array(edge["pts"], float)
+            for end, other in ((0, 1), (-1, -2)):
+                delta = pts[end] - pts[other]
+                length = math.hypot(*delta)
+                if length:
+                    pts[end] += delta * (.36 / length)
+            half = edge["w"] / 2
+            if edge.get("taper"):
+                half = max([half] + [end[1] for end in edge["taper"] if end])
+            ribbon = sh.LineString(pts).buffer(half, cap_style="flat", join_style="mitre")
+            put(ribbon, 6, edge if edge.get("taper") else None)
     # a pond of the map that is paved over (the floor fountain) holds no water, and its footpaths are no carriageway
     surf = np.frombuffer(w.surf, "B")
     roads, ponds = [], []
-    for area in sh.get_parts(w.paved):
+    for area in sh.get_parts(w.paved) if w.paved is not None else ():
         c = np.floor((np.array(area.bounds) + (w.hx, w.hy, w.hx, w.hy)) / w.cell).astype(int)
         ix, iz = np.meshgrid(np.arange(max(c[0], 0), min(c[2] + 1, w.ncx)), np.arange(max(c[1], 0), min(c[3] + 1, w.ncy)))
         x, z = (ix + .5) * w.cell - w.hx, (iz + .5) * w.cell - w.hy

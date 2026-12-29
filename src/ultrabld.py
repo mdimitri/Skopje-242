@@ -644,12 +644,34 @@ def bridge_decks(folder=DIR):
     """Walkable decks [{"ring", "deck": [[x, z, height, half width], ...]}] of the installed Ultra bridges.
     The traffic workers need them too, so they are read from the manifests and not from the applied records."""
     out = []
+    podium = None
+    paving = None
     for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
             asset, = json.load(f)
+        if asset.get("osm") == "osm_square_skenderbeg_paving":
+            # This mesh is all walking surface, including the sloped western approach.
+            # The podium also contains furniture and vertical walls, so don't use it.
+            try:
+                raw = Path(path).with_name(asset["name"]).read_bytes()
+                pos, normals, _, idx, _, _ = _geometry(raw, asset)
+                paving = _place(asset, pos, normals)[0][idx].tobytes()
+            except (OSError, ValueError) as exc:
+                print(f"[ultra] Skenderbeg paving unavailable: {exc}")
+        if asset.get("osm") == "osm_square_skenderbeg_podium":
+            podium = asset
+            continue
         if asset.get("deck"):
             out.append({"ring": asset["hide"][0]["ring"] if asset.get("hide") else (), "deck": asset["deck"]})
         out += [{"ring": (), "deck": deck} for deck in asset.get("decks", ())]       # of a moored ship
+    if podium:
+        spans = [podium["deck"], *podium["decks"]]
+        if paving:
+            # Only keep the actual stair flights. Wide horizontal path strips cut across the stairwells.
+            spans = [[a, b] for span in spans for a, b in zip(span, span[1:]) if a[2] != b[2]]
+        out += [{"ring": (), "deck": span} for span in spans]
+        if paving:
+            out.append({"ring": podium["hide"][0]["ring"], "deck": (), "paving": paving})
     return out
 
 

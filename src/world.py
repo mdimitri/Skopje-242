@@ -791,6 +791,26 @@ class World:
             for (ax, ay, ha, wa), (bx, by, hb, wb) in zip(span, span[1:]):
                 self._add_deck((ax, ay, bx, by, ha, hb, -max(wa, wb)))      # (negative: exactly this wide)
 
+        # Absolute-height paving over a lower road. Index the rendered triangles, including
+        # their stair cutouts, in the same grid as bridge segments. Allow for 2 cm stone joints.
+        for deck in getattr(self, "ultra_decks", ()):
+            if "paving" not in deck:
+                continue
+            for ax, ha, ay, bx, hb, by, cx, hc, cy in np.frombuffer(deck["paving"], np.float32).reshape(-1, 9).tolist():
+                u, v, s, t = bx - ax, by - ay, cx - ax, cy - ay
+                det = u*t - v*s
+                if abs(det) < 1e-6:
+                    continue
+                # Limit extrapolation on slivers cut by the paving pattern. A 2 cm joint
+                # can otherwise extend a millimetre-wide triangle several metres.
+                pad = .025 / abs(det)
+                tri = (ax, ay, t/det, -s/det, -v/det, u/det, ha, hb-ha, hc-ha,
+                       -min(.05, pad*math.hypot(s, t)), -min(.05, pad*math.hypot(u, v)),
+                       1 + min(.05, pad*math.hypot(u-s, v-t)))
+                for i in range(int((min(ax, bx, cx)-.025)//8), int((max(ax, bx, cx)+.025)//8)+1):
+                    for j in range(int((min(ay, by, cy)-.025)//8), int((max(ay, by, cy)+.025)//8)+1):
+                        self.dgrid.setdefault((i, j), []).append(tri)
+
         # fire escapes / roofs / jump ramps: 8 m hash of walkable surfaces for foot and bike riders (see tools/escapes.py)
         self.pg2 = {}
         plats = list(getattr(self, "plats", ()))
@@ -1279,7 +1299,17 @@ class World:
         # the drawn deck carries pavements and a parapet beyond the carriageway half width, and OSM decks often
         # leave small gaps where bridge ways join: be generous, more so where the surface mask says "bridge"
         pad = 2.6 + (3.0 if self.surface(x, y) == 2 else 0.0)
-        for ax, ay, bx, by, ha, hb, hw in segs:
+        for seg in segs:
+            if len(seg) == 12:
+                ax, ay, ux, uy, vx, vy, ha, dh, dk, u_min, v_min, uv_max = seg
+                u = (x-ax)*ux + (y-ay)*uy
+                v = (x-ax)*vx + (y-ay)*vy
+                if u >= u_min and v >= v_min and u + v <= uv_max:
+                    height = ha + dh*u + dk*v
+                    if (wy is None or height <= wy + .7) and (not inside or height > best):
+                        best, inside, flight = height, True, None
+                continue
+            ax, ay, bx, by, ha, hb, hw = seg
             exact = hw < 0.0
             width = abs(hw)
             hw = -hw if exact else hw + pad

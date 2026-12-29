@@ -55,6 +55,50 @@ def approach(traffic, ei, s, move, direction=1):
 
 
 class TrafficRecoveryTest(unittest.TestCase):
+    def test_tunnel_asphalt_respects_narrowing(self):
+        import paving
+        import zlib
+        tunnel = road(0, 1, (5, 10), (55, 10), 8, True, tunnel=True, taper=((30, 3), None))
+        w = setup(tunnel).w
+        w.road_surface_tiles = {(0, 0): zlib.compress(bytes([20])*360000)}
+        w.surf, w.hgt = bytes(1), None
+        paving.lay(w, [])
+        self.assertEqual(World._road_surface_height(w, 6, 13.5), 20)
+        self.assertEqual(World._road_surface_height(w, 45, 13.5), 6)
+
+    def test_car_crosses_both_tunnel_portals_without_using_the_sidewalk(self):
+        import paving
+        import zlib
+        tr = setup(road(0, 1, (5, 10), (40, 10), 9.75, True, lanes=3),
+                   road(1, 2, (40, 10), (90, 10), 9.75, True, lanes=3, tunnel=True),
+                   road(2, 3, (90, 10), (140, 10), 9.75, True, lanes=3))
+        w = tr.w
+        tile = bytearray([20]) * 360000
+        for row in range(10, 30):
+            tile[row*600:row*600+80] = bytes([6])*80
+            # A half-metre seam at the first mouth, as on Goce Delčev.
+            tile[row*600+79:row*600+180] = bytes(101)
+            tile[row*600+180:row*600+280] = bytes([6])*100
+        w.road_surface_tiles = {(0, 0): zlib.compress(tile)}
+        w.surf, w.hgt = bytes(1), None
+        w._road_surface_height = World._road_surface_height.__get__(w)
+        paving.lay(w, [])
+        self.assertEqual(w._road_surface_height(39.75, 10), 6)
+        self.assertEqual(w._road_surface_height(40.5, 15.5), 20)
+        for lane in range(3):
+            c = approach(tr, 0, 25, (1, 1))
+            c.v, c.lidx = 8.0, lane
+            tr._set_lane(c, w.edges[0])
+            c.x, c.y, c.h = tr._place(c)
+            for _ in range(300):
+                tr.update(.05, 65, 10, (), ())
+                self.assertIn(c, tr.cars)
+                self.assertEqual(c.rev, 0)
+                if c.e == 2 and c.s > 5:
+                    break
+            self.assertGreater(c.x, 95)
+            tr.cars.clear()
+
     def test_residential_kerb_rows_and_diagonal_pass(self):
         import kerbparking
         edge = road(0,1,(0,0),(300,0),7.,i=0)

@@ -527,6 +527,22 @@ class RoadNetworkTests(unittest.TestCase):
         self.assertEqual(world._road_surface_height(1, 1), 20)
         self.assertTrue(world.kerb(1, 1))
 
+    def test_podium_mesh_supports_both_sides_of_a_joint_but_leaves_the_stairs_open(self):
+        world = World.__new__(World)
+        world.surface = lambda x, y: 3
+        # A sloping approach meeting a flat plaza at an 8 m grid boundary.
+        mesh = np.array([[(4, 5, 0), (8, 6, 0), (8, 6, 8)],
+                         [(8.02, 6, 0), (14, 6, 0), (8.02, 6, 8)],
+                         [(1, 5, 0), (1.001, 5.1, 0), (1, 5, 5)]], np.float32)
+        world.ultra_decks = [dict(deck=(), ring=(), paving=mesh.tobytes())]
+        world._platforms()
+        self.assertAlmostEqual(world.deck_h(6, 1), 5.5)
+        for x in (8, 8.01, 9):
+            self.assertAlmostEqual(world.level(x, 1, 6, ground=-4), 6, delta=.01)
+            self.assertEqual(world.level(x, 1, -4, ground=-4), -4)
+        self.assertIsNone(world.deck_h(13, 7))
+        self.assertIsNone(world.deck_h(1.015, 1))  # no extrapolation off a thin paving cut
+
     def test_crossing_decks_pick_the_reachable_surface_before_padded_edges(self):
         world = World.__new__(World)
         world.surface = lambda x, y: 2
