@@ -2,8 +2,6 @@
   "active": {
     "175905540": "Čair · Enver Idrizi",
     "175905539": "Čair · Mother Teresa",
-    "38093363": "Istok · sports outlet",
-    "1273549904": "Istok · KAM Madžari 2",
     "739838113": "Karpoš · Boris Trajkovski",
     "28212338": "Karpoš · pool",
     "120974473": "Kisela Voda · Žito",
@@ -29,7 +27,15 @@
     "34321766": "UKIM · Rectorate",
     "34321708": "UKIM · Law",
     "34321726": "UKIM · Economics",
-    "34321749": "UKIM · Philosophy"
+    "34321749": "UKIM · Philosophy",
+    "140100510": "Kisela Voda · Nais",
+    "124047331": "Kisela Voda · Vodovodni Pumpi",
+    "37626720": "Karpoš · technical campus survey",
+    "37626721": "Karpoš · technical campus survey",
+    "37626722": "Karpoš · technical campus survey",
+    "37626725": "Karpoš · technical campus survey",
+    "35829344": "Karpoš · technical campus survey",
+    "1213613588": "Karpoš · technical campus survey"
   },
   "evidence": {
     "osm_189887862_Retail_centre_189887862": "photo",
@@ -61,7 +67,9 @@
     "osm_176705491_Goce": "photo",
     "osm_176705486_Goce": "photo",
     "osm_977448202_Dunja": "photo",
-    "osm_179790306_Kokiche": "inferred"
+    "osm_179790306_Kokiche": "inferred",
+    "osm_38093363_KPSport": "inferred",
+    "osm_1273549904_KPGrocery": "inferred"
   },
   "scheduled": [
     5360060,
@@ -210,7 +218,6 @@
     38082899,
     38085190,
     38085191,
-    38093363,
     38093364,
     38093368,
     38093369,
@@ -2666,7 +2673,6 @@
     1243674215,
     1257101830,
     1270590337,
-    1273549904,
     1273894387,
     1273894388,
     1273894398,
