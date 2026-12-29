@@ -14,7 +14,7 @@ import shapely as sh
 
 import centar_bazaar as bazaar
 import centar_river as river
-from centar_bazaar import shade
+from centar_bazaar import level, shade
 from centar_buildings import ring
 from centar_carsija import feet, start
 from centar_facade import Wall
@@ -40,16 +40,6 @@ CONCRETE, WHITE, SLAT, GLASS, STEP = (166, 164, 156), (226, 224, 216), (122, 122
 def unit(a, b):
     d = np.subtract(b, a)
     return d/np.hypot(*d)
-
-
-def level(x, z):
-    """Street level: the terrain or the roof slab over the boulevard."""
-    y = river.W.th(x, z)
-    for u in river.W.underpass:
-        line = sh.LineString(u["pts"])
-        if line.distance(sh.Point(x, z)) < u["hw"]:
-            y = max(y, float(np.interp(line.project(sh.Point(x, z)), np.r_[0, np.cumsum(np.hypot(*np.diff(u["pts"], axis=0).T))], u["roof"])))
-    return y
 
 
 class Stair:
@@ -263,7 +253,7 @@ def street_lamp(m, x, z, y, yaw):
         m.block(x+c*1.1, y+7.27, z+s*1.1, .8, .09, .3, (58, 60, 62), yaw=a, mat=1)
         m.block(x+c*1.12, y+7.25, z+s*1.12, .62, .03, .22, (255, 240, 208), yaw=a, mat=2, light=m.light)
     m.solid(x, z, .2, y-.1, y+7)
-    m.lamps.append([round(x, 2), round(z, 2), round(y, 2)])
+    m.shine(x, y+7.2, z)
 
 
 def podium():
@@ -275,9 +265,9 @@ def podium():
     rng = random.Random(9)
     for t in triangles(top, 8.):                             # what feet stand on, just under the laid stone
         m.face([(x, TOP-.05, z) for x, z in t], UNDER, (0, 1, 0))
-    for p in polygons(west_plaza()):
-        for t in triangles(p, 3.):
-            m.face([(x, level(x, z)+.04, z) for x, z in t], UNDER, (0, 1, 0))
+    for tris, y, _ in plaza_faces():
+        for t, h in zip(tris, y):
+            m.face([(x, v, z) for (x, z), v in zip(t, h)], UNDER, (0, 1, 0))
     line = sh.Polygon(TERRACE).exterior.buffer(.05)
     p = np.asarray(top.exterior.coords)
     for a, b in zip(p, p[1:]):
@@ -369,8 +359,10 @@ def podium():
     m.solids += keep
     m.write("osm_square_skenderbeg_podium", SQUARE, "Плоштад Скендербег", deck=deck,
             decks=[[[float(v) for v in p] for p in ([*PATHS[0][1], TOP, 2.6], *c)]],
-            inside=True, hide=[{"ring": [[round(float(v), 2) for v in p] for p in square.buffer(-.1).exterior.coords[:-1]], "above": 5.75},
-                  {"ring": [[748., -171.8], [758., -170.6], [759., -164.], [748., -164.]], "above": .12}, *cells])
+            inside=True, open=[[[[round(float(v), 2) for v in p] for p in r.coords] for r in (g.exterior, *g.interiors)] for g in polygons(west_plaza())],
+            hide=[{"ring": [[round(float(v), 2) for v in p] for p in square.buffer(-.1).exterior.coords[:-1]], "above": 5.75},
+                  {"ring": [[748., -171.8], [758., -170.6], [759., -164.], [748., -164.]], "above": .12},
+                  {"ring": [[602., -192.], [631., -190.6], [631., -185.], [602., -185.]], "above": .2}, *cells])       # (before them: a stray post and basketball hoop)
     laid(top)
 
 
@@ -398,13 +390,9 @@ def laid(top):
     """The stone of the raised square and of the terrace: light slabs, dark lines along the boulevard, grey cross bands."""
     m = Part(710., -205.)
     bearing = 8.2
-    plaza = west_plaza()
-    for h, c in ((stripes(plaza, bearing, 9.3, .62, 4), GREY), (plaza, WARM)):
-        for p in polygons((h & plaza) if c is GREY else plaza-stripes(plaza, bearing, 9.3, .62, 4), .003):
-            t = triangles(p, 3.)
-            y = [level(x, z)+.09 for x, z in t.reshape(-1, 2)]
-            v = np.column_stack((t[:, :, 0].ravel()-m.cx, y, t[:, :, 1].ravel()-m.cz))
-            m.add_mesh(v, np.arange(len(v)).reshape(-1, 3), c, light=8)
+    for t, y, c in plaza_faces():
+        v = np.column_stack((t[:, :, 0].ravel()-m.cx, y.ravel()+.05, t[:, :, 1].ravel()-m.cz))
+        m.add_mesh(v, np.arange(len(v)).reshape(-1, 3), c, light=8)
     for area, y, colour, turn in ((top, TOP, (164, 160, 152), bearing), (sh.Polygon(TERRACE).buffer(-.02), TOP, (172, 162, 146), bearing)):
         for h, c in ((stripes(area, bearing, 9.3, .62, 4), DARK), (stripes(area, bearing+90, 12.4, .95, 5), GREY)):
             g = h & area
@@ -416,11 +404,32 @@ def laid(top):
 
 
 def west_plaza():
-    """The part of the slab over the boulevard west of the raised square, between the shops."""
+    """The open ground over the boulevard west of the raised square, between the shops, from the lane of the bazaar to the hamam."""
     W = river.W
-    slab = sh.union_all([sh.LineString(u["pts"]).buffer(u["hw"]-.05, cap_style="flat") for u in W.underpass])
+    slab = sh.union_all([sh.LineString(u["pts"]).buffer(u["hw"], cap_style="flat") for u in W.underpass])
     houses = sh.union_all([sh.make_valid(sh.Polygon(b["ring"])) for b in W.buildings if sh.box(*b["bb"]).intersects(sh.box(570, -240, 640, -165))])
-    return sh.union_all(polygons((slab & sh.box(575, -232, 640, -180))-sh.Polygon(SQUARE)-houses.buffer(-.2), 4))
+    return sh.union_all(polygons(((slab & sh.box(575, -232, 600, -180)) | sh.box(600, -227.5, 640, -184.5))-sh.Polygon(SQUARE)-houses.buffer(-.2), 4))
+
+
+def plaza_level():
+    """-> height(x, z) of that ground: one even surface over the slabs of the two carriageways, the strip between them and the
+    built-in walkway, which all lie at different heights. It falls away from the higher ones by 8 cm a metre."""
+    x, z = (a.ravel() for a in np.meshgrid(np.arange(575, 641, 1.), np.arange(-232, -180, 1.)))
+    keep = sh.contains_xy(west_plaza().buffer(.3), x, z)
+    x, z = x[keep], z[keep]
+    top = np.array([max(level(a, b), river.W.deck_h(a, b) or -9. if a > 600 else -9.) for a, b in zip(x, z)])
+    return lambda a, b: float((top-.08*np.hypot(x-a, z-b)).max())+.05 if a > 600 else level(a, b)+.04
+
+
+def plaza_faces():
+    """Its slabs and dark lines -> [(triangles, their heights, colour)]. The stone and what carries the feet share these triangles:
+    two different nets over a curved ground cut through each other."""
+    plaza, height = west_plaza(), plaza_level()
+    lines = stripes(plaza, 8.2, 9.3, .62, 4)
+    for area, colour in ((lines & plaza, GREY), (plaza-lines, WARM)):
+        for p in polygons(area, .003):
+            t = triangles(p, 1.5)
+            yield t, np.array([height(x, z) for x, z in t.reshape(-1, 2)]).reshape(-1, 3), colour
 
 
 def put(m, area, y, colour, bearing):

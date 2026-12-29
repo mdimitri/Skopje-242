@@ -729,6 +729,7 @@ def obstacles(w, i, shape, margin, paths=False):
         line = sh.LineString(w.rails[j]['pts'])
         if line.dwithin(region, 3):
             blocked.append(line.buffer(3))
+    blocked.extend(p for p in getattr(w, 'open_ground', ()) if region.intersects(p))
     if i is None:
         return sh.STRtree(blocked)
     return sh.union_all(blocked)
@@ -1256,7 +1257,7 @@ def _generate(w, pending, layouts=False, pool=None):
     # Workers need terrain and placement inputs, not the live world's mesh
     # mapping, routing graph, collision indices or other runtime services.
     fields = ('path _yard_keys chunk chunks buildings roads rails areas trees parked lamps esc '
-              'road_surface_tiles tree_keep _yard_slabs _yard_beds ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
+              'road_surface_tiles tree_keep _yard_slabs _yard_beds open_ground ultra_roofs hx hy tstep tnx tny tgrid qidx qstep qtile qntx qnty qidx_a qd')
     view = object.__new__(type(w))
     vars(view).update({k: vars(w)[k] for k in fields.split() if k in vars(w)})
     # Start dense pages first. Workers take the next free page as they finish.
@@ -1344,6 +1345,10 @@ def _inputs_by_chunk(w, pages):
         xs, zs = zip(*line)
         for k in region(*cell(min(xs), min(zs)), *cell(max(xs), max(zs))):
             extra[k].append(line)
+    for area in getattr(w, 'open_ground', ()):
+        xs, zs, X, Z = area.bounds
+        for k in region(*cell(xs, zs), *cell(X, Z)):
+            extra[k].append(area.wkb)
     businesses.cache_clear()
     points, kinds = businesses()
     for (x, z), kind in zip(sh.get_coordinates(points.geometries), kinds):

@@ -167,7 +167,7 @@ class Terrace:
                 p = at(u-w/2+.45+k*.9, v+b)
                 self.m.light += 1
                 self.m.ball((p[0], y+2.5+.08*math.sin(k*1.7), p[1]), (0, 1, 0), .07, .07, .07, BULB, st=4, sl=6, mat=2, light=self.m.light)
-        self.m.lamps.append([round(float(x), 2), round(float(z), 2), round(y, 2)])
+        self.m.shine(x, y+2.45, z)
         # the bar with its bottles
         s = self.rng.choice((-1, 1))
         a = u+s*(w/2-1.)

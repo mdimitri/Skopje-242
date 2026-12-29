@@ -682,12 +682,15 @@ class Night:
         self._broken_count = 0
         self._lg_data = self._levels_key = None
         pos, rr, wt = [], [], []
+        small = getattr(self.w, "ultra_lamps", ())
         for cell in self.cells.values():
             for x, y, base in cell:
                 hgt = self._bulb_height(x, y, base)
                 r_ = self._lamp_r(x, y)
                 if base is not None:
                     r_ += max(0.0, base - self.w.th(x, y))
+                    if (x, y) in small:                     # a lantern at 4 m lights less of the street than a mast
+                        r_ *= min(1.0, (hgt - max(self.w.th(x, y), self.w.deck_h(x, y, hgt - 1.0) or -99.0)) / LAMP_HEIGHT)
                 self._indices[x,y] = len(pos)
                 pos.append((x, hgt, y))
                 rr.append(r_)

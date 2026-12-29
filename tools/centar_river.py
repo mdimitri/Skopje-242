@@ -63,6 +63,10 @@ class Part(MeshBuilder):
     def solid(self, x, z, r, lo, hi):
         self.solids.append([round(float(v), 2) for v in (x, z, r, lo, hi)])
 
+    def shine(self, x, y, z):
+        """Light of a lantern at height y. The game hangs every light 6.5 m above the third number (night.LAMP_HEIGHT)."""
+        self.lamps.append([round(float(x), 2), round(float(z), 2), round(float(y)-6.5, 2)])
+
     def sweep(self, stations, section, col, caps=True, **kw):
         """Carry a convex section [(side, up), ...] along stations [(x, y, z, side x, side z), ...]."""
         cs, cu = np.mean(section, 0)
@@ -106,7 +110,7 @@ def lamp(m, x, y, z, yaw, h=4.6, arms=4):
         m.pipe((x, y+h-1.0, z), (x+c*.38, y+h-1.12, z+s*.38), .03, .03, GOLD, n=5, mat=1, cap0=False, cap1=False)
         m.pipe((x+c*.38, y+h-1.12, z+s*.38), (x+c*.6, y+h-.86, z+s*.6), .03, .03, GOLD, n=5, mat=1, cap0=False, cap1=False)
         lantern(x+c*.6, y+h-.86, z+s*.6, 1.)
-    m.lamps.append([round(x, 2), round(z, 2), round(y, 2)])
+    m.shine(x, y+h, z)
 
 
 def statue(m, x, y, z, yaw, col, rng, h=2.25, suit=False):
@@ -460,7 +464,7 @@ def stone_bridge():
         for side in (-1, 1):
             m.block(*pt((a[0]+a[1])/2, a[2]+a[3]-.2, side*(hw-.3)), 1.4, .1, .16, LANTERN, yaw=ax.yaw, mat=2, light=m.light)
         x, z = ax.at((a[0]+a[1])/2)
-        m.lamps.append([round(x, 2), round(z, 2), round(max(a[2], bed((a[0]+a[1])/2)), 2)])
+        m.shine(x, a[2]+a[3]-.35, z)
     deck = [[*(round(c, 2) for c in ax.at(u)), round(top(u) + .01, 3), hw] for u in np.linspace(0, ax.L, 73)]
     m.write("osm_square_stone_bridge", ax.ring(7), "Камен мост", deck=deck, hide=[{"ring": ax.ring(hw+3.9, .6), "above": .2}])
 
@@ -600,7 +604,7 @@ def mast(m, x, z):
         m.block(x+c*1.15, y+13.12, z+s*1.15, .5, .16, .62, IRON, yaw=a, mat=1)
         m.block(x+c*1.15, y+13.08, z+s*1.15, .4, .05, .5, LANTERN, yaw=a, mat=2, light=m.light)
     m.solid(x, z, .4, y-.3, y+13)
-    m.lamps.append([round(x, 2), round(z, 2), round(y, 2)])
+    m.shine(x, y+13.05, z)
 
 
 def flower_bed(m, x, z, yaw, rng, lx=5.6, lz=3.4):

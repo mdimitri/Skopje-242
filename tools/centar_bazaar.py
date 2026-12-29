@@ -43,6 +43,16 @@ def terrain(pts):
     return np.asarray(river.W.th_v(*np.array(pts, float).reshape(-1, 2).T), float)
 
 
+def level(x, z):
+    """Street level: the terrain or the roof slab over the boulevard, with the strip between its two carriageways."""
+    y = float(river.W.th(x, z))
+    for u in river.W.underpass:
+        line = sh.LineString(u["pts"])
+        if line.distance(sh.Point(x, z)) < u["hw"]+1.1:
+            y = max(y, float(np.interp(line.project(sh.Point(x, z)), np.r_[0, np.cumsum(np.hypot(*np.diff(u["pts"], axis=0).T))], u["roof"])))
+    return y
+
+
 class Plot:
     """The outline of a house, which of its walls stand free and how high the ground is along them."""
 
@@ -59,7 +69,7 @@ class Plot:
             self.free.append(sum(near.distance(sh.Point(c+n*.7)) > .05 for c in s) >= 2)
             c = (a+b)/2
             self.lane.append(self.free[-1] and L > 1.9 and near.distance(sh.Point(c+n*2.2)) > .4 and lanes.distance(sh.Point(c+n*2)) < reach)
-            self.ground.append([float(v)-self.base for v in terrain([a+(b-a)*k+n*.5 for k in np.linspace(0, 1, 5)])])
+            self.ground.append([level(*(a+(b-a)*k+n*.5))-self.base for k in np.linspace(0, 1, 5)])
         if not any(self.free):
             self.free = [True]*len(q)
         if not any(self.lane):

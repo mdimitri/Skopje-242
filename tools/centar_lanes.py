@@ -103,7 +103,7 @@ def squares(W, houses, pits):
     court = (outer | sh.Polygon(skenderbeg.TERRACE) | sh.Polygon([(742, -210), (802, -210), (802, -197), (742, -203)])).buffer(1.2, join_style="mitre")
     west = next(sh.make_valid(sh.Polygon(a["outer"])) for a in W.areas if a.get("id") == 1559869022).buffer(.5) | sh.box(626, -232, 662, -219)
     south = sh.LineString([(633., -181.2), (676.8, -176.2), (781.1, -164.)]).buffer(3.2, cap_style="flat") | sh.box(752, -167, 773, -161)
-    taken, out = sh.union_all([raised, slab, houses, pits]), []
+    taken, out = sh.union_all([raised, slab, skenderbeg.west_plaza(), houses, pits]), []
     dark = sh.Polygon([(758.5, -204.5), (787, -198), (804, -198), (804, -242), (793, -242), (792, -212), (758.5, -214.5)])
     for part, colour, bearing in ((court & dark, PAVER[::-1], 8), (court - dark, FLAG, 82), (west, SETT[::-1], 98), (south, KERB, 8)):
         part = (part - taken).buffer(-.05).buffer(.05)
@@ -142,7 +142,7 @@ def lanterns(W):
     rings = [sh.make_valid(sh.Polygon(b["ring"])) for b in near]
     tree, houses = sh.STRtree(rings), sh.union_all(rings)
     raised = sh.Polygon(skenderbeg.SQUARE) | sh.Polygon(skenderbeg.TERRACE)
-    river.W, parts, done = W, {}, []
+    parts, done = {}, []
     walk = sh.line_merge(sh.union_all([sh.LineString(r["pts"]) for r in W.roads if r["cls"] == "pedestrian" and not r["bridge"] and ZONE.contains(sh.LineString(r["pts"]))]))
     for line in sh.get_parts(walk):
         for t in np.arange(9., line.length-4., 23.):
@@ -169,11 +169,11 @@ def lanterns(W):
                 m.turned(x, z, [(.02, low), (.03, low-.1), (.24, low-.24), (.2, low-.28)], river.IRON, n=6, smooth=False, mat=1)
                 m.turned(x, z, [(.09, low-.72), (.18, low-.28)], river.LANTERN, n=6, smooth=False, mat=2, light=m.light, cap_top=False)
                 m.turned(x, z, [(.02, low-.8), (.1, low-.74), (.1, low-.7)], river.IRON, n=6, smooth=False, mat=1)
-                m.lamps.append([round(float(x), 2), round(float(z), 2), round(float(y), 2)])
+                m.shine(x, low-.5, z)
             elif spot := river.nearest_free(*(p+np.array([-d[1], d[0]])*2.6), .6):
                 river.lamp(m, spot[0], W.th(*spot)+paving.LIFT/100, spot[1], .4, h=4., arms=3)
     for (kx, kz), m in parts.items():
-        if m.light:
+        if m.lamps:
             m.write(f"osm_square_bazaar_lanterns_{kx}_{kz}", list(sh.box(kx*W.chunk, kz*W.chunk, (kx+1)*W.chunk, (kz+1)*W.chunk).exterior.coords)[:-1], "Стара чаршија")
     print(len(done), "lanterns")
 
@@ -183,5 +183,6 @@ if __name__ == "__main__":
     path = sys.argv[sys.argv.index("--world")+1] if "--world" in sys.argv else ROOT / "data" / "cache" / "world"
     import world
     ground.W = world.World(str(path))
+    river.W = ground.W
     build(ground.W)
     lanterns(ground.W)

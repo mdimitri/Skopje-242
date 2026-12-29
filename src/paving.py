@@ -137,6 +137,9 @@ def _drain(w, cells):
 def lay(w, assets):
     """Walking heights of the paving, in the half-metre map that all the bodies stand on."""
     w.paved = None
+    w.open_ground = [sh.Polygon(p[0], p[1:]) for a in assets for p in a.get("open", ())]    # kept free of trees and benches: courtyards.obstacles
+    if w.open_ground and getattr(w, "sites", None):          # nor is there a school yard with a hoop and flower beds
+        w.sites = [s for s in w.sites if not any(g.contains(sh.Point(s[1:3])) for g in w.open_ground)]
     if not assets:
         return
     flights = [(sh.union_all([sh.Polygon(p[0], p[1:]) for p in a["stairs"]["rings"]]), a["stairs"]["rise"])
@@ -224,6 +227,6 @@ def clear(w, key, arrays, tufts=None):
             new.append((f @ t[i], f @ uv[3 * i:3 * i + 3], np.repeat(col[3 * i:3 * i + 1], k.size, 0)))
     out = tuple(np.concatenate([a[keep], *(part[j] for part in new)]).astype(a.dtype) for j, a in enumerate((pos, uv, col)))
     if tufts is not None:
-        ok = ~sh.contains_xy(area, tufts[0][:, 0], tufts[0][:, 2])
+        ok = ~sh.contains_xy(sh.union_all([area, *getattr(w, "open_ground", ())]), tufts[0][:, 0], tufts[0][:, 2])
         tufts = tuple(a[ok] for a in tufts) if ok.any() else None
     return out, tufts

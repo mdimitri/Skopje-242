@@ -645,7 +645,7 @@ def paved(folder=DIR):
     out = []
     for path in sorted(glob.glob(os.path.join(folder, "osm_square_*", "manifest.json"))) if enabled() else ():
         with open(path, encoding="utf-8") as f:
-            out += [a for a in json.load(f) if {"pave", "stairs", "bank", "dig"} & a.keys()]
+            out += [a for a in json.load(f) if {"pave", "stairs", "bank", "dig", "open"} & a.keys()]
     return out
 
 
