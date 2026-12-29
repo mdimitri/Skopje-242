@@ -430,6 +430,7 @@ def _median_grass(world, pos, col, beds=None):
 
 
 class Streamer:
+    tree_k = 1.                                  # below 1 trees take their simpler shapes sooner
     """LRU caches of baked ground textures and uploaded 3D chunk meshes, with a per-frame time budget."""
 
     def __init__(self, world, tex, max_ground=120, max_mesh=110):
@@ -439,7 +440,6 @@ class Streamer:
         self.lite_keys = set()
         self.tree_fades = {}  # key -> start time and outgoing visible tree models
         self.tree_lvl = {}                       # key -> detail level of the tree meshes now loaded for the chunk (src/treegen.py)
-        self.tree_k = 1.                         # below 1 trees take their simpler shapes sooner
         self.focus = None                        # (x, y) the avatar: chunks pick their tree level by distance from it (main.py sets it every frame)
         self._tree_dirty = set()                 # chunks whose trees changed (shed / felled): their tree meshes are redone in place
         self._tj = {}                            # key -> unfinished tree job (see _tree_models)
