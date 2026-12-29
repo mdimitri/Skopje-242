@@ -328,6 +328,217 @@ def grade_cuttings(T, plans):
         ramps.merge_posts(T, changes, T.hx, T.hy)
 
 
+def share_bridge_walks(roads, edges, decks):
+    """Keep the mapped foot route but emit just one walk, outer guard and floor.
+
+    Compare against all pieces of the carriageway. A path alongside only
+    part of a crossing or on a different layer keeps its own structure.
+    """
+    from shapely import LineString, line_locate_point, distance, points
+
+    lanes = [(i, r, LineString(decks[i].pts)) for i, r in enumerate(roads)
+             if i in decks and r["drive"]]
+    # A single mapped way can be split and lifted over a tunnel by
+    # lift_over_tunnels. Keep its continuous footprint across that split.
+    layers = {}
+    for _, road, _ in lanes:
+        if "id" in road:
+            layers.setdefault(road["id"], set()).add(road.get("layer"))
+    shared, widths = set(), {}
+    for i, d in decks.items():
+        road = roads[i]
+        if road["cls"] != "footway" or road["drive"] or d.len < 12 or road.get("on_pavement"):
+            continue
+        path = LineString(d.pts)
+        xy = _resample_2m(d.pts)
+        probes = points(xy)
+        length = np.hypot(*np.diff(xy, axis=0).T)
+        covered = np.zeros(len(length), bool)
+        supports = {}
+        for ri, r, line in lanes:
+            if road.get("layer") not in layers.get(r.get("id"), {r.get("layer")}):
+                continue
+            reach = r["w"]/2 + 2.4 + road["w"]/2
+            if line.distance(path) > reach:
+                continue
+            gap = distance(line, probes)
+            along = abs(np.diff(line_locate_point(line, probes)))
+            parallel = (along > .88*length) & (np.maximum(gap[:-1], gap[1:]) < reach)
+            if parallel.any():
+                covered |= parallel
+                offset = np.minimum(gap[:-1], gap[1:])[parallel] - r["w"]/2
+                supports[ri] = float(np.percentile(offset, 90)) + .8
+        if length[covered].sum() > .85*d.len:
+            road["on_pavement"] = True
+            shared.add(i)
+            for ri in supports:
+                widths[ri] = max(widths.get(ri, 2.4), max(supports.values()))
+    for e in edges:
+        if e["road"] in shared:
+            e["on_pavement"] = True
+        elif e["road"] in widths:
+            e["deck_walk_width"] = widths[e["road"]]
+            decks[e["road"]].hw = e["w"]/2 + e["deck_walk_width"]
+    return len(shared)
+
+
+def grade_landings(T, edges, decks, buildings, water, cell, under):
+    """Continue the roadbed under both verges at bridge mouths and through cuts.
+
+    Grade from nearby centre lines, never from the embankment. Work on
+    the shared one-metre posts before meshing, planting and collision.
+    """
+    from scipy.spatial import cKDTree
+    from shapely import LineString, distance, line_locate_point, points
+
+    roads = [e for e in edges if e["drive"] and len(e["pts"]) > 1]
+    spans = [e for e in roads if e["bridge"] or e["tunnel"]]
+    ground = [e for e in roads if not e["bridge"]]
+    if not spans or not ground:
+        return 0
+    structures = cKDTree(np.vstack([_resample_2m(e["pts"]) for e in spans]))
+    nodes = {e[end] for e in ground for end in ("a", "b")}
+    stations = []
+    distances = structures.query([e["pts"][0] for e in ground])[0]
+    for e, dist in zip(ground, distances):
+        if dist > 100 + e["len"]:
+            continue
+        p = _resample_2m(e["pts"])
+        p = p[structures.query(p)[0] < 95]
+        if len(p):
+            stations.append(np.column_stack((p, np.full(len(p), e["w"]/2), T.h(*p.T))))
+    if not stations:
+        return 0
+
+    # Pin a full cross-section to each grounded end, including twin decks.
+    mouths, shallow = [], []
+    for e in spans:
+        d = decks.get(e["road"])
+        if not e["bridge"] or d is None:
+            continue
+        # A shallow culvert can run entirely through an embankment.
+        # Grade across the slab too, keeping the bank below its paving.
+        if d.len > 8 and np.max(np.abs(T.h(*np.asarray(d.pts).T)-d.h)) < .5:
+            shallow.append((LineString(d.pts), d))
+            p = _resample_2m(d.pts)
+            stations.append(np.column_stack((p, np.full(len(p), e["w"]/2), [d.at(*q)[0] for q in p])))
+        for end, i in (("a", 0), ("b", -1)):
+            if e[end] not in nodes:
+                continue
+            p = np.array(e["pts"][i], float)
+            h = d.at(*p)[0]
+            if abs(T.hs(*p)-h) > .4:
+                continue
+            v = np.array(e["pts"][1 if i == 0 else -2]) - p
+            v /= max(.001, np.linalg.norm(v))
+            mouths.append((p, v, e["w"]/2 + e.get("deck_walk_width", 2.4), h))
+
+    def fade(u):
+        u = np.clip(u, 0, 1)
+        return u*u*(3-2*u)
+
+    data = np.vstack(stations)
+    tree = cKDTree(data[:, :2])
+    patches = []
+    # The 2.4 m pavement plus the support of a bilinear sample at its edge.
+    apron = 3.45
+    # Bound peak memory and evaluate a shared border post only once.
+    blocks = np.unique(np.floor(data[:, :2]/32).astype(int), axis=0)
+    blocks = np.unique((blocks[:, None] + np.mgrid[-1:2, -1:2].reshape(2, -1).T).reshape(-1, 2), axis=0)
+    tile = np.mgrid[:32, :32].reshape(2, -1).T
+    for start in range(0, len(blocks), 32):
+        p = (32*blocks[start:start+32, None] + tile).reshape(-1, 2)
+        x, y = p.T
+        ix, iy = ((x + T.hx)/cell).astype(int), ((y + T.hy)/cell).astype(int)
+        ok = (ix >= 0) & (iy >= 0) & (ix < water.shape[1]) & (iy < water.shape[0])
+        fixed = np.zeros(len(x), bool)
+        fixed[ok] = buildings[iy[ok], ix[ok]].astype(bool) | water[iy[ok], ix[ok]]
+        dist, j = tree.query(p, distance_upper_bound=24)
+        ok &= dist < 24
+        ok[ok] &= dist[ok] < data[j[ok], 2]+9
+        reach = structures.query(p[ok], distance_upper_bound=72)[0]
+        ok[ok] &= reach < 72
+        if not ok.any():
+            continue
+        p, reach = p[ok], reach[reach < 72]
+        x, y = p.T
+        z = T.h(x, y)
+        dist, j = tree.query(p, k=np.arange(1, min(32, len(data))+1))
+        # Do not blend different storeys where a ramp runs beside a cutting.
+        h = data[j, 3]
+        w = np.exp(-dist**2/36) * fade((1.6-abs(h-h[:, :1]))/.9)
+        target = (w*h).sum(1)/w.sum(1)
+        width = data[j, 2]
+        across = np.min(dist - width, axis=1)
+        blend = fade((72-reach)/30) * fade((8-across)/4)
+        x0, x1, y0, y1 = x.min(), x.max(), y.min(), y.max()
+        for a, v, hw, level in mouths:
+            if max(x0-a[0], a[0]-x1, y0-a[1], a[1]-y1) > hw+10:
+                continue
+            dx, dy = x-a[0], y-a[1]
+            along = dx*v[0]+dy*v[1]
+            side = abs(dx*v[1]-dy*v[0])
+            pin = fade((hw+3-side)/3)*fade((10+along)/10)*fade((5-along)/3)
+            target += pin*(level-target)
+        # The shallow profile itself limits the grade. A bank outside it
+        # must not pin the inside of a culvert to the hillside.
+        slab = np.zeros(len(x), bool)
+        for line, d in shallow:
+            a, b, c, f = line.bounds
+            if max(x0-c, a-x1, y0-f, b-y1) > d.hw+6:
+                continue
+            probes = points(p)
+            side = distance(line, probes)
+            along = line_locate_point(line, probes)
+            level = np.interp(along, d.cum, d.h)
+            pin = fade((d.hw+5-side)/4)*fade(np.minimum(along,d.len-along)/3)
+            slab |= side < d.hw+2
+            target += pin*(level-target)
+        # Limit large cuts and keep separate floors intact.
+        delta = (target-z)*blend*fade((2-abs(target-z))/.9)
+        delta[fixed[ok]] = 0.
+        keep = (across < apron) | (abs(delta) > .002)
+        patches.append(np.column_stack((x[keep], y[keep], z[keep], delta[keep], across[keep], slab[keep])))
+    if not patches:
+        return 0
+
+    x, y, z, delta, across, slab = np.vstack(patches).T
+    keys = list(zip((x+T.hx).astype(int).tolist(), (y+T.hy).astype(int).tolist()))
+    idx = np.array([i for i, key in enumerate(keys) if key in under], int)
+    delta[idx] = np.minimum(delta[idx], 0.)
+    core = (across < apron) & (slab == 0)
+    delta[core] = _limit_banks(T, x[core], y[core], z[core], delta[core])
+    changes = {key: float(d) for key, d in zip(keys, delta) if abs(d) > .001}
+    return ramps.merge_posts(T, changes, T.hx, T.hy)
+
+
+def _limit_banks(T, x, y, z, delta):
+    """Taper a correction before a fixed post, never steepen a retaining edge."""
+    if not len(x):
+        return delta
+    stride = int(2*T.hx+3)
+    key = y*stride+x
+    order = np.argsort(key)
+    lookup = key[order]
+    near = []
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        k = key + dy*stride+dx
+        j = order[np.minimum(np.searchsorted(lookup, k), len(x)-1)]
+        missing = key[j] != k
+        j[missing] = np.flatnonzero(missing)
+        diff = z[j] - z
+        limit = .09*math.hypot(dx, dy)
+        near.append((j, np.maximum(0., limit+diff), np.minimum(0., diff-limit)))
+    for _ in range(16):
+        prev = delta.copy()
+        for j, upper, lower in near:
+            adj = prev[j]
+            np.clip(delta, np.minimum(0., adj+lower), np.maximum(0., adj+upper), out=delta)
+        if np.array_equal(prev, delta):
+            break
+    return delta
+
+
 def finish_approaches(T, edges, roads, decks):
     """Tie adjacent surfaces together before furniture, road meshes and collision are emitted."""
     from shapely import LineString, distance, points, line_locate_point
@@ -340,8 +551,9 @@ def finish_approaches(T, edges, roads, decks):
     def slab(y):
         return 6.05 - (y + 1725) * .006
 
+    # Short south extensions share the landing's elevation too.
     for ri, deck in decks.items():
-        if roads[ri]["id"] in spans:
+        if roads[ri]["id"] in spans or roads[ri]["id"] in (820404566, 911612189):
             deck.h = [slab(y) for x, y in deck.pts]
 
     for e in edges:

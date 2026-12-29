@@ -27,6 +27,12 @@ def test_footfall():
     assert field[60,60] == field[75,89] == field[5,5] == 1
     assert field[60,20] > field[60,27] > field[60,36] == 0
     assert np.abs(np.diff(field, axis=1)).max() < .16
+    w.roads.extend(dict(drive=True, bridge=b, tunnel=not b, w=6, name="", pts=[(x, -100), (x, 100)])
+                   for x, b in ((200, True), (400, False)))
+    maintained = pathwear._footfall(w)
+    assert maintained[60, 80] == maintained[60, 100] == 2.
+    assert maintained[60, 20] == field[60, 20]
+    assert np.abs(np.diff(maintained, axis=1)).max() < .36
 
 
 def main():
@@ -35,6 +41,12 @@ def main():
     assert len(a[0]) == 50 * 6 and len(np.unique(a[0], axis=0)) == 50
     assert all(np.array_equal(x, y) for x, y in zip(a, b))
     test_footfall()
+    tiles = pathwear._split(pathwear._tiles(sh.box(0, 0, 20, 12)), 2., (0, 1))
+    assert np.linalg.norm(tiles - np.roll(tiles, 1, 1), axis=2).max() <= 2.
+    assert abs(sh.area(sh.polygons(tiles)).sum() - 240.) < .001
+    sliver = np.array([[(0., .2, 0.), (0., .2, 1.), (0., .2, 2.)]])
+    with np.errstate(divide="raise", invalid="raise"):
+        assert pathwear._height(sliver, np.array([[0., .5]]))[0] == .2
     top = np.array(((0, .2, 1), (100, .2, 4), (100, .2, 1), (0, .2, 1), (0, .2, 4), (100, .2, 4)), "f")
     wall = np.array(((0, .2, 1), (0, 0, 1), (100, 0, 1), (0, .2, 1), (100, 0, 1), (100, .2, 1)), "f")
     other = np.array(((0, 0, 9), (5, 0, 9), (5, 0, 12)), "f")

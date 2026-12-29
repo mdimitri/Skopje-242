@@ -539,6 +539,16 @@ class RoadNetworkTests(unittest.TestCase):
         world.dgrid[(0, 0)].reverse()
         self.assertEqual(world.level(4, 0, 10, ground=0), 10)
 
+    def test_driven_deck_stops_at_the_abutment(self):
+        world = World.__new__(World)
+        world.surface = lambda x, y: 2
+        world.decks = [dict(pts=[(0, 0), (16, 0)], h=[5, 6], hw=6, driven=True)]
+        world._platforms()
+        self.assertIsNone(world.deck_h(-3, 0))
+        self.assertIsNone(world.deck_h(6, 7))
+        self.assertAlmostEqual(world.deck_h(6, 1), 5.435)
+        self.assertEqual(world.level(6, 1, 0, ground=0), 0)
+
     def test_bridge_walk_height_and_ultra_replacement(self):
         world = World.__new__(World)
         world.surface = lambda x, y: 2

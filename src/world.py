@@ -751,11 +751,16 @@ class World:
         rings = [d["ring"] for d in getattr(self, "ultra_decks", ()) if d["ring"]]
         for di, d in enumerate(getattr(self, "decks", ())):
             pts, hs, hw = d["pts"], d["h"], d["hw"]
+            if d.get("driven"):
+                # The sidewalk strips have their own surface. A rounded
+                # deck cap would lift traffic on the approach and below.
+                hw = -hw
             for k in range(len(pts) - 1):
                 (ax, ay), (bx, by) = pts[k], pts[k + 1]
                 if any(self._in_ring((ax + bx) / 2, (ay + by) / 2, ring) for ring in rings):
                     continue                                    # an Ultra bridge brings its own deck
-                self._add_deck((ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], hw))
+                width = -max(d["widths"][k:k+2]) if d.get("widths") else hw
+                self._add_deck((ax, ay, bx, by, hs[k] + top[di], hs[k + 1] + top[di], width))
         for seg in getattr(self, "bridge_walks", ()):
             ax, ay, bx, by = seg[:4]
             if not any(self._in_ring((ax + bx) / 2, (ay + by) / 2, ring) for ring in rings):
@@ -1219,6 +1224,9 @@ class World:
         out = []
         br = [e for e in getattr(self, "edges", ()) if e.get("bridge") and len(e["pts"]) >= 2]
         for d in getattr(self, "decks", ()):
+            if d.get("driven"):
+                out.append(.06)
+                continue
             pts = d["pts"]
             mx, my = pts[len(pts) // 2]
             best, bd = 0.0, 4.0

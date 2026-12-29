@@ -13,6 +13,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import courtyards as c
 
 
+def test_tunnel_and_bridge_clearance():
+    # A generated tree blocked the outer lane under Goce Delčev. The
+    # surface tile can be empty, and both road endpoints outside the yard.
+    area = sh.box(20, 20, 70, 90)
+    roads = [dict(pts=[(-20, z), (140, z)], w=9.75, drive=True, **flags)
+             for z, flags in [(30, dict(tunnel=True)), (80, dict(bridge=True))]]
+    w = SimpleNamespace(roads=roads, chunk=120, chunks={(0, 0): dict(r=[(0, 0), (1, 0)])},
+                        parked=[], road_surface_tiles={(3, 5): b'x'})
+    for paths in (False, True):
+        hard = c.obstacles(w, None, area, 3, paths=paths)
+        for z in (30, 80):
+            for offset in (3.82, -5.9):
+                assert len(hard.query(sh.Point(45, z + offset), predicate='intersects'))
+        assert not len(hard.query(sh.Point(45, 50), predicate='intersects'))
+
+
 def test_startup_cache():
     from unittest.mock import patch
     key = (3, 5)
@@ -338,6 +354,7 @@ def test_common():
 
 
 if __name__ == '__main__':
+    test_tunnel_and_bridge_clearance()
     test_startup_cache()
     test_local_cache()
     test_split_slab()

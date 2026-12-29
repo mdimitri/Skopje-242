@@ -5664,11 +5664,13 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
   }
   bool coping = fragTexCoord.y >= 41.99 && fragTexCoord.y <= 43.01;  // the edging of planted medians (medians.py), 19 cm wide
   if (coping || (fragTexCoord.y > 49.5 && laid < 0.5)) {                            // paving (pathwear.py): wear, 50 + metres to the edge
+    float approach = 0.0;
     aged = coping ? smoothstep(0.35, 0.70, _pnVal(wpos * 0.09)) : fragTexCoord.x;
     if (!coping) {
       float centre = 1.0 - smoothstep(120.0, 850.0, length(wpos - vec2(286.65, 152.30)));
+      approach = smoothstep(1.0, 1.6, (1.0 - fragColor.a) * (255.0 / 127.0));
       upkeep = max(0.6 * centre, clamp((1.0 - fragColor.a) * (255.0 / 127.0), 0.0, 1.0));
-      aged *= 1.0 - 0.14 * upkeep;
+      aged *= (1.0 - 0.14 * upkeep) * (1.0 - 0.65 * approach);
       base.a = colDiffuse.a;
     }
     float n = _pnVal(wpos * 2.7) * 0.6 + _pnVal(wpos * 8.3) * 0.4;
@@ -5679,6 +5681,8 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + ROAD_WEAR 
     float gone = coping ? 0.0 : step(h21(floor(slabAt) + 5.1), (aged - 0.6) * 0.2);
     lost = max(lost, gone * smoothstep(0.02, 0.07, min(rim.x, rim.y) + (n - 0.5) * 0.12));
     vec2 gap = coping ? vec2(0.0) : paverGap(slabAt, aged, n - 0.5);
+    gap.x *= 1.0 - approach;
+    lost *= 1.0 - approach;
     lost = max(lost, gap.x * (1.0 - gap.y));
     float plants = smoothstep(0.42, 0.62, _pnVal(wpos * 1.4 + 4.0) * 0.7 + n * 0.3);
     base.rgb = mix(base.rgb, mix(vec3(0.42, 0.36, 0.27), vec3(0.48, 0.62, 0.36), plants), lost);

@@ -78,6 +78,16 @@ def deck_feet(edges, decks, T, lift=0.02):
             f = dict(e)
             f.update(pts=[tuple(c) for c in substring(ln, a_, b_).coords], bridge=False, flat=True, a=na, b=nb, len=b_ - a_)
             f.pop("span", None)
+            # A ground median or a sidewalk end cap can otherwise grow
+            # across the deck. Stop the cut before the street underneath.
+            seam, sign = (s0, 1) if a_ == 0 else (s1, -1)
+            reach = min(5., s1-s0)
+            for offset in np.arange(0., reach, .5):
+                if np.interp(seam + sign*offset, S, dh) > .75:
+                    reach = min(reach, offset + .5) if offset else 0.
+                    break
+            if reach:
+                f["deck_cut"] = list(substring(ln, seam, seam+sign*reach).coords)
             feet.append(f)
     return feet
 
@@ -97,8 +107,10 @@ def drape_feet(P, edges, decks, T, tx, ty):
         if deck is None:
             continue
         ln = LineString(edge["pts"])
-        hw_core = edge["w"] / 2 + 2.4
-        mouth = ln.buffer(hw_core, cap_style="flat")
+        hw_core = edge["w"] / 2 + edge.get("deck_walk_width", 2.4)
+        # World-space float32 storage can move a shared end vertex just
+        # beyond the cap on an oblique seam.
+        mouth = ln.buffer(hw_core, cap_style="flat").buffer(.001)
         ids = np.flatnonzero(intersects_xy(mouth, x, y))
         if len(ids):
             heights = np.array([deck.at(x[i], y[i])[0] for i in ids])

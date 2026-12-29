@@ -68,7 +68,16 @@ def key(job, G, size, margin):
              [source.tags.get(source.road_ids[e["road"]]) for e in sub]]
     flat = [e for e in sub if e.get("flat")]
     if flat and G["T"] is not None:                       # bridge mouths are laid on their deck over the ground
-        parts.append(_once("terrain", lambda: _hash(np.asarray(G["T"].g).tobytes())))
+        # drape_feet reads the fine grading overlay as well as the DEM.
+        # Include the bilinear posts under just these mouths and their feather.
+        terrain = G["T"]
+        for e in flat:
+            pts = np.asarray(e["pts"])
+            reach = e["w"]/2 + e.get("deck_walk_width", 2.4) + 1.6
+            x0, y0 = np.floor(pts.min(0) - reach).astype(int)
+            x1, y1 = np.ceil(pts.max(0) + reach).astype(int)
+            y, x = np.mgrid[y0:y1+1, x0:x1+1]
+            parts.append(terrain.h(x, y).tobytes())
         parts.append([G["decks"][e["road"]].pack() for e in flat if G["decks"] and e["road"] in G["decks"]])
     sites = [(s["kind"], s["origin"], s["radius"]) for s in source.sites]
     if job[0] == "site":

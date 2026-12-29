@@ -25,6 +25,136 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_short_entry_flares_the_continuing_span_and_its_walk(self):
+        import build_world
+        import roadwidth
+        import terrain
+
+        entry = edge(0, 1, [(0, 0), (-8, 0)])
+        entry.update(w=13., lanes=4, road=1)
+        for end in (False, True):
+            pts = [(0., 0.), (32.5, 0.), (70., 0.)]
+            if end:
+                pts.reverse()
+            span = edge(2 if end else 0, 0 if end else 2, pts)
+            span.update(w=6.5, span=(0, 70))
+            deck = terrain.Deck(pts, [5.]*3, 6.25)
+            widths = build_world.taper_bridge_joints([entry, span], {0: deck})
+            at = lambda s: 70.-s if end else s
+            self.assertEqual(widths[0][-1 if end else 0], 6.5)
+            self.assertEqual(roadwidth.half_width(span, at(32.5)), 3.25)
+            self.assertEqual(roadwidth.lane_offset(span, -1, at(0), 1.625), 3.25)
+            self.assertEqual(roadwidth.half_width(span, at(16.25)), 4.875)
+            d = dict(e=span, ln=LineString(pts), hw=3.25, per=1)
+            mesh = jn.port_decks([d], [d], 0, 0, {0: deck}, None)
+            vertices = np.asarray(mesh.P)
+            for x, hw in ((0, 6.5), (70, 3.25)):
+                section = vertices[np.isclose(vertices[:, 0], x)]
+                walk = section[np.isclose(section[:, 1], 5.205)]
+                self.assertAlmostEqual(abs(walk[:, 2]).min(), hw, places=4)
+                self.assertAlmostEqual(abs(walk[:, 2]).max(), hw+2.4-.25, places=4)
+
+    def test_bridge_turn_and_fork_are_not_width_transitions(self):
+        import build_world
+        import terrain
+
+        span = edge(0, 1, [(0., 0.), (50., 0.)])
+        entry = edge(0, 2, [(0., 0.), (0., -8.)])
+        entry.update(w=13., road=1)
+        decks = {0: terrain.Deck(span["pts"], [4., 4.], 6.)}
+        self.assertFalse(build_world.taper_bridge_joints([span, entry], decks))
+        fork = edge(0, 3, [(0., 0.), (-8., 0.)])
+        fork.update(w=13., road=2)
+        self.assertFalse(build_world.taper_bridge_joints([span, entry, fork], decks))
+        self.assertNotIn("taper", span)
+
+    def test_share_only_footways_following_the_same_bridge(self):
+        import terrain
+        import road_grade
+
+        roads = [dict(drive=True, w=7, cls="primary", layer=1) for _ in range(2)]
+        roads.extend(dict(drive=False, w=2, cls="footway", layer=layer) for layer in (1, 2, 1, 1))
+        lines = [[(0, 0), (25, 0)], [(25, 0), (50, 0)], [(50, 6), (0, 6)],
+                 [(0, 6), (50, 6)], [(25, -20), (25, 20)], [(0, 10), (50, 10)]]
+        decks = {i: terrain.Deck(pts, [5, 5], 5.9 if i < 2 else 1.) for i, pts in enumerate(lines)}
+        edges = [dict(road=i, w=r["w"]) for i, r in enumerate(roads)]
+        self.assertEqual(road_grade.share_bridge_walks(roads, edges, decks), 1)
+        self.assertEqual([i for i, e in enumerate(edges) if e.get("on_pavement")], [2])
+        self.assertTrue(roads[2]["on_pavement"])
+        self.assertEqual(edges[0]["deck_walk_width"], edges[1]["deck_walk_width"])
+        self.assertGreater(decks[0].hw, 6.25)
+
+    def test_synthetic_layer_change_does_not_split_one_footway(self):
+        import terrain
+        import road_grade
+
+        roads = [dict(id=11, drive=True, w=7, cls="primary", layer=layer) for layer in (2, 1)]
+        roads.append(dict(id=12, drive=False, w=2, cls="footway", layer=1))
+        lines = [[(0, 0), (25, 0)], [(25, 0), (50, 0)], [(0, 6), (50, 6)]]
+        decks = {i: terrain.Deck(pts, [5, 5], 5.9 if i < 2 else 1.) for i, pts in enumerate(lines)}
+        edges = [dict(road=i, w=r["w"]) for i, r in enumerate(roads)]
+        self.assertEqual(road_grade.share_bridge_walks(roads, edges, decks), 1)
+        self.assertEqual(edges[0]["deck_walk_width"], edges[1]["deck_walk_width"])
+
+    def test_shallow_slab_displaces_the_bank_under_both_sidewalks(self):
+        import road_grade
+        import terrain
+
+        T = terrain.flat(100, 100)
+        T.g[:] = np.linspace(-100, 100, T.ny)[:, None] * .18
+        mask = np.zeros((100, 100), bool)
+        approach = edge(1, 2, [(-60., 0.), (0., 0.)])
+        approach.update(bridge=False, tunnel=False, road=1)
+        span = edge(2, 3, [(0., 0.), (30., 0.)], tunnel=False)
+        deck = terrain.Deck(span["pts"], [0., 0.], 5.9)
+        road_grade.grade_landings(T, [approach, span], {0: deck}, mask, mask, 2., set())
+        for side in (-5, 5):
+            self.assertAlmostEqual(T.hs(15, side), 0., places=3)
+
+    def test_bridge_mouth_cache_tracks_local_terrain_overlay(self):
+        import ramps
+        import road_cache
+        import terrain
+
+        T = terrain.flat(100, 100)
+        e = edge(1, 2, [(0., 0.), (8., 0.)], flat=True)
+        e.update(bridge=False, b=("foot", 1, 0))
+        source = SimpleNamespace(road_ids=[71], node_ids={}, tags={}, sites=[], features=[],
+                                 index=STRtree([]), relations=[])
+        data = dict(T=T, source=source, edges=[e], decks={})
+        job = ("road", (0, 0), [0], ())
+        original = road_cache.key(job, data, 300, 10)
+        ramps.merge_posts(T, {(180, 180): -.4}, 100, 100)
+        self.assertEqual(road_cache.key(job, data, 300, 10), original)
+        ramps.merge_posts(T, {(103, 105): -.4}, 100, 100)
+        self.assertNotEqual(road_cache.key(job, data, 300, 10), original)
+
+    def test_grade_both_verges_without_filling_the_lower_level(self):
+        import ramps
+        import road_grade
+        import terrain
+
+        T = terrain.flat(160, 160)
+        mask = np.zeros((160, 160), bool)
+        ground = edge(1, 2, [(-120., 0.), (0., 0.)])
+        ground.update(bridge=False, tunnel=False, road=1)
+        span = edge(2, 3, [(0., 0.), (45., 0.)], tunnel=False)
+        deck = terrain.Deck(span["pts"], [0., 3.], 5.9)
+        # A scalloped bank inside one pavement, a second level under the
+        # slab, and the same roughness outside the approach.
+        ramp = {(x+160, 165): -.6 for x in range(-120, 1, 2)}
+        ramp[(164, 160)] = -5.
+        ramp[(140, 155)] = -.6
+        ramps.merge_posts(T, ramp, 160, 160)
+        water = mask.copy()
+        water[77, 70] = True
+        road_grade.grade_landings(T, [ground, span], {0: deck}, mask, water, 2., set())
+        self.assertAlmostEqual(T.hs(-10, 5), 0., places=4)
+        self.assertAlmostEqual(T.hs(0, 5), 0., places=4)
+        self.assertAlmostEqual(T.hs(4, 0), -5.)
+        self.assertAlmostEqual(T.hs(-20, -5), -.6)
+        self.assertAlmostEqual(T.hs(-110, 5), -.6)
+
     def test_solid_stops_at_drawn_top_and_does_not_block_a_walking_deck(self):
         import autocollide
         import tempfile
@@ -185,6 +315,12 @@ class BridgeInterfaces(unittest.TestCase):
         for x in (-1, 0, 5, 9.99):
             self.assertTrue(asphalt.covers(Point(x, 0)), x)
         self.assertFalse(asphalt.covers(Point(20, 0)))
+        # A sidewalk cap across the portal would raise a wheel on the
+        # bridge, even if the deck mesh underneath is perfectly smooth.
+        surface = np.asarray(mesh.surface)
+        self.assertEqual(surface[240, 259], 6)
+        self.assertEqual(surface[240, 260:266].max(), 0)
+        self.assertGreater(surface[249, 259], 6)
 
     def test_rising_bridge_mouth_follows_the_deck_instead_of_flat_terrain(self):
         ground = edge(0, 1, [(-30, 0), (0, 0)])
@@ -198,6 +334,34 @@ class BridgeInterfaces(unittest.TestCase):
                            [[-1, 0, 0], [3, 0, 0], [1, 0, 20]]], dtype=float)
         drape_feet(points, feet, {0: deck}, terrain, 0, 0)
         np.testing.assert_allclose(points[:, :, 1], [[0, 0.2, 0.1], [0, 0, 0]])
+        feet[0]["deck_walk_width"] = 3.65
+        points = np.array([[[2.0002, .145, 6.7], [2., .145, 6.7], [1., .145, 6.7]]])
+        drape_feet(points, feet, {0: deck}, terrain, 0, 0)
+        np.testing.assert_allclose(points[:, :, 1], [[.34502, .345, .245]])
+
+    def test_pavement_stops_at_portal_but_can_pass_below_span(self):
+        from PIL import Image
+        from shapely import box
+        from roads_candidate import TileMesh, _deck_openings
+
+        ground = edge(0, 1, [(80, 50), (100, 50)])
+        ground.update(bridge=False, road=1)
+        bridge = edge(1, 2, [(100, 50), (130, 50)])
+        deck = SimpleNamespace(at=lambda x, y: (0., x-100, abs(y-50)))
+        terrain = SimpleNamespace(h=lambda x, y: np.where(x < 105, 0., -5.))
+        feet = deck_feet([ground, bridge], {0: deck}, terrain)
+        bounds = _deck_openings(box(-10, -10, 10, 10), feet, 100, 50)
+        mesh = TileMesh(bounds)
+        mesh.surface = Image.new("L", (40, 40))
+        mesh.surface_origin = (-10., -10.)
+        mesh.poly(box(-5, -2, 8, 2), .145, (181, 175, 161))
+        heights = np.asarray(mesh.surface)
+        self.assertEqual(bridge["span"][0], 4.)
+        self.assertEqual(heights[20, 27], 20)
+        self.assertEqual(heights[20, 28:30].max(), 0)
+        self.assertEqual(heights[20, 32], 20)
+        tris = np.asarray(mesh.P).reshape(-1, 3, 3)
+        self.assertFalse(any(Polygon(t[:, ::2]).covers(Point(4.5, 0)) for t in tris))
 
     def test_sloping_surface_and_paint_follow_runtime_widths(self):
         e = edge(0, 1, [(0, 0), (30, 0)], directional_lanes=(2, 1))

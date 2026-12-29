@@ -154,6 +154,14 @@ def _optional_elements(path):
         return []
 
 
+def _deck_openings(bounds, edges, ox, oy):
+    """Reserve the drawn deck at low portals in both the mesh and surface raster."""
+    cuts = [LineString(np.asarray(e["deck_cut"]) - (ox, oy)).buffer(
+                e["w"]/2 + e.get("deck_walk_width", 2.4), cap_style="flat")
+            for e in edges if e.get("deck_cut")]
+    return bounds.difference(unary_union(cuts)) if cuts else bounds
+
+
 class TileMesh(Mesh):
     def __init__(self, bounds):
         super().__init__()
@@ -431,7 +439,7 @@ def build_site(source, index, edges, edge_ids):
             layout = json.loads(GLAVINOV.read_text(encoding="utf-8"))
             site_edges, walks, greens = site_inputs(layout, source.osm, bounds, _optional_elements(source.osm / "roads.json"),
                                                     _optional_elements(source.osm / "areas.json"))
-        mesh = TileMesh(translate(site["core"], -ox, -oy))
+        mesh = TileMesh(_deck_openings(translate(site["core"], -ox, -oy), edges, ox, oy))
         mesh.controls = {"signals": [], "heads": [], "crossings": [], "posts": []}
         x0, y0, x1, y1 = site["core"].bounds
         px, py = math.floor(x0 * 2), math.floor(y0 * 2)
@@ -551,7 +559,7 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
     # the reviewed windows are paved by their own jobs
     covered = unary_union([translate(site["core"], -tx, -ty).intersection(tile)
                            for i, site in enumerate(source.sites) if i not in skip_sites])
-    mesh = TileMesh(tile.difference(covered))
+    mesh = TileMesh(_deck_openings(tile.difference(covered), edges, tx, ty))
     mesh.controls = {"signals": [], "heads": [], "crossings": [], "posts": []}
     size = round(radius * 4)
     mesh.surface = Image.new("L", (size, size))
@@ -564,7 +572,7 @@ def build_tile(source, edges, tx, ty, radius, edge_ids=None, skip_sites=()):
         layout, report = {}, []
         infer_layout(layout, candidates, ways, originals, node_tags, source.relations, guides, bounds, report)
         sink = _furniture_sink(mesh, cooked, (tx, ty), mesh.controls,
-                               lambda p: owns(p) and not covered.covers(p))
+                               lambda p: owns(p) and not covered.covers(p) and mesh.bounds.covers(p))
         compile_scene(candidates, layout, walks, greens, bounds, report, mesh=mesh, preview=False, furniture_sink=sink)
     mesh.controls["surface_tiles"] = [((math.floor(tx / (2 * radius)), math.floor(ty / (2 * radius))),
                                        zlib.compress(mesh.surface.tobytes(), 1))]

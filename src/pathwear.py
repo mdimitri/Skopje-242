@@ -33,11 +33,11 @@ TOPS = ((178, 172, 158), (161, 155, 141), (200, 194, 178))     # sidewalks, foot
 SPLIT, MARK, REACH = 1.5, 50.0, 0.8
 
 
-def _split(t, limit=3.):
+def _split(t, limit=3., axes=(0, 2)):
     """Halve every edge longer than `limit`: neighbours halve a shared edge at the same point, so no cracks open."""
     done = [t[:0]]
     while len(t):
-        d = ((t - np.roll(t, -1, 1))[:, :, (0, 2)] ** 2).sum(2)
+        d = ((t - np.roll(t, -1, 1))[:, :, axes] ** 2).sum(2)
         long = d.argmax(1)
         go = d.max(1) > limit ** 2
         done.append(t[~go])
@@ -157,6 +157,11 @@ def _height(tris, xz):
     at, i = sh.STRtree(sh.polygons(tris[:, :, ::2])).query(sh.points(xz), predicate="dwithin", distance=.03)
     a, u, v = tris[i, 0], tris[i, 1] - tris[i, 0], tris[i, 2] - tris[i, 0]
     det = u[:, 0] * v[:, 2] - u[:, 2] * v[:, 0]
+    # Clipping along the cap can leave collinear vertices. A zero-area
+    # face cannot supply a height to the newly subdivided paving.
+    valid = abs(det) > 1e-10
+    if not valid.all():
+        at, a, u, v, det = at[valid], a[valid], u[valid], v[valid], det[valid]
     q = xz[at] - a[:, ::2]
     s, t = (q[:, 0] * v[:, 2] - q[:, 1] * v[:, 0]) / det, (u[:, 0] * q[:, 1] - u[:, 2] * q[:, 0]) / det
     s, t = np.clip(s, 0, 1), np.clip(t, 0, 1)
@@ -227,7 +232,12 @@ def cook(w, key, pos, col):
         walls = np.concatenate((q, np.broadcast_to(np.arange(len(side))[:, None, None], (len(side), 3, 1))), 2)
         faces = []
         for color, baked, area in kinds:
-            xz, at = np.unique(_tiles(area).reshape(-1, 2), axis=0, return_inverse=True)
+            tiles = _tiles(area)
+            # The interior of a wide island can span an entire grade
+            # change. Resample the baked surface before applying wear.
+            if np.ptp(baked[:, :, 1]) > .10:
+                tiles = _split(tiles, 2., (0, 1))
+            xz, at = np.unique(tiles.reshape(-1, 2), axis=0, return_inverse=True)
             if not len(xz):
                 continue
             p = np.column_stack((xz[:, 0], _height(baked, xz), xz[:, 1]))
@@ -383,7 +393,15 @@ def _footfall(w):
         t = np.minimum(distance_transform_edt(~mask)*STEP/metres, 1.)
         return 1. - t*t*(3.-2.*t)
 
-    return np.maximum(.7*influence(np.asarray(streets), 150), influence(places, 100)).astype("f")
+    # Keep the transition between structural paving and the approach intact.
+    # Encode 1..2 in the spare range above ordinary footfall (alpha 128..255).
+    spans = Image.new("1", size)
+    draw = ImageDraw.Draw(spans)
+    for r in w.roads:
+        if r["drive"] and (r.get("bridge") or r["tunnel"]):
+            draw.line(pixels(r["pts"]), fill=1, width=3)
+    busy = np.maximum(.7*influence(np.asarray(streets), 150), influence(places, 100))
+    return np.maximum(busy, 2*influence(np.asarray(spans), 85)).astype("f")
 
 
 def prepare(w, progress, pool=None, point=None, checking=None, log=print):
@@ -463,6 +481,9 @@ def decay(w, key, pos, uv, col, detail):
             x, _, z = new["pos"].T
             busy = map_coordinates(w._footfall, ((z+w.hy)/STEP, (x+w.hx)/STEP), order=1, mode="nearest")
             new["col"][:, 3] = np.rint(255 - 127*busy)
+            x, _, z, _ = grass.T
+            upkeep = map_coordinates(w._footfall, ((z+w.hy)/STEP, (x+w.hx)/STEP), order=1, mode="nearest")
+            grass = grass[upkeep < 1.25]
         keep = np.ones(len(pos), bool)
         keep[gone] = False
         new = new[order]

@@ -30,7 +30,7 @@ import landmarks
 import worship
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = 105
+VERSION = 106
 CHUNK = 120.0
 MARGIN = 4.0
 CELL = 2.0                     # surface-mask resolution (m)
@@ -61,6 +61,45 @@ AREA_STYLE = {   # kind: (z-order, rgb)
 
 
 TUNNEL_ROADS = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential")
+
+
+def taper_bridge_joints(edges, decks):
+    """A short, wider two-way entrance needs room to merge on the span.
+
+    Follow only unbranched continuations. Preserve mapped lane counts and
+    carry the walls, kerbs, paint and lane offsets on the same easing curve.
+    """
+    from roadwidth import half_width
+
+    def outward(edge, last):
+        pts = edge["pts"]
+        return np.subtract(pts[-2], pts[-1]) if last else np.subtract(pts[1], pts[0])
+
+    ends = {}
+    for e in edges:
+        if e["drive"] and e["bridge"]:
+            for key, i in (("a", 0), ("b", 1)):
+                ends.setdefault(e[key], []).append((e, i))
+    widths = {}
+    for pair in ends.values():
+        if len(pair) != 2:
+            continue
+        (lane, end), (wide, other) = sorted(pair, key=lambda a: a[0]["w"])
+        if (lane["ow"] or wide["ow"] or lane["cls"] != wide["cls"] or
+                lane["w"] >= wide["w"] or wide["len"] >= 25 or lane["len"] < 25 or
+                lane.get("taper") or lane.get("candidate_taper")):
+            continue
+        a, b = outward(lane, end), outward(wide, other)
+        if a @ b >= -.9 * np.linalg.norm(a) * np.linalg.norm(b):
+            continue
+        deck = decks.get(lane["road"])
+        if deck is None or abs(deck.len-lane["len"]) > .1:
+            continue
+        length = min(lane["len"], max(25., min(50., 5*(wide["w"]-lane["w"]))))
+        transition = (length, wide["w"]/2)
+        lane["taper"] = (None, transition) if end else (transition, None)
+        widths[lane["road"]] = [max(deck.hw, half_width(lane, s)) for s in deck.cum]
+    return widths
 
 
 def lift_over_tunnels(roads, margin=9.5, extra=()):
@@ -2379,6 +2418,9 @@ def main():
         __import__("ramps").footbridges(T, decks, roads)          # footbridges over streets: a level top and stairs
         __import__("road_grade").grade_roads(T, edges, decks, upass, _barr, water_a, CELL, HX, HY)
         __import__("road_grade").finish_approaches(T, edges, roads, decks)
+        shared = __import__("road_grade").share_bridge_walks(roads, edges, decks)
+        graded = __import__("road_grade").grade_landings(T, edges, decks, _barr, water_a, CELL, _under_deck)
+        print(f"[road_grade] {shared} shared bridge walks, {graded} landing posts")
     except Exception as ex:  # noqa: BLE001 - the old profiles stay
         import traceback
         traceback.print_exc()
@@ -2844,6 +2886,7 @@ def main():
     print(f"[build] trees removed from under rails / overpasses: {n_t0 - len(trees)}")
     stage("roads3d", files=("tools/roadvault/partizanski_glavinov.json",))
     candidate_controls = {}
+    bridge_widths = taper_bridge_joints(edges, decks)
     # The twin spans over the Vardar carry an open steel pedestrian guard.
     for e in edges:
         if e["bridge"] and roads[e["road"]]["id"] in (174117553, 174117555):
@@ -3045,7 +3088,8 @@ def main():
                  "road_surface_tiles": dict(candidate_controls.get("surface_tiles", ()))},
         "terrain": {"terrain": {"grid": np.asarray(T.g, np.float32).tobytes(), "nx": T.nx, "ny": T.ny, "step": terrain_mod.STEP,
                                 "real": bool(real_terrain), "quay": T.q.pack() if T.q is not None else None},
-                    "decks": [d.pack() for d in decks.values()] + up_decks, "plats": plats, "esc": esc_info,
+                    "decks": [dict(d.pack(), driven=bool(roads[ri]["drive"]), widths=bridge_widths.get(ri)) for ri, d in decks.items()
+                              if not roads[ri].get("on_pavement")] + up_decks, "plats": plats, "esc": esc_info,
                     "bridge_walks": candidate_controls.get("bridge_walks", []),
                     "underpass": up_recs},
     }

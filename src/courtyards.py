@@ -707,7 +707,16 @@ def obstacles(w, i, shape, margin, paths=False):
     x, z, X, Z = region.bounds
     for j in roads:
         r = w.roads[j]
-        if r.get('bridge') or r.get('tunnel') or (paths and not r.get('drive')):
+        if r.get('bridge') or r.get('tunnel'):
+            # Structural roads can be absent from the ground raster.
+            # Keep yard trees and slabs out of both lanes and sidewalks,
+            # even if neither end of a long span is in this chunk.
+            line = sh.LineString(r['pts'])
+            width = r['w']/2 + (2.4 if r.get('drive') else .32)
+            if line.dwithin(region, width):
+                blocked.append(line.buffer(width, quad_segs=2))
+            continue
+        if paths and not r.get('drive'):
             continue
         pad = r['w']/2 + 1
         if not any(x-pad <= a <= X+pad and z-pad <= b <= Z+pad for a, b in r['pts']) and w.road_surface_tiles and not r.get('worn'):
