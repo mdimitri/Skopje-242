@@ -16,7 +16,7 @@ from centar_river import BROWN, GOLD, GRANITE, GRANITE_D, MARBLE, MARBLE_D, PATI
 
 BRONZE, BRONZE_D = (112, 82, 50), (70, 54, 38)
 TRAVERTINE, TRAVERTINE_D = (206, 172, 140), (182, 142, 112)
-WATER, JET, LED = (74, 168, 186), (206, 234, 240), (150, 214, 255)
+WATER, LED, FLOOD = (74, 168, 186), (150, 214, 255), (255, 226, 170)
 UPLIGHT, STEEL = (255, 226, 170), (168, 172, 176)
 
 
@@ -103,11 +103,15 @@ def circle(x, z, r, n=20):
     return [[round(x + r*math.cos(math.tau*k/n), 2), round(z + r*math.sin(math.tau*k/n), 2)] for k in range(n)]
 
 
-def jet(m, a, b, rise, r=.045, n=7, light=0):
-    """Arc of water from a to b."""
-    p = [(a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t+rise*4*t*(1-t), a[2]+(b[2]-a[2])*t) for t in [i/n for i in range(n+1)]]
-    for i in range(n):
-        m.pipe(p[i], p[i+1], r*(1+.5*i/n), r*(1+.5*(i+1)/n), JET, n=4, mat=2, light=light, cap0=False, cap1=False)
+def jet(m, a, b, rise, w=.035, kind=0):
+    """Water thrown from a to b, rise metres above the nozzle (0: it only falls); src/fountains.py moves the drops."""
+    up = math.sqrt(2*9.81*rise)
+    t = (up + math.sqrt(up*up + 2*9.81*(a[1]-b[1]))) / 9.81
+    m.jets.append([round(float(v), 3) for v in (*a, (b[0]-a[0])/t, up, (b[2]-a[2])/t, t, w)] + [kind])
+
+
+def mist(m, x, y, z, w=.55):
+    m.jets.append([round(float(v), 3) for v in (x, y, z, 0, .35, 0, 1.6, w)] + [2])
 
 
 def uplights(m, x, z, r, y, n=4):
@@ -127,7 +131,7 @@ def plate(m, x, y, z, yaw, r, w, h):
 
 # ---------------------------------------------------------------------------------------------- Warrior on a Horse
 def warrior():
-    x, z, yaw = 286.65, 152.3, -.72
+    x, z, yaw = 286.65, 152.3, -.72 + math.pi/4                # horse and rim lions stand at 45 degrees to the axis of the bridge
     m = Part(x, z)
     rng = random.Random(8)
     old = figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL
@@ -144,13 +148,17 @@ def warrior():
              n=64, cap_bot=False, cap_top=False)
     m.light = 1
     m.turned(x, z, [(11.5, r0+.42), (3.8, r0+.42)], WATER, n=64, mat=2, light=1, cap_bot=False, cap_top=False)
-    for k in range(40):
-        a = math.tau*k/40
-        c, s = math.cos(a), math.sin(a)
-        jet(m, (x+10.8*c, r0+.42, z+10.8*s), (x+6.1*c, r0+.42, z+6.1*s), 2.7 + .5*(k % 2), light=2)
-        if k % 2:
-            jet(m, (x+5.4*c, r0+.42, z+5.4*s), (x+7.6*c, r0+.42, z+7.6*s), 1.5, light=2)
+    w = r0 + .42
     m.light = 2
+    for k in range(48):                                     # umbrella of arcs over a ring of lamps, low jets in front of the drum
+        a = math.tau*k/48
+        c, s = math.cos(a), math.sin(a)
+        m.turned(x+6.4*c, z+6.4*s, [(.11, w-.02), (.11, w+.05), (.03, w+.06)], LED, n=8, mat=2, light=2, cap_bot=False)
+        jet(m, (x+6.4*c, w+.06, z+6.4*s), (x+(10.3+.5*(k % 2))*c, w, z+(10.3+.5*(k % 2))*s), 3.1 + .4*(k % 2), .04)
+        if k % 2:
+            jet(m, (x+5.*c, w, z+5.*s), (x+5.3*c, w, z+5.3*s), 1.3, .04)
+            mist(m, x+10.4*c, w+.15, z+10.4*s)
+        mist(m, x+4.9*c, w+.25, z+4.9*s, .8)
     for k in range(4):                                      # guarding lions on the rim, drinking lions in the water
         a = yaw + k*math.pi/2
         c, s = math.cos(a), math.sin(a)
@@ -161,11 +169,12 @@ def warrior():
         m.solid(x+13.8*c, z+13.8*s, 1., lo, y+4)
         c, s = math.cos(a+math.pi/4), math.sin(a+math.pi/4)
         m.block(x+8.4*c, r0, z+8.4*s, 2.7, 1.0, 1.5, MARBLE, yaw=a+math.pi/4)
-        for f, h, r in (9.8, .62, .62), (7.05, .4, .4):      # the scrolls at both ends of the pedestal
+        for f, h, r in (7.05, .62, .62), (9.8, .4, .4):      # the scrolls at both ends of the pedestal
             m.pipe((x+f*c+.78*s, r0+h, z+f*s-.78*c), (x+f*c-.78*s, r0+h, z+f*s+.78*c), r, r, MARBLE, n=16)
             m.pipe((x+f*c+.84*s, r0+h, z+f*s-.84*c), (x+f*c-.84*s, r0+h, z+f*s+.84*c), r*.45, r*.45, MARBLE_D, n=12)
         cast((146, 156, 154), (112, 122, 120))
-        add_lion(m, 8.4*c, r0+1., 8.4*s, a+math.pi/4, scale=1.18, seated=False)
+        add_lion(m, 8.4*c, r0+1., 8.4*s, a+math.pi*1.25, scale=1.18, seated=False)      # it spits towards the column
+        jet(m, (x+7.*c, r0+2.1, z+7.*s), (x+4.4*c, w, z+4.4*s), .25, .06)
     BRONZE, BRONZE_D = (104, 112, 100), (66, 74, 68)        # weathered green-grey, only the horseman above is brown
     cast(BRONZE, BRONZE_D)
     # bronze drum with leaf reliefs, eight Macedonian soldiers with shields and sarissas around the column foot
@@ -223,12 +232,22 @@ def warrior():
     m.light = 5
     # the plate: ribbed dish underneath, a ring of lights, plain white rim
     m.turned(x, z, [(2.4, cap), (2.7, cap+.12), (3.9, cap+.5), (5.0, cap+.72)], (188, 190, 200), n=48, cap_bot=False, cap_top=False)
-    m.turned(x, z, [(5.0, cap+.72), (5.08, cap+.76), (5.08, cap+1.62), (4.9, cap+1.66), (0., cap+1.68)], MARBLE, n=48, light=4, cap_bot=False, cap_top=False)
+    m.turned(x, z, [(5.0, cap+.72), (5.08, cap+.76), (5.08, cap+1.62), (4.9, cap+1.66), (0., cap+1.68)], MARBLE, n=48, cap_bot=False, cap_top=False)
     for k in range(28):
         a = math.tau*k/28
         c, s = math.cos(a), math.sin(a)
         m.pipe((x+2.5*c, cap+.02, z+2.5*s), (x+4.1*c, cap+.52, z+4.1*s), .12, .1, BRONZE_D, n=5, mat=1)
         m.ball((x+4.6*c, cap+.62, z+4.6*s), (0, 1, 0), .06, .1, .1, LED, st=4, sl=6, mat=2, light=5)
+    for k in range(84):                                     # threads of water from the edge of the plate
+        a = math.tau*k/84
+        jet(m, (x+4.85*math.cos(a), cap+.66, z+4.85*math.sin(a)), (x+4.95*math.cos(a), w, z+4.95*math.sin(a)), 0, .014)
+    m.light = 6
+    for k in range(4):                                      # floodlights: on the plate for the horseman, in the water for the column
+        a = yaw + math.pi/4 + k*math.pi/2
+        c, s = math.cos(a), math.sin(a)
+        m.block(x+4.45*c, cap+1.66, z+4.45*s, .3, .24, .5, (52, 54, 56), yaw=a)
+        m.block(x+4.29*c, cap+1.7, z+4.29*s, .03, .16, .4, FLOOD, yaw=a, mat=2, light=6)
+        m.floods += [[round(float(v), 2) for v in q] for q in ((x+4.2*c, cap+2., z+4.2*s, 14), (x+5.6*c, w+.5, z+5.6*s, 15))]
     figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL = old
     add_equestrian_statue(m, 0., cap+1.66, 0., yaw, scale=1.24, rearing=True, col=(112, 82, 50), col2=(70, 54, 38))
     ring_solids(m, x, z, 12.4, lo, r0+.7)
@@ -253,13 +272,12 @@ def floor_fountain():
     for a, b in (((-10.3, -5.1), (10.3, -5.1)), ((10.3, -5.1), (10.3, 5.1)), ((10.3, 5.1), (-10.3, 5.1)), ((-10.3, 5.1), (-10.3, -5.1))):
         pts = river.resample([at(*a), at(*b)], 1.)
         m.sweep(river.stations(pts, lambda px, pz: y((px, pz))), [(-.2, -.3), (.2, -.3), (.2, .07), (-.2, .07)], GRANITE)
-    for i in range(7):
-        for j in range(3):
-            p = at(-8+16*i/6, -3+3*j)
+    for i in range(11):
+        for j in range(5):
+            p = at(-9+1.8*i, -4+2*j)
             g = y(p) + .05
             m.turned(*p, [(.2, g), (.2, g+.02), (.05, g+.025)], LED, n=10, mat=2, light=1, cap_bot=False)
-            h = 1.3 + .7*math.sin(i*1.1+j*1.7)
-            m.turned(*p, [(.03, g), (.05, g+h*.7), (.11, g+h), (.04, g+h+.12)], JET, n=6, mat=2, light=2, cap_bot=False)
+            jet(m, (p[0], g+.03, p[1]), (p[0], g, p[1]), 2.1, .035, 1)
     for side in (-1, 1):
         for i in range(6):
             p = at(-9+18*i/5, side*5.8)
@@ -458,14 +476,14 @@ def basin(m, x, z, r, y, lo):
     return y + .72
 
 
-def bowl(m, x, z, y, r, col=(214, 186, 146)):
+def bowl(m, x, z, y, r, low, col=(214, 186, 146)):
+    """Raised basin that spills over into the water at height low."""
     m.turned(x, z, [(r*.3, y), (r*.62, y+r*.13), (r*.92, y+r*.33), (r, y+r*.36), (r, y+r*.48), (r*.9, y+r*.48), (r*.8, y+r*.4)], col, n=40, cap_bot=False, cap_top=False)
     m.turned(x, z, [(r*.86, y+r*.43), (.1, y+r*.43)], WATER, n=32, mat=2, light=m.light, cap_bot=False, cap_top=False)
     for k in range(round(r*7)):                             # overflow
         a = math.tau*k/round(r*7)
         c, s = math.cos(a), math.sin(a)
-        m.pipe((x+r*c, y+r*.48, z+r*s), (x+(r+.25)*c, y-.4, z+(r+.25)*s), .035, .06, JET, n=4, mat=2, light=m.light, cap0=False, cap1=False)
-        m.pipe((x+(r+.25)*c, y-.4, z+(r+.25)*s), (x+(r+.3)*c, y-2.6, z+(r+.3)*s), .06, .04, JET, n=4, mat=2, light=m.light, cap0=False, cap1=False)
+        jet(m, (x+r*c, y+r*.48, z+r*s), (x+(r+.5)*c, low, z+(r+.5)*s), 0, .03)
     return y + r*.45
 
 
@@ -502,10 +520,10 @@ def philip():
     w = basin(m, x, z, 6.4, y, lo)
     m.turned(x, z, [(4.6, w-.5), (4.6, y+1.25), (4.1, y+1.3), (4.1, y+1.6), (3.6, y+1.65)], (222, 196, 156), n=40, cap_bot=False)
     m.turned(x, z, [(1.7, y+1.6), (1.55, y+1.9), (1.45, y+2.1), (1.4, y+5.), (1.6, y+5.2)], (226, 204, 168), n=12, smooth=False, cap_bot=False)
-    top = bowl(m, x, z, y+5.2, 3.6)
+    top = bowl(m, x, z, y+5.2, 3.6, w)
     for k in range(9):
         a = math.tau*k/9
-        jet(m, (x+.2*math.cos(a), top, z+.2*math.sin(a)), (x+1.*math.cos(a), top, z+1.*math.sin(a)), 1.8, .05, 6, m.light)
+        jet(m, (x+.2*math.cos(a), top, z+.2*math.sin(a)), (x+1.*math.cos(a), top, z+1.*math.sin(a)), 1.8)
     for k in range(4):
         a = math.tau*k/4 + .4
         seated_mother(m, x+2.7*math.cos(a), y+1.65, z+2.7*math.sin(a), a)
@@ -518,7 +536,7 @@ def philip():
     for k in range(4):
         a = math.tau*k/4
         add_lion(m, x-m.cx+3.3*math.cos(a), w-.05, z-m.cz+3.3*math.sin(a), a, scale=.8, seated=True)
-    top = bowl(m, x, z, y+3.3, 3.2)
+    top = bowl(m, x, z, y+3.3, 3.2, w)
     c1 = y + 4.4
     m.turned(x, z, [(1.7, c1), (1.65, c1+.5), (1.25, c1+.7), (1.15, c1+5.2), (1.5, c1+5.5)], (226, 204, 168), n=28, cap_bot=False)
     for k in range(4):

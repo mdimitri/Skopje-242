@@ -188,6 +188,8 @@ def _bake_file(path, out_bin):
                 "dropPosts": asset.get("dropPosts") or [],
                 "afloat": asset.get("afloat") or [],
                 "flags": asset.get("flags") or [],
+                "jets": asset.get("jets") or [],
+                "floods": asset.get("floods") or [],
                 "piers": asset.get("piers") or [],
             }
         with open(out_bin + ".tmp", "wb") as f:
@@ -656,7 +658,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
     world.statue_sets = {}
     roofs = {}
     world.no_stairs = set()
-    world.flags = []
+    world.flags, world.jets, world.floods = [], [], []
     world.ultra_shapes, world.ultra_lamps = [], set()
     pts = []
     import istrail
@@ -710,6 +712,9 @@ def _apply_records(world, records, sources, shapes, on_points=None):
             world.ultra_shapes.append((bin_, shapes[bin_], (dx, base, dz)))
         if meta:
             world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
+            world.floods += [(x+dx, y+base, z+dz, r) for x, y, z, r in meta.get("floods") or ()]
+            if meta.get("jets"):
+                world.jets.append([(x+dx, y+base, z+dz, *rest) for x, y, z, *rest in meta["jets"]])
         if i is not None:
             gone.setdefault(ck, set()).add(ri)
         for mat, start, count in spans:

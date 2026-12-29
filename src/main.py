@@ -3619,6 +3619,8 @@ def main():
                     guard.run("beacons", night.draw_aviation_beacons, cam, t_game, sim.clock.dark)
             if not indoor_ and sim.services.jobs:
                 guard.run("hoses", particles.hoses, sim.services.jobs, getattr(renderer, "_hose_hands", {}), t_game, dt, sim.clock.dark)
+            if not indoor_:
+                guard.run("fountains", renderer.draw_fountains, cam, rect, sim.clock.dark, t_game)
             if particles.p or particles.jets:
                 guard.run("particles", particles.draw, cam, sim.clock.dark)
             if gtc.walk_in:

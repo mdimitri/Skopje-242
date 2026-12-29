@@ -32,6 +32,7 @@ import grass
 import farview
 import litterbins
 import flagcloth
+import fountains
 import foothills
 import modelpool
 import weaponart
@@ -879,7 +880,14 @@ class Renderer:
         if self._flags:
             self._flags.draw(t, (cam.position.x, cam.position.y, cam.position.z), lambda x, z, y, pad: self._in(x, z, rect, pad, y))
 
-    _flags = None
+    _flags = _fountains = None
+
+    def draw_fountains(self, cam, rect, dark, t):
+        if self._fountains is None:
+            self._fountains = False
+            self._fountains = fountains.Fountains(self.w)
+        if self._fountains:
+            self._fountains.draw(cam, t, dark, lambda x, z, pad, y: self._in(x, z, rect, pad, y))
 
     def _draw_glows(self, cam, glows, player_color=None):
         if not glows:

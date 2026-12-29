@@ -702,6 +702,10 @@ class Night:
             pos.append((x, hgt, y))
             rr.append(r_)
             wt.append(0.45)
+        for x, hgt, y, r_ in getattr(self.w, "floods", ()):  # floodlights at the foot of a monument
+            pos.append((x, hgt, y))
+            rr.append(r_)
+            wt.append(1.0)
         if boards is not None:                               # billboards and shop windows throw light on the pavement in front of them
             for b in boards.items:
                 if b.mount == "shop":
