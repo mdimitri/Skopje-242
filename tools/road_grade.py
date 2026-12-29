@@ -389,7 +389,7 @@ def grade_landings(T, edges, decks, buildings, water, cell, under):
     the shared one-metre posts before meshing, planting and collision.
     """
     from scipy.spatial import cKDTree
-    from shapely import LineString, distance, line_locate_point, points
+    from shapely import LineString, contains_xy, distance, line_locate_point, points
 
     roads = [e for e in edges if e["drive"] and len(e["pts"]) > 1]
     spans = [e for e in roads if e["bridge"] or e["tunnel"]]
@@ -411,15 +411,17 @@ def grade_landings(T, edges, decks, buildings, water, cell, under):
         return 0
 
     # Pin a full cross-section to each grounded end, including twin decks.
-    mouths, shallow = [], []
+    mouths, shallow, profiles = [], [], {}
     for e in spans:
         d = decks.get(e["road"])
         if not e["bridge"] or d is None:
             continue
+        line = LineString(d.pts)
+        profiles[e["road"]] = (line, d, line.buffer(d.hw, cap_style="flat").buffer(.75))
         # A shallow culvert can run entirely through an embankment.
         # Grade across the slab too, keeping the bank below its paving.
         if d.len > 8 and np.max(np.abs(T.h(*np.asarray(d.pts).T)-d.h)) < .5:
-            shallow.append((LineString(d.pts), d))
+            shallow.append((line, d))
             p = _resample_2m(d.pts)
             stations.append(np.column_stack((p, np.full(len(p), e["w"]/2), [d.at(*q)[0] for q in p])))
         for end, i in (("a", 0), ("b", -1)):
@@ -497,17 +499,33 @@ def grade_landings(T, edges, decks, buildings, water, cell, under):
         # Limit large cuts and keep separate floors intact.
         delta = (target-z)*blend*fade((2-abs(target-z))/.9)
         delta[fixed[ok]] = 0.
-        keep = (across < apron) | (abs(delta) > .002)
-        patches.append(np.column_stack((x[keep], y[keep], z[keep], delta[keep], across[keep], slab[keep])))
+        # A steep bank can pin a high post even after grading. Reserve
+        # room for the 4 cm promenade paving below the 6 cm road top.
+        # Only cut near-grade intrusions inside the square-ended span.
+        ceiling = np.full(len(x), np.inf)
+        for line, d, footprint in profiles.values():
+            a, b, c, f = line.bounds
+            if max(x0-c, a-x1, y0-f, b-y1) > d.hw+1:
+                continue
+            sel = np.flatnonzero(~fixed[ok] & (x >= a-d.hw-1) & (x <= c+d.hw+1)
+                                 & (y >= b-d.hw-1) & (y <= f+d.hw+1))
+            sel = sel[contains_xy(footprint, x[sel], y[sel])]
+            along = line_locate_point(line, points(p[sel]))
+            level = np.interp(along, d.cum, d.h)
+            near = abs(z[sel]-level) < .5
+            ceiling[sel[near]] = np.minimum(ceiling[sel[near]], level[near]-z[sel[near]])
+        keep = (across < apron) | (abs(delta) > .002) | (ceiling < 0)
+        patches.append(np.column_stack((x[keep], y[keep], z[keep], delta[keep], across[keep], slab[keep], ceiling[keep])))
     if not patches:
         return 0
 
-    x, y, z, delta, across, slab = np.vstack(patches).T
+    x, y, z, delta, across, slab, ceiling = np.vstack(patches).T
     keys = list(zip((x+T.hx).astype(int).tolist(), (y+T.hy).astype(int).tolist()))
     idx = np.array([i for i, key in enumerate(keys) if key in under], int)
     delta[idx] = np.minimum(delta[idx], 0.)
     core = (across < apron) & (slab == 0)
     delta[core] = _limit_banks(T, x[core], y[core], z[core], delta[core])
+    np.minimum(delta, ceiling, out=delta)
     changes = {key: float(d) for key, d in zip(keys, delta) if abs(d) > .001}
     return ramps.merge_posts(T, changes, T.hx, T.hy)
 

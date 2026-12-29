@@ -158,6 +158,22 @@ class BridgeInterfaces(unittest.TestCase):
         for side in (-5, 5):
             self.assertAlmostEqual(T.hs(15, side), 0., places=3)
 
+    def test_high_bank_post_cannot_push_quay_paving_through_a_deck_joint(self):
+        import ramps
+        import road_grade
+        import terrain
+
+        T = terrain.flat(100, 100)
+        ramps.merge_posts(T, {(108, 104): .28, (108, 105): -3.}, 100, 100)
+        mask = np.zeros((100, 100), bool)
+        approach = dict(edge(1, 2, [(-30., 0.), (0., 0.)]), bridge=False, tunnel=False, road=2)
+        a = edge(2, 3, [(0., 0.), (8., 0.)], tunnel=False)
+        b = dict(edge(3, 4, [(8., 0.), (40., 1.)], tunnel=False), road=1)
+        decks = {i: terrain.Deck(e["pts"], [0., 0.], 5.9) for i, e in enumerate((a, b))}
+        road_grade.grade_landings(T, [approach, a, b], decks, mask, mask, 2., {(108, 105)})
+        self.assertLess(T.hs(8, 4) + .04, .06)
+        self.assertLessEqual(T.hs(8, 5), -3.)
+
     def test_bridge_mouth_cache_tracks_local_terrain_overlay(self):
         import ramps
         import road_cache
