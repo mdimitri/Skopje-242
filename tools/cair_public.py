@@ -435,6 +435,8 @@ def generate(out=Path("tmp/cair_next/buildings")):
         key = "osm_square_cair_" + name.lower()
         label = dict(address=address, district="Чаир", status="Cair")
         paving_asset(clear_paving(W, area), out, key + "_walk", (m.cx, m.cz), label, (176, 172, 165))
+        # Clear generated objects on the new stairs without hiding the street beyond.
+        apron = rect(f, 1.67, 7.02, -7.39, -0.06) if gym else rect(f, 52.74, 58.74, 58.96, 63.58)
         for folder, obj, free, extra in [
             (
                 f"osm_{i}_Cair{name}",
@@ -442,7 +444,12 @@ def generate(out=Path("tmp/cair_next/buildings")):
                 False,
                 dict(noStairs=True, noSkirt=True, solids=m.solids, walls=walls, gates=[gate]),
             ),
-            (key + "_inside", r, True, dict(inside=True, solids=r.solids, hall=hall)),
+            (
+                key + "_inside",
+                r,
+                True,
+                dict(inside=True, solids=r.solids, hall=hall, hide=[dict(ring=apron, above=0.14)]),
+            ),
         ]:
             write_ultra_asset(
                 obj,

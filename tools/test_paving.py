@@ -1,8 +1,10 @@
 """Ultra paving: walking heights, treads, dry ponds and the footpaths taken up (src/paving.py)."""
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import zlib
 
 import numpy as np
@@ -28,6 +30,37 @@ def world():
 
 
 class Paving(unittest.TestCase):
+    def test_overlap_digs(self):
+        w = world()
+        w.qidx = []
+        w.qtile, w.qstep, w.qntx, w.qnty = 10, 1., 4, 4
+        w.qidx_a = np.full((4, 4), -1, np.int32)
+        w.qd = np.empty((0, 11, 11), np.float32)
+        w.qcls = np.empty_like(w.qd, np.uint8)
+        w.tstep, w.tgrid = 1., np.zeros((40, 40))
+        w.th_v = lambda x, y, quay: np.zeros_like(x)
+        paving.dig(w, [{"dig": [(SQUARE, -1), (SQUARE, -2)]}])
+        self.assertEqual(len(w.qd), 4)
+        self.assertEqual(w.qd[w.qidx_a[1, 1], 2, 2], -2)
+        self.assertEqual(w.tgrid_low[12, 12], -2)
+        self.assertEqual(w.tgrid_low[2, 2], 0)
+
+    def test_cached_tiles(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, SK242_STARTCACHE="1"):
+            a, b = world(), world()
+            for w in (a, b):
+                w.path = folder
+                w.manifest_sig = lambda: b"city"
+            assets = [{"pave": [[SQUARE]]}]
+            with patch.object(paving, "_paving_cells", wraps=paving._paving_cells) as build:
+                paving.lay(a, assets, ("v1", assets))
+                paving.lay(b, assets, ("v1", assets))
+                self.assertEqual(build.call_count, 1)
+                self.assertEqual(a.road_surface_tiles, b.road_surface_tiles)
+                paving.lay(b, assets, ("v2", assets))
+                self.assertEqual(build.call_count, 2)
+
     def test_separated_walks(self):
         w = world()
         # A distant apron straddles the boundary of two 300 m height tiles.

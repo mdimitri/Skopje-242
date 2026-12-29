@@ -963,7 +963,7 @@ class Renderer:
                 done += 1
                 progress(done, total)
         if specs:
-            modelpool.start()
+            modelpool.start(startup_burst=len(specs) > 4)
         old_lim = self.mb.limit
         self.mb.limit = max(old_lim, 256)
         idx = 0

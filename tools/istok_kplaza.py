@@ -75,7 +75,7 @@ def build(w, q, sport):
             display(s,x,a,b,sport)
     # Low checkout conveyors and price boards, clear of the main aisle.
     r = depth-3
-    reception(s,0,r,"КАСА",color,"sport" if sport else "market")
+    reception(s,0,r,"КАСА",color,"shoes" if sport else "market")
     for x in (-3.65,3.65):
         f.box(x-.6,x+.6,0,.92,r-1.7,r+.67,color)
         f.box(x-.61,x+.61,.92,.99,r-1.72,r+.69,STEEL)

@@ -98,12 +98,22 @@ def dig(w, assets):
     T, span = w.qtile, w.qtile * w.qstep
     w.qidx_a, w.qd, w.qcls = w.qidx_a.copy(), w.qd.copy(), w.qcls.copy()
     low = w.tgrid_low = getattr(w, "tgrid_low", w.tgrid).copy()    # the coarse ground under everything
+    added = []
     for area, height in pits:
         x0, z0, x1, z1 = area.bounds
         pit = area.buffer(2 * w.tstep)
-        iz, ix = np.mgrid[:low.shape[0], :low.shape[1]]
+        # A hall only cuts the terrain within two grid steps of its footprint.
+        left, top, right, bottom = pit.bounds
+        xstart = max(0, math.floor((left + w.hx) / w.tstep))
+        zstart = max(0, math.floor((top + w.hy) / w.tstep))
+        xstop = min(low.shape[1], math.ceil((right + w.hx) / w.tstep) + 1)
+        zstop = min(low.shape[0], math.ceil((bottom + w.hy) / w.tstep) + 1)
+        if xstop <= xstart or zstop <= zstart:
+            continue
+        iz, ix = np.mgrid[zstart:zstop, xstart:xstop]
         on = sh.contains_xy(pit, ix * w.tstep - w.hx, iz * w.tstep - w.hy)
-        low[on] = np.minimum(low[on], height)
+        patch = low[zstart:zstop, xstart:xstop]
+        patch[on] = np.minimum(patch[on], height)
         for tz in range(int((z0 + w.hy) // span), int((z1 + w.hy) // span) + 1):
             for tx in range(int((x0 + w.hx) // span), int((x1 + w.hx) // span) + 1):
                 if not (0 <= tz < w.qnty and 0 <= tx < w.qntx):
@@ -115,11 +125,14 @@ def dig(w, assets):
                     continue
                 k = int(w.qidx_a[tz, tx])
                 if k < 0:
-                    k = w.qidx_a[tz, tx] = len(w.qd)
-                    w.qd = np.concatenate((w.qd, np.zeros((1, T + 1, T + 1), w.qd.dtype)))
-                    w.qcls = np.concatenate((w.qcls, np.zeros((1, T + 1, T + 1), w.qcls.dtype)))
+                    k = w.qidx_a[tz, tx] = len(w.qd) + len(added)
+                    added.append(np.zeros((T + 1, T + 1), w.qd.dtype))
                 base = w.th_v(x.ravel(), z.ravel(), quay=0.).reshape(x.shape)
-                w.qd[k][on] = np.minimum(w.qd[k][on], height - base[on])
+                tile = w.qd[k] if k < len(w.qd) else added[k - len(w.qd)]
+                tile[on] = np.minimum(tile[on], height - base[on])
+    if added:
+        w.qd = np.concatenate((w.qd, added))
+        w.qcls = np.concatenate((w.qcls, np.zeros((len(added), T + 1, T + 1), w.qcls.dtype)))
     w.qidx, w.ql = w.qidx_a.ravel().tolist(), array.array("f", w.qd.tobytes())
 
 
@@ -146,7 +159,7 @@ def plant(w, rows):
             w.chunks[key]["t"] = [*w.chunks[key]["t"], i]
 
 
-def lay(w, assets):
+def lay(w, assets, cache_key=None):
     """Walking heights of the paving, in the half-metre map that all the bodies stand on."""
     w.paved = None
     w.open_ground = [sh.Polygon(p[0], p[1:]) for a in assets for p in a.get("open", ())]    # kept free of trees and benches: courtyards.obstacles
@@ -161,7 +174,25 @@ def lay(w, assets):
     sh.prepare(w.paved)
     if not w.road_surface_tiles:
         return
-    tiles = w.road_surface_tiles = dict(w.road_surface_tiles)
+    if cache_key is None:
+        changes, roads, pond = _paving_cells(w, flights)
+    else:
+        import startcache
+        changes, roads, pond = startcache.cached(
+            w, "square_tiles", (lay, _paving_cells, tread, LIFT),
+            lambda: _paving_cells(w, flights), cache_key)
+    w.road_surface_tiles = {**w.road_surface_tiles, **changes}
+    surf = np.frombuffer(w.surf, "B").copy()
+    surf[roads] = 0
+    w.surf = surf.tobytes()
+    _drain(w, pond)
+    w._road_surface_cache, w._rs_last = {}, (None, None)
+    w._ground_y_cache, w._ground_y_prev = {}, {}
+
+
+def _paving_cells(w, flights):
+    """Only store the tiles and surface cells changed by the squares."""
+    tiles = {}
 
     def put(area, lift):
         """Centimetres over the terrain in the half-metre cells of an area: a number or f(x, z)."""
@@ -177,7 +208,7 @@ def lay(w, assets):
                 on = sh.contains_xy(area, (ix + .5) / 2, (iz + .5) / 2)
                 if not on.any():
                     continue
-                raw = tiles.get((tx, tz))
+                raw = tiles.get((tx, tz), w.road_surface_tiles.get((tx, tz)))
                 cells = np.frombuffer(zlib.decompress(raw), "B").copy() if raw else np.zeros(360000, "B")
                 up = lift if isinstance(lift, int) else np.clip(np.rint(100 * lift((ix[on] + .5) / 2, (iz[on] + .5) / 2)), 1, 255)
                 cells[((iz - tz * 600) * 600 + ix - tx * 600)[on]] = np.where(up == 6, 7, up)       # (6 is asphalt)
@@ -187,17 +218,19 @@ def lay(w, assets):
     for flight, rise in flights:
         put(flight, lambda x, z: tread(np.floor(w.th_v(x, z) / rise), rise) - w.th_v(x, z))
     # a pond of the map that is paved over (the floor fountain) holds no water, and its footpaths are no carriageway
-    c = np.floor((np.array(w.paved.bounds) + (w.hx, w.hy, w.hx, w.hy)) / w.cell).astype(int)
-    ix, iz = np.meshgrid(np.arange(max(c[0], 0), min(c[2] + 1, w.ncx)), np.arange(max(c[1], 0), min(c[3] + 1, w.ncy)))
-    x, z = (ix + .5) * w.cell - w.hx, (iz + .5) * w.cell - w.hy
-    surf = np.frombuffer(w.surf, "B").copy()
-    kind, inside = surf[iz * w.ncx + ix], sh.contains_xy(w.paved, x, z)
-    pond = (iz * w.ncx + ix)[inside & (kind == 1) & (w.quay_cut_v(x.ravel(), z.ravel()).reshape(x.shape) == 0)]
-    surf[(iz * w.ncx + ix)[inside & (kind == 3)]] = 0
-    w.surf = surf.tobytes()
-    _drain(w, pond)
-    w._road_surface_cache, w._rs_last = {}, (None, None)
-    w._ground_y_cache, w._ground_y_prev = {}, {}
+    surf = np.frombuffer(w.surf, "B")
+    roads, ponds = [], []
+    for area in sh.get_parts(w.paved):
+        c = np.floor((np.array(area.bounds) + (w.hx, w.hy, w.hx, w.hy)) / w.cell).astype(int)
+        ix, iz = np.meshgrid(np.arange(max(c[0], 0), min(c[2] + 1, w.ncx)), np.arange(max(c[1], 0), min(c[3] + 1, w.ncy)))
+        x, z = (ix + .5) * w.cell - w.hx, (iz + .5) * w.cell - w.hy
+        cells = iz * w.ncx + ix
+        inside = sh.contains_xy(area, x, z)
+        roads.extend(cells[inside & (surf[cells] == 3)])
+        wet = inside & (surf[cells] == 1)
+        if wet.any():
+            ponds.extend(cells[wet][w.quay_cut_v(x[wet], z[wet]) == 0])
+    return tiles, np.asarray(roads, int), np.asarray(ponds, int)
 
 
 def clear(w, key, arrays, tufts=None):

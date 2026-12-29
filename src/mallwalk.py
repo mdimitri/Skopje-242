@@ -40,6 +40,11 @@ SITES = {
     "osm_175912098_CairInstitute": "osm_square_cair_institute_inside",
     "osm_301761698_Nikob": "osm_square_nikob_inside",
     "osm_674127523_Promo": "osm_square_promo_inside",
+    "osm_140100510_Nais": "osm_square_nais_inside",
+    "osm_34321766_UkimRectorate": "osm_square_ukim_rectorate_inside",
+    "osm_34321708_UkimLaw": "osm_square_ukim_law_inside",
+    "osm_34321726_UkimEconomics": "osm_square_ukim_economics_inside",
+    "osm_34321749_UkimPhilosophy": "osm_square_ukim_philosophy_inside",
 }
 
 

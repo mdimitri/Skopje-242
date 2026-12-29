@@ -163,6 +163,16 @@ class Compound:
         return self.near(x, y, 0.0) and _inside(x, y, self.ring)
 
 
+def _goce_yard(world, compound):
+    # The city cache classifies the student residence as a fenced school.
+    # Only the installed block Б replaces that gate and its guard route.
+    if compound.kind != "public" or compound.service != "school" or not compound.inside(-3112., -184.):
+        return False
+    sources = getattr(getattr(world, "_ultra", None), "sources", {})
+    return any(sources[b].stem == "osm_176705487_Goce"
+               for b, *_ in getattr(world, "ultra_roofs", {}).values() if b in sources)
+
+
 BAKED = "compounds.json"            # the layout, written next to the built world so every player has the same one
 LAYOUT_V = 4                        # bump when placement changes: an older saved layout is placed again
 _FIELDS = ("fence", "gates", "booths", "bunkers", "spots", "posts", "route", "signs", "flat", "out_pt", "building", "service")
@@ -235,6 +245,7 @@ class Compounds:
                     and not any(self._in_underpass(g[0], g[1], 2.5) for g in c.gates)
                 )
             ]
+        self.list = [c for c in self.list if not _goce_yard(self.w, c)]
         self.drop_cutters()
         w = self.w
         for c in self.list:                                    # fences and bunker walls are walls for cars, people and bullets

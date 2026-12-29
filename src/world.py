@@ -399,7 +399,10 @@ class World:
                 print(f"[ultra] building models not applied: {e}")
         import firestairs
         self.ultra_decks = ultrabld.bridge_decks()
-        paving.lay(self, squares)
+        ultra_key = getattr(self, "ultra_key", None)
+        ground_key = (ultra_key, squares, startcache.code_key(
+            paving.embank, paving.dig, paving.WALK, World._load_quays, World.flood, World.quay_cut_v, World.th_v))
+        paving.lay(self, squares, ground_key)
         roofs = getattr(self, "ultra_roofs", {})
         firestairs.fit(self, roofs)
         self.dgrid, self.pg2 = startcache.cached(self, "surfaces" + ("_lean" if lean else ""),
@@ -409,7 +412,18 @@ class World:
             # Replace both the original and the fitted hall roofs. Neither can span a stairwell.
             import istrail
             istrail.walkways(self)
-        assetshape.install(self)
+        if ultra_key and getattr(self, "ultra_shapes", None):
+            def obstacles():
+                assetshape.install(self)
+                return self.posts, self.ledges, self.prop_parts
+
+            self.posts, self.ledges, self.prop_parts = startcache.cached(
+                self, "obstacles", (assetshape.install, assetshape._climb, assetshape.BAND, World.apply_deck_heights,
+                                    World.deck_h, World._platforms, World._add_deck, World._ground_y_uncached, World._road_surface_height,
+                                    paving.lay, paving._paving_cells, paving.LIFT, paving.tread),
+                obstacles, (ground_key, self.ultra_decks, startcache.source_key("istrail")))
+        else:
+            assetshape.install(self)
         if not lean:
             self._build_collision(lambda f, note="": P(0.7 + 0.1 * f, note))
         self.load_times["collision"] = time.perf_counter() - _t

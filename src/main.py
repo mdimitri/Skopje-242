@@ -976,6 +976,10 @@ def main():
     renderer.log = log
     loader.tick(.45, "car & pedestrian models")
     warm_startup_models(renderer, cfg, loader, load_while_drawing)
+    # Release the burst workers before loading the city. Their imports can
+    # otherwise consume the commit space needed by the courtyard workers.
+    if modelpool._WORKERS > 4:
+        modelpool.stop()
     gl3d.umbrella_models(loader.draw)
     lap("textures and startup models")
 
@@ -1023,7 +1027,7 @@ def main():
                 tree_jobs.append(job)
                 loader.background[label] = job, time.time()
         if "courtyard" in tex:
-            import courtyards
+            import yardground
             import pathwear
             from shapely.errors import GEOSException
             points = queue.SimpleQueue()
@@ -1073,7 +1077,7 @@ def main():
                             paving = "Тротоари од кеш" if world._paving[1] else "Тротоари", 0, 0
 
                     task = thread.submit(wear)
-                    courtyards.prepare(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_stage, log)
+                    yardground.prepare_city(world, yard_count, pool, lambda k: points.put(("yards", k)), yard_stage, log)
                     task.result()
 
             def draw_pages():

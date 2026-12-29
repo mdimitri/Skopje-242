@@ -55,6 +55,18 @@ class MallWalk(unittest.TestCase):
         self.assertEqual(tiled.light, original.light)
         self.assertEqual(tiled.grid, [3., 4., -3.5, 0])
 
+    def test_only_installed_goce_replaces_false_school_yard(self):
+        import compounds
+        yard = compounds.Compound("public", "residence",
+                                  [(-3128,-216), (-3096,-216), (-3096,-152), (-3128,-152)], "school")
+        self.assertFalse(compounds._goce_yard(self.world, yard))
+        self.world._ultra.sources["tower"] = Path("osm_176705487_Goce.glb")
+        self.assertFalse(compounds._goce_yard(self.world, yard))
+        self.world.ultra_roofs[33] = "tower", (), 0., 20., 0., 0.
+        self.assertTrue(compounds._goce_yard(self.world, yard))
+        yard.service = "health"
+        self.assertFalse(compounds._goce_yard(self.world, yard))
+
     def test_requires_matching_open_shell_and_collision(self):
         self.world.gates.pop(0)
         self.world.ultra_shapes.pop(1)

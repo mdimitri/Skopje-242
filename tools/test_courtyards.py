@@ -101,6 +101,32 @@ def test_local_cache():
             assert run(world(18)) == 1 and plans.call_count == 2 and not raster.called
 
 
+def test_city_index():
+    from unittest.mock import patch
+    import yardground as y
+    with tempfile.TemporaryDirectory() as folder, patch.dict(c.os.environ, SK242_STARTCACHE='1'):
+        path = Path(folder)/'world'
+        path.mkdir()
+        def run(version):
+            w = SimpleNamespace(path=path, ultra_key=version, chunk=120, chunks={(0, 0): dict(b=[0])},
+                buildings=[dict(bb=(1, 1, 15, 15), h=12)], parked=[], lamps=[], trees=np.empty((0, 4)),
+                tree_keep=np.zeros(0, bool), road_surface_tiles={(0, 0): zlib.compress(bytes(360000))})
+            y.prepare_city(w, lambda *_: None, None, None, None, print)
+            return w
+        layout = ([sh.box(3, 3, 6, 6).wkb], [], [], [])
+        with patch.object(y, 'layout', return_value=layout), patch.object(c, 'build', return_value=None), \
+                patch.object(c, '_inputs_by_chunk', wraps=c._inputs_by_chunk) as scan:
+            first = run(1)
+            second = run(1)
+            assert scan.call_count == 1
+            assert first._yard_keys == second._yard_keys and first.road_surface_tiles == second.road_surface_tiles
+            run(2)
+            assert scan.call_count == 2
+            page = c._path(first, (0, 0))
+            page.write_bytes(b'bad')
+            assert c._read(run(2), (0, 0), check=True) and scan.call_count == 3
+
+
 def test_gardens():
     """Two rows of blocks share a garden with a walk on both sides, and the pool workers receive it."""
     import inspect
@@ -357,6 +383,7 @@ if __name__ == '__main__':
     test_tunnel_and_bridge_clearance()
     test_startup_cache()
     test_local_cache()
+    test_city_index()
     test_split_slab()
     test_gardens()
     test_canopy_entries()

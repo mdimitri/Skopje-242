@@ -635,7 +635,9 @@ def _replace_posts(world, meta):
         world.posts = [p for p in world.posts if not gone(p)]
         world.lamps = [p for p in world.lamps if not gone(p)]
     if meta.get("solids"):
-        world.posts = list(world.posts) + [(*p, "solid") for p in meta["solids"]]
+        if not isinstance(world.posts, list):
+            world.posts = list(world.posts)
+        world.posts.extend((*p, "solid") for p in meta["solids"])
 
 
 def bridge_decks(folder=DIR):
@@ -876,6 +878,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
                     if progress:
                         progress(.5, f"Вчитување згради „Ултра“ {len(records)}/{total_assets}")
                     n_done = _apply_records(world, records, sources, shapes, on_points=on_points)
+                    world.ultra_key = cache_key
                     if progress:
                         progress(1., f"Обработени згради „Ултра“ {total_assets}/{total_assets}")
                     print(f"[ultra] {n_done} of {total_assets} asset buildings replaced (cached)")
@@ -939,6 +942,7 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
     if progress:
         progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
     if cache_key is not None and n_done:
+        world.ultra_key = cache_key
         threading.Thread(target=startcache.save_arrays, args=("ultra_match", cache_key, (records, sources, shapes, len(by_id))), daemon=True).start()
     print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done

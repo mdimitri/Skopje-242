@@ -305,6 +305,56 @@ def load(w):
     return read(folder(w) / "layouts.pkl", ({}, None))[1]
 
 
+def prepare_city(w, progress, pool, point, stage, log):
+    """Reuse the last validated courtyard set. Any change goes through per-page repair."""
+    import courtyards as c
+    import startcache
+
+    def prepare():
+        return c.prepare(w, progress, pool, point, stage, log)
+
+    if not getattr(w, "ultra_key", None) or os.environ.get("SK242_STARTCACHE") == "0":
+        return prepare()
+    path = Path(w.path) / "start_yard_index.pkl"
+    traffic = Path(w.path) / "start_yardtiles.pkl"
+    root = folder(w)
+
+    def stamp():
+        stat = traffic.stat()
+        return startcache.folder_key(root), stat.st_mtime_ns, stat.st_size
+
+    poi = c.poi_path()
+    modules = ("courtyards", "world", "kerbparking", "paving", "istrail", "firestairs")
+    try:
+        key = (w.ultra_key, tuple(map(startcache.source_key, modules)),
+               c._digest(w.parked, w.lamps, w.tree_keep), c._digest(poi.read_bytes()) if poi.is_file() else None)
+        previous = read(path, None)
+        valid = isinstance(previous, tuple) and len(previous) == 4 and previous[0] == key and previous[1] == stamp()
+    except OSError:
+        return prepare()
+    if valid:
+        ground = load(w)
+        tiles = read(traffic, None)
+        if ground is not None and tiles is not None:
+            w._yard_keys, w._yard_signature = previous[2:]
+            w._yard_pages = set(w._yard_keys)
+            w._yard_imports = read(root / "imported.pkl", {})
+            if ground:
+                apply(w, ground, tiles)
+            progress(0, 0)
+            log(f"[load] yards cached={len(w._yard_keys)} rebuilt=0")
+            return 0
+    done = prepare()
+    if hasattr(w, "_yard_signature") and traffic.is_file():
+        try:
+            before = stamp()
+            if all(c._read(w, k, check=True) for k in w._yard_pages) and before == stamp():
+                save(path, (key, before, w._yard_keys, w._yard_signature))
+        except OSError as exc:
+            log(f"[yards] index not saved: {exc}")
+    return done
+
+
 def save(path, data):
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     try:
