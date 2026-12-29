@@ -42,8 +42,28 @@ def deck_feet(edges, decks, T, lift=0.02):
     from shapely.ops import substring
     gn = {n for e in edges if e["drive"] and not e["bridge"] for n in (e["a"], e["b"])}
     feet = []
+    # A fork can reach street level a whole graph edge before the bridge
+    # tag ends. Pave those single-lane arms as one ordinary junction.
+    # Keep the original edges for traffic and the adjoining deck's veto.
+    landed = set()
+    for i, e in enumerate(edges):
+        if not (e["drive"] and e["bridge"] and e.get("ow") and e["w"] < 4 and len(e["pts"]) >= 2):
+            continue
+        deck = decks.get(e["road"]) if decks else None
+        if deck is None:
+            continue
+        line = LineString(e["pts"])
+        xy = np.array([line.interpolate(s).coords[0] for s in np.linspace(0, line.length, math.ceil(line.length)+1)])
+        dh = np.array([deck.at(x, y)[0] for x, y in xy]) - T.h(*xy.T)
+        if np.max(np.abs(dh)) < .05:
+            landed.add(i)
+            gn.update((e["a"], e["b"]))
     for i, e in enumerate(edges):
         if not (e["drive"] and e["bridge"]) or len(e["pts"]) < 2 or decks is None or decks.get(e["road"]) is None:
+            continue
+        if i in landed:
+            e.pop("span", None)
+            feet.append(dict(e, bridge=False, flat=True))
             continue
         dk = decks[e["road"]]
         ln = LineString(e["pts"])

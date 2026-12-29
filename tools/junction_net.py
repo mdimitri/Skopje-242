@@ -811,9 +811,9 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                        (p_out[0] - f_e[0] * hw_e, y_e - 0.015, p_out[1] - f_e[1] * hw_e),
                        (p_out[0] + f_e[0] * hw_e, y_e - 0.015, p_out[1] + f_e[1] * hw_e),
                        (p_e[0] + f_e[0] * hw_e, y_e, p_e[1] + f_e[1] * hw_e), ASPH)
-        ext = {}
+        ext, edge_lines = {}, {}
 
-        def clear(*offs):
+        def clear(*offs, guard=False):
             """Per segment: no part of a barrier at these offsets stands on another deck's carriageway at about this level
             (a ramp that merges or splits); where it would, only a flush strip of asphalt closes the surface."""
             bad = np.zeros(n + 1, bool)
@@ -822,13 +822,19 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 od = decks.get(o_["e"]["road"])
                 if o_ is d or od is None or o_["ln"].distance(ln) > 40.0:
                     continue
+                ramp = any(r["ow"] and r["w"] < 4 for r in (e, o_["e"]))
+                if guard and not ramp:
+                    continue
+                # Keep the kerb out of the merging lane, and the wall
+                # and its solid posts out of the adjoining walkway too.
+                margin = o_["e"].get("deck_walk_width", 2.4) if guard else (.05 if ramp else -.4)
                 for A in Q:
                     for i, (x, y) in enumerate(A):
                         pt = Point(x, y)
                         so = o_["ln"].project(pt)
                         if not 0.05 < so < o_["ln"].length - 0.05:         # beyond its end: its continuation, not beside
                             continue
-                        if o_["ln"].distance(pt) < half_width(o_["e"], so) - 0.4 and abs(od.at(x + cx, y + cy)[0] - H[i]) < 1.2:
+                        if o_["ln"].distance(pt) < half_width(o_["e"], so) + margin and abs(od.at(x + cx, y + cy)[0] - H[i]) < 1.2:
                             bad[i] = True
             return ~(bad[:-1] | bad[1:])
 
@@ -864,17 +870,23 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
                 ext[sg] = ie
                 continue
             o = hw + e.get("deck_walk_width", 2.4)
-            free = clear(sg * (hw + 0.1), sg * (hw + 1.2), sg * (o + 0.16))
+            inset = 0. if e["ow"] and e["w"] < 4 else .1
+            free = clear(sg * (hw + inset), sg * (hw + 1.2), sg * (o + 0.16))
             entry = e.get("side_entry")
             if entry and entry[0] == sg:
                 free &= (S[:-1] > 9 if entry[1] == 0 else ln.length - S[1:] > 9)
+            edge_lines[sg] = free
             strip(sg * hw, sg * o, yA - 0.01, ASPH, ~free)
             vwall(sg * hw, yA, yA + 0.145, (154, 148, 136), free)
             strip(sg * hw, sg * (o - 0.25), yA + 0.145, (181, 175, 161), free)
-            mid = at(sg * (hw + o - .25) / 2)
+            rail_free = free & clear(sg * (o - .045), guard=True)
+            strip(sg * (o - .25), sg * o, yA + .145, (181, 175, 161), free & ~rail_free)
             for i in np.flatnonzero(free):
-                a, b = mid[i] + (cx, cy), mid[i+1] + (cx, cy)
-                walks.append(tuple(map(float, (*a, *b, yA[i]+.145, yA[i+1]+.145, -(o[i]-hw[i]-.25)/2))))
+                width = o[i] - hw[i] - (.25 if rail_free[i] else 0.)
+                mid = P[i:i+2] + F[i:i+2] * (sg * (hw[i:i+2] + width/2))[:, None]
+                a, b = mid + (cx, cy)
+                walks.append(tuple(map(float, (*a, *b, yA[i]+.145, yA[i+1]+.145, -width/2))))
+            free = rail_free
             cap = yA + par_
             if e.get("open_rail"):
                 # Most Bliznak. Set the steel on the outside of the walk
@@ -941,7 +953,7 @@ def port_decks(B, own, cx, cy, decks, T, step=0.75):
         yP = yA + 0.02
         dash = ((S[:-1] + S[1:]) / 2) % 9.0 < 3.0
         for sg in (-1, 1):
-            strip(sg * (hw - 0.42), sg * (hw - 0.28), yP, WHITE)
+            strip(sg * (hw - 0.42), sg * (hw - 0.28), yP, WHITE, edge_lines.get(sg))
         if not e["ow"]:
             divider = np.array([lane_offset(e, 1, s_, lane_bounds(e, 1)[0]) for s_ in S])
             if max(lanes_per_direction(e, 1), lanes_per_direction(e, -1)) >= 2:

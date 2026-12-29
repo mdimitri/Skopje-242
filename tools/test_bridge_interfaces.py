@@ -25,6 +25,31 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_grounded_branch_paves_through_the_tag_split(self):
+        ramp = dict(edge(0, 1, [(0, 0), (20, 0)]), w=3.25, ow=True, lanes=1)
+        tail = dict(ramp, a=1, b=2, pts=[(20, 0), (40, 0)])
+        street = dict(tail, a=2, b=3, pts=[(40, 0), (60, 0)], bridge=False)
+        deck = SimpleNamespace(at=lambda x, y: (max(.02, (20-x)*.06), x, abs(y)))
+        terrain = SimpleNamespace(h=lambda x, y: np.zeros_like(x))
+        feet = deck_feet([ramp, tail, street], {0: deck}, terrain)
+        self.assertIn("span", ramp)
+        self.assertNotIn("span", tail)
+        self.assertTrue(tail["bridge"])
+        self.assertEqual(len(feet), 2)
+        self.assertEqual(feet[0]["b"], feet[1]["a"])
+        self.assertEqual(feet[1]["b"], street["a"])
+
+    def test_guard_does_not_cross_a_ramp_walk_or_open_over_a_lower_ramp(self):
+        main = edge(0, 1, [(0, 0), (40, 0)])
+        ramp = dict(edge(2, 3, [(5, 9), (35, 9)]), w=3.25, ow=True, lanes=1, road=1)
+        both = [dict(e=e, ln=LineString(e["pts"]), hw=e["w"]/2, per=1) for e in (main, ramp)]
+        for height in (10., 4.):
+            decks = {0: SimpleNamespace(at=lambda x, y: (10., x, abs(y))),
+                     1: SimpleNamespace(at=lambda x, y: (height, x, abs(y-9)))}
+            mesh = jn.port_decks(both, both[:1], 0, 0, decks, None)
+            self.assertTrue(any(10 < x < 30 and y > 0 for x, y, *_ in mesh.bridge_walks))
+            self.assertEqual(any(10 < x < 30 and y > 0 for x, y, *_ in mesh.median_posts), height == 4.)
+
     def test_ultra_quay_removes_ground_path_but_keeps_bridge_above_it(self):
         import paving
         import pathwear
