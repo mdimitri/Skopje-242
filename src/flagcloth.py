@@ -92,27 +92,32 @@ VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
 uniform mat4 mvp; uniform mat4 matModel; uniform float time; uniform vec3 wind; uniform vec4 flag;   // x, y, z of the hoist's top, height
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp; out vec3 clothN;
-// The cloth keeps its length: from the hoist outwards each step follows the direction the ripples and its weight give it there.
-vec3 cloth(float s, float v, float gust, float ph){
+// Wind strength 0..1, and its sum since the start. The waves run on the sum: strength times the clock would make them race after hours of play.
+float gustAt(float t, float a, float b){ return 0.62 + 0.24 * sin(t * 0.29 + a) + 0.12 * sin(t * 0.71 + b); }
+float gustSum(float t, float a, float b){ return 0.62 * t - 0.24 / 0.29 * cos(t * 0.29 + a) - 0.12 / 0.71 * cos(t * 0.71 + b); }
+// The cloth keeps its length: from the hoist outwards each step follows the direction the waves and its weight give it there.
+// run = how far the waves have travelled, in hoists
+vec3 cloth(float s, float v, float gust, float run, float ph){
   vec3 p = vec3(0.0, -v, 0.0);
   float ds = s / 10.0;
   for (int i = 0; i < 10; i++) {
     float q = (float(i) + 0.5) * ds;
-    float grow = smoothstep(0.0, 0.55, q) * (0.55 + 0.25 * q);
-    float yaw = grow * (0.80 * sin(4.3 * q - time * 5.2 * (0.7 + 0.3 * gust) + ph + 0.9 * v)
-                      + 0.30 * sin(8.1 * q - time * 8.3 + ph * 1.7 - 1.9 * v)) * (0.65 + 0.5 * gust)
-              + 0.16 * sin(time * 0.7 + ph);
-    float sag = mix(0.95, 0.10, gust) * (0.55 + 0.45 * smoothstep(0.0, 1.0, q)) + 0.10 * sin(2.1 * q - time * 2.6 + ph);
+    float grow = smoothstep(0.0, 0.9, q) * (0.60 + 0.20 * q);                         // held at the hoist, free at the fly
+    float yaw = grow * (0.78 * sin(3.9 * (q - run) + ph + 1.1 * v)
+                      + 0.24 * sin(6.7 * (q - 0.86 * run) + ph * 1.7 - 1.3 * v)) * (0.55 + 0.55 * gust)
+              + 0.14 * sin(0.45 * run + ph);
+    float sag = mix(0.95, 0.10, gust) * (0.55 + 0.45 * smoothstep(0.0, 1.0, q)) + 0.08 * sin(1.7 * (q - 0.8 * run) + ph);
     p += ds * vec3(cos(yaw) * cos(sag), -sin(sag), sin(yaw) * cos(sag));
   }
   return p;
 }
 void main(){
   float s = vertexPosition.x, v = vertexPosition.y;
-  float ph = flag.x * 0.37 + flag.z * 0.23;
-  float gust = clamp(0.62 + 0.26 * sin(time * 0.37 + flag.x * 0.022 + flag.z * 0.018) + 0.14 * sin(time * 1.13 + ph), 0.0, 1.0);
-  vec3 p = cloth(s, v, gust, ph);
-  vec3 du = cloth(s + 0.04, v, gust, ph) - p, dv = cloth(s, v + 0.04, gust, ph) - p;
+  float ph = flag.x * 0.37 + flag.z * 0.23, far = flag.x * 0.022 + flag.z * 0.018;
+  float gust = clamp(gustAt(time, far, ph), 0.0, 1.0);
+  float run = (0.45 * time + 1.00 * gustSum(time, far, ph)) / sqrt(max(flag.w, 0.8));       // a large flag is heavier and swings slower
+  vec3 p = cloth(s, v, gust, run, ph);
+  vec3 du = cloth(s + 0.04, v, gust, run, ph) - p, dv = cloth(s, v + 0.04, gust, run, ph) - p;
   vec3 n = normalize(cross(dv, du));
   vec2 w = normalize(wind.xy);
   mat3 turn = mat3(w.x, 0.0, w.y, 0.0, 1.0, 0.0, -w.y, 0.0, w.x);
