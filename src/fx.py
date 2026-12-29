@@ -156,6 +156,7 @@ class Particles:
                   .44, 1, .34 if diesel else .23, life, (c, c, c+2), .09, 3.2, .65, base)
 
     def wheel_spray(self, car, dt, wet, dark, player):
+        import runoff
         import vehicles
         import weather
         speed = car.speed if player else abs(car.v)
@@ -168,17 +169,27 @@ class Particles:
         base = car.az if player else car.gz
         for side in (-1, 1):
             sx, sz = -hz * side, hx * side
+            # The front tyres part the water: a splash every half metre, thrown by the depth under the tyre and the speed.
+            if self.rng.random() < speed * dt / .5:
+                x = car.x - hx * axle + sx * vehicles.HALF_W[car.kind] * .9
+                z = car.y - hz * axle + sz * vehicles.HALF_W[car.kind] * .9
+                shape = weather.puddle_at(x, z, wet)
+                depth = shape * (1. + 5. * runoff.pools.level(x, z, wet)) + 4. * runoff.pools.running(x, z)
+                if depth > .6:
+                    runoff.splashes.add(x, _gy(x, z) if base is None else base, z, vx, vz, sx, sz, depth)
+                    runoff.pools.push(x, z, sx, sz, max(.5, speed * dt))
             x = car.x + hx * axle + sx * vehicles.HALF_W[car.kind] * .85
             z = car.y + hz * axle + sz * vehicles.HALF_W[car.kind] * .85
             for _ in range(int(rate * dt + self.rng.random())):
                 depth = weather.puddle_at(x, z, wet)
                 if depth > .12:
-                    self.splash(x, z, vx, vz, sx, sz, speed, dark, wet * depth, base=base)
+                    if self.rng.random() < .5:
+                        self.splash(x, z, vx, vz, sx, sz, speed, dark, wet * depth, base=base)
                 elif speed > 14 and self.rng.random() < .24 * wet:
                     self.splash(x, z, vx, vz, sx, sz, speed, dark, wet, False, base)
 
     def splash(self, x, z, car_vx=0.0, car_vz=0.0, side_x=0.0, side_z=0.0, speed=10.0, dark=0.0, wet=1.0, in_puddle=True, base=None):
-        """A low veil of atomised water plus heavier drops thrown out of standing water."""
+        """A low veil of atomised water.  The heavy drops are runoff.Splashes."""
         if wet <= 0 or speed < 3.5:
             return
         s = min(1.5, speed / 21) * wet
@@ -187,14 +198,6 @@ class Particles:
         kick = 3.6 * s if in_puddle else .3
         self.emit("p", x, z, .15, car_vx*.46 + side_x*kick, car_vz*.46 + side_z*kick,
                   .5 + kick*.54, 1, .28 + .16*kick, .25 + kick*.075, col, .22, 2.8, -4.5, base)
-        if in_puddle:
-            r = self.rng
-            # Keep the sheet of spray, thin individual drops first when a blast fills the pool.
-            room = max(0., 1. - len(self.p) / (.78 * self.max))
-            for _ in range(int((2 + 3*s) * room + r.random())):
-                out, carry = kick*r.uniform(.65, 1.65), r.uniform(.28, .76)
-                self.emit("j", x, z, .11, car_vx*carry + side_x*out, car_vz*carry + side_z*out,
-                          .8 + s*r.uniform(.7, 3.5), 1, r.uniform(.017, .039), 1., col, .14, 0., -9.81, base)
 
     def rain_hit(self, x, z, dark):
         c = int(213 - 110 * dark)

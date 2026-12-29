@@ -33,6 +33,7 @@ import farview
 import litterbins
 import flagcloth
 import fountains
+import runoff
 import foothills
 import modelpool
 import weaponart
@@ -881,7 +882,8 @@ class Renderer:
         if self._flags:
             self._flags.draw(t, (cam.position.x, cam.position.y, cam.position.z), lambda x, z, y, pad: self._in(x, z, rect, pad, y))
 
-    _flags = _fountains = None
+    _flags = _fountains = _flecks = None
+    _splash_t = 0.
 
     def draw_fountains(self, cam, rect, dark, t):
         if self._fountains is None:
@@ -889,6 +891,16 @@ class Renderer:
             self._fountains = fountains.Fountains(self.w)
         if self._fountains:
             self._fountains.draw(cam, t, dark, lambda x, z, pad, y: self._in(x, z, rect, pad, y))
+
+    def draw_runoff(self, cam, rect, dark, t):
+        if self._flecks is None:
+            self._flecks = False
+            self._flecks = runoff.Flecks(), runoff.Falls()
+        if self._flecks:
+            runoff.splashes.draw(cam, max(0., min(.1, t - self._splash_t)), dark)
+            self._splash_t = t
+            self._flecks[0].draw(self.w, cam, t, dark)
+            self._flecks[1].draw(self.w, cam, t, dark, lambda x, z, pad, y: self._in(x, z, rect, pad, y))
 
     def _draw_glows(self, cam, glows, player_color=None):
         if not glows:

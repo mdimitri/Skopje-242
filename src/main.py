@@ -251,6 +251,7 @@ import lobby as lobby_mod   # noqa: E402
 import savegame   # noqa: E402
 from missions.logic import Missions   # noqa: E402
 from missions import view as mission_view   # noqa: E402
+import runoff   # noqa: E402
 import trains   # noqa: E402
 import hero_lines   # noqa: E402
 import characters   # noqa: E402
@@ -3667,6 +3668,7 @@ def main():
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour, wx.cloud,
                   cfg.get("haze_k", 1.0), cfg.get("haze_g", 1.0), cfg.get("ambient_k", 1.0), sim.clock.day,
                   particles.fire_lights(sim.bodies, cam.position, t_game))
+        guard.run("rainwater", runoff.pools.update, world, cam.position.x, cam.position.z, dt, wx.rain, wx.wetness)
         if not (indoor_ or roof_) and wx.wetness > 0.05:
             guard.run("spray", spray, dt)
         worst_bake = max(worst_bake, streamer.bake_ms)
@@ -3726,6 +3728,7 @@ def main():
             if not indoor_:
                 guard.run("wishes", coins.draw, cam, t_game, sim.clock.dark)
                 guard.run("fountains", renderer.draw_fountains, cam, rect, sim.clock.dark, t_game)
+                guard.run("runoff", renderer.draw_runoff, cam, rect, sim.clock.dark, t_game)
             if particles.p or particles.jets:
                 guard.run("particles", particles.draw, cam, sim.clock.dark)
             if gtc.walk_in:

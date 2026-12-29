@@ -5731,7 +5731,45 @@ float paintLoss(float crack, vec3 age, float tyre){
   return clamp(max(1.0 - smoothstep(worn - soft, worn + soft, chips), max(split * (0.4 + 0.5 * age.y), crack * 0.8)), 0.0, 1.0);
 }
 """
-SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELIEF + ROAD_WEAR + """void main(){
+RUNOFF = """
+// Rainwater on the move (runoff.py).  runoffMap: x = metres to the edge, yz = velocity.  poolMap: x = how full the pools are,
+// y = how much water runs, zw = the same a step earlier.  poolState: 0 none of it known, else 1 + how far between the two steps.
+uniform sampler2D runoffMap, poolMap;
+uniform float poolState;
+vec3 noiseD(vec2 p){                                                       // value noise with its gradient in yz
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = _pnHash(i), b = _pnHash(i + vec2(1.0, 0.0)), c = _pnHash(i + vec2(0.0, 1.0)), d = _pnHash(i + vec2(1.0, 1.0));
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
+}
+// -> how much of the ground the running water hides (x), crests of its ripples (y), tilt of its surface (zw).  stone: height of the cobble here, relief: how clearly they stand up
+vec4 runningWater(vec4 run, float much, float px, float stone, float relief){
+  float speed = length(run.yz), wide = mix(0.20, 1.25, much) * (0.75 + 0.5 * _pnVal(wpos * 0.45));
+  float deep = 1.0 - run.x / wide, clear = 1.0 - smoothstep(0.035, 0.14, px);
+  if (much < 0.015 || (deep < -0.5 && clear <= 0.0)) return vec4(0.0);
+  float h = 0.5; vec2 tilt = vec2(0.0);
+  if (clear > 0.0) {                                                       // streaks drawn out along the current; two copies take turns so they never stretch
+    vec2 dir = run.yz / max(speed, 1e-3);
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 2; k++) {
+      float turn = fract(wetInfo.w / 1.1 + 0.5 * float(k)), share = 1.0 - abs(2.0 * turn - 1.0);
+      vec2 at = wpos - run.yz * 1.1 * (turn - 0.5) + float(k) * 17.3;
+      vec3 n = noiseD(at / 0.31) * vec3(0.35, vec2(0.35 / 0.31));
+      for (int i = -2; i <= 2; i++) n += noiseD((at + dir * float(i) * 0.085) / 0.075) * vec3(0.13, vec2(0.13 / 0.075));
+      sum += share * n;
+    }
+    h = clamp(0.5 + (sum.x - 0.5) * 2.0 * clear, 0.0, 1.0);
+    tilt = sum.yz * clear * (0.020 + 0.045 * smoothstep(0.1, 1.5, speed));
+  }
+  float stream = smoothstep(0.0, 0.25, deep + (h - 0.5) * 1.1) * smoothstep(0.015, 0.10, much);
+  float veins = smoothstep(0.52, 0.72, h) * 0.75 * smoothstep(0.02, 0.12, much) * clear;                    // on its way to the side
+  float cover = max(stream, veins);
+  float level = max(clamp(deep, 0.0, 1.0) * (0.45 + 0.75 * much), 0.34 * smoothstep(0.015, 0.12, much)) + (h - 0.5) * 0.25;
+  cover = mix(cover, smoothstep(-0.10, 0.10, level - stone), relief);      // among cobbles it finds its way round the stones
+  return vec4(cover, cover * smoothstep(0.58, 0.88, h) * smoothstep(0.1, 1.2, speed), tilt);
+}
+"""
+SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELIEF + ROAD_WEAR + RUNOFF + """void main(){
   vec4 base = colDiffuse * fragColor;                              // (texture0 holds the shape of the street)
   float paint = step(distance(base.rgb, vec3(236.0, 233.0, 216.0) / 255.0), 0.006);          // road_candidate.PAINT, laid over asphalt
   base.rgb = mix(base.rgb, vec3(57.0, 61.0, 66.0) / 255.0, paint);
@@ -5951,7 +5989,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
     float rough = mix(0.62, 0.9, flat_);                                                     // poles, signs, car bodies of the mesh: semi-gloss; ground-level slabs: matt
     rough = mix(rough, 0.95, max(max(road, sw), grass));                                      // road, pavement and grass: matt
     rough = mix(rough, 0.3, (1.0 - road) * (1.0 - sw) * (1.0 - flat_));                  // upright props (signs, billboards, lamp poles): smooth painted metal, no relief
-    float rainPuddle = 0.0;
+    float rainPuddle = 0.0; vec4 flow = vec4(0.0);
     float sheenMask = 0.0;
     if (wetInfo.x > 0.005) {
       // Grass medians/parks: damp darker green + transparent shallow rainwater layer on top of grass
@@ -5960,8 +5998,18 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
       // Asphalt puddles concentrate more along road edges/gutters; sidewalks & islands stay much sparser.
       float edgeBias = (1.0 - smoothstep(0.15, 1.1, inside)) * 0.20 * (0.45 + 0.55 * _pnVal(wpos * 0.08 + 5.3));
       float asphaltBias = crack * 0.14 + (0.5 - grain.r) * 0.13 + edgeBias;
-      vec2 pfR = puddleField(wpos, wetInfo.x, 0.15, asphaltBias, 0.70) * road;
-      vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), wetInfo.x, 0.36, (0.5 - grain.r) * 0.12, 0.82) * sw;
+      vec4 run = vec4(0.0), water = vec4(0.0);
+      float full = wetInfo.x, known = 0.0;                                                    // how full the pools are: worked out near the view, the same everywhere beyond
+      if (poolState > 0.0 && max(road, laid) > 0.5) {
+        run = texture(runoffMap, wpos / 960.0);
+        vec2 off = abs(wpos - wetView.xz);
+        known = smoothstep(-0.3, 0.1, run.x) * (1.0 - smoothstep(85.0, 110.0, max(off.x, off.y)));
+        vec4 two = texture(poolMap, wpos / 256.0);
+        water.xy = mix(two.zw, two.xy, poolState - 1.0);
+        full = mix(full, water.x * min(1.0, wetInfo.x * 4.0), known);
+      }
+      vec2 pfR = puddleField(wpos, full, 0.15, asphaltBias, 0.70) * road;
+      vec2 pfS = puddleField(wpos + vec2(43.7, 91.3), full, 0.36, (0.5 - grain.r) * 0.12, 0.82) * sw;
       vec2 pfGr = puddleField(wpos + vec2(83.1, -47.5), wetInfo.x, 0.24, (0.5 - grain.r) * 0.16, 0.71) * grass;
       float halo = max(pfR.x, pfS.x);
       rainPuddle = max(max(pfR.y, pfS.y), pfGr.y);
@@ -5969,6 +6017,12 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
       c *= mix(1.0, 0.84, wetInfo.x * sw);
       c *= 1.0 - 0.10 * halo - 0.10 * max(pfR.y, pfS.y) - 0.08 * pfGr.y;
       nb = mix(nb, rainRippleN(nrm, wpos, rainPuddle), rainPuddle);
+      if (known > 0.0) {
+        flow = runningWater(run, water.y * known, px, stone.z, relief);
+        c = mix(c, c * vec3(0.66, 0.68, 0.67) + vec3(0.020, 0.021, 0.019), flow.x);                    // a little silt in it
+        nb = normalize(mix(nb, normalize(nrm - vec3(flow.z, 0.0, flow.w)), flow.x));
+        rainPuddle = max(rainPuddle, flow.x * 0.8);
+      }
       float wetSurf = max(road, sw);
       rough = mix(rough, 0.26, wetInfo.x * wetSurf);
       rough = mix(rough, 0.02, rainPuddle);
@@ -5986,6 +6040,7 @@ SOLID_FS = DETAIL_FS[:DETAIL_FS.index("void main(){")] + PAVER_GAPS + STONE_RELI
       // The film lies flat over the grain: mirrored rays that dip below the horizon would pepper the street with black.
       vec3 film = normalize(mix(nb, nrm, 0.85 * max(road, sw) * (1.0 - rainPuddle)));
       c = wetSheen(c, wp, film, rainPuddle, max(wetInfo.x * sheenMask, rainPuddle * 0.88), wetFade);
+      c = mix(c, wetSkyH * 1.08 + 0.02, flow.y * 0.55 * wetFade);                                            // crests of the running water catch the sky
     }
   }
   c = rainHaze(c, length(wp - wetView));
@@ -6277,6 +6332,9 @@ def road_detail():
                 if sh.id and sh.id != rl.rl_get_shader_id_default():
                     _sun_register(sh)
                     surfacepack.register(sh)
+                    import runoff
+                    for name, unit in (("runoffMap", runoff.UNIT), ("poolMap", runoff.WATER_UNIT)):
+                        rl.set_shader_value(sh, rl.get_shader_location(sh, name), ffi.new("int *", unit), rl.SHADER_UNIFORM_INT)
                     _solid = (sh, d[1], d[3])
             except Exception as e:  # noqa: BLE001
                 print(f"[gfx] road detail off: {e}")

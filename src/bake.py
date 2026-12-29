@@ -19,6 +19,7 @@ import medians
 import pathwear
 import paving
 import roadwear
+import runoff
 import surfacepack
 import treegen
 import yardground
@@ -622,6 +623,7 @@ class Streamer:
         flowers = None
         if mat == 3 and getattr(self.world, "roads3d", False):
             roadwear.measure(self.world, key)
+            runoff.measure(self.world, key)
             beds = []
             col = _median_grass(self.world, pos, col, beds)
             if beds and not lite:
@@ -733,6 +735,7 @@ class Streamer:
                 elif mat == 3 and getattr(self.world, "roads3d", False):
                     if gl3d.apply_road_detail(m):                    # manholes, cracks, patches, oil on the asphalt
                         gl3d.set_texture(m, roadwear.texture(self.world))
+                        runoff.bind(self.world, m)
                 elif mat in (3, 25):
                     gl3d.object_detail(m, "concrete", key[0] * 7 + key[1] * 11, courtyard=mat == 25)
                 elif mat in (0, 1, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
@@ -1079,6 +1082,7 @@ class Streamer:
         t0 = time.perf_counter()
         if len(wanted):
             roadwear.place(self.world, wanted[0])
+            runoff.place(self.world, wanted[0])
         if self.building_stream and self.building_stream.fades:
             from renderer_v2.streaming import SWEEP_SECONDS
             for key, (start, _, _) in list(self.building_stream.fades.items()):

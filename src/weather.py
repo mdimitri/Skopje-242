@@ -493,6 +493,8 @@ def _smoothstep(e0, e1, x):
 
 def puddle_at(x, z, wet):
     """Exact CPU mirror of GLSL SOLID_FS road puddle core (0..1) so cars only splash strongly in puddles."""
+    import runoff
+    wet = runoff.pools.level(x, z, wet)
     if wet <= 0.02:
         return 0.0
     macro = _pn_val(x * 0.0018 + 3.7, z * 0.0018 - 5.1) * 0.65 + _pn_val(x * 0.0062 - 8.3, z * 0.0062 + 4.4) * 0.35

@@ -7,6 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import actors
 import fx
+import runoff
 import vehicles
 
 
@@ -41,9 +42,12 @@ def test_water():
     car = actors.Body(0, 0, 0)
     car.vx = -17.
     with patch("weather.puddle_at", return_value=1.), patch.object(fx, "GROUND", lambda x, z: 8.):
-        p.wheel_spray(car, .1, 1., 0., True)
-        drops = [q for q in p.p if q[13] == "j"]
-        assert drops and all(q[3] < 0 and q[5]*q[2] > 0 and q[1] > 8. for q in drops)
+        runoff.splashes = drops = runoff.Splashes()
+        for _ in range(9):
+            p.wheel_spray(car, .1, 1., 0., True)
+        flying = drops.at[:, 3] < 1
+        assert flying.any() and (drops.at[flying, 1] == 8.).all() and (drops.push[flying, 0] < 0).all()
+        assert (drops.push[flying, 3] * drops.at[flying, 2] > 0).all()                 # to the outside of the car
         p.rain_hit(0, 0, .8)
         assert any(q[13] == "r" and 8. < q[1] < 8.04 for q in p.p)
     for _ in range(60):
@@ -120,7 +124,7 @@ def test_spray_budget():
             p.update(1/60)
             p.wheel_spray(car, 1/60, 1., 0., True)
     assert sum(q[13] == "x" for q in p.p) == 18
-    assert any(q[13] == "j" for q in p.p)
+    assert (runoff.splashes.at[:, 3] < 9.).any()
 
 
 def check_heat():
