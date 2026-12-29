@@ -5367,7 +5367,7 @@ DETAIL_FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; in vec2 wpos; in vec3 wp;
 uniform sampler2D texture0; uniform sampler2D texture1; uniform sampler2D texture2; uniform vec4 colDiffuse; uniform float time;
 out vec4 finalColor;
-""" + BUMP_FN + surfacepack.SHADER + """const vec3 WATER = vec3(0.337, 0.573, 0.776);
+""" + BUMP_FN + renderer_v2.shader("river.glsl") + surfacepack.SHADER + """const vec3 WATER = vec3(0.337, 0.573, 0.776);
 const vec3 GROUND = vec3(0.788, 0.769, 0.714);
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 const float SLAB = .010;
@@ -5549,44 +5549,11 @@ void main(){
     }
   }
   float wh = 0.0;
+  float rim = (1.0 - smoothstep(0.12, 0.45, distance(base.rgb, WATER))) * smoothstep(0.03, 0.10, base.b - base.r);     // where the map's blue runs out into the bank: wet stone
+  c = mix(c, dot(c, vec3(0.40, 0.42, 0.18)) * vec3(0.74, 0.70, 0.60), rim);
   if (wet > 0.0) {
-    float r1 = texture(texture1, wpos / 9.0 + vec2(time * 0.031, time * 0.012)).r;
-    float r2 = texture(texture1, wpos / 6.0 - vec2(time * 0.019, -time * 0.027)).r;
-    float wave = r1 + r2 - 1.0;
-    float r3 = _pnVal(wpos * 0.95 + vec2(time * 0.18, -time * 0.12));
-    float wave2 = wave * 0.65 + (r3 - 0.5) * 0.45;
-    float dkW = hazeInfo.z;
-    vec3 Vw = normalize(wetView - wp);
-    vec3 Nw = normalize(vec3(dFdx(wave2) * 2.6, 1.0, dFdy(wave2) * 2.6));
-    Nw = rainRippleN(Nw, wpos, 1.8);                                                  // raindrop rings on rivers and lakes (stronger than on puddles: open water shows them best)
-    float nvW = max(dot(Nw, Vw), 0.0);
-    float fresnelW = 0.04 + 0.96 * pow(1.0 - nvW, 4.2);
-    vec3 Rw = reflect(-Vw, Nw);
-    float waterSkyK = mix(0.88, 0.48, dkW);
-    vec3 skyRefl = mix(wetSkyH * waterSkyK, wetSkyZ * mix(0.95, 0.55, dkW), pow(clamp(Rw.y, 0.0, 1.0), 0.55));
-    float clW = _pnVal(Rw.xz / (max(Rw.y, 0.05) + 0.22) * 0.65 + wp.xz * 0.008);
-    skyRefl = mix(skyRefl, mix(vec3(0.86, 0.88, 0.90), wetSkyH * 0.85, clamp(dkW * 1.4, 0.0, 1.0)), smoothstep(0.45, 0.78, clW) * 0.42 * (1.0 - 0.75 * dkW));
-    if (dkW > 0.15) {
-      float citySpark = smoothstep(0.58, 0.90, _pnVal(wp.xz * 0.11 + Rw.xz * 1.8));
-      vec3 cityCol = mix(vec3(1.0, 0.62, 0.24), vec3(0.50, 0.76, 1.0), _pnVal(wp.xz * 0.06));
-      skyRefl += cityCol * citySpark * dkW * 0.28;
-    }
-    vec3 deepCol = mix(vec3(0.11, 0.21, 0.24), vec3(0.025, 0.045, 0.08), dkW);
-    vec3 shallowCol = mix(vec3(0.20, 0.28, 0.25), vec3(0.045, 0.075, 0.11), dkW);
-#ifdef SK242_V2
-    skyRefl = reflectedScene(skyRefl,wp+Nw*.06,Rw,.24);
-#endif
-    float bankEdge = 1.0-smoothstep(0.25, 0.96, wet);
-    vec3 waterCol = mix(deepCol, shallowCol, bankEdge);
-    float sunRefl = max(dot(Rw, SUNL), 0.0);                                           // the sun's glow and aureole mirror in the water like in the new sky
-    skyRefl += SUNCOL * (pow(sunRefl, 14.0) * 0.22 + pow(sunRefl, 96.0) * 0.75) * clamp(shd.x / 0.92, 0.0, 1.0);
-    waterCol = mix(waterCol, skyRefl, clamp(fresnelW * 0.88 + 0.22, 0.0, 0.90));
-    vec3 Hw = normalize(SUNL + Vw);
-    float sunGlint = pow(max(dot(Nw, Hw), 0.0), 140.0) * 1.20 + pow(max(dot(Nw, Hw), 0.0), 24.0) * 0.12;
-    waterCol += SUNCOL * sunGlint * clamp(shd.x / 0.92, 0.0, 1.0);
-    if (dkW > 0.15) waterCol += lampGlint(wp, Rw, 0.7) * dkW * (0.3 + 0.7 * fresnelW);
-    c = mix(c * (1.0 - 0.22 * smoothstep(0.02, 0.35, wet)), waterCol, smoothstep(0.15, 0.65, wet)) * (1.0 - 0.7 * shK * wet);
-    wh = wave * 0.5 + 0.5;
+    vec3 waterCol = riverColor(wet, shK, wh);                                          // river.glsl
+    c = mix(c, waterCol, smoothstep(0.15, 0.65, wet));
   }
   {
     float fadeb = 1.0 - smoothstep(40.0, 130.0, gl_FragCoord.z / gl_FragCoord.w);          // relief only up close
@@ -5611,7 +5578,7 @@ void main(){
     vec3 nb = bumpN(wp, n0, hb, strg * 1.25);
     nb = normalize(nb - vec3(paver.x, 0.0, paver.y));
     if (generatedSurfaces == 2){
-      c *= mix(vec3(1.0), material.rgb * 2.0, mix(1.0, 0.32, wet));
+      c *= mix(vec3(1.0), material.rgb * 2.0, 1.0 - wet);
       // Micro-relief normal boost + height-derived cavity AO + sunlit grazing grass sheen
       float aoScale = mix(1.0, 2.8, max(grass, ground));
       nb = surfaceNormal(wp, nb, material.a, materialBump * aoScale);

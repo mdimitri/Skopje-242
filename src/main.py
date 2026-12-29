@@ -252,6 +252,8 @@ import savegame   # noqa: E402
 from missions.logic import Missions   # noqa: E402
 from missions import view as mission_view   # noqa: E402
 import runoff   # noqa: E402
+import river as river_mod   # noqa: E402
+import riverlife   # noqa: E402
 import trains   # noqa: E402
 import hero_lines   # noqa: E402
 import characters   # noqa: E402
@@ -1459,6 +1461,9 @@ def main():
     if gtc.walk_in:
         gtc.open_shops(pois)
     cafes = optional("terraces", lambda: terraces.Terraces(world))
+    vardar = optional("river", lambda: river_mod.River(world))
+    afloat = optional("riverlife", lambda: riverlife.RiverLife(world, vardar))
+    renderer.riverlife = afloat
     coins = optional("wishes", lambda: wishes.Wishes(world))
     malls = optional("malls", lambda: mallwalk.load(world, gtc, pois))
     sim.peds.hall = malls.in_hall if malls.enabled else None
@@ -3396,6 +3401,8 @@ def main():
                 if local_offer and (rl.is_key_pressed(rl.KEY_U) or (fishing_test and frame >= 3)):
                     local_request = local_offer
         guard.run("terraces", cafes.update, sim, dt)
+        afloat.crews = mpg is None
+        guard.run("riverlife", afloat.update, sim, dt)
         guard.run("wishes", coins.update, sim, dt, not (show_map or busy_ or insp.active or sim.missions.modal or sim.missions.meter()),
                   rl.is_key_pressed(rl.KEY_E))
         guard.run("mall", malls.update, sim, dt)
@@ -3713,6 +3720,7 @@ def main():
         guard.run("weather", gl3d.weather_frame, cam.position, wx.wetness, wx.rain, sim.clock.dark, t_game, renderer.sun, _smog_3d, sim.clock.hour, wx.cloud,
                   cfg.get("haze_k", 1.0), cfg.get("haze_g", 1.0), cfg.get("ambient_k", 1.0), sim.clock.day,
                   particles.fire_lights(sim.bodies, cam.position, t_game))
+        guard.run("river", vardar.update, cam, dt, t_game, afloat.probes)
         guard.run("rainwater", runoff.pools.update, world, cam.position.x, cam.position.z, dt, wx.rain, wx.wetness)
         if not (indoor_ or roof_) and wx.wetness > 0.05:
             guard.run("spray", spray, dt)
@@ -3772,6 +3780,8 @@ def main():
                 guard.run("hoses", particles.hoses, sim.services.jobs, getattr(renderer, "_hose_hands", {}), t_game, dt, sim.clock.dark)
             if not indoor_:
                 guard.run("wishes", coins.draw, cam, t_game, sim.clock.dark)
+                guard.run("river flecks", vardar.draw, cam, sim.clock.dark)
+                guard.run("river mist", afloat.haze, sim, cam, sim.clock.dark, sim.clock.day)
                 guard.run("fountains", renderer.draw_fountains, cam, rect, sim.clock.dark, t_game)
                 guard.run("runoff", renderer.draw_runoff, cam, rect, sim.clock.dark, t_game)
             if particles.p or particles.jets:

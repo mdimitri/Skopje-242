@@ -357,6 +357,7 @@ class Renderer:
         self.overview = overview
         self._built = 0
         self.shadows = True
+        self.riverlife = None
         self.sun_k = 1.0              # 0..1: how much real sun there is (people's shadows fade with it)
         self.sun = None               # unit vector towards the sun (set by main each frame): contact shadows fall away from it
         self.car_models = OrderedDict()
@@ -807,6 +808,8 @@ class Renderer:
             yield self._litter_model(style).meshes[0], _rigid_mat(px, self.w.ground_y(px, pz), pz, yaw)
         for f in sim.chaos.bins:
             yield self._litter_model(f[12]).meshes[0], _tumble_mat(f)
+        for m, bx, by, bz, h, pitch, roll, _ in self.riverlife.bodies(x, z, 90.) if self.riverlife is not None else ():
+            yield m.meshes[0], _rigid_mat(bx, by, bz, h, pitch, roll)
         for key,(mesh,M) in retained.items():
             if key[0] == "car" or (key[0] == "ped" and not isinstance(key[1],tuple)):
                 continue
@@ -1659,6 +1662,7 @@ class Renderer:
                     self.part("balls", self._balls, rect, sim)
                     self.part("garbage", self._garbage, rect, sim, t)
                     self.part("litter", self._litter, rect, sim)
+                    self.part("river things", self._afloat, rect)
                     if getattr(sim, "lights", None) is not None:
                         if far_overview:
                             tx_, tz_ = cam.target.x, cam.target.z
@@ -2029,6 +2033,17 @@ class Renderer:
                 m.transform = _tumble_mat(f)
                 rl.draw_model(m, V3(0, 0, 0), 1.0, rl.Color(255, 255, 255, max(1, min(255, int(255 * f[11] / 4.0)))))
                 m.transform = old_t[0]
+
+    def _afloat(self, rect):
+        """What drifts down the river (riverlife.py)."""
+        if self.riverlife is None:
+            return
+        for m, x, y, z, h, pitch, roll, size in self.riverlife.bodies(self._cam.position.x, self._cam.position.z, 210.):
+            if self._in(x, z, rect, size, y):
+                old = _keep(m.transform)
+                m.transform = _rigid_mat(x, y, z, h, pitch, roll)
+                rl.draw_model(m, V3(0, 0, 0), 1.0, WHITE)
+                m.transform = old[0]
 
     def _fall_model(self, sp, v, lvl):
         """[solid, leaves] models of one tree species / variant for the trees that lie or tip over (made once)."""
