@@ -187,7 +187,7 @@ def check():
 uniform vec3 SUNL;
 uniform sampler2D texture3;
 uniform mat4 lightVP;
-uniform vec4 shd;
+uniform vec4 shd, wetInfo;
 out vec4 finalColor;
 """ + shader("shadows.glsl") + """
 void main(){

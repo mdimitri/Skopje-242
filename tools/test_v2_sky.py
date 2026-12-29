@@ -49,6 +49,21 @@ def check():
         rl.unload_image(img)
         return rgb
 
+    # Exercise every profile at the same drift time, so motion alone cannot pass.
+    profiles = sunshadow._CLOUD_PATTERNS
+    frames = []
+    for i, profile in enumerate(profiles):
+        t = 120.*i
+        for cover in (0., .72, 1.):
+            for boundary in (t, t+30.):
+                np.testing.assert_allclose(sunshadow.cloud_pattern(boundary-.001, cover),
+                                           sunshadow.cloud_pattern(boundary+.001, cover), atol=1e-7)
+        np.testing.assert_allclose(sunshadow.cloud_pattern(t, 0.), profile)
+        with patch.object(sunshadow, "cloud_pattern", return_value=profile):
+            frame = draw(12., 0., hour=13.)
+            np.testing.assert_allclose(gl3d._wet_state["cloudShape"], profile)
+            assert all(np.mean(np.abs(frame.astype(float)-other)) > .5 for other in frames)
+            frames.append(frame)
     for cover in (0.,.4):
         a,b = draw(12.,cover),draw(37.,cover)
         np.testing.assert_array_equal(a,draw(12.,cover,True))

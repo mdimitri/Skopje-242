@@ -381,7 +381,7 @@ class Selfie:
         if sh_ is None:
             sh_ = self._sky_sh = rl.load_shader_from_memory(SKY_VS, SKY_FS)
             gl3d._sun_register(sh_)
-            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "cloudSun", "skyTop", "skyBand", "ridgeState")}
+            self._sky_loc = {n: rl.get_shader_location(sh_, n) for n in ("camF", "camR", "camU", "proj", "sunD", "sunC", "moonState", "rotation", "skyEye", "cloudSun", "cloudShape", "skyTop", "skyBand", "ridgeState")}
             self._sky_buf = {n: rl.ffi.new("float[4]") for n in self._sky_loc}
             atlas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sky", "skopje.png")
             self._stars = rl.load_texture(os.path.join(os.path.dirname(atlas), "stars.png"))
@@ -405,6 +405,7 @@ class Selfie:
         top, band, haze = sunshadow.sky_palette(el)
         vals["skyTop"] = (*top, sunshadow.color_elevation(el))
         vals["skyBand"] = (*band, haze)
+        vals["cloudShape"] = sunshadow.cloud_pattern(t, cover)
         vals["cloudSun"] = cloud_sun
         vals["skyEye"] = (cam.position.x, cam.position.y, cam.position.z, float(getattr(self, 'hdr_adapt', False)))
         for n, v in vals.items():

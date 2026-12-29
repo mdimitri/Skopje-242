@@ -185,6 +185,31 @@ def sun_color(hour, cloud=0.0):
     )
 
 
+# Inverse widths across the cloud sheet, fine noise weight, clear-sky density offset.
+# Cover already controls opacity. Keep scale independent of rapid weather changes.
+_CLOUD_PATTERNS = (
+    (1.00, 1.00, .32,  .00),  # fair-weather cumulus
+    ( .58, 3.05, .25, -.07),  # feather streaks
+    (1.90, 2.45, .42, -.02),  # mackerel sky
+    (1.50,  .62, .18,  .04),  # long banks
+    ( .68,  .72, .24,  .06),  # broad storm masses
+    ( .88, 2.55, .46,  .02),  # broken crosswind rows
+    (2.15, 1.40, .19, -.10),  # scattered cotton tufts
+    ( .65, 1.34, .48,  .03),  # ragged stratocumulus
+)
+
+
+def cloud_pattern(t, cover):
+    """Same continuous profile for every camera and shadow receiver."""
+    slot, phase = divmod(t, 120.)
+    i = int(slot) % len(_CLOUD_PATTERNS)
+    a, b = _CLOUD_PATTERNS[i], _CLOUD_PATTERNS[(i+1) % len(_CLOUD_PATTERNS)]
+    u = max(0., (phase-30.)/90.)
+    u = u*u*(3.-2.*u)
+    x, z, fine, bias = (v + (w-v)*u for v, w in zip(a, b))
+    return x, z, fine, bias*(1.-cover)
+
+
 def sky_palette(elevation):
     """Zenith, horizon and low-altitude haze for both halves of the solar day."""
     stops = ((-14., (.018,.027,.077), (.065,.087,.17), .08),

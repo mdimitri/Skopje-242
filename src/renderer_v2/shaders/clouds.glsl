@@ -8,17 +8,20 @@
     // Project the same world layer as the ground shadow. Bound the horizon
     // footprint before the ray becomes parallel to the cloud sheet.
     float travel=max(35.,625.-skyEye.y)/max(d.y,.065);
-    vec2 p=cloudUV(skyEye.xyz+d*travel,proj.z);
+    vec3 hit=skyEye.xyz+d*travel;
+    vec2 p=cloudUV(hit,proj.z);
+    // Keep fine edges round even along long streaks.
+    vec2 detail=hit.xz/710.+vec2(7.28,2.52)*(proj.z/710.);
     float density=.79*cloudBase(p,proj.z)
-                 +.14*vnoise(p*4.31+proj.z*vec2(.013,-.009))
-                 +.07*vnoise(p*9.+proj.z*vec2(-.019,.015));
+                 +.14*vnoise(detail*4.31+proj.z*vec2(.013,-.009))
+                 +.07*vnoise(detail*9.+proj.z*vec2(-.019,.015));
     // Thin, broken wisps stay visible on clear nights without hiding the stars.
     float nightMist=(1.-day)*(1.-cover);
     float opacity=smoothstep(.55-.35*cover-.065*nightMist,.74-.23*cover-.035*nightMist,density)
                   *smoothstep(-.02,.16,d.y);
     // March through the cloud layer toward the light for a soft directional rim.
     vec3 key=mix(moonD,s,max(cloudSun.a,smoothstep(-.20,-.035,el)));
-    vec2 stepSun=key.xz*.078/(.35+max(key.y,0.));
+    vec2 stepSun=key.xz*cloudShape.xy*.078/(.35+max(key.y,0.));
     float optical=0.;
     for(int k=1;k<=4;k++){
         vec2 q=p+stepSun*float(k);
