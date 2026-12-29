@@ -28,7 +28,7 @@ LINE = np.array([(276, 170), (272, 179), (248, 252), (235, 292), (232, 302), (22
 AT = np.r_[0, np.cumsum(np.hypot(*np.diff(LINE, axis=0).T))]
 END = 389.                                                  # Dame Gruev Street: cars from here to the station
 SLAB, RED, INLAY, COVER = (188, 186, 181), (166, 116, 104), (110, 106, 104), (92, 91, 89)
-BRONZE, BRONZE_L, SLAT, STEEL, GLOBE = (112, 86, 52), (150, 118, 70), (92, 54, 38), (168, 172, 174), (255, 214, 150)
+BRONZE, BRONZE_L, SLAT, STEEL, GLOBE = (112, 86, 52), (150, 118, 70), (92, 54, 27), (168, 172, 174), (255, 214, 150)
 CANVAS = ((240, 238, 230), (240, 238, 230), (168, 30, 34), (26, 92, 60), (226, 204, 160), (44, 66, 92))
 
 
@@ -151,7 +151,7 @@ def lamp(m, x, z, yaw):
         qx, qy, qz = p[-1]
         m.turned(qx, qz, [(.36, qy-.34), (.3, qy-.27), (.15, qy-.2), (.13, qy-.06), (.05, qy+.02)], IRON, n=12, mat=1, cap_bot=False)
         m.turned(qx, qz, [(.02, qy-.6), (.14, qy-.54), (.18, qy-.42), (.16, qy-.32)], GLOBE, n=10, mat=2, light=m.light, cap_bot=False, cap_top=False)
-        m.shine(qx, qy-.45, qz)
+    m.shine(qx, qy-.45, qz)                                 # of the low arm alone: two lights on every post drown the street
     m.solid(x, z, .22, y-.3, y+6.6)
 
 
@@ -325,7 +325,7 @@ class Cafe(kej.Terrace):
         x, z = kej.at(u, v)
         if not free(x, z, .35, .9):
             return
-        self.box(u, v, 0, .62, .1, 1.05, (96, 62, 40))
+        self.box(u, v, 0, .62, .1, 1.05, (96, 62, 31))
         for o in (-.055, .055):
             self.box(u, v+o, .1, .52, .012, .86, (44, 48, 46))
             for k in range(6):
@@ -377,7 +377,7 @@ def street():
         return None if d < 7.2 else 5.2 if d > 9 else d-3.1
 
     # lamps first, then trees with their benches, the bronzes, the rest
-    for i, s in enumerate(np.arange(14., AT[-1]-8, 21.)):
+    for i, s in enumerate(np.arange(14., AT[-1]-8, 24.)):
         for side in (1, -1):
             if s > END-6 and side < 0:
                 continue
@@ -463,7 +463,7 @@ def street():
         for v in (6.5, 7.5, -7, -8.5, 9.):
             x, z, yaw, _ = spot(s, v)
             if not done and free(x, z, r, 2.2) and built.distance(sh.Point(x, z)) > 2:
-                wave(part(s), x, z, yaw)
+                wave(part(s), x, z, yaw+math.pi/2)             # its curve is seen by those who walk the street
                 place(None, x, z, 1.7)
                 done.append((round(x), round(z)))
     print("steel wave", done)

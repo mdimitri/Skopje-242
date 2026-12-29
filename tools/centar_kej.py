@@ -17,7 +17,7 @@ A, B = np.array([444., 150.]), np.array([737., 273.])        # the promenade in 
 T = (B-A)/np.hypot(*(B-A))
 N = np.array([T[1], -T[0]])                                 # towards the river
 YAW = math.atan2(T[1], T[0])
-TIMBER, TIMBER_D, STEEL, GLASS = (150, 98, 56), (108, 66, 38), (58, 62, 64), (120, 150, 156)
+TIMBER, TIMBER_D, STEEL, GLASS = (150, 98, 50), (108, 66, 33), (58, 62, 64), (120, 150, 156)
 CANVAS = ((240, 238, 230), (240, 238, 230), (150, 34, 36), (30, 72, 58), (226, 204, 160))
 CUSHION = ((176, 40, 38), (226, 212, 184), (44, 84, 110), (70, 104, 58))
 BULB = (255, 232, 180)
@@ -47,7 +47,7 @@ class Terrace:
 
     def chair(self, u, v, turn):
         """Turned so that its back is on the far side from the table."""
-        frame = (112, 76, 48) if self.wicker else STEEL
+        frame = (112, 76, 38) if self.wicker else STEEL
         x, z = at(u, v)
         y, a = self.y(u, v), YAW-turn
         ca, sa = math.cos(a), math.sin(a)
