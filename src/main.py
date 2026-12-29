@@ -1464,6 +1464,8 @@ def main():
     sim.peds.hall = malls.in_hall if malls.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
     renderer.part = guard.part
+    for line in frame_native.notes:
+        log(line)
     apply_cfg(cfg, True)
 
     S = world.chunk

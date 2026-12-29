@@ -13,8 +13,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = getattr(sys, "frozen", False)                  # a packaged game: one build, no sources to compare
 
 
+notes = []                                              # main.py copies these to logs/game.log
+
+
 def note(text):
-    print("[native] " + text, flush=True)
+    notes.append("[native] " + text)
+    print(notes[-1], flush=True)
 
 
 def digest(text):
