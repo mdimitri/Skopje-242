@@ -380,7 +380,8 @@ def grass_arrays(world, key, rgb, detail):
 
     # Macro organic patchiness: smooth height & warmth variation across 15-40 m meadow patches
     patch_h = 0.5 + 0.5 * np.sin(wx * 0.085 + 1.3) * np.cos(wy * 0.092 - 0.7)
-    patch_dry = 0.5 + 0.5 * np.sin(wx * 0.055 - wy * 0.048 + 2.4)
+    drift = np.sin(wx * .74 + np.cos(wy * .55)) + np.cos(wy * .89 - wx * .24)
+    patch_dry = 0.5 + 0.5 * np.sin(wx * 0.055 - wy * 0.048 + 2.4 + patch_h * 2.1 + drift * .28)
 
     pr = rgb[py, px, 0].astype(np.float32) / 255.0
     pg = rgb[py, px, 1].astype(np.float32) / 255.0
@@ -398,12 +399,15 @@ def grass_arrays(world, key, rgb, detail):
     tw = (rng.uniform(0.86, 1.42, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
     th = (rng.uniform(0.38, 0.78, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
     # Mix meadow, seed stalks and broad leaves, with straw concentrated in drier patches.
-    row = rng.choice([0, 1, 3], n, p=[.52, .28, .20])
+    # Rosettes grow in colonies, seed heads above the sward. Reuse the flower drift.
+    roll = rng.random(n)
+    row = np.where(roll < .20 - .09 * drift, 3, np.where(roll > .72, 1, 0))
     row[rng.random(n) < .35 * patch_dry**3] = 2
+    th *= np.where(row == 3, .55, np.where(row == 1, 1.08, 1.0))
+    tw *= np.where(row == 3, .80, np.where(row == 1, .90, 1.0))
     var = row * 4 + rng.integers(0, 4, n)
 
     # Sample only approved grass positions. Prefer groups along garden walls and in enclosed lawns.
-    drift = np.sin(wx * .74 + np.cos(wy * .55)) + np.cos(wy * .89 - wx * .24)
     chosen = np.flatnonzero(drift > np.where(near_wall, 1.05, 1.73))[:80 * detail]
     if len(chosen):
         # Keep a short cut around each flower group, blending back into the lawn.

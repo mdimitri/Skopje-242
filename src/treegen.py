@@ -97,7 +97,8 @@ def vfold_frond(m, origin, right, up, key, crown_center, crown_scale, rnd,
     for vf in (0.0, 1.0):
         for uf in (0.0, 0.5, 1.0):
             sx = (uf - 0.5) * 2.0
-            vfold = (1.0 - abs(sx)) * fold * w_len
+            # Keep the stem on its branch. Only the free end curls forward.
+            vfold = vf * (1.0 - abs(sx)) * fold * w_len
             tip_bow = vf * droop * h_len
             p = origin + right * sx + up * vf + fwd * (vfold + tip_bow)
             pts.append(p)
@@ -491,7 +492,10 @@ def _build_broadleaf(m, species, p, lvl, rnd):
         t_idx = max(1, int(n_t * (0.68 if i % 3 == 0 else (0.84 if i % 3 == 1 else 1.0))))
         elev = rnd.uniform(0.30, 0.72)
         d = unit([math.cos(ang) * math.cos(elev), math.sin(elev) + 0.14, math.sin(ang) * math.cos(elev)])
-        grow(t_pts[t_idx], trunk_dir, d, R * rnd.uniform(0.50, 0.70), r_top * 0.74, depth=2)
+        # Use the same dominant growth direction in every detail ring.
+        bias = (p["asym"][0] * d[0] + p["asym"][1] * d[2]) / R
+        reach = R * rnd.uniform(0.50, 0.70) * (0.98 + 0.55 * bias)
+        grow(t_pts[t_idx], trunk_dir, d, reach, r_top * 0.74, depth=2)
 
     # Central upper leader (fills crown dome naturally without hollow V-gap!)
     grow(t_pts[-1], trunk_dir, unit([rnd.uniform(-0.14, 0.14), 1.0, rnd.uniform(-0.14, 0.14)]), R * 0.58, r_top * 0.76, depth=2)
@@ -860,9 +864,11 @@ def shrub(seed, lvl):
     curved = lvl >= 3
 
     n_stems = (2, 3, 4, 6, 8)[min(4, max(0, lvl))]
+    low = name in ("cotoneaster", "creepingjuniper", "savinjuniper")
+    upright = name in ("lilac", "forsythia", "dogwood", "cherrylaurel")
     for i in range(n_stems):
         ang = math.tau * i / n_stems + rnd.uniform(-0.22, 0.22)
-        elev = rnd.uniform(0.24, 0.52) if "juniper" in name else rnd.uniform(0.45, 0.92)
+        elev = rnd.uniform(0.20, 0.48) if low else rnd.uniform(0.68, 1.15) if upright else rnd.uniform(0.45, 0.92)
         d = unit([math.cos(ang) * math.cos(elev), math.sin(elev), math.sin(ang) * math.cos(elev)])
         if lvl >= 3:
             pts, end_d = sinuous_bough(m, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), d, rad * rnd.uniform(0.42, 0.66), 0.022, 0.006, 4, bark, rnd, segs=3, droop_end=-0.08, gnarl=0.14)
@@ -873,8 +879,10 @@ def shrub(seed, lvl):
             tip = anchor + d * (rad * 0.52)
             end_d = d
         sz = max(height, rad) * (1.15 if lvl == 1 else (0.95 if lvl == 2 else 0.78))
+        # Dark older interior shoots, brighter tips. Keep the existing card count.
+        sz *= 0.90 + 0.10 * math.sin(ang + seed)
         anchor_fronds(m, anchor, unit(end_d + np.array([0.0, 0.25, 0.0])), sz, leaf_kind, crown_center, crown_scale, rnd,
-                      tint=base_tint, n=1 if lvl <= 2 else 2, ao_base=0.60, spread=0.45, curved=curved)
+                      tint=base_tint, n=1 if lvl <= 2 else 2, ao_base=0.54, spread=0.45, curved=curved)
         if lvl == 4:
             anchor_fronds(m, tip, end_d, sz * 0.85, leaf_kind, crown_center, crown_scale, rnd,
                           tint=base_tint, n=2, ao_base=0.72, spread=0.45, curved=True)
@@ -990,7 +998,10 @@ def pick(x, y, r, kind):
     h = (int(x * 73856093) ^ int(y * 19349663) ^ (int(r * 1000) * 83492791)) & 0x7FFFFFFF
     rr = random.Random(h)
     if int(kind) == BUSH_KIND:
-        patch = (math.floor(x / 12) * 73856093) ^ (math.floor(y / 12) * 19349663)
+        # Waver the boundary so adjoining thickets do not change species on a grid.
+        px = math.floor((x + 2.4 * math.sin(y * .31)) / 12)
+        py = math.floor((y + 2.4 * math.sin(x * .27)) / 12)
+        patch = (px * 73856093) ^ (py * 19349663)
         variant = (patch ^ (patch >> 8)) % BUSH_VARIANTS
         if rr.random() < 0.20:
             variant = rr.randrange(BUSH_VARIANTS)
