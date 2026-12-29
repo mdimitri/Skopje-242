@@ -3,9 +3,12 @@
 The drawing is the official one in a field of 280 x 140 (u from the hoist, v up, origin in the middle): eight rays that widen from the
 centre to the edges, and a disc kept apart from them by a red ring. World.flags holds the flags (x, z, y of the top of the hoist, height of the hoist);
 they come from the "flags" of the Ultra models, the school yards and the gates of the police stations and barracks. The cloth is one mesh
-that the shader bends for each flag: the wind is the one that sways the trees.
+that the shader bends for each flag. Its motion is a recording of a cloth simulation in a changing wind (assets/flag_motion.npz, written by
+tools/make_flag_motion.py): it hangs in a lull, lifts in a gust and swings round with the wind. One wind blows over the whole city, a gust
+reaches each flag a little later than the one before it.
 """
 import math
+from pathlib import Path
 
 import numpy as np
 
@@ -18,6 +21,9 @@ RING, DISC = 25., 20.
 ASPECT = 2.                                             # length of the flag for a hoist of 1
 FAR = 700.                                              # metres: a flag further away is a few pixels
 SCHOOL_TOP, SCHOOL_H = 6.9, 1.0
+MOTION = Path(__file__).resolve().parents[1] / "assets" / "flag_motion.npz"
+WIND = .8, .6                                           # where the wind usually blows
+GUST_SPEED = 30.                                        # m/s at which a gust crosses the city
 
 
 def _circle(r, n=24):
@@ -88,41 +94,50 @@ def without_school_cloth(world, pos, col):
 
 
 # ---------------------------------------------------------------------------- the cloth
+class Motion:
+    """The recorded cloth: one take per size of flag, all in the same wind."""
+
+    def __init__(self):
+        with np.load(MOTION) as d:
+            self.hoists, self.fps = d["hoists"], int(d["fps"])
+            self.takes = [(np.cumsum(d[f"take{k}"], 0, dtype=np.int32) * float(d["unit"])).reshape(-1, 231, 3).astype(np.float32)
+                          for k in range(len(self.hoists))]
+
+    def at(self, t, x, z, h):
+        """(places of the 21 x 11 nodes in hoists, direction of the wind) for the flag at x, z with hoist h."""
+        own = (x * .377 + z * .619) % 1.                                     # each flag is a little out of step and stands a little differently
+        take = self.takes[int(np.abs(self.hoists - h).argmin())]
+        f = (t - (x * WIND[0] + z * WIND[1]) / GUST_SPEED - 1.6 * own) * self.fps
+        k = math.floor(f)
+        f -= k
+        a, b, c, d = (take[(k + i) % len(take)] for i in (-1, 0, 1, 2))
+        turn = math.atan2(WIND[1], WIND[0]) + .3 * (own - .5)
+        return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))), (math.cos(turn), math.sin(turn))
+
+
 VS = """#version 330
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec4 vertexColor;
-uniform mat4 mvp; uniform mat4 matModel; uniform float time; uniform vec3 wind; uniform vec4 flag;   // x, y, z of the hoist's top, height
+uniform mat4 mvp; uniform mat4 matModel; uniform vec2 wind; uniform vec4 flag;   // x, y, z of the hoist's top, height
+uniform vec3 node[231];                                                          // 21 x 11 places of the cloth at this moment, in hoists
 out vec2 fragTexCoord; out vec4 fragColor; out vec2 wpos; out vec3 wp; out vec3 clothN;
-// Wind strength 0..1, and its sum since the start. The waves run on the sum: strength times the clock would make them race after hours of play.
-float gustAt(float t, float a, float b){ return 0.62 + 0.24 * sin(t * 0.29 + a) + 0.12 * sin(t * 0.71 + b); }
-float gustSum(float t, float a, float b){ return 0.62 * t - 0.24 / 0.29 * cos(t * 0.29 + a) - 0.12 / 0.71 * cos(t * 0.71 + b); }
-// The cloth keeps its length: from the hoist outwards each step follows the direction the waves and its weight give it there.
-// run = how far the waves have travelled, in hoists
-vec3 cloth(float s, float v, float gust, float run, float ph){
-  vec3 p = vec3(0.0, -v, 0.0);
-  float ds = s / 10.0;
-  for (int i = 0; i < 10; i++) {
-    float q = (float(i) + 0.5) * ds;
-    float grow = smoothstep(0.0, 0.9, q) * (0.60 + 0.20 * q);                         // held at the hoist, free at the fly
-    float yaw = grow * (0.78 * sin(3.9 * (q - run) + ph + 1.1 * v)
-                      + 0.24 * sin(6.7 * (q - 0.86 * run) + ph * 1.7 - 1.3 * v)) * (0.55 + 0.55 * gust)
-              + 0.14 * sin(0.45 * run + ph);
-    float sag = mix(0.95, 0.10, gust) * (0.55 + 0.45 * smoothstep(0.0, 1.0, q)) + 0.08 * sin(1.7 * (q - 0.8 * run) + ph);
-    p += ds * vec3(cos(yaw) * cos(sag), -sin(sag), sin(yaw) * cos(sag));
-  }
-  return p;
-}
+vec4 curve(float f){ return 0.5 * vec4(((2.0 - f) * f - 1.0) * f, (3.0 * f - 5.0) * f * f + 2.0, ((4.0 - 3.0 * f) * f + 1.0) * f, (f - 1.0) * f * f); }
+vec4 slope(float f){ return 0.5 * vec4((4.0 - 3.0 * f) * f - 1.0, (9.0 * f - 10.0) * f, (8.0 - 9.0 * f) * f + 1.0, (3.0 * f - 2.0) * f); }
 void main(){
-  float s = vertexPosition.x, v = vertexPosition.y;
-  float ph = flag.x * 0.37 + flag.z * 0.23, far = flag.x * 0.022 + flag.z * 0.018;
-  float gust = clamp(gustAt(time, far, ph), 0.0, 1.0);
-  float run = (0.45 * time + 1.00 * gustSum(time, far, ph)) / sqrt(max(flag.w, 0.8));       // a large flag is heavier and swings slower
-  vec3 p = cloth(s, v, gust, run, ph);
-  vec3 du = cloth(s + 0.04, v, gust, run, ph) - p, dv = cloth(s, v + 0.04, gust, run, ph) - p;
-  vec3 n = normalize(cross(dv, du));
-  vec2 w = normalize(wind.xy);
-  mat3 turn = mat3(w.x, 0.0, w.y, 0.0, 1.0, 0.0, -w.y, 0.0, w.x);
+  vec2 g = vertexPosition.xy * 10.0, c = min(floor(g), vec2(19.0, 9.0)), f = g - c;
+  vec4 a = curve(f.x), b = curve(f.y), da = slope(f.x), db = slope(f.y);
+  vec3 p = vec3(0.0), du = vec3(0.0), dv = vec3(0.0);
+  for (int j = 0; j < 4; j++) {
+    vec3 r = vec3(0.0), dr = vec3(0.0);
+    int row = 21 * clamp(int(c.y) + j - 1, 0, 10);
+    for (int i = 0; i < 4; i++) {
+      vec3 q = node[row + clamp(int(c.x) + i - 1, 0, 20)];
+      r += a[i] * q; dr += da[i] * q;
+    }
+    p += b[j] * r; du += b[j] * dr; dv += db[j] * r;
+  }
+  mat3 turn = mat3(wind.x, 0.0, wind.y, 0.0, 1.0, 0.0, -wind.y, 0.0, wind.x);
   wp = flag.xyz + turn * p * flag.w;
-  clothN = turn * n;
+  clothN = turn * normalize(cross(dv, du) + vec3(0.0, 0.0, 1e-6));
   wpos = wp.xz; fragTexCoord = vertexTexCoord; fragColor = vertexColor;
   gl_Position = mvp * vec4(wp, 1.0); }"""
 
@@ -151,6 +166,7 @@ class Cloth:
         import gl3d
         from gl3d import rl, ffi
         self.flags = flags
+        self.motion = Motion()
         fs = gl3d.DETAIL_FS
         sh = rl.load_shader_from_memory(VS, fs[:fs.index("void main(){")] + FS_MAIN)
         if not sh.id or sh.id == rl.rl_get_shader_id_default():
@@ -177,9 +193,9 @@ class Cloth:
         if gl3d.SHADOW_TEX is not None:
             m.materials[0].maps[3].texture = gl3d.SHADOW_TEX
         gl3d.bind_lamp_maps(m.materials[0])
-        self.sh, self.loc = sh, {k: rl.get_shader_location(sh, k) for k in ("time", "wind", "flag")}
+        self.sh, self.loc = sh, {k: rl.get_shader_location(sh, k) for k in ("node", "wind", "flag")}
 
-    def draw(self, t, eye, seen, wind=(.8, .6, 1.)):
+    def draw(self, t, eye, seen):
         """seen(x, z, y, pad) -> on screen."""
         if not len(self.flags):
             return
@@ -188,10 +204,12 @@ class Cloth:
         near = [f for f in near if seen(f[0], f[1], f[2], 2.5 * f[3])]
         if not near:
             return
-        rl.set_shader_value(self.sh, self.loc["time"], ffi.new("float *", float(t % 3600.)), rl.SHADER_UNIFORM_FLOAT)
-        rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[3]", list(wind)), rl.SHADER_UNIFORM_VEC3)
         rl.rl_disable_backface_culling()
         for x, z, y, h in near:
+            nodes, wind = self.motion.at(t, x, z, h)
+            nodes = np.ascontiguousarray(nodes, np.float32)
+            rl.set_shader_value_v(self.sh, self.loc["node"], ffi.cast("float *", nodes.ctypes.data), rl.SHADER_UNIFORM_VEC3, len(nodes))
+            rl.set_shader_value(self.sh, self.loc["wind"], ffi.new("float[2]", wind), rl.SHADER_UNIFORM_VEC2)
             rl.set_shader_value(self.sh, self.loc["flag"], ffi.new("float[4]", [x, y, z, h]), rl.SHADER_UNIFORM_VEC4)
             rl.draw_model(self.model, (0., 0., 0.), 1., rl.WHITE)
         rl.rl_enable_backface_culling()

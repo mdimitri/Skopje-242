@@ -35,6 +35,28 @@ class FlagTest(unittest.TestCase):
         self.assertTrue((out[:3] == 0).all())
         np.testing.assert_array_equal(out[3:], pos[3:])
 
+    def test_motion(self):
+        m = flagcloth.Motion()
+        for k, h in enumerate(m.hoists):
+            take = m.takes[k].reshape(-1, 11, 21, 3)
+            self.assertLess(np.linalg.norm(np.diff(take, axis=2), axis=-1).sum(-1).max(), 2.15)          # the cloth does not stretch
+            np.testing.assert_allclose(take[:, :, 0], np.broadcast_to(take[0, :, 0], take[:, :, 0].shape))   # held at the pole
+            fly = take[:, :, -1, 1].mean(1)
+            self.assertLess(fly.min(), -1.8)                                                             # hangs in a lull
+            self.assertGreater(fly.max(), -.75)                                                          # flies in a gust
+            speed = np.linalg.norm(np.diff(take[:, 5, -1], axis=0, append=take[:1, 5, -1]), axis=1) * m.fps * h
+            self.assertLess(speed.max(), 14)
+            self.assertLess(speed[-1], 1)                                                                # no jump where the loop closes
+
+    def test_same_wind(self):
+        """Flags of one square lift and fall together, but not in step; hours of play change nothing."""
+        m = flagcloth.Motion()
+        t = np.arange(0, 100, .5)
+        a, b = (np.array([m.at(s, x, z, 1.3)[0][:, 1].mean() for s in t]) for x, z in ((0., 0.), (12., 7.)))
+        self.assertGreater(np.corrcoef(a, b)[0, 1], .8)
+        self.assertGreater(np.abs(a - b).max(), .02)
+        np.testing.assert_allclose(m.at(3., 5., 5., 1.3)[0], m.at(3. + 3600 * 5, 5., 5., 1.3)[0], atol=1e-3)
+
 
 if __name__ == "__main__":
     unittest.main()
