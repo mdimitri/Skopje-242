@@ -229,7 +229,12 @@ class Out:
         for (key, _did), (pos, c, clipped) in zip(arrs, done):
             if many:
                 _CLIPPED += clipped
-            add(key, mat, pos, np.zeros((len(pos), 2), np.float32), c)
+            uv = np.zeros((len(pos), 2), np.float32)
+            if self.d[(key, _did)][2] is not None:
+                # paving.clear reserves negative U for geometry that must
+                # survive replacement of the paths on the ground below.
+                uv[:, 0] = -1.
+            add(key, mat, pos, uv, c)
 
 
 _FLUSH = [None]                                              # the terrain, in a flush worker

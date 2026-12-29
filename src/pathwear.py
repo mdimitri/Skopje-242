@@ -57,12 +57,14 @@ CODES = _code(np.array(TOPS))
 CORNER = np.dtype([("pos", "f4", 3), ("uv", "f4", 2), ("col", "u1", 4)])
 
 
-def _flat(w, pos, col):
+def _flat(w, pos, col, uv=None):
     """Which triangles are paved tops: their colour, level, at most half a metre above the terrain (no bridges)."""
     n = len(pos) // 3
     t = pos[:3 * n].reshape(-1, 3, 3)
     c = _code(col[:3 * n:3])
     ids = np.flatnonzero(np.isin(c, CODES))
+    if uv is not None:
+        ids = ids[uv[3 * ids, 0] >= 0]   # a bridge landing retains its structural surface
     q = t[ids].astype(float)
     normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
     lift = q[:, :, 1] - w.th_v(q[:, :, 0].ravel(), q[:, :, 2].ravel()).reshape(-1, 3)
@@ -82,8 +84,8 @@ def _around(w, key, lo, hi):
         for j in (-1, 0, 1):
             m = w.chunks.get((key[0] + i, key[1] + j), {}).get("m", {}).get(3) if i or j else None
             if m:
-                pos, _, col = w.mesh_arrays(*m)
-                t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3)[_flat(w, pos, col)].astype(float)
+                pos, uv, col = w.mesh_arrays(*m)
+                t = pos[:len(pos) // 3 * 3].reshape(-1, 3, 3)[_flat(w, pos, col, uv)].astype(float)
                 out.append(_border(t, lo, hi))
     return np.concatenate(out)
 
@@ -205,11 +207,11 @@ def _rng(key):
     return np.random.default_rng(((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF)
 
 
-def cook(w, key, pos, col):
+def cook(w, key, pos, col, uv=None):
     """-> (vertices to drop, corners, their order in the new triangles, spots for tufts) or None without paving."""
     n = len(pos) // 3
     t = pos[:3 * n].reshape(-1, 3, 3)
-    top = _flat(w, pos, col)
+    top = _flat(w, pos, col, uv)
     rng, spots, detail = _rng(key), [], 2
     if len(top):
         tris = t[top].astype(float)
@@ -221,6 +223,8 @@ def cook(w, key, pos, col):
 
         # Side walls: steep and low, along the free edges.  They sink with the top, their foot stays (_low).
         side = np.setdiff1d(np.arange(n), top)
+        if uv is not None:
+            side = side[uv[3 * side, 0] >= 0]
         q = t[side].astype(float)
         normal = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
         steep = np.flatnonzero((np.abs(normal[:, 1]) < .3 * np.linalg.norm(normal, axis=1)) & (np.ptp(q[:, :, 1], axis=1) < .6))
@@ -286,8 +290,8 @@ def _open(snapshot):
 
 def _job(snapshot, key):
     world = _open(snapshot)
-    pos, _, col = world.mesh_arrays(*world.chunks[key]["m"][3])
-    return key, cook(world, key, pos, col)
+    pos, uv, col = world.mesh_arrays(*world.chunks[key]["m"][3])
+    return key, cook(world, key, pos, col, uv)
 
 
 def _cook_all(view, keys, pool):
@@ -327,8 +331,8 @@ def _signatures(view, version, checking):
         for i, (key, ch) in enumerate(view.chunks.items()):
             if checking and i % 16 == 0:
                 checking(i, len(view.chunks))
-            pos, _, col = view.mesh_arrays(*ch["m"][3])
-            ids = _flat(view, pos, col)
+            pos, uv, col = view.mesh_arrays(*ch["m"][3])
+            ids = _flat(view, pos, col, uv)
             if not len(ids):
                 continue
             t = tops[key] = pos[:len(pos)//3*3].reshape(-1, 3, 3)[ids]
@@ -337,6 +341,7 @@ def _signatures(view, version, checking):
             # The replacement contains absolute vertex indices within this material.
             h.update(pos)
             h.update(col)
+            h.update(uv[::3, 0] < 0)
             h.update(_terrain(view, lo, hi))
             local[key] = h, lo, hi
         del view.mesh_file

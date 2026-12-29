@@ -25,6 +25,28 @@ def edge(a, b, points, **tags):
 
 
 class BridgeInterfaces(unittest.TestCase):
+    def test_ultra_quay_removes_ground_path_but_keeps_bridge_above_it(self):
+        import paving
+        import pathwear
+        from shapely import box
+
+        out = roads3d.Out(lambda x, y: (0, 0))
+        deck = SimpleNamespace(at=lambda x, y: (0., x, abs(y)))
+        for out.deck, height in ((None, .20), (deck, .30)):
+            out.quad((0, height, 0), (0, height, 2), (4, height, 2), (4, height, 0), pathwear.TOPS[0], shade=1)
+        blocks = []
+        out.flush(lambda key, mat, *arrays: blocks.append(arrays), 3)
+        bank = box(-1, -1, 5, 3)
+        w = SimpleNamespace(paved=bank, bank=bank, chunk=120., th_v=lambda x, y: np.zeros_like(x))
+        pos, uv, col = (np.concatenate(a) for a in zip(*blocks))
+        flat = pathwear._flat(w, pos, col, uv)
+        self.assertEqual(len(flat), 2)
+        self.assertTrue(np.allclose(pos[3*flat, 1], .20))
+        (pos, uv, col), _ = paving.clear(w, (0, 0), (pos, uv, col))
+        self.assertEqual(len(pos), 6)
+        np.testing.assert_allclose(pos[:, 1], .30)
+        self.assertTrue((uv[:, 0] < 0).all())
+
     def test_short_entry_flares_the_continuing_span_and_its_walk(self):
         import build_world
         import roadwidth
