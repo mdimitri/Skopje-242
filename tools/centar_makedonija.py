@@ -78,7 +78,7 @@ def area(W, built, walks):
     pits = sh.union_all([sh.Point(t[0], t[1]).buffer(.7, quad_segs=3) for t, k in zip(W.trees, W.tree_keep) if k and t[3] != 255 and line.distance(sh.Point(t[0], t[1])) < 45])
     old = sh.union_all([sh.Polygon(p[0], p[1:]) for f in (ground.ROOT / "assets/buildings").glob("osm_square_ground_*/manifest.json") if "makedonija" not in f.parent.name
                         for a in json.loads(f.read_text(encoding="utf-8")) for p in a.get("pave", ())])
-    g = ((north | south-green) - drive - walks.buffer(.05) - built.buffer(-.35) - pits - old.buffer(.02)).buffer(-.3).buffer(.3)
+    g = ((north | south-green) - drive - walks.buffer(.05) - built.buffer(-.35) - pits - old).buffer(-.3).buffer(.3)
     return sh.union_all([p for p in polygons(g) if p.area > 6], grid_size=.002)
 
 
@@ -506,6 +506,9 @@ def street():
         ring = [tuple(np.round(q, 2)) for q in bend(sh.box(135*k-4 if k else 0, -20, min(AT[-1], 135*k+139), 20)).envelope.exterior.coords][:-1]
         clear = [[[round(a, 1) for a in q] for q in p.exterior.coords] for p in polygons((ground_ & bend(sh.box(135*k, -9.6, min(AT[-1], 135*k+135), 9.6))).buffer(-.15).simplify(.2), 4)]
         extra = {"hide": [{"ring": r, "above": .1} for r in clear]}
+        if k == 2:                                          # two loose beams on the church yard
+            extra["hide"].append({"ring": [[189.4, 445.], [189.4, 449.], [193., 450.], [197., 442.], [192., 439.6]], "above": .03})
+            extra["hide"].append({"ring": [[187.7, 445.2], [189.4, 447.4], [189.4, 445.], [188.2, 444.5]], "above": .03})
         if m.trees:
             extra["trees"] = m.trees
         if m.terraces:
