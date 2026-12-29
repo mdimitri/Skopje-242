@@ -55,6 +55,47 @@ def approach(traffic, ei, s, move, direction=1):
 
 
 class TrafficRecoveryTest(unittest.TestCase):
+    def test_residential_kerb_rows_and_diagonal_pass(self):
+        import kerbparking
+        edge = road(0,1,(0,0),(300,0),7.,i=0)
+        tr = setup(edge)
+        w = tr.w
+        w.parked = [(47.,4.6,0.,0,0)]
+        w.bus_stops = [(145.,4.,1.,0.,145.,3.)]
+        w.buildings = [{"bb":(0,12,300,18),"ring":[(0,12),(300,12),(300,18),(0,18)],"h":10}]
+        w.edge_point = lambda e,s:(s,0.,1.,0.)
+        w.kerb = lambda x,y:3.5<abs(y)<6.5
+        w._asphalt = lambda x,y:abs(y)<3.5
+        w.edges_near = lambda *a:[(81.,3.,81.,9.)]
+        w.points_near = lambda *a:[(94.,4.5,.4)]
+        w.surface = w.th = lambda x,y:0
+        w.on_zebra = lambda x,y:110<x<119
+        w.on_island = lambda x,y:False
+        places = kerbparking.generate(w)
+        self.assertEqual(places,kerbparking.generate(w))
+        self.assertTrue(any(q[2]==0 for q in places))
+        boxes = [kerbparking.footprint(w.parked[0])]
+        angled = []
+        for q in places:
+            x,y,c,s,l,r = box = kerbparking.footprint(q)
+            self.assertTrue(12<=x<=288 and y>3.5 and abs(x-145)>16)
+            self.assertFalse(any(kerbparking.overlaps(box,other) for other in boxes))
+            self.assertTrue(kerbparking.clear(w,box))
+            boxes.append(box)
+            if s>.4 and y-l*s-r*c<3.5:
+                self.assertAlmostEqual(y-3.5,.5*(l*s+r*c))
+                angled.append(q)
+        self.assertTrue(angled)
+        _,y,h,col,kind = angled[0]
+        blocker = Body(80.,y,h,kind,col)
+        tr = setup(edge)
+        driver = car(tr,40.,1.75,1,10.)
+        self.step(tr,4,(blocker,))
+        self.assertLess(driver.y,1.58)
+        self.step(tr,9,(blocker,))
+        self.assertGreater(driver.x,91.)
+        self.assertAlmostEqual(driver.avoid,0.,delta=.1)
+
     def test_scooter_rack_avoids_the_side_road_past_a_bus_stop(self):
         from rentals import Rentals
         w = SimpleNamespace(bus_stops=[(0, 0, 1, 0)], pedestrian_ground=lambda x, y: x < 5,

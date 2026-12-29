@@ -4697,7 +4697,9 @@ class Traffic:
         tgt, bgap = 0.0, None
         tight = c.stuck > 0.35                                    # held up briefly: squeeze past with less spare room, up a kerb if need be
         if ph or traffic_blockers:
-            m = 0.12 if tight else 0.28
+            # Aim wider than the braking envelope. Otherwise steering converges
+            # on its edge and a driver can crawl to a halt beside a parked tail.
+            m = 0.12 if tight else (0.53 if ph and e["cls"] in ("residential","living_street") else 0.28)
             obs = []                                              # standing vehicles near the path: (lateral offset, half-width, gap ahead)
             hl_c = vehicles.HALF_L[c.kind]
             passing = self.OVERTAKE and abs(c.avoid) > 0.3
@@ -4741,7 +4743,7 @@ class Traffic:
                     tmin = divider + hwc + 0.15
                     tmax = e["w"] / 2 - hwc - 0.1 + ext
                 dlo, dhi = tmin - base, tmax - base               # sideways moves that stay on the road (or its kerb)
-                for m in (m, 0.0):                                # with some spare room if there is any, else body to body: what fits may pass
+                for m in ((m, 0.28, 0.0) if m>0.28 else (m, 0.0)):
                     need = [(lat, hwc + wid + m) for lat, wid, _g in obs]
                     cands = [0.0, dlo, dhi]
                     for lat, r in need:
@@ -4755,7 +4757,7 @@ class Traffic:
                 if best is None and self.OVERTAKE and not e["ow"] and not e["bridge"] and not c.shift and c.stn is None \
                         and c.kind not in vehicles.ARTICULATED and not c.rev and c.turnaround is None:
                     best = self._overtake(c, e, obs, base, dhi, hwc, passing, ahead)
-                block = [g for lat, wid, g in obs if abs(lat) < hwc + wid + m and g < 1e8]
+                block = [g for lat, wid, g in obs if abs(lat) < hwc + wid + min(m,0.28) and g < 1e8]
                 gap0 = min(block) if block else None
                 if best is None:                                  # no room to get round it: stop short
                     tgt, bgap = c.avoid, gap0

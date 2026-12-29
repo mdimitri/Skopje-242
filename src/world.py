@@ -415,6 +415,14 @@ class World:
         self.load_times["collision"] = time.perf_counter() - _t
         _t = time.perf_counter()
         self._build_graph(lambda f, note="": P(0.8 + 0.2 * f, note))
+        if not lean:
+            import kerbparking
+            P(.999, "residential parking")
+            extra = startcache.cached(self, "kerb_parking", (World.kerb, World._asphalt, World._walls),
+                                      lambda: kerbparking.generate(self),
+                                      (startcache.source_key("kerbparking"), vehicles.SKETCHED,
+                                       tuple(roofs.items()), self.gates, self.market_rows, self.wash_bays))
+            self.parked = self.parked + extra
         self.load_times["graph"] = time.perf_counter() - _t
         # Biser–Capitol crossing. Keep the baked start on maps without this median path.
         self.walk_spawn = None
