@@ -80,6 +80,7 @@ class Lane:
 class Hall:
     """Takes the place of mall.Mall in main.py."""
     enabled = walk_in = True
+    guest_limit, spawn_distance, spread = GUESTS, 12., .75
 
     def __init__(self, world, plan):
         self.w, self.rng = world, random.Random(1973)
@@ -296,15 +297,15 @@ class Hall:
         walkers = sum(k[0] == "walk" for k in self.people)
         lanes = [e for e in self.lanes if abs(e.pts[0][2] - y) < 5.5 and e.box[0] - NEAR < fx < e.box[1] + NEAR and e.box[2] - NEAR < fz < e.box[3] + NEAR]
         for _ in range(24 if lanes else 0):
-            if walkers >= GUESTS * busy:
+            if walkers >= self.guest_limit * busy:
                 break
             lane = rng.choice(lanes)
             s = rng.uniform(0, lane.s[-1])
             x, z, h, _, ride = lane.at(s)
-            if ride or abs(h - y) > 5.5 or not 12 < math.dist((x, z), (fx, fz)) < NEAR:
+            if ride or abs(h - y) > 5.5 or not self.spawn_distance < math.dist((x, z), (fx, fz)) < NEAR:
                 continue
             p = self._ped(sim, rng.choice(VISITORS), x, z, h, 0.)
-            p.lane, p.along, p.pace, p.aside, p.halt = lane, s, rng.uniform(.8, 1.35), rng.uniform(-.75, .75), 0.
+            p.lane, p.along, p.pace, p.aside, p.halt = lane, s, rng.uniform(.8, 1.35), rng.uniform(-self.spread, self.spread), 0.
             p.look = rng.uniform(3, 14)
             self.people["walk", p.pid] = p
             walkers += 1

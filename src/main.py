@@ -293,6 +293,7 @@ import selfie as selfie_mod   # noqa: E402
 import cockpit as cockpit_mod   # noqa: E402
 import gtchall   # noqa: E402
 import terraces   # noqa: E402
+import mallwalk  # noqa: E402
 import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
 import liveinspect  # noqa: E402 - F8 pause + click-to-inspect, F7 traffic reload
@@ -1405,8 +1406,9 @@ def main():
     gtc = gtchall.load(world) or mall_mod.Mall(world)
     if gtc.walk_in:
         gtc.open_shops(pois)
-    sim.peds.hall = gtc.in_hall if gtc.enabled else None
     cafes = terraces.Terraces(world)
+    malls = mallwalk.load(world, gtc, pois)
+    sim.peds.hall = malls.in_hall if malls.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
     apply_cfg(cfg, True)
 
@@ -3259,8 +3261,8 @@ def main():
                 local_offer = activity_sites.offer(sim, wx.rain)
                 if local_offer and rl.is_key_pressed(rl.KEY_U):
                     local_request = local_offer
-        guard.run("mall", gtc.update, sim, dt)
         guard.run("terraces", cafes.update, sim, dt)
+        guard.run("mall", malls.update, sim, dt)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
                       mission_hold, mission_toggle, mission_pass)
