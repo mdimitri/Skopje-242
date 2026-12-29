@@ -73,10 +73,12 @@ void main(){
     vec2 shift = SCATTER[iid];
     float a = h * 6.283185;
     p.xz += mat2(cos(a), sin(a), -sin(a), cos(a)) * shift;
-    slot = floor(slot / 4.0) * 4.0 + mod(slot + float(iid), 4.0);
+    // Short meadow blades surround the seed heads and weeds.
+    float group = iid % 3 == 0 ? floor(slot / 4.) * 4. : 112.;
+    slot = group + mod(slot + float(iid), 4.);
     h = fract(h*17.53 + float(iid)*.413);
-    height *= .77 + .23 * h;
-    halfW *= .72 + .24 * fract(7.3*h);
+    height *= .57 + .40 * h;
+    halfW *= .78 + .20 * fract(7.3*h);
   }
   if (d >= end) return;
   if (lawn.z == 0. && !flower && !median) {
@@ -111,14 +113,15 @@ void main(){
     // Cylindrical billboards keep the roots fixed and the flowers upright.
     vec2 eye = camPos.xz - p.xz;
     vec2 right = dot(eye,eye) > .001 ? normalize(vec2(eye.y,-eye.x)) : camRight.xz;
-    float spread = flower || median || height < .20 || extra ? 0.0 : smoothstep(18.0, 62.0, d);
-    p.xz += right * corner.x * (halfW + .35 * spread);
+    // As extra instances fade, flatten the remaining meadow into a wider low layer.
+    float spread = flower || median || height < .20 || extra ? 0.0 : smoothstep(7.0, 26.0, d);
+    p.xz += right * corner.x * (halfW + .32 * spread);
     float sink = flower ? .035 : .01 + height * (slot < 116.0 ? .16 : .06);
-    p.y += mix(-sink, (height + .18 * spread) * scale, tip);
+    p.y += mix(-sink, height * (1.0 - .41 * spread) * scale, tip);
     float phase = time * 2.3 + p.x * .19 + p.z * .15 + h * 1.4;
     float gust = sin(phase) * .10 + sin(phase * 2.4 + p.x * .48) * .04;
     p.xz += vec2(1.0,.65) * gust * tip * scale * min(height * 1.7, flower ? .42 : 1.0);
-    tipK = flower ? .55 + .44 * tip : tip;
+    tipK = flower ? .55 + .44 * tip : mix(tip, .54, spread);
   }
   vec2 tile = vec2(mod(slot,16.0), floor(slot/16.0));
   if (h < .5) corner.x = -corner.x;
@@ -138,7 +141,7 @@ void main(){
   float hg = hazeTune.y > 0.0 ? hazeTune.y : 1.0;
   float air = max(0.0, length(vertexPosition - wetView) - 22.0);
   float fog = clamp(pow(clamp(1.0 - exp(-air * .00185 * hk), 0.0, 1.0), hg) * (1.0 - .68*dark), 0.0, .72);
-  mulColor = vertexColor.rgb * mix(.66, 1.12, tipK) * light * (1.0 - fog);
+  mulColor = vertexColor.rgb * mix(.55, 1.11, tipK) * light * (1.0 - fog);
   vec3 glow = vec3(.22,.26,.10) * SUNCOL * tipK * (.24 + .50*back) * sun * (1.0 - .85*dark);
   addColor = mix(glow * light, wetSkyH * mix(.96,.65,dark), fog);
   mulColor += vertexColor.rgb*(lamps+beams)*(.45+.5*tipK)*(1.-fog);
@@ -282,13 +285,28 @@ def grass_arrays(world, key, rgb, detail):
 
     seed = ((key[0] * 73856093) ^ (key[1] * 19349663)) & 0x7FFFFFFF
     rng = np.random.default_rng(seed)
-    sel = rng.choice(total_grass_px, size=n_pick, replace=False) if n_pick < total_grass_px else np.arange(total_grass_px)
-    px = gx[sel]
-    py = gy[sel]
-
     ox, oy = key[0] * S - M, key[1] * S - M
-    wx = ox + (px + rng.uniform(0.0, 1.0, n_pick)) * (side / iw)
-    wy = oy + (py + rng.uniform(0.0, 1.0, n_pick)) * (side / ih)
+    if cov < .20:
+        # Sampling the green pixels directly is cheaper for narrow verges.
+        sel = rng.choice(total_grass_px, size=n_pick, replace=False)
+        px, py = gx[sel], gy[sel]
+        wx = ox + (px + rng.random(n_pick)) * (side / iw)
+        wy = oy + (py + rng.random(n_pick)) * (side / ih)
+    else:
+        # Give each patch a jittered root before filling in from the eligible mask.
+        # Both sets still pass through all road, building and slope checks below.
+        cells = round(math.sqrt(max_tufts))
+        order = rng.permutation(cells * cells)
+        x = M + (order % cells + rng.uniform(.12, .88, len(order))) * S / cells
+        y = M + (order // cells + rng.uniform(.12, .88, len(order))) * S / cells
+        ix, iy = (x * iw / side).astype(int), (y * ih / side).astype(int)
+        valid = np.flatnonzero(mask[iy, ix])[:min(n_target, n_pick)]
+        extra = n_pick - len(valid)
+        sel = rng.choice(total_grass_px, size=extra, replace=False)
+        px = np.concatenate((ix[valid], gx[sel]))
+        py = np.concatenate((iy[valid], gy[sel]))
+        wx = ox + np.concatenate((x[valid], (gx[sel] + rng.random(extra)) * (side / iw)))
+        wy = oy + np.concatenate((y[valid], (gy[sel] + rng.random(extra)) * (side / ih)))
 
     # 1. Strict exclusion of ALL asphalt roads, bridges, and water via world.surf (+1.6 m safety margin)
     ok = np.ones(n_pick, dtype=bool)
@@ -397,7 +415,7 @@ def grass_arrays(world, key, rgb, detail):
 
     # Wide natural size distribution: short trimmed lawn to wild tall clumps
     tw = (rng.uniform(0.86, 1.42, n) * (0.85 + 0.35 * patch_h)).astype(np.float32) * 0.5
-    th = (rng.uniform(0.38, 0.78, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
+    th = (rng.uniform(0.32, 0.68, n) * (0.75 + 0.50 * patch_h)).astype(np.float32)
     # Mix meadow, seed stalks and broad leaves, with straw concentrated in drier patches.
     # Rosettes grow in colonies, seed heads above the sward. Reuse the flower drift.
     roll = rng.random(n)

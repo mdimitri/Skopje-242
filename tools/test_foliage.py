@@ -25,9 +25,25 @@ def check_grass():
         assert blades.sum() == level * 3600
         assert set(col[blades, 3]) == set(range(112, 128))
         assert np.all(pos[blades, 1] == 0)
+        cells = round(np.sqrt(level * 3600))
+        patches = np.floor(pos[blades][:, [0, 2]] * (cells / world.chunk))
+        assert len(np.unique(patches, axis=0)) == blades.sum()
         rows = (col[blades, 3] - 112) // 4
         height = np.abs(uv[blades, 1])
         assert np.median(height[rows == 3]) < np.median(height[rows == 0]) < np.median(height[rows == 1])
+
+    # Green edges, margins and a building must still exclude roots.
+    world.margin = 4
+    world.chunks = {(0, 0): {"b": [0]}}
+    world.buildings = [{"bb": (30, 30, 70, 70)}]
+    lawn[:, 110:] = (92, 82, 58)
+    pos, _, col = grass.grass_arrays(world, (0, 0), lawn, 2)
+    x, z = pos[col[:, 3] >= 112, ::2].T
+    assert len(x) and np.all((x >= 0) & (x < 84) & (z >= 0) & (z < 120))
+    assert not np.any((x >= 29.2) & (x <= 70.8) & (z >= 29.2) & (z <= 70.8))
+    lawn[:, 12:] = (92, 82, 58)
+    pos, _, _ = grass.grass_arrays(world, (0, 0), lawn, 2)
+    assert np.all((pos[:, 0] >= 0) & (pos[:, 0] < 5.6))
 
 
 def check_trees():
@@ -41,6 +57,10 @@ def check_trees():
             _, (pos, uv, _) = trees.tree_mesh("bush", level, seed)
             assert len(pos) == 3 * triangles
             assert np.isfinite(pos).all() and np.all((uv >= 0) & (uv <= 1))
+    # The low fork of this oak used to put the last spray below the ground.
+    for level in (2, 3, 4):
+        _, (pos, _, _) = trees.tree_mesh("oak", level, 1)
+        assert pos[:, 1].min() > 0
     with Image.open(trees.BRANCH_DIR / "lod.png") as image:
         n = trees.CAPTURE_N
         alpha = np.asarray(image.getchannel("A"))

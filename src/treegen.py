@@ -79,7 +79,7 @@ def vfold_frond(m, origin, right, up, key, crown_center, crown_scale, rnd,
         rel = (p - crown_center) / np.maximum(crown_scale, 0.5)
         r_norm = min(1.35, float(np.linalg.norm(rel)))
         # Dome-proxy vertical + radial AO gradient (darker cool interior, brighter sunlit outer crown)
-        ao = np.clip(ao_base + 0.42 * r_norm + 0.16 * max(-0.2, rel[1]), 0.38, 1.12)
+        ao = np.clip(ao_base + 0.35 * r_norm + 0.22 * max(-0.5, rel[1]), 0.38, 1.12)
         return (
             int(np.clip(tint[0] * ao, 0, 255)),
             int(np.clip(tint[1] * ao, 0, 255)),
@@ -457,19 +457,21 @@ def _build_broadleaf(m, species, p, lvl, rnd):
         if depth == 1:
             if lvl >= 3 and rnd.random() < 0.72:
                 idx_p = len(pts) // 2
-                anchor_fronds(m, pts[idx_p], unit((pts[idx_p] - crown_center) + np.array([0.0, 0.35, 0.0])),
-                              R * rnd.uniform(0.36, 0.48), leaf_kind, crown_center, crown_scale, rnd,
+                shoot = pts[idx_p] - crown_center
+                shoot[1] = max(0.25, shoot[1] + 0.35)
+                anchor_fronds(m, pts[idx_p], unit(shoot),
+                              R * rnd.uniform(0.43, 0.56), leaf_kind, crown_center, crown_scale, rnd,
                               tint=col, n=1 if lvl == 3 else 2, ao_base=0.58, curved=curved)
         if depth == 0:
             if lvl == 4:
                 tips = add_fine_twigs(m, pts[-1], end_d, R * 0.19, bark, rnd, count=2)
                 for tp, td in tips:
                     anchor_fronds(m, tp - td * 0.15, unit(td + (tp - crown_center) * 0.18 + np.array([0.0, 0.20, 0.0])),
-                                  R * rnd.uniform(0.38, 0.52), leaf_kind, crown_center, crown_scale, rnd,
+                                  R * rnd.uniform(0.40, 0.55), leaf_kind, crown_center, crown_scale, rnd,
                                   tint=col, n=2, ao_base=0.68, curved=True)
             else:
                 # LOD 2-3: larger, fewer fronds preserving exact silhouette
-                sc = 1.42 if lvl == 2 else 1.16
+                sc = 1.51 if lvl == 2 else 1.28
                 anchor_fronds(m, pts[-1], unit(end_d + (pts[-1] - crown_center) * 0.20 + np.array([0.0, 0.22, 0.0])),
                               R * rnd.uniform(0.42, 0.54) * sc, leaf_kind, crown_center, crown_scale, rnd,
                               tint=col, n=1 if lvl == 2 else 2, ao_base=0.66, curved=curved)
@@ -481,16 +483,21 @@ def _build_broadleaf(m, species, p, lvl, rnd):
             ang = a0 + math.tau * k / n_kids + rnd.uniform(-0.32, 0.32)
             attach_i = len(pts) - 1 if k < 2 else max(1, len(pts) - 2)
             loc_pdir = unit(pts[min(len(pts) - 1, attach_i + 1)] - pts[max(0, attach_i - 1)])
-            spread = rnd.uniform(0.42, 0.84)
-            nd = unit(loc_pdir * math.cos(spread) + np.array([math.cos(ang), 0.26, math.sin(ang)]) * math.sin(spread))
-            grow(pts[attach_i], loc_pdir, nd, length * rnd.uniform(0.56, 0.78), rad * 0.56, depth - 1)
+            spread = rnd.uniform(0.56, 1.06)
+            nd = unit(loc_pdir * math.cos(spread) + np.array([math.cos(ang), (0.32 if k else -0.28), math.sin(ang)]) * math.sin(spread))
+            # A low fork turns back toward daylight before the next flush of leaves.
+            if pts[attach_i][1] < th + .35 * R:
+                nd[1] = max(.26, nd[1])
+                nd = unit(nd)
+            grow(pts[attach_i], loc_pdir, nd, length * rnd.uniform(0.40 if k == 0 else 0.56, 0.78), rad * 0.56, depth - 1)
 
     n_primary = min(6, max(4, p["nl"] - 1))
     n_t = len(t_pts) - 1
     for i in range(n_primary):
         ang = math.tau * i / n_primary + rnd.uniform(-0.24, 0.24)
         t_idx = max(1, int(n_t * (0.68 if i % 3 == 0 else (0.84 if i % 3 == 1 else 1.0))))
-        elev = rnd.uniform(0.30, 0.72)
+        # Lower scaffold limbs spread outward, upper leaders grow towards the light.
+        elev = rnd.uniform(0.30, 0.50) + .16 * (i % 3)
         d = unit([math.cos(ang) * math.cos(elev), math.sin(elev) + 0.14, math.sin(ang) * math.cos(elev)])
         # Use the same dominant growth direction in every detail ring.
         bias = (p["asym"][0] * d[0] + p["asym"][1] * d[2]) / R
@@ -571,7 +578,7 @@ def _build_willow(m, p, lvl, rnd):
                     ca = ang + (k - 0.5) * 1.0 + rnd.uniform(-0.22, 0.22)
                     right = np.array([-math.sin(ca), 0.0, math.cos(ca)]) * (R * wk * sc * rnd.uniform(0.84, 1.16))
                     down = np.array([math.cos(ang) * 0.14, -1.0, math.sin(ang) * 0.14]) * (R * dk * rnd.uniform(0.86, 1.14))
-                    jt = jit(col, rnd, 0.07)
+                    jt = jit(mix(col, (106, 145, 105), 0.48 if ring_idx == 0 else 0.28), rnd, 0.07)
                     vfold_frond(m, anchor, right, down, ("narrow", rnd.randrange(4)), crown_center, crown_scale, rnd,
                                 tint=jt, ao_base=ao_b, fold=0.18, droop=0.12, flip_u=(rnd.random() < 0.5), hang_from_top=True, curved=curved)
 
@@ -872,7 +879,7 @@ def shrub(seed, lvl):
         d = unit([math.cos(ang) * math.cos(elev), math.sin(elev), math.sin(ang) * math.cos(elev)])
         if lvl >= 3:
             pts, end_d = sinuous_bough(m, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), d, rad * rnd.uniform(0.42, 0.66), 0.022, 0.006, 4, bark, rnd, segs=3, droop_end=-0.08, gnarl=0.14)
-            anchor = pts[1]
+            anchor = pts[1] if i % 2 else pts[2]
             tip = pts[-1]
         else:
             anchor = np.array([math.cos(ang) * rad * 0.16, 0.02, math.sin(ang) * rad * 0.16])
@@ -880,7 +887,7 @@ def shrub(seed, lvl):
             end_d = d
         sz = max(height, rad) * (1.15 if lvl == 1 else (0.95 if lvl == 2 else 0.78))
         # Dark older interior shoots, brighter tips. Keep the existing card count.
-        sz *= 0.90 + 0.10 * math.sin(ang + seed)
+        sz *= 0.96 + 0.12 * math.sin(ang + seed)
         anchor_fronds(m, anchor, unit(end_d + np.array([0.0, 0.25, 0.0])), sz, leaf_kind, crown_center, crown_scale, rnd,
                       tint=base_tint, n=1 if lvl <= 2 else 2, ao_base=0.54, spread=0.45, curved=curved)
         if lvl == 4:

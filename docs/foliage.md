@@ -52,6 +52,27 @@ OpenGL elapsed time in ms per frame, 20 warm-up pairs then 80 alternating pairs 
 
 Two further runs used level-2 trees, grass detail 1 and night uniforms. Wide-view medians rose from 0.208 to 0.211 ms and 0.223 to 0.230 ms. Close medians moved from 0.209 to 0.211 ms and 0.224 to 0.221 ms. The largest increase was 0.0073 ms. Repeat in the city before drawing conclusions about reduced settings.
 
+## Second visual review
+
+- [x] G05 Spread roots across grass patches at 20% or greater coverage. Keep the existing random mask sampler on sparse verges. Apply road, building and slope exclusions after both samplers.
+- [x] G06 Surround weeds and seed heads with shorter meadow blades. Vary height and root shade. Widen and lower distant grass as the extra instances fade out. Maintain the same maximum instance and root counts.
+- [x] G07 Reject the alternative continuous grass texture. Its straight edges appeared as miniature hedges in the 17 m camera.
+- [x] T04 Raise the lowest forks and vary branch tiers, shoot angles, spray size and the shade inside the crown. Darken the upper willow curtains. Rebuild the distant atlas.
+- [x] T05 Check the four seeds of plane, linden, oak, maple and chestnut at levels 2–4. A low oak spray extended 41 cm below ground in the trial. All 60 revised meshes clear the ground at model scale.
+- [x] B05 Stagger inner and outer shoot attachment along shrub stems and vary spray reach.
+- [x] V06 Inspect matched wide, ground and walking views with the expanded materials and sun shadow atlas. Local image prefixes are first and lift. The scene uses a flat test lawn. Distant clumps, planar foliage and simplified shadow shapes remain visible.
+
+A 120 m green test chunk at (0, 0) sampled every half metre had 4.6% of samples farther than 1 m from a root at high detail, down from 17.2%. At reduced detail this changed from 44.0% to 31.6%. This measures root spacing, not visible coverage. The grass regression test also checks margins, a building and a narrow verge.
+
+Compared with 7b9fbd85 in the same isolated GPU test, now using 200 alternating pairs after warm-up. The timing scenes omit the ground material and shadow pass used in the visual review. Median time improved in three views. The reduced night close-up cost 0.010 ms more. All four p95 values rose slightly and the wide night run was noisy. City FPS remains unverified.
+
+| View | Prior median | Revised median | Prior p95 | Revised p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Day wide | 0.287 | 0.283 | 0.317 | 0.319 |
+| Day close | 0.316 | 0.309 | 0.367 | 0.375 |
+| Reduced night wide | 0.232 | 0.203 | 1.250 | 1.283 |
+| Reduced night close | 0.178 | 0.188 | 0.244 | 0.260 |
+
 ## Excluded from this budget
 
 No per-leaf geometry, additional grass layers, larger atlases, longer distance rings, per-blade physics, extra shadow passes, real-time reflections or new per-pixel lighting work.
