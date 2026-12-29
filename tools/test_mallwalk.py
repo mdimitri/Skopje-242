@@ -114,10 +114,12 @@ class MallWalk(unittest.TestCase):
             self.assertEqual(parts[0][-2:], (.19, .19))
         self.wk.x = 200.
         malls.update(self.sim, .1)
+        self.assertEqual(gl3d._sun_state["mallGrid"], [200., 0., 4., 0.])
         self.assertEqual(gl3d._sun_state["hall"][0][:4], [200., 0., 1., 2.])
         self.wk.x = -200.
         malls.update(self.sim, .1)
         self.assertEqual(gl3d._sun_state["hall"], malls.gtc_light)
+        self.assertEqual(gl3d._sun_state["mallGrid"][2], 0.)
 
     def test_clients_and_camera(self):
         malls = mallwalk.load(self.world, self.gtc, self.pois)

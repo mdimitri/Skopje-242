@@ -24,6 +24,7 @@ class Hall(gtchall.Hall):
         self.light = None
         if "lighting" in plan:
             x, z, c, s, boxes = plan["lighting"]
+            self.grid = [x, z, self.floors[1]-self.floors[0], self.floors[0]]
             u, v = x*c + z*s, z*c - x*s
             rects = [value for a, b, r, t in boxes for value in
                      (u + (a+r)/2, v + (b+t)/2, (r-a)/2, (t-b)/2)]
@@ -99,12 +100,14 @@ class Malls:
         self.gtc.update(sim, dt)
         # GTC and these two malls are far apart. Share the shader's five rectangles.
         x, z = sim.focus()[:2]
+        grid = (0., 0., 0., 0.)
         light = self.gtc_light
         for hall in self.halls:
             hall.update(sim, dt)
             a, b, c, d = hall.box
             if hall.light and a-80 < x < b+80 and c-80 < z < d+80:
-                light = hall.light
+                light, grid = hall.light, hall.grid
+        gl3d._sun_state["mallGrid"] = grid
         gl3d._sun_state["hall"] = light
 
 

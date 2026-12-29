@@ -4892,6 +4892,8 @@ def _sun_push(sh, loc, values):
     if "hall" in _sun_state:                                # set by gtchall.py
         _put(sh, loc, "hallRect[0]", rl.SHADER_UNIFORM_VEC4, _sun_state["hall"][0], 5)
         _put(sh, loc, "hallSide", rl.SHADER_UNIFORM_VEC4, _sun_state["hall"][1])
+    if "mallGrid" in _sun_state:
+        _put(sh, loc, "mallGrid", rl.SHADER_UNIFORM_VEC4, _sun_state["mallGrid"])
     limit = _sun_state.get("lightLimit", 16)
     if loc.get("shadowLightLimit", -1) >= 0 and loc.get("_limit") != limit:
         rl.set_shader_value(sh, loc["shadowLightLimit"], ffi.new("int[1]", [limit]), rl.SHADER_UNIFORM_INT)
@@ -4908,7 +4910,7 @@ def _sun_push(sh, loc, values):
 
 def _sun_register(sh):
     loc = {n: rl.get_shader_location(sh, n) for n in ("SUNL", "SUNH", "SUNCOL", "lightVP", "nearVP", "farVP", "shadowLightLimit", "shadowLamps[0]", "moonFill", "ridgeSun", "windowPhase", "skyLayer", "ambientTint", "bounceSun", "reflectionEye", "skyPitch", "oldProbe", "probeCenter", "reflectionVP", "texture5", "shd", "texture3", "wetInfo", "hazeInfo", "hazeTune", "wetView", "wetSkyZ", "wetSkyH", "lampP[0]", "lampGain[0]", "lampInfo", "lampTint", "carL[0]", "spotInfo", "spotA[0]", "spotB[0]", "spotC[0]", "spotR[0]", "lampGridInfo", "texture6", "texture7")}
-    loc.update({n: rl.get_shader_location(sh, n) for n in ("fireLights[0]", "hallRect[0]", "hallSide")})
+    loc.update({n: rl.get_shader_location(sh, n) for n in ("fireLights[0]", "hallRect[0]", "hallSide", "mallGrid")})
     if loc["texture3"] >= 0:
         rl.set_shader_value(sh, loc["texture3"], ffi.new("int *", 3), rl.SHADER_UNIFORM_INT)
     for nm, unit in (("texture5", 5), ("texture6", 6), ("texture7", 10)):

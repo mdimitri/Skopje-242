@@ -1,3 +1,78 @@
+float stoneNoise(vec2 p){
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    vec4 h=mod(vec4(i.x+i.y*57.)+vec4(0.,1.,57.,58.),289.);
+    h=fract(h*(h*34.+1.)/289.);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+
+// Distance to the closest actual ceiling strip in local metres.
+vec2 stripOffset(vec2 q,bool biser){
+    if(biser){
+        vec2 c=clamp(round((q-vec2(-1,10))/vec2(5,4)),vec2(-2,0),vec2(2,5))*vec2(5,4)+vec2(-1,10);
+        if(c.x>-9. && c.x<6.6 && c.y>=14. && c.y<=29.) c.y=q.y<20. ? 10. : 30.;
+        return q-c;
+    }
+    vec2 a=q-vec2(q.x<10.5 ? 7. : 14.,q.y<8.475 ? 5.5 : 11.45);
+    vec2 b=q-vec2(3.45,q.y<6.475 ? 1.35 : 11.6);
+    return dot(a,a)<dot(b,b) ? a : b;
+}
+
+vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
+    mat2 local=mat2(hallSide.x,-hallSide.y,hallSide.y,hallSide.x);
+    vec2 q=local*(wp.xz-mallGrid.xy);
+    bool biser=mallGrid.z>4.;
+    float level=round((wp.y-mallGrid.w)/mallGrid.z);
+    float h=wp.y-mallGrid.w-level*mallGrid.z;
+    float ceiling=biser ? (level<.5 ? 3.85 : 3.59) : 3.48;
+    float above=mod(wp.y-mallGrid.w+.12,mallGrid.z)-.12;
+    vec2 offset=stripOffset(q,biser);
+    float pool=exp(-dot(offset,offset)*.29);
+    vec2 atrium=biser ? (q-vec2(-2.9,22.))/vec2(6.,8.) : (q-vec2(10.5,8.5))/vec2(4.,3.);
+    float sky=exp(-dot(atrium,atrium))*(1.-clamp(wetInfo.z,0.,1.));
+    float ndv=clamp(dot(N,V),0.,1.);
+    float rim=pow(1.-ndv,4.);
+    vec3 R=reflect(-V,N);
+    float up=max(N.y,0.);
+    float bounce=.44+.18*up+.10*dot(N,vec3(.6,.0,-.8))+.28*pool;
+    vec3 lit=base*(vec3(1.,.945,.84)*bounce+vec3(.67,.81,1.)*(.06+.47*sky));
+    if(abs(N.y)<.6) lit*=.68+.32*smoothstep(0.,.48,above);
+    if(N.y<-.9 && above>ceiling-.23 && above<ceiling-.035 && base.r>.76 && base.g>.63)
+        lit=vec3(2.1,1.88,1.52);
+    if(up>.995 && abs(h)<.025 && dist<48.){
+        // Half-metre cuts subdivide Biser's original two-metre checkerboard.
+        vec2 uv=q*(biser ? 2. : 1.666667);
+        vec2 edge=.5-abs(fract(uv)-.5);
+        float seam=min(edge.x,edge.y);
+        float aa=clamp(dist*.0014,.0015,.09);
+        float joint=(1.-smoothstep(.003,.006+aa,seam))*.006/(.006+aa);
+        float grain=stoneNoise(q*31.);
+        float patina=stoneNoise(q*1.6)*.6+stoneNoise(q*6.)*.4;
+        float tile=stoneNoise(floor(uv));
+        vec2 axis=normalize(vec2(tile-.5,.29));
+        vec2 stroke=mat2(axis.x,-axis.y,axis.y,axis.x)*q;
+        float scuff=smoothstep(.69,.93,stoneNoise(stroke*vec2(10.,48.)))*smoothstep(.42,.8,patina);
+        float wear=(.5*patina+.24*grain+.26*scuff)*(1.-smoothstep(8.,25.,dist));
+        lit*=1.08+.085*(tile-.5)-.2*wear-.36*joint-.085*scuff*(1.-smoothstep(3.,9.,dist));
+        vec2 hit=q+local*R.xz*(ceiling-.09)/max(R.y,.08);
+        vec2 strip=max(abs(stripOffset(hit,biser))-vec2(biser ? .74 : .57,.14),0.);
+        float blur=.12+.7*wear+.018*dist;
+        float shine=exp(-dot(strip,strip)/(blur*blur));
+        vec2 windowBox=max(abs(hit-vec2(-2.9,22.))-vec2(4.8,6.8),0.);
+        float windowLight=biser && level>.5 ? exp(-dot(windowBox,windowBox)*.8)*sky : 0.;
+        vec3 env=vec3(.48,.46,.43);
+        vec3 reflected=reflectedScene(env,wp+N*.04,R,.24+.35*wear);
+        float polish=(1.-.83*wear)*(1.-.9*joint)*(1.-smoothstep(26.,48.,dist));
+        lit=mix(lit,reflected*reflected,(.21+.46*rim)*polish);
+        lit+=polish*(vec3(.57,.49,.35)*shine+vec3(.24,.32,.4)*windowLight);
+    }else if(glass || metal){
+        vec3 env=reflectedScene(vec3(.48,.47,.44),wp+N*.05,R,metal ? .29 : .13);
+        lit=mix(lit,env*env,(glass ? .24 : .13)+.38*rim);
+        lit+=vec3(.25,.22,.18)*pow(max(R.y,0.),10.)*(.3+pool);
+    }
+    return pow(max(lit,vec3(0.)),vec3(1./2.2))*lampLevel(lampTint);
+}
+
 // Adapter for live city pages. Convert V1's legacy fields once at the shader boundary.
 void main(){
     vec3 N=normalize(cross(dFdx(wp),dFdy(wp)));
@@ -63,6 +138,10 @@ void main(){
     float rain=wetInfo.x;
     float rough=mix(0.82,0.38,rain*(wall?0.25:1.0));
     lodClip(wp);
+    if(room && mallGrid.z>0.){
+        finalColor=vec4(mallSurface(base,N,V,glazing,metal,dist),1.);
+        return;
+    }
     if(room){                                               // the same lamps day and night
         bool lamp=min(color.r,min(color.g,color.b))>.95 && N.y<.5;
         vec3 seen=base*(lamp ? 1.15 : .57+.20*nb.y+.06*nb.x)*vec3(1.,.975,.93);

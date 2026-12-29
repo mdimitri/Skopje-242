@@ -4,6 +4,9 @@ uniform vec3 ambientTint;
 uniform int shadowLightLimit;
 uniform vec4 shadowLamps[16];
 
+// Coordinates from the installed mall plan: origin XZ, storey height, first floor.
+uniform vec4 mallGrid;
+
 uniform vec4 hallRect[5];   // a lamp-lit hall (gtchall.py) as rectangles along its axes: middle, half sizes
 uniform vec4 hallSide;      // direction of its axis, floor, ceiling (0 = no hall)
 
@@ -17,7 +20,8 @@ bool lampLit(vec3 p) {
     return false;
 }
 vec3 lampLevel(vec3 tint) {   // of those lamps, so that they look alike by day and under the night tint
-    return mix(vec3(1.),vec3(.42),clamp(wetInfo.z,0.,1.))/max(mix(vec3(dot(tint,vec3(.3333))),tint,.15),vec3(.08));
+    float night=mallGrid.z>0. ? .77 : .42;
+    return mix(vec3(1.),vec3(night),clamp(wetInfo.z,0.,1.))/max(mix(vec3(dot(tint,vec3(.3333))),tint,.15),vec3(.08));
 }
 float skyFill(){ return skyLayer.w>0. ? skyLayer.w : 1.; }
 float atlasTest(vec2 uv, float z) {
