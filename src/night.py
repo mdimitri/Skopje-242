@@ -12,7 +12,7 @@ import raylib as RL
 import carmesh
 import clock
 import vehicles
-from frame_native import kernels, bind_graphics
+from frame_native import kernels, bind_graphics, install
 import gl3d
 import carbody
 import fastpath
@@ -1339,4 +1339,4 @@ class Night:
 # The bundled native prepare predates the handheld light.
 Night.prepare_with_torch = Night.prepare
 if driver:
-    kernels.install_night(sys.modules[__name__])
+    install(sys.modules[__name__], Night)

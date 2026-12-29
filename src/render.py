@@ -27,7 +27,7 @@ import heromesh
 import fx
 import gl3d
 import renderer_v2
-from frame_native import bind_graphics, kernels
+from frame_native import bind_graphics, install
 import grass
 import farview
 import litterbins
@@ -368,6 +368,7 @@ class Renderer:
         self.log, self._vanish_t = print, -99.0          # main points log at logs/game.log
         self.market_models = {}
         self.ajvar_models = {}
+        self.part = lambda name, fn, *a: fn(*a)              # the game puts Guard.part here: one broken piece must not blank the city
         self.ped_models = {}                       # tier 1 with the default palette, used as worker fallbacks
         self.ped_variants = OrderedDict()
         self.ped_variant_vertices = 0
@@ -1610,20 +1611,20 @@ class Renderer:
             self.drawn_meshes = nm
             shift = getattr(sim, "mowing", None)
             if lod and show_meshes and not mirror and (st.detail > 0 or (shift and shift.visible)):
-                grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift)
+                self.part("grass", lambda: grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift))
                 if shift:
-                    shift.draw(sim, overhead=H > 0, frustum=fr)
+                    self.part("mowing", lambda: shift.draw(sim, overhead=H > 0, frustum=fr))
             # A local work site remains visible even below the traffic LOD cutoff.
             cooks = []
             if not mirror and getattr(sim,"ajvar",None) and sim.ajvar.visible:
-                sim.ajvar.draw(w,cooks,self.ajvar_models)
+                self.part("ajvar", sim.ajvar.draw, w, cooks, self.ajvar_models)
                 if not lod:
                     self._draw_ped_models(cooks)
             if lod:
                 if not mirror and getattr(w, "roads3d", False):
-                    self._decals(rect)
+                    self.part("decals", self._decals, rect)
                     if getattr(sim, "crews", None) is not None:
-                        sim.crews.draw3d(rect, w.ground_y, rl)
+                        self.part("road crews", sim.crews.draw3d, rect, w.ground_y, rl)
                 if not mirror and getattr(sim, "mission_gps", None) is not None:
                     view = sim.mp_view or {}
                     for player in view.get("players", ()):
@@ -1635,15 +1636,15 @@ class Renderer:
                     self._look = self._looks.update(sim, cam, t)
                 if getattr(w, "market_rows", None) and 7 <= sim.clock.hour < 19:
                     import marketart
-                    marketart.draw(self)
-                self._actors(rect, sim, t, cooks)
-                self._shots(rect, sim)
+                    self.part("markets", marketart.draw, self)
+                self.part("people and vehicles", self._actors, rect, sim, t, cooks)
+                self.part("shots", self._shots, rect, sim)
                 if not mirror:
                     if self._kit:
-                        fieldart.world_items(self, sim, rect, t)
-                    self._balls(rect, sim)
-                    self._garbage(rect, sim, t)
-                    self._litter(rect, sim)
+                        self.part("equipment", fieldart.world_items, self, sim, rect, t)
+                    self.part("balls", self._balls, rect, sim)
+                    self.part("garbage", self._garbage, rect, sim, t)
+                    self.part("litter", self._litter, rect, sim)
                     if getattr(sim, "lights", None) is not None:
                         if far_overview:
                             tx_, tz_ = cam.target.x, cam.target.z
@@ -1653,7 +1654,7 @@ class Renderer:
                         else:
                             sim.lights.draw(rect, w.ground_y, fr.seen)
                 if not mirror and getattr(sim, "trains", None) is not None:
-                    sim.trains.draw(rect, w.ground_y)
+                    self.part("trains", sim.trains.draw, rect, w.ground_y)
         finally:
             rl.end_mode_3d()
             if not mirror and getattr(self, "motion", None):
@@ -3183,10 +3184,10 @@ class Renderer:
 
 
 if bind_graphics(RL):
-    kernels.install_render(sys.modules[__name__])
+    install(sys.modules[__name__], Renderer)
 
 
-def _with_actions(draw):
+def _with_actions():
     """Around the person pass (also the compiled one): swap in the frames of the idle actions and umbrella fighting."""
     def draw_ped_models(self, peds, hero_shadow=None):
         def tier_of(ped):
@@ -3232,7 +3233,7 @@ def _with_actions(draw):
             mine = posed
         self._live = mine and (characterart.hero_arch(mine[4]), mine[6])
         self._live_grip = None
-        draw(self, peds, hero_shadow)
+        self._ped_pass(peds, hero_shadow)
         self._live = None
         for old, new, act in shaking:
             if new[-1] == actions.PLAYER[0] and self._live_grip is not None:
@@ -3243,7 +3244,8 @@ def _with_actions(draw):
     return draw_ped_models
 
 
-Renderer._draw_ped_models = _with_actions(Renderer._draw_ped_models)
+Renderer._ped_pass = Renderer._draw_ped_models             # looked up at each call: frame_native.failed() can swap it
+Renderer._draw_ped_models = _with_actions()
 
 
 def _with_live_hero(ped_model):

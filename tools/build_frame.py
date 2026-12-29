@@ -1,16 +1,48 @@
-"""Build the optional Windows frame extension with CPython x64, Cython 3.3.2 and ziglang 0.14.1."""
+"""Build the optional Windows frame extension with CPython 3.12 x64, Cython 3.3.2 and ziglang 0.14.1.
+
+build_frame.py                  build for this Python
+build_frame.py --windows DIR    build the Windows extension on Linux; DIR is an unpacked Windows Python (its NuGet package's tools folder)
+build_frame.py --check          exit 1 when the committed Windows extension does not match its sources; needs neither compiler"""
+import argparse
 from pathlib import Path
 import ast
+import builtins
+import hashlib
+import json
+import os
 import subprocess
+import symtable
 import sys
 import sysconfig
 
 root = Path(__file__).resolve().parents[1]
 src = root / "src"
+sys.path.insert(0, str(src))
+os.environ["SK242_NATIVE"] = "0"      # a loaded extension cannot be overwritten on Windows
+import frame_native  # noqa: E402
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("--windows", type=Path)
+parser.add_argument("--check", action="store_true")
+args = parser.parse_args()
+windows = args.windows or args.check or sys.platform == "win32"
 out = root / "tmp" / "_frame.c"
 out.parent.mkdir(exist_ok=True)
-lib = Path(sys.base_prefix) / "libs" / f"python{sys.version_info.major}{sys.version_info.minor}.lib"
-binary = src / ("_frame" + sysconfig.get_config_var("EXT_SUFFIX"))
+python = args.windows or Path(sys.base_prefix)
+include = python / "include" if args.windows else sysconfig.get_path("include")
+binary = src / ("_frame" + (".cp312-win_amd64.pyd" if windows else sysconfig.get_config_var("EXT_SUFFIX")))
+functions = {"trafficproc": {}}      # digest of every compiled function: frame_native.install() compares them at startup
+
+
+def stamp(module, text, node):
+    functions.setdefault(module, {})[node.name] = frame_native.digest("\n".join(text.split("\n")[node.lineno-1:node.end_lineno]))
+
+
+def used_globals(table):
+    names = {s.get_name() for s in table.get_symbols() if s.is_global()}
+    return names.union(*(used_globals(c) for c in table.get_children()))
+
+
 # Compile the reference motion code itself to keep the two implementations aligned.
 traffic = (src / "trafficproc.py").read_text(encoding="utf-8")
 types = {"_glide": "t frame_dt k cv w", "_ease_z": "k", "_settle": "frame_dt",
@@ -20,8 +52,10 @@ for node in ast.parse(traffic).body:
     if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "GLIDE_TAU":
         code += "\ncdef double " + ast.unparse(node) + "\n"
     if isinstance(node, ast.FunctionDef) and node.name in types:
+        stamp("trafficproc", traffic, node)
         fields = ", ".join(f"{key}=cython.double" for key in types[node.name].split())
         code += f"\n@cython.locals({fields})\n{ast.unparse(node)}\n"
+code += "\ndef install_trafficproc(module):\n" + "".join(f"    module.{name} = {name}\n" for name in types)
 # Use the same lighting rules in both paths. Resolve module constants through
 # night so runtime changes (including the beam mode) remain visible.
 lighting = {
@@ -45,15 +79,23 @@ class ModuleNames(ast.NodeTransformer):
         return node
 
 
-def compile_methods(module, cls, methods, globals_, functions=None):
+def compile_methods(module, cls, methods, globals_, helpers=None):
     ref = module + "_module"
-    tree = ast.parse((src / (module+".py")).read_text(encoding="utf-8"))
+    text = (src / (module+".py")).read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    scopes = {c.get_name(): c for c in symtable.symtable(text, module, "exec").get_children()}
+    scopes.update({c.get_name(): c for c in scopes[cls].get_children() if c.get_name() in methods})
     owner = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls)
     result = f"\ncdef object {ref}\n"
-    functions = functions or {}
-    for nodes, selected in ((owner.body, methods), (tree.body, functions)):
+    helpers = helpers or {}
+    known = {*globals_.split(), *methods, *helpers, *dir(builtins), "math"}
+    missing = set().union(*(used_globals(scopes[name]) for name in (*methods, *helpers))) - known
+    if missing:
+        raise SystemExit(f"{module}.py: add {' '.join(sorted(missing))} to the globals passed to compile_methods")
+    for nodes, selected in ((owner.body, methods), (tree.body, helpers)):
         for f in nodes:
             if isinstance(f, ast.FunctionDef) and f.name in selected:
+                stamp(module, text, f)
                 fields = ", ".join(f"{key}=cython.double" for key in selected[f.name].split())
                 if fields:
                     result += f"@cython.locals({fields})\n"
@@ -61,7 +103,7 @@ def compile_methods(module, cls, methods, globals_, functions=None):
     result += f"def install_{module}(module):\n    global {ref}\n    {ref} = module\n"
     for name in methods:
         result += f"    module.{cls}.{name} = {name}\n"
-    for name in functions:
+    for name in helpers:
         result += f"    module.{name} = {name}\n"
     return result
 
@@ -72,13 +114,28 @@ code += compile_methods("night", "Night", lighting,
 code += compile_methods("render", "Renderer",
                         {"_actors":"", "_draw_vehicle_models":"", "_draw_ped_models":"", "_moving_part":""},
                         "WHITE ZERO ONE UP V3 AUDIT3D RL rl Batch _keep actors birdart characterart gait_cycle "
-                        "carmesh gl3d modelpool time vehicles weaponart character_tier",
+                        "carmesh gl3d modelpool time vehicles weaponart character_tier "
+                        "civicmoves rescueart streetreactions",
                         {"_rigid_mat":"x y z h pitch roll ch sh cp sp cr sr",
                          "_wheel_mat":"spin steer tx ty tz cs ss ca sa l00 l01 l02 l10 l11 l12 l20 l21 l22 "
                                       "m0 m4 m8 m12 m1 m5 m9 m13 m2 m6 m10 m14"})
+pyx = frame_native.digest((src / "_frame.pyx").read_text(encoding="utf-8"))
+if args.check:
+    built = frame_native.read_manifest()
+    current = built.get("functions") == functions and frame_native.matches(built, binary)
+    print("_frame is up to date" if current else "_frame is out of date: run tools/build_frame.py")
+    sys.exit(not current)
+code += f"\nFUNCTIONS = { {module: list(names) for module, names in functions.items()} !r}\n"
 generated = out.with_suffix(".pyx")
 generated.write_text(code, encoding="utf-8")
 subprocess.run([sys.executable, "-m", "cython", "-3", generated, "-o", out], check=True)
-subprocess.run([sys.executable, "-m", "ziglang", "cc", "-shared", "-O3", "-ffp-contract=off",
-                "-I", sysconfig.get_path("include"), out, lib, "-o", out.with_suffix(".pyd"), "-s"], cwd=out.parent, check=True)
-binary.write_bytes(out.with_suffix(".pyd").read_bytes())
+command = [sys.executable, "-m", "ziglang", "cc", "-shared", "-O3", "-ffp-contract=off", "-I", include, out]
+if windows:
+    command += [python / "libs" / "python312.lib", "-target", "x86_64-windows-gnu"]
+else:
+    command.append("-fPIC")
+built = out.with_suffix(binary.suffix)
+subprocess.run([*command, "-o", built, "-s"], cwd=out.parent, check=True)
+binary.write_bytes(built.read_bytes())
+(src / "_frame.json").write_text(json.dumps({"binary": hashlib.sha1(binary.read_bytes()).hexdigest(), "pyx": pyx,
+                                             "functions": functions}, indent=1) + "\n", encoding="utf-8")

@@ -203,6 +203,7 @@ def _import_game():
 
 
 import numpy as np   # noqa: E402 - defer heavier imports until the early splash is visible
+import frame_native   # noqa: E402
 import fastrl   # noqa: E402,F401 - raw cffi functions behind the plain-argument pyray names (SK242_FASTRL=0 turns it off)
 
 if _EARLY_CFG is not None:
@@ -323,39 +324,85 @@ def log(msg):
     print(msg)
 
 
+class Off:
+    """Stands in for an optional part of the city that failed to load: every attribute and call gives this empty, false object."""
+
+    def __init__(self, **known):
+        self.__dict__.update(known)
+
+    def __getattr__(self, name):
+        if name.startswith("__"):                       # copy / pickle / numpy look for their protocols here
+            raise AttributeError(name)
+        return self
+
+    def __call__(self, *a, **kw):
+        return self
+
+    def __bool__(self):
+        return False
+
+    def __len__(self):
+        return 0
+
+    def __iter__(self):
+        return iter(())
+
+
+def optional(name, make, **known):
+    """make(), or Off when it fails: an extra that cannot load must not stop the game from starting.
+    `known`: attributes of the stand-in where empty will not do (a distance)."""
+    try:
+        return make()
+    except Exception:  # noqa: BLE001
+        log(f"[game] {name} left out:\n" + traceback.format_exc())
+        return Off(**known)
+
+
 class Guard:
     """Runs a subsystem; repeated failures disable it instead of crashing the whole game."""
+    CORE = {"sim", "render", "people and vehicles", "hud", "stream"}   # never given up: tried again every second
 
     def __init__(self, hud_msg):
         self.errors = {}
         self.streak = {}                                # failures in a row: only these disable a subsystem
         self.disabled = set()
+        self.retry = {}                                 # when a disabled CORE part is tried again
         self.msg = hud_msg
         self.ms = {}                                    # this frame's time per subsystem (for the hitch log)
 
     def run(self, name, fn, *a, **kw):
-        if name in self.disabled:
-            return None
         t0 = time.perf_counter()
+        try:
+            return self.part(name, fn, *a, **kw)
+        finally:
+            self.ms[name] = self.ms.get(name, 0.0) + (time.perf_counter() - t0) * 1000
+
+    def part(self, name, fn, *a, **kw):
+        """run() without the timing: for the pieces of a subsystem that is timed as a whole."""
+        if name in self.disabled and (name not in self.CORE or time.monotonic() < self.retry[name]):
+            return None
         try:
             r = fn(*a, **kw)
             if self.streak:
                 self.streak.pop(name, None)             # it works again: a rare hiccup must not add up to a shutdown
+                self.disabled.discard(name)
             return r
         except SystemExit:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             n = self.errors.get(name, 0) + 1
             self.errors[name] = n
             k = self.streak[name] = self.streak.get(name, 0) + 1
             if n <= 3:
                 log(f"[guard] {name} failed ({n}):\n" + traceback.format_exc())
-            if k >= 8:
-                self.disabled.add(name)
-                self.msg((f'{name}' + TXT("main.0001")))
+            if frame_native.failed(e):
+                self.streak.pop(name, None)             # the Python version gets its own chances
+            elif k >= 8:
+                if name not in self.disabled:
+                    self.disabled.add(name)
+                    self.msg((f'{name}' + TXT("main.0001")))
+                self.retry[name] = time.monotonic() + 1.0
             return None
-        finally:
-            self.ms[name] = self.ms.get(name, 0.0) + (time.perf_counter() - t0) * 1000
 
 
 # ----------------------------------------------------------------------- world loading with fallbacks
@@ -1249,7 +1296,7 @@ def main():
             print((r_.stdout + r_.stderr).strip()[-600:])
         except Exception as e_:  # noqa: BLE001 - buses / markers are optional
             print(f"[game] extras skipped: {e_}")
-    sim.transit = load_while_drawing(lambda: transit.Transit(sim, _osm))
+    sim.transit = optional("transit", lambda: load_while_drawing(lambda: transit.Transit(sim, _osm)))
     if getattr(sim.transit, "stops", None):
         s_pts = [(s[0], s[1]) if isinstance(s, (tuple, list)) else (s["x"], s["y"]) for s in sim.transit.stops]
         loader.pulse("transit", s_pts, max_rings=10, radius=14.0, dur=0.85)
@@ -1257,17 +1304,17 @@ def main():
     lap("transit")
     import kids as kids_mod
     loader.tick(.85, "Жители")
-    sim.kids = load_while_drawing(lambda: kids_mod.Kids(sim))
+    sim.kids = optional("kids", lambda: load_while_drawing(lambda: kids_mod.Kids(sim)))
     log(f"[game] playgrounds / schools / pitches: {len(sim.kids.sites)}")
     lap("kids")
     import dogs as dogs_mod
-    sim.dogs = dogs_mod.Dogs(sim)
+    sim.dogs = optional("dogs", lambda: dogs_mod.Dogs(sim))
     import birds as birds_mod
-    sim.birds = birds_mod.Birds(sim)
+    sim.birds = optional("birds", lambda: birds_mod.Birds(sim))
     import rentals
-    sim.rentals = rentals.Rentals(sim)
+    sim.rentals = optional("rentals", lambda: rentals.Rentals(sim))
     log(f"[game] rental e-scooters: {len(sim.rentals.spots)}")
-    sim.works = works_mod.Works(sim)
+    sim.works = optional("works", lambda: works_mod.Works(sim), nearest=lambda x, y: 1e9)
     log(f"[game] building sites: {len(sim.works.sites)}")
     lap("dogs/birds/rentals/works")
     sim.crews = crews_mod.Crews(sim)
@@ -1404,18 +1451,19 @@ def main():
     for p_, m_ in gate_pl_:
         pois._menus[(p_[0], p_[1])] = m_
     import npclife
-    sim.npc_life = npclife.NpcLife(sim, hud.pois)
+    sim.npc_life = optional("npc life", lambda: npclife.NpcLife(sim, hud.pois))
     selfie = selfie_mod.Selfie(ROOT)
     selfie.terrain_horizon = renderer.foothills is not None
     cockpit = cockpit_mod.Cockpit(ROOT)
     gtc = gtchall.load(world) or mall_mod.Mall(world)
     if gtc.walk_in:
         gtc.open_shops(pois)
-    cafes = terraces.Terraces(world)
-    coins = wishes.Wishes(world)
-    malls = mallwalk.load(world, gtc, pois)
+    cafes = optional("terraces", lambda: terraces.Terraces(world))
+    coins = optional("wishes", lambda: wishes.Wishes(world))
+    malls = optional("malls", lambda: mallwalk.load(world, gtc, pois))
     sim.peds.hall = malls.in_hall if malls.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
+    renderer.part = guard.part
     apply_cfg(cfg, True)
 
     S = world.chunk

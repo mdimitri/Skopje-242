@@ -1,12 +1,59 @@
-"""Optional compiled frame loops. The Python paths remain available for other ABIs and comparison."""
+"""Optional compiled frame loops. The Python paths remain available for other ABIs and comparison.
+
+The extension holds compiled copies of functions from render.py, night.py and trafficproc.py. _frame.json (written by
+tools/build_frame.py) records what it was built from. A copy that no longer matches its source is not used, and one that fails
+while the game runs is swapped back for the Python function: both only cost speed."""
+import hashlib
+import inspect
+import json
 import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "frozen", False)                  # a packaged game: one build, no sources to compare
+
+
+def note(text):
+    print("[native] " + text, flush=True)
+
+
+def digest(text):
+    return hashlib.sha1("\n".join(line.rstrip() for line in text.strip().splitlines()).encode("utf-8")).hexdigest()
+
+
+def read_manifest(path=os.path.join(HERE, "_frame.json")):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def matches(manifest, binary, pyx=os.path.join(HERE, "_frame.pyx")):
+    """The binary is the one the manifest describes, and it was built from this _frame.pyx."""
+    try:
+        with open(binary, "rb") as f:
+            same = hashlib.sha1(f.read()).hexdigest() == manifest.get("binary")
+        with open(pyx, encoding="utf-8") as f:
+            return same and digest(f.read()) == manifest.get("pyx")
+    except OSError:
+        return False
+
 
 kernels = None
+manifest = {}
 if os.environ.get("SK242_NATIVE", "1") != "0":
     try:
         import _frame as kernels
-    except ImportError:
-        pass
+    except ModuleNotFoundError:
+        pass                                            # no build for this system
+    except Exception as e:  # noqa: BLE001 - a damaged or half-copied file
+        note(f"_frame could not be loaded ({e!r}), using Python")
+    if kernels and not FROZEN:
+        manifest = read_manifest()
+        if not matches(manifest, kernels.__file__):
+            note("_frame does not match _frame.json or _frame.pyx, using Python; run tools/build_frame.py")
+            kernels = None
 
 
 # Bind the renderer only in processes that actually load raylib.
@@ -20,3 +67,45 @@ def bind_graphics(rl):
         if [ffi.sizeof(t) for t in ("Mesh","Material","Shader","Matrix")] == [120,40,16,64]:
             driver = kernels.Draw(rl)
     return driver
+
+
+_installed = []                                         # (owner, compiled function, Python function)
+
+
+def install(module, cls=None):
+    """Put the compiled functions of `module` (methods of `cls`) in place, unless their source changed since the build."""
+    if not kernels:
+        return False
+    key = module.__name__.rpartition(".")[2]
+    funcs = manifest.get("functions", {}).get(key, {})
+    pairs, stale = [], []
+    for name in funcs or kernels.FUNCTIONS[key]:
+        owner = cls if cls is not None and name in vars(cls) else module
+        python = vars(owner).get(name)
+        if not FROZEN and (python is None or digest(inspect.getsource(python)) != funcs.get(name)):
+            stale.append(name)
+        pairs.append((owner, name, python))
+    if stale:
+        note(f"{key}.py changed since _frame was built ({', '.join(stale)}), using Python; run tools/build_frame.py")
+        return False
+    getattr(kernels, "install_" + key)(module)
+    _installed.extend((owner, vars(owner)[name], python) for owner, name, python in pairs)
+    return True
+
+
+def failed(error):
+    """After an exception that passed through a compiled function: back to the Python ones for the rest of the session.
+    True when that changed anything."""
+    tb, native = error.__traceback__, False
+    while tb is not None:
+        native = native or tb.tb_frame.f_code.co_filename.replace("\\", "/").endswith("_frame.pyx")
+        tb = tb.tb_next
+    if not (_installed and (native or "_frame." in str(error))):
+        return False
+    for owner, compiled, python in _installed:
+        for name, value in list(vars(owner).items()):   # by identity: wrappers keep a second name for the function they wrap
+            if value is compiled:
+                setattr(owner, name, python)
+    _installed.clear()
+    note("a compiled function failed, continuing in Python")
+    return True
