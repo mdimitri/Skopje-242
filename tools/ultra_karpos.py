@@ -10,6 +10,7 @@ import shapely as sh
 
 sys.path[:0] = ["src", "tools"]
 import geo, world, ultrabld, paving
+import karpos_inside
 from centar_facade import Building
 from centar_ministries import walls
 from centar_river import Part
@@ -47,15 +48,18 @@ def panel(w, a, b, lo, hi, col, d=0.13):
         w.quad(a, b, y, y + 0.027, d + 0.036, tuple(v * 0.71 for v in col))
 
 
+def gate_glazing(w, hi):
+    u=w.L/2
+    curtain(w, 0, u-2.35, -2, hi)
+    curtain(w, u+2.35, w.L, -2, hi)
+    curtain(w, u-2.35, u+2.35, 3.8, hi)
+
+
 def entry(w, u, floor):
     for sign in (-1, 1):
         a = u + sign * 2.35
         w.bar(a - 0.095, a + 0.095, floor, floor + 3.16, 0, 0.24, STEEL)
-        for t in (1.18, 0.05):
-            x = u + sign * t
-            w.bar(x - 0.035, x + 0.035, floor, floor + 3.16, 0.025, 0.173, GRAPHITE)
-        w.bar(u + sign * 0.29 - 0.022, u + sign * 0.29 + 0.022, floor + 0.82, floor + 1.68, 0.14, 0.27, STEEL)
-    w.bar(u - 2.46, u + 2.46, floor + 3.15, floor + 3.27, -0.01, 0.22, STEEL)
+    w.bar(u - 2.46, u + 2.46, floor + 3.15, 3.8, -0.01, 0.22, STEEL)
     for i in range(7):
         x = u - 4.8 + i * 1.6
         w.bar(x - 0.058, x + 0.058, 4.16, 4.32, 0.08, 3.8, GRAPHITE)
@@ -140,7 +144,7 @@ def corner(w):
 
 
 def display(w):
-    curtain(w, 0, w.L, -2, 5.1)
+    gate_glazing(w, 5.1)
     panel(w, 0, w.L, 5.1, TOP, RED)
     w.bar(0, w.L, 19, TOP, 0, 1.27, IVORY)
     w.bar(0.41, w.L - 0.41, 6.1, 15.9, 0.13, 0.69, GRAPHITE)
@@ -249,7 +253,10 @@ def mall(q, W):
                 curtain(w, 1.3, l - 1.3, h + 0.25, h + 4.5, 0.48)
                 for k in np.arange(1.3, l - 1, 4.3):
                     w.bar(k, k + 0.24, h, h + 4.83, 0.46, 1.15, STEEL)
-        elif i in (18, 19, 20, 23, 26, 27, 33, 34, 35, 36):
+        elif i==27:
+            gate_glazing(w,19.1)
+            w.bar(0,l,19.1,TOP,-.15,.26,IVORY)
+        elif i in (18, 19, 20, 23, 26, 33, 34, 35, 36):
             curtain(w, 0, l, -2, 19.1)
             w.bar(0, l, 19.1, TOP, -0.15, 0.26, IVORY)
         elif i in [2, 4, 6, 9, 10, 12]:
@@ -282,10 +289,11 @@ def mall(q, W):
         district=DISTRICT,
         status="Karpos retail",
         freestanding=False,
-        extra={"noStairs": True, "noSkirt": True, "solids": m.solids},
+        extra={"noStairs": True, "noSkirt": True, "solids": m.solids, "gates":karpos_inside.doors(ws)},
         night_attr="_WINDOW_ID",
     )
 
+    karpos_inside.build(W,ws)
 
 def forecourt(q, W):
     fixtures = Part(-3010, -760)

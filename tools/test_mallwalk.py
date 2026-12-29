@@ -28,7 +28,7 @@ class MallWalk(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         world = self.world = SimpleNamespace(ultra_roofs={}, ultra_shapes=[], gates={}, _ultra=SimpleNamespace(sources={}))
-        for i, (shell, interior) in enumerate(mallwalk.SITES.items()):
+        for i, (shell, interior) in enumerate(list(mallwalk.SITES.items())[:2]):
             for name in (shell, interior):
                 asset = Path(tmp.name) / name / (name + ".glb")
                 asset.parent.mkdir()
@@ -120,6 +120,21 @@ class MallWalk(unittest.TestCase):
         malls.update(self.sim, .1)
         self.assertEqual(gl3d._sun_state["hall"], malls.gtc_light)
         self.assertEqual(gl3d._sun_state["mallGrid"][2], 0.)
+
+    def test_keep_remote_stair_mesh_detailed_inside(self):
+        from renderer_v2.streaming import BuildingStream
+        virtual = self.world._ultra
+        virtual.sources["flight"] = Path("osm_square_tri_steps.glb")
+        mallwalk.load(self.world, self.gtc, self.pois)
+        off = 1 << 44
+        virtual.entries = {off: (None, None, [("bin", "flight", 0, 3, 0)])}
+        self.world.chunks = {0: {"lod": [((300, 0, 0), (304, 3, 2), [(17, 0, 3)])]}}
+        stream = BuildingStream()
+        self.addCleanup(stream.worker.shutdown)
+        stream.eye = (200, 1, 0)
+        self.assertEqual(stream.levels(SimpleNamespace(world=self.world), 0, off), (0,))
+        stream.eye = (-400, 1, 0)
+        self.assertEqual(stream.levels(SimpleNamespace(world=self.world), 0, off), (3,))
 
     def test_clients_and_camera(self):
         malls = mallwalk.load(self.world, self.gtc, self.pois)

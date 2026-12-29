@@ -102,6 +102,8 @@ class Hall:
         import gl3d
         import mall
         u, v = mall.C[0] * mall.CA + mall.C[1] * mall.SA, mall.C[1] * mall.CA - mall.C[0] * mall.SA
+        self.grid = [*mall.C, self.floors[1]-self.floors[0], self.floors[0]]
+        gl3d._sun_state["mallGrid"] = self.grid
         gl3d._sun_state["hall"] = [float(c) for a0, n0, a1, n1 in LIT for c in (u + (a0 + a1) / 2, v + (n0 + n1) / 2, (a1 - a0) / 2, (n1 - n0) / 2)], [
             mall.CA, mall.SA, self.floors[0] - .35, self.ceilings[2] + .1]
         self.people, self.pigeons = {}, []

@@ -1,7 +1,7 @@
-"""Pedestrians, counters and camera ceilings in the two Aerodrom shopping centres.
+"""Pedestrians, counters and camera ceilings in installed public interiors.
 
 Their installed interior plans use the City Trade Centre's world-space shop and
-lane coordinates. Only GTC has moving escalators, and pigeons.
+lane coordinates. Only GTC has moving escalators and pigeons.
 """
 import json
 import random
@@ -13,6 +13,16 @@ import gtchall
 SITES = {
     "osm_189887862_Retail_centre_189887862": "osm_square_biser_inside",
     "osm_38002609_Jane_Sandanski_retail_centre": "osm_square_tri_inside",
+    "osm_189429723_Karpos": "osm_square_karpos_inside",
+    "osm_175671949_CairGeorge": "osm_square_cair_george_inside",
+    "osm_1002371696_KiselaCinema": "osm_square_kisela_cinema_inside",
+    "osm_1289766262_Sky": "osm_square_cevahir_inside",
+    "osm_587843385_JaneArena": "osm_square_jane_inside",
+    "osm_587843393_ArenaHotel": "osm_square_arena_hotel_inside",
+    "osm_929607481_GaziBusiness": "osm_square_gazi_business_inside",
+    "osm_37995832_GaziOffice": "osm_square_gazi_office_inside",
+    "osm_38253966_Novomak": "osm_square_novomak_inside",
+    "osm_28221187_EastGate": "osm_square_eastgate_inside",
 }
 
 
@@ -24,7 +34,8 @@ class Hall(gtchall.Hall):
         self.light = None
         if "lighting" in plan:
             x, z, c, s, boxes = plan["lighting"]
-            self.grid = [x, z, self.floors[1]-self.floors[0], self.floors[0]]
+            pitch = self.floors[1]-self.floors[0] if len(self.floors) > 1 else 0.
+            self.grid = [x, z, pitch, self.floors[0]]
             u, v = x*c + z*s, z*c - x*s
             rects = [value for a, b, r, t in boxes for value in
                      (u + (a+r)/2, v + (b+t)/2, (r-a)/2, (t-b)/2)]
@@ -80,7 +91,8 @@ class Malls:
         self.original_sale = pois.served
         self.counters = {}
         for hall in halls:
-            hall.open_shops(pois)
+            if hall.shops:
+                hall.open_shops(pois)
             for s in hall.shops:
                 self.counters[(*s["at"], s["y"])] = hall
         pois.served = self.sold
@@ -98,14 +110,17 @@ class Malls:
     def update(self, sim, dt):
         import gl3d
         self.gtc.update(sim, dt)
-        # GTC and these two malls are far apart. Share the shader's five rectangles.
+        # Share the shader mask between sites, prioritising the closest footprint.
         x, z = sim.focus()[:2]
-        grid = (0., 0., 0., 0.)
+        grid = getattr(self.gtc, "grid", (0., 0., 0., 0.))
+        nearest = 80.**2
         light = self.gtc_light
         for hall in self.halls:
             hall.update(sim, dt)
             a, b, c, d = hall.box
-            if hall.light and a-80 < x < b+80 and c-80 < z < d+80:
+            dist = max(a-x, 0., x-b)**2 + max(c-z, 0., z-d)**2
+            if hall.light and dist < nearest:
+                nearest = dist
                 light, grid = hall.light, hall.grid
         gl3d._sun_state["mallGrid"] = grid
         gl3d._sun_state["hall"] = light
@@ -118,6 +133,11 @@ def load(world, gtc, pois):
     sources = world._ultra.sources
     interiors = {sources[b].stem: sources[b] for b, shape, _ in world.ultra_shapes if shape.get("all") and b in sources}
     halls = []
+    # Keep doors, merchandise and separate staircase meshes at the shell's tier
+    # throughout the visit, even when their own bounds are several shops away.
+    groups = {}
+    if getattr(gtc, "walk_in", False) and hasattr(gtc, "box"):
+        groups["osm_square_gtc_"] = ("osm_28212881_GTC", gtc)
     for i, (b, *_) in world.ultra_roofs.items():
         if not world.gates.get(i) or b not in sources:
             continue
@@ -126,11 +146,20 @@ def load(world, gtc, pois):
             with interior.with_name("manifest.json").open(encoding="utf-8") as file:
                 plan = json.load(file)[0]["hall"]
             halls.append(Hall(plan))
-            # Exact flat platforms for the open steel staircase at Tri Biseri.
+            groups[interior.stem.removesuffix("inside")] = (sources[b].stem, halls[-1])
+            # Individual platforms keep adjacent risers separate in narrow stairs.
             for tread in plan.get("treads", ()):
                 x, z = tread[:2]
                 platform = (0, *tread, tread[-1])
                 for i in range(int((x - 1.3) // 8), int((x + 1.3) // 8) + 1):
                     for j in range(int((z - 1.3) // 8), int((z + 1.3) // 8) + 1):
                         world.pg2.setdefault((i, j), []).append(platform)
+    bounds = {}
+    for prefix, (shell, hall) in groups.items():
+        a, b, c, d = hall.box
+        box = (a, hall.floors[0], c), (b, hall.ceilings[-1], d)
+        for key, file in sources.items():
+            if file.stem == shell or file.stem.startswith(prefix):
+                bounds[key] = box
+    world._ultra.walkable_bounds = bounds
     return Malls(gtc, halls, pois) if halls else gtc

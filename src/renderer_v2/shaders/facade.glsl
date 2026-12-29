@@ -7,7 +7,17 @@ float stoneNoise(vec2 p){
 }
 
 // Distance to the closest actual ceiling strip in local metres.
-vec2 stripOffset(vec2 q,bool biser){
+vec2 stripOffset(vec2 q,bool biser,float level){
+    // GTC has a narrower third floor. The light grid begins two metres inside each plan.
+    if(abs(mallGrid.z-4.5)<.01){
+        vec2 start=level>1.5 ? vec2(-96.,-18.) : vec2(-124.48,-75.38);
+        vec2 stepM=vec2(4.4,3.1);
+        vec2 centre=start+round((q-start)/stepM)*stepM;
+        if(abs(centre.y)<3.6 && ((centre.x>-88. && centre.x<-30.) ||
+           (centre.x>-10. && centre.x<55.)) && level<1.5) return vec2(5.);
+        return q-centre;
+    }
+    if(mallGrid.z>4.6) return mod(q+vec2(2.5,2.),vec2(5.,4.))-vec2(2.5,2.);
     if(biser){
         vec2 c=clamp(round((q-vec2(-1,10))/vec2(5,4)),vec2(-2,0),vec2(2,5))*vec2(5,4)+vec2(-1,10);
         if(c.x>-9. && c.x<6.6 && c.y>=14. && c.y<=29.) c.y=q.y<20. ? 10. : 30.;
@@ -21,14 +31,15 @@ vec2 stripOffset(vec2 q,bool biser){
 vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
     mat2 local=mat2(hallSide.x,-hallSide.y,hallSide.y,hallSide.x);
     vec2 q=local*(wp.xz-mallGrid.xy);
-    bool biser=mallGrid.z>4.;
+    bool biser=abs(mallGrid.z-4.2)<.01;
     float level=round((wp.y-mallGrid.w)/mallGrid.z);
     float h=wp.y-mallGrid.w-level*mallGrid.z;
-    float ceiling=biser ? (level<.5 ? 3.85 : 3.59) : 3.48;
+    float ceiling=biser ? (level<.5 ? 3.85 : 3.59) : mallGrid.z-(mallGrid.z>4.6 ? .47 : .35);
     float above=mod(wp.y-mallGrid.w+.12,mallGrid.z)-.12;
-    vec2 offset=stripOffset(q,biser);
+    vec2 offset=stripOffset(q,biser,level);
     float pool=exp(-dot(offset,offset)*.29);
     vec2 atrium=biser ? (q-vec2(-2.9,22.))/vec2(6.,8.) : (q-vec2(10.5,8.5))/vec2(4.,3.);
+    if(mallGrid.z>4.4) atrium=vec2(q.x/70.,q.y/8.);
     float sky=exp(-dot(atrium,atrium))*(1.-clamp(wetInfo.z,0.,1.));
     float ndv=clamp(dot(N,V),0.,1.);
     float rim=pow(1.-ndv,4.);
@@ -55,7 +66,7 @@ vec3 mallSurface(vec3 base,vec3 N,vec3 V,bool glass,bool metal,float dist){
         float wear=(.5*patina+.24*grain+.26*scuff)*(1.-smoothstep(8.,25.,dist));
         lit*=1.08+.085*(tile-.5)-.2*wear-.36*joint-.085*scuff*(1.-smoothstep(3.,9.,dist));
         vec2 hit=q+local*R.xz*(ceiling-.09)/max(R.y,.08);
-        vec2 strip=max(abs(stripOffset(hit,biser))-vec2(biser ? .74 : .57,.14),0.);
+        vec2 strip=max(abs(stripOffset(hit,biser,level))-vec2(biser ? .74 : .57,.14),0.);
         float blur=.12+.7*wear+.018*dist;
         float shine=exp(-dot(strip,strip)/(blur*blur));
         vec2 windowBox=max(abs(hit-vec2(-2.9,22.))-vec2(4.8,6.8),0.);

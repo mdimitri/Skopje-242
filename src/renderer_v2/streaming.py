@@ -85,7 +85,16 @@ class BuildingStream:
             first = orig[1] if orig else 0
             spans = sorted((start, lo, hi) for lo, hi, parts in ch.get("lod", ())
                            for mat, start, n in parts if mat == 17 and start >= first)
-            self.bounds[key] = [(lo, hi) for _, lo, hi in spans] if len(spans) == len(adds) else []
+            rooms = getattr(st.world._ultra, "walkable_bounds", {})
+            bounds = []
+            if len(spans) == len(adds):
+                for (_, lo, hi), item in zip(spans, adds):
+                    if item[0] == "bin" and item[1] in rooms:
+                        lower, upper = rooms[item[1]]
+                        lo = tuple(map(min, lo, lower))
+                        hi = tuple(map(max, hi, upper))
+                    bounds.append((lo, hi))
+            self.bounds[key] = bounds
         previous = self.current.get(key, ())
         return select(self.bounds[key], self.eye, previous, self.scale)
 

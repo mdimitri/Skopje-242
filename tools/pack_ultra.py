@@ -86,4 +86,8 @@ def publish(source):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", type=Path, default=ROOT / "assets/buildings")
-    publish(parser.parse_args().source)
+    source = parser.parse_args().source
+    publish(source)
+    if source.resolve() == ROOT / "assets/buildings" and (ROOT / "data/cache/world/manifest.json").exists():
+        from ultra_progress import draw_map
+        draw_map()
