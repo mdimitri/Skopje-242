@@ -164,7 +164,7 @@ class GameCritters:
         bodies = [(b.x, b.y, b.vx, b.vy, b.kind) for b in getattr(sim, "bodies", ()) if b.vx * b.vx + b.vy * b.vy > 0.64 and near(b)]
         peds = [(p.pid, p.x, p.y, p.vx, p.vy, p.mode, p.arch) for p in sim.peds.list
                 if p.mode in ("walk", "fight", "brawl", "rage") and near(p)] if dg is not None else []
-        env = (fx, fy, vx, vy, sim.mode, (wk.x, wk.y, wk.vx, wk.vy, wk.health) if wk is not None else None,
+        env = (fx, fy, vx, vy, "pigeon" if getattr(sim, "pigeon", None) else sim.mode, (wk.x, wk.y, wk.vx, wk.vy, wk.health) if wk is not None else None,
                (car.x, car.y, car.vx, car.vy, car.kind) if car is not None else None, sim.clock.hour, cars, bodies, peds)
         m["cr"] = (env, self.bev, self.dev)
         self.bev, self.dev = [], []

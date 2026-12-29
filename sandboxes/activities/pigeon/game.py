@@ -1,0 +1,591 @@
+"""Гулаб: choose a neighbourhood, wake up on a random Ultra roof there and roam. main.py calls Roam.frame instead of its own frame."""
+import json
+import math
+import random
+from functools import lru_cache
+from types import SimpleNamespace
+
+import numpy as np
+import pyray as rl
+
+import font
+from sandboxes.runtime.manager import GOLD, INK, MILK, PAPER, RED, Canvas, text
+
+from .bird import ASSETS, D2R, SOUNDS, Bird, clamp, ss, turn
+from .player import Player
+from .vision import Vision
+
+HOODS = json.loads((ASSETS / "hoods.json").read_text("utf8"))     # neighbourhoods with Ultra roofs, tools/pigeon_hoods.py
+BIRDS = json.loads((ASSETS / "birds.json").read_text("utf8"))
+GESTURES = {rl.KEY_ONE: "peck", rl.KEY_TWO: "coo", rl.KEY_THREE: "ruffle-and-shake", rl.KEY_FOUR: "stretch-left-wing-and-leg",
+            rl.KEY_FIVE: "bow-and-coo", rl.KEY_SIX: "preen-left-wing", rl.KEY_SEVEN: "poop", rl.KEY_EIGHT: "scratch-head", rl.KEY_NINE: "yawn"}
+HELP = (("Глувче", "глава и поглед"), ("W A S D", "одење и лет"), ("Space", "скок / држи 1 с за лет"), ("Shift", "трчање / нуркање"), ("S", "кочење и слетување"),
+        ("F", "лебдење"), ("Q E X Z", "буре, салто, вител"), ("Alt", "слободен поглед"), ("1 – 9", "колвање, гугање, чистење…"), ("B", "друг вид очи"),
+        ("C", "поглед: очи, одзади, одозгора"), ("H", "помош"), ("Esc", "друго маало"))
+EYES, CHASE, TOP = range(3)
+
+
+# ------------------------------------------------------------------ choosing
+def choose(music=None, aud=None, volume=0., back="Назад"):
+    """The neighbourhood cards. Returns (hood, bird, name), None to go back or False when the window closes."""
+    rng = random.Random()
+    pictures, scroll, aim, sel, first = {}, 0., 0., 0, True
+    cards = [None]+list(range(len(HOODS)))                       # None: surprise me
+    cols, cw, ch, x0, y0 = 6, 190, 146, 50, 196
+    rows = math.ceil(len(cards)/cols)
+    end = max(0, rows*ch-(720-y0-14))
+
+    def picture(path):
+        if path not in pictures:
+            t = pictures[path] = rl.load_texture(str(path))
+            rl.gen_texture_mipmaps(rl.ffi.addressof(t))
+            rl.set_texture_filter(t, rl.TEXTURE_FILTER_TRILINEAR)
+        return pictures[path]
+
+    def show(t, x, y, w, h, tint=rl.WHITE):
+        k = min(t.width/w, t.height/h)
+        rl.draw_texture_pro(t, (t.width/2-w*k/2, t.height/2-h*k/2, w*k, h*k), (x, y, w, h), (0, 0), 0, tint)
+
+    def pick_bird():
+        b = rng.randrange(len(BIRDS))
+        return b, rng.choice(BIRDS[b]["names"])
+    bird, name = pick_bird()
+    try:
+        while not rl.window_should_close():
+            if music:
+                music.update()
+            if aud:
+                aud.update(paused=True)
+                aud.reap()
+            ui = Canvas()
+            if first:
+                ui.click = False
+            step = rl.is_key_pressed(rl.KEY_RIGHT)-rl.is_key_pressed(rl.KEY_LEFT)+cols*(rl.is_key_pressed(rl.KEY_DOWN)-rl.is_key_pressed(rl.KEY_UP))
+            if step:
+                sel = clamp(sel+step, 0, len(cards)-1)
+                aim = clamp(aim, (sel//cols+1)*ch-(720-y0-14), sel//cols*ch)
+            aim = clamp(aim-rl.get_mouse_wheel_move()*90, 0, end)
+            scroll += (aim-scroll)*(1-math.exp(-14*rl.get_frame_time()))
+            chosen = not first and rl.is_key_pressed(rl.KEY_ENTER)
+            leave = not first and rl.is_key_pressed(rl.KEY_ESCAPE)
+            rl.begin_drawing()
+            rl.clear_background(INK)
+            rl.begin_mode_2d(ui.camera)
+            try:
+                rl.draw_rectangle_gradient_v(-2000, -720, 5280, 2160, (23, 45, 40, 255), INK)
+                moved = rl.get_mouse_delta()
+                for i, h in enumerate(cards):
+                    x, y = x0+i % cols*(cw+8), y0+i//cols*ch-scroll
+                    if y > 720 or y < y0-ch:
+                        continue
+                    hot = ui.y > y0-8 and ui.hit(x, y, cw, ch-10)
+                    if hot and (moved.x or moved.y or ui.click):
+                        sel = i
+                    if hot and ui.click:
+                        chosen = True
+                    if h is None:
+                        rl.draw_rectangle_gradient_v(x, int(y), cw, ch-10, RED, (96, 30, 60, 255))
+                        text("?", x+cw/2, y+4, 84, GOLD, "cond", 0, True)
+                        label = "Изненади ме!"
+                    else:
+                        show(picture(ASSETS / "hoods" / f"{h:02d}.jpg"), x, y, cw, ch-10)
+                        label = HOODS[h]["name"]
+                    rl.draw_rectangle_gradient_v(x, int(y+ch-58), cw, 48, rl.BLANK, (10, 12, 14, 235))
+                    text(label, x+cw/2, y+ch-36, 18, GOLD if i == sel else MILK, True, cw-14, True)
+                    if i == sel:
+                        rl.draw_rectangle_lines_ex((x-2, y-2, cw+4, ch-6), 3, GOLD)
+                rl.draw_rectangle_gradient_v(-2000, -720, 5280, 720+y0-8, INK, (23, 45, 40, 255))
+                text("ГУЛАБ", x0, 18, 74, MILK, "cond")
+                text("Од кој покрив полетуваш денес?", x0+2, 100, 24, GOLD, True, 520)
+                text("Стрелки или глувче, Enter за полетување", x0+2, 134, 17, PAPER, False, 520)
+                show(picture(ASSETS / f"{bird:02d}.jpg"), 640, 16, 208, 156)
+                text(name, 866, 26, 25, MILK, True, 366)
+                text(BIRDS[bird]["class"], 866, 60, 18, GOLD, False, 366)
+                if ui.button(866, 122, 176, 46, "Друг гулаб") or rl.is_key_pressed(rl.KEY_R):
+                    bird, name = pick_bird()
+                if ui.button(1054, 122, 176, 46, back, RED):
+                    leave = True
+                if end:
+                    rl.draw_rectangle_rounded((1246, y0+scroll/end*(510-90), 6, 90), 1, 4, GOLD)
+            finally:
+                rl.end_mode_2d()
+                rl.end_drawing()
+                first = False
+            if leave:
+                return None
+            if chosen:
+                h = cards[sel]
+                return (rng.randrange(len(HOODS)) if h is None else h), bird, name
+        return False
+    finally:
+        for t in pictures.values():
+            rl.unload_texture(t)
+        font.clear_latch()
+
+
+# ------------------------------------------------------------------ what the bird can stand on
+class City:
+    """Heights in metres. Ultra roofs, balconies and ledges come from the drawn triangles."""
+    def __init__(self, world):
+        self.w = world
+        self.near = {}
+        for i, asset in world.ultra_roofs.items():
+            ring = np.array(world.buildings[i]["ring"])
+            (x0, y0), (x1, y1) = ring.min(0)-2, ring.max(0)+2
+            for a in range(int(x0//8), int(x1//8)+1):
+                for b in range(int(y0//8), int(y1//8)+1):
+                    self.near.setdefault((a, b), []).append((asset, (x0, y0, x1, y1), i))
+        self.levels = lru_cache(20000)(self._levels)
+
+    def _levels(self, i, x, z):
+        """Every up or down facing surface of an Ultra building above a point given in 5 cm steps, lowest first."""
+        import firestairs
+        path, (offset, count), base, _, dx, dz = self.w.ultra_roofs[i]
+        x, z = x*.05-dx, z*.05-dz
+        a, u, v, det = firestairs._patch(path, offset, count, 2*math.floor(x/2), 2*math.floor(z/2))
+        px, pz = x-a[:, 0], z-a[:, 2]
+        s, t = (px*v[:, 2]-pz*v[:, 0])/det, (pz*u[:, 0]-px*u[:, 2])/det
+        hit = (s >= -1e-6) & (t >= -1e-6) & (s+t <= 1.000001)
+        return tuple(np.sort(base+(a[:, 1]+s*u[:, 1]+t*v[:, 1])[hit]).tolist())
+
+    def ultra(self, x, z, y):
+        """(building, levels) of the Ultra models at a point; from well above only the roof's top is worth knowing."""
+        for asset, (x0, z0, x1, z1), i in self.near.get((int(x//8), int(z//8)), ()):
+            if x0 <= x <= x1 and z0 <= z <= z1 and y < asset[3]+8:
+                yield i, self.levels(i, round(x*20), round(z*20))
+
+    def floor(self, x, z, top):
+        """Highest surface at (x, z) that is not above `top`."""
+        w = self.w
+        best = w.ground_y(x, z)
+        d = w.deck_h(x, z)
+        if d is not None and best < d <= top:
+            best = d
+        h = w.plat_h(x, z, top-.7)
+        if h is not None and h > best:
+            best = h
+        for _, levels in self.ultra(x, z, top):
+            for h in reversed(levels):
+                if h <= top:
+                    best = max(best, h)
+                    break
+        return best
+
+    def wall(self, x, z, top):
+        """Is (x, z) inside a building, or under the ground, for feet at `top`?"""
+        w = self.w
+        return w.ground_y(x, z) > top or w.plat_wall(x, z, top-.7)
+
+    def open(self, x, y, z, heading):
+        """Under the open sky, free to look and fly ahead, and not down in a light shaft."""
+        def top(a, r):
+            return self.floor(x+math.cos(a)*r, z-math.sin(a)*r, 1e4)-y
+        if top(0, 0) > .05 or self.wall(x, z, y+.2) or any(top(heading, r) > .35 for r in (.4, .8, 1.5, 3, 5, 8)):
+            return False
+        return sum(max(top(heading+i*math.pi/4, r) for r in (.7, 1.6, 3.5)) > 1.2 for i in range(1, 8)) <= 3
+
+    def roofs(self, hood):
+        """Ultra buildings of a neighbourhood."""
+        if not hasattr(self, "by_hood"):
+            import places
+            find = places.Places(self.w)
+            self.by_hood = {}
+            for i in self.w.ultra_roofs:
+                ring = np.array(self.w.buildings[i]["ring"])
+                self.by_hood.setdefault(find.where(*ring.mean(0)), []).append(i)
+        return self.by_hood.get(hood) or list(self.w.ultra_roofs)
+
+    def perch(self, hood, rng):
+        """A flat spot near the edge of a random Ultra roof: x, y, z and the heading that looks out over the street."""
+        w = self.w
+        names = self.roofs(hood)
+        for i in rng.sample(names, len(names)):
+            asset, ring = w.ultra_roofs[i], np.array(w.buildings[i]["ring"])
+            lo, hi = ring.min(0), ring.max(0)
+            a, b = ring, np.roll(ring, -1, 0)
+            spots = []
+            for _ in range(90):
+                x, z = (rng.uniform(lo[k], hi[k]) for k in (0, 1))
+                if not w._in_ring(x, z, w.buildings[i]["ring"]):
+                    continue
+                k = np.clip((((x, z)-a)*(b-a)).sum(1)/np.maximum(((b-a)**2).sum(1), 1e-9), 0, 1)
+                out = a+(b-a)*k[:, None]-(x, z)
+                d = np.hypot(*out.T)
+                j = int(d.argmin())
+                h = [(self.levels(i, round((x+p)*20), round((z+q)*20)) or (0,))[-1] for p, q in ((0, 0), (.3, 0), (-.3, 0), (0, .3), (0, -.3))]
+                if h[0] < asset[2]+.55*(asset[3]-asset[2]) or h[0] < w.ground_y(x, z)+3:
+                    continue
+                score = 6*(max(h)-min(h))+abs(d[j]-.9)
+                if score < 2.5:
+                    spots.append((score, x, h[0], z, math.atan2(-out[j][1], out[j][0])))
+            for _, x, y, z, heading in sorted(spots)[:12]:
+                if self.open(x, y, z, heading):
+                    return x, y, z, heading
+        x, z = w.walk_spawn[:2]
+        return x, w.ground_y(x, z), z, 0.
+
+
+# ------------------------------------------------------------------ roaming
+class Roam:
+    """c: the parts of main.py that a frame needs."""
+    def __init__(self, c, hood, bird, name, seed=None, home=None):
+        """home: (x, y) of the flock when the player joined it in the city; leaving then gives them their body back."""
+        self.c, self.rng, self.home, self.quit = c, random.Random(seed), home, False
+        w = c.sim.walker
+        self.body = {k: getattr(w, k) for k in ("x", "y", "az", "z", "h", "lx", "ly", "health", "vx", "vy")} if home else None
+        self.vision, self.above = Vision(), 9.
+        self.city = City(c.world)
+        self.bird, self.next, self.leave, self.view = None, None, False, EYES
+        self.back, self.help_t, self.time, self.fov = 95., 22., 0., 78.
+        self.drops, self.splats, self.sounds, self.high = [], [], {}, False
+        if not c.aud.muted:
+            for f in sorted((ASSETS / "sounds").glob("*.wav")):
+                self.sounds.setdefault(f.stem.rstrip("0123456789"), []).append(rl.load_sound(str(f)))
+        self.help = HELP[:-1]+(("Esc", "назад во човек"),) if home else HELP
+        self.start(hood, bird, name)
+
+    def start(self, hood, bird, name):
+        self.hood, self.name = hood, name
+        if self.bird is None or self.index != bird:
+            if self.bird:
+                self.bird.close()
+            self.index, self.bird = bird, Bird(bird)
+            self.bird.upload()
+        k = self.k = self.bird.size/100
+        city = self.city
+        self.p = Player(self.bird.meta, lambda x, z, y: city.floor(x*k, z*k, y*k)/k, lambda x, z, y: city.wall(x*k, z*k, y*k+.16),
+                        lambda x, z, y: city.w.wet(x*k, z*k, y*k), ((city.w.hx-12)/k, (city.w.hy-12)/k))
+        if self.home:
+            x, z = self.home
+            y, heading = city.floor(x, z, city.w.ground_y(x, z)+1.5), self.rng.uniform(-math.pi, math.pi)
+            import places
+            self.place = places.Places(city.w).where(x, z) or ""
+        else:
+            self.place = HOODS[hood]["name"]
+            x, y, z, heading = city.perch(self.place, self.rng)
+        self.p.place(x/k, y/k, z/k, heading)
+        self.bird.fresh = True
+        self.cover, self.cover_t = None if self.home else rl.load_texture(str(ASSETS / "hoods" / f"{hood:02d}.jpg")), 0.
+        self.drops.clear()
+        self.splats.clear()
+        rl.disable_cursor()
+        self.skip_mouse = 2
+
+    def close(self):
+        self.bird.close()
+        for s in self.sounds.values():
+            for q in s:
+                rl.unload_sound(q)
+        if self.cover:
+            rl.unload_texture(self.cover)
+        self.vision.close()
+        self.c.present.warp = None
+        self.c.aud.loop("amb_wind_high", 0.)
+        self.c.renderer.heli_view = False
+        w = self.c.sim.walker
+        w.hidden = False
+        for k, v in (self.body or {}).items():
+            setattr(w, k, v)
+        rl.enable_cursor()
+
+    def play(self, name, vol=1., pitch=1.):
+        if name in self.sounds:
+            s = self.rng.choice(self.sounds[name])
+            rl.set_sound_volume(s, clamp(vol*self.c.aud.master*self.c.aud.bus["sfx"]))
+            rl.set_sound_pitch(s, pitch*self.rng.uniform(.97, 1.03))
+            rl.play_sound(s)
+
+    def keys(self):
+        down, hit = rl.is_key_down, rl.is_key_pressed
+        i = {"fwd": down(rl.KEY_W) or down(rl.KEY_UP), "back": down(rl.KEY_S) or down(rl.KEY_DOWN), "left": down(rl.KEY_A) or down(rl.KEY_LEFT),
+             "right": down(rl.KEY_D) or down(rl.KEY_RIGHT), "up": down(rl.KEY_SPACE), "tap": hit(rl.KEY_SPACE), "fast": down(rl.KEY_LEFT_SHIFT) or down(rl.KEY_RIGHT_SHIFT),
+             "hover": down(rl.KEY_F), "rollL": down(rl.KEY_Q), "rollR": down(rl.KEY_E), "tumble": down(rl.KEY_X), "spin": down(rl.KEY_Z),
+             "free": down(rl.KEY_LEFT_ALT) or rl.is_mouse_button_down(1)}
+        i = {k: int(v) for k, v in i.items()}
+        d, k = rl.get_mouse_delta(), .13*self.c.cfg["mouse_sens"]
+        if self.skip_mouse:
+            self.skip_mouse -= 1
+            k = 0
+        i["yaw"], i["pitch"] = -d.x*k, -d.y*k
+        for key, name in GESTURES.items():
+            if hit(key) or (name == "peck" and rl.is_mouse_button_pressed(0)):
+                self.gesture(name)
+        if hit(rl.KEY_C):
+            self.view = (self.view+1) % 3
+        if hit(rl.KEY_B) and self.view == EYES:
+            self.vision.step()
+        if hit(rl.KEY_H):
+            self.help_t = 0 if self.help_t > 0 else 1e9
+        zoom = 1-.1*rl.get_mouse_wheel_move()
+        if self.view == TOP:
+            self.above = clamp(self.above*zoom, 3, 60)
+        else:
+            self.back = clamp(self.back*zoom, 45, 400)
+        return i
+
+    def gesture(self, name):
+        p = self.p
+        if (p.mode == "ground" or name == "poop") and not any(o[0] == name for o in p.over):
+            p.play(name)
+
+    def update(self, dt, inp):
+        p, k = self.p, self.k
+        was = {o[0]: o[1] for o in p.over}
+        pose = p.update(dt, inp)
+        # what is heard comes from the motion and from the gestures' own cues
+        for s in p.heard:
+            self.play(*s)
+        p.heard.clear()
+        for name, t in p.over:
+            for e in SOUNDS.get(name, ()):
+                if was.get(name, 0) <= e["t"] < t:
+                    self.play(e["n"], e.get("g", 1), e.get("p", 1))
+            if name == "poop" and was.get(name, 0) < .55 <= t:
+                h, v = p.heading, p.v*math.cos(p.gamma*D2R) if p.mode != "ground" else 0
+                x, _, z = p.world(-9, 0)
+                self.drops.append([x*k, (p.y+6)*k, z*k, math.cos(h)*v*k, p.vy*k if p.mode != "ground" else 0, -math.sin(h)*v*k])
+        for d in self.drops:
+            d[4] -= 9.81*dt
+            for i in range(3):
+                d[i] += d[i+3]*dt
+            y = self.city.floor(d[0], d[2], d[1]-min(0, d[4]*dt)+.05)
+            if d[1] <= y:
+                self.splats = self.splats[-40:]+[(d[0], y, d[2], .009+.002*min(8, -d[4]))]
+                self.play("splat", .8)
+                d[1] = -1e9
+        self.drops = [d for d in self.drops if d[1] > -1e8]
+        self.bird.set_pose(pose)
+        self.pose = pose
+
+    def camera(self, dt):
+        p, k, rig = self.p, self.k, self.bird.rig
+        yaw, view = p.heading+p.yaw*D2R, p.view or [0, 0]
+        up = self.bird.meta["extraLeg"]
+
+        def at(q):
+            x, _, z = p.world(q[0], q[2])
+            return np.array((x, p.y+q[1]+up, z))
+        wide = None
+        if self.view == TOP:
+            t = np.array((p.x, p.y+8, p.z))
+            look, eye, near = t, t+(0, self.above/k, 0), .3
+            top = np.array((math.cos(p.heading), 0, -math.sin(p.heading)))
+        elif self.view == CHASE:
+            q = turn((0, 1, 0), yaw-math.pi/2) @ turn((1, 0, 0), clamp(p.pitch*.8, -70, 60)*D2R)
+            t = np.array((p.x, p.y+15, p.z))
+            eye = t
+            for n in range(1, 13):                               # stop in front of a wall behind the bird
+                e = t+q[:, 2]*self.back*n/12+(0, n, 0)
+                e[1] = max(e[1], self.city.floor(e[0]*k, e[2]*k, e[1]*k+.6)/k+4)
+                if self.city.wall(e[0]*k, e[2]*k, e[1]*k):
+                    break
+                eye = e
+            if eye is t:
+                eye = t+(0, 25, 0)-q[:, 2]*4
+            look, top, near = t, np.array((0., 1, 0)), .12
+        else:
+            head = at(rig.P[rig.id["head"]])
+            if p.mode == "ground":                               # half of the head bob reaches the eyes
+                x, y, _ = self.pose["H"]
+                head = (head+at((p.hx, y, 0)))/2
+            q = turn((0, 1, 0), yaw-math.pi/2) @ turn((1, 0, 0), (p.pitch+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
+            eye = head+q @ (0, .9, -1.7)
+            look, top = eye-q[:, 2]*100, q[:, 1]
+            near, wide = .03, self.vision.fov(self.c.present)
+        if wide:
+            self.fov = wide                                      # the lens has to fit the shader exactly
+        else:
+            fov = 45 if self.view != EYES else 78+14*ss(900, 3000, p.v)
+            self.fov = fov if self.fov > 93 else self.fov+(fov-self.fov)*(1-math.exp(-6*dt))
+        V = rl.Vector3
+        cam = rl.Camera3D(V(*(eye*k)), V(*(look*k)), V(*top), self.fov, rl.CAMERA_PERSPECTIVE)
+        return cam, near
+
+    def draw(self, renderer):
+        """Called by the renderer inside its 3D pass."""
+        p, k = self.p, self.k
+        r = turn((0, 1, 0), p.heading)*k
+        x, y, z = p.x*k, (p.y+self.bird.meta["extraLeg"])*k, p.z*k
+        m = np.eye(4)
+        m[:3, :3], m[:3, 3] = r, (x, y, z)
+        shadow = None
+        sx, sz, strength = getattr(renderer, "_sh_k", (0, 0, 0))
+        floor = p.ground_y*k+.012
+        h = p.y*k+.012-floor
+        if strength > 0 and h < 5:
+            s = np.array(((1, sx, 0, -sx*floor), (0, 0, 0, floor), (0, sz, 1, -sz*floor), (0, 0, 0, 1)))
+            shadow = rl.Matrix(*(s @ m).ravel().tolist()), 110*strength*(1-h/5)
+        self.bird.draw(renderer.motion, rl.Matrix(*m.ravel().tolist()), shadow, self.view == EYES)
+        for x, y, z, *_ in self.drops:
+            rl.draw_sphere((x, y, z), .006, rl.RAYWHITE)
+        for i, (x, y, z, r) in enumerate(self.splats):
+            for a, b, q in ((0, 0, 1), (1.1, .3, .5), (-.6, 1, .45), (-.5, -1.1, .4)):
+                rl.draw_cylinder((x+a*r, y+.003+.0003*(i % 5), z+b*r), r*q, r*q, .001, 10, rl.Color(240, 239, 230, 255))
+
+    def frame(self, sw, sh, dt):
+        c, sim, p, k = self.c, self.c.sim, self.p, self.k
+        r, cfg, wx = c.renderer, c.cfg, c.wx
+        self.time += dt
+        self.cover_t += dt
+        if rl.is_key_pressed(rl.KEY_ESCAPE):
+            if self.home:
+                self.leave = True
+                return
+            return self.menu()
+        self.update(dt, c.keys() if c.keys else self.keys() if rl.is_window_focused() else self.idle())
+        x, y, z = p.x*k, p.y*k, p.z*k
+        # the city lives on around an invisible, untouchable player
+        w = sim.walker
+        w.hidden, w.health, w.x, w.y, w.az, w.z, w.vz, w.land_v = True, 100., x, z, y, 0., 0., 0.
+        w.h = -p.heading
+        sim.update(dt, {"throttle": 0., "steer": 0., "handbrake": False, "horn": False, "move": (0., 0.), "run": False, "attack": False, "jump": False}, 2)
+        w.x, w.y, w.az, w.z, w.health, w.land_v = x, z, y, 0., 100., 0.
+        sim.events[:] = [e for e in sim.events if not e[0].startswith(("walker", "hurt"))]
+        c.handle_events()
+        sim.lights.update(dt)
+        c.particles.update(dt)
+        c.popups.update(dt)
+        c.handle_audio(x, z)
+        fast = clamp(p.v/2600) if p.mode != "ground" else 0
+        c.aud.loop("amb_wind_high", .08*clamp(y-c.world.ground_y(x, z), 0, 20)/20+.8*fast, .85+.5*fast)
+        self.render(sw, sh, dt, x, y, z)
+
+    def idle(self):
+        return dict.fromkeys(("fwd", "back", "left", "right", "up", "tap", "fast", "hover", "rollL", "rollR", "tumble", "spin", "free", "yaw", "pitch"), 0)
+
+    def menu(self):
+        import present
+        present.off()
+        rl.enable_cursor()
+        self.c.aud.loop("amb_wind_high", 0.)
+        pick = choose(aud=self.c.aud, back="Главно мени")
+        if pick:
+            if self.cover:
+                rl.unload_texture(self.cover)
+            self.start(*pick)
+        else:
+            self.leave = True
+            self.quit = pick is False
+
+    def render(self, sw, sh, dt, x, y, z):
+        import gl3d
+        import smog
+        import weather
+        from selfie import VIEW
+        c, sim, p = self.c, self.c.sim, self.p
+        r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
+        t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
+        cam, near = self.camera(dt)
+        above = max(0., y-world.ground_y(x, z))
+        r.heli_view = above > (12 if r.heli_view else 18)
+        size = VIEW if not r.heli_view else min(225., VIEW+above*2)
+        q = size*1.35
+        rect = x-q, z-q, x+q, z+q
+        sim.view_rect = rect[0]-20, rect[1]-20, rect[2]+20, rect[3]+20
+        f = np.array((cam.target.x-cam.position.x, cam.target.z-cam.position.z))
+        sim.cam_fwd = tuple(f/max(1e-6, np.hypot(*f)))
+        sim.shoot_rect = None
+        st.building_stream and st.building_stream.camera(cam, sh)
+        st.focus, st.eye_height = (x, z), above if r.heli_view else 0.
+        want = c.ring_want(x, z, q, size, cam_=cam)[0]
+        r.view_far = 4650. if r.heli_view else 1000. if dark > .15 else 850.
+        r.far_sprite, r.far_keys = 900. if r.heli_view else 420., (x, z)
+        wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, dark)
+        night.prepare(cam, rect, 26., sim, dark, sh, True)
+        r.prepare_far(cam, 0.)
+        sun.update(hour, x, z, dark, wx.cloud, r, sim)
+        r.sun, r.sun_k = sun.L, sun.strength/.92
+        gl3d.set_wet_glints(cfg.get("wet_glints", True))
+        gl3d.gloss_frame(cam.position, hour, dark, r.sun, cfg.get("car_gloss", 1), cfg.get("car_gloss_k", 1.), sim.clock.day)
+        sim.peds.raining = wx.rain > .15
+        haze = smog.density(hour, min(1., sim.clock.traffic*(.5+.5*cfg.get("pollution", 1.))))*cfg.get("smog_level", 1.) if cfg.get("smog", 1) else 0.
+        gl3d.weather_frame(cam.position, wx.wetness, wx.rain, dark, t, r.sun, haze, hour, wx.cloud, cfg.get("haze_k", 1.), cfg.get("haze_g", 1.),
+                           cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
+        key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
+        self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh)
+        present.warp = self.vision.warp if self.view == EYES else None
+        rl.begin_drawing()
+        present.reflections.prepare(cam, key, r.farview, dark)
+        present.begin(True)
+        r.facade_jitter = present.facade_offset() if cfg["aa"] else None
+        try:
+            rl.clear_background(rl.Color(26, 28, 32, 255))
+            r.indoor = None
+            r.draw(cam, 0., rect, 26., sim, c.particles, t, True, near, True)
+            if (present.rt.texture.width, present.rt.texture.height) != (sw, sh):
+                rl.rl_set_matrix_projection(rl.matrix_ortho(0., sw, sh, 0., 0., 1.))
+            c.selfie.sky(cam, dark, hour, t, sw, sh, wx.cloud, wx.rain, depth_test=True)
+            c.cockpit.outside_flare(sw, sh, c.cockpit.sun(cam, world, hour, wx, sw, sh, flight=r.heli_view))
+            night.footprints = getattr(r, "footprints", ())
+            night.draw(cam, rect, 26., sim, dark, t, sw, sh, True, r.frustum)
+            r.draw_fountains(cam, rect, dark, t)
+            if c.particles.p or c.particles.jets:
+                c.particles.draw(cam, dark)
+            weather.draw_rainbow(cam, hour, dark, wx.rain, wx.cloud, wx.wetness)
+            if wx.cloud > .02 or wx.rain > .02:
+                weather.draw_rain(sw, sh, t, wx.rain, wx.cloud, dark, cam, world.ground_y)
+            ahead = rl.vector3_normalize(rl.vector3_subtract(cam.target, cam.position))
+            present.camera = r.view_projection, r._clip, False, rl.Vector3(cam.position.x, cam.position.y, cam.position.z), ahead, key, dark, wx.rain
+            present.ui_layer()
+            self.hud(sw, sh, dt, y-self.p.ground_y*self.k)
+        finally:
+            present.soft_focus = False
+            present.set_dark(dark)
+            present.end(cfg["scale"] == 0, cfg["aa"] >= 2)
+            c.after_draw and c.after_draw()
+            rl.end_drawing()
+        st.update(want, True, 14. if self.cover else 4.)
+
+    def hud(self, sw, sh, dt, h):
+        p, u = self.p, sh/1080
+
+        def panel(x, y, w, h):
+            rl.draw_rectangle_rounded((x, y, w, h), .3, 6, rl.Color(18, 24, 24, 150))
+
+        def write(s, x, y, size, color, bold=False):
+            font.draw_text(s, x, y, size, color, bold)
+            return font.measure_text(s, size, bold)
+        size = int(26*u)
+        speed = f"{abs(p.v)*self.k*3.6:.0f} км/ч"
+        up = f"{h:.0f} м" if h > .5 else ""
+        x = 26*u
+        w = max(font.measure_text(self.name, size, True), font.measure_text(self.place, int(20*u), False))
+        panel(x-12*u, 18*u, w+24*u, 74*u)
+        write(self.name, x, 24*u, size, rl.Color(255, 252, 235, 255), True)
+        write(self.place, x, 58*u, int(20*u), rl.Color(*GOLD))
+        line = "   ".join(s for s in (p.label, speed if p.v > 5 else "", up) if s)
+        panel(x-12*u, sh-66*u, font.measure_text(line, size, True)+24*u, 46*u)
+        write(line, x, sh-60*u, size, rl.Color(255, 252, 235, 255), True)
+        if self.view == EYES and self.vision.name_t > 0:
+            s, f = self.vision.name, int(34*u)
+            tw = font.measure_text(s, f, True)
+            panel(sw/2-tw/2-18*u, 90*u, tw+36*u, 56*u)
+            write(s, sw/2-tw/2, 98*u, f, rl.Color(*GOLD), True)
+        if self.help_t > 0:
+            self.help_t -= dt
+            f, a = int(19*u), max(font.measure_text(k_, int(19*u), True) for k_, _ in self.help)+16*u
+            wide = a+max(font.measure_text(v, f, False) for _, v in self.help)
+            x, y, row = sw-wide-38*u, sh-(len(self.help)*27+34)*u, 27*u
+            panel(x-14*u, y-10*u, wide+28*u, len(self.help)*row+18*u)
+            for i, (k_, v) in enumerate(self.help):
+                write(k_, x, y+i*row, f, rl.Color(*GOLD), True)
+                write(v, x+a, y+i*row, f, rl.Color(255, 252, 235, 255))
+        if self.cover:                                           # the picture hides the first seconds of streaming
+            a = 1-ss(1.6, 2.4, self.cover_t)
+            t = self.cover
+            if a > 0:
+                s = max(sw/t.width, sh/t.height)
+                rl.draw_texture_ex(t, (sw/2-t.width*s/2, sh/2-t.height*s/2), 0, s, rl.fade(rl.WHITE, a))
+            else:
+                rl.unload_texture(t)
+                self.cover = None
+
+
+def begin(code, home=None, **parts):
+    """code: 'pigeon:hood:bird:name' from the title menu, or 'pigeon' for a surprise. home: see Roam."""
+    bits = code.split(":", 3)
+    c = SimpleNamespace(keys=None, after_draw=None, **parts)
+    if len(bits) < 4:
+        b = random.randrange(len(BIRDS))
+        bits = ["", random.randrange(len(HOODS)), b, random.choice(BIRDS[b]["names"])]
+    return Roam(c, int(bits[1]), int(bits[2]), bits[3], home=home)

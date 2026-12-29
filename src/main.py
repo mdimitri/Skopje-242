@@ -922,7 +922,7 @@ def main():
     if a.fullscreen or cfg["fullscreen"]:
         set_borderless(True)
     rl.set_target_fps(0 if a.test else 144)
-    if a.sandbox is not None:
+    if a.sandbox is not None and a.sandbox != "pigeon":              # the pigeon flies over the city: load it first
         from sandboxes.runtime import manager
         if _EARLY_MUSIC is not None:
             _EARLY_MUSIC.close()
@@ -945,7 +945,7 @@ def main():
         music = _EARLY_MUSIC or loadmusic.LoadMusic(mute=a.mute or cfg["vol_master"] < 0.01, volume=cfg["vol_master"] * cfg["vol_radio"])
     need = loading_task(lambda: plan_needs(a), _draw_early_splash) if _EARLY_CFG is not None else plan_needs(a)
     aud_job = ThreadPoolExecutor(1, "audio-load").submit(audio_mod.Audio, mute=a.mute, root=ROOT, dry=a.sound_dry)      # alongside the world
-    pre = ""                                                           # the title menu's answer, chosen before anything loads
+    pre = a.sandbox or ""                                              # the title menu's answer, chosen before anything loads
     unbuilt = bool(need) and bool(need.get("osm") or need.get("dem") or not os.path.isdir(os.path.join(ROOT, "data", "cache", "world")))
     manifest = os.path.join(ROOT, "data", "cache", "world", "manifest.json")
     upgrade = bool(need) and os.path.isfile(manifest) and not _current_world_version(manifest, "version")
@@ -953,7 +953,7 @@ def main():
         need["build"] = upgrade or not os.path.isfile(manifest)
     if a.rebuild or a.refresh or upgrade:
         need["build"] = True
-    elif not a.test and not a.nomenu and (unbuilt or a.return_title):
+    elif not a.test and not a.nomenu and not pre and (unbuilt or a.return_title):
         menu_mod.set_theme(cfg["theme"])
         menu_mod.WORLD["built"] = not unbuilt
         menu_mod.WORLD["local_build"] = os.path.isdir(os.path.dirname(manifest)) or not _current_world_version(
@@ -1611,7 +1611,7 @@ def main():
     gc.set_threshold(50000, 10, 10)                # avoid gen0/gen1 micro-pauses on per-frame tuples/lists
     fastrl.hold(False)
     sys.setswitchinterval(0.001)                   # a background thread keeps the interpreter lock from the frame 1 ms at a time, not 5
-    res_ = ""
+    res_ = a.sandbox or ""
     restart_menu = None
     if a.window_pos:
         try:
@@ -2666,6 +2666,22 @@ def main():
     binoculars = False
     wash = None
     sim.wash_enabled = mpg is None
+    sim.pigeon = None
+    sim.flock = None
+    if mpg is None and not a.demo:
+        def flock_invite():
+            from sandboxes.activities.pigeon.invite import Invite
+            return Invite()
+        sim.flock = optional("pigeon invite", flock_invite)
+
+    def pigeon_begin(code, home=None):
+        from sandboxes.activities.pigeon import game as pigeon_game
+        return pigeon_game.begin(
+            code, home, sim=sim, world=world, renderer=renderer, streamer=streamer, present=present, particles=particles, popups=popups, aud=aud,
+            night=night, sunshadow=sunshadow, selfie=selfie, cockpit=cockpit, wx=wx, cfg=cfg, ring_want=ring_want, handle_events=handle_events,
+            handle_audio=handle_audio, time=lambda: t_game)
+    if res_.startswith("pigeon"):
+        sim.pigeon = pigeon_begin(res_)
     while not rl.window_should_close():
         if a.quit_after and time.monotonic() - _t_run0 > a.quit_after:
             break
@@ -2691,6 +2707,20 @@ def main():
         renderer.motion = present.motion
         if present.resolve is not None:
             present.resolve.debug = cfg["render_view"]
+        if sim.pigeon:
+            frame += 1
+            t_game += dt
+            sim.pigeon.frame(sw, sh, dt)
+            if sim.pigeon.leave and sim.pigeon.home:               # joined a flock in the city: back into the own body
+                sim.pigeon.close()
+                sim.pigeon = None
+                mouse_grab, wait_release, dt_smooth = False, True, None
+                rl.poll_input_events()
+            elif sim.pigeon.leave:
+                restart_menu = [] if sim.pigeon.quit else ["--return-title"]
+                sim.pigeon.close()
+                break
+            continue
         sim.missions.enabled = mpg is None and not a.demo
         if sim.missions.modal or sim.stations.manual or (sim.mowing and sim.mowing.active) or (sim.ajvar and sim.ajvar.request) or local_request:
             monuments.reset(aud)
@@ -3240,6 +3270,21 @@ def main():
             enter_pressed = False
         if selfie.active:
             sf_due_ = selfie.advance(dt)
+        if sim.flock:
+            sim.flock.update(sim, dt, sim.mode == "foot" and not (
+                busy_ or show_map or insp.active or sim.missions.active or sim.missions.modal or a.test or sim.walker.health <= 0
+                or sim.wanted.level or getattr(sim.walker, "indoor", None) is not None or sim.train_ride is not None or sim.jack is not None or sim.esc is not None))
+            if sim.flock.offer and focused_now and rl.is_key_pressed(rl.KEY_B):
+                try:
+                    sim.pigeon = pigeon_begin(sim.flock.code, sim.flock.offer)
+                    mouse_grab = True
+                except Exception:  # noqa: BLE001 - the city goes on without it
+                    log("[pigeon] " + traceback.format_exc())
+                    sim.walker.hidden = False
+                    hud.set_banner("Мини-играта не можеше да се вчита.", 4.)
+                sim.flock.offer = None
+                rl.poll_input_events()
+                continue
         if (enter_pressed and sim.mowing and sim.mowing.offer and sim.mode == "foot"
                 and not (show_map or insp.active or sim.missions.active or sim.missions.modal)):
             sim.mowing.take_over(sim)
@@ -3845,6 +3890,8 @@ def main():
                           ppm, prompt_big, cockpit.gps(sw, sh) if cp_on and cockpit.dash is not None else None)
             if not selfie.active and in_radio_ and sim.car is not None:
                 radio_view.widget(keys=False, station_keys=False)
+            if sim.flock and not selfie.active and not wheel_frame:
+                guard.run("pigeon invite", sim.flock.draw, sw, sh, t_game)
             vs_ = spk.status()
             if vs_:
                 font.draw_text(TXT("main.0049") + vs_, 96, 62, 16, rl.Color(255, 220, 150, 220))

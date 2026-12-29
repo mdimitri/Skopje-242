@@ -9,10 +9,10 @@ import random
 
 import soundlib
 
-CAP = 36
+CAP = 64
 SPAWN_MIN, SPAWN_MAX, DESPAWN = 25.0, 95.0, 140.0
 # kind -> (layers it likes in order of preference, flock size range, walk speed, flee distance)
-SPECIES = {"pigeon": (("plaza", "plaza", "park"), (3, 8), 1.0, 5.5),
+SPECIES = {"pigeon": (("plaza", "plaza", "park"), (6, 16), 1.0, 5.5),
            "crow": (("park", "tree", "park"), (1, 3), 1.3, 8.0)}
 ART = {"pigeon": (2, 3), "crow": (4,)}
 CALLS = {"pigeon": "bird_pigeon", "crow": "bird_crow"}
@@ -79,7 +79,7 @@ class Birds:
             return
         for _ in range(rng.randint(n0, n1)):
             for _t in range(5):
-                x, y = pt[0] + rng.uniform(-3, 3), pt[1] + rng.uniform(-3, 3)
+                x, y = pt[0] + rng.uniform(-4, 4), pt[1] + rng.uniform(-4, 4)
                 b = Bird(x, y, sp, rng)
                 if self._ok(b, x, y):
                     b.gy = self._ground(b, x, y)
@@ -132,6 +132,7 @@ class Birds:
         cars = [(c.x, c.y, c.v) for c in sim.traffic.cars if abs(c.x - fx) < 120 and abs(c.y - fy) < 120 and c.v > 2.0]
         spd = math.hypot(vx, vy)
         rng = self.rng
+        friend = sim.mode == "pigeon" or getattr(sim, "pigeon", None)      # the player is one of them now
         for b in list(self.live):
             if (b.x - fx) ** 2 + (b.y - fy) ** 2 > DESPAWN ** 2:
                 self.live.remove(b)
@@ -140,7 +141,7 @@ class Birds:
             if b.state not in ("fly", "land"):
                 fd = SPECIES[b.species][3]
                 dd = (b.x - fx) ** 2 + (b.y - fy) ** 2
-                if dd < (fd * (1.0 if spd > 1.0 else 0.6)) ** 2 and (spd > 0.8 or dd < 4.0):
+                if not friend and dd < (fd * (1.0 if spd > 1.0 else 0.6)) ** 2 and (spd > 0.8 or dd < 4.0):
                     self._takeoff(b, fx, fy)
                 else:
                     for cx, cy, cv in cars:

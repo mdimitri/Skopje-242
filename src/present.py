@@ -476,6 +476,7 @@ class Present:
 
     def __init__(self):
         self.soft_focus = False
+        self.warp = None                 # (present, picture) -> picture: a lens over the finished world, under the HUD (the pigeon's eyes)
         self.rt = None
         self.resolve = None
         self.reflections = None
@@ -773,6 +774,8 @@ class Present:
                     self.reflections.previous = None
                 else:
                     self.reflections.capture(self.rt.texture, self.camera)
+            if self.warp is not None:
+                self.rt = self.warp(self, self.rt)
             self._display(nearest, fxaa)
         finally:
             self.rt = source

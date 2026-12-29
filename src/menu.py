@@ -867,8 +867,13 @@ def title_menu(aud=None, music=None, cfg=None):
             elif k == "sandbox":
                 from sandboxes.runtime import manager
                 volume = aud.master * aud.bus["sfx"] if aud and not aud.muted else 0.
-                if not manager.run(music=music, volume=volume):
+                res = manager.run(music=music, volume=volume)
+                if not res:
                     return "quit"
+                if res is not True:                          # a mini-game that is played in the city
+                    if WORLD["built"]:
+                        return res
+                    flash_t, flash_msg = time.time(), NO_WORLD
                 t_open = time.time()
                 continue
             elif k == "cont":
@@ -925,7 +930,7 @@ def run(cfg, apply, in_game=False, draw_bg=None, aud=None, save_fn=None, music=N
     if not in_game and not settings_only:     # start: the title menu over the splash art
         while True:
             ch = title_menu(aud, music, cfg)
-            if ch in ("quit", "rebuild"):
+            if ch in ("quit", "rebuild") or ch.startswith("pigeon"):
                 return ch
             if ch.startswith("cont"):
                 cfg.save()

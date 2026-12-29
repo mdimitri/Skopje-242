@@ -1626,6 +1626,8 @@ class Renderer:
                 self.part("grass", lambda: grass.draw(cam, st, w, t, st.detail, fr, overhead=H > 0, shift=shift))
                 if shift:
                     self.part("mowing", lambda: shift.draw(sim, overhead=H > 0, frustum=fr))
+            if not mirror and getattr(sim, "pigeon", None):
+                self.part("pigeon", sim.pigeon.draw, self)
             # A local work site remains visible even below the traffic LOD cutoff.
             cooks = []
             if not mirror and getattr(sim,"ajvar",None) and sim.ajvar.visible:

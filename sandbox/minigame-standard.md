@@ -679,3 +679,31 @@ The requested baseline applies to new activities and revisions of older ones. A 
 **Check the whole approach.** Walk to a live marker before pressing the start key. Check that the gear and the people are visible from normal play, that the prompt agrees with opening hours and that a wall cannot trigger the job. Inspect the same scene from street height and overhead. Test the hands in motion at the wheel, on the rod and around a jar. Extra mesh detail alone cannot establish believable contact.
 
 **Regression checks.** Exercise all twelve bait buttons, six events per bait and five lines per event. Compare quiet water with a long cast in rain. Repeat a passing remark with and without a reply, then remove the pedestrian. Check that the joke does not repeat on every frame. Human review still needs to judge timing, voice and contact at difficult angles.
+
+## 19   Гулаб and the freedom to roam
+
+### Give the player a body before giving them a job
+
+The first release has no goal. A roof, a neighbourhood and a pair of wings have to be enjoyable for ten minutes on their own, so every hour went into moving, looking and landing. Nests, suitors and eggs come later and will use the same body.
+
+**Separate the short press from the long one.** The first version took off on every press of Space. Reviewers wanted to hop over a kerb without leaving the ground. A tap is now a hop with one wingbeat and a hold of one second is a take-off. Both begin with the same crouch, so neither feels late.
+
+**Give S the same promise everywhere.** Holding S braked and then hovered forever a few metres above the roof. It now continues into a slow descent and a landing. A brake that never ends in a stop is a trap for a new player.
+
+**Never hide the eyes.** Several gestures tucked the head into the feathers. The poses were changed until an eye stayed visible. Blend between gestures through a neutral neck instead of cutting to the next pose.
+
+**Let the city be the level.** Birds start on the drawn roofs of real buildings, so standing height comes from the visible triangles. The coarse collision outline would leave the feet in the air on a terrace. Walls slow a bird down with a flutter instead of a crash. The player's human body is hidden and cannot be hurt or robbed.
+
+**Let the picker advertise the place.** Each neighbourhood has a small map drawn from the city data, with the roofs a bird can start on in yellow. A name alone means little to somebody who did not grow up there. One card starts somewhere unknown.
+
+**Draw the world the way the animal sees it, then offer a way out.** A pigeon looks sideways. The default lens gives the sides of the picture more room than the middle and leaves a soft beak at the bottom edge. One key steps through six views, and the last one is an ordinary human view for anybody who feels sick. The bird sees only its flight feathers and feet, never the hollow inside of its body.
+
+**Let the city invite the player.** Walk up slowly to a flock before it startles and the birds ask whether you want to join. The question changes every time. Saying yes costs nothing, and leaving puts the player back where they stood.
+
+**Make the name a joke that fits.** A clean fantail is a queen, a one-legged pigeon is „За Делови“. The name is drawn from the class and the wear, so the joke agrees with what is on the screen.
+
+### Reuse and tests
+
+**An example for a different genre.** A delivery scooter could begin the same way. Let the player ride through one neighbourhood with no parcel, and add the first address only when braking, kerbs and stairs feel right. This is a proposal.
+
+**Concrete test.** `tools/test_pigeon.py` taps and holds Space, walks off a roof, holds S from height until the feet touch and flies at a wall with random keys while checking that no frame ends inside it. Human review still has to judge the wide side-eye lens, the first-person head bob, the sound mix and the walk up to a flock.

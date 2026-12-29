@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Skopje pigeon</title>
+<meta name="claude:search" content="Interactive 3D pigeon in a full-screen viewer. Rotate, zoom and pan the bird, play over 120 actions, age it with a wear slider, sample Skopje pigeons with funny names, or walk and fly as the pigeon in first person over a grid world.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fa5b0;color:#fff;font:15px/1.4 "Segoe UI",system-ui,Roboto,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.p{position:fixed;background:#16242ce0;border-radius:12px;padding:12px}
+button,input{font:inherit;color:inherit}button{border:0;background:#ffffff1c;border-radius:8px;padding:7px 11px;cursor:pointer;min-height:34px;text-align:start}button:hover{background:#ffffff33}
+button[aria-pressed=true],button.on{background:#f2c313;color:#1a1a1a}:focus-visible{outline:2px solid #f2c313;outline-offset:2px}
+#name{left:16px;top:16px;max-width:min(430px,calc(100vw - 32px));background:none;padding:0;text-shadow:0 1px 6px #0009;pointer-events:none}
+#name h1{margin:0;font-size:clamp(20px,2.6vw,31px);line-height:1.1;font-weight:650}#name p{margin:4px 0 0;color:#eef3f5}
+#left{left:16px;top:112px;bottom:140px;width:236px;display:flex;flex-direction:column;gap:8px}
+#find{width:100%;background:#ffffff1a;border:0;border-radius:8px;padding:8px 10px;font-size:16px}
+#list,#right .in{overflow:auto;scrollbar-width:thin;flex:1}h2{font-size:13px;font-weight:600;color:#b9cad2;margin:12px 0 5px}h2:first-child{margin-top:2px}
+#list button,.fx button{display:block;width:100%;margin:0 0 3px;padding:5px 9px;min-height:30px}
+#right{right:16px;top:16px;bottom:140px;width:250px;display:flex;flex-direction:column;gap:8px}
+.tabs{display:flex;gap:4px}.tabs button{flex:1;text-align:center;padding:6px 4px}
+#bar{left:50%;transform:translateX(-50%);bottom:16px;width:min(900px,calc(100vw - 32px));display:grid;grid-template-columns:1fr 1fr auto;gap:8px 22px;align-items:end}
+#bar label{display:block}#bar label b{float:right;font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:26px;accent-color:#f2c313;margin:0}.row{display:flex;gap:6px;flex-wrap:wrap}
+.fx button{position:relative;overflow:hidden;background:#ffffff12}.fx i{position:absolute;left:0;bottom:0;height:3px;background:#f2c313}.fx button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}dt{color:#b9cad2}dd{margin:0;text-align:end}
+#hud{display:none;left:16px;bottom:16px;pointer-events:none}#hud b{display:block;font-size:22px}#keys{display:none;right:16px;bottom:16px;max-width:430px;font-size:14px}
+kbd{font:600 12px/1 inherit;background:#ffffff2b;border-radius:4px;padding:2px 6px;margin-right:3px;display:inline-block}#keys div{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center}
+#fly{display:none;right:16px;top:16px;width:230px}body.fp #left,body.fp #right,body.fp #bar{display:none}body.fp #hud,body.fp #keys,body.fp #fly{display:block}
+#menu{display:none}#load{position:fixed;inset:0;display:grid;place-items:center;background:#8fa5b0;font-size:20px;text-align:center;padding:20px}
+@media(max-width:860px){#menu{display:flex;position:fixed;right:12px;top:12px;gap:6px}#menu button{background:#16242ce0}#name{right:150px;left:12px;top:12px}#left,#right{display:none;top:100px;left:12px;right:12px;width:auto;bottom:206px}body.sl #left,body.sr #right{display:flex}#bar{grid-template-columns:1fr;gap:4px;left:12px;right:12px;width:auto;transform:none;bottom:12px}body.fp #menu{display:none}#keys{left:12px;bottom:110px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body>
+<div id="load">Waking up the pigeon…</div>
+<div class="p" id="name"><h1 id="n1"></h1><p id="n2"></p></div>
+<div id="menu"><button id="mA">Actions</button><button id="mB">Details</button></div>
+<div class="p" id="left"><input id="find" type="search" placeholder="Find an action or a thing" aria-label="Find an action or a thing"><div id="list"></div></div>
+<div class="p" id="right"><div class="tabs"><button data-tab="bird">Bird</button><button data-tab="wear">Wear</button><button data-tab="scene">Scene</button></div><div class="in" id="pane"></div></div>
+<div class="p" id="bar">
+ <label>Wear and tear <b id="wv">0%</b><input id="wear" type="range" min="0" max="100" value="0"></label>
+ <label>Skopje pigeon <b id="sv">0</b><input id="seed" type="range" min="0" max="999" value="0"></label>
+ <div class="row"><button id="mute" aria-pressed="true">Sound</button><button id="rand">Random bird</button><button id="enter" class="on">Be the pigeon</button></div></div>
+<div class="p" id="hud"><b id="hs">Standing</b><span id="hv"></span></div>
+<div class="p" id="fly"><label>Head-bob in view <input id="bobs" type="range" min="0" max="100" value="70"></label><div class="row"><button id="cam">Chase camera (V)</button><button id="exit">Back to viewer</button></div></div>
+<div class="p" id="keys"></div>
+<script type="module">
+import * as THREE_ from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+window.THREE = THREE_; Object.assign(window, { OrbitControls, RoomEnvironment, GLTFExporter });
+const next = ['model', 'actions', 'rig', 'performer', 'wear', 'birds', 'paint', 'player', 'neighbours', 'props', 'elements', 'sounds', 'app'];
+const go = () => { if (!next.length) return; const s = document.createElement('script'); s.src = next.shift() + '.js'; s.onload = go; document.body.append(s); }; go();
+</script></body></html>
