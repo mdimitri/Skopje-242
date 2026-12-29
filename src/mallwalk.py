@@ -45,6 +45,14 @@ SITES = {
     "osm_34321708_UkimLaw": "osm_square_ukim_law_inside",
     "osm_34321726_UkimEconomics": "osm_square_ukim_economics_inside",
     "osm_34321749_UkimPhilosophy": "osm_square_ukim_philosophy_inside",
+    "osm_674126653_DomusKV": "osm_square_domuskv_inside",
+    "osm_374748420_PrimaKV": "osm_square_primakv_inside",
+    "osm_674126651_Denicija": "osm_square_denicija_inside",
+    "osm_674126648_Vezilka": "osm_square_vezilka_inside",
+    "osm_844278429_TinexKV": "osm_square_tinexkv_inside",
+    "osm_223381752_KitGoKV": "osm_square_kitgokv_inside",
+    "osm_120656727_DMKV": "osm_square_dmkv_inside",
+    "osm_228748573_PeroElectro": "osm_square_peroelectro_inside",
 }
 
 
