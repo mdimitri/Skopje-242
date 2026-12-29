@@ -2,6 +2,7 @@
 
 courtyards.prepare works the layout out once per world, a chunk at a time, on its loading workers.  Everything is picked
 from world coordinates, so neighbouring chunks agree.  Coordinates are (east, south), as in courtyards.py."""
+from contextlib import contextmanager
 from functools import lru_cache
 import math
 import os
@@ -305,19 +306,70 @@ def load(w):
     return read(folder(w) / "layouts.pkl", ({}, None))[1]
 
 
+def _headers(root):
+    """(size, time, key) of every saved courtyard.  Only files that changed since the last start are opened: on Windows each open
+    waits for the virus scanner, 42 s for the city.  (Not in courtyards.py: its text is part of every key.)"""
+    from concurrent.futures import ThreadPoolExecutor
+    index = root / "pages.pkl"
+    known, found = read(index, {}), {}
+    with os.scandir(root) as entries:
+        disk = {e.name: (e.stat().st_size, e.stat().st_mtime_ns) for e in entries if e.name.startswith("start_yards_") and e.name.endswith(".bin")}
+
+    def header(name):
+        try:
+            with (root / name).open("rb") as f:
+                raw = f.read(36)
+        except OSError:
+            return None
+        size = disk[name][0]
+        return raw[:32] if len(raw) == 36 and size == 36 + 24 * int.from_bytes(raw[32:], "little") else None
+    changed = []
+    for name, stamp in disk.items():
+        if name in known and known[name][:2] == stamp:
+            found[name] = known[name]
+        else:
+            changed.append(name)
+    with ThreadPoolExecutor(16) as readers:
+        found.update((name, (*disk[name], key)) for name, key in zip(changed, readers.map(header, changed)))
+    if found != known:
+        save(index, found)
+    return found
+
+
+@contextmanager
+def _indexed(root):
+    """courtyards.prepare() takes the keys of the saved pages from the index."""
+    import courtyards as c
+    plain, found = c._read, _headers(root) if root.is_dir() else {}
+
+    def check(w, key, check=False):
+        page = found.get(c._path(w, key).name) if check else None
+        if page and page[2] is not None and page[2] == w._yard_keys.get(key):
+            return True
+        return plain(w, key, check) if not check or key in w._yard_imports else None
+    c._read = check
+    try:
+        yield
+    finally:
+        c._read = plain
+    if root.is_dir():
+        _headers(root)                                  # the pages just built
+
+
 def prepare_city(w, progress, pool, point, stage, log):
     """Reuse the last validated courtyard set. Any change goes through per-page repair."""
     import courtyards as c
     import startcache
 
     def prepare():
-        return c.prepare(w, progress, pool, point, stage, log)
+        with _indexed(root):
+            return c.prepare(w, progress, pool, point, stage, log)
 
+    root = folder(w)
     if not getattr(w, "ultra_key", None) or os.environ.get("SK242_STARTCACHE") == "0":
         return prepare()
     path = Path(w.path) / "start_yard_index.pkl"
     traffic = Path(w.path) / "start_yardtiles.pkl"
-    root = folder(w)
 
     def stamp():
         stat = traffic.stat()
@@ -348,7 +400,9 @@ def prepare_city(w, progress, pool, point, stage, log):
     if hasattr(w, "_yard_signature") and traffic.is_file():
         try:
             before = stamp()
-            if all(c._read(w, k, check=True) for k in w._yard_pages) and before == stamp():
+            with _indexed(root):
+                whole = all(c._read(w, k, check=True) for k in w._yard_pages)
+            if whole and before == stamp():
                 save(path, (key, before, w._yard_keys, w._yard_signature))
         except OSError as exc:
             log(f"[yards] index not saved: {exc}")
