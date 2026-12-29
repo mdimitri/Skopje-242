@@ -1800,6 +1800,46 @@
       "sha256": "53be991c5445315af6732909266ca327f037f28d20cf7ca2dc6a26ecdcbc3988",
       "size": 14743
     },
+    "osm_1388758582_Istok": {
+      "bytes": 592628,
+      "glb": "797450a9ba5e118fc9e1bb62e05db28d9c45e785fee2263adc36e5061b1cac71",
+      "manifest": "e794791d09485863e6665b4670d258a78022a4e31df510bdbd1db79606229eab",
+      "metadata": 5360,
+      "sha256": "89ded7e8a4dbeac8cc2d65bcd01f1a004fb647a28ff95c00f9448c2d85beac94",
+      "size": 72862
+    },
+    "osm_1388758583_Istok": {
+      "bytes": 587876,
+      "glb": "b8f0ffa393ff39ece3b5bac2e0b031c959251aa3a46ed50b709c1c9b3e76ca2e",
+      "manifest": "c1310f8b5466388f6064ed2fc983a8b0842576b885fa8418b5e606c08ea9cc63",
+      "metadata": 6349,
+      "sha256": "6da07683192b5d59c72bb0d82b10a5c50a201c5cd4dba75bdf656b408ec89c2e",
+      "size": 72674
+    },
+    "osm_1388758584_Istok": {
+      "bytes": 591572,
+      "glb": "1877fdbcdf804dd03500986ec452e6e402d3999deee88a6ecf0d990ee29abff7",
+      "manifest": "454d94f7e3930e942e3e955b9b9cbba23eab7dfe45543b73698683f6b4868613",
+      "metadata": 5363,
+      "sha256": "44364ae255190dcfe570dd517f3476250eb50e6a1a01ff9847aa92c6c3c87c08",
+      "size": 72791
+    },
+    "osm_1388758585_Istok": {
+      "bytes": 599496,
+      "glb": "bf2592d9959c568f5f5f8fbc4989ea3fb5bce2a0193c430ca49b9ad364406b1c",
+      "manifest": "126fc7ac0c745242bcdddc0b8c0a75a967b199cf5b6d5b427dd25fc00bbd7cb1",
+      "metadata": 4364,
+      "sha256": "393fed660b1c8738d310e65e6ce4ef25f0846586b8243c299f570fddc65dffaa",
+      "size": 71642
+    },
+    "osm_1388758586_Istok": {
+      "bytes": 591576,
+      "glb": "2aa7a841472a9e3a14cd9d3ed3cd2c1690edb2b4845f02a72077f3b726fa8cab",
+      "manifest": "29a824f9fa4ac039d91610a2196fcfe0b0b3c7417e8a8cde4fa52c57c088290c",
+      "metadata": 4367,
+      "sha256": "b66e29e9d0c4507e0af00d3168888fefb37ef743d8d7de882b3983d8fd54e446",
+      "size": 70805
+    },
     "osm_1388761476_Carsija": {
       "bytes": 447568,
       "glb": "f97306e2da2830fdf8e84610c0b24d0c17ac986f2b9c1b21a67296562030e0f3",
@@ -10056,6 +10096,14 @@
       "sha256": "7480e008f6c2b02ee6d7e1bbd1198b1493af96ecf58ce0ec431a620e9bf43317",
       "size": 420213
     },
+    "osm_istok_row_furniture": {
+      "bytes": 107548,
+      "glb": "ff1848409334d9e842d4fe5e1ce3e8ab62cc47eacc4093420cbc1b40603492a2",
+      "manifest": "0b25301110e2f856855e3896d2c21f3a0d9eab7abf36843b37efa35452822b07",
+      "metadata": 2543,
+      "sha256": "14feebb4b623fa59dfece429fcc5d84d2163ab8098fbc054ba13a17e3098e8a8",
+      "size": 15578
+    },
     "osm_market_avtokomanda": {
       "bytes": 16222276,
       "glb": "32f9f35f74071c3a15b136576f74a622bbbcbf6b8b6a610fd425c4c4e98b890a",
@@ -11224,6 +11272,14 @@
       "sha256": "b23da71ed32ebba4d741aa43aba62d8d478d0996545aeb5002e8c0bd1753d1c5",
       "size": 85622
     },
+    "osm_square_istok_row_walk": {
+      "bytes": 236908,
+      "glb": "e593bae64d837dc2cbf777a44d96676d810d31e26aeae4a919393f8d2d978b41",
+      "manifest": "ca04840e3b715a6e843c3b62d7fa14a0191978b11dd252d3f3c5f6f2c9068823",
+      "metadata": 6093,
+      "sha256": "11fece3e7513c01cc567d6c6221a8c0a4e62ba4bb1c84fcbcc6949c599cb7b6a",
+      "size": 26165
+    },
     "osm_square_istok_station_deck": {
       "bytes": 23711160,
       "glb": "d660b66e39651d95dc4f71df34aa3f4b1b4a9cecc626b4a15b18b5874e1bdff6",
@@ -11905,5 +11961,5 @@
       "size": 60496
     }
   },
-  "commit": "e6590f209dccdc0fa37006987c9df839b554d17b"
+  "commit": "68d47ca52b6f78074e3529526e163e6c112ebce6"
 }
