@@ -459,10 +459,10 @@ def street():
                 post(part(s), x, z, yaw)
                 count["bollards"] += 1
     done = []
-    for s in np.arange(AT[-1]-12, AT[-1]-40, -2.):          # the steel wave, as near to the station as there is room
+    for s, r in [(s, r) for r in (3.6, 2.7, 1.7) for s in np.arange(AT[-1]-12, AT[-1]-40, -2.)]:     # the steel wave: near the station, clear of the billboard
         for v in (6.5, 7.5, -7, -8.5, 9.):
             x, z, yaw, _ = spot(s, v)
-            if not done and free(x, z, 1.7, 2.2) and built.distance(sh.Point(x, z)) > 2:
+            if not done and free(x, z, r, 2.2) and built.distance(sh.Point(x, z)) > 2:
                 wave(part(s), x, z, yaw)
                 place(None, x, z, 1.7)
                 done.append((round(x), round(z)))
