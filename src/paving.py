@@ -179,7 +179,7 @@ def lay(w, assets, cache_key=None):
     else:
         import startcache
         changes, roads, pond = startcache.cached(
-            w, "square_tiles", (lay, _paving_cells, tread, LIFT),
+            w, "square_tiles" + ("_lean" if getattr(w, "ultra_key", None) is None else ""), (lay, _paving_cells, tread, LIFT),
             lambda: _paving_cells(w, flights), cache_key)
     w.road_surface_tiles = {**w.road_surface_tiles, **changes}
     surf = np.frombuffer(w.surf, "B").copy()

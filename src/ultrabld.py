@@ -871,7 +871,9 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         if sig:
             inv_sig = hashlib.sha1(repr((CODE_VERSION, inv)).encode()).hexdigest()
             cache_key = (hashlib.sha1(sig).hexdigest(), inv_sig, startcache.code_key(apply, bake, _matches, _skirt, _apply_records, _replace_posts))
-            cached = startcache.load_arrays("ultra_match", cache_key)
+            # Each world keeps its own file: a test world must not make the city match its models again.
+            slot = "ultra_match" if os.path.basename(world.path) == "world" else "ultra_match_" + os.path.basename(world.path)
+            cached = startcache.load_arrays(slot, cache_key)
             if isinstance(cached, tuple) and len(cached) == 4:
                 records, sources, shapes, total_assets = cached
                 if all(os.path.isfile(b) for b in sources):
@@ -943,6 +945,6 @@ def apply(world, folder=DIR, cache=CACHE, progress=None, on_points=None):
         progress(1., f"Обработени згради „Ултра“ {len(by_id)}/{len(by_id)}")
     if cache_key is not None and n_done:
         world.ultra_key = cache_key
-        threading.Thread(target=startcache.save_arrays, args=("ultra_match", cache_key, (records, sources, shapes, len(by_id))), daemon=True).start()
+        threading.Thread(target=startcache.save_arrays, args=(slot, cache_key, (records, sources, shapes, len(by_id))), daemon=True).start()
     print(f"[ultra] {n_done} of {len(by_id)} asset buildings replaced")
     return n_done
