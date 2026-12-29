@@ -1144,6 +1144,14 @@
       "sha256": "7d38d0ea077d3a2441b7cf20351339217eff78cd55cd669f0ed979f569a57edc",
       "size": 254158
     },
+    "osm_1289766262_Sky": {
+      "bytes": 2303268,
+      "glb": "d93978f3dd8c0c204ed46af89a629378d649762b0e1f63e96f71d745bfae6059",
+      "manifest": "9c6b7008c3b1630986a471647257ba0680c4fff7602d3dc3f7daa58c9e416008",
+      "metadata": 2652,
+      "sha256": "fb77b364e2e81a436f11b211050ec3ef7fec6d42da269c80970c7ecffec23c71",
+      "size": 307268
+    },
     "osm_1292629354_Residential_bend_1292629354": {
       "bytes": 6092196,
       "glb": "6ce7f193af06eea2783fcea1bb289ee0ddea0843d0278b080906a28ae6ebd2f7",
@@ -1183,6 +1191,14 @@
       "metadata": 2862,
       "sha256": "f8444b12727b801be7d6373c04631f59defef02d8b387a51eb86ec3a7bebb46d",
       "size": 22438
+    },
+    "osm_1301560203_Sky": {
+      "bytes": 385124,
+      "glb": "ff1ff5f5276da820920a3ac675cfc42d4eb692269c859940424d810d6507174b",
+      "manifest": "342472d87b0b7182e98727300f24b4097a096bf65b5ee52a501b88031668a029",
+      "metadata": 1708,
+      "sha256": "f44a0603d255275e6d60dbffa2c68f4893dce71d901da61f90d349641d1c3453",
+      "size": 51101
     },
     "osm_1305900440_Carsija": {
       "bytes": 1617648,
@@ -1303,6 +1319,14 @@
       "metadata": 2576,
       "sha256": "163281463b359c58a6bf27f88c2bf0ce0d669cce2c1fea27cba5ccd0ffe20645",
       "size": 104000
+    },
+    "osm_1350813125_Sky": {
+      "bytes": 31496,
+      "glb": "6a4d1fedca0cc826c5c1101ac5cf51bb2ef732678ce185d25686d2e41293e3a4",
+      "manifest": "772ef69b7f82ea15c281c62ca88be038b583c17baf110dd8c3afeda92c2e559c",
+      "metadata": 6380,
+      "sha256": "25bf4315b9194a8df0fa7c6b4d99790782cb151f96f365a40dabd7d860b781b8",
+      "size": 6593
     },
     "osm_1353924083_Centar": {
       "bytes": 4958872,
@@ -2336,6 +2360,30 @@
       "sha256": "f589cde8056a6622d3bca4f813a17581609d84591547f744196d28f831f78645",
       "size": 69006
     },
+    "osm_1496142866_Sky": {
+      "bytes": 222076,
+      "glb": "e53a9326f082d95994f93d5a51cf990e9fa311fd9ad32ba043402d1fc64da909",
+      "manifest": "86dbb05051ad414fe4f0ad2b935505a957d2c69c5a94f4dffa77421f9a1ef563",
+      "metadata": 2129,
+      "sha256": "022c14f7e2e29087ea094a7da8cf7f086bba2847f3d7140d5e6396bcda106bcd",
+      "size": 34705
+    },
+    "osm_1496142867_Sky": {
+      "bytes": 375296,
+      "glb": "e043e3d2c6246ac6793c5b6c6d698b4e0cafb84064ec832a9b35500ef60de04b",
+      "manifest": "83e472834d85e5b410e913be465b90cbe83ea5108056589efc7124654a1ca430",
+      "metadata": 1705,
+      "sha256": "2e90c5bd51bbb82f19e7b295979274c759237242dceb8d86b6c9ef7d00286ab6",
+      "size": 57492
+    },
+    "osm_1496142868_Sky": {
+      "bytes": 222076,
+      "glb": "ff8f28378784bfd7a487e5f4fb153410b23203b7223270e58c8b7a782933130d",
+      "manifest": "4e8a07c50e4436b07e2182823ffc67ce63105c9660d69d80caab1529ab3188c1",
+      "metadata": 2553,
+      "sha256": "a50941450f279c0b7027895caa3d9d69ea671195edb4b13f043e066d876ef5b9",
+      "size": 34899
+    },
     "osm_1499931512_Bakery_pavilion": {
       "bytes": 351656,
       "glb": "a476bccd1164ea118d064e74d054caf9c8e53ddbb8a7cb4a6309e91205c9ff22",
@@ -2367,6 +2415,14 @@
       "metadata": 2146,
       "sha256": "1635763ac158a7da654b6bf749f1b17aa1d6fced3ca2cf79c7c0e7910599b317",
       "size": 7718
+    },
+    "osm_1517855529_Pelagonija": {
+      "bytes": 2653404,
+      "glb": "46d3f0eab09b175d2fd4f693a2731b587bced8abd420920091878366610ed1d5",
+      "manifest": "1f14075b07d80c183c8dbeafa602ceba7b2df372d2204af4c61926ca83106c98",
+      "metadata": 43251,
+      "sha256": "597c9fd38450cdc81481235990010dc1a4a619ad8f6b6aa0db8a279e162d4626",
+      "size": 311440
     },
     "osm_152809021_Office_11": {
       "bytes": 2191500,
@@ -3256,6 +3312,14 @@
       "sha256": "2527bbf832b95a467a058a1ddc069754ce49bad3728f3d11583b7785ad73ccaa",
       "size": 747099
     },
+    "osm_175901833_Cair": {
+      "bytes": 321052,
+      "glb": "766a9553460e720aac8c5a5fb5d90c69a227950ac3f81e8bdb2f63e510a57f78",
+      "manifest": "0ab3c6138c38573c8a2ab3bea9e8baf5f9e502980705dbd0714f35d0bb4e77ff",
+      "metadata": 4404,
+      "sha256": "ebd8e18030caeee123269a341c36903b2be564e1c04ffe9d4c4509ce2b0bfae8",
+      "size": 37736
+    },
     "osm_175917199_Carsija": {
       "bytes": 1991572,
       "glb": "216f82ac1998a873434b9a13b2054957a39b7ef0c01d22755ee36f779d0bd167",
@@ -3504,6 +3568,14 @@
       "sha256": "cb0de3d5a17a0110e3caf48882871b27e6930eee4e819a36ee120b4d6d665909",
       "size": 442581
     },
+    "osm_189429723_Karpos": {
+      "bytes": 1911852,
+      "glb": "2d81aed5edab8fa013e11cc11f43af613003c2116380c15a0dc55ab1e3703947",
+      "manifest": "ec31b88dba6dec36c49c817498c0f9ff92a347aec51f8f45af2dd3d125753a92",
+      "metadata": 5255,
+      "sha256": "ea1e4d65921f9c4e3fe582cebc045237372096cf416839508b9f6cca8aae5144",
+      "size": 223307
+    },
     "osm_189887853_Jane_Sandanski_56": {
       "bytes": 1732856,
       "glb": "f1a81515bf4e799a9c9fd7ce95b15790e801d483b0e6ab1d918a236198b5fc96",
@@ -3537,12 +3609,12 @@
       "size": 128318
     },
     "osm_189887862_Retail_centre_189887862": {
-      "bytes": 9646104,
-      "glb": "6ec9b28634799a691d8f7f307ec11cfc4f266d5513dfed48ced2b9a7548c3afa",
-      "manifest": "b29f280e2dfa949f03b199314c71b58cab9e4402bf926bccdb90959448371538",
-      "metadata": 3738,
-      "sha256": "76ad63a78b5a547e658a46b3f8dd663d24c8e9a9c3a0e1a7ffafc4974aa5bc38",
-      "size": 904733
+      "bytes": 720108,
+      "glb": "c5ab6ff2c2d2b9a76dca9199dd1102f842f835fd8560ddc5532628edcf9014da",
+      "manifest": "b8b81ada26f00d483d2739c815c93cdd0620f36bc64865f572fa823a9cbcb267",
+      "metadata": 4021,
+      "sha256": "a5ce1e601a78734333e44f7787029140616e8373a12df014d4eb0b49ae6d98ac",
+      "size": 89672
     },
     "osm_189975220_Centar": {
       "bytes": 972556,
@@ -5521,12 +5593,12 @@
       "size": 563773
     },
     "osm_38002609_Jane_Sandanski_retail_centre": {
-      "bytes": 1365972,
-      "glb": "9aeaa1350d93c1b4eaadf23b3402a75bf17b319b8f9ca3c021fda38a3828df3c",
-      "manifest": "7bffcad309f089db3586caa80158db621ba90c8b935b90929979496491c5adda",
-      "metadata": 2674,
-      "sha256": "6f1c87312fe4cd1778c9d258b99d6170cf3f36458064d1d001df8a0cfb039621",
-      "size": 126751
+      "bytes": 604928,
+      "glb": "5aa543d67ddf0aa239e9200a8608e9a5d58439c46c6e862c1ddb4cc045a7c408",
+      "manifest": "92ea4562495532858a994d745877c8e18012c4e88e74781a5fc2dabbda372116",
+      "metadata": 3113,
+      "sha256": "cab3bdfb9d588f1ca03a811314c4f148b64308e4a9cc06d76a756f7354e4df41",
+      "size": 74612
     },
     "osm_38002610_Jane_Sandanski_9": {
       "bytes": 3844536,
@@ -6639,6 +6711,14 @@
       "metadata": 3012,
       "sha256": "0c708ef872f413be3e6c12bf3ae97c7c33ddf40c1cae8ea05d2fa250350e3f2c",
       "size": 646566
+    },
+    "osm_44039295_Cair": {
+      "bytes": 3889016,
+      "glb": "9ee5298df9525fcc4b1afb2e5d14787a993f45d6d9c87f81ce830a9cd4c62a5d",
+      "manifest": "51bb7945cd9b607fdf7de5495b319541876e90bd0744c40374642be5098c0143",
+      "metadata": 12129,
+      "sha256": "385d0ea9aaee0f77d3c4d510c34e791db93c27e5ebc67bf5470c4b68b4898121",
+      "size": 510038
     },
     "osm_442932269_Carsija": {
       "bytes": 2574800,
@@ -9208,6 +9288,38 @@
       "sha256": "0505c143f77b7924d8ebf774372094cb329b65ed24c9ae872bf7b3626fd25bc8",
       "size": 240350
     },
+    "osm_604418672_Sky": {
+      "bytes": 3091280,
+      "glb": "dc662b82be40ff013a337c21499499a9f3b1292c045c43ea89955ca59a9902ce",
+      "manifest": "d9bfe9d7660830e2d6329b9452891c56e51784b526d7af02a71ec3ddc8417661",
+      "metadata": 4453,
+      "sha256": "fccf0c30113a533b5351888028478c17c52ee00ea77d522c0119c5cbd5d60fc6",
+      "size": 320594
+    },
+    "osm_604418673_Sky": {
+      "bytes": 3093396,
+      "glb": "87263565afeb87485ae7e0d2280fd12a90b7fea7296d50ed370a685a548efa0f",
+      "manifest": "5eb82534838cf09aca98ff30a10b655c2a97f2f1911d59461ec2be83d4cc4bd5",
+      "metadata": 2992,
+      "sha256": "778e214695fa5f3e5c4b1c5cc152dc58bd3157d63e8ebe62e8115854f802abbe",
+      "size": 319579
+    },
+    "osm_604418674_Sky": {
+      "bytes": 3097624,
+      "glb": "f5d72b2a1d6774e29c10b37c933181d7bff2123a5d8218751fa0d9abd90567b2",
+      "manifest": "907badc52d22ae9205a9b513377da28ffed35d5bcfe608570f59071b7d7cfe4f",
+      "metadata": 2980,
+      "sha256": "5f28cf6e82ac18dffcedf51d1ec0c4a8d047c63c81c98bf0026010760fadb6d4",
+      "size": 320249
+    },
+    "osm_604418675_Sky": {
+      "bytes": 3093400,
+      "glb": "def2f80e1aa7d4123b31721c805113975a06b1b0da7b22a34bb05898108590af",
+      "manifest": "72454bcae4df9b50eb7d201f93c8de07e89265a09381b352be6a4aacd88795bf",
+      "metadata": 2987,
+      "sha256": "52c8679955896cf806b743825d15a05621f76cefd2a9b7ce1f831cfbc95e7a41",
+      "size": 319170
+    },
     "osm_613902029_Hotel_Skopje_City_Center": {
       "bytes": 1686444,
       "glb": "3d59f77ef16556e364d077d92ff8895802b98bbb714ab8b2492b6b172f598b88",
@@ -10168,6 +10280,14 @@
       "sha256": "14feebb4b623fa59dfece429fcc5d84d2163ab8098fbc054ba13a17e3098e8a8",
       "size": 15578
     },
+    "osm_karpos_plaza_lights": {
+      "bytes": 56680,
+      "glb": "8af0c21522ea7f2a3647a831b65d5a4a0a9635b487de603cd4a36e559d05baca",
+      "manifest": "6c6b1779fd644be80bc948fcda2efe03ed8c6394dda6382c29c3d03c7100781f",
+      "metadata": 3684,
+      "sha256": "e8b42aadd620ad4f2994c550b557aedae80582bbc9c3209fcc9e796ebf885ec7",
+      "size": 9095
+    },
     "osm_market_avtokomanda": {
       "bytes": 16222276,
       "glb": "32f9f35f74071c3a15b136576f74a622bbbcbf6b8b6a610fd425c4c4e98b890a",
@@ -10336,6 +10456,14 @@
       "sha256": "be321a9f8a70ef477e484c047b6ae8156d76a9719490ff24626407bd1a5031de",
       "size": 1181524
     },
+    "osm_sky_court": {
+      "bytes": 775768,
+      "glb": "4ed2770cb3616e1f6ffc15cb8243304c90d516014c54da592ed31320ccc9b2da",
+      "manifest": "ff879b61c0844c4e4ae68cec0e97a91144f47beea0b8a6a4701adcbab99c0f43",
+      "metadata": 11631,
+      "sha256": "27cb981a56fbb31e34604d37913342cccdaea025b486ec8c06af1386465fbc7f",
+      "size": 83852
+    },
     "osm_square_0_quay": {
       "bytes": 10073952,
       "glb": "9f54e4931af289e8536c2cb1f7033f4a5f24cfb5c02930644194529cb1324917",
@@ -10423,6 +10551,38 @@
       "metadata": 2197,
       "sha256": "40a26835abf54caf359f943d909bea3db1081c9711bc8c67d7ad173a16cddcfe",
       "size": 22796
+    },
+    "osm_square_biser_goods_0": {
+      "bytes": 1497276,
+      "glb": "2429d5a4b58f10083eee1c5f8f06694911d590953d0080f5c63e17110abbaead",
+      "manifest": "747bb1e4d86ae33a46cdad8de6beb85bea7f9e107355ebfbc4a6683c1f4e4033",
+      "metadata": 1873,
+      "sha256": "825ee42f47dd179babb49377e16b13338fc07773e430643164468ddb6fc48282",
+      "size": 191515
+    },
+    "osm_square_biser_goods_1": {
+      "bytes": 1545660,
+      "glb": "f8102605236d8538e879e27f762344a8f3c2dee65aa424ac081a297e1b56ad7b",
+      "manifest": "8c1eb903634db56d7ae419def31a2841fef0f14226bebd5c7167b3cb71824b6c",
+      "metadata": 1873,
+      "sha256": "287b7d096fa7b71b6688516ba6964c4196cfa301d3c45b05ef8912191a6c6378",
+      "size": 199032
+    },
+    "osm_square_biser_inside": {
+      "bytes": 2505412,
+      "glb": "74bb14ee7bfd17b0a01ad65d819ab7c9d8bc6b046113d542f7127781c2579e7d",
+      "manifest": "09ae62ad750792636d0641b6b69fce22af2fc1584a77cbc05be08caec7b408e6",
+      "metadata": 296378,
+      "sha256": "11e262cabaf108ab8d627650d86975c1fc432684d165634a3d3f5c385881f264",
+      "size": 308563
+    },
+    "osm_square_cair_court": {
+      "bytes": 294728,
+      "glb": "d0d2bb1e0adf098887ee4f728227f0b19a20db24164198c72e8cc32d37b61870",
+      "manifest": "ce3ebbcb10ff84c574f23d814a40616245243da058e3133dac767790f059871e",
+      "metadata": 20204,
+      "sha256": "13bf7e118a09ca5142a6f6344e3ea21cbec677e3a889919b26a33e777dddaf05",
+      "size": 32414
     },
     "osm_square_centar_signs": {
       "bytes": 410684,
@@ -11384,6 +11544,14 @@
       "sha256": "1d689e73badb21673999e0435c27fb8ff586b3172be0ff36f43cfbaa4694c873",
       "size": 552737
     },
+    "osm_square_karpos_plaza": {
+      "bytes": 1122512,
+      "glb": "aab890be1c308f2a934f44a0ccb714bc8db01ee805215520f60cdba9f3ebb447",
+      "manifest": "ff6d7ac32fa3cbcda876b2ac381c1a448c4543e681e6e6a35c667ed98a806c25",
+      "metadata": 51616,
+      "sha256": "904a99bfcb506ca3822b93fe0e460259224ed2969d25861fb25e5cb642cdc1b6",
+      "size": 102537
+    },
     "osm_square_kej_cafes": {
       "bytes": 11035148,
       "glb": "6d1feaf313215ef99e6f51c71999f2e5675aa0b6fdf6a43092cd2e7734929904",
@@ -11399,6 +11567,14 @@
       "metadata": 2770,
       "sha256": "6138feea3eae60224844925751c3f9bea7990a1b945c8c77a5a3cec287eb974e",
       "size": 11059
+    },
+    "osm_square_pelagonija_walk": {
+      "bytes": 59756,
+      "glb": "711fa64d00cf8779af8c840be21130749a76455a7400c8e776b598c3160cdd80",
+      "manifest": "edb6c6e3801243dd8a05b0fb860ef0615b824ead0b3264911008311d09d2246b",
+      "metadata": 3693,
+      "sha256": "ab770b80b6f221e35c37dad23e40b29b6d4eb4b09646116d8de02eb52689d94a",
+      "size": 8013
     },
     "osm_square_perimeter_greenery": {
       "bytes": 360060,
@@ -11472,6 +11648,14 @@
       "sha256": "efda0e69f96edfbc6beff60e704a96799def1dd16bcd6791758ed5832745aa36",
       "size": 113714
     },
+    "osm_square_sky_walk": {
+      "bytes": 2374404,
+      "glb": "6e16fb0a5280e6b213bc6e1c489225928567fb5806145d32c4f8014180f51289",
+      "manifest": "8b322335ff8de1e9cf5963310cdbb018fa85735e381a95efaea8ddb9013ce22a",
+      "metadata": 121683,
+      "sha256": "e9210907f5899a3d2f4814c4fdcc43d440fac17d3cb94851e553110ccfe25fc1",
+      "size": 223818
+    },
     "osm_square_statue_porta": {
       "bytes": 271944,
       "glb": "6e35c5b634bc55d7dbaeb95b1029dbdf38f2fb55f2cc35ae800f09e46a0626b1",
@@ -11503,6 +11687,22 @@
       "metadata": 88781,
       "sha256": "7ff8ee3211429ad17c5d517e9fea558606e4fed6b92a86182d36db87ac1e35be",
       "size": 606511
+    },
+    "osm_square_tri_inside": {
+      "bytes": 2096680,
+      "glb": "82f6fc78fe3b395efb60c2f1915f017a9f14bae602881d7aa42dcf7d24e55554",
+      "manifest": "ecafc319b476f2e15f757e659e3f8527ebb0c79d944ea56c5c979524b2a6f4d9",
+      "metadata": 274706,
+      "sha256": "6303a1615c469edbaca0acfce13240ea3c8e35d2cbaac62fd4f2febc7f1825b5",
+      "size": 257053
+    },
+    "osm_square_tri_steps": {
+      "bytes": 87172,
+      "glb": "4668559f8e8fcc49d8574a67cce7b459cfe3dcdb4b404605127faafe03244474",
+      "manifest": "74d148a21545726cbc3b4d889f098b937aeb7fcbbc1968a7a4e8beefb2782b11",
+      "metadata": 2387,
+      "sha256": "e0df835e90fe4a983f676fa53ed8ecf61f74a9aebb28f4b79b830c339d79a3fc",
+      "size": 13137
     },
     "osm_square_vardar_quays": {
       "bytes": 2906436,
@@ -12033,5 +12233,5 @@
       "size": 60496
     }
   },
-  "commit": "329fee4f59079d28e4d1be2d30be27610aeb8949"
+  "commit": "f811a821ff15f09dc00bc081b6ba35fcbc6782e7"
 }
