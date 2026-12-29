@@ -14,9 +14,9 @@ SIDE, EDGE, UP, DOWN = 57., 27., 36., 42.                          # degrees the
 SPREAD = ((48., .65, .20, .80), (SIDE, 1., .42, .58), (70., 1.35, .64, .36))
 FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; out vec4 finalColor;
-uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state; uniform vec4 reach; uniform vec4 spread;
+uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state; uniform vec4 reach; uniform vec4 spread; uniform vec4 look;
 // lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time, 1 = the source is larger than the screen; reach: angles to the side, to the edge at the sides, up and down in the middle
-// spread: turn of the wide picture at its middle, middle and half width of each eye's picture, strength of the dark edges
+// spread: turn of the wide picture at its middle, middle and half width of each eye's picture, strength of the dark edges; look: colour, light, sharpness, ultraviolet
 vec3 one(vec2 uv){ return max(texture(texture0,clamp(uv,vec2(.001),vec2(.999))).rgb,vec3(0.)); }
 vec2 ax,ay;                                                      // a screen pixel, measured in the source
 vec3 at(vec2 uv){ return state.w<.5?one(uv):.25*(one(uv+.125*ax+.375*ay)+one(uv-.125*ax-.375*ay)+one(uv+.375*ax-.125*ay)+one(uv-.375*ax+.125*ay)); }
@@ -36,6 +36,10 @@ void main(){
   ax=dFdx(uv); ay=dFdy(uv);
   if(lens.z>1.5&&abs(p.x)<.01) ax=ay=vec2(0.);                   // the two eyes meet here
   vec3 c=at(uv);
+  if(look.z>.01){
+    vec3 a=at(uv+ax),b=at(uv-ax),d=at(uv+ay),e=at(uv-ay);
+    c=clamp(c+(c-.25*(a+b+d+e))*1.6*look.z,min(c,min(min(a,b),min(d,e)))*.8,max(c,max(max(a,b),max(d,e)))*1.2);
+  }
   if(lens.w>1.5&&lens.w<2.5){                                    // adrenaline: the edges rush past
     vec2 d=(fragTexCoord-.5)*(.012+.05*state.y)*smoothstep(.15,.7,length(p));
     for(int i=1;i<8;i++) c+=at(uv-d*float(i)/3.5);
@@ -49,10 +53,13 @@ void main(){
   }
   float l=dot(c,vec3(.2126,.7152,.0722));
   if(lens.w>.5&&lens.w<1.5){                                     // pigeons see ultraviolet and more shades than people do
+    vec3 plain=c;
     float sky=max(c.b-.85*max(c.r,c.g*.95),0.), leaf=max(c.g-max(c.r,c.b),0.), warm=max(c.r-c.g,0.);
     c=max(mix(vec3(l),c,1.65),vec3(0.));
     c+=vec3(.75,.10,1.0)*sky+vec3(.05,.35,.30)*leaf+vec3(.35,.0,.20)*warm;
+    c=max(mix(plain,c,look.w),vec3(0.));
   }
+  c=max(mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,look.x),vec3(0.))*look.y;
   // the third eyelid sweeps from the beak outwards
   float lid=1.-smoothstep(state.x*1.25-.18,state.x*1.25,abs(p.x));
   c=mix(c,vec3(l*.55)+c*.12,lid*step(.001,state.x)*.85);
@@ -64,7 +71,7 @@ void main(){
 class Vision:
     def __init__(self):
         self.lens, self.reach = (1.8, 1.01), (.99, .47, .63, .73)
-        self.spread = 1., .42, .58, 1.
+        self.spread, self.look, self.blink = (1., .42, .58, 1.), (1., 1., 0., 1.), 1.
         self.option, self.shader, self.target, self.size = 0, None, None, None
         self.name_t, self.lid, self.next, self.speed, self.time, self.aspect = 4., 0., 3., 0., 0., 16/9
 
@@ -79,7 +86,7 @@ class Vision:
         """wide: the field of view slider, 1 = as designed. spread: see SPREAD. edge: how dark the rim is, 1 = as designed."""
         self.time += dt
         self.name_t -= dt
-        self.next -= dt
+        self.next -= dt*self.blink if self.next > 0 else dt
         if self.next < -.26:
             self.next = 2.6+3.7*((self.time*.618) % 1)
         if flying:                                                  # eyes stay open in the air
@@ -119,7 +126,7 @@ class Vision:
             print("[pigeon] eye shader off")
             self.shader = False
         else:
-            self.shader = sh, rl.get_shader_location(sh, "lens"), rl.get_shader_location(sh, "state"), rl.get_shader_location(sh, "reach"), rl.get_shader_location(sh, "spread")
+            self.shader = sh, rl.get_shader_location(sh, "lens"), rl.get_shader_location(sh, "state"), rl.get_shader_location(sh, "reach"), rl.get_shader_location(sh, "spread"), rl.get_shader_location(sh, "look")
 
     def warp(self, present, source):
         """Called by Present between the finished world picture and the screen."""
@@ -135,13 +142,14 @@ class Vision:
             self.target, self.size = module._color_target(w, h, hdr=True), (w, h)
             rl.set_texture_filter(self.target.texture, rl.TEXTURE_FILTER_BILINEAR)
             rl.set_texture_wrap(self.target.texture, rl.TEXTURE_WRAP_CLAMP)
-        sh, lens, state, reach, spread = self.shader
+        sh, lens, state, reach, spread, look = self.shader
         _, kind, effect = OPTIONS[self.option]
         rl.set_texture_filter(source.texture, rl.TEXTURE_FILTER_BILINEAR)
         rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [*self.lens, kind, effect]), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, self.speed, self.time, float(source.texture.width > w)]), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, reach, rl.ffi.new("float[4]", self.reach), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, spread, rl.ffi.new("float[4]", self.spread), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, look, rl.ffi.new("float[4]", self.look), rl.SHADER_UNIFORM_VEC4)
         present._pass(source, self.target, sh)
         return self.target
 

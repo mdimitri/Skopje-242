@@ -446,7 +446,7 @@ class Bird:
         mat.shader = shaders()[0][0]
         self.fresh = True
 
-    def inside(self, reach):
+    def inside(self, reach, apart=1.):
         """The bones for its own eyes: the head and neck shrink to a point under the skin, so the body stays a closed shape with nothing to
         look into, and the legs reach forward by `reach` at the toes, out from under the breast."""
         rig = self.rig
@@ -458,15 +458,15 @@ class Bird:
             legs = m[self.legs]
             legs[:, 0] -= legs[:, 1]*(reach/hip)
             legs[:, 0, 3] += reach
-            out = self.legs_side*reach*.2                        # and a little apart, or the beak would hide them
+            out = self.legs_side*reach*.2*apart                        # and a little apart, or the beak would hide them
             legs[:, 2] -= legs[:, 1]*(out/hip)[:, None]
             legs[:, 2, 3] += out
             m[self.legs] = legs
         return m
 
-    def set_pose(self, c, reach=0.):
+    def set_pose(self, c, reach=0., apart=1.):
         new = self.rig.pose(c).reshape(-1, 4)
-        for i, m in ((0, new), (2, self.inside(reach).reshape(-1, 4))):
+        for i, m in ((0, new), (2, self.inside(reach, apart).reshape(-1, 4))):
             self.bones[i+1] = m if self.fresh else self.bones[i]
             self.bones[i] = m
         morph = max(-.4, c["puff"]), c["crop"]+self.meta["crop"], self.meta["thin"]

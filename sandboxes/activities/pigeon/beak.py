@@ -112,9 +112,9 @@ def mesh(horn, cere):
     return [np.concatenate([part[i] for part in out]).reshape(-1, (3, 3, 4)[i]) for i in range(3)]
 
 
-def place(bottom, rise=math.radians(33)):
-    """Where the beak hangs so that its root lies just under the lower edge of a view reaching `bottom` radians down, and its tip a bit over half way up."""
-    p, q = min(1.35, bottom*1.10), bottom*.52
+def place(bottom, shown=.48, rise=math.radians(33)):
+    """Where the beak hangs so that its root lies just under the lower edge of a view reaching `bottom` radians down, and its tip `shown` of the way up to the middle."""
+    p, q = min(1.35, bottom*1.10), bottom*(1-shown)
     a = np.array(((-math.cos(p), math.cos(q)), (math.sin(p), -math.sin(q))))
     r, _ = np.linalg.solve(a, (LONG*math.cos(rise), LONG*math.sin(rise)))
     return r*math.cos(p), -r*math.sin(p), rise
@@ -139,9 +139,9 @@ class Beak:
         if gl3d.REFLECTION_TEX is not None:
             m.maps[5].texture = gl3d.REFLECTION_TEX
 
-    def draw(self, motion, eye, axes, k, near, bottom, grow=1.):
-        """eye in metres, axes: right, up, back; near plane in metres; bottom: how far down the view reaches, in radians; grow: size of the beak."""
-        x, y, lean = place(bottom)
+    def draw(self, motion, eye, axes, k, near, bottom, grow=1., shown=.48):
+        """eye in metres, axes: right, up, back; near plane in metres; bottom: how far down the view reaches, in radians; grow: size of the beak, shown: see place."""
+        x, y, lean = place(bottom, shown)
         c, s = math.cos(lean), math.sin(lean)
         size = max(k, near*1.4*max(grow, 1.)/x)                              # further off and larger looks the same and stays clear of the near plane
         r = axes @ np.array(((1, 0, 0), (0, c, -s), (0, s, c)))

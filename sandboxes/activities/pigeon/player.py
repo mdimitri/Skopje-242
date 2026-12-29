@@ -109,6 +109,7 @@ class Player:
         self.head = [x, 0, z]
         self.headFrom, self.thrust, self.thrustT = list(self.head), 1, .1
         self.view, self.bump, self.over = None, 0., []
+        self.lively, self.lean = 1., 1.                          # sliders: how restless, how far the view leans into a turn
         self.ground_y = self.y
         self.still, self.next, self.talk, self.glances, self.glance, self.todo = 0., 1., 4., [], [0., 0., 0.], None
         self.plant()
@@ -242,8 +243,8 @@ class Player:
         self.still = 0. if busy or not ground else self.still+dt
         if busy:
             self.todo = None
-        self.next -= dt
-        self.talk -= dt
+        self.next -= dt*self.lively
+        self.talk -= dt*self.lively
         if self.talk < 0:
             self.talk = rng.uniform(7, 16) if self.still > 1 else rng.uniform(9, 22)
             self.sound(rng.choice(("murmur", "murmur", "grunt")), rng.uniform(.35, .6), rng.uniform(.92, 1.1))
@@ -615,7 +616,7 @@ class Player:
                 c["te"+S], c["pp"+S] = 35*(1-ss(0, .3, self.airT)), -45*(1-ss(.05, .4, self.airT))
         c["pitch"] = self.gamma-7+self.to("tilt", tilt, 6, dt)
         c["roll"] = self.bank
-        self.view = [self.bank*.28, 0]
+        self.view = [self.bank*.28*self.lean, 0]
         if self.man:
             q = self.man
             q[1] += dt
@@ -709,7 +710,7 @@ class Player:
         tu, r = self.to("leg", 1-ss(.08, .5, u), 14, dt), ss(.3, .75, u)*(1-e)
         for S in "LR":
             c["tu"+S], c["px"+S], c["pp"+S], c["te"+S], c["ts"+S], c["cu"+S] = tu*(1-e), 3.3*r, 34*r, 24*r, 1.5*ss(.3, .7, u), -.25*r
-        self.view = [self.bank*.28, 0]
+        self.view = [self.bank*.28*self.lean, 0]
         self.flight_head(dt, c)
         self.label, self.vy = "Слетува", -h/T
         if u >= 1:

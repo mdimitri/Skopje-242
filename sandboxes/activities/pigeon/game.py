@@ -326,7 +326,7 @@ class Roam:
             i = self.rng.randrange(max(1, len(takes)-1))         # never the same take twice in a row
             s = takes.pop(i)
             takes.append(s)
-            rl.set_sound_volume(s, clamp(vol*self.c.aud.master*self.c.aud.bus["sfx"]))
+            rl.set_sound_volume(s, clamp(vol*self.c.cfg.get("pigeon_voice", 1.)*self.c.aud.master*self.c.aud.bus["sfx"]))
             rl.set_sound_pitch(s, pitch*self.rng.uniform(.97, 1.03))
             rl.play_sound(s)
 
@@ -391,7 +391,7 @@ class Roam:
                 d[1] = -1e9
         self.drops = [d for d in self.drops if d[1] > -1e8]
         self.low += ((p.mode != "air")-self.low)*(1-math.exp(-4*dt))
-        self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 20.)*self.low)
+        self.bird.set_pose(pose, self.c.cfg.get("pigeon_feet", 20.)*self.low, self.c.cfg.get("pigeon_legs", 1.))
         self.pose = pose
 
     def carry(self, dt):
@@ -465,13 +465,13 @@ class Roam:
                 x, y, _ = self.pose["H"]
                 head = at((p.hx, y, 0))*(1-.5*sway)+head*.5*sway
             # the eyes rest a little below the horizon, less so in the air or when the bird looks up or straight down
-            low, g = self.low, p.glance
-            tilt = self.c.cfg.get("pigeon_tilt", -24.)*(.45+.55*low)*(1-ss(25, 75, abs(p.pitch)))
+            low, g, air = self.low, p.glance, self.c.cfg.get("pigeon_tilt_air", .45)
+            tilt = self.c.cfg.get("pigeon_tilt", -24.)*(air+(1-air)*low)*(1-ss(25, 75, abs(p.pitch)))
             m = (.4*low+.15)*sway
             q = turn((0, 1, 0), yaw+g[0]*m*D2R-math.pi/2) @ turn((1, 0, 0), (p.pitch+tilt+g[1]*m+view[1])*D2R) @ turn((0, 0, 1), -view[0]*D2R)
             # on foot the eyes sit further back and higher than on the real head, and they never dip into the body
             tall = low*ss(9, 17, self.pose["H"][1])
-            x, y, z = p.local(head[0], head[2])[0]+1.2-3.3*tall, head[1]-p.y-up+1.5+2.2*tall+6*ss(60, 150, abs(p.yaw))+self.c.cfg.get("pigeon_eye", 0.), p.local(head[0], head[2])[1]
+            x, y, z = p.local(head[0], head[2])[0]+1.2-3.3*tall+self.c.cfg.get("pigeon_eye_x", 0.), head[1]-p.y-up+1.5+2.2*tall+6*ss(60, 150, abs(p.yaw))+self.c.cfg.get("pigeon_eye", 0.), p.local(head[0], head[2])[1]
             body, r = rig.P[rig.id["body"]], rig.R[rig.id["body"]]
             v = ((x, y, z)-body) @ r
             d = math.sqrt(((v/(15., 13., 12.))**2).sum())
@@ -507,7 +507,7 @@ class Roam:
         self.bird.draw(renderer.motion, rl.Matrix(*m.ravel().tolist()), shadow, self.view == EYES)
         beak = self.c.cfg.get("pigeon_beak", 1.)
         if self.view == EYES and beak > .05:
-            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov), beak)
+            self.beak.draw(renderer.motion, *self.eyes, k, .03, self.vision.bottom(self.fov, self.jump_fov), beak, self.c.cfg.get("pigeon_beak_y", .48))
         for x, y, z, *_ in self.drops:
             rl.draw_sphere((x, y, z), .006, rl.RAYWHITE)
         for i, (x, y, z, r) in enumerate(self.splats):
@@ -519,6 +519,7 @@ class Roam:
         r, cfg, wx = c.renderer, c.cfg, c.wx
         self.time += dt
         self.cover_t += dt
+        p.lively, p.lean = cfg.get("pigeon_fidget", 1.), cfg.get("pigeon_roll", 1.)
         if rl.is_key_pressed(rl.KEY_ESCAPE):
             if self.home:
                 self.leave = True
@@ -554,7 +555,7 @@ class Roam:
         if self.wind:                                            # air past the ears: soft when gliding, fuller in a dive
             air = 0. if p.mode == "ground" else .10+.42*fast**.8
             self.gust += (air-self.gust)*(1-math.exp(-3*dt))
-            rl.set_music_volume(self.wind, clamp(self.gust*(1+.18*math.sin(self.time*.9)*math.sin(self.time*.37))*c.aud.master*c.aud.bus["sfx"]))
+            rl.set_music_volume(self.wind, clamp(cfg.get("pigeon_wind", 1.)*self.gust*(1+.18*math.sin(self.time*.9)*math.sin(self.time*.37))*c.aud.master*c.aud.bus["sfx"]))
             rl.set_music_pitch(self.wind, .85+.45*fast)
             rl.update_music_stream(self.wind)
         self.render(sw, sh, dt, x, y, z)
@@ -598,6 +599,7 @@ class Roam:
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
         t, dark, hour = c.time(), sim.clock.dark, sim.clock.hour
+        self.vision.look, self.vision.blink = tuple(cfg.get("pigeon_"+a, b) for a, b in (("color", 1.), ("light", 1.), ("sharp", 0.), ("uv", 1.))), cfg.get("pigeon_blink", 1.)
         self.vision.update(dt, clamp(p.v/2600) if p.mode != "ground" else 0., sw, sh, p.mode != "ground", cfg.get("pigeon_fov", 1.),
                            cfg.get("pigeon_spread", .5), cfg.get("pigeon_edge", 1.))
         cam, near = self.camera(dt)

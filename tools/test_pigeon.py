@@ -114,6 +114,12 @@ class PigeonTest(unittest.TestCase):
         run(p, 2, up=1, tap=1)
         self.assertTrue(all(abs(c["blL"]) < .01 for c in run(p, 12, fwd=1)[60:]))
 
+    def test_a_calm_bird_stays_calm(self):
+        p = make()
+        p.lively = 0.
+        self.assertTrue(all(o == [0, 0, 0] for o in [p.update(1/60, dict(IDLE)) and p.glance for _ in range(1800)]))
+        self.assertFalse(p.over or p.todo)
+
     def test_idle_never_walks_off_a_ledge(self):
         for seed in range(6):
             p = make(lambda x, z, y: 1000. if abs(x) < 25 and abs(z) < 25 and y >= 1000-1e-6 else 0.)
