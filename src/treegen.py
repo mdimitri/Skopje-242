@@ -998,10 +998,7 @@ def pick(x, y, r, kind):
     h = (int(x * 73856093) ^ int(y * 19349663) ^ (int(r * 1000) * 83492791)) & 0x7FFFFFFF
     rr = random.Random(h)
     if int(kind) == BUSH_KIND:
-        # Waver the boundary so adjoining thickets do not change species on a grid.
-        px = math.floor((x + 2.4 * math.sin(y * .31)) / 12)
-        py = math.floor((y + 2.4 * math.sin(x * .27)) / 12)
-        patch = (px * 73856093) ^ (py * 19349663)
+        patch = (math.floor(x / 12) * 73856093) ^ (math.floor(y / 12) * 19349663)
         variant = (patch ^ (patch >> 8)) % BUSH_VARIANTS
         if rr.random() < 0.20:
             variant = rr.randrange(BUSH_VARIANTS)

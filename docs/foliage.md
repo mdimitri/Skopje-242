@@ -25,7 +25,7 @@ Slots are zero-based. The new artwork comes from two original generated transpar
 - [x] B01 Lower spreading juniper and cotoneaster stem angles.
 - [x] B02 Raise lilac, forsythia, dogwood and cherry laurel shoots.
 - [x] B03 Vary spray lengths around each shrub and darken older interior growth in treegen.shrub.
-- [x] B04 Bend the 12 m shrub patch boundaries in treegen.pick without moving roots.
+- [x] B04 Reject curved shrub patch boundaries. The city trial triggered a full courtyard layout rebuild. Preserve treegen.pick because its bytecode contributes to the layout cache key.
 - [x] G01 Break up straight dry bands using height and the existing flower drift in grass.grass_arrays.
 - [x] G02 Group low broad leaves in colonies and bias straw towards dry patches.
 - [x] G03 Vary height and width by growth habit. Keep seed heads above ordinary blades.
@@ -41,7 +41,7 @@ Slots are zero-based. The new artwork comes from two original generated transpar
 
 ### Matched test scene
 
-Baseline foliage from 42a06167. RTX 4070 Laptop GPU, 1280 × 720, 52 degree vertical field of view, daylight, animated wind, game tree and grass shaders. Four flat 120 m green chunks at high grass detail, three level-3 trees (plane, linden, willow) and three level-3 shrubs (privet, savin juniper, hawthorn). Camera positions (0, 2, 17) and (0, 0.82, 3.8). Local captures use old-wide, old-near, final-wide and final-near. The diagnostic scene omits buildings, traffic, terrain textures and the city shadow pass.
+Baseline foliage from 42a06167. The scene uses fixed shrub seeds and bypasses patch selection. RTX 4070 Laptop GPU, 1280 × 720, 52 degree vertical field of view, daylight, animated wind, game tree and grass shaders. Four flat 120 m green chunks at high grass detail, three level-3 trees (plane, linden, willow) and three level-3 shrubs (privet, savin juniper, hawthorn). Camera positions (0, 2, 17) and (0, 0.82, 3.8). Local captures use old-wide, old-near, final-wide and final-near. The diagnostic scene omits buildings, traffic, terrain textures and the city shadow pass.
 
 OpenGL elapsed time in ms per frame, 20 warm-up pairs then 80 alternating pairs of four frames. These are isolated GPU timings. They cannot establish city FPS or streaming cost.
 
