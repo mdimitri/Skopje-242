@@ -6,6 +6,36 @@ float stoneNoise(vec2 p){
     return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
 
+// Cast bronze of the monuments: worn bright on the ridges, dull and green where rain stands, with the grain of the mould.
+float bronzeNoise(vec3 p){
+    return (stoneNoise(p.xy+p.z*.37)+stoneNoise(p.yz+p.x*.41+19.)+stoneNoise(p.zx+p.y*.33+7.))/3.;
+}
+vec3 bronzeLight(vec3 p,vec3 n,vec3 V,float tone,float green,float dist,float sun){
+    float near=1.-smoothstep(25.,90.,dist);
+    float cloud=bronzeNoise(p*1.3), spots=bronzeNoise(p*7.), grain=bronzeNoise(p*38.);
+    float runs=stoneNoise(vec2((p.x+p.z)*5.+3.*cloud,(p.y+p.x-p.z)*.35));       // rain has washed streaks down the sides
+    float old=clamp(green*1.5+.75*(cloud-.42)+.55*(runs-.5)+.35*(spots-.5)+.22*max(n.y,0.),0.,1.);
+    n=surfaceNormal(p,n,.7*spots+.3*grain*near,.012*near+.004);
+    n=normalize(n+V*max(0.,.06-dot(n,V)));                                     // no sky from behind the outline
+    vec3 fresh=tone*vec3(1.,.70,.40), skin=tone*vec3(.72,.82,.68);
+    vec3 paint=mix(fresh,skin,.75*old)*(.86+.28*spots);
+    vec3 base=pow(clamp(paint,0.,1.),vec3(2.2));
+    float rough=clamp(.27+.33*old+.22*(spots-.5)+.30*(grain-.5)*near,.16,.72);
+    vec3 f0=clamp(base*2.5,vec3(.02),vec3(.92));
+    vec3 R=reflect(-V,n);
+    float rim=pow(1.-clamp(dot(n,V),0.,1.),5.);
+    vec3 env=mix(wetSkyH*.42*vec3(1.,.93,.82),mix(wetSkyH,wetSkyZ,sqrt(max(R.y,0.))),smoothstep(-.25-rough*.4,.12+rough*.4,R.y));
+    env=reflectedScene(env,p+n*.08,R,rough);
+    vec3 F=f0+(1.-f0)*rim*(1.-rough);
+    vec3 hemi=mix(vec3(.25,.22,.19),vec3(.52,.59,.72),n.y*.5+.5)*skyFill()*ambientTint;
+    vec3 lit=base*hemi*(.55+.35*old)+env*env*F*(1.05-.55*rough);
+    lit+=(directBRDF(f0,n,V,SUNL,rough,1.)+base*max(dot(n,SUNL),0.)*(.10+.16*old))*SUNCOL*2.4*sun;
+    vec3 c=pow(max(lit,vec3(0.)),vec3(1./2.2))*(1.-.20*moonFill);
+    vec3 lamps=lampLight(p,n)+.8*spotLight(p,n);
+    c*=1.+.8*mix(lamps,vec3(dot(lamps,vec3(.3333))),.65);                      // the metal is warm enough by itself
+    return c+lampPool(p,n,rough)*sqrt(f0)*1.6;                                  // the lamps glint on it at night
+}
+
 // Distance to the closest actual ceiling strip in local metres.
 vec2 stripOffset(vec2 q,bool biser,float level){
     // GTC has a narrower third floor. The light grid begins two metres inside each plan.
@@ -102,6 +132,15 @@ void main(){
     float finish=authored ? fract(-fragTexCoord.y) : .5;
     bool glazing=finish<.375;
     bool metal=finish>.625;
+    if(finish>.8){
+        lodClip(wp);
+        facadeSample=vec4(0.,0.,-2.-1./gl_FragCoord.w,1.);
+        vec3 smoothed=normalize(fragColor.rgb*2.-1.+vec3(1e-5));
+        float range=length(wp-wetView);
+        vec3 metalC=bronzeLight(wp,smoothed,V,fragColor.a,fragTexCoord.x/.6,range,clamp((shd.x-sunShadow(wp,smoothed))/.92,0.,1.));
+        finalColor=vec4(rainHaze(metalC,range),1.);
+        return;
+    }
     float pane=glazing ? 1. : (fixture || metal ? 0. : data.r);
     float dist=length(wp-wetView);
     float detail=1.0-smoothstep(12.,74.,dist);

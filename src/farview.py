@@ -62,7 +62,10 @@ out vec4 finalColor;
   if(dot(n, wetView - wp) < 0.0) n = -n;
   vec4 texel = texture(texture0,uv);
   vec3 c = texel.rgb*colDiffuse.rgb*col.rgb;
-  if(col.a < .5){
+  if(uv.y < -4096. && fract(-uv.y) > .8){                // cast bronze carries its normal as colour (ultrabld)
+    c = col.a*mix(vec3(1.,.72,.45),vec3(.76,.86,.72),uv.x/.6);
+    n = normalize(col.rgb*2.-1.);
+  } else if(col.a < .5){
     if(texel.a < .45 || farFade(wp.xz,fade) || edgeOnTree(uv,n,wetView-wp)) discard;
     // A canopy faces the sky even when its sprite turns with the camera.
     finalColor = vec4(farLight(c,vec3(0,1,0),1.+.35*moonFill),1.);

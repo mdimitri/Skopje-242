@@ -11,6 +11,7 @@ import shapely as sh
 
 import centar_river as river
 import square_figures as figures
+import warrior_statue
 from square_figures import add_equestrian_statue, add_lion, add_phalanx_warrior
 from centar_river import BROWN, GOLD, GRANITE, GRANITE_D, MARBLE, MARBLE_D, PATINA, Part, lamp, statue
 
@@ -147,7 +148,7 @@ def warrior():
     m.turned(x, z, [(12.55, r0), (12.65, r0+.1), (12.5, r0+.45), (12.72, r0+.56), (12.72, r0+.66), (11.6, r0+.66), (11.5, r0+.55), (11.5, r0)], MARBLE,
              n=64, cap_bot=False, cap_top=False)
     m.light = 1
-    m.turned(x, z, [(11.5, r0+.42), (3.8, r0+.42)], WATER, n=64, mat=2, light=1, cap_bot=False, cap_top=False)
+    m.turned(x, z, [(11.5, r0+.42), (3.8, r0+.42)], WATER, n=64, mat=2, cap_bot=False, cap_top=False)
     w = r0 + .42
     m.light = 2
     for k in range(48):                                     # umbrella of arcs over a ring of lamps, low jets in front of the drum
@@ -249,7 +250,13 @@ def warrior():
         m.block(x+4.29*c, cap+1.7, z+4.29*s, .03, .16, .4, FLOOD, yaw=a, mat=2, light=6)
         m.floods += [[round(float(v), 2) for v in q] for q in ((x+4.2*c, cap+2., z+4.2*s, 14), (x+5.6*c, w+.5, z+5.6*s, 15))]
     figures.BRONZE, figures.BRONZE_D, figures.GOLD_REL = old
-    add_equestrian_statue(m, 0., cap+1.66, 0., yaw, scale=1.24, rearing=True, col=(112, 82, 50), col2=(70, 54, 38))
+    c, s = math.cos(yaw), math.sin(yaw)
+    turn = np.array(((c, 0, s), (0, 1, 0), (-s, 0, c)))     # forward, up, right -> the axes of the model
+    for v, f, n, col in warrior_statue.mesh():
+        m.add_mesh(v@turn+(0, cap+1.67, 0), f, col, mat=1, normals=n@turn)
+    for part in m._pos, m._nrm, m._col, m._lgt, m._idx:     # every metal of this monument is cast bronze
+        part[3], part[1] = part[1], []
+    m.wishes = [(x, z, 4., 11.4, w)]                        # the water in which coins lie: inner and outer radius, surface
     ring_solids(m, x, z, 12.4, lo, r0+.7)
     ring_solids(m, x, z, 3.4, lo, base+2.5, .7)
     m.write("osm_square_warrior_fountain", circle(x, z, 15), "Воин на коњ", hide=[{"ring": circle(x, z, 15.5), "above": .12}], dropPosts=[[287.3, 151.6, 17.5]])

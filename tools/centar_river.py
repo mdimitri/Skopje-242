@@ -36,7 +36,7 @@ class Part(MeshBuilder):
     def __init__(self, cx, cz):
         super().__init__()
         self.cx, self.cz = cx, cz
-        self.solids, self.lamps, self.jets, self.floods, self.light = [], [], [], [], 0
+        self.solids, self.lamps, self.jets, self.floods, self.wishes, self.light = [], [], [], [], [], 0
 
     def face(self, pts, col, out, **kw):
         """Triangle or quad in world coordinates, turned to face `out`."""
@@ -88,7 +88,7 @@ class Part(MeshBuilder):
 
     def write(self, name, ring, address, **extra):
         extra["solids"] = self.solids
-        extra.update({k: v for k in ("jets", "floods") if (v := getattr(self, k))})
+        extra.update({k: v for k in ("jets", "floods", "wishes") if (v := getattr(self, k))})
         return write_ultra_asset(self, name, self.cx, self.cz, ring, address=address, status="centar_river",
                                  elevation_mode="absolute", lamps=self.lamps, extra=extra)
 

@@ -50,17 +50,17 @@ def _unit(v):
 
 
 class MeshBuilder:
-    """Accumulates triangles across 3 Ultra material buckets (0=Masonry/Stone, 1=Aluminium/Metal, 2=Glass)."""
+    """Accumulates triangles across 4 Ultra material buckets (0=Masonry/Stone, 1=Aluminium/Metal, 2=Glass, 3=Bronze)."""
 
-    MAT_NAMES = ("Masonry", "Aluminium", "Glass")
+    MAT_NAMES = ("Masonry", "Aluminium", "Glass", "Bronze")
 
     def __init__(self):
-        self._pos = [[], [], []]
-        self._nrm = [[], [], []]
-        self._col = [[], [], []]
-        self._lgt = [[], [], []]
-        self._idx = [[], [], []]
-        self._vcount = [0, 0, 0]
+        self._pos = [[], [], [], []]
+        self._nrm = [[], [], [], []]
+        self._col = [[], [], [], []]
+        self._lgt = [[], [], [], []]
+        self._idx = [[], [], [], []]
+        self._vcount = [0, 0, 0, 0]
         self.max_light = 0
         self.flags = []
 
@@ -410,7 +410,7 @@ class MeshBuilder:
             "scene": 0,
             "scenes": [{"nodes": [0]}],
             "nodes": [{"mesh": 0}],
-            "materials": [{"name": n} for n in self.MAT_NAMES],
+            "materials": [{"name": n} for n in self.MAT_NAMES[:4 if self._idx[3] else 3]],
             "accessors": [],
             "bufferViews": [],
             "meshes": [{"primitives": []}],
@@ -438,7 +438,7 @@ class MeshBuilder:
 
         use_lights = self.max_light > 0 and night_attr is not None
         total_tris = 0
-        for mat_id in range(3):
+        for mat_id in range(4):
             if not self._idx[mat_id]:
                 continue
             pos = true_to_world(np.concatenate(self._pos[mat_id], axis=0), angle)

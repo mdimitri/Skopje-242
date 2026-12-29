@@ -293,6 +293,7 @@ import selfie as selfie_mod   # noqa: E402
 import cockpit as cockpit_mod   # noqa: E402
 import gtchall   # noqa: E402
 import terraces   # noqa: E402
+import wishes   # noqa: E402
 import mallwalk  # noqa: E402
 import mall as mall_mod   # noqa: E402
 import escride  # noqa: E402
@@ -1407,6 +1408,7 @@ def main():
     if gtc.walk_in:
         gtc.open_shops(pois)
     cafes = terraces.Terraces(world)
+    coins = wishes.Wishes(world)
     malls = mallwalk.load(world, gtc, pois)
     sim.peds.hall = malls.in_hall if malls.enabled else None
     guard = Guard(lambda m: hud.set_banner(m, 5))
@@ -1836,6 +1838,18 @@ def main():
             elif kind == "pay":
                 gains.add(d["amount"], d["x"], d["y"])
                 aud.play("cash", 0.35, 1.0 + min(0.5, d["amount"] / 80.0))
+            elif kind == "wish_throw":
+                gains.add(-d["amount"], d["x"], d["y"])
+                aud.play("tick", 0.4, 1.3)
+            elif kind == "wish":                                     # the coin reaches the water (wishes.py)
+                aud.at("splash", d["x"], d["y"], 0.22, 1.5)
+                w_ = int(210 - 105 * sim.clock.dark)
+                particles.emit("r", d["x"], d["y"], 0.0, 0, 0, 0, 1, 0.08, 0.7, (w_, w_, w_), 0, 1.6, base=d["h"])
+                particles.emit("j", d["x"], d["y"], 0.02, 0, 0, 1.4, 6, 0.02, 0.35, (w_, w_, w_), 0.5, 0, -9.81, base=d["h"])
+                hud.set_banner(d["text"], 3.0)
+            elif kind == "wish_broke":
+                aud.play("denied_buzz", 0.4)
+                hud.set_banner(d["text"], 2.0)
             elif kind == "fine":                                     # you broke something (Sim.fine)
                 if d["amount"]:
                     gains.add(-d["amount"], d["x"], d["y"])
@@ -3168,6 +3182,8 @@ def main():
             pass                                             # Enter / F at a GTC door: through it
         elif enter_pressed and escride.start(sim):
             pass                                             # F at a fire escape: the ride starts (or stops)
+        elif enter_pressed and coins.take(sim):
+            pass                                             # F in the fountain: the coins within reach
         elif enter_pressed and not show_map and not insp.active and sim.missions.interact(sim):
             if sim.missions.modal is not None:
                 font.clear_latch()
@@ -3262,6 +3278,8 @@ def main():
                 if local_offer and rl.is_key_pressed(rl.KEY_U):
                     local_request = local_offer
         guard.run("terraces", cafes.update, sim, dt)
+        guard.run("wishes", coins.update, sim, dt, not (show_map or busy_ or insp.active or sim.missions.modal or sim.missions.meter()),
+                  rl.is_key_pressed(rl.KEY_E))
         guard.run("mall", malls.update, sim, dt)
         if not insp.active:
             guard.run("side quests", sim.missions.update, sim, dt, mission_shoot,
@@ -3626,6 +3644,7 @@ def main():
             if not indoor_ and sim.services.jobs:
                 guard.run("hoses", particles.hoses, sim.services.jobs, getattr(renderer, "_hose_hands", {}), t_game, dt, sim.clock.dark)
             if not indoor_:
+                guard.run("wishes", coins.draw, cam, t_game, sim.clock.dark)
                 guard.run("fountains", renderer.draw_fountains, cam, rect, sim.clock.dark, t_game)
             if particles.p or particles.jets:
                 guard.run("particles", particles.draw, cam, sim.clock.dark)
@@ -3713,6 +3732,8 @@ def main():
                     and any(p.mode in ("walk", "queue") and p.work_role is None
                             and math.hypot(p.x - wk_talk.x, p.y - wk_talk.y) < 3.5 for p in sim.peds.list)):
                 prompt = "[F] Разговарај"
+            elif not prompt:
+                prompt = coins.hint
             if sim.mode == "foot" and sim.walker and sim.walker.health <= 0 and sim.walker.cause != "fight":
                 prompt = TXT("main.0048")
             elif not busy_ and not show_map and sim.missions.enabled and (mission_prompt := sim.missions.prompt(sim)):

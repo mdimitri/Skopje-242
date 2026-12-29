@@ -2535,6 +2535,8 @@ class Renderer:
                 else:
                     dur = actors.SWING_T if weapon == "knuckles" else 0.3
                     frame = characterart.PUNCH_BASE + min(3, int((1.0 - min(1.0, wk.atk_t / dur)) * 4))
+            if getattr(wk, "clip_t", 0.) > 0.:                 # throwing a coin, bending for one (wishes.py)
+                frame = civicmoves.frame(wk.clip, 1.-wk.clip_t/.5)
             if wk.roll_t > 0.0:
                 frame = 48 + min(7, int((1.0 - wk.roll_t) * 8))
             if wk.z > 0.35 or getattr(wk, "vz", 0.0) > 1.0:   # a real jump / fall, not a step off a kerb or a slope

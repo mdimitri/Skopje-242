@@ -32,6 +32,7 @@ def _shade(nx, ny, nz):
 
 
 CODE_VERSION = 17
+BRONZE = .875                                          # finish of cast bronze, see facade.glsl
 CACHE = os.path.join(ROOT, "data", "cache", "ultra")
 
 
@@ -101,7 +102,7 @@ def _geometry(raw, asset, finishes=None):
         if finishes is not None:
             # Keep per-corner finishes even where two primitives share vertices.
             name = doc["materials"][prim["material"]].get("name", "").lower() if "material" in prim else ""
-            finish = .25 if "glass" in name or "glazing" in name else .75 if "aluminium" in name else .5
+            finish = .25 if "glass" in name or "glazing" in name else .75 if "aluminium" in name else BRONZE if "bronze" in name else .5
             finishes.append((len(part), finish))
         indices.append(part.astype(np.int64) + base if base else part)
     if not indices or sum(map(len, indices)) != 3 * asset["triangles"]:
@@ -158,6 +159,12 @@ def _bake_file(path, out_bin):
         offset = 0
         for count, finish in finishes:
             uv[offset:offset+count, 1] -= finish
+            if finish == BRONZE:                          # smooth normal as colour, tone as alpha, verdigris as U: the shader casts the metal
+                use = idx[offset:offset+count]
+                n = normals[use] / np.maximum(np.linalg.norm(normals[use], axis=1, keepdims=True), 1e-6)
+                col[use, :3] = np.rint(n * 127.5 + 127.5)
+                col[use, 3] = np.clip(rgb[use].max(1) * 255, 0, 255)
+                uv[offset:offset+count, 0] = np.clip((rgb[use, 1] / np.maximum(rgb[use, 0], .01) - .75) / .4, 0, 1) * .6
             offset += count
         if "pave" in asset:                               # laid stone (src/paving.py): no paint, the slabs' bearing in the alpha
             uv[:] = -1., 55.
@@ -190,6 +197,7 @@ def _bake_file(path, out_bin):
                 "flags": asset.get("flags") or [],
                 "jets": asset.get("jets") or [],
                 "floods": asset.get("floods") or [],
+                "wishes": asset.get("wishes") or [],
                 "terraces": asset.get("terraces") or [],
                 "piers": asset.get("piers") or [],
             }
@@ -659,7 +667,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
     world.statue_sets = {}
     roofs = {}
     world.no_stairs = set()
-    world.flags, world.jets, world.floods, world.terraces = [], [], [], []
+    world.flags, world.jets, world.floods, world.terraces, world.wishes = [], [], [], [], []
     world.ultra_shapes, world.ultra_lamps = [], set()
     pts = []
     import istrail
@@ -715,6 +723,7 @@ def _apply_records(world, records, sources, shapes, on_points=None):
             world.flags += [(x+dx, z+dz, y+base, h) for x, z, y, h in meta.get("flags") or ()]
             world.floods += [(x+dx, y+base, z+dz, r) for x, y, z, r in meta.get("floods") or ()]
             world.terraces += meta.get("terraces") or ()
+            world.wishes += [(x+dx, z+dz, r0, r1, y+base) for x, z, r0, r1, y in meta.get("wishes") or ()]
             if meta.get("jets"):
                 world.jets.append([(x+dx, y+base, z+dz, *rest) for x, y, z, *rest in meta["jets"]])
         if i is not None:
