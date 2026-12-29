@@ -12,8 +12,10 @@ SIDE, EDGE, UP, DOWN = 57., 27., 36., 42.                          # degrees the
 FS = """#version 330
 in vec2 fragTexCoord; in vec4 fragColor; out vec4 finalColor;
 uniform sampler2D texture0; uniform vec4 lens; uniform vec4 state; uniform vec4 reach;
-// lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time; reach: angles to the side, to the edge at the sides, up and down in the middle
-vec3 at(vec2 uv){ return max(texture(texture0,clamp(uv,vec2(.001),vec2(.999))).rgb,vec3(0.)); }
+// lens: tangents of the half width and half height, kind, effect; state: eyelid 0..1, speed 0..1, time, 1 = the source is larger than the screen; reach: angles to the side, to the edge at the sides, up and down in the middle
+vec3 one(vec2 uv){ return max(texture(texture0,clamp(uv,vec2(.001),vec2(.999))).rgb,vec3(0.)); }
+vec2 ax,ay;                                                      // a screen pixel, measured in the source
+vec3 at(vec2 uv){ return state.w<.5?one(uv):.25*(one(uv+.125*ax+.375*ay)+one(uv-.125*ax-.375*ay)+one(uv+.375*ax-.125*ay)+one(uv-.375*ax+.125*ay)); }
 vec2 bend(float yaw,float pitch){ return .5+.5*vec2(tan(yaw)/lens.x,tan(pitch)/(cos(yaw)*lens.y)); }
 void main(){
   vec2 p=fragTexCoord*2.-1.; vec2 uv=fragTexCoord; float dark=1.;
@@ -27,6 +29,8 @@ void main(){
     uv=bend(reach.x*p.x,mix(reach.y,p.y<0.?reach.w:reach.z,1.-p.x*p.x)*p.y);   // more room below, for the feet
     dark=1.-.45*smoothstep(.75,1.35,length(p*vec2(.95,.85)));
   }
+  ax=dFdx(uv); ay=dFdy(uv);
+  if(lens.z>1.5&&abs(p.x)<.01) ax=ay=vec2(0.);                   // the two eyes meet here
   vec3 c=at(uv);
   if(lens.w>1.5&&lens.w<2.5){                                    // adrenaline: the edges rush past
     vec2 d=(fragTexCoord-.5)*(.012+.05*state.y)*smoothstep(.15,.7,length(p));
@@ -110,7 +114,7 @@ class Vision:
         if not self.shader:
             return source
         import present as module
-        w, h = source.texture.width, source.texture.height
+        w, h = module.vw, module.vh
         if self.size != (w, h):
             if self.target:
                 rl.unload_render_texture(self.target)
@@ -121,7 +125,7 @@ class Vision:
         _, kind, effect = OPTIONS[self.option]
         rl.set_texture_filter(source.texture, rl.TEXTURE_FILTER_BILINEAR)
         rl.set_shader_value(sh, lens, rl.ffi.new("float[4]", [*self.lens, kind, effect]), rl.SHADER_UNIFORM_VEC4)
-        rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, self.speed, self.time, 0.]), rl.SHADER_UNIFORM_VEC4)
+        rl.set_shader_value(sh, state, rl.ffi.new("float[4]", [self.lid, self.speed, self.time, float(source.texture.width > w)]), rl.SHADER_UNIFORM_VEC4)
         rl.set_shader_value(sh, reach, rl.ffi.new("float[4]", self.reach), rl.SHADER_UNIFORM_VEC4)
         present._pass(source, self.target, sh)
         return self.target

@@ -312,7 +312,7 @@ class Roam:
         if self.cover:
             rl.unload_texture(self.cover)
         self.vision.close()
-        self.c.present.warp = None
+        self.c.present.warp, self.c.present.detail = None, 1.
         self.c.aud.loop("amb_wind_high", 0.)
         self.c.renderer.heli_view = False
         w = self.c.sim.walker
@@ -627,6 +627,7 @@ class Roam:
                            cfg.get("ambient_k", 1.), sim.clock.day, c.particles.fire_lights(sim.bodies, cam.position, t))
         key = cam.projection, False, True, False, "pigeon", self.view, self.vision.option
         present.warp = self.vision.warp if self.view == EYES else None
+        present.detail = cfg.get("pigeon_res", 1.) if self.view == EYES else 1.     # from the next frame on
         rl.begin_drawing()
         present.reflections.prepare(cam, key, r.farview, dark)
         present.begin(True)

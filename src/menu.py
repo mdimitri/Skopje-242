@@ -246,6 +246,9 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
             ppm = max(w / metres * v, floor)
             return f"{v:.2f}x · {w / ppm:.0f}×{h / ppm:.0f} м".replace(".", ",")
         return f
+    def res(v):                                # "1,50x · 2400×1350": the size the pigeon's view is really drawn at
+        w, h = S.RESOLUTIONS[_cfg["resolution"]] if _cfg is not None else (rl.get_screen_width(), rl.get_screen_height())
+        return f"{v:.2f}x".replace(".", ",")+f" · {w * v:.0f}×{h * v:.0f}"
     dens = [f"{d:g}x".replace(".", ",") for d in S.DENSITY]
     H = lambda t: Row("head", t)
     R = [
@@ -362,6 +365,7 @@ def _rows(in_game, slots=(), settings_only=False, cfg_now=None):
         (6, H("Гулаб")),
         (6, Row("slider", "Наклон на погледот", "pigeon_tilt", lo=-60.0, hi=20.0, fmt=lambda v: f"{v:.0f}°", note="колку гулабот гледа надолу од своите очи (-24° = основно); подолу се гледаат ноџињата")),
         (6, Row("slider", "Видно поле", "pigeon_fov", lo=0.6, hi=1.4, fmt=lambda v: f"{v:.2f}x".replace(".", ","), note="ширина на погледот од очите на гулабот (1,00x = основно)")),
+        (6, Row("slider", "Резолуција на погледот", "pigeon_res", lo=0.5, hi=2.0, fmt=res, note="колку остро се црта светот низ очите на гулабот; средината е целосно остра на околу 1,80x, повеќе ја оптоварува графичката")),
         (6, H("Осветлување и магла")),
         (6, Row("slider", "Јачина на маглата", "haze_k", lo=0.0, hi=3.0, fmt=pct, note="0% = без магла, 100% = стандардно")),
         (6, Row("slider", "Гама на маглата (растојание)", "haze_g", lo=0.2, hi=3.0, fmt=lambda v: f"{v:.2f}".replace(".", ","), note="1,00 = стандардно; под 1 се замаглува поблиску, над 1 само далеку")),

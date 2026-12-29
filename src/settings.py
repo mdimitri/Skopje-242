@@ -57,7 +57,7 @@ DEFAULTS = {
     "vol_master": 0.8, "vol_sfx": 1.0, "vol_engine": 0.8, "vol_traffic": 0.5, "vol_ambient": 0.8, "vol_speech": 1.0, "vol_radio": 0.7, "vol_chase": 0.55,
     "lik": 0, "hour": 17.0, "time_speed": 3, "traffic": 3, "peds": 3,
     "ambulance": True, "fire": True, "voice": 1, "speech_speed": 2, "speech_freq": 3, "voice_colour": True, "aggro": 1, "lang": 1, "osm_source": 0, "smog": True, "smog_level": 1.0, "pollution": 1.0, "weather": 1, "car_quality": 1, "building_quality": 1, "car_gloss": True, "wet_glints": True, "car_gloss_k": 1.0, "car_wear_k": 0.2, "dof": False, "dof_k": 1.0, "dof_g": 0.4, "haze_k": 1.0, "haze_g": 1.0, "ambient_k": 1.0,
-    "lane_assist": True, "lane_assist_str": 2, "road_crews": True, "zoom_walk": 1.0, "zoom_car": 1.0, "cockpit_zoom": 1.0, "pigeon_tilt": -24.0, "pigeon_fov": 1.0, "shake": 1.0, "labels": True, "debug_chase": False, "debug": True, "debug_nolaw": False, "wanted_on": True, "debug_stars": 0, "mouse_sens": 1.0, "steer_sens": 1.0, "mouse_mode": 0, "theme": 5, "hud_style": 0, "photogram_bg": False,
+    "lane_assist": True, "lane_assist_str": 2, "road_crews": True, "zoom_walk": 1.0, "zoom_car": 1.0, "cockpit_zoom": 1.0, "pigeon_tilt": -24.0, "pigeon_fov": 1.0, "pigeon_res": 1.0, "shake": 1.0, "labels": True, "debug_chase": False, "debug": True, "debug_nolaw": False, "wanted_on": True, "debug_stars": 0, "mouse_sens": 1.0, "steer_sens": 1.0, "mouse_mode": 0, "theme": 5, "hud_style": 0, "photogram_bg": False,
     "voice_on": True, "voice_mic": "", "voice_mic_i": 0, "voice_output": "", "voice_output_i": 0, "voice_mode": 0, "voice_ptt": 0, "voice_gain": 1.0, "voice_vol": 1.0, "voice_vad": 0.02, "voice_quality": 0, "faces_on": True, "faces_size": 1, "faces_mesh": True, "player_paint": {},
 }
 
@@ -92,6 +92,7 @@ class Settings(dict):
         self["cockpit_zoom"] = max(0.5, min(2.0, float(self["cockpit_zoom"])))
         self["pigeon_tilt"] = max(-60.0, min(20.0, float(self["pigeon_tilt"])))
         self["pigeon_fov"] = max(0.6, min(1.4, float(self["pigeon_fov"])))
+        self["pigeon_res"] = max(0.5, min(2.0, float(self["pigeon_res"])))
         self["mouse_mode"] = max(0, min(len(MOUSE_MODE) - 1, int(self["mouse_mode"])))
         if self.get("player_paint"):
             try:

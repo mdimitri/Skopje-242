@@ -476,6 +476,7 @@ class Present:
 
     def __init__(self):
         self.soft_focus = False
+        self.detail = 1.                 # the world is drawn this many times larger or smaller than the picture on screen (the pigeon's eyes)
         self.warp = None                 # (present, picture) -> picture: a lens over the finished world, under the HUD (the pigeon's eyes)
         self.rt = None
         self.resolve = None
@@ -560,7 +561,9 @@ class Present:
         """Loop start: choose the buffer size, map the mouse (call once per frame, before reading input)."""
         global vw, vh
         reconstruct = reconstruct and not getattr(self, "_ldr", False)
-        rw, rh = (round(w*2/3), round(h*2/3)) if reconstruct else (w,h)
+        k = min(self.detail, 8192/w)
+        self.full = round(w*k), round(h*k)
+        rw, rh = (round(self.full[0]*2/3), round(self.full[1]*2/3)) if reconstruct else self.full
         if (self.rt is None or (self.ui.texture.width, self.ui.texture.height) != (w,h)
                 or (self.rt.texture.width,self.rt.texture.height) != (rw,rh)):
             if self.reflections is not None:
@@ -587,7 +590,8 @@ class Present:
             self.motion = None
             if reconstruct and self._ldr:
                 rl.unload_render_texture(self.rt)
-                self.rt = _hdr_target(w, h)
+                rw, rh = self.full
+                self.rt = _hdr_target(rw, rh)
                 reconstruct = False
             if not self._ldr:
                 from renderer_v2.motion import Motion
@@ -763,7 +767,7 @@ class Present:
             self.resolve = Resolve()
         source = self.rt
         try:
-            self.rt = self.resolve.run(source, self.depth, self.camera, lambda w, h: _color_target(w, h, hdr=True), (vw,vh), self.jitter, self.motion_tex)
+            self.rt = self.resolve.run(source, self.depth, self.camera, lambda w, h: _color_target(w, h, hdr=True), self.full, self.jitter, self.motion_tex)
             self.resolved = self.rt.texture
             if self.hdr_adapt and not self.resolve.debug:
                 self.meter = self.resolve.exposure(self.resolved, lambda w, h: _color_target(w, h, hdr=True))
