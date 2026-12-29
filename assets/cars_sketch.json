@@ -1,5 +1,5 @@
 {
- "release": "e742ce58d5954ad298093aef82dba6fcf8e820a6",
+ "release": "5e4448d9d4ed930b227c2aac14f88260bc39de1a",
  "zips": {
   "car-models-01.zip": {
    "size": 23112336,
@@ -590,8 +590,8 @@
    "commit": "e742ce58d5954ad298093aef82dba6fcf8e820a6"
   },
   "car-models-29.zip": {
-   "size": 23349959,
-   "sha256": "afba0bd47a2d619588c80989b31aff5002de4e302cb8a39bcdb491fe1fca5a52",
+   "size": 22543624,
+   "sha256": "2effb62a3d1b8902dbe3673d9eb244fdb7559a3a0e38e89609f2ea5538e2cea0",
    "models": {
     "x296__toyota-land-cruiser-f-j61-suv-1989": "7715ec04c756cbb7",
     "x297__toyota-previa-minivan-2007": "ef5f31133691dc0e",
@@ -599,7 +599,7 @@
     "x299__toyota-prius-hatchback-2010": "d400b3dbbd3cb3c6",
     "x300__toyota-vitz-yaris-5-door-hatchback-2006": "5ec86c0a9f3c034a",
     "x301__toyota-yaris-ii-3-door-hatchback-2008": "f03d01a7afabf121",
-    "x302__volkswagen-beetle-1300-coupe-1972": "b8244350ebba0e5b",
+    "x302__volkswagen-beetle-1300-coupe-1972": "ee8bdcf9b12f9d2a",
     "x303__volkswagen-beetle-1303-s-cabriolet-1973": "f2278c784c15df21",
     "x304__volkswagen-bora-typ-1-j-sedan-1999": "a8c189274e779340",
     "x305__volkswagen-caddy-van-2006": "ce6207cde14c6aa7",
@@ -608,7 +608,7 @@
     "x308__volkswagen-golf-plus-minivan-2007": "d91cfe130ea4b54c",
     "x309__volkswagen-golf-v-mk5-a5-1-k-5-door-hatchback-2005": "d961d690028182bc"
    },
-   "commit": "e742ce58d5954ad298093aef82dba6fcf8e820a6"
+   "commit": "5e4448d9d4ed930b227c2aac14f88260bc39de1a"
   },
   "car-models-30.zip": {
    "size": 11977370,
