@@ -151,6 +151,28 @@ class VisionTest(unittest.TestCase):
                     self.assertLess(max(x, y), 1.03, (shape, wide, spread, v.option, x, y))
 
 
+class DetailTest(unittest.TestCase):
+    def test_simpler_shapes_sooner(self):
+        import pyray as rl
+        from bake import Streamer
+        from render import Frustum
+        height = rl.get_render_height
+        rl.get_render_height = lambda: 900
+        try:
+            cam = rl.Camera3D((0, 2, 0), (1, 2, 0), (0, 1, 0), 86, 0)
+            full = Frustum(cam, 16/9, 850).lod_fpx
+            Frustum.lod_k = .7
+            self.assertAlmostEqual(Frustum(cam, 16/9, 850).lod_fpx, full*.7)
+            self.assertAlmostEqual(Frustum(cam, 16/9, 850).fpx, full)
+        finally:
+            Frustum.lod_k, rl.get_render_height = 1., height
+        st = SimpleNamespace(world=SimpleNamespace(chunk=50.), focus=(25., 25.), eye_height=0., tree_k=1.)
+        want = [Streamer._tree_want(st, (i, 0), False) for i in range(1, 9)]
+        st.tree_k = .7
+        soon = [Streamer._tree_want(st, (i, 0), False) for i in range(1, 9)]
+        self.assertTrue(all(a >= b for a, b in zip(want, soon)) and want != soon and want[0] == soon[0])
+
+
 class CityTest(unittest.TestCase):
     """The bird among vehicles, trees, posts and people of a flat made-up city."""
     def roam(self, cars=(), people=(), points=(), trees=None):

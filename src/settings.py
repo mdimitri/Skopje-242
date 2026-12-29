@@ -61,6 +61,7 @@ PIGEON = {                                     # the pigeon's sliders in the deb
     "pigeon_edge": (1.0, 0.0, 2.0),
     "pigeon_color": (1.0, 0.0, 2.0),
     "pigeon_light": (1.0, 0.5, 1.6),
+    "pigeon_lod": (0.7, 0.4, 1.2),
     "pigeon_sharp": (0.5, 0.0, 1.0),
     "pigeon_uv": (1.0, 0.0, 2.0),
     "pigeon_feet": (20.0, 0.0, 30.0),

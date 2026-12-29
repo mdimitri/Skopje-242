@@ -282,6 +282,8 @@ def _flat_shader():
 class Frustum:
     """View frustum of a perspective Camera3D: sphere tests (one in Python, many at once in numpy)."""
 
+    lod_k = 1.0                                             # below 1 every model takes its simpler shape sooner (the pigeon's fisheye)
+
     def __init__(self, cam, aspect, far):
         p, t = cam.position, cam.target
         fx, fy, fz = t.x - p.x, t.y - p.y, t.z - p.z
@@ -300,7 +302,7 @@ class Frustum:
         sh_ = rl.get_render_height()
         inv_tv = 1.0 / max(self.tv, 1e-6)
         self.fpx = (sh_ * 0.5) * inv_tv                                    # pixels per metre at 1 m in front of the camera
-        self.lod_fpx = (min(sh_, 1080) * 0.5) * inv_tv                     # angularly-normalized LOD scale (caps 4K LOD push-out)
+        self.lod_fpx = (min(sh_, 1080) * 0.5) * inv_tv * self.lod_k                     # angularly-normalized LOD scale (caps 4K LOD push-out)
 
     def seen(self, x, y, z, r):
         """In the frustum and at least about half a pixel big on screen."""
@@ -350,6 +352,7 @@ def quad_tex(tex_id, x0, z0, x1, z1, y, flip):
 
 class Renderer:
     heli_view = False
+    mesh_rect = None                                        # full buildings and ground only in here instead of the whole rect; the far blocks take over
 
     def __init__(self, world, streamer, overview):
         self.w = world
@@ -1472,8 +1475,9 @@ class Renderer:
                 import carwash
                 carwash.garages(w, cam)
             if lod:
-                x0, x1 = math.floor((rect[0]) / S), math.floor(rect[2] / S)
-                y0, y1 = math.floor((rect[1]) / S), math.floor(rect[3] / S)
+                shown = self.mesh_rect or rect
+                x0, x1 = math.floor(shown[0] / S), math.floor(shown[2] / S)
+                y0, y1 = math.floor(shown[1] / S), math.floor(shown[3] / S)
                 get_gm = st.get_ground_model
                 fr_sphere = fr.sphere
                 draw_mesh = RL.DrawMesh
@@ -1497,7 +1501,7 @@ class Renderer:
                             missing = True
             if missing or far_overview:                    # the coarse whole-city model is only seen where a chunk is not baked yet
                 self._overview(far_overview)
-            visible = self._visible_meshes(st, fr, rect) if lod and show_meshes else ()
+            visible = self._visible_meshes(st, fr, self.mesh_rect or rect) if lod and show_meshes else ()
             fk = getattr(self, "far_keys", None)
             if fk and show_meshes and getattr(self, "farview", None) is not None:
                 import sunshadow

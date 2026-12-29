@@ -439,6 +439,7 @@ class Streamer:
         self.lite_keys = set()
         self.tree_fades = {}  # key -> start time and outgoing visible tree models
         self.tree_lvl = {}                       # key -> detail level of the tree meshes now loaded for the chunk (src/treegen.py)
+        self.tree_k = 1.                         # below 1 trees take their simpler shapes sooner
         self.focus = None                        # (x, y) the avatar: chunks pick their tree level by distance from it (main.py sets it every frame)
         self._tree_dirty = set()                 # chunks whose trees changed (shed / felled): their tree meshes are redone in place
         self._tj = {}                            # key -> unfinished tree job (see _tree_models)
@@ -969,7 +970,7 @@ class Streamer:
             return TREE_FAR if lite else TREE_NEAR
         S, (fx, fy) = self.world.chunk, self.focus
         gap = math.hypot(max(key[0] * S - fx, 0.0, fx - (key[0] + 1) * S), max(key[1] * S - fy, 0.0, fy - (key[1] + 1) * S))
-        gap = math.hypot(gap, max(0., getattr(self, "eye_height", 0.) - 20.))
+        gap = math.hypot(gap, max(0., getattr(self, "eye_height", 0.) - 20.)) / self.tree_k
         for r, lv in TREE_RINGS:
             if gap < r:
                 return lv

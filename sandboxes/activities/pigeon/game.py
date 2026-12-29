@@ -300,6 +300,7 @@ class Roam:
         return self.city.wall(x, z, y) or self.solids.wall(x, z, y)
 
     def close(self):
+        from render import Frustum
         self.bird.close()
         self.beak.close()
         if self.wind:
@@ -313,7 +314,8 @@ class Roam:
         self.vision.close()
         self.c.present.warp, self.c.present.detail = None, 1.
         self.c.aud.loop("amb_wind_high", 0.)
-        self.c.renderer.heli_view = False
+        self.c.renderer.heli_view, self.c.renderer.mesh_rect = False, None
+        Frustum.lod_k = self.c.streamer.tree_k = 1.
         w = self.c.sim.walker
         w.hidden = False
         for k, v in (self.body or {}).items():
@@ -595,6 +597,7 @@ class Roam:
         import gl3d
         import smog
         import weather
+        from render import Frustum
         from selfie import VIEW
         c, sim, p = self.c, self.c.sim, self.p
         r, cfg, wx, st, present, night, sun, world = c.renderer, c.cfg, c.wx, c.streamer, c.present, c.night, c.sunshadow, c.world
@@ -612,9 +615,15 @@ class Roam:
         f = np.array((cam.target.x-cam.position.x, cam.target.z-cam.position.z))
         sim.cam_fwd = tuple(f/max(1e-6, np.hypot(*f)))
         sim.shoot_rect = None
-        st.building_stream and st.building_stream.camera(cam, sh)
+        # the fisheye shrinks what is far, so its own eyes make do with simpler shapes sooner; people and cars still show as far as ever
+        lod = cfg.get("pigeon_lod", .7) if self.view == EYES else 1.
+        Frustum.lod_k, st.tree_k = lod*min(sh, 1080)/min(present.rt.texture.height, 1080), lod
+        r.mesh_rect = x-q*lod, z-q*lod, x+q*lod, z+q*lod
+        if st.building_stream:
+            st.building_stream.camera(cam, sh)
+            st.building_stream.scale *= lod
         st.focus, st.eye_height = (x, z), above if r.heli_view else 0.
-        want = c.ring_want(x, z, q, size, cam_=cam)[0]
+        want = c.ring_want(x, z, q*lod, size*lod, cam_=cam)[0]
         r.view_far = 4650. if r.heli_view else 1000. if dark > .15 else 850.
         r.far_sprite, r.far_keys = 900. if r.heli_view else 420., (x, z)
         wx.update(dt, int(cfg.get("weather", 1)), cfg.time_mult, dark)
